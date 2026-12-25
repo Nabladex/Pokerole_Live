@@ -1212,6 +1212,7 @@ export interface DamageInput {
   holdBackHalf?: boolean;
   holdBackCritical?: boolean;
   forfeitAddedEffects?: boolean;
+  bypassInfatuationHoldBack?: boolean;
   shieldReduction?: number;
   extraDice?: number;
   weather?: WeatherId;
@@ -1245,6 +1246,9 @@ export interface DamageBreakdown {
   rawPool: number;
   finalDicePool: number;
   damagePainPenalty: number;
+  damageConfusionPenalty?: number;
+  damageCursedPenalty?: number;
+  infatuationHoldBackApplied?: boolean;
   typeEffectiveness: TypeEffectivenessResult;
   formulaText: string;
   fixedDamage?: number;
@@ -1293,6 +1297,13 @@ export interface DamageRollResult {
   popDefenderAirBalloon?: boolean;
   consumeDefenderWeaknessPolicy?: boolean;
   formulaSummaryText: string;
+}
+
+export function isPokemonInfatuated(pokemon: PokemonInstance): boolean {
+  return (
+    Boolean(pokemon.isInfatuated) ||
+    (pokemon.statuses ?? []).some((s) => s.id === 'infatuation')
+  );
 }
 
 export function calculateDamagePool(
@@ -1735,9 +1746,16 @@ export function calculateDamagePool(
     activeAttackerTeraType === effectiveMoveType;
   const stab = hasBaseStab ? (attackerAb === 'adaptability' ? 2 : 1) : 0;
 
+  const infatuatedHoldBackActive =
+    isPokemonInfatuated(attacker) &&
+    !input.masterOverride &&
+    !input.bypassInfatuationHoldBack;
+  const effectiveHoldBackCritical =
+    holdBackCritical || infatuatedHoldBackActive;
+
   const transformDamageBonus = transformMods.totalDamageBonusDice;
   const criticalBonus =
-    isCriticalHit && !holdBackCritical
+    isCriticalHit && !effectiveHoldBackCritical
       ? attackerAb === 'sniper'
         ? 3
         : 2
@@ -1883,6 +1901,14 @@ export function calculateDamagePool(
   const damagePainPenalty = damagePainIgnored
     ? 0
     : Math.max(0, attackerPain - Math.max(0, ignoredPainSuccesses));
+  const damageConfusionPenalty = getConfusionPenaltyIfActive(attacker);
+  const damageCursedPenalty = attacker.isCursed ? 1 : 0;
+  const infatuationWarningIt = infatuatedHoldBackActive
+    ? "⚠️ Infatuazione: Trattenersi applicato automaticamente (danni dimezzati, nessun dado critico bonus e nessun effetto secondario; disattivabile con Override Master se il tiro Lealtà/Percezione ha avuto successo o il bersaglio non è l'amato)."
+    : undefined;
+  const combinedWarningIt = [specialFormula?.warningIt, infatuationWarningIt]
+    .filter(Boolean)
+    .join(' ');
 
   const terms: string[] = [
     `${attackStatValue} ${attackStatLabel}`,
@@ -1934,12 +1960,15 @@ export function calculateDamagePool(
     rawPool,
     finalDicePool,
     damagePainPenalty,
+    damageConfusionPenalty,
+    damageCursedPenalty,
+    ...(infatuatedHoldBackActive ? { infatuationHoldBackApplied: true } : {}),
     typeEffectiveness,
     formulaText,
     ...(specialFormula?.maxDamageCap !== undefined
       ? { maxDamageCap: specialFormula.maxDamageCap }
       : {}),
-    ...(specialFormula?.warningIt ? { warningIt: specialFormula.warningIt } : {}),
+    ...(combinedWarningIt ? { warningIt: combinedWarningIt } : {}),
     ...(dynamicBonus.knockOffDefenderItem ? { knockOffDefenderItem: true } : {}),
     ...(dynamicBonus.bonusDice !== 0 ? { dynamicBonusDice: dynamicBonus.bonusDice } : {}),
     ...(dynamicBonus.notes.length > 0 ? { dynamicBonusNotes: dynamicBonus.notes } : {}),
@@ -1990,6 +2019,16 @@ export function resolveDamageRollWithDice(
   }
 
   const isFixedDamage = breakdown.fixedDamage !== undefined;
+  const infatuatedHoldBackActive =
+    isPokemonInfatuated(input.attacker) &&
+    !input.masterOverride &&
+    !input.bypassInfatuationHoldBack;
+  const effectiveHoldBackHalf =
+    Boolean(input.holdBackHalf) || infatuatedHoldBackActive;
+  const effectiveForfeitAddedEffects =
+    Boolean(input.forfeitAddedEffects) || infatuatedHoldBackActive;
+  const damageConfusionPenalty = breakdown.damageConfusionPenalty ?? 0;
+  const damageCursedPenalty = breakdown.damageCursedPenalty ?? 0;
   const attackerAb = getEffectiveAbilityId(input.attacker);
   const defenderAb = getEffectiveAbilityId(input.defender);
   const defAb = getDefenderEffectiveAbilityForAttack(
@@ -2024,7 +2063,10 @@ export function resolveDamageRollWithDice(
     diceRoll = preRolledDice ?? rollDicePool(breakdown.finalDicePool, rng);
     rolledSuccesses = Math.max(
       0,
-      diceRoll.successes - breakdown.damagePainPenalty,
+      diceRoll.successes -
+        breakdown.damagePainPenalty -
+        damageConfusionPenalty -
+        damageCursedPenalty,
     );
 
     // Pokérole 3.0 Corebook p. 65:
@@ -2061,7 +2103,7 @@ export function resolveDamageRollWithDice(
     if (postRollAbilityMods.delta !== 0) {
       dmg = Math.max(0, dmg + postRollAbilityMods.delta);
     }
-    if (input.holdBackHalf) {
+    if (effectiveHoldBackHalf) {
       dmg = Math.floor(dmg / 2);
     }
     const screens = input.defenderScreens ?? [];
@@ -2133,7 +2175,7 @@ export function resolveDamageRollWithDice(
   const chanceResults: ChanceEffectRoll[] = [];
   const suppressSecondary =
     isFixedDamage ||
-    Boolean(input.forfeitAddedEffects) ||
+    effectiveForfeitAddedEffects ||
     attackerAb === 'sheer-force';
   const sereneGraceBonus = attackerAb === 'serene-grace' ? 2 : 0;
   const freezeWeatherBonus = getWeatherFreezeChanceBonus(input.weather);
@@ -2390,8 +2432,18 @@ export function resolveDamageRollWithDice(
         diceRoll.successes === 1 ? 'successo' : 'successi'
       }`,
     ];
+    const penaltyParts: string[] = [];
     if (breakdown.damagePainPenalty > 0) {
-      parts.push(`(−${breakdown.damagePainPenalty} Dolore = ${rolledSuccesses})`);
+      penaltyParts.push(`−${breakdown.damagePainPenalty} Dolore`);
+    }
+    if (damageConfusionPenalty > 0) {
+      penaltyParts.push(`−${damageConfusionPenalty} Confusione`);
+    }
+    if (damageCursedPenalty > 0) {
+      penaltyParts.push(`−${damageCursedPenalty} Maledizione`);
+    }
+    if (penaltyParts.length > 0) {
+      parts.push(`(${penaltyParts.join(', ')} = ${rolledSuccesses})`);
     }
     if (rolledSuccesses === 0) {
       parts.push('(min 1 danno base)');
@@ -2408,7 +2460,11 @@ export function resolveDamageRollWithDice(
     for (const tag of postRollAbilityTags) {
       parts.push(tag);
     }
-    if (input.holdBackHalf) parts.push('(Trattenuto ½)');
+    if (infatuatedHoldBackActive) {
+      parts.push('(Infatuazione: Trattenuto ½, no critico/effetti)');
+    } else if (input.holdBackHalf) {
+      parts.push('(Trattenuto ½)');
+    }
     if (screenReduction > 0) parts.push('(−1 Schermo)');
     if (vulnerabilityExtraDamage > 0) {
       parts.push(`(+${vulnerabilityExtraDamage} Vulnerabilità)`);

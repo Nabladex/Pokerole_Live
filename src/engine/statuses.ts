@@ -265,24 +265,23 @@ export function inflictStatus(
       };
     }
 
-    if (nextStatuses.some((s) => s.id === statusId)) {
-      return {
-        applied: false,
-        updatedPokemon: pokemon,
-        appliedId: null,
-        immediateDamage: 0,
-        blockedReason: `${pokemon.nickname} è già affetto da ${STATUS_LABELS_IT[statusId]}.`,
-      };
-    }
-    if (statusId === 'frozen') {
-      const iceStats = getFreezeIceBlockStats(options?.weather);
-      nextStatuses.push({
-        id: 'frozen',
-        roundsElapsed: 0,
-        treatmentSuccesses: 0,
-        iceBlockHp: iceStats.maxHp,
-      });
-    } else if (statusId === 'disabled') {
+    if (statusId === 'disabled') {
+      const existingDisabled = nextStatuses.find((s) => s.id === 'disabled');
+      if (existingDisabled) {
+        if (
+          !options?.disabledMoveId ||
+          existingDisabled.disabledMoveId === options.disabledMoveId
+        ) {
+          return {
+            applied: false,
+            updatedPokemon: pokemon,
+            appliedId: null,
+            immediateDamage: 0,
+            blockedReason: `${pokemon.nickname} è già affetto da ${STATUS_LABELS_IT[statusId]}.`,
+          };
+        }
+        nextStatuses = nextStatuses.filter((s) => s.id !== 'disabled');
+      }
       nextStatuses.push({
         id: 'disabled',
         roundsElapsed: 0,
@@ -292,7 +291,26 @@ export function inflictStatus(
           : {}),
       });
     } else {
-      nextStatuses.push({ id: statusId, roundsElapsed: 0, treatmentSuccesses: 0 });
+      if (nextStatuses.some((s) => s.id === statusId)) {
+        return {
+          applied: false,
+          updatedPokemon: pokemon,
+          appliedId: null,
+          immediateDamage: 0,
+          blockedReason: `${pokemon.nickname} è già affetto da ${STATUS_LABELS_IT[statusId]}.`,
+        };
+      }
+      if (statusId === 'frozen') {
+        const iceStats = getFreezeIceBlockStats(options?.weather);
+        nextStatuses.push({
+          id: 'frozen',
+          roundsElapsed: 0,
+          treatmentSuccesses: 0,
+          iceBlockHp: iceStats.maxHp,
+        });
+      } else {
+        nextStatuses.push({ id: statusId, roundsElapsed: 0, treatmentSuccesses: 0 });
+      }
     }
   }
 
@@ -786,6 +804,38 @@ export function rollStatusRecovery(
 } {
   const rankCfg = RANK_CONFIGS[pokemon.rank];
   const existing = pokemon.statuses.find((s) => s.id === statusId);
+  if (statusId === 'infatuation') {
+    if (!existing && !pokemon.isInfatuated) {
+      return {
+        updatedPokemon: pokemon,
+        roll: { dice: [], successes: 0, diceCount: 0 },
+        cured: false,
+        messageIt: 'Stato non presente.',
+      };
+    }
+    const loyalty = pokemon.loyalty ?? 0;
+    const insight = pokemon.attributes.insight;
+    const statLabel = loyalty >= insight ? 'Lealtà' : 'Percezione';
+    const pool = Math.max(loyalty, insight) + rankCfg.skillRollBonusDice;
+    const roll = rollDicePool(pool, rng);
+    const confusionPenalty = pokemon.statuses.some((s) => s.id === 'confusion')
+      ? getConfusionRemovedSuccesses(pokemon.rank)
+      : 0;
+    const cursedPenalty = pokemon.isCursed ? 1 : 0;
+    const net = Math.max(0, roll.successes - confusionPenalty - cursedPenalty);
+    const actsNormally = net >= 3;
+
+    return {
+      updatedPokemon: pokemon,
+      roll,
+      cured: false,
+      actsNormallyThisRound: actsNormally,
+      messageIt: actsNormally
+        ? `${pokemon.nickname} supera l'Infatuazione per questo Round (Tiro ${statLabel} ${pool} d6: ${net} netti ≥ 3, agisce normalmente senza rimuovere lo stato)!`
+        : `${pokemon.nickname} resta infatuato questo Round (Tiro ${statLabel} ${pool} d6: ${net} netti < 3 — Trattenersi attivo contro l'amato).`,
+    };
+  }
+
   if (!existing) {
     return {
       updatedPokemon: pokemon,

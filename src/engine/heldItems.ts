@@ -406,8 +406,16 @@ export function tryTriggerMentalHerb(
   const clearedLabels: string[] = [];
   let updatedPokemon: PokemonInstance = { ...pokemon };
 
-  if (pokemon.isInfatuated) {
+  const hasInfatuationStatus = (pokemon.statuses ?? []).some(
+    (s) => s.id === 'infatuation',
+  );
+  if (pokemon.isInfatuated || hasInfatuationStatus) {
     updatedPokemon.isInfatuated = false;
+    if (hasInfatuationStatus) {
+      updatedPokemon.statuses = pokemon.statuses.filter(
+        (s) => s.id !== 'infatuation',
+      );
+    }
     clearedEffects.push('infatuation');
     clearedLabels.push('Infatuazione');
   }

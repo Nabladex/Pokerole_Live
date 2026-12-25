@@ -19760,4 +19760,411 @@ describe('Corebook v3.0 ITA: Fuori Tiro bypasses, counter-moves, and Vulnerabili
   });
 });
 
+describe('Engine status penalties & soft Infatuation rules (Corebook v3.0 ITA)', () => {
+  const typeChart = typeChartData as unknown as import('../types').TypeChart;
+  const seqRng = (faces: number[]) => {
+    let i = 0;
+    return () => {
+      const f = faces[i % faces.length] ?? 1;
+      i += 1;
+      return (f - 0.5) / 6;
+    };
+  };
+  const mkSpecies = (
+    id: string,
+    types: [import('../types').PokemonType] | [import('../types').PokemonType, import('../types').PokemonType],
+  ): import('../types').PokemonSpecies => ({
+    id,
+    dexNumber: 999,
+    name: id,
+    types,
+    baseHp: 5,
+    suggestedRank: 'starter',
+    evolutiveStage: 'First',
+    evolutionInfoIt: '',
+    heightM: 0.5,
+    weightKg: 10,
+    attributes: {
+      strength: { min: 1, max: 5 },
+      dexterity: { min: 1, max: 5 },
+      vitality: { min: 1, max: 5 },
+      special: { min: 1, max: 5 },
+      insight: { min: 1, max: 5 },
+    },
+    abilities: [],
+    descriptionIt: '',
+    learnset: [],
+  });
+  const mkMon = (
+    overrides: Partial<PokemonInstance> = {},
+  ): PokemonInstance => ({
+    instanceId: 'test-mon-1',
+    speciesId: 'normal-mon',
+    nickname: 'Eevee',
+    rank: 'starter',
+    abilityId: '',
+    nature: 'ardita',
+    trainingPoints: 0,
+    currentHp: 10,
+    currentWill: 5,
+    loyalty: 2,
+    happiness: 2,
+    attributes: {
+      strength: 3,
+      dexterity: 3,
+      vitality: 3,
+      special: 3,
+      insight: 3,
+    },
+    socialAttributes: { tough: 1, cool: 1, beauty: 1, cute: 1, clever: 1 },
+    skills: {
+      brawl: 2,
+      channel: 2,
+      clash: 2,
+      evasion: 2,
+      alert: 2,
+      athletic: 2,
+      nature: 1,
+      stealth: 1,
+      charm: 1,
+      etiquette: 1,
+      intimidate: 1,
+      perform: 1,
+    },
+    knownMoveIds: ['azione'],
+    statuses: [],
+    ...overrides,
+  });
+  const mkMove = (
+    overrides: Partial<import('../types').MoveData> = {},
+  ): import('../types').MoveData => ({
+    id: 'azione',
+    name: 'Tackle',
+    nameIt: 'Azione',
+    type: 'Normal',
+    category: 'Physical',
+    power: 3,
+    accuracyAttributes: ['dexterity'],
+    accuracySkills: ['brawl'],
+    damageAttributes: ['strength'],
+    target: 'single',
+    effectIt: 'Attacco fisico base.',
+    ...overrides,
+  });
+
+  it('subtracts Confusion (rank-based) and Curse (-1) success penalties on damage rolls and preserves min 1 base damage', () => {
+    const sp = mkSpecies('normal-mon', ['Normal']);
+    const defender = mkMon({
+      instanceId: 'def-1',
+      nickname: 'Rattata',
+      attributes: { strength: 2, dexterity: 2, vitality: 1, special: 2, insight: 2 },
+    });
+    const move = mkMove({ power: 4 });
+
+    // Starter rank Confusion (-1) + Curse (-1) => -2 total successes
+    const confusedCursedStarter = mkMon({
+      rank: 'starter',
+      isCursed: true,
+      statuses: [{ id: 'confusion', roundsElapsed: 0, treatmentSuccesses: 0 }],
+    });
+    const bdStarter = calculateDamagePool(
+      {
+        attacker: confusedCursedStarter,
+        attackerSpecies: sp,
+        defender,
+        defenderSpecies: sp,
+        move,
+        defenseMode: 'videogame',
+      },
+      typeChart,
+    );
+    expect(bdStarter.damageConfusionPenalty).toBe(1);
+    expect(bdStarter.damageCursedPenalty).toBe(1);
+
+    // Roll 4 successes => 4 - 1 (Confusion) - 1 (Curse) = 2 net successes
+    const resStarter = resolveDamageRollWithDice(
+      {
+        attacker: confusedCursedStarter,
+        attackerSpecies: sp,
+        defender,
+        defenderSpecies: sp,
+        move,
+        defenseMode: 'videogame',
+      },
+      typeChart,
+      bdStarter,
+      { dice: [6, 6, 5, 4, 1, 1], successes: 4, diceCount: 6 },
+    );
+    expect(resStarter.rolledSuccesses).toBe(2);
+    expect(resStarter.finalDamage).toBe(2);
+    expect(resStarter.formulaSummaryText).toContain('−1 Confusione');
+    expect(resStarter.formulaSummaryText).toContain('−1 Maledizione');
+
+    // Master rank Confusion (-3) reduces 2 rolled successes to 0 net successes, still deals min 1 base damage [p. 65]
+    const confusedMaster = mkMon({
+      rank: 'master',
+      statuses: [{ id: 'confusion', roundsElapsed: 0, treatmentSuccesses: 0 }],
+    });
+    const resMinOne = rollDamage(
+      {
+        attacker: confusedMaster,
+        attackerSpecies: sp,
+        defender,
+        defenderSpecies: sp,
+        move,
+        defenseMode: 'videogame',
+      },
+      typeChart,
+      seqRng([6, 6, 1, 1, 1, 1, 1, 1]),
+    );
+    expect(resMinOne.breakdown.damageConfusionPenalty).toBe(3);
+    expect(resMinOne.rolledSuccesses).toBe(0);
+    expect(resMinOne.baseDamage).toBe(1);
+    expect(resMinOne.finalDamage).toBe(1);
+    expect(resMinOne.formulaSummaryText).toContain('−3 Confusione');
+    expect(resMinOne.formulaSummaryText).toContain('(min 1 danno base)');
+  });
+
+  it('subtracts -1 Curse success penalty in rollPokemonManeuver and notes it in summaryText', () => {
+    const sp = mkSpecies('normal-mon', ['Normal']);
+    const normalMon = mkMon({ isCursed: false });
+    const cursedMon = mkMon({ isCursed: true });
+
+    // 2 successes rolled: normal passes grapple (req 1 => 2 net), cursed loses 1 (2 - 1 = 1 net)
+    const normalRes = rollPokemonManeuver(
+      normalMon,
+      sp,
+      'grapple',
+      'videogame',
+      seqRng([6, 6, 1, 1, 1, 1]),
+    );
+    const cursedRes = rollPokemonManeuver(
+      cursedMon,
+      sp,
+      'grapple',
+      'videogame',
+      seqRng([6, 6, 1, 1, 1, 1]),
+    );
+    expect(normalRes.netSuccesses).toBe(2);
+    expect(cursedRes.netSuccesses).toBe(1);
+    expect(cursedRes.summaryText).toContain('−1 Maledizione');
+    expect(normalRes.summaryText).not.toContain('Maledizione');
+
+    // 1 success rolled with Curse => 0 net => fails grapple (req 1)
+    const cursedFail = rollPokemonManeuver(
+      cursedMon,
+      sp,
+      'grapple',
+      'videogame',
+      seqRng([6, 1, 1, 1, 1, 1]),
+    );
+    expect(cursedFail.netSuccesses).toBe(0);
+    expect(cursedFail.succeeded).toBe(false);
+  });
+
+  it('replaces existing Disabled move when inflictStatus receives a different disabledMoveId', () => {
+    const sp = mkSpecies('normal-mon', ['Normal']);
+    const first = inflictStatus(mkMon(), sp, 'disabled', {
+      disabledMoveId: 'fulmine',
+    });
+    expect(first.applied).toBe(true);
+    expect(first.updatedPokemon.statuses).toHaveLength(1);
+    expect(first.updatedPokemon.statuses[0]?.disabledMoveId).toBe('fulmine');
+
+    // Same move blocked
+    const sameMove = inflictStatus(first.updatedPokemon, sp, 'disabled', {
+      disabledMoveId: 'fulmine',
+    });
+    expect(sameMove.applied).toBe(false);
+    expect(sameMove.updatedPokemon.statuses[0]?.disabledMoveId).toBe('fulmine');
+
+    // Different move replaces prior disabled entry and keeps only 1 disabled status
+    const replaced = inflictStatus(first.updatedPokemon, sp, 'disabled', {
+      disabledMoveId: 'attacco-rapido',
+    });
+    expect(replaced.applied).toBe(true);
+    const disabledEntries = replaced.updatedPokemon.statuses.filter(
+      (s) => s.id === 'disabled',
+    );
+    expect(disabledEntries).toHaveLength(1);
+    expect(disabledEntries[0]?.disabledMoveId).toBe('attacco-rapido');
+
+    // Backward compatibility: omitting disabledMoveId when already disabled still returns applied: false
+    const legacyDup = inflictStatus(replaced.updatedPokemon, sp, 'disabled');
+    expect(legacyDup.applied).toBe(false);
+  });
+
+  it('rolls Infatuation recovery with max(Loyalty, Insight) + rank bonus and actsNormallyThisRound at 3+ without curing', () => {
+    // Master rank gives +2 skillRollBonusDice; loyalty 4 > insight 2 => pool = 4 + 2 = 6
+    const monLoyalty = mkMon({
+      rank: 'master',
+      loyalty: 4,
+      attributes: { strength: 3, dexterity: 3, vitality: 3, special: 3, insight: 2 },
+      statuses: [{ id: 'infatuation', roundsElapsed: 0, treatmentSuccesses: 0 }],
+    });
+    const passRoll = rollStatusRecovery(
+      monLoyalty,
+      'infatuation',
+      seqRng([6, 6, 5, 1, 1, 1]),
+    );
+    expect(passRoll.roll.diceCount).toBe(6);
+    expect(passRoll.cured).toBe(false);
+    expect(passRoll.actsNormallyThisRound).toBe(true);
+    expect(passRoll.updatedPokemon.statuses.some((s) => s.id === 'infatuation')).toBe(true);
+
+    const failRoll = rollStatusRecovery(
+      monLoyalty,
+      'infatuation',
+      seqRng([6, 5, 1, 1, 1, 1]),
+    );
+    expect(failRoll.roll.diceCount).toBe(6);
+    expect(failRoll.cured).toBe(false);
+    expect(failRoll.actsNormallyThisRound).toBe(false);
+
+    // Insight 4 > Loyalty 1, starter rank (+0) => pool = 4
+    const monInsight = mkMon({
+      rank: 'starter',
+      loyalty: 1,
+      attributes: { strength: 3, dexterity: 3, vitality: 3, special: 3, insight: 4 },
+      isInfatuated: true,
+      statuses: [],
+    });
+    const legacyPass = rollStatusRecovery(
+      monInsight,
+      'infatuation',
+      seqRng([6, 6, 6, 1]),
+    );
+    expect(legacyPass.roll.diceCount).toBe(4);
+    expect(legacyPass.cured).toBe(false);
+    expect(legacyPass.actsNormallyThisRound).toBe(true);
+  });
+
+  it('applies automatic Holding Back for Infatuated attackers unless overridden and clears both fields with Mental Herb', () => {
+    const sp = mkSpecies('normal-mon', ['Normal']);
+    const defender = mkMon({
+      instanceId: 'def-2',
+      nickname: 'Bidoof',
+      attributes: { strength: 2, dexterity: 2, vitality: 1, special: 2, insight: 2 },
+    });
+    const moveWithChance = mkMove({
+      power: 4,
+      chanceEffects: [{ dice: 3, status: 'paralysis', descriptionIt: 'Paralisi' }],
+    });
+
+    const infatuatedAttacker = mkMon({
+      statuses: [{ id: 'infatuation', roundsElapsed: 0, treatmentSuccesses: 0 }],
+    });
+
+    // Automatic Holding Back: no crit bonus dice, half damage, no chance effects, soft warning emitted
+    const heldBackRes = rollDamage(
+      {
+        attacker: infatuatedAttacker,
+        attackerSpecies: sp,
+        defender,
+        defenderSpecies: sp,
+        move: moveWithChance,
+        defenseMode: 'videogame',
+        isCriticalHit: true,
+      },
+      typeChart,
+      seqRng([6, 6, 6, 6, 6, 6, 6, 6]),
+    );
+    expect(heldBackRes.breakdown.criticalBonus).toBe(0);
+    expect(heldBackRes.breakdown.infatuationHoldBackApplied).toBe(true);
+    expect(heldBackRes.breakdown.warningIt).toContain('Infatuazione');
+    expect(heldBackRes.chanceResults).toHaveLength(0);
+    expect(heldBackRes.finalDamage).toBe(Math.floor(heldBackRes.baseDamage / 2));
+    expect(heldBackRes.formulaSummaryText).toContain('Infatuazione: Trattenuto ½');
+
+    // Legacy isInfatuated boolean also triggers automatic Holding Back
+    const legacyInfatuated = mkMon({ isInfatuated: true, statuses: [] });
+    const legacyHeldBack = rollDamage(
+      {
+        attacker: legacyInfatuated,
+        attackerSpecies: sp,
+        defender,
+        defenderSpecies: sp,
+        move: moveWithChance,
+        defenseMode: 'videogame',
+        isCriticalHit: true,
+      },
+      typeChart,
+      seqRng([6, 6, 6, 6, 6, 6, 6, 6]),
+    );
+    expect(legacyHeldBack.breakdown.criticalBonus).toBe(0);
+    expect(legacyHeldBack.chanceResults).toHaveLength(0);
+
+    // Master override bypasses Holding Back (crit bonus restored, full damage, chance effects active)
+    const overriddenRes = rollDamage(
+      {
+        attacker: infatuatedAttacker,
+        attackerSpecies: sp,
+        defender,
+        defenderSpecies: sp,
+        move: moveWithChance,
+        defenseMode: 'videogame',
+        isCriticalHit: true,
+        masterOverride: true,
+      },
+      typeChart,
+      seqRng([6, 6, 6, 6, 6, 6, 6, 6, 6, 6]),
+    );
+    expect(overriddenRes.breakdown.criticalBonus).toBe(2);
+    expect(overriddenRes.breakdown.warningIt).toBeUndefined();
+    expect(overriddenRes.chanceResults).toHaveLength(1);
+    expect(overriddenRes.finalDamage).toBe(overriddenRes.baseDamage);
+
+    // Explicit bypassInfatuationHoldBack flag also bypasses Holding Back
+    const bypassedRes = rollDamage(
+      {
+        attacker: infatuatedAttacker,
+        attackerSpecies: sp,
+        defender,
+        defenderSpecies: sp,
+        move: moveWithChance,
+        defenseMode: 'videogame',
+        isCriticalHit: true,
+        bypassInfatuationHoldBack: true,
+      },
+      typeChart,
+      seqRng([6, 6, 6, 6, 6, 6, 6, 6, 6, 6]),
+    );
+    expect(bypassedRes.breakdown.criticalBonus).toBe(2);
+    expect(bypassedRes.chanceResults).toHaveLength(1);
+
+    // Mental Herb clears both statuses ('infatuation') and legacy isInfatuated
+    const herbMon = mkMon({
+      heldItem: 'mentalerba',
+      isInfatuated: true,
+      statuses: [
+        { id: 'infatuation', roundsElapsed: 0, treatmentSuccesses: 0 },
+        { id: 'burn1', roundsElapsed: 0, treatmentSuccesses: 0 },
+      ],
+    });
+    const herbRes = tryTriggerMentalHerb(herbMon);
+    expect(herbRes.triggered).toBe(true);
+    expect(herbRes.clearedEffects).toContain('infatuation');
+    expect(herbRes.updatedPokemon.isInfatuated).toBe(false);
+    expect(
+      herbRes.updatedPokemon.statuses.some((s) => s.id === 'infatuation'),
+    ).toBe(false);
+    expect(herbRes.updatedPokemon.statuses.some((s) => s.id === 'burn1')).toBe(
+      true,
+    );
+
+    // Mental Herb also triggers when only statuses has 'infatuation' (without legacy boolean)
+    const statusOnlyHerbMon = mkMon({
+      heldItem: 'mentalerba',
+      statuses: [{ id: 'infatuation', roundsElapsed: 0, treatmentSuccesses: 0 }],
+    });
+    const statusOnlyHerbRes = tryTriggerMentalHerb(statusOnlyHerbMon);
+    expect(statusOnlyHerbRes.triggered).toBe(true);
+    expect(statusOnlyHerbRes.clearedEffects).toContain('infatuation');
+    expect(
+      statusOnlyHerbRes.updatedPokemon.statuses.some((s) => s.id === 'infatuation'),
+    ).toBe(false);
+  });
+});
+
+
 
