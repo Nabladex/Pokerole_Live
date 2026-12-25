@@ -744,7 +744,8 @@ describe('useRoomStore flush failure gates and in-flight sync races', () => {
     expect(patchId2).toBeTruthy();
     expect(patchId2).not.toBe(patchId1);
 
-    // Flush 1 server-confirmed snapshot arrives while Flush 2 is still in flight
+    // Flush 1 server-confirmed snapshot arrives while Flush 2 is still in flight,
+    // carrying a concurrent remote update to untouched badges.
     snapshotHandlers[0].onNext({
       exists: () => true,
       data: () => ({
@@ -754,6 +755,7 @@ describe('useRoomStore flush failure gates and in-flight sync races', () => {
           'player-1': {
             ...doc.players['player-1'],
             money: 200,
+            badges: 2,
             lastPatchId: patchId1,
           },
         },
@@ -761,17 +763,39 @@ describe('useRoomStore flush failure gates and in-flight sync races', () => {
       metadata: { fromCache: false, hasPendingWrites: false },
     });
 
-    // Local state must still be 300 (Flush 1 echo suppressed)
+    // Local money stays 300 (protected by Flush 2) while untouched remote badges hydrate
     expect(useGameStore.getState().trainer.money).toBe(300);
+    expect(useGameStore.getState().trainer.badges).toBe(2);
 
     // Resolve Flush 2
     resolveFlush2();
     const flush2Res = await flush2Promise;
     expect(flush2Res.ok).toBe(true);
 
-    // Flush 2 server-confirmed echo arrives with stale trainerName to verify echo suppression:
-    // if patchId2 was mistakenly cleared by Flush 1's snapshot, applyRemotePlayerSnapshotToGameStore
-    // would overwrite trainer.name with 'Stale Echo Name'.
+    // Flush 2 optimistic echo (hasPendingWrites: true) arrives with stale money and a remote trainerName:
+    // if patchId2 had been mistakenly cleared by Flush 1's snapshot, stale money (200) would overwrite 300.
+    snapshotHandlers[0].onNext({
+      exists: () => true,
+      data: () => ({
+        ...doc,
+        players: {
+          ...doc.players,
+          'player-1': {
+            ...doc.players['player-1'],
+            money: 200,
+            badges: 2,
+            trainerName: 'Ash Master Rename',
+            lastPatchId: patchId2,
+          },
+        },
+      }),
+      metadata: { fromCache: false, hasPendingWrites: true },
+    });
+
+    expect(useGameStore.getState().trainer.money).toBe(300);
+    expect(useGameStore.getState().trainer.name).toBe('Ash Master Rename');
+
+    // Flush 2 server-confirmed echo finalizes confirmation
     snapshotHandlers[0].onNext({
       exists: () => true,
       data: () => ({
@@ -781,7 +805,8 @@ describe('useRoomStore flush failure gates and in-flight sync races', () => {
           'player-1': {
             ...doc.players['player-1'],
             money: 300,
-            trainerName: 'Stale Echo Name',
+            badges: 2,
+            trainerName: 'Ash Master Rename',
             lastPatchId: patchId2,
           },
         },
@@ -789,7 +814,7 @@ describe('useRoomStore flush failure gates and in-flight sync races', () => {
       metadata: { fromCache: false, hasPendingWrites: false },
     });
 
-    expect(useGameStore.getState().trainer.name).toBe('Ash');
+    expect(useGameStore.getState().trainer.name).toBe('Ash Master Rename');
     expect(useGameStore.getState().trainer.money).toBe(300);
   });
 
@@ -977,7 +1002,8 @@ describe('useRoomStore flush failure gates and in-flight sync races', () => {
     await vi.advanceTimersByTimeAsync(500);
     expect(firestoreMocks.updateDoc).toHaveBeenCalledTimes(1);
 
-    // Echo with registered lastPatchId must be suppressed (must not overwrite local trainerName)
+    // Field-level echo suppression: optimistic echo protects flushed fields (megaCharges/team)
+    // while hydrating concurrent remote updates to untouched fields (trainerName).
     const flushedPatchId = writtenFields['lastPatchId'] as string;
     snapshotHandlers[0].onNext({
       exists: () => true,
@@ -987,7 +1013,29 @@ describe('useRoomStore flush failure gates and in-flight sync races', () => {
           ...syncedDoc.players,
           'player-1': {
             ...syncedDoc.players['player-1'],
-            trainerName: 'Should Be Suppressed',
+            trainerName: 'Remote Master Rename',
+            megaCharges: 7,
+            team: initialTeam,
+            lastPatchId: flushedPatchId,
+          },
+        },
+      }),
+      metadata: { fromCache: false, hasPendingWrites: true },
+    });
+    expect(useGameStore.getState().trainer.megaCharges).toBe(10);
+    expect(useGameStore.getState().team).toEqual(restedTeam);
+    expect(useGameStore.getState().trainer.name).toBe('Remote Master Rename');
+
+    // Server-confirmed echo keeps rested values and does not trigger another Firestore write
+    snapshotHandlers[0].onNext({
+      exists: () => true,
+      data: () => ({
+        ...syncedDoc,
+        players: {
+          ...syncedDoc.players,
+          'player-1': {
+            ...syncedDoc.players['player-1'],
+            trainerName: 'Remote Master Rename',
             megaCharges: 10,
             team: restedTeam,
             lastPatchId: flushedPatchId,
@@ -996,7 +1044,213 @@ describe('useRoomStore flush failure gates and in-flight sync races', () => {
       }),
       metadata: { fromCache: false, hasPendingWrites: false },
     });
-    expect(useGameStore.getState().trainer.name).toBe('Ash');
+    expect(useGameStore.getState().trainer.megaCharges).toBe(10);
+    expect(useGameStore.getState().team).toMatchObject(restedTeam);
+    expect(useGameStore.getState().trainer.name).toBe('Remote Master Rename');
+    await vi.advanceTimersByTimeAsync(500);
+    expect(firestoreMocks.updateDoc).toHaveBeenCalledTimes(1);
+  });
+
+  it('hydrates concurrent remote updates to untouched fields on matched echo and avoids stale partial baselines on subsequent edits', async () => {
+    const doc = await joinRoomAs('ECHO-7010');
+    firestoreMocks.updateDoc.mockClear();
+
+    // Flush 1: player edits money (100 -> 250)
+    useGameStore.setState((state) => ({
+      trainer: { ...state.trainer, money: 250 },
+    }));
+    const flush1Res = await useRoomStore.getState().flushPendingSync();
+    expect(flush1Res.ok).toBe(true);
+    const patchId1 = (
+      firestoreMocks.updateDoc.mock.calls[0][1] as Record<string, unknown>
+    )['lastPatchId'] as string;
+
+    // Flush 2: player edits money again (250 -> 300) so patchId2 stays pending when patchId1 confirms
+    useGameStore.setState((state) => ({
+      trainer: { ...state.trainer, money: 300 },
+    }));
+    const flush2Res = await useRoomStore.getState().flushPendingSync();
+    expect(flush2Res.ok).toBe(true);
+    const patchId2 = (
+      firestoreMocks.updateDoc.mock.calls[1][1] as Record<string, unknown>
+    )['lastPatchId'] as string;
+
+    const giftedTeam = [
+      {
+        instanceId: 'pk-gift-1',
+        speciesId: 'eevee',
+        nickname: 'Eevee Regalo',
+        currentHp: 5,
+      } as never,
+    ];
+
+    // Matched echo for patchId1 arrives with concurrent Master updates merged into untouched fields
+    snapshotHandlers[0].onNext({
+      exists: () => true,
+      data: () => ({
+        ...doc,
+        players: {
+          ...doc.players,
+          'player-1': {
+            ...doc.players['player-1'],
+            money: 250,
+            team: giftedTeam,
+            badges: 3,
+            inventory: { pozione: 5 },
+            trainerName: 'Ash Campione',
+            lastPatchId: patchId1,
+          },
+        },
+      }),
+      metadata: { fromCache: false, hasPendingWrites: false },
+    });
+
+    // All untouched remote fields hydrate immediately while money stays at Flush 2's value (300)
+    expect(useGameStore.getState().team).toMatchObject(giftedTeam);
+    expect(useGameStore.getState().trainer.badges).toBe(3);
+    expect(useGameStore.getState().trainer.inventory).toEqual({ pozione: 5 });
+    expect(useGameStore.getState().trainer.name).toBe('Ash Campione');
+    expect(useGameStore.getState().trainer.money).toBe(300);
+
+    // While patchId2 is still unconfirmed (so partial lastSentSelfSnapshot is still active),
+    // editing badges back to the pre-remote value (0) must diff against the hydrated remote badges (3),
+    // not a stale pre-remote baseline (0), and write badges: 0 to Firestore.
+    useGameStore.setState((state) => ({
+      trainer: { ...state.trainer, badges: 0 },
+    }));
+    const flush3Res = await useRoomStore.getState().flushPendingSync();
+    expect(flush3Res.ok).toBe(true);
+    expect(firestoreMocks.updateDoc).toHaveBeenCalledTimes(3);
+    const flush3Payload = firestoreMocks.updateDoc.mock.calls[2][1] as Record<
+      string,
+      unknown
+    >;
+    expect(flush3Payload['badges']).toBe(0);
+    expect(flush3Payload).not.toHaveProperty('team');
+    expect(flush3Payload).not.toHaveProperty('inventory');
+    expect(flush3Payload).not.toHaveProperty('trainerName');
+    expect(patchId2).toBeTruthy();
+  });
+
+  it('protects Flush 2 value when Flush 1 confirms after Flush 2 updateDoc already resolved', async () => {
+    const doc = await joinRoomAs('ECHO-7011');
+    firestoreMocks.updateDoc.mockClear();
+
+    // Flush 1: money -> 200 (resolves immediately)
+    useGameStore.setState((state) => ({
+      trainer: { ...state.trainer, money: 200 },
+    }));
+    expect((await useRoomStore.getState().flushPendingSync()).ok).toBe(true);
+    const patchId1 = (
+      firestoreMocks.updateDoc.mock.calls[0][1] as Record<string, unknown>
+    )['lastPatchId'] as string;
+
+    // Flush 2: money -> 300 (also resolves immediately before Flush 1 snapshot arrives)
+    useGameStore.setState((state) => ({
+      trainer: { ...state.trainer, money: 300 },
+    }));
+    expect((await useRoomStore.getState().flushPendingSync()).ok).toBe(true);
+    const patchId2 = (
+      firestoreMocks.updateDoc.mock.calls[1][1] as Record<string, unknown>
+    )['lastPatchId'] as string;
+
+    // Flush 1 server snapshot arrives first with money: 200 and concurrent remote badges: 4
+    snapshotHandlers[0].onNext({
+      exists: () => true,
+      data: () => ({
+        ...doc,
+        players: {
+          ...doc.players,
+          'player-1': {
+            ...doc.players['player-1'],
+            money: 200,
+            badges: 4,
+            lastPatchId: patchId1,
+          },
+        },
+      }),
+      metadata: { fromCache: false, hasPendingWrites: false },
+    });
+
+    // Money must remain 300 because patchId2 is still unconfirmed, while badges hydrates to 4
+    expect(useGameStore.getState().trainer.money).toBe(300);
+    expect(useGameStore.getState().trainer.badges).toBe(4);
+
+    // Flush 2 server snapshot confirms patchId2
+    snapshotHandlers[0].onNext({
+      exists: () => true,
+      data: () => ({
+        ...doc,
+        players: {
+          ...doc.players,
+          'player-1': {
+            ...doc.players['player-1'],
+            money: 300,
+            badges: 4,
+            lastPatchId: patchId2,
+          },
+        },
+      }),
+      metadata: { fromCache: false, hasPendingWrites: false },
+    });
+    expect(useGameStore.getState().trainer.money).toBe(300);
+
+    // Subsequent remote Master update to money hydrates normally after patchId2 confirmed
+    snapshotHandlers[0].onNext({
+      exists: () => true,
+      data: () => ({
+        ...doc,
+        players: {
+          ...doc.players,
+          'player-1': {
+            ...doc.players['player-1'],
+            money: 550,
+            badges: 4,
+            lastPatchId: 'master-money-reward',
+          },
+        },
+      }),
+      metadata: { fromCache: false, hasPendingWrites: false },
+    });
+    expect(useGameStore.getState().trainer.money).toBe(550);
+  });
+
+  it('protects a recently flushed field when a non-matching remote snapshot arrives between syncPlayerEntry resolution and onSnapshot confirmation', async () => {
+    const doc = await joinRoomAs('ECHO-7012');
+    firestoreMocks.updateDoc.mockClear();
+
+    // Player edits money and flushes; updateDoc resolves immediately before any onSnapshot arrives
+    useGameStore.setState((state) => ({
+      trainer: { ...state.trainer, money: 250 },
+    }));
+    expect((await useRoomStore.getState().flushPendingSync()).ok).toBe(true);
+    expect(firestoreMocks.updateDoc).toHaveBeenCalledTimes(1);
+
+    // A non-matching remote snapshot arrives with stale money (100) and updated remote badges/inventory
+    snapshotHandlers[0].onNext({
+      exists: () => true,
+      data: () => ({
+        ...doc,
+        players: {
+          ...doc.players,
+          'player-1': {
+            ...doc.players['player-1'],
+            money: 100,
+            badges: 2,
+            inventory: { superpozione: 3 },
+            lastPatchId: 'master-interleaved-patch',
+          },
+        },
+      }),
+      metadata: { fromCache: false, hasPendingWrites: false },
+    });
+
+    // Recently flushed money stays protected at 250 while untouched remote fields hydrate
+    expect(useGameStore.getState().trainer.money).toBe(250);
+    expect(useGameStore.getState().trainer.badges).toBe(2);
+    expect(useGameStore.getState().trainer.inventory).toEqual({
+      superpozione: 3,
+    });
   });
 
   it('returns { ok: true } without calling updateDoc on no-op diff, and { ok: false } when previousRemote is missing', async () => {

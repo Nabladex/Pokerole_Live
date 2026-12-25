@@ -166,7 +166,7 @@ let reconnectRetryAttempt = 0;
 let listenerAttachedWithAuth = false;
 const RECONNECT_BASE_DELAY_MS = 1000;
 const RECONNECT_MAX_DELAY_MS = 15000;
-const pendingPatchIds = new Set<string>();
+const pendingPatchFieldsById = new Map<string, Set<PlayerSyncDataField>>();
 const MAX_PENDING_PATCH_IDS = 50;
 let lastAppliedRemotePatchId: string | null = null;
 let connectionSeq = 0;
@@ -211,14 +211,26 @@ let activeLocalSyncFlushPromise: Promise<{
   ok: boolean;
   errorMessage?: string;
 }> | null = null;
-let lastSentSelfSnapshot: RoomPlayerEntry | null = null;
+let lastSentSelfSnapshot: Partial<RoomPlayerEntry> | null = null;
 const LOCAL_SYNC_FLUSH_ERROR =
   'Impossibile completare la sincronizzazione locale. Riprova.';
 
-function getProtectedLocalFields(): Set<PlayerSyncDataField> {
+function getProtectedLocalFields(
+  extraProtectedFields?: ReadonlySet<PlayerSyncDataField>,
+): Set<PlayerSyncDataField> {
   const protectedFields = new Set<PlayerSyncDataField>(dirtyLocalFields);
   for (const field of inFlightLocalFields) {
     protectedFields.add(field);
+  }
+  for (const fields of pendingPatchFieldsById.values()) {
+    for (const field of fields) {
+      protectedFields.add(field);
+    }
+  }
+  if (extraProtectedFields) {
+    for (const field of extraProtectedFields) {
+      protectedFields.add(field);
+    }
   }
   return protectedFields;
 }
@@ -233,13 +245,54 @@ function hasPendingOrInFlightLocalSync(): boolean {
   );
 }
 
-function rememberPendingPatchId(patchId: string): void {
-  pendingPatchIds.add(patchId);
-  while (pendingPatchIds.size > MAX_PENDING_PATCH_IDS) {
-    const oldest = pendingPatchIds.values().next().value;
+function rememberPendingPatchId(
+  patchId: string,
+  fields: Iterable<PlayerSyncDataField> = [],
+): void {
+  pendingPatchFieldsById.delete(patchId);
+  pendingPatchFieldsById.set(patchId, new Set(fields));
+  while (pendingPatchFieldsById.size > MAX_PENDING_PATCH_IDS) {
+    const oldest = pendingPatchFieldsById.keys().next().value;
     if (oldest === undefined) break;
-    pendingPatchIds.delete(oldest);
+    pendingPatchFieldsById.delete(oldest);
   }
+}
+
+function handleHydratedRemoteSelfPatch(
+  remoteSelf: RoomPlayerEntry,
+  metadata: { hasPendingWrites: boolean; fromCache: boolean },
+): boolean {
+  const patchId = remoteSelf.lastPatchId;
+  if (!patchId) return false;
+  const matchedPatchFields = pendingPatchFieldsById.get(patchId);
+  if (matchedPatchFields !== undefined) {
+    lastAppliedRemotePatchId = patchId;
+    if (!metadata.hasPendingWrites && !metadata.fromCache) {
+      for (const id of pendingPatchFieldsById.keys()) {
+        pendingPatchFieldsById.delete(id);
+        if (id === patchId) break;
+      }
+    } else if (!metadata.hasPendingWrites) {
+      pendingPatchFieldsById.delete(patchId);
+    }
+    const protectedFields = getProtectedLocalFields(
+      metadata.hasPendingWrites ? matchedPatchFields : undefined,
+    );
+    applyRemotePlayerSnapshotToGameStore(
+      remoteSelf,
+      protectedFields.size > 0 ? protectedFields : undefined,
+    );
+    return true;
+  }
+  if (patchId !== lastAppliedRemotePatchId) {
+    lastAppliedRemotePatchId = patchId;
+    const protectedFields = getProtectedLocalFields();
+    applyRemotePlayerSnapshotToGameStore(
+      remoteSelf,
+      protectedFields.size > 0 ? protectedFields : undefined,
+    );
+  }
+  return false;
 }
 
 function isUnrecoverableListenerError(err: unknown): boolean {
@@ -380,7 +433,9 @@ async function flushPendingLocalSync(
     return { ok: true };
   }
 
-  const diffBaselineSource = lastSentSelfSnapshot ?? previousRemote;
+  const diffBaselineSource: RoomPlayerEntry = lastSentSelfSnapshot
+    ? { ...previousRemote, ...lastSentSelfSnapshot }
+    : previousRemote;
   const diffBaseline = buildDiffBaseline(
     nextEntry,
     diffBaselineSource,
@@ -395,7 +450,7 @@ async function flushPendingLocalSync(
     return { ok: true };
   }
 
-  rememberPendingPatchId(patchId);
+  rememberPendingPatchId(patchId, flushingFields);
 
   for (const field of flushingFields) {
     inFlightLocalFields.add(field);
@@ -417,11 +472,18 @@ async function flushPendingLocalSync(
         roomState.roomDoc,
       );
       if (get().roomCode === targetRoomCode) {
-        lastSentSelfSnapshot = nextEntry;
+        const nextSentBaseline: Partial<RoomPlayerEntry> = {
+          ...(lastSentSelfSnapshot ?? {}),
+        };
+        for (const field of flushingFields) {
+          (nextSentBaseline as Record<string, unknown>)[field] =
+            nextEntry[field];
+        }
+        lastSentSelfSnapshot = nextSentBaseline;
       }
       return { ok: true };
     } catch (err) {
-      pendingPatchIds.delete(patchId);
+      pendingPatchFieldsById.delete(patchId);
       const errorText = formatFirestoreError(err);
       if (get().roomCode === targetRoomCode) {
         for (const field of flushingFields) {
@@ -482,7 +544,7 @@ function teardownSubscriptions(
     unsubscribeLocalStore();
     unsubscribeLocalStore = null;
   }
-  pendingPatchIds.clear();
+  pendingPatchFieldsById.clear();
   lastAppliedRemotePatchId = null;
   if (
     !options?.preservePendingLocalSync &&
@@ -679,29 +741,7 @@ function attachRoomListeners(
         nextHasHydratedRemoteSelf = true;
         applyRemotePlayerSnapshotToGameStore(remoteSelf);
       } else if (remoteSelf.lastPatchId) {
-        if (pendingPatchIds.has(remoteSelf.lastPatchId)) {
-          matchedPendingPatchId = true;
-          lastAppliedRemotePatchId = remoteSelf.lastPatchId;
-          if (!event.hasPendingWrites && !event.fromCache) {
-            for (const id of pendingPatchIds) {
-              pendingPatchIds.delete(id);
-              if (id === remoteSelf.lastPatchId) break;
-            }
-          } else if (!event.hasPendingWrites) {
-            pendingPatchIds.delete(remoteSelf.lastPatchId);
-          }
-        } else if (remoteSelf.lastPatchId !== lastAppliedRemotePatchId) {
-          lastAppliedRemotePatchId = remoteSelf.lastPatchId;
-          const hasLocalPending = hasPendingOrInFlightLocalSync();
-          if (hasLocalPending) {
-            applyRemotePlayerSnapshotToGameStore(
-              remoteSelf,
-              getProtectedLocalFields(),
-            );
-          } else {
-            applyRemotePlayerSnapshotToGameStore(remoteSelf);
-          }
-        }
+        matchedPendingPatchId = handleHydratedRemoteSelfPatch(remoteSelf, event);
       }
 
       // P4-M09: Alla conferma server senza scritture pendenti, svuota eventuali patchId coalesced
@@ -712,9 +752,9 @@ function attachRoomListeners(
         activeLocalSyncFlushPromise === null
       ) {
         if (!matchedPendingPatchId) {
-          pendingPatchIds.clear();
+          pendingPatchFieldsById.clear();
         }
-        if (pendingPatchIds.size === 0) {
+        if (pendingPatchFieldsById.size === 0) {
           lastSentSelfSnapshot = null;
         }
       }
@@ -880,23 +920,20 @@ function attachRoomListeners(
       const playerId = currentState.playerId;
       const remoteSelf = playersEvent.players[playerId];
       if (remoteSelf && currentState.hasHydratedRemoteSelf && remoteSelf.lastPatchId) {
-        if (pendingPatchIds.has(remoteSelf.lastPatchId)) {
-          lastAppliedRemotePatchId = remoteSelf.lastPatchId;
-          if (!playersEvent.hasPendingWrites && !playersEvent.fromCache) {
-            for (const id of pendingPatchIds) {
-              pendingPatchIds.delete(id);
-              if (id === remoteSelf.lastPatchId) break;
-            }
+        const matchedPendingPatchId = handleHydratedRemoteSelfPatch(
+          remoteSelf,
+          playersEvent,
+        );
+        if (
+          !playersEvent.hasPendingWrites &&
+          !playersEvent.fromCache &&
+          activeLocalSyncFlushPromise === null
+        ) {
+          if (!matchedPendingPatchId) {
+            pendingPatchFieldsById.clear();
           }
-        } else if (remoteSelf.lastPatchId !== lastAppliedRemotePatchId) {
-          lastAppliedRemotePatchId = remoteSelf.lastPatchId;
-          if (hasPendingOrInFlightLocalSync()) {
-            applyRemotePlayerSnapshotToGameStore(
-              remoteSelf,
-              getProtectedLocalFields(),
-            );
-          } else {
-            applyRemotePlayerSnapshotToGameStore(remoteSelf);
+          if (pendingPatchFieldsById.size === 0) {
+            lastSentSelfSnapshot = null;
           }
         }
       }
@@ -5291,7 +5328,7 @@ export function createLiveRoomRuntimeActions(
           }
         }
         cancelPendingLocalSync({ clearDirty: true });
-        pendingPatchIds.clear();
+        pendingPatchFieldsById.clear();
         lastSentSelfSnapshot = null;
         const latestState = get();
         if (!latestState.roomCode || latestState.roomCode !== state.roomCode) {
