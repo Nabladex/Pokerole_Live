@@ -342,6 +342,7 @@ export function buildFreshRoomDocument(params: {
     campaignJournal: createEmptyCampaignJournal(0),
     activeContest: null,
     lastNewDayReport: null,
+    mapState: createDefaultRoomMapState(params.now),
   };
 }
 
@@ -2731,15 +2732,34 @@ export async function mutateRoomMapStateTransaction(
   return runTransaction(db, async (tx) => {
     const snap = await tx.get(ref);
     if (!snap.exists()) return null;
-    const doc = normalizeRoomDocument(snap.data() as RoomDocument);
+    const rawData = snap.data() as RoomDocument;
+    const rawMapState =
+      rawData && typeof rawData === 'object' ? rawData.mapState : undefined;
+    const rawHasActiveTurnTokenId =
+      !!rawMapState &&
+      typeof rawMapState === 'object' &&
+      !Array.isArray(rawMapState) &&
+      Object.prototype.hasOwnProperty.call(rawMapState, 'activeTurnTokenId') &&
+      rawMapState.activeTurnTokenId !== undefined;
+    const doc = normalizeRoomDocument(rawData);
     const now = Date.now();
     const prev = doc.mapState
       ? normalizeRoomMapState(doc.mapState)
       : createDefaultRoomMapState(now);
-    const next = normalizeRoomMapState({
+    const normalizedNext = normalizeRoomMapState({
       ...mutator(prev, doc),
       updatedAt: now,
     });
+    let next: RoomMapState = normalizedNext;
+    if (
+      rawMapState !== undefined &&
+      !rawHasActiveTurnTokenId &&
+      normalizedNext.activeTurnTokenId == null &&
+      'activeTurnTokenId' in normalizedNext
+    ) {
+      next = { ...normalizedNext };
+      delete next.activeTurnTokenId;
+    }
     const projectedDoc: RoomDocument = {
       ...doc,
       mapState: next,

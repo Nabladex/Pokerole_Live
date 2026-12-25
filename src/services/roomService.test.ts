@@ -133,15 +133,21 @@ import {
   normalizeRoomCode,
   parseCombatantRef,
   applyGiftPokemonInRoomDoc,
+  applyGuardedPlayerPingMutation,
+  applyMapPing,
+  applyMoveMapToken,
+  applyUpsertMapToken,
   applyMasterMovePlayerPokemonInRoomDoc,
   applyMasterUpdatePlayerPokemonInRoomDoc,
   applyMasterUpdatePlayerTrainerInRoomDoc,
   applyPokemonCenterHealInRoomDoc,
   buildSyntheticTrainerFromRoomPlayer,
+  createDefaultRoomMapState,
   findRoomNameConflict,
   isPlaceholderTrainerName,
   resolveRoomCombatant,
   stripUndefined,
+  validateAndApplyPlayerTokenMutation,
   type RoomDocument,
   ARENA_DEPLOYED_GUARD_ERROR,
   MAX_ROOM_PLAYER_MONEY,
@@ -158,6 +164,7 @@ import {
   adjustRoomEggDaysTransaction,
   advanceRoomRoundTransaction,
   applyRoomMedicineTransaction,
+  assertRoomDocumentWithinLimit,
   awardRoomContestRibbonTransaction,
   buildFreshRoomDocument,
   clearRoomExtendedCheckTransaction,
@@ -8814,6 +8821,12 @@ describe('Weather allowlist, host/role lock, fail-fast auth, and host UID mismat
     expect(firestoreRulesText).toContain('playerAuthUidPreservedAtIndex(');
     expect(firestoreRulesText).toContain('newPlayerAuthUidValidAtIndex(');
     expect(firestoreRulesText).toContain('validPlayerMapStateUpdate()');
+    expect(firestoreRulesText).toContain('isNullOrAbsent(');
+    expect(firestoreRulesText).toContain('optionalNullableFieldUnchanged(');
+    expect(firestoreRulesText).toContain('validInitialPlayerMapState(');
+    expect(firestoreRulesText).toContain("!('mapState' in resource.data)");
+    expect(firestoreRulesText).toContain('afterMapState.round == 1');
+    expect(firestoreRulesText).toContain('afterMapState.maps is list');
     expect(firestoreRulesText).toContain('allMapScenesPreserved(');
     expect(firestoreRulesText).toContain('afterMaps[idx].terrain == beforeMaps[idx].terrain');
     expect(firestoreRulesText).toContain('afterMaps[idx].fogEnabled == beforeMaps[idx].fogEnabled');
@@ -11801,6 +11814,202 @@ describe('Trick Room BattlefieldState synchronization', () => {
         errorMessage: original.errorMessage,
       });
     }
+  });
+});
+
+describe('Fresh room mapState seeding and legacy activeTurnTokenId preservation', () => {
+  it('buildFreshRoomDocument seeds default mapState matching createDefaultRoomMapState(now) within size limit', () => {
+    const now = 1_700_000_000_000;
+    const freshDoc = buildFreshRoomDocument({
+      roomCode: 'MAP-1001',
+      hostId: 'host-1',
+      masterUid: 'master-uid-1',
+      trainerName: 'Master',
+      trainerRank: 'starter',
+      defenseMode: 'videogame',
+      patchId: 'patch-1',
+      now,
+    });
+
+    expect(freshDoc.mapState).toEqual(createDefaultRoomMapState(now));
+    expect(() => assertRoomDocumentWithinLimit(freshDoc)).not.toThrow();
+  });
+
+  it('mutateRoomMapStateTransaction succeeds for player pings and token moves on newly created rooms without prior Master writes', async () => {
+    const freshDoc = buildFreshRoomDocument({
+      roomCode: 'MAP-1002',
+      hostId: 'host-1',
+      masterUid: 'master-uid-1',
+      trainerName: 'Master',
+      trainerRank: 'starter',
+      defenseMode: 'videogame',
+      patchId: 'patch-1',
+      now: 1000,
+    });
+    let storedDoc: RoomDocument = structuredClone(freshDoc);
+    const txUpdate = vi.fn((_ref: unknown, fields: Record<string, unknown>) => {
+      storedDoc = { ...storedDoc, ...fields } as RoomDocument;
+    });
+    firestoreMocks.runTransaction.mockImplementation(
+      async (_db: unknown, cb: (tx: unknown) => Promise<unknown>) =>
+        cb({
+          get: async () => ({
+            exists: () => true,
+            data: () => structuredClone(storedDoc),
+          }),
+          update: txUpdate,
+        }),
+    );
+
+    const activeMapId = freshDoc.mapState!.activeMapId;
+
+    // 1) Player sends a map ping right after room creation
+    const afterPing = await mutateRoomMapStateTransaction('MAP-1002', (prev) =>
+      applyGuardedPlayerPingMutation(
+        prev,
+        applyMapPing(prev, activeMapId, 42, 58, 'Misty', '#2563EB', 2000),
+      ),
+    );
+    expect(afterPing).not.toBeNull();
+    expect(afterPing?.ping?.senderName).toBe('Misty');
+    expect(txUpdate).toHaveBeenCalledTimes(1);
+
+    // 2) Player adds and moves an owned token without prior Master map edits
+    const afterAddToken = await mutateRoomMapStateTransaction('MAP-1002', (prev) => {
+      const candidate = applyUpsertMapToken(
+        prev,
+        activeMapId,
+        {
+          id: 'tok_staryu',
+          kind: 'pokemon',
+          name: 'Staryu',
+          affiliation: 'ally',
+          ownerPlayerId: 'plr_misty',
+          x: 20,
+          y: 30,
+          size: 1,
+          currentHp: 5,
+          maxHp: 5,
+          movementCells: 4,
+          initiative: 10,
+          statuses: [],
+        },
+        2100,
+      );
+      const res = validateAndApplyPlayerTokenMutation(
+        prev,
+        candidate,
+        activeMapId,
+        'tok_staryu',
+        'plr_misty',
+      );
+      expect(res.ok).toBe(true);
+      return res.ok ? res.nextState : prev;
+    });
+    expect(
+      afterAddToken?.maps
+        .find((m) => m.id === activeMapId)
+        ?.tokens.some((t) => t.id === 'tok_staryu'),
+    ).toBe(true);
+
+    const afterMoveToken = await mutateRoomMapStateTransaction('MAP-1002', (prev) => {
+      const candidate = applyMoveMapToken(
+        prev,
+        activeMapId,
+        'tok_staryu',
+        65,
+        75,
+        { now: 2200 },
+      );
+      const res = validateAndApplyPlayerTokenMutation(
+        prev,
+        candidate,
+        activeMapId,
+        'tok_staryu',
+        'plr_misty',
+      );
+      expect(res.ok).toBe(true);
+      return res.ok ? res.nextState : prev;
+    });
+    const movedToken = afterMoveToken?.maps
+      .find((m) => m.id === activeMapId)
+      ?.tokens.find((t) => t.id === 'tok_staryu');
+    expect(movedToken?.x).toBe(65);
+    expect(movedToken?.y).toBe(75);
+    expect(txUpdate).toHaveBeenCalledTimes(3);
+  });
+
+  it('mutateRoomMapStateTransaction preserves omitted activeTurnTokenId on legacy rooms and supports legacy rooms missing mapState', async () => {
+    const baseDoc = buildFreshRoomDocument({
+      roomCode: 'MAP-1003',
+      hostId: 'host-1',
+      masterUid: 'master-uid-1',
+      trainerName: 'Master',
+      trainerRank: 'starter',
+      defenseMode: 'videogame',
+      patchId: 'patch-1',
+      now: 1000,
+    });
+
+    // Case A: Legacy room with mapState omitting activeTurnTokenId
+    const legacyMapState = { ...createDefaultRoomMapState(1000) };
+    delete legacyMapState.activeTurnTokenId;
+    let storedLegacyDoc: RoomDocument = {
+      ...structuredClone(baseDoc),
+      mapState: legacyMapState,
+    };
+    const writtenPayloads: Array<Record<string, unknown>> = [];
+    firestoreMocks.runTransaction.mockImplementation(
+      async (_db: unknown, cb: (tx: unknown) => Promise<unknown>) =>
+        cb({
+          get: async () => ({
+            exists: () => true,
+            data: () => structuredClone(storedLegacyDoc),
+          }),
+          update: (_ref: unknown, fields: Record<string, unknown>) => {
+            writtenPayloads.push(structuredClone(fields));
+            storedLegacyDoc = { ...storedLegacyDoc, ...fields } as RoomDocument;
+          },
+        }),
+    );
+
+    // Even if a mutator writes activeTurnTokenId: null, omitted key stays omitted
+    const afterLegacyPing = await mutateRoomMapStateTransaction(
+      'MAP-1003',
+      (prev) => ({
+        ...applyGuardedPlayerPingMutation(
+          prev,
+          applyMapPing(prev, prev.activeMapId, 33, 44, 'Brock', '#D97706', 2000),
+        ),
+        activeTurnTokenId: null,
+      }),
+    );
+    expect(afterLegacyPing).not.toBeNull();
+    expect('activeTurnTokenId' in (afterLegacyPing as object)).toBe(false);
+    const writtenMapState = writtenPayloads[0].mapState as Record<string, unknown>;
+    expect('activeTurnTokenId' in writtenMapState).toBe(false);
+
+    // Explicit non-null activeTurnTokenId (e.g. Master setting turn) is still written
+    const afterSetTurn = await mutateRoomMapStateTransaction('MAP-1003', (prev) => ({
+      ...prev,
+      activeTurnTokenId: 'tok_onix',
+    }));
+    expect(afterSetTurn?.activeTurnTokenId).toBe('tok_onix');
+
+    // Case B: Legacy room missing mapState altogether initializes default mapState safely
+    const legacyNoMapDoc: RoomDocument = structuredClone(baseDoc);
+    delete legacyNoMapDoc.mapState;
+    storedLegacyDoc = legacyNoMapDoc;
+    const afterInitPing = await mutateRoomMapStateTransaction('MAP-1003', (prev) =>
+      applyGuardedPlayerPingMutation(
+        prev,
+        applyMapPing(prev, prev.activeMapId, 15, 25, 'Red', '#DC2626', 3000),
+      ),
+    );
+    expect(afterInitPing?.round).toBe(1);
+    expect(afterInitPing?.maps.length).toBeGreaterThan(0);
+    expect(afterInitPing?.activeTurnTokenId).toBeNull();
+    expect(afterInitPing?.ping?.senderName).toBe('Red');
   });
 });
 

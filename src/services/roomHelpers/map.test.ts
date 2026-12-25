@@ -1074,4 +1074,97 @@ describe('roomHelpers/map', () => {
     );
     expect(applySetFogEnabled(state, 'map_missing', false, 121)).toBe(state);
   });
+
+  it('preserves omitted activeTurnTokenId during normalizeRoomMapState and guarded player map mutations', () => {
+    const base = createDefaultRoomMapState(500);
+    const ownedToken: MapToken = {
+      id: 'tok_player_1',
+      kind: 'pokemon',
+      name: 'Eevee',
+      affiliation: 'ally',
+      ownerPlayerId: 'plr_1',
+      x: 25,
+      y: 35,
+      size: 1,
+      currentHp: 5,
+      maxHp: 5,
+      movementCells: 4,
+      initiative: 8,
+      statuses: [],
+    };
+    const legacyRawWithoutKey = {
+      activeMapId: base.activeMapId,
+      maps: base.maps.map((scene) =>
+        scene.id === base.activeMapId
+          ? { ...scene, tokens: [ownedToken] }
+          : scene,
+      ),
+      round: 1,
+      ping: null,
+      updatedAt: 500,
+    };
+
+    const normalizedOmitted = normalizeRoomMapState(legacyRawWithoutKey);
+    expect('activeTurnTokenId' in normalizedOmitted).toBe(false);
+    expect(normalizedOmitted.activeTurnTokenId).toBeUndefined();
+
+    // Undefined value is also treated as omitted
+    const normalizedUndefined = normalizeRoomMapState({
+      ...legacyRawWithoutKey,
+      activeTurnTokenId: undefined,
+    });
+    expect('activeTurnTokenId' in normalizedUndefined).toBe(false);
+
+    // Explicit null and string values remain preserved
+    const normalizedNull = normalizeRoomMapState({
+      ...legacyRawWithoutKey,
+      activeTurnTokenId: null,
+    });
+    expect('activeTurnTokenId' in normalizedNull).toBe(true);
+    expect(normalizedNull.activeTurnTokenId).toBeNull();
+
+    const normalizedString = normalizeRoomMapState({
+      ...legacyRawWithoutKey,
+      activeTurnTokenId: 'tok_player_1',
+    });
+    expect(normalizedString.activeTurnTokenId).toBe('tok_player_1');
+
+    // Guarded player ping preserves omitted activeTurnTokenId
+    const pingCandidate = applyMapPing(
+      normalizedOmitted,
+      normalizedOmitted.activeMapId,
+      50,
+      50,
+      'Ash',
+      '#D99B26',
+      600,
+    );
+    const afterPing = normalizeRoomMapState(
+      applyGuardedPlayerPingMutation(normalizedOmitted, pingCandidate),
+    );
+    expect('activeTurnTokenId' in afterPing).toBe(false);
+    expect(afterPing.ping?.senderName).toBe('Ash');
+
+    // Guarded player token move preserves omitted activeTurnTokenId
+    const movedCandidate = applyMoveMapToken(
+      normalizedOmitted,
+      normalizedOmitted.activeMapId,
+      'tok_player_1',
+      60,
+      70,
+      { now: 700 },
+    );
+    const moveRes = validateAndApplyPlayerTokenMutation(
+      normalizedOmitted,
+      movedCandidate,
+      normalizedOmitted.activeMapId,
+      'tok_player_1',
+      'plr_1',
+    );
+    expect(moveRes.ok).toBe(true);
+    if (moveRes.ok) {
+      const afterMove = normalizeRoomMapState(moveRes.nextState);
+      expect('activeTurnTokenId' in afterMove).toBe(false);
+    }
+  });
 });
