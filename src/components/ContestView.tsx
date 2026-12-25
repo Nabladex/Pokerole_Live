@@ -50,6 +50,19 @@ import {
   D6SuccessIcon,
   MoveCategoryIcon,
 } from './icons';
+import {
+  buildContestAppealScopeKey,
+  createScopedAppealState,
+  createScopedIntroState,
+  resolveScopedAppealState,
+  resolveScopedIntroState,
+  updateScopedAppealState,
+  updateScopedIntroState,
+  type AppealFormFields,
+  type IntroBonusFields,
+  type ScopedAppealFormState,
+  type ScopedIntroBonusState,
+} from './contestFormState';
 
 const CATEGORY_ORDER: ContestCategory[] = [
   'cool',
@@ -256,6 +269,26 @@ export function ContestView({ data }: { data: GameData | null }) {
     : localActiveContest;
   const activeContestId = activeContest?.id ?? '';
   const poolScopeKey = isLive ? `live:${roomCode ?? ''}` : 'local';
+  const safeTurnIndex =
+    activeContest && activeContest.participants.length > 0
+      ? Math.max(
+          0,
+          Math.min(
+            activeContest.participants.length - 1,
+            Number.isFinite(activeContest.activeTurnIndex)
+              ? Math.trunc(activeContest.activeTurnIndex)
+              : 0,
+          ),
+        )
+      : -1;
+  const activeParticipant =
+    activeContest && activeContest.phase === 'appeal' && safeTurnIndex >= 0
+      ? (activeContest.participants[safeTurnIndex] ?? null)
+      : null;
+  const appealScopeKey = buildContestAppealScopeKey(
+    activeContestId,
+    activeParticipant?.id,
+  );
 
   const speciesMap = useMemo(() => data?.speciesMap ?? {}, [data]);
   const movesMap = useMemo(() => data?.movesMap ?? {}, [data]);
@@ -299,18 +332,50 @@ export function ContestView({ data }: { data: GameData | null }) {
   const busyActionRef = useRef(false);
   const [confirmClose, setConfirmClose] = useState(false);
   const [feedback, setFeedback] = useState<{ kind: 'info' | 'success' | 'error'; text: string } | null>(null);
-  const [introBonusById, setIntroBonusById] = useState<Record<string, number>>({});
-  const [introBonusDraftById, setIntroBonusDraftById] = useState<Record<string, string>>({});
+  const [introBonusState, setIntroBonusState] = useState<ScopedIntroBonusState>(() =>
+    createScopedIntroState(activeContestId),
+  );
+  const { bonusById: introBonusById, draftById: introBonusDraftById } =
+    resolveScopedIntroState(introBonusState, activeContestId);
+  const updateIntroBonusState = (
+    updater: (prev: IntroBonusFields) => IntroBonusFields,
+  ) => {
+    setIntroBonusState((prev) =>
+      updateScopedIntroState(prev, activeContestId, updater),
+    );
+  };
+  const resetIntroBonusState = () => {
+    setIntroBonusState(createScopedIntroState(''));
+  };
 
-  // Appeal panel state
-  const [selectedMoveId, setSelectedMoveId] = useState<string>('');
-  const [overrideCategory, setOverrideCategory] = useState<ContestCategory | ''>('');
-  const [jamTargetId, setJamTargetId] = useState<string>('');
-  const [appealBonusDice, setAppealBonusDice] = useState<number>(0);
-  const [appealBonusDraft, setAppealBonusDraft] = useState<string | null>(null);
-  const [moveSearch, setMoveSearch] = useState('');
-  const [moveCategoryFilter, setMoveCategoryFilter] = useState<ContestCategory | 'all'>('all');
-  const [showAllMovesSearch, setShowAllMovesSearch] = useState(false);
+  // Appeal panel state (scoped to activeContestId + activeParticipant.id so stale turn inputs reset automatically)
+  const [appealFormState, setAppealFormState] = useState<ScopedAppealFormState>(() =>
+    createScopedAppealState(appealScopeKey),
+  );
+  const resolvedAppealForm = useMemo(
+    () => resolveScopedAppealState(appealFormState, appealScopeKey),
+    [appealFormState, appealScopeKey],
+  );
+  const {
+    selectedMoveId,
+    overrideCategory,
+    jamTargetId,
+    appealBonusDice,
+    appealBonusDraft,
+    moveSearch,
+    moveCategoryFilter,
+    showAllMovesSearch,
+  } = resolvedAppealForm;
+  const updateAppealForm = (
+    updater: (prev: AppealFormFields) => AppealFormFields,
+  ) => {
+    setAppealFormState((prev) =>
+      updateScopedAppealState(prev, appealScopeKey, updater),
+    );
+  };
+  const resetAppealForm = () => {
+    setAppealFormState(createScopedAppealState(''));
+  };
 
   // Results award target (scoped to activeContestId so stale choices reset cleanly)
   const [awardTargetState, setAwardTargetState] = useState<{
@@ -575,17 +640,11 @@ export function ContestView({ data }: { data: GameData | null }) {
         return;
       }
       setDraftPerformDrafts({});
-      setIntroBonusById({});
-      setIntroBonusDraftById({});
+      resetIntroBonusState();
       setAwardTargetState({ contestId: '', playerId: '' });
       setLocalNpcAwardState({ contestId: '', allowed: false });
       setConfirmClose(false);
-      setSelectedMoveId('');
-      setOverrideCategory('');
-      setJamTargetId('');
-      setAppealBonusDice(0);
-      setAppealBonusDraft(null);
-      setShowAllMovesSearch(false);
+      resetAppealForm();
       setFeedback({
         kind: 'success',
         text: `Gara "${saved.title}" avviata! Fase Introduzione aperta.`,
@@ -611,10 +670,8 @@ export function ContestView({ data }: { data: GameData | null }) {
       setConfirmClose(false);
       setAwardTargetState({ contestId: '', playerId: '' });
       setLocalNpcAwardState({ contestId: '', allowed: false });
-      setIntroBonusById({});
-      setIntroBonusDraftById({});
-      setAppealBonusDice(0);
-      setAppealBonusDraft(null);
+      resetIntroBonusState();
+      resetAppealForm();
       setFeedback({ kind: 'info', text: 'Gara chiusa.' });
     });
   };
@@ -629,11 +686,13 @@ export function ContestView({ data }: { data: GameData | null }) {
       -4,
       6,
     );
-    setIntroBonusById((prev) => ({ ...prev, [participant.id]: bonus }));
-    setIntroBonusDraftById((prev) => {
-      const next = { ...prev };
-      delete next[participant.id];
-      return next;
+    updateIntroBonusState((prev) => {
+      const nextDraftById = { ...prev.draftById };
+      delete nextDraftById[participant.id];
+      return {
+        bonusById: { ...prev.bonusById, [participant.id]: bonus },
+        draftById: nextDraftById,
+      };
     });
 
     await runBusyAction(async () => {
@@ -748,9 +807,7 @@ export function ContestView({ data }: { data: GameData | null }) {
           return;
         }
       }
-      setSelectedMoveId('');
-      setOverrideCategory('');
-      setJamTargetId('');
+      resetAppealForm();
     });
   };
 
@@ -772,8 +829,11 @@ export function ContestView({ data }: { data: GameData | null }) {
       -2,
       4,
     );
-    setAppealBonusDice(committedBonus);
-    setAppealBonusDraft(null);
+    updateAppealForm((prev) => ({
+      ...prev,
+      appealBonusDice: committedBonus,
+      appealBonusDraft: null,
+    }));
 
     await runBusyAction(async () => {
       setFeedback(null);
@@ -812,12 +872,7 @@ export function ContestView({ data }: { data: GameData | null }) {
         return;
       }
       const lastEntry = updated.appeals[updated.appeals.length - 1];
-      setJamTargetId('');
-      setOverrideCategory('');
-      setAppealBonusDice(0);
-      setAppealBonusDraft(null);
-      setSelectedMoveId('');
-      setShowAllMovesSearch(false);
+      resetAppealForm();
 
       if (lastEntry) {
         const prefix = updated.phase === 'results' ? 'Gara conclusa! ' : '';
@@ -872,24 +927,6 @@ export function ContestView({ data }: { data: GameData | null }) {
       });
     });
   };
-
-  const safeTurnIndex =
-    activeContest && activeContest.participants.length > 0
-      ? Math.max(
-          0,
-          Math.min(
-            activeContest.participants.length - 1,
-            Number.isFinite(activeContest.activeTurnIndex)
-              ? Math.trunc(activeContest.activeTurnIndex)
-              : 0,
-          ),
-        )
-      : -1;
-
-  const activeParticipant =
-    activeContest && activeContest.phase === 'appeal' && safeTurnIndex >= 0
-      ? (activeContest.participants[safeTurnIndex] ?? null)
-      : null;
 
   const activePokemonInstance = activeParticipant
     ? findPokemonByRefId(activeParticipant.refId, activeParticipant.ownerPlayerId)
@@ -2021,9 +2058,12 @@ export function ContestView({ data }: { data: GameData | null }) {
                             max={6}
                             value={introBonusDraftById[p.id] ?? String(bonusVal)}
                             onChange={(e) =>
-                              setIntroBonusDraftById((prev) => ({
+                              updateIntroBonusState((prev) => ({
                                 ...prev,
-                                [p.id]: e.target.value,
+                                draftById: {
+                                  ...prev.draftById,
+                                  [p.id]: e.target.value,
+                                },
                               }))
                             }
                             onBlur={() => {
@@ -2033,14 +2073,16 @@ export function ContestView({ data }: { data: GameData | null }) {
                                 -4,
                                 6,
                               );
-                              setIntroBonusById((prev) => ({
-                                ...prev,
-                                [p.id]: committed,
-                              }));
-                              setIntroBonusDraftById((prev) => {
-                                const next = { ...prev };
-                                delete next[p.id];
-                                return next;
+                              updateIntroBonusState((prev) => {
+                                const nextDraftById = { ...prev.draftById };
+                                delete nextDraftById[p.id];
+                                return {
+                                  bonusById: {
+                                    ...prev.bonusById,
+                                    [p.id]: committed,
+                                  },
+                                  draftById: nextDraftById,
+                                };
                               });
                             }}
                             aria-label={`Bonus dadi per ${p.name}`}
@@ -2168,7 +2210,12 @@ export function ContestView({ data }: { data: GameData | null }) {
                     <button
                       type="button"
                       aria-pressed={showAllMovesSearch}
-                      onClick={() => setShowAllMovesSearch((v) => !v)}
+                      onClick={() =>
+                        updateAppealForm((prev) => ({
+                          ...prev,
+                          showAllMovesSearch: !prev.showAllMovesSearch,
+                        }))
+                      }
                       className="pr-btn-secondary min-h-8 px-2.5 py-1 text-[11px]"
                     >
                       <Search className="h-3 w-3" aria-hidden="true" />
@@ -2192,8 +2239,11 @@ export function ContestView({ data }: { data: GameData | null }) {
                           type="button"
                           aria-pressed={isSelected}
                           onClick={() => {
-                            setSelectedMoveId(move.id);
-                            setOverrideCategory('');
+                            updateAppealForm((prev) => ({
+                              ...prev,
+                              selectedMoveId: move.id,
+                              overrideCategory: '',
+                            }));
                           }}
                           className="flex flex-col items-start gap-1.5 rounded-xl border p-3 text-left transition-colors"
                           style={
@@ -2271,7 +2321,12 @@ export function ContestView({ data }: { data: GameData | null }) {
                         <input
                           type="text"
                           value={moveSearch}
-                          onChange={(e) => setMoveSearch(e.target.value)}
+                          onChange={(e) =>
+                            updateAppealForm((prev) => ({
+                              ...prev,
+                              moveSearch: e.target.value,
+                            }))
+                          }
                           placeholder="Cerca mossa per nome..."
                           aria-label="Cerca mossa per nome"
                           className="pr-input py-2 pl-8 pr-3 text-xs placeholder:text-[var(--pr-text-subtle)]"
@@ -2280,7 +2335,10 @@ export function ContestView({ data }: { data: GameData | null }) {
                       <select
                         value={moveCategoryFilter}
                         onChange={(e) =>
-                          setMoveCategoryFilter(e.target.value as ContestCategory | 'all')
+                          updateAppealForm((prev) => ({
+                            ...prev,
+                            moveCategoryFilter: e.target.value as ContestCategory | 'all',
+                          }))
                         }
                         aria-label="Filtra mosse per categoria"
                         className="pr-input w-auto py-2 text-xs"
@@ -2306,8 +2364,11 @@ export function ContestView({ data }: { data: GameData | null }) {
                             type="button"
                             aria-pressed={isSelected}
                             onClick={() => {
-                              setSelectedMoveId(move.id);
-                              setOverrideCategory('');
+                              updateAppealForm((prev) => ({
+                                ...prev,
+                                selectedMoveId: move.id,
+                                overrideCategory: '',
+                              }));
                             }}
                             className="flex flex-col items-start gap-1 rounded-lg border p-2 text-left text-xs transition-colors"
                             style={
@@ -2373,7 +2434,12 @@ export function ContestView({ data }: { data: GameData | null }) {
                     <select
                       value={overrideCategory}
                       aria-label="Override categoria mossa"
-                      onChange={(e) => setOverrideCategory(e.target.value as ContestCategory | '')}
+                      onChange={(e) =>
+                        updateAppealForm((prev) => ({
+                          ...prev,
+                          overrideCategory: e.target.value as ContestCategory | '',
+                        }))
+                      }
                       className="pr-input py-1.5 text-xs"
                     >
                       <option value="">
@@ -2398,7 +2464,12 @@ export function ContestView({ data }: { data: GameData | null }) {
                     <select
                       value={jamTargetId}
                       aria-label="Seleziona rivale da intralciare"
-                      onChange={(e) => setJamTargetId(e.target.value)}
+                      onChange={(e) =>
+                        updateAppealForm((prev) => ({
+                          ...prev,
+                          jamTargetId: e.target.value,
+                        }))
+                      }
                       className="pr-input py-1.5 text-xs"
                     >
                       <option value="">Nessuno</option>
@@ -2422,7 +2493,12 @@ export function ContestView({ data }: { data: GameData | null }) {
                       max={4}
                       aria-label="Bonus o malus dadi esibizione"
                       value={appealBonusDraft ?? String(appealBonusDice)}
-                      onChange={(e) => setAppealBonusDraft(e.target.value)}
+                      onChange={(e) =>
+                        updateAppealForm((prev) => ({
+                          ...prev,
+                          appealBonusDraft: e.target.value,
+                        }))
+                      }
                       onBlur={() => {
                         const committed = parseClampedDraft(
                           appealBonusDraft ?? undefined,
@@ -2430,8 +2506,11 @@ export function ContestView({ data }: { data: GameData | null }) {
                           -2,
                           4,
                         );
-                        setAppealBonusDice(committed);
-                        setAppealBonusDraft(null);
+                        updateAppealForm((prev) => ({
+                          ...prev,
+                          appealBonusDice: committed,
+                          appealBonusDraft: null,
+                        }));
                       }}
                       className="pr-input font-mono-num py-1.5 text-xs font-bold"
                     />
