@@ -23,7 +23,13 @@ import {
 } from '../engine';
 import { useGameStore } from '../store/useGameStore';
 import { useRoomStore } from '../store/useRoomStore';
-import { compressAvatarImageFile } from '../utils/mapImage';
+import {
+  MAX_ROOM_IMAGES_BYTES,
+  compressAvatarImageFile,
+  estimateDataUrlBytes,
+  estimateRoomImagesBytes,
+  formatRoomImageBudgetError,
+} from '../utils/mapImage';
 import type {
   RankId,
   SocialAttributeKey,
@@ -457,6 +463,22 @@ export function TrainerDialog({ open, onClose }: TrainerDialogProps) {
                         setAvatarError(null);
                         try {
                           const res = await compressAvatarImageFile(file);
+                          if (isRoomLive && roomDoc) {
+                            const usedBytes = estimateRoomImagesBytes(roomDoc);
+                            const prevAvatarBytes = estimateDataUrlBytes(
+                              roomDoc.players?.[roomPlayerId]?.trainerSheet
+                                ?.avatarUrl ?? '',
+                            );
+                            const projectedBytes =
+                              Math.max(0, usedBytes - prevAvatarBytes) +
+                              res.byteSize;
+                            if (projectedBytes > MAX_ROOM_IMAGES_BYTES) {
+                              setAvatarError(
+                                formatRoomImageBudgetError(projectedBytes),
+                              );
+                              return;
+                            }
+                          }
                           updateTrainer({ avatarUrl: res.dataUrl });
                         } catch (err) {
                           setAvatarError(

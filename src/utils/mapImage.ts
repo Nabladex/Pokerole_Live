@@ -1,13 +1,28 @@
-import type { RoomMapScene } from '../types';
+import type { RoomMapScene, RoomMapState } from '../types';
 
 export const MAX_ROOM_MAP_IMAGES_BYTES = 550_000;
+export const MAX_ROOM_IMAGES_BYTES = MAX_ROOM_MAP_IMAGES_BYTES;
+export const FIRESTORE_MAX_DOCUMENT_BYTES = 1_048_576;
+export const MAX_ROOM_DOCUMENT_BYTES = 950_000;
 export const DEFAULT_MAX_MAP_IMAGE_DIMENSION = 1280;
 export const DEFAULT_MAX_MAP_IMAGE_BYTES = 180_000;
+
+const utf8Encoder = new TextEncoder();
 
 export interface CompressedMapImage {
   dataUrl: string;
   aspectRatio: number;
   byteSize: number;
+}
+
+export interface RoomImageBudgetSource {
+  mapState?: Pick<RoomMapState, 'maps'> | null;
+  maps?: readonly RoomMapScene[] | null;
+  players?:
+    | Record<string, { trainerSheet?: { avatarUrl?: string } } | undefined>
+    | readonly { trainerSheet?: { avatarUrl?: string } }[]
+    | null;
+  npcRoster?: readonly { avatarUrl?: string }[] | null;
 }
 
 export function isValidExternalImageUrl(url: string): boolean {
@@ -21,12 +36,14 @@ export function isValidExternalImageUrl(url: string): boolean {
   }
 }
 
+export function estimateUtf8Bytes(text: string): number {
+  if (!text) return 0;
+  return utf8Encoder.encode(text).byteLength;
+}
+
 export function estimateDataUrlBytes(dataUrl: string): number {
-  if (!dataUrl.startsWith('data:')) return 0;
-  const commaIdx = dataUrl.indexOf(',');
-  if (commaIdx === -1) return dataUrl.length;
-  const base64Len = dataUrl.length - commaIdx - 1;
-  return Math.floor((base64Len * 3) / 4);
+  if (!dataUrl || !dataUrl.startsWith('data:')) return 0;
+  return estimateUtf8Bytes(dataUrl);
 }
 
 export function estimateMapImagesBytes(maps: readonly RoomMapScene[]): number {
@@ -35,8 +52,66 @@ export function estimateMapImagesBytes(maps: readonly RoomMapScene[]): number {
     if (map.imageUrl && map.imageUrl.startsWith('data:')) {
       total += estimateDataUrlBytes(map.imageUrl);
     }
+    if (Array.isArray(map.tokens)) {
+      for (const token of map.tokens) {
+        if (token.customImageUrl && token.customImageUrl.startsWith('data:')) {
+          total += estimateDataUrlBytes(token.customImageUrl);
+        }
+      }
+    }
   }
   return total;
+}
+
+export function estimateRoomImagesBytes(
+  source: RoomImageBudgetSource | null | undefined,
+): number {
+  if (!source) return 0;
+  let total = 0;
+  const maps = source.maps ?? source.mapState?.maps ?? [];
+  total += estimateMapImagesBytes(maps);
+
+  if (source.players) {
+    const playerList = Array.isArray(source.players)
+      ? source.players
+      : Object.values(source.players);
+    for (const player of playerList) {
+      const avatarUrl = player?.trainerSheet?.avatarUrl;
+      if (avatarUrl && avatarUrl.startsWith('data:')) {
+        total += estimateDataUrlBytes(avatarUrl);
+      }
+    }
+  }
+
+  if (source.npcRoster) {
+    for (const npc of source.npcRoster) {
+      if (npc?.avatarUrl && npc.avatarUrl.startsWith('data:')) {
+        total += estimateDataUrlBytes(npc.avatarUrl);
+      }
+    }
+  }
+
+  return total;
+}
+
+export function estimateSerializedDocumentBytes(doc: unknown): number {
+  const json = JSON.stringify(doc);
+  if (!json) return 0;
+  return estimateUtf8Bytes(json);
+}
+
+export function formatRoomImageBudgetError(
+  projectedBytes: number,
+  maxBytes: number = MAX_ROOM_IMAGES_BYTES,
+): string {
+  return `Spazio immagini stanza insufficiente (${Math.ceil(projectedBytes / 1024)} / ${Math.round(maxBytes / 1024)} KB). Usa un URL esterno o rimuovi un’immagine/avatar.`;
+}
+
+export function formatRoomDocumentLimitError(
+  projectedBytes: number,
+  maxBytes: number = MAX_ROOM_DOCUMENT_BYTES,
+): string {
+  return `Limite spazio della Stanza Live superato (${Math.ceil(projectedBytes / 1024)} / ${Math.round(maxBytes / 1024)} KB). Rimuovi una mappa o un avatar, oppure usa un URL esterno.`;
 }
 
 function loadImageFromFile(file: File): Promise<HTMLImageElement> {

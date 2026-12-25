@@ -159,6 +159,9 @@ import {
   findExistingPlayerEntry,
   joinLiveRoom,
   syncPlayerEntry,
+  mutateRoomMapStateTransaction,
+  saveRoomNpcTrainerTransaction,
+  RoomDocumentSizeLimitError,
   patchRoomPokemonTransaction,
   masterMoveRoomPlayerPokemonTransaction,
   masterUpdateRoomPlayerPokemonTransaction,
@@ -8994,6 +8997,153 @@ describe('trainerSheet sync, legacy fallback, snapshot export, and live reset is
     } finally {
       useGameStore.getState().resetToDefaults();
     }
+  });
+});
+
+describe('Pre-write RoomDocument UTF-8 size guards', () => {
+  it('aborts mutateRoomMapStateTransaction, saveRoomNpcTrainerTransaction, masterUpdateRoomPlayerTrainerTransaction, and syncPlayerEntry before writing over-limit documents', async () => {
+    const oversizedDataUrl = `data:image/webp;base64,${'A'.repeat(320_000)}`;
+    const baseRoom = buildFreshRoomDocument({
+      roomCode: 'PIKA-9090',
+      hostId: 'master-1',
+      trainerName: 'Master',
+      trainerRank: 'master',
+      defenseMode: 'videogame',
+      patchId: 'init-patch',
+      now: 1000,
+    });
+    // Pre-populate room with ~700 KB of map images so adding another ~320 KB exceeds 950,000 bytes
+    const nearLimitRoom = {
+      ...baseRoom,
+      mapState: {
+        activeMapId: 'map-1',
+        round: 1,
+        updatedAt: 1000,
+        maps: [
+          {
+            id: 'map-1',
+            name: 'Map 1',
+            mode: 'exploration' as const,
+            backgroundKind: 'image' as const,
+            imageUrl: `data:image/webp;base64,${'B'.repeat(350_000)}`,
+            aspectRatio: 1.5,
+            showGrid: false,
+            snapToGrid: false,
+            gridCols: 12,
+            gridRows: 8,
+            metersPerCell: 1.5,
+            terrain: {},
+            fogEnabled: false,
+            fogCells: [],
+            tokens: [],
+            hotspots: [],
+            updatedAt: 1000,
+          },
+          {
+            id: 'map-2',
+            name: 'Map 2',
+            mode: 'exploration' as const,
+            backgroundKind: 'image' as const,
+            imageUrl: `data:image/webp;base64,${'C'.repeat(350_000)}`,
+            aspectRatio: 1.5,
+            showGrid: false,
+            snapToGrid: false,
+            gridCols: 12,
+            gridRows: 8,
+            metersPerCell: 1.5,
+            terrain: {},
+            fogEnabled: false,
+            fogCells: [],
+            tokens: [],
+            hotspots: [],
+            updatedAt: 1000,
+          },
+        ],
+      },
+    };
+
+    const txUpdate = vi.fn();
+    firestoreMocks.runTransaction.mockImplementation(
+      async (
+        _db: unknown,
+        fn: (tx: {
+          get: () => Promise<{ exists: () => boolean; data: () => unknown }>;
+          update: typeof txUpdate;
+        }) => Promise<unknown>,
+      ) =>
+        fn({
+          get: async () => ({
+            exists: () => true,
+            data: () => structuredClone(nearLimitRoom),
+          }),
+          update: txUpdate,
+        }),
+    );
+
+    // 1) mutateRoomMapStateTransaction aborts cleanly before tx.update
+    await expect(
+      mutateRoomMapStateTransaction('PIKA-9090', (prev) => ({
+        ...prev,
+        maps: [
+          ...prev.maps,
+          {
+            ...prev.maps[0],
+            id: 'map-3',
+            name: 'Map 3',
+            imageUrl: oversizedDataUrl,
+          },
+        ],
+      })),
+    ).rejects.toBeInstanceOf(RoomDocumentSizeLimitError);
+    expect(txUpdate).not.toHaveBeenCalled();
+
+    // 2) saveRoomNpcTrainerTransaction aborts cleanly before tx.update
+    await expect(
+      saveRoomNpcTrainerTransaction('PIKA-9090', {
+        id: 'npc-big',
+        name: 'Big NPC',
+        title: 'Capopalestra',
+        rank: 'rookie',
+        team: [],
+        avatarUrl: oversizedDataUrl,
+      }),
+    ).rejects.toBeInstanceOf(RoomDocumentSizeLimitError);
+    expect(txUpdate).not.toHaveBeenCalled();
+
+    // 3) masterUpdateRoomPlayerTrainerTransaction returns ok: false before tx.update
+    const masterRes = await masterUpdateRoomPlayerTrainerTransaction(
+      'PIKA-9090',
+      'master-1',
+      {
+        trainerSheetPatch: {
+          avatarUrl: oversizedDataUrl,
+        },
+      },
+    );
+    expect(masterRes.ok).toBe(false);
+    expect(masterRes.reason).toContain('Limite spazio della Stanza Live');
+    expect(txUpdate).not.toHaveBeenCalled();
+
+    // 4) syncPlayerEntry aborts cleanly before updateDoc when projected RoomDocument exceeds limit
+    firestoreMocks.updateDoc.mockClear();
+    const oversizedEntry = {
+      ...nearLimitRoom.players['master-1'],
+      trainerSheet: {
+        ...nearLimitRoom.players['master-1'].trainerSheet,
+        avatarUrl: oversizedDataUrl,
+      },
+      updatedAt: 2000,
+      lastPatchId: 'patch-oversized',
+    };
+    await expect(
+      syncPlayerEntry(
+        'PIKA-9090',
+        oversizedEntry,
+        nearLimitRoom.players['master-1'],
+        nearLimitRoom,
+      ),
+    ).rejects.toBeInstanceOf(RoomDocumentSizeLimitError);
+    expect(firestoreMocks.updateDoc).not.toHaveBeenCalled();
   });
 });
 

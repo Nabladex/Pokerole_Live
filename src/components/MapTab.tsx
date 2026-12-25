@@ -46,9 +46,11 @@ import type {
   TerrainTileKind,
 } from '../types';
 import {
-  MAX_ROOM_MAP_IMAGES_BYTES,
+  MAX_ROOM_IMAGES_BYTES,
   compressMapImageFile,
-  estimateMapImagesBytes,
+  estimateDataUrlBytes,
+  estimateRoomImagesBytes,
+  formatRoomImageBudgetError,
 } from '../utils/mapImage';
 import {
   MasterPlayerInspectorDialog,
@@ -345,7 +347,7 @@ export function MapTab({ data, onOpenSkillCheck }: MapTabProps) {
     affiliation: MapToken['affiliation'],
     hp: number = 6,
     will: number = 4,
-    avatarUrl?: string,
+    _avatarUrl?: string,
   ) => {
     const isNpc = ownerPlayerId.startsWith('npc:');
     const npcId = isNpc ? ownerPlayerId.slice(4) : undefined;
@@ -361,7 +363,6 @@ export function MapTab({ data, onOpenSkillCheck }: MapTabProps) {
             linkedTrainerPlayerId: ownerPlayerId,
           }),
       ownerName: isNpc ? 'Master (PNG)' : trainerName,
-      ...(avatarUrl ? { customImageUrl: avatarUrl } : {}),
       avatarText: trainerName.slice(0, 2).toUpperCase(),
       x: 45,
       y: 55,
@@ -573,9 +574,34 @@ export function MapTab({ data, onOpenSkillCheck }: MapTabProps) {
     );
   };
 
-  const handleUploadTokenAvatar = (token: MapToken, dataUrl: string) => {
+  const handleUploadTokenAvatar = (
+    token: MapToken,
+    dataUrl: string,
+  ): string | null => {
     const rv = resolvedById[token.id];
-    if (rv?.linkType === 'trainer' && rv.linkedPlayerId) {
+    const isLinkedTrainer = Boolean(rv?.linkType === 'trainer' && rv.linkedPlayerId);
+    const isLinkedNpc = Boolean(rv?.linkType === 'npc' && rv.linkedNpc && isMaster);
+
+    if (isRoomLive && roomDoc) {
+      const usedBytes = estimateRoomImagesBytes(roomDoc);
+      let replacedBytes = estimateDataUrlBytes(token.customImageUrl ?? '');
+      if (isLinkedTrainer && rv?.linkedPlayerId) {
+        replacedBytes += estimateDataUrlBytes(
+          roomPlayers[rv.linkedPlayerId]?.trainerSheet?.avatarUrl ?? '',
+        );
+      } else if (isLinkedNpc && rv?.linkedNpc) {
+        replacedBytes += estimateDataUrlBytes(rv.linkedNpc.avatarUrl ?? '');
+      }
+      const nextBytes = estimateDataUrlBytes(dataUrl);
+      const projectedBytes = Math.max(0, usedBytes - replacedBytes) + nextBytes;
+      if (projectedBytes > MAX_ROOM_IMAGES_BYTES) {
+        const errorMsg = formatRoomImageBudgetError(projectedBytes);
+        showNotice(errorMsg);
+        return errorMsg;
+      }
+    }
+
+    if (isLinkedTrainer && rv?.linkedPlayerId) {
       if (isRoomLive) {
         if (rv.linkedPlayerId === playerId) {
           updateLocalTrainer({ avatarUrl: dataUrl });
@@ -590,7 +616,18 @@ export function MapTab({ data, onOpenSkillCheck }: MapTabProps) {
         updateLocalTrainer({ avatarUrl: dataUrl });
         showNotice('Foto profilo/token aggiornata sulla scheda!');
       }
-    } else if (rv?.linkType === 'npc' && rv.linkedNpc && isMaster) {
+      if (token.customImageUrl) {
+        commitMapMutation((prev) =>
+          applyUpsertMapToken(prev, activeScene.id, {
+            ...token,
+            customImageUrl: undefined,
+          }),
+        );
+      }
+      return null;
+    }
+
+    if (isLinkedNpc && rv?.linkedNpc) {
       const updatedNpc = { ...rv.linkedNpc, avatarUrl: dataUrl };
       if (isRoomLive) {
         void saveRoomNpcTrainer(updatedNpc);
@@ -598,16 +635,39 @@ export function MapTab({ data, onOpenSkillCheck }: MapTabProps) {
         saveNpcTrainer(updatedNpc);
       }
       showNotice(`Foto di ${rv.linkedNpc.name} aggiornata nel Roster PNG e sul token!`);
+      if (token.customImageUrl) {
+        commitMapMutation((prev) =>
+          applyUpsertMapToken(prev, activeScene.id, {
+            ...token,
+            customImageUrl: undefined,
+          }),
+        );
+      }
+      return null;
     }
+
     commitMapMutation((prev) =>
       applyUpsertMapToken(prev, activeScene.id, {
         ...token,
         customImageUrl: dataUrl,
       }),
     );
+    showNotice('Foto token aggiornata!');
+    return null;
   };
 
   const handleDuplicateToken = (token: MapToken) => {
+    const customImageBytes =
+      token.customImageUrl && token.customImageUrl.startsWith('data:')
+        ? estimateDataUrlBytes(token.customImageUrl)
+        : 0;
+    if (isRoomLive && roomDoc && customImageBytes > 0) {
+      const projectedBytes = estimateRoomImagesBytes(roomDoc) + customImageBytes;
+      if (projectedBytes > MAX_ROOM_IMAGES_BYTES) {
+        showNotice(formatRoomImageBudgetError(projectedBytes));
+        return;
+      }
+    }
     const copy: MapToken = {
       ...token,
       id: generateMapEntityId('tok'),
@@ -695,12 +755,13 @@ export function MapTab({ data, onOpenSkillCheck }: MapTabProps) {
     if (!file) return;
     try {
       const res = await compressMapImageFile(file);
-      const usedBytes = estimateMapImagesBytes(mapState.maps);
-      if (usedBytes + res.byteSize > MAX_ROOM_MAP_IMAGES_BYTES) {
-        showNotice(
-          `Spazio mappe insufficiente (${Math.round((usedBytes + res.byteSize) / 1024)} / ${Math.round(MAX_ROOM_MAP_IMAGES_BYTES / 1024)} KB). Usa un URL esterno o rimuovi una mappa.`,
-        );
-        return;
+      if (isRoomLive && roomDoc) {
+        const usedBytes = estimateRoomImagesBytes(roomDoc);
+        const projectedBytes = usedBytes + res.byteSize;
+        if (projectedBytes > MAX_ROOM_IMAGES_BYTES) {
+          showNotice(formatRoomImageBudgetError(projectedBytes));
+          return;
+        }
       }
       const baseName = file.name.replace(/\.[^.]+$/, '').replace(/[_-]+/g, ' ').trim();
       const draftScene: RoomMapScene = {
@@ -1326,6 +1387,8 @@ export function MapTab({ data, onOpenSkillCheck }: MapTabProps) {
         open={mapEditorOpen}
         editingMap={editingMap}
         allMaps={mapState.maps}
+        isRoomLive={isRoomLive}
+        roomDoc={roomDoc}
         onClose={() => setMapEditorOpen(false)}
         onSave={(scene, setActive) => {
           commitMapMutation((prev) =>

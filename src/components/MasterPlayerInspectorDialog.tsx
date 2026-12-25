@@ -38,7 +38,13 @@ import {
   type RoomPlayerEntry,
 } from '../services/roomHelpers';
 import { useRoomStore } from '../store/useRoomStore';
-import { compressAvatarImageFile } from '../utils/mapImage';
+import {
+  MAX_ROOM_IMAGES_BYTES,
+  compressAvatarImageFile,
+  estimateDataUrlBytes,
+  estimateRoomImagesBytes,
+  formatRoomImageBudgetError,
+} from '../utils/mapImage';
 import type {
   DefenseRuleMode,
   PokemonInstance,
@@ -119,7 +125,14 @@ export function MasterPlayerInspectorDialog({
   const rankSelectId = `${controlPrefixId}-trainer-rank`;
 
   const roomCode = useRoomStore((s) => s.roomCode);
-  const roomArena = useRoomStore((s) => s.roomDoc?.arena);
+  const roomStatus = useRoomStore((s) => s.status);
+  const roomDoc = useRoomStore((s) => s.roomDoc);
+  const roomArena = roomDoc?.arena;
+  const isRoomLive = Boolean(
+    roomCode &&
+      roomDoc &&
+      (roomStatus === 'connected' || roomStatus === 'reconnecting'),
+  );
   const masterUpdateRoomPlayerPokemon = useRoomStore(
     (s) => s.masterUpdateRoomPlayerPokemon,
   );
@@ -1318,6 +1331,22 @@ export function MasterPlayerInspectorDialog({
                         setAvatarBusy(true);
                         try {
                           const res = await compressAvatarImageFile(file);
+                          if (isRoomLive && roomDoc) {
+                            const usedBytes = estimateRoomImagesBytes(roomDoc);
+                            const prevAvatarBytes = estimateDataUrlBytes(
+                              player.trainerSheet?.avatarUrl ?? '',
+                            );
+                            const projectedBytes =
+                              Math.max(0, usedBytes - prevAvatarBytes) +
+                              res.byteSize;
+                            if (projectedBytes > MAX_ROOM_IMAGES_BYTES) {
+                              setFeedback({
+                                kind: 'err',
+                                text: formatRoomImageBudgetError(projectedBytes),
+                              });
+                              return;
+                            }
+                          }
                           await handlePatchTrainer(
                             { trainerSheetPatch: { avatarUrl: res.dataUrl } },
                             `Foto profilo/token di ${player.trainerName} aggiornata (${Math.round(res.byteSize / 1024)} KB).`,

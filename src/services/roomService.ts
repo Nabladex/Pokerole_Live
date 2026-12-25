@@ -47,6 +47,11 @@ import type {
 } from '../types';
 import { db, ensureFirebaseAuth, getCurrentAuthUid, getRoomDocRef } from './firebase';
 import {
+  MAX_ROOM_DOCUMENT_BYTES,
+  estimateSerializedDocumentBytes,
+  formatRoomDocumentLimitError,
+} from '../utils/mapImage';
+import {
   DEFAULT_ROOM_PLAYER_MONEY,
   applyAddEggInRoomDoc,
   applyAdjustEggDaysInRoomDoc,
@@ -188,6 +193,35 @@ export const ANONYMOUS_AUTH_UNAVAILABLE_ERROR =
 
 export const HOST_AUTH_MISMATCH_WARNING =
   'Sessione Master diversa da quella originale della stanza (probabile cambio browser/dispositivo o pulizia dati): potresti non riuscire a eseguire modifiche riservate al Master. Per preservare la campagna, esporta uno Snapshot JSON dal Pannello Master → Strumenti → Backup Campagna, poi crea una nuova Stanza Live e importa lo snapshot.';
+
+export class RoomDocumentSizeLimitError extends Error {
+  readonly code = 'room-document-too-large';
+  readonly projectedBytes: number;
+  readonly maxBytes: number;
+
+  constructor(
+    projectedBytes: number,
+    maxBytes: number = MAX_ROOM_DOCUMENT_BYTES,
+  ) {
+    super(formatRoomDocumentLimitError(projectedBytes, maxBytes));
+    this.name = 'RoomDocumentSizeLimitError';
+    this.projectedBytes = projectedBytes;
+    this.maxBytes = maxBytes;
+  }
+}
+
+export function assertRoomDocumentWithinLimit(
+  projectedDoc: unknown,
+  maxBytes: number = MAX_ROOM_DOCUMENT_BYTES,
+): number {
+  const projectedBytes = estimateSerializedDocumentBytes(
+    stripUndefined(projectedDoc),
+  );
+  if (projectedBytes > maxBytes) {
+    throw new RoomDocumentSizeLimitError(projectedBytes, maxBytes);
+  }
+  return projectedBytes;
+}
 
 export function deriveAuthoritativeRoomRole(
   roomDoc: Pick<RoomDocument, 'hostId'>,
@@ -673,14 +707,29 @@ export async function syncPlayerEntry(
   roomCode: string,
   entry: RoomPlayerEntry,
   previousSnapshot?: Partial<RoomPlayerEntry> | null,
+  currentRoomDoc?: RoomDocument | null,
 ): Promise<void> {
+  const now = Date.now();
   const fields = buildPlayerSyncFirestoreFields(
     entry,
-    Date.now(),
+    now,
     previousSnapshot,
   );
   if (Object.keys(fields).length === 0) {
     return;
+  }
+  if (currentRoomDoc) {
+    const projectedDoc: RoomDocument = {
+      ...currentRoomDoc,
+      players: {
+        ...currentRoomDoc.players,
+        [entry.playerId]: entry,
+      },
+      updatedAt: now,
+    };
+    assertRoomDocumentWithinLimit(projectedDoc);
+  } else {
+    assertRoomDocumentWithinLimit(fields);
   }
   const ref = getRoomDocRef(normalizeRoomCode(roomCode));
   await updateDoc(ref, fields);
@@ -2536,6 +2585,12 @@ export async function mutateRoomMapStateTransaction(
       ...mutator(prev, doc),
       updatedAt: now,
     });
+    const projectedDoc: RoomDocument = {
+      ...doc,
+      mapState: next,
+      updatedAt: now,
+    };
+    assertRoomDocumentWithinLimit(projectedDoc);
     tx.update(
       ref,
       stripUndefined({
@@ -2815,6 +2870,31 @@ export async function masterUpdateRoomPlayerTrainerTransaction(
     if (!res.ok || !res.firestoreFields) {
       return { ok: false, reason: res.reason };
     }
+    const projectedDoc: RoomDocument = {
+      ...roomDoc,
+      players: {
+        ...roomDoc.players,
+        ...(res.updatedEntry ? { [targetPlayerId]: res.updatedEntry } : {}),
+      },
+      ...(res.logEntry
+        ? {
+            arena: {
+              ...roomDoc.arena,
+              combatLog: [res.logEntry, ...roomDoc.arena.combatLog].slice(0, 60),
+            },
+          }
+        : {}),
+      updatedAt: now,
+    };
+    const projectedBytes = estimateSerializedDocumentBytes(
+      stripUndefined(projectedDoc),
+    );
+    if (projectedBytes > MAX_ROOM_DOCUMENT_BYTES) {
+      return {
+        ok: false,
+        reason: formatRoomDocumentLimitError(projectedBytes),
+      };
+    }
     tx.update(
       ref,
       stripUndefined({
@@ -2978,11 +3058,18 @@ export async function saveRoomNpcTrainerTransaction(
     const next = exists
       ? prev.map((n) => (n.id === npc.id ? npc : n))
       : [npc, ...prev];
+    const now = Date.now();
+    const projectedDoc: RoomDocument = {
+      ...roomDoc,
+      npcRoster: next,
+      updatedAt: now,
+    };
+    assertRoomDocumentWithinLimit(projectedDoc);
     tx.update(
       ref,
       stripUndefined({
         npcRoster: next,
-        updatedAt: Date.now(),
+        updatedAt: now,
       }),
     );
     return true;

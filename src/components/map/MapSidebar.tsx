@@ -62,7 +62,7 @@ interface MapSidebarProps {
   onAdjustTokenWill: (token: MapToken, delta: number) => void;
   onToggleTokenStatus: (token: MapToken, statusCode: string) => void;
   onClearTokenStatuses: (token: MapToken) => void;
-  onUploadTokenAvatar: (token: MapToken, dataUrl: string) => void;
+  onUploadTokenAvatar: (token: MapToken, dataUrl: string) => string | null | void;
   onLinkTokenToSheet: (token: MapToken, linkValue: string) => void;
   onOpenLinkedSheet: (resolved: ResolvedTokenView) => void;
   onDeleteToken: (tokenId: string) => void;
@@ -124,6 +124,10 @@ export function MapSidebar({
 }: MapSidebarProps) {
   const avatarInputRef = useRef<HTMLInputElement>(null);
   const [avatarBusy, setAvatarBusy] = useState(false);
+  const [avatarError, setAvatarError] = useState<{
+    tokenId: string;
+    message: string;
+  } | null>(null);
 
   const canEditSelected =
     selectedToken &&
@@ -223,9 +227,27 @@ export function MapSidebar({
                         e.target.value = '';
                         if (!file || !selectedToken) return;
                         setAvatarBusy(true);
+                        setAvatarError(null);
                         try {
                           const res = await compressAvatarImageFile(file);
-                          onUploadTokenAvatar(selectedToken, res.dataUrl);
+                          const errMsg = onUploadTokenAvatar(
+                            selectedToken,
+                            res.dataUrl,
+                          );
+                          if (typeof errMsg === 'string' && errMsg.trim()) {
+                            setAvatarError({
+                              tokenId: selectedToken.id,
+                              message: errMsg,
+                            });
+                          }
+                        } catch (err) {
+                          setAvatarError({
+                            tokenId: selectedToken.id,
+                            message:
+                              err instanceof Error
+                                ? err.message
+                                : 'Impossibile caricare la foto del token.',
+                          });
                         } finally {
                           setAvatarBusy(false);
                         }
@@ -272,6 +294,11 @@ export function MapSidebar({
                     ? ` · ${resolvedSelected?.ownerName || selectedToken.ownerName}`
                     : ''}
                 </p>
+                {avatarError && avatarError.tokenId === selectedToken.id && (
+                  <p className="mt-1 text-[11px] font-semibold text-[var(--pr-accent-crimson)]">
+                    {avatarError.message}
+                  </p>
+                )}
                 {resolvedSelected && (
                   <span
                     className={`mt-0.5 inline-flex items-center gap-1 rounded px-1.5 py-0.5 text-[9px] font-bold ${
