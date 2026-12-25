@@ -241,8 +241,11 @@ export function clampCombatStat(
   return Math.min(maxCap, Math.max(1, value));
 }
 
-export function clampDefenseStat(value: number): number {
-  return Math.min(MAX_DEFENSE_STAT, Math.max(1, value));
+export function clampDefenseStat(
+  value: number,
+  maxCap: number = MAX_COMBAT_STAT,
+): number {
+  return Math.min(maxCap, Math.max(1, value));
 }
 
 export interface PainPenalizationInfo {
@@ -346,9 +349,12 @@ export function getEffectivePhysicalAttribute(
   if (attr === 'dexterity') {
     const moveMod = modifiers?.dexterity ?? 0;
     const itemMod = held?.bonusDexterity ?? 0;
-    // Non-stacking between moves & items (Corebook p. 79, 130)
+    const tailwindBonus = options?.tailwindActive ? 2 : 0;
+    // Non-stacking between moves, Tailwind, & items (Corebook p. 78-79, 130, 543)
     const combinedMod =
-      (moveMod > 0 || itemMod > 0 ? Math.max(0, moveMod, itemMod) : 0) +
+      (moveMod > 0 || itemMod > 0 || tailwindBonus > 0
+        ? Math.max(0, moveMod, itemMod, tailwindBonus)
+        : 0) +
       (moveMod < 0 || itemMod < 0 ? Math.min(0, moveMod, itemMod) : 0);
     let abilityDexBonus = 0;
     if (
@@ -390,12 +396,11 @@ export function getEffectivePhysicalAttribute(
     ) {
       abilityDexBonus += 2;
     }
-    const tailwindBonus = options?.tailwindActive ? 2 : 0;
     const transformDexBonus = transformMods?.attackerDexterityBonus ?? 0;
     // ITA Corebook p. 79: positive Dex bonuses (weather/terrain/Tailwind) apply
     // BEFORE Paralysis (−2) so a paralyzed Pokémon does not lose its speed bonuses.
     let val = clampCombatStat(
-      base + abilityDexBonus + tailwindBonus + transformDexBonus + combinedMod,
+      base + abilityDexBonus + transformDexBonus + combinedMod,
       statCap,
     );
     // ITA Corebook p. 90: Paralysis stacks with other reductions and can lower Dexterity down to 0.
@@ -531,16 +536,24 @@ export function calculateDerivedStats(
       })
     : undefined;
 
+  const defenseCap = resolveCombatStatCap({
+    rank: pokemon.rank,
+    transform: options?.activeTransform,
+    speciesId: species.id,
+  });
+
   const effectiveDefense = clampDefenseStat(
     baseDefense +
       defAbility +
       defMod +
       (defenderTransformMods?.defenderDefenseBonus ?? 0),
+    Math.max(baseDefense, defenseCap),
   );
   const effectiveSpDefense = clampDefenseStat(
     baseSpDefense +
       spDefMod +
       (defenderTransformMods?.defenderSpDefenseBonus ?? 0),
+    Math.max(baseSpDefense, defenseCap),
   );
 
   const attrOpts = {

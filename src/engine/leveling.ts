@@ -43,9 +43,14 @@ export function getEffectiveAttributeMax(
   species: PokemonSpecies,
   rank: RankId,
   attr: PhysicalAttributeKey,
+  pokemon?: PokemonInstance,
 ): number {
   const cfg = RANK_CONFIGS[rank];
-  return species.attributes[attr].max + cfg.attributeLimitBonus;
+  return (
+    species.attributes[attr].max +
+    cfg.attributeLimitBonus +
+    getSanitizedRareCandyBoost(pokemon, attr)
+  );
 }
 
 export interface PointSpendingSummary {
@@ -740,6 +745,15 @@ function getSanitizedVitaminBoost(
   return Math.max(0, Math.floor(raw));
 }
 
+export function getSanitizedRareCandyBoost(
+  pokemon: PokemonInstance | undefined,
+  key: PhysicalAttributeKey,
+): number {
+  const raw = pokemon?.rareCandyBoosts?.[key];
+  if (typeof raw !== 'number' || !Number.isFinite(raw)) return 0;
+  return Math.max(0, Math.floor(raw));
+}
+
 function buildPreservedVitaminFields(
   pokemon: PokemonInstance,
 ): Partial<
@@ -824,9 +838,9 @@ function buildPreservedVitaminFields(
     const cleanRare: Partial<Record<PhysicalAttributeKey, number>> = {};
     let hasRare = false;
     for (const key of PHYSICAL_KEYS) {
-      const raw = pokemon.rareCandyBoosts[key];
-      if (typeof raw === 'number' && Number.isFinite(raw) && raw > 0) {
-        cleanRare[key] = Math.floor(raw);
+      const v = getSanitizedRareCandyBoost(pokemon, key);
+      if (v > 0) {
+        cleanRare[key] = v;
         hasRare = true;
       }
     }
@@ -892,21 +906,31 @@ export function evolvePokemon(
 
   const nextAttributes = {} as Record<PhysicalAttributeKey, number>;
   for (const key of PHYSICAL_KEYS) {
-    const newCap = getEffectiveAttributeMax(newSpecies, pokemon.rank, key);
+    const newCap = getEffectiveAttributeMax(
+      newSpecies,
+      pokemon.rank,
+      key,
+      pokemon,
+    );
     const vitBoost = getSanitizedVitaminBoost(pokemon, key);
+    const rareCandyBoost = getSanitizedRareCandyBoost(pokemon, key);
     if (options.freeRetrain) {
       nextAttributes[key] = Math.min(
         newCap,
-        newSpecies.attributes[key].min + vitBoost,
+        newSpecies.attributes[key].min + vitBoost + rareCandyBoost,
       );
     } else {
       const trainedAboveOldBase = Math.max(
         0,
-        pokemon.attributes[key] - (oldSpecies.attributes[key].min + vitBoost),
+        pokemon.attributes[key] -
+          (oldSpecies.attributes[key].min + vitBoost + rareCandyBoost),
       );
       nextAttributes[key] = Math.min(
         newCap,
-        newSpecies.attributes[key].min + vitBoost + trainedAboveOldBase,
+        newSpecies.attributes[key].min +
+          vitBoost +
+          rareCandyBoost +
+          trainedAboveOldBase,
       );
     }
   }
@@ -947,6 +971,16 @@ export function evolvePokemon(
     updatedPokemon.vitaminHpBonus = preservedVitamins.vitaminHpBonus;
   } else {
     delete updatedPokemon.vitaminHpBonus;
+  }
+  if (preservedVitamins.rareCandyBoosts) {
+    updatedPokemon.rareCandyBoosts = preservedVitamins.rareCandyBoosts;
+  } else {
+    delete updatedPokemon.rareCandyBoosts;
+  }
+  if (preservedVitamins.rareCandyUsedCount !== undefined) {
+    updatedPokemon.rareCandyUsedCount = preservedVitamins.rareCandyUsedCount;
+  } else {
+    delete updatedPokemon.rareCandyUsedCount;
   }
 
   const newDerived = calculateDerivedStats(
@@ -1180,9 +1214,13 @@ export function retrainPokemon(
 
   const nextAttributes = {} as Record<PhysicalAttributeKey, number>;
   for (const key of PHYSICAL_KEYS) {
-    const cap = getEffectiveAttributeMax(species, pokemon.rank, key);
+    const cap = getEffectiveAttributeMax(species, pokemon.rank, key, pokemon);
     const vitBoost = getSanitizedVitaminBoost(pokemon, key);
-    nextAttributes[key] = Math.min(cap, species.attributes[key].min + vitBoost);
+    const rareCandyBoost = getSanitizedRareCandyBoost(pokemon, key);
+    nextAttributes[key] = Math.min(
+      cap,
+      species.attributes[key].min + vitBoost + rareCandyBoost,
+    );
   }
 
   const preservedVitamins = buildPreservedVitaminFields(pokemon);
@@ -1208,6 +1246,16 @@ export function retrainPokemon(
     updatedPokemon.vitaminHpBonus = preservedVitamins.vitaminHpBonus;
   } else {
     delete updatedPokemon.vitaminHpBonus;
+  }
+  if (preservedVitamins.rareCandyBoosts) {
+    updatedPokemon.rareCandyBoosts = preservedVitamins.rareCandyBoosts;
+  } else {
+    delete updatedPokemon.rareCandyBoosts;
+  }
+  if (preservedVitamins.rareCandyUsedCount !== undefined) {
+    updatedPokemon.rareCandyUsedCount = preservedVitamins.rareCandyUsedCount;
+  } else {
+    delete updatedPokemon.rareCandyUsedCount;
   }
 
   const derived = calculateDerivedStats(updatedPokemon, species, defenseMode);

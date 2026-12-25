@@ -1058,6 +1058,7 @@ export function ShopBagDialog({
                             selectedSpecies,
                             selectedPokemon.rank,
                             vitTarget,
+                            selectedPokemon,
                           )
                         : curVal + 1;
                       vitaminHint = `Anteprima: +1 ${label} (${curVal}→${curVal + 1}/${maxVal} • ${curBoost}/${MAX_VITAMIN_BOOST_PER_ATTRIBUTE})`;
