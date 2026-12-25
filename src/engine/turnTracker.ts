@@ -963,7 +963,9 @@ export interface ArenaTurnBannerState {
   ownerLabel: string;
   actionsUsed: number;
   maxActions: number;
+  /** @deprecated Legacy v2 dice penalty field kept for backward compatibility; use `nextActionRequiredSuccesses` (Corebook v3.0). */
   actionPenaltyDice: number;
+  nextActionRequiredSuccesses: number;
   needsAttackerSync: boolean;
   isMyControlledActor: boolean;
   primaryReactionPromptId: string | null;
@@ -1034,7 +1036,14 @@ export function resolveArenaTurnBannerState(
 
   const actionsUsed = activeEntry?.actionsUsed ?? 0;
   const maxActions = SOFT_MAX_ACTIONS_PER_ROUND;
-  const actionPenaltyDice = Math.max(0, actionsUsed);
+  const safeActionsUsed = Number.isFinite(actionsUsed)
+    ? Math.max(0, Math.floor(actionsUsed))
+    : 0;
+  const actionPenaltyDice = safeActionsUsed;
+  const nextActionRequiredSuccesses = Math.min(
+    SOFT_MAX_ACTIONS_PER_ROUND,
+    Math.max(1, safeActionsUsed + 1),
+  );
   const needsAttackerSync = Boolean(
     activeEntry &&
       currentAttackerRefId &&
@@ -1052,6 +1061,7 @@ export function resolveArenaTurnBannerState(
     actionsUsed,
     maxActions,
     actionPenaltyDice,
+    nextActionRequiredSuccesses,
     needsAttackerSync,
     isMyControlledActor: isActiveActorControlledByMe,
     primaryReactionPromptId: null,

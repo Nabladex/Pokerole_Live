@@ -103,10 +103,10 @@ const CHEAT_SECTIONS: CheatSectionConfig[] = [
       {
         title: 'Penalità da Dolore',
         tag: 'PS residui',
-        text: 'Quando un Pokémon o un Allenatore subisce ferite gravi, riduce i dadi disponibili sulle azioni:',
+        text: 'Quando un Pokémon o un Allenatore subisce ferite gravi, rimuove successi dai tiri di azione (puoi ignorare la penalità spendendo fino a 3 Punti Volontà, 1 PV per successo rimosso):',
         bullets: [
-          '≤ ½ PS massimi: -1 dado (Dolore lieve)',
-          '1 PS rimanente: -3 dadi (Ferita critica)',
+          '≤ ½ PS massimi: −1 successo rimosso (Dolore lieve)',
+          '1 PS rimanente: −3 successi rimossi (Ferita critica)',
           '0 PS: Esausto / KO (non può agire)',
         ],
       },
@@ -117,8 +117,8 @@ const CHEAT_SECTIONS: CheatSectionConfig[] = [
       },
       {
         title: 'Azioni Multiple nel Round',
-        tag: 'Max 5/round',
-        text: 'Puoi eseguire più azioni nello stesso round subendo -1d6 cumulativo per ogni azione extra nella stessa sequenza (fino a un massimo di 5 azioni totali nel round).',
+        tag: '1–5 successi',
+        text: 'Puoi eseguire fino a 5 azioni nello stesso round: la difficoltà aumenta da 1 a 5 successi richiesti (1ª azione: 1 successo, 2ª: 2 successi, …, 5ª: 5 successi). Schivata e Contrasto sono esenti dalla difficoltà per Azioni Multiple (usano solo i successi netti dell’attaccante), mentre le Mosse di Reazione la seguono normalmente.',
       },
     ],
   },

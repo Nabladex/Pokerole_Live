@@ -5,6 +5,7 @@ import {
 } from 'react';
 import {
   FREE_SWITCHES_PER_ROUND,
+  SOFT_MAX_ACTIONS_PER_ROUND,
   applyDamageToPokemon,
   calculateDerivedStats,
   canUseMoveAsPriorityReaction,
@@ -340,14 +341,6 @@ export function useArenaReactionsAndSwitch({
       ? data.speciesMap[promptAtkMon.speciesId]
       : attackerSpecies;
     const moveObj = data.movesMap[prompt.moveId] ?? selectedMove;
-    const defEntry = activeTurnTracker.entries.find(
-      (e) => e.refId === prompt.defenderRefId,
-    );
-    const defActionsUsed = defEntry?.actionsUsed ?? (
-      prompt.defenderRefId === defenderRefId
-        ? Math.max(0, effectiveDefenderActionNumber - 1)
-        : 0
-    );
     const defIgnoredPain = effectiveSceneIgnoredPain[prompt.defenderRefId] ?? 0;
 
     const isSingle1v1Reaction = activePendingReactions.length <= 1;
@@ -367,7 +360,7 @@ export function useArenaReactionsAndSwitch({
         targetMon,
         targetSp,
         promptAtkSp,
-        prompt.accuracySuccesses + defActionsUsed,
+        prompt.accuracySuccesses,
         moveObj,
         activeDefenseMode,
         data.typeChart,
@@ -491,14 +484,6 @@ export function useArenaReactionsAndSwitch({
     const atkMon = resolveCombatantByRef(prompt.attackerRefId) ?? attacker;
     const atkSp = atkMon ? data.speciesMap[atkMon.speciesId] : attackerSpecies;
     const moveObj = data.movesMap[prompt.moveId] ?? selectedMove;
-    const defEntry = activeTurnTracker.entries.find(
-      (e) => e.refId === prompt.defenderRefId,
-    );
-    const defActionsUsed = defEntry?.actionsUsed ?? (
-      prompt.defenderRefId === defenderRefId
-        ? Math.max(0, effectiveDefenderActionNumber - 1)
-        : 0
-    );
     const defIgnoredPain = effectiveSceneIgnoredPain[prompt.defenderRefId] ?? 0;
 
     const isSingle1v1Reaction = activePendingReactions.length <= 1;
@@ -536,7 +521,7 @@ export function useArenaReactionsAndSwitch({
         targetMon,
         targetSp,
         atkSp,
-        prompt.accuracySuccesses + defActionsUsed,
+        prompt.accuracySuccesses,
         moveObj,
         activeDefenseMode,
         data.typeChart,
@@ -1353,15 +1338,13 @@ export function useArenaReactionsAndSwitch({
     ) {
       return null;
     }
-    const actionPenalty = Math.max(0, effectiveDefenderActionNumber - 1);
-    const neededWithPenalty =
-      effectiveAccuracyResult.netSuccesses + actionPenalty;
+    // Corebook v3.0 ITA [p. 58, 74]: Schivata e Contrasto sono esenti dalla tabella difficoltà Azioni Multiple
     const reaction = resolveReaction(
       kind,
       defender,
       defenderSpecies,
       attackerSpecies,
-      neededWithPenalty,
+      effectiveAccuracyResult.netSuccesses,
       selectedMove,
       activeDefenseMode,
       data.typeChart,
@@ -1384,8 +1367,8 @@ export function useArenaReactionsAndSwitch({
     );
     patchLiveBattle({ reactionResult: reaction });
     const actionLabel =
-      actionPenalty > 0
-        ? ` [Azione ${effectiveDefenderActionNumber}, penalità -${actionPenalty}]`
+      effectiveDefenderActionNumber > 1
+        ? ` [Azione ${effectiveDefenderActionNumber}]`
         : '';
     logCombatEvent(
       'reaction',
@@ -1439,10 +1422,13 @@ export function useArenaReactionsAndSwitch({
     const immuneNote = priorityCheck.targetImmune
       ? ' — ⚠️ Bersaglio Buio immune'
       : '';
-    const actionPenalty = Math.max(0, effectiveDefenderActionNumber - 1);
+    const requiredSuccesses = Math.min(
+      SOFT_MAX_ACTIONS_PER_ROUND,
+      Math.max(1, effectiveDefenderActionNumber),
+    );
     const actionNote =
-      actionPenalty > 0
-        ? ` [Azione ${effectiveDefenderActionNumber}, penalità -${actionPenalty}]`
+      requiredSuccesses > 1
+        ? ` [Azione ${effectiveDefenderActionNumber}, diff. ${requiredSuccesses} successi]`
         : '';
     const text = `${defender.nickname} usa Reazione ${rm.nameIt} (${reactionLabel})${actionNote}${
       rm.isShield ? ` — Scudo −${rm.shieldReduction ?? 3} danni attivo!` : ''
