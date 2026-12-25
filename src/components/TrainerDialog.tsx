@@ -430,7 +430,7 @@ export function TrainerDialog({ open, onClose }: TrainerDialogProps) {
             <div className="pr-card-editorial">
               <div className="pr-sheet-header text-xs uppercase tracking-wider">
                 <span>Identità Allenatore</span>
-                <span className="font-mono-num text-[11px] font-semibold text-[var(--pr-accent-crimson)]">
+                <span className="font-mono-num text-[11px] font-semibold text-[var(--pr-accent-crimson-text)]">
                   p. 650
                 </span>
               </div>
@@ -509,7 +509,7 @@ export function TrainerDialog({ open, onClose }: TrainerDialogProps) {
                       <button
                         type="button"
                         onClick={() => updateTrainer({ avatarUrl: undefined })}
-                        className="inline-flex min-h-8 items-center gap-1 rounded-lg border border-[var(--pr-accent-crimson)]/45 bg-[var(--pr-accent-crimson)]/10 px-2 text-[11px] font-bold text-[var(--pr-accent-crimson)] hover:bg-[var(--pr-accent-crimson)]/20"
+                        className="inline-flex min-h-8 items-center gap-1 rounded-lg border border-[var(--pr-accent-crimson)]/45 bg-[var(--pr-accent-crimson)]/10 px-2 text-[11px] font-bold text-[var(--pr-accent-crimson-text)] hover:bg-[var(--pr-accent-crimson)]/20"
                       >
                         <Trash2 className="h-3 w-3" aria-hidden="true" />
                         <span>Rimuovi</span>
@@ -517,7 +517,7 @@ export function TrainerDialog({ open, onClose }: TrainerDialogProps) {
                     )}
                   </div>
                   {avatarError && (
-                    <p className="text-[11px] font-semibold text-[var(--pr-accent-crimson)]">
+                    <p className="text-[11px] font-semibold text-[var(--pr-accent-crimson-text)]">
                       {avatarError}
                     </p>
                   )}
@@ -637,7 +637,7 @@ export function TrainerDialog({ open, onClose }: TrainerDialogProps) {
                   <span className="flex items-center gap-1.5 font-semibold text-[var(--pr-text)]">
                     <HpHeartIcon
                       size={15}
-                      className="text-[var(--pr-accent-crimson)]"
+                      className="text-[var(--pr-accent-crimson-text)]"
                     />
                     PS Allenatore (4 + Vit)
                   </span>
@@ -1099,7 +1099,7 @@ export function TrainerDialog({ open, onClose }: TrainerDialogProps) {
                           })
                         }
                         aria-label={`Rimuovi abilità ${ex.name}`}
-                        className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-md border border-[var(--pr-border-strong)] bg-[var(--pr-surface-alt)] text-[var(--pr-text-muted)] transition-colors hover:border-[var(--pr-accent-crimson)]/50 hover:text-[var(--pr-accent-crimson)]"
+                        className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-md border border-[var(--pr-border-strong)] bg-[var(--pr-surface-alt)] text-[var(--pr-text-muted)] transition-colors hover:border-[var(--pr-accent-crimson)]/50 hover:text-[var(--pr-accent-crimson-text)]"
                       >
                         <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
                       </button>
@@ -1318,7 +1318,7 @@ export function TrainerDialog({ open, onClose }: TrainerDialogProps) {
                         type="button"
                         onClick={() => handleRemoveBadge(b.id)}
                         aria-label={`Rimuovi ${b.name}`}
-                        className="ml-0.5 text-[var(--pr-text-muted)] hover:text-[var(--pr-accent-crimson)]"
+                        className="ml-0.5 text-[var(--pr-text-muted)] hover:text-[var(--pr-accent-crimson-text)]"
                       >
                         <X className="h-3 w-3" aria-hidden="true" />
                       </button>
@@ -1389,7 +1389,7 @@ export function TrainerDialog({ open, onClose }: TrainerDialogProps) {
                         type="button"
                         onClick={() => handleRemoveRibbon(idx)}
                         aria-label={`Rimuovi ${ribbon}`}
-                        className="ml-0.5 text-[var(--pr-text-muted)] hover:text-[var(--pr-accent-crimson)]"
+                        className="ml-0.5 text-[var(--pr-text-muted)] hover:text-[var(--pr-accent-crimson-text)]"
                       >
                         <X className="h-3 w-3" aria-hidden="true" />
                       </button>
@@ -1488,7 +1488,7 @@ export function TrainerDialog({ open, onClose }: TrainerDialogProps) {
                         })
                       }
                       aria-label={`Rimuovi traguardo ${ms.label}`}
-                      className="text-[var(--pr-text-subtle)] hover:text-[var(--pr-accent-crimson)]"
+                      className="text-[var(--pr-text-subtle)] hover:text-[var(--pr-accent-crimson-text)]"
                     >
                       <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
                     </button>

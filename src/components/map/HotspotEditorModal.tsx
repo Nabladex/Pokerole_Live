@@ -149,7 +149,7 @@ export function HotspotEditorModal({
     >
       <div className="pr-sheet-header">
         <div className="flex items-center gap-2">
-          <MapPin className="h-5 w-5 text-[var(--pr-accent-crimson)]" aria-hidden="true" />
+          <MapPin className="h-5 w-5 text-[var(--pr-accent-crimson-text)]" aria-hidden="true" />
           <h2 id={titleId} className="font-display text-base font-bold text-[var(--pr-text)]">
             {hotspot ? 'Modifica Punto Interattivo' : 'Nuovo Punto Interattivo'}
           </h2>
@@ -368,7 +368,7 @@ export function HotspotEditorModal({
         {submitError && (
           <p
             role="alert"
-            className="rounded-lg border border-[var(--pr-accent-crimson)]/40 bg-[var(--pr-accent-crimson)]/10 px-2.5 py-1.5 text-[11px] font-semibold text-[var(--pr-accent-crimson)]"
+            className="rounded-lg border border-[var(--pr-accent-crimson)]/40 bg-[var(--pr-accent-crimson)]/10 px-2.5 py-1.5 text-[11px] font-semibold text-[var(--pr-accent-crimson-text)]"
           >
             {submitError}
           </p>
@@ -394,7 +394,7 @@ export function HotspotEditorModal({
                   setSaving(false);
                 }
               }}
-              className="inline-flex min-h-9 items-center gap-1.5 rounded-lg border border-[var(--pr-accent-crimson)]/45 bg-[var(--pr-accent-crimson)]/12 px-3 text-xs font-bold text-[var(--pr-accent-crimson)] hover:bg-[var(--pr-accent-crimson)]/20 disabled:opacity-50"
+              className="inline-flex min-h-9 items-center gap-1.5 rounded-lg border border-[var(--pr-accent-crimson)]/45 bg-[var(--pr-accent-crimson)]/12 px-3 text-xs font-bold text-[var(--pr-accent-crimson-text)] hover:bg-[var(--pr-accent-crimson)]/20 disabled:opacity-50"
             >
               <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
               <span>Elimina</span>

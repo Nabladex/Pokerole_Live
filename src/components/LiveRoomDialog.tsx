@@ -321,7 +321,7 @@ export function LiveRoomDialog({ open, onClose }: LiveRoomDialogProps) {
             style={{
               borderColor: 'color-mix(in oklab, var(--pr-accent-crimson) 45%, transparent)',
               backgroundColor: 'color-mix(in oklab, var(--pr-accent-crimson) 12%, transparent)',
-              color: 'var(--pr-accent-crimson)',
+              color: 'var(--pr-accent-crimson-text)',
             }}
           >
             <AlertCircle className="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />
@@ -601,7 +601,7 @@ export function LiveRoomDialog({ open, onClose }: LiveRoomDialogProps) {
                 style={{
                   borderColor: 'color-mix(in oklab, var(--pr-accent-crimson) 48%, transparent)',
                   backgroundColor: 'color-mix(in oklab, var(--pr-accent-crimson) 14%, transparent)',
-                  color: 'var(--pr-accent-crimson)',
+                  color: 'var(--pr-accent-crimson-text)',
                 }}
               >
                 {leaving ? (
@@ -654,7 +654,7 @@ export function LiveRoomDialog({ open, onClose }: LiveRoomDialogProps) {
                     type="button"
                     disabled={isBusy}
                     onClick={() => void handleConfirmReclaim()}
-                    className="inline-flex min-h-9 items-center justify-center gap-1.5 rounded-[var(--pr-radius-btn)] px-3.5 text-xs font-extrabold text-slate-950 transition-opacity hover:opacity-90 disabled:opacity-50"
+                    className="inline-flex min-h-9 items-center justify-center gap-1.5 rounded-[var(--pr-radius-btn)] px-3.5 text-xs font-extrabold text-[var(--pr-on-gold)] transition-opacity hover:opacity-90 disabled:opacity-50"
                     style={{ backgroundColor: 'var(--pr-accent-gold)' }}
                   >
                     {isBusy && (
@@ -739,7 +739,7 @@ export function LiveRoomDialog({ open, onClose }: LiveRoomDialogProps) {
                 <button
                   type="submit"
                   disabled={isBusy || isMasterNameInvalid}
-                  className="inline-flex w-full cursor-pointer items-center justify-center gap-2 rounded-[var(--pr-radius-btn)] px-4 py-2.5 text-sm font-bold text-slate-950 transition-opacity hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-50"
+                  className="inline-flex w-full cursor-pointer items-center justify-center gap-2 rounded-[var(--pr-radius-btn)] px-4 py-2.5 text-sm font-bold text-[var(--pr-on-gold)] transition-opacity hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-50"
                   style={{ backgroundColor: 'var(--pr-accent-gold)' }}
                 >
                   {isBusy ? (

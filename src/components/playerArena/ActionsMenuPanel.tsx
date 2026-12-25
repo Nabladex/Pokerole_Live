@@ -161,7 +161,7 @@ export function ActionsMenuPanel({
                 return (
                   <div className="pr-panel-inset space-y-2 p-3 text-xs">
                     {p.isNpcBattle ? (
-                      <div className="rounded-lg border border-[var(--pr-accent-crimson)]/45 bg-[var(--pr-accent-crimson)]/12 px-2.5 py-1.5 text-[11px] font-semibold text-[var(--pr-accent-crimson)]">
+                      <div className="rounded-lg border border-[var(--pr-accent-crimson)]/45 bg-[var(--pr-accent-crimson)]/12 px-2.5 py-1.5 text-[11px] font-semibold text-[var(--pr-accent-crimson-text)]">
                         🚫 Fuga non disponibile nelle sfide contro un Allenatore
                       </div>
                     ) : (
@@ -207,7 +207,7 @@ export function ActionsMenuPanel({
                         className={`space-y-2 rounded-lg border px-2.5 py-2 text-[11px] font-semibold ${
                           p.lastWildEscapeResult.escaped
                             ? 'border-[var(--pr-accent-emerald)]/50 bg-[var(--pr-accent-emerald)]/14 text-[var(--pr-accent-emerald)]'
-                            : 'border-[var(--pr-accent-crimson)]/45 bg-[var(--pr-accent-crimson)]/12 text-[var(--pr-accent-crimson)]'
+                            : 'border-[var(--pr-accent-crimson)]/45 bg-[var(--pr-accent-crimson)]/12 text-[var(--pr-accent-crimson-text)]'
                         }`}
                       >
                         <p>{p.lastWildEscapeResult.summaryText}</p>

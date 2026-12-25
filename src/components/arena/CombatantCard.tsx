@@ -159,7 +159,7 @@ export function CombatantCard({
               {isAttacker ? '🎯 In azione' : '⊕ Bersaglio'}
             </span>
             {pkmn?.flinched && (
-              <span className="inline-flex items-center gap-1 rounded border border-[var(--pr-accent-crimson)]/50 bg-[var(--pr-accent-crimson)]/20 px-1.5 py-0.5 text-[10px] font-bold text-[var(--pr-accent-crimson)]">
+              <span className="inline-flex items-center gap-1 rounded border border-[var(--pr-accent-crimson)]/50 bg-[var(--pr-accent-crimson)]/20 px-1.5 py-0.5 text-[10px] font-bold text-[var(--pr-accent-crimson-text)]">
                 <span>⚡ Tentennamento</span>
                 <button
                   type="button"
@@ -170,7 +170,7 @@ export function CombatantCard({
                     }))
                   }
                   aria-label="Rimuovi Tentennamento"
-                  className="text-[var(--pr-accent-crimson)] hover:text-[var(--pr-text)]"
+                  className="text-[var(--pr-accent-crimson-text)] hover:text-[var(--pr-text)]"
                 >
                   ×
                 </button>
@@ -246,7 +246,7 @@ export function CombatantCard({
               </span>
             )}
             {pkmn?.itemKnockedOff && (
-              <span className="inline-flex items-center gap-1 rounded border border-[var(--pr-accent-crimson)]/45 bg-[var(--pr-accent-crimson)]/15 px-1.5 py-0.5 text-[10px] font-bold text-[var(--pr-accent-crimson)]">
+              <span className="inline-flex items-center gap-1 rounded border border-[var(--pr-accent-crimson)]/45 bg-[var(--pr-accent-crimson)]/15 px-1.5 py-0.5 text-[10px] font-bold text-[var(--pr-accent-crimson-text)]">
                 <span>🚫 Strumento rimosso</span>
                 {pkmn.heldItem && (
                   <span className="line-through opacity-70">
@@ -350,7 +350,7 @@ export function CombatantCard({
                 title="Clicca per alternare Forma Scudo / Forma Spada"
                 className={`inline-flex items-center gap-1 rounded border px-1.5 py-0.5 text-[10px] font-bold ${
                   pkmn.bladeFormeActive
-                    ? 'border-[var(--pr-accent-crimson)]/50 bg-[var(--pr-accent-crimson)]/20 text-[var(--pr-accent-crimson)]'
+                    ? 'border-[var(--pr-accent-crimson)]/50 bg-[var(--pr-accent-crimson)]/20 text-[var(--pr-accent-crimson-text)]'
                     : 'border-[var(--pr-accent-sky)]/50 bg-[var(--pr-accent-sky)]/20 text-[var(--pr-accent-sky)]'
                 }`}
               >
@@ -403,7 +403,7 @@ export function CombatantCard({
                 title="Ultimocanto: cadrà KO a 0 Round (si azzera sostituendo il Pokémon)"
                 className={`inline-flex items-center gap-1 rounded border px-1.5 py-0.5 text-[10px] font-bold ${
                   pkmn.perishSongRounds === 1
-                    ? 'border-[var(--pr-accent-crimson)]/80 bg-[var(--pr-accent-crimson)]/30 text-[var(--pr-accent-crimson)]'
+                    ? 'border-[var(--pr-accent-crimson)]/80 bg-[var(--pr-accent-crimson)]/30 text-[var(--pr-accent-crimson-text)]'
                     : 'border-[var(--pr-accent-gold)]/60 bg-[var(--pr-accent-gold)]/20 text-[var(--pr-accent-gold)]'
                 }`}
               >
@@ -565,13 +565,13 @@ export function CombatantCard({
             <div className="pr-panel-inset space-y-1.5 p-3">
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <span className="flex items-center gap-1.5 text-xs font-semibold text-[var(--pr-text-muted)]">
-                  <HpHeartIcon size={14} className="text-[var(--pr-accent-crimson)]" />
+                  <HpHeartIcon size={14} className="text-[var(--pr-accent-crimson-text)]" />
                   <span>
                     PS: <strong className="font-mono-num text-[var(--pr-text)]">{pkmn.currentHp}/{derived.maxHp}</strong>
                     {dynamaxExtraHp > 0 && (
                       <span
                         title="PS Extra Dynamax/Gigamax (assorbiti prima dei PS normali)"
-                        className="ml-1 rounded bg-[var(--pr-accent-crimson)]/20 px-1 py-0.5 font-mono-num text-[10px] font-bold text-[var(--pr-accent-crimson)]"
+                        className="ml-1 rounded bg-[var(--pr-accent-crimson)]/20 px-1 py-0.5 font-mono-num text-[10px] font-bold text-[var(--pr-accent-crimson-text)]"
                       >
                         +{dynamaxExtraHp} Max
                       </span>
@@ -736,7 +736,7 @@ export function CombatantCard({
                             val > 0
                               ? 'text-[var(--pr-accent-emerald)]'
                               : val < 0
-                                ? 'text-[var(--pr-accent-crimson)]'
+                                ? 'text-[var(--pr-accent-crimson-text)]'
                                 : 'text-[var(--pr-text-muted)]'
                           }`}
                         >

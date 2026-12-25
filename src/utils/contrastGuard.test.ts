@@ -3,6 +3,7 @@ import {
   COREBOOK_TYPE_COLORS,
   getContrastTextForHex,
 } from '../components/icons/iconTypes';
+import { CONTEST_CATEGORIES_META } from '../engine/contests';
 
 const fsSpecifier: string = 'node:fs';
 const fsModule = (await import(/* @vite-ignore */ fsSpecifier)) as {
@@ -48,6 +49,15 @@ function contrastRatio(fgHex: string, bgHex: string): number {
   const lighter = Math.max(l1, l2);
   const darker = Math.min(l1, l2);
   return (lighter + 0.05) / (darker + 0.05);
+}
+
+function blendHexOverBg(fgHex: string, bgHex: string, alpha: number): string {
+  const [r1, g1, b1] = parseHexToRgb(fgHex);
+  const [r2, g2, b2] = parseHexToRgb(bgHex);
+  const r = Math.round(r1 * alpha + r2 * (1 - alpha));
+  const g = Math.round(g1 * alpha + g2 * (1 - alpha));
+  const b = Math.round(b1 * alpha + b2 * (1 - alpha));
+  return `#${[r, g, b].map((c) => c.toString(16).padStart(2, '0')).join('')}`;
 }
 
 function extractCssBlock(css: string, selectorRegex: RegExp): string {
@@ -98,12 +108,29 @@ const SURFACES = [
 ] as const;
 
 const ACCENT_PAIRS = [
-  ['--pr-accent-crimson', '--pr-on-crimson'],
-  ['--pr-accent-gold', '--pr-on-gold'],
-  ['--pr-accent-emerald', '--pr-on-emerald'],
-  ['--pr-accent-teal', '--pr-on-teal'],
-  ['--pr-accent-sky', '--pr-on-sky'],
-  ['--pr-accent-violet', '--pr-on-violet'],
+  ['--pr-accent-crimson', '--pr-on-crimson', '--pr-accent-crimson-text'],
+  ['--pr-accent-gold', '--pr-on-gold', '--pr-accent-gold-text'],
+  ['--pr-accent-emerald', '--pr-on-emerald', '--pr-accent-emerald-text'],
+  ['--pr-accent-teal', '--pr-on-teal', '--pr-accent-teal-text'],
+  ['--pr-accent-sky', '--pr-on-sky', '--pr-accent-sky-text'],
+  ['--pr-accent-violet', '--pr-on-violet', '--pr-accent-violet-text'],
+] as const;
+
+const LEGACY_ALIASES = [
+  '--bg-canvas',
+  '--bg-surface',
+  '--bg-elevated',
+  '--bg-inset',
+  '--border-subtle',
+  '--border-strong',
+  '--text-primary',
+  '--text-secondary',
+  '--text-muted',
+  '--accent-crimson',
+  '--accent-crimson-hover',
+  '--accent-amber',
+  '--accent-emerald',
+  '--accent-sky',
 ] as const;
 
 describe('WCAG 2.2 AA color contrast guardrails', () => {
@@ -152,12 +179,25 @@ describe('WCAG 2.2 AA color contrast guardrails', () => {
         }
       });
 
-      it('meets WCAG 2.2 SC 1.4.3 (>= 4.5:1) for all accent tokens on all surfaces and with paired --pr-on-* ink', () => {
-        for (const [accentToken, onToken] of ACCENT_PAIRS) {
+      it('meets WCAG 2.2 SC 1.4.3 (>= 4.5:1) for all solid accent fills with paired --pr-on-* ink and crimson hover/white ink', () => {
+        expect(tokens['--pr-on-accent']).toBe('#ffffff');
+        expect(tokens['--pr-on-crimson']).toBe('#ffffff');
+
+        const crimsonHover = tokens['--pr-accent-crimson-hover'];
+        expect(crimsonHover, `Missing --pr-accent-crimson-hover in ${themeName}`).toBeDefined();
+        const hoverRatio = contrastRatio(tokens['--pr-on-crimson'], crimsonHover);
+        expect(
+          hoverRatio,
+          `${themeName} --pr-on-crimson (#ffffff) on --pr-accent-crimson-hover (${crimsonHover}) = ${hoverRatio.toFixed(2)}:1`,
+        ).toBeGreaterThanOrEqual(4.5);
+
+        for (const [accentToken, onToken, textToken] of ACCENT_PAIRS) {
           const accentHex = tokens[accentToken];
           const onHex = tokens[onToken];
+          const textHex = tokens[textToken];
           expect(accentHex, `Missing ${accentToken} in ${themeName}`).toBeDefined();
           expect(onHex, `Missing ${onToken} in ${themeName}`).toBeDefined();
+          expect(textHex, `Missing ${textToken} in ${themeName}`).toBeDefined();
 
           const fillRatio = contrastRatio(onHex, accentHex);
           expect(
@@ -167,10 +207,50 @@ describe('WCAG 2.2 AA color contrast guardrails', () => {
 
           for (const surfaceToken of SURFACES) {
             const bg = tokens[surfaceToken];
-            const textRatio = contrastRatio(accentHex, bg);
+            const textRatio = contrastRatio(textHex, bg);
             expect(
               textRatio,
-              `${themeName} ${accentToken} (${accentHex}) text on ${surfaceToken} (${bg}) = ${textRatio.toFixed(2)}:1`,
+              `${themeName} ${textToken} (${textHex}) on ${surfaceToken} (${bg}) = ${textRatio.toFixed(2)}:1`,
+            ).toBeGreaterThanOrEqual(4.5);
+          }
+
+          for (const chipSurface of ['--pr-surface', '--pr-surface-inset'] as const) {
+            const tintedBg = blendHexOverBg(accentHex, tokens[chipSurface], 0.18);
+            const chipRatio = contrastRatio(textHex, tintedBg);
+            expect(
+              chipRatio,
+              `${themeName} ${textToken} (${textHex}) on 18% ${accentToken} tint over ${chipSurface} (${tintedBg}) = ${chipRatio.toFixed(2)}:1`,
+            ).toBeGreaterThanOrEqual(4.5);
+          }
+        }
+      });
+
+      it('meets WCAG 2.2 SC 1.4.3 (>= 4.5:1) for all five CONTEST_CATEGORIES_META foreground tokens on surfaces and tinted chips', () => {
+        const categories = Object.values(CONTEST_CATEGORIES_META);
+        expect(categories).toHaveLength(5);
+
+        for (const meta of categories) {
+          const cssVarName = `--pr-contest-${meta.id}-text`;
+          const cssValue = tokens[cssVarName];
+          const expectedHex = themeName === 'light' ? meta.textColorLight : meta.textColorDark;
+          expect(meta.textColorVar).toBe(`var(${cssVarName})`);
+          expect(cssValue, `Missing ${cssVarName} in ${themeName}`).toBe(expectedHex);
+
+          for (const surfaceToken of SURFACES) {
+            const bg = tokens[surfaceToken];
+            const ratio = contrastRatio(expectedHex, bg);
+            expect(
+              ratio,
+              `${themeName} contest ${meta.labelIt} (${expectedHex}) on ${surfaceToken} (${bg}) = ${ratio.toFixed(2)}:1`,
+            ).toBeGreaterThanOrEqual(4.5);
+          }
+
+          for (const chipSurface of ['--pr-surface', '--pr-surface-inset'] as const) {
+            const tintedBg = blendHexOverBg(meta.color, tokens[chipSurface], 0.14);
+            const chipRatio = contrastRatio(expectedHex, tintedBg);
+            expect(
+              chipRatio,
+              `${themeName} contest ${meta.labelIt} (${expectedHex}) on tinted chip over ${chipSurface} (${tintedBg}) = ${chipRatio.toFixed(2)}:1`,
             ).toBeGreaterThanOrEqual(4.5);
           }
         }
@@ -218,8 +298,11 @@ describe('WCAG 2.2 AA color contrast guardrails', () => {
     });
   }
 
-  it('uses --pr-focus-ring for global :focus-visible and --pr-on-crimson for .pr-btn-primary', () => {
+  it('uses --pr-focus-ring for global :focus-visible, --pr-on-crimson for .pr-btn-primary, and preserves legacy CSS aliases', () => {
     expect(indexCss).toMatch(/:focus-visible\s*\{[^}]*outline:\s*2px solid var\(--pr-focus-ring\);/);
     expect(indexCss).toMatch(/\.pr-btn-primary\s*\{[^}]*color:\s*var\(--pr-on-crimson\);/);
+    for (const alias of LEGACY_ALIASES) {
+      expect(LIGHT_TOKENS[alias], `Missing legacy alias ${alias}`).toBeDefined();
+    }
   });
 });

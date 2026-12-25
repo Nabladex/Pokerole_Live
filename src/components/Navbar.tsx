@@ -867,7 +867,7 @@ export function Navbar({ data, onOpenSkillCheck }: NavbarProps) {
                       backgroundColor: resetConfirm
                         ? 'color-mix(in oklab, var(--pr-accent-crimson) 20%, transparent)'
                         : 'transparent',
-                      color: 'var(--pr-accent-crimson)',
+                      color: 'var(--pr-accent-crimson-text)',
                     }}
                   >
                     <RotateCcw className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
@@ -968,7 +968,7 @@ export function Navbar({ data, onOpenSkillCheck }: NavbarProps) {
               />
             ) : (
               <AlertCircle
-                className="h-4 w-4 shrink-0 text-[var(--pr-accent-crimson)]"
+                className="h-4 w-4 shrink-0 text-[var(--pr-accent-crimson-text)]"
                 aria-hidden="true"
               />
             )}

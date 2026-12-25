@@ -174,7 +174,7 @@ export function SceneJournalPanel({
                       disabled={isActionBusy(`journal-obj-del:${obj.id}`)}
                       aria-label={`Rimuovi obiettivo ${obj.text}`}
                       onClick={() => void handleRemoveObjective(obj.id)}
-                      className="rounded p-0.5 text-[var(--pr-text-muted)] hover:bg-red-500/20 hover:text-[var(--pr-accent-crimson)] disabled:opacity-50"
+                      className="rounded p-0.5 text-[var(--pr-text-muted)] hover:bg-red-500/20 hover:text-[var(--pr-accent-crimson-text)] disabled:opacity-50"
                     >
                       <X className="h-3.5 w-3.5" aria-hidden="true" />
                     </button>
@@ -269,7 +269,7 @@ export function SceneJournalPanel({
                           disabled={isActionBusy(`journal-entry-del:${entry.id}`)}
                           aria-label={`Elimina voce ${entry.title}`}
                           onClick={() => void handleRemoveJournalEntry(entry.id)}
-                          className="rounded p-1 text-[var(--pr-text-muted)] hover:bg-red-500/20 hover:text-[var(--pr-accent-crimson)] disabled:opacity-50"
+                          className="rounded p-1 text-[var(--pr-text-muted)] hover:bg-red-500/20 hover:text-[var(--pr-accent-crimson-text)] disabled:opacity-50"
                         >
                           <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
                         </button>

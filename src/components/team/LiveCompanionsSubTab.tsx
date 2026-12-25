@@ -165,7 +165,7 @@ export function LiveCompanionsSubTab({ ctx, data }: LiveCompanionsSubTabProps) {
                               <div className="space-y-1.5">
                                 <div className="flex items-center justify-between text-[11px]">
                                   <span className="font-mono-num inline-flex items-center gap-1 text-[var(--pr-text-muted)]">
-                                    <HpHeartIcon size={11} className="shrink-0 text-[var(--pr-accent-crimson)]" />
+                                    <HpHeartIcon size={11} className="shrink-0 text-[var(--pr-accent-crimson-text)]" />
                                     PS {pkmn.currentHp}/{maxHp}
                                   </span>
                                   {(pkmn.statuses ?? []).length > 0 && (

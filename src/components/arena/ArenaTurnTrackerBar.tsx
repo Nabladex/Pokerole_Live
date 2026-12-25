@@ -178,10 +178,10 @@ export function ArenaTurnTrackerBar({ ctx }: { ctx: MasterUiCtx }) {
                   onClick={() => {
                     void handleResolveHitOneTap();
                   }}
-                  className={`inline-flex items-center gap-1.5 rounded-lg px-3.5 py-2 text-xs font-bold text-white transition-opacity hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-45 ${
+                  className={`inline-flex items-center gap-1.5 rounded-lg px-3.5 py-2 text-xs font-bold transition-opacity hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-45 ${
                     selectedMove?.category === 'Support'
-                      ? 'bg-[var(--pr-accent-emerald)]'
-                      : 'bg-[var(--pr-accent-crimson)]'
+                      ? 'bg-[var(--pr-accent-emerald)] text-[var(--pr-on-emerald)]'
+                      : 'bg-[var(--pr-accent-crimson)] text-[var(--pr-on-crimson)]'
                   }`}
                 >
                   <span>
@@ -235,10 +235,10 @@ export function ArenaTurnTrackerBar({ ctx }: { ctx: MasterUiCtx }) {
                     type="button"
                     disabled={!canAdvanceCurrentTurn}
                     onClick={handleCompleteTurn}
-                    className={`inline-flex items-center gap-1.5 rounded-lg px-3 py-2 text-xs font-bold text-white transition-opacity hover:opacity-90 disabled:opacity-45 ${
+                    className={`inline-flex items-center gap-1.5 rounded-lg px-3 py-2 text-xs font-bold transition-opacity hover:opacity-90 disabled:opacity-45 ${
                       nextTurnPreview?.shouldEndRound
-                        ? 'bg-[var(--pr-accent-emerald)]'
-                        : 'bg-[var(--pr-accent-sky)]'
+                        ? 'bg-[var(--pr-accent-emerald)] text-[var(--pr-on-emerald)]'
+                        : 'bg-[var(--pr-accent-sky)] text-[var(--pr-on-sky)]'
                     }`}
                   >
                     <SkipForward className="h-3.5 w-3.5" aria-hidden="true" />
@@ -514,11 +514,11 @@ export function ArenaTurnTrackerBar({ ctx }: { ctx: MasterUiCtx }) {
             return (
               <div
                 role="status"
-                className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-[var(--pr-accent-crimson)]/50 bg-[var(--pr-accent-crimson)]/15 px-3 py-2 text-xs text-[var(--pr-accent-crimson)]"
+                className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-[var(--pr-accent-crimson)]/50 bg-[var(--pr-accent-crimson)]/15 px-3 py-2 text-xs text-[var(--pr-accent-crimson-text)]"
               >
                 <div className="flex items-center gap-2">
                   <AlertTriangle
-                    className="h-4 w-4 shrink-0 text-[var(--pr-accent-crimson)]"
+                    className="h-4 w-4 shrink-0 text-[var(--pr-accent-crimson-text)]"
                     aria-hidden="true"
                   />
                   <span>
@@ -684,7 +684,7 @@ export function ArenaTurnTrackerBar({ ctx }: { ctx: MasterUiCtx }) {
                       onClick={() => handleRemoveCombatantFromTracker(entry.refId)}
                       aria-label={`Rimuovi ${entry.displayName} dalla barra turni`}
                       title="Rimuovi dalla barra turni"
-                      className="rounded p-0.5 text-[var(--pr-text-subtle)] hover:bg-[var(--pr-surface-hover)] hover:text-[var(--pr-accent-crimson)]"
+                      className="rounded p-0.5 text-[var(--pr-text-subtle)] hover:bg-[var(--pr-surface-hover)] hover:text-[var(--pr-accent-crimson-text)]"
                     >
                       <X className="h-3.5 w-3.5" aria-hidden="true" />
                     </button>
@@ -720,7 +720,7 @@ export function ArenaTurnTrackerBar({ ctx }: { ctx: MasterUiCtx }) {
                       </span>
                     )}
                     {isFlinched && (
-                      <span className="rounded bg-[var(--pr-accent-crimson)]/25 px-1.5 py-0.5 text-[10px] font-semibold text-[var(--pr-accent-crimson)]">
+                      <span className="rounded bg-[var(--pr-accent-crimson)]/25 px-1.5 py-0.5 text-[10px] font-semibold text-[var(--pr-accent-crimson-text)]">
                         Tentennato
                       </span>
                     )}

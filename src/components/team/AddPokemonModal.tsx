@@ -41,7 +41,7 @@ export function AddPokemonModal({ ctx, data }: AddPokemonModalProps) {
       >
         <div className="pr-sheet-header px-5 py-4">
           <h2 id={addTitleId} className="font-display flex items-center gap-2 text-lg font-bold text-[var(--pr-text)]">
-            <PokeballIcon size={18} className="shrink-0 text-[var(--pr-accent-crimson)]" />
+            <PokeballIcon size={18} className="shrink-0 text-[var(--pr-accent-crimson-text)]" />
             <span>Aggiungi Pokémon dal Pokédex</span>
           </h2>
           <button

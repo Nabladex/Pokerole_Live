@@ -351,7 +351,7 @@ export function MasterFightTab({ ctx }: { ctx: MasterUiCtx }) {
           >
             <div className="flex flex-wrap items-center justify-between gap-2">
               <h2 className="font-display flex items-center gap-2 text-lg font-bold text-[var(--pr-text)]">
-                <Swords className="h-5 w-5 text-[var(--pr-accent-crimson)]" aria-hidden="true" />
+                <Swords className="h-5 w-5 text-[var(--pr-accent-crimson-text)]" aria-hidden="true" />
                 <span>Pannello Attacco</span>
               </h2>
 
@@ -374,7 +374,7 @@ export function MasterFightTab({ ctx }: { ctx: MasterUiCtx }) {
                 <li
                   className={`rounded-md border px-2 py-0.5 ${
                     isStep2Active
-                      ? 'border-[var(--pr-accent-gold)] bg-[var(--pr-accent-gold)] text-[#1C1C1B]'
+                      ? 'border-[var(--pr-accent-gold)] bg-[var(--pr-accent-gold)] text-[var(--pr-on-gold)]'
                       : 'border-[var(--pr-border)] bg-[var(--pr-surface-alt)] text-[var(--pr-text-muted)]'
                   }`}
                 >
@@ -438,7 +438,7 @@ export function MasterFightTab({ ctx }: { ctx: MasterUiCtx }) {
                           });
                         }
                       }}
-                      className="inline-flex items-center gap-1.5 rounded-lg bg-[var(--pr-accent-gold)] px-3 py-1.5 text-xs font-bold text-[#1C1C1B] hover:bg-[var(--pr-accent-gold)]/90"
+                      className="inline-flex items-center gap-1.5 rounded-lg bg-[var(--pr-accent-gold)] px-3 py-1.5 text-xs font-bold text-[var(--pr-on-gold)] hover:bg-[var(--pr-accent-gold)]/90"
                     >
                       <span>
                         ⚡ {attacker.nickname} è pronto: Rilascia{' '}
@@ -846,7 +846,7 @@ export function MasterFightTab({ ctx }: { ctx: MasterUiCtx }) {
                 <button
                   type="button"
                   onClick={handleRollCombatDisobedience}
-                  className="rounded-lg bg-[var(--pr-accent-gold)] px-3 py-1 text-xs font-bold text-[#1C1C1B] transition-colors hover:bg-[var(--pr-accent-gold)]/90"
+                  className="rounded-lg bg-[var(--pr-accent-gold)] px-3 py-1 text-xs font-bold text-[var(--pr-on-gold)] transition-colors hover:bg-[var(--pr-accent-gold)]/90"
                 >
                   🎲 Tira Obbedienza
                 </button>
@@ -1092,7 +1092,7 @@ export function MasterFightTab({ ctx }: { ctx: MasterUiCtx }) {
                           ? 'bg-[var(--pr-accent-gold)]/20 text-[var(--pr-accent-gold)]'
                           : effectiveAccuracyResult.hit
                             ? 'bg-[var(--pr-accent-emerald)]/20 text-[var(--pr-accent-emerald)]'
-                            : 'bg-[var(--pr-accent-crimson)]/20 text-[var(--pr-accent-crimson)]'
+                            : 'bg-[var(--pr-accent-crimson)]/20 text-[var(--pr-accent-crimson-text)]'
                       }`}
                     >
                       {effectiveAccuracyResult.isCriticalHit ? (
@@ -1283,10 +1283,10 @@ export function MasterFightTab({ ctx }: { ctx: MasterUiCtx }) {
                               onClick={() => {
                                 void handleResolveHitOneTap();
                               }}
-                              className={`inline-flex items-center gap-1.5 rounded-lg px-4 py-2 text-xs font-bold text-white transition-colors disabled:cursor-not-allowed disabled:opacity-50 ${
+                              className={`inline-flex items-center gap-1.5 rounded-lg px-4 py-2 text-xs font-bold transition-colors disabled:cursor-not-allowed disabled:opacity-50 ${
                                 isSupportOrStatus
-                                  ? 'bg-[var(--pr-accent-emerald)] hover:bg-[var(--pr-accent-emerald)]/90'
-                                  : 'bg-[var(--pr-accent-crimson)] hover:bg-[var(--pr-accent-crimson-hover)]'
+                                  ? 'bg-[var(--pr-accent-emerald)] text-[var(--pr-on-emerald)] hover:bg-[var(--pr-accent-emerald)]/90'
+                                  : 'bg-[var(--pr-accent-crimson)] text-[var(--pr-on-crimson)] hover:bg-[var(--pr-accent-crimson-hover)]'
                               }`}
                             >
                               <span>
@@ -1372,7 +1372,7 @@ export function MasterFightTab({ ctx }: { ctx: MasterUiCtx }) {
                                           <span
                                             className={`rounded px-1.5 py-0.5 text-[10px] font-bold ${
                                               row.isKo
-                                                ? 'bg-[var(--pr-accent-crimson)]/25 text-[var(--pr-accent-crimson)]'
+                                                ? 'bg-[var(--pr-accent-crimson)]/25 text-[var(--pr-accent-crimson-text)]'
                                                 : 'bg-[var(--pr-accent-sky)]/20 text-[var(--pr-accent-sky)]'
                                             }`}
                                           >
@@ -1513,7 +1513,7 @@ export function MasterFightTab({ ctx }: { ctx: MasterUiCtx }) {
                     <span className="text-xs font-semibold text-[var(--pr-text)]">
                       Calcolo Danni
                     </span>
-                    <span className="font-mono-num rounded-md bg-[var(--pr-accent-crimson)]/20 px-2.5 py-1 text-sm font-bold text-[var(--pr-accent-crimson)]">
+                    <span className="font-mono-num rounded-md bg-[var(--pr-accent-crimson)]/20 px-2.5 py-1 text-sm font-bold text-[var(--pr-accent-crimson-text)]">
                       {effectiveDamageResult.finalDamage}{' '}
                       {effectiveDamageResult.finalDamage === 1 ? 'Danno' : 'Danni'}
                     </span>
@@ -1626,10 +1626,10 @@ export function MasterFightTab({ ctx }: { ctx: MasterUiCtx }) {
                         ? handleEndRound
                         : handleCompleteTurn
                     }
-                    className={`inline-flex items-center gap-1.5 rounded-lg px-3.5 py-2 text-xs font-bold text-white transition-opacity hover:opacity-90 disabled:opacity-45 ${
+                    className={`inline-flex items-center gap-1.5 rounded-lg px-3.5 py-2 text-xs font-bold transition-opacity hover:opacity-90 disabled:opacity-45 ${
                       nextTurnPreview?.shouldEndRound
-                        ? 'bg-[var(--pr-accent-emerald)]'
-                        : 'bg-[var(--pr-accent-sky)]'
+                        ? 'bg-[var(--pr-accent-emerald)] text-[var(--pr-on-emerald)]'
+                        : 'bg-[var(--pr-accent-sky)] text-[var(--pr-on-sky)]'
                     }`}
                   >
                     <SkipForward className="h-3.5 w-3.5" aria-hidden="true" />
@@ -1866,7 +1866,7 @@ export function MasterFightTab({ ctx }: { ctx: MasterUiCtx }) {
                     patchBattlefield({ attackerTransform: res.transform });
                     logCombatEvent('info', res.messageIt);
                   }}
-                  className="rounded-lg border border-[var(--pr-accent-crimson)]/45 bg-[var(--pr-accent-crimson)]/15 px-2.5 py-1 text-[11px] font-bold text-[var(--pr-accent-crimson)] hover:bg-[var(--pr-accent-crimson)]/25 disabled:opacity-40"
+                  className="rounded-lg border border-[var(--pr-accent-crimson)]/45 bg-[var(--pr-accent-crimson)]/15 px-2.5 py-1 text-[11px] font-bold text-[var(--pr-accent-crimson-text)] hover:bg-[var(--pr-accent-crimson)]/25 disabled:opacity-40"
                 >
                   Dynamax (3R, PS×2)
                 </button>
@@ -1888,7 +1888,7 @@ export function MasterFightTab({ ctx }: { ctx: MasterUiCtx }) {
                     patchBattlefield({ attackerTransform: res.transform });
                     logCombatEvent('info', res.messageIt);
                   }}
-                  className="rounded-lg border border-[var(--pr-accent-crimson)]/45 bg-[var(--pr-accent-crimson)]/15 px-2.5 py-1 text-[11px] font-bold text-[var(--pr-accent-crimson)] hover:bg-[var(--pr-accent-crimson)]/25 disabled:opacity-40"
+                  className="rounded-lg border border-[var(--pr-accent-crimson)]/45 bg-[var(--pr-accent-crimson)]/15 px-2.5 py-1 text-[11px] font-bold text-[var(--pr-accent-crimson-text)] hover:bg-[var(--pr-accent-crimson)]/25 disabled:opacity-40"
                 >
                   Gigamax
                 </button>

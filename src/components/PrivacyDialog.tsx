@@ -46,7 +46,7 @@ export function PrivacyDialog({ open, onClose }: PrivacyDialogProps) {
               style={{
                 borderColor: 'color-mix(in oklab, var(--pr-accent-crimson) 42%, transparent)',
                 backgroundColor: 'color-mix(in oklab, var(--pr-accent-crimson) 12%, transparent)',
-                color: 'var(--pr-accent-crimson)',
+                color: 'var(--pr-accent-crimson-text)',
               }}
             >
               <PokeballIcon size={20} />

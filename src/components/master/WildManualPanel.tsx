@@ -314,7 +314,7 @@ export function WildManualPanel({
                 <div className="flex items-center gap-1 text-[11px] text-[var(--pr-text-muted)]">
                   <HpHeartIcon
                     size={12}
-                    className="text-[var(--pr-accent-crimson)]"
+                    className="text-[var(--pr-accent-crimson-text)]"
                   />
                   <span>PS Max</span>
                 </div>

@@ -354,7 +354,7 @@ export function ArenaBattleHud({ ctx }: { ctx: MasterUiCtx }) {
                             <div className="font-display truncate text-base font-bold text-[var(--pr-text)]">
                               {displayName}
                               {isKo && (
-                                <span className="ml-1.5 rounded bg-[var(--pr-accent-crimson)]/25 px-1.5 py-0.5 text-[10px] font-bold text-[var(--pr-accent-crimson)]">
+                                <span className="ml-1.5 rounded bg-[var(--pr-accent-crimson)]/25 px-1.5 py-0.5 text-[10px] font-bold text-[var(--pr-accent-crimson-text)]">
                                   KO
                                 </span>
                               )}
@@ -375,7 +375,7 @@ export function ArenaBattleHud({ ctx }: { ctx: MasterUiCtx }) {
 
                         <div className="shrink-0 text-right">
                           <div className="font-mono-num inline-flex items-center justify-end gap-1 text-xs font-bold text-[var(--pr-text)]">
-                            <HpHeartIcon size={13} className="text-[var(--pr-accent-crimson)]" />
+                            <HpHeartIcon size={13} className="text-[var(--pr-accent-crimson-text)]" />
                             <span>
                               {hp}/{maxHp} PS
                             </span>
@@ -419,7 +419,7 @@ export function ArenaBattleHud({ ctx }: { ctx: MasterUiCtx }) {
                               </span>
                             ))}
                             {slot.pkmn.flinched && (
-                              <span className="inline-flex items-center gap-1 rounded bg-[var(--pr-accent-crimson)]/20 px-1.5 py-0.5 text-[10px] font-bold text-[var(--pr-accent-crimson)]">
+                              <span className="inline-flex items-center gap-1 rounded bg-[var(--pr-accent-crimson)]/20 px-1.5 py-0.5 text-[10px] font-bold text-[var(--pr-accent-crimson-text)]">
                                 <StatusIcon status="flinch" size={11} />
                                 <span>Tentennamento</span>
                               </span>
@@ -501,7 +501,7 @@ export function ArenaBattleHud({ ctx }: { ctx: MasterUiCtx }) {
                   title: 'Lato Avversari / Orda',
                   ids: battleSides.foeSideIds,
                   borderClass: 'border-[var(--pr-accent-crimson)]/30',
-                  headerClass: 'text-[var(--pr-accent-crimson)]',
+                  headerClass: 'text-[var(--pr-accent-crimson-text)]',
                 },
               ] as const
             ).map((column) => (
@@ -629,7 +629,7 @@ export function ArenaBattleHud({ ctx }: { ctx: MasterUiCtx }) {
                               </div>
                               <div className="flex flex-wrap items-center gap-1.5 text-[10px] text-[var(--pr-text-muted)]">
                                 <span className="font-mono-num inline-flex items-center gap-0.5">
-                                  <HpHeartIcon size={10} className="text-[var(--pr-accent-crimson)]" />
+                                  <HpHeartIcon size={10} className="text-[var(--pr-accent-crimson-text)]" />
                                   {mon.currentHp}/{maxHp} PS
                                 </span>
                                 <span className="font-mono-num inline-flex items-center gap-0.5 text-[var(--pr-accent-violet)]">
@@ -681,7 +681,7 @@ export function ArenaBattleHud({ ctx }: { ctx: MasterUiCtx }) {
                             redirectAbility) && (
                             <div className="flex flex-wrap gap-1">
                               {isKo && (
-                                <span className="rounded bg-[var(--pr-accent-crimson)]/25 px-1.5 py-0.5 text-[10px] font-bold text-[var(--pr-accent-crimson)]">
+                                <span className="rounded bg-[var(--pr-accent-crimson)]/25 px-1.5 py-0.5 text-[10px] font-bold text-[var(--pr-accent-crimson-text)]">
                                   💀 KO
                                 </span>
                               )}

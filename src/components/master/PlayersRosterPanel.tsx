@@ -66,7 +66,7 @@ export function PlayersRosterPanel({
                     <div className="font-display flex items-center gap-2 text-sm font-bold text-[var(--pr-text)]">
                       <PokeballIcon
                         size={16}
-                        className="shrink-0 text-[var(--pr-accent-crimson)]"
+                        className="shrink-0 text-[var(--pr-accent-crimson-text)]"
                       />
                       {lockManualPokedexAdd ? (
                         <Lock
@@ -418,7 +418,7 @@ export function PlayersRosterPanel({
                             <span className="font-mono-num inline-flex items-center gap-1 text-[var(--pr-text-muted)]">
                               <HpHeartIcon
                                 size={11}
-                                className="text-[var(--pr-accent-crimson)]"
+                                className="text-[var(--pr-accent-crimson-text)]"
                               />
                               <span>
                                 {pkmn.currentHp}/{maxHp}
@@ -484,7 +484,7 @@ export function PlayersRosterPanel({
                                   }
                                 });
                               }}
-                              className="rounded border border-red-500/35 bg-red-500/10 px-1.5 py-0.5 text-[10px] font-semibold text-[var(--pr-accent-crimson)] hover:bg-red-500/20 disabled:opacity-50"
+                              className="rounded border border-red-500/35 bg-red-500/10 px-1.5 py-0.5 text-[10px] font-semibold text-[var(--pr-accent-crimson-text)] hover:bg-red-500/20 disabled:opacity-50"
                             >
                               −1 PS
                             </button>

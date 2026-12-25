@@ -237,7 +237,7 @@ export function turnBannerToneMeta(
       return {
         containerClass:
           'border-2 border-[var(--pr-accent-gold)]/75 bg-[var(--pr-accent-gold)]/12',
-        badgeClass: 'bg-[var(--pr-accent-gold)] text-[#141923]',
+        badgeClass: 'bg-[var(--pr-accent-gold)] text-[var(--pr-on-gold)]',
         badgeLabel: '⚠️ STATO BLOCCANTE',
       };
     case 'paused':
@@ -313,7 +313,7 @@ export function getMoveMultiTargetBadge(
     return {
       label: '🎯 Tutti i nemici',
       className:
-        'border-[var(--pr-accent-crimson)]/50 bg-[var(--pr-accent-crimson)]/15 text-[var(--pr-accent-crimson)]',
+        'border-[var(--pr-accent-crimson)]/50 bg-[var(--pr-accent-crimson)]/15 text-[var(--pr-accent-crimson-text)]',
     };
   }
   if (mv.target === 'area') {

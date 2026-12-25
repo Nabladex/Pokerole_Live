@@ -15,6 +15,9 @@ export interface ContestCategoryMeta {
   id: ContestCategory;
   labelIt: string;
   color: string;
+  textColorLight: string;
+  textColorDark: string;
+  textColorVar: string;
   icon: string;
   descriptionIt: string;
 }
@@ -24,6 +27,9 @@ export const CONTEST_CATEGORIES_META: Record<ContestCategory, ContestCategoryMet
     id: 'cool',
     labelIt: 'Classe',
     color: '#f97316',
+    textColorLight: '#8a2c0c',
+    textColorDark: '#fdba74',
+    textColorVar: 'var(--pr-contest-cool-text)',
     icon: '😎',
     descriptionIt: 'Mosse scenografiche, carismatiche e decise che conquistano il pubblico con stile.',
   },
@@ -31,6 +37,9 @@ export const CONTEST_CATEGORIES_META: Record<ContestCategory, ContestCategoryMet
     id: 'beauty',
     labelIt: 'Bellezza',
     color: '#38bdf8',
+    textColorLight: '#035388',
+    textColorDark: '#7dd3fc',
+    textColorVar: 'var(--pr-contest-beauty-text)',
     icon: '✨',
     descriptionIt: 'Mosse eleganti, luminose ed eteree capaci di incantare la giuria.',
   },
@@ -38,6 +47,9 @@ export const CONTEST_CATEGORIES_META: Record<ContestCategory, ContestCategoryMet
     id: 'cute',
     labelIt: 'Grazia',
     color: '#f472b6',
+    textColorLight: '#9d174d',
+    textColorDark: '#f9a8d4',
+    textColorVar: 'var(--pr-contest-cute-text)',
     icon: '🌸',
     descriptionIt: 'Mosse tenere, gioiose e vivaci che strappano un sorriso agli spettatori.',
   },
@@ -45,6 +57,9 @@ export const CONTEST_CATEGORIES_META: Record<ContestCategory, ContestCategoryMet
     id: 'clever',
     labelIt: 'Acume',
     color: '#4ade80',
+    textColorLight: '#166534',
+    textColorDark: '#86efac',
+    textColorVar: 'var(--pr-contest-clever-text)',
     icon: '🧠',
     descriptionIt: 'Mosse astuta, tecniche e tattiche che sorprendono rivali e giudici.',
   },
@@ -52,6 +67,9 @@ export const CONTEST_CATEGORIES_META: Record<ContestCategory, ContestCategoryMet
     id: 'tough',
     labelIt: 'Grinta',
     color: '#ef4444',
+    textColorLight: '#991b1b',
+    textColorDark: '#fca5a5',
+    textColorVar: 'var(--pr-contest-tough-text)',
     icon: '🔥',
     descriptionIt: 'Mosse potenti, coraggiose e resilienti che mostrano forza d’animo.',
   },

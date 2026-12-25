@@ -877,7 +877,7 @@ export function KoPivotAlertsSection({
           >
             <div className="space-y-2.5 px-3.5 py-3 text-xs text-[var(--pr-text)]">
               <div className="flex flex-wrap items-center justify-between gap-2">
-                <p className="font-display text-sm font-extrabold text-[var(--pr-accent-crimson)]">
+                <p className="font-display text-sm font-extrabold text-[var(--pr-accent-crimson-text)]">
                   🔄 Scegli i sostituti ({playerMultiKoSlots.length} Pokémon KO)
                 </p>
               </div>
@@ -890,7 +890,7 @@ export function KoPivotAlertsSection({
                       key={`p-mko-${slot.koRefId}`}
                       className="pr-panel-inset flex flex-col gap-1 p-2"
                     >
-                      <span className="text-[11px] font-bold text-[var(--pr-accent-crimson)]">
+                      <span className="text-[11px] font-bold text-[var(--pr-accent-crimson-text)]">
                         Sostituisci {slot.koName} (KO)
                       </span>
                       <select
@@ -1105,7 +1105,7 @@ export function ReactionAndTurnAlertsSection({
             <button
               type="button"
               onClick={p.onConsumeBlockingStatusAndAdvance}
-              className="pr-card-editorial flex min-h-12 w-full items-center justify-between gap-2 border-2 border-[var(--pr-accent-crimson)]/70 px-4 py-2.5 text-left text-xs font-extrabold text-[var(--pr-accent-crimson)] transition-colors hover:bg-[var(--pr-surface-hover)]"
+              className="pr-card-editorial flex min-h-12 w-full items-center justify-between gap-2 border-2 border-[var(--pr-accent-crimson)]/70 px-4 py-2.5 text-left text-xs font-extrabold text-[var(--pr-accent-crimson-text)] transition-colors hover:bg-[var(--pr-surface-hover)]"
             >
               <span>
                 ⚡ {activeTurnEntry.displayName} non può agire (

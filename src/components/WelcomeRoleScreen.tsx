@@ -189,7 +189,7 @@ export function WelcomeRoleScreen() {
                 type="button"
                 disabled={isNameInvalid}
                 onClick={() => handleChoose('player', false)}
-                className="min-h-11 rounded-xl px-4 text-sm font-bold text-white shadow-xs transition-opacity hover:opacity-95 disabled:cursor-not-allowed disabled:opacity-45"
+                className="min-h-11 rounded-xl px-4 text-sm font-bold text-[var(--pr-on-teal)] shadow-xs transition-opacity hover:opacity-95 disabled:cursor-not-allowed disabled:opacity-45"
                 style={{ backgroundColor: 'var(--pr-accent-teal)' }}
               >
                 {teamEmpty ? 'Inizia: aggiungi il primo Pokémon' : 'Inizia come Giocatore'}
@@ -211,7 +211,7 @@ export function WelcomeRoleScreen() {
           <div className="flex flex-1 flex-col p-5">
             <div className="flex items-center justify-between gap-2">
               <div
-                className="flex h-11 w-11 items-center justify-center rounded-xl border text-[var(--pr-accent-crimson)]"
+                className="flex h-11 w-11 items-center justify-center rounded-xl border text-[var(--pr-accent-crimson-text)]"
                 style={{
                   backgroundColor:
                     'color-mix(in oklab, var(--pr-accent-crimson) 14%, var(--pr-surface-alt))',

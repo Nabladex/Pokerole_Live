@@ -132,13 +132,13 @@ function HudCard({
             </span>
           )}
           {isGigamax && (
-            <span className="rounded-md border border-[var(--pr-accent-crimson)]/50 bg-[var(--pr-accent-crimson)]/15 px-1.5 py-0.5 text-[10px] font-extrabold uppercase tracking-wide text-[var(--pr-accent-crimson)]">
+            <span className="rounded-md border border-[var(--pr-accent-crimson)]/50 bg-[var(--pr-accent-crimson)]/15 px-1.5 py-0.5 text-[10px] font-extrabold uppercase tracking-wide text-[var(--pr-accent-crimson-text)]">
               G-MAX
               {transform?.roundsRemaining ? ` • ${transform.roundsRemaining}R` : ''}
             </span>
           )}
           {isDynamax && (
-            <span className="rounded-md border border-[var(--pr-accent-crimson)]/50 bg-[var(--pr-accent-crimson)]/15 px-1.5 py-0.5 text-[10px] font-extrabold uppercase tracking-wide text-[var(--pr-accent-crimson)]">
+            <span className="rounded-md border border-[var(--pr-accent-crimson)]/50 bg-[var(--pr-accent-crimson)]/15 px-1.5 py-0.5 text-[10px] font-extrabold uppercase tracking-wide text-[var(--pr-accent-crimson-text)]">
               DYNAMAX
               {transform?.roundsRemaining ? ` • ${transform.roundsRemaining}R` : ''}
             </span>
@@ -294,7 +294,7 @@ function HudCard({
             title="Cambia Pokémon prima della fine del round per azzerare!"
             className={`rounded-md border px-1.5 py-0.5 text-[11px] font-bold ${
               perishSongRounds <= 1
-                ? 'animate-pulse border-[var(--pr-accent-crimson)]/60 bg-[var(--pr-accent-crimson)]/18 text-[var(--pr-accent-crimson)]'
+                ? 'animate-pulse border-[var(--pr-accent-crimson)]/60 bg-[var(--pr-accent-crimson)]/18 text-[var(--pr-accent-crimson-text)]'
                 : 'border-[var(--pr-accent-gold)]/50 bg-[var(--pr-accent-gold)]/15 text-[var(--pr-accent-gold)]'
             }`}
           >
@@ -312,12 +312,12 @@ function HudCard({
           </span>
         )}
         {!hideNumbers && painActive && (
-          <span className="rounded-md border border-[var(--pr-accent-crimson)]/45 bg-[var(--pr-accent-crimson)]/15 px-1.5 py-0.5 text-[11px] font-bold text-[var(--pr-accent-crimson)]">
+          <span className="rounded-md border border-[var(--pr-accent-crimson)]/45 bg-[var(--pr-accent-crimson)]/15 px-1.5 py-0.5 text-[11px] font-bold text-[var(--pr-accent-crimson-text)]">
             Dolore −{Math.max(0, derived.pain.penalty - ignoredPain)}
           </span>
         )}
         {pokemon.itemKnockedOff && (
-          <span className="inline-flex items-center gap-1 rounded-md border border-[var(--pr-accent-crimson)]/45 bg-[var(--pr-accent-crimson)]/14 px-1.5 py-0.5 text-[10px] font-bold text-[var(--pr-accent-crimson)]">
+          <span className="inline-flex items-center gap-1 rounded-md border border-[var(--pr-accent-crimson)]/45 bg-[var(--pr-accent-crimson)]/14 px-1.5 py-0.5 text-[10px] font-bold text-[var(--pr-accent-crimson-text)]">
             <span>🚫 Strumento rimosso</span>
             {pokemon.heldItem && (
               <span className="line-through opacity-75">
@@ -367,7 +367,7 @@ function HudCard({
           <span
             className={`rounded-md border px-1.5 py-0.5 text-[10px] font-bold ${
               pokemon.bladeFormeActive
-                ? 'border-[var(--pr-accent-crimson)]/45 bg-[var(--pr-accent-crimson)]/14 text-[var(--pr-accent-crimson)]'
+                ? 'border-[var(--pr-accent-crimson)]/45 bg-[var(--pr-accent-crimson)]/14 text-[var(--pr-accent-crimson-text)]'
                 : 'border-[var(--pr-accent-sky)]/45 bg-[var(--pr-accent-sky)]/14 text-[var(--pr-accent-sky)]'
             }`}
           >
@@ -462,7 +462,7 @@ export function BattlefieldFieldSection({
 
             {/* Fila superiore — Avversari / Orda */}
             <div className="space-y-1.5">
-              <p className="text-[10px] font-bold uppercase tracking-wider text-[var(--pr-accent-crimson)]">
+              <p className="text-[10px] font-bold uppercase tracking-wider text-[var(--pr-accent-crimson-text)]">
                 Avversari ({foeSlots.length})
               </p>
               <div className="grid grid-cols-2 gap-2 sm:grid-cols-3 lg:grid-cols-5">
@@ -563,7 +563,7 @@ export function BattlefieldFieldSection({
                               </span>
                             )}
                             {isKo && (
-                              <span className="rounded bg-[var(--pr-accent-crimson)]/15 px-1.5 py-0.5 text-[9px] font-bold text-[var(--pr-accent-crimson)]">
+                              <span className="rounded bg-[var(--pr-accent-crimson)]/15 px-1.5 py-0.5 text-[9px] font-bold text-[var(--pr-accent-crimson-text)]">
                                 💀 KO
                               </span>
                             )}
@@ -619,7 +619,7 @@ export function BattlefieldFieldSection({
                                 title="Cambia Pokémon prima della fine del round per azzerare!"
                                 className={`rounded border px-1.5 py-0.5 text-[9px] font-bold ${
                                   slotPerishRounds <= 1
-                                    ? 'animate-pulse border-[var(--pr-accent-crimson)]/65 bg-[var(--pr-accent-crimson)]/18 text-[var(--pr-accent-crimson)]'
+                                    ? 'animate-pulse border-[var(--pr-accent-crimson)]/65 bg-[var(--pr-accent-crimson)]/18 text-[var(--pr-accent-crimson-text)]'
                                     : 'border-[var(--pr-accent-gold)]/55 bg-[var(--pr-accent-gold)]/15 text-[var(--pr-accent-gold)]'
                                 }`}
                               >
@@ -794,7 +794,7 @@ export function BattlefieldFieldSection({
                               </span>
                             )}
                             {isKo && (
-                              <span className="rounded bg-[var(--pr-accent-crimson)]/15 px-1.5 py-0.5 text-[9px] font-bold text-[var(--pr-accent-crimson)]">
+                              <span className="rounded bg-[var(--pr-accent-crimson)]/15 px-1.5 py-0.5 text-[9px] font-bold text-[var(--pr-accent-crimson-text)]">
                                 💀 KO
                               </span>
                             )}
@@ -848,7 +848,7 @@ export function BattlefieldFieldSection({
                                 title="Cambia Pokémon prima della fine del round per azzerare!"
                                 className={`rounded border px-1.5 py-0.5 text-[9px] font-bold ${
                                   slotPerishRounds <= 1
-                                    ? 'animate-pulse border-[var(--pr-accent-crimson)]/65 bg-[var(--pr-accent-crimson)]/18 text-[var(--pr-accent-crimson)]'
+                                    ? 'animate-pulse border-[var(--pr-accent-crimson)]/65 bg-[var(--pr-accent-crimson)]/18 text-[var(--pr-accent-crimson-text)]'
                                     : 'border-[var(--pr-accent-gold)]/55 bg-[var(--pr-accent-gold)]/15 text-[var(--pr-accent-gold)]'
                                 }`}
                               >

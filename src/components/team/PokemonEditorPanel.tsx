@@ -219,7 +219,7 @@ export function PokemonEditorPanel({ ctx, data }: PokemonEditorPanelProps) {
                 {selectedPokemon.canGigamax && (
                   <span
                     title="Fattore Gigamax attivo"
-                    className="inline-flex items-center rounded-md border border-[var(--pr-accent-crimson)]/50 bg-[var(--pr-accent-crimson)]/15 px-2 py-0.5 text-xs font-extrabold tracking-wider text-[var(--pr-accent-crimson)]"
+                    className="inline-flex items-center rounded-md border border-[var(--pr-accent-crimson)]/50 bg-[var(--pr-accent-crimson)]/15 px-2 py-0.5 text-xs font-extrabold tracking-wider text-[var(--pr-accent-crimson-text)]"
                   >
                     G-MAX
                   </span>
@@ -264,7 +264,7 @@ export function PokemonEditorPanel({ ctx, data }: PokemonEditorPanelProps) {
               <button
                 type="button"
                 onClick={handleOpenEvolveModal}
-                className="inline-flex items-center gap-1.5 rounded-lg border border-[var(--pr-accent-violet)]/50 bg-[var(--pr-accent-violet)]/15 px-3 py-2 text-xs font-semibold text-[var(--pr-accent-violet)] transition-colors hover:bg-[var(--pr-accent-violet)]/25"
+                className="inline-flex items-center gap-1.5 rounded-lg border border-[var(--pr-accent-violet)]/50 bg-[var(--pr-accent-violet)]/15 px-3 py-2 text-xs font-semibold text-[var(--pr-accent-violet-text)] transition-colors hover:bg-[var(--pr-accent-violet)]/25"
               >
                 <Sparkles className="h-3.5 w-3.5" aria-hidden="true" />
                 <span>Evolvi</span>
@@ -306,7 +306,7 @@ export function PokemonEditorPanel({ ctx, data }: PokemonEditorPanelProps) {
                 }}
                 className="pr-btn-secondary px-3.5 py-2 text-xs disabled:cursor-not-allowed disabled:opacity-45"
               >
-                <Swords className="h-4 w-4 text-[var(--pr-accent-crimson)]" aria-hidden="true" />
+                <Swords className="h-4 w-4 text-[var(--pr-accent-crimson-text)]" aria-hidden="true" />
                 <span>Invia in Arena</span>
               </button>
 
@@ -358,7 +358,7 @@ export function PokemonEditorPanel({ ctx, data }: PokemonEditorPanelProps) {
                 className={
                   isDeleteArmed
                     ? 'inline-flex items-center gap-1.5 rounded-lg border border-[var(--pr-accent-crimson)] bg-[var(--pr-accent-crimson)] px-2.5 py-2 text-xs font-bold text-[var(--pr-on-crimson)] transition-opacity hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-40'
-                    : 'pr-btn-secondary px-2.5 py-2 text-xs text-[var(--pr-text-muted)] hover:border-[var(--pr-accent-crimson)]/60 hover:text-[var(--pr-accent-crimson)] disabled:cursor-not-allowed disabled:opacity-40'
+                    : 'pr-btn-secondary px-2.5 py-2 text-xs text-[var(--pr-text-muted)] hover:border-[var(--pr-accent-crimson)]/60 hover:text-[var(--pr-accent-crimson-text)] disabled:cursor-not-allowed disabled:opacity-40'
                 }
               >
                 <Trash2 className="h-4 w-4" aria-hidden="true" />

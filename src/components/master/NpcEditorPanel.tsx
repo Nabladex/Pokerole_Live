@@ -173,7 +173,7 @@ export function NpcEditorPanel({
                         <button
                           type="button"
                           onClick={() => setNpcAvatarUrl('')}
-                          className="inline-flex min-h-8 items-center gap-1 rounded-lg border border-[var(--pr-accent-crimson)]/45 bg-[var(--pr-accent-crimson)]/10 px-2 text-[11px] font-bold text-[var(--pr-accent-crimson)] hover:bg-[var(--pr-accent-crimson)]/20"
+                          className="inline-flex min-h-8 items-center gap-1 rounded-lg border border-[var(--pr-accent-crimson)]/45 bg-[var(--pr-accent-crimson)]/10 px-2 text-[11px] font-bold text-[var(--pr-accent-crimson-text)] hover:bg-[var(--pr-accent-crimson)]/20"
                         >
                           <Trash2 className="h-3 w-3" aria-hidden="true" />
                           <span>Rimuovi</span>
@@ -181,7 +181,7 @@ export function NpcEditorPanel({
                       )}
                     </div>
                     {avatarError && (
-                      <p className="text-[11px] font-semibold text-[var(--pr-accent-crimson)]">
+                      <p className="text-[11px] font-semibold text-[var(--pr-accent-crimson-text)]">
                         {avatarError}
                       </p>
                     )}
@@ -283,7 +283,7 @@ export function NpcEditorPanel({
                                 prev.filter((x) => x.instanceId !== p.instanceId),
                               )
                             }
-                            className="rounded border border-red-500/30 p-1 text-[var(--pr-accent-crimson)] hover:bg-red-500/15"
+                            className="rounded border border-red-500/30 p-1 text-[var(--pr-accent-crimson-text)] hover:bg-red-500/15"
                           >
                             <Trash2 className="h-3 w-3" aria-hidden="true" />
                           </button>

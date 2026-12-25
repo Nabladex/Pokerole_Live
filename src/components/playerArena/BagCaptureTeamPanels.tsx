@@ -85,7 +85,7 @@ export function BagMenuPanel({
                         <span
                           className={`font-mono-num text-[11px] ${
                             isKo
-                              ? 'text-[var(--pr-accent-crimson)]'
+                              ? 'text-[var(--pr-accent-crimson-text)]'
                               : 'text-[var(--pr-text-muted)]'
                           }`}
                         >
@@ -110,7 +110,7 @@ export function BagMenuPanel({
                     role="status"
                     className={`rounded-lg border px-2.5 py-1.5 text-xs font-semibold ${
                       isBagFeedbackError
-                        ? 'border-[var(--pr-accent-crimson)]/45 bg-[var(--pr-accent-crimson)]/12 text-[var(--pr-accent-crimson)]'
+                        ? 'border-[var(--pr-accent-crimson)]/45 bg-[var(--pr-accent-crimson)]/12 text-[var(--pr-accent-crimson-text)]'
                         : 'border-[var(--pr-accent-emerald)]/45 bg-[var(--pr-accent-emerald)]/14 text-[var(--pr-accent-emerald)]'
                     }`}
                   >
@@ -356,7 +356,7 @@ export function CaptureMenuPanel({
                       {catchDisabledReason && (
                         <div
                           role="status"
-                          className="rounded-lg border border-[var(--pr-accent-crimson)]/45 bg-[var(--pr-accent-crimson)]/12 px-2.5 py-1.5 text-[11px] font-semibold text-[var(--pr-accent-crimson)]"
+                          className="rounded-lg border border-[var(--pr-accent-crimson)]/45 bg-[var(--pr-accent-crimson)]/12 px-2.5 py-1.5 text-[11px] font-semibold text-[var(--pr-accent-crimson-text)]"
                         >
                           🚫 {catchDisabledReason}
                         </div>
@@ -526,7 +526,7 @@ export function TeamMenuPanel({
                 aria-label="Cambio su KO"
                 className="rounded-xl border-2 border-[var(--pr-accent-crimson)]/55 bg-[var(--pr-accent-crimson)]/12 px-3 py-2 text-xs text-[var(--pr-text)]"
               >
-                <p className="font-display font-extrabold text-[var(--pr-accent-crimson)]">
+                <p className="font-display font-extrabold text-[var(--pr-accent-crimson-text)]">
                   Chi mandi in campo?
                 </p>
                 <p className="text-[11px] text-[var(--pr-text-muted)]">
@@ -778,7 +778,7 @@ export function TeamMenuPanel({
                                               <span
                                                 className={
                                                   isKo
-                                                    ? 'text-[var(--pr-accent-crimson)]'
+                                                    ? 'text-[var(--pr-accent-crimson-text)]'
                                                     : 'text-[var(--pr-text-muted)]'
                                                 }
                                               >

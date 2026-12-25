@@ -1025,10 +1025,10 @@ export function ContestView({ data }: { data: GameData | null }) {
                                 key={cat}
                                 className="inline-flex items-center gap-1 rounded-md border border-[var(--pr-border)] bg-[var(--pr-surface-alt)] px-1.5 py-0.5 text-[11px] font-medium text-[var(--pr-text)]"
                               >
-                                <span style={{ color: meta.color }}>
+                                <span style={{ color: meta.textColorVar }}>
                                   <ContestCategoryIcon category={cat} size={12} />
                                 </span>
-                                <span style={{ color: meta.color }}>{meta.labelIt}</span>
+                                <span style={{ color: meta.textColorVar }}>{meta.labelIt}</span>
                                 <span className="font-mono-num font-bold text-[var(--pr-text)]">
                                   {social[cat]}
                                 </span>
@@ -1071,7 +1071,7 @@ export function ContestView({ data }: { data: GameData | null }) {
                   className="inline-flex items-center gap-1.5 rounded-full border px-2.5 py-1 text-xs font-bold"
                   style={{
                     borderColor: setupCatMeta.color,
-                    color: setupCatMeta.color,
+                    color: setupCatMeta.textColorVar,
                     backgroundColor: `${setupCatMeta.color}1f`,
                   }}
                 >
@@ -1091,7 +1091,7 @@ export function ContestView({ data }: { data: GameData | null }) {
                     ? {
                         borderColor: 'color-mix(in oklab, var(--pr-accent-crimson) 45%, transparent)',
                         backgroundColor: 'color-mix(in oklab, var(--pr-accent-crimson) 12%, transparent)',
-                        color: 'var(--pr-accent-crimson)',
+                        color: 'var(--pr-accent-crimson-text)',
                       }
                     : feedback.kind === 'success'
                       ? {
@@ -1169,7 +1169,7 @@ export function ContestView({ data }: { data: GameData | null }) {
                           ? {
                               borderColor: 'var(--pr-accent-gold)',
                               backgroundColor: 'color-mix(in oklab, var(--pr-accent-gold) 18%, transparent)',
-                              color: 'var(--pr-accent-gold)',
+                              color: 'var(--pr-accent-gold-text)',
                             }
                           : {
                               borderColor: 'var(--pr-border)',
@@ -1204,7 +1204,7 @@ export function ContestView({ data }: { data: GameData | null }) {
                       style={{
                         borderColor: selected ? meta.color : 'var(--pr-border)',
                         backgroundColor: selected ? `${meta.color}22` : 'var(--pr-surface-inset)',
-                        color: selected ? meta.color : 'var(--pr-text-muted)',
+                        color: selected ? meta.textColorVar : 'var(--pr-text-muted)',
                       }}
                       className="flex min-h-16 flex-col items-center justify-center gap-1.5 rounded-xl border px-3 py-2.5 text-center transition-colors"
                     >
@@ -1485,7 +1485,7 @@ export function ContestView({ data }: { data: GameData | null }) {
                     return (
                       <label key={cat} className="block min-w-0">
                         <span className="inline-flex max-w-full items-center gap-0.5 truncate text-[10px] text-[var(--pr-text-muted)]">
-                          <span style={{ color: catInfo.color }}>
+                          <span style={{ color: catInfo.textColorVar }}>
                             <ContestCategoryIcon category={cat} size={10} />
                           </span>
                           <span className="truncate">{catInfo.labelIt}</span>
@@ -1558,7 +1558,7 @@ export function ContestView({ data }: { data: GameData | null }) {
                   style={{
                     borderColor: 'color-mix(in oklab, var(--pr-accent-gold) 48%, transparent)',
                     backgroundColor: 'color-mix(in oklab, var(--pr-accent-gold) 15%, transparent)',
-                    color: 'var(--pr-accent-gold)',
+                    color: 'var(--pr-accent-gold-text)',
                   }}
                 >
                   <Plus className="h-3.5 w-3.5" aria-hidden="true" />
@@ -1664,7 +1664,7 @@ export function ContestView({ data }: { data: GameData | null }) {
                                 return next;
                               });
                             }}
-                            className="pr-btn-ghost rounded-lg p-1.5 hover:text-[var(--pr-accent-crimson)]"
+                            className="pr-btn-ghost rounded-lg p-1.5 hover:text-[var(--pr-accent-crimson-text)]"
                           >
                             <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
                           </button>
@@ -1762,7 +1762,7 @@ export function ContestView({ data }: { data: GameData | null }) {
                   className="inline-flex items-center gap-1 rounded-full border px-2.5 py-0.5 text-xs font-bold"
                   style={{
                     borderColor: catMeta.color,
-                    color: catMeta.color,
+                    color: catMeta.textColorVar,
                     backgroundColor: `${catMeta.color}1f`,
                   }}
                 >
@@ -1842,7 +1842,7 @@ export function ContestView({ data }: { data: GameData | null }) {
                     disabled={busyAction}
                     aria-label="Chiudi o annulla Gara"
                     onClick={() => setConfirmClose(true)}
-                    className="pr-btn-secondary px-3 py-1.5 text-xs hover:text-[var(--pr-accent-crimson)]"
+                    className="pr-btn-secondary px-3 py-1.5 text-xs hover:text-[var(--pr-accent-crimson-text)]"
                   >
                     <X className="h-3.5 w-3.5" aria-hidden="true" />
                     Chiudi / Annulla Gara
@@ -1869,7 +1869,7 @@ export function ContestView({ data }: { data: GameData | null }) {
                 <span className="flex items-center gap-1 text-xs font-semibold text-[var(--pr-text-muted)]">
                   <Flame
                     className="h-4 w-4"
-                    style={{ color: 'var(--pr-accent-crimson)' }}
+                    style={{ color: 'var(--pr-accent-crimson-text)' }}
                     aria-hidden="true"
                   />
                   Emozione del Pubblico:
@@ -1912,7 +1912,7 @@ export function ContestView({ data }: { data: GameData | null }) {
                   ? {
                       borderColor: 'color-mix(in oklab, var(--pr-accent-crimson) 45%, transparent)',
                       backgroundColor: 'color-mix(in oklab, var(--pr-accent-crimson) 12%, transparent)',
-                      color: 'var(--pr-accent-crimson)',
+                      color: 'var(--pr-accent-crimson-text)',
                     }
                   : feedback.kind === 'success'
                     ? {
@@ -2015,7 +2015,7 @@ export function ContestView({ data }: { data: GameData | null }) {
                       </div>
                       <div className="mt-1 flex flex-wrap gap-1.5 text-[11px]">
                         <span className="pr-panel-inset inline-flex items-center gap-1 px-1.5 py-0.5 text-[var(--pr-text-muted)]">
-                          <span style={{ color: catMeta.color }}>
+                          <span style={{ color: catMeta.textColorVar }}>
                             <ContestCategoryIcon category={activeContest.category} size={11} />
                           </span>
                           {catMeta.labelIt}:{' '}
@@ -2271,7 +2271,7 @@ export function ContestView({ data }: { data: GameData | null }) {
                             <span
                               className="inline-flex items-center gap-1 rounded px-1.5 py-0.5 font-semibold"
                               style={{
-                                color: detectedMeta.color,
+                                color: detectedMeta.textColorVar,
                                 backgroundColor: `${detectedMeta.color}20`,
                               }}
                             >
@@ -2295,7 +2295,7 @@ export function ContestView({ data }: { data: GameData | null }) {
                                 className="inline-flex items-center gap-0.5 rounded px-1.5 py-0.5 font-bold"
                                 style={{
                                   backgroundColor: 'color-mix(in oklab, var(--pr-accent-crimson) 16%, transparent)',
-                                  color: 'var(--pr-accent-crimson)',
+                                  color: 'var(--pr-accent-crimson-text)',
                                 }}
                               >
                                 <AlertTriangle className="h-3 w-3" aria-hidden="true" />
@@ -2395,7 +2395,7 @@ export function ContestView({ data }: { data: GameData | null }) {
                             <div className="flex flex-wrap items-center gap-1 text-[10px]">
                               <span
                                 className="inline-flex items-center gap-0.5 font-semibold"
-                                style={{ color: detectedMeta.color }}
+                                style={{ color: detectedMeta.textColorVar }}
                               >
                                 <ContestCategoryIcon category={detectedCat} size={10} />
                                 {detectedMeta.labelIt}
@@ -2411,7 +2411,7 @@ export function ContestView({ data }: { data: GameData | null }) {
                               {isRepeated && (
                                 <span
                                   className="inline-flex items-center gap-0.5 font-bold"
-                                  style={{ color: 'var(--pr-accent-crimson)' }}
+                                  style={{ color: 'var(--pr-accent-crimson-text)' }}
                                 >
                                   <AlertTriangle className="h-2.5 w-2.5" aria-hidden="true" />
                                   Ripetuta
@@ -2655,7 +2655,7 @@ export function ContestView({ data }: { data: GameData | null }) {
                         <div className="mt-1 flex flex-wrap items-center gap-1.5 text-[11px] text-[var(--pr-text-muted)]">
                           <span
                             className="inline-flex items-center gap-1 font-semibold"
-                            style={{ color: mMeta.color }}
+                            style={{ color: mMeta.textColorVar }}
                           >
                             <ContestCategoryIcon category={entry.moveCategory} size={11} />
                             {entry.moveName}

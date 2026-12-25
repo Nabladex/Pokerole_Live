@@ -158,7 +158,7 @@ export function ToolkitRequestsPanel({
               type="button"
               disabled={isActionBusy('master-req-clear')}
               onClick={() => void handleClearMasterRequest()}
-              className="inline-flex items-center gap-1 rounded-lg border border-red-400/45 bg-red-500/15 px-2.5 py-1 text-xs font-bold text-[var(--pr-accent-crimson)] hover:bg-red-500/25 disabled:opacity-50"
+              className="inline-flex items-center gap-1 rounded-lg border border-red-400/45 bg-red-500/15 px-2.5 py-1 text-xs font-bold text-[var(--pr-accent-crimson-text)] hover:bg-red-500/25 disabled:opacity-50"
             >
               <X className="h-3.5 w-3.5" aria-hidden="true" />
               <span>Chiudi Richiesta</span>
@@ -370,7 +370,7 @@ export function ToolkitRequestsPanel({
         <div className="grid grid-cols-1 gap-3 lg:grid-cols-3">
           {/* Reazione / Azione in Arena */}
           <div className="space-y-2 rounded-xl border border-[var(--pr-border)] bg-[var(--pr-surface-inset)] p-3 text-xs">
-            <div className="font-bold text-[var(--pr-accent-crimson)]">
+            <div className="font-bold text-[var(--pr-accent-crimson-text)]">
               2. Reazione / Azione in Arena
             </div>
             {isArenaIdle && (
@@ -397,7 +397,7 @@ export function ToolkitRequestsPanel({
                         reaction,
                       });
                     }}
-                    className="rounded-lg border border-red-500/40 bg-red-500/15 px-2.5 py-1.5 text-[11px] font-bold text-[var(--pr-accent-crimson)] hover:bg-red-500/25 disabled:opacity-50"
+                    className="rounded-lg border border-red-500/40 bg-red-500/15 px-2.5 py-1.5 text-[11px] font-bold text-[var(--pr-accent-crimson-text)] hover:bg-red-500/25 disabled:opacity-50"
                   >
                     {ARENA_REACTION_LABELS[reaction]}
                   </button>

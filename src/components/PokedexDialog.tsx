@@ -502,7 +502,7 @@ export function PokedexDialog({ open, onClose, data }: PokedexDialogProps) {
             className={`rounded-lg border px-3 py-2 text-xs font-semibold ${
               notice.ok
                 ? 'border-[var(--pr-accent-emerald)]/50 bg-[var(--pr-accent-emerald)]/15 text-[var(--pr-accent-emerald)]'
-                : 'border-[var(--pr-accent-crimson)]/50 bg-[var(--pr-accent-crimson)]/15 text-[var(--pr-accent-crimson)]'
+                : 'border-[var(--pr-accent-crimson)]/50 bg-[var(--pr-accent-crimson)]/15 text-[var(--pr-accent-crimson-text)]'
             }`}
           >
             {notice.text}
