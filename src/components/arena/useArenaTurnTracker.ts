@@ -114,6 +114,7 @@ export interface UseArenaTurnTrackerParams {
     prompts: PendingEntryAbilityPrompt[],
   ) => Promise<unknown> | void;
   enqueueEntryAbilityPrompts: (prompts: PendingEntryAbilityPrompt[]) => void;
+  enableMasterPreviews?: boolean;
 }
 
 export function useArenaTurnTracker(params: UseArenaTurnTrackerParams) {
@@ -161,6 +162,7 @@ export function useArenaTurnTracker(params: UseArenaTurnTrackerParams) {
     toggleArenaFreeplayPause,
     enqueueRoomEntryAbilityPrompts,
     enqueueEntryAbilityPrompts,
+    enableMasterPreviews = true,
   } = params;
 
   const [addCombatantRefId, setAddCombatantRefId] = useState<string>('');
@@ -183,15 +185,18 @@ export function useArenaTurnTracker(params: UseArenaTurnTrackerParams) {
 
   const hpByRefId = useMemo(
     () =>
-      buildHpByRefIdPure({
-        isLive,
-        roomCombatants,
-        allLocalCombatants,
-        turnEntries: activeTurnTracker.entries,
-        roomPlayerId,
-        trainer,
-      }),
+      enableMasterPreviews
+        ? buildHpByRefIdPure({
+            isLive,
+            roomCombatants,
+            allLocalCombatants,
+            turnEntries: activeTurnTracker.entries,
+            roomPlayerId,
+            trainer,
+          })
+        : {},
     [
+      enableMasterPreviews,
       isLive,
       roomCombatants,
       allLocalCombatants,
@@ -202,9 +207,9 @@ export function useArenaTurnTracker(params: UseArenaTurnTrackerParams) {
   );
 
   const nextTurnPreview = useMemo(() => {
-    if (!activeTurnTracker.active) return null;
+    if (!enableMasterPreviews || !activeTurnTracker.active) return null;
     return advanceTurn(activeTurnTracker, hpByRefId, { trickRoomActive });
-  }, [activeTurnTracker, hpByRefId, trickRoomActive]);
+  }, [enableMasterPreviews, activeTurnTracker, hpByRefId, trickRoomActive]);
 
   const buildTurnCombatantInput = (
     refId: string,
@@ -388,13 +393,14 @@ export function useArenaTurnTracker(params: UseArenaTurnTrackerParams) {
 
     let suggestedDefenderId: string | undefined;
     if (firstAliveEntry) {
+      const currentHpByRefId = buildHpByRefId();
       const otherSide: CombatantTurnSide =
         firstAliveEntry.side === 'players' ? 'foes' : 'players';
       const aliveOpponents = nextTracker.entries.filter(
         (e) =>
           e.entityKind !== 'trainer' &&
           e.side === otherSide &&
-          (hpByRefId[e.refId] ?? 1) > 0,
+          (currentHpByRefId[e.refId] ?? 1) > 0,
       );
       if (aliveOpponents.length === 1) {
         suggestedDefenderId = aliveOpponents[0].refId;
