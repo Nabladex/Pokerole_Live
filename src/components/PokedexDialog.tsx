@@ -12,7 +12,11 @@ import {
   getPokedexCompletionStats,
   normalizePokedexTracker,
 } from '../engine';
-import type { GameData } from '../hooks/useGameData';
+import {
+  arePokedexDetailsLoaded,
+  ensurePokedexDetails,
+  type GameData,
+} from '../hooks/useGameData';
 import { useGameStore } from '../store/useGameStore';
 import { useRoomStore } from '../store/useRoomStore';
 import type { PhysicalAttributeKey, PokemonSpecies, PokemonType } from '../types';
@@ -127,6 +131,10 @@ export function PokedexDialog({ open, onClose, data }: PokedexDialogProps) {
   const [selectedSpecies, setSelectedSpecies] = useState<PokemonSpecies | null>(
     null,
   );
+  const [detailsError, setDetailsError] = useState<string | null>(null);
+  const [detailsAttempt, setDetailsAttempt] = useState(0);
+  const detailsLoading =
+    open && (!arePokedexDetailsLoaded() || !data) && !detailsError;
   const [notice, setNotice] = useState<{ ok: boolean; text: string } | null>(
     null,
   );
@@ -141,6 +149,28 @@ export function PokedexDialog({ open, onClose, data }: PokedexDialogProps) {
       dialog.close();
     }
   }, [open]);
+
+  useEffect(() => {
+    if (!open) return;
+    if (arePokedexDetailsLoaded() && data) return;
+    let active = true;
+    ensurePokedexDetails()
+      .then(() => {
+        if (!active) return;
+        setDetailsError(null);
+      })
+      .catch((err: unknown) => {
+        if (!active) return;
+        setDetailsError(
+          err instanceof Error
+            ? err.message
+            : 'Impossibile caricare i dettagli del Pokédex.',
+        );
+      });
+    return () => {
+      active = false;
+    };
+  }, [open, data, detailsAttempt]);
 
   useEffect(() => {
     return () => {
@@ -481,8 +511,10 @@ export function PokedexDialog({ open, onClose, data }: PokedexDialogProps) {
 
         {/* Selected Species Editorial Detail Card (aligned to Corebook p.138) */}
         {selectedSpecies && data ? (() => {
+          const activeSpecies =
+            data.speciesMap[selectedSpecies.id] ?? selectedSpecies;
           const primaryTypeColor =
-            COREBOOK_TYPE_COLORS[selectedSpecies.types[0]] ?? '#7D8591';
+            COREBOOK_TYPE_COLORS[activeSpecies.types[0]] ?? '#7D8591';
           const headerInk = getContrastTextForHex(primaryTypeColor);
           return (
           <div className="pr-paper-surface overflow-hidden rounded-xl border-2 border-[var(--pr-border-strong)] bg-[var(--pr-surface)] shadow-md">
@@ -499,10 +531,10 @@ export function PokedexDialog({ open, onClose, data }: PokedexDialogProps) {
                   className="shrink-0 opacity-95"
                 />
                 <span className="font-mono-num text-xs font-extrabold opacity-90">
-                  #{String(selectedSpecies.dexNumber).padStart(3, '0')}
+                  #{String(activeSpecies.dexNumber).padStart(3, '0')}
                 </span>
                 <span className="font-display truncate text-base font-extrabold tracking-tight">
-                  {selectedSpecies.name}
+                  {activeSpecies.name}
                 </span>
               </div>
               <button
@@ -524,7 +556,7 @@ export function PokedexDialog({ open, onClose, data }: PokedexDialogProps) {
                     className="absolute left-2 top-2 text-[var(--pr-text-muted)] opacity-75"
                   />
                   <PokemonSprite
-                    species={selectedSpecies}
+                    species={activeSpecies}
                     typeChart={data.typeChart}
                     size="xl"
                   />
@@ -536,7 +568,7 @@ export function PokedexDialog({ open, onClose, data }: PokedexDialogProps) {
                       Altezza
                     </p>
                     <p className="font-mono-num text-xs font-extrabold text-[var(--pr-text)]">
-                      {selectedSpecies.heightM}m
+                      {activeSpecies.heightM}m
                     </p>
                   </div>
                   <div className="rounded-lg border border-[var(--pr-border)] bg-[var(--pr-surface-alt)] px-2 py-1.5">
@@ -544,23 +576,27 @@ export function PokedexDialog({ open, onClose, data }: PokedexDialogProps) {
                       Peso
                     </p>
                     <p className="font-mono-num text-xs font-extrabold text-[var(--pr-text)]">
-                      {selectedSpecies.weightKg}kg
+                      {activeSpecies.weightKg}kg
                     </p>
                   </div>
                 </div>
 
-                {selectedSpecies.descriptionIt && (
+                {activeSpecies.descriptionIt ? (
                   <p className="rounded-xl border border-[var(--pr-border)] bg-[var(--pr-surface-alt)] p-2.5 text-[11px] leading-snug text-[var(--pr-text-muted)]">
-                    {selectedSpecies.descriptionIt}
+                    {activeSpecies.descriptionIt}
                   </p>
-                )}
+                ) : detailsLoading ? (
+                  <p className="rounded-xl border border-[var(--pr-border)] bg-[var(--pr-surface-alt)] p-2.5 text-[11px] leading-snug text-[var(--pr-text-muted)]">
+                    Caricamento descrizione Pokédex...
+                  </p>
+                ) : null}
               </div>
 
               {/* Col 2 — 5 Dot-Rating Attributes + PS Base + Rank + Abilities */}
               <div className="space-y-2.5">
                 <div className="rounded-xl border border-[var(--pr-border)] bg-[var(--pr-surface-alt)] p-3 space-y-2">
                   {ATTR_LABELS_IT.map(({ key, label }) => {
-                    const attr = selectedSpecies.attributes[key];
+                    const attr = activeSpecies.attributes[key];
                     return (
                       <div
                         key={key}
@@ -592,24 +628,24 @@ export function PokedexDialog({ open, onClose, data }: PokedexDialogProps) {
                       PS Base
                     </span>
                     <span className="font-display text-2xl font-extrabold leading-tight text-[var(--pr-text)]">
-                      {selectedSpecies.baseHp}
+                      {activeSpecies.baseHp}
                     </span>
                   </div>
                   <div className="flex min-w-0 flex-col items-center justify-center gap-1 rounded-xl border border-[var(--pr-border)] bg-[var(--pr-surface-alt)] px-2 py-2 text-center">
                     <span className="text-[9px] font-extrabold uppercase tracking-wider text-[var(--pr-text-muted)]">
                       Rango Suggerito
                     </span>
-                    <RankBadge rank={selectedSpecies.suggestedRank} size="sm" />
+                    <RankBadge rank={activeSpecies.suggestedRank} size="sm" />
                   </div>
                 </div>
 
-                {selectedSpecies.abilities.length > 0 && (
+                {activeSpecies.abilities.length > 0 && (
                   <div className="rounded-xl border border-[var(--pr-border)] bg-[var(--pr-surface-alt)] px-3 py-2 text-xs">
                     <p className="text-[9px] font-extrabold uppercase tracking-wider text-[var(--pr-text-muted)]">
                       Abilità
                     </p>
                     <p className="font-bold text-[var(--pr-text)]">
-                      {selectedSpecies.abilities
+                      {activeSpecies.abilities
                         .map((id) => data.abilitiesMap[id]?.nameIt ?? data.abilitiesMap[id]?.name ?? id)
                         .join(' · ')}
                     </p>
@@ -617,7 +653,7 @@ export function PokedexDialog({ open, onClose, data }: PokedexDialogProps) {
                 )}
 
                 <div className="flex flex-wrap gap-1">
-                  {selectedSpecies.types.map((t) => (
+                  {activeSpecies.types.map((t) => (
                     <TypeBadge key={t} type={t} typeChart={data.typeChart} size="sm" />
                   ))}
                 </div>
@@ -636,13 +672,31 @@ export function PokedexDialog({ open, onClose, data }: PokedexDialogProps) {
                   <span>Tipo</span>
                   <span>Nome della Mossa</span>
                 </div>
-                {selectedSpecies.learnset.length === 0 ? (
-                  <p className="p-4 text-center text-xs text-[var(--pr-text-muted)]">
-                    Nessuna mossa catalogata.
-                  </p>
+                {activeSpecies.learnset.length === 0 ? (
+                  <div className="p-4 text-center text-xs text-[var(--pr-text-muted)]">
+                    {detailsLoading ? (
+                      <p>Caricamento mosse della specie...</p>
+                    ) : detailsError ? (
+                      <div className="space-y-2">
+                        <p>{detailsError}</p>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setDetailsError(null);
+                            setDetailsAttempt((n) => n + 1);
+                          }}
+                          className="pr-btn-secondary px-2.5 py-1 text-[11px]"
+                        >
+                          Riprova
+                        </button>
+                      </div>
+                    ) : (
+                      <p>Nessuna mossa catalogata.</p>
+                    )}
+                  </div>
                 ) : (
                   <div className="max-h-72 divide-y divide-[var(--pr-border)] overflow-y-auto">
-                    {selectedSpecies.learnset.map((entry, idx) => {
+                    {activeSpecies.learnset.map((entry, idx) => {
                       const move = data.movesMap[entry.moveId];
                       return (
                         <div
