@@ -1577,6 +1577,7 @@ export function MapTab({ data, onOpenSkillCheck }: MapTabProps) {
       <div className="grid grid-cols-1 items-start gap-3 lg:grid-cols-12">
         <div className="lg:col-span-9">
           <MapCanvas
+            key={activeScene.id}
             scene={activeScene}
             resolvedById={resolvedById}
             isMaster={isMaster}

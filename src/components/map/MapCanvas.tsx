@@ -33,6 +33,13 @@ import type {
 import { PokemonSprite } from '../PokemonSprite';
 import { HOTSPOT_KIND_META } from './hotspotMeta';
 import { MapPresetSvg } from './MapPresetSvg';
+import {
+  abortTokenDrag,
+  clearPendingPositionsOnSceneChange,
+  getNextPendingExpiryDelayMs,
+  prunePendingPositions,
+  type PendingPositionsMap,
+} from './optimisticPositionHelpers';
 import type { ResolvedTokenView } from './tokenSheetResolver';
 
 export type MapToolId =
@@ -162,9 +169,7 @@ export function MapCanvas({
     row: number;
   } | null>(null);
   /** Posizioni ottimistiche subito dopo il rilascio: evita lo snap-back in attesa di Firestore */
-  const [pendingPositions, setPendingPositions] = useState<
-    Record<string, { x: number; y: number; ts: number }>
-  >({});
+  const [pendingPositions, setPendingPositions] = useState<PendingPositionsMap>({});
   const [ruler, setRuler] = useState<{
     x1: number;
     y1: number;
@@ -191,28 +196,41 @@ export function MapCanvas({
     return () => window.clearTimeout(timer);
   }, [ping, scene.id]);
 
-  // Pulisce le posizioni ottimistiche quando arrivano le coordinate aggiornate dal server/store
+  // Resetta posizioni ottimistiche e stato drag al cambio scena
   useEffect(() => {
-    const keys = Object.keys(pendingPositions);
-    if (keys.length === 0) return;
+    if (dragRafRef.current !== null) {
+      window.cancelAnimationFrame(dragRafRef.current);
+      dragRafRef.current = null;
+    }
+    dragRef.current = null;
+    boardRectRef.current = null;
+    setDraggingTokenId(null);
+    setSnapPreview(null);
+    setPendingPositions(clearPendingPositionsOnSceneChange);
+  }, [scene.id]);
+
+  // Pulisce le posizioni ottimistiche quando arrivano le coordinate aggiornate dal server/store
+  // o allo scadere esatto del timeout per ciascuna mossa in attesa
+  useEffect(() => {
+    if (Object.keys(pendingPositions).length === 0) return;
+
+    const now = Date.now();
+    const pruned = prunePendingPositions(pendingPositions, scene.tokens, now);
+    if (pruned !== pendingPositions) {
+      setPendingPositions(pruned);
+      return;
+    }
+
+    const delayMs = getNextPendingExpiryDelayMs(pendingPositions, now);
+    if (delayMs === null) return;
+
+    const scheduledDeadline = now + delayMs;
     const timer = window.setTimeout(() => {
-      const now = Date.now();
-      setPendingPositions((prev) => {
-        let changed = false;
-        const next: typeof prev = {};
-        for (const [id, p] of Object.entries(prev)) {
-          const tok = scene.tokens.find((t) => t.id === id);
-          const converged =
-            tok && Math.abs(tok.x - p.x) < 0.2 && Math.abs(tok.y - p.y) < 0.2;
-          if (!converged && now - p.ts < 2500) {
-            next[id] = p;
-          } else {
-            changed = true;
-          }
-        }
-        return changed ? next : prev;
-      });
-    }, 300);
+      const effectiveNow = Math.max(Date.now(), scheduledDeadline);
+      setPendingPositions((prev) =>
+        prunePendingPositions(prev, scene.tokens, effectiveNow),
+      );
+    }, delayMs);
     return () => window.clearTimeout(timer);
   }, [pendingPositions, scene.tokens]);
 
@@ -540,6 +558,31 @@ export function MapCanvas({
     boardRectRef.current = null;
     setDraggingTokenId(null);
     setSnapPreview(null);
+  };
+
+  const cancelTokenDrag = (e: React.PointerEvent<HTMLButtonElement>) => {
+    const drag = dragRef.current;
+    if (!drag || e.pointerId !== drag.pointerId) return;
+    e.stopPropagation();
+
+    abortTokenDrag({
+      tokenId: drag.id,
+      pendingPositions,
+      tokens: scene.tokens,
+      cancelRaf: () => {
+        if (dragRafRef.current !== null) {
+          window.cancelAnimationFrame(dragRafRef.current);
+          dragRafRef.current = null;
+        }
+      },
+      applyDomPosition: applyDragDomPosition,
+      clearDragState: () => {
+        dragRef.current = null;
+        boardRectRef.current = null;
+        setDraggingTokenId(null);
+        setSnapPreview(null);
+      },
+    });
   };
 
   const handleTokenPointerUp = (e: React.PointerEvent<HTMLButtonElement>) => {
@@ -1017,7 +1060,7 @@ export function MapCanvas({
                         onPointerDown={(e) => handleTokenPointerDown(e, token)}
                         onPointerMove={handleTokenPointerMove}
                         onPointerUp={handleTokenPointerUp}
-                        onPointerCancel={finishTokenDrag}
+                        onPointerCancel={cancelTokenDrag}
                         title={
                           maskDetails
                             ? displayName
