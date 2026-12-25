@@ -44,6 +44,11 @@ export function EvolutionModal({ ctx, data }: EvolutionModalProps) {
         ref={evolveDialogRef}
         aria-labelledby={evolveTitleId}
         onClose={() => setEvolveModalOpen(false)}
+        onClick={(e) => {
+          if (!evolveBusy && e.target === e.currentTarget) {
+            setEvolveModalOpen(false);
+          }
+        }}
         className="pr-dialog max-h-[90dvh] w-[min(95vw,36rem)] overflow-y-auto"
       >
         {selectedPokemon && selectedSpecies && (

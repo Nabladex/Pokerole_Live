@@ -1545,6 +1545,9 @@ export function SkillCheckDialog({
       ref={dialogRef}
       aria-labelledby={titleId}
       onClose={onClose}
+      onClick={(e) => {
+        if (e.target === e.currentTarget) onClose();
+      }}
       className="pr-dialog max-h-[92dvh] w-[min(96vw,48rem)] overflow-y-auto"
     >
       <div className="sticky top-0 z-10 border-b border-[var(--pr-border)] bg-[var(--pr-surface-alt)]">

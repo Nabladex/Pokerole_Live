@@ -455,6 +455,9 @@ function MasterItemRestDialog({
         if (busy) e.preventDefault();
       }}
       onClose={onClose}
+      onClick={(e) => {
+        if (!busy && e.target === e.currentTarget) onClose();
+      }}
       className="pr-dialog max-h-[90dvh] w-[min(95vw,32rem)] overflow-y-auto"
     >
       <div className="pr-sheet-header">

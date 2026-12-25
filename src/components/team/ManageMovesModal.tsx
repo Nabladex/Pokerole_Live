@@ -67,6 +67,9 @@ export function ManageMovesModal({ ctx, data }: ManageMovesModalProps) {
         ref={movesDialogRef}
         aria-labelledby={movesTitleId}
         onClose={() => setMovesModalOpen(false)}
+        onClick={(e) => {
+          if (e.target === e.currentTarget) setMovesModalOpen(false);
+        }}
         className="pr-dialog max-h-[90dvh] overflow-y-auto"
       >
         <div className="pr-sheet-header px-5 py-4">

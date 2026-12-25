@@ -123,6 +123,7 @@ export function LiveRoomDialog({ open, onClose }: LiveRoomDialogProps) {
   }, []);
 
   const handleClose = () => {
+    clearError();
     clearPendingNameConflict();
     onClose();
   };
@@ -220,6 +221,9 @@ export function LiveRoomDialog({ open, onClose }: LiveRoomDialogProps) {
       ref={dialogRef}
       aria-labelledby={titleId}
       onClose={handleClose}
+      onClick={(e) => {
+        if (e.target === e.currentTarget) handleClose();
+      }}
       className="pr-dialog max-h-[90dvh] overflow-y-auto p-0"
     >
       <div

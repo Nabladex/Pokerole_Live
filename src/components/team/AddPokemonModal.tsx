@@ -34,6 +34,9 @@ export function AddPokemonModal({ ctx, data }: AddPokemonModalProps) {
         ref={addDialogRef}
         aria-labelledby={addTitleId}
         onClose={() => setAddModalOpen(false)}
+        onClick={(e) => {
+          if (e.target === e.currentTarget) setAddModalOpen(false);
+        }}
         className="pr-dialog max-h-[90dvh] overflow-y-auto"
       >
         <div className="pr-sheet-header px-5 py-4">
