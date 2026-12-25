@@ -1803,7 +1803,9 @@ export function applyMultiKoReplacementsInArena(
       },
       {
         isPivot: Boolean(rep.isPivot),
-        trickRoomActive: payload.trickRoomActive,
+        trickRoomActive:
+          payload.trickRoomActive ??
+          Boolean(normalizedArena.battlefield?.trickRoomActive),
       },
     );
     nextTracker = switchRes.tracker;

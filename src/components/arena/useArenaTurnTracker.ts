@@ -77,7 +77,7 @@ export interface UseArenaTurnTrackerParams {
   combatantsById: Record<string, PokemonInstance | undefined>;
   battleSides: ReturnType<typeof resolveBattleSides>;
   trickRoomActive: boolean;
-  setTrickRoomActive: (value: boolean) => void;
+  patchBattlefield: (patch: Partial<BattlefieldState>) => void;
   resolveCombatantByRef: (refId: string | null) => PokemonInstance | null;
   patchLiveBattle: (patch: Partial<RoomLiveBattleState>) => void;
   logCombatEvent: (kind: CombatLogEntry['kind'], text: string) => void;
@@ -146,7 +146,7 @@ export function useArenaTurnTracker(params: UseArenaTurnTrackerParams) {
     combatantsById,
     battleSides,
     trickRoomActive,
-    setTrickRoomActive,
+    patchBattlefield,
     resolveCombatantByRef,
     patchLiveBattle,
     logCombatEvent,
@@ -717,7 +717,7 @@ export function useArenaTurnTracker(params: UseArenaTurnTrackerParams) {
 
   const handleToggleTrickRoom = () => {
     const nextTrickRoom = !trickRoomActive;
-    setTrickRoomActive(nextTrickRoom);
+    patchBattlefield({ trickRoomActive: nextTrickRoom });
     if (activeTurnTracker.active && activeTurnTracker.entries.length > 0) {
       const reordered: TurnTrackerState = {
         ...activeTurnTracker,
