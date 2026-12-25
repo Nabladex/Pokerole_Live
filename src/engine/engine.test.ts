@@ -293,6 +293,22 @@ import {
   resolveCaptureWorkflow,
   rollTrainerCaptureThrow,
   NEUTRAL_MANEUVERS,
+  pickFrom,
+  createEmptyBattlefield,
+  getEffectiveTypesWithEnvironment,
+  getTotalVitaminsUsed,
+  parseEvolutionInfo,
+  getCombatantSide,
+  getAlliesOf,
+  getFoesOf,
+  getRankIndex,
+  getNextRank,
+  normalizePokedexTracker,
+  createEmptyTransformation,
+  getMegaFormsForSpecies,
+  getGigamaxFormsForSpecies,
+  isExtremeWeather,
+  getHeldItemEffect,
 } from './index';
 import {
   HELD_ITEM_EFFECTS,
@@ -317,6 +333,7 @@ import type {
   MoveData,
   PokemonSpecies,
   PokemonType,
+  RankId,
   TypeChart,
 } from '../types';
 
@@ -20631,6 +20648,560 @@ describe('Corebook v3.0 ITA alignment: Defense caps, Tailwind non-stacking, and 
     expect(retrainRes.updatedPokemon.rareCandyUsedCount).toBe(1);
   });
 });
+
+describe('Engine Boundary Guards (NaN, Empty Inputs, OHKO, RNG, and Invalid Ranks)', () => {
+  it('guards resolveOneHpSurvival and applyDamageToPokemon against NaN/Infinity damage and drops HP to 0 on unblocked OHKO hits', () => {
+    const pikachu = speciesMap.pikachu;
+    const defender = createPokemonFromSpecies(pikachu, 'starter', movesMap, {
+      defenseMode: 'videogame',
+      nickname: 'PikaGuard',
+    });
+    defender.currentHp = 5;
+
+    const nanSurvival = resolveOneHpSurvival(defender, pikachu, Number.NaN, 'videogame');
+    expect(Number.isFinite(nanSurvival.resultingHp)).toBe(true);
+    expect(nanSurvival.resultingHp).toBe(5);
+    expect(nanSurvival.survivedAtOneHp).toBe(false);
+
+    const infDamageRes = applyDamageToPokemon(
+      defender,
+      pikachu,
+      Number.POSITIVE_INFINITY,
+      'videogame',
+      { isLethal: true },
+    );
+    expect(infDamageRes.actualDamage).toBe(0);
+    expect(infDamageRes.updatedPokemon.currentHp).toBe(5);
+    expect(Number.isFinite(infDamageRes.updatedPokemon.lethalDamage ?? 0)).toBe(true);
+
+    const nanDamageRes = applyDamageToPokemon(defender, pikachu, Number.NaN, 'videogame');
+    expect(nanDamageRes.actualDamage).toBe(0);
+    expect(Number.isFinite(nanDamageRes.updatedPokemon.currentHp)).toBe(true);
+    expect(nanDamageRes.updatedPokemon.currentHp).toBe(5);
+    expect(nanDamageRes.fainted).toBe(false);
+
+    const withSub: PokemonInstance = { ...defender, substituteHp: 3 };
+    const nanSubRes = applyDamageToPokemon(withSub, pikachu, Number.NaN, 'videogame');
+    expect(nanSubRes.absorbedBySubstitute).toBe(true);
+    expect(nanSubRes.remainingSubstituteHp).toBe(3);
+    expect(nanSubRes.actualDamage).toBe(0);
+
+    // Unblocked OHKO with incomingDamage < defender.currentHp must drop resultingHp to 0
+    const ohkoSurvival = resolveOneHpSurvival(defender, pikachu, 1, 'videogame', {
+      isOhko: true,
+    });
+    expect(ohkoSurvival.survivedAtOneHp).toBe(false);
+    expect(ohkoSurvival.resultingHp).toBe(0);
+
+    const ohkoApplied = applyDamageToPokemon(defender, pikachu, 1, 'videogame', {
+      isOhko: true,
+    });
+    expect(ohkoApplied.updatedPokemon.currentHp).toBe(0);
+    expect(ohkoApplied.actualDamage).toBe(5);
+    expect(ohkoApplied.fainted).toBe(true);
+
+    // OHKO still allows Sturdy / Focus Sash / Focus Band to trigger survival at 1 HP
+    const sturdyDef: PokemonInstance = {
+      ...defender,
+      abilityId: 'sturdy',
+      sturdyUsedThisScene: false,
+    };
+    const sturdyOhko = resolveOneHpSurvival(sturdyDef, pikachu, 1, 'videogame', {
+      isOhko: true,
+    });
+    expect(sturdyOhko.survivedAtOneHp).toBe(true);
+    expect(sturdyOhko.resultingHp).toBe(1);
+    expect(sturdyOhko.triggeredBy).toBe('sturdy');
+
+    const sashDef: PokemonInstance = { ...defender, heldItem: 'focalnastro' };
+    const sashOhko = resolveOneHpSurvival(sashDef, pikachu, 1, 'videogame', {
+      isOhko: true,
+    });
+    expect(sashOhko.survivedAtOneHp).toBe(true);
+    expect(sashOhko.resultingHp).toBe(1);
+    expect(sashOhko.triggeredBy).toBe('focus-sash');
+  });
+
+  it('guards calculateAccuracyPool when accuracyAttributes or accuracySkills arrays are empty', () => {
+    const pikachu = speciesMap.pikachu;
+    const attacker = createPokemonFromSpecies(pikachu, 'starter', movesMap, {
+      defenseMode: 'videogame',
+      nickname: 'Sparky',
+    });
+    const baseMove = movesMap.azione ?? moves[0];
+
+    const emptyAttrMove: MoveData = { ...baseMove, accuracyAttributes: [] };
+    const attrBreakdown = calculateAccuracyPool({
+      attacker,
+      attackerSpecies: pikachu,
+      move: emptyAttrMove,
+      actionNumber: 1,
+      defenseMode: 'videogame',
+    });
+    expect(Number.isFinite(attrBreakdown.dicePool)).toBe(true);
+    expect(attrBreakdown.attributeValue).toBe(0);
+    expect(attrBreakdown.formulaText).not.toContain('NaN');
+    expect(attrBreakdown.formulaText).not.toContain('undefined');
+
+    const emptySkillMove: MoveData = { ...baseMove, accuracySkills: [] };
+    const skillBreakdown = calculateAccuracyPool({
+      attacker,
+      attackerSpecies: pikachu,
+      move: emptySkillMove,
+      actionNumber: 1,
+      defenseMode: 'videogame',
+    });
+    expect(Number.isFinite(skillBreakdown.dicePool)).toBe(true);
+    expect(skillBreakdown.skillValue).toBe(0);
+    expect(skillBreakdown.formulaText).not.toContain('NaN');
+    expect(skillBreakdown.formulaText).not.toContain('undefined');
+
+    const bothEmptyMove: MoveData = {
+      ...baseMove,
+      accuracyAttributes: [],
+      accuracySkills: [],
+    };
+    const bothBreakdown = calculateAccuracyPool({
+      attacker,
+      attackerSpecies: pikachu,
+      move: bothEmptyMove,
+      actionNumber: 1,
+      defenseMode: 'videogame',
+    });
+    expect(Number.isFinite(bothBreakdown.dicePool)).toBe(true);
+    expect(bothBreakdown.attributeValue).toBe(0);
+    expect(bothBreakdown.skillValue).toBe(0);
+    expect(bothBreakdown.formulaText).not.toContain('NaN');
+    expect(bothBreakdown.formulaText).not.toContain('undefined');
+  });
+
+  it('rejects non-finite trainer balances and fractional amounts in executeMoneyTransfer without mutating balances', () => {
+    const alice = normalizeTrainer({ name: 'Alice', money: 1000 });
+    const bob = normalizeTrainer({ name: 'Bob', money: 250 });
+
+    const fractional = executeMoneyTransfer(alice, bob, 10.5);
+    expect(fractional.ok).toBe(false);
+    expect(fractional.amount).toBe(0);
+    expect(fractional.updatedFrom.money).toBe(1000);
+    expect(fractional.updatedTo.money).toBe(250);
+
+    const nanFrom = executeMoneyTransfer({ ...alice, money: Number.NaN }, bob, 100);
+    expect(nanFrom.ok).toBe(false);
+    expect(Number.isNaN(nanFrom.updatedFrom.money)).toBe(true);
+    expect(nanFrom.updatedTo.money).toBe(250);
+
+    const nanTo = executeMoneyTransfer(alice, { ...bob, money: Number.NaN }, 100);
+    expect(nanTo.ok).toBe(false);
+    expect(nanTo.updatedFrom.money).toBe(1000);
+    expect(Number.isNaN(nanTo.updatedTo.money)).toBe(true);
+
+    const infFrom = executeMoneyTransfer(
+      { ...alice, money: Number.POSITIVE_INFINITY },
+      bob,
+      100,
+    );
+    expect(infFrom.ok).toBe(false);
+    expect(infFrom.updatedTo.money).toBe(250);
+
+    const valid = executeMoneyTransfer(alice, bob, 100);
+    expect(valid.ok).toBe(true);
+    expect(valid.amount).toBe(100);
+    expect(valid.updatedFrom.money).toBe(900);
+    expect(valid.updatedTo.money).toBe(350);
+  });
+
+  it('clamps malformed rng outputs and handles empty arrays in pickFrom and generateQuickLootForRank', () => {
+    expect(pickFrom([], () => 0.5)).toBeUndefined();
+    expect(pickFrom(['a', 'b', 'c'], () => Number.NaN)).toBe('a');
+    expect(pickFrom(['a', 'b', 'c'], () => -10)).toBe('a');
+    expect(pickFrom(['a', 'b', 'c'], () => 5)).toBe('c');
+    expect(pickFrom(['a', 'b', 'c'], () => Number.POSITIVE_INFINITY)).toBe('a');
+
+    const catalog = [
+      { id: 'pozione', nameIt: 'Pozione', price: 200 },
+      { id: 'superpozione', nameIt: 'Superpozione', price: 500 },
+    ];
+    for (const badRng of [
+      () => Number.NaN,
+      () => -2,
+      () => 3,
+      () => Number.POSITIVE_INFINITY,
+    ]) {
+      const loot = generateQuickLootForRank('starter', catalog, badRng);
+      expect(Number.isFinite(loot.money)).toBe(true);
+      expect(loot.money).toBeGreaterThanOrEqual(150);
+      expect(loot.money).toBeLessThanOrEqual(450);
+      expect(Number.isFinite(loot.itemQty)).toBe(true);
+      expect(loot.itemQty).toBeGreaterThanOrEqual(1);
+      expect(loot.itemQty).toBeLessThanOrEqual(2);
+      expect(loot.itemId).toBeTruthy();
+      expect(loot.summaryIt).not.toContain('NaN');
+    }
+
+    const fallbackLoot = generateQuickLootForRank(
+      'unknown-rank' as RankId,
+      [],
+      () => Number.NaN,
+    );
+    expect(Number.isFinite(fallbackLoot.money)).toBe(true);
+    expect(fallbackLoot.itemId).toBe('poke-ball');
+  });
+
+  it('guards non-finite rounds and handles empty or all-KO rosters in turnTracker', () => {
+    expect(createDefaultTurnTracker(Number.NaN).round).toBe(1);
+    expect(createDefaultTurnTracker(Number.POSITIVE_INFINITY).round).toBe(1);
+    expect(createDefaultTurnTracker(-5).round).toBe(1);
+
+    const emptyTracker = rollTurnTrackerInitiatives([], { round: Number.NaN });
+    expect(emptyTracker.active).toBe(false);
+    expect(emptyTracker.round).toBe(1);
+    expect(emptyTracker.activeTurnRefId).toBeNull();
+    expect(emptyTracker.entries).toEqual([]);
+
+    const allKoTracker = rollTurnTrackerInitiatives(
+      [
+        {
+          refId: 'ko-1',
+          displayName: 'KoUno',
+          side: 'players',
+          baseInitiative: 4,
+          currentHp: 0,
+        },
+        {
+          refId: 'ko-2',
+          displayName: 'KoDue',
+          side: 'foes',
+          baseInitiative: 5,
+          currentHp: 0,
+        },
+      ],
+      { round: Number.NaN, rng: seqRng([3, 4]) },
+    );
+    expect(allKoTracker.active).toBe(true);
+    expect(allKoTracker.round).toBe(1);
+    expect(allKoTracker.activeTurnRefId).toBeNull();
+
+    const nextFromNan = startNextRoundInTracker(
+      { ...allKoTracker, round: Number.NaN },
+      { 'ko-1': 0, 'ko-2': 0 },
+      { nextRound: Number.NaN, rng: seqRng([2, 5]) },
+    );
+    expect(nextFromNan.round).toBe(1);
+    expect(nextFromNan.activeTurnRefId).toBeNull();
+
+    const nextDefaultFromNan = startNextRoundInTracker(
+      { ...allKoTracker, round: Number.NaN },
+      { 'ko-1': 0, 'ko-2': 0 },
+      { rng: seqRng([2, 5]) },
+    );
+    expect(nextDefaultFromNan.round).toBe(1);
+  });
+
+  it('handles empty contest rosters and multi-level tie-breakers in computeContestStandings', () => {
+    const emptyContest = createContestState({
+      title: 'Gara Vuota',
+      category: 'beauty',
+      rank: 'starter',
+      participants: [],
+    });
+    expect(emptyContest.participants).toEqual([]);
+    expect(computeContestStandings(emptyContest)).toEqual([]);
+
+    expect(() => rollContestIntroduction(emptyContest, 'missing-id')).toThrow(
+      /Partecipante non trovato/,
+    );
+    const appealRes = rollContestAppeal(emptyContest, {
+      participantId: 'missing-id',
+      move: movesMap.azione ?? moves[0],
+    });
+    expect(appealRes.ok).toBe(false);
+    expect(appealRes.contest.participants).toEqual([]);
+
+    const tieContest = createContestState({
+      title: 'Spareggio',
+      category: 'cool',
+      rank: 'standard',
+      participants: [
+        {
+          id: 'p-zeta',
+          refId: 'r1',
+          name: 'Zubat',
+          speciesId: 'zubat',
+          ownerName: 'A',
+          socialStats: { tough: 2, cool: 2, beauty: 2, cute: 2, clever: 2 },
+          performSkill: 2,
+        },
+        {
+          id: 'p-alfa',
+          refId: 'r2',
+          name: 'Abra',
+          speciesId: 'abra',
+          ownerName: 'B',
+          socialStats: { tough: 2, cool: 2, beauty: 2, cute: 2, clever: 2 },
+          performSkill: 2,
+        },
+        {
+          id: 'p-appeal',
+          refId: 'r3',
+          name: 'Charmander',
+          speciesId: 'charmander',
+          ownerName: 'C',
+          socialStats: { tough: 2, cool: 2, beauty: 2, cute: 2, clever: 2 },
+          performSkill: 2,
+        },
+        {
+          id: 'p-intro',
+          refId: 'r4',
+          name: 'Bulbasaur',
+          speciesId: 'bulbasaur',
+          ownerName: 'D',
+          socialStats: { tough: 2, cool: 2, beauty: 2, cute: 2, clever: 2 },
+          performSkill: 2,
+        },
+        {
+          id: 'p-top',
+          refId: 'r5',
+          name: 'Eevee',
+          speciesId: 'eevee',
+          ownerName: 'E',
+          socialStats: { tough: 2, cool: 2, beauty: 2, cute: 2, clever: 2 },
+          performSkill: 2,
+        },
+      ],
+    });
+    // Set scores to exercise all 4 sort levels: totalScore -> appealScore -> introScore -> name (it)
+    tieContest.participants = tieContest.participants.map((p) => {
+      if (p.id === 'p-top') return { ...p, totalScore: 10, appealScore: 6, introScore: 4 };
+      if (p.id === 'p-appeal') return { ...p, totalScore: 8, appealScore: 6, introScore: 2 };
+      if (p.id === 'p-intro') return { ...p, totalScore: 8, appealScore: 4, introScore: 4 };
+      if (p.id === 'p-zeta') return { ...p, totalScore: 8, appealScore: 4, introScore: 3 };
+      return { ...p, totalScore: 8, appealScore: 4, introScore: 3 }; // p-alfa ('Abra' < 'Zubat')
+    });
+
+    const standings = computeContestStandings(tieContest);
+    expect(standings.map((p) => p.id)).toEqual([
+      'p-top',
+      'p-appeal',
+      'p-intro',
+      'p-alfa',
+      'p-zeta',
+    ]);
+  });
+
+  it('safely falls back on unrecognized ranks in getEffectiveAttributeMax and getEvolutionReadiness', () => {
+    const charmander = speciesMap.charmander;
+    expect(
+      getEffectiveAttributeMax(charmander, 'invalid-rank' as RankId, 'strength'),
+    ).toBe(charmander.attributes.strength.max);
+
+    const badSuggestedSpecies: PokemonSpecies = {
+      ...charmander,
+      suggestedRank: 'invalid-rank' as RankId,
+    };
+    const starterChar = createPokemonFromSpecies(charmander, 'starter', movesMap, {
+      defenseMode: 'videogame',
+      nickname: 'Char',
+    });
+    starterChar.trainingPoints = 0;
+
+    // Invalid species.suggestedRank must NOT shift requiredRankIdx to 0 ('starter')
+    const readinessBadSuggested = getEvolutionReadiness(
+      starterChar,
+      badSuggestedSpecies,
+      pokedex,
+      undefined,
+      { allowLegacyTriggers: true },
+    );
+    expect(readinessBadSuggested.isReady).toBe(false);
+    expect(readinessBadSuggested.requiredRank).not.toBe('starter');
+
+    // Invalid pokemon.rank must NOT throw TypeError
+    const badPokemonRank: PokemonInstance = {
+      ...starterChar,
+      rank: 'corrupted-rank' as RankId,
+    };
+    const readinessBadMon = getEvolutionReadiness(
+      badPokemonRank,
+      charmander,
+      pokedex,
+      undefined,
+      { allowLegacyTriggers: true },
+    );
+    expect(readinessBadMon.isReady).toBe(false);
+    expect(readinessBadMon.summaryIt).toBeTruthy();
+  });
+});
+
+describe('Direct Coverage for Externally Called Engine Exports', () => {
+  it('covers createEmptyBattlefield and createEmptyTransformation defaults', () => {
+    const bf = createEmptyBattlefield();
+    expect(bf.terrain).toBe('none');
+    expect(bf.attackerHazards).toEqual([]);
+    expect(bf.defenderHazards).toEqual([]);
+    expect(bf.attackerScreens).toEqual([]);
+    expect(bf.defenderScreens).toEqual([]);
+    expect(bf.attackerMustRecharge).toBe(false);
+    expect(bf.defenderMustRecharge).toBe(false);
+
+    const tx = createEmptyTransformation();
+    expect(tx).toEqual({ kind: 'none', zMoveUsed: false, synchroUsed: false });
+  });
+
+  it('covers getRankIndex and getNextRank across valid and invalid ranks', () => {
+    expect(getRankIndex('starter')).toBe(0);
+    expect(getRankIndex('champion')).toBe(RANK_ORDER.length - 1);
+    expect(getRankIndex('nonexistent' as RankId)).toBe(-1);
+
+    expect(getNextRank('starter')).toBe('rookie');
+    expect(getNextRank('champion')).toBeNull();
+    expect(getNextRank('nonexistent' as RankId)).toBeNull();
+  });
+
+  it('covers normalizePokedexTracker deduplication and caught-implies-seen invariant', () => {
+    expect(normalizePokedexTracker(undefined)).toEqual({
+      seenSpeciesIds: [],
+      caughtSpeciesIds: [],
+    });
+    expect(
+      normalizePokedexTracker({
+        seenSpeciesIds: ['pikachu', 'pikachu', '  bulbasaur  ', ''],
+        caughtSpeciesIds: ['charmander', 'charmander'],
+      }),
+    ).toEqual({
+      seenSpeciesIds: ['pikachu', 'bulbasaur', 'charmander'],
+      caughtSpeciesIds: ['charmander'],
+    });
+  });
+
+  it('covers getEffectiveTypesWithEnvironment for sprinklers and normal challenges', () => {
+    expect(getEffectiveTypesWithEnvironment(['Fire', 'Flying'], 'sprinklers')).toEqual([
+      'Water',
+    ]);
+    expect(getEffectiveTypesWithEnvironment(['Fire', 'Flying'], 'none')).toEqual([
+      'Fire',
+      'Flying',
+    ]);
+    expect(getEffectiveTypesWithEnvironment(['Grass'], undefined)).toEqual(['Grass']);
+  });
+
+  it('covers isExtremeWeather for extreme and standard weather values', () => {
+    expect(isExtremeWeather('harsh-sunlight')).toBe(true);
+    expect(isExtremeWeather('heavy-rain')).toBe(true);
+    expect(isExtremeWeather('strong-winds')).toBe(true);
+    expect(isExtremeWeather('sunny')).toBe(false);
+    expect(isExtremeWeather('rain')).toBe(false);
+    expect(isExtremeWeather('none')).toBe(false);
+    expect(isExtremeWeather(undefined)).toBe(false);
+  });
+
+  it('covers getHeldItemEffect with built-in catalog and custom itemsMap overrides', () => {
+    expect(getHeldItemEffect(undefined)).toBeUndefined();
+    expect(getHeldItemEffect('unknown-item-id')).toBeUndefined();
+    expect(getHeldItemEffect('focalnastro')?.focusSash).toBe(true);
+    const customMap: Record<string, ItemData> = {
+      'custom-lens': {
+        id: 'custom-lens',
+        nameIt: 'Lente Custom',
+        category: 'held',
+        price: 1000,
+        descriptionIt: 'Test',
+        effectIt: 'Test',
+        heldEffect: { wideLens: true },
+      },
+    };
+    expect(getHeldItemEffect('custom-lens', customMap)?.wideLens).toBe(true);
+  });
+
+  it('covers getTotalVitaminsUsed across physical boosts, defenses, hp, and will', () => {
+    const pikachu = speciesMap.pikachu;
+    const mon = createPokemonFromSpecies(pikachu, 'starter', movesMap, {
+      defenseMode: 'videogame',
+      nickname: 'VitMon',
+    });
+    expect(getTotalVitaminsUsed(mon)).toBe(0);
+
+    const boosted: PokemonInstance = {
+      ...mon,
+      vitaminBoosts: { strength: 2, dexterity: 1 },
+      vitaminDefenseBonus: 1,
+      vitaminSpDefenseBonus: 1,
+      vitaminHpBonus: 2,
+      vitaminWillBonus: 1,
+    };
+    expect(getTotalVitaminsUsed(boosted)).toBe(8);
+  });
+
+  it('covers parseEvolutionInfo for speed, happiness, item, trade, and final stage', () => {
+    const base = speciesMap.charmander;
+    const fastStone = parseEvolutionInfo({
+      ...base,
+      evolutionInfoIt: 'Rapido, richiede Pietra Tuono',
+    });
+    expect(fastStone.speed).toBe('fast');
+    expect(fastStone.suggestedTpCost).toBe(10);
+    expect(fastStone.requiresItem).toBe(true);
+
+    const slowHappyTrade = parseEvolutionInfo({
+      ...base,
+      evolutionInfoIt: 'Lento, Felicità 4 o Scambio',
+    });
+    expect(slowHappyTrade.speed).toBe('slow');
+    expect(slowHappyTrade.suggestedTpCost).toBe(50);
+    expect(slowHappyTrade.requiresHappiness).toBe(true);
+    expect(slowHappyTrade.requiresTrade).toBe(true);
+
+    const finalStage = parseEvolutionInfo({
+      ...base,
+      evolutiveStage: 'Final',
+      evolutionInfoIt: '',
+    });
+    expect(finalStage.speed).toBeNull();
+    expect(finalStage.suggestedTpCost).toBe(0);
+  });
+
+  it('covers getCombatantSide, getAlliesOf, and getFoesOf for multi-battle sides', () => {
+    const sides = resolveBattleSides({
+      attackerId: 'a1',
+      defenderId: 'f1',
+      battlefield: {
+        ...createEmptyBattlefield(),
+        extraAttackerIds: ['a2'],
+        extraDefenderIds: ['f2'],
+      },
+    });
+    expect(getCombatantSide('a1', sides)).toBe('ally');
+    expect(getCombatantSide('f2', sides)).toBe('foe');
+    expect(getCombatantSide('ghost', sides)).toBeNull();
+
+    expect(getAlliesOf('a1', sides)).toEqual(['a2']);
+    expect(getAlliesOf('a1', sides, true)).toEqual(['a1', 'a2']);
+    expect(getAlliesOf('ghost', sides)).toEqual([]);
+
+    expect(getFoesOf('a1', sides)).toEqual(['f1', 'f2']);
+    expect(getFoesOf('f1', sides)).toEqual(['a1', 'a2']);
+    expect(getFoesOf('ghost', sides)).toEqual([]);
+  });
+
+  it('covers getMegaFormsForSpecies and getGigamaxFormsForSpecies lookups', () => {
+    const charizard = speciesMap.charizard;
+    expect(getMegaFormsForSpecies(charizard, undefined)).toEqual([]);
+    expect(getGigamaxFormsForSpecies(charizard, [])).toEqual([]);
+
+    const syntheticDex: PokemonSpecies[] = [
+      charizard,
+      { ...charizard, id: 'mega-charizard-x', name: 'Mega Charizard X' },
+      { ...charizard, id: 'charizard-gmax', name: 'Charizard Gigamax' },
+      speciesMap.pikachu,
+    ];
+    expect(getMegaFormsForSpecies(charizard, syntheticDex).map((s) => s.id)).toEqual([
+      'mega-charizard-x',
+    ]);
+    expect(
+      getGigamaxFormsForSpecies(charizard, syntheticDex).map((s) => s.id),
+    ).toEqual(['charizard-gmax']);
+  });
+});
+
 
 
 

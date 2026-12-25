@@ -301,8 +301,7 @@ export function executeMoneyTransfer(
   updatedFrom: Trainer;
   updatedTo: Trainer;
 } {
-  const safeAmount = Math.floor(amount);
-  if (!Number.isFinite(safeAmount) || safeAmount <= 0) {
+  if (!Number.isFinite(amount) || !Number.isInteger(amount) || amount <= 0) {
     return {
       ok: false,
       errorIt: 'Inserisci un importo valido maggiore di ₽0.',
@@ -311,7 +310,16 @@ export function executeMoneyTransfer(
       updatedTo: toTrainer,
     };
   }
-  if (fromTrainer.money < safeAmount) {
+  if (!Number.isFinite(fromTrainer.money) || !Number.isFinite(toTrainer.money)) {
+    return {
+      ok: false,
+      errorIt: 'Saldo Pokédollari non valido.',
+      amount: 0,
+      updatedFrom: fromTrainer,
+      updatedTo: toTrainer,
+    };
+  }
+  if (fromTrainer.money < amount) {
     return {
       ok: false,
       errorIt: `Pokédollari insufficienti (disponibili: ₽${fromTrainer.money}).`,
@@ -322,9 +330,9 @@ export function executeMoneyTransfer(
   }
   return {
     ok: true,
-    amount: safeAmount,
-    updatedFrom: { ...fromTrainer, money: fromTrainer.money - safeAmount },
-    updatedTo: { ...toTrainer, money: toTrainer.money + safeAmount },
+    amount,
+    updatedFrom: { ...fromTrainer, money: fromTrainer.money - amount },
+    updatedTo: { ...toTrainer, money: toTrainer.money + amount },
   };
 }
 
@@ -606,10 +614,20 @@ const NPC_TRAITS = [
   'È superstizioso sul meteo e sui Pokémon Spettro.',
 ];
 
-function pickFrom<T>(items: readonly T[], rng: () => number): T {
+function clampRngUnit(rng: () => number): number {
+  const raw = rng();
+  if (!Number.isFinite(raw)) return 0;
+  return Math.max(0, Math.min(0.999999999999, raw));
+}
+
+export function pickFrom<T>(items: readonly T[], rng: () => number): T {
+  if (items.length === 0) {
+    return undefined as T;
+  }
+  const roll = clampRngUnit(rng);
   const idx = Math.min(
     items.length - 1,
-    Math.max(0, Math.floor(rng() * items.length)),
+    Math.max(0, Math.floor(roll * items.length)),
   );
   return items[idx];
 }
@@ -856,10 +874,12 @@ export function generateQuickLootForRank(
   }>,
   rng: () => number = Math.random,
 ): QuickLootResult {
-  const cfg = LOOT_TIER_BY_RANK[rank];
+  const cfg = LOOT_TIER_BY_RANK[rank] ?? LOOT_TIER_BY_RANK.starter;
   const steps = Math.max(1, Math.floor((cfg.maxMoney - cfg.minMoney) / 50) + 1);
+  const moneyRoll = clampRngUnit(rng);
   const money =
-    cfg.minMoney + Math.min(steps - 1, Math.floor(rng() * steps)) * 50;
+    cfg.minMoney +
+    Math.min(steps - 1, Math.max(0, Math.floor(moneyRoll * steps))) * 50;
 
   const pricedPool = itemsCatalog.filter((it) => {
     const p = it.price ?? 0;
@@ -873,8 +893,9 @@ export function generateQuickLootForRank(
         : [{ id: 'poke-ball', nameIt: 'Poké Ball', price: 200 }];
 
   const pickedItem = pickFrom(fallbackPool, rng);
+  const qtyRoll = clampRngUnit(rng);
   const itemQty =
-    1 + Math.min(cfg.maxQty - 1, Math.floor(rng() * cfg.maxQty));
+    1 + Math.min(cfg.maxQty - 1, Math.max(0, Math.floor(qtyRoll * cfg.maxQty)));
 
   return {
     rank,
