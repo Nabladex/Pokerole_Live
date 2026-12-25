@@ -18,8 +18,8 @@ interface HotspotEditorModalProps {
   currentMapId: string;
   npcRoster: readonly NpcTrainer[];
   onClose: () => void;
-  onSave: (hotspot: MapHotspot) => void;
-  onDelete?: (hotspotId: string) => void;
+  onSave: (hotspot: MapHotspot) => Promise<boolean> | boolean | void;
+  onDelete?: (hotspotId: string) => Promise<boolean> | boolean | void;
 }
 
 const SHOP_CATEGORIES: Array<{ id: ItemCategory | 'all'; label: string }> = [
@@ -61,6 +61,8 @@ export function HotspotEditorModal({
   const [skillName, setSkillName] = useState('');
   const [npcId, setNpcId] = useState('');
   const [hiddenFromPlayers, setHiddenFromPlayers] = useState(false);
+  const [saving, setSaving] = useState(false);
+  const [submitError, setSubmitError] = useState<string | null>(null);
 
   useEffect(() => {
     const dialog = dialogRef.current;
@@ -79,14 +81,17 @@ export function HotspotEditorModal({
       setSkillName(hotspot?.skillName ?? '');
       setNpcId(hotspot?.npcId ?? '');
       setHiddenFromPlayers(Boolean(hotspot?.hiddenFromPlayers));
+      setSaving(false);
+      setSubmitError(null);
       dialog.showModal();
     } else if (!open && dialog.open) {
       dialog.close();
     }
   }, [open, hotspot, maps, currentMapId]);
 
-  const handleSubmit = (e: React.FormEvent) => {
+  const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (saving) return;
     const trimmed = label.trim();
     if (!trimmed) return;
     const x = hotspot?.x ?? initialCoords?.x ?? 50;
@@ -117,8 +122,18 @@ export function HotspotEditorModal({
       ...(kind === 'npc' && npcId ? { npcId } : {}),
       ...(hiddenFromPlayers ? { hiddenFromPlayers: true } : {}),
     };
-    onSave(next);
-    onClose();
+    setSaving(true);
+    setSubmitError(null);
+    try {
+      const ok = await onSave(next);
+      if (ok !== false) {
+        onClose();
+      } else {
+        setSubmitError('Salvataggio punto non riuscito. Riprova.');
+      }
+    } finally {
+      setSaving(false);
+    }
   };
 
   return (
@@ -319,15 +334,36 @@ export function HotspotEditorModal({
           <span>Nascondi questo pin ai giocatori</span>
         </label>
 
+        {submitError && (
+          <p
+            role="alert"
+            className="rounded-lg border border-[var(--pr-accent-crimson)]/40 bg-[var(--pr-accent-crimson)]/10 px-2.5 py-1.5 text-[11px] font-semibold text-[var(--pr-accent-crimson)]"
+          >
+            {submitError}
+          </p>
+        )}
+
         <div className="flex items-center justify-between gap-2 pt-2">
           {hotspot && onDelete ? (
             <button
               type="button"
-              onClick={() => {
-                onDelete(hotspot.id);
-                onClose();
+              disabled={saving}
+              onClick={async () => {
+                if (saving) return;
+                setSaving(true);
+                setSubmitError(null);
+                try {
+                  const ok = await onDelete(hotspot.id);
+                  if (ok !== false) {
+                    onClose();
+                  } else {
+                    setSubmitError('Rimozione punto non riuscita. Riprova.');
+                  }
+                } finally {
+                  setSaving(false);
+                }
               }}
-              className="inline-flex min-h-9 items-center gap-1.5 rounded-lg border border-[var(--pr-accent-crimson)]/45 bg-[var(--pr-accent-crimson)]/12 px-3 text-xs font-bold text-[var(--pr-accent-crimson)] hover:bg-[var(--pr-accent-crimson)]/20"
+              className="inline-flex min-h-9 items-center gap-1.5 rounded-lg border border-[var(--pr-accent-crimson)]/45 bg-[var(--pr-accent-crimson)]/12 px-3 text-xs font-bold text-[var(--pr-accent-crimson)] hover:bg-[var(--pr-accent-crimson)]/20 disabled:opacity-50"
             >
               <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
               <span>Elimina</span>
@@ -339,16 +375,18 @@ export function HotspotEditorModal({
           <div className="flex items-center gap-2">
             <button
               type="button"
+              disabled={saving}
               onClick={onClose}
-              className="min-h-9 rounded-lg border border-[var(--pr-border-strong)] bg-[var(--pr-surface-alt)] px-3 text-xs font-semibold text-[var(--pr-text)] hover:bg-[var(--pr-surface-hover)]"
+              className="min-h-9 rounded-lg border border-[var(--pr-border-strong)] bg-[var(--pr-surface-alt)] px-3 text-xs font-semibold text-[var(--pr-text)] hover:bg-[var(--pr-surface-hover)] disabled:opacity-50"
             >
               Annulla
             </button>
             <button
               type="submit"
-              className="pr-btn-primary min-h-9 px-4 text-xs"
+              disabled={saving}
+              className="pr-btn-primary min-h-9 px-4 text-xs disabled:opacity-50"
             >
-              Salva Punto
+              {saving ? 'Salvataggio...' : 'Salva Punto'}
             </button>
           </div>
         </div>

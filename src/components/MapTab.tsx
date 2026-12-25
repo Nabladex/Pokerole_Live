@@ -19,11 +19,15 @@ import {
   applyAdvanceMapTurn,
   applyMapPing,
   applyMoveMapToken,
+  applyPatchMapScene,
+  applyPatchMapToken,
   applyRemoveMapHotspot,
   applyRemoveMapScene,
   applyRemoveMapToken,
   applySetActiveMap,
   applySetFogCells,
+  applySetFogEnabled,
+  applyToggleFogCell,
   applyToggleTerrainCell,
   applyUpsertMapHotspot,
   applyUpsertMapScene,
@@ -37,6 +41,8 @@ import {
   isMapTokenVisibleToViewer,
   normalizeRoomMapState,
   resolveActiveTurnDisplay,
+  type MapSceneMetadataPatch,
+  type MapTokenPatch,
 } from '../services/roomHelpers';
 import { useGameStore } from '../store/useGameStore';
 import { useRoomStore, type RoomMapMutationScope } from '../store/useRoomStore';
@@ -162,24 +168,40 @@ export function MapTab({ data, onOpenSkillCheck }: MapTabProps) {
     playerId: string;
     tab: MasterInspectorTab;
   } | null>(null);
-  const [toast, setToast] = useState<string | null>(null);
+  const [toast, setToast] = useState<{
+    message: string;
+    tone: 'info' | 'error';
+  } | null>(null);
 
-  const showNotice = (msg: string) => {
-    setToast(msg);
+  const showNotice = (msg: string, tone: 'info' | 'error' = 'info') => {
+    setToast({ message: msg, tone });
     window.setTimeout(() => {
-      setToast((curr) => (curr === msg ? null : curr));
+      setToast((curr) => (curr?.message === msg ? null : curr));
     }, 3500);
   };
 
-  const commitMapMutation = (
+  const getRoomErrorMessage = (fallback: string, explicitReason?: string): string => {
+    if (explicitReason && explicitReason.trim()) return explicitReason.trim();
+    const storeErr = useRoomStore.getState().errorMessage;
+    if (storeErr && storeErr.trim()) return storeErr.trim();
+    return fallback;
+  };
+
+  const showErrorNotice = (fallback: string, explicitReason?: string): string => {
+    const msg = getRoomErrorMessage(fallback, explicitReason);
+    showNotice(msg, 'error');
+    return msg;
+  };
+
+  const commitMapMutation = async (
     mutator: (prev: RoomMapState) => RoomMapState,
     scope: RoomMapMutationScope = { kind: 'master' },
-  ) => {
+  ): Promise<boolean> => {
     if (isRoomLive) {
-      void mutateRoomMapState((prev) => mutator(prev), scope);
-    } else {
-      mutateLocalMapState(mutator);
+      return mutateRoomMapState((prev) => mutator(prev), scope);
     }
+    mutateLocalMapState(mutator);
+    return true;
   };
 
   const wildRoster = useMemo(
@@ -314,18 +336,18 @@ export function MapTab({ data, onOpenSkillCheck }: MapTabProps) {
     return { maxHp: Math.max(1, pkmn.currentHp || 6), maxWill: 4 };
   };
 
-  const updateNpcPokemonByRef = (
+  const updateNpcPokemonByRef = async (
     refId: string,
     patch: Partial<PokemonInstance>,
-  ): boolean => {
-    if (!refId.startsWith('npc:')) return false;
+  ): Promise<{ handled: boolean; ok: boolean }> => {
+    if (!refId.startsWith('npc:')) return { handled: false, ok: true };
     const rest = refId.slice(4);
     const sepIdx = rest.indexOf(':');
-    if (sepIdx === -1) return false;
+    if (sepIdx === -1) return { handled: false, ok: true };
     const npcId = rest.slice(0, sepIdx);
     const instanceId = rest.slice(sepIdx + 1);
     const npc = npcRoster.find((n) => n.id === npcId);
-    if (!npc) return false;
+    if (!npc) return { handled: false, ok: true };
     const updatedNpc = {
       ...npc,
       team: (npc.team ?? []).map((p) =>
@@ -333,14 +355,14 @@ export function MapTab({ data, onOpenSkillCheck }: MapTabProps) {
       ),
     };
     if (isRoomLive) {
-      void saveRoomNpcTrainer(updatedNpc);
-    } else {
-      saveNpcTrainer(updatedNpc);
+      const ok = await saveRoomNpcTrainer(updatedNpc);
+      return { handled: true, ok };
     }
-    return true;
+    saveNpcTrainer(updatedNpc);
+    return { handled: true, ok: true };
   };
 
-  const handleAddTokenFromPokemon = (
+  const handleAddTokenFromPokemon = async (
     pkmn: PokemonInstance,
     affiliation: MapToken['affiliation'],
     ownerPlayerId?: string,
@@ -378,16 +400,23 @@ export function MapTab({ data, onOpenSkillCheck }: MapTabProps) {
       initiative: (pkmn.attributes?.dexterity ?? 2) + 8,
       statuses: activeStatusesToTokenCodes(pkmn.statuses),
     };
-    commitMapMutation((prev) => applyUpsertMapToken(prev, activeScene.id, token), {
-      kind: 'player_token',
-      mapId: activeScene.id,
-      tokenId: token.id,
-    });
+    const ok = await commitMapMutation(
+      (prev) => applyUpsertMapToken(prev, activeScene.id, token),
+      {
+        kind: 'player_token',
+        mapId: activeScene.id,
+        tokenId: token.id,
+      },
+    );
+    if (!ok) {
+      showErrorNotice('Impossibile aggiungere il token alla mappa.');
+      return;
+    }
     setSelectedTokenId(token.id);
     showNotice(`${token.name} collegato e aggiunto alla mappa.`);
   };
 
-  const handleAddTokenFromTrainer = (
+  const handleAddTokenFromTrainer = async (
     trainerName: string,
     ownerPlayerId: string,
     affiliation: MapToken['affiliation'],
@@ -421,16 +450,23 @@ export function MapTab({ data, onOpenSkillCheck }: MapTabProps) {
       initiative: 8,
       statuses: [],
     };
-    commitMapMutation((prev) => applyUpsertMapToken(prev, activeScene.id, token), {
-      kind: 'player_token',
-      mapId: activeScene.id,
-      tokenId: token.id,
-    });
+    const ok = await commitMapMutation(
+      (prev) => applyUpsertMapToken(prev, activeScene.id, token),
+      {
+        kind: 'player_token',
+        mapId: activeScene.id,
+        tokenId: token.id,
+      },
+    );
+    if (!ok) {
+      showErrorNotice('Impossibile aggiungere il token alla mappa.');
+      return;
+    }
     setSelectedTokenId(token.id);
     showNotice(`${token.name} collegato e aggiunto alla mappa.`);
   };
 
-  const handleAddGenericToken = () => {
+  const handleAddGenericToken = async () => {
     const token: MapToken = {
       id: generateMapEntityId('tok'),
       kind: 'marker',
@@ -446,118 +482,193 @@ export function MapTab({ data, onOpenSkillCheck }: MapTabProps) {
       initiative: 6,
       statuses: [],
     };
-    commitMapMutation((prev) => applyUpsertMapToken(prev, activeScene.id, token));
+    const ok = await commitMapMutation((prev) =>
+      applyUpsertMapToken(prev, activeScene.id, token),
+    );
+    if (!ok) {
+      showErrorNotice('Impossibile aggiungere il segnalino alla mappa.');
+      return;
+    }
     setSelectedTokenId(token.id);
   };
 
-  const handleAdjustTokenHp = (token: MapToken, delta: number) => {
+  const handleAdjustTokenHp = async (token: MapToken, delta: number) => {
     const rv = resolvedById[token.id];
     const maxHp = rv?.maxHp ?? token.maxHp;
     const baseHp = rv?.currentHp ?? token.currentHp;
     const nextHp = Math.max(0, Math.min(maxHp, baseHp + delta));
 
-    commitMapMutation(
+    const mapOk = await commitMapMutation(
       (prev) =>
-        applyUpsertMapToken(prev, activeScene.id, {
-          ...token,
-          currentHp: nextHp,
-          maxHp,
-        }),
+        applyPatchMapToken(
+          prev,
+          activeScene.id,
+          token.id,
+          rv?.isLinked
+            ? { currentHp: nextHp, maxHp }
+            : (prevToken) => ({
+                currentHp: Math.max(
+                  0,
+                  Math.min(prevToken.maxHp, prevToken.currentHp + delta),
+                ),
+                maxHp: prevToken.maxHp,
+              }),
+        ),
       { kind: 'player_token', mapId: activeScene.id, tokenId: token.id },
     );
 
+    let sheetOk = true;
+    let sheetReason: string | undefined;
+
     if (rv?.linkType === 'pokemon' && rv.linkedPokemonRef) {
-      if (!updateNpcPokemonByRef(rv.linkedPokemonRef, { currentHp: nextHp })) {
-        if (isRoomLive) {
-          void updateRoomPokemon(rv.linkedPokemonRef, { currentHp: nextHp });
-        } else {
-          updateLocalPokemon(rv.linkedPokemonRef, { currentHp: nextHp });
-        }
+      const npcRes = await updateNpcPokemonByRef(rv.linkedPokemonRef, {
+        currentHp: nextHp,
+      });
+      if (npcRes.handled) {
+        sheetOk = npcRes.ok;
+      } else if (isRoomLive) {
+        sheetOk = await updateRoomPokemon(rv.linkedPokemonRef, {
+          currentHp: nextHp,
+        });
+      } else {
+        updateLocalPokemon(rv.linkedPokemonRef, { currentHp: nextHp });
       }
     } else if (rv?.linkType === 'trainer' && rv.linkedPlayerId) {
       if (isRoomLive) {
         if (rv.linkedPlayerId === playerId) {
           updateLocalTrainer({ currentHp: nextHp });
         } else if (isMaster) {
-          void masterUpdateRoomPlayerTrainer(rv.linkedPlayerId, {
+          const res = await masterUpdateRoomPlayerTrainer(rv.linkedPlayerId, {
             trainerSheetPatch: { currentHp: nextHp },
           });
+          sheetOk = res.ok;
+          sheetReason = res.reason;
         }
       } else {
         updateLocalTrainer({ currentHp: nextHp });
       }
     }
+
+    if (!mapOk || !sheetOk) {
+      showErrorNotice(
+        !mapOk && !sheetOk
+          ? 'Impossibile aggiornare i PS su mappa e scheda.'
+          : !mapOk
+            ? 'Impossibile salvare i PS sul token in mappa.'
+            : 'PS aggiornati sul token, ma impossibile sincronizzare la scheda.',
+        sheetReason,
+      );
+    }
   };
 
-  const handleAdjustTokenWill = (token: MapToken, delta: number) => {
+  const handleAdjustTokenWill = async (token: MapToken, delta: number) => {
     const rv = resolvedById[token.id];
     const maxWill = rv?.maxWill ?? token.maxWill ?? 4;
     const baseWill = rv?.currentWill ?? token.currentWill ?? maxWill;
     const nextWill = Math.max(0, Math.min(maxWill, baseWill + delta));
 
-    commitMapMutation(
+    const mapOk = await commitMapMutation(
       (prev) =>
-        applyUpsertMapToken(prev, activeScene.id, {
-          ...token,
-          currentWill: nextWill,
-          maxWill,
-        }),
+        applyPatchMapToken(
+          prev,
+          activeScene.id,
+          token.id,
+          rv?.isLinked
+            ? { currentWill: nextWill, maxWill }
+            : (prevToken) => {
+                const nextMaxWill = prevToken.maxWill ?? maxWill;
+                const prevWill = prevToken.currentWill ?? nextMaxWill;
+                return {
+                  currentWill: Math.max(0, Math.min(nextMaxWill, prevWill + delta)),
+                  maxWill: nextMaxWill,
+                };
+              },
+        ),
       { kind: 'player_token', mapId: activeScene.id, tokenId: token.id },
     );
 
+    let sheetOk = true;
+    let sheetReason: string | undefined;
+
     if (rv?.linkType === 'pokemon' && rv.linkedPokemonRef) {
-      if (!updateNpcPokemonByRef(rv.linkedPokemonRef, { currentWill: nextWill })) {
-        if (isRoomLive) {
-          void updateRoomPokemon(rv.linkedPokemonRef, { currentWill: nextWill });
-        } else {
-          updateLocalPokemon(rv.linkedPokemonRef, { currentWill: nextWill });
-        }
+      const npcRes = await updateNpcPokemonByRef(rv.linkedPokemonRef, {
+        currentWill: nextWill,
+      });
+      if (npcRes.handled) {
+        sheetOk = npcRes.ok;
+      } else if (isRoomLive) {
+        sheetOk = await updateRoomPokemon(rv.linkedPokemonRef, {
+          currentWill: nextWill,
+        });
+      } else {
+        updateLocalPokemon(rv.linkedPokemonRef, { currentWill: nextWill });
       }
     } else if (rv?.linkType === 'trainer' && rv.linkedPlayerId) {
       if (isRoomLive) {
         if (rv.linkedPlayerId === playerId) {
           updateLocalTrainer({ currentWill: nextWill });
         } else if (isMaster) {
-          void masterUpdateRoomPlayerTrainer(rv.linkedPlayerId, {
+          const res = await masterUpdateRoomPlayerTrainer(rv.linkedPlayerId, {
             trainerSheetPatch: { currentWill: nextWill },
           });
+          sheetOk = res.ok;
+          sheetReason = res.reason;
         }
       } else {
         updateLocalTrainer({ currentWill: nextWill });
       }
     }
+
+    if (!mapOk || !sheetOk) {
+      showErrorNotice(
+        !mapOk && !sheetOk
+          ? 'Impossibile aggiornare i PV su mappa e scheda.'
+          : !mapOk
+            ? 'Impossibile salvare i PV sul token in mappa.'
+            : 'PV aggiornati sul token, ma impossibile sincronizzare la scheda.',
+        sheetReason,
+      );
+    }
   };
 
-  const handleToggleTokenStatus = (token: MapToken, statusCode: string) => {
+  const handleToggleTokenStatus = async (token: MapToken, statusCode: string) => {
     const rv = resolvedById[token.id];
     if (rv?.linkType === 'pokemon' && rv.linkedPokemon && rv.linkedPokemonRef) {
       const nextActiveStatuses = toggleActiveStatusByTokenCode(
         rv.linkedPokemon.statuses,
         statusCode,
       );
-      if (
-        !updateNpcPokemonByRef(rv.linkedPokemonRef, {
+      let sheetOk = true;
+      const npcRes = await updateNpcPokemonByRef(rv.linkedPokemonRef, {
+        statuses: nextActiveStatuses,
+      });
+      if (npcRes.handled) {
+        sheetOk = npcRes.ok;
+      } else if (isRoomLive) {
+        sheetOk = await updateRoomPokemon(rv.linkedPokemonRef, {
           statuses: nextActiveStatuses,
-        })
-      ) {
-        if (isRoomLive) {
-          void updateRoomPokemon(rv.linkedPokemonRef, {
-            statuses: nextActiveStatuses,
-          });
-        } else {
-          updateLocalPokemon(rv.linkedPokemonRef, {
-            statuses: nextActiveStatuses,
-          });
-        }
+        });
+      } else {
+        updateLocalPokemon(rv.linkedPokemonRef, {
+          statuses: nextActiveStatuses,
+        });
       }
-      commitMapMutation(
+      const mapOk = await commitMapMutation(
         (prev) =>
-          applyUpsertMapToken(prev, activeScene.id, {
-            ...token,
+          applyPatchMapToken(prev, activeScene.id, token.id, {
             statuses: activeStatusesToTokenCodes(nextActiveStatuses),
           }),
         { kind: 'player_token', mapId: activeScene.id, tokenId: token.id },
       );
+      if (!mapOk || !sheetOk) {
+        showErrorNotice(
+          !mapOk && !sheetOk
+            ? 'Impossibile aggiornare gli stati su mappa e scheda.'
+            : !mapOk
+              ? 'Stato aggiornato sulla scheda, ma impossibile salvare sul token.'
+              : 'Stato aggiornato sul token, ma impossibile sincronizzare la scheda.',
+        );
+      }
       return;
     }
 
@@ -570,76 +681,107 @@ export function MapTab({ data, onOpenSkillCheck }: MapTabProps) {
         prevStatuses,
         statusCode,
       );
+      let sheetOk = true;
+      let sheetReason: string | undefined;
       if (isRoomLive) {
         if (rv.linkedPlayerId === playerId) {
           updateLocalTrainer({ statuses: nextActiveStatuses });
         } else if (isMaster) {
-          void masterUpdateRoomPlayerTrainer(rv.linkedPlayerId, {
+          const res = await masterUpdateRoomPlayerTrainer(rv.linkedPlayerId, {
             trainerSheetPatch: { statuses: nextActiveStatuses },
           });
+          sheetOk = res.ok;
+          sheetReason = res.reason;
         }
       } else {
         updateLocalTrainer({ statuses: nextActiveStatuses });
       }
-      commitMapMutation(
+      const mapOk = await commitMapMutation(
         (prev) =>
-          applyUpsertMapToken(prev, activeScene.id, {
-            ...token,
+          applyPatchMapToken(prev, activeScene.id, token.id, {
             statuses: activeStatusesToTokenCodes(nextActiveStatuses),
           }),
         { kind: 'player_token', mapId: activeScene.id, tokenId: token.id },
       );
+      if (!mapOk || !sheetOk) {
+        showErrorNotice(
+          !mapOk && !sheetOk
+            ? 'Impossibile aggiornare gli stati su mappa e scheda.'
+            : !mapOk
+              ? 'Stato aggiornato sulla scheda, ma impossibile salvare sul token.'
+              : 'Stato aggiornato sul token, ma impossibile sincronizzare la scheda.',
+          sheetReason,
+        );
+      }
       return;
     }
 
-    const exists = token.statuses.includes(statusCode);
-    const nextStatuses = exists
-      ? token.statuses.filter((s) => s !== statusCode)
-      : [...token.statuses, statusCode];
-    commitMapMutation(
+    const mapOk = await commitMapMutation(
       (prev) =>
-        applyUpsertMapToken(prev, activeScene.id, {
-          ...token,
-          statuses: nextStatuses,
-        }),
+        applyPatchMapToken(prev, activeScene.id, token.id, (prevToken) => ({
+          statuses: prevToken.statuses.includes(statusCode)
+            ? prevToken.statuses.filter((s) => s !== statusCode)
+            : [...prevToken.statuses, statusCode],
+        })),
       { kind: 'player_token', mapId: activeScene.id, tokenId: token.id },
     );
+    if (!mapOk) {
+      showErrorNotice('Impossibile aggiornare gli stati del token.');
+    }
   };
 
-  const handleClearTokenStatuses = (token: MapToken) => {
+  const handleClearTokenStatuses = async (token: MapToken) => {
     const rv = resolvedById[token.id];
+    let sheetOk = true;
+    let sheetReason: string | undefined;
+
     if (rv?.linkType === 'pokemon' && rv.linkedPokemonRef) {
-      if (!updateNpcPokemonByRef(rv.linkedPokemonRef, { statuses: [] })) {
-        if (isRoomLive) {
-          void updateRoomPokemon(rv.linkedPokemonRef, { statuses: [] });
-        } else {
-          updateLocalPokemon(rv.linkedPokemonRef, { statuses: [] });
-        }
+      const npcRes = await updateNpcPokemonByRef(rv.linkedPokemonRef, {
+        statuses: [],
+      });
+      if (npcRes.handled) {
+        sheetOk = npcRes.ok;
+      } else if (isRoomLive) {
+        sheetOk = await updateRoomPokemon(rv.linkedPokemonRef, { statuses: [] });
+      } else {
+        updateLocalPokemon(rv.linkedPokemonRef, { statuses: [] });
       }
     } else if (rv?.linkType === 'trainer' && rv.linkedPlayerId) {
       if (isRoomLive) {
         if (rv.linkedPlayerId === playerId) {
           updateLocalTrainer({ statuses: [] });
         } else if (isMaster) {
-          void masterUpdateRoomPlayerTrainer(rv.linkedPlayerId, {
+          const res = await masterUpdateRoomPlayerTrainer(rv.linkedPlayerId, {
             trainerSheetPatch: { statuses: [] },
           });
+          sheetOk = res.ok;
+          sheetReason = res.reason;
         }
       } else {
         updateLocalTrainer({ statuses: [] });
       }
     }
-    commitMapMutation(
+    const mapOk = await commitMapMutation(
       (prev) =>
-        applyUpsertMapToken(prev, activeScene.id, { ...token, statuses: [] }),
+        applyPatchMapToken(prev, activeScene.id, token.id, { statuses: [] }),
       { kind: 'player_token', mapId: activeScene.id, tokenId: token.id },
     );
+    if (!mapOk || !sheetOk) {
+      showErrorNotice(
+        !mapOk && !sheetOk
+          ? 'Impossibile pulire gli stati su mappa e scheda.'
+          : !mapOk
+            ? 'Stati puliti sulla scheda, ma impossibile salvare sul token.'
+            : 'Stati puliti sul token, ma impossibile sincronizzare la scheda.',
+        sheetReason,
+      );
+    }
   };
 
-  const handleUploadTokenAvatar = (
+  const handleUploadTokenAvatar = async (
     token: MapToken,
     dataUrl: string,
-  ): string | null => {
+  ): Promise<string | null> => {
     const rv = resolvedById[token.id];
     const isLinkedTrainer = Boolean(rv?.linkType === 'trainer' && rv.linkedPlayerId);
     const isLinkedNpc = Boolean(rv?.linkType === 'npc' && rv.linkedNpc && isMaster);
@@ -658,73 +800,92 @@ export function MapTab({ data, onOpenSkillCheck }: MapTabProps) {
       const projectedBytes = Math.max(0, usedBytes - replacedBytes) + nextBytes;
       if (projectedBytes > MAX_ROOM_IMAGES_BYTES) {
         const errorMsg = formatRoomImageBudgetError(projectedBytes);
-        showNotice(errorMsg);
+        showNotice(errorMsg, 'error');
         return errorMsg;
       }
     }
 
     if (isLinkedTrainer && rv?.linkedPlayerId) {
+      let sheetOk = true;
+      let sheetReason: string | undefined;
+      let successMsg = 'Foto profilo/token aggiornata sulla scheda!';
       if (isRoomLive) {
         if (rv.linkedPlayerId === playerId) {
           updateLocalTrainer({ avatarUrl: dataUrl });
-          showNotice('Foto profilo/token aggiornata sulla tua scheda!');
+          successMsg = 'Foto profilo/token aggiornata sulla tua scheda!';
         } else if (isMaster) {
-          void masterUpdateRoomPlayerTrainer(rv.linkedPlayerId, {
+          const res = await masterUpdateRoomPlayerTrainer(rv.linkedPlayerId, {
             trainerSheetPatch: { avatarUrl: dataUrl },
           });
-          showNotice('Foto aggiornata sulla scheda giocatore e sul token!');
+          sheetOk = res.ok;
+          sheetReason = res.reason;
+          successMsg = 'Foto aggiornata sulla scheda giocatore e sul token!';
         }
       } else {
         updateLocalTrainer({ avatarUrl: dataUrl });
-        showNotice('Foto profilo/token aggiornata sulla scheda!');
       }
+      let mapOk = true;
       if (token.customImageUrl) {
-        commitMapMutation(
+        mapOk = await commitMapMutation(
           (prev) =>
-            applyUpsertMapToken(prev, activeScene.id, {
-              ...token,
+            applyPatchMapToken(prev, activeScene.id, token.id, {
               customImageUrl: undefined,
             }),
           { kind: 'player_token', mapId: activeScene.id, tokenId: token.id },
         );
       }
+      if (!sheetOk || !mapOk) {
+        return showErrorNotice(
+          'Impossibile aggiornare la foto sulla scheda o sul token.',
+          sheetReason,
+        );
+      }
+      showNotice(successMsg);
       return null;
     }
 
     if (isLinkedNpc && rv?.linkedNpc) {
       const updatedNpc = { ...rv.linkedNpc, avatarUrl: dataUrl };
+      let sheetOk = true;
       if (isRoomLive) {
-        void saveRoomNpcTrainer(updatedNpc);
+        sheetOk = await saveRoomNpcTrainer(updatedNpc);
       } else {
         saveNpcTrainer(updatedNpc);
       }
-      showNotice(`Foto di ${rv.linkedNpc.name} aggiornata nel Roster PNG e sul token!`);
+      let mapOk = true;
       if (token.customImageUrl) {
-        commitMapMutation(
+        mapOk = await commitMapMutation(
           (prev) =>
-            applyUpsertMapToken(prev, activeScene.id, {
-              ...token,
+            applyPatchMapToken(prev, activeScene.id, token.id, {
               customImageUrl: undefined,
             }),
           { kind: 'master' },
         );
       }
+      if (!sheetOk || !mapOk) {
+        return showErrorNotice(
+          `Impossibile aggiornare la foto di ${rv.linkedNpc.name}.`,
+        );
+      }
+      showNotice(`Foto di ${rv.linkedNpc.name} aggiornata nel Roster PNG e sul token!`);
       return null;
     }
 
-    commitMapMutation(
+    const mapOk = await commitMapMutation(
       (prev) =>
-        applyUpsertMapToken(prev, activeScene.id, {
-          ...token,
+        applyPatchMapToken(prev, activeScene.id, token.id, {
           customImageUrl: dataUrl,
         }),
       { kind: 'player_token', mapId: activeScene.id, tokenId: token.id },
     );
+    if (!mapOk) {
+      return showErrorNotice('Impossibile salvare la foto del token.');
+    }
     showNotice('Foto token aggiornata!');
     return null;
   };
 
-  const handleDuplicateToken = (token: MapToken) => {
+  const handleDuplicateToken = async (token: MapToken) => {
     const customImageBytes =
       token.customImageUrl && token.customImageUrl.startsWith('data:')
         ? estimateDataUrlBytes(token.customImageUrl)
@@ -732,7 +893,7 @@ export function MapTab({ data, onOpenSkillCheck }: MapTabProps) {
     if (isRoomLive && roomDoc && customImageBytes > 0) {
       const projectedBytes = estimateRoomImagesBytes(roomDoc) + customImageBytes;
       if (projectedBytes > MAX_ROOM_IMAGES_BYTES) {
-        showNotice(formatRoomImageBudgetError(projectedBytes));
+        showNotice(formatRoomImageBudgetError(projectedBytes), 'error');
         return;
       }
     }
@@ -745,35 +906,48 @@ export function MapTab({ data, onOpenSkillCheck }: MapTabProps) {
       linkedPokemonRefId: undefined,
       linkedTrainerPlayerId: undefined,
     };
-    commitMapMutation((prev) => applyUpsertMapToken(prev, activeScene.id, copy));
+    const ok = await commitMapMutation((prev) =>
+      applyUpsertMapToken(prev, activeScene.id, copy),
+    );
+    if (!ok) {
+      showErrorNotice('Impossibile duplicare il token.');
+      return;
+    }
     setSelectedTokenId(copy.id);
     showNotice(`Token "${copy.name}" duplicato.`);
   };
 
-  const handleLinkTokenToSheet = (token: MapToken, linkValue: string) => {
-    const cleared: MapToken = {
-      ...token,
+  const handleLinkTokenToSheet = async (token: MapToken, linkValue: string) => {
+    const clearedLinks: MapTokenPatch = {
       linkedTrainerPlayerId: undefined,
       linkedPokemonRefId: undefined,
       linkedNpcId: undefined,
     };
     if (!linkValue) {
-      commitMapMutation((prev) =>
-        applyUpsertMapToken(prev, activeScene.id, cleared),
+      const ok = await commitMapMutation((prev) =>
+        applyPatchMapToken(prev, activeScene.id, token.id, clearedLinks),
       );
+      if (!ok) {
+        showErrorNotice('Impossibile scollegare il token dalla scheda.');
+        return;
+      }
       showNotice('Token scollegato dalla scheda.');
       return;
     }
     if (linkValue.startsWith('trainer:')) {
       const pid = linkValue.slice('trainer:'.length);
-      commitMapMutation((prev) =>
-        applyUpsertMapToken(prev, activeScene.id, {
-          ...cleared,
+      const ok = await commitMapMutation((prev) =>
+        applyPatchMapToken(prev, activeScene.id, token.id, {
+          ...clearedLinks,
           kind: 'trainer',
           linkedTrainerPlayerId: pid,
           ownerPlayerId: pid,
         }),
       );
+      if (!ok) {
+        showErrorNotice('Impossibile collegare il token alla scheda Allenatore.');
+        return;
+      }
       showNotice('Token collegato alla scheda Allenatore.');
       return;
     }
@@ -781,27 +955,35 @@ export function MapTab({ data, onOpenSkillCheck }: MapTabProps) {
       const ref = linkValue.slice('pokemon:'.length);
       const colonIdx = ref.indexOf(':');
       const ownerId = colonIdx !== -1 ? ref.slice(0, colonIdx) : undefined;
-      commitMapMutation((prev) =>
-        applyUpsertMapToken(prev, activeScene.id, {
-          ...cleared,
+      const ok = await commitMapMutation((prev) =>
+        applyPatchMapToken(prev, activeScene.id, token.id, {
+          ...clearedLinks,
           kind: 'pokemon',
           linkedPokemonRefId: ref,
           ...(ownerId && ownerId !== 'wild' ? { ownerPlayerId: ownerId } : {}),
         }),
       );
+      if (!ok) {
+        showErrorNotice('Impossibile collegare il token alla scheda Pokémon.');
+        return;
+      }
       showNotice('Token collegato alla scheda Pokémon.');
       return;
     }
     if (linkValue.startsWith('npc:')) {
       const npcId = linkValue.slice('npc:'.length);
-      commitMapMutation((prev) =>
-        applyUpsertMapToken(prev, activeScene.id, {
-          ...cleared,
+      const ok = await commitMapMutation((prev) =>
+        applyPatchMapToken(prev, activeScene.id, token.id, {
+          ...clearedLinks,
           kind: 'npc',
           affiliation: 'npc',
           linkedNpcId: npcId,
         }),
       );
+      if (!ok) {
+        showErrorNotice('Impossibile collegare il token al PNG.');
+        return;
+      }
       showNotice('Token collegato al PNG.');
     }
   };
@@ -851,9 +1033,13 @@ export function MapTab({ data, onOpenSkillCheck }: MapTabProps) {
         hotspots: [],
         updatedAt: Date.now(),
       };
-      commitMapMutation((prev) =>
+      const ok = await commitMapMutation((prev) =>
         applyUpsertMapScene(prev, draftScene, { setActive: true }),
       );
+      if (!ok) {
+        showErrorNotice('Impossibile salvare la mappa caricata.');
+        return;
+      }
       setLocalViewMapId(null);
       showNotice(
         `Mappa "${draftScene.name}" caricata (${Math.round(res.byteSize / 1024)} KB)!`,
@@ -861,6 +1047,7 @@ export function MapTab({ data, onOpenSkillCheck }: MapTabProps) {
     } catch (err) {
       showNotice(
         err instanceof Error ? err.message : 'Impossibile caricare la mappa.',
+        'error',
       );
     }
   };
@@ -874,13 +1061,18 @@ export function MapTab({ data, onOpenSkillCheck }: MapTabProps) {
     window.dispatchEvent(new CustomEvent(SHOP_OPEN_EVENT, { detail }));
   };
 
-  const handleNavigateMap = (targetMapId: string, syncRoom: boolean) => {
+  const handleNavigateMap = async (targetMapId: string, syncRoom: boolean) => {
     if (!mapState.maps.some((m) => m.id === targetMapId)) return;
     if ((syncRoom && isMaster) || !isRoomLive) {
+      const ok = await commitMapMutation(
+        (prev) => applySetActiveMap(prev, targetMapId),
+        { kind: 'master' },
+      );
+      if (!ok) {
+        showErrorNotice('Impossibile cambiare la mappa attiva.');
+        return;
+      }
       setLocalViewMapId(null);
-      commitMapMutation((prev) => applySetActiveMap(prev, targetMapId), {
-        kind: 'master',
-      });
       const dest = mapState.maps.find((m) => m.id === targetMapId);
       if (dest) showNotice(`Mappa attiva: ${dest.name}`);
     } else {
@@ -923,17 +1115,13 @@ export function MapTab({ data, onOpenSkillCheck }: MapTabProps) {
     }
   };
 
-  const handleToggleFogCell = (col: number, row: number) => {
-    const key = cellKey(col, row);
-    const currentSet = new Set(activeScene.fogCells);
-    if (fogBrushMode === 'cover') {
-      currentSet.add(key);
-    } else {
-      currentSet.delete(key);
-    }
-    commitMapMutation((prev) =>
-      applySetFogCells(prev, activeScene.id, Array.from(currentSet), true),
+  const handleToggleFogCell = async (col: number, row: number) => {
+    const ok = await commitMapMutation((prev) =>
+      applyToggleFogCell(prev, activeScene.id, col, row, fogBrushMode),
     );
+    if (!ok) {
+      showErrorNotice('Impossibile aggiornare la nebbia di guerra.');
+    }
   };
 
   const senderName =
@@ -967,11 +1155,18 @@ export function MapTab({ data, onOpenSkillCheck }: MapTabProps) {
 
       if (e.key === 'Delete' || e.key === 'Backspace') {
         e.preventDefault();
-        commitMapMutation(
-          (prev) => applyRemoveMapToken(prev, activeScene.id, selectedToken.id),
-          { kind: 'player_token', mapId: activeScene.id, tokenId: selectedToken.id },
-        );
-        setSelectedTokenId(null);
+        const targetTokenId = selectedToken.id;
+        void (async () => {
+          const ok = await commitMapMutation(
+            (prev) => applyRemoveMapToken(prev, activeScene.id, targetTokenId),
+            { kind: 'player_token', mapId: activeScene.id, tokenId: targetTokenId },
+          );
+          if (!ok) {
+            showErrorNotice('Impossibile rimuovere il token.');
+            return;
+          }
+          setSelectedTokenId((curr) => (curr === targetTokenId ? null : curr));
+        })();
         return;
       }
 
@@ -986,17 +1181,25 @@ export function MapTab({ data, onOpenSkillCheck }: MapTabProps) {
 
       if (dx !== 0 || dy !== 0) {
         e.preventDefault();
-        commitMapMutation(
-          (prev) =>
-            applyMoveMapToken(
-              prev,
-              activeScene.id,
-              selectedToken.id,
-              selectedToken.x + dx,
-              selectedToken.y + dy,
-            ),
-          { kind: 'player_token', mapId: activeScene.id, tokenId: selectedToken.id },
-        );
+        const targetTokenId = selectedToken.id;
+        const nextX = selectedToken.x + dx;
+        const nextY = selectedToken.y + dy;
+        void (async () => {
+          const ok = await commitMapMutation(
+            (prev) =>
+              applyMoveMapToken(
+                prev,
+                activeScene.id,
+                targetTokenId,
+                nextX,
+                nextY,
+              ),
+            { kind: 'player_token', mapId: activeScene.id, tokenId: targetTokenId },
+          );
+          if (!ok) {
+            showErrorNotice('Impossibile spostare il token.');
+          }
+        })();
       }
     };
     window.addEventListener('keydown', onKeyDown);
@@ -1096,16 +1299,17 @@ export function MapTab({ data, onOpenSkillCheck }: MapTabProps) {
                 type="button"
                 onClick={() => {
                   const nextEnabled = !activeScene.fogEnabled;
-                  commitMapMutation((prev) =>
-                    applySetFogCells(
-                      prev,
-                      activeScene.id,
-                      activeScene.fogCells,
-                      nextEnabled,
-                    ),
-                  );
-                  if (nextEnabled) setActiveTool('fog');
-                  else if (activeTool === 'fog') setActiveTool('select');
+                  void (async () => {
+                    const ok = await commitMapMutation((prev) =>
+                      applySetFogEnabled(prev, activeScene.id, nextEnabled),
+                    );
+                    if (!ok) {
+                      showErrorNotice('Impossibile aggiornare la nebbia di guerra.');
+                      return;
+                    }
+                    if (nextEnabled) setActiveTool('fog');
+                    else if (activeTool === 'fog') setActiveTool('select');
+                  })();
                 }}
                 className={`inline-flex min-h-8 items-center gap-1.5 rounded-lg border px-2.5 text-xs font-bold transition-colors ${
                   activeScene.fogEnabled
@@ -1156,8 +1360,16 @@ export function MapTab({ data, onOpenSkillCheck }: MapTabProps) {
               onChange={(e) => {
                 const nextId = e.target.value;
                 if (isMaster || !isRoomLive) {
-                  setLocalViewMapId(null);
-                  commitMapMutation((prev) => applySetActiveMap(prev, nextId));
+                  void (async () => {
+                    const ok = await commitMapMutation((prev) =>
+                      applySetActiveMap(prev, nextId),
+                    );
+                    if (!ok) {
+                      showErrorNotice('Impossibile cambiare la mappa attiva.');
+                      return;
+                    }
+                    setLocalViewMapId(null);
+                  })();
                 } else {
                   setLocalViewMapId(nextId);
                 }
@@ -1216,7 +1428,16 @@ export function MapTab({ data, onOpenSkillCheck }: MapTabProps) {
           {isMaster && (
             <button
               type="button"
-              onClick={() => commitMapMutation((prev) => applyAdvanceMapTurn(prev))}
+              onClick={() => {
+                void (async () => {
+                  const ok = await commitMapMutation((prev) =>
+                    applyAdvanceMapTurn(prev),
+                  );
+                  if (!ok) {
+                    showErrorNotice('Impossibile avanzare il turno.');
+                  }
+                })();
+              }}
               className="inline-flex min-h-8 items-center gap-1 rounded-lg bg-[#B82525] px-2.5 text-xs font-extrabold text-white hover:bg-[#8C1818]"
             >
               <SkipForward className="h-3.5 w-3.5" aria-hidden="true" />
@@ -1276,15 +1497,25 @@ export function MapTab({ data, onOpenSkillCheck }: MapTabProps) {
             <button
               type="button"
               onClick={() => {
-                const allCells: string[] = [];
-                for (let c = 0; c < activeScene.gridCols; c += 1) {
-                  for (let r = 0; r < activeScene.gridRows; r += 1) {
-                    allCells.push(cellKey(c, r));
+                void (async () => {
+                  const ok = await commitMapMutation((prev) => {
+                    const targetScene = prev.maps.find(
+                      (m) => m.id === activeScene.id,
+                    );
+                    const cols = targetScene?.gridCols ?? activeScene.gridCols;
+                    const rows = targetScene?.gridRows ?? activeScene.gridRows;
+                    const allCells: string[] = [];
+                    for (let c = 0; c < cols; c += 1) {
+                      for (let r = 0; r < rows; r += 1) {
+                        allCells.push(cellKey(c, r));
+                      }
+                    }
+                    return applySetFogCells(prev, activeScene.id, allCells, true);
+                  });
+                  if (!ok) {
+                    showErrorNotice('Impossibile coprire la mappa con la nebbia.');
                   }
-                }
-                commitMapMutation((prev) =>
-                  applySetFogCells(prev, activeScene.id, allCells, true),
-                );
+                })();
               }}
               className="rounded-md border border-[var(--pr-border-strong)] bg-[#3C3C3B] px-2 py-0.5 text-[11px] font-semibold text-white"
             >
@@ -1292,11 +1523,16 @@ export function MapTab({ data, onOpenSkillCheck }: MapTabProps) {
             </button>
             <button
               type="button"
-              onClick={() =>
-                commitMapMutation((prev) =>
-                  applySetFogCells(prev, activeScene.id, [], activeScene.fogEnabled),
-                )
-              }
+              onClick={() => {
+                void (async () => {
+                  const ok = await commitMapMutation((prev) =>
+                    applySetFogCells(prev, activeScene.id, []),
+                  );
+                  if (!ok) {
+                    showErrorNotice('Impossibile rivelare la nebbia di guerra.');
+                  }
+                })();
+              }}
               className="rounded-md border border-[var(--pr-border-strong)] bg-[var(--pr-surface)] px-2 py-0.5 text-[11px] font-semibold text-[var(--pr-text)]"
             >
               Rivela Tutto
@@ -1326,10 +1562,14 @@ export function MapTab({ data, onOpenSkillCheck }: MapTabProps) {
 
       {toast && (
         <div
-          role="status"
-          className="rounded-lg border border-[#267D73]/40 bg-[#267D73]/15 px-3 py-1.5 text-xs font-bold text-[var(--pr-text)]"
+          role={toast.tone === 'error' ? 'alert' : 'status'}
+          className={
+            toast.tone === 'error'
+              ? 'rounded-lg border border-[var(--pr-accent-crimson)]/45 bg-[var(--pr-accent-crimson)]/12 px-3 py-1.5 text-xs font-bold text-[var(--pr-accent-crimson)]'
+              : 'rounded-lg border border-[#267D73]/40 bg-[#267D73]/15 px-3 py-1.5 text-xs font-bold text-[var(--pr-text)]'
+          }
         >
-          {toast}
+          {toast.message}
         </div>
       )}
 
@@ -1350,49 +1590,68 @@ export function MapTab({ data, onOpenSkillCheck }: MapTabProps) {
             activeTurnTokenId={mapState.activeTurnTokenId}
             ping={mapState.ping}
             onSelectToken={setSelectedTokenId}
-            onMoveToken={(tokenId, x, y) =>
-              commitMapMutation(
-                (prev) => applyMoveMapToken(prev, activeScene.id, tokenId, x, y),
-                { kind: 'player_token', mapId: activeScene.id, tokenId },
-              )
-            }
+            onMoveToken={(tokenId, x, y) => {
+              void (async () => {
+                const ok = await commitMapMutation(
+                  (prev) => applyMoveMapToken(prev, activeScene.id, tokenId, x, y),
+                  { kind: 'player_token', mapId: activeScene.id, tokenId },
+                );
+                if (!ok) {
+                  showErrorNotice('Impossibile spostare il token.');
+                }
+              })();
+            }}
             onClickHotspot={setActiveHotspot}
             onCreateHotspotAt={(x, y) => {
               setEditingHotspot(null);
               setNewHotspotCoords({ x, y });
               setHotspotEditorOpen(true);
             }}
-            onToggleTerrainCell={(col, row) =>
-              commitMapMutation(
-                (prev) =>
-                  applyToggleTerrainCell(
-                    prev,
-                    activeScene.id,
-                    col,
-                    row,
-                    terrainBrush,
-                  ),
-                { kind: 'master' },
-              )
-            }
-            onToggleFogCell={handleToggleFogCell}
-            onSendPing={(x, y) =>
-              commitMapMutation(
-                (prev) =>
-                  applyMapPing(prev, activeScene.id, x, y, senderName, '#D99B26'),
-                { kind: 'ping' },
-              )
-            }
+            onToggleTerrainCell={(col, row) => {
+              void (async () => {
+                const ok = await commitMapMutation(
+                  (prev) =>
+                    applyToggleTerrainCell(
+                      prev,
+                      activeScene.id,
+                      col,
+                      row,
+                      terrainBrush,
+                    ),
+                  { kind: 'master' },
+                );
+                if (!ok) {
+                  showErrorNotice('Impossibile aggiornare il terreno.');
+                }
+              })();
+            }}
+            onToggleFogCell={(col, row) => void handleToggleFogCell(col, row)}
+            onSendPing={(x, y) => {
+              void (async () => {
+                const ok = await commitMapMutation(
+                  (prev) =>
+                    applyMapPing(prev, activeScene.id, x, y, senderName, '#D99B26'),
+                  { kind: 'ping' },
+                );
+                if (!ok) {
+                  showErrorNotice('Impossibile inviare il ping sulla mappa.');
+                }
+              })();
+            }}
             onToggleGrid={() => {
               if (!isMaster && isRoomLive) return;
-              commitMapMutation(
-                (prev) =>
-                  applyUpsertMapScene(prev, {
-                    ...activeScene,
-                    showGrid: !activeScene.showGrid,
-                  }),
-                { kind: 'master' },
-              );
+              void (async () => {
+                const ok = await commitMapMutation(
+                  (prev) =>
+                    applyPatchMapScene(prev, activeScene.id, (scene) => ({
+                      showGrid: !scene.showGrid,
+                    })),
+                  { kind: 'master' },
+                );
+                if (!ok) {
+                  showErrorNotice('Impossibile aggiornare la griglia.');
+                }
+              })();
             }}
           />
         </div>
@@ -1411,30 +1670,68 @@ export function MapTab({ data, onOpenSkillCheck }: MapTabProps) {
             wildRoster={wildRoster}
             npcRoster={npcRoster}
             onSelectToken={setSelectedTokenId}
-            onUpdateToken={(token) =>
-              commitMapMutation(
-                (prev) => applyUpsertMapToken(prev, activeScene.id, token),
-                { kind: 'player_token', mapId: activeScene.id, tokenId: token.id },
-              )
+            onPatchToken={(tokenId, patch) => {
+              void (async () => {
+                const ok = await commitMapMutation(
+                  (prev) =>
+                    applyPatchMapToken(prev, activeScene.id, tokenId, patch),
+                  { kind: 'player_token', mapId: activeScene.id, tokenId },
+                );
+                if (!ok) {
+                  showErrorNotice('Impossibile aggiornare il token.');
+                }
+              })();
+            }}
+            onDuplicateToken={(token) => void handleDuplicateToken(token)}
+            onAdjustTokenHp={(token, delta) =>
+              void handleAdjustTokenHp(token, delta)
             }
-            onDuplicateToken={handleDuplicateToken}
-            onAdjustTokenHp={handleAdjustTokenHp}
-            onAdjustTokenWill={handleAdjustTokenWill}
-            onToggleTokenStatus={handleToggleTokenStatus}
-            onClearTokenStatuses={handleClearTokenStatuses}
+            onAdjustTokenWill={(token, delta) =>
+              void handleAdjustTokenWill(token, delta)
+            }
+            onToggleTokenStatus={(token, code) =>
+              void handleToggleTokenStatus(token, code)
+            }
+            onClearTokenStatuses={(token) => void handleClearTokenStatuses(token)}
             onUploadTokenAvatar={handleUploadTokenAvatar}
-            onLinkTokenToSheet={handleLinkTokenToSheet}
+            onLinkTokenToSheet={(token, linkValue) =>
+              void handleLinkTokenToSheet(token, linkValue)
+            }
             onOpenLinkedSheet={handleOpenLinkedSheet}
             onDeleteToken={(tokenId) => {
-              commitMapMutation(
-                (prev) => applyRemoveMapToken(prev, activeScene.id, tokenId),
-                { kind: 'player_token', mapId: activeScene.id, tokenId },
-              );
-              if (selectedTokenId === tokenId) setSelectedTokenId(null);
+              void (async () => {
+                const ok = await commitMapMutation(
+                  (prev) => applyRemoveMapToken(prev, activeScene.id, tokenId),
+                  { kind: 'player_token', mapId: activeScene.id, tokenId },
+                );
+                if (!ok) {
+                  showErrorNotice('Impossibile rimuovere il token.');
+                  return;
+                }
+                if (selectedTokenId === tokenId) setSelectedTokenId(null);
+              })();
             }}
-            onAddTokenFromPokemon={handleAddTokenFromPokemon}
-            onAddTokenFromTrainer={handleAddTokenFromTrainer}
-            onAddGenericToken={handleAddGenericToken}
+            onAddTokenFromPokemon={(pkmn, affiliation, ownerPid, ownerNm) =>
+              void handleAddTokenFromPokemon(pkmn, affiliation, ownerPid, ownerNm)
+            }
+            onAddTokenFromTrainer={(
+              trainerName,
+              ownerPid,
+              affiliation,
+              hp,
+              will,
+              avatarUrl,
+            ) =>
+              void handleAddTokenFromTrainer(
+                trainerName,
+                ownerPid,
+                affiliation,
+                hp,
+                will,
+                avatarUrl,
+              )
+            }
+            onAddGenericToken={() => void handleAddGenericToken()}
             onClickHotspot={setActiveHotspot}
             onAddHotspot={() => {
               setEditingHotspot(null);
@@ -1457,7 +1754,9 @@ export function MapTab({ data, onOpenSkillCheck }: MapTabProps) {
         isMaster={isMaster}
         onClose={() => setActiveHotspot(null)}
         onOpenShop={handleOpenShopFromHotspot}
-        onNavigateMap={handleNavigateMap}
+        onNavigateMap={(targetMapId, syncRoom) =>
+          void handleNavigateMap(targetMapId, syncRoom)
+        }
         onOpenArena={() => setActiveTab('arena')}
         onOpenPokecenter={() => void handleOpenPokecenter()}
         onOpenSkillCheck={(hs) =>
@@ -1480,21 +1779,40 @@ export function MapTab({ data, onOpenSkillCheck }: MapTabProps) {
         isRoomLive={isRoomLive}
         roomDoc={roomDoc}
         onClose={() => setMapEditorOpen(false)}
-        onSave={(scene, setActive) => {
-          commitMapMutation((prev) =>
+        onSave={async (scene, setActive) => {
+          const ok = await commitMapMutation((prev) =>
             applyUpsertMapScene(prev, scene, { setActive }),
           );
+          if (!ok) {
+            showErrorNotice(`Impossibile creare la mappa "${scene.name}".`);
+            return false;
+          }
           if (setActive) setLocalViewMapId(null);
-          showNotice(
-            editingMap
-              ? `Mappa "${scene.name}" aggiornata.`
-              : `Mappa "${scene.name}" creata.`,
-          );
+          showNotice(`Mappa "${scene.name}" creata.`);
+          return true;
         }}
-        onDelete={(mapId) => {
-          commitMapMutation((prev) => applyRemoveMapScene(prev, mapId));
+        onPatch={async (mapId: string, patch: MapSceneMetadataPatch) => {
+          const ok = await commitMapMutation((prev) =>
+            applyPatchMapScene(prev, mapId, patch),
+          );
+          if (!ok) {
+            showErrorNotice('Impossibile aggiornare le impostazioni della mappa.');
+            return false;
+          }
+          showNotice(`Mappa "${patch.name ?? editingMap?.name ?? ''}" aggiornata.`);
+          return true;
+        }}
+        onDelete={async (mapId) => {
+          const ok = await commitMapMutation((prev) =>
+            applyRemoveMapScene(prev, mapId),
+          );
+          if (!ok) {
+            showErrorNotice('Impossibile eliminare la mappa.');
+            return false;
+          }
           setLocalViewMapId(null);
           showNotice('Mappa eliminata.');
+          return true;
         }}
       />
 
@@ -1506,17 +1824,27 @@ export function MapTab({ data, onOpenSkillCheck }: MapTabProps) {
         currentMapId={activeScene.id}
         npcRoster={npcRoster}
         onClose={() => setHotspotEditorOpen(false)}
-        onSave={(hs) => {
-          commitMapMutation((prev) =>
+        onSave={async (hs) => {
+          const ok = await commitMapMutation((prev) =>
             applyUpsertMapHotspot(prev, activeScene.id, hs),
           );
+          if (!ok) {
+            showErrorNotice(`Impossibile salvare il punto "${hs.label}".`);
+            return false;
+          }
           showNotice(`Punto "${hs.label}" salvato.`);
+          return true;
         }}
-        onDelete={(hsId) => {
-          commitMapMutation((prev) =>
+        onDelete={async (hsId) => {
+          const ok = await commitMapMutation((prev) =>
             applyRemoveMapHotspot(prev, activeScene.id, hsId),
           );
+          if (!ok) {
+            showErrorNotice('Impossibile rimuovere il punto interattivo.');
+            return false;
+          }
           showNotice('Punto interattivo rimosso.');
+          return true;
         }}
       />
 

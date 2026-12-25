@@ -5,11 +5,15 @@ import {
   applyMapPing,
   applyMasterUpdatePlayerTrainerInRoomDoc,
   applyMoveMapToken,
+  applyPatchMapScene,
+  applyPatchMapToken,
   applyRemoveMapHotspot,
   applyRemoveMapScene,
   applyRemoveMapToken,
   applySetActiveMap,
   applySetFogCells,
+  applySetFogEnabled,
+  applyToggleFogCell,
   applyToggleTerrainCell,
   applyUpsertMapHotspot,
   applyUpsertMapScene,
@@ -844,5 +848,230 @@ describe('roomHelpers/map', () => {
     expect(safePing.ping?.x).toBe(30);
     expect(safePing.round).toBe(prev.round);
     expect(safePing.maps).toBe(prev.maps);
+  });
+
+  it('patches scene metadata concurrently via applyPatchMapScene without overwriting fresh tokens, terrain, fog, or hotspots', () => {
+    const mapId = 'map_bosco_smeraldo';
+    let state = createDefaultRoomMapState(100);
+    const token: MapToken = {
+      id: 'tok_runner',
+      kind: 'pokemon',
+      name: 'Jolteon',
+      affiliation: 'ally',
+      ownerPlayerId: 'player-1',
+      x: 10,
+      y: 10,
+      size: 1,
+      currentHp: 6,
+      maxHp: 6,
+      movementCells: 4,
+      initiative: 14,
+      statuses: [],
+    };
+    state = applyUpsertMapToken(state, mapId, token, 101);
+
+    // Concurrent edits land while Master has MapEditorModal open
+    state = applyMoveMapToken(state, mapId, 'tok_runner', 72, 64, {
+      snapOverride: false,
+      now: 110,
+    });
+    state = applyToggleTerrainCell(state, mapId, 2, 3, 'water', 111);
+    state = applyToggleFogCell(state, mapId, 1, 1, 'cover', 112);
+    state = applyUpsertMapHotspot(
+      state,
+      mapId,
+      {
+        id: 'hs_concurrent',
+        label: 'Altare Nascosto',
+        kind: 'info',
+        x: 40,
+        y: 40,
+      },
+      113,
+    );
+
+    // Master saves scene metadata patch (including grid size clamping)
+    state = applyPatchMapScene(
+      state,
+      mapId,
+      {
+        name: 'Bosco Smeraldo (Notte)',
+        showGrid: false,
+        snapToGrid: false,
+        gridCols: 99,
+        gridRows: 2,
+        metersPerCell: 2,
+      },
+      200,
+    );
+
+    const updated = state.maps.find((m) => m.id === mapId)!;
+    expect(updated.name).toBe('Bosco Smeraldo (Notte)');
+    expect(updated.showGrid).toBe(false);
+    expect(updated.snapToGrid).toBe(false);
+    expect(updated.gridCols).toBe(32);
+    expect(updated.gridRows).toBe(4);
+    expect(updated.metersPerCell).toBe(2);
+    // Concurrent collections remain intact
+    expect(updated.tokens.find((t) => t.id === 'tok_runner')).toMatchObject({
+      x: 72,
+      y: 64,
+    });
+    expect(updated.terrain['2_3']).toBe('water');
+    expect(updated.fogEnabled).toBe(true);
+    expect(updated.fogCells).toEqual(['1_1']);
+    expect(updated.hotspots.some((h) => h.id === 'hs_concurrent')).toBe(true);
+
+    // Functional updater toggles showGrid against fresh prev
+    state = applyPatchMapScene(
+      state,
+      mapId,
+      (scene) => ({ showGrid: !scene.showGrid }),
+      205,
+    );
+    expect(state.maps.find((m) => m.id === mapId)!.showGrid).toBe(true);
+
+    // Unknown mapId is a no-op
+    expect(applyPatchMapScene(state, 'map_missing', { name: 'Nope' }, 210)).toBe(
+      state,
+    );
+  });
+
+  it('patches token fields concurrently via applyPatchMapToken, preserves fresh moves, and clamps coordinates and HP', () => {
+    const mapId = 'map_bosco_smeraldo';
+    let state = createDefaultRoomMapState(100);
+    const token: MapToken = {
+      id: 'tok_dual',
+      kind: 'pokemon',
+      name: 'Lucario',
+      affiliation: 'ally',
+      ownerPlayerId: 'player-1',
+      x: 20,
+      y: 25,
+      size: 1,
+      currentHp: 6,
+      maxHp: 6,
+      currentWill: 4,
+      maxWill: 4,
+      movementCells: 4,
+      initiative: 11,
+      statuses: [],
+    };
+    state = applyUpsertMapToken(state, mapId, token, 101);
+
+    // Player moves token to (82, 48)
+    state = applyMoveMapToken(state, mapId, 'tok_dual', 82, 48, {
+      snapOverride: false,
+      now: 110,
+    });
+
+    // Master concurrently patches HP, Will, statuses, initiative, aura, and visibility
+    state = applyPatchMapToken(
+      state,
+      mapId,
+      'tok_dual',
+      { currentHp: 4, currentWill: 2, initiative: 16 },
+      120,
+    );
+    state = applyPatchMapToken(
+      state,
+      mapId,
+      'tok_dual',
+      (prevToken) => ({
+        statuses: [...prevToken.statuses, 'PAR'],
+        auraRadiusCells: 2,
+        auraColor: '#267D73',
+        hiddenFromPlayers: !prevToken.hiddenFromPlayers,
+      }),
+      125,
+    );
+
+    const patched = state.maps
+      .find((m) => m.id === mapId)!
+      .tokens.find((t) => t.id === 'tok_dual')!;
+    expect(patched.x).toBe(82);
+    expect(patched.y).toBe(48);
+    expect(patched.currentHp).toBe(4);
+    expect(patched.currentWill).toBe(2);
+    expect(patched.initiative).toBe(16);
+    expect(patched.statuses).toEqual(['PAR']);
+    expect(patched.auraRadiusCells).toBe(2);
+    expect(patched.auraColor).toBe('#267D73');
+    expect(patched.hiddenFromPlayers).toBe(true);
+
+    // Clamping x, y, currentHp, and maxHp against latest token
+    state = applyPatchMapToken(
+      state,
+      mapId,
+      'tok_dual',
+      { x: 150, y: -20, currentHp: 99 },
+      130,
+    );
+    const clampedHigh = state.maps
+      .find((m) => m.id === mapId)!
+      .tokens.find((t) => t.id === 'tok_dual')!;
+    expect(clampedHigh.x).toBe(100);
+    expect(clampedHigh.y).toBe(0);
+    expect(clampedHigh.currentHp).toBe(6);
+
+    state = applyPatchMapToken(
+      state,
+      mapId,
+      'tok_dual',
+      { maxHp: 3 },
+      135,
+    );
+    const clampedMax = state.maps
+      .find((m) => m.id === mapId)!
+      .tokens.find((t) => t.id === 'tok_dual')!;
+    expect(clampedMax.maxHp).toBe(3);
+    expect(clampedMax.currentHp).toBe(3);
+
+    // Unknown mapId or tokenId returns state unchanged
+    expect(
+      applyPatchMapToken(state, mapId, 'tok_missing', { currentHp: 1 }, 140),
+    ).toBe(state);
+    expect(
+      applyPatchMapToken(state, 'map_missing', 'tok_dual', { currentHp: 1 }, 140),
+    ).toBe(state);
+  });
+
+  it('toggles single fog cells via applyToggleFogCell and fog visibility via applySetFogEnabled without dropping fogCells', () => {
+    const mapId = 'map_bosco_smeraldo';
+    let state = createDefaultRoomMapState(100);
+
+    // Rapid sequential brush strokes accumulate cells and enable fog
+    state = applyToggleFogCell(state, mapId, 0, 0, 'cover', 101);
+    state = applyToggleFogCell(state, mapId, 0, 1, 'cover', 102);
+    state = applyToggleFogCell(state, mapId, 1, 1, 'cover', 103);
+    // Duplicate cover does not duplicate entries
+    state = applyToggleFogCell(state, mapId, 0, 1, 'cover', 104);
+
+    let scene = state.maps.find((m) => m.id === mapId)!;
+    expect(scene.fogEnabled).toBe(true);
+    expect(scene.fogCells).toEqual(['0_0', '0_1', '1_1']);
+
+    // Reveal removes only the target cell while keeping fogEnabled true
+    state = applyToggleFogCell(state, mapId, 0, 1, 'reveal', 105);
+    scene = state.maps.find((m) => m.id === mapId)!;
+    expect(scene.fogEnabled).toBe(true);
+    expect(scene.fogCells).toEqual(['0_0', '1_1']);
+
+    // Toggling fogEnabled off and back on preserves existing fogCells
+    state = applySetFogEnabled(state, mapId, false, 110);
+    scene = state.maps.find((m) => m.id === mapId)!;
+    expect(scene.fogEnabled).toBe(false);
+    expect(scene.fogCells).toEqual(['0_0', '1_1']);
+
+    state = applySetFogEnabled(state, mapId, true, 115);
+    scene = state.maps.find((m) => m.id === mapId)!;
+    expect(scene.fogEnabled).toBe(true);
+    expect(scene.fogCells).toEqual(['0_0', '1_1']);
+
+    // Unknown mapId is a no-op
+    expect(applyToggleFogCell(state, 'map_missing', 0, 0, 'cover', 120)).toBe(
+      state,
+    );
+    expect(applySetFogEnabled(state, 'map_missing', false, 121)).toBe(state);
   });
 });

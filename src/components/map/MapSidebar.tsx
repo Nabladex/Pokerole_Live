@@ -18,6 +18,7 @@ import {
   getVisibleSortedInitiativeTokens,
   isMapTokenVisibleToViewer,
   shouldMaskMapTokenDetails,
+  type MapTokenPatch,
 } from '../../services/roomHelpers';
 import { compressAvatarImageFile } from '../../utils/mapImage';
 import type {
@@ -63,13 +64,19 @@ interface MapSidebarProps {
   wildRoster: readonly PokemonInstance[];
   npcRoster: readonly NpcTrainer[];
   onSelectToken: (tokenId: string) => void;
-  onUpdateToken: (token: MapToken) => void;
+  onPatchToken: (
+    tokenId: string,
+    patch: MapTokenPatch | ((token: MapToken) => MapTokenPatch),
+  ) => void;
   onDuplicateToken: (token: MapToken) => void;
   onAdjustTokenHp: (token: MapToken, delta: number) => void;
   onAdjustTokenWill: (token: MapToken, delta: number) => void;
   onToggleTokenStatus: (token: MapToken, statusCode: string) => void;
   onClearTokenStatuses: (token: MapToken) => void;
-  onUploadTokenAvatar: (token: MapToken, dataUrl: string) => string | null | void;
+  onUploadTokenAvatar: (
+    token: MapToken,
+    dataUrl: string,
+  ) => Promise<string | null | void> | string | null | void;
   onLinkTokenToSheet: (token: MapToken, linkValue: string) => void;
   onOpenLinkedSheet: (resolved: ResolvedTokenView) => void;
   onDeleteToken: (tokenId: string) => void;
@@ -113,7 +120,7 @@ export function MapSidebar({
   wildRoster,
   npcRoster,
   onSelectToken,
-  onUpdateToken,
+  onPatchToken,
   onDuplicateToken,
   onAdjustTokenHp,
   onAdjustTokenWill,
@@ -255,7 +262,7 @@ export function MapSidebar({
                         setAvatarError(null);
                         try {
                           const res = await compressAvatarImageFile(file);
-                          const errMsg = onUploadTokenAvatar(
+                          const errMsg = await onUploadTokenAvatar(
                             selectedToken,
                             res.dataUrl,
                           );
@@ -560,8 +567,7 @@ export function MapSidebar({
                     type="number"
                     value={selectedToken.initiative}
                     onChange={(e) =>
-                      onUpdateToken({
-                        ...selectedToken,
+                      onPatchToken(selectedToken.id, {
                         initiative: Number(e.target.value) || 0,
                       })
                     }
@@ -639,7 +645,7 @@ export function MapSidebar({
                       <button
                         key={sz}
                         type="button"
-                        onClick={() => onUpdateToken({ ...selectedToken, size: sz })}
+                        onClick={() => onPatchToken(selectedToken.id, { size: sz })}
                         className={`rounded px-1.5 py-0.5 text-[10px] font-bold ${
                           Math.abs((selectedToken.size || 1) - sz) < 0.1
                             ? 'bg-[#3C3C3B] text-white'
@@ -661,14 +667,13 @@ export function MapSidebar({
                         key={rad}
                         type="button"
                         onClick={() =>
-                          onUpdateToken({
-                            ...selectedToken,
+                          onPatchToken(selectedToken.id, (prevToken) => ({
                             auraRadiusCells: rad > 0 ? rad : undefined,
                             auraColor:
                               rad > 0
-                                ? (selectedToken.auraColor || AURA_COLORS[0])
+                                ? (prevToken.auraColor || AURA_COLORS[0])
                                 : undefined,
-                          })
+                          }))
                         }
                         className={`rounded px-1.5 py-0.5 text-[10px] font-bold ${
                           (selectedToken.auraRadiusCells ?? 0) === rad
@@ -689,7 +694,7 @@ export function MapSidebar({
                         type="button"
                         aria-label={`Colore aura ${c}`}
                         onClick={() =>
-                          onUpdateToken({ ...selectedToken, auraColor: c })
+                          onPatchToken(selectedToken.id, { auraColor: c })
                         }
                         className={`h-4 w-4 rounded-full border border-white shadow ${
                           (selectedToken.auraColor || AURA_COLORS[0]) === c
@@ -711,10 +716,9 @@ export function MapSidebar({
                   <button
                     type="button"
                     onClick={() =>
-                      onUpdateToken({
-                        ...selectedToken,
-                        hiddenFromPlayers: !selectedToken.hiddenFromPlayers,
-                      })
+                      onPatchToken(selectedToken.id, (prevToken) => ({
+                        hiddenFromPlayers: !prevToken.hiddenFromPlayers,
+                      }))
                     }
                     className="inline-flex min-h-8 flex-1 items-center justify-center gap-1 rounded-lg border border-[var(--pr-border-strong)] bg-[var(--pr-surface-alt)] px-2 text-[11px] font-bold text-[var(--pr-text)] hover:bg-[var(--pr-surface-hover)]"
                   >
