@@ -472,6 +472,7 @@ export function applyRemotePlayerSnapshotToGameStore(
           normalizeTrainer({
             ...localState.trainer,
             ...normalizedRemoteSheet,
+            avatarUrl: normalizedRemoteSheet.avatarUrl,
             ...(normalizedRemoteSheet.skills !== undefined
               ? {
                   skills: {
@@ -495,6 +496,48 @@ export function applyRemotePlayerSnapshotToGameStore(
         )
       : undefined;
 
+    const nextTrainer = {
+      ...localState.trainer,
+      ...(nextTrainerSheetFields ?? {}),
+      ...(applyPcBox ? { pcBox: remotePcBox } : {}),
+      ...(shouldApply('trainerName') && remoteSelf.trainerName !== undefined
+        ? { name: remoteSelf.trainerName }
+        : {}),
+      ...(shouldApply('trainerRank') && remoteSelf.trainerRank !== undefined
+        ? { rank: remoteSelf.trainerRank }
+        : {}),
+      ...(shouldApply('money') && remoteSelf.money !== undefined
+        ? { money: remoteSelf.money }
+        : {}),
+      ...(shouldApply('inventory') && remoteSelf.inventory !== undefined
+        ? { inventory: remoteSelf.inventory }
+        : {}),
+      ...(shouldApply('megaCharges') && remoteSelf.megaCharges !== undefined
+        ? { megaCharges: remoteSelf.megaCharges }
+        : {}),
+      ...(shouldApply('pokedex') && remoteSelf.pokedex !== undefined
+        ? { pokedex: normalizePokedexTracker(remoteSelf.pokedex) }
+        : {}),
+      ...(shouldApply('eggs') && remoteSelf.eggs !== undefined
+        ? { eggs: remoteSelf.eggs }
+        : {}),
+      ...(shouldApply('ribbons') && remoteSelf.ribbons !== undefined
+        ? { ribbons: remoteSelf.ribbons }
+        : {}),
+      ...(shouldApply('badges') && remoteSelf.badges !== undefined
+        ? { badges: remoteSelf.badges }
+        : {}),
+      ...(shouldApply('badgeList') && remoteSelf.badgeList !== undefined
+        ? { badgeList: remoteSelf.badgeList }
+        : {}),
+    };
+    if (
+      nextTrainerSheetFields !== undefined &&
+      nextTrainerSheetFields.avatarUrl === undefined
+    ) {
+      delete nextTrainer.avatarUrl;
+    }
+
     useGameStore.setState({
       ...(applyTeam
         ? {
@@ -505,41 +548,7 @@ export function applyRemotePlayerSnapshotToGameStore(
           }
         : {}),
       ...(applyPcBox ? { box: remotePcBox } : {}),
-      trainer: {
-        ...localState.trainer,
-        ...(nextTrainerSheetFields ?? {}),
-        ...(applyPcBox ? { pcBox: remotePcBox } : {}),
-        ...(shouldApply('trainerName') && remoteSelf.trainerName !== undefined
-          ? { name: remoteSelf.trainerName }
-          : {}),
-        ...(shouldApply('trainerRank') && remoteSelf.trainerRank !== undefined
-          ? { rank: remoteSelf.trainerRank }
-          : {}),
-        ...(shouldApply('money') && remoteSelf.money !== undefined
-          ? { money: remoteSelf.money }
-          : {}),
-        ...(shouldApply('inventory') && remoteSelf.inventory !== undefined
-          ? { inventory: remoteSelf.inventory }
-          : {}),
-        ...(shouldApply('megaCharges') && remoteSelf.megaCharges !== undefined
-          ? { megaCharges: remoteSelf.megaCharges }
-          : {}),
-        ...(shouldApply('pokedex') && remoteSelf.pokedex !== undefined
-          ? { pokedex: normalizePokedexTracker(remoteSelf.pokedex) }
-          : {}),
-        ...(shouldApply('eggs') && remoteSelf.eggs !== undefined
-          ? { eggs: remoteSelf.eggs }
-          : {}),
-        ...(shouldApply('ribbons') && remoteSelf.ribbons !== undefined
-          ? { ribbons: remoteSelf.ribbons }
-          : {}),
-        ...(shouldApply('badges') && remoteSelf.badges !== undefined
-          ? { badges: remoteSelf.badges }
-          : {}),
-        ...(shouldApply('badgeList') && remoteSelf.badgeList !== undefined
-          ? { badgeList: remoteSelf.badgeList }
-          : {}),
-      },
+      trainer: nextTrainer,
     });
   } finally {
     suppressLocalSync = false;

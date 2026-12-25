@@ -1719,5 +1719,140 @@ describe('useRoomStore hydration gate on offline reload', () => {
     expect(writtenScene.fogEnabled).toBe(true);
     expect(writtenScene.tokens.find((t) => t.id === 'tok_p1')?.x).toBe(40);
   });
+
+  it('clears local trainer.avatarUrl when a remote snapshot omits it and does not re-upload it on later local sheet edits', async () => {
+    const doc = makeRoomDoc('AVAT-2001', 'player-1');
+    doc.players['player-1'] = {
+      ...doc.players['player-1'],
+      trainerSheet: {
+        concept: 'Esploratore',
+        avatarUrl: 'https://example.com/old-avatar.png',
+      },
+    };
+    firestoreMocks.runTransaction.mockImplementationOnce(
+      async (_db: unknown, cb: (tx: unknown) => Promise<unknown>) =>
+        cb({
+          get: async () => ({ exists: () => true, data: () => doc }),
+          update: vi.fn(),
+          set: vi.fn(),
+        }),
+    );
+    useRoomStore.setState({ playerId: 'player-1', isOnline: true });
+    const ok = await useRoomStore.getState().joinRoom('AVAT-2001', 'Ash');
+    expect(ok).toBe(true);
+    expect(snapshotHandlers).toHaveLength(1);
+
+    // Hydrate initial snapshot with avatarUrl
+    snapshotHandlers[0].onNext({
+      exists: () => true,
+      data: () => doc,
+      metadata: { fromCache: false, hasPendingWrites: false },
+    });
+    expect(useGameStore.getState().trainer.avatarUrl).toBe(
+      'https://example.com/old-avatar.png',
+    );
+
+    // Master removes avatar -> remote snapshot omits trainerSheet.avatarUrl
+    const masterClearedDoc = {
+      ...doc,
+      players: {
+        ...doc.players,
+        'player-1': {
+          ...doc.players['player-1'],
+          trainerSheet: {
+            concept: 'Esploratore',
+          },
+          lastPatchId: 'patch-master-clear-avatar',
+        },
+      },
+    };
+    snapshotHandlers[0].onNext({
+      exists: () => true,
+      data: () => masterClearedDoc,
+      metadata: { fromCache: false, hasPendingWrites: false },
+    });
+
+    const clearedTrainer = useGameStore.getState().trainer;
+    expect(clearedTrainer.avatarUrl).toBeUndefined();
+    expect(Object.prototype.hasOwnProperty.call(clearedTrainer, 'avatarUrl')).toBe(
+      false,
+    );
+
+    // Subsequent local trainerSheet edit must not re-upload the cleared avatarUrl
+    firestoreMocks.updateDoc.mockClear();
+    useGameStore.getState().updateTrainer({ concept: 'Esploratore Veterano' });
+    await vi.advanceTimersByTimeAsync(1000);
+    await Promise.resolve();
+
+    expect(firestoreMocks.updateDoc).toHaveBeenCalledTimes(1);
+    const writtenFields = firestoreMocks.updateDoc.mock.calls[0][1] as Record<
+      string,
+      unknown
+    >;
+    const writtenSheet = writtenFields['players.player-1.trainerSheet'] as
+      | Record<string, unknown>
+      | undefined;
+    expect(writtenSheet).toBeDefined();
+    expect(writtenSheet?.concept).toBe('Esploratore Veterano');
+    expect(writtenSheet?.avatarUrl).toBeUndefined();
+    expect(
+      Object.prototype.hasOwnProperty.call(writtenSheet ?? {}, 'avatarUrl'),
+    ).toBe(false);
+  });
+
+  it('preserves a dirty local avatarUrl when a remote snapshot omits avatarUrl while trainerSheet is skipped', async () => {
+    const doc = makeRoomDoc('AVAT-2002', 'player-1');
+    firestoreMocks.runTransaction.mockImplementationOnce(
+      async (_db: unknown, cb: (tx: unknown) => Promise<unknown>) =>
+        cb({
+          get: async () => ({ exists: () => true, data: () => doc }),
+          update: vi.fn(),
+          set: vi.fn(),
+        }),
+    );
+    useRoomStore.setState({ playerId: 'player-1', isOnline: true });
+    const ok = await useRoomStore.getState().joinRoom('AVAT-2002', 'Ash');
+    expect(ok).toBe(true);
+    expect(snapshotHandlers).toHaveLength(1);
+
+    // Hydrate initial snapshot without avatarUrl
+    snapshotHandlers[0].onNext({
+      exists: () => true,
+      data: () => doc,
+      metadata: { fromCache: false, hasPendingWrites: false },
+    });
+
+    // Simulate local trainerSheet avatar edit before debounce flush (marks trainerSheet dirty)
+    useGameStore.getState().updateTrainer({
+      avatarUrl: 'https://example.com/local-dirty-avatar.png',
+    });
+
+    // Remote snapshot arrives from Master omitting avatarUrl while trainerSheet is dirty locally
+    const remoteDocWithoutAvatar = {
+      ...doc,
+      players: {
+        ...doc.players,
+        'player-1': {
+          ...doc.players['player-1'],
+          trainerName: 'Ash Aggiornato',
+          trainerSheet: {
+            concept: 'Remote Concept',
+          },
+          lastPatchId: 'patch-remote-no-avatar',
+        },
+      },
+    };
+    snapshotHandlers[0].onNext({
+      exists: () => true,
+      data: () => remoteDocWithoutAvatar,
+      metadata: { fromCache: false, hasPendingWrites: false },
+    });
+
+    // trainerName applied, but dirty local avatarUrl preserved
+    expect(useGameStore.getState().trainer.name).toBe('Ash Aggiornato');
+    expect(useGameStore.getState().trainer.avatarUrl).toBe(
+      'https://example.com/local-dirty-avatar.png',
+    );
+  });
 });
 
