@@ -1486,9 +1486,35 @@ export function normalizeLiveBattleState(
     typeof raw.hitResolved === 'boolean'
       ? raw.hitResolved
       : damageApplied && effectsApplied;
+  let captureResult = raw.captureResult ?? null;
+  if (isPlainObject(captureResult)) {
+    const rawCapture = captureResult as unknown as Record<string, unknown>;
+    const normalizedCapture = {
+      ...captureResult,
+    };
+    if (
+      typeof rawCapture.capturedWildInstanceId === 'string' &&
+      rawCapture.capturedWildInstanceId.trim().length > 0
+    ) {
+      normalizedCapture.capturedWildInstanceId =
+        rawCapture.capturedWildInstanceId;
+    } else {
+      delete normalizedCapture.capturedWildInstanceId;
+    }
+    if (
+      typeof rawCapture.capturedWildRefId === 'string' &&
+      rawCapture.capturedWildRefId.trim().length > 0
+    ) {
+      normalizedCapture.capturedWildRefId = rawCapture.capturedWildRefId;
+    } else {
+      delete normalizedCapture.capturedWildRefId;
+    }
+    captureResult = normalizedCapture;
+  }
   return {
     ...base,
     ...raw,
+    captureResult,
     damageApplied,
     effectsApplied,
     hitResolved,

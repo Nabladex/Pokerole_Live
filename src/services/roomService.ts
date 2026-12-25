@@ -64,6 +64,7 @@ import {
   applyBattleFormationInRoomDoc,
   applyCampaignJournalInRoomDoc,
   applyCaughtPokemonInRoomDoc,
+  applyClaimCapturedWildInRoomDoc,
   applyClearPendingReactionBatchInRoomDoc,
   applyCloseExtendedCheckInRoomDoc,
   applyCombatHitResolutionInRoomDoc,
@@ -135,6 +136,7 @@ import {
   type ApplyEntryAbilityOptions,
   type BattleFormationPayload,
   type CaughtPokemonDestination,
+  type ClaimCapturedWildOptions,
   type CombatHitResolutionPayload,
   type CompleteBattleWithRewardsPayload,
   type DeployNpcReplacementPayload,
@@ -1454,6 +1456,53 @@ export async function addRoomCaughtPokemonTransaction(
       }),
     );
     return { ok: true, destination: res.destination };
+  });
+}
+
+export async function claimRoomCapturedWildTransaction(
+  roomCode: string,
+  playerId: string,
+  options: ClaimCapturedWildOptions = {},
+): Promise<{
+  ok: boolean;
+  destination?: CaughtPokemonDestination;
+  claimedPokemon?: PokemonInstance;
+  removedWildInstanceId?: string | null;
+  removedWildRefId?: string | null;
+  reason?: string;
+}> {
+  const ref = getRoomDocRef(normalizeRoomCode(roomCode));
+  return runTransaction(db, async (tx) => {
+    const snap = await tx.get(ref);
+    if (!snap.exists()) {
+      return { ok: false, reason: 'Stanza non trovata.' };
+    }
+    const roomDoc = normalizeRoomDocument(snap.data() as RoomDocument);
+    const now = Date.now();
+    const res = applyClaimCapturedWildInRoomDoc(
+      roomDoc,
+      playerId,
+      options,
+      generatePatchId(),
+      now,
+    );
+    if (!res.ok || !res.firestoreFields) {
+      return { ok: false, reason: res.reason };
+    }
+    tx.update(
+      ref,
+      stripUndefined({
+        ...res.firestoreFields,
+        updatedAt: now,
+      }),
+    );
+    return {
+      ok: true,
+      destination: res.destination,
+      claimedPokemon: res.claimedPokemon,
+      removedWildInstanceId: res.removedWildInstanceId,
+      removedWildRefId: res.removedWildRefId,
+    };
   });
 }
 

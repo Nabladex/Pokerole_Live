@@ -1257,21 +1257,20 @@ export function BattlefieldDialogueBox({
                 )}
               </>
             ))}
-            {p.captureResult?.caughtPokemon && (
-              <button
-                type="button"
-                disabled={isAddingCaught || Boolean(p.addedCaughtMsg)}
-                onClick={() => void handleAddCaughtClick()}
-                className="inline-flex min-h-10 items-center gap-1.5 rounded-lg bg-[var(--pr-accent-emerald)] px-3 text-xs font-extrabold text-[var(--pr-on-emerald)] transition-opacity hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-45"
-              >
-                <PokeballIcon size={14} className="shrink-0" />
-                {p.addedCaughtMsg
-                  ? 'Aggiunto alla squadra'
-                  : isAddingCaught
+            {p.captureResult?.outcome === 'caught' &&
+              p.captureResult.caughtPokemon && (
+                <button
+                  type="button"
+                  disabled={isAddingCaught}
+                  onClick={() => void handleAddCaughtClick()}
+                  className="inline-flex min-h-10 items-center gap-1.5 rounded-lg bg-[var(--pr-accent-emerald)] px-3 text-xs font-extrabold text-[var(--pr-on-emerald)] transition-opacity hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-45"
+                >
+                  <PokeballIcon size={14} className="shrink-0" />
+                  {isAddingCaught
                     ? 'Aggiunta in corso...'
                     : 'Aggiungi alla squadra'}
-              </button>
-            )}
+                </button>
+              )}
             <button
               type="button"
               onClick={() => {

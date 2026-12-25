@@ -14,7 +14,11 @@ import {
   type EvaluateWildEscapeResult,
 } from '../../engine';
 import type { resolveBattleSides } from '../../engine/multiBattle';
-import type { RoomLiveBattleState } from '../../services/roomHelpers';
+import type {
+  ClaimCapturedWildOptions,
+  RoomLiveBattleState,
+} from '../../services/roomHelpers';
+import { useRoomStore } from '../../store/useRoomStore';
 import type {
   ArenaState,
   BattlefieldState,
@@ -76,6 +80,16 @@ export interface UseArenaCaptureAndEscapeParams {
     reason?: string;
     destination?: 'added_to_team' | 'sent_to_pc';
   }>;
+  claimRoomCapturedWild?: (
+    options?: ClaimCapturedWildOptions & { targetPlayerId?: string },
+  ) => Promise<{
+    ok: boolean;
+    reason?: string;
+    destination?: 'added_to_team' | 'sent_to_pc';
+    claimedPokemon?: PokemonInstance;
+    removedWildInstanceId?: string | null;
+    removedWildRefId?: string | null;
+  }>;
   removeRoomWild: (instanceId: string) => Promise<unknown> | void;
   addCaughtOrObtainedPokemon: (caught: PokemonInstance) => {
     destination: 'added_to_team' | 'sent_to_pc';
@@ -88,6 +102,99 @@ export interface UseArenaCaptureAndEscapeParams {
   syncTurnTrackerUpdate: (params: SyncTurnTrackerUpdateParams) => void;
   patchLiveBattle: (patch: Partial<RoomLiveBattleState>) => void;
   logCombatEvent: (kind: CombatLogEntry['kind'], text: string) => void;
+}
+
+export interface ExecuteLocalCaptureClaimParams {
+  captureResult: CaptureAttemptResult;
+  defender: PokemonInstance | null;
+  defenderRefId: string | null;
+  activeBattlefield: BattlefieldState;
+  activeTurnTracker: TurnTrackerState;
+  addCaughtOrObtainedPokemon: (caught: PokemonInstance) => {
+    destination: 'added_to_team' | 'sent_to_pc';
+  };
+  removeWildPokemon: (instanceId: string) => void;
+  updateArenaBattlefield: (patch: Partial<BattlefieldState>) => void;
+  syncTurnTrackerUpdate: (params: SyncTurnTrackerUpdateParams) => void;
+  patchLiveBattle: (patch: Partial<RoomLiveBattleState>) => void;
+}
+
+export function executeLocalCaptureClaim(
+  params: ExecuteLocalCaptureClaimParams,
+): { destination: 'added_to_team' | 'sent_to_pc'; removedWildInstanceId: string | null } | null {
+  const caught = params.captureResult.caughtPokemon;
+  if (!caught) return null;
+
+  const hasBoundWildId = Boolean(
+    params.captureResult.capturedWildInstanceId ||
+      params.captureResult.capturedWildRefId,
+  );
+  const fallbackWildInstanceId =
+    !hasBoundWildId && params.defender?.isWild
+      ? params.defender.instanceId
+      : null;
+  const fallbackWildRefId =
+    !hasBoundWildId && params.defender?.isWild ? params.defenderRefId : null;
+
+  const res = params.addCaughtOrObtainedPokemon(caught);
+
+  const targetWildInstanceId =
+    params.captureResult.capturedWildInstanceId ??
+    (params.captureResult.capturedWildRefId?.startsWith('wild:')
+      ? params.captureResult.capturedWildRefId.slice('wild:'.length)
+      : null) ??
+    fallbackWildInstanceId;
+  const targetWildRefId =
+    params.captureResult.capturedWildRefId ??
+    fallbackWildRefId ??
+    targetWildInstanceId;
+
+  if (targetWildInstanceId) {
+    params.removeWildPokemon(targetWildInstanceId);
+  }
+
+  const matchesTargetWild = (id: string): boolean =>
+    Boolean(
+      (targetWildRefId && id === targetWildRefId) ||
+        (targetWildInstanceId &&
+          (id === targetWildInstanceId ||
+            id === `wild:${targetWildInstanceId}`)),
+    );
+
+  if (targetWildRefId || targetWildInstanceId) {
+    const nextFoes = (params.activeBattlefield.foeSideIds ?? []).filter(
+      (id) => !matchesTargetWild(id),
+    );
+    if (nextFoes.length !== (params.activeBattlefield.foeSideIds?.length ?? 0)) {
+      params.updateArenaBattlefield({ foeSideIds: nextFoes });
+    }
+    if (
+      params.activeTurnTracker.active &&
+      params.activeTurnTracker.entries.some((e) => matchesTargetWild(e.refId))
+    ) {
+      let nextTracker = params.activeTurnTracker;
+      if (targetWildRefId) {
+        nextTracker = removeCombatantFromTracker(nextTracker, targetWildRefId);
+      }
+      if (targetWildInstanceId) {
+        nextTracker = removeCombatantFromTracker(
+          nextTracker,
+          targetWildInstanceId,
+        );
+        nextTracker = removeCombatantFromTracker(
+          nextTracker,
+          `wild:${targetWildInstanceId}`,
+        );
+      }
+      params.syncTurnTrackerUpdate({ tracker: nextTracker });
+    }
+  }
+
+  params.patchLiveBattle({ captureResult: null });
+  return {
+    destination: res.destination,
+    removedWildInstanceId: targetWildInstanceId,
+  };
 }
 
 export function useArenaCaptureAndEscape(
@@ -121,11 +228,9 @@ export function useArenaCaptureAndEscape(
     incrementCombatantActions,
     recordRoomBallFetch,
     recordLocalBallFetch,
-    addRoomCaughtPokemon,
-    removeRoomWild,
+    claimRoomCapturedWild,
     addCaughtOrObtainedPokemon,
     removeWildPokemon,
-    updateRoomBattlefield,
     updateArenaBattlefield,
     syncTurnTrackerUpdate,
     patchLiveBattle,
@@ -299,7 +404,19 @@ export function useArenaCaptureAndEscape(
       incrementCombatantActions(targetRef, targetSide, 1);
     }
 
-    const res = workflow.captureResult;
+    const rawRes = workflow.captureResult;
+    const res: CaptureAttemptResult =
+      rawRes.caughtPokemon !== null
+        ? {
+            ...rawRes,
+            capturedWildInstanceId:
+              rawRes.capturedWildInstanceId ?? defender.instanceId,
+            capturedWildRefId:
+              defenderRefId ??
+              rawRes.capturedWildRefId ??
+              `wild:${defender.instanceId}`,
+          }
+        : rawRes;
     const ballFetchNote = workflow.ballFetchNote;
     if (res.caughtPokemon !== null) {
       setLastCapturedWildInfo({
@@ -329,15 +446,30 @@ export function useArenaCaptureAndEscape(
 
   const handleAddCaughtToTeam = async () => {
     if (addingCaughtRef.current) return;
-    if (!effectiveCaptureResult?.caughtPokemon || !defender) return;
+    if (!effectiveCaptureResult?.caughtPokemon) return;
     addingCaughtRef.current = true;
     setAddCaughtBusy(true);
     try {
       const caught = effectiveCaptureResult.caughtPokemon;
       let destination: 'added_to_team' | 'sent_to_pc' = 'added_to_team';
+      let claimedNickname = caught.nickname;
+
+      const hasBoundWildId = Boolean(
+        effectiveCaptureResult.capturedWildInstanceId ||
+          effectiveCaptureResult.capturedWildRefId,
+      );
+      const fallbackWildInstanceId =
+        !hasBoundWildId && defender?.isWild ? defender.instanceId : null;
+      const fallbackWildRefId =
+        !hasBoundWildId && defender?.isWild ? defenderRefId : null;
 
       if (isLive) {
-        const res = await addRoomCaughtPokemon(caught);
+        const claimAction =
+          claimRoomCapturedWild ?? useRoomStore.getState().claimRoomCapturedWild;
+        const res = await claimAction({
+          fallbackWildInstanceId,
+          fallbackWildRefId,
+        });
         if (!res.ok) {
           setAddedCaughtMsg(
             res.reason ?? 'Impossibile salvare il Pokémon catturato.',
@@ -345,45 +477,30 @@ export function useArenaCaptureAndEscape(
           return;
         }
         destination = res.destination ?? 'added_to_team';
-        if (defender.isWild) {
-          void removeRoomWild(defender.instanceId);
+        if (res.claimedPokemon?.nickname) {
+          claimedNickname = res.claimedPokemon.nickname;
         }
       } else {
-        const res = addCaughtOrObtainedPokemon(caught);
-        destination = res.destination;
-        if (defender.isWild) {
-          removeWildPokemon(defender.instanceId);
-        }
-      }
-
-      // Remove caught wild combatant from Turn Tracker and foeSideIds
-      if (defenderRefId) {
-        const nextFoes = (activeBattlefield.foeSideIds ?? []).filter(
-          (id) => id !== defenderRefId,
-        );
-        if (nextFoes.length !== (activeBattlefield.foeSideIds?.length ?? 0)) {
-          if (isLive) {
-            void updateRoomBattlefield({ foeSideIds: nextFoes });
-          } else {
-            updateArenaBattlefield({ foeSideIds: nextFoes });
-          }
-        }
-        if (
-          activeTurnTracker.active &&
-          activeTurnTracker.entries.some((e) => e.refId === defenderRefId)
-        ) {
-          const nextTracker = removeCombatantFromTracker(
-            activeTurnTracker,
-            defenderRefId,
-          );
-          syncTurnTrackerUpdate({ tracker: nextTracker });
-        }
+        const localRes = executeLocalCaptureClaim({
+          captureResult: effectiveCaptureResult,
+          defender,
+          defenderRefId,
+          activeBattlefield,
+          activeTurnTracker,
+          addCaughtOrObtainedPokemon,
+          removeWildPokemon,
+          updateArenaBattlefield,
+          syncTurnTrackerUpdate,
+          patchLiveBattle,
+        });
+        if (!localRes) return;
+        destination = localRes.destination;
       }
 
       const msg =
         destination === 'sent_to_pc'
-          ? `Squadra piena (6/6): ${caught.nickname} è stato inviato al Box PC!`
-          : `${caught.nickname} aggiunto alla tua squadra!`;
+          ? `Squadra piena (6/6): ${claimedNickname} è stato inviato al Box PC!`
+          : `${claimedNickname} aggiunto alla tua squadra!`;
       setAddedCaughtMsg(msg);
       logCombatEvent('capture', msg);
     } finally {
