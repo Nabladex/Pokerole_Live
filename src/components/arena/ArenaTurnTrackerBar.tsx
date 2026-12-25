@@ -157,7 +157,7 @@ export function ArenaTurnTrackerBar({ ctx }: { ctx: MasterUiCtx }) {
             </div>
 
             {/* Destra: UNA sola CTA contestuale + Strumenti turno */}
-            <div className="flex shrink-0 flex-wrap items-center gap-1.5">
+            <div className="flex min-w-0 max-w-full flex-wrap items-center gap-1.5 sm:shrink-0">
               {masterTurnBanner.phase === 'initiative_needed' && (
                 <button
                   type="button"
@@ -261,11 +261,11 @@ export function ArenaTurnTrackerBar({ ctx }: { ctx: MasterUiCtx }) {
                 </button>
               )}
 
-              <details className="relative">
+              <details className="relative max-w-full min-w-0">
                 <summary className="cursor-pointer list-none rounded-lg border border-[var(--pr-border-strong)] bg-[var(--pr-surface)] px-2.5 py-2 text-xs font-semibold text-[var(--pr-text)] hover:bg-[var(--pr-surface-hover)] [&::-webkit-details-marker]:hidden">
                   Strumenti turno ▾
                 </summary>
-                <div className="mt-1.5 flex flex-wrap items-center gap-1.5 rounded-xl border border-[var(--pr-border-strong)] bg-[var(--pr-surface)] p-2 shadow-md sm:absolute sm:right-0 sm:z-20 sm:min-w-[300px]">
+                <div className="mt-1.5 flex max-w-full min-w-0 flex-wrap items-center gap-1.5 rounded-xl border border-[var(--pr-border-strong)] bg-[var(--pr-surface)] p-2 shadow-md sm:absolute sm:right-0 sm:z-20 sm:min-w-[300px]">
                   {activeTurnTracker.active && (
                     <button
                       type="button"
@@ -389,12 +389,12 @@ export function ArenaTurnTrackerBar({ ctx }: { ctx: MasterUiCtx }) {
                       return null;
                     }
                     return (
-                      <div className="flex w-full items-center gap-1 pt-1">
+                      <div className="flex w-full min-w-0 flex-wrap items-center gap-1 pt-1">
                         <select
                           aria-label="Aggiungi combattente alla barra turni"
                           value={addCombatantRefId}
                           onChange={(e) => setAddCombatantRefId(e.target.value)}
-                          className="min-w-0 flex-1 rounded-lg border border-[var(--pr-border-strong)] bg-[var(--pr-surface-inset)] px-2 py-1 text-xs text-[var(--pr-text)]"
+                          className="min-w-0 max-w-full flex-1 rounded-lg border border-[var(--pr-border-strong)] bg-[var(--pr-surface-inset)] px-2 py-1 text-xs text-[var(--pr-text)]"
                         >
                           <option value="">+ Combattente…</option>
                           {availablePokemonOptions.length > 0 && (

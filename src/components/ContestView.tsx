@@ -1223,7 +1223,7 @@ export function ContestView({ data }: { data: GameData | null }) {
 
         {/* Participant Selection */}
         <div className="grid gap-5 lg:grid-cols-2">
-          <div className="space-y-4">
+          <div className="min-w-0 space-y-4">
             {/* Player / Local team pool */}
             <div className="pr-card p-4">
               <h3 className="font-display mb-3 flex items-center gap-2 text-sm font-bold text-[var(--pr-text)]">
@@ -1483,7 +1483,7 @@ export function ContestView({ data }: { data: GameData | null }) {
                   {CATEGORY_ORDER.map((cat) => {
                     const catInfo = getCategoryMeta(cat);
                     return (
-                      <label key={cat} className="block">
+                      <label key={cat} className="block min-w-0">
                         <span className="inline-flex max-w-full items-center gap-0.5 truncate text-[10px] text-[var(--pr-text-muted)]">
                           <span style={{ color: catInfo.color }}>
                             <ContestCategoryIcon category={cat} size={10} />
@@ -1524,7 +1524,7 @@ export function ContestView({ data }: { data: GameData | null }) {
                       </label>
                     );
                   })}
-                  <label className="block">
+                  <label className="block min-w-0">
                     <span className="inline-flex max-w-full items-center gap-0.5 truncate text-[10px] text-[var(--pr-text-muted)]">
                       <Sparkles className="h-2.5 w-2.5 shrink-0" aria-hidden="true" />
                       <span>Esibire</span>
@@ -1569,7 +1569,7 @@ export function ContestView({ data }: { data: GameData | null }) {
           </div>
 
           {/* Selected Participants & Launch */}
-          <div className="pr-card flex flex-col justify-between p-4">
+          <div className="pr-card flex min-w-0 flex-col justify-between p-4">
             <div>
               <div className="mb-3 flex items-center justify-between">
                 <h3 className="font-display flex items-center gap-2 text-sm font-bold text-[var(--pr-text)]">
@@ -1692,10 +1692,10 @@ export function ContestView({ data }: { data: GameData | null }) {
                 type="button"
                 disabled={busyAction || draftParticipants.length === 0}
                 onClick={handleStartContest}
-                className="pr-btn-primary w-full py-3 text-sm font-bold"
+                className="pr-btn-primary w-full min-w-0 flex-wrap py-3 text-center text-sm font-bold whitespace-normal"
               >
-                <Sparkles className="h-4 w-4" aria-hidden="true" />
-                Avvia Gara (Fase Introduzione)
+                <Sparkles className="h-4 w-4 shrink-0" aria-hidden="true" />
+                <span>Avvia Gara (Fase Introduzione)</span>
               </button>
             </div>
           </div>
