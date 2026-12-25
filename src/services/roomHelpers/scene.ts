@@ -223,7 +223,8 @@ function isSafePlayerKey(key: string): boolean {
   return (
     typeof key === 'string' &&
     key.trim().length > 0 &&
-    !DANGEROUS_PLAYER_KEYS.has(key)
+    !DANGEROUS_PLAYER_KEYS.has(key) &&
+    !key.includes('.')
   );
 }
 
@@ -402,6 +403,9 @@ export function mergeSnapshotIntoRoomDoc(
   for (const [pid, entry] of Object.entries(data.players ?? {})) {
     if (!isSafePlayerKey(pid) || !isPlainObject(entry)) continue;
     const normalizedEntry = stripPlayerAuthUid(normalizeRoomPlayerEntry(entry));
+    const safePlayerId = isSafePlayerKey(normalizedEntry.playerId)
+      ? normalizedEntry.playerId
+      : pid;
     const prevRemotePatchId = current.players?.[pid]?.lastPatchId;
     let freshPatchId = generatePatchId();
     if (
@@ -412,6 +416,7 @@ export function mergeSnapshotIntoRoomDoc(
     }
     mergedPlayers[pid] = {
       ...normalizedEntry,
+      playerId: safePlayerId,
       updatedAt: now,
       lastPatchId: freshPatchId,
     };

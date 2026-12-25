@@ -1061,9 +1061,22 @@ export function normalizeRoomPlayerTrainerSheet(
   return sheet;
 }
 
+const DANGEROUS_INVENTORY_KEYS = new Set(['__proto__', 'constructor', 'prototype']);
+
+function normalizePlayerInventory(raw: unknown): Record<string, number> | undefined {
+  if (!isPlainObject(raw)) return undefined;
+  const result: Record<string, number> = {};
+  for (const [itemId, qty] of Object.entries(raw)) {
+    if (DANGEROUS_INVENTORY_KEYS.has(itemId) || itemId.trim().length === 0) continue;
+    if (typeof qty === 'number' && Number.isFinite(qty)) {
+      result[itemId] = Math.max(0, Math.floor(qty));
+    }
+  }
+  return result;
+}
+
 export function normalizeRoomPlayerEntry(entry: Partial<RoomPlayerEntry>): RoomPlayerEntry {
   const safeEntry: Partial<RoomPlayerEntry> = isPlainObject(entry) ? entry : {};
-  const { trainerSheet: rawTrainerSheet, ...restSafeEntry } = safeEntry;
   const pokedex = normalizePokedexTracker(safeEntry.pokedex);
   const eggs = Array.isArray(safeEntry.eggs)
     ? safeEntry.eggs.filter((egg): egg is PokemonEgg => isPlainObject(egg))
@@ -1083,10 +1096,18 @@ export function normalizeRoomPlayerEntry(entry: Partial<RoomPlayerEntry>): RoomP
       : 0,
     badgeList.length,
   );
-  const trainerSheet = normalizeRoomPlayerTrainerSheet(rawTrainerSheet);
+  const money =
+    typeof safeEntry.money === 'number' && Number.isFinite(safeEntry.money)
+      ? Math.max(0, Math.floor(safeEntry.money))
+      : undefined;
+  const inventory = normalizePlayerInventory(safeEntry.inventory);
+  const megaCharges =
+    typeof safeEntry.megaCharges === 'number' && Number.isFinite(safeEntry.megaCharges)
+      ? Math.max(0, Math.floor(safeEntry.megaCharges))
+      : undefined;
+  const trainerSheet = normalizeRoomPlayerTrainerSheet(safeEntry.trainerSheet);
   const role: RoomRole = safeEntry.role === 'master' ? 'master' : 'player';
   return {
-    ...(restSafeEntry as RoomPlayerEntry),
     playerId: typeof safeEntry.playerId === 'string' ? safeEntry.playerId : '',
     ...(typeof safeEntry.authUid === 'string' && safeEntry.authUid.length > 0
       ? { authUid: safeEntry.authUid }
@@ -1103,6 +1124,9 @@ export function normalizeRoomPlayerEntry(entry: Partial<RoomPlayerEntry>): RoomP
           .map(normalizePokemonInstance)
       : [],
     pcBox: normalizePcBox(safeEntry.pcBox),
+    ...(money !== undefined ? { money } : {}),
+    ...(inventory !== undefined ? { inventory } : {}),
+    ...(megaCharges !== undefined ? { megaCharges } : {}),
     pokedex,
     eggs,
     ribbons,
