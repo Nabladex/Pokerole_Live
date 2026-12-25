@@ -7770,6 +7770,7 @@ describe('Blocco 3.1-A: fix evoluzioni cross-linea e nomi selvatici puliti', () 
     expect(activeTurn.isMyControlledActor).toBe(true);
     expect(activeTurn.needsAttackerSync).toBe(true);
     expect(activeTurn.actionPenaltyDice).toBe(1);
+    expect(activeTurn.nextActionRequiredSuccesses).toBe(2);
 
     // 5. end_round
     const endRound = resolveArenaTurnBannerState({
@@ -7781,6 +7782,101 @@ describe('Blocco 3.1-A: fix evoluzioni cross-linea e nomi selvatici puliti', () 
     });
     expect(endRound.phase).toBe('end_round');
     expect(endRound.actionRequiredByMe).toBe(true);
+  });
+
+  it('Corebook v3.0: resolveArenaTurnBannerState calcola nextActionRequiredSuccesses (1..5) preservando actionPenaltyDice e Schivata/Contrasto usano solo i successi netti attaccante', () => {
+    const cases: Array<{
+      actionsUsed: number;
+      expectedRequired: number;
+      expectedLegacyPenalty: number;
+    }> = [
+      { actionsUsed: 0, expectedRequired: 1, expectedLegacyPenalty: 0 },
+      { actionsUsed: 1, expectedRequired: 2, expectedLegacyPenalty: 1 },
+      { actionsUsed: 2, expectedRequired: 3, expectedLegacyPenalty: 2 },
+      { actionsUsed: 3, expectedRequired: 4, expectedLegacyPenalty: 3 },
+      { actionsUsed: 4, expectedRequired: 5, expectedLegacyPenalty: 4 },
+      { actionsUsed: 5, expectedRequired: 5, expectedLegacyPenalty: 5 },
+      { actionsUsed: 7, expectedRequired: 5, expectedLegacyPenalty: 7 },
+    ];
+
+    for (const { actionsUsed, expectedRequired, expectedLegacyPenalty } of cases) {
+      const tracker = {
+        active: true,
+        round: 1,
+        activeTurnRefId: 'player:pA:monA',
+        freeplayPaused: false,
+        entries: [
+          {
+            refId: 'player:pA:monA',
+            displayName: 'Pikachu',
+            ownerId: 'pA',
+            entityKind: 'pokemon' as const,
+            side: 'players' as const,
+            baseInitiative: 5,
+            initiativeDie: 4,
+            initiativeTotal: 9,
+            actionsUsed,
+            turnCompleted: false,
+            delayed: false,
+          },
+        ],
+      };
+
+      const state = resolveArenaTurnBannerState({
+        combatantCount: 1,
+        turnTracker: tracker,
+        isLive: false,
+        isMaster: true,
+      });
+
+      expect(state.nextActionRequiredSuccesses).toBe(expectedRequired);
+      expect(state.actionPenaltyDice).toBe(expectedLegacyPenalty);
+    }
+
+    // Corebook v3.0 [p. 58, 74]: Schivata e Contrasto richiedono solo i successi netti dell'attaccante
+    const defenderMon = createPokemonFromSpecies(
+      speciesMap.pidgey,
+      'rookie',
+      movesMap,
+    );
+    defenderMon.attributes.dexterity = 3;
+    defenderMon.attributes.strength = 3;
+    defenderMon.skills.evasion = 2;
+    defenderMon.skills.clash = 2;
+
+    for (const attackerNetSuccesses of [1, 2, 3]) {
+      const evasionRes = resolveReaction(
+        'evasion',
+        defenderMon,
+        speciesMap.pidgey,
+        speciesMap.squirtle,
+        attackerNetSuccesses,
+        movesMap['water-gun'],
+        'videogame',
+        typeChart,
+        undefined,
+        seqRng([6, 5, 4, 1, 1]),
+      );
+      expect(evasionRes.allowed).toBe(true);
+      expect(evasionRes.neededSuccesses).toBe(attackerNetSuccesses);
+      expect(evasionRes.succeeded).toBe(true);
+
+      const clashRes = resolveReaction(
+        'clash',
+        defenderMon,
+        speciesMap.pidgey,
+        speciesMap.squirtle,
+        attackerNetSuccesses,
+        movesMap['water-gun'],
+        'videogame',
+        typeChart,
+        { clashMove: movesMap.tackle },
+        seqRng([6, 5, 4, 1, 1]),
+      );
+      expect(clashRes.allowed).toBe(true);
+      expect(clashRes.neededSuccesses).toBe(attackerNetSuccesses);
+      expect(clashRes.succeeded).toBe(true);
+    }
   });
 });
 

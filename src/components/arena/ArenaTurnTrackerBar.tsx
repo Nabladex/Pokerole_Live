@@ -116,9 +116,10 @@ export function ArenaTurnTrackerBar({ ctx }: { ctx: MasterUiCtx }) {
                   </span>
                 )}
                 {activeTurnTracker.active &&
-                  masterTurnBanner.actionPenaltyDice > 0 && (
+                  masterTurnBanner.nextActionRequiredSuccesses > 1 && (
                     <span className="font-mono-num rounded-md border border-[var(--pr-accent-gold)]/50 bg-[var(--pr-accent-gold)]/20 px-2 py-0.5 font-bold text-[var(--pr-accent-gold)]">
-                      Penalità −{masterTurnBanner.actionPenaltyDice}d6
+                      Diff. azione {masterTurnBanner.nextActionRequiredSuccesses}{' '}
+                      successi
                     </span>
                   )}
                 {trickRoomActive && (

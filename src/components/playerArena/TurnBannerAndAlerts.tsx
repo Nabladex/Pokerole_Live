@@ -451,9 +451,12 @@ export function TurnBannerTopSection({
                         {turnBanner.actionsUsed}/{turnBanner.maxActions}
                       </span>
                     </span>
-                    {turnBanner.actionPenaltyDice > 0 && (
-                      <span className="font-mono-num rounded bg-[var(--pr-accent-gold)]/16 px-1 text-[var(--pr-accent-gold)]">
-                        −{turnBanner.actionPenaltyDice}d6
+                    {turnBanner.nextActionRequiredSuccesses > 1 && (
+                      <span
+                        className="font-mono-num rounded bg-[var(--pr-accent-gold)]/16 px-1 text-[var(--pr-accent-gold)]"
+                        title={`Difficoltà prossima azione (Corebook v3.0): ${turnBanner.nextActionRequiredSuccesses} successi`}
+                      >
+                        Diff. {turnBanner.nextActionRequiredSuccesses} succ.
                       </span>
                     )}
                   </span>
@@ -1187,7 +1190,10 @@ export function ReactionAndTurnAlertsSection({
               : prompt.defenderRefId === p.defenderRefId
                 ? p.arena.defenderActionNumber
                 : 1;
-            const defPenalty = Math.max(0, nextDefAction - 1);
+            const nextDefRequiredSuccesses = Math.min(
+              SOFT_MAX_ACTIONS_PER_ROUND,
+              Math.max(1, nextDefAction),
+            );
             const promptMove = p.data.movesMap[prompt.moveId] ?? p.selectedMove;
             const promptDefender =
               combatantByRefId.get(prompt.defenderRefId) ?? null;
@@ -1241,9 +1247,10 @@ export function ReactionAndTurnAlertsSection({
                     <p className="font-mono-num text-[11px] font-semibold text-[var(--pr-text-muted)]">
                       Azioni nel Round: {defActionsUsed}/
                       {SOFT_MAX_ACTIONS_PER_ROUND}
-                      {defPenalty > 0
-                        ? ` • Penalità reazione: −${defPenalty}d6`
-                        : ' • Nessuna penalità dadi'}
+                      {' • Schivata/Contrasto ignorano Azioni Multiple'}
+                      {nextDefRequiredSuccesses > 1
+                        ? ` • Mosse di Reazione: ${nextDefRequiredSuccesses} successi richiesti`
+                        : ' • Mosse di Reazione: 1 successo richiesto'}
                     </p>
                   </div>
 
