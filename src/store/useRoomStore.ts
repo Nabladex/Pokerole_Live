@@ -1,5 +1,6 @@
 import { create } from 'zustand';
-import { persist } from 'zustand/middleware';
+import { createJSONStorage, persist } from 'zustand/middleware';
+import { safeLocalStorage } from './safeStorage';
 import { ensureFirebaseAuth, getCurrentAuthUid } from '../services/firebase';
 import {
   canUserRespondToPendingReaction,
@@ -4766,6 +4767,7 @@ export const useRoomStore = create<RoomStoreState>()(
     }),
     {
       name: 'pokerole-3-room-session-v1',
+      storage: createJSONStorage(() => safeLocalStorage),
       partialize: selectPersistedRoomState,
     },
   ),

@@ -12,8 +12,16 @@ import type {
   BattlefieldState,
   CampaignJournalState,
   CombatantTurnEntry,
+  ContestAppealEntry,
+  ContestCategory,
+  ContestParticipant,
+  ContestPhase,
   ContestState,
+  ExpiredVitaminSummary,
+  ExtendedCheckContribution,
   ExtendedCheckState,
+  ManualNewDayReport,
+  ManualNewDayTrainerOutcome,
   MasterActionRequest,
   MasterBattleOptions,
   MoveTarget,
@@ -1114,26 +1122,356 @@ export function normalizeRoomPlayerEntry(entry: Partial<RoomPlayerEntry>): RoomP
   };
 }
 
+const VALID_EXTENDED_CHECK_STATUSES = new Set<ExtendedCheckState['status']>([
+  'active',
+  'succeeded',
+  'failed',
+]);
+
+const VALID_CONTEST_CATEGORIES = new Set<ContestCategory>([
+  'tough',
+  'cool',
+  'beauty',
+  'cute',
+  'clever',
+]);
+
+const VALID_CONTEST_PHASES = new Set<ContestPhase>([
+  'setup',
+  'introduction',
+  'appeal',
+  'results',
+]);
+
+function normalizeFiniteInt(
+  value: unknown,
+  fallback: number,
+  min = 0,
+): number {
+  return typeof value === 'number' && Number.isFinite(value)
+    ? Math.max(min, Math.floor(value))
+    : fallback;
+}
+
+function normalizeNumberMap(raw: unknown): Record<string, number> {
+  if (!isPlainObject(raw)) return {};
+  const result: Record<string, number> = {};
+  for (const [k, v] of Object.entries(raw)) {
+    if (typeof v === 'number' && Number.isFinite(v)) {
+      result[k] = v;
+    }
+  }
+  return result;
+}
+
+function normalizeStringArray(raw: unknown): string[] {
+  if (!Array.isArray(raw)) return [];
+  return raw.filter((item): item is string => typeof item === 'string');
+}
+
+function normalizePickupFinds(
+  raw: unknown,
+): ManualNewDayReport['pickupFinds'] {
+  if (!Array.isArray(raw)) return [];
+  return raw
+    .filter((item): item is Record<string, unknown> => isPlainObject(item))
+    .map((item) => ({
+      pokemonId: typeof item.pokemonId === 'string' ? item.pokemonId : '',
+      pokemonName: typeof item.pokemonName === 'string' ? item.pokemonName : '',
+      itemId: typeof item.itemId === 'string' ? item.itemId : '',
+      quantity: normalizeFiniteInt(item.quantity, 1, 0),
+    }));
+}
+
+function normalizeExpiredVitamins(
+  raw: unknown,
+): ExpiredVitaminSummary[] | undefined {
+  if (!Array.isArray(raw)) return undefined;
+  return raw
+    .filter((item): item is Record<string, unknown> => isPlainObject(item))
+    .map((item) => ({
+      pokemonId: typeof item.pokemonId === 'string' ? item.pokemonId : '',
+      pokemonName: typeof item.pokemonName === 'string' ? item.pokemonName : '',
+      itemId: typeof item.itemId === 'string' ? item.itemId : '',
+      target: typeof item.target === 'string' ? item.target : '',
+    }));
+}
+
+function normalizeManualNewDayTrainerOutcome(
+  raw: unknown,
+): ManualNewDayTrainerOutcome {
+  const o = isPlainObject(raw) ? raw : {};
+  const expiredVitamins = normalizeExpiredVitamins(o.expiredVitamins);
+  const healLocksClearedCount =
+    typeof o.healLocksClearedCount === 'number' &&
+    Number.isFinite(o.healLocksClearedCount)
+      ? Math.max(0, Math.floor(o.healLocksClearedCount))
+      : undefined;
+  return {
+    trainerName: typeof o.trainerName === 'string' ? o.trainerName : '',
+    restApplied: Boolean(o.restApplied),
+    keyStoneRecharged: Boolean(o.keyStoneRecharged),
+    rationsConsumed: normalizeFiniteInt(o.rationsConsumed, 0, 0),
+    lethalHealedCount: normalizeFiniteInt(o.lethalHealedCount, 0, 0),
+    honeyGatherPokedollars: normalizeFiniteInt(o.honeyGatherPokedollars, 0, 0),
+    pickupFinds: normalizePickupFinds(o.pickupFinds),
+    daycarePaByPokemonId: normalizeNumberMap(o.daycarePaByPokemonId),
+    readyToHatchEggIds: normalizeStringArray(o.readyToHatchEggIds),
+    regeneratorHealedByPokemonId: normalizeNumberMap(
+      o.regeneratorHealedByPokemonId,
+    ),
+    ...(expiredVitamins !== undefined ? { expiredVitamins } : {}),
+    ...(healLocksClearedCount !== undefined ? { healLocksClearedCount } : {}),
+    warningsIt: normalizeStringArray(o.warningsIt),
+  };
+}
+
+export function normalizeManualNewDayReport(
+  raw: unknown,
+): ManualNewDayReport | null {
+  if (!isPlainObject(raw)) return null;
+  const expiredVitamins = normalizeExpiredVitamins(raw.expiredVitamins);
+  const healLocksClearedCount =
+    typeof raw.healLocksClearedCount === 'number' &&
+    Number.isFinite(raw.healLocksClearedCount)
+      ? Math.max(0, Math.floor(raw.healLocksClearedCount))
+      : undefined;
+  return {
+    daysAdvanced: normalizeFiniteInt(raw.daysAdvanced, 0, 0),
+    summaryLinesIt: normalizeStringArray(raw.summaryLinesIt),
+    readyToHatchEggIds: normalizeStringArray(raw.readyToHatchEggIds),
+    pickupFinds: normalizePickupFinds(raw.pickupFinds),
+    honeyGatherPokedollars: normalizeFiniteInt(raw.honeyGatherPokedollars, 0, 0),
+    daycarePaByPokemonId: normalizeNumberMap(raw.daycarePaByPokemonId),
+    rationsConsumed: normalizeFiniteInt(raw.rationsConsumed, 0, 0),
+    ...(expiredVitamins !== undefined ? { expiredVitamins } : {}),
+    ...(healLocksClearedCount !== undefined ? { healLocksClearedCount } : {}),
+    warningsIt: normalizeStringArray(raw.warningsIt),
+    trainerOutcome: normalizeManualNewDayTrainerOutcome(raw.trainerOutcome),
+  };
+}
+
+function normalizeExtendedCheckContribution(
+  raw: Record<string, unknown>,
+  index: number,
+): ExtendedCheckContribution {
+  return {
+    id:
+      typeof raw.id === 'string' && raw.id.trim().length > 0
+        ? raw.id
+        : `contrib-${index}`,
+    playerId: typeof raw.playerId === 'string' ? raw.playerId : '',
+    playerName: typeof raw.playerName === 'string' ? raw.playerName : '',
+    actorName: typeof raw.actorName === 'string' ? raw.actorName : '',
+    successes: normalizeFiniteInt(raw.successes, 0, 0),
+    diceRolled: normalizeFiniteInt(raw.diceRolled, 0, 0),
+    round: normalizeFiniteInt(raw.round, 1, 1),
+    ...(typeof raw.note === 'string' ? { note: raw.note } : {}),
+    timestamp:
+      typeof raw.timestamp === 'number' && Number.isFinite(raw.timestamp)
+        ? raw.timestamp
+        : 0,
+  };
+}
+
 export function normalizeExtendedCheckState(raw: unknown): ExtendedCheckState | null {
   if (!isPlainObject(raw)) return null;
-  const ec = raw as Partial<ExtendedCheckState>;
+  const ec = raw as Record<string, unknown>;
+  const status: ExtendedCheckState['status'] =
+    typeof ec.status === 'string' &&
+    VALID_EXTENDED_CHECK_STATUSES.has(ec.status as ExtendedCheckState['status'])
+      ? (ec.status as ExtendedCheckState['status'])
+      : 'active';
+  const contributions: ExtendedCheckContribution[] = Array.isArray(ec.contributions)
+    ? ec.contributions
+        .filter((item): item is Record<string, unknown> => isPlainObject(item))
+        .map((item, idx) => normalizeExtendedCheckContribution(item, idx))
+    : [];
   return {
-    ...(ec as ExtendedCheckState),
-    contributions: Array.isArray(ec.contributions) ? ec.contributions : [],
+    id:
+      typeof ec.id === 'string' && ec.id.trim().length > 0
+        ? ec.id
+        : 'extended-check',
+    title:
+      typeof ec.title === 'string' && ec.title.trim().length > 0
+        ? ec.title
+        : 'Prova Estesa',
+    ...(typeof ec.description === 'string' ? { description: ec.description } : {}),
+    ...(typeof ec.suggestedAttribute === 'string'
+      ? { suggestedAttribute: ec.suggestedAttribute }
+      : {}),
+    ...(typeof ec.suggestedSkill === 'string'
+      ? { suggestedSkill: ec.suggestedSkill }
+      : {}),
+    targetSuccesses: normalizeFiniteInt(ec.targetSuccesses, 1, 1),
+    currentSuccesses: normalizeFiniteInt(ec.currentSuccesses, 0, 0),
+    ...(typeof ec.maxRounds === 'number' && Number.isFinite(ec.maxRounds)
+      ? { maxRounds: Math.max(1, Math.floor(ec.maxRounds)) }
+      : {}),
+    currentRound: normalizeFiniteInt(ec.currentRound, 1, 1),
+    status,
+    contributions,
+    createdAt:
+      typeof ec.createdAt === 'number' && Number.isFinite(ec.createdAt)
+        ? ec.createdAt
+        : 0,
+    ...(typeof ec.closedAt === 'number' && Number.isFinite(ec.closedAt)
+      ? { closedAt: ec.closedAt }
+      : {}),
+  };
+}
+
+function normalizeContestParticipant(
+  raw: Record<string, unknown>,
+  index: number,
+): ContestParticipant {
+  const rawSocial = isPlainObject(raw.socialStats)
+    ? (raw.socialStats as Record<string, unknown>)
+    : {};
+  const socialStats: Record<ContestCategory, number> = {
+    tough: normalizeFiniteInt(rawSocial.tough, 1, 1),
+    cool: normalizeFiniteInt(rawSocial.cool, 1, 1),
+    beauty: normalizeFiniteInt(rawSocial.beauty, 1, 1),
+    cute: normalizeFiniteInt(rawSocial.cute, 1, 1),
+    clever: normalizeFiniteInt(rawSocial.clever, 1, 1),
+  };
+  return {
+    id:
+      typeof raw.id === 'string' && raw.id.trim().length > 0
+        ? raw.id
+        : `participant-${index}`,
+    refId: typeof raw.refId === 'string' ? raw.refId : '',
+    name: typeof raw.name === 'string' ? raw.name : '',
+    speciesId: typeof raw.speciesId === 'string' ? raw.speciesId : '',
+    ...(typeof raw.ownerPlayerId === 'string'
+      ? { ownerPlayerId: raw.ownerPlayerId }
+      : {}),
+    ownerName: typeof raw.ownerName === 'string' ? raw.ownerName : '',
+    socialStats,
+    performSkill: normalizeFiniteInt(raw.performSkill, 0, 0),
+    introScore:
+      typeof raw.introScore === 'number' && Number.isFinite(raw.introScore)
+        ? raw.introScore
+        : 0,
+    ...(typeof raw.introCompleted === 'boolean'
+      ? { introCompleted: raw.introCompleted }
+      : {}),
+    appealScore:
+      typeof raw.appealScore === 'number' && Number.isFinite(raw.appealScore)
+        ? raw.appealScore
+        : 0,
+    totalScore:
+      typeof raw.totalScore === 'number' && Number.isFinite(raw.totalScore)
+        ? raw.totalScore
+        : 0,
+    ...(typeof raw.lastMoveId === 'string' ? { lastMoveId: raw.lastMoveId } : {}),
+    ...(typeof raw.isJammed === 'boolean' ? { isJammed: raw.isJammed } : {}),
+  };
+}
+
+function normalizeContestAppeal(
+  raw: Record<string, unknown>,
+  fallbackCategory: ContestCategory,
+  index: number,
+): ContestAppealEntry {
+  const moveCategory: ContestCategory =
+    typeof raw.moveCategory === 'string' &&
+    VALID_CONTEST_CATEGORIES.has(raw.moveCategory as ContestCategory)
+      ? (raw.moveCategory as ContestCategory)
+      : fallbackCategory;
+  return {
+    id:
+      typeof raw.id === 'string' && raw.id.trim().length > 0
+        ? raw.id
+        : `appeal-${index}`,
+    round: normalizeFiniteInt(raw.round, 1, 1),
+    participantId:
+      typeof raw.participantId === 'string' ? raw.participantId : '',
+    moveId: typeof raw.moveId === 'string' ? raw.moveId : '',
+    moveName: typeof raw.moveName === 'string' ? raw.moveName : '',
+    moveCategory,
+    dicePool: normalizeFiniteInt(raw.dicePool, 0, 0),
+    successes: normalizeFiniteInt(raw.successes, 0, 0),
+    jamApplied: normalizeFiniteInt(raw.jamApplied, 0, 0),
+    hypeBefore:
+      typeof raw.hypeBefore === 'number' && Number.isFinite(raw.hypeBefore)
+        ? raw.hypeBefore
+        : 0,
+    hypeAfter:
+      typeof raw.hypeAfter === 'number' && Number.isFinite(raw.hypeAfter)
+        ? raw.hypeAfter
+        : 0,
+    crowdBonus:
+      typeof raw.crowdBonus === 'number' && Number.isFinite(raw.crowdBonus)
+        ? raw.crowdBonus
+        : 0,
+    repeatPenalty: Boolean(raw.repeatPenalty),
+    totalPoints:
+      typeof raw.totalPoints === 'number' && Number.isFinite(raw.totalPoints)
+        ? raw.totalPoints
+        : 0,
+    noteIt: typeof raw.noteIt === 'string' ? raw.noteIt : '',
   };
 }
 
 export function normalizeContestState(raw: unknown): ContestState | null {
   if (!isPlainObject(raw)) return null;
-  const c = raw as Partial<ContestState>;
+  const c = raw as Record<string, unknown>;
+  const category: ContestCategory =
+    typeof c.category === 'string' &&
+    VALID_CONTEST_CATEGORIES.has(c.category as ContestCategory)
+      ? (c.category as ContestCategory)
+      : 'cool';
+  const phase: ContestPhase =
+    typeof c.phase === 'string' &&
+    VALID_CONTEST_PHASES.has(c.phase as ContestPhase)
+      ? (c.phase as ContestPhase)
+      : 'setup';
+  const participants: ContestParticipant[] = Array.isArray(c.participants)
+    ? c.participants
+        .filter((p): p is Record<string, unknown> => isPlainObject(p))
+        .map((p, idx) => normalizeContestParticipant(p, idx))
+    : [];
+  const appeals: ContestAppealEntry[] = Array.isArray(c.appeals)
+    ? c.appeals
+        .filter((a): a is Record<string, unknown> => isPlainObject(a))
+        .map((a, idx) => normalizeContestAppeal(a, category, idx))
+    : [];
   return {
-    ...(c as ContestState),
-    participants: Array.isArray(c.participants)
-      ? (c.participants.filter((p) => isPlainObject(p)) as unknown as ContestState['participants'])
-      : [],
-    appeals: Array.isArray(c.appeals)
-      ? (c.appeals.filter((a) => isPlainObject(a)) as unknown as ContestState['appeals'])
-      : [],
+    id:
+      typeof c.id === 'string' && c.id.trim().length > 0 ? c.id : 'contest',
+    title:
+      typeof c.title === 'string' && c.title.trim().length > 0
+        ? c.title
+        : 'Gara Pokémon',
+    category,
+    rank:
+      typeof c.rank === 'string' && c.rank.trim().length > 0
+        ? (c.rank as RankId)
+        : 'starter',
+    phase,
+    currentRound: normalizeFiniteInt(c.currentRound, 1, 1),
+    maxRounds: normalizeFiniteInt(c.maxRounds, 3, 1),
+    crowdHype:
+      typeof c.crowdHype === 'number' && Number.isFinite(c.crowdHype)
+        ? c.crowdHype
+        : 0,
+    participants,
+    activeTurnIndex: normalizeFiniteInt(c.activeTurnIndex, 0, 0),
+    appeals,
+    ...(typeof c.winnerParticipantId === 'string'
+      ? { winnerParticipantId: c.winnerParticipantId }
+      : {}),
+    ...(typeof c.awardedRibbonName === 'string'
+      ? { awardedRibbonName: c.awardedRibbonName }
+      : {}),
+    ...(typeof c.ribbonAwarded === 'boolean'
+      ? { ribbonAwarded: c.ribbonAwarded }
+      : {}),
+    updatedAt:
+      typeof c.updatedAt === 'number' && Number.isFinite(c.updatedAt)
+        ? c.updatedAt
+        : 0,
   };
 }
 
@@ -1192,9 +1530,35 @@ export function normalizeRoomDocument(doc: RoomDocument): RoomDocument {
     extendedCheck: normalizeExtendedCheckState(safeDoc.extendedCheck),
     campaignJournal: normalizeCampaignJournalState(safeDoc.campaignJournal),
     activeContest: normalizeContestState(safeDoc.activeContest),
-    lastNewDayReport: isPlainObject(safeDoc.lastNewDayReport)
-      ? (safeDoc.lastNewDayReport as unknown as RoomManualNewDayReport)
-      : null,
+    lastNewDayReport: (() => {
+      const normalizedReport = normalizeManualNewDayReport(
+        safeDoc.lastNewDayReport,
+      );
+      if (!normalizedReport) return null;
+      const rawReport = safeDoc.lastNewDayReport as unknown as Record<
+        string,
+        unknown
+      >;
+      if (isPlainObject(rawReport.trainerOutcomesByPlayer)) {
+        const trainerOutcomesByPlayer: Record<
+          string,
+          ManualNewDayTrainerOutcome
+        > = {};
+        for (const [pid, outcome] of Object.entries(
+          rawReport.trainerOutcomesByPlayer,
+        )) {
+          if (isPlainObject(outcome)) {
+            trainerOutcomesByPlayer[pid] =
+              normalizeManualNewDayTrainerOutcome(outcome);
+          }
+        }
+        return {
+          ...normalizedReport,
+          trainerOutcomesByPlayer,
+        } as RoomManualNewDayReport;
+      }
+      return normalizedReport as RoomManualNewDayReport;
+    })(),
     ...(safeDoc.mapState !== undefined
       ? { mapState: normalizeRoomMapState(safeDoc.mapState) }
       : {}),
