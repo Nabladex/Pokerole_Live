@@ -22,6 +22,7 @@ import {
   normalizeTrainer,
 } from '../engine';
 import { useRovingTablist } from '../hooks/useRovingTablist';
+import { FormField } from './ui/FormField';
 import { useGameStore } from '../store/useGameStore';
 import { useRoomStore } from '../store/useRoomStore';
 import {
@@ -1108,19 +1109,24 @@ export function TrainerDialog({ open, onClose }: TrainerDialogProps) {
               )}
 
               <div className="flex gap-2 pt-1">
-                <input
-                  type="text"
-                  value={newExtraSkillName}
-                  onChange={(e) => setNewExtraSkillName(e.target.value)}
-                  onKeyDown={(e) => {
-                    if (e.key === 'Enter') {
-                      e.preventDefault();
-                      handleAddExtraSkill();
-                    }
-                  }}
-                  placeholder="Nuova abilità extra (es. Cucina)..."
-                  className="pr-input flex-1 text-xs"
-                />
+                <FormField label="Nuova abilità extra" labelMode="sr-only" noWrapper>
+                  {({ id }) => (
+                    <input
+                      id={id}
+                      type="text"
+                      value={newExtraSkillName}
+                      onChange={(e) => setNewExtraSkillName(e.target.value)}
+                      onKeyDown={(e) => {
+                        if (e.key === 'Enter') {
+                          e.preventDefault();
+                          handleAddExtraSkill();
+                        }
+                      }}
+                      placeholder="Nuova abilità extra (es. Cucina)..."
+                      className="pr-input flex-1 text-xs"
+                    />
+                  )}
+                </FormField>
                 <button
                   type="button"
                   onClick={handleAddExtraSkill}
@@ -1491,19 +1497,28 @@ export function TrainerDialog({ open, onClose }: TrainerDialogProps) {
               </ul>
 
               <div className="flex gap-2 pt-1">
-                <input
-                  type="text"
-                  value={newMilestoneLabel}
-                  onChange={(e) => setNewMilestoneLabel(e.target.value)}
-                  onKeyDown={(e) => {
-                    if (e.key === 'Enter') {
-                      e.preventDefault();
-                      handleAddMilestone();
-                    }
-                  }}
-                  placeholder="Nuovo traguardo personalizzato..."
-                  className="pr-input flex-1 text-xs"
-                />
+                <FormField
+                  label="Nuovo traguardo personalizzato"
+                  labelMode="sr-only"
+                  noWrapper
+                >
+                  {({ id }) => (
+                    <input
+                      id={id}
+                      type="text"
+                      value={newMilestoneLabel}
+                      onChange={(e) => setNewMilestoneLabel(e.target.value)}
+                      onKeyDown={(e) => {
+                        if (e.key === 'Enter') {
+                          e.preventDefault();
+                          handleAddMilestone();
+                        }
+                      }}
+                      placeholder="Nuovo traguardo personalizzato..."
+                      className="pr-input flex-1 text-xs"
+                    />
+                  )}
+                </FormField>
                 <button
                   type="button"
                   onClick={handleAddMilestone}

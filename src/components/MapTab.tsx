@@ -61,6 +61,8 @@ import {
   estimateRoomImagesBytes,
   formatRoomImageBudgetError,
 } from '../utils/mapImage';
+import { FormField } from './ui/FormField';
+import { IconButton } from './ui/IconButton';
 import {
   MasterPlayerInspectorDialog,
   type MasterInspectorTab,
@@ -1268,27 +1270,33 @@ export function MapTab({ data, onOpenSkillCheck }: MapTabProps) {
 
           {isMaster && (
             <>
-              <MapToggleButton
-                pressed={activeTool === 'hotspot'}
+              <IconButton
+                label="+ Punto"
+                labelMode="responsive"
+                labelBreakpoint="sm"
+                icon={<MapPin className="h-3.5 w-3.5" />}
+                aria-pressed={activeTool === 'hotspot'}
                 onClick={() => setActiveTool('hotspot')}
-                className="inline-flex min-h-8 items-center gap-1.5 rounded-lg border px-2.5 text-xs font-bold transition-colors"
-                activeClassName="border-[#B82525] bg-[#B82525] text-white"
-                inactiveClassName="border-[var(--pr-border-strong)] bg-[var(--pr-surface-alt)] text-[var(--pr-text)] hover:bg-[var(--pr-surface-hover)]"
-              >
-                <MapPin className="h-3.5 w-3.5" aria-hidden="true" />
-                <span className="hidden sm:inline">+ Punto</span>
-              </MapToggleButton>
+                className={`focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#38B6C9] inline-flex min-h-8 items-center gap-1.5 rounded-lg border px-2.5 text-xs font-bold transition-colors ${
+                  activeTool === 'hotspot'
+                    ? 'border-[#B82525] bg-[#B82525] text-white'
+                    : 'border-[var(--pr-border-strong)] bg-[var(--pr-surface-alt)] text-[var(--pr-text)] hover:bg-[var(--pr-surface-hover)]'
+                }`}
+              />
 
-              <MapToggleButton
-                pressed={activeTool === 'terrain'}
+              <IconButton
+                label="Terreno"
+                labelMode="responsive"
+                labelBreakpoint="sm"
+                icon={<Trees className="h-3.5 w-3.5" />}
+                aria-pressed={activeTool === 'terrain'}
                 onClick={() => setActiveTool('terrain')}
-                className="inline-flex min-h-8 items-center gap-1.5 rounded-lg border px-2.5 text-xs font-bold transition-colors"
-                activeClassName="border-[#649E36] bg-[#649E36] text-white"
-                inactiveClassName="border-[var(--pr-border-strong)] bg-[var(--pr-surface-alt)] text-[var(--pr-text)] hover:bg-[var(--pr-surface-hover)]"
-              >
-                <Trees className="h-3.5 w-3.5" aria-hidden="true" />
-                <span className="hidden sm:inline">Terreno</span>
-              </MapToggleButton>
+                className={`focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#38B6C9] inline-flex min-h-8 items-center gap-1.5 rounded-lg border px-2.5 text-xs font-bold transition-colors ${
+                  activeTool === 'terrain'
+                    ? 'border-[#649E36] bg-[#649E36] text-white'
+                    : 'border-[var(--pr-border-strong)] bg-[var(--pr-surface-alt)] text-[var(--pr-text)] hover:bg-[var(--pr-surface-hover)]'
+                }`}
+              />
 
               <MapToggleButton
                 pressed={activeScene.fogEnabled}
@@ -1325,82 +1333,85 @@ export function MapTab({ data, onOpenSkillCheck }: MapTabProps) {
                 className="hidden"
                 onChange={handleQuickUploadMap}
               />
-              <button
-                type="button"
+              <IconButton
+                label="Carica Mappa"
+                labelMode="responsive"
+                labelBreakpoint="xl"
+                icon={<Upload className="h-3.5 w-3.5 text-[#267D73]" />}
                 onClick={() => quickMapUploadRef.current?.click()}
                 title="Carica subito una nuova immagine mappa dal dispositivo"
                 className="inline-flex min-h-8 items-center gap-1.5 rounded-lg border border-[#267D73] bg-[#267D73]/12 px-2.5 text-xs font-bold text-[var(--pr-text)] hover:bg-[#267D73]/22"
-              >
-                <Upload className="h-3.5 w-3.5 text-[#267D73]" aria-hidden="true" />
-                <span className="hidden xl:inline">Carica Mappa</span>
-              </button>
+              />
             </>
           )}
         </div>
 
         {/* Destra: selettore mappa + controllo turni */}
         <div className="flex flex-wrap items-center gap-1.5">
-          <div className="flex items-center gap-1">
-            <label
-              htmlFor="map-scene-select"
-              className="hidden text-[11px] font-bold text-[var(--pr-text-muted)] sm:inline"
-            >
-              Mappa:
-            </label>
-            <select
-              id="map-scene-select"
-              value={activeScene.id}
-              onChange={(e) => {
-                const nextId = e.target.value;
-                if (isMaster || !isRoomLive) {
-                  void (async () => {
-                    const ok = await commitMapMutation((prev) =>
-                      applySetActiveMap(prev, nextId),
-                    );
-                    if (!ok) {
-                      showErrorNotice('Impossibile cambiare la mappa attiva.');
-                      return;
-                    }
-                    setLocalViewMapId(null);
-                  })();
-                } else {
-                  setLocalViewMapId(nextId);
-                }
-              }}
-              className="pr-focus-ring min-h-8 rounded-lg border border-[var(--pr-border-strong)] bg-[var(--pr-surface-alt)] px-2 text-xs font-bold text-[var(--pr-text)]"
-            >
-              {mapState.maps.map((m) => (
-                <option key={m.id} value={m.id}>
-                  {m.name} {m.id === mapState.activeMapId && isRoomLive ? '• Live' : ''}
-                </option>
-              ))}
-            </select>
-          </div>
+          <FormField
+            id="map-scene-select"
+            label="Mappa:"
+            labelMode="responsive"
+            labelBreakpoint="sm"
+            className="flex items-center gap-1"
+            labelClassName="text-[11px] font-bold text-[var(--pr-text-muted)]"
+          >
+            {({ id }) => (
+              <select
+                id={id}
+                value={activeScene.id}
+                onChange={(e) => {
+                  const nextId = e.target.value;
+                  if (isMaster || !isRoomLive) {
+                    void (async () => {
+                      const ok = await commitMapMutation((prev) =>
+                        applySetActiveMap(prev, nextId),
+                      );
+                      if (!ok) {
+                        showErrorNotice('Impossibile cambiare la mappa attiva.');
+                        return;
+                      }
+                      setLocalViewMapId(null);
+                    })();
+                  } else {
+                    setLocalViewMapId(nextId);
+                  }
+                }}
+                className="pr-focus-ring min-h-8 rounded-lg border border-[var(--pr-border-strong)] bg-[var(--pr-surface-alt)] px-2 text-xs font-bold text-[var(--pr-text)]"
+              >
+                {mapState.maps.map((m) => (
+                  <option key={m.id} value={m.id}>
+                    {m.name} {m.id === mapState.activeMapId && isRoomLive ? '• Live' : ''}
+                  </option>
+                ))}
+              </select>
+            )}
+          </FormField>
 
           {isMaster && (
             <>
-              <button
-                type="button"
+              <IconButton
+                label="Crea nuova mappa"
+                labelMode="icon-only"
+                icon={<Plus className="h-4 w-4" />}
                 onClick={() => {
                   setEditingMap(null);
                   setMapEditorOpen(true);
                 }}
                 title="Crea nuova mappa"
                 className="inline-flex h-8 w-8 items-center justify-center rounded-lg border border-[var(--pr-border-strong)] bg-[var(--pr-surface-alt)] text-[var(--pr-text)] hover:bg-[var(--pr-surface-hover)]"
-              >
-                <Plus className="h-4 w-4" aria-hidden="true" />
-              </button>
-              <button
-                type="button"
+              />
+              <IconButton
+                label="Impostazioni mappa corrente"
+                labelMode="icon-only"
+                icon={<Settings className="h-4 w-4" />}
                 onClick={() => {
                   setEditingMap(activeScene);
                   setMapEditorOpen(true);
                 }}
                 title="Impostazioni mappa corrente"
                 className="inline-flex h-8 w-8 items-center justify-center rounded-lg border border-[var(--pr-border-strong)] bg-[var(--pr-surface-alt)] text-[var(--pr-text)] hover:bg-[var(--pr-surface-hover)]"
-              >
-                <Settings className="h-4 w-4" aria-hidden="true" />
-              </button>
+              />
             </>
           )}
 

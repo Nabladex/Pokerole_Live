@@ -8,6 +8,7 @@ import type {
   NpcTrainer,
   RoomMapScene,
 } from '../../types';
+import { FormField } from '../ui/FormField';
 import { HOTSPOT_KIND_META } from './hotspotMeta';
 
 interface HotspotEditorModalProps {
@@ -164,165 +165,195 @@ export function HotspotEditorModal({
       </div>
 
       <form onSubmit={handleSubmit} className="space-y-3 p-4 text-xs">
-        <div>
-          <label className="mb-1 block font-bold text-[var(--pr-text)]">
-            Nome del luogo / pin
-          </label>
-          <input
-            type="text"
-            required
-            value={label}
-            onChange={(e) => setLabel(e.target.value)}
-            placeholder="Es. Poké Market, Bar / Club, Sentiero Nord..."
-            className="pr-input"
-          />
-        </div>
+        <FormField
+          label="Nome del luogo / pin"
+          labelClassName="mb-1 block font-bold text-[var(--pr-text)]"
+        >
+          {({ id }) => (
+            <input
+              id={id}
+              type="text"
+              required
+              value={label}
+              onChange={(e) => setLabel(e.target.value)}
+              placeholder="Es. Poké Market, Bar / Club, Sentiero Nord..."
+              className="pr-input"
+            />
+          )}
+        </FormField>
 
-        <div>
-          <label className="mb-1 block font-bold text-[var(--pr-text)]">
-            Azione al click
-          </label>
-          <select
-            value={kind}
-            onChange={(e) => setKind(e.target.value as MapHotspotActionKind)}
-            className="pr-input"
-          >
-            {(Object.keys(HOTSPOT_KIND_META) as MapHotspotActionKind[]).map((k) => (
-              <option key={k} value={k}>
-                {HOTSPOT_KIND_META[k].label}
-              </option>
-            ))}
-          </select>
-        </div>
+        <FormField
+          label="Azione al click"
+          labelClassName="mb-1 block font-bold text-[var(--pr-text)]"
+        >
+          {({ id }) => (
+            <select
+              id={id}
+              value={kind}
+              onChange={(e) => setKind(e.target.value as MapHotspotActionKind)}
+              className="pr-input"
+            >
+              {(Object.keys(HOTSPOT_KIND_META) as MapHotspotActionKind[]).map((k) => (
+                <option key={k} value={k}>
+                  {HOTSPOT_KIND_META[k].label}
+                </option>
+              ))}
+            </select>
+          )}
+        </FormField>
 
         {kind === 'shop' && (
           <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
-            <div>
-              <label className="mb-1 block font-semibold text-[var(--pr-text-muted)]">
-                Titolo negozio
-              </label>
-              <input
-                type="text"
-                value={shopTitle}
-                onChange={(e) => setShopTitle(e.target.value)}
-                placeholder="Es. Emporio del Borgo"
-                className="pr-input"
-              />
-            </div>
-            <div>
-              <label className="mb-1 block font-semibold text-[var(--pr-text-muted)]">
-                Categoria predefinita
-              </label>
-              <select
-                value={shopCategory}
-                onChange={(e) =>
-                  setShopCategory(e.target.value as ItemCategory | 'all')
-                }
-                className="pr-input"
-              >
-                {SHOP_CATEGORIES.map((c) => (
-                  <option key={c.id} value={c.id}>
-                    {c.label}
-                  </option>
-                ))}
-              </select>
-            </div>
+            <FormField
+              label="Titolo negozio"
+              labelClassName="mb-1 block font-semibold text-[var(--pr-text-muted)]"
+            >
+              {({ id }) => (
+                <input
+                  id={id}
+                  type="text"
+                  value={shopTitle}
+                  onChange={(e) => setShopTitle(e.target.value)}
+                  placeholder="Es. Emporio del Borgo"
+                  className="pr-input"
+                />
+              )}
+            </FormField>
+            <FormField
+              label="Categoria predefinita"
+              labelClassName="mb-1 block font-semibold text-[var(--pr-text-muted)]"
+            >
+              {({ id }) => (
+                <select
+                  id={id}
+                  value={shopCategory}
+                  onChange={(e) =>
+                    setShopCategory(e.target.value as ItemCategory | 'all')
+                  }
+                  className="pr-input"
+                >
+                  {SHOP_CATEGORIES.map((c) => (
+                    <option key={c.id} value={c.id}>
+                      {c.label}
+                    </option>
+                  ))}
+                </select>
+              )}
+            </FormField>
           </div>
         )}
 
         {kind === 'map_link' && (
-          <div>
-            <label className="mb-1 block font-semibold text-[var(--pr-text-muted)]">
-              Mappa di destinazione
-            </label>
-            <select
-              value={targetMapId}
-              onChange={(e) => setTargetMapId(e.target.value)}
-              className="pr-input"
-            >
-              {maps.map((m) => (
-                <option key={m.id} value={m.id}>
-                  {m.name} {m.id === currentMapId ? '(mappa corrente)' : ''}
-                </option>
-              ))}
-            </select>
-          </div>
+          <FormField
+            label="Mappa di destinazione"
+            labelClassName="mb-1 block font-semibold text-[var(--pr-text-muted)]"
+          >
+            {({ id }) => (
+              <select
+                id={id}
+                value={targetMapId}
+                onChange={(e) => setTargetMapId(e.target.value)}
+                className="pr-input"
+              >
+                {maps.map((m) => (
+                  <option key={m.id} value={m.id}>
+                    {m.name} {m.id === currentMapId ? '(mappa corrente)' : ''}
+                  </option>
+                ))}
+              </select>
+            )}
+          </FormField>
         )}
 
         {kind === 'skill_check' && (
           <div className="grid grid-cols-2 gap-2">
-            <div>
-              <label className="mb-1 block font-semibold text-[var(--pr-text-muted)]">
-                Attributo (opz.)
-              </label>
-              <input
-                type="text"
-                value={skillAttribute}
-                onChange={(e) => setSkillAttribute(e.target.value)}
-                placeholder="es. insight"
-                className="pr-input"
-              />
-            </div>
-            <div>
-              <label className="mb-1 block font-semibold text-[var(--pr-text-muted)]">
-                Abilità (opz.)
-              </label>
-              <input
-                type="text"
-                value={skillName}
-                onChange={(e) => setSkillName(e.target.value)}
-                placeholder="es. lore"
-                className="pr-input"
-              />
-            </div>
+            <FormField
+              label="Attributo (opz.)"
+              labelClassName="mb-1 block font-semibold text-[var(--pr-text-muted)]"
+            >
+              {({ id }) => (
+                <input
+                  id={id}
+                  type="text"
+                  value={skillAttribute}
+                  onChange={(e) => setSkillAttribute(e.target.value)}
+                  placeholder="es. insight"
+                  className="pr-input"
+                />
+              )}
+            </FormField>
+            <FormField
+              label="Abilità (opz.)"
+              labelClassName="mb-1 block font-semibold text-[var(--pr-text-muted)]"
+            >
+              {({ id }) => (
+                <input
+                  id={id}
+                  type="text"
+                  value={skillName}
+                  onChange={(e) => setSkillName(e.target.value)}
+                  placeholder="es. lore"
+                  className="pr-input"
+                />
+              )}
+            </FormField>
           </div>
         )}
 
         {kind === 'npc' && npcRoster.length > 0 && (
-          <div>
-            <label className="mb-1 block font-semibold text-[var(--pr-text-muted)]">
-              PNG collegato (opz.)
-            </label>
-            <select
-              value={npcId}
-              onChange={(e) => setNpcId(e.target.value)}
-              className="pr-input"
-            >
-              <option value="">Nessuno</option>
-              {npcRoster.map((npc) => (
-                <option key={npc.id} value={npc.id}>
-                  {npc.name}
-                </option>
-              ))}
-            </select>
-          </div>
+          <FormField
+            label="PNG collegato (opz.)"
+            labelClassName="mb-1 block font-semibold text-[var(--pr-text-muted)]"
+          >
+            {({ id }) => (
+              <select
+                id={id}
+                value={npcId}
+                onChange={(e) => setNpcId(e.target.value)}
+                className="pr-input"
+              >
+                <option value="">Nessuno</option>
+                {npcRoster.map((npc) => (
+                  <option key={npc.id} value={npc.id}>
+                    {npc.name}
+                  </option>
+                ))}
+              </select>
+            )}
+          </FormField>
         )}
 
-        <div>
-          <label className="mb-1 block font-semibold text-[var(--pr-text-muted)]">
-            Descrizione visibile ai giocatori
-          </label>
-          <textarea
-            rows={2}
-            value={description}
-            onChange={(e) => setDescription(e.target.value)}
-            placeholder="Cosa vedono o possono fare i giocatori in questo punto..."
-            className="pr-input"
-          />
-        </div>
+        <FormField
+          label="Descrizione visibile ai giocatori"
+          labelClassName="mb-1 block font-semibold text-[var(--pr-text-muted)]"
+        >
+          {({ id }) => (
+            <textarea
+              id={id}
+              rows={2}
+              value={description}
+              onChange={(e) => setDescription(e.target.value)}
+              placeholder="Cosa vedono o possono fare i giocatori in questo punto..."
+              className="pr-input"
+            />
+          )}
+        </FormField>
 
-        <div>
-          <label className="mb-1 block font-semibold text-[var(--pr-text-muted)]">
-            Note segrete (solo Master)
-          </label>
-          <textarea
-            rows={2}
-            value={gmNotes}
-            onChange={(e) => setGmNotes(e.target.value)}
-            placeholder="Trappole, incontri, PNG nascosti..."
-            className="pr-input"
-          />
-        </div>
+        <FormField
+          label="Note segrete (solo Master)"
+          labelClassName="mb-1 block font-semibold text-[var(--pr-text-muted)]"
+        >
+          {({ id }) => (
+            <textarea
+              id={id}
+              rows={2}
+              value={gmNotes}
+              onChange={(e) => setGmNotes(e.target.value)}
+              placeholder="Trappole, incontri, PNG nascosti..."
+              className="pr-input"
+            />
+          )}
+        </FormField>
 
         <label className="flex items-center gap-2 rounded-lg border border-[var(--pr-border)] bg-[var(--pr-surface-inset)] px-3 py-2 font-medium text-[var(--pr-text)]">
           <input

@@ -29,6 +29,7 @@ import type {
   RoomMapScene,
 } from '../../types';
 import { PokemonSprite } from '../PokemonSprite';
+import { FormField } from '../ui/FormField';
 import { HOTSPOT_KIND_META } from './hotspotMeta';
 import { MapToggleButton } from './MapToggleButton';
 import type { ResolvedTokenView } from './tokenSheetResolver';
@@ -561,24 +562,35 @@ export function MapSidebar({
                 </p>
               </div>
               <div className="rounded-lg border border-[var(--pr-border)] bg-[var(--pr-surface-alt)] px-2 py-1">
-                <p className="text-[10px] font-semibold text-[var(--pr-text-muted)]">
-                  Iniziativa
-                </p>
                 {canEditSelected ? (
-                  <input
-                    type="number"
-                    value={selectedToken.initiative}
-                    onChange={(e) =>
-                      onPatchToken(selectedToken.id, {
-                        initiative: Number(e.target.value) || 0,
-                      })
-                    }
-                    className="pr-focus-ring font-mono-num w-full rounded-sm bg-transparent text-center text-[11px] font-extrabold text-[var(--pr-text)]"
-                  />
+                  <FormField
+                    label="Iniziativa"
+                    labelClassName="block text-[10px] font-semibold text-[var(--pr-text-muted)]"
+                    noWrapper
+                  >
+                    {({ id }) => (
+                      <input
+                        id={id}
+                        type="number"
+                        value={selectedToken.initiative}
+                        onChange={(e) =>
+                          onPatchToken(selectedToken.id, {
+                            initiative: Number(e.target.value) || 0,
+                          })
+                        }
+                        className="pr-focus-ring font-mono-num w-full rounded-sm bg-transparent text-center text-[11px] font-extrabold text-[var(--pr-text)]"
+                      />
+                    )}
+                  </FormField>
                 ) : (
-                  <p className="font-mono-num text-[11px] font-extrabold text-[var(--pr-text)]">
-                    {selectedToken.initiative}
-                  </p>
+                  <>
+                    <p className="text-[10px] font-semibold text-[var(--pr-text-muted)]">
+                      Iniziativa
+                    </p>
+                    <p className="font-mono-num text-[11px] font-extrabold text-[var(--pr-text)]">
+                      {selectedToken.initiative}
+                    </p>
+                  </>
                 )}
               </div>
             </div>

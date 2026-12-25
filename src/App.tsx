@@ -37,6 +37,7 @@ import {
   runPartyRest,
 } from './engine';
 import { D6SuccessIcon, PokeballIcon } from './components/icons';
+import { IconButton } from './components/ui/IconButton';
 import { Navbar } from './components/Navbar';
 import { PrivacyDialog } from './components/PrivacyDialog';
 import { WelcomeRoleScreen } from './components/WelcomeRoleScreen';
@@ -1577,8 +1578,11 @@ function AppShell() {
                             )}
 
                           {canManageExtendedCheck && (
-                            <button
-                              type="button"
+                            <IconButton
+                              label="Rimuovi barra"
+                              labelMode="responsive"
+                              labelBreakpoint="sm"
+                              icon={<Trash2 className="h-3.5 w-3.5" />}
                               disabled={extBusy}
                               onClick={() => {
                                 void runExtendedCheckAction(() =>
@@ -1589,10 +1593,7 @@ function AppShell() {
                               }}
                               title="Rimuovi barra Prova Estesa"
                               className="inline-flex min-h-8 items-center gap-1 rounded-lg border border-[var(--pr-border-strong)] bg-[var(--pr-surface-alt)] px-2.5 py-1 text-[11px] font-semibold text-[var(--pr-text-muted)] hover:bg-[var(--pr-surface-hover)] hover:text-[var(--pr-text)] disabled:cursor-not-allowed disabled:opacity-50"
-                            >
-                              <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
-                              <span className="hidden sm:inline">Rimuovi barra</span>
-                            </button>
+                            />
                           )}
                         </div>
                       </div>

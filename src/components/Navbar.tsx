@@ -47,6 +47,7 @@ import {
   AccessibleIconBadge,
   StatusDotIndicator,
 } from './icons/CorebookSymbols';
+import { IconButton } from './ui/IconButton';
 import { useMenuKeyboard } from '../hooks/useMenuKeyboard';
 import { useRovingTablist } from '../hooks/useRovingTablist';
 import type { ItemCategory } from '../types';
@@ -611,19 +612,20 @@ export function Navbar({ data, onOpenSkillCheck }: NavbarProps) {
               </div>
             ))}
 
-          <button
-            type="button"
+          <IconButton
+            label="Pokédex"
+            labelMode="responsive"
+            labelBreakpoint="sm"
+            icon={<BookOpen className="h-3.5 w-3.5 shrink-0" />}
             onClick={() => setPokedexOpen(true)}
             className="inline-flex min-h-8 items-center gap-1.5 rounded-lg border border-[#8C1818] bg-[#B82525] px-2.5 py-1 text-xs font-bold text-white transition-colors hover:bg-[#8C1818]"
           >
-            <BookOpen className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
-            <span className="hidden sm:inline">Pokédex</span>
             {pokedexCaughtCount > 0 && (
               <span className="font-mono-num rounded bg-black/25 px-1.5 py-0.5 text-[10px] font-bold text-white">
                 {pokedexCaughtCount}
               </span>
             )}
-          </button>
+          </IconButton>
 
           <ThemeSwitch />
         </div>
