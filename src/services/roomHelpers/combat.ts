@@ -1381,6 +1381,7 @@ export function applyEndOfRoundTickInArena(params: {
         rng: params.rng,
         activeTransform: params.attackerTransform,
         itemsMap: params.itemsMap,
+        cover: nextArena.battlefield?.attackerCover,
       },
     );
     const nextAtk: PokemonInstance = { ...res.updatedPokemon };
@@ -1424,6 +1425,7 @@ export function applyEndOfRoundTickInArena(params: {
         rng: params.rng,
         activeTransform: params.defenderTransform,
         itemsMap: params.itemsMap,
+        cover: nextArena.battlefield?.defenderCover,
       },
     );
     const nextDef: PokemonInstance = { ...res.updatedPokemon };

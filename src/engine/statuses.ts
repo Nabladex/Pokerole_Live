@@ -28,6 +28,7 @@ import {
 import type {
   ActiveStatus,
   ActiveTransformation,
+  CoverLevel,
   DefenseRuleMode,
   ItemData,
   MoveData,
@@ -407,6 +408,7 @@ export function processEndOfRoundStatuses(
     rng?: () => number;
     activeTransform?: ActiveTransformation;
     itemsMap?: Record<string, ItemData>;
+    cover?: CoverLevel;
   },
 ): {
   updatedPokemon: PokemonInstance;
@@ -498,7 +500,11 @@ export function processEndOfRoundStatuses(
     options?.weather,
     pokemon,
     effectiveTypes,
-    { hasSpecies: Boolean(species), itemsMap: options?.itemsMap },
+    {
+      hasSpecies: Boolean(species),
+      itemsMap: options?.itemsMap,
+      cover: options?.cover,
+    },
   );
   if (weatherDot.damage > 0) {
     totalDamage += weatherDot.damage;

@@ -1184,16 +1184,24 @@ export function resolveReaction(
   let clashDamageToAttacker = 0;
 
   if (reactionType === 'clash' && succeeded) {
-    const effectiveDefenderTypes: PokemonType[] =
+    const baseDefenderTypes: PokemonType[] =
       options?.defenderTransform?.kind === 'terastallize' &&
       options.defenderTransform.teraType
         ? [options.defenderTransform.teraType]
         : defenderSpecies.types;
-    const effectiveAttackerTypes: PokemonType[] =
+    const effectiveDefenderTypes = getEffectiveTypesWithEnvironment(
+      baseDefenderTypes,
+      options?.envChallenge,
+    );
+    const baseAttackerTypes: PokemonType[] =
       options?.attackerTransform?.kind === 'terastallize' &&
       options.attackerTransform.teraType
         ? [options.attackerTransform.teraType]
         : attackerSpecies.types;
+    const effectiveAttackerTypes = getEffectiveTypesWithEnvironment(
+      baseAttackerTypes,
+      options?.envChallenge,
+    );
     const incomingEffectiveType = getEffectiveMoveType(
       incomingMove,
       options?.weather,
@@ -3078,6 +3086,7 @@ export interface MultiHitSummary {
   perHitLogs: string[];
   updatedDefender?: PokemonInstance;
   defenderFainted?: boolean;
+  defenderStatBoosts?: Partial<StatModifiers>;
 }
 
 export function resolveMultiHitAttack(
@@ -3093,6 +3102,10 @@ export function resolveMultiHitAttack(
   let totalDamage = 0;
   const perHitLogs: string[] = [];
   let currentDefender: PokemonInstance = { ...baseDmgInput.defender };
+  let currentDefenderModifiers: StatModifiers = {
+    ...(baseDmgInput.defenderModifiers ?? {}),
+  };
+  const accumulatedDefenderStatBoosts: Partial<StatModifiers> = {};
   const bypassSubstitute = doesMoveBypassSubstitute(
     baseDmgInput.move,
     baseDmgInput.attacker,
@@ -3119,6 +3132,7 @@ export function resolveMultiHitAttack(
       {
         ...baseDmgInput,
         defender: currentDefender,
+        defenderModifiers: currentDefenderModifiers,
         isCriticalHit: acc.isCriticalHit,
       },
       typeChart,
@@ -3151,6 +3165,28 @@ export function resolveMultiHitAttack(
       delete consumed.heldItem;
       currentDefender = consumed;
     }
+    if (dmg.defenderStatBoosts) {
+      for (const [statKey, delta] of Object.entries(
+        dmg.defenderStatBoosts,
+      ) as Array<[keyof StatModifiers, number | undefined]>) {
+        if (typeof delta !== 'number' || delta === 0) continue;
+        accumulatedDefenderStatBoosts[statKey] =
+          (accumulatedDefenderStatBoosts[statKey] ?? 0) + delta;
+        const statRes = applyNonStackingStatChange(
+          undefined,
+          statKey,
+          delta,
+          currentDefenderModifiers[statKey] ?? 0,
+          dmg.defenderStatBoostsStacking ? { stacking: true } : undefined,
+        );
+        if (statRes.changed) {
+          currentDefenderModifiers = {
+            ...currentDefenderModifiers,
+            [statKey]: statRes.netValue,
+          };
+        }
+      }
+    }
 
     const applied = applyDamageToPokemon(
       currentDefender,
@@ -3175,6 +3211,27 @@ export function resolveMultiHitAttack(
       notes.push('Gelofaccia rotto');
     } else if (dmg.nextIceFaceHp !== undefined) {
       notes.push(`Gelofaccia (${dmg.nextIceFaceHp} PS rimasti)`);
+    }
+    if (dmg.consumeDefenderWeaknessPolicy) {
+      const fmt = (n: number) => (n > 0 ? `+${n}` : `${n}`);
+      const wpParts: string[] = [];
+      if (
+        typeof dmg.defenderStatBoosts?.strength === 'number' &&
+        dmg.defenderStatBoosts.strength !== 0
+      ) {
+        wpParts.push(`${fmt(dmg.defenderStatBoosts.strength)} Forza`);
+      }
+      if (
+        typeof dmg.defenderStatBoosts?.special === 'number' &&
+        dmg.defenderStatBoosts.special !== 0
+      ) {
+        wpParts.push(`${fmt(dmg.defenderStatBoosts.special)} Speciale`);
+      }
+      notes.push(
+        wpParts.length > 0
+          ? `Vulneropolizza attivata (${wpParts.join(', ')})`
+          : 'Vulneropolizza attivata',
+      );
     }
     if (applied.absorbedBySubstitute) {
       notes.push(
@@ -3222,6 +3279,9 @@ export function resolveMultiHitAttack(
     perHitLogs,
     updatedDefender: currentDefender,
     defenderFainted: currentDefender.currentHp <= 0,
+    ...(Object.keys(accumulatedDefenderStatBoosts).length > 0
+      ? { defenderStatBoosts: accumulatedDefenderStatBoosts }
+      : {}),
   };
 }
 

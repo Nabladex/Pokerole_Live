@@ -705,9 +705,9 @@ export function resolveDynamicMoveBonus(input: {
   }
 
   if (id === 'slavina') {
-    if (weather === 'hail' || weather === 'snow') {
+    if (weather === 'snow') {
       bonusDice += 2;
-      notes.push(`${move.nameIt || 'Slavina'} (+2 Neve/Bufera)`);
+      notes.push(`${move.nameIt || 'Slavina'} (+2 Neve)`);
     }
   }
 
@@ -1296,7 +1296,7 @@ export function applyTransformToPokemon(
     originalAttributes: { ...actor.attributes },
   };
 
-  // Corebook 3.0 ITA: mantiene speciesId e Vitalità/PS originali; copia Attributi, Abilità e Mosse
+  // Corebook 3.0 ITA [p. 520]: mantiene speciesId e PS massimi originali (via originalAttributes.vitality); copia Attributi, Abilità e Mosse
   const copiedMoves = [...target.knownMoveIds];
   if (
     !copiedMoves.some((m) => TRANSFORM_MOVE_IDS.has(m.trim().toLowerCase())) &&
@@ -1313,7 +1313,6 @@ export function applyTransformToPokemon(
     knownMoveIds: copiedMoves,
     attributes: {
       ...target.attributes,
-      vitality: actor.attributes.vitality,
     },
     transformedState: snapshot,
   };

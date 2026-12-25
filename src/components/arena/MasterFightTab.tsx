@@ -40,6 +40,7 @@ import { getCombatantSide } from '../../engine/multiBattle';
 import type {
   PokemonInstance,
   PokemonType,
+  StatModifiers,
 } from '../../types';
 import { D6SuccessIcon } from '../icons';
 import { DiceTray } from '../DiceTray';
@@ -58,6 +59,9 @@ import type { MasterUiCtx } from './masterUiTypes';
 export function MultiHitTwoTurnButton({ ctx }: { ctx: MasterUiCtx }) {
   const {
     data,
+    isLive,
+    applyArenaMoveStatChange,
+    applyRoomMoveStatChange,
     activeDefenseMode,
     activeWeather,
     activeArena,
@@ -225,6 +229,15 @@ export function MultiHitTwoTurnButton({ ctx }: { ctx: MasterUiCtx }) {
                       nextDef = berry.pokemon;
                     }
                     mutateCombatantPokemon(defenderRefId, nextDef);
+                  }
+                  if (res.defenderStatBoosts) {
+                    for (const [k, delta] of Object.entries(
+                      res.defenderStatBoosts,
+                    ) as Array<[keyof StatModifiers, number | undefined]>) {
+                      if (!delta) continue;
+                      if (isLive) void applyRoomMoveStatChange('defender', k, delta);
+                      else applyArenaMoveStatChange('defender', k, delta);
+                    }
                   }
                   logCombatEvent(
                     'attack',
