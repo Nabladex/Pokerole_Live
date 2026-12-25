@@ -197,6 +197,104 @@ service cloud.firestore {
         allow delete: if isParentRoomMaster();
       }
 
+      function arenaMapHasNoMasterBattleOptions(arenaMap) {
+        return !(arenaMap is map)
+          || !arenaMap.keys().hasAny([
+            'allowFreeTransformations',
+            'dynamaxSpotActive',
+            'hideMoveEffectiveness',
+            'freePokeballs',
+            'lockManualPokedexAdd'
+          ]);
+      }
+
+      function validPlayerArenaIntent() {
+        let kind = request.resource.data.kind;
+        let hasPayload = 'payload' in request.resource.data
+          && request.resource.data.payload is map;
+        let payload = hasPayload ? request.resource.data.payload : {};
+        return !kind.matches('^arena_.*')
+          || (
+            kind in [
+              'arena_set_attacker',
+              'arena_set_defender',
+              'arena_set_action_number',
+              'arena_apply_move_stat_change',
+              'arena_adjust_combatant_actions',
+              'arena_set_pending_reaction',
+              'arena_resolve_pending_reaction',
+              'arena_set_pending_reactions',
+              'arena_resolve_pending_reaction_by_id',
+              'arena_commit_combat_hit',
+              'arena_commit_multi_target_hit',
+              'arena_deploy_multi_ko_replacements',
+              'arena_enqueue_entry_ability_prompts',
+              'arena_update_battlefield',
+              'arena_append_log',
+              'arena_baton_pass_switch',
+              'arena_record_ball_fetch',
+              'arena_patch_pokemon'
+            ]
+            && (
+              kind != 'arena_set_pending_reaction'
+              || (hasPayload && 'prompt' in payload && payload.prompt is map)
+            )
+            && (
+              kind != 'arena_set_pending_reactions'
+              || (
+                hasPayload
+                && 'prompts' in payload
+                && payload.prompts is list
+                && payload.prompts.size() > 0
+              )
+            )
+            && (
+              kind != 'arena_commit_combat_hit'
+              || (
+                hasPayload
+                && 'payload' in payload
+                && payload.payload is map
+                && (
+                  !('masterOverride' in payload.payload)
+                  || payload.payload.masterOverride != true
+                )
+                && (
+                  !('arenaPatch' in payload.payload)
+                  || (
+                    arenaMapHasNoMasterBattleOptions(payload.payload.arenaPatch)
+                    && (
+                      !(payload.payload.arenaPatch is map)
+                      || !('battlefield' in payload.payload.arenaPatch)
+                      || arenaMapHasNoMasterBattleOptions(payload.payload.arenaPatch.battlefield)
+                    )
+                  )
+                )
+              )
+            )
+            && (
+              kind != 'arena_commit_multi_target_hit'
+              || (
+                hasPayload
+                && 'payload' in payload
+                && payload.payload is map
+                && (
+                  !('battlefieldPatch' in payload.payload)
+                  || arenaMapHasNoMasterBattleOptions(payload.payload.battlefieldPatch)
+                )
+              )
+            )
+            && (
+              kind != 'arena_update_battlefield'
+              || (
+                hasPayload
+                && 'patch' in payload
+                && payload.patch is map
+                && arenaMapHasNoMasterBattleOptions(payload.patch)
+              )
+            )
+          );
+      }
+
       // Subcollection intenti mediati dal Master per azioni condivise dei giocatori
       match /intents/{intentId} {
         allow get, list: if isParentRoomMaster()
@@ -229,6 +327,7 @@ service cloud.firestore {
               'map_ping'
             ]
           )
+          && validPlayerArenaIntent()
           && request.resource.data.status == 'pending'
           && request.resource.data.createdAt is number;
 

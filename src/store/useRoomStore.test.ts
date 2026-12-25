@@ -38,6 +38,12 @@ vi.mock('firebase/auth', async (importOriginal) => {
 
 import { createDefaultRoomMapState } from '../services/roomHelpers';
 import { buildFreshRoomDocument } from '../services/roomService';
+import type {
+  PendingEntryAbilityPrompt,
+  PendingReactionPrompt,
+  PokemonInstance,
+} from '../types';
+import firestoreRulesSource from '../../firestore.rules?raw';
 import { selectPersistedState, useGameStore } from './useGameStore';
 import { useRoomStore } from './useRoomStore';
 
@@ -2746,6 +2752,519 @@ describe('useRoomStore hydration gate on offline reload', () => {
       .adjustRoomEggDays('player-1', 'egg-unready', -1);
     expect(masterAdjust.ok).toBe(true);
     expect(txUpdateMasterAdj).toHaveBeenCalledTimes(1);
+  });
+
+  it('guards all 11 shared combat actions for non-Master callers while allowing active-battle player flows and Master overrides', async () => {
+    const makeMon = (
+      instanceId: string,
+      nickname: string,
+      speciesId = 'pikachu',
+    ): PokemonInstance => ({
+      instanceId,
+      speciesId,
+      nickname,
+      rank: 'starter',
+      nature: 'Hardy',
+      abilityId: 'static',
+      currentHp: 5,
+      currentWill: 3,
+      attributes: {
+        strength: 2,
+        dexterity: 3,
+        vitality: 2,
+        special: 2,
+        insight: 2,
+      },
+      skills: {
+        brawl: 1,
+        channel: 1,
+        clash: 1,
+        evasion: 1,
+        alert: 1,
+        athletic: 1,
+        nature: 0,
+        stealth: 0,
+        etiquette: 0,
+        intimidate: 0,
+        perform: 0,
+      },
+      socialAttributes: {
+        tough: 1,
+        cool: 1,
+        beauty: 1,
+        cute: 1,
+        clever: 1,
+      },
+      knownMoveIds: ['tackle'],
+      statuses: [],
+      trainingPoints: 0,
+      happiness: 2,
+      loyalty: 2,
+    });
+
+    const p1MonA = makeMon('p1-mon-a', 'Pikachu');
+    const p1MonB = makeMon('p1-mon-b', 'Eevee', 'eevee');
+    const p2MonA = makeMon('p2-mon-a', 'Staryu', 'staryu');
+    const p2Bench = makeMon('p2-bench', 'Psyduck', 'psyduck');
+    const wildMon = makeMon('wild-zubat', 'Zubat', 'zubat');
+
+    const buildActiveBattleDoc = (battleStatus: 'idle' | 'active' = 'active') => {
+      const doc = makeRoomDoc('COMBAT-GUARD', 'player-1');
+      doc.players['player-1'].team = [p1MonA, p1MonB];
+      doc.players['player-2'] = {
+        ...doc.players['player-1'],
+        playerId: 'player-2',
+        authUid: 'player-2-uid',
+        trainerName: 'Misty',
+        team: [p2MonA, p2Bench],
+      };
+      doc.wildRoster = [wildMon];
+      doc.arena = {
+        ...doc.arena,
+        battleStatus,
+        attackerId: 'player-1:p1-mon-a',
+        defenderId: 'wild:wild-zubat',
+        lockManualPokedexAdd: true,
+        freePokeballs: false,
+        battlefield: {
+          ...(doc.arena.battlefield ?? {
+            terrain: 'none',
+            attackerHazards: [],
+            defenderHazards: [],
+            attackerScreens: [],
+            defenderScreens: [],
+          }),
+          allySideIds: ['player-1:p1-mon-a'],
+          foeSideIds: ['wild:wild-zubat', 'player-2:p2-mon-a'],
+          selectedTargetIds: ['wild:wild-zubat', 'player-2:p2-mon-a'],
+        },
+      };
+      return doc;
+    };
+
+    const mockIntentTx = (doc: ReturnType<typeof makeRoomDoc>) => {
+      const txSet = vi.fn();
+      firestoreMocks.runTransaction.mockImplementationOnce(
+        async (_db: unknown, cb: (tx: unknown) => Promise<unknown>) =>
+          cb({
+            get: async () => ({ exists: () => true, data: () => doc }),
+            set: txSet,
+            update: vi.fn(),
+          }),
+      );
+      return txSet;
+    };
+
+    const mockMasterTx = (doc: ReturnType<typeof makeRoomDoc>) => {
+      const txUpdate = vi.fn();
+      firestoreMocks.runTransaction.mockImplementationOnce(
+        async (_db: unknown, cb: (tx: unknown) => Promise<unknown>) =>
+          cb({
+            get: async () => ({ exists: () => true, data: () => doc }),
+            update: txUpdate,
+            set: vi.fn(),
+          }),
+      );
+      return txUpdate;
+    };
+
+    const validReaction: PendingReactionPrompt = {
+      id: 'react-1',
+      attackerRefId: 'player-1:p1-mon-a',
+      attackerName: 'Pikachu',
+      defenderRefId: 'wild:wild-zubat',
+      defenderName: 'Zubat',
+      moveId: 'tackle',
+      moveName: 'Azione',
+      accuracySuccesses: 2,
+      status: 'pending',
+      createdAt: 1000,
+    };
+
+    const foreignReaction: PendingReactionPrompt = {
+      ...validReaction,
+      id: 'react-foreign',
+      attackerRefId: 'player-2:p2-mon-a',
+      defenderRefId: 'wild:wild-zubat',
+    };
+
+    const validEntryPrompt: PendingEntryAbilityPrompt = {
+      id: 'entry-1',
+      combatantRefId: 'player-1:p1-mon-a',
+      pokemonId: 'p1-mon-a',
+      pokemonName: 'Pikachu',
+      side: 'attacker',
+      abilityId: 'intimidate',
+      abilityNameIt: 'Prepotenza',
+      effectKind: 'intimidate',
+      summaryIt: 'Riduce Forza avversaria',
+      targetRefId: 'wild:wild-zubat',
+    };
+
+    // --- A. Out-of-battle (battleStatus === 'idle') blocks non-Master combat actions ---
+    const idleDoc = buildActiveBattleDoc('idle');
+    useRoomStore.setState({
+      status: 'connected',
+      roomCode: 'COMBAT-GUARD',
+      role: 'player',
+      playerId: 'player-1',
+      roomDoc: idleDoc,
+      hasHydratedRemoteSelf: true,
+      errorMessage: null,
+    });
+
+    await useRoomStore.getState().setRoomPendingReaction(validReaction);
+    expect(await useRoomStore.getState().setRoomPendingReactions([validReaction])).toBeNull();
+    expect(
+      await useRoomStore.getState().commitRoomCombatHitResolution({
+        attackerPokemon: p1MonA,
+        defenderPokemon: { ...wildMon, currentHp: 3 },
+      }),
+    ).toBeNull();
+    expect(
+      await useRoomStore.getState().commitRoomMultiTargetCombatHit({
+        attackerRefId: 'player-1:p1-mon-a',
+        targetResolutions: [
+          { targetRefId: 'wild:wild-zubat', damageDealt: 2, koTriggered: false },
+        ],
+        logEntries: [],
+      }),
+    ).toBeNull();
+    expect(
+      await useRoomStore.getState().deployRoomMultiKoReplacements({
+        replacements: [
+          {
+            side: 'ally',
+            replacedRefId: 'player-1:p1-mon-a',
+            replacementRefId: 'player-1:p1-mon-b',
+            replacementDisplayName: 'Eevee',
+            replacementBaseInitiative: 3,
+          },
+        ],
+      }),
+    ).toBeNull();
+    expect(
+      await useRoomStore.getState().enqueueRoomEntryAbilityPrompts(validEntryPrompt),
+    ).toEqual([]);
+    await useRoomStore.getState().setRoomActionNumber('attacker', 2);
+    expect(
+      (await useRoomStore.getState().applyRoomMoveStatChange('attacker', 'strength', 1))
+        .changed,
+    ).toBe(false);
+    expect(
+      await useRoomStore.getState().applyRoomBatonPassSwitch({
+        side: 'attacker',
+        outgoingPokemonId: 'p1-mon-a',
+        incomingPokemonId: 'p1-mon-b',
+        incomingRefId: 'player-1:p1-mon-b',
+      }),
+    ).toBe(false);
+    expect(
+      await useRoomStore.getState().recordRoomBallFetch('player-1:p1-mon-a'),
+    ).toBe(false);
+    expect(firestoreMocks.runTransaction).not.toHaveBeenCalled();
+
+    // --- B. Active battle: blocked unauthorized non-Master calls ---
+    const activeDoc = buildActiveBattleDoc('active');
+    activeDoc.masterRequest = {
+      id: 'req-p2-only',
+      kind: 'skill_check',
+      createdAt: 1000,
+      targetPlayerIds: ['player-2'],
+      subject: 'trainer',
+      reason: 'Solo Misty',
+      completedBy: [],
+    };
+    useRoomStore.setState({
+      role: 'player',
+      playerId: 'player-1',
+      roomDoc: activeDoc,
+      errorMessage: null,
+    });
+
+    // 1 & 2. Cannot clear pending reactions or enqueue for foreign combatants
+    await useRoomStore.getState().setRoomPendingReaction(null);
+    expect(useRoomStore.getState().errorMessage).toBe(
+      'Azione consentita solo al Master della stanza.',
+    );
+    expect(await useRoomStore.getState().setRoomPendingReactions([])).toBeNull();
+    await useRoomStore.getState().setRoomPendingReaction(foreignReaction);
+    expect(useRoomStore.getState().errorMessage).toBe(
+      'Puoi modificare solo il tuo allenatore e la tua squadra.',
+    );
+    expect(
+      await useRoomStore.getState().setRoomPendingReactions([foreignReaction]),
+    ).toBeNull();
+
+    // 3. commitRoomCombatHitResolution rejects disallowed arenaPatch keys (Master options, battleStatus) & uninvolved Pokemon
+    expect(
+      await useRoomStore.getState().commitRoomCombatHitResolution({
+        attackerPokemon: p1MonA,
+        arenaPatch: { lockManualPokedexAdd: false },
+      }),
+    ).toBeNull();
+    expect(useRoomStore.getState().errorMessage).toBe(
+      'Azione consentita solo al Master della stanza.',
+    );
+    expect(
+      await useRoomStore.getState().commitRoomCombatHitResolution({
+        attackerPokemon: p1MonA,
+        arenaPatch: { battleStatus: 'idle' },
+      }),
+    ).toBeNull();
+    expect(
+      await useRoomStore.getState().commitRoomCombatHitResolution({
+        attackerPokemon: p1MonA,
+        extraUpdatedPokemons: [{ ...p2Bench, currentHp: 0 }],
+      }),
+    ).toBeNull();
+    expect(useRoomStore.getState().errorMessage).toBe(
+      'Puoi modificare solo il tuo allenatore e la tua squadra.',
+    );
+
+    // 4. commitRoomMultiTargetCombatHit rejects unowned attacker or uninvolved target
+    expect(
+      await useRoomStore.getState().commitRoomMultiTargetCombatHit({
+        attackerRefId: 'player-2:p2-mon-a',
+        targetResolutions: [
+          { targetRefId: 'wild:wild-zubat', damageDealt: 2, koTriggered: false },
+        ],
+        logEntries: [],
+      }),
+    ).toBeNull();
+    expect(
+      await useRoomStore.getState().commitRoomMultiTargetCombatHit({
+        attackerRefId: 'player-1:p1-mon-a',
+        targetResolutions: [
+          { targetRefId: 'player-2:p2-bench', damageDealt: 2, koTriggered: false },
+        ],
+        logEntries: [],
+      }),
+    ).toBeNull();
+
+    // 5. deployRoomMultiKoReplacements rejects replacing unowned Pokemon
+    expect(
+      await useRoomStore.getState().deployRoomMultiKoReplacements({
+        replacements: [
+          {
+            side: 'foe',
+            replacedRefId: 'player-2:p2-mon-a',
+            replacementRefId: 'player-2:p2-bench',
+            replacementDisplayName: 'Psyduck',
+            replacementBaseInitiative: 2,
+          },
+        ],
+      }),
+    ).toBeNull();
+
+    // 6. enqueueRoomEntryAbilityPrompts rejects unowned combatant
+    expect(
+      await useRoomStore.getState().enqueueRoomEntryAbilityPrompts({
+        ...validEntryPrompt,
+        combatantRefId: 'player-2:p2-mon-a',
+      }),
+    ).toEqual([]);
+
+    // 7. setRoomActionNumber rejects defender side not owned by player-1
+    await useRoomStore.getState().setRoomActionNumber('defender', 3);
+
+    // 8. applyRoomMoveStatChange rejects when player does not own either active combatant
+    const foreignBattleDoc = buildActiveBattleDoc('active');
+    foreignBattleDoc.arena.attackerId = 'player-2:p2-mon-a';
+    foreignBattleDoc.arena.defenderId = 'wild:wild-zubat';
+    useRoomStore.setState({ roomDoc: foreignBattleDoc });
+    expect(
+      (await useRoomStore.getState().applyRoomMoveStatChange('attacker', 'strength', 1))
+        .changed,
+    ).toBe(false);
+    useRoomStore.setState({ roomDoc: activeDoc });
+
+    // 9. applyRoomBatonPassSwitch rejects unowned side or incoming Pokemon
+    expect(
+      await useRoomStore.getState().applyRoomBatonPassSwitch({
+        side: 'defender',
+        outgoingPokemonId: 'wild-zubat',
+        incomingPokemonId: 'p1-mon-b',
+        incomingRefId: 'player-1:p1-mon-b',
+      }),
+    ).toBe(false);
+
+    // 10. recordRoomBallFetch rejects unowned or benched (non-active) Pokemon
+    expect(
+      await useRoomStore.getState().recordRoomBallFetch('player-2:p2-mon-a'),
+    ).toBe(false);
+    expect(
+      await useRoomStore.getState().recordRoomBallFetch('player-1:p1-mon-b'),
+    ).toBe(false);
+
+    // 11. completeRoomMasterRequest rejects untargeted player
+    await useRoomStore.getState().completeRoomMasterRequest('Fatto');
+    expect(useRoomStore.getState().errorMessage).toBe(
+      'Puoi modificare solo il tuo allenatore e la tua squadra.',
+    );
+    expect(firestoreMocks.runTransaction).not.toHaveBeenCalled();
+
+    // --- C. Active battle: legitimate non-Master player flows succeed with payload sanitization ---
+    // 1 & 2. Pending reactions enqueue
+    const txReact1 = mockIntentTx(activeDoc);
+    await useRoomStore.getState().setRoomPendingReaction(validReaction);
+    expect(txReact1).toHaveBeenCalledTimes(1);
+
+    const txReactList = mockIntentTx(activeDoc);
+    expect(
+      await useRoomStore.getState().setRoomPendingReactions([validReaction]),
+    ).not.toBeNull();
+    expect(txReactList).toHaveBeenCalledTimes(1);
+
+    // 3. commitRoomCombatHitResolution strips masterOverride and clamps non-owned defender fields
+    const txHit = mockIntentTx(activeDoc);
+    const hitRes = await useRoomStore.getState().commitRoomCombatHitResolution({
+      attackerPokemon: { ...p1MonA, currentWill: 2 },
+      defenderPokemon: {
+        ...wildMon,
+        currentHp: 2,
+        nickname: 'HACKED-NAME',
+        happiness: 99,
+      },
+      arenaPatch: { attackerActionNumber: 2 },
+      weather: 'rain',
+      masterOverride: true,
+    });
+    expect(hitRes).not.toBeNull();
+    expect(txHit).toHaveBeenCalledTimes(1);
+    const submittedHitPayload = txHit.mock.calls[0][1].payload.payload;
+    expect(submittedHitPayload.masterOverride).toBeUndefined();
+    expect(submittedHitPayload.defenderPokemon.currentHp).toBe(2);
+    expect(submittedHitPayload.defenderPokemon.nickname).toBe('Zubat');
+    expect(submittedHitPayload.defenderPokemon.happiness).toBe(2);
+
+    // 4. commitRoomMultiTargetCombatHit clamps non-owned targets to battle-safe fields
+    const txMulti = mockIntentTx(activeDoc);
+    const multiRes = await useRoomStore.getState().commitRoomMultiTargetCombatHit({
+      attackerRefId: 'player-1:p1-mon-a',
+      targetResolutions: [
+        {
+          targetRefId: 'wild:wild-zubat',
+          updatedPokemon: { ...wildMon, currentHp: 1, nickname: 'TAMPERED' },
+          damageDealt: 4,
+          koTriggered: false,
+        },
+      ],
+      logEntries: [],
+    });
+    expect(multiRes).not.toBeNull();
+    expect(
+      txMulti.mock.calls[0][1].payload.payload.targetResolutions[0].updatedPokemon
+        .currentHp,
+    ).toBe(1);
+    expect(
+      txMulti.mock.calls[0][1].payload.payload.targetResolutions[0].updatedPokemon
+        .nickname,
+    ).toBe('Zubat');
+
+    // 5. deployRoomMultiKoReplacements for owned Pokemon
+    const txKo = mockIntentTx(activeDoc);
+    expect(
+      await useRoomStore.getState().deployRoomMultiKoReplacements({
+        replacements: [
+          {
+            side: 'ally',
+            replacedRefId: 'player-1:p1-mon-a',
+            replacementRefId: 'player-1:p1-mon-b',
+            replacementDisplayName: 'Eevee',
+            replacementBaseInitiative: 3,
+          },
+        ],
+      }),
+    ).not.toBeNull();
+    expect(txKo).toHaveBeenCalledTimes(1);
+
+    // 6. enqueueRoomEntryAbilityPrompts for owned Pokemon
+    const txEntry = mockIntentTx(activeDoc);
+    expect(
+      await useRoomStore.getState().enqueueRoomEntryAbilityPrompts(validEntryPrompt),
+    ).toHaveLength(1);
+    expect(txEntry).toHaveBeenCalledTimes(1);
+
+    // 7. setRoomActionNumber for owned attacker side
+    const txActionNum = mockIntentTx(activeDoc);
+    await useRoomStore.getState().setRoomActionNumber('attacker', 2);
+    expect(txActionNum).toHaveBeenCalledTimes(1);
+
+    // 8. applyRoomMoveStatChange on own side or opponent side during active battle
+    const txStat = mockIntentTx(activeDoc);
+    expect(
+      (await useRoomStore.getState().applyRoomMoveStatChange('defender', 'strength', -1))
+        .changed,
+    ).toBe(true);
+    expect(txStat).toHaveBeenCalledTimes(1);
+
+    // 9. applyRoomBatonPassSwitch for owned attacker side
+    const txBaton = mockIntentTx(activeDoc);
+    expect(
+      await useRoomStore.getState().applyRoomBatonPassSwitch({
+        side: 'attacker',
+        outgoingPokemonId: 'p1-mon-a',
+        incomingPokemonId: 'p1-mon-b',
+        incomingRefId: 'player-1:p1-mon-b',
+      }),
+    ).toBe(true);
+    expect(txBaton).toHaveBeenCalledTimes(1);
+
+    // 10. recordRoomBallFetch for owned active combatant
+    const txBall = mockIntentTx(activeDoc);
+    expect(
+      await useRoomStore.getState().recordRoomBallFetch('player-1:p1-mon-a'),
+    ).toBe(true);
+    expect(txBall).toHaveBeenCalledTimes(1);
+
+    // 11. completeRoomMasterRequest succeeds when targeted ('all' or own playerId)
+    activeDoc.masterRequest = {
+      ...activeDoc.masterRequest,
+      targetPlayerIds: ['player-1'],
+    };
+    const txReqSelf = mockIntentTx(activeDoc);
+    await useRoomStore.getState().completeRoomMasterRequest('Ok');
+    expect(txReqSelf).toHaveBeenCalledTimes(1);
+
+    activeDoc.masterRequest = {
+      ...activeDoc.masterRequest,
+      targetPlayerIds: 'all',
+    };
+    const txReqAll = mockIntentTx(activeDoc);
+    await useRoomStore.getState().completeRoomMasterRequest('Ok all');
+    expect(txReqAll).toHaveBeenCalledTimes(1);
+
+    // --- D. Master retains unrestricted overrides (including clearing reactions & masterOverride) ---
+    useRoomStore.setState({
+      role: 'master',
+      playerId: 'host-1',
+      roomDoc: idleDoc,
+      errorMessage: null,
+    });
+    const txMasterClear = mockMasterTx(idleDoc);
+    await useRoomStore.getState().setRoomPendingReaction(null);
+    expect(txMasterClear).toHaveBeenCalledTimes(1);
+
+    const txMasterHit = mockMasterTx(idleDoc);
+    await useRoomStore.getState().commitRoomCombatHitResolution({
+      defenderPokemon: { ...wildMon, currentHp: 1, nickname: 'Boss Zubat' },
+      arenaPatch: { lockManualPokedexAdd: false },
+      masterOverride: true,
+    });
+    expect(txMasterHit).toHaveBeenCalledTimes(1);
+
+    // --- E. firestore.rules protects all 5 Master battle option lock keys ---
+    for (const optionKey of [
+      'allowFreeTransformations',
+      'dynamaxSpotActive',
+      'hideMoveEffectiveness',
+      'freePokeballs',
+      'lockManualPokedexAdd',
+    ]) {
+      expect(firestoreRulesSource).toContain(optionKey);
+    }
+    expect(firestoreRulesSource).toContain('validPlayerArenaIntent()');
   });
 });
 

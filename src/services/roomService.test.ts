@@ -4107,8 +4107,12 @@ describe('Wave 1 — Blocco 1A: Sicurezza ruoli, anti-hijack e guardie', () => {
       expect(okUpdate.ok).toBe(true);
       expect(useRoomStore.getState().errorMessage).toBeNull();
 
-      // Anche applyRoomMoveStatChange riuscito pulisce errorMessage residuo
-      useRoomStore.setState({ errorMessage: 'Errore precedente' });
+      // Anche applyRoomMoveStatChange riuscito (in battaglia attiva con proprio Pokémon) pulisce errorMessage residuo
+      const activeMon = makeDummyPokemon('team-1', 'Pikachu');
+      room.players['player-1'].team = [activeMon];
+      room.arena.battleStatus = 'active';
+      room.arena.attackerId = 'player-1:team-1';
+      useRoomStore.setState({ roomDoc: room, errorMessage: 'Errore precedente' });
       mockFirestoreDocTransaction(room);
       await useRoomStore.getState().applyRoomMoveStatChange('attacker', 'strength', 1);
       expect(useRoomStore.getState().errorMessage).toBeNull();
@@ -12922,13 +12926,11 @@ describe('Pending reaction batch pruning & non-Master permission guards', () => 
       });
       expect(setSingleSpy).toHaveBeenCalledTimes(1);
       expect(setSingleSpy).toHaveBeenCalledWith(null);
-      expect(useRoomStore.getState().errorMessage).toBeNull();
       expect(txUpdates).toHaveLength(0);
-      // First intent dismisses p1Reaction; second intent clears legacy single pendingReaction
-      expect(txSets).toHaveLength(2);
+      // First intent dismisses p1Reaction; non-Master setRoomPendingReaction(null) is blocked (Master-only)
+      expect(txSets).toHaveLength(1);
       expect(txSets[0].kind).toBe('arena_resolve_pending_reaction_by_id');
-      expect(txSets[1].kind).toBe('arena_set_pending_reaction');
-      expect((txSets[1].payload as Record<string, unknown>).prompt).toBeNull();
+      expect(useRoomStore.getState().errorMessage).toBeNull();
     } finally {
       useRoomStore.setState(original);
     }

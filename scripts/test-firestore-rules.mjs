@@ -337,3 +337,182 @@ test('Master CAN update root room fields, manage player subcollection docs, and 
   // Deny-by-default on unrelated collections
   await assertFails(getDoc(doc(masterDb, 'secret', 'doc-1')));
 });
+
+test('enforces Master battle option locks on root arena and mediated arena intents', async () => {
+  const masterDb = testEnv.authenticatedContext(MASTER_UID).firestore();
+  const p1Db = testEnv.authenticatedContext(PLAYER1_UID).firestore();
+  const masterRoomRef = doc(masterDb, 'rooms', ROOM_CODE);
+  const p1RoomRef = doc(p1Db, 'rooms', ROOM_CODE);
+
+  const masterBattleOptionFlags = [
+    'allowFreeTransformations',
+    'dynamaxSpotActive',
+    'hideMoveEffectiveness',
+    'freePokeballs',
+    'lockManualPokedexAdd',
+  ];
+
+  // Legacy room has none of the 5 optional arena flags initially; Master can set all 5
+  await assertSucceeds(
+    updateDoc(masterRoomRef, {
+      'arena.allowFreeTransformations': true,
+      'arena.dynamaxSpotActive': true,
+      'arena.hideMoveEffectiveness': true,
+      'arena.freePokeballs': true,
+      'arena.lockManualPokedexAdd': true,
+      updatedAt: 4000,
+    }),
+  );
+
+  // Non-master direct root arena writes modifying or adding any of the 5 flags fail
+  for (const flag of masterBattleOptionFlags) {
+    await assertFails(
+      updateDoc(p1RoomRef, {
+        [`arena.${flag}`]: false,
+      }),
+    );
+    await assertFails(
+      updateDoc(p1RoomRef, {
+        arena: {
+          battleStatus: 'active',
+          round: 1,
+          combatLog: [],
+          [flag]: false,
+        },
+      }),
+    );
+  }
+
+  // Non-master arena_commit_combat_hit intent succeeds when all 5 flags are absent/untouched
+  await assertSucceeds(
+    setDoc(doc(p1Db, 'rooms', ROOM_CODE, 'intents', 'intent-hit-ok'), {
+      intentId: 'intent-hit-ok',
+      kind: 'arena_commit_combat_hit',
+      playerId: 'player-1',
+      authUid: PLAYER1_UID,
+      status: 'pending',
+      createdAt: 4001,
+      payload: {
+        patchId: 'patch-1',
+        payload: {
+          arenaPatch: {
+            attackerActionNumber: 2,
+            battlefield: { terrain: 'grassy' },
+          },
+        },
+      },
+    }),
+  );
+
+  // Non-master arena_commit_combat_hit intent fails if masterOverride is true
+  await assertFails(
+    setDoc(doc(p1Db, 'rooms', ROOM_CODE, 'intents', 'intent-hit-override'), {
+      intentId: 'intent-hit-override',
+      kind: 'arena_commit_combat_hit',
+      playerId: 'player-1',
+      authUid: PLAYER1_UID,
+      status: 'pending',
+      createdAt: 4002,
+      payload: {
+        patchId: 'patch-2',
+        payload: {
+          masterOverride: true,
+        },
+      },
+    }),
+  );
+
+  // Non-master arena intents modifying or adding any of the 5 Master battle option flags fail
+  for (const flag of masterBattleOptionFlags) {
+    await assertFails(
+      setDoc(doc(p1Db, 'rooms', ROOM_CODE, 'intents', `intent-hit-arena-${flag}`), {
+        intentId: `intent-hit-arena-${flag}`,
+        kind: 'arena_commit_combat_hit',
+        playerId: 'player-1',
+        authUid: PLAYER1_UID,
+        status: 'pending',
+        createdAt: 4003,
+        payload: {
+          patchId: 'patch-3',
+          payload: {
+            arenaPatch: { [flag]: false },
+          },
+        },
+      }),
+    );
+
+    await assertFails(
+      setDoc(doc(p1Db, 'rooms', ROOM_CODE, 'intents', `intent-hit-bf-${flag}`), {
+        intentId: `intent-hit-bf-${flag}`,
+        kind: 'arena_commit_combat_hit',
+        playerId: 'player-1',
+        authUid: PLAYER1_UID,
+        status: 'pending',
+        createdAt: 4004,
+        payload: {
+          patchId: 'patch-4',
+          payload: {
+            arenaPatch: { battlefield: { [flag]: false } },
+          },
+        },
+      }),
+    );
+
+    await assertFails(
+      setDoc(doc(p1Db, 'rooms', ROOM_CODE, 'intents', `intent-bf-patch-${flag}`), {
+        intentId: `intent-bf-patch-${flag}`,
+        kind: 'arena_update_battlefield',
+        playerId: 'player-1',
+        authUid: PLAYER1_UID,
+        status: 'pending',
+        createdAt: 4005,
+        payload: {
+          patch: { [flag]: false },
+        },
+      }),
+    );
+  }
+
+  // Non-master cannot clear pending reactions via forged intents
+  await assertFails(
+    setDoc(doc(p1Db, 'rooms', ROOM_CODE, 'intents', 'intent-clear-reaction'), {
+      intentId: 'intent-clear-reaction',
+      kind: 'arena_set_pending_reaction',
+      playerId: 'player-1',
+      authUid: PLAYER1_UID,
+      status: 'pending',
+      createdAt: 4006,
+      payload: { prompt: null },
+    }),
+  );
+  await assertFails(
+    setDoc(doc(p1Db, 'rooms', ROOM_CODE, 'intents', 'intent-clear-reactions'), {
+      intentId: 'intent-clear-reactions',
+      kind: 'arena_set_pending_reactions',
+      playerId: 'player-1',
+      authUid: PLAYER1_UID,
+      status: 'pending',
+      createdAt: 4007,
+      payload: { prompts: [] },
+    }),
+  );
+
+  // Valid non-master pending reaction enqueue intent succeeds
+  await assertSucceeds(
+    setDoc(doc(p1Db, 'rooms', ROOM_CODE, 'intents', 'intent-reaction-ok'), {
+      intentId: 'intent-reaction-ok',
+      kind: 'arena_set_pending_reaction',
+      playerId: 'player-1',
+      authUid: PLAYER1_UID,
+      status: 'pending',
+      createdAt: 4008,
+      payload: {
+        prompt: {
+          id: 'react-1',
+          attackerRefId: 'player-1:pika',
+          defenderRefId: 'wild:zubat',
+        },
+      },
+    }),
+  );
+});
