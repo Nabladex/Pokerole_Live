@@ -18900,3 +18900,213 @@ describe('Corebook v3.0 [p. 92-94] — Weather rules, Support blocks, overwrite 
   });
 });
 
+describe('Arena combat context engine integration (Gigamax, Codasurf, Ventoincoda, Rompiforma, multi-hit lethal)', () => {
+  const typeChart = typeChartData as TypeChart;
+  const baseSp: PokemonSpecies = {
+    id: 'ctx-mon',
+    dexNumber: 25,
+    name: 'CtxMon',
+    types: ['Electric'],
+    baseHp: 4,
+    attributes: {
+      strength: { min: 1, max: 5 },
+      dexterity: { min: 1, max: 5 },
+      vitality: { min: 1, max: 5 },
+      special: { min: 1, max: 5 },
+      insight: { min: 1, max: 5 },
+    },
+    abilities: ['surge-surfer'],
+    suggestedRank: 'starter',
+    evolutiveStage: 'Final',
+    evolutionInfoIt: '',
+    heightM: 0.8,
+    weightKg: 30,
+    descriptionIt: '',
+    learnset: [],
+  };
+  const baseMon: PokemonInstance = {
+    instanceId: 'ctx-1',
+    speciesId: 'ctx-mon',
+    nickname: 'Raichu',
+    rank: 'starter',
+    abilityId: 'surge-surfer',
+    nature: 'Audace',
+    attributes: {
+      strength: 3,
+      dexterity: 3,
+      vitality: 3,
+      special: 3,
+      insight: 2,
+    },
+    socialAttributes: { tough: 1, cool: 1, beauty: 1, cute: 1, clever: 1 },
+    skills: {
+      brawl: 2,
+      channel: 2,
+      clash: 2,
+      evasion: 2,
+      alert: 1,
+      athletic: 1,
+      nature: 1,
+      stealth: 1,
+      etiquette: 0,
+      intimidate: 0,
+      perform: 0,
+    },
+    currentHp: 7,
+    currentWill: 4,
+    statuses: [],
+    knownMoveIds: ['tackle'],
+    loyalty: 2,
+    happiness: 2,
+    trainingPoints: 0,
+  };
+  const tackleMove: MoveData = {
+    id: 'tackle',
+    name: 'Tackle',
+    nameIt: 'Azione',
+    type: 'Normal',
+    category: 'Physical',
+    power: 2,
+    accuracyAttributes: ['dexterity'],
+    accuracySkills: ['brawl'],
+    damageAttributes: ['strength'],
+    target: 'single',
+    effectIt: '',
+  };
+
+  it('applies Codasurf on Campo Elettrico and Gigamax stat boost in calculateAccuracyPool', () => {
+    const baseAcc = calculateAccuracyPool({
+      attacker: baseMon,
+      attackerSpecies: baseSp,
+      move: tackleMove,
+      actionNumber: 1,
+      defenseMode: 'videogame',
+    });
+    const surgeAcc = calculateAccuracyPool({
+      attacker: baseMon,
+      attackerSpecies: baseSp,
+      move: tackleMove,
+      actionNumber: 1,
+      defenseMode: 'videogame',
+      terrain: 'electric',
+    });
+    expect(surgeAcc.attributeValue).toBe(baseAcc.attributeValue + 2);
+
+    const gmaxAcc = calculateAccuracyPool({
+      attacker: { ...baseMon, abilityId: 'static' },
+      attackerSpecies: baseSp,
+      move: tackleMove,
+      actionNumber: 1,
+      defenseMode: 'videogame',
+      attackerTransform: { kind: 'gigamax', roundsRemaining: 3 },
+    });
+    expect(gmaxAcc.dicePool).toBeGreaterThan(baseAcc.dicePool);
+  });
+
+  it('applies Terastallize clash types and respects masterOverride on Campo Psichico and Fiori Incantevoli', () => {
+    const fireMove: MoveData = {
+      ...tackleMove,
+      id: 'ember',
+      nameIt: 'Braciere',
+      type: 'Fire',
+    };
+    const grassSp: PokemonSpecies = { ...baseSp, id: 'grass-mon', types: ['Grass'] };
+    const rockTeraClash = resolveReaction(
+      'clash',
+      baseMon,
+      grassSp,
+      baseSp,
+      1,
+      fireMove,
+      'videogame',
+      typeChart,
+      {
+        attacker: baseMon,
+        clashMove: tackleMove,
+        defenderTransform: { kind: 'terastallize', teraType: 'Water' },
+      },
+      () => 0.99,
+    );
+    expect(rockTeraClash.allowed).toBe(true);
+    expect(rockTeraClash.succeeded).toBe(true);
+    // Fire vs Water Tera is resisted (1 + (-1) = 0 clash damage to defender)
+    expect(rockTeraClash.clashDamageToDefender).toBe(0);
+
+    const blockedEnv = resolveReaction(
+      'evasion',
+      baseMon,
+      grassSp,
+      baseSp,
+      1,
+      fireMove,
+      'videogame',
+      typeChart,
+      { envChallenge: 'enchanted-flowers' },
+      () => 0.99,
+    );
+    expect(blockedEnv.allowed).toBe(false);
+
+    const allowedEnv = resolveReaction(
+      'evasion',
+      baseMon,
+      grassSp,
+      baseSp,
+      1,
+      fireMove,
+      'videogame',
+      typeChart,
+      { envChallenge: 'enchanted-flowers', masterOverride: true },
+      () => 0.99,
+    );
+    expect(allowedEnv.allowed).toBe(true);
+  });
+
+  it('tracks lethal damage per hit in resolveMultiHitAttack and ignores Vigore with Rompiforma', () => {
+    const lethalMultiMove: MoveData = {
+      ...tackleMove,
+      id: 'lethal-multi',
+      nameIt: 'Doppio Taglio Letale',
+      power: 4,
+      isLethal: true,
+      effectIt: 'Azione Doppia.',
+    };
+    const mbAttacker: PokemonInstance = {
+      ...baseMon,
+      instanceId: 'mb-atk',
+      abilityId: 'mold-breaker',
+      attributes: { ...baseMon.attributes, strength: 5, dexterity: 5 },
+    };
+    const sturdyDefender: PokemonInstance = {
+      ...baseMon,
+      instanceId: 'sturdy-def',
+      abilityId: 'sturdy',
+      currentHp: 3,
+      attributes: { ...baseMon.attributes, vitality: 1 },
+    };
+    const multiRes = resolveMultiHitAttack(
+      {
+        attacker: mbAttacker,
+        attackerSpecies: baseSp,
+        move: lethalMultiMove,
+        defender: sturdyDefender,
+        actionNumber: 1,
+        defenseMode: 'videogame',
+      },
+      {
+        attacker: mbAttacker,
+        attackerSpecies: baseSp,
+        defender: sturdyDefender,
+        defenderSpecies: baseSp,
+        move: lethalMultiMove,
+        defenseMode: 'videogame',
+      },
+      2,
+      typeChart,
+      () => 0.99,
+    );
+    expect(multiRes.hitsLanded).toBeGreaterThanOrEqual(1);
+    expect(multiRes.updatedDefender?.currentHp).toBe(0);
+    expect((multiRes.updatedDefender?.lethalDamage ?? 0)).toBeGreaterThan(0);
+  });
+});
+

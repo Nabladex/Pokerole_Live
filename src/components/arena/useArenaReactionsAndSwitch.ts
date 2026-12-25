@@ -52,6 +52,10 @@ import {
   type PokemonType,
   type StatModifiers,
 } from '../../types';
+import {
+  buildDamageApplicationOptions,
+  buildReactionOptions,
+} from './helpers';
 import type { ArenaDerivedState } from './useArenaDerivedState';
 import type { useArenaFieldAndSession } from './useArenaFieldAndSession';
 import type { useArenaTurnTracker } from './useArenaTurnTracker';
@@ -367,18 +371,20 @@ export function useArenaReactionsAndSwitch({
         moveObj,
         activeDefenseMode,
         data.typeChart,
-        {
+        buildReactionOptions({
+          attacker: promptAtkMon,
+          battlefield: activeBattlefield,
+          weather: activeWeather,
+          targetDefenderRefId: prompt.defenderRefId,
+          targetAttackerRefId: prompt.attackerRefId,
+          attackerRefId,
+          defenderRefId,
+          allySideIds: battleSides.allySideIds,
+          foeSideIds: battleSides.foeSideIds,
           defenderModifiers: targetMods,
           ignoredPainSuccesses: defIgnoredPain,
-          defenderTransform:
-            activeBattlefield.transformsByRefId?.[prompt.defenderRefId] ??
-            (prompt.defenderRefId === defenderRefId
-              ? activeBattlefield.defenderTransform
-              : undefined),
-          weather: activeWeather,
-          terrain: activeBattlefield.terrain,
           itemsMap: data.itemsMap,
-        },
+        }),
       );
       if (!res.allowed) {
         logCombatEvent(
@@ -534,24 +540,21 @@ export function useArenaReactionsAndSwitch({
         moveObj,
         activeDefenseMode,
         data.typeChart,
-        {
+        buildReactionOptions({
+          attacker: atkMon,
+          battlefield: activeBattlefield,
+          weather: activeWeather,
+          targetDefenderRefId: prompt.defenderRefId,
+          targetAttackerRefId: prompt.attackerRefId,
+          attackerRefId,
+          defenderRefId,
+          allySideIds: battleSides.allySideIds,
+          foeSideIds: battleSides.foeSideIds,
           defenderModifiers: targetMods,
           ignoredPainSuccesses: defIgnoredPain,
           clashMove: resolvedClashMove,
-          defenderTransform:
-            activeBattlefield.transformsByRefId?.[prompt.defenderRefId] ??
-            (prompt.defenderRefId === defenderRefId
-              ? activeBattlefield.defenderTransform
-              : undefined),
-          attackerTransform:
-            activeBattlefield.transformsByRefId?.[prompt.attackerRefId] ??
-            (prompt.attackerRefId === attackerRefId
-              ? activeBattlefield.attackerTransform
-              : undefined),
-          weather: activeWeather,
-          terrain: activeBattlefield.terrain,
           itemsMap: data.itemsMap,
-        },
+        }),
       );
       if (!res.allowed) {
         logCombatEvent(
@@ -576,7 +579,11 @@ export function useArenaReactionsAndSwitch({
             targetSp,
             res.clashDamageToDefender,
             activeDefenseMode,
-            { itemsMap: data.itemsMap },
+            buildDamageApplicationOptions({
+              attacker: atkMon,
+              move: moveObj,
+              itemsMap: data.itemsMap,
+            }),
           );
           const dBerry = applyHeldBerryCheck(dDmg.updatedPokemon, targetSp);
           mutateCombatantPokemon(prompt.defenderRefId, dBerry.pokemon);
@@ -601,7 +608,11 @@ export function useArenaReactionsAndSwitch({
               atkSp,
               clashDelta.delta,
               activeDefenseMode,
-              { itemsMap: data.itemsMap },
+              buildDamageApplicationOptions({
+                attacker: targetMon,
+                move: resolvedClashMove,
+                itemsMap: data.itemsMap,
+              }),
             );
             const aBerry = applyHeldBerryCheck(aDmg.updatedPokemon, atkSp);
             mutateCombatantPokemon(prompt.attackerRefId, aBerry.pokemon);
@@ -1328,7 +1339,10 @@ export function useArenaReactionsAndSwitch({
   };
 
 
-  const handleReaction = (kind: 'evasion' | 'clash'): ReactionResult | null => {
+  const handleReaction = (
+    kind: 'evasion' | 'clash',
+    options?: { masterOverride?: boolean },
+  ): ReactionResult | null => {
     if (
       !attacker ||
       !attackerSpecies ||
@@ -1351,11 +1365,22 @@ export function useArenaReactionsAndSwitch({
       selectedMove,
       activeDefenseMode,
       data.typeChart,
-      {
+      buildReactionOptions({
+        attacker,
+        battlefield: activeBattlefield,
+        weather: activeWeather,
+        targetDefenderRefId: defenderRefId,
+        targetAttackerRefId: attackerRefId,
+        attackerRefId,
+        defenderRefId,
+        allySideIds: battleSides.allySideIds,
+        foeSideIds: battleSides.foeSideIds,
         clashMove: kind === 'clash' ? clashMove : undefined,
         defenderModifiers: activeArena.defenderModifiers,
         ignoredPainSuccesses: defenderIgnoredPain,
-      },
+        itemsMap: data.itemsMap,
+        masterOverride: options?.masterOverride,
+      }),
     );
     patchLiveBattle({ reactionResult: reaction });
     const actionLabel =

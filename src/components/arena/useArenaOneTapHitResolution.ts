@@ -58,7 +58,10 @@ import {
   type TargetRedirectionEffect,
   type WeatherId,
 } from '../../types';
-import { sanitizeTwoTurnState } from './helpers';
+import {
+  buildDamageApplicationOptions,
+  sanitizeTwoTurnState,
+} from './helpers';
 import type { ArenaDerivedState } from './useArenaDerivedState';
 
 export interface UseArenaOneTapHitResolutionParams {
@@ -623,16 +626,12 @@ export function useArenaOneTapHitResolution({
             tSp,
             targetDmgRoll.finalDamage,
             activeDefenseMode,
-            {
-              isLethal:
-                selectedMove.isLethal || Boolean(targetDmgRoll.applyLethalDamage),
+            buildDamageApplicationOptions({
+              attacker: nextAtk,
+              move: selectedMove,
+              damageResult: targetDmgRoll,
               itemsMap: data.itemsMap,
-              bypassSubstitute: doesMoveBypassSubstitute(
-                selectedMove,
-                nextAtk,
-                getEffectiveAbilityId(nextAtk),
-              ),
-            },
+            }),
           );
           nextTarget = dmgApplied.updatedPokemon;
           actualDmg = dmgApplied.actualDamage;
@@ -1215,15 +1214,12 @@ export function useArenaOneTapHitResolution({
         defenderSpecies,
         resolvedDamage.finalDamage,
         activeDefenseMode,
-        {
-          isLethal: selectedMove.isLethal || Boolean(resolvedDamage.applyLethalDamage),
+        buildDamageApplicationOptions({
+          attacker: nextAttacker,
+          move: selectedMove,
+          damageResult: resolvedDamage,
           itemsMap: data.itemsMap,
-          bypassSubstitute: doesMoveBypassSubstitute(
-            selectedMove,
-            nextAttacker,
-            getEffectiveAbilityId(nextAttacker),
-          ),
-        },
+        }),
       );
       nextDefender = dmgRes.updatedPokemon;
       actualDamage = dmgRes.actualDamage;
