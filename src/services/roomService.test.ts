@@ -13866,6 +13866,269 @@ describe('Master-only live arena Pokedex seen writes and diff-skipping', () => {
   });
 });
 
+describe('Fold liveBattlePatch and multi-target weather into combat hit transactions', () => {
+  it('applyCombatHitResolutionInRoomDoc emits dot-notated liveBattle.* fields when provided and omits them when absent', () => {
+    const atk = makeDummyPokemon('atk-lb-1', 'Pikachu', 6);
+    const def = makeDummyPokemon('def-lb-1', 'Charmander', 6);
+    const doc = buildFreshRoomDocument({
+      roomCode: 'LB01',
+      hostId: 'host-1',
+      trainerName: 'Master',
+      trainerRank: 'master',
+      defenseMode: 'videogame',
+      patchId: 'init-lb-1',
+      now: 1000,
+    });
+    doc.players['host-1'].team = [atk];
+    doc.wildRoster = [def];
+    doc.arena = {
+      ...doc.arena,
+      attackerId: 'host-1:atk-lb-1',
+      defenderId: 'wild:def-lb-1',
+      battleStatus: 'active',
+    };
+
+    const withPatch = applyCombatHitResolutionInRoomDoc(
+      doc,
+      {
+        attackerPokemon: atk,
+        defenderPokemon: { ...def, currentHp: 3 },
+        liveBattlePatch: {
+          damageApplied: true,
+          effectsApplied: true,
+          hitResolved: true,
+          lastActorName: 'Ash',
+          extraDice: undefined,
+          updatedAt: 123,
+        },
+      },
+      'patch_lb_1',
+      9001,
+    );
+
+    expect(hasUndefinedDeep(withPatch.firestoreFields)).toBe(false);
+    expect(withPatch.firestoreFields.liveBattle).toBeUndefined();
+    expect(withPatch.firestoreFields['liveBattle.damageApplied']).toBe(true);
+    expect(withPatch.firestoreFields['liveBattle.effectsApplied']).toBe(true);
+    expect(withPatch.firestoreFields['liveBattle.hitResolved']).toBe(true);
+    expect(withPatch.firestoreFields['liveBattle.lastActorName']).toBe('Ash');
+    expect(withPatch.firestoreFields['liveBattle.updatedAt']).toBe(9001);
+    expect('liveBattle.extraDice' in withPatch.firestoreFields).toBe(false);
+
+    const withoutPatch = applyCombatHitResolutionInRoomDoc(
+      doc,
+      {
+        attackerPokemon: atk,
+        defenderPokemon: { ...def, currentHp: 3 },
+      },
+      'patch_lb_2',
+      9002,
+    );
+    expect(hasUndefinedDeep(withoutPatch.firestoreFields)).toBe(false);
+    expect(
+      Object.keys(withoutPatch.firestoreFields).some((k) =>
+        k.startsWith('liveBattle'),
+      ),
+    ).toBe(false);
+  });
+
+  it('applyMultiTargetCombatHitInRoomDoc emits dot-notated liveBattle.* fields and weather when provided and omits them when absent', () => {
+    const atk = makeDummyPokemon('atk-mlb-1', 'Pikachu', 6);
+    const wild1 = makeDummyPokemon('wild-mlb-1', 'Zubat', 4);
+    const doc = buildFreshRoomDocument({
+      roomCode: 'LB02',
+      hostId: 'host-1',
+      trainerName: 'Master',
+      trainerRank: 'master',
+      defenseMode: 'videogame',
+      patchId: 'init-lb-2',
+      now: 1000,
+    });
+    doc.players['host-1'].team = [atk];
+    doc.wildRoster = [wild1];
+    doc.arena = {
+      ...doc.arena,
+      attackerId: 'host-1:atk-mlb-1',
+      defenderId: 'wild:wild-mlb-1',
+      battleStatus: 'active',
+    };
+
+    const withPatchAndWeather = applyMultiTargetCombatHitInRoomDoc(
+      doc,
+      {
+        attackerRefId: 'host-1:atk-mlb-1',
+        updatedAttacker: atk,
+        targetResolutions: [
+          {
+            targetRefId: 'wild:wild-mlb-1',
+            updatedPokemon: { ...wild1, currentHp: 1 },
+            damageDealt: 3,
+            koTriggered: false,
+          },
+        ],
+        logEntries: [],
+        weather: 'rain',
+        liveBattlePatch: {
+          damageApplied: true,
+          effectsApplied: true,
+          hitResolved: true,
+          lastActorName: 'Misty',
+          extraDice: undefined,
+        },
+      },
+      'patch_mlb_1',
+      9101,
+    );
+
+    expect(hasUndefinedDeep(withPatchAndWeather.firestoreFields)).toBe(false);
+    expect(withPatchAndWeather.firestoreFields.liveBattle).toBeUndefined();
+    expect(withPatchAndWeather.firestoreFields.weather).toBe('rain');
+    expect(withPatchAndWeather.firestoreFields['liveBattle.damageApplied']).toBe(true);
+    expect(withPatchAndWeather.firestoreFields['liveBattle.effectsApplied']).toBe(true);
+    expect(withPatchAndWeather.firestoreFields['liveBattle.hitResolved']).toBe(true);
+    expect(withPatchAndWeather.firestoreFields['liveBattle.lastActorName']).toBe('Misty');
+    expect(withPatchAndWeather.firestoreFields['liveBattle.updatedAt']).toBe(9101);
+    expect('liveBattle.extraDice' in withPatchAndWeather.firestoreFields).toBe(false);
+
+    const withoutOptional = applyMultiTargetCombatHitInRoomDoc(
+      doc,
+      {
+        attackerRefId: 'host-1:atk-mlb-1',
+        updatedAttacker: atk,
+        targetResolutions: [],
+        logEntries: [],
+      },
+      'patch_mlb_2',
+      9102,
+    );
+    expect(hasUndefinedDeep(withoutOptional.firestoreFields)).toBe(false);
+    expect('weather' in withoutOptional.firestoreFields).toBe(false);
+    expect(
+      Object.keys(withoutOptional.firestoreFields).some((k) =>
+        k.startsWith('liveBattle'),
+      ),
+    ).toBe(false);
+  });
+
+  it('commitRoomCombatHitResolution and commitRoomMultiTargetCombatHit default lastActorName and complete in a single transaction without updateDoc', async () => {
+    const originalRoomState = useRoomStore.getState();
+    const originalGameState = useGameStore.getState();
+
+    const atk = makeDummyPokemon('atk-tx-1', 'Pikachu', 6);
+    const wild1 = makeDummyPokemon('wild-tx-1', 'Pidgey', 6);
+    const currentRoom = buildFreshRoomDocument({
+      roomCode: 'LBTX',
+      hostId: 'master-1',
+      trainerName: 'Master',
+      trainerRank: 'master',
+      defenseMode: 'videogame',
+      patchId: 'init-lb-tx',
+      now: 1000,
+    });
+    currentRoom.players['master-1'].team = [atk];
+    currentRoom.wildRoster = [wild1];
+    currentRoom.arena = {
+      ...currentRoom.arena,
+      attackerId: 'master-1:atk-tx-1',
+      defenderId: 'wild:wild-tx-1',
+      battleStatus: 'active',
+    };
+
+    const txUpdate = vi.fn();
+    firestoreMocks.runTransaction.mockReset();
+    firestoreMocks.updateDoc.mockReset();
+    firestoreMocks.runTransaction.mockImplementation(
+      async (_db: unknown, cb: (tx: unknown) => Promise<unknown>) => {
+        const tx = {
+          get: vi.fn(async () => ({
+            exists: () => true,
+            data: () => structuredClone(currentRoom),
+          })),
+          update: txUpdate,
+          set: vi.fn(),
+        };
+        return cb(tx);
+      },
+    );
+
+    try {
+      useRoomStore.setState({
+        roomCode: 'LBTX',
+        playerId: 'master-1',
+        role: 'master',
+        status: 'connected',
+        roomDoc: currentRoom,
+        errorMessage: null,
+      });
+
+      // Trainer name blank -> falls back to 'Allenatore'
+      useGameStore.setState({
+        trainer: { ...originalGameState.trainer, name: '   ' },
+      });
+
+      const singleRes = await useRoomStore
+        .getState()
+        .commitRoomCombatHitResolution({
+          attackerPokemon: atk,
+          defenderPokemon: { ...wild1, currentHp: 4 },
+          liveBattlePatch: {
+            damageApplied: true,
+            effectsApplied: true,
+            hitResolved: true,
+          },
+        });
+      expect(singleRes).not.toBeNull();
+      expect(firestoreMocks.runTransaction).toHaveBeenCalledTimes(1);
+      expect(firestoreMocks.updateDoc).not.toHaveBeenCalled();
+      expect(txUpdate).toHaveBeenCalledTimes(1);
+      const singleFields = txUpdate.mock.calls[0][1] as Record<string, unknown>;
+      expect(singleFields['liveBattle.lastActorName']).toBe('Allenatore');
+      expect(singleFields['liveBattle.hitResolved']).toBe(true);
+      expect(typeof singleFields['liveBattle.updatedAt']).toBe('number');
+
+      // Non-empty trainer name -> uses trimmed trainer name for multi-target + atomic weather
+      firestoreMocks.runTransaction.mockClear();
+      txUpdate.mockClear();
+      useGameStore.setState({
+        trainer: { ...originalGameState.trainer, name: '  Red  ' },
+      });
+
+      const multiRes = await useRoomStore
+        .getState()
+        .commitRoomMultiTargetCombatHit({
+          attackerRefId: 'master-1:atk-tx-1',
+          updatedAttacker: atk,
+          targetResolutions: [
+            {
+              targetRefId: 'wild:wild-tx-1',
+              updatedPokemon: { ...wild1, currentHp: 2 },
+              damageDealt: 4,
+              koTriggered: false,
+            },
+          ],
+          logEntries: [],
+          weather: 'sunny',
+          liveBattlePatch: {
+            damageApplied: true,
+            effectsApplied: true,
+            hitResolved: true,
+          },
+        });
+      expect(multiRes).not.toBeNull();
+      expect(firestoreMocks.runTransaction).toHaveBeenCalledTimes(1);
+      expect(firestoreMocks.updateDoc).not.toHaveBeenCalled();
+      expect(txUpdate).toHaveBeenCalledTimes(1);
+      const multiFields = txUpdate.mock.calls[0][1] as Record<string, unknown>;
+      expect(multiFields['liveBattle.lastActorName']).toBe('Red');
+      expect(multiFields['liveBattle.hitResolved']).toBe(true);
+      expect(multiFields.weather).toBe('sunny');
+    } finally {
+      useRoomStore.setState(originalRoomState);
+      useGameStore.setState(originalGameState);
+    }
+  });
+});
+
 
 
 

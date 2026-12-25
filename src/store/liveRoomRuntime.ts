@@ -1772,6 +1772,9 @@ function sanitizePlayerMultiTargetCombatHitPayload(
   if (!isBattleActive(state)) {
     return { ok: false, errorMessage: MASTER_ONLY_ERROR };
   }
+  if (payload.weather !== undefined && !VALID_WEATHER_IDS.has(payload.weather)) {
+    return { ok: false, errorMessage: MASTER_ONLY_ERROR };
+  }
   if (!isPokemonOwnedByPlayer(state, payload.attackerRefId)) {
     return { ok: false, errorMessage: OWNERSHIP_ONLY_ERROR };
   }
@@ -3063,6 +3066,20 @@ export function createLiveRoomRuntimeActions(
           }
           effectivePayload = sanitized.payload;
         }
+        if (
+          effectivePayload.liveBattlePatch &&
+          effectivePayload.liveBattlePatch.lastActorName === undefined
+        ) {
+          const actorName =
+            useGameStore.getState().trainer.name.trim() || 'Allenatore';
+          effectivePayload = {
+            ...effectivePayload,
+            liveBattlePatch: {
+              ...effectivePayload.liveBattlePatch,
+              lastActorName: actorName,
+            },
+          };
+        }
         const flushRes = await flushPendingLocalSync(get, set);
         if (!flushRes.ok) return null;
         const patchId = generatePatchId();
@@ -3169,6 +3186,20 @@ export function createLiveRoomRuntimeActions(
             return null;
           }
           effectivePayload = sanitized.payload;
+        }
+        if (
+          effectivePayload.liveBattlePatch &&
+          effectivePayload.liveBattlePatch.lastActorName === undefined
+        ) {
+          const actorName =
+            useGameStore.getState().trainer.name.trim() || 'Allenatore';
+          effectivePayload = {
+            ...effectivePayload,
+            liveBattlePatch: {
+              ...effectivePayload.liveBattlePatch,
+              lastActorName: actorName,
+            },
+          };
         }
         const flushRes = await flushPendingLocalSync(get, set);
         if (!flushRes.ok) return null;
