@@ -187,7 +187,8 @@ export type ItemRuleWarningCode =
   | 'vitamin_attribute_cap'
   | 'rare_candy_limit'
   | 'battle_heal_round_cap'
-  | 'next_day_heal_lock';
+  | 'next_day_heal_lock'
+  | 'drink_cannot_cure_lethal';
 
 export interface UseItemResult {
   ok: boolean;
@@ -662,6 +663,7 @@ export function applyItemToPokemon(
 
   const derived = calculateDerivedStats(pokemon, species, defenseMode);
   const isFainted = pokemon.currentHp <= 0;
+  const isDrinkItem = item.category === 'drink';
   const isHealingItem = Boolean(
     item.healFull ||
       (item.healHp && item.healHp > 0) ||
@@ -691,6 +693,21 @@ export function applyItemToPokemon(
     warningIt = `Override Master: ignorato il blocco cure fino al giorno successivo su ${pokemon.nickname}.`;
   }
 
+  if (isFainted && !item.revive && isDrinkItem) {
+    const drinkFaintedMsg = `${item.nameIt} è una bevanda energetica e non può stabilizzare un Pokémon svenuto (0 PS; Corebook 3.0 p. 125 — Override Master disponibile).`;
+    if (!allowOverride) {
+      return {
+        ok: false,
+        updatedTrainer: trainer,
+        updatedPokemon: pokemon,
+        warningCode: 'drink_cannot_cure_lethal',
+        warningIt: drinkFaintedMsg,
+        messageIt: drinkFaintedMsg,
+      };
+    }
+    warningCode = 'drink_cannot_cure_lethal';
+    warningIt = `Override Master: ${item.nameIt} usata per stabilizzare ${pokemon.nickname} svenuto senza curare Danni Letali.`;
+  }
   if (isFainted && !item.revive && !isHealingItem) {
     return {
       ok: false,
@@ -756,6 +773,7 @@ export function applyItemToPokemon(
   let nextStatuses = [...pokemon.statuses];
   let nextHappiness = pokemon.happiness;
   let nextLethalDamage = pokemon.lethalDamage ?? 0;
+  let nextLethalDamageStabilized = pokemon.lethalDamageStabilized;
   let nextCanGigamax = pokemon.canGigamax;
   let unitsSpentThisUse = 0;
   const effects: string[] = [];
@@ -787,7 +805,7 @@ export function applyItemToPokemon(
       effects.push(
         `−${curedLethal} ${curedLethal === 1 ? 'Danno Letale' : 'Danni Letali'}`,
       );
-    } else if (effectiveHealUnits > 0 && nextLethalDamage > 0) {
+    } else if (!isDrinkItem && effectiveHealUnits > 0 && nextLethalDamage > 0) {
       const maxCured = Math.floor(effectiveHealUnits / POTION_UNITS_PER_LETHAL_DAMAGE);
       const curedLethal = Math.min(nextLethalDamage, maxCured);
       if (curedLethal > 0) {
@@ -798,6 +816,7 @@ export function applyItemToPokemon(
         );
       }
     }
+    nextLethalDamageStabilized = nextLethalDamage > 0;
     effects.push('ferite stabilizzate (resta svenuto a 0 PS)');
   } else {
     if (item.healFull) {
@@ -817,8 +836,13 @@ export function applyItemToPokemon(
     } else if (effectiveHealUnits > 0) {
       let remainingUnits = effectiveHealUnits;
 
-      // Corebook v3.0 p. 77, 122: 2 potion units cure 1 Lethal Damage (for potions without explicit curesLethal)
-      if (!item.curesLethal && nextLethalDamage > 0 && remainingUnits >= POTION_UNITS_PER_LETHAL_DAMAGE) {
+      // Corebook v3.0 p. 77, 122, 125: 2 potion units cure 1 Lethal Damage (drinks excluded)
+      if (
+        !isDrinkItem &&
+        !item.curesLethal &&
+        nextLethalDamage > 0 &&
+        remainingUnits >= POTION_UNITS_PER_LETHAL_DAMAGE
+      ) {
         const maxCured = Math.floor(remainingUnits / POTION_UNITS_PER_LETHAL_DAMAGE);
         const curedLethal = Math.min(nextLethalDamage, maxCured);
         if (curedLethal > 0) {
@@ -853,6 +877,15 @@ export function applyItemToPokemon(
         );
       }
     }
+
+    if (item.revive) {
+      nextLethalDamageStabilized = nextLethalDamage > 0;
+      if (nextLethalDamage > 0) {
+        effects.push('ferite stabilizzate');
+      }
+    } else if (nextLethalDamage === 0 && nextLethalDamageStabilized) {
+      nextLethalDamageStabilized = false;
+    }
   }
 
   if (item.curesStatuses === 'all' && nextStatuses.length > 0) {
@@ -881,6 +914,17 @@ export function applyItemToPokemon(
   }
 
   if (effects.length === 0) {
+    if (isDrinkItem && nextLethalDamage > 0) {
+      const drinkLethalMsg = `${item.nameIt} è una bevanda energetica e non cura i Danni Letali (Corebook 3.0 p. 125).`;
+      return {
+        ok: false,
+        updatedTrainer: trainer,
+        updatedPokemon: pokemon,
+        warningCode: 'drink_cannot_cure_lethal',
+        warningIt: drinkLethalMsg,
+        messageIt: drinkLethalMsg,
+      };
+    }
     return {
       ok: false,
       updatedTrainer: trainer,
@@ -910,6 +954,9 @@ export function applyItemToPokemon(
     ...(nextCanGigamax !== undefined ? { canGigamax: nextCanGigamax } : {}),
     ...(pokemon.lethalDamage !== undefined || nextLethalDamage > 0
       ? { lethalDamage: nextLethalDamage }
+      : {}),
+    ...(nextLethalDamageStabilized !== undefined
+      ? { lethalDamageStabilized: nextLethalDamageStabilized }
       : {}),
     ...(nextHealLockedUntilNextDay !== undefined
       ? { healLockedUntilNextDay: nextHealLockedUntilNextDay }

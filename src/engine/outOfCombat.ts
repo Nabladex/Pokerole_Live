@@ -2133,15 +2133,19 @@ export function applyMedicineTreatment(input: {
       };
     }
     const healed = Math.min(prev, effectiveSuccesses);
+    const nextLethal = prev - healed;
     decrementConsumedItem();
     return {
       ok: true,
       updatedPokemon: {
         ...input.targetPokemon,
-        lethalDamage: prev - healed,
+        lethalDamage: nextLethal,
+        lethalDamageStabilized: nextLethal > 0,
       },
       ...(updatedInventory ? { updatedInventory } : {}),
-      summaryIt: `${input.targetPokemon.nickname}: curati ${healed} Danni Letali tramite Medicina.`,
+      summaryIt: `${input.targetPokemon.nickname}: curati ${healed} Danni Letali tramite Medicina${
+        nextLethal > 0 ? ' (ferite residue stabilizzate)' : ''
+      }.`,
     };
   }
 
@@ -2196,12 +2200,17 @@ export function applyMedicineTreatment(input: {
     input.targetPokemon.currentHp,
     Math.min(input.targetMaxHp, input.targetPokemon.currentHp + hpGain),
   );
+  const shouldStabilizeOnRevive =
+    isRevive &&
+    input.targetPokemon.currentHp <= 0 &&
+    (input.targetPokemon.lethalDamage ?? 0) > 0;
   decrementConsumedItem();
   return {
     ok: true,
     updatedPokemon: {
       ...input.targetPokemon,
       currentHp: nextHp,
+      ...(shouldStabilizeOnRevive ? { lethalDamageStabilized: true } : {}),
     },
     ...(updatedInventory ? { updatedInventory } : {}),
     summaryIt: `${input.targetPokemon.nickname}: recuperati +${hpGain} PS tramite Medicina.`,

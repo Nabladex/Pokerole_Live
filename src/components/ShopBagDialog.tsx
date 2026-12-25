@@ -13,6 +13,7 @@ import {
   CRAFTING_RECIPES,
   FREE_EXPENSE_PRESETS,
   ITEM_CATEGORY_LABELS_IT,
+  MAX_RARE_CANDY_PER_POKEMON,
   MAX_TOTAL_VITAMINS_PER_POKEMON,
   MAX_VITAMIN_BOOST_PER_ATTRIBUTE,
   adjustInventory,
@@ -34,7 +35,12 @@ import { isEquippableHeldItem } from '../engine/heldItems';
 import type { GameData } from '../hooks/useGameData';
 import { useGameStore } from '../store/useGameStore';
 import { useRoomStore } from '../store/useRoomStore';
-import type { ItemCategory, ItemData, VitaminTarget } from '../types';
+import type {
+  ItemCategory,
+  ItemData,
+  PhysicalAttributeKey,
+  VitaminTarget,
+} from '../types';
 import {
   D6SuccessIcon,
   HpHeartIcon,
@@ -86,12 +92,31 @@ const VITAMIN_TARGET_LABELS_IT: Record<VitaminTarget, string> = {
   will: 'Volontà (PV Max)',
 };
 
+const RARE_CANDY_ATTR_OPTIONS: ReadonlyArray<{
+  key: PhysicalAttributeKey;
+  label: string;
+}> = [
+  { key: 'strength', label: 'Forza' },
+  { key: 'dexterity', label: 'Destrezza' },
+  { key: 'vitality', label: 'Vitalità' },
+  { key: 'special', label: 'Speciale' },
+  { key: 'insight', label: 'Percezione' },
+];
+
+function isRareCandyItem(item: ItemData): boolean {
+  return Boolean(item.isRareCandy || item.id === 'caramella-rara');
+}
+
 function getVitaminTarget(item: ItemData): VitaminTarget | undefined {
   return item.vitaminAttribute ?? item.heldEffect?.vitaminAttribute;
 }
 
 function isVitaminItem(item: ItemData): boolean {
-  return item.category === 'vitamin' || Boolean(getVitaminTarget(item));
+  return (
+    item.category === 'vitamin' ||
+    isRareCandyItem(item) ||
+    Boolean(getVitaminTarget(item))
+  );
 }
 
 function isConsumableItem(item: ItemData): boolean {
@@ -238,6 +263,8 @@ export function ShopBagDialog({
   const transferBusyRef = useRef(false);
   const [masterVitaminOverride, setMasterVitaminOverride] = useState(false);
   const [vitaminBusy, setVitaminBusy] = useState(false);
+  const [rareCandyAttr, setRareCandyAttr] =
+    useState<PhysicalAttributeKey>('strength');
   const [craftingSuccessesByRecipe, setCraftingSuccessesByRecipe] = useState<
     Record<string, number | undefined>
   >({});
@@ -358,6 +385,7 @@ export function ShopBagDialog({
     if (isVitaminItem(item)) {
       if (vitaminBusy) return;
       const allowOverride = isMaster && masterVitaminOverride;
+      const targetAttribute = isRareCandyItem(item) ? rareCandyAttr : undefined;
       if (isLive) {
         setVitaminBusy(true);
         try {
@@ -369,6 +397,7 @@ export function ShopBagDialog({
             defenseMode: activeDefenseMode,
             allowMasterOverride: allowOverride,
             consumeFromBag: true,
+            ...(targetAttribute ? { targetAttribute } : {}),
           });
           setNotice({ ok: res.ok, text: res.messageIt });
         } finally {
@@ -381,6 +410,7 @@ export function ShopBagDialog({
           species: sp,
           allowMasterOverride: allowOverride,
           consumeFromBag: true,
+          ...(targetAttribute ? { targetAttribute } : {}),
         });
         setNotice({ ok: res.ok, text: res.messageIt });
       }
@@ -984,6 +1014,7 @@ export function ShopBagDialog({
                   const qty = getInventoryCount(trainer, item.id);
                   const sellPrice = getSellPrice(item);
                   const vitTarget = getVitaminTarget(item);
+                  const isRareCandy = isRareCandyItem(item);
                   const isVit = isVitaminItem(item);
                   const canEquip =
                     isEquippableHeldItem(item) &&
@@ -992,7 +1023,13 @@ export function ShopBagDialog({
                   const canConsume = isConsumableItem(item);
                   let vitaminHint: string | null = null;
                   let vitaminBlocked = false;
-                  if (isVit && selectedPokemon && vitTarget) {
+                  if (isRareCandy && selectedPokemon) {
+                    const label = VITAMIN_TARGET_LABELS_IT[rareCandyAttr];
+                    const curVal = selectedPokemon.attributes[rareCandyAttr];
+                    const usedCount = selectedPokemon.rareCandyUsedCount ?? 0;
+                    vitaminHint = `Anteprima: +1 ${label} permanente (${curVal}→${curVal + 1}) • Usate: ${usedCount}/${MAX_RARE_CANDY_PER_POKEMON}`;
+                    vitaminBlocked = usedCount >= MAX_RARE_CANDY_PER_POKEMON;
+                  } else if (isVit && selectedPokemon && vitTarget) {
                     const label = VITAMIN_TARGET_LABELS_IT[vitTarget];
                     if (vitTarget === 'hp') {
                       const curBonus = selectedPokemon.vitaminHpBonus ?? 0;
@@ -1065,6 +1102,26 @@ export function ShopBagDialog({
                       </div>
 
                       <div className="flex flex-wrap items-center gap-1.5">
+                        {selectedPokemon && isRareCandy && (
+                          <select
+                            aria-label="Attributo fisico per Caramella Rara"
+                            value={rareCandyAttr}
+                            onChange={(e) =>
+                              setRareCandyAttr(
+                                e.target.value as PhysicalAttributeKey,
+                              )
+                            }
+                            disabled={vitaminBusy}
+                            className="rounded-lg border border-[var(--pr-border-strong)] bg-[var(--pr-surface-alt)] px-2 py-1.5 text-xs font-semibold text-[var(--pr-text)] focus:border-[var(--pr-accent-emerald)] focus:outline-none disabled:opacity-40"
+                          >
+                            {RARE_CANDY_ATTR_OPTIONS.map((opt) => (
+                              <option key={opt.key} value={opt.key}>
+                                {opt.label} ({selectedPokemon.attributes[opt.key]}→
+                                {selectedPokemon.attributes[opt.key] + 1})
+                              </option>
+                            ))}
+                          </select>
+                        )}
                         {selectedPokemon && canConsume && (
                           <button
                             type="button"

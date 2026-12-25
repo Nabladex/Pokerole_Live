@@ -422,9 +422,13 @@ export function useArenaEndRound(params: UseArenaEndRoundParams) {
             itemsMap: data.itemsMap,
           },
         );
-        const { lastDamageTakenThisRound: _droppedDmg, ...restExtra } =
-          extraRes.updatedPokemon;
+        const {
+          lastDamageTakenThisRound: _droppedDmg,
+          battleHpHealedThisRound: _droppedBattleHeal,
+          ...restExtra
+        } = extraRes.updatedPokemon;
         void _droppedDmg;
+        void _droppedBattleHeal;
         let nextExtra: PokemonInstance = {
           ...restExtra,
           ...(extraRes.perishSongFainted ? { currentHp: 0 } : {}),

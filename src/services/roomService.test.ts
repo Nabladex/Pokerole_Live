@@ -34,6 +34,7 @@ vi.mock('firebase/auth', async (importOriginal) => {
 import pokedexData from '../../public/data/pokedex.json';
 import {
   DEFAULT_SCENE_CLOCK,
+  applyItemToPokemon,
   createContestState,
   createDefaultTurnTracker,
   getAliveNpcTeamPokemon,
@@ -9443,6 +9444,210 @@ describe('playerId-first lookup, host reclaim guard, and savedRoomTrainerName pe
     await useRoomStore.getState().leaveRoom();
     expect(useRoomStore.getState().savedRoomTrainerName).toBeNull();
     expect(useGameStore.getState().trainer.name).toBe('Alex');
+  });
+});
+
+describe('battleHpHealedThisRound end-of-round reset and Rare Candy targetAttribute wiring', () => {
+  it('clears battleHpHealedThisRound on attacker and defender at end of round so Round 2 allows healing up to 3 PS again', () => {
+    const snorlax = speciesMap.snorlax ?? speciesMap.bulbasaur;
+    const attacker: PokemonInstance = {
+      ...makeDummyPokemon('atk-heal', 'AttackerMon', 1),
+      speciesId: snorlax.id,
+    };
+    const defender: PokemonInstance = {
+      ...makeDummyPokemon('def-heal', 'DefenderMon', 1),
+      speciesId: snorlax.id,
+      battleHpHealedThisRound: 3,
+    };
+    const hyperPotion: ItemData = {
+      id: 'iperpozione',
+      nameIt: 'Iperpozione',
+      category: 'healing',
+      price: 1200,
+      descriptionIt: 'Cura 14 PS.',
+      effectIt: 'Cura fino a 3 PS/Round in lotta.',
+      healHp: 14,
+      inBattleUsable: true,
+    };
+    const trainer = {
+      name: 'Ash',
+      ageGroup: 'adult' as const,
+      rank: 'starter' as const,
+      nature: '',
+      concept: '',
+      dexterity: 1,
+      strength: 1,
+      vitality: 1,
+      insight: 1,
+      throwSkill: 1,
+      money: 1000,
+      badges: 0,
+      inventory: { iperpozione: 4 },
+    };
+
+    // Round 1: attacker heals 3 PS (hits 3 PS/Round cap)
+    const r1Heal = applyItemToPokemon(
+      trainer,
+      attacker,
+      snorlax,
+      hyperPotion,
+      'videogame',
+      { inBattle: true },
+    );
+    expect(r1Heal.ok).toBe(true);
+    expect(r1Heal.updatedPokemon.currentHp).toBe(4);
+    expect(r1Heal.updatedPokemon.battleHpHealedThisRound).toBe(3);
+
+    // Round 1 second heal is blocked by 3 PS/Round cap
+    const r1Blocked = applyItemToPokemon(
+      r1Heal.updatedTrainer,
+      r1Heal.updatedPokemon,
+      snorlax,
+      hyperPotion,
+      'videogame',
+      { inBattle: true },
+    );
+    expect(r1Blocked.ok).toBe(false);
+    expect(r1Blocked.warningCode).toBe('battle_heal_round_cap');
+
+    // End of round clears battleHpHealedThisRound on both attacker and defender
+    const arena = createEmptyArenaState();
+    const eor = applyEndOfRoundTickInArena({
+      arena,
+      attacker: r1Heal.updatedPokemon,
+      defender,
+      attackerSpecies: snorlax,
+      defenderSpecies: snorlax,
+      attackerMaxHp: 15,
+      defenderMaxHp: 15,
+      defenseMode: 'videogame',
+      weather: 'none',
+    });
+    expect(eor.updatedAttacker?.battleHpHealedThisRound).toBeUndefined();
+    expect(eor.updatedDefender?.battleHpHealedThisRound).toBeUndefined();
+
+    // Round 2: attacker can heal up to 3 PS again
+    const r2Heal = applyItemToPokemon(
+      r1Heal.updatedTrainer,
+      eor.updatedAttacker!,
+      snorlax,
+      hyperPotion,
+      'videogame',
+      { inBattle: true },
+    );
+    expect(r2Heal.ok).toBe(true);
+    expect(r2Heal.updatedPokemon.currentHp).toBe(7);
+    expect(r2Heal.updatedPokemon.battleHpHealedThisRound).toBe(3);
+  });
+
+  it('forwards targetAttribute for Caramella Rara in local store, applyVitaminInRoomDoc, and applyBagItemInRoomDoc', () => {
+    const bulbasaur = speciesMap.bulbasaur;
+    const rareCandy: ItemData = {
+      id: 'caramella-rara',
+      nameIt: 'Caramella Rara',
+      category: 'vitamin',
+      price: null,
+      descriptionIt: 'Dolcetto raro.',
+      effectIt: '+1 permanente a un Attributo fisico.',
+      inBattleUsable: false,
+      isRareCandy: true,
+    };
+
+    // 1. Live room: applyVitaminInRoomDoc
+    const monRoom: PokemonInstance = {
+      ...makeDummyPokemon('rc-room-1', 'BulbaRoom', 6),
+      attributes: { strength: 2, dexterity: 2, vitality: 2, special: 2, insight: 2 },
+    };
+    const doc = buildFreshRoomDocument({
+      roomCode: 'CANDY-0001',
+      hostId: 'host-1',
+      trainerName: 'Master',
+      trainerRank: 'starter',
+      defenseMode: 'videogame',
+      patchId: 'p0',
+      now: 1000,
+    });
+    doc.players['host-1'].team = [monRoom];
+    doc.players['host-1'].inventory = { 'caramella-rara': 2 };
+
+    const vitRes = applyVitaminInRoomDoc(
+      doc,
+      {
+        targetPlayerId: 'host-1',
+        pokemonId: monRoom.instanceId,
+        item: rareCandy,
+        species: bulbasaur,
+        defenseMode: 'videogame',
+        targetAttribute: 'special',
+      },
+      'patch-rc-1',
+      2000,
+    );
+    expect(vitRes.ok).toBe(true);
+    expect(vitRes.updatedPokemon?.attributes.special).toBe(3);
+    expect(vitRes.updatedPokemon?.rareCandyUsedCount).toBe(1);
+    expect(vitRes.updatedInventory?.['caramella-rara']).toBe(1);
+    expect(Object.values(vitRes.firestoreFields ?? {}).includes(undefined)).toBe(false);
+
+    // 2. Live room: applyBagItemInRoomDoc
+    const monBag: PokemonInstance = {
+      ...makeDummyPokemon('rc-bag-1', 'BulbaBag', 6),
+      attributes: { strength: 2, dexterity: 2, vitality: 2, special: 2, insight: 2 },
+    };
+    const bagDoc = buildFreshRoomDocument({
+      roomCode: 'CANDY-0002',
+      hostId: 'host-1',
+      trainerName: 'Master',
+      trainerRank: 'starter',
+      defenseMode: 'videogame',
+      patchId: 'p0',
+      now: 1000,
+    });
+    bagDoc.players['host-1'].team = [monBag];
+    bagDoc.players['host-1'].inventory = { 'caramella-rara': 1 };
+
+    const bagRes = applyBagItemInRoomDoc(
+      bagDoc,
+      {
+        actorPlayerId: 'host-1',
+        targetRefId: monBag.instanceId,
+        item: rareCandy,
+        targetSpecies: bulbasaur,
+        defenseMode: 'videogame',
+        inBattle: false,
+        targetAttribute: 'dexterity',
+      },
+      'patch-rc-2',
+      2100,
+    );
+    expect(bagRes.ok).toBe(true);
+    expect(bagRes.updatedPokemon?.attributes.dexterity).toBe(3);
+    expect(bagRes.updatedPokemon?.rareCandyUsedCount).toBe(1);
+    expect(bagRes.updatedInventory?.['caramella-rara']).toBeUndefined();
+    expect(Object.values(bagRes.firestoreFields ?? {}).includes(undefined)).toBe(false);
+
+    // 3. Local store: applyVitaminOnPokemon
+    const monLocal: PokemonInstance = {
+      ...makeDummyPokemon('rc-local-1', 'BulbaLocal', 6),
+      attributes: { strength: 2, dexterity: 2, vitality: 2, special: 2, insight: 2 },
+    };
+    useGameStore.setState({
+      team: [monLocal],
+      trainer: {
+        ...useGameStore.getState().trainer,
+        inventory: { 'caramella-rara': 1 },
+      },
+    });
+    const localRes = useGameStore.getState().applyVitaminOnPokemon({
+      pokemonId: monLocal.instanceId,
+      item: rareCandy,
+      species: bulbasaur,
+      targetAttribute: 'strength',
+    });
+    expect(localRes.ok).toBe(true);
+    expect(localRes.updatedPokemon?.attributes.strength).toBe(3);
+    expect(localRes.updatedPokemon?.rareCandyUsedCount).toBe(1);
+    expect(useGameStore.getState().team[0].attributes.strength).toBe(3);
   });
 });
 

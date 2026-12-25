@@ -1,4 +1,8 @@
-import type { PokemonInstance, PokemonSpecies } from '../../types';
+import type {
+  PhysicalAttributeKey,
+  PokemonInstance,
+  PokemonSpecies,
+} from '../../types';
 import { ChevronDown } from 'lucide-react';
 import { MAX_TOTAL_VITAMINS_PER_POKEMON, getEffectiveAttributeMax, getEffectiveAttributeMin, getInventoryCount } from '../../engine';
 import { ContestCategoryIcon } from '../icons';
@@ -24,8 +28,10 @@ export function EditorStatsSection({ ctx, selectedPokemon, selectedSpecies, spen
     isMasterControl,
     normalizedTrainer,
     ownedVitamins,
+    rareCandyAttr,
     selectedVitaminsUsed,
     setMasterVitaminOverride,
+    setRareCandyAttr,
     toggleEditAccordion,
     vitaminBusy,
   } = ctx;
@@ -132,9 +138,53 @@ export function EditorStatsSection({ ctx, selectedPokemon, selectedSpecies, spen
                     )}
                   </div>
                   {ownedVitamins.length > 0 && (
-                    <div className="mt-2 flex flex-wrap gap-1.5">
+                    <div className="mt-2 flex flex-wrap items-center gap-1.5">
                       {ownedVitamins.map((vit) => {
                         const qty = getInventoryCount(normalizedTrainer, vit.id);
+                        const isRareCandy = Boolean(
+                          vit.isRareCandy || vit.id === 'caramella-rara',
+                        );
+                        if (isRareCandy) {
+                          return (
+                            <div
+                              key={vit.id}
+                              className="inline-flex flex-wrap items-center gap-1 rounded-lg border border-[var(--pr-accent-gold)]/40 bg-[var(--pr-accent-gold)]/10 p-1"
+                            >
+                              <select
+                                aria-label="Attributo fisico per Caramella Rara"
+                                value={rareCandyAttr}
+                                onChange={(e) =>
+                                  setRareCandyAttr(
+                                    e.target.value as PhysicalAttributeKey,
+                                  )
+                                }
+                                disabled={vitaminBusy}
+                                className="rounded-md border border-[var(--pr-border-strong)] bg-[var(--pr-surface-alt)] px-2 py-0.5 text-[11px] font-semibold text-[var(--pr-text)] focus:border-[var(--pr-accent-gold)] focus:outline-none disabled:opacity-40"
+                              >
+                                {PHYSICAL_ATTRS.map(({ key, label }) => (
+                                  <option key={key} value={key}>
+                                    {label} ({selectedPokemon.attributes[key]}→
+                                    {selectedPokemon.attributes[key] + 1})
+                                  </option>
+                                ))}
+                              </select>
+                              <button
+                                type="button"
+                                disabled={vitaminBusy}
+                                onClick={() =>
+                                  void handleQuickUseVitamin(vit, rareCandyAttr)
+                                }
+                                title={vit.effectIt}
+                                className="inline-flex items-center gap-1 rounded-md border border-[var(--pr-accent-gold)]/50 bg-[var(--pr-accent-gold)]/20 px-2 py-0.5 text-[11px] font-semibold text-[var(--pr-text)] hover:bg-[var(--pr-accent-gold)]/30 disabled:opacity-40"
+                              >
+                                <span>{vit.nameIt}</span>
+                                <span className="font-mono-num text-[var(--pr-accent-gold)]">
+                                  ×{qty}
+                                </span>
+                              </button>
+                            </div>
+                          );
+                        }
                         return (
                           <button
                             key={vit.id}
