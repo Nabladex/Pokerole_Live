@@ -15,12 +15,16 @@ import {
   calculateDerivedStats,
   canUseMoveAsPriorityReaction,
   createEmptyTransformation,
+  getEffectiveMoveType,
+  getEffectiveTypesWithEnvironment,
   maintainMegaEvolution,
+  markTeraFirstMoveUsed,
   normalizeTrainer,
   resolveArenaTurnBannerState,
   resolveMultiHitAttack,
   rollInitiative,
   rollMorphosynchroStatusCure,
+  shouldConsumeTeraFirstMove,
 } from '../engine';
 import {
   type BattleFormat,
@@ -595,6 +599,37 @@ export function ArenaTab({
             clampedHits,
             data.typeChart,
           );
+          if (
+            res.hitsLanded > 0 &&
+            shouldConsumeTeraFirstMove({
+              attackerTransform: activeBattlefield.attackerTransform,
+              attackerSpecies,
+              effectiveAttackerTypes: getEffectiveTypesWithEnvironment(
+                attackerSpecies.types,
+                activeBattlefield.envChallenge,
+              ),
+              move: selectedMove,
+              effectiveMoveType: getEffectiveMoveType(
+                selectedMove,
+                activeWeather,
+              ),
+            })
+          ) {
+            const nextTransform = markTeraFirstMoveUsed(
+              activeBattlefield.attackerTransform,
+            );
+            patchBattlefield({
+              attackerTransform: nextTransform,
+              ...(attackerRefId
+                ? {
+                    transformsByRefId: {
+                      ...(activeBattlefield.transformsByRefId ?? {}),
+                      [attackerRefId]: nextTransform,
+                    },
+                  }
+                : {}),
+            });
+          }
           incrementCombatantActions(attackerRefId, 'attacker', res.hitsAttempted);
           const extraNotes: string[] = [];
           if (res.totalDamage > 0) {

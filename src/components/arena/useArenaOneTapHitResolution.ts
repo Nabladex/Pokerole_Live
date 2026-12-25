@@ -16,12 +16,16 @@ import {
   extractBatonPassPayload,
   getDynamaxMoveNameIt,
   getEffectiveAbilityId,
+  getEffectiveMoveType,
+  getEffectiveTypesWithEnvironment,
   getMoveEffectivenessPreview,
   inflictStatus,
+  markTeraFirstMoveUsed,
   resolveContactStatusAbilities,
   resolveMoxieOnKo,
   resolvePostMoveEffects,
   rollDamage,
+  shouldConsumeTeraFirstMove,
   spendMoveWillPoint,
   rollRecoilDamage,
   type DamageRollResult,
@@ -387,6 +391,7 @@ export function useArenaOneTapHitResolution({
 
       const targetResolutions: MultiTargetResolutionEntry[] = [];
       const perTargetResults: PerTargetOutcomeInput[] = [];
+      let spreadDamageResolved = false;
       const summaryRows: Array<{
         targetRefId: string;
         targetName: string;
@@ -559,6 +564,7 @@ export function useArenaOneTapHitResolution({
         let disguiseOrIceFaceTriggered = false;
 
         if (!isSupportMove && tSp && hitChecklist.applyDamageAndRecoil) {
+          spreadDamageResolved = true;
           const shieldRed =
             item.reactionDamageReduction > 0
               ? item.reactionDamageReduction
@@ -932,6 +938,30 @@ export function useArenaOneTapHitResolution({
         });
       }
 
+      if (
+        spreadDamageResolved &&
+        shouldConsumeTeraFirstMove({
+          attackerTransform: nextBf.attackerTransform,
+          attackerSpecies,
+          effectiveAttackerTypes: getEffectiveTypesWithEnvironment(
+            attackerSpecies.types,
+            nextBf.envChallenge,
+          ),
+          move: selectedMove,
+          effectiveMoveType: getEffectiveMoveType(selectedMove, activeWeather),
+        })
+      ) {
+        const nextTransform = markTeraFirstMoveUsed(nextBf.attackerTransform);
+        nextBf.attackerTransform = nextTransform;
+        if (attackerRefId) {
+          nextBf.transformsByRefId = {
+            ...(nextBf.transformsByRefId ?? {}),
+            [attackerRefId]: nextTransform,
+          };
+        }
+        bfChanged = true;
+      }
+
       const agg = aggregateMultiTargetOutcome({
         attacker: nextAtk,
         perTargetResults,
@@ -1099,12 +1129,39 @@ export function useArenaOneTapHitResolution({
         data.typeChart,
       );
       rolledDamageNow = true;
-      if (useZMoveNext && !nextBattlefield.attackerTransform?.zMoveUsed) {
-        setUseZMoveNext(false);
-        nextBattlefield.attackerTransform = {
-          ...(nextBattlefield.attackerTransform ?? createEmptyTransformation()),
-          zMoveUsed: true,
-        };
+      const consumedZMove = Boolean(
+        useZMoveNext && !nextBattlefield.attackerTransform?.zMoveUsed,
+      );
+      const consumedTeraFirstMove = shouldConsumeTeraFirstMove({
+        attackerTransform: nextBattlefield.attackerTransform,
+        attackerSpecies,
+        effectiveAttackerTypes: getEffectiveTypesWithEnvironment(
+          attackerSpecies.types,
+          nextBattlefield.envChallenge,
+        ),
+        move: selectedMove,
+        effectiveMoveType: getEffectiveMoveType(selectedMove, activeWeather),
+      });
+      if (consumedZMove || consumedTeraFirstMove) {
+        let nextTransform =
+          nextBattlefield.attackerTransform ?? createEmptyTransformation();
+        if (consumedZMove) {
+          setUseZMoveNext(false);
+          nextTransform = {
+            ...nextTransform,
+            zMoveUsed: true,
+          };
+        }
+        if (consumedTeraFirstMove) {
+          nextTransform = markTeraFirstMoveUsed(nextTransform);
+        }
+        nextBattlefield.attackerTransform = nextTransform;
+        if (attackerRefId) {
+          nextBattlefield.transformsByRefId = {
+            ...(nextBattlefield.transformsByRefId ?? {}),
+            [attackerRefId]: nextTransform,
+          };
+        }
         battlefieldChanged = true;
       }
       const moveDisplayName =
