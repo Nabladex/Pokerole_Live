@@ -10492,6 +10492,765 @@ describe('Live Room egg actor-role guards (progression & transactions)', () => {
   });
 });
 
+describe('Centralized room store role and ownership guards', () => {
+  const pikachuSpecies = (pokedexData as PokemonSpecies[]).find(
+    (s) => s.id === 'pikachu',
+  )!;
+  const charmanderSpecies = (pokedexData as PokemonSpecies[]).find(
+    (s) => s.id === 'charmander',
+  )!;
+  const speciesMap: Record<string, PokemonSpecies> = {
+    [pikachuSpecies.id]: pikachuSpecies,
+    [charmanderSpecies.id]: charmanderSpecies,
+  };
+
+  function buildGuardTestRoom(): RoomDocument {
+    const p1MonA = {
+      ...makeDummyPokemon('p1-mon-a', 'Sparky', 10),
+      speciesId: pikachuSpecies.id,
+      heldItem: 'oran-berry',
+      knownMoveIds: ['tackle'],
+    };
+    const p1MonB = {
+      ...makeDummyPokemon('p1-mon-b', 'Bolt', 10),
+      speciesId: pikachuSpecies.id,
+    };
+    const p2Mon = {
+      ...makeDummyPokemon('p2-mon-a', 'Blaze', 10),
+      speciesId: charmanderSpecies.id,
+      abilityId: 'blaze',
+      heldItem: 'charcoal',
+      knownMoveIds: ['ember'],
+    };
+    const p2MonB = {
+      ...makeDummyPokemon('p2-mon-b', 'EmberBench', 10),
+      speciesId: charmanderSpecies.id,
+    };
+    const wildMon = {
+      ...makeDummyPokemon('wild-1', 'WildChu', 10, true),
+      speciesId: pikachuSpecies.id,
+    };
+    const npcMon = {
+      ...makeDummyPokemon('npc-mon-1', 'RocketMon', 10),
+      speciesId: charmanderSpecies.id,
+    };
+
+    const room = buildFreshRoomDocument({
+      roomCode: 'GUARD-1001',
+      hostId: 'master-1',
+      trainerName: 'Master',
+      trainerRank: 'master',
+      defenseMode: 'videogame',
+      patchId: 'init-guard',
+      now: 1000,
+    });
+    room.players['player-1'] = {
+      playerId: 'player-1',
+      trainerName: 'Ash',
+      trainerRank: 'rookie',
+      role: 'player',
+      team: [p1MonA, p1MonB],
+      pcBox: [],
+      inventory: {
+        proteina: 1,
+        pozione: 2,
+      },
+      joinedAt: 1001,
+      updatedAt: 1001,
+      lastPatchId: 'p1-init',
+    };
+    room.players['player-2'] = {
+      playerId: 'player-2',
+      trainerName: 'Gary',
+      trainerRank: 'rookie',
+      role: 'player',
+      team: [p2Mon, p2MonB],
+      pcBox: [],
+      inventory: { potion: 1 },
+      joinedAt: 1002,
+      updatedAt: 1002,
+      lastPatchId: 'p2-init',
+    };
+    room.wildRoster = [wildMon];
+    room.npcRoster = [
+      {
+        id: 'npc-1',
+        name: 'Team Rocket',
+        title: 'Recluta',
+        rank: 'rookie',
+        team: [npcMon],
+      },
+    ];
+    room.arena.battleStatus = 'active';
+    room.arena.attackerId = 'player-1:p1-mon-a';
+    room.arena.defenderId = 'player-2:p2-mon-a';
+    room.arena.battlefield = normalizeBattlefieldState({
+      allySideIds: ['player-1:p1-mon-a', 'player-2:p2-mon-a'],
+      foeSideIds: ['wild:wild-1'],
+    });
+    room.arena.turnTracker = {
+      ...createDefaultTurnTracker(1),
+      entries: [
+        {
+          refId: 'player-1:p1-mon-a',
+          ownerId: 'player-1',
+          displayName: 'Sparky',
+          side: 'players',
+          baseInitiative: 5,
+          initiativeDie: 3,
+          initiativeTotal: 8,
+          actionsUsed: 0,
+          switchesUsedThisRound: 0,
+          turnCompleted: false,
+          delayed: false,
+        },
+        {
+          refId: 'player-2:p2-mon-a',
+          ownerId: 'player-2',
+          displayName: 'Blaze',
+          side: 'players',
+          baseInitiative: 4,
+          initiativeDie: 2,
+          initiativeTotal: 6,
+          actionsUsed: 0,
+          switchesUsedThisRound: 0,
+          turnCompleted: false,
+          delayed: false,
+        },
+      ],
+    };
+    const p1Reaction = createPendingReactionPrompt({
+      attackerRefId: 'wild:wild-1',
+      attackerName: 'WildChu',
+      defenderRefId: 'player-1:p1-mon-a',
+      defenderOwnerId: 'player-1',
+      defenderName: 'Sparky',
+      moveId: 'tackle',
+      moveName: 'Azione',
+      accuracySuccesses: 2,
+    });
+    const p2Reaction = createPendingReactionPrompt({
+      attackerRefId: 'player-1:p1-mon-a',
+      attackerName: 'Sparky',
+      defenderRefId: 'player-2:p2-mon-a',
+      defenderOwnerId: 'player-2',
+      defenderName: 'Blaze',
+      moveId: 'tackle',
+      moveName: 'Azione',
+      accuracySuccesses: 2,
+    });
+    const wildReaction = createPendingReactionPrompt({
+      attackerRefId: 'player-1:p1-mon-a',
+      attackerName: 'Sparky',
+      defenderRefId: 'wild:wild-1',
+      defenderOwnerId: 'wild',
+      defenderName: 'WildChu',
+      moveId: 'tackle',
+      moveName: 'Azione',
+      accuracySuccesses: 2,
+    });
+    room.arena.pendingReaction = p2Reaction;
+    room.arena.pendingReactions = [p1Reaction, p2Reaction, wildReaction];
+    room.arena.pendingEntryAbilities = [
+      {
+        id: 'entry-1',
+        combatantRefId: 'player-1:p1-mon-a',
+        pokemonId: 'p1-mon-a',
+        pokemonName: 'Sparky',
+        side: 'attacker',
+        abilityId: 'intimidate',
+        abilityNameIt: 'Prepotenza',
+        effectKind: 'intimidate',
+        summaryIt: 'Riduce Forza avversaria',
+      },
+    ];
+    room.extendedCheck = {
+      id: 'ec-1',
+      title: 'Scalata',
+      targetSuccesses: 5,
+      currentSuccesses: 0,
+      maxRounds: 3,
+      currentRound: 1,
+      status: 'active',
+      contributions: [],
+      createdAt: 1005,
+    };
+    return room;
+  }
+
+  it('blocks non-Master Players with zero Firestore writes on Master-only, non-owned, idle-arena, and arbitrary battlefield actions', async () => {
+    const original = useRoomStore.getState();
+    const room = buildGuardTestRoom();
+    const p2ReactionId = room.arena.pendingReactions![1].id;
+    const wildReactionId = room.arena.pendingReactions![2].id;
+
+    try {
+      useRoomStore.setState({
+        roomCode: 'GUARD-1001',
+        playerId: 'player-1',
+        role: 'player',
+        status: 'connected',
+        roomDoc: room,
+        errorMessage: null,
+      });
+
+      const store = useRoomStore.getState();
+
+      // Master-only actions
+      const tradeRes = await store.tradeRoomPokemon(
+        'player-1',
+        'p1-mon-a',
+        'player-2',
+        'p2-mon-a',
+        speciesMap,
+      );
+      expect(tradeRes.ok).toBe(false);
+      expect(useRoomStore.getState().errorMessage).toContain('Master');
+
+      useRoomStore.setState({ errorMessage: null });
+      expect(await store.clearRoomPendingReactions()).toBeNull();
+      expect(useRoomStore.getState().errorMessage).toContain('Master');
+
+      useRoomStore.setState({ errorMessage: null });
+      expect(store.exportCurrentRoomSnapshotJson()).toBeNull();
+      expect(useRoomStore.getState().errorMessage).toContain('Master');
+
+      useRoomStore.setState({ errorMessage: null });
+      await store.swapRoomCombatants();
+      expect(useRoomStore.getState().errorMessage).toContain('Master');
+
+      useRoomStore.setState({ errorMessage: null });
+      await store.advanceRoomRound();
+      expect(useRoomStore.getState().errorMessage).toContain('Master');
+
+      useRoomStore.setState({ errorMessage: null });
+      await store.setRoomModifier('attacker', 'strength', 2);
+      expect(useRoomStore.getState().errorMessage).toContain('Master');
+
+      useRoomStore.setState({ errorMessage: null });
+      await store.resetRoomModifiers('attacker');
+      expect(useRoomStore.getState().errorMessage).toContain('Master');
+
+      useRoomStore.setState({ errorMessage: null });
+      await store.setRoomTurnTracker({ tracker: createDefaultTurnTracker(1) });
+      expect(useRoomStore.getState().errorMessage).toContain('Master');
+
+      useRoomStore.setState({ errorMessage: null });
+      expect(await store.dismissRoomEntryAbilityPrompt('entry-1')).toEqual([]);
+      expect(useRoomStore.getState().errorMessage).toContain('Master');
+
+      useRoomStore.setState({ errorMessage: null });
+      expect(await store.applyRoomEntryAbilityPrompt('entry-1')).toBeNull();
+      expect(useRoomStore.getState().errorMessage).toContain('Master');
+
+      // Arbitrary battlefield patches blocked
+      useRoomStore.setState({ errorMessage: null });
+      await store.updateRoomBattlefield({ terrain: 'electric' });
+      expect(useRoomStore.getState().errorMessage).toContain('Master');
+
+      useRoomStore.setState({ errorMessage: null });
+      await store.updateRoomBattlefield({
+        allySideIds: ['player-1:p1-mon-a', 'player-1:p1-mon-b'],
+      });
+      expect(useRoomStore.getState().errorMessage).toContain('Master');
+
+      // setRoomAttacker / setRoomDefender for non-owned targets or null blocked
+      useRoomStore.setState({ errorMessage: null });
+      expect(await store.setRoomAttacker('player-2:p2-mon-a')).toBe(false);
+      expect(useRoomStore.getState().errorMessage).toContain('solo il tuo');
+
+      useRoomStore.setState({ errorMessage: null });
+      expect(await store.setRoomDefender('wild:wild-1')).toBe(false);
+      expect(useRoomStore.getState().errorMessage).toContain('solo il tuo');
+
+      useRoomStore.setState({ errorMessage: null });
+      expect(await store.setRoomAttacker(null)).toBe(false);
+      expect(useRoomStore.getState().errorMessage).toContain('solo il tuo');
+
+      // setRoomAttacker / setRoomDefender while battleStatus is idle blocked even for own Pokémon
+      const idleRoom = structuredClone(room);
+      idleRoom.arena.battleStatus = 'idle';
+      useRoomStore.setState({ roomDoc: idleRoom, errorMessage: null });
+      expect(await store.setRoomAttacker('player-1:p1-mon-a')).toBe(false);
+      expect(useRoomStore.getState().errorMessage).toContain('Master');
+
+      useRoomStore.setState({ errorMessage: null });
+      expect(await store.setRoomDefender('player-1:p1-mon-a')).toBe(false);
+      expect(useRoomStore.getState().errorMessage).toContain('Master');
+
+      // Restore active room for remaining checks
+      useRoomStore.setState({ roomDoc: room, errorMessage: null });
+
+      // attackerTransform blocked if current attacker is not owned by player-1
+      const foeAttackerRoom = structuredClone(room);
+      foeAttackerRoom.arena.attackerId = 'player-2:p2-mon-a';
+      useRoomStore.setState({ roomDoc: foeAttackerRoom, errorMessage: null });
+      await store.updateRoomBattlefield({
+        attackerTransform: { kind: 'mega', zMoveUsed: false },
+      });
+      expect(useRoomStore.getState().errorMessage).toContain('Master');
+
+      useRoomStore.setState({ roomDoc: room, errorMessage: null });
+
+      // submitRoomExtendedCheckContribution for another playerId blocked
+      const ecRes = await store.submitRoomExtendedCheckContribution({
+        playerId: 'player-2',
+        playerName: 'Gary',
+        actorName: 'Gary',
+        diceRolled: 5,
+        successes: 3,
+      });
+      expect(ecRes).toBeNull();
+      expect(useRoomStore.getState().errorMessage).toContain('solo il tuo');
+
+      // adjustRoomCombatantActions for non-owned combatant blocked
+      useRoomStore.setState({ errorMessage: null });
+      expect(
+        await store.adjustRoomCombatantActions('player-2:p2-mon-a', {
+          delta: 1,
+        }),
+      ).toBeNull();
+      expect(useRoomStore.getState().errorMessage).toContain('solo il tuo');
+
+      // resolveRoomPendingReaction / resolveRoomPendingReactionById for non-owned or wild defender blocked
+      useRoomStore.setState({ errorMessage: null });
+      expect(
+        await store.resolveRoomPendingReaction(p2ReactionId, {
+          choice: 'dodge',
+          status: 'resolved',
+        }),
+      ).toBeNull();
+      expect(useRoomStore.getState().errorMessage).toContain('solo il tuo');
+
+      useRoomStore.setState({ errorMessage: null });
+      expect(
+        await store.resolveRoomPendingReactionById({
+          promptId: wildReactionId,
+          choice: 'clash',
+          status: 'resolved',
+        }),
+      ).toBeNull();
+      expect(useRoomStore.getState().errorMessage).toContain('solo il tuo');
+
+      expect(firestoreMocks.runTransaction).not.toHaveBeenCalled();
+      expect(firestoreMocks.updateDoc).not.toHaveBeenCalled();
+    } finally {
+      useRoomStore.setState({
+        roomCode: original.roomCode,
+        playerId: original.playerId,
+        role: original.role,
+        status: original.status,
+        roomDoc: original.roomDoc,
+        errorMessage: original.errorMessage,
+      });
+    }
+  });
+
+  it('clamps allowMasterOverride and consumeFromBag for non-Master progression actions and validates applyRoomBagItem target ownership', async () => {
+    const original = useRoomStore.getState();
+    const room = buildGuardTestRoom();
+    const proteinItem = {
+      id: 'proteina',
+      nameEn: 'Protein',
+      nameIt: 'Proteina',
+      category: 'vitamin',
+      descriptionIt: 'Aumenta Forza',
+      effectIt: '+1 Forza',
+      price: 500,
+      vitaminAttribute: 'strength',
+    } as unknown as ItemData;
+    const potionItem = {
+      id: 'pozione',
+      nameIt: 'Pozione',
+      category: 'healing',
+      descriptionIt: 'Cura 2 PS',
+      effectIt: 'Cura 2 PS',
+      price: 200,
+      healHp: 2,
+    } as unknown as ItemData;
+
+    try {
+      useRoomStore.setState({
+        roomCode: 'GUARD-1001',
+        playerId: 'player-1',
+        role: 'player',
+        status: 'connected',
+        roomDoc: room,
+        errorMessage: null,
+      });
+
+      const store = useRoomStore.getState();
+
+      // applyRoomBagItem rejects non-owned player, wild, and NPC targets with zero Firestore writes
+      for (const badTarget of ['p2-mon-a', 'player-2:p2-mon-a', 'wild-1', 'wild:wild-1', 'npc-mon-1']) {
+        useRoomStore.setState({ errorMessage: null });
+        const badBag = await store.applyRoomBagItem({
+          actorPlayerId: 'player-1',
+          targetRefId: badTarget,
+          item: potionItem,
+          targetSpecies: pikachuSpecies,
+          defenseMode: 'videogame',
+          consumeFromBag: false,
+        });
+        expect(badBag.ok).toBe(false);
+        expect(useRoomStore.getState().errorMessage).toContain('solo il tuo');
+      }
+      expect(firestoreMocks.runTransaction).not.toHaveBeenCalled();
+
+      // applyRoomVitaminOnPokemon clamps consumeFromBag=true & allowMasterOverride=false for Player:
+      // empty inventory -> fails instead of bypassing bag check
+      const emptyBagRoom = structuredClone(room);
+      emptyBagRoom.players['player-1'].inventory = { proteina: 0 };
+      useRoomStore.setState({ roomDoc: emptyBagRoom, errorMessage: null });
+      const vitTxUpdate = vi.fn();
+      firestoreMocks.runTransaction.mockImplementationOnce(async (_db, cb) =>
+        cb({
+          get: async () => ({ exists: () => true, data: () => emptyBagRoom }),
+          update: vitTxUpdate,
+        }),
+      );
+      const vitRes = await store.applyRoomVitaminOnPokemon({
+        targetPlayerId: 'player-1',
+        pokemonId: 'p1-mon-a',
+        item: proteinItem,
+        species: pikachuSpecies,
+        defenseMode: 'videogame',
+        allowMasterOverride: true,
+        consumeFromBag: false,
+      });
+      expect(vitRes.ok).toBe(false);
+      expect(vitTxUpdate).not.toHaveBeenCalled();
+
+      // applyRoomMedicineTreatment clamps allowMasterOverride=false for Player:
+      // 0 successes fails even when caller passes allowMasterOverride: true
+      const woundedRoom = structuredClone(room);
+      woundedRoom.players['player-1'].team[0].currentHp = 1;
+      useRoomStore.setState({ roomDoc: woundedRoom, errorMessage: null });
+      const medTxUpdate = vi.fn();
+      firestoreMocks.runTransaction.mockImplementationOnce(async (_db, cb) =>
+        cb({
+          get: async () => ({ exists: () => true, data: () => woundedRoom }),
+          update: medTxUpdate,
+        }),
+      );
+      const medRes = await store.applyRoomMedicineTreatment({
+        actorPlayerId: 'player-1',
+        targetPlayerId: 'player-1',
+        pokemonId: 'p1-mon-a',
+        targetMaxHp: 10,
+        successes: 0,
+        mode: 'hp',
+        allowMasterOverride: true,
+      });
+      expect(medRes.ok).toBe(false);
+      expect(medTxUpdate).not.toHaveBeenCalled();
+
+      // applyRoomBagItem on own Pokémon forces consumeFromBag=true even when caller passes false
+      let bagWritten: Record<string, unknown> = {};
+      firestoreMocks.runTransaction.mockImplementationOnce(async (_db, cb) =>
+        cb({
+          get: async () => ({ exists: () => true, data: () => woundedRoom }),
+          update: (_ref: unknown, fields: Record<string, unknown>) => {
+            bagWritten = fields;
+          },
+        }),
+      );
+      const ownBagRes = await store.applyRoomBagItem({
+        actorPlayerId: 'player-1',
+        targetRefId: 'p1-mon-a',
+        item: potionItem,
+        targetSpecies: pikachuSpecies,
+        defenseMode: 'videogame',
+        consumeFromBag: false,
+      });
+      expect(ownBagRes.ok).toBe(true);
+      expect(
+        (bagWritten['players.player-1.inventory'] as Record<string, number>)
+          .pozione,
+      ).toBe(1);
+    } finally {
+      useRoomStore.setState({
+        roomCode: original.roomCode,
+        playerId: original.playerId,
+        role: original.role,
+        status: original.status,
+        roomDoc: original.roomDoc,
+        errorMessage: original.errorMessage,
+      });
+    }
+  });
+
+  it('restricts updateRoomPokemon on non-owned active Arena combatants to battle-safe fields while allowing full edits on own Pokémon', async () => {
+    const original = useRoomStore.getState();
+    const room = buildGuardTestRoom();
+
+    try {
+      useRoomStore.setState({
+        roomCode: 'GUARD-1001',
+        playerId: 'player-1',
+        role: 'player',
+        status: 'connected',
+        roomDoc: room,
+        errorMessage: null,
+      });
+
+      const store = useRoomStore.getState();
+
+      // 1. Player updating opponent's active Arena Pokémon: immutable fields stripped, battle-transient fields applied
+      let opponentWritten: Record<string, unknown> = {};
+      firestoreMocks.runTransaction.mockImplementationOnce(async (_db, cb) =>
+        cb({
+          get: async () => ({ exists: () => true, data: () => room }),
+          update: (_ref: unknown, fields: Record<string, unknown>) => {
+            opponentWritten = fields;
+          },
+        }),
+      );
+
+      const oppOk = await store.updateRoomPokemon('player-2:p2-mon-a', (p) => ({
+        ...p,
+        speciesId: 'mewtwo',
+        nickname: 'Hacked',
+        rank: 'master',
+        abilityId: 'wonder-guard',
+        heldItem: 'master-ball',
+        knownMoveIds: ['hyper-beam'],
+        attributes: {
+          strength: 99,
+          dexterity: 99,
+          vitality: 99,
+          special: 99,
+          insight: 99,
+        },
+        currentHp: 6,
+        flinched: true,
+        substituteHp: 2,
+      }));
+      expect(oppOk).toBe(true);
+      const updatedOppTeam = opponentWritten[
+        'players.player-2.team'
+      ] as PokemonInstance[];
+      const updatedOpp = updatedOppTeam.find((m) => m.instanceId === 'p2-mon-a')!;
+      // Immutable sheet fields preserved
+      expect(updatedOpp.speciesId).toBe(charmanderSpecies.id);
+      expect(updatedOpp.nickname).toBe('Blaze');
+      expect(updatedOpp.rank).toBe('rookie');
+      expect(updatedOpp.abilityId).toBe('blaze');
+      expect(updatedOpp.heldItem).toBe('charcoal');
+      expect(updatedOpp.knownMoveIds).toEqual(['ember']);
+      expect(updatedOpp.attributes.strength).toBe(2);
+      // Battle-transient fields applied
+      expect(updatedOpp.currentHp).toBe(6);
+      expect(updatedOpp.flinched).toBe(true);
+      expect(updatedOpp.substituteHp).toBe(2);
+
+      // 2. Player updating their OWN Pokémon: full edits allowed
+      let ownWritten: Record<string, unknown> = {};
+      firestoreMocks.runTransaction.mockImplementationOnce(async (_db, cb) =>
+        cb({
+          get: async () => ({ exists: () => true, data: () => room }),
+          update: (_ref: unknown, fields: Record<string, unknown>) => {
+            ownWritten = fields;
+          },
+        }),
+      );
+      const ownOk = await store.updateRoomPokemon('player-1:p1-mon-a', {
+        nickname: 'SuperSparky',
+        knownMoveIds: ['thunderbolt'],
+        currentHp: 8,
+      });
+      expect(ownOk).toBe(true);
+      const updatedOwnTeam = ownWritten[
+        'players.player-1.team'
+      ] as PokemonInstance[];
+      const updatedOwn = updatedOwnTeam.find((m) => m.instanceId === 'p1-mon-a')!;
+      expect(updatedOwn.nickname).toBe('SuperSparky');
+      expect(updatedOwn.knownMoveIds).toEqual(['thunderbolt']);
+      expect(updatedOwn.currentHp).toBe(8);
+    } finally {
+      useRoomStore.setState({
+        roomCode: original.roomCode,
+        playerId: original.playerId,
+        role: original.role,
+        status: original.status,
+        roomDoc: original.roomDoc,
+        errorMessage: original.errorMessage,
+      });
+    }
+  });
+
+  it('allows legitimate Player combat flows and preserves full Master access and override flags', async () => {
+    const original = useRoomStore.getState();
+    const room = buildGuardTestRoom();
+    const p1ReactionId = room.arena.pendingReactions![0].id;
+    const p2ReactionId = room.arena.pendingReactions![1].id;
+    const proteinItem = {
+      id: 'proteina',
+      nameEn: 'Protein',
+      nameIt: 'Proteina',
+      category: 'vitamin',
+      descriptionIt: 'Aumenta Forza',
+      effectIt: '+1 Forza',
+      price: 500,
+      vitaminAttribute: 'strength',
+    } as unknown as ItemData;
+
+    try {
+      // --- Legitimate Player flows ---
+      useRoomStore.setState({
+        roomCode: 'GUARD-1001',
+        playerId: 'player-1',
+        role: 'player',
+        status: 'connected',
+        roomDoc: room,
+        errorMessage: null,
+      });
+
+      const txUpdate = vi.fn();
+      firestoreMocks.runTransaction.mockImplementation(async (_db, cb) =>
+        cb({
+          get: async () => ({ exists: () => true, data: () => room }),
+          update: txUpdate,
+        }),
+      );
+
+      const playerStore = useRoomStore.getState();
+
+      // Player switches own Pokémon in active Arena
+      expect(await playerStore.setRoomAttacker('player-1:p1-mon-b')).toBe(true);
+      // Player updates allySideIds replacing only their own slot
+      await playerStore.updateRoomBattlefield({
+        allySideIds: ['player-1:p1-mon-b', 'player-2:p2-mon-a'],
+        foeSideIds: ['wild:wild-1'],
+      });
+      // Player updates self-owned attackerTransform + transformsByRefId
+      await playerStore.updateRoomBattlefield({
+        attackerTransform: { kind: 'mega', zMoveUsed: false },
+        transformsByRefId: {
+          'player-1:p1-mon-a': { kind: 'mega', zMoveUsed: false },
+        },
+      });
+      // Player resolves own defender's pending reaction
+      const ownReact = await playerStore.resolveRoomPendingReactionById({
+        promptId: p1ReactionId,
+        choice: 'dodge',
+        status: 'resolved',
+      });
+      expect(ownReact).not.toBeNull();
+      // Player submits own extended check contribution
+      const ownEc = await playerStore.submitRoomExtendedCheckContribution({
+        playerId: 'player-1',
+        playerName: 'Ash',
+        actorName: 'Ash',
+        diceRolled: 4,
+        successes: 2,
+      });
+      expect(ownEc).not.toBeNull();
+      // Player adjusts own combatant action count
+      const ownAct = await playerStore.adjustRoomCombatantActions(
+        'player-1:p1-mon-a',
+        { delta: 1 },
+      );
+      expect(ownAct).not.toBeNull();
+      expect(txUpdate).toHaveBeenCalledTimes(6);
+
+      // --- Full Master access ---
+      txUpdate.mockClear();
+      const emptyBagRoom = structuredClone(room);
+      emptyBagRoom.players['player-1'].inventory = { proteina: 0 };
+      emptyBagRoom.arena.battleStatus = 'idle';
+      useRoomStore.setState({
+        roomCode: 'GUARD-1001',
+        playerId: 'master-1',
+        role: 'master',
+        status: 'connected',
+        roomDoc: emptyBagRoom,
+        errorMessage: null,
+      });
+
+      firestoreMocks.runTransaction.mockImplementation(async (_db, cb) =>
+        cb({
+          get: async () => ({ exists: () => true, data: () => emptyBagRoom }),
+          update: txUpdate,
+        }),
+      );
+
+      const masterStore = useRoomStore.getState();
+
+      // Master can export room snapshot
+      const snapshotJson = masterStore.exportCurrentRoomSnapshotJson();
+      expect(typeof snapshotJson).toBe('string');
+      expect(snapshotJson).toContain('GUARD-1001');
+
+      // Master can trade between two players
+      const masterTrade = await masterStore.tradeRoomPokemon(
+        'player-1',
+        'p1-mon-b',
+        'player-2',
+        'p2-mon-b',
+        speciesMap,
+      );
+      expect(masterTrade.ok).toBe(true);
+
+      // Master can use allowMasterOverride=true & consumeFromBag=false on vitamins
+      const masterVit = await masterStore.applyRoomVitaminOnPokemon({
+        targetPlayerId: 'player-1',
+        pokemonId: 'p1-mon-a',
+        item: proteinItem,
+        species: pikachuSpecies,
+        defenseMode: 'videogame',
+        allowMasterOverride: true,
+        consumeFromBag: false,
+      });
+      expect(masterVit.ok).toBe(true);
+
+      // Master can clear reactions, resolve any defender's reaction, set arbitrary battlefield, and set attacker while idle
+      expect(await masterStore.clearRoomPendingReactions()).not.toBeNull();
+      expect(
+        await masterStore.resolveRoomPendingReaction(p2ReactionId, {
+          choice: 'dodge',
+          status: 'resolved',
+        }),
+      ).not.toBeNull();
+      await masterStore.updateRoomBattlefield({ terrain: 'grassy' });
+      expect(await masterStore.setRoomAttacker('wild:wild-1')).toBe(true);
+      await masterStore.swapRoomCombatants();
+      await masterStore.advanceRoomRound();
+      await masterStore.setRoomModifier('defender', 'defense', -1);
+      await masterStore.resetRoomModifiers('defender');
+      await masterStore.setRoomTurnTracker({
+        tracker: createDefaultTurnTracker(1),
+      });
+      await masterStore.dismissRoomEntryAbilityPrompt('entry-1');
+      expect(
+        await masterStore.submitRoomExtendedCheckContribution({
+          playerId: 'player-2',
+          playerName: 'Gary',
+          actorName: 'Gary',
+          diceRolled: 5,
+          successes: 3,
+        }),
+      ).not.toBeNull();
+      expect(
+        await masterStore.adjustRoomCombatantActions('player-2:p2-mon-a', {
+          delta: 1,
+        }),
+      ).not.toBeNull();
+      expect(txUpdate.mock.calls.length).toBeGreaterThanOrEqual(12);
+    } finally {
+      useRoomStore.setState({
+        roomCode: original.roomCode,
+        playerId: original.playerId,
+        role: original.role,
+        status: original.status,
+        roomDoc: original.roomDoc,
+        errorMessage: original.errorMessage,
+      });
+    }
+  });
+});
+
+
 
 
 
