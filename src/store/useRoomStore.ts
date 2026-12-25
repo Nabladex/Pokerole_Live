@@ -288,7 +288,6 @@ export interface RoomStoreState {
     rawCode: string,
     trainerNameOverride?: string,
     options?: {
-      requireReclaimConfirmation?: boolean;
       confirmReclaimExistingName?: boolean;
     },
   ) => Promise<boolean>;

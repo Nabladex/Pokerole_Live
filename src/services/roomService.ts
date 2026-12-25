@@ -181,7 +181,6 @@ import {
   normalizeRoomPlayerEntry,
   normalizeTurnTracker,
   recordBallFetchInArena,
-  resolvePendingReactionPrompt,
   sanitizePositiveInt,
   stripUndefined,
   syncPokemonsAcrossRoomDoc,
@@ -683,7 +682,6 @@ export async function joinLiveRoom(params: {
   playerId: string;
   trainerName: string;
   trainerRank: RankId;
-  requireReclaimConfirmation?: boolean;
   confirmReclaimExistingName?: boolean;
 }): Promise<JoinLiveRoomResult> {
   const code = normalizeRoomCode(params.roomCode);
@@ -776,13 +774,6 @@ export async function joinLiveRoom(params: {
       );
       if (conflict) {
         const conflictEntry = existingDoc.players?.[conflict.existingPlayerId];
-        if (
-          conflict.existingPlayerId === existingDoc.hostId ||
-          conflict.role === 'master' ||
-          (conflictEntry && isMasterParticipant(existingDoc, conflictEntry))
-        ) {
-          throw new Error(MASTER_NAME_RESERVED_ERROR);
-        }
         const conflictAuthUid = normalizeAuthUid(conflictEntry?.authUid);
         if (conflictAuthUid && conflictAuthUid !== authUid) {
           throw new Error(PLAYER_AUTH_MISMATCH_ERROR);
@@ -808,13 +799,6 @@ export async function joinLiveRoom(params: {
     const reclaimedDifferentPlayer = Boolean(
       existingEntry && existingEntry.playerId !== params.playerId,
     );
-    if (
-      reclaimedDifferentPlayer &&
-      existingEntry &&
-      isMasterParticipant(existingDoc, existingEntry)
-    ) {
-      throw new Error(MASTER_NAME_RESERVED_ERROR);
-    }
 
     const effectiveId = existingEntry?.playerId ?? params.playerId;
     const isHostEntry = effectiveId === existingDoc.hostId;
@@ -942,18 +926,6 @@ export async function joinLiveRoom(params: {
       },
     };
   });
-}
-
-/**
- * Uscire da una stanza disconnette solo il client: i dati su Firestore
- * (squadre, selvatici, Arena, log) restano intatti per i prossimi accessi.
- */
-export async function leaveLiveRoom(
-  _roomCode: string,
-  _playerId: string,
-): Promise<void> {
-  void _roomCode;
-  void _playerId;
 }
 
 export function subscribeToRoom(
@@ -2195,89 +2167,6 @@ export async function adjustRoomCombatantActionCountTransaction(
 
     tx.update(ref, stripUndefined(fields));
     return nextTracker;
-  });
-}
-
-export async function setRoomPendingReactionTransaction(
-  roomCode: string,
-  prompt: PendingReactionPrompt | null,
-  logEntry?: { kind: CombatLogEntry['kind']; text: string },
-): Promise<void> {
-  const ref = getRoomDocRef(normalizeRoomCode(roomCode));
-  await runTransaction(getFirebaseDb(), async (tx) => {
-    const snap = await tx.get(ref);
-    if (!snap.exists()) return;
-    const roomDoc = normalizeRoomDocument(snap.data() as RoomDocument);
-    const now = Date.now();
-    const fields: Record<string, unknown> = {
-      'arena.pendingReaction': normalizePendingReaction(prompt),
-      updatedAt: now,
-    };
-    if (logEntry) {
-      const entry = buildLogEntry(roomDoc, logEntry.kind, logEntry.text);
-      fields['arena.combatLog'] = [
-        entry,
-        ...(roomDoc.arena?.combatLog ?? []),
-      ].slice(0, 40);
-    }
-    tx.update(ref, stripUndefined(fields));
-  });
-}
-
-export async function resolveRoomPendingReactionTransaction(
-  roomCode: string,
-  reactionId: string,
-  resolution: {
-    status?: 'resolved' | 'dismissed';
-    choice?: PendingReactionChoice;
-    summary?: string;
-    clearAfterResolve?: boolean;
-    logEntry?: { kind: CombatLogEntry['kind']; text: string };
-  },
-): Promise<PendingReactionPrompt | null> {
-  const ref = getRoomDocRef(normalizeRoomCode(roomCode));
-  return runTransaction(getFirebaseDb(), async (tx) => {
-    const snap = await tx.get(ref);
-    if (!snap.exists()) return null;
-    const roomDoc = normalizeRoomDocument(snap.data() as RoomDocument);
-    const current = normalizePendingReaction(roomDoc.arena.pendingReaction);
-    if (!current || current.id !== reactionId || current.status !== 'pending') {
-      return current;
-    }
-
-    const resolved = resolvePendingReactionPrompt(current, {
-      status: resolution.status,
-      choice: resolution.choice,
-      summary: resolution.summary,
-    });
-    const currentPendingReactions = Array.isArray(roomDoc.arena.pendingReactions)
-      ? roomDoc.arena.pendingReactions
-      : [];
-    const nextPendingReactions = resolution.clearAfterResolve
-      ? currentPendingReactions.filter((item) => item.id !== reactionId)
-      : currentPendingReactions.map((item) =>
-          item.id === reactionId ? resolved : item,
-        );
-    const now = Date.now();
-    const fields: Record<string, unknown> = {
-      'arena.pendingReaction': resolution.clearAfterResolve ? null : resolved,
-      'arena.pendingReactions': nextPendingReactions,
-      updatedAt: now,
-    };
-    if (resolution.logEntry) {
-      const entry = buildLogEntry(
-        roomDoc,
-        resolution.logEntry.kind,
-        resolution.logEntry.text,
-      );
-      fields['arena.combatLog'] = [
-        entry,
-        ...(roomDoc.arena?.combatLog ?? []),
-      ].slice(0, 40);
-    }
-
-    tx.update(ref, stripUndefined(fields));
-    return resolved;
   });
 }
 
@@ -4878,9 +4767,10 @@ export async function validateAndApplyRoomIntent(
       }
 
       case 'arena_set_pending_reaction': {
-        await setRoomPendingReactionTransaction(
+        const prompt = (payload.prompt ?? null) as PendingReactionPrompt | null;
+        await setRoomPendingReactionsTransaction(
           roomCode,
-          (payload.prompt ?? null) as PendingReactionPrompt | null,
+          prompt ? [prompt] : [],
           payload.logEntry as { kind: CombatLogEntry['kind']; text: string } | undefined,
         );
         await updateRoomIntentStatus(roomCode, intent.id, 'applied');
@@ -4906,17 +4796,21 @@ export async function validateAndApplyRoomIntent(
         ) {
           return reject('Reazione pendente non autorizzata per il giocatore.');
         }
-        await resolveRoomPendingReactionTransaction(
-          roomCode,
-          reactionId,
-          payload.resolution as {
-            choice: PendingReactionChoice;
-            successes?: number;
-            evaded?: boolean;
-            actorName?: string;
-            extraLogText?: string;
-          },
-        );
+        const resPayload = (payload.resolution ?? {}) as {
+          status?: 'resolved' | 'dismissed';
+          choice?: PendingReactionChoice;
+          summary?: string;
+          clearAfterResolve?: boolean;
+          logEntry?: { kind: CombatLogEntry['kind']; text: string };
+        };
+        await resolveRoomPendingReactionByIdTransaction(roomCode, {
+          promptId: reactionId,
+          status: resPayload.status,
+          choice: resPayload.choice,
+          summary: resPayload.summary,
+          clearAfterResolve: resPayload.clearAfterResolve,
+          logEntry: resPayload.logEntry,
+        });
         await updateRoomIntentStatus(roomCode, intent.id, 'applied');
         return { ok: true };
       }

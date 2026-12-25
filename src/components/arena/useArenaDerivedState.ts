@@ -1838,8 +1838,7 @@ export function runClearActivePendingReaction(params: {
   if (!hasSingle && !hasBatch) return;
   if (isLive) {
     if (isRoomMaster) {
-      if (hasSingle) void setRoomPendingReaction(null);
-      if (hasBatch) void clearRoomPendingReactions();
+      void clearRoomPendingReactions();
     } else {
       const dismissiblePrompts = batch.filter(
         (prompt) =>

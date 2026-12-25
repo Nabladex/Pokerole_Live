@@ -175,6 +175,7 @@ export interface ResolvePendingReactionByIdInput {
   reactionDamageReduction?: number;
   clashDamageToAttacker?: number;
   summary?: string;
+  clearAfterResolve?: boolean;
   incrementActionOnReaction?: boolean;
   logEntry?: CombatLogEntry | { kind: CombatLogEntry['kind']; text: string };
 }
@@ -265,7 +266,7 @@ export function resolvePendingReactionByIdInArena(params: {
     idx === targetIndex ? updatedPrompt : item,
   );
   const finalQueue =
-    nextStatus === 'dismissed'
+    nextStatus === 'dismissed' || resolution.clearAfterResolve
       ? nextQueue.filter((item) => item.id !== updatedPrompt.id)
       : nextQueue;
 

@@ -43,7 +43,6 @@ import {
   areSyncValuesEqual,
   createLiveRoom,
   formatFirestoreError,
-  leaveLiveRoom,
   patchRoomMasterBattleOptions,
   subscribeToRoom,
   updateRoomFields,
@@ -199,14 +198,6 @@ describe('roomService lifecycle, subscription, and direct update helpers', () =>
 
       expect(firestoreMocks.runTransaction).not.toHaveBeenCalled();
       warnSpy.mockRestore();
-    });
-  });
-
-  describe('leaveLiveRoom', () => {
-    it('resolves without performing any Firestore reads or writes', async () => {
-      await expect(leaveLiveRoom('PIKA-4821', 'plr_alice')).resolves.toBeUndefined();
-      expect(firestoreMocks.runTransaction).not.toHaveBeenCalled();
-      expect(firestoreMocks.updateDoc).not.toHaveBeenCalled();
     });
   });
 
