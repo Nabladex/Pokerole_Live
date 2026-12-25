@@ -133,6 +133,7 @@ export function applyStatDeltaMapWithAbilities(params: {
   changes: Partial<StatModifiers>;
   isSelfInflicted: boolean;
   logs: string[];
+  allowMasterOverride?: boolean;
 }): ArenaState {
   let nextArena = params.arena;
   const sourceSide: 'attacker' | 'defender' =
@@ -188,6 +189,22 @@ export function applyStatDeltaMapWithAbilities(params: {
         );
       }
       if (!piped.blocked && piped.effectiveDelta !== 0) {
+        const hasBatonPassBoostLock = Boolean(
+          params.isSelfInflicted &&
+            piped.effectiveDelta > 0 &&
+            params.targetPokemon.batonPassBoostLockRecipientId,
+        );
+        if (hasBatonPassBoostLock && !params.allowMasterOverride) {
+          params.logs.push(
+            `🔁 ${params.targetPokemon.nickname} non può incrementare ${statKey} (vincolo Staffetta attivo finché il compagno sostituito non sviene o termina la scena — override Master consentito).`,
+          );
+          continue;
+        }
+        if (hasBatonPassBoostLock && params.allowMasterOverride) {
+          params.logs.push(
+            `⚠️ Override Master: ${params.targetPokemon.nickname} incrementa ${statKey} nonostante il vincolo Staffetta.`,
+          );
+        }
         applySingle(params.targetSide, statKey, piped.effectiveDelta);
       }
     } else {

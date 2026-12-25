@@ -3122,8 +3122,6 @@ const DRAIN_MOVE_IDS = new Set([
   'bitter-blade',
   'spruzzate',
   'matcha-gotcha',
-  'ali-del-fato',
-  'oblivion-wing',
 ]);
 
 const SCREEN_MOVE_MAP: Record<string, ScreenId> = {

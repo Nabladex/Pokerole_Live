@@ -285,6 +285,7 @@ import {
   resolveBallFetchRecovery,
   resolveCaptureWorkflow,
   rollTrainerCaptureThrow,
+  NEUTRAL_MANEUVERS,
 } from './index';
 import {
   HELD_ITEM_EFFECTS,
@@ -6615,7 +6616,7 @@ describe('v3.0.0 Blocco 3.0-A - Rifinitura Combattimento & Raccattapalle', () =>
     expect(blockedSeed.applyLeechSeedToDefender).toBeUndefined();
   });
 
-  it('Staffetta: trasferisce modificatori statistiche, substituteHp, isSeeded e perishSongRounds e imposta isBatonPass', () => {
+  it('Staffetta: trasferisce solo incrementi positivi di attributi (senza debuff né volatili) e imposta isBatonPass', () => {
     expect(isBatonPassMove(batonMove)).toBe(true);
     const outgoing = mkMon('eevee', {
       substituteHp: 2,
@@ -6624,21 +6625,30 @@ describe('v3.0.0 Blocco 3.0-A - Rifinitura Combattimento & Raccattapalle', () =>
     });
     const payload = extractBatonPassPayload(
       outgoing,
-      { strength: 2, dexterity: 1 },
-      { strength: { buff: 2, debuff: 0 }, dexterity: { buff: 1, debuff: 0 } },
+      { strength: 2, dexterity: 1, defense: -2 },
+      {
+        strength: { buff: 2, debuff: -1 },
+        dexterity: { buff: 1, debuff: 0 },
+        defense: { buff: 0, debuff: -2 },
+      },
     );
-    expect(payload.substituteHp).toBe(2);
-    expect(payload.isSeeded).toBe(true);
-    expect(payload.perishSongRounds).toBe(2);
+    expect(payload.substituteHp).toBeUndefined();
+    expect(payload.isSeeded).toBeUndefined();
+    expect(payload.perishSongRounds).toBeUndefined();
     expect(payload.statModifiers).toEqual({ strength: 2, dexterity: 1 });
+    expect(payload.modifierChannels).toEqual({
+      strength: { buff: 2, debuff: 0 },
+      dexterity: { buff: 1, debuff: 0 },
+    });
 
     const incoming = mkMon('jolteon');
     const applied = applyBatonPassPayload(incoming, payload);
-    expect(applied.updatedPokemon.substituteHp).toBe(2);
-    expect(applied.updatedPokemon.isSeeded).toBe(true);
-    expect(applied.updatedPokemon.perishSongRounds).toBe(2);
+    expect(applied.updatedPokemon.substituteHp).toBeUndefined();
+    expect(applied.updatedPokemon.isSeeded).toBeUndefined();
+    expect(applied.updatedPokemon.perishSongRounds).toBeUndefined();
     expect(applied.nextModifiers).toEqual({ strength: 2, dexterity: 1 });
     expect(applied.nextModifierChannels?.strength).toEqual({ buff: 2, debuff: 0 });
+    expect(applied.nextModifierChannels?.defense).toBeUndefined();
     expect(applied.logNotesIt.length).toBeGreaterThan(0);
 
     const batonPost = resolvePostMoveEffects({
@@ -13694,6 +13704,7 @@ describe('Corebook v3.0 — Formule Speciali, Slavina, Pulizia Campi e Manovre N
     const sp = baseSpecies();
     const mon = baseMon({
       attributes: { strength: 3, dexterity: 2, vitality: 2, special: 2, insight: 3 },
+      socialAttributes: { tough: 1, cool: 1, beauty: 1, cute: 1, clever: 3 },
       skills: { athletic: 3, brawl: 1, nature: 4, alert: 2 },
       loyalty: 2,
     });
@@ -13704,6 +13715,7 @@ describe('Corebook v3.0 — Formule Speciali, Slavina, Pulizia Campi e Manovre N
       dexterity: 3,
       vitality: 2,
       insight: 3,
+      socialAttributes: { tough: 1, cool: 1, beauty: 1, cute: 1, clever: 3 },
       skills: { athletic: 3, brawl: 1, medicine: 2, alert: 1 },
     });
 
@@ -13732,11 +13744,11 @@ describe('Corebook v3.0 — Formule Speciali, Slavina, Pulizia Campi e Manovre N
     expect(shieldLowLoyalty.succeeded).toBe(true);
     expect(shieldLowLoyalty.warningIt).toContain('Lealtà');
 
-    // 3. Stabilize: Pokémon usa Acume + 0 (ignora Natura = 4) e sottrae targetLethalDamage
+    // 3. Stabilize: Pokémon usa Acume (socialAttributes.clever = 3) + 0 (ignora Natura = 4) e sottrae targetLethalDamage
     const pkmnStab = rollPokemonManeuver(mon, sp, 'stabilize', 'videogame', makeRngSeq([6, 6, 1]), {
       targetLethalDamage: 2,
     });
-    expect(pkmnStab.dicePool).toBe(3); // 3 insight + 0 (no nature fallback)
+    expect(pkmnStab.dicePool).toBe(3); // 3 clever + 0 (no nature fallback)
     expect(pkmnStab.netSuccesses).toBe(0); // 2 succ - 2 lethal = 0
     expect(pkmnStab.succeeded).toBe(false);
 
@@ -18158,3 +18170,194 @@ describe('Pure Capture & Throw Orchestrators (Corebook v3.0 ITA)', () => {
     expect(getInventoryCount(freeCatch.updatedTrainer, 'poke-ball')).toBe(5);
   });
 });
+
+describe('Corebook v3.0 — Counter pools, Stabilize (Acume), Ali del Fato & Staffetta carryovers', () => {
+  const mkPoke = (overrides: Partial<PokemonInstance> = {}): PokemonInstance => ({
+    instanceId: 'cb-mon-1',
+    speciesId: 'yveltal',
+    nickname: 'Yveltal',
+    rank: 'starter',
+    abilityId: 'dark-aura',
+    nature: 'Audace',
+    attributes: { strength: 3, dexterity: 3, vitality: 3, special: 4, insight: 5 },
+    socialAttributes: { tough: 1, cool: 1, beauty: 1, cute: 1, clever: 2 },
+    skills: { brawl: 2, channel: 2, nature: 4 },
+    currentHp: 10,
+    currentWill: 6,
+    trainingPoints: 0,
+    happiness: 2,
+    loyalty: 2,
+    knownMoveIds: ['ali-del-fato'],
+    statuses: [],
+    ...overrides,
+  });
+
+  const mkSpecies = (): PokemonSpecies => ({
+    ...speciesMap.pikachu,
+    id: 'yveltal',
+    dexNumber: 717,
+    name: 'Yveltal',
+    types: ['Dark', 'Flying'],
+    baseHp: 6,
+    attributes: {
+      strength: { min: 1, max: 5 },
+      dexterity: { min: 1, max: 5 },
+      vitality: { min: 1, max: 5 },
+      special: { min: 1, max: 5 },
+      insight: { min: 1, max: 5 },
+    },
+    abilities: ['dark-aura'],
+    learnset: [],
+  });
+
+  const mkMove = (overrides: Partial<MoveData>): MoveData => ({
+    id: 'test-move',
+    name: 'Test Move',
+    nameIt: 'Mossa Test',
+    type: 'Normal',
+    category: 'Physical',
+    power: 2,
+    accuracyAttributes: ['dexterity'],
+    accuracySkills: ['brawl'],
+    target: 'single',
+    effectIt: '',
+    ...overrides,
+  });
+
+  it('Stabilizzare un Alleato usa socialAttributes.clever (Acume) invece di insight per Pokémon e Allenatore', () => {
+    expect(NEUTRAL_MANEUVERS.stabilize.attribute).toBe('clever');
+
+    const mon = mkPoke({
+      rank: 'rookie',
+      attributes: { strength: 2, dexterity: 2, vitality: 2, special: 2, insight: 5 },
+      socialAttributes: { tough: 1, cool: 1, beauty: 1, cute: 1, clever: 2 },
+    });
+    const pkmnRoll = rollPokemonManeuver(
+      mon,
+      mkSpecies(),
+      'stabilize',
+      'videogame',
+      () => 0.9,
+    );
+    expect(pkmnRoll.dicePool).toBe(2); // clever (2), NOT insight (5)
+
+    const trainer = normalizeTrainer({
+      name: 'Brock',
+      rank: 'rookie',
+      insight: 5,
+      socialAttributes: { tough: 1, cool: 1, beauty: 1, cute: 1, clever: 2 },
+      skills: { medicine: 3 },
+    });
+    const trainerRoll = rollTrainerManeuver(trainer, 'stabilize', () => 0.9);
+    expect(trainerRoll.dicePool).toBe(5); // clever (2) + medicine (3), NOT insight (5) + 3
+  });
+
+  it('Ali del Fato (ali-del-fato / oblivion-wing) non assorbe PS in resolvePostMoveEffects', () => {
+    const atk = mkPoke();
+    const def = mkPoke({ instanceId: 'cb-def-1', nickname: 'Target' });
+
+    const itaRes = resolvePostMoveEffects({
+      move: mkMove({
+        id: 'ali-del-fato',
+        nameIt: 'Ali del Fato',
+        type: 'Flying',
+        category: 'Special',
+        power: 4,
+        effectIt: 'Bersaglio Singolo. Danno Letale. Critico Elevato. Mossa Esclusiva.',
+      }),
+      damageDealt: 6,
+      attacker: atk,
+      defender: def,
+    });
+    expect(itaRes.drainHealHp).toBe(0);
+
+    const engRes = resolvePostMoveEffects({
+      move: mkMove({
+        id: 'oblivion-wing',
+        nameIt: 'Ali del Fato',
+        type: 'Flying',
+        category: 'Special',
+        power: 4,
+        effectIt: 'Bersaglio Singolo. Danno Letale. Critico Elevato. Mossa Esclusiva.',
+      }),
+      damageDealt: 6,
+      attacker: atk,
+      defender: def,
+    });
+    expect(engRes.drainHealHp).toBe(0);
+  });
+
+  it('Contrattacco/Specchiovelo/Metalscoppio funzionano su colpi a 0 danni con damagePoolRolled > 0, mentre Vendetta/Slavina richiedono amount > 0', () => {
+    const zeroDmgPhysicalHit = mkPoke({
+      lastDamageTakenThisRound: {
+        amount: 0,
+        category: 'physical',
+        attackerId: 'foe-1',
+        damagePoolRolled: 6,
+      },
+    });
+    const def = mkPoke({ instanceId: 'foe-1', nickname: 'Foe' });
+
+    const counterRes = resolveSpecialDamageFormula({
+      move: mkMove({ id: 'contrattacco', nameIt: 'Contrattacco', type: 'Fight', category: 'Physical' }),
+      attacker: zeroDmgPhysicalHit,
+      defender: def,
+    });
+    expect(counterRes?.kind).toBe('reaction-pool');
+    expect(counterRes?.dicePoolOverride).toBe(8);
+    expect(counterRes?.ignoreDefenses).toBe(true);
+
+    const metalBurstRes = resolveSpecialDamageFormula({
+      move: mkMove({ id: 'metalscoppio', nameIt: 'Metalscoppio', type: 'Steel', category: 'Physical' }),
+      attacker: zeroDmgPhysicalHit,
+      defender: def,
+    });
+    expect(metalBurstRes?.kind).toBe('reaction-pool');
+    expect(metalBurstRes?.dicePoolOverride).toBe(8);
+
+    // Vendetta e Slavina NON devono attivarsi se amount === 0
+    const vendettaZero = resolveDynamicMoveBonus({
+      move: mkMove({ id: 'vendetta', nameIt: 'Vendetta', type: 'Fight', category: 'Physical' }),
+      attacker: zeroDmgPhysicalHit,
+      defender: def,
+      attackerDexterity: 3,
+      defenderDexterity: 3,
+    });
+    expect(vendettaZero.bonusDice).toBe(0);
+
+    const slavinaZero = resolveDynamicMoveBonus({
+      move: mkMove({ id: 'slavina', nameIt: 'Slavina', type: 'Ice', category: 'Physical' }),
+      attacker: zeroDmgPhysicalHit,
+      defender: def,
+      attackerDexterity: 3,
+      defenderDexterity: 3,
+    });
+    expect(slavinaZero.bonusDice).toBe(0);
+
+    // Legacy fallback senza damagePoolRolled -> amount + 2
+    const legacyMon = mkPoke({
+      lastDamageTakenThisRound: {
+        amount: 4,
+        category: 'special',
+      },
+    });
+    const mirrorCoatLegacy = resolveSpecialDamageFormula({
+      move: mkMove({ id: 'specchiovelo', nameIt: 'Specchiovelo', type: 'Psychic', category: 'Special' }),
+      attacker: legacyMon,
+      defender: def,
+    });
+    expect(mirrorCoatLegacy?.kind).toBe('reaction-pool');
+    expect(mirrorCoatLegacy?.dicePoolOverride).toBe(6);
+  });
+
+  it('cleanPokemonAfterBattle (capture.ts e encounters.ts) rimuove batonPassBoostLockRecipientId per eliminazione chiave', () => {
+    const locked = mkPoke({ batonPassBoostLockRecipientId: 'ally-2' });
+
+    const cleanedCapture = cleanPokemonAfterBattle(locked);
+    expect('batonPassBoostLockRecipientId' in cleanedCapture).toBe(false);
+
+    const cleanedEncounter = cleanEncounterPokemonAfterBattle(locked);
+    expect('batonPassBoostLockRecipientId' in cleanedEncounter).toBe(false);
+  });
+});
+

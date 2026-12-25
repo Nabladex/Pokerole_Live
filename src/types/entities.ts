@@ -100,7 +100,9 @@ export interface PokemonInstance {
     amount: number;
     category: 'physical' | 'special';
     attackerId?: string;
+    damagePoolRolled?: number;
   };
+  batonPassBoostLockRecipientId?: string;
   vitaminBoosts?: Partial<Record<PhysicalAttributeKey, number>>;
   vitaminHpBonus?: number;
   vitaminDefenseBonus?: number;

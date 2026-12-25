@@ -104,6 +104,7 @@ export interface CombatHitResolutionPayload {
   damageResult?: Partial<
     Pick<
       DamageRollResult,
+      | 'damagePoolRolled'
       | 'knockOffDefenderItem'
       | 'setDisguiseBroken'
       | 'setIceFaceBroken'
@@ -237,9 +238,15 @@ export function resolveCombatHitResolutionState(params: {
   }
 
   // 3. Tracciamento ultimo danno del Round (Contrattacco / Specchiovelo / Metalscoppio / Vendetta / Valanga)
+  const damagePoolRolled =
+    typeof dmg?.damagePoolRolled === 'number' &&
+    Number.isFinite(dmg.damagePoolRolled) &&
+    dmg.damagePoolRolled > 0
+      ? Math.floor(dmg.damagePoolRolled)
+      : undefined;
   if (
     defender &&
-    netDamage > 0 &&
+    (netDamage > 0 || (damagePoolRolled ?? 0) > 0) &&
     payload.move &&
     (payload.move.category === 'Physical' || payload.move.category === 'Special')
   ) {
@@ -248,7 +255,8 @@ export function resolveCombatHitResolutionState(params: {
       lastDamageTakenThisRound: {
         amount: netDamage,
         category: payload.move.category.toLowerCase() as 'physical' | 'special',
-        attackerId: attacker?.instanceId,
+        ...(attacker?.instanceId ? { attackerId: attacker.instanceId } : {}),
+        ...(damagePoolRolled !== undefined ? { damagePoolRolled } : {}),
       },
     };
   }
@@ -717,6 +725,25 @@ export function resolveCombatHitResolutionState(params: {
     combatLog: nextCombatLog,
   };
 
+  if (
+    defender &&
+    defender.currentHp <= 0 &&
+    attacker?.batonPassBoostLockRecipientId === defender.instanceId
+  ) {
+    const unlockedAttacker: PokemonInstance = { ...attacker };
+    delete unlockedAttacker.batonPassBoostLockRecipientId;
+    attacker = unlockedAttacker;
+  }
+  if (
+    attacker &&
+    attacker.currentHp <= 0 &&
+    defender?.batonPassBoostLockRecipientId === attacker.instanceId
+  ) {
+    const unlockedDefender: PokemonInstance = { ...defender };
+    delete unlockedDefender.batonPassBoostLockRecipientId;
+    defender = unlockedDefender;
+  }
+
   return {
     attackerPokemon: attacker,
     defenderPokemon: defender,
@@ -726,6 +753,56 @@ export function resolveCombatHitResolutionState(params: {
       ? { defenderEmergencyPivotPokemonId }
       : {}),
   };
+}
+
+function collectBatonPassUnlockedPokemonsInRoomDoc(
+  roomDoc: RoomDocument,
+  updatedList: PokemonInstance[],
+): PokemonInstance[] {
+  const faintedIds = new Set(
+    updatedList
+      .filter((p) => p.currentHp <= 0)
+      .map((p) => p.instanceId),
+  );
+  if (faintedIds.size === 0) return updatedList;
+
+  const byId = new Map<string, PokemonInstance>();
+  for (const p of updatedList) {
+    if (
+      p.batonPassBoostLockRecipientId &&
+      faintedIds.has(p.batonPassBoostLockRecipientId)
+    ) {
+      const unlocked: PokemonInstance = { ...p };
+      delete unlocked.batonPassBoostLockRecipientId;
+      byId.set(unlocked.instanceId, unlocked);
+    } else {
+      byId.set(p.instanceId, p);
+    }
+  }
+
+  const scanRoster = (list?: PokemonInstance[]) => {
+    for (const p of list ?? []) {
+      if (
+        !byId.has(p.instanceId) &&
+        p.batonPassBoostLockRecipientId &&
+        faintedIds.has(p.batonPassBoostLockRecipientId)
+      ) {
+        const unlocked: PokemonInstance = { ...p };
+        delete unlocked.batonPassBoostLockRecipientId;
+        byId.set(unlocked.instanceId, unlocked);
+      }
+    }
+  };
+
+  for (const entry of Object.values(roomDoc.players ?? {})) {
+    scanRoster(entry.team);
+  }
+  scanRoster(roomDoc.wildRoster);
+  for (const npc of roomDoc.npcRoster ?? []) {
+    scanRoster(npc.team);
+  }
+
+  return Array.from(byId.values());
 }
 
 export function applyCombatHitResolutionInRoomDoc(
@@ -747,11 +824,15 @@ export function applyCombatHitResolutionInRoomDoc(
     now,
   });
 
-  const updatedList: PokemonInstance[] = [
+  const baseUpdatedList: PokemonInstance[] = [
     ...(resolved.attackerPokemon ? [resolved.attackerPokemon] : []),
     ...(resolved.defenderPokemon ? [resolved.defenderPokemon] : []),
     ...(payload.extraUpdatedPokemons ?? []),
   ];
+  const updatedList = collectBatonPassUnlockedPokemonsInRoomDoc(
+    normalizedDoc,
+    baseUpdatedList,
+  );
   const syncRes = syncPokemonsAcrossRoomDoc(
     normalizedDoc,
     updatedList,
@@ -1583,9 +1664,13 @@ export function applyMultiTargetCombatHitInRoomDoc(
     now,
   });
 
-  const pokemonsToSync: PokemonInstance[] = [];
-  if (res.updatedAttacker) pokemonsToSync.push(res.updatedAttacker);
-  pokemonsToSync.push(...res.updatedTargets);
+  const basePokemonsToSync: PokemonInstance[] = [];
+  if (res.updatedAttacker) basePokemonsToSync.push(res.updatedAttacker);
+  basePokemonsToSync.push(...res.updatedTargets);
+  const pokemonsToSync = collectBatonPassUnlockedPokemonsInRoomDoc(
+    normalizedDoc,
+    basePokemonsToSync,
+  );
 
   const syncRes =
     pokemonsToSync.length > 0
@@ -1959,7 +2044,10 @@ export function applyBatonPassSwitchInArena(params: {
     );
 
   const applied = applyBatonPassPayload(params.incomingPokemon, payload);
-  const cleanedOutgoing = cleanPokemonOnSwitchOut(params.outgoingPokemon);
+  const cleanedOutgoing: PokemonInstance = {
+    ...cleanPokemonOnSwitchOut(params.outgoingPokemon),
+    batonPassBoostLockRecipientId: params.incomingPokemon.instanceId,
+  };
   const logEntry = makeLocalLogEntry(
     arena.round,
     'status',

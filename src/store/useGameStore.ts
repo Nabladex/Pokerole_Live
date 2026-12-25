@@ -1816,8 +1816,24 @@ export const useGameStore = create<GameStoreState>()(
           const byId = new Map(
             updatedList.map((p) => [p.instanceId, normalizePokemonInstance(p)]),
           );
-          const applyIfMatched = (p: PokemonInstance) =>
-            byId.get(p.instanceId) ?? p;
+          const faintedIds = new Set(
+            updatedList
+              .filter((p) => p.currentHp <= 0)
+              .map((p) => p.instanceId),
+          );
+          const applyIfMatched = (p: PokemonInstance): PokemonInstance => {
+            const candidate = byId.get(p.instanceId) ?? p;
+            if (
+              faintedIds.size > 0 &&
+              candidate.batonPassBoostLockRecipientId &&
+              faintedIds.has(candidate.batonPassBoostLockRecipientId)
+            ) {
+              const unlocked: PokemonInstance = { ...candidate };
+              delete unlocked.batonPassBoostLockRecipientId;
+              return unlocked;
+            }
+            return candidate;
+          };
 
           const nextTeam = state.team.map(applyIfMatched);
           const nextWildRoster = state.wildRoster.map(applyIfMatched);

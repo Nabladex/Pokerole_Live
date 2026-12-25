@@ -1710,6 +1710,9 @@ export function useArenaOneTapHitResolution({
                 resolvedDamage.consumeDefenderWeaknessPolicy,
               defenderStatBoosts: resolvedDamage.defenderStatBoosts,
               triggerDefenderPivot: resolvedDamage.triggerDefenderPivot,
+              ...(resolvedDamage.damagePoolRolled !== undefined
+                ? { damagePoolRolled: resolvedDamage.damagePoolRolled }
+                : {}),
             },
           }
         : {}),

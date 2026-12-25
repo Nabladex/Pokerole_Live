@@ -338,6 +338,7 @@ function sanitizeCapturedPokemon(wildPokemon: PokemonInstance): PokemonInstance 
   delete cleaned.sturdyUsedThisScene;
   delete cleaned.hitByCatastrofeThisBattle;
   delete cleaned.lastDamageTakenThisRound;
+  delete cleaned.batonPassBoostLockRecipientId;
   delete cleaned.battleHpHealedThisRound;
   return cleaned;
 }
