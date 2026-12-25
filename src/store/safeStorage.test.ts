@@ -5,6 +5,7 @@ import {
   getStorageWarningState,
   resetStorageWarningState,
 } from './safeStorage';
+import { appPersistedStorage } from './persistedStorage';
 import { selectPersistedState, useGameStore } from './useGameStore';
 import { useRoomStore } from './useRoomStore';
 
@@ -115,6 +116,7 @@ describe('safeStorage adapter and warning lifecycle', () => {
 
     expect(() => {
       useGameStore.getState().setActiveTab('arena');
+      appPersistedStorage.flush('pokerole-3-companion-v1');
     }).not.toThrow();
     expect(useGameStore.getState().activeTab).toBe('arena');
     expect(getStorageWarningState().active).toBe(true);
@@ -127,7 +129,7 @@ describe('safeStorage adapter and warning lifecycle', () => {
     >;
     expect('storageWarning' in persisted).toBe(false);
 
-    // Now test SecurityError on useRoomStore mutation
+    // Now test SecurityError on useRoomStore mutation (persisted field)
     resetStorageWarningState();
     const securityStorage = makeMockStorage({
       setItem: () => {
@@ -138,15 +140,17 @@ describe('safeStorage adapter and warning lifecycle', () => {
     vi.stubGlobal('localStorage', securityStorage);
 
     expect(() => {
-      useRoomStore.setState({ roomCode: 'TEST01' });
+      useRoomStore.setState({ savedRoomCode: 'TEST01' });
+      appPersistedStorage.flush('pokerole-3-room-session-v1');
     }).not.toThrow();
-    expect(useRoomStore.getState().roomCode).toBe('TEST01');
+    expect(useRoomStore.getState().savedRoomCode).toBe('TEST01');
     expect(getStorageWarningState().active).toBe(true);
     expect(getStorageWarningState().reason).toBe('security');
 
     // Restore defaults cleanly
-    useRoomStore.setState({ roomCode: null });
+    useRoomStore.setState({ savedRoomCode: null });
     useGameStore.getState().resetToDefaults();
+    appPersistedStorage.clearPending(undefined, { resetCommitted: true });
   });
 });
 

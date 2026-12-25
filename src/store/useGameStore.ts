@@ -1,6 +1,9 @@
 import { create } from 'zustand';
-import { createJSONStorage, persist } from 'zustand/middleware';
-import { safeLocalStorage } from './safeStorage';
+import { persist } from 'zustand/middleware';
+import {
+  appPersistedStorage,
+  getAppPersistedStorage,
+} from './persistedStorage';
 import {
   DEFAULT_SCENE_CLOCK,
   addExtendedCheckContribution,
@@ -715,43 +718,195 @@ interface GameStoreState {
   recordLocalBallFetch: (refId: string) => void;
 }
 
+const GAME_STORE_STORAGE_KEY = 'pokerole-3-companion-v1';
+
+function areStringArraysEqual(
+  a: readonly string[],
+  b: readonly string[],
+): boolean {
+  if (a === b) return true;
+  if (a.length !== b.length) return false;
+  for (let i = 0; i < a.length; i += 1) {
+    if (a[i] !== b[i]) return false;
+  }
+  return true;
+}
+
+function areMasterRequestsEqual(
+  a: MasterActionRequest | null,
+  b: MasterActionRequest | null,
+): boolean {
+  if (a === b) return true;
+  if (a === null || b === null) return false;
+  if (
+    a.kind !== b.kind ||
+    a.id !== b.id ||
+    a.createdAt !== b.createdAt ||
+    a.subject !== b.subject ||
+    a.reason !== b.reason
+  ) {
+    return false;
+  }
+
+  if (a.targetPlayerIds !== b.targetPlayerIds) {
+    if (
+      !Array.isArray(a.targetPlayerIds) ||
+      !Array.isArray(b.targetPlayerIds) ||
+      !areStringArraysEqual(a.targetPlayerIds, b.targetPlayerIds)
+    ) {
+      return false;
+    }
+  }
+
+  if (!areStringArraysEqual(a.completedBy, b.completedBy)) {
+    return false;
+  }
+
+  switch (a.kind) {
+    case 'skill_check': {
+      const other = b as Extract<MasterActionRequest, { kind: 'skill_check' }>;
+      return (
+        a.attribute === other.attribute &&
+        a.skill === other.skill &&
+        a.presetId === other.presetId &&
+        a.modifier === other.modifier &&
+        a.opposed === other.opposed &&
+        a.opposedLabel === other.opposedLabel
+      );
+    }
+    case 'arena_reaction': {
+      const other = b as Extract<
+        MasterActionRequest,
+        { kind: 'arena_reaction' }
+      >;
+      return a.reaction === other.reaction;
+    }
+    case 'item_or_rest': {
+      const other = b as Extract<MasterActionRequest, { kind: 'item_or_rest' }>;
+      return a.action === other.action && a.itemId === other.itemId;
+    }
+    case 'switch_pokemon': {
+      const other = b as Extract<
+        MasterActionRequest,
+        { kind: 'switch_pokemon' }
+      >;
+      return a.action === other.action;
+    }
+  }
+}
+
+interface MemoizedLiveBackupPersistedFields {
+  sceneClock?: SceneClock;
+  campaignJournal: CampaignJournalState;
+  mapState?: RoomMapState;
+  arenaFromBackup?: ArenaState;
+  legacyFallbackArenaInput?: ArenaState;
+  legacyArenaResult?: ArenaState;
+}
+
+const liveBackupPersistedCache = new WeakMap<
+  LiveSessionBackup,
+  MemoizedLiveBackupPersistedFields
+>();
+
+function getMemoizedLiveBackupFields(
+  backup: LiveSessionBackup,
+  fallbackArena: ArenaState,
+): {
+  sceneClock?: SceneClock;
+  campaignJournal: CampaignJournalState;
+  mapState?: RoomMapState;
+  arena: ArenaState;
+} {
+  let cached = liveBackupPersistedCache.get(backup);
+  if (!cached) {
+    cached = {
+      sceneClock: backup.sceneClock
+        ? normalizeSceneClock(backup.sceneClock)
+        : undefined,
+      campaignJournal: normalizeCampaignJournalState(backup.campaignJournal),
+      mapState: backup.mapState
+        ? normalizeRoomMapState(backup.mapState)
+        : undefined,
+      arenaFromBackup: backup.arena
+        ? restoreArenaFromBackup(backup, fallbackArena)
+        : undefined,
+    };
+    liveBackupPersistedCache.set(backup, cached);
+  }
+
+  if (cached.arenaFromBackup !== undefined) {
+    return {
+      sceneClock: cached.sceneClock,
+      campaignJournal: cached.campaignJournal,
+      mapState: cached.mapState,
+      arena: cached.arenaFromBackup,
+    };
+  }
+
+  if (
+    cached.legacyFallbackArenaInput !== fallbackArena ||
+    cached.legacyArenaResult === undefined
+  ) {
+    cached.legacyFallbackArenaInput = fallbackArena;
+    cached.legacyArenaResult = restoreArenaFromBackup(backup, fallbackArena);
+  }
+
+  return {
+    sceneClock: cached.sceneClock,
+    campaignJournal: cached.campaignJournal,
+    mapState: cached.mapState,
+    arena: cached.legacyArenaResult,
+  };
+}
+
 export function selectPersistedState(state: GameStoreState) {
+  const backup = state.liveBackup;
+  if (backup) {
+    const memoized = getMemoizedLiveBackupFields(backup, state.arena);
+    return {
+      activeTab: state.activeTab,
+      uiRole: state.uiRole,
+      defenseMode: backup.defenseMode ?? state.defenseMode,
+      weather: backup.weather ?? state.weather,
+      sceneClock: memoized.sceneClock ?? state.sceneClock,
+      trainer: backup.trainer,
+      team: backup.team,
+      box: backup.box ?? state.box,
+      selectedTeamId: backup.selectedTeamId,
+      wildRoster: backup.wildRoster ?? state.wildRoster,
+      npcRoster: backup.npcRoster ?? state.npcRoster,
+      extendedCheck: backup.extendedCheck ?? null,
+      campaignJournal: memoized.campaignJournal,
+      activeContest: backup.activeContest ?? null,
+      lastNewDayReport: backup.lastNewDayReport ?? null,
+      mapState: memoized.mapState ?? state.mapState,
+      arena: memoized.arena,
+    };
+  }
+
   return {
     activeTab: state.activeTab,
     uiRole: state.uiRole,
-    defenseMode: state.liveBackup?.defenseMode ?? state.defenseMode,
-    weather: state.liveBackup?.weather ?? state.weather,
-    sceneClock: state.liveBackup?.sceneClock
-      ? normalizeSceneClock(state.liveBackup.sceneClock)
-      : state.sceneClock,
-    trainer: state.liveBackup?.trainer ?? state.trainer,
-    team: state.liveBackup?.team ?? state.team,
-    box: state.liveBackup?.box ?? state.box,
-    selectedTeamId: state.liveBackup
-      ? state.liveBackup.selectedTeamId
-      : state.selectedTeamId,
-    wildRoster: state.liveBackup?.wildRoster ?? state.wildRoster,
-    npcRoster: state.liveBackup?.npcRoster ?? state.npcRoster,
-    extendedCheck: state.liveBackup
-      ? (state.liveBackup.extendedCheck ?? null)
-      : state.extendedCheck,
-    campaignJournal: state.liveBackup
-      ? normalizeCampaignJournalState(state.liveBackup.campaignJournal)
-      : state.campaignJournal,
-    activeContest: state.liveBackup
-      ? (state.liveBackup.activeContest ?? null)
-      : state.activeContest,
-    lastNewDayReport: state.liveBackup
-      ? (state.liveBackup.lastNewDayReport ?? null)
-      : state.lastNewDayReport,
-    mapState: state.liveBackup?.mapState
-      ? normalizeRoomMapState(state.liveBackup.mapState)
-      : state.mapState,
-    arena: state.liveBackup
-      ? restoreArenaFromBackup(state.liveBackup, state.arena)
-      : state.arena,
+    defenseMode: state.defenseMode,
+    weather: state.weather,
+    sceneClock: state.sceneClock,
+    trainer: state.trainer,
+    team: state.team,
+    box: state.box,
+    selectedTeamId: state.selectedTeamId,
+    wildRoster: state.wildRoster,
+    npcRoster: state.npcRoster,
+    extendedCheck: state.extendedCheck,
+    campaignJournal: state.campaignJournal,
+    activeContest: state.activeContest,
+    lastNewDayReport: state.lastNewDayReport,
+    mapState: state.mapState,
+    arena: state.arena,
   };
 }
+
+type PersistedGameState = ReturnType<typeof selectPersistedState>;
 
 export const useGameStore = create<GameStoreState>()(
   persist(
@@ -967,6 +1122,7 @@ export const useGameStore = create<GameStoreState>()(
               'Esci prima dalla Stanza Live per azzerare la sessione locale.',
           };
         }
+        appPersistedStorage.clearPending(GAME_STORE_STORAGE_KEY);
         set({
           activeTab: 'team',
           uiRole: null,
@@ -990,6 +1146,7 @@ export const useGameStore = create<GameStoreState>()(
           lastNewDayReport: null,
           mapState: createDefaultRoomMapState(0),
         });
+        appPersistedStorage.flush(GAME_STORE_STORAGE_KEY);
         return { ok: true };
       },
       setDefenseMode: (mode) => set({ defenseMode: mode }),
@@ -2408,7 +2565,12 @@ export const useGameStore = create<GameStoreState>()(
           arena: { ...state.arena, combatLog: [] },
         })),
 
-      setActiveMasterRequest: (request) => set({ activeMasterRequest: request }),
+      setActiveMasterRequest: (request) => {
+        if (areMasterRequestsEqual(get().activeMasterRequest, request)) {
+          return;
+        }
+        set({ activeMasterRequest: request });
+      },
 
       sendMasterRequest: (input) => {
         const request = createMasterActionRequest(input);
@@ -2956,8 +3118,8 @@ export const useGameStore = create<GameStoreState>()(
         })),
     }),
     {
-      name: 'pokerole-3-companion-v1',
-      storage: createJSONStorage(() => safeLocalStorage),
+      name: GAME_STORE_STORAGE_KEY,
+      storage: getAppPersistedStorage<PersistedGameState>(),
       partialize: selectPersistedState,
       merge: (persisted, current) => {
         const p = (isPlainRecord(persisted) ? persisted : {}) as Partial<GameStoreState>;

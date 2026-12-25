@@ -1,6 +1,6 @@
 import { create } from 'zustand';
-import { createJSONStorage, persist } from 'zustand/middleware';
-import { safeLocalStorage } from './safeStorage';
+import { persist } from 'zustand/middleware';
+import { getAppPersistedStorage } from './persistedStorage';
 import {
   normalizePokedexTracker,
   normalizeTrainer,
@@ -1154,7 +1154,8 @@ export const useRoomStore = create<RoomStoreState>()(
     },
     {
       name: 'pokerole-3-room-session-v1',
-      storage: createJSONStorage(() => safeLocalStorage),
+      storage:
+        getAppPersistedStorage<ReturnType<typeof selectPersistedRoomState>>(),
       partialize: selectPersistedRoomState,
     },
   ),
