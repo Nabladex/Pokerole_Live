@@ -116,6 +116,7 @@ import {
   recordBallFetchInArena,
   removePokemonFromPcBox,
   resolveCombatHitResolutionState,
+  resolveEndRoundCommitState,
   resolvePendingReactionByIdInArena,
   swapTeamAndPcBoxPokemon,
   updatePokemonInPcBox,
@@ -126,6 +127,7 @@ import {
   type CombatHitResolutionPayload,
   type CompleteBattleWithRewardsPayload,
   type DeployNpcReplacementPayload,
+  type EndRoundCommitPayload,
   type MultiKoReplacementsPayload,
   type MultiTargetCombatHitPayload,
   type ResolvePendingReactionByIdInput,
@@ -595,6 +597,9 @@ interface GameStoreState {
   commitCombatHitResolution: (
     payload: CombatHitResolutionPayload,
   ) => { defenderEmergencyPivotPokemonId?: string };
+  commitLocalEndRound: (
+    payload: EndRoundCommitPayload,
+  ) => { nextArena: ArenaState; nextWeather: WeatherId };
   enqueueEntryAbilityPrompts: (
     prompts: PendingEntryAbilityPrompt | readonly PendingEntryAbilityPrompt[],
   ) => void;
@@ -2134,6 +2139,56 @@ export const useGameStore = create<GameStoreState>()(
         return defenderEmergencyPivotPokemonId
           ? { defenderEmergencyPivotPokemonId }
           : {};
+      },
+
+      commitLocalEndRound: (payload) => {
+        let result: { nextArena: ArenaState; nextWeather: WeatherId } = {
+          nextArena: get().arena,
+          nextWeather: get().weather,
+        };
+        set((state) => {
+          const resolved = resolveEndRoundCommitState({
+            arena: state.arena,
+            weather: state.weather,
+            payload,
+          });
+          result = resolved;
+
+          const byId = new Map(
+            (payload.updatedPokemons ?? []).map((p) => [
+              p.instanceId,
+              normalizePokemonInstance(p),
+            ]),
+          );
+          const applyIfMatched = (p: PokemonInstance): PokemonInstance =>
+            byId.get(p.instanceId) ?? p;
+
+          const nextTeam =
+            byId.size > 0 ? state.team.map(applyIfMatched) : state.team;
+          const nextWildRoster =
+            byId.size > 0
+              ? state.wildRoster.map(applyIfMatched)
+              : state.wildRoster;
+          const nextNpcRoster =
+            byId.size > 0
+              ? state.npcRoster.map((npc) => ({
+                  ...npc,
+                  team: npc.team.map(applyIfMatched),
+                }))
+              : state.npcRoster;
+
+          return {
+            team: nextTeam,
+            wildRoster: nextWildRoster,
+            npcRoster: nextNpcRoster,
+            ...(payload.weather !== undefined ||
+            resolved.nextWeather !== state.weather
+              ? { weather: resolved.nextWeather }
+              : {}),
+            arena: resolved.nextArena,
+          };
+        });
+        return result;
       },
 
       enqueueEntryAbilityPrompts: (prompts) =>

@@ -67,6 +67,7 @@ import {
   applyDepositPokemonInRoomDoc,
   applyDismissEntryAbilityPromptInRoomDoc,
   applyEndOfRoundTickInArena,
+  applyEndRoundCommitInRoomDoc,
   applyEnqueueEntryAbilityPromptsInRoomDoc,
   applyEntryAbilityPromptInArena,
   applyEntryAbilityPromptInRoomDoc,
@@ -175,6 +176,7 @@ import {
   awardRoomPlayersRibbonTransaction,
   buildFreshRoomDocument,
   clearRoomExtendedCheckTransaction,
+  commitRoomEndRoundTransaction,
   createLiveRoom,
   deriveAuthoritativeRoomRole,
   hasHostAuthUidMismatch,
@@ -14126,6 +14128,341 @@ describe('Fold liveBattlePatch and multi-target weather into combat hit transact
       useRoomStore.setState(originalRoomState);
       useGameStore.setState(originalGameState);
     }
+  });
+});
+
+describe('End-of-round atomic commit helper & transaction', () => {
+  function makeCombatant(
+    instanceId: string,
+    nickname: string,
+    currentHp: number,
+  ): PokemonInstance {
+    return {
+      instanceId,
+      speciesId: 'pikachu',
+      nickname,
+      rank: 'starter',
+      nature: 'hardy',
+      abilityId: 'static',
+      attributes: {
+        strength: 2,
+        dexterity: 3,
+        vitality: 2,
+        special: 2,
+        insight: 2,
+      },
+      socialAttributes: {
+        tough: 1,
+        cool: 1,
+        beauty: 1,
+        cute: 1,
+        clever: 1,
+      },
+      trainingPoints: 0,
+      skills: {},
+      currentHp,
+      currentWill: 3,
+      statuses: [],
+      knownMoveIds: ['tackle'],
+      happiness: 2,
+      loyalty: 2,
+      notes: '',
+    };
+  }
+
+  it('applyEndRoundCommitInRoomDoc syncs K=9 combatants across player teams, wildRoster, and npcRoster, applies dex deltas, battlefield patch, weather, liveBattle, turn tracker, reaction clear, and 40-entry log cap', () => {
+    const p1Mons = [
+      makeCombatant('p1-1', 'Pikachu', 6),
+      makeCombatant('p1-2', 'Bulbasaur', 8),
+    ];
+    const p2Mons = [
+      makeCombatant('p2-1', 'Charmander', 7),
+      makeCombatant('p2-2', 'Squirtle', 9),
+    ];
+    const wildMons = [
+      makeCombatant('w-1', 'Rattata 1', 5),
+      makeCombatant('w-2', 'Rattata 2', 5),
+      makeCombatant('w-3', 'Rattata 3', 5),
+    ];
+    const npcMons = [
+      makeCombatant('npc-1', 'Zubat 1', 6),
+      makeCombatant('npc-2', 'Zubat 2', 6),
+    ];
+
+    const roomDoc = buildFreshRoomDocument({
+      roomCode: 'EOR999',
+      hostId: 'master-1',
+      masterUid: 'master-uid',
+      trainerName: 'Master',
+      trainerRank: 'starter',
+      defenseMode: 'videogame',
+      patchId: 'init',
+      now: 1000,
+    });
+    roomDoc.weather = 'rain';
+    roomDoc.players['master-1'] = {
+      ...roomDoc.players['master-1'],
+      team: p1Mons,
+    };
+    roomDoc.players['player-2'] = {
+      ...roomDoc.players['master-1'],
+      playerId: 'player-2',
+      role: 'player',
+      trainerName: 'Misty',
+      team: p2Mons,
+    };
+    roomDoc.wildRoster = wildMons;
+    roomDoc.npcRoster = [
+      {
+        id: 'npc-tr-1',
+        name: 'Recluta',
+        title: 'Team Rocket',
+        rank: 'starter',
+        team: npcMons,
+      },
+    ];
+    roomDoc.arena = {
+      ...roomDoc.arena,
+      round: 2,
+      attackerId: 'master-1:p1-1',
+      defenderId: 'wild:w-1',
+      attackerActionNumber: 2,
+      defenderActionNumber: 2,
+      attackerModifiers: { dexterity: 1 },
+      attackerModifierChannels: { dexterity: { buff: 1, debuff: 0 } },
+      defenderModifiers: {},
+      defenderModifierChannels: {},
+      battlefield: {
+        ...createClearedBattlefield(),
+        terrain: 'electric',
+        attackerTailwindRounds: 1,
+        attackerScreens: ['reflect'],
+        activeRedirections: [
+          {
+            refId: 'master-1:p1-1',
+            side: 'ally',
+            kind: 'follow_me',
+            sourceLabel: 'Pikachu',
+            round: 2,
+          },
+        ],
+      },
+      pendingReaction: createPendingReactionPrompt({
+        moveId: 'tackle',
+        moveName: 'Azione',
+        attackerRefId: 'master-1:p1-1',
+        attackerName: 'Pikachu',
+        defenderRefId: 'wild:w-1',
+        defenderName: 'Rattata 1',
+        accuracySuccesses: 2,
+      }),
+      pendingReactions: [
+        createPendingReactionPrompt({
+          moveId: 'tackle',
+          moveName: 'Azione',
+          attackerRefId: 'master-1:p1-1',
+          attackerName: 'Pikachu',
+          defenderRefId: 'wild:w-1',
+          defenderName: 'Rattata 1',
+          accuracySuccesses: 2,
+        }),
+      ],
+      combatLog: Array.from({ length: 40 }, (_, i) => ({
+        id: `old-${i}`,
+        timestamp: '10:00:00',
+        round: 1,
+        kind: 'info' as const,
+        text: `Old entry ${i}`,
+      })),
+    };
+
+    const updatedAll9 = [
+      ...p1Mons,
+      ...p2Mons,
+      ...wildMons,
+      ...npcMons,
+    ].map((m) => ({ ...m, currentHp: Math.max(0, m.currentHp - 1) }));
+
+    const nextTracker = createDefaultTurnTracker(3);
+    nextTracker.active = true;
+    nextTracker.activeTurnRefId = 'player-2:p2-1';
+    nextTracker.entries = [
+      {
+        refId: 'player-2:p2-1',
+        displayName: 'Charmander',
+        side: 'players',
+        baseInitiative: 5,
+        initiativeDie: 3,
+        initiativeTotal: 8,
+        actionsUsed: 0,
+        turnCompleted: false,
+      },
+      {
+        refId: 'wild:w-1',
+        displayName: 'Rattata 1',
+        side: 'foes',
+        baseInitiative: 4,
+        initiativeDie: 2,
+        initiativeTotal: 6,
+        actionsUsed: 0,
+        turnCompleted: false,
+      },
+    ];
+
+    const res = applyEndRoundCommitInRoomDoc(
+      roomDoc,
+      {
+        updatedPokemons: updatedAll9,
+        attackerDexterityDelta: 2,
+        defenderDexterityDelta: -1,
+        battlefieldPatch: {
+          activeRedirections: [],
+          attackerTailwindRounds: 0,
+          terrain: 'none',
+          attackerScreens: [],
+        },
+        weather: 'none',
+        liveBattlePatch: {
+          accuracyResult: null,
+          reactionResult: null,
+          damageResult: null,
+          damageApplied: false,
+          effectsApplied: false,
+          hitResolved: false,
+          lastActorName: 'Master',
+        },
+        nextRound: 3,
+        turnTracker: nextTracker,
+        attackerId: 'player-2:p2-1',
+        defenderId: 'wild:w-1',
+        attackerActionNumber: 1,
+        defenderActionNumber: 1,
+        clearPendingReaction: true,
+        logEntry: {
+          kind: 'round',
+          text: '🔄 Round 3 • Tocca a Charmander • Il Meteo torna normale.',
+        },
+      },
+      'patch-eor-9',
+      5555,
+    );
+
+    expect(res.nextWeather).toBe('none');
+    expect(res.nextArena.round).toBe(3);
+    expect(res.nextArena.battleStatus).toBe('active');
+    expect(res.nextArena.attackerId).toBe('player-2:p2-1');
+    expect(res.nextArena.defenderId).toBe('wild:w-1');
+    expect(res.nextArena.attackerActionNumber).toBe(1);
+    expect(res.nextArena.defenderActionNumber).toBe(1);
+    expect(res.nextArena.attackerModifiers.dexterity).toBe(2);
+    expect(res.nextArena.attackerModifierChannels?.dexterity).toEqual({
+      buff: 2,
+      debuff: 0,
+    });
+    expect(res.nextArena.defenderModifiers.dexterity).toBe(-1);
+    expect(res.nextArena.defenderModifierChannels?.dexterity).toEqual({
+      buff: 0,
+      debuff: 1,
+    });
+    expect(res.nextArena.battlefield?.terrain).toBe('none');
+    expect(res.nextArena.battlefield?.attackerTailwindRounds).toBe(0);
+    expect(res.nextArena.battlefield?.attackerScreens).toEqual([]);
+    expect(res.nextArena.battlefield?.activeRedirections).toEqual([]);
+    expect(res.nextArena.pendingReaction).toBeNull();
+    expect(res.nextArena.pendingReactions).toEqual([]);
+    expect(res.nextArena.combatLog).toHaveLength(40);
+    expect(res.nextArena.combatLog[0].round).toBe(3);
+    expect(res.nextArena.combatLog[0].text).toContain('Round 3');
+
+    // Verify Firestore fields contain all 3 roster layers + liveBattle + weather + arena
+    expect(res.firestoreFields['players.master-1.team']).toHaveLength(2);
+    expect(
+      (res.firestoreFields['players.master-1.team'] as PokemonInstance[]).map(
+        (m) => m.currentHp,
+      ),
+    ).toEqual([5, 7]);
+    expect(res.firestoreFields['players.player-2.team']).toHaveLength(2);
+    expect(
+      (res.firestoreFields['players.player-2.team'] as PokemonInstance[]).map(
+        (m) => m.currentHp,
+      ),
+    ).toEqual([6, 8]);
+    expect(
+      (res.firestoreFields.wildRoster as PokemonInstance[]).map(
+        (m) => m.currentHp,
+      ),
+    ).toEqual([4, 4, 4]);
+    expect(
+      (
+        res.firestoreFields.npcRoster as Array<{ team: PokemonInstance[] }>
+      )[0].team.map((m) => m.currentHp),
+    ).toEqual([5, 5]);
+    expect(res.firestoreFields.weather).toBe('none');
+    expect(res.firestoreFields['liveBattle.updatedAt']).toBe(5555);
+    expect(res.firestoreFields['liveBattle.lastActorName']).toBe('Master');
+    expect(res.firestoreFields['liveBattle.hitResolved']).toBe(false);
+    expect(res.firestoreFields.updatedAt).toBe(5555);
+  });
+
+  it('commitRoomEndRoundTransaction executes exactly one runTransaction and zero updateDoc calls', async () => {
+    const roomDoc = buildFreshRoomDocument({
+      roomCode: 'EORTX1',
+      hostId: 'master-1',
+      masterUid: 'master-uid',
+      trainerName: 'Master',
+      trainerRank: 'starter',
+      defenseMode: 'videogame',
+      patchId: 'init',
+      now: 1000,
+    });
+    roomDoc.players['master-1'] = {
+      ...roomDoc.players['master-1'],
+      team: [makeCombatant('p1', 'Pikachu', 6)],
+    };
+    roomDoc.wildRoster = [makeCombatant('w1', 'Rattata', 5)];
+
+    const txUpdate = vi.fn();
+    firestoreMocks.runTransaction.mockReset();
+    firestoreMocks.updateDoc.mockReset();
+    firestoreMocks.runTransaction.mockImplementation(
+      async (_db: unknown, callback: (tx: unknown) => Promise<unknown>) =>
+        callback({
+          get: async () => ({
+            exists: () => true,
+            data: () => structuredClone(roomDoc),
+          }),
+          update: txUpdate,
+        }),
+    );
+
+    const res = await commitRoomEndRoundTransaction('EORTX1', {
+      updatedPokemons: [
+        makeCombatant('p1', 'Pikachu', 5),
+        makeCombatant('w1', 'Rattata', 4),
+      ],
+      nextRound: 2,
+      clearPendingReaction: true,
+      liveBattlePatch: {
+        accuracyResult: null,
+        reactionResult: null,
+        damageResult: null,
+        damageApplied: false,
+        effectsApplied: false,
+        hitResolved: false,
+        lastActorName: 'Master',
+      },
+      logEntry: {
+        kind: 'round',
+        text: 'Fine Round 1 → Inizia Round 2.',
+      },
+    });
+
+    expect(res).not.toBeNull();
+    expect(res?.nextArena.round).toBe(2);
+    expect(res?.nextArena.turnTracker?.round).toBe(2);
+    expect(firestoreMocks.runTransaction).toHaveBeenCalledTimes(1);
+    expect(firestoreMocks.updateDoc).not.toHaveBeenCalled();
+    expect(txUpdate).toHaveBeenCalledTimes(1);
   });
 });
 

@@ -81,6 +81,7 @@ import {
   clearRoomPendingReactionsTransaction,
   closeRoomExtendedCheckTransaction,
   commitRoomCombatHitResolutionTransaction,
+  commitRoomEndRoundTransaction,
   commitRoomMultiTargetCombatHitTransaction,
   completeRoomBattleWithRewardsTransaction,
   completeRoomMasterRequestTransaction,
@@ -3402,6 +3403,44 @@ export function createLiveRoomRuntimeActions(
         }
         try {
           const res = await commitRoomCombatHitResolutionTransaction(
+            state.roomCode,
+            effectivePayload,
+            patchId,
+          );
+          if (get().errorMessage) {
+            set({ errorMessage: null });
+          }
+          return res;
+        } catch (err) {
+          set({ errorMessage: formatFirestoreError(err) });
+          return null;
+        }
+      },
+
+      commitRoomEndRound: async (payload) => {
+        const state = get();
+        if (!state.roomCode) return null;
+        if (!requireMasterRole(state, set)) return null;
+        let effectivePayload = payload;
+        if (
+          effectivePayload.liveBattlePatch &&
+          effectivePayload.liveBattlePatch.lastActorName === undefined
+        ) {
+          const actorName =
+            useGameStore.getState().trainer.name.trim() || 'Allenatore';
+          effectivePayload = {
+            ...effectivePayload,
+            liveBattlePatch: {
+              ...effectivePayload.liveBattlePatch,
+              lastActorName: actorName,
+            },
+          };
+        }
+        const flushRes = await flushPendingLocalSync(get, set);
+        if (!flushRes.ok) return null;
+        const patchId = generatePatchId();
+        try {
+          const res = await commitRoomEndRoundTransaction(
             state.roomCode,
             effectivePayload,
             patchId,

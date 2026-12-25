@@ -73,6 +73,7 @@ import type {
   CombatHitResolutionPayload,
   CompleteBattleWithRewardsPayload,
   DeployNpcReplacementPayload,
+  EndRoundCommitPayload,
   MultiKoReplacementsPayload,
   MultiTargetCombatHitPayload,
 } from '../services/roomHelpers/combat';
@@ -391,6 +392,12 @@ export interface RoomStoreState {
     nextArena: ArenaState;
     nextWeather: WeatherId;
     defenderEmergencyPivotPokemonId?: string;
+  } | null>;
+  commitRoomEndRound: (
+    payload: EndRoundCommitPayload,
+  ) => Promise<{
+    nextArena: ArenaState;
+    nextWeather: WeatherId;
   } | null>;
   enqueueRoomEntryAbilityPrompts: (
     prompts: PendingEntryAbilityPrompt | readonly PendingEntryAbilityPrompt[],
@@ -1221,6 +1228,7 @@ export const useRoomStore = create<RoomStoreState>()(
           'commitRoomCombatHitResolution',
           null,
         ),
+        commitRoomEndRound: delegateAsync('commitRoomEndRound', null),
         enqueueRoomEntryAbilityPrompts: delegateAsync(
           'enqueueRoomEntryAbilityPrompts',
           [],

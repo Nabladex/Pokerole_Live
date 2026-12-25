@@ -4043,6 +4043,185 @@ describe('reconcileRoomDocument structural sharing and metadata-only snapshot st
         'foe-2': {},
       });
     });
+
+    it('commitRoomEndRound flushes pending local sync, fills lastActorName, and executes one runTransaction with zero updateDoc calls', async () => {
+      const roomDoc = makeRoomDoc('EOR123', 'player-1', 'Ash');
+      const p1: PokemonInstance = {
+        instanceId: 'pk-host-1',
+        speciesId: 'pikachu',
+        nickname: 'Pikachu',
+        rank: 'starter',
+        nature: 'hardy',
+        abilityId: 'static',
+        attributes: { strength: 2, dexterity: 3, vitality: 2, special: 2, insight: 2 },
+        socialAttributes: { tough: 1, cool: 1, beauty: 1, cute: 1, clever: 1 },
+        trainingPoints: 0,
+        skills: {},
+        currentHp: 6,
+        currentWill: 3,
+        statuses: [],
+        knownMoveIds: ['tackle'],
+        happiness: 2,
+        loyalty: 2,
+        notes: '',
+      };
+      const w1: PokemonInstance = {
+        ...p1,
+        instanceId: 'wild-1',
+        nickname: 'Rattata',
+        currentHp: 5,
+      };
+      roomDoc.players['host-1'].team = [p1];
+      roomDoc.wildRoster = [w1];
+      roomDoc.weather = 'sunny';
+
+      useGameStore.setState({
+        trainer: { ...useGameStore.getState().trainer, name: '  Master Oak  ' },
+      });
+      useRoomStore.setState({
+        roomCode: 'EOR123',
+        role: 'master',
+        playerId: 'host-1',
+        status: 'connected',
+        roomDoc,
+        errorMessage: 'stale error',
+      });
+
+      const txUpdate = vi.fn();
+      firestoreMocks.runTransaction.mockReset();
+      firestoreMocks.updateDoc.mockReset();
+      firestoreMocks.runTransaction.mockImplementation(
+        async (_db: unknown, callback: (tx: unknown) => Promise<unknown>) =>
+          callback({
+            get: async () => ({
+              exists: () => true,
+              data: () => structuredClone(roomDoc),
+            }),
+            update: txUpdate,
+          }),
+      );
+
+      const res = await useRoomStore.getState().commitRoomEndRound({
+        updatedPokemons: [
+          { ...p1, currentHp: 5 },
+          { ...w1, currentHp: 4 },
+        ],
+        attackerDexterityDelta: 1,
+        weather: 'none',
+        battlefieldPatch: { terrain: 'none' },
+        liveBattlePatch: {
+          accuracyResult: null,
+          reactionResult: null,
+          damageResult: null,
+          damageApplied: false,
+          effectsApplied: false,
+          hitResolved: false,
+        },
+        nextRound: 2,
+        clearPendingReaction: true,
+        logEntry: { kind: 'round', text: 'Fine Round 1 → Inizia Round 2.' },
+      });
+
+      expect(res).not.toBeNull();
+      expect(res?.nextArena.round).toBe(2);
+      expect(res?.nextWeather).toBe('none');
+      expect(useRoomStore.getState().errorMessage).toBeNull();
+      expect(firestoreMocks.runTransaction).toHaveBeenCalledTimes(1);
+      expect(firestoreMocks.updateDoc).not.toHaveBeenCalled();
+      expect(txUpdate).toHaveBeenCalledTimes(1);
+      const written = txUpdate.mock.calls[0][1] as Record<string, unknown>;
+      expect(written['liveBattle.lastActorName']).toBe('Master Oak');
+      expect(written['liveBattle.hitResolved']).toBe(false);
+      expect(typeof written['liveBattle.updatedAt']).toBe('number');
+      expect(written.weather).toBe('none');
+
+      // Non-master role is rejected without invoking Firestore
+      firestoreMocks.runTransaction.mockClear();
+      useRoomStore.setState({ role: 'player', playerId: 'player-1', errorMessage: null });
+      const rejected = await useRoomStore.getState().commitRoomEndRound({
+        nextRound: 3,
+      });
+      expect(rejected).toBeNull();
+      expect(useRoomStore.getState().errorMessage).toBeTruthy();
+      expect(firestoreMocks.runTransaction).not.toHaveBeenCalled();
+    });
+
+    it('useGameStore commitLocalEndRound applies all end-of-round mutations in one Zustand set call', () => {
+      useGameStore.getState().resetLocalSession();
+      const monTeam: PokemonInstance = {
+        instanceId: 'loc-team-1',
+        speciesId: 'pikachu',
+        nickname: 'Pikachu',
+        rank: 'starter',
+        nature: 'hardy',
+        abilityId: 'static',
+        attributes: { strength: 2, dexterity: 3, vitality: 2, special: 2, insight: 2 },
+        socialAttributes: { tough: 1, cool: 1, beauty: 1, cute: 1, clever: 1 },
+        trainingPoints: 0,
+        skills: {},
+        currentHp: 6,
+        currentWill: 3,
+        statuses: [],
+        knownMoveIds: ['tackle'],
+        happiness: 2,
+        loyalty: 2,
+        notes: '',
+      };
+      const monWild: PokemonInstance = {
+        ...monTeam,
+        instanceId: 'loc-wild-1',
+        nickname: 'Rattata',
+        currentHp: 5,
+      };
+      const monNpc: PokemonInstance = {
+        ...monTeam,
+        instanceId: 'loc-npc-1',
+        nickname: 'Zubat',
+        currentHp: 4,
+      };
+      useGameStore.setState({
+        team: [monTeam],
+        wildRoster: [monWild],
+        npcRoster: [{ id: 'npc-1', name: 'Recluta', title: 'Team Rocket', rank: 'starter', team: [monNpc] }],
+        weather: 'rain',
+      });
+
+      let notifications = 0;
+      const unsub = useGameStore.subscribe(() => {
+        notifications += 1;
+      });
+      try {
+        const res = useGameStore.getState().commitLocalEndRound({
+          updatedPokemons: [
+            { ...monTeam, currentHp: 5 },
+            { ...monWild, currentHp: 4 },
+            { ...monNpc, currentHp: 3 },
+          ],
+          attackerDexterityDelta: 1,
+          defenderDexterityDelta: -1,
+          battlefieldPatch: { terrain: 'none', attackerTailwindRounds: 0 },
+          weather: 'none',
+          nextRound: 2,
+          clearPendingReaction: true,
+          logEntry: { kind: 'round', text: 'Fine Round 1 → Inizia Round 2.' },
+        });
+
+        expect(notifications).toBe(1);
+        expect(res.nextArena.round).toBe(2);
+        expect(res.nextWeather).toBe('none');
+        const st = useGameStore.getState();
+        expect(st.weather).toBe('none');
+        expect(st.team[0].currentHp).toBe(5);
+        expect(st.wildRoster[0].currentHp).toBe(4);
+        expect(st.npcRoster[0].team[0].currentHp).toBe(3);
+        expect(st.arena.round).toBe(2);
+        expect(st.arena.attackerModifiers.dexterity).toBe(1);
+        expect(st.arena.defenderModifiers.dexterity).toBe(-1);
+        expect(st.arena.combatLog[0].text).toBe('Fine Round 1 → Inizia Round 2.');
+      } finally {
+        unsub();
+      }
+    });
   });
 });
 

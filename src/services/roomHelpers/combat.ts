@@ -1,5 +1,6 @@
 import {
   applyBatonPassPayload,
+  applyNonStackingStatChange,
   applyPerishSongToCombatant,
   applyTransformToPokemon,
   calculateDerivedStats,
@@ -83,6 +84,7 @@ import {
   parseCombatantRef,
   resolveRoomCombatant,
   sanitizeFiniteInt,
+  sanitizePositiveInt,
   stripUndefined,
   type RoomDocument,
   type RoomLiveBattleState,
@@ -1515,6 +1517,204 @@ export function applyEndOfRoundTickInArena(params: {
     updatedAttacker,
     updatedDefender,
     events,
+  };
+}
+
+export interface EndRoundCommitPayload {
+  updatedPokemons?: PokemonInstance[];
+  attackerDexterityDelta?: number;
+  defenderDexterityDelta?: number;
+  battlefieldPatch?: Partial<BattlefieldState>;
+  weather?: WeatherId;
+  liveBattlePatch?: Partial<RoomLiveBattleState>;
+  nextRound: number;
+  turnTracker?: TurnTrackerState;
+  attackerId?: string | null;
+  defenderId?: string | null;
+  attackerActionNumber?: number;
+  defenderActionNumber?: number;
+  clearPendingReaction?: boolean;
+  logEntry?: { kind: CombatLogEntry['kind']; text: string };
+}
+
+/**
+ * Pure helper shared between live `applyEndRoundCommitInRoomDoc` and offline
+ * `useGameStore.commitLocalEndRound` to apply end-of-round dexterity deltas,
+ * battlefield patches, weather updates, round/turn-tracker transitions, pending
+ * reaction clearing, and combat log prepending in one deterministic pass.
+ */
+export function resolveEndRoundCommitState(params: {
+  arena: ArenaState;
+  weather: WeatherId;
+  payload: EndRoundCommitPayload;
+  now?: number;
+}): {
+  nextArena: ArenaState;
+  nextWeather: WeatherId;
+} {
+  const now = params.now ?? Date.now();
+  const { payload } = params;
+  let nextArena = normalizeArenaState(params.arena);
+  let nextWeather: WeatherId =
+    payload.weather !== undefined ? payload.weather : params.weather;
+
+  if (
+    typeof payload.attackerDexterityDelta === 'number' &&
+    Number.isFinite(payload.attackerDexterityDelta) &&
+    payload.attackerDexterityDelta !== 0
+  ) {
+    const prevMods = { ...(nextArena.attackerModifiers ?? {}) };
+    const res = applyNonStackingStatChange(
+      nextArena.attackerModifierChannels,
+      'dexterity',
+      payload.attackerDexterityDelta,
+      prevMods.dexterity ?? 0,
+    );
+    prevMods.dexterity = res.netValue;
+    nextArena = {
+      ...nextArena,
+      attackerModifiers: prevMods,
+      attackerModifierChannels: res.next,
+    };
+  }
+
+  if (
+    typeof payload.defenderDexterityDelta === 'number' &&
+    Number.isFinite(payload.defenderDexterityDelta) &&
+    payload.defenderDexterityDelta !== 0
+  ) {
+    const prevMods = { ...(nextArena.defenderModifiers ?? {}) };
+    const res = applyNonStackingStatChange(
+      nextArena.defenderModifierChannels,
+      'dexterity',
+      payload.defenderDexterityDelta,
+      prevMods.dexterity ?? 0,
+    );
+    prevMods.dexterity = res.netValue;
+    nextArena = {
+      ...nextArena,
+      defenderModifiers: prevMods,
+      defenderModifierChannels: res.next,
+    };
+  }
+
+  if (
+    payload.battlefieldPatch &&
+    Object.keys(payload.battlefieldPatch).length > 0
+  ) {
+    const prevBf = normalizeBattlefieldState(nextArena.battlefield);
+    nextArena = {
+      ...nextArena,
+      battlefield: normalizeBattlefieldState({
+        ...prevBf,
+        ...payload.battlefieldPatch,
+      }),
+    };
+  }
+
+  const resolvedNextRound = sanitizePositiveInt(
+    payload.nextRound,
+    (nextArena.round ?? 1) + 1,
+  );
+  const normalizedTracker: TurnTrackerState =
+    payload.turnTracker !== undefined
+      ? normalizeTurnTracker(payload.turnTracker, resolvedNextRound)
+      : {
+          ...normalizeTurnTracker(nextArena.turnTracker, resolvedNextRound),
+          round: resolvedNextRound,
+        };
+
+  nextArena = {
+    ...nextArena,
+    round: resolvedNextRound,
+    turnTracker: normalizedTracker,
+    ...(payload.turnTracker !== undefined && normalizedTracker.active
+      ? { battleStatus: 'active' as const }
+      : {}),
+    ...(payload.attackerId !== undefined
+      ? { attackerId: payload.attackerId }
+      : {}),
+    ...(payload.defenderId !== undefined
+      ? { defenderId: payload.defenderId }
+      : {}),
+    attackerActionNumber: sanitizePositiveInt(
+      payload.attackerActionNumber ?? 1,
+      1,
+    ),
+    defenderActionNumber: sanitizePositiveInt(
+      payload.defenderActionNumber ?? 1,
+      1,
+    ),
+  };
+
+  if (payload.clearPendingReaction) {
+    nextArena = clearPendingReactionBatchInArena(nextArena);
+  }
+
+  if (payload.logEntry && payload.logEntry.text.trim().length > 0) {
+    const entry = makeLocalLogEntry(
+      resolvedNextRound,
+      payload.logEntry.kind,
+      payload.logEntry.text,
+      now,
+    );
+    nextArena = {
+      ...nextArena,
+      combatLog: [entry, ...(nextArena.combatLog ?? [])].slice(0, 40),
+    };
+  }
+
+  return {
+    nextArena,
+    nextWeather,
+  };
+}
+
+export function applyEndRoundCommitInRoomDoc(
+  roomDoc: RoomDocument,
+  payload: EndRoundCommitPayload,
+  patchId: string = generatePatchId(),
+  now: number = Date.now(),
+): {
+  nextArena: ArenaState;
+  nextWeather: WeatherId;
+  firestoreFields: Record<string, unknown>;
+} {
+  const normalizedDoc = normalizeRoomDocument(roomDoc);
+  const resolved = resolveEndRoundCommitState({
+    arena: normalizedDoc.arena,
+    weather: normalizedDoc.weather,
+    payload,
+    now,
+  });
+
+  const syncRes = syncPokemonsAcrossRoomDoc(
+    normalizedDoc,
+    payload.updatedPokemons ?? [],
+    patchId,
+    now,
+  );
+
+  const liveBattleFields = buildLiveBattlePatchFirestoreFields(
+    payload.liveBattlePatch,
+    now,
+  );
+
+  const firestoreFields: Record<string, unknown> = stripUndefined({
+    ...syncRes.firestoreFields,
+    ...liveBattleFields,
+    arena: resolved.nextArena,
+    ...(payload.weather !== undefined ||
+    resolved.nextWeather !== normalizedDoc.weather
+      ? { weather: resolved.nextWeather }
+      : {}),
+    updatedAt: now,
+  });
+
+  return {
+    nextArena: resolved.nextArena,
+    nextWeather: resolved.nextWeather,
+    firestoreFields,
   };
 }
 
