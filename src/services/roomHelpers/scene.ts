@@ -45,7 +45,6 @@ import {
   createEmptyLiveBattle,
   generatePatchId,
   isPlainObject,
-  makeCombatantRef,
   makeLocalLogEntry,
   stripUndefined,
   type RoomDocument,
@@ -471,27 +470,6 @@ export function mergeSnapshotIntoRoomDoc(
     ? normalizeMasterBattleOptions(data.masterBattleOptions)
     : normalizeMasterBattleOptions(current.arena);
 
-  const validCombatantRefs = new Set<string>();
-  for (const [pid, entry] of Object.entries(mergedPlayers)) {
-    for (const pkmn of entry.team) {
-      validCombatantRefs.add(makeCombatantRef(pid, pkmn.instanceId));
-      validCombatantRefs.add(pkmn.instanceId);
-    }
-  }
-  for (const wild of restoredWildRoster) {
-    validCombatantRefs.add(makeCombatantRef('wild', wild.instanceId));
-    validCombatantRefs.add(wild.instanceId);
-  }
-
-  const safeAttackerId =
-    current.arena.attackerId && validCombatantRefs.has(current.arena.attackerId)
-      ? current.arena.attackerId
-      : null;
-  const safeDefenderId =
-    current.arena.defenderId && validCombatantRefs.has(current.arena.defenderId)
-      ? current.arena.defenderId
-      : null;
-
   const mergedDoc: RoomDocument = {
     ...current,
     roomCode: current.roomCode,
@@ -517,9 +495,9 @@ export function mergeSnapshotIntoRoomDoc(
     arena: normalizeArenaState({
       ...current.arena,
       ...restoredMasterBattleOptions,
-      battleStatus: undefined,
-      attackerId: safeAttackerId,
-      defenderId: safeDefenderId,
+      battleStatus: 'idle',
+      attackerId: null,
+      defenderId: null,
       round: 1,
       attackerActionNumber: 1,
       defenderActionNumber: 1,

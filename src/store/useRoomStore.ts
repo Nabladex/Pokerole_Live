@@ -1175,6 +1175,32 @@ function attachRoomListeners(
       const playerId = currentState.playerId;
       const remoteSelf = remoteDoc.players?.[playerId];
 
+      if (
+        !remoteSelf &&
+        playerId !== remoteDoc.hostId &&
+        !event.fromCache &&
+        currentState.isOnline
+      ) {
+        teardownSubscriptions(set);
+        useGameStore.getState().exitLiveSession();
+        set({
+          status: 'error',
+          roomCode: null,
+          role: null,
+          savedRoomCode: null,
+          savedRole: null,
+          savedRoomTrainerName: null,
+          roomDoc: null,
+          isFromCache: false,
+          hasHydratedRemoteSelf: false,
+          hostAuthMismatch: false,
+          pendingNameConflict: null,
+          errorMessage:
+            'Non sei più presente in questa stanza (snapshot ripristinato o rimozione). La tua squadra locale è al sicuro.',
+        });
+        return;
+      }
+
       // Anti-echo + merge per campo su edit locali pendenti + idratazione iniziale completa
       const wasHydratedRemoteSelf = currentState.hasHydratedRemoteSelf;
       let nextHasHydratedRemoteSelf = wasHydratedRemoteSelf;
