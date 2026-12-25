@@ -1302,6 +1302,7 @@ export function MasterPlayerInspectorDialog({
                     <img
                       src={player.trainerSheet.avatarUrl}
                       alt={player.trainerName}
+                      referrerPolicy="no-referrer"
                       className="h-full w-full object-cover"
                     />
                   ) : (

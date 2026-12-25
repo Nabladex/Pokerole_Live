@@ -13,6 +13,11 @@ import type {
   RoomMapState,
   TerrainTileKind,
 } from '../../types/map';
+import {
+  MAX_AVATAR_DATA_URL_BYTES,
+  MAX_MAP_IMAGE_DATA_URL_BYTES,
+  sanitizeImageUrl,
+} from '../../utils/mapImage';
 
 const VALID_MAP_MODES = new Set<MapMode>(['exploration', 'tactical']);
 const VALID_BG_KINDS = new Set<MapBackgroundKind>(['preset', 'image']);
@@ -353,6 +358,11 @@ function normalizeToken(raw: unknown): MapToken | null {
     ? obj.statuses.filter((s): s is string => typeof s === 'string' && s.trim().length > 0)
     : [];
 
+  const sanitizedCustomImageUrl = sanitizeImageUrl(obj.customImageUrl, {
+    allowExternalHttps: false,
+    maxDataUrlBytes: MAX_AVATAR_DATA_URL_BYTES,
+  });
+
   return {
     id,
     kind,
@@ -373,8 +383,8 @@ function normalizeToken(raw: unknown): MapToken | null {
     ...(typeof obj.linkedNpcId === 'string' && obj.linkedNpcId
       ? { linkedNpcId: obj.linkedNpcId }
       : {}),
-    ...(typeof obj.customImageUrl === 'string' && obj.customImageUrl.trim()
-      ? { customImageUrl: obj.customImageUrl.trim() }
+    ...(sanitizedCustomImageUrl
+      ? { customImageUrl: sanitizedCustomImageUrl }
       : {}),
     ...(typeof obj.speciesId === 'string' && obj.speciesId
       ? { speciesId: obj.speciesId }
@@ -533,15 +543,18 @@ function normalizeScene(raw: unknown): RoomMapScene | null {
     typeof obj.gridRows === 'number' ? obj.gridRows : 8,
   );
 
+  const sanitizedImageUrl = sanitizeImageUrl(obj.imageUrl, {
+    allowExternalHttps: true,
+    maxDataUrlBytes: MAX_MAP_IMAGE_DATA_URL_BYTES,
+  });
+
   return {
     id,
     name,
     mode,
     backgroundKind,
     ...(presetId ? { presetId } : {}),
-    ...(typeof obj.imageUrl === 'string' && obj.imageUrl.trim()
-      ? { imageUrl: obj.imageUrl.trim() }
-      : {}),
+    ...(sanitizedImageUrl ? { imageUrl: sanitizedImageUrl } : {}),
     aspectRatio:
       typeof obj.aspectRatio === 'number' && Number.isFinite(obj.aspectRatio)
         ? Math.max(0.5, Math.min(3, Number(obj.aspectRatio.toFixed(3))))
@@ -692,7 +705,7 @@ export function applyPatchMapScene(
         typeof patchOrUpdater === 'function'
           ? patchOrUpdater(scene)
           : patchOrUpdater;
-      return {
+      const nextScene: RoomMapScene = {
         ...scene,
         ...patch,
         id: scene.id,
@@ -710,6 +723,18 @@ export function applyPatchMapScene(
         tokens: scene.tokens,
         hotspots: scene.hotspots,
       };
+      if (Object.prototype.hasOwnProperty.call(patch, 'imageUrl')) {
+        const sanitizedImageUrl = sanitizeImageUrl(patch.imageUrl, {
+          allowExternalHttps: true,
+          maxDataUrlBytes: MAX_MAP_IMAGE_DATA_URL_BYTES,
+        });
+        if (sanitizedImageUrl) {
+          nextScene.imageUrl = sanitizedImageUrl;
+        } else {
+          delete nextScene.imageUrl;
+        }
+      }
+      return nextScene;
     },
     now,
   );
@@ -721,7 +746,16 @@ export function applyUpsertMapScene(
   options?: { setActive?: boolean; now?: number },
 ): RoomMapState {
   const now = options?.now ?? Date.now();
-  const normalized: RoomMapScene = { ...scene, updatedAt: now };
+  const { imageUrl: rawImageUrl, ...sceneRest } = scene;
+  const sanitizedImageUrl = sanitizeImageUrl(rawImageUrl, {
+    allowExternalHttps: true,
+    maxDataUrlBytes: MAX_MAP_IMAGE_DATA_URL_BYTES,
+  });
+  const normalized: RoomMapScene = {
+    ...sceneRest,
+    ...(sanitizedImageUrl ? { imageUrl: sanitizedImageUrl } : {}),
+    updatedAt: now,
+  };
   const exists = state.maps.some((m) => m.id === scene.id);
   const maps = exists
     ? state.maps.map((m) => (m.id === scene.id ? normalized : m))
@@ -806,6 +840,20 @@ export function applyPatchMapToken(
             ? patchOrUpdater(t, scene)
             : patchOrUpdater;
         const merged: MapToken = { ...t, ...patch, id: t.id };
+        if (Object.prototype.hasOwnProperty.call(patch, 'customImageUrl')) {
+          const sanitizedCustomImageUrl = sanitizeImageUrl(
+            patch.customImageUrl,
+            {
+              allowExternalHttps: false,
+              maxDataUrlBytes: MAX_AVATAR_DATA_URL_BYTES,
+            },
+          );
+          if (sanitizedCustomImageUrl) {
+            merged.customImageUrl = sanitizedCustomImageUrl;
+          } else {
+            delete merged.customImageUrl;
+          }
+        }
         const maxHp = Math.max(1, Math.round(merged.maxHp));
         const currentHp = Math.max(
           0,
@@ -835,8 +883,16 @@ export function applyUpsertMapToken(
     mapId,
     (scene) => {
       const exists = scene.tokens.some((t) => t.id === token.id);
+      const { customImageUrl: rawCustomImageUrl, ...tokenRest } = token;
+      const sanitizedCustomImageUrl = sanitizeImageUrl(rawCustomImageUrl, {
+        allowExternalHttps: false,
+        maxDataUrlBytes: MAX_AVATAR_DATA_URL_BYTES,
+      });
       const clamped: MapToken = {
-        ...token,
+        ...tokenRest,
+        ...(sanitizedCustomImageUrl
+          ? { customImageUrl: sanitizedCustomImageUrl }
+          : {}),
         x: clampPercent(token.x),
         y: clampPercent(token.y),
         currentHp: Math.max(0, Math.min(Math.max(1, token.maxHp), Math.round(token.currentHp))),

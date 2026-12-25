@@ -4,6 +4,10 @@ import {
   createDefaultTurnTracker,
   normalizePokedexTracker,
 } from '../../engine';
+import {
+  MAX_AVATAR_DATA_URL_BYTES,
+  sanitizeImageUrl,
+} from '../../utils/mapImage';
 import type {
   ActiveStatus,
   ArenaBattleStatus,
@@ -879,17 +883,22 @@ export function normalizeNpcRoster(raw: unknown): NpcTrainer[] {
   if (!Array.isArray(raw)) return [];
   return raw
     .filter((npc): npc is NpcTrainer => isPlainObject(npc))
-    .map((npc) => ({
-      ...npc,
-      ...(typeof npc.avatarUrl === 'string' && npc.avatarUrl.trim().length > 0
-        ? { avatarUrl: npc.avatarUrl.trim() }
-        : {}),
-      team: Array.isArray(npc.team)
-        ? npc.team
-            .filter((member): member is PokemonInstance => isPlainObject(member))
-            .map(normalizePokemonInstance)
-        : [],
-    }));
+    .map((npc) => {
+      const { avatarUrl: rawAvatarUrl, ...rest } = npc;
+      const sanitizedAvatarUrl = sanitizeImageUrl(rawAvatarUrl, {
+        allowExternalHttps: false,
+        maxDataUrlBytes: MAX_AVATAR_DATA_URL_BYTES,
+      });
+      return {
+        ...rest,
+        ...(sanitizedAvatarUrl ? { avatarUrl: sanitizedAvatarUrl } : {}),
+        team: Array.isArray(npc.team)
+          ? npc.team
+              .filter((member): member is PokemonInstance => isPlainObject(member))
+              .map(normalizePokemonInstance)
+          : [],
+      };
+    });
 }
 
 export function createEmptyCampaignJournal(now: number = 0): CampaignJournalState {
@@ -1054,8 +1063,12 @@ export function normalizeRoomPlayerTrainerSheet(
         completed: m.completed,
       }));
   }
-  if (typeof raw.avatarUrl === 'string' && raw.avatarUrl.trim().length > 0) {
-    sheet.avatarUrl = raw.avatarUrl.trim();
+  const sanitizedAvatarUrl = sanitizeImageUrl(raw.avatarUrl, {
+    allowExternalHttps: false,
+    maxDataUrlBytes: MAX_AVATAR_DATA_URL_BYTES,
+  });
+  if (sanitizedAvatarUrl) {
+    sheet.avatarUrl = sanitizedAvatarUrl;
   }
 
   return sheet;

@@ -157,7 +157,9 @@ export function MapEditorModal({
   const handleApplyExternalUrl = () => {
     setUploadError(null);
     if (!isValidExternalImageUrl(externalUrlDraft)) {
-      setUploadError('Inserisci un URL valido che inizi con http:// o https://');
+      setUploadError(
+        'Inserisci un URL valido che inizi con https:// (esclusi indirizzi locali o privati)',
+      );
       return;
     }
     setBackgroundKind('image');
@@ -394,6 +396,7 @@ export function MapEditorModal({
                   <img
                     src={imageUrl}
                     alt="Anteprima mappa"
+                    referrerPolicy="no-referrer"
                     className="max-h-36 w-full object-contain"
                   />
                 </div>

@@ -439,6 +439,7 @@ export function TrainerDialog({ open, onClose }: TrainerDialogProps) {
                     <img
                       src={trainer.avatarUrl}
                       alt={trainer.name || 'Allenatore'}
+                      referrerPolicy="no-referrer"
                       className="h-full w-full object-cover"
                     />
                   ) : (
