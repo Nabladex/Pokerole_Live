@@ -1064,7 +1064,7 @@ export function normalizeRoomPlayerTrainerSheet(
       }));
   }
   const sanitizedAvatarUrl = sanitizeImageUrl(raw.avatarUrl, {
-    allowExternalHttps: true,
+    allowExternalHttps: false,
     maxDataUrlBytes: MAX_AVATAR_DATA_URL_BYTES,
   });
   if (sanitizedAvatarUrl) {

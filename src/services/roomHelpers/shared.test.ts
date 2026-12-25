@@ -105,7 +105,7 @@ describe('roomHelpers/shared', () => {
         currentHp: 6,
         currentWill: 5,
         throwSkill: 2,
-        avatarUrl: 'https://example.com/brock.png',
+        avatarUrl: 'data:image/webp;base64,UklGRh4AAABXRUJQVlA4TBEAAAAvAAAAAAfQ//73v/+BiOh/AAA=',
       });
 
       const sheet = extractTrainerSheetFromTrainer(trainer);
@@ -116,7 +116,9 @@ describe('roomHelpers/shared', () => {
       expect(sheet.vitality).toBe(4);
       expect(sheet.currentHp).toBe(6);
       expect(sheet.currentWill).toBe(5);
-      expect(sheet.avatarUrl).toBe('https://example.com/brock.png');
+      expect(sheet.avatarUrl).toBe(
+        'data:image/webp;base64,UklGRh4AAABXRUJQVlA4TBEAAAAvAAAAAAfQ//73v/+BiOh/AAA=',
+      );
       expect(sheet.socialAttributes).toEqual(trainer.socialAttributes);
       expect(sheet.skills).toEqual(trainer.skills);
       expect('name' in sheet).toBe(false);

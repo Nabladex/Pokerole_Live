@@ -1744,7 +1744,7 @@ describe('useRoomStore hydration gate on offline reload', () => {
       ...doc.players['player-1'],
       trainerSheet: {
         concept: 'Esploratore',
-        avatarUrl: 'https://example.com/old-avatar.png',
+        avatarUrl: 'data:image/webp;base64,UklGRh4AAABXRUJQVlA4TBEAAAAvAAAAAAfQ//73v/+BiOh/AAA=',
       },
     };
     firestoreMocks.runTransaction.mockImplementationOnce(
@@ -1767,7 +1767,7 @@ describe('useRoomStore hydration gate on offline reload', () => {
       metadata: { fromCache: false, hasPendingWrites: false },
     });
     expect(useGameStore.getState().trainer.avatarUrl).toBe(
-      'https://example.com/old-avatar.png',
+      'data:image/webp;base64,UklGRh4AAABXRUJQVlA4TBEAAAAvAAAAAAfQ//73v/+BiOh/AAA=',
     );
 
     // Master removes avatar -> remote snapshot omits trainerSheet.avatarUrl
@@ -1842,7 +1842,7 @@ describe('useRoomStore hydration gate on offline reload', () => {
 
     // Simulate local trainerSheet avatar edit before debounce flush (marks trainerSheet dirty)
     useGameStore.getState().updateTrainer({
-      avatarUrl: 'https://example.com/local-dirty-avatar.png',
+      avatarUrl: 'data:image/webp;base64,UklGRiIAAABXRUJQVlA4IBYAAAAwAQCdASoBAAEADsD+JaQAA3AAAAAA',
     });
 
     // Remote snapshot arrives from Master omitting avatarUrl while trainerSheet is dirty locally
@@ -1869,7 +1869,7 @@ describe('useRoomStore hydration gate on offline reload', () => {
     // trainerName applied, but dirty local avatarUrl preserved
     expect(useGameStore.getState().trainer.name).toBe('Ash Aggiornato');
     expect(useGameStore.getState().trainer.avatarUrl).toBe(
-      'https://example.com/local-dirty-avatar.png',
+      'data:image/webp;base64,UklGRiIAAABXRUJQVlA4IBYAAAAwAQCdASoBAAEADsD+JaQAA3AAAAAA',
     );
   });
 

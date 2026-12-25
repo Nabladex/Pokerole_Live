@@ -243,7 +243,7 @@ export function normalizeTrainer(raw: Partial<Trainer>): Trainer {
     ...(raw.ribbons !== undefined ? { ribbons: [...raw.ribbons] } : {}),
     ...(() => {
       const sanitizedAvatarUrl = sanitizeImageUrl(raw.avatarUrl, {
-        allowExternalHttps: true,
+        allowExternalHttps: false,
         maxDataUrlBytes: MAX_AVATAR_DATA_URL_BYTES,
       });
       return sanitizedAvatarUrl ? { avatarUrl: sanitizedAvatarUrl } : {};

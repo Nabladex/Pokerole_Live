@@ -9144,7 +9144,7 @@ describe('trainerSheet sync, legacy fallback, snapshot export, and live reset is
       useGameStore.getState().resetToDefaults();
       useGameStore.getState().updateTrainer({
         name: 'OfflineTrainer',
-        avatarUrl: 'https://example.com/offline-avatar.png',
+        avatarUrl: 'data:image/webp;base64,UklGRh4AAABXRUJQVlA4TBEAAAAvAAAAAAfQ//73v/+BiOh/AAA=',
       });
       const offlineTrainer = useGameStore.getState().trainer;
 
@@ -9155,11 +9155,11 @@ describe('trainerSheet sync, legacy fallback, snapshot export, and live reset is
         trainerRank: 'advanced',
         trainerSheet: {
           concept: 'Cacciatore di Tesori',
-          avatarUrl: 'https://example.com/live-avatar.png',
+          avatarUrl: 'data:image/webp;base64,UklGRiIAAABXRUJQVlA4IBYAAAAwAQCdASoBAAEADsD+JaQAA3AAAAAA',
         },
       });
       expect(useGameStore.getState().trainer.avatarUrl).toBe(
-        'https://example.com/live-avatar.png',
+        'data:image/webp;base64,UklGRiIAAABXRUJQVlA4IBYAAAAwAQCdASoBAAEADsD+JaQAA3AAAAAA',
       );
 
       // Skipping trainerSheet preserves a dirty local avatarUrl
@@ -9170,7 +9170,7 @@ describe('trainerSheet sync, legacy fallback, snapshot export, and live reset is
         new Set(['trainerSheet']),
       );
       expect(useGameStore.getState().trainer.avatarUrl).toBe(
-        'https://example.com/live-avatar.png',
+        'data:image/webp;base64,UklGRiIAAABXRUJQVlA4IBYAAAAwAQCdASoBAAEADsD+JaQAA3AAAAAA',
       );
 
       // Snapshot without trainerSheet leaves local avatarUrl untouched
@@ -9179,7 +9179,7 @@ describe('trainerSheet sync, legacy fallback, snapshot export, and live reset is
       });
       expect(useGameStore.getState().trainer.name).toBe('RenamedLiveTrainer');
       expect(useGameStore.getState().trainer.avatarUrl).toBe(
-        'https://example.com/live-avatar.png',
+        'data:image/webp;base64,UklGRiIAAABXRUJQVlA4IBYAAAAwAQCdASoBAAEADsD+JaQAA3AAAAAA',
       );
 
       // Applying a remote trainerSheet that omits avatarUrl clears it without leaving an own undefined key
@@ -9197,7 +9197,7 @@ describe('trainerSheet sync, legacy fallback, snapshot export, and live reset is
       const persisted = selectPersistedState(useGameStore.getState());
       expect(persisted.trainer).toEqual(offlineTrainer);
       expect(persisted.trainer.avatarUrl).toBe(
-        'https://example.com/offline-avatar.png',
+        'data:image/webp;base64,UklGRh4AAABXRUJQVlA4TBEAAAAvAAAAAAfQ//73v/+BiOh/AAA=',
       );
     } finally {
       useGameStore.getState().resetToDefaults();

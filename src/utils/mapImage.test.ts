@@ -618,6 +618,9 @@ describe('sanitizeImageUrl and shared normalizer/mutator validation', () => {
   it('strips disallowed and oversized image URLs across all normalizers', () => {
     // normalizeRoomPlayerTrainerSheet
     expect(
+      normalizeRoomPlayerTrainerSheet({ avatarUrl: VALID_HTTPS_URL })?.avatarUrl,
+    ).toBeUndefined();
+    expect(
       normalizeRoomPlayerTrainerSheet({ avatarUrl: HTTP_LOOPBACK })?.avatarUrl,
     ).toBeUndefined();
     expect(
@@ -708,6 +711,9 @@ describe('sanitizeImageUrl and shared normalizer/mutator validation', () => {
     expect(mapState.maps[2].imageUrl).toBeUndefined();
 
     // normalizeTrainer
+    expect(
+      normalizeTrainer({ name: 'Ash', avatarUrl: VALID_HTTPS_URL }).avatarUrl,
+    ).toBeUndefined();
     expect(
       normalizeTrainer({ name: 'Ash', avatarUrl: SVG_DATA_URL }).avatarUrl,
     ).toBeUndefined();
