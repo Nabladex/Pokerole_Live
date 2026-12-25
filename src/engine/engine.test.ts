@@ -225,6 +225,7 @@ import {
   runPokemonCenterRest,
   runTrainingSession,
   sellItem,
+  shouldConsumeTeraFirstMove,
   teachMoveViaTutor,
   tickTransformationEndOfRound,
   tickVolatileBadgesEndOfRound,
@@ -14949,6 +14950,64 @@ describe('Corebook v3.0 ITA Unified Transformation Combat Resolver & Dynamic Sta
     );
     expect(legacyInfo.level).toBe(2);
     expect(legacyInfo.selectedChoices).toEqual({});
+
+    // Corebook v3.0 ITA [p. 615]: exact Levels 3, 4, and 5 titles, choices, and mechanical text
+    const lv3 = MORPHOSYNCHRO_LEVELS[2];
+    const lv4 = MORPHOSYNCHRO_LEVELS[3];
+    expect(lv3.titleIt).toContain('Io credo in te!');
+    expect(lv3.choices?.map((c) => c.id)).toEqual([
+      'lv3-will-recovery',
+      'lv3-extra-damage',
+    ]);
+    expect(lv4.titleIt).toContain('Imbattibili noi!');
+    expect(lv4.choices?.map((c) => c.id)).toEqual([
+      'lv4-first-initiative',
+      'lv4-dual-zone',
+    ]);
+    expect(lv5.effectIt).toContain('PS');
+    expect(lv5.effectIt).toContain('Volontà');
+    expect(lv5.effectIt).toContain('Stato');
+    expect(lv5.effectIt).toContain('0 PS');
+
+    const pickedLv3Lv4 = getMorphosynchroInfo(
+      { ...pika, happiness: 5, loyalty: 5 },
+      {
+        synchroChoices: {
+          3: 'lv3-will-recovery',
+          4: 'lv4-dual-zone',
+        },
+      },
+    );
+    expect(pickedLv3Lv4.benefitsIt[2]).toContain('Volontà');
+    expect(pickedLv3Lv4.benefitsIt[3]).toContain('Zona Allenatore');
+
+    // Graceful fallback when legacy saves contain old choice IDs
+    const legacyChoiceIdsInfo = getMorphosynchroInfo(
+      { ...pika, happiness: 5, loyalty: 5 },
+      {
+        unlockLevel5: true,
+        synchroChoices: {
+          3: 'lv3-endure-ko',
+          4: 'lv4-will-surge',
+        },
+      },
+    );
+    expect(legacyChoiceIdsInfo.level).toBe(5);
+    expect(legacyChoiceIdsInfo.benefitsIt[2]).toBe(lv3.effectIt);
+    expect(legacyChoiceIdsInfo.benefitsIt[3]).toBe(lv4.effectIt);
+    expect(legacyChoiceIdsInfo.benefitsIt[4]).toBe(lv5.effectIt);
+
+    const legacyChoiceIdsInfo2 = getMorphosynchroInfo(
+      { ...pika, happiness: 5, loyalty: 5 },
+      {
+        synchroChoices: {
+          3: 'lv3-ignore-pain',
+          4: 'lv4-extra-choice',
+        },
+      },
+    );
+    expect(legacyChoiceIdsInfo2.benefitsIt[2]).toBe(lv3.effectIt);
+    expect(legacyChoiceIdsInfo2.benefitsIt[3]).toBe(lv4.effectIt);
   });
 
   it('applies Dynamax +6 Extra HP, Gigamax +12 Extra HP & +2 combat stats, official Max Move names, and +2 Max Move Accuracy', () => {
@@ -15215,7 +15274,7 @@ describe('Corebook v3.0 ITA Unified Transformation Combat Resolver & Dynamic Sta
     );
     expect(secondMatch.rawPool).toBe(baseEmber.rawPool + 2);
 
-    // First non-matching Tera move (Charmander Terastallized to Electric using Thunder Shock): +3 dice, then +2
+    // First non-matching Tera move (Charmander Terastallized to Electric using Thunder Shock): +3 Tera dice +1 Tera STAB, then +2 Tera dice +1 Tera STAB
     const baseShock = calculateDamagePool(
       {
         attacker: charmander,
@@ -15240,7 +15299,8 @@ describe('Corebook v3.0 ITA Unified Transformation Combat Resolver & Dynamic Sta
       },
       typeChart,
     );
-    expect(firstNonMatch.rawPool).toBe(baseShock.rawPool + 3);
+    expect(firstNonMatch.stab).toBe(1);
+    expect(firstNonMatch.rawPool).toBe(baseShock.rawPool + 3 + 1);
     const secondNonMatch = calculateDamagePool(
       {
         attacker: charmander,
@@ -15253,7 +15313,166 @@ describe('Corebook v3.0 ITA Unified Transformation Combat Resolver & Dynamic Sta
       },
       typeChart,
     );
-    expect(secondNonMatch.rawPool).toBe(baseShock.rawPool + 2);
+    expect(secondNonMatch.stab).toBe(1);
+    expect(secondNonMatch.rawPool).toBe(baseShock.rawPool + 2 + 1);
+
+    // Non-native Tera retains native STAB and applies +3 first / +2 subsequent to ANY damaging move type
+    const firstNonNativeWithNativeMove = calculateDamagePool(
+      {
+        attacker: charmander,
+        attackerSpecies: speciesMap.charmander,
+        defender: bulba,
+        defenderSpecies: speciesMap.bulbasaur,
+        move: movesMap.ember,
+        defenseMode: 'videogame',
+        attackerTransform: teraElec,
+      },
+      typeChart,
+    );
+    expect(firstNonNativeWithNativeMove.stab).toBe(1);
+    expect(firstNonNativeWithNativeMove.rawPool).toBe(baseEmber.rawPool + 3);
+
+    const secondNonNativeWithNativeMove = calculateDamagePool(
+      {
+        attacker: charmander,
+        attackerSpecies: speciesMap.charmander,
+        defender: bulba,
+        defenderSpecies: speciesMap.bulbasaur,
+        move: movesMap.ember,
+        defenseMode: 'videogame',
+        attackerTransform: markTeraFirstMoveUsed(teraElec),
+      },
+      typeChart,
+    );
+    expect(secondNonNativeWithNativeMove.stab).toBe(1);
+    expect(secondNonNativeWithNativeMove.rawPool).toBe(baseEmber.rawPool + 2);
+
+    // Non-native Tera with Adaptability grants +2 STAB on Tera type and native type, 0 on third type
+    const adaptCharmander = { ...charmander, abilityId: 'adaptability' };
+    const adaptTeraShock = calculateDamagePool(
+      {
+        attacker: adaptCharmander,
+        attackerSpecies: speciesMap.charmander,
+        defender: bulba,
+        defenderSpecies: speciesMap.bulbasaur,
+        move: movesMap['thunder-shock'],
+        defenseMode: 'videogame',
+        attackerTransform: teraElec,
+      },
+      typeChart,
+    );
+    expect(adaptTeraShock.stab).toBe(2);
+    const adaptTeraEmber = calculateDamagePool(
+      {
+        attacker: adaptCharmander,
+        attackerSpecies: speciesMap.charmander,
+        defender: bulba,
+        defenderSpecies: speciesMap.bulbasaur,
+        move: movesMap.ember,
+        defenseMode: 'videogame',
+        attackerTransform: teraElec,
+      },
+      typeChart,
+    );
+    expect(adaptTeraEmber.stab).toBe(2);
+    const adaptTeraScratch = calculateDamagePool(
+      {
+        attacker: adaptCharmander,
+        attackerSpecies: speciesMap.charmander,
+        defender: bulba,
+        defenderSpecies: speciesMap.bulbasaur,
+        move: movesMap.scratch,
+        defenseMode: 'videogame',
+        attackerTransform: teraElec,
+      },
+      typeChart,
+    );
+    expect(adaptTeraScratch.stab).toBe(0);
+
+    // Native Tera: non-Tera move before first matching move gets +0 bonus and does NOT consume teraFirstMoveUsed
+    const baseScratch = calculateDamagePool(
+      {
+        attacker: charmander,
+        attackerSpecies: speciesMap.charmander,
+        defender: bulba,
+        defenderSpecies: speciesMap.bulbasaur,
+        move: movesMap.scratch,
+        defenseMode: 'videogame',
+      },
+      typeChart,
+    );
+    const nativeTeraBeforeMatch = calculateDamagePool(
+      {
+        attacker: charmander,
+        attackerSpecies: speciesMap.charmander,
+        defender: bulba,
+        defenderSpecies: speciesMap.bulbasaur,
+        move: movesMap.scratch,
+        defenseMode: 'videogame',
+        attackerTransform: teraOk.transform,
+      },
+      typeChart,
+    );
+    expect(nativeTeraBeforeMatch.rawPool).toBe(baseScratch.rawPool);
+    expect(
+      shouldConsumeTeraFirstMove({
+        attackerTransform: teraOk.transform,
+        attackerSpecies: speciesMap.charmander,
+        move: movesMap.scratch,
+      }),
+    ).toBe(false);
+    expect(
+      shouldConsumeTeraFirstMove({
+        attackerTransform: teraOk.transform,
+        attackerSpecies: speciesMap.charmander,
+        move: movesMap.ember,
+      }),
+    ).toBe(true);
+
+    // Native Tera: after first matching move is consumed, non-Tera damaging moves ALSO receive +2 bonus dice
+    const nativeTeraAfterMatchNonTeraMove = calculateDamagePool(
+      {
+        attacker: charmander,
+        attackerSpecies: speciesMap.charmander,
+        defender: bulba,
+        defenderSpecies: speciesMap.bulbasaur,
+        move: movesMap.scratch,
+        defenseMode: 'videogame',
+        attackerTransform: markTeraFirstMoveUsed(teraOk.transform),
+      },
+      typeChart,
+    );
+    expect(nativeTeraAfterMatchNonTeraMove.rawPool).toBe(baseScratch.rawPool + 2);
+    expect(
+      shouldConsumeTeraFirstMove({
+        attackerTransform: markTeraFirstMoveUsed(teraOk.transform),
+        attackerSpecies: speciesMap.charmander,
+        move: movesMap.ember,
+      }),
+    ).toBe(false);
+
+    // Non-native Tera consumes first-move bonus on any non-Support move, never on Support moves
+    expect(
+      shouldConsumeTeraFirstMove({
+        attackerTransform: teraElec,
+        attackerSpecies: speciesMap.charmander,
+        move: movesMap.scratch,
+      }),
+    ).toBe(true);
+    expect(
+      shouldConsumeTeraFirstMove({
+        attackerTransform: teraElec,
+        attackerSpecies: speciesMap.charmander,
+        move: movesMap.growl,
+      }),
+    ).toBe(false);
+    const supportTeraMods = resolveTransformationCombatModifiers({
+      attacker: charmander,
+      attackerSpecies: speciesMap.charmander,
+      move: movesMap.growl,
+      attackerTransform: teraElec,
+    });
+    expect(supportTeraMods.teraDamageBonusDice).toBe(0);
 
     // Tera-vs-Tera Super Effective (+1) even when type chart would normally resist (Fire vs Water Tera)
     const teraWater = activateTerastallize('Water').transform;

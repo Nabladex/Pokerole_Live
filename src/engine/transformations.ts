@@ -101,50 +101,49 @@ export const MORPHOSYNCHRO_LEVELS: readonly MorphosynchroLevelEntry[] = [
   },
   {
     level: 3,
-    titleIt: 'Livello 3 — Legame Profondo',
+    titleIt: 'Livello 3 — Io credo in te!',
     choicePromptIt: 'Scegli uno tra:',
     choices: [
       {
-        id: 'lv3-endure-ko',
-        labelIt: 'Resisti al KO con 1 PS',
-        effectIt: 'Resiste a un colpo KO restando con 1 PS (1 volta per lotta).',
+        id: 'lv3-will-recovery',
+        labelIt: 'Recupero Volontà (3 Successi Extra)',
+        effectIt:
+          'Quando il Pokémon ottiene 3 successi extra su un tiro, recupera 1 Punto Volontà.',
       },
       {
-        id: 'lv3-ignore-pain',
-        labelIt: 'Ignora Penalità da Dolore',
-        effectIt:
-          'Ignora le Penalità da Dolore per un turno senza spendere Punti Volontà.',
+        id: 'lv3-extra-damage',
+        labelIt: '+3 Dadi Danno',
+        effectIt: 'Aggiunge +3 dadi al pool dei danni di una mossa.',
       },
     ],
     effectIt:
-      'Scegli uno tra: Resiste a un colpo KO con 1 PS (1 volta per lotta); oppure ignora le Penalità da Dolore per un turno senza spendere Volontà.',
+      'Scegli uno tra: recupera 1 Punto Volontà quando ottiene 3 successi extra; oppure aggiunge +3 dadi al pool dei danni.',
   },
   {
     level: 4,
-    titleIt: 'Livello 4 — Sintonia Totale',
+    titleIt: 'Livello 4 — Imbattibili noi!',
     choicePromptIt: 'Scegli uno tra:',
     choices: [
       {
-        id: 'lv4-extra-choice',
-        labelIt: 'Sblocca Opzione Precedente',
-        effectIt:
-          'Attiva anche l’opzione non scelta di un livello precedente di Morfosintonia.',
+        id: 'lv4-first-initiative',
+        labelIt: 'Primo in Iniziativa',
+        effectIt: 'Agisce sempre per primo nell’ordine di Iniziativa.',
       },
       {
-        id: 'lv4-will-surge',
-        labelIt: 'Slancio di Volontà',
+        id: 'lv4-dual-zone',
+        labelIt: 'Presenza Doppia (Campo & Zona Allenatore)',
         effectIt:
-          'Recupera 1 Punto Volontà oppure ottiene +2 dadi a un tiro chiave (1 volta per lotta).',
+          'Il Pokémon conta come presente sia sul Campo di Battaglia sia nella Zona Allenatore.',
       },
     ],
     effectIt:
-      'Scegli uno tra: attiva l’opzione non scelta di un livello precedente; oppure recupera 1 Punto Volontà / +2 dadi a un tiro chiave (1 volta per lotta).',
+      'Scegli uno tra: agisce per primo in Iniziativa; oppure conta presente sia sul Campo di Battaglia sia nella Zona Allenatore.',
   },
   {
     level: 5,
     titleIt: 'Livello 5 — Sempre Insieme Noi',
     effectIt:
-      'Legame supremo Allenatore–Pokémon: attiva la Morfosintonia completa «Sempre Insieme Noi», unendo la volontà di Allenatore e Pokémon in lotta.',
+      'Morfosintonia suprema «Sempre Insieme Noi»: il Pokémon si trasforma, recupera tutti i PS e Punti Volontà, guarisce da tutti i Problemi di Stato e resta cosciente a 0 PS fino alla fine del Round.',
   },
 ] as const;
 
@@ -678,8 +677,44 @@ export function activateTerastallize(
     ...(updatedTrainer ? { updatedTrainer } : {}),
     willSpent,
     ...(warningIt ? { warningIt } : {}),
-    messageIt: `Teracristallizzazione attivata${costNote}! Tipo difensivo cambiato in ${teraType} (+5/+3 dadi alla prima mossa Tera, +2 alle successive; Tera vs Tera = Super Efficace).`,
+    messageIt: `Teracristallizzazione attivata${costNote}! Tipo difensivo cambiato in ${teraType} (STAB nativo + Tipo Tera; +5 dadi alla 1ª mossa di Tipo Tera nativo o +3 dadi alla 1ª mossa se non nativo, +2 dadi alle mosse successive; Tera vs Tera = Super Efficace).`,
   };
+}
+
+export interface ShouldConsumeTeraFirstMoveContext {
+  attackerTransform?: ActiveTransformation;
+  attackerSpecies?: PokemonSpecies;
+  effectiveAttackerTypes?: PokemonType[];
+  move?: Pick<MoveData, 'category' | 'type'>;
+  effectiveMoveType?: PokemonType;
+}
+
+export function shouldConsumeTeraFirstMove(
+  context: ShouldConsumeTeraFirstMoveContext = {},
+): boolean {
+  const {
+    attackerTransform,
+    attackerSpecies,
+    effectiveAttackerTypes,
+    move,
+    effectiveMoveType,
+  } = context;
+  if (
+    !attackerTransform ||
+    attackerTransform.kind !== 'terastallize' ||
+    attackerTransform.teraFirstMoveUsed
+  ) {
+    return false;
+  }
+  const teraType = attackerTransform.teraType;
+  if (!teraType || !move || move.category === 'Support') {
+    return false;
+  }
+  const baseAttackerTypes =
+    effectiveAttackerTypes ?? attackerSpecies?.types ?? [];
+  const teraMatchesBaseType = baseAttackerTypes.includes(teraType);
+  const moveType = effectiveMoveType ?? move.type;
+  return !teraMatchesBaseType || moveType === teraType;
 }
 
 export function markTeraFirstMoveUsed(
@@ -844,23 +879,29 @@ export function resolveTransformationCombatModifiers(
   const teraIsFirstMove = !attackerTransform?.teraFirstMoveUsed;
 
   let teraDamageBonusDice = 0;
-  if (isAttackerTera && !isSupportMove && teraType && moveType === teraType) {
+  if (isAttackerTera && !isSupportMove && teraType) {
     if (teraIsFirstMove) {
-      teraDamageBonusDice = teraMatchesBaseType
-        ? TERA_FIRST_MATCHING_BONUS_DICE
-        : TERA_FIRST_NON_MATCHING_BONUS_DICE;
+      if (teraMatchesBaseType) {
+        if (moveType === teraType) {
+          teraDamageBonusDice = TERA_FIRST_MATCHING_BONUS_DICE;
+        }
+      } else {
+        teraDamageBonusDice = TERA_FIRST_NON_MATCHING_BONUS_DICE;
+      }
     } else {
       teraDamageBonusDice = TERA_SUBSEQUENT_BONUS_DICE;
     }
-    notesIt.push(
-      `Tera (${teraType}): +${teraDamageBonusDice} dadi${
-        teraIsFirstMove
-          ? teraMatchesBaseType
-            ? ' (1ª mossa tipo nativo)'
-            : ' (1ª mossa tipo non nativo)'
-          : ' (mosse successive)'
-      }`,
-    );
+    if (teraDamageBonusDice > 0) {
+      notesIt.push(
+        `Tera (${teraType}): +${teraDamageBonusDice} dadi${
+          teraIsFirstMove
+            ? teraMatchesBaseType
+              ? ' (1ª mossa tipo nativo)'
+              : ' (1ª mossa tipo non nativo)'
+            : ' (mosse successive)'
+        }`,
+      );
+    }
   }
 
   const teraVsTeraSuperEffective = Boolean(

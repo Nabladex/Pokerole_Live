@@ -23,13 +23,16 @@ import {
   doesMoveBypassSubstitute,
   getEffectiveAbilityId,
   getEffectiveMoveType,
+  getEffectiveTypesWithEnvironment,
   getMorphosynchroInfo,
   getMoveEffectivenessPreview,
   getZMoveMaxEffects,
   maintainMegaEvolution,
+  markTeraFirstMoveUsed,
   normalizeTrainer,
   resolveMultiHitAttack,
   rollMorphosynchroStatusCure,
+  shouldConsumeTeraFirstMove,
 } from '../../engine';
 import { getCombatantSide } from '../../engine/multiBattle';
 import type {
@@ -54,6 +57,7 @@ export function MultiHitTwoTurnButton({ ctx }: { ctx: MasterUiCtx }) {
     activeWeather,
     activeArena,
     activeBattlefield,
+    patchBattlefield,
     attacker,
     defender,
     attackerRefId,
@@ -156,6 +160,37 @@ export function MultiHitTwoTurnButton({ ctx }: { ctx: MasterUiCtx }) {
                     maxHits,
                     data.typeChart,
                   );
+                  if (
+                    res.hitsLanded > 0 &&
+                    shouldConsumeTeraFirstMove({
+                      attackerTransform: activeBattlefield.attackerTransform,
+                      attackerSpecies,
+                      effectiveAttackerTypes: getEffectiveTypesWithEnvironment(
+                        attackerSpecies.types,
+                        activeBattlefield.envChallenge,
+                      ),
+                      move: selectedMove,
+                      effectiveMoveType: getEffectiveMoveType(
+                        selectedMove,
+                        activeWeather,
+                      ),
+                    })
+                  ) {
+                    const nextTransform = markTeraFirstMoveUsed(
+                      activeBattlefield.attackerTransform,
+                    );
+                    patchBattlefield({
+                      attackerTransform: nextTransform,
+                      ...(attackerRefId
+                        ? {
+                            transformsByRefId: {
+                              ...(activeBattlefield.transformsByRefId ?? {}),
+                              [attackerRefId]: nextTransform,
+                            },
+                          }
+                        : {}),
+                    });
+                  }
                   incrementCombatantActions(attackerRefId, 'attacker', res.hitsAttempted);
                   const extraNotes: string[] = [];
                   if (res.totalDamage > 0) {

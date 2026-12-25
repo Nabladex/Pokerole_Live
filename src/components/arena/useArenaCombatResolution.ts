@@ -16,12 +16,16 @@ import {
   extractBatonPassPayload,
   getDynamaxMoveNameIt,
   getEffectiveAbilityId,
+  getEffectiveMoveType,
+  getEffectiveTypesWithEnvironment,
   getNextActionNumberForEntry,
   inflictStatus,
+  markTeraFirstMoveUsed,
   recordCombatantAction,
   resolvePostMoveEffects,
   rollAccuracy,
   rollDamage,
+  shouldConsumeTeraFirstMove,
   spendMoveWillPoint,
   rollRecoilDamage,
   type DamageRollResult,
@@ -768,13 +772,42 @@ export function useArenaCombatResolution({
         },
         data.typeChart,
       );
-      if (useZMoveNext && !activeBattlefield.attackerTransform?.zMoveUsed) {
-        setUseZMoveNext(false);
-        patchBattlefield({
-          attackerTransform: {
-            ...(activeBattlefield.attackerTransform ?? createEmptyTransformation()),
+      const consumedZMove = Boolean(
+        useZMoveNext && !activeBattlefield.attackerTransform?.zMoveUsed,
+      );
+      const consumedTeraFirstMove = shouldConsumeTeraFirstMove({
+        attackerTransform: activeBattlefield.attackerTransform,
+        attackerSpecies,
+        effectiveAttackerTypes: getEffectiveTypesWithEnvironment(
+          attackerSpecies.types,
+          activeBattlefield.envChallenge,
+        ),
+        move: moveToUse,
+        effectiveMoveType: getEffectiveMoveType(moveToUse, activeWeather),
+      });
+      if (consumedZMove || consumedTeraFirstMove) {
+        let nextAtkTransform: ActiveTransformation =
+          activeBattlefield.attackerTransform ?? createEmptyTransformation();
+        if (consumedZMove) {
+          setUseZMoveNext(false);
+          nextAtkTransform = {
+            ...nextAtkTransform,
             zMoveUsed: true,
-          },
+          };
+        }
+        if (consumedTeraFirstMove) {
+          nextAtkTransform = markTeraFirstMoveUsed(nextAtkTransform);
+        }
+        patchBattlefield({
+          attackerTransform: nextAtkTransform,
+          ...(attackerRefId
+            ? {
+                transformsByRefId: {
+                  ...(activeBattlefield.transformsByRefId ?? {}),
+                  [attackerRefId]: nextAtkTransform,
+                },
+              }
+            : {}),
         });
       }
       const moveDisplayName =
@@ -946,17 +979,45 @@ export function useArenaCombatResolution({
       },
       data.typeChart,
     );
-    if (consumedZMove) {
-      const nextAtkTransform: ActiveTransformation = {
-        ...(activeBattlefield.attackerTransform ?? { kind: 'none' }),
-        zMoveUsed: true,
+    const consumedTeraFirstMove = shouldConsumeTeraFirstMove({
+      attackerTransform: activeBattlefield.attackerTransform,
+      attackerSpecies,
+      effectiveAttackerTypes: getEffectiveTypesWithEnvironment(
+        attackerSpecies.types,
+        activeBattlefield.envChallenge,
+      ),
+      move: selectedMove,
+      effectiveMoveType: getEffectiveMoveType(selectedMove, activeWeather),
+    });
+    if (consumedZMove || consumedTeraFirstMove) {
+      let nextAtkTransform: ActiveTransformation =
+        activeBattlefield.attackerTransform ?? createEmptyTransformation();
+      if (consumedZMove) {
+        nextAtkTransform = {
+          ...nextAtkTransform,
+          zMoveUsed: true,
+        };
+        setUseZMoveNext(false);
+      }
+      if (consumedTeraFirstMove) {
+        nextAtkTransform = markTeraFirstMoveUsed(nextAtkTransform);
+      }
+      const transformPatch: Partial<BattlefieldState> = {
+        attackerTransform: nextAtkTransform,
+        ...(attackerRefId
+          ? {
+              transformsByRefId: {
+                ...(activeBattlefield.transformsByRefId ?? {}),
+                [attackerRefId]: nextAtkTransform,
+              },
+            }
+          : {}),
       };
       if (isLive) {
-        void updateRoomBattlefield({ attackerTransform: nextAtkTransform });
+        void updateRoomBattlefield(transformPatch);
       } else {
-        updateArenaBattlefield({ attackerTransform: nextAtkTransform });
+        updateArenaBattlefield(transformPatch);
       }
-      setUseZMoveNext(false);
     }
     setPostMoveAppliedForRoll(false);
     setHitResolved(false);

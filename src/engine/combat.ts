@@ -1294,6 +1294,10 @@ export function calculateDamagePool(
     attackerSpecies.types,
     envChallenge,
   );
+  const activeAttackerTeraType =
+    input.attackerTransform?.kind === 'terastallize'
+      ? input.attackerTransform.teraType
+      : undefined;
 
   const effectiveMoveType = getEffectiveMoveType(move, weather);
   const moveFlags = getEffectiveMoveFlags(move);
@@ -1668,7 +1672,9 @@ export function calculateDamagePool(
     );
   }
 
-  const hasBaseStab = effectiveAttackerTypes.includes(effectiveMoveType);
+  const hasBaseStab =
+    effectiveAttackerTypes.includes(effectiveMoveType) ||
+    activeAttackerTeraType === effectiveMoveType;
   const stab = hasBaseStab ? (attackerAb === 'adaptability' ? 2 : 1) : 0;
 
   const transformDamageBonus = transformMods.totalDamageBonusDice;
