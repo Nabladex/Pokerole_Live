@@ -584,7 +584,8 @@ export function calculateAccuracyPool(input: AccuracyInput): AccuracyBreakdown {
     attackerTransform,
     defenderTransform,
   });
-  const compoundEyesBonus = attackerAb === 'compound-eyes' ? 2 : 0;
+  const compoundEyesBonus =
+    attackerAb === 'compound-eyes' && (move.lowAccuracy ?? 0) > 0 ? 2 : 0;
   const wideLensBonus =
     isHeldItemActive(attacker) &&
     getHeldItemEffect(attacker.heldItem)?.wideLens
@@ -3803,21 +3804,6 @@ export function getMoveEffectivenessPreview(
         multiplier: 0,
         immune: true,
         labelIt: 'Immune (Corpo Aureo)',
-        shortLabelIt: 'Immune',
-        effectiveDefenderTypes,
-      };
-    }
-    if (
-      !targetsSelfOrField &&
-      hasAbility(options?.attackerAbilityId, 'burla', 'prankster') &&
-      effectiveDefenderTypes.includes('Dark')
-    ) {
-      return {
-        tag: 'immune',
-        modifier: 0,
-        multiplier: 0,
-        immune: true,
-        labelIt: 'Immune (Tipo Buio vs Burla)',
         shortLabelIt: 'Immune',
         effectiveDefenderTypes,
       };

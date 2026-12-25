@@ -146,7 +146,8 @@ export const ABILITY_ID_ALIASES: Record<string, string> = {
   justified: 'giustizia',
   bulletproof: 'antiproiettile',
   'wind-rider': 'vento-propizio',
-  unburden: 'disinvoltura',
+  unburden: 'agiltecnica',
+  simple: 'disinvoltura',
 
   // Immunities (B.3)
   insomnia: 'insonnia',
@@ -1102,8 +1103,7 @@ export interface PriorityReactionCheckResult {
 /**
  * Checks whether a move gains Priority Reaction from Stolascelta (Reazione 5 on
  * the chosen move), Burla (Reazione 1 on Support), or Aliraffica (Reazione 1 on
- * Flying at full HP when maxHp is provided).
- * Also flags Dark-type immunity against opponent Prankster Support moves.
+ * Flying).
  */
 export function canUseMoveAsPriorityReaction(
   pokemon: Pick<PokemonInstance, 'abilityId' | 'volatileAbilityId' | 'currentHp'> &
@@ -1116,7 +1116,7 @@ export function canUseMoveAsPriorityReaction(
       maxHp?: number;
     },
   move: Pick<MoveData, 'category' | 'type'> & Partial<Pick<MoveData, 'id'>>,
-  targetTypes?: readonly PokemonType[],
+  _targetTypes?: readonly PokemonType[],
 ): PriorityReactionCheckResult {
   if (
     pokemon.heldItem &&
@@ -1136,15 +1136,6 @@ export function canUseMoveAsPriorityReaction(
   }
   const ab = getEffectiveAbilityId(pokemon);
   if (ab === 'burla' && move.category === 'Support') {
-    const targetIsDark = Boolean(targetTypes?.includes('Dark'));
-    if (targetIsDark) {
-      return {
-        canReact: false,
-        abilityId: 'burla',
-        targetImmune: true,
-        reasonIt: 'I Pokémon di Tipo Buio sono immuni alle mosse di Supporto con Burla.',
-      };
-    }
     return {
       canReact: true,
       abilityId: 'burla',
@@ -1153,13 +1144,6 @@ export function canUseMoveAsPriorityReaction(
     };
   }
   if (ab === 'aliraffica' && move.type === 'Flying') {
-    if (pokemon.maxHp !== undefined && pokemon.currentHp < pokemon.maxHp) {
-      return {
-        canReact: false,
-        abilityId: 'aliraffica',
-        reasonIt: 'Aliraffica richiede PS al massimo per attivare Reazione 1.',
-      };
-    }
     return {
       canReact: true,
       abilityId: 'aliraffica',
