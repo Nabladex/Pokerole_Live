@@ -16,7 +16,6 @@ import type {
   CombatLogEntry,
   ContestState,
   DefenseRuleMode,
-  DetailedStatModifiers,
   ExtendedCheckContribution,
   ExtendedCheckState,
   GroupRestMode,
@@ -172,6 +171,7 @@ import {
   transferRoomMoneyTransaction,
   updateRoomBattlefieldTransaction,
   updateRoomFields,
+  updateRoomFieldsTransaction,
   updateRoomPcBoxPokemonTransaction,
   updateRoomTurnTrackerTransaction,
   applyBagItemInRoomTransaction,
@@ -2147,7 +2147,7 @@ export const useRoomStore = create<RoomStoreState>()(
 
       setRoomAttacker: async (refId) => {
         return runRoomMutation(get, set, async (roomCode) => {
-          await updateRoomFields(roomCode, {
+          await updateRoomFieldsTransaction(roomCode, {
             ...(refId !== null ? { 'arena.battleStatus': 'active' } : {}),
             'arena.attackerId': refId,
             'arena.attackerModifiers': {},
@@ -2166,7 +2166,7 @@ export const useRoomStore = create<RoomStoreState>()(
 
       setRoomDefender: async (refId) => {
         return runRoomMutation(get, set, async (roomCode) => {
-          await updateRoomFields(roomCode, {
+          await updateRoomFieldsTransaction(roomCode, {
             ...(refId !== null ? { 'arena.battleStatus': 'active' } : {}),
             'arena.defenderId': refId,
             'arena.defenderModifiers': {},
@@ -2196,12 +2196,12 @@ export const useRoomStore = create<RoomStoreState>()(
             side === 'attacker'
               ? 'arena.attackerActionNumber'
               : 'arena.defenderActionNumber';
-          await updateRoomFields(roomCode, { [key]: clamped });
+          await updateRoomFieldsTransaction(roomCode, { [key]: clamped });
         });
       },
 
       setRoomModifier: async (side, key, value) => {
-        await runRoomMutation(get, set, async (roomCode, state) => {
+        await runRoomMutation(get, set, async (roomCode) => {
           const modKey =
             side === 'attacker' ? 'attackerModifiers' : 'defenderModifiers';
           const chanKey =
@@ -2209,17 +2209,12 @@ export const useRoomStore = create<RoomStoreState>()(
               ? 'attackerModifierChannels'
               : 'defenderModifierChannels';
           const clamped = Math.min(3, Math.max(-3, value));
-          const existingChannels: DetailedStatModifiers =
-            state.roomDoc?.arena?.[chanKey] ?? {};
-          await updateRoomFields(roomCode, {
+          await updateRoomFieldsTransaction(roomCode, {
             [`arena.${modKey}.${key}`]: clamped,
             [`arena.${chanKey}.${key}`]: {
               buff: Math.max(0, clamped),
               debuff: Math.max(0, -clamped),
             },
-            ...(Object.keys(existingChannels).length === 0
-              ? {}
-              : {}),
           });
         });
       },
@@ -2249,12 +2244,12 @@ export const useRoomStore = create<RoomStoreState>()(
       resetRoomModifiers: async (side) => {
         await runRoomMutation(get, set, async (roomCode) => {
           if (side === 'attacker') {
-            await updateRoomFields(roomCode, {
+            await updateRoomFieldsTransaction(roomCode, {
               'arena.attackerModifiers': {},
               'arena.attackerModifierChannels': {},
             });
           } else {
-            await updateRoomFields(roomCode, {
+            await updateRoomFieldsTransaction(roomCode, {
               'arena.defenderModifiers': {},
               'arena.defenderModifierChannels': {},
             });
@@ -2273,7 +2268,7 @@ export const useRoomStore = create<RoomStoreState>()(
         if (!state.roomCode) return false;
         if (!requireMasterRole(state, set)) return false;
         return runRoomMutation(get, set, async (roomCode) => {
-          await updateRoomFields(roomCode, {
+          await updateRoomFieldsTransaction(roomCode, {
             'arena.battleStatus': 'active',
             ...(format ? { 'arena.battlefield.battleFormat': format } : {}),
             updatedAt: Date.now(),
@@ -2287,7 +2282,7 @@ export const useRoomStore = create<RoomStoreState>()(
         if (!requireMasterRole(state, set)) return false;
         return runRoomMutation(get, set, async (roomCode) => {
           const now = Date.now();
-          await updateRoomFields(roomCode, {
+          await updateRoomFieldsTransaction(roomCode, {
             'arena.battleStatus': 'idle',
             'arena.attackerId': null,
             'arena.defenderId': null,
@@ -2659,7 +2654,7 @@ export const useRoomStore = create<RoomStoreState>()(
             if (k === 'updatedAt' || k === 'lastActorName') continue;
             payload[`liveBattle.${k}`] = v;
           }
-          await updateRoomFields(roomCode, payload);
+          await updateRoomFieldsTransaction(roomCode, payload);
         });
       },
 
@@ -2711,7 +2706,7 @@ export const useRoomStore = create<RoomStoreState>()(
         if (!state.roomCode) return;
         if (!requireMasterRole(state, set)) return;
         await runRoomMutation(get, set, async (roomCode) => {
-          await updateRoomFields(roomCode, { 'arena.combatLog': [] });
+          await updateRoomFieldsTransaction(roomCode, { 'arena.combatLog': [] });
         });
       },
 
