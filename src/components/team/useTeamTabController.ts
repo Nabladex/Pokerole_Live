@@ -130,6 +130,7 @@ export function useTeamTabController(data: GameData) {
     : arena.lockManualPokedexAdd;
   const isPokedexAddLocked =
     Boolean(lockManualPokedexAdd) && isLive && roomRole !== 'master';
+  const isLiveNonMaster = isLive && roomRole !== 'master';
   const isArenaIdleForLivePlayer =
     isLive &&
     roomRole !== 'master' &&
@@ -616,6 +617,13 @@ export function useTeamTabController(data: GameData) {
   const handleAddEgg = async (e: React.FormEvent) => {
     e.preventDefault();
     if (eggBusy) return;
+    if (isPokedexAddLocked) {
+      setEggNotice({
+        ok: false,
+        text: '🔒 Aggiunta manuale di uova bloccata dal Master in questa Stanza Live.',
+      });
+      return;
+    }
     const trimmedSpeciesId = eggSpeciesId.trim() || undefined;
     const linkedSpecies = trimmedSpeciesId
       ? data.speciesMap[trimmedSpeciesId]
@@ -652,7 +660,9 @@ export function useTeamTabController(data: GameData) {
         } else {
           setEggNotice({
             ok: false,
-            text: 'Impossibile aggiungere l’uovo nella Stanza Live.',
+            text:
+              useRoomStore.getState().errorMessage ??
+              'Impossibile aggiungere l’uovo nella Stanza Live.',
           });
         }
       } finally {
@@ -682,6 +692,13 @@ export function useTeamTabController(data: GameData) {
 
   const handleAdjustEggDays = async (eggId: string, delta: number) => {
     if (eggBusy) return;
+    if (isLiveNonMaster) {
+      setEggNotice({
+        ok: false,
+        text: 'Solo il Master può modificare manualmente i giorni di incubazione in Stanza Live.',
+      });
+      return;
+    }
     if (isLive) {
       if (!roomPlayerId) return;
       setEggBusy(true);
@@ -794,6 +811,29 @@ export function useTeamTabController(data: GameData) {
     species: PokemonSpecies,
   ) => {
     if (eggBusy) return;
+    if (isLiveNonMaster) {
+      if (egg.daysRemaining > 0) {
+        setEggNotice({
+          ok: false,
+          text: 'L’uovo non è ancora pronto alla schiusa (attendi 0 giorni rimanenti).',
+        });
+        return;
+      }
+      if (!egg.speciesId && isPokedexAddLocked) {
+        setEggNotice({
+          ok: false,
+          text: '🔒 La specie di questo uovo deve essere assegnata dal Master prima della schiusa.',
+        });
+        return;
+      }
+      if (egg.speciesId && egg.speciesId !== species.id) {
+        setEggNotice({
+          ok: false,
+          text: 'La specie scelta non corrisponde alla specie assegnata all’uovo.',
+        });
+        return;
+      }
+    }
     if (isLive) {
       if (!roomPlayerId) return;
       setEggBusy(true);
@@ -842,11 +882,25 @@ export function useTeamTabController(data: GameData) {
   };
 
   const handleStartHatchEgg = (egg: PokemonEgg) => {
+    if (isLiveNonMaster && egg.daysRemaining > 0) {
+      setEggNotice({
+        ok: false,
+        text: 'L’uovo non è ancora pronto alla schiusa (attendi 0 giorni rimanenti).',
+      });
+      return;
+    }
     const knownSpecies = egg.speciesId
       ? data.speciesMap[egg.speciesId]
       : undefined;
     if (knownSpecies) {
       void handleExecuteHatch(egg, knownSpecies);
+      return;
+    }
+    if (isLiveNonMaster && isPokedexAddLocked) {
+      setEggNotice({
+        ok: false,
+        text: '🔒 La specie di questo uovo deve essere assegnata dal Master prima della schiusa.',
+      });
       return;
     }
     setHatchingEggId(egg.id);
@@ -1658,6 +1712,7 @@ export function useTeamTabController(data: GameData) {
     roomDoc,
     roomPlayerId,
     isArenaIdleForLivePlayer,
+    isLiveNonMaster,
     roomRole,
     selectedEvolutionReadiness,
     selectedPokemon,
