@@ -129,7 +129,14 @@ export function getSpentPoints(
     0,
   );
   const socialPointsSpent = SOCIAL_KEYS.reduce(
-    (sum, key) => sum + (pokemon.socialAttributes[key] - 1),
+    (sum, key) =>
+      sum +
+      Math.max(
+        0,
+        pokemon.socialAttributes[key] -
+          1 -
+          getSanitizedRareCandyBoost(pokemon, key),
+      ),
     0,
   );
   const skillPointsSpent = POKEMON_SKILLS.reduce(
@@ -816,7 +823,7 @@ function getSanitizedVitaminBoost(
 
 export function getSanitizedRareCandyBoost(
   pokemon: PokemonInstance | undefined,
-  key: PhysicalAttributeKey,
+  key: PhysicalAttributeKey | SocialAttributeKey,
 ): number {
   const raw = pokemon?.rareCandyBoosts?.[key];
   if (typeof raw !== 'number' || !Number.isFinite(raw)) return 0;
@@ -904,9 +911,11 @@ function buildPreservedVitaminFields(
     out.rareCandyUsedCount = Math.floor(pokemon.rareCandyUsedCount);
   }
   if (pokemon.rareCandyBoosts) {
-    const cleanRare: Partial<Record<PhysicalAttributeKey, number>> = {};
+    const cleanRare: Partial<
+      Record<PhysicalAttributeKey | SocialAttributeKey, number>
+    > = {};
     let hasRare = false;
-    for (const key of PHYSICAL_KEYS) {
+    for (const key of [...PHYSICAL_KEYS, ...SOCIAL_KEYS]) {
       const v = getSanitizedRareCandyBoost(pokemon, key);
       if (v > 0) {
         cleanRare[key] = v;
@@ -1006,7 +1015,13 @@ export function evolvePokemon(
 
   const nextSocialAttributes: Record<SocialAttributeKey, number> =
     options.freeRetrain
-      ? { tough: 1, cool: 1, beauty: 1, cute: 1, clever: 1 }
+      ? {
+          tough: 1 + getSanitizedRareCandyBoost(pokemon, 'tough'),
+          cool: 1 + getSanitizedRareCandyBoost(pokemon, 'cool'),
+          beauty: 1 + getSanitizedRareCandyBoost(pokemon, 'beauty'),
+          cute: 1 + getSanitizedRareCandyBoost(pokemon, 'cute'),
+          clever: 1 + getSanitizedRareCandyBoost(pokemon, 'clever'),
+        }
       : { ...pokemon.socialAttributes };
 
   const nextSkills: Partial<Record<PokemonSkillKey, number>> =
@@ -1297,11 +1312,11 @@ export function retrainPokemon(
     ...pokemon,
     attributes: nextAttributes,
     socialAttributes: {
-      tough: 1,
-      cool: 1,
-      beauty: 1,
-      cute: 1,
-      clever: 1,
+      tough: 1 + getSanitizedRareCandyBoost(pokemon, 'tough'),
+      cool: 1 + getSanitizedRareCandyBoost(pokemon, 'cool'),
+      beauty: 1 + getSanitizedRareCandyBoost(pokemon, 'beauty'),
+      cute: 1 + getSanitizedRareCandyBoost(pokemon, 'cute'),
+      clever: 1 + getSanitizedRareCandyBoost(pokemon, 'clever'),
     },
     skills: {},
     trainingPoints: availableTp - tpSpent,

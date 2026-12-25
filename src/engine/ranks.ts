@@ -502,8 +502,19 @@ export function calculateDerivedStats(
     vitaminHpBonus +
     rankCfg.flatStatBonus;
 
+  const innerFocusWillBonus = hasAbility(
+    pokemon,
+    'forza-interiore',
+    'inner-focus',
+  )
+    ? 1
+    : 0;
   const maxWill =
-    pokemon.attributes.insight + 3 + rankCfg.flatStatBonus + vitaminWillBonus;
+    pokemon.attributes.insight +
+    3 +
+    rankCfg.flatStatBonus +
+    vitaminWillBonus +
+    innerFocusWillBonus;
 
   const baseDefense =
     effectiveVitalityForDef + rankCfg.flatStatBonus + vitaminDefenseBonus;

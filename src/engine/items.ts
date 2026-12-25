@@ -8,6 +8,7 @@ import type {
   PhysicalAttributeKey,
   PokemonInstance,
   PokemonSpecies,
+  SocialAttributeKey,
   Trainer,
 } from '../types';
 
@@ -75,12 +76,16 @@ export interface TradeResult {
   updatedTrainer: Trainer;
   totalPrice: number;
   messageIt: string;
+  warningIt?: string;
 }
 
 export function buyItem(
   trainer: Trainer,
   item: ItemData,
   quantity = 1,
+  options?: {
+    masterOverridePrice?: number;
+  },
 ): TradeResult {
   if (!Number.isFinite(quantity) || quantity < 1) {
     return {
@@ -91,16 +96,43 @@ export function buyItem(
     };
   }
   const qty = Math.floor(quantity);
-  if (item.price === null || !Number.isFinite(item.price) || item.price < 0) {
-    return {
-      ok: false,
-      updatedTrainer: trainer,
-      totalPrice: 0,
-      messageIt: `${item.nameIt} non è in vendita nei Pokémarket.`,
-    };
+  const hasOverridePrice = options?.masterOverridePrice !== undefined;
+  let unitPrice: number;
+  let warningIt: string | undefined;
+
+  if (hasOverridePrice) {
+    const rawOverride = options.masterOverridePrice;
+    if (
+      typeof rawOverride !== 'number' ||
+      !Number.isFinite(rawOverride) ||
+      rawOverride < 0
+    ) {
+      return {
+        ok: false,
+        updatedTrainer: trainer,
+        totalPrice: 0,
+        messageIt: 'Prezzo override Master non valido.',
+      };
+    }
+    unitPrice = Math.floor(rawOverride);
+    warningIt =
+      item.price === null || !Number.isFinite(item.price) || item.price < 0
+        ? `Override Master: ${item.nameIt} normalmente non è in vendita nei Pokémarket (prezzo personalizzato ₽${unitPrice}).`
+        : `Override Master: applicato prezzo personalizzato ₽${unitPrice} per ${item.nameIt}.`;
+  } else {
+    if (item.price === null || !Number.isFinite(item.price) || item.price < 0) {
+      return {
+        ok: false,
+        updatedTrainer: trainer,
+        totalPrice: 0,
+        messageIt: `${item.nameIt} non è in vendita nei Pokémarket.`,
+      };
+    }
+    unitPrice = item.price;
   }
+
   const currentMoney = Number.isFinite(trainer.money) ? trainer.money : 0;
-  const totalPrice = item.price * qty;
+  const totalPrice = unitPrice * qty;
   if (!Number.isFinite(totalPrice)) {
     return {
       ok: false,
@@ -125,6 +157,7 @@ export function buyItem(
       money: currentMoney - totalPrice,
     },
     totalPrice,
+    ...(warningIt ? { warningIt } : {}),
     messageIt: `Acquistato ${qty}× ${item.nameIt} per ₽${totalPrice}.`,
   };
 }
@@ -231,6 +264,38 @@ const PHYSICAL_ATTR_LABELS_IT: Record<PhysicalAttributeKey, string> = {
   insight: 'Percezione',
 };
 
+const SOCIAL_ATTR_LABELS_IT: Record<SocialAttributeKey, string> = {
+  tough: 'Grinta',
+  cool: 'Classe',
+  beauty: 'Bellezza',
+  cute: 'Grazia',
+  clever: 'Acume',
+};
+
+const PHYSICAL_ATTR_KEY_SET = new Set<string>([
+  'strength',
+  'dexterity',
+  'vitality',
+  'special',
+  'insight',
+]);
+
+const SOCIAL_ATTR_KEY_SET = new Set<string>([
+  'tough',
+  'cool',
+  'beauty',
+  'cute',
+  'clever',
+]);
+
+function isPhysicalAttributeKey(key: string): key is PhysicalAttributeKey {
+  return PHYSICAL_ATTR_KEY_SET.has(key);
+}
+
+function isSocialAttributeKey(key: string): key is SocialAttributeKey {
+  return SOCIAL_ATTR_KEY_SET.has(key);
+}
+
 function hasActiveVitaminTarget(
   pokemon: PokemonInstance,
   target: import('../types').VitaminTarget,
@@ -279,7 +344,7 @@ export function applyVitaminToPokemon(
   options: {
     consumeFromBag?: boolean;
     allowMasterOverride?: boolean;
-    targetAttribute?: PhysicalAttributeKey;
+    targetAttribute?: PhysicalAttributeKey | SocialAttributeKey;
   } = {},
 ): UseItemResult {
   const consume = options.consumeFromBag ?? true;
@@ -294,61 +359,131 @@ export function applyVitaminToPokemon(
     };
   }
 
-  // Corebook v3.0 p. 128: Caramella Rara — permanent +1 to chosen attribute, breaks limits, max 1
+  // Corebook v3.0 p. 128: Caramella Rara — permanent +1 to any Physical or Social Attribute,
+  // breaks limits; consuming another replaces the prior boost unless Master override stacks it.
   if (item.isRareCandy || item.id === 'caramella-rara') {
     const targetAttr = options.targetAttribute;
-    if (!targetAttr) {
+    if (
+      !targetAttr ||
+      (!isPhysicalAttributeKey(targetAttr) && !isSocialAttributeKey(targetAttr))
+    ) {
       return {
         ok: false,
         updatedTrainer: trainer,
         updatedPokemon: pokemon,
-        messageIt: 'Seleziona l’Attributo fisico da potenziare con la Caramella Rara.',
-      };
-    }
-    const usedCount = pokemon.rareCandyUsedCount ?? 0;
-    const exceededLimit = usedCount >= MAX_RARE_CANDY_PER_POKEMON;
-    if (!allowOverride && exceededLimit) {
-      const warningIt = `${pokemon.nickname} ha già assunto una Caramella Rara (${usedCount}/${MAX_RARE_CANDY_PER_POKEMON}). Il Master può forzare un’eccezione.`;
-      return {
-        ok: false,
-        updatedTrainer: trainer,
-        updatedPokemon: pokemon,
-        warningCode: 'rare_candy_limit',
-        warningIt,
-        messageIt: warningIt,
+        messageIt:
+          'Seleziona l’Attributo o Tratto da potenziare con la Caramella Rara.',
       };
     }
 
+    const usedCount = pokemon.rareCandyUsedCount ?? 0;
+    const prevBoosts = pokemon.rareCandyBoosts ?? {};
+    const hasPriorBoost =
+      usedCount >= MAX_RARE_CANDY_PER_POKEMON ||
+      Object.values(prevBoosts).some(
+        (v) => typeof v === 'number' && Number.isFinite(v) && v > 0,
+      );
+
     const prevDerived = calculateDerivedStats(pokemon, species, defenseMode);
-    const currentValue = pokemon.attributes[targetAttr];
-    const nextValue = currentValue + 1;
-    const nextRareCandyBoosts = {
-      ...(pokemon.rareCandyBoosts ?? {}),
-      [targetAttr]: (pokemon.rareCandyBoosts?.[targetAttr] ?? 0) + 1,
+    const nextAttributes: Record<PhysicalAttributeKey, number> = {
+      ...pokemon.attributes,
     };
+    const nextSocialAttributes: Record<SocialAttributeKey, number> = {
+      ...pokemon.socialAttributes,
+    };
+
+    const isReplacing = !allowOverride && hasPriorBoost;
+    let nextRareCandyBoosts: Partial<
+      Record<PhysicalAttributeKey | SocialAttributeKey, number>
+    >;
+    let nextUsedCount: number;
+
+    if (isReplacing) {
+      for (const [k, rawAmt] of Object.entries(prevBoosts)) {
+        const amt =
+          typeof rawAmt === 'number' && Number.isFinite(rawAmt)
+            ? Math.max(0, Math.floor(rawAmt))
+            : 0;
+        if (amt <= 0) continue;
+        if (isPhysicalAttributeKey(k)) {
+          nextAttributes[k] = Math.max(
+            species.attributes[k].min,
+            nextAttributes[k] - amt,
+          );
+        } else if (isSocialAttributeKey(k)) {
+          nextSocialAttributes[k] = Math.max(1, nextSocialAttributes[k] - amt);
+        }
+      }
+      nextRareCandyBoosts = { [targetAttr]: 1 };
+      nextUsedCount = MAX_RARE_CANDY_PER_POKEMON;
+    } else {
+      nextRareCandyBoosts = {
+        ...prevBoosts,
+        [targetAttr]: (prevBoosts[targetAttr] ?? 0) + 1,
+      };
+      nextUsedCount = usedCount + 1;
+    }
+
+    let currentValue: number;
+    let nextValue: number;
+    let attrLabel: string;
+    if (isPhysicalAttributeKey(targetAttr)) {
+      currentValue = nextAttributes[targetAttr];
+      nextValue = currentValue + 1;
+      nextAttributes[targetAttr] = nextValue;
+      attrLabel = PHYSICAL_ATTR_LABELS_IT[targetAttr];
+    } else {
+      currentValue = nextSocialAttributes[targetAttr];
+      nextValue = currentValue + 1;
+      nextSocialAttributes[targetAttr] = nextValue;
+      attrLabel = SOCIAL_ATTR_LABELS_IT[targetAttr];
+    }
+
     const updatedPokemon: PokemonInstance = {
       ...pokemon,
-      attributes: {
-        ...pokemon.attributes,
-        [targetAttr]: nextValue,
-      },
-      rareCandyUsedCount: usedCount + 1,
+      attributes: nextAttributes,
+      socialAttributes: nextSocialAttributes,
+      rareCandyUsedCount: nextUsedCount,
       rareCandyBoosts: nextRareCandyBoosts,
     };
     const nextDerived = calculateDerivedStats(updatedPokemon, species, defenseMode);
-    if (targetAttr === 'vitality' && pokemon.currentHp > 0) {
-      const hpDelta = Math.max(0, nextDerived.maxHp - prevDerived.maxHp);
-      updatedPokemon.currentHp = Math.min(nextDerived.maxHp, pokemon.currentHp + hpDelta);
+    if (nextDerived.maxHp !== prevDerived.maxHp) {
+      if (nextDerived.maxHp > prevDerived.maxHp && pokemon.currentHp > 0) {
+        const hpDelta = nextDerived.maxHp - prevDerived.maxHp;
+        updatedPokemon.currentHp = Math.min(
+          nextDerived.maxHp,
+          pokemon.currentHp + hpDelta,
+        );
+      } else if (nextDerived.maxHp < prevDerived.maxHp) {
+        updatedPokemon.currentHp = Math.min(
+          nextDerived.maxHp,
+          pokemon.currentHp,
+        );
+      }
     }
-    if (targetAttr === 'insight') {
-      const willDelta = Math.max(0, nextDerived.maxWill - prevDerived.maxWill);
-      updatedPokemon.currentWill = Math.min(nextDerived.maxWill, pokemon.currentWill + willDelta);
+    if (nextDerived.maxWill !== prevDerived.maxWill) {
+      if (nextDerived.maxWill > prevDerived.maxWill) {
+        const willDelta = nextDerived.maxWill - prevDerived.maxWill;
+        updatedPokemon.currentWill = Math.min(
+          nextDerived.maxWill,
+          pokemon.currentWill + willDelta,
+        );
+      } else {
+        updatedPokemon.currentWill = Math.max(
+          0,
+          Math.min(nextDerived.maxWill, pokemon.currentWill),
+        );
+      }
     }
 
     const updatedTrainer = consume ? adjustInventory(trainer, item.id, -1) : trainer;
-    const overrideWarning = exceededLimit
-      ? `Override Master: ${pokemon.nickname} ha superato il limite di ${MAX_RARE_CANDY_PER_POKEMON} Caramella Rara.`
-      : undefined;
+    const overrideWarning =
+      allowOverride && hasPriorBoost
+        ? `Override Master: ${pokemon.nickname} ha superato il limite di ${MAX_RARE_CANDY_PER_POKEMON} Caramella Rara.`
+        : undefined;
+    const replaceNote = isReplacing
+      ? ' (sostituito il bonus della Caramella Rara precedente)'
+      : '';
     return {
       ok: true,
       updatedTrainer,
@@ -356,7 +491,7 @@ export function applyVitaminToPokemon(
       ...(overrideWarning
         ? { warningCode: 'rare_candy_limit' as const, warningIt: overrideWarning }
         : {}),
-      messageIt: `Usata ${item.nameIt} su ${pokemon.nickname}: ${PHYSICAL_ATTR_LABELS_IT[targetAttr]} ${currentValue} → ${nextValue} (permanente, supera i limiti di specie/Rango).`,
+      messageIt: `Usata ${item.nameIt} su ${pokemon.nickname}: ${attrLabel} ${currentValue} → ${nextValue} (permanente, supera i limiti di specie/Rango)${replaceNote}.`,
     };
   }
 
@@ -631,7 +766,7 @@ export function applyItemToPokemon(
     inBattle?: boolean;
     consumeFromBag?: boolean;
     allowMasterOverride?: boolean;
-    targetAttribute?: PhysicalAttributeKey;
+    targetAttribute?: PhysicalAttributeKey | SocialAttributeKey;
     hpHealedThisRound?: number;
   } = {},
 ): UseItemResult {

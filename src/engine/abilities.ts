@@ -524,6 +524,12 @@ const DETECTABLE_ENTRY_ABILITIES = new Set([
   'sosia',
 ]);
 
+const TIMERLESS_WEATHER_ENTRY_ABILITIES = new Set([
+  'siccita',
+  'piovischio',
+  'sabbiafiume',
+]);
+
 /**
  * Detects Entry Abilities (Weather, Terrain, Prepotenza, Download, Spada Indomita,
  * Scudo Saldo, Pressione, Indagine, Traccia, Sosia, Ritmo d'Oricalco, Motore Adronico).
@@ -556,16 +562,30 @@ export function detectEntryAbilityPrompt(
     if (!overwriteCheck.allowed) {
       return null;
     }
+    const weatherLabel = WEATHER_LABELS_IT[basePrompt.weather];
+    const effectKind =
+      norm === 'ritmo-doricalco' ? 'orichalcum-pulse' : 'weather';
+    if (TIMERLESS_WEATHER_ENTRY_ABILITIES.has(norm)) {
+      return {
+        id,
+        combatantRefId: input.combatantRefId,
+        pokemonId: input.pokemonId,
+        pokemonName: input.pokemonName,
+        side: input.side,
+        abilityId: norm,
+        abilityNameIt: basePrompt.nameIt,
+        effectKind,
+        weather: basePrompt.weather,
+        summaryIt: `${input.pokemonName} (${basePrompt.nameIt}): attiva ${weatherLabel} (termina quando il Pokémon lascia il campo).`,
+      };
+    }
     const bonusRounds = getWeatherRockBonusRounds(
       input.heldItemId,
       basePrompt.weather,
     );
     const weatherRounds = ENTRY_ABILITY_BASE_ROUNDS + bonusRounds;
-    const weatherLabel = WEATHER_LABELS_IT[basePrompt.weather];
     const rockNote =
       bonusRounds > 0 ? ` (+${bonusRounds} da Roccia Meteo)` : '';
-    const effectKind =
-      norm === 'ritmo-doricalco' ? 'orichalcum-pulse' : 'weather';
     return {
       id,
       combatantRefId: input.combatantRefId,
@@ -997,7 +1017,9 @@ export interface StatChangeWithAbilitiesResult {
 /**
  * Resolves a stat modifier delta through defensive/reactive abilities:
  * - Inversione (contrary): flips delta (+ <-> -).
- * - Corpochiaro (clear-body), Fumo Bianco (fumo-bianco / fumochiaro),
+ * - Disinvoltura (simple): adds +1 to positive deltas and -1 to negative deltas.
+ * - Corpochiaro (clear-body): blocks all opponent stat changes (both increases and drops).
+ * - Fumo Bianco (fumo-bianco / fumochiaro),
  *   Metalprotezione (metalprotezione, NOT ignored by Mold Breaker): block opponent reductions.
  * - Ipertaglio (ipertaglio): blocks opponent Strength reductions.
  * - Pettinfuori (pettinfuori): blocks opponent Defense reductions.
@@ -1028,6 +1050,25 @@ export function resolveStatChangeWithAbilities(
     };
   }
 
+  if (effectiveTargetAb === 'disinvoltura') {
+    const amplifiedDelta = delta > 0 ? delta + 1 : delta - 1;
+    return {
+      effectiveDelta: amplifiedDelta,
+      blocked: false,
+      inverted: false,
+      reasonIt: `Disinvoltura amplifica la modifica statistica (${delta > 0 ? '+1' : '-1'} extra).`,
+    };
+  }
+
+  if (!isSelfInflicted && effectiveTargetAb === 'corpochiaro') {
+    return {
+      effectiveDelta: 0,
+      blocked: true,
+      inverted: false,
+      reasonIt: 'Modifica statistica avversaria bloccata da Corpochiaro.',
+    };
+  }
+
   if (!isSelfInflicted && delta < 0) {
     if (effectiveTargetAb === 'blindospecchio') {
       return {
@@ -1040,7 +1081,6 @@ export function resolveStatChangeWithAbilities(
     }
 
     if (
-      effectiveTargetAb === 'corpochiaro' ||
       effectiveTargetAb === 'fumo-bianco' ||
       effectiveTargetAb === 'metalprotezione'
     ) {
@@ -1051,9 +1091,7 @@ export function resolveStatChangeWithAbilities(
         reasonIt: `Riduzione bloccata da ${
           effectiveTargetAb === 'metalprotezione'
             ? 'Metalprotezione'
-            : effectiveTargetAb === 'corpochiaro'
-              ? 'Corpochiaro'
-              : 'Fumochiaro'
+            : 'Fumochiaro'
         }.`,
       };
     }
