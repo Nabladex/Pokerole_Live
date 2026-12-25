@@ -398,6 +398,7 @@ export function MasterControlsTab({ ctx }: { ctx: MasterUiCtx }) {
                   activeBattlefield.defenderHazards,
                   data.typeChart,
                   activeDefenseMode,
+                  { terrain: activeBattlefield.terrain },
                 );
                 const defBerry = applyHeldBerryCheck(
                   res.updatedPokemon,

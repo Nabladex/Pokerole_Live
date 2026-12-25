@@ -100,7 +100,7 @@ export function getTerrainEffectiveMovePower(
 
 /**
  * Corebook v3.0 ITA [p. 475, 486]:
- * - Campo Nebbioso: i Pokémon a terra sono immuni a tutti i problemi di stato.
+ * - Campo Nebbioso: tutti i Pokémon sono immuni a tutti i problemi di stato (anche in volo / Levitazione).
  * - Campo Elettrico: i Pokémon a terra sono immuni al Sonno.
  */
 export function checkTerrainStatusImmunity(
@@ -119,14 +119,14 @@ export function checkTerrainStatusImmunity(
   if (!terrain || terrain === 'none' || options?.masterOverride) {
     return { blocked: false };
   }
-  if (!isPokemonGrounded(pokemon, species, options)) {
-    return { blocked: false };
-  }
   if (terrain === 'misty') {
     return {
       blocked: true,
-      blockedReason: `Campo Nebbioso: ${pokemon.nickname} è a terra ed è immune ai problemi di stato (usa Override Master per aggirare).`,
+      blockedReason: `Campo Nebbioso: ${pokemon.nickname} è immune ai problemi di stato (usa Override Master per aggirare).`,
     };
+  }
+  if (!isPokemonGrounded(pokemon, species, options)) {
+    return { blocked: false };
   }
   if (terrain === 'electric' && statusId === 'sleep') {
     return {
@@ -146,7 +146,7 @@ export interface TerrainActivationResult {
 /**
  * Corebook v3.0 ITA [p. 475, 486]:
  * All'attivazione del Campo:
- * - Campo Nebbioso: cura tutti gli stati attivi sui Pokémon a terra.
+ * - Campo Nebbioso: cura tutti gli stati attivi su tutti i Pokémon (anche in volo / Levitazione).
  * - Campo Elettrico: cura Sonno sui Pokémon a terra.
  */
 export function applyTerrainActivationEffects(
@@ -155,10 +155,7 @@ export function applyTerrainActivationEffects(
   species: Pick<PokemonSpecies, 'types'>,
   options?: { activeTransform?: ActiveTransformation },
 ): TerrainActivationResult {
-  if (
-    pokemon.statuses.length === 0 ||
-    !isPokemonGrounded(pokemon, species, options)
-  ) {
+  if (pokemon.statuses.length === 0) {
     return {
       updatedPokemon: pokemon,
       curedStatuses: [],
@@ -175,6 +172,14 @@ export function applyTerrainActivationEffects(
       },
       curedStatuses,
       summaryIt: `Campo Nebbioso: ${pokemon.nickname} guarisce da tutti i problemi di stato!`,
+    };
+  }
+
+  if (!isPokemonGrounded(pokemon, species, options)) {
+    return {
+      updatedPokemon: pokemon,
+      curedStatuses: [],
+      summaryIt: null,
     };
   }
 
@@ -206,20 +211,19 @@ export function applyTerrainActivationEffects(
 
 /**
  * Corebook v3.0 ITA [p. 523]:
- * Campo Psichico: blocca le Mosse di Reazione e Reazione Ritardata sui Pokémon a terra,
+ * Campo Psichico: impedisce ai Pokémon a terra di usare Mosse di Reazione e Reazione Ritardata,
  * salvo Override Master.
  */
-export function checkPsychicTerrainReactionBlock(
+export function checkPsychicTerrainMoveBlock(
   terrain: TerrainId | undefined,
-  defender: Pick<
+  actor: Pick<
     PokemonInstance,
     'nickname' | 'abilityId' | 'volatileAbilityId' | 'heldItem' | 'itemKnockedOff' | 'itemConsumedInBattle'
   >,
-  defenderSpecies: Pick<PokemonSpecies, 'types'>,
-  incomingMove: Pick<MoveData, 'reaction' | 'lateReaction'>,
+  actorSpecies: Pick<PokemonSpecies, 'types'>,
+  move?: Pick<MoveData, 'reaction' | 'lateReaction'>,
   options?: {
-    clashMove?: Pick<MoveData, 'reaction' | 'lateReaction'>;
-    defenderTransform?: ActiveTransformation;
+    activeTransform?: ActiveTransformation;
     isReactionMove?: boolean;
     isDelayedReactionMove?: boolean;
     masterOverride?: boolean;
@@ -229,27 +233,60 @@ export function checkPsychicTerrainReactionBlock(
     return { blocked: false };
   }
   if (
-    !isPokemonGrounded(defender, defenderSpecies, {
-      activeTransform: options?.defenderTransform,
+    !isPokemonGrounded(actor, actorSpecies, {
+      activeTransform: options?.activeTransform,
     })
   ) {
     return { blocked: false };
   }
 
   const isReactionOrDelayed =
-    (incomingMove.reaction ?? 0) > 0 ||
-    (incomingMove.lateReaction ?? 0) > 0 ||
-    (options?.clashMove?.reaction ?? 0) > 0 ||
-    (options?.clashMove?.lateReaction ?? 0) > 0 ||
+    (move?.reaction ?? 0) > 0 ||
+    (move?.lateReaction ?? 0) > 0 ||
     Boolean(options?.isReactionMove) ||
     Boolean(options?.isDelayedReactionMove);
 
   if (isReactionOrDelayed) {
     return {
       blocked: true,
-      blockedReason: `Campo Psichico: blocca le Mosse di Reazione e Reazione Ritardata su ${defender.nickname} (a terra; usa Override Master per aggirare).`,
+      blockedReason: `Campo Psichico: ${actor.nickname} è a terra e non può usare Mosse di Reazione o Reazione Ritardata (usa Override Master per aggirare).`,
     };
   }
 
   return { blocked: false };
+}
+
+/**
+ * Corebook v3.0 ITA [p. 523]:
+ * Campo Psichico: blocca l'uso di Mosse di Reazione e Reazione Ritardata da parte del difensore a terra
+ * (es. Scontro con una Mossa di Reazione), senza impedire la Schivata standard contro mosse in arrivo.
+ */
+export function checkPsychicTerrainReactionBlock(
+  terrain: TerrainId | undefined,
+  defender: Pick<
+    PokemonInstance,
+    'nickname' | 'abilityId' | 'volatileAbilityId' | 'heldItem' | 'itemKnockedOff' | 'itemConsumedInBattle'
+  >,
+  defenderSpecies: Pick<PokemonSpecies, 'types'>,
+  _incomingMove?: Pick<MoveData, 'reaction' | 'lateReaction'>,
+  options?: {
+    clashMove?: Pick<MoveData, 'reaction' | 'lateReaction'>;
+    defenderTransform?: ActiveTransformation;
+    isReactionMove?: boolean;
+    isDelayedReactionMove?: boolean;
+    masterOverride?: boolean;
+  },
+): { blocked: boolean; blockedReason?: string } {
+  return checkPsychicTerrainMoveBlock(
+    terrain,
+    defender,
+    defenderSpecies,
+    options?.clashMove,
+    {
+      activeTransform: options?.defenderTransform,
+      isReactionMove: options?.isReactionMove,
+      isDelayedReactionMove: options?.isDelayedReactionMove,
+      masterOverride: options?.masterOverride,
+    },
+  );
 }

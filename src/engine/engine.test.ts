@@ -100,6 +100,7 @@ import * as maneuversModule from './maneuvers';
 import {
   WEATHER_LABELS_IT,
   applyTerrainActivationEffects,
+  checkPsychicTerrainMoveBlock,
   getEnvChallengeSkillBonus,
   isPokemonGrounded,
   STATUS_LABELS_IT,
@@ -12548,7 +12549,7 @@ describe('Corebook v3.0 — Weather, Terrain, Environment & Status Modules', () 
     );
     expect(dragonPoolMisty.movePower).toBe(0);
 
-    // Misty Terrain: cures statuses on activation for grounded, not airborne
+    // Misty Terrain [p. 486]: cures statuses on activation for ALL Pokémon (grounded and airborne)
     const burnedGrounded = makeMon({
       statuses: [{ id: 'burn1', roundsElapsed: 0, treatmentSuccesses: 0 }],
     });
@@ -12568,25 +12569,53 @@ describe('Corebook v3.0 — Weather, Terrain, Environment & Status Modules', () 
       burnedFlying,
       flyingSp,
     );
-    expect(mistyAirborne.updatedPokemon.statuses).toHaveLength(1);
+    expect(mistyAirborne.updatedPokemon.statuses).toHaveLength(0);
+    expect(mistyAirborne.curedStatuses).toEqual(['burn1']);
 
-    // Misty Terrain: blocks new statuses on grounded (override bypasses), allows on airborne
-    expect(
-      inflictStatus(groundedMon, normalSp, 'paralysis', { terrain: 'misty' })
-        .applied,
-    ).toBe(false);
+    const burnedLevitate = makeMon({
+      abilityId: 'levitate',
+      statuses: [{ id: 'poison', roundsElapsed: 0, treatmentSuccesses: 0 }],
+    });
+    const mistyLevitate = applyTerrainActivationEffects(
+      'misty',
+      burnedLevitate,
+      normalSp,
+    );
+    expect(mistyLevitate.updatedPokemon.statuses).toHaveLength(0);
+    expect(mistyLevitate.curedStatuses).toEqual(['poison']);
+
+    // Misty Terrain [p. 486]: blocks new statuses on BOTH grounded and airborne (override bypasses)
+    const mistyGroundedStatus = inflictStatus(groundedMon, normalSp, 'paralysis', {
+      terrain: 'misty',
+    });
+    expect(mistyGroundedStatus.applied).toBe(false);
+    expect(mistyGroundedStatus.blockedReason).toContain('Campo Nebbioso');
+    expect(mistyGroundedStatus.blockedReason).not.toContain('a terra');
+
     expect(
       inflictStatus(groundedMon, normalSp, 'paralysis', {
         terrain: 'misty',
         masterOverride: true,
       }).applied,
     ).toBe(true);
+
+    const mistyAirborneStatus = inflictStatus(levitateMon, normalSp, 'paralysis', {
+      terrain: 'misty',
+    });
+    expect(mistyAirborneStatus.applied).toBe(false);
+    expect(mistyAirborneStatus.blockedReason).toContain('Campo Nebbioso');
+    expect(mistyAirborneStatus.blockedReason).not.toContain('a terra');
     expect(
-      inflictStatus(levitateMon, normalSp, 'paralysis', { terrain: 'misty' })
-        .applied,
+      inflictStatus(flyingMon, flyingSp, 'burn1', { terrain: 'misty' }).applied,
+    ).toBe(false);
+    expect(
+      inflictStatus(flyingMon, flyingSp, 'burn1', {
+        terrain: 'misty',
+        masterOverride: true,
+      }).applied,
     ).toBe(true);
 
-    // Electric Terrain: cures Sleep on activation & blocks Sleep on grounded, allows on airborne
+    // Electric Terrain [p. 475]: cures Sleep on activation & blocks Sleep on grounded ONLY, allows on airborne
     const sleepingGrounded = makeMon({
       statuses: [{ id: 'sleep', roundsElapsed: 0, treatmentSuccesses: 0 }],
     });
@@ -12598,6 +12627,16 @@ describe('Corebook v3.0 — Weather, Terrain, Environment & Status Modules', () 
     expect(electricCure.updatedPokemon.statuses).toHaveLength(0);
     expect(electricCure.curedStatuses).toEqual(['sleep']);
 
+    const sleepingFlying = makeMon({
+      statuses: [{ id: 'sleep', roundsElapsed: 0, treatmentSuccesses: 0 }],
+    });
+    const electricFlyingNoCure = applyTerrainActivationEffects(
+      'electric',
+      sleepingFlying,
+      flyingSp,
+    );
+    expect(electricFlyingNoCure.updatedPokemon.statuses).toHaveLength(1);
+
     expect(
       inflictStatus(groundedMon, normalSp, 'sleep', { terrain: 'electric' })
         .applied,
@@ -12607,7 +12646,8 @@ describe('Corebook v3.0 — Weather, Terrain, Environment & Status Modules', () 
         .applied,
     ).toBe(true);
 
-    // Psychic Terrain: blocks Reaction & Delayed Reaction moves on grounded in resolveReaction
+    // Psychic Terrain [p. 523]: grounded defenders CAN Evade incoming Reaction moves;
+    // grounded actors CANNOT use Reaction or Late-Reaction moves unless masterOverride is true
     const quickAttack = makeMove({
       id: 'attacco-rapido',
       category: 'Physical',
@@ -12618,8 +12658,13 @@ describe('Corebook v3.0 — Weather, Terrain, Environment & Status Modules', () 
       category: 'Physical',
       lateReaction: 1,
     });
+    const tackleMove = makeMove({
+      id: 'azione',
+      category: 'Physical',
+    });
 
-    const psychicBlocked = resolveReaction(
+    // Grounded defender Evading an incoming Reaction move is ALLOWED
+    const psychicEvasionAllowed = resolveReaction(
       'evasion',
       groundedMon,
       normalSp,
@@ -12631,52 +12676,105 @@ describe('Corebook v3.0 — Weather, Terrain, Environment & Status Modules', () 
       { terrain: 'psychic' },
       mkRng([6, 6, 6]),
     );
-    expect(psychicBlocked.allowed).toBe(false);
-    expect(psychicBlocked.blockedReason).toContain('Campo Psichico');
+    expect(psychicEvasionAllowed.allowed).toBe(true);
 
+    // Grounded defender Clashing with a Reaction move is BLOCKED
+    const psychicClashReactionBlocked = resolveReaction(
+      'clash',
+      groundedMon,
+      normalSp,
+      normalSp,
+      2,
+      tackleMove,
+      'videogame',
+      typeChart,
+      { terrain: 'psychic', clashMove: quickAttack },
+      mkRng([6, 6, 6]),
+    );
+    expect(psychicClashReactionBlocked.allowed).toBe(false);
+    expect(psychicClashReactionBlocked.blockedReason).toContain('Campo Psichico');
+
+    // Grounded defender Clashing with a Late-Reaction move is BLOCKED
     const psychicDelayedBlocked = resolveReaction(
       'clash',
       groundedMon,
       normalSp,
       normalSp,
       2,
-      delayedMove,
+      tackleMove,
       'videogame',
       typeChart,
-      { terrain: 'psychic' },
+      { terrain: 'psychic', clashMove: delayedMove },
       mkRng([6, 6, 6]),
     );
     expect(psychicDelayedBlocked.allowed).toBe(false);
+    expect(psychicDelayedBlocked.blockedReason).toContain('Campo Psichico');
 
     // Master override bypasses Psychic Terrain block
     const psychicOverridden = resolveReaction(
-      'evasion',
+      'clash',
       groundedMon,
       normalSp,
       normalSp,
       2,
-      quickAttack,
+      tackleMove,
       'videogame',
       typeChart,
-      { terrain: 'psychic', masterOverride: true },
+      { terrain: 'psychic', clashMove: quickAttack, masterOverride: true },
       mkRng([6, 6, 6]),
     );
     expect(psychicOverridden.allowed).toBe(true);
 
     // Airborne Pokémon (Flying / Levitate / Palloncino) exempt from Psychic Terrain block
     const psychicFlyingAllowed = resolveReaction(
-      'evasion',
+      'clash',
       flyingMon,
       flyingSp,
       normalSp,
       2,
-      quickAttack,
+      tackleMove,
       'videogame',
       typeChart,
-      { terrain: 'psychic' },
+      { terrain: 'psychic', clashMove: quickAttack },
       mkRng([6, 6, 6]),
     );
     expect(psychicFlyingAllowed.allowed).toBe(true);
+
+    // Actor-level helper checkPsychicTerrainMoveBlock
+    const actorBlockedReaction = checkPsychicTerrainMoveBlock(
+      'psychic',
+      groundedMon,
+      normalSp,
+      quickAttack,
+    );
+    expect(actorBlockedReaction.blocked).toBe(true);
+    expect(actorBlockedReaction.blockedReason).toContain('Campo Psichico');
+
+    const actorBlockedLate = checkPsychicTerrainMoveBlock(
+      'psychic',
+      groundedMon,
+      normalSp,
+      delayedMove,
+    );
+    expect(actorBlockedLate.blocked).toBe(true);
+
+    expect(
+      checkPsychicTerrainMoveBlock('psychic', groundedMon, normalSp, tackleMove)
+        .blocked,
+    ).toBe(false);
+    expect(
+      checkPsychicTerrainMoveBlock('psychic', groundedMon, normalSp, quickAttack, {
+        masterOverride: true,
+      }).blocked,
+    ).toBe(false);
+    expect(
+      checkPsychicTerrainMoveBlock('psychic', flyingMon, flyingSp, quickAttack)
+        .blocked,
+    ).toBe(false);
+    expect(
+      checkPsychicTerrainMoveBlock('psychic', levitateMon, normalSp, delayedMove)
+        .blocked,
+    ).toBe(false);
   });
 
   it('Environmental Challenges [p. 95]: all five challenges match Corebook rules', () => {
@@ -12829,6 +12927,51 @@ describe('Corebook v3.0 — Weather, Terrain, Environment & Status Modules', () 
     expect(balancePass.triggered).toBe(false);
     expect(balancePass.damageToApply).toBe(0);
 
+    // Flying-type Pokémon skip the elevated-platforms balance check automatically
+    expect(ENV_CHALLENGE_CONFIGS['elevated-platforms'].effectIt).toContain(
+      'non Volante',
+    );
+    const flyingExempt = rollEnvChallengeEndOfRound(
+      def,
+      flyingSp,
+      'elevated-platforms',
+      mkRng([1, 1, 1, 1, 1]),
+    );
+    expect(flyingExempt.triggered).toBe(false);
+    expect(flyingExempt.damageToApply).toBe(0);
+    expect(flyingExempt.summaryIt).toBeNull();
+
+    // Terastallize into Flying exempts a non-Flying Pokémon; Terastallize into non-Flying removes exemption
+    const teraFlyingExempt = rollEnvChallengeEndOfRound(
+      def,
+      normalSp,
+      'elevated-platforms',
+      mkRng([1, 1, 1, 1, 1]),
+      {
+        activeTransform: {
+          kind: 'terastallize',
+          teraType: 'Flying',
+        },
+      },
+    );
+    expect(teraFlyingExempt.triggered).toBe(false);
+    expect(teraFlyingExempt.damageToApply).toBe(0);
+
+    const teraNonFlyingChecks = rollEnvChallengeEndOfRound(
+      def,
+      flyingSp,
+      'elevated-platforms',
+      mkRng([1, 1, 1, 1, 1]),
+      {
+        activeTransform: {
+          kind: 'terastallize',
+          teraType: 'Fire',
+        },
+      },
+    );
+    expect(teraNonFlyingChecks.triggered).toBe(true);
+    expect(teraNonFlyingChecks.damageToApply).toBe(2);
+
     // 5. sprinklers: no Water/Electric/Fire dice mods, treats all Pokémon on field as Water type
     const electricMove = makeMove({ id: 'tuonoshock', type: 'Electric', power: 2 });
     const sprinklersPool = calculateDamagePool(
@@ -12864,6 +13007,272 @@ describe('Corebook v3.0 — Weather, Terrain, Environment & Status Modules', () 
     // Attacker is treated as Water -> gains Water STAB (+1), Defender treated as Water -> resists Water (-1)
     expect(sprinklersWaterStab.stab).toBe(1);
     expect(sprinklersWaterStab.typeEffectiveness.modifier).toBe(-1);
+  });
+
+  it('Misty Terrain + Toxic Spikes [p. 486] & Sound moves bypassing Cover and Screens [p. 86]', () => {
+    const switcher = makeMon({ nickname: 'Eevee', currentHp: 10 });
+
+    // Toxic Spikes under Misty Terrain blocks Poison and Badly Poisoned and logs blockedReason
+    const mistyPoisonBlocked = resolveEntryHazardsOnSwitch(
+      switcher,
+      normalSp,
+      ['toxic-spikes'],
+      typeChart,
+      'videogame',
+      { rng: mkRng([2]), terrain: 'misty' },
+    );
+    expect(mistyPoisonBlocked.updatedPokemon.statuses).toHaveLength(0);
+    expect(
+      mistyPoisonBlocked.events.some((e) => e.includes('Campo Nebbioso')),
+    ).toBe(true);
+
+    const mistyBadlyBlocked = resolveEntryHazardsOnSwitch(
+      switcher,
+      normalSp,
+      ['toxic-spikes'],
+      typeChart,
+      'videogame',
+      { rng: mkRng([6]), terrain: 'misty' },
+    );
+    expect(mistyBadlyBlocked.updatedPokemon.statuses).toHaveLength(0);
+    expect(
+      mistyBadlyBlocked.events.some((e) => e.includes('Campo Nebbioso')),
+    ).toBe(true);
+
+    // Master override allows Toxic Spikes to inflict status under Misty Terrain
+    const mistyOverrideApplied = resolveEntryHazardsOnSwitch(
+      switcher,
+      normalSp,
+      ['toxic-spikes'],
+      typeChart,
+      'videogame',
+      { rng: mkRng([6]), terrain: 'misty', masterOverride: true },
+    );
+    expect(mistyOverrideApplied.updatedPokemon.statuses[0]?.id).toBe(
+      'badlyPoisoned',
+    );
+
+    // Sound moves [p. 86]: bypass Full Cover, Cover defense bonus, Cover formula label, and Screens
+    const atk = makeMon({ nickname: 'Exploud' });
+    const def = makeMon({ nickname: 'Eevee' });
+    const specialSoundMove = makeMove({
+      id: 'granvoce',
+      type: 'Normal',
+      category: 'Special',
+      power: 3,
+      isSound: true,
+    });
+    const physicalSoundMove = makeMove({
+      id: 'mossa-suono-fisica',
+      type: 'Normal',
+      category: 'Physical',
+      power: 3,
+      isSound: true,
+    });
+    const normalSpecialMove = makeMove({
+      id: 'attacco-normale',
+      type: 'Normal',
+      category: 'Special',
+      power: 3,
+    });
+
+    // Non-sound move blocked by Full Cover; Sound move bypasses Full Cover
+    const nonSoundFullCover = calculateDamagePool(
+      {
+        attacker: atk,
+        attackerSpecies: normalSp,
+        defender: def,
+        defenderSpecies: normalSp,
+        move: normalSpecialMove,
+        defenseMode: 'videogame',
+        defenderCover: 'full',
+      },
+      typeChart,
+    );
+    expect(nonSoundFullCover.immune).toBe(true);
+
+    const soundFullCover = calculateDamagePool(
+      {
+        attacker: atk,
+        attackerSpecies: normalSp,
+        defender: def,
+        defenderSpecies: normalSp,
+        move: specialSoundMove,
+        defenseMode: 'videogame',
+        defenderCover: 'full',
+      },
+      typeChart,
+    );
+    expect(soundFullCover.immune).toBe(false);
+    expect(soundFullCover.finalDicePool).toBeGreaterThan(0);
+
+    // Sound move ignores Cover defense bonus and omits Riparo label
+    const soundNoCover = calculateDamagePool(
+      {
+        attacker: atk,
+        attackerSpecies: normalSp,
+        defender: def,
+        defenderSpecies: normalSp,
+        move: specialSoundMove,
+        defenseMode: 'videogame',
+        defenderCover: 'none',
+      },
+      typeChart,
+    );
+    const soundThreeQuarterCover = calculateDamagePool(
+      {
+        attacker: atk,
+        attackerSpecies: normalSp,
+        defender: def,
+        defenderSpecies: normalSp,
+        move: specialSoundMove,
+        defenseMode: 'videogame',
+        defenderCover: 'threeQuarters',
+      },
+      typeChart,
+    );
+    const nonSoundThreeQuarterCover = calculateDamagePool(
+      {
+        attacker: atk,
+        attackerSpecies: normalSp,
+        defender: def,
+        defenderSpecies: normalSp,
+        move: normalSpecialMove,
+        defenseMode: 'videogame',
+        defenderCover: 'threeQuarters',
+      },
+      typeChart,
+    );
+    expect(nonSoundThreeQuarterCover.targetDefenseValue).toBeGreaterThan(
+      soundNoCover.targetDefenseValue,
+    );
+    expect(nonSoundThreeQuarterCover.formulaText).toContain('Riparo');
+    expect(soundThreeQuarterCover.targetDefenseValue).toBe(
+      soundNoCover.targetDefenseValue,
+    );
+    expect(soundThreeQuarterCover.finalDicePool).toBe(soundNoCover.finalDicePool);
+    expect(soundThreeQuarterCover.formulaText).not.toContain('Riparo');
+
+    // Soundproof still blocks Sound moves even behind Full Cover
+    const soundproofDef = makeMon({
+      nickname: 'Voltorb',
+      abilityId: 'soundproof',
+    });
+    const soundVsSoundproof = calculateDamagePool(
+      {
+        attacker: atk,
+        attackerSpecies: normalSp,
+        defender: soundproofDef,
+        defenderSpecies: normalSp,
+        move: specialSoundMove,
+        defenseMode: 'videogame',
+        defenderCover: 'full',
+      },
+      typeChart,
+    );
+    expect(soundVsSoundproof.immune).toBe(true);
+
+    // Sound moves bypass Light Screen, Reflect, and Aurora Veil
+    const dmgNoScreen = rollDamage(
+      {
+        attacker: atk,
+        attackerSpecies: normalSp,
+        defender: def,
+        defenderSpecies: normalSp,
+        move: specialSoundMove,
+        defenseMode: 'videogame',
+        defenderScreens: [],
+      },
+      typeChart,
+      mkRng([6, 6, 6, 6, 6]),
+    );
+    const dmgSoundLightScreen = rollDamage(
+      {
+        attacker: atk,
+        attackerSpecies: normalSp,
+        defender: def,
+        defenderSpecies: normalSp,
+        move: specialSoundMove,
+        defenseMode: 'videogame',
+        defenderScreens: ['light-screen'],
+      },
+      typeChart,
+      mkRng([6, 6, 6, 6, 6]),
+    );
+    const dmgSoundAuroraVeil = rollDamage(
+      {
+        attacker: atk,
+        attackerSpecies: normalSp,
+        defender: def,
+        defenderSpecies: normalSp,
+        move: specialSoundMove,
+        defenseMode: 'videogame',
+        defenderScreens: ['aurora-veil'],
+      },
+      typeChart,
+      mkRng([6, 6, 6, 6, 6]),
+    );
+    expect(dmgSoundLightScreen.finalDamage).toBe(dmgNoScreen.finalDamage);
+    expect(dmgSoundAuroraVeil.finalDamage).toBe(dmgNoScreen.finalDamage);
+
+    const dmgPhysSoundNoScreen = rollDamage(
+      {
+        attacker: atk,
+        attackerSpecies: normalSp,
+        defender: def,
+        defenderSpecies: normalSp,
+        move: physicalSoundMove,
+        defenseMode: 'videogame',
+        defenderScreens: [],
+      },
+      typeChart,
+      mkRng([6, 6, 6, 6, 6]),
+    );
+    const dmgPhysSoundReflect = rollDamage(
+      {
+        attacker: atk,
+        attackerSpecies: normalSp,
+        defender: def,
+        defenderSpecies: normalSp,
+        move: physicalSoundMove,
+        defenseMode: 'videogame',
+        defenderScreens: ['reflect'],
+      },
+      typeChart,
+      mkRng([6, 6, 6, 6, 6]),
+    );
+    expect(dmgPhysSoundReflect.finalDamage).toBe(dmgPhysSoundNoScreen.finalDamage);
+
+    // Control: non-sound Special move is still reduced by 1 by Light Screen
+    const dmgNonSoundNoScreen = rollDamage(
+      {
+        attacker: atk,
+        attackerSpecies: normalSp,
+        defender: def,
+        defenderSpecies: normalSp,
+        move: normalSpecialMove,
+        defenseMode: 'videogame',
+        defenderScreens: [],
+      },
+      typeChart,
+      mkRng([6, 6, 6, 6, 6]),
+    );
+    const dmgNonSoundLightScreen = rollDamage(
+      {
+        attacker: atk,
+        attackerSpecies: normalSp,
+        defender: def,
+        defenderSpecies: normalSp,
+        move: normalSpecialMove,
+        defenseMode: 'videogame',
+        defenderScreens: ['light-screen'],
+      },
+      typeChart,
+      mkRng([6, 6, 6, 6, 6]),
+    );
+    expect(dmgNonSoundLightScreen.finalDamage).toBe(
+      dmgNonSoundNoScreen.finalDamage - 1,
+    );
   });
 
   it('Statuses [p. 88-89, 91]: confusion self-damage, contact status stacking/escalation, infatuation & disabled, and backward compatibility', () => {

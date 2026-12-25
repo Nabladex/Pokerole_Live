@@ -2,6 +2,7 @@ import { checkStatusImmunityByAbility } from './abilities';
 import { rollChanceDice, rollDicePool } from './dice';
 import { RANK_CONFIGS, getEffectivePhysicalAttribute } from './ranks';
 import type {
+  ActiveTransformation,
   EnvChallengeId,
   PokemonInstance,
   PokemonSpecies,
@@ -52,7 +53,7 @@ export const ENV_CHALLENGE_CONFIGS: Record<EnvChallengeId, EnvChallengeConfig> =
     id: 'elevated-platforms',
     labelIt: 'Piattaforme Elevate',
     effectIt:
-      'Equilibrio precario: a fine round prova Destrezza + Atletica (1 succ.) o subisci 2 Danni Neutrali.',
+      'Equilibrio precario: a fine round i Pokémon non Volante fanno una prova Destrezza + Atletica (1 succ.) o subiscono 2 Danni Neutrali.',
   },
   sprinklers: {
     id: 'sprinklers',
@@ -139,13 +140,27 @@ export function rollEnvChallengeEndOfRound(
   species: PokemonSpecies,
   envChallenge: EnvChallengeId,
   rng: () => number = Math.random,
+  options?: { activeTransform?: ActiveTransformation },
 ): EnvChallengeEndOfRoundResult {
   if (pokemon.currentHp <= 0) {
     return { triggered: false, statusToApply: null, summaryIt: null };
   }
 
-  // Corebook v3.0 ITA [p. 95]: Piattaforme Elevate — prova Destrezza + Atletica a fine round
+  // Corebook v3.0 ITA [p. 95]: Piattaforme Elevate — prova Destrezza + Atletica a fine round (solo Pokémon non Volante)
   if (envChallenge === 'elevated-platforms') {
+    const effectiveTypes: readonly PokemonType[] =
+      options?.activeTransform?.kind === 'terastallize' &&
+      options.activeTransform.teraType
+        ? [options.activeTransform.teraType]
+        : species.types;
+    if (effectiveTypes.includes('Flying')) {
+      return {
+        triggered: false,
+        statusToApply: null,
+        damageToApply: 0,
+        summaryIt: null,
+      };
+    }
     const rankCfg = RANK_CONFIGS[pokemon.rank];
     const dex = getEffectivePhysicalAttribute(pokemon, 'dexterity');
     const athletic = pokemon.skills.athletic ?? 0;
