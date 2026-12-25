@@ -923,3 +923,211 @@ export function applyMapPing(
     updatedAt: now,
   };
 }
+
+export type MapFogSceneSlice = Pick<
+  RoomMapScene,
+  'fogEnabled' | 'fogCells' | 'gridCols' | 'gridRows'
+>;
+
+export function isPointCoveredByFog(
+  x: number,
+  y: number,
+  scene: MapFogSceneSlice,
+  fogSet?: ReadonlySet<string>,
+): boolean {
+  if (!scene.fogEnabled || scene.fogCells.length === 0) return false;
+  const { col, row } = snapPercentToGrid(x, y, scene.gridCols, scene.gridRows);
+  const key = cellKey(col, row);
+  return fogSet ? fogSet.has(key) : scene.fogCells.includes(key);
+}
+
+export function isMapTokenVisibleToViewer(
+  token: Pick<MapToken, 'x' | 'y' | 'hiddenFromPlayers'>,
+  scene: MapFogSceneSlice,
+  isMaster: boolean,
+  fogSet?: ReadonlySet<string>,
+): boolean {
+  if (isMaster) return true;
+  if (token.hiddenFromPlayers) return false;
+  return !isPointCoveredByFog(token.x, token.y, scene, fogSet);
+}
+
+export function isMapHotspotVisibleToViewer(
+  hotspot: Pick<MapHotspot, 'x' | 'y' | 'hiddenFromPlayers'>,
+  scene: MapFogSceneSlice,
+  isMaster: boolean,
+  fogSet?: ReadonlySet<string>,
+): boolean {
+  if (isMaster) return true;
+  if (hotspot.hiddenFromPlayers) return false;
+  return !isPointCoveredByFog(hotspot.x, hotspot.y, scene, fogSet);
+}
+
+export function getVisibleMapTokens(
+  scene: RoomMapScene | undefined,
+  isMaster: boolean,
+  fogSet?: ReadonlySet<string>,
+): MapToken[] {
+  if (!scene) return [];
+  const effectiveFogSet =
+    fogSet ?? (scene.fogEnabled ? new Set(scene.fogCells) : undefined);
+  return scene.tokens.filter((t) =>
+    isMapTokenVisibleToViewer(t, scene, isMaster, effectiveFogSet),
+  );
+}
+
+export function getVisibleMapHotspots(
+  scene: RoomMapScene | undefined,
+  isMaster: boolean,
+  fogSet?: ReadonlySet<string>,
+): MapHotspot[] {
+  if (!scene) return [];
+  const effectiveFogSet =
+    fogSet ?? (scene.fogEnabled ? new Set(scene.fogCells) : undefined);
+  return scene.hotspots.filter((h) =>
+    isMapHotspotVisibleToViewer(h, scene, isMaster, effectiveFogSet),
+  );
+}
+
+export function getVisibleSortedInitiativeTokens(
+  scene: RoomMapScene | undefined,
+  isMaster: boolean,
+  fogSet?: ReadonlySet<string>,
+): MapToken[] {
+  if (!scene) return [];
+  const effectiveFogSet =
+    fogSet ?? (scene.fogEnabled ? new Set(scene.fogCells) : undefined);
+  return getSortedInitiativeTokens(scene).filter((t) =>
+    isMapTokenVisibleToViewer(t, scene, isMaster, effectiveFogSet),
+  );
+}
+
+export interface ActiveTurnDisplay {
+  visible: boolean;
+  label: string;
+  isMasked: boolean;
+}
+
+export function resolveActiveTurnDisplay(
+  activeTurnToken: MapToken | null,
+  scene: MapFogSceneSlice,
+  isMaster: boolean,
+  resolvedName?: string,
+  fogSet?: ReadonlySet<string>,
+): ActiveTurnDisplay {
+  if (!activeTurnToken) {
+    return { visible: false, label: '—', isMasked: false };
+  }
+  if (isMapTokenVisibleToViewer(activeTurnToken, scene, isMaster, fogSet)) {
+    return {
+      visible: true,
+      label: resolvedName ?? activeTurnToken.name,
+      isMasked: false,
+    };
+  }
+  return {
+    visible: false,
+    label: '??? (Nascosto)',
+    isMasked: true,
+  };
+}
+
+export function shouldMaskMapTokenDetails(
+  token: Pick<MapToken, 'affiliation'>,
+  isMaster: boolean,
+  hideEnemyDetails: boolean,
+): boolean {
+  if (isMaster || !hideEnemyDetails) return false;
+  return token.affiliation !== 'ally';
+}
+
+export type GuardedPlayerTokenMutationResult =
+  | { ok: true; nextState: RoomMapState }
+  | { ok: false; reason: string };
+
+export function validateAndApplyPlayerTokenMutation(
+  prev: RoomMapState,
+  candidate: RoomMapState,
+  mapId: string,
+  tokenId: string,
+  playerId: string,
+): GuardedPlayerTokenMutationResult {
+  if (!playerId) {
+    return { ok: false, reason: 'Identificativo giocatore mancante.' };
+  }
+  const prevScene = prev.maps.find((m) => m.id === mapId);
+  const candidateScene = candidate.maps.find((m) => m.id === mapId);
+  if (!prevScene || !candidateScene) {
+    return { ok: false, reason: 'Scena mappa non trovata.' };
+  }
+
+  const existingToken = prevScene.tokens.find((t) => t.id === tokenId) ?? null;
+  const nextToken = candidateScene.tokens.find((t) => t.id === tokenId) ?? null;
+
+  if (existingToken && nextToken) {
+    if (existingToken.ownerPlayerId !== playerId) {
+      return { ok: false, reason: 'Puoi modificare solo i tuoi token sulla mappa.' };
+    }
+    if (nextToken.ownerPlayerId !== playerId) {
+      return { ok: false, reason: 'Non puoi cambiare il proprietario del token.' };
+    }
+    if (Boolean(nextToken.hiddenFromPlayers) !== Boolean(existingToken.hiddenFromPlayers)) {
+      return {
+        ok: false,
+        reason: 'Solo il Master può modificare la visibilità di un token.',
+      };
+    }
+  } else if (existingToken && !nextToken) {
+    if (existingToken.ownerPlayerId !== playerId) {
+      return { ok: false, reason: 'Puoi rimuovere solo i tuoi token sulla mappa.' };
+    }
+  } else if (!existingToken && nextToken) {
+    if (nextToken.ownerPlayerId !== playerId) {
+      return { ok: false, reason: 'Puoi aggiungere solo i tuoi token sulla mappa.' };
+    }
+    if (nextToken.hiddenFromPlayers) {
+      return {
+        ok: false,
+        reason: 'Solo il Master può creare token nascosti ai giocatori.',
+      };
+    }
+  } else {
+    return { ok: true, nextState: prev };
+  }
+
+  const updatedTokens = existingToken
+    ? nextToken
+      ? prevScene.tokens.map((t) => (t.id === tokenId ? nextToken : t))
+      : prevScene.tokens.filter((t) => t.id !== tokenId)
+    : [...prevScene.tokens, nextToken!];
+
+  const nextMaps = prev.maps.map((scene) =>
+    scene.id === mapId
+      ? {
+          ...scene,
+          tokens: updatedTokens,
+          updatedAt: candidateScene.updatedAt || candidate.updatedAt || scene.updatedAt,
+        }
+      : scene,
+  );
+
+  return {
+    ok: true,
+    nextState: {
+      ...prev,
+      maps: nextMaps,
+      updatedAt: candidate.updatedAt || prev.updatedAt,
+    },
+  };
+}
+
+export function applyGuardedPlayerPingMutation(
+  prev: RoomMapState,
+  candidate: RoomMapState,
+): RoomMapState {
+  return {
+    ...prev,
+    ping: candidate.ping ?? null,
+    updatedAt: candidate.updatedAt || prev.updatedAt,
+  };
+}

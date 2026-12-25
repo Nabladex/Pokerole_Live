@@ -44,6 +44,7 @@ import type {
 } from '../types';
 import { useGameStore } from './useGameStore';
 import {
+  applyGuardedPlayerPingMutation,
   createClearedBattlefield,
   createEmptyLiveBattle,
   createMasterActionRequest,
@@ -56,8 +57,10 @@ import {
   normalizeMasterRequest,
   normalizePcBox,
   normalizeRoomCode,
+  normalizeRoomMapState,
   normalizeRoomPlayerTrainerSheet,
   parseLiveRoomSnapshotJson,
+  validateAndApplyPlayerTokenMutation,
   type ApplyEntryAbilityOptions,
   type BattleFormationPayload,
   type CaughtPokemonDestination,
@@ -946,6 +949,7 @@ interface RoomStoreState {
   ) => Promise<CampaignJournalState | null>;
   mutateRoomMapState: (
     mutator: (prev: RoomMapState, doc: RoomDocument) => RoomMapState,
+    scope?: RoomMapMutationScope,
   ) => Promise<boolean>;
   setRoomActiveContest: (
     contest: ContestState | null,
@@ -1529,6 +1533,18 @@ async function executeJoinRoom(
       errorMessage: formatFirestoreError(err),
     });
     return false;
+  }
+}
+
+export type RoomMapMutationScope =
+  | { kind: 'master' }
+  | { kind: 'ping' }
+  | { kind: 'player_token'; mapId: string; tokenId: string };
+
+class MapMutationGuardError extends Error {
+  constructor(message: string) {
+    super(message);
+    this.name = 'MapMutationGuardError';
   }
 }
 
@@ -3822,20 +3838,83 @@ export const useRoomStore = create<RoomStoreState>()(
         }
       },
 
-      mutateRoomMapState: async (mutator) => {
+      mutateRoomMapState: async (mutator, scope = { kind: 'master' }) => {
         const state = get();
         if (!state.roomCode) return false;
+
+        if (scope.kind === 'master') {
+          if (!requireMasterRole(state, set)) return false;
+        } else if (scope.kind === 'player_token' && state.role !== 'master') {
+          if (!state.playerId) {
+            set({ errorMessage: OWNERSHIP_ONLY_ERROR });
+            return false;
+          }
+          if (state.roomDoc?.mapState) {
+            const currentMapState = normalizeRoomMapState(state.roomDoc.mapState);
+            const candidate = normalizeRoomMapState(
+              mutator(currentMapState, state.roomDoc),
+            );
+            const preCheck = validateAndApplyPlayerTokenMutation(
+              currentMapState,
+              candidate,
+              scope.mapId,
+              scope.tokenId,
+              state.playerId,
+            );
+            if (!preCheck.ok) {
+              set({ errorMessage: preCheck.reason });
+              return false;
+            }
+          }
+        }
+
+        const flushRes = await flushPendingLocalSync(get, set);
+        if (!flushRes.ok) return false;
+
+        const guardedMutator = (
+          prev: RoomMapState,
+          doc: RoomDocument,
+        ): RoomMapState => {
+          if (state.role === 'master') {
+            return mutator(prev, doc);
+          }
+          if (scope.kind === 'ping') {
+            const candidate = mutator(prev, doc);
+            return applyGuardedPlayerPingMutation(prev, candidate);
+          }
+          if (scope.kind === 'player_token') {
+            const candidate = normalizeRoomMapState(mutator(prev, doc));
+            const res = validateAndApplyPlayerTokenMutation(
+              prev,
+              candidate,
+              scope.mapId,
+              scope.tokenId,
+              state.playerId,
+            );
+            if (!res.ok) {
+              throw new MapMutationGuardError(res.reason);
+            }
+            return res.nextState;
+          }
+          throw new MapMutationGuardError(MASTER_ONLY_ERROR);
+        };
+
         try {
           const res = await mutateRoomMapStateTransaction(
             state.roomCode,
-            mutator,
+            guardedMutator,
           );
           if (res && get().errorMessage) {
             set({ errorMessage: null });
           }
           return res !== null;
         } catch (err) {
-          set({ errorMessage: formatFirestoreError(err) });
+          set({
+            errorMessage:
+              err instanceof MapMutationGuardError
+                ? err.message
+                : formatFirestoreError(err),
+          });
           return false;
         }
       },

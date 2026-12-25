@@ -12,7 +12,13 @@ import {
   Trash2,
   User as UserIcon,
 } from 'lucide-react';
-import { formatCoordLabel, getSortedInitiativeTokens } from '../../services/roomHelpers';
+import {
+  formatCoordLabel,
+  getVisibleMapHotspots,
+  getVisibleSortedInitiativeTokens,
+  isMapTokenVisibleToViewer,
+  shouldMaskMapTokenDetails,
+} from '../../services/roomHelpers';
 import { compressAvatarImageFile } from '../../utils/mapImage';
 import type {
   MapHotspot,
@@ -49,6 +55,7 @@ interface MapSidebarProps {
   resolvedById?: Record<string, ResolvedTokenView>;
   isMaster: boolean;
   isRoomLive: boolean;
+  hideEnemyDetails?: boolean;
   currentPlayerId: string;
   selectedToken: MapToken | null;
   activeTurnTokenId?: string | null;
@@ -98,8 +105,9 @@ export function MapSidebar({
   resolvedById,
   isMaster,
   isRoomLive,
+  hideEnemyDetails = false,
   currentPlayerId,
-  selectedToken,
+  selectedToken: rawSelectedToken,
   activeTurnTokenId,
   playersForLibrary,
   wildRoster,
@@ -129,27 +137,44 @@ export function MapSidebar({
     message: string;
   } | null>(null);
 
+  const fogSet = new Set(scene.fogCells);
+
+  const selectedToken =
+    rawSelectedToken &&
+    isMapTokenVisibleToViewer(rawSelectedToken, scene, isMaster, fogSet)
+      ? rawSelectedToken
+      : null;
+
   const canEditSelected =
     selectedToken &&
-    (isMaster || !isRoomLive || selectedToken.ownerPlayerId === currentPlayerId);
+    (isMaster ||
+      !isRoomLive ||
+      selectedToken.ownerPlayerId === currentPlayerId);
 
   const resolvedSelected = selectedToken
     ? resolvedById?.[selectedToken.id] ?? null
     : null;
 
-  const sortedInitiative = getSortedInitiativeTokens(scene).filter((t) =>
-    isMaster ? true : !t.hiddenFromPlayers,
+  const maskSelectedDetails = selectedToken
+    ? shouldMaskMapTokenDetails(selectedToken, isMaster, hideEnemyDetails)
+    : false;
+
+  const sortedInitiative = getVisibleSortedInitiativeTokens(
+    scene,
+    isMaster,
+    fogSet,
   );
-  const visibleHotspots = scene.hotspots.filter((h) =>
-    isMaster ? true : !h.hiddenFromPlayers,
-  );
+  const visibleHotspots = getVisibleMapHotspots(scene, isMaster, fogSet);
 
   const displayName = resolvedSelected?.name ?? selectedToken?.name ?? '';
-  const displayHp = resolvedSelected?.currentHp ?? selectedToken?.currentHp ?? 0;
-  const displayMaxHp = resolvedSelected?.maxHp ?? selectedToken?.maxHp ?? 1;
+  const displayHp =
+    resolvedSelected?.currentHp ?? selectedToken?.currentHp ?? 0;
+  const displayMaxHp =
+    resolvedSelected?.maxHp ?? selectedToken?.maxHp ?? 1;
   const displayWill =
     resolvedSelected?.currentWill ?? selectedToken?.currentWill;
-  const displayMaxWill = resolvedSelected?.maxWill ?? selectedToken?.maxWill;
+  const displayMaxWill =
+    resolvedSelected?.maxWill ?? selectedToken?.maxWill;
   const hasWillBar = typeof displayMaxWill === 'number' && displayMaxWill > 0;
   const displayStatuses =
     resolvedSelected?.statuses ?? selectedToken?.statuses ?? [];
@@ -407,104 +432,112 @@ export function MapSidebar({
             )}
 
             {/* Barra 1: PS Attuali */}
-            <div className="space-y-1">
-              <div className="flex items-center justify-between text-[11px] font-bold">
-                <span className="text-[var(--pr-text-muted)]">PS Attuali</span>
-                <span className="font-mono-num text-[var(--pr-text)]">
-                  {displayHp} / {displayMaxHp}
-                </span>
+            {maskSelectedDetails ? (
+              <div className="rounded-lg border border-[var(--pr-border)] bg-[var(--pr-surface-alt)] px-2.5 py-2 text-[11px] font-semibold text-[var(--pr-text-muted)]">
+                PS, PV e statistiche nascosti dal Master.
               </div>
-              <div className="h-2.5 w-full overflow-hidden rounded-full border border-[var(--pr-border)] bg-[var(--pr-surface-inset)]">
-                <div
-                  className="h-full transition-all"
-                  style={{
-                    width: `${hpPct}%`,
-                    backgroundColor:
-                      hpPct <= 25
-                        ? '#B82525'
-                        : hpPct <= 55
-                          ? '#D99B26'
-                          : '#1E6B40',
-                  }}
-                />
-              </div>
-              {canEditSelected && (
-                <div className="grid grid-cols-2 gap-1.5">
-                  <button
-                    type="button"
-                    onClick={() => onAdjustTokenHp(selectedToken, -1)}
-                    className="inline-flex min-h-7 items-center justify-center gap-1 rounded-lg bg-[#B82525] text-[11px] font-extrabold text-white hover:bg-[#8C1818]"
-                  >
-                    <Minus className="h-3 w-3" aria-hidden="true" />
-                    <span>1 PS</span>
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => onAdjustTokenHp(selectedToken, 1)}
-                    className="inline-flex min-h-7 items-center justify-center gap-1 rounded-lg bg-[#1E6B40] text-[11px] font-extrabold text-white hover:opacity-90"
-                  >
-                    <Plus className="h-3 w-3" aria-hidden="true" />
-                    <span>1 PS</span>
-                  </button>
+            ) : (
+              <>
+                <div className="space-y-1">
+                  <div className="flex items-center justify-between text-[11px] font-bold">
+                    <span className="text-[var(--pr-text-muted)]">PS Attuali</span>
+                    <span className="font-mono-num text-[var(--pr-text)]">
+                      {displayHp} / {displayMaxHp}
+                    </span>
+                  </div>
+                  <div className="h-2.5 w-full overflow-hidden rounded-full border border-[var(--pr-border)] bg-[var(--pr-surface-inset)]">
+                    <div
+                      className="h-full transition-all"
+                      style={{
+                        width: `${hpPct}%`,
+                        backgroundColor:
+                          hpPct <= 25
+                            ? '#B82525'
+                            : hpPct <= 55
+                              ? '#D99B26'
+                              : '#1E6B40',
+                      }}
+                    />
+                  </div>
+                  {canEditSelected && (
+                    <div className="grid grid-cols-2 gap-1.5">
+                      <button
+                        type="button"
+                        onClick={() => onAdjustTokenHp(selectedToken, -1)}
+                        className="inline-flex min-h-7 items-center justify-center gap-1 rounded-lg bg-[#B82525] text-[11px] font-extrabold text-white hover:bg-[#8C1818]"
+                      >
+                        <Minus className="h-3 w-3" aria-hidden="true" />
+                        <span>1 PS</span>
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => onAdjustTokenHp(selectedToken, 1)}
+                        className="inline-flex min-h-7 items-center justify-center gap-1 rounded-lg bg-[#1E6B40] text-[11px] font-extrabold text-white hover:opacity-90"
+                      >
+                        <Plus className="h-3 w-3" aria-hidden="true" />
+                        <span>1 PS</span>
+                      </button>
+                    </div>
+                  )}
                 </div>
-              )}
-            </div>
 
-            {/* Barra 2: PV (Volontà) */}
-            {hasWillBar && (
-              <div className="space-y-1">
-                <div className="flex items-center justify-between text-[11px] font-bold">
-                  <span className="text-[var(--pr-text-muted)]">PV (Volontà)</span>
-                  <span className="font-mono-num text-[var(--pr-text)]">
-                    {displayWill ?? displayMaxWill} / {displayMaxWill}
-                  </span>
-                </div>
-                <div className="h-2 w-full overflow-hidden rounded-full border border-[var(--pr-border)] bg-[var(--pr-surface-inset)]">
-                  <div
-                    className="h-full bg-[#38B6C9] transition-all"
-                    style={{ width: `${willPct}%` }}
-                  />
-                </div>
-                {canEditSelected && (
-                  <div className="grid grid-cols-2 gap-1.5">
-                    <button
-                      type="button"
-                      onClick={() => onAdjustTokenWill(selectedToken, -1)}
-                      className="inline-flex min-h-7 items-center justify-center gap-1 rounded-lg border border-[#38B6C9]/60 bg-[#38B6C9]/15 text-[11px] font-extrabold text-[var(--pr-text)] hover:bg-[#38B6C9]/25"
-                    >
-                      <Minus className="h-3 w-3" aria-hidden="true" />
-                      <span>1 PV</span>
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => onAdjustTokenWill(selectedToken, 1)}
-                      className="inline-flex min-h-7 items-center justify-center gap-1 rounded-lg border border-[#38B6C9]/60 bg-[#38B6C9]/15 text-[11px] font-extrabold text-[var(--pr-text)] hover:bg-[#38B6C9]/25"
-                    >
-                      <Plus className="h-3 w-3" aria-hidden="true" />
-                      <span>1 PV</span>
-                    </button>
+                {/* Barra 2: PV (Volontà) */}
+                {hasWillBar && (
+                  <div className="space-y-1">
+                    <div className="flex items-center justify-between text-[11px] font-bold">
+                      <span className="text-[var(--pr-text-muted)]">PV (Volontà)</span>
+                      <span className="font-mono-num text-[var(--pr-text)]">
+                        {displayWill ?? displayMaxWill} / {displayMaxWill}
+                      </span>
+                    </div>
+                    <div className="h-2 w-full overflow-hidden rounded-full border border-[var(--pr-border)] bg-[var(--pr-surface-inset)]">
+                      <div
+                        className="h-full bg-[#38B6C9] transition-all"
+                        style={{ width: `${willPct}%` }}
+                      />
+                    </div>
+                    {canEditSelected && (
+                      <div className="grid grid-cols-2 gap-1.5">
+                        <button
+                          type="button"
+                          onClick={() => onAdjustTokenWill(selectedToken, -1)}
+                          className="inline-flex min-h-7 items-center justify-center gap-1 rounded-lg border border-[#38B6C9]/60 bg-[#38B6C9]/15 text-[11px] font-extrabold text-[var(--pr-text)] hover:bg-[#38B6C9]/25"
+                        >
+                          <Minus className="h-3 w-3" aria-hidden="true" />
+                          <span>1 PV</span>
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => onAdjustTokenWill(selectedToken, 1)}
+                          className="inline-flex min-h-7 items-center justify-center gap-1 rounded-lg border border-[#38B6C9]/60 bg-[#38B6C9]/15 text-[11px] font-extrabold text-[var(--pr-text)] hover:bg-[#38B6C9]/25"
+                        >
+                          <Plus className="h-3 w-3" aria-hidden="true" />
+                          <span>1 PV</span>
+                        </button>
+                      </div>
+                    )}
                   </div>
                 )}
-              </div>
-            )}
 
-            {/* Statistiche Live dalla Scheda */}
-            {resolvedSelected && resolvedSelected.statsSummary.length > 0 && (
-              <div className="grid grid-cols-3 gap-1">
-                {resolvedSelected.statsSummary.map((st) => (
-                  <div
-                    key={st.label}
-                    className="rounded border border-[var(--pr-border)] bg-[var(--pr-surface-alt)] px-1.5 py-1 text-center"
-                  >
-                    <p className="text-[9px] font-bold uppercase text-[var(--pr-text-muted)]">
-                      {st.label}
-                    </p>
-                    <p className="font-mono-num truncate text-[11px] font-extrabold text-[var(--pr-text)]">
-                      {st.value}
-                    </p>
+                {/* Statistiche Live dalla Scheda */}
+                {resolvedSelected && resolvedSelected.statsSummary.length > 0 && (
+                  <div className="grid grid-cols-3 gap-1">
+                    {resolvedSelected.statsSummary.map((st) => (
+                      <div
+                        key={st.label}
+                        className="rounded border border-[var(--pr-border)] bg-[var(--pr-surface-alt)] px-1.5 py-1 text-center"
+                      >
+                        <p className="text-[9px] font-bold uppercase text-[var(--pr-text-muted)]">
+                          {st.label}
+                        </p>
+                        <p className="font-mono-num truncate text-[11px] font-extrabold text-[var(--pr-text)]">
+                          {st.value}
+                        </p>
+                      </div>
+                    ))}
                   </div>
-                ))}
-              </div>
+                )}
+              </>
             )}
 
             {/* Movimento & Iniziativa */}
@@ -814,6 +847,8 @@ export function MapSidebar({
               const rv = resolvedById?.[tok.id];
               const isTurn = tok.id === activeTurnTokenId;
               const isSel = tok.id === selectedToken?.id;
+              const isHiddenForPlayers =
+                isMaster && !isMapTokenVisibleToViewer(tok, scene, false, fogSet);
               const av = rv?.avatarUrl ?? tok.customImageUrl;
               const spId = rv?.speciesId ?? tok.speciesId;
               const nm = rv?.name ?? tok.name;
@@ -848,6 +883,12 @@ export function MapSidebar({
                     <span className="truncate font-bold text-[var(--pr-text)]">
                       {nm}
                     </span>
+                    {isHiddenForPlayers && (
+                      <EyeOff
+                        className="h-3 w-3 shrink-0 text-[var(--pr-accent-gold)]"
+                        aria-label="Nascosto ai giocatori"
+                      />
+                    )}
                   </span>
                   <span className="font-mono-num shrink-0 rounded border border-[var(--pr-border-strong)] bg-[var(--pr-surface)] px-1.5 py-0.5 text-[10px] font-bold text-[var(--pr-text)]">
                     {tok.initiative}

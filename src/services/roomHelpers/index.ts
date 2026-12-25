@@ -231,5 +231,20 @@ export {
   getSortedInitiativeTokens,
   applyAdvanceMapTurn,
   applyMapPing,
+  isPointCoveredByFog,
+  isMapTokenVisibleToViewer,
+  isMapHotspotVisibleToViewer,
+  getVisibleMapTokens,
+  getVisibleMapHotspots,
+  getVisibleSortedInitiativeTokens,
+  resolveActiveTurnDisplay,
+  shouldMaskMapTokenDetails,
+  validateAndApplyPlayerTokenMutation,
+  applyGuardedPlayerPingMutation,
+} from './map';
+export type {
+  MapFogSceneSlice,
+  ActiveTurnDisplay,
+  GuardedPlayerTokenMutationResult,
 } from './map';
 
