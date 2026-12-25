@@ -2,7 +2,7 @@ import { useId, useState } from 'react';
 import { Crown, Gamepad2, UserRound } from 'lucide-react';
 import startersSketchImg from '../assets/corebook/sketches/starters.webp';
 import squirtleSketchImg from '../assets/corebook/sketches/squirtle.webp';
-import { isPlaceholderTrainerName } from '../services/roomHelpers';
+import { isPlaceholderTrainerName } from '../services/roomHelpers/shared';
 import { useGameStore } from '../store/useGameStore';
 import {
   D6SuccessIcon,

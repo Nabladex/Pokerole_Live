@@ -7,7 +7,7 @@ import {
   Target,
   X,
 } from 'lucide-react';
-import { normalizeCampaignJournalState } from '../services/roomHelpers';
+import { normalizeCampaignJournalState } from '../services/roomHelpers/normalize';
 import { useGameStore } from '../store/useGameStore';
 import { useRoomStore } from '../store/useRoomStore';
 import type { CampaignJournalEntry } from '../types';
