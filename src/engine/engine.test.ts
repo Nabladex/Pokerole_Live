@@ -210,7 +210,11 @@ import {
   rollDicePool,
   rollDisobedienceCheck,
   rollEnvChallengeEndOfRound,
+  rollExtremeWeatherStartOfRoundHazard,
   rollFleeAttempt,
+  canOverwriteWeather,
+  checkWeatherStatusImmunity,
+  getWeatherDamagePoolBonus,
   rollInitiative,
   spendMoveWillPoint,
   rollMorphosynchroStatusCure,
@@ -18358,6 +18362,541 @@ describe('Corebook v3.0 — Counter pools, Stabilize (Acume), Ali del Fato & Sta
 
     const cleanedEncounter = cleanEncounterPokemonAfterBattle(locked);
     expect('batonPassBoostLockRecipientId' in cleanedEncounter).toBe(false);
+  });
+});
+
+describe('Corebook v3.0 [p. 92-94] — Weather rules, Support blocks, overwrite hierarchy & start-of-round hazards', () => {
+  const typeChart = {
+    Normal: { weaknesses: ['Fight'], resistances: [], immunities: ['Ghost'] },
+    Fire: {
+      weaknesses: ['Water', 'Ground', 'Rock'],
+      resistances: ['Fire', 'Grass', 'Ice', 'Bug', 'Steel', 'Fairy'],
+      immunities: [],
+    },
+    Water: {
+      weaknesses: ['Electric', 'Grass'],
+      resistances: ['Fire', 'Water', 'Ice', 'Steel'],
+      immunities: [],
+    },
+    Ice: {
+      weaknesses: ['Fire', 'Fight', 'Rock', 'Steel'],
+      resistances: ['Ice'],
+      immunities: [],
+    },
+    Flying: {
+      weaknesses: ['Electric', 'Ice', 'Rock'],
+      resistances: ['Grass', 'Fight', 'Bug'],
+      immunities: ['Ground'],
+    },
+    Electric: {
+      weaknesses: ['Ground'],
+      resistances: ['Electric', 'Flying', 'Steel'],
+      immunities: [],
+    },
+  } as unknown as Parameters<typeof calculateDamagePool>[1];
+
+  const mkSp = (
+    id: string,
+    types: PokemonSpecies['types'],
+  ): PokemonSpecies => ({
+    id,
+    dexNumber: 1,
+    name: id,
+    types,
+    baseHp: 4,
+    attributes: {
+      strength: { min: 1, max: 5 },
+      dexterity: { min: 1, max: 5 },
+      vitality: { min: 1, max: 5 },
+      special: { min: 1, max: 5 },
+      insight: { min: 1, max: 5 },
+    },
+    abilities: [],
+    learnset: [],
+    suggestedRank: 'starter',
+    evolutiveStage: 1,
+    evolutionInfoIt: '',
+    heightM: 0.5,
+    weightKg: 10,
+    descriptionIt: '',
+  } as unknown as PokemonSpecies);
+
+  const mkMon = (overrides?: Partial<PokemonInstance>): PokemonInstance => ({
+    instanceId: 'mon-1',
+    speciesId: 'normal',
+    nickname: 'Eevee',
+    rank: 'starter',
+    nature: 'Docile',
+    abilityId: 'fugafacile',
+    attributes: {
+      strength: 3,
+      dexterity: 3,
+      vitality: 3,
+      special: 3,
+      insight: 3,
+    },
+    socialAttributes: { tough: 1, cool: 1, beauty: 1, cute: 1, clever: 1 },
+    skills: {
+      brawl: 2,
+      channel: 2,
+      clash: 2,
+      evasion: 2,
+      alert: 1,
+      athletic: 1,
+      nature: 1,
+      stealth: 1,
+      etiquette: 1,
+      intimidate: 1,
+      perform: 1,
+    },
+    currentHp: 10,
+    currentWill: 5,
+    statuses: [],
+    knownMoveIds: [],
+    happiness: 2,
+    loyalty: 2,
+    trainingPoints: 0,
+    ...overrides,
+  });
+
+  const mkMove = (overrides?: Partial<MoveData>): MoveData => ({
+    id: 'azione',
+    name: 'Tackle',
+    nameIt: 'Azione',
+    type: 'Normal',
+    category: 'Physical',
+    power: 2,
+    accuracyAttributes: ['dexterity'],
+    accuracySkills: ['brawl'],
+    target: 'single',
+    effectIt: '',
+    ...overrides,
+  });
+
+  const mkDeterministicRng = (rolls: number[]) => {
+    let idx = 0;
+    return () => {
+      const face = rolls[idx % rolls.length] ?? 1;
+      idx += 1;
+      return (face - 0.5) / 6;
+    };
+  };
+
+  it('getWeatherDamagePoolBonus: +2 Extreme Weathers, +1 standard weathers, 0 for hail Ice', () => {
+    expect(getWeatherDamagePoolBonus('harsh-sunlight', 'Fire')).toBe(2);
+    expect(getWeatherDamagePoolBonus('heavy-rain', 'Water')).toBe(2);
+    expect(getWeatherDamagePoolBonus('strong-winds', 'Flying')).toBe(2);
+    expect(getWeatherDamagePoolBonus('sunny', 'Fire')).toBe(1);
+    expect(getWeatherDamagePoolBonus('rain', 'Water')).toBe(1);
+    expect(getWeatherDamagePoolBonus('snow', 'Ice')).toBe(1);
+    expect(getWeatherDamagePoolBonus('hail', 'Ice')).toBe(0);
+    expect(getWeatherDamagePoolBonus('strong-winds', 'Fire')).toBe(0);
+    expect(getWeatherDamagePoolBonus('none', 'Fire')).toBe(0);
+  });
+
+  it('calculateDamagePool: Ice-type defenders get +1 Defense under snow and 0 under hail (Bufera)', () => {
+    const atk = mkMon({ nickname: 'Machop' });
+    const def = mkMon({ instanceId: 'def-ice', speciesId: 'glaceon', nickname: 'Glaceon' });
+    const normalSp = mkSp('normal', ['Normal']);
+    const iceSp = mkSp('glaceon', ['Ice']);
+    const physMove = mkMove({ id: 'azione', type: 'Normal', category: 'Physical', power: 2 });
+
+    const basePool = calculateDamagePool(
+      {
+        attacker: atk,
+        attackerSpecies: normalSp,
+        defender: def,
+        defenderSpecies: iceSp,
+        move: physMove,
+        defenseMode: 'videogame',
+        weather: 'none',
+      },
+      typeChart,
+    );
+    const snowPool = calculateDamagePool(
+      {
+        attacker: atk,
+        attackerSpecies: normalSp,
+        defender: def,
+        defenderSpecies: iceSp,
+        move: physMove,
+        defenseMode: 'videogame',
+        weather: 'snow',
+      },
+      typeChart,
+    );
+    const hailPool = calculateDamagePool(
+      {
+        attacker: atk,
+        attackerSpecies: normalSp,
+        defender: def,
+        defenderSpecies: iceSp,
+        move: physMove,
+        defenseMode: 'videogame',
+        weather: 'hail',
+      },
+      typeChart,
+    );
+
+    expect(snowPool.targetDefenseValue).toBe(basePool.targetDefenseValue + 1);
+    expect(hailPool.targetDefenseValue).toBe(basePool.targetDefenseValue);
+  });
+
+  it('checkWeatherStatusImmunity & inflictStatus: heavy-rain blocks burn1/burn2/burn3, rain allows burn1, masterOverride bypasses', () => {
+    expect(checkWeatherStatusImmunity('heavy-rain', 'burn1').blocked).toBe(true);
+    expect(checkWeatherStatusImmunity('heavy-rain', 'burn2').blocked).toBe(true);
+    expect(checkWeatherStatusImmunity('heavy-rain', 'burn3').blocked).toBe(true);
+    expect(checkWeatherStatusImmunity('rain', 'burn1').blocked).toBe(false);
+    expect(checkWeatherStatusImmunity('rain', 'burn2').blocked).toBe(true);
+    expect(checkWeatherStatusImmunity('rain', 'burn3').blocked).toBe(true);
+
+    expect(
+      checkWeatherStatusImmunity('heavy-rain', 'burn1', { masterOverride: true })
+        .blocked,
+    ).toBe(false);
+
+    const def = mkMon({ nickname: 'Eevee' });
+    const normalSp = mkSp('normal', ['Normal']);
+    const burn1HeavyRain = inflictStatus(def, normalSp, 'burn1', {
+      weather: 'heavy-rain',
+    });
+    expect(burn1HeavyRain.applied).toBe(false);
+
+    const burn1Rain = inflictStatus(def, normalSp, 'burn1', {
+      weather: 'rain',
+    });
+    expect(burn1Rain.applied).toBe(true);
+
+    const burn1HeavyRainOverride = inflictStatus(def, normalSp, 'burn1', {
+      weather: 'heavy-rain',
+      masterOverride: true,
+    });
+    expect(burn1HeavyRainOverride.applied).toBe(true);
+  });
+
+  it('rollAccuracy & calculateDamagePool block Water Support under harsh-sunlight and Fire Support under heavy-rain unless masterOverride', () => {
+    const atk = mkMon({ nickname: 'Vaporeon' });
+    const def = mkMon({ instanceId: 'def-1', nickname: 'Eevee' });
+    const normalSp = mkSp('normal', ['Normal']);
+
+    const waterSupport = mkMove({
+      id: 'acquanello',
+      nameIt: 'Acquanello',
+      type: 'Water',
+      category: 'Support',
+      power: 0,
+      target: 'self',
+    });
+    const fireSupport = mkMove({
+      id: 'fuocofatuo',
+      nameIt: 'Fuocofatuo',
+      type: 'Fire',
+      category: 'Support',
+      power: 0,
+      target: 'single',
+    });
+
+    const accWaterBlocked = rollAccuracy(
+      {
+        attacker: atk,
+        attackerSpecies: normalSp,
+        defender: def,
+        move: waterSupport,
+        actionNumber: 1,
+        defenseMode: 'videogame',
+        weather: 'harsh-sunlight',
+      },
+      mkDeterministicRng([6, 6, 6, 6, 6]),
+    );
+    expect(accWaterBlocked.hit).toBe(false);
+    expect(accWaterBlocked.breakdown.blockedByExtremeWeather).toBe(true);
+
+    const accWaterOverride = rollAccuracy(
+      {
+        attacker: atk,
+        attackerSpecies: normalSp,
+        defender: def,
+        move: waterSupport,
+        actionNumber: 1,
+        defenseMode: 'videogame',
+        weather: 'harsh-sunlight',
+        masterOverride: true,
+      },
+      mkDeterministicRng([6, 6, 6, 6, 6]),
+    );
+    expect(accWaterOverride.hit).toBe(true);
+    expect(accWaterOverride.breakdown.blockedByExtremeWeather).toBeUndefined();
+
+    const dmgWaterSupportBlocked = calculateDamagePool(
+      {
+        attacker: atk,
+        attackerSpecies: normalSp,
+        defender: def,
+        defenderSpecies: normalSp,
+        move: waterSupport,
+        defenseMode: 'videogame',
+        weather: 'harsh-sunlight',
+      },
+      typeChart,
+    );
+    expect(dmgWaterSupportBlocked.isSupport).toBe(true);
+    expect(dmgWaterSupportBlocked.immune).toBe(true);
+
+    const dmgWaterSupportOverride = calculateDamagePool(
+      {
+        attacker: atk,
+        attackerSpecies: normalSp,
+        defender: def,
+        defenderSpecies: normalSp,
+        move: waterSupport,
+        defenseMode: 'videogame',
+        weather: 'harsh-sunlight',
+        masterOverride: true,
+      },
+      typeChart,
+    );
+    expect(dmgWaterSupportOverride.isSupport).toBe(true);
+    expect(dmgWaterSupportOverride.immune).toBe(false);
+
+    const accFireBlocked = rollAccuracy(
+      {
+        attacker: atk,
+        attackerSpecies: normalSp,
+        defender: def,
+        move: fireSupport,
+        actionNumber: 1,
+        defenseMode: 'videogame',
+        weather: 'heavy-rain',
+      },
+      mkDeterministicRng([6, 6, 6, 6, 6]),
+    );
+    expect(accFireBlocked.hit).toBe(false);
+    expect(accFireBlocked.breakdown.blockedByExtremeWeather).toBe(true);
+
+    const dmgFireSupportBlocked = calculateDamagePool(
+      {
+        attacker: atk,
+        attackerSpecies: normalSp,
+        defender: def,
+        defenderSpecies: normalSp,
+        move: fireSupport,
+        defenseMode: 'videogame',
+        weather: 'heavy-rain',
+      },
+      typeChart,
+    );
+    expect(dmgFireSupportBlocked.isSupport).toBe(true);
+    expect(dmgFireSupportBlocked.immune).toBe(true);
+  });
+
+  it('canOverwriteWeather, resolvePostMoveEffects & detectEntryAbilityPrompt enforce Corebook overwrite hierarchy', () => {
+    // harsh-sunlight -> only heavy-rain, strong-winds, none, or masterOverride
+    expect(canOverwriteWeather('harsh-sunlight', 'rain').allowed).toBe(false);
+    expect(canOverwriteWeather('harsh-sunlight', 'sunny').allowed).toBe(false);
+    expect(canOverwriteWeather('harsh-sunlight', 'sandstorm').allowed).toBe(false);
+    expect(canOverwriteWeather('harsh-sunlight', 'heavy-rain').allowed).toBe(true);
+    expect(canOverwriteWeather('harsh-sunlight', 'strong-winds').allowed).toBe(true);
+    expect(canOverwriteWeather('harsh-sunlight', 'none').allowed).toBe(true);
+    expect(
+      canOverwriteWeather('harsh-sunlight', 'rain', { masterOverride: true })
+        .allowed,
+    ).toBe(true);
+
+    // heavy-rain -> only harsh-sunlight, strong-winds, none, or masterOverride
+    expect(canOverwriteWeather('heavy-rain', 'sunny').allowed).toBe(false);
+    expect(canOverwriteWeather('heavy-rain', 'hail').allowed).toBe(false);
+    expect(canOverwriteWeather('heavy-rain', 'harsh-sunlight').allowed).toBe(true);
+    expect(canOverwriteWeather('heavy-rain', 'strong-winds').allowed).toBe(true);
+
+    // strong-winds -> cannot be overwritten by any weather without masterOverride
+    expect(canOverwriteWeather('strong-winds', 'harsh-sunlight').allowed).toBe(false);
+    expect(canOverwriteWeather('strong-winds', 'heavy-rain').allowed).toBe(false);
+    expect(canOverwriteWeather('strong-winds', 'rain').allowed).toBe(false);
+    expect(canOverwriteWeather('strong-winds', 'none').allowed).toBe(true);
+    expect(
+      canOverwriteWeather('strong-winds', 'harsh-sunlight', {
+        masterOverride: true,
+      }).allowed,
+    ).toBe(true);
+
+    // resolvePostMoveEffects blocks Rain Dance & Sputasabbia under Extreme Weather with Italian warning
+    const atk = mkMon({ nickname: 'Politoed' });
+    const sandSpitDef = mkMon({
+      instanceId: 'def-sand',
+      nickname: 'Sandaconda',
+      abilityId: 'sputasabbia',
+    });
+    const rainDance = mkMove({
+      id: 'pioggiadanza',
+      nameIt: 'Pioggiadanza',
+      type: 'Water',
+      category: 'Support',
+      power: 0,
+    });
+    const postBlockedMove = resolvePostMoveEffects({
+      move: rainDance,
+      attacker: atk,
+      damageDealt: 0,
+      weather: 'harsh-sunlight',
+    });
+    expect(postBlockedMove.nextWeather).toBeNull();
+    expect(postBlockedMove.eventsIt.some((e) => e.includes('Desertico'))).toBe(
+      true,
+    );
+
+    const postBlockedSandSpit = resolvePostMoveEffects({
+      move: mkMove({ id: 'azione', category: 'Physical', isRanged: false }),
+      attacker: atk,
+      defender: sandSpitDef,
+      damageDealt: 3,
+      weather: 'strong-winds',
+    });
+    expect(postBlockedSandSpit.nextWeather).toBeNull();
+    expect(
+      postBlockedSandSpit.eventsIt.some((e) => e.includes('Vento Misterioso')),
+    ).toBe(true);
+
+    // detectEntryAbilityPrompt skips weather prompt when Extreme Weather blocks it unless masterOverride
+    expect(
+      detectEntryAbilityPrompt({
+        combatantRefId: 'p1',
+        pokemonId: 'p1',
+        pokemonName: 'Politoed',
+        side: 'attacker',
+        abilityId: 'piovischio',
+        currentWeather: 'harsh-sunlight',
+      }),
+    ).toBeNull();
+    expect(
+      detectEntryAbilityPrompt({
+        combatantRefId: 'p1',
+        pokemonId: 'p1',
+        pokemonName: 'Politoed',
+        side: 'attacker',
+        abilityId: 'piovischio',
+        currentWeather: 'harsh-sunlight',
+        masterOverride: true,
+      }),
+    ).not.toBeNull();
+  });
+
+  it('rollExtremeWeatherStartOfRoundHazard enforces stat thresholds, type/Levitate/Magic Guard exemptions, masterOverride & 2-damage rolls', () => {
+    const lowVitMon = mkMon({
+      nickname: 'Eevee',
+      attributes: { strength: 2, dexterity: 3, vitality: 4, special: 2, insight: 2 },
+    });
+    const highVitMon = mkMon({
+      nickname: 'Snorlax',
+      attributes: { strength: 4, dexterity: 2, vitality: 5, special: 2, insight: 2 },
+    });
+    const highDexMon = mkMon({
+      nickname: 'Jolteon',
+      attributes: { strength: 2, dexterity: 5, vitality: 3, special: 4, insight: 2 },
+    });
+    const levitateMon = mkMon({
+      nickname: 'Gengar',
+      abilityId: 'levitazione',
+      attributes: { strength: 2, dexterity: 4, vitality: 3, special: 4, insight: 2 },
+    });
+    const magicGuardMon = mkMon({
+      nickname: 'Clefable',
+      abilityId: 'magicscudo',
+      attributes: { strength: 2, dexterity: 3, vitality: 3, special: 4, insight: 3 },
+    });
+
+    // Desertico: non-Fire Vit <= 4 fails (< 2 successes) -> 2 Fire damage; passes (>= 2 successes) -> 0
+    const sunFail = rollExtremeWeatherStartOfRoundHazard(
+      'harsh-sunlight',
+      lowVitMon,
+      ['Normal'],
+      mkDeterministicRng([1, 2, 3, 5]),
+    );
+    expect(sunFail.checked).toBe(true);
+    expect(sunFail.triggered).toBe(true);
+    expect(sunFail.damage).toBe(2);
+    expect(sunFail.damageType).toBe('Fire');
+    expect(sunFail.statChecked).toBe('vitality');
+
+    const sunPass = rollExtremeWeatherStartOfRoundHazard(
+      'harsh-sunlight',
+      lowVitMon,
+      ['Normal'],
+      mkDeterministicRng([4, 5, 1, 2]),
+    );
+    expect(sunPass.checked).toBe(true);
+    expect(sunPass.triggered).toBe(false);
+    expect(sunPass.damage).toBe(0);
+
+    // Exemptions: Fire type, Vit > 4, Magic Guard, masterOverride
+    expect(
+      rollExtremeWeatherStartOfRoundHazard('harsh-sunlight', lowVitMon, ['Fire'])
+        .checked,
+    ).toBe(false);
+    expect(
+      rollExtremeWeatherStartOfRoundHazard('harsh-sunlight', highVitMon, ['Normal'])
+        .checked,
+    ).toBe(false);
+    expect(
+      rollExtremeWeatherStartOfRoundHazard('harsh-sunlight', magicGuardMon, ['Normal'])
+        .checked,
+    ).toBe(false);
+    expect(
+      rollExtremeWeatherStartOfRoundHazard(
+        'harsh-sunlight',
+        lowVitMon,
+        ['Normal'],
+        mkDeterministicRng([1, 1, 1, 1]),
+        { masterOverride: true },
+      ).checked,
+    ).toBe(false);
+
+    // Temporale: non-Water Vit <= 4 fails -> 2 Water damage; Water exempt
+    const rainFail = rollExtremeWeatherStartOfRoundHazard(
+      'heavy-rain',
+      lowVitMon,
+      ['Normal'],
+      mkDeterministicRng([1, 1, 2, 3]),
+    );
+    expect(rainFail.triggered).toBe(true);
+    expect(rainFail.damage).toBe(2);
+    expect(rainFail.damageType).toBe('Water');
+    expect(
+      rollExtremeWeatherStartOfRoundHazard('heavy-rain', lowVitMon, ['Water'])
+        .checked,
+    ).toBe(false);
+
+    // Vento Misterioso: non-Flying without Levitate Dex <= 4 fails -> 2 Neutral damage
+    const windFail = rollExtremeWeatherStartOfRoundHazard(
+      'strong-winds',
+      lowVitMon,
+      ['Normal'],
+      mkDeterministicRng([1, 2, 4]),
+    );
+    expect(windFail.triggered).toBe(true);
+    expect(windFail.damage).toBe(2);
+    expect(windFail.damageType).toBe('Neutral');
+    expect(windFail.statChecked).toBe('dexterity');
+
+    // Exemptions: Flying type, Levitate (IT & EN), Dex > 4
+    expect(
+      rollExtremeWeatherStartOfRoundHazard('strong-winds', lowVitMon, ['Flying'])
+        .checked,
+    ).toBe(false);
+    expect(
+      rollExtremeWeatherStartOfRoundHazard('strong-winds', levitateMon, ['Ghost'])
+        .checked,
+    ).toBe(false);
+    expect(
+      rollExtremeWeatherStartOfRoundHazard(
+        'strong-winds',
+        { ...levitateMon, abilityId: 'levitate' },
+        ['Ghost'],
+      ).checked,
+    ).toBe(false);
+    expect(
+      rollExtremeWeatherStartOfRoundHazard('strong-winds', highDexMon, ['Electric'])
+        .checked,
+    ).toBe(false);
   });
 });
 

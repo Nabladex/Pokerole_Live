@@ -9845,6 +9845,118 @@ describe('Corebook v3.0 — lastDamageTakenThisRound damagePoolRolled & Staffett
   });
 });
 
+describe('Corebook v3.0 [p. 93-94] — Room weather overwrite guards in combat & entry abilities', () => {
+  it('blocca Sputasabbia e payload meteo incompatibili contro Meteo Estremo in resolveCombatHitResolutionState con avviso italiano', () => {
+    const attacker = makeDummyPokemon('atk-w1', 'Machop', 10);
+    const sandSpitDef = {
+      ...makeDummyPokemon('def-w1', 'Sandaconda', 10, true),
+      abilityId: 'sputasabbia',
+    };
+    const arena = normalizeArenaState({});
+
+    const blockedSand = resolveCombatHitResolutionState({
+      arena,
+      weather: 'harsh-sunlight',
+      payload: {
+        attackerPokemon: attacker,
+        defenderPokemon: sandSpitDef,
+        move: {
+          id: 'azione',
+          name: 'Tackle',
+          nameIt: 'Azione',
+          type: 'Normal',
+          category: 'Physical',
+          power: 2,
+          accuracyAttributes: ['dexterity'],
+          accuracySkills: ['brawl'],
+          target: 'single',
+          effectIt: '',
+        },
+        netDamage: 2,
+        damageResult: { damagePoolRolled: 4 },
+      },
+      now: 1000,
+    });
+    expect(blockedSand.nextWeather).toBe('harsh-sunlight');
+    expect(
+      blockedSand.nextArena.combatLog.some(
+        (l) => l.text.includes('Sputasabbia') && l.text.includes('Desertico'),
+      ),
+    ).toBe(true);
+
+    // Payload weather 'rain' cannot overwrite 'strong-winds' unless masterOverride
+    const blockedPayloadWeather = resolveCombatHitResolutionState({
+      arena,
+      weather: 'strong-winds',
+      payload: {
+        attackerPokemon: attacker,
+        defenderPokemon: makeDummyPokemon('def-w2', 'Eevee', 10, true),
+        weather: 'rain',
+      },
+      now: 1000,
+    });
+    expect(blockedPayloadWeather.nextWeather).toBe('strong-winds');
+    expect(
+      blockedPayloadWeather.nextArena.combatLog.some((l) =>
+        l.text.includes('Vento Misterioso'),
+      ),
+    ).toBe(true);
+
+    const overridePayloadWeather = resolveCombatHitResolutionState({
+      arena,
+      weather: 'strong-winds',
+      payload: {
+        attackerPokemon: attacker,
+        defenderPokemon: makeDummyPokemon('def-w2', 'Eevee', 10, true),
+        weather: 'rain',
+        masterOverride: true,
+      },
+      now: 1000,
+    });
+    expect(overridePayloadWeather.nextWeather).toBe('rain');
+  });
+
+  it('blocca abilità d’ingresso meteo incompatibili contro Meteo Estremo in applyEntryAbilityPromptInArena salvo masterOverride', () => {
+    const prompt = {
+      id: 'entry-piovischio-p1',
+      combatantRefId: 'p1',
+      pokemonId: 'p1',
+      pokemonName: 'Politoed',
+      side: 'attacker' as const,
+      abilityId: 'piovischio',
+      abilityNameIt: 'Piovischio',
+      effectKind: 'weather' as const,
+      weather: 'rain' as const,
+      weatherRounds: 4,
+      summaryIt: 'Politoed (Piovischio): attiva Pioggia per 4 round.',
+    };
+    const arena = {
+      ...normalizeArenaState({}),
+      pendingEntryAbilities: [prompt],
+    };
+
+    const blocked = applyEntryAbilityPromptInArena({
+      arena,
+      weather: 'harsh-sunlight',
+      promptId: prompt.id,
+      now: 1000,
+    });
+    expect(blocked.applied).toBe(true);
+    expect(blocked.nextWeather).toBe('harsh-sunlight');
+    expect(blocked.logEntry?.text).toContain('Desertico');
+
+    const overridden = applyEntryAbilityPromptInArena({
+      arena,
+      weather: 'harsh-sunlight',
+      promptId: prompt.id,
+      options: { masterOverride: true },
+      now: 1000,
+    });
+    expect(overridden.applied).toBe(true);
+    expect(overridden.nextWeather).toBe('rain');
+  });
+});
+
 
 
 

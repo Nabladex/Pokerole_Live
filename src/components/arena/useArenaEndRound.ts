@@ -3,12 +3,15 @@ import {
   SCREEN_LABELS_IT,
   advanceTurn,
   calculateDerivedStats,
+  getEffectiveTypesWithEnvironment,
   getNextActionNumberForEntry,
   hasAbility,
   inflictStatus,
+  isExtremeWeather,
   isImmuneToIndirectDamage,
   processEndOfRoundStatuses,
   rollEnvChallengeEndOfRound,
+  rollExtremeWeatherStartOfRoundHazard,
   startNextRoundInTracker,
   tickTransformationEndOfRound,
   tickVolatileBadgesEndOfRound,
@@ -279,11 +282,13 @@ export function useArenaEndRound(params: UseArenaEndRoundParams) {
         bfPatch.defenderTailwindRounds = nextDefTw;
         if (nextDefTw === 0) messages.push('🍃 Ventoincoda (Difensore) svanisce.');
       }
+      let weatherForNextRound: WeatherId = activeWeather;
       if (weatherRoundsLeft > 0) {
         const nextW = weatherRoundsLeft - 1;
         setWeatherRoundsLeft(nextW);
         if (nextW === 0 && activeWeather !== 'none') {
           applyWeatherChangeUnified('none');
+          weatherForNextRound = 'none';
           messages.push('Il Meteo torna normale.');
         }
       }
@@ -386,11 +391,58 @@ export function useArenaEndRound(params: UseArenaEndRoundParams) {
         }
       }
 
+      const applyExtremeWeatherStartOfRoundHazard = (
+        mon: PokemonInstance,
+        sp: PokemonSpecies | undefined,
+        transform: ActiveTransformation | null | undefined,
+      ): PokemonInstance => {
+        if (!sp || !isExtremeWeather(weatherForNextRound) || mon.currentHp <= 0) {
+          return mon;
+        }
+        const baseTypes =
+          transform?.kind === 'terastallize' && transform.teraType
+            ? [transform.teraType]
+            : sp.types;
+        const effectiveTypes = getEffectiveTypesWithEnvironment(
+          baseTypes,
+          activeEnv,
+        );
+        const hazardRes = rollExtremeWeatherStartOfRoundHazard(
+          weatherForNextRound,
+          mon,
+          effectiveTypes,
+        );
+        if (hazardRes.summaryIt) {
+          messages.push(hazardRes.summaryIt);
+        }
+        if (hazardRes.damage > 0) {
+          return {
+            ...mon,
+            currentHp: Math.max(0, mon.currentHp - hazardRes.damage),
+          };
+        }
+        return mon;
+      };
+
       if (finalAttacker && attackerRefId) {
+        finalAttacker = applyExtremeWeatherStartOfRoundHazard(
+          finalAttacker,
+          attackerSpecies,
+          bfPatch.attackerTransform !== undefined
+            ? bfPatch.attackerTransform
+            : activeBattlefield.attackerTransform,
+        );
         postRoundHpOverrides[attackerRefId] = finalAttacker.currentHp;
         mutateCombatantPokemon(attackerRefId, finalAttacker);
       }
       if (finalDefender && defenderRefId && defenderRefId !== attackerRefId) {
+        finalDefender = applyExtremeWeatherStartOfRoundHazard(
+          finalDefender,
+          defenderSpecies,
+          bfPatch.defenderTransform !== undefined
+            ? bfPatch.defenderTransform
+            : activeBattlefield.defenderTransform,
+        );
         postRoundHpOverrides[defenderRefId] = finalDefender.currentHp;
         mutateCombatantPokemon(defenderRefId, finalDefender);
       }
@@ -465,6 +517,11 @@ export function useArenaEndRound(params: UseArenaEndRoundParams) {
             }
           }
         }
+        nextExtra = applyExtremeWeatherStartOfRoundHazard(
+          nextExtra,
+          extraSp,
+          extraTransformsUpdate[refId],
+        );
         postRoundHpOverrides[refId] = nextExtra.currentHp;
         mutateCombatantPokemon(refId, nextExtra);
       }
