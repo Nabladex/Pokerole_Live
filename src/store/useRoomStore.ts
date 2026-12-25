@@ -580,6 +580,7 @@ interface RoomStoreState {
   playerId: string;
   savedRoomCode: string | null;
   savedRole: RoomRole | null;
+  savedRoomTrainerName: string | null;
 
   status: RoomConnectionStatus;
   roomCode: string | null;
@@ -1109,6 +1110,7 @@ function attachRoomListeners(
           role: null,
           savedRoomCode: null,
           savedRole: null,
+          savedRoomTrainerName: null,
           roomDoc: null,
           isFromCache: false,
           hasHydratedRemoteSelf: false,
@@ -1204,11 +1206,17 @@ function attachRoomListeners(
         .getState()
         .setActiveMasterRequest(normalizeMasterRequest(remoteDoc.masterRequest));
 
+      const remoteTrainerName = remoteSelf?.trainerName?.trim() || null;
+
       set({
         roomDoc: remoteDoc,
         role: authoritativeRole,
         ...(currentState.savedRole !== authoritativeRole
           ? { savedRole: authoritativeRole }
+          : {}),
+        ...(remoteTrainerName &&
+        currentState.savedRoomTrainerName !== remoteTrainerName
+          ? { savedRoomTrainerName: remoteTrainerName }
           : {}),
         isFromCache: event.fromCache,
         hasHydratedRemoteSelf: nextHasHydratedRemoteSelf,
@@ -1476,6 +1484,12 @@ async function executeJoinRoom(
       trainerSheet: self?.trainerSheet,
     });
 
+    const resolvedRoomTrainerName =
+      self?.trainerName?.trim() ||
+      trainerNameOverride?.trim() ||
+      localTrainer.name.trim() ||
+      null;
+
     set({
       playerId: effectiveId,
       status: 'connected',
@@ -1483,6 +1497,7 @@ async function executeJoinRoom(
       role,
       savedRoomCode: roomCode,
       savedRole: role,
+      savedRoomTrainerName: resolvedRoomTrainerName,
       roomDoc,
       isFromCache: false,
       hasHydratedRemoteSelf: true,
@@ -1615,12 +1630,22 @@ async function runRoomMutation(
   }
 }
 
+export function selectPersistedRoomState(state: RoomStoreState) {
+  return {
+    playerId: state.playerId,
+    savedRoomCode: state.savedRoomCode,
+    savedRole: state.savedRole,
+    savedRoomTrainerName: state.savedRoomTrainerName,
+  };
+}
+
 export const useRoomStore = create<RoomStoreState>()(
   persist(
     (set, get) => ({
       playerId: generatePlayerId(),
       savedRoomCode: null,
       savedRole: null,
+      savedRoomTrainerName: null,
 
       status: 'disconnected',
       roomCode: null,
@@ -1804,12 +1829,16 @@ export const useRoomStore = create<RoomStoreState>()(
             trainerSheet: self?.trainerSheet,
           });
 
+          const resolvedHostTrainerName =
+            self?.trainerName?.trim() || hostName.trim() || null;
+
           set({
             status: 'connected',
             roomCode,
             role: 'master',
             savedRoomCode: roomCode,
             savedRole: 'master',
+            savedRoomTrainerName: resolvedHostTrainerName,
             roomDoc,
             isFromCache: false,
             hasHydratedRemoteSelf: true,
@@ -1895,6 +1924,7 @@ export const useRoomStore = create<RoomStoreState>()(
           role: null,
           savedRoomCode: null,
           savedRole: null,
+          savedRoomTrainerName: null,
           roomDoc: null,
           isFromCache: false,
           hasHydratedRemoteSelf: false,
@@ -1953,7 +1983,13 @@ export const useRoomStore = create<RoomStoreState>()(
       },
 
       reconnectSavedRoom: async () => {
-        const { savedRoomCode, savedRole, status, isOnline } = get();
+        const {
+          savedRoomCode,
+          savedRole,
+          savedRoomTrainerName,
+          status,
+          isOnline,
+        } = get();
         if (
           !savedRoomCode ||
           status === 'connected' ||
@@ -1972,7 +2008,7 @@ export const useRoomStore = create<RoomStoreState>()(
               gameState.enterLiveSession({
                 team: [],
                 pcBox: [],
-                trainerName: gameState.trainer.name,
+                trainerName: savedRoomTrainerName ?? gameState.trainer.name,
                 trainerRank: gameState.trainer.rank,
                 pokedex: { seenSpeciesIds: [], caughtSpeciesIds: [] },
                 eggs: [],
@@ -2004,7 +2040,7 @@ export const useRoomStore = create<RoomStoreState>()(
         if (seq !== connectionSeq) return;
         const ok = await executeJoinRoom(
           normalized,
-          undefined,
+          savedRoomTrainerName ?? undefined,
           undefined,
           seq,
           set,
@@ -2026,6 +2062,7 @@ export const useRoomStore = create<RoomStoreState>()(
               role: null,
               savedRoomCode: null,
               savedRole: null,
+              savedRoomTrainerName: null,
               roomDoc: null,
               isFromCache: false,
               hostAuthMismatch: false,
@@ -4179,11 +4216,7 @@ export const useRoomStore = create<RoomStoreState>()(
     }),
     {
       name: 'pokerole-3-room-session-v1',
-      partialize: (state) => ({
-        playerId: state.playerId,
-        savedRoomCode: state.savedRoomCode,
-        savedRole: state.savedRole,
-      }),
+      partialize: selectPersistedRoomState,
     },
   ),
 );

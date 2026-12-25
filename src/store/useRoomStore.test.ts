@@ -1468,5 +1468,107 @@ describe('useRoomStore hydration gate on offline reload', () => {
       'hyper-potion': 2,
     });
   });
+
+  it('persists, updates via onSnapshot, uses savedRoomTrainerName on reconnectSavedRoom, and clears it on room deletion', async () => {
+    const doc = makeRoomDoc('NAME-4201', 'player-1', 'Misty');
+    doc.players['host-1'].trainerName = 'Alex'; // matches offline default
+
+    firestoreMocks.runTransaction.mockImplementation(
+      async (_db: unknown, cb: (tx: unknown) => Promise<unknown>) =>
+        cb({
+          get: async () => ({ exists: () => true, data: () => doc }),
+          update: vi.fn(),
+          set: vi.fn(),
+        }),
+    );
+
+    useGameStore.getState().updateTrainer({ name: 'Alex' });
+
+    // Simulate reload with savedRoomTrainerName persisted
+    useRoomStore.setState({
+      playerId: 'player-1',
+      savedRoomCode: 'NAME-4201',
+      savedRole: 'player',
+      savedRoomTrainerName: 'Misty',
+      status: 'disconnected',
+      roomCode: null,
+      role: null,
+      roomDoc: null,
+      isOnline: true,
+    });
+
+    await useRoomStore.getState().reconnectSavedRoom();
+    expect(useRoomStore.getState().status).toBe('connected');
+    expect(useRoomStore.getState().role).toBe('player');
+    expect(useRoomStore.getState().savedRoomTrainerName).toBe('Misty');
+    expect(useGameStore.getState().trainer.name).toBe('Misty');
+    expect(selectPersistedState(useGameStore.getState()).trainer.name).toBe(
+      'Alex',
+    );
+
+    // Snapshot updates savedRoomTrainerName when participant renames in room
+    const renamedDoc = {
+      ...doc,
+      players: {
+        ...doc.players,
+        'player-1': {
+          ...doc.players['player-1'],
+          trainerName: 'Misty Waterflower',
+          lastPatchId: 'patch-rename-1',
+        },
+      },
+    };
+    snapshotHandlers[snapshotHandlers.length - 1]?.onNext({
+      exists: () => true,
+      data: () => renamedDoc,
+      metadata: { fromCache: false, hasPendingWrites: false },
+    });
+    expect(useRoomStore.getState().savedRoomTrainerName).toBe(
+      'Misty Waterflower',
+    );
+
+    // Room deletion clears savedRoomTrainerName
+    snapshotHandlers[snapshotHandlers.length - 1]?.onNext({
+      exists: () => false,
+      data: () => undefined,
+      metadata: { fromCache: false, hasPendingWrites: false },
+    });
+    expect(useRoomStore.getState().savedRoomCode).toBeNull();
+    expect(useRoomStore.getState().savedRole).toBeNull();
+    expect(useRoomStore.getState().savedRoomTrainerName).toBeNull();
+  });
+
+  it('keeps legacy persisted sessions without savedRoomTrainerName backwards-compatible on reconnect', async () => {
+    const doc = makeRoomDoc('NAME-4202', 'player-1', 'Brock');
+    doc.players['host-1'].trainerName = 'Alex'; // matches offline default
+
+    firestoreMocks.runTransaction.mockImplementation(
+      async (_db: unknown, cb: (tx: unknown) => Promise<unknown>) =>
+        cb({
+          get: async () => ({ exists: () => true, data: () => doc }),
+          update: vi.fn(),
+          set: vi.fn(),
+        }),
+    );
+
+    useGameStore.getState().updateTrainer({ name: 'Alex' });
+    useRoomStore.setState({
+      playerId: 'player-1',
+      savedRoomCode: 'NAME-4202',
+      savedRole: 'player',
+      savedRoomTrainerName: null, // legacy storage without savedRoomTrainerName
+      status: 'disconnected',
+      roomCode: null,
+      role: null,
+      roomDoc: null,
+      isOnline: true,
+    });
+
+    await useRoomStore.getState().reconnectSavedRoom();
+    expect(useRoomStore.getState().status).toBe('connected');
+    expect(useRoomStore.getState().role).toBe('player');
+    expect(useRoomStore.getState().savedRoomTrainerName).toBe('Brock');
+    expect(useGameStore.getState().trainer.name).toBe('Brock');
+  });
 });
 

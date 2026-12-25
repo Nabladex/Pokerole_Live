@@ -170,6 +170,7 @@ import {
 import { selectPersistedState, useGameStore } from '../store/useGameStore';
 import {
   applyRemotePlayerSnapshotToGameStore,
+  selectPersistedRoomState,
   useRoomStore,
 } from '../store/useRoomStore';
 import type {
@@ -9147,6 +9148,232 @@ describe('Pre-write RoomDocument UTF-8 size guards', () => {
     expect(firestoreMocks.updateDoc).not.toHaveBeenCalled();
   });
 });
+
+describe('playerId-first lookup, host reclaim guard, and savedRoomTrainerName persistence', () => {
+  beforeEach(() => {
+    firestoreMocks.runTransaction.mockReset();
+    firestoreMocks.updateDoc.mockReset();
+    firestoreMocks.onSnapshot.mockReset();
+    authMocks.authInstance.currentUser = { uid: 'test-anon-uid' };
+  });
+
+  function makeReconnectRoom(): RoomDocument {
+    const room = buildFreshRoomDocument({
+      roomCode: 'PIKA-7711',
+      hostId: 'host-oak',
+      masterUid: 'host-uid',
+      trainerName: 'Alex',
+      trainerRank: 'master',
+      defenseMode: 'videogame',
+      patchId: 'patch-host-1',
+      now: 1000,
+    });
+    room.players['player-ash'] = {
+      ...room.players['host-oak'],
+      playerId: 'player-ash',
+      authUid: 'player-uid',
+      trainerName: 'Ash',
+      trainerRank: 'rookie',
+      role: 'player',
+      lastPatchId: 'patch-ash-1',
+    };
+    return room;
+  }
+
+  it('reconnects a returning player directly by playerId even when stale offline trainerName matches the Master', async () => {
+    const room = makeReconnectRoom();
+    const txUpdate = vi.fn();
+    firestoreMocks.runTransaction.mockImplementation(
+      async (_db: unknown, cb: (tx: unknown) => Promise<unknown>) =>
+        cb({
+          get: async () => ({ exists: () => true, data: () => room }),
+          update: txUpdate,
+          set: vi.fn(),
+        }),
+    );
+
+    const res = await joinLiveRoom({
+      roomCode: 'PIKA-7711',
+      playerId: 'player-ash',
+      trainerName: 'Alex', // stale offline default matching Master's room name
+      trainerRank: 'rookie',
+    });
+
+    expect(res.ok).toBe(true);
+    if (res.ok) {
+      expect(res.playerId).toBe('player-ash');
+      expect(res.role).toBe('player');
+      expect(res.roomDoc.players['player-ash'].trainerName).toBe('Ash');
+    }
+    expect(txUpdate).toHaveBeenCalledTimes(1);
+  });
+
+  it('reconnects a returning Master directly by playerId even when stale offline trainerName matches another player', async () => {
+    const room = makeReconnectRoom();
+    const txUpdate = vi.fn();
+    firestoreMocks.runTransaction.mockImplementation(
+      async (_db: unknown, cb: (tx: unknown) => Promise<unknown>) =>
+        cb({
+          get: async () => ({ exists: () => true, data: () => room }),
+          update: txUpdate,
+          set: vi.fn(),
+        }),
+    );
+
+    const res = await joinLiveRoom({
+      roomCode: 'PIKA-7711',
+      playerId: 'host-oak',
+      trainerName: 'Ash', // stale offline name colliding with another player
+      trainerRank: 'master',
+    });
+
+    expect(res.ok).toBe(true);
+    if (res.ok) {
+      expect(res.playerId).toBe('host-oak');
+      expect(res.role).toBe('master');
+      expect(res.roomDoc.players['host-oak'].trainerName).toBe('Alex');
+    }
+    expect(txUpdate).toHaveBeenCalledTimes(1);
+  });
+
+  it('never switches effectiveId or demotes role when hostId passes confirmReclaimExistingName or preferNameReclaim', async () => {
+    const room = makeReconnectRoom();
+    const found = findExistingPlayerEntry(room, 'host-oak', 'Ash', {
+      allowNameReclaim: true,
+      preferNameReclaim: true,
+    });
+    expect(found?.playerId).toBe('host-oak');
+    expect(found?.role).toBe('master');
+
+    const txUpdate = vi.fn();
+    firestoreMocks.runTransaction.mockImplementation(
+      async (_db: unknown, cb: (tx: unknown) => Promise<unknown>) =>
+        cb({
+          get: async () => ({ exists: () => true, data: () => room }),
+          update: txUpdate,
+          set: vi.fn(),
+        }),
+    );
+
+    const res = await joinLiveRoom({
+      roomCode: 'PIKA-7711',
+      playerId: 'host-oak',
+      trainerName: 'Ash',
+      trainerRank: 'master',
+      confirmReclaimExistingName: true,
+    });
+
+    expect(res.ok).toBe(true);
+    if (res.ok) {
+      expect(res.playerId).toBe('host-oak');
+      expect(res.role).toBe('master');
+    }
+    expect(txUpdate).toHaveBeenCalledTimes(1);
+  });
+
+  it('still rejects Master name and prompts for non-Master conflict when a new playerId joins', async () => {
+    const room = makeReconnectRoom();
+    const txUpdate = vi.fn();
+    firestoreMocks.runTransaction.mockImplementation(
+      async (_db: unknown, cb: (tx: unknown) => Promise<unknown>) =>
+        cb({
+          get: async () => ({ exists: () => true, data: () => room }),
+          update: txUpdate,
+          set: vi.fn(),
+        }),
+    );
+
+    await expect(
+      joinLiveRoom({
+        roomCode: 'PIKA-7711',
+        playerId: 'new-client-1',
+        trainerName: 'alex',
+        trainerRank: 'rookie',
+      }),
+    ).rejects.toThrow(MASTER_NAME_RESERVED_ERROR);
+
+    const conflict = await joinLiveRoom({
+      roomCode: 'PIKA-7711',
+      playerId: 'new-client-1',
+      trainerName: 'ash',
+      trainerRank: 'rookie',
+    });
+    expect(conflict.ok).toBe(false);
+    if (!conflict.ok) {
+      expect(conflict.nameConflict.existingPlayerId).toBe('player-ash');
+      expect(conflict.nameConflict.role).toBe('player');
+    }
+    expect(txUpdate).not.toHaveBeenCalled();
+
+    const confirmed = await joinLiveRoom({
+      roomCode: 'PIKA-7711',
+      playerId: 'new-client-1',
+      trainerName: 'ash',
+      trainerRank: 'rookie',
+      confirmReclaimExistingName: true,
+    });
+    expect(confirmed.ok).toBe(true);
+    if (confirmed.ok) {
+      expect(confirmed.playerId).toBe('player-ash');
+      expect(confirmed.role).toBe('player');
+    }
+  });
+
+  it('persists savedRoomTrainerName in useRoomStore partialize, isolates offline trainer, and clears it on leaveRoom', async () => {
+    const room = makeReconnectRoom();
+    firestoreMocks.runTransaction.mockImplementation(
+      async (_db: unknown, cb: (tx: unknown) => Promise<unknown>) =>
+        cb({
+          get: async () => ({ exists: () => true, data: () => room }),
+          update: vi.fn(),
+          set: vi.fn(),
+        }),
+    );
+    firestoreMocks.onSnapshot.mockImplementation(() => vi.fn());
+
+    useGameStore.getState().resetLocalSession();
+    useGameStore.getState().updateTrainer({ name: 'Alex' });
+    useRoomStore.setState({
+      playerId: 'player-ash',
+      savedRoomCode: null,
+      savedRole: null,
+      savedRoomTrainerName: null,
+      status: 'disconnected',
+      roomCode: null,
+      role: null,
+      roomDoc: null,
+      isFromCache: false,
+      isOnline: true,
+      hasHydratedRemoteSelf: false,
+      hostAuthMismatch: false,
+      errorMessage: null,
+      pendingNameConflict: null,
+    });
+
+    const ok = await useRoomStore.getState().joinRoom('PIKA-7711', 'Ash');
+    expect(ok).toBe(true);
+    expect(useRoomStore.getState().savedRoomTrainerName).toBe('Ash');
+
+    // Offline localStorage save stays isolated with pre-room offline trainer name
+    const persistedGame = selectPersistedState(useGameStore.getState());
+    expect(persistedGame.trainer.name).toBe('Alex');
+    expect(useGameStore.getState().trainer.name).toBe('Ash');
+
+    // Persisted room store partialize includes savedRoomTrainerName
+    const persistedRoom = selectPersistedRoomState(useRoomStore.getState());
+    expect(persistedRoom).toEqual({
+      playerId: 'player-ash',
+      savedRoomCode: 'PIKA-7711',
+      savedRole: 'player',
+      savedRoomTrainerName: 'Ash',
+    });
+
+    await useRoomStore.getState().leaveRoom();
+    expect(useRoomStore.getState().savedRoomTrainerName).toBeNull();
+    expect(useGameStore.getState().trainer.name).toBe('Alex');
+  });
+});
+
 
 
 

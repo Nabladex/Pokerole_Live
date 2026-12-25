@@ -370,6 +370,14 @@ export function findExistingPlayerEntry(
   },
 ): RoomPlayerEntry | null {
   const players = doc.players ?? {};
+  const directEntry = players[playerId] ?? null;
+  const isHostOrMaster =
+    doc.hostId === playerId ||
+    (directEntry !== null && isMasterParticipant(doc, directEntry));
+  if (isHostOrMaster && directEntry) {
+    return directEntry;
+  }
+
   const wanted = trainerName.trim().toLowerCase();
   const allowNameReclaim = options?.allowNameReclaim ?? true;
 
@@ -385,12 +393,13 @@ export function findExistingPlayerEntry(
     );
   };
 
-  if (options?.preferNameReclaim) {
+  if (options?.preferNameReclaim && !isHostOrMaster) {
     const reclaimed = findNonMasterByName();
     if (reclaimed) return reclaimed;
   }
 
-  if (players[playerId]) return players[playerId];
+  if (directEntry) return directEntry;
+  if (isHostOrMaster) return null;
   return findNonMasterByName();
 }
 
@@ -445,45 +454,55 @@ export async function joinLiveRoom(params: {
     }
 
     const existingDoc = normalizeRoomDocument(snap.data() as RoomDocument);
-    const playersList = Object.values(existingDoc.players ?? {});
+    const directEntry = existingDoc.players?.[params.playerId] ?? null;
+    const isDirectHost =
+      existingDoc.hostId === params.playerId ||
+      (directEntry !== null && isMasterParticipant(existingDoc, directEntry));
+    const shouldCheckNameConflicts =
+      !isDirectHost && (!directEntry || confirmReclaim);
 
-    // Blocca SEMPRE il nome del Master/host per qualsiasi altro playerId
-    const masterNameMatch = playersList.find(
-      (e) =>
-        e.playerId !== params.playerId &&
-        isMasterParticipant(existingDoc, e) &&
-        e.trainerName.trim().toLowerCase() === wanted,
-    );
-    if (masterNameMatch) {
-      throw new Error(MASTER_NAME_RESERVED_ERROR);
-    }
+    if (shouldCheckNameConflicts) {
+      const playersList = Object.values(existingDoc.players ?? {});
 
-    const conflict = findRoomNameConflict(
-      existingDoc,
-      cleanName,
-      params.playerId,
-    );
-    if (conflict) {
-      const conflictEntry = existingDoc.players?.[conflict.existingPlayerId];
-      if (
-        conflict.existingPlayerId === existingDoc.hostId ||
-        conflict.role === 'master' ||
-        (conflictEntry && isMasterParticipant(existingDoc, conflictEntry))
-      ) {
+      // Blocca SEMPRE il nome del Master/host per qualsiasi altro playerId
+      const masterNameMatch = playersList.find(
+        (e) =>
+          e.playerId !== params.playerId &&
+          isMasterParticipant(existingDoc, e) &&
+          e.trainerName.trim().toLowerCase() === wanted,
+      );
+      if (masterNameMatch) {
         throw new Error(MASTER_NAME_RESERVED_ERROR);
       }
-      if (!confirmReclaim) {
-        return { ok: false, nameConflict: conflict };
+
+      const conflict = findRoomNameConflict(
+        existingDoc,
+        cleanName,
+        params.playerId,
+      );
+      if (conflict) {
+        const conflictEntry = existingDoc.players?.[conflict.existingPlayerId];
+        if (
+          conflict.existingPlayerId === existingDoc.hostId ||
+          conflict.role === 'master' ||
+          (conflictEntry && isMasterParticipant(existingDoc, conflictEntry))
+        ) {
+          throw new Error(MASTER_NAME_RESERVED_ERROR);
+        }
+        if (!confirmReclaim) {
+          return { ok: false, nameConflict: conflict };
+        }
       }
     }
 
+    const allowReclaim = confirmReclaim && !isDirectHost;
     const existingEntry = findExistingPlayerEntry(
       existingDoc,
       params.playerId,
       cleanName,
       {
-        allowNameReclaim: confirmReclaim,
-        preferNameReclaim: confirmReclaim,
+        allowNameReclaim: allowReclaim,
+        preferNameReclaim: allowReclaim,
       },
     );
 

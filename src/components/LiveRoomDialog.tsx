@@ -57,7 +57,6 @@ export function LiveRoomDialog({ open, onClose }: LiveRoomDialogProps) {
   const reclaimFocusTimerRef = useRef<number | null>(null);
 
   const trainer = useGameStore((s) => s.trainer);
-  const updateTrainer = useGameStore((s) => s.updateTrainer);
 
   const status = useRoomStore((s) => s.status);
   const roomCode = useRoomStore((s) => s.roomCode);
@@ -163,37 +162,25 @@ export function LiveRoomDialog({ open, onClose }: LiveRoomDialogProps) {
     if (isMasterNameInvalid) return;
     clearError();
     clearPendingNameConflict();
-    const previousName = trainer.name.trim();
-    const ok = await createRoom(cleanMasterName);
-    if (ok && cleanMasterName !== previousName) {
-      updateTrainer({ name: cleanMasterName });
-    }
+    await createRoom(cleanMasterName);
   };
 
   const handleJoinRoom = async (e: React.FormEvent) => {
     e.preventDefault();
     if (isJoinNameInvalid || !joinCodeInput.trim()) return;
     clearError();
-    const previousName = trainer.name.trim();
-    const ok = await joinRoom(joinCodeInput, cleanJoinName, {
+    await joinRoom(joinCodeInput, cleanJoinName, {
       requireReclaimConfirmation: true,
     });
-    if (ok && cleanJoinName !== previousName) {
-      updateTrainer({ name: cleanJoinName });
-    }
   };
 
   const handleConfirmReclaim = async () => {
     if (isJoinNameInvalid || !joinCodeInput.trim()) return;
     clearError();
-    const previousName = trainer.name.trim();
-    const ok = await joinRoom(joinCodeInput, cleanJoinName, {
+    await joinRoom(joinCodeInput, cleanJoinName, {
       requireReclaimConfirmation: true,
       confirmReclaimExistingName: true,
     });
-    if (ok && cleanJoinName !== previousName) {
-      updateTrainer({ name: cleanJoinName });
-    }
   };
 
   const handleRejectReclaim = () => {
