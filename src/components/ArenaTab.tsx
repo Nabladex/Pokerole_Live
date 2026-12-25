@@ -1440,22 +1440,53 @@ export function ArenaTab({
         aria-hidden="true"
         className="pr-sketch-watermark pr-sketch-subtle pointer-events-none right-0 top-6 hidden w-[460px] max-w-[55%] object-contain sm:block"
       />
-      <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-[#232323] bg-[#3C3C3B] px-4 py-3 text-[#F1F1F3] shadow-sm">
-        <div>
-          <p className="text-[10px] font-bold uppercase tracking-[0.14em] text-[#BDBDB8]">
-            Scheda Gestione Lotta
-          </p>
-          <h1 className="font-display text-xl font-extrabold tracking-tight text-white sm:text-2xl">
-            Arena — Combattimento &amp; Cattura
+      <div className="flex flex-wrap items-center justify-between gap-2.5 rounded-xl border border-[#232323] bg-[#3C3C3B] px-3.5 py-2.5 text-[#F1F1F3] shadow-sm">
+        <div className="flex flex-wrap items-center gap-2">
+          <h1 className="font-display text-base font-extrabold tracking-tight text-white sm:text-lg">
+            Arena Master
           </h1>
-          <p className="text-xs text-[#D3D3CE]">
-            Calcolo automatico di Precisione, Schivata/Contrasto, Danni con
-            STAB ed Efficacia Tipo, e Tiro Cattura secondo Pokérole 3.0.
-          </p>
+          <span className="font-mono-num rounded-md border border-[#A67213]/60 bg-[#D99B26]/20 px-2 py-0.5 text-[11px] font-bold text-[#F9EAC7]">
+            Round {activeArena.round}
+          </span>
+          {isLive && roomDoc && (
+            <span
+              className={`inline-flex flex-wrap items-center gap-1.5 rounded-md border px-2 py-0.5 text-[11px] font-semibold ${
+                roomIsOnline && roomStatus === 'connected'
+                  ? 'border-[var(--pr-accent-emerald)]/45 bg-[var(--pr-accent-emerald)]/15 text-[#A7F3D0]'
+                  : 'border-[var(--pr-accent-gold)]/50 bg-[var(--pr-accent-gold)]/15 text-[#FDE68A]'
+              }`}
+              title={
+                liveBattle?.lastActorName
+                  ? `Ultima azione: ${liveBattle.lastActorName}`
+                  : undefined
+              }
+            >
+              {roomIsOnline && roomStatus === 'connected' ? (
+                <Radio
+                  className="h-3 w-3 animate-pulse text-[#34D399]"
+                  aria-hidden="true"
+                />
+              ) : (
+                <WifiOff className="h-3 w-3 text-[#FBBF24]" aria-hidden="true" />
+              )}
+              <span>
+                Live <code className="font-mono-num font-bold">{roomCode}</code>
+              </span>
+              <span className="inline-flex items-center gap-0.5 opacity-85">
+                <Users className="h-3 w-3" aria-hidden="true" />
+                {Object.keys(roomDoc.players ?? {}).length}
+              </span>
+              {roomErrorMessage && (
+                <span className="font-bold text-[#FCA5A5]">
+                  • {roomErrorMessage}
+                </span>
+              )}
+            </span>
+          )}
         </div>
 
-        <div className="flex flex-wrap items-center gap-2">
-          <div className="flex items-center gap-1.5 rounded-lg border border-[var(--pr-border)] bg-[var(--pr-surface)] px-2.5 py-1.5 text-xs">
+        <div className="flex flex-wrap items-center gap-1.5">
+          <div className="flex items-center gap-1 rounded-lg border border-[var(--pr-border)] bg-[var(--pr-surface)] px-2 py-1 text-xs">
             <label htmlFor="arena-weather" className="text-[var(--pr-text-muted)]">
               Meteo:
             </label>
@@ -1475,7 +1506,7 @@ export function ArenaTab({
               <option value="hail" className="bg-[var(--pr-surface)]">Grandine / Neve</option>
             </select>
             {activeWeather !== 'none' && weatherRoundsLeft > 0 && (
-              <span className="font-mono-num rounded bg-[var(--pr-accent-sky)]/20 px-1.5 py-0.5 text-[10px] font-bold text-[var(--pr-accent-sky)]">
+              <span className="font-mono-num rounded bg-[var(--pr-accent-sky)]/20 px-1 py-0.5 text-[10px] font-bold text-[var(--pr-accent-sky)]">
                 {weatherRoundsLeft}R
               </span>
             )}
@@ -1490,20 +1521,17 @@ export function ArenaTab({
               if (isLive) void swapRoomCombatants();
               else swapArenaCombatants();
             }}
-            className="pr-btn-secondary px-3 py-1.5 text-xs"
+            className="pr-btn-secondary px-2.5 py-1 text-xs"
+            title="Inverti Attaccante e Bersaglio"
           >
             <ArrowLeftRight className="h-3.5 w-3.5" aria-hidden="true" />
-            <span>Inverti Ruoli</span>
+            <span>Inverti</span>
           </button>
-
-          <span className="font-mono-num rounded-lg border border-[var(--pr-border-strong)] bg-[var(--pr-surface-inset)] px-3 py-1.5 text-xs font-bold text-[var(--pr-accent-gold)]">
-            Round {activeArena.round}
-          </span>
 
           <button
             type="button"
             onClick={handleEndRound}
-            className="inline-flex items-center gap-1.5 rounded-lg bg-[var(--pr-accent-gold)] px-3 py-1.5 text-xs font-bold text-[#1C1C1B] hover:bg-[var(--pr-accent-gold)]/90"
+            className="inline-flex items-center gap-1 rounded-lg bg-[var(--pr-accent-gold)] px-2.5 py-1 text-xs font-bold text-[#1C1C1B] hover:bg-[var(--pr-accent-gold)]/90"
           >
             <RefreshCw className="h-3.5 w-3.5" aria-hidden="true" />
             <span>Fine Round</span>
@@ -1512,13 +1540,12 @@ export function ArenaTab({
           <button
             type="button"
             onClick={handleResetEncounterUnified}
-            className="pr-btn-secondary px-2.5 py-1.5 text-xs text-[var(--pr-text-muted)]"
+            className="pr-btn-secondary px-2 py-1 text-xs text-[var(--pr-text-muted)]"
           >
             Reset
           </button>
         </div>
       </div>
-
 
       <ArenaMasterBanners ctx={masterUiCtx} />
 
@@ -1537,9 +1564,9 @@ export function ArenaTab({
         {(
           [
             { id: 'fight', label: '⚔️ Lotta' },
-            { id: 'switch', label: '🔄 Cambio & Schieramento' },
-            { id: 'actions', label: '🛡️ Azioni, Reazioni & Cattura' },
-            { id: 'controls', label: '⚙️ Controlli Master & Campo' },
+            { id: 'switch', label: '🔄 Cambio' },
+            { id: 'actions', label: '🛡️ Azioni & Cattura' },
+            { id: 'controls', label: '⚙️ Campo & Regole' },
           ] as Array<{ id: MasterArenaTabId; label: string }>
         ).map((tab) => {
           const active = masterArenaTab === tab.id;
@@ -1562,45 +1589,6 @@ export function ArenaTab({
         })}
       </nav>
 
-      {isLive && roomDoc && (
-        <div
-          className={`flex flex-wrap items-center justify-between gap-2 rounded-xl border px-3.5 py-2.5 text-xs ${
-            roomIsOnline && roomStatus === 'connected'
-              ? 'border-[var(--pr-accent-emerald)]/35 bg-[var(--pr-accent-emerald)]/10 text-[var(--pr-accent-emerald)]'
-              : 'border-[var(--pr-accent-gold)]/40 bg-[var(--pr-accent-gold)]/10 text-[var(--pr-accent-gold)]'
-          }`}
-        >
-          <div className="flex flex-wrap items-center gap-2">
-            {roomIsOnline && roomStatus === 'connected' ? (
-              <Radio
-                className="h-4 w-4 text-[var(--pr-accent-emerald)] animate-pulse"
-                aria-hidden="true"
-              />
-            ) : (
-              <WifiOff className="h-4 w-4 text-[var(--pr-accent-gold)]" aria-hidden="true" />
-            )}
-            <span className="font-semibold">
-              Arena Live Condivisa — Stanza{' '}
-              <code className="font-mono-num font-bold">{roomCode}</code>
-            </span>
-            <span className="inline-flex items-center gap-1 rounded bg-[var(--pr-surface-inset)]/70 px-2 py-0.5 text-[11px]">
-              <Users className="h-3 w-3" aria-hidden="true" />
-              <span>{Object.keys(roomDoc.players ?? {}).length} giocatori</span>
-            </span>
-          </div>
-
-          <div className="flex flex-wrap items-center gap-2 text-[11px] opacity-90">
-            {roomErrorMessage && (
-              <span className="text-[var(--pr-accent-crimson)] font-semibold">
-                {roomErrorMessage}
-              </span>
-            )}
-            {liveBattle?.lastActorName && (
-              <span>Ultima azione: {liveBattle.lastActorName}</span>
-            )}
-          </div>
-        </div>
-      )}
 
       {masterArenaTab === 'fight' && <MasterFightTab ctx={masterUiCtx} />}
       {masterArenaTab === 'switch' && <MasterSwitchTab ctx={masterUiCtx} />}

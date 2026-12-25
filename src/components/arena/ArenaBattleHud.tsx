@@ -71,14 +71,28 @@ export function ArenaBattleHud({ ctx }: { ctx: MasterUiCtx }) {
   };
   const activeWeatherId = ctx.activeWeather ?? 'none';
   const weatherRounds = activeBattlefield.weatherRoundsLeft ?? 0;
-  const terrainName = activeBattlefield.terrain && activeBattlefield.terrain !== 'none'
-    ? activeBattlefield.terrain
-    : 'Nessuno';
+  const hasTerrain = Boolean(
+    activeBattlefield.terrain && activeBattlefield.terrain !== 'none',
+  );
+  const screensCount =
+    activeBattlefield.attackerScreens.length +
+    activeBattlefield.defenderScreens.length;
+  const hazardsCount = activeBattlefield.defenderHazards.length;
   const otherEffects = [
-    activeBattlefield.attackerTailwindRounds ? `Ventoincoda Att. (${activeBattlefield.attackerTailwindRounds}R)` : null,
-    activeBattlefield.defenderTailwindRounds ? `Ventoincoda Dif. (${activeBattlefield.defenderTailwindRounds}R)` : null,
+    activeBattlefield.attackerTailwindRounds
+      ? `Ventoincoda Att. (${activeBattlefield.attackerTailwindRounds}R)`
+      : null,
+    activeBattlefield.defenderTailwindRounds
+      ? `Ventoincoda Dif. (${activeBattlefield.defenderTailwindRounds}R)`
+      : null,
     ctx.trickRoomActive ? 'Distortozona' : null,
-  ].filter(Boolean);
+  ].filter((v): v is string => Boolean(v));
+  const hasAnyCondition =
+    activeWeatherId !== 'none' ||
+    hasTerrain ||
+    otherEffects.length > 0 ||
+    screensCount > 0 ||
+    hazardsCount > 0;
 
   return (
     <>
@@ -87,70 +101,67 @@ export function ArenaBattleHud({ ctx }: { ctx: MasterUiCtx }) {
         aria-label="Il Campo di Battaglia"
         className="overflow-hidden rounded-2xl border-2 border-[var(--pr-border-strong)] bg-[var(--pr-surface)] shadow-sm"
       >
-        {/* Charcoal Header Bar */}
-        <div className="flex flex-wrap items-center justify-between gap-2 bg-[#3C3C3B] px-4 py-2 text-white">
-          <span className="font-display text-[11px] font-bold uppercase tracking-[0.12em] text-[#BDBDB8]">
-            Scheda Gestione Lotta
-          </span>
-          <span className="font-display text-sm font-extrabold tracking-wide text-white">
+        {/* Sleek Charcoal Header Bar */}
+        <div className="flex items-center justify-between gap-2 bg-[#3C3C3B] px-4 py-1.5 text-white">
+          <span className="font-display text-xs font-extrabold tracking-[0.08em] text-white">
             CAMPO DI LOTTA
           </span>
-          <span className="font-mono-num text-xs font-extrabold text-[#F9EAC7]">
-            {battleSides.allySideIds.length || 1} vs {battleSides.foeSideIds.length || 1}
+          <span className="font-mono-num rounded bg-[#232323]/60 px-2 py-0.5 text-[11px] font-extrabold text-[#F9EAC7]">
+            {battleSides.allySideIds.length || 1} vs{' '}
+            {battleSides.foeSideIds.length || 1}
           </span>
         </div>
 
-        {/* Top 3 Condition Boxes (Meteo / Campo / Altro) */}
-        <div className="grid grid-cols-1 gap-2 border-b border-[var(--pr-border)] bg-[var(--pr-surface-alt)]/65 p-3 sm:grid-cols-3">
-          <div className="flex items-center justify-between gap-2 rounded-xl border border-[var(--pr-border-strong)] bg-[var(--pr-surface)] px-3 py-2">
-            <div>
-              <p className="text-[9px] font-extrabold uppercase tracking-wider text-[var(--pr-text-muted)]">
-                Meteo Attivo
-              </p>
-              <p className="font-display text-xs font-extrabold text-[var(--pr-text)]">
-                {weatherLabelMap[activeWeatherId] ?? activeWeatherId}
-              </p>
-            </div>
+        {/* Contextual Condition Bar — shown only when active */}
+        {hasAnyCondition && (
+          <div className="flex flex-wrap items-center gap-1.5 border-b border-[var(--pr-border)] bg-[var(--pr-surface-alt)]/65 px-3 py-2 text-[11px]">
             {activeWeatherId !== 'none' && (
-              <div className="flex items-center gap-0.5" title={`${weatherRounds} round rimanenti`}>
-                {Array.from({ length: 4 }, (_, i) => (
+              <span className="inline-flex items-center gap-1.5 rounded-lg border border-[var(--pr-border-strong)] bg-[var(--pr-surface)] px-2.5 py-1 font-bold text-[var(--pr-text)]">
+                <span>Meteo: {weatherLabelMap[activeWeatherId] ?? activeWeatherId}</span>
+                {weatherRounds > 0 && (
                   <span
-                    key={i}
-                    className={`inline-block h-3.5 w-3.5 rounded-[3px] border text-center text-[9px] font-black leading-3 ${
-                      i < weatherRounds
-                        ? 'border-[#A67213] bg-[#D99B26] text-[#1C1C1B]'
-                        : 'border-[var(--pr-border)] bg-[var(--pr-surface-alt)] text-transparent'
-                    }`}
+                    className="inline-flex items-center gap-0.5"
+                    title={`${weatherRounds} round rimanenti`}
                   >
-                    ✓
+                    {Array.from({ length: 4 }, (_, i) => (
+                      <span
+                        key={i}
+                        className={`inline-block h-2 w-2 rounded-full ${
+                          i < weatherRounds
+                            ? 'bg-[#D99B26]'
+                            : 'bg-[var(--pr-border)]'
+                        }`}
+                      />
+                    ))}
                   </span>
-                ))}
-              </div>
+                )}
+              </span>
+            )}
+            {hasTerrain && (
+              <span className="rounded-lg border border-[var(--pr-accent-emerald)]/45 bg-[var(--pr-accent-emerald)]/12 px-2.5 py-1 font-bold capitalize text-[var(--pr-accent-emerald)]">
+                Campo: {activeBattlefield.terrain}
+              </span>
+            )}
+            {otherEffects.map((eff) => (
+              <span
+                key={eff}
+                className="rounded-lg border border-[var(--pr-accent-violet)]/45 bg-[var(--pr-accent-violet)]/12 px-2.5 py-1 font-bold text-[var(--pr-accent-violet)]"
+              >
+                {eff}
+              </span>
+            ))}
+            {screensCount > 0 && (
+              <span className="rounded-lg border border-[var(--pr-accent-sky)]/45 bg-[var(--pr-accent-sky)]/12 px-2.5 py-1 font-bold text-[var(--pr-accent-sky)]">
+                Barriere: {screensCount}
+              </span>
+            )}
+            {hazardsCount > 0 && (
+              <span className="rounded-lg border border-[var(--pr-accent-gold)]/50 bg-[var(--pr-accent-gold)]/12 px-2.5 py-1 font-bold text-[var(--pr-accent-gold)]">
+                Trappole: {hazardsCount}
+              </span>
             )}
           </div>
-
-          <div className="flex items-center justify-between gap-2 rounded-xl border border-[var(--pr-border-strong)] bg-[var(--pr-surface)] px-3 py-2">
-            <div>
-              <p className="text-[9px] font-extrabold uppercase tracking-wider text-[var(--pr-text-muted)]">
-                Campo Attivo
-              </p>
-              <p className="font-display text-xs font-extrabold capitalize text-[var(--pr-text)]">
-                {terrainName}
-              </p>
-            </div>
-          </div>
-
-          <div className="flex items-center justify-between gap-2 rounded-xl border border-[var(--pr-border-strong)] bg-[var(--pr-surface)] px-3 py-2">
-            <div className="min-w-0">
-              <p className="text-[9px] font-extrabold uppercase tracking-wider text-[var(--pr-text-muted)]">
-                Altro / Effetti
-              </p>
-              <p className="truncate font-display text-xs font-extrabold text-[var(--pr-text)]">
-                {otherEffects.length > 0 ? otherEffects.join(' • ') : 'Nessun effetto extra'}
-              </p>
-            </div>
-          </div>
-        </div>
+        )}
 
         <div className="space-y-3 p-3 sm:p-4">
         {battleSides.format === '1v1' &&

@@ -12,18 +12,16 @@ import {
   getEffectiveMoveFlags,
 } from '../../engine/moveFormulas';
 import {
-  COREBOOK_TYPE_COLORS,
   D6SuccessIcon,
-  MoveCategoryIcon,
-  MoveEffectIcon,
-  MoveTargetIcon,
-  normalizeMoveTargetId,
-  WillShieldIcon,
 } from '../icons';
 import { TypeBadge } from '../TypeBadge';
+import {
+  ArenaMoveCard,
+  SelectedMoveInspector,
+  type MoveBadgeItem,
+} from '../arena/MoveDisplay';
 import type { PlayerArenaViewProps } from './types';
 import {
-  CATEGORY_LABEL,
   resolveEffectivePokemonTypes,
   formatEffectivenessMultiplier,
   toSpeciesTypes,
@@ -255,7 +253,7 @@ export function FightMenuPanel({
                     );
                   })()}
 
-                <ul className="grid max-h-80 grid-cols-1 gap-2 overflow-y-auto pr-1 sm:grid-cols-2">
+                <ul className="grid max-h-[26rem] grid-cols-1 gap-2 overflow-y-auto pr-1 sm:grid-cols-2">
                   {moves.map((id) => {
                     const mv = p.data.movesMap[id];
                     if (!mv) return null;
@@ -263,30 +261,19 @@ export function FightMenuPanel({
                       mv,
                       p.activeWeather,
                     );
-                    const color =
-                      COREBOOK_TYPE_COLORS[effectiveMoveType] ??
-                      p.data.typeChart[effectiveMoveType]?.color ??
-                      '#7D8591';
-                    const targetIconId = normalizeMoveTargetId(mv.target);
-                    const hasStatUp = Boolean(
-                      mv.statChanges?.some((sc) => sc.delta > 0),
-                    );
-                    const hasStatDown = Boolean(
-                      mv.statChanges?.some((sc) => sc.delta < 0),
-                    );
-                    const chanceDiceCount = mv.chanceEffects?.reduce(
-                      (max, ce) => Math.max(max, ce.dice ?? 0),
-                      0,
-                    ) ?? 0;
-                    const hasChance = chanceDiceCount > 0;
-                    const isRangedMove =
-                      mv.category === 'Special' || Boolean(mv.isRanged);
                     const selected = id === p.activeMoveId;
 
                     const dynaMap = isAttackerDynamax
                       ? mapMoveToDynamaxMove(mv, isAttackerGigamax)
                       : null;
                     const moveTitle = dynaMap ? dynaMap.dynamaxNameIt : mv.nameIt;
+                    const powerLabel = dynaMap
+                      ? dynaMap.isBarrier
+                        ? 'BAR'
+                        : `POT ${mv.power}+2`
+                      : mv.category === 'Support'
+                        ? 'SUPP'
+                        : `POT ${mv.power}`;
 
                     const isZCompatible = Boolean(
                       p.useZMoveNext &&
@@ -358,201 +345,184 @@ export function FightMenuPanel({
                           })
                         : null;
 
+                    const badges: MoveBadgeItem[] = [];
+                    if (eff && eff.tag === 'super') {
+                      badges.push({
+                        key: 'eff-super',
+                        label:
+                          eff.multiplier >= 4
+                            ? 'Superefficace ×4'
+                            : 'Superefficace ×2',
+                        className:
+                          'rounded border border-[var(--pr-accent-emerald)]/50 bg-[var(--pr-accent-emerald)]/15 px-1.5 py-0.5 text-[10px] font-bold text-[var(--pr-accent-emerald)]',
+                      });
+                    } else if (eff && eff.tag === 'not_very') {
+                      badges.push({
+                        key: 'eff-nv',
+                        label:
+                          eff.multiplier <= 0.25
+                            ? 'Non molto efficace ¼'
+                            : 'Non molto efficace ½',
+                        className:
+                          'rounded border border-[var(--pr-accent-gold)]/50 bg-[var(--pr-accent-gold)]/15 px-1.5 py-0.5 text-[10px] font-bold text-[var(--pr-accent-gold)]',
+                      });
+                    } else if (eff && eff.tag === 'immune') {
+                      badges.push({
+                        key: 'eff-imm',
+                        label: eff.labelIt.startsWith('Immune (')
+                          ? `${eff.labelIt} ×0`
+                          : 'Inefficace ×0',
+                        title: eff.labelIt,
+                        className:
+                          'rounded border border-[var(--pr-border-strong)] bg-[var(--pr-surface-alt)] px-1.5 py-0.5 text-[10px] font-bold text-[var(--pr-text-muted)]',
+                      });
+                    }
+                    if (oorCheck && !oorCheck.canHit) {
+                      badges.push({
+                        key: 'oor-miss',
+                        label: '🕳️ Fuori Tiro',
+                        className:
+                          'rounded border border-[var(--pr-accent-gold)]/50 bg-[var(--pr-accent-gold)]/15 px-1.5 py-0.5 text-[10px] font-bold text-[var(--pr-accent-gold)]',
+                      });
+                    } else if (oorCheck && oorCheck.canHit) {
+                      badges.push({
+                        key: 'oor-hit',
+                        label: '✅ Colpisce Fuori Tiro',
+                        className:
+                          'rounded border border-[var(--pr-accent-emerald)]/50 bg-[var(--pr-accent-emerald)]/15 px-1.5 py-0.5 text-[10px] font-bold text-[var(--pr-accent-emerald)]',
+                      });
+                    }
+                    if (isChoiceOther) {
+                      badges.push({
+                        key: 'choice',
+                        label: 'Strumento Scelta',
+                        title: moveWarnings.join(' '),
+                        className:
+                          'rounded border border-[var(--pr-accent-gold)]/45 bg-[var(--pr-accent-gold)]/14 px-1.5 py-0.5 text-[10px] font-semibold text-[var(--pr-accent-gold)]',
+                      });
+                    }
+                    if (isAssaultVestBlocked) {
+                      badges.push({
+                        key: 'av',
+                        label: 'Corpetto Assalto',
+                        title: moveWarnings.join(' '),
+                        className:
+                          'rounded border border-[var(--pr-accent-gold)]/45 bg-[var(--pr-accent-gold)]/14 px-1.5 py-0.5 text-[10px] font-semibold text-[var(--pr-accent-gold)]',
+                      });
+                    }
+                    const mtBadge = getMoveMultiTargetBadge(mv);
+                    if (
+                      mtBadge &&
+                      (isMultiBattle ||
+                        mv.target === 'allFoes' ||
+                        mv.target === 'area' ||
+                        mv.target === 'ally' ||
+                        mv.target === 'allies')
+                    ) {
+                      badges.push({
+                        key: 'mt',
+                        label: mtBadge.label,
+                        className: `rounded border px-1.5 py-0.5 text-[10px] font-bold ${mtBadge.className}`,
+                      });
+                    }
+
                     return (
                       <li key={id}>
-                        <button
-                          type="button"
-                          aria-pressed={selected}
-                          onClick={() => {
+                        <ArenaMoveCard
+                          move={mv}
+                          effectiveType={effectiveMoveType}
+                          typeChart={p.data.typeChart}
+                          selected={selected}
+                          displayName={moveTitle}
+                          powerLabel={powerLabel}
+                          isZCompatible={isZCompatible}
+                          isZDimmed={isZDimmed}
+                          badges={badges}
+                          onSelect={() => {
                             if (p.useZMoveNext && !isZCompatible) {
                               p.onToggleZMove(false);
                             }
                             p.onSelectMove(id);
                           }}
-                          style={{
-                            borderColor: isZCompatible
-                              ? 'var(--pr-pokedex-gold)'
-                              : selected
-                                ? 'var(--pr-pokedex-red)'
-                                : `color-mix(in oklab, ${color} 60%, var(--pr-border-strong))`,
-                            backgroundColor: selected
-                              ? `color-mix(in oklab, ${color} 20%, var(--pr-surface))`
-                              : `color-mix(in oklab, ${color} 10%, var(--pr-surface))`,
-                          }}
-                          className={`flex min-h-[5.5rem] w-full flex-col overflow-hidden rounded-xl border-2 text-left transition-all ${
-                            isZCompatible
-                              ? 'ring-2 ring-[var(--pr-pokedex-gold)]/55'
-                              : selected
-                                ? 'shadow-md ring-2 ring-[var(--pr-pokedex-red)]/30'
-                                : 'hover:shadow-sm'
-                          } ${isZDimmed ? 'opacity-50' : ''}`}
-                        >
-                          {/* Corebook Charcoal Header Strip */}
-                          <div className="flex w-full items-center justify-between gap-2 bg-[#3C3C3B] px-2.5 py-1.5 text-white">
-                            <span className="font-display inline-flex min-w-0 items-center gap-1.5 truncate text-[13px] font-bold tracking-tight text-white">
-                              <span
-                                className="h-2.5 w-2.5 shrink-0 rounded-full border border-white/40"
-                                style={{ backgroundColor: color }}
-                                aria-hidden="true"
-                              />
-                              <span className="truncate">{moveTitle}</span>
-                            </span>
-                            <div className="flex shrink-0 items-center gap-1.5">
-                              {mv.costsWillPoint && (
-                                <span
-                                  title="Costa 1 Punto Volontà"
-                                  className="inline-flex items-center gap-0.5 rounded bg-[#844294] px-1 py-0.5 font-mono-num text-[9px] font-extrabold text-white"
-                                >
-                                  <WillShieldIcon size={9} className="shrink-0" />
-                                  −1
-                                </span>
-                              )}
-                              {isZCompatible && (
-                                <span className="rounded bg-[#D99B26] px-1 py-0.5 text-[9px] font-black text-[#1C1C1B]">
-                                  Z
-                                </span>
-                              )}
-                              <span className="font-mono-num text-[10px] font-extrabold tracking-wide text-[#F1F1F3]">
-                                {dynaMap
-                                  ? dynaMap.isBarrier
-                                    ? 'BAR'
-                                    : `POT ${mv.power}+2`
-                                  : mv.category === 'Support'
-                                    ? 'POT −'
-                                    : `POT ${mv.power}`}
-                              </span>
-                              <MoveCategoryIcon
-                                category={mv.category}
-                                size={15}
-                                className="shrink-0 rounded-[2px] border border-white/25"
-                                title={CATEGORY_LABEL[mv.category] ?? mv.category}
-                              />
-                            </div>
-                          </div>
-
-                          {/* Move Card Body with real Corebook Target & Effect Icons */}
-                          <div className="flex w-full flex-1 items-start justify-between gap-2 px-2.5 py-2">
-                            <div className="min-w-0 flex-1 space-y-1">
-                              <div className="flex flex-wrap items-center gap-1.5 text-[11px]">
-                                <TypeBadge
-                                  type={effectiveMoveType}
-                                  typeChart={p.data.typeChart}
-                                  size="xs"
-                                />
-                                <span className="text-[10px] font-bold uppercase tracking-wide text-[var(--pr-text-muted)]">
-                                  {CATEGORY_LABEL[mv.category] ?? mv.category}
-                                </span>
-                                {mv.neverMiss ? (
-                                  <span className="rounded bg-[#D99B26]/20 px-1 py-0.5 text-[10px] font-bold text-[var(--pr-text)]">
-                                    Infallibile
-                                  </span>
-                                ) : mv.lowAccuracy ? (
-                                  <span className="font-mono-num rounded bg-[#B82525]/15 px-1 py-0.5 text-[10px] font-bold text-[var(--pr-pokedex-red)]">
-                                    Prec −{mv.lowAccuracy}
-                                  </span>
-                                ) : null}
-                              </div>
-                            </div>
-                            <div className="flex shrink-0 flex-col items-end gap-1">
-                              <div className="flex items-center gap-1">
-                                <MoveTargetIcon target={targetIconId} size={22} title={`Bersaglio: ${mv.target ?? 'Singolo'}`} />
-                                {mv.neverMiss && (
-                                  <MoveEffectIcon effect="neverMiss" size={22} title="Inevitabile" />
-                                )}
-                              </div>
-                              <div className="flex items-center gap-1">
-                                {isRangedMove && (
-                                  <MoveEffectIcon effect="ranged" size={20} title="A Distanza" />
-                                )}
-                                {hasChance && (
-                                  <MoveEffectIcon effect="chance" size={20} title={`Dadi Opportunità: ${chanceDiceCount}`} />
-                                )}
-                                {hasStatUp && (
-                                  <MoveEffectIcon effect="statUp" size={20} title="Aumenta Statistica" />
-                                )}
-                                {hasStatDown && (
-                                  <MoveEffectIcon effect="statDown" size={20} title="Riduce Statistica" />
-                                )}
-                              </div>
-                            </div>
-                          </div>
-                          <div className="flex w-full flex-wrap items-center gap-1 px-2.5 pb-2 pt-0">
-                            {eff && eff.tag === 'super' && (
-                              <span className="rounded border border-[var(--pr-accent-emerald)]/50 bg-[var(--pr-accent-emerald)]/15 px-1.5 py-0.5 text-[10px] font-bold text-[var(--pr-accent-emerald)]">
-                                {eff.multiplier >= 4
-                                  ? 'Superefficace ×4'
-                                  : 'Superefficace ×2'}
-                              </span>
-                            )}
-                            {eff && eff.tag === 'not_very' && (
-                              <span className="rounded border border-[var(--pr-accent-gold)]/50 bg-[var(--pr-accent-gold)]/15 px-1.5 py-0.5 text-[10px] font-bold text-[var(--pr-accent-gold)]">
-                                {eff.multiplier <= 0.25
-                                  ? 'Non molto efficace ¼'
-                                  : 'Non molto efficace ½'}
-                              </span>
-                            )}
-                            {eff && eff.tag === 'immune' && (
-                              <span
-                                title={eff.labelIt}
-                                className="rounded border border-[var(--pr-border-strong)] bg-[var(--pr-surface-alt)] px-1.5 py-0.5 text-[10px] font-bold text-[var(--pr-text-muted)]"
-                              >
-                                {eff.labelIt.startsWith('Immune (')
-                                  ? `${eff.labelIt} ×0`
-                                  : 'Inefficace ×0'}
-                              </span>
-                            )}
-                            {oorCheck && !oorCheck.canHit && (
-                              <span className="rounded border border-[var(--pr-accent-gold)]/50 bg-[var(--pr-accent-gold)]/15 px-1.5 py-0.5 text-[10px] font-bold text-[var(--pr-accent-gold)]">
-                                🕳️ Fuori Tiro
-                              </span>
-                            )}
-                            {oorCheck && oorCheck.canHit && (
-                              <span className="rounded border border-[var(--pr-accent-emerald)]/50 bg-[var(--pr-accent-emerald)]/15 px-1.5 py-0.5 text-[10px] font-bold text-[var(--pr-accent-emerald)]">
-                                ✅ Colpisce Fuori Tiro
-                              </span>
-                            )}
-                            {isChoiceOther && (
-                              <span
-                                title={moveWarnings.join(' ')}
-                                className="rounded border border-[var(--pr-accent-gold)]/45 bg-[var(--pr-accent-gold)]/14 px-1.5 py-0.5 text-[10px] font-semibold text-[var(--pr-accent-gold)]"
-                              >
-                                Strumento Scelta
-                              </span>
-                            )}
-                            {isAssaultVestBlocked && (
-                              <span
-                                title={moveWarnings.join(' ')}
-                                className="rounded border border-[var(--pr-accent-gold)]/45 bg-[var(--pr-accent-gold)]/14 px-1.5 py-0.5 text-[10px] font-semibold text-[var(--pr-accent-gold)]"
-                              >
-                                Corpetto Assalto
-                              </span>
-                            )}
-                            {(() => {
-                              const mtBadge = getMoveMultiTargetBadge(mv);
-                              if (!mtBadge) return null;
-                              if (
-                                !isMultiBattle &&
-                                mv.target !== 'allFoes' &&
-                                mv.target !== 'area' &&
-                                mv.target !== 'ally' &&
-                                mv.target !== 'allies'
-                              ) {
-                                return null;
-                              }
-                              return (
-                                <span
-                                  className={`rounded border px-1.5 py-0.5 text-[10px] font-bold ${mtBadge.className}`}
-                                >
-                                  {mtBadge.label}
-                                </span>
-                              );
-                            })()}
-                          </div>
-                        </button>
+                        />
                       </li>
                     );
                   })}
                 </ul>
+
+                {p.selectedMove &&
+                  (() => {
+                    const effType = getEffectiveMoveType(
+                      p.selectedMove,
+                      p.activeWeather,
+                    );
+                    const dynaMap = isAttackerDynamax
+                      ? mapMoveToDynamaxMove(p.selectedMove, isAttackerGigamax)
+                      : null;
+                    const effDefenderTypes =
+                      p.defender && p.defenderSpecies
+                        ? resolveEffectivePokemonTypes(
+                            p.defender,
+                            p.defenderSpecies,
+                            allSpecies,
+                            p.data.speciesMap,
+                            p.battlefield.defenderTransform,
+                          )
+                        : undefined;
+                    const effMoveFlags = getEffectiveMoveFlags(p.selectedMove);
+                    const eff =
+                      p.defender &&
+                      p.defenderSpecies &&
+                      !p.masterBattleOptions.hideMoveEffectiveness &&
+                      p.selectedMove.category !== 'Support'
+                        ? getMoveEffectivenessPreview(
+                            {
+                              ...p.selectedMove,
+                              isSound: effMoveFlags.isSound,
+                              isWind: effMoveFlags.isWind,
+                            },
+                            p.defender,
+                            {
+                              types: toSpeciesTypes(
+                                effDefenderTypes,
+                                p.defenderSpecies.types,
+                              ),
+                            },
+                            p.data.typeChart,
+                            {
+                              defenderTransform: p.battlefield.defenderTransform,
+                              attackerAbilityId:
+                                p.attacker?.volatileAbilityId ??
+                                p.attacker?.abilityId,
+                              weather: p.activeWeather,
+                            },
+                          )
+                        : null;
+                    const effBadge =
+                      eff && (eff.tag === 'super' || eff.tag === 'not_very' || eff.tag === 'immune')
+                        ? {
+                            label: eff.labelIt,
+                            tone: eff.tag as 'super' | 'not_very' | 'immune',
+                          }
+                        : null;
+
+                    return (
+                      <SelectedMoveInspector
+                        move={p.selectedMove}
+                        effectiveType={effType}
+                        typeChart={p.data.typeChart}
+                        displayName={dynaMap ? dynaMap.dynamaxNameIt : undefined}
+                        powerLabel={
+                          dynaMap
+                            ? dynaMap.isBarrier
+                              ? 'Barriera'
+                              : `POT ${p.selectedMove.power}+2`
+                            : undefined
+                        }
+                        effectivenessBadge={effBadge}
+                      />
+                    );
+                  })()}
 
                 {selectedMoveWarnings.length > 0 && (
                   <div className="flex items-start gap-2 rounded-xl border border-[var(--pr-accent-gold)]/45 bg-[var(--pr-accent-gold)]/12 px-2.5 py-2 text-[11px] text-[var(--pr-text)]">

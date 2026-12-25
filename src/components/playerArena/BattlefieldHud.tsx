@@ -926,56 +926,61 @@ export function BattlefieldFieldSection({
           aria-label="Il Campo"
           className="overflow-hidden rounded-xl border border-[var(--pr-border-strong)] bg-[var(--pr-surface)] shadow-sm"
         >
-          <div className="flex flex-wrap items-center justify-between gap-2 bg-[#3C3C3B] px-3 py-1.5 text-white">
-            <span className="text-[10px] font-bold uppercase tracking-[0.12em] text-[#BDBDB8]">
-              Scheda Gestione Lotta
-            </span>
-            <span className="font-display text-xs font-extrabold tracking-wide text-white">
+          <div className="flex items-center justify-between gap-2 bg-[#3C3C3B] px-3 py-1.5 text-white">
+            <span className="font-display text-xs font-extrabold tracking-[0.08em] text-white">
               STADIO LOTTA
             </span>
-            <span className="font-mono-num text-[11px] font-bold text-[#F9EAC7]">
+            <span className="font-mono-num rounded bg-[#232323]/60 px-2 py-0.5 text-[11px] font-bold text-[#F9EAC7]">
               1 vs 1
             </span>
           </div>
 
-          <div className="grid grid-cols-1 gap-1.5 border-b border-[var(--pr-border)] bg-[var(--pr-surface-alt)]/60 px-3 py-2 sm:grid-cols-3">
-            <div className="rounded-lg border border-[var(--pr-border)] bg-[var(--pr-surface)] px-2.5 py-1">
-              <p className="text-[8px] font-extrabold uppercase tracking-wider text-[var(--pr-text-muted)]">
-                Meteo Attivo
-              </p>
-              <p className="font-display truncate text-[11px] font-extrabold text-[var(--pr-text)]">
-                {p.activeWeather === 'sunny'
-                  ? 'Sole'
-                  : p.activeWeather === 'rain'
-                    ? 'Pioggia'
-                    : p.activeWeather === 'sandstorm'
-                      ? 'Terrempesta'
-                      : p.activeWeather === 'hail'
-                        ? 'Grandine / Neve'
-                        : 'Sereno'}
-              </p>
-            </div>
-            <div className="rounded-lg border border-[var(--pr-border)] bg-[var(--pr-surface)] px-2.5 py-1">
-              <p className="text-[8px] font-extrabold uppercase tracking-wider text-[var(--pr-text-muted)]">
-                Campo Attivo
-              </p>
-              <p className="font-display truncate text-[11px] font-extrabold capitalize text-[var(--pr-text)]">
-                {p.battlefield.terrain && p.battlefield.terrain !== 'none'
-                  ? p.battlefield.terrain
-                  : 'Nessuno'}
-              </p>
-            </div>
-            <div className="rounded-lg border border-[var(--pr-border)] bg-[var(--pr-surface)] px-2.5 py-1">
-              <p className="text-[8px] font-extrabold uppercase tracking-wider text-[var(--pr-text-muted)]">
-                Altro / Effetti
-              </p>
-              <p className="font-display truncate text-[11px] font-extrabold text-[var(--pr-text)]">
-                {p.trickRoomActive ? 'Distortozona' : (p.battlefield.attackerTailwindRounds ?? 0) > 0 || (p.battlefield.defenderTailwindRounds ?? 0) > 0 ? 'Ventoincoda' : 'Standard'}
-              </p>
-            </div>
-          </div>
+          {(() => {
+            const hasWeather = p.activeWeather !== 'none';
+            const hasTerrain = Boolean(
+              p.battlefield.terrain && p.battlefield.terrain !== 'none',
+            );
+            const hasTailwind =
+              (p.battlefield.attackerTailwindRounds ?? 0) > 0 ||
+              (p.battlefield.defenderTailwindRounds ?? 0) > 0;
+            if (!hasWeather && !hasTerrain && !p.trickRoomActive && !hasTailwind) {
+              return null;
+            }
+            const weatherLabel =
+              p.activeWeather === 'sunny'
+                ? 'Sole'
+                : p.activeWeather === 'rain'
+                  ? 'Pioggia'
+                  : p.activeWeather === 'sandstorm'
+                    ? 'Terrempesta'
+                    : 'Grandine / Neve';
+            return (
+              <div className="flex flex-wrap items-center gap-1.5 border-b border-[var(--pr-border)] bg-[var(--pr-surface-alt)]/60 px-3 py-1.5 text-[11px]">
+                {hasWeather && (
+                  <span className="rounded-md border border-[var(--pr-border-strong)] bg-[var(--pr-surface)] px-2 py-0.5 font-bold text-[var(--pr-text)]">
+                    Meteo: {weatherLabel}
+                  </span>
+                )}
+                {hasTerrain && (
+                  <span className="rounded-md border border-[var(--pr-accent-emerald)]/45 bg-[var(--pr-accent-emerald)]/12 px-2 py-0.5 font-bold capitalize text-[var(--pr-accent-emerald)]">
+                    Campo: {p.battlefield.terrain}
+                  </span>
+                )}
+                {p.trickRoomActive && (
+                  <span className="rounded-md border border-[var(--pr-accent-violet)]/45 bg-[var(--pr-accent-violet)]/12 px-2 py-0.5 font-bold text-[var(--pr-accent-violet)]">
+                    Distortozona
+                  </span>
+                )}
+                {hasTailwind && (
+                  <span className="rounded-md border border-[var(--pr-accent-teal)]/45 bg-[var(--pr-accent-teal)]/12 px-2 py-0.5 font-bold text-[var(--pr-accent-teal)]">
+                    Ventoincoda
+                  </span>
+                )}
+              </div>
+            );
+          })()}
 
-          <div className="grid gap-3 p-2.5 sm:grid-cols-[1fr_auto_1fr] sm:items-stretch sm:p-3">
+          <div className="grid gap-2.5 p-2.5 sm:grid-cols-[1fr_auto_1fr] sm:items-stretch sm:p-3">
             <HudCard
               ownerBadge={attackerOwnerBadge}
               roleTag="🎯 In azione"

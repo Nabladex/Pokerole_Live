@@ -10,7 +10,6 @@ import {
 } from 'lucide-react';
 import {
   RANK_CONFIGS,
-  TERRAIN_LABELS_IT,
   TRANSFORMATION_LABELS_IT,
   activateDynamax,
   activateMegaEvolution,
@@ -19,7 +18,6 @@ import {
   checkOutOfRangeIntangibility,
   createEmptyTransformation,
   detectMoveMultiHit,
-  detectMoveTwoTurn,
   detectTwoTurnMove,
   doesMoveBypassSubstitute,
   getEffectiveAbilityId,
@@ -38,13 +36,14 @@ import type {
   PokemonInstance,
   PokemonType,
 } from '../../types';
-import {
-  D6SuccessIcon,
-  MoveCategoryIcon,
-} from '../icons';
+import { D6SuccessIcon } from '../icons';
 import { DiceTray } from '../DiceTray';
-import { TypeBadge } from '../TypeBadge';
 import { formatCombatantDisplayName } from './helpers';
+import {
+  ArenaMoveCard,
+  SelectedMoveInspector,
+  type MoveBadgeItem,
+} from './MoveDisplay';
 import type { MasterUiCtx } from './masterUiTypes';
 
 export function MultiHitTwoTurnButton({ ctx }: { ctx: MasterUiCtx }) {
@@ -184,7 +183,7 @@ export function MultiHitTwoTurnButton({ ctx }: { ctx: MasterUiCtx }) {
                     }`,
                   );
                 }}
-                className="w-full rounded-lg bg-[var(--pr-accent-crimson)] px-2.5 py-1.5 text-xs font-bold text-white hover:bg-[var(--pr-accent-crimson-hover)] disabled:cursor-not-allowed disabled:opacity-45"
+                className="inline-flex items-center gap-1.5 rounded-lg bg-[var(--pr-accent-crimson)] px-3.5 py-2 text-xs font-bold text-white hover:bg-[var(--pr-accent-crimson-hover)] disabled:cursor-not-allowed disabled:opacity-45"
               >
                 Risolvi Multi-Colpo ({selectedMove.nameIt} ×
                 {detectMoveMultiHit(selectedMove)})
@@ -237,7 +236,6 @@ export function MasterFightTab({ ctx }: { ctx: MasterUiCtx }) {
     setSkipTwoTurnCharge,
     overrideOutOfRange,
     setOverrideOutOfRange,
-    terrainRoundsLeft,
     teraSelect,
     setTeraSelect,
     useZMoveNext,
@@ -276,327 +274,6 @@ export function MasterFightTab({ ctx }: { ctx: MasterUiCtx }) {
 
   return (
     <>
-      {selectedMove &&
-        (detectMoveMultiHit(selectedMove) > 1 ||
-          Boolean(detectMoveTwoTurn(selectedMove))) && (
-          <details open className="rounded-2xl border border-[var(--pr-border)] bg-[var(--pr-surface)] px-4 py-3 text-xs">
-        <summary className="flex cursor-pointer flex-wrap items-center justify-between gap-2 font-bold text-[var(--pr-text)]">
-          <span>
-            Combattimento Avanzato — Campo, Barriere, Trappole, Reazioni &amp; Fuga
-          </span>
-          <span className="text-[11px] font-normal text-[var(--pr-text-muted)]">
-            {TERRAIN_LABELS_IT[activeBattlefield.terrain]}
-            {activeBattlefield.terrain !== 'none' && terrainRoundsLeft > 0
-              ? ` (${terrainRoundsLeft}R)`
-              : ''}
-            {(activeBattlefield.attackerTailwindRounds ?? 0) > 0
-              ? ` • 🍃 Ventoincoda Att. (${activeBattlefield.attackerTailwindRounds} Rnd)`
-              : ''}
-            {(activeBattlefield.defenderTailwindRounds ?? 0) > 0
-              ? ` • 🍃 Ventoincoda Dif. (${activeBattlefield.defenderTailwindRounds} Rnd)`
-              : ''}
-            {activeBattlefield.attackerScreens.length +
-              activeBattlefield.defenderScreens.length >
-            0
-              ? ` • Barriere: ${
-                  activeBattlefield.attackerScreens.length +
-                  activeBattlefield.defenderScreens.length
-                }`
-              : ''}
-            {activeBattlefield.defenderHazards.length > 0
-              ? ` • Trappole: ${activeBattlefield.defenderHazards.length}`
-              : ''}
-          </span>
-        </summary>
-
-            <div className="mt-3 grid grid-cols-1 gap-3 border-t border-[var(--pr-border)] pt-3 md:grid-cols-2">
-              <div className="space-y-2 rounded-xl border border-[var(--pr-border)] bg-[var(--pr-surface-inset)] p-3 md:col-span-2">
-                <div className="text-[11px] font-bold uppercase tracking-wider text-[var(--pr-text-muted)]">
-                  Azioni Speciali (Multi-Colpo / 2 Turni / Reazioni / Fuga)
-                </div>
-                <MultiHitTwoTurnButton ctx={ctx} />
-              </div>
-            </div>
-          </details>
-        )}
-
-      {/* Blocco 1 (alpha-1.0.S): Trasformazioni in Lotta & Morfosintonia */}
-      {attacker && attackerSpecies && attackerRefId && (
-        <details className="rounded-2xl border border-[var(--pr-accent-violet)]/30 bg-[var(--pr-surface)] px-4 py-3 text-xs">
-          <summary className="flex cursor-pointer flex-wrap items-center justify-between gap-2 font-bold text-[var(--pr-accent-violet)]">
-            <span>
-              Trasformazioni &amp; Morfosintonia — Mega, Dynamax/Gigamax, Tera,
-              Mossa Z
-            </span>
-            <span className="text-[11px] font-normal text-[var(--pr-text-muted)]">
-              {TRANSFORMATION_LABELS_IT[
-                activeBattlefield.attackerTransform?.kind ?? 'none'
-              ]}
-              {activeBattlefield.attackerTransform?.roundsRemaining
-                ? ` (${activeBattlefield.attackerTransform.roundsRemaining}R)`
-                : ''}
-              {activeBattlefield.attackerTransform?.teraType
-                ? ` [${activeBattlefield.attackerTransform.teraType}]`
-                : ''}
-            </span>
-          </summary>
-
-          <div className="mt-3 grid grid-cols-1 gap-3 border-t border-[var(--pr-border)] pt-3 md:grid-cols-3">
-            {/* Mega & Dynamax */}
-            <div className="space-y-2 rounded-xl border border-[var(--pr-border)] bg-[var(--pr-surface-inset)] p-3">
-              <div className="flex items-center justify-between text-[11px] font-bold uppercase tracking-wider text-[var(--pr-text-muted)]">
-                <span>Megaevoluzione &amp; Dynamax</span>
-                <span className="font-mono-num text-[var(--pr-accent-violet)]">
-                  Pietrachiave: {normalizeTrainer(trainer).megaCharges ?? 10}/10
-                </span>
-              </div>
-              <div className="flex flex-wrap gap-1.5">
-                {activeBattlefield.attackerTransform?.kind === 'mega' ? (
-                  <>
-                    <button
-                      type="button"
-                      onClick={() => {
-                        const allowFree = Boolean(
-                          masterBattleOptions.allowFreeTransformations,
-                        );
-                        if (allowFree) {
-                          patchBattlefield({
-                            attackerTransform: {
-                              ...(activeBattlefield.attackerTransform ?? { kind: 'mega' }),
-                              kind: 'mega',
-                            },
-                          });
-                          logCombatEvent(
-                            'info',
-                            'Megaevoluzione mantenuta gratuitamente (Trasformazioni libere attive).',
-                          );
-                          return;
-                        }
-                        const res = maintainMegaEvolution(
-                          normalizeTrainer(trainer),
-                          activeBattlefield.attackerTransform,
-                        );
-                        updateTrainer({
-                          megaCharges: res.updatedTrainer.megaCharges,
-                        });
-                        patchBattlefield({ attackerTransform: res.transform });
-                        logCombatEvent('info', res.messageIt);
-                      }}
-                      className="rounded-lg bg-[var(--pr-accent-violet)]/25 px-2.5 py-1 text-[11px] font-bold text-[var(--pr-accent-violet)] hover:bg-[var(--pr-accent-violet)]/35"
-                    >
-                      {masterBattleOptions.allowFreeTransformations
-                        ? 'Mantieni Mega (Libero)'
-                        : 'Mantieni Mega (−1)'}
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => {
-                        const prevTr = activeBattlefield.attackerTransform;
-                        if (
-                          attacker &&
-                          attackerRefId &&
-                          attackerDerived &&
-                          (prevTr?.kind === 'dynamax' || prevTr?.kind === 'gigamax')
-                        ) {
-                          const clamped = Math.min(attacker.currentHp, attackerDerived.maxHp);
-                          if (clamped !== attacker.currentHp) {
-                            mutateCombatantPokemon(attackerRefId, (p) => ({
-                              ...p,
-                              currentHp: clamped,
-                            }));
-                          }
-                        }
-                        patchBattlefield({
-                          attackerTransform: createEmptyTransformation(),
-                        });
-                      }}
-                      className="rounded-lg border border-[var(--pr-border-strong)] bg-[var(--pr-surface)] px-2.5 py-1 text-[11px] text-[var(--pr-text-muted)]"
-                    >
-                      Termina
-                    </button>
-                  </>
-                ) : (
-                  <button
-                    type="button"
-                    onClick={() => {
-                      const allowFree = Boolean(
-                        masterBattleOptions.allowFreeTransformations,
-                      );
-                      const prevTr = activeBattlefield.attackerTransform;
-                      const res = activateMegaEvolution(
-                        normalizeTrainer(trainer),
-                        prevTr,
-                        { allowFree },
-                      );
-                      if (res.ok) {
-                        if (
-                          attacker &&
-                          attackerRefId &&
-                          attackerDerived &&
-                          (prevTr?.kind === 'dynamax' || prevTr?.kind === 'gigamax')
-                        ) {
-                          const clamped = Math.min(attacker.currentHp, attackerDerived.maxHp);
-                          if (clamped !== attacker.currentHp) {
-                            mutateCombatantPokemon(attackerRefId, (p) => ({
-                              ...p,
-                              currentHp: clamped,
-                            }));
-                          }
-                        }
-                        if (!allowFree) {
-                          updateTrainer({
-                            megaCharges: res.updatedTrainer.megaCharges,
-                          });
-                        }
-                        patchBattlefield({ attackerTransform: res.transform });
-                      }
-                      logCombatEvent('info', res.messageIt);
-                    }}
-                    className="rounded-lg border border-[var(--pr-accent-violet)]/45 bg-[var(--pr-accent-violet)]/15 px-2.5 py-1 text-[11px] font-bold text-[var(--pr-accent-violet)] hover:bg-[var(--pr-accent-violet)]/25"
-                  >
-                    {masterBattleOptions.allowFreeTransformations
-                      ? 'Megaevolvi (Libero)'
-                      : 'Megaevolvi (−1 carica)'}
-                  </button>
-                )}
-
-                <button
-                  type="button"
-                  disabled={
-                    activeBattlefield.attackerTransform?.kind === 'dynamax' ||
-                    activeBattlefield.attackerTransform?.kind === 'gigamax'
-                  }
-                  onClick={() => {
-                    const res = activateDynamax(
-                      attacker,
-                      attackerSpecies,
-                      activeDefenseMode,
-                      false,
-                      activeBattlefield.attackerTransform,
-                    );
-                    mutateCombatantPokemon(attackerRefId, res.updatedPokemon);
-                    patchBattlefield({ attackerTransform: res.transform });
-                    logCombatEvent('info', res.messageIt);
-                  }}
-                  className="rounded-lg border border-[var(--pr-accent-crimson)]/45 bg-[var(--pr-accent-crimson)]/15 px-2.5 py-1 text-[11px] font-bold text-[var(--pr-accent-crimson)] hover:bg-[var(--pr-accent-crimson)]/25 disabled:opacity-40"
-                >
-                  Dynamax (3R, PS×2)
-                </button>
-                <button
-                  type="button"
-                  disabled={
-                    activeBattlefield.attackerTransform?.kind === 'dynamax' ||
-                    activeBattlefield.attackerTransform?.kind === 'gigamax'
-                  }
-                  onClick={() => {
-                    const res = activateDynamax(
-                      attacker,
-                      attackerSpecies,
-                      activeDefenseMode,
-                      true,
-                      activeBattlefield.attackerTransform,
-                    );
-                    mutateCombatantPokemon(attackerRefId, res.updatedPokemon);
-                    patchBattlefield({ attackerTransform: res.transform });
-                    logCombatEvent('info', res.messageIt);
-                  }}
-                  className="rounded-lg border border-[var(--pr-accent-crimson)]/45 bg-[var(--pr-accent-crimson)]/15 px-2.5 py-1 text-[11px] font-bold text-[var(--pr-accent-crimson)] hover:bg-[var(--pr-accent-crimson)]/25 disabled:opacity-40"
-                >
-                  Gigamax
-                </button>
-              </div>
-            </div>
-
-            {/* Terastallize & Z-Move */}
-            <div className="space-y-2 rounded-xl border border-[var(--pr-border)] bg-[var(--pr-surface-inset)] p-3">
-              <div className="text-[11px] font-bold uppercase tracking-wider text-[var(--pr-text-muted)]">
-                Teracristallizzazione &amp; Mossa Z
-              </div>
-              <div className="flex gap-1.5">
-                <select
-                  aria-label="Tipo Tera"
-                  value={teraSelect}
-                  onChange={(e) => setTeraSelect(e.target.value as PokemonType)}
-                  className="flex-1 rounded-lg border border-[var(--pr-border-strong)] bg-[var(--pr-surface)] px-2 py-1 text-xs text-[var(--pr-text)]"
-                >
-                  {(Object.keys(data.typeChart) as PokemonType[]).map((t) => (
-                    <option key={t} value={t}>
-                      {data.typeChart[t].nameIt}
-                    </option>
-                  ))}
-                </select>
-                <button
-                  type="button"
-                  onClick={() => {
-                    const res = activateTerastallize(
-                      teraSelect,
-                      activeBattlefield.attackerTransform,
-                    );
-                    patchBattlefield({ attackerTransform: res.transform });
-                    logCombatEvent('info', res.messageIt);
-                  }}
-                  className="rounded-lg border border-[var(--pr-accent-sky)]/45 bg-[var(--pr-accent-sky)]/15 px-2.5 py-1 text-[11px] font-bold text-[var(--pr-accent-sky)] hover:bg-[var(--pr-accent-sky)]/25"
-                >
-                  Teracristallizza
-                </button>
-              </div>
-              <label className="flex items-center justify-between gap-2 rounded-lg border border-[var(--pr-accent-gold)]/35 bg-[var(--pr-accent-gold)]/10 px-2.5 py-1.5 text-[11px] text-[var(--pr-accent-gold)]">
-                <span className="inline-flex items-center gap-1.5">
-                  <input
-                    type="checkbox"
-                    disabled={Boolean(
-                      activeBattlefield.attackerTransform?.zMoveUsed,
-                    )}
-                    checked={useZMoveNext}
-                    onChange={(e) => setUseZMoveNext(e.target.checked)}
-                    className="h-3.5 w-3.5 rounded accent-[var(--pr-accent-gold)]"
-                  />
-                  <span>
-                    {activeBattlefield.attackerTransform?.zMoveUsed
-                      ? 'Mossa Z già usata'
-                      : `Potenzia con Mossa Z (+3 dadi, max ${getZMoveMaxEffects(attacker.rank)} eff.)`}
-                  </span>
-                </span>
-              </label>
-            </div>
-
-            {/* Morfosintonia */}
-            {(() => {
-              const synchro = getMorphosynchroInfo(attacker);
-              return (
-                <div className="space-y-1.5 rounded-xl border border-[var(--pr-border)] bg-[var(--pr-surface-inset)] p-3">
-                  <div className="flex items-center justify-between text-[11px] font-bold text-[var(--pr-accent-emerald)]">
-                    <span>Morfosintonia (Lv.{synchro.level})</span>
-                    <span className="font-mono-num text-[var(--pr-text-muted)]">
-                      Fel {attacker.happiness} + Lea {attacker.loyalty}
-                    </span>
-                  </div>
-                  <p className="text-[11px] text-[var(--pr-text-muted)]">{synchro.titleIt}</p>
-                  {synchro.level >= 2 && attacker.statuses.length > 0 && (
-                    <button
-                      type="button"
-                      onClick={() => {
-                        const res = rollMorphosynchroStatusCure(attacker);
-                        if (res.cured) {
-                          mutateCombatantPokemon(
-                            attackerRefId,
-                            res.updatedPokemon,
-                          );
-                        }
-                        logCombatEvent('status', res.summaryText);
-                      }}
-                      className="w-full rounded-lg border border-[var(--pr-accent-emerald)]/40 bg-[var(--pr-accent-emerald)]/15 px-2.5 py-1 text-[11px] font-semibold text-[var(--pr-accent-emerald)] hover:bg-[var(--pr-accent-emerald)]/25"
-                    >
-                      5 Dadi Opp. Cura Stato (Morfosintonia)
-                    </button>
-                  )}
-                </div>
-              );
-            })()}
-          </div>
-        </details>
-      )}
-
       {/* Combat Action Engine (Tab 1: Lotta) */}
       {attacker &&
         defender &&
@@ -605,47 +282,13 @@ export function MasterFightTab({ ctx }: { ctx: MasterUiCtx }) {
           <div className="grid grid-cols-1 gap-5 xl:grid-cols-12">
           <section
             aria-label="Motore di Attacco"
-            className="pr-card space-y-4 p-5 xl:col-span-12"
+            className="pr-card space-y-4 p-4 sm:p-5 xl:col-span-12"
           >
             <div className="flex flex-wrap items-center justify-between gap-2">
               <h2 className="font-display flex items-center gap-2 text-lg font-bold text-[var(--pr-text)]">
                 <Swords className="h-5 w-5 text-[var(--pr-accent-crimson)]" aria-hidden="true" />
                 <span>Pannello Attacco</span>
               </h2>
-              {moveEffectivenessPreview && !masterBattleOptions.hideMoveEffectiveness && (
-                <div className="flex flex-wrap items-center gap-1.5">
-                  {selectedMove &&
-                    (() => {
-                      const effType = getEffectiveMoveType(
-                        selectedMove,
-                        activeWeather,
-                      );
-                      return (
-                        <span className="rounded-md border border-[var(--pr-border-strong)] bg-[var(--pr-surface-inset)] px-2 py-1 text-[11px] text-[var(--pr-text-muted)]">
-                          Tipo: {data.typeChart[effType]?.nameIt ?? effType}
-                        </span>
-                      );
-                    })()}
-                  <span
-                    className={`rounded-md border px-2.5 py-1 text-xs font-semibold ${
-                      moveEffectivenessPreview.immune
-                        ? 'border-[var(--pr-border-strong)] bg-[var(--pr-surface-alt)] text-[var(--pr-text-muted)]'
-                        : moveEffectivenessPreview.modifier > 0
-                          ? 'border-[var(--pr-accent-emerald)]/50 bg-[var(--pr-accent-emerald)]/15 text-[var(--pr-accent-emerald)]'
-                          : moveEffectivenessPreview.modifier < 0
-                            ? 'border-[var(--pr-accent-gold)]/50 bg-[var(--pr-accent-gold)]/15 text-[var(--pr-accent-gold)]'
-                            : 'border-[var(--pr-border-strong)] bg-[var(--pr-surface-inset)] text-[var(--pr-text-muted)]'
-                    }`}
-                  >
-                    {moveEffectivenessPreview.labelIt}
-                  </span>
-                  {moveEffectivenessPreview.bulletproofReduced && (
-                    <span className="rounded-md border border-[var(--pr-accent-sky)]/40 bg-[var(--pr-accent-sky)]/10 px-2 py-1 text-[11px] text-[var(--pr-accent-sky)]">
-                      🛡️ Antiproiettile (−1d)
-                    </span>
-                  )}
-                </div>
-              )}
             </div>
 
             {/* Two-Turn Move Ready Banner (Turn 2 Release) */}
@@ -722,14 +365,14 @@ export function MasterFightTab({ ctx }: { ctx: MasterUiCtx }) {
               );
             })()}
 
-            {/* Move Selector — Griglia Visuale Mosse a 2 Colonne (stile Videogioco) */}
+            {/* Move Selector — Corebook 3.0 Move Cards */}
             <div className="space-y-2.5">
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <span className="font-display text-xs font-bold uppercase tracking-wider text-[var(--pr-text-muted)]">
                   Mosse di {formatCombatantDisplayName(attacker)}
                 </span>
                 <span className="font-mono-num text-[11px] text-[var(--pr-text-muted)]">
-                  {attacker.knownMoveIds.length} mosse conosciute
+                  {attacker.knownMoveIds.length} mosse
                 </span>
               </div>
               <div
@@ -742,15 +385,7 @@ export function MasterFightTab({ ctx }: { ctx: MasterUiCtx }) {
                   const m = data.movesMap[mId];
                   if (!m) return null;
                   const isSelected = activeMoveId === m.id;
-                  const cat =
-                    m.category === 'Physical'
-                      ? 'Fisico'
-                      : m.category === 'Special'
-                        ? 'Speciale'
-                        : 'Supporto';
                   const effType = getEffectiveMoveType(m, activeWeather);
-                  const typeColor =
-                    data.typeChart[effType]?.color ?? '#64748b';
                   const eff =
                     !masterBattleOptions.hideMoveEffectiveness &&
                     m.category !== 'Support'
@@ -767,14 +402,33 @@ export function MasterFightTab({ ctx }: { ctx: MasterUiCtx }) {
                           },
                         )
                       : null;
-                  const isMultiHit = detectMoveMultiHit(m) > 1;
+                  const multiHitCount = detectMoveMultiHit(m);
+                  const badges: MoveBadgeItem[] = [];
+                  if (eff && (eff.immune || eff.modifier !== 0)) {
+                    badges.push({
+                      key: 'eff',
+                      label: eff.labelIt,
+                      className: `rounded border px-1.5 py-0.5 text-[10px] font-bold ${
+                        eff.immune
+                          ? 'border-[var(--pr-border-strong)] bg-[var(--pr-surface-alt)] text-[var(--pr-text-muted)]'
+                          : eff.modifier > 0
+                            ? 'border-[var(--pr-accent-emerald)]/50 bg-[var(--pr-accent-emerald)]/15 text-[var(--pr-accent-emerald)]'
+                            : 'border-[var(--pr-accent-gold)]/50 bg-[var(--pr-accent-gold)]/15 text-[var(--pr-accent-gold)]'
+                      }`,
+                    });
+                  }
+
                   return (
-                    <button
+                    <ArenaMoveCard
                       key={m.id}
-                      type="button"
                       role="radio"
-                      aria-checked={isSelected}
-                      onClick={() => {
+                      move={m}
+                      effectiveType={effType}
+                      typeChart={data.typeChart}
+                      selected={isSelected}
+                      multiHitCount={multiHitCount > 1 ? multiHitCount : undefined}
+                      badges={badges}
+                      onSelect={() => {
                         clearActivePendingReaction();
                         setHitResolved(false);
                         setWillSpentForRoll(false);
@@ -791,178 +445,82 @@ export function MasterFightTab({ ctx }: { ctx: MasterUiCtx }) {
                           hitResolved: false,
                         });
                       }}
-                      style={{
-                        borderLeftColor: typeColor,
-                        borderLeftWidth: '4px',
-                      }}
-                      className={`flex flex-col gap-1.5 rounded-xl border px-3 py-2.5 text-left transition-all ${
-                        isSelected
-                          ? 'border-[var(--pr-accent-gold)] bg-[var(--pr-accent-gold)]/12 ring-2 ring-[var(--pr-accent-gold)]/35'
-                          : 'border-[var(--pr-border)] bg-[var(--pr-surface-inset)] hover:border-[var(--pr-border-strong)] hover:bg-[var(--pr-surface-hover)]'
-                      }`}
-                    >
-                      <div className="flex items-start justify-between gap-2">
-                        <span className="font-display truncate text-sm font-bold text-[var(--pr-text)]">
-                          {m.nameIt}
-                        </span>
-                        <TypeBadge
-                          type={effType}
-                          typeChart={data.typeChart}
-                          size="sm"
-                        />
-                      </div>
-                      <div className="flex flex-wrap items-center justify-between gap-1.5 text-[11px]">
-                        <span className="inline-flex items-center gap-1 text-[var(--pr-text-muted)]">
-                          <MoveCategoryIcon
-                            category={m.category}
-                            size={13}
-                            className="shrink-0 text-[var(--pr-text-muted)]"
-                          />
-                          <span>{cat}</span>
-                          {m.power > 0 ? (
-                            <span className="font-mono-num"> • Pot {m.power}</span>
-                          ) : null}
-                          {isMultiHit ? (
-                            <span className="font-mono-num">
-                              {' '}
-                              • ×{detectMoveMultiHit(m)}
-                            </span>
-                          ) : null}
-                        </span>
-                        {eff && (
-                          <span
-                            className={`rounded px-1.5 py-0.5 text-[10px] font-bold ${
-                              eff.immune
-                                ? 'bg-[var(--pr-surface-alt)] text-[var(--pr-text-muted)]'
-                                : eff.modifier > 0
-                                  ? 'bg-[var(--pr-accent-emerald)]/20 text-[var(--pr-accent-emerald)]'
-                                  : eff.modifier < 0
-                                    ? 'bg-[var(--pr-accent-crimson)]/20 text-[var(--pr-accent-crimson)]'
-                                    : 'bg-[var(--pr-surface-alt)]/80 text-[var(--pr-text-muted)]'
-                            }`}
-                          >
-                            {eff.labelIt}
-                          </span>
-                        )}
-                      </div>
-                    </button>
+                    />
                   );
                 })}
               </div>
 
-              {selectedMove && (
-                <div className="pr-panel-inset p-3 text-xs text-[var(--pr-text-muted)]">
-                  <div className="flex flex-wrap items-center gap-2">
-                    <TypeBadge
-                      type={getEffectiveMoveType(selectedMove, activeWeather)}
-                      typeChart={data.typeChart}
-                      size="sm"
-                    />
-                    <span className="inline-flex items-center gap-1 rounded border border-[var(--pr-border-strong)] bg-[var(--pr-surface)] px-1.5 py-0.5 text-[10px] font-semibold text-[var(--pr-text)]">
-                      <MoveCategoryIcon category={selectedMove.category} size={12} />
-                      <span>
-                        {selectedMove.category === 'Physical'
-                          ? 'Fisico'
-                          : selectedMove.category === 'Special'
-                            ? 'Speciale'
-                            : 'Supporto'}
-                      </span>
-                    </span>
-                    <span>{selectedMove.effectIt}</span>
-                  </div>
-                </div>
-              )}
-            </div>
+              {selectedMove && (() => {
+                const effType = getEffectiveMoveType(selectedMove, activeWeather);
+                const extraNotes: MoveBadgeItem[] = [];
+                if (moveEffectivenessPreview?.bulletproofReduced) {
+                  extraNotes.push({
+                    key: 'bulletproof',
+                    label: '🛡️ Antiproiettile (−1d)',
+                    className:
+                      'rounded border border-[var(--pr-accent-sky)]/45 bg-[var(--pr-accent-sky)]/12 px-1.5 py-0.5 text-[10px] font-semibold text-[var(--pr-accent-sky)]',
+                  });
+                }
+                if (effType !== selectedMove.type) {
+                  extraNotes.push({
+                    key: 'dynamic-type',
+                    label: `Tipo effettivo: ${data.typeChart[effType]?.nameIt ?? effType}`,
+                    className:
+                      'rounded border border-[var(--pr-border-strong)] bg-[var(--pr-surface)] px-1.5 py-0.5 text-[10px] font-semibold text-[var(--pr-text)]',
+                  });
+                }
+                if ((defender.substituteHp ?? 0) > 0) {
+                  const bypassesSub = doesMoveBypassSubstitute(
+                    selectedMove,
+                    attacker,
+                    getEffectiveAbilityId(attacker),
+                  );
+                  extraNotes.push({
+                    key: 'sub',
+                    label: bypassesSub
+                      ? '🔊 Bypassa Sostituto'
+                      : `🪆 Colpisce Sostituto (${defender.substituteHp} PS)`,
+                    className: `rounded border px-1.5 py-0.5 text-[10px] font-semibold ${
+                      bypassesSub
+                        ? 'border-[var(--pr-accent-emerald)]/50 bg-[var(--pr-accent-emerald)]/15 text-[var(--pr-accent-emerald)]'
+                        : 'border-[var(--pr-accent-violet)]/55 bg-[var(--pr-accent-violet)]/15 text-[var(--pr-accent-violet)]'
+                    }`,
+                  });
+                }
 
-            {selectedMoveFormulaPills.length > 0 && (
-              <div className="flex flex-wrap gap-2">
-                {selectedMoveFormulaPills.map((pill) => (
-                  <span
-                    key={`${pill.kind}-${pill.text}`}
-                    className="rounded-md border border-[var(--pr-accent-violet)]/40 bg-[var(--pr-accent-violet)]/10 px-2.5 py-1 text-[11px] font-medium text-[var(--pr-accent-violet)]"
-                  >
-                    {pill.kind === 'formula' ? '📐 Formula Speciale: ' : '⚡ Bonus Dinamico: '}
-                    {pill.text}
-                  </span>
-                ))}
-              </div>
-            )}
+                const effBadge =
+                  moveEffectivenessPreview &&
+                  !masterBattleOptions.hideMoveEffectiveness &&
+                  selectedMove.category !== 'Support'
+                    ? {
+                        label: moveEffectivenessPreview.labelIt,
+                        tone: moveEffectivenessPreview.immune
+                          ? ('immune' as const)
+                          : moveEffectivenessPreview.modifier > 0
+                            ? ('super' as const)
+                            : moveEffectivenessPreview.modifier < 0
+                              ? ('not_very' as const)
+                              : ('neutral' as const),
+                      }
+                    : null;
 
-            {/* Live Previews */}
-            {accuracyPreview && damagePreview && (
-              <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2">
-                <div className="rounded-lg border border-[var(--pr-border)] bg-[var(--pr-surface-inset)] px-3 py-2">
-                  <div className="text-[11px] font-medium text-[var(--pr-text-muted)]">
-                    Formula Precisione
-                  </div>
-                  <div className="font-mono-num mt-0.5 text-xs text-[var(--pr-text)]">
-                    {accuracyPreview.formulaText}
-                  </div>
-                </div>
-                <div className="rounded-lg border border-[var(--pr-border)] bg-[var(--pr-surface-inset)] px-3 py-2">
-                  <div className="text-[11px] font-medium text-[var(--pr-text-muted)]">
-                    Formula Danno Stimata
-                  </div>
-                  <div className="font-mono-num mt-0.5 text-xs text-[var(--pr-text)]">
-                    {damagePreview.formulaText}
-                  </div>
-                </div>
-              </div>
-            )}
-
-            {/* Micro-etichetta Sostituto nell'anteprima mossa */}
-            {selectedMove &&
-              attacker &&
-              defender &&
-              (defender.substituteHp ?? 0) > 0 && (() => {
-                const bypassesSub = doesMoveBypassSubstitute(
-                  selectedMove,
-                  attacker,
-                  getEffectiveAbilityId(attacker),
-                );
                 return (
-                  <div className="flex flex-wrap items-center gap-2">
-                    <span
-                      className={`inline-flex items-center gap-1.5 rounded-md border px-2.5 py-1 text-[11px] font-semibold ${
-                        bypassesSub
-                          ? 'border-[var(--pr-accent-emerald)]/50 bg-[var(--pr-accent-emerald)]/15 text-[var(--pr-accent-emerald)]'
-                          : 'border-[var(--pr-accent-violet)]/55 bg-[var(--pr-accent-violet)]/15 text-[var(--pr-accent-violet)]'
-                      }`}
-                    >
-                      {bypassesSub
-                        ? '🔊 Bypassa Sostituto'
-                        : `🪆 Colpisce Sostituto (${defender.substituteHp} PS)`}
-                    </span>
-                  </div>
+                  <SelectedMoveInspector
+                    move={selectedMove}
+                    effectiveType={effType}
+                    typeChart={data.typeChart}
+                    effectivenessBadge={effBadge}
+                    extraNotes={extraNotes}
+                    formulaPills={selectedMoveFormulaPills}
+                    accuracyFormula={accuracyPreview?.formulaText}
+                    damageFormula={damagePreview?.formulaText}
+                  />
                 );
               })()}
+            </div>
 
-            {/* Tactical Options */}
-            <div className="flex flex-wrap items-center gap-4 text-xs text-[var(--pr-text-muted)]">
-              <label className="inline-flex items-center gap-1.5">
-                <input
-                  type="checkbox"
-                  checked={effectiveHoldBackHalf}
-                  onChange={(e) =>
-                    patchLiveBattle({ holdBackHalf: e.target.checked })
-                  }
-                  className="h-4 w-4 rounded accent-[var(--pr-accent-gold)]"
-                />
-                <span>Trattieni (½ Danni)</span>
-              </label>
-
-              {selectedMove && detectTwoTurnMove(selectedMove) && (
-                <label className="inline-flex items-center gap-1.5 text-[var(--pr-accent-gold)]">
-                  <input
-                    type="checkbox"
-                    checked={skipTwoTurnCharge}
-                    onChange={(e) => setSkipTwoTurnCharge(e.target.checked)}
-                    className="h-4 w-4 rounded accent-[var(--pr-accent-gold)]"
-                  />
-                  <span>Salta carica (1 turno)</span>
-                </label>
-              )}
-
+            {/* Inline Pain Control + Collapsible Tactical Options */}
+            <div className="flex flex-wrap items-center gap-2 text-xs text-[var(--pr-text-muted)]">
               {attackerDerived && attackerDerived.pain.penalty > attackerIgnoredPain && (
                 <button
                   type="button"
@@ -984,34 +542,99 @@ export function MasterFightTab({ ctx }: { ctx: MasterUiCtx }) {
                   </span>
                 )}
 
-              <label className="inline-flex items-center gap-1.5">
-                <input
-                  type="checkbox"
-                  checked={effectiveShieldActive}
-                  onChange={(e) =>
-                    patchLiveBattle({ shieldActive: e.target.checked })
-                  }
-                  className="h-4 w-4 rounded accent-[var(--pr-accent-gold)]"
-                />
-                <span>Scudo su Difensore (−3)</span>
-              </label>
+              {(() => {
+                const activeTags: string[] = [];
+                if (effectiveHoldBackHalf) activeTags.push('½ Danni');
+                if (effectiveShieldActive) activeTags.push('Scudo −3');
+                if (skipTwoTurnCharge && selectedMove && detectTwoTurnMove(selectedMove)) {
+                  activeTags.push('Salta carica');
+                }
+                if (effectiveExtraDice !== 0) {
+                  activeTags.push(
+                    `Mod ${effectiveExtraDice > 0 ? `+${effectiveExtraDice}` : effectiveExtraDice}d6`,
+                  );
+                }
+                return (
+                  <details className="w-full rounded-xl border border-[var(--pr-border)] bg-[var(--pr-surface-inset)]/70 px-3 py-2">
+                    <summary className="flex cursor-pointer flex-wrap items-center justify-between gap-2 text-xs font-semibold text-[var(--pr-text)]">
+                      <span>Opzioni tattiche</span>
+                      {activeTags.length > 0 ? (
+                        <span className="flex flex-wrap items-center gap-1">
+                          {activeTags.map((tag) => (
+                            <span
+                              key={tag}
+                              className="rounded border border-[var(--pr-accent-gold)]/50 bg-[var(--pr-accent-gold)]/15 px-1.5 py-0.5 text-[10px] font-bold text-[var(--pr-accent-gold)]"
+                            >
+                              {tag}
+                            </span>
+                          ))}
+                        </span>
+                      ) : (
+                        <span className="text-[11px] font-normal text-[var(--pr-text-muted)]">
+                          Trattieni, Scudo, Mod d6
+                        </span>
+                      )}
+                    </summary>
+                    <div className="mt-2.5 flex flex-wrap items-center gap-4 border-t border-[var(--pr-border)] pt-2.5 text-xs text-[var(--pr-text-muted)]">
+                      <label className="inline-flex items-center gap-1.5">
+                        <input
+                          type="checkbox"
+                          checked={effectiveHoldBackHalf}
+                          onChange={(e) =>
+                            patchLiveBattle({ holdBackHalf: e.target.checked })
+                          }
+                          className="h-4 w-4 rounded accent-[var(--pr-accent-gold)]"
+                        />
+                        <span>Trattieni (½ Danni)</span>
+                      </label>
 
-              <div className="flex items-center gap-1.5">
-                <label htmlFor="arena-extra-dice" className="text-[var(--pr-text-muted)]">
-                  Mod d6:
-                </label>
-                <input
-                  id="arena-extra-dice"
-                  type="number"
-                  min={-4}
-                  max={6}
-                  value={effectiveExtraDice}
-                  onChange={(e) =>
-                    patchLiveBattle({ extraDice: Number(e.target.value) || 0 })
-                  }
-                  className="font-mono-num w-14 rounded border border-[var(--pr-border-strong)] bg-[var(--pr-surface-inset)] px-2 py-1 text-xs text-[var(--pr-text)]"
-                />
-              </div>
+                      {selectedMove && detectTwoTurnMove(selectedMove) && (
+                        <label className="inline-flex items-center gap-1.5 text-[var(--pr-accent-gold)]">
+                          <input
+                            type="checkbox"
+                            checked={skipTwoTurnCharge}
+                            onChange={(e) => setSkipTwoTurnCharge(e.target.checked)}
+                            className="h-4 w-4 rounded accent-[var(--pr-accent-gold)]"
+                          />
+                          <span>Salta carica (1 turno)</span>
+                        </label>
+                      )}
+
+                      <label className="inline-flex items-center gap-1.5">
+                        <input
+                          type="checkbox"
+                          checked={effectiveShieldActive}
+                          onChange={(e) =>
+                            patchLiveBattle({ shieldActive: e.target.checked })
+                          }
+                          className="h-4 w-4 rounded accent-[var(--pr-accent-gold)]"
+                        />
+                        <span>Scudo su Difensore (−3)</span>
+                      </label>
+
+                      <div className="flex items-center gap-1.5">
+                        <label
+                          htmlFor="arena-extra-dice"
+                          className="text-[var(--pr-text-muted)]"
+                        >
+                          Mod d6:
+                        </label>
+                        <input
+                          id="arena-extra-dice"
+                          type="number"
+                          min={-4}
+                          max={6}
+                          value={effectiveExtraDice}
+                          onChange={(e) =>
+                            patchLiveBattle({ extraDice: Number(e.target.value) || 0 })
+                          }
+                          className="font-mono-num w-14 rounded border border-[var(--pr-border-strong)] bg-[var(--pr-surface)] px-2 py-1 text-xs text-[var(--pr-text)]"
+                        />
+                      </div>
+                    </div>
+                  </details>
+                );
+              })()}
             </div>
 
             {/* Non-blocking Held Item Warnings (Strumenti Scelta / Corpetto Assalto) */}
@@ -1330,6 +953,8 @@ export function MasterFightTab({ ctx }: { ctx: MasterUiCtx }) {
                     <span>2. Tira Danni</span>
                   </button>
                 )}
+
+              <MultiHitTwoTurnButton ctx={ctx} />
             </div>
 
             {/* Live Results Area */}
@@ -1866,6 +1491,283 @@ export function MasterFightTab({ ctx }: { ctx: MasterUiCtx }) {
           </section>
           </div>
         )}
+
+      {/* Blocco 1 (alpha-1.0.S): Trasformazioni in Lotta & Morfosintonia */}
+      {attacker && attackerSpecies && attackerRefId && (
+        <details className="rounded-2xl border border-[var(--pr-accent-violet)]/30 bg-[var(--pr-surface)] px-4 py-3 text-xs">
+          <summary className="flex cursor-pointer flex-wrap items-center justify-between gap-2 font-bold text-[var(--pr-accent-violet)]">
+            <span>
+              Trasformazioni &amp; Morfosintonia — Mega, Dynamax/Gigamax, Tera,
+              Mossa Z
+            </span>
+            <span className="text-[11px] font-normal text-[var(--pr-text-muted)]">
+              {TRANSFORMATION_LABELS_IT[
+                activeBattlefield.attackerTransform?.kind ?? 'none'
+              ]}
+              {activeBattlefield.attackerTransform?.roundsRemaining
+                ? ` (${activeBattlefield.attackerTransform.roundsRemaining}R)`
+                : ''}
+              {activeBattlefield.attackerTransform?.teraType
+                ? ` [${activeBattlefield.attackerTransform.teraType}]`
+                : ''}
+            </span>
+          </summary>
+
+          <div className="mt-3 grid grid-cols-1 gap-3 border-t border-[var(--pr-border)] pt-3 md:grid-cols-3">
+            {/* Mega & Dynamax */}
+            <div className="space-y-2 rounded-xl border border-[var(--pr-border)] bg-[var(--pr-surface-inset)] p-3">
+              <div className="flex items-center justify-between text-[11px] font-bold uppercase tracking-wider text-[var(--pr-text-muted)]">
+                <span>Megaevoluzione &amp; Dynamax</span>
+                <span className="font-mono-num text-[var(--pr-accent-violet)]">
+                  Pietrachiave: {normalizeTrainer(trainer).megaCharges ?? 10}/10
+                </span>
+              </div>
+              <div className="flex flex-wrap gap-1.5">
+                {activeBattlefield.attackerTransform?.kind === 'mega' ? (
+                  <>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        const allowFree = Boolean(
+                          masterBattleOptions.allowFreeTransformations,
+                        );
+                        if (allowFree) {
+                          patchBattlefield({
+                            attackerTransform: {
+                              ...(activeBattlefield.attackerTransform ?? { kind: 'mega' }),
+                              kind: 'mega',
+                            },
+                          });
+                          logCombatEvent(
+                            'info',
+                            'Megaevoluzione mantenuta gratuitamente (Trasformazioni libere attive).',
+                          );
+                          return;
+                        }
+                        const res = maintainMegaEvolution(
+                          normalizeTrainer(trainer),
+                          activeBattlefield.attackerTransform,
+                        );
+                        updateTrainer({
+                          megaCharges: res.updatedTrainer.megaCharges,
+                        });
+                        patchBattlefield({ attackerTransform: res.transform });
+                        logCombatEvent('info', res.messageIt);
+                      }}
+                      className="rounded-lg bg-[var(--pr-accent-violet)]/25 px-2.5 py-1 text-[11px] font-bold text-[var(--pr-accent-violet)] hover:bg-[var(--pr-accent-violet)]/35"
+                    >
+                      {masterBattleOptions.allowFreeTransformations
+                        ? 'Mantieni Mega (Libero)'
+                        : 'Mantieni Mega (−1)'}
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        const prevTr = activeBattlefield.attackerTransform;
+                        if (
+                          attacker &&
+                          attackerRefId &&
+                          attackerDerived &&
+                          (prevTr?.kind === 'dynamax' || prevTr?.kind === 'gigamax')
+                        ) {
+                          const clamped = Math.min(attacker.currentHp, attackerDerived.maxHp);
+                          if (clamped !== attacker.currentHp) {
+                            mutateCombatantPokemon(attackerRefId, (p) => ({
+                              ...p,
+                              currentHp: clamped,
+                            }));
+                          }
+                        }
+                        patchBattlefield({
+                          attackerTransform: createEmptyTransformation(),
+                        });
+                      }}
+                      className="rounded-lg border border-[var(--pr-border-strong)] bg-[var(--pr-surface)] px-2.5 py-1 text-[11px] text-[var(--pr-text-muted)]"
+                    >
+                      Termina
+                    </button>
+                  </>
+                ) : (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      const allowFree = Boolean(
+                        masterBattleOptions.allowFreeTransformations,
+                      );
+                      const prevTr = activeBattlefield.attackerTransform;
+                      const res = activateMegaEvolution(
+                        normalizeTrainer(trainer),
+                        prevTr,
+                        { allowFree },
+                      );
+                      if (res.ok) {
+                        if (
+                          attacker &&
+                          attackerRefId &&
+                          attackerDerived &&
+                          (prevTr?.kind === 'dynamax' || prevTr?.kind === 'gigamax')
+                        ) {
+                          const clamped = Math.min(attacker.currentHp, attackerDerived.maxHp);
+                          if (clamped !== attacker.currentHp) {
+                            mutateCombatantPokemon(attackerRefId, (p) => ({
+                              ...p,
+                              currentHp: clamped,
+                            }));
+                          }
+                        }
+                        if (!allowFree) {
+                          updateTrainer({
+                            megaCharges: res.updatedTrainer.megaCharges,
+                          });
+                        }
+                        patchBattlefield({ attackerTransform: res.transform });
+                      }
+                      logCombatEvent('info', res.messageIt);
+                    }}
+                    className="rounded-lg border border-[var(--pr-accent-violet)]/45 bg-[var(--pr-accent-violet)]/15 px-2.5 py-1 text-[11px] font-bold text-[var(--pr-accent-violet)] hover:bg-[var(--pr-accent-violet)]/25"
+                  >
+                    {masterBattleOptions.allowFreeTransformations
+                      ? 'Megaevolvi (Libero)'
+                      : 'Megaevolvi (−1 carica)'}
+                  </button>
+                )}
+
+                <button
+                  type="button"
+                  disabled={
+                    activeBattlefield.attackerTransform?.kind === 'dynamax' ||
+                    activeBattlefield.attackerTransform?.kind === 'gigamax'
+                  }
+                  onClick={() => {
+                    const res = activateDynamax(
+                      attacker,
+                      attackerSpecies,
+                      activeDefenseMode,
+                      false,
+                      activeBattlefield.attackerTransform,
+                    );
+                    mutateCombatantPokemon(attackerRefId, res.updatedPokemon);
+                    patchBattlefield({ attackerTransform: res.transform });
+                    logCombatEvent('info', res.messageIt);
+                  }}
+                  className="rounded-lg border border-[var(--pr-accent-crimson)]/45 bg-[var(--pr-accent-crimson)]/15 px-2.5 py-1 text-[11px] font-bold text-[var(--pr-accent-crimson)] hover:bg-[var(--pr-accent-crimson)]/25 disabled:opacity-40"
+                >
+                  Dynamax (3R, PS×2)
+                </button>
+                <button
+                  type="button"
+                  disabled={
+                    activeBattlefield.attackerTransform?.kind === 'dynamax' ||
+                    activeBattlefield.attackerTransform?.kind === 'gigamax'
+                  }
+                  onClick={() => {
+                    const res = activateDynamax(
+                      attacker,
+                      attackerSpecies,
+                      activeDefenseMode,
+                      true,
+                      activeBattlefield.attackerTransform,
+                    );
+                    mutateCombatantPokemon(attackerRefId, res.updatedPokemon);
+                    patchBattlefield({ attackerTransform: res.transform });
+                    logCombatEvent('info', res.messageIt);
+                  }}
+                  className="rounded-lg border border-[var(--pr-accent-crimson)]/45 bg-[var(--pr-accent-crimson)]/15 px-2.5 py-1 text-[11px] font-bold text-[var(--pr-accent-crimson)] hover:bg-[var(--pr-accent-crimson)]/25 disabled:opacity-40"
+                >
+                  Gigamax
+                </button>
+              </div>
+            </div>
+
+            {/* Terastallize & Z-Move */}
+            <div className="space-y-2 rounded-xl border border-[var(--pr-border)] bg-[var(--pr-surface-inset)] p-3">
+              <div className="text-[11px] font-bold uppercase tracking-wider text-[var(--pr-text-muted)]">
+                Teracristallizzazione &amp; Mossa Z
+              </div>
+              <div className="flex gap-1.5">
+                <select
+                  aria-label="Tipo Tera"
+                  value={teraSelect}
+                  onChange={(e) => setTeraSelect(e.target.value as PokemonType)}
+                  className="flex-1 rounded-lg border border-[var(--pr-border-strong)] bg-[var(--pr-surface)] px-2 py-1 text-xs text-[var(--pr-text)]"
+                >
+                  {(Object.keys(data.typeChart) as PokemonType[]).map((t) => (
+                    <option key={t} value={t}>
+                      {data.typeChart[t].nameIt}
+                    </option>
+                  ))}
+                </select>
+                <button
+                  type="button"
+                  onClick={() => {
+                    const res = activateTerastallize(
+                      teraSelect,
+                      activeBattlefield.attackerTransform,
+                    );
+                    patchBattlefield({ attackerTransform: res.transform });
+                    logCombatEvent('info', res.messageIt);
+                  }}
+                  className="rounded-lg border border-[var(--pr-accent-sky)]/45 bg-[var(--pr-accent-sky)]/15 px-2.5 py-1 text-[11px] font-bold text-[var(--pr-accent-sky)] hover:bg-[var(--pr-accent-sky)]/25"
+                >
+                  Teracristallizza
+                </button>
+              </div>
+              <label className="flex items-center justify-between gap-2 rounded-lg border border-[var(--pr-accent-gold)]/35 bg-[var(--pr-accent-gold)]/10 px-2.5 py-1.5 text-[11px] text-[var(--pr-accent-gold)]">
+                <span className="inline-flex items-center gap-1.5">
+                  <input
+                    type="checkbox"
+                    disabled={Boolean(
+                      activeBattlefield.attackerTransform?.zMoveUsed,
+                    )}
+                    checked={useZMoveNext}
+                    onChange={(e) => setUseZMoveNext(e.target.checked)}
+                    className="h-3.5 w-3.5 rounded accent-[var(--pr-accent-gold)]"
+                  />
+                  <span>
+                    {activeBattlefield.attackerTransform?.zMoveUsed
+                      ? 'Mossa Z già usata'
+                      : `Potenzia con Mossa Z (+3 dadi, max ${getZMoveMaxEffects(attacker.rank)} eff.)`}
+                  </span>
+                </span>
+              </label>
+            </div>
+
+            {/* Morfosintonia */}
+            {(() => {
+              const synchro = getMorphosynchroInfo(attacker);
+              return (
+                <div className="space-y-1.5 rounded-xl border border-[var(--pr-border)] bg-[var(--pr-surface-inset)] p-3">
+                  <div className="flex items-center justify-between text-[11px] font-bold text-[var(--pr-accent-emerald)]">
+                    <span>Morfosintonia (Lv.{synchro.level})</span>
+                    <span className="font-mono-num text-[var(--pr-text-muted)]">
+                      Fel {attacker.happiness} + Lea {attacker.loyalty}
+                    </span>
+                  </div>
+                  <p className="text-[11px] text-[var(--pr-text-muted)]">{synchro.titleIt}</p>
+                  {synchro.level >= 2 && attacker.statuses.length > 0 && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        const res = rollMorphosynchroStatusCure(attacker);
+                        if (res.cured) {
+                          mutateCombatantPokemon(
+                            attackerRefId,
+                            res.updatedPokemon,
+                          );
+                        }
+                        logCombatEvent('status', res.summaryText);
+                      }}
+                      className="w-full rounded-lg border border-[var(--pr-accent-emerald)]/40 bg-[var(--pr-accent-emerald)]/15 px-2.5 py-1 text-[11px] font-semibold text-[var(--pr-accent-emerald)] hover:bg-[var(--pr-accent-emerald)]/25"
+                    >
+                      5 Dadi Opp. Cura Stato (Morfosintonia)
+                    </button>
+                  )}
+                </div>
+              );
+            })()}
+          </div>
+        </details>
+      )}
     </>
   );
 }

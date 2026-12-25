@@ -70,72 +70,50 @@ export function ArenaTurnTrackerBar({ ctx }: { ctx: MasterUiCtx }) {
       {/* Barra Turni & Iniziativa Unificata (Blocco 2.1-C) */}
       <section
         aria-label="Barra Turni e Iniziativa"
-        className="overflow-hidden rounded-xl border border-[var(--pr-border-strong)] bg-[var(--pr-surface)] shadow-sm"
+        className="rounded-xl border border-[var(--pr-border-strong)] bg-[var(--pr-surface)] shadow-sm"
       >
-        <div className="flex flex-wrap items-center justify-between gap-2 bg-[#3C3C3B] px-4 py-2 text-white">
-          <div className="flex flex-wrap items-center gap-2">
-            <span className="inline-flex items-center gap-1 rounded bg-[#B82525] px-2 py-0.5 text-[10px] font-extrabold uppercase tracking-wider text-white">
-              <Clock className="h-3 w-3" aria-hidden="true" />
-              <span>Tracker Turni</span>
-            </span>
-            <span className="font-mono-num text-xs font-extrabold text-white">
-              Round {activeTurnTracker.active ? activeTurnTracker.round : activeArena.round}
-            </span>
-            {activeTurnTracker.freeplayPaused && (
-              <span className="rounded border border-[#E8B13E]/60 bg-[#E8B13E]/25 px-1.5 py-0.5 text-[10px] font-bold text-[#F9EAC7]">
-                Pausa Roleplay
+        <div className="space-y-2.5 p-3">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div className="flex flex-wrap items-center gap-1.5">
+              <Clock
+                className="h-3.5 w-3.5 text-[var(--pr-accent-crimson)]"
+                aria-hidden="true"
+              />
+              <span className="font-display text-xs font-bold uppercase tracking-wider text-[var(--pr-text-muted)]">
+                Ordine di Iniziativa
               </span>
-            )}
-          </div>
-          {activeTurnEntry && (
-            <span className="text-[11px] font-semibold text-[#D3D3CE]">
-              Turno Attivo:{' '}
-              <span className="font-bold text-white">{activeTurnEntry.displayName}</span>
-            </span>
-          )}
-        </div>
-        <div className="space-y-3 p-4">
-        <div className="flex flex-wrap items-center justify-between gap-2">
-          <div className="flex flex-wrap items-center gap-2">
-            <span className="font-display inline-flex items-center gap-1.5 text-xs font-bold uppercase tracking-wider text-[var(--pr-text-muted)]">
-              <span>Ordine di Iniziativa</span>
-            </span>
-            <button
-              type="button"
-              onClick={handleToggleTrickRoom}
-              aria-pressed={trickRoomActive}
-              title="Inverti ordine di Iniziativa (Distortozona)"
-              className={`inline-flex items-center gap-1 rounded-md border px-2 py-0.5 text-[11px] font-bold transition-colors ${
-                trickRoomActive
-                  ? 'border-[var(--pr-accent-violet)]/70 bg-[var(--pr-accent-violet)]/25 text-[var(--pr-accent-violet)]'
-                  : 'border-[var(--pr-border-strong)] bg-[var(--pr-surface-inset)] text-[var(--pr-text-muted)] hover:text-[var(--pr-text)]'
-              }`}
-            >
-              <span>Distortozona ⇅</span>
-            </button>
-          </div>
+              {trickRoomActive && (
+                <span className="rounded border border-[var(--pr-accent-violet)]/60 bg-[var(--pr-accent-violet)]/20 px-1.5 py-0.5 text-[10px] font-bold text-[var(--pr-accent-violet)]">
+                  Distortozona ⇅
+                </span>
+              )}
+              {activeTurnTracker.freeplayPaused && (
+                <span className="rounded border border-[var(--pr-accent-gold)]/60 bg-[var(--pr-accent-gold)]/20 px-1.5 py-0.5 text-[10px] font-bold text-[var(--pr-accent-gold)]">
+                  Pausa Roleplay
+                </span>
+              )}
+            </div>
 
-          <div className="flex flex-wrap items-center gap-1.5">
-            <button
-              type="button"
-              onClick={handleStartBattleRollInitiatives}
-              className="inline-flex items-center gap-1.5 rounded-lg bg-[var(--pr-accent-gold)] px-3 py-1.5 text-xs font-bold text-[var(--pr-on-accent)] transition-colors hover:bg-[var(--pr-accent-gold)]/90"
-            >
-              <D6SuccessIcon size={15} />
-              <span>
-                {activeTurnTracker.active
-                  ? 'Ritira Iniziative'
-                  : 'Avvia Lotta / Tira Iniziative'}
-              </span>
-            </button>
+            <div className="flex flex-wrap items-center gap-1.5">
+              <button
+                type="button"
+                onClick={handleStartBattleRollInitiatives}
+                className="inline-flex items-center gap-1.5 rounded-lg bg-[var(--pr-accent-gold)] px-2.5 py-1.5 text-xs font-bold text-[var(--pr-on-accent)] transition-colors hover:bg-[var(--pr-accent-gold)]/90"
+              >
+                <D6SuccessIcon size={14} />
+                <span>
+                  {activeTurnTracker.active
+                    ? 'Ritira Iniziative'
+                    : 'Avvia Lotta / Tira Iniziative'}
+                </span>
+              </button>
 
-            {activeTurnTracker.active && (
-              <>
+              {activeTurnTracker.active && (
                 <button
                   type="button"
                   onClick={handleCompleteTurn}
                   disabled={!canAdvanceCurrentTurn}
-                  className={`inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-bold text-white transition-opacity hover:opacity-90 disabled:opacity-45 ${
+                  className={`inline-flex items-center gap-1.5 rounded-lg px-2.5 py-1.5 text-xs font-bold text-white transition-opacity hover:opacity-90 disabled:opacity-45 ${
                     nextTurnPreview?.shouldEndRound
                       ? 'bg-[var(--pr-accent-emerald)]'
                       : 'bg-[var(--pr-accent-sky)]'
@@ -148,142 +126,171 @@ export function ArenaTurnTrackerBar({ ctx }: { ctx: MasterUiCtx }) {
                       : 'Concludi Turno →'}
                   </span>
                 </button>
+              )}
 
-                <button
-                  type="button"
-                  onClick={handleDelayActiveTurn}
-                  disabled={!activeTurnTracker.activeTurnRefId}
-                  className="inline-flex items-center gap-1 rounded-lg border border-[var(--pr-border-strong)] bg-[var(--pr-surface-alt)] px-2.5 py-1.5 text-xs font-semibold text-[var(--pr-text)] hover:bg-[var(--pr-surface-hover)] disabled:opacity-45"
-                >
-                  <Clock className="h-3.5 w-3.5 text-[var(--pr-accent-gold)]" aria-hidden="true" />
-                  <span>Ritarda Turno</span>
-                </button>
-
-                <button
-                  type="button"
-                  onClick={handleToggleFreeplayPause}
-                  aria-pressed={activeTurnTracker.freeplayPaused}
-                  className={`inline-flex items-center gap-1 rounded-lg border px-2.5 py-1.5 text-xs font-semibold transition-colors ${
-                    activeTurnTracker.freeplayPaused
-                      ? 'border-[var(--pr-accent-gold)]/60 bg-[var(--pr-accent-gold)]/20 text-[var(--pr-accent-gold)] hover:bg-[var(--pr-accent-gold)]/30'
-                      : 'border-[var(--pr-border-strong)] bg-[var(--pr-surface-alt)] text-[var(--pr-text)] hover:bg-[var(--pr-surface-hover)]'
-                  }`}
-                >
-                  {activeTurnTracker.freeplayPaused ? (
-                    <Play className="h-3.5 w-3.5" aria-hidden="true" />
-                  ) : (
-                    <Pause className="h-3.5 w-3.5" aria-hidden="true" />
-                  )}
-                  <span>
-                    {activeTurnTracker.freeplayPaused
-                      ? 'Riprendi Tracker'
-                      : 'Pausa Roleplay'}
-                  </span>
-                </button>
-              </>
-            )}
-
-            {/* Aggiungi Combattente (rinforzi & Allenatori) */}
-            {(() => {
-              const trackedIds = new Set(
-                activeTurnTracker.entries.map((e) => e.refId),
-              );
-              const availablePokemonOptions = isLive
-                ? roomCombatants
-                    .filter((c) => !trackedIds.has(c.refId))
-                    .map((c) => ({
-                      refId: c.refId,
-                      label: `${c.pokemon.nickname} (${c.ownerName || (c.ownerId === 'wild' ? 'Selv.' : '')})`,
-                    }))
-                : allLocalCombatants
-                    .filter((p) => !trackedIds.has(p.instanceId))
-                    .map((p) => ({
-                      refId: p.instanceId,
-                      label: `${p.nickname} (${p.isWild ? 'Selv.' : 'Squadra'})`,
-                    }));
-
-              const availableTrainerOptions: Array<{
-                refId: string;
-                label: string;
-              }> = [];
-              if (isLive) {
-                for (const p of roomPlayersList) {
-                  const refId = `trainer:player:${p.playerId}`;
-                  if (!trackedIds.has(refId)) {
-                    availableTrainerOptions.push({
-                      refId,
-                      label: `🧑 ${p.trainerName}${p.playerId === roomPlayerId ? ' (Tu)' : ''}`,
-                    });
-                  }
-                }
-              } else {
-                const refId = 'trainer:local';
-                if (!trackedIds.has(refId)) {
-                  availableTrainerOptions.push({
-                    refId,
-                    label: `🧑 ${trainer.name.trim() || 'Allenatore'} (Locale)`,
-                  });
-                }
-              }
-              for (const npc of activeNpcRoster) {
-                const refId = `trainer:npc:${npc.id}`;
-                if (!trackedIds.has(refId)) {
-                  availableTrainerOptions.push({
-                    refId,
-                    label: `🧑 ${npc.name} (PNG${activeNpcTrainer?.id === npc.id ? ' attivo' : ''})`,
-                  });
-                }
-              }
-
-              if (
-                availablePokemonOptions.length === 0 &&
-                availableTrainerOptions.length === 0
-              ) {
-                return null;
-              }
-              return (
-                <div className="flex items-center gap-1">
-                  <select
-                    aria-label="Aggiungi combattente alla barra turni"
-                    value={addCombatantRefId}
-                    onChange={(e) => setAddCombatantRefId(e.target.value)}
-                    className="max-w-[180px] rounded-lg border border-[var(--pr-border-strong)] bg-[var(--pr-surface-inset)] px-2 py-1.5 text-xs text-[var(--pr-text)]"
-                  >
-                    <option value="">+ Combattente…</option>
-                    {availablePokemonOptions.length > 0 && (
-                      <optgroup label="Pokémon">
-                        {availablePokemonOptions.map((opt) => (
-                          <option key={opt.refId} value={opt.refId}>
-                            {opt.label}
-                          </option>
-                        ))}
-                      </optgroup>
-                    )}
-                    {availableTrainerOptions.length > 0 && (
-                      <optgroup label="Allenatori (Scena d'Azione)">
-                        {availableTrainerOptions.map((opt) => (
-                          <option key={opt.refId} value={opt.refId}>
-                            {opt.label}
-                          </option>
-                        ))}
-                      </optgroup>
-                    )}
-                  </select>
+              <details className="relative">
+                <summary className="cursor-pointer list-none rounded-lg border border-[var(--pr-border-strong)] bg-[var(--pr-surface-alt)] px-2.5 py-1.5 text-xs font-semibold text-[var(--pr-text)] hover:bg-[var(--pr-surface-hover)] [&::-webkit-details-marker]:hidden">
+                  Strumenti turno ▾
+                </summary>
+                <div className="mt-1.5 flex flex-wrap items-center gap-1.5 rounded-xl border border-[var(--pr-border-strong)] bg-[var(--pr-surface)] p-2 shadow-md sm:absolute sm:right-0 sm:z-20 sm:min-w-[300px]">
                   <button
                     type="button"
-                    disabled={!addCombatantRefId}
-                    onClick={() => handleAddCombatantToTracker(addCombatantRefId)}
-                    className="inline-flex items-center gap-1 rounded-lg border border-[var(--pr-accent-sky)]/60 bg-[var(--pr-accent-sky)]/15 px-2.5 py-1.5 text-xs font-bold text-[var(--pr-text)] hover:bg-[var(--pr-accent-sky)]/25 disabled:cursor-not-allowed disabled:border-[var(--pr-border-strong)] disabled:bg-[var(--pr-surface-inset)] disabled:text-[var(--pr-text-muted)] disabled:opacity-75"
-                    title="Aggiungi combattente selezionato"
+                    onClick={handleToggleTrickRoom}
+                    aria-pressed={trickRoomActive}
+                    title="Inverti ordine di Iniziativa (Distortozona)"
+                    className={`inline-flex items-center gap-1 rounded-md border px-2 py-1 text-[11px] font-bold transition-colors ${
+                      trickRoomActive
+                        ? 'border-[var(--pr-accent-violet)]/70 bg-[var(--pr-accent-violet)]/25 text-[var(--pr-accent-violet)]'
+                        : 'border-[var(--pr-border-strong)] bg-[var(--pr-surface-inset)] text-[var(--pr-text-muted)] hover:text-[var(--pr-text)]'
+                    }`}
                   >
-                    <Plus className="h-3.5 w-3.5" aria-hidden="true" />
-                    <span className="hidden sm:inline">Aggiungi</span>
+                    <span>Distortozona ⇅</span>
                   </button>
+
+                  {activeTurnTracker.active && (
+                    <>
+                      <button
+                        type="button"
+                        onClick={handleDelayActiveTurn}
+                        disabled={!activeTurnTracker.activeTurnRefId}
+                        className="inline-flex items-center gap-1 rounded-md border border-[var(--pr-border-strong)] bg-[var(--pr-surface-alt)] px-2 py-1 text-[11px] font-semibold text-[var(--pr-text)] hover:bg-[var(--pr-surface-hover)] disabled:opacity-45"
+                      >
+                        <Clock
+                          className="h-3 w-3 text-[var(--pr-accent-gold)]"
+                          aria-hidden="true"
+                        />
+                        <span>Ritarda Turno</span>
+                      </button>
+
+                      <button
+                        type="button"
+                        onClick={handleToggleFreeplayPause}
+                        aria-pressed={activeTurnTracker.freeplayPaused}
+                        className={`inline-flex items-center gap-1 rounded-md border px-2 py-1 text-[11px] font-semibold transition-colors ${
+                          activeTurnTracker.freeplayPaused
+                            ? 'border-[var(--pr-accent-gold)]/60 bg-[var(--pr-accent-gold)]/20 text-[var(--pr-accent-gold)] hover:bg-[var(--pr-accent-gold)]/30'
+                            : 'border-[var(--pr-border-strong)] bg-[var(--pr-surface-alt)] text-[var(--pr-text)] hover:bg-[var(--pr-surface-hover)]'
+                        }`}
+                      >
+                        {activeTurnTracker.freeplayPaused ? (
+                          <Play className="h-3 w-3" aria-hidden="true" />
+                        ) : (
+                          <Pause className="h-3 w-3" aria-hidden="true" />
+                        )}
+                        <span>
+                          {activeTurnTracker.freeplayPaused
+                            ? 'Riprendi Tracker'
+                            : 'Pausa Roleplay'}
+                        </span>
+                      </button>
+                    </>
+                  )}
+
+                  {/* Aggiungi Combattente (rinforzi & Allenatori) */}
+                  {(() => {
+                    const trackedIds = new Set(
+                      activeTurnTracker.entries.map((e) => e.refId),
+                    );
+                    const availablePokemonOptions = isLive
+                      ? roomCombatants
+                          .filter((c) => !trackedIds.has(c.refId))
+                          .map((c) => ({
+                            refId: c.refId,
+                            label: `${c.pokemon.nickname} (${c.ownerName || (c.ownerId === 'wild' ? 'Selv.' : '')})`,
+                          }))
+                      : allLocalCombatants
+                          .filter((p) => !trackedIds.has(p.instanceId))
+                          .map((p) => ({
+                            refId: p.instanceId,
+                            label: `${p.nickname} (${p.isWild ? 'Selv.' : 'Squadra'})`,
+                          }));
+
+                    const availableTrainerOptions: Array<{
+                      refId: string;
+                      label: string;
+                    }> = [];
+                    if (isLive) {
+                      for (const p of roomPlayersList) {
+                        const refId = `trainer:player:${p.playerId}`;
+                        if (!trackedIds.has(refId)) {
+                          availableTrainerOptions.push({
+                            refId,
+                            label: `🧑 ${p.trainerName}${p.playerId === roomPlayerId ? ' (Tu)' : ''}`,
+                          });
+                        }
+                      }
+                    } else {
+                      const refId = 'trainer:local';
+                      if (!trackedIds.has(refId)) {
+                        availableTrainerOptions.push({
+                          refId,
+                          label: `🧑 ${trainer.name.trim() || 'Allenatore'} (Locale)`,
+                        });
+                      }
+                    }
+                    for (const npc of activeNpcRoster) {
+                      const refId = `trainer:npc:${npc.id}`;
+                      if (!trackedIds.has(refId)) {
+                        availableTrainerOptions.push({
+                          refId,
+                          label: `🧑 ${npc.name} (PNG${activeNpcTrainer?.id === npc.id ? ' attivo' : ''})`,
+                        });
+                      }
+                    }
+
+                    if (
+                      availablePokemonOptions.length === 0 &&
+                      availableTrainerOptions.length === 0
+                    ) {
+                      return null;
+                    }
+                    return (
+                      <div className="flex w-full items-center gap-1 pt-1">
+                        <select
+                          aria-label="Aggiungi combattente alla barra turni"
+                          value={addCombatantRefId}
+                          onChange={(e) => setAddCombatantRefId(e.target.value)}
+                          className="min-w-0 flex-1 rounded-lg border border-[var(--pr-border-strong)] bg-[var(--pr-surface-inset)] px-2 py-1 text-xs text-[var(--pr-text)]"
+                        >
+                          <option value="">+ Combattente…</option>
+                          {availablePokemonOptions.length > 0 && (
+                            <optgroup label="Pokémon">
+                              {availablePokemonOptions.map((opt) => (
+                                <option key={opt.refId} value={opt.refId}>
+                                  {opt.label}
+                                </option>
+                              ))}
+                            </optgroup>
+                          )}
+                          {availableTrainerOptions.length > 0 && (
+                            <optgroup label="Allenatori (Scena d'Azione)">
+                              {availableTrainerOptions.map((opt) => (
+                                <option key={opt.refId} value={opt.refId}>
+                                  {opt.label}
+                                </option>
+                              ))}
+                            </optgroup>
+                          )}
+                        </select>
+                        <button
+                          type="button"
+                          disabled={!addCombatantRefId}
+                          onClick={() =>
+                            handleAddCombatantToTracker(addCombatantRefId)
+                          }
+                          className="inline-flex shrink-0 items-center gap-1 rounded-lg border border-[var(--pr-accent-sky)]/60 bg-[var(--pr-accent-sky)]/15 px-2 py-1 text-xs font-bold text-[var(--pr-text)] hover:bg-[var(--pr-accent-sky)]/25 disabled:cursor-not-allowed disabled:border-[var(--pr-border-strong)] disabled:bg-[var(--pr-surface-inset)] disabled:text-[var(--pr-text-muted)] disabled:opacity-75"
+                          title="Aggiungi combattente selezionato"
+                        >
+                          <Plus className="h-3.5 w-3.5" aria-hidden="true" />
+                          <span>Aggiungi</span>
+                        </button>
+                      </div>
+                    );
+                  })()}
                 </div>
-              );
-            })()}
+              </details>
+            </div>
           </div>
-        </div>
 
         {/* Banner compatto Turno Allenatore (Blocco 2.2-D) */}
         {activeTurnTracker.active &&
