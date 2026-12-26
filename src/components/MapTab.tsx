@@ -146,6 +146,9 @@ export function MapTab({ data, onOpenSkillCheck }: MapTabProps) {
   const advanceRoomMapTurn = useRoomStore((s) => s.advanceRoomMapTurn);
   const moveRoomMapToken = useRoomStore((s) => s.moveRoomMapToken);
   const patchRoomMapToken = useRoomStore((s) => s.patchRoomMapToken);
+  const patchRoomMapTokenWithSheet = useRoomStore(
+    (s) => s.patchRoomMapTokenWithSheet,
+  );
   const upsertRoomMapToken = useRoomStore((s) => s.upsertRoomMapToken);
   const removeRoomMapToken = useRoomStore((s) => s.removeRoomMapToken);
   const sendRoomMapPing = useRoomStore((s) => s.sendRoomMapPing);
@@ -528,6 +531,19 @@ export function MapTab({ data, onOpenSkillCheck }: MapTabProps) {
     return { maxHp: Math.max(1, pkmn.currentHp || 6), maxWill: 4 };
   };
 
+  const resolveNpcPokemonRef = (
+    refId: string,
+  ): { npcId: string; instanceId: string } | null => {
+    if (!refId.startsWith('npc:')) return null;
+    const rest = refId.slice(4);
+    const sepIdx = rest.indexOf(':');
+    if (sepIdx === -1) return null;
+    const npcId = rest.slice(0, sepIdx);
+    const instanceId = rest.slice(sepIdx + 1);
+    if (!npcRoster.some((n) => n.id === npcId)) return null;
+    return { npcId, instanceId };
+  };
+
   const updateNpcPokemonByRef = async (
     refId: string,
     patch: Partial<PokemonInstance>,
@@ -675,6 +691,59 @@ export function MapTab({ data, onOpenSkillCheck }: MapTabProps) {
     const baseHp = rv?.currentHp ?? token.currentHp;
     const nextHp = Math.max(0, Math.min(maxHp, baseHp + delta));
 
+    if (isRoomLive && isMaster) {
+      if (rv?.linkType === 'pokemon' && rv.linkedPokemonRef) {
+        const npcRef = resolveNpcPokemonRef(rv.linkedPokemonRef);
+        const res = await patchRoomMapTokenWithSheet(
+          activeScene.id,
+          token.id,
+          { currentHp: nextHp, maxHp },
+          npcRef
+            ? {
+                kind: 'npc_pokemon',
+                npcId: npcRef.npcId,
+                instanceId: npcRef.instanceId,
+                patch: { currentHp: nextHp },
+              }
+            : {
+                kind: 'pokemon',
+                refId: rv.linkedPokemonRef,
+                patch: { currentHp: nextHp },
+              },
+        );
+        if (!res.ok) {
+          showErrorNotice(
+            'Impossibile aggiornare i PS su mappa e scheda.',
+            res.reason,
+          );
+        }
+        return;
+      }
+      if (
+        rv?.linkType === 'trainer' &&
+        rv.linkedPlayerId &&
+        rv.linkedPlayerId !== playerId
+      ) {
+        const res = await patchRoomMapTokenWithSheet(
+          activeScene.id,
+          token.id,
+          { currentHp: nextHp, maxHp },
+          {
+            kind: 'player_trainer',
+            targetPlayerId: rv.linkedPlayerId,
+            trainerPatch: { trainerSheetPatch: { currentHp: nextHp } },
+          },
+        );
+        if (!res.ok) {
+          showErrorNotice(
+            'Impossibile aggiornare i PS su mappa e scheda.',
+            res.reason,
+          );
+        }
+        return;
+      }
+    }
+
     const mapOk = await patchTokenAction(activeScene.id, token.id, {
       currentHp: nextHp,
       maxHp,
@@ -729,6 +798,59 @@ export function MapTab({ data, onOpenSkillCheck }: MapTabProps) {
     const maxWill = rv?.maxWill ?? token.maxWill ?? 4;
     const baseWill = rv?.currentWill ?? token.currentWill ?? maxWill;
     const nextWill = Math.max(0, Math.min(maxWill, baseWill + delta));
+
+    if (isRoomLive && isMaster) {
+      if (rv?.linkType === 'pokemon' && rv.linkedPokemonRef) {
+        const npcRef = resolveNpcPokemonRef(rv.linkedPokemonRef);
+        const res = await patchRoomMapTokenWithSheet(
+          activeScene.id,
+          token.id,
+          { currentWill: nextWill, maxWill },
+          npcRef
+            ? {
+                kind: 'npc_pokemon',
+                npcId: npcRef.npcId,
+                instanceId: npcRef.instanceId,
+                patch: { currentWill: nextWill },
+              }
+            : {
+                kind: 'pokemon',
+                refId: rv.linkedPokemonRef,
+                patch: { currentWill: nextWill },
+              },
+        );
+        if (!res.ok) {
+          showErrorNotice(
+            'Impossibile aggiornare i PV su mappa e scheda.',
+            res.reason,
+          );
+        }
+        return;
+      }
+      if (
+        rv?.linkType === 'trainer' &&
+        rv.linkedPlayerId &&
+        rv.linkedPlayerId !== playerId
+      ) {
+        const res = await patchRoomMapTokenWithSheet(
+          activeScene.id,
+          token.id,
+          { currentWill: nextWill, maxWill },
+          {
+            kind: 'player_trainer',
+            targetPlayerId: rv.linkedPlayerId,
+            trainerPatch: { trainerSheetPatch: { currentWill: nextWill } },
+          },
+        );
+        if (!res.ok) {
+          showErrorNotice(
+            'Impossibile aggiornare i PV su mappa e scheda.',
+            res.reason,
+          );
+        }
+        return;
+      }
+    }
 
     const mapOk = await patchTokenAction(activeScene.id, token.id, {
       currentWill: nextWill,
@@ -786,6 +908,34 @@ export function MapTab({ data, onOpenSkillCheck }: MapTabProps) {
         rv.linkedPokemon.statuses,
         statusCode,
       );
+      const nextTokenStatuses = activeStatusesToTokenCodes(nextActiveStatuses);
+      if (isRoomLive && isMaster) {
+        const npcRef = resolveNpcPokemonRef(rv.linkedPokemonRef);
+        const res = await patchRoomMapTokenWithSheet(
+          activeScene.id,
+          token.id,
+          { statuses: nextTokenStatuses },
+          npcRef
+            ? {
+                kind: 'npc_pokemon',
+                npcId: npcRef.npcId,
+                instanceId: npcRef.instanceId,
+                patch: { statuses: nextActiveStatuses },
+              }
+            : {
+                kind: 'pokemon',
+                refId: rv.linkedPokemonRef,
+                patch: { statuses: nextActiveStatuses },
+              },
+        );
+        if (!res.ok) {
+          showErrorNotice(
+            'Impossibile aggiornare gli stati su mappa e scheda.',
+            res.reason,
+          );
+        }
+        return;
+      }
       let sheetOk = true;
       const npcRes = await updateNpcPokemonByRef(rv.linkedPokemonRef, {
         statuses: nextActiveStatuses,
@@ -802,7 +952,7 @@ export function MapTab({ data, onOpenSkillCheck }: MapTabProps) {
         });
       }
       const mapOk = await patchTokenAction(activeScene.id, token.id, {
-        statuses: activeStatusesToTokenCodes(nextActiveStatuses),
+        statuses: nextTokenStatuses,
       });
       if (!mapOk || !sheetOk) {
         showErrorNotice(
@@ -825,6 +975,26 @@ export function MapTab({ data, onOpenSkillCheck }: MapTabProps) {
         prevStatuses,
         statusCode,
       );
+      const nextTokenStatuses = activeStatusesToTokenCodes(nextActiveStatuses);
+      if (isRoomLive && isMaster && rv.linkedPlayerId !== playerId) {
+        const res = await patchRoomMapTokenWithSheet(
+          activeScene.id,
+          token.id,
+          { statuses: nextTokenStatuses },
+          {
+            kind: 'player_trainer',
+            targetPlayerId: rv.linkedPlayerId,
+            trainerPatch: { trainerSheetPatch: { statuses: nextActiveStatuses } },
+          },
+        );
+        if (!res.ok) {
+          showErrorNotice(
+            'Impossibile aggiornare gli stati su mappa e scheda.',
+            res.reason,
+          );
+        }
+        return;
+      }
       let sheetOk = true;
       let sheetReason: string | undefined;
       if (isRoomLive) {
@@ -841,7 +1011,7 @@ export function MapTab({ data, onOpenSkillCheck }: MapTabProps) {
         updateLocalTrainer({ statuses: nextActiveStatuses });
       }
       const mapOk = await patchTokenAction(activeScene.id, token.id, {
-        statuses: activeStatusesToTokenCodes(nextActiveStatuses),
+        statuses: nextTokenStatuses,
       });
       if (!mapOk || !sheetOk) {
         showErrorNotice(
@@ -869,6 +1039,60 @@ export function MapTab({ data, onOpenSkillCheck }: MapTabProps) {
 
   const handleClearTokenStatuses = async (token: MapToken) => {
     const rv = resolvedById[token.id];
+
+    if (isRoomLive && isMaster) {
+      if (rv?.linkType === 'pokemon' && rv.linkedPokemonRef) {
+        const npcRef = resolveNpcPokemonRef(rv.linkedPokemonRef);
+        const res = await patchRoomMapTokenWithSheet(
+          activeScene.id,
+          token.id,
+          { statuses: [] },
+          npcRef
+            ? {
+                kind: 'npc_pokemon',
+                npcId: npcRef.npcId,
+                instanceId: npcRef.instanceId,
+                patch: { statuses: [] },
+              }
+            : {
+                kind: 'pokemon',
+                refId: rv.linkedPokemonRef,
+                patch: { statuses: [] },
+              },
+        );
+        if (!res.ok) {
+          showErrorNotice(
+            'Impossibile pulire gli stati su mappa e scheda.',
+            res.reason,
+          );
+        }
+        return;
+      }
+      if (
+        rv?.linkType === 'trainer' &&
+        rv.linkedPlayerId &&
+        rv.linkedPlayerId !== playerId
+      ) {
+        const res = await patchRoomMapTokenWithSheet(
+          activeScene.id,
+          token.id,
+          { statuses: [] },
+          {
+            kind: 'player_trainer',
+            targetPlayerId: rv.linkedPlayerId,
+            trainerPatch: { trainerSheetPatch: { statuses: [] } },
+          },
+        );
+        if (!res.ok) {
+          showErrorNotice(
+            'Impossibile pulire gli stati su mappa e scheda.',
+            res.reason,
+          );
+        }
+        return;
+      }
+    }
+
     let sheetOk = true;
     let sheetReason: string | undefined;
 
@@ -941,6 +1165,31 @@ export function MapTab({ data, onOpenSkillCheck }: MapTabProps) {
     }
 
     if (isLinkedTrainer && rv?.linkedPlayerId) {
+      if (
+        isRoomLive &&
+        isMaster &&
+        rv.linkedPlayerId !== playerId &&
+        token.customImageUrl
+      ) {
+        const res = await patchRoomMapTokenWithSheet(
+          activeScene.id,
+          token.id,
+          { customImageUrl: undefined },
+          {
+            kind: 'player_trainer',
+            targetPlayerId: rv.linkedPlayerId,
+            trainerPatch: { trainerSheetPatch: { avatarUrl: dataUrl } },
+          },
+        );
+        if (!res.ok) {
+          return showErrorNotice(
+            'Impossibile aggiornare la foto sulla scheda o sul token.',
+            res.reason,
+          );
+        }
+        showNotice('Foto aggiornata sulla scheda giocatore e sul token!');
+        return null;
+      }
       let sheetOk = true;
       let sheetReason: string | undefined;
       let successMsg = 'Foto profilo/token aggiornata sulla scheda!';
@@ -977,6 +1226,24 @@ export function MapTab({ data, onOpenSkillCheck }: MapTabProps) {
 
     if (isLinkedNpc && rv?.linkedNpc) {
       const updatedNpc = { ...rv.linkedNpc, avatarUrl: dataUrl };
+      if (isRoomLive && isMaster && token.customImageUrl) {
+        const res = await patchRoomMapTokenWithSheet(
+          activeScene.id,
+          token.id,
+          { customImageUrl: undefined },
+          { kind: 'npc_trainer', npc: updatedNpc },
+        );
+        if (!res.ok) {
+          return showErrorNotice(
+            `Impossibile aggiornare la foto di ${rv.linkedNpc.name}.`,
+            res.reason,
+          );
+        }
+        showNotice(
+          `Foto di ${rv.linkedNpc.name} aggiornata nel Roster PNG e sul token!`,
+        );
+        return null;
+      }
       let sheetOk = true;
       if (isRoomLive) {
         sheetOk = await saveRoomNpcTrainer(updatedNpc);

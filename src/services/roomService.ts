@@ -4218,6 +4218,331 @@ export async function mutateRoomMapStateTransaction(
   });
 }
 
+export type LinkedMapSheetMutation =
+  | {
+      kind: 'pokemon';
+      refId: string;
+      patch: Partial<PokemonInstance>;
+      patchId?: string;
+    }
+  | {
+      kind: 'player_trainer';
+      targetPlayerId: string;
+      trainerPatch: MasterPlayerTrainerPatch;
+      patchId?: string;
+    }
+  | {
+      kind: 'npc_trainer';
+      npc: NpcTrainer;
+    }
+  | {
+      kind: 'npc_pokemon';
+      npcId: string;
+      instanceId: string;
+      patch: Partial<PokemonInstance>;
+    };
+
+export interface PatchRoomMapTokenWithSheetResult {
+  ok: boolean;
+  mapState: RoomMapState | null;
+  reason?: string;
+}
+
+export async function patchRoomMapTokenWithSheetTransaction(
+  roomCode: string,
+  mapId: string,
+  tokenId: string,
+  tokenPatch: MapTokenPatch,
+  sheetMutation: LinkedMapSheetMutation,
+  actor: MapMutationActor,
+  options?: MutateRoomMapStateOptions,
+): Promise<PatchRoomMapTokenWithSheetResult> {
+  assertMasterMapActor(actor);
+
+  const code = normalizeRoomCode(roomCode);
+  const ref = getRoomDocRef(code);
+  const secretsRef = getRoomMapSecretsDocRef(code);
+  const publicOnly = Boolean(options?.publicOnly);
+
+  const prefetchedPlayerIds =
+    sheetMutation.kind === 'pokemon'
+      ? await fetchRoomSubcollectionPlayerIds(code)
+      : [];
+
+  return runTransaction(getFirebaseDb(), async (tx) => {
+    const snap = await tx.get(ref);
+    if (!snap.exists()) {
+      return { ok: false, mapState: null, reason: 'Stanza non trovata.' };
+    }
+
+    let existingSecrets: RoomMapSecretsDocument | null = null;
+    let secretsDocExisted = false;
+    if (!publicOnly) {
+      const secretsSnap = await tx.get(secretsRef);
+      if (secretsSnap.exists()) {
+        const parsed = normalizeRoomMapSecrets(secretsSnap.data());
+        if (parsed) {
+          existingSecrets = parsed;
+          secretsDocExisted = true;
+        }
+      }
+    }
+
+    const rawData = snap.data() as RoomDocument;
+    const rawMapState =
+      rawData && typeof rawData === 'object' ? rawData.mapState : undefined;
+    const rawHasActiveTurnTokenId =
+      !!rawMapState &&
+      typeof rawMapState === 'object' &&
+      !Array.isArray(rawMapState) &&
+      Object.prototype.hasOwnProperty.call(rawMapState, 'activeTurnTokenId') &&
+      rawMapState.activeTurnTokenId !== undefined;
+    const rawRoomDoc = normalizeRoomDocument(rawData);
+
+    const candidateIds: string[] = [];
+    if (sheetMutation.kind === 'pokemon') {
+      const ownerId = extractPlayerIdFromRefId(sheetMutation.refId);
+      if (ownerId) {
+        candidateIds.push(ownerId);
+      }
+      candidateIds.push(
+        ...prefetchedPlayerIds,
+        ...Object.keys(rawRoomDoc.players ?? {}),
+      );
+    } else if (sheetMutation.kind === 'player_trainer') {
+      candidateIds.push(sheetMutation.targetPlayerId);
+    }
+
+    const ctx =
+      candidateIds.length > 0
+        ? await hydrateRoomDocInTransaction(tx, code, rawRoomDoc, candidateIds)
+        : {
+            code,
+            rawRoomDoc,
+            roomDoc: rawRoomDoc,
+            subcollectionPlayerIds: new Set<string>(),
+          };
+
+    const doc = ctx.roomDoc;
+    const now = Date.now();
+    const publicPrev = doc.mapState
+      ? normalizeRoomMapState(doc.mapState)
+      : createDefaultRoomMapState(now);
+    const prevMapState = publicOnly
+      ? publicPrev
+      : mergeMapStateWithSecrets(publicPrev, existingSecrets);
+
+    const patchedMapState = applyPatchMapToken(
+      prevMapState,
+      mapId,
+      tokenId,
+      tokenPatch,
+      now,
+      actor,
+    );
+    const normalizedNext = normalizeRoomMapState({
+      ...patchedMapState,
+      updatedAt: now,
+    });
+    let fullNext: RoomMapState = normalizedNext;
+    if (
+      rawMapState !== undefined &&
+      !rawHasActiveTurnTokenId &&
+      normalizedNext.activeTurnTokenId == null &&
+      'activeTurnTokenId' in normalizedNext
+    ) {
+      fullNext = { ...normalizedNext };
+      delete fullNext.activeTurnTokenId;
+    }
+
+    let sheetFields: Record<string, unknown> = {};
+    let projectedPlayers = doc.players;
+    let projectedWildRoster = doc.wildRoster;
+    let projectedNpcRoster = doc.npcRoster;
+    let projectedArena = doc.arena;
+
+    if (sheetMutation.kind === 'pokemon') {
+      const patchId = sheetMutation.patchId ?? generatePatchId();
+      const clampedUpdater = (prev: PokemonInstance): PokemonInstance =>
+        clampPokemonCombatVitals(prev, { ...prev, ...sheetMutation.patch });
+      const res = applyPokemonPatchInRoomDoc(
+        doc,
+        sheetMutation.refId,
+        clampedUpdater,
+        patchId,
+        now,
+      );
+      if (!res) {
+        return {
+          ok: false,
+          mapState: null,
+          reason: 'Pokémon non trovato nella stanza.',
+        };
+      }
+      const syncRes = syncPokemonsAcrossRoomDoc(
+        doc,
+        [res.updatedPokemon],
+        patchId,
+        now,
+      );
+      sheetFields = {
+        ...syncRes.firestoreFields,
+        ...res.firestoreFields,
+        ...(res.target === 'wild' ? { wildRoster: res.updatedWildRoster } : {}),
+      };
+      projectedPlayers =
+        res.target === 'player'
+          ? { ...syncRes.players, [res.playerId]: res.updatedEntry }
+          : syncRes.players;
+      projectedWildRoster =
+        res.target === 'wild' ? res.updatedWildRoster : syncRes.wildRoster;
+      projectedNpcRoster =
+        res.target === 'wild' && res.updatedNpcRoster
+          ? res.updatedNpcRoster
+          : syncRes.npcRoster;
+    } else if (sheetMutation.kind === 'player_trainer') {
+      const patchId = sheetMutation.patchId ?? generatePatchId();
+      const res = applyMasterUpdatePlayerTrainerInRoomDoc(
+        doc,
+        sheetMutation.targetPlayerId,
+        sheetMutation.trainerPatch,
+        patchId,
+        now,
+      );
+      if (!res.ok || !res.firestoreFields) {
+        return {
+          ok: false,
+          mapState: null,
+          reason: res.reason ?? 'Impossibile aggiornare la scheda giocatore.',
+        };
+      }
+      sheetFields = { ...res.firestoreFields };
+      if (res.updatedEntry) {
+        projectedPlayers = {
+          ...doc.players,
+          [sheetMutation.targetPlayerId]: res.updatedEntry,
+        };
+      }
+      if (res.logEntry) {
+        projectedArena = {
+          ...doc.arena,
+          combatLog: [res.logEntry, ...doc.arena.combatLog].slice(0, 60),
+        };
+      }
+    } else if (sheetMutation.kind === 'npc_trainer') {
+      const prevRoster = normalizeNpcRoster(doc.npcRoster);
+      const exists = prevRoster.some((n) => n.id === sheetMutation.npc.id);
+      const nextRoster = exists
+        ? prevRoster.map((n) =>
+            n.id === sheetMutation.npc.id ? sheetMutation.npc : n,
+          )
+        : [sheetMutation.npc, ...prevRoster];
+      sheetFields = { npcRoster: nextRoster };
+      projectedNpcRoster = nextRoster;
+    } else if (sheetMutation.kind === 'npc_pokemon') {
+      const prevRoster = normalizeNpcRoster(doc.npcRoster);
+      const targetNpc = prevRoster.find((n) => n.id === sheetMutation.npcId);
+      if (!targetNpc) {
+        return {
+          ok: false,
+          mapState: null,
+          reason: 'PNG non trovato nella stanza.',
+        };
+      }
+      let foundPokemon = false;
+      const nextTeam = (targetNpc.team ?? []).map((p) => {
+        if (p.instanceId !== sheetMutation.instanceId) return p;
+        foundPokemon = true;
+        return clampPokemonCombatVitals(p, { ...p, ...sheetMutation.patch });
+      });
+      if (!foundPokemon) {
+        return {
+          ok: false,
+          mapState: null,
+          reason: 'Pokémon PNG non trovato nella stanza.',
+        };
+      }
+      const updatedNpc: NpcTrainer = { ...targetNpc, team: nextTeam };
+      const nextRoster = prevRoster.map((n) =>
+        n.id === updatedNpc.id ? updatedNpc : n,
+      );
+      sheetFields = { npcRoster: nextRoster };
+      projectedNpcRoster = nextRoster;
+    }
+
+    const projectedBaseDoc: RoomDocument = {
+      ...doc,
+      players: projectedPlayers,
+      wildRoster: projectedWildRoster,
+      npcRoster: projectedNpcRoster,
+      arena: projectedArena,
+      updatedAt: now,
+    };
+
+    if (publicOnly) {
+      const projectedDoc: RoomDocument = {
+        ...projectedBaseDoc,
+        mapState: fullNext,
+      };
+      assertRoomDocumentWithinLimit(projectedDoc);
+      assertRoomImagesWithinLimit(projectedDoc, doc);
+      applyRoomTransactionUpdate(
+        tx,
+        ref,
+        {
+          ...sheetFields,
+          mapState: fullNext,
+          updatedAt: now,
+        },
+        ctx,
+      );
+      options?.onCommit?.(tx);
+      return { ok: true, mapState: fullNext };
+    }
+
+    const { publicMapState, secrets, hasSecrets } = splitMapStateForPersistence(
+      fullNext,
+      now,
+    );
+    const projectedPublicDoc: RoomDocument = {
+      ...projectedBaseDoc,
+      mapState: publicMapState,
+    };
+    const projectedFullDoc: RoomDocument = {
+      ...projectedBaseDoc,
+      mapState: fullNext,
+    };
+    assertRoomDocumentWithinLimit(projectedPublicDoc);
+    if (hasSecrets) {
+      const secretsBytes = estimateSerializedDocumentBytes(
+        stripUndefined(secrets),
+      );
+      if (secretsBytes > MAX_ROOM_DOCUMENT_BYTES) {
+        throw new RoomDocumentSizeLimitError(secretsBytes);
+      }
+    }
+    assertRoomImagesWithinLimit(projectedFullDoc, {
+      ...doc,
+      mapState: prevMapState,
+    });
+    applyRoomTransactionUpdate(
+      tx,
+      ref,
+      {
+        ...sheetFields,
+        mapState: publicMapState,
+        updatedAt: now,
+      },
+      ctx,
+    );
+    if ((hasSecrets || secretsDocExisted) && typeof tx.set === 'function') {
+      tx.set(secretsRef, stripUndefined(secrets));
+    }
+    options?.onCommit?.(tx);
+    return { ok: true, mapState: fullNext };
+  });
+}
+
 export async function setRoomActiveContestTransaction(
   roomCode: string,
   contest: ContestState | null,

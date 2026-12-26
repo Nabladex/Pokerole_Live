@@ -97,6 +97,7 @@ import type {
   MapTokenPatch,
 } from '../services/roomHelpers/map';
 import type {
+  LinkedMapSheetMutation,
   PlayerSyncDataField,
   SendWildToRoomArenaOptions,
   UpdateRoomTurnTrackerParams,
@@ -737,6 +738,12 @@ export interface RoomStoreState {
     tokenId: string,
     patch: MapTokenPatch,
   ) => Promise<boolean>;
+  patchRoomMapTokenWithSheet: (
+    mapId: string,
+    tokenId: string,
+    tokenPatch: MapTokenPatch,
+    sheetMutation: LinkedMapSheetMutation,
+  ) => Promise<{ ok: boolean; reason?: string }>;
   upsertRoomMapToken: (mapId: string, token: MapToken) => Promise<boolean>;
   removeRoomMapToken: (mapId: string, tokenId: string) => Promise<boolean>;
   sendRoomMapPing: (
@@ -1440,6 +1447,10 @@ export const useRoomStore = create<RoomStoreState>()(
         advanceRoomMapTurn: delegateAsync('advanceRoomMapTurn', false),
         moveRoomMapToken: delegateAsync('moveRoomMapToken', false),
         patchRoomMapToken: delegateAsync('patchRoomMapToken', false),
+        patchRoomMapTokenWithSheet: delegateAsync('patchRoomMapTokenWithSheet', {
+          ok: false,
+          reason: LIVE_ROOM_RUNTIME_LOAD_ERROR,
+        }),
         upsertRoomMapToken: delegateAsync('upsertRoomMapToken', false),
         removeRoomMapToken: delegateAsync('removeRoomMapToken', false),
         sendRoomMapPing: delegateAsync('sendRoomMapPing', false),
