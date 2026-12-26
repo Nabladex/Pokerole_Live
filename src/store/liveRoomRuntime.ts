@@ -212,7 +212,19 @@ const latestPendingIntentsById = new Map<string, RoomIntentDocument>();
 const intentRetryAttempts = new Map<string, number>();
 const intentRetryTimers = new Map<string, ReturnType<typeof setTimeout>>();
 let activeIntentDrainToken: symbol | null = null;
+let activeIntentDrainPromise: Promise<void> | null = null;
+let isRestoringRoomSnapshot = false;
 const MAX_INTENT_RETRY_ATTEMPTS = 3;
+
+function clearPendingIntentQueueState(): void {
+  for (const timer of intentRetryTimers.values()) {
+    clearTimeout(timer);
+  }
+  intentRetryTimers.clear();
+  intentRetryAttempts.clear();
+  latestPendingIntentsById.clear();
+  queuedPendingIntents.clear();
+}
 const INTENT_RETRY_BASE_DELAY_MS = 500;
 const INTENT_RETRY_MAX_DELAY_MS = 4000;
 let syncDebounceTimer: ReturnType<typeof setTimeout> | null = null;
@@ -645,15 +657,11 @@ function teardownSubscriptions(
   roomSnapshotCoordinatorState = createInitialRoomSnapshotCoordinatorState();
   latestPublicMapState = undefined;
   latestMasterMapSecrets = null;
-  for (const timer of intentRetryTimers.values()) {
-    clearTimeout(timer);
-  }
-  intentRetryTimers.clear();
-  intentRetryAttempts.clear();
-  latestPendingIntentsById.clear();
+  clearPendingIntentQueueState();
   processingIntentIds.clear();
-  queuedPendingIntents.clear();
   activeIntentDrainToken = null;
+  activeIntentDrainPromise = null;
+  isRestoringRoomSnapshot = false;
   listenerAttachedWithAuth = false;
   if (!options?.keepLocalStoreSubscription && unsubscribeLocalStore) {
     unsubscribeLocalStore();
@@ -969,13 +977,15 @@ function attachRoomListeners(
       };
 
       const startIntentDrainIfIdle = () => {
-        if (activeIntentDrainToken !== null) return;
+        if (isRestoringRoomSnapshot || activeIntentDrainToken !== null) return;
         const drainToken = Symbol('intentDrain');
         activeIntentDrainToken = drainToken;
-        void (async () => {
+        let drainPromise: Promise<void> | null = null;
+        drainPromise = (async () => {
           try {
             while (queuedPendingIntents.size > 0) {
               if (
+                isRestoringRoomSnapshot ||
                 listenerSeq !== connectionSeq ||
                 activeIntentDrainToken !== drainToken
               ) {
@@ -999,6 +1009,7 @@ function attachRoomListeners(
                   latestDoc,
                 );
                 if (
+                  isRestoringRoomSnapshot ||
                   listenerSeq !== connectionSeq ||
                   activeIntentDrainToken !== drainToken
                 ) {
@@ -1022,7 +1033,7 @@ function attachRoomListeners(
                     }
                     const retryTimer = setTimeout(() => {
                       intentRetryTimers.delete(nextIntent.id);
-                      if (listenerSeq !== connectionSeq) return;
+                      if (isRestoringRoomSnapshot || listenerSeq !== connectionSeq) return;
                       const stillPending = latestPendingIntentsById.get(
                         nextIntent.id,
                       );
@@ -1050,14 +1061,18 @@ function attachRoomListeners(
             if (activeIntentDrainToken === drainToken) {
               activeIntentDrainToken = null;
             }
+            if (activeIntentDrainPromise === drainPromise) {
+              activeIntentDrainPromise = null;
+            }
           }
         })();
+        activeIntentDrainPromise = drainPromise;
       };
 
       unsubscribeIntents = subscribeToRoomIntents(
         roomCode,
         (pendingIntents: RoomIntentDocument[]) => {
-          if (listenerSeq !== connectionSeq) return;
+          if (listenerSeq !== connectionSeq || isRestoringRoomSnapshot) return;
           const latestIds = new Set(pendingIntents.map((intent) => intent.id));
           for (const trackedId of Array.from(latestPendingIntentsById.keys())) {
             if (!latestIds.has(trackedId)) {
@@ -6618,38 +6633,56 @@ export function createLiveRoomRuntimeActions(
         if (!parsed.ok) {
           return { ok: false, error: parsed.error, playersRestoredCount: 0 };
         }
-        cancelPendingLocalSync({ clearDirty: true });
-        while (activeLocalSyncFlushPromise) {
-          try {
-            await activeLocalSyncFlushPromise;
-          } catch {
-            // Ignora errori di un flush in corso: il restore sovrascriverà lo stato della stanza.
-          }
-        }
-        cancelPendingLocalSync({ clearDirty: true });
-        pendingPatchFieldsById.clear();
-        lastSentSelfSnapshot = null;
-        const latestState = get();
-        if (!latestState.roomCode || latestState.roomCode !== state.roomCode) {
-          return {
-            ok: false,
-            error: 'Nessuna stanza Live attiva.',
-            playersRestoredCount: 0,
-          };
-        }
+        isRestoringRoomSnapshot = true;
         try {
-          const res = await restoreRoomFromSnapshotTransaction(
-            state.roomCode,
-            parsed.snapshot,
-          );
-          if (res.ok && get().errorMessage) {
-            set({ errorMessage: null });
+          activeIntentDrainToken = null;
+          clearPendingIntentQueueState();
+          cancelPendingLocalSync({ clearDirty: true });
+          while (activeLocalSyncFlushPromise || activeIntentDrainPromise) {
+            if (activeLocalSyncFlushPromise) {
+              try {
+                await activeLocalSyncFlushPromise;
+              } catch {
+                // Ignora errori di un flush in corso: il restore sovrascriverà lo stato della stanza.
+              }
+            }
+            if (activeIntentDrainPromise) {
+              try {
+                await activeIntentDrainPromise;
+              } catch {
+                // Ignora errori di un intent drain in corso: il restore sovrascriverà lo stato della stanza.
+              }
+            }
           }
-          return res;
-        } catch (err) {
-          const msg = formatFirestoreError(err);
-          set({ errorMessage: msg });
-          return { ok: false, error: msg, playersRestoredCount: 0 };
+          activeIntentDrainToken = null;
+          clearPendingIntentQueueState();
+          cancelPendingLocalSync({ clearDirty: true });
+          pendingPatchFieldsById.clear();
+          lastSentSelfSnapshot = null;
+          const latestState = get();
+          if (!latestState.roomCode || latestState.roomCode !== state.roomCode) {
+            return {
+              ok: false,
+              error: 'Nessuna stanza Live attiva.',
+              playersRestoredCount: 0,
+            };
+          }
+          try {
+            const res = await restoreRoomFromSnapshotTransaction(
+              state.roomCode,
+              parsed.snapshot,
+            );
+            if (res.ok && get().errorMessage) {
+              set({ errorMessage: null });
+            }
+            return res;
+          } catch (err) {
+            const msg = formatFirestoreError(err);
+            set({ errorMessage: msg });
+            return { ok: false, error: msg, playersRestoredCount: 0 };
+          }
+        } finally {
+          isRestoringRoomSnapshot = false;
         }
       },
 
