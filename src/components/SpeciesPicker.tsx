@@ -118,7 +118,7 @@ export function SpeciesPicker({
               </div>
             </div>
           </div>
-          <div className="flex flex-wrap items-center gap-1.5">
+          <div className="flex min-w-0 max-w-full flex-wrap items-center gap-1.5">
             {selectedSpecies.types.map((t) => (
               <TypeBadge key={t} type={t} typeChart={typeChart} size="sm" />
             ))}
@@ -250,7 +250,7 @@ export function SpeciesPicker({
                       </div>
                     </div>
                   </div>
-                  <div className="flex shrink-0 flex-wrap items-center gap-1">
+                  <div className="flex min-w-0 max-w-full flex-wrap items-center gap-1 sm:shrink-0">
                     {sp.types.map((t) => (
                       <TypeBadge
                         key={t}
