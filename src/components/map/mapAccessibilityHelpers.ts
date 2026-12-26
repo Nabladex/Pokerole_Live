@@ -1,3 +1,4 @@
+import { getLanguage, translate, type AppLanguage } from '../../i18n';
 import {
   clampGridCols,
   clampGridRows,
@@ -7,6 +8,7 @@ import {
 } from '../../services/roomHelpers/map';
 import type { RoomMapScene } from '../../types';
 import type { MapToolId } from './MapCanvas';
+import { getLocalizedTokenStatusName } from './tokenSheetResolver';
 
 export interface BoardCursor {
   x: number;
@@ -330,12 +332,22 @@ export function computeRulerStats(
 export function formatRulerAnnouncement(
   ruler: RulerCoords,
   scene: GridSceneSlice,
+  lang: AppLanguage = getLanguage(),
 ): string {
   const stats = computeRulerStats(ruler, scene);
   if (!stats) return '';
   const startLabel = formatCoordLabel(ruler.x1, ruler.y1, scene);
   const endLabel = formatCoordLabel(ruler.x2, ruler.y2, scene);
-  return `Righello: ${stats.cells} caselle (${stats.meters} m), da ${startLabel} a ${endLabel}`;
+  return translate(
+    'map.a11y.rulerAnnouncement',
+    {
+      cells: stats.cells,
+      meters: stats.meters,
+      start: startLabel,
+      end: endLabel,
+    },
+    lang,
+  );
 }
 
 export interface TokenAriaLabelParams {
@@ -348,6 +360,7 @@ export interface TokenAriaLabelParams {
   isLinked: boolean;
   isActiveTurn?: boolean;
   maskDetails: boolean;
+  lang?: AppLanguage;
 }
 
 export function buildTokenAriaLabel({
@@ -360,26 +373,51 @@ export function buildTokenAriaLabel({
   isLinked,
   isActiveTurn = false,
   maskDetails,
+  lang = getLanguage(),
 }: TokenAriaLabelParams): string {
   const parts: string[] = [displayName];
 
   if (!maskDetails) {
-    parts.push(`${displayHp} su ${displayMaxHp} PS`);
+    parts.push(
+      translate(
+        'map.a11y.tokenHp',
+        { current: displayHp, max: displayMaxHp },
+        lang,
+      ),
+    );
     if (typeof displayMaxWill === 'number' && displayMaxWill > 0) {
-      parts.push(`${displayWill ?? displayMaxWill} su ${displayMaxWill} PV`);
+      parts.push(
+        translate(
+          'map.a11y.tokenWill',
+          {
+            current: displayWill ?? displayMaxWill,
+            max: displayMaxWill,
+          },
+          lang,
+        ),
+      );
     }
   }
 
   if (statuses.length > 0) {
-    parts.push(`Stati: ${statuses.join(', ')}`);
+    const localizedStatuses = statuses
+      .map((code) => getLocalizedTokenStatusName(code, lang))
+      .join(', ');
+    parts.push(
+      translate(
+        'map.a11y.tokenStatuses',
+        { statuses: localizedStatuses },
+        lang,
+      ),
+    );
   }
 
   if (isLinked) {
-    parts.push('Collegato a scheda');
+    parts.push(translate('map.a11y.tokenLinked', undefined, lang));
   }
 
   if (isActiveTurn) {
-    parts.push('Turno attivo');
+    parts.push(translate('map.a11y.tokenActiveTurn', undefined, lang));
   }
 
   return parts.join(', ');

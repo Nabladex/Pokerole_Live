@@ -10,6 +10,7 @@ import {
   Users,
   X,
 } from 'lucide-react';
+import { useI18n } from '../../i18n';
 import type { MapHotspot, RoomMapScene } from '../../types';
 import { HOTSPOT_KIND_META } from './hotspotMeta';
 
@@ -40,6 +41,7 @@ export function HotspotPopover({
 }: HotspotPopoverProps) {
   const dialogRef = useRef<HTMLDialogElement>(null);
   const titleId = useId();
+  const { t } = useI18n();
 
   useEffect(() => {
     const dialog = dialogRef.current;
@@ -84,14 +86,14 @@ export function HotspotPopover({
               {hotspot.label}
             </h2>
             <p className="text-[11px] font-semibold">
-              {meta.label}
+              {t(meta.labelKey)}
             </p>
           </div>
         </div>
         <button
           type="button"
           onClick={onClose}
-          aria-label="Chiudi punto interattivo"
+          aria-label={t('map.hotspotPopover.closeAria')}
           className={`inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-lg ${
             meta.inkColor === '#111110'
               ? 'bg-black/15 text-[#111110] hover:bg-black/25'
@@ -106,7 +108,7 @@ export function HotspotPopover({
         {hotspot.hiddenFromPlayers && isMaster && (
           <div className="flex items-center gap-1.5 rounded-lg border border-[var(--pr-accent-gold)]/50 bg-[var(--pr-chip-gold-bg)] px-2.5 py-1.5 text-[11px] font-semibold text-[var(--pr-text)]">
             <EyeOff className="h-3.5 w-3.5 shrink-0 text-[var(--pr-accent-gold-text)]" aria-hidden="true" />
-            <span>Nascosto ai giocatori (visibile solo al Master)</span>
+            <span>{t('map.hotspotPopover.hiddenFromPlayers')}</span>
           </div>
         )}
 
@@ -116,14 +118,14 @@ export function HotspotPopover({
           </p>
         ) : (
           <p className="italic text-[var(--pr-text-muted)]">
-            Nessuna descrizione inserita per questo punto.
+            {t('map.hotspotPopover.noDescription')}
           </p>
         )}
 
         {isMaster && hotspot.gmNotes && (
           <div className="rounded-lg border border-[var(--pr-border-strong)] bg-[var(--pr-surface-inset)] px-3 py-2">
             <p className="text-[10px] font-bold uppercase tracking-wider text-[var(--pr-text-muted)]">
-              Note Segrete Master
+              {t('map.hotspotPopover.gmNotesHeading')}
             </p>
             <p className="mt-0.5 text-[11px] leading-snug text-[var(--pr-text)]">
               {hotspot.gmNotes}
@@ -133,7 +135,7 @@ export function HotspotPopover({
 
         {hotspot.kind === 'skill_check' && (hotspot.skillAttribute || hotspot.skillName) && (
           <p className="rounded-lg border border-[var(--pr-border)] bg-[var(--pr-surface-alt)] px-2.5 py-1.5 text-[11px] font-semibold text-[var(--pr-text-muted)]">
-            Prova suggerita:{' '}
+            {t('map.hotspotPopover.suggestedCheck')}{' '}
             <span className="text-[var(--pr-text)]">
               {[hotspot.skillAttribute, hotspot.skillName].filter(Boolean).join(' + ')}
             </span>
@@ -151,7 +153,12 @@ export function HotspotPopover({
               className="inline-flex min-h-10 w-full items-center justify-center gap-2 rounded-lg bg-[#D99B26] px-3 text-xs font-extrabold text-slate-950 hover:opacity-95"
             >
               <ShoppingBag className="h-4 w-4" aria-hidden="true" />
-              <span>Apri {hotspot.shopTitle || 'Shop'}</span>
+              <span>
+                {t('map.hotspotPopover.openShop', {
+                  title:
+                    hotspot.shopTitle || t('map.hotspotPopover.defaultShopTitle'),
+                })}
+              </span>
             </button>
           )}
 
@@ -166,7 +173,9 @@ export function HotspotPopover({
                 className="inline-flex min-h-10 w-full items-center justify-center gap-2 rounded-lg bg-[#267D73] px-3 text-xs font-extrabold text-white hover:opacity-95"
               >
                 <Signpost className="h-4 w-4" aria-hidden="true" />
-                <span>Vai a {targetMap.name}</span>
+                <span>
+                  {t('map.hotspotPopover.goToMap', { name: targetMap.name })}
+                </span>
               </button>
               {isMaster && (
                 <button
@@ -178,7 +187,11 @@ export function HotspotPopover({
                   className="inline-flex min-h-9 w-full items-center justify-center gap-2 rounded-lg border border-[#267D73] bg-[#267D73]/12 px-3 text-[11px] font-bold text-[var(--pr-text)] hover:bg-[#267D73]/22"
                 >
                   <Users className="h-3.5 w-3.5" aria-hidden="true" />
-                  <span>Sposta tutta la Stanza su {targetMap.name}</span>
+                  <span>
+                    {t('map.hotspotPopover.moveRoomToMap', {
+                      name: targetMap.name,
+                    })}
+                  </span>
                 </button>
               )}
             </>
@@ -194,7 +207,7 @@ export function HotspotPopover({
               className="inline-flex min-h-10 w-full items-center justify-center gap-2 rounded-lg bg-[#B82525] px-3 text-xs font-extrabold text-white hover:opacity-95"
             >
               <Swords className="h-4 w-4" aria-hidden="true" />
-              <span>Apri Arena di Lotta</span>
+              <span>{t('map.hotspotPopover.openArena')}</span>
             </button>
           )}
 
@@ -208,7 +221,7 @@ export function HotspotPopover({
               className="inline-flex min-h-10 w-full items-center justify-center gap-2 rounded-lg bg-[#1E6B40] px-3 text-xs font-extrabold text-white hover:opacity-95"
             >
               <Heart className="h-4 w-4" aria-hidden="true" />
-              <span>Cura Squadra al Centro Pokémon</span>
+              <span>{t('map.hotspotPopover.openPokecenter')}</span>
             </button>
           )}
 
@@ -222,7 +235,7 @@ export function HotspotPopover({
               className="inline-flex min-h-10 w-full items-center justify-center gap-2 rounded-lg bg-[#844294] px-3 text-xs font-extrabold text-white hover:opacity-95"
             >
               <Dices className="h-4 w-4" aria-hidden="true" />
-              <span>Apri Prova Abilità</span>
+              <span>{t('map.hotspotPopover.openSkillCheck')}</span>
             </button>
           )}
 
@@ -236,7 +249,7 @@ export function HotspotPopover({
               className="inline-flex min-h-9 w-full items-center justify-center gap-1.5 rounded-lg border border-[var(--pr-border-strong)] bg-[var(--pr-surface-alt)] px-3 text-[11px] font-bold text-[var(--pr-text)] hover:bg-[var(--pr-surface-hover)]"
             >
               <Edit3 className="h-3.5 w-3.5" aria-hidden="true" />
-              <span>Modifica Punto Interattivo</span>
+              <span>{t('map.hotspotPopover.editHotspot')}</span>
             </button>
           )}
         </div>

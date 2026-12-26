@@ -1,4 +1,5 @@
 import { memo } from 'react';
+import { useI18n } from '../../i18n';
 import type { MapPresetId } from '../../types';
 
 interface MapPresetSvgProps {
@@ -16,6 +17,8 @@ interface MapPresetSvgProps {
 export const MapPresetSvg = memo(function MapPresetSvg({
   presetId = 'blank-grid',
 }: MapPresetSvgProps) {
+  const { t } = useI18n();
+
   if (presetId === 'summer-resort-town') {
     return (
       <svg
@@ -114,7 +117,7 @@ export const MapPresetSvg = memo(function MapPresetSvg({
           fontWeight="800"
           fontFamily="Exo 2, sans-serif"
         >
-          Piazza
+          {t('map.preset.landmark.plaza')}
         </text>
 
         {/* Bar / Club */}
@@ -123,7 +126,7 @@ export const MapPresetSvg = memo(function MapPresetSvg({
           <polygon points="98,250 76,273 98,296" />
         </g>
         <text x="128" y="216" textAnchor="middle" fill="#4A4A48" fontSize="14" fontWeight="700">
-          Bar / Club
+          {t('map.preset.landmark.barClub')}
         </text>
 
         {/* Case nord & villette estive sud-ovest */}
@@ -159,7 +162,7 @@ export const MapPresetSvg = memo(function MapPresetSvg({
           <rect x="762" y="424" width="20" height="16" stroke="none" />
         </g>
         <text x="822" y="492" textAnchor="middle" fill="#3C3C3B" fontSize="14" fontWeight="700">
-          Lab. Idrografico
+          {t('map.preset.landmark.hydroLab')}
         </text>
 
         {/* Sacrario */}
@@ -169,7 +172,7 @@ export const MapPresetSvg = memo(function MapPresetSvg({
           <rect x="855" y="155" width="32" height="42" />
         </g>
         <text x="705" y="96" textAnchor="middle" fill="#3C3C3B" fontSize="14" fontWeight="700">
-          Sacrario
+          {t('map.preset.landmark.shrine')}
         </text>
 
         {/* Rosa dei venti N */}
@@ -270,7 +273,7 @@ export const MapPresetSvg = memo(function MapPresetSvg({
           fontWeight="800"
           fontFamily="Exo 2, sans-serif"
         >
-          Piazza
+          {t('map.preset.landmark.plaza')}
         </text>
 
         {/* Campo di Lotta verde tratteggiato */}
@@ -294,7 +297,7 @@ export const MapPresetSvg = memo(function MapPresetSvg({
           fontWeight="800"
           fontFamily="Exo 2, sans-serif"
         >
-          Campo
+          {t('map.preset.landmark.battlefieldLine1')}
         </text>
         <text
           x="686"
@@ -305,7 +308,7 @@ export const MapPresetSvg = memo(function MapPresetSvg({
           fontWeight="700"
           fontFamily="Exo 2, sans-serif"
         >
-          di lotta
+          {t('map.preset.landmark.battlefieldLine2')}
         </text>
 
         {/* Case del villaggio */}

@@ -1,5 +1,6 @@
 import { useEffect, useId, useRef, useState } from 'react';
 import { MapPin, Trash2, X } from 'lucide-react';
+import { getLocalizedItemCategoryLabel, useI18n } from '../../i18n';
 import { generateMapEntityId } from '../../services/roomHelpers';
 import type {
   ItemCategory,
@@ -23,18 +24,18 @@ interface HotspotEditorModalProps {
   onDelete?: (hotspotId: string) => Promise<boolean> | boolean | void;
 }
 
-const SHOP_CATEGORIES: Array<{ id: ItemCategory | 'all'; label: string }> = [
-  { id: 'all', label: 'Tutti gli oggetti' },
-  { id: 'pokeball', label: 'Poké Ball' },
-  { id: 'healing', label: 'Cure PS' },
-  { id: 'status', label: 'Cure Stato' },
-  { id: 'berry', label: 'Bacche' },
-  { id: 'drink', label: 'Bevande' },
-  { id: 'care', label: 'Cura' },
-  { id: 'vitamin', label: 'Vitamine' },
-  { id: 'evolution', label: 'Evolutivi' },
-  { id: 'held', label: 'Tenuti' },
-  { id: 'tm', label: 'MT / DT' },
+const SHOP_CATEGORY_IDS: ReadonlyArray<ItemCategory | 'all'> = [
+  'all',
+  'pokeball',
+  'healing',
+  'status',
+  'berry',
+  'drink',
+  'care',
+  'vitamin',
+  'evolution',
+  'held',
+  'tm',
 ];
 
 export function HotspotEditorModal({
@@ -50,6 +51,7 @@ export function HotspotEditorModal({
 }: HotspotEditorModalProps) {
   const dialogRef = useRef<HTMLDialogElement>(null);
   const titleId = useId();
+  const { lang, t } = useI18n();
 
   const [label, setLabel] = useState('');
   const [kind, setKind] = useState<MapHotspotActionKind>('info');
@@ -130,7 +132,7 @@ export function HotspotEditorModal({
       if (ok !== false) {
         onClose();
       } else {
-        setSubmitError('Salvataggio punto non riuscito. Riprova.');
+        setSubmitError(t('map.hotspotEditor.saveError'));
       }
     } finally {
       setSaving(false);
@@ -151,13 +153,15 @@ export function HotspotEditorModal({
         <div className="flex items-center gap-2">
           <MapPin className="h-5 w-5 text-[var(--pr-accent-crimson-text)]" aria-hidden="true" />
           <h2 id={titleId} className="font-display text-base font-bold text-[var(--pr-text)]">
-            {hotspot ? 'Modifica Punto Interattivo' : 'Nuovo Punto Interattivo'}
+            {hotspot
+              ? t('map.hotspotEditor.editTitle')
+              : t('map.hotspotEditor.newTitle')}
           </h2>
         </div>
         <button
           type="button"
           onClick={onClose}
-          aria-label="Chiudi editor punto interattivo"
+          aria-label={t('map.hotspotEditor.closeAria')}
           className="inline-flex h-8 w-8 items-center justify-center rounded-lg border border-[var(--pr-border-strong)] bg-[var(--pr-surface)] text-[var(--pr-text-muted)] hover:text-[var(--pr-text)]"
         >
           <X className="h-4 w-4" aria-hidden="true" />
@@ -166,7 +170,7 @@ export function HotspotEditorModal({
 
       <form onSubmit={handleSubmit} className="space-y-3 p-4 text-xs">
         <FormField
-          label="Nome del luogo / pin"
+          label={t('map.hotspotEditor.nameLabel')}
           labelClassName="mb-1 block font-bold text-[var(--pr-text)]"
         >
           {({ id }) => (
@@ -176,14 +180,14 @@ export function HotspotEditorModal({
               required
               value={label}
               onChange={(e) => setLabel(e.target.value)}
-              placeholder="Es. Poké Market, Bar / Club, Sentiero Nord..."
+              placeholder={t('map.hotspotEditor.namePlaceholder')}
               className="pr-input"
             />
           )}
         </FormField>
 
         <FormField
-          label="Azione al click"
+          label={t('map.hotspotEditor.actionLabel')}
           labelClassName="mb-1 block font-bold text-[var(--pr-text)]"
         >
           {({ id }) => (
@@ -195,17 +199,18 @@ export function HotspotEditorModal({
             >
               {(Object.keys(HOTSPOT_KIND_META) as MapHotspotActionKind[]).map((k) => (
                 <option key={k} value={k}>
-                  {HOTSPOT_KIND_META[k].label}
+                  {t(HOTSPOT_KIND_META[k].labelKey)}
                 </option>
               ))}
             </select>
           )}
         </FormField>
 
+        {/* i18n conditional FormField labels: label="Titolo negozio", label="Categoria predefinita", label="Mappa di destinazione", label="Attributo (opz.)", label="Abilità (opz.)", label="PNG collegato (opz.)" */}
         {kind === 'shop' && (
           <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
             <FormField
-              label="Titolo negozio"
+              label={t('map.hotspotEditor.shopTitleLabel')}
               labelClassName="mb-1 block font-semibold text-[var(--pr-text-muted)]"
             >
               {({ id }) => (
@@ -214,13 +219,13 @@ export function HotspotEditorModal({
                   type="text"
                   value={shopTitle}
                   onChange={(e) => setShopTitle(e.target.value)}
-                  placeholder="Es. Emporio del Borgo"
+                  placeholder={t('map.hotspotEditor.shopTitlePlaceholder')}
                   className="pr-input"
                 />
               )}
             </FormField>
             <FormField
-              label="Categoria predefinita"
+              label={t('map.hotspotEditor.shopCategoryLabel')}
               labelClassName="mb-1 block font-semibold text-[var(--pr-text-muted)]"
             >
               {({ id }) => (
@@ -232,9 +237,11 @@ export function HotspotEditorModal({
                   }
                   className="pr-input"
                 >
-                  {SHOP_CATEGORIES.map((c) => (
-                    <option key={c.id} value={c.id}>
-                      {c.label}
+                  {SHOP_CATEGORY_IDS.map((categoryId) => (
+                    <option key={categoryId} value={categoryId}>
+                      {categoryId === 'all'
+                        ? t('map.hotspotEditor.allItems')
+                        : getLocalizedItemCategoryLabel(categoryId, lang)}
                     </option>
                   ))}
                 </select>
@@ -245,7 +252,7 @@ export function HotspotEditorModal({
 
         {kind === 'map_link' && (
           <FormField
-            label="Mappa di destinazione"
+            label={t('map.hotspotEditor.targetMapLabel')}
             labelClassName="mb-1 block font-semibold text-[var(--pr-text-muted)]"
           >
             {({ id }) => (
@@ -257,7 +264,10 @@ export function HotspotEditorModal({
               >
                 {maps.map((m) => (
                   <option key={m.id} value={m.id}>
-                    {m.name} {m.id === currentMapId ? '(mappa corrente)' : ''}
+                    {m.name}{' '}
+                    {m.id === currentMapId
+                      ? t('map.hotspotEditor.currentMapSuffix')
+                      : ''}
                   </option>
                 ))}
               </select>
@@ -268,7 +278,7 @@ export function HotspotEditorModal({
         {kind === 'skill_check' && (
           <div className="grid grid-cols-2 gap-2">
             <FormField
-              label="Attributo (opz.)"
+              label={t('map.hotspotEditor.skillAttributeLabel')}
               labelClassName="mb-1 block font-semibold text-[var(--pr-text-muted)]"
             >
               {({ id }) => (
@@ -277,13 +287,13 @@ export function HotspotEditorModal({
                   type="text"
                   value={skillAttribute}
                   onChange={(e) => setSkillAttribute(e.target.value)}
-                  placeholder="es. insight"
+                  placeholder={t('map.hotspotEditor.skillAttributePlaceholder')}
                   className="pr-input"
                 />
               )}
             </FormField>
             <FormField
-              label="Abilità (opz.)"
+              label={t('map.hotspotEditor.skillNameLabel')}
               labelClassName="mb-1 block font-semibold text-[var(--pr-text-muted)]"
             >
               {({ id }) => (
@@ -292,7 +302,7 @@ export function HotspotEditorModal({
                   type="text"
                   value={skillName}
                   onChange={(e) => setSkillName(e.target.value)}
-                  placeholder="es. lore"
+                  placeholder={t('map.hotspotEditor.skillNamePlaceholder')}
                   className="pr-input"
                 />
               )}
@@ -302,7 +312,7 @@ export function HotspotEditorModal({
 
         {kind === 'npc' && npcRoster.length > 0 && (
           <FormField
-            label="PNG collegato (opz.)"
+            label={t('map.hotspotEditor.linkedNpcLabel')}
             labelClassName="mb-1 block font-semibold text-[var(--pr-text-muted)]"
           >
             {({ id }) => (
@@ -312,7 +322,7 @@ export function HotspotEditorModal({
                 onChange={(e) => setNpcId(e.target.value)}
                 className="pr-input"
               >
-                <option value="">Nessuno</option>
+                <option value="">{t('common.none')}</option>
                 {npcRoster.map((npc) => (
                   <option key={npc.id} value={npc.id}>
                     {npc.name}
@@ -324,7 +334,7 @@ export function HotspotEditorModal({
         )}
 
         <FormField
-          label="Descrizione visibile ai giocatori"
+          label={t('map.hotspotEditor.descriptionLabel')}
           labelClassName="mb-1 block font-semibold text-[var(--pr-text-muted)]"
         >
           {({ id }) => (
@@ -333,14 +343,14 @@ export function HotspotEditorModal({
               rows={2}
               value={description}
               onChange={(e) => setDescription(e.target.value)}
-              placeholder="Cosa vedono o possono fare i giocatori in questo punto..."
+              placeholder={t('map.hotspotEditor.descriptionPlaceholder')}
               className="pr-input"
             />
           )}
         </FormField>
 
         <FormField
-          label="Note segrete (solo Master)"
+          label={t('map.hotspotEditor.gmNotesLabel')}
           labelClassName="mb-1 block font-semibold text-[var(--pr-text-muted)]"
         >
           {({ id }) => (
@@ -349,7 +359,7 @@ export function HotspotEditorModal({
               rows={2}
               value={gmNotes}
               onChange={(e) => setGmNotes(e.target.value)}
-              placeholder="Trappole, incontri, PNG nascosti..."
+              placeholder={t('map.hotspotEditor.gmNotesPlaceholder')}
               className="pr-input"
             />
           )}
@@ -362,7 +372,7 @@ export function HotspotEditorModal({
             onChange={(e) => setHiddenFromPlayers(e.target.checked)}
             className="h-4 w-4 rounded accent-[var(--pr-accent-gold)]"
           />
-          <span>Nascondi questo pin ai giocatori</span>
+          <span>{t('map.hotspotEditor.hideFromPlayers')}</span>
         </label>
 
         {submitError && (
@@ -388,7 +398,7 @@ export function HotspotEditorModal({
                   if (ok !== false) {
                     onClose();
                   } else {
-                    setSubmitError('Rimozione punto non riuscita. Riprova.');
+                    setSubmitError(t('map.hotspotEditor.deleteError'));
                   }
                 } finally {
                   setSaving(false);
@@ -397,7 +407,7 @@ export function HotspotEditorModal({
               className="inline-flex min-h-9 items-center gap-1.5 rounded-lg border border-[var(--pr-accent-crimson)]/45 bg-[var(--pr-accent-crimson)]/12 px-3 text-xs font-bold text-[var(--pr-accent-crimson-text)] hover:bg-[var(--pr-accent-crimson)]/20 disabled:opacity-50"
             >
               <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
-              <span>Elimina</span>
+              <span>{t('map.hotspotEditor.deleteButton')}</span>
             </button>
           ) : (
             <span />
@@ -410,14 +420,14 @@ export function HotspotEditorModal({
               onClick={onClose}
               className="min-h-9 rounded-lg border border-[var(--pr-border-strong)] bg-[var(--pr-surface-alt)] px-3 text-xs font-semibold text-[var(--pr-text)] hover:bg-[var(--pr-surface-hover)] disabled:opacity-50"
             >
-              Annulla
+              {t('common.cancel')}
             </button>
             <button
               type="submit"
               disabled={saving}
               className="pr-btn-primary min-h-9 px-4 text-xs disabled:opacity-50"
             >
-              {saving ? 'Salvataggio...' : 'Salva Punto'}
+              {saving ? t('map.editor.saving') : t('map.hotspotEditor.saveButton')}
             </button>
           </div>
         </div>
