@@ -20,6 +20,10 @@ const firestoreMocks = vi.hoisted(() => ({
     op,
     value,
   })),
+  limit: vi.fn((count: number) => ({
+    type: 'limit',
+    count,
+  })),
   doc: vi.fn((...args: unknown[]) => ({
     type: 'document',
     path: args.filter((a) => typeof a === 'string').join('/'),
@@ -44,6 +48,7 @@ vi.mock('firebase/firestore', () => ({
   deleteDoc: firestoreMocks.deleteDoc,
   doc: firestoreMocks.doc,
   getDocs: firestoreMocks.getDocs,
+  limit: firestoreMocks.limit,
   onSnapshot: firestoreMocks.onSnapshot,
   query: firestoreMocks.query,
   runTransaction: firestoreMocks.runTransaction,
