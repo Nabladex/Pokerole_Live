@@ -62,6 +62,7 @@ export interface ReconcileApplySnapshotResult {
   shouldCancelReconnectRetry: boolean;
   shouldClearPendingPatches: boolean;
   shouldFlushPendingLocalSync: boolean;
+  hasReceivedSubcollectionPlayers: boolean;
   shouldMigrateLegacyPlayers: boolean;
   legacyMigrationRootPlayers: Record<string, RoomPlayerEntry>;
   existingSubcollectionPlayerIds: string[];
@@ -275,6 +276,11 @@ export function reconcileRoomSnapshots(
       remoteSelf,
   );
 
+  const hasReceivedSubcollectionPlayers = Boolean(
+    coordinator.rawPlayersEvent !== null &&
+      coordinator.hasServerPlayersSnapshot,
+  );
+
   const shouldMigrateLegacyPlayers = Boolean(
     authoritativeRole === 'master' &&
       areBothListenersServerReady &&
@@ -298,6 +304,7 @@ export function reconcileRoomSnapshots(
     shouldCancelReconnectRetry: !triggerMetadata.fromCache,
     shouldClearPendingPatches,
     shouldFlushPendingLocalSync,
+    hasReceivedSubcollectionPlayers,
     shouldMigrateLegacyPlayers,
     legacyMigrationRootPlayers: rawRootPlayers,
     existingSubcollectionPlayerIds: rawPlayersEvent

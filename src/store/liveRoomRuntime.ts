@@ -46,7 +46,9 @@ import {
   extractTrainerSheetFromTrainer,
   generatePatchId,
   isActiveArenaCombatantRefInRoomDoc,
+  isAllowedPlayerBattlefieldPatchInRoomDoc,
   isBattleActiveInRoomDoc,
+  isOwnedPokemonInRoomDoc,
   isPokemonDeployedInArena,
   isPokemonOwnedByPlayerInRoomDoc,
   isPokemonRefAllowedForPlayerInRoomDoc,
@@ -110,6 +112,7 @@ import {
   deployRoomMultiKoReplacementsTransaction,
   deployRoomNpcReplacementTransaction,
   depositRoomPokemonToPcBoxTransaction,
+  deleteRoomIntentDoc,
   deriveAuthoritativeRoomRole,
   dismissRoomEntryAbilityPromptTransaction,
   enqueueRoomEntryAbilityPromptsTransaction,
@@ -205,7 +208,13 @@ let latestPublicMapState: RoomMapState | undefined = undefined;
 let latestMasterMapSecrets: RoomMapSecretsDocument | null = null;
 const processingIntentIds = new Set<string>();
 const queuedPendingIntents = new Map<string, RoomIntentDocument>();
+const latestPendingIntentsById = new Map<string, RoomIntentDocument>();
+const intentRetryAttempts = new Map<string, number>();
+const intentRetryTimers = new Map<string, ReturnType<typeof setTimeout>>();
 let activeIntentDrainToken: symbol | null = null;
+const MAX_INTENT_RETRY_ATTEMPTS = 3;
+const INTENT_RETRY_BASE_DELAY_MS = 500;
+const INTENT_RETRY_MAX_DELAY_MS = 4000;
 let syncDebounceTimer: ReturnType<typeof setTimeout> | null = null;
 let reconnectRetryTimer: ReturnType<typeof setTimeout> | null = null;
 let reconnectRetryAttempt = 0;
@@ -636,6 +645,12 @@ function teardownSubscriptions(
   roomSnapshotCoordinatorState = createInitialRoomSnapshotCoordinatorState();
   latestPublicMapState = undefined;
   latestMasterMapSecrets = null;
+  for (const timer of intentRetryTimers.values()) {
+    clearTimeout(timer);
+  }
+  intentRetryTimers.clear();
+  intentRetryAttempts.clear();
+  latestPendingIntentsById.clear();
   processingIntentIds.clear();
   queuedPendingIntents.clear();
   activeIntentDrainToken = null;
@@ -941,60 +956,133 @@ function attachRoomListeners(
     if (
       authoritativeRole === 'master' &&
       !unsubscribeIntents &&
-      !reconciled.isFromCache
+      !reconciled.isFromCache &&
+      reconciled.hasReceivedSubcollectionPlayers
     ) {
-      unsubscribeIntents = subscribeToRoomIntents(
-        roomCode,
-        (pendingIntents: RoomIntentDocument[]) => {
-          if (listenerSeq !== connectionSeq) return;
-          const latestIds = new Set(pendingIntents.map((intent) => intent.id));
-          for (const queuedId of queuedPendingIntents.keys()) {
-            if (!latestIds.has(queuedId)) {
-              queuedPendingIntents.delete(queuedId);
-            }
-          }
-          for (const intent of pendingIntents) {
-            if (!processingIntentIds.has(intent.id)) {
-              queuedPendingIntents.set(intent.id, intent);
-            }
-          }
-          if (activeIntentDrainToken !== null) return;
-          const drainToken = Symbol('intentDrain');
-          activeIntentDrainToken = drainToken;
-          void (async () => {
-            try {
-              while (queuedPendingIntents.size > 0) {
+      const clearIntentRetryState = (intentId: string) => {
+        const timer = intentRetryTimers.get(intentId);
+        if (timer !== undefined) {
+          clearTimeout(timer);
+          intentRetryTimers.delete(intentId);
+        }
+        intentRetryAttempts.delete(intentId);
+      };
+
+      const startIntentDrainIfIdle = () => {
+        if (activeIntentDrainToken !== null) return;
+        const drainToken = Symbol('intentDrain');
+        activeIntentDrainToken = drainToken;
+        void (async () => {
+          try {
+            while (queuedPendingIntents.size > 0) {
+              if (
+                listenerSeq !== connectionSeq ||
+                activeIntentDrainToken !== drainToken
+              ) {
+                return;
+              }
+              const nextIntent = Array.from(
+                queuedPendingIntents.values(),
+              ).sort(
+                (a, b) => a.createdAt - b.createdAt || a.id.localeCompare(b.id),
+              )[0];
+              if (!nextIntent) break;
+              queuedPendingIntents.delete(nextIntent.id);
+              if (processingIntentIds.has(nextIntent.id)) continue;
+              const latestDoc = get().roomDoc;
+              if (!latestDoc || get().role !== 'master') break;
+              processingIntentIds.add(nextIntent.id);
+              try {
+                const result = await validateAndApplyRoomIntent(
+                  roomCode,
+                  nextIntent,
+                  latestDoc,
+                );
                 if (
                   listenerSeq !== connectionSeq ||
                   activeIntentDrainToken !== drainToken
                 ) {
                   return;
                 }
-                const nextIntent = Array.from(
-                  queuedPendingIntents.values(),
-                ).sort((a, b) => a.createdAt - b.createdAt)[0];
-                if (!nextIntent) break;
-                queuedPendingIntents.delete(nextIntent.id);
-                if (processingIntentIds.has(nextIntent.id)) continue;
-                const latestDoc = get().roomDoc;
-                if (!latestDoc || get().role !== 'master') break;
-                processingIntentIds.add(nextIntent.id);
-                try {
-                  await validateAndApplyRoomIntent(
-                    roomCode,
-                    nextIntent,
-                    latestDoc,
-                  );
-                } finally {
-                  processingIntentIds.delete(nextIntent.id);
+                if (result.ok) {
+                  clearIntentRetryState(nextIntent.id);
+                  latestPendingIntentsById.delete(nextIntent.id);
+                } else if (result.retryable) {
+                  const attempts =
+                    (intentRetryAttempts.get(nextIntent.id) ?? 0) + 1;
+                  if (attempts <= MAX_INTENT_RETRY_ATTEMPTS) {
+                    intentRetryAttempts.set(nextIntent.id, attempts);
+                    const delayMs = Math.min(
+                      INTENT_RETRY_MAX_DELAY_MS,
+                      INTENT_RETRY_BASE_DELAY_MS * Math.pow(2, attempts - 1),
+                    );
+                    const existingTimer = intentRetryTimers.get(nextIntent.id);
+                    if (existingTimer !== undefined) {
+                      clearTimeout(existingTimer);
+                    }
+                    const retryTimer = setTimeout(() => {
+                      intentRetryTimers.delete(nextIntent.id);
+                      if (listenerSeq !== connectionSeq) return;
+                      const stillPending = latestPendingIntentsById.get(
+                        nextIntent.id,
+                      );
+                      if (!stillPending || processingIntentIds.has(nextIntent.id)) {
+                        return;
+                      }
+                      queuedPendingIntents.set(nextIntent.id, stillPending);
+                      startIntentDrainIfIdle();
+                    }, delayMs);
+                    intentRetryTimers.set(nextIntent.id, retryTimer);
+                  } else {
+                    clearIntentRetryState(nextIntent.id);
+                    latestPendingIntentsById.delete(nextIntent.id);
+                    await deleteRoomIntentDoc(roomCode, nextIntent.id);
+                  }
+                } else {
+                  clearIntentRetryState(nextIntent.id);
+                  latestPendingIntentsById.delete(nextIntent.id);
                 }
-              }
-            } finally {
-              if (activeIntentDrainToken === drainToken) {
-                activeIntentDrainToken = null;
+              } finally {
+                processingIntentIds.delete(nextIntent.id);
               }
             }
-          })();
+          } finally {
+            if (activeIntentDrainToken === drainToken) {
+              activeIntentDrainToken = null;
+            }
+          }
+        })();
+      };
+
+      unsubscribeIntents = subscribeToRoomIntents(
+        roomCode,
+        (pendingIntents: RoomIntentDocument[]) => {
+          if (listenerSeq !== connectionSeq) return;
+          const latestIds = new Set(pendingIntents.map((intent) => intent.id));
+          for (const trackedId of Array.from(latestPendingIntentsById.keys())) {
+            if (!latestIds.has(trackedId)) {
+              latestPendingIntentsById.delete(trackedId);
+              queuedPendingIntents.delete(trackedId);
+              clearIntentRetryState(trackedId);
+            }
+          }
+          for (const queuedId of Array.from(queuedPendingIntents.keys())) {
+            if (!latestIds.has(queuedId)) {
+              queuedPendingIntents.delete(queuedId);
+            }
+          }
+          for (const intent of pendingIntents) {
+            latestPendingIntentsById.set(intent.id, intent);
+            if (
+              !processingIntentIds.has(intent.id) &&
+              !intentRetryTimers.has(intent.id)
+            ) {
+              queuedPendingIntents.set(intent.id, intent);
+            }
+          }
+          if (queuedPendingIntents.size > 0) {
+            startIntentDrainIfIdle();
+          }
         },
         () => {
           // Transient intent listener errors are non-fatal for the room session
@@ -1440,111 +1528,17 @@ function isPokemonInPlayerTeam(
   state: RoomStoreState,
   refOrInstanceId: string | null | undefined,
 ): boolean {
-  if (!refOrInstanceId) return false;
-  const playerId = state.playerId;
-  if (!playerId) return false;
-  const ownTeam = state.roomDoc?.players?.[playerId]?.team ?? [];
-  if (refOrInstanceId.startsWith(`${playerId}:`)) {
-    const instanceId = refOrInstanceId.slice(playerId.length + 1);
-    return Boolean(instanceId) && ownTeam.some((p) => p.instanceId === instanceId);
-  }
-  if (!refOrInstanceId.includes(':')) {
-    return ownTeam.some((p) => p.instanceId === refOrInstanceId);
-  }
-  return false;
-}
-
-function isAllowedPlayerSideSwitchIds(
-  state: RoomStoreState,
-  prevIds: readonly string[],
-  nextIds: readonly string[],
-): boolean {
-  if (nextIds.length !== prevIds.length) return false;
-  for (let i = 0; i < prevIds.length; i += 1) {
-    if (prevIds[i] === nextIds[i]) continue;
-    if (
-      !isPokemonOwnedByPlayer(state, prevIds[i]) ||
-      !isPokemonOwnedByPlayer(state, nextIds[i])
-    ) {
-      return false;
-    }
-  }
-  return true;
+  return isOwnedPokemonInRoomDoc(state.roomDoc, state.playerId, refOrInstanceId);
 }
 
 function isAllowedPlayerBattlefieldPatch(
   state: RoomStoreState,
   patch: Partial<BattlefieldState>,
 ): boolean {
-  if (state.role === 'master') return true;
-  const definedKeys = (Object.keys(patch) as (keyof BattlefieldState)[]).filter(
-    (k) => patch[k] !== undefined,
+  return isAllowedPlayerBattlefieldPatchInRoomDoc(
+    { roomDoc: state.roomDoc, playerId: state.playerId, role: state.role },
+    patch,
   );
-  if (definedKeys.length === 0) return false;
-
-  const arena = state.roomDoc?.arena;
-  const currentBf = arena?.battlefield;
-
-  // 1. Scoped self-switch slot updates (allySideIds / foeSideIds replacing own Pokémon)
-  const isSideSwitchOnly = definedKeys.every(
-    (k) => k === 'allySideIds' || k === 'foeSideIds',
-  );
-  if (isSideSwitchOnly) {
-    if (
-      patch.allySideIds !== undefined &&
-      !isAllowedPlayerSideSwitchIds(
-        state,
-        currentBf?.allySideIds ?? [],
-        patch.allySideIds,
-      )
-    ) {
-      return false;
-    }
-    if (
-      patch.foeSideIds !== undefined &&
-      !isAllowedPlayerSideSwitchIds(
-        state,
-        currentBf?.foeSideIds ?? [],
-        patch.foeSideIds,
-      )
-    ) {
-      return false;
-    }
-    return true;
-  }
-
-  // 2. Scoped self-owned attackerTransform (and matching transformsByRefId entry) updates
-  const isAttackerTransformOnly =
-    definedKeys.includes('attackerTransform') &&
-    definedKeys.every(
-      (k) => k === 'attackerTransform' || k === 'transformsByRefId',
-    );
-  if (isAttackerTransformOnly) {
-    const attackerId = arena?.attackerId ?? null;
-    if (!attackerId || !isPokemonOwnedByPlayer(state, attackerId)) {
-      return false;
-    }
-    if (patch.transformsByRefId !== undefined) {
-      const prevMap = currentBf?.transformsByRefId ?? {};
-      const nextMap = patch.transformsByRefId ?? {};
-      const allKeys = new Set([
-        ...Object.keys(prevMap),
-        ...Object.keys(nextMap),
-      ]);
-      for (const refKey of allKeys) {
-        if (refKey === attackerId) continue;
-        if (
-          JSON.stringify(prevMap[refKey] ?? null) !==
-          JSON.stringify(nextMap[refKey] ?? null)
-        ) {
-          return false;
-        }
-      }
-    }
-    return true;
-  }
-
-  return false;
 }
 
 function canPlayerResolvePendingReactionPrompt(
@@ -2207,11 +2201,26 @@ export function createLiveRoomRuntimeActions(
             set({ errorMessage: OWNERSHIP_ONLY_ERROR });
             return false;
           }
+          const hasBattlefieldPatch =
+            Boolean(battlefieldPatch) &&
+            Object.keys(battlefieldPatch!).some(
+              (k) =>
+                battlefieldPatch![k as keyof BattlefieldState] !== undefined,
+            );
+          if (
+            hasBattlefieldPatch &&
+            !isAllowedPlayerBattlefieldPatch(state, battlefieldPatch!)
+          ) {
+            set({ errorMessage: MASTER_ONLY_ERROR });
+            return false;
+          }
           return runRoomMutation(get, set, async (roomCode) => {
             const res = await submitRoomIntent(roomCode, {
               kind: 'arena_set_attacker',
               playerId: state.playerId,
-              payload: { refId },
+              payload: hasBattlefieldPatch
+                ? { refId, battlefieldPatch }
+                : { refId },
             });
             if (!res.ok) {
               throw new Error(
@@ -2259,11 +2268,26 @@ export function createLiveRoomRuntimeActions(
             set({ errorMessage: OWNERSHIP_ONLY_ERROR });
             return false;
           }
+          const hasBattlefieldPatch =
+            Boolean(battlefieldPatch) &&
+            Object.keys(battlefieldPatch!).some(
+              (k) =>
+                battlefieldPatch![k as keyof BattlefieldState] !== undefined,
+            );
+          if (
+            hasBattlefieldPatch &&
+            !isAllowedPlayerBattlefieldPatch(state, battlefieldPatch!)
+          ) {
+            set({ errorMessage: MASTER_ONLY_ERROR });
+            return false;
+          }
           return runRoomMutation(get, set, async (roomCode) => {
             const res = await submitRoomIntent(roomCode, {
               kind: 'arena_set_defender',
               playerId: state.playerId,
-              payload: { refId },
+              payload: hasBattlefieldPatch
+                ? { refId, battlefieldPatch }
+                : { refId },
             });
             if (!res.ok) {
               throw new Error(

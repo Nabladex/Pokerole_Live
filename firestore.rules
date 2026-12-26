@@ -289,6 +289,16 @@ service cloud.firestore {
               'arena_patch_pokemon'
             ]
             && (
+              !(kind in ['arena_set_attacker', 'arena_set_defender'])
+              || (
+                !('battlefieldPatch' in payload)
+                || (
+                  payload.battlefieldPatch is map
+                  && arenaMapHasNoMasterBattleOptions(payload.battlefieldPatch)
+                )
+              )
+            )
+            && (
               kind != 'arena_set_pending_reaction'
               || (hasPayload && 'prompt' in payload && payload.prompt is map)
             )

@@ -471,6 +471,67 @@ test('enforces Master battle option locks on root arena and mediated arena inten
         },
       }),
     );
+
+    for (const switchKind of ['arena_set_attacker', 'arena_set_defender']) {
+      await assertFails(
+        setDoc(
+          doc(p1Db, 'rooms', ROOM_CODE, 'intents', `intent-${switchKind}-bad-${flag}`),
+          {
+            intentId: `intent-${switchKind}-bad-${flag}`,
+            kind: switchKind,
+            playerId: 'player-1',
+            authUid: PLAYER1_UID,
+            status: 'pending',
+            createdAt: 4005,
+            payload: {
+              refId: 'player-1:pika',
+              battlefieldPatch: { [flag]: true },
+            },
+          },
+        ),
+      );
+    }
+  }
+
+  // Valid optional battlefieldPatch on arena_set_attacker and arena_set_defender succeeds,
+  // while non-map battlefieldPatch is rejected
+  for (const switchKind of ['arena_set_attacker', 'arena_set_defender']) {
+    await assertSucceeds(
+      setDoc(
+        doc(p1Db, 'rooms', ROOM_CODE, 'intents', `intent-${switchKind}-bf-ok`),
+        {
+          intentId: `intent-${switchKind}-bf-ok`,
+          kind: switchKind,
+          playerId: 'player-1',
+          authUid: PLAYER1_UID,
+          status: 'pending',
+          createdAt: 4005,
+          payload: {
+            refId: 'player-1:pika',
+            battlefieldPatch: {
+              allySideIds: ['player-1:pika', 'player-1:bulba'],
+            },
+          },
+        },
+      ),
+    );
+    await assertFails(
+      setDoc(
+        doc(p1Db, 'rooms', ROOM_CODE, 'intents', `intent-${switchKind}-bf-nonmap`),
+        {
+          intentId: `intent-${switchKind}-bf-nonmap`,
+          kind: switchKind,
+          playerId: 'player-1',
+          authUid: PLAYER1_UID,
+          status: 'pending',
+          createdAt: 4005,
+          payload: {
+            refId: 'player-1:pika',
+            battlefieldPatch: ['invalid'],
+          },
+        },
+      ),
+    );
   }
 
   // Non-master cannot clear pending reactions via forged intents

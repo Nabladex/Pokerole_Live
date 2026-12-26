@@ -160,6 +160,9 @@ import {
   createEmptyArenaState,
   createEmptyCampaignJournal,
   createEmptyLiveBattle,
+  filterBattleSafePokemonPatch,
+  isAllowedPlayerBattlefieldPatchInRoomDoc,
+  isTransientRoomIntentError,
   mergeMapStateWithSecrets,
   normalizeRoomMapSecrets,
   normalizeRoomMapState,
@@ -4860,6 +4863,18 @@ export interface RoomIntentDocument {
 export interface RoomIntentApplyResult {
   ok: boolean;
   reason?: string;
+  retryable?: boolean;
+}
+
+export async function deleteRoomIntentDoc(
+  roomCode: string,
+  intentId: string,
+): Promise<void> {
+  try {
+    await deleteDoc(getRoomIntentDocRef(roomCode, intentId));
+  } catch {
+    // Ignore cleanup errors if intent was already removed
+  }
 }
 
 export const PLAYER_ALLOWED_LIVE_BATTLE_PATCH_KEYS: ReadonlySet<
@@ -4998,23 +5013,6 @@ function isPlayerActiveBattleParticipant(
     isIntentPokemonOwnedByPlayer(roomDoc, playerId, refId),
   );
 }
-
-const INTENT_PLAYER_ALLOWED_BATTLEFIELD_KEYS = new Set<string>([
-  'allyHazards',
-  'foeHazards',
-  'allyScreens',
-  'foeScreens',
-  'trickRoom',
-  'terrain',
-  'gravity',
-]);
-
-const INTENT_BATTLE_SAFE_POKEMON_FIELDS = new Set<string>([
-  'currentHp',
-  'currentWill',
-  'statuses',
-  'megaEvolved',
-]);
 
 /**
  * Valida lato Master un intento proveniente da `/rooms/{roomCode}/intents/{intentId}`
@@ -5191,6 +5189,9 @@ export async function validateAndApplyRoomIntent(
           }
         } catch (err) {
           settledInTx = false;
+          if (isTransientRoomIntentError(err)) {
+            throw err;
+          }
           return reject(
             err instanceof MapAuthorizationError
               ? err.message
@@ -5226,6 +5227,9 @@ export async function validateAndApplyRoomIntent(
           }
         } catch (err) {
           settledInTx = false;
+          if (isTransientRoomIntentError(err)) {
+            throw err;
+          }
           return reject(
             err instanceof MapAuthorizationError
               ? err.message
@@ -5402,24 +5406,61 @@ export async function validateAndApplyRoomIntent(
         if (!isIntentPokemonOwnedByPlayer(roomDoc, intent.playerId, refId)) {
           return reject('Pokémon attaccante non posseduto dal giocatore.');
         }
-        await updateRoomFieldsTransaction(
-          roomCode,
-          {
-            'arena.battleStatus': 'active',
-            'arena.attackerId': refId,
-            'arena.attackerModifiers': {},
-            'arena.attackerModifierChannels': {},
-            'arena.attackerActionNumber': 1,
-            'liveBattle.selectedMoveId': '',
-            'liveBattle.accuracyResult': null,
-            'liveBattle.reactionResult': null,
-            'liveBattle.damageResult': null,
-            'liveBattle.damageApplied': false,
-            'liveBattle.effectsApplied': false,
-            'liveBattle.hitResolved': false,
-          },
-          intentTxOptions,
-        );
+        let battlefieldPatch: Partial<BattlefieldState> | undefined;
+        if (payload.battlefieldPatch !== undefined) {
+          if (
+            !payload.battlefieldPatch ||
+            typeof payload.battlefieldPatch !== 'object' ||
+            Array.isArray(payload.battlefieldPatch)
+          ) {
+            return reject('Patch campo di battaglia non valida.');
+          }
+          const candidatePatch =
+            payload.battlefieldPatch as Partial<BattlefieldState>;
+          const hasDefinedKeys = Object.keys(candidatePatch).some(
+            (k) =>
+              candidatePatch[k as keyof BattlefieldState] !== undefined,
+          );
+          if (hasDefinedKeys) {
+            if (
+              !isAllowedPlayerBattlefieldPatchInRoomDoc(
+                { roomDoc, playerId: intent.playerId, role: 'player' },
+                candidatePatch,
+              )
+            ) {
+              return reject('Campo di battaglia modificabile solo dal Master.');
+            }
+            battlefieldPatch = candidatePatch;
+          }
+        }
+        const attackerFields: Record<string, unknown> = {
+          'arena.battleStatus': 'active',
+          'arena.attackerId': refId,
+          'arena.attackerModifiers': {},
+          'arena.attackerModifierChannels': {},
+          'arena.attackerActionNumber': 1,
+          'liveBattle.selectedMoveId': '',
+          'liveBattle.accuracyResult': null,
+          'liveBattle.reactionResult': null,
+          'liveBattle.damageResult': null,
+          'liveBattle.damageApplied': false,
+          'liveBattle.effectsApplied': false,
+          'liveBattle.hitResolved': false,
+        };
+        if (battlefieldPatch) {
+          await updateRoomFieldsWithBattlefieldTransaction(
+            roomCode,
+            attackerFields,
+            battlefieldPatch,
+            intentTxOptions,
+          );
+        } else {
+          await updateRoomFieldsTransaction(
+            roomCode,
+            attackerFields,
+            intentTxOptions,
+          );
+        }
         return finishApplied();
       }
 
@@ -5437,24 +5478,61 @@ export async function validateAndApplyRoomIntent(
         if (!isIntentPokemonOwnedByPlayer(roomDoc, intent.playerId, refId)) {
           return reject('Pokémon difensore non posseduto dal giocatore.');
         }
-        await updateRoomFieldsTransaction(
-          roomCode,
-          {
-            'arena.battleStatus': 'active',
-            'arena.defenderId': refId,
-            'arena.defenderModifiers': {},
-            'arena.defenderModifierChannels': {},
-            'arena.defenderActionNumber': 1,
-            'liveBattle.accuracyResult': null,
-            'liveBattle.reactionResult': null,
-            'liveBattle.damageResult': null,
-            'liveBattle.damageApplied': false,
-            'liveBattle.effectsApplied': false,
-            'liveBattle.hitResolved': false,
-            'liveBattle.captureResult': null,
-          },
-          intentTxOptions,
-        );
+        let battlefieldPatch: Partial<BattlefieldState> | undefined;
+        if (payload.battlefieldPatch !== undefined) {
+          if (
+            !payload.battlefieldPatch ||
+            typeof payload.battlefieldPatch !== 'object' ||
+            Array.isArray(payload.battlefieldPatch)
+          ) {
+            return reject('Patch campo di battaglia non valida.');
+          }
+          const candidatePatch =
+            payload.battlefieldPatch as Partial<BattlefieldState>;
+          const hasDefinedKeys = Object.keys(candidatePatch).some(
+            (k) =>
+              candidatePatch[k as keyof BattlefieldState] !== undefined,
+          );
+          if (hasDefinedKeys) {
+            if (
+              !isAllowedPlayerBattlefieldPatchInRoomDoc(
+                { roomDoc, playerId: intent.playerId, role: 'player' },
+                candidatePatch,
+              )
+            ) {
+              return reject('Campo di battaglia modificabile solo dal Master.');
+            }
+            battlefieldPatch = candidatePatch;
+          }
+        }
+        const defenderFields: Record<string, unknown> = {
+          'arena.battleStatus': 'active',
+          'arena.defenderId': refId,
+          'arena.defenderModifiers': {},
+          'arena.defenderModifierChannels': {},
+          'arena.defenderActionNumber': 1,
+          'liveBattle.accuracyResult': null,
+          'liveBattle.reactionResult': null,
+          'liveBattle.damageResult': null,
+          'liveBattle.damageApplied': false,
+          'liveBattle.effectsApplied': false,
+          'liveBattle.hitResolved': false,
+          'liveBattle.captureResult': null,
+        };
+        if (battlefieldPatch) {
+          await updateRoomFieldsWithBattlefieldTransaction(
+            roomCode,
+            defenderFields,
+            battlefieldPatch,
+            intentTxOptions,
+          );
+        } else {
+          await updateRoomFieldsTransaction(
+            roomCode,
+            defenderFields,
+            intentTxOptions,
+          );
+        }
         return finishApplied();
       }
 
@@ -5832,10 +5910,11 @@ export async function validateAndApplyRoomIntent(
         if (!patch) {
           return reject('Patch campo di battaglia non valida.');
         }
-        const keys = Object.keys(patch);
         if (
-          keys.length === 0 ||
-          keys.some((k) => !INTENT_PLAYER_ALLOWED_BATTLEFIELD_KEYS.has(k))
+          !isAllowedPlayerBattlefieldPatchInRoomDoc(
+            { roomDoc, playerId: intent.playerId, role: 'player' },
+            patch,
+          )
         ) {
           return reject('Campo di battaglia modificabile solo dal Master.');
         }
@@ -5976,11 +6055,7 @@ export async function validateAndApplyRoomIntent(
         }
         const safePatch: Partial<PokemonInstance> = isOwned
           ? patch
-          : Object.fromEntries(
-              Object.entries(patch).filter(([k]) =>
-                INTENT_BATTLE_SAFE_POKEMON_FIELDS.has(k),
-              ),
-            );
+          : filterBattleSafePokemonPatch(patch);
         if (!isOwned && Object.keys(safePatch).length === 0) {
           return reject('Nessun campo consentito nella patch Pokémon.');
         }
@@ -6091,7 +6166,11 @@ export async function validateAndApplyRoomIntent(
     }
   } catch (err) {
     settledInTx = false;
-    return reject(formatFirestoreError(err));
+    const reason = formatFirestoreError(err);
+    if (isTransientRoomIntentError(err)) {
+      return { ok: false, retryable: true, reason };
+    }
+    return reject(reason);
   }
 }
 
