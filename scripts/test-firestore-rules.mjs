@@ -1503,5 +1503,205 @@ test('mapAssets subcollection allows signed-in reads and Master-only bounded wri
   await assertSucceeds(deleteDoc(doc(masterDb, 'rooms', ROOM_CODE, 'mapAssets', validAssetId)));
 });
 
+test('enforces global intent kind allowlist, top-level key restrictions, payload bounds, arena_switch_combatant, and non-map/non-arena payload guards', async () => {
+  const p1Db = testEnv.authenticatedContext(PLAYER1_UID).firestore();
+
+  const makeIntent = (id, kind, payload, extraTopLevel = {}) => ({
+    id,
+    kind,
+    playerId: 'player-1',
+    authUid: PLAYER1_UID,
+    status: 'pending',
+    createdAt: 11000,
+    payload,
+    ...extraTopLevel,
+  });
+
+  // 1. Valid non-map/non-arena player intents succeed (using `id` as submitRoomIntent writes)
+  const validGeneralIntents = [
+    ['intent-gen-money', 'transfer_money', { toPlayerId: 'player-2', amount: 150 }],
+    ['intent-gen-item', 'transfer_item', { toPlayerId: 'player-2', itemId: 'potion', qty: 2 }],
+    [
+      'intent-gen-extcheck',
+      'extended_check_contribution',
+      { contribution: { id: 'c1', playerId: 'player-1', successes: 2 } },
+    ],
+    ['intent-gen-cintro', 'contest_intro', { participantId: 'part-1', bonusDice: 1 }],
+    [
+      'intent-gen-cappeal',
+      'contest_appeal',
+      { input: { participantId: 'part-1', moveId: 'quick-attack' } },
+    ],
+    [
+      'intent-gen-mreq',
+      'master_request_complete',
+      { requestId: 'req-1', outcome: 'ok', trainerName: 'Ash' },
+    ],
+    [
+      'intent-gen-swap',
+      'swap_team_with_pc_box',
+      { teamInstanceId: 'mon-team-1', pcBoxInstanceId: 'mon-box-1' },
+    ],
+    ['intent-gen-claim-empty', 'claim_captured_wild', {}],
+  ];
+  for (const [id, kind, payload] of validGeneralIntents) {
+    await assertSucceeds(
+      setDoc(doc(p1Db, 'rooms', ROOM_CODE, 'intents', id), makeIntent(id, kind, payload)),
+    );
+  }
+
+  // 2. Valid arena_switch_combatant intents succeed (non-empty string nextRefId or null)
+  await assertSucceeds(
+    setDoc(
+      doc(p1Db, 'rooms', ROOM_CODE, 'intents', 'intent-switch-ok'),
+      makeIntent('intent-switch-ok', 'arena_switch_combatant', {
+        patchId: 'sw-1',
+        payload: {
+          side: 'attacker',
+          nextRefId: 'player-1:raichu',
+          battlefieldPatch: { allySideIds: ['player-1:raichu'] },
+          liveBattlePatch: { lastActorName: 'Ash' },
+        },
+      }),
+    ),
+  );
+  await assertSucceeds(
+    setDoc(
+      doc(p1Db, 'rooms', ROOM_CODE, 'intents', 'intent-switch-null-ok'),
+      makeIntent('intent-switch-null-ok', 'arena_switch_combatant', {
+        patchId: 'sw-2',
+        payload: {
+          side: 'defender',
+          nextRefId: null,
+        },
+      }),
+    ),
+  );
+
+  // Invalid arena_switch_combatant intents fail
+  const invalidSwitchPayloads = [
+    {},
+    { payload: { side: 'invalid', nextRefId: 'player-1:raichu' } },
+    { payload: { side: 'attacker', nextRefId: '' } },
+    { payload: { side: 'attacker' } },
+    {
+      payload: {
+        side: 'attacker',
+        nextRefId: 'player-1:raichu',
+        battlefieldPatch: { freePokeballs: true },
+      },
+    },
+    {
+      payload: {
+        side: 'attacker',
+        nextRefId: 'player-1:raichu',
+        liveBattlePatch: { captureResult: { captured: true } },
+      },
+    },
+  ];
+  for (let i = 0; i < invalidSwitchPayloads.length; i += 1) {
+    await assertFails(
+      setDoc(
+        doc(p1Db, 'rooms', ROOM_CODE, 'intents', `intent-switch-bad-${i}`),
+        makeIntent(`intent-switch-bad-${i}`, 'arena_switch_combatant', invalidSwitchPayloads[i]),
+      ),
+    );
+  }
+
+  // 3. Unknown intent kind is rejected
+  for (const unknownKind of ['forged_custom_intent', 'admin_grant_money', '']) {
+    await assertFails(
+      setDoc(
+        doc(p1Db, 'rooms', ROOM_CODE, 'intents', `intent-unknown-${unknownKind || 'empty'}`),
+        makeIntent(`intent-unknown-${unknownKind || 'empty'}`, unknownKind, {}),
+      ),
+    );
+  }
+
+  // 4. Extra top-level fields (such as processedAt or arbitrary keys) are rejected
+  await assertFails(
+    setDoc(
+      doc(p1Db, 'rooms', ROOM_CODE, 'intents', 'intent-extra-processedAt'),
+      makeIntent('intent-extra-processedAt', 'map_ping', {}, { processedAt: 11001 }),
+    ),
+  );
+  await assertFails(
+    setDoc(
+      doc(p1Db, 'rooms', ROOM_CODE, 'intents', 'intent-extra-arbitrary'),
+      makeIntent('intent-extra-arbitrary', 'map_ping', {}, { injectedField: true }),
+    ),
+  );
+
+  // 5. Missing or non-map payload is rejected
+  await assertFails(
+    setDoc(doc(p1Db, 'rooms', ROOM_CODE, 'intents', 'intent-no-payload'), {
+      id: 'intent-no-payload',
+      kind: 'map_ping',
+      playerId: 'player-1',
+      authUid: PLAYER1_UID,
+      status: 'pending',
+      createdAt: 11002,
+    }),
+  );
+  for (const [label, badPayload] of [
+    ['null', null],
+    ['string', 'not-a-map'],
+    ['array', ['not', 'a', 'map']],
+    ['number', 42],
+  ]) {
+    await assertFails(
+      setDoc(
+        doc(p1Db, 'rooms', ROOM_CODE, 'intents', `intent-nonmap-${label}`),
+        makeIntent(`intent-nonmap-${label}`, 'map_ping', badPayload),
+      ),
+    );
+  }
+
+  // 6. Bloated top-level payload (> 20 keys) is rejected
+  const bloatedPayload = Object.fromEntries(
+    Array.from({ length: 21 }, (_, idx) => [`k${idx}`, idx]),
+  );
+  await assertFails(
+    setDoc(
+      doc(p1Db, 'rooms', ROOM_CODE, 'intents', 'intent-bloated-payload'),
+      makeIntent('intent-bloated-payload', 'map_ping', bloatedPayload),
+    ),
+  );
+
+  // 7. Invalid non-map/non-arena intent payloads are rejected
+  const invalidGeneralIntents = [
+    ['money-zero', 'transfer_money', { toPlayerId: 'player-2', amount: 0 }],
+    ['money-neg', 'transfer_money', { toPlayerId: 'player-2', amount: -50 }],
+    ['money-str', 'transfer_money', { toPlayerId: 'player-2', amount: '100' }],
+    ['money-empty-to', 'transfer_money', { toPlayerId: '', amount: 100 }],
+    ['item-zero', 'transfer_item', { toPlayerId: 'player-2', itemId: 'potion', qty: 0 }],
+    ['item-neg', 'transfer_item', { toPlayerId: 'player-2', itemId: 'potion', qty: -2 }],
+    ['item-str', 'transfer_item', { toPlayerId: 'player-2', itemId: 'potion', qty: '1' }],
+    ['item-no-item', 'transfer_item', { toPlayerId: 'player-2', itemId: '', qty: 1 }],
+    ['item-no-to', 'transfer_item', { toPlayerId: '', itemId: 'potion', qty: 1 }],
+    [
+      'extcheck-forged-player',
+      'extended_check_contribution',
+      { contribution: { playerId: 'player-2', successes: 3 } },
+    ],
+    ['extcheck-nonmap', 'extended_check_contribution', { contribution: 'bad' }],
+    ['cintro-empty', 'contest_intro', { participantId: '' }],
+    ['cappeal-nonmap', 'contest_appeal', { input: 'bad' }],
+    ['cappeal-empty-pid', 'contest_appeal', { input: { participantId: '' } }],
+    ['mreq-empty', 'master_request_complete', { requestId: '' }],
+    ['swap-missing-box', 'swap_team_with_pc_box', { teamInstanceId: 'mon-1', pcBoxInstanceId: '' }],
+    ['claim-nonstring-id', 'claim_captured_wild', { fallbackWildInstanceId: 12345 }],
+    ['claim-nonstring-ref', 'claim_captured_wild', { fallbackWildRefId: { bad: true } }],
+  ];
+  for (const [suffix, kind, payload] of invalidGeneralIntents) {
+    await assertFails(
+      setDoc(
+        doc(p1Db, 'rooms', ROOM_CODE, 'intents', `intent-bad-${suffix}`),
+        makeIntent(`intent-bad-${suffix}`, kind, payload),
+      ),
+    );
+  }
+});
+
 
 

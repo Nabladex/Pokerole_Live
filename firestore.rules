@@ -424,6 +424,43 @@ service cloud.firestore {
           );
       }
 
+      function isAllowedPlayerIntentKind(kind) {
+        return kind in [
+          'map_token_patch',
+          'map_token_upsert',
+          'map_token_remove',
+          'map_ping',
+          'master_request_complete',
+          'extended_check_contribution',
+          'contest_intro',
+          'contest_appeal',
+          'live_battle_patch',
+          'arena_set_attacker',
+          'arena_set_defender',
+          'arena_set_action_number',
+          'arena_apply_move_stat_change',
+          'arena_adjust_combatant_actions',
+          'arena_set_pending_reaction',
+          'arena_resolve_pending_reaction',
+          'arena_set_pending_reactions',
+          'arena_resolve_pending_reaction_by_id',
+          'arena_commit_combat_hit',
+          'arena_switch_combatant',
+          'arena_commit_multi_target_hit',
+          'arena_deploy_multi_ko_replacements',
+          'arena_enqueue_entry_ability_prompts',
+          'arena_update_battlefield',
+          'arena_append_log',
+          'arena_baton_pass_switch',
+          'arena_record_ball_fetch',
+          'arena_patch_pokemon',
+          'claim_captured_wild',
+          'swap_team_with_pc_box',
+          'transfer_item',
+          'transfer_money'
+        ];
+      }
+
       function validPlayerArenaIntent() {
         let kind = request.resource.data.kind;
         let hasPayload = 'payload' in request.resource.data
@@ -442,6 +479,7 @@ service cloud.firestore {
               'arena_set_pending_reactions',
               'arena_resolve_pending_reaction_by_id',
               'arena_commit_combat_hit',
+              'arena_switch_combatant',
               'arena_commit_multi_target_hit',
               'arena_deploy_multi_ko_replacements',
               'arena_enqueue_entry_ability_prompts',
@@ -487,6 +525,32 @@ service cloud.firestore {
                 && (
                   !('arenaPatch' in payload.payload)
                   || validPlayerCombatArenaPatch(payload.payload.arenaPatch)
+                )
+                && validPlayerCombatLiveBattlePatch(payload.payload)
+              )
+            )
+            && (
+              kind != 'arena_switch_combatant'
+              || (
+                hasPayload
+                && 'payload' in payload
+                && payload.payload is map
+                && 'side' in payload.payload
+                && payload.payload.side in ['attacker', 'defender']
+                && 'nextRefId' in payload.payload
+                && (
+                  payload.payload.nextRefId == null
+                  || (
+                    payload.payload.nextRefId is string
+                    && payload.payload.nextRefId.size() > 0
+                  )
+                )
+                && (
+                  !('battlefieldPatch' in payload.payload)
+                  || (
+                    payload.payload.battlefieldPatch is map
+                    && arenaMapHasNoMasterBattleOptions(payload.payload.battlefieldPatch)
+                  )
                 )
                 && validPlayerCombatLiveBattlePatch(payload.payload)
               )
@@ -598,6 +662,7 @@ service cloud.firestore {
             hasPayload
             && 'patch' in payload
             && payload.patch is map
+            && payload.patch.keys().size() <= 15
             && payload.patch.keys().hasOnly([
               'selectedMoveId',
               'ballId',
@@ -630,7 +695,101 @@ service cloud.firestore {
               'fallbackWildInstanceId',
               'fallbackWildRefId'
             ])
+            && (
+              !('fallbackWildInstanceId' in payload)
+              || payload.fallbackWildInstanceId is string
+            )
+            && (
+              !('fallbackWildRefId' in payload)
+              || payload.fallbackWildRefId is string
+            )
           );
+      }
+
+      function validPlayerGeneralIntent() {
+        let kind = request.resource.data.kind;
+        let hasPayload = 'payload' in request.resource.data
+          && request.resource.data.payload is map;
+        let payload = hasPayload ? request.resource.data.payload : {};
+        return (
+          kind != 'transfer_money'
+          || (
+            hasPayload
+            && 'toPlayerId' in payload
+            && payload.toPlayerId is string
+            && payload.toPlayerId.size() > 0
+            && 'amount' in payload
+            && payload.amount is number
+            && payload.amount > 0
+          )
+        )
+        && (
+          kind != 'transfer_item'
+          || (
+            hasPayload
+            && 'toPlayerId' in payload
+            && payload.toPlayerId is string
+            && payload.toPlayerId.size() > 0
+            && 'itemId' in payload
+            && payload.itemId is string
+            && payload.itemId.size() > 0
+            && 'qty' in payload
+            && payload.qty is number
+            && payload.qty > 0
+          )
+        )
+        && (
+          kind != 'extended_check_contribution'
+          || (
+            hasPayload
+            && 'contribution' in payload
+            && payload.contribution is map
+            && 'playerId' in payload.contribution
+            && payload.contribution.playerId is string
+            && payload.contribution.playerId == request.resource.data.playerId
+          )
+        )
+        && (
+          kind != 'contest_intro'
+          || (
+            hasPayload
+            && 'participantId' in payload
+            && payload.participantId is string
+            && payload.participantId.size() > 0
+          )
+        )
+        && (
+          kind != 'contest_appeal'
+          || (
+            hasPayload
+            && 'input' in payload
+            && payload.input is map
+            && 'participantId' in payload.input
+            && payload.input.participantId is string
+            && payload.input.participantId.size() > 0
+          )
+        )
+        && (
+          kind != 'master_request_complete'
+          || (
+            hasPayload
+            && 'requestId' in payload
+            && payload.requestId is string
+            && payload.requestId.size() > 0
+          )
+        )
+        && (
+          kind != 'swap_team_with_pc_box'
+          || (
+            hasPayload
+            && 'teamInstanceId' in payload
+            && payload.teamInstanceId is string
+            && payload.teamInstanceId.size() > 0
+            && 'pcBoxInstanceId' in payload
+            && payload.pcBoxInstanceId is string
+            && payload.pcBoxInstanceId.size() > 0
+          )
+        );
       }
 
       // Subcollection intenti mediati dal Master per azioni condivise dei giocatori
@@ -646,6 +805,16 @@ service cloud.firestore {
         allow create: if isSignedIn()
           && !isParentRoomLegacyUnbound()
           && parentRoomData().hostId is string
+          && request.resource.data.keys().hasOnly([
+            'id',
+            'intentId',
+            'kind',
+            'playerId',
+            'authUid',
+            'status',
+            'payload',
+            'createdAt'
+          ])
           && 'authUid' in request.resource.data
           && request.resource.data.authUid is string
           && request.resource.data.authUid == request.auth.uid
@@ -656,6 +825,10 @@ service cloud.firestore {
           && get(/databases/$(database)/documents/rooms/$(roomCode)/players/$(request.resource.data.playerId)).data.authUid == request.auth.uid
           && 'kind' in request.resource.data
           && request.resource.data.kind is string
+          && isAllowedPlayerIntentKind(request.resource.data.kind)
+          && 'payload' in request.resource.data
+          && request.resource.data.payload is map
+          && request.resource.data.payload.keys().size() <= 20
           && (
             !request.resource.data.kind.matches('^map_.*')
             || request.resource.data.kind in [
@@ -668,6 +841,7 @@ service cloud.firestore {
           && validPlayerArenaIntent()
           && validPlayerLiveBattlePatchIntent()
           && validPlayerClaimCapturedWildIntent()
+          && validPlayerGeneralIntent()
           && request.resource.data.status == 'pending'
           && request.resource.data.createdAt is number;
 

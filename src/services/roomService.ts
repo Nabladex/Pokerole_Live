@@ -4,6 +4,7 @@ import {
   doc,
   getDoc,
   getDocs,
+  limit,
   onSnapshot,
   query,
   runTransaction,
@@ -5606,7 +5607,7 @@ export function subscribeToRoomIntents(
   onError: (err: unknown) => void,
 ): () => void {
   const colRef = getRoomIntentsCollectionRef(roomCode);
-  const pendingQuery = query(colRef, where('status', '==', 'pending'));
+  const pendingQuery = query(colRef, where('status', '==', 'pending'), limit(50));
   return onSnapshot(
     pendingQuery,
     (querySnap) => {

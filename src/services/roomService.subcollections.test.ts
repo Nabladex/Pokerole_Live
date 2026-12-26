@@ -29,6 +29,10 @@ const firestoreMocks = vi.hoisted(() => ({
     op,
     value,
   })),
+  limit: vi.fn((count: number) => ({
+    type: 'limit',
+    count,
+  })),
   doc: vi.fn((...args: unknown[]) => ({
     type: 'document',
     path: args.filter((a) => typeof a === 'string').join('/'),
@@ -50,6 +54,7 @@ vi.mock('firebase/firestore', () => ({
   doc: firestoreMocks.doc,
   getDoc: firestoreMocks.getDoc,
   getDocs: firestoreMocks.getDocs,
+  limit: firestoreMocks.limit,
   onSnapshot: firestoreMocks.onSnapshot,
   query: firestoreMocks.query,
   runTransaction: firestoreMocks.runTransaction,
@@ -1158,12 +1163,16 @@ describe('Player subcollection isolation & mediated room intents', () => {
     subscribeToRoomIntents('SUBC-1001', vi.fn(), vi.fn());
 
     expect(firestoreMocks.where).toHaveBeenCalledWith('status', '==', 'pending');
+    expect(firestoreMocks.limit).toHaveBeenCalledWith(50);
     expect(firestoreMocks.query).toHaveBeenCalledTimes(1);
     expect(firestoreMocks.onSnapshot).toHaveBeenCalledTimes(1);
     const [targetArg, secondArg, thirdArg] = firestoreMocks.onSnapshot.mock.calls[0];
     expect(targetArg).toMatchObject({
       type: 'query',
-      constraints: [{ type: 'where', field: 'status', op: '==', value: 'pending' }],
+      constraints: [
+        { type: 'where', field: 'status', op: '==', value: 'pending' },
+        { type: 'limit', count: 50 },
+      ],
     });
     // Second argument must be the snapshot callback (not { includeMetadataChanges: true })
     expect(typeof secondArg).toBe('function');
