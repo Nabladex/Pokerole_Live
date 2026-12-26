@@ -176,6 +176,92 @@ service cloud.firestore {
 
       // Subcollection giocatori isolata per UID
       match /players/{playerId} {
+        function isUidBoundPlayerId(pid) {
+          return pid == 'plr_' + request.auth.uid;
+        }
+
+        function isLegacyRootPlayerSelfMigration(pid) {
+          return 'players' in parentRoomData()
+            && parentRoomData().players is map
+            && pid in parentRoomData().players
+            && parentRoomData().players[pid] is map
+            && parentRoomData().players[pid].role == 'player'
+            && (
+              !('authUid' in parentRoomData().players[pid])
+              || parentRoomData().players[pid].authUid == null
+              || parentRoomData().players[pid].authUid == request.auth.uid
+            );
+        }
+
+        function isManualPokedexAddLocked() {
+          return 'arena' in parentRoomData()
+            && parentRoomData().arena is map
+            && 'lockManualPokedexAdd' in parentRoomData().arena
+            && parentRoomData().arena.lockManualPokedexAdd == true;
+        }
+
+        function validPlayerPokedex(pokedex) {
+          return pokedex is map
+            && pokedex.keys().hasOnly(['seenSpeciesIds', 'caughtSpeciesIds'])
+            && (
+              !('seenSpeciesIds' in pokedex)
+              || (pokedex.seenSpeciesIds is list && pokedex.seenSpeciesIds.size() <= 1500)
+            )
+            && (
+              !('caughtSpeciesIds' in pokedex)
+              || (pokedex.caughtSpeciesIds is list && pokedex.caughtSpeciesIds.size() <= 1500)
+            );
+        }
+
+        function validPlayerSchemaBounds(data) {
+          return 'trainerName' in data
+            && data.trainerName is string
+            && data.trainerName.size() >= 1
+            && data.trainerName.size() <= 80
+            && 'trainerRank' in data
+            && data.trainerRank is string
+            && data.trainerRank in [
+              'starter',
+              'rookie',
+              'standard',
+              'advanced',
+              'expert',
+              'ace',
+              'master',
+              'champion'
+            ]
+            && 'team' in data
+            && data.team is list
+            && data.team.size() <= 12
+            && (!('pcBox' in data) || (data.pcBox is list && data.pcBox.size() <= 300))
+            && (!('money' in data) || (data.money is number && data.money >= 0 && data.money <= 999999999))
+            && (!('inventory' in data) || (data.inventory is map && data.inventory.size() <= 300))
+            && (!('megaCharges' in data) || (data.megaCharges is number && data.megaCharges >= 0 && data.megaCharges <= 10))
+            && (!('pokedex' in data) || validPlayerPokedex(data.pokedex))
+            && (!('eggs' in data) || (data.eggs is list && data.eggs.size() <= 60))
+            && (!('ribbons' in data) || (data.ribbons is list && data.ribbons.size() <= 100))
+            && (!('badges' in data) || (data.badges is number && data.badges >= 0 && data.badges <= 100))
+            && (!('badgeList' in data) || (data.badgeList is list && data.badgeList.size() <= 100))
+            && (!('trainerSheet' in data) || (data.trainerSheet is map && data.trainerSheet.size() <= 32))
+            && (!('joinedAt' in data) || (data.joinedAt is number && data.joinedAt >= 0))
+            && 'updatedAt' in data
+            && data.updatedAt is number
+            && data.updatedAt >= 0
+            && (!('lastPatchId' in data) || (data.lastPatchId is string && data.lastPatchId.size() <= 128));
+        }
+
+        function validInitialLockedPokedexAndEggs(data) {
+          return (!('eggs' in data) || (data.eggs is list && data.eggs.size() == 0))
+            && (
+              !('pokedex' in data)
+              || (
+                data.pokedex is map
+                && (!('seenSpeciesIds' in data.pokedex) || (data.pokedex.seenSpeciesIds is list && data.pokedex.seenSpeciesIds.size() == 0))
+                && (!('caughtSpeciesIds' in data.pokedex) || (data.pokedex.caughtSpeciesIds is list && data.pokedex.caughtSpeciesIds.size() == 0))
+              )
+            );
+        }
+
         allow get, list: if isSignedIn();
 
         allow create: if isParentRoomMaster()
@@ -184,11 +270,41 @@ service cloud.firestore {
             && !isParentRoomLegacyUnbound()
             && parentRoomData().hostId is string
             && playerId != parentRoomData().hostId
+            && (isUidBoundPlayerId(playerId) || isLegacyRootPlayerSelfMigration(playerId))
+            && request.resource.data.keys().hasOnly([
+              'playerId',
+              'authUid',
+              'role',
+              'joinedAt',
+              'updatedAt',
+              'lastPatchId',
+              'trainerName',
+              'trainerRank',
+              'team',
+              'pcBox',
+              'money',
+              'inventory',
+              'megaCharges',
+              'pokedex',
+              'eggs',
+              'ribbons',
+              'badges',
+              'badgeList',
+              'trainerSheet'
+            ])
             && request.resource.data.playerId == playerId
             && 'authUid' in request.resource.data
             && request.resource.data.authUid is string
             && request.resource.data.authUid == request.auth.uid
             && request.resource.data.role == 'player'
+            && 'joinedAt' in request.resource.data
+            && 'lastPatchId' in request.resource.data
+            && validPlayerSchemaBounds(request.resource.data)
+            && (
+              isLegacyRootPlayerSelfMigration(playerId)
+              || !isManualPokedexAddLocked()
+              || validInitialLockedPokedexAndEggs(request.resource.data)
+            )
           );
 
         allow update: if isParentRoomMaster()
@@ -204,6 +320,32 @@ service cloud.firestore {
             && request.resource.data.authUid == resource.data.authUid
             && request.resource.data.playerId == playerId
             && request.resource.data.role == 'player'
+            && (!('joinedAt' in resource.data) || request.resource.data.joinedAt == resource.data.joinedAt)
+            && request.resource.data.diff(resource.data).affectedKeys().hasOnly([
+              'trainerName',
+              'trainerRank',
+              'team',
+              'pcBox',
+              'money',
+              'inventory',
+              'megaCharges',
+              'pokedex',
+              'eggs',
+              'ribbons',
+              'badges',
+              'badgeList',
+              'trainerSheet',
+              'updatedAt',
+              'lastPatchId'
+            ])
+            && validPlayerSchemaBounds(request.resource.data)
+            && (
+              !isManualPokedexAddLocked()
+              || !request.resource.data.diff(resource.data).affectedKeys().hasAny([
+                'pokedex',
+                'eggs'
+              ])
+            )
           )
           || (
             isSignedIn()
@@ -223,6 +365,8 @@ service cloud.firestore {
               'updatedAt',
               'lastPatchId'
             ])
+            && (!('updatedAt' in request.resource.data) || (request.resource.data.updatedAt is number && request.resource.data.updatedAt >= 0))
+            && (!('lastPatchId' in request.resource.data) || (request.resource.data.lastPatchId is string && request.resource.data.lastPatchId.size() <= 128))
           );
 
         allow delete: if isParentRoomMaster();

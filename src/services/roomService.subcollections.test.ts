@@ -73,6 +73,7 @@ import {
   PLAYER_AUTH_MISMATCH_ERROR,
   buildFreshRoomDocument,
   buildPlayerSyncSubcollectionFields,
+  buildUidBoundPlayerId,
   claimRoomCapturedWildTransaction,
   commitRoomCombatHitResolutionTransaction,
   createLiveRoom,
@@ -332,7 +333,7 @@ describe('Player subcollection isolation & mediated room intents', () => {
     expect(txSets[1].data.authUid).toBe('uid-master');
   });
 
-  it('joinLiveRoom for non-master writes ONLY to /rooms/{code}/players/{playerId} and never updates root room doc', async () => {
+  it('joinLiveRoom for non-master writes ONLY to UID-bound /rooms/{code}/players/plr_{uid} and never updates root room doc', async () => {
     const room = makeRoom();
     authMocks.authInstance.currentUser = { uid: 'uid-player-3' };
     const txUpdate = vi.fn();
@@ -357,17 +358,23 @@ describe('Player subcollection isolation & mediated room intents', () => {
       trainerRank: 'rookie',
     });
 
+    const expectedUidPlayerId = buildUidBoundPlayerId('uid-player-3');
+    expect(expectedUidPlayerId).toBe('plr_uid-player-3');
     expect(res.ok).toBe(true);
+    if (res.ok) {
+      expect(res.playerId).toBe(expectedUidPlayerId);
+      expect(res.roomDoc.players[expectedUidPlayerId]?.trainerName).toBe('Brock');
+    }
     expect(txUpdate).not.toHaveBeenCalled();
     expect(txSet).toHaveBeenCalledTimes(1);
     const [writtenRef, writtenEntry] = txSet.mock.calls[0] as [
       { path: string },
       RoomPlayerEntry,
     ];
-    expect(writtenRef.path).toBe('rooms/SUBC-1001/players/player-3');
+    expect(writtenRef.path).toBe(`rooms/SUBC-1001/players/${expectedUidPlayerId}`);
     expect(writtenEntry.role).toBe('player');
     expect(writtenEntry.authUid).toBe('uid-player-3');
-    expect(writtenEntry.playerId).toBe('player-3');
+    expect(writtenEntry.playerId).toBe(expectedUidPlayerId);
   });
 
   it('syncPlayerEntry targets /rooms/{code}/players/{id} with unprefixed fields and strips immutable privilege fields', async () => {
@@ -3975,6 +3982,88 @@ describe('Player subcollection isolation & mediated room intents', () => {
       );
       expect(invalidRes.ok).toBe(false);
       expect(invalidRes.reason).toContain('Parametri scambio');
+    });
+
+    it('joinLiveRoom reuses existing UID-bound seat on subsequent joins and direct syncPlayerEntry targets UID-bound doc', async () => {
+      const h = createSubcollectionOnlyRoomHarness();
+      const newUid = 'uid-player-uidbound';
+      const expectedId = buildUidBoundPlayerId(newUid);
+      authMocks.authInstance.currentUser = { uid: newUid };
+
+      // 1. First join creates the UID-bound player doc
+      const firstJoin = await joinLiveRoom({
+        roomCode: 'SUBC-1001',
+        playerId: 'random-local-id-1',
+        trainerName: 'Dawn',
+        trainerRank: 'rookie',
+      });
+      expect(firstJoin.ok).toBe(true);
+      if (firstJoin.ok) {
+        expect(firstJoin.playerId).toBe(expectedId);
+        expect(firstJoin.role).toBe('player');
+      }
+      expect(h.subPlayers.has(expectedId)).toBe(true);
+      expect(h.setsByPath.map((s) => s.path)).toEqual([
+        `rooms/SUBC-1001/players/${expectedId}`,
+      ]);
+
+      // 2. Subsequent join from same UID with a different random local playerId reconnects via tx.update without creating a duplicate doc
+      h.resetTracking();
+      const secondJoin = await joinLiveRoom({
+        roomCode: 'SUBC-1001',
+        playerId: 'random-local-id-2',
+        trainerName: 'Dawn',
+        trainerRank: 'rookie',
+      });
+      expect(secondJoin.ok).toBe(true);
+      if (secondJoin.ok) {
+        expect(secondJoin.playerId).toBe(expectedId);
+      }
+      expect(h.setsByPath).toHaveLength(0);
+      expect(h.updatesByPath.map((u) => u.path)).toEqual([
+        `rooms/SUBC-1001/players/${expectedId}`,
+      ]);
+
+      // 3. Direct sheet sync targets the UID-bound player doc with only allowed mutable fields
+      const createdEntry = h.subPlayers.get(expectedId)!;
+      const updatedEntry: RoomPlayerEntry = {
+        ...createdEntry,
+        trainerName: 'Dawn Updated',
+        money: 950,
+        updatedAt: createdEntry.updatedAt + 100,
+        lastPatchId: 'patch-uid-sync',
+      };
+      firestoreMocks.updateDoc.mockResolvedValueOnce(undefined);
+      await syncPlayerEntry('SUBC-1001', updatedEntry, createdEntry);
+      expect(firestoreMocks.updateDoc).toHaveBeenCalledTimes(1);
+      const [syncRef, syncFields] = firestoreMocks.updateDoc.mock.calls[0] as [
+        { path: string },
+        Record<string, unknown>,
+      ];
+      expect(syncRef.path).toBe(`rooms/SUBC-1001/players/${expectedId}`);
+      expect(syncFields.trainerName).toBe('Dawn Updated');
+      expect(syncFields.money).toBe(950);
+      expect('joinedAt' in syncFields).toBe(false);
+      expect('playerId' in syncFields).toBe(false);
+      expect('authUid' in syncFields).toBe(false);
+      expect('role' in syncFields).toBe(false);
+    });
+
+    it('hardens /rooms/{roomCode}/players/{playerId} in firestore.rules with UID-bound create, allowlists, joinedAt immutability, schema bounds, and lockManualPokedexAdd guard', () => {
+      const playersBlock = firestoreRulesText.slice(
+        firestoreRulesText.indexOf('match /players/{playerId}'),
+        firestoreRulesText.indexOf('function arenaMapHasNoMasterBattleOptions'),
+      );
+      expect(playersBlock).toContain('function isUidBoundPlayerId(pid)');
+      expect(playersBlock).toContain("pid == 'plr_' + request.auth.uid");
+      expect(playersBlock).toContain('function isLegacyRootPlayerSelfMigration(pid)');
+      expect(playersBlock).toContain('function isManualPokedexAddLocked()');
+      expect(playersBlock).toContain('parentRoomData().arena.lockManualPokedexAdd == true');
+      expect(playersBlock).toContain('function validPlayerSchemaBounds(data)');
+      expect(playersBlock).toContain('request.resource.data.keys().hasOnly(');
+      expect(playersBlock).toContain('request.resource.data.diff(resource.data).affectedKeys().hasOnly(');
+      expect(playersBlock).toContain('request.resource.data.joinedAt == resource.data.joinedAt');
+      expect(playersBlock).toContain("affectedKeys().hasAny([\n                'pokedex',\n                'eggs'\n              ])");
     });
   });
 });
