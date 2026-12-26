@@ -8,6 +8,11 @@ import {
   type ArenaTurnBannerTone,
 } from '../../engine';
 import { hasTelepathyAbility } from '../../engine/abilities';
+import {
+  getLanguage,
+  translate,
+  type AppLanguage,
+} from '../../i18n';
 import type {
   ActiveTransformation,
   ArenaReactionKind,
@@ -174,21 +179,28 @@ export function formatDisplayName(nickname: string): string {
 export function resolvePlayerViewOwnerBadge(
   refId: string | null,
   groups: PlayerCombatantGroup[],
+  lang: AppLanguage = getLanguage(),
 ): PlayerViewOwnerBadge {
   if (!refId) {
-    return { kind: 'wild', label: 'Selvatico' };
+    return { kind: 'wild', label: translate('playerArena.owner.wild', undefined, lang) };
   }
   const group = groups.find((g) => g.items.some((it) => it.refId === refId));
   if (!group) {
-    return { kind: 'wild', label: 'Selvatico' };
+    return { kind: 'wild', label: translate('playerArena.owner.wild', undefined, lang) };
   }
   if (group.key.startsWith('npc:')) {
-    return { kind: 'npc', label: group.label.trim() || 'PNG' };
+    return {
+      kind: 'npc',
+      label: group.label.trim() || translate('playerArena.owner.npc', undefined, lang),
+    };
   }
   if (group.key === 'wild') {
-    return { kind: 'wild', label: 'Selvatico' };
+    return { kind: 'wild', label: translate('playerArena.owner.wild', undefined, lang) };
   }
-  return { kind: 'trainer', label: group.label.trim() || 'Allenatore' };
+  return {
+    kind: 'trainer',
+    label: group.label.trim() || translate('playerArena.owner.trainer', undefined, lang),
+  };
 }
 
 export function ownerBadgeIcon(kind: PlayerViewOwnerBadge['kind']): string {
@@ -210,6 +222,7 @@ export function ownerBadgeClass(kind: PlayerViewOwnerBadge['kind']): string {
 export function turnBannerToneMeta(
   tone: ArenaTurnBannerTone,
   isResolveHit: boolean,
+  lang: AppLanguage = getLanguage(),
 ): { containerClass: string; badgeClass: string; badgeLabel: string } {
   switch (tone) {
     case 'reaction_you':
@@ -217,28 +230,30 @@ export function turnBannerToneMeta(
         containerClass:
           'border-2 border-[var(--pr-accent-crimson)]/75 bg-[var(--pr-accent-crimson)]/10',
         badgeClass: 'bg-[var(--pr-accent-crimson)] text-[var(--pr-on-crimson)]',
-        badgeLabel: '🛡️ TOCCA A TE REAGIRE!',
+        badgeLabel: translate('playerArena.banner.reactionYou', undefined, lang),
       };
     case 'action_you':
       return {
         containerClass:
           'border-2 border-[var(--pr-accent-emerald)]/75 bg-[var(--pr-accent-emerald)]/10',
         badgeClass: 'bg-[var(--pr-accent-emerald)] text-[var(--pr-on-emerald)]',
-        badgeLabel: isResolveHit ? '⚡ RISOLVI COLPO' : '🎯 TOCCA A TE!',
+        badgeLabel: isResolveHit
+          ? translate('playerArena.banner.resolveHit', undefined, lang)
+          : translate('playerArena.banner.actionYou', undefined, lang),
       };
     case 'round_end':
       return {
         containerClass:
           'border-2 border-[var(--pr-accent-teal)]/70 bg-[var(--pr-accent-teal)]/10',
         badgeClass: 'bg-[var(--pr-accent-teal)] text-[var(--pr-on-teal)]',
-        badgeLabel: '🏁 FINE ROUND',
+        badgeLabel: translate('playerArena.banner.roundEnd', undefined, lang),
       };
     case 'warning':
       return {
         containerClass:
           'border-2 border-[var(--pr-accent-gold)]/75 bg-[var(--pr-accent-gold)]/12',
         badgeClass: 'bg-[var(--pr-accent-gold)] text-[var(--pr-on-gold)]',
-        badgeLabel: '⚠️ STATO BLOCCANTE',
+        badgeLabel: translate('playerArena.banner.warning', undefined, lang),
       };
     case 'paused':
       return {
@@ -246,7 +261,7 @@ export function turnBannerToneMeta(
           'border border-[var(--pr-accent-gold)]/60 bg-[var(--pr-accent-gold)]/10',
         badgeClass:
           'border border-[var(--pr-accent-gold)]/55 bg-[var(--pr-chip-gold-bg)] text-[var(--pr-accent-gold-text)]',
-        badgeLabel: '⏸️ PAUSA ROLEPLAY',
+        badgeLabel: translate('playerArena.banner.paused', undefined, lang),
       };
     case 'waiting':
       return {
@@ -254,7 +269,7 @@ export function turnBannerToneMeta(
           'border border-[var(--pr-border-strong)] bg-[var(--pr-surface-alt)]',
         badgeClass:
           'border border-[var(--pr-border-strong)] bg-[var(--pr-surface)] text-[var(--pr-text-muted)]',
-        badgeLabel: '⏳ IN ATTESA',
+        badgeLabel: translate('playerArena.banner.waiting', undefined, lang),
       };
     case 'idle':
     default:
@@ -263,7 +278,7 @@ export function turnBannerToneMeta(
           'border border-[var(--pr-border)] bg-[var(--pr-surface-alt)]',
         badgeClass:
           'border border-[var(--pr-border)] bg-[var(--pr-surface)] text-[var(--pr-text-muted)]',
-        badgeLabel: '🏟️ ARENA',
+        badgeLabel: translate('playerArena.banner.idle', undefined, lang),
       };
   }
 }
@@ -275,10 +290,38 @@ export const ARENA_REACTION_LABELS: Record<ArenaReactionKind, string> = {
   arena_action: 'Azione in Arena',
 };
 
+export function getArenaReactionLabel(
+  kind: ArenaReactionKind,
+  lang: AppLanguage = getLanguage(),
+): string {
+  switch (kind) {
+    case 'dodge':
+      return translate('master.reaction.dodge', undefined, lang);
+    case 'clash':
+      return translate('master.reaction.clash', undefined, lang);
+    case 'reaction':
+      return translate('master.reaction.reaction', undefined, lang);
+    case 'arena_action':
+      return translate('master.reaction.arena_action', undefined, lang);
+  }
+}
+
 export const SWITCH_POKEMON_LABELS: Record<MasterSwitchKind, string> = {
   switch: 'Cambia Pokémon',
   deploy: 'Schiera Pokémon',
 };
+
+export function getSwitchPokemonLabel(
+  kind: MasterSwitchKind,
+  lang: AppLanguage = getLanguage(),
+): string {
+  switch (kind) {
+    case 'switch':
+      return translate('master.switchKind.switch', undefined, lang);
+    case 'deploy':
+      return translate('master.switchKind.deploy', undefined, lang);
+  }
+}
 
 const FOLLOW_ME_MOVE_IDS = new Set([
   'follow-me',
@@ -309,39 +352,40 @@ export function resolveItemStatusIconId(
 
 export function getMoveMultiTargetBadge(
   mv: MoveData,
+  lang: AppLanguage = getLanguage(),
 ): { label: string; className: string } | null {
   const idSlug = mv.id.trim().toLowerCase();
   if (FOLLOW_ME_MOVE_IDS.has(idSlug)) {
     return {
-      label: '📣 Attira attacchi',
+      label: translate('playerArena.multiTarget.drawAttacks', undefined, lang),
       className:
         'border-[var(--pr-accent-gold)]/50 bg-[var(--pr-chip-gold-bg)] text-[var(--pr-accent-gold-text)]',
     };
   }
   if (ALLY_SHIELD_MOVE_IDS.has(idSlug)) {
     return {
-      label: '🛡️ Scudo Alleato',
+      label: translate('playerArena.multiTarget.allyShield', undefined, lang),
       className:
         'border-[var(--pr-accent-sky)]/50 bg-[var(--pr-chip-sky-bg)] text-[var(--pr-accent-sky-text)]',
     };
   }
   if (mv.target === 'allFoes') {
     return {
-      label: '🎯 Tutti i nemici',
+      label: translate('playerArena.multiTarget.allFoes', undefined, lang),
       className:
         'border-[var(--pr-accent-crimson)]/50 bg-[var(--pr-accent-crimson)]/15 text-[var(--pr-accent-crimson-text)]',
     };
   }
   if (mv.target === 'area') {
     return {
-      label: '💥 Ad Area',
+      label: translate('playerArena.multiTarget.area', undefined, lang),
       className:
         'border-[var(--pr-accent-gold)]/55 bg-[var(--pr-chip-gold-bg)] text-[var(--pr-accent-gold-text)]',
     };
   }
   if (mv.target === 'ally' || mv.target === 'allies') {
     return {
-      label: '🤝 Alleato',
+      label: translate('playerArena.multiTarget.ally', undefined, lang),
       className:
         'border-[var(--pr-accent-emerald)]/50 bg-[var(--pr-chip-emerald-bg)] text-[var(--pr-accent-emerald-text)]',
     };
@@ -353,6 +397,7 @@ export function getRedirectionBadgesForSlot(
   refId: string,
   pokemon: PokemonInstance,
   redirections: TargetRedirectionEffect[],
+  lang: AppLanguage = getLanguage(),
 ): Array<{ label: string; className: string }> {
   const badges: Array<{ label: string; className: string }> = [];
   const seenKinds = new Set<TargetRedirectionEffect['kind']>();
@@ -361,19 +406,19 @@ export function getRedirectionBadgesForSlot(
     seenKinds.add(r.kind);
     if (r.kind === 'follow_me') {
       badges.push({
-        label: '📣 Sonoqui',
+        label: translate('playerArena.redirection.followMe', undefined, lang),
         className:
           'border-[var(--pr-accent-gold)]/55 bg-[var(--pr-chip-gold-bg)] text-[var(--pr-accent-gold-text)]',
       });
     } else if (r.kind === 'rage_powder') {
       badges.push({
-        label: '🍄 Polverabbia',
+        label: translate('playerArena.redirection.ragePowder', undefined, lang),
         className:
           'border-[var(--pr-accent-emerald)]/55 bg-[var(--pr-chip-emerald-bg)] text-[var(--pr-accent-emerald-text)]',
       });
     } else if (r.kind === 'bodyguard') {
       badges.push({
-        label: '🛡️ Fai da Scudo',
+        label: translate('playerArena.redirection.bodyguard', undefined, lang),
         className:
           'border-[var(--pr-accent-sky)]/55 bg-[var(--pr-chip-sky-bg)] text-[var(--pr-accent-sky-text)]',
       });
@@ -381,21 +426,21 @@ export function getRedirectionBadgesForSlot(
   }
   if (hasAbility(pokemon, 'parafulmine') || hasAbility(pokemon, 'lightning-rod')) {
     badges.push({
-      label: '⚡ Parafulmine',
+      label: translate('playerArena.redirection.lightningRod', undefined, lang),
       className:
         'border-[var(--pr-accent-gold)]/55 bg-[var(--pr-chip-gold-bg)] text-[var(--pr-accent-gold-text)]',
     });
   }
   if (hasAbility(pokemon, 'acquascolo') || hasAbility(pokemon, 'storm-drain')) {
     badges.push({
-      label: '💧 Acquascolo',
+      label: translate('playerArena.redirection.stormDrain', undefined, lang),
       className:
         'border-[var(--pr-accent-teal)]/55 bg-[var(--pr-chip-teal-bg)] text-[var(--pr-accent-teal-text)]',
     });
   }
   if (hasTelepathyAbility(pokemon)) {
     badges.push({
-      label: '🧠 Telepatia',
+      label: translate('playerArena.redirection.telepathy', undefined, lang),
       className:
         'border-[var(--pr-accent-violet)]/55 bg-[var(--pr-chip-violet-bg)] text-[var(--pr-accent-violet-text)]',
     });
@@ -403,7 +448,10 @@ export function getRedirectionBadgesForSlot(
   return badges;
 }
 
-export function getReactionChipMeta(prompt: PendingReactionPrompt): {
+export function getReactionChipMeta(
+  prompt: PendingReactionPrompt,
+  lang: AppLanguage = getLanguage(),
+): {
   text: string;
   className: string;
 } {
@@ -417,34 +465,54 @@ export function getReactionChipMeta(prompt: PendingReactionPrompt): {
   const choice = prompt.reactionChoice ?? prompt.resolvedChoice;
   if (choice === 'dodge') {
     return {
-      text: `💨 ${prompt.defenderName}: Schiva`,
+      text: translate(
+        'playerArena.reactionChip.dodge',
+        { name: prompt.defenderName },
+        lang,
+      ),
       className:
         'border-[var(--pr-accent-sky)]/50 bg-[var(--pr-chip-sky-bg)] text-[var(--pr-accent-sky-text)]',
     };
   }
   if (choice === 'shield' || choice === 'reaction_move') {
     return {
-      text: `🛡️ ${prompt.defenderName}: Scudo`,
+      text: translate(
+        'playerArena.reactionChip.shield',
+        { name: prompt.defenderName },
+        lang,
+      ),
       className:
         'border-[var(--pr-accent-teal)]/50 bg-[var(--pr-chip-teal-bg)] text-[var(--pr-accent-teal-text)]',
     };
   }
   if (choice === 'clash') {
     return {
-      text: `⚔️ ${prompt.defenderName}: Contrasta`,
+      text: translate(
+        'playerArena.reactionChip.clash',
+        { name: prompt.defenderName },
+        lang,
+      ),
       className:
         'border-[var(--pr-accent-violet)]/50 bg-[var(--pr-chip-violet-bg)] text-[var(--pr-accent-violet-text)]',
     };
   }
   if (choice === 'auto_immune') {
     return {
-      text: `✨ ${prompt.defenderName}: Immune`,
+      text: translate(
+        'playerArena.reactionChip.immune',
+        { name: prompt.defenderName },
+        lang,
+      ),
       className:
         'border-[var(--pr-accent-emerald)]/50 bg-[var(--pr-chip-emerald-bg)] text-[var(--pr-accent-emerald-text)]',
     };
   }
   return {
-    text: `💥 ${prompt.defenderName}: Incassa`,
+    text: translate(
+      'playerArena.reactionChip.takeHit',
+      { name: prompt.defenderName },
+      lang,
+    ),
     className:
       'border-[var(--pr-border-strong)] bg-[var(--pr-surface-alt)] text-[var(--pr-text-muted)]',
   };

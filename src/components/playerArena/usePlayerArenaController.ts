@@ -15,7 +15,6 @@ import {
   getAvailableTransformations,
   getDefenderShieldReduction,
   getNextActionNumberForEntry,
-  mapMoveToDynamaxMove,
   resolveArenaTurnBannerState,
   resolveDynamicMoveBonus,
   resolveSpecialDamageFormula,
@@ -24,6 +23,11 @@ import {
 import { getHeldItemWarnings } from '../../engine/heldItems';
 import { hasUsableItemStock } from '../../engine/items';
 import type { MultiKoReplacementSlot } from '../../engine/multiBattle';
+import {
+  getLocalizedDynamaxMoveName,
+  getLocalizedMoveName,
+  useI18n,
+} from '../../i18n';
 import { useGameStore } from '../../store/useGameStore';
 import { useRoomStore } from '../../store/useRoomStore';
 import { buildAccuracyInput } from '../arena/helpers';
@@ -45,11 +49,12 @@ import {
   resolveEffectiveMaxHpForPokemon,
   formatDisplayName,
   resolvePlayerViewOwnerBadge,
-  ARENA_REACTION_LABELS,
-  SWITCH_POKEMON_LABELS,
+  getArenaReactionLabel,
+  getSwitchPokemonLabel,
 } from './helpers';
 
 export function usePlayerArenaController(p: PlayerArenaViewProps) {
+  const { lang, t } = useI18n();
   const [panel, setPanel] = useState<Panel>(null);
   const [teamSide, setTeamSide] = useState<Side>('attacker');
   const [bagTargetRefId, setBagTargetRefId] = useState<string>('');
@@ -308,7 +313,7 @@ export function usePlayerArenaController(p: PlayerArenaViewProps) {
       side: Side;
       ownerName: string;
       move: MoveData;
-      priorityTag?: 'Burla' | 'Aliraffica';
+      priorityTag?: string;
       targetImmune?: boolean;
       immuneReason?: string;
     }> = [];
@@ -371,12 +376,16 @@ export function usePlayerArenaController(p: PlayerArenaViewProps) {
           move: mv,
           priorityTag:
             pr.abilityId === 'burla'
-              ? 'Burla'
+              ? t('playerArena.ability.prankster')
               : pr.abilityId === 'aliraffica'
-                ? 'Aliraffica'
+                ? t('playerArena.ability.galeWings')
                 : undefined,
           targetImmune: pr.targetImmune,
-          immuneReason: pr.targetImmune ? pr.reasonIt : undefined,
+          immuneReason: pr.targetImmune
+            ? lang === 'en'
+              ? t('playerArena.pranksterDarkImmune')
+              : (pr.reasonIt ?? t('playerArena.pranksterDarkImmune'))
+            : undefined,
         });
       }
     };
@@ -407,6 +416,8 @@ export function usePlayerArenaController(p: PlayerArenaViewProps) {
     p.data.speciesMap,
     allSpecies,
     rawCanReact,
+    lang,
+    t,
   ]);
 
   const localDefenseMode = useGameStore((s) => s.defenseMode);
@@ -439,7 +450,9 @@ export function usePlayerArenaController(p: PlayerArenaViewProps) {
       pills.push({
         kind: 'formula',
         text: hidesTargetHp
-          ? `${p.selectedMove.nameIt}: formula speciale sui PS del bersaglio`
+          ? t('playerArena.formula.hiddenTargetHp', {
+              move: getLocalizedMoveName(p.selectedMove, lang),
+            })
           : special.labelIt,
       });
     }
@@ -490,6 +503,8 @@ export function usePlayerArenaController(p: PlayerArenaViewProps) {
     p.arena.defenderModifiers,
     p.activeWeather,
     p.data.itemsMap,
+    lang,
+    t,
   ]);
 
   const effectiveAttackerActionNumber = useMemo(() => {
@@ -629,8 +644,12 @@ export function usePlayerArenaController(p: PlayerArenaViewProps) {
     null;
   const currentSelectedMoveLabel = p.selectedMove
     ? isAttackerDynamax
-      ? mapMoveToDynamaxMove(p.selectedMove, isAttackerGigamax).dynamaxNameIt
-      : p.selectedMove.nameIt
+      ? getLocalizedDynamaxMoveName(
+          p.selectedMove.type,
+          p.selectedMove.category,
+          lang,
+        )
+      : getLocalizedMoveName(p.selectedMove, lang)
     : '';
   if (accuracyResultKey && rolledMoveMeta.resultKey !== accuracyResultKey) {
     setRolledMoveMeta({
@@ -650,13 +669,33 @@ export function usePlayerArenaController(p: PlayerArenaViewProps) {
           ? rolledMoveMeta.moveLabel
           : currentSelectedMoveLabel);
       const base = moveLabel
-        ? `${p.attacker.nickname} usa ${moveLabel}!`
-        : `${p.attacker.nickname} attacca!`;
-      if (!hit) return `${base} Mancato!`;
-      const crit = p.accuracyResult.isCriticalHit ? ' Colpo critico!' : '';
-      const succ = `${p.accuracyResult.netSuccesses} ${p.accuracyResult.netSuccesses === 1 ? 'successo' : 'successi'}`;
+        ? t('playerArena.message.usesMove', {
+            pokemon: p.attacker.nickname,
+            move: moveLabel,
+          })
+        : t('playerArena.message.attacks', {
+            pokemon: p.attacker.nickname,
+          });
+      if (!hit) return t('playerArena.message.missed', { base });
+      const crit = p.accuracyResult.isCriticalHit
+        ? t('playerArena.message.criticalHit')
+        : '';
+      const succ =
+        p.accuracyResult.netSuccesses === 1
+          ? t('playerArena.message.successOne', {
+              count: p.accuracyResult.netSuccesses,
+            })
+          : t('playerArena.message.successMany', {
+              count: p.accuracyResult.netSuccesses,
+            });
       const dmg = p.damageResult
-        ? ` — ${p.damageResult.finalDamage} danni${p.damageApplied ? ' inflitti' : ''}`
+        ? p.damageApplied
+          ? t('playerArena.message.damageDealt', {
+              damage: p.damageResult.finalDamage,
+            })
+          : t('playerArena.message.damagePending', {
+              damage: p.damageResult.finalDamage,
+            })
         : '';
       const react = p.reactionResult
         ? ` ${p.reactionResult.summaryText}`
@@ -665,7 +704,7 @@ export function usePlayerArenaController(p: PlayerArenaViewProps) {
     }
     const last: CombatLogEntry | undefined = p.arena.combatLog[0];
     if (last) return last.text;
-    return 'Scegli una mossa con LOTTA per iniziare lo scontro!';
+    return t('playerArena.message.pickMovePrompt');
   })();
 
   const pain =
@@ -685,8 +724,8 @@ export function usePlayerArenaController(p: PlayerArenaViewProps) {
   const masterReq = p.pendingMasterRequest ?? null;
   const masterReqLabel = masterReq
     ? masterReq.kind === 'arena_reaction'
-      ? ARENA_REACTION_LABELS[masterReq.reaction]
-      : SWITCH_POKEMON_LABELS[masterReq.action]
+      ? getArenaReactionLabel(masterReq.reaction, lang)
+      : getSwitchPokemonLabel(masterReq.action, lang)
     : '';
 
   const turnTracker = p.arena.turnTracker;
@@ -707,12 +746,12 @@ export function usePlayerArenaController(p: PlayerArenaViewProps) {
   }, [p.groups, p.attackerRefId, p.attacker, p.defenderRefId, p.defender]);
 
   const attackerOwnerBadge = useMemo(
-    () => resolvePlayerViewOwnerBadge(p.attackerRefId, p.groups),
-    [p.attackerRefId, p.groups],
+    () => resolvePlayerViewOwnerBadge(p.attackerRefId, p.groups, lang),
+    [p.attackerRefId, p.groups, lang],
   );
   const defenderOwnerBadge = useMemo(
-    () => resolvePlayerViewOwnerBadge(p.defenderRefId, p.groups),
-    [p.defenderRefId, p.groups],
+    () => resolvePlayerViewOwnerBadge(p.defenderRefId, p.groups, lang),
+    [p.defenderRefId, p.groups, lang],
   );
   const attackerShortName = p.attacker
     ? formatDisplayName(p.attacker.nickname)
@@ -721,11 +760,17 @@ export function usePlayerArenaController(p: PlayerArenaViewProps) {
     ? formatDisplayName(p.defender.nickname)
     : null;
   const attackerSlotLabel = attackerShortName
-    ? `In azione: ${attackerShortName} (${attackerOwnerBadge.label})`
-    : 'In azione: nessuno';
+    ? t('playerArena.slot.attacker', {
+        name: attackerShortName,
+        owner: attackerOwnerBadge.label,
+      })
+    : t('playerArena.slot.attackerNone');
   const defenderSlotLabel = defenderShortName
-    ? `Bersaglio: ${defenderShortName} (${defenderOwnerBadge.label})`
-    : 'Bersaglio: nessuno';
+    ? t('playerArena.slot.defender', {
+        name: defenderShortName,
+        owner: defenderOwnerBadge.label,
+      })
+    : t('playerArena.slot.defenderNone');
 
   const hpByRefId = useMemo(() => {
     const map: Record<string, number> = {};
@@ -798,8 +843,8 @@ export function usePlayerArenaController(p: PlayerArenaViewProps) {
           p.battlefield.defenderMustRecharge)),
   );
   const activeTurnBlockingLabel = [
-    activeTurnIsFlinched ? 'Tentennato' : null,
-    activeTurnIsRecharging ? 'In Ricarica' : null,
+    activeTurnIsFlinched ? t('playerArena.blocking.flinched') : null,
+    activeTurnIsRecharging ? t('playerArena.blocking.recharging') : null,
   ]
     .filter(Boolean)
     .join(' / ');
@@ -860,7 +905,7 @@ export function usePlayerArenaController(p: PlayerArenaViewProps) {
     );
     const results: Array<{
       move: MoveData;
-      priorityTag?: 'Burla' | 'Aliraffica';
+      priorityTag?: string;
       targetImmune?: boolean;
       immuneReason?: string;
     }> = [];
@@ -882,12 +927,16 @@ export function usePlayerArenaController(p: PlayerArenaViewProps) {
         move: m,
         priorityTag:
           pr.abilityId === 'burla'
-            ? 'Burla'
+            ? t('playerArena.ability.prankster')
             : pr.abilityId === 'aliraffica'
-              ? 'Aliraffica'
+              ? t('playerArena.ability.galeWings')
               : undefined,
         targetImmune: pr.targetImmune,
-        immuneReason: pr.targetImmune ? pr.reasonIt : undefined,
+        immuneReason: pr.targetImmune
+          ? lang === 'en'
+            ? t('playerArena.pranksterDarkImmune')
+            : (pr.reasonIt ?? t('playerArena.pranksterDarkImmune'))
+          : undefined,
       });
     }
     return results;
@@ -905,6 +954,8 @@ export function usePlayerArenaController(p: PlayerArenaViewProps) {
     p.data.movesMap,
     p.data.speciesMap,
     allSpecies,
+    lang,
+    t,
   ]);
 
   // Blocco 2.4-D: Derivazioni Lotte Multiple 2v2 & Orde
@@ -964,16 +1015,16 @@ export function usePlayerArenaController(p: PlayerArenaViewProps) {
           g.items.some((it) => it.refId === refId),
         );
         if (group) {
-          return resolvePlayerViewOwnerBadge(refId, p.groups).label;
+          return resolvePlayerViewOwnerBadge(refId, p.groups, lang).label;
         }
-        if (refId.startsWith('wild:')) return 'Selvatico';
+        if (refId.startsWith('wild:')) return t('playerArena.owner.wild');
       }
       const normOwner = ownerId?.trim();
       if (!normOwner) return null;
-      if (normOwner === 'wild') return 'Selvatico';
-      if (normOwner === 'npc') return 'Master';
+      if (normOwner === 'wild') return t('playerArena.owner.wild');
+      if (normOwner === 'npc') return t('playerArena.owner.master');
       if (p.roomPlayerId && normOwner === p.roomPlayerId) {
-        return p.trainer.name?.trim() || 'Tu';
+        return p.trainer.name?.trim() || t('playerArena.owner.you');
       }
       const matchingSlot = (p.combatantSlots ?? []).find(
         (s) => s.ownerId === normOwner,
@@ -983,13 +1034,13 @@ export function usePlayerArenaController(p: PlayerArenaViewProps) {
           g.items.some((it) => it.refId === matchingSlot.refId),
         );
         if (group) {
-          return resolvePlayerViewOwnerBadge(matchingSlot.refId, p.groups)
+          return resolvePlayerViewOwnerBadge(matchingSlot.refId, p.groups, lang)
             .label;
         }
       }
       return null;
     },
-    [p.groups, p.roomPlayerId, p.trainer.name, p.combatantSlots],
+    [p.groups, p.roomPlayerId, p.trainer.name, p.combatantSlots, lang, t],
   );
 
   const allBatchReactions = useMemo<PendingReactionPrompt[]>(() => {
@@ -1252,7 +1303,7 @@ export function usePlayerArenaController(p: PlayerArenaViewProps) {
     prompt: PendingReactionPrompt,
   ): Array<{
     move: MoveData;
-    priorityTag?: 'Burla' | 'Aliraffica';
+    priorityTag?: string;
     targetImmune?: boolean;
     immuneReason?: string;
   }> => {
@@ -1295,7 +1346,7 @@ export function usePlayerArenaController(p: PlayerArenaViewProps) {
     );
     const results: Array<{
       move: MoveData;
-      priorityTag?: 'Burla' | 'Aliraffica';
+      priorityTag?: string;
       targetImmune?: boolean;
       immuneReason?: string;
     }> = [];
@@ -1315,12 +1366,16 @@ export function usePlayerArenaController(p: PlayerArenaViewProps) {
         move: m,
         priorityTag:
           pr.abilityId === 'burla'
-            ? 'Burla'
+            ? t('playerArena.ability.prankster')
             : pr.abilityId === 'aliraffica'
-              ? 'Aliraffica'
+              ? t('playerArena.ability.galeWings')
               : undefined,
         targetImmune: pr.targetImmune,
-        immuneReason: pr.targetImmune ? pr.reasonIt : undefined,
+        immuneReason: pr.targetImmune
+          ? lang === 'en'
+            ? t('playerArena.pranksterDarkImmune')
+            : (pr.reasonIt ?? t('playerArena.pranksterDarkImmune'))
+          : undefined,
       });
     }
     return results;

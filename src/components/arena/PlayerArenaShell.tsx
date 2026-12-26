@@ -24,6 +24,11 @@ import type {
   StatModifiers,
 } from '../../types';
 import { applyItemToPokemon } from '../../engine/items';
+import {
+  getLocalizedItemName,
+  getLocalizedMoveName,
+  useI18n,
+} from '../../i18n';
 import { applyTrainerItemToPokemon } from '../../store/useGameStore';
 import {
   PlayerArenaView,
@@ -51,6 +56,7 @@ export function PlayerArenaShell({
   onCompleteMasterRequest,
   onDismissMasterRequest,
 }: ArenaTabProps) {
+  const { lang, t } = useI18n();
   const derived = useArenaDerivedState(data);
   const {
     team,
@@ -347,7 +353,11 @@ export function PlayerArenaShell({
           pendingArenaRequest.reaction === 'reaction')
       ) {
         onCompleteMasterRequest?.(
-          `Mossa usata: ${selectedMove?.nameIt ?? 'Attacco'}`,
+          t('playerArena.shell.moveUsed', {
+            move: selectedMove
+              ? getLocalizedMoveName(selectedMove, lang)
+              : t('playerArena.shell.attackFallback'),
+          }),
         );
       }
     },
@@ -471,11 +481,19 @@ export function PlayerArenaShell({
           else applyArenaMoveStatChange('defender', k, delta);
         }
       }
+      const localizedMoveName = getLocalizedMoveName(selectedMove, lang);
+      const detailsText = `${res.perHitLogs.join(' | ')}${
+        extraNotes.length > 0 ? ` • ${extraNotes.join(' • ')}` : ''
+      }`;
       logCombatEvent(
         'attack',
-        `Multi-Colpo ${selectedMove.nameIt} (×${res.hitsAttempted}): ${res.hitsLanded} colpi a segno, ${res.totalDamage} danni totali. ${res.perHitLogs.join(' | ')}${
-          extraNotes.length > 0 ? ` • ${extraNotes.join(' • ')}` : ''
-        }`,
+        t('playerArena.shell.multiHitLog', {
+          move: localizedMoveName,
+          attempted: res.hitsAttempted,
+          landed: res.hitsLanded,
+          damage: res.totalDamage,
+          details: detailsText,
+        }),
       );
       if (
         pendingArenaRequest?.kind === 'arena_reaction' &&
@@ -483,7 +501,11 @@ export function PlayerArenaShell({
           pendingArenaRequest.reaction === 'reaction')
       ) {
         onCompleteMasterRequest?.(
-          `Multi-Colpo ${selectedMove.nameIt} ×${res.hitsAttempted} (${res.totalDamage} danni)`,
+          t('playerArena.shell.multiHitSummary', {
+            move: localizedMoveName,
+            attempted: res.hitsAttempted,
+            damage: res.totalDamage,
+          }),
         );
       }
     },
@@ -532,7 +554,9 @@ export function PlayerArenaShell({
       if (masterBattleOptions.allowFreeTransformations) {
         logCombatEvent(
           'info',
-          `${attacker?.nickname ?? 'Pokémon'} mantiene la Megaevoluzione (Trasformazioni libere).`,
+          t('playerArena.shell.megaMaintainFree', {
+            pokemon: attacker?.nickname ?? 'Pokémon',
+          }),
         );
         return;
       }
@@ -607,7 +631,9 @@ export function PlayerArenaShell({
       });
       logCombatEvent(
         'info',
-        `${attacker?.nickname ?? 'Pokémon'} termina la trasformazione.`,
+        t('playerArena.shell.transformEnded', {
+          pokemon: attacker?.nickname ?? 'Pokémon',
+        }),
       );
     },
     onActivateDynamax: (isGigamax: boolean) => {
@@ -685,7 +711,10 @@ export function PlayerArenaShell({
         });
         return {
           kind: 'info',
-          message: `Uso ${item.nameIt} su ${entry.pokemon.nickname} in corso...`,
+          message: t('playerArena.shell.usingBagItem', {
+            item: getLocalizedItemName(item, lang),
+            pokemon: entry.pokemon.nickname,
+          }),
         };
       }
       const res = applyTrainerItemToPokemon({
@@ -721,10 +750,10 @@ export function PlayerArenaShell({
       if (pendingArenaRequest?.kind === 'arena_reaction') {
         onCompleteMasterRequest?.(
           reaction
-            ? `${defender?.nickname ?? 'Difensore'}: ${reaction.summaryText}`
+            ? `${defender?.nickname ?? t('playerArena.shell.defenderFallback')}: ${reaction.summaryText}`
             : kind === 'evasion'
-              ? 'Schivata eseguita'
-              : 'Contrasto eseguito',
+              ? t('playerArena.shell.dodgeDone')
+              : t('playerArena.shell.clashDone'),
         );
       }
     }) as PlayerArenaViewProps['onReaction'],
@@ -753,20 +782,35 @@ export function PlayerArenaShell({
         defEffectiveTypes,
       );
       const reactionLabel = rm.reaction
-        ? `Reazione ${rm.reaction}`
+        ? t('playerArena.shell.reactionPriority', { priority: rm.reaction })
         : rm.lateReaction
-          ? `Reazione Tardiva ${rm.lateReaction}`
+          ? t('playerArena.shell.lateReactionPriority', {
+              priority: rm.lateReaction,
+            })
           : prCheck.abilityId === 'burla'
-            ? 'Reazione 1 [Burla]'
+            ? t('playerArena.shell.reactionAbilityPriority', {
+                ability: t('playerArena.ability.prankster'),
+              })
             : prCheck.abilityId === 'aliraffica'
-              ? 'Reazione 1 [Aliraffica]'
-              : 'Reazione';
+              ? t('playerArena.shell.reactionAbilityPriority', {
+                  ability: t('playerArena.ability.galeWings'),
+                })
+              : t('playerArena.shell.reactionGeneric');
       const immuneNote = prCheck.targetImmune
-        ? ' — ⚠️ Bersaglio Buio immune'
+        ? t('playerArena.shell.darkImmuneNote')
         : '';
-      const text = `${attacker.nickname} usa Reazione ${rm.nameIt} (${reactionLabel})${
-        rm.isShield ? ` — Scudo −${rm.shieldReduction ?? 3} danni attivo!` : ''
-      }${immuneNote}.`;
+      const shieldNote = rm.isShield
+        ? t('playerArena.shell.shieldActiveNote', {
+            reduction: rm.shieldReduction ?? 3,
+          })
+        : '';
+      const text = t('playerArena.shell.reactionMoveLog', {
+        pokemon: attacker.nickname,
+        move: getLocalizedMoveName(rm, lang),
+        label: reactionLabel,
+        shield: shieldNote,
+        immune: immuneNote,
+      });
       logCombatEvent('reaction', text);
       incrementCombatantActions(attackerRefId, 'attacker', 1);
       if (pendingArenaRequest?.kind === 'arena_reaction') {
@@ -795,7 +839,7 @@ export function PlayerArenaShell({
       handleSpendWillForPain();
       if (pendingArenaRequest?.kind === 'arena_reaction') {
         onCompleteMasterRequest?.(
-          `Resisti al Dolore (1 PV)${attacker ? ` — ${attacker.nickname}` : ''}`,
+          `${t('playerArena.shell.spendWillOutcome')}${attacker ? ` — ${attacker.nickname}` : ''}`,
         );
       }
     },
@@ -809,13 +853,23 @@ export function PlayerArenaShell({
       );
       logCombatEvent(
         'info',
-        `Iniziativa ${pk.nickname}: ${res.base} + d6(${res.die}) = ${res.total}`,
+        t('playerArena.shell.initiativeLog', {
+          pokemon: pk.nickname,
+          base: res.base,
+          die: res.die,
+          total: res.total,
+        }),
       );
       if (
         pendingArenaRequest?.kind === 'arena_reaction' &&
         pendingArenaRequest.reaction === 'arena_action'
       ) {
-        onCompleteMasterRequest?.(`Iniziativa ${pk.nickname}: ${res.total}`);
+        onCompleteMasterRequest?.(
+          t('playerArena.shell.initiativeOutcome', {
+            pokemon: pk.nickname,
+            total: res.total,
+          }),
+        );
       }
     }) as PlayerArenaViewProps['onRollInitiative'],
     onSelectCombatant: ((side, id) => {
@@ -826,8 +880,8 @@ export function PlayerArenaShell({
           .find((it) => it.refId === id)?.pokemon;
         const verb =
           pendingArenaRequest.action === 'deploy'
-            ? 'Schierato'
-            : 'Cambio Pokémon →';
+            ? t('playerArena.shell.deployedVerb')
+            : t('playerArena.shell.switchedVerb');
         onCompleteMasterRequest?.(`${verb} ${chosen?.nickname ?? 'Pokémon'}`);
       }
     }) as PlayerArenaViewProps['onSelectCombatant'],
@@ -838,7 +892,7 @@ export function PlayerArenaShell({
       if (isLive) void swapRoomCombatants();
       else swapArenaCombatants();
       if (pendingArenaRequest?.kind === 'switch_pokemon') {
-        onCompleteMasterRequest?.('Scambio Attaccante ↔ Difensore');
+        onCompleteMasterRequest?.(t('playerArena.shell.swappedOutcome'));
       }
     },
     onSelectBall: ((b) =>
@@ -881,7 +935,7 @@ export function PlayerArenaShell({
       resolveActivePendingReaction({
         status: 'resolved',
         choice: 'take_hit',
-        summary: 'Incassa il colpo',
+        summary: t('playerArena.shell.takeHitSummary'),
       }),
     onChangeHitChecklist: ((patch) =>
       setHitChecklist((prev) => ({
@@ -936,9 +990,15 @@ export function PlayerArenaShell({
           outOfRange: null,
         }));
       }
+      const pendingMove = data.movesMap[pendingTwoTurn.moveId];
       logCombatEvent(
         'info',
-        `${attacker.nickname} annulla la carica di ${pendingTwoTurn.moveNameIt}.`,
+        t('playerArena.shell.cancelTwoTurnLog', {
+          pokemon: attacker.nickname,
+          move: pendingMove
+            ? getLocalizedMoveName(pendingMove, lang)
+            : pendingTwoTurn.moveNameIt,
+        }),
       );
     },
     onAttemptWildEscape: () => handleAttemptWildEscape(false),
@@ -946,8 +1006,7 @@ export function PlayerArenaShell({
       void handleCompleteBattleWithRewards({
         grantRewards: false,
         cleanArena: true,
-        logMessage:
-          '🏃 Fuga riuscita: Arena pulita e Turn Tracker chiuso.',
+        logMessage: t('playerArena.shell.escapeCleanLog'),
       });
     },
     onRollDisobedienceCheck: handleRollCombatDisobedience,
@@ -966,7 +1025,11 @@ export function PlayerArenaShell({
           grantVictory: summary.grantVictory,
           participantPokemonIds: summary.participantPokemonIds,
           cleanArena: true,
-          logMessage: `🏆 Vittoria! ${reasonLabel} (+₽${summary.suggestedMoney}, +${summary.suggestedTrainingPoints} PA).`,
+          logMessage: t('playerArena.shell.victoryLog', {
+            reason: reasonLabel,
+            money: summary.suggestedMoney,
+            tp: summary.suggestedTrainingPoints,
+          }),
         },
         key,
       );

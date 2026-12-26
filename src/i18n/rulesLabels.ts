@@ -280,6 +280,58 @@ export const STAT_MODIFIER_LABELS: Record<keyof StatModifiers, BilingualLabel> =
     accuracy: { it: 'Precisione', en: 'Accuracy' },
   };
 
+export const STATUS_SHORT_LABELS: Record<StatusAilmentId, BilingualLabel> = {
+  burn1: { it: 'BRU', en: 'BRN' },
+  burn2: { it: 'BRU 2', en: 'BRN 2' },
+  burn3: { it: 'BRU 3', en: 'BRN 3' },
+  paralysis: { it: 'PAR', en: 'PAR' },
+  poison: { it: 'VEL', en: 'PSN' },
+  badlyPoisoned: { it: 'TOS', en: 'TOX' },
+  sleep: { it: 'SON', en: 'SLP' },
+  confusion: { it: 'CON', en: 'CNF' },
+  frozen: { it: 'GEL', en: 'FRZ' },
+  infatuation: { it: 'INF', en: 'INF' },
+  disabled: { it: 'INI', en: 'DIS' },
+};
+
+export const STAT_MODIFIER_SHORT_LABELS: Record<
+  keyof StatModifiers,
+  BilingualLabel
+> = {
+  strength: { it: 'For', en: 'Str' },
+  special: { it: 'Spe', en: 'Spe' },
+  dexterity: { it: 'Des', en: 'Dex' },
+  defense: { it: 'Dif', en: 'Def' },
+  spDefense: { it: 'D.Sp', en: 'Sp.D' },
+  accuracy: { it: 'Prec', en: 'Acc' },
+};
+
+export const DYNAMAX_BARRIER_LABEL: BilingualLabel = {
+  it: 'Dynabarriera',
+  en: 'Max Guard',
+};
+
+export const DYNAMAX_MOVE_LABELS: Record<PokemonType, BilingualLabel> = {
+  Normal: { it: 'Dynattacco', en: 'Max Strike' },
+  Fire: { it: 'Dynafiammata', en: 'Max Flare' },
+  Water: { it: 'Dynaflusso', en: 'Max Geyser' },
+  Grass: { it: 'Dynaflora', en: 'Max Overgrowth' },
+  Electric: { it: 'Dynasaetta', en: 'Max Lightning' },
+  Ice: { it: 'Dynagelo', en: 'Max Hailstorm' },
+  Fight: { it: 'Dynapugno', en: 'Max Knuckle' },
+  Poison: { it: 'Dynacorrosione', en: 'Max Ooze' },
+  Ground: { it: 'Dynasisma', en: 'Max Quake' },
+  Flying: { it: 'Dynajet', en: 'Max Airstream' },
+  Psychic: { it: 'Dynapsiche', en: 'Max Mindstorm' },
+  Bug: { it: 'Dynainsetto', en: 'Max Flutterby' },
+  Rock: { it: 'Dynamacigno', en: 'Max Rockfall' },
+  Ghost: { it: 'Dynavuoto', en: 'Max Phantasm' },
+  Dragon: { it: 'Dynadragone', en: 'Max Wyrmwind' },
+  Dark: { it: 'Dynatenebre', en: 'Max Darkness' },
+  Steel: { it: 'Dynametallo', en: 'Max Steelspike' },
+  Fairy: { it: 'Dynafata', en: 'Max Starfall' },
+};
+
 export const TRADE_EVOLUTION_ITEM_LABELS: Record<string, BilingualLabel> = {
   metalcoperta: { it: 'Metalcoperta', en: 'Metal Coat' },
   'roccia-di-re': { it: 'Roccia di Re', en: "King's Rock" },
@@ -459,4 +511,38 @@ export function getLocalizedTradeEvolutionItemLabel(
   lang: AppLanguage = getLanguage(),
 ): string {
   return resolveLabel(TRADE_EVOLUTION_ITEM_LABELS, itemId, lang);
+}
+
+export function getLocalizedStatusShortLabel(
+  statusId: StatusAilmentId | string,
+  lang: AppLanguage = getLanguage(),
+): string {
+  return resolveLabel(STATUS_SHORT_LABELS, statusId, lang);
+}
+
+export function getLocalizedStatModifierShortLabel(
+  stat: keyof StatModifiers | string,
+  lang: AppLanguage = getLanguage(),
+): string {
+  return resolveLabel(STAT_MODIFIER_SHORT_LABELS, stat, lang);
+}
+
+export function getLocalizedDynamaxMoveName(
+  moveType: PokemonType | string,
+  category: MoveCategory | string,
+  lang: AppLanguage = getLanguage(),
+): string {
+  if (category === 'Support') {
+    return DYNAMAX_BARRIER_LABEL[lang] ?? DYNAMAX_BARRIER_LABEL.it;
+  }
+  const entry = Object.prototype.hasOwnProperty.call(
+    DYNAMAX_MOVE_LABELS,
+    moveType,
+  )
+    ? DYNAMAX_MOVE_LABELS[moveType as PokemonType]
+    : undefined;
+  if (!entry) {
+    return lang === 'en' ? `Max ${moveType}` : `Dyna-${moveType}`;
+  }
+  return entry[lang] ?? entry.it;
 }
