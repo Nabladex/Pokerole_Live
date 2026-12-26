@@ -73,10 +73,12 @@ import {
   executeRoomMapActionTransaction,
   joinLiveRoom,
   migrateLegacyRoomPlayersToSubcollection,
+  RoomImageBudgetLimitError,
   submitRoomIntent,
   subscribeToRoomIntents,
   subscribeToRoomPlayers,
   syncPlayerEntry,
+  updateOwnPlayerEntryTransaction,
   validateAndApplyRoomIntent,
   type RoomIntentDocument,
 } from './roomService';
@@ -1160,5 +1162,334 @@ describe('Player subcollection isolation & mediated room intents', () => {
     expect(firestoreRulesText).toContain('match /players/{playerId}');
     expect(firestoreRulesText).toContain('match /intents/{intentId}');
     expect(firestoreRulesText).toContain('allow read, write: if false;');
+  });
+
+  it('updateOwnPlayerEntryTransaction uses tx.update when subcollection doc exists and does not call tx.set', async () => {
+    const room = makeRoom();
+    const txUpdate = vi.fn();
+    const txSet = vi.fn();
+    firestoreMocks.runTransaction.mockImplementationOnce(async (_db, cb) =>
+      cb({
+        get: async (ref: { path: string }) => {
+          if (ref.path === 'rooms/SUBC-1001') {
+            return { exists: () => true, data: () => structuredClone(room) };
+          }
+          if (ref.path === 'rooms/SUBC-1001/players/player-1') {
+            return {
+              exists: () => true,
+              data: () => structuredClone(room.players['player-1']),
+            };
+          }
+          return { exists: () => false, data: () => undefined };
+        },
+        update: txUpdate,
+        set: txSet,
+      }),
+    );
+
+    const updatedPlayer: RoomPlayerEntry = {
+      ...room.players['player-1'],
+      money: 650,
+      updatedAt: 2500,
+      lastPatchId: 'p1-patch-update',
+    };
+
+    const result = await updateOwnPlayerEntryTransaction(
+      'SUBC-1001',
+      'player-1',
+      () => ({
+        nextPlayer: updatedPlayer,
+        result: { updated: true },
+      }),
+    );
+
+    expect(result).toEqual({ updated: true });
+    expect(txSet).not.toHaveBeenCalled();
+    expect(txUpdate).toHaveBeenCalledTimes(1);
+    expect(txUpdate).toHaveBeenCalledWith(
+      { type: 'document', path: 'rooms/SUBC-1001/players/player-1' },
+      buildPlayerSyncSubcollectionFields(updatedPlayer),
+    );
+  });
+
+  it('updateOwnPlayerEntryTransaction falls back to tx.set with normalized entry when subcollection doc is missing on a legacy room', async () => {
+    const room = makeRoom();
+    const txUpdate = vi.fn();
+    const txSet = vi.fn();
+    firestoreMocks.runTransaction.mockImplementationOnce(async (_db, cb) =>
+      cb({
+        get: async (ref: { path: string }) => {
+          if (ref.path === 'rooms/SUBC-1001') {
+            return { exists: () => true, data: () => structuredClone(room) };
+          }
+          return { exists: () => false, data: () => undefined };
+        },
+        update: txUpdate,
+        set: txSet,
+      }),
+    );
+
+    const result = await updateOwnPlayerEntryTransaction(
+      'SUBC-1001',
+      'player-1',
+      (player) => ({
+        nextPlayer: {
+          ...player,
+          money: 777,
+          updatedAt: 2600,
+          lastPatchId: 'p1-legacy-set',
+          trainerSheet: undefined,
+        },
+        result: 'migrated',
+      }),
+    );
+
+    expect(result).toBe('migrated');
+    expect(txUpdate).not.toHaveBeenCalled();
+    expect(txSet).toHaveBeenCalledTimes(1);
+    const [writtenRef, writtenData] = txSet.mock.calls[0] as [
+      { path: string },
+      Record<string, unknown>,
+    ];
+    expect(writtenRef.path).toBe('rooms/SUBC-1001/players/player-1');
+    expect(writtenData.playerId).toBe('player-1');
+    expect(writtenData.authUid).toBe('uid-player-1');
+    expect(writtenData.role).toBe('player');
+    expect(writtenData.money).toBe(777);
+    expect(Object.values(writtenData)).not.toContain(undefined);
+  });
+
+  it('updateOwnPlayerEntryTransaction rejects image budget increases past MAX_ROOM_IMAGES_BYTES and allows non-increasing updates in already-over-budget rooms', async () => {
+    const oversizedAvatar = `data:image/png;base64,${'A'.repeat(600_000)}`;
+
+    // 1. Growing past MAX_ROOM_IMAGES_BYTES throws RoomImageBudgetLimitError with zero writes
+    const cleanRoom = makeRoom();
+    const txUpdateReject = vi.fn();
+    const txSetReject = vi.fn();
+    firestoreMocks.runTransaction.mockImplementationOnce(async (_db, cb) =>
+      cb({
+        get: async (ref: { path: string }) => {
+          if (ref.path === 'rooms/SUBC-1001') {
+            return { exists: () => true, data: () => structuredClone(cleanRoom) };
+          }
+          if (ref.path === 'rooms/SUBC-1001/players/player-1') {
+            return {
+              exists: () => true,
+              data: () => structuredClone(cleanRoom.players['player-1']),
+            };
+          }
+          return { exists: () => false, data: () => undefined };
+        },
+        update: txUpdateReject,
+        set: txSetReject,
+      }),
+    );
+
+    await expect(
+      updateOwnPlayerEntryTransaction('SUBC-1001', 'player-1', (player) => ({
+        nextPlayer: {
+          ...player,
+          trainerSheet: { avatarUrl: oversizedAvatar },
+          updatedAt: 2700,
+          lastPatchId: 'p1-img-overflow',
+        },
+        result: true,
+      })),
+    ).rejects.toThrow(RoomImageBudgetLimitError);
+    expect(txUpdateReject).not.toHaveBeenCalled();
+    expect(txSetReject).not.toHaveBeenCalled();
+
+    // 2. Room already over budget allows non-increasing update (e.g., changing money)
+    const overBudgetRoom = makeRoom();
+    overBudgetRoom.players['player-1'] = {
+      ...overBudgetRoom.players['player-1'],
+      trainerSheet: { avatarUrl: oversizedAvatar },
+    };
+    const txUpdateAllow = vi.fn();
+    const txSetAllow = vi.fn();
+    firestoreMocks.runTransaction.mockImplementationOnce(async (_db, cb) =>
+      cb({
+        get: async (ref: { path: string }) => {
+          if (ref.path === 'rooms/SUBC-1001') {
+            return {
+              exists: () => true,
+              data: () => structuredClone(overBudgetRoom),
+            };
+          }
+          if (ref.path === 'rooms/SUBC-1001/players/player-1') {
+            return {
+              exists: () => true,
+              data: () => structuredClone(overBudgetRoom.players['player-1']),
+            };
+          }
+          return { exists: () => false, data: () => undefined };
+        },
+        update: txUpdateAllow,
+        set: txSetAllow,
+      }),
+    );
+
+    const allowedResult = await updateOwnPlayerEntryTransaction(
+      'SUBC-1001',
+      'player-1',
+      (player) => ({
+        nextPlayer: {
+          ...player,
+          money: 900,
+          updatedAt: 2800,
+          lastPatchId: 'p1-non-increasing',
+        },
+        result: 'ok',
+      }),
+    );
+
+    expect(allowedResult).toBe('ok');
+    expect(txUpdateAllow).toHaveBeenCalledTimes(1);
+    expect(txSetAllow).not.toHaveBeenCalled();
+  });
+
+  it('updateOwnPlayerEntryTransaction returns mutator result without Firestore writes on no-op', async () => {
+    const room = makeRoom();
+    const txUpdate = vi.fn();
+    const txSet = vi.fn();
+    firestoreMocks.runTransaction.mockImplementationOnce(async (_db, cb) =>
+      cb({
+        get: async (ref: { path: string }) => {
+          if (ref.path === 'rooms/SUBC-1001') {
+            return { exists: () => true, data: () => structuredClone(room) };
+          }
+          if (ref.path === 'rooms/SUBC-1001/players/player-1') {
+            return {
+              exists: () => true,
+              data: () => structuredClone(room.players['player-1']),
+            };
+          }
+          return { exists: () => false, data: () => undefined };
+        },
+        update: txUpdate,
+        set: txSet,
+      }),
+    );
+
+    const res = await updateOwnPlayerEntryTransaction(
+      'SUBC-1001',
+      'player-1',
+      () => ({
+        nextPlayer: null,
+        result: { skipped: true },
+      }),
+    );
+
+    expect(res).toEqual({ skipped: true });
+    expect(txUpdate).not.toHaveBeenCalled();
+    expect(txSet).not.toHaveBeenCalled();
+  });
+
+  it('subscribeToRoomIntents normalizes array payloads, coerces non-finite createdAt to 0, sorts deterministically, and forwards errors', () => {
+    const received: RoomIntentDocument[][] = [];
+    const onError = vi.fn();
+    let capturedOnError: ((err: unknown) => void) | undefined;
+
+    firestoreMocks.onSnapshot.mockImplementationOnce(
+      (
+        _target: unknown,
+        onNext: (snap: { docs: Array<{ id: string; data: () => unknown }> }) => void,
+        errCb: (err: unknown) => void,
+      ) => {
+        capturedOnError = errCb;
+        onNext({
+          docs: [
+            {
+              id: 'intent-z',
+              data: () => ({
+                status: 'pending',
+                kind: 'map_ping',
+                playerId: 'player-1',
+                authUid: 'uid-player-1',
+                payload: ['not', 'a', 'record'],
+                createdAt: Number.NaN,
+              }),
+            },
+            {
+              id: 'intent-b',
+              data: () => ({
+                status: 'pending',
+                kind: 'map_ping',
+                playerId: 'player-1',
+                authUid: 'uid-player-1',
+                payload: { ok: true },
+                createdAt: 100,
+              }),
+            },
+            {
+              id: 'intent-a',
+              data: () => ({
+                status: 'pending',
+                kind: 'map_ping',
+                playerId: 'player-1',
+                authUid: 'uid-player-1',
+                payload: null,
+                createdAt: 100,
+              }),
+            },
+            {
+              id: 'intent-inf',
+              data: () => ({
+                status: 'pending',
+                kind: 'map_ping',
+                playerId: 'player-1',
+                authUid: 'uid-player-1',
+                payload: [1, 2, 3],
+                createdAt: Number.POSITIVE_INFINITY,
+              }),
+            },
+            {
+              id: 'intent-neg-inf',
+              data: () => ({
+                status: 'pending',
+                kind: 'map_ping',
+                playerId: 'player-1',
+                authUid: 'uid-player-1',
+                payload: { valid: 1 },
+                createdAt: Number.NEGATIVE_INFINITY,
+              }),
+            },
+          ],
+        });
+        return vi.fn();
+      },
+    );
+
+    subscribeToRoomIntents(
+      'SUBC-1001',
+      (intents) => received.push(intents),
+      onError,
+    );
+
+    expect(received).toHaveLength(1);
+    const intents = received[0];
+    expect(intents.map((i) => i.id)).toEqual([
+      'intent-inf',
+      'intent-neg-inf',
+      'intent-z',
+      'intent-a',
+      'intent-b',
+    ]);
+    expect(intents.map((i) => i.createdAt)).toEqual([0, 0, 0, 100, 100]);
+    for (const intent of intents) {
+      expect(Array.isArray(intent.payload)).toBe(false);
+    }
+    expect(intents.find((i) => i.id === 'intent-z')?.payload).toEqual({});
+    expect(intents.find((i) => i.id === 'intent-inf')?.payload).toEqual({});
+    expect(intents.find((i) => i.id === 'intent-a')?.payload).toEqual({});
+    expect(intents.find((i) => i.id === 'intent-b')?.payload).toEqual({ ok: true });
+    expect(intents.find((i) => i.id === 'intent-neg-inf')?.payload).toEqual({
+      valid: 1,
+    });
+
+    const boom = new Error('snapshot listener failed');
+    capturedOnError?.(boom);
+    expect(onError).toHaveBeenCalledTimes(1);
+    expect(onError).toHaveBeenCalledWith(boom);
   });
 });
