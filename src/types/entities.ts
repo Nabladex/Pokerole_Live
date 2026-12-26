@@ -71,13 +71,22 @@ export interface PokemonInstance {
     moveId: string;
     moveNameIt: string;
     startedRound: number;
+    accuracySuccesses?: number;
+    isCriticalHit?: boolean;
+    accuracySummaryText?: string;
   } | null;
   outOfRange?: {
     moveId: string;
     moveNameIt: string;
     zone: OutOfRangeZone;
     startedRound: number;
+    accuracySuccesses?: number;
+    isCriticalHit?: boolean;
+    accuracySummaryText?: string;
   } | null;
+  pendingRechargeActions?: number;
+  shieldUsedThisRound?: boolean;
+  consecutiveShieldRounds?: number;
   itemKnockedOff?: boolean;
   itemConsumedInBattle?: boolean;
   leftoversHealedTotal?: number;

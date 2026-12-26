@@ -16,6 +16,11 @@ import {
   tickTransformationEndOfRound,
   tickVolatileBadgesEndOfRound,
 } from '../../engine';
+import {
+  consumeRechargeAction,
+  getPendingRechargeActions,
+  resetRoundActionTrackers,
+} from '../../engine/arenaActionRules';
 import type { resolveBattleSides } from '../../engine/multiBattle';
 import type { GameData } from '../../hooks/useGameData';
 import {
@@ -408,6 +413,7 @@ export async function executeArenaEndRound(params: UseArenaEndRoundParams): Prom
             : activeBattlefield.attackerTransform,
         );
         finalAttacker = sanitizeTwoTurnState(finalAttacker);
+        finalAttacker = resetRoundActionTrackers(finalAttacker);
         postRoundHpOverrides[attackerRefId] = finalAttacker.currentHp;
         updatedPokemons.push(finalAttacker);
       }
@@ -420,6 +426,7 @@ export async function executeArenaEndRound(params: UseArenaEndRoundParams): Prom
             : activeBattlefield.defenderTransform,
         );
         finalDefender = sanitizeTwoTurnState(finalDefender);
+        finalDefender = resetRoundActionTrackers(finalDefender);
         postRoundHpOverrides[defenderRefId] = finalDefender.currentHp;
         updatedPokemons.push(finalDefender);
       }
@@ -456,15 +463,13 @@ export async function executeArenaEndRound(params: UseArenaEndRoundParams): Prom
         );
         const {
           lastDamageTakenThisRound: _droppedDmg,
-          battleHpHealedThisRound: _droppedBattleHeal,
           ...restExtra
         } = extraRes.updatedPokemon;
         void _droppedDmg;
-        void _droppedBattleHeal;
-        let nextExtra: PokemonInstance = {
+        let nextExtra: PokemonInstance = resetRoundActionTrackers({
           ...restExtra,
           ...(extraRes.perishSongFainted ? { currentHp: 0 } : {}),
-        };
+        });
         if (extraRes.events.length > 0) {
           messages.push(...extraRes.events);
         }
@@ -724,38 +729,67 @@ export function useArenaEndRound(params: UseArenaEndRoundParams) {
     const activePkmn = resolveCombatantByRef(activeTurnEntry.refId);
     const consumedLabels: string[] = [];
 
+    const isAttackerSlot = activeTurnEntry.refId === attackerRefId;
+    const isDefenderSlot = activeTurnEntry.refId === defenderRefId;
+    const legacyRechargeFlag = Boolean(
+      (isAttackerSlot && activeBattlefield.attackerMustRecharge) ||
+        (isDefenderSlot && activeBattlefield.defenderMustRecharge),
+    );
+    const pendingRechargeCount = getPendingRechargeActions(
+      activePkmn,
+      legacyRechargeFlag,
+    );
+
+    let remainingRechargeAfterConsume = pendingRechargeCount;
     if (
       activePkmn?.flinched ||
       activePkmn?.chargingMove ||
-      activePkmn?.outOfRange
+      activePkmn?.outOfRange ||
+      pendingRechargeCount > 0
     ) {
-      mutateCombatantPokemon(activeTurnEntry.refId, (p) => ({
-        ...p,
-        flinched: false,
-        chargingMove: null,
-        outOfRange: null,
-      }));
+      if (pendingRechargeCount > 0) {
+        remainingRechargeAfterConsume = Math.max(0, pendingRechargeCount - 1);
+      }
+      mutateCombatantPokemon(activeTurnEntry.refId, (p) => {
+        let nextP: PokemonInstance = {
+          ...p,
+          flinched: false,
+          chargingMove: null,
+          outOfRange: null,
+        };
+        if (pendingRechargeCount > 0) {
+          nextP = consumeRechargeAction(nextP, {
+            legacyBattlefieldFlag: legacyRechargeFlag,
+          }).updatedPokemon;
+        }
+        return nextP;
+      });
       if (activePkmn?.flinched) {
         consumedLabels.push('Tentennamento');
+      }
+      if (pendingRechargeCount > 0) {
+        consumedLabels.push(
+          remainingRechargeAfterConsume > 0
+            ? `Ricarica (restano ${remainingRechargeAfterConsume})`
+            : 'Ricarica',
+        );
       }
     }
 
     const bfClear: Partial<BattlefieldState> = {};
     if (
-      activeTurnEntry.refId === attackerRefId &&
-      activeBattlefield.attackerMustRecharge
+      isAttackerSlot &&
+      activeBattlefield.attackerMustRecharge &&
+      remainingRechargeAfterConsume === 0
     ) {
       bfClear.attackerMustRecharge = false;
-      consumedLabels.push('Ricarica');
     }
     if (
-      activeTurnEntry.refId === defenderRefId &&
-      activeBattlefield.defenderMustRecharge
+      isDefenderSlot &&
+      activeBattlefield.defenderMustRecharge &&
+      remainingRechargeAfterConsume === 0
     ) {
       bfClear.defenderMustRecharge = false;
-      if (!consumedLabels.includes('Ricarica')) {
-        consumedLabels.push('Ricarica');
-      }
     }
     if (Object.keys(bfClear).length > 0) {
       patchBattlefield(bfClear);

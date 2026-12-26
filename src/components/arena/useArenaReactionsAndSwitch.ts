@@ -21,13 +21,17 @@ import {
   replaceCombatantOnSwitch,
   resolveEntryHazardsOnSwitch,
   resolveReaction,
-  spendMoveWillPoint,
+  rollAccuracy,
   rollInitiative,
   type BatonPassPayload,
   type TurnTrackerSwitchInput,
   type InitiativeRollResult,
   type ReactionResult,
 } from '../../engine';
+import {
+  resolveShieldReaction,
+  resolveWillPointOnAccuracy,
+} from '../../engine/arenaActionRules';
 import { isHeldItemActive } from '../../engine/heldItems';
 import {
   computeMultiClashAttackerDamageDelta,
@@ -414,25 +418,115 @@ export function useArenaReactionsAndSwitch({
         },
       };
     } else if (action === 'shield') {
-      const reduction = getDefenderShieldReduction(targetMon, data.movesMap);
-      if (isSingle1v1Reaction) {
-        liveBattleSyncPatch = { shieldActive: true };
+      const targetMods =
+        activeArena.modifiersByRefId?.[prompt.defenderRefId] ??
+        (prompt.defenderRefId === defenderRefId
+          ? activeArena.defenderModifiers
+          : undefined);
+      const targetTurnEntry = activeTurnTracker.entries.find(
+        (e) => e.refId === prompt.defenderRefId,
+      );
+      const targetActionNumber = targetTurnEntry
+        ? getNextActionNumberForEntry(targetTurnEntry)
+        : prompt.defenderRefId === defenderRefId
+          ? effectiveDefenderActionNumber
+          : 1;
+      const fallbackReduction = getDefenderShieldReduction(
+        targetMon,
+        data.movesMap,
+      );
+      const shieldMove: MoveData =
+        targetMon?.knownMoveIds
+          .map((mid) => data.movesMap[mid])
+          .find((m): m is MoveData => Boolean(m?.isShield)) ?? {
+          id: 'protect',
+          name: 'Protect',
+          nameIt: 'Scudo',
+          type: 'Normal',
+          category: 'Support',
+          power: 0,
+          accuracyAttributes: ['will'],
+          accuracySkills: ['alert'],
+          target: 'self',
+          isShield: true,
+          shieldReduction: fallbackReduction,
+          effectIt: '',
+          flavorIt: '',
+        };
+
+      if (targetMon && targetSp) {
+        const shieldRes = resolveShieldReaction({
+          defender: targetMon,
+          defenderSpecies: targetSp,
+          shieldMove,
+          attacker: promptAtkMon ?? undefined,
+          actionNumber: targetActionNumber,
+          defenseMode: activeDefenseMode,
+          defenderModifiers: targetMods,
+          ignoredPainSuccesses: defIgnoredPain,
+          weather: activeWeather,
+          terrain: activeBattlefield.terrain,
+          envChallenge: activeBattlefield.envChallenge,
+          defenderTransform:
+            activeBattlefield.transformsByRefId?.[prompt.defenderRefId] ??
+            (prompt.defenderRefId === defenderRefId
+              ? activeBattlefield.defenderTransform
+              : undefined),
+          attackerTransform:
+            activeBattlefield.transformsByRefId?.[prompt.attackerRefId] ??
+            (prompt.attackerRefId === attackerRefId
+              ? activeBattlefield.attackerTransform
+              : undefined),
+        });
+        if (!shieldRes.allowed) {
+          logCombatEvent(
+            'reaction',
+            shieldRes.softWarningIt ?? shieldRes.summaryText,
+          );
+          return;
+        }
+        mutateCombatantPokemon(prompt.defenderRefId, shieldRes.updatedDefender);
+        if (isSingle1v1Reaction && shieldRes.succeeded) {
+          liveBattleSyncPatch = { shieldActive: true };
+        }
+        payload = {
+          promptId: prompt.id,
+          batchId: prompt.batchId,
+          defenderRefId: prompt.defenderRefId,
+          status: 'resolved',
+          choice: 'shield',
+          reactionSuccesses: shieldRes.accuracyResult?.netSuccesses ?? 0,
+          reactionNegatedHit: false,
+          reactionDamageReduction: shieldRes.damageReduction,
+          summary: shieldRes.succeeded
+            ? `Scudo (−${shieldRes.damageReduction} danni)`
+            : 'Scudo fallito (0 danni rid.)',
+          incrementActionOnReaction: true,
+          logEntry: {
+            kind: 'reaction',
+            text: shieldRes.summaryText,
+          },
+        };
+      } else {
+        if (isSingle1v1Reaction) {
+          liveBattleSyncPatch = { shieldActive: true };
+        }
+        payload = {
+          promptId: prompt.id,
+          batchId: prompt.batchId,
+          defenderRefId: prompt.defenderRefId,
+          status: 'resolved',
+          choice: 'shield',
+          reactionNegatedHit: false,
+          reactionDamageReduction: fallbackReduction,
+          summary: `Scudo (−${fallbackReduction} danni)`,
+          incrementActionOnReaction: true,
+          logEntry: {
+            kind: 'reaction',
+            text: `${prompt.defenderName} alza lo Scudo (−${fallbackReduction} danni).`,
+          },
+        };
       }
-      payload = {
-        promptId: prompt.id,
-        batchId: prompt.batchId,
-        defenderRefId: prompt.defenderRefId,
-        status: 'resolved',
-        choice: 'shield',
-        reactionNegatedHit: false,
-        reactionDamageReduction: reduction,
-        summary: `Scudo (−${reduction} danni)`,
-        incrementActionOnReaction: true,
-        logEntry: {
-          kind: 'reaction',
-          text: `${prompt.defenderName} alza lo Scudo (−${reduction} danni).`,
-        },
-      };
     } else {
       payload = {
         promptId: prompt.id,
@@ -638,37 +732,135 @@ export function useArenaReactionsAndSwitch({
         },
       };
     } else if (choice === 'reaction_move' && reactionMove) {
-      const reduction = reactionMove.isShield
-        ? (reactionMove.shieldReduction ?? 3)
-        : 0;
       const negatesAdditionalEffects =
         reactionMove.id === 'protect' || reactionMove.id === 'individua';
       const additionalEffectsNote = negatesAdditionalEffects
         ? ' • Nota: nega gli effetti aggiuntivi della mossa (Corebook v3.0).'
         : '';
-      if (isSingle1v1Reaction && reduction > 0) {
-        liveBattleSyncPatch = { shieldActive: true };
+      const targetMods =
+        activeArena.modifiersByRefId?.[prompt.defenderRefId] ??
+        (prompt.defenderRefId === defenderRefId
+          ? activeArena.defenderModifiers
+          : undefined);
+      const targetTurnEntry = activeTurnTracker.entries.find(
+        (e) => e.refId === prompt.defenderRefId,
+      );
+      const targetActionNumber = targetTurnEntry
+        ? getNextActionNumberForEntry(targetTurnEntry)
+        : prompt.defenderRefId === defenderRefId
+          ? effectiveDefenderActionNumber
+          : 1;
+
+      if (reactionMove.isShield && targetMon && targetSp) {
+        const shieldRes = resolveShieldReaction({
+          defender: targetMon,
+          defenderSpecies: targetSp,
+          shieldMove: reactionMove,
+          attacker: atkMon ?? undefined,
+          actionNumber: targetActionNumber,
+          defenseMode: activeDefenseMode,
+          defenderModifiers: targetMods,
+          ignoredPainSuccesses: defIgnoredPain,
+          weather: activeWeather,
+          terrain: activeBattlefield.terrain,
+          envChallenge: activeBattlefield.envChallenge,
+          defenderTransform:
+            activeBattlefield.transformsByRefId?.[prompt.defenderRefId] ??
+            (prompt.defenderRefId === defenderRefId
+              ? activeBattlefield.defenderTransform
+              : undefined),
+          attackerTransform:
+            activeBattlefield.transformsByRefId?.[prompt.attackerRefId] ??
+            (prompt.attackerRefId === attackerRefId
+              ? activeBattlefield.attackerTransform
+              : undefined),
+        });
+        if (!shieldRes.allowed) {
+          logCombatEvent(
+            'reaction',
+            shieldRes.softWarningIt ?? shieldRes.summaryText,
+          );
+          return;
+        }
+        mutateCombatantPokemon(prompt.defenderRefId, shieldRes.updatedDefender);
+        if (isSingle1v1Reaction && shieldRes.succeeded) {
+          liveBattleSyncPatch = { shieldActive: true };
+        }
+        payload = {
+          promptId: prompt.id,
+          batchId: prompt.batchId,
+          defenderRefId: prompt.defenderRefId,
+          status: 'resolved',
+          choice: 'shield',
+          reactionSuccesses: shieldRes.accuracyResult?.netSuccesses ?? 0,
+          reactionNegatedHit: false,
+          reactionDamageReduction: shieldRes.damageReduction,
+          summary: shieldRes.succeeded
+            ? `${reactionMove.nameIt} (−${shieldRes.damageReduction} danni)`
+            : `${reactionMove.nameIt} fallito (0 rid.)`,
+          incrementActionOnReaction: true,
+          logEntry: {
+            kind: 'reaction',
+            text: `${shieldRes.summaryText}${
+              shieldRes.succeeded ? additionalEffectsNote : ''
+            }`,
+          },
+        };
+      } else {
+        const willNotes: string[] = [];
+        let accSummary = '';
+        if (reactionMove.costsWillPoint && targetMon && targetSp) {
+          const acc = rollAccuracy({
+            attacker: targetMon,
+            attackerSpecies: targetSp,
+            move: reactionMove,
+            defender: atkMon ?? undefined,
+            actionNumber: targetActionNumber,
+            defenseMode: activeDefenseMode,
+            attackerModifiers: targetMods,
+            ignoredPainSuccesses: defIgnoredPain,
+            weather: activeWeather,
+            terrain: activeBattlefield.terrain,
+            envChallenge: activeBattlefield.envChallenge,
+          });
+          accSummary = ` (${acc.summaryText})`;
+          const willRes = resolveWillPointOnAccuracy({
+            pokemon: targetMon,
+            move: reactionMove,
+            accuracySucceeded: acc.hit,
+          });
+          if (willRes.spent) {
+            mutateCombatantPokemon(prompt.defenderRefId, willRes.updatedPokemon);
+          }
+          if (willRes.noteIt) willNotes.push(willRes.noteIt);
+        }
+        const reduction = reactionMove.isShield
+          ? (reactionMove.shieldReduction ?? 3)
+          : 0;
+        if (isSingle1v1Reaction && reduction > 0) {
+          liveBattleSyncPatch = { shieldActive: true };
+        }
+        payload = {
+          promptId: prompt.id,
+          batchId: prompt.batchId,
+          defenderRefId: prompt.defenderRefId,
+          status: 'resolved',
+          choice: reactionMove.isShield ? 'shield' : 'reaction_move',
+          reactionNegatedHit: false,
+          reactionDamageReduction: reduction,
+          summary:
+            reduction > 0
+              ? `${reactionMove.nameIt} (−${reduction} danni)`
+              : `Reazione: ${reactionMove.nameIt}`,
+          incrementActionOnReaction: true,
+          logEntry: {
+            kind: 'reaction',
+            text: `${prompt.defenderName} usa mossa di reazione ${reactionMove.nameIt}${accSummary}${
+              reduction > 0 ? ` (−${reduction} danni)` : ''
+            }${willNotes.length > 0 ? ` • ${willNotes.join(' • ')}` : ''}.${additionalEffectsNote}`,
+          },
+        };
       }
-      payload = {
-        promptId: prompt.id,
-        batchId: prompt.batchId,
-        defenderRefId: prompt.defenderRefId,
-        status: 'resolved',
-        choice: reactionMove.isShield ? 'shield' : 'reaction_move',
-        reactionNegatedHit: false,
-        reactionDamageReduction: reduction,
-        summary:
-          reduction > 0
-            ? `${reactionMove.nameIt} (−${reduction} danni)`
-            : `Reazione: ${reactionMove.nameIt}`,
-        incrementActionOnReaction: true,
-        logEntry: {
-          kind: 'reaction',
-          text: `${prompt.defenderName} usa mossa di reazione ${reactionMove.nameIt}${
-            reduction > 0 ? ` (−${reduction} danni)` : ''
-          }.${additionalEffectsNote}`,
-        },
-      };
     } else {
       payload = {
         promptId: prompt.id,
@@ -1600,19 +1792,11 @@ export function useArenaReactionsAndSwitch({
     return reaction;
   };
 
-  const handleUseDefenderReactionMove = (rm: MoveData): string | null => {
+  const handleUseDefenderReactionMove = (
+    rm: MoveData,
+    options?: { masterOverride?: boolean },
+  ): string | null => {
     if (!defender || !defenderRefId) return null;
-    if (rm.isShield) {
-      patchLiveBattle({ shieldActive: true });
-    }
-    const willNotes: string[] = [];
-    if (rm.costsWillPoint) {
-      const willRes = spendMoveWillPoint(defender, rm);
-      if (willRes.spent) {
-        mutateCombatantPokemon(defenderRefId, willRes.updatedPokemon);
-      }
-      if (willRes.noteIt) willNotes.push(willRes.noteIt);
-    }
     const attackerEffectiveTypes: PokemonType[] =
       activeBattlefield.attackerTransform?.kind === 'terastallize' &&
       activeBattlefield.attackerTransform.teraType
@@ -1649,7 +1833,94 @@ export function useArenaReactionsAndSwitch({
       rm.id === 'protect' || rm.id === 'individua'
         ? ' • Nota: nega gli effetti aggiuntivi della mossa (Corebook v3.0).'
         : '';
-    const text = `${defender.nickname} usa Reazione ${rm.nameIt} (${reactionLabel})${actionNote}${
+
+    if (rm.isShield && defenderSpecies) {
+      const shieldRes = resolveShieldReaction({
+        defender,
+        defenderSpecies,
+        shieldMove: rm,
+        attacker: attacker ?? undefined,
+        actionNumber: effectiveDefenderActionNumber,
+        defenseMode: activeDefenseMode,
+        defenderModifiers: activeArena.defenderModifiers,
+        ignoredPainSuccesses: defenderIgnoredPain,
+        weather: activeWeather,
+        terrain: activeBattlefield.terrain,
+        envChallenge: activeBattlefield.envChallenge,
+        defenderTransform: activeBattlefield.defenderTransform,
+        attackerTransform: activeBattlefield.attackerTransform,
+        masterOverride: options?.masterOverride,
+      });
+      if (!shieldRes.allowed) {
+        const warnText = shieldRes.softWarningIt ?? shieldRes.summaryText;
+        logCombatEvent('reaction', warnText);
+        return warnText;
+      }
+      mutateCombatantPokemon(defenderRefId, shieldRes.updatedDefender);
+      if (shieldRes.succeeded) {
+        patchLiveBattle({ shieldActive: true });
+      }
+      const text = `${shieldRes.summaryText} (${reactionLabel})${actionNote}${immuneNote}${
+        shieldRes.succeeded ? additionalEffectsNote : ''
+      }`;
+      logCombatEvent('reaction', text);
+      incrementCombatantActions(defenderRefId, 'defender', 1);
+      resolveActivePendingReaction({
+        status: 'resolved',
+        choice: 'shield',
+        summary: shieldRes.succeeded
+          ? `${rm.nameIt} (−${shieldRes.damageReduction} danni)`
+          : `${rm.nameIt} fallito`,
+      });
+      return text;
+    }
+
+    const willNotes: string[] = [];
+    let accNote = '';
+    if (rm.costsWillPoint && defenderSpecies) {
+      const acc = rollAccuracy({
+        attacker: defender,
+        attackerSpecies: defenderSpecies,
+        move: rm,
+        defender: attacker ?? undefined,
+        actionNumber: effectiveDefenderActionNumber,
+        defenseMode: activeDefenseMode,
+        attackerModifiers: activeArena.defenderModifiers,
+        ignoredPainSuccesses: defenderIgnoredPain,
+        weather: activeWeather,
+        terrain: activeBattlefield.terrain,
+        envChallenge: activeBattlefield.envChallenge,
+        attackerTransform: activeBattlefield.defenderTransform,
+        defenderTransform: activeBattlefield.attackerTransform,
+        masterOverride: options?.masterOverride,
+      });
+      accNote = ` [${acc.summaryText}]`;
+      const willRes = resolveWillPointOnAccuracy({
+        pokemon: defender,
+        move: rm,
+        accuracySucceeded: acc.hit,
+        masterOverride: options?.masterOverride,
+      });
+      if (willRes.spent) {
+        mutateCombatantPokemon(defenderRefId, willRes.updatedPokemon);
+      }
+      if (willRes.noteIt) willNotes.push(willRes.noteIt);
+    } else if (rm.costsWillPoint) {
+      const willRes = resolveWillPointOnAccuracy({
+        pokemon: defender,
+        move: rm,
+        accuracySucceeded: true,
+        masterOverride: options?.masterOverride,
+      });
+      if (willRes.spent) {
+        mutateCombatantPokemon(defenderRefId, willRes.updatedPokemon);
+      }
+      if (willRes.noteIt) willNotes.push(willRes.noteIt);
+    }
+    if (rm.isShield) {
+      patchLiveBattle({ shieldActive: true });
+    }
+    const text = `${defender.nickname} usa Reazione ${rm.nameIt} (${reactionLabel})${actionNote}${accNote}${
       rm.isShield ? ` — Scudo −${rm.shieldReduction ?? 3} danni attivo!` : ''
     }${immuneNote}${willNotes.length > 0 ? ` • ${willNotes.join(' • ')}` : ''}.${additionalEffectsNote}`;
     logCombatEvent('reaction', text);
