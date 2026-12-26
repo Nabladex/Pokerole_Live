@@ -92,6 +92,7 @@ import {
   checkMaxImmunity,
   resolveCombatStatCap,
   resolveTransformationCombatModifiers,
+  type MaxImmunityAction,
 } from './transformations';
 import type {
   ActiveTransformation,
@@ -3904,6 +3905,8 @@ export interface PostMoveEffectsResult {
   createsSubstitute?: boolean;
   blockedBySubstitute?: boolean;
   blockedByGoodAsGold?: boolean;
+  blockedByMaxImmunity?: boolean;
+  maxImmunityBlockedAction?: MaxImmunityAction;
   triggersPerishSong?: boolean;
   triggersTransform?: boolean;
   applyFlinchToDefender: boolean;
@@ -4258,6 +4261,59 @@ export function resolvePostMoveEffects(
     }
   }
 
+  // 11b. Corebook v3.0 ITA [p. 616]: Immunità Max a Destinobbligato, Mosse di Scambio e Cambio/Rimozione Abilità
+  let blockedByMaxImmunity = false;
+  let maxImmunityBlockedAction: MaxImmunityAction | undefined;
+  const maxBlockedMoveAction: MaxImmunityAction | null =
+    moveId === 'destinobbligato' || moveId === 'destiny-bond'
+      ? 'destiny_bond'
+      : moveId === 'boato' ||
+          moveId === 'roar' ||
+          moveId === 'turbine' ||
+          moveId === 'whirlwind' ||
+          moveId === 'codadrago' ||
+          moveId === 'dragon-tail' ||
+          moveId === 'ribaltiro' ||
+          moveId === 'circle-throw'
+        ? 'forced_switch'
+        : moveId === 'gastroacido' ||
+            moveId === 'gastro-acid' ||
+            moveId === 'affannoseme' ||
+            moveId === 'worry-seed' ||
+            moveId === 'baratto' ||
+            moveId === 'skill-swap' ||
+            moveId === 'ondisinvolta' ||
+            moveId === 'simple-beam' ||
+            moveId === 'saltamicizia' ||
+            moveId === 'entrainment'
+          ? 'ability_change'
+          : null;
+
+  if (maxBlockedMoveAction && !blockedByGoodAsGold) {
+    const maxMoveImmunity = checkMaxImmunity(
+      input.defenderTransform,
+      maxBlockedMoveAction,
+      {
+        masterOverride: input.masterOverride,
+        targetName: defender?.nickname,
+        moveName: move.nameIt,
+      },
+    );
+    if (maxMoveImmunity.blocked) {
+      blockedByMaxImmunity = true;
+      maxImmunityBlockedAction = maxBlockedMoveAction;
+      eventsIt.push(
+        maxMoveImmunity.reasonIt ??
+          `${defender?.nickname ?? 'Il bersaglio'} in forma Max è immune a ${move.nameIt} (immunità Max [p. 616]).`,
+      );
+    } else if (
+      maxMoveImmunity.overriddenByMaster &&
+      maxMoveImmunity.warningIt
+    ) {
+      eventsIt.push(maxMoveImmunity.warningIt);
+    }
+  }
+
   const bypassesSub = doesMoveBypassSubstitute(move, attacker);
   const defenderHasSub = Boolean(defender && (defender.substituteHp ?? 0) > 0);
   const targetsDefenderDirectly =
@@ -4374,6 +4430,9 @@ export function resolvePostMoveEffects(
     ...(createsSubstitute ? { createsSubstitute: true } : {}),
     ...(blockedBySubstitute ? { blockedBySubstitute: true } : {}),
     ...(blockedByGoodAsGold ? { blockedByGoodAsGold: true } : {}),
+    ...(blockedByMaxImmunity
+      ? { blockedByMaxImmunity: true, maxImmunityBlockedAction }
+      : {}),
     ...(triggersPerishSong ? { triggersPerishSong: true } : {}),
     ...(effectiveTransform ? { triggersTransform: true } : {}),
     applyFlinchToDefender: effectiveFlinch,

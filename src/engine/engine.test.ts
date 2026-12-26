@@ -5,7 +5,12 @@ import typeChartData from '../../public/data/typeChart.json';
 import abilitiesData from '../../public/data/abilities.json';
 import itemsData from '../../public/data/items.json';
 import { isHeldItemActive } from './heldItems';
-import { checkMaxImmunity, isMaxTransformation } from './transformations';
+import {
+  Z_MOVE_REPEAT_WILL_COST,
+  activateZMove,
+  checkMaxImmunity,
+  isMaxTransformation,
+} from './transformations';
 import { resolveEffectiveMaxHpForPokemon } from '../components/playerArena/helpers';
 import {
   isItemRemovableByKnockOff,
@@ -22480,7 +22485,7 @@ describe('Corebook v3.0 [p. 616] Dynamax/Gigamax Extra HP shield pool, individua
     delete charizard.canGigamax;
     const trainer = normalizeTrainer({
       name: 'Leon',
-      inventory: { 'polsino-dynamax': 1 },
+      inventory: { 'polsino-dynamax': 1, 'dynamax-ball': 1 },
     });
 
     // Species has a Gigamax form, but specimen lacks canGigamax -> Dynamax mode
@@ -27086,6 +27091,336 @@ describe('Corebook v3.0 Area 2 — Status, Weather, Ability, Curative Berry & Gr
     ).toBe(true);
   });
 });
+
+describe('Corebook v3.0 ITA Transformation Rules Alignment (Area 3)', () => {
+  const itemsMap: Record<string, ItemData> = Object.fromEntries(
+    (itemsData as ItemData[]).map((item) => [item.id, item]),
+  );
+
+  it('supports Z-Move daily repeat cost (3 Will Points each) with activateZMove and preserves 1/battle resonance guard [p. 626]', () => {
+    const trainer = normalizeTrainer({
+      name: 'Ash',
+      insight: 3,
+      currentWill: 5,
+      inventory: { 'cerchio-z': 1 },
+    });
+    const pikachu = createPokemonFromSpecies(
+      speciesMap.pikachu,
+      'standard',
+      movesMap,
+    );
+    const zPikachu: PokemonInstance = {
+      ...pikachu,
+      heldItem: 'electrium-z',
+      currentWill: 4,
+      knownMoveIds: ['thunderbolt'],
+    };
+    const knownMoves = [movesMap.thunderbolt];
+
+    // Verify cerchio-z item copy reflects daily limit & 3 Will Points repeat cost
+    const zRing = itemsMap['cerchio-z'];
+    expect(zRing).toBeDefined();
+    expect(zRing.effectIt).toContain('3 Punti Volontà');
+    expect(zRing.effectIt.toLowerCase()).toContain('giorno');
+
+    // First Z-Move of the day: available, 0 repeatWillCost, no warning
+    const firstAvail = getAvailableTransformations(
+      trainer,
+      zPikachu,
+      speciesMap.pikachu,
+      knownMoves,
+      { itemsMap, zMoveUsedToday: false },
+    );
+    expect(firstAvail.zMove.available).toBe(true);
+    expect(firstAvail.zMove.usedToday).toBe(false);
+    expect(firstAvail.zMove.repeatWillCost).toBe(0);
+    expect(firstAvail.zMove.warningIt).toBeUndefined();
+
+    // Same-day repeat in a new battle: available with 3 Will Points repeat cost & soft warning
+    const repeatAvail = getAvailableTransformations(
+      trainer,
+      zPikachu,
+      speciesMap.pikachu,
+      knownMoves,
+      { itemsMap, zMoveUsedToday: true },
+    );
+    expect(repeatAvail.zMove.available).toBe(true);
+    expect(repeatAvail.zMove.usedToday).toBe(true);
+    expect(repeatAvail.zMove.repeatWillCost).toBe(Z_MOVE_REPEAT_WILL_COST);
+    expect(repeatAvail.zMove.warningIt).toContain('3 Punti Volontà');
+
+    // Per-battle resonance guard still blocks a second Z-Move in the SAME battle
+    const sameBattleBlocked = getAvailableTransformations(
+      trainer,
+      zPikachu,
+      speciesMap.pikachu,
+      knownMoves,
+      {
+        itemsMap,
+        zMoveUsedToday: true,
+        currentTransform: { kind: 'none', zMoveUsed: true },
+      },
+    );
+    expect(sameBattleBlocked.zMove.available).toBe(false);
+    expect(sameBattleBlocked.zMove.alreadyUsed).toBe(true);
+
+    // activateZMove: first use of day spends 0 Will Points
+    const firstUse = activateZMove(undefined, {
+      trainer,
+      pokemon: zPikachu,
+      zMoveUsedToday: false,
+    });
+    expect(firstUse.ok).toBe(true);
+    expect(firstUse.transform.zMoveUsed).toBe(true);
+    expect(firstUse.trainerWillSpent).toBe(0);
+    expect(firstUse.pokemonWillSpent).toBe(0);
+    expect(firstUse.updatedTrainer?.currentWill).toBe(5);
+    expect(firstUse.updatedPokemon?.currentWill).toBe(4);
+
+    // activateZMove: same-day repeat deducts 3 Will Points from both Trainer and Pokémon
+    const repeatUse = activateZMove(undefined, {
+      trainer,
+      pokemon: zPikachu,
+      zMoveUsedToday: true,
+    });
+    expect(repeatUse.ok).toBe(true);
+    expect(repeatUse.isDailyRepeat).toBe(true);
+    expect(repeatUse.trainerWillSpent).toBe(3);
+    expect(repeatUse.pokemonWillSpent).toBe(3);
+    expect(repeatUse.updatedTrainer?.currentWill).toBe(2);
+    expect(repeatUse.updatedPokemon?.currentWill).toBe(1);
+    expect(repeatUse.warningIt).toContain('3 Punti Volontà');
+
+    // activateZMove: insufficient Will Points blocks with soft warning unless allowFree is enabled
+    const lowWillPokemon: PokemonInstance = { ...zPikachu, currentWill: 2 };
+    const blockedRepeat = activateZMove(undefined, {
+      trainer,
+      pokemon: lowWillPokemon,
+      zMoveUsedToday: true,
+    });
+    expect(blockedRepeat.ok).toBe(false);
+    expect(blockedRepeat.trainerWillSpent).toBe(0);
+    expect(blockedRepeat.pokemonWillSpent).toBe(0);
+    expect(blockedRepeat.warningIt).toContain('3 Punti Volontà');
+
+    const masterOverrideRepeat = activateZMove(undefined, {
+      trainer,
+      pokemon: lowWillPokemon,
+      zMoveUsedToday: true,
+      allowFree: true,
+    });
+    expect(masterOverrideRepeat.ok).toBe(true);
+    expect(masterOverrideRepeat.trainerWillSpent).toBe(0);
+    expect(masterOverrideRepeat.pokemonWillSpent).toBe(0);
+    expect(masterOverrideRepeat.warningIt).toContain('Override Master');
+  });
+
+  it('blocks destiny_bond, forced_switch, and ability_change on Max targets and wires them into resolvePostMoveEffects [p. 616]', () => {
+    const attacker = createPokemonFromSpecies(
+      speciesMap.gengar ?? speciesMap.charizard,
+      'expert',
+      movesMap,
+    );
+    const defender = createPokemonFromSpecies(
+      speciesMap.snorlax ?? speciesMap.pikachu,
+      'expert',
+      movesMap,
+    );
+    const dynamaxTransform = {
+      kind: 'dynamax' as const,
+      roundsRemaining: 3,
+      dynamaxHpBonus: 6,
+    };
+    const gigamaxTransform = {
+      kind: 'gigamax' as const,
+      roundsRemaining: 3,
+      dynamaxHpBonus: 12,
+    };
+
+    for (const transform of [dynamaxTransform, gigamaxTransform]) {
+      for (const action of [
+        'destiny_bond',
+        'forced_switch',
+        'ability_change',
+      ] as const) {
+        const blocked = checkMaxImmunity(transform, action, {
+          targetName: defender.nickname,
+        });
+        expect(blocked.isMax).toBe(true);
+        expect(blocked.blocked).toBe(true);
+        expect(blocked.overriddenByMaster).toBe(false);
+        expect(blocked.reasonIt).toContain('[p. 616]');
+
+        const overridden = checkMaxImmunity(transform, action, {
+          targetName: defender.nickname,
+          masterOverride: true,
+        });
+        expect(overridden.blocked).toBe(false);
+        expect(overridden.overriddenByMaster).toBe(true);
+        expect(overridden.warningIt).toContain('Override Master');
+      }
+    }
+
+    const moveExpectations: Array<{
+      id: string;
+      nameIt: string;
+      expectedAction: 'destiny_bond' | 'forced_switch' | 'ability_change';
+    }> = [
+      { id: 'destinobbligato', nameIt: 'Destinobbligato', expectedAction: 'destiny_bond' },
+      { id: 'boato', nameIt: 'Boato', expectedAction: 'forced_switch' },
+      { id: 'turbine', nameIt: 'Turbine', expectedAction: 'forced_switch' },
+      { id: 'codadrago', nameIt: 'Codadrago', expectedAction: 'forced_switch' },
+      { id: 'ribaltiro', nameIt: 'Ribaltiro', expectedAction: 'forced_switch' },
+      { id: 'gastroacido', nameIt: 'Gastroacido', expectedAction: 'ability_change' },
+      { id: 'affannoseme', nameIt: 'Affannoseme', expectedAction: 'ability_change' },
+      { id: 'baratto', nameIt: 'Baratto', expectedAction: 'ability_change' },
+      { id: 'ondisinvolta', nameIt: 'Ondisinvolta', expectedAction: 'ability_change' },
+      { id: 'saltamicizia', nameIt: 'Saltamicizia', expectedAction: 'ability_change' },
+    ];
+
+    for (const entry of moveExpectations) {
+      const move = movesMap[entry.id] ?? {
+        ...movesMap.growl,
+        id: entry.id,
+        nameIt: entry.nameIt,
+      };
+      const blockedRes = resolvePostMoveEffects({
+        move,
+        attacker,
+        defender,
+        damageDealt: 0,
+        weather: 'none',
+        defenderTransform: dynamaxTransform,
+      });
+      expect(blockedRes.blockedByMaxImmunity).toBe(true);
+      expect(blockedRes.maxImmunityBlockedAction).toBe(entry.expectedAction);
+      expect(blockedRes.eventsIt.some((e) => e.includes('[p. 616]'))).toBe(true);
+
+      const overrideRes = resolvePostMoveEffects({
+        move,
+        attacker,
+        defender,
+        damageDealt: 0,
+        weather: 'none',
+        defenderTransform: gigamaxTransform,
+        masterOverride: true,
+      });
+      expect(overrideRes.blockedByMaxImmunity).toBeUndefined();
+      expect(
+        overrideRes.eventsIt.some((e) => e.includes('Override Master')),
+      ).toBe(true);
+    }
+  });
+
+  it('adds teracristallo with Knock Off protection and emits soft warnings for missing dynamax-ball and teracristallo [p. 616, p. 624]', () => {
+    const teraCrystal = itemsMap['teracristallo'];
+    expect(teraCrystal).toBeDefined();
+    expect(teraCrystal.category).toBe('held');
+    expect(teraCrystal.isTeraCrystal).toBe(true);
+    expect(teraCrystal.heldEffect?.isTeraCrystal).toBe(true);
+
+    // Protected from Knock Off both with and without itemsMap
+    expect(isItemRemovableByKnockOff('teracristallo', itemsMap)).toBe(false);
+    expect(isItemRemovableByKnockOff('teracristallo')).toBe(false);
+
+    const charizard = createPokemonFromSpecies(
+      speciesMap.charizard,
+      'expert',
+      movesMap,
+    );
+    delete charizard.canGigamax;
+    const legacyTrainer = normalizeTrainer({
+      name: 'Legacy',
+      inventory: {
+        'polsino-dynamax': 1,
+        terasfera: 1,
+      },
+    });
+
+    // Missing dynamax-ball & teracristallo -> still available for legacy saves, but emits soft warnings
+    const missingItemsRes = getAvailableTransformations(
+      legacyTrainer,
+      charizard,
+      speciesMap.charizard,
+      [movesMap.ember],
+      {
+        allSpecies: pokedex,
+        dynamaxSpotActive: true,
+        itemsMap,
+      },
+    );
+    expect(missingItemsRes.dynamax.available).toBe(true);
+    expect(missingItemsRes.dynamax.hasDynamaxBall).toBe(false);
+    expect(missingItemsRes.dynamax.warningIt).toContain('[p. 616]');
+    expect(missingItemsRes.terastallize.available).toBe(true);
+    expect(missingItemsRes.terastallize.hasTeraCrystal).toBe(false);
+    expect(missingItemsRes.terastallize.warningIt).toContain('[p. 624]');
+
+    // Equipped teracristallo + bag dynamax-ball -> no missing-item warnings
+    const equippedTrainer = normalizeTrainer({
+      name: 'Prepared',
+      inventory: {
+        'polsino-dynamax': 1,
+        'dynamax-ball': 1,
+        terasfera: 1,
+      },
+    });
+    const equippedPokemon: PokemonInstance = {
+      ...charizard,
+      heldItem: 'teracristallo',
+    };
+    const equippedRes = getAvailableTransformations(
+      equippedTrainer,
+      equippedPokemon,
+      speciesMap.charizard,
+      [movesMap.ember],
+      {
+        allSpecies: pokedex,
+        dynamaxSpotActive: true,
+        itemsMap,
+      },
+    );
+    expect(equippedRes.dynamax.hasDynamaxBall).toBe(true);
+    expect(equippedRes.dynamax.warningIt).toBeUndefined();
+    expect(equippedRes.terastallize.hasTeraCrystal).toBe(true);
+    expect(equippedRes.terastallize.warningIt).toBeUndefined();
+
+    // Master override (allowFreeTransformations) clears missing-item warnings
+    const freeRes = getAvailableTransformations(
+      legacyTrainer,
+      charizard,
+      speciesMap.charizard,
+      [movesMap.ember],
+      {
+        allowFreeTransformations: true,
+        itemsMap,
+      },
+    );
+    expect(freeRes.dynamax.warningIt).toBeUndefined();
+    expect(freeRes.terastallize.warningIt).toBeUndefined();
+  });
+
+  it('matches Corebook v3.0 [p. 615] text on MORPHOSYNCHRO_LEVELS Levels 2, 3, and 4', () => {
+    const lv2 = MORPHOSYNCHRO_LEVELS[1];
+    const lv3 = MORPHOSYNCHRO_LEVELS[2];
+    const lv4 = MORPHOSYNCHRO_LEVELS[3];
+
+    expect(lv2.titleIt).toBe('Livello 2 — Tu insegni a me, io insegno a te!');
+
+    const lv3WillChoice = lv3.choices?.find((c) => c.id === 'lv3-will-recovery');
+    expect(lv3WillChoice?.effectIt).toContain('spende');
+    expect(lv3WillChoice?.effectIt).toContain('successo automatico');
+    expect(lv3.effectIt).toContain('spende');
+    expect(lv3.effectIt).toContain('successo automatico');
+
+    const lv4DualZoneChoice = lv4.choices?.find((c) => c.id === 'lv4-dual-zone');
+    expect(lv4DualZoneChoice?.effectIt).toContain('l’Allenatore');
+    expect(lv4DualZoneChoice?.effectIt).toContain('cosciente');
+    expect(lv4.effectIt).toContain('l’Allenatore');
+    expect(lv4.effectIt).toContain('cosciente');
+  });
+});
+
 
 
 
