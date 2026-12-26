@@ -3,6 +3,7 @@ import {
   COREBOOK_TYPE_COLORS,
   getContrastTextForHex,
 } from '../components/icons/iconTypes';
+import { HOTSPOT_KIND_META } from '../components/map/hotspotMeta';
 import { CONTEST_CATEGORIES_META } from '../engine/contests';
 
 const fsSpecifier: string = 'node:fs';
@@ -60,6 +61,26 @@ function blendHexOverBg(fgHex: string, bgHex: string, alpha: number): string {
   return `#${[r, g, b].map((c) => c.toString(16).padStart(2, '0')).join('')}`;
 }
 
+function compositeCssColorOverBg(cssColor: string, bgHex: string): string {
+  const trimmed = cssColor.trim();
+  if (trimmed.startsWith('#')) {
+    return trimmed;
+  }
+  const rgbaMatch =
+    /^rgba?\(\s*(\d+)\s*,\s*(\d+)\s*,\s*(\d+)\s*(?:,\s*([0-9.]+)\s*)?\)$/i.exec(
+      trimmed,
+    );
+  if (!rgbaMatch) {
+    throw new Error(`Unsupported CSS color format: ${cssColor}`);
+  }
+  const r = Number.parseInt(rgbaMatch[1], 10);
+  const g = Number.parseInt(rgbaMatch[2], 10);
+  const b = Number.parseInt(rgbaMatch[3], 10);
+  const alpha = rgbaMatch[4] !== undefined ? Number.parseFloat(rgbaMatch[4]) : 1;
+  const fgHex = `#${[r, g, b].map((c) => c.toString(16).padStart(2, '0')).join('')}`;
+  return blendHexOverBg(fgHex, bgHex, alpha);
+}
+
 function extractCssBlock(css: string, selectorRegex: RegExp): string {
   const match = selectorRegex.exec(css);
   if (!match || match.index === undefined) {
@@ -115,6 +136,86 @@ const ACCENT_PAIRS = [
   ['--pr-accent-sky', '--pr-on-sky', '--pr-accent-sky-text'],
   ['--pr-accent-violet', '--pr-on-violet', '--pr-accent-violet-text'],
 ] as const;
+
+const CHIP_PAIRS = [
+  ['--pr-chip-crimson-bg', '--pr-accent-crimson-text'],
+  ['--pr-chip-gold-bg', '--pr-accent-gold-text'],
+  ['--pr-chip-emerald-bg', '--pr-accent-emerald-text'],
+  ['--pr-chip-teal-bg', '--pr-accent-teal-text'],
+  ['--pr-chip-sky-bg', '--pr-accent-sky-text'],
+  ['--pr-chip-violet-bg', '--pr-accent-violet-text'],
+] as const;
+
+const TSX_SOURCES = import.meta.glob<string>(
+  ['../App.tsx', '../components/**/*.tsx'],
+  { query: '?raw', import: 'default', eager: true },
+);
+
+const MIGRATED_CHIP_FILES = [
+  '../components/PokedexDialog.tsx',
+  '../components/TrainerDialog.tsx',
+  '../components/ShopBagDialog.tsx',
+  '../components/team/EggsDaycareSubTab.tsx',
+  '../components/MapTab.tsx',
+  '../components/playerArena/FightMenuPanel.tsx',
+  '../components/map/HotspotPopover.tsx',
+  '../components/map/MapCanvas.tsx',
+  '../components/map/MapSidebar.tsx',
+  '../components/SkillCheckDialog.tsx',
+  '../components/TeamTab.tsx',
+] as const;
+
+const TINTED_CHIP_BG_RE =
+  /(?:^|[\s'"`])(?:bg-\[var\(--pr-accent-(?:crimson|gold|emerald|teal|sky|violet)\)\]\/\d+|bg-\[var\(--pr-chip-(?:crimson|gold|emerald|teal|sky|violet)-bg\)\])/;
+const NON_TEXT_ACCENT_FG_RE =
+  /(?:^|[\s'"`])text-\[var\(--pr-accent-(?:crimson|gold|emerald|teal|sky|violet)\)\]/;
+const NON_TEXT_CRIMSON_FG_RE =
+  /(?:^|[\s'"`])text-\[var\(--pr-accent-crimson\)\]/;
+const HARDCODED_SOLID_HEX_BG_RE =
+  /(?:^|[\s'"`])bg-\[(#[0-9a-fA-F]{3,6})\](?!\/)/g;
+
+function findNonTextTintedChipViolations(source: string): string[] {
+  const violations: string[] = [];
+  const lines = source.split('\n');
+  lines.forEach((line, idx) => {
+    if (TINTED_CHIP_BG_RE.test(line) && NON_TEXT_ACCENT_FG_RE.test(line)) {
+      violations.push(`L${idx + 1}: ${line.trim()}`);
+    }
+  });
+  return violations;
+}
+
+function findNonTextCrimsonViolations(source: string): string[] {
+  const violations: string[] = [];
+  const lines = source.split('\n');
+  lines.forEach((line, idx) => {
+    if (NON_TEXT_CRIMSON_FG_RE.test(line)) {
+      violations.push(`L${idx + 1}: ${line.trim()}`);
+    }
+  });
+  return violations;
+}
+
+function findHardcodedWhiteOnHexViolations(source: string): string[] {
+  const violations: string[] = [];
+  const lines = source.split('\n');
+  lines.forEach((line, idx) => {
+    if (!/\btext-white\b/.test(line)) return;
+    HARDCODED_SOLID_HEX_BG_RE.lastIndex = 0;
+    let match = HARDCODED_SOLID_HEX_BG_RE.exec(line);
+    while (match !== null) {
+      const hex = match[1];
+      const ratio = contrastRatio('#FFFFFF', hex);
+      if (ratio < 4.5) {
+        violations.push(
+          `L${idx + 1}: bg-[${hex}] + text-white = ${ratio.toFixed(2)}:1`,
+        );
+      }
+      match = HARDCODED_SOLID_HEX_BG_RE.exec(line);
+    }
+  });
+  return violations;
+}
 
 const LEGACY_ALIASES = [
   '--bg-canvas',
@@ -289,6 +390,37 @@ describe('WCAG 2.2 AA color contrast guardrails', () => {
         ).toBeGreaterThanOrEqual(3.0);
       });
 
+      it('meets WCAG 2.2 SC 1.4.3 (>= 4.5:1) for composited --pr-chip-*-bg and --pr-accent-*-text pairs over --pr-surface and --pr-surface-inset', () => {
+        for (const [chipBgToken, textToken] of CHIP_PAIRS) {
+          const chipBg = tokens[chipBgToken];
+          const textHex = tokens[textToken];
+          expect(chipBg, `Missing ${chipBgToken} in ${themeName}`).toBeDefined();
+          expect(textHex, `Missing ${textToken} in ${themeName}`).toBeDefined();
+
+          for (const surfaceToken of ['--pr-surface', '--pr-surface-inset'] as const) {
+            const surfaceHex = tokens[surfaceToken];
+            const composited = compositeCssColorOverBg(chipBg, surfaceHex);
+            const ratio = contrastRatio(textHex, composited);
+            expect(
+              ratio,
+              `${themeName} ${textToken} (${textHex}) on ${chipBgToken} over ${surfaceToken} (${composited}) = ${ratio.toFixed(2)}:1`,
+            ).toBeGreaterThanOrEqual(4.5);
+          }
+        }
+      });
+
+      it('meets WCAG 2.2 SC 1.4.11 (>= 3.0:1) for --pr-border-input against --pr-surface-inset', () => {
+        const borderInput = tokens['--pr-border-input'];
+        const surfaceInset = tokens['--pr-surface-inset'];
+        expect(borderInput, `Missing --pr-border-input in ${themeName}`).toBeDefined();
+        expect(surfaceInset, `Missing --pr-surface-inset in ${themeName}`).toBeDefined();
+        const ratio = contrastRatio(borderInput, surfaceInset);
+        expect(
+          ratio,
+          `${themeName} --pr-border-input (${borderInput}) vs --pr-surface-inset (${surfaceInset}) = ${ratio.toFixed(2)}:1`,
+        ).toBeGreaterThanOrEqual(3.0);
+      });
+
       it('meets WCAG 2.2 SC 1.4.3 (>= 4.5:1) for fixed dark header subtitle token --pr-on-dark-muted on #3C3C3B', () => {
         const darkMuted = tokens['--pr-on-dark-muted'];
         expect(darkMuted, `Missing --pr-on-dark-muted in ${themeName}`).toBeDefined();
@@ -298,11 +430,101 @@ describe('WCAG 2.2 AA color contrast guardrails', () => {
     });
   }
 
-  it('uses --pr-focus-ring for global :focus-visible, --pr-on-crimson for .pr-btn-primary, and preserves legacy CSS aliases', () => {
+  it('guarantees >= 4.5:1 header text and >= 3.0:1 icon contrast for all HOTSPOT_KIND_META entries', () => {
+    const entries = Object.entries(HOTSPOT_KIND_META);
+    expect(entries).toHaveLength(7);
+
+    for (const [kind, meta] of entries) {
+      expect(meta.inkColor).toBe(getContrastTextForHex(meta.color));
+      const ratio = contrastRatio(meta.inkColor, meta.color);
+      expect(
+        ratio,
+        `HOTSPOT_KIND_META.${kind} (${meta.inkColor} on ${meta.color}) = ${ratio.toFixed(2)}:1`,
+      ).toBeGreaterThanOrEqual(4.5);
+    }
+
+    // Regression check for shop (#D99B26): dark ink #111110 achieves 7.80:1 vs white 2.42:1
+    expect(HOTSPOT_KIND_META.shop.inkColor).toBe('#111110');
+  });
+
+  it('uses --pr-focus-ring for global :focus-visible, --pr-border-input for .pr-input, --pr-on-crimson for .pr-btn-primary, and preserves forced-colors & legacy CSS aliases', () => {
     expect(indexCss).toMatch(/:focus-visible\s*\{[^}]*outline:\s*2px solid var\(--pr-focus-ring\);/);
+    expect(indexCss).toMatch(/\.pr-input\s*\{[^}]*border:\s*1px solid var\(--pr-border-input\);/);
+    expect(indexCss).toMatch(/@media\s*\(forced-colors:\s*active\)\s*\{[^}]*\.pr-input:focus-visible/);
     expect(indexCss).toMatch(/\.pr-btn-primary\s*\{[^}]*color:\s*var\(--pr-on-crimson\);/);
     for (const alias of LEGACY_ALIASES) {
       expect(LIGHT_TOKENS[alias], `Missing legacy alias ${alias}`).toBeDefined();
     }
+  });
+
+  it('blocks non-text crimson labels and uncalibrated hardcoded bg-[#...] + text-white across all TSX files', () => {
+    const crimsonViolations: string[] = [];
+    const whiteOnHexViolations: string[] = [];
+
+    for (const [filePath, source] of Object.entries(TSX_SOURCES)) {
+      for (const hit of findNonTextCrimsonViolations(source)) {
+        crimsonViolations.push(`${filePath} ${hit}`);
+      }
+      for (const hit of findHardcodedWhiteOnHexViolations(source)) {
+        whiteOnHexViolations.push(`${filePath} ${hit}`);
+      }
+    }
+
+    expect(
+      crimsonViolations,
+      `Found non-text --pr-accent-crimson foreground usage:\n${crimsonViolations.join('\n')}`,
+    ).toEqual([]);
+    expect(
+      whiteOnHexViolations,
+      `Found hardcoded bg-[#...] + text-white with < 4.5:1 contrast:\n${whiteOnHexViolations.join('\n')}`,
+    ).toEqual([]);
+  });
+
+  it('blocks non-text accent foregrounds on tinted chip backgrounds and translucent white labels in migrated TSX components', () => {
+    const chipViolations: string[] = [];
+
+    for (const filePath of MIGRATED_CHIP_FILES) {
+      const source = TSX_SOURCES[filePath];
+      expect(source, `Expected TSX source for ${filePath}`).toBeDefined();
+      for (const hit of findNonTextTintedChipViolations(source)) {
+        chipViolations.push(`${filePath} ${hit}`);
+      }
+    }
+
+    expect(
+      chipViolations,
+      `Found non-text accent foreground on tinted chip background:\n${chipViolations.join('\n')}`,
+    ).toEqual([]);
+    expect(TSX_SOURCES['../components/SkillCheckDialog.tsx']).not.toContain('text-white/85');
+    expect(TSX_SOURCES['../components/map/HotspotPopover.tsx']).not.toContain('text-white/85');
+    expect(TSX_SOURCES['../components/TeamTab.tsx']).not.toContain('bg-white/20');
+  });
+
+  it('catches deliberate regressions in static TSX contrast scanners', () => {
+    expect(
+      findNonTextTintedChipViolations(
+        '<span className="bg-[var(--pr-accent-emerald)]/15 text-[var(--pr-accent-emerald)]">Bad</span>',
+      ),
+    ).toHaveLength(1);
+    expect(
+      findNonTextTintedChipViolations(
+        '<span className="bg-[var(--pr-chip-emerald-bg)] text-[var(--pr-accent-emerald)]">Bad</span>',
+      ),
+    ).toHaveLength(1);
+    expect(
+      findNonTextCrimsonViolations(
+        '<span className="bg-[var(--pr-chip-crimson-bg)] text-[var(--pr-accent-crimson)]">Bad</span>',
+      ),
+    ).toHaveLength(1);
+    expect(
+      findHardcodedWhiteOnHexViolations(
+        '<button className="bg-[#649E36] text-white">Bad</button>',
+      ),
+    ).toHaveLength(1);
+    expect(
+      findHardcodedWhiteOnHexViolations(
+        '<div className="bg-[#D99B26] text-white">Bad</div>',
+      ),
+    ).toHaveLength(1);
   });
 });

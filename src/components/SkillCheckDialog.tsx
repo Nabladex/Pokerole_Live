@@ -1697,7 +1697,7 @@ export function SkillCheckDialog({
               >
                 Prove Fuori Combattimento
               </h2>
-              <p className="text-[11px] text-white/85">
+              <p className="text-[11px] text-white">
                 Pool d6 Corebook 3.0 · 4+ = Successo
               </p>
             </div>
@@ -1719,8 +1719,8 @@ export function SkillCheckDialog({
             role="status"
             className={`flex flex-wrap items-center justify-between gap-2 rounded-xl border px-3.5 py-2.5 text-xs ${
               masterRequestPending
-                ? 'border-[var(--pr-accent-gold)]/55 bg-[var(--pr-accent-gold)]/12 text-[var(--pr-text)]'
-                : 'border-[var(--pr-accent-emerald)]/50 bg-[var(--pr-accent-emerald)]/12 text-[var(--pr-text)]'
+                ? 'border-[var(--pr-accent-gold)]/55 bg-[var(--pr-chip-gold-bg)] text-[var(--pr-text)]'
+                : 'border-[var(--pr-accent-emerald)]/50 bg-[var(--pr-chip-emerald-bg)] text-[var(--pr-text)]'
             }`}
           >
             <div className="flex min-w-0 items-start gap-2">
@@ -1752,7 +1752,7 @@ export function SkillCheckDialog({
               <button
                 type="button"
                 onClick={onClose}
-                className="min-h-8 shrink-0 rounded-lg border border-[var(--pr-accent-emerald)]/50 bg-[var(--pr-accent-emerald)]/15 px-2.5 py-1 text-xs font-bold text-[var(--pr-accent-emerald)] hover:bg-[var(--pr-accent-emerald)]/25"
+                className="min-h-8 shrink-0 rounded-lg border border-[var(--pr-accent-emerald)]/50 bg-[var(--pr-chip-emerald-bg)] px-2.5 py-1 text-xs font-bold text-[var(--pr-accent-emerald-text)] hover:bg-[var(--pr-accent-emerald)]/25"
               >
                 Chiudi
               </button>
@@ -1805,7 +1805,7 @@ export function SkillCheckDialog({
                   </span>
                 </div>
                 <div className="flex flex-wrap items-center gap-1.5">
-                  <span className="font-mono-num rounded-md border border-[var(--pr-accent-gold)]/45 bg-[var(--pr-accent-gold)]/15 px-2 py-0.5 text-[11px] font-bold text-[var(--pr-accent-gold)]">
+                  <span className="font-mono-num rounded-md border border-[var(--pr-accent-gold)]/45 bg-[var(--pr-chip-gold-bg)] px-2 py-0.5 text-[11px] font-bold text-[var(--pr-accent-gold-text)]">
                     {activeExtendedCheck.currentSuccesses} /{' '}
                     {activeExtendedCheck.targetSuccesses} successi
                   </span>
@@ -2298,7 +2298,7 @@ export function SkillCheckDialog({
                   >
                     <span>Resisti al Dolore</span>
                     {activePainPenalty > 0 && !isPainImmuneAttr && (
-                      <span className="font-mono-num rounded border border-[var(--pr-accent-crimson)]/45 bg-[var(--pr-accent-crimson)]/12 px-1.5 py-0.5 text-[10px] font-bold text-[var(--pr-accent-crimson-text)]">
+                      <span className="font-mono-num rounded border border-[var(--pr-accent-crimson)]/45 bg-[var(--pr-chip-crimson-bg)] px-1.5 py-0.5 text-[10px] font-bold text-[var(--pr-accent-crimson-text)]">
                         −{activePainPenalty}
                       </span>
                     )}
@@ -2344,7 +2344,7 @@ export function SkillCheckDialog({
               {hasInsufficientWill && (
                 <div
                   role="status"
-                  className="flex items-start gap-2 rounded-lg border border-[var(--pr-accent-gold)]/55 bg-[var(--pr-accent-gold)]/12 px-2.5 py-2 text-[11px] text-[var(--pr-text)]"
+                  className="flex items-start gap-2 rounded-lg border border-[var(--pr-accent-gold)]/55 bg-[var(--pr-chip-gold-bg)] px-2.5 py-2 text-[11px] text-[var(--pr-text)]"
                 >
                   <AlertTriangle
                     className="mt-0.5 h-3.5 w-3.5 shrink-0 text-[var(--pr-accent-gold)]"
@@ -2391,8 +2391,8 @@ export function SkillCheckDialog({
                   <span
                     className={`font-mono-num inline-flex items-center gap-1 rounded-md border px-2 py-0.5 font-bold ${
                       latest.succeeded
-                        ? 'border-[var(--pr-accent-emerald)]/50 bg-[var(--pr-accent-emerald)]/15 text-[var(--pr-accent-emerald)]'
-                        : 'border-[var(--pr-accent-crimson)]/50 bg-[var(--pr-accent-crimson)]/15 text-[var(--pr-accent-crimson-text)]'
+                        ? 'border-[var(--pr-accent-emerald)]/50 bg-[var(--pr-chip-emerald-bg)] text-[var(--pr-accent-emerald-text)]'
+                        : 'border-[var(--pr-accent-crimson)]/50 bg-[var(--pr-chip-crimson-bg)] text-[var(--pr-accent-crimson-text)]'
                     }`}
                   >
                     {latest.isCriticalSuccess && (
@@ -2408,7 +2408,7 @@ export function SkillCheckDialog({
                 {activeExtendedCheck?.status === 'active' && latestRollId && (
                   <div className="flex flex-wrap items-center gap-2 border-t border-[var(--pr-border)] pt-2">
                     {latestRollId in submittedRollIds ? (
-                      <span className="inline-flex items-center gap-1.5 rounded-lg border border-[var(--pr-accent-emerald)]/50 bg-[var(--pr-accent-emerald)]/15 px-2.5 py-1 text-[11px] font-bold text-[var(--pr-accent-emerald)]">
+                      <span className="inline-flex items-center gap-1.5 rounded-lg border border-[var(--pr-accent-emerald)]/50 bg-[var(--pr-chip-emerald-bg)] px-2.5 py-1 text-[11px] font-bold text-[var(--pr-accent-emerald-text)]">
                         <CheckCircle2 className="h-3.5 w-3.5" aria-hidden="true" />
                         <span>
                           Contributo inviato (+{submittedRollIds[latestRollId]}{' '}
@@ -2519,8 +2519,8 @@ export function SkillCheckDialog({
                   <span
                     className={`rounded-md border px-2.5 py-0.5 font-extrabold ${
                       latestOpposed.winner === 'tie'
-                        ? 'border-[var(--pr-accent-gold)]/50 bg-[var(--pr-accent-gold)]/15 text-[var(--pr-accent-gold)]'
-                        : 'border-[var(--pr-accent-emerald)]/50 bg-[var(--pr-accent-emerald)]/15 text-[var(--pr-accent-emerald)]'
+                        ? 'border-[var(--pr-accent-gold)]/50 bg-[var(--pr-chip-gold-bg)] text-[var(--pr-accent-gold-text)]'
+                        : 'border-[var(--pr-accent-emerald)]/50 bg-[var(--pr-chip-emerald-bg)] text-[var(--pr-accent-emerald-text)]'
                     }`}
                   >
                     {latestOpposed.winner === 'tie'
@@ -2656,7 +2656,7 @@ export function SkillCheckDialog({
                       <span
                         className={`rounded-md border px-2 py-0.5 font-medium ${
                           (activeMedicineTarget.pokemon.lethalDamage ?? 0) > 0
-                            ? 'border-[var(--pr-accent-crimson)]/50 bg-[var(--pr-accent-crimson)]/15 text-[var(--pr-accent-crimson-text)]'
+                            ? 'border-[var(--pr-accent-crimson)]/50 bg-[var(--pr-chip-crimson-bg)] text-[var(--pr-accent-crimson-text)]'
                             : 'border-[var(--pr-border)] bg-[var(--pr-surface-inset)] text-[var(--pr-text-muted)]'
                         }`}
                       >
@@ -2668,7 +2668,7 @@ export function SkillCheckDialog({
                       <span
                         className={`inline-flex items-center gap-1 rounded-md border px-2 py-0.5 font-medium ${
                           targetStatuses.length > 0
-                            ? 'border-[var(--pr-accent-gold)]/50 bg-[var(--pr-accent-gold)]/15 text-[var(--pr-accent-gold)]'
+                            ? 'border-[var(--pr-accent-gold)]/50 bg-[var(--pr-chip-gold-bg)] text-[var(--pr-accent-gold-text)]'
                             : 'border-[var(--pr-border)] bg-[var(--pr-surface-inset)] text-[var(--pr-text-muted)]'
                         }`}
                       >
@@ -2720,7 +2720,7 @@ export function SkillCheckDialog({
                         }}
                         className={`rounded-lg border p-2.5 text-left text-xs transition-colors ${
                           medicineMode === m.id
-                            ? 'border-[var(--pr-accent-emerald)] bg-[var(--pr-accent-emerald)]/15 text-[var(--pr-text)]'
+                            ? 'border-[var(--pr-accent-emerald)] bg-[var(--pr-chip-emerald-bg)] text-[var(--pr-text)]'
                             : 'border-[var(--pr-border)] bg-[var(--pr-surface-inset)] text-[var(--pr-text-muted)] hover:border-[var(--pr-border-strong)] hover:text-[var(--pr-text)]'
                         }`}
                       >
@@ -2877,8 +2877,8 @@ export function SkillCheckDialog({
                       <span
                         className={`font-mono-num rounded-md border px-2 py-0.5 font-bold ${
                           medicineRoll.succeeded
-                            ? 'border-[var(--pr-accent-emerald)]/50 bg-[var(--pr-accent-emerald)]/15 text-[var(--pr-accent-emerald)]'
-                            : 'border-[var(--pr-accent-crimson)]/50 bg-[var(--pr-accent-crimson)]/15 text-[var(--pr-accent-crimson-text)]'
+                            ? 'border-[var(--pr-accent-emerald)]/50 bg-[var(--pr-chip-emerald-bg)] text-[var(--pr-accent-emerald-text)]'
+                            : 'border-[var(--pr-accent-crimson)]/50 bg-[var(--pr-chip-crimson-bg)] text-[var(--pr-accent-crimson-text)]'
                         }`}
                       >
                         {medicineRoll.successes} / {medicineRoll.difficulty} succ.
@@ -2897,8 +2897,8 @@ export function SkillCheckDialog({
                     role="status"
                     className={`rounded-xl border px-3.5 py-2.5 text-xs font-semibold ${
                       medicineResultMsg.ok
-                        ? 'border-[var(--pr-accent-emerald)]/50 bg-[var(--pr-accent-emerald)]/15 text-[var(--pr-accent-emerald)]'
-                        : 'border-[var(--pr-accent-crimson)]/50 bg-[var(--pr-accent-crimson)]/15 text-[var(--pr-accent-crimson-text)]'
+                        ? 'border-[var(--pr-accent-emerald)]/50 bg-[var(--pr-chip-emerald-bg)] text-[var(--pr-accent-emerald-text)]'
+                        : 'border-[var(--pr-accent-crimson)]/50 bg-[var(--pr-chip-crimson-bg)] text-[var(--pr-accent-crimson-text)]'
                     }`}
                   >
                     {medicineResultMsg.text}

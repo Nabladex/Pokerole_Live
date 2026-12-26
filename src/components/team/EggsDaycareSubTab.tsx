@@ -134,7 +134,7 @@ export function EggsDaycareSubTab({ ctx, data }: EggsDaycareSubTabProps) {
             <span aria-hidden="true">🥚</span>
             <span>Uova Pokémon ({eggs.length})</span>
             {readyEggsCount > 0 && (
-              <span className="rounded-md border border-[var(--pr-accent-gold)]/50 bg-[var(--pr-accent-gold)]/15 px-1.5 py-0.5 text-[10px] font-bold text-[var(--pr-accent-gold)]">
+              <span className="rounded-md border border-[var(--pr-accent-gold)]/50 bg-[var(--pr-chip-gold-bg)] px-1.5 py-0.5 text-[10px] font-bold text-[var(--pr-accent-gold-text)]">
                 ✨ {readyEggsCount}{' '}
                 {readyEggsCount === 1 ? 'pronto' : 'pronti'}
               </span>
@@ -160,7 +160,7 @@ export function EggsDaycareSubTab({ ctx, data }: EggsDaycareSubTabProps) {
                 setEggsPanelOpen(true);
                 setAddEggFormOpen((prev) => !prev);
               }}
-              className="inline-flex min-h-8 items-center gap-1 rounded-lg border border-[var(--pr-accent-gold)]/45 bg-[var(--pr-accent-gold)]/12 px-2.5 py-1 text-xs font-semibold text-[var(--pr-accent-gold)] transition-colors hover:bg-[var(--pr-accent-gold)]/22 disabled:cursor-not-allowed disabled:opacity-45"
+              className="inline-flex min-h-8 items-center gap-1 rounded-lg border border-[var(--pr-accent-gold)]/45 bg-[var(--pr-chip-gold-bg)] px-2.5 py-1 text-xs font-semibold text-[var(--pr-accent-gold-text)] transition-colors hover:bg-[var(--pr-accent-gold)]/22 disabled:cursor-not-allowed disabled:opacity-45"
             >
               <Plus className="h-3.5 w-3.5" aria-hidden="true" />
               <span>
@@ -190,7 +190,7 @@ export function EggsDaycareSubTab({ ctx, data }: EggsDaycareSubTabProps) {
             {isPokedexAddLocked && (
               <div
                 role="status"
-                className="rounded-lg border border-[var(--pr-accent-gold)]/45 bg-[var(--pr-accent-gold)]/12 px-3 py-2 text-xs text-[var(--pr-text)]"
+                className="rounded-lg border border-[var(--pr-accent-gold)]/45 bg-[var(--pr-chip-gold-bg)] px-3 py-2 text-xs text-[var(--pr-text)]"
               >
                 🔒 Aggiunta manuale di uova bloccata dal Master in questa Stanza
                 Live — le uova vengono assegnate dal Master e si schiudono a 0
@@ -203,8 +203,8 @@ export function EggsDaycareSubTab({ ctx, data }: EggsDaycareSubTabProps) {
                 role="status"
                 className={`flex items-center justify-between gap-2 rounded-lg border px-3 py-2 text-xs ${
                   eggNotice.ok
-                    ? 'border-[var(--pr-accent-emerald)]/45 bg-[var(--pr-accent-emerald)]/12 text-[var(--pr-text)]'
-                    : 'border-[var(--pr-accent-crimson)]/45 bg-[var(--pr-accent-crimson)]/12 text-[var(--pr-accent-crimson-text)]'
+                    ? 'border-[var(--pr-accent-emerald)]/45 bg-[var(--pr-chip-emerald-bg)] text-[var(--pr-text)]'
+                    : 'border-[var(--pr-accent-crimson)]/45 bg-[var(--pr-chip-crimson-bg)] text-[var(--pr-accent-crimson-text)]'
                 }`}
               >
                 <span>{eggNotice.text}</span>
@@ -403,7 +403,7 @@ export function EggsDaycareSubTab({ ctx, data }: EggsDaycareSubTabProps) {
                       key={egg.id}
                       className={`pr-panel-inset flex flex-col justify-between gap-2.5 p-3 ${
                         isReady
-                          ? 'border-[var(--pr-accent-gold)]/60 bg-[var(--pr-accent-gold)]/10'
+                          ? 'border-[var(--pr-accent-gold)]/60 bg-[var(--pr-chip-gold-bg)]'
                           : ''
                       }`}
                     >
@@ -417,7 +417,7 @@ export function EggsDaycareSubTab({ ctx, data }: EggsDaycareSubTabProps) {
                                 size="sm"
                               />
                             ) : (
-                              <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg border border-[var(--pr-accent-gold)]/35 bg-[var(--pr-accent-gold)]/12 text-xl">
+                              <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg border border-[var(--pr-accent-gold)]/35 bg-[var(--pr-chip-gold-bg)] text-xl">
                                 <span aria-hidden="true">🥚</span>
                               </div>
                             )}
@@ -427,11 +427,11 @@ export function EggsDaycareSubTab({ ctx, data }: EggsDaycareSubTabProps) {
                               </div>
                               <div className="mt-0.5 flex flex-wrap items-center gap-1">
                                 {linkedSpecies ? (
-                                  <span className="rounded border border-[var(--pr-accent-sky)]/40 bg-[var(--pr-accent-sky)]/12 px-1.5 py-0.5 text-[10px] font-semibold text-[var(--pr-accent-sky)]">
+                                  <span className="rounded border border-[var(--pr-accent-sky)]/40 bg-[var(--pr-chip-sky-bg)] px-1.5 py-0.5 text-[10px] font-semibold text-[var(--pr-accent-sky-text)]">
                                     {linkedSpecies.name}
                                   </span>
                                 ) : (
-                                  <span className="rounded border border-[var(--pr-accent-violet)]/40 bg-[var(--pr-accent-violet)]/12 px-1.5 py-0.5 text-[10px] font-semibold text-[var(--pr-accent-violet)]">
+                                  <span className="rounded border border-[var(--pr-accent-violet)]/40 bg-[var(--pr-chip-violet-bg)] px-1.5 py-0.5 text-[10px] font-semibold text-[var(--pr-accent-violet-text)]">
                                     🥚 Specie misteriosa
                                   </span>
                                 )}
@@ -526,7 +526,7 @@ export function EggsDaycareSubTab({ ctx, data }: EggsDaycareSubTabProps) {
                             className={`inline-flex min-h-8 flex-1 items-center justify-center gap-1 rounded-lg px-2.5 text-xs font-bold transition-colors disabled:cursor-not-allowed disabled:opacity-40 ${
                               isReady && !isMysteryBlocked
                                 ? 'bg-amber-400 text-slate-950 hover:bg-amber-300'
-                                : 'border border-[var(--pr-accent-gold)]/45 bg-[var(--pr-accent-gold)]/15 text-[var(--pr-accent-gold)] hover:bg-[var(--pr-accent-gold)]/25'
+                                : 'border border-[var(--pr-accent-gold)]/45 bg-[var(--pr-chip-gold-bg)] text-[var(--pr-accent-gold-text)] hover:bg-[var(--pr-accent-gold)]/25'
                             }`}
                             title={
                               isMysteryBlocked
@@ -614,14 +614,14 @@ export function EggsDaycareSubTab({ ctx, data }: EggsDaycareSubTabProps) {
           </span>
           <span className="flex flex-wrap items-center gap-2 text-[11px] font-normal text-[var(--pr-text-muted)]">
             {injuredPokemonCount > 0 && (
-              <span className="inline-flex items-center gap-1 rounded border border-[var(--pr-accent-crimson)]/40 bg-[var(--pr-accent-crimson)]/12 px-1.5 py-0.5 font-semibold text-[var(--pr-accent-crimson-text)]">
+              <span className="inline-flex items-center gap-1 rounded border border-[var(--pr-accent-crimson)]/40 bg-[var(--pr-chip-crimson-bg)] px-1.5 py-0.5 font-semibold text-[var(--pr-accent-crimson-text)]">
                 <HpHeartIcon size={11} className="shrink-0" />
                 {injuredPokemonCount} ferit
                 {injuredPokemonCount === 1 ? 'o' : 'i'}
               </span>
             )}
             {readyEggsCount > 0 && (
-              <span className="rounded border border-[var(--pr-accent-gold)]/50 bg-[var(--pr-accent-gold)]/15 px-1.5 py-0.5 font-semibold text-[var(--pr-accent-gold)]">
+              <span className="rounded border border-[var(--pr-accent-gold)]/50 bg-[var(--pr-chip-gold-bg)] px-1.5 py-0.5 font-semibold text-[var(--pr-accent-gold-text)]">
                 🐣 {readyEggsCount}{' '}
                 {readyEggsCount === 1 ? 'Uovo pronto' : 'Uova pronte'}
               </span>
@@ -635,7 +635,7 @@ export function EggsDaycareSubTab({ ctx, data }: EggsDaycareSubTabProps) {
 
         <div className="space-y-3 p-4">
           {outOfCombatNotice && (
-            <p className="rounded-xl border border-[var(--pr-accent-emerald)]/45 bg-[var(--pr-accent-emerald)]/12 px-3 py-2 text-xs text-[var(--pr-text)]">
+            <p className="rounded-xl border border-[var(--pr-accent-emerald)]/45 bg-[var(--pr-chip-emerald-bg)] px-3 py-2 text-xs text-[var(--pr-text)]">
               {outOfCombatNotice}
             </p>
           )}
@@ -673,7 +673,7 @@ export function EggsDaycareSubTab({ ctx, data }: EggsDaycareSubTabProps) {
                     (!centerIncludePcBox || box.length === 0))
                 }
                 onClick={() => void handlePokemonCenterHeal()}
-                className="w-full rounded-lg border border-[var(--pr-accent-emerald)]/45 bg-[var(--pr-accent-emerald)]/15 px-3 py-1.5 text-xs font-bold text-[var(--pr-accent-emerald)] transition-colors hover:bg-[var(--pr-accent-emerald)]/25 disabled:opacity-50"
+                className="w-full rounded-lg border border-[var(--pr-accent-emerald)]/45 bg-[var(--pr-chip-emerald-bg)] px-3 py-1.5 text-xs font-bold text-[var(--pr-accent-emerald-text)] transition-colors hover:bg-[var(--pr-accent-emerald)]/25 disabled:opacity-50"
               >
                 {centerBusy
                   ? 'Cura in corso...'
@@ -805,7 +805,7 @@ export function EggsDaycareSubTab({ ctx, data }: EggsDaycareSubTabProps) {
                       if (isLive) void appendRoomLog('info', noticeText);
                       else appendCombatLog('info', noticeText);
                     }}
-                    className="inline-flex w-full items-center justify-center gap-1.5 rounded-lg border border-[var(--pr-accent-gold)]/45 bg-[var(--pr-accent-gold)]/15 px-3 py-1.5 text-xs font-bold text-[var(--pr-accent-gold)] transition-colors hover:bg-[var(--pr-accent-gold)]/25"
+                    className="inline-flex w-full items-center justify-center gap-1.5 rounded-lg border border-[var(--pr-accent-gold)]/45 bg-[var(--pr-chip-gold-bg)] px-3 py-1.5 text-xs font-bold text-[var(--pr-accent-gold-text)] transition-colors hover:bg-[var(--pr-accent-gold)]/25"
                   >
                     <D6SuccessIcon size={13} className="shrink-0" />
                     <span>Allena {selectedPokemon.nickname} (+PA / Legame)</span>
@@ -839,7 +839,7 @@ export function EggsDaycareSubTab({ ctx, data }: EggsDaycareSubTabProps) {
                 type="button"
                 disabled={campRestBusy || team.length === 0}
                 onClick={() => void handleCampRest()}
-                className="w-full rounded-lg border border-[var(--pr-accent-emerald)]/45 bg-[var(--pr-accent-emerald)]/15 px-3 py-1.5 text-xs font-bold text-[var(--pr-accent-emerald)] transition-colors hover:bg-[var(--pr-accent-emerald)]/25 disabled:cursor-not-allowed disabled:opacity-50"
+                className="w-full rounded-lg border border-[var(--pr-accent-emerald)]/45 bg-[var(--pr-chip-emerald-bg)] px-3 py-1.5 text-xs font-bold text-[var(--pr-accent-emerald-text)] transition-colors hover:bg-[var(--pr-accent-emerald)]/25 disabled:cursor-not-allowed disabled:opacity-50"
               >
                 {campRestBusy
                   ? 'Riposo in corso...'
@@ -894,7 +894,7 @@ export function EggsDaycareSubTab({ ctx, data }: EggsDaycareSubTabProps) {
                       if (isLive) void appendRoomLog('info', res.summaryText);
                       else appendCombatLog('info', res.summaryText);
                     }}
-                    className="flex-1 rounded-lg border border-[var(--pr-accent-sky)]/45 bg-[var(--pr-accent-sky)]/15 px-3 py-1.5 text-xs font-bold text-[var(--pr-accent-sky)] transition-colors hover:bg-[var(--pr-accent-sky)]/25"
+                    className="flex-1 rounded-lg border border-[var(--pr-accent-sky)]/45 bg-[var(--pr-chip-sky-bg)] px-3 py-1.5 text-xs font-bold text-[var(--pr-accent-sky-text)] transition-colors hover:bg-[var(--pr-accent-sky)]/25"
                   >
                     Ritira dopo {daycareDays}g
                   </button>

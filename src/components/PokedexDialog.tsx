@@ -506,7 +506,7 @@ export function PokedexDialog({ open, onClose, data }: PokedexDialogProps) {
                 type="button"
                 onClick={() => void handleSyncFromRoster()}
                 disabled={syncBusy}
-                className="inline-flex w-full items-center justify-center gap-1.5 rounded-lg border border-[var(--pr-accent-emerald)]/50 bg-[var(--pr-accent-emerald)]/15 px-3 py-2 text-xs font-semibold text-[var(--pr-accent-emerald)] transition-colors hover:bg-[var(--pr-accent-emerald)]/25 disabled:opacity-50 sm:w-auto"
+                className="inline-flex w-full items-center justify-center gap-1.5 rounded-lg border border-[var(--pr-accent-emerald)]/50 bg-[var(--pr-chip-emerald-bg)] px-3 py-2 text-xs font-semibold text-[var(--pr-accent-emerald-text)] transition-colors hover:bg-[var(--pr-accent-emerald)]/25 disabled:opacity-50 sm:w-auto"
               >
                 <RefreshCw
                   className={`h-3.5 w-3.5 ${syncBusy ? 'animate-spin' : ''}`}
@@ -527,8 +527,8 @@ export function PokedexDialog({ open, onClose, data }: PokedexDialogProps) {
             role="status"
             className={`rounded-lg border px-3 py-2 text-xs font-semibold ${
               notice.ok
-                ? 'border-[var(--pr-accent-emerald)]/50 bg-[var(--pr-accent-emerald)]/15 text-[var(--pr-accent-emerald)]'
-                : 'border-[var(--pr-accent-crimson)]/50 bg-[var(--pr-accent-crimson)]/15 text-[var(--pr-accent-crimson-text)]'
+                ? 'border-[var(--pr-accent-emerald)]/50 bg-[var(--pr-chip-emerald-bg)] text-[var(--pr-accent-emerald-text)]'
+                : 'border-[var(--pr-accent-crimson)]/50 bg-[var(--pr-chip-crimson-bg)] text-[var(--pr-accent-crimson-text)]'
             }`}
           >
             {notice.text}
@@ -921,18 +921,18 @@ export function PokedexDialog({ open, onClose, data }: PokedexDialogProps) {
                           #{String(sp.dexNumber).padStart(3, '0')}
                         </span>
                         {isCaught ? (
-                          <span className="inline-flex items-center gap-1 rounded-full border border-[var(--pr-accent-emerald)]/50 bg-[var(--pr-accent-emerald)]/15 px-2 py-0.5 text-[10px] font-bold text-[var(--pr-accent-emerald)]">
+                          <span className="inline-flex items-center gap-1 rounded-full border border-[var(--pr-accent-emerald)]/50 bg-[var(--pr-chip-emerald-bg)] px-2 py-0.5 text-[10px] font-bold text-[var(--pr-accent-emerald-text)]">
                             <PokeballIcon
                               size={11}
-                              className="text-[var(--pr-accent-emerald)]"
+                              className="text-[var(--pr-accent-emerald-text)]"
                             />
                             Catturato
                           </span>
                         ) : isSeen ? (
-                          <span className="inline-flex items-center gap-1 rounded-full border border-[var(--pr-accent-sky)]/45 bg-[var(--pr-accent-sky)]/15 px-2 py-0.5 text-[10px] font-bold text-[var(--pr-accent-sky)]">
+                          <span className="inline-flex items-center gap-1 rounded-full border border-[var(--pr-accent-sky)]/45 bg-[var(--pr-chip-sky-bg)] px-2 py-0.5 text-[10px] font-bold text-[var(--pr-accent-sky-text)]">
                             <PokeballIcon
                               size={11}
-                              className="opacity-70 text-[var(--pr-accent-sky)]"
+                              className="opacity-70 text-[var(--pr-accent-sky-text)]"
                             />
                             Visto
                           </span>
@@ -969,7 +969,7 @@ export function PokedexDialog({ open, onClose, data }: PokedexDialogProps) {
                           type="button"
                           disabled={isBusy}
                           onClick={() => void handleMarkSeen(sp.id, sp.name)}
-                          className="inline-flex flex-1 items-center justify-center gap-1 rounded-lg border border-[var(--pr-accent-sky)]/45 bg-[var(--pr-accent-sky)]/12 px-2 py-1.5 text-[11px] font-semibold text-[var(--pr-accent-sky)] transition-colors hover:bg-[var(--pr-accent-sky)]/22 disabled:opacity-50"
+                          className="inline-flex flex-1 items-center justify-center gap-1 rounded-lg border border-[var(--pr-accent-sky)]/45 bg-[var(--pr-chip-sky-bg)] px-2 py-1.5 text-[11px] font-semibold text-[var(--pr-accent-sky-text)] transition-colors hover:bg-[var(--pr-accent-sky)]/22 disabled:opacity-50"
                         >
                           <Eye className="h-3 w-3" aria-hidden="true" />
                           Segna Visto
@@ -979,7 +979,7 @@ export function PokedexDialog({ open, onClose, data }: PokedexDialogProps) {
                         type="button"
                         disabled={isBusy}
                         onClick={() => void handleMarkCaught(sp.id, sp.name)}
-                        className="inline-flex flex-1 items-center justify-center gap-1 rounded-lg border border-[var(--pr-accent-emerald)]/45 bg-[var(--pr-accent-emerald)]/12 px-2 py-1.5 text-[11px] font-semibold text-[var(--pr-accent-emerald)] transition-colors hover:bg-[var(--pr-accent-emerald)]/22 disabled:opacity-50"
+                        className="inline-flex flex-1 items-center justify-center gap-1 rounded-lg border border-[var(--pr-accent-emerald)]/45 bg-[var(--pr-chip-emerald-bg)] px-2 py-1.5 text-[11px] font-semibold text-[var(--pr-accent-emerald-text)] transition-colors hover:bg-[var(--pr-accent-emerald)]/22 disabled:opacity-50"
                       >
                         <CheckCircle2 className="h-3 w-3" aria-hidden="true" />
                         Segna Catturato
