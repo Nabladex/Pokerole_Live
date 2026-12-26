@@ -28,9 +28,12 @@ import {
 } from './heldItems';
 import {
   absorbDamageWithSubstitute,
+  checkBatonPassSelfBoostLock,
   doesMoveBypassSubstitute,
   getEffectiveMoveFlags,
   getEffectiveMoveType,
+  getMoveDefenseTargetOverride,
+  getMoveSecondaryDamageType,
   isBatonPassMove,
   isPerishSongMove,
   isSubstituteMove,
@@ -38,6 +41,7 @@ import {
   resolveDynamicMoveBonus,
   resolveSpecialDamageFormula,
   resolveSpecialPostMoveEffects,
+  usesDefenderAttackStat,
   type LastDamageTakenRecord,
 } from './moveFormulas';
 import {
@@ -1344,6 +1348,11 @@ export interface DamageInput {
   defenderMaxHp?: number;
   alreadyHitByRuination?: boolean;
   ignoreRuinationLimit?: boolean;
+  statLoweredThisRound?: boolean;
+  allyFaintedRecently?: boolean;
+  defenderDamagedByAttackerThisRound?: boolean;
+  assistingAlliesCount?: number;
+  rng?: () => number;
 }
 
 export interface DamageBreakdown {
@@ -1367,6 +1376,7 @@ export interface DamageBreakdown {
   typeEffectiveness: TypeEffectivenessResult;
   formulaText: string;
   fixedDamage?: number;
+  healAttackerHp?: number;
   maxDamageCap?: number;
   warningIt?: string;
   ignoreAllImmunities?: boolean;
@@ -1478,7 +1488,20 @@ export function calculateDamagePool(
       ? input.attackerTransform.teraType
       : undefined;
 
-  const effectiveMoveType = getEffectiveMoveType(move, weather);
+  const attackerDerived = calculateDerivedStats(
+    attacker,
+    attackerSpecies,
+    defenseMode,
+    isDefenderUnaware ? undefined : attackerModifiers,
+    {
+      weather,
+      terrain: input.terrain,
+      activeTransform: input.attackerTransform,
+    },
+  );
+
+  const effectiveMoveType = getEffectiveMoveType(move, weather, input.terrain);
+  const secondaryDamageType = getMoveSecondaryDamageType(move);
   const moveFlags = getEffectiveMoveFlags(move);
   const transformMods = resolveTransformationCombatModifiers({
     attacker,
@@ -1496,6 +1519,8 @@ export function calculateDamagePool(
     move,
     attacker,
     defender,
+    attackerMaxHp: attackerDerived.maxHp,
+    attackerSpecies,
     defenderMaxHp: input.defenderMaxHp,
     defenderSpecies,
     defenseMode,
@@ -1507,7 +1532,7 @@ export function calculateDamagePool(
   });
   const ignoreAllImmunities = Boolean(specialFormula?.ignoreAllImmunities);
 
-  const rawTypeEffectiveness = ignoreAllImmunities
+  const primaryTypeEffectiveness = ignoreAllImmunities
     ? { modifier: 0 as const, immune: false, labelIt: 'Neutro (ignora immunità)' }
     : getTypeEffectiveness(
         effectiveMoveType,
@@ -1518,6 +1543,41 @@ export function calculateDamagePool(
         weather,
         isDamageImmunityBypassAbility(attacker),
       );
+
+  let rawTypeEffectiveness: TypeEffectivenessResult = primaryTypeEffectiveness;
+  if (!ignoreAllImmunities && secondaryDamageType) {
+    const secondaryEff = getTypeEffectiveness(
+      secondaryDamageType,
+      effectiveDefenderTypes,
+      typeChart,
+      damageImmunityDefenderAbility,
+      isHeldItemActive(defender) ? defender.heldItem : undefined,
+      weather,
+      isDamageImmunityBypassAbility(attacker),
+    );
+    if (primaryTypeEffectiveness.immune || secondaryEff.immune) {
+      rawTypeEffectiveness = primaryTypeEffectiveness.immune
+        ? primaryTypeEffectiveness
+        : secondaryEff;
+    } else {
+      const combinedMod = Math.max(
+        -2,
+        Math.min(2, primaryTypeEffectiveness.modifier + secondaryEff.modifier),
+      ) as -2 | -1 | 0 | 1 | 2;
+      const dualLabelMap: Record<-2 | -1 | 0 | 1 | 2, string> = {
+        2: 'Estremamente Efficace (+2)',
+        1: 'Super Efficace (+1)',
+        0: 'Neutrale',
+        [-1]: 'Non Molto Efficace (-1)',
+        [-2]: 'Quasi Inefficace (-2)',
+      };
+      rawTypeEffectiveness = {
+        modifier: combinedMod,
+        immune: false,
+        labelIt: dualLabelMap[combinedMod],
+      };
+    }
+  }
 
   const typeEffectiveness: TypeEffectivenessResult =
     !ignoreAllImmunities &&
@@ -1596,6 +1656,32 @@ export function calculateDamagePool(
           labelIt: 'Immune (Corpo Aureo)',
         },
         formulaText: 'Corpo Aureo → Mossa di Supporto bloccata',
+      };
+    }
+    if (specialFormula?.fixedDamage !== undefined) {
+      return {
+        isSupport: false,
+        immune: false,
+        attackStatLabel: '-',
+        attackStatValue: 0,
+        movePower: 0,
+        stab: 0,
+        criticalBonus: 0,
+        abilityBonus: 0,
+        extraDice: 0,
+        targetDefenseLabel: 'Ignorata',
+        targetDefenseValue: 0,
+        rawPool: specialFormula.fixedDamage,
+        finalDicePool: 0,
+        damagePainPenalty: 0,
+        typeEffectiveness,
+        formulaText: specialFormula.labelIt,
+        fixedDamage: specialFormula.fixedDamage,
+        ...(specialFormula.healAttackerHp !== undefined
+          ? { healAttackerHp: specialFormula.healAttackerHp }
+          : {}),
+        ...(specialFormula.warningIt ? { warningIt: specialFormula.warningIt } : {}),
+        ...(ignoreAllImmunities ? { ignoreAllImmunities: true } : {}),
       };
     }
     return {
@@ -1729,8 +1815,11 @@ export function calculateDamagePool(
     moveFlags.isSound && damageImmunityDefenderAbility === 'soundproof';
 
   const isSpecial = move.category === 'Special';
-  const targetDefenseLabel = isSpecial ? 'Dif. Sp.' : 'Difesa';
-  const baseTargetDefense = isSpecial
+  const targetsPhysicalDefense =
+    !isSpecial || getMoveDefenseTargetOverride(move) === 'physical';
+  const usesSpDefense = !targetsPhysicalDefense;
+  const targetDefenseLabel = usesSpDefense ? 'Dif. Sp.' : 'Difesa';
+  const baseTargetDefense = usesSpDefense
     ? defenderDerived.baseSpDefense
     : defenderDerived.baseDefense;
   const defenseCap = Math.max(
@@ -1741,15 +1830,15 @@ export function calculateDamagePool(
       speciesId: defenderSpecies.id,
     }),
   );
-  let targetDefenseValue = isSpecial
+  let targetDefenseValue = usesSpDefense
     ? defenderDerived.effectiveSpDefense
     : defenderDerived.effectiveDefense;
 
   // Corebook p. 93: Sandstorm +1 Sp.Def for Rock; Snow +1 Def for Ice (cap via resolveCombatStatCap; Bufera/hail grants no Def bonus)
-  if (weather === 'sandstorm' && isSpecial && effectiveDefenderTypes.includes('Rock')) {
+  if (weather === 'sandstorm' && usesSpDefense && effectiveDefenderTypes.includes('Rock')) {
     targetDefenseValue = clampDefenseStat(targetDefenseValue + 1, defenseCap);
   }
-  if (weather === 'snow' && !isSpecial && effectiveDefenderTypes.includes('Ice')) {
+  if (weather === 'snow' && !usesSpDefense && effectiveDefenderTypes.includes('Ice')) {
     targetDefenseValue = clampDefenseStat(targetDefenseValue + 1, defenseCap);
   }
   if (!bypassesCover && coverCfg.defenseBonus > 0) {
@@ -1761,7 +1850,7 @@ export function calculateDamagePool(
   // Defensive Abilities (Blocco 2): flat final-damage abilities (fur-coat, ice-scales,
   // fluffy) are applied post-roll via resolvePostRollAbilityDamageModifiers.
   if (
-    !isSpecial &&
+    !usesSpDefense &&
     fullEffectDefenderAbility === 'marvel-scale' &&
     hasPermanentStatusProblem(defender.statuses)
   ) {
@@ -1856,53 +1945,75 @@ export function calculateDamagePool(
     };
   }
 
+  const candidateDamageAttrs: PhysicalAttributeKey[] =
+    move.damageAttributes && move.damageAttributes.length > 0
+      ? move.damageAttributes
+      : [isSpecial ? 'special' : 'strength'];
+
   let attackStatLabel = isSpecial ? 'Speciale' : 'Forza';
-  let attackStatValue = getEffectivePhysicalAttribute(
-    attacker,
-    isSpecial ? 'special' : 'strength',
-    isDefenderUnaware ? undefined : attackerModifiers,
-    {
-      weather,
-      terrain: input.terrain,
-      activeTransform: input.attackerTransform,
-      speciesId: attackerSpecies.id,
-    },
-  );
+  let attackStatValue = -1;
 
-  if (!isSpecial && (attackerAb === 'huge-power' || attackerAb === 'pure-power')) {
-    attackStatValue = clampCombatStat(
-      attackStatValue + getPowerAbilityStrengthBonus(attacker.rank),
-      transformMods.attackerStatCap,
-    );
-  }
-
-  if (!isSpecial && move.damageAttributes?.includes('dexterity')) {
-    const dexVal = getEffectivePhysicalAttribute(
-      attacker,
-      'dexterity',
-      isDefenderUnaware ? undefined : attackerModifiers,
-      {
-        weather,
-        terrain: input.terrain,
-        activeTransform: input.attackerTransform,
-        speciesId: attackerSpecies.id,
-      },
-    );
-    if (dexVal > attackStatValue) {
-      attackStatValue = dexVal;
-      attackStatLabel = 'Destrezza';
+  if (usesDefenderAttackStat(move)) {
+    const defenderAttrs: PhysicalAttributeKey[] =
+      move.damageAttributes && move.damageAttributes.length > 0
+        ? move.damageAttributes
+        : ['strength', 'special'];
+    for (const attr of defenderAttrs) {
+      const val = getEffectivePhysicalAttribute(
+        defender,
+        attr,
+        isAttackerUnaware ? undefined : defenderModifiers,
+        {
+          weather,
+          terrain: input.terrain,
+          activeTransform: input.defenderTransform,
+          speciesId: defenderSpecies.id,
+        },
+      );
+      if (val > attackStatValue) {
+        attackStatValue = val;
+        attackStatLabel = `${ATTRIBUTE_LABELS_IT[attr] ?? attr} (Avv.)`;
+      }
+    }
+  } else {
+    for (const attr of candidateDamageAttrs) {
+      let val = getEffectivePhysicalAttribute(
+        attacker,
+        attr,
+        isDefenderUnaware ? undefined : attackerModifiers,
+        {
+          weather,
+          terrain: input.terrain,
+          activeTransform: input.attackerTransform,
+          speciesId: attackerSpecies.id,
+        },
+      );
+      if (
+        attr === 'strength' &&
+        !isSpecial &&
+        (attackerAb === 'huge-power' || attackerAb === 'pure-power')
+      ) {
+        val = clampCombatStat(
+          val + getPowerAbilityStrengthBonus(attacker.rank),
+          transformMods.attackerStatCap,
+        );
+      }
+      if (
+        attr === 'special' &&
+        isSpecial &&
+        isSunnyWeather(weather) &&
+        attackerAb === 'solar-power'
+      ) {
+        val = clampCombatStat(val + 2, transformMods.attackerStatCap);
+      }
+      if (val > attackStatValue) {
+        attackStatValue = val;
+        attackStatLabel = ATTRIBUTE_LABELS_IT[attr] ?? attr;
+      }
     }
   }
-
-  if (
-    isSpecial &&
-    isSunnyWeather(weather) &&
-    attackerAb === 'solar-power'
-  ) {
-    attackStatValue = clampCombatStat(
-      attackStatValue + 2,
-      transformMods.attackerStatCap,
-    );
+  if (attackStatValue < 0) {
+    attackStatValue = 0;
   }
 
   const hasBaseStab =
@@ -2021,13 +2132,23 @@ export function calculateDamagePool(
     defender,
     attackerSpecies,
     defenderSpecies,
+    attackerMaxHp: attackerDerived.maxHp,
+    defenderMaxHp: input.defenderMaxHp ?? defenderDerived.maxHp,
+    defenseMode,
     attackerDexterity: attackerDex,
     defenderDexterity: defenderDerived.effectiveDexterity,
     attackerModifiers,
     defenderModifiers: isAttackerUnaware ? undefined : defenderModifiers,
     weather,
+    terrain: input.terrain,
     itemsMap: input.itemsMap,
+    lastDamageTaken: input.lastDamageTaken,
     defenderTransform: input.defenderTransform,
+    statLoweredThisRound: input.statLoweredThisRound,
+    allyFaintedRecently: input.allyFaintedRecently,
+    defenderDamagedByAttackerThisRound: input.defenderDamagedByAttackerThisRound,
+    assistingAlliesCount: input.assistingAlliesCount,
+    rng: input.rng,
     masterOverride: input.masterOverride,
   });
 
@@ -2077,17 +2198,9 @@ export function calculateDamagePool(
 
   const finalDicePool = Math.max(1, rawPool);
 
-  const attackerRankCfg = RANK_CONFIGS[attacker.rank];
-  const attackerMaxHp =
-    attackerSpecies.baseHp +
-    attacker.attributes.vitality +
-    (attacker.isAlpha ? 2 : 0) +
-    (attacker.vitaminHpBonus ?? 0) +
-    attackerRankCfg.flatStatBonus;
-
   const attackerPain = getPainPenalization(
     attacker.currentHp,
-    attackerMaxHp,
+    attackerDerived.maxHp,
   ).penalty;
 
   const damagePainIgnored =
@@ -2179,7 +2292,10 @@ export function rollDamage(
   typeChart: TypeChart,
   rng: () => number = Math.random,
 ): DamageRollResult {
-  const breakdown = calculateDamagePool(input, typeChart);
+  const breakdown = calculateDamagePool(
+    { ...input, rng: input.rng ?? rng },
+    typeChart,
+  );
   return resolveDamageRollWithDice(input, typeChart, breakdown, undefined, rng);
 }
 
@@ -2302,7 +2418,11 @@ export function resolveDamageRollWithDice(
     }
 
     dmg = Math.max(0, baseDamage + typeModifierApplied);
-    const effectiveMoveTypeForRoll = getEffectiveMoveType(input.move, input.weather);
+    const effectiveMoveTypeForRoll = getEffectiveMoveType(
+      input.move,
+      input.weather,
+      input.terrain,
+    );
     const postRollAbilityMods = resolvePostRollAbilityDamageModifiers({
       attacker: input.attacker,
       defender: input.defender,
@@ -3928,6 +4048,9 @@ export interface PostMoveEffectsResult {
   attackerSelfHpCost?: number;
   attackerStatChanges?: Partial<StatModifiers>;
   defenderStatBoosts?: Partial<StatModifiers>;
+  cureDefenderStatuses?: StatusAilmentId[];
+  defenderNeutralDamage?: number;
+  warningIt?: string;
   eventsIt: string[];
 }
 
@@ -4151,6 +4274,7 @@ export function resolvePostMoveEffects(
     attackerTransform: input.attackerTransform,
     defenderTransform: input.defenderTransform,
     rng: input.rng,
+    masterOverride: input.masterOverride,
   });
 
   // 10. Abilità reattive del difensore su colpo subito (Spargisemi, Sputasabbia, Vento Propizio)
@@ -4413,10 +4537,41 @@ export function resolvePostMoveEffects(
     eventsIt.push(...specialPost.eventsIt);
   }
 
+  const batonPassLockCheck = checkBatonPassSelfBoostLock(attacker, {
+    isSelfInflicted: true,
+    changes: specialPost.attackerStatChanges,
+    masterOverride: input.masterOverride,
+  });
+  let effectiveAttackerStatChanges: Partial<StatModifiers> =
+    specialPost.attackerStatChanges;
+  if (batonPassLockCheck.warningIt) {
+    eventsIt.push(batonPassLockCheck.warningIt);
+  }
+  if (batonPassLockCheck.blocked) {
+    const filtered: Partial<StatModifiers> = {};
+    for (const [k, v] of Object.entries(specialPost.attackerStatChanges) as Array<
+      [keyof StatModifiers, number | undefined]
+    >) {
+      if (typeof v === 'number' && v < 0) {
+        filtered[k] = v;
+      }
+    }
+    effectiveAttackerStatChanges = filtered;
+  }
+
+  const effectiveAttackerHealHp =
+    attackerHealHp + (specialPost.attackerHealHp ?? 0);
+  const combinedPostWarningIt = [
+    specialPost.warningIt,
+    batonPassLockCheck.warningIt,
+  ]
+    .filter(Boolean)
+    .join(' ');
+
   return {
     drainHealHp,
     shellBellHealHp,
-    attackerHealHp,
+    attackerHealHp: effectiveAttackerHealHp,
     nextWeather: reactiveWeather,
     weatherRounds: reactiveWeatherRounds,
     weatherRockBonusRounds,
@@ -4460,12 +4615,20 @@ export function resolvePostMoveEffects(
     ...(effectiveAttackerSelfHpCost > 0
       ? { attackerSelfHpCost: effectiveAttackerSelfHpCost }
       : {}),
-    ...(Object.keys(specialPost.attackerStatChanges).length > 0
-      ? { attackerStatChanges: specialPost.attackerStatChanges }
+    ...(Object.keys(effectiveAttackerStatChanges).length > 0
+      ? { attackerStatChanges: effectiveAttackerStatChanges }
       : {}),
     ...(Object.keys(defenderStatBoosts).length > 0
       ? { defenderStatBoosts }
       : {}),
+    ...(specialPost.cureDefenderStatuses &&
+    specialPost.cureDefenderStatuses.length > 0
+      ? { cureDefenderStatuses: specialPost.cureDefenderStatuses }
+      : {}),
+    ...(specialPost.defenderNeutralDamage !== undefined
+      ? { defenderNeutralDamage: specialPost.defenderNeutralDamage }
+      : {}),
+    ...(combinedPostWarningIt ? { warningIt: combinedPostWarningIt } : {}),
     eventsIt,
   };
 }

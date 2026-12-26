@@ -11,6 +11,8 @@ import type {
   PokemonType,
   RankId,
   StatModifiers,
+  StatusAilmentId,
+  TerrainId,
   WeatherId,
 } from '../types';
 import {
@@ -201,15 +203,29 @@ export function isItemRemovableByKnockOff(
 export function getEffectiveMoveType(
   move: Pick<MoveData, 'id' | 'type'>,
   weather?: WeatherId,
+  terrain?: TerrainId,
 ): PokemonType {
-  const id = normMoveId(move.id);
-  if (id === 'palla-clima' && weather && weather !== 'none') {
-    if (weather === 'sunny' || weather === 'harsh-sunlight') return 'Fire';
-    if (weather === 'rain' || weather === 'heavy-rain') return 'Water';
-    if (weather === 'sandstorm') return 'Rock';
-    if (weather === 'hail' || weather === 'snow') return 'Ice';
+  const spec = getMoveFormulaSpec(move.id);
+  if (spec?.resolveType) {
+    return spec.resolveType({ move, weather, terrain });
   }
   return move.type;
+}
+
+export function getMoveDefenseTargetOverride(
+  move: Pick<MoveData, 'id'>,
+): 'physical' | undefined {
+  return getMoveFormulaSpec(move.id)?.defenseTargetOverride;
+}
+
+export function usesDefenderAttackStat(move: Pick<MoveData, 'id'>): boolean {
+  return Boolean(getMoveFormulaSpec(move.id)?.useDefenderAttackStat);
+}
+
+export function getMoveSecondaryDamageType(
+  move: Pick<MoveData, 'id'>,
+): PokemonType | undefined {
+  return getMoveFormulaSpec(move.id)?.secondaryDamageType;
 }
 
 function sumPositiveStatModifiers(modifiers?: StatModifiers): number {
@@ -224,7 +240,7 @@ function sumPositiveStatModifiers(modifiers?: StatModifiers): number {
 }
 
 // ---------------------------------------------------------------------------
-// 3. Danno Fisso, Frazionario, Rango & OHKO (Corebook 3.0 ITA)
+// 3. Danno Fisso, Frazionario, Rango, OHKO & Registry Formule (Corebook 3.0 ITA)
 // ---------------------------------------------------------------------------
 
 export interface SpecialFixedDamageResult {
@@ -232,6 +248,7 @@ export interface SpecialFixedDamageResult {
   fixedDamage?: number;
   dicePoolOverride?: number;
   maxDamageCap?: number;
+  healAttackerHp?: number;
   ignoreDefenses: boolean;
   ignoreAllImmunities?: boolean;
   blockedByMaxImmunity?: boolean;
@@ -240,24 +257,139 @@ export interface SpecialFixedDamageResult {
   labelIt: string;
 }
 
-const OHKO_MOVE_IDS = new Set([
-  'ghigliottina',
-  'perforcorno',
-  'abisso',
-  'purogelo',
-]);
-
-const RANK_SCALED_MOVE_IDS = new Set([
-  'movimento-sismico',
-  'ombra-notturna',
-  'psiconda',
-]);
-
 export interface LastDamageTakenRecord {
   amount: number;
   category: 'physical' | 'special';
   attackerId?: string;
   damagePoolRolled?: number;
+}
+
+export interface SpecialDamageFormulaInput {
+  move: MoveData;
+  attacker: PokemonInstance;
+  defender: PokemonInstance;
+  attackerMaxHp?: number;
+  attackerSpecies?: PokemonSpecies;
+  defenderMaxHp?: number;
+  defenderSpecies?: PokemonSpecies;
+  defenseMode?: DefenseRuleMode;
+  alreadyHitByRuination?: boolean;
+  ignoreRuinationLimit?: boolean;
+  lastDamageTaken?: LastDamageTakenRecord;
+  defenderTransform?: ActiveTransformation;
+  masterOverride?: boolean;
+}
+
+export interface DynamicMoveBonusInput {
+  move: MoveData;
+  attacker: PokemonInstance;
+  defender: PokemonInstance;
+  attackerSpecies?: PokemonSpecies;
+  defenderSpecies?: PokemonSpecies;
+  attackerMaxHp?: number;
+  defenderMaxHp?: number;
+  defenseMode?: DefenseRuleMode;
+  attackerDexterity: number;
+  defenderDexterity: number;
+  attackerModifiers?: StatModifiers;
+  defenderModifiers?: StatModifiers;
+  weather?: WeatherId;
+  terrain?: TerrainId;
+  itemsMap?: Record<string, ItemData>;
+  lastDamageTaken?: LastDamageTakenRecord;
+  defenderTransform?: ActiveTransformation;
+  statLoweredThisRound?: boolean;
+  allyFaintedRecently?: boolean;
+  defenderDamagedByAttackerThisRound?: boolean;
+  assistingAlliesCount?: number;
+  rng?: () => number;
+  masterOverride?: boolean;
+}
+
+export interface DynamicMoveBonusResult {
+  bonusDice: number;
+  notes: string[];
+  knockOffDefenderItem: boolean;
+  ignoreBurnPenalty: boolean;
+  blockedByMaxImmunity?: boolean;
+  blockedReasonIt?: string;
+  warningIt?: string;
+}
+
+export interface SpecialPostMoveFieldResult {
+  clearAttackerHazards: boolean;
+  clearAllHazards: boolean;
+  clearAllScreens: boolean;
+  clearTerrain: boolean;
+  clearAttackerTrapped: boolean;
+  clearAttackerLeechSeed: boolean;
+  resetAllStatModifiers: boolean;
+  resetDefenderStatModifiers: boolean;
+  setAttackerTailwindRounds: number;
+  applyLeechSeedToDefender: boolean;
+  applyCurseToDefender: boolean;
+  markDefenderHitByCatastrofe: boolean;
+  attackerSelfHpCost: number;
+  attackerStatChanges: Partial<StatModifiers>;
+  cureDefenderStatuses?: StatusAilmentId[];
+  attackerHealHp?: number;
+  defenderNeutralDamage?: number;
+  warningIt?: string;
+  eventsIt: string[];
+}
+
+export interface SpecialPostMoveInput {
+  move: MoveData;
+  attacker: PokemonInstance;
+  defender?: PokemonInstance;
+  attackerTypes?: PokemonType[];
+  defenderTypes?: PokemonType[];
+  attackerMaxHp?: number;
+  attackerSpecies?: PokemonSpecies;
+  defenderMaxHp?: number;
+  defenderSpecies?: PokemonSpecies;
+  defenseMode?: DefenseRuleMode;
+  attackerTransform?: ActiveTransformation;
+  defenderTransform?: ActiveTransformation;
+  rng?: () => number;
+  masterOverride?: boolean;
+}
+
+export interface MoveFormulaSpec {
+  id: string;
+  aliases?: readonly string[];
+  defenseTargetOverride?: 'physical';
+  useDefenderAttackStat?: boolean;
+  secondaryDamageType?: PokemonType;
+  isWeightMove?: boolean;
+  resolveType?: (ctx: {
+    move: Pick<MoveData, 'id' | 'type'>;
+    weather?: WeatherId;
+    terrain?: TerrainId;
+  }) => PokemonType;
+  resolveSpecialDamage?: (
+    input: SpecialDamageFormulaInput,
+    helpers: {
+      resolvedAttackerMaxHp: number;
+      resolvedDefenderMaxHp: number;
+    },
+  ) => SpecialFixedDamageResult | null;
+  resolveDynamicBonus?: (
+    input: DynamicMoveBonusInput,
+    helpers: {
+      resolvedAttackerMaxHp: number;
+      resolvedDefenderMaxHp: number;
+    },
+  ) => Partial<DynamicMoveBonusResult> | null;
+  resolvePostMove?: (
+    input: SpecialPostMoveInput,
+    result: SpecialPostMoveFieldResult,
+    helpers: {
+      resolvedAttackerMaxHp: number;
+      effAttackerTypes: PokemonType[];
+      effDefenderTypes: PokemonType[];
+    },
+  ) => void;
 }
 
 function getReactionBaseDamagePool(record?: LastDamageTakenRecord): number {
@@ -272,311 +404,1071 @@ function getReactionBaseDamagePool(record?: LastDamageTakenRecord): number {
   return record.amount > 0 ? Math.floor(record.amount) : 0;
 }
 
-export function resolveSpecialDamageFormula(input: {
-  move: MoveData;
-  attacker: PokemonInstance;
-  defender: PokemonInstance;
-  defenderMaxHp?: number;
-  defenderSpecies?: PokemonSpecies;
-  defenseMode?: DefenseRuleMode;
-  alreadyHitByRuination?: boolean;
-  ignoreRuinationLimit?: boolean;
-  lastDamageTaken?: LastDamageTakenRecord;
-  defenderTransform?: ActiveTransformation;
-  masterOverride?: boolean;
-}): SpecialFixedDamageResult | null {
-  const id = normMoveId(input.move.id);
-  const { attacker, defender } = input;
+function resolvePokemonMaxHp(
+  pokemon: PokemonInstance,
+  explicitMaxHp?: number,
+  species?: PokemonSpecies,
+  defenseMode: DefenseRuleMode = 'videogame',
+): number {
+  if (
+    typeof explicitMaxHp === 'number' &&
+    Number.isFinite(explicitMaxHp) &&
+    explicitMaxHp > 0
+  ) {
+    return Math.floor(explicitMaxHp);
+  }
+  if (species) {
+    return calculateDerivedStats(pokemon, species, defenseMode).maxHp;
+  }
+  return Math.max(0, pokemon.currentHp);
+}
 
-  const resolvedDefenderMaxHp =
-    typeof input.defenderMaxHp === 'number' &&
-    Number.isFinite(input.defenderMaxHp) &&
-    input.defenderMaxHp > 0
-      ? Math.floor(input.defenderMaxHp)
-      : input.defenderSpecies
-        ? calculateDerivedStats(
-            defender,
-            input.defenderSpecies,
-            input.defenseMode ?? 'videogame',
-          ).maxHp
-        : Math.max(0, defender.currentHp);
+function resolveCounterReactionFormula(
+  input: SpecialDamageFormulaInput,
+  allowedCategories: 'physical' | 'special' | 'both',
+): SpecialFixedDamageResult {
+  const { move, attacker, defender, masterOverride } = input;
+  const last =
+    input.lastDamageTaken ??
+    (attacker.lastDamageTakenThisRound as LastDamageTakenRecord | undefined);
+  const categoryMatches =
+    Boolean(last) &&
+    (allowedCategories === 'both' || last?.category === allowedCategories);
 
-  if (id === 'sonicboom') {
+  if (!last || !categoryMatches) {
     return {
+      kind: 'fixed',
+      fixedDamage: 0,
+      ignoreDefenses: true,
+      labelIt: `${move.nameIt} — Fallisce: nessun attacco compatibile subito in questo Round.`,
+    };
+  }
+
+  const attackerMismatch = Boolean(
+    last.attackerId && last.attackerId !== defender.instanceId,
+  );
+  if (attackerMismatch && !masterOverride) {
+    const warningIt = `⚠️ ${move.nameIt}: l'ultimo attacco subito non proveniva da ${defender.nickname} (bersaglio diverso; attivabile con Override Master).`;
+    return {
+      kind: 'fixed',
+      fixedDamage: 0,
+      ignoreDefenses: true,
+      warningIt,
+      labelIt: `${move.nameIt} — Fallisce: l'ultimo attacco subito non proveniva da ${defender.nickname}.`,
+    };
+  }
+
+  const basePool = getReactionBaseDamagePool(last);
+  if (basePool <= 0) {
+    return {
+      kind: 'fixed',
+      fixedDamage: 0,
+      ignoreDefenses: true,
+      labelIt: `${move.nameIt} — Fallisce: nessun attacco compatibile subito in questo Round.`,
+    };
+  }
+
+  const pool = basePool + 2;
+  const warningIt =
+    attackerMismatch && masterOverride
+      ? `⚠️ Override Master: ${move.nameIt} applicato nonostante l'ultimo attacco subito non provenisse da ${defender.nickname}.`
+      : undefined;
+  return {
+    kind: 'reaction-pool',
+    dicePoolOverride: pool,
+    ignoreDefenses: true,
+    ...(warningIt ? { warningIt } : {}),
+    labelIt: `${move.nameIt}: ${pool} d6 (${basePool} riserva subita + 2, ignora Difese)${warningIt ? ` [${warningIt}]` : ''}`,
+  };
+}
+
+function resolveRankScaledFormula(
+  input: SpecialDamageFormulaInput,
+): SpecialFixedDamageResult {
+  const dice = RANK_FIXED_DAMAGE_DICE[input.attacker.rank] ?? 1;
+  return {
+    kind: 'rank-pool',
+    dicePoolOverride: dice,
+    ignoreDefenses: true,
+    labelIt: `${input.move.nameIt}: ${dice} d6 per Rango (ignora Difese)`,
+  };
+}
+
+function resolveOhkoFormula(
+  input: SpecialDamageFormulaInput,
+): SpecialFixedDamageResult {
+  const { move, defender } = input;
+  const maxCheck = checkMaxImmunity(input.defenderTransform, 'ohko', {
+    masterOverride: input.masterOverride,
+    targetName: defender.nickname,
+    moveName: move.nameIt,
+  });
+  if (maxCheck.blocked) {
+    return {
+      kind: 'fixed',
+      fixedDamage: 0,
+      ignoreDefenses: true,
+      blockedByMaxImmunity: true,
+      labelIt:
+        maxCheck.reasonIt ??
+        `${move.nameIt} — Fallisce: bersaglio Dynamax/Gigamax immune alle mosse OHKO.`,
+    };
+  }
+  const dmg = Math.max(0, defender.currentHp);
+  return {
+    kind: 'ohko',
+    fixedDamage: dmg,
+    ignoreDefenses: true,
+    applyLethalDamage: 1,
+    ...(maxCheck.warningIt ? { warningIt: maxCheck.warningIt } : {}),
+    labelIt: `${move.nameIt} (OHKO/Letale): ${dmg} danni + 1 Danno Letale${
+      maxCheck.warningIt ? ` [${maxCheck.warningIt}]` : ''
+    }`,
+  };
+}
+
+function resolveHpMissingScaledBonus(
+  input: DynamicMoveBonusInput,
+  resolvedAttackerMaxHp: number,
+  direction: 'decrease' | 'increase',
+): Partial<DynamicMoveBonusResult> {
+  const missingHp = Math.max(
+    0,
+    resolvedAttackerMaxHp - Math.max(0, input.attacker.currentHp),
+  );
+  const deltaMag = Math.min(5, missingHp);
+  if (deltaMag <= 0) return {};
+  const bonusDice = direction === 'decrease' ? -deltaMag : deltaMag;
+  const sign = bonusDice > 0 ? '+' : '−';
+  return {
+    bonusDice,
+    notes: [`${input.move.nameIt} (${sign}${deltaMag} per ${missingHp} PS mancanti)`],
+  };
+}
+
+function resolvePainSplitEffect(
+  attacker: PokemonInstance,
+  defender: PokemonInstance | undefined,
+  resolvedAttackerMaxHp: number,
+  masterOverride?: boolean,
+): {
+  failed: boolean;
+  dealt: number;
+  heal: number;
+  warningIt?: string;
+  labelIt: string;
+} {
+  const halfAttackerHp = Math.floor(resolvedAttackerMaxHp / 2);
+  const aboveHalfHp = attacker.currentHp > halfAttackerHp;
+  if (aboveHalfHp && !masterOverride) {
+    const warningIt = `⚠️ Malcomune fallisce: ${attacker.nickname} ha più di metà PS (${attacker.currentHp}/${resolvedAttackerMaxHp}, soglia ≤ ${halfAttackerHp}; attivabile con Override Master).`;
+    return {
+      failed: true,
+      dealt: 0,
+      heal: 0,
+      warningIt,
+      labelIt: `Malcomune — Fallisce: ${attacker.nickname} ha più di metà PS (${attacker.currentHp}/${resolvedAttackerMaxHp}).`,
+    };
+  }
+
+  const maxNonLethal = defender ? Math.max(0, defender.currentHp - 1) : 0;
+  const dealt = Math.min(3, maxNonLethal);
+  const heal = dealt;
+  const warningIt =
+    aboveHalfHp && masterOverride
+      ? `⚠️ Override Master: Malcomune consentito nonostante ${attacker.nickname} abbia più di metà PS (${attacker.currentHp}/${resolvedAttackerMaxHp}).`
+      : undefined;
+  return {
+    failed: false,
+    dealt,
+    heal,
+    ...(warningIt ? { warningIt } : {}),
+    labelIt: `Malcomune: ${dealt} ${dealt === 1 ? 'danno neutrale' : 'danni neutrali'} al bersaglio (non scende sotto 1 PS) e cura ${heal} PS a ${attacker.nickname}${warningIt ? ` [${warningIt}]` : ''}.`,
+  };
+}
+
+function resolveWeightDiffBonus(
+  input: DynamicMoveBonusInput,
+): Partial<DynamicMoveBonusResult> {
+  if (!input.attackerSpecies || !input.defenderSpecies) return {};
+  const weightDiff = Math.max(
+    0,
+    input.attackerSpecies.weightKg - input.defenderSpecies.weightKg,
+  );
+  const bonus = Math.min(4, Math.floor(weightDiff / 50));
+  return bonus > 0
+    ? {
+        bonusDice: bonus,
+        notes: [`${input.move.nameIt} (+${bonus} differenza peso)`],
+      }
+    : {};
+}
+
+function resolveTargetDamageTakenBonus(
+  input: DynamicMoveBonusInput,
+  noteLabel: string,
+): Partial<DynamicMoveBonusResult> {
+  const last =
+    input.lastDamageTaken ??
+    (input.attacker.lastDamageTakenThisRound as LastDamageTakenRecord | undefined);
+  if (!last || last.amount <= 0) return {};
+
+  const attackerMismatch = Boolean(
+    last.attackerId && last.attackerId !== input.defender.instanceId,
+  );
+  if (attackerMismatch && !input.masterOverride) {
+    const warningIt = `⚠️ ${input.move.nameIt}: nessun danno subito da ${input.defender.nickname} in questo Round (ultimo danno da un bersaglio diverso; attivabile con Override Master).`;
+    return {
+      bonusDice: 0,
+      notes: [warningIt],
+      warningIt,
+    };
+  }
+
+  const warningIt =
+    attackerMismatch && input.masterOverride
+      ? `⚠️ Override Master: bonus di ${input.move.nameIt} applicato nonostante l'ultimo danno non provenisse da ${input.defender.nickname}.`
+      : undefined;
+  return {
+    bonusDice: 2,
+    notes: [
+      `${input.move.nameIt} (+2 ${noteLabel})`,
+      ...(warningIt ? [warningIt] : []),
+    ],
+    ...(warningIt ? { warningIt } : {}),
+  };
+}
+
+const REGISTRY_ENTRIES: readonly MoveFormulaSpec[] = [
+  // --- Defense-target overrides (Psyshock family, Corebook pp. 500, 526-527) ---
+  { id: 'psicoshock', defenseTargetOverride: 'physical' },
+  { id: 'psicobotta', defenseTargetOverride: 'physical' },
+  { id: 'spadamistica', defenseTargetOverride: 'physical' },
+
+  // --- Target-stat & Dual-type moves (Corebook pp. 467, 500) ---
+  { id: 'ripicca', useDefenderAttackStat: true },
+  { id: 'schiacciatuffo', secondaryDamageType: 'Flying' },
+
+  // --- Weather & Terrain type-shifting + bonus moves ---
+  {
+    id: 'palla-clima',
+    resolveType: ({ move, weather }) => {
+      if (weather && weather !== 'none') {
+        if (weather === 'sunny' || weather === 'harsh-sunlight') return 'Fire';
+        if (weather === 'rain' || weather === 'heavy-rain') return 'Water';
+        if (weather === 'sandstorm') return 'Rock';
+        if (weather === 'hail' || weather === 'snow') return 'Ice';
+      }
+      return move.type;
+    },
+    resolveDynamicBonus: (input) =>
+      input.weather && input.weather !== 'none'
+        ? { bonusDice: 2, notes: ['Palla Clima (+2 Meteo)'] }
+        : null,
+  },
+  {
+    id: 'campopulsar',
+    resolveType: ({ move, terrain }) => {
+      if (terrain === 'electric') return 'Electric';
+      if (terrain === 'grassy') return 'Grass';
+      if (terrain === 'psychic') return 'Psychic';
+      if (terrain === 'misty') return 'Fairy';
+      return move.type;
+    },
+    resolveDynamicBonus: (input) =>
+      input.terrain && input.terrain !== 'none'
+        ? { bonusDice: 2, notes: ['Campopulsar (+2 Campo attivo)'] }
+        : null,
+  },
+
+  // --- Fixed, Fractional, Rank, Endeavor & OHKO formulas ---
+  {
+    id: 'sonicboom',
+    resolveSpecialDamage: () => ({
       kind: 'fixed',
       fixedDamage: 1,
       ignoreDefenses: true,
       ignoreAllImmunities: true,
-      labelIt: 'Sonicboom: 1 danno neutrale fisso (ignora Difese, Ripari e Immunità)',
-    };
-  }
-
-  if (id === 'ira-di-drago') {
-    return {
+      labelIt:
+        'Sonicboom: 1 danno neutrale fisso (ignora Difese, Ripari e Immunità)',
+    }),
+  },
+  {
+    id: 'ira-di-drago',
+    resolveSpecialDamage: () => ({
       kind: 'fixed',
       fixedDamage: 2,
       ignoreDefenses: true,
       labelIt: 'Ira di Drago: 2 danni fissi di Tipo Drago',
-    };
-  }
-
-  if (RANK_SCALED_MOVE_IDS.has(id)) {
-    const dice = RANK_FIXED_DAMAGE_DICE[attacker.rank] ?? 1;
-    return {
-      kind: 'rank-pool',
-      dicePoolOverride: dice,
-      ignoreDefenses: true,
-      labelIt: `${input.move.nameIt}: ${dice} d6 per Rango (ignora Difese)`,
-    };
-  }
-
-  if (id === 'superzanna') {
-    const pool = Math.min(
-      10,
-      Math.max(1, Math.floor(Math.max(0, defender.currentHp) / 2)),
-    );
-    return {
-      kind: 'fractional',
-      dicePoolOverride: pool,
-      ignoreDefenses: true,
-      labelIt: `${input.move.nameIt}: ${pool} d6 Tipo Normale (½ PS rimanenti, max 10, ignora Difese)`,
-    };
-  }
-
-  if (id === 'ira-della-natura') {
-    if (defender.currentHp <= 1) {
+    }),
+  },
+  { id: 'movimento-sismico', resolveSpecialDamage: resolveRankScaledFormula },
+  { id: 'ombra-notturna', resolveSpecialDamage: resolveRankScaledFormula },
+  { id: 'psiconda', resolveSpecialDamage: resolveRankScaledFormula },
+  {
+    id: 'superzanna',
+    resolveSpecialDamage: (input) => {
+      const pool = Math.min(
+        10,
+        Math.max(1, Math.floor(Math.max(0, input.defender.currentHp) / 2)),
+      );
       return {
         kind: 'fractional',
-        fixedDamage: 0,
+        dicePoolOverride: pool,
         ignoreDefenses: true,
-        labelIt: `${input.move.nameIt} — Fallisce: il bersaglio ha ${defender.currentHp <= 0 ? '0' : '1'} PS rimanente.`,
+        labelIt: `${input.move.nameIt}: ${pool} d6 Tipo Normale (½ PS rimanenti, max 10, ignora Difese)`,
       };
-    }
-    const pool = Math.min(10, Math.floor(defender.currentHp / 2));
-    return {
-      kind: 'fractional',
-      dicePoolOverride: pool,
-      ignoreDefenses: true,
-      labelIt: `${input.move.nameIt}: ${pool} d6 (½ PS rimanenti per difetto, max 10, ignora Difese)`,
-    };
-  }
-
-  if (id === 'catastrofe') {
-    const alreadyHit = Boolean(
-      input.alreadyHitByRuination ?? defender.hitByCatastrofeThisBattle,
-    );
-    if (alreadyHit && !input.ignoreRuinationLimit) {
+    },
+  },
+  {
+    id: 'ira-della-natura',
+    resolveSpecialDamage: (input) => {
+      if (input.defender.currentHp <= 1) {
+        return {
+          kind: 'fractional',
+          fixedDamage: 0,
+          ignoreDefenses: true,
+          labelIt: `${input.move.nameIt} — Fallisce: il bersaglio ha ${input.defender.currentHp <= 0 ? '0' : '1'} PS rimanente.`,
+        };
+      }
+      const pool = Math.min(10, Math.floor(input.defender.currentHp / 2));
       return {
         kind: 'fractional',
-        fixedDamage: 0,
+        dicePoolOverride: pool,
         ignoreDefenses: true,
-        labelIt: `${input.move.nameIt} — Fallisce: il bersaglio è già stato colpito da Catastrofe in questa lotta.`,
+        labelIt: `${input.move.nameIt}: ${pool} d6 (½ PS rimanenti per difetto, max 10, ignora Difese)`,
       };
-    }
-    const pool = Math.max(1, resolvedDefenderMaxHp);
-    const warningIt =
-      alreadyHit && input.ignoreRuinationLimit
-        ? '⚠️ Override Master: bersaglio già colpito da Catastrofe in questa lotta.'
-        : undefined;
-    return {
-      kind: 'fractional',
-      dicePoolOverride: pool,
-      ignoreDefenses: true,
-      ...(warningIt ? { warningIt } : {}),
-      labelIt: `${input.move.nameIt}: ${pool} d6 (PS totali del bersaglio, ignora Difese)${warningIt ? ` [${warningIt}]` : ''}`,
-    };
-  }
-
-  if (id === 'rimonta') {
-    const pool = Math.min(
-      10,
-      Math.max(0, resolvedDefenderMaxHp - Math.max(0, attacker.currentHp)),
-    );
-    const maxDamageCap = Math.max(
-      0,
-      Math.max(0, defender.currentHp) - Math.max(0, attacker.currentHp),
-    );
-    if (pool <= 0) {
+    },
+  },
+  {
+    id: 'catastrofe',
+    resolveSpecialDamage: (input, { resolvedDefenderMaxHp }) => {
+      const alreadyHit = Boolean(
+        input.alreadyHitByRuination ?? input.defender.hitByCatastrofeThisBattle,
+      );
+      if (alreadyHit && !input.ignoreRuinationLimit) {
+        return {
+          kind: 'fractional',
+          fixedDamage: 0,
+          ignoreDefenses: true,
+          labelIt: `${input.move.nameIt} — Fallisce: il bersaglio è già stato colpito da Catastrofe in questa lotta.`,
+        };
+      }
+      const pool = Math.max(1, resolvedDefenderMaxHp);
+      const warningIt =
+        alreadyHit && input.ignoreRuinationLimit
+          ? '⚠️ Override Master: bersaglio già colpito da Catastrofe in questa lotta.'
+          : undefined;
+      return {
+        kind: 'fractional',
+        dicePoolOverride: pool,
+        ignoreDefenses: true,
+        ...(warningIt ? { warningIt } : {}),
+        labelIt: `${input.move.nameIt}: ${pool} d6 (PS totali del bersaglio, ignora Difese)${warningIt ? ` [${warningIt}]` : ''}`,
+      };
+    },
+    resolvePostMove: (_input, result) => {
+      result.markDefenderHitByCatastrofe = true;
+    },
+  },
+  {
+    id: 'rimonta',
+    resolveSpecialDamage: (input, { resolvedDefenderMaxHp }) => {
+      const pool = Math.min(
+        10,
+        Math.max(
+          0,
+          resolvedDefenderMaxHp - Math.max(0, input.attacker.currentHp),
+        ),
+      );
+      const maxDamageCap = Math.max(
+        0,
+        Math.max(0, input.defender.currentHp) -
+          Math.max(0, input.attacker.currentHp),
+      );
+      if (pool <= 0) {
+        return {
+          kind: 'endeavor',
+          fixedDamage: 0,
+          maxDamageCap: 0,
+          ignoreDefenses: true,
+          labelIt: `Rimonta — Fallisce: i PS attuali dell'attaccante sono pari o superiori ai PS massimi del bersaglio.`,
+        };
+      }
       return {
         kind: 'endeavor',
-        fixedDamage: 0,
-        maxDamageCap: 0,
+        dicePoolOverride: pool,
+        maxDamageCap,
         ignoreDefenses: true,
-        labelIt: `Rimonta — Fallisce: i PS attuali dell'attaccante sono pari o superiori ai PS massimi del bersaglio.`,
+        labelIt: `Rimonta: ${pool} d6 Tipo Normale (PS max bersaglio − PS attaccante, max 10, cap ${maxDamageCap} danni, ignora Difese)`,
       };
-    }
-    return {
-      kind: 'endeavor',
-      dicePoolOverride: pool,
-      maxDamageCap,
-      ignoreDefenses: true,
-      labelIt: `Rimonta: ${pool} d6 Tipo Normale (PS max bersaglio − PS attaccante, max 10, cap ${maxDamageCap} danni, ignora Difese)`,
-    };
-  }
+    },
+  },
+  { id: 'ghigliottina', resolveSpecialDamage: resolveOhkoFormula },
+  { id: 'perforcorno', resolveSpecialDamage: resolveOhkoFormula },
+  { id: 'abisso', resolveSpecialDamage: resolveOhkoFormula },
+  { id: 'purogelo', resolveSpecialDamage: resolveOhkoFormula },
 
-  if (OHKO_MOVE_IDS.has(id)) {
-    const maxCheck = checkMaxImmunity(input.defenderTransform, 'ohko', {
-      masterOverride: input.masterOverride,
-      targetName: defender.nickname,
-      moveName: input.move.nameIt,
-    });
-    if (maxCheck.blocked) {
+  // --- Counter / Reaction pool moves (with attackerId === defender.instanceId check) ---
+  {
+    id: 'contrattacco',
+    resolveSpecialDamage: (input) =>
+      resolveCounterReactionFormula(input, 'physical'),
+  },
+  {
+    id: 'specchiovelo',
+    resolveSpecialDamage: (input) =>
+      resolveCounterReactionFormula(input, 'special'),
+  },
+  {
+    id: 'metalscoppio',
+    resolveSpecialDamage: (input) =>
+      resolveCounterReactionFormula(input, 'both'),
+  },
+  {
+    id: 'ritorsione',
+    resolveSpecialDamage: (input) =>
+      resolveCounterReactionFormula(input, 'both'),
+  },
+
+  // --- Support neutral damage / heal formula: Malcomune [p. 511] ---
+  {
+    id: 'malcomune',
+    resolveSpecialDamage: (input, { resolvedAttackerMaxHp }) => {
+      const res = resolvePainSplitEffect(
+        input.attacker,
+        input.defender,
+        resolvedAttackerMaxHp,
+        input.masterOverride,
+      );
       return {
         kind: 'fixed',
-        fixedDamage: 0,
+        fixedDamage: res.dealt,
+        healAttackerHp: res.heal,
         ignoreDefenses: true,
-        blockedByMaxImmunity: true,
-        labelIt:
-          maxCheck.reasonIt ??
-          `${input.move.nameIt} — Fallisce: bersaglio Dynamax/Gigamax immune alle mosse OHKO.`,
+        ignoreAllImmunities: true,
+        ...(res.warningIt ? { warningIt: res.warningIt } : {}),
+        labelIt: res.labelIt,
       };
-    }
-    const dmg = Math.max(0, defender.currentHp);
-    return {
-      kind: 'ohko',
-      fixedDamage: dmg,
-      ignoreDefenses: true,
-      applyLethalDamage: 1,
-      ...(maxCheck.warningIt ? { warningIt: maxCheck.warningIt } : {}),
-      labelIt: `${input.move.nameIt} (OHKO/Letale): ${dmg} danni + 1 Danno Letale${
-        maxCheck.warningIt ? ` [${maxCheck.warningIt}]` : ''
-      }`,
-    };
-  }
+    },
+    resolvePostMove: (input, result, { resolvedAttackerMaxHp }) => {
+      const res = resolvePainSplitEffect(
+        input.attacker,
+        input.defender,
+        resolvedAttackerMaxHp,
+        input.masterOverride,
+      );
+      result.defenderNeutralDamage = res.dealt;
+      result.attackerHealHp = res.heal;
+      if (res.warningIt) {
+        result.warningIt = res.warningIt;
+      }
+      result.eventsIt.push(res.labelIt);
+    },
+  },
 
-  if (id === 'contrattacco') {
-    const last =
-      input.lastDamageTaken ??
-      (attacker.lastDamageTakenThisRound as LastDamageTakenRecord | undefined);
-    const basePool =
-      last && last.category === 'physical'
-        ? getReactionBaseDamagePool(last)
-        : 0;
-    if (basePool > 0) {
-      const pool = basePool + 2;
+  // --- HP-scaled dynamic power moves (Corebook pp. 464, 489, 498, 508) ---
+  {
+    id: 'eruzione',
+    resolveDynamicBonus: (input, { resolvedAttackerMaxHp }) =>
+      resolveHpMissingScaledBonus(input, resolvedAttackerMaxHp, 'decrease'),
+  },
+  {
+    id: 'zampillo',
+    resolveDynamicBonus: (input, { resolvedAttackerMaxHp }) =>
+      resolveHpMissingScaledBonus(input, resolvedAttackerMaxHp, 'decrease'),
+  },
+  {
+    id: 'flagello',
+    resolveDynamicBonus: (input, { resolvedAttackerMaxHp }) =>
+      resolveHpMissingScaledBonus(input, resolvedAttackerMaxHp, 'increase'),
+  },
+  {
+    id: 'contropiede',
+    resolveDynamicBonus: (input, { resolvedAttackerMaxHp }) =>
+      resolveHpMissingScaledBonus(input, resolvedAttackerMaxHp, 'increase'),
+  },
+
+  // --- Conditional, Status, Happiness, Random & Multi-battle dynamic bonuses ---
+  {
+    id: 'acquadisale',
+    resolveDynamicBonus: (input, { resolvedDefenderMaxHp }) => {
+      if (
+        resolvedDefenderMaxHp > 0 &&
+        input.defender.currentHp <= Math.floor(resolvedDefenderMaxHp / 2)
+      ) {
+        return {
+          bonusDice: 3,
+          notes: ['Acquadisale (+3 bersaglio ≤ ½ PS)'],
+        };
+      }
+      return null;
+    },
+  },
+  {
+    id: 'svegliopacca',
+    resolveDynamicBonus: (input) =>
+      input.defender.statuses.some((s) => s.id === 'sleep')
+        ? {
+            bonusDice: 2,
+            notes: ['Svegliopacca (+2 bersaglio Addormentato)'],
+          }
+        : null,
+    resolvePostMove: (input, result) => {
+      if (input.defender?.statuses.some((s) => s.id === 'sleep')) {
+        result.cureDefenderStatuses = [
+          ...(result.cureDefenderStatuses ?? []),
+          'sleep',
+        ];
+        result.eventsIt.push(
+          `Svegliopacca sveglia ${input.defender.nickname} dal Sonno!`,
+        );
+      }
+    },
+  },
+  {
+    id: 'maniereforti',
+    resolveDynamicBonus: (input) =>
+      input.defender.statuses.some((s) => s.id === 'paralysis')
+        ? {
+            bonusDice: 2,
+            notes: ['Maniereforti (+2 bersaglio Paralizzato)'],
+          }
+        : null,
+    resolvePostMove: (input, result) => {
+      if (input.defender?.statuses.some((s) => s.id === 'paralysis')) {
+        result.cureDefenderStatuses = [
+          ...(result.cureDefenderStatuses ?? []),
+          'paralysis',
+        ];
+        result.eventsIt.push(
+          `Maniereforti cura ${input.defender.nickname} dalla Paralisi!`,
+        );
+      }
+    },
+  },
+  {
+    id: 'ritorno',
+    resolveDynamicBonus: (input) => {
+      const bonus = Math.max(
+        0,
+        Math.min(5, Math.floor(input.attacker.happiness ?? 0)),
+      );
+      return bonus > 0
+        ? { bonusDice: bonus, notes: [`Ritorno (+${bonus} Felicità)`] }
+        : null;
+    },
+  },
+  {
+    id: 'frustrazione',
+    resolveDynamicBonus: (input) => {
+      const missingHappiness = Math.max(
+        0,
+        Math.min(5, 5 - Math.max(0, Math.floor(input.attacker.happiness ?? 0))),
+      );
+      return missingHappiness > 0
+        ? {
+            bonusDice: missingHappiness,
+            notes: [`Frustrazione (+${missingHappiness} Felicità mancante)`],
+          }
+        : null;
+    },
+  },
+  {
+    id: 'nemesi',
+    resolveDynamicBonus: (input) => {
+      if (!input.allyFaintedRecently) return null;
+      const bonus = Math.max(
+        0,
+        Math.min(5, Math.floor(input.attacker.loyalty ?? 0)),
+      );
+      return bonus > 0
+        ? {
+            bonusDice: bonus,
+            notes: [`Nemesi (+${bonus} Lealtà, alleato svenuto)`],
+          }
+        : null;
+    },
+  },
+  {
+    id: 'rivincita',
+    resolveDynamicBonus: (input) =>
+      resolveTargetDamageTakenBonus(input, 'danno subito dal bersaglio nel Round'),
+  },
+  {
+    id: 'garanzia',
+    resolveDynamicBonus: (input) => {
+      if (input.defenderDamagedByAttackerThisRound) {
+        return {
+          bonusDice: 2,
+          notes: ['Garanzia (+2 bersaglio già danneggiato nel Round)'],
+        };
+      }
+      const defLast = input.defender.lastDamageTakenThisRound;
+      if (!defLast || defLast.amount <= 0) return null;
+      const attackerMismatch = Boolean(
+        defLast.attackerId && defLast.attackerId !== input.attacker.instanceId,
+      );
+      if (attackerMismatch && !input.masterOverride) {
+        const warningIt = `⚠️ Garanzia: il bersaglio ha subito danni in questo Round ma non da ${input.attacker.nickname} (attivabile con Override Master).`;
+        return {
+          bonusDice: 0,
+          notes: [warningIt],
+          warningIt,
+        };
+      }
+      const warningIt =
+        attackerMismatch && input.masterOverride
+          ? `⚠️ Override Master: bonus di Garanzia applicato nonostante il danno precedente al bersaglio non provenisse da ${input.attacker.nickname}.`
+          : undefined;
       return {
-        kind: 'reaction-pool',
-        dicePoolOverride: pool,
-        ignoreDefenses: true,
-        labelIt: `Contrattacco: ${pool} d6 (${basePool} riserva subita + 2, ignora Difese)`,
+        bonusDice: 2,
+        notes: [
+          'Garanzia (+2 bersaglio già danneggiato nel Round)',
+          ...(warningIt ? [warningIt] : []),
+        ],
+        ...(warningIt ? { warningIt } : {}),
       };
-    }
-    return {
-      kind: 'fixed',
-      fixedDamage: 0,
-      ignoreDefenses: true,
-      labelIt: 'Contrattacco — Fallisce: nessun attacco compatibile subito in questo Round.',
-    };
-  }
-
-  if (id === 'specchiovelo') {
-    const last =
-      input.lastDamageTaken ??
-      (attacker.lastDamageTakenThisRound as LastDamageTakenRecord | undefined);
-    const basePool =
-      last && last.category === 'special'
-        ? getReactionBaseDamagePool(last)
-        : 0;
-    if (basePool > 0) {
-      const pool = basePool + 2;
+    },
+  },
+  {
+    id: 'sfogarabbia',
+    resolveDynamicBonus: (input) =>
+      input.statLoweredThisRound
+        ? {
+            bonusDice: 3,
+            notes: ['Sfogarabbia (+3 statistica abbassata nel Round)'],
+          }
+        : null,
+  },
+  {
+    id: 'picchia-duro',
+    resolveDynamicBonus: (input) => {
+      const allies = Math.max(
+        0,
+        Math.min(3, Math.floor(input.assistingAlliesCount ?? 0)),
+      );
+      if (allies <= 0) return null;
+      const bonus = allies * 2;
       return {
-        kind: 'reaction-pool',
-        dicePoolOverride: pool,
-        ignoreDefenses: true,
-        labelIt: `Specchiovelo: ${pool} d6 (${basePool} riserva subita + 2, ignora Difese)`,
+        bonusDice: bonus,
+        notes: [
+          `Picchia Duro (+${bonus} per ${allies} ${allies === 1 ? 'alleato' : 'alleati'})`,
+        ],
       };
-    }
-    return {
-      kind: 'fixed',
-      fixedDamage: 0,
-      ignoreDefenses: true,
-      labelIt: 'Specchiovelo — Fallisce: nessun attacco compatibile subito in questo Round.',
-    };
-  }
-
-  if (id === 'metalscoppio') {
-    const last =
-      input.lastDamageTaken ??
-      (attacker.lastDamageTakenThisRound as LastDamageTakenRecord | undefined);
-    const basePool = getReactionBaseDamagePool(last);
-    if (basePool > 0) {
-      const pool = basePool + 2;
+    },
+  },
+  {
+    id: 'irregolaser',
+    resolveDynamicBonus: (input) => {
+      if (input.terrain === 'misty') {
+        return {
+          bonusDice: 0,
+          notes: ['Irregolaser (Potenza 0 per Campo Nebbioso)'],
+        };
+      }
+      const rng = input.rng ?? Math.random;
+      const rolledPower = Math.max(1, Math.min(6, Math.floor(rng() * 6) + 1));
       return {
-        kind: 'reaction-pool',
-        dicePoolOverride: pool,
-        ignoreDefenses: true,
-        labelIt: `Metalscoppio: ${pool} d6 (${basePool} riserva subita + 2, ignora Difese)`,
+        bonusDice: rolledPower,
+        notes: [`Irregolaser (Potenza casuale: ${rolledPower} da 1d6)`],
       };
-    }
-    return {
-      kind: 'fixed',
-      fixedDamage: 0,
-      ignoreDefenses: true,
-      labelIt: 'Metalscoppio — Fallisce: nessun attacco compatibile subito in questo Round.',
-    };
-  }
+    },
+  },
 
-  return null;
+  // --- Existing dynamic bonus formulas ---
+  {
+    id: 'facciata',
+    resolveDynamicBonus: (input) =>
+      hasPermanentStatusProblem(input.attacker.statuses)
+        ? {
+            bonusDice: 3,
+            ignoreBurnPenalty: true,
+            notes: ['Facciata (+3 Stato alterato)'],
+          }
+        : null,
+  },
+  {
+    id: 'sciagura',
+    resolveDynamicBonus: (input) =>
+      hasPermanentStatusProblem(input.defender.statuses)
+        ? {
+            bonusDice: 2,
+            notes: ['Sciagura (+2 bersaglio con Stato alterato)'],
+          }
+        : null,
+  },
+  {
+    id: 'velenoshock',
+    resolveDynamicBonus: (input) =>
+      input.defender.statuses.some(
+        (s) => s.id === 'poison' || s.id === 'badlyPoisoned',
+      )
+        ? {
+            bonusDice: 2,
+            notes: ['Velenoshock (+2 bersaglio Avvelenato)'],
+          }
+        : null,
+  },
+  {
+    id: 'acrobazia',
+    resolveDynamicBonus: (input) =>
+      isHeldItemActive(input.attacker)
+        ? {
+            bonusDice: -2,
+            notes: ['Acrobazia (−2 strumento attivo)'],
+          }
+        : null,
+  },
+  {
+    id: 'vortexpalla',
+    resolveDynamicBonus: (input) => {
+      const bonus = Math.min(
+        5,
+        Math.max(0, input.defenderDexterity - input.attackerDexterity),
+      );
+      return bonus > 0
+        ? {
+            bonusDice: bonus,
+            notes: [`Vortexpalla (+${bonus} Destrezza avversaria)`],
+          }
+        : null;
+    },
+  },
+  {
+    id: 'energisfera',
+    aliases: ['elettrobolla'],
+    resolveDynamicBonus: (input) => {
+      const bonus = Math.min(
+        4,
+        Math.max(0, input.attackerDexterity - input.defenderDexterity),
+      );
+      return bonus > 0
+        ? {
+            bonusDice: bonus,
+            notes: [
+              `${input.move.nameIt || 'Energisfera'} (+${bonus} vantaggio Destrezza)`,
+            ],
+          }
+        : null;
+    },
+  },
+  {
+    id: 'laccioerboso',
+    isWeightMove: true,
+    resolveDynamicBonus: (input) => {
+      if (!input.defenderSpecies) return null;
+      const bonus = Math.min(
+        4,
+        Math.floor(Math.max(0, input.defenderSpecies.weightKg) / 50),
+      );
+      return bonus > 0
+        ? {
+            bonusDice: bonus,
+            notes: [
+              `Laccioerboso (+${bonus} peso bersaglio ${input.defenderSpecies.weightKg} kg)`,
+            ],
+          }
+        : null;
+    },
+  },
+  {
+    id: 'colpo-basso',
+    isWeightMove: true,
+    resolveDynamicBonus: resolveWeightDiffBonus,
+  },
+  {
+    id: 'pesobomba',
+    isWeightMove: true,
+    resolveDynamicBonus: resolveWeightDiffBonus,
+  },
+  {
+    id: 'marchiafuoco',
+    isWeightMove: true,
+    resolveDynamicBonus: resolveWeightDiffBonus,
+  },
+  {
+    id: 'veicolaforza',
+    aliases: ['tracotanza'],
+    resolveDynamicBonus: (input) => {
+      const bonus = Math.min(7, sumPositiveStatModifiers(input.attackerModifiers));
+      return bonus > 0
+        ? {
+            bonusDice: bonus,
+            notes: [`${input.move.nameIt} (+${bonus} aumenti statistiche)`],
+          }
+        : null;
+    },
+  },
+  {
+    id: 'punizione',
+    resolveDynamicBonus: (input) => {
+      const bonus = Math.min(7, sumPositiveStatModifiers(input.defenderModifiers));
+      return bonus > 0
+        ? {
+            bonusDice: bonus,
+            notes: [`Punizione (+${bonus} aumenti avversari)`],
+          }
+        : null;
+    },
+  },
+  {
+    id: 'privazione',
+    resolveDynamicBonus: (input) =>
+      isHeldItemActive(input.defender) &&
+      isItemRemovableByKnockOff(input.defender.heldItem, input.itemsMap)
+        ? {
+            bonusDice: 2,
+            knockOffDefenderItem: true,
+            notes: ['Privazione (+2 strumento rimovibile)'],
+          }
+        : null,
+  },
+  {
+    id: 'slavina',
+    resolveDynamicBonus: (input) => {
+      let bonusDice = 0;
+      const notes: string[] = [];
+      let warningIt: string | undefined;
+
+      if (input.weather === 'snow') {
+        bonusDice += 2;
+        notes.push(`${input.move.nameIt || 'Slavina'} (+2 Neve)`);
+      }
+
+      const dmgBonus = resolveTargetDamageTakenBonus(
+        input,
+        'danno subito nel Round',
+      );
+      if (dmgBonus.bonusDice) {
+        bonusDice += dmgBonus.bonusDice;
+      }
+      if (dmgBonus.notes && dmgBonus.notes.length > 0) {
+        notes.push(...dmgBonus.notes);
+      }
+      if (dmgBonus.warningIt) {
+        warningIt = dmgBonus.warningIt;
+      }
+
+      return {
+        bonusDice,
+        notes,
+        ...(warningIt ? { warningIt } : {}),
+      };
+    },
+  },
+  {
+    id: 'vendetta',
+    resolveDynamicBonus: (input) => {
+      const last =
+        input.lastDamageTaken ??
+        (input.attacker.lastDamageTakenThisRound as
+          | LastDamageTakenRecord
+          | undefined);
+      return last && last.amount > 0
+        ? {
+            bonusDice: 2,
+            notes: [`${input.move.nameIt} (+2 danno subito nel Round)`],
+          }
+        : null;
+    },
+  },
+
+  // --- Post-move field cleanup, persistent effects & special setups ---
+  {
+    id: 'rapigiro',
+    resolvePostMove: (input, result) => {
+      result.clearAttackerHazards = true;
+      result.clearTerrain = true;
+      result.clearAttackerTrapped = true;
+      result.clearAttackerLeechSeed = true;
+      result.attackerStatChanges = { dexterity: 1 };
+      result.eventsIt.push(
+        `Rapigiro rimuove Trappole, Campi (Terrain), Intrappolamento e Parassiseme dal lato di ${input.attacker.nickname} (+1 Destrezza).`,
+      );
+    },
+  },
+  {
+    id: 'scacciabruma',
+    resolvePostMove: (_input, result) => {
+      result.clearAllHazards = true;
+      result.clearAllScreens = true;
+      result.clearTerrain = true;
+      result.eventsIt.push(
+        'Scacciabruma rimuove tutti gli Schermi, le Trappole e i Campi (Terrain) dal Campo di Lotta.',
+      );
+    },
+  },
+  {
+    id: 'nube',
+    resolvePostMove: (_input, result) => {
+      result.resetAllStatModifiers = true;
+      result.eventsIt.push(
+        'Nube azzera tutti gli aumenti e le riduzioni delle statistiche in Campo.',
+      );
+    },
+  },
+  {
+    id: 'pulifumo',
+    resolvePostMove: (input, result) => {
+      result.resetDefenderStatModifiers = true;
+      result.eventsIt.push(
+        `Pulifumo azzera i modificatori statistici di ${input.defender?.nickname ?? 'il bersaglio'}.`,
+      );
+    },
+  },
+  {
+    id: 'ventoincoda',
+    resolvePostMove: (input, result) => {
+      result.setAttackerTailwindRounds = 4;
+      result.eventsIt.push(
+        `Ventoincoda attiva un vento favorevole sul lato di ${input.attacker.nickname} (+2 Destrezza per 4 Round).`,
+      );
+    },
+  },
+  {
+    id: 'parassiseme',
+    aliases: ['leech-seed'],
+    resolvePostMove: (input, result, { effDefenderTypes }) => {
+      if (effDefenderTypes.includes('Grass')) {
+        result.eventsIt.push(
+          `${input.defender?.nickname ?? 'Il bersaglio'} (Tipo Erba) è immune a Parassiseme!`,
+        );
+      } else {
+        result.applyLeechSeedToDefender = true;
+        result.eventsIt.push(
+          `${input.defender?.nickname ?? 'Il bersaglio'} è infettato da Parassiseme!`,
+        );
+      }
+    },
+  },
+  {
+    id: 'panciamburo',
+    resolvePostMove: (input, result, { resolvedAttackerMaxHp }) => {
+      const damageDicePool = Math.max(1, Math.floor(resolvedAttackerMaxHp / 2));
+      const selfDamageRoll = rollDicePool(
+        damageDicePool,
+        input.rng ?? Math.random,
+      );
+      result.attackerSelfHpCost = selfDamageRoll.successes;
+      result.attackerStatChanges = { strength: 3 };
+      result.eventsIt.push(
+        `Panciamburo: ${input.attacker.nickname} tira ${damageDicePool} d6 di danno neutrale a sé stesso (${selfDamageRoll.successes} ${selfDamageRoll.successes === 1 ? 'danno subito' : 'danni subiti'}) e aumenta la Forza di +3!`,
+      );
+    },
+  },
+  {
+    id: 'gettaguscio',
+    resolvePostMove: (input, result) => {
+      result.attackerStatChanges = {
+        strength: 2,
+        special: 2,
+        dexterity: 2,
+        defense: -2,
+        spDefense: -2,
+      };
+      result.eventsIt.push(
+        `Gettaguscio: ${input.attacker.nickname} ottiene +2 Forza/Speciale/Destrezza e −2 Difesa/Dif. Sp.!`,
+      );
+    },
+  },
+  {
+    id: 'maledizione',
+    aliases: ['maledizione-non-spettro'],
+    resolvePostMove: (
+      input,
+      result,
+      { resolvedAttackerMaxHp, effAttackerTypes },
+    ) => {
+      const id = normMoveId(input.move.id);
+      const isGhostCurse =
+        id === 'maledizione' && effAttackerTypes.includes('Ghost');
+      if (isGhostCurse) {
+        const damageDicePool = Math.max(
+          1,
+          Math.floor(resolvedAttackerMaxHp / 2),
+        );
+        const selfDamageRoll = rollDicePool(
+          damageDicePool,
+          input.rng ?? Math.random,
+        );
+        result.attackerSelfHpCost = selfDamageRoll.successes;
+        result.applyCurseToDefender = true;
+        result.eventsIt.push(
+          `Maledizione (Spettro): ${input.attacker.nickname} tira ${damageDicePool} d6 di danno neutrale (${selfDamageRoll.successes} ${selfDamageRoll.successes === 1 ? 'danno subito' : 'danni subiti'}) e maledice ${input.defender?.nickname ?? 'il bersaglio'} (−1 successo a tutti i tiri finché non viene rimossa)!`,
+        );
+      } else {
+        result.attackerStatChanges = {
+          strength: 1,
+          defense: 1,
+          dexterity: -1,
+        };
+        result.eventsIt.push(
+          `Maledizione: ${input.attacker.nickname} ottiene +1 Forza, +1 Difesa e −1 Destrezza.`,
+        );
+      }
+    },
+  },
+];
+
+export const MOVE_FORMULA_REGISTRY: Readonly<Record<string, MoveFormulaSpec>> =
+  Object.freeze(
+    REGISTRY_ENTRIES.reduce<Record<string, MoveFormulaSpec>>((acc, spec) => {
+      acc[spec.id] = spec;
+      if (spec.aliases) {
+        for (const alias of spec.aliases) {
+          acc[alias] = spec;
+        }
+      }
+      return acc;
+    }, {}),
+  );
+
+export function getMoveFormulaSpec(moveId: string): MoveFormulaSpec | undefined {
+  return MOVE_FORMULA_REGISTRY[normMoveId(moveId)];
+}
+
+export function resolveSpecialDamageFormula(
+  input: SpecialDamageFormulaInput,
+): SpecialFixedDamageResult | null {
+  const spec = getMoveFormulaSpec(input.move.id);
+  if (!spec?.resolveSpecialDamage) return null;
+
+  const resolvedAttackerMaxHp = resolvePokemonMaxHp(
+    input.attacker,
+    input.attackerMaxHp,
+    input.attackerSpecies,
+    input.defenseMode,
+  );
+  const resolvedDefenderMaxHp = resolvePokemonMaxHp(
+    input.defender,
+    input.defenderMaxHp,
+    input.defenderSpecies,
+    input.defenseMode,
+  );
+
+  return spec.resolveSpecialDamage(input, {
+    resolvedAttackerMaxHp,
+    resolvedDefenderMaxHp,
+  });
 }
 
 // ---------------------------------------------------------------------------
 // 4. Bonus / Malus Dinamici alla Riserva Danni
 // ---------------------------------------------------------------------------
 
-export interface DynamicMoveBonusResult {
-  bonusDice: number;
-  notes: string[];
-  knockOffDefenderItem: boolean;
-  ignoreBurnPenalty: boolean;
-  blockedByMaxImmunity?: boolean;
-  blockedReasonIt?: string;
-  warningIt?: string;
-}
-
-const WEIGHT_MOVE_IDS = new Set([
-  'laccioerboso',
-  'colpo-basso',
-  'pesobomba',
-  'marchiafuoco',
-]);
-
-export function resolveDynamicMoveBonus(input: {
-  move: MoveData;
-  attacker: PokemonInstance;
-  defender: PokemonInstance;
-  attackerSpecies?: PokemonSpecies;
-  defenderSpecies?: PokemonSpecies;
-  attackerDexterity: number;
-  defenderDexterity: number;
-  attackerModifiers?: StatModifiers;
-  defenderModifiers?: StatModifiers;
-  weather?: WeatherId;
-  itemsMap?: Record<string, ItemData>;
-  defenderTransform?: ActiveTransformation;
-  masterOverride?: boolean;
-}): DynamicMoveBonusResult {
-  const {
-    move,
-    attacker,
-    defender,
-    attackerSpecies,
-    defenderSpecies,
-    attackerDexterity,
-    defenderDexterity,
-    attackerModifiers,
-    defenderModifiers,
-    weather,
-    itemsMap,
-  } = input;
-
-  const id = normMoveId(move.id);
+export function resolveDynamicMoveBonus(
+  input: DynamicMoveBonusInput,
+): DynamicMoveBonusResult {
+  const { move, attacker, defender } = input;
+  const spec = getMoveFormulaSpec(move.id);
   let bonusDice = 0;
   const notes: string[] = [];
   let knockOffDefenderItem = false;
   let ignoreBurnPenalty = false;
   let warningIt: string | undefined;
 
-  if (WEIGHT_MOVE_IDS.has(id)) {
+  if (spec?.isWeightMove) {
     const maxWeightCheck = checkMaxImmunity(
       input.defenderTransform,
       'weight_move',
@@ -605,119 +1497,39 @@ export function resolveDynamicMoveBonus(input: {
     }
   }
 
-  if (id === 'palla-clima' && weather && weather !== 'none') {
-    bonusDice += 2;
-    notes.push('Palla Clima (+2 Meteo)');
-  }
-
-  if (id === 'facciata') {
-    const hasAilment = hasPermanentStatusProblem(attacker.statuses);
-    if (hasAilment) {
-      bonusDice += 3;
-      ignoreBurnPenalty = true;
-      notes.push('Facciata (+3 Stato alterato)');
-    }
-  }
-
-  if (id === 'sciagura' && hasPermanentStatusProblem(defender.statuses)) {
-    bonusDice += 2;
-    notes.push('Sciagura (+2 bersaglio con Stato alterato)');
-  }
-
-  if (id === 'velenoshock') {
-    const isPoisoned = defender.statuses.some(
-      (s) => s.id === 'poison' || s.id === 'badlyPoisoned',
+  if (spec?.resolveDynamicBonus) {
+    const resolvedAttackerMaxHp = resolvePokemonMaxHp(
+      attacker,
+      input.attackerMaxHp,
+      input.attackerSpecies,
+      input.defenseMode,
     );
-    if (isPoisoned) {
-      bonusDice += 2;
-      notes.push('Velenoshock (+2 bersaglio Avvelenato)');
-    }
-  }
-
-  if (id === 'acrobazia') {
-    if (isHeldItemActive(attacker)) {
-      bonusDice -= 2;
-      notes.push('Acrobazia (−2 strumento attivo)');
-    }
-  }
-
-  if (id === 'vortexpalla') {
-    const diff = Math.max(0, defenderDexterity - attackerDexterity);
-    const bonus = Math.min(5, diff);
-    if (bonus > 0) {
-      bonusDice += bonus;
-      notes.push(`Vortexpalla (+${bonus} Destrezza avversaria)`);
-    }
-  }
-
-  if (id === 'energisfera' || id === 'elettrobolla') {
-    const diff = Math.max(0, attackerDexterity - defenderDexterity);
-    const bonus = Math.min(4, diff);
-    if (bonus > 0) {
-      bonusDice += bonus;
-      notes.push(`${move.nameIt || 'Energisfera'} (+${bonus} vantaggio Destrezza)`);
-    }
-  }
-
-  if (id === 'laccioerboso' && defenderSpecies) {
-    const bonus = Math.min(4, Math.floor(Math.max(0, defenderSpecies.weightKg) / 50));
-    if (bonus > 0) {
-      bonusDice += bonus;
-      notes.push(`Laccioerboso (+${bonus} peso bersaglio ${defenderSpecies.weightKg} kg)`);
-    }
-  }
-
-  if (
-    (id === 'colpo-basso' || id === 'pesobomba' || id === 'marchiafuoco') &&
-    attackerSpecies &&
-    defenderSpecies
-  ) {
-    const weightDiff = Math.max(0, attackerSpecies.weightKg - defenderSpecies.weightKg);
-    const bonus = Math.min(4, Math.floor(weightDiff / 50));
-    if (bonus > 0) {
-      bonusDice += bonus;
-      notes.push(`${move.nameIt} (+${bonus} differenza peso)`);
-    }
-  }
-
-  if (id === 'veicolaforza' || id === 'tracotanza') {
-    const bonus = Math.min(7, sumPositiveStatModifiers(attackerModifiers));
-    if (bonus > 0) {
-      bonusDice += bonus;
-      notes.push(`${move.nameIt} (+${bonus} aumenti statistiche)`);
-    }
-  }
-
-  if (id === 'punizione') {
-    const bonus = Math.min(7, sumPositiveStatModifiers(defenderModifiers));
-    if (bonus > 0) {
-      bonusDice += bonus;
-      notes.push(`Punizione (+${bonus} aumenti avversari)`);
-    }
-  }
-
-  if (id === 'privazione') {
-    if (
-      isHeldItemActive(defender) &&
-      isItemRemovableByKnockOff(defender.heldItem, itemsMap)
-    ) {
-      bonusDice += 2;
-      knockOffDefenderItem = true;
-      notes.push('Privazione (+2 strumento rimovibile)');
-    }
-  }
-
-  if (id === 'slavina') {
-    if (weather === 'snow') {
-      bonusDice += 2;
-      notes.push(`${move.nameIt || 'Slavina'} (+2 Neve)`);
-    }
-  }
-
-  if (id === 'vendetta' || id === 'slavina') {
-    if (attacker.lastDamageTakenThisRound && attacker.lastDamageTakenThisRound.amount > 0) {
-      bonusDice += 2;
-      notes.push(`${move.nameIt} (+2 danno subito nel Round)`);
+    const resolvedDefenderMaxHp = resolvePokemonMaxHp(
+      defender,
+      input.defenderMaxHp,
+      input.defenderSpecies,
+      input.defenseMode,
+    );
+    const delta = spec.resolveDynamicBonus(input, {
+      resolvedAttackerMaxHp,
+      resolvedDefenderMaxHp,
+    });
+    if (delta) {
+      if (typeof delta.bonusDice === 'number') {
+        bonusDice += delta.bonusDice;
+      }
+      if (delta.notes && delta.notes.length > 0) {
+        notes.push(...delta.notes);
+      }
+      if (delta.knockOffDefenderItem) {
+        knockOffDefenderItem = true;
+      }
+      if (delta.ignoreBurnPenalty) {
+        ignoreBurnPenalty = true;
+      }
+      if (delta.warningIt) {
+        warningIt = warningIt ? `${warningIt} ${delta.warningIt}` : delta.warningIt;
+      }
     }
   }
 
@@ -734,55 +1546,24 @@ export function resolveDynamicMoveBonus(input: {
 // 5. Pulizia Campo, Effetti Persistenti & Setup Speciali
 // ---------------------------------------------------------------------------
 
-export interface SpecialPostMoveFieldResult {
-  clearAttackerHazards: boolean;
-  clearAllHazards: boolean;
-  clearAllScreens: boolean;
-  clearTerrain: boolean;
-  clearAttackerTrapped: boolean;
-  clearAttackerLeechSeed: boolean;
-  resetAllStatModifiers: boolean;
-  resetDefenderStatModifiers: boolean;
-  setAttackerTailwindRounds: number;
-  applyLeechSeedToDefender: boolean;
-  applyCurseToDefender: boolean;
-  markDefenderHitByCatastrofe: boolean;
-  attackerSelfHpCost: number;
-  attackerStatChanges: Partial<StatModifiers>;
-  eventsIt: string[];
-}
-
-export function resolveSpecialPostMoveEffects(input: {
-  move: MoveData;
-  attacker: PokemonInstance;
-  defender?: PokemonInstance;
-  attackerTypes?: PokemonType[];
-  defenderTypes?: PokemonType[];
-  attackerMaxHp?: number;
-  attackerSpecies?: PokemonSpecies;
-  attackerTransform?: ActiveTransformation;
-  defenderTransform?: ActiveTransformation;
-  rng?: () => number;
-}): SpecialPostMoveFieldResult {
+export function resolveSpecialPostMoveEffects(
+  input: SpecialPostMoveInput,
+): SpecialPostMoveFieldResult {
   const {
     move,
     attacker,
-    defender,
     attackerMaxHp,
     attackerSpecies,
     attackerTransform,
     defenderTransform,
   } = input;
-  const id = normMoveId(move.id);
 
-  const resolvedAttackerMaxHp =
-    typeof attackerMaxHp === 'number' &&
-    Number.isFinite(attackerMaxHp) &&
-    attackerMaxHp > 0
-      ? Math.floor(attackerMaxHp)
-      : attackerSpecies
-        ? calculateDerivedStats(attacker, attackerSpecies, 'videogame').maxHp
-        : attacker.currentHp;
+  const resolvedAttackerMaxHp = resolvePokemonMaxHp(
+    attacker,
+    attackerMaxHp,
+    attackerSpecies,
+    input.defenseMode,
+  );
 
   const effAttackerTypes: PokemonType[] =
     attackerTransform?.kind === 'terastallize' && attackerTransform.teraType
@@ -812,96 +1593,13 @@ export function resolveSpecialPostMoveEffects(input: {
     eventsIt: [],
   };
 
-  if (id === 'rapigiro') {
-    result.clearAttackerHazards = true;
-    result.clearTerrain = true;
-    result.clearAttackerTrapped = true;
-    result.clearAttackerLeechSeed = true;
-    result.attackerStatChanges = { dexterity: 1 };
-    result.eventsIt.push(
-      `Rapigiro rimuove Trappole, Campi (Terrain), Intrappolamento e Parassiseme dal lato di ${attacker.nickname} (+1 Destrezza).`,
-    );
-  } else if (id === 'scacciabruma') {
-    result.clearAllHazards = true;
-    result.clearAllScreens = true;
-    result.clearTerrain = true;
-    result.eventsIt.push(
-      'Scacciabruma rimuove tutti gli Schermi, le Trappole e i Campi (Terrain) dal Campo di Lotta.',
-    );
-  } else if (id === 'catastrofe') {
-    result.markDefenderHitByCatastrofe = true;
-  } else if (id === 'nube') {
-    result.resetAllStatModifiers = true;
-    result.eventsIt.push(
-      'Nube azzera tutti gli aumenti e le riduzioni delle statistiche in Campo.',
-    );
-  } else if (id === 'pulifumo') {
-    result.resetDefenderStatModifiers = true;
-    result.eventsIt.push(
-      `Pulifumo azzera i modificatori statistici di ${defender?.nickname ?? 'il bersaglio'}.`,
-    );
-  } else if (id === 'ventoincoda') {
-    result.setAttackerTailwindRounds = 4;
-    result.eventsIt.push(
-      `Ventoincoda attiva un vento favorevole sul lato di ${attacker.nickname} (+2 Destrezza per 4 Round).`,
-    );
-  } else if (id === 'parassiseme' || id === 'leech-seed') {
-    if (effDefenderTypes.includes('Grass')) {
-      result.eventsIt.push(
-        `${defender?.nickname ?? 'Il bersaglio'} (Tipo Erba) è immune a Parassiseme!`,
-      );
-    } else {
-      result.applyLeechSeedToDefender = true;
-      result.eventsIt.push(
-        `${defender?.nickname ?? 'Il bersaglio'} è infettato da Parassiseme!`,
-      );
-    }
-  } else if (id === 'panciamburo') {
-    const damageDicePool = Math.max(1, Math.floor(resolvedAttackerMaxHp / 2));
-    const selfDamageRoll = rollDicePool(
-      damageDicePool,
-      input.rng ?? Math.random,
-    );
-    result.attackerSelfHpCost = selfDamageRoll.successes;
-    result.attackerStatChanges = { strength: 3 };
-    result.eventsIt.push(
-      `Panciamburo: ${attacker.nickname} tira ${damageDicePool} d6 di danno neutrale a sé stesso (${selfDamageRoll.successes} ${selfDamageRoll.successes === 1 ? 'danno subito' : 'danni subiti'}) e aumenta la Forza di +3!`,
-    );
-  } else if (id === 'gettaguscio') {
-    result.attackerStatChanges = {
-      strength: 2,
-      special: 2,
-      dexterity: 2,
-      defense: -2,
-      spDefense: -2,
-    };
-    result.eventsIt.push(
-      `Gettaguscio: ${attacker.nickname} ottiene +2 Forza/Speciale/Destrezza e −2 Difesa/Dif. Sp.!`,
-    );
-  } else if (id === 'maledizione' || id === 'maledizione-non-spettro') {
-    const isGhostCurse =
-      id === 'maledizione' && effAttackerTypes.includes('Ghost');
-    if (isGhostCurse) {
-      const damageDicePool = Math.max(1, Math.floor(resolvedAttackerMaxHp / 2));
-      const selfDamageRoll = rollDicePool(
-        damageDicePool,
-        input.rng ?? Math.random,
-      );
-      result.attackerSelfHpCost = selfDamageRoll.successes;
-      result.applyCurseToDefender = true;
-      result.eventsIt.push(
-        `Maledizione (Spettro): ${attacker.nickname} tira ${damageDicePool} d6 di danno neutrale (${selfDamageRoll.successes} ${selfDamageRoll.successes === 1 ? 'danno subito' : 'danni subiti'}) e maledice ${defender?.nickname ?? 'il bersaglio'} (−1 successo a tutti i tiri finché non viene rimossa)!`,
-      );
-    } else {
-      result.attackerStatChanges = {
-        strength: 1,
-        defense: 1,
-        dexterity: -1,
-      };
-      result.eventsIt.push(
-        `Maledizione: ${attacker.nickname} ottiene +1 Forza, +1 Difesa e −1 Destrezza.`,
-      );
-    }
+  const spec = getMoveFormulaSpec(move.id);
+  if (spec?.resolvePostMove) {
+    spec.resolvePostMove(input, result, {
+      resolvedAttackerMaxHp,
+      effAttackerTypes,
+      effDefenderTypes,
+    });
   }
 
   return result;
@@ -1075,6 +1773,7 @@ export function absorbDamageWithSubstitute(
 // --- Staffetta (Baton Pass) ---
 
 export interface BatonPassPayload {
+  outgoingPokemonId?: string;
   statModifiers: StatModifiers;
   modifierChannels?: DetailedStatModifiers;
   substituteHp?: number;
@@ -1084,7 +1783,7 @@ export interface BatonPassPayload {
 }
 
 export function extractBatonPassPayload(
-  _outgoingPokemon: PokemonInstance,
+  outgoingPokemon: PokemonInstance,
   outgoingModifiers: StatModifiers = {},
   outgoingChannels?: DetailedStatModifiers,
 ): BatonPassPayload {
@@ -1124,6 +1823,9 @@ export function extractBatonPassPayload(
   }
 
   return {
+    ...(outgoingPokemon?.instanceId
+      ? { outgoingPokemonId: outgoingPokemon.instanceId }
+      : {}),
     statModifiers,
     ...(Object.keys(modifierChannels).length > 0
       ? { modifierChannels }
@@ -1134,6 +1836,8 @@ export function extractBatonPassPayload(
 
 export interface ApplyBatonPassResult {
   updatedPokemon: PokemonInstance;
+  updatedOutgoingPokemon?: PokemonInstance;
+  outgoingBoostLockRecipientId: string;
   nextModifiers: StatModifiers;
   nextModifierChannels?: DetailedStatModifiers;
   logNotesIt: string[];
@@ -1142,10 +1846,17 @@ export interface ApplyBatonPassResult {
 export function applyBatonPassPayload(
   incomingPokemon: PokemonInstance,
   payload: BatonPassPayload,
+  outgoingPokemon?: PokemonInstance,
 ): ApplyBatonPassResult {
   const updatedPokemon: PokemonInstance = {
     ...incomingPokemon,
   };
+  const updatedOutgoingPokemon: PokemonInstance | undefined = outgoingPokemon
+    ? {
+        ...outgoingPokemon,
+        batonPassBoostLockRecipientId: incomingPokemon.instanceId,
+      }
+    : undefined;
 
   const nextModifiers: StatModifiers = {};
   const nextModifierChannels: DetailedStatModifiers = {};
@@ -1176,15 +1887,113 @@ export function applyBatonPassPayload(
     payload.summaryNotesIt.length > 0
       ? [`Staffetta -> ${incomingPokemon.nickname}: ${payload.summaryNotesIt.join('; ')}.`]
       : [`Staffetta -> ${incomingPokemon.nickname}: nessun incremento di attributi da trasferire.`];
+  if (updatedOutgoingPokemon) {
+    logNotesIt.push(
+      `Vincolo Staffetta attivo su ${updatedOutgoingPokemon.nickname}: non può incrementare i propri Attributi finché ${incomingPokemon.nickname} non sviene o non termina la scena.`,
+    );
+  }
 
   return {
     updatedPokemon,
+    ...(updatedOutgoingPokemon ? { updatedOutgoingPokemon } : {}),
+    outgoingBoostLockRecipientId: incomingPokemon.instanceId,
     nextModifiers,
     ...(Object.keys(nextModifierChannels).length > 0
       ? { nextModifierChannels }
       : {}),
     logNotesIt,
   };
+}
+
+export interface BatonPassBoostLockCheckResult {
+  locked: boolean;
+  blocked: boolean;
+  overriddenByMaster: boolean;
+  recipientId?: string;
+  warningIt?: string;
+}
+
+/**
+ * Corebook v3.0 ITA [p. 519] (Staffetta):
+ * "L'Utilizzatore non può incrementare i propri Attributi fino alla fine della scena
+ * o fino a quando il Pokémon sostituito non sviene."
+ * Supports Master override with a clear Italian soft warning.
+ */
+export function checkBatonPassSelfBoostLock(
+  pokemon: Pick<PokemonInstance, 'nickname' | 'batonPassBoostLockRecipientId'>,
+  options?: {
+    isSelfInflicted?: boolean;
+    statDelta?: number;
+    changes?: Partial<StatModifiers>;
+    masterOverride?: boolean;
+  },
+): BatonPassBoostLockCheckResult {
+  const recipientId = pokemon.batonPassBoostLockRecipientId;
+  if (!recipientId) {
+    return { locked: false, blocked: false, overriddenByMaster: false };
+  }
+
+  const isSelfInflicted = options?.isSelfInflicted ?? true;
+  const hasPositiveDelta =
+    options?.statDelta !== undefined
+      ? options.statDelta > 0
+      : options?.changes !== undefined
+        ? Object.values(options.changes).some(
+            (v) => typeof v === 'number' && v > 0,
+          )
+        : true;
+
+  if (!isSelfInflicted || !hasPositiveDelta) {
+    return {
+      locked: true,
+      blocked: false,
+      overriddenByMaster: false,
+      recipientId,
+    };
+  }
+
+  if (options?.masterOverride) {
+    return {
+      locked: true,
+      blocked: false,
+      overriddenByMaster: true,
+      recipientId,
+      warningIt: `⚠️ Override Master: ignorato il vincolo Staffetta di ${pokemon.nickname} sugli auto-incrementi di Attributi.`,
+    };
+  }
+
+  return {
+    locked: true,
+    blocked: true,
+    overriddenByMaster: false,
+    recipientId,
+    warningIt: `⚠️ Vincolo Staffetta: ${pokemon.nickname} non può incrementare i propri Attributi finché il Pokémon sostituito non sviene o non termina la scena (override Master disponibile).`,
+  };
+}
+
+/** Clears `batonPassBoostLockRecipientId` by key deletion (Firestore-safe) when the recipient faints. */
+export function clearBatonPassBoostLockOnRecipientFaint(
+  pokemon: PokemonInstance,
+  faintedRecipientId: string,
+): PokemonInstance {
+  if (pokemon.batonPassBoostLockRecipientId !== faintedRecipientId) {
+    return pokemon;
+  }
+  const unlocked: PokemonInstance = { ...pokemon };
+  delete unlocked.batonPassBoostLockRecipientId;
+  return unlocked;
+}
+
+/** Clears `batonPassBoostLockRecipientId` by key deletion (Firestore-safe) when the scene ends. */
+export function clearBatonPassBoostLockOnSceneEnd(
+  pokemon: PokemonInstance,
+): PokemonInstance {
+  if (!('batonPassBoostLockRecipientId' in pokemon)) {
+    return pokemon;
+  }
+  const unlocked: PokemonInstance = { ...pokemon };
+  delete unlocked.batonPassBoostLockRecipientId;
+  return unlocked;
 }
 
 // --- Ultimocanto (Perish Song) ---
