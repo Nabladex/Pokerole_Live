@@ -27,10 +27,17 @@ import {
   rollAccuracy,
   rollDamage,
   shouldConsumeTeraFirstMove,
-  spendMoveWillPoint,
   type DamageRollResult,
   type PostMoveEffectsResult,
 } from '../../engine';
+import {
+  buildTurn2ReleaseAccuracyResult,
+  resolveBattleHealWithCap,
+  resolveCrescitaStatDelta,
+  resolveMoveHealAmount,
+  resolveTwoTurnTurn1Accuracy,
+  resolveWillPointOnAccuracy,
+} from '../../engine/arenaActionRules';
 import {
   getHeldItemBattleMetadata,
   isHeldItemActive,
@@ -779,29 +786,35 @@ export function useArenaCombatResolution({
           }
         }
       } else {
+        const turn1Res = resolveTwoTurnTurn1Accuracy({
+          accuracyInput: buildAccuracyInput({
+            attacker: effectiveAttacker,
+            attackerSpecies,
+            move: moveToUse,
+            defender,
+            actionNumber: effectiveAttackerActionNumber,
+            defenseMode: activeDefenseMode,
+            battlefield: activeBattlefield,
+            weather: activeWeather,
+            attackerRefId,
+            defenderRefId,
+            attackerModifiers: effectiveAttackerModifiers,
+            ignoredPainSuccesses: attackerIgnoredPain,
+            extraDice: effectiveExtraDice,
+          }),
+          twoTurnKind: twoTurnClass.kind,
+          zone: twoTurnClass.kind === 'out_of_range' ? twoTurnClass.zone : undefined,
+          round: activeArena.round,
+        });
+
         const nextAttacker: PokemonInstance = clearFlinchAfterAction({
           ...effectiveAttacker,
-          chargingMove:
-            twoTurnClass.kind === 'charge'
-              ? {
-                  moveId: moveToUse.id,
-                  moveNameIt: moveToUse.nameIt,
-                  startedRound: activeArena.round,
-                }
-              : null,
-          outOfRange:
-            twoTurnClass.kind === 'out_of_range'
-              ? {
-                  moveId: moveToUse.id,
-                  moveNameIt: moveToUse.nameIt,
-                  zone: twoTurnClass.zone,
-                  startedRound: activeArena.round,
-                }
-              : null,
+          chargingMove: turn1Res.hit ? turn1Res.chargingMove : null,
+          outOfRange: turn1Res.hit ? turn1Res.outOfRange : null,
         });
 
         const arenaPatch: Partial<ArenaState> = {};
-        if (buffsChanged) {
+        if (turn1Res.hit && buffsChanged) {
           arenaPatch.attackerModifiers = nextAtkMods;
           arenaPatch.attackerModifierChannels = nextAtkChannels;
         }
@@ -825,14 +838,10 @@ export function useArenaCombatResolution({
           }
         }
 
-        const baseLog =
-          twoTurnClass.kind === 'out_of_range'
-            ? `🕳️ ${nextAttacker.nickname} va Fuori Tiro (${moveToUse.nameIt})!`
-            : `⚡ ${nextAttacker.nickname} inizia a caricare ${moveToUse.nameIt}!`;
         const fullLog =
-          buffNotes.length > 0
-            ? `${baseLog} (${buffNotes.join(', ')})`
-            : baseLog;
+          turn1Res.hit && buffNotes.length > 0
+            ? `${turn1Res.logTextIt} (${buffNotes.join(', ')})`
+            : turn1Res.logTextIt;
 
         void commitHitResolutionUnified({
           attackerPokemon: nextAttacker,
@@ -843,7 +852,7 @@ export function useArenaCombatResolution({
         setPostMoveAppliedForRoll(false);
         patchLiveBattle({
           selectedMoveId: moveToUse.id,
-          accuracyResult: null,
+          accuracyResult: turn1Res.accuracyResult,
           reactionResult: null,
           damageResult: null,
           damageApplied: false,
@@ -886,33 +895,43 @@ export function useArenaCombatResolution({
       attackerDirty = true;
     }
 
-    const acc = rollAccuracy(
-      buildAccuracyInput({
-        attacker: effectiveAttacker,
-        attackerSpecies,
-        move: moveToUse,
-        defender,
-        actionNumber: effectiveAttackerActionNumber,
-        defenseMode: activeDefenseMode,
-        battlefield: activeBattlefield,
-        weather: activeWeather,
-        attackerRefId,
-        defenderRefId,
-        attackerModifiers: effectiveAttackerModifiers,
-        ignoredPainSuccesses: attackerIgnoredPain,
-        extraDice: effectiveExtraDice,
-      }),
-    );
+    const storedTurn1TwoTurn = opts?.forceReleaseTwoTurn
+      ? (baseAttacker.chargingMove ??
+        baseAttacker.outOfRange ??
+        attacker?.chargingMove ??
+        attacker?.outOfRange)
+      : null;
+    const storedTurn2Accuracy = storedTurn1TwoTurn
+      ? buildTurn2ReleaseAccuracyResult(storedTurn1TwoTurn, moveToUse)
+      : null;
 
-    // If the move missed and costs a Will Point, deduct it now;
-    // on a hit, deduction is handled atomically in 1-tap hit resolution (or legacy effects fallback).
+    const acc =
+      storedTurn2Accuracy ??
+      rollAccuracy(
+        buildAccuracyInput({
+          attacker: effectiveAttacker,
+          attackerSpecies,
+          move: moveToUse,
+          defender,
+          actionNumber: effectiveAttackerActionNumber,
+          defenseMode: activeDefenseMode,
+          battlefield: activeBattlefield,
+          weather: activeWeather,
+          attackerRefId,
+          defenderRefId,
+          attackerModifiers: effectiveAttackerModifiers,
+          ignoredPainSuccesses: attackerIgnoredPain,
+          extraDice: effectiveExtraDice,
+        }),
+      );
+
+    // Corebook v3.0 ITA [p. 82]: A missed Accuracy Roll never deducts a Will Point.
     if (!acc.hit && moveToUse.costsWillPoint && attackerRefId) {
-      const willRes = spendMoveWillPoint(effectiveAttacker, moveToUse);
-      if (willRes.spent) {
-        effectiveAttacker = willRes.updatedPokemon;
-        attackerDirty = true;
-        setWillSpentForRoll(true);
-      }
+      const willRes = resolveWillPointOnAccuracy({
+        pokemon: effectiveAttacker,
+        move: moveToUse,
+        accuracySucceeded: false,
+      });
       if (willRes.noteIt) {
         logCombatEvent('status', willRes.noteIt);
       }
@@ -1432,7 +1451,14 @@ export function useArenaCombatResolution({
     let defenderChanged = false;
 
     if (selectedMove.costsWillPoint && !willSpentForRoll) {
-      const willRes = spendMoveWillPoint(currentAttacker, selectedMove);
+      const willRes = resolveWillPointOnAccuracy({
+        pokemon: currentAttacker,
+        move: selectedMove,
+        accuracySucceeded: effectiveAccuracyResult
+          ? effectiveAccuracyResult.hit
+          : true,
+        alreadySpent: willSpentForRoll,
+      });
       if (willRes.spent) {
         currentAttacker = willRes.updatedPokemon;
         attackerChanged = true;
@@ -1456,22 +1482,22 @@ export function useArenaCombatResolution({
       attackerChanged = true;
     }
 
-    // Healing move
+    // Healing move (Corebook v3.0 ITA [p. 77, 82]: 3 HP/Round cap)
     if (selectedMove.healHp && attackerDerived) {
-      let healAmount = selectedMove.healHp;
-      if (selectedMove.id === 'synthesis') {
-        healAmount =
-          activeWeather === 'sunny' ? 5 : activeWeather !== 'none' ? 1 : 3;
+      const requestedHealHp = resolveMoveHealAmount(selectedMove, activeWeather);
+      const healRes = resolveBattleHealWithCap({
+        pokemon: currentAttacker,
+        maxHp: attackerDerived.maxHp,
+        requestedHealHp,
+        sourceLabelIt: selectedMove.nameIt,
+      });
+      if (healRes.updatedPokemon !== currentAttacker) {
+        currentAttacker = healRes.updatedPokemon;
+        attackerChanged = true;
       }
-      currentAttacker = {
-        ...currentAttacker,
-        currentHp: Math.min(
-          attackerDerived.maxHp,
-          currentAttacker.currentHp + healAmount,
-        ),
-      };
-      attackerChanged = true;
-      appliedNotes.push(`${attacker.nickname} cura ${healAmount} PS`);
+      if (healRes.noteIt) {
+        appliedNotes.push(healRes.noteIt);
+      }
     }
 
     // Local simulation state for batching stat changes in live mode while preserving exact Italian log notes
@@ -1548,10 +1574,11 @@ export function useArenaCombatResolution({
           }
           continue;
         }
-        let delta = sc.delta;
-        if (selectedMove.id === 'growth' && activeWeather === 'sunny') {
-          delta = delta * 2;
-        }
+        const delta = resolveCrescitaStatDelta(
+          selectedMove.id,
+          sc.delta,
+          activeWeather,
+        );
         const res = await applyStatChangeUnified(side, sc.stat, delta);
         const targetName =
           side === 'attacker' ? attacker.nickname : defender.nickname;

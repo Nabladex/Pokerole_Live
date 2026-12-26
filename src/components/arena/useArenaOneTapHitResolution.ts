@@ -11,7 +11,6 @@ import {
   calculateDerivedStats,
   clearFlinchAfterAction,
   createEmptyTransformation,
-  detectMoveTwoTurn,
   doesMoveBypassSubstitute,
   extractBatonPassPayload,
   getDefenderShieldReduction,
@@ -28,9 +27,15 @@ import {
   resolvePostMoveEffects,
   rollDamage,
   shouldConsumeTeraFirstMove,
-  spendMoveWillPoint,
   type DamageRollResult,
 } from '../../engine';
+import {
+  recordRechargeAction,
+  resolveBattleHealWithCap,
+  resolveCrescitaStatDelta,
+  resolveMoveHealAmount,
+  resolveWillPointOnAccuracy,
+} from '../../engine/arenaActionRules';
 import { getHeldItemBattleMetadata } from '../../engine/heldItems';
 import {
   aggregateMultiTargetOutcome,
@@ -192,7 +197,14 @@ export function useArenaOneTapHitResolution({
         selectedMove.costsWillPoint &&
         !willSpentForRoll
       ) {
-        const willRes = spendMoveWillPoint(nextAtk, selectedMove);
+        const willRes = resolveWillPointOnAccuracy({
+          pokemon: nextAtk,
+          move: selectedMove,
+          accuracySucceeded: effectiveAccuracyResult
+            ? effectiveAccuracyResult.hit
+            : true,
+          alreadySpent: willSpentForRoll,
+        });
         if (willRes.spent) {
           nextAtk = willRes.updatedPokemon;
           redirWillSpent = true;
@@ -438,13 +450,20 @@ export function useArenaOneTapHitResolution({
 
       let batchWillSpent = false;
 
-      // Charge Will Point once even if all targets negated/absorbed
+      // Charge Will Point once when Accuracy succeeded
       if (
         hitChecklist.spendWillPoint &&
         selectedMove.costsWillPoint &&
         !willCharged
       ) {
-        const willRes = spendMoveWillPoint(nextAtk, selectedMove);
+        const willRes = resolveWillPointOnAccuracy({
+          pokemon: nextAtk,
+          move: selectedMove,
+          accuracySucceeded: effectiveAccuracyResult
+            ? effectiveAccuracyResult.hit
+            : true,
+          alreadySpent: willCharged,
+        });
         if (willRes.spent) {
           nextAtk = willRes.updatedPokemon;
           willCharged = true;
@@ -453,7 +472,7 @@ export function useArenaOneTapHitResolution({
         if (willRes.noteIt) batchNotes.push(willRes.noteIt);
       }
 
-      // Choice item lock once for the attacker
+      // Choice item lock & per-Pokemon additive Recharge once for the attacker
       if (hitChecklist.applyMoveEffectsAndChance) {
         const atkHeldMeta = getHeldItemBattleMetadata(
           nextAtk.heldItem,
@@ -462,10 +481,22 @@ export function useArenaOneTapHitResolution({
         if (atkHeldMeta.isChoiceItem && !nextAtk.choiceLockedMoveId) {
           nextAtk = { ...nextAtk, choiceLockedMoveId: selectedMove.id };
         }
-        if (detectMoveTwoTurn(selectedMove) === 'recharge') {
+        const allTargetsNegated =
+          plan.items.length === 0 ||
+          plan.items.every((item) => item.status === 'reaction_negated');
+        const rechargeRes = recordRechargeAction({
+          pokemon: nextAtk,
+          move: selectedMove,
+          accuracySucceeded: effectiveAccuracyResult
+            ? effectiveAccuracyResult.hit
+            : true,
+          wasDodged: allTargetsNegated,
+        });
+        if (rechargeRes.triggered) {
+          nextAtk = rechargeRes.updatedPokemon;
           nextBf.attackerMustRecharge = true;
           bfChanged = true;
-          batchNotes.push(`${nextAtk.nickname} dovrà ricaricarsi al prossimo turno`);
+          if (rechargeRes.noteIt) batchNotes.push(rechargeRes.noteIt);
         }
       }
 
@@ -795,10 +826,11 @@ export function useArenaOneTapHitResolution({
         if (hitChecklist.applyMoveEffectsAndChance && tSp) {
           if (selectedMove.statChanges) {
             for (const sc of selectedMove.statChanges) {
-              let delta = sc.delta;
-              if (selectedMove.id === 'growth' && activeWeather === 'sunny') {
-                delta = delta * 2;
-              }
+              const delta = resolveCrescitaStatDelta(
+                selectedMove.id,
+                sc.delta,
+                activeWeather,
+              );
               if (sc.target === 'self') {
                 if (item.isFirstActiveTarget) {
                   nextAtkMods[sc.stat] = Math.min(
@@ -1051,15 +1083,18 @@ export function useArenaOneTapHitResolution({
         batchReactions: activePendingReactions,
       });
 
-      // Apply aggregated drain heal & recoil to attacker
+      // Apply aggregated drain heal (3 HP/Round cap) & recoil to attacker
       if (agg.totalDrainHeal > 0 && nextAtk.currentHp > 0 && attackerDerived) {
-        nextAtk = {
-          ...nextAtk,
-          currentHp: Math.min(
-            attackerDerived.maxHp,
-            nextAtk.currentHp + agg.totalDrainHeal,
-          ),
-        };
+        const drainHealRes = resolveBattleHealWithCap({
+          pokemon: nextAtk,
+          maxHp: attackerDerived.maxHp,
+          requestedHealHp: agg.totalDrainHeal,
+          sourceLabelIt: 'Assorbimento',
+        });
+        nextAtk = drainHealRes.updatedPokemon;
+        if (drainHealRes.softWarningIt) {
+          batchNotes.push(drainHealRes.softWarningIt);
+        }
       }
       if (agg.totalRecoilDamage > 0) {
         nextAtk = {
@@ -1283,14 +1318,21 @@ export function useArenaOneTapHitResolution({
       );
     }
 
-    // 4. Universal Will Point spend (-1 PV for any move with costsWillPoint)
+    // 4. Universal Will Point spend (-1 PV for any move with costsWillPoint on Accuracy success)
     let singleWillSpent = false;
     if (
       hitChecklist.spendWillPoint &&
       selectedMove.costsWillPoint &&
       !willSpentForRoll
     ) {
-      const willRes = spendMoveWillPoint(nextAttacker, selectedMove);
+      const willRes = resolveWillPointOnAccuracy({
+        pokemon: nextAttacker,
+        move: selectedMove,
+        accuracySucceeded: effectiveAccuracyResult
+          ? effectiveAccuracyResult.hit
+          : true,
+        alreadySpent: willSpentForRoll,
+      });
       if (willRes.spent) {
         nextAttacker = willRes.updatedPokemon;
         singleWillSpent = true;
@@ -1419,19 +1461,20 @@ export function useArenaOneTapHitResolution({
       }
 
       if (selectedMove.healHp && attackerDerived) {
-        let healAmount = selectedMove.healHp;
-        if (selectedMove.id === 'synthesis') {
-          healAmount =
-            activeWeather === 'sunny' ? 5 : activeWeather !== 'none' ? 1 : 3;
+        const requestedHealHp = resolveMoveHealAmount(
+          selectedMove,
+          activeWeather,
+        );
+        const healRes = resolveBattleHealWithCap({
+          pokemon: nextAttacker,
+          maxHp: attackerDerived.maxHp,
+          requestedHealHp,
+          sourceLabelIt: selectedMove.nameIt,
+        });
+        nextAttacker = healRes.updatedPokemon;
+        if (healRes.noteIt) {
+          notes.push(healRes.noteIt);
         }
-        nextAttacker = {
-          ...nextAttacker,
-          currentHp: Math.min(
-            attackerDerived.maxHp,
-            nextAttacker.currentHp + healAmount,
-          ),
-        };
-        notes.push(`${nextAttacker.nickname} cura ${healAmount} PS`);
       }
 
       if (selectedMove.statChanges) {
@@ -1451,10 +1494,11 @@ export function useArenaOneTapHitResolution({
           ) {
             continue;
           }
-          let delta = sc.delta;
-          if (selectedMove.id === 'growth' && activeWeather === 'sunny') {
-            delta = delta * 2;
-          }
+          const delta = resolveCrescitaStatDelta(
+            selectedMove.id,
+            sc.delta,
+            activeWeather,
+          );
           queueStatChange(side, sc.stat, delta);
         }
       }
@@ -1540,10 +1584,27 @@ export function useArenaOneTapHitResolution({
         }
       }
 
-      if (detectMoveTwoTurn(selectedMove) === 'recharge') {
+      const wasClashed = Boolean(
+        effectiveReactionResult?.succeeded &&
+          effectiveReactionResult.reactionType === 'clash',
+      );
+      const wasDodged = attackDodged && !wasClashed;
+      const rechargeRes = recordRechargeAction({
+        pokemon: nextAttacker,
+        move: selectedMove,
+        accuracySucceeded: effectiveAccuracyResult
+          ? effectiveAccuracyResult.hit
+          : true,
+        wasDodged,
+        wasClashed,
+      });
+      if (rechargeRes.triggered) {
+        nextAttacker = rechargeRes.updatedPokemon;
         nextBattlefield.attackerMustRecharge = true;
         battlefieldChanged = true;
-        notes.push(`${nextAttacker.nickname} dovrà ricaricarsi al prossimo turno`);
+        if (rechargeRes.noteIt) {
+          notes.push(rechargeRes.noteIt);
+        }
       }
     }
 
@@ -1554,13 +1615,16 @@ export function useArenaOneTapHitResolution({
         nextAttacker.currentHp > 0 &&
         attackerDerived
       ) {
-        nextAttacker = {
-          ...nextAttacker,
-          currentHp: Math.min(
-            attackerDerived.maxHp,
-            nextAttacker.currentHp + postRes.attackerHealHp,
-          ),
-        };
+        const postHealRes = resolveBattleHealWithCap({
+          pokemon: nextAttacker,
+          maxHp: attackerDerived.maxHp,
+          requestedHealHp: postRes.attackerHealHp,
+          sourceLabelIt: 'Assorbimento / Conchinella',
+        });
+        nextAttacker = postHealRes.updatedPokemon;
+        if (postHealRes.softWarningIt) {
+          notes.push(postHealRes.softWarningIt);
+        }
       }
       if (postRes.nextWeather) {
         nextWeather = postRes.nextWeather;
