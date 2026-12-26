@@ -1,4 +1,6 @@
 import { useCallback, useEffect, useState, useSyncExternalStore } from 'react';
+import { ensureEnDataOverlayLoaded } from '../i18n/dataOverlay';
+import { getLanguage, subscribeLanguage, type AppLanguage } from '../i18n/store';
 import type {
   AbilityData,
   ItemData,
@@ -312,6 +314,10 @@ export async function ensureAbilityDetails(): Promise<GameData> {
   return requestPromise;
 }
 
+function getServerLanguageSnapshot(): AppLanguage {
+  return 'it';
+}
+
 export function useGameData(enabled = true): {
   data: GameData | null;
   loading: boolean;
@@ -323,6 +329,11 @@ export function useGameData(enabled = true): {
     getGameDataSnapshot,
     getGameDataSnapshot,
   );
+  const lang = useSyncExternalStore(
+    subscribeLanguage,
+    getLanguage,
+    getServerLanguageSnapshot,
+  );
   const [error, setError] = useState<string | null>(null);
   const [attempt, setAttempt] = useState<number>(0);
 
@@ -331,6 +342,12 @@ export function useGameData(enabled = true): {
     setError(null);
     setAttempt((n) => n + 1);
   }, []);
+
+  useEffect(() => {
+    if (lang === 'en') {
+      void ensureEnDataOverlayLoaded();
+    }
+  }, [lang]);
 
   useEffect(() => {
     if (!enabled) return;
