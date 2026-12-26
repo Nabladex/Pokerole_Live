@@ -152,6 +152,7 @@ export function generateHabitatEncounter(
   movesMap: Record<string, MoveData>,
   defenseMode: DefenseRuleMode = 'videogame',
   rng: () => number = Math.random,
+  preselectedSpecies?: PokemonSpecies | null,
 ): {
   habitat: HabitatConfig;
   species: PokemonSpecies;
@@ -159,7 +160,10 @@ export function generateHabitatEncounter(
   emptyPokedexFallback?: boolean;
 } {
   const habitat = HABITAT_CONFIGS[habitatId];
-  const picked = pickSpeciesForHabitat(habitatId, pokedex, rng);
+  const picked =
+    preselectedSpecies !== undefined
+      ? preselectedSpecies
+      : pickSpeciesForHabitat(habitatId, pokedex, rng);
   const species = picked ?? EMPTY_POKEDEX_FALLBACK_SPECIES;
   const pokemon = generateWildPokemon(
     species,

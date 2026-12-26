@@ -38,6 +38,23 @@ type AbilityCore = Omit<AbilityData, 'descriptionIt'> & {
   descriptionIt?: string;
 };
 
+export const POKEDEX_DETAILS_BUCKET_COUNT = 32;
+
+export function getPokedexDetailsBucketIndex(dexNumber: number): number {
+  const normalized = Number.isFinite(dexNumber) ? Math.trunc(dexNumber) : 1;
+  return Math.max(
+    0,
+    Math.min(
+      POKEDEX_DETAILS_BUCKET_COUNT - 1,
+      Math.floor((Math.max(1, normalized) - 1) / 32),
+    ),
+  );
+}
+
+export function getPokedexDetailsBucketPath(bucketIndex: number): string {
+  return `data/pokedex-details/bucket-${String(bucketIndex).padStart(2, '0')}.json`;
+}
+
 let cacheEpoch = 0;
 let cachedData: GameData | null = null;
 let inflightPromise: Promise<GameData> | null = null;
@@ -49,10 +66,74 @@ let abilityDetailsLoaded = false;
 let abilityDetailsInflightPromise: Promise<GameData> | null = null;
 const dataListeners = new Set<() => void>();
 
+const speciesDetailsCache = new Map<string, PokedexSpeciesDetails>();
+const loadedDetailBuckets = new Set<number>();
+const bucketInflightPromises = new Map<number, Promise<PokedexDetailsMap>>();
+const speciesDetailListeners = new Map<string, Set<() => void>>();
+let speciesDetailsStoreRevision = 0;
+
 function notifyDataListeners(): void {
   for (const listener of dataListeners) {
     listener();
   }
+}
+
+function notifySpeciesDetailListeners(speciesIds: Iterable<string>): void {
+  const callbacks = new Set<() => void>();
+  for (const id of speciesIds) {
+    const listeners = speciesDetailListeners.get(id);
+    if (!listeners) continue;
+    for (const listener of listeners) {
+      callbacks.add(listener);
+    }
+  }
+  for (const callback of callbacks) {
+    callback();
+  }
+}
+
+function notifyAllSpeciesDetailListeners(): void {
+  const callbacks = new Set<() => void>();
+  for (const listeners of speciesDetailListeners.values()) {
+    for (const listener of listeners) {
+      callbacks.add(listener);
+    }
+  }
+  for (const callback of callbacks) {
+    callback();
+  }
+}
+
+function subscribeSpeciesDetailsForIds(
+  speciesIds: readonly string[],
+  listener: () => void,
+): () => void {
+  if (speciesIds.length === 0) {
+    return () => {};
+  }
+  const uniqueIds = Array.from(new Set(speciesIds.filter(Boolean)));
+  for (const id of uniqueIds) {
+    let listeners = speciesDetailListeners.get(id);
+    if (!listeners) {
+      listeners = new Set();
+      speciesDetailListeners.set(id, listeners);
+    }
+    listeners.add(listener);
+  }
+  return () => {
+    for (const id of uniqueIds) {
+      const listeners = speciesDetailListeners.get(id);
+      if (!listeners) continue;
+      listeners.delete(listener);
+      if (listeners.size === 0) {
+        speciesDetailListeners.delete(id);
+      }
+    }
+  };
+}
+
+function getSpeciesDetailsRevisionSnapshot(): number {
+  return speciesDetailsStoreRevision;
 }
 
 function subscribeGameData(listener: () => void): () => void {
@@ -68,6 +149,49 @@ function getGameDataSnapshot(): GameData | null {
 
 export function arePokedexDetailsLoaded(): boolean {
   return detailsLoaded;
+}
+
+export function getSpeciesDetails(
+  speciesId: string,
+): PokedexSpeciesDetails | undefined {
+  return speciesDetailsCache.get(speciesId);
+}
+
+export function resolveSpeciesWithDetails(
+  species: PokemonSpecies,
+  detailsMap?: PokedexDetailsMap,
+): PokemonSpecies {
+  const details = detailsMap?.[species.id] ?? speciesDetailsCache.get(species.id);
+  if (!details) return species;
+  if (
+    species.descriptionIt === details.descriptionIt &&
+    species.learnset === details.learnset
+  ) {
+    return species;
+  }
+  return {
+    ...species,
+    descriptionIt: details.descriptionIt,
+    learnset: details.learnset,
+  };
+}
+
+export function areSpeciesDetailsLoaded(speciesIds: readonly string[]): boolean {
+  if (detailsLoaded) return true;
+  if (speciesIds.length === 0) return true;
+  for (const id of speciesIds) {
+    if (!id) continue;
+    if (speciesDetailsCache.has(id)) continue;
+    const species = cachedData?.speciesMap[id];
+    if (
+      species &&
+      loadedDetailBuckets.has(getPokedexDetailsBucketIndex(species.dexNumber))
+    ) {
+      continue;
+    }
+    return false;
+  }
+  return true;
 }
 
 export function areMoveDetailsLoaded(): boolean {
@@ -88,7 +212,12 @@ export function resetGameDataCache(): void {
   moveDetailsInflightPromise = null;
   abilityDetailsLoaded = false;
   abilityDetailsInflightPromise = null;
+  speciesDetailsCache.clear();
+  loadedDetailBuckets.clear();
+  bucketInflightPromises.clear();
+  speciesDetailsStoreRevision += 1;
   notifyDataListeners();
+  notifyAllSpeciesDetailListeners();
 }
 
 async function fetchJson<T>(relativePath: string): Promise<T> {
@@ -171,6 +300,116 @@ export async function loadGameData(): Promise<GameData> {
   return requestPromise;
 }
 
+async function loadSpeciesDetailsBucket(
+  bucketIndex: number,
+  requestEpoch: number,
+): Promise<PokedexDetailsMap> {
+  if (loadedDetailBuckets.has(bucketIndex)) {
+    return {};
+  }
+  const existing = bucketInflightPromises.get(bucketIndex);
+  if (existing) {
+    return existing;
+  }
+
+  const bucketPromise = fetchJson<PokedexDetailsMap>(
+    getPokedexDetailsBucketPath(bucketIndex),
+  )
+    .then((bucketMap) => {
+      if (cacheEpoch !== requestEpoch) {
+        return bucketMap;
+      }
+
+      const affectedIds = new Set<string>();
+      for (const [speciesId, details] of Object.entries(bucketMap)) {
+        speciesDetailsCache.set(speciesId, details);
+        affectedIds.add(speciesId);
+      }
+      loadedDetailBuckets.add(bucketIndex);
+
+      if (cachedData) {
+        for (const watchedId of speciesDetailListeners.keys()) {
+          const sp = cachedData.speciesMap[watchedId];
+          if (
+            sp &&
+            getPokedexDetailsBucketIndex(sp.dexNumber) === bucketIndex
+          ) {
+            affectedIds.add(watchedId);
+          }
+        }
+      }
+
+      speciesDetailsStoreRevision += 1;
+      notifySpeciesDetailListeners(affectedIds);
+      return bucketMap;
+    })
+    .finally(() => {
+      if (bucketInflightPromises.get(bucketIndex) === bucketPromise) {
+        bucketInflightPromises.delete(bucketIndex);
+      }
+    });
+
+  bucketInflightPromises.set(bucketIndex, bucketPromise);
+  return bucketPromise;
+}
+
+export async function ensureSpeciesDetails(
+  speciesIds: readonly string[],
+): Promise<PokedexDetailsMap> {
+  const uniqueIds = Array.from(new Set(speciesIds.filter(Boolean)));
+  if (uniqueIds.length === 0) {
+    return {};
+  }
+
+  const requestEpoch = cacheEpoch;
+  const baseData = cachedData ?? (await loadGameData());
+  if (cacheEpoch !== requestEpoch) {
+    return {};
+  }
+
+  const bucketsToLoad = new Set<number>();
+  if (!detailsLoaded) {
+    for (const id of uniqueIds) {
+      if (speciesDetailsCache.has(id)) continue;
+      const species = baseData.speciesMap[id];
+      if (!species) continue;
+      const bucketIndex = getPokedexDetailsBucketIndex(species.dexNumber);
+      if (!loadedDetailBuckets.has(bucketIndex)) {
+        bucketsToLoad.add(bucketIndex);
+      }
+    }
+  }
+
+  if (bucketsToLoad.size > 0) {
+    await Promise.all(
+      Array.from(bucketsToLoad, (bucketIndex) =>
+        loadSpeciesDetailsBucket(bucketIndex, requestEpoch),
+      ),
+    );
+  }
+
+  if (cacheEpoch !== requestEpoch) {
+    return {};
+  }
+
+  const resolved: PokedexDetailsMap = {};
+  for (const id of uniqueIds) {
+    const cached = speciesDetailsCache.get(id);
+    if (cached) {
+      resolved[id] = cached;
+      continue;
+    }
+    const baseSpecies = baseData.speciesMap[id];
+    if (baseSpecies && (baseSpecies.descriptionIt || baseSpecies.learnset.length > 0)) {
+      resolved[id] = {
+        descriptionIt: baseSpecies.descriptionIt,
+        learnset: baseSpecies.learnset,
+      };
+    }
+  }
+  return resolved;
+}
+
 export async function ensurePokedexDetails(): Promise<GameData> {
   if (cachedData && detailsLoaded) return cachedData;
   if (detailsInflightPromise) return detailsInflightPromise;
@@ -210,7 +449,15 @@ export async function ensurePokedexDetails(): Promise<GameData> {
 
     cachedData = nextData;
     detailsLoaded = true;
+    for (const [speciesId, details] of Object.entries(detailsMap)) {
+      speciesDetailsCache.set(speciesId, details);
+    }
+    for (let i = 0; i < POKEDEX_DETAILS_BUCKET_COUNT; i += 1) {
+      loadedDetailBuckets.add(i);
+    }
+    speciesDetailsStoreRevision += 1;
     notifyDataListeners();
+    notifyAllSpeciesDetailListeners();
     return cachedData;
   })().finally(() => {
     if (detailsInflightPromise === requestPromise) {
@@ -312,6 +559,39 @@ export async function ensureAbilityDetails(): Promise<GameData> {
 
   abilityDetailsInflightPromise = requestPromise;
   return requestPromise;
+}
+
+export function useSpeciesDetails(
+  speciesId: string | null | undefined,
+): PokedexSpeciesDetails | undefined {
+  const subscribe = useCallback(
+    (listener: () => void) =>
+      speciesId ? subscribeSpeciesDetailsForIds([speciesId], listener) : () => {},
+    [speciesId],
+  );
+  const getSnapshot = useCallback(
+    () => (speciesId ? speciesDetailsCache.get(speciesId) : undefined),
+    [speciesId],
+  );
+  return useSyncExternalStore(subscribe, getSnapshot, getSnapshot);
+}
+
+export function useSpeciesDetailsVersion(
+  speciesIds: readonly string[],
+): number {
+  const speciesIdsKey = speciesIds.filter(Boolean).join('\0');
+  const subscribe = useCallback(
+    (listener: () => void) => {
+      const ids = speciesIdsKey ? speciesIdsKey.split('\0') : [];
+      return subscribeSpeciesDetailsForIds(ids, listener);
+    },
+    [speciesIdsKey],
+  );
+  return useSyncExternalStore(
+    subscribe,
+    getSpeciesDetailsRevisionSnapshot,
+    getSpeciesDetailsRevisionSnapshot,
+  );
 }
 
 function getServerLanguageSnapshot(): AppLanguage {

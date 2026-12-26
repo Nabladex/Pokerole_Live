@@ -35,7 +35,12 @@ import {
   type RankUpResult,
   type TrainerTrainingAttributeKey,
 } from '../../engine';
-import { ensurePokedexDetails, type GameData } from '../../hooks/useGameData';
+import {
+  ensureSpeciesDetails,
+  resolveSpeciesWithDetails,
+  useSpeciesDetailsVersion,
+  type GameData,
+} from '../../hooks/useGameData';
 import {
   normalizeArenaState,
   parseCombatantRef,
@@ -247,9 +252,35 @@ export function useTeamTabController(data: GameData) {
     [team, selectedTeamId],
   );
 
-  const selectedSpecies = selectedPokemon
+  const rawSelectedSpecies = selectedPokemon
     ? data.speciesMap[selectedPokemon.speciesId]
     : undefined;
+  const rawPreEvolutionSpecies = useMemo(
+    () =>
+      rawSelectedSpecies
+        ? findPreEvolutionSpecies(rawSelectedSpecies, data.pokedex)
+        : [],
+    [rawSelectedSpecies, data.pokedex],
+  );
+  const selectedAndPreEvoIds = useMemo(() => {
+    const ids: string[] = [];
+    if (rawSelectedSpecies) ids.push(rawSelectedSpecies.id);
+    for (const pre of rawPreEvolutionSpecies) {
+      ids.push(pre.id);
+    }
+    return ids;
+  }, [rawSelectedSpecies, rawPreEvolutionSpecies]);
+  const speciesDetailsVersion = useSpeciesDetailsVersion(selectedAndPreEvoIds);
+  const selectedSpecies = useMemo(() => {
+    void speciesDetailsVersion;
+    return rawSelectedSpecies
+      ? resolveSpeciesWithDetails(rawSelectedSpecies)
+      : undefined;
+  }, [rawSelectedSpecies, speciesDetailsVersion]);
+  const preEvolutionSpecies = useMemo(() => {
+    void speciesDetailsVersion;
+    return rawPreEvolutionSpecies.map((pre) => resolveSpeciesWithDetails(pre));
+  }, [rawPreEvolutionSpecies, speciesDetailsVersion]);
   const selectedEvolutionReadiness = selectedPokemon
     ? (evolutionReadinessById[selectedPokemon.instanceId] ?? null)
     : null;
@@ -621,21 +652,24 @@ export function useTeamTabController(data: GameData) {
     setOvercomeError(null);
     setMoveWarnings(null);
     setMovesModalOpen(true);
-    void ensurePokedexDetails().catch(() => {});
+    if (selectedAndPreEvoIds.length > 0) {
+      void ensureSpeciesDetails(selectedAndPreEvoIds).catch(() => {});
+    }
   };
 
   const handleCreatePokemon = async (e: React.FormEvent) => {
     e.preventDefault();
     if (isPokedexAddLocked) return;
-    let activeData = data;
+    const coreSp = data.speciesMap[newSpeciesId];
+    if (!coreSp) return;
+    let sp = coreSp;
     try {
-      activeData = await ensurePokedexDetails();
+      const details = await ensureSpeciesDetails([coreSp.id]);
+      sp = resolveSpeciesWithDetails(coreSp, details);
     } catch {
       // Fall back to already-loaded core data if details fetch fails
     }
-    const sp = activeData.speciesMap[newSpeciesId];
-    if (!sp) return;
-    const created = createPokemonFromSpecies(sp, newRank, activeData.movesMap, {
+    const created = createPokemonFromSpecies(sp, newRank, data.movesMap, {
       nickname: newNickname,
       abilityId: newAbilityId,
       defenseMode: activeDefenseMode,
@@ -906,13 +940,13 @@ export function useTeamTabController(data: GameData) {
         return;
       }
     }
-    let activeData = data;
+    let hydratedSpecies = species;
     try {
-      activeData = await ensurePokedexDetails();
+      const details = await ensureSpeciesDetails([species.id]);
+      hydratedSpecies = resolveSpeciesWithDetails(species, details);
     } catch {
       // Fall back to core data if details fetch fails
     }
-    const hydratedSpecies = activeData.speciesMap[species.id] ?? species;
     if (isLive) {
       if (!roomPlayerId) return;
       setEggBusy(true);
@@ -921,7 +955,7 @@ export function useTeamTabController(data: GameData) {
           roomPlayerId,
           egg.id,
           hydratedSpecies,
-          activeData.movesMap,
+          data.movesMap,
         );
         if (res.ok) {
           const destLabel =
@@ -941,7 +975,7 @@ export function useTeamTabController(data: GameData) {
         setEggBusy(false);
       }
     } else {
-      const res = hatchLocalEgg(egg.id, hydratedSpecies, activeData.movesMap);
+      const res = hatchLocalEgg(egg.id, hydratedSpecies, data.movesMap);
       if (res.ok) {
         const destLabel =
           res.destination === 'sent_to_pc'
@@ -1103,9 +1137,8 @@ export function useTeamTabController(data: GameData) {
 
     let activeSpecies = selectedSpecies;
     try {
-      const hydrated = await ensurePokedexDetails();
-      activeSpecies =
-        hydrated.speciesMap[selectedPokemon.speciesId] ?? selectedSpecies;
+      const details = await ensureSpeciesDetails([selectedPokemon.speciesId]);
+      activeSpecies = resolveSpeciesWithDetails(selectedSpecies, details);
     } catch {
       // Fall back to core species if details fetch fails
     }
@@ -1173,12 +1206,9 @@ export function useTeamTabController(data: GameData) {
     if (!selectedPokemon || !selectedSpecies) return;
     if ((selectedPokemon.knownMoveIds ?? []).includes(moveId)) return;
     let activeSpecies = selectedSpecies;
-    let activeMovesMap = data.movesMap;
     try {
-      const hydrated = await ensurePokedexDetails();
-      activeSpecies =
-        hydrated.speciesMap[selectedPokemon.speciesId] ?? selectedSpecies;
-      activeMovesMap = hydrated.movesMap;
+      const details = await ensureSpeciesDetails([selectedPokemon.speciesId]);
+      activeSpecies = resolveSpeciesWithDetails(selectedSpecies, details);
     } catch {
       // Fall back to core species if details fetch fails
     }
@@ -1197,7 +1227,7 @@ export function useTeamTabController(data: GameData) {
     updatePokemon(selectedPokemon.instanceId, res.updatedPokemon);
     setProgressionNotice(
       `${selectedPokemon.nickname} ha Superato i Limiti e imparato ${
-        activeMovesMap[moveId]?.nameIt ?? moveId
+        data.movesMap[moveId]?.nameIt ?? moveId
       } (−${res.tpSpent} PA)!`,
     );
   };
@@ -1665,14 +1695,6 @@ export function useTeamTabController(data: GameData) {
     }
     return map;
   }, [selectedSpecies]);
-
-  const preEvolutionSpecies = useMemo(
-    () =>
-      selectedSpecies
-        ? findPreEvolutionSpecies(selectedSpecies, data.pokedex)
-        : [],
-    [selectedSpecies, data.pokedex],
-  );
 
   const speciesMoveCount = useMemo(() => {
     if (!selectedPokemon || !selectedSpecies) return 0;
