@@ -83,21 +83,37 @@ function makePlayersEvent(
 }
 
 describe('roomSnapshotCoordinator', () => {
-  it('merges root and subcollection player maps preferring newer or equal subcollection entries', () => {
+  it('merges root and subcollection player maps with authoritative subcollection precedence and legacy root fallback', () => {
     const rootP1 = makePlayerEntry('player-1', { trainerName: 'Old', updatedAt: 1000 });
     const subP1 = makePlayerEntry('player-1', { trainerName: 'New', updatedAt: 1000 });
     const subP2 = makePlayerEntry('player-2', { trainerName: 'SubOnly', updatedAt: 900 });
     const rootP3 = makePlayerEntry('player-3', { trainerName: 'NewerRoot', updatedAt: 2000 });
     const subP3 = makePlayerEntry('player-3', { trainerName: 'OlderSub', updatedAt: 1500 });
+    const rootLegacy = makePlayerEntry('player-legacy', {
+      trainerName: 'LegacyOnly',
+      updatedAt: 800,
+    });
 
+    // Before subcollection listener loads, root entries are preserved as fallback
+    const beforeSub = mergePlayerMaps(
+      { 'player-1': rootP1, 'player-legacy': rootLegacy },
+      undefined,
+    );
+    expect(beforeSub['player-1'].trainerName).toBe('Old');
+    expect(beforeSub['player-legacy'].trainerName).toBe('LegacyOnly');
+
+    // Once subcollection entries exist, they unconditionally override root entries
+    // regardless of updatedAt (preventing timestamp ping-pong), while unmigrated
+    // root-only players still fall back cleanly.
     const merged = mergePlayerMaps(
-      { 'player-1': rootP1, 'player-3': rootP3 },
+      { 'player-1': rootP1, 'player-3': rootP3, 'player-legacy': rootLegacy },
       { 'player-1': subP1, 'player-2': subP2, 'player-3': subP3 },
     );
 
     expect(merged['player-1'].trainerName).toBe('New');
     expect(merged['player-2'].trainerName).toBe('SubOnly');
-    expect(merged['player-3'].trainerName).toBe('NewerRoot');
+    expect(merged['player-3'].trainerName).toBe('OlderSub');
+    expect(merged['player-legacy'].trainerName).toBe('LegacyOnly');
   });
 
   it('returns wait_for_root when /players arrives before any root snapshot, then reconciles once root arrives', () => {

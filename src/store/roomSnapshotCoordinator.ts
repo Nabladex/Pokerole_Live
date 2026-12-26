@@ -91,10 +91,7 @@ export function mergePlayerMaps(
   const merged: Record<string, RoomPlayerEntry> = { ...(rootPlayers ?? {}) };
   if (!subPlayers) return merged;
   for (const [pid, subEntry] of Object.entries(subPlayers)) {
-    const rootEntry = merged[pid];
-    if (!rootEntry || (subEntry.updatedAt ?? 0) >= (rootEntry.updatedAt ?? 0)) {
-      merged[pid] = subEntry;
-    }
+    merged[pid] = subEntry;
   }
   return merged;
 }
