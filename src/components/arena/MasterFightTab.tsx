@@ -48,7 +48,9 @@ import { D6SuccessIcon } from '../icons';
 import { DiceTray } from '../DiceTray';
 import {
   buildAccuracyInput,
+  buildCombatantTransformPatch,
   buildDamageApplicationOptions,
+  clampDynamaxHpForMega,
   formatCombatantDisplayName,
 } from './helpers';
 import {
@@ -1734,12 +1736,19 @@ export function MasterFightTab({ ctx }: { ctx: MasterUiCtx }) {
                           masterBattleOptions.allowFreeTransformations,
                         );
                         if (allowFree) {
-                          patchBattlefield({
-                            attackerTransform: {
-                              ...(activeBattlefield.attackerTransform ?? { kind: 'mega' }),
-                              kind: 'mega',
-                            },
-                          });
+                          patchBattlefield(
+                            buildCombatantTransformPatch({
+                              battlefield: activeBattlefield,
+                              slot: 'attacker',
+                              refId: attackerRefId,
+                              transform: {
+                                ...(activeBattlefield.attackerTransform ?? {
+                                  kind: 'mega',
+                                }),
+                                kind: 'mega',
+                              },
+                            }),
+                          );
                           logCombatEvent(
                             'info',
                             'Megaevoluzione mantenuta gratuitamente (Trasformazioni libere attive).',
@@ -1843,13 +1852,11 @@ export function MasterFightTab({ ctx }: { ctx: MasterUiCtx }) {
                         masterBattleOptions.allowFreeTransformations,
                       );
                       const prevTr = activeBattlefield.attackerTransform;
-                      const basePokemon =
-                        attacker &&
-                        attackerDerived &&
-                        (prevTr?.kind === 'dynamax' || prevTr?.kind === 'gigamax') &&
-                        attacker.currentHp > attackerDerived.maxHp
-                          ? { ...attacker, currentHp: attackerDerived.maxHp }
-                          : attacker;
+                      const basePokemon = clampDynamaxHpForMega(
+                        attacker,
+                        attackerDerived?.maxHp,
+                        prevTr,
+                      );
                       const res = activateMegaEvolution(
                         normalizeTrainer(trainer),
                         prevTr,
@@ -1909,7 +1916,14 @@ export function MasterFightTab({ ctx }: { ctx: MasterUiCtx }) {
                       activeBattlefield.attackerTransform,
                     );
                     mutateCombatantPokemon(attackerRefId, res.updatedPokemon);
-                    patchBattlefield({ attackerTransform: res.transform });
+                    patchBattlefield(
+                      buildCombatantTransformPatch({
+                        battlefield: activeBattlefield,
+                        slot: 'attacker',
+                        refId: attackerRefId,
+                        transform: res.transform,
+                      }),
+                    );
                     logCombatEvent('info', res.messageIt);
                   }}
                   className="pr-btn-compact rounded-lg border border-[var(--pr-accent-crimson)]/45 bg-[var(--pr-accent-crimson)]/15 px-2.5 py-1 text-[11px] font-bold text-[var(--pr-accent-crimson-text)] hover:bg-[var(--pr-accent-crimson)]/25 disabled:opacity-40"
@@ -1931,7 +1945,14 @@ export function MasterFightTab({ ctx }: { ctx: MasterUiCtx }) {
                       activeBattlefield.attackerTransform,
                     );
                     mutateCombatantPokemon(attackerRefId, res.updatedPokemon);
-                    patchBattlefield({ attackerTransform: res.transform });
+                    patchBattlefield(
+                      buildCombatantTransformPatch({
+                        battlefield: activeBattlefield,
+                        slot: 'attacker',
+                        refId: attackerRefId,
+                        transform: res.transform,
+                      }),
+                    );
                     logCombatEvent('info', res.messageIt);
                   }}
                   className="pr-btn-compact rounded-lg border border-[var(--pr-accent-crimson)]/45 bg-[var(--pr-accent-crimson)]/15 px-2.5 py-1 text-[11px] font-bold text-[var(--pr-accent-crimson-text)] hover:bg-[var(--pr-accent-crimson)]/25 disabled:opacity-40"
@@ -1966,7 +1987,14 @@ export function MasterFightTab({ ctx }: { ctx: MasterUiCtx }) {
                       teraSelect,
                       activeBattlefield.attackerTransform,
                     );
-                    patchBattlefield({ attackerTransform: res.transform });
+                    patchBattlefield(
+                      buildCombatantTransformPatch({
+                        battlefield: activeBattlefield,
+                        slot: 'attacker',
+                        refId: attackerRefId,
+                        transform: res.transform,
+                      }),
+                    );
                     logCombatEvent('info', res.messageIt);
                   }}
                   className="pr-btn-compact rounded-lg border border-[var(--pr-accent-sky)]/45 bg-[var(--pr-accent-sky)]/15 px-2.5 py-1 text-[11px] font-bold text-[var(--pr-accent-sky)] hover:bg-[var(--pr-accent-sky)]/25"

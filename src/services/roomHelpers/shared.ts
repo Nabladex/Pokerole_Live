@@ -604,9 +604,12 @@ export function createClearedBattlefield(
   const record = cleaned as unknown as Record<string, unknown>;
   delete record.attackerTransform;
   delete record.defenderTransform;
+  delete record.transformsByRefId;
+  delete record.mustRechargeByRefId;
   delete record.attackerCover;
   delete record.defenderCover;
   delete record.envChallenge;
+  delete record.weatherRoundsLeft;
   delete record.terrainRoundsLeft;
   delete record.screenRoundsLeft;
   delete record.attackerTailwindRounds;

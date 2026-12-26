@@ -310,6 +310,10 @@ export async function executeArenaEndRound(params: UseArenaEndRoundParams): Prom
       }
 
       // Tick Dynamax / Gigamax round counters
+      const transformsByRefIdUpdate: Record<string, ActiveTransformation | null> = {
+        ...(activeBattlefield.transformsByRefId ?? {}),
+      };
+      let transformsByRefIdChanged = false;
       if (
         finalAttacker &&
         attackerRefId &&
@@ -325,6 +329,8 @@ export async function executeArenaEndRound(params: UseArenaEndRoundParams): Prom
         if (tRes.eventIt) {
           messages.push(tRes.eventIt);
           bfPatch.attackerTransform = tRes.transform;
+          transformsByRefIdUpdate[attackerRefId] = tRes.transform;
+          transformsByRefIdChanged = true;
           if (tRes.updatedPokemon.currentHp !== finalAttacker.currentHp) {
             finalAttacker = tRes.updatedPokemon;
           }
@@ -346,6 +352,8 @@ export async function executeArenaEndRound(params: UseArenaEndRoundParams): Prom
         if (tRes.eventIt) {
           messages.push(tRes.eventIt);
           bfPatch.defenderTransform = tRes.transform;
+          transformsByRefIdUpdate[defenderRefId] = tRes.transform;
+          transformsByRefIdChanged = true;
           if (tRes.updatedPokemon.currentHp !== finalDefender.currentHp) {
             finalDefender = tRes.updatedPokemon;
           }
@@ -411,10 +419,6 @@ export async function executeArenaEndRound(params: UseArenaEndRoundParams): Prom
       }
 
       // Tick full end-of-round pipeline on ALL extra active slots (2v2 / Horde slots 3-5)
-      const extraTransformsUpdate: Record<string, ActiveTransformation | null> = {
-        ...(activeBattlefield.transformsByRefId ?? {}),
-      };
-      let extraTransformsChanged = false;
       const allSlotIds = new Set<string>(battleSides.allActiveIds);
       for (const id of activeBattlefield.allySideIds ?? []) {
         if (id) allSlotIds.add(id);
@@ -484,8 +488,8 @@ export async function executeArenaEndRound(params: UseArenaEndRoundParams): Prom
             );
             if (tRes.eventIt) {
               messages.push(tRes.eventIt);
-              extraTransformsUpdate[refId] = tRes.transform;
-              extraTransformsChanged = true;
+              transformsByRefIdUpdate[refId] = tRes.transform;
+              transformsByRefIdChanged = true;
               if (tRes.updatedPokemon.currentHp !== nextExtra.currentHp) {
                 nextExtra = tRes.updatedPokemon;
               }
@@ -495,14 +499,14 @@ export async function executeArenaEndRound(params: UseArenaEndRoundParams): Prom
         nextExtra = applyExtremeWeatherStartOfRoundHazard(
           nextExtra,
           extraSp,
-          extraTransformsUpdate[refId],
+          transformsByRefIdUpdate[refId],
         );
         nextExtra = sanitizeTwoTurnState(nextExtra);
         postRoundHpOverrides[refId] = nextExtra.currentHp;
         updatedPokemons.push(nextExtra);
       }
-      if (extraTransformsChanged) {
-        bfPatch.transformsByRefId = extraTransformsUpdate;
+      if (transformsByRefIdChanged) {
+        bfPatch.transformsByRefId = transformsByRefIdUpdate;
       }
 
       const nextRound = activeArena.round + 1;

@@ -1,7 +1,9 @@
 import { describe, expect, it } from 'vitest';
 import { normalizeTrainer } from '../../engine';
+import type { BattlefieldState } from '../../types';
 import {
   buildUniquePokemonInstanceId,
+  createClearedBattlefield,
   extractTrainerSheetFromTrainer,
   isPlainObject,
   makeLocalLogEntry,
@@ -122,6 +124,46 @@ describe('roomHelpers/shared', () => {
       expect(sheet.socialAttributes).toEqual(trainer.socialAttributes);
       expect(sheet.skills).toEqual(trainer.skills);
       expect('name' in sheet).toBe(false);
+    });
+  });
+
+  describe('createClearedBattlefield', () => {
+    it('deletes transformsByRefId, mustRechargeByRefId, and weatherRoundsLeft along with primary transient fields', () => {
+      const prev: BattlefieldState = {
+        terrain: 'electric',
+        attackerHazards: ['stealth-rock'],
+        defenderHazards: ['spikes'],
+        attackerScreens: ['reflect'],
+        defenderScreens: ['light-screen'],
+        attackerTransform: { kind: 'dynamax', roundsRemaining: 2 },
+        defenderTransform: { kind: 'terastallize', teraType: 'Water' },
+        transformsByRefId: {
+          'atk-1': { kind: 'dynamax', roundsRemaining: 2 },
+          'def-1': { kind: 'terastallize', teraType: 'Water' },
+        },
+        mustRechargeByRefId: {
+          'atk-1': true,
+        },
+        weatherRoundsLeft: 3,
+        terrainRoundsLeft: 4,
+        screenRoundsLeft: { attacker: { reflect: 2 } },
+        attackerTailwindRounds: 2,
+        defenderTailwindRounds: 1,
+        trickRoomActive: true,
+      };
+
+      const cleared = createClearedBattlefield(prev);
+      expect('attackerTransform' in cleared).toBe(false);
+      expect('defenderTransform' in cleared).toBe(false);
+      expect('transformsByRefId' in cleared).toBe(false);
+      expect('mustRechargeByRefId' in cleared).toBe(false);
+      expect('weatherRoundsLeft' in cleared).toBe(false);
+      expect('terrainRoundsLeft' in cleared).toBe(false);
+      expect('screenRoundsLeft' in cleared).toBe(false);
+      expect('trickRoomActive' in cleared).toBe(false);
+      expect(cleared.terrain).toBe('none');
+      expect(cleared.attackerMustRecharge).toBe(false);
+      expect(cleared.defenderMustRecharge).toBe(false);
     });
   });
 });

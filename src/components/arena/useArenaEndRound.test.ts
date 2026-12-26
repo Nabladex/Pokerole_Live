@@ -59,6 +59,7 @@ import {
   executeArenaEndRound,
   type UseArenaEndRoundParams,
 } from './useArenaEndRound';
+import { resolveCombatantTransform } from './helpers';
 
 function makeSpecies(id: string, name: string): PokemonSpecies {
   return {
@@ -626,5 +627,117 @@ describe('useArenaEndRound atomic round transition regression tests', () => {
     expect(st.arena.combatLog[0].text).toContain('Fine Round 1 → Inizia Round 2.');
     expect(st.arena.combatLog[0].text).toContain('Il Meteo torna normale.');
     expect(st.arena.combatLog[0].text).toContain('Il Campo svanisce.');
+  });
+
+  it('updates both primary slot transforms and transformsByRefId when primary attacker/defender Dynamax ticks or expires', async () => {
+    const atk = makeMon('dyn-atk', 'Charizard', { currentHp: 12 });
+    const def = makeMon('dyn-def', 'Blastoise', { currentHp: 12 });
+    const bf: BattlefieldState = {
+      ...createClearedBattlefield(),
+      attackerTransform: { kind: 'dynamax', roundsRemaining: 1 },
+      defenderTransform: { kind: 'gigamax', roundsRemaining: 2 },
+      transformsByRefId: {
+        'dyn-atk': { kind: 'dynamax', roundsRemaining: 1 },
+        'dyn-def': { kind: 'gigamax', roundsRemaining: 2 },
+      },
+    };
+
+    useGameStore.setState({
+      team: [atk],
+      wildRoster: [def],
+      weather: 'none',
+      arena: {
+        ...createEmptyArenaState(),
+        round: 1,
+        attackerId: 'dyn-atk',
+        defenderId: 'dyn-def',
+        battlefield: bf,
+      },
+    });
+
+    let capturedBfPatch: Partial<BattlefieldState> | undefined;
+    await executeArenaEndRound({
+      data: TEST_GAME_DATA,
+      activeArena: useGameStore.getState().arena,
+      activeWeather: 'none',
+      activeBattlefield: bf,
+      activeDefenseMode: 'videogame',
+      activeTurnTracker: useGameStore.getState().arena.turnTracker!,
+      activeTurnEntry: null,
+      canAdvanceCurrentTurn: true,
+      trickRoomActive: false,
+      attacker: atk,
+      defender: def,
+      attackerRefId: 'dyn-atk',
+      defenderRefId: 'dyn-def',
+      attackerSpecies: TEST_SPECIES,
+      defenderSpecies: TEST_SPECIES,
+      attackerMaxHp: 6,
+      defenderMaxHp: 6,
+      combatantsById: {
+        'dyn-atk': atk,
+        'dyn-def': def,
+      },
+      battleSides: resolveBattleSides({
+        battlefield: bf,
+        attackerId: 'dyn-atk',
+        defenderId: 'dyn-def',
+      }),
+      weatherRoundsLeft: 0,
+      setWeatherRoundsLeft: vi.fn(),
+      terrainRoundsLeft: 0,
+      setTerrainRoundsLeft: vi.fn(),
+      screenRoundsLeft: { attacker: {}, defender: {} },
+      setScreenRoundsLeft: vi.fn(),
+      applyHeldBerryCheck: (pokemon) => ({ pokemon, logText: null }),
+      commitEndRoundUnified: async (payload) => {
+        capturedBfPatch = payload.battlefieldPatch;
+        commitLocalEndRound(payload);
+        return { ok: true };
+      },
+      mutateCombatantPokemon: vi.fn(),
+      patchBattlefield: vi.fn(),
+      patchLiveBattle: vi.fn(),
+      buildHpByRefId: () => ({}),
+      syncTurnTrackerUpdate: vi.fn(),
+      resolveCombatantByRef: () => null,
+      logCombatEvent: vi.fn(),
+      onResetForNewRound: vi.fn(),
+      onResetForTurnAdvance: vi.fn(),
+    });
+
+    expect(capturedBfPatch?.attackerTransform?.kind).toBe('none');
+    expect(capturedBfPatch?.defenderTransform).toMatchObject({
+      kind: 'gigamax',
+      roundsRemaining: 1,
+    });
+    expect(capturedBfPatch?.transformsByRefId?.['dyn-atk']?.kind).toBe('none');
+    expect(capturedBfPatch?.transformsByRefId?.['dyn-def']).toMatchObject({
+      kind: 'gigamax',
+      roundsRemaining: 1,
+    });
+
+    const nextBf = useGameStore.getState().arena.battlefield!;
+    expect(
+      resolveCombatantTransform({
+        battlefield: nextBf,
+        refId: 'dyn-atk',
+        role: 'attacker',
+        attackerRefId: 'dyn-atk',
+        defenderRefId: 'dyn-def',
+      })?.kind,
+    ).toBe('none');
+    expect(
+      resolveCombatantTransform({
+        battlefield: nextBf,
+        refId: 'dyn-def',
+        role: 'defender',
+        attackerRefId: 'dyn-atk',
+        defenderRefId: 'dyn-def',
+      }),
+    ).toMatchObject({
+      kind: 'gigamax',
+      roundsRemaining: 1,
+    });
   });
 });
