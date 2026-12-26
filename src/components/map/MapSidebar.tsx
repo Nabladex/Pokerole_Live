@@ -168,12 +168,14 @@ export const MapSidebar = memo(function MapSidebar({
     ? shouldMaskMapTokenDetails(selectedToken, isMaster, hideEnemyDetails)
     : false;
 
-  const sortedInitiative = getVisibleSortedInitiativeTokens(
-    scene,
-    isMaster,
-    fogSet,
+  const sortedInitiative = useMemo(
+    () => getVisibleSortedInitiativeTokens(scene, isMaster, fogSet),
+    [scene, isMaster, fogSet],
   );
-  const visibleHotspots = getVisibleMapHotspots(scene, isMaster, fogSet);
+  const visibleHotspots = useMemo(
+    () => getVisibleMapHotspots(scene, isMaster, fogSet),
+    [scene, isMaster, fogSet],
+  );
 
   const displayName = resolvedSelected?.name ?? selectedToken?.name ?? '';
   const displayHp =

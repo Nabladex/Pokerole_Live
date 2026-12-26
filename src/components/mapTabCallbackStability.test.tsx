@@ -1,0 +1,842 @@
+import { act, memo, type ReactNode } from 'react';
+import { createRoot, type Root } from 'react-dom/client';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import mapSidebarSource from './map/MapSidebar.tsx?raw';
+import { buildFreshRoomDocument } from '../services/roomService';
+import { createDefaultRoomMapState } from '../services/roomHelpers';
+import { useGameStore } from '../store/useGameStore';
+import { reconcileRoomDocument, useRoomStore } from '../store/useRoomStore';
+import type { GameData } from '../hooks/useGameData';
+import type { MapHotspot, MapToken, TypeChart } from '../types';
+import type { ResolvedTokenView } from './map/tokenSheetResolver';
+
+const MINIMAL_GAME_DATA: GameData = {
+  pokedex: [],
+  speciesMap: {},
+  moves: [],
+  movesMap: {},
+  typeChart: {} as TypeChart,
+  abilities: [],
+  abilitiesMap: {},
+  items: [],
+  itemsMap: {},
+};
+
+interface CapturedPanelState {
+  canvasRenders: number;
+  sidebarRenders: number;
+  lastCanvasProps: Record<string, unknown> | null;
+  lastSidebarProps: Record<string, unknown> | null;
+  lastPopoverProps: Record<string, unknown> | null;
+  lastMapEditorProps: Record<string, unknown> | null;
+  lastHotspotEditorProps: Record<string, unknown> | null;
+  lastInspectorProps: Record<string, unknown> | null;
+  iconButtonHandlers: Map<string, () => void>;
+}
+
+const captured: CapturedPanelState = {
+  canvasRenders: 0,
+  sidebarRenders: 0,
+  lastCanvasProps: null,
+  lastSidebarProps: null,
+  lastPopoverProps: null,
+  lastMapEditorProps: null,
+  lastHotspotEditorProps: null,
+  lastInspectorProps: null,
+  iconButtonHandlers: new Map(),
+};
+
+vi.mock('./map/MapCanvas', () => ({
+  MapCanvas: memo(function MockMapCanvas(props: Record<string, unknown>) {
+    captured.canvasRenders += 1;
+    captured.lastCanvasProps = props;
+    return <div data-testid="mock-map-canvas" />;
+  }),
+}));
+
+vi.mock('./map/MapSidebar', () => ({
+  MapSidebar: memo(function MockMapSidebar(props: Record<string, unknown>) {
+    captured.sidebarRenders += 1;
+    captured.lastSidebarProps = props;
+    return <div data-testid="mock-map-sidebar" />;
+  }),
+}));
+
+vi.mock('./map/HotspotPopover', () => ({
+  HotspotPopover: function MockHotspotPopover(props: Record<string, unknown>) {
+    captured.lastPopoverProps = props;
+    return props.hotspot ? <div data-testid="mock-hotspot-popover" /> : null;
+  },
+}));
+
+vi.mock('./map/MapEditorModal', () => ({
+  MapEditorModal: function MockMapEditorModal(props: Record<string, unknown>) {
+    captured.lastMapEditorProps = props;
+    return props.open ? <div data-testid="mock-map-editor-modal" /> : null;
+  },
+}));
+
+vi.mock('./map/HotspotEditorModal', () => ({
+  HotspotEditorModal: function MockHotspotEditorModal(
+    props: Record<string, unknown>,
+  ) {
+    captured.lastHotspotEditorProps = props;
+    return props.open ? <div data-testid="mock-hotspot-editor-modal" /> : null;
+  },
+}));
+
+vi.mock('./MasterPlayerInspectorDialog', () => ({
+  MasterPlayerInspectorDialog: function MockMasterPlayerInspectorDialog(
+    props: Record<string, unknown>,
+  ) {
+    captured.lastInspectorProps = props;
+    return <div data-testid="mock-inspector-dialog" />;
+  },
+}));
+
+vi.mock('./ui/IconButton', () => ({
+  IconButton: function MockIconButton(props: {
+    label: string;
+    onClick?: () => void;
+    icon?: ReactNode;
+  }) {
+    if (props.onClick) {
+      captured.iconButtonHandlers.set(props.label, props.onClick);
+    }
+    return <button type="button" aria-label={props.label} />;
+  },
+}));
+
+// Import MapTab after vi.mock declarations so mocked child panels are bound
+import { MapTab } from './MapTab';
+
+/**
+ * Minimal Node DOM shim sufficient for react-dom/client createRoot + act
+ * reconciliation without external DOM dependencies.
+ */
+class FakeNode {
+  nodeType: number;
+  nodeName: string;
+  ownerDocument: FakeDocument | null;
+  parentNode: FakeNode | null = null;
+  childNodes: FakeNode[] = [];
+  nodeValue: string | null = null;
+
+  constructor(
+    nodeType: number,
+    nodeName: string,
+    ownerDocument: FakeDocument | null,
+  ) {
+    this.nodeType = nodeType;
+    this.nodeName = nodeName;
+    this.ownerDocument = ownerDocument;
+  }
+
+  get firstChild(): FakeNode | null {
+    return this.childNodes[0] ?? null;
+  }
+
+  get lastChild(): FakeNode | null {
+    return this.childNodes[this.childNodes.length - 1] ?? null;
+  }
+
+  get nextSibling(): FakeNode | null {
+    if (!this.parentNode) return null;
+    const idx = this.parentNode.childNodes.indexOf(this);
+    return idx >= 0 ? (this.parentNode.childNodes[idx + 1] ?? null) : null;
+  }
+
+  get previousSibling(): FakeNode | null {
+    if (!this.parentNode) return null;
+    const idx = this.parentNode.childNodes.indexOf(this);
+    return idx > 0 ? (this.parentNode.childNodes[idx - 1] ?? null) : null;
+  }
+
+  get textContent(): string {
+    if (this.nodeType === 3 || this.nodeType === 8) {
+      return this.nodeValue ?? '';
+    }
+    return this.childNodes.map((c) => c.textContent).join('');
+  }
+
+  set textContent(val: string) {
+    if (this.nodeType === 3 || this.nodeType === 8) {
+      this.nodeValue = String(val ?? '');
+      return;
+    }
+    for (const child of this.childNodes) {
+      child.parentNode = null;
+    }
+    this.childNodes = [];
+    if (val) {
+      this.appendChild(new FakeText(String(val), this.ownerDocument));
+    }
+  }
+
+  appendChild<T extends FakeNode>(child: T): T {
+    if (child.parentNode) {
+      child.parentNode.removeChild(child);
+    }
+    child.parentNode = this;
+    this.childNodes.push(child);
+    return child;
+  }
+
+  insertBefore<T extends FakeNode>(child: T, ref: FakeNode | null): T {
+    if (!ref) return this.appendChild(child);
+    if (child.parentNode) {
+      child.parentNode.removeChild(child);
+    }
+    const idx = this.childNodes.indexOf(ref);
+    child.parentNode = this;
+    if (idx === -1) {
+      this.childNodes.push(child);
+    } else {
+      this.childNodes.splice(idx, 0, child);
+    }
+    return child;
+  }
+
+  removeChild<T extends FakeNode>(child: T): T {
+    const idx = this.childNodes.indexOf(child);
+    if (idx !== -1) {
+      this.childNodes.splice(idx, 1);
+      child.parentNode = null;
+    }
+    return child;
+  }
+
+  addEventListener(): void {}
+  removeEventListener(): void {}
+}
+
+class FakeText extends FakeNode {
+  constructor(text: string, ownerDocument: FakeDocument | null) {
+    super(3, '#text', ownerDocument);
+    this.nodeValue = text;
+  }
+}
+
+class FakeComment extends FakeNode {
+  constructor(data: string, ownerDocument: FakeDocument | null) {
+    super(8, '#comment', ownerDocument);
+    this.nodeValue = data;
+  }
+}
+
+class FakeElement extends FakeNode {
+  tagName: string;
+  namespaceURI: string;
+  attributes = new Map<string, string>();
+  style: Record<string, unknown> = {
+    setProperty: () => {},
+    removeProperty: () => {},
+  };
+  className = '';
+  id = '';
+  value = '';
+  defaultValue = '';
+  checked = false;
+  defaultChecked = false;
+  disabled = false;
+  selected = false;
+  type = '';
+  name = '';
+
+  constructor(
+    tagName: string,
+    ownerDocument: FakeDocument,
+    namespaceURI = 'http://www.w3.org/1999/xhtml',
+  ) {
+    super(1, tagName.toUpperCase(), ownerDocument);
+    this.tagName = tagName.toUpperCase();
+    this.namespaceURI = namespaceURI;
+  }
+
+  get children(): FakeElement[] {
+    return this.childNodes.filter((n): n is FakeElement => n.nodeType === 1);
+  }
+
+  get options(): FakeElement[] {
+    return this.children.filter((c) => c.tagName === 'OPTION');
+  }
+
+  setAttribute(key: string, value: string): void {
+    this.attributes.set(key, String(value));
+  }
+
+  getAttribute(key: string): string | null {
+    return this.attributes.get(key) ?? null;
+  }
+
+  removeAttribute(key: string): void {
+    this.attributes.delete(key);
+  }
+
+  hasAttribute(key: string): boolean {
+    return this.attributes.has(key);
+  }
+
+  focus(): void {}
+  blur(): void {}
+}
+
+class FakeDocument extends FakeNode {
+  defaultView: Record<string, unknown>;
+  body: FakeElement;
+  documentElement: FakeElement;
+  activeElement: FakeElement | null = null;
+
+  constructor(defaultView: Record<string, unknown>) {
+    super(9, '#document', null);
+    this.defaultView = defaultView;
+    this.documentElement = new FakeElement('html', this);
+    this.body = new FakeElement('body', this);
+    this.documentElement.appendChild(this.body);
+  }
+
+  createElement(tag: string): FakeElement {
+    return new FakeElement(tag, this);
+  }
+
+  createElementNS(ns: string, tag: string): FakeElement {
+    return new FakeElement(tag, this, ns);
+  }
+
+  createTextNode(text: string): FakeText {
+    return new FakeText(text, this);
+  }
+
+  createComment(data: string): FakeComment {
+    return new FakeComment(data, this);
+  }
+}
+
+function installFakeDom(): {
+  container: FakeElement;
+  cleanup: () => void;
+} {
+  const prevWindow = globalThis.window;
+  const prevDocument = globalThis.document;
+  const prevNode = globalThis.Node;
+  const prevElement = globalThis.Element;
+  const prevHTMLElement = globalThis.HTMLElement;
+  const prevActEnv = (globalThis as Record<string, unknown>)
+    .IS_REACT_ACT_ENVIRONMENT;
+
+  const fakeWindow: Record<string, unknown> = {
+    addEventListener: () => {},
+    removeEventListener: () => {},
+    dispatchEvent: () => true,
+    setTimeout: (...args: Parameters<typeof setTimeout>) => setTimeout(...args),
+    clearTimeout: (id: ReturnType<typeof setTimeout>) => clearTimeout(id),
+    Node: FakeNode,
+    Element: FakeElement,
+    HTMLElement: FakeElement,
+    HTMLIFrameElement: class FakeIFrameElement {},
+    SVGElement: FakeElement,
+    navigator: { userAgent: 'node' },
+  };
+  const fakeDoc = new FakeDocument(fakeWindow);
+  fakeWindow.document = fakeDoc;
+  fakeWindow.window = fakeWindow;
+  fakeWindow.self = fakeWindow;
+
+  Object.defineProperty(globalThis, 'window', {
+    value: fakeWindow,
+    configurable: true,
+    writable: true,
+  });
+  Object.defineProperty(globalThis, 'document', {
+    value: fakeDoc,
+    configurable: true,
+    writable: true,
+  });
+  Object.defineProperty(globalThis, 'Node', {
+    value: FakeNode,
+    configurable: true,
+    writable: true,
+  });
+  Object.defineProperty(globalThis, 'Element', {
+    value: FakeElement,
+    configurable: true,
+    writable: true,
+  });
+  Object.defineProperty(globalThis, 'HTMLElement', {
+    value: FakeElement,
+    configurable: true,
+    writable: true,
+  });
+  (globalThis as Record<string, unknown>).IS_REACT_ACT_ENVIRONMENT = true;
+
+  const container = fakeDoc.createElement('div');
+  fakeDoc.body.appendChild(container);
+
+  return {
+    container,
+    cleanup: () => {
+      Object.defineProperty(globalThis, 'window', {
+        value: prevWindow,
+        configurable: true,
+        writable: true,
+      });
+      Object.defineProperty(globalThis, 'document', {
+        value: prevDocument,
+        configurable: true,
+        writable: true,
+      });
+      Object.defineProperty(globalThis, 'Node', {
+        value: prevNode,
+        configurable: true,
+        writable: true,
+      });
+      Object.defineProperty(globalThis, 'Element', {
+        value: prevElement,
+        configurable: true,
+        writable: true,
+      });
+      Object.defineProperty(globalThis, 'HTMLElement', {
+        value: prevHTMLElement,
+        configurable: true,
+        writable: true,
+      });
+      (globalThis as Record<string, unknown>).IS_REACT_ACT_ENVIRONMENT =
+        prevActEnv;
+    },
+  };
+}
+
+const CANVAS_CALLBACK_KEYS = [
+  'onSelectToken',
+  'onMoveToken',
+  'onClickHotspot',
+  'onCreateHotspotAt',
+  'onToggleTerrainCell',
+  'onToggleFogCell',
+  'onPatchFogCells',
+  'onSendPing',
+  'onToggleGrid',
+] as const;
+
+const SIDEBAR_CALLBACK_KEYS = [
+  'onSelectToken',
+  'onPatchToken',
+  'onDuplicateToken',
+  'onAdjustTokenHp',
+  'onAdjustTokenWill',
+  'onToggleTokenStatus',
+  'onClearTokenStatuses',
+  'onUploadTokenAvatar',
+  'onLinkTokenToSheet',
+  'onOpenLinkedSheet',
+  'onDeleteToken',
+  'onAddTokenFromPokemon',
+  'onAddTokenFromTrainer',
+  'onAddGenericToken',
+  'onClickHotspot',
+  'onAddHotspot',
+  'onEditHotspot',
+] as const;
+
+function makeLiveMapRoomDoc() {
+  const doc = buildFreshRoomDocument({
+    roomCode: 'CB-STAB',
+    hostId: 'host-1',
+    masterUid: 'host-uid',
+    trainerName: 'Master',
+    trainerRank: 'starter',
+    defenseMode: 'videogame',
+    patchId: 'patch-1',
+    now: 1000,
+  });
+
+  doc.players['player-1'] = {
+    ...doc.players['host-1']!,
+    playerId: 'player-1',
+    authUid: 'player-1-uid',
+    trainerName: 'Brock',
+    role: 'player',
+    trainerSheet: {
+      ...doc.players['host-1']!.trainerSheet,
+      currentHp: 5,
+    },
+    lastPatchId: 'patch-p1',
+  };
+
+  doc.players['player-2'] = {
+    ...doc.players['host-1']!,
+    playerId: 'player-2',
+    authUid: 'player-2-uid',
+    trainerName: 'Misty',
+    role: 'player',
+    trainerSheet: {
+      ...doc.players['host-1']!.trainerSheet,
+      currentHp: 5,
+    },
+    lastPatchId: 'patch-p2',
+  };
+
+  const mapState = createDefaultRoomMapState(1000);
+  const linkedToken: MapToken = {
+    id: 'tok-player-1',
+    kind: 'trainer',
+    affiliation: 'ally',
+    name: 'Brock',
+    x: 20,
+    y: 20,
+    size: 1,
+    currentHp: 5,
+    maxHp: 5,
+    movementCells: 3,
+    initiative: 3,
+    statuses: [],
+    ownerPlayerId: 'player-1',
+    linkedTrainerPlayerId: 'player-1',
+  };
+  const unlinkedToken: MapToken = {
+    id: 'tok-unlinked',
+    kind: 'marker',
+    affiliation: 'npc',
+    name: 'Guardia',
+    x: 60,
+    y: 40,
+    size: 1,
+    currentHp: 4,
+    maxHp: 4,
+    movementCells: 3,
+    initiative: 2,
+    statuses: [],
+  };
+  const hotspot: MapHotspot = {
+    id: 'hs-1',
+    label: 'Centro Pokémon',
+    kind: 'pokecenter',
+    x: 50,
+    y: 50,
+  };
+
+  mapState.maps[0] = {
+    ...mapState.maps[0],
+    id: 'map-1',
+    tokens: [linkedToken, unlinkedToken],
+    hotspots: [hotspot],
+  };
+  mapState.activeMapId = 'map-1';
+  mapState.maps.push({
+    ...mapState.maps[0],
+    id: 'map-2',
+    name: 'Grotta',
+    tokens: [],
+    hotspots: [],
+  });
+  doc.mapState = mapState;
+
+  return { doc, linkedToken, unlinkedToken, hotspot };
+}
+
+describe('MapTab callback stability, resolvedById preservation, and MapSidebar memoization', () => {
+  let dom: ReturnType<typeof installFakeDom>;
+  let root: Root | null = null;
+  const origMoveRoomMapToken = useRoomStore.getState().moveRoomMapToken;
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+    captured.canvasRenders = 0;
+    captured.sidebarRenders = 0;
+    captured.lastCanvasProps = null;
+    captured.lastSidebarProps = null;
+    captured.lastPopoverProps = null;
+    captured.lastMapEditorProps = null;
+    captured.lastHotspotEditorProps = null;
+    captured.lastInspectorProps = null;
+    captured.iconButtonHandlers.clear();
+
+    useGameStore.getState().resetLocalSession();
+    useRoomStore.setState({
+      status: 'disconnected',
+      roomCode: null,
+      role: null,
+      playerId: 'host-1',
+      roomDoc: null,
+      isOnline: true,
+      hasHydratedRemoteSelf: false,
+      errorMessage: null,
+      moveRoomMapToken: origMoveRoomMapToken,
+    });
+
+    dom = installFakeDom();
+  });
+
+  afterEach(async () => {
+    if (root) {
+      await act(async () => {
+        root!.unmount();
+      });
+      root = null;
+    }
+    vi.useRealTimers();
+    useRoomStore.setState({ moveRoomMapToken: origMoveRoomMapToken });
+    dom.cleanup();
+  });
+
+  it('causes 0 MapCanvas and MapSidebar re-renders during transient MapTab UI state changes and keeps all 9 + 17 callback references stable', async () => {
+    vi.useFakeTimers();
+    const { doc, hotspot, linkedToken } = makeLiveMapRoomDoc();
+    const moveSpy = vi.fn(async () => false);
+
+    useRoomStore.setState({
+      status: 'connected',
+      roomCode: doc.roomCode,
+      role: 'master',
+      playerId: 'host-1',
+      roomDoc: doc,
+      isOnline: true,
+      moveRoomMapToken: moveSpy,
+    });
+
+    await act(async () => {
+      root = createRoot(dom.container as unknown as HTMLElement);
+      root.render(<MapTab data={MINIMAL_GAME_DATA} />);
+    });
+
+    expect(captured.canvasRenders).toBe(1);
+    expect(captured.sidebarRenders).toBe(1);
+
+    const initialCanvasCallbacks = Object.fromEntries(
+      CANVAS_CALLBACK_KEYS.map((k) => [k, captured.lastCanvasProps![k]]),
+    );
+    const initialSidebarCallbacks = Object.fromEntries(
+      SIDEBAR_CALLBACK_KEYS.map((k) => [k, captured.lastSidebarProps![k]]),
+    );
+
+    // 1. Open and close HotspotPopover (activeHotspot state)
+    await act(async () => {
+      (
+        captured.lastCanvasProps!.onClickHotspot as (h: MapHotspot) => void
+      )(hotspot);
+    });
+    expect(
+      (captured.lastPopoverProps?.hotspot as MapHotspot | null)?.id,
+    ).toBe(hotspot.id);
+    await act(async () => {
+      (captured.lastPopoverProps!.onClose as () => void)();
+    });
+    expect(captured.lastPopoverProps?.hotspot).toBeNull();
+
+    // 2. Open and close HotspotEditorModal (hotspotEditorOpen state)
+    await act(async () => {
+      (
+        captured.lastCanvasProps!.onCreateHotspotAt as (
+          x: number,
+          y: number,
+        ) => void
+      )(25, 35);
+    });
+    expect(captured.lastHotspotEditorProps?.open).toBe(true);
+    await act(async () => {
+      (captured.lastHotspotEditorProps!.onClose as () => void)();
+    });
+    expect(captured.lastHotspotEditorProps?.open).toBe(false);
+
+    // 3. Open and close MapEditorModal (mapEditorOpen state)
+    const openMapEditor = captured.iconButtonHandlers.get('Crea nuova mappa');
+    expect(openMapEditor).toBeTypeOf('function');
+    await act(async () => {
+      openMapEditor!();
+    });
+    expect(captured.lastMapEditorProps?.open).toBe(true);
+    await act(async () => {
+      (captured.lastMapEditorProps!.onClose as () => void)();
+    });
+
+    // 4. Open and close MasterPlayerInspectorDialog (inspectorState)
+    const resolvedById = captured.lastCanvasProps!.resolvedById as Record<
+      string,
+      ResolvedTokenView
+    >;
+    await act(async () => {
+      (
+        captured.lastSidebarProps!.onOpenLinkedSheet as (
+          rv: ResolvedTokenView,
+        ) => void
+      )(resolvedById[linkedToken.id]);
+    });
+    expect(captured.lastInspectorProps).not.toBeNull();
+    await act(async () => {
+      (captured.lastInspectorProps!.onClose as () => void)();
+    });
+
+    // 5. Trigger showNotice (toast show + 3500ms auto-dismiss)
+    await act(async () => {
+      (
+        captured.lastCanvasProps!.onMoveToken as (
+          id: string,
+          x: number,
+          y: number,
+        ) => void
+      )(linkedToken.id, 40, 45);
+      await Promise.resolve();
+    });
+    expect(moveSpy).toHaveBeenCalledTimes(1);
+    expect(dom.container.textContent).toContain('Impossibile spostare il token.');
+    await act(async () => {
+      vi.advanceTimersByTime(3500);
+    });
+    expect(dom.container.textContent).not.toContain(
+      'Impossibile spostare il token.',
+    );
+
+    // Baseline without callback stabilization: 10 transient UI state transitions
+    // (open/close HotspotPopover, HotspotEditorModal, MapEditorModal,
+    // MasterPlayerInspectorDialog, plus show/auto-dismiss toast) each re-rendered
+    // both MapCanvas and MapSidebar (10 unnecessary re-renders each).
+    // Post-fix: 0 re-renders of both memoized panels.
+    const baselineTransientReRenders = 10;
+    const postTransientCanvasReRenders = captured.canvasRenders - 1;
+    const postTransientSidebarReRenders = captured.sidebarRenders - 1;
+    console.info(
+      `[MapTab perf] Transient UI transitions: MapCanvas re-renders baseline=${baselineTransientReRenders} -> post-fix=${postTransientCanvasReRenders}; MapSidebar re-renders baseline=${baselineTransientReRenders} -> post-fix=${postTransientSidebarReRenders}`,
+    );
+    expect(postTransientCanvasReRenders).toBe(0);
+    expect(postTransientSidebarReRenders).toBe(0);
+
+    // Force a real scene update so both panels re-render once, then verify all 9 + 17 callback identities
+    const nextRaw = structuredClone(doc);
+    nextRaw.updatedAt = 2000;
+    nextRaw.mapState!.maps[0].showGrid = true;
+    const reconciled = reconcileRoomDocument(doc, nextRaw)!;
+
+    await act(async () => {
+      useRoomStore.setState({ roomDoc: reconciled });
+    });
+
+    expect(captured.canvasRenders).toBe(2);
+    expect(captured.sidebarRenders).toBe(2);
+
+    for (const key of CANVAS_CALLBACK_KEYS) {
+      expect(
+        captured.lastCanvasProps![key],
+        `MapCanvas.${key} must remain referentially stable`,
+      ).toBe(initialCanvasCallbacks[key]);
+    }
+    for (const key of SIDEBAR_CALLBACK_KEYS) {
+      expect(
+        captured.lastSidebarProps![key],
+        `MapSidebar.${key} must remain referentially stable`,
+      ).toBe(initialSidebarCallbacks[key]);
+    }
+  });
+
+  it('preserves resolvedById reference and causes 0 MapCanvas re-renders on unrelated roomDoc.players edits, while updating on linked player edits', async () => {
+    const { doc, linkedToken, unlinkedToken } = makeLiveMapRoomDoc();
+
+    useRoomStore.setState({
+      status: 'connected',
+      roomCode: doc.roomCode,
+      role: 'master',
+      playerId: 'host-1',
+      roomDoc: doc,
+      isOnline: true,
+    });
+
+    await act(async () => {
+      root = createRoot(dom.container as unknown as HTMLElement);
+      root.render(<MapTab data={null} />);
+    });
+
+    expect(captured.canvasRenders).toBe(1);
+    const initialResolvedById = captured.lastCanvasProps!
+      .resolvedById as Record<string, ResolvedTokenView>;
+
+    // Edit unlinked player (player-2 / Misty) in roomDoc.players
+    const unlinkedEditRaw = structuredClone(doc);
+    unlinkedEditRaw.updatedAt = 2000;
+    unlinkedEditRaw.players['player-2']!.trainerName = 'Misty Aggiornata';
+    unlinkedEditRaw.players['player-2']!.trainerSheet!.currentHp = 3;
+    const docAfterUnlinkedEdit = reconcileRoomDocument(doc, unlinkedEditRaw)!;
+
+    await act(async () => {
+      useRoomStore.setState({ roomDoc: docAfterUnlinkedEdit });
+    });
+
+    // MapCanvas must not re-render and resolvedById reference must be preserved
+    expect(captured.canvasRenders).toBe(1);
+    expect(captured.lastCanvasProps!.resolvedById).toBe(initialResolvedById);
+
+    // Edit linked player (player-1 / Brock) whose token IS on activeScene
+    const linkedEditRaw = structuredClone(docAfterUnlinkedEdit);
+    linkedEditRaw.updatedAt = 3000;
+    linkedEditRaw.players['player-1']!.trainerName = 'Brock Capopalestra';
+    const docAfterLinkedEdit = reconcileRoomDocument(
+      docAfterUnlinkedEdit,
+      linkedEditRaw,
+    )!;
+
+    await act(async () => {
+      useRoomStore.setState({ roomDoc: docAfterLinkedEdit });
+    });
+
+    expect(captured.canvasRenders).toBe(2);
+    const updatedResolvedById = captured.lastCanvasProps!
+      .resolvedById as Record<string, ResolvedTokenView>;
+    expect(updatedResolvedById).not.toBe(initialResolvedById);
+    expect(updatedResolvedById[linkedToken.id]?.name).toBe('Brock Capopalestra');
+    // Unchanged token entry preserves its reference
+    expect(updatedResolvedById[unlinkedToken.id]).toBe(
+      initialResolvedById[unlinkedToken.id],
+    );
+  });
+
+  it('reads the latest activeScene inside stable callbacks without stale closures', async () => {
+    const { doc } = makeLiveMapRoomDoc();
+    const moveSpy = vi.fn(async () => true);
+
+    useRoomStore.setState({
+      status: 'connected',
+      roomCode: doc.roomCode,
+      role: 'master',
+      playerId: 'host-1',
+      roomDoc: doc,
+      isOnline: true,
+      moveRoomMapToken: moveSpy,
+    });
+
+    await act(async () => {
+      root = createRoot(dom.container as unknown as HTMLElement);
+      root.render(<MapTab data={null} />);
+    });
+
+    const stableOnMoveToken = captured.lastCanvasProps!.onMoveToken as (
+      tokenId: string,
+      x: number,
+      y: number,
+    ) => void;
+
+    // Switch activeMapId to map-2
+    const nextRaw = structuredClone(doc);
+    nextRaw.updatedAt = 2000;
+    nextRaw.mapState!.activeMapId = 'map-2';
+    const reconciled = reconcileRoomDocument(doc, nextRaw)!;
+
+    await act(async () => {
+      useRoomStore.setState({ roomDoc: reconciled });
+    });
+
+    // Invoke the original callback reference captured on render 1
+    await act(async () => {
+      stableOnMoveToken('tok-x', 55, 65);
+      await Promise.resolve();
+    });
+
+    expect(moveSpy).toHaveBeenCalledWith('map-2', 'tok-x', 55, 65);
+  });
+
+  it('memoizes sortedInitiative and visibleHotspots in MapSidebar keyed on [scene, isMaster, fogSet]', () => {
+    expect(mapSidebarSource).toMatch(
+      /const\s+sortedInitiative\s*=\s*useMemo\(\s*\(\)\s*=>\s*getVisibleSortedInitiativeTokens\(\s*scene,\s*isMaster,\s*fogSet\s*\),\s*\[\s*scene,\s*isMaster,\s*fogSet\s*\],?\s*\)/,
+    );
+    expect(mapSidebarSource).toMatch(
+      /const\s+visibleHotspots\s*=\s*useMemo\(\s*\(\)\s*=>\s*getVisibleMapHotspots\(\s*scene,\s*isMaster,\s*fogSet\s*\),\s*\[\s*scene,\s*isMaster,\s*fogSet\s*\],?\s*\)/,
+    );
+  });
+});

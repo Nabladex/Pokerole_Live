@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   Crosshair,
   Eye,
@@ -107,6 +107,76 @@ const TERRAIN_BRUSHES: Array<{ id: TerrainTileKind; label: string }> = [
   { id: 'tall-grass', label: 'Erba Alta' },
   { id: 'wall', label: 'Muro' },
 ];
+
+function useStableCallback<Args extends unknown[], Return>(
+  fn: (...args: Args) => Return,
+): (...args: Args) => Return {
+  const fnRef = useRef(fn);
+  fnRef.current = fn;
+  return useCallback((...args: Args) => fnRef.current(...args), []);
+}
+
+function areStringArraysEqual(
+  a: readonly string[],
+  b: readonly string[],
+): boolean {
+  if (a === b) return true;
+  if (a.length !== b.length) return false;
+  for (let i = 0; i < a.length; i += 1) {
+    if (a[i] !== b[i]) return false;
+  }
+  return true;
+}
+
+function areStatsSummariesEqual(
+  a: ReadonlyArray<{ label: string; value: string }>,
+  b: ReadonlyArray<{ label: string; value: string }>,
+): boolean {
+  if (a === b) return true;
+  if (a.length !== b.length) return false;
+  for (let i = 0; i < a.length; i += 1) {
+    const left = a[i];
+    const right = b[i];
+    if (
+      !left ||
+      !right ||
+      left.label !== right.label ||
+      left.value !== right.value
+    ) {
+      return false;
+    }
+  }
+  return true;
+}
+
+function isResolvedTokenViewEqual(
+  a: ResolvedTokenView,
+  b: ResolvedTokenView,
+): boolean {
+  return (
+    a.token === b.token &&
+    a.isLinked === b.isLinked &&
+    a.linkType === b.linkType &&
+    a.linkLabel === b.linkLabel &&
+    a.name === b.name &&
+    a.avatarUrl === b.avatarUrl &&
+    a.speciesId === b.speciesId &&
+    a.ownerName === b.ownerName &&
+    a.currentHp === b.currentHp &&
+    a.maxHp === b.maxHp &&
+    a.currentWill === b.currentWill &&
+    a.maxWill === b.maxWill &&
+    a.initiative === b.initiative &&
+    a.movementCells === b.movementCells &&
+    a.linkedPlayerId === b.linkedPlayerId &&
+    a.linkedPokemonRef === b.linkedPokemonRef &&
+    a.linkedPokemon === b.linkedPokemon &&
+    a.linkedNpc === b.linkedNpc &&
+    areStringArraysEqual(a.types, b.types) &&
+    areStringArraysEqual(a.statuses, b.statuses) &&
+    areStatsSummariesEqual(a.statsSummary, b.statsSummary)
+  );
+}
 
 export function MapTab({ data, onOpenSkillCheck }: MapTabProps) {
   const quickMapUploadRef = useRef<HTMLInputElement>(null);
@@ -454,12 +524,35 @@ export function MapTab({ data, onOpenSkillCheck }: MapTabProps) {
     activeDefenseMode,
   ]);
 
+  const prevResolvedByIdRef = useRef<Record<string, ResolvedTokenView> | null>(
+    null,
+  );
   const resolvedById = useMemo(() => {
-    const map: Record<string, ResolvedTokenView> = {};
+    const prev = prevResolvedByIdRef.current;
+    const next: Record<string, ResolvedTokenView> = {};
+    let allReused = prev !== null;
     for (const token of activeScene.tokens) {
-      map[token.id] = resolveTokenLiveSheet(token, resolveCtx);
+      const fresh = resolveTokenLiveSheet(token, resolveCtx);
+      const existing =
+        prev && Object.prototype.hasOwnProperty.call(prev, token.id)
+          ? prev[token.id]
+          : undefined;
+      if (existing && isResolvedTokenViewEqual(existing, fresh)) {
+        next[token.id] = existing;
+      } else {
+        next[token.id] = fresh;
+        allReused = false;
+      }
     }
-    return map;
+    if (
+      allReused &&
+      prev &&
+      Object.keys(prev).length === Object.keys(next).length
+    ) {
+      return prev;
+    }
+    prevResolvedByIdRef.current = next;
+    return next;
   }, [activeScene.tokens, resolveCtx]);
 
   const activeSceneAssetId =
@@ -1644,6 +1737,208 @@ export function MapTab({ data, onOpenSkillCheck }: MapTabProps) {
     return () => window.removeEventListener('keydown', onKeyDown);
   });
 
+  const handleCanvasMoveToken = useStableCallback(
+    (tokenId: string, x: number, y: number) => {
+      void (async () => {
+        const ok = await moveTokenAction(activeScene.id, tokenId, x, y);
+        if (!ok) {
+          showErrorNotice('Impossibile spostare il token.');
+        }
+      })();
+    },
+  );
+
+  const handleCanvasCreateHotspotAt = useStableCallback(
+    (x: number, y: number) => {
+      if (isRoomLive && !isMaster) return;
+      setEditingHotspot(null);
+      setNewHotspotCoords({ x, y });
+      setHotspotEditorOpen(true);
+    },
+  );
+
+  const handleCanvasToggleTerrainCell = useStableCallback(
+    (col: number, row: number) => {
+      if (isRoomLive && !isMaster) return;
+      void (async () => {
+        const ok = await toggleTerrainCellAction(
+          activeScene.id,
+          col,
+          row,
+          terrainBrush,
+        );
+        if (!ok) {
+          showErrorNotice('Impossibile aggiornare il terreno.');
+        }
+      })();
+    },
+  );
+
+  const handleCanvasToggleFogCell = useStableCallback(
+    (col: number, row: number) => {
+      void handleToggleFogCell(col, row);
+    },
+  );
+
+  const handleCanvasPatchFogCells = useStableCallback(
+    (
+      addKeys: readonly string[],
+      removeKeys: readonly string[],
+      fogEnabled?: boolean,
+    ) => {
+      void handlePatchFogCells(addKeys, removeKeys, fogEnabled);
+    },
+  );
+
+  const handleCanvasSendPing = useStableCallback((x: number, y: number) => {
+    void (async () => {
+      try {
+        const { executed, ok } = await runThrottledPing(
+          pingThrottleRef.current,
+          () =>
+            sendPingAction(activeScene.id, x, y, senderName, '#D99B26'),
+        );
+        if (executed && !ok) {
+          showErrorNotice('Impossibile inviare il ping sulla mappa.');
+        }
+      } catch {
+        showErrorNotice('Impossibile inviare il ping sulla mappa.');
+      }
+    })();
+  });
+
+  const handleCanvasToggleGrid = useStableCallback(() => {
+    if (!isMaster && isRoomLive) return;
+    void (async () => {
+      const ok = await patchSceneAction(activeScene.id, {
+        showGrid: !activeScene.showGrid,
+      });
+      if (!ok) {
+        showErrorNotice('Impossibile aggiornare la griglia.');
+      }
+    })();
+  });
+
+  const handleSidebarPatchToken = useStableCallback(
+    (
+      tokenId: string,
+      patch: MapTokenPatch | ((token: MapToken) => MapTokenPatch),
+    ) => {
+      void (async () => {
+        const targetToken = activeScene.tokens.find((t) => t.id === tokenId);
+        if (!targetToken) return;
+        const resolvedPatch =
+          typeof patch === 'function' ? patch(targetToken) : patch;
+        const ok = await patchTokenAction(
+          activeScene.id,
+          tokenId,
+          resolvedPatch,
+        );
+        if (!ok) {
+          showErrorNotice('Impossibile aggiornare il token.');
+        }
+      })();
+    },
+  );
+
+  const handleSidebarDuplicateToken = useStableCallback((token: MapToken) => {
+    void handleDuplicateToken(token);
+  });
+
+  const handleSidebarAdjustTokenHp = useStableCallback(
+    (token: MapToken, delta: number) => {
+      void handleAdjustTokenHp(token, delta);
+    },
+  );
+
+  const handleSidebarAdjustTokenWill = useStableCallback(
+    (token: MapToken, delta: number) => {
+      void handleAdjustTokenWill(token, delta);
+    },
+  );
+
+  const handleSidebarToggleTokenStatus = useStableCallback(
+    (token: MapToken, code: string) => {
+      void handleToggleTokenStatus(token, code);
+    },
+  );
+
+  const handleSidebarClearTokenStatuses = useStableCallback(
+    (token: MapToken) => {
+      void handleClearTokenStatuses(token);
+    },
+  );
+
+  const handleSidebarUploadTokenAvatar = useStableCallback(
+    handleUploadTokenAvatar,
+  );
+
+  const handleSidebarLinkTokenToSheet = useStableCallback(
+    (token: MapToken, linkValue: string) => {
+      void handleLinkTokenToSheet(token, linkValue);
+    },
+  );
+
+  const handleSidebarOpenLinkedSheet = useStableCallback(handleOpenLinkedSheet);
+
+  const handleSidebarDeleteToken = useStableCallback((tokenId: string) => {
+    void (async () => {
+      const ok = await removeTokenAction(activeScene.id, tokenId);
+      if (!ok) {
+        showErrorNotice('Impossibile rimuovere il token.');
+        return;
+      }
+      if (selectedTokenId === tokenId) setSelectedTokenId(null);
+    })();
+  });
+
+  const handleSidebarAddTokenFromPokemon = useStableCallback(
+    (
+      pkmn: PokemonInstance,
+      affiliation: MapToken['affiliation'],
+      ownerPid?: string,
+      ownerNm?: string,
+    ) => {
+      void handleAddTokenFromPokemon(pkmn, affiliation, ownerPid, ownerNm);
+    },
+  );
+
+  const handleSidebarAddTokenFromTrainer = useStableCallback(
+    (
+      trainerName: string,
+      ownerPid: string,
+      affiliation: MapToken['affiliation'],
+      hp?: number,
+      will?: number,
+      avatarUrl?: string,
+    ) => {
+      void handleAddTokenFromTrainer(
+        trainerName,
+        ownerPid,
+        affiliation,
+        hp,
+        will,
+        avatarUrl,
+      );
+    },
+  );
+
+  const handleSidebarAddGenericToken = useStableCallback(() => {
+    void handleAddGenericToken();
+  });
+
+  const handleSidebarAddHotspot = useStableCallback(() => {
+    setEditingHotspot(null);
+    setNewHotspotCoords({ x: 50, y: 50 });
+    setHotspotEditorOpen(true);
+  });
+
+  const handleSidebarEditHotspot = useStableCallback((hs: MapHotspot) => {
+    setEditingHotspot(hs);
+    setNewHotspotCoords(null);
+    setHotspotEditorOpen(true);
+  });
+
   const inspectedPlayer =
     inspectorState && isRoomLive ? roomPlayers[inspectorState.playerId] ?? null : null;
 
@@ -2028,72 +2323,14 @@ export function MapTab({ data, onOpenSkillCheck }: MapTabProps) {
             }
             ping={mapState.ping}
             onSelectToken={setSelectedTokenId}
-            onMoveToken={(tokenId, x, y) => {
-              void (async () => {
-                const ok = await moveTokenAction(activeScene.id, tokenId, x, y);
-                if (!ok) {
-                  showErrorNotice('Impossibile spostare il token.');
-                }
-              })();
-            }}
+            onMoveToken={handleCanvasMoveToken}
             onClickHotspot={setActiveHotspot}
-            onCreateHotspotAt={(x, y) => {
-              if (isRoomLive && !isMaster) return;
-              setEditingHotspot(null);
-              setNewHotspotCoords({ x, y });
-              setHotspotEditorOpen(true);
-            }}
-            onToggleTerrainCell={(col, row) => {
-              if (isRoomLive && !isMaster) return;
-              void (async () => {
-                const ok = await toggleTerrainCellAction(
-                  activeScene.id,
-                  col,
-                  row,
-                  terrainBrush,
-                );
-                if (!ok) {
-                  showErrorNotice('Impossibile aggiornare il terreno.');
-                }
-              })();
-            }}
-            onToggleFogCell={(col, row) => void handleToggleFogCell(col, row)}
-            onPatchFogCells={(addKeys, removeKeys, fogEnabled) =>
-              void handlePatchFogCells(addKeys, removeKeys, fogEnabled)
-            }
-            onSendPing={(x, y) => {
-              void (async () => {
-                try {
-                  const { executed, ok } = await runThrottledPing(
-                    pingThrottleRef.current,
-                    () =>
-                      sendPingAction(
-                        activeScene.id,
-                        x,
-                        y,
-                        senderName,
-                        '#D99B26',
-                      ),
-                  );
-                  if (executed && !ok) {
-                    showErrorNotice('Impossibile inviare il ping sulla mappa.');
-                  }
-                } catch {
-                  showErrorNotice('Impossibile inviare il ping sulla mappa.');
-                }
-              })();
-            }}
-            onToggleGrid={() => {
-              if (!isMaster && isRoomLive) return;
-              void (async () => {
-                const ok = await patchSceneAction(activeScene.id, {
-                  showGrid: !activeScene.showGrid,
-                });
-                if (!ok) {
-                  showErrorNotice('Impossibile aggiornare la griglia.');
-                }
-              })();
-            }}
+            onCreateHotspotAt={handleCanvasCreateHotspotAt}
+            onToggleTerrainCell={handleCanvasToggleTerrainCell}
+            onToggleFogCell={handleCanvasToggleFogCell}
+            onPatchFogCells={handleCanvasPatchFogCells}
+            onSendPing={handleCanvasSendPing}
+            onToggleGrid={handleCanvasToggleGrid}
           />
         </div>
 
@@ -2113,82 +2350,22 @@ export function MapTab({ data, onOpenSkillCheck }: MapTabProps) {
             wildRoster={wildRoster}
             npcRoster={npcRoster}
             onSelectToken={setSelectedTokenId}
-            onPatchToken={(tokenId, patch) => {
-              void (async () => {
-                const targetToken = activeScene.tokens.find(
-                  (t) => t.id === tokenId,
-                );
-                if (!targetToken) return;
-                const resolvedPatch =
-                  typeof patch === 'function' ? patch(targetToken) : patch;
-                const ok = await patchTokenAction(
-                  activeScene.id,
-                  tokenId,
-                  resolvedPatch,
-                );
-                if (!ok) {
-                  showErrorNotice('Impossibile aggiornare il token.');
-                }
-              })();
-            }}
-            onDuplicateToken={(token) => void handleDuplicateToken(token)}
-            onAdjustTokenHp={(token, delta) =>
-              void handleAdjustTokenHp(token, delta)
-            }
-            onAdjustTokenWill={(token, delta) =>
-              void handleAdjustTokenWill(token, delta)
-            }
-            onToggleTokenStatus={(token, code) =>
-              void handleToggleTokenStatus(token, code)
-            }
-            onClearTokenStatuses={(token) => void handleClearTokenStatuses(token)}
-            onUploadTokenAvatar={handleUploadTokenAvatar}
-            onLinkTokenToSheet={(token, linkValue) =>
-              void handleLinkTokenToSheet(token, linkValue)
-            }
-            onOpenLinkedSheet={handleOpenLinkedSheet}
-            onDeleteToken={(tokenId) => {
-              void (async () => {
-                const ok = await removeTokenAction(activeScene.id, tokenId);
-                if (!ok) {
-                  showErrorNotice('Impossibile rimuovere il token.');
-                  return;
-                }
-                if (selectedTokenId === tokenId) setSelectedTokenId(null);
-              })();
-            }}
-            onAddTokenFromPokemon={(pkmn, affiliation, ownerPid, ownerNm) =>
-              void handleAddTokenFromPokemon(pkmn, affiliation, ownerPid, ownerNm)
-            }
-            onAddTokenFromTrainer={(
-              trainerName,
-              ownerPid,
-              affiliation,
-              hp,
-              will,
-              avatarUrl,
-            ) =>
-              void handleAddTokenFromTrainer(
-                trainerName,
-                ownerPid,
-                affiliation,
-                hp,
-                will,
-                avatarUrl,
-              )
-            }
-            onAddGenericToken={() => void handleAddGenericToken()}
+            onPatchToken={handleSidebarPatchToken}
+            onDuplicateToken={handleSidebarDuplicateToken}
+            onAdjustTokenHp={handleSidebarAdjustTokenHp}
+            onAdjustTokenWill={handleSidebarAdjustTokenWill}
+            onToggleTokenStatus={handleSidebarToggleTokenStatus}
+            onClearTokenStatuses={handleSidebarClearTokenStatuses}
+            onUploadTokenAvatar={handleSidebarUploadTokenAvatar}
+            onLinkTokenToSheet={handleSidebarLinkTokenToSheet}
+            onOpenLinkedSheet={handleSidebarOpenLinkedSheet}
+            onDeleteToken={handleSidebarDeleteToken}
+            onAddTokenFromPokemon={handleSidebarAddTokenFromPokemon}
+            onAddTokenFromTrainer={handleSidebarAddTokenFromTrainer}
+            onAddGenericToken={handleSidebarAddGenericToken}
             onClickHotspot={setActiveHotspot}
-            onAddHotspot={() => {
-              setEditingHotspot(null);
-              setNewHotspotCoords({ x: 50, y: 50 });
-              setHotspotEditorOpen(true);
-            }}
-            onEditHotspot={(hs) => {
-              setEditingHotspot(hs);
-              setNewHotspotCoords(null);
-              setHotspotEditorOpen(true);
-            }}
+            onAddHotspot={handleSidebarAddHotspot}
+            onEditHotspot={handleSidebarEditHotspot}
           />
         </div>
       </div>
