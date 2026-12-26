@@ -59,13 +59,11 @@ vi.mock('firebase/auth', async (importOriginal) => {
 });
 
 import {
-  ROOMS_COLLECTION,
   ensureFirebaseAuth,
   getCurrentAuthUid,
   getFirebaseAuth,
   getFirebaseDb,
   getRoomDocRef,
-  getRoomsCollectionRef,
 } from './firebase';
 
 describe('firebase service helpers', () => {
@@ -186,13 +184,6 @@ describe('firebase service helpers', () => {
   });
 
   describe('Firestore reference helpers', () => {
-    it('getRoomsCollectionRef returns a collection reference for rooms', () => {
-      const colRef = getRoomsCollectionRef();
-      expect(colRef.id).toBe(ROOMS_COLLECTION);
-      expect(colRef.path).toBe('rooms');
-      expect(colRef.firestore).toBe(getFirebaseDb());
-    });
-
     it('getRoomDocRef returns a document reference for rooms/<roomCode>', () => {
       const docRef = getRoomDocRef('PIKA-4821');
       expect(docRef.id).toBe('PIKA-4821');

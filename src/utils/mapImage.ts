@@ -1,8 +1,7 @@
 import type { RoomMapScene, RoomMapState } from '../types';
 
-export const MAX_ROOM_MAP_IMAGES_BYTES = 550_000;
+const MAX_ROOM_MAP_IMAGES_BYTES = 550_000;
 export const MAX_ROOM_IMAGES_BYTES = MAX_ROOM_MAP_IMAGES_BYTES;
-export const FIRESTORE_MAX_DOCUMENT_BYTES = 1_048_576;
 export const MAX_ROOM_DOCUMENT_BYTES = 950_000;
 const DEFAULT_MAX_MAP_IMAGE_DIMENSION = 1280;
 const DEFAULT_MAX_MAP_IMAGE_BYTES = 180_000;
@@ -248,7 +247,7 @@ export function extractDataUrlContentType(dataUrl: string): string | null {
   return `image/${match[1].toLowerCase()}`;
 }
 
-export function estimateUtf8Bytes(text: string): number {
+function estimateUtf8Bytes(text: string): number {
   if (!text) return 0;
   return utf8Encoder.encode(text).byteLength;
 }

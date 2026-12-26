@@ -4,8 +4,6 @@ export interface TeamTabProps {
   data: GameData;
 }
 
-export type TeamSubTabId = 'squadra' | 'box' | 'uova' | 'compagni';
-
 export interface CorebookStatRowProps {
   label: string;
   value: number;

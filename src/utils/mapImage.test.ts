@@ -17,7 +17,6 @@ import { buildFreshRoomDocument } from '../services/roomService';
 import type { MapToken, NpcTrainer, RoomMapScene, Trainer } from '../types';
 import * as mapImageModule from './mapImage';
 import {
-  FIRESTORE_MAX_DOCUMENT_BYTES,
   MAX_AVATAR_DATA_URL_BYTES,
   MAX_MAP_ASSET_DATA_URL_BYTES,
   MAX_MAP_IMAGE_DATA_URL_BYTES,
@@ -38,6 +37,8 @@ import {
   validateMapTokenAvatarRoomBudget,
   validateTrainerAvatarRoomBudget,
 } from './mapImage';
+
+const FIRESTORE_MAX_DOCUMENT_BYTES = 1_048_576;
 
 function makeBase64DataUrl(decodedBytes: number, mime = 'image/webp'): string {
   const base64Len = Math.ceil(decodedBytes / 3) * 4;

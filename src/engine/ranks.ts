@@ -63,7 +63,6 @@ export function getNextRank(rank: RankId): RankId | null {
 }
 
 export const MAX_COMBAT_STAT = 10;
-export const MAX_DEFENSE_STAT = 12;
 
 export function clampCombatStat(
   value: number,

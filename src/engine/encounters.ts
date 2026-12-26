@@ -1,5 +1,4 @@
 import { rollDicePool } from './dice';
-import { adjustInventory, getInventoryCount } from './items';
 import { generateWildPokemon, parseEvolutionRequirement } from './leveling';
 import { clearSwitchResetVolatiles } from './moveFormulas';
 import { RANK_CONFIGS } from './ranks';
@@ -13,7 +12,6 @@ import type {
   PokemonSpecies,
   PokemonType,
   RankId,
-  Trainer,
 } from '../types';
 
 // ---------------------------------------------------------------------------
@@ -252,90 +250,8 @@ export function createSecretMasterRoll(
 }
 
 // ---------------------------------------------------------------------------
-// Scambio Oggetti & Pokémon tra Partecipanti (con Trigger Evoluzione da Scambio)
+// Scambio Pokémon tra Partecipanti (con Trigger Evoluzione da Scambio)
 // ---------------------------------------------------------------------------
-
-export function executeItemTrade(
-  fromTrainer: Trainer,
-  toTrainer: Trainer,
-  itemId: string,
-  quantity = 1,
-): {
-  ok: boolean;
-  errorIt?: string;
-  updatedFrom: Trainer;
-  updatedTo: Trainer;
-} {
-  if (!Number.isFinite(quantity) || !Number.isInteger(quantity) || quantity <= 0) {
-    return {
-      ok: false,
-      errorIt: 'Quantità non valida: inserisci un numero intero positivo.',
-      updatedFrom: fromTrainer,
-      updatedTo: toTrainer,
-    };
-  }
-  const safeQty = quantity;
-  const owned = getInventoryCount(fromTrainer, itemId);
-  if (owned < safeQty) {
-    return {
-      ok: false,
-      errorIt: `Quantità insufficiente nello Zaino (posseduti: ${owned}).`,
-      updatedFrom: fromTrainer,
-      updatedTo: toTrainer,
-    };
-  }
-  return {
-    ok: true,
-    updatedFrom: adjustInventory(fromTrainer, itemId, -safeQty),
-    updatedTo: adjustInventory(toTrainer, itemId, safeQty),
-  };
-}
-
-export function executeMoneyTransfer(
-  fromTrainer: Trainer,
-  toTrainer: Trainer,
-  amount: number,
-): {
-  ok: boolean;
-  errorIt?: string;
-  amount: number;
-  updatedFrom: Trainer;
-  updatedTo: Trainer;
-} {
-  if (!Number.isFinite(amount) || !Number.isInteger(amount) || amount <= 0) {
-    return {
-      ok: false,
-      errorIt: 'Inserisci un importo valido maggiore di ₽0.',
-      amount: 0,
-      updatedFrom: fromTrainer,
-      updatedTo: toTrainer,
-    };
-  }
-  if (!Number.isFinite(fromTrainer.money) || !Number.isFinite(toTrainer.money)) {
-    return {
-      ok: false,
-      errorIt: 'Saldo Pokédollari non valido.',
-      amount: 0,
-      updatedFrom: fromTrainer,
-      updatedTo: toTrainer,
-    };
-  }
-  if (fromTrainer.money < amount) {
-    return {
-      ok: false,
-      errorIt: `Pokédollari insufficienti (disponibili: ₽${fromTrainer.money}).`,
-      amount: 0,
-      updatedFrom: fromTrainer,
-      updatedTo: toTrainer,
-    };
-  }
-  return {
-    ok: true,
-    amount,
-    updatedFrom: { ...fromTrainer, money: fromTrainer.money - amount },
-    updatedTo: { ...toTrainer, money: toTrainer.money + amount },
-  };
-}
 
 export interface PokemonTradeResult {
   ok: boolean;
@@ -431,97 +347,8 @@ export function executePokemonSwap(
 }
 
 // ---------------------------------------------------------------------------
-// Blocco 4 (alpha-1.1.S): Cheat-Sheet Rapido & 3 Micro-Generatori del Master
+// Blocco 4 (alpha-1.1.S): 3 Micro-Generatori del Master
 // ---------------------------------------------------------------------------
-
-export interface CheatSheetRow {
-  labelIt: string;
-  valueIt: string;
-  noteIt: string;
-}
-
-export const MASTER_CHEAT_SHEET: {
-  difficulties: CheatSheetRow[];
-  painPenalties: CheatSheetRow[];
-  statusEffects: CheatSheetRow[];
-} = {
-  difficulties: [
-    {
-      labelIt: 'Fastidioso',
-      valueIt: '1 successo',
-      noteIt: 'Azione semplice sotto pressione; sicura (nessun Fallimento Critico, Corebook p. 35).',
-    },
-    {
-      labelIt: 'Impegnativo',
-      valueIt: '2 successi',
-      noteIt: 'Prova standard per personaggi addestrati; sicura (nessun Fallimento Critico, p. 35).',
-    },
-    {
-      labelIt: 'Difficile',
-      valueIt: '3 successi',
-      noteIt: 'Ostacolo serio; Fallimento Critico possibile con 0 successi netti (≤ Soglia − 3).',
-    },
-    {
-      labelIt: 'Molto Difficile',
-      valueIt: '4 successi',
-      noteIt: 'Impresa rischiosa; richiede alta specializzazione.',
-    },
-    {
-      labelIt: 'Quasi Impossibile',
-      valueIt: '5+ successi',
-      noteIt: 'Successo Critico con +3 successi oltre la soglia richiesta.',
-    },
-  ],
-  painPenalties: [
-    {
-      labelIt: 'Oltre 50% PS',
-      valueIt: '0 penalità',
-      noteIt: 'Nessun malus ai tiri.',
-    },
-    {
-      labelIt: 'Metà PS (≤ 50%)',
-      valueIt: '−1 successo',
-      noteIt: 'Ignorabile per 1 scena spendendo 1 PV.',
-    },
-    {
-      labelIt: 'Ultimo PS (≤ 1 PS)',
-      valueIt: '−3 successi',
-      noteIt: 'Ignorabile per 1 scena spendendo fino a 3 PV (1 PV per −1; Corebook p. 66).',
-    },
-    {
-      labelIt: '0 PS (K.O.)',
-      valueIt: 'Fuori combattimento',
-      noteIt: 'Colpi extra o condizioni gravi infliggono Danni Letali.',
-    },
-  ],
-  statusEffects: [
-    {
-      labelIt: 'Bruciatura 1 / 2 / 3',
-      valueIt: '1 / 2 Let. / 3+1/round Let.',
-      noteIt: 'Danni all’applicazione e a fine Round (liv. 2–3 Letali); Bruciatura 3 scala di +1/round (Corebook p. 88).',
-    },
-    {
-      labelIt: 'Paralisi',
-      valueIt: '−2 Destrezza',
-      noteIt: 'Riduce Iniziativa/Schivata e ostacola i movimenti.',
-    },
-    {
-      labelIt: 'Veleno / Intossicazione',
-      valueIt: '2 danni / 2+1/round',
-      noteIt: '2 danni all’applicazione e a fine Round; Intossicazione scala di +1/round.',
-    },
-    {
-      labelIt: 'Sonno / Gelo',
-      valueIt: 'Azioni bloccate',
-      noteIt: 'Sonno: tiro Percezione a inizio turno (5 successi cumulativi, p. 89/91). Gelo: si spezza con qualsiasi mossa superefficace contro Ghiaccio (p. 89–90).',
-    },
-    {
-      labelIt: 'Confusione',
-      valueIt: '−1 / −2 / −3 succ.',
-      noteIt: 'Scala col Rango; se l’azione fallisce subisce 1 danno.',
-    },
-  ],
-};
 
 export type QuickNpcCategory = 'any' | 'trainer' | 'leader' | 'civilian';
 

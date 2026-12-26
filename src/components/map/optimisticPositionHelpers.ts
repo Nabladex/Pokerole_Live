@@ -1,7 +1,7 @@
 import type { MapToken } from '../../types';
 
 export const OPTIMISTIC_POSITION_TTL_MS = 2500;
-export const OPTIMISTIC_CONVERGENCE_EPSILON = 0.2;
+const OPTIMISTIC_CONVERGENCE_EPSILON = 0.2;
 
 export interface PendingPosition {
   x: number;

@@ -324,7 +324,7 @@ function getRoomIntentDocRef(
   );
 }
 
-export function getRoomMapSecretsDocRef(
+function getRoomMapSecretsDocRef(
   roomCode: string,
 ): DocumentReference<DocumentData> {
   return doc(
@@ -768,7 +768,7 @@ export function assertRoomDocumentWithinLimit(
   return projectedBytes;
 }
 
-export function assertRoomImagesWithinLimit(
+function assertRoomImagesWithinLimit(
   projectedSource: RoomImageBudgetSource,
   previousSource?: RoomImageBudgetSource | null,
   maxBytes: number = MAX_ROOM_IMAGES_BYTES,
