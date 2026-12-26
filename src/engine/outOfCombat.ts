@@ -613,6 +613,7 @@ const EVOLUTIVE_STAGE_INDEX: Record<PokemonSpecies['evolutiveStage'], number> = 
   First: 0,
   Second: 1,
   Final: 2,
+  Unknown: 2,
 };
 
 const STAGE_MOVE_TP_COSTS: Record<
@@ -622,6 +623,7 @@ const STAGE_MOVE_TP_COSTS: Record<
   First: { currentRank: 2, previousRank: 1 },
   Second: { currentRank: 4, previousRank: 2 },
   Final: { currentRank: 6, previousRank: 3 },
+  Unknown: { currentRank: 6, previousRank: 3 },
 };
 
 export interface LearnMoveCostOptions {
@@ -672,7 +674,10 @@ export function getLearnsetMoveTpCost(
 
   // Corebook 3.0 p. 114: ricordare una mossa da una pre-evoluzione costa
   // 5 PA allo stadio intermedio (Second) e 10 PA allo stadio finale (Final).
-  const preEvolutionTpCost = species.evolutiveStage === 'Final' ? 10 : 5;
+  const preEvolutionTpCost =
+    species.evolutiveStage === 'Final' || species.evolutiveStage === 'Unknown'
+      ? 10
+      : 5;
 
   if (options?.preEvolutionStagesBack === 1) {
     return { tpCost: preEvolutionTpCost, source: 'pre-evolution-1' };

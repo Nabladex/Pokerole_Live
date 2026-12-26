@@ -595,7 +595,7 @@ export function parseEvolutionInfo(species: PokemonSpecies): ParsedEvolutionInfo
   const suggestedTpCost =
     speed !== null
       ? EVOLUTION_TP_COSTS[speed]
-      : species.evolutiveStage === 'Final'
+      : species.evolutiveStage === 'Final' || species.evolutiveStage === 'Unknown'
         ? 0
         : 30;
 
@@ -681,6 +681,10 @@ export function findEvolutionCandidates(
   species: PokemonSpecies,
   pokedex: PokemonSpecies[],
 ): PokemonSpecies[] {
+  if (species.evolutiveStage === 'Unknown') {
+    return [];
+  }
+
   const index = getPokedexEvolutionIndex(pokedex);
   const cached = index.candidatesBySpecies.get(species);
   if (cached) {
@@ -1484,6 +1488,7 @@ const STAGE_ORDER: Record<PokemonSpecies['evolutiveStage'], number> = {
   First: 0,
   Second: 1,
   Final: 2,
+  Unknown: 2,
 };
 
 const REGIONAL_FORM_SUFFIXES = [
@@ -1504,7 +1509,11 @@ function findDirectPreEvolutions(
   target: PokemonSpecies,
   pokedex: PokemonSpecies[],
 ): PokemonSpecies[] {
-  if (target.evolutiveStage === 'First' || isMegaFormSpecies(target)) {
+  if (
+    target.evolutiveStage === 'First' ||
+    target.evolutiveStage === 'Unknown' ||
+    isMegaFormSpecies(target)
+  ) {
     return [];
   }
   const targetStageIdx = STAGE_ORDER[target.evolutiveStage] ?? 0;
@@ -1575,7 +1584,11 @@ export function findPreEvolutionSpecies(
   species: PokemonSpecies,
   pokedex: PokemonSpecies[],
 ): PokemonSpecies[] {
-  if (species.evolutiveStage === 'First' || isMegaFormSpecies(species)) {
+  if (
+    species.evolutiveStage === 'First' ||
+    species.evolutiveStage === 'Unknown' ||
+    isMegaFormSpecies(species)
+  ) {
     return [];
   }
 
@@ -1621,7 +1634,10 @@ export function getEvolutionReadiness(
     masterOverride?: boolean;
   },
 ): EvolutionReadinessResult {
-  if (species.evolutiveStage === 'Final') {
+  if (
+    species.evolutiveStage === 'Final' ||
+    species.evolutiveStage === 'Unknown'
+  ) {
     return {
       isReady: false,
       canEvolveAtAll: false,
@@ -1634,7 +1650,10 @@ export function getEvolutionReadiness(
       requiredRank: null,
       requiredHappiness: null,
       requiredLoyalty: null,
-      summaryIt: `${species.name} è già allo stadio evolutivo finale.`,
+      summaryIt:
+        species.evolutiveStage === 'Unknown'
+          ? `${species.name} ha stadio evolutivo sconosciuto e non si evolve.`
+          : `${species.name} è già allo stadio evolutivo finale.`,
     };
   }
 
