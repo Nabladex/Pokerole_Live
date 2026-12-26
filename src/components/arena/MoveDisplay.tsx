@@ -106,7 +106,7 @@ function getMechanicalTraitPills(move: MoveData): Array<{
       key: 'highCritical',
       label: 'Critico Alto',
       className:
-        'rounded border border-[var(--pr-accent-gold)]/50 bg-[var(--pr-accent-gold)]/12 px-1.5 py-0.5 text-[10px] font-bold text-[var(--pr-accent-gold)]',
+        'rounded border border-[var(--pr-accent-gold)]/50 bg-[var(--pr-chip-gold-bg)] px-1.5 py-0.5 text-[10px] font-bold text-[var(--pr-accent-gold-text)]',
     });
   }
   if (move.category === 'Special' || move.isRanged) {
@@ -117,7 +117,7 @@ function getMechanicalTraitPills(move: MoveData): Array<{
       key: 'priority',
       label: `Priorità +${move.reaction}`,
       className:
-        'font-mono-num rounded border border-[var(--pr-accent-sky)]/50 bg-[var(--pr-accent-sky)]/12 px-1.5 py-0.5 text-[10px] font-bold text-[var(--pr-accent-sky)]',
+        'font-mono-num rounded border border-[var(--pr-accent-sky)]/50 bg-[var(--pr-chip-sky-bg)] px-1.5 py-0.5 text-[10px] font-bold text-[var(--pr-accent-sky-text)]',
     });
   }
   if (move.lateReaction && move.lateReaction > 0) {
@@ -133,7 +133,7 @@ function getMechanicalTraitPills(move: MoveData): Array<{
       key: 'will',
       label: 'Costa 1 PV',
       className:
-        'rounded border border-[var(--pr-accent-violet)]/50 bg-[var(--pr-accent-violet)]/14 px-1.5 py-0.5 text-[10px] font-bold text-[var(--pr-accent-violet)]',
+        'rounded border border-[var(--pr-accent-violet)]/50 bg-[var(--pr-chip-violet-bg)] px-1.5 py-0.5 text-[10px] font-bold text-[var(--pr-accent-violet-text)]',
     });
   }
   if (move.isShield) {
@@ -143,7 +143,7 @@ function getMechanicalTraitPills(move: MoveData): Array<{
         ? `Scudo (−${move.shieldReduction})`
         : 'Scudo',
       className:
-        'rounded border border-[var(--pr-accent-teal)]/50 bg-[var(--pr-accent-teal)]/14 px-1.5 py-0.5 text-[10px] font-bold text-[var(--pr-accent-teal)]',
+        'rounded border border-[var(--pr-accent-teal)]/50 bg-[var(--pr-chip-teal-bg)] px-1.5 py-0.5 text-[10px] font-bold text-[var(--pr-accent-teal-text)]',
     });
   }
   if (move.healHp && move.healHp > 0) {
@@ -151,7 +151,7 @@ function getMechanicalTraitPills(move: MoveData): Array<{
       key: 'heal',
       label: `Cura +${move.healHp} PS`,
       className:
-        'font-mono-num rounded border border-[var(--pr-accent-emerald)]/50 bg-[var(--pr-accent-emerald)]/14 px-1.5 py-0.5 text-[10px] font-bold text-[var(--pr-accent-emerald)]',
+        'font-mono-num rounded border border-[var(--pr-accent-emerald)]/50 bg-[var(--pr-chip-emerald-bg)] px-1.5 py-0.5 text-[10px] font-bold text-[var(--pr-accent-emerald-text)]',
     });
   }
   const chanceDiceCount =
@@ -309,7 +309,7 @@ export function ArenaMoveCard({
               </span>
             ) : null}
             {move.reaction && move.reaction > 0 && (
-              <span className="font-mono-num rounded bg-[var(--pr-accent-sky)]/16 px-1 py-0.5 text-[10px] font-bold text-[var(--pr-accent-sky)]">
+              <span className="font-mono-num rounded bg-[var(--pr-chip-sky-bg)] px-1 py-0.5 text-[10px] font-bold text-[var(--pr-accent-sky-text)]">
                 Priorità +{move.reaction}
               </span>
             )}
@@ -319,7 +319,7 @@ export function ArenaMoveCard({
               </span>
             )}
             {move.highCritical && (
-              <span className="rounded bg-[var(--pr-accent-gold)]/20 px-1 py-0.5 text-[10px] font-bold text-[var(--pr-accent-gold)]">
+              <span className="rounded bg-[var(--pr-chip-gold-bg)] px-1 py-0.5 text-[10px] font-bold text-[var(--pr-accent-gold-text)]">
                 Crit+
               </span>
             )}
@@ -408,9 +408,9 @@ export function SelectedMoveInspector({
 
   const effToneClass =
     effectivenessBadge?.tone === 'super'
-      ? 'border-[var(--pr-accent-emerald)]/50 bg-[var(--pr-accent-emerald)]/15 text-[var(--pr-accent-emerald)]'
+      ? 'border-[var(--pr-accent-emerald)]/50 bg-[var(--pr-chip-emerald-bg)] text-[var(--pr-accent-emerald-text)]'
       : effectivenessBadge?.tone === 'not_very'
-        ? 'border-[var(--pr-accent-gold)]/50 bg-[var(--pr-accent-gold)]/15 text-[var(--pr-accent-gold)]'
+        ? 'border-[var(--pr-accent-gold)]/50 bg-[var(--pr-chip-gold-bg)] text-[var(--pr-accent-gold-text)]'
         : 'border-[var(--pr-border-strong)] bg-[var(--pr-surface)] text-[var(--pr-text-muted)]';
 
   return (
@@ -508,7 +508,7 @@ export function SelectedMoveInspector({
                 {formulaPills.map((pill) => (
                   <span
                     key={`${pill.kind}-${pill.text}`}
-                    className="rounded-md border border-[var(--pr-accent-violet)]/40 bg-[var(--pr-accent-violet)]/10 px-2 py-0.5 text-[10px] font-medium text-[var(--pr-accent-violet)]"
+                    className="rounded-md border border-[var(--pr-accent-violet)]/40 bg-[var(--pr-chip-violet-bg)] px-2 py-0.5 text-[10px] font-medium text-[var(--pr-accent-violet-text)]"
                   >
                     {pill.kind === 'formula'
                       ? '📐 Formula Speciale: '

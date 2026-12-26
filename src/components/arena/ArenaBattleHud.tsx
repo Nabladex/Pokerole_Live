@@ -97,7 +97,7 @@ export const ArenaCombatLogSection = memo(function ArenaCombatLogSection({
             aria-expanded={showCombatLogDrawer}
             className={`pr-target-min inline-flex items-center gap-1.5 rounded-lg border px-2.5 py-1 text-[11px] font-semibold transition-colors ${
               showCombatLogDrawer
-                ? 'border-[var(--pr-accent-sky)]/60 bg-[var(--pr-accent-sky)]/20 text-[var(--pr-accent-sky)]'
+                ? 'border-[var(--pr-accent-sky)]/60 bg-[var(--pr-chip-sky-bg)] text-[var(--pr-accent-sky-text)]'
                 : 'border-[var(--pr-border-strong)] bg-[var(--pr-surface-inset)] text-[var(--pr-text)] hover:bg-[var(--pr-surface-hover)]'
             }`}
           >
@@ -552,25 +552,25 @@ export const ArenaBattleHud = memo(function ArenaBattleHud({
               </span>
             )}
             {hasTerrain && (
-              <span className="rounded-lg border border-[var(--pr-accent-emerald)]/45 bg-[var(--pr-accent-emerald)]/12 px-2.5 py-1 font-bold capitalize text-[var(--pr-accent-emerald)]">
+              <span className="rounded-lg border border-[var(--pr-accent-emerald)]/45 bg-[var(--pr-chip-emerald-bg)] px-2.5 py-1 font-bold capitalize text-[var(--pr-accent-emerald-text)]">
                 Campo: {activeBattlefield.terrain}
               </span>
             )}
             {otherEffects.map((eff) => (
               <span
                 key={eff}
-                className="rounded-lg border border-[var(--pr-accent-violet)]/45 bg-[var(--pr-accent-violet)]/12 px-2.5 py-1 font-bold text-[var(--pr-accent-violet)]"
+                className="rounded-lg border border-[var(--pr-accent-violet)]/45 bg-[var(--pr-chip-violet-bg)] px-2.5 py-1 font-bold text-[var(--pr-accent-violet-text)]"
               >
                 {eff}
               </span>
             ))}
             {screensCount > 0 && (
-              <span className="rounded-lg border border-[var(--pr-accent-sky)]/45 bg-[var(--pr-accent-sky)]/12 px-2.5 py-1 font-bold text-[var(--pr-accent-sky)]">
+              <span className="rounded-lg border border-[var(--pr-accent-sky)]/45 bg-[var(--pr-chip-sky-bg)] px-2.5 py-1 font-bold text-[var(--pr-accent-sky-text)]">
                 Barriere: {screensCount}
               </span>
             )}
             {hazardsCount > 0 && (
-              <span className="rounded-lg border border-[var(--pr-accent-gold)]/50 bg-[var(--pr-accent-gold)]/12 px-2.5 py-1 font-bold text-[var(--pr-accent-gold)]">
+              <span className="rounded-lg border border-[var(--pr-accent-gold)]/50 bg-[var(--pr-chip-gold-bg)] px-2.5 py-1 font-bold text-[var(--pr-accent-gold-text)]">
                 Trappole: {hazardsCount}
               </span>
             )}
@@ -635,10 +635,10 @@ export const ArenaBattleHud = memo(function ArenaBattleHud({
                       <span
                         className={`rounded-md px-2 py-0.5 text-[11px] font-bold tracking-wide ${
                           ownerBadge.kind === 'npc'
-                            ? 'border border-[var(--pr-accent-violet)]/45 bg-[var(--pr-accent-violet)]/20 text-[var(--pr-accent-violet)]'
+                            ? 'border border-[var(--pr-accent-violet)]/45 bg-[var(--pr-chip-violet-bg)] text-[var(--pr-accent-violet-text)]'
                             : ownerBadge.kind === 'wild'
-                              ? 'border border-[var(--pr-accent-gold)]/45 bg-[var(--pr-accent-gold)]/20 text-[var(--pr-accent-gold)]'
-                              : 'border border-[var(--pr-accent-sky)]/45 bg-[var(--pr-accent-sky)]/20 text-[var(--pr-accent-sky)]'
+                              ? 'border border-[var(--pr-accent-gold)]/45 bg-[var(--pr-chip-gold-bg)] text-[var(--pr-accent-gold-text)]'
+                              : 'border border-[var(--pr-accent-sky)]/45 bg-[var(--pr-chip-sky-bg)] text-[var(--pr-accent-sky-text)]'
                         }`}
                       >
                         {ownerBadge.kind === 'npc'
@@ -655,7 +655,7 @@ export const ArenaBattleHud = memo(function ArenaBattleHud({
                         ) : isOutOfTurnActing ? (
                           <span
                             title="Stai facendo agire questo Pokémon fuori dall'ordine di iniziativa"
-                            className="rounded-full border border-[var(--pr-accent-gold)]/60 bg-[var(--pr-accent-gold)]/25 px-2 py-0.5 text-[10px] font-bold text-[var(--pr-accent-gold)]"
+                            className="rounded-full border border-[var(--pr-accent-gold)]/60 bg-[var(--pr-chip-gold-bg)] px-2 py-0.5 text-[10px] font-bold text-[var(--pr-accent-gold-text)]"
                           >
                             ⚠️ Fuori turno
                           </span>
@@ -664,7 +664,7 @@ export const ArenaBattleHud = memo(function ArenaBattleHud({
                             🎯 In azione
                           </span>
                         ) : (
-                          <span className="rounded-full border border-[var(--pr-accent-teal)]/50 bg-[var(--pr-accent-teal)]/15 px-2 py-0.5 text-[10px] font-bold text-[var(--pr-accent-teal)]">
+                          <span className="rounded-full border border-[var(--pr-accent-teal)]/50 bg-[var(--pr-chip-teal-bg)] px-2 py-0.5 text-[10px] font-bold text-[var(--pr-accent-teal-text)]">
                             ⊕ Bersaglio
                           </span>
                         )}
@@ -685,7 +685,7 @@ export const ArenaBattleHud = memo(function ArenaBattleHud({
                         }
                         className={`pr-btn-compact shrink-0 rounded-md border px-2 py-0.5 text-[10px] font-bold transition-colors ${
                           isTurnActive
-                            ? 'border-[var(--pr-accent-emerald)]/60 bg-[var(--pr-accent-emerald)]/20 text-[var(--pr-accent-emerald)] hover:bg-[var(--pr-accent-emerald)] hover:text-[var(--pr-on-emerald)]'
+                            ? 'border-[var(--pr-accent-emerald)]/60 bg-[var(--pr-chip-emerald-bg)] text-[var(--pr-accent-emerald-text)] hover:bg-[var(--pr-accent-emerald)] hover:text-[var(--pr-on-emerald)]'
                             : 'border-[var(--pr-border-strong)] bg-[var(--pr-surface-alt)] text-[var(--pr-text-muted)] hover:bg-[var(--pr-surface-hover)] hover:text-[var(--pr-text)]'
                         }`}
                       >
@@ -791,7 +791,7 @@ export const ArenaBattleHud = memo(function ArenaBattleHud({
                             {slot.pkmn.statuses.map((st) => (
                               <span
                                 key={`${slot.side}-st-${st.id}`}
-                                className="inline-flex items-center gap-1 rounded bg-[var(--pr-accent-violet)]/20 px-1.5 py-0.5 text-[10px] font-bold text-[var(--pr-accent-violet)]"
+                                className="inline-flex items-center gap-1 rounded bg-[var(--pr-chip-violet-bg)] px-1.5 py-0.5 text-[10px] font-bold text-[var(--pr-accent-violet-text)]"
                               >
                                 <StatusIcon status={st.id} size={11} />
                                 <span>{STATUS_LABELS_IT[st.id]}</span>
@@ -804,7 +804,7 @@ export const ArenaBattleHud = memo(function ArenaBattleHud({
                               </span>
                             )}
                             {(slot.pkmn.substituteHp ?? 0) > 0 && (
-                              <span className="rounded bg-[var(--pr-accent-sky)]/20 px-1.5 py-0.5 text-[10px] font-bold text-[var(--pr-accent-sky)]">
+                              <span className="rounded bg-[var(--pr-chip-sky-bg)] px-1.5 py-0.5 text-[10px] font-bold text-[var(--pr-accent-sky-text)]">
                                 🧸 Sostituto ({slot.pkmn.substituteHp} PS)
                               </span>
                             )}
@@ -814,7 +814,7 @@ export const ArenaBattleHud = memo(function ArenaBattleHud({
                                 title={`${chip.fullLabel}: ${chip.value > 0 ? `+${chip.value}` : chip.value}`}
                                 className={`font-mono-num inline-flex items-center rounded border px-1.5 py-0.5 text-[10px] font-bold ${
                                   chip.value > 0
-                                    ? 'border-[var(--pr-accent-emerald)]/45 bg-[var(--pr-accent-emerald)]/15 text-[var(--pr-accent-emerald)]'
+                                    ? 'border-[var(--pr-accent-emerald)]/45 bg-[var(--pr-chip-emerald-bg)] text-[var(--pr-accent-emerald-text)]'
                                     : 'border-[var(--pr-accent-crimson)]/45 bg-[var(--pr-accent-crimson)]/15 text-[var(--pr-accent-crimson-text)]'
                                 }`}
                               >
@@ -932,10 +932,10 @@ export const ArenaBattleHud = memo(function ArenaBattleHud({
                               <span
                                 className={`truncate rounded px-1.5 py-0.5 text-[10px] font-bold ${
                                   slotOwnerBadge.kind === 'npc'
-                                    ? 'bg-[var(--pr-accent-violet)]/20 text-[var(--pr-accent-violet)]'
+                                    ? 'bg-[var(--pr-chip-violet-bg)] text-[var(--pr-accent-violet-text)]'
                                     : slotOwnerBadge.kind === 'wild'
-                                      ? 'bg-[var(--pr-accent-gold)]/20 text-[var(--pr-accent-gold)]'
-                                      : 'bg-[var(--pr-accent-sky)]/20 text-[var(--pr-accent-sky)]'
+                                      ? 'bg-[var(--pr-chip-gold-bg)] text-[var(--pr-accent-gold-text)]'
+                                      : 'bg-[var(--pr-chip-sky-bg)] text-[var(--pr-accent-sky-text)]'
                                 }`}
                               >
                                 {slotOwnerBadge.kind === 'npc'
@@ -945,7 +945,7 @@ export const ArenaBattleHud = memo(function ArenaBattleHud({
                                     : `👤 ${slotOwnerBadge.label}`}
                               </span>
                               {isTurnActive && (
-                                <span className="shrink-0 rounded-full border border-[var(--pr-accent-emerald)]/60 bg-[var(--pr-accent-emerald)]/20 px-1.5 py-0.5 text-[10px] font-bold text-[var(--pr-accent-emerald)]">
+                                <span className="shrink-0 rounded-full border border-[var(--pr-accent-emerald)]/60 bg-[var(--pr-chip-emerald-bg)] px-1.5 py-0.5 text-[10px] font-bold text-[var(--pr-accent-emerald-text)]">
                                   ▶ DI TURNO
                                 </span>
                               )}
@@ -1011,7 +1011,7 @@ export const ArenaBattleHud = memo(function ArenaBattleHud({
                                   <span
                                     key={st.id}
                                     title={STATUS_LABELS_IT[st.id]}
-                                    className="inline-flex items-center gap-0.5 rounded bg-[var(--pr-accent-violet)]/20 px-1 py-0.5 text-[9px] font-bold text-[var(--pr-accent-violet)]"
+                                    className="inline-flex items-center gap-0.5 rounded bg-[var(--pr-chip-violet-bg)] px-1 py-0.5 text-[9px] font-bold text-[var(--pr-accent-violet-text)]"
                                   >
                                     <StatusIcon status={st.id} size={10} />
                                     {STATUS_LABELS_IT[st.id]}
@@ -1022,7 +1022,7 @@ export const ArenaBattleHud = memo(function ArenaBattleHud({
                                     title={mon.statuses
                                       .map((s) => STATUS_LABELS_IT[s.id])
                                       .join(', ')}
-                                    className="inline-flex items-center rounded bg-[var(--pr-accent-violet)]/25 px-1 py-0.5 text-[9px] font-bold text-[var(--pr-accent-violet)]"
+                                    className="inline-flex items-center rounded bg-[var(--pr-chip-violet-bg)] px-1 py-0.5 text-[9px] font-bold text-[var(--pr-accent-violet-text)]"
                                   >
                                     +{mon.statuses.length - 2}
                                   </span>
@@ -1033,7 +1033,7 @@ export const ArenaBattleHud = memo(function ArenaBattleHud({
                                     title={`${chip.fullLabel}: ${chip.value > 0 ? `+${chip.value}` : chip.value}`}
                                     className={`font-mono-num inline-flex items-center rounded border px-1 py-0.5 text-[9px] font-bold ${
                                       chip.value > 0
-                                        ? 'border-[var(--pr-accent-emerald)]/45 bg-[var(--pr-accent-emerald)]/15 text-[var(--pr-accent-emerald)]'
+                                        ? 'border-[var(--pr-accent-emerald)]/45 bg-[var(--pr-chip-emerald-bg)] text-[var(--pr-accent-emerald-text)]'
                                         : 'border-[var(--pr-accent-crimson)]/45 bg-[var(--pr-accent-crimson)]/15 text-[var(--pr-accent-crimson-text)]'
                                     }`}
                                   >
@@ -1075,7 +1075,7 @@ export const ArenaBattleHud = memo(function ArenaBattleHud({
                               {slotRedirs.map((r) => (
                                 <span
                                   key={`hud-r-${r.refId}-${r.kind}`}
-                                  className="rounded bg-[var(--pr-accent-gold)]/25 px-1.5 py-0.5 text-[10px] font-bold text-[var(--pr-accent-gold)]"
+                                  className="rounded bg-[var(--pr-chip-gold-bg)] px-1.5 py-0.5 text-[10px] font-bold text-[var(--pr-accent-gold-text)]"
                                 >
                                   {r.kind === 'follow_me'
                                     ? '📣 Sonoqui'
@@ -1085,17 +1085,17 @@ export const ArenaBattleHud = memo(function ArenaBattleHud({
                                 </span>
                               ))}
                               {telepathy && (
-                                <span className="rounded bg-[var(--pr-accent-violet)]/20 px-1.5 py-0.5 text-[10px] font-semibold text-[var(--pr-accent-violet)]">
+                                <span className="rounded bg-[var(--pr-chip-violet-bg)] px-1.5 py-0.5 text-[10px] font-semibold text-[var(--pr-accent-violet-text)]">
                                   🧠 Telepatia
                                 </span>
                               )}
                               {redirectAbility === 'lightning-rod' && (
-                                <span className="rounded bg-[var(--pr-accent-gold)]/20 px-1.5 py-0.5 text-[10px] font-semibold text-[var(--pr-accent-gold)]">
+                                <span className="rounded bg-[var(--pr-chip-gold-bg)] px-1.5 py-0.5 text-[10px] font-semibold text-[var(--pr-accent-gold-text)]">
                                   ⚡ Parafulmine
                                 </span>
                               )}
                               {redirectAbility === 'storm-drain' && (
-                                <span className="rounded bg-[var(--pr-accent-sky)]/20 px-1.5 py-0.5 text-[10px] font-semibold text-[var(--pr-accent-sky)]">
+                                <span className="rounded bg-[var(--pr-chip-sky-bg)] px-1.5 py-0.5 text-[10px] font-semibold text-[var(--pr-accent-sky-text)]">
                                   💧 Acquascolo
                                 </span>
                               )}
@@ -1125,7 +1125,7 @@ export const ArenaBattleHud = memo(function ArenaBattleHud({
                               }
                               className={`pr-target-min flex-1 rounded-md border px-2 py-1 text-[10px] font-bold transition-colors ${
                                 isCurrentTarget
-                                  ? 'border-[var(--pr-accent-emerald)] bg-[var(--pr-accent-emerald)]/25 text-[var(--pr-accent-emerald)]'
+                                  ? 'border-[var(--pr-accent-emerald)] bg-[var(--pr-chip-emerald-bg)] text-[var(--pr-accent-emerald-text)]'
                                   : 'border-[var(--pr-border-strong)] bg-[var(--pr-surface-inset)] text-[var(--pr-text)] hover:bg-[var(--pr-surface-hover)]'
                               }`}
                             >

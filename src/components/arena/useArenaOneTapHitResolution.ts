@@ -658,9 +658,9 @@ export function useArenaOneTapHitResolution({
           ? effPreview.immune
             ? 'border-[var(--pr-border-strong)] bg-[var(--pr-surface-alt)] text-[var(--pr-text-muted)]'
             : effPreview.modifier > 0
-              ? 'border-[var(--pr-accent-emerald)]/50 bg-[var(--pr-accent-emerald)]/20 text-[var(--pr-accent-emerald)]'
+              ? 'border-[var(--pr-accent-emerald)]/50 bg-[var(--pr-chip-emerald-bg)] text-[var(--pr-accent-emerald-text)]'
               : effPreview.modifier < 0
-                ? 'border-[var(--pr-accent-gold)]/50 bg-[var(--pr-accent-gold)]/20 text-[var(--pr-accent-gold)]'
+                ? 'border-[var(--pr-accent-gold)]/50 bg-[var(--pr-chip-gold-bg)] text-[var(--pr-accent-gold-text)]'
                 : undefined
           : undefined;
 

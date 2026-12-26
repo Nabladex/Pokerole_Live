@@ -59,12 +59,12 @@ export function EditorProgressionSection({ ctx, data, selectedPokemon, selectedS
                   Limiti &amp; Riallenamento
                 </span>
                 {selectedEvolutionReadiness?.isReady && (
-                  <span className="rounded-full border border-[var(--pr-accent-violet)]/50 bg-[var(--pr-accent-violet)]/15 px-2 py-0.5 text-[10px] font-bold text-[var(--pr-accent-violet)]">
+                  <span className="rounded-full border border-[var(--pr-accent-violet)]/50 bg-[var(--pr-chip-violet-bg)] px-2 py-0.5 text-[10px] font-bold text-[var(--pr-accent-violet-text)]">
                     ✨ Pronto ad evolversi
                   </span>
                 )}
                 {selectedPokemon.trainingPoints > 0 && (
-                  <span className="font-mono-num rounded-full border border-[var(--pr-accent-gold)]/50 bg-[var(--pr-accent-gold)]/15 px-2 py-0.5 text-[10px] font-bold text-[var(--pr-accent-gold)]">
+                  <span className="font-mono-num rounded-full border border-[var(--pr-accent-gold)]/50 bg-[var(--pr-chip-gold-bg)] px-2 py-0.5 text-[10px] font-bold text-[var(--pr-accent-gold-text)]">
                     {selectedPokemon.trainingPoints} PA
                   </span>
                 )}
@@ -96,7 +96,7 @@ export function EditorProgressionSection({ ctx, data, selectedPokemon, selectedS
                   {nextRankConfig && (
                     <div className="space-y-2">
                       {wouldExceedTrainerRank && (
-                        <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-[var(--pr-accent-gold)]/45 bg-[var(--pr-accent-gold)]/12 px-2.5 py-1.5 text-[11px] text-[var(--pr-accent-gold)]">
+                        <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-[var(--pr-accent-gold)]/45 bg-[var(--pr-chip-gold-bg)] px-2.5 py-1.5 text-[11px] text-[var(--pr-accent-gold-text)]">
                           <span className="inline-flex items-center gap-1.5 font-semibold">
                             <AlertTriangle className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
                             <span>
@@ -192,7 +192,7 @@ export function EditorProgressionSection({ ctx, data, selectedPokemon, selectedS
                     <button
                       type="button"
                       onClick={handleOpenEvolveModal}
-                      className="inline-flex min-h-9 items-center gap-1.5 rounded-lg border border-[var(--pr-accent-violet)]/50 bg-[var(--pr-accent-violet)]/15 px-3 py-1.5 text-xs font-semibold text-[var(--pr-accent-violet)] hover:bg-[var(--pr-accent-violet)]/25"
+                      className="inline-flex min-h-9 items-center gap-1.5 rounded-lg border border-[var(--pr-accent-violet)]/50 bg-[var(--pr-chip-violet-bg)] px-3 py-1.5 text-xs font-semibold text-[var(--pr-accent-violet-text)] hover:bg-[var(--pr-accent-violet)]/25"
                     >
                       <Sparkles className="h-3.5 w-3.5" aria-hidden="true" />
                       <span>Apri Evoluzione</span>
@@ -260,7 +260,7 @@ export function EditorProgressionSection({ ctx, data, selectedPokemon, selectedS
                       selectedPokemon.trainingPoints <
                       getRetrainTpCost(selectedPokemon.rank)
                     }
-                    className="inline-flex min-h-9 items-center gap-1.5 rounded-lg border border-[var(--pr-accent-sky)]/45 bg-[var(--pr-accent-sky)]/15 px-3 py-1.5 text-xs font-semibold text-[var(--pr-accent-sky)] hover:bg-[var(--pr-accent-sky)]/25 disabled:cursor-not-allowed disabled:opacity-45"
+                    className="inline-flex min-h-9 items-center gap-1.5 rounded-lg border border-[var(--pr-accent-sky)]/45 bg-[var(--pr-chip-sky-bg)] px-3 py-1.5 text-xs font-semibold text-[var(--pr-accent-sky-text)] hover:bg-[var(--pr-accent-sky)]/25 disabled:cursor-not-allowed disabled:opacity-45"
                   >
                     <RotateCcw className="h-3.5 w-3.5" aria-hidden="true" />
                     <span>

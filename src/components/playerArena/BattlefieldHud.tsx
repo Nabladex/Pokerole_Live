@@ -125,12 +125,12 @@ function HudCard({
         </div>
         <div className="flex flex-wrap items-center gap-1">
           {pokemon.transformedState && (
-            <span className="rounded-md border border-[var(--pr-accent-violet)]/50 bg-[var(--pr-accent-violet)]/15 px-1.5 py-0.5 text-[10px] font-extrabold text-[var(--pr-accent-violet)]">
+            <span className="rounded-md border border-[var(--pr-accent-violet)]/50 bg-[var(--pr-chip-violet-bg)] px-1.5 py-0.5 text-[10px] font-extrabold text-[var(--pr-accent-violet-text)]">
               🎭 Trasformato ({pokemon.transformedState.copiedName})
             </span>
           )}
           {isMega && (
-            <span className="rounded-md border border-[var(--pr-accent-violet)]/50 bg-[var(--pr-accent-violet)]/15 px-1.5 py-0.5 text-[10px] font-extrabold uppercase tracking-wide text-[var(--pr-accent-violet)]">
+            <span className="rounded-md border border-[var(--pr-accent-violet)]/50 bg-[var(--pr-chip-violet-bg)] px-1.5 py-0.5 text-[10px] font-extrabold uppercase tracking-wide text-[var(--pr-accent-violet-text)]">
               MEGA
             </span>
           )}
@@ -147,7 +147,7 @@ function HudCard({
             </span>
           )}
           {isTera && transform?.teraType && (
-            <span className="inline-flex items-center gap-1 rounded-md border border-[var(--pr-accent-sky)]/50 bg-[var(--pr-accent-sky)]/15 px-1.5 py-0.5 text-[10px] font-extrabold text-[var(--pr-accent-sky)]">
+            <span className="inline-flex items-center gap-1 rounded-md border border-[var(--pr-accent-sky)]/50 bg-[var(--pr-chip-sky-bg)] px-1.5 py-0.5 text-[10px] font-extrabold text-[var(--pr-accent-sky-text)]">
               TERA {data.typeChart[transform.teraType]?.nameIt ?? transform.teraType}
             </span>
           )}
@@ -261,7 +261,7 @@ function HudCard({
             <span
               key={st.id}
               title={statusLabel}
-              className="inline-flex items-center gap-1 rounded-md border border-[var(--pr-accent-gold)]/45 bg-[var(--pr-accent-gold)]/15 px-1.5 py-0.5 text-[11px] font-bold text-[var(--pr-accent-gold)]"
+              className="inline-flex items-center gap-1 rounded-md border border-[var(--pr-accent-gold)]/45 bg-[var(--pr-chip-gold-bg)] px-1.5 py-0.5 text-[11px] font-bold text-[var(--pr-accent-gold-text)]"
             >
               <StatusIcon status={st.id} size={12} className="shrink-0" />
               {STATUS_SHORT[st.id] ?? statusLabel}
@@ -269,13 +269,13 @@ function HudCard({
           );
         })}
         {pokemon.flinched && (
-          <span className="inline-flex items-center gap-1 rounded-md border border-[var(--pr-accent-gold)]/50 bg-[var(--pr-accent-gold)]/15 px-1.5 py-0.5 text-[11px] font-bold text-[var(--pr-accent-gold)]">
+          <span className="inline-flex items-center gap-1 rounded-md border border-[var(--pr-accent-gold)]/50 bg-[var(--pr-chip-gold-bg)] px-1.5 py-0.5 text-[11px] font-bold text-[var(--pr-accent-gold-text)]">
             <StatusIcon status="flinch" size={12} className="shrink-0" />
             Tentennamento
           </span>
         )}
         {trappedRounds > 0 && (
-          <span className="inline-flex items-center gap-1 rounded-md border border-[var(--pr-accent-violet)]/50 bg-[var(--pr-accent-violet)]/15 px-1.5 py-0.5 text-[11px] font-bold text-[var(--pr-accent-violet)]">
+          <span className="inline-flex items-center gap-1 rounded-md border border-[var(--pr-accent-violet)]/50 bg-[var(--pr-chip-violet-bg)] px-1.5 py-0.5 text-[11px] font-bold text-[var(--pr-accent-violet-text)]">
             <StatusIcon status="trapped" size={12} className="shrink-0" />
             Intrappolato ({trappedRounds}R)
           </span>
@@ -287,7 +287,7 @@ function HudCard({
                 ? 'Sostituto attivo'
                 : `Sostituto attivo (${substituteHp} PS)`
             }
-            className="rounded-md border border-[var(--pr-accent-sky)]/50 bg-[var(--pr-accent-sky)]/15 px-1.5 py-0.5 text-[11px] font-bold text-[var(--pr-accent-sky)]"
+            className="rounded-md border border-[var(--pr-accent-sky)]/50 bg-[var(--pr-chip-sky-bg)] px-1.5 py-0.5 text-[11px] font-bold text-[var(--pr-accent-sky-text)]"
           >
             {hideNumbers ? '🪆 Sostituto' : `🪆 Sostituto ${substituteHp} PS`}
           </span>
@@ -298,19 +298,19 @@ function HudCard({
             className={`rounded-md border px-1.5 py-0.5 text-[11px] font-bold ${
               perishSongRounds <= 1
                 ? 'pr-pulse-once border-[var(--pr-accent-crimson)] bg-[var(--pr-accent-crimson)]/22 text-[var(--pr-accent-crimson-text)] ring-1 ring-[var(--pr-accent-crimson)]/50'
-                : 'border-[var(--pr-accent-gold)]/50 bg-[var(--pr-accent-gold)]/15 text-[var(--pr-accent-gold)]'
+                : 'border-[var(--pr-accent-gold)]/50 bg-[var(--pr-chip-gold-bg)] text-[var(--pr-accent-gold-text)]'
             }`}
           >
             🎵 Ultimocanto: {perishSongRounds}
           </span>
         )}
         {pokemon.chargingMove && (
-          <span className="rounded-md border border-[var(--pr-accent-gold)]/50 bg-[var(--pr-accent-gold)]/15 px-1.5 py-0.5 text-[11px] font-bold text-[var(--pr-accent-gold)]">
+          <span className="rounded-md border border-[var(--pr-accent-gold)]/50 bg-[var(--pr-chip-gold-bg)] px-1.5 py-0.5 text-[11px] font-bold text-[var(--pr-accent-gold-text)]">
             ⚡ Carica: {pokemon.chargingMove.moveNameIt}
           </span>
         )}
         {pokemon.outOfRange && (
-          <span className="rounded-md border border-[var(--pr-accent-sky)]/50 bg-[var(--pr-accent-sky)]/15 px-1.5 py-0.5 text-[11px] font-bold text-[var(--pr-accent-sky)]">
+          <span className="rounded-md border border-[var(--pr-accent-sky)]/50 bg-[var(--pr-chip-sky-bg)] px-1.5 py-0.5 text-[11px] font-bold text-[var(--pr-accent-sky-text)]">
             🕳️ Fuori Tiro: {pokemon.outOfRange.moveNameIt}
           </span>
         )}
@@ -351,17 +351,17 @@ function HudCard({
           </span>
         )}
         {isAirBalloonActive(pokemon, data.itemsMap) && (
-          <span className="rounded-md border border-[var(--pr-accent-sky)]/45 bg-[var(--pr-accent-sky)]/14 px-1.5 py-0.5 text-[10px] font-bold text-[var(--pr-accent-sky)]">
+          <span className="rounded-md border border-[var(--pr-accent-sky)]/45 bg-[var(--pr-chip-sky-bg)] px-1.5 py-0.5 text-[10px] font-bold text-[var(--pr-accent-sky-text)]">
             🎈 Palloncino
           </span>
         )}
         {pokemon.isSeeded && (
-          <span className="rounded-md border border-[var(--pr-accent-emerald)]/45 bg-[var(--pr-accent-emerald)]/14 px-1.5 py-0.5 text-[10px] font-bold text-[var(--pr-accent-emerald)]">
+          <span className="rounded-md border border-[var(--pr-accent-emerald)]/45 bg-[var(--pr-chip-emerald-bg)] px-1.5 py-0.5 text-[10px] font-bold text-[var(--pr-accent-emerald-text)]">
             🌱 Parassiseme
           </span>
         )}
         {pokemon.isCursed && (
-          <span className="rounded-md border border-[var(--pr-accent-violet)]/45 bg-[var(--pr-accent-violet)]/14 px-1.5 py-0.5 text-[10px] font-bold text-[var(--pr-accent-violet)]">
+          <span className="rounded-md border border-[var(--pr-accent-violet)]/45 bg-[var(--pr-chip-violet-bg)] px-1.5 py-0.5 text-[10px] font-bold text-[var(--pr-accent-violet-text)]">
             👻 Maledizione
           </span>
         )}
@@ -370,7 +370,7 @@ function HudCard({
             className={`rounded-md border px-1.5 py-0.5 text-[10px] font-bold ${
               pokemon.disguiseBroken
                 ? 'border-[var(--pr-border)] bg-[var(--pr-surface-alt)] text-[var(--pr-text-muted)]'
-                : 'border-[var(--pr-accent-violet)]/45 bg-[var(--pr-accent-violet)]/14 text-[var(--pr-accent-violet)]'
+                : 'border-[var(--pr-accent-violet)]/45 bg-[var(--pr-chip-violet-bg)] text-[var(--pr-accent-violet-text)]'
             }`}
           >
             🎭 Fantasmanto: {pokemon.disguiseBroken ? 'Rotto' : 'Intatto'}
@@ -381,7 +381,7 @@ function HudCard({
             className={`rounded-md border px-1.5 py-0.5 text-[10px] font-bold ${
               pokemon.iceFaceBroken
                 ? 'border-[var(--pr-border)] bg-[var(--pr-surface-alt)] text-[var(--pr-text-muted)]'
-                : 'border-[var(--pr-accent-sky)]/45 bg-[var(--pr-accent-sky)]/14 text-[var(--pr-accent-sky)]'
+                : 'border-[var(--pr-accent-sky)]/45 bg-[var(--pr-chip-sky-bg)] text-[var(--pr-accent-sky-text)]'
             }`}
           >
             🧊 Gelofaccia: {pokemon.iceFaceBroken ? 'Rotta' : 'Intatta'}
@@ -392,14 +392,14 @@ function HudCard({
             className={`rounded-md border px-1.5 py-0.5 text-[10px] font-bold ${
               pokemon.bladeFormeActive
                 ? 'border-[var(--pr-accent-crimson)]/45 bg-[var(--pr-accent-crimson)]/14 text-[var(--pr-accent-crimson-text)]'
-                : 'border-[var(--pr-accent-sky)]/45 bg-[var(--pr-accent-sky)]/14 text-[var(--pr-accent-sky)]'
+                : 'border-[var(--pr-accent-sky)]/45 bg-[var(--pr-chip-sky-bg)] text-[var(--pr-accent-sky-text)]'
             }`}
           >
             {pokemon.bladeFormeActive ? '⚔️ Spada' : '🛡️ Scudo'}
           </span>
         )}
         {pokemon.volatileAbilityId && (
-          <span className="rounded-md border border-[var(--pr-accent-teal)]/45 bg-[var(--pr-accent-teal)]/14 px-1.5 py-0.5 text-[10px] font-bold text-[var(--pr-accent-teal)]">
+          <span className="rounded-md border border-[var(--pr-accent-teal)]/45 bg-[var(--pr-chip-teal-bg)] px-1.5 py-0.5 text-[10px] font-bold text-[var(--pr-accent-teal-text)]">
             🧬 Traccia: {resolveAbilityNameIt(data, pokemon.volatileAbilityId)}
           </span>
         )}
@@ -437,7 +437,7 @@ export function BattlefieldFieldSection({
         <div
           role="group"
           aria-label="Effetti di campo attivi"
-          className="flex flex-wrap items-center justify-center gap-2 rounded-xl border border-[var(--pr-accent-teal)]/40 bg-[var(--pr-accent-teal)]/12 px-3 py-1.5 text-[11px] font-bold text-[var(--pr-accent-teal)]"
+          className="flex flex-wrap items-center justify-center gap-2 rounded-xl border border-[var(--pr-accent-teal)]/40 bg-[var(--pr-chip-teal-bg)] px-3 py-1.5 text-[11px] font-bold text-[var(--pr-accent-teal-text)]"
         >
           {(p.battlefield.attackerTailwindRounds ?? 0) > 0 && (
             <span className="rounded-md border border-[var(--pr-accent-teal)]/50 bg-[var(--pr-surface)] px-2 py-0.5">
@@ -592,7 +592,7 @@ export function BattlefieldFieldSection({
                                     <span
                                       key={st.id}
                                       title={fullLabel}
-                                      className="inline-flex items-center gap-0.5 rounded border border-[var(--pr-accent-gold)]/45 bg-[var(--pr-accent-gold)]/15 px-1.5 py-0.5 text-[9px] font-bold text-[var(--pr-accent-gold)]"
+                                      className="inline-flex items-center gap-0.5 rounded border border-[var(--pr-accent-gold)]/45 bg-[var(--pr-chip-gold-bg)] px-1.5 py-0.5 text-[9px] font-bold text-[var(--pr-accent-gold-text)]"
                                     >
                                       <StatusIcon
                                         status={st.id}
@@ -608,7 +608,7 @@ export function BattlefieldFieldSection({
                                     title={slotStatuses
                                       .map((s) => STATUS_LABELS_IT[s.id] ?? s.id)
                                       .join(', ')}
-                                    className="rounded border border-[var(--pr-accent-gold)]/45 bg-[var(--pr-accent-gold)]/15 px-1 py-0.5 text-[9px] font-bold text-[var(--pr-accent-gold)]"
+                                    className="rounded border border-[var(--pr-accent-gold)]/45 bg-[var(--pr-chip-gold-bg)] px-1 py-0.5 text-[9px] font-bold text-[var(--pr-accent-gold-text)]"
                                   >
                                     +{slotStatuses.length - 2}
                                   </span>
@@ -618,13 +618,13 @@ export function BattlefieldFieldSection({
                             {slot.pokemon.transformedState && !isKo && (
                               <span
                                 title={`Trasformato (${slot.pokemon.transformedState.copiedName})`}
-                                className="rounded border border-[var(--pr-accent-violet)]/50 bg-[var(--pr-accent-violet)]/15 px-1.5 py-0.5 text-[9px] font-bold text-[var(--pr-accent-violet)]"
+                                className="rounded border border-[var(--pr-accent-violet)]/50 bg-[var(--pr-chip-violet-bg)] px-1.5 py-0.5 text-[9px] font-bold text-[var(--pr-accent-violet-text)]"
                               >
                                 🎭 {slot.pokemon.transformedState.copiedName}
                               </span>
                             )}
                             {slotSubstituteHp > 0 && !isKo && (
-                              <span className="rounded border border-[var(--pr-accent-sky)]/50 bg-[var(--pr-accent-sky)]/15 px-1.5 py-0.5 text-[9px] font-bold text-[var(--pr-accent-sky)]">
+                              <span className="rounded border border-[var(--pr-accent-sky)]/50 bg-[var(--pr-chip-sky-bg)] px-1.5 py-0.5 text-[9px] font-bold text-[var(--pr-accent-sky-text)]">
                                 {hideHp
                                   ? '🪆 Sostituto'
                                   : `🪆 Sostituto ${slotSubstituteHp} PS`}
@@ -636,7 +636,7 @@ export function BattlefieldFieldSection({
                                 className={`rounded border px-1.5 py-0.5 text-[9px] font-bold ${
                                   slotPerishRounds <= 1
                                     ? 'pr-pulse-once border-[var(--pr-accent-crimson)] bg-[var(--pr-accent-crimson)]/22 text-[var(--pr-accent-crimson-text)] ring-1 ring-[var(--pr-accent-crimson)]/50'
-                                    : 'border-[var(--pr-accent-gold)]/55 bg-[var(--pr-accent-gold)]/15 text-[var(--pr-accent-gold)]'
+                                    : 'border-[var(--pr-accent-gold)]/55 bg-[var(--pr-chip-gold-bg)] text-[var(--pr-accent-gold-text)]'
                                 }`}
                               >
                                 🎵 Ultimocanto: {slotPerishRounds}
@@ -788,7 +788,7 @@ export function BattlefieldFieldSection({
                               </span>
                             </span>
                             {isMine && (
-                              <span className="rounded border border-[var(--pr-accent-gold)]/45 bg-[var(--pr-accent-gold)]/15 px-1.5 py-0.5 text-[9px] font-bold text-[var(--pr-accent-gold)]">
+                              <span className="rounded border border-[var(--pr-accent-gold)]/45 bg-[var(--pr-chip-gold-bg)] px-1.5 py-0.5 text-[9px] font-bold text-[var(--pr-accent-gold-text)]">
                                 ⭐ Tuo
                               </span>
                             )}
@@ -823,7 +823,7 @@ export function BattlefieldFieldSection({
                                     <span
                                       key={st.id}
                                       title={fullLabel}
-                                      className="inline-flex items-center gap-0.5 rounded border border-[var(--pr-accent-gold)]/45 bg-[var(--pr-accent-gold)]/15 px-1.5 py-0.5 text-[9px] font-bold text-[var(--pr-accent-gold)]"
+                                      className="inline-flex items-center gap-0.5 rounded border border-[var(--pr-accent-gold)]/45 bg-[var(--pr-chip-gold-bg)] px-1.5 py-0.5 text-[9px] font-bold text-[var(--pr-accent-gold-text)]"
                                     >
                                       <StatusIcon
                                         status={st.id}
@@ -839,7 +839,7 @@ export function BattlefieldFieldSection({
                                     title={slotStatuses
                                       .map((s) => STATUS_LABELS_IT[s.id] ?? s.id)
                                       .join(', ')}
-                                    className="rounded border border-[var(--pr-accent-gold)]/45 bg-[var(--pr-accent-gold)]/15 px-1 py-0.5 text-[9px] font-bold text-[var(--pr-accent-gold)]"
+                                    className="rounded border border-[var(--pr-accent-gold)]/45 bg-[var(--pr-chip-gold-bg)] px-1 py-0.5 text-[9px] font-bold text-[var(--pr-accent-gold-text)]"
                                   >
                                     +{slotStatuses.length - 2}
                                   </span>
@@ -849,13 +849,13 @@ export function BattlefieldFieldSection({
                             {slot.pokemon.transformedState && !isKo && (
                               <span
                                 title={`Trasformato (${slot.pokemon.transformedState.copiedName})`}
-                                className="rounded border border-[var(--pr-accent-violet)]/50 bg-[var(--pr-accent-violet)]/15 px-1.5 py-0.5 text-[9px] font-bold text-[var(--pr-accent-violet)]"
+                                className="rounded border border-[var(--pr-accent-violet)]/50 bg-[var(--pr-chip-violet-bg)] px-1.5 py-0.5 text-[9px] font-bold text-[var(--pr-accent-violet-text)]"
                               >
                                 🎭 {slot.pokemon.transformedState.copiedName}
                               </span>
                             )}
                             {slotSubstituteHp > 0 && !isKo && (
-                              <span className="rounded border border-[var(--pr-accent-sky)]/50 bg-[var(--pr-accent-sky)]/15 px-1.5 py-0.5 text-[9px] font-bold text-[var(--pr-accent-sky)]">
+                              <span className="rounded border border-[var(--pr-accent-sky)]/50 bg-[var(--pr-chip-sky-bg)] px-1.5 py-0.5 text-[9px] font-bold text-[var(--pr-accent-sky-text)]">
                                 🪆 Sostituto {slotSubstituteHp} PS
                               </span>
                             )}
@@ -865,7 +865,7 @@ export function BattlefieldFieldSection({
                                 className={`rounded border px-1.5 py-0.5 text-[9px] font-bold ${
                                   slotPerishRounds <= 1
                                     ? 'pr-pulse-once border-[var(--pr-accent-crimson)] bg-[var(--pr-accent-crimson)]/22 text-[var(--pr-accent-crimson-text)] ring-1 ring-[var(--pr-accent-crimson)]/50'
-                                    : 'border-[var(--pr-accent-gold)]/55 bg-[var(--pr-accent-gold)]/15 text-[var(--pr-accent-gold)]'
+                                    : 'border-[var(--pr-accent-gold)]/55 bg-[var(--pr-chip-gold-bg)] text-[var(--pr-accent-gold-text)]'
                                 }`}
                               >
                                 🎵 Ultimocanto: {slotPerishRounds}
@@ -913,7 +913,7 @@ export function BattlefieldFieldSection({
                         <button
                           type="button"
                           onClick={() => p.onSelectAttackerRef?.(slot.refId)}
-                          className="mt-0.5 min-h-8 w-full rounded-lg border border-[var(--pr-accent-sky)]/55 bg-[var(--pr-accent-sky)]/14 px-2 py-1 text-[11px] font-bold text-[var(--pr-accent-sky)] hover:bg-[var(--pr-accent-sky)]/22"
+                          className="mt-0.5 min-h-8 w-full rounded-lg border border-[var(--pr-accent-sky)]/55 bg-[var(--pr-chip-sky-bg)] px-2 py-1 text-[11px] font-bold text-[var(--pr-accent-sky-text)] hover:bg-[var(--pr-accent-sky)]/22"
                         >
                           ⚔️ Agisci
                         </button>
@@ -969,17 +969,17 @@ export function BattlefieldFieldSection({
                   </span>
                 )}
                 {hasTerrain && (
-                  <span className="rounded-md border border-[var(--pr-accent-emerald)]/45 bg-[var(--pr-accent-emerald)]/12 px-2 py-0.5 font-bold capitalize text-[var(--pr-accent-emerald)]">
+                  <span className="rounded-md border border-[var(--pr-accent-emerald)]/45 bg-[var(--pr-chip-emerald-bg)] px-2 py-0.5 font-bold capitalize text-[var(--pr-accent-emerald-text)]">
                     Campo: {p.battlefield.terrain}
                   </span>
                 )}
                 {trickRoomActive && (
-                  <span className="rounded-md border border-[var(--pr-accent-violet)]/45 bg-[var(--pr-accent-violet)]/12 px-2 py-0.5 font-bold text-[var(--pr-accent-violet)]">
+                  <span className="rounded-md border border-[var(--pr-accent-violet)]/45 bg-[var(--pr-chip-violet-bg)] px-2 py-0.5 font-bold text-[var(--pr-accent-violet-text)]">
                     Distortozona
                   </span>
                 )}
                 {hasTailwind && (
-                  <span className="rounded-md border border-[var(--pr-accent-teal)]/45 bg-[var(--pr-accent-teal)]/12 px-2 py-0.5 font-bold text-[var(--pr-accent-teal)]">
+                  <span className="rounded-md border border-[var(--pr-accent-teal)]/45 bg-[var(--pr-chip-teal-bg)] px-2 py-0.5 font-bold text-[var(--pr-accent-teal-text)]">
                     Ventoincoda
                   </span>
                 )}
@@ -1114,7 +1114,7 @@ export function BattlefieldDialogueBox({
             !p.captureResult.caughtPokemon && (
               <div
                 role="status"
-                className="mt-2 rounded-xl border border-[var(--pr-accent-gold)]/55 bg-[var(--pr-accent-gold)]/14 px-3 py-1.5 text-xs font-semibold text-[var(--pr-accent-gold)]"
+                className="mt-2 rounded-xl border border-[var(--pr-accent-gold)]/55 bg-[var(--pr-chip-gold-bg)] px-3 py-1.5 text-xs font-semibold text-[var(--pr-accent-gold-text)]"
               >
                 🎾 {p.ballFetchMsg.replace(/^[🐾🎾]\s*/u, '')}
               </div>
@@ -1126,7 +1126,7 @@ export function BattlefieldDialogueBox({
                   type="button"
                   disabled={isSelectedMoveNeverMiss}
                   onClick={() => p.onReaction('evasion')}
-                  className="inline-flex min-h-10 items-center gap-1.5 rounded-lg border border-[var(--pr-accent-sky)]/55 bg-[var(--pr-accent-sky)]/14 px-3 text-xs font-bold text-[var(--pr-accent-sky)] hover:bg-[var(--pr-accent-sky)]/22 disabled:cursor-not-allowed disabled:opacity-45"
+                  className="inline-flex min-h-10 items-center gap-1.5 rounded-lg border border-[var(--pr-accent-sky)]/55 bg-[var(--pr-chip-sky-bg)] px-3 text-xs font-bold text-[var(--pr-accent-sky-text)] hover:bg-[var(--pr-accent-sky)]/22 disabled:cursor-not-allowed disabled:opacity-45"
                 >
                   <D6SuccessIcon size={14} className="shrink-0" />
                   Schiva
@@ -1136,7 +1136,7 @@ export function BattlefieldDialogueBox({
                     type="button"
                     disabled={isSelectedMoveNeverMiss}
                     onClick={() => p.onReaction('clash')}
-                    className="inline-flex min-h-10 items-center gap-1.5 rounded-lg border border-[var(--pr-accent-violet)]/55 bg-[var(--pr-accent-violet)]/14 px-3 text-xs font-bold text-[var(--pr-accent-violet)] hover:bg-[var(--pr-accent-violet)]/22 disabled:cursor-not-allowed disabled:opacity-45"
+                    className="inline-flex min-h-10 items-center gap-1.5 rounded-lg border border-[var(--pr-accent-violet)]/55 bg-[var(--pr-chip-violet-bg)] px-3 text-xs font-bold text-[var(--pr-accent-violet-text)] hover:bg-[var(--pr-accent-violet)]/22 disabled:cursor-not-allowed disabled:opacity-45"
                   >
                     <D6SuccessIcon size={14} className="shrink-0" />
                     Contrasta
@@ -1148,9 +1148,9 @@ export function BattlefieldDialogueBox({
               <div
                 role="status"
                 aria-label="Riepilogo reazioni difensori"
-                className="flex flex-wrap items-center gap-1.5 rounded-lg border border-[var(--pr-accent-gold)]/45 bg-[var(--pr-accent-gold)]/12 px-2.5 py-1.5 text-[11px] font-semibold text-[var(--pr-text)]"
+                className="flex flex-wrap items-center gap-1.5 rounded-lg border border-[var(--pr-accent-gold)]/45 bg-[var(--pr-chip-gold-bg)] px-2.5 py-1.5 text-[11px] font-semibold text-[var(--pr-text)]"
               >
-                <span className="font-extrabold text-[var(--pr-accent-gold)]">
+                <span className="font-extrabold text-[var(--pr-accent-gold-text)]">
                   🛡️ Reazioni difensori:{' '}
                   <span className="font-mono-num">
                     {resolvedBatchReactionsCount}/{allBatchReactions.length}
@@ -1173,7 +1173,7 @@ export function BattlefieldDialogueBox({
               primaryWaitingReaction && (
                 <span
                   role="status"
-                  className="inline-flex min-h-10 items-center rounded-lg border border-[var(--pr-accent-gold)]/45 bg-[var(--pr-accent-gold)]/14 px-3 text-xs font-semibold text-[var(--pr-accent-gold)]"
+                  className="inline-flex min-h-10 items-center rounded-lg border border-[var(--pr-accent-gold)]/45 bg-[var(--pr-chip-gold-bg)] px-3 text-xs font-semibold text-[var(--pr-accent-gold-text)]"
                 >
                   ⏳ In attesa della reazione di{' '}
                   {primaryWaitingReaction.permission.waitingForLabel ||
@@ -1188,7 +1188,7 @@ export function BattlefieldDialogueBox({
               <>
                 {p.hitResolved ? (
                   <div className="inline-flex flex-wrap items-center gap-2">
-                    <span className="inline-flex min-h-10 items-center gap-1.5 rounded-lg border border-[var(--pr-accent-emerald)]/55 bg-[var(--pr-accent-emerald)]/14 px-3 text-xs font-extrabold text-[var(--pr-accent-emerald)]">
+                    <span className="inline-flex min-h-10 items-center gap-1.5 rounded-lg border border-[var(--pr-accent-emerald)]/55 bg-[var(--pr-chip-emerald-bg)] px-3 text-xs font-extrabold text-[var(--pr-accent-emerald-text)]">
                       ✅ Colpo risolto
                     </span>
                     {p.onUnlockHitResolved && (
@@ -1414,8 +1414,8 @@ export function BattlefieldDialogueBox({
               role="status"
               className={`mt-2.5 rounded-xl border px-3 py-2 text-xs font-semibold ${
                 p.addedCaughtDestination === 'sent_to_pc'
-                  ? 'border-[var(--pr-accent-sky)]/50 bg-[var(--pr-accent-sky)]/14 text-[var(--pr-accent-sky)]'
-                  : 'border-[var(--pr-accent-emerald)]/50 bg-[var(--pr-accent-emerald)]/14 text-[var(--pr-accent-emerald)]'
+                  ? 'border-[var(--pr-accent-sky)]/50 bg-[var(--pr-chip-sky-bg)] text-[var(--pr-accent-sky-text)]'
+                  : 'border-[var(--pr-accent-emerald)]/50 bg-[var(--pr-chip-emerald-bg)] text-[var(--pr-accent-emerald-text)]'
               }`}
             >
               {p.addedCaughtMsg}

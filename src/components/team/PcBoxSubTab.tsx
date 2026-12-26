@@ -43,7 +43,7 @@ export function PcBoxSubTab({ ctx, data }: PcBoxSubTabProps) {
             <PokeballIcon size={16} className="shrink-0 text-[var(--pr-accent-sky)]" />
             <span>Box PC ({box.length})</span>
             {team.length >= 6 && (
-              <span className="rounded-md border border-[var(--pr-accent-gold)]/45 bg-[var(--pr-accent-gold)]/12 px-1.5 py-0.5 text-[10px] font-semibold text-[var(--pr-accent-gold)]">
+              <span className="rounded-md border border-[var(--pr-accent-gold)]/45 bg-[var(--pr-chip-gold-bg)] px-1.5 py-0.5 text-[10px] font-semibold text-[var(--pr-accent-gold-text)]">
                 Squadra piena (6/6)
               </span>
             )}
@@ -206,7 +206,7 @@ export function PcBoxSubTab({ ctx, data }: PcBoxSubTabProps) {
                                 pkmn.nickname,
                               )
                             }
-                            className="min-h-10 flex-1 rounded-lg border border-[var(--pr-accent-emerald)]/45 bg-[var(--pr-accent-emerald)]/15 px-2.5 text-xs font-semibold text-[var(--pr-accent-emerald)] transition-colors hover:bg-[var(--pr-accent-emerald)]/25 disabled:cursor-not-allowed disabled:opacity-40"
+                            className="min-h-10 flex-1 rounded-lg border border-[var(--pr-accent-emerald)]/45 bg-[var(--pr-chip-emerald-bg)] px-2.5 text-xs font-semibold text-[var(--pr-accent-emerald-text)] transition-colors hover:bg-[var(--pr-accent-emerald)]/25 disabled:cursor-not-allowed disabled:opacity-40"
                           >
                             Ritira in Squadra
                           </button>
@@ -218,7 +218,7 @@ export function PcBoxSubTab({ ctx, data }: PcBoxSubTabProps) {
                               setConfirmReleaseBoxId(null);
                               setSwapTargetBoxId(pkmn.instanceId);
                             }}
-                            className="inline-flex min-h-10 flex-1 items-center justify-center gap-1 rounded-lg border border-[var(--pr-accent-sky)]/45 bg-[var(--pr-accent-sky)]/15 px-2.5 text-xs font-semibold text-[var(--pr-accent-sky)] transition-colors hover:bg-[var(--pr-accent-sky)]/25 disabled:opacity-40"
+                            className="inline-flex min-h-10 flex-1 items-center justify-center gap-1 rounded-lg border border-[var(--pr-accent-sky)]/45 bg-[var(--pr-chip-sky-bg)] px-2.5 text-xs font-semibold text-[var(--pr-accent-sky-text)] transition-colors hover:bg-[var(--pr-accent-sky)]/25 disabled:opacity-40"
                           >
                             <ArrowLeftRight
                               className="h-3.5 w-3.5"

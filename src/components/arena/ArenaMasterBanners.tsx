@@ -64,7 +64,7 @@ export const ArenaMasterBanners = memo(function ArenaMasterBanners({
               <div
                 key={prompt.id}
                 role="status"
-                className="flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-[var(--pr-accent-gold)]/50 bg-[var(--pr-accent-gold)]/15 px-4 py-2.5 text-xs text-[var(--pr-accent-gold)] shadow-sm"
+                className="flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-[var(--pr-accent-gold)]/50 bg-[var(--pr-chip-gold-bg)] px-4 py-2.5 text-xs text-[var(--pr-accent-gold-text)] shadow-sm"
               >
                 <div className="flex items-center gap-2">
                   <Sparkles
@@ -75,7 +75,7 @@ export const ArenaMasterBanners = memo(function ArenaMasterBanners({
                     ✨ <strong>{prompt.pokemonName}</strong> entra in campo con{' '}
                     <strong>{prompt.abilityNameIt}</strong> → {prompt.summaryIt}
                     {multiTargetNames && (
-                      <span className="ml-1.5 inline-flex items-center rounded-md border border-[var(--pr-accent-gold)]/40 bg-[var(--pr-accent-gold)]/20 px-1.5 py-0.5 text-[11px] font-bold text-[var(--pr-accent-gold)]">
+                      <span className="ml-1.5 inline-flex items-center rounded-md border border-[var(--pr-accent-gold)]/40 bg-[var(--pr-chip-gold-bg)] px-1.5 py-0.5 text-[11px] font-bold text-[var(--pr-accent-gold-text)]">
                         su {multiTargetNames}
                       </span>
                     )}
@@ -156,7 +156,7 @@ export const ArenaMasterBanners = memo(function ArenaMasterBanners({
                     <span
                       className={`rounded px-1.5 py-0.5 text-[10px] font-bold uppercase ${
                         slot.side === 'ally'
-                          ? 'bg-[var(--pr-accent-sky)]/20 text-[var(--pr-accent-sky)]'
+                          ? 'bg-[var(--pr-chip-sky-bg)] text-[var(--pr-accent-sky-text)]'
                           : 'bg-[var(--pr-accent-crimson)]/20 text-[var(--pr-accent-crimson-text)]'
                       }`}
                     >
@@ -317,7 +317,7 @@ export const ArenaMasterBanners = memo(function ArenaMasterBanners({
           return (
             <section
               aria-label="Fine Lotta e Ricompense"
-              className="space-y-3 rounded-2xl border border-[var(--pr-accent-emerald)]/55 bg-[var(--pr-accent-emerald)]/10 p-4 text-xs text-[var(--pr-accent-emerald)] shadow-sm"
+              className="space-y-3 rounded-2xl border border-[var(--pr-accent-emerald)]/55 bg-[var(--pr-chip-emerald-bg)] p-4 text-xs text-[var(--pr-accent-emerald-text)] shadow-sm"
             >
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <div>
@@ -331,7 +331,7 @@ export const ArenaMasterBanners = memo(function ArenaMasterBanners({
                       : ''}
                   </p>
                 </div>
-                <span className="rounded-md border border-[var(--pr-accent-emerald)]/40 bg-[var(--pr-accent-emerald)]/20 px-2 py-0.5 text-[11px] font-bold text-[var(--pr-accent-emerald)]">
+                <span className="rounded-md border border-[var(--pr-accent-emerald)]/40 bg-[var(--pr-chip-emerald-bg)] px-2 py-0.5 text-[11px] font-bold text-[var(--pr-accent-emerald-text)]">
                   {victoryCandidate.summary.encounterKind === 'npc'
                     ? 'Lotta Allenatore PNG'
                     : 'Incontro Selvatico'}
@@ -391,7 +391,7 @@ export const ArenaMasterBanners = memo(function ArenaMasterBanners({
                             onClick={() => toggleRecipientPlayer(p.playerId)}
                             className={`pr-btn-compact rounded-md border px-2 py-1 text-[11px] font-semibold transition-colors ${
                               checked
-                                ? 'border-[var(--pr-accent-emerald)]/70 bg-[var(--pr-accent-emerald)]/25 text-[var(--pr-accent-emerald)]'
+                                ? 'border-[var(--pr-accent-emerald)]/70 bg-[var(--pr-chip-emerald-bg)] text-[var(--pr-accent-emerald-text)]'
                                 : 'border-[var(--pr-border-strong)] bg-[var(--pr-surface-inset)] text-[var(--pr-text-muted)] hover:text-[var(--pr-text)]'
                             }`}
                           >
@@ -465,7 +465,7 @@ export const ArenaMasterBanners = memo(function ArenaMasterBanners({
                       victoryCandidate.key,
                     )
                   }
-                  className="rounded-lg border border-[var(--pr-accent-sky)]/50 bg-[var(--pr-accent-sky)]/15 px-3 py-1.5 text-xs font-semibold text-[var(--pr-accent-sky)] transition-colors hover:bg-[var(--pr-accent-sky)]/25 disabled:cursor-not-allowed disabled:opacity-50"
+                  className="rounded-lg border border-[var(--pr-accent-sky)]/50 bg-[var(--pr-chip-sky-bg)] px-3 py-1.5 text-xs font-semibold text-[var(--pr-accent-sky-text)] transition-colors hover:bg-[var(--pr-accent-sky)]/25 disabled:cursor-not-allowed disabled:opacity-50"
                 >
                   🧹 Solo Pulisci Arena
                 </button>

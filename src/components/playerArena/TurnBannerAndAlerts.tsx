@@ -85,10 +85,10 @@ export function TurnBannerTopSection({
               </div>
               {!p.isLive && (
                 <div className="flex flex-wrap items-center gap-1.5">
-                  <span className="font-mono-num rounded-md border border-[var(--pr-accent-gold)]/50 bg-[var(--pr-accent-gold)]/14 px-2 py-0.5 text-[11px] font-extrabold text-[var(--pr-accent-gold)]">
+                  <span className="font-mono-num rounded-md border border-[var(--pr-accent-gold)]/50 bg-[var(--pr-chip-gold-bg)] px-2 py-0.5 text-[11px] font-extrabold text-[var(--pr-accent-gold-text)]">
                     +₽{p.victoryBanner.summary.suggestedMoney}
                   </span>
-                  <span className="font-mono-num rounded-md border border-[var(--pr-accent-sky)]/50 bg-[var(--pr-accent-sky)]/14 px-2 py-0.5 text-[11px] font-extrabold text-[var(--pr-accent-sky)]">
+                  <span className="font-mono-num rounded-md border border-[var(--pr-accent-sky)]/50 bg-[var(--pr-chip-sky-bg)] px-2 py-0.5 text-[11px] font-extrabold text-[var(--pr-accent-sky-text)]">
                     +{p.victoryBanner.summary.suggestedTrainingPoints} PA
                   </span>
                 </div>
@@ -352,7 +352,7 @@ export function TurnBannerTopSection({
                               `${masterReqLabel}: ${attackerDisplay}`,
                             )
                           }
-                          className="inline-flex min-h-10 items-center gap-1.5 rounded-lg border border-[var(--pr-accent-emerald)]/55 bg-[var(--pr-accent-emerald)]/14 px-3 text-xs font-bold text-[var(--pr-accent-emerald)] hover:bg-[var(--pr-accent-emerald)]/22 disabled:cursor-not-allowed disabled:opacity-45"
+                          className="inline-flex min-h-10 items-center gap-1.5 rounded-lg border border-[var(--pr-accent-emerald)]/55 bg-[var(--pr-chip-emerald-bg)] px-3 text-xs font-bold text-[var(--pr-accent-emerald-text)] hover:bg-[var(--pr-accent-emerald)]/22 disabled:cursor-not-allowed disabled:opacity-45"
                         >
                           <CheckCircle2
                             className="h-3.5 w-3.5"
@@ -452,7 +452,7 @@ export function TurnBannerTopSection({
                     </span>
                     {turnBanner.nextActionRequiredSuccesses > 1 && (
                       <span
-                        className="font-mono-num rounded bg-[var(--pr-accent-gold)]/16 px-1 text-[var(--pr-accent-gold)]"
+                        className="font-mono-num rounded bg-[var(--pr-chip-gold-bg)] px-1 text-[var(--pr-accent-gold-text)]"
                         title={`Difficoltà prossima azione (Corebook v3.0): ${turnBanner.nextActionRequiredSuccesses} successi`}
                       >
                         Diff. {turnBanner.nextActionRequiredSuccesses} succ.
@@ -722,19 +722,19 @@ export function TurnBannerTopSection({
                                 ? 'bg-[var(--pr-accent-emerald)] text-[var(--pr-on-emerald)]'
                                 : entry.turnCompleted
                                   ? 'border border-[var(--pr-border)] bg-[var(--pr-surface)] text-[var(--pr-text-muted)]'
-                                  : 'border border-[var(--pr-accent-gold)]/45 bg-[var(--pr-accent-gold)]/15 text-[var(--pr-accent-gold)]'
+                                  : 'border border-[var(--pr-accent-gold)]/45 bg-[var(--pr-chip-gold-bg)] text-[var(--pr-accent-gold-text)]'
                           }`}
                         >
                           {statusLabel}
                         </span>
                       )}
                       {pkmn?.chargingMove && (
-                        <span className="inline-block max-w-[110px] truncate rounded border border-[var(--pr-accent-gold)]/50 bg-[var(--pr-accent-gold)]/15 px-1 py-0.5 text-[9px] font-bold text-[var(--pr-accent-gold)]">
+                        <span className="inline-block max-w-[110px] truncate rounded border border-[var(--pr-accent-gold)]/50 bg-[var(--pr-chip-gold-bg)] px-1 py-0.5 text-[9px] font-bold text-[var(--pr-accent-gold-text)]">
                           ⚡ Carica: {pkmn.chargingMove.moveNameIt}
                         </span>
                       )}
                       {pkmn?.outOfRange && (
-                        <span className="inline-block max-w-[110px] truncate rounded border border-[var(--pr-accent-sky)]/50 bg-[var(--pr-accent-sky)]/15 px-1 py-0.5 text-[9px] font-bold text-[var(--pr-accent-sky)]">
+                        <span className="inline-block max-w-[110px] truncate rounded border border-[var(--pr-accent-sky)]/50 bg-[var(--pr-chip-sky-bg)] px-1 py-0.5 text-[9px] font-bold text-[var(--pr-accent-sky-text)]">
                           🕳️ Fuori Tiro: {pkmn.outOfRange.moveNameIt}
                         </span>
                       )}
@@ -749,9 +749,9 @@ export function TurnBannerTopSection({
             <div
               role="region"
               aria-label="Azioni rapide turno Allenatore"
-              className="flex flex-wrap items-center justify-between gap-2 rounded-xl border-2 border-[var(--pr-accent-emerald)]/60 bg-[var(--pr-accent-emerald)]/12 px-3 py-2 text-xs text-[var(--pr-text)]"
+              className="flex flex-wrap items-center justify-between gap-2 rounded-xl border-2 border-[var(--pr-accent-emerald)]/60 bg-[var(--pr-chip-emerald-bg)] px-3 py-2 text-xs text-[var(--pr-text)]"
             >
-              <span className="font-display font-extrabold text-[var(--pr-accent-emerald)]">
+              <span className="font-display font-extrabold text-[var(--pr-accent-emerald-text)]">
                 🎯 È IL TURNO DEL TUO ALLENATORE! ({activeTurnEntry.displayName})
               </span>
               <div className="flex flex-wrap items-center gap-1.5">
@@ -761,14 +761,14 @@ export function TurnBannerTopSection({
                     setBagFeedbackState(null);
                     setPanel('bag');
                   }}
-                  className="min-h-8 rounded-lg border border-[var(--pr-accent-gold)]/55 bg-[var(--pr-accent-gold)]/14 px-2.5 text-[11px] font-extrabold text-[var(--pr-accent-gold)] hover:bg-[var(--pr-accent-gold)]/22"
+                  className="min-h-8 rounded-lg border border-[var(--pr-accent-gold)]/55 bg-[var(--pr-chip-gold-bg)] px-2.5 text-[11px] font-extrabold text-[var(--pr-accent-gold-text)] hover:bg-[var(--pr-accent-gold)]/22"
                 >
                   BORSA
                 </button>
                 <button
                   type="button"
                   onClick={() => setPanel('capture')}
-                  className="inline-flex min-h-8 items-center gap-1 rounded-lg border border-[var(--pr-accent-sky)]/55 bg-[var(--pr-accent-sky)]/14 px-2.5 text-[11px] font-extrabold text-[var(--pr-accent-sky)] hover:bg-[var(--pr-accent-sky)]/22"
+                  className="inline-flex min-h-8 items-center gap-1 rounded-lg border border-[var(--pr-accent-sky)]/55 bg-[var(--pr-chip-sky-bg)] px-2.5 text-[11px] font-extrabold text-[var(--pr-accent-sky-text)] hover:bg-[var(--pr-accent-sky)]/22"
                 >
                   <PokeballIcon size={12} className="shrink-0" />
                   CATTURA
@@ -776,7 +776,7 @@ export function TurnBannerTopSection({
                 <button
                   type="button"
                   onClick={() => setPanel('actions')}
-                  className="inline-flex min-h-8 items-center gap-1 rounded-lg border border-[var(--pr-accent-teal)]/55 bg-[var(--pr-accent-teal)]/14 px-2.5 text-[11px] font-extrabold text-[var(--pr-accent-teal)] hover:bg-[var(--pr-accent-teal)]/22"
+                  className="inline-flex min-h-8 items-center gap-1 rounded-lg border border-[var(--pr-accent-teal)]/55 bg-[var(--pr-chip-teal-bg)] px-2.5 text-[11px] font-extrabold text-[var(--pr-accent-teal-text)] hover:bg-[var(--pr-accent-teal)]/22"
                 >
                   <D6SuccessIcon size={12} className="shrink-0" />
                   AZIONI
@@ -1031,7 +1031,7 @@ export function KoPivotAlertsSection({
                   />
                   {ownsPivotSource && p.pendingPivotSwitch?.isBatonPass ? (
                     <>
-                      <span className="rounded border border-[var(--pr-accent-violet)]/45 bg-[var(--pr-accent-violet)]/14 px-1.5 py-0.5 text-[10px] font-extrabold uppercase tracking-wide text-[var(--pr-accent-violet)]">
+                      <span className="rounded border border-[var(--pr-accent-violet)]/45 bg-[var(--pr-chip-violet-bg)] px-1.5 py-0.5 text-[10px] font-extrabold uppercase tracking-wide text-[var(--pr-accent-violet-text)]">
                         🔄 Staffetta pronta!
                       </span>
                       <span>Chi mandi in campo?</span>
@@ -1189,7 +1189,7 @@ export function ReactionAndTurnAlertsSection({
                         🛡️ TOCCA A TE REAGIRE!
                       </span>
                       {permission.isMasterOverride && (
-                        <span className="rounded-md border border-[var(--pr-accent-gold)]/55 bg-[var(--pr-accent-gold)]/15 px-1.5 py-0.5 text-[10px] font-bold text-[var(--pr-accent-gold)]">
+                        <span className="rounded-md border border-[var(--pr-accent-gold)]/55 bg-[var(--pr-chip-gold-bg)] px-1.5 py-0.5 text-[10px] font-bold text-[var(--pr-accent-gold-text)]">
                           Override Master ({permission.waitingForLabel})
                         </span>
                       )}
@@ -1243,7 +1243,7 @@ export function ReactionAndTurnAlertsSection({
                           ? p.onResolvePendingReactionById?.(prompt, 'clash')
                           : p.onReaction('clash')
                       }
-                      className="flex min-h-12 flex-col items-center justify-center rounded-xl border-2 border-[var(--pr-accent-violet)]/70 bg-[var(--pr-accent-violet)]/16 px-4 py-2 text-sm font-extrabold text-[var(--pr-accent-violet)] transition-colors hover:bg-[var(--pr-accent-violet)]/24 disabled:cursor-not-allowed disabled:opacity-40"
+                      className="flex min-h-12 flex-col items-center justify-center rounded-xl border-2 border-[var(--pr-accent-violet)]/70 bg-[var(--pr-chip-violet-bg)] px-4 py-2 text-sm font-extrabold text-[var(--pr-accent-violet-text)] transition-colors hover:bg-[var(--pr-accent-violet)]/24 disabled:cursor-not-allowed disabled:opacity-40"
                     >
                       <span className="inline-flex items-center gap-1.5">
                         <D6SuccessIcon size={15} className="shrink-0" />
@@ -1269,7 +1269,7 @@ export function ReactionAndTurnAlertsSection({
                         className={`flex min-h-12 flex-col items-center justify-center rounded-xl border-2 px-3.5 py-2 text-xs font-extrabold transition-colors ${
                           entry.targetImmune
                             ? 'cursor-not-allowed border-[var(--pr-border)] bg-[var(--pr-surface-inset)] text-[var(--pr-text-muted)] opacity-65'
-                            : 'border-[var(--pr-accent-teal)]/70 bg-[var(--pr-accent-teal)]/14 text-[var(--pr-accent-teal)] hover:bg-[var(--pr-accent-teal)]/22'
+                            : 'border-[var(--pr-accent-teal)]/70 bg-[var(--pr-chip-teal-bg)] text-[var(--pr-accent-teal-text)] hover:bg-[var(--pr-accent-teal)]/22'
                         }`}
                       >
                         <span className="flex flex-wrap items-center justify-center gap-1">
@@ -1280,7 +1280,7 @@ export function ReactionAndTurnAlertsSection({
                           />
                           <span>{entry.move.nameIt}</span>
                           {entry.priorityTag && (
-                            <span className="rounded border border-[var(--pr-accent-violet)]/45 bg-[var(--pr-accent-violet)]/14 px-1 py-0.5 text-[9px] font-bold text-[var(--pr-accent-violet)]">
+                            <span className="rounded border border-[var(--pr-accent-violet)]/45 bg-[var(--pr-chip-violet-bg)] px-1 py-0.5 text-[9px] font-bold text-[var(--pr-accent-violet-text)]">
                               [{entry.priorityTag}]
                             </span>
                           )}
@@ -1339,7 +1339,7 @@ export function ReactionAndTurnAlertsSection({
                   📊 Esito {p.lastMultiTargetSummary.moveName}
                 </p>
                 {p.lastMultiTargetSummary.moxieGain > 0 && (
-                  <span className="rounded-md border border-[var(--pr-accent-gold)]/55 bg-[var(--pr-accent-gold)]/15 px-2 py-0.5 text-[10px] font-black text-[var(--pr-accent-gold)]">
+                  <span className="rounded-md border border-[var(--pr-accent-gold)]/55 bg-[var(--pr-chip-gold-bg)] px-2 py-0.5 text-[10px] font-black text-[var(--pr-accent-gold-text)]">
                     🔥 Arroganza +{p.lastMultiTargetSummary.moxieGain} Forza!
                   </span>
                 )}
@@ -1380,7 +1380,7 @@ export function ReactionAndTurnAlertsSection({
                           {row.outcomeText}
                         </span>
                         {row.badgeText && (
-                          <span className="rounded border border-[var(--pr-accent-teal)]/45 bg-[var(--pr-accent-teal)]/14 px-1.5 py-0.5 text-[9px] font-bold text-[var(--pr-accent-teal)]">
+                          <span className="rounded border border-[var(--pr-accent-teal)]/45 bg-[var(--pr-chip-teal-bg)] px-1.5 py-0.5 text-[9px] font-bold text-[var(--pr-accent-teal-text)]">
                             {row.badgeText}
                           </span>
                         )}

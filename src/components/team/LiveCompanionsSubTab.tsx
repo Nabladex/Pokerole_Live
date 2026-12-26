@@ -100,7 +100,7 @@ export const LiveCompanionsSubTab = memo(function LiveCompanionsSubTab({
                         <span
                           className={`inline-flex items-center gap-1 rounded px-2 py-0.5 text-[10px] font-semibold ${
                             participant.role === 'master'
-                              ? 'bg-[var(--pr-accent-gold)]/15 text-[var(--pr-accent-gold)]'
+                              ? 'bg-[var(--pr-chip-gold-bg)] text-[var(--pr-accent-gold-text)]'
                               : 'bg-[var(--pr-surface-alt)] text-[var(--pr-text-muted)]'
                           }`}
                         >

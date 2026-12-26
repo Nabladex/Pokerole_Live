@@ -978,8 +978,8 @@ export function ContestView({ data }: { data: GameData | null }) {
                 className="mx-auto mb-3 flex h-12 w-12 items-center justify-center rounded-2xl border"
                 style={{
                   borderColor: 'color-mix(in oklab, var(--pr-accent-gold) 45%, transparent)',
-                  backgroundColor: 'color-mix(in oklab, var(--pr-accent-gold) 12%, transparent)',
-                  color: 'var(--pr-accent-gold)',
+                  backgroundColor: 'var(--pr-chip-gold-bg)',
+                  color: 'var(--pr-accent-gold-text)',
                 }}
               >
                 <ContestRibbonIcon size={26} />
@@ -1100,19 +1100,19 @@ export function ContestView({ data }: { data: GameData | null }) {
                   feedback.kind === 'error'
                     ? {
                         borderColor: 'color-mix(in oklab, var(--pr-accent-crimson) 45%, transparent)',
-                        backgroundColor: 'color-mix(in oklab, var(--pr-accent-crimson) 12%, transparent)',
+                        backgroundColor: 'var(--pr-chip-crimson-bg)',
                         color: 'var(--pr-accent-crimson-text)',
                       }
                     : feedback.kind === 'success'
                       ? {
                           borderColor: 'color-mix(in oklab, var(--pr-accent-emerald) 45%, transparent)',
-                          backgroundColor: 'color-mix(in oklab, var(--pr-accent-emerald) 12%, transparent)',
-                          color: 'var(--pr-accent-emerald)',
+                          backgroundColor: 'var(--pr-chip-emerald-bg)',
+                          color: 'var(--pr-accent-emerald-text)',
                         }
                       : {
                           borderColor: 'color-mix(in oklab, var(--pr-accent-sky) 45%, transparent)',
-                          backgroundColor: 'color-mix(in oklab, var(--pr-accent-sky) 12%, transparent)',
-                          color: 'var(--pr-accent-sky)',
+                          backgroundColor: 'var(--pr-chip-sky-bg)',
+                          color: 'var(--pr-accent-sky-text)',
                         }
                 }
               >
@@ -1178,7 +1178,7 @@ export function ContestView({ data }: { data: GameData | null }) {
                         maxRounds === r
                           ? {
                               borderColor: 'var(--pr-accent-gold)',
-                              backgroundColor: 'color-mix(in oklab, var(--pr-accent-gold) 18%, transparent)',
+                              backgroundColor: 'var(--pr-chip-gold-bg)',
                               color: 'var(--pr-accent-gold-text)',
                             }
                           : {
@@ -1272,7 +1272,7 @@ export function ContestView({ data }: { data: GameData | null }) {
                           isAdded
                             ? {
                                 borderColor: 'color-mix(in oklab, var(--pr-accent-emerald) 55%, transparent)',
-                                backgroundColor: 'color-mix(in oklab, var(--pr-accent-emerald) 10%, transparent)',
+                                backgroundColor: 'var(--pr-chip-emerald-bg)',
                               }
                             : {
                                 borderColor: 'var(--pr-border)',
@@ -1303,8 +1303,8 @@ export function ContestView({ data }: { data: GameData | null }) {
                                   style={
                                     cat === category
                                       ? {
-                                          backgroundColor: 'color-mix(in oklab, var(--pr-accent-gold) 18%, transparent)',
-                                          color: 'var(--pr-accent-gold)',
+                                          backgroundColor: 'var(--pr-chip-gold-bg)',
+                                          color: 'var(--pr-accent-gold-text)',
                                           fontWeight: 700,
                                         }
                                       : {
@@ -1337,8 +1337,8 @@ export function ContestView({ data }: { data: GameData | null }) {
                             isAdded
                               ? {
                                   borderColor: 'color-mix(in oklab, var(--pr-accent-emerald) 48%, transparent)',
-                                  backgroundColor: 'color-mix(in oklab, var(--pr-accent-emerald) 16%, transparent)',
-                                  color: 'var(--pr-accent-emerald)',
+                                  backgroundColor: 'var(--pr-chip-emerald-bg)',
+                                  color: 'var(--pr-accent-emerald-text)',
                                 }
                               : undefined
                           }
@@ -1433,8 +1433,8 @@ export function ContestView({ data }: { data: GameData | null }) {
                               isAdded
                                 ? {
                                     borderColor: 'color-mix(in oklab, var(--pr-accent-emerald) 48%, transparent)',
-                                    backgroundColor: 'color-mix(in oklab, var(--pr-accent-emerald) 16%, transparent)',
-                                    color: 'var(--pr-accent-emerald)',
+                                    backgroundColor: 'var(--pr-chip-emerald-bg)',
+                                    color: 'var(--pr-accent-emerald-text)',
                                   }
                                 : {
                                     borderColor: 'var(--pr-border-strong)',
@@ -1567,7 +1567,7 @@ export function ContestView({ data }: { data: GameData | null }) {
                   className="inline-flex min-h-9 w-full items-center justify-center gap-1.5 rounded-lg border px-3 py-2 text-xs font-bold transition-opacity hover:opacity-85"
                   style={{
                     borderColor: 'color-mix(in oklab, var(--pr-accent-gold) 48%, transparent)',
-                    backgroundColor: 'color-mix(in oklab, var(--pr-accent-gold) 15%, transparent)',
+                    backgroundColor: 'var(--pr-chip-gold-bg)',
                     color: 'var(--pr-accent-gold-text)',
                   }}
                 >
@@ -1796,14 +1796,14 @@ export function ContestView({ data }: { data: GameData | null }) {
                           isCurrent
                             ? {
                                 borderColor: 'var(--pr-accent-gold)',
-                                backgroundColor: 'color-mix(in oklab, var(--pr-accent-gold) 18%, transparent)',
-                                color: 'var(--pr-accent-gold)',
+                                backgroundColor: 'var(--pr-chip-gold-bg)',
+                                color: 'var(--pr-accent-gold-text)',
                               }
                             : isPast
                               ? {
                                   borderColor: 'color-mix(in oklab, var(--pr-accent-emerald) 38%, transparent)',
-                                  backgroundColor: 'color-mix(in oklab, var(--pr-accent-emerald) 12%, transparent)',
-                                  color: 'var(--pr-accent-emerald)',
+                                  backgroundColor: 'var(--pr-chip-emerald-bg)',
+                                  color: 'var(--pr-accent-emerald-text)',
                                 }
                               : {
                                   borderColor: 'var(--pr-border)',
@@ -1922,19 +1922,19 @@ export function ContestView({ data }: { data: GameData | null }) {
                 feedback.kind === 'error'
                   ? {
                       borderColor: 'color-mix(in oklab, var(--pr-accent-crimson) 45%, transparent)',
-                      backgroundColor: 'color-mix(in oklab, var(--pr-accent-crimson) 12%, transparent)',
+                      backgroundColor: 'var(--pr-chip-crimson-bg)',
                       color: 'var(--pr-accent-crimson-text)',
                     }
                   : feedback.kind === 'success'
                     ? {
                         borderColor: 'color-mix(in oklab, var(--pr-accent-emerald) 45%, transparent)',
-                        backgroundColor: 'color-mix(in oklab, var(--pr-accent-emerald) 12%, transparent)',
-                        color: 'var(--pr-accent-emerald)',
+                        backgroundColor: 'var(--pr-chip-emerald-bg)',
+                        color: 'var(--pr-accent-emerald-text)',
                       }
                     : {
                         borderColor: 'color-mix(in oklab, var(--pr-accent-sky) 45%, transparent)',
-                        backgroundColor: 'color-mix(in oklab, var(--pr-accent-sky) 12%, transparent)',
-                        color: 'var(--pr-accent-sky)',
+                        backgroundColor: 'var(--pr-chip-sky-bg)',
+                        color: 'var(--pr-accent-sky-text)',
                       }
               }
             >
@@ -1982,8 +1982,8 @@ export function ContestView({ data }: { data: GameData | null }) {
                       }
                     : {
                         borderColor: 'color-mix(in oklab, var(--pr-accent-gold) 48%, transparent)',
-                        backgroundColor: 'color-mix(in oklab, var(--pr-accent-gold) 15%, transparent)',
-                        color: 'var(--pr-accent-gold)',
+                        backgroundColor: 'var(--pr-chip-gold-bg)',
+                        color: 'var(--pr-accent-gold-text)',
                       }
                 }
               >
@@ -2050,8 +2050,8 @@ export function ContestView({ data }: { data: GameData | null }) {
                         className="flex items-center justify-center gap-1.5 rounded-xl border py-2 text-xs font-bold"
                         style={{
                           borderColor: 'color-mix(in oklab, var(--pr-accent-emerald) 45%, transparent)',
-                          backgroundColor: 'color-mix(in oklab, var(--pr-accent-emerald) 12%, transparent)',
-                          color: 'var(--pr-accent-emerald)',
+                          backgroundColor: 'var(--pr-chip-emerald-bg)',
+                          color: 'var(--pr-accent-emerald-text)',
                         }}
                       >
                         <CheckCircle2 className="h-4 w-4" aria-hidden="true" />
@@ -2199,8 +2199,8 @@ export function ContestView({ data }: { data: GameData | null }) {
                     className="mt-3 flex items-center gap-2 rounded-xl border px-3 py-2 text-xs font-bold"
                     style={{
                       borderColor: 'color-mix(in oklab, var(--pr-accent-gold) 50%, transparent)',
-                      backgroundColor: 'color-mix(in oklab, var(--pr-accent-gold) 14%, transparent)',
-                      color: 'var(--pr-accent-gold)',
+                      backgroundColor: 'var(--pr-chip-gold-bg)',
+                      color: 'var(--pr-accent-gold-text)',
                     }}
                   >
                     <Zap className="h-4 w-4 shrink-0" aria-hidden="true" />
@@ -2261,7 +2261,7 @@ export function ContestView({ data }: { data: GameData | null }) {
                             isSelected
                               ? {
                                   borderColor: 'var(--pr-accent-gold)',
-                                  backgroundColor: 'color-mix(in oklab, var(--pr-accent-gold) 14%, transparent)',
+                                  backgroundColor: 'var(--pr-chip-gold-bg)',
                                 }
                               : {
                                   borderColor: 'var(--pr-border)',
@@ -2293,8 +2293,8 @@ export function ContestView({ data }: { data: GameData | null }) {
                               <span
                                 className="inline-flex items-center gap-0.5 rounded px-1.5 py-0.5 font-bold"
                                 style={{
-                                  backgroundColor: 'color-mix(in oklab, var(--pr-accent-emerald) 16%, transparent)',
-                                  color: 'var(--pr-accent-emerald)',
+                                  backgroundColor: 'var(--pr-chip-emerald-bg)',
+                                  color: 'var(--pr-accent-emerald-text)',
                                 }}
                               >
                                 <Star className="h-2.5 w-2.5 fill-current" aria-hidden="true" />
@@ -2305,7 +2305,7 @@ export function ContestView({ data }: { data: GameData | null }) {
                               <span
                                 className="inline-flex items-center gap-0.5 rounded px-1.5 py-0.5 font-bold"
                                 style={{
-                                  backgroundColor: 'color-mix(in oklab, var(--pr-accent-crimson) 16%, transparent)',
+                                  backgroundColor: 'var(--pr-chip-crimson-bg)',
                                   color: 'var(--pr-accent-crimson-text)',
                                 }}
                               >
@@ -2386,7 +2386,7 @@ export function ContestView({ data }: { data: GameData | null }) {
                               isSelected
                                 ? {
                                     borderColor: 'var(--pr-accent-gold)',
-                                    backgroundColor: 'color-mix(in oklab, var(--pr-accent-gold) 14%, transparent)',
+                                    backgroundColor: 'var(--pr-chip-gold-bg)',
                                   }
                                 : {
                                     borderColor: 'var(--pr-border)',
@@ -2578,7 +2578,7 @@ export function ContestView({ data }: { data: GameData | null }) {
                         isTurn
                           ? {
                               borderColor: 'color-mix(in oklab, var(--pr-accent-gold) 55%, transparent)',
-                              backgroundColor: 'color-mix(in oklab, var(--pr-accent-gold) 12%, transparent)',
+                              backgroundColor: 'var(--pr-chip-gold-bg)',
                             }
                           : {
                               borderColor: 'var(--pr-border)',
@@ -2589,7 +2589,7 @@ export function ContestView({ data }: { data: GameData | null }) {
                       <div className="flex min-w-0 items-center gap-2">
                         <span
                           className="font-mono-num w-5 text-center text-xs font-black"
-                          style={{ color: 'var(--pr-accent-gold)' }}
+                          style={{ color: 'var(--pr-accent-gold-text)' }}
                         >
                           {idx + 1}°
                         </span>
@@ -2688,8 +2688,8 @@ export function ContestView({ data }: { data: GameData | null }) {
                             <span
                               className="font-mono-num rounded px-1 py-0.5 text-[10px] font-bold"
                               style={{
-                                backgroundColor: 'color-mix(in oklab, var(--pr-accent-gold) 18%, transparent)',
-                                color: 'var(--pr-accent-gold)',
+                                backgroundColor: 'var(--pr-chip-gold-bg)',
+                                color: 'var(--pr-accent-gold-text)',
                               }}
                             >
                               Applauso +{entry.crowdBonus}!
@@ -2731,8 +2731,8 @@ export function ContestView({ data }: { data: GameData | null }) {
                   className="flex h-14 w-14 shrink-0 items-center justify-center rounded-2xl border"
                   style={{
                     borderColor: 'color-mix(in oklab, var(--pr-accent-gold) 55%, transparent)',
-                    backgroundColor: 'color-mix(in oklab, var(--pr-accent-gold) 18%, transparent)',
-                    color: 'var(--pr-accent-gold)',
+                    backgroundColor: 'var(--pr-chip-gold-bg)',
+                    color: 'var(--pr-accent-gold-text)',
                   }}
                 >
                   <ContestRibbonIcon size={30} />
@@ -2740,7 +2740,7 @@ export function ContestView({ data }: { data: GameData | null }) {
                 <div className="flex-1">
                   <div
                     className="text-xs font-bold uppercase tracking-wider"
-                    style={{ color: 'var(--pr-accent-gold)' }}
+                    style={{ color: 'var(--pr-accent-gold-text)' }}
                   >
                     Premiazione Finale
                   </div>
@@ -2749,7 +2749,7 @@ export function ContestView({ data }: { data: GameData | null }) {
                   </h3>
                   <p className="mt-0.5 text-sm text-[var(--pr-text-muted)]">
                     Fiocco in palio:{' '}
-                    <strong style={{ color: 'var(--pr-accent-gold)' }}>{ribbonName}</strong>
+                    <strong style={{ color: 'var(--pr-accent-gold-text)' }}>{ribbonName}</strong>
                   </p>
                 </div>
                 {winnerParticipant && (
@@ -2769,8 +2769,8 @@ export function ContestView({ data }: { data: GameData | null }) {
                     className="flex items-center justify-center gap-2 rounded-xl border px-4 py-3 text-sm font-bold"
                     style={{
                       borderColor: 'color-mix(in oklab, var(--pr-accent-emerald) 45%, transparent)',
-                      backgroundColor: 'color-mix(in oklab, var(--pr-accent-emerald) 14%, transparent)',
-                      color: 'var(--pr-accent-emerald)',
+                      backgroundColor: 'var(--pr-chip-emerald-bg)',
+                      color: 'var(--pr-accent-emerald-text)',
                     }}
                   >
                     <ContestRibbonIcon size={18} />
@@ -2783,7 +2783,7 @@ export function ContestView({ data }: { data: GameData | null }) {
                         className="flex flex-wrap items-center justify-between gap-2 rounded-xl border px-3 py-2 text-xs text-[var(--pr-text)]"
                         style={{
                           borderColor: 'color-mix(in oklab, var(--pr-accent-gold) 45%, transparent)',
-                          backgroundColor: 'color-mix(in oklab, var(--pr-accent-gold) 12%, transparent)',
+                          backgroundColor: 'var(--pr-chip-gold-bg)',
                         }}
                       >
                         <div className="flex items-start gap-2">
@@ -2884,7 +2884,7 @@ export function ContestView({ data }: { data: GameData | null }) {
                       isWinner
                         ? {
                             borderColor: 'color-mix(in oklab, var(--pr-accent-gold) 55%, transparent)',
-                            backgroundColor: 'color-mix(in oklab, var(--pr-accent-gold) 12%, transparent)',
+                            backgroundColor: 'var(--pr-chip-gold-bg)',
                           }
                         : {
                             borderColor: 'var(--pr-border)',
@@ -2952,8 +2952,8 @@ export function ContestView({ data }: { data: GameData | null }) {
                         className="rounded-lg border px-2.5 py-1 text-sm font-black"
                         style={{
                           borderColor: 'color-mix(in oklab, var(--pr-accent-gold) 45%, transparent)',
-                          backgroundColor: 'color-mix(in oklab, var(--pr-accent-gold) 14%, transparent)',
-                          color: 'var(--pr-accent-gold)',
+                          backgroundColor: 'var(--pr-chip-gold-bg)',
+                          color: 'var(--pr-accent-gold-text)',
                         }}
                       >
                         {p.totalScore} pt

@@ -478,8 +478,8 @@ export const MasterFightTab = memo(function MasterFightTab({
                   role="status"
                   className={`flex flex-wrap items-center justify-between gap-2 rounded-xl border px-3.5 py-2.5 text-xs ${
                     isOor
-                      ? 'border-[var(--pr-accent-sky)]/50 bg-[var(--pr-accent-sky)]/15 text-[var(--pr-accent-sky)]'
-                      : 'border-[var(--pr-accent-gold)]/50 bg-[var(--pr-accent-gold)]/15 text-[var(--pr-accent-gold)]'
+                      ? 'border-[var(--pr-accent-sky)]/50 bg-[var(--pr-chip-sky-bg)] text-[var(--pr-accent-sky-text)]'
+                      : 'border-[var(--pr-accent-gold)]/50 bg-[var(--pr-chip-gold-bg)] text-[var(--pr-accent-gold-text)]'
                   }`}
                 >
                   <div className="font-semibold">
@@ -591,8 +591,8 @@ export const MasterFightTab = memo(function MasterFightTab({
                         eff.immune
                           ? 'border-[var(--pr-border-strong)] bg-[var(--pr-surface-alt)] text-[var(--pr-text-muted)]'
                           : eff.modifier > 0
-                            ? 'border-[var(--pr-accent-emerald)]/50 bg-[var(--pr-accent-emerald)]/15 text-[var(--pr-accent-emerald)]'
-                            : 'border-[var(--pr-accent-gold)]/50 bg-[var(--pr-accent-gold)]/15 text-[var(--pr-accent-gold)]'
+                            ? 'border-[var(--pr-accent-emerald)]/50 bg-[var(--pr-chip-emerald-bg)] text-[var(--pr-accent-emerald-text)]'
+                            : 'border-[var(--pr-accent-gold)]/50 bg-[var(--pr-chip-gold-bg)] text-[var(--pr-accent-gold-text)]'
                       }`,
                     });
                   }
@@ -625,7 +625,7 @@ export const MasterFightTab = memo(function MasterFightTab({
                     key: 'bulletproof',
                     label: '🛡️ Antiproiettile (−1d)',
                     className:
-                      'rounded border border-[var(--pr-accent-sky)]/45 bg-[var(--pr-accent-sky)]/12 px-1.5 py-0.5 text-[10px] font-semibold text-[var(--pr-accent-sky)]',
+                      'rounded border border-[var(--pr-accent-sky)]/45 bg-[var(--pr-chip-sky-bg)] px-1.5 py-0.5 text-[10px] font-semibold text-[var(--pr-accent-sky-text)]',
                   });
                 }
                 if (effType !== selectedMove.type) {
@@ -649,8 +649,8 @@ export const MasterFightTab = memo(function MasterFightTab({
                       : `🪆 Colpisce Sostituto (${defender.substituteHp} PS)`,
                     className: `rounded border px-1.5 py-0.5 text-[10px] font-semibold ${
                       bypassesSub
-                        ? 'border-[var(--pr-accent-emerald)]/50 bg-[var(--pr-accent-emerald)]/15 text-[var(--pr-accent-emerald)]'
-                        : 'border-[var(--pr-accent-violet)]/55 bg-[var(--pr-accent-violet)]/15 text-[var(--pr-accent-violet)]'
+                        ? 'border-[var(--pr-accent-emerald)]/50 bg-[var(--pr-chip-emerald-bg)] text-[var(--pr-accent-emerald-text)]'
+                        : 'border-[var(--pr-accent-violet)]/55 bg-[var(--pr-chip-violet-bg)] text-[var(--pr-accent-violet-text)]'
                     }`,
                   });
                 }
@@ -693,7 +693,7 @@ export const MasterFightTab = memo(function MasterFightTab({
                   type="button"
                   disabled={attacker.currentWill <= 0}
                   onClick={handleSpendWillForPain}
-                  className="pr-target-min inline-flex items-center gap-1.5 rounded-md border border-[var(--pr-accent-sky)]/40 bg-[var(--pr-accent-sky)]/15 px-2.5 py-1 text-xs font-semibold text-[var(--pr-accent-sky)] hover:bg-[var(--pr-accent-sky)]/25 disabled:cursor-not-allowed disabled:opacity-45"
+                  className="pr-target-min inline-flex items-center gap-1.5 rounded-md border border-[var(--pr-accent-sky)]/40 bg-[var(--pr-chip-sky-bg)] px-2.5 py-1 text-xs font-semibold text-[var(--pr-accent-sky-text)] hover:bg-[var(--pr-accent-sky)]/25 disabled:cursor-not-allowed disabled:opacity-45"
                   title="Spendi 1 PV per ignorare 1 Penalità da Dolore per il resto della Scena (pag. 28 e 66)"
                 >
                   <span>Resisti al Dolore (−1 PV)</span>
@@ -703,7 +703,7 @@ export const MasterFightTab = memo(function MasterFightTab({
               {attackerDerived &&
                 attackerDerived.pain.penalty > 0 &&
                 attackerIgnoredPain > 0 && (
-                  <span className="rounded-md border border-[var(--pr-accent-emerald)]/40 bg-[var(--pr-accent-emerald)]/15 px-2 py-0.5 text-[11px] font-medium text-[var(--pr-accent-emerald)]">
+                  <span className="rounded-md border border-[var(--pr-accent-emerald)]/40 bg-[var(--pr-chip-emerald-bg)] px-2 py-0.5 text-[11px] font-medium text-[var(--pr-accent-emerald-text)]">
                     Dolore ignorato: {attackerIgnoredPain}/
                     {attackerDerived.pain.penalty}
                   </span>
@@ -730,7 +730,7 @@ export const MasterFightTab = memo(function MasterFightTab({
                           {activeTags.map((tag) => (
                             <span
                               key={tag}
-                              className="rounded border border-[var(--pr-accent-gold)]/50 bg-[var(--pr-accent-gold)]/15 px-1.5 py-0.5 text-[10px] font-bold text-[var(--pr-accent-gold)]"
+                              className="rounded border border-[var(--pr-accent-gold)]/50 bg-[var(--pr-chip-gold-bg)] px-1.5 py-0.5 text-[10px] font-bold text-[var(--pr-accent-gold-text)]"
                             >
                               {tag}
                             </span>
@@ -812,7 +812,7 @@ export const MasterFightTab = memo(function MasterFightTab({
             {attackerHeldWarnings.length > 0 && (
               <div
                 role="status"
-                className="flex items-start gap-2 rounded-xl border border-[var(--pr-accent-gold)]/45 bg-[var(--pr-accent-gold)]/10 px-3 py-2 text-xs text-[var(--pr-accent-gold)]"
+                className="flex items-start gap-2 rounded-xl border border-[var(--pr-accent-gold)]/45 bg-[var(--pr-chip-gold-bg)] px-3 py-2 text-xs text-[var(--pr-accent-gold-text)]"
               >
                 <AlertTriangle
                   className="mt-0.5 h-4 w-4 shrink-0 text-[var(--pr-accent-gold)]"
@@ -840,7 +840,7 @@ export const MasterFightTab = memo(function MasterFightTab({
                 return (
                   <div
                     role="alert"
-                    className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-[var(--pr-accent-gold)]/55 bg-[var(--pr-accent-crimson)]/15 px-3 py-2 text-xs text-[var(--pr-accent-gold)]"
+                    className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-[var(--pr-accent-gold)]/55 bg-[var(--pr-chip-crimson-bg)] px-3 py-2 text-xs text-[var(--pr-accent-gold-text)]"
                   >
                     <span>
                       🕳️ {defender.nickname} è Fuori Tiro (
@@ -864,7 +864,7 @@ export const MasterFightTab = memo(function MasterFightTab({
                 return (
                   <div
                     role="status"
-                    className="flex items-center gap-2 rounded-xl border border-[var(--pr-accent-gold)]/55 bg-[var(--pr-accent-gold)]/15 px-3 py-2 text-xs font-medium text-[var(--pr-accent-gold)]"
+                    className="flex items-center gap-2 rounded-xl border border-[var(--pr-accent-gold)]/55 bg-[var(--pr-chip-gold-bg)] px-3 py-2 text-xs font-medium text-[var(--pr-accent-gold-text)]"
                   >
                     <AlertTriangle className="h-4 w-4 shrink-0" aria-hidden="true" />
                     <span>
@@ -879,7 +879,7 @@ export const MasterFightTab = memo(function MasterFightTab({
               return (
                 <div
                   role="status"
-                  className="flex items-center gap-2 rounded-xl border border-[var(--pr-accent-emerald)]/45 bg-[var(--pr-accent-emerald)]/15 px-3 py-2 text-xs font-medium text-[var(--pr-accent-emerald)]"
+                  className="flex items-center gap-2 rounded-xl border border-[var(--pr-accent-emerald)]/45 bg-[var(--pr-chip-emerald-bg)] px-3 py-2 text-xs font-medium text-[var(--pr-accent-emerald-text)]"
                 >
                   <CheckCircle2 className="h-4 w-4 shrink-0" aria-hidden="true" />
                   <span>
@@ -895,7 +895,7 @@ export const MasterFightTab = memo(function MasterFightTab({
             {combatDisobedienceInfo?.requiresCheck && (
               <div
                 role="status"
-                className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-[var(--pr-accent-gold)]/55 bg-[var(--pr-accent-gold)]/15 px-3 py-2 text-xs text-[var(--pr-accent-gold)]"
+                className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-[var(--pr-accent-gold)]/55 bg-[var(--pr-chip-gold-bg)] px-3 py-2 text-xs text-[var(--pr-accent-gold-text)]"
               >
                 <div className="flex items-center gap-2">
                   <AlertTriangle
@@ -992,8 +992,8 @@ export const MasterFightTab = memo(function MasterFightTab({
                             key={`active-target-${tId}`}
                             className={`inline-flex items-center gap-1.5 rounded-lg border px-2 py-1 text-[11px] font-semibold ${
                               isAlly
-                                ? 'border-[var(--pr-accent-sky)]/50 bg-[var(--pr-accent-sky)]/15 text-[var(--pr-accent-sky)]'
-                                : 'border-[var(--pr-accent-emerald)]/50 bg-[var(--pr-accent-emerald)]/15 text-[var(--pr-accent-emerald)]'
+                                ? 'border-[var(--pr-accent-sky)]/50 bg-[var(--pr-chip-sky-bg)] text-[var(--pr-accent-sky-text)]'
+                                : 'border-[var(--pr-accent-emerald)]/50 bg-[var(--pr-chip-emerald-bg)] text-[var(--pr-accent-emerald-text)]'
                             }`}
                           >
                             <span>{tMon.nickname}</span>
@@ -1003,8 +1003,8 @@ export const MasterFightTab = memo(function MasterFightTab({
                                   eff.immune
                                     ? 'bg-[var(--pr-border-strong)]/60 text-[var(--pr-text)]'
                                     : eff.modifier > 0
-                                      ? 'bg-[var(--pr-accent-emerald)]/30 text-[var(--pr-accent-emerald)]'
-                                      : 'bg-[var(--pr-accent-gold)]/30 text-[var(--pr-accent-gold)]'
+                                      ? 'bg-[var(--pr-chip-emerald-bg)] text-[var(--pr-accent-emerald-text)]'
+                                      : 'bg-[var(--pr-chip-gold-bg)] text-[var(--pr-accent-gold-text)]'
                                 }`}
                               >
                                 {eff.labelIt}
@@ -1051,7 +1051,7 @@ export const MasterFightTab = memo(function MasterFightTab({
                   {resolvedMoveTargets.redirection?.redirected && (
                     <div
                       role="status"
-                      className="flex flex-wrap items-center gap-2 rounded-lg border border-[var(--pr-accent-gold)]/55 bg-[var(--pr-accent-gold)]/15 px-2.5 py-1.5 text-[11px] text-[var(--pr-accent-gold)]"
+                      className="flex flex-wrap items-center gap-2 rounded-lg border border-[var(--pr-accent-gold)]/55 bg-[var(--pr-chip-gold-bg)] px-2.5 py-1.5 text-[11px] text-[var(--pr-accent-gold-text)]"
                     >
                       <span className="font-bold">
                         🔀 Bersaglio rediretto su{' '}
@@ -1066,7 +1066,7 @@ export const MasterFightTab = memo(function MasterFightTab({
                       </span>
                       {resolvedMoveTargets.redirection
                         .absorbsMoveForSpecialBoost && (
-                        <span className="rounded-md border border-[var(--pr-accent-emerald)]/50 bg-[var(--pr-accent-emerald)]/20 px-2 py-0.5 text-[10px] font-bold text-[var(--pr-accent-emerald)]">
+                        <span className="rounded-md border border-[var(--pr-accent-emerald)]/50 bg-[var(--pr-chip-emerald-bg)] px-2 py-0.5 text-[10px] font-bold text-[var(--pr-accent-emerald-text)]">
                           ✨ Assorbe la mossa: 0 danni e +1 Speciale
                         </span>
                       )}
@@ -1075,7 +1075,7 @@ export const MasterFightTab = memo(function MasterFightTab({
 
                   {/* Chip Telepatia */}
                   {resolvedMoveTargets.immuneAllyIds.length > 0 && (
-                    <div className="inline-flex items-center gap-1.5 rounded-lg border border-[var(--pr-accent-violet)]/45 bg-[var(--pr-accent-violet)]/15 px-2.5 py-1 text-[11px] font-semibold text-[var(--pr-accent-violet)]">
+                    <div className="inline-flex items-center gap-1.5 rounded-lg border border-[var(--pr-accent-violet)]/45 bg-[var(--pr-chip-violet-bg)] px-2.5 py-1 text-[11px] font-semibold text-[var(--pr-accent-violet-text)]">
                       <span>
                         🧠 Telepatia:{' '}
                         {resolvedMoveTargets.immuneAllyIds
@@ -1090,7 +1090,7 @@ export const MasterFightTab = memo(function MasterFightTab({
                   {resolvedMoveTargets.exceedsRankLimit && (
                     <div
                       role="status"
-                      className="flex items-center gap-1.5 rounded-lg border border-[var(--pr-accent-gold)]/50 bg-[var(--pr-accent-gold)]/10 px-2.5 py-1.5 text-[11px] text-[var(--pr-accent-gold)]"
+                      className="flex items-center gap-1.5 rounded-lg border border-[var(--pr-accent-gold)]/50 bg-[var(--pr-chip-gold-bg)] px-2.5 py-1.5 text-[11px] text-[var(--pr-accent-gold-text)]"
                     >
                       <AlertTriangle
                         className="h-3.5 w-3.5 shrink-0 text-[var(--pr-accent-gold)]"
@@ -1135,7 +1135,7 @@ export const MasterFightTab = memo(function MasterFightTab({
                   <button
                     type="button"
                     onClick={handleRollDamageOnly}
-                    className="inline-flex items-center gap-2 rounded-lg border border-[var(--pr-accent-gold)]/50 bg-[var(--pr-accent-gold)]/20 px-3.5 py-2 text-xs font-semibold text-[var(--pr-accent-gold)] hover:bg-[var(--pr-accent-gold)]/30"
+                    className="inline-flex items-center gap-2 rounded-lg border border-[var(--pr-accent-gold)]/50 bg-[var(--pr-chip-gold-bg)] px-3.5 py-2 text-xs font-semibold text-[var(--pr-accent-gold-text)] hover:bg-[var(--pr-accent-gold)]/20"
                   >
                     <D6SuccessIcon size={14} />
                     <span>2. Tira Danni</span>
@@ -1156,9 +1156,9 @@ export const MasterFightTab = memo(function MasterFightTab({
                     <span
                       className={`inline-flex items-center gap-1 rounded-md px-2 py-0.5 text-xs font-bold ${
                         effectiveAccuracyResult.isCriticalHit
-                          ? 'bg-[var(--pr-accent-gold)]/20 text-[var(--pr-accent-gold)]'
+                          ? 'bg-[var(--pr-chip-gold-bg)] text-[var(--pr-accent-gold-text)]'
                           : effectiveAccuracyResult.hit
-                            ? 'bg-[var(--pr-accent-emerald)]/20 text-[var(--pr-accent-emerald)]'
+                            ? 'bg-[var(--pr-chip-emerald-bg)] text-[var(--pr-accent-emerald-text)]'
                             : 'bg-[var(--pr-accent-crimson)]/20 text-[var(--pr-accent-crimson-text)]'
                       }`}
                     >
@@ -1308,7 +1308,7 @@ export const MasterFightTab = memo(function MasterFightTab({
                     return (
                       <div className="space-y-2.5 border-t border-[var(--pr-border)] pt-3">
                         {isWaitingLiveReaction && (
-                          <div className="inline-flex items-center gap-1.5 rounded-full border border-[var(--pr-accent-gold)]/40 bg-[var(--pr-accent-gold)]/15 px-2.5 py-1 text-[11px] font-medium text-[var(--pr-accent-gold)]">
+                          <div className="inline-flex items-center gap-1.5 rounded-full border border-[var(--pr-accent-gold)]/40 bg-[var(--pr-chip-gold-bg)] px-2.5 py-1 text-[11px] font-medium text-[var(--pr-accent-gold-text)]">
                             <span>
                               ⏳{' '}
                               {pendingParallelCount >= 2
@@ -1321,7 +1321,7 @@ export const MasterFightTab = memo(function MasterFightTab({
                         <div className="flex flex-wrap items-center gap-2">
                           {hitResolved ? (
                             <div className="inline-flex flex-wrap items-center gap-2">
-                              <span className="inline-flex items-center gap-1.5 rounded-lg border border-[var(--pr-accent-emerald)]/50 bg-[var(--pr-accent-emerald)]/20 px-3 py-1.5 text-xs font-bold text-[var(--pr-accent-emerald)]">
+                              <span className="inline-flex items-center gap-1.5 rounded-lg border border-[var(--pr-accent-emerald)]/50 bg-[var(--pr-chip-emerald-bg)] px-3 py-1.5 text-xs font-bold text-[var(--pr-accent-emerald-text)]">
                                 <span>✅ Colpo risolto</span>
                               </span>
                               <button
@@ -1398,7 +1398,7 @@ export const MasterFightTab = memo(function MasterFightTab({
                                   📊 Esito {lastMultiHitSummary.moveName}
                                 </span>
                                 {lastMultiHitSummary.moxieGain > 0 && (
-                                  <span className="rounded-md border border-[var(--pr-accent-gold)]/50 bg-[var(--pr-accent-gold)]/20 px-2 py-0.5 text-[11px] font-bold text-[var(--pr-accent-gold)]">
+                                  <span className="rounded-md border border-[var(--pr-accent-gold)]/50 bg-[var(--pr-chip-gold-bg)] px-2 py-0.5 text-[11px] font-bold text-[var(--pr-accent-gold-text)]">
                                     🔥 Arroganza +{lastMultiHitSummary.moxieGain}{' '}
                                     Forza!
                                   </span>
@@ -1440,7 +1440,7 @@ export const MasterFightTab = memo(function MasterFightTab({
                                             className={`rounded px-1.5 py-0.5 text-[10px] font-bold ${
                                               row.isKo
                                                 ? 'bg-[var(--pr-accent-crimson)]/25 text-[var(--pr-accent-crimson-text)]'
-                                                : 'bg-[var(--pr-accent-sky)]/20 text-[var(--pr-accent-sky)]'
+                                                : 'bg-[var(--pr-chip-sky-bg)] text-[var(--pr-accent-sky-text)]'
                                             }`}
                                           >
                                             {row.badgeText}
@@ -1651,7 +1651,7 @@ export const MasterFightTab = memo(function MasterFightTab({
                           onClick={() => {
                             void handleApplyMoveEffects();
                           }}
-                          className="inline-flex items-center gap-1.5 rounded-lg border border-[var(--pr-accent-gold)]/50 bg-[var(--pr-accent-gold)]/20 px-3 py-2 text-xs font-semibold text-[var(--pr-accent-gold)] hover:bg-[var(--pr-accent-gold)]/30 disabled:opacity-50"
+                          className="inline-flex items-center gap-1.5 rounded-lg border border-[var(--pr-accent-gold)]/50 bg-[var(--pr-chip-gold-bg)] px-3 py-2 text-xs font-semibold text-[var(--pr-accent-gold-text)] hover:bg-[var(--pr-accent-gold)]/20 disabled:opacity-50"
                         >
                           <Sparkles className="h-3.5 w-3.5" aria-hidden="true" />
                           <span>
@@ -1789,7 +1789,7 @@ export const MasterFightTab = memo(function MasterFightTab({
                         });
                         logCombatEvent('info', res.messageIt);
                       }}
-                      className="pr-btn-compact rounded-lg bg-[var(--pr-accent-violet)]/25 px-2.5 py-1 text-[11px] font-bold text-[var(--pr-accent-violet)] hover:bg-[var(--pr-accent-violet)]/35"
+                      className="pr-btn-compact rounded-lg bg-[var(--pr-chip-violet-bg)] px-2.5 py-1 text-[11px] font-bold text-[var(--pr-accent-violet-text)] hover:bg-[var(--pr-accent-violet)]/20"
                     >
                       {masterBattleOptions.allowFreeTransformations
                         ? 'Mantieni Mega (Libero)'
@@ -1903,7 +1903,7 @@ export const MasterFightTab = memo(function MasterFightTab({
                       }
                       logCombatEvent('info', res.messageIt);
                     }}
-                    className="pr-btn-compact rounded-lg border border-[var(--pr-accent-violet)]/45 bg-[var(--pr-accent-violet)]/15 px-2.5 py-1 text-[11px] font-bold text-[var(--pr-accent-violet)] hover:bg-[var(--pr-accent-violet)]/25"
+                    className="pr-btn-compact rounded-lg border border-[var(--pr-accent-violet)]/45 bg-[var(--pr-chip-violet-bg)] px-2.5 py-1 text-[11px] font-bold text-[var(--pr-accent-violet-text)] hover:bg-[var(--pr-accent-violet)]/25"
                   >
                     {masterBattleOptions.allowFreeTransformations
                       ? 'Megaevolvi (Libero)'
@@ -2007,12 +2007,12 @@ export const MasterFightTab = memo(function MasterFightTab({
                     );
                     logCombatEvent('info', res.messageIt);
                   }}
-                  className="pr-btn-compact rounded-lg border border-[var(--pr-accent-sky)]/45 bg-[var(--pr-accent-sky)]/15 px-2.5 py-1 text-[11px] font-bold text-[var(--pr-accent-sky)] hover:bg-[var(--pr-accent-sky)]/25"
+                  className="pr-btn-compact rounded-lg border border-[var(--pr-accent-sky)]/45 bg-[var(--pr-chip-sky-bg)] px-2.5 py-1 text-[11px] font-bold text-[var(--pr-accent-sky-text)] hover:bg-[var(--pr-accent-sky)]/25"
                 >
                   Teracristallizza
                 </button>
               </div>
-              <label className="flex items-center justify-between gap-2 rounded-lg border border-[var(--pr-accent-gold)]/35 bg-[var(--pr-accent-gold)]/10 px-2.5 py-1.5 text-[11px] text-[var(--pr-accent-gold)]">
+              <label className="flex items-center justify-between gap-2 rounded-lg border border-[var(--pr-accent-gold)]/35 bg-[var(--pr-chip-gold-bg)] px-2.5 py-1.5 text-[11px] text-[var(--pr-accent-gold-text)]">
                 <span className="inline-flex items-center gap-1.5">
                   <input
                     type="checkbox"
@@ -2057,7 +2057,7 @@ export const MasterFightTab = memo(function MasterFightTab({
                         }
                         logCombatEvent('status', res.summaryText);
                       }}
-                      className="pr-btn-compact w-full rounded-lg border border-[var(--pr-accent-emerald)]/40 bg-[var(--pr-accent-emerald)]/15 px-2.5 py-1 text-[11px] font-semibold text-[var(--pr-accent-emerald)] hover:bg-[var(--pr-accent-emerald)]/25"
+                      className="pr-btn-compact w-full rounded-lg border border-[var(--pr-accent-emerald)]/40 bg-[var(--pr-chip-emerald-bg)] px-2.5 py-1 text-[11px] font-semibold text-[var(--pr-accent-emerald-text)] hover:bg-[var(--pr-accent-emerald)]/25"
                     >
                       5 Dadi Opp. Cura Stato (Morfosintonia)
                     </button>

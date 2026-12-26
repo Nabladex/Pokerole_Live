@@ -27,7 +27,7 @@ export function CorebookStatRow({
           {label}
         </span>
         {helperText && (
-          <span className="shrink-0 rounded-full border border-[var(--pr-accent-gold)]/45 bg-[var(--pr-accent-gold)]/12 px-1.5 py-0.5 text-[10px] font-bold text-[var(--pr-accent-gold)]">
+          <span className="shrink-0 rounded-full border border-[var(--pr-accent-gold)]/45 bg-[var(--pr-chip-gold-bg)] px-1.5 py-0.5 text-[10px] font-bold text-[var(--pr-accent-gold-text)]">
             {helperText}
           </span>
         )}

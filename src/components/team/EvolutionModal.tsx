@@ -107,7 +107,7 @@ export function EvolutionModal({ ctx, data }: EvolutionModalProps) {
                 >
                   <div className="flex flex-wrap items-center gap-2">
                     {evolutionItemStatus.requirement.isTradeEvolution && (
-                      <span className="rounded-full border border-[var(--pr-accent-violet)]/45 bg-[var(--pr-accent-violet)]/15 px-2 py-0.5 text-[11px] font-bold text-[var(--pr-accent-violet)]">
+                      <span className="rounded-full border border-[var(--pr-accent-violet)]/45 bg-[var(--pr-chip-violet-bg)] px-2 py-0.5 text-[11px] font-bold text-[var(--pr-accent-violet-text)]">
                         🔄 Evoluzione da Scambio
                       </span>
                     )}
@@ -264,7 +264,7 @@ export function EvolutionModal({ ctx, data }: EvolutionModalProps) {
                       onClick={() => handleSelectEvolveTarget(cand.id)}
                       className={`inline-flex items-center gap-1.5 rounded-lg border px-2.5 py-1.5 text-xs font-semibold transition-colors ${
                         evolveTargetId === cand.id
-                          ? 'border-[var(--pr-accent-violet)] bg-[var(--pr-accent-violet)]/18 text-[var(--pr-accent-violet)]'
+                          ? 'border-[var(--pr-accent-violet)] bg-[var(--pr-chip-violet-bg)] text-[var(--pr-accent-violet-text)]'
                           : 'border-[var(--pr-border-strong)] bg-[var(--pr-surface)] text-[var(--pr-text)] hover:bg-[var(--pr-surface-hover)]'
                       }`}
                     >

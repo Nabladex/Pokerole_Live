@@ -54,7 +54,7 @@ export function EditorStatsSection({ ctx, selectedPokemon, selectedSpecies, spen
                     spending.attributePointsRemaining > 0 ||
                     spending.socialPointsRemaining > 0 ||
                     spending.skillPointsRemaining > 0
-                      ? 'border-[var(--pr-accent-gold)]/45 bg-[var(--pr-accent-gold)]/12 text-[var(--pr-accent-gold)]'
+                      ? 'border-[var(--pr-accent-gold)]/45 bg-[var(--pr-chip-gold-bg)] text-[var(--pr-accent-gold-text)]'
                       : 'border-[var(--pr-border)] bg-[var(--pr-surface)] text-[var(--pr-text-muted)]'
                   }`}
                 >
@@ -82,7 +82,7 @@ export function EditorStatsSection({ ctx, selectedPokemon, selectedSpecies, spen
                 <span
                   className={`font-mono-num rounded-md border px-2 py-0.5 text-xs font-semibold ${
                     spending.attributePointsRemaining > 0
-                      ? 'border-[var(--pr-accent-gold)]/45 bg-[var(--pr-accent-gold)]/12 text-[var(--pr-accent-gold)]'
+                      ? 'border-[var(--pr-accent-gold)]/45 bg-[var(--pr-chip-gold-bg)] text-[var(--pr-accent-gold-text)]'
                       : 'border-[var(--pr-border)] bg-[var(--pr-surface)] text-[var(--pr-text-muted)]'
                   }`}
                 >
@@ -186,10 +186,10 @@ export function EditorStatsSection({ ctx, selectedPokemon, selectedSpecies, spen
                                   void handleQuickUseVitamin(vit, rareCandyAttr)
                                 }
                                 title={vit.effectIt}
-                                className="pr-target-min inline-flex items-center gap-1 rounded-md border border-[var(--pr-accent-gold)]/50 bg-[var(--pr-accent-gold)]/20 px-2 py-0.5 text-[11px] font-semibold text-[var(--pr-text)] hover:bg-[var(--pr-accent-gold)]/30 disabled:opacity-40"
+                                className="pr-target-min inline-flex items-center gap-1 rounded-md border border-[var(--pr-accent-gold)]/50 bg-[var(--pr-chip-gold-bg)] px-2 py-0.5 text-[11px] font-semibold text-[var(--pr-text)] hover:bg-[var(--pr-accent-gold)]/20 disabled:opacity-40"
                               >
                                 <span>{vit.nameIt}</span>
-                                <span className="font-mono-num text-[var(--pr-accent-gold)]">
+                                <span className="font-mono-num text-[var(--pr-accent-gold-text)]">
                                   ×{qty}
                                 </span>
                               </button>
@@ -203,10 +203,10 @@ export function EditorStatsSection({ ctx, selectedPokemon, selectedSpecies, spen
                             disabled={vitaminBusy}
                             onClick={() => void handleQuickUseVitamin(vit)}
                             title={vit.effectIt}
-                            className="pr-target-min inline-flex items-center gap-1 rounded-lg border border-[var(--pr-accent-emerald)]/40 bg-[var(--pr-accent-emerald)]/12 px-2.5 py-1 text-[11px] font-semibold text-[var(--pr-text)] hover:bg-[var(--pr-accent-emerald)]/22 disabled:opacity-40"
+                            className="pr-target-min inline-flex items-center gap-1 rounded-lg border border-[var(--pr-accent-emerald)]/40 bg-[var(--pr-chip-emerald-bg)] px-2.5 py-1 text-[11px] font-semibold text-[var(--pr-text)] hover:bg-[var(--pr-accent-emerald)]/20 disabled:opacity-40"
                           >
                             <span>{vit.nameIt}</span>
-                            <span className="font-mono-num text-[var(--pr-accent-emerald)]">
+                            <span className="font-mono-num text-[var(--pr-accent-emerald-text)]">
                               ×{qty}
                             </span>
                           </button>
@@ -226,7 +226,7 @@ export function EditorStatsSection({ ctx, selectedPokemon, selectedSpecies, spen
                 <span
                   className={`font-mono-num rounded-md border px-2 py-0.5 text-xs font-semibold ${
                     spending.socialPointsRemaining > 0
-                      ? 'border-[var(--pr-accent-gold)]/45 bg-[var(--pr-accent-gold)]/12 text-[var(--pr-accent-gold)]'
+                      ? 'border-[var(--pr-accent-gold)]/45 bg-[var(--pr-chip-gold-bg)] text-[var(--pr-accent-gold-text)]'
                       : 'border-[var(--pr-border)] bg-[var(--pr-surface)] text-[var(--pr-text-muted)]'
                   }`}
                 >
@@ -268,7 +268,7 @@ export function EditorStatsSection({ ctx, selectedPokemon, selectedSpecies, spen
               <span
                 className={`font-mono-num rounded-md border px-2 py-0.5 text-xs font-semibold ${
                   spending.skillPointsRemaining > 0
-                    ? 'border-[var(--pr-accent-gold)]/45 bg-[var(--pr-accent-gold)]/12 text-[var(--pr-accent-gold)]'
+                    ? 'border-[var(--pr-accent-gold)]/45 bg-[var(--pr-chip-gold-bg)] text-[var(--pr-accent-gold-text)]'
                     : 'border-[var(--pr-border)] bg-[var(--pr-surface)] text-[var(--pr-text-muted)]'
                 }`}
               >

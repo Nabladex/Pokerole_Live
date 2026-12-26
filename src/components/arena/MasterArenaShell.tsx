@@ -1655,7 +1655,7 @@ export function MasterArenaShell({ data }: ArenaTabProps) {
               <option value="hail" className="bg-[var(--pr-surface)]">Grandine / Neve</option>
             </select>
             {activeWeather !== 'none' && weatherRoundsLeft > 0 && (
-              <span className="font-mono-num rounded bg-[var(--pr-accent-sky)]/20 px-1 py-0.5 text-[10px] font-bold text-[var(--pr-accent-sky)]">
+              <span className="font-mono-num rounded bg-[var(--pr-chip-sky-bg)] px-1 py-0.5 text-[10px] font-bold text-[var(--pr-accent-sky-text)]">
                 {weatherRoundsLeft}R
               </span>
             )}

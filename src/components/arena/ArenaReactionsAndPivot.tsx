@@ -97,7 +97,7 @@ export const ArenaReactionsAndPivot = memo(function ArenaReactionsAndPivot({
             <section
               aria-label="Reazioni in Parallelo"
               role="status"
-              className="space-y-2.5 rounded-2xl border border-[var(--pr-accent-sky)]/60 bg-[var(--pr-accent-sky)]/15 px-4 py-3 text-xs text-[var(--pr-accent-sky)] shadow-sm"
+              className="space-y-2.5 rounded-2xl border border-[var(--pr-accent-sky)]/60 bg-[var(--pr-chip-sky-bg)] px-4 py-3 text-xs text-[var(--pr-accent-sky-text)] shadow-sm"
             >
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <div className="flex flex-wrap items-center gap-2 font-bold">
@@ -121,7 +121,7 @@ export const ArenaReactionsAndPivot = memo(function ArenaReactionsAndPivot({
                 </div>
                 <div className="flex flex-wrap items-center gap-2">
                   {pendingCount > 0 && (
-                    <span className="inline-flex items-center gap-1 rounded-full border border-[var(--pr-accent-gold)]/45 bg-[var(--pr-accent-gold)]/15 px-2.5 py-0.5 text-[11px] font-semibold text-[var(--pr-accent-gold)]">
+                    <span className="inline-flex items-center gap-1 rounded-full border border-[var(--pr-accent-gold)]/45 bg-[var(--pr-chip-gold-bg)] px-2.5 py-0.5 text-[11px] font-semibold text-[var(--pr-accent-gold-text)]">
                       ⏳ {pendingCount} in attesa (puoi comunque risolvere)
                     </span>
                   )}
@@ -167,7 +167,7 @@ export const ArenaReactionsAndPivot = memo(function ArenaReactionsAndPivot({
                         onClick={() =>
                           handleQuickResolveParallelReaction(pr, 'shield')
                         }
-                        className="pr-btn-compact rounded-lg border border-[var(--pr-accent-violet)]/50 bg-[var(--pr-accent-violet)]/20 px-2.5 py-1 text-[11px] font-bold text-[var(--pr-accent-violet)] hover:bg-[var(--pr-accent-violet)]/30"
+                        className="pr-btn-compact rounded-lg border border-[var(--pr-accent-violet)]/50 bg-[var(--pr-chip-violet-bg)] px-2.5 py-1 text-[11px] font-bold text-[var(--pr-accent-violet-text)] hover:bg-[var(--pr-accent-violet)]/20"
                       >
                         Scudo
                       </button>
@@ -214,10 +214,10 @@ export const ArenaReactionsAndPivot = memo(function ArenaReactionsAndPivot({
                             <span
                               className={`rounded-md px-2 py-0.5 text-[11px] font-semibold ${
                                 isPending
-                                  ? 'bg-[var(--pr-accent-gold)]/20 text-[var(--pr-accent-gold)]'
+                                  ? 'bg-[var(--pr-chip-gold-bg)] text-[var(--pr-accent-gold-text)]'
                                   : pr.reactionNegatedHit
-                                    ? 'bg-[var(--pr-accent-emerald)]/20 text-[var(--pr-accent-emerald)]'
-                                    : 'bg-[var(--pr-accent-sky)]/20 text-[var(--pr-accent-sky)]'
+                                    ? 'bg-[var(--pr-chip-emerald-bg)] text-[var(--pr-accent-emerald-text)]'
+                                    : 'bg-[var(--pr-chip-sky-bg)] text-[var(--pr-accent-sky-text)]'
                               }`}
                             >
                               {formatReactionOutcome(pr)}
@@ -339,8 +339,8 @@ export const ArenaReactionsAndPivot = memo(function ArenaReactionsAndPivot({
                     onClick={() => handleUseDefenderReactionMove(rm)}
                     className={`rounded-lg border px-2.5 py-1.5 text-xs font-bold ${
                       pr.targetImmune
-                        ? 'border-[var(--pr-accent-gold)]/55 bg-[var(--pr-accent-gold)]/15 text-[var(--pr-accent-gold)] hover:bg-[var(--pr-accent-gold)]/25'
-                        : 'border-[var(--pr-accent-violet)]/50 bg-[var(--pr-accent-violet)]/20 text-[var(--pr-accent-violet)] hover:bg-[var(--pr-accent-violet)]/30'
+                        ? 'border-[var(--pr-accent-gold)]/55 bg-[var(--pr-chip-gold-bg)] text-[var(--pr-accent-gold-text)] hover:bg-[var(--pr-accent-gold)]/25'
+                        : 'border-[var(--pr-accent-violet)]/50 bg-[var(--pr-chip-violet-bg)] text-[var(--pr-accent-violet-text)] hover:bg-[var(--pr-accent-violet)]/20'
                     }`}
                   >
                     {rm.nameIt}
@@ -437,7 +437,7 @@ export const ArenaReactionsAndPivot = memo(function ArenaReactionsAndPivot({
       {pendingPivotSwitch && (
         <section
           aria-label="Cambio Pivot pendente"
-          className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-[var(--pr-accent-sky)]/50 bg-[var(--pr-accent-sky)]/15 px-4 py-3 text-xs text-[var(--pr-accent-sky)]"
+          className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-[var(--pr-accent-sky)]/50 bg-[var(--pr-chip-sky-bg)] px-4 py-3 text-xs text-[var(--pr-accent-sky-text)]"
         >
           <div className="space-y-1">
             <div className="flex flex-wrap items-center gap-2 font-bold text-[var(--pr-accent-sky)]">
@@ -446,7 +446,7 @@ export const ArenaReactionsAndPivot = memo(function ArenaReactionsAndPivot({
                 {pendingPivotSwitch.fromNickname}
               </span>
               {pendingPivotSwitch.isBatonPass && (
-                <span className="inline-flex items-center rounded-md border border-[var(--pr-accent-violet)]/60 bg-[var(--pr-accent-violet)]/25 px-2 py-0.5 text-[10px] font-bold text-[var(--pr-accent-violet)]">
+                <span className="inline-flex items-center rounded-md border border-[var(--pr-accent-violet)]/60 bg-[var(--pr-chip-violet-bg)] px-2 py-0.5 text-[10px] font-bold text-[var(--pr-accent-violet-text)]">
                   🔄 Staffetta: trasferisce modificatori / Sostituto / Parassiseme al subentrante
                 </span>
               )}
@@ -564,7 +564,7 @@ export const ArenaReactionsAndPivot = memo(function ArenaReactionsAndPivot({
         <section
           aria-label="Uscita d'Emergenza"
           role="status"
-          className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-[var(--pr-accent-gold)]/60 bg-[var(--pr-accent-gold)]/15 px-4 py-3 text-xs text-[var(--pr-accent-gold)]"
+          className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-[var(--pr-accent-gold)]/60 bg-[var(--pr-chip-gold-bg)] px-4 py-3 text-xs text-[var(--pr-accent-gold-text)]"
         >
           <div className="space-y-0.5">
             <div className="font-bold text-[var(--pr-accent-gold)]">
@@ -604,7 +604,7 @@ export const ArenaReactionsAndPivot = memo(function ArenaReactionsAndPivot({
         <section
           aria-label="Avviso Disobbedienza"
           role="status"
-          className="flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-[var(--pr-accent-gold)]/45 bg-[var(--pr-accent-gold)]/10 px-4 py-2.5 text-xs text-[var(--pr-accent-gold)]"
+          className="flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-[var(--pr-accent-gold)]/45 bg-[var(--pr-chip-gold-bg)] px-4 py-2.5 text-xs text-[var(--pr-accent-gold-text)]"
         >
           <div>
             <span className="font-bold">⚠️ Rischio Disobbedienza:</span>{' '}
@@ -614,7 +614,7 @@ export const ArenaReactionsAndPivot = memo(function ArenaReactionsAndPivot({
           <button
             type="button"
             onClick={handleRollCombatDisobedience}
-            className="pr-btn-compact rounded-lg bg-[var(--pr-accent-gold)]/25 px-3 py-1 text-xs font-bold text-[var(--pr-accent-gold)] hover:bg-[var(--pr-accent-gold)]/35"
+            className="pr-btn-compact rounded-lg bg-[var(--pr-chip-gold-bg)] px-3 py-1 text-xs font-bold text-[var(--pr-accent-gold-text)] hover:bg-[var(--pr-accent-gold)]/20"
           >
             🎲 Tira Obbedienza
           </button>
