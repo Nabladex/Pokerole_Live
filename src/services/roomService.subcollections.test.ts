@@ -106,6 +106,15 @@ import {
   applyMultiTargetCombatHitInRoomDoc,
   type LiveRoomCampaignSnapshot,
 } from './roomHelpers';
+import {
+  MAX_DICE_POOL,
+  MAX_EXTENDED_CHECK_DICE,
+  createContestState,
+  createExtendedCheck,
+  rollContestAppeal,
+  rollContestIntroduction,
+  rollDicePool,
+} from '../engine';
 import type { PokemonSpecies } from '../types';
 
 function makePokemon(instanceId: string, nickname: string): PokemonInstance {
@@ -4064,6 +4073,287 @@ describe('Player subcollection isolation & mediated room intents', () => {
       expect(playersBlock).toContain('request.resource.data.diff(resource.data).affectedKeys().hasOnly(');
       expect(playersBlock).toContain('request.resource.data.joinedAt == resource.data.joinedAt');
       expect(playersBlock).toContain("affectedKeys().hasAny([\n                'pokedex',\n                'eggs'\n              ])");
+    });
+
+    it('hardens mediated room intents (contest_intro, contest_appeal, extended_check_contribution, map_ping) by clamping numeric bounds and enforcing sender identity', async () => {
+      const h = createSubcollectionOnlyRoomHarness();
+      const subP1 = h.subPlayers.get('player-1')!;
+      subP1.trainerName = 'Alice';
+      subP1.team = [makePokemon('p1-mon-a', 'Sparky')];
+
+      // 0. Engine-level defensive caps: rollDicePool caps at MAX_DICE_POOL, contest bonusDice clamps to [-10, 10]
+      const cappedPool = rollDicePool(500, () => 0.9);
+      expect(cappedPool.diceCount).toBe(MAX_DICE_POOL);
+      expect(cappedPool.dice).toHaveLength(MAX_DICE_POOL);
+
+      const baseContest = createContestState({
+        title: 'Gara di Cuoripoli',
+        category: 'beauty',
+        rank: 'rookie',
+        maxRounds: 2,
+        participants: [
+          {
+            id: 'part_player_1',
+            refId: 'player-1:p1-mon-a',
+            name: 'Sparky',
+            speciesId: 'pikachu',
+            ownerPlayerId: 'player-1',
+            ownerName: 'Alice',
+            socialStats: { tough: 2, cool: 3, beauty: 3, cute: 2, clever: 2 },
+            performSkill: 2,
+          },
+        ],
+        now: 1700000000000,
+      });
+
+      const directIntroNeg = rollContestIntroduction(baseContest, 'part_player_1', {
+        bonusDice: -50,
+        rng: () => 0.9,
+      });
+      // socialStat(3) + performSkill(2) + clamped(-10) = -5 -> floored to 1
+      expect(directIntroNeg.dicePool).toBe(1);
+
+      const directAppealPos = rollContestAppeal(
+        { ...baseContest, phase: 'appeal' },
+        {
+          participantId: 'part_player_1',
+          move: {
+            id: 'dazzling-gleam',
+            name: 'Dazzling Gleam',
+            nameIt: 'Magibrillio',
+            type: 'Ice',
+            category: 'Special',
+          },
+          bonusDice: 500,
+          rng: () => 0.9,
+        },
+      );
+      // beauty(3) + perform(2) + affinity(1) + clamped(+10) = 16
+      expect(directAppealPos.entry.dicePool).toBe(16);
+
+      // 1. contest_intro mediated intent with bonusDice: 500 must cap dicePool (not roll 505 d6)
+      h.rootDoc.activeContest = structuredClone(baseContest);
+      const hydratedIntroRoom: RoomDocument = {
+        ...h.rootDoc,
+        players: Object.fromEntries(h.subPlayers),
+      };
+      const introRes = await validateAndApplyRoomIntent(
+        'SUBC-1001',
+        {
+          id: 'intent-contest-intro-cap',
+          kind: 'contest_intro',
+          playerId: 'player-1',
+          authUid: 'uid-player-1',
+          status: 'pending',
+          createdAt: 1700000000001,
+          payload: {
+            participantId: 'part_player_1',
+            bonusDice: 500,
+            advancePhaseWhenAllDone: true,
+          },
+        },
+        hydratedIntroRoom,
+      );
+      expect(introRes.ok).toBe(true);
+      // socialStat(3) + performSkill(2) + clampedBonus(10) = 15 max successes
+      const introParticipant = h.rootDoc.activeContest?.participants.find(
+        (p) => p.id === 'part_player_1',
+      );
+      expect(introParticipant?.introCompleted).toBe(true);
+      expect(introParticipant?.introScore).toBeLessThanOrEqual(15);
+      expect(h.rootDoc.arena.combatLog[0]?.text).toContain('15 d6');
+
+      // 2. contest_appeal mediated intent with bonusDice: 500 must cap appeals[0].dicePool
+      const hydratedAppealRoom: RoomDocument = {
+        ...h.rootDoc,
+        players: Object.fromEntries(h.subPlayers),
+      };
+      const appealRes = await validateAndApplyRoomIntent(
+        'SUBC-1001',
+        {
+          id: 'intent-contest-appeal-cap',
+          kind: 'contest_appeal',
+          playerId: 'player-1',
+          authUid: 'uid-player-1',
+          status: 'pending',
+          createdAt: 1700000000002,
+          payload: {
+            input: {
+              participantId: 'part_player_1',
+              move: {
+                id: 'dazzling-gleam',
+                name: 'Dazzling Gleam',
+                nameIt: 'Magibrillio',
+                type: 'Ice',
+                category: 'Special',
+              },
+              bonusDice: 500,
+            },
+          },
+        },
+        hydratedAppealRoom,
+      );
+      expect(appealRes.ok).toBe(true);
+      expect(h.rootDoc.activeContest?.appeals).toHaveLength(1);
+      expect(h.rootDoc.activeContest?.appeals[0]?.dicePool).toBe(16);
+      expect(h.rootDoc.activeContest?.appeals[0]?.successes).toBeLessThanOrEqual(16);
+
+      // 3. extended_check_contribution clamps successes <= diceRolled, caps diceRolled, and replaces spoofed actorName/playerName
+      h.rootDoc.extendedCheck = createExtendedCheck({
+        id: 'ext-sec-1',
+        title: 'Riparare il ponte',
+        targetSuccesses: 100,
+        now: 1700000000000,
+      });
+      const hydratedExtRoom: RoomDocument = {
+        ...h.rootDoc,
+        players: Object.fromEntries(h.subPlayers),
+      };
+      const spoofedExtRes = await validateAndApplyRoomIntent(
+        'SUBC-1001',
+        {
+          id: 'intent-ext-spoof',
+          kind: 'extended_check_contribution',
+          playerId: 'player-1',
+          authUid: 'uid-player-1',
+          status: 'pending',
+          createdAt: 1700000000003,
+          payload: {
+            contribution: {
+              playerId: 'player-1',
+              playerName: 'Prof. Oak',
+              actorName: 'Prof. Oak',
+              successes: 9999,
+              diceRolled: 1,
+            },
+          },
+        },
+        hydratedExtRoom,
+      );
+      expect(spoofedExtRes.ok).toBe(true);
+      const firstContrib = h.rootDoc.extendedCheck?.contributions[0];
+      expect(firstContrib?.playerName).toBe('Alice');
+      expect(firstContrib?.actorName).toBe('Alice');
+      expect(firstContrib?.diceRolled).toBe(1);
+      expect(firstContrib?.successes).toBe(1);
+      expect(h.rootDoc.extendedCheck?.currentSuccesses).toBe(1);
+      expect(h.rootDoc.arena.combatLog[0]?.text).toContain('Alice');
+      expect(h.rootDoc.arena.combatLog[0]?.text).not.toContain('Prof. Oak');
+
+      // 3b. extended_check_contribution allows owned team Pokemon nickname and caps diceRolled <= MAX_EXTENDED_CHECK_DICE
+      const ownedMonExtRes = await validateAndApplyRoomIntent(
+        'SUBC-1001',
+        {
+          id: 'intent-ext-owned-mon',
+          kind: 'extended_check_contribution',
+          playerId: 'player-1',
+          authUid: 'uid-player-1',
+          status: 'pending',
+          createdAt: 1700000000004,
+          payload: {
+            contribution: {
+              playerId: 'player-1',
+              playerName: 'Spoofed Trainer',
+              actorName: 'Sparky',
+              successes: 9999,
+              diceRolled: 999,
+            },
+          },
+        },
+        { ...h.rootDoc, players: Object.fromEntries(h.subPlayers) },
+      );
+      expect(ownedMonExtRes.ok).toBe(true);
+      const secondContrib = h.rootDoc.extendedCheck?.contributions[1];
+      expect(secondContrib?.playerName).toBe('Alice');
+      expect(secondContrib?.actorName).toBe('Sparky');
+      expect(secondContrib?.diceRolled).toBe(MAX_EXTENDED_CHECK_DICE);
+      expect(secondContrib?.successes).toBe(MAX_EXTENDED_CHECK_DICE);
+
+      // 4. map_ping overwrites spoofed senderName, clamps coordinates, strips extra metadata, and rejects invalid mapId/coords
+      const pingRoom: RoomDocument = {
+        ...h.rootDoc,
+        players: Object.fromEntries(h.subPlayers),
+      };
+      const pingRes = await validateAndApplyRoomIntent(
+        'SUBC-1001',
+        {
+          id: 'intent-ping-spoof',
+          kind: 'map_ping',
+          playerId: 'player-1',
+          authUid: 'uid-player-1',
+          status: 'pending',
+          createdAt: 1700000000005,
+          payload: {
+            ping: {
+              id: 'ping-sec-1',
+              mapId: 'map-1',
+              x: 999,
+              y: -50,
+              senderName: 'Prof. Oak',
+              color: '#ff0000',
+              createdAt: 1700000000005,
+              injectedField: 'evil',
+            },
+          },
+        },
+        pingRoom,
+      );
+      expect(pingRes.ok).toBe(true);
+      expect(h.rootDoc.mapState?.ping).toEqual({
+        id: 'ping-sec-1',
+        mapId: 'map-1',
+        x: 100,
+        y: 0,
+        senderName: 'Alice',
+        color: '#ff0000',
+        createdAt: 1700000000005,
+      });
+
+      const badMapPing = await validateAndApplyRoomIntent(
+        'SUBC-1001',
+        {
+          id: 'intent-ping-bad-map',
+          kind: 'map_ping',
+          playerId: 'player-1',
+          authUid: 'uid-player-1',
+          status: 'pending',
+          createdAt: 1700000000006,
+          payload: {
+            ping: {
+              id: 'ping-sec-2',
+              mapId: 'nonexistent-map',
+              x: 50,
+              y: 50,
+              senderName: 'Alice',
+            },
+          },
+        },
+        pingRoom,
+      );
+      expect(badMapPing.ok).toBe(false);
+
+      const badCoordsPing = await validateAndApplyRoomIntent(
+        'SUBC-1001',
+        {
+          id: 'intent-ping-bad-coords',
+          kind: 'map_ping',
+          playerId: 'player-1',
+          authUid: 'uid-player-1',
+          status: 'pending',
+          createdAt: 1700000000007,
+          payload: {
+            ping: {
+              id: 'ping-sec-3',
+              mapId: 'map-1',
+              x: Number.NaN,
+              y: 50,
+              senderName: 'Alice',
+            },
+          },
+        },
+        pingRoom,
+      );
+      expect(badCoordsPing.ok).toBe(false);
     });
   });
 });

@@ -1,5 +1,6 @@
 import {
   DEFAULT_SCENE_CLOCK,
+  MAX_EXTENDED_CHECK_DICE,
   addExtendedCheckContribution,
   advanceExtendedCheckRound,
   applyItemToPokemon,
@@ -880,14 +881,27 @@ export function applyExtendedCheckContributionInRoomDoc(
       extendedCheck: normalized.extendedCheck,
     };
   }
-  const safeSuccesses = Math.max(0, sanitizeFiniteInt(contribution.successes));
-  const safeDiceRolled = Math.max(0, sanitizeFiniteInt(contribution.diceRolled));
+  const safeDiceRolled = Math.min(
+    MAX_EXTENDED_CHECK_DICE,
+    Math.max(0, sanitizeFiniteInt(contribution.diceRolled)),
+  );
+  const safeSuccesses = Math.min(
+    safeDiceRolled,
+    Math.max(0, sanitizeFiniteInt(contribution.successes)),
+  );
+  const safeActorName =
+    typeof contribution.actorName === 'string' && contribution.actorName.trim()
+      ? contribution.actorName.trim()
+      : typeof contribution.playerName === 'string' && contribution.playerName.trim()
+        ? contribution.playerName.trim()
+        : 'Allenatore';
   const safeRound =
     contribution.round !== undefined
       ? Math.max(1, sanitizeFiniteInt(contribution.round))
       : undefined;
   const extendedCheck = addExtendedCheckContribution(normalized.extendedCheck, {
     ...contribution,
+    actorName: safeActorName,
     successes: safeSuccesses,
     diceRolled: safeDiceRolled,
     ...(safeRound !== undefined ? { round: safeRound } : {}),
@@ -900,7 +914,7 @@ export function applyExtendedCheckContributionInRoomDoc(
   const logEntry = makeLocalLogEntry(
     normalized.arena.round,
     'info',
-    `🧭 ${contribution.actorName} contribuisce +${safeSuccesses} successi a "${extendedCheck.title}" (${extendedCheck.currentSuccesses}/${extendedCheck.targetSuccesses}).${outcomeNote}`,
+    `🧭 ${safeActorName} contribuisce +${safeSuccesses} successi a "${extendedCheck.title}" (${extendedCheck.currentSuccesses}/${extendedCheck.targetSuccesses}).${outcomeNote}`,
     now,
   );
   const nextArena: ArenaState = {

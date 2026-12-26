@@ -20,12 +20,14 @@ export function rollDie(rng: () => number = Math.random): number {
   return Math.min(6, Math.max(1, value));
 }
 
+export const MAX_DICE_POOL = 50;
+
 export function rollDicePool(
   diceCount: number,
   rng: () => number = Math.random,
 ): DiceRollResult {
   const safeCount = Number.isFinite(diceCount)
-    ? Math.max(0, Math.floor(diceCount))
+    ? Math.min(MAX_DICE_POOL, Math.max(0, Math.floor(diceCount)))
     : 0;
   const dice: number[] = [];
   let successes = 0;
@@ -50,7 +52,7 @@ export function rollChanceDice(
   rng: () => number = Math.random,
 ): ChanceRollResult {
   const safeCount = Number.isFinite(diceCount)
-    ? Math.max(0, Math.floor(diceCount))
+    ? Math.min(MAX_DICE_POOL, Math.max(0, Math.floor(diceCount)))
     : 0;
   const dice: number[] = [];
   let triggered = false;
