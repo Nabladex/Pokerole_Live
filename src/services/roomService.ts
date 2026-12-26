@@ -1648,12 +1648,36 @@ export async function updateRoomFields(
   );
 }
 
+export interface RoomTransactionIntentGuard {
+  intentRef: DocumentReference<DocumentData>;
+  onAttemptStart?: () => void;
+  onAlreadySettled?: () => void;
+}
+
 export interface RoomTransactionOptions {
   onCommit?: (tx: Transaction) => void;
+  intentGuard?: RoomTransactionIntentGuard;
   playerValidation?: {
     playerId: string;
     onRejected?: (reason: string) => void;
   };
+}
+
+async function ensurePendingIntentInTransaction(
+  tx: Transaction,
+  intentGuard?: RoomTransactionIntentGuard,
+): Promise<boolean> {
+  if (!intentGuard) return true;
+  intentGuard.onAttemptStart?.();
+  const intentSnap = await tx.get(intentGuard.intentRef);
+  const rawIntent = intentSnap.exists()
+    ? (intentSnap.data() as Partial<RoomIntentDocument> | undefined)
+    : undefined;
+  if (!intentSnap.exists() || rawIntent?.status !== 'pending') {
+    intentGuard.onAlreadySettled?.();
+    return false;
+  }
+  return true;
 }
 
 interface RoomTransactionHydrationConfig {
@@ -1680,6 +1704,11 @@ async function runRoomTransaction<T, M = T>(
     ? await fetchRoomSubcollectionPlayerIds(code)
     : [];
   return runTransaction(getFirebaseDb(), async (tx) => {
+    const intentStillPending = await ensurePendingIntentInTransaction(
+      tx,
+      options?.intentGuard,
+    );
+    if (!intentStillPending) return onMissing();
     const snap = await tx.get(ref);
     if (!snap.exists()) return onMissing();
     const rawRoomDoc = normalizeRoomDocument(snap.data() as RoomDocument);
@@ -1977,44 +2006,43 @@ export async function applyRoomMoveStatChangeTransaction(
     return { changed: false, netValue: 0, buff: 0, debuff: 0 };
   }
   const clampedDelta = clampStatChangeDelta(delta);
-  const ref = getRoomDocRef(normalizeRoomCode(roomCode));
-  return runTransaction(getFirebaseDb(), async (tx) => {
-    const snap = await tx.get(ref);
-    if (!snap.exists()) {
-      return { changed: false, netValue: 0, buff: 0, debuff: 0 };
-    }
-    const roomDoc = normalizeRoomDocument(snap.data() as RoomDocument);
-    const modKey =
-      side === 'attacker' ? 'attackerModifiers' : 'defenderModifiers';
-    const chanKey =
-      side === 'attacker'
-        ? 'attackerModifierChannels'
-        : 'defenderModifierChannels';
-    const fallbackNet = roomDoc.arena[modKey]?.[key] ?? 0;
-    const result = applyNonStackingStatChange(
-      roomDoc.arena[chanKey],
-      key,
-      clampedDelta,
-      fallbackNet,
-    );
+  return runRoomTransaction(
+    roomCode,
+    () => ({ changed: false, netValue: 0, buff: 0, debuff: 0 }),
+    (tx, ref, roomDoc, commitIntent) => {
+      const modKey =
+        side === 'attacker' ? 'attackerModifiers' : 'defenderModifiers';
+      const chanKey =
+        side === 'attacker'
+          ? 'attackerModifierChannels'
+          : 'defenderModifierChannels';
+      const fallbackNet = roomDoc.arena[modKey]?.[key] ?? 0;
+      const result = applyNonStackingStatChange(
+        roomDoc.arena[chanKey],
+        key,
+        clampedDelta,
+        fallbackNet,
+      );
 
-    tx.update(
-      ref,
-      stripUndefined({
-        [`arena.${modKey}.${key}`]: result.netValue,
-        [`arena.${chanKey}`]: result.next,
-        updatedAt: Date.now(),
-      }),
-    );
-    txOptions?.onCommit?.(tx);
+      tx.update(
+        ref,
+        stripUndefined({
+          [`arena.${modKey}.${key}`]: result.netValue,
+          [`arena.${chanKey}`]: result.next,
+          updatedAt: Date.now(),
+        }),
+      );
+      commitIntent();
 
-    return {
-      changed: result.changed,
-      netValue: result.netValue,
-      buff: result.buff,
-      debuff: result.debuff,
-    };
-  });
+      return {
+        changed: result.changed,
+        netValue: result.netValue,
+        buff: result.buff,
+        debuff: result.debuff,
+      };
+    },
+    txOptions,
+  );
 }
 
 export async function appendRoomCombatLogTransaction(
@@ -2873,42 +2901,43 @@ export async function adjustRoomCombatantActionCountTransaction(
   options: { delta?: number; count?: number },
   txOptions?: RoomTransactionOptions,
 ): Promise<TurnTrackerState | null> {
-  const ref = getRoomDocRef(normalizeRoomCode(roomCode));
-  return runTransaction(getFirebaseDb(), async (tx) => {
-    const snap = await tx.get(ref);
-    if (!snap.exists()) return null;
-    const roomDoc = normalizeRoomDocument(snap.data() as RoomDocument);
-    const currentTracker = normalizeTurnTracker(
-      roomDoc.arena.turnTracker,
-      roomDoc.arena.round,
-    );
+  return runRoomTransaction(
+    roomCode,
+    () => null,
+    (tx, ref, roomDoc, commitIntent) => {
+      const currentTracker = normalizeTurnTracker(
+        roomDoc.arena.turnTracker,
+        roomDoc.arena.round,
+      );
 
-    const nextTracker =
-      options.delta !== undefined
-        ? adjustCombatantActions(currentTracker, refId, options.delta)
-        : recordCombatantAction(currentTracker, refId, options.count ?? 1);
+      const nextTracker =
+        options.delta !== undefined
+          ? adjustCombatantActions(currentTracker, refId, options.delta)
+          : recordCombatantAction(currentTracker, refId, options.count ?? 1);
 
-    const updatedEntry = nextTracker.entries.find((e) => e.refId === refId);
-    const now = Date.now();
-    const fields: Record<string, unknown> = {
-      'arena.turnTracker': nextTracker,
-      updatedAt: now,
-    };
+      const updatedEntry = nextTracker.entries.find((e) => e.refId === refId);
+      const now = Date.now();
+      const fields: Record<string, unknown> = {
+        'arena.turnTracker': nextTracker,
+        updatedAt: now,
+      };
 
-    if (updatedEntry) {
-      const nextActionNumber = getNextActionNumberForEntry(updatedEntry);
-      if (roomDoc.arena.attackerId === refId) {
-        fields['arena.attackerActionNumber'] = nextActionNumber;
+      if (updatedEntry) {
+        const nextActionNumber = getNextActionNumberForEntry(updatedEntry);
+        if (roomDoc.arena.attackerId === refId) {
+          fields['arena.attackerActionNumber'] = nextActionNumber;
+        }
+        if (roomDoc.arena.defenderId === refId) {
+          fields['arena.defenderActionNumber'] = nextActionNumber;
+        }
       }
-      if (roomDoc.arena.defenderId === refId) {
-        fields['arena.defenderActionNumber'] = nextActionNumber;
-      }
-    }
 
-    tx.update(ref, stripUndefined(fields));
-    txOptions?.onCommit?.(tx);
-    return nextTracker;
-  });
+      tx.update(ref, stripUndefined(fields));
+      commitIntent();
+      return nextTracker;
+    },
+    txOptions,
+  );
 }
 
 // ---------------------------------------------------------------------------
@@ -3625,22 +3654,23 @@ export async function recordRoomBallFetchTransaction(
   refId: string,
   txOptions?: RoomTransactionOptions,
 ): Promise<ArenaState | null> {
-  const ref = getRoomDocRef(normalizeRoomCode(roomCode));
-  return runTransaction(getFirebaseDb(), async (tx) => {
-    const snap = await tx.get(ref);
-    if (!snap.exists()) return null;
-    const doc = normalizeRoomDocument(snap.data() as RoomDocument);
-    const nextArena = recordBallFetchInArena(doc.arena, refId);
-    tx.update(
-      ref,
-      stripUndefined({
-        arena: nextArena,
-        updatedAt: Date.now(),
-      }),
-    );
-    txOptions?.onCommit?.(tx);
-    return nextArena;
-  });
+  return runRoomTransaction(
+    roomCode,
+    () => null,
+    (tx, ref, doc, commitIntent) => {
+      const nextArena = recordBallFetchInArena(doc.arena, refId);
+      tx.update(
+        ref,
+        stripUndefined({
+          arena: nextArena,
+          updatedAt: Date.now(),
+        }),
+      );
+      commitIntent();
+      return nextArena;
+    },
+    txOptions,
+  );
 }
 
 export async function markRoomPokedexTransaction(
@@ -3806,17 +3836,22 @@ export async function submitRoomExtendedCheckContributionTransaction(
   },
   txOptions?: RoomTransactionOptions,
 ): Promise<ExtendedCheckState | null> {
-  const ref = getRoomDocRef(normalizeRoomCode(roomCode));
-  return runTransaction(getFirebaseDb(), async (tx) => {
-    const snap = await tx.get(ref);
-    if (!snap.exists()) return null;
-    const doc = normalizeRoomDocument(snap.data() as RoomDocument);
-    const res = applyExtendedCheckContributionInRoomDoc(doc, contribution, Date.now());
-    if (!res.ok || !res.firestoreFields) return null;
-    tx.update(ref, stripUndefined(res.firestoreFields));
-    txOptions?.onCommit?.(tx);
-    return res.extendedCheck;
-  });
+  return runRoomTransaction(
+    roomCode,
+    () => null,
+    (tx, ref, doc, commitIntent) => {
+      const res = applyExtendedCheckContributionInRoomDoc(
+        doc,
+        contribution,
+        Date.now(),
+      );
+      if (!res.ok || !res.firestoreFields) return null;
+      tx.update(ref, stripUndefined(res.firestoreFields));
+      commitIntent();
+      return res.extendedCheck;
+    },
+    txOptions,
+  );
 }
 
 export async function advanceRoomExtendedCheckRoundTransaction(
@@ -4296,6 +4331,7 @@ export interface MutateRoomMapStateOptions {
    */
   publicOnly?: boolean;
   onCommit?: (tx: Transaction) => void;
+  intentGuard?: RoomTransactionIntentGuard;
 }
 
 export interface ExecuteRoomMapActionOptions
@@ -4394,7 +4430,11 @@ export async function executeRoomMapActionTransaction(
         }
         return next;
       },
-      { publicOnly, onCommit: txOptions?.onCommit },
+      {
+        publicOnly,
+        onCommit: txOptions?.onCommit,
+        intentGuard: txOptions?.intentGuard,
+      },
     );
 
     if (!result) {
@@ -4441,6 +4481,11 @@ export async function mutateRoomMapStateTransaction(
   const publicOnly = Boolean(options?.publicOnly);
 
   return runTransaction(getFirebaseDb(), async (tx) => {
+    const intentStillPending = await ensurePendingIntentInTransaction(
+      tx,
+      options?.intentGuard,
+    );
+    if (!intentStillPending) return null;
     const snap = await tx.get(ref);
     if (!snap.exists()) return null;
 
@@ -4599,6 +4644,13 @@ export async function patchRoomMapTokenWithSheetTransaction(
       : [];
 
   return runTransaction(getFirebaseDb(), async (tx) => {
+    const intentStillPending = await ensurePendingIntentInTransaction(
+      tx,
+      options?.intentGuard,
+    );
+    if (!intentStillPending) {
+      return { ok: false, mapState: null, reason: 'Intento già elaborato.' };
+    }
     const snap = await tx.get(ref);
     if (!snap.exists()) {
       return { ok: false, mapState: null, reason: 'Stanza non trovata.' };
@@ -4902,25 +4954,29 @@ export async function rollRoomContestIntroTransaction(
   options: { bonusDice?: number; advancePhaseWhenAllDone?: boolean } = {},
   txOptions?: RoomTransactionOptions,
 ): Promise<{ ok: boolean; activeContest: ContestState | null; errorIt?: string }> {
-  const ref = getRoomDocRef(normalizeRoomCode(roomCode));
-  return runTransaction(getFirebaseDb(), async (tx) => {
-    const snap = await tx.get(ref);
-    if (!snap.exists()) {
-      return { ok: false, activeContest: null, errorIt: 'Stanza non trovata.' };
-    }
-    const doc = normalizeRoomDocument(snap.data() as RoomDocument);
-    const res = applyContestIntroInRoomDoc(doc, participantId, options, Date.now());
-    if (!res.ok || !res.firestoreFields) {
-      return {
-        ok: false,
-        activeContest: res.activeContest,
-        errorIt: res.reason ?? 'Errore nel tiro di Introduzione.',
-      };
-    }
-    tx.update(ref, stripUndefined(res.firestoreFields));
-    txOptions?.onCommit?.(tx);
-    return { ok: true, activeContest: res.activeContest };
-  });
+  return runRoomTransaction(
+    roomCode,
+    () => ({ ok: false, activeContest: null, errorIt: 'Stanza non trovata.' }),
+    (tx, ref, doc, commitIntent) => {
+      const res = applyContestIntroInRoomDoc(
+        doc,
+        participantId,
+        options,
+        Date.now(),
+      );
+      if (!res.ok || !res.firestoreFields) {
+        return {
+          ok: false,
+          activeContest: res.activeContest,
+          errorIt: res.reason ?? 'Errore nel tiro di Introduzione.',
+        };
+      }
+      tx.update(ref, stripUndefined(res.firestoreFields));
+      commitIntent();
+      return { ok: true, activeContest: res.activeContest };
+    },
+    txOptions,
+  );
 }
 
 export async function rollRoomContestAppealTransaction(
@@ -4928,25 +4984,24 @@ export async function rollRoomContestAppealTransaction(
   input: ContestAppealInput,
   txOptions?: RoomTransactionOptions,
 ): Promise<{ ok: boolean; activeContest: ContestState | null; errorIt?: string }> {
-  const ref = getRoomDocRef(normalizeRoomCode(roomCode));
-  return runTransaction(getFirebaseDb(), async (tx) => {
-    const snap = await tx.get(ref);
-    if (!snap.exists()) {
-      return { ok: false, activeContest: null, errorIt: 'Stanza non trovata.' };
-    }
-    const doc = normalizeRoomDocument(snap.data() as RoomDocument);
-    const res = applyContestAppealInRoomDoc(doc, input, Date.now());
-    if (!res.ok || !res.firestoreFields) {
-      return {
-        ok: false,
-        activeContest: res.activeContest,
-        errorIt: res.reason ?? 'Errore durante l’esibizione.',
-      };
-    }
-    tx.update(ref, stripUndefined(res.firestoreFields));
-    txOptions?.onCommit?.(tx);
-    return { ok: true, activeContest: res.activeContest };
-  });
+  return runRoomTransaction(
+    roomCode,
+    () => ({ ok: false, activeContest: null, errorIt: 'Stanza non trovata.' }),
+    (tx, ref, doc, commitIntent) => {
+      const res = applyContestAppealInRoomDoc(doc, input, Date.now());
+      if (!res.ok || !res.firestoreFields) {
+        return {
+          ok: false,
+          activeContest: res.activeContest,
+          errorIt: res.reason ?? 'Errore durante l’esibizione.',
+        };
+      }
+      tx.update(ref, stripUndefined(res.firestoreFields));
+      commitIntent();
+      return { ok: true, activeContest: res.activeContest };
+    },
+    txOptions,
+  );
 }
 
 export async function awardRoomContestRibbonTransaction(
@@ -5465,34 +5520,35 @@ export async function updateRoomBattlefieldTransaction(
   patch: Partial<BattlefieldState>,
   txOptions?: RoomTransactionOptions,
 ): Promise<void> {
-  const ref = getRoomDocRef(normalizeRoomCode(roomCode));
-  await runTransaction(getFirebaseDb(), async (tx) => {
-    const snap = await tx.get(ref);
-    if (!snap.exists()) return;
-    const roomDoc = normalizeRoomDocument(snap.data() as RoomDocument);
-    const prev: BattlefieldState = normalizeBattlefieldState(
-      roomDoc.arena.battlefield,
-    ) ?? {
-      terrain: 'none',
-      attackerHazards: [],
-      defenderHazards: [],
-      attackerScreens: [],
-      defenderScreens: [],
-    };
-    const nextBattlefield =
-      normalizeBattlefieldState({ ...prev, ...patch }) ?? {
-        ...prev,
-        ...patch,
+  await runRoomTransaction(
+    roomCode,
+    () => undefined,
+    (tx, ref, roomDoc, commitIntent) => {
+      const prev: BattlefieldState = normalizeBattlefieldState(
+        roomDoc.arena.battlefield,
+      ) ?? {
+        terrain: 'none',
+        attackerHazards: [],
+        defenderHazards: [],
+        attackerScreens: [],
+        defenderScreens: [],
       };
-    tx.update(
-      ref,
-      stripUndefined({
-        'arena.battlefield': nextBattlefield,
-        updatedAt: Date.now(),
-      }),
-    );
-    txOptions?.onCommit?.(tx);
-  });
+      const nextBattlefield =
+        normalizeBattlefieldState({ ...prev, ...patch }) ?? {
+          ...prev,
+          ...patch,
+        };
+      tx.update(
+        ref,
+        stripUndefined({
+          'arena.battlefield': nextBattlefield,
+          updatedAt: Date.now(),
+        }),
+      );
+      commitIntent();
+    },
+    txOptions,
+  );
 }
 
 export async function saveRoomNpcTrainerTransaction(
@@ -5610,6 +5666,7 @@ export interface RoomIntentApplyResult {
   ok: boolean;
   reason?: string;
   retryable?: boolean;
+  alreadySettled?: boolean;
 }
 
 export async function deleteRoomIntentDoc(
@@ -5728,7 +5785,19 @@ export async function validateAndApplyRoomIntent(
 ): Promise<RoomIntentApplyResult> {
   const intentRef = getRoomIntentDocRef(roomCode, intent.id);
   let settledInTx = false;
+  let alreadySettled = false;
+  const intentGuard: RoomTransactionIntentGuard = {
+    intentRef,
+    onAttemptStart: () => {
+      settledInTx = false;
+      alreadySettled = false;
+    },
+    onAlreadySettled: () => {
+      alreadySettled = true;
+    },
+  };
   const intentTxOptions: RoomTransactionOptions = {
+    intentGuard,
     onCommit: (tx) => {
       if (typeof tx.delete === 'function') {
         tx.delete(intentRef);
@@ -5745,7 +5814,16 @@ export async function validateAndApplyRoomIntent(
     }
   };
 
+  const alreadySettledResult = (): RoomIntentApplyResult => ({
+    ok: false,
+    alreadySettled: true,
+    reason: 'Intento già elaborato.',
+  });
+
   const reject = async (reason: string): Promise<RoomIntentApplyResult> => {
+    if (alreadySettled) {
+      return alreadySettledResult();
+    }
     if (!settledInTx) {
       await deleteIntentDoc();
     }
@@ -5753,6 +5831,9 @@ export async function validateAndApplyRoomIntent(
   };
 
   const finishApplied = async (): Promise<RoomIntentApplyResult> => {
+    if (alreadySettled) {
+      return alreadySettledResult();
+    }
     if (!settledInTx) {
       await deleteIntentDoc();
     }
@@ -5833,7 +5914,11 @@ export async function validateAndApplyRoomIntent(
             }
             return validated.nextState;
           },
-          { publicOnly: false, onCommit: intentTxOptions.onCommit },
+          {
+            publicOnly: false,
+            onCommit: intentTxOptions.onCommit,
+            intentGuard: intentTxOptions.intentGuard,
+          },
         );
         if (guardError || !nextState) {
           return reject(guardError ?? 'Impossibile aggiornare il token.');
@@ -5891,6 +5976,7 @@ export async function validateAndApplyRoomIntent(
           }
         } catch (err) {
           settledInTx = false;
+          alreadySettled = false;
           if (isTransientRoomIntentError(err)) {
             throw err;
           }
@@ -5929,6 +6015,7 @@ export async function validateAndApplyRoomIntent(
           }
         } catch (err) {
           settledInTx = false;
+          alreadySettled = false;
           if (isTransientRoomIntentError(err)) {
             throw err;
           }
@@ -5991,7 +6078,11 @@ export async function validateAndApplyRoomIntent(
               ...prev,
               ping: sanitizedPing,
             }),
-          { publicOnly: true, onCommit: intentTxOptions.onCommit },
+          {
+            publicOnly: true,
+            onCommit: intentTxOptions.onCommit,
+            intentGuard: intentTxOptions.intentGuard,
+          },
         );
         return finishApplied();
       }
@@ -7114,6 +7205,7 @@ export async function validateAndApplyRoomIntent(
     }
   } catch (err) {
     settledInTx = false;
+    alreadySettled = false;
     const reason = formatFirestoreError(err);
     if (isTransientRoomIntentError(err)) {
       return { ok: false, retryable: true, reason };

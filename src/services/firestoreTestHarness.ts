@@ -68,6 +68,12 @@ export function setupTransactionDoc(
   const capturedRefs: Array<{ id?: string; path?: string }> = [];
   const txGet = vi.fn(async (ref: { id?: string; path?: string }) => {
     capturedRefs.push(ref);
+    if (typeof ref?.path === 'string' && ref.path.includes('/intents/')) {
+      return {
+        exists: () => true,
+        data: () => ({ status: 'pending' }),
+      };
+    }
     return {
       exists: () => docData !== null,
       data: () => (docData !== null ? structuredClone(docData) : undefined),

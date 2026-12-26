@@ -508,6 +508,12 @@ describe('Master-only map secrets isolation', () => {
                   code: 'permission-denied',
                 });
               }
+              if (p.includes('/intents/')) {
+                return {
+                  exists: () => true,
+                  data: () => ({ status: 'pending' }),
+                };
+              }
               return {
                 exists: () => true,
                 data: () => structuredClone(storedRoom),
@@ -672,6 +678,13 @@ describe('Master-only map secrets isolation', () => {
           cb({
             get: async (ref: unknown) => {
               const p = getDocPath(ref);
+              if (p.includes('/intents/')) {
+                const val = store.get(p);
+                return {
+                  exists: () => true,
+                  data: () => (val ? structuredClone(val) : { status: 'pending' }),
+                };
+              }
               const val = store.get(p);
               return {
                 exists: () => val !== undefined,
