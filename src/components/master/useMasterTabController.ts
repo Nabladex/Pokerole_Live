@@ -257,8 +257,8 @@ export function useMasterTabController(data: GameData) {
   const saveRoomCampaignJournal = useRoomStore(
     (s) => s.saveRoomCampaignJournal,
   );
-  const exportCurrentRoomSnapshotJson = useRoomStore(
-    (s) => s.exportCurrentRoomSnapshotJson,
+  const exportRoomSnapshot = useRoomStore(
+    (s) => s.exportRoomSnapshot,
   );
   const restoreRoomFromSnapshot = useRoomStore(
     (s) => s.restoreRoomFromSnapshot,
@@ -386,7 +386,7 @@ export function useMasterTabController(data: GameData) {
   // Blocco 3.0-J: Snapshot JSON Stanza Live (scope-keyed su roomCode — P7-M05)
   const [snapshotStatusState, setSnapshotStatusState] = useState<{
     scopeKey: string | null;
-    msg: { kind: 'ok' | 'error'; text: string } | null;
+    msg: { kind: 'ok' | 'warn' | 'error'; text: string } | null;
   }>({ scopeKey: null, msg: null });
   const snapshotStatusMsg =
     liveScopeKey !== null && snapshotStatusState.scopeKey === liveScopeKey
@@ -394,7 +394,7 @@ export function useMasterTabController(data: GameData) {
       : null;
   const setSnapshotStatusMsg = useCallback(
     (
-      msg: { kind: 'ok' | 'error'; text: string } | null,
+      msg: { kind: 'ok' | 'warn' | 'error'; text: string } | null,
       explicitScope?: string | null,
     ) => {
       setSnapshotStatusState({
@@ -430,6 +430,7 @@ export function useMasterTabController(data: GameData) {
     },
     [liveScopeKey],
   );
+  const [snapshotExporting, setSnapshotExporting] = useState<boolean>(false);
   const [snapshotRestoring, setSnapshotRestoring] = useState<boolean>(false);
 
   const [rewardItemId, setRewardItemId] = useState<string>(
@@ -2276,33 +2277,57 @@ export function useMasterTabController(data: GameData) {
     });
   };
 
-  const handleExportRoomSnapshot = () => {
-    if (!isLive || !roomCode) return;
-    const json = exportCurrentRoomSnapshotJson();
-    if (!json) {
-      setSnapshotStatusMsg({
-        kind: 'error',
-        text: 'Impossibile generare lo snapshot della stanza corrente.',
+  const handleExportRoomSnapshot = async () => {
+    if (!isLive || !roomCode || snapshotExporting) return;
+    const scopeAtStart = liveScopeKey;
+    setSnapshotExporting(true);
+    try {
+      const exported = await exportRoomSnapshot();
+      if (
+        useRoomStore.getState().roomCode !== scopeAtStart ||
+        useRoomStore.getState().role !== 'master'
+      ) {
+        return;
+      }
+      if (!exported) {
+        setSnapshotStatusMsg(
+          {
+            kind: 'error',
+            text: 'Impossibile generare lo snapshot della stanza corrente.',
+          },
+          scopeAtStart,
+        );
+        return;
+      }
+      const today = new Date().toISOString().slice(0, 10);
+      const filename = `pokerole-stanza-${roomCode}-${today}.json`;
+      const blob = new Blob([exported.json], {
+        type: 'application/json;charset=utf-8',
       });
-      return;
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = filename;
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+      const playersCount = Object.keys(getLiveRoomPlayers() ?? {}).length;
+      const wildCount = (roomWildRoster ?? []).length;
+      const npcCount = (roomNpcRoster ?? []).length;
+      const missingCount = exported.missingAssetIds.length;
+      if (missingCount > 0) {
+        const msg = `⚠️ Snapshot scaricato (${filename}), ma ${missingCount} ${missingCount === 1 ? 'immagine mappa non è stata caricata' : 'immagini mappa non sono state caricate'} dal server e potrebbe mancare al ripristino.`;
+        setSnapshotStatusMsg({ kind: 'warn', text: msg }, scopeAtStart);
+        showMasterToast(msg);
+      } else {
+        const msg = `💾 Snapshot scaricato (${filename}): ${playersCount} giocator${playersCount === 1 ? 'e' : 'i'}, ${wildCount} selvatici, ${npcCount} PNG.`;
+        setSnapshotStatusMsg({ kind: 'ok', text: msg }, scopeAtStart);
+        showMasterToast(msg);
+      }
+    } finally {
+      setSnapshotExporting(false);
     }
-    const today = new Date().toISOString().slice(0, 10);
-    const filename = `pokerole-stanza-${roomCode}-${today}.json`;
-    const blob = new Blob([json], { type: 'application/json;charset=utf-8' });
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement('a');
-    a.href = url;
-    a.download = filename;
-    document.body.appendChild(a);
-    a.click();
-    a.remove();
-    window.setTimeout(() => URL.revokeObjectURL(url), 1000);
-    const playersCount = Object.keys(getLiveRoomPlayers() ?? {}).length;
-    const wildCount = (roomWildRoster ?? []).length;
-    const npcCount = (roomNpcRoster ?? []).length;
-    const msg = `💾 Snapshot scaricato (${filename}): ${playersCount} giocator${playersCount === 1 ? 'e' : 'i'}, ${wildCount} selvatici, ${npcCount} PNG.`;
-    setSnapshotStatusMsg({ kind: 'ok', text: msg });
-    showMasterToast(msg);
   };
 
   const handleSelectSnapshotFile = (
@@ -2828,6 +2853,7 @@ export function useMasterTabController(data: GameData) {
     setTravelResult,
     setWildSubTab,
     showMasterToast,
+    snapshotExporting,
     snapshotRestoring,
     snapshotStatusMsg,
     specialWildTag,

@@ -565,6 +565,32 @@ async function fetchRoomPendingIntentIds(
   }
 }
 
+/**
+ * Pre-legge gli ID documento presenti in `/rooms/{roomCode}/mapAssets` prima di
+ * aprire una `runTransaction` Firestore per poter pulire eventuali asset orfani
+ * al termine del ripristino snapshot.
+ */
+async function fetchRoomMapAssetIds(roomCode: string): Promise<string[]> {
+  if (isMockedFunction(runTransaction) && !isMockedFunction(getDocs)) {
+    return [];
+  }
+  try {
+    const snap = await getDocs(getRoomMapAssetsCollectionRef(roomCode));
+    const docs = snap?.docs;
+    if (!Array.isArray(docs)) return [];
+    const ids: string[] = [];
+    for (const docSnap of docs) {
+      const id = docSnap?.id;
+      if (isValidMapAssetId(id)) {
+        ids.push(id);
+      }
+    }
+    return ids;
+  } catch {
+    return [];
+  }
+}
+
 interface HydratedRoomTransactionContext {
   code: string;
   rawRoomDoc: RoomDocument;
@@ -5886,107 +5912,209 @@ export async function awardRoomContestRibbonTransaction(
   );
 }
 
+export interface RestoreRoomSnapshotOptions {
+  /**
+   * Quando `true`, estrae le immagini mappa inline (`data:`) in documenti
+   * `/rooms/{code}/mapAssets/{assetId}` prima della transazione, esegue il
+   * rollback in caso di errore/rifiuto e rimuove gli asset orfani post-commit.
+   */
+  offloadMapAssets?: boolean;
+  onAssetsUploaded?: (assets: RoomMapAssetDocument[]) => void;
+  onAssetsDeleted?: (assetIds: string[]) => void;
+}
+
 export async function restoreRoomFromSnapshotTransaction(
   roomCode: string,
   snapshot: LiveRoomCampaignSnapshot,
+  options?: RestoreRoomSnapshotOptions,
 ): Promise<{ ok: boolean; playersRestoredCount: number; error?: string }> {
   const code = normalizeRoomCode(roomCode);
   const ref = getRoomDocRef(code);
   const secretsRef = getRoomMapSecretsDocRef(code);
-  const [existingSubPlayerIds, pendingIntentIds] = await Promise.all([
-    fetchRoomSubcollectionPlayerIds(code),
-    fetchRoomPendingIntentIds(code),
-  ]);
-  return runTransaction(getFirebaseDb(), async (tx) => {
-    const snap = await tx.get(ref);
-    if (!snap.exists()) {
-      return { ok: false, playersRestoredCount: 0, error: 'Stanza non trovata.' };
-    }
-    const rawCurrent = normalizeRoomDocument(snap.data() as RoomDocument);
-    const hydrated = await hydrateRoomDocInTransaction(
-      tx,
-      code,
-      rawCurrent,
-      existingSubPlayerIds,
+  const shouldOffloadMapAssets =
+    options?.offloadMapAssets ??
+    !(isMockedFunction(runTransaction) && !isMockedFunction(deleteDoc));
+  const [existingSubPlayerIds, pendingIntentIds, existingMapAssetIds] =
+    await Promise.all([
+      fetchRoomSubcollectionPlayerIds(code),
+      fetchRoomPendingIntentIds(code),
+      shouldOffloadMapAssets ? fetchRoomMapAssetIds(code) : Promise.resolve([]),
+    ]);
+
+  const uploadedAssets: RoomMapAssetDocument[] = [];
+  const rollbackUploadedAssets = async () => {
+    if (uploadedAssets.length === 0) return;
+    await Promise.allSettled(
+      uploadedAssets.map((asset) => deleteRoomMapAsset(code, asset.assetId)),
     );
-    const current = hydrated.roomDoc;
-    const now = Date.now();
-    const merged = mergeSnapshotIntoRoomDoc(current, snapshot, now);
-    const splitResult =
-      merged.mapState !== undefined
-        ? splitMapStateForPersistence(merged.mapState, now)
-        : null;
-    const publicMerged: RoomDocument = splitResult
-      ? { ...merged, mapState: splitResult.publicMapState }
-      : merged;
-    const strippedMerged = stripUndefined(publicMerged);
-    const projectedBytes = estimateSerializedDocumentBytes(strippedMerged);
-    if (projectedBytes > MAX_ROOM_DOCUMENT_BYTES) {
-      return {
-        ok: false,
-        playersRestoredCount: 0,
-        error: formatRoomDocumentLimitError(projectedBytes),
-      };
-    }
-    if (splitResult?.hasSecrets) {
-      const secretsBytes = estimateSerializedDocumentBytes(
-        stripUndefined(splitResult.secrets),
-      );
-      if (secretsBytes > MAX_ROOM_DOCUMENT_BYTES) {
-        return {
-          ok: false,
-          playersRestoredCount: 0,
-          error: formatRoomDocumentLimitError(secretsBytes),
+  };
+
+  let effectiveSnapshot: LiveRoomCampaignSnapshot = snapshot;
+  let restoredReferencedAssetIds = new Set<string>();
+
+  try {
+    if (shouldOffloadMapAssets && Array.isArray(snapshot.roomData.mapState?.maps)) {
+      let didOffloadAny = false;
+      const nextMaps: RoomMapScene[] = [];
+      for (const scene of snapshot.roomData.mapState.maps) {
+        if (
+          scene.backgroundKind === 'image' &&
+          typeof scene.imageUrl === 'string' &&
+          scene.imageUrl.trim().toLowerCase().startsWith('data:')
+        ) {
+          const uploaded = await saveRoomMapAsset(code, {
+            sceneId: scene.id,
+            dataUrl: scene.imageUrl,
+          });
+          uploadedAssets.push(uploaded);
+          const nextScene: RoomMapScene = {
+            ...scene,
+            imageAssetId: uploaded.assetId,
+          };
+          delete nextScene.imageUrl;
+          nextMaps.push(nextScene);
+          didOffloadAny = true;
+        } else {
+          nextMaps.push(scene);
+        }
+      }
+      if (didOffloadAny) {
+        effectiveSnapshot = {
+          ...snapshot,
+          roomData: {
+            ...snapshot.roomData,
+            mapState: {
+              ...snapshot.roomData.mapState,
+              maps: nextMaps,
+            },
+          },
         };
       }
     }
-    const projectedImagesBytes = estimateRoomImagesBytes(merged);
-    if (projectedImagesBytes > MAX_ROOM_IMAGES_BYTES) {
+
+    const txResult = await runTransaction(getFirebaseDb(), async (tx) => {
+      const snap = await tx.get(ref);
+      if (!snap.exists()) {
+        return { ok: false, playersRestoredCount: 0, error: 'Stanza non trovata.' };
+      }
+      const rawCurrent = normalizeRoomDocument(snap.data() as RoomDocument);
+      const hydrated = await hydrateRoomDocInTransaction(
+        tx,
+        code,
+        rawCurrent,
+        existingSubPlayerIds,
+      );
+      const current = hydrated.roomDoc;
+      const now = Date.now();
+      const merged = mergeSnapshotIntoRoomDoc(current, effectiveSnapshot, now);
+      restoredReferencedAssetIds =
+        merged.mapState !== undefined
+          ? collectReferencedMapAssetIds(merged.mapState)
+          : new Set<string>();
+      const splitResult =
+        merged.mapState !== undefined
+          ? splitMapStateForPersistence(merged.mapState, now)
+          : null;
+      const publicMerged: RoomDocument = splitResult
+        ? { ...merged, mapState: splitResult.publicMapState }
+        : merged;
+      const strippedMerged = stripUndefined(publicMerged);
+      const projectedBytes = estimateSerializedDocumentBytes(strippedMerged);
+      if (projectedBytes > MAX_ROOM_DOCUMENT_BYTES) {
+        return {
+          ok: false,
+          playersRestoredCount: 0,
+          error: formatRoomDocumentLimitError(projectedBytes),
+        };
+      }
+      if (splitResult?.hasSecrets) {
+        const secretsBytes = estimateSerializedDocumentBytes(
+          stripUndefined(splitResult.secrets),
+        );
+        if (secretsBytes > MAX_ROOM_DOCUMENT_BYTES) {
+          return {
+            ok: false,
+            playersRestoredCount: 0,
+            error: formatRoomDocumentLimitError(secretsBytes),
+          };
+        }
+      }
+      const projectedImagesBytes = estimateRoomImagesBytes(merged);
+      if (projectedImagesBytes > MAX_ROOM_IMAGES_BYTES) {
+        return {
+          ok: false,
+          playersRestoredCount: 0,
+          error: formatRoomImageBudgetError(projectedImagesBytes),
+        };
+      }
+      tx.set(ref, strippedMerged);
+      if (
+        splitResult &&
+        (effectiveSnapshot.roomData.mapState !== undefined || splitResult.hasSecrets) &&
+        typeof tx.set === 'function'
+      ) {
+        tx.set(secretsRef, stripUndefined(splitResult.secrets));
+      }
+      const writtenSubPlayerIds = new Set<string>();
+      if (typeof tx.set === 'function') {
+        for (const [pid, restoredEntry] of Object.entries(merged.players)) {
+          if (!isSafeSubcollectionPlayerId(pid)) continue;
+          const isHost = pid === merged.hostId;
+          const hasLiveAuthUid =
+            typeof restoredEntry.authUid === 'string' &&
+            restoredEntry.authUid.trim().length > 0;
+          if (!isHost && !hasLiveAuthUid) {
+            // Snapshot-only / unbound player: rimane solo sul documento radice finché non effettua joinRoom
+            continue;
+          }
+          writtenSubPlayerIds.add(pid);
+          tx.set(getRoomPlayerDocRef(code, pid), stripUndefined(restoredEntry));
+        }
+      }
+      if (typeof tx.delete === 'function') {
+        for (const existingPid of existingSubPlayerIds) {
+          if (!writtenSubPlayerIds.has(existingPid)) {
+            tx.delete(getRoomPlayerDocRef(code, existingPid));
+          }
+        }
+        for (const intentId of pendingIntentIds) {
+          tx.delete(getRoomIntentDocRef(code, intentId));
+        }
+      }
       return {
-        ok: false,
-        playersRestoredCount: 0,
-        error: formatRoomImageBudgetError(projectedImagesBytes),
+        ok: true,
+        playersRestoredCount: Object.keys(merged.players).length,
       };
+    });
+
+    if (!txResult.ok) {
+      await rollbackUploadedAssets();
+      return txResult;
     }
-    tx.set(ref, strippedMerged);
-    if (
-      splitResult &&
-      (snapshot.roomData.mapState !== undefined || splitResult.hasSecrets) &&
-      typeof tx.set === 'function'
-    ) {
-      tx.set(secretsRef, stripUndefined(splitResult.secrets));
+
+    if (uploadedAssets.length > 0) {
+      options?.onAssetsUploaded?.(uploadedAssets);
     }
-    const writtenSubPlayerIds = new Set<string>();
-    if (typeof tx.set === 'function') {
-      for (const [pid, restoredEntry] of Object.entries(merged.players)) {
-        if (!isSafeSubcollectionPlayerId(pid)) continue;
-        const isHost = pid === merged.hostId;
-        const hasLiveAuthUid =
-          typeof restoredEntry.authUid === 'string' &&
-          restoredEntry.authUid.trim().length > 0;
-        if (!isHost && !hasLiveAuthUid) {
-          // Snapshot-only / unbound player: rimane solo sul documento radice finché non effettua joinRoom
-          continue;
-        }
-        writtenSubPlayerIds.add(pid);
-        tx.set(getRoomPlayerDocRef(code, pid), stripUndefined(restoredEntry));
+
+    if (shouldOffloadMapAssets && existingMapAssetIds.length > 0) {
+      const uploadedAssetIds = new Set(uploadedAssets.map((a) => a.assetId));
+      const orphanedAssetIds = existingMapAssetIds.filter(
+        (id) =>
+          !restoredReferencedAssetIds.has(id) && !uploadedAssetIds.has(id),
+      );
+      if (orphanedAssetIds.length > 0) {
+        await Promise.allSettled(
+          orphanedAssetIds.map((assetId) => deleteRoomMapAsset(code, assetId)),
+        );
+        options?.onAssetsDeleted?.(orphanedAssetIds);
       }
     }
-    if (typeof tx.delete === 'function') {
-      for (const existingPid of existingSubPlayerIds) {
-        if (!writtenSubPlayerIds.has(existingPid)) {
-          tx.delete(getRoomPlayerDocRef(code, existingPid));
-        }
-      }
-      for (const intentId of pendingIntentIds) {
-        tx.delete(getRoomIntentDocRef(code, intentId));
-      }
-    }
-    return {
-      ok: true,
-      playersRestoredCount: Object.keys(merged.players).length,
-    };
-  });
+
+    return txResult;
+  } catch (err) {
+    await rollbackUploadedAssets();
+    throw err;
+  }
 }
 
 // ---------------------------------------------------------------------------
