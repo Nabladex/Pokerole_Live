@@ -340,6 +340,16 @@ describe('ArenaTab role routing, lazy shell isolation, and Master hook gating', 
     expect(masterArenaShellSource).not.toMatch(/playerArena/);
   });
 
+  it('wires PlayerArenaShell onSelectAttackerRef to handleSelectSlotAsAttacker instead of handleSwitchCombatant', () => {
+    expect(playerArenaShellSource).toMatch(/\bhandleSelectSlotAsAttacker\b/);
+    expect(playerArenaShellSource).toMatch(
+      /onSelectAttackerRef=\{handleSelectSlotAsAttacker\}/,
+    );
+    expect(playerArenaShellSource).not.toMatch(
+      /onSelectAttackerRef=\{[^}]*handleSwitchCombatant/,
+    );
+  });
+
   it('renders ArenaIdleScreen in idle state without executing useArenaDerivedState or any Master preview helper', () => {
     const data = makeGameData();
     useGameStore.setState((state) => ({

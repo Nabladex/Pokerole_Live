@@ -172,6 +172,7 @@ export function PlayerArenaShell({
       handleApplyPendingEntryAbility,
       handleDismissPendingEntryAbility,
       handleCompleteBattleWithRewards,
+      handleSelectSlotAsAttacker,
       handleToggleManualTarget,
       handleSpendWillForPain,
     },
@@ -1008,7 +1009,7 @@ export function PlayerArenaShell({
       lastMultiTargetSummary={lastMultiHitSummary}
       multiKoQueue={multiKoQueue}
       onToggleTargetRef={handleToggleManualTarget}
-      onSelectAttackerRef={(refId) => handleSwitchCombatant('attacker', refId)}
+      onSelectAttackerRef={handleSelectSlotAsAttacker}
       onResolvePendingReactionById={handlePlayerResolvePendingReactionById}
       onDeployMultiKoReplacements={(confirmed) => {
         void handleDeployConfirmedMultiKoReplacements(confirmed);
