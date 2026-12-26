@@ -272,6 +272,7 @@ export interface RoomStoreState {
   roomCode: string | null;
   role: RoomRole | null;
   roomDoc: RoomDocument | null;
+  mapAssetUrlsById: Record<string, string>;
   isFromCache: boolean;
   isOnline: boolean;
   hasHydratedRemoteSelf: boolean;
@@ -693,6 +694,7 @@ export interface RoomStoreState {
     journal: CampaignJournalState,
   ) => Promise<CampaignJournalState | null>;
   setRoomActiveMap: (mapId: string) => Promise<boolean>;
+  ensureRoomMapAssetLoaded: (assetId: string) => Promise<string | null>;
   upsertRoomMapScene: (
     scene: RoomMapScene,
     options?: { setActive?: boolean },
@@ -1096,6 +1098,7 @@ export const useRoomStore = create<RoomStoreState>()(
         roomCode: null,
         role: null,
         roomDoc: null,
+        mapAssetUrlsById: {},
         isFromCache: false,
         isOnline: typeof navigator !== 'undefined' ? navigator.onLine : true,
         hasHydratedRemoteSelf: false,
@@ -1160,6 +1163,7 @@ export const useRoomStore = create<RoomStoreState>()(
               savedRole: null,
               savedRoomTrainerName: null,
               roomDoc: null,
+              mapAssetUrlsById: {},
               isFromCache: false,
               hasHydratedRemoteSelf: false,
               hostAuthMismatch: false,
@@ -1445,6 +1449,10 @@ export const useRoomStore = create<RoomStoreState>()(
         }),
         saveRoomCampaignJournal: delegateAsync('saveRoomCampaignJournal', null),
         setRoomActiveMap: delegateAsync('setRoomActiveMap', false),
+        ensureRoomMapAssetLoaded: delegateAsync(
+          'ensureRoomMapAssetLoaded',
+          null,
+        ),
         upsertRoomMapScene: delegateAsync('upsertRoomMapScene', false),
         patchRoomMapScene: delegateAsync('patchRoomMapScene', false),
         removeRoomMapScene: delegateAsync('removeRoomMapScene', false),
@@ -1493,7 +1501,11 @@ export const useRoomStore = create<RoomStoreState>()(
           if (loadedRuntimeActions) {
             return loadedRuntimeActions.exportCurrentRoomSnapshotJson();
           }
-          return exportLiveRoomSnapshotJson(state.roomDoc);
+          return exportLiveRoomSnapshotJson(
+            state.roomDoc,
+            undefined,
+            state.mapAssetUrlsById,
+          );
         },
         restoreRoomFromSnapshot: delegateAsync('restoreRoomFromSnapshot', {
           ok: false,

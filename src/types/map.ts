@@ -95,6 +95,7 @@ export interface RoomMapScene {
   backgroundKind: MapBackgroundKind;
   presetId?: MapPresetId;
   imageUrl?: string;
+  imageAssetId?: string;
   aspectRatio: number;
   showGrid: boolean;
   snapToGrid: boolean;
@@ -108,6 +109,15 @@ export interface RoomMapScene {
   fogCells: string[];
   tokens: MapToken[];
   hotspots: MapHotspot[];
+  updatedAt: number;
+}
+
+export interface RoomMapAssetDocument {
+  assetId: string;
+  sceneId: string;
+  dataUrl: string;
+  contentType: string;
+  byteSize: number;
   updatedAt: number;
 }
 

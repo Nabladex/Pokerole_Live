@@ -69,16 +69,62 @@ export function stripSnapshotPlayerAuthUid(entry: RoomPlayerEntry): RoomPlayerEn
   return sanitized;
 }
 
+function lookupCachedMapAssetDataUrl(
+  mapAssetsById:
+    | Readonly<Record<string, string>>
+    | ReadonlyMap<string, string>
+    | null
+    | undefined,
+  assetId: string | undefined,
+): string | undefined {
+  if (!mapAssetsById || !assetId) return undefined;
+  const raw =
+    mapAssetsById instanceof Map
+      ? mapAssetsById.get(assetId)
+      : (mapAssetsById as Readonly<Record<string, string>>)[assetId];
+  return typeof raw === 'string' && raw.startsWith('data:') ? raw : undefined;
+}
+
 export function exportLiveRoomSnapshotJson(
   room: RoomDocument,
   mapSecrets?: RoomMapSecretsDocument | null,
+  mapAssetsById?:
+    | Readonly<Record<string, string>>
+    | ReadonlyMap<string, string>
+    | null,
 ): string {
   const normalized = normalizeRoomDocument(room);
-  const effectiveMapState =
+  const mergedMapState =
     normalized.mapState !== undefined
       ? mapSecrets
         ? mergeMapStateWithSecrets(normalized.mapState, mapSecrets)
         : normalizeRoomMapState(normalized.mapState)
+      : undefined;
+  const effectiveMapState: RoomMapState | undefined =
+    mergedMapState !== undefined
+      ? {
+          ...mergedMapState,
+          maps: mergedMapState.maps.map((scene) => {
+            if (
+              scene.backgroundKind !== 'image' ||
+              scene.imageUrl ||
+              !scene.imageAssetId
+            ) {
+              return scene;
+            }
+            const cachedDataUrl = lookupCachedMapAssetDataUrl(
+              mapAssetsById,
+              scene.imageAssetId,
+            );
+            if (!cachedDataUrl) return scene;
+            const inlinedScene = {
+              ...scene,
+              imageUrl: cachedDataUrl,
+            };
+            delete inlinedScene.imageAssetId;
+            return inlinedScene;
+          }),
+        }
       : undefined;
   const arenaWithNestedOpts = normalized.arena as ArenaState & {
     masterBattleOptions?: Partial<MasterBattleOptions>;

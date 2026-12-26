@@ -58,6 +58,7 @@ import type {
   TerrainTileKind,
 } from '../types';
 import {
+  MAX_MAP_ASSET_DATA_URL_BYTES,
   MAX_ROOM_IMAGES_BYTES,
   compressMapImageFile,
   estimateDataUrlBytes,
@@ -441,6 +442,25 @@ export function MapTab({ data, onOpenSkillCheck }: MapTabProps) {
     }
     return map;
   }, [activeScene.tokens, resolveCtx]);
+
+  const activeSceneAssetId =
+    isRoomLive &&
+    activeScene.backgroundKind === 'image' &&
+    !activeScene.imageUrl &&
+    activeScene.imageAssetId
+      ? activeScene.imageAssetId
+      : undefined;
+  const cachedActiveMapAssetUrl = useRoomStore((s) =>
+    activeSceneAssetId ? s.mapAssetUrlsById[activeSceneAssetId] : undefined,
+  );
+  const ensureRoomMapAssetLoaded = useRoomStore(
+    (s) => s.ensureRoomMapAssetLoaded,
+  );
+
+  useEffect(() => {
+    if (!activeSceneAssetId || cachedActiveMapAssetUrl) return;
+    void ensureRoomMapAssetLoaded(activeSceneAssetId);
+  }, [activeSceneAssetId, cachedActiveMapAssetUrl, ensureRoomMapAssetLoaded]);
 
   const hideEnemyDetails = Boolean(isRoomLive && roomHideEnemyDetails);
   const activeFogSet = useMemo(
@@ -1408,9 +1428,20 @@ export function MapTab({ data, onOpenSkillCheck }: MapTabProps) {
         hotspots: [],
         updatedAt: Date.now(),
       };
+      if (isRoomLive && res.byteSize > MAX_MAP_ASSET_DATA_URL_BYTES) {
+        showNotice(
+          formatRoomImageBudgetError(res.byteSize, MAX_MAP_ASSET_DATA_URL_BYTES),
+          'error',
+        );
+        return;
+      }
       const currentRoomDoc = isRoomLive ? useRoomStore.getState().roomDoc : null;
       if (currentRoomDoc) {
-        const budgetError = validateMapSceneRoomBudget(currentRoomDoc, draftScene);
+        const budgetError = validateMapSceneRoomBudget(currentRoomDoc, {
+          ...draftScene,
+          imageUrl: undefined,
+          imageAssetId: '__draft_asset__',
+        });
         if (budgetError) {
           showNotice(budgetError, 'error');
           return;
@@ -1964,6 +1995,7 @@ export function MapTab({ data, onOpenSkillCheck }: MapTabProps) {
             key={activeScene.id}
             scene={activeScene}
             resolvedById={resolvedById}
+            resolvedImageUrl={cachedActiveMapAssetUrl}
             isMaster={isMaster}
             isRoomLive={isRoomLive}
             hideEnemyDetails={hideEnemyDetails}

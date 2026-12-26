@@ -9,6 +9,7 @@ import type {
   MapToken,
   MapTokenAffiliation,
   MapTokenKind,
+  RoomMapAssetDocument,
   RoomMapScene,
   RoomMapSceneSecrets,
   RoomMapSecretsDocument,
@@ -17,9 +18,91 @@ import type {
 } from '../../types/map';
 import {
   MAX_AVATAR_DATA_URL_BYTES,
+  MAX_MAP_ASSET_DATA_URL_BYTES,
   MAX_MAP_IMAGE_DATA_URL_BYTES,
+  estimateDataUrlBytes,
+  extractDataUrlContentType,
   sanitizeImageUrl,
 } from '../../utils/mapImage';
+
+const SAFE_MAP_ASSET_ID_RE = /^[A-Za-z0-9_-]{1,128}$/;
+const DANGEROUS_ASSET_KEYS = new Set(['__proto__', 'constructor', 'prototype']);
+
+export function isValidMapAssetId(value: unknown): value is string {
+  return (
+    typeof value === 'string' &&
+    SAFE_MAP_ASSET_ID_RE.test(value) &&
+    !DANGEROUS_ASSET_KEYS.has(value)
+  );
+}
+
+export function generateMapAssetId(sceneId?: string): string {
+  const cleanScene =
+    typeof sceneId === 'string'
+      ? sceneId.replace(/[^A-Za-z0-9_-]/g, '').slice(0, 24)
+      : '';
+  const suffix = `${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 8)}`;
+  const candidate = cleanScene
+    ? `asset_${cleanScene}_${suffix}`
+    : `asset_${suffix}`;
+  return candidate.slice(0, 128);
+}
+
+export function normalizeRoomMapAsset(
+  raw: unknown,
+  expectedAssetId?: string,
+): RoomMapAssetDocument | null {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return null;
+  const obj = raw as Record<string, unknown>;
+  const rawAssetId =
+    typeof obj.assetId === 'string' && obj.assetId.trim()
+      ? obj.assetId.trim()
+      : expectedAssetId;
+  if (!isValidMapAssetId(rawAssetId)) return null;
+  if (expectedAssetId && rawAssetId !== expectedAssetId) return null;
+
+  const sceneId =
+    typeof obj.sceneId === 'string' && obj.sceneId.trim()
+      ? obj.sceneId.trim().slice(0, 128)
+      : '';
+  if (!sceneId) return null;
+
+  const sanitizedDataUrl = sanitizeImageUrl(obj.dataUrl, {
+    allowExternalHttps: false,
+    maxDataUrlBytes: MAX_MAP_ASSET_DATA_URL_BYTES,
+  });
+  if (!sanitizedDataUrl) return null;
+
+  const detectedContentType = extractDataUrlContentType(sanitizedDataUrl);
+  if (!detectedContentType) return null;
+  const contentType =
+    typeof obj.contentType === 'string' && obj.contentType === detectedContentType
+      ? obj.contentType
+      : detectedContentType;
+
+  const actualByteSize = estimateDataUrlBytes(sanitizedDataUrl);
+  const byteSize =
+    typeof obj.byteSize === 'number' &&
+    Number.isFinite(obj.byteSize) &&
+    obj.byteSize > 0
+      ? Math.round(obj.byteSize)
+      : actualByteSize;
+  const updatedAt =
+    typeof obj.updatedAt === 'number' &&
+    Number.isFinite(obj.updatedAt) &&
+    obj.updatedAt >= 0
+      ? obj.updatedAt
+      : 0;
+
+  return {
+    assetId: rawAssetId,
+    sceneId,
+    dataUrl: sanitizedDataUrl,
+    contentType,
+    byteSize,
+    updatedAt,
+  };
+}
 
 const VALID_MAP_MODES = new Set<MapMode>(['exploration', 'tactical']);
 const VALID_BG_KINDS = new Set<MapBackgroundKind>(['preset', 'image']);
@@ -587,6 +670,9 @@ function normalizeScene(raw: unknown): RoomMapScene | null {
     allowExternalHttps: true,
     maxDataUrlBytes: MAX_MAP_IMAGE_DATA_URL_BYTES,
   });
+  const imageAssetId = isValidMapAssetId(obj.imageAssetId)
+    ? obj.imageAssetId
+    : undefined;
 
   return {
     id,
@@ -595,6 +681,7 @@ function normalizeScene(raw: unknown): RoomMapScene | null {
     backgroundKind,
     ...(presetId ? { presetId } : {}),
     ...(sanitizedImageUrl ? { imageUrl: sanitizedImageUrl } : {}),
+    ...(imageAssetId ? { imageAssetId } : {}),
     aspectRatio:
       typeof obj.aspectRatio === 'number' && Number.isFinite(obj.aspectRatio)
         ? Math.max(0.5, Math.min(3, Number(obj.aspectRatio.toFixed(3))))
@@ -839,6 +926,19 @@ export function applyPatchMapScene(
         } else {
           delete nextScene.imageUrl;
         }
+      }
+      if (Object.prototype.hasOwnProperty.call(patch, 'imageAssetId')) {
+        if (isValidMapAssetId(patch.imageAssetId)) {
+          nextScene.imageAssetId = patch.imageAssetId;
+        } else {
+          delete nextScene.imageAssetId;
+        }
+      } else if (
+        patch.backgroundKind === 'preset' ||
+        (Object.prototype.hasOwnProperty.call(patch, 'imageUrl') &&
+          Boolean(nextScene.imageUrl))
+      ) {
+        delete nextScene.imageAssetId;
       }
       return nextScene;
     },

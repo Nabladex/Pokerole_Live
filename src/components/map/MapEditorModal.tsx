@@ -8,6 +8,7 @@ import {
 } from '../../services/roomHelpers';
 import { useRoomStore } from '../../store/useRoomStore';
 import {
+  MAX_MAP_ASSET_DATA_URL_BYTES,
   MAX_ROOM_IMAGES_BYTES,
   compressMapImageFile,
   estimateDataUrlBytes,
@@ -80,7 +81,14 @@ export function MapEditorModal({
     useState<MapBackgroundKind>('preset');
   const [presetId, setPresetId] = useState<MapPresetId>('summer-resort-town');
   const [imageUrl, setImageUrl] = useState('');
+  const [imageAssetId, setImageAssetId] = useState('');
   const [externalUrlDraft, setExternalUrlDraft] = useState('');
+  const cachedAssetUrl = useRoomStore((s) =>
+    isRoomLive && imageAssetId ? s.mapAssetUrlsById[imageAssetId] : undefined,
+  );
+  const ensureRoomMapAssetLoaded = useRoomStore(
+    (s) => s.ensureRoomMapAssetLoaded,
+  );
   const [aspectRatio, setAspectRatio] = useState(1.35);
   const [showGrid, setShowGrid] = useState(false);
   const [snapToGrid, setSnapToGrid] = useState(false);
@@ -101,11 +109,20 @@ export function MapEditorModal({
       setBackgroundKind(editingMap?.backgroundKind ?? 'preset');
       setPresetId(editingMap?.presetId ?? 'summer-resort-town');
       setImageUrl(editingMap?.imageUrl ?? '');
+      setImageAssetId(editingMap?.imageAssetId ?? '');
       setExternalUrlDraft(
         editingMap?.imageUrl && !editingMap.imageUrl.startsWith('data:')
           ? editingMap.imageUrl
           : '',
       );
+      if (
+        isRoomLive &&
+        editingMap?.imageAssetId &&
+        !editingMap.imageUrl &&
+        useRoomStore.getState().roomCode
+      ) {
+        void ensureRoomMapAssetLoaded(editingMap.imageAssetId);
+      }
       setAspectRatio(editingMap?.aspectRatio ?? 1.35);
       setShowGrid(editingMap?.showGrid ?? false);
       setSnapToGrid(editingMap?.snapToGrid ?? false);
@@ -164,6 +181,12 @@ export function MapEditorModal({
     try {
       const res = await compressMapImageFile(file);
       if (isRoomLive) {
+        if (res.byteSize > MAX_MAP_ASSET_DATA_URL_BYTES) {
+          setUploadError(
+            formatRoomImageBudgetError(res.byteSize, MAX_MAP_ASSET_DATA_URL_BYTES),
+          );
+          return;
+        }
         const currentRoomDoc = useRoomStore.getState().roomDoc;
         if (currentRoomDoc) {
           const budgetError = validateMapSceneRoomBudget(
@@ -173,7 +196,7 @@ export function MapEditorModal({
               name: name.trim() || 'Nuova Mappa',
               mode,
               backgroundKind: 'image',
-              imageUrl: res.dataUrl,
+              imageAssetId: '__draft_asset__',
               aspectRatio: res.aspectRatio,
               showGrid,
               snapToGrid,
@@ -196,15 +219,11 @@ export function MapEditorModal({
             setUploadError(budgetError);
             return;
           }
-        } else if (baseImagesBytes + res.byteSize > MAX_ROOM_IMAGES_BYTES) {
-          setUploadError(
-            formatRoomImageBudgetError(baseImagesBytes + res.byteSize),
-          );
-          return;
         }
       }
       setBackgroundKind('image');
       setImageUrl(res.dataUrl);
+      setImageAssetId('');
       setExternalUrlDraft('');
       setAspectRatio(res.aspectRatio);
     } catch (err) {
@@ -226,6 +245,7 @@ export function MapEditorModal({
     }
     setBackgroundKind('image');
     setImageUrl(externalUrlDraft.trim());
+    setImageAssetId('');
   };
 
   const handleSubmit = async (e: React.FormEvent) => {
@@ -233,7 +253,15 @@ export function MapEditorModal({
     if (saving) return;
     const trimmedName = name.trim();
     if (!trimmedName) return;
-    if (backgroundKind === 'image' && !imageUrl.trim()) {
+    const trimmedImageUrl =
+      backgroundKind === 'image' && imageUrl.trim()
+        ? imageUrl.trim()
+        : undefined;
+    const preservedAssetId =
+      backgroundKind === 'image' && !trimmedImageUrl && imageAssetId
+        ? imageAssetId
+        : undefined;
+    if (backgroundKind === 'image' && !trimmedImageUrl && !preservedAssetId) {
       setUploadError('Carica un’immagine o inserisci un URL valido.');
       return;
     }
@@ -249,16 +277,13 @@ export function MapEditorModal({
       0.5,
       Math.min(1000, Number(metersPerCell) || 1.5),
     );
-    const trimmedImageUrl =
-      backgroundKind === 'image' && imageUrl.trim()
-        ? imageUrl.trim()
-        : undefined;
     const metadataPatch: MapSceneMetadataPatch = {
       name: trimmedName,
       mode,
       backgroundKind,
       presetId: backgroundKind === 'preset' ? presetId : undefined,
       imageUrl: trimmedImageUrl,
+      imageAssetId: preservedAssetId,
       aspectRatio: nextAspectRatio,
       showGrid,
       snapToGrid,
@@ -276,6 +301,7 @@ export function MapEditorModal({
             backgroundKind,
             ...(backgroundKind === 'preset' ? { presetId } : {}),
             ...(trimmedImageUrl ? { imageUrl: trimmedImageUrl } : {}),
+            ...(preservedAssetId ? { imageAssetId: preservedAssetId } : {}),
             aspectRatio: nextAspectRatio,
             showGrid,
             snapToGrid,
@@ -291,23 +317,35 @@ export function MapEditorModal({
           };
 
     if (isRoomLive) {
+      if (trimmedImageUrl?.startsWith('data:')) {
+        const assetBytes = estimateDataUrlBytes(trimmedImageUrl);
+        if (assetBytes > MAX_MAP_ASSET_DATA_URL_BYTES) {
+          setSubmitError(
+            formatRoomImageBudgetError(assetBytes, MAX_MAP_ASSET_DATA_URL_BYTES),
+          );
+          return;
+        }
+      }
       const currentRoomDoc = useRoomStore.getState().roomDoc;
       if (currentRoomDoc) {
+        const budgetTarget: Partial<RoomMapScene> = trimmedImageUrl?.startsWith(
+          'data:',
+        )
+          ? {
+              ...(nextScene ?? metadataPatch),
+              imageUrl: undefined,
+              imageAssetId: '__draft_asset__',
+            }
+          : (nextScene ?? metadataPatch);
         const budgetError = validateMapSceneRoomBudget(
           currentRoomDoc,
-          nextScene ?? metadataPatch,
+          budgetTarget,
           editingMap?.id,
         );
         if (budgetError) {
           setSubmitError(budgetError);
           return;
         }
-      } else if (
-        trimmedImageUrl?.startsWith('data:') &&
-        totalImgBytes > MAX_ROOM_IMAGES_BYTES
-      ) {
-        setSubmitError(formatRoomImageBudgetError(totalImgBytes));
-        return;
       }
     }
 
@@ -493,10 +531,10 @@ export function MapEditorModal({
                 </button>
               </div>
 
-              {imageUrl && (
+              {(imageUrl || cachedAssetUrl) && (
                 <div className="relative overflow-hidden rounded-lg border border-[var(--pr-border)] bg-[var(--pr-surface)]">
                   <img
-                    src={imageUrl}
+                    src={imageUrl || cachedAssetUrl}
                     alt="Anteprima mappa"
                     referrerPolicy="no-referrer"
                     className="max-h-36 w-full object-contain"

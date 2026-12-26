@@ -95,6 +95,7 @@ interface MapCanvasProps {
   fogBrushMode: 'cover' | 'reveal';
   selectedTokenId: string | null;
   activeTurnTokenId?: string | null;
+  resolvedImageUrl?: string;
   ping?: MapPing | null;
   onSelectToken: (tokenId: string | null) => void;
   onMoveToken: (tokenId: string, x: number, y: number) => void;
@@ -162,6 +163,7 @@ export const MapCanvas = memo(function MapCanvas({
   fogBrushMode,
   selectedTokenId,
   activeTurnTokenId,
+  resolvedImageUrl,
   ping,
   onSelectToken,
   onMoveToken,
@@ -238,6 +240,7 @@ export const MapCanvas = memo(function MapCanvas({
     createInitialBoardCursor(scene),
   );
   const [liveAnnouncement, setLiveAnnouncement] = useState('');
+  const effectiveImageUrl = scene.imageUrl || resolvedImageUrl;
 
   const announce = useCallback((message: string, debounceMs = 0) => {
     if (announceTimerRef.current !== null) {
@@ -1578,9 +1581,9 @@ export const MapCanvas = memo(function MapCanvas({
               style={{ aspectRatio: String(scene.aspectRatio || 1.5) }}
             >
               {/* Sfondo mappa (Preset SVG o Immagine custom) */}
-              {scene.backgroundKind === 'image' && scene.imageUrl ? (
+              {scene.backgroundKind === 'image' && effectiveImageUrl ? (
                 <img
-                  src={scene.imageUrl}
+                  src={effectiveImageUrl}
                   alt={scene.name}
                   draggable={false}
                   referrerPolicy="no-referrer"

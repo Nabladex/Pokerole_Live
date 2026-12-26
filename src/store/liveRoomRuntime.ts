@@ -122,6 +122,7 @@ import {
   enqueueRoomEntryAbilityPromptsTransaction,
   evolveRoomPokemonTransaction,
   executeRoomMapActionTransaction,
+  fetchRoomMapAsset,
   formatFirestoreError,
   giftRoomPokemonToPlayerTransaction,
   grantRoomGroupRewardTransaction,
@@ -211,6 +212,57 @@ let roomSnapshotCoordinatorState: RoomSnapshotCoordinatorState =
 let hasMigratedLegacyPlayersForSeq: number | null = null;
 let latestPublicMapState: RoomMapState | undefined = undefined;
 let latestMasterMapSecrets: RoomMapSecretsDocument | null = null;
+const mapAssetCache = new Map<string, string>();
+const mapAssetInFlight = new Map<string, Promise<string | null>>();
+
+function syncMapAssetCacheToStore(
+  set?: (partial: Partial<RoomStoreState>) => void,
+) {
+  if (!set) return;
+  const nextRecord: Record<string, string> = {};
+  for (const [assetId, dataUrl] of mapAssetCache.entries()) {
+    nextRecord[assetId] = dataUrl;
+  }
+  set({ mapAssetUrlsById: nextRecord });
+}
+
+function cacheMapAssetUrl(
+  assetId: string,
+  dataUrl: string,
+  set?: (partial: Partial<RoomStoreState>) => void,
+) {
+  if (!assetId || !dataUrl) return;
+  if (mapAssetCache.get(assetId) === dataUrl) return;
+  mapAssetCache.set(assetId, dataUrl);
+  syncMapAssetCacheToStore(set);
+}
+
+function evictMapAssetUrls(
+  assetIds: readonly string[],
+  set?: (partial: Partial<RoomStoreState>) => void,
+) {
+  let changed = false;
+  for (const assetId of assetIds) {
+    if (mapAssetCache.delete(assetId)) {
+      changed = true;
+    }
+    mapAssetInFlight.delete(assetId);
+  }
+  if (changed) {
+    syncMapAssetCacheToStore(set);
+  }
+}
+
+function clearMapAssetCache(
+  set?: (partial: Partial<RoomStoreState>) => void,
+) {
+  const hadEntries = mapAssetCache.size > 0;
+  mapAssetCache.clear();
+  mapAssetInFlight.clear();
+  if (hadEntries) {
+    set?.({ mapAssetUrlsById: {} });
+  }
+}
 const processingIntentIds = new Set<string>();
 const queuedPendingIntents = new Map<string, RoomIntentDocument>();
 const latestPendingIntentsById = new Map<string, RoomIntentDocument>();
@@ -662,6 +714,9 @@ function teardownSubscriptions(
   roomSnapshotCoordinatorState = createInitialRoomSnapshotCoordinatorState();
   latestPublicMapState = undefined;
   latestMasterMapSecrets = null;
+  if (!options?.preserveHydratedRemoteSelf) {
+    clearMapAssetCache(set);
+  }
   clearPendingIntentQueueState();
   processingIntentIds.clear();
   activeIntentDrainToken = null;
@@ -1496,10 +1551,22 @@ async function runMasterMapAction(
   const state = get();
   if (!state.roomCode) return false;
   try {
-    const res = await executeRoomMapActionTransaction(state.roomCode, action, {
-      role: 'master',
-      playerId: state.playerId,
-    });
+    const res = await executeRoomMapActionTransaction(
+      state.roomCode,
+      action,
+      {
+        role: 'master',
+        playerId: state.playerId,
+      },
+      {
+        onAssetUploaded: (asset) => {
+          cacheMapAssetUrl(asset.assetId, asset.dataUrl, set);
+        },
+        onAssetsDeleted: (assetIds) => {
+          evictMapAssetUrls(assetIds, set);
+        },
+      },
+    );
     if (res && get().errorMessage) {
       set({ errorMessage: null });
     }
@@ -1668,6 +1735,7 @@ export type LiveRoomRuntimeActions = Omit<
   | 'roomCode'
   | 'role'
   | 'roomDoc'
+  | 'mapAssetUrlsById'
   | 'isFromCache'
   | 'isOnline'
   | 'hasHydratedRemoteSelf'
@@ -5940,6 +6008,45 @@ export function createLiveRoomRuntimeActions(
         return runMasterMapAction(get, set, { kind: 'set_active_map', mapId });
       },
 
+      ensureRoomMapAssetLoaded: async (assetId) => {
+        const trimmedId = typeof assetId === 'string' ? assetId.trim() : '';
+        if (!trimmedId) return null;
+        const cached = mapAssetCache.get(trimmedId);
+        if (cached) return cached;
+        const state = get();
+        const activeRoomCode = state.roomCode;
+        if (!activeRoomCode) return null;
+
+        const existingInFlight = mapAssetInFlight.get(trimmedId);
+        if (existingInFlight) return existingInFlight;
+
+        const expectedSeq = connectionSeq;
+        let loadPromise: Promise<string | null> | null = null;
+        loadPromise = (async () => {
+          try {
+            const asset = await fetchRoomMapAsset(activeRoomCode, trimmedId);
+            if (!asset?.dataUrl) return null;
+            if (
+              connectionSeq !== expectedSeq ||
+              get().roomCode !== activeRoomCode
+            ) {
+              return null;
+            }
+            cacheMapAssetUrl(trimmedId, asset.dataUrl, set);
+            return asset.dataUrl;
+          } catch {
+            return null;
+          } finally {
+            if (mapAssetInFlight.get(trimmedId) === loadPromise) {
+              mapAssetInFlight.delete(trimmedId);
+            }
+          }
+        })();
+
+        mapAssetInFlight.set(trimmedId, loadPromise);
+        return loadPromise;
+      },
+
       upsertRoomMapScene: async (scene, options) => {
         const state = get();
         if (!state.roomCode) return false;
@@ -6730,7 +6837,19 @@ export function createLiveRoomRuntimeActions(
         const state = get();
         if (!state.roomDoc) return null;
         if (!requireMasterRole(state, set)) return null;
-        return exportLiveRoomSnapshotJson(state.roomDoc);
+        const mergedAssets = new Map<string, string>(mapAssetCache);
+        for (const [assetId, dataUrl] of Object.entries(
+          state.mapAssetUrlsById ?? {},
+        )) {
+          if (!mergedAssets.has(assetId)) {
+            mergedAssets.set(assetId, dataUrl);
+          }
+        }
+        return exportLiveRoomSnapshotJson(
+          state.roomDoc,
+          undefined,
+          mergedAssets,
+        );
       },
 
       restoreRoomFromSnapshot: async (rawJson) => {

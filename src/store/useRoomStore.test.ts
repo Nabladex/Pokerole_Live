@@ -4766,9 +4766,9 @@ describe('reconcileRoomDocument structural sharing and metadata-only snapshot st
 
       firestoreMocks.updateDoc.mockClear();
 
-      // Mutate local trainer avatar so projected RoomDocument exceeds MAX_ROOM_DOCUMENT_BYTES
+      // Mutate local trainer ribbons so isolated player subcollection doc exceeds MAX_ROOM_DOCUMENT_BYTES
       useGameStore.getState().updateTrainer({
-        avatarUrl: `data:image/webp;base64,${'A'.repeat(15_000)}`,
+        ribbons: ['R'.repeat(960_000)],
       });
 
       // Advance debounce timer to trigger flushPendingLocalSync -> syncPlayerEntry throws RoomDocumentSizeLimitError
@@ -4874,9 +4874,12 @@ describe('reconcileRoomDocument structural sharing and metadata-only snapshot st
 
       firestoreMocks.updateDoc.mockClear();
 
-      useGameStore.getState().updateTrainer({
-        avatarUrl: `data:image/webp;base64,${'C'.repeat(15_000)}`,
-      });
+      useGameStore.setState((s) => ({
+        trainer: {
+          ...s.trainer,
+          avatarUrl: `data:image/webp;base64,${'C'.repeat(560_000)}`,
+        },
+      }));
 
       await vi.advanceTimersByTimeAsync(1500);
 
