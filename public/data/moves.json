@@ -734,7 +734,7 @@
       "strength"
     ],
     "target": "single",
-    "effectIt": "Bersaglio Singolo. Mossa Esclusiva. Se l'Utilizzatore sta fornendo * Riparo a ad un Tatsugiri alleato, Aumenta di 1 un Forza Attributo a seconda del colore dell'Alleato. 1 *Arancio - Forza *Rosso - Difesa *Giallo - Destrezza",
+    "effectIt": "Bersaglio Singolo. Mossa Esclusiva. Se l'Utilizzatore sta fornendo Riparo ad un Tatsugiri alleato, Aumenta di 1 un Attributo a seconda del colore dell'Alleato: Arancio - Forza, Rosso - Difesa, Giallo - Destrezza.",
     "flavorIt": "L'Utilizzatore resta in attesa di ordini, attenendosi alla strategia ideata da un alleato più piccolo ma più intelligente."
   },
   {
@@ -6223,6 +6223,7 @@
       "strength"
     ],
     "target": "single",
+    "reaction": 6,
     "lateReaction": 1,
     "effectIt": "Bersaglio Singolo. Reazione 6. Reazione Tardiva 1. Questa Mossa può essere utilizzata come Reazione o Reazione Tardiva a scelta dell'Utilizzatore. Questa Mossa ignora gli effetti di qualsiasi Mossa Tipo Scudo attiva sul Bersaglio e ne rimuove gli effetti per il resto del Round. L'Utilizzatore inizia il suo attacco e mentre il bersaglio cerca di proteggersi, lo inganna per rompere la sua difesa e colpirlo con il vero attacco."
   },
@@ -9104,8 +9105,8 @@
     ],
     "target": "single",
     "isRanged": true,
-    "effectIt": "Bersaglio Singolo.",
-    "flavorIt": "Prima di tirare i danni, Tira 1 Dado per determinare la Potenza di questa Mossa. Il Pokémon è formato da multiple teste distinte che raramente vanno d'accordo, ma quando lo sono, la loro potenza combinata è devastante."
+    "effectIt": "Bersaglio Singolo. Prima di tirare i danni, Tira 1 Dado per determinare la Potenza di questa Mossa.",
+    "flavorIt": "Il Pokémon è formato da multiple teste distinte che raramente vanno d'accordo, ma quando lo sono, la loro potenza combinata è devastante."
   },
   {
     "id": "laccioerboso",
@@ -9768,7 +9769,7 @@
     ],
     "target": "self",
     "reaction": 4,
-    "effectIt": "Su Sé Stesso. Reazione 4. Le Mosse di Supporto che Bersaglierebbero l'Utilizzatore o il proprio lato del campo, sono invece inflitte all'Avversario che ha usato la Mossa o sul suo lato del cam",
+    "effectIt": "Su Sé Stesso. Reazione 4. Le Mosse di Supporto che Bersaglierebbero l'Utilizzatore o il proprio lato del campo, sono invece inflitte all'Avversario che ha usato la Mossa o sul suo lato del campo.",
     "flavorIt": "Il Pokémon, con un repentino stratagemma mentale, fa sì che il nemico scagli la propria malvagità contro sé stesso."
   },
   {
@@ -12116,7 +12117,7 @@
     "nameIt": "Precedenza",
     "type": "Normal",
     "category": "Support",
-    "power": 1,
+    "power": 0,
     "accuracyAttributes": [
       "insight"
     ],
@@ -14408,6 +14409,7 @@
       "strength"
     ],
     "target": "single",
+    "reaction": 6,
     "lateReaction": 1,
     "effectIt": "Bersaglio Singolo. Reazione 6. Reazione Tardiva 1. Questa Mossa può essere utilizzata come Reazione o Reazione Tardiva a scelta dell'Utilizzatore. *Se questa Mossa non viene utilizzata per reagire ad una Mossa Fisica o Speciale, fallisce.",
     "flavorIt": "Il Pokémon approfitta del momento in cui l'avversario si prepara ad attaccare per sferrare un colpo a sorpresa."
@@ -14850,7 +14852,7 @@
       "special"
     ],
     "target": "single",
-    "effectIt": "Single Target.",
+    "effectIt": "Bersaglio Singolo.",
     "flavorIt": "L'Utilizzatore si azzuffa con l'avversario in uno scontro ravvicinato e fa di tutto per mettere a segno un colpo."
   },
   {
