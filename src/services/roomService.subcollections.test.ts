@@ -3455,8 +3455,30 @@ describe('Player subcollection isolation & mediated room intents', () => {
       ]);
       expect(h.rootDoc.players['player-1']).toBeUndefined();
 
-      // 4. New device can now reclaim player-1 with confirmReclaimExistingName: true
+      // 4. New device joining without confirmation gets nameConflict for the unbound seat
+      h.resetTracking();
       authMocks.authInstance.currentUser = { uid: 'uid-new-device' };
+      const unboundConflictRes = await joinLiveRoom({
+        roomCode: 'SUBC-1001',
+        playerId: 'player-new-device',
+        trainerName: 'Ash',
+        trainerRank: 'rookie',
+      });
+      expect(unboundConflictRes.ok).toBe(false);
+      if (!unboundConflictRes.ok) {
+        expect(unboundConflictRes.nameConflict.existingPlayerId).toBe('player-1');
+      }
+      expect(h.updatesByPath).toHaveLength(0);
+      expect(h.setsByPath).toHaveLength(0);
+
+      // 5. New device can now reclaim player-1 with confirmReclaimExistingName: true
+      //    using tx.update (only authUid, updatedAt, lastPatchId) while preserving saved progress
+      const subP1BeforeReclaim = h.subPlayers.get('player-1')!;
+      subP1BeforeReclaim.money = 1250;
+      subP1BeforeReclaim.badges = 3;
+      subP1BeforeReclaim.pcBox = [makePokemon('p1-box-saved', 'Eevee')];
+      h.resetTracking();
+
       const reclaimRes = await joinLiveRoom({
         roomCode: 'SUBC-1001',
         playerId: 'player-new-device',
@@ -3468,8 +3490,96 @@ describe('Player subcollection isolation & mediated room intents', () => {
       if (reclaimRes.ok) {
         expect(reclaimRes.playerId).toBe('player-1');
         expect(reclaimRes.role).toBe('player');
+        expect(reclaimRes.roomDoc.players['player-1']?.money).toBe(1250);
+        expect(reclaimRes.roomDoc.players['player-1']?.badges).toBe(3);
       }
+      expect(h.setsByPath).toHaveLength(0);
+      expect(h.updatesByPath).toHaveLength(1);
+      expect(h.updatesByPath[0].path).toBe('rooms/SUBC-1001/players/player-1');
+      expect(Object.keys(h.updatesByPath[0].fields).sort()).toEqual([
+        'authUid',
+        'lastPatchId',
+        'updatedAt',
+      ]);
+      expect(h.updatesByPath[0].fields.authUid).toBe('uid-new-device');
       expect(h.subPlayers.get('player-1')?.authUid).toBe('uid-new-device');
+      expect(h.subPlayers.get('player-1')?.money).toBe(1250);
+      expect(h.subPlayers.get('player-1')?.badges).toBe(3);
+      expect(h.subPlayers.get('player-1')?.team.map((m) => m.instanceId)).toEqual([
+        'p1-mon-a',
+      ]);
+      expect(h.subPlayers.get('player-1')?.pcBox?.map((m) => m.instanceId)).toEqual([
+        'p1-box-saved',
+      ]);
+      expect(h.rootDoc.players['player-1']).toBeUndefined();
+    });
+
+    it('releaseRoomPlayerSeatTransaction preserves fresher subcollection data for legacy dual-stored players and migrates root-only legacy players via tx.set', async () => {
+      const h = createSubcollectionOnlyRoomHarness();
+
+      // Legacy player-1 exists in BOTH root (stale data) and subcollection (fresher data)
+      const staleRootP1 = structuredClone(h.subPlayers.get('player-1')!);
+      staleRootP1.money = 100;
+      staleRootP1.badges = 0;
+      staleRootP1.team = [];
+      h.rootDoc.players['player-1'] = staleRootP1;
+
+      const freshSubP1 = h.subPlayers.get('player-1')!;
+      freshSubP1.money = 950;
+      freshSubP1.badges = 4;
+      freshSubP1.team = [makePokemon('p1-fresh-mon', 'Raichu')];
+
+      // Legacy player-legacy exists ONLY in root (not yet in subcollection)
+      h.rootDoc.players['player-legacy'] = {
+        playerId: 'player-legacy',
+        authUid: 'uid-legacy',
+        trainerName: 'Brock',
+        trainerRank: 'rookie',
+        role: 'player',
+        team: [makePokemon('legacy-onix', 'Onix')],
+        pcBox: [],
+        inventory: { potion: 2 },
+        money: 400,
+        joinedAt: 1005,
+        updatedAt: 1005,
+        lastPatchId: 'legacy-init',
+      };
+
+      // 1. Release dual-stored player-1: tx.update on both root and subcollection, no tx.set, fresher subcollection fields intact
+      h.resetTracking();
+      authMocks.authInstance.currentUser = { uid: 'uid-master' };
+      const dualRes = await releaseRoomPlayerSeatTransaction('SUBC-1001', 'player-1');
+      expect(dualRes.ok).toBe(true);
+      expect(h.setsByPath).toHaveLength(0);
+      expect(h.updatesByPath.map((u) => u.path)).toEqual([
+        'rooms/SUBC-1001',
+        'rooms/SUBC-1001/players/player-1',
+      ]);
+      expect(h.rootDoc.players['player-1']?.authUid).toBeNull();
+      expect(h.subPlayers.get('player-1')?.authUid).toBeNull();
+      expect(h.subPlayers.get('player-1')?.money).toBe(950);
+      expect(h.subPlayers.get('player-1')?.badges).toBe(4);
+      expect(h.subPlayers.get('player-1')?.team.map((m) => m.instanceId)).toEqual([
+        'p1-fresh-mon',
+      ]);
+
+      // 2. Release root-only legacy player: updates root AND migrates to subcollection via tx.set with authUid: null
+      h.resetTracking();
+      const rootOnlyRes = await releaseRoomPlayerSeatTransaction(
+        'SUBC-1001',
+        'player-legacy',
+      );
+      expect(rootOnlyRes.ok).toBe(true);
+      expect(h.updatesByPath.map((u) => u.path)).toEqual(['rooms/SUBC-1001']);
+      expect(h.setsByPath.map((s) => s.path)).toEqual([
+        'rooms/SUBC-1001/players/player-legacy',
+      ]);
+      expect(h.rootDoc.players['player-legacy']?.authUid).toBeNull();
+      expect(h.subPlayers.get('player-legacy')?.authUid).toBeNull();
+      expect(h.subPlayers.get('player-legacy')?.trainerName).toBe('Brock');
+      expect(h.subPlayers.get('player-legacy')?.team.map((m) => m.instanceId)).toEqual([
+        'legacy-onix',
+      ]);
     });
 
     it('validateAndApplyRoomIntent handles swap_team_with_pc_box atomically, realigning active Arena and updating player subcollection', async () => {

@@ -913,9 +913,6 @@ export async function joinLiveRoom(params: {
       candidatePlayerIds,
     );
     const existingDoc = hydrated.roomDoc;
-    const directSubEntry = hydrated.subcollectionPlayerIds.has(params.playerId)
-      ? existingDoc.players?.[params.playerId] ?? null
-      : null;
     const directEntry = existingDoc.players?.[params.playerId] ?? null;
     const isDirectHostId = existingDoc.hostId === params.playerId;
     const isDirectHost =
@@ -1050,10 +1047,11 @@ export async function joinLiveRoom(params: {
         tx.set(targetPlayerRef, stripUndefined(merged));
       } else {
         // I giocatori non-Master scrivono solo sul proprio documento subcollection
-        if (directSubEntry && effectiveId === params.playerId && !bindAuthUid) {
+        if (hydrated.subcollectionPlayerIds.has(effectiveId)) {
           tx.update(
             targetPlayerRef,
             stripUndefined({
+              ...(bindAuthUid ? { authUid: bindAuthUid } : {}),
               updatedAt: now,
               lastPatchId: patchId,
             }),
