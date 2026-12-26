@@ -214,7 +214,9 @@ export type ItemRuleWarningCode =
   | 'rare_candy_limit'
   | 'battle_heal_round_cap'
   | 'next_day_heal_lock'
-  | 'drink_cannot_cure_lethal';
+  | 'drink_cannot_cure_lethal'
+  | 'training_food_already_active'
+  | 'gourmet_already_fed_today';
 
 export interface UseItemResult {
   ok: boolean;
@@ -234,6 +236,13 @@ export const MAX_TOTAL_VITAMINS_PER_POKEMON = MAX_DISTINCT_VITAMINS_PER_POKEMON;
 export const MAX_RARE_CANDY_PER_POKEMON = 1;
 const MAX_BATTLE_HEAL_PER_ROUND = 3;
 const POTION_UNITS_PER_LETHAL_DAMAGE = 2;
+const HIGH_PERFORMANCE_TRAINING_BONUS_DICE = 2;
+const GOURMET_MEALS_FOR_HAPPINESS = 3;
+
+export const MULTI_DOSE_POTION_UNITS: Readonly<Record<string, number>> = {
+  superpozione: 4,
+  iperpozione: 14,
+};
 
 const BATTLE_HEAL_CAP_EXEMPT_IDS = new Set([
   'cura-completa',
@@ -763,7 +772,22 @@ export function applyItemToPokemon(
 ): UseItemResult {
   const consume = options.consumeFromBag ?? true;
   const allowOverride = Boolean(options.allowMasterOverride);
-  if (consume && getInventoryCount(trainer, item.id) <= 0) {
+  const bottleCapacity = MULTI_DOSE_POTION_UNITS[item.id] ?? 0;
+  const isMultiDosePotion = bottleCapacity > 0;
+  const openUnitsRaw = isMultiDosePotion
+    ? trainer.openPotionUnits?.[item.id]
+    : undefined;
+  const openUnits =
+    typeof openUnitsRaw === 'number' &&
+    Number.isFinite(openUnitsRaw) &&
+    openUnitsRaw > 0
+      ? Math.floor(openUnitsRaw)
+      : 0;
+  const closedBottles = getInventoryCount(trainer, item.id);
+  if (
+    consume &&
+    (isMultiDosePotion ? openUnits <= 0 && closedBottles <= 0 : closedBottles <= 0)
+  ) {
     return {
       ok: false,
       updatedTrainer: trainer,
@@ -861,7 +885,10 @@ export function applyItemToPokemon(
     0,
     options.hpHealedThisRound ?? pokemon.battleHpHealedThisRound ?? 0,
   );
-  let effectiveHealUnits = item.healHp ?? 0;
+  let effectiveHealUnits =
+    isMultiDosePotion && openUnits > 0
+      ? openUnits
+      : (item.healHp ?? 0);
   let nextBattleHpHealedThisRound = pokemon.battleHpHealedThisRound;
 
   if (
@@ -906,6 +933,9 @@ export function applyItemToPokemon(
   let nextLethalDamage = pokemon.lethalDamage ?? 0;
   let nextLethalDamageStabilized = pokemon.lethalDamageStabilized;
   let nextCanGigamax = pokemon.canGigamax;
+  let nextTrainingFoodBonusDice = pokemon.trainingFoodBonusDice;
+  let nextGourmetMealsStreak = pokemon.gourmetMealsStreak;
+  let nextGourmetFedToday = pokemon.gourmetFedToday;
   let unitsSpentThisUse = 0;
   const effects: string[] = [];
 
@@ -1036,6 +1066,72 @@ export function applyItemToPokemon(
     }
   }
 
+  // Corebook v3.0 p. 127: Tiered Pokémon food items
+  if (item.id === 'cibo-pokemon') {
+    effects.push('sfamato (Cibo Essiccato, 0 Felicità istantanea)');
+  } else if (item.id === 'cibo-high-performance') {
+    const currentBonus = pokemon.trainingFoodBonusDice ?? 0;
+    if (currentBonus >= HIGH_PERFORMANCE_TRAINING_BONUS_DICE && !allowOverride) {
+      const msg = `${pokemon.nickname} ha già un bonus Cibo High-Performance (+${currentBonus} dadi) pronto per il prossimo Allenamento (Override Master disponibile).`;
+      return {
+        ok: false,
+        updatedTrainer: trainer,
+        updatedPokemon: pokemon,
+        warningCode: 'training_food_already_active',
+        warningIt: msg,
+        messageIt: msg,
+      };
+    }
+    if (currentBonus >= HIGH_PERFORMANCE_TRAINING_BONUS_DICE && allowOverride) {
+      warningCode = 'training_food_already_active';
+      warningIt = `Override Master: somministrato un altro ${item.nameIt} a ${pokemon.nickname}.`;
+    }
+    nextTrainingFoodBonusDice = Math.max(
+      currentBonus,
+      HIGH_PERFORMANCE_TRAINING_BONUS_DICE,
+    );
+    effects.push(
+      `+${HIGH_PERFORMANCE_TRAINING_BONUS_DICE} dadi al prossimo Allenamento (Cibo High-Performance)`,
+    );
+  } else if (item.id === 'cibo-gourmet') {
+    if (pokemon.gourmetFedToday && !allowOverride) {
+      const msg = `${pokemon.nickname} ha già mangiato Cibo Gourmet oggi: serve alimentazione regolare nei giorni successivi per aumentare la Felicità (Corebook 3.0 p. 127 — Override Master disponibile).`;
+      return {
+        ok: false,
+        updatedTrainer: trainer,
+        updatedPokemon: pokemon,
+        warningCode: 'gourmet_already_fed_today',
+        warningIt: msg,
+        messageIt: msg,
+      };
+    }
+    if (pokemon.gourmetFedToday && allowOverride) {
+      warningCode = 'gourmet_already_fed_today';
+      warningIt = `Override Master: somministrato un secondo ${item.nameIt} nello stesso giorno a ${pokemon.nickname}.`;
+    }
+    nextGourmetFedToday = true;
+    const incrementedStreak = (pokemon.gourmetMealsStreak ?? 0) + 1;
+    if (incrementedStreak >= GOURMET_MEALS_FOR_HAPPINESS) {
+      nextGourmetMealsStreak = undefined;
+      const before = nextHappiness;
+      nextHappiness = Math.min(5, Math.max(0, nextHappiness + 1));
+      if (nextHappiness !== before) {
+        effects.push(
+          `pasto Gourmet regolare (${GOURMET_MEALS_FOR_HAPPINESS}/${GOURMET_MEALS_FOR_HAPPINESS}) → Felicità ${before} → ${nextHappiness}`,
+        );
+      } else {
+        effects.push(
+          `pasto Gourmet regolare (${GOURMET_MEALS_FOR_HAPPINESS}/${GOURMET_MEALS_FOR_HAPPINESS}, Felicità già al massimo)`,
+        );
+      }
+    } else {
+      nextGourmetMealsStreak = incrementedStreak;
+      effects.push(
+        `pasto Gourmet gustato (${incrementedStreak}/${GOURMET_MEALS_FOR_HAPPINESS} pasti regolari per +1 Felicità)`,
+      );
+    }
+  }
+
   if (item.happinessDelta && item.happinessDelta !== 0) {
     const before = nextHappiness;
     nextHappiness = Math.min(5, Math.max(0, nextHappiness + item.happinessDelta));
@@ -1076,7 +1172,37 @@ export function applyItemToPokemon(
     effects.push('nessuna altra cura fino al giorno successivo');
   }
 
-  const updatedTrainer = consume ? adjustInventory(trainer, item.id, -1) : trainer;
+  let updatedTrainer = trainer;
+  if (consume) {
+    if (isMultiDosePotion) {
+      const spentUnits = Math.max(1, unitsSpentThisUse);
+      const openingNewBottle = openUnits <= 0;
+      const startingUnits = openingNewBottle ? bottleCapacity : openUnits;
+      const remainingUnitsAfterUse = Math.max(0, startingUnits - spentUnits);
+      const baseTrainer = openingNewBottle
+        ? adjustInventory(trainer, item.id, -1)
+        : trainer;
+      const nextOpenMap: Record<string, number> = {
+        ...(baseTrainer.openPotionUnits ?? {}),
+      };
+      if (remainingUnitsAfterUse > 0) {
+        nextOpenMap[item.id] = remainingUnitsAfterUse;
+        effects.push(
+          `rimangono ${remainingUnitsAfterUse}/${bottleCapacity} unità nella boccetta aperta`,
+        );
+      } else {
+        delete nextOpenMap[item.id];
+      }
+      updatedTrainer = { ...baseTrainer };
+      if (Object.keys(nextOpenMap).length > 0) {
+        updatedTrainer.openPotionUnits = nextOpenMap;
+      } else {
+        delete updatedTrainer.openPotionUnits;
+      }
+    } else {
+      updatedTrainer = adjustInventory(trainer, item.id, -1);
+    }
+  }
   const updatedPokemon: PokemonInstance = {
     ...pokemon,
     currentHp: nextHp,
@@ -1095,7 +1221,18 @@ export function applyItemToPokemon(
     ...(nextBattleHpHealedThisRound !== undefined
       ? { battleHpHealedThisRound: nextBattleHpHealedThisRound }
       : {}),
+    ...(nextTrainingFoodBonusDice !== undefined
+      ? { trainingFoodBonusDice: nextTrainingFoodBonusDice }
+      : {}),
+    ...(nextGourmetFedToday !== undefined
+      ? { gourmetFedToday: nextGourmetFedToday }
+      : {}),
   };
+  if (nextGourmetMealsStreak !== undefined) {
+    updatedPokemon.gourmetMealsStreak = nextGourmetMealsStreak;
+  } else {
+    delete updatedPokemon.gourmetMealsStreak;
+  }
 
   return {
     ok: true,

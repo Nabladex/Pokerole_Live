@@ -114,9 +114,16 @@ export function runTrainingSession(
     attribute === 'dexterity' && isParalyzed
       ? Math.max(0, rawAttr - 2)
       : rawAttr;
+  const foodBonusDice = Math.max(
+    0,
+    Math.floor(pokemon.trainingFoodBonusDice ?? 0),
+  );
   const dicePool = Math.max(
     0,
-    attrVal + (pokemon.skills?.[skill] ?? 0) + rankCfg.skillRollBonusDice,
+    attrVal +
+      (pokemon.skills?.[skill] ?? 0) +
+      rankCfg.skillRollBonusDice +
+      foodBonusDice,
   );
   const painPenalty =
     attribute === 'vitality'
@@ -319,6 +326,9 @@ export function runTrainingSession(
     loyalty: nextLoyalty,
     currentWill: nextPokemonWill,
   };
+  if (foodBonusDice > 0) {
+    delete updatedPokemon.trainingFoodBonusDice;
+  }
 
   return {
     dicePool,
@@ -344,6 +354,8 @@ export function runTrainingSession(
     cursedPenalty,
     disobedienceLevel,
     summaryText: `🏋️ Allenamento di ${pokemon.nickname} (${dicePool} d6 vs diff. ${safeDifficulty}${
+      foodBonusDice > 0 ? ` [+${foodBonusDice} dadi Cibo High-Performance]` : ''
+    }${
       retried ? ' [ritentativo]' : ''
     }${cursedPenalty > 0 ? ' [Maledizione -1 succ.]' : ''} → ${netSuccesses} succ.${
       trainerSuccesses !== undefined
@@ -429,6 +441,7 @@ export function runCampRest(
         lethalDamageStabilized: false,
       };
       delete nextPokemon.healLockedUntilNextDay;
+      delete nextPokemon.gourmetFedToday;
       return nextPokemon;
     });
     return {
@@ -516,6 +529,7 @@ export function runCampRest(
     };
     if (isFullDayRest) {
       delete nextPokemon.healLockedUntilNextDay;
+      delete nextPokemon.gourmetFedToday;
     }
     return nextPokemon;
   });
@@ -986,34 +1000,52 @@ export function applyTmItemToPokemon(
 // Blocco 3 (alpha-1.1.S): Centro Pokémon / Riposo di Gruppo & SceneClock
 // ---------------------------------------------------------------------------
 
+export interface PokemonCenterRestOptions {
+  allowMasterOverride?: boolean;
+  nextDay?: boolean;
+}
+
 /**
  * Full medical heal at a Pokémon Center: restores all HP, Will, Statuses,
  * Mega Charges (10/10), and completely clears Lethal Damage (0) without consuming food.
+ * Respects `healLockedUntilNextDay` (Corebook v3.0 p. 122) on the same day unless
+ * `allowMasterOverride` or `nextDay` is true, and deletes `healLockedUntilNextDay`
+ * when healing is permitted.
  */
 export function runPokemonCenterRest(
   trainerInput: Trainer,
   team: PokemonInstance[],
   speciesMap: Record<string, PokemonSpecies>,
   defenseMode: DefenseRuleMode,
+  options?: PokemonCenterRestOptions,
 ): CampRestResult {
   const trainer = normalizeTrainer(trainerInput);
   const trDerived = calculateTrainerDerivedStats(trainer, defenseMode);
+  const allowMasterOverride = Boolean(options?.allowMasterOverride);
+  const nextDay = Boolean(options?.nextDay);
+  const warningsIt: string[] = [];
 
   const updatedTrainer: Trainer = {
     ...trainer,
+    ...(trainerInput.openPotionUnits
+      ? { openPotionUnits: { ...trainerInput.openPotionUnits } }
+      : {}),
     currentHp: trDerived.maxHp,
     currentWill: trDerived.maxWill,
     statuses: [],
     megaCharges: MAX_MEGA_KEYSTONE_CHARGES,
   };
 
+  let lockedCount = 0;
   const updatedTeam = team.map((p) => {
     const sp = speciesMap[p.speciesId];
     if (!sp) return p;
     const d = calculateDerivedStats(p, sp, defenseMode);
+    const isHealLocked =
+      Boolean(p.healLockedUntilNextDay) && !allowMasterOverride && !nextDay;
     const healed: PokemonInstance = {
       ...p,
-      currentHp: d.maxHp,
+      currentHp: isHealLocked ? p.currentHp : d.maxHp,
       currentWill: d.maxWill,
       statuses: [],
       lethalDamage: 0,
@@ -1022,6 +1054,24 @@ export function runPokemonCenterRest(
         : {}),
     };
     delete healed.isCursed;
+    if (isHealLocked) {
+      lockedCount += 1;
+      warningsIt.push(
+        `⚠️ ${p.nickname} ha già usato Pozione Max o Ricarica Totale oggi: il Centro Pokémon non può ripristinarne i PS fino al giorno successivo (Corebook 3.0 p. 122 — Override Master disponibile).`,
+      );
+    } else {
+      if (p.healLockedUntilNextDay) {
+        delete healed.healLockedUntilNextDay;
+        if (allowMasterOverride && !nextDay) {
+          warningsIt.push(
+            `Override Master: ignorato il blocco cure giornaliero al Centro Pokémon per ${p.nickname} (PS ripristinati e blocco rimosso).`,
+          );
+        }
+      }
+      if (nextDay) {
+        delete healed.gourmetFedToday;
+      }
+    }
     return healed;
   });
 
@@ -1029,8 +1079,11 @@ export function runPokemonCenterRest(
     updatedTrainer,
     updatedTeam,
     foodConsumed: 0,
+    ...(warningsIt.length > 0 ? { warningsIt } : {}),
     summaryText:
-      '🏥 Centro Pokémon: PS, PV, Stati, Danni Letali (0) e Cariche Mega (10/10) completamente ripristinati!',
+      lockedCount > 0
+        ? `🏥 Centro Pokémon: PV, Stati, Danni Letali (0) e Cariche Mega (10/10) ripristinati (${lockedCount} Pokémon bloccati per i PS fino al giorno successivo).`
+        : '🏥 Centro Pokémon: PS, PV, Stati, Danni Letali (0) e Cariche Mega (10/10) completamente ripristinati!',
   };
 }
 
@@ -1045,11 +1098,17 @@ export function runPartyRest(
     hours?: number;
     days?: number;
     masterFullRecovery?: boolean;
+    allowMasterOverride?: boolean;
+    nextDay?: boolean;
   } = {},
 ): CampRestResult {
   const mode = options.mode ?? 'camp';
   if (mode === 'pokecenter') {
-    return runPokemonCenterRest(trainerInput, team, speciesMap, defenseMode);
+    return runPokemonCenterRest(trainerInput, team, speciesMap, defenseMode, {
+      allowMasterOverride:
+        options.allowMasterOverride ?? options.masterFullRecovery,
+      nextDay: options.nextDay,
+    });
   }
   return runCampRest(
     trainerInput,
@@ -1589,6 +1648,12 @@ export function executeManualNewDayTick(input: {
         delete next.healLockedUntilNextDay;
       }
 
+      if (next.gourmetFedToday) {
+        changed = true;
+        next = { ...next };
+        delete next.gourmetFedToday;
+      }
+
       if (next.activeVitamins && next.activeVitamins.length > 0) {
         changed = true;
         next = {
@@ -1928,42 +1993,74 @@ export function applyPokemonCenterHeal(input: {
   defenseMode?: DefenseRuleMode;
   includePcBox?: boolean;
   rechargeKeyStone?: boolean;
+  allowMasterOverride?: boolean;
+  nextDay?: boolean;
 }): {
   trainer: Trainer;
   team: PokemonInstance[];
   pcBox: PokemonInstance[];
   healedCount: number;
+  warningsIt?: string[];
   summaryIt: string;
 } {
   const defenseMode = input.defenseMode ?? 'videogame';
   const rechargeKeyStone = input.rechargeKeyStone ?? true;
   const includePcBox = input.includePcBox ?? false;
+  const allowMasterOverride = Boolean(input.allowMasterOverride);
+  const nextDay = Boolean(input.nextDay);
 
   const baseRest = runPokemonCenterRest(
     input.trainer,
     [...input.team],
     input.speciesMap,
     defenseMode,
+    { allowMasterOverride, nextDay },
   );
   const updatedTrainer: Trainer = rechargeKeyStone
     ? baseRest.updatedTrainer
     : { ...baseRest.updatedTrainer, megaCharges: input.trainer.megaCharges ?? 10 };
 
-  let healedCount = baseRest.updatedTeam.length;
+  const warningsIt = [...(baseRest.warningsIt ?? [])];
+  let healedCount = input.team.reduce((acc, p) => {
+    if (!input.speciesMap[p.speciesId]) return acc;
+    const isHealLocked =
+      Boolean(p.healLockedUntilNextDay) && !allowMasterOverride && !nextDay;
+    return isHealLocked ? acc : acc + 1;
+  }, 0);
+
   const pcBox = (input.pcBox ?? []).map((p) => {
     if (!includePcBox) return p;
     const sp = input.speciesMap[p.speciesId];
     if (!sp) return p;
     const d = calculateDerivedStats(p, sp, defenseMode);
-    healedCount += 1;
+    const isHealLocked =
+      Boolean(p.healLockedUntilNextDay) && !allowMasterOverride && !nextDay;
     const healed: PokemonInstance = {
       ...p,
-      currentHp: d.maxHp,
+      currentHp: isHealLocked ? p.currentHp : d.maxHp,
       currentWill: d.maxWill,
       statuses: [],
       lethalDamage: 0,
     };
     delete healed.isCursed;
+    if (isHealLocked) {
+      warningsIt.push(
+        `⚠️ ${p.nickname} (Box PC) ha già usato Pozione Max o Ricarica Totale oggi: il Centro Pokémon non può ripristinarne i PS fino al giorno successivo (Corebook 3.0 p. 122 — Override Master disponibile).`,
+      );
+    } else {
+      healedCount += 1;
+      if (p.healLockedUntilNextDay) {
+        delete healed.healLockedUntilNextDay;
+        if (allowMasterOverride && !nextDay) {
+          warningsIt.push(
+            `Override Master: ignorato il blocco cure giornaliero al Centro Pokémon per ${p.nickname} (Box PC; PS ripristinati e blocco rimosso).`,
+          );
+        }
+      }
+      if (nextDay) {
+        delete healed.gourmetFedToday;
+      }
+    }
     return healed;
   });
 
@@ -1972,6 +2069,7 @@ export function applyPokemonCenterHeal(input: {
     team: baseRest.updatedTeam,
     pcBox,
     healedCount,
+    ...(warningsIt.length > 0 ? { warningsIt } : {}),
     summaryIt: `Centro Pokémon: curati ${healedCount} Pokémon${
       rechargeKeyStone ? ' e ricaricata Pietrachiave (10/10)' : ''
     }.`,

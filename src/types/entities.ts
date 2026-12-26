@@ -116,6 +116,9 @@ export interface PokemonInstance {
   >;
   healLockedUntilNextDay?: boolean;
   battleHpHealedThisRound?: number;
+  trainingFoodBonusDice?: number;
+  gourmetMealsStreak?: number;
+  gourmetFedToday?: boolean;
   notes?: string;
 }
 
@@ -176,6 +179,7 @@ export interface Trainer {
   milestones?: TrainerMilestone[];
   badgeList?: TrainerBadge[];
   inventory?: Record<string, number>;
+  openPotionUnits?: Record<string, number>;
   megaCharges?: number;
   pcBox?: PokemonInstance[];
   pokedex?: PokedexTracker;

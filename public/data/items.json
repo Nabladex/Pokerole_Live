@@ -496,12 +496,29 @@
   },
   {
     "id": "cibo-pokemon",
-    "nameIt": "Cibo Pokémon (Razione)",
+    "nameIt": "Cibo Essiccato",
     "category": "care",
-    "price": 100,
-    "descriptionIt": "Un pasto completo per sfamare un Pokémon per un giorno.",
-    "effectIt": "Aumenta la Felicità di +1 (fuori lotta).",
-    "happinessDelta": 1,
+    "price": 10,
+    "descriptionIt": "Razione giornaliera di cibo essiccato per sfamare un Pokémon.",
+    "effectIt": "Sfama un Pokémon per un giorno durante il viaggio o il riposo (0 Felicità istantanea).",
+    "inBattleUsable": false
+  },
+  {
+    "id": "cibo-high-performance",
+    "nameIt": "Cibo High-Performance",
+    "category": "care",
+    "price": 200,
+    "descriptionIt": "Alimento proteico e bilanciato pensato per sostenere allenamenti intensi.",
+    "effectIt": "Sfama il Pokémon e concede +2 dadi alla prossima sessione di Allenamento (fuori lotta).",
+    "inBattleUsable": false
+  },
+  {
+    "id": "cibo-gourmet",
+    "nameIt": "Cibo Gourmet",
+    "category": "care",
+    "price": 1500,
+    "descriptionIt": "Pasto prelibato preparato con ingredienti di altissima qualità.",
+    "effectIt": "Sfama il Pokémon e accelera la crescita della Felicità se somministrato con regolarità (fuori lotta).",
     "inBattleUsable": false
   },
   {
