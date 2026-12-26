@@ -5,6 +5,19 @@ import movesJson from '../../public/data/moves.json';
 import pokedexJson from '../../public/data/pokedex.json';
 import typeChartJson from '../../public/data/typeChart.json';
 import type { AbilityData, ItemData, MoveData, PokemonSpecies } from '../types';
+import { SAFETY_GOGGLES_SLUGS } from '../engine/abilities';
+import { CHOICE_ITEM_IDS } from '../engine/heldItems';
+import {
+  BATTLE_HEAL_CAP_EXEMPT_IDS,
+  NEXT_DAY_HEAL_LOCK_IDS,
+} from '../engine/items';
+import {
+  BULLET_FALLBACK_IDS,
+  MOVE_FORMULA_CANONICAL_IDS,
+  PUNCH_FALLBACK_IDS,
+  SOUND_FALLBACK_IDS,
+  WIND_FALLBACK_IDS,
+} from '../engine/moveFormulas';
 
 interface HookStateCell {
   kind: 'state';
@@ -193,7 +206,7 @@ import {
 const canonicalPokedex = pokedexJson as PokemonSpecies[];
 const canonicalMoves = movesJson as MoveData[];
 const canonicalAbilities = abilitiesJson as AbilityData[];
-const canonicalItems = itemsJson as Array<ItemData & { descriptionIt?: string }>;
+const canonicalItems = itemsJson as ItemData[];
 
 interface Deferred<T> {
   promise: Promise<T>;
@@ -1462,5 +1475,36 @@ describe('useGameData split loading and lazy detail loaders', () => {
 
     expect(getSpeciesDetails(bulbasaur.id)).toBeUndefined();
     expect(areSpeciesDetailsLoaded([bulbasaur.id])).toBe(false);
+  });
+
+  it('resolves all canonical engine fallback slug sets against public/data JSON datasets', () => {
+    const moveIds = new Set(canonicalMoves.map((move) => move.id));
+    const itemIds = new Set(canonicalItems.map((item) => item.id));
+
+    for (const moveSet of [
+      SOUND_FALLBACK_IDS,
+      PUNCH_FALLBACK_IDS,
+      BULLET_FALLBACK_IDS,
+      WIND_FALLBACK_IDS,
+      MOVE_FORMULA_CANONICAL_IDS,
+    ]) {
+      const missing = [...moveSet].filter((id) => !moveIds.has(id));
+      expect(missing).toEqual([]);
+    }
+
+    for (const itemSet of [
+      CHOICE_ITEM_IDS,
+      BATTLE_HEAL_CAP_EXEMPT_IDS,
+      NEXT_DAY_HEAL_LOCK_IDS,
+      SAFETY_GOGGLES_SLUGS,
+    ]) {
+      const missing = [...itemSet].filter((id) => !itemIds.has(id));
+      expect(missing).toEqual([]);
+    }
+
+    for (const item of canonicalItems) {
+      expect(typeof item.descriptionIt).toBe('string');
+      expect((item.descriptionIt ?? '').length).toBeGreaterThan(0);
+    }
   });
 });

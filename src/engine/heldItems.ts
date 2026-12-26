@@ -839,9 +839,14 @@ export function tryTriggerMentalHerb(
 export const CHOICE_ITEM_IDS = new Set([
   'bendascelta',
   'lentiscelta',
-  'occhialiscelta',
   'stolascelta',
 ]);
+
+/**
+ * Legacy Choice item slugs preserved for backward compatibility with older
+ * saved rooms and unit tests. Canonical dataset IDs live in `CHOICE_ITEM_IDS`.
+ */
+export const CHOICE_ITEM_LEGACY_ALIASES = new Set(['occhialiscelta']);
 
 export interface HeldItemBattleMetadata {
   heldItemId: string | null;
@@ -941,7 +946,10 @@ export function getHeldItemBattleMetadata(
     smokeBallGuaranteedEscape: Boolean(effect?.smokeBall),
     weatherRock,
     weatherBonusRounds,
-    isChoiceItem: CHOICE_ITEM_IDS.has(heldItemId) || Boolean(effect?.choiceItemKind),
+    isChoiceItem:
+      CHOICE_ITEM_IDS.has(heldItemId) ||
+      CHOICE_ITEM_LEGACY_ALIASES.has(heldItemId) ||
+      Boolean(effect?.choiceItemKind),
     isAssaultVest: heldItemId === 'corpetto-assalto',
     expertBelt: Boolean(effect?.expertBelt),
     clearAmulet: Boolean(effect?.clearAmulet),
