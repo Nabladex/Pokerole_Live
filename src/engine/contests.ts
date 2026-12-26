@@ -145,6 +145,9 @@ export interface CreateContestStateInput {
   now?: number;
 }
 
+export const MIN_CONTEST_BONUS_DICE = -10;
+export const MAX_CONTEST_BONUS_DICE = 10;
+
 function clampFiniteInt(
   value: number | undefined,
   fallback: number,
@@ -232,10 +235,12 @@ export function rollContestIntroduction(
   const target = contest.participants[idx];
   const socialStat = clampFiniteInt(target.socialStats[contest.category], 1, 1, 5);
   const performSkill = clampFiniteInt(target.performSkill, 0, 0, 5);
-  const bonusDice =
-    typeof options.bonusDice === 'number' && Number.isFinite(options.bonusDice)
-      ? Math.floor(options.bonusDice)
-      : 0;
+  const bonusDice = clampFiniteInt(
+    options.bonusDice,
+    0,
+    MIN_CONTEST_BONUS_DICE,
+    MAX_CONTEST_BONUS_DICE,
+  );
   const dicePool = Math.max(1, socialStat + performSkill + bonusDice);
   const roll = rollDicePool(dicePool, rng);
   const introScore = roll.successes;
@@ -391,10 +396,12 @@ export function rollContestAppeal(
   const affinityBonus = categoryMatches ? 1 : 0;
   const repeatDiceMod = repeatPenalty ? -2 : 0;
   const jamDiceMod = wasJammed ? -1 : 0;
-  const extraDice =
-    typeof input.bonusDice === 'number' && Number.isFinite(input.bonusDice)
-      ? Math.floor(input.bonusDice)
-      : 0;
+  const extraDice = clampFiniteInt(
+    input.bonusDice,
+    0,
+    MIN_CONTEST_BONUS_DICE,
+    MAX_CONTEST_BONUS_DICE,
+  );
   const dicePool = Math.max(
     1,
     baseSocial + performSkill + affinityBonus + repeatDiceMod + jamDiceMod + extraDice,

@@ -1282,6 +1282,8 @@ export function createExtendedCheck(input: CreateExtendedCheckInput): ExtendedCh
   };
 }
 
+export const MAX_EXTENDED_CHECK_DICE = 30;
+
 export function addExtendedCheckContribution(
   check: ExtendedCheckState,
   contribution: Omit<ExtendedCheckContribution, 'id' | 'round' | 'timestamp'> & {
@@ -1295,11 +1297,11 @@ export function addExtendedCheckContribution(
     typeof contribution.timestamp === 'number' && Number.isFinite(contribution.timestamp)
       ? contribution.timestamp
       : Date.now();
-  const safeSuccesses = Number.isFinite(contribution.successes)
-    ? Math.max(0, Math.floor(contribution.successes))
-    : 0;
   const safeDiceRolled = Number.isFinite(contribution.diceRolled)
-    ? Math.max(0, Math.floor(contribution.diceRolled))
+    ? Math.min(MAX_EXTENDED_CHECK_DICE, Math.max(0, Math.floor(contribution.diceRolled)))
+    : 0;
+  const safeSuccesses = Number.isFinite(contribution.successes)
+    ? Math.min(safeDiceRolled, Math.max(0, Math.floor(contribution.successes)))
     : 0;
   const safeRound =
     typeof contribution.round === 'number' && Number.isFinite(contribution.round)

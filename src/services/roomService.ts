@@ -16,6 +16,8 @@ import {
 } from 'firebase/firestore';
 import {
   DEFAULT_SCENE_CLOCK,
+  MAX_CONTEST_BONUS_DICE,
+  MIN_CONTEST_BONUS_DICE,
   adjustCombatantActions,
   applyNonStackingStatChange,
   canUserRespondToPendingReaction,
@@ -155,6 +157,7 @@ import {
   applyVitaminInRoomDoc,
   applyWithdrawPokemonInRoomDoc,
   areEntryAbilityPromptsAllowedForPlayerInRoomDoc,
+  clampPercent,
   completeBattleWithRewardsInRoomDoc,
   completeMasterActionRequest,
   createDefaultRoomMapState,
@@ -182,6 +185,7 @@ import {
   formatMasterRequestClosedLog,
   formatMasterRequestCompletionLog,
   formatMasterRequestLog,
+  generateMapEntityId,
   generatePatchId,
   generateRoomCode,
   isValidRoomCode,
@@ -5277,16 +5281,55 @@ export async function validateAndApplyRoomIntent(
       }
 
       case 'map_ping': {
-        const ping =
-          payload.ping && typeof payload.ping === 'object'
-            ? (payload.ping as RoomMapState['ping'])
+        const rawPing =
+          payload.ping &&
+          typeof payload.ping === 'object' &&
+          !Array.isArray(payload.ping)
+            ? (payload.ping as Record<string, unknown>)
             : null;
-        if (!ping) {
+        if (!rawPing) {
           return reject('Payload ping mappa non valido.');
         }
+        const mapId =
+          typeof rawPing.mapId === 'string' ? rawPing.mapId.trim() : '';
+        const currentMapState = normalizeRoomMapState(roomDoc.mapState);
+        if (!mapId || !currentMapState.maps.some((m) => m.id === mapId)) {
+          return reject('Scena mappa non trovata per il ping.');
+        }
+        if (
+          typeof rawPing.x !== 'number' ||
+          !Number.isFinite(rawPing.x) ||
+          typeof rawPing.y !== 'number' ||
+          !Number.isFinite(rawPing.y)
+        ) {
+          return reject('Coordinate ping mappa non valide.');
+        }
+        const sanitizedPing: NonNullable<RoomMapState['ping']> = {
+          id:
+            typeof rawPing.id === 'string' && rawPing.id.trim()
+              ? rawPing.id.trim()
+              : generateMapEntityId('ping'),
+          mapId,
+          x: clampPercent(rawPing.x),
+          y: clampPercent(rawPing.y),
+          senderName: actor.trainerName?.trim() || 'Allenatore',
+          color:
+            typeof rawPing.color === 'string' && rawPing.color.trim()
+              ? rawPing.color.trim()
+              : '#D99B26',
+          createdAt:
+            typeof rawPing.createdAt === 'number' &&
+            Number.isFinite(rawPing.createdAt)
+              ? rawPing.createdAt
+              : Date.now(),
+        };
         await mutateRoomMapStateTransaction(
           roomCode,
-          (prev) => applyGuardedPlayerPingMutation(prev, { ...prev, ping }),
+          (prev) =>
+            applyGuardedPlayerPingMutation(prev, {
+              ...prev,
+              ping: sanitizedPing,
+            }),
           { publicOnly: true, onCommit: intentTxOptions.onCommit },
         );
         return finishApplied();
@@ -5329,13 +5372,35 @@ export async function validateAndApplyRoomIntent(
         if (
           !contribution ||
           typeof contribution !== 'object' ||
+          Array.isArray(contribution) ||
           contribution.playerId !== intent.playerId
         ) {
           return reject('Contributo prova estesa non appartenente al giocatore.');
         }
+        const verifiedPlayerName = actor.trainerName?.trim() || 'Allenatore';
+        const allowedActorNames = new Set<string>([verifiedPlayerName]);
+        for (const mon of actor.team ?? []) {
+          const nick = mon.nickname?.trim();
+          if (nick) {
+            allowedActorNames.add(nick);
+          }
+        }
+        const rawActorName =
+          typeof contribution.actorName === 'string'
+            ? contribution.actorName.trim()
+            : '';
+        const verifiedActorName = allowedActorNames.has(rawActorName)
+          ? rawActorName
+          : verifiedPlayerName;
+        const sanitizedContribution: ExtendedCheckContribution = {
+          ...contribution,
+          playerId: intent.playerId,
+          playerName: verifiedPlayerName,
+          actorName: verifiedActorName,
+        };
         await submitRoomExtendedCheckContributionTransaction(
           roomCode,
-          contribution,
+          sanitizedContribution,
           intentTxOptions,
         );
         return finishApplied();
@@ -5350,12 +5415,19 @@ export async function validateAndApplyRoomIntent(
         if (!participant || participant.ownerPlayerId !== intent.playerId) {
           return reject('Partecipante gara non posseduto dal giocatore.');
         }
+        const clampedBonusDice =
+          typeof payload.bonusDice === 'number' &&
+          Number.isFinite(payload.bonusDice)
+            ? Math.max(
+                MIN_CONTEST_BONUS_DICE,
+                Math.min(MAX_CONTEST_BONUS_DICE, Math.floor(payload.bonusDice)),
+              )
+            : undefined;
         const res = await rollRoomContestIntroTransaction(
           roomCode,
           participantId,
           {
-            bonusDice:
-              typeof payload.bonusDice === 'number' ? payload.bonusDice : undefined,
+            bonusDice: clampedBonusDice,
             advancePhaseWhenAllDone:
               typeof payload.advancePhaseWhenAllDone === 'boolean'
                 ? payload.advancePhaseWhenAllDone
@@ -5377,9 +5449,23 @@ export async function validateAndApplyRoomIntent(
         if (!input || !participant || participant.ownerPlayerId !== intent.playerId) {
           return reject('Partecipante esibizione non posseduto dal giocatore.');
         }
+        const clampedBonusDice =
+          typeof input.bonusDice === 'number' &&
+          Number.isFinite(input.bonusDice)
+            ? Math.max(
+                MIN_CONTEST_BONUS_DICE,
+                Math.min(MAX_CONTEST_BONUS_DICE, Math.floor(input.bonusDice)),
+              )
+            : undefined;
+        const sanitizedInput: ContestAppealInput = {
+          ...input,
+          ...(clampedBonusDice !== undefined
+            ? { bonusDice: clampedBonusDice }
+            : { bonusDice: undefined }),
+        };
         const res = await rollRoomContestAppealTransaction(
           roomCode,
-          input,
+          sanitizedInput,
           intentTxOptions,
         );
         if (!res.ok) {
