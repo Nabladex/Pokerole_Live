@@ -135,6 +135,7 @@ import {
   mutateRoomWildRosterTransaction,
   type RoomMapAction,
   patchRoomMasterBattleOptions as patchRoomMasterBattleOptionsService,
+  patchRoomMapTokenWithSheetTransaction,
   patchRoomPokemonTransaction,
   recordRoomBallFetchTransaction,
   releaseRoomPlayerSeatTransaction,
@@ -6161,6 +6162,59 @@ export function createLiveRoomRuntimeActions(
                 : formatFirestoreError(err),
           });
           return false;
+        }
+      },
+
+      patchRoomMapTokenWithSheet: async (
+        mapId,
+        tokenId,
+        tokenPatch,
+        sheetMutation,
+      ) => {
+        const state = get();
+        if (!state.roomCode) {
+          return {
+            ok: false,
+            reason: 'Non connesso a una Stanza Live.',
+          };
+        }
+        if (!requireMasterRole(state, set)) {
+          return {
+            ok: false,
+            reason: MASTER_ONLY_ERROR,
+          };
+        }
+        const flushRes = await flushPendingLocalSync(get, set);
+        if (!flushRes.ok) {
+          return {
+            ok: false,
+            reason: flushRes.errorMessage ?? LOCAL_SYNC_FLUSH_ERROR,
+          };
+        }
+        try {
+          const res = await patchRoomMapTokenWithSheetTransaction(
+            state.roomCode,
+            mapId,
+            tokenId,
+            tokenPatch,
+            sheetMutation,
+            { role: 'master', playerId: state.playerId },
+          );
+          if (res.ok) {
+            if (get().errorMessage) set({ errorMessage: null });
+            return { ok: true };
+          }
+          const reason =
+            res.reason ?? 'Impossibile aggiornare token e scheda collegata.';
+          set({ errorMessage: reason });
+          return { ok: false, reason };
+        } catch (err) {
+          const msg =
+            err instanceof MapAuthorizationError
+              ? err.message
+              : formatFirestoreError(err);
+          set({ errorMessage: msg });
+          return { ok: false, reason: msg };
         }
       },
 
