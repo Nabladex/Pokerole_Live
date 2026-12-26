@@ -18,8 +18,18 @@ import {
   type calculateDerivedStats,
 } from '../engine';
 import {
+  getLocalizedAbilityEffect,
+  getLocalizedAbilityName,
+  getLocalizedAttributeLabel,
+  getLocalizedItemName,
+  getLocalizedMoveCategoryLabel,
+  getLocalizedMoveEffect,
+  getLocalizedMoveName,
   getLocalizedNatureLabel,
+  getLocalizedSkillLabel,
+  getLocalizedSpeciesName,
   getLocalizedStatusLabel,
+  getLocalizedTypeLabel,
   useI18n,
 } from '../i18n';
 import {
@@ -51,40 +61,6 @@ import { StatDots, ValueDotTrack } from './icons/CorebookSymbols';
 import { STATUS_LIST } from './team/helpers';
 
 type Derived = ReturnType<typeof calculateDerivedStats>;
-
-const CATEGORY_LABEL: Record<string, string> = {
-  Physical: 'Fisica',
-  Special: 'Speciale',
-  Support: 'Supporto',
-};
-
-const ATTR_SHORT_LABEL: Record<string, string> = {
-  strength: 'Forza',
-  dexterity: 'Destrezza',
-  vitality: 'Vitalità',
-  special: 'Speciale',
-  insight: 'Percezione',
-  tough: 'Grinta',
-  cool: 'Classe',
-  beauty: 'Bellezza',
-  cute: 'Grazia',
-  clever: 'Acume',
-};
-
-const SKILL_SHORT_LABEL: Record<string, string> = {
-  brawl: 'Rissa',
-  channel: 'Incanalare',
-  clash: 'Contrasto',
-  evasion: 'Evasione',
-  alert: 'Allerta',
-  athletic: 'Atletica',
-  nature: 'Natura',
-  stealth: 'Furtività',
-  allure: 'Fascino',
-  etiquette: 'Etichetta',
-  intimidate: 'Intimidire',
-  perform: 'Esibire',
-};
 
 interface PlayerSummarySheetProps {
   data: GameData;
@@ -149,7 +125,7 @@ export function PlayerSummarySheet({
   onSetHappiness,
   onSetLoyalty,
 }: PlayerSummarySheetProps) {
-  const { lang } = useI18n();
+  const { t, lang } = useI18n();
   const [statusPopoverPokemonId, setStatusPopoverPokemonId] = useState<
     string | null
   >(null);
@@ -211,10 +187,20 @@ export function PlayerSummarySheet({
   const evasionPool = derived.evasionPool;
   const clashPool = derived.clashPhysicalPool;
   const initPool = derived.baseInitiative;
+  const speciesName = getLocalizedSpeciesName(species, lang);
+  const localizedAbilityName = ability
+    ? getLocalizedAbilityName(ability, lang)
+    : pokemon.abilityId;
+  const localizedAbilityEffect = ability
+    ? getLocalizedAbilityEffect(ability, lang)
+    : '';
+  const localizedHeldItemName = heldItem
+    ? getLocalizedItemName(heldItem, lang)
+    : '—';
 
   return (
     <section
-      aria-label={`Riepilogo di ${pokemon.nickname}`}
+      aria-label={t('summary.sectionAria', { name: pokemon.nickname })}
       className="grid grid-cols-1 gap-4 lg:grid-cols-[340px_1fr]"
     >
       {/* ================================================================= */}
@@ -231,7 +217,7 @@ export function PlayerSummarySheet({
               <span className="h-2.5 w-2.5 rounded-full border border-black/25 bg-[#4ADE80]" />
             </div>
             <span className="font-display text-[10px] font-extrabold uppercase tracking-[0.14em] text-[#F9EAC7]">
-              Scheda Pokémon
+              {t('summary.chassisTitle')}
             </span>
           </div>
 
@@ -240,7 +226,7 @@ export function PlayerSummarySheet({
             <div className="flex items-start justify-between gap-2">
               <div className="min-w-0">
                 <p className="text-[10px] font-bold uppercase tracking-wider text-[var(--pr-text-muted)]">
-                  Nome / Specie
+                  {t('summary.nameSpeciesLabel')}
                 </p>
                 <h2 className="font-display truncate text-lg font-extrabold leading-tight text-[var(--pr-text)]">
                   <span className="font-mono-num mr-1.5 text-sm text-[var(--pr-text-muted)]">
@@ -248,15 +234,15 @@ export function PlayerSummarySheet({
                   </span>
                   {pokemon.nickname}
                 </h2>
-                {pokemon.nickname !== species.name && (
+                {pokemon.nickname !== speciesName && (
                   <p className="text-[11px] font-medium text-[var(--pr-text-muted)]">
-                    {species.name}
+                    {speciesName}
                   </p>
                 )}
               </div>
               <div className="flex shrink-0 flex-wrap justify-end gap-1">
-                {species.types.map((t) => (
-                  <TypeBadge key={t} type={t} typeChart={data.typeChart} size="xs" />
+                {species.types.map((typeKey) => (
+                  <TypeBadge key={typeKey} type={typeKey} typeChart={data.typeChart} size="xs" />
                 ))}
               </div>
             </div>
@@ -272,15 +258,15 @@ export function PlayerSummarySheet({
               <div className="min-w-0 space-y-1.5 text-xs">
                 <div className="flex items-center justify-between gap-2 border-b border-[var(--pr-border)] pb-1">
                   <span className="text-[10px] font-bold uppercase text-[var(--pr-text-muted)]">
-                    Abilità
+                    {t('summary.abilityLabel')}
                   </span>
                   <span className="truncate font-bold text-[var(--pr-text)]">
-                    {ability?.nameIt ?? pokemon.abilityId}
+                    {localizedAbilityName}
                   </span>
                 </div>
                 <div className="flex items-center justify-between gap-2 border-b border-[var(--pr-border)] pb-1">
                   <span className="text-[10px] font-bold uppercase text-[var(--pr-text-muted)]">
-                    Natura
+                    {t('summary.natureLabel')}
                   </span>
                   <span className="truncate font-bold text-[var(--pr-text)]">
                     {pokemon.nature
@@ -294,7 +280,7 @@ export function PlayerSummarySheet({
                   </p>
                 ) : (
                   <p className="text-[11px] italic text-[var(--pr-text-subtle)]">
-                    Specie registrata nel Pokédex.
+                    {t('summary.defaultNotes')}
                   </p>
                 )}
               </div>
@@ -305,7 +291,7 @@ export function PlayerSummarySheet({
           <div className="grid grid-cols-[minmax(0,1fr)_minmax(0,1fr)_minmax(0,1.15fr)] gap-1.5 text-center">
             <div className="min-w-0 rounded-xl border border-[var(--pr-border-strong)] bg-[var(--pr-surface)] px-1 py-1.5 text-[var(--pr-text)] shadow-xs">
               <p className="text-[9px] font-extrabold uppercase tracking-wider text-[var(--pr-text-muted)]">
-                PS
+                {t('summary.hpShort')}
               </p>
               <div className="mt-0.5 flex items-center justify-center gap-1">
                 {onAdjustHp && (
@@ -313,7 +299,7 @@ export function PlayerSummarySheet({
                     type="button"
                     onClick={() => onAdjustHp(-1)}
                     disabled={clampedHp <= 0}
-                    aria-label="Riduci PS"
+                    aria-label={t('summary.decreaseHpAria')}
                     className="pr-btn-compact inline-flex h-6 w-6 shrink-0 items-center justify-center rounded-md border border-[var(--pr-border-strong)] bg-[var(--pr-surface-alt)] text-[var(--pr-text)] transition-colors hover:bg-[var(--pr-surface-hover)] disabled:cursor-not-allowed disabled:opacity-40"
                   >
                     <Minus className="h-3 w-3" aria-hidden="true" />
@@ -327,7 +313,7 @@ export function PlayerSummarySheet({
                     type="button"
                     onClick={() => onAdjustHp(1)}
                     disabled={clampedHp >= safeMaxHp}
-                    aria-label="Aumenta PS"
+                    aria-label={t('summary.increaseHpAria')}
                     className="pr-btn-compact inline-flex h-6 w-6 shrink-0 items-center justify-center rounded-md border border-[var(--pr-border-strong)] bg-[var(--pr-surface-alt)] text-[var(--pr-text)] transition-colors hover:bg-[var(--pr-surface-hover)] disabled:cursor-not-allowed disabled:opacity-40"
                   >
                     <Plus className="h-3 w-3" aria-hidden="true" />
@@ -337,7 +323,7 @@ export function PlayerSummarySheet({
             </div>
             <div className="min-w-0 rounded-xl border border-[var(--pr-border-strong)] bg-[var(--pr-surface)] px-1 py-1.5 text-[var(--pr-text)] shadow-xs">
               <p className="text-[9px] font-extrabold uppercase tracking-wider text-[var(--pr-text-muted)]">
-                PV
+                {t('summary.willShort')}
               </p>
               <div className="mt-0.5 flex items-center justify-center gap-1">
                 {onAdjustWill && (
@@ -345,7 +331,7 @@ export function PlayerSummarySheet({
                     type="button"
                     onClick={() => onAdjustWill(-1)}
                     disabled={clampedWill <= 0}
-                    aria-label="Riduci PV"
+                    aria-label={t('summary.decreaseWillAria')}
                     className="pr-btn-compact inline-flex h-6 w-6 shrink-0 items-center justify-center rounded-md border border-[var(--pr-border-strong)] bg-[var(--pr-surface-alt)] text-[var(--pr-text)] transition-colors hover:bg-[var(--pr-surface-hover)] disabled:cursor-not-allowed disabled:opacity-40"
                   >
                     <Minus className="h-3 w-3" aria-hidden="true" />
@@ -359,7 +345,7 @@ export function PlayerSummarySheet({
                     type="button"
                     onClick={() => onAdjustWill(1)}
                     disabled={clampedWill >= safeMaxWill}
-                    aria-label="Aumenta PV"
+                    aria-label={t('summary.increaseWillAria')}
                     className="pr-btn-compact inline-flex h-6 w-6 shrink-0 items-center justify-center rounded-md border border-[var(--pr-border-strong)] bg-[var(--pr-surface-alt)] text-[var(--pr-text)] transition-colors hover:bg-[var(--pr-surface-hover)] disabled:cursor-not-allowed disabled:opacity-40"
                   >
                     <Plus className="h-3 w-3" aria-hidden="true" />
@@ -369,7 +355,7 @@ export function PlayerSummarySheet({
             </div>
             <div className="flex min-w-0 flex-col items-center justify-center rounded-xl border border-[var(--pr-border-strong)] bg-[var(--pr-surface)] px-1 py-1.5 text-[var(--pr-text)] shadow-xs">
               <p className="mb-0.5 text-[9px] font-extrabold uppercase tracking-wider text-[var(--pr-text-muted)]">
-                Rango
+                {t('summary.rankLabel')}
               </p>
               <RankBadge rank={pokemon.rank} size="sm" />
             </div>
@@ -379,7 +365,9 @@ export function PlayerSummarySheet({
           <div className="rounded-lg bg-[var(--pr-surface)] px-2.5 py-2 text-[11px] text-[var(--pr-text)]">
             <div className="flex items-center justify-between gap-2">
               <span className="text-[9px] font-bold uppercase text-[var(--pr-text-muted)]">
-                Stato{statuses.length > 1 ? ` (${statuses.length})` : ''}
+                {statuses.length > 1
+                  ? t('summary.statusCount', { count: statuses.length })
+                  : t('summary.statusLabel')}
               </span>
               {onApplyStatus && (
                 <button
@@ -394,7 +382,7 @@ export function PlayerSummarySheet({
                   className="pr-btn-compact inline-flex min-h-6 items-center gap-1 rounded-md border border-[var(--pr-border-strong)] bg-[var(--pr-surface-alt)] px-2 py-0.5 text-[10px] font-bold text-[var(--pr-text)] transition-colors hover:bg-[var(--pr-surface-hover)]"
                 >
                   <Plus className="h-3 w-3" aria-hidden="true" />
-                  <span>Stato</span>
+                  <span>{t('summary.addStatusButton')}</span>
                 </button>
               )}
             </div>
@@ -403,7 +391,7 @@ export function PlayerSummarySheet({
               {statuses.length === 0 ? (
                 <span className="inline-flex items-center gap-1 rounded bg-[#1E6B40] px-1.5 py-0.5 text-[10px] font-bold text-white">
                   <Check className="h-2.5 w-2.5" aria-hidden="true" />
-                  In Salute
+                  {t('summary.healthy')}
                 </span>
               ) : (
                 statuses.map((st, idx) => {
@@ -419,7 +407,9 @@ export function PlayerSummarySheet({
                         <button
                           type="button"
                           onClick={() => onRemoveStatus(st.id)}
-                          aria-label={`Rimuovi ${statusLabel}`}
+                          aria-label={t('summary.removeStatusAria', {
+                            status: statusLabel,
+                          })}
                           className="pr-btn-compact inline-flex min-h-6 min-w-6 items-center justify-center rounded bg-black/10 text-[#1C1C1B] transition-colors hover:bg-black/20"
                         >
                           <X className="h-3 w-3" aria-hidden="true" />
@@ -438,12 +428,12 @@ export function PlayerSummarySheet({
               >
                 <div className="flex items-center justify-between gap-2">
                   <span className="text-[9px] font-bold uppercase tracking-wider text-[var(--pr-text-muted)]">
-                    Aggiungi stato alterato
+                    {t('summary.addStatusTitle')}
                   </span>
                   <button
                     type="button"
                     onClick={() => setStatusPopoverPokemonId(null)}
-                    aria-label="Chiudi menu stati"
+                    aria-label={t('summary.closeStatusMenuAria')}
                     className="pr-btn-compact inline-flex min-h-6 min-w-6 items-center justify-center rounded text-[var(--pr-text-muted)] hover:bg-[var(--pr-surface-hover)] hover:text-[var(--pr-text)]"
                   >
                     <X className="h-3 w-3" aria-hidden="true" />
@@ -483,7 +473,7 @@ export function PlayerSummarySheet({
                     <button
                       type="button"
                       onClick={onDismissStatusFeedback}
-                      aria-label="Chiudi avviso stato"
+                      aria-label={t('summary.closeStatusFeedbackAria')}
                       className="pr-btn-compact inline-flex min-h-6 min-w-6 shrink-0 items-center justify-center rounded text-[var(--pr-text-muted)] hover:text-[var(--pr-text)]"
                     >
                       <X className="h-3 w-3" aria-hidden="true" />
@@ -504,7 +494,7 @@ export function PlayerSummarySheet({
                     className="pr-btn-compact inline-flex min-h-7 w-fit items-center gap-1 rounded-md border border-[#B82525]/50 bg-[#B82525]/12 px-2 py-1 text-[10px] font-bold text-[var(--pr-accent-crimson-text)] transition-colors hover:bg-[#B82525]/20"
                   >
                     <ShieldAlert className="h-3 w-3 shrink-0" aria-hidden="true" />
-                    <span>Forza (Override Master)</span>
+                    <span>{t('summary.forceMasterOverride')}</span>
                   </button>
                 )}
               </output>
@@ -515,21 +505,21 @@ export function PlayerSummarySheet({
           <div className="grid grid-cols-2 gap-1.5 text-[11px]">
             <div className="col-span-2 flex items-center justify-between gap-2 rounded-lg bg-[var(--pr-surface)] px-2.5 py-1.5 text-[var(--pr-text)]">
               <span className="text-[9px] font-bold uppercase text-[var(--pr-text-muted)]">
-                Strumento
+                {t('summary.heldItemLabel')}
               </span>
               <span className="truncate font-bold">
-                {heldItem?.nameIt ?? '—'}
+                {localizedHeldItemName}
               </span>
             </div>
             <div className="flex items-center justify-between gap-1 rounded-lg bg-[var(--pr-surface)] px-2.5 py-1.5 text-[var(--pr-text)]">
               <span className="text-[9px] font-bold uppercase text-[var(--pr-text-muted)]">
-                Iniziativa
+                {t('summary.initiativeLabel')}
               </span>
               <span className="font-mono-num font-extrabold">{initPool}</span>
             </div>
             <div className="flex items-center justify-between gap-1 rounded-lg bg-[var(--pr-surface)] px-2.5 py-1.5 text-[var(--pr-text)]">
               <span className="text-[9px] font-bold uppercase text-[var(--pr-text-muted)]">
-                Dif / Sp
+                {t('summary.defSpDefLabel')}
               </span>
               <span className="font-mono-num font-extrabold">
                 {derived.effectiveDefense} / {derived.effectiveSpDefense}
@@ -537,13 +527,13 @@ export function PlayerSummarySheet({
             </div>
             <div className="flex items-center justify-between gap-1 rounded-lg bg-[var(--pr-surface)] px-2.5 py-1.5 text-[var(--pr-text)]">
               <span className="text-[9px] font-bold uppercase text-[var(--pr-text-muted)]">
-                Schivata
+                {t('summary.evasionLabel')}
               </span>
               <span className="font-mono-num font-extrabold">{evasionPool} d6</span>
             </div>
             <div className="flex items-center justify-between gap-1 rounded-lg bg-[var(--pr-surface)] px-2.5 py-1.5 text-[var(--pr-text)]">
               <span className="text-[9px] font-bold uppercase text-[var(--pr-text-muted)]">
-                Contrasto
+                {t('summary.clashLabel')}
               </span>
               <span className="font-mono-num font-extrabold">{clashPool} d6</span>
             </div>
@@ -559,7 +549,9 @@ export function PlayerSummarySheet({
               className="inline-flex min-h-9 flex-1 items-center justify-center gap-1.5 rounded-lg bg-[#232323] px-3 py-1.5 text-xs font-bold text-white transition-colors hover:bg-[#3C3C3B] disabled:cursor-not-allowed disabled:opacity-50"
             >
               <Swords className="h-3.5 w-3.5" aria-hidden="true" />
-              <span>{isInArena ? 'Vai in Arena' : 'Invia in Arena'}</span>
+              <span>
+                {isInArena ? t('summary.goToArena') : t('summary.sendToArena')}
+              </span>
             </button>
             <button
               type="button"
@@ -567,7 +559,7 @@ export function PlayerSummarySheet({
               className="inline-flex min-h-9 items-center justify-center gap-1 rounded-lg border border-white/30 bg-white/95 px-2.5 py-1.5 text-xs font-bold text-[#232323] transition-colors hover:bg-white"
             >
               <Pencil className="h-3.5 w-3.5" aria-hidden="true" />
-              <span>Modifica</span>
+              <span>{t('summary.edit')}</span>
             </button>
             {evolutionReadiness?.isReady && onOpenEvolution && (
               <button
@@ -576,7 +568,7 @@ export function PlayerSummarySheet({
                 className="inline-flex min-h-9 items-center justify-center gap-1 rounded-lg bg-[#D99B26] px-2.5 py-1.5 text-xs font-extrabold text-[#1C1C1B] hover:bg-[#E8B13E]"
               >
                 <Sparkles className="h-3.5 w-3.5" aria-hidden="true" />
-                <span>Evolvi</span>
+                <span>{t('summary.evolve')}</span>
               </button>
             )}
             {onDepositToBox && (
@@ -584,12 +576,12 @@ export function PlayerSummarySheet({
                 type="button"
                 disabled={!canDepositToBox}
                 onClick={onDepositToBox}
-                title="Deposita nel Box PC"
-                aria-label="Deposita nel Box PC"
+                title={t('summary.depositTitle')}
+                aria-label={t('summary.depositTitle')}
                 className="inline-flex min-h-9 items-center justify-center gap-1 rounded-lg border border-white/30 bg-black/20 px-2.5 py-1.5 text-xs font-bold text-white transition-colors hover:bg-black/35 disabled:cursor-not-allowed disabled:opacity-45"
               >
                 <Archive className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
-                <span>Deposita</span>
+                <span>{t('summary.deposit')}</span>
               </button>
             )}
           </div>
@@ -604,20 +596,22 @@ export function PlayerSummarySheet({
                   aria-hidden="true"
                   className="h-2 w-2 rounded-full bg-[#B82525]"
                 />
-                {ability.nameIt}
+                {localizedAbilityName}
               </span>
               <span className="text-[10px] font-semibold text-[#D3D3CE]">
-                Abilità Attiva
+                {t('summary.activeAbilityTag')}
               </span>
             </div>
             <div className="space-y-1.5 p-3 text-xs">
-              {ability.descriptionIt && (
-                <p className="italic text-[var(--pr-text-muted)]">
-                  {ability.descriptionIt}
-                </p>
-              )}
+              {lang === 'it' &&
+                ability.descriptionIt &&
+                ability.descriptionIt !== localizedAbilityEffect && (
+                  <p className="italic text-[var(--pr-text-muted)]">
+                    {ability.descriptionIt}
+                  </p>
+                )}
               <p className="font-semibold leading-snug text-[var(--pr-text)]">
-                {ability.effectIt}
+                {localizedAbilityEffect}
               </p>
             </div>
           </div>
@@ -633,10 +627,10 @@ export function PlayerSummarySheet({
           {/* Left: 5 Solid Teal Attribute Bars */}
           <div className="space-y-2">
             <p className="font-display text-[11px] font-extrabold uppercase tracking-[0.12em] text-[#F9EAC7]">
-              Finestra di Attributi
+              {t('summary.attributesWindow')}
             </p>
             <div className="space-y-1.5">
-              {physicalAttrs.map(({ key, label }) => {
+              {physicalAttrs.map(({ key }) => {
                 const value = pokemon.attributes?.[key] ?? 1;
                 const min = getEffectiveAttributeMin(pokemon, species, key);
                 const max = getEffectiveAttributeMax(
@@ -645,18 +639,23 @@ export function PlayerSummarySheet({
                   key,
                   pokemon,
                 );
+                const resolvedMax = Math.max(max, min);
                 return (
                   <div
                     key={key}
                     className="pr-attr-bar flex items-center justify-between gap-2 px-3 py-2 shadow-2xs"
                   >
                     <span className="font-display text-xs font-extrabold uppercase tracking-wider text-white">
-                      {label}
+                      {getLocalizedAttributeLabel(key, lang)}
                     </span>
                     <ValueDotTrack
                       value={value}
-                      max={Math.max(max, min)}
-                      totalSlots={Math.max(max, min, value, 5)}
+                      max={resolvedMax}
+                      totalSlots={Math.max(resolvedMax, value, 5)}
+                      ariaLabel={t('summary.dotValueAria', {
+                        value,
+                        max: resolvedMax,
+                      })}
                       tone="dark"
                     />
                   </div>
@@ -668,10 +667,10 @@ export function PlayerSummarySheet({
           {/* Right: Deep Crimson Skills Panel */}
           <div className="pr-skill-panel space-y-1.5 p-3">
             <p className="font-display border-b border-white/20 pb-1 text-[11px] font-extrabold uppercase tracking-[0.1em] text-[#F9EAC7]">
-              Abilità (Limite {skillLimit})
+              {t('summary.skillsHeading', { limit: skillLimit })}
             </p>
             <div className="grid grid-cols-1 gap-1 pt-0.5 text-[11px]">
-              {allSkills.map(({ key, label }) => {
+              {allSkills.map(({ key }) => {
                 const val = skills[key] ?? 0;
                 return (
                   <div
@@ -679,12 +678,16 @@ export function PlayerSummarySheet({
                     className="flex items-center justify-between gap-2"
                   >
                     <span className="truncate font-semibold text-white/95">
-                      {label}
+                      {getLocalizedSkillLabel(key, lang)}
                     </span>
                     <ValueDotTrack
                       value={val}
                       max={skillLimit}
                       totalSlots={Math.max(skillLimit, 5, val)}
+                      ariaLabel={t('summary.dotValueAria', {
+                        value: val,
+                        max: skillLimit,
+                      })}
                       tone="dark"
                     />
                   </div>
@@ -698,7 +701,7 @@ export function PlayerSummarySheet({
         <div className="pr-paper-surface rounded-2xl border border-[var(--pr-border-strong)] bg-[var(--pr-surface)] p-3.5 shadow-xs">
           <div className="mb-3 flex flex-wrap items-center justify-between gap-2 border-b border-[var(--pr-border)] pb-2">
             <h3 className="font-display text-sm font-extrabold uppercase tracking-wide text-[var(--pr-text)]">
-              Mosse Conosciute ({knownMoveIds.length})
+              {t('summary.knownMovesHeading', { count: knownMoveIds.length })}
             </h3>
             <button
               type="button"
@@ -706,13 +709,13 @@ export function PlayerSummarySheet({
               className="pr-target-min inline-flex items-center gap-1 rounded-md border border-[var(--pr-border)] bg-[var(--pr-surface-alt)] px-2 py-0.5 text-[11px] font-semibold text-[var(--pr-text-muted)] hover:text-[var(--pr-text)]"
             >
               <ArrowUpCircle className="h-3 w-3" aria-hidden="true" />
-              Gestisci
+              {t('summary.manage')}
             </button>
           </div>
 
           {knownMoveIds.length === 0 ? (
             <p className="rounded-xl border border-dashed border-[var(--pr-border-strong)] bg-[var(--pr-surface-alt)] p-4 text-center text-xs text-[var(--pr-text-muted)]">
-              Nessuna mossa assegnata. Clicca &quot;Modifica&quot; per aggiungerne.
+              {t('summary.noMovesHint')}
             </p>
           ) : (
             <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2">
@@ -721,15 +724,22 @@ export function PlayerSummarySheet({
                 if (!mv) return null;
                 const moveColor = COREBOOK_TYPE_COLORS[mv.type] ?? '#7D8591';
                 const accText = [
-                  ...mv.accuracyAttributes.map((a) => ATTR_SHORT_LABEL[a] ?? a),
-                  ...mv.accuracySkills.map((s) => SKILL_SHORT_LABEL[s] ?? s),
+                  ...mv.accuracyAttributes.map((a) =>
+                    getLocalizedAttributeLabel(a, lang),
+                  ),
+                  ...mv.accuracySkills.map((s) =>
+                    getLocalizedSkillLabel(
+                      (s as string) === 'allure' ? 'charm' : s,
+                      lang,
+                    ),
+                  ),
                 ].join(' + ');
                 const dmgText =
                   mv.category === 'Support'
                     ? '—'
                     : [
-                        ...(mv.damageAttributes ?? []).map(
-                          (a) => ATTR_SHORT_LABEL[a] ?? a,
+                        ...(mv.damageAttributes ?? []).map((a) =>
+                          getLocalizedAttributeLabel(a, lang),
                         ),
                         mv.power > 0 ? `+ ${mv.power}` : '',
                       ]
@@ -745,6 +755,7 @@ export function PlayerSummarySheet({
                 const hasChance = Boolean(
                   mv.chanceEffects?.some((ce) => (ce.dice ?? 0) > 0),
                 );
+                const localizedMoveEffect = getLocalizedMoveEffect(mv, lang);
 
                 return (
                   <div
@@ -758,17 +769,19 @@ export function PlayerSummarySheet({
                     {/* Move Card Charcoal Header */}
                     <div className="flex items-center justify-between gap-2 bg-[#3C3C3B] px-2.5 py-1.5 text-white">
                       <span className="font-display truncate text-xs font-extrabold">
-                        {mv.nameIt}
+                        {getLocalizedMoveName(mv, lang)}
                       </span>
                       <div className="flex shrink-0 items-center gap-1.5">
                         <span className="font-mono-num text-[10px] font-extrabold text-[#F1F1F3]">
-                          {mv.category === 'Support' ? 'POT −' : `POT ${mv.power}`}
+                          {mv.category === 'Support'
+                            ? t('summary.powerNone')
+                            : t('summary.powerValue', { power: mv.power })}
                         </span>
                         <MoveCategoryIcon
                           category={mv.category}
                           size={14}
                           className="rounded-[2px] border border-white/25"
-                          title={CATEGORY_LABEL[mv.category] ?? mv.category}
+                          title={getLocalizedMoveCategoryLabel(mv.category, lang)}
                         />
                       </div>
                     </div>
@@ -778,19 +791,19 @@ export function PlayerSummarySheet({
                       <div className="min-w-0 flex-1 space-y-0.5 text-[var(--pr-text)]">
                         <p className="leading-snug">
                           <span className="font-extrabold uppercase text-[10px] text-[var(--pr-text-muted)]">
-                            Precisione:{' '}
+                            {t('summary.accuracyLabel')}{' '}
                           </span>
                           <span className="font-semibold">{accText || '—'}</span>
                         </p>
                         <p className="leading-snug">
                           <span className="font-extrabold uppercase text-[10px] text-[var(--pr-text-muted)]">
-                            Danno:{' '}
+                            {t('summary.damageLabel')}{' '}
                           </span>
                           <span className="font-semibold">{dmgText}</span>
                         </p>
-                        {mv.effectIt && (
+                        {localizedMoveEffect && (
                           <p className="line-clamp-2 pt-0.5 text-[10px] leading-snug text-[var(--pr-text-muted)]">
-                            {mv.effectIt}
+                            {localizedMoveEffect}
                           </p>
                         )}
                       </div>
@@ -822,10 +835,10 @@ export function PlayerSummarySheet({
                     <div className="flex items-center justify-between gap-2 border-t border-black/10 px-2.5 py-1 text-[10px]">
                       <span className="font-semibold text-[var(--pr-text-muted)]">
                         {mv.isRanged || mv.category === 'Special'
-                          ? 'A Distanza'
+                          ? t('summary.rangeRanged')
                           : mv.category === 'Support'
-                            ? 'Supporto'
-                            : 'Contatto'}
+                            ? t('summary.rangeSupport')
+                            : t('summary.rangeContact')}
                       </span>
                       <TypeBadge type={mv.type} typeChart={data.typeChart} size="xs" />
                     </div>
@@ -840,9 +853,9 @@ export function PlayerSummarySheet({
         <div className="pr-paper-surface grid grid-cols-1 gap-3 rounded-2xl border border-[var(--pr-border-strong)] bg-[var(--pr-surface)] p-3.5 shadow-xs md:grid-cols-2">
           <div className="space-y-1.5">
             <p className="font-display text-[11px] font-extrabold uppercase tracking-[0.1em] text-[var(--pr-text-muted)]">
-              Attributi Sociali
+              {t('summary.socialAttributesHeading')}
             </p>
-            {socialAttrs.map(({ key, label }) => {
+            {socialAttrs.map(({ key }) => {
               const val = socialAttributes[key] ?? 1;
               return (
                 <div
@@ -850,12 +863,16 @@ export function PlayerSummarySheet({
                   className="pr-social-bar flex items-center justify-between gap-2 px-3 py-1.5 shadow-2xs"
                 >
                   <span className="font-display text-[11px] font-extrabold uppercase tracking-wider text-white">
-                    {label}
+                    {getLocalizedAttributeLabel(key, lang)}
                   </span>
                   <ValueDotTrack
                     value={val}
                     max={5}
                     totalSlots={Math.max(5, val)}
+                    ariaLabel={t('summary.dotValueAria', {
+                      value: val,
+                      max: 5,
+                    })}
                     tone="dark"
                   />
                 </div>
@@ -866,7 +883,7 @@ export function PlayerSummarySheet({
           <div className="grid grid-cols-2 gap-2 content-start">
             <div className="rounded-xl border border-[var(--pr-border)] bg-[var(--pr-surface-alt)] px-3 py-2">
               <p className="text-[9px] font-bold uppercase text-[var(--pr-text-muted)]">
-                Natura
+                {t('summary.natureLabel')}
               </p>
               <p className="font-display text-xs font-extrabold text-[var(--pr-text)]">
                 {pokemon.nature
@@ -876,7 +893,7 @@ export function PlayerSummarySheet({
             </div>
             <div className="rounded-xl border border-[var(--pr-border)] bg-[var(--pr-surface-alt)] px-3 py-2">
               <p className="text-[9px] font-bold uppercase text-[var(--pr-text-muted)]">
-                Punti Allenam.
+                {t('summary.trainingPointsLabel')}
               </p>
               <p className="font-mono-num text-xs font-extrabold text-[var(--pr-text)]">
                 {pokemon.trainingPoints ?? 0}
@@ -885,7 +902,7 @@ export function PlayerSummarySheet({
             <div className="rounded-xl border border-[var(--pr-border)] bg-[var(--pr-surface-alt)] px-3 py-2">
               <div className="flex items-center justify-between gap-1">
                 <p className="text-[9px] font-bold uppercase text-[var(--pr-text-muted)]">
-                  Felicità
+                  {t('summary.happinessLabel')}
                 </p>
                 <span className="font-mono-num text-[11px] font-extrabold text-[var(--pr-text)]">
                   {happiness} / 5
@@ -903,14 +920,14 @@ export function PlayerSummarySheet({
                           onSetHappiness(Math.min(5, Math.max(0, nextVal)))
                       : undefined
                   }
-                  ariaLabel="Felicità"
+                  ariaLabel={t('summary.happinessLabel')}
                 />
               </div>
             </div>
             <div className="rounded-xl border border-[var(--pr-border)] bg-[var(--pr-surface-alt)] px-3 py-2">
               <div className="flex items-center justify-between gap-1">
                 <p className="text-[9px] font-bold uppercase text-[var(--pr-text-muted)]">
-                  Lealtà
+                  {t('summary.loyaltyLabel')}
                 </p>
                 <span className="font-mono-num text-[11px] font-extrabold text-[var(--pr-text)]">
                   {loyalty} / 5
@@ -928,14 +945,18 @@ export function PlayerSummarySheet({
                           onSetLoyalty(Math.min(5, Math.max(0, nextVal)))
                       : undefined
                   }
-                  ariaLabel="Lealtà"
+                  ariaLabel={t('summary.loyaltyLabel')}
                 />
               </div>
             </div>
             {weaknesses.length > 0 && (
               <div className="col-span-2 rounded-xl border border-[var(--pr-border)] bg-[var(--pr-surface-alt)] px-3 py-2">
                 <p className="mb-1.5 text-[9px] font-bold uppercase text-[var(--pr-text-muted)]">
-                  Debolezze ({species.types.map((t) => data.typeChart[t]?.nameIt ?? t).join(' / ')})
+                  {t('summary.weaknessesHeading', {
+                    types: species.types
+                      .map((typeKey) => getLocalizedTypeLabel(typeKey, lang))
+                      .join(' / '),
+                  })}
                 </p>
                 <div className="flex flex-wrap gap-1">
                   {weaknesses.map((wType) => (
