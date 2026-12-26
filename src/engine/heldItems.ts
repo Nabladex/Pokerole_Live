@@ -8,6 +8,7 @@ import type {
   PokemonInstance,
   PokemonSpecies,
   StatModifiers,
+  StatusAilmentId,
   WeatherId,
 } from '../types';
 
@@ -109,6 +110,12 @@ export const HELD_ITEM_EFFECTS: Record<string, HeldItemEffect> = {
   baccarancia: { autoBerryTrigger: 'hp_below_50' },
   baccacedro: { autoBerryTrigger: 'hp_below_50' },
   baccaprugna: { autoBerryTrigger: 'status_ailment' },
+  baccaliegia: { autoBerryTrigger: 'status_ailment' },
+  baccastagna: { autoBerryTrigger: 'status_ailment' },
+  baccapesca: { autoBerryTrigger: 'status_ailment' },
+  baccafrago: { autoBerryTrigger: 'status_ailment' },
+  baccaperina: { autoBerryTrigger: 'status_ailment' },
+  baccaki: { autoBerryTrigger: 'status_ailment' },
 };
 
 export function isHeldItemActive(
@@ -151,8 +158,21 @@ interface BerryFallbackSpec {
   trigger: BerryAutoTriggerCondition;
   healHp?: number;
   curesLethal?: number;
-  curesAllStatuses?: boolean;
+  curesStatuses?: StatusAilmentId[] | 'all';
 }
+
+const BERRY_STATUS_LABELS_IT: Partial<Record<StatusAilmentId, string>> = {
+  paralysis: 'Paralisi',
+  sleep: 'Sonno',
+  poison: 'Avvelenamento',
+  badlyPoisoned: 'Intossicazione',
+  burn1: 'Bruciatura (1°)',
+  burn2: 'Bruciatura (2°)',
+  burn3: 'Bruciatura (3°)',
+  frozen: 'Congelamento',
+  confusion: 'Confusione',
+  infatuation: 'Infatuazione',
+};
 
 const BERRY_FALLBACK_SPECS: Record<string, BerryFallbackSpec> = {
   baccarancia: {
@@ -169,7 +189,37 @@ const BERRY_FALLBACK_SPECS: Record<string, BerryFallbackSpec> = {
   baccaprugna: {
     nameIt: 'Baccaprugna',
     trigger: 'status_ailment',
-    curesAllStatuses: true,
+    curesStatuses: 'all',
+  },
+  baccaliegia: {
+    nameIt: 'Baccaliegia',
+    trigger: 'status_ailment',
+    curesStatuses: ['paralysis'],
+  },
+  baccastagna: {
+    nameIt: 'Baccastagna',
+    trigger: 'status_ailment',
+    curesStatuses: ['sleep'],
+  },
+  baccapesca: {
+    nameIt: 'Baccapesca',
+    trigger: 'status_ailment',
+    curesStatuses: ['poison', 'badlyPoisoned'],
+  },
+  baccafrago: {
+    nameIt: 'Baccafrago',
+    trigger: 'status_ailment',
+    curesStatuses: ['burn1', 'burn2'],
+  },
+  baccaperina: {
+    nameIt: 'Baccaperina',
+    trigger: 'status_ailment',
+    curesStatuses: ['frozen'],
+  },
+  baccaki: {
+    nameIt: 'Baccaki',
+    trigger: 'status_ailment',
+    curesStatuses: ['confusion'],
   },
 };
 
@@ -267,9 +317,46 @@ export function tryTriggerHeldBerry(
       };
     }
 
+    const curesSpec: StatusAilmentId[] | 'all' =
+      item?.curesStatuses ?? fallback?.curesStatuses ?? 'all';
+
+    if (curesSpec === 'all') {
+      const updatedPokemon: PokemonInstance = {
+        ...pokemon,
+        statuses: [],
+        itemConsumedInBattle: true,
+      };
+      delete updatedPokemon.heldItem;
+
+      return {
+        triggered: true,
+        consumedItemId: heldId,
+        updatedPokemon,
+        logText: `${pokemon.nickname} consuma automaticamente ${itemName} e cura ogni Alterazione di Stato!`,
+      };
+    }
+
+    const curedLabels: string[] = [];
+    const remainingStatuses = currentStatuses.filter((st) => {
+      if (curesSpec.includes(st.id)) {
+        curedLabels.push(BERRY_STATUS_LABELS_IT[st.id] ?? st.id);
+        return false;
+      }
+      return true;
+    });
+
+    if (curedLabels.length === 0) {
+      return {
+        triggered: false,
+        consumedItemId: null,
+        updatedPokemon: pokemon,
+        logText: null,
+      };
+    }
+
     const updatedPokemon: PokemonInstance = {
       ...pokemon,
-      statuses: [],
+      statuses: remainingStatuses,
       itemConsumedInBattle: true,
     };
     delete updatedPokemon.heldItem;
@@ -278,7 +365,7 @@ export function tryTriggerHeldBerry(
       triggered: true,
       consumedItemId: heldId,
       updatedPokemon,
-      logText: `${pokemon.nickname} consuma automaticamente ${itemName} e cura ogni Alterazione di Stato!`,
+      logText: `${pokemon.nickname} consuma automaticamente ${itemName} e cura ${curedLabels.join(', ')}!`,
     };
   }
 

@@ -19,7 +19,7 @@ import {
   clampDefenseStat,
   getEffectivePhysicalAttribute,
 } from './ranks';
-import type { CombatantTurnEntry, PokemonInstance } from '../types';
+import type { CombatantTurnEntry, PokemonInstance, StatusAilmentId } from '../types';
 import {
   canUseMoveAsPriorityReaction,
   checkEmergencyExitTrigger,
@@ -5218,7 +5218,7 @@ describe('alpha-2.3.S Blocco B - Abilità Meccaniche Complete', () => {
     );
     expect(moldBreak.immune).toBe(false);
 
-    // Magicscudo: immune a danni indiretti (stati, meteo, trappole, Assorbisfera)
+    // Magicscudo: immune a danni indiretti (stati, meteo, trappole, Assorbisfera), ma Parassiseme colpisce comunque (Corebook 3.0 p. 483, 571)
     const clef = mkB({
       abilityId: 'magicscudo',
       heldItem: 'assorbisfera',
@@ -5231,7 +5231,18 @@ describe('alpha-2.3.S Blocco B - Abilità Meccaniche Complete', () => {
       weather: 'sandstorm',
       rng: () => 0.99,
     });
-    expect(eorMagic.totalDamage).toBe(0);
+    expect(eorMagic.totalDamage).toBe(2);
+    expect(eorMagic.leechSeedHealForOpponent).toBe(2);
+    const eorMagicNoSeed = processEndOfRoundStatuses(
+      { ...clef, isSeeded: false },
+      mkSp(['Fairy']),
+      'videogame',
+      {
+        weather: 'sandstorm',
+        rng: () => 0.99,
+      },
+    );
+    expect(eorMagicNoSeed.totalDamage).toBe(0);
     const hazMagic = resolveEntryHazardsOnSwitch(
       clef,
       mkSp(['Fairy']),
@@ -5475,11 +5486,11 @@ describe('alpha-2.3.S Blocco B - Abilità Meccaniche Complete', () => {
     expect(toShield.changed).toBe(true);
     expect(toShield.nextBladeFormeActive).toBe(false);
 
-    // Fuggifuggi / Passoindietro
+    // Fuggifuggi / Passoindietro (Corebook 3.0 p. 565, 577: riattivabile ogni volta che scende da >50% a <=50% PS)
     const wimpod = mkB({ nickname: 'Wimpod', abilityId: 'fuggifuggi', emergencyExitTriggered: false });
     expect(checkEmergencyExitTrigger(wimpod, 8, 5, 10).triggerDefenderPivot).toBe(true);
     expect(checkEmergencyExitTrigger(wimpod, 5, 3, 10).triggerDefenderPivot).toBe(false);
-    expect(checkEmergencyExitTrigger({ ...wimpod, emergencyExitTriggered: true }, 8, 4, 10).triggerDefenderPivot).toBe(false);
+    expect(checkEmergencyExitTrigger({ ...wimpod, emergencyExitTriggered: true }, 8, 4, 10).triggerDefenderPivot).toBe(true);
   });
 });
 
@@ -8550,7 +8561,7 @@ describe('Wave 2 — Blocco 2B: Abilità, Formule Mosse & Statistiche Derivate',
 
     expect(isImmuneToIntimidate('fuocodentro')).toBe(true);
 
-    const immuneAbilities = ['corpochiaro', 'ipertaglio', 'fuocodentro', 'mente-locale'];
+    const immuneAbilities = ['corpochiaro', 'ipertaglio', 'fuocodentro'];
     for (const ab of immuneAbilities) {
       const res = resolveEntryAbilityApplication(prompt!, {
         opponent: mkMon2B({ nickname: 'Difensore', abilityId: ab }),
@@ -8558,6 +8569,13 @@ describe('Wave 2 — Blocco 2B: Abilità, Formule Mosse & Statistiche Derivate',
       expect(res.opponentStatChanges).toBeUndefined();
       expect(res.logText.toLowerCase()).toContain('immune');
     }
+
+    // Mente Locale (Corebook 3.0 p. 573): immune solo a Confusione, NON a Prepotenza
+    expect(isImmuneToIntimidate('mente-locale')).toBe(false);
+    const ownTempoRes = resolveEntryAbilityApplication(prompt!, {
+      opponent: mkMon2B({ nickname: 'Slowbro', abilityId: 'mente-locale' }),
+    });
+    expect(ownTempoRes.opponentStatChanges).toEqual({ strength: -1 });
 
     const subRes = resolveEntryAbilityApplication(prompt!, {
       opponent: mkMon2B({ nickname: 'ConSostituto', abilityId: 'overgrow', substituteHp: 2 }),
@@ -26796,6 +26814,276 @@ describe('Corebook v3.0 Combat Helper Rule Fixes', () => {
       'slow-active',
       'waiting-switch',
     ]);
+  });
+});
+
+describe('Corebook v3.0 Area 2 — Status, Weather, Ability, Curative Berry & Grounding Fixes', () => {
+  const allItems = itemsData as ItemData[];
+  const itemsById = Object.fromEntries(allItems.map((i) => [i.id, i])) as Record<string, ItemData>;
+
+  const mkSpecies = (
+    types: [PokemonType] | [PokemonType, PokemonType],
+    baseHp = 6,
+  ): PokemonSpecies => ({
+    id: 'test-corebook-sp',
+    dexNumber: 999,
+    name: 'TestMon',
+    types,
+    baseHp,
+    suggestedRank: 'standard',
+    evolutiveStage: 'First',
+    evolutionInfoIt: '',
+    heightM: 1,
+    weightKg: 10,
+    attributes: {
+      strength: { min: 1, max: 5 },
+      dexterity: { min: 1, max: 5 },
+      vitality: { min: 1, max: 5 },
+      special: { min: 1, max: 5 },
+      insight: { min: 1, max: 5 },
+    },
+    abilities: ['magicscudo'],
+    descriptionIt: '',
+    learnset: [],
+  });
+
+  const mkPokemon = (overrides: Partial<PokemonInstance> = {}): PokemonInstance => ({
+    instanceId: 'corebook-mon-1',
+    speciesId: 'test-corebook-sp',
+    nickname: 'Clefable',
+    rank: 'standard',
+    nature: 'Docile',
+    abilityId: 'magicscudo',
+    currentHp: 10,
+    currentWill: 4,
+    happiness: 2,
+    loyalty: 2,
+    trainingPoints: 0,
+    attributes: { strength: 2, dexterity: 3, vitality: 3, special: 2, insight: 4 },
+    socialAttributes: { tough: 1, cool: 1, beauty: 1, cute: 1, clever: 1 },
+    skills: {
+      athletic: 2,
+    },
+    knownMoveIds: [],
+    statuses: [],
+    ...overrides,
+  });
+
+  it('1. Parassiseme infligge danno a fine Round anche contro Magicscudo, preservando le altre immunità indirette', () => {
+    const clef = mkPokemon({
+      abilityId: 'magicscudo',
+      currentHp: 10,
+      isSeeded: true,
+      statuses: [{ id: 'burn1', roundsElapsed: 0, treatmentSuccesses: 0 }],
+    });
+    const res = processEndOfRoundStatuses(clef, mkSpecies(['Fairy']), 'videogame', {
+      weather: 'sandstorm',
+      rng: () => 0.99, // 2/2 successi su 2 d6
+    });
+    expect(res.totalDamage).toBe(2);
+    expect(res.leechSeedHealForOpponent).toBe(2);
+    expect(res.updatedPokemon.currentHp).toBe(8);
+  });
+
+  it('2. rollStatusRecovery applica penalità Confusione (per Rango) e Maledizione (-1 succ.) su Bruciatura, Sonno e Confusione', () => {
+    const alwaysHit = () => 0.99; // tutti i dadi sono 6 (100% successi)
+
+    // Expert rank (tier 4): skillRollBonusDice = 0, Confusion penalty = 2
+    // Burn1: dex(3) + athletic(2) = 5 d6 -> 5 succ. - 2 (confusione) - 1 (maledizione) = 2 netti (< 4, non guarisce)
+    const burnedMon = mkPokemon({
+      rank: 'expert',
+      isCursed: true,
+      statuses: [
+        { id: 'burn1', roundsElapsed: 0, treatmentSuccesses: 0 },
+        { id: 'confusion', roundsElapsed: 0, treatmentSuccesses: 0 },
+      ],
+    });
+    const burnRes = rollStatusRecovery(burnedMon, 'burn1', alwaysHit);
+    expect(burnRes.roll.successes).toBe(5);
+    expect(burnRes.cured).toBe(false);
+    expect(burnRes.updatedPokemon.statuses.find((s) => s.id === 'burn1')?.treatmentSuccesses).toBe(2);
+
+    // Sleep: insight(5) = 5 d6 -> 5 succ. - 2 (confusione) - 1 (maledizione) = 2 netti (< 5, non si sveglia)
+    const sleepingMon = mkPokemon({
+      rank: 'expert',
+      attributes: { strength: 2, dexterity: 3, vitality: 3, special: 2, insight: 5 },
+      isCursed: true,
+      statuses: [
+        { id: 'sleep', roundsElapsed: 0, treatmentSuccesses: 0 },
+        { id: 'confusion', roundsElapsed: 0, treatmentSuccesses: 0 },
+      ],
+    });
+    const sleepRes = rollStatusRecovery(sleepingMon, 'sleep', alwaysHit);
+    expect(sleepRes.roll.successes).toBe(5);
+    expect(sleepRes.cured).toBe(false);
+    expect(sleepRes.updatedPokemon.statuses.find((s) => s.id === 'sleep')?.treatmentSuccesses).toBe(2);
+
+    // Confusion + Curse: insight(4) = 4 d6 -> 4 succ. - 2 (confusione) - 1 (maledizione) = 1 netto (< 2, resta confuso)
+    const confusedCursedMon = mkPokemon({
+      rank: 'expert',
+      attributes: { strength: 2, dexterity: 3, vitality: 3, special: 2, insight: 4 },
+      isCursed: true,
+      statuses: [{ id: 'confusion', roundsElapsed: 0, treatmentSuccesses: 0 }],
+    });
+    const confCursedRes = rollStatusRecovery(confusedCursedMon, 'confusion', alwaysHit);
+    expect(confCursedRes.roll.successes).toBe(4);
+    expect(confCursedRes.actsNormallyThisRound).toBe(false);
+
+    // Senza Maledizione: 4 succ. - 2 (confusione) = 2 netti (>= 2, agisce normalmente)
+    const confOnlyRes = rollStatusRecovery(
+      { ...confusedCursedMon, isCursed: false },
+      'confusion',
+      alwaysHit,
+    );
+    expect(confOnlyRes.actsNormallyThisRound).toBe(true);
+  });
+
+  it('3. getWeatherEndOfRoundDamage esenta Sabbiavelo (Sandstorm) e Spalaneve/Mantelneve/Scendineve (Hail) in slug IT ed EN', () => {
+    const normalTypes: PokemonType[] = ['Normal'];
+    const opts = { hasSpecies: true, itemsMap: itemsById };
+
+    for (const ab of ['sabbiavelo', 'sand-veil']) {
+      expect(
+        weatherModule.getWeatherEndOfRoundDamage('sandstorm', mkPokemon({ abilityId: ab }), normalTypes, opts).damage,
+      ).toBe(0);
+    }
+    expect(
+      weatherModule.getWeatherEndOfRoundDamage('sandstorm', mkPokemon({ abilityId: 'blaze' }), normalTypes, opts).damage,
+    ).toBe(1);
+
+    for (const ab of ['spalaneve', 'slush-rush', 'mantelneve', 'snow-cloak', 'scendineve', 'snow-warning']) {
+      expect(
+        weatherModule.getWeatherEndOfRoundDamage('hail', mkPokemon({ abilityId: ab }), normalTypes, opts).damage,
+      ).toBe(0);
+    }
+    expect(
+      weatherModule.getWeatherEndOfRoundDamage('hail', mkPokemon({ abilityId: 'blaze' }), normalTypes, opts).damage,
+    ).toBe(1);
+  });
+
+  it('4. Mente Locale (own-tempo) non blocca Prepotenza ma mantiene immunità a Confusione', () => {
+    for (const ab of ['mente-locale', 'own-tempo']) {
+      const mon = mkPokemon({ abilityId: ab });
+      expect(isImmuneToIntimidate(mon)).toBe(false);
+      expect(checkStatusImmunityByAbility(mon, 'confusion').immune).toBe(true);
+    }
+  });
+
+  it('5. Fuggifuggi e Passoindietro scattano di nuovo dopo cura sopra il 50% PS e nuovo calo <= 50%', () => {
+    for (const ab of ['fuggifuggi', 'wimp-out', 'passoindietro', 'emergency-exit']) {
+      const mon = mkPokemon({ abilityId: ab, emergencyExitTriggered: true });
+      expect(checkEmergencyExitTrigger(mon, 8, 5, 10).triggerDefenderPivot).toBe(true);
+      expect(checkEmergencyExitTrigger(mon, 5, 3, 10).triggerDefenderPivot).toBe(false);
+      expect(checkEmergencyExitTrigger(mon, 8, 0, 10).triggerDefenderPivot).toBe(false);
+    }
+  });
+
+  it('6. Le 6 bacche curative Corebook v3.0 curano solo lo stato corrispondente e non si consumano su stati non corrispondenti', () => {
+    const sp = mkSpecies(['Normal']);
+    const berryCases: Array<{
+      berryId: string;
+      matching: StatusAilmentId;
+      other: StatusAilmentId;
+    }> = [
+      { berryId: 'baccaliegia', matching: 'paralysis', other: 'sleep' },
+      { berryId: 'baccastagna', matching: 'sleep', other: 'paralysis' },
+      { berryId: 'baccapesca', matching: 'poison', other: 'paralysis' },
+      { berryId: 'baccapesca', matching: 'badlyPoisoned', other: 'confusion' },
+      { berryId: 'baccafrago', matching: 'burn1', other: 'paralysis' },
+      { berryId: 'baccafrago', matching: 'burn2', other: 'sleep' },
+      { berryId: 'baccaperina', matching: 'frozen', other: 'paralysis' },
+      { berryId: 'baccaki', matching: 'confusion', other: 'sleep' },
+    ];
+
+    for (const { berryId, matching, other } of berryCases) {
+      expect(itemsById[berryId]).toBeDefined();
+
+      // Con entrambi gli stati: cura solo `matching` e lascia `other` intatto
+      const monBoth = mkPokemon({
+        heldItem: berryId,
+        statuses: [
+          { id: matching, roundsElapsed: 0, treatmentSuccesses: 0 },
+          { id: other, roundsElapsed: 0, treatmentSuccesses: 0 },
+        ],
+      });
+      const resMatch = tryTriggerHeldBerry(monBoth, sp, 'videogame', itemsById);
+      expect(resMatch.triggered).toBe(true);
+      expect(resMatch.consumedItemId).toBe(berryId);
+      expect(resMatch.updatedPokemon.heldItem).toBeUndefined();
+      expect(resMatch.updatedPokemon.statuses.map((s) => s.id)).toEqual([other]);
+
+      // Con solo `other`: NON scatta e NON si consuma
+      const monOther = mkPokemon({
+        heldItem: berryId,
+        statuses: [{ id: other, roundsElapsed: 0, treatmentSuccesses: 0 }],
+      });
+      const resNoMatch = tryTriggerHeldBerry(monOther, sp, 'videogame', itemsById);
+      expect(resNoMatch.triggered).toBe(false);
+      expect(resNoMatch.updatedPokemon.heldItem).toBe(berryId);
+      expect(resNoMatch.updatedPokemon.statuses.map((s) => s.id)).toEqual([other]);
+    }
+
+    // Baccafrago NON cura burn3 (Corebook v3.0 p. 123: solo 1° e 2° grado)
+    const burn3Mon = mkPokemon({
+      heldItem: 'baccafrago',
+      statuses: [{ id: 'burn3', roundsElapsed: 0, treatmentSuccesses: 0 }],
+    });
+    const burn3Res = tryTriggerHeldBerry(burn3Mon, sp, 'videogame', itemsById);
+    expect(burn3Res.triggered).toBe(false);
+    expect(burn3Res.updatedPokemon.heldItem).toBe('baccafrago');
+
+    // Baccaprugna continua a curare tutti gli stati
+    const lumMon = mkPokemon({
+      heldItem: 'baccaprugna',
+      statuses: [
+        { id: 'burn3', roundsElapsed: 0, treatmentSuccesses: 0 },
+        { id: 'confusion', roundsElapsed: 0, treatmentSuccesses: 0 },
+      ],
+    });
+    const lumRes = tryTriggerHeldBerry(lumMon, sp, 'videogame', itemsById);
+    expect(lumRes.triggered).toBe(true);
+    expect(lumRes.updatedPokemon.statuses).toEqual([]);
+  });
+
+  it('7. Ferropalla e Facilsaglio mettono a terra Pokémon Volante, con Levitazione o con Palloncino', () => {
+    const flyingSp = mkSpecies(['Flying']);
+    const normalSp = mkSpecies(['Normal']);
+
+    for (const itemId of ['ferropalla', 'facilsaglio']) {
+      // Volante -> a terra con strumento attivo, in aria se privato dello strumento
+      expect(isPokemonGrounded(mkPokemon({ heldItem: itemId }), flyingSp)).toBe(true);
+      expect(
+        isPokemonGrounded(mkPokemon({ heldItem: itemId, itemKnockedOff: true }), flyingSp),
+      ).toBe(false);
+
+      // Levitazione -> a terra con strumento attivo, in aria se consumato
+      expect(
+        isPokemonGrounded(mkPokemon({ abilityId: 'levitazione', heldItem: itemId }), normalSp),
+      ).toBe(true);
+      expect(
+        isPokemonGrounded(
+          mkPokemon({ abilityId: 'levitazione', heldItem: itemId, itemConsumedInBattle: true }),
+          normalSp,
+        ),
+      ).toBe(false);
+    }
+
+    // Oggetto custom con sia airBalloon che removeGroundImmunity / removeImmunities: grounding prevale
+    const customItemsMap: Record<string, ItemData> = {
+      'custom-grounded-balloon': {
+        id: 'custom-grounded-balloon',
+        nameIt: 'Palloncino Zavorrato',
+        category: 'held',
+        price: null,
+        effectIt: 'Test',
+        heldEffect: { airBalloon: true, removeGroundImmunity: true },
+      },
+    };
+    expect(
+      isPokemonGrounded(mkPokemon({ heldItem: 'custom-grounded-balloon' }), normalSp, {
+        itemsMap: customItemsMap,
+      }),
+    ).toBe(true);
   });
 });
 

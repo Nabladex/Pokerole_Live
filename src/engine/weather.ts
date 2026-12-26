@@ -441,6 +441,7 @@ export function getWeatherEndOfRoundDamage(
   if (weather === 'sandstorm') {
     const hasSandForce = effectiveAb === 'silicoforza';
     const hasSandRush = effectiveAb === 'sand-rush';
+    const hasSandVeil = effectiveAb === 'sabbiavelo';
     const hasSafetyGoggles =
       isHeldItemActive(pokemon) &&
       !pokemon.itemConsumedInBattle &&
@@ -448,6 +449,7 @@ export function getWeatherEndOfRoundDamage(
     if (
       !hasSandForce &&
       !hasSandRush &&
+      !hasSandVeil &&
       !hasSafetyGoggles &&
       !effectiveTypes.includes('Rock') &&
       !effectiveTypes.includes('Ground') &&
@@ -462,7 +464,16 @@ export function getWeatherEndOfRoundDamage(
 
   if (weather === 'hail') {
     const hasIceBody = effectiveAb === 'corpogelo';
-    if (!hasIceBody && !effectiveTypes.includes('Ice')) {
+    const hasSlushRush = effectiveAb === 'slush-rush';
+    const hasSnowCloak = effectiveAb === 'mantelneve';
+    const hasSnowWarning = effectiveAb === 'scendineve';
+    if (
+      !hasIceBody &&
+      !hasSlushRush &&
+      !hasSnowCloak &&
+      !hasSnowWarning &&
+      !effectiveTypes.includes('Ice')
+    ) {
       return {
         damage: 1,
         eventIt: `${pokemon.nickname} subisce 1 danno dalla Bufera.`,

@@ -90,6 +90,8 @@ const ABILITY_ID_ALIASES: Record<string, string> = {
   drizzle: 'piovischio',
   drought: 'siccita',
   'sand-stream': 'sabbiafiume',
+  'sand-veil': 'sabbiavelo',
+  'snow-cloak': 'mantelneve',
   'snow-warning': 'scendineve',
   intimidate: 'prepotenza',
   'electric-surge': 'elettrogenesi',
@@ -448,7 +450,6 @@ const INTIMIDATE_IMMUNE_ABILITIES = [
   'fumo-bianco',
   'metalprotezione',
   'ipertaglio',
-  'mente-locale',
 ];
 
 export function isImmuneToIntimidate(source?: AbilitySource): boolean {
@@ -1580,8 +1581,8 @@ export interface EmergencyExitResult {
 }
 
 /**
- * Fuggifuggi (wimp-out) & Passoindietro (emergency-exit): triggers when HP drops
- * from strictly above 50% maxHp to <= 50% maxHp (while still > 0).
+ * Fuggifuggi (wimp-out) & Passoindietro (emergency-exit): triggers every time HP drops
+ * from strictly above 50% maxHp to <= 50% maxHp (while still > 0) (Corebook v3.0 p. 565, 577).
  */
 export function checkEmergencyExitTrigger(
   defender: Pick<
@@ -1592,9 +1593,6 @@ export function checkEmergencyExitTrigger(
   hpAfter: number,
   maxHp: number,
 ): EmergencyExitResult {
-  if (defender.emergencyExitTriggered) {
-    return { triggerDefenderPivot: false };
-  }
   const ab = getEffectiveAbilityId(defender);
   if (ab !== 'fuggifuggi' && ab !== 'passoindietro') {
     return { triggerDefenderPivot: false };

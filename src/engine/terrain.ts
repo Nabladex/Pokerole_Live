@@ -1,7 +1,8 @@
 import { hasAbility } from './abilities';
-import { isAirBalloonActive, isHeldItemActive } from './heldItems';
+import { getHeldItemEffect, isAirBalloonActive, isHeldItemActive } from './heldItems';
 import type {
   ActiveTransformation,
+  ItemData,
   MoveData,
   PokemonInstance,
   PokemonSpecies,
@@ -42,7 +43,10 @@ export function isPokemonGrounded(
     'abilityId' | 'volatileAbilityId' | 'heldItem' | 'itemKnockedOff' | 'itemConsumedInBattle'
   >,
   speciesOrTypes: Pick<PokemonSpecies, 'types'> | readonly PokemonType[],
-  options?: { activeTransform?: ActiveTransformation },
+  options?: {
+    activeTransform?: ActiveTransformation;
+    itemsMap?: Record<string, ItemData>;
+  },
 ): boolean {
   const effectiveTypes: readonly PokemonType[] =
     options?.activeTransform?.kind === 'terastallize' &&
@@ -54,10 +58,17 @@ export function isPokemonGrounded(
 
   const itemActive =
     isHeldItemActive(pokemon) && !pokemon.itemConsumedInBattle;
+  const heldEffect = itemActive
+    ? getHeldItemEffect(pokemon.heldItem, options?.itemsMap)
+    : undefined;
+  if (heldEffect?.removeGroundImmunity || heldEffect?.removeImmunities) {
+    return true;
+  }
+
   const isAirborne =
     effectiveTypes.includes('Flying') ||
     hasAbility(pokemon, 'levitate') ||
-    (itemActive && isAirBalloonActive(pokemon));
+    (itemActive && isAirBalloonActive(pokemon, options?.itemsMap));
 
   return !isAirborne;
 }
