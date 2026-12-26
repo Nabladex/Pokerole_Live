@@ -312,19 +312,59 @@ describe('isValidExternalImageUrl and non-base64 data URL sizing', () => {
       false,
     );
     expect(isValidExternalImageUrl('https://172.32.0.1/map.png')).toBe(true);
+    expect(
+      isValidExternalImageUrl(
+        'https://[2606:2800:220:1:248:1893:25c8:1946]/map.png',
+      ),
+    ).toBe(true);
     expect(isValidExternalImageUrl('https://192.168.1.10/map.png')).toBe(false);
     expect(isValidExternalImageUrl('https://169.254.169.254/latest')).toBe(
       false,
     );
+    expect(isValidExternalImageUrl('https://100.64.0.1/map.png')).toBe(false);
+    expect(isValidExternalImageUrl('https://100.127.255.254/map.png')).toBe(
+      false,
+    );
+    expect(isValidExternalImageUrl('https://192.0.0.1/map.png')).toBe(false);
+    expect(isValidExternalImageUrl('https://192.0.2.1/map.png')).toBe(false);
+    expect(isValidExternalImageUrl('https://198.18.0.1/map.png')).toBe(false);
+    expect(isValidExternalImageUrl('https://198.19.255.254/map.png')).toBe(
+      false,
+    );
+    expect(isValidExternalImageUrl('https://198.51.100.1/map.png')).toBe(false);
+    expect(isValidExternalImageUrl('https://203.0.113.1/map.png')).toBe(false);
+    expect(isValidExternalImageUrl('https://224.0.0.1/map.png')).toBe(false);
+    expect(isValidExternalImageUrl('https://240.0.0.1/map.png')).toBe(false);
+    expect(isValidExternalImageUrl('https://[::]/map.png')).toBe(false);
     expect(isValidExternalImageUrl('https://[::1]/map.png')).toBe(false);
     expect(isValidExternalImageUrl('https://[fc00::1]/map.png')).toBe(false);
     expect(isValidExternalImageUrl('https://[fd12:3456::1]/map.png')).toBe(
       false,
     );
     expect(isValidExternalImageUrl('https://[fe80::1]/map.png')).toBe(false);
+    expect(isValidExternalImageUrl('https://[ff02::1]/map.png')).toBe(false);
+    expect(isValidExternalImageUrl('https://[100::1]/map.png')).toBe(false);
+    expect(isValidExternalImageUrl('https://[2001:db8::1]/map.png')).toBe(
+      false,
+    );
+    expect(isValidExternalImageUrl('https://[::127.0.0.1]/map.png')).toBe(
+      false,
+    );
     expect(
       isValidExternalImageUrl('https://[::ffff:127.0.0.1]/map.png'),
     ).toBe(false);
+    expect(
+      isValidExternalImageUrl('https://[::ffff:0:127.0.0.1]/map.png'),
+    ).toBe(false);
+    expect(
+      isValidExternalImageUrl('https://[64:ff9b::127.0.0.1]/map.png'),
+    ).toBe(false);
+    expect(isValidExternalImageUrl('https://[64:ff9b:1::1]/map.png')).toBe(
+      false,
+    );
+    expect(isValidExternalImageUrl('https://[2002:7f00:1::]/map.png')).toBe(
+      false,
+    );
     expect(isValidExternalImageUrl('https://user:pass@example.com/a.png')).toBe(
       false,
     );
@@ -579,6 +619,17 @@ describe('sanitizeImageUrl and shared normalizer/mutator validation', () => {
     expect(
       sanitizeImageUrl(`  ${VALID_HTTPS_URL}  `, { allowExternalHttps: true }),
     ).toBe(VALID_HTTPS_URL);
+    expect(
+      sanitizeImageUrl('https://172.32.0.1/map.png', {
+        allowExternalHttps: true,
+      }),
+    ).toBe('https://172.32.0.1/map.png');
+    expect(
+      sanitizeImageUrl(
+        'https://[2606:2800:220:1:248:1893:25c8:1946]/map.png',
+        { allowExternalHttps: true },
+      ),
+    ).toBe('https://[2606:2800:220:1:248:1893:25c8:1946]/map.png');
 
     // Disallowed schemes, SVG, non-base64 data URLs, credentials, private hosts, oversized data URLs
     const disallowed = [
@@ -598,12 +649,30 @@ describe('sanitizeImageUrl and shared normalizer/mutator validation', () => {
       'https://localhost:3000/img.png',
       'https://127.0.0.1/img.png',
       'https://10.0.0.1/img.png',
+      'https://100.64.0.1/map.png',
       'https://172.16.0.1/img.png',
+      'https://192.0.0.1/map.png',
+      'https://192.0.2.1/map.png',
       'https://192.168.1.1/img.png',
+      'https://198.18.0.1/map.png',
+      'https://198.51.100.1/map.png',
+      'https://203.0.113.1/map.png',
+      'https://224.0.0.1/map.png',
+      'https://240.0.0.1/map.png',
       'https://169.254.169.254/img.png',
+      'https://[::]/img.png',
       'https://[::1]/img.png',
+      'https://[::127.0.0.1]/map.png',
+      'https://[::ffff:127.0.0.1]/map.png',
+      'https://[::ffff:0:127.0.0.1]/map.png',
+      'https://[64:ff9b::127.0.0.1]/map.png',
+      'https://[64:ff9b:1::1]/map.png',
+      'https://[2002:7f00:1::]/map.png',
+      'https://[100::1]/map.png',
+      'https://[2001:db8::1]/map.png',
       'https://[fc00::1]/img.png',
       'https://[fe80::1]/img.png',
+      'https://[ff02::1]/map.png',
       'https://user:pass@example.com/img.png',
       OVERSIZED_AVATAR_DATA_URL,
     ];
