@@ -18,6 +18,16 @@ import {
   useSpeciesDetails,
   type GameData,
 } from '../hooks/useGameData';
+import {
+  compareLocalizedText,
+  getLocalizedAbilityName,
+  getLocalizedAttributeLabel,
+  getLocalizedMoveName,
+  getLocalizedSpeciesDescription,
+  getLocalizedSpeciesName,
+  getLocalizedTypeLabel,
+  useI18n,
+} from '../i18n';
 import { useGameStore } from '../store/useGameStore';
 import { useRoomStore } from '../store/useRoomStore';
 import type { PhysicalAttributeKey, PokemonSpecies, PokemonType } from '../types';
@@ -35,12 +45,12 @@ import { TypeBadge } from './TypeBadge';
 
 type PokedexStatusFilter = 'all' | 'caught' | 'seen_only' | 'unseen';
 
-const ATTR_LABELS_IT: Array<{ key: PhysicalAttributeKey; label: string }> = [
-  { key: 'strength', label: 'Forza' },
-  { key: 'dexterity', label: 'Destrezza' },
-  { key: 'vitality', label: 'Vitalità' },
-  { key: 'special', label: 'Speciale' },
-  { key: 'insight', label: 'Percezione' },
+const PHYSICAL_ATTR_KEYS: readonly PhysicalAttributeKey[] = [
+  'strength',
+  'dexterity',
+  'vitality',
+  'special',
+  'insight',
 ];
 
 const PAGE_SIZE = 60;
@@ -66,27 +76,6 @@ const POKEMON_TYPES: PokemonType[] = [
   'Fairy',
 ];
 
-const TYPE_LABELS_IT: Record<PokemonType, string> = {
-  Normal: 'Normale',
-  Bug: 'Coleottero',
-  Dark: 'Buio',
-  Dragon: 'Drago',
-  Electric: 'Elettro',
-  Fairy: 'Folletto',
-  Fight: 'Lotta',
-  Fire: 'Fuoco',
-  Flying: 'Volante',
-  Ghost: 'Spettro',
-  Grass: 'Erba',
-  Ground: 'Terra',
-  Ice: 'Ghiaccio',
-  Poison: 'Veleno',
-  Psychic: 'Psico',
-  Rock: 'Roccia',
-  Steel: 'Acciaio',
-  Water: 'Acqua',
-};
-
 interface PokedexDialogProps {
   open: boolean;
   onClose: () => void;
@@ -94,6 +83,7 @@ interface PokedexDialogProps {
 }
 
 export function PokedexDialog({ open, onClose, data }: PokedexDialogProps) {
+  const { t, lang } = useI18n();
   const dialogRef = useRef<HTMLDialogElement>(null);
   const titleId = useId();
 
@@ -138,12 +128,12 @@ export function PokedexDialog({ open, onClose, data }: PokedexDialogProps) {
   const selectedSpeciesDetails = useSpeciesDetails(selectedSpeciesId);
   const [detailsErrorState, setDetailsErrorState] = useState<{
     speciesId: string;
-    message: string;
+    message: string | null;
   } | null>(null);
   const [detailsAttempt, setDetailsAttempt] = useState(0);
   const detailsError =
     selectedSpeciesId && detailsErrorState?.speciesId === selectedSpeciesId
-      ? detailsErrorState.message
+      ? (detailsErrorState.message ?? t('pokedex.detailsLoadError'))
       : null;
   const detailsLoading =
     open &&
@@ -179,10 +169,7 @@ export function PokedexDialog({ open, onClose, data }: PokedexDialogProps) {
         if (!active) return;
         setDetailsErrorState({
           speciesId: selectedSpeciesId,
-          message:
-            err instanceof Error
-              ? err.message
-              : 'Impossibile caricare i dettagli del Pokédex.',
+          message: err instanceof Error ? err.message : null,
         });
       });
     return () => {
@@ -202,9 +189,9 @@ export function PokedexDialog({ open, onClose, data }: PokedexDialogProps) {
   const roomPlayers = useMemo(() => {
     if (!isRoomLive || !roomPlayersMap) return [];
     return Object.values(roomPlayersMap).sort((a, b) =>
-      a.trainerName.localeCompare(b.trainerName, 'it'),
+      compareLocalizedText(a.trainerName, b.trainerName, lang),
     );
-  }, [isRoomLive, roomPlayersMap]);
+  }, [isRoomLive, roomPlayersMap, lang]);
 
   const effectiveTargetPlayer = useMemo(() => {
     if (!isRoomLive || !roomPlayersMap) return null;
@@ -238,12 +225,13 @@ export function PokedexDialog({ open, onClose, data }: PokedexDialogProps) {
         return {
           species: sp,
           nameLower: sp.name.toLowerCase(),
+          localizedNameLower: getLocalizedSpeciesName(sp, lang).toLowerCase(),
           idLower: sp.id.toLowerCase(),
           dexStr,
           dexPadded: dexStr.padStart(3, '0'),
         };
       }),
-    [allSpecies],
+    [allSpecies, lang],
   );
   const stats = useMemo(
     () => getPokedexCompletionStats(tracker, allSpecies.length),
@@ -263,7 +251,8 @@ export function PokedexDialog({ open, onClose, data }: PokedexDialogProps) {
       if (statusFilter === 'unseen' && isSeen) continue;
       if (typeFilter && !sp.types.includes(typeFilter)) continue;
       if (q) {
-        const nameMatch = entry.nameLower.includes(q);
+        const nameMatch =
+          entry.nameLower.includes(q) || entry.localizedNameLower.includes(q);
         const idMatch = entry.idLower.includes(q);
         const dexMatch =
           entry.dexStr.includes(numericQuery) ||
@@ -312,7 +301,7 @@ export function PokedexDialog({ open, onClose, data }: PokedexDialogProps) {
         ),
       );
       if (speciesIds.length === 0) {
-        pushNotice(false, 'Nessun Pokémon trovato in Squadra o Box.');
+        pushNotice(false, t('pokedex.notice.noRosterPokemon'));
         return;
       }
       setSyncBusy(true);
@@ -324,10 +313,10 @@ export function PokedexDialog({ open, onClose, data }: PokedexDialogProps) {
         if (ok) {
           pushNotice(
             true,
-            `Sincronizzate ${speciesIds.length} specie da Squadra & Box!`,
+            t('pokedex.notice.syncLiveSuccess', { count: speciesIds.length }),
           );
         } else {
-          pushNotice(false, 'Impossibile sincronizzare il Pokédex Live.');
+          pushNotice(false, t('pokedex.notice.syncLiveError'));
         }
       } finally {
         setSyncBusy(false);
@@ -341,7 +330,7 @@ export function PokedexDialog({ open, onClose, data }: PokedexDialogProps) {
     ).size;
     pushNotice(
       true,
-      `Sincronizzate ${rosterCount} specie da Squadra & Box nel Pokédex locale.`,
+      t('pokedex.notice.syncLocalSuccess', { count: rosterCount }),
     );
   };
 
@@ -357,9 +346,12 @@ export function PokedexDialog({ open, onClose, data }: PokedexDialogProps) {
           effectiveTargetPlayer.playerId,
         );
         if (ok) {
-          pushNotice(true, `${speciesName} segnato come Visto.`);
+          pushNotice(
+            true,
+            t('pokedex.notice.markedSeen', { name: speciesName }),
+          );
         } else {
-          pushNotice(false, 'Aggiornamento Pokédex Live fallito.');
+          pushNotice(false, t('pokedex.notice.liveUpdateError'));
         }
       } finally {
         busyIdsRef.current.delete(speciesId);
@@ -368,7 +360,7 @@ export function PokedexDialog({ open, onClose, data }: PokedexDialogProps) {
       return;
     }
     markLocalPokedexSeen(speciesId);
-    pushNotice(true, `${speciesName} segnato come Visto.`);
+    pushNotice(true, t('pokedex.notice.markedSeen', { name: speciesName }));
   };
 
   const handleMarkCaught = async (speciesId: string, speciesName: string) => {
@@ -383,9 +375,12 @@ export function PokedexDialog({ open, onClose, data }: PokedexDialogProps) {
           effectiveTargetPlayer.playerId,
         );
         if (ok) {
-          pushNotice(true, `${speciesName} segnato come Catturato!`);
+          pushNotice(
+            true,
+            t('pokedex.notice.markedCaught', { name: speciesName }),
+          );
         } else {
-          pushNotice(false, 'Aggiornamento Pokédex Live fallito.');
+          pushNotice(false, t('pokedex.notice.liveUpdateError'));
         }
       } finally {
         busyIdsRef.current.delete(speciesId);
@@ -394,7 +389,7 @@ export function PokedexDialog({ open, onClose, data }: PokedexDialogProps) {
       return;
     }
     markLocalPokedexCaught(speciesId);
-    pushNotice(true, `${speciesName} segnato come Catturato!`);
+    pushNotice(true, t('pokedex.notice.markedCaught', { name: speciesName }));
   };
 
   const targetDisplayName =
@@ -437,11 +432,15 @@ export function PokedexDialog({ open, onClose, data }: PokedexDialogProps) {
                 id={titleId}
                 className="font-display truncate text-base font-extrabold text-white sm:text-lg"
               >
-                Pokédex — {targetDisplayName}
+                {t('pokedex.title', { name: targetDisplayName })}
               </h2>
               <p className="text-[11px] text-[#D3D3CE]">
-                {stats.totalCount} specie catalogate ·{' '}
-                {isRoomLive ? 'Sincronizzazione Live' : 'Salvataggio Locale'}
+                {t('pokedex.subtitle', {
+                  count: stats.totalCount,
+                  mode: isRoomLive
+                    ? t('pokedex.modeLive')
+                    : t('pokedex.modeLocal'),
+                })}
               </p>
             </div>
           </div>
@@ -449,7 +448,7 @@ export function PokedexDialog({ open, onClose, data }: PokedexDialogProps) {
           <div className="flex items-center gap-2">
             {isMasterLive && roomPlayers.length > 1 && (
               <select
-                aria-label="Seleziona giocatore da consultare"
+                aria-label={t('pokedex.selectPlayerAria')}
                 value={effectiveTargetPlayer?.playerId ?? roomPlayerId}
                 onChange={(e) => {
                   setSelectedPlayerId(e.target.value);
@@ -460,7 +459,7 @@ export function PokedexDialog({ open, onClose, data }: PokedexDialogProps) {
                 {roomPlayers.map((p) => (
                   <option key={p.playerId} value={p.playerId}>
                     {p.trainerName}
-                    {p.role === 'master' ? ' (Master)' : ''}
+                    {p.role === 'master' ? t('pokedex.masterTag') : ''}
                   </option>
                 ))}
               </select>
@@ -468,7 +467,7 @@ export function PokedexDialog({ open, onClose, data }: PokedexDialogProps) {
             <button
               type="button"
               onClick={onClose}
-              aria-label="Chiudi Pokédex"
+              aria-label={t('pokedex.closeAria')}
               className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-lg border border-[var(--pr-border-strong)] bg-[var(--pr-surface)] text-[var(--pr-text-muted)] transition-colors hover:bg-[var(--pr-surface-hover)] hover:text-[var(--pr-text)]"
             >
               <X className="h-4 w-4" aria-hidden="true" />
@@ -484,7 +483,7 @@ export function PokedexDialog({ open, onClose, data }: PokedexDialogProps) {
             <div className="flex items-center justify-between text-xs">
               <span className="inline-flex items-center gap-1.5 font-semibold text-[var(--pr-accent-sky)]">
                 <Eye className="h-3.5 w-3.5" aria-hidden="true" />
-                Visti
+                {t('pokedex.seenLabel')}
               </span>
               <span className="font-mono-num font-semibold text-[var(--pr-text)]">
                 {stats.seenCount} / {stats.totalCount} ({stats.seenPercent}%)
@@ -502,7 +501,7 @@ export function PokedexDialog({ open, onClose, data }: PokedexDialogProps) {
             <div className="flex items-center justify-between text-xs">
               <span className="inline-flex items-center gap-1.5 font-semibold text-[var(--pr-accent-emerald)]">
                 <PokeballIcon size={14} />
-                Catturati
+                {t('pokedex.caughtLabel')}
               </span>
               <span className="font-mono-num font-semibold text-[var(--pr-text)]">
                 {stats.caughtCount} / {stats.totalCount} ({stats.caughtPercent}%)
@@ -528,11 +527,11 @@ export function PokedexDialog({ open, onClose, data }: PokedexDialogProps) {
                   className={`h-3.5 w-3.5 ${syncBusy ? 'animate-spin' : ''}`}
                   aria-hidden="true"
                 />
-                <span>Sincronizza da Squadra &amp; Box</span>
+                <span>{t('pokedex.syncRoster')}</span>
               </button>
             ) : (
               <span className="text-[11px] font-medium text-[var(--pr-text-muted)]">
-                Aggiornamento Pokédex gestito dal Master
+                {t('pokedex.masterManagedHint')}
               </span>
             )}
           </div>
@@ -565,6 +564,11 @@ export function PokedexDialog({ open, onClose, data }: PokedexDialogProps) {
           const primaryTypeColor =
             COREBOOK_TYPE_COLORS[activeSpecies.types[0]] ?? '#7D8591';
           const headerInk = getContrastTextForHex(primaryTypeColor);
+          const activeSpeciesName = getLocalizedSpeciesName(activeSpecies, lang);
+          const activeSpeciesDescription = getLocalizedSpeciesDescription(
+            activeSpecies,
+            lang,
+          );
           return (
           <div className="pr-paper-surface overflow-hidden rounded-xl border-2 border-[var(--pr-border-strong)] bg-[var(--pr-surface)] shadow-md">
             <div
@@ -583,13 +587,13 @@ export function PokedexDialog({ open, onClose, data }: PokedexDialogProps) {
                   #{String(activeSpecies.dexNumber).padStart(3, '0')}
                 </span>
                 <span className="font-display truncate text-base font-extrabold tracking-tight">
-                  {activeSpecies.name}
+                  {activeSpeciesName}
                 </span>
               </div>
               <button
                 type="button"
                 onClick={() => setSelectedSpecies(null)}
-                aria-label="Chiudi dettaglio specie"
+                aria-label={t('pokedex.closeDetailAria')}
                 className="inline-flex h-6 w-6 shrink-0 items-center justify-center rounded-md border border-black/20 bg-black/15 text-current transition-colors hover:bg-black/25"
               >
                 <X className="h-3.5 w-3.5" aria-hidden="true" />
@@ -614,7 +618,7 @@ export function PokedexDialog({ open, onClose, data }: PokedexDialogProps) {
                 <div className="grid grid-cols-2 gap-1.5 text-center">
                   <div className="rounded-lg border border-[var(--pr-border)] bg-[var(--pr-surface-alt)] px-2 py-1.5">
                     <p className="text-[9px] font-bold uppercase tracking-wider text-[var(--pr-text-muted)]">
-                      Altezza
+                      {t('pokedex.height')}
                     </p>
                     <p className="font-mono-num text-xs font-extrabold text-[var(--pr-text)]">
                       {activeSpecies.heightM}m
@@ -622,7 +626,7 @@ export function PokedexDialog({ open, onClose, data }: PokedexDialogProps) {
                   </div>
                   <div className="rounded-lg border border-[var(--pr-border)] bg-[var(--pr-surface-alt)] px-2 py-1.5">
                     <p className="text-[9px] font-bold uppercase tracking-wider text-[var(--pr-text-muted)]">
-                      Peso
+                      {t('pokedex.weight')}
                     </p>
                     <p className="font-mono-num text-xs font-extrabold text-[var(--pr-text)]">
                       {activeSpecies.weightKg}kg
@@ -630,13 +634,13 @@ export function PokedexDialog({ open, onClose, data }: PokedexDialogProps) {
                   </div>
                 </div>
 
-                {activeSpecies.descriptionIt ? (
+                {activeSpeciesDescription ? (
                   <p className="rounded-xl border border-[var(--pr-border)] bg-[var(--pr-surface-alt)] p-2.5 text-[11px] leading-snug text-[var(--pr-text-muted)]">
-                    {activeSpecies.descriptionIt}
+                    {activeSpeciesDescription}
                   </p>
                 ) : detailsLoading ? (
                   <p className="rounded-xl border border-[var(--pr-border)] bg-[var(--pr-surface-alt)] p-2.5 text-[11px] leading-snug text-[var(--pr-text-muted)]">
-                    Caricamento descrizione Pokédex...
+                    {t('pokedex.loadingDescription')}
                   </p>
                 ) : null}
               </div>
@@ -644,8 +648,9 @@ export function PokedexDialog({ open, onClose, data }: PokedexDialogProps) {
               {/* Col 2 — 5 Dot-Rating Attributes + PS Base + Rank + Abilities */}
               <div className="space-y-2.5">
                 <div className="rounded-xl border border-[var(--pr-border)] bg-[var(--pr-surface-alt)] p-3 space-y-2">
-                  {ATTR_LABELS_IT.map(({ key, label }) => {
+                  {PHYSICAL_ATTR_KEYS.map((key) => {
                     const attr = activeSpecies.attributes[key];
+                    const label = getLocalizedAttributeLabel(key, lang);
                     return (
                       <div
                         key={key}
@@ -659,7 +664,11 @@ export function PokedexDialog({ open, onClose, data }: PokedexDialogProps) {
                             value={attr.min}
                             max={attr.max}
                             size="xs"
-                            ariaLabel={`${label} base ${attr.min} su limite ${attr.max}`}
+                            ariaLabel={t('pokedex.statDotsAria', {
+                              label,
+                              min: attr.min,
+                              max: attr.max,
+                            })}
                           />
                         </div>
                         <span className="font-mono-num w-8 shrink-0 text-right text-[10px] font-bold text-[var(--pr-text-muted)]">
@@ -674,7 +683,7 @@ export function PokedexDialog({ open, onClose, data }: PokedexDialogProps) {
                   <div className="flex flex-col items-center justify-center rounded-xl border border-[var(--pr-border)] bg-[var(--pr-surface-alt)] px-2 py-2 text-center">
                     <span className="inline-flex items-center gap-1 text-[9px] font-extrabold uppercase tracking-wider text-[var(--pr-text-muted)]">
                       <HpHeartIcon size={11} className="text-[var(--pr-pokedex-red)]" />
-                      PS Base
+                      {t('pokedex.baseHp')}
                     </span>
                     <span className="font-display text-2xl font-extrabold leading-tight text-[var(--pr-text)]">
                       {activeSpecies.baseHp}
@@ -682,7 +691,7 @@ export function PokedexDialog({ open, onClose, data }: PokedexDialogProps) {
                   </div>
                   <div className="flex min-w-0 flex-col items-center justify-center gap-1 rounded-xl border border-[var(--pr-border)] bg-[var(--pr-surface-alt)] px-2 py-2 text-center">
                     <span className="text-[9px] font-extrabold uppercase tracking-wider text-[var(--pr-text-muted)]">
-                      Rango Suggerito
+                      {t('pokedex.suggestedRank')}
                     </span>
                     <RankBadge rank={activeSpecies.suggestedRank} size="sm" />
                   </div>
@@ -691,19 +700,23 @@ export function PokedexDialog({ open, onClose, data }: PokedexDialogProps) {
                 {activeSpecies.abilities.length > 0 && (
                   <div className="rounded-xl border border-[var(--pr-border)] bg-[var(--pr-surface-alt)] px-3 py-2 text-xs">
                     <p className="text-[9px] font-extrabold uppercase tracking-wider text-[var(--pr-text-muted)]">
-                      Abilità
+                      {t('pokedex.abilities')}
                     </p>
                     <p className="font-bold text-[var(--pr-text)]">
                       {activeSpecies.abilities
-                        .map((id) => data.abilitiesMap[id]?.nameIt ?? data.abilitiesMap[id]?.name ?? id)
+                        .map((id) =>
+                          data.abilitiesMap[id]
+                            ? getLocalizedAbilityName(data.abilitiesMap[id], lang)
+                            : id,
+                        )
                         .join(' · ')}
                     </p>
                   </div>
                 )}
 
                 <div className="flex flex-wrap gap-1">
-                  {activeSpecies.types.map((t) => (
-                    <TypeBadge key={t} type={t} typeChart={data.typeChart} size="sm" />
+                  {activeSpecies.types.map((typeKey) => (
+                    <TypeBadge key={typeKey} type={typeKey} typeChart={data.typeChart} size="sm" />
                   ))}
                 </div>
               </div>
@@ -717,14 +730,14 @@ export function PokedexDialog({ open, onClose, data }: PokedexDialogProps) {
                     color: headerInk,
                   }}
                 >
-                  <span>Rango</span>
-                  <span>Tipo</span>
-                  <span>Nome della Mossa</span>
+                  <span>{t('pokedex.learnset.rank')}</span>
+                  <span>{t('pokedex.learnset.type')}</span>
+                  <span>{t('pokedex.learnset.moveName')}</span>
                 </div>
                 {activeSpecies.learnset.length === 0 ? (
                   <div className="p-4 text-center text-xs text-[var(--pr-text-muted)]">
                     {detailsLoading ? (
-                      <p>Caricamento mosse della specie...</p>
+                      <p>{t('pokedex.learnset.loading')}</p>
                     ) : detailsError ? (
                       <div className="space-y-2">
                         <p>{detailsError}</p>
@@ -736,11 +749,11 @@ export function PokedexDialog({ open, onClose, data }: PokedexDialogProps) {
                           }}
                           className="pr-btn-secondary px-2.5 py-1 text-[11px]"
                         >
-                          Riprova
+                          {t('shell.retry')}
                         </button>
                       </div>
                     ) : (
-                      <p>Nessuna mossa catalogata.</p>
+                      <p>{t('pokedex.learnset.empty')}</p>
                     )}
                   </div>
                 ) : (
@@ -771,7 +784,7 @@ export function PokedexDialog({ open, onClose, data }: PokedexDialogProps) {
                               />
                             )}
                             <span className="truncate font-semibold text-[var(--pr-text)]">
-                              {move?.nameIt ?? move?.name ?? entry.moveId}
+                              {move ? getLocalizedMoveName(move, lang) : entry.moveId}
                             </span>
                           </div>
                         </div>
@@ -792,9 +805,7 @@ export function PokedexDialog({ open, onClose, data }: PokedexDialogProps) {
               className="pr-sketch-watermark pr-sketch-subtle right-3 top-1/2 h-24 w-24 -translate-y-1/2 object-contain"
             />
             <PokeballIcon size={18} className="shrink-0 text-[var(--pr-pokedex-red)]" />
-            <span>
-              Seleziona una specie dall&apos;elenco per aprire la scheda Pokédex in stile Corebook 3.0.
-            </span>
+            <span>{t('pokedex.selectHint')}</span>
           </div>
         )}
 
@@ -803,15 +814,19 @@ export function PokedexDialog({ open, onClose, data }: PokedexDialogProps) {
           <div className="flex flex-wrap items-center gap-1.5">
             {(
               [
-                { id: 'all', label: `Tutti (${allSpecies.length})` },
-                { id: 'caught', label: `Catturati (${stats.caughtCount})` },
+                { id: 'all', label: t('pokedex.filter.all', { count: allSpecies.length }) },
+                { id: 'caught', label: t('pokedex.filter.caught', { count: stats.caughtCount }) },
                 {
                   id: 'seen_only',
-                  label: `Solo Visti (${Math.max(0, stats.seenCount - stats.caughtCount)})`,
+                  label: t('pokedex.filter.seenOnly', {
+                    count: Math.max(0, stats.seenCount - stats.caughtCount),
+                  }),
                 },
                 {
                   id: 'unseen',
-                  label: `Non ancora visti (${Math.max(0, stats.totalCount - stats.seenCount)})`,
+                  label: t('pokedex.filter.unseen', {
+                    count: Math.max(0, stats.totalCount - stats.seenCount),
+                  }),
                 },
               ] as Array<{ id: PokedexStatusFilter; label: string }>
             ).map((pill) => (
@@ -846,14 +861,14 @@ export function PokedexDialog({ open, onClose, data }: PokedexDialogProps) {
                   setSearchQuery(e.target.value);
                   setVisibleCount(PAGE_SIZE);
                 }}
-                placeholder="Cerca per nome o numero Dex (es. Pikachu, 025)..."
-                aria-label="Cerca nel Pokédex"
+                placeholder={t('pokedex.searchPlaceholder')}
+                aria-label={t('pokedex.searchAria')}
                 className="pr-input py-2 pl-8 pr-3 text-xs"
               />
             </div>
 
             <select
-              aria-label="Filtra per Tipo"
+              aria-label={t('pokedex.typeFilterAria')}
               value={typeFilter}
               onChange={(e) => {
                 setTypeFilter(e.target.value as PokemonType | '');
@@ -861,10 +876,10 @@ export function PokedexDialog({ open, onClose, data }: PokedexDialogProps) {
               }}
               className="pr-input py-2 text-xs"
             >
-              <option value="">Tutti i Tipi</option>
-              {POKEMON_TYPES.map((t) => (
-                <option key={t} value={t}>
-                  {TYPE_LABELS_IT[t]}
+              <option value="">{t('pokedex.allTypes')}</option>
+              {POKEMON_TYPES.map((typeKey) => (
+                <option key={typeKey} value={typeKey}>
+                  {getLocalizedTypeLabel(typeKey, lang)}
                 </option>
               ))}
             </select>
@@ -874,29 +889,29 @@ export function PokedexDialog({ open, onClose, data }: PokedexDialogProps) {
         {/* Results count */}
         <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] text-[var(--pr-text-muted)]">
           <span>
-            Mostrando{' '}
+            {t('pokedex.resultsShowingBefore')}{' '}
             <strong className="font-mono-num text-[var(--pr-text)]">
               {visibleSpecies.length}
             </strong>{' '}
-            di{' '}
+            {t('pokedex.resultsShowingMid')}{' '}
             <strong className="font-mono-num text-[var(--pr-text)]">
               {filteredSpecies.length}
             </strong>{' '}
-            specie · Tocca una scheda per i dettagli
+            {t('pokedex.resultsShowingAfter')}
           </span>
           {!canQuickMark && (
-            <span>Solo il Master può segnare manualmente Visto/Catturato in Live.</span>
+            <span>{t('pokedex.liveMasterOnlyHint')}</span>
           )}
         </div>
 
         {/* Grid of species cards */}
         {!data ? (
           <p className="py-8 text-center text-sm text-[var(--pr-text-muted)]">
-            Caricamento dati Pokédex in corso...
+            {t('pokedex.loadingData')}
           </p>
         ) : filteredSpecies.length === 0 ? (
           <p className="rounded-xl border border-dashed border-[var(--pr-border-strong)] bg-[var(--pr-surface-inset)] py-8 text-center text-xs text-[var(--pr-text-muted)]">
-            Nessuna specie corrisponde ai filtri selezionati.
+            {t('pokedex.emptyFiltered')}
           </p>
         ) : (
           <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2 lg:grid-cols-3">
@@ -905,6 +920,7 @@ export function PokedexDialog({ open, onClose, data }: PokedexDialogProps) {
               const isSeen = isCaught || seenSet.has(sp.id);
               const isBusy = busyIds.has(sp.id);
               const isSelected = selectedSpecies?.id === sp.id;
+              const speciesName = getLocalizedSpeciesName(sp, lang);
 
               return (
                 <article
@@ -949,7 +965,7 @@ export function PokedexDialog({ open, onClose, data }: PokedexDialogProps) {
                               size={11}
                               className="text-[var(--pr-accent-emerald-text)]"
                             />
-                            Catturato
+                            {t('pokedex.status.caught')}
                           </span>
                         ) : isSeen ? (
                           <span className="inline-flex items-center gap-1 rounded-full border border-[var(--pr-accent-sky)]/45 bg-[var(--pr-chip-sky-bg)] px-2 py-0.5 text-[10px] font-bold text-[var(--pr-accent-sky-text)]">
@@ -957,25 +973,25 @@ export function PokedexDialog({ open, onClose, data }: PokedexDialogProps) {
                               size={11}
                               className="opacity-70 text-[var(--pr-accent-sky-text)]"
                             />
-                            Visto
+                            {t('pokedex.status.seen')}
                           </span>
                         ) : (
                           <span className="inline-flex items-center gap-1 rounded-full border border-[var(--pr-border-strong)] bg-[var(--pr-surface-alt)] px-2 py-0.5 text-[10px] font-semibold text-[var(--pr-text-subtle)]">
                             <HelpCircle className="h-2.5 w-2.5" aria-hidden="true" />
-                            Sconosciuto
+                            {t('pokedex.status.unseen')}
                           </span>
                         )}
                       </span>
 
                       <span className="font-display block truncate text-sm font-bold text-[var(--pr-text)]">
-                        {sp.name}
+                        {speciesName}
                       </span>
 
                       <span className="flex flex-wrap items-center gap-1">
-                        {sp.types.map((t) => (
+                        {sp.types.map((typeKey) => (
                           <TypeBadge
-                            key={t}
-                            type={t}
+                            key={typeKey}
+                            type={typeKey}
                             typeChart={data.typeChart}
                             size="sm"
                           />
@@ -991,21 +1007,21 @@ export function PokedexDialog({ open, onClose, data }: PokedexDialogProps) {
                         <button
                           type="button"
                           disabled={isBusy}
-                          onClick={() => void handleMarkSeen(sp.id, sp.name)}
+                          onClick={() => void handleMarkSeen(sp.id, speciesName)}
                           className="inline-flex flex-1 items-center justify-center gap-1 rounded-lg border border-[var(--pr-accent-sky)]/45 bg-[var(--pr-chip-sky-bg)] px-2 py-1.5 text-[11px] font-semibold text-[var(--pr-accent-sky-text)] transition-colors hover:bg-[var(--pr-accent-sky)]/22 disabled:opacity-50"
                         >
                           <Eye className="h-3 w-3" aria-hidden="true" />
-                          Segna Visto
+                          {t('pokedex.markSeen')}
                         </button>
                       )}
                       <button
                         type="button"
                         disabled={isBusy}
-                        onClick={() => void handleMarkCaught(sp.id, sp.name)}
+                        onClick={() => void handleMarkCaught(sp.id, speciesName)}
                         className="inline-flex flex-1 items-center justify-center gap-1 rounded-lg border border-[var(--pr-accent-emerald)]/45 bg-[var(--pr-chip-emerald-bg)] px-2 py-1.5 text-[11px] font-semibold text-[var(--pr-accent-emerald-text)] transition-colors hover:bg-[var(--pr-accent-emerald)]/22 disabled:opacity-50"
                       >
                         <CheckCircle2 className="h-3 w-3" aria-hidden="true" />
-                        Segna Catturato
+                        {t('pokedex.markCaught')}
                       </button>
                     </div>
                   )}
@@ -1023,8 +1039,10 @@ export function PokedexDialog({ open, onClose, data }: PokedexDialogProps) {
               onClick={() => setVisibleCount((c) => c + PAGE_SIZE)}
               className="pr-btn-secondary px-5 py-2.5 text-xs font-bold"
             >
-              Mostra altri +{Math.min(PAGE_SIZE, filteredSpecies.length - visibleCount)}{' '}
-              (rimanenti: {filteredSpecies.length - visibleCount})
+              {t('pokedex.loadMore', {
+                step: Math.min(PAGE_SIZE, filteredSpecies.length - visibleCount),
+                remaining: filteredSpecies.length - visibleCount,
+              })}
             </button>
           </div>
         )}
