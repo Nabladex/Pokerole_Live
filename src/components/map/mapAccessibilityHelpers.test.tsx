@@ -2,8 +2,13 @@ import { renderToStaticMarkup } from 'react-dom/server';
 import { describe, expect, it, vi } from 'vitest';
 import type { MapToken, RoomMapScene } from '../../types';
 import {
+  DEFAULT_CURSOR_SCROLL_PADDING_PX,
+  KEYBOARD_PAN_SHIFT_MULTIPLIER,
+  KEYBOARD_PAN_STEP_PX,
   RULER_DRAG_THRESHOLD_PX,
   buildTokenAriaLabel,
+  computeCursorScrollTarget,
+  computeKeyboardPanDelta,
   computeRulerStats,
   createInitialBoardCursor,
   formatRulerAnnouncement,
@@ -232,12 +237,163 @@ describe('mapAccessibilityHelpers', () => {
 
     expect(
       shouldHandleGlobalMapShortcut({
+        target: { tagName: 'DIV', getAttribute: () => 'region' },
+        activeTool: 'select',
+        key: 'ArrowDown',
+        defaultPrevented: false,
+      }),
+    ).toBe(false);
+
+    expect(
+      shouldHandleGlobalMapShortcut({
+        target: { tagName: 'DIV', getAttribute: () => 'region' },
+        activeTool: 'select',
+        key: 'Escape',
+        defaultPrevented: false,
+      }),
+    ).toBe(true);
+
+    expect(
+      shouldHandleGlobalMapShortcut({
         target: { tagName: 'DIV' },
         activeTool: 'ruler',
         key: 'Escape',
         defaultPrevented: false,
       }),
     ).toBe(true);
+  });
+
+  it('computes minimal clamped scroll targets for in-bounds, offscreen, row-0 badge, and 200% zoom cursors', () => {
+    // 200% zoom viewport: 800x500 visible over 1648x1080 scrollable area
+    const board = {
+      width: 1600,
+      height: 1000,
+      offsetLeft: 24,
+      offsetTop: 32,
+      cellWidth: 1600 / 12,
+      cellHeight: 1000 / 8,
+    };
+    const baseViewport = {
+      scrollLeft: 0,
+      scrollTop: 0,
+      clientWidth: 800,
+      clientHeight: 500,
+      scrollWidth: 1648,
+      scrollHeight: 1080,
+    };
+
+    // In-bounds cursor stays put
+    const inBounds = computeCursorScrollTarget({
+      cursor: { x: 25, y: 25 },
+      board,
+      viewport: baseViewport,
+      edgePaddingPx: DEFAULT_CURSOR_SCROLL_PADDING_PX,
+    });
+    expect(inBounds).toEqual({ scrollLeft: 0, scrollTop: 0 });
+
+    // Offscreen right & bottom scrolls minimally with 48px padding
+    const offscreenRightBottom = computeCursorScrollTarget({
+      cursor: { x: 60, y: 60 },
+      board,
+      viewport: baseViewport,
+      edgePaddingPx: 48,
+    });
+    expect(offscreenRightBottom.scrollLeft).toBeGreaterThan(0);
+    expect(offscreenRightBottom.scrollTop).toBeGreaterThan(0);
+    expect(offscreenRightBottom.scrollLeft).toBeLessThan(
+      baseViewport.scrollWidth - baseViewport.clientWidth,
+    );
+    expect(offscreenRightBottom.scrollTop).toBeLessThan(
+      baseViewport.scrollHeight - baseViewport.clientHeight,
+    );
+
+    // Bottom-right corner at 200% zoom clamps to max scroll
+    const bottomRight = computeCursorScrollTarget({
+      cursor: { x: 100, y: 100 },
+      board,
+      viewport: baseViewport,
+      edgePaddingPx: 48,
+    });
+    expect(bottomRight).toEqual({
+      scrollLeft: baseViewport.scrollWidth - baseViewport.clientWidth,
+      scrollTop: baseViewport.scrollHeight - baseViewport.clientHeight,
+    });
+
+    // Offscreen left & top from scrolled-down state scrolls back minimally
+    const offscreenLeftTop = computeCursorScrollTarget({
+      cursor: { x: 20, y: 20 },
+      board,
+      viewport: {
+        ...baseViewport,
+        scrollLeft: 600,
+        scrollTop: 400,
+      },
+      edgePaddingPx: 48,
+    });
+    expect(offscreenLeftTop.scrollLeft).toBeLessThan(600);
+    expect(offscreenLeftTop.scrollTop).toBeLessThan(400);
+
+    // Row 0 cursor includes top coordinate badge clearance so -top-5 badge is not clipped
+    const rowZero = computeCursorScrollTarget({
+      cursor: { x: 50, y: (0.5 / 8) * 100 },
+      board,
+      viewport: {
+        ...baseViewport,
+        scrollLeft: 400,
+        scrollTop: 24,
+      },
+      edgePaddingPx: 48,
+    });
+    expect(rowZero.scrollTop).toBe(0);
+
+    // Zero-size board/viewport metrics return current clamped scroll safely
+    const zeroSize = computeCursorScrollTarget({
+      cursor: { x: 50, y: 50 },
+      board: { width: 0, height: 0 },
+      viewport: {
+        scrollLeft: 10,
+        scrollTop: 20,
+        clientWidth: 0,
+        clientHeight: 0,
+        scrollWidth: 0,
+        scrollHeight: 0,
+      },
+    });
+    expect(zeroSize).toEqual({ scrollLeft: 0, scrollTop: 0 });
+  });
+
+  it('computes keyboard pan deltas for normal and Shift Arrow keys and ignores Tab', () => {
+    expect(computeKeyboardPanDelta('ArrowLeft')).toEqual({
+      dx: -KEYBOARD_PAN_STEP_PX,
+      dy: 0,
+    });
+    expect(computeKeyboardPanDelta('ArrowRight')).toEqual({
+      dx: KEYBOARD_PAN_STEP_PX,
+      dy: 0,
+    });
+    expect(computeKeyboardPanDelta('ArrowUp')).toEqual({
+      dx: 0,
+      dy: -KEYBOARD_PAN_STEP_PX,
+    });
+    expect(computeKeyboardPanDelta('ArrowDown')).toEqual({
+      dx: 0,
+      dy: KEYBOARD_PAN_STEP_PX,
+    });
+
+    const shiftStep = KEYBOARD_PAN_STEP_PX * KEYBOARD_PAN_SHIFT_MULTIPLIER;
+    expect(computeKeyboardPanDelta('ArrowRight', { shiftKey: true })).toEqual({
+      dx: shiftStep,
+      dy: 0,
+    });
+    expect(computeKeyboardPanDelta('ArrowUp', { shiftKey: true })).toEqual({
+      dx: 0,
+      dy: -shiftStep,
+    });
+
+    // Tab and other non-arrow keys must not be intercepted
+    expect(computeKeyboardPanDelta('Tab')).toBeNull();
+    expect(computeKeyboardPanDelta('Enter')).toBeNull();
+    expect(computeKeyboardPanDelta('Escape')).toBeNull();
   });
 });
 
@@ -295,6 +451,8 @@ describe('Map accessibility components markup', () => {
       />,
     );
 
+    expect(html).toContain('role="region"');
+    expect(html).toContain('aria-label="Area scorrevole mappa Radura Tattica"');
     expect(html).toContain('role="application"');
     expect(html).toContain('tabindex="0"');
     expect(html).toContain('aria-roledescription="plancia mappa"');

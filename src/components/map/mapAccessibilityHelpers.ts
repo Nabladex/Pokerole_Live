@@ -26,6 +26,140 @@ export type RulerPhase = 'idle' | 'dragging' | 'anchored' | 'locked';
 
 export const RULER_DRAG_THRESHOLD_PX = 4;
 
+export const DEFAULT_CURSOR_SCROLL_PADDING_PX = 48;
+export const CURSOR_TOP_BADGE_CLEARANCE_PX = 24;
+export const KEYBOARD_PAN_STEP_PX = 80;
+export const KEYBOARD_PAN_SHIFT_MULTIPLIER = 3;
+
+export interface CursorScrollBoardMetrics {
+  width: number;
+  height: number;
+  offsetLeft?: number;
+  offsetTop?: number;
+  cellWidth?: number;
+  cellHeight?: number;
+}
+
+export interface CursorScrollViewportMetrics {
+  scrollLeft: number;
+  scrollTop: number;
+  clientWidth: number;
+  clientHeight: number;
+  scrollWidth: number;
+  scrollHeight: number;
+}
+
+export interface CursorScrollTarget {
+  scrollLeft: number;
+  scrollTop: number;
+}
+
+function clampScrollOffset(value: number, max: number): number {
+  if (!Number.isFinite(value)) return 0;
+  return Math.max(0, Math.min(Math.max(0, max), value));
+}
+
+export function computeCursorScrollTarget(params: {
+  cursor: Pick<BoardCursor, 'x' | 'y'>;
+  board: CursorScrollBoardMetrics;
+  viewport: CursorScrollViewportMetrics;
+  edgePaddingPx?: number;
+  topBadgeClearancePx?: number;
+}): CursorScrollTarget {
+  const {
+    cursor,
+    board,
+    viewport,
+    edgePaddingPx = DEFAULT_CURSOR_SCROLL_PADDING_PX,
+    topBadgeClearancePx = CURSOR_TOP_BADGE_CLEARANCE_PX,
+  } = params;
+
+  const maxScrollLeft = Math.max(0, viewport.scrollWidth - viewport.clientWidth);
+  const maxScrollTop = Math.max(0, viewport.scrollHeight - viewport.clientHeight);
+  const currentScrollLeft = clampScrollOffset(viewport.scrollLeft, maxScrollLeft);
+  const currentScrollTop = clampScrollOffset(viewport.scrollTop, maxScrollTop);
+
+  if (
+    board.width <= 0 ||
+    board.height <= 0 ||
+    viewport.clientWidth <= 0 ||
+    viewport.clientHeight <= 0
+  ) {
+    return {
+      scrollLeft: currentScrollLeft,
+      scrollTop: currentScrollTop,
+    };
+  }
+
+  const offsetLeft = board.offsetLeft ?? 0;
+  const offsetTop = board.offsetTop ?? 0;
+  const centerX = offsetLeft + (clampPercent(cursor.x) / 100) * board.width;
+  const centerY = offsetTop + (clampPercent(cursor.y) / 100) * board.height;
+
+  const halfW = Math.max(0, (board.cellWidth ?? 0) / 2);
+  const halfH = Math.max(0, (board.cellHeight ?? 0) / 2);
+  const safePadding = Math.max(0, edgePaddingPx);
+  const safeTopBadge = Math.max(0, topBadgeClearancePx);
+
+  const cursorLeft = centerX - halfW;
+  const cursorRight = centerX + halfW;
+  const cursorTop = centerY - halfH - safeTopBadge;
+  const cursorBottom = centerY + halfH;
+
+  const cursorSpanX = cursorRight - cursorLeft;
+  const cursorSpanY = cursorBottom - cursorTop;
+  const effectivePadX = Math.min(
+    safePadding,
+    Math.max(0, (viewport.clientWidth - cursorSpanX) / 2),
+  );
+  const effectivePadY = Math.min(
+    safePadding,
+    Math.max(0, (viewport.clientHeight - cursorSpanY) / 2),
+  );
+
+  let nextScrollLeft = currentScrollLeft;
+  if (cursorLeft < currentScrollLeft + effectivePadX) {
+    nextScrollLeft = cursorLeft - effectivePadX;
+  } else if (cursorRight > currentScrollLeft + viewport.clientWidth - effectivePadX) {
+    nextScrollLeft = cursorRight - viewport.clientWidth + effectivePadX;
+  }
+
+  let nextScrollTop = currentScrollTop;
+  if (cursorTop < currentScrollTop + effectivePadY) {
+    nextScrollTop = cursorTop - effectivePadY;
+  } else if (cursorBottom > currentScrollTop + viewport.clientHeight - effectivePadY) {
+    nextScrollTop = cursorBottom - viewport.clientHeight + effectivePadY;
+  }
+
+  return {
+    scrollLeft: clampScrollOffset(nextScrollLeft, maxScrollLeft),
+    scrollTop: clampScrollOffset(nextScrollTop, maxScrollTop),
+  };
+}
+
+export function computeKeyboardPanDelta(
+  key: string,
+  options: { shiftKey?: boolean; stepPx?: number } = {},
+): { dx: number; dy: number } | null {
+  const baseStep = Math.max(1, options.stepPx ?? KEYBOARD_PAN_STEP_PX);
+  const step = options.shiftKey
+    ? baseStep * KEYBOARD_PAN_SHIFT_MULTIPLIER
+    : baseStep;
+
+  switch (key) {
+    case 'ArrowLeft':
+      return { dx: -step, dy: 0 };
+    case 'ArrowRight':
+      return { dx: step, dy: 0 };
+    case 'ArrowUp':
+      return { dx: 0, dy: -step };
+    case 'ArrowDown':
+      return { dx: 0, dy: step };
+    default:
+      return null;
+  }
+}
+
 type GridSceneSlice = Pick<
   RoomMapScene,
   'showGrid' | 'gridCols' | 'gridRows' | 'metersPerCell'
@@ -299,6 +433,7 @@ export function shouldHandleGlobalMapShortcut(params: {
       tag === 'A' ||
       role === 'button' ||
       role === 'application' ||
+      role === 'region' ||
       Boolean(target.closest?.('button, a, aside, [role="toolbar"], [role="application"]'))
     ) {
       return false;
