@@ -2,8 +2,10 @@ import {
   calculateDerivedStats,
   doesMoveBypassSubstitute,
   findNpcTrainerForPokemon,
+  getCombatantSide,
   getEffectiveAbilityId,
   normalizeTrainer,
+  resolveBattleSides,
   stripWildNicknameSuffix,
   type AccuracyInput,
   type DamageRollResult,
@@ -18,6 +20,7 @@ import type {
   ActiveTransformation,
   ArenaState,
   AttributeOrTraitKey,
+  BattleSide,
   BattlefieldState,
   CombatLogEntry,
   CombatantTurnEntry,
@@ -30,6 +33,7 @@ import type {
   PokeBallId,
   PokemonInstance,
   PokemonSpecies,
+  ScreenId,
   SkillKey,
   StatModifiers,
   StatusAilmentId,
@@ -541,6 +545,104 @@ export function resolveCombatantTransform(params: {
     return battlefield.defenderTransform ?? undefined;
   }
   return undefined;
+}
+
+export interface ResolveTargetCombatContextParams {
+  arena: Pick<
+    ArenaState,
+    | 'attackerId'
+    | 'defenderId'
+    | 'attackerModifiers'
+    | 'defenderModifiers'
+    | 'modifiersByRefId'
+    | 'battlefield'
+  >;
+  battlefield?: BattlefieldState;
+  targetRefId: string;
+  attackerRefId?: string | null;
+  defenderRefId?: string | null;
+}
+
+export interface TargetCombatContext {
+  targetSide: BattleSide | null;
+  modifiers: StatModifiers;
+  transform: ActiveTransformation | undefined;
+  screens: ScreenId[];
+}
+
+/**
+ * Resolves a target's combat context in multi-target and single-target Arena flows:
+ * - `modifiers` from `arena.modifiersByRefId` with primary slot fallback
+ * - `transform` via `resolveCombatantTransform` (`battlefield.transformsByRefId` + slot fallback)
+ * - side-specific `screens` via `resolveBattleSides` and `getCombatantSide`
+ */
+export function resolveTargetCombatContext(
+  params: ResolveTargetCombatContextParams,
+): TargetCombatContext {
+  const { arena, targetRefId } = params;
+  const primaryAttackerId =
+    params.attackerRefId !== undefined ? params.attackerRefId : arena.attackerId;
+  const primaryDefenderId =
+    params.defenderRefId !== undefined ? params.defenderRefId : arena.defenderId;
+  const battlefield = params.battlefield ?? arena.battlefield;
+
+  const mappedMods = arena.modifiersByRefId?.[targetRefId];
+  let modifiers: StatModifiers;
+  if (mappedMods && Object.keys(mappedMods).length > 0) {
+    modifiers = { ...mappedMods };
+  } else if (primaryDefenderId && targetRefId === primaryDefenderId) {
+    modifiers = { ...(arena.defenderModifiers ?? {}) };
+  } else if (primaryAttackerId && targetRefId === primaryAttackerId) {
+    modifiers = { ...(arena.attackerModifiers ?? {}) };
+  } else {
+    modifiers = { ...(mappedMods ?? {}) };
+  }
+
+  const transform = battlefield
+    ? resolveCombatantTransform({
+        battlefield,
+        refId: targetRefId,
+        attackerRefId: primaryAttackerId,
+        defenderRefId: primaryDefenderId,
+      })
+    : undefined;
+
+  const sides = resolveBattleSides({
+    attackerId: primaryAttackerId ?? null,
+    defenderId: primaryDefenderId ?? null,
+    battlefield,
+  });
+  const targetSide = getCombatantSide(targetRefId, sides);
+  const attackerSide = primaryAttackerId
+    ? getCombatantSide(primaryAttackerId, sides)
+    : null;
+  const defenderSide = primaryDefenderId
+    ? getCombatantSide(primaryDefenderId, sides)
+    : null;
+
+  const attackerScreens = battlefield?.attackerScreens ?? [];
+  const defenderScreens = battlefield?.defenderScreens ?? [];
+  let screens: ScreenId[];
+  if (primaryAttackerId && targetRefId === primaryAttackerId) {
+    screens = [...attackerScreens];
+  } else if (primaryDefenderId && targetRefId === primaryDefenderId) {
+    screens = [...defenderScreens];
+  } else if (targetSide && attackerSide && targetSide === attackerSide) {
+    screens = [...attackerScreens];
+  } else if (targetSide && defenderSide && targetSide === defenderSide) {
+    screens = [...defenderScreens];
+  } else if (targetSide === 'ally') {
+    screens = [...attackerScreens];
+  } else {
+    screens = [...defenderScreens];
+  }
+
+  return {
+    targetSide,
+    modifiers,
+    transform,
+    screens,
+  };
 }
 
 export function resolveCombatantTailwindActive(params: {

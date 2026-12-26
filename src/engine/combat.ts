@@ -3097,6 +3097,87 @@ export function rollRecoilDamage(
   return { roll, recoilDamage: roll.successes };
 }
 
+export interface MoveRecoilInput {
+  move: MoveData;
+  damageResult: Pick<DamageRollResult, 'rolledSuccesses' | 'breakdown'>;
+  attacker: PokemonInstance;
+  rng?: () => number;
+}
+
+export interface MoveRecoilResult {
+  triggered: boolean;
+  blockedByMagicGuard: boolean;
+  diceCount: number;
+  roll: DiceRollResult | null;
+  recoilDamage: number;
+  notes: string[];
+}
+
+/**
+ * Corebook v3.0 ITA [p. 85]: Centralizes Contraccolpo recoil resolution across all Arena paths.
+ * Rolls recoil dice from raw `DamageRollResult.rolledSuccesses` (matching Life Orb parity),
+ * independent of type resistances, screens, shields, or defender HP clamping.
+ */
+export function resolveMoveRecoilDamage(
+  input: MoveRecoilInput,
+): MoveRecoilResult {
+  const { move, damageResult, attacker, rng = Math.random } = input;
+  if (
+    !detectMoveRecoil(move) ||
+    damageResult.breakdown.isSupport ||
+    damageResult.breakdown.immune
+  ) {
+    return {
+      triggered: false,
+      blockedByMagicGuard: false,
+      diceCount: 0,
+      roll: null,
+      recoilDamage: 0,
+      notes: [],
+    };
+  }
+
+  const diceCount = Math.max(0, Math.floor(damageResult.rolledSuccesses));
+  if (diceCount <= 0) {
+    return {
+      triggered: false,
+      blockedByMagicGuard: false,
+      diceCount: 0,
+      roll: null,
+      recoilDamage: 0,
+      notes: [],
+    };
+  }
+
+  if (isImmuneToIndirectDamage(attacker)) {
+    return {
+      triggered: true,
+      blockedByMagicGuard: true,
+      diceCount,
+      roll: null,
+      recoilDamage: 0,
+      notes: [
+        `${attacker.nickname}: danno da Contraccolpo bloccato da Magicscudo!`,
+      ],
+    };
+  }
+
+  const { roll, recoilDamage } = rollRecoilDamage(diceCount, rng);
+  const notes =
+    recoilDamage > 0
+      ? [`${attacker.nickname} −${recoilDamage} PS (Contraccolpo ${diceCount} d6)`]
+      : [];
+
+  return {
+    triggered: true,
+    blockedByMagicGuard: false,
+    diceCount,
+    roll,
+    recoilDamage,
+    notes,
+  };
+}
+
 export interface MultiHitSummary {
   hitsAttempted: number;
   hitsLanded: number;

@@ -1847,31 +1847,56 @@ export function applyMultiTargetCombatHitInArena(params: {
     });
   }
 
-  // Collect updated target pokemons and sync matching primary slot modifiers & channels
+  // Collect updated target pokemons and sync primary slot + secondary target modifiers & channels
   const updatedTargets: PokemonInstance[] = [];
   for (const target of payload.targetResolutions) {
     if (target.updatedPokemon) {
       updatedTargets.push(normalizePokemonInstance(target.updatedPokemon));
     }
-    if (
-      target.statModifiers &&
-      (target.targetRefId === nextArena.defenderId ||
-        target.targetRefId === nextArena.attackerId)
-    ) {
-      const targetSide: 'attacker' | 'defender' =
-        target.targetRefId === nextArena.attackerId ? 'attacker' : 'defender';
-      const targetModKey =
-        targetSide === 'attacker' ? 'attackerModifiers' : 'defenderModifiers';
-      const targetChanKey =
-        targetSide === 'attacker'
-          ? 'attackerModifierChannels'
-          : 'defenderModifierChannels';
+    if (target.statModifiers) {
       const built = clampAndBuildChannels(target.statModifiers);
-      nextArena = {
-        ...nextArena,
-        [targetModKey]: built.mods,
-        [targetChanKey]: built.channels,
-      };
+      if (
+        target.targetRefId === nextArena.defenderId ||
+        target.targetRefId === nextArena.attackerId
+      ) {
+        const targetSide: 'attacker' | 'defender' =
+          target.targetRefId === nextArena.attackerId ? 'attacker' : 'defender';
+        const targetModKey =
+          targetSide === 'attacker' ? 'attackerModifiers' : 'defenderModifiers';
+        const targetChanKey =
+          targetSide === 'attacker'
+            ? 'attackerModifierChannels'
+            : 'defenderModifierChannels';
+        nextArena = {
+          ...nextArena,
+          [targetModKey]: built.mods,
+          [targetChanKey]: built.channels,
+          ...(nextArena.modifiersByRefId?.[target.targetRefId] !== undefined
+            ? {
+                modifiersByRefId: {
+                  ...nextArena.modifiersByRefId,
+                  [target.targetRefId]: built.mods,
+                },
+                modifierChannelsByRefId: {
+                  ...(nextArena.modifierChannelsByRefId ?? {}),
+                  [target.targetRefId]: built.channels,
+                },
+              }
+            : {}),
+        };
+      } else {
+        nextArena = {
+          ...nextArena,
+          modifiersByRefId: {
+            ...(nextArena.modifiersByRefId ?? {}),
+            [target.targetRefId]: built.mods,
+          },
+          modifierChannelsByRefId: {
+            ...(nextArena.modifierChannelsByRefId ?? {}),
+            [target.targetRefId]: built.channels,
+          },
+        };
+      }
     }
   }
 
