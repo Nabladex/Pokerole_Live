@@ -1961,8 +1961,10 @@ export function resolveEndRoundCommitState(params: {
   const now = params.now ?? Date.now();
   const { payload } = params;
   let nextArena = normalizeArenaState(params.arena);
-  let nextWeather: WeatherId =
-    payload.weather !== undefined ? payload.weather : params.weather;
+  const nextWeather: WeatherId =
+    payload.weather !== undefined && VALID_WEATHER_IDS.has(payload.weather)
+      ? payload.weather
+      : params.weather;
 
   if (
     typeof payload.attackerDexterityDelta === 'number' &&
@@ -1977,10 +1979,29 @@ export function resolveEndRoundCommitState(params: {
       prevMods.dexterity ?? 0,
     );
     prevMods.dexterity = res.netValue;
+    const attackerRefId = nextArena.attackerId;
     nextArena = {
       ...nextArena,
       attackerModifiers: prevMods,
       attackerModifierChannels: res.next,
+      ...(attackerRefId &&
+      nextArena.modifiersByRefId &&
+      Object.prototype.hasOwnProperty.call(
+        nextArena.modifiersByRefId,
+        attackerRefId,
+      ) &&
+      nextArena.modifiersByRefId[attackerRefId] !== undefined
+        ? {
+            modifiersByRefId: {
+              ...nextArena.modifiersByRefId,
+              [attackerRefId]: { ...prevMods },
+            },
+            modifierChannelsByRefId: {
+              ...(nextArena.modifierChannelsByRefId ?? {}),
+              [attackerRefId]: res.next,
+            },
+          }
+        : {}),
     };
   }
 
@@ -1997,10 +2018,29 @@ export function resolveEndRoundCommitState(params: {
       prevMods.dexterity ?? 0,
     );
     prevMods.dexterity = res.netValue;
+    const defenderRefId = nextArena.defenderId;
     nextArena = {
       ...nextArena,
       defenderModifiers: prevMods,
       defenderModifierChannels: res.next,
+      ...(defenderRefId &&
+      nextArena.modifiersByRefId &&
+      Object.prototype.hasOwnProperty.call(
+        nextArena.modifiersByRefId,
+        defenderRefId,
+      ) &&
+      nextArena.modifiersByRefId[defenderRefId] !== undefined
+        ? {
+            modifiersByRefId: {
+              ...nextArena.modifiersByRefId,
+              [defenderRefId]: { ...prevMods },
+            },
+            modifierChannelsByRefId: {
+              ...(nextArena.modifierChannelsByRefId ?? {}),
+              [defenderRefId]: res.next,
+            },
+          }
+        : {}),
     };
   }
 
@@ -2057,7 +2097,11 @@ export function resolveEndRoundCommitState(params: {
     nextArena = clearPendingReactionBatchInArena(nextArena);
   }
 
-  if (payload.logEntry && payload.logEntry.text.trim().length > 0) {
+  if (
+    payload.logEntry &&
+    typeof payload.logEntry.text === 'string' &&
+    payload.logEntry.text.trim().length > 0
+  ) {
     const entry = makeLocalLogEntry(
       resolvedNextRound,
       payload.logEntry.kind,

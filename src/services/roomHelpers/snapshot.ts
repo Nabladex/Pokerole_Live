@@ -59,7 +59,8 @@ export function isSafeSnapshotPlayerKey(key: string): boolean {
     typeof key === 'string' &&
     key.trim().length > 0 &&
     !DANGEROUS_PLAYER_KEYS.has(key) &&
-    !key.includes('.')
+    !key.includes('.') &&
+    !key.includes('/')
   );
 }
 
@@ -81,8 +82,12 @@ function lookupCachedMapAssetDataUrl(
   const raw =
     mapAssetsById instanceof Map
       ? mapAssetsById.get(assetId)
-      : (mapAssetsById as Readonly<Record<string, string>>)[assetId];
-  return typeof raw === 'string' && raw.startsWith('data:') ? raw : undefined;
+      : Object.prototype.hasOwnProperty.call(mapAssetsById, assetId)
+        ? (mapAssetsById as Readonly<Record<string, string>>)[assetId]
+        : undefined;
+  return typeof raw === 'string' && /^data:image\//i.test(raw)
+    ? raw
+    : undefined;
 }
 
 export function exportLiveRoomSnapshotJson(
