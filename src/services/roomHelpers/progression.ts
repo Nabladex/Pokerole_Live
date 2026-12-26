@@ -456,19 +456,13 @@ export function applyEvolutionInRoomDoc(
     return { ok: false, messageIt: 'Pokémon non trovato nella squadra del giocatore.' };
   }
 
-  const nextInventory = { ...(player.inventory ?? {}) };
   if (payload.consumeInventoryItemId) {
-    const curCount = nextInventory[payload.consumeInventoryItemId] ?? 0;
+    const curCount = player.inventory?.[payload.consumeInventoryItemId] ?? 0;
     if (curCount <= 0) {
       return {
         ok: false,
         messageIt: `Strumento evolutivo mancante nello Zaino (${payload.consumeInventoryItemId}).`,
       };
-    }
-    if (curCount > 1) {
-      nextInventory[payload.consumeInventoryItemId] = curCount - 1;
-    } else {
-      delete nextInventory[payload.consumeInventoryItemId];
     }
   }
 
@@ -483,6 +477,22 @@ export function applyEvolutionInRoomDoc(
       keepNickname: payload.keepNickname,
     },
   );
+  if (!evo.ok) {
+    return {
+      ok: false,
+      messageIt: evo.errorIt ?? 'Evoluzione non valida.',
+    };
+  }
+
+  const nextInventory = { ...(player.inventory ?? {}) };
+  if (payload.consumeInventoryItemId) {
+    const curCount = nextInventory[payload.consumeInventoryItemId] ?? 0;
+    if (curCount > 1) {
+      nextInventory[payload.consumeInventoryItemId] = curCount - 1;
+    } else {
+      delete nextInventory[payload.consumeInventoryItemId];
+    }
+  }
 
   const nextPokemon: PokemonInstance = { ...evo.updatedPokemon };
   const heldItemConsumed = Boolean(payload.consumeHeldItem && nextPokemon.heldItem);

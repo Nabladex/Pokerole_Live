@@ -164,6 +164,12 @@ export function evolveTeamPokemon(payload: {
       keepNickname: payload.keepNickname,
     },
   );
+  if (!evo.ok) {
+    return {
+      ok: false,
+      messageIt: evo.errorIt ?? 'Evoluzione non valida.',
+    };
+  }
   let nextPokemon: PokemonInstance = evo.updatedPokemon;
   if (payload.consumeHeldItem && nextPokemon.heldItem) {
     nextPokemon = { ...nextPokemon, heldItem: undefined };
