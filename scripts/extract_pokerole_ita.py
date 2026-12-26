@@ -16,7 +16,10 @@ from collections import Counter, defaultdict
 from pathlib import Path
 from typing import Any
 
-import pymupdf
+try:
+    import pymupdf
+except ImportError:
+    pymupdf = None  # type: ignore[assignment]
 
 ROOT_DIR = Path(__file__).resolve().parent.parent
 DATA_DIR = ROOT_DIR / "public" / "data"
@@ -776,33 +779,24 @@ def parse_move_mechanics(
         target = "single"
     mech["target"] = target
 
-    # Low Accuracy (from text OR right-side icon zone "Precisione" followed by 1..5)
+    # Split sentences cleanly for unconditional/chance parsing
+    sentences = [s.strip() for s in re.split(r"(?<=[.!;])\s+", eff_clean) if s.strip()]
+
+    # Low Accuracy (only from explicit "Bassa Precisione <N>" text)
     low_acc = 0
     m_la = re.search(r"bassa precisione\s*(\d+)", eff_low)
     if m_la:
         low_acc = int(m_la.group(1))
-    else:
-        sorted_icons = sorted(icon_lines, key=lambda t: t[0])
-        for idx, (iy, itxt) in enumerate(sorted_icons):
-            if strip_accents_lower(itxt) == "precisione":
-                # Look for integer 1..5 in icon zone right below 'Precisione'
-                for ny, ntxt in sorted_icons[idx + 1:]:
-                    if 0 <= (ny - iy) <= 35:
-                        m_d = re.fullmatch(r"[-−]?(\d+)", ntxt.strip())
-                        if m_d:
-                            val = int(m_d.group(1))
-                            if 1 <= val <= 5:
-                                low_acc = val
-                                break
-                if low_acc:
-                    break
     if low_acc > 0:
         mech["lowAccuracy"] = low_acc
 
     # Critical / Never Miss / Flags
     if re.search(r"critico elevato|alto critico", eff_low):
         mech["highCritical"] = True
-    if re.search(r"inevitabile|non sbaglia mai|infallibile", eff_low):
+    if low_acc == 0 and any(
+        re.fullmatch(r"(?:inevitabile|non sbaglia mai|infallibile)[.!;]?", strip_accents_lower(sent))
+        for sent in sentences
+    ):
         mech["neverMiss"] = True
     if category == "Special" or re.search(r"a distanza", eff_low):
         mech["isRanged"] = True
@@ -856,8 +850,6 @@ def parse_move_mechanics(
 
     # Chance effects ("Tira N Dadi/Dado Opportunità per ...")
     chance_effects: list[dict[str, Any]] = []
-    # Split sentences cleanly for chance vs unconditional parsing
-    sentences = [s.strip() for s in re.split(r"(?<=[.!;])\s+", eff_clean) if s.strip()]
     unconditional_sentences: list[str] = []
 
     for sent in sentences:
@@ -1830,6 +1822,8 @@ def validate_datasets(
 
 
 def main() -> int:
+    if pymupdf is None:
+        raise RuntimeError("pymupdf is required to extract data from the PDF.")
     pdf_path = find_pdf_path()
     print(f"Reading PDF: {pdf_path}")
     doc = pymupdf.open(str(pdf_path))

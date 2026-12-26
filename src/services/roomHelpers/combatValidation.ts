@@ -377,9 +377,11 @@ export function sanitizePlayerCombatPokemon(
   context: PlayerCombatValidationContext,
   candidate: PokemonInstance,
   explicitRefId?: string,
-): { ok: true; pokemon: PokemonInstance; owned: boolean } | { ok: false } {
+):
+  | { ok: true; pokemon: PokemonInstance; owned: boolean; refId?: string }
+  | { ok: false } {
   if (context.role === 'master') {
-    return { ok: true, pokemon: candidate, owned: true };
+    return { ok: true, pokemon: candidate, owned: true, refId: explicitRefId };
   }
   if (!context.roomDoc || !isNonNullObject(candidate)) return { ok: false };
   const combatants = buildRoomCombatants(context.roomDoc, context.playerId);
@@ -395,13 +397,19 @@ export function sanitizePlayerCombatPokemon(
       resolved.refId,
     )
   ) {
-    return { ok: true, pokemon: candidate, owned: true };
+    return {
+      ok: true,
+      pokemon: candidate,
+      owned: true,
+      refId: resolved.refId,
+    };
   }
   if (isPokemonRefAllowedForPlayerInRoomDoc(context, resolved.refId)) {
     return {
       ok: true,
       pokemon: restrictToBattleSafePokemonFields(resolved.pokemon, candidate),
       owned: false,
+      refId: resolved.refId,
     };
   }
   return { ok: false };
@@ -452,6 +460,11 @@ export function sanitizePlayerCombatHitPayload(
   }
   if (!isBattleActiveInRoomDoc(context.roomDoc)) {
     return { ok: false, errorMessage: PLAYER_COMBAT_MASTER_ONLY_ERROR };
+  }
+  if (
+    !isPlayerActiveBattleParticipantInRoomDoc(context.roomDoc, context.playerId)
+  ) {
+    return { ok: false, errorMessage: PLAYER_COMBAT_OWNERSHIP_ONLY_ERROR };
   }
 
   if (payload.weather !== undefined) {
@@ -527,7 +540,12 @@ export function sanitizePlayerCombatHitPayload(
       return { ok: false, errorMessage: PLAYER_COMBAT_OWNERSHIP_ONLY_ERROR };
     }
     sanitizedAttacker = res.pokemon;
-    if (res.owned) hasOwnedCombatant = true;
+    if (
+      res.owned &&
+      isActiveArenaCombatantRefInRoomDoc(context.roomDoc, res.refId)
+    ) {
+      hasOwnedCombatant = true;
+    }
   }
 
   let sanitizedDefender = payload.defenderPokemon;
@@ -537,7 +555,12 @@ export function sanitizePlayerCombatHitPayload(
       return { ok: false, errorMessage: PLAYER_COMBAT_OWNERSHIP_ONLY_ERROR };
     }
     sanitizedDefender = res.pokemon;
-    if (res.owned) hasOwnedCombatant = true;
+    if (
+      res.owned &&
+      isActiveArenaCombatantRefInRoomDoc(context.roomDoc, res.refId)
+    ) {
+      hasOwnedCombatant = true;
+    }
   }
 
   let sanitizedExtra = payload.extraUpdatedPokemons;
@@ -553,7 +576,12 @@ export function sanitizePlayerCombatHitPayload(
           return { ok: false, errorMessage: PLAYER_COMBAT_OWNERSHIP_ONLY_ERROR };
         }
         nextExtra.push(res.pokemon);
-        if (res.owned) hasOwnedCombatant = true;
+        if (
+          res.owned &&
+          isActiveArenaCombatantRefInRoomDoc(context.roomDoc, res.refId)
+        ) {
+          hasOwnedCombatant = true;
+        }
       }
       sanitizedExtra = nextExtra;
     }
@@ -699,6 +727,11 @@ export function sanitizePlayerMultiTargetCombatHitPayload(
   if (!isBattleActiveInRoomDoc(context.roomDoc)) {
     return { ok: false, errorMessage: PLAYER_COMBAT_MASTER_ONLY_ERROR };
   }
+  if (
+    !isPlayerActiveBattleParticipantInRoomDoc(context.roomDoc, context.playerId)
+  ) {
+    return { ok: false, errorMessage: PLAYER_COMBAT_OWNERSHIP_ONLY_ERROR };
+  }
   if (payload.weather !== undefined) {
     if (!VALID_WEATHER_IDS.has(payload.weather)) {
       return { ok: false, errorMessage: PLAYER_COMBAT_MASTER_ONLY_ERROR };
@@ -727,7 +760,8 @@ export function sanitizePlayerMultiTargetCombatHitPayload(
       context.roomDoc,
       context.playerId,
       payload.attackerRefId,
-    )
+    ) ||
+    !isActiveArenaCombatantRefInRoomDoc(context.roomDoc, payload.attackerRefId)
   ) {
     return { ok: false, errorMessage: PLAYER_COMBAT_OWNERSHIP_ONLY_ERROR };
   }
