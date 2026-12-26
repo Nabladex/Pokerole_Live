@@ -593,4 +593,190 @@ describe('useArenaCombatResolution atomic live transactions', () => {
     expect(spies.patchLiveBattle).toHaveBeenCalledWith({ effectsApplied: true });
     expect(spies.logCombatEvent).toHaveBeenCalledTimes(1);
   });
+
+  it('handleApplyDamage gates pendingPivotSwitch and postMoveAppliedForRoll on commitRes.ok and applies them on retry', async () => {
+    const attacker = makeTestPokemon('starter-bulbasaur', 'Bulba Alice', {
+      currentHp: 10,
+    });
+    const defender = makeTestPokemon('wild-rattata', 'Rattata Selvatico', {
+      currentHp: 10,
+    });
+    const move = {
+      id: 'u-turn',
+      name: 'U-Turn',
+      nameIt: 'Retromarcia',
+      type: 'Bug',
+      category: 'Physical',
+      power: 3,
+      accuracyAttribute: 'Dexterity',
+      accuracySkill: 'Brawl',
+      damageAttribute: 'Strength',
+      target: 'Foe',
+      effect: 'User switches out after dealing damage.',
+    } as unknown as MoveData;
+    const damageResult = {
+      finalDamage: 3,
+      chanceResults: [],
+      formulaSummaryText: '3 danni',
+    } as unknown as DamageRollResult;
+
+    hookState.beginRender();
+    const { derived, spies } = buildDerivedFixture({
+      isLive: true,
+      attacker,
+      defender,
+      move,
+      damageResult,
+    });
+    const commitHitResolutionUnified = vi
+      .fn()
+      .mockResolvedValueOnce({ ok: false })
+      .mockResolvedValueOnce({ ok: true });
+    derived.commitHitResolutionUnified = commitHitResolutionUnified;
+
+    const { handleApplyDamage } = invokeArenaCombatResolution({
+      derived,
+      incrementCombatantActions: vi.fn(),
+    });
+
+    // First attempt fails: no phantom pivot banner and postMoveAppliedForRoll stays false
+    await handleApplyDamage();
+    expect(commitHitResolutionUnified).toHaveBeenCalledTimes(1);
+    expect(spies.setPendingPivotSwitch).not.toHaveBeenCalled();
+    expect(spies.setPostMoveAppliedForRoll).not.toHaveBeenCalled();
+
+    // Retry succeeds: pivot banner and postMoveAppliedForRoll(true) apply cleanly
+    await handleApplyDamage();
+    expect(commitHitResolutionUnified).toHaveBeenCalledTimes(2);
+    expect(spies.setPendingPivotSwitch).toHaveBeenCalledTimes(1);
+    expect(spies.setPendingPivotSwitch).toHaveBeenCalledWith(
+      expect.objectContaining({
+        side: 'attacker',
+        fromRefId: 'plr_alice:starter-bulbasaur',
+        moveNameIt: 'Retromarcia',
+      }),
+    );
+    expect(spies.setPostMoveAppliedForRoll).toHaveBeenCalledTimes(1);
+    expect(spies.setPostMoveAppliedForRoll).toHaveBeenCalledWith(true);
+  });
+
+  it('handleApplyMoveEffects gates pendingPivotSwitch and postMoveAppliedForRoll on commitRes.ok and applies them on retry', async () => {
+    const attacker = makeTestPokemon('starter-bulbasaur', 'Bulba Alice', {
+      currentHp: 10,
+    });
+    const defender = makeTestPokemon('wild-rattata', 'Rattata Selvatico', {
+      currentHp: 10,
+    });
+    const move = {
+      id: 'baton-pass',
+      name: 'Baton Pass',
+      nameIt: 'Staffetta',
+      type: 'Normal',
+      category: 'Support',
+      power: 0,
+      accuracyAttribute: 'Dexterity',
+      accuracySkill: 'Perform',
+      damageAttribute: 'None',
+      target: 'Self',
+      effect: 'User switches out passing stat changes.',
+    } as unknown as MoveData;
+
+    hookState.beginRender();
+    const { derived, spies } = buildDerivedFixture({
+      isLive: true,
+      attacker,
+      defender,
+      move,
+    });
+    const commitHitResolutionUnified = vi
+      .fn()
+      .mockResolvedValueOnce({ ok: false })
+      .mockResolvedValueOnce({ ok: true });
+    derived.commitHitResolutionUnified = commitHitResolutionUnified;
+
+    const { handleApplyMoveEffects } = invokeArenaCombatResolution({
+      derived,
+      incrementCombatantActions: vi.fn(),
+    });
+
+    // First attempt fails
+    await handleApplyMoveEffects();
+    expect(commitHitResolutionUnified).toHaveBeenCalledTimes(1);
+    expect(spies.setPendingPivotSwitch).not.toHaveBeenCalled();
+    expect(spies.setPostMoveAppliedForRoll).not.toHaveBeenCalled();
+
+    // Retry succeeds
+    await handleApplyMoveEffects();
+    expect(commitHitResolutionUnified).toHaveBeenCalledTimes(2);
+    expect(spies.setPendingPivotSwitch).toHaveBeenCalledTimes(1);
+    expect(spies.setPendingPivotSwitch).toHaveBeenCalledWith(
+      expect.objectContaining({
+        side: 'attacker',
+        fromRefId: 'plr_alice:starter-bulbasaur',
+        moveNameIt: 'Staffetta',
+        isBatonPass: true,
+      }),
+    );
+    expect(spies.setPostMoveAppliedForRoll).toHaveBeenCalledTimes(1);
+    expect(spies.setPostMoveAppliedForRoll).toHaveBeenCalledWith(true);
+  });
+
+  it('handleRollAccuracy (two-turn move) gates postMoveAppliedForRoll and patchLiveBattle on commitRes.ok', async () => {
+    const attacker = makeTestPokemon('starter-bulbasaur', 'Bulba Alice', {
+      currentHp: 10,
+    });
+    const defender = makeTestPokemon('wild-rattata', 'Rattata Selvatico', {
+      currentHp: 10,
+    });
+    const move = {
+      id: 'dig',
+      name: 'Dig',
+      nameIt: 'Fossa',
+      type: 'Ground',
+      category: 'Physical',
+      power: 3,
+      accuracyAttribute: 'Dexterity',
+      accuracySkill: 'Brawl',
+      damageAttribute: 'Strength',
+      target: 'Foe',
+      effect: 'Underground on turn 1, attacks on turn 2.',
+    } as unknown as MoveData;
+
+    hookState.beginRender();
+    const { derived, spies } = buildDerivedFixture({
+      isLive: true,
+      attacker,
+      defender,
+      move,
+    });
+    const commitHitResolutionUnified = vi
+      .fn()
+      .mockResolvedValueOnce({ ok: false })
+      .mockResolvedValueOnce({ ok: true });
+    derived.commitHitResolutionUnified = commitHitResolutionUnified;
+
+    const { handleRollAccuracy } = invokeArenaCombatResolution({
+      derived,
+      incrementCombatantActions: vi.fn(),
+    });
+
+    // Failed Turn-1 commit must not clear postMoveAppliedForRoll or patch liveBattle
+    await handleRollAccuracy(false);
+    expect(commitHitResolutionUnified).toHaveBeenCalledTimes(1);
+    expect(spies.setPostMoveAppliedForRoll).not.toHaveBeenCalled();
+    expect(spies.patchLiveBattle).not.toHaveBeenCalled();
+
+    // Successful Turn-1 commit clears postMoveAppliedForRoll and patches liveBattle
+    await handleRollAccuracy(false);
+    expect(commitHitResolutionUnified).toHaveBeenCalledTimes(2);
+    expect(spies.setPostMoveAppliedForRoll).toHaveBeenCalledWith(false);
+    expect(spies.patchLiveBattle).toHaveBeenCalledWith(
+      expect.objectContaining({
+        selectedMoveId: 'dig',
+        damageApplied: false,
+        effectsApplied: false,
+        hitResolved: false,
+      }),
+    );
+  });
 });
