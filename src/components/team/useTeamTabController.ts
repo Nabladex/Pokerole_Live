@@ -1438,7 +1438,6 @@ export function useTeamTabController(data: GameData) {
           ok: true,
           text: `${nickname} depositato nel Box PC.`,
         });
-        setProgressionNotice(`${nickname} depositato nel Box PC.`);
       }
     } finally {
       setPcBoxBusy(false);

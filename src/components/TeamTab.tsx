@@ -31,6 +31,7 @@ export function TeamTab({ data }: TeamTabProps) {
     isLive,
     isPokedexAddLocked,
     otherParticipants,
+    pcBoxNotice,
     readyEggsCount,
     setActiveSubTab,
     setCenterIncludePcBox,
@@ -38,6 +39,7 @@ export function TeamTab({ data }: TeamTabProps) {
     setCenterOptionsOpen,
     setCenterRechargeKeyStone,
     setEggsPanelOpen,
+    setPcBoxNotice,
     setSubTabRef,
     subTabsBaseId,
     visibleSubTabs,
@@ -353,6 +355,39 @@ export function TeamTab({ data }: TeamTabProps) {
           </button>
         )}
       </div>
+
+      {pcBoxNotice && (
+        <div
+          role="status"
+          className={`flex flex-wrap items-center justify-between gap-2 rounded-xl border px-3.5 py-2 text-xs ${
+            pcBoxNotice.ok
+              ? 'border-[var(--pr-accent-emerald)]/45 bg-[var(--pr-chip-emerald-bg)] text-[var(--pr-text)]'
+              : 'border-[var(--pr-accent-crimson)]/45 bg-[var(--pr-chip-crimson-bg)] text-[var(--pr-accent-crimson-text)]'
+          }`}
+        >
+          <span>{pcBoxNotice.text}</span>
+          <div className="flex items-center gap-1.5">
+            {pcBoxNotice.ok && effectiveSubTab === 'squadra' && (
+              <button
+                type="button"
+                onClick={() => setActiveSubTab('box')}
+                className="inline-flex min-h-8 items-center gap-1 rounded-lg border border-[var(--pr-accent-sky)]/50 bg-[var(--pr-surface)] px-2.5 py-1 text-xs font-bold text-[var(--pr-accent-sky-text)] transition-colors hover:bg-[var(--pr-surface-hover)]"
+              >
+                <Archive className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+                <span>Apri Box PC</span>
+              </button>
+            )}
+            <button
+              type="button"
+              onClick={() => setPcBoxNotice(null)}
+              aria-label="Chiudi avviso Box PC"
+              className="pr-btn-compact rounded p-0.5 opacity-75 hover:opacity-100"
+            >
+              <X className="h-3.5 w-3.5" aria-hidden="true" />
+            </button>
+          </div>
+        </div>
+      )}
 
       <div
         role="tabpanel"

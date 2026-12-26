@@ -1,4 +1,4 @@
-import { ArrowLeftRight, ChevronDown, Trash2, X } from 'lucide-react';
+import { ArrowLeftRight, Trash2 } from 'lucide-react';
 import teamTwoSketchImg from '../../assets/corebook/sketches/team-2.webp';
 import { calculateDerivedStats } from '../../engine';
 import type { GameData } from '../../hooks/useGameData';
@@ -24,9 +24,7 @@ export function PcBoxSubTab({ ctx, data }: PcBoxSubTabProps) {
     handleSwapWithBox,
     handleWithdrawFromBox,
     pcBoxBusy,
-    pcBoxNotice,
     setConfirmReleaseBoxId,
-    setPcBoxNotice,
     setSwapTargetBoxId,
     swapTargetBoxId,
     team,
@@ -34,14 +32,13 @@ export function PcBoxSubTab({ ctx, data }: PcBoxSubTabProps) {
 
   return (
     <>
-      {/* Box PC (N) - Sezione a scomparsa mobile-first */}
+      {/* Box PC (N) */}
       {effectiveSubTab === 'box' && (
-      <details
-        open
+      <section
         aria-label="Box PC Pokémon"
-        className="pr-card-editorial pr-sketch-container group"
+        className="pr-card-editorial pr-sketch-container"
       >
-        <summary className="pr-sheet-header min-h-11 cursor-pointer list-none transition-colors hover:bg-[var(--pr-surface-hover)] [&::-webkit-details-marker]:hidden">
+        <div className="pr-sheet-header min-h-11">
           <span className="flex items-center gap-2 text-sm font-bold text-[var(--pr-text)]">
             <PokeballIcon size={16} className="shrink-0 text-[var(--pr-accent-sky)]" />
             <span>Box PC ({box.length})</span>
@@ -51,33 +48,9 @@ export function PcBoxSubTab({ ctx, data }: PcBoxSubTabProps) {
               </span>
             )}
           </span>
-          <ChevronDown
-            className="h-4 w-4 text-[var(--pr-text-muted)] transition-transform group-open:rotate-180"
-            aria-hidden="true"
-          />
-        </summary>
+        </div>
 
         <div className="relative space-y-3 p-4">
-          {pcBoxNotice && (
-            <div
-              role="status"
-              className={`flex items-center justify-between gap-2 rounded-lg border px-3 py-2 text-xs ${
-                pcBoxNotice.ok
-                  ? 'border-[var(--pr-accent-emerald)]/45 bg-[var(--pr-accent-emerald)]/12 text-[var(--pr-text)]'
-                  : 'border-[var(--pr-accent-crimson)]/45 bg-[var(--pr-accent-crimson)]/12 text-[var(--pr-accent-crimson-text)]'
-              }`}
-            >
-              <span>{pcBoxNotice.text}</span>
-              <button
-                type="button"
-                onClick={() => setPcBoxNotice(null)}
-                aria-label="Chiudi avviso Box PC"
-                className="pr-btn-compact rounded p-0.5 opacity-75 hover:opacity-100"
-              >
-                <X className="h-3.5 w-3.5" aria-hidden="true" />
-              </button>
-            </div>
-          )}
 
           {box.length === 0 ? (
             <div className="pr-sketch-container pr-panel-inset pr-paper-surface border-dashed border-[var(--pr-border-strong)] p-8 text-center">
@@ -275,7 +248,7 @@ export function PcBoxSubTab({ ctx, data }: PcBoxSubTabProps) {
             </div>
           )}
         </div>
-      </details>
+      </section>
       )}
 
     </>
