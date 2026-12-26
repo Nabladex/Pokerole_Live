@@ -5,6 +5,7 @@ import {
   X,
 } from 'lucide-react';
 import battleSketchImg from '../assets/corebook/sketches/battle.webp';
+import { useI18n } from '../i18n';
 import { DiceTray } from './DiceTray';
 import {
   D6SuccessIcon,
@@ -49,6 +50,7 @@ export function PlayerArenaView(
     onDismissResolveHitError?: () => void;
   },
 ) {
+  const { lang, t } = useI18n();
   const ctx = usePlayerArenaController(p);
   const {
     panel,
@@ -68,7 +70,11 @@ export function PlayerArenaView(
 
   return (
     <div className="mx-auto max-w-4xl space-y-4 rounded-2xl p-1 sm:p-2">
-      <h1 className="sr-only">Arena di Battaglia</h1>
+      {lang === 'en' ? (
+        <h1 className="sr-only">{t('playerArena.title')}</h1>
+      ) : (
+        <h1 className="sr-only">Arena di Battaglia</h1>
+      )}
       <img
         src={battleSketchImg}
         alt=""
@@ -77,9 +83,9 @@ export function PlayerArenaView(
       />
       {p.isLive && p.roomCode && (
         <p className="text-center text-xs font-semibold text-[var(--pr-accent-emerald)]">
-          Stanza Live{' '}
-          <span className="font-mono-num font-bold">{p.roomCode}</span>: tutti
-          vedono lo scontro in tempo reale.
+          {t('playerArena.liveBannerPrefix')}{' '}
+          <span className="font-mono-num font-bold">{p.roomCode}</span>
+          {t('playerArena.liveBannerSuffix')}
         </p>
       )}
 
@@ -99,7 +105,7 @@ export function PlayerArenaView(
             <button
               type="button"
               onClick={p.onDismissResolveHitError}
-              aria-label="Chiudi avviso errore risoluzione colpo"
+              aria-label={t('playerArena.dismissResolveHitErrorAria')}
               className="pr-target-min pr-focus-ring inline-flex shrink-0 items-center justify-center rounded-md p-1 text-[var(--pr-text-muted)] hover:bg-[var(--pr-surface-hover)] hover:text-[var(--pr-text)]"
             >
               <X className="h-3.5 w-3.5" aria-hidden="true" />
@@ -119,7 +125,7 @@ export function PlayerArenaView(
       <ReactionAndTurnAlertsSection p={p} ctx={ctx} />
 
       {/* Fascia bassa: menu azioni */}
-      <section aria-label="Menu azioni" className="space-y-3">
+      <section aria-label={t('playerArena.actionMenuAria')} className="space-y-3">
         <div className="grid grid-cols-2 gap-2 sm:grid-cols-5">
           <button
             type="button"
@@ -134,7 +140,7 @@ export function PlayerArenaView(
               className={`h-4 w-4 shrink-0 ${panel === 'fight' ? 'text-[var(--pr-on-crimson)]' : 'text-[var(--pr-accent-crimson-text)]'}`}
               aria-hidden="true"
             />
-            LOTTA
+            {t('playerArena.menu.fight')}
           </button>
           <button
             type="button"
@@ -152,7 +158,7 @@ export function PlayerArenaView(
               className="h-4 w-4 shrink-0 text-[var(--pr-accent-gold)]"
               aria-hidden="true"
             />
-            BORSA
+            {t('playerArena.menu.bag')}
           </button>
           <button
             type="button"
@@ -167,7 +173,7 @@ export function PlayerArenaView(
               size={16}
               className={`shrink-0 ${panel === 'capture' ? 'text-[var(--pr-on-sky)]' : 'text-[var(--pr-accent-sky)]'}`}
             />
-            CATTURA
+            {t('playerArena.menu.capture')}
           </button>
           <button
             type="button"
@@ -188,17 +194,17 @@ export function PlayerArenaView(
               size={16}
               className={`shrink-0 ${panel === 'team' ? 'text-[var(--pr-on-emerald)]' : 'text-[var(--pr-accent-emerald)]'}`}
             />
-            SQUADRA
+            {t('playerArena.menu.team')}
             {ownsPivotSource && playerMultiKoSlots.length === 0 && (
               <span className="rounded bg-[var(--pr-accent-sky)] px-1 py-0.5 text-[9px] font-black text-[var(--pr-on-sky)]">
-                PIVOT
+                {t('playerArena.badge.pivot')}
               </span>
             )}
             {!ownsPivotSource &&
               ownsKoAttacker &&
               playerMultiKoSlots.length === 0 && (
                 <span className="rounded bg-[var(--pr-accent-crimson)] px-1 py-0.5 text-[9px] font-black text-[var(--pr-on-crimson)]">
-                  KO
+                  {t('playerArena.badge.ko')}
                 </span>
               )}
           </button>
@@ -215,7 +221,7 @@ export function PlayerArenaView(
               size={16}
               className={`shrink-0 ${panel === 'actions' ? 'text-[var(--pr-on-teal)]' : 'text-[var(--pr-accent-teal)]'}`}
             />
-            AZIONI
+            {t('playerArena.menu.actions')}
           </button>
         </div>
 
@@ -235,7 +241,7 @@ export function PlayerArenaView(
       {/* Cronologia & Dadi */}
       <dialog
         ref={historyRef}
-        aria-label="Cronologia e Dadi"
+        aria-label={t('playerArena.history.dialogAria')}
         className="pr-dialog w-[min(92vw,40rem)] p-0"
         onClick={(e) => {
           if (e.target === historyRef.current) historyRef.current?.close();
@@ -243,14 +249,14 @@ export function PlayerArenaView(
       >
         <div className="pr-sheet-header">
           <h2 className="font-display text-lg font-bold">
-            Cronologia &amp; Dadi
+            {t('playerArena.history.title')}
           </h2>
           <button
             type="button"
             onClick={() => historyRef.current?.close()}
             className="pr-btn-secondary min-h-9 px-3 py-1 text-xs"
           >
-            Chiudi
+            {t('common.close')}
           </button>
         </div>
         <div className="max-h-[75dvh] space-y-4 overflow-y-auto p-4">
@@ -258,11 +264,16 @@ export function PlayerArenaView(
             <div className="space-y-1">
               <DiceTray
                 dice={[p.attackerInit.die]}
-                label={`Iniziativa — ${attackerSlotLabel}`}
+                label={t('playerArena.history.initiativeLabel', {
+                  slot: attackerSlotLabel,
+                })}
               />
               <p className="text-xs text-[var(--pr-text-muted)]">
-                Base {p.attackerInit.base} + 1d6 ({p.attackerInit.die}) ={' '}
-                {p.attackerInit.total}
+                {t('playerArena.history.initiativeFormula', {
+                  base: p.attackerInit.base,
+                  die: p.attackerInit.die,
+                  total: p.attackerInit.total,
+                })}
               </p>
             </div>
           )}
@@ -271,11 +282,16 @@ export function PlayerArenaView(
               <div className="space-y-1">
                 <DiceTray
                   dice={[p.defenderInit.die]}
-                  label={`Iniziativa — ${defenderSlotLabel}`}
+                  label={t('playerArena.history.initiativeLabel', {
+                    slot: defenderSlotLabel,
+                  })}
                 />
                 <p className="text-xs text-[var(--pr-text-muted)]">
-                  Base {p.defenderInit.base} + 1d6 ({p.defenderInit.die}) ={' '}
-                  {p.defenderInit.total}
+                  {t('playerArena.history.initiativeFormula', {
+                    base: p.defenderInit.base,
+                    die: p.defenderInit.die,
+                    total: p.defenderInit.total,
+                  })}
                 </p>
               </div>
             )}
@@ -283,7 +299,7 @@ export function PlayerArenaView(
             <div className="space-y-1">
               <DiceTray
                 dice={p.accuracyResult.diceRoll.dice}
-                label="Precisione"
+                label={t('playerArena.history.accuracy')}
               />
               <p className="text-xs text-[var(--pr-text-muted)]">
                 {p.accuracyResult.summaryText}
@@ -296,8 +312,8 @@ export function PlayerArenaView(
                 dice={p.reactionResult.diceRoll.dice}
                 label={
                   p.reactionResult.reactionType === 'evasion'
-                    ? 'Schivata'
-                    : 'Contrasto'
+                    ? t('playerArena.history.dodge')
+                    : t('playerArena.history.clash')
                 }
               />
               <p className="text-xs text-[var(--pr-text-muted)]">
@@ -307,7 +323,10 @@ export function PlayerArenaView(
           )}
           {p.damageResult && (
             <div className="space-y-1">
-              <DiceTray dice={p.damageResult.diceRoll.dice} label="Danno" />
+              <DiceTray
+                dice={p.damageResult.diceRoll.dice}
+                label={t('playerArena.history.damage')}
+              />
               {!hideCombatBreakdownDetails && (
                 <p className="text-xs text-[var(--pr-text-muted)]">
                   {p.damageResult.formulaSummaryText}
@@ -317,7 +336,10 @@ export function PlayerArenaView(
           )}
           {p.captureResult && (
             <div className="space-y-1">
-              <DiceTray dice={p.captureResult.roll.dice} label="Cattura" />
+              <DiceTray
+                dice={p.captureResult.roll.dice}
+                label={t('playerArena.history.capture')}
+              />
               <p className="text-xs text-[var(--pr-text-muted)]">
                 {p.captureResult.summaryText}
               </p>
@@ -327,7 +349,7 @@ export function PlayerArenaView(
           <div>
             <div className="mb-1.5 flex items-center justify-between">
               <h3 className="font-display text-sm font-bold text-[var(--pr-text)]">
-                Registro completo
+                {t('playerArena.history.fullLogTitle')}
               </h3>
               {!isLiveNonMaster && (
                 <button
@@ -335,13 +357,13 @@ export function PlayerArenaView(
                   onClick={p.onClearLog}
                   className="min-h-8 px-2 text-xs text-[var(--pr-text-muted)] underline hover:text-[var(--pr-text)]"
                 >
-                  Pulisci
+                  {t('playerArena.history.clear')}
                 </button>
               )}
             </div>
             {p.arena.combatLog.length === 0 ? (
               <p className="text-xs text-[var(--pr-text-muted)]">
-                Nessuna azione registrata.
+                {t('playerArena.history.empty')}
               </p>
             ) : (
               <ul className="space-y-1.5 text-xs">
