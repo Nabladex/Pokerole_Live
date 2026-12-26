@@ -672,7 +672,7 @@ export function resolveCombatHitResolutionState(params: {
 
   // 7. Uscita d'Emergenza (Fuggifuggi / Passoindietro) PRIMA delle bacche curative
   let defenderEmergencyPivotPokemonId: string | undefined;
-  if (defender && defender.currentHp > 0 && !defender.emergencyExitTriggered) {
+  if (defender && defender.currentHp > 0) {
     const resolvedDefenderMaxHp =
       payload.defenderMaxHp ??
       (payload.defenderSpecies

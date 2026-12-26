@@ -339,6 +339,122 @@
     }
   },
   {
+    "id": "baccaliegia",
+    "nameIt": "Baccaliegia",
+    "category": "berry",
+    "price": null,
+    "rarity": "Comune",
+    "descriptionIt": "Bacca rossa piccante che riattiva i muscoli intorpiditi.",
+    "effectIt": "Cura Paralisi. Se tenuta, si consuma automaticamente quando si subisce Paralisi.",
+    "curesStatuses": [
+      "paralysis"
+    ],
+    "inBattleUsable": true,
+    "isHeldUsable": true,
+    "autoConsumeInBattle": true,
+    "autoTriggerCondition": "status_ailment",
+    "heldEffect": {
+      "autoBerryTrigger": "status_ailment"
+    }
+  },
+  {
+    "id": "baccastagna",
+    "nameIt": "Baccastagna",
+    "category": "berry",
+    "price": null,
+    "rarity": "Comune",
+    "descriptionIt": "Bacca asciutta e croccante dal gusto deciso.",
+    "effectIt": "Cura Sonno. Se tenuta, si consuma automaticamente quando ci si addormenta.",
+    "curesStatuses": [
+      "sleep"
+    ],
+    "inBattleUsable": true,
+    "isHeldUsable": true,
+    "autoConsumeInBattle": true,
+    "autoTriggerCondition": "status_ailment",
+    "heldEffect": {
+      "autoBerryTrigger": "status_ailment"
+    }
+  },
+  {
+    "id": "baccapesca",
+    "nameIt": "Baccapesca",
+    "category": "berry",
+    "price": null,
+    "rarity": "Comune",
+    "descriptionIt": "Bacca dolcissima capace di neutralizzare le tossine.",
+    "effectIt": "Cura Avvelenamento e Intossicazione. Se tenuta, si consuma automaticamente quando si viene avvelenati.",
+    "curesStatuses": [
+      "poison",
+      "badlyPoisoned"
+    ],
+    "inBattleUsable": true,
+    "isHeldUsable": true,
+    "autoConsumeInBattle": true,
+    "autoTriggerCondition": "status_ailment",
+    "heldEffect": {
+      "autoBerryTrigger": "status_ailment"
+    }
+  },
+  {
+    "id": "baccafrago",
+    "nameIt": "Baccafrago",
+    "category": "berry",
+    "price": null,
+    "rarity": "Comune",
+    "descriptionIt": "Bacca amara dalle proprietà lenitive contro le ustioni.",
+    "effectIt": "Cura Bruciatura di 1° e 2° grado. Se tenuta, si consuma automaticamente contro Bruciatura di 1° o 2° grado.",
+    "curesStatuses": [
+      "burn1",
+      "burn2"
+    ],
+    "inBattleUsable": true,
+    "isHeldUsable": true,
+    "autoConsumeInBattle": true,
+    "autoTriggerCondition": "status_ailment",
+    "heldEffect": {
+      "autoBerryTrigger": "status_ailment"
+    }
+  },
+  {
+    "id": "baccaperina",
+    "nameIt": "Baccaperina",
+    "category": "berry",
+    "price": null,
+    "rarity": "Comune",
+    "descriptionIt": "Bacca aspra dalla polpa dura che riscalda il corpo.",
+    "effectIt": "Cura Congelamento. Se tenuta, si consuma automaticamente quando si viene congelati.",
+    "curesStatuses": [
+      "frozen"
+    ],
+    "inBattleUsable": true,
+    "isHeldUsable": true,
+    "autoConsumeInBattle": true,
+    "autoTriggerCondition": "status_ailment",
+    "heldEffect": {
+      "autoBerryTrigger": "status_ailment"
+    }
+  },
+  {
+    "id": "baccaki",
+    "nameIt": "Baccaki",
+    "category": "berry",
+    "price": null,
+    "rarity": "Comune",
+    "descriptionIt": "Bacca aromatica che schiarisce la mente.",
+    "effectIt": "Cura Confusione. Se tenuta, si consuma automaticamente quando si viene confusi.",
+    "curesStatuses": [
+      "confusion"
+    ],
+    "inBattleUsable": true,
+    "isHeldUsable": true,
+    "autoConsumeInBattle": true,
+    "autoTriggerCondition": "status_ailment",
+    "heldEffect": {
+      "autoBerryTrigger": "status_ailment"
+    }
+  },
+  {
     "id": "acqua-fresca",
     "nameIt": "Acqua Fresca",
     "category": "drink",

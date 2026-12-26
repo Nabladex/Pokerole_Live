@@ -5788,6 +5788,29 @@ describe('Wave 1 — Blocco 1D: Arena, Reazioni, Abilità, Switch & Fine Round (
     });
     expect(alreadyLowRes.defenderEmergencyPivotPokemonId).toBeUndefined();
 
+    // Se il Pokémon (già attivato in precedenza con emergencyExitTriggered: true) si cura sopra il 50%
+    // e scende di nuovo <= 50% PS (> 0), Uscita d'Emergenza deve riattivarsi (Corebook v3.0 p. 565, 577)
+    const repeatWimpRes = resolveCombatHitResolutionState({
+      arena: createEmptyArenaState(),
+      weather: 'none',
+      payload: {
+        attackerPokemon: attacker,
+        defenderPokemon: {
+          ...wimpDefender,
+          heldItem: undefined,
+          currentHp: 4,
+          emergencyExitTriggered: true,
+        },
+        defenderSpecies: wimpSpecies,
+        defenderHpBeforeHit: 6,
+        defenderMaxHp: 8,
+        netDamage: 2,
+      },
+      now: 4030,
+    });
+    expect(repeatWimpRes.defenderEmergencyPivotPokemonId).toBe('def-wimp');
+    expect(repeatWimpRes.defenderPokemon?.emergencyExitTriggered).toBe(true);
+
     // P3-M02: Erbachiara (clearNegativeModifiers) azzera debuff preservando buff positivi
     const herbAttacker = mk1dMon('atk-herb', 'Cloyster', {
       heldItem: 'erbachiara',

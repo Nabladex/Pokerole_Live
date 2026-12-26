@@ -516,8 +516,8 @@ export function processEndOfRoundStatuses(
     events.push(`${pokemon.nickname} subisce 1 danno (Solarpotere sotto Sole Cocente).`);
   }
 
-  // Parassiseme (Corebook 3.0 ITA: 2 dadi danno neutrale a fine Round, cura l'avversario)
-  if (pokemon.isSeeded && !magicGuard) {
+  // Parassiseme (Corebook 3.0 ITA [p. 483, 571]: 2 dadi danno neutrale a fine Round, cura l'avversario; colpisce anche Magicscudo)
+  if (pokemon.isSeeded) {
     const seedRoll = rollDicePool(2, options?.rng ?? Math.random);
     const seedDmg = seedRoll.successes;
     if (seedDmg > 0) {
@@ -849,6 +849,10 @@ export function rollStatusRecovery(
 } {
   const rankCfg = RANK_CONFIGS[pokemon.rank];
   const existing = pokemon.statuses.find((s) => s.id === statusId);
+  const confusionPenalty = pokemon.statuses.some((s) => s.id === 'confusion')
+    ? getConfusionRemovedSuccesses(pokemon.rank)
+    : 0;
+  const cursedPenalty = pokemon.isCursed ? 1 : 0;
   if (statusId === 'infatuation') {
     if (!existing && !pokemon.isInfatuated) {
       return {
@@ -863,10 +867,6 @@ export function rollStatusRecovery(
     const statLabel = loyalty >= insight ? 'Lealtà' : 'Percezione';
     const pool = Math.max(loyalty, insight) + rankCfg.skillRollBonusDice;
     const roll = rollDicePool(pool, rng);
-    const confusionPenalty = pokemon.statuses.some((s) => s.id === 'confusion')
-      ? getConfusionRemovedSuccesses(pokemon.rank)
-      : 0;
-    const cursedPenalty = pokemon.isCursed ? 1 : 0;
     const net = Math.max(0, roll.successes - confusionPenalty - cursedPenalty);
     const actsNormally = net >= 3;
 
@@ -895,7 +895,11 @@ export function rollStatusRecovery(
     const dex = getEffectivePhysicalAttribute(pokemon, 'dexterity');
     const pool = dex + (pokemon.skills.athletic ?? 0) + rankCfg.skillRollBonusDice;
     const roll = rollDicePool(pool, rng);
-    const totalSuccesses = existing.treatmentSuccesses + roll.successes;
+    const netSuccesses = Math.max(
+      0,
+      roll.successes - confusionPenalty - cursedPenalty,
+    );
+    const totalSuccesses = existing.treatmentSuccesses + netSuccesses;
     const cured = totalSuccesses >= required;
     const updatedStatuses = cured
       ? pokemon.statuses.filter((s) => s.id !== statusId)
@@ -909,14 +913,18 @@ export function rollStatusRecovery(
       cured,
       messageIt: cured
         ? `${pokemon.nickname} ha spento ${STATUS_LABELS_IT[statusId]} (${totalSuccesses}/${required})!`
-        : `Tiro Destrezza + Atletica (${pool} d6): +${roll.successes} succ. (totale ${totalSuccesses}/${required}).`,
+        : `Tiro Destrezza + Atletica (${pool} d6): +${netSuccesses} succ. (totale ${totalSuccesses}/${required}).`,
     };
   }
 
   if (statusId === 'sleep') {
     const pool = pokemon.attributes.insight + rankCfg.skillRollBonusDice;
     const roll = rollDicePool(pool, rng);
-    const totalSuccesses = existing.treatmentSuccesses + roll.successes;
+    const netSuccesses = Math.max(
+      0,
+      roll.successes - confusionPenalty - cursedPenalty,
+    );
+    const totalSuccesses = existing.treatmentSuccesses + netSuccesses;
     const cured = totalSuccesses >= 5;
     const updatedStatuses = cured
       ? pokemon.statuses.filter((s) => s.id !== 'sleep')
@@ -930,15 +938,14 @@ export function rollStatusRecovery(
       cured,
       messageIt: cured
         ? `${pokemon.nickname} si è svegliato (${totalSuccesses}/5)!`
-        : `Tiro Percezione (${pool} d6): +${roll.successes} succ. per svegliarsi (${totalSuccesses}/5).`,
+        : `Tiro Percezione (${pool} d6): +${netSuccesses} succ. per svegliarsi (${totalSuccesses}/5).`,
     };
   }
 
   if (statusId === 'confusion') {
     const pool = pokemon.attributes.insight + rankCfg.skillRollBonusDice;
     const roll = rollDicePool(pool, rng);
-    const penalty = getConfusionRemovedSuccesses(pokemon.rank);
-    const net = Math.max(0, roll.successes - penalty);
+    const net = Math.max(0, roll.successes - confusionPenalty - cursedPenalty);
     const actsNormally = net >= 2;
 
     return {
