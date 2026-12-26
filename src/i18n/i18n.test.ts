@@ -1,0 +1,264 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import {
+  LANGUAGE_STORAGE_KEY,
+  compareLocalizedText,
+  detectBrowserLanguage,
+  enMessages,
+  formatLocalizedDate,
+  formatLocalizedNumber,
+  getInitialLanguage,
+  getIntlLocale,
+  getLanguage,
+  initLanguage,
+  itMessages,
+  resetLanguageStoreForTests,
+  setLanguage,
+  subscribeLanguage,
+  toggleLanguage,
+  translate,
+} from './index';
+
+function createMemoryStorage(initial: Record<string, string> = {}) {
+  const data = new Map<string, string>(Object.entries(initial));
+  return {
+    getItem: vi.fn((key: string) => data.get(key) ?? null),
+    setItem: vi.fn((key: string, value: string) => {
+      data.set(key, value);
+    }),
+    removeItem: vi.fn((key: string) => {
+      data.delete(key);
+    }),
+    clear: vi.fn(() => {
+      data.clear();
+    }),
+    key: vi.fn((index: number) => Array.from(data.keys())[index] ?? null),
+    get length() {
+      return data.size;
+    },
+  };
+}
+
+function stubDomEnv(options: {
+  storage?: Record<string, string>;
+  navigatorLanguage?: string;
+} = {}) {
+  const localStorage = createMemoryStorage(options.storage);
+  const listeners = new Map<string, Set<(event: StorageEvent) => void>>();
+
+  const mockWindow = {
+    localStorage,
+    addEventListener: vi.fn(
+      (type: string, handler: (event: StorageEvent) => void) => {
+        if (!listeners.has(type)) listeners.set(type, new Set());
+        listeners.get(type)!.add(handler);
+      },
+    ),
+    removeEventListener: vi.fn(
+      (type: string, handler: (event: StorageEvent) => void) => {
+        listeners.get(type)?.delete(handler);
+      },
+    ),
+    dispatchStorage(key: string | null, newValue: string | null) {
+      const event = { key, newValue } as StorageEvent;
+      listeners.get('storage')?.forEach((handler) => handler(event));
+    },
+  };
+
+  const mockDocument = {
+    documentElement: {
+      lang: '',
+    },
+  };
+
+  vi.stubGlobal('window', mockWindow);
+  vi.stubGlobal('document', mockDocument);
+  if (options.navigatorLanguage !== undefined) {
+    vi.stubGlobal('navigator', { language: options.navigatorLanguage });
+  } else {
+    vi.stubGlobal('navigator', {});
+  }
+
+  return { localStorage, mockWindow, mockDocument };
+}
+
+describe('i18n core', () => {
+  beforeEach(() => {
+    resetLanguageStoreForTests();
+  });
+
+  afterEach(() => {
+    resetLanguageStoreForTests();
+    vi.unstubAllGlobals();
+    vi.restoreAllMocks();
+  });
+
+  describe('detectBrowserLanguage', () => {
+    it('detects Italian variants as it', () => {
+      expect(detectBrowserLanguage('it')).toBe('it');
+      expect(detectBrowserLanguage('it-IT')).toBe('it');
+      expect(detectBrowserLanguage('IT-CH')).toBe('it');
+    });
+
+    it('detects non-Italian locales as en', () => {
+      expect(detectBrowserLanguage('en-US')).toBe('en');
+      expect(detectBrowserLanguage('fr-FR')).toBe('en');
+    });
+
+    it('falls back to it when language is missing or empty', () => {
+      vi.stubGlobal('navigator', {});
+      expect(detectBrowserLanguage(undefined)).toBe('it');
+      expect(detectBrowserLanguage(null)).toBe('it');
+      expect(detectBrowserLanguage('')).toBe('it');
+    });
+  });
+
+  describe('store & persistence', () => {
+    it('prioritizes localStorage pokerole-lang over browser language', () => {
+      const { mockDocument } = stubDomEnv({
+        storage: { [LANGUAGE_STORAGE_KEY]: 'en' },
+        navigatorLanguage: 'it-IT',
+      });
+
+      expect(getInitialLanguage()).toBe('en');
+      expect(initLanguage()).toBe('en');
+      expect(getLanguage()).toBe('en');
+      expect(mockDocument.documentElement.lang).toBe('en');
+    });
+
+    it('falls back to browser language when localStorage is empty', () => {
+      const { mockDocument } = stubDomEnv({
+        navigatorLanguage: 'en-US',
+      });
+
+      expect(getInitialLanguage()).toBe('en');
+      expect(initLanguage()).toBe('en');
+      expect(mockDocument.documentElement.lang).toBe('en');
+    });
+
+    it('persists language on setLanguage and toggleLanguage and updates document.lang', () => {
+      const { localStorage, mockDocument } = stubDomEnv({
+        navigatorLanguage: 'it-IT',
+      });
+      const listener = vi.fn();
+      const unsubscribe = subscribeLanguage(listener);
+
+      setLanguage('en');
+      expect(getLanguage()).toBe('en');
+      expect(localStorage.setItem).toHaveBeenCalledWith(LANGUAGE_STORAGE_KEY, 'en');
+      expect(mockDocument.documentElement.lang).toBe('en');
+      expect(listener).toHaveBeenCalledTimes(1);
+
+      const toggled = toggleLanguage();
+      expect(toggled).toBe('it');
+      expect(getLanguage()).toBe('it');
+      expect(localStorage.setItem).toHaveBeenCalledWith(LANGUAGE_STORAGE_KEY, 'it');
+      expect(mockDocument.documentElement.lang).toBe('it');
+      expect(listener).toHaveBeenCalledTimes(2);
+
+      unsubscribe();
+    });
+
+    it('syncs changes from window storage events and cleans up listener', () => {
+      const { mockWindow, mockDocument } = stubDomEnv({
+        navigatorLanguage: 'it-IT',
+      });
+      const listener = vi.fn();
+      const unsubscribe = subscribeLanguage(listener);
+
+      expect(mockWindow.addEventListener).toHaveBeenCalledWith(
+        'storage',
+        expect.any(Function),
+      );
+
+      mockWindow.dispatchStorage(LANGUAGE_STORAGE_KEY, 'en');
+      expect(getLanguage()).toBe('en');
+      expect(mockDocument.documentElement.lang).toBe('en');
+      expect(listener).toHaveBeenCalledTimes(1);
+
+      unsubscribe();
+      expect(mockWindow.removeEventListener).toHaveBeenCalledWith(
+        'storage',
+        expect.any(Function),
+      );
+    });
+  });
+
+  describe('dictionaries & translate', () => {
+    it('maintains 1:1 key parity between itMessages and enMessages', () => {
+      const itKeys = Object.keys(itMessages).sort();
+      const enKeys = Object.keys(enMessages).sort();
+      expect(enKeys).toEqual(itKeys);
+    });
+
+    it('translates keys in it and en', () => {
+      expect(translate('common.save', undefined, 'it')).toBe('Salva');
+      expect(translate('common.save', undefined, 'en')).toBe('Save');
+      expect(translate('common.close', undefined, 'it')).toBe('Chiudi');
+      expect(translate('common.close', undefined, 'en')).toBe('Close');
+    });
+
+    it('interpolates {param} placeholders', () => {
+      const original = itMessages['common.search'];
+      const mutableIt = itMessages as Record<string, string>;
+      mutableIt['common.search'] = 'Cerca {count} di {total}';
+      try {
+        expect(
+          translate('common.search', { count: 3, total: 10 }, 'it'),
+        ).toBe('Cerca 3 di 10');
+        expect(
+          translate('common.search', { count: 3 }, 'it'),
+        ).toBe('Cerca 3 di {total}');
+      } finally {
+        mutableIt['common.search'] = original;
+      }
+    });
+
+    it('falls back to Italian when an English entry is empty or missing', () => {
+      const original = enMessages['common.confirm'];
+      enMessages['common.confirm'] = '';
+      try {
+        expect(translate('common.confirm', undefined, 'en')).toBe('Conferma');
+      } finally {
+        enMessages['common.confirm'] = original;
+      }
+    });
+  });
+
+  describe('locale helpers', () => {
+    it('maps languages to Intl locales', () => {
+      expect(getIntlLocale('it')).toBe('it-IT');
+      expect(getIntlLocale('en')).toBe('en-US');
+    });
+
+    it('formats numbers according to locale', () => {
+      expect(formatLocalizedNumber(1234.5, undefined, 'it')).toBe(
+        new Intl.NumberFormat('it-IT').format(1234.5),
+      );
+      expect(formatLocalizedNumber(1234.5, undefined, 'en')).toBe(
+        new Intl.NumberFormat('en-US').format(1234.5),
+      );
+    });
+
+    it('formats dates according to locale', () => {
+      const date = new Date(Date.UTC(2026, 11, 26, 12, 0, 0));
+      const options: Intl.DateTimeFormatOptions = {
+        timeZone: 'UTC',
+        year: 'numeric',
+        month: '2-digit',
+        day: '2-digit',
+      };
+      expect(formatLocalizedDate(date, options, 'it')).toBe(
+        new Intl.DateTimeFormat('it-IT', options).format(date),
+      );
+      expect(formatLocalizedDate(date, options, 'en')).toBe(
+        new Intl.DateTimeFormat('en-US', options).format(date),
+      );
+    });
+
+    it('compares text using locale sensitivity base', () => {
+      expect(compareLocalizedText('alpha', 'ALPHA', 'it')).toBe(0);
+      expect(compareLocalizedText('Bulbasaur', 'Charmander', 'en')).toBeLessThan(0);
+      expect(compareLocalizedText('Squirtle', 'Bulbasaur', 'it')).toBeGreaterThan(0);
+    });
+  });
+});
