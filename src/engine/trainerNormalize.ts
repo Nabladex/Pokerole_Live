@@ -1,7 +1,7 @@
 import {
   MAX_AVATAR_DATA_URL_BYTES,
   sanitizeImageUrl,
-} from '../utils/mapImage';
+} from '../utils/imageUrlSanitize';
 import { getRankConfig } from './rankConfigs';
 import type {
   PokedexTracker,

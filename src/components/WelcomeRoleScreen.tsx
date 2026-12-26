@@ -10,8 +10,8 @@ import {
   D6SuccessIcon,
   HpHeartIcon,
   PokeballIcon,
-  RankIcon,
-} from './icons';
+} from './icons/CorebookSymbols';
+import { RankIcon } from './icons/RankIcon';
 
 export function WelcomeRoleScreen() {
   const { t } = useI18n();

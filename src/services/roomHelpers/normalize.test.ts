@@ -16,6 +16,13 @@ import {
 } from './index';
 import type { ContestState } from '../../types';
 import { normalizeStringIdArray, normalizeTurnEntry } from './normalize';
+import { normalizeRoomDocument as normalizeRoomDocumentDirect } from './normalizeRoomDocument';
+import normalizeSource from './normalize.ts?raw';
+import appSource from '../../App.tsx?raw';
+import navbarSource from '../../components/Navbar.tsx?raw';
+import welcomeSource from '../../components/WelcomeRoleScreen.tsx?raw';
+import useGameStoreSource from '../../store/useGameStore.ts?raw';
+import useRoomStoreSource from '../../store/useRoomStore.ts?raw';
 
 describe('roomHelpers state normalizers', () => {
   describe('normalizeExtendedCheckState', () => {
@@ -667,6 +674,22 @@ describe('roomHelpers state normalizers', () => {
       expect(malformed.firestoreFields?.activeContest).toEqual(
         malformed.activeContest,
       );
+    });
+  });
+
+  describe('startup bundle boundary isolation', () => {
+    it('exports normalizeRoomDocument from its dedicated module and keeps normalize.ts decoupled from map.ts and mapImage.ts', () => {
+      expect(normalizeRoomDocumentDirect).toBe(normalizeRoomDocument);
+      expect(normalizeSource).not.toMatch(/from\s+['"]\.\/map['"]/);
+      expect(normalizeSource).not.toMatch(/from\s+['"]\.\.\/\.\.\/utils\/mapImage['"]/);
+    });
+
+    it('keeps startup shell and stores decoupled from icon barrel, map helpers, and snapshot export', () => {
+      expect(appSource).not.toMatch(/from\s+['"]\.\/components\/icons['"]/);
+      expect(navbarSource).not.toMatch(/from\s+['"]\.\/icons['"]/);
+      expect(welcomeSource).not.toMatch(/from\s+['"]\.\/icons['"]/);
+      expect(useGameStoreSource).not.toMatch(/from\s+['"]\.\.\/services\/roomHelpers\/map['"]/);
+      expect(useRoomStoreSource).not.toMatch(/from\s+['"]\.\.\/services\/roomHelpers\/snapshot['"]/);
     });
   });
 });

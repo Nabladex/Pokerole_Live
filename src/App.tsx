@@ -25,8 +25,11 @@ import {
   XCircle,
 } from 'lucide-react';
 import { AppErrorFallback } from './components/AppErrorFallback';
-import { D6SuccessIcon, PokeballIcon } from './components/icons';
-import { StatusDotIndicator } from './components/icons/CorebookSymbols';
+import {
+  D6SuccessIcon,
+  PokeballIcon,
+  StatusDotIndicator,
+} from './components/icons/CorebookSymbols';
 import { IconButton } from './components/ui/IconButton';
 import { Navbar } from './components/Navbar';
 import { ThemeSwitch } from './components/ThemeSwitch';

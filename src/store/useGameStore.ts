@@ -54,10 +54,6 @@ import type {
   WeatherId,
 } from '../types';
 import {
-  createDefaultRoomMapState,
-  normalizeRoomMapState,
-} from '../services/roomHelpers/map';
-import {
   createEmptyArenaState,
   createEmptyCampaignJournal,
   normalizeArenaState,
@@ -517,6 +513,17 @@ interface GameStoreState {
 
 const GAME_STORE_STORAGE_KEY = 'pokerole-3-companion-v1';
 
+function createUninitializedMapState(): RoomMapState {
+  return {
+    activeMapId: '',
+    maps: [],
+    round: 1,
+    activeTurnTokenId: null,
+    ping: null,
+    updatedAt: 0,
+  };
+}
+
 function areStringArraysEqual(
   a: readonly string[],
   b: readonly string[],
@@ -622,9 +629,7 @@ function getMemoizedLiveBackupFields(
         ? normalizeSceneClock(backup.sceneClock)
         : undefined,
       campaignJournal: normalizeCampaignJournalState(backup.campaignJournal),
-      mapState: backup.mapState
-        ? normalizeRoomMapState(backup.mapState)
-        : undefined,
+      mapState: backup.mapState,
       arenaFromBackup: backup.arena
         ? restoreArenaFromBackup(backup, fallbackArena)
         : undefined,
@@ -731,7 +736,7 @@ export const useGameStore = create<GameStoreState>()(
       campaignJournal: createEmptyCampaignJournal(0),
       activeContest: null,
       lastNewDayReport: null,
-      mapState: createDefaultRoomMapState(0),
+      mapState: createUninitializedMapState(),
 
       saveNpcTrainer: (npc) =>
         set((state) => {
@@ -888,7 +893,7 @@ export const useGameStore = create<GameStoreState>()(
                   campaignJournal: createEmptyCampaignJournal(0),
                   activeContest: null,
                   lastNewDayReport: null,
-                  mapState: createDefaultRoomMapState(0),
+                  mapState: createUninitializedMapState(),
                   arena: createEmptyArenaState(),
                 }
               : {}),
@@ -916,9 +921,7 @@ export const useGameStore = create<GameStoreState>()(
                 ),
                 activeContest: state.liveBackup.activeContest ?? null,
                 lastNewDayReport: state.liveBackup.lastNewDayReport ?? null,
-                mapState: state.liveBackup.mapState
-                  ? normalizeRoomMapState(state.liveBackup.mapState)
-                  : state.mapState,
+                mapState: state.liveBackup.mapState ?? state.mapState,
                 arena: restoreArenaFromBackup(state.liveBackup, state.arena),
                 activeMasterRequest: null,
                 liveBackup: null,
@@ -966,7 +969,7 @@ export const useGameStore = create<GameStoreState>()(
           campaignJournal: createEmptyCampaignJournal(0),
           activeContest: null,
           lastNewDayReport: null,
-          mapState: createDefaultRoomMapState(0),
+          mapState: createUninitializedMapState(),
         });
         appPersistedStorage.flush(GAME_STORE_STORAGE_KEY);
         return { ok: true };
@@ -1607,9 +1610,7 @@ export const useGameStore = create<GameStoreState>()(
           lastNewDayReport: state.liveBackup
             ? (state.liveBackup.lastNewDayReport ?? null)
             : state.lastNewDayReport,
-          mapState: state.liveBackup?.mapState
-            ? normalizeRoomMapState(state.liveBackup.mapState)
-            : state.mapState,
+          mapState: state.liveBackup?.mapState ?? state.mapState,
         };
         return JSON.stringify(payload, null, 2);
       },
@@ -1698,7 +1699,7 @@ export const useGameStore = create<GameStoreState>()(
             activeContest: normalizeContestState(parsed.activeContest),
             lastNewDayReport: normalizeManualNewDayReport(parsed.lastNewDayReport),
             ...(parsed.mapState !== undefined
-              ? { mapState: normalizeRoomMapState(parsed.mapState) }
+              ? { mapState: parsed.mapState }
               : {}),
             arena: normalizeArenaState({
               ...state.arena,
@@ -1756,7 +1757,7 @@ export const useGameStore = create<GameStoreState>()(
           campaignJournal: createEmptyCampaignJournal(0),
           activeContest: null,
           lastNewDayReport: null,
-          mapState: createDefaultRoomMapState(0),
+          mapState: createUninitializedMapState(),
         }),
 
       // --- v3.0.0 Blocco 3.0-C: Azioni locali ---
@@ -1889,9 +1890,9 @@ export const useGameStore = create<GameStoreState>()(
           campaignJournal: normalizeCampaignJournalState(p.campaignJournal),
           activeContest: normalizeContestState(p.activeContest),
           lastNewDayReport: normalizeManualNewDayReport(p.lastNewDayReport),
-          mapState: p.mapState
-            ? normalizeRoomMapState(p.mapState)
-            : createDefaultRoomMapState(0),
+          mapState: isPlainRecord(p.mapState)
+            ? (p.mapState as RoomMapState)
+            : createUninitializedMapState(),
           arena: normalizeArenaState({
             ...current.arena,
             ...(isPlainRecord(p.arena) ? (p.arena as Partial<ArenaState>) : {}),

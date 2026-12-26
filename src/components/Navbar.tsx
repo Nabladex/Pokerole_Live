@@ -51,6 +51,7 @@ import {
 } from '../i18n';
 import {
   AccessibleIconBadge,
+  PokeballIcon,
   StatusDotIndicator,
 } from './icons/CorebookSymbols';
 import { IconButton } from './ui/IconButton';
@@ -70,7 +71,6 @@ import {
   type HelpNavTarget,
   type HelpOpenEventDetail,
 } from './helpEvents';
-import { PokeballIcon } from './icons';
 import { SHOP_OPEN_EVENT, type ShopOpenEventDetail } from './shopEvents';
 import { LanguageSwitch } from './LanguageSwitch';
 import { ThemeSwitch } from './ThemeSwitch';
