@@ -1,4 +1,5 @@
 import { memo } from 'react';
+import { formatLocalizedNumber, useI18n } from '../../i18n';
 import { RankIcon } from '../icons';
 import { AlertCircle, BookOpen, CheckCircle2, Compass, Eye, EyeOff, Radio, Users, X } from 'lucide-react';
 import type { MasterTabCtx } from './useMasterTabController';
@@ -42,6 +43,7 @@ export const MasterStickyHeader = memo(function MasterStickyHeader({
   setRoomHideEnemyDetails,
   showMasterToast,
 }: MasterStickyHeaderProps) {
+  const { lang, t } = useI18n();
   const participantCount = roomParticipantsCount ?? roomParticipants?.length ?? 0;
   return (
     <>
@@ -67,15 +69,14 @@ export const MasterStickyHeader = memo(function MasterStickyHeader({
               <div className="min-w-0">
                 <div className="flex flex-wrap items-center gap-2">
                   <span className="rounded bg-[#B82525] px-2 py-0.5 text-[10px] font-extrabold uppercase tracking-wider text-white">
-                    Regia Narratore
+                    {t('master.header.badge')}
                   </span>
                   <h1 className="font-display truncate text-lg font-extrabold tracking-tight text-white sm:text-xl">
-                    Pannello Master
+                    {t('nav.tab.master')}
                   </h1>
                 </div>
                 <p className="text-xs text-[#D3D3CE]">
-                  5 tendine tematiche ordinate per dirigere campagna, incontri, PNG,
-                  toolkit e giocatori.
+                  {t('master.header.subtitle')}
                 </p>
               </div>
             </div>
@@ -89,7 +90,7 @@ export const MasterStickyHeader = memo(function MasterStickyHeader({
                   className="h-3.5 w-3.5 text-[#38B6C9]"
                   aria-hidden="true"
                 />
-                <span>Cheat-Sheet Corebook</span>
+                <span>{t('master.header.cheatsheet')}</span>
               </button>
               <button
                 type="button"
@@ -100,7 +101,7 @@ export const MasterStickyHeader = memo(function MasterStickyHeader({
                   className="h-3.5 w-3.5 text-[#E8B13E]"
                   aria-hidden="true"
                 />
-                <span>Guida Master</span>
+                <span>{t('master.header.guide')}</span>
               </button>
             </div>
           </div>
@@ -113,7 +114,7 @@ export const MasterStickyHeader = memo(function MasterStickyHeader({
                     className="h-3.5 w-3.5 pr-pulse-once text-[var(--pr-accent-emerald)]"
                     aria-hidden="true"
                   />
-                  <span>Live:</span>
+                  <span>{t('master.header.livePrefix')}</span>
                   <span className="font-mono-num font-bold text-[var(--pr-accent-gold)]">
                     {roomCode}
                   </span>
@@ -123,7 +124,7 @@ export const MasterStickyHeader = memo(function MasterStickyHeader({
                     aria-hidden="true"
                   />
                   <span className="font-mono-num font-bold text-[var(--pr-text)]">
-                    {participantCount}
+                    {formatLocalizedNumber(participantCount, undefined, lang)}
                   </span>
                 </span>
               ) : (
@@ -133,7 +134,7 @@ export const MasterStickyHeader = memo(function MasterStickyHeader({
                   className="pr-btn-primary min-h-8 px-3 py-1 text-xs"
                 >
                   <Radio className="h-3.5 w-3.5" aria-hidden="true" />
-                  <span>Crea Stanza Live</span>
+                  <span>{t('welcome.createLiveRoom')}</span>
                 </button>
               )}
 
@@ -149,9 +150,7 @@ export const MasterStickyHeader = memo(function MasterStickyHeader({
                       );
                       if (!ok) {
                         showMasterToast(
-                          getLiveError(
-                            'Impossibile aggiornare la visibilità dei nemici.',
-                          ),
+                          getLiveError(t('master.header.hideEnemyError')),
                           'error',
                         );
                       }
@@ -170,8 +169,8 @@ export const MasterStickyHeader = memo(function MasterStickyHeader({
                   )}
                   <span>
                     {roomHideEnemyDetails
-                      ? 'PS/PV Nemici Nascosti'
-                      : 'Nascondi PS/PV Nemici'}
+                      ? t('master.header.enemyHidden')
+                      : t('master.header.hideEnemy')}
                   </span>
                 </button>
               )}
@@ -183,14 +182,14 @@ export const MasterStickyHeader = memo(function MasterStickyHeader({
                 onClick={expandAllAccordions}
                 className="inline-flex min-h-8 items-center rounded-lg border border-white/25 bg-[#2C2C2B] px-2.5 py-1 text-xs font-semibold text-white transition-colors hover:bg-[#4C4C4B]"
               >
-                Espandi tutto
+                {t('master.header.expandAll')}
               </button>
               <button
                 type="button"
                 onClick={collapseAllAccordions}
                 className="inline-flex min-h-8 items-center rounded-lg border border-white/20 bg-transparent px-2.5 py-1 text-xs font-semibold text-[#E8E8E3] transition-colors hover:bg-white/10 hover:text-white"
               >
-                Comprimi tutto
+                {t('master.header.collapseAll')}
               </button>
             </div>
           </div>
@@ -230,7 +229,7 @@ export const MasterStickyHeader = memo(function MasterStickyHeader({
             </span>
             <button
               type="button"
-              aria-label="Chiudi notifica Master"
+              aria-label={t('master.header.closeToastAria')}
               onClick={() => setMasterToast(null)}
               className="pr-btn-compact shrink-0 rounded p-1 text-[var(--pr-text-muted)] hover:bg-[var(--pr-surface-hover)] hover:text-[var(--pr-text)]"
             >
