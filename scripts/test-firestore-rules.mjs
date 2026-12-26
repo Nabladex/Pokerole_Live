@@ -860,6 +860,33 @@ test('enforces live_battle_patch allowlist and claim_captured_wild payload valid
     }),
   );
 
+  // Valid claim_captured_wild payload with omitted or null fallback fields succeeds (backwards compat)
+  await assertSucceeds(
+    setDoc(doc(p1Db, 'rooms', ROOM_CODE, 'intents', 'intent-claim-empty-ok'), {
+      intentId: 'intent-claim-empty-ok',
+      kind: 'claim_captured_wild',
+      playerId: 'player-1',
+      authUid: PLAYER1_UID,
+      status: 'pending',
+      createdAt: 6020,
+      payload: {},
+    }),
+  );
+  await assertSucceeds(
+    setDoc(doc(p1Db, 'rooms', ROOM_CODE, 'intents', 'intent-claim-null-ok'), {
+      intentId: 'intent-claim-null-ok',
+      kind: 'claim_captured_wild',
+      playerId: 'player-1',
+      authUid: PLAYER1_UID,
+      status: 'pending',
+      createdAt: 6020,
+      payload: {
+        fallbackWildInstanceId: null,
+        fallbackWildRefId: null,
+      },
+    }),
+  );
+
   // Forged claim_captured_wild payload with extra keys fails
   await assertFails(
     setDoc(doc(p1Db, 'rooms', ROOM_CODE, 'intents', 'intent-claim-bad'), {
@@ -875,6 +902,65 @@ test('enforces live_battle_patch allowlist and claim_captured_wild payload valid
       },
     }),
   );
+
+  // Valid attempt_wild_capture payloads succeed (with and without bounded options)
+  await assertSucceeds(
+    setDoc(doc(p1Db, 'rooms', ROOM_CODE, 'intents', 'intent-cap-ok-1'), {
+      intentId: 'intent-cap-ok-1',
+      kind: 'attempt_wild_capture',
+      playerId: 'player-1',
+      authUid: PLAYER1_UID,
+      status: 'pending',
+      createdAt: 6030,
+      payload: {
+        ballId: 'ultra-ball',
+        defenderRefId: 'wild:wild-1',
+      },
+    }),
+  );
+  await assertSucceeds(
+    setDoc(doc(p1Db, 'rooms', ROOM_CODE, 'intents', 'intent-cap-ok-2'), {
+      intentId: 'intent-cap-ok-2',
+      kind: 'attempt_wild_capture',
+      playerId: 'player-1',
+      authUid: PLAYER1_UID,
+      status: 'pending',
+      createdAt: 6031,
+      payload: {
+        ballId: 'dusk-ball',
+        defenderRefId: 'wild:wild-1',
+        options: {
+          inCave: true,
+          isNight: false,
+          inWater: false,
+        },
+      },
+    }),
+  );
+
+  // Invalid attempt_wild_capture payloads fail
+  const invalidCapturePayloads = [
+    { defenderRefId: 'wild:wild-1' },
+    { ballId: 'forged-ball', defenderRefId: 'wild:wild-1' },
+    { ballId: 'poke-ball', defenderRefId: '' },
+    { ballId: 'poke-ball', defenderRefId: 'wild:wild-1', captureResult: { caught: true } },
+    { ballId: 'poke-ball', defenderRefId: 'wild:wild-1', options: 'bad' },
+    { ballId: 'poke-ball', defenderRefId: 'wild:wild-1', options: { freePokeballs: true } },
+    { ballId: 'poke-ball', defenderRefId: 'wild:wild-1', options: { inCave: 'yes' } },
+  ];
+  for (let i = 0; i < invalidCapturePayloads.length; i += 1) {
+    await assertFails(
+      setDoc(doc(p1Db, 'rooms', ROOM_CODE, 'intents', `intent-cap-bad-${i}`), {
+        intentId: `intent-cap-bad-${i}`,
+        kind: 'attempt_wild_capture',
+        playerId: 'player-1',
+        authUid: PLAYER1_UID,
+        status: 'pending',
+        createdAt: 6040 + i,
+        payload: invalidCapturePayloads[i],
+      }),
+    );
+  }
 });
 
 test('enforces defense-in-depth payload validation for arena_apply_move_stat_change, arena_baton_pass_switch, arena_patch_pokemon, and arena_record_ball_fetch', async () => {

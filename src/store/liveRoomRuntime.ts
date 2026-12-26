@@ -95,6 +95,7 @@ import {
   applyRoomPokemonCenterHealTransaction,
   applyRoomVitaminTransaction,
   areSyncValuesEqual,
+  attemptRoomWildCaptureTransaction,
   awardRoomContestRibbonTransaction,
   awardRoomPlayerBadgeTransaction,
   awardRoomPlayerRibbonTransaction,
@@ -3533,15 +3534,21 @@ export function createLiveRoomRuntimeActions(
           const actorName =
             useGameStore.getState().trainer.name.trim() || 'Allenatore';
           if (state.role !== 'master') {
+            const {
+              damageApplied: _damageApplied,
+              effectsApplied: _effectsApplied,
+              hitResolved: _hitResolved,
+              ...sanitizedPatch
+            } = patch;
             const res = await submitRoomIntent(roomCode, {
               kind: 'live_battle_patch',
               playerId: state.playerId,
               payload: {
                 patch: {
-                  ...patch,
+                  ...sanitizedPatch,
                   lastActorName:
-                    patch.lastActorName !== undefined
-                      ? patch.lastActorName
+                    sanitizedPatch.lastActorName !== undefined
+                      ? sanitizedPatch.lastActorName
                       : actorName,
                 },
               },
@@ -3723,6 +3730,87 @@ export function createLiveRoomRuntimeActions(
         }
       },
 
+      attemptRoomWildCapture: async (input, options) => {
+        const state = get();
+        if (!state.roomCode) {
+          return { ok: false, reason: 'Non connesso a una Stanza Live.' };
+        }
+        const flushRes = await flushPendingLocalSync(get, set);
+        if (!flushRes.ok) {
+          return {
+            ok: false,
+            reason: flushRes.errorMessage ?? LOCAL_SYNC_FLUSH_ERROR,
+          };
+        }
+        const normalizedDefenderRefId =
+          typeof input.defenderRefId === 'string'
+            ? input.defenderRefId.trim()
+            : '';
+        if (!normalizedDefenderRefId) {
+          return { ok: false, reason: 'Bersaglio selvatico non valido.' };
+        }
+        const captureOptions: Record<string, boolean> = {};
+        if (typeof input.options?.inCave === 'boolean') {
+          captureOptions.inCave = input.options.inCave;
+        }
+        if (typeof input.options?.isNight === 'boolean') {
+          captureOptions.isNight = input.options.isNight;
+        }
+        if (typeof input.options?.inWater === 'boolean') {
+          captureOptions.inWater = input.options.inWater;
+        }
+        const hasCaptureOptions = Object.keys(captureOptions).length > 0;
+        if (state.role !== 'master') {
+          try {
+            const res = await submitRoomIntent(state.roomCode, {
+              kind: 'attempt_wild_capture',
+              playerId: state.playerId,
+              payload: {
+                ballId: input.ballId,
+                defenderRefId: normalizedDefenderRefId,
+                ...(hasCaptureOptions ? { options: captureOptions } : {}),
+              },
+            });
+            if (!res.ok) {
+              const msg =
+                res.reason ?? 'Impossibile completare il tentativo di cattura.';
+              set({ errorMessage: msg });
+              return { ok: false, reason: msg };
+            }
+            if (get().errorMessage) set({ errorMessage: null });
+            return { ok: true };
+          } catch (err) {
+            const msg = formatFirestoreError(err);
+            set({ errorMessage: msg });
+            return { ok: false, reason: msg };
+          }
+        }
+        try {
+          const speciesMap =
+            options?.speciesMap ??
+            (await (await import('../hooks/useGameData')).loadGameData())
+              .speciesMap;
+          const res = await attemptRoomWildCaptureTransaction(
+            state.roomCode,
+            state.playerId,
+            {
+              ballId: input.ballId,
+              defenderRefId: normalizedDefenderRefId,
+              ...(hasCaptureOptions ? { options: captureOptions } : {}),
+            },
+            { speciesMap },
+          );
+          if (res.ok && get().errorMessage) {
+            set({ errorMessage: null });
+          }
+          return res;
+        } catch (err) {
+          const msg = formatFirestoreError(err);
+          set({ errorMessage: msg });
+          return { ok: false, reason: msg };
+        }
+      },
+
       claimRoomCapturedWild: async (options) => {
         const state = get();
         if (!state.roomCode) {
@@ -3743,13 +3831,24 @@ export function createLiveRoomRuntimeActions(
         }
         if (state.role !== 'master') {
           try {
+            const claimPayload: Record<string, string> = {};
+            if (
+              typeof options?.fallbackWildInstanceId === 'string' &&
+              options.fallbackWildInstanceId.trim().length > 0
+            ) {
+              claimPayload.fallbackWildInstanceId =
+                options.fallbackWildInstanceId.trim();
+            }
+            if (
+              typeof options?.fallbackWildRefId === 'string' &&
+              options.fallbackWildRefId.trim().length > 0
+            ) {
+              claimPayload.fallbackWildRefId = options.fallbackWildRefId.trim();
+            }
             const res = await submitRoomIntent(state.roomCode, {
               kind: 'claim_captured_wild',
               playerId: state.playerId,
-              payload: {
-                fallbackWildInstanceId: options?.fallbackWildInstanceId,
-                fallbackWildRefId: options?.fallbackWildRefId,
-              },
+              payload: claimPayload,
             });
             if (!res.ok) {
               const msg = res.reason ?? 'Impossibile reclamare il Pokémon catturato.';

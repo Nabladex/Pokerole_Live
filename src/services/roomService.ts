@@ -27,6 +27,7 @@ import {
   normalizeSceneClock,
   recordCombatantAction,
   type BatonPassPayload,
+  type CaptureAttemptResult,
   type ContestAppealInput,
   type CreateExtendedCheckInput,
   type GroupRewardPayload,
@@ -54,6 +55,7 @@ import type {
   PendingEntryAbilityPrompt,
   PendingReactionChoice,
   PendingReactionPrompt,
+  PokeBallId,
   PokemonEgg,
   PokemonInstance,
   PokemonSpecies,
@@ -103,6 +105,7 @@ import {
   applyBatonPassSwitchInArena,
   applyBattleFormationInRoomDoc,
   applyCampaignJournalInRoomDoc,
+  applyAttemptWildCaptureInRoomDoc,
   applyCaughtPokemonInRoomDoc,
   applyClaimCapturedWildInRoomDoc,
   applyClearPendingReactionBatchInRoomDoc,
@@ -225,6 +228,8 @@ import {
   validateAndApplyPlayerTokenMutation,
   validatePlayerLiveBattlePatchIntent,
   type ApplyEntryAbilityOptions,
+  type AttemptWildCaptureInput,
+  type AttemptWildCaptureOptions,
   type BattleFormationPayload,
   type CaughtPokemonDestination,
   type ClaimCapturedWildOptions,
@@ -2520,6 +2525,58 @@ export async function addRoomCaughtPokemonTransaction(
     },
     undefined,
     { playerIds: [playerId] },
+  );
+}
+
+export async function attemptRoomWildCaptureTransaction(
+  roomCode: string,
+  playerId: string,
+  input: AttemptWildCaptureInput,
+  options: {
+    speciesMap: Record<string, PokemonSpecies>;
+    rng?: () => number;
+    txOptions?: RoomTransactionOptions;
+  },
+): Promise<{
+  ok: boolean;
+  captureResult?: CaptureAttemptResult;
+  ballFetchNote?: string | null;
+  ballFetchTriggeredRefId?: string | null;
+  inventoryChanged?: boolean;
+  reason?: string;
+}> {
+  return runRoomTransaction(
+    roomCode,
+    () => ({ ok: false, reason: 'Stanza non trovata.' }),
+    (_tx, _ref, roomDoc, commitIntent, applyUpdate) => {
+      const now = Date.now();
+      const res = applyAttemptWildCaptureInRoomDoc(
+        roomDoc,
+        playerId,
+        input,
+        options.speciesMap,
+        generatePatchId(),
+        now,
+        options.rng,
+      );
+      if (!res.ok || !res.firestoreFields) {
+        return { ok: false, reason: res.reason };
+      }
+      applyUpdate({
+        ...res.firestoreFields,
+        updatedAt: now,
+      });
+      commitIntent();
+      return {
+        ok: true,
+        captureResult: res.captureResult,
+        ballFetchNote: res.ballFetchNote,
+        ballFetchTriggeredRefId: res.ballFetchTriggeredRefId,
+        inventoryChanged: res.inventoryChanged,
+      };
+    },
+    options.txOptions,
+    { playerIds: [playerId], allPlayers: true },
   );
 }
 
@@ -5531,6 +5588,7 @@ export type RoomIntentKind =
   | 'arena_baton_pass_switch'
   | 'arena_record_ball_fetch'
   | 'arena_patch_pokemon'
+  | 'attempt_wild_capture'
   | 'claim_captured_wild'
   | 'swap_team_with_pc_box'
   | 'transfer_item'
@@ -5663,6 +5721,10 @@ export async function validateAndApplyRoomIntent(
   roomCode: string,
   intent: RoomIntentDocument,
   roomDoc: RoomDocument,
+  options?: {
+    speciesMap?: Record<string, PokemonSpecies>;
+    rng?: () => number;
+  },
 ): Promise<RoomIntentApplyResult> {
   const intentRef = getRoomIntentDocRef(roomCode, intent.id);
   let settledInTx = false;
@@ -6081,16 +6143,49 @@ export async function validateAndApplyRoomIntent(
         if (!validation.ok) {
           return reject(validation.reason);
         }
-        const updatePayload: Record<string, unknown> = {
-          'liveBattle.updatedAt': Date.now(),
-          'liveBattle.lastActorName':
-            actor.trainerName?.trim() || 'Allenatore',
-        };
-        for (const [k, v] of Object.entries(validation.patch)) {
-          if (k === 'lastActorName' || v === undefined) continue;
-          updatePayload[`liveBattle.${k}`] = v;
-        }
-        await updateRoomFieldsTransaction(roomCode, updatePayload, intentTxOptions);
+        const hasAccuracyUpdate =
+          Object.prototype.hasOwnProperty.call(
+            validation.patch,
+            'accuracyResult',
+          ) && validation.patch.accuracyResult !== undefined;
+        const hasDamageUpdate =
+          Object.prototype.hasOwnProperty.call(
+            validation.patch,
+            'damageResult',
+          ) && validation.patch.damageResult !== undefined;
+        const actorDisplayName = actor.trainerName?.trim() || 'Allenatore';
+        await runRoomTransaction(
+          roomCode,
+          () => undefined,
+          (tx, ref, txRoomDoc, commitIntent) => {
+            const now = Date.now();
+            const updatePayload: Record<string, unknown> = {
+              'liveBattle.updatedAt': now,
+              'liveBattle.lastActorName': actorDisplayName,
+            };
+            for (const [k, v] of Object.entries(validation.patch)) {
+              if (k === 'lastActorName' || v === undefined) continue;
+              updatePayload[`liveBattle.${k}`] = v;
+            }
+            if (
+              hasAccuracyUpdate ||
+              (hasDamageUpdate && txRoomDoc.liveBattle?.hitResolved !== true)
+            ) {
+              updatePayload['liveBattle.damageApplied'] = false;
+              updatePayload['liveBattle.effectsApplied'] = false;
+              updatePayload['liveBattle.hitResolved'] = false;
+            }
+            tx.update(
+              ref,
+              stripUndefined({
+                ...updatePayload,
+                updatedAt: now,
+              }),
+            );
+            commitIntent();
+          },
+          intentTxOptions,
+        );
         return finishApplied();
       }
 
@@ -6861,6 +6956,64 @@ export async function validateAndApplyRoomIntent(
           patchId,
           intentTxOptions,
         );
+        return finishApplied();
+      }
+
+      case 'attempt_wild_capture': {
+        const ballId =
+          typeof payload.ballId === 'string' ? payload.ballId.trim() : '';
+        const defenderRefId =
+          typeof payload.defenderRefId === 'string'
+            ? payload.defenderRefId.trim()
+            : '';
+        if (!ballId || !defenderRefId) {
+          return reject('Parametri tentativo cattura non validi.');
+        }
+        let captureOptions: AttemptWildCaptureOptions | undefined;
+        if (payload.options !== undefined) {
+          if (
+            !payload.options ||
+            typeof payload.options !== 'object' ||
+            Array.isArray(payload.options)
+          ) {
+            return reject('Opzioni cattura non valide.');
+          }
+          const rawOpts = payload.options as Record<string, unknown>;
+          const parsedOpts: AttemptWildCaptureOptions = {};
+          if (typeof rawOpts.inCave === 'boolean') {
+            parsedOpts.inCave = rawOpts.inCave;
+          }
+          if (typeof rawOpts.isNight === 'boolean') {
+            parsedOpts.isNight = rawOpts.isNight;
+          }
+          if (typeof rawOpts.inWater === 'boolean') {
+            parsedOpts.inWater = rawOpts.inWater;
+          }
+          captureOptions = parsedOpts;
+        }
+        const speciesMap =
+          options?.speciesMap ??
+          (await (await import('../hooks/useGameData')).loadGameData())
+            .speciesMap;
+        const res = await attemptRoomWildCaptureTransaction(
+          roomCode,
+          intent.playerId,
+          {
+            ballId: ballId as PokeBallId,
+            defenderRefId,
+            ...(captureOptions ? { options: captureOptions } : {}),
+          },
+          {
+            speciesMap,
+            rng: options?.rng,
+            txOptions: intentTxOptions,
+          },
+        );
+        if (!res.ok) {
+          return reject(
+            res.reason ?? 'Impossibile completare il tentativo di cattura.',
+          );
+        }
         return finishApplied();
       }
 

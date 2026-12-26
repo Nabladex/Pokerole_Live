@@ -678,4 +678,162 @@ describe('Atomic wild capture claim and target-bound cleanup', () => {
     expect(legacyRes.claimedPokemon?.speciesId).toBe('pikachu');
     expect(legacyRes.nextWildRoster).toEqual([]);
   });
+
+  it('strips combat resolution flags on non-Master live_battle_patch across all four combat roll paths while blocking standalone hitResolved unlock', async () => {
+    const roomDoc = makeRoomDoc();
+    roomDoc.liveBattle.hitResolved = false;
+    useRoomStore.setState({
+      roomCode: 'PIKA1234',
+      playerId: 'player-1',
+      role: 'player',
+      status: 'connected',
+      roomDoc,
+      errorMessage: null,
+    });
+
+    const submittedPayloads: Array<Record<string, unknown>> = [];
+    firestoreMocks.setDoc.mockImplementation(
+      async (_ref: unknown, data: unknown) => {
+        submittedPayloads.push(data as Record<string, unknown>);
+      },
+    );
+
+    const combatPatches = [
+      // 1. Out-of-range miss clear
+      {
+        selectedMoveId: 'tackle',
+        accuracyResult: null,
+        reactionResult: null,
+        damageResult: null,
+        damageApplied: false,
+        effectsApplied: false,
+        hitResolved: false,
+      },
+      // 2. Two-turn prep move clear
+      {
+        selectedMoveId: 'dig',
+        accuracyResult: null,
+        reactionResult: null,
+        damageResult: null,
+        damageApplied: false,
+        effectsApplied: false,
+        hitResolved: false,
+      },
+      // 3. New accuracy roll
+      {
+        selectedMoveId: 'thunderbolt',
+        accuracyResult: {
+          pool: 4,
+          dice: [5, 6, 3, 2],
+          successes: 2,
+          hit: true,
+          isCritical: false,
+          isBotch: false,
+        } as never,
+        reactionResult: null,
+        damageResult: null,
+        damageApplied: false,
+        effectsApplied: false,
+        hitResolved: false,
+      },
+      // 4. Damage roll while hitResolved is false
+      {
+        damageResult: {
+          pool: 4,
+          dice: [5, 6, 2, 1],
+          successes: 2,
+          finalDamage: 2,
+          formulaSummaryText: '2 danni',
+        } as never,
+        damageApplied: false,
+        effectsApplied: false,
+        hitResolved: false,
+      },
+    ];
+
+    for (const patch of combatPatches) {
+      await useRoomStore.getState().updateRoomLiveBattle(patch);
+    }
+
+    expect(submittedPayloads).toHaveLength(4);
+    for (const intentDoc of submittedPayloads) {
+      expect(intentDoc.kind).toBe('live_battle_patch');
+      const patchObj = (intentDoc.payload as { patch: Record<string, unknown> })
+        .patch;
+      expect(patchObj).not.toHaveProperty('damageApplied');
+      expect(patchObj).not.toHaveProperty('effectsApplied');
+      expect(patchObj).not.toHaveProperty('hitResolved');
+      expect(patchObj).not.toHaveProperty('captureResult');
+    }
+
+    // Standalone hitResolved unlock when already resolved is blocked on client
+    const lockedDoc = makeRoomDoc();
+    lockedDoc.liveBattle.hitResolved = true;
+    useRoomStore.setState({ roomDoc: lockedDoc });
+    const countBefore = submittedPayloads.length;
+    await useRoomStore.getState().updateRoomLiveBattle({ hitResolved: false });
+    expect(submittedPayloads).toHaveLength(countBefore);
+  });
+
+  it('submits attempt_wild_capture and omits null/empty fallback fields on claim_captured_wild for non-Master players', async () => {
+    const roomDoc = makeRoomDoc();
+    useRoomStore.setState({
+      roomCode: 'PIKA1234',
+      playerId: 'player-1',
+      role: 'player',
+      status: 'connected',
+      roomDoc,
+      errorMessage: null,
+    });
+
+    const submittedIntents: Array<Record<string, unknown>> = [];
+    firestoreMocks.setDoc.mockImplementation(
+      async (_ref: unknown, data: unknown) => {
+        submittedIntents.push(data as Record<string, unknown>);
+      },
+    );
+
+    const attemptRes = await useRoomStore.getState().attemptRoomWildCapture({
+      ballId: 'ultra-ball',
+      defenderRefId: 'wild:wild-1',
+      options: { inCave: true, isNight: false, inWater: false },
+    });
+    expect(attemptRes.ok).toBe(true);
+    expect(submittedIntents[0]).toMatchObject({
+      kind: 'attempt_wild_capture',
+      playerId: 'player-1',
+      status: 'pending',
+      payload: {
+        ballId: 'ultra-ball',
+        defenderRefId: 'wild:wild-1',
+        options: { inCave: true, isNight: false, inWater: false },
+      },
+    });
+
+    // claimRoomCapturedWild with null fallbacks omits both keys
+    const claimRes = await useRoomStore.getState().claimRoomCapturedWild({
+      fallbackWildInstanceId: null,
+      fallbackWildRefId: null,
+    });
+    expect(claimRes.ok).toBe(true);
+    expect(submittedIntents[1]).toMatchObject({
+      kind: 'claim_captured_wild',
+      playerId: 'player-1',
+      status: 'pending',
+    });
+    expect(submittedIntents[1].payload).toEqual({});
+
+    // claimRoomCapturedWild with non-empty string fallbacks preserves them
+    const claimWithStringsRes = await useRoomStore
+      .getState()
+      .claimRoomCapturedWild({
+        fallbackWildInstanceId: 'wild-1',
+        fallbackWildRefId: 'wild:wild-1',
+      });
+    expect(claimWithStringsRes.ok).toBe(true);
+    expect(submittedIntents[2].payload).toEqual({
+      fallbackWildInstanceId: 'wild-1',
+      fallbackWildRefId: 'wild:wild-1',
+    });
+  });
 });

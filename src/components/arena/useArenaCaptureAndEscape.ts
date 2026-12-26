@@ -15,6 +15,7 @@ import {
 } from '../../engine';
 import type { resolveBattleSides } from '../../engine/multiBattle';
 import type {
+  AttemptWildCaptureInput,
   ClaimCapturedWildOptions,
   RoomLiveBattleState,
 } from '../../services/roomHelpers';
@@ -79,6 +80,12 @@ export interface UseArenaCaptureAndEscapeParams {
     ok: boolean;
     reason?: string;
     destination?: 'added_to_team' | 'sent_to_pc';
+  }>;
+  attemptRoomWildCapture?: (
+    input: AttemptWildCaptureInput,
+  ) => Promise<{
+    ok: boolean;
+    reason?: string;
   }>;
   claimRoomCapturedWild?: (
     options?: ClaimCapturedWildOptions & { targetPlayerId?: string },
@@ -230,6 +237,7 @@ export function useArenaCaptureAndEscape(
     incrementCombatantActions,
     recordRoomBallFetch,
     recordLocalBallFetch,
+    attemptRoomWildCapture,
     claimRoomCapturedWild,
     addCaughtOrObtainedPokemon,
     removeWildPokemon,
@@ -250,6 +258,7 @@ export function useArenaCaptureAndEscape(
   const [addedCaughtMsg, setAddedCaughtMsg] = useState<string | null>(null);
   const [addCaughtBusy, setAddCaughtBusy] = useState(false);
   const addingCaughtRef = useRef(false);
+  const attemptingCaptureRef = useRef(false);
 
   const {
     inCave,
@@ -314,7 +323,7 @@ export function useArenaCaptureAndEscape(
     logCombatEvent('capture', throwRes.summaryText);
   };
 
-  const handleAttemptCapture = () => {
+  const handleAttemptCapture = async () => {
     if (!defender || !defenderSpecies) return;
     if (!defender.isWild || activeNpcTrainer) {
       setAddedCaughtMsg(
@@ -332,6 +341,38 @@ export function useArenaCaptureAndEscape(
       setAddedCaughtMsg(
         `Nessuna ${POKEBALL_CONFIGS[effectiveBallId]?.nameIt ?? effectiveBallId} disponibile nello Zaino! Acquista dal Pokémarket oppure chiedi al Master di attivare "Poké Ball illimitate".`,
       );
+      return;
+    }
+
+    if (isLive && uiRole !== 'master') {
+      if (attemptingCaptureRef.current) return;
+      attemptingCaptureRef.current = true;
+      try {
+        const attemptAction =
+          attemptRoomWildCapture ??
+          useRoomStore.getState().attemptRoomWildCapture;
+        const targetDefenderRefId =
+          defenderRefId ?? `wild:${defender.instanceId}`;
+        const res = await attemptAction({
+          ballId: effectiveBallId,
+          defenderRefId: targetDefenderRefId,
+          options: {
+            inCave,
+            isNight,
+            inWater,
+          },
+        });
+        if (!res.ok) {
+          setAddedCaughtMsg(
+            res.reason ?? 'Impossibile completare il tentativo di cattura.',
+          );
+          return;
+        }
+        setAddedCaughtMsg(null);
+        setBallFetchMsg(null);
+      } finally {
+        attemptingCaptureRef.current = false;
+      }
       return;
     }
 
@@ -462,17 +503,31 @@ export function useArenaCaptureAndEscape(
           effectiveCaptureResult.capturedWildRefId,
       );
       const fallbackWildInstanceId =
-        !hasBoundWildId && defender?.isWild ? defender.instanceId : null;
+        !hasBoundWildId &&
+        defender?.isWild &&
+        typeof defender.instanceId === 'string' &&
+        defender.instanceId.trim().length > 0
+          ? defender.instanceId
+          : undefined;
       const fallbackWildRefId =
-        !hasBoundWildId && defender?.isWild ? defenderRefId : null;
+        !hasBoundWildId &&
+        defender?.isWild &&
+        typeof defenderRefId === 'string' &&
+        defenderRefId.trim().length > 0
+          ? defenderRefId
+          : undefined;
 
       if (isLive) {
         const claimAction =
           claimRoomCapturedWild ?? useRoomStore.getState().claimRoomCapturedWild;
-        const res = await claimAction({
-          fallbackWildInstanceId,
-          fallbackWildRefId,
-        });
+        const claimOptions: ClaimCapturedWildOptions = {};
+        if (fallbackWildInstanceId) {
+          claimOptions.fallbackWildInstanceId = fallbackWildInstanceId;
+        }
+        if (fallbackWildRefId) {
+          claimOptions.fallbackWildRefId = fallbackWildRefId;
+        }
+        const res = await claimAction(claimOptions);
         if (!res.ok) {
           setAddedCaughtMsg(
             res.reason ?? 'Impossibile salvare il Pokémon catturato.',

@@ -454,6 +454,7 @@ service cloud.firestore {
           'arena_baton_pass_switch',
           'arena_record_ball_fetch',
           'arena_patch_pokemon',
+          'attempt_wild_capture',
           'claim_captured_wild',
           'swap_team_with_pc_box',
           'transfer_item',
@@ -697,11 +698,69 @@ service cloud.firestore {
             ])
             && (
               !('fallbackWildInstanceId' in payload)
+              || payload.fallbackWildInstanceId == null
               || payload.fallbackWildInstanceId is string
             )
             && (
               !('fallbackWildRefId' in payload)
+              || payload.fallbackWildRefId == null
               || payload.fallbackWildRefId is string
+            )
+          );
+      }
+
+      function validPlayerAttemptWildCaptureIntent() {
+        let kind = request.resource.data.kind;
+        let hasPayload = 'payload' in request.resource.data
+          && request.resource.data.payload is map;
+        let payload = hasPayload ? request.resource.data.payload : {};
+        return kind != 'attempt_wild_capture'
+          || (
+            hasPayload
+            && payload.keys().hasOnly([
+              'ballId',
+              'defenderRefId',
+              'options'
+            ])
+            && 'ballId' in payload
+            && payload.ballId is string
+            && payload.ballId in [
+              'poke-ball',
+              'great-ball',
+              'ultra-ball',
+              'dusk-ball',
+              'fast-ball',
+              'heavy-ball',
+              'quick-ball',
+              'luxury-ball',
+              'net-ball',
+              'dive-ball',
+              'timer-ball',
+              'heal-ball',
+              'repeat-ball',
+              'premier-ball',
+              'nest-ball',
+              'safari-ball',
+              'dynamax-ball',
+              'master-ball'
+            ]
+            && 'defenderRefId' in payload
+            && payload.defenderRefId is string
+            && payload.defenderRefId.size() > 0
+            && payload.defenderRefId.size() <= 128
+            && (
+              !('options' in payload)
+              || (
+                payload.options is map
+                && payload.options.keys().hasOnly([
+                  'inCave',
+                  'isNight',
+                  'inWater'
+                ])
+                && (!('inCave' in payload.options) || payload.options.inCave is bool)
+                && (!('isNight' in payload.options) || payload.options.isNight is bool)
+                && (!('inWater' in payload.options) || payload.options.inWater is bool)
+              )
             )
           );
       }
@@ -841,6 +900,7 @@ service cloud.firestore {
           && validPlayerArenaIntent()
           && validPlayerLiveBattlePatchIntent()
           && validPlayerClaimCapturedWildIntent()
+          && validPlayerAttemptWildCaptureIntent()
           && validPlayerGeneralIntent()
           && request.resource.data.status == 'pending'
           && request.resource.data.createdAt is number;

@@ -81,6 +81,7 @@ export {
   updatePokemonInPcBox,
   isPokemonDeployedInArena,
   applyCaughtPokemonInRoomDoc,
+  applyAttemptWildCaptureInRoomDoc,
   applyClaimCapturedWildInRoomDoc,
   applyDepositPokemonInRoomDoc,
   applyWithdrawPokemonInRoomDoc,
@@ -95,6 +96,9 @@ export {
   applyGiftPokemonInRoomDoc,
 } from './players';
 export type {
+  ApplyAttemptWildCaptureResult,
+  AttemptWildCaptureInput,
+  AttemptWildCaptureOptions,
   CaughtPokemonDestination,
   ClaimCapturedWildOptions,
   GiftPokemonDestination,

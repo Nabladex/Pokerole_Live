@@ -2484,6 +2484,386 @@ describe('Player subcollection isolation & mediated room intents', () => {
       expect(rulesKeys).not.toContain('updatedAt');
       expect(firestoreRulesText).toContain('validPlayerLiveBattlePatchIntent()');
       expect(firestoreRulesText).toContain('validPlayerClaimCapturedWildIntent()');
+      expect(firestoreRulesText).toContain('validPlayerAttemptWildCaptureIntent()');
+      expect(firestoreRulesText).toContain("'attempt_wild_capture'");
+      expect(firestoreRulesText).toContain('payload.fallbackWildInstanceId == null');
+      expect(firestoreRulesText).toContain('payload.fallbackWildRefId == null');
+    });
+
+    it('resets damageApplied, effectsApplied, and hitResolved on Master side for valid new roll/clear patches, without unlocking hitResolved on damage-only patches', async () => {
+      const room = makeRoom();
+      room.liveBattle.damageApplied = true;
+      room.liveBattle.effectsApplied = true;
+      room.liveBattle.hitResolved = true;
+
+      // 1. New accuracyResult resets all 3 combat resolution flags
+      const cap1 = setupLiveBattleTxCapture(room);
+      const accRes = await validateAndApplyRoomIntent(
+        'SUBC-1001',
+        {
+          id: 'intent-lb-acc',
+          kind: 'live_battle_patch',
+          playerId: 'player-1',
+          authUid: 'uid-player-1',
+          status: 'pending',
+          createdAt: 1700000010001,
+          payload: {
+            patch: {
+              selectedMoveId: 'thunderbolt',
+              accuracyResult: {
+                pool: 4,
+                dice: [5, 6, 2, 1],
+                successes: 2,
+                hit: true,
+                isCritical: false,
+                isBotch: false,
+              },
+              reactionResult: null,
+              damageResult: null,
+            },
+          },
+        },
+        cap1.getRoom(),
+      );
+      expect(accRes.ok).toBe(true);
+      expect(cap1.getRoom().liveBattle.damageApplied).toBe(false);
+      expect(cap1.getRoom().liveBattle.effectsApplied).toBe(false);
+      expect(cap1.getRoom().liveBattle.hitResolved).toBe(false);
+
+      // 2. Clearing accuracyResult (out-of-range miss / two-turn prep move) also resets flags
+      const roomClear = makeRoom();
+      roomClear.liveBattle.damageApplied = true;
+      roomClear.liveBattle.effectsApplied = true;
+      roomClear.liveBattle.hitResolved = true;
+      const cap2 = setupLiveBattleTxCapture(roomClear);
+      const clearRes = await validateAndApplyRoomIntent(
+        'SUBC-1001',
+        {
+          id: 'intent-lb-clear',
+          kind: 'live_battle_patch',
+          playerId: 'player-1',
+          authUid: 'uid-player-1',
+          status: 'pending',
+          createdAt: 1700000010002,
+          payload: {
+            patch: {
+              selectedMoveId: 'dig',
+              accuracyResult: null,
+              reactionResult: null,
+              damageResult: null,
+            },
+          },
+        },
+        cap2.getRoom(),
+      );
+      expect(clearRes.ok).toBe(true);
+      expect(cap2.getRoom().liveBattle.damageApplied).toBe(false);
+      expect(cap2.getRoom().liveBattle.effectsApplied).toBe(false);
+      expect(cap2.getRoom().liveBattle.hitResolved).toBe(false);
+
+      // 3. Updating damageResult while hitResolved is NOT true resets flags
+      const roomDmg = makeRoom();
+      roomDmg.liveBattle.damageApplied = true;
+      roomDmg.liveBattle.effectsApplied = true;
+      roomDmg.liveBattle.hitResolved = false;
+      const cap3 = setupLiveBattleTxCapture(roomDmg);
+      const dmgRes = await validateAndApplyRoomIntent(
+        'SUBC-1001',
+        {
+          id: 'intent-lb-dmg-open',
+          kind: 'live_battle_patch',
+          playerId: 'player-1',
+          authUid: 'uid-player-1',
+          status: 'pending',
+          createdAt: 1700000010003,
+          payload: {
+            patch: {
+              damageResult: {
+                pool: 5,
+                dice: [4, 5, 6, 2, 1],
+                successes: 3,
+                finalDamage: 3,
+                formulaSummaryText: '3 danni',
+              },
+            },
+          },
+        },
+        cap3.getRoom(),
+      );
+      expect(dmgRes.ok).toBe(true);
+      expect(cap3.getRoom().liveBattle.damageApplied).toBe(false);
+      expect(cap3.getRoom().liveBattle.effectsApplied).toBe(false);
+      expect(cap3.getRoom().liveBattle.hitResolved).toBe(false);
+
+      // 4. Updating damageResult while hitResolved IS true does NOT unlock hitResolved
+      const roomLocked = makeRoom();
+      roomLocked.liveBattle.damageApplied = true;
+      roomLocked.liveBattle.effectsApplied = true;
+      roomLocked.liveBattle.hitResolved = true;
+      const cap4 = setupLiveBattleTxCapture(roomLocked);
+      const lockedRes = await validateAndApplyRoomIntent(
+        'SUBC-1001',
+        {
+          id: 'intent-lb-dmg-locked',
+          kind: 'live_battle_patch',
+          playerId: 'player-1',
+          authUid: 'uid-player-1',
+          status: 'pending',
+          createdAt: 1700000010004,
+          payload: {
+            patch: {
+              damageResult: {
+                pool: 5,
+                dice: [4, 5, 6, 2, 1],
+                successes: 3,
+                finalDamage: 3,
+                formulaSummaryText: '3 danni',
+              },
+            },
+          },
+        },
+        cap4.getRoom(),
+      );
+      expect(lockedRes.ok).toBe(true);
+      expect(cap4.getRoom().liveBattle.hitResolved).toBe(true);
+      expect(cap4.getRoom().liveBattle.damageApplied).toBe(true);
+      expect(cap4.getRoom().liveBattle.effectsApplied).toBe(true);
+    });
+
+    it('validates and executes attempt_wild_capture atomically (participation, target, stock, catch, Ball Fetch, and freePokeballs override)', async () => {
+      const testSpeciesMap = {
+        pikachu: {
+          id: 'pikachu',
+          dexNumber: 25,
+          name: 'Pikachu',
+          nameIt: 'Pikachu',
+          types: ['Electric'],
+          rank: 'starter',
+          baseStats: {
+            hp: 3,
+            strength: 2,
+            dexterity: 3,
+            vitality: 2,
+            special: 2,
+            insight: 2,
+          },
+          maxStats: {
+            hp: 5,
+            strength: 4,
+            dexterity: 5,
+            vitality: 4,
+            special: 4,
+            insight: 4,
+          },
+          abilities: ['static'],
+          weightKg: 6,
+          heightM: 0.4,
+          descriptionIt: '',
+          learnset: [],
+        } as unknown as import('../types').PokemonSpecies,
+      };
+
+      const buildCaptureRoom = () => {
+        const r = makeRoom();
+        const ally = makePokemon('p1-mon-1', 'Yamper');
+        ally.abilityId = 'ball-fetch';
+        const wild = makePokemon('wild-1', 'Wild Pikachu');
+        wild.isWild = true;
+        wild.rank = 'starter';
+        wild.currentHp = 2;
+        r.players['player-1'].team = [ally];
+        r.players['player-1'].inventory = { 'poke-ball': 2, 'master-ball': 1 };
+        r.players['player-2'].team = [makePokemon('p2-mon-1', 'Staryu')];
+        r.players['player-2'].inventory = { 'poke-ball': 2 };
+        r.wildRoster = [wild];
+        r.arena.battleStatus = 'active';
+        r.arena.round = 1;
+        r.arena.attackerId = 'player-1:p1-mon-1';
+        r.arena.defenderId = 'wild:wild-1';
+        r.arena.battlefield = {
+          ...(r.arena.battlefield as import('../types').BattlefieldState),
+          allySideIds: ['player-1:p1-mon-1'],
+          foeSideIds: ['wild:wild-1'],
+          ballFetchTriggeredByRefIds: [],
+        };
+        r.arena.turnTracker = {
+          active: true,
+          round: 1,
+          freeplayPaused: false,
+          activeTurnRefId: 'player-1:p1-mon-1',
+          entries: [
+            {
+              refId: 'player-1:p1-mon-1',
+              ownerId: 'player-1',
+              displayName: 'Yamper',
+              side: 'players',
+              baseInitiative: 7,
+              initiativeDie: 3,
+              initiativeTotal: 10,
+              actionsUsed: 0,
+              turnCompleted: false,
+            },
+            {
+              refId: 'wild:wild-1',
+              ownerId: 'wild',
+              displayName: 'Wild Pikachu',
+              side: 'foes',
+              baseInitiative: 6,
+              initiativeDie: 2,
+              initiativeTotal: 8,
+              actionsUsed: 0,
+              turnCompleted: false,
+            },
+          ],
+        };
+        return r;
+      };
+
+      // 1. Validation rejections leave inventory and liveBattle untouched
+      // 1a. Spectator (player-2 not in active battle)
+      const spectatorRoom = buildCaptureRoom();
+      const capSpec = setupLiveBattleTxCapture(spectatorRoom);
+      const specRes = await validateAndApplyRoomIntent(
+        'SUBC-1001',
+        {
+          id: 'intent-cap-spec',
+          kind: 'attempt_wild_capture',
+          playerId: 'player-2',
+          authUid: 'uid-player-2',
+          status: 'pending',
+          createdAt: 1700000020001,
+          payload: { ballId: 'poke-ball', defenderRefId: 'wild:wild-1' },
+        },
+        capSpec.getRoom(),
+        { speciesMap: testSpeciesMap, rng: () => 0.9 },
+      );
+      expect(specRes.ok).toBe(false);
+      expect(capSpec.getRoom().players['player-2'].inventory?.['poke-ball']).toBe(2);
+      expect(capSpec.getRoom().liveBattle.captureResult).toBeNull();
+
+      // 1b. Uncatchable wild target
+      const uncatchRoom = buildCaptureRoom();
+      uncatchRoom.wildRoster[0].specialWildTag = 'uncatchable';
+      const capUncatch = setupLiveBattleTxCapture(uncatchRoom);
+      const uncatchRes = await validateAndApplyRoomIntent(
+        'SUBC-1001',
+        {
+          id: 'intent-cap-uncatch',
+          kind: 'attempt_wild_capture',
+          playerId: 'player-1',
+          authUid: 'uid-player-1',
+          status: 'pending',
+          createdAt: 1700000020002,
+          payload: { ballId: 'poke-ball', defenderRefId: 'wild:wild-1' },
+        },
+        capUncatch.getRoom(),
+        { speciesMap: testSpeciesMap, rng: () => 0.9 },
+      );
+      expect(uncatchRes.ok).toBe(false);
+      expect(capUncatch.getRoom().players['player-1'].inventory?.['poke-ball']).toBe(2);
+
+      // 1c. Out of Poké Balls (when freePokeballs is false)
+      const noBallRoom = buildCaptureRoom();
+      noBallRoom.players['player-1'].inventory = { 'poke-ball': 0 };
+      const capNoBall = setupLiveBattleTxCapture(noBallRoom);
+      const noBallRes = await validateAndApplyRoomIntent(
+        'SUBC-1001',
+        {
+          id: 'intent-cap-noball',
+          kind: 'attempt_wild_capture',
+          playerId: 'player-1',
+          authUid: 'uid-player-1',
+          status: 'pending',
+          createdAt: 1700000020003,
+          payload: { ballId: 'poke-ball', defenderRefId: 'wild:wild-1' },
+        },
+        capNoBall.getRoom(),
+        { speciesMap: testSpeciesMap, rng: () => 0.9 },
+      );
+      expect(noBallRes.ok).toBe(false);
+      expect(capNoBall.getRoom().liveBattle.captureResult).toBeNull();
+
+      // 2. Atomic successful capture: deducts ball, binds wild IDs, increments turn action, appends log
+      const catchRoom = buildCaptureRoom();
+      const capCatch = setupLiveBattleTxCapture(catchRoom);
+      const catchRes = await validateAndApplyRoomIntent(
+        'SUBC-1001',
+        {
+          id: 'intent-cap-ok',
+          kind: 'attempt_wild_capture',
+          playerId: 'player-1',
+          authUid: 'uid-player-1',
+          status: 'pending',
+          createdAt: 1700000020004,
+          payload: {
+            ballId: 'master-ball',
+            defenderRefId: 'wild:wild-1',
+            options: { inCave: false, isNight: false, inWater: false },
+          },
+        },
+        capCatch.getRoom(),
+        { speciesMap: testSpeciesMap, rng: () => 0.9 },
+      );
+      expect(catchRes.ok).toBe(true);
+      const afterCatch = capCatch.getRoom();
+      expect(afterCatch.players['player-1'].inventory?.['master-ball'] ?? 0).toBe(0);
+      expect(afterCatch.liveBattle.captureResult?.outcome).toBe('caught');
+      expect(afterCatch.liveBattle.captureResult?.capturedWildInstanceId).toBe('wild-1');
+      expect(afterCatch.liveBattle.captureResult?.capturedWildRefId).toBe('wild:wild-1');
+      expect(afterCatch.arena.turnTracker?.entries[0].actionsUsed).toBe(1);
+      expect(afterCatch.arena.attackerActionNumber).toBe(2);
+      expect(afterCatch.arena.combatLog.length).toBeGreaterThan(0);
+
+      // 3. Atomic critical fail with Ball Fetch: refunds destroyed ball, records ballFetchTriggeredByRefIds, logs note
+      const fetchRoom = buildCaptureRoom();
+      const capFetch = setupLiveBattleTxCapture(fetchRoom);
+      const fetchRes = await validateAndApplyRoomIntent(
+        'SUBC-1001',
+        {
+          id: 'intent-cap-fetch',
+          kind: 'attempt_wild_capture',
+          playerId: 'player-1',
+          authUid: 'uid-player-1',
+          status: 'pending',
+          createdAt: 1700000020005,
+          payload: { ballId: 'poke-ball', defenderRefId: 'wild:wild-1' },
+        },
+        capFetch.getRoom(),
+        { speciesMap: testSpeciesMap, rng: () => 0.0 },
+      );
+      expect(fetchRes.ok).toBe(true);
+      const afterFetch = capFetch.getRoom();
+      expect(afterFetch.liveBattle.captureResult?.outcome).toBe('critical_failure');
+      expect(afterFetch.players['player-1'].inventory?.['poke-ball']).toBe(2);
+      expect(afterFetch.arena.battlefield?.ballFetchTriggeredByRefIds).toContain(
+        'player-1:p1-mon-1',
+      );
+      expect(
+        afterFetch.arena.combatLog.some((e) => e.text.includes('Raccattapalle')),
+      ).toBe(true);
+
+      // 4. freePokeballs Master override allows capture with 0 balls and does not deduct stock
+      const freeRoom = buildCaptureRoom();
+      freeRoom.arena.freePokeballs = true;
+      freeRoom.players['player-1'].inventory = { 'poke-ball': 0 };
+      const capFree = setupLiveBattleTxCapture(freeRoom);
+      const freeRes = await validateAndApplyRoomIntent(
+        'SUBC-1001',
+        {
+          id: 'intent-cap-free',
+          kind: 'attempt_wild_capture',
+          playerId: 'player-1',
+          authUid: 'uid-player-1',
+          status: 'pending',
+          createdAt: 1700000020006,
+          payload: { ballId: 'poke-ball', defenderRefId: 'wild:wild-1' },
+        },
+        capFree.getRoom(),
+        { speciesMap: testSpeciesMap, rng: () => 0.99 },
+      );
+      expect(freeRes.ok).toBe(true);
+      expect(capFree.getRoom().players['player-1'].inventory?.['poke-ball']).toBe(0);
+      expect(capFree.getRoom().liveBattle.captureResult?.outcome).toBe('caught');
     });
   });
 
