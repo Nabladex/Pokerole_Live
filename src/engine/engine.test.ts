@@ -16124,10 +16124,10 @@ describe('Corebook v3.0 ITA Unified Transformation Combat Resolver & Dynamic Sta
     expect(megaMon.trappedRounds).toBeUndefined();
     expect(megaMon.tauntedRounds).toBeUndefined();
 
-    // Simulate combat while Mega Evolved: takes HP loss, spends Will, gains paralysis, 3 Mega lethal damage, and cursed/flinched volatiles
-    const batteredMega: PokemonInstance = {
+    // Simulate combat while Mega Evolved (still conscious): takes HP loss, spends Will, gains paralysis, 3 Mega lethal damage, and cursed/flinched volatiles
+    const batteredConsciousMega: PokemonInstance = {
       ...megaMon,
-      currentHp: 0,
+      currentHp: 1,
       currentWill: 0,
       lethalDamage: 3,
       lethalDamageStabilized: false,
@@ -16137,7 +16137,10 @@ describe('Corebook v3.0 ITA Unified Transformation Combat Resolver & Dynamic Sta
       encoreRounds: 2,
     };
 
-    const reverted = revertMegaEvolution(batteredMega, activated.transform);
+    const reverted = revertMegaEvolution(
+      batteredConsciousMega,
+      activated.transform,
+    );
     expect(reverted.reverted).toBe(true);
     expect(reverted.restoredFromSnapshot).toBe(true);
     expect(reverted.transform.kind).toBe('none');
@@ -16158,6 +16161,151 @@ describe('Corebook v3.0 ITA Unified Transformation Combat Resolver & Dynamic Sta
     expect(restored.isCursed).toBeUndefined();
     expect(restored.flinched).toBeUndefined();
     expect(restored.encoreRounds).toBeUndefined();
+  });
+
+  it('keeps fainted Mega-Evolved Pokémon at 0 HP on reversion while restoring non-HP snapshot fields and logging privo di sensi (Corebook v3.0 p. 622)', () => {
+    const trainer = normalizeTrainer({ megaCharges: 4, currentWill: 3 });
+    const charizard = createPokemonFromSpecies(
+      speciesMap.charizard,
+      'standard',
+      movesMap,
+    );
+    const woundedBase: PokemonInstance = {
+      ...charizard,
+      currentHp: 4,
+      currentWill: 1,
+      lethalDamage: 1,
+      lethalDamageStabilized: true,
+      statuses: [{ id: 'burn1', roundsElapsed: 2, treatmentSuccesses: 0 }],
+      isSeeded: true,
+      trappedRounds: 2,
+      tauntedRounds: 1,
+    };
+
+    const activated = activateMegaEvolution(trainer, undefined, {
+      pokemon: woundedBase,
+      species: speciesMap.charizard,
+      defenseMode: 'videogame',
+    });
+    expect(activated.ok).toBe(true);
+    const megaMon = activated.updatedPokemon!;
+
+    const faintedMega: PokemonInstance = {
+      ...megaMon,
+      currentHp: 0,
+      currentWill: 0,
+      lethalDamage: 3,
+      lethalDamageStabilized: false,
+      statuses: [{ id: 'paralysis', roundsElapsed: 1, treatmentSuccesses: 0 }],
+      isCursed: true,
+      flinched: true,
+      encoreRounds: 2,
+    };
+
+    const reverted = revertMegaEvolution(faintedMega, activated.transform);
+    expect(reverted.reverted).toBe(true);
+    expect(reverted.restoredFromSnapshot).toBe(true);
+    expect(reverted.transform.kind).toBe('none');
+    expect('megaBaseSnapshot' in reverted.transform).toBe(false);
+    expect(reverted.messageIt.toLowerCase()).toContain('privo di sensi');
+
+    const restored = reverted.updatedPokemon!;
+    expect(restored.currentHp).toBe(0);
+    expect(restored.currentWill).toBe(1);
+    expect(restored.lethalDamage).toBe(1);
+    expect(restored.lethalDamageStabilized).toBe(true);
+    expect(restored.statuses).toEqual([
+      { id: 'burn1', roundsElapsed: 2, treatmentSuccesses: 0 },
+    ]);
+    expect(restored.isSeeded).toBe(true);
+    expect(restored.trappedRounds).toBe(2);
+    expect(restored.tauntedRounds).toBe(1);
+    expect('isCursed' in restored).toBe(false);
+    expect('flinched' in restored).toBe(false);
+    expect('encoreRounds' in restored).toBe(false);
+    expect(Object.values(restored).every((v) => v !== undefined)).toBe(true);
+
+    // Negative currentHp also clamps to 0 HP on fainted reversion
+    const overkilledRev = revertMegaEvolution(
+      { ...faintedMega, currentHp: -2 },
+      activated.transform,
+    );
+    expect(overkilledRev.updatedPokemon?.currentHp).toBe(0);
+    expect(overkilledRev.messageIt.toLowerCase()).toContain('privo di sensi');
+  });
+
+  it('deletes battleHpHealedThisRound and dynamaxExtraHp without undefined in cleanPokemonAfterBattle and sanitizeCapturedPokemon', () => {
+    const charizard = createPokemonFromSpecies(
+      speciesMap.charizard,
+      'standard',
+      movesMap,
+    );
+    const dirtyMon: PokemonInstance = {
+      ...charizard,
+      currentHp: 3,
+      battleHpHealedThisRound: 3,
+      dynamaxExtraHp: 6,
+    };
+
+    const cleaned = cleanEncounterPokemonAfterBattle(dirtyMon);
+    expect('battleHpHealedThisRound' in cleaned).toBe(false);
+    expect('dynamaxExtraHp' in cleaned).toBe(false);
+    expect(Object.values(cleaned).every((v) => v !== undefined)).toBe(true);
+    expect(cleaned.currentHp).toBe(3);
+
+    const cleanedReexport = cleanPokemonAfterBattle(dirtyMon);
+    expect('battleHpHealedThisRound' in cleanedReexport).toBe(false);
+    expect('dynamaxExtraHp' in cleanedReexport).toBe(false);
+    expect(Object.values(cleanedReexport).every((v) => v !== undefined)).toBe(
+      true,
+    );
+
+    const wildDirty: PokemonInstance = {
+      ...dirtyMon,
+      isWild: true,
+    };
+    const masterCaught = attemptCapture(
+      wildDirty,
+      speciesMap.charizard,
+      'master-ball',
+    );
+    expect(masterCaught.outcome).toBe('caught');
+    expect(masterCaught.caughtPokemon).not.toBeNull();
+    expect('battleHpHealedThisRound' in masterCaught.caughtPokemon!).toBe(
+      false,
+    );
+    expect('dynamaxExtraHp' in masterCaught.caughtPokemon!).toBe(false);
+    expect(
+      Object.values(masterCaught.caughtPokemon!).every((v) => v !== undefined),
+    ).toBe(true);
+
+    const standardCaught = attemptCapture(
+      wildDirty,
+      speciesMap.charizard,
+      'ultra-ball',
+      {},
+      () => 0.99,
+    );
+    expect(standardCaught.outcome).toBe('caught');
+    expect(standardCaught.caughtPokemon).not.toBeNull();
+    expect('battleHpHealedThisRound' in standardCaught.caughtPokemon!).toBe(
+      false,
+    );
+    expect('dynamaxExtraHp' in standardCaught.caughtPokemon!).toBe(false);
+    expect(
+      Object.values(standardCaught.caughtPokemon!).every(
+        (v) => v !== undefined,
+      ),
+    ).toBe(true);
+
+    const friendly = recruitWildByFriendship(wildDirty);
+    expect(friendly.ok).toBe(true);
+    expect(friendly.recruited).not.toBeNull();
+    expect('battleHpHealedThisRound' in friendly.recruited!).toBe(false);
+    expect('dynamaxExtraHp' in friendly.recruited!).toBe(false);
+    expect(
+      Object.values(friendly.recruited!).every((v) => v !== undefined),
+    ).toBe(true);
   });
 
   it('reverts Mega Evolution automatically when maintainMegaEvolution runs at 0 charges, supports Master allowFree snapshots, and handles legacy saves without megaBaseSnapshot', () => {
