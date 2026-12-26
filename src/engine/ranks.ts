@@ -184,10 +184,11 @@ export function getEffectivePhysicalAttribute(
     const moveMod = modifiers?.dexterity ?? 0;
     const itemMod = held?.bonusDexterity ?? 0;
     const tailwindBonus = options?.tailwindActive ? 2 : 0;
-    // Non-stacking between moves, Tailwind, & items (Corebook p. 78-79, 130, 543)
+    const transformDexBonus = transformMods?.attackerDexterityBonus ?? 0;
+    // Non-stacking between moves, Tailwind, items, & Gigamax (Corebook p. 78-79, 130, 543, 616)
     const combinedMod =
-      (moveMod > 0 || itemMod > 0 || tailwindBonus > 0
-        ? Math.max(0, moveMod, itemMod, tailwindBonus)
+      (moveMod > 0 || itemMod > 0 || tailwindBonus > 0 || transformDexBonus > 0
+        ? Math.max(0, moveMod, itemMod, tailwindBonus, transformDexBonus)
         : 0) +
       (moveMod < 0 || itemMod < 0 ? Math.min(0, moveMod, itemMod) : 0);
     let abilityDexBonus = 0;
@@ -230,11 +231,10 @@ export function getEffectivePhysicalAttribute(
     ) {
       abilityDexBonus += 2;
     }
-    const transformDexBonus = transformMods?.attackerDexterityBonus ?? 0;
-    // ITA Corebook p. 79: positive Dex bonuses (weather/terrain/Tailwind) apply
+    // ITA Corebook p. 79: positive Dex bonuses (weather/terrain/Tailwind/Gigamax) apply
     // BEFORE Paralysis (−2) so a paralyzed Pokémon does not lose its speed bonuses.
     let val = clampCombatStat(
-      base + abilityDexBonus + transformDexBonus + combinedMod,
+      base + abilityDexBonus + combinedMod,
       statCap,
     );
     // ITA Corebook p. 90: Paralysis stacks with other reductions and can lower Dexterity down to 0.
@@ -274,18 +274,21 @@ export function getEffectivePhysicalAttribute(
     itemMod = held?.bonusSpecial ?? 0;
   }
 
-  const combinedMoveItem =
-    (moveMod > 0 || itemMod > 0 ? Math.max(0, moveMod, itemMod) : 0) +
-    (moveMod < 0 || itemMod < 0 ? Math.min(0, moveMod, itemMod) : 0);
   const transformAttrBonus =
     attr === 'strength'
       ? (transformMods?.attackerStrengthBonus ?? 0)
       : attr === 'special'
         ? (transformMods?.attackerSpecialBonus ?? 0)
         : 0;
+  // Non-stacking between moves, items, & Gigamax (Corebook p. 78-79, 616)
+  const combinedMoveItem =
+    (moveMod > 0 || itemMod > 0 || transformAttrBonus > 0
+      ? Math.max(0, moveMod, itemMod, transformAttrBonus)
+      : 0) +
+    (moveMod < 0 || itemMod < 0 ? Math.min(0, moveMod, itemMod) : 0);
 
   return clampCombatStat(
-    base + abilityBonus + transformAttrBonus + combinedMoveItem,
+    base + abilityBonus + combinedMoveItem,
     statCap,
   );
 }
@@ -361,24 +364,6 @@ export function calculateDerivedStats(
     rankCfg.flatStatBonus +
     vitaminSpDefenseBonus;
 
-  const defMove = modifiers?.defense ?? 0;
-  const defItem = (held?.bonusDefense ?? 0) + evioliteBonus;
-  const defAbility =
-    !options?.ignoreDefenderAbility &&
-    options?.terrain === 'grassy' &&
-    hasAbility(pokemon, 'peloderba', 'grass-pelt')
-      ? 2
-      : 0;
-  const defMod =
-    (defMove > 0 || defItem > 0 ? Math.max(0, defMove, defItem) : 0) +
-    (defMove < 0 || defItem < 0 ? Math.min(0, defMove, defItem) : 0);
-
-  const spDefMove = modifiers?.spDefense ?? 0;
-  const spDefItem = (held?.bonusSpDefense ?? 0) + evioliteBonus;
-  const spDefMod =
-    (spDefMove > 0 || spDefItem > 0 ? Math.max(0, spDefMove, spDefItem) : 0) +
-    (spDefMove < 0 || spDefItem < 0 ? Math.min(0, spDefMove, spDefItem) : 0);
-
   const defenderTransformMods = options?.activeTransform
     ? resolveTransformationCombatModifiers({
         defender: pokemon,
@@ -387,6 +372,31 @@ export function calculateDerivedStats(
       })
     : undefined;
 
+  const defMove = modifiers?.defense ?? 0;
+  const defItem = (held?.bonusDefense ?? 0) + evioliteBonus;
+  const defTransform = defenderTransformMods?.defenderDefenseBonus ?? 0;
+  const defAbility =
+    !options?.ignoreDefenderAbility &&
+    options?.terrain === 'grassy' &&
+    hasAbility(pokemon, 'peloderba', 'grass-pelt')
+      ? 2
+      : 0;
+  // Non-stacking between moves, items, & Gigamax (Corebook p. 78-79, 616)
+  const defMod =
+    (defMove > 0 || defItem > 0 || defTransform > 0
+      ? Math.max(0, defMove, defItem, defTransform)
+      : 0) +
+    (defMove < 0 || defItem < 0 ? Math.min(0, defMove, defItem) : 0);
+
+  const spDefMove = modifiers?.spDefense ?? 0;
+  const spDefItem = (held?.bonusSpDefense ?? 0) + evioliteBonus;
+  const spDefTransform = defenderTransformMods?.defenderSpDefenseBonus ?? 0;
+  const spDefMod =
+    (spDefMove > 0 || spDefItem > 0 || spDefTransform > 0
+      ? Math.max(0, spDefMove, spDefItem, spDefTransform)
+      : 0) +
+    (spDefMove < 0 || spDefItem < 0 ? Math.min(0, spDefMove, spDefItem) : 0);
+
   const defenseCap = resolveCombatStatCap({
     rank: pokemon.rank,
     transform: options?.activeTransform,
@@ -394,16 +404,11 @@ export function calculateDerivedStats(
   });
 
   const effectiveDefense = clampDefenseStat(
-    baseDefense +
-      defAbility +
-      defMod +
-      (defenderTransformMods?.defenderDefenseBonus ?? 0),
+    baseDefense + defAbility + defMod,
     Math.max(baseDefense, defenseCap),
   );
   const effectiveSpDefense = clampDefenseStat(
-    baseSpDefense +
-      spDefMod +
-      (defenderTransformMods?.defenderSpDefenseBonus ?? 0),
+    baseSpDefense + spDefMod,
     Math.max(baseSpDefense, defenseCap),
   );
 

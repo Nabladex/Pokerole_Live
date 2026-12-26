@@ -37,6 +37,79 @@ const DYNAMAX_DAMAGE_BONUS_DICE = 2;
 const TERA_FIRST_MATCHING_BONUS_DICE = 5;
 const TERA_FIRST_NON_MATCHING_BONUS_DICE = 3;
 const TERA_SUBSEQUENT_BONUS_DICE = 2;
+export const TERA_BLAST_MOVE_ID = 'terascoppio';
+
+const PERMANENT_STATUS_PROBLEM_IDS: ReadonlySet<string> = new Set([
+  'burn1',
+  'burn2',
+  'burn3',
+  'frozen',
+  'paralysis',
+  'poison',
+  'badlyPoisoned',
+  'sleep',
+]);
+
+/**
+ * Optional battle-wide transformation usage flags that may be stored on
+ * `BattlefieldState` (both single-trainer booleans and multi-trainer maps)
+ * without requiring schema migrations on existing saves or Firestore rooms.
+ */
+export interface BattleTransformationLimitState {
+  dynamaxUsedInBattle?: boolean;
+  dynamaxUsedByTrainerId?: Record<string, boolean>;
+  zMoveUsedInBattle?: boolean;
+  zMoveUsedByTrainerId?: Record<string, boolean>;
+}
+
+function resolveBattleWideFlag(
+  directFlag: boolean | undefined,
+  battlefieldFlag: boolean | undefined,
+  byTrainerMap: Record<string, boolean> | undefined,
+  trainerId: string | undefined,
+): boolean {
+  if (typeof directFlag === 'boolean') return directFlag;
+  if (trainerId && byTrainerMap) {
+    return Boolean(byTrainerMap[trainerId]);
+  }
+  return Boolean(battlefieldFlag);
+}
+
+/**
+ * Official Italian Pokérole Corebook v3.0 [p. 28, 31, 42]:
+ * Trainer Willpower = Insight + 3 (+3 flatStatBonus for Master & Champion).
+ */
+export function getTrainerFallbackWill(trainer: Trainer): number {
+  const rankBonus = RANK_CONFIGS[trainer.rank]?.flatStatBonus ?? 0;
+  return trainer.insight + 3 + rankBonus;
+}
+
+function resolveTrainerCurrentWill(trainer: Trainer): number {
+  return typeof trainer.currentWill === 'number'
+    ? trainer.currentWill
+    : getTrainerFallbackWill(trainer);
+}
+
+/**
+ * Official Italian Pokérole Corebook v3.0 [p. 624]:
+ * While Terastallized, a Pokémon has temporary access to Terascoppio (Tera Blast)
+ * without mutating its permanent `knownMoveIds`.
+ */
+export function getEffectiveAvailableMoveIds(
+  pokemon: Pick<PokemonInstance, 'knownMoveIds'>,
+  activeTransform?: ActiveTransformation | null,
+): string[] {
+  const baseIds = Array.isArray(pokemon.knownMoveIds)
+    ? [...pokemon.knownMoveIds]
+    : [];
+  if (
+    activeTransform?.kind === 'terastallize' &&
+    !baseIds.includes(TERA_BLAST_MOVE_ID)
+  ) {
+    baseIds.push(TERA_BLAST_MOVE_ID);
+  }
+  return baseIds;
+}
 
 export function createEmptyTransformation(): ActiveTransformation {
   return { kind: 'none', zMoveUsed: false, synchroUsed: false };
@@ -234,6 +307,8 @@ export const MORPHOSYNCHRO_LEVELS: readonly MorphosynchroLevelEntry[] = [
 export interface MorphosynchroInfoOptions {
   synchroChoices?: Partial<Record<1 | 2 | 3 | 4, string>>;
   unlockLevel5?: boolean;
+  trainerRank?: RankId;
+  allowMasterOverride?: boolean;
 }
 
 export interface MorphosynchroInfo {
@@ -244,6 +319,10 @@ export interface MorphosynchroInfo {
   unlockedLevels: MorphosynchroLevelEntry[];
   allLevels: readonly MorphosynchroLevelEntry[];
   selectedChoices: Partial<Record<1 | 2 | 3 | 4, string>>;
+  isDisobedient?: boolean;
+  blockedByDisobedience?: boolean;
+  reasonIt?: string;
+  warningIt?: string;
 }
 
 function buildMorphosynchroBenefits(
@@ -278,6 +357,34 @@ export function getMorphosynchroInfo(
   const bondTotal = h + l;
   const selectedChoices = options.synchroChoices ?? {};
 
+  // Corebook v3.0 ITA [p. 614]: "I Pokémon disobbedienti non possono usare la Morfosintonia."
+  const isDisobedient = Boolean(
+    options.trainerRank &&
+      RANK_CONFIGS[pokemon.rank].tier > RANK_CONFIGS[options.trainerRank].tier,
+  );
+  if (isDisobedient && !options.allowMasterOverride) {
+    const pokemonRankLabel = RANK_CONFIGS[pokemon.rank].nameIt;
+    const trainerRankLabel = RANK_CONFIGS[options.trainerRank!].nameIt;
+    const reasonIt = `Pokémon disobbediente (Rango ${pokemonRankLabel} > Rango Allenatore ${trainerRankLabel}): i Pokémon disobbedienti non possono usare la Morfosintonia [p. 614].`;
+    return {
+      level: 0,
+      titleIt: 'Morfosintonia bloccata — Pokémon disobbediente',
+      bondTotal,
+      benefitsIt: [reasonIt],
+      unlockedLevels: [],
+      allLevels: MORPHOSYNCHRO_LEVELS,
+      selectedChoices,
+      isDisobedient: true,
+      blockedByDisobedience: true,
+      reasonIt,
+    };
+  }
+
+  const disobedienceWarningIt =
+    isDisobedient && options.allowMasterOverride
+      ? `⚠️ Override Master: ${pokemon.nickname} è disobbediente (Rango ${RANK_CONFIGS[pokemon.rank].nameIt} > Rango Allenatore ${RANK_CONFIGS[options.trainerRank!].nameIt}); Morfosintonia consentita a discrezione del Narratore [p. 614].`
+      : undefined;
+
   // Preserves existing Happiness/Loyalty dot thresholds (Corebook p. 615 dots are graphic-only)
   let level: 0 | MorphosynchroLevel = 0;
   if (h >= 5 && l >= 5) {
@@ -299,6 +406,10 @@ export function getMorphosynchroInfo(
       unlockedLevels: [],
       allLevels: MORPHOSYNCHRO_LEVELS,
       selectedChoices,
+      ...(isDisobedient
+        ? { isDisobedient: true, blockedByDisobedience: false }
+        : {}),
+      ...(disobedienceWarningIt ? { warningIt: disobedienceWarningIt } : {}),
     };
   }
 
@@ -313,6 +424,10 @@ export function getMorphosynchroInfo(
     unlockedLevels,
     allLevels: MORPHOSYNCHRO_LEVELS,
     selectedChoices,
+    ...(isDisobedient
+      ? { isDisobedient: true, blockedByDisobedience: false }
+      : {}),
+    ...(disobedienceWarningIt ? { warningIt: disobedienceWarningIt } : {}),
   };
 }
 
@@ -326,7 +441,11 @@ export function rollMorphosynchroStatusCure(
   summaryText: string;
 } {
   const statuses = Array.isArray(pokemon.statuses) ? pokemon.statuses : [];
-  if (statuses.length === 0) {
+  // Corebook v3.0 ITA [p. 615]: cures permanent Status Problems only, preserving volatile conditions
+  const permanentStatuses = statuses.filter((s) =>
+    PERMANENT_STATUS_PROBLEM_IDS.has(s.id),
+  );
+  if (permanentStatuses.length === 0) {
     return {
       roll: { dice: [], triggered: false },
       cured: false,
@@ -336,8 +455,11 @@ export function rollMorphosynchroStatusCure(
   }
   const roll = rollChanceDice(5, rng);
   const cured = roll.triggered;
+  const remainingStatuses = statuses.filter(
+    (s) => !PERMANENT_STATUS_PROBLEM_IDS.has(s.id),
+  );
   const updatedPokemon: PokemonInstance = cured
-    ? { ...pokemon, statuses: [] }
+    ? { ...pokemon, statuses: remainingStatuses }
     : pokemon;
   return {
     roll,
@@ -409,10 +531,7 @@ export function activateMegaEvolution(
     };
   }
 
-  const currentTrainerWill =
-    typeof trainer.currentWill === 'number'
-      ? trainer.currentWill
-      : trainer.insight + 2;
+  const currentTrainerWill = resolveTrainerCurrentWill(trainer);
   const isWillZero = currentTrainerWill <= 0;
 
   if (!options.allowFree && isWillZero) {
@@ -690,17 +809,26 @@ export function maintainMegaEvolution(
 // Dynamax & Gigamax (Corebook 3.0 ITA pp. 616-619)
 // ---------------------------------------------------------------------------
 
+export interface ActivateDynamaxOptions {
+  dynamaxUsedInBattle?: boolean;
+  battlefield?: BattlefieldState & BattleTransformationLimitState;
+  trainerId?: string;
+  allowFree?: boolean;
+}
+
 export function activateDynamax(
   pokemon: PokemonInstance,
   _species: PokemonSpecies,
   _defenseMode: DefenseRuleMode,
   isGigamax = false,
   current?: ActiveTransformation,
+  options: ActivateDynamaxOptions = {},
 ): {
   ok: boolean;
   updatedPokemon: PokemonInstance;
   transform: ActiveTransformation;
   hpBonus: number;
+  warningIt?: string;
   messageIt: string;
 } {
   if (pokemon.currentHp <= 0) {
@@ -721,6 +849,28 @@ export function activateDynamax(
       messageIt: `${pokemon.nickname} è già in forma ${current.kind === 'gigamax' ? 'Gigamax' : 'Dynamax'}.`,
     };
   }
+  const dynamaxAlreadyUsedInBattle = resolveBattleWideFlag(
+    options.dynamaxUsedInBattle,
+    options.battlefield?.dynamaxUsedInBattle,
+    options.battlefield?.dynamaxUsedByTrainerId,
+    options.trainerId,
+  );
+  if (dynamaxAlreadyUsedInBattle && !options.allowFree) {
+    const warn =
+      'Dynamax/Gigamax già utilizzato in questa lotta (massimo 1 Pokémon per Allenatore per lotta [p. 616]; attiva Override Master per procedere comunque).';
+    return {
+      ok: false,
+      updatedPokemon: pokemon,
+      transform: current ?? createEmptyTransformation(),
+      hpBonus: 0,
+      warningIt: warn,
+      messageIt: warn,
+    };
+  }
+  const warningIt =
+    dynamaxAlreadyUsedInBattle && options.allowFree
+      ? 'Avviso: Dynamax/Gigamax già utilizzato in questa lotta — consentito tramite Override Master [p. 616].'
+      : undefined;
   const hpBonus = isGigamax ? GIGAMAX_EXTRA_HP : DYNAMAX_EXTRA_HP;
   const kind: TransformationKind = isGigamax ? 'gigamax' : 'dynamax';
   return {
@@ -736,6 +886,7 @@ export function activateDynamax(
       dynamaxHpBonus: hpBonus,
     },
     hpBonus,
+    ...(warningIt ? { warningIt } : {}),
     messageIt: isGigamax
       ? `${pokemon.nickname} attiva Gigamax! (+${hpBonus} PS extra, +2 For/Spe/Des/Dif/Dif.Sp, durata 3 Round, +2 Precisione e +2 Danni alle Mosse Max).`
       : `${pokemon.nickname} attiva Dynamax! (+${hpBonus} PS extra, durata 3 Round, +2 Precisione e +2 Danni alle Mosse Max).`,
@@ -840,6 +991,7 @@ export function activateTerastallize(
   updatedPokemon?: PokemonInstance;
   updatedTrainer?: Trainer;
   willSpent: number;
+  temporaryMoveIds: string[];
   warningIt?: string;
   messageIt: string;
 } {
@@ -861,6 +1013,7 @@ export function activateTerastallize(
           updatedPokemon: options.pokemon,
           ...(options.trainer ? { updatedTrainer: options.trainer } : {}),
           willSpent: 0,
+          temporaryMoveIds: [],
           warningIt: warn,
           messageIt: warn,
         };
@@ -875,10 +1028,7 @@ export function activateTerastallize(
       };
     }
   } else if (options.trainer) {
-    const currentWill =
-      typeof options.trainer.currentWill === 'number'
-        ? options.trainer.currentWill
-        : options.trainer.insight + 2;
+    const currentWill = resolveTrainerCurrentWill(options.trainer);
     if (currentWill <= 0) {
       if (!options.allowFree) {
         const warn =
@@ -888,6 +1038,7 @@ export function activateTerastallize(
           transform: current ?? createEmptyTransformation(),
           updatedTrainer: options.trainer,
           willSpent: 0,
+          temporaryMoveIds: [],
           warningIt: warn,
           messageIt: warn,
         };
@@ -922,8 +1073,9 @@ export function activateTerastallize(
     ...(updatedPokemon ? { updatedPokemon } : {}),
     ...(updatedTrainer ? { updatedTrainer } : {}),
     willSpent,
+    temporaryMoveIds: [TERA_BLAST_MOVE_ID],
     ...(warningIt ? { warningIt } : {}),
-    messageIt: `Teracristallizzazione attivata${costNote}! Tipo difensivo cambiato in ${teraType} (STAB nativo + Tipo Tera; +5 dadi alla 1ª mossa di Tipo Tera nativo o +3 dadi alla 1ª mossa se non nativo, +2 dadi alle mosse successive; Tera vs Tera = Super Efficace).`,
+    messageIt: `Teracristallizzazione attivata${costNote}! Tipo difensivo cambiato in ${teraType} (STAB nativo + Tipo Tera; +5 dadi alla 1ª mossa di Tipo Tera nativo o +3 dadi alla 1ª mossa se non nativo, +2 dadi alle mosse successive; Tera vs Tera = Super Efficace; accesso temporaneo a Terascoppio).`,
   };
 }
 
@@ -985,6 +1137,9 @@ export interface ActivateZMoveOptions {
   trainer?: Trainer;
   pokemon?: PokemonInstance;
   zMoveUsedToday?: boolean;
+  zMoveUsedInBattle?: boolean;
+  battlefield?: BattlefieldState & BattleTransformationLimitState;
+  trainerId?: string;
   allowFree?: boolean;
 }
 
@@ -1028,7 +1183,16 @@ export function activateZMove(
     };
   }
 
-  if (current?.zMoveUsed && !options.allowFree) {
+  const zAlreadyUsedInBattle =
+    Boolean(current?.zMoveUsed) ||
+    resolveBattleWideFlag(
+      options.zMoveUsedInBattle,
+      options.battlefield?.zMoveUsedInBattle,
+      options.battlefield?.zMoveUsedByTrainerId,
+      options.trainerId,
+    );
+
+  if (zAlreadyUsedInBattle && !options.allowFree) {
     const warn =
       'Mossa Z già utilizzata in questa lotta (massimo 1 Cristallo Z per lotta [p. 626]; attiva Override Master per procedere comunque).';
     return {
@@ -1051,7 +1215,7 @@ export function activateZMove(
 
   if (!isDailyRepeat) {
     const warningIt =
-      current?.zMoveUsed && options.allowFree
+      zAlreadyUsedInBattle && options.allowFree
         ? 'Avviso: Mossa Z già utilizzata in questa lotta — consentita tramite Override Master [p. 626].'
         : undefined;
     return {
@@ -1070,9 +1234,7 @@ export function activateZMove(
   }
 
   const trainerCurrentWill = options.trainer
-    ? typeof options.trainer.currentWill === 'number'
-      ? options.trainer.currentWill
-      : options.trainer.insight + 2
+    ? resolveTrainerCurrentWill(options.trainer)
     : undefined;
   const pokemonCurrentWill = options.pokemon
     ? (options.pokemon.currentWill ?? 0)
@@ -1103,9 +1265,12 @@ export function activateZMove(
   }
 
   if (options.allowFree) {
-    const warningIt = insufficientWill
+    const baseRepeatWarning = insufficientWill
       ? 'Avviso: Punti Volontà insufficienti (< 3) — ripetizione giornaliera Mossa Z consentita tramite Override Master [p. 626].'
       : 'Avviso: ripetizione giornaliera Mossa Z consentita tramite Override Master (0 Punti Volontà spesi) [p. 626].';
+    const warningIt = zAlreadyUsedInBattle
+      ? `Avviso: Mossa Z già utilizzata in questa lotta — ${baseRepeatWarning}`
+      : baseRepeatWarning;
     return {
       ok: true,
       transform: nextTransform,
@@ -1218,6 +1383,7 @@ export interface TransformationCombatModifiers {
   teraMatchesBaseType: boolean;
   teraIsFirstMove: boolean;
   teraVsTeraSuperEffective: boolean;
+  temporaryMoveIds: string[];
   attackerStatCap: number;
   defenderStatCap: number;
   notesIt: string[];
@@ -1330,6 +1496,7 @@ export function resolveTransformationCombatModifiers(
   if (teraVsTeraSuperEffective) {
     notesIt.push('Tera vs Tera: Super Efficace (+1)');
   }
+  const temporaryMoveIds = isAttackerTera ? [TERA_BLAST_MOVE_ID] : [];
 
   // 5. Mosse Z: +Felicità + Lealtà damage dice [p. 626-627]
   const zMoveDamageBonusDice =
@@ -1358,6 +1525,7 @@ export function resolveTransformationCombatModifiers(
     teraMatchesBaseType,
     teraIsFirstMove,
     teraVsTeraSuperEffective,
+    temporaryMoveIds,
     attackerStatCap,
     defenderStatCap,
     notesIt,
@@ -1543,9 +1711,12 @@ export function mapMoveToDynamaxMove(
 
 export interface TransformationDetectionContext {
   currentTransform?: ActiveTransformation;
-  battlefield?: BattlefieldState;
+  battlefield?: BattlefieldState & BattleTransformationLimitState;
+  trainerId?: string;
   allowFreeTransformations?: boolean;
   dynamaxSpotActive?: boolean;
+  dynamaxUsedInBattle?: boolean;
+  zMoveUsedInBattle?: boolean;
   teraUsedInBattle?: boolean;
   zMoveUsedToday?: boolean;
   allSpecies?: PokemonSpecies[];
@@ -1576,6 +1747,7 @@ export interface AvailableTransformationsResult {
   };
   dynamax: {
     available: boolean;
+    alreadyUsed: boolean;
     mode: 'dynamax' | 'gigamax';
     isGigamax: boolean;
     hasDynamaxBand: boolean;
@@ -1597,6 +1769,8 @@ export interface AvailableTransformationsResult {
     unlocked: boolean;
     level: MorphosynchroInfo['level'];
     info: MorphosynchroInfo;
+    reasonIt?: string;
+    warningIt?: string;
   };
   anyAvailable: boolean;
 }
@@ -1658,7 +1832,14 @@ export function getAvailableTransformations(
   }
 
   // 2. Mossa Z (1 Cristallo Z per lotta; 1/giorno gratis, ripetizione = 3 Punti Volontà a testa [p. 626])
-  const zAlreadyUsed = Boolean(currentTransform?.zMoveUsed);
+  const zAlreadyUsed =
+    Boolean(currentTransform?.zMoveUsed) ||
+    resolveBattleWideFlag(
+      context.zMoveUsedInBattle,
+      context.battlefield?.zMoveUsedInBattle,
+      context.battlefield?.zMoveUsedByTrainerId,
+      context.trainerId,
+    );
   const zUsedToday = Boolean(context.zMoveUsedToday);
   const zRepeatWillCost = zUsedToday && !allowFree ? Z_MOVE_REPEAT_WILL_COST : 0;
   const hasZRing = hasBagItem(trainer, 'cerchio-z');
@@ -1681,7 +1862,7 @@ export function getAvailableTransformations(
   let zWarningIt: string | undefined;
   if (isFainted) {
     zReasonIt = `${pokemon.nickname} è svenuto.`;
-  } else if (zAlreadyUsed) {
+  } else if (zAlreadyUsed && !allowFree) {
     zReasonIt =
       'Mossa Z già utilizzata in questa lotta (massimo 1 Cristallo Z per lotta [p. 626]).';
   } else if (!allowFree && !hasZRing) {
@@ -1695,7 +1876,13 @@ export function getAvailableTransformations(
   } else {
     zAvailable = true;
     if (allowFree) {
-      zReasonIt = `Mossa Z disponibile su ${compatibleZMoveIds.length} mosse (Override Master).`;
+      zReasonIt = zAlreadyUsed
+        ? `Mossa Z disponibile su ${compatibleZMoveIds.length} mosse (Override Master — già utilizzata in questa lotta).`
+        : `Mossa Z disponibile su ${compatibleZMoveIds.length} mosse (Override Master).`;
+      if (zAlreadyUsed) {
+        zWarningIt =
+          '⚠️ Override Master: Mossa Z già utilizzata in questa lotta (massimo 1 Cristallo Z per lotta [p. 626]).';
+      }
     } else if (zUsedToday) {
       zReasonIt = `Mossa Z ${heldZCrystalType} pronta (${compatibleZMoveIds.length} mosse compatibili — ripetizione giornaliera: costo 3 Punti Volontà sia all’Allenatore sia al Pokémon [p. 626]).`;
       zWarningIt =
@@ -1706,11 +1893,21 @@ export function getAvailableTransformations(
   }
 
   // 3. Dynamax / Gigamax
+  // Corebook v3.0 ITA [p. 616]: Solo un Pokémon per Allenatore per lotta può Dynamaxizzarsi o Gigamaxizzarsi.
   // Corebook v3.0 ITA [p. 616]: Solo esemplari individualmente abilitati (canGigamax)
   // accedono al Gigamax; gli altri esemplari della stessa specie usano Dynamax standard
   // salvo Override Master (allowFree) con avviso morbido.
   // Corebook v3.0 ITA [p. 616]: richiede Polsino Dynamax + Dynamax Ball nello Zaino
   // (avviso morbido se manca la Dynamax Ball per preservare i salvataggi esistenti).
+  const dynamaxAlreadyUsed =
+    activeKind === 'dynamax' ||
+    activeKind === 'gigamax' ||
+    resolveBattleWideFlag(
+      context.dynamaxUsedInBattle,
+      context.battlefield?.dynamaxUsedInBattle,
+      context.battlefield?.dynamaxUsedByTrainerId,
+      context.trainerId,
+    );
   const hasDynamaxBand = hasBagItem(trainer, 'polsino-dynamax');
   const hasDynamaxBall = hasBagItem(trainer, 'dynamax-ball');
   const hasIndividualGigamax = Boolean(pokemon.canGigamax);
@@ -1723,11 +1920,23 @@ export function getAvailableTransformations(
     !hasIndividualGigamax && speciesHasGigamaxForm && allowFree;
   const isGigamax = hasIndividualGigamax || gigamaxViaMasterOverride;
   const dynamaxMode: 'dynamax' | 'gigamax' = isGigamax ? 'gigamax' : 'dynamax';
-  const dynamaxWarningIt = gigamaxViaMasterOverride
-    ? `⚠️ Override Master: ${pokemon.nickname} non ha il fattore Gigamax (canGigamax) attivo; Gigamax abilitato a discrezione del Narratore.`
-    : !allowFree && !hasDynamaxBall
-      ? '⚠️ Avviso: nessuna Dynamax Ball nello Zaino (richiesta da Corebook v3.0 [p. 616] insieme al Polsino Dynamax; attivazione comunque consentita per compatibilità).'
-      : undefined;
+  const dynamaxWarnings: string[] = [];
+  if (dynamaxAlreadyUsed && allowFree && !alreadyMainTransformed) {
+    dynamaxWarnings.push(
+      '⚠️ Override Master: Dynamax/Gigamax già utilizzato in questa lotta (massimo 1 Pokémon per Allenatore per lotta [p. 616]).',
+    );
+  }
+  if (gigamaxViaMasterOverride) {
+    dynamaxWarnings.push(
+      `⚠️ Override Master: ${pokemon.nickname} non ha il fattore Gigamax (canGigamax) attivo; Gigamax abilitato a discrezione del Narratore.`,
+    );
+  } else if (!allowFree && !hasDynamaxBall) {
+    dynamaxWarnings.push(
+      '⚠️ Avviso: nessuna Dynamax Ball nello Zaino (richiesta da Corebook v3.0 [p. 616] insieme al Polsino Dynamax; attivazione comunque consentita per compatibilità).',
+    );
+  }
+  const dynamaxWarningIt =
+    dynamaxWarnings.length > 0 ? dynamaxWarnings.join(' ') : undefined;
 
   let dynamaxAvailable = false;
   let dynamaxReasonIt = '';
@@ -1735,6 +1944,9 @@ export function getAvailableTransformations(
     dynamaxReasonIt = `${pokemon.nickname} è svenuto.`;
   } else if (alreadyMainTransformed) {
     dynamaxReasonIt = `Trasformazione già attiva (${TRANSFORMATION_LABELS_IT[activeKind]}).`;
+  } else if (dynamaxAlreadyUsed && !allowFree) {
+    dynamaxReasonIt =
+      'Dynamax/Gigamax già utilizzato in questa lotta (massimo 1 Pokémon per Allenatore per lotta [p. 616]).';
   } else if (!allowFree && !hasDynamaxBand) {
     dynamaxReasonIt = 'Serve un Polsino Dynamax nello Zaino.';
   } else if (!allowFree && !dynamaxSpotActive) {
@@ -1744,7 +1956,9 @@ export function getAvailableTransformations(
     dynamaxReasonIt = gigamaxViaMasterOverride
       ? 'Gigamax disponibile (Override Master — fattore Gigamax non attivo su questo esemplare).'
       : allowFree
-        ? `${isGigamax ? 'Gigamax' : 'Dynamax'} disponibile (Override Master).`
+        ? dynamaxAlreadyUsed
+          ? `${isGigamax ? 'Gigamax' : 'Dynamax'} disponibile (Override Master — già utilizzato in questa lotta).`
+          : `${isGigamax ? 'Gigamax' : 'Dynamax'} disponibile (Override Master).`
         : `${isGigamax ? 'Gigamax' : 'Dynamax'} pronto per 3 Round.`;
   }
 
@@ -1777,8 +1991,11 @@ export function getAvailableTransformations(
       : `Teracristallizzazione (${teraType}) pronta.`;
   }
 
-  // 5. Morfosintonia
-  const morphoInfo = getMorphosynchroInfo(pokemon);
+  // 5. Morfosintonia (Corebook v3.0 ITA [p. 614]: i Pokémon disobbedienti non possono usare la Morfosintonia)
+  const morphoInfo = getMorphosynchroInfo(pokemon, {
+    trainerRank: trainer.rank,
+    allowMasterOverride: allowFree,
+  });
   const morphoUnlocked = morphoInfo.level >= 1;
 
   return {
@@ -1803,6 +2020,7 @@ export function getAvailableTransformations(
     },
     dynamax: {
       available: dynamaxAvailable,
+      alreadyUsed: dynamaxAlreadyUsed,
       mode: dynamaxMode,
       isGigamax,
       hasDynamaxBand,
@@ -1824,6 +2042,8 @@ export function getAvailableTransformations(
       unlocked: morphoUnlocked,
       level: morphoInfo.level,
       info: morphoInfo,
+      ...(morphoInfo.reasonIt ? { reasonIt: morphoInfo.reasonIt } : {}),
+      ...(morphoInfo.warningIt ? { warningIt: morphoInfo.warningIt } : {}),
     },
     anyAvailable:
       megaAvailable || zAvailable || dynamaxAvailable || teraAvailable,
