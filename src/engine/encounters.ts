@@ -130,7 +130,7 @@ export function pickSpeciesForHabitat(
     0,
     Math.min(pool.length - 1, Math.floor(safeRoll * pool.length)),
   );
-  return pool[idx];
+  return pool[idx] ?? null;
 }
 
 /**
@@ -302,7 +302,9 @@ export function executePokemonSwap(
 ): PokemonTradeResult {
   const idxA = teamA.findIndex((p) => p.instanceId === pokemonAId);
   const idxB = teamB.findIndex((p) => p.instanceId === pokemonBId);
-  if (idxA < 0 || idxB < 0) {
+  const monA = idxA >= 0 ? teamA[idxA] : undefined;
+  const monB = idxB >= 0 ? teamB[idxB] : undefined;
+  if (!monA || !monB) {
     return {
       ok: false,
       errorIt: 'Seleziona un Pokémon valido per entrambi i partecipanti.',
@@ -313,8 +315,8 @@ export function executePokemonSwap(
   }
 
   const skipBondPenalty = Boolean(options?.skipBondPenalty);
-  const tradedA = clonePokemonWithTradeBond(teamA[idxA], skipBondPenalty);
-  const tradedB = clonePokemonWithTradeBond(teamB[idxB], skipBondPenalty);
+  const tradedA = clonePokemonWithTradeBond(monA, skipBondPenalty);
+  const tradedB = clonePokemonWithTradeBond(monB, skipBondPenalty);
   const updatedTeamA = [...teamA];
   const updatedTeamB = [...teamB];
   updatedTeamA[idxA] = tradedB;
@@ -448,9 +450,11 @@ function clampRngUnit(rng: () => number): number {
   return Math.max(0, Math.min(0.999999999999, raw));
 }
 
-export function pickFrom<T>(items: readonly T[], rng: () => number): T {
+export function pickFrom<T>(items: readonly [T, ...T[]], rng: () => number): T;
+export function pickFrom<T>(items: readonly T[], rng: () => number): T | undefined;
+export function pickFrom<T>(items: readonly T[], rng: () => number): T | undefined {
   if (items.length === 0) {
-    return undefined as T;
+    return undefined;
   }
   const roll = clampRngUnit(rng);
   const idx = Math.min(
@@ -468,11 +472,11 @@ export function generateQuickNpcProfile(
     category === 'any'
       ? pickFrom(['trainer', 'leader', 'civilian'] as const, rng)
       : category;
-  const first = pickFrom(NPC_FIRST_NAMES, rng);
-  const last = pickFrom(NPC_SURNAMES, rng);
+  const first = pickFrom(NPC_FIRST_NAMES, rng) ?? 'Marco';
+  const last = pickFrom(NPC_SURNAMES, rng) ?? 'Rossi';
   const fullName = `${first} ${last}`;
-  const roleIt = pickFrom(NPC_ROLES_BY_CATEGORY[effectiveCat], rng);
-  const traitIt = pickFrom(NPC_TRAITS, rng);
+  const roleIt = pickFrom(NPC_ROLES_BY_CATEGORY[effectiveCat], rng) ?? 'Viaggiatore';
+  const traitIt = pickFrom(NPC_TRAITS, rng) ?? 'Determinato';
 
   return {
     category: effectiveCat,
@@ -596,10 +600,18 @@ export function generateTravelComplication(
       : TRAVEL_COMPLICATIONS_POOL.filter(
           (c) => c.environment === environment || c.environment === 'any',
         );
-  const picked = pickFrom(
-    candidates.length > 0 ? candidates : TRAVEL_COMPLICATIONS_POOL,
-    rng,
-  );
+  const picked =
+    pickFrom(
+      candidates.length > 0 ? candidates : TRAVEL_COMPLICATIONS_POOL,
+      rng,
+    ) ?? {
+      id: 'fallback-complication',
+      titleIt: 'Imprevisto di Viaggio',
+      descriptionIt: 'Un ostacolo rallenta il percorso.',
+      suggestedCheckIt: 'Sopravvivenza',
+      difficulty: 1,
+      environment: 'any' as const,
+    };
   return {
     ...picked,
     summaryIt: `🧭 Imprevisto (${picked.titleIt}): ${picked.descriptionIt} [Prova consigliata: ${picked.suggestedCheckIt}, Diff. ${picked.difficulty}]`,
@@ -713,14 +725,15 @@ export function generateQuickLootForRank(
     const p = it.price ?? 0;
     return p > 0 && p >= cfg.minItemPrice && p <= cfg.maxItemPrice;
   });
+  const defaultLootItem = { id: 'poke-ball', nameIt: 'Poké Ball', price: 200 };
   const fallbackPool =
     pricedPool.length > 0
       ? pricedPool
       : itemsCatalog.length > 0
         ? itemsCatalog
-        : [{ id: 'poke-ball', nameIt: 'Poké Ball', price: 200 }];
+        : [defaultLootItem];
 
-  const pickedItem = pickFrom(fallbackPool, rng);
+  const pickedItem = pickFrom(fallbackPool, rng) ?? defaultLootItem;
   const qtyRoll = clampRngUnit(rng);
   const itemQty =
     1 + Math.min(cfg.maxQty - 1, Math.max(0, Math.floor(qtyRoll * cfg.maxQty)));

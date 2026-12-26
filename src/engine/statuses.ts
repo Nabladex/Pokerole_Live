@@ -1110,9 +1110,16 @@ export function resolveContactStatusAbilities(
     if (!ignoredByGrass && !ignoredByOvercoat) {
       const roll = rollChanceDice(3, rng);
       if (roll.triggered) {
-        const choices: StatusAilmentId[] = ['paralysis', 'poison', 'sleep'];
-        const picked =
-          choices[Math.min(choices.length - 1, Math.floor(rng() * choices.length))];
+        const choices = ['paralysis', 'poison', 'sleep'] as const;
+        const rawRoll = rng();
+        const safeRoll = Number.isFinite(rawRoll)
+          ? Math.max(0, Math.min(0.999999999999, rawRoll))
+          : 0;
+        const idx = Math.max(
+          0,
+          Math.min(choices.length - 1, Math.floor(safeRoll * choices.length)),
+        );
+        const picked: StatusAilmentId = choices[idx] ?? 'paralysis';
         const abImm = checkStatusImmunityByAbility(input.attacker, picked);
         if (!isTargetImmuneToStatusByType(input.attackerTypes, picked) && !abImm.immune) {
           attackerStatus = picked;

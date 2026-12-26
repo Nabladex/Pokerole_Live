@@ -148,8 +148,10 @@ export function toSpeciesTypes(
   types: readonly PokemonType[] | undefined,
   fallback: PokemonSpecies['types'],
 ): PokemonSpecies['types'] {
-  if (!types || types.length === 0) return fallback;
-  return types.length >= 2 ? [types[0], types[1]] : [types[0]];
+  const first = types?.[0];
+  if (!first) return fallback;
+  const second = types[1];
+  return second ? [first, second] : [first];
 }
 
 export function hpFillVar(ratio: number): string {

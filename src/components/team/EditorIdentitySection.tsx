@@ -100,12 +100,16 @@ export function EditorIdentitySection({ ctx, data, selectedPokemon, selectedSpec
                     </option>
                   ))}
               </select>
-              {selectedPokemon.heldItem &&
-                data.itemsMap[selectedPokemon.heldItem] && (
+              {(() => {
+                const heldItemData = selectedPokemon.heldItem
+                  ? data.itemsMap[selectedPokemon.heldItem]
+                  : undefined;
+                return heldItemData ? (
                   <p className="mt-1.5 text-xs text-[var(--pr-accent-emerald)]">
-                    {data.itemsMap[selectedPokemon.heldItem].effectIt}
+                    {heldItemData.effectIt}
                   </p>
-                )}
+                ) : null;
+              })()}
             </div>
             <div className="rounded-xl border border-[var(--pr-border)] bg-[var(--pr-surface)] p-3.5">
               <div className="text-xs font-semibold uppercase tracking-wider text-[var(--pr-text-muted)]">

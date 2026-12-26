@@ -388,11 +388,13 @@ export function applyBagItemInRoomDoc(
 
   if (targetKind === 'player' && targetPlayerId) {
     const owner = normalizedDoc.players[targetPlayerId];
-    fields[`players.${targetPlayerId}.team`] = owner.team.map((p) =>
-      p.instanceId === payload.targetRefId ? res.updatedPokemon : p,
-    );
-    fields[`players.${targetPlayerId}.updatedAt`] = now;
-    fields[`players.${targetPlayerId}.lastPatchId`] = patchId;
+    if (owner) {
+      fields[`players.${targetPlayerId}.team`] = owner.team.map((p) =>
+        p.instanceId === payload.targetRefId ? res.updatedPokemon : p,
+      );
+      fields[`players.${targetPlayerId}.updatedAt`] = now;
+      fields[`players.${targetPlayerId}.lastPatchId`] = patchId;
+    }
   } else if (targetKind === 'wild') {
     fields.wildRoster = normalizedDoc.wildRoster.map((p) =>
       p.instanceId === payload.targetRefId ? res.updatedPokemon : p,
@@ -562,6 +564,7 @@ export function applyPokedexMarkInRoomDoc(
 
   for (const pid of playerIds) {
     const entry = normalized.players[pid];
+    if (!entry) continue;
     const currentDex = normalizePokedexTracker(entry.pokedex);
     let nextDex = currentDex;
     if (seen.length > 0) {
@@ -1268,11 +1271,16 @@ export function applyAddEggToPlayersInRoomDoc(
     };
   }
 
-  const sampleEgg = addedEggsByPlayerId[addedPlayerIds[0]];
+  const firstAddedPlayerId = addedPlayerIds[0];
+  const sampleEgg = firstAddedPlayerId
+    ? addedEggsByPlayerId[firstAddedPlayerId]
+    : undefined;
+  const eggLabel = sampleEgg?.label ?? 'Uovo';
+  const eggTotalDays = sampleEgg?.totalDays ?? 0;
   const logEntry = makeLocalLogEntry(
     normalized.arena.round,
     'info',
-    `🥚 [Master] "${sampleEgg.label}" (${sampleEgg.totalDays}g alla schiusa) consegnato a ${addedPlayerIds.length} giocator${addedPlayerIds.length === 1 ? 'e' : 'i'}${missingPlayerIds.length > 0 ? ` (${missingPlayerIds.length} non riusciti)` : ''}.`,
+    `🥚 [Master] "${eggLabel}" (${eggTotalDays}g alla schiusa) consegnato a ${addedPlayerIds.length} giocator${addedPlayerIds.length === 1 ? 'e' : 'i'}${missingPlayerIds.length > 0 ? ` (${missingPlayerIds.length} non riusciti)` : ''}.`,
     now,
   );
   firestoreFields.arena = {

@@ -592,7 +592,7 @@ async function hydrateRoomDocInTransaction(
     for (let i = 0; i < idList.length; i += 1) {
       const pid = idList[i];
       const playerSnap = snaps[i];
-      if (!playerSnap?.exists()) continue;
+      if (!pid || !playerSnap?.exists()) continue;
       const subEntry = extractSubcollectionPlayerEntry(playerSnap.data(), pid);
       if (subEntry) {
         hydratedPlayers[pid] = subEntry;
@@ -635,8 +635,8 @@ function applyRoomTransactionUpdate(
 
   for (const [key, value] of Object.entries(sanitized)) {
     const match = PLAYER_FIELD_KEY_RE.exec(key);
-    if (match) {
-      const pid = match[1];
+    const pid = match?.[1];
+    if (pid) {
       const subPath = match[2];
       if (ctx.subcollectionPlayerIds.has(pid)) {
         if (subPath) {
@@ -1414,6 +1414,7 @@ export async function migrateLegacyRoomPlayersToSubcollection(
       const idx = nextIndex++;
       if (idx >= missingEntries.length) return;
       const entry = missingEntries[idx];
+      if (!entry) return;
       const playerRef = getRoomPlayerDocRef(code, entry.playerId);
       const didWrite = await runTransaction(getFirebaseDb(), async (tx) => {
         const snap = await tx.get(playerRef);

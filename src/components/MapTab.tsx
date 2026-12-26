@@ -184,7 +184,26 @@ export function MapTab({ data, onOpenSkillCheck }: MapTabProps) {
       ? localViewMapId
       : mapState.activeMapId;
   const activeScene: RoomMapScene =
-    mapState.maps.find((m) => m.id === effectiveMapId) ?? mapState.maps[0];
+    mapState.maps.find((m) => m.id === effectiveMapId) ??
+    mapState.maps[0] ?? {
+      id: 'map_default',
+      name: 'Mappa',
+      mode: 'exploration',
+      backgroundKind: 'preset',
+      presetId: 'summer-resort-town',
+      aspectRatio: 1.35,
+      showGrid: false,
+      snapToGrid: false,
+      gridCols: 12,
+      gridRows: 9,
+      metersPerCell: 10,
+      terrain: {},
+      fogEnabled: false,
+      fogCells: [],
+      tokens: [],
+      hotspots: [],
+      updatedAt: 0,
+    };
 
   const [activeTool, setActiveTool] = useState<MapToolId>('select');
   const [terrainBrush, setTerrainBrush] = useState<TerrainTileKind>('tree');

@@ -59,7 +59,7 @@ export function getRankIndex(rank: RankId): number {
 export function getNextRank(rank: RankId): RankId | null {
   const idx = getRankIndex(rank);
   if (idx < 0 || idx >= RANK_ORDER.length - 1) return null;
-  return RANK_ORDER[idx + 1];
+  return RANK_ORDER[idx + 1] ?? null;
 }
 
 export const MAX_COMBAT_STAT = 10;

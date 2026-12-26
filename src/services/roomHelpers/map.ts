@@ -740,7 +740,8 @@ export function normalizeRoomMapState(raw: unknown): RoomMapState {
     ? obj.maps.map(normalizeScene).filter((m): m is RoomMapScene => m !== null)
     : [];
 
-  if (maps.length === 0) {
+  const firstMap = maps[0];
+  if (!firstMap) {
     return createDefaultRoomMapState(0);
   }
 
@@ -748,7 +749,7 @@ export function normalizeRoomMapState(raw: unknown): RoomMapState {
     typeof obj.activeMapId === 'string' &&
     maps.some((m) => m.id === obj.activeMapId)
       ? obj.activeMapId
-      : maps[0].id;
+      : firstMap.id;
 
   const hasActiveTurnTokenId =
     Object.prototype.hasOwnProperty.call(obj, 'activeTurnTokenId') &&
@@ -980,9 +981,10 @@ export function applyRemoveMapScene(
   assertMasterMapActor(actor);
   if (state.maps.length <= 1) return state;
   const maps = state.maps.filter((m) => m.id !== mapId);
-  if (maps.length === state.maps.length) return state;
+  const firstRemaining = maps[0];
+  if (!firstRemaining || maps.length === state.maps.length) return state;
   const nextActive =
-    state.activeMapId === mapId ? maps[0].id : state.activeMapId;
+    state.activeMapId === mapId ? firstRemaining.id : state.activeMapId;
   return {
     ...state,
     maps,
@@ -1444,18 +1446,20 @@ export function applyAdvanceMapTurn(
     ? sorted.findIndex((t) => t.id === state.activeTurnTokenId)
     : -1;
   if (currentIdx === -1) {
+    const firstToken = sorted[0];
     return {
       ...state,
-      activeTurnTokenId: sorted[0].id,
+      activeTurnTokenId: firstToken?.id ?? null,
       round: safeRound,
       updatedAt: now,
     };
   }
   const nextIdx = (currentIdx + 1) % sorted.length;
   const wrapped = nextIdx === 0;
+  const nextToken = sorted[nextIdx];
   return {
     ...state,
-    activeTurnTokenId: sorted[nextIdx].id,
+    activeTurnTokenId: nextToken?.id ?? null,
     round: wrapped ? safeRound + 1 : safeRound,
     updatedAt: now,
   };

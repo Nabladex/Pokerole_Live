@@ -38,16 +38,16 @@ export function resolveNextRovingRadio<T extends string>(
   switch (key) {
     case 'ArrowRight':
     case 'ArrowDown':
-      if (currentIndex === -1) return items[0];
-      return items[(currentIndex + 1) % items.length];
+      if (currentIndex === -1) return items[0] ?? null;
+      return items[(currentIndex + 1) % items.length] ?? null;
     case 'ArrowLeft':
     case 'ArrowUp':
-      if (currentIndex === -1) return items[items.length - 1];
-      return items[(currentIndex - 1 + items.length) % items.length];
+      if (currentIndex === -1) return items[items.length - 1] ?? null;
+      return items[(currentIndex - 1 + items.length) % items.length] ?? null;
     case 'Home':
-      return items[0];
+      return items[0] ?? null;
     case 'End':
-      return items[items.length - 1];
+      return items[items.length - 1] ?? null;
     default:
       return null;
   }

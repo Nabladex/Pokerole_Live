@@ -594,20 +594,23 @@ export function deployNpcReplacement(
         }
         nextTracker = { ...nextTracker, entries };
       } else if (replaceIdx >= 0) {
-        entries[replaceIdx] = {
-          ...entries[replaceIdx],
-          refId: nextPokemon.instanceId,
-          displayName: nextPokemon.nickname,
-          entityKind: 'pokemon',
-        };
-        nextTracker = {
-          ...nextTracker,
-          entries,
-          activeTurnRefId:
-            nextTracker.activeTurnRefId === payload.replacedCombatantRefId
-              ? nextPokemon.instanceId
-              : nextTracker.activeTurnRefId,
-        };
+        const existingEntry = entries[replaceIdx];
+        if (existingEntry) {
+          entries[replaceIdx] = {
+            ...existingEntry,
+            refId: nextPokemon.instanceId,
+            displayName: nextPokemon.nickname,
+            entityKind: 'pokemon',
+          };
+          nextTracker = {
+            ...nextTracker,
+            entries,
+            activeTurnRefId:
+              nextTracker.activeTurnRefId === payload.replacedCombatantRefId
+                ? nextPokemon.instanceId
+                : nextTracker.activeTurnRefId,
+          };
+        }
       }
     }
 

@@ -121,6 +121,7 @@ function parseIpv6Hextets(rawIpv6: string): number[] | null {
 
 function isPrivateOrSpecialIpv6(hextets: readonly number[]): boolean {
   const [h0, h1, h2, h3, h4, h5] = hextets;
+  if (h0 === undefined) return true;
 
   // ::/96 IPv4-compatible (also covers ::/128 unspecified and ::1/128 loopback)
   if (h0 === 0 && h1 === 0 && h2 === 0 && h3 === 0 && h4 === 0 && h5 === 0) {
@@ -243,7 +244,7 @@ export function extractDataUrlContentType(dataUrl: string): string | null {
   if (typeof dataUrl !== 'string') return null;
   const trimmed = dataUrl.trim();
   const match = SAFE_RASTER_DATA_URL_RE.exec(trimmed);
-  if (!match) return null;
+  if (!match?.[1]) return null;
   return `image/${match[1].toLowerCase()}`;
 }
 

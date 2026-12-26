@@ -875,7 +875,9 @@ export function resolveReaction(
   },
   rng: () => number = Math.random,
 ): ReactionResult {
-  const usesSocial = SOCIAL_KEYS.includes(incomingMove.accuracyAttributes[0]);
+  const primaryAccAttr = incomingMove.accuracyAttributes[0];
+  const usesSocial =
+    primaryAccAttr !== undefined && SOCIAL_KEYS.includes(primaryAccAttr);
 
   // Corebook v3.0 ITA [p. 616]: I Pokémon Dynamax/Gigamax non possono usare Schivata o Contrasto (salvo Override Master)
   const maxReactionImmunity = checkMaxImmunity(

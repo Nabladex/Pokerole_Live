@@ -402,7 +402,7 @@ export function useArenaTurnTracker(params: UseArenaTurnTrackerParams) {
           e.side === otherSide &&
           (currentHpByRefId[e.refId] ?? 1) > 0,
       );
-      if (aliveOpponents.length === 1) {
+      if (aliveOpponents.length === 1 && aliveOpponents[0]) {
         suggestedDefenderId = aliveOpponents[0].refId;
       }
     }

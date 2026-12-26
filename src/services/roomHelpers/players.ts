@@ -152,7 +152,9 @@ export function swapTeamAndPcBoxPokemon(
 } {
   const teamIdx = team.findIndex((p) => p.instanceId === teamInstanceId);
   const pcIdx = pcBox.findIndex((p) => p.instanceId === pcBoxInstanceId);
-  if (teamIdx < 0 || pcIdx < 0) {
+  const fromTeam = teamIdx >= 0 ? team[teamIdx] : undefined;
+  const fromPc = pcIdx >= 0 ? pcBox[pcIdx] : undefined;
+  if (!fromTeam || !fromPc) {
     return {
       ok: false,
       reason: 'Seleziona un Pokémon dalla squadra e uno dal Box PC.',
@@ -162,8 +164,6 @@ export function swapTeamAndPcBoxPokemon(
   }
   const nextTeam = [...team];
   const nextPcBox = [...pcBox];
-  const fromTeam = nextTeam[teamIdx];
-  const fromPc = nextPcBox[pcIdx];
   nextTeam[teamIdx] = fromPc;
   nextPcBox[pcIdx] = fromTeam;
   return {
@@ -289,10 +289,10 @@ export function realignArenaAfterSwitchOut(params: {
     );
     nextBattlefield = normalizeBattlefieldState(synced);
     if (!nextAttackerId && nextAllies.length > 0 && resetAttackerPrimary) {
-      nextAttackerId = nextAllies[0];
+      nextAttackerId = nextAllies[0] ?? null;
     }
     if (!nextDefenderId && nextFoes.length > 0 && resetDefenderPrimary) {
-      nextDefenderId = nextFoes[0];
+      nextDefenderId = nextFoes[0] ?? null;
     }
   }
 

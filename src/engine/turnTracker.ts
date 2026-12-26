@@ -91,7 +91,7 @@ export function resolveInitiativeTies(
 
   for (let i = 0; i < entries.length; i += 1) {
     const entry = entries[i];
-    if (entry.awaitingNextRoundInitiative) continue;
+    if (!entry || entry.awaitingNextRoundInitiative) continue;
     const key = `${entry.initiativeTotal}:${entry.baseInitiative}`;
     const existing = groupsByKey.get(key);
     if (existing) {
@@ -153,10 +153,13 @@ export function resolveInitiativeTies(
     let rank = indices.length;
     for (const bucket of buckets) {
       for (const idx of bucket) {
-        nextEntries[idx] = {
-          ...nextEntries[idx],
-          initiativeTieBreaker: rank,
-        };
+        const current = nextEntries[idx];
+        if (current) {
+          nextEntries[idx] = {
+            ...current,
+            initiativeTieBreaker: rank,
+          };
+        }
       }
       rank -= bucket.length;
     }
@@ -333,15 +336,14 @@ export function replaceCombatantOnSwitch(
   },
 ): SwitchReplacementResult {
   const oldIndex = tracker.entries.findIndex((entry) => entry.refId === oldRefId);
-  if (oldIndex === -1) {
+  const oldEntry = oldIndex >= 0 ? tracker.entries[oldIndex] : undefined;
+  if (!oldEntry) {
     return {
       tracker,
       switchesUsedThisRound: 0,
       overSwitchLimit: false,
     };
   }
-
-  const oldEntry = tracker.entries[oldIndex];
   const isEntryAlive = (entryRefId: string, fallbackHp?: number): boolean => {
     if (options.hpByRefId && entryRefId in options.hpByRefId) {
       return (options.hpByRefId[entryRefId] ?? 0) > 0;
@@ -470,9 +472,10 @@ export function upsertCombatantInTracker(
     (entry) => entry.refId === combatant.refId,
   );
 
+  const existing =
+    existingIndex !== -1 ? tracker.entries[existingIndex] : undefined;
   let nextEntries: CombatantTurnEntry[];
-  if (existingIndex !== -1) {
-    const existing = tracker.entries[existingIndex];
+  if (existing) {
     const nextDie = combatant.initiativeDie ?? existing.initiativeDie;
     const nextTotal =
       combatant.initiativeTotal !== undefined
@@ -689,7 +692,7 @@ export function advanceTurn(
       (hpByRefId[entry.refId] ?? 0) > 0,
   );
   const autoSuggestedDefenderRefId =
-    aliveOpponents.length === 1 ? aliveOpponents[0].refId : null;
+    aliveOpponents.length === 1 ? (aliveOpponents[0]?.refId ?? null) : null;
 
   return {
     tracker: {
@@ -1170,20 +1173,22 @@ export function resolveArenaTurnBannerState(
     }
 
     const first = evaluated[0];
-    const waitLabel = first.permission.waitingForLabel || 'Difensore';
-    return {
-      ...baseState,
-      actorRefId: first.prompt.defenderRefId,
-      actorName: first.prompt.defenderName,
-      ownerLabel: waitLabel,
-      primaryReactionPromptId: first.prompt.id,
-      phase: 'reaction_pending',
-      tone: 'waiting',
-      actionRequiredByMe: false,
-      masterCanOverride: false,
-      headlineIt: `⏳ In attesa della reazione di ${waitLabel}...`,
-      subtextIt: `${first.prompt.defenderName} sta rispondendo a ${first.prompt.moveName} di ${first.prompt.attackerName}.`,
-    };
+    if (first) {
+      const waitLabel = first.permission.waitingForLabel || 'Difensore';
+      return {
+        ...baseState,
+        actorRefId: first.prompt.defenderRefId,
+        actorName: first.prompt.defenderName,
+        ownerLabel: waitLabel,
+        primaryReactionPromptId: first.prompt.id,
+        phase: 'reaction_pending',
+        tone: 'waiting',
+        actionRequiredByMe: false,
+        masterCanOverride: false,
+        headlineIt: `⏳ In attesa della reazione di ${waitLabel}...`,
+        subtextIt: `${first.prompt.defenderName} sta rispondendo a ${first.prompt.moveName} di ${first.prompt.attackerName}.`,
+      };
+    }
   }
 
   // 5. Colpo pronto da risolvere

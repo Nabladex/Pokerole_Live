@@ -382,5 +382,35 @@ describe('Wave 3 — Blocco 3A: sprite cache validation (P9-N02)', () => {
       vi.unstubAllGlobals();
     }
   });
+
+  it('ignores inherited Object.prototype keys such as toString and constructor in sprite lookups', () => {
+    for (const protoKey of [
+      'toString',
+      'constructor',
+      'valueOf',
+      'hasOwnProperty',
+      '__proto__',
+    ]) {
+      expect(
+        normalizePokeApiFormSlug({
+          dexNumber: 25,
+          id: protoKey,
+          name: 'Pikachu',
+        }),
+      ).toBeNull();
+
+      const resolved = resolvePokemonSpriteSync({
+        dexNumber: 25,
+        id: protoKey,
+        name: 'Pikachu',
+      });
+      expect(resolved.formSlug).toBeNull();
+      expect(resolved.baseDexNumber).toBe(25);
+      expect(resolved.urls).toEqual([
+        `${POKEAPI_PIXEL_SPRITE_BASE}/25.png`,
+        `${POKEAPI_HOME_SPRITE_BASE}/25.png`,
+      ]);
+    }
+  });
 });
 
