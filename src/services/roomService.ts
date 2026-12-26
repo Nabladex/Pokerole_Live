@@ -4085,7 +4085,7 @@ export async function executeRoomMapActionTransaction(
   roomCode: string,
   action: RoomMapAction,
   actor: MapMutationActor,
-  txOptions?: RoomTransactionOptions,
+  txOptions?: RoomTransactionOptions & Pick<MutateRoomMapStateOptions, 'publicOnly'>,
 ): Promise<RoomMapState | null> {
   if (isMasterOnlyMapAction(action)) {
     assertMasterMapActor(actor);
@@ -4093,10 +4093,11 @@ export async function executeRoomMapActionTransaction(
     throw new MapAuthorizationError('Identificativo giocatore mancante.');
   }
 
+  const publicOnly = txOptions?.publicOnly ?? actor.role !== 'master';
   return mutateRoomMapStateTransaction(
     roomCode,
     (prev) => applyAuthorizedRoomMapAction(prev, action, actor, Date.now()),
-    { publicOnly: actor.role !== 'master', onCommit: txOptions?.onCommit },
+    { publicOnly, onCommit: txOptions?.onCommit },
   );
 }
 
@@ -4201,7 +4202,7 @@ export async function mutateRoomMapStateTransaction(
         throw new RoomDocumentSizeLimitError(secretsBytes);
       }
     }
-    assertRoomImagesWithinLimit(projectedFullDoc, doc);
+    assertRoomImagesWithinLimit(projectedFullDoc, { ...doc, mapState: prev });
     tx.update(
       ref,
       stripUndefined({
@@ -5172,7 +5173,7 @@ export async function validateAndApplyRoomIntent(
             }
             return validated.nextState;
           },
-          { publicOnly: true, onCommit: intentTxOptions.onCommit },
+          { publicOnly: false, onCommit: intentTxOptions.onCommit },
         );
         if (guardError || !nextState) {
           return reject(guardError ?? 'Impossibile aggiornare il token.');
@@ -5223,7 +5224,7 @@ export async function validateAndApplyRoomIntent(
             roomCode,
             { kind: 'upsert_token', mapId, token },
             { role: 'player', playerId: intent.playerId },
-            intentTxOptions,
+            { ...intentTxOptions, publicOnly: false },
           );
           if (!nextState) {
             return reject('Impossibile salvare il token sulla mappa.');
@@ -5261,7 +5262,7 @@ export async function validateAndApplyRoomIntent(
             roomCode,
             { kind: 'remove_token', mapId, tokenId },
             { role: 'player', playerId: intent.playerId },
-            intentTxOptions,
+            { ...intentTxOptions, publicOnly: false },
           );
           if (!nextState) {
             return reject('Impossibile rimuovere il token.');
