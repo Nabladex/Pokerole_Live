@@ -636,6 +636,9 @@ async function flushPendingLocalSync(
     inFlightLocalFields.add(field);
   }
 
+  const expectedLastPatchId =
+    lastSentSelfSnapshot?.lastPatchId ?? previousRemote.lastPatchId;
+
   let runFlush!: Promise<{
     ok: boolean;
     errorMessage?: string;
@@ -645,21 +648,61 @@ async function flushPendingLocalSync(
     errorMessage?: string;
   }> => {
     try {
-      await syncPlayerEntry(
+      const committedEntry = await syncPlayerEntry(
         targetRoomCode,
         nextEntry,
         diffBaseline,
         roomState.roomDoc,
+        { expectedLastPatchId },
       );
       if (get().roomCode === targetRoomCode) {
-        const nextSentBaseline: Partial<RoomPlayerEntry> = {
-          ...(lastSentSelfSnapshot ?? {}),
-        };
-        for (const field of flushingFields) {
-          (nextSentBaseline as Record<string, unknown>)[field] =
-            nextEntry[field];
+        if (committedEntry) {
+          const nextSentBaseline: Partial<RoomPlayerEntry> = {
+            ...(lastSentSelfSnapshot ?? {}),
+            lastPatchId: committedEntry.lastPatchId,
+          };
+          for (const field of PLAYER_SYNC_DATA_FIELDS) {
+            if (committedEntry[field] !== undefined) {
+              (nextSentBaseline as Record<string, unknown>)[field] =
+                committedEntry[field];
+            }
+          }
+          lastSentSelfSnapshot = nextSentBaseline;
+
+          const stillDirtyFields =
+            dirtyLocalFields.size > 0
+              ? new Set<PlayerSyncDataField>(dirtyLocalFields)
+              : undefined;
+          applyRemotePlayerSnapshotToGameStore(
+            committedEntry,
+            stillDirtyFields,
+          );
+
+          const latestRoomState = get();
+          if (
+            latestRoomState.roomCode === targetRoomCode &&
+            latestRoomState.roomDoc?.players?.[latestRoomState.playerId]
+          ) {
+            set({
+              roomDoc: {
+                ...latestRoomState.roomDoc,
+                players: {
+                  ...latestRoomState.roomDoc.players,
+                  [latestRoomState.playerId]: committedEntry,
+                },
+              },
+            });
+          }
+        } else {
+          const nextSentBaseline: Partial<RoomPlayerEntry> = {
+            ...(lastSentSelfSnapshot ?? {}),
+          };
+          for (const field of flushingFields) {
+            (nextSentBaseline as Record<string, unknown>)[field] =
+              nextEntry[field];
+          }
+          lastSentSelfSnapshot = nextSentBaseline;
         }
-        lastSentSelfSnapshot = nextSentBaseline;
       }
       return { ok: true };
     } catch (err) {
