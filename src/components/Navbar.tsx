@@ -37,13 +37,16 @@ import {
   X,
 } from 'lucide-react';
 import {
-  SCENE_ENVIRONMENT_LABELS_IT,
-  TIME_OF_DAY_LABELS_IT,
   getNarrativeAbilityReminders,
   normalizeSceneClock,
 } from '../engine/sceneClock';
 import { normalizePokedexTracker } from '../engine/trainerNormalize';
 import type { GameData } from '../hooks/useGameData';
+import {
+  getLocalizedAbilityName,
+  useI18n,
+  type TranslationKey,
+} from '../i18n';
 import {
   AccessibleIconBadge,
   StatusDotIndicator,
@@ -51,7 +54,11 @@ import {
 import { IconButton } from './ui/IconButton';
 import { useMenuKeyboard } from '../hooks/useMenuKeyboard';
 import { useRovingTablist } from '../hooks/useRovingTablist';
-import type { ItemCategory } from '../types';
+import type {
+  ItemCategory,
+  SceneEnvironmentId,
+  TimeOfDayId,
+} from '../types';
 import {
   normalizeCampaignJournalState,
 } from '../services/roomHelpers/normalize';
@@ -93,17 +100,49 @@ const HelpReferenceDialog = lazy(() =>
   })),
 );
 
-const LIVE_DEFENSE_MODE_LOCK_TITLE =
-  'Solo il Master può cambiare la regola Difese in Stanza Live';
-const LIVE_IMPORT_BLOCKED_MSG =
-  'Disabilitato in Stanza Live: esci dalla stanza per importare un backup locale oppure usa Ripristina Snapshot nel Pannello Master.';
+const TIME_OF_DAY_KEYS: Record<TimeOfDayId, TranslationKey> = {
+  day: 'nav.timeOfDay.day',
+  night: 'nav.timeOfDay.night',
+};
 
-const TABS: Array<{ id: AppTab; label: string; icon: typeof Users }> = [
-  { id: 'team', label: 'Squadra & Schede', icon: Users },
-  { id: 'arena', label: 'Arena', icon: Swords },
-  { id: 'map', label: 'Mappa', icon: MapIcon },
-  { id: 'contest', label: 'Gare', icon: Sparkles },
-  { id: 'master', label: 'Pannello Master', icon: Crown },
+const SCENE_ENVIRONMENT_KEYS: Record<SceneEnvironmentId, TranslationKey> = {
+  open: 'nav.environment.open',
+  cave: 'nav.environment.cave',
+  water: 'nav.environment.water',
+};
+
+const NARRATIVE_ABILITY_NOTE_KEYS: Record<string, TranslationKey> = {
+  raccolta: 'nav.abilityReminder.pickup',
+  pickup: 'nav.abilityReminder.pickup',
+  raccattapalle: 'nav.abilityReminder.ballFetch',
+  'ball-fetch': 'nav.abilityReminder.ballFetch',
+  mielincetta: 'nav.abilityReminder.honeyGather',
+  'honey-gather': 'nav.abilityReminder.honeyGather',
+  rigenergia: 'nav.abilityReminder.regenerator',
+  regenerator: 'nav.abilityReminder.regenerator',
+  'forza-chimica': 'nav.abilityReminder.powerOfAlchemy',
+  'power-of-alchemy': 'nav.abilityReminder.powerOfAlchemy',
+};
+
+const NARRATIVE_ABILITY_FALLBACK_EN: Record<string, string> = {
+  raccolta: 'Pickup',
+  pickup: 'Pickup',
+  raccattapalle: 'Ball Fetch',
+  'ball-fetch': 'Ball Fetch',
+  mielincetta: 'Honey Gather',
+  'honey-gather': 'Honey Gather',
+  rigenergia: 'Regenerator',
+  regenerator: 'Regenerator',
+  'forza-chimica': 'Power of Alchemy',
+  'power-of-alchemy': 'Power of Alchemy',
+};
+
+const TABS: Array<{ id: AppTab; labelKey: TranslationKey; icon: typeof Users }> = [
+  { id: 'team', labelKey: 'nav.tab.team', icon: Users },
+  { id: 'arena', labelKey: 'nav.tab.arena', icon: Swords },
+  { id: 'map', labelKey: 'nav.tab.map', icon: MapIcon },
+  { id: 'contest', labelKey: 'nav.tab.contest', icon: Sparkles },
+  { id: 'master', labelKey: 'nav.tab.master', icon: Crown },
 ];
 
 interface NavbarProps {
@@ -112,6 +151,7 @@ interface NavbarProps {
 }
 
 export const Navbar = memo(function Navbar({ data, onOpenSkillCheck }: NavbarProps) {
+  const { lang, t } = useI18n();
   const activeTab = useGameStore((s) => s.activeTab);
   const setActiveTab = useGameStore((s) => s.setActiveTab);
   const uiRole = useGameStore((s) => s.uiRole);
@@ -411,13 +451,13 @@ export const Navbar = memo(function Navbar({ data, onOpenSkillCheck }: NavbarPro
 
     if (copied) {
       setNavCopied(true);
-      showToast('success', `Codice stanza ${roomCode} copiato negli appunti.`);
+      showToast('success', t('nav.toast.codeCopied', { roomCode }));
       copyTimerRef.current = window.setTimeout(() => {
         setNavCopied(false);
         copyTimerRef.current = null;
       }, 2000);
     } else {
-      showToast('error', 'Impossibile copiare automaticamente il codice.');
+      showToast('error', t('nav.toast.copyFailed'));
     }
   };
 
@@ -444,12 +484,9 @@ export const Navbar = memo(function Navbar({ data, onOpenSkillCheck }: NavbarPro
       // Disconnette soltanto il client: la Stanza Live su Firestore non viene toccata.
       await useRoomStore.getState().leaveRoom();
       useGameStore.getState().resetLocalSession();
-      showToast(
-        'success',
-        'Sessione locale azzerata. Le Stanze Live non sono state toccate.',
-      );
+      showToast('success', t('nav.toast.sessionReset'));
     } catch {
-      showToast('error', 'Errore durante il reset della sessione locale.');
+      showToast('error', t('nav.toast.resetError'));
     } finally {
       setResetBusy(false);
     }
@@ -467,12 +504,12 @@ export const Navbar = memo(function Navbar({ data, onOpenSkillCheck }: NavbarPro
     anchor.click();
     anchor.remove();
     URL.revokeObjectURL(url);
-    showToast('success', 'Backup JSON esportato con successo.');
+    showToast('success', t('nav.toast.backupExported'));
   };
 
   const handleImportClick = () => {
     if (isRoomLive) {
-      showToast('error', LIVE_IMPORT_BLOCKED_MSG);
+      showToast('error', t('nav.liveImportBlocked'));
       return;
     }
     fileInputRef.current?.click();
@@ -483,7 +520,7 @@ export const Navbar = memo(function Navbar({ data, onOpenSkillCheck }: NavbarPro
   ) => {
     if (isRoomLive) {
       event.target.value = '';
-      showToast('error', LIVE_IMPORT_BLOCKED_MSG);
+      showToast('error', t('nav.liveImportBlocked'));
       return;
     }
     const file = event.target.files?.[0];
@@ -495,15 +532,22 @@ export const Navbar = memo(function Navbar({ data, onOpenSkillCheck }: NavbarPro
       if (result.ok) {
         showToast(
           'success',
-          `Importati ${result.count} Pokémon e scheda Allenatore.`,
+          t('nav.toast.importSuccess', { count: result.count }),
         );
       } else {
         showToast('error', result.error);
       }
     } catch {
-      showToast('error', 'Impossibile leggere il file selezionato.');
+      showToast('error', t('nav.toast.fileReadError'));
     }
   };
+
+  const timeOfDayLabel = t(TIME_OF_DAY_KEYS[effectiveSceneClock.timeOfDay]);
+  const environmentLabel = t(
+    SCENE_ENVIRONMENT_KEYS[effectiveSceneClock.environment],
+  );
+  const defenseModeLockTitle = t('nav.defenseModeLockTitle');
+  const liveImportBlockedMsg = t('nav.liveImportBlocked');
 
   return (
     <header className="relative z-30 border-b border-[#232323] bg-[#3C3C3B] text-[#F1F1F3] shadow-sm md:sticky md:top-0">
@@ -526,7 +570,7 @@ export const Navbar = memo(function Navbar({ data, onOpenSkillCheck }: NavbarPro
               Pokérole 3.0
             </span>
             <span className="block truncate text-[10px] font-medium text-[#BDBDB8]">
-              Companion GdR • beta-1.0.S
+              {t('nav.brandSubtitle')}
             </span>
           </div>
 
@@ -536,7 +580,7 @@ export const Navbar = memo(function Navbar({ data, onOpenSkillCheck }: NavbarPro
                 type="button"
                 onClick={() => setRoomOpen(true)}
                 className="inline-flex min-h-7 items-center gap-1.5 px-2.5 py-1 text-[11px] font-semibold text-white transition-colors hover:bg-white/10"
-                title="Gestisci Stanza Live"
+                title={t('nav.manageLiveRoomTitle')}
               >
                 <StatusDotIndicator
                   pulse={roomIsOnline && roomStatus === 'connected'}
@@ -546,7 +590,7 @@ export const Navbar = memo(function Navbar({ data, onOpenSkillCheck }: NavbarPro
                       : 'bg-[#E8B13E] ring-2 ring-[#E8B13E]/35'
                   }`}
                 />
-                <span>Stanza Live:</span>
+                <span>{t('nav.liveRoomPrefix')}</span>
                 <span className="font-mono-num font-bold">{roomCode}</span>
                 {participantCount > 0 && (
                   <span className="font-mono-num rounded bg-white/15 px-1 text-[10px] font-bold text-[#F1F1F3]">
@@ -557,8 +601,8 @@ export const Navbar = memo(function Navbar({ data, onOpenSkillCheck }: NavbarPro
               <button
                 type="button"
                 onClick={handleCopyRoomCode}
-                aria-label="Copia codice stanza"
-                title="Copia codice stanza"
+                aria-label={t('nav.copyRoomCodeAria')}
+                title={t('nav.copyRoomCodeAria')}
                 className="inline-flex min-h-7 min-w-7 items-center justify-center border-l border-[#2ea164]/40 px-1.5 text-white transition-colors hover:bg-white/10"
               >
                 {navCopied ? (
@@ -575,16 +619,19 @@ export const Navbar = memo(function Navbar({ data, onOpenSkillCheck }: NavbarPro
               className="hidden min-h-7 items-center gap-1.5 rounded-md border border-white/18 bg-[#2C2C2A] px-2.5 py-1 text-[11px] font-semibold text-[#F1F1F3] transition-colors hover:bg-[#4C4C4B] sm:inline-flex"
             >
               <Radio className="h-3 w-3 shrink-0 text-[#4ADE80]" aria-hidden="true" />
-              <span>Stanza Live</span>
+              <span>{t('nav.liveRoom')}</span>
             </button>
           )}
         </div>
 
         {effectiveUiRole !== null && (
-          <nav aria-label="Principale" className="order-3 w-full md:order-2 md:w-auto">
+          <nav
+            aria-label={t('nav.primaryNavAria')}
+            className="order-3 w-full md:order-2 md:w-auto"
+          >
             <div
               role="tablist"
-              aria-label="Sezioni principali"
+              aria-label={t('nav.primaryTabsAria')}
               className={`grid gap-1 rounded-lg border border-white/15 bg-[#2A2A29] p-0.5 md:flex ${visibleTabs.length >= 5 ? 'grid-cols-2 sm:grid-cols-5' : visibleTabs.length === 4 ? 'grid-cols-2 sm:grid-cols-4' : 'grid-cols-3'}`}
             >
               {visibleTabs.map((tab) => {
@@ -605,17 +652,19 @@ export const Navbar = memo(function Navbar({ data, onOpenSkillCheck }: NavbarPro
                     }`}
                   >
                     <Icon className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
-                    <span className="truncate leading-tight">{tab.label}</span>
+                    <span className="truncate leading-tight">
+                      {t(tab.labelKey)}
+                    </span>
                     {showLiveContestDot && (
                       <StatusDotIndicator
-                        label="Gara Pokémon in corso"
+                        label={t('nav.contestActiveDot')}
                         pulse
                         dotClassName="inline-flex h-2 w-2 shrink-0 rounded-full bg-[#D99B26] ring-2 ring-[#D99B26]/45"
                       />
                     )}
                     {showLiveBattleDot && (
                       <StatusDotIndicator
-                        label="Battaglia in corso"
+                        label={t('nav.battleActiveDot')}
                         pulse
                         dotClassName={`inline-flex h-2 w-2 shrink-0 rounded-full ${
                           selected
@@ -636,13 +685,20 @@ export const Navbar = memo(function Navbar({ data, onOpenSkillCheck }: NavbarPro
             (isRoleLockedLive ? (
               <AccessibleIconBadge
                 role="status"
-                title="Il ruolo è bloccato finché sei in una Stanza Live"
-                label={`Ruolo bloccato: ${effectiveUiRole === 'master' ? 'Master' : 'Giocatore'} (Live)`}
+                title={t('nav.roleLockedTitle')}
+                label={t('nav.roleLockedAria', {
+                  role:
+                    effectiveUiRole === 'master'
+                      ? t('welcome.roleMaster')
+                      : t('welcome.rolePlayer'),
+                })}
                 icon={
                   <Lock className="h-3 w-3 shrink-0 text-[#E8B13E]" aria-hidden="true" />
                 }
                 visibleText={
-                  effectiveUiRole === 'master' ? 'Master (Live)' : 'Giocatore (Live)'
+                  effectiveUiRole === 'master'
+                    ? t('nav.roleMasterLive')
+                    : t('nav.rolePlayerLive')
                 }
                 visibleTextClassName="hidden sm:inline"
                 className="inline-flex min-h-8 items-center gap-1.5 rounded-lg border border-white/20 bg-[#2C2C2A] px-2.5 text-[11px] font-bold text-white"
@@ -650,7 +706,7 @@ export const Navbar = memo(function Navbar({ data, onOpenSkillCheck }: NavbarPro
             ) : (
               <div
                 role="group"
-                aria-label="Ruolo"
+                aria-label={t('nav.roleGroupAria')}
                 className="inline-flex rounded-lg border border-white/15 bg-[#2A2A29] p-0.5 text-[11px]"
               >
                 {(['player', 'master'] as const).map((r) => (
@@ -665,7 +721,9 @@ export const Navbar = memo(function Navbar({ data, onOpenSkillCheck }: NavbarPro
                         : 'text-[#BDBDB8] hover:text-white'
                     }`}
                   >
-                    {r === 'player' ? 'Giocatore' : 'Master'}
+                    {r === 'player'
+                      ? t('welcome.rolePlayer')
+                      : t('welcome.roleMaster')}
                   </button>
                 ))}
               </div>
@@ -696,7 +754,12 @@ export const Navbar = memo(function Navbar({ data, onOpenSkillCheck }: NavbarPro
         <div className="mx-auto flex max-w-7xl flex-wrap items-center justify-between gap-2 px-3 py-1.5 sm:px-4">
           <div className="flex flex-wrap items-center gap-1.5">
             <div
-              title={`Giorno ${effectiveSceneClock.day} • ${TIME_OF_DAY_LABELS_IT[effectiveSceneClock.timeOfDay]} • Ambiente: ${SCENE_ENVIRONMENT_LABELS_IT[effectiveSceneClock.environment]} (Scena ${effectiveSceneClock.sceneCount})`}
+              title={t('nav.sceneClockTitle', {
+                day: effectiveSceneClock.day,
+                timeOfDay: timeOfDayLabel,
+                environment: environmentLabel,
+                sceneCount: effectiveSceneClock.sceneCount,
+              })}
               className="inline-flex min-h-7 items-center gap-1.5 rounded-md border border-white/12 bg-[#3C3C3B] px-2 py-0.5 text-[11px] font-medium text-[#F1F1F3]"
             >
               {effectiveSceneClock.timeOfDay === 'night' ? (
@@ -705,29 +768,29 @@ export const Navbar = memo(function Navbar({ data, onOpenSkillCheck }: NavbarPro
                 <Sun className="h-3 w-3 shrink-0 text-[#E8B13E]" aria-hidden="true" />
               )}
               <span className="font-mono-num font-bold text-[#F9EAC7]">
-                G{effectiveSceneClock.day}
+                {t('nav.dayShort', { day: effectiveSceneClock.day })}
               </span>
               <span className="text-[#8E8E88]">•</span>
-              <span>{TIME_OF_DAY_LABELS_IT[effectiveSceneClock.timeOfDay]}</span>
+              <span>{timeOfDayLabel}</span>
               <span className="hidden text-[#8E8E88] sm:inline">•</span>
               <span className="hidden text-[#BDBDB8] sm:inline">
-                {SCENE_ENVIRONMENT_LABELS_IT[effectiveSceneClock.environment]}
+                {environmentLabel}
               </span>
             </div>
 
             <div
-              title={isLiveReadOnlyDefenseMode ? LIVE_DEFENSE_MODE_LOCK_TITLE : undefined}
+              title={isLiveReadOnlyDefenseMode ? defenseModeLockTitle : undefined}
               className="hidden items-center gap-1.5 rounded-md border border-white/12 bg-[#3C3C3B] px-2 py-0.5 lg:flex"
             >
               <Shield className="h-3 w-3 shrink-0 text-[#BDBDB8]" aria-hidden="true" />
               <label htmlFor="defense-rule-select" className="text-[11px] text-[#BDBDB8]">
-                Difese:
+                {t('nav.defenseLabel')}
               </label>
               <select
                 id="defense-rule-select"
                 value={effectiveDefenseMode}
                 disabled={isLiveReadOnlyDefenseMode}
-                title={isLiveReadOnlyDefenseMode ? LIVE_DEFENSE_MODE_LOCK_TITLE : undefined}
+                title={isLiveReadOnlyDefenseMode ? defenseModeLockTitle : undefined}
                 onChange={(e) => {
                   if (isLiveReadOnlyDefenseMode) return;
                   const mode = e.target.value as 'videogame' | 'tabletop';
@@ -739,10 +802,10 @@ export const Navbar = memo(function Navbar({ data, onOpenSkillCheck }: NavbarPro
                 className="pr-focus-ring min-h-6 rounded-sm bg-transparent text-[11px] font-semibold text-white disabled:cursor-not-allowed disabled:opacity-60"
               >
                 <option value="videogame" className="bg-[#262625] text-[#F1F1F3]">
-                  Videogioco (Vit / Per)
+                  {t('nav.defenseVideogame')}
                 </option>
                 <option value="tabletop" className="bg-[#262625] text-[#F1F1F3]">
-                  Tavolo (Vit / Vit)
+                  {t('nav.defenseTabletop')}
                 </option>
               </select>
             </div>
@@ -754,7 +817,7 @@ export const Navbar = memo(function Navbar({ data, onOpenSkillCheck }: NavbarPro
               className="inline-flex min-h-7 items-center gap-1 rounded-md border border-white/12 bg-[#3C3C3B] px-2 py-0.5 text-[11px] font-semibold text-[#F1F1F3] sm:hidden"
             >
               <Radio className="h-3 w-3 shrink-0 text-[#4ADE80]" aria-hidden="true" />
-              <span>{isRoomLive && roomCode ? roomCode : 'Live'}</span>
+              <span>{isRoomLive && roomCode ? roomCode : t('nav.liveShort')}</span>
             </button>
           </div>
 
@@ -763,10 +826,10 @@ export const Navbar = memo(function Navbar({ data, onOpenSkillCheck }: NavbarPro
               type="button"
               onClick={() => setJournalOpen(true)}
               className="inline-flex min-h-7 items-center gap-1 rounded-md border border-white/12 bg-[#3C3C3B] px-2 py-0.5 text-[11px] font-semibold text-[#F1F1F3] transition-colors hover:bg-[#4C4C4B]"
-              title="Apri Diario e Bacheca di Campagna"
+              title={t('nav.journalTitle')}
             >
               <ScrollText className="h-3 w-3 shrink-0 text-[#E8B13E]" aria-hidden="true" />
-              <span>Diario</span>
+              <span>{t('nav.journal')}</span>
               {activeObjectivesCount > 0 && (
                 <span className="font-mono-num rounded bg-[#D99B26]/25 px-1 text-[10px] font-bold text-[#F9EAC7]">
                   {activeObjectivesCount}
@@ -786,7 +849,7 @@ export const Navbar = memo(function Navbar({ data, onOpenSkillCheck }: NavbarPro
               className="inline-flex min-h-7 items-center gap-1 rounded-md border border-white/12 bg-[#3C3C3B] px-2 py-0.5 text-[11px] font-semibold text-[#F1F1F3] transition-colors hover:bg-[#4C4C4B]"
             >
               <Backpack className="h-3 w-3 shrink-0 text-[#38B6C9]" aria-hidden="true" />
-              <span>Zaino &amp; Shop</span>
+              <span>{t('nav.bagAndShop')}</span>
             </button>
 
             <button
@@ -795,7 +858,7 @@ export const Navbar = memo(function Navbar({ data, onOpenSkillCheck }: NavbarPro
               className="inline-flex min-h-7 items-center gap-1 rounded-md border border-white/12 bg-[#3C3C3B] px-2 py-0.5 text-[11px] font-semibold text-[#F1F1F3] transition-colors hover:bg-[#4C4C4B]"
             >
               <Dices className="h-3 w-3 shrink-0 text-[#E8B13E]" aria-hidden="true" />
-              <span>Prove</span>
+              <span>{t('nav.checks')}</span>
             </button>
 
             <button
@@ -816,11 +879,11 @@ export const Navbar = memo(function Navbar({ data, onOpenSkillCheck }: NavbarPro
                 setHelpOpen(true);
               }}
               className="inline-flex min-h-7 items-center gap-1 rounded-md border border-[#38B6C9]/45 bg-[#38B6C9]/18 px-2 py-0.5 text-[11px] font-semibold text-[#E6F8FB] transition-colors hover:bg-[#38B6C9]/28"
-              title="Apri Cheat-Sheet Pokérole 3.0 e Guida Rapida"
+              title={t('nav.helpTitle')}
             >
               <HelpCircle className="h-3 w-3 shrink-0" aria-hidden="true" />
-              <span className="hidden sm:inline">Regole &amp; Guida</span>
-              <span className="sm:hidden">Guida</span>
+              <span className="hidden sm:inline">{t('nav.rulesAndGuide')}</span>
+              <span className="sm:hidden">{t('nav.guideShort')}</span>
             </button>
 
             <div
@@ -844,7 +907,7 @@ export const Navbar = memo(function Navbar({ data, onOpenSkillCheck }: NavbarPro
                 className="inline-flex min-h-7 items-center gap-1 rounded-md border border-white/12 bg-[#3C3C3B] px-2 py-0.5 text-[11px] font-semibold text-[#F1F1F3] transition-colors hover:bg-[#4C4C4B]"
               >
                 <Database className="h-3 w-3 shrink-0 text-[#BDBDB8]" aria-hidden="true" />
-                <span>Dati</span>
+                <span>{t('nav.data')}</span>
                 <ChevronDown
                   className={`h-3 w-3 shrink-0 text-[#BDBDB8] transition-transform ${
                     dataMenuOpen ? 'rotate-180' : ''
@@ -857,7 +920,7 @@ export const Navbar = memo(function Navbar({ data, onOpenSkillCheck }: NavbarPro
                 <div
                   ref={dataMenuKeyboard.menuRef}
                   role="menu"
-                  aria-label="Gestione dati locali"
+                  aria-label={t('nav.dataMenuAria')}
                   onKeyDown={dataMenuKeyboard.onMenuKeyDown}
                   className="absolute left-3 top-full z-40 mt-1.5 w-56 max-w-[calc(100vw-1.5rem)] rounded-xl border border-[var(--pr-border-strong)] bg-[var(--pr-surface)] p-1.5 text-[var(--pr-text)] shadow-xl sm:left-auto sm:right-0"
                 >
@@ -875,7 +938,7 @@ export const Navbar = memo(function Navbar({ data, onOpenSkillCheck }: NavbarPro
                       className="h-3.5 w-3.5 shrink-0 text-[var(--pr-accent-emerald)]"
                       aria-hidden="true"
                     />
-                    <span>Esporta JSON</span>
+                    <span>{t('nav.exportJson')}</span>
                   </button>
 
                   <button
@@ -883,7 +946,7 @@ export const Navbar = memo(function Navbar({ data, onOpenSkillCheck }: NavbarPro
                     role="menuitem"
                     tabIndex={dataMenuKeyboard.menuItemTabIndex}
                     disabled={isRoomLive}
-                    title={isRoomLive ? LIVE_IMPORT_BLOCKED_MSG : undefined}
+                    title={isRoomLive ? liveImportBlockedMsg : undefined}
                     onClick={() => {
                       if (isRoomLive) return;
                       closeDataMenu();
@@ -895,13 +958,11 @@ export const Navbar = memo(function Navbar({ data, onOpenSkillCheck }: NavbarPro
                       className="h-3.5 w-3.5 shrink-0 text-[var(--pr-accent-sky)]"
                       aria-hidden="true"
                     />
-                    <span>Importa JSON</span>
+                    <span>{t('nav.importJson')}</span>
                   </button>
                   {isRoomLive && (
                     <p className="px-2.5 pb-1.5 text-[10px] leading-snug text-[var(--pr-text-muted)]">
-                      Disabilitato in Stanza Live: esci dalla stanza per importare
-                      un backup locale oppure usa Ripristina Snapshot nel Pannello
-                      Master.
+                      {liveImportBlockedMsg}
                     </p>
                   )}
 
@@ -933,10 +994,10 @@ export const Navbar = memo(function Navbar({ data, onOpenSkillCheck }: NavbarPro
                     <RotateCcw className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
                     <span>
                       {resetBusy
-                        ? 'Azzeramento...'
+                        ? t('nav.resetting')
                         : resetConfirm
-                          ? 'Conferma reset?'
-                          : 'Reset Sessione'}
+                          ? t('nav.confirmReset')
+                          : t('nav.resetSession')}
                     </span>
                   </button>
                 </div>
@@ -950,7 +1011,7 @@ export const Navbar = memo(function Navbar({ data, onOpenSkillCheck }: NavbarPro
               disabled={isRoomLive}
               onChange={handleFileChange}
               className="sr-only"
-              aria-label="Seleziona file JSON da importare"
+              aria-label={t('nav.importFileAria')}
             />
           </div>
         </div>
@@ -980,21 +1041,36 @@ export const Navbar = memo(function Navbar({ data, onOpenSkillCheck }: NavbarPro
                     'color-mix(in oklab, var(--pr-accent-gold) 75%, var(--pr-text))',
                 }}
               >
-                Promemoria Scena / Giorno {effectiveSceneClock.day}:
+                {t('nav.abilityReminderHeader', { day: effectiveSceneClock.day })}
               </span>
               <span>
                 {activeNarrativeReminders
-                  .map(
-                    (r) =>
-                      `${r.pokemonNickname}${r.ownerName ? ` (${r.ownerName})` : ''} [${r.abilityNameIt}: ${r.noteIt}]`,
-                  )
+                  .map((r) => {
+                    const rawId = (r.abilityId ?? '').trim().toLowerCase();
+                    const abilityRecord = data?.abilities.find(
+                      (a) => a.id.toLowerCase() === rawId,
+                    );
+                    const abilityLabel = getLocalizedAbilityName(
+                      abilityRecord ?? {
+                        id: r.abilityId,
+                        name:
+                          NARRATIVE_ABILITY_FALLBACK_EN[rawId] ??
+                          r.abilityNameIt,
+                        nameIt: r.abilityNameIt,
+                      },
+                      lang,
+                    );
+                    const noteKey = NARRATIVE_ABILITY_NOTE_KEYS[rawId];
+                    const noteLabel = noteKey ? t(noteKey) : r.noteIt;
+                    return `${r.pokemonNickname}${r.ownerName ? ` (${r.ownerName})` : ''} [${abilityLabel}: ${noteLabel}]`;
+                  })
                   .join(' • ')}
               </span>
             </div>
             <button
               type="button"
               onClick={() => setDismissedSceneTag(currentSceneTag)}
-              aria-label="Chiudi promemoria abilità"
+              aria-label={t('nav.closeAbilityReminderAria')}
               className="pr-btn-compact shrink-0 rounded p-0.5 text-[var(--pr-text-muted)] hover:bg-[var(--pr-surface-hover)] hover:text-[var(--pr-text)]"
             >
               <X className="h-3.5 w-3.5" aria-hidden="true" />

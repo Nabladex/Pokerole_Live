@@ -18,7 +18,7 @@ import {
   isPlaceholderTrainerName,
   normalizeRoomCode,
 } from '../services/roomHelpers/shared';
-import { HOST_AUTH_MISMATCH_WARNING } from '../services/roomConstants';
+import { compareLocalizedText, useI18n } from '../i18n';
 import { useGameStore } from '../store/useGameStore';
 import { useRoomStore } from '../store/useRoomStore';
 import { RankBadge } from './RankBadge';
@@ -50,6 +50,7 @@ function legacyCopyText(text: string): boolean {
 }
 
 export function LiveRoomDialog({ open, onClose }: LiveRoomDialogProps) {
+  const { lang, t } = useI18n();
   const dialogRef = useRef<HTMLDialogElement>(null);
   const joinNameInputRef = useRef<HTMLInputElement>(null);
   const titleId = useId();
@@ -228,7 +229,7 @@ export function LiveRoomDialog({ open, onClose }: LiveRoomDialogProps) {
     ? Object.values(roomPlayers).sort((a, b) => {
         if (a.role === 'master' && b.role !== 'master') return -1;
         if (b.role === 'master' && a.role !== 'master') return 1;
-        return a.trainerName.localeCompare(b.trainerName, 'it');
+        return compareLocalizedText(a.trainerName, b.trainerName, lang);
       })
     : [];
 
@@ -278,7 +279,7 @@ export function LiveRoomDialog({ open, onClose }: LiveRoomDialogProps) {
               id={titleId}
               className="font-display truncate text-base font-bold text-[var(--pr-text)] sm:text-lg"
             >
-              Stanza Live Multiplayer
+              {t('liveRoom.title')}
             </h2>
             <div className="flex items-center gap-1.5 text-[11px] font-medium text-[var(--pr-text-muted)]">
               <Radio
@@ -295,9 +296,9 @@ export function LiveRoomDialog({ open, onClose }: LiveRoomDialogProps) {
               <span>
                 {isInRoom
                   ? status === 'reconnecting'
-                    ? 'Riconnessione in corso...'
-                    : 'Sincronizzazione attiva'
-                  : 'Modalità locale'}
+                    ? t('liveRoom.subtitleReconnecting')
+                    : t('liveRoom.subtitleSyncActive')
+                  : t('liveRoom.subtitleLocalMode')}
               </span>
             </div>
           </div>
@@ -306,7 +307,7 @@ export function LiveRoomDialog({ open, onClose }: LiveRoomDialogProps) {
         <button
           type="button"
           onClick={handleClose}
-          aria-label="Chiudi modale Stanza Live"
+          aria-label={t('liveRoom.closeAria')}
           className="pr-btn-ghost h-8 w-8 shrink-0 p-0"
         >
           <X className="h-4 w-4" aria-hidden="true" />
@@ -346,7 +347,7 @@ export function LiveRoomDialog({ open, onClose }: LiveRoomDialogProps) {
                   style={{ color: 'var(--pr-accent-gold)' }}
                   aria-hidden="true"
                 />
-                <span>{HOST_AUTH_MISMATCH_WARNING}</span>
+                <span>{t('liveRoom.hostAuthMismatchWarning')}</span>
               </div>
             )}
 
@@ -368,7 +369,7 @@ export function LiveRoomDialog({ open, onClose }: LiveRoomDialogProps) {
                           pulse
                           dotClassName="inline-flex h-2 w-2 shrink-0 rounded-full bg-[var(--pr-accent-emerald)] ring-2 ring-[var(--pr-accent-emerald)]/35"
                         />
-                        Connesso Live
+                        {t('liveRoom.connectedLive')}
                       </span>
                     ) : (
                       <span
@@ -380,7 +381,7 @@ export function LiveRoomDialog({ open, onClose }: LiveRoomDialogProps) {
                         }}
                       >
                         <WifiOff className="h-3.5 w-3.5" aria-hidden="true" />
-                        Riconnessione / Offline
+                        {t('liveRoom.reconnectingOffline')}
                       </span>
                     )}
 
@@ -403,20 +404,27 @@ export function LiveRoomDialog({ open, onClose }: LiveRoomDialogProps) {
                       ) : (
                         <PokeballIcon size={12} />
                       )}
-                      {role === 'master' ? 'Master' : 'Giocatore'}
+                      {role === 'master'
+                        ? t('welcome.roleMaster')
+                        : t('welcome.rolePlayer')}
                     </span>
                   </div>
 
                   <span className="font-mono-num text-xs text-[var(--pr-text-muted)]">
-                    {participants.length}{' '}
-                    {participants.length === 1 ? 'partecipante' : 'partecipanti'}
+                    {participants.length === 1
+                      ? t('liveRoom.participantOne', {
+                          count: participants.length,
+                        })
+                      : t('liveRoom.participantMany', {
+                          count: participants.length,
+                        })}
                   </span>
                 </div>
 
                 <div className="pr-panel-inset flex flex-wrap items-center justify-between gap-3 px-3.5 py-2.5">
                   <div>
                     <div className="text-[11px] font-semibold uppercase tracking-wider text-[var(--pr-text-muted)]">
-                      Codice Stanza
+                      {t('liveRoom.roomCodeLabel')}
                     </div>
                     <code className="font-mono-num text-xl font-bold tracking-wider text-[var(--pr-text)]">
                       {roomCode}
@@ -427,7 +435,7 @@ export function LiveRoomDialog({ open, onClose }: LiveRoomDialogProps) {
                     <button
                       type="button"
                       onClick={handleCopyCode}
-                      aria-label="Copia codice stanza"
+                      aria-label={t('nav.copyRoomCodeAria')}
                       className="pr-btn-secondary min-h-8 min-w-8 px-3 py-1.5 text-xs"
                     >
                       {copyStatus === 'copied' ? (
@@ -441,10 +449,10 @@ export function LiveRoomDialog({ open, onClose }: LiveRoomDialogProps) {
                       )}
                       <span>
                         {copyStatus === 'copied'
-                          ? 'Copiato'
+                          ? t('liveRoom.copied')
                           : copyStatus === 'failed'
-                            ? 'Errore'
-                            : 'Copia'}
+                            ? t('liveRoom.copyError')
+                            : t('liveRoom.copy')}
                       </span>
                     </button>
                     <span
@@ -454,17 +462,16 @@ export function LiveRoomDialog({ open, onClose }: LiveRoomDialogProps) {
                       }`}
                     >
                       {copyStatus === 'copied'
-                        ? `Codice stanza ${roomCode} copiato${copyFeedbackSeq % 2 === 0 ? '' : '\u00A0'}`
+                        ? `${t('liveRoom.srCodeCopied', { roomCode })}${copyFeedbackSeq % 2 === 0 ? '' : '\u00A0'}`
                         : copyStatus === 'failed'
-                          ? `Copia non riuscita${copyFeedbackSeq % 2 === 0 ? '' : '\u00A0'}`
+                          ? `${t('liveRoom.srCopyFailed')}${copyFeedbackSeq % 2 === 0 ? '' : '\u00A0'}`
                           : ''}
                     </span>
                   </div>
                 </div>
 
                 <p className="text-xs text-[var(--pr-text-muted)]">
-                  Condividi questo codice con i tuoi amici per sincronizzare Arena,
-                  squadre, tiri di dado e catture in tempo reale.
+                  {t('liveRoom.shareHint')}
                 </p>
               </div>
             </div>
@@ -473,7 +480,11 @@ export function LiveRoomDialog({ open, onClose }: LiveRoomDialogProps) {
             <div className="space-y-2">
               <h3 className="font-display flex items-center gap-1.5 text-xs font-bold uppercase tracking-wider text-[var(--pr-text-muted)]">
                 <Users className="h-3.5 w-3.5" aria-hidden="true" />
-                <span>Partecipanti nella Stanza ({participants.length})</span>
+                <span>
+                  {t('liveRoom.participantsHeading', {
+                    count: participants.length,
+                  })}
+                </span>
               </h3>
 
               <ul className="space-y-2">
@@ -519,7 +530,7 @@ export function LiveRoomDialog({ open, onClose }: LiveRoomDialogProps) {
                               color: 'var(--pr-accent-emerald)',
                             }}
                           >
-                            Tu
+                            {t('liveRoom.youBadge')}
                           </span>
                         )}
                         <span
@@ -535,7 +546,9 @@ export function LiveRoomDialog({ open, onClose }: LiveRoomDialogProps) {
                                 : 'var(--pr-text-muted)',
                           }}
                         >
-                          {p.role === 'master' ? 'Master' : 'Giocatore'}
+                          {p.role === 'master'
+                            ? t('welcome.roleMaster')
+                            : t('welcome.rolePlayer')}
                         </span>
                         <RankBadge rank={p.trainerRank} />
                       </div>
@@ -549,7 +562,7 @@ export function LiveRoomDialog({ open, onClose }: LiveRoomDialogProps) {
                               type="button"
                               disabled={releasingPlayerId !== null || isBusy}
                               onClick={() => void handleReleaseSeat(p.playerId)}
-                              title="Consenti a questo giocatore di rientrare da un altro dispositivo o browser"
+                              title={t('liveRoom.releaseSeatTitle')}
                               className="pr-btn-secondary inline-flex min-h-7 items-center gap-1 px-2 py-1 text-[11px] font-semibold disabled:opacity-50"
                             >
                               {releasingPlayerId === p.playerId ? (
@@ -563,7 +576,7 @@ export function LiveRoomDialog({ open, onClose }: LiveRoomDialogProps) {
                                   aria-hidden="true"
                                 />
                               )}
-                              <span>Libera posto</span>
+                              <span>{t('liveRoom.releaseSeat')}</span>
                             </button>
                           ) : (
                             <span
@@ -574,11 +587,11 @@ export function LiveRoomDialog({ open, onClose }: LiveRoomDialogProps) {
                                 color: 'var(--pr-accent-gold)',
                               }}
                             >
-                              Posto libero
+                              {t('liveRoom.seatOpen')}
                             </span>
                           ))}
                         <span className="font-mono-num text-xs text-[var(--pr-text-muted)]">
-                          {p.team.length} Pokémon
+                          {t('liveRoom.pokemonCount', { count: p.team.length })}
                         </span>
                       </div>
                     </li>
@@ -589,7 +602,7 @@ export function LiveRoomDialog({ open, onClose }: LiveRoomDialogProps) {
 
             <div className="flex flex-wrap items-center justify-between gap-3 border-t border-[var(--pr-border)] pt-4">
               <p className="text-xs text-[var(--pr-text-muted)]">
-                Uscendo tornerai in modalità locale senza perdere la tua squadra.
+                {t('liveRoom.leaveHint')}
               </p>
 
               <button
@@ -608,7 +621,9 @@ export function LiveRoomDialog({ open, onClose }: LiveRoomDialogProps) {
                 ) : (
                   <LogOut className="h-4 w-4" aria-hidden="true" />
                 )}
-                <span>{leaving ? 'Uscita...' : 'Esci dalla Stanza'}</span>
+                <span>
+                  {leaving ? t('liveRoom.leaving') : t('liveRoom.leaveRoom')}
+                </span>
               </button>
             </div>
           </div>
@@ -616,24 +631,24 @@ export function LiveRoomDialog({ open, onClose }: LiveRoomDialogProps) {
           <div className="space-y-4">
             <ConfirmAlertDialog
               open={Boolean(pendingNameConflict)}
-              title="Profilo disponibile per il recupero"
+              title={t('liveRoom.reclaimTitle')}
               titleId={`${joinNameId}-conflict-title`}
               descriptionId={`${joinNameId}-conflict-desc`}
               description={
                 pendingNameConflict ? (
                   <>
-                    Il profilo{' '}
+                    {t('liveRoom.reclaimDescBefore')}{' '}
                     <strong className="font-bold text-[var(--pr-text)]">
                       {pendingNameConflict.existingName}
                     </strong>{' '}
-                    ({pendingNameConflict.teamCount} Pokémon) è stato liberato
-                    dal Master oppure appartiene già a questa sessione. Vuoi
-                    riprendere questo profilo?
+                    {t('liveRoom.reclaimDescAfter', {
+                      count: pendingNameConflict.teamCount,
+                    })}
                   </>
                 ) : null
               }
-              confirmLabel="Sì, riprendi il mio profilo"
-              cancelLabel="No, cambio nome"
+              confirmLabel={t('liveRoom.reclaimConfirm')}
+              cancelLabel={t('liveRoom.reclaimCancel')}
               busy={isBusy}
               onConfirm={() => void handleConfirmReclaim()}
               onCancel={handleRejectReclaim}
@@ -653,15 +668,15 @@ export function LiveRoomDialog({ open, onClose }: LiveRoomDialogProps) {
                       aria-hidden="true"
                     />
                     <h3 className="font-display text-sm font-bold text-[var(--pr-text)]">
-                      1. Crea Stanza (Master)
+                      {t('liveRoom.createTitle')}
                     </h3>
                   </div>
                   <p className="text-xs text-[var(--pr-text-muted)]">
-                    Genera un codice stanza univoco (es.{' '}
+                    {t('liveRoom.createDescBefore')}{' '}
                     <code className="font-mono-num font-semibold text-[var(--pr-text)]">
                       PIKA-7K9M-2X4Q-8N3V
                     </code>
-                    ) e condividilo con il gruppo.
+                    {t('liveRoom.createDescAfter')}
                   </p>
 
                   <div>
@@ -669,7 +684,7 @@ export function LiveRoomDialog({ open, onClose }: LiveRoomDialogProps) {
                       htmlFor={masterNameId}
                       className="mb-1 block text-xs font-medium text-[var(--pr-text-muted)]"
                     >
-                      Nome Master / Allenatore
+                      {t('liveRoom.masterNameLabel')}
                     </label>
                     <input
                       id={masterNameId}
@@ -680,7 +695,7 @@ export function LiveRoomDialog({ open, onClose }: LiveRoomDialogProps) {
                         setMasterTrainerName(e.target.value);
                         if (pendingNameConflict) clearPendingNameConflict();
                       }}
-                      placeholder="Es. Prof. Oak, Marco..."
+                      placeholder={t('liveRoom.masterNamePlaceholder')}
                       aria-invalid={isMasterNameInvalid}
                       className="pr-input placeholder:text-[var(--pr-text-subtle)]"
                       style={
@@ -694,8 +709,7 @@ export function LiveRoomDialog({ open, onClose }: LiveRoomDialogProps) {
                         className="mt-1 text-[11px] font-medium"
                         style={{ color: 'var(--pr-accent-gold)' }}
                       >
-                        Inserisci il tuo nome reale (min. 2 caratteri, evita
-                        &apos;Alex&apos; o &apos;Allenatore&apos;).
+                        {t('liveRoom.nameInvalidHint')}
                       </p>
                     )}
                   </div>
@@ -712,7 +726,7 @@ export function LiveRoomDialog({ open, onClose }: LiveRoomDialogProps) {
                   ) : (
                     <Crown className="h-4 w-4" aria-hidden="true" />
                   )}
-                  <span>Crea Stanza Live</span>
+                  <span>{t('welcome.createLiveRoom')}</span>
                 </button>
               </form>
 
@@ -729,12 +743,11 @@ export function LiveRoomDialog({ open, onClose }: LiveRoomDialogProps) {
                       aria-hidden="true"
                     />
                     <h3 className="font-display text-sm font-bold text-[var(--pr-text)]">
-                      2. Entra in Stanza (Giocatore)
+                      {t('liveRoom.joinTitle')}
                     </h3>
                   </div>
                   <p className="text-xs text-[var(--pr-text-muted)]">
-                    Inserisci il codice fornito dal Master per collegare la tua
-                    squadra in tempo reale.
+                    {t('liveRoom.joinDesc')}
                   </p>
 
                   <div>
@@ -742,7 +755,7 @@ export function LiveRoomDialog({ open, onClose }: LiveRoomDialogProps) {
                       htmlFor={joinCodeId}
                       className="mb-1 block text-xs font-medium text-[var(--pr-text-muted)]"
                     >
-                      Codice Stanza
+                      {t('liveRoom.roomCodeLabel')}
                     </label>
                     <input
                       id={joinCodeId}
@@ -753,7 +766,7 @@ export function LiveRoomDialog({ open, onClose }: LiveRoomDialogProps) {
                         setJoinCodeInput(normalizeRoomCode(e.target.value));
                         if (pendingNameConflict) clearPendingNameConflict();
                       }}
-                      placeholder="Es. PIKA-7K9M-2X4Q-8N3V"
+                      placeholder={t('liveRoom.joinCodePlaceholder')}
                       autoComplete="off"
                       className="pr-input font-mono-num uppercase tracking-wider placeholder:normal-case placeholder:tracking-normal placeholder:text-[var(--pr-text-subtle)]"
                     />
@@ -764,7 +777,7 @@ export function LiveRoomDialog({ open, onClose }: LiveRoomDialogProps) {
                       htmlFor={joinNameId}
                       className="mb-1 block text-xs font-medium text-[var(--pr-text-muted)]"
                     >
-                      Il tuo Nome Allenatore
+                      {t('liveRoom.joinNameLabel')}
                     </label>
                     <input
                       ref={joinNameInputRef}
@@ -776,7 +789,7 @@ export function LiveRoomDialog({ open, onClose }: LiveRoomDialogProps) {
                         setJoinTrainerName(e.target.value);
                         if (pendingNameConflict) clearPendingNameConflict();
                       }}
-                      placeholder="Es. Marco, Giulia..."
+                      placeholder={t('liveRoom.joinNamePlaceholder')}
                       aria-invalid={isJoinNameInvalid}
                       className="pr-input placeholder:text-[var(--pr-text-subtle)]"
                       style={
@@ -790,8 +803,7 @@ export function LiveRoomDialog({ open, onClose }: LiveRoomDialogProps) {
                         className="mt-1 text-[11px] font-medium"
                         style={{ color: 'var(--pr-accent-gold)' }}
                       >
-                        Inserisci il tuo nome reale (min. 2 caratteri, evita
-                        &apos;Alex&apos; o &apos;Allenatore&apos;).
+                        {t('liveRoom.nameInvalidHint')}
                       </p>
                     )}
                   </div>
@@ -807,7 +819,7 @@ export function LiveRoomDialog({ open, onClose }: LiveRoomDialogProps) {
                   ) : (
                     <UserPlus className="h-4 w-4" aria-hidden="true" />
                   )}
-                  <span>Unisciti alla Stanza</span>
+                  <span>{t('liveRoom.joinSubmit')}</span>
                 </button>
               </form>
             </div>

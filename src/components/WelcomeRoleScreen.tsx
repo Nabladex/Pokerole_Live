@@ -3,6 +3,7 @@ import { Crown, Gamepad2, UserRound } from 'lucide-react';
 import startersSketchImg from '../assets/corebook/sketches/starters.webp';
 import squirtleSketchImg from '../assets/corebook/sketches/squirtle.webp';
 import { isPlaceholderTrainerName } from '../services/roomHelpers/shared';
+import { useI18n } from '../i18n';
 import { useGameStore } from '../store/useGameStore';
 import { LanguageSwitch } from './LanguageSwitch';
 import {
@@ -13,6 +14,7 @@ import {
 } from './icons';
 
 export function WelcomeRoleScreen() {
+  const { t } = useI18n();
   const nameInputId = useId();
   const trainerName = useGameStore((s) => s.trainer.name);
   const updateTrainer = useGameStore((s) => s.updateTrainer);
@@ -67,19 +69,18 @@ export function WelcomeRoleScreen() {
             <PokeballIcon size={28} className="shrink-0" />
           </div>
           <p className="mt-2.5 text-[10px] font-bold uppercase tracking-[0.18em] text-[#F9EAC7]">
-            Corebook 3.0 • Edizione Companion
+            {t('welcome.editionBadge')}
           </p>
           <h1
             id="welcome-title"
             className="font-display mt-1 text-2xl font-extrabold tracking-tight text-white sm:text-3xl"
           >
-            Benvenuto in Pokérole 3.0 Companion
+            {t('welcome.title')}
           </h1>
         </div>
         <div className="px-5 py-3.5 sm:px-7">
           <p className="mx-auto max-w-xl text-sm text-[var(--pr-text-muted)]">
-            Inserisci il tuo nome e scegli come vuoi giocare. Potrai cambiare ruolo
-            dalla barra in alto quando non sei in una Stanza Live.
+            {t('welcome.subtitle')}
           </p>
         </div>
       </div>
@@ -107,14 +108,14 @@ export function WelcomeRoleScreen() {
             }}
             aria-hidden="true"
           />
-          <span>Come ti chiami? (Nome Allenatore o Master)</span>
+          <span>{t('welcome.nameLabel')}</span>
         </label>
         <input
           id={nameInputId}
           type="text"
           value={nameInput}
           onChange={(e) => setNameInput(e.target.value)}
-          placeholder="Es. Marco, Giulia, Prof. Oak..."
+          placeholder={t('welcome.namePlaceholder')}
           autoComplete="nickname"
           aria-invalid={isNameInvalid}
           aria-describedby={`${nameInputId}-hint`}
@@ -134,8 +135,7 @@ export function WelcomeRoleScreen() {
                 'color-mix(in oklab, var(--pr-accent-gold) 78%, var(--pr-text))',
             }}
           >
-            Inserisci un nome personale (min. 2 caratteri, evita &apos;Alex&apos; o
-            &apos;Allenatore&apos;) per evitare duplicati nelle Stanze Live.
+            {t('welcome.nameInvalidHint')}
           </p>
         ) : (
           <p
@@ -146,7 +146,7 @@ export function WelcomeRoleScreen() {
                 'color-mix(in oklab, var(--pr-accent-teal) 80%, var(--pr-text))',
             }}
           >
-            Perfetto, {cleanName}! Ora scegli il tuo ruolo qui sotto.
+            {t('welcome.nameReadyHint', { name: cleanName })}
           </p>
         )}
       </div>
@@ -173,7 +173,7 @@ export function WelcomeRoleScreen() {
                   size={13}
                   className="shrink-0 text-[var(--pr-accent-emerald)]"
                 />
-                <span>Giocatore</span>
+                <span>{t('welcome.rolePlayer')}</span>
               </div>
             </div>
 
@@ -182,11 +182,10 @@ export function WelcomeRoleScreen() {
                 className="h-5 w-5 shrink-0 text-[var(--pr-accent-teal)]"
                 aria-hidden="true"
               />
-              <span>Sono un Giocatore</span>
+              <span>{t('welcome.playerCardTitle')}</span>
             </h2>
             <p className="mt-1.5 flex-1 text-sm text-[var(--pr-text-muted)]">
-              Interfaccia semplice in stile videogioco Pokémon: schede di
-              riepilogo, menu di battaglia a 4 azioni.
+              {t('welcome.playerCardDesc')}
             </p>
             <div className="mt-4 flex flex-col gap-2">
               <button
@@ -196,7 +195,9 @@ export function WelcomeRoleScreen() {
                 className="min-h-11 rounded-xl px-4 text-sm font-bold text-[var(--pr-on-teal)] shadow-xs transition-opacity hover:opacity-95 disabled:cursor-not-allowed disabled:opacity-45"
                 style={{ backgroundColor: 'var(--pr-accent-teal)' }}
               >
-                {teamEmpty ? 'Inizia: aggiungi il primo Pokémon' : 'Inizia come Giocatore'}
+                {teamEmpty
+                  ? t('welcome.startFirstPokemon')
+                  : t('welcome.startAsPlayer')}
               </button>
               <button
                 type="button"
@@ -204,7 +205,7 @@ export function WelcomeRoleScreen() {
                 onClick={() => handleChoose('player', true)}
                 className="min-h-11 rounded-xl border border-[var(--pr-border-strong)] bg-[var(--pr-surface-alt)] px-4 text-sm font-semibold text-[var(--pr-text)] transition-colors hover:bg-[var(--pr-surface-hover)] disabled:cursor-not-allowed disabled:opacity-45"
               >
-                Entra in Stanza Live
+                {t('welcome.joinLiveRoom')}
               </button>
             </div>
           </div>
@@ -231,7 +232,7 @@ export function WelcomeRoleScreen() {
                   size={13}
                   className="shrink-0 text-[var(--pr-accent-gold)]"
                 />
-                <span>Master</span>
+                <span>{t('welcome.roleMaster')}</span>
               </div>
             </div>
 
@@ -240,11 +241,10 @@ export function WelcomeRoleScreen() {
                 className="h-5 w-5 shrink-0 text-[var(--pr-accent-gold)]"
                 aria-hidden="true"
               />
-              <span>Sono il Master</span>
+              <span>{t('welcome.masterCardTitle')}</span>
             </h2>
             <p className="mt-1.5 flex-1 text-sm text-[var(--pr-text-muted)]">
-              Interfaccia completa e tattica con Pannello Master, generatore di
-              incontri e tutti i controlli visibili.
+              {t('welcome.masterCardDesc')}
             </p>
             <div className="mt-4 flex flex-col gap-2">
               <button
@@ -253,7 +253,7 @@ export function WelcomeRoleScreen() {
                 onClick={() => handleChoose('master', false)}
                 className="min-h-11 rounded-xl bg-[var(--pr-accent-crimson)] px-4 text-sm font-bold text-[var(--pr-on-crimson)] shadow-xs transition-colors hover:bg-[var(--pr-accent-crimson-hover)] disabled:cursor-not-allowed disabled:opacity-45"
               >
-                Inizia come Master
+                {t('welcome.startAsMaster')}
               </button>
               <button
                 type="button"
@@ -269,7 +269,7 @@ export function WelcomeRoleScreen() {
                     'color-mix(in oklab, var(--pr-accent-gold) 78%, var(--pr-text))',
                 }}
               >
-                Crea Stanza Live
+                {t('welcome.createLiveRoom')}
               </button>
             </div>
           </div>
