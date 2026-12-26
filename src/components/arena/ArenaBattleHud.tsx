@@ -898,7 +898,7 @@ export function ArenaBattleHud({ ctx }: { ctx: MasterUiCtx }) {
         className="pr-card px-4 py-3 text-xs"
       >
         <div className="flex flex-wrap items-center justify-between gap-2">
-          <div className="min-w-0 flex-1">
+          <div className="min-w-0 flex-1 overflow-hidden">
             {(() => {
               const latestLog = activeArena.combatLog[0];
               if (!latestLog) {
@@ -911,7 +911,7 @@ export function ArenaBattleHud({ ctx }: { ctx: MasterUiCtx }) {
                 );
               }
               return (
-                <p className="truncate text-[var(--pr-text)]">
+                <p className="break-words text-[var(--pr-text)]">
                   <span className="font-mono-num mr-2 rounded bg-[var(--pr-surface-inset)] px-1.5 py-0.5 text-[10px] font-semibold text-[var(--pr-accent-gold)]">
                     R{latestLog.round} {latestLog.timestamp}
                   </span>
