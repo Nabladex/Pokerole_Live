@@ -23,7 +23,6 @@ export type NpcEditorPanelProps = Pick<
   | 'npcDraftTeam'
   | 'npcName'
   | 'npcRank'
-  | 'npcSubTab'
   | 'npcTitle'
   | 'preview'
   | 'setNpcAvatarUrl'
@@ -31,7 +30,6 @@ export type NpcEditorPanelProps = Pick<
   | 'setNpcName'
   | 'setNpcRank'
   | 'setNpcTitle'
-  | 'tabIdPrefix'
 >;
 
 export function NpcEditorPanel({
@@ -43,7 +41,6 @@ export function NpcEditorPanel({
   npcDraftTeam,
   npcName,
   npcRank,
-  npcSubTab,
   npcTitle,
   preview,
   setNpcAvatarUrl,
@@ -51,7 +48,6 @@ export function NpcEditorPanel({
   setNpcName,
   setNpcRank,
   setNpcTitle,
-  tabIdPrefix,
 }: NpcEditorPanelProps) {
   const avatarInputRef = useRef<HTMLInputElement>(null);
   const [avatarBusy, setAvatarBusy] = useState(false);
@@ -68,14 +64,7 @@ export function NpcEditorPanel({
   );
 
   return (
-    <>
-            {npcSubTab === 'editor' && (
-              <section
-                role="tabpanel"
-                id={`${tabIdPrefix}-npc-panel-editor`}
-                aria-labelledby={`${tabIdPrefix}-npc-tab-editor`}
-                className="space-y-4 rounded-2xl border border-[var(--pr-border)] bg-[var(--pr-surface)] p-4"
-              >
+    <section className="space-y-4 rounded-2xl border border-[var(--pr-border)] bg-[var(--pr-surface)] p-4">
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <h2 className="font-display flex items-center gap-2 text-sm font-bold text-[var(--pr-text)]">
                     <Crown className="h-4 w-4 text-[var(--pr-accent-gold)]" aria-hidden="true" />
@@ -309,8 +298,6 @@ export function NpcEditorPanel({
                     </span>
                   </button>
                 </div>
-              </section>
-            )}
-    </>
+    </section>
   );
 }

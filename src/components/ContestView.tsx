@@ -1328,7 +1328,7 @@ export function ContestView({ data }: { data: GameData | null }) {
                           aria-pressed={isAdded}
                           aria-label={
                             isAdded
-                              ? `Rimuovi ${name} dalla Gara`
+                              ? `Aggiunto: rimuovi ${name} dalla Gara`
                               : `Aggiungi ${name} alla Gara`
                           }
                           onClick={() => toggleDraftCandidate(draftItem)}

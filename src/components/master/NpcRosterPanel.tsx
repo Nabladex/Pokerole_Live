@@ -18,7 +18,6 @@ export type NpcRosterPanelProps = Pick<
   | 'handleStartEditNpc'
   | 'isActionBusy'
   | 'isLive'
-  | 'npcSubTab'
   | 'preview'
   | 'removeNpcTrainer'
   | 'removeRoomNpcTrainer'
@@ -28,7 +27,6 @@ export type NpcRosterPanelProps = Pick<
   | 'sendWildToArenaCore'
   | 'setNpcSubTab'
   | 'showMasterToast'
-  | 'tabIdPrefix'
 >;
 
 export function NpcRosterPanel({
@@ -42,7 +40,6 @@ export function NpcRosterPanel({
   handleStartEditNpc,
   isActionBusy,
   isLive,
-  npcSubTab,
   preview,
   removeNpcTrainer,
   removeRoomNpcTrainer,
@@ -52,17 +49,9 @@ export function NpcRosterPanel({
   sendWildToArenaCore,
   setNpcSubTab,
   showMasterToast,
-  tabIdPrefix,
 }: NpcRosterPanelProps) {
   return (
-    <>
-            {npcSubTab === 'roster' && (
-              <section
-                role="tabpanel"
-                id={`${tabIdPrefix}-npc-panel-roster`}
-                aria-labelledby={`${tabIdPrefix}-npc-tab-roster`}
-                className="pr-card space-y-3 p-4"
-              >
+    <section className="pr-card space-y-3 p-4">
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <h2 className="font-display flex items-center gap-2 text-sm font-bold text-[var(--pr-text)]">
                     <RankIcon
@@ -344,8 +333,6 @@ export function NpcRosterPanel({
                     ))}
                   </div>
                 )}
-              </section>
-            )}
-    </>
+    </section>
   );
 }

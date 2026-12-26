@@ -2148,10 +2148,13 @@ export function MapTab({ data, onOpenSkillCheck }: MapTabProps) {
             <span className="text-[#BDBDB8]">·</span>
             <span className="inline-flex max-w-[130px] items-center gap-1 truncate text-[#F9EAC7]">
               {isMasterViewingHiddenTurn && (
-                <EyeOff
-                  className="h-3 w-3 shrink-0 text-[#D99B26]"
-                  aria-label="Turno nascosto ai giocatori"
-                />
+                <>
+                  <EyeOff
+                    className="h-3 w-3 shrink-0 text-[#D99B26]"
+                    aria-hidden="true"
+                  />
+                  <span className="sr-only">Turno nascosto ai giocatori</span>
+                </>
               )}
               <span className="truncate">Turno: {activeTurnDisplay.label}</span>
             </span>
