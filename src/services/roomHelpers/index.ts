@@ -55,10 +55,10 @@ export {
   normalizeContestState,
   normalizeManualNewDayReport,
   normalizeLiveBattleState,
-  normalizeRoomDocument,
   applyPokemonPatchInRoomDoc,
   syncPokemonsAcrossRoomDoc,
 } from './normalize';
+export { normalizeRoomDocument } from './normalizeRoomDocument';
 export {
   createMasterActionRequest,
   isMasterRequestPendingFor,

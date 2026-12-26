@@ -9,7 +9,7 @@ const rootDir = path.resolve(__dirname, '..');
 const defaultDistDir = path.join(rootDir, 'dist');
 
 export const MAX_EAGER_TOTAL_GZIP_BYTES = 200 * 1024;
-export const MAX_EAGER_CHUNK_GZIP_BYTES = 100 * 1024;
+export const MAX_EAGER_CHUNK_GZIP_BYTES = 75 * 1024;
 export const MAX_STARTUP_DATA_GZIP_BYTES = 150 * 1024;
 
 export const REQUIRED_SPLIT_DATA_FILES = [
@@ -55,6 +55,21 @@ export const FORBIDDEN_EAGER_PATTERNS = [
   /pcBoxActions/i,
   /multiBattle/i,
   /outOfCombat/i,
+];
+
+export const FORBIDDEN_EAGER_CONTENT_PATTERNS = [
+  /data:image\/webp;base64,/i,
+  /exportLiveRoomSnapshotJson/,
+  /pokerole-live-room-snapshot/,
+];
+
+export const FORBIDDEN_ENTRY_CONTENT_PATTERNS = [
+  /createDefaultRoomMapState/,
+  /normalizeRoomMapState/,
+  /map_borgo_estivo/,
+  /compressMapImageFile/,
+  /compressAvatarImageFile/,
+  /Spazio immagini stanza insufficiente/,
 ];
 
 const formatKb = (bytes) => `${(bytes / 1024).toFixed(2)} kB`;
@@ -128,6 +143,11 @@ export function checkBuildIntegrity(
     ),
   ];
 
+  const entryScriptMatches = [
+    ...html.matchAll(/<script\b[^>]*\bsrc=["']([^"']+)["'][^>]*>/gi),
+  ];
+  const entryScriptRefs = new Set(entryScriptMatches.map((m) => m[1]));
+
   const uniqueRefs = [...new Set(eagerTagMatches.map((m) => m[1]))];
   const violations = [];
   for (const ref of uniqueRefs) {
@@ -150,6 +170,7 @@ export function checkBuildIntegrity(
   let totalGzipBytes = 0;
   let largestChunk = { ref: '', gzipBytes: 0 };
   const missingJsFiles = [];
+  const contentViolations = [];
 
   for (const ref of uniqueRefs) {
     const relPath = ref.split(/[?#]/)[0].replace(/^\.?\//, '');
@@ -164,12 +185,35 @@ export function checkBuildIntegrity(
     if (gzipBytes > largestChunk.gzipBytes) {
       largestChunk = { ref, gzipBytes };
     }
+
+    const text = content.toString('utf8');
+    for (const pattern of FORBIDDEN_EAGER_CONTENT_PATTERNS) {
+      if (pattern.test(text)) {
+        contentViolations.push({ ref, pattern: pattern.source });
+      }
+    }
+    if (entryScriptRefs.has(ref)) {
+      for (const pattern of FORBIDDEN_ENTRY_CONTENT_PATTERNS) {
+        if (pattern.test(text)) {
+          contentViolations.push({ ref, pattern: pattern.source });
+        }
+      }
+    }
   }
 
   if (missingJsFiles.length > 0) {
     errors.push(
       '[check-eager-bundle] Missing eager JS assets referenced in dist/index.html:\n' +
         missingJsFiles.map((ref) => `  - ${ref}`).join('\n'),
+    );
+  }
+
+  if (contentViolations.length > 0) {
+    errors.push(
+      '[check-eager-bundle] Forbidden content detected in eager JS assets:\n' +
+        contentViolations
+          .map((v) => `  - ${v.ref} (matched /${v.pattern}/)`)
+          .join('\n'),
     );
   }
 

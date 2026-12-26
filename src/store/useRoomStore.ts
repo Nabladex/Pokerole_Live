@@ -65,7 +65,6 @@ import {
   normalizePcBox,
   normalizeRoomPlayerTrainerSheet,
 } from '../services/roomHelpers/normalize';
-import { exportLiveRoomSnapshotJson } from '../services/roomHelpers/snapshot';
 import type { BattleFormationPayload } from '../services/roomHelpers/scene';
 import type { ApplyEntryAbilityOptions } from '../services/roomHelpers/combatAbilities';
 import type { ResolvePendingReactionByIdInput } from '../services/roomHelpers/combatReactions';
@@ -1538,11 +1537,9 @@ export const useRoomStore = create<RoomStoreState>()(
           if (loadedRuntimeActions) {
             return loadedRuntimeActions.exportCurrentRoomSnapshotJson();
           }
-          return exportLiveRoomSnapshotJson(
-            state.roomDoc,
-            undefined,
-            state.mapAssetUrlsById,
-          );
+          void getRuntimeActionsOrSetError(set, get);
+          set({ errorMessage: LIVE_ROOM_RUNTIME_LOAD_ERROR });
+          return null;
         },
         restoreRoomFromSnapshot: delegateAsync('restoreRoomFromSnapshot', {
           ok: false,

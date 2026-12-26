@@ -15,6 +15,7 @@ import {
 } from '../services/roomHelpers/normalize';
 import { buildFreshRoomDocument } from '../services/roomService';
 import type { MapToken, NpcTrainer, RoomMapScene, Trainer } from '../types';
+import * as imageUrlSanitizeModule from './imageUrlSanitize';
 import * as mapImageModule from './mapImage';
 import {
   MAX_AVATAR_DATA_URL_BYTES,
@@ -1373,6 +1374,24 @@ describe('upload dialog projected room document and image budget validators', ()
       presetId: 'blank-grid',
     });
     expect(switchedToPreset.maps[0].imageAssetId).toBeUndefined();
+  });
+
+  it('re-exports lightweight imageUrlSanitize helpers identically from mapImage', () => {
+    expect(mapImageModule.MAX_AVATAR_DATA_URL_BYTES).toBe(
+      imageUrlSanitizeModule.MAX_AVATAR_DATA_URL_BYTES,
+    );
+    expect(mapImageModule.sanitizeImageUrl).toBe(
+      imageUrlSanitizeModule.sanitizeImageUrl,
+    );
+    expect(mapImageModule.isValidExternalImageUrl).toBe(
+      imageUrlSanitizeModule.isValidExternalImageUrl,
+    );
+    expect(mapImageModule.extractDataUrlContentType).toBe(
+      imageUrlSanitizeModule.extractDataUrlContentType,
+    );
+    expect(mapImageModule.estimateDataUrlBytes).toBe(
+      imageUrlSanitizeModule.estimateDataUrlBytes,
+    );
   });
 });
 

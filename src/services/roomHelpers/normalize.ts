@@ -5,12 +5,11 @@ import {
   normalizePokedexTracker,
   sanitizeOpenPotionUnits,
 } from '../../engine/trainerNormalize';
-import { normalizeSceneClock } from '../../engine/sceneClock';
 import { createDefaultTurnTracker } from '../../engine/turnTrackerDefaults';
 import {
   MAX_AVATAR_DATA_URL_BYTES,
   sanitizeImageUrl,
-} from '../../utils/mapImage';
+} from '../../utils/imageUrlSanitize';
 import type {
   ActiveStatus,
   ArenaBattleStatus,
@@ -53,7 +52,6 @@ import type {
   TurnTrackerState,
   WeatherId,
 } from '../../types';
-import { normalizeRoomMapState } from './map';
 import {
   DEFAULT_MASTER_BATTLE_OPTIONS,
   MASTER_REQUEST_KIND_LABEL,
@@ -74,7 +72,6 @@ import {
   type PendingReactionExtendedChoice,
   type RoomDocument,
   type RoomLiveBattleState,
-  type RoomManualNewDayReport,
   type RoomPlayerEntry,
   type RoomPlayerTrainerSheet,
   type RoomRole,
@@ -1448,7 +1445,7 @@ function normalizeExpiredVitamins(
     }));
 }
 
-function normalizeManualNewDayTrainerOutcome(
+export function normalizeManualNewDayTrainerOutcome(
   raw: unknown,
 ): ManualNewDayTrainerOutcome {
   const o = isPlainObject(raw) ? raw : {};
@@ -1838,78 +1835,7 @@ export function normalizeLiveBattleState(
   };
 }
 
-export function normalizeRoomDocument(doc: RoomDocument): RoomDocument {
-  const safeDoc: RoomDocument = isPlainObject(doc) ? doc : ({} as RoomDocument);
-  const normalizedPlayers: Record<string, RoomPlayerEntry> = {};
-  if (isPlainObject(safeDoc.players)) {
-    for (const [pid, entry] of Object.entries(safeDoc.players)) {
-      if (!isPlainObject(entry)) continue;
-      const norm = normalizeRoomPlayerEntry(entry as unknown as RoomPlayerEntry);
-      normalizedPlayers[pid] = {
-        ...norm,
-        playerId: norm.playerId || pid,
-      };
-    }
-  }
-  return {
-    ...safeDoc,
-    ...(typeof safeDoc.masterUid === 'string' && safeDoc.masterUid.length > 0
-      ? { masterUid: safeDoc.masterUid }
-      : {}),
-    arena: normalizeArenaState(safeDoc.arena),
-    liveBattle: normalizeLiveBattleState(safeDoc.liveBattle),
-    wildRoster: Array.isArray(safeDoc.wildRoster)
-      ? safeDoc.wildRoster
-          .filter((item): item is PokemonInstance => isPlainObject(item))
-          .map(normalizePokemonInstance)
-      : [],
-    ...(safeDoc.npcRoster !== undefined
-      ? { npcRoster: normalizeNpcRoster(safeDoc.npcRoster) }
-      : {}),
-    ...(safeDoc.masterRequest !== undefined
-      ? { masterRequest: normalizeMasterRequest(safeDoc.masterRequest) }
-      : {}),
-    players: normalizedPlayers,
-    extendedCheck: normalizeExtendedCheckState(safeDoc.extendedCheck),
-    campaignJournal: normalizeCampaignJournalState(safeDoc.campaignJournal),
-    activeContest: normalizeContestState(safeDoc.activeContest),
-    lastNewDayReport: (() => {
-      const normalizedReport = normalizeManualNewDayReport(
-        safeDoc.lastNewDayReport,
-      );
-      if (!normalizedReport) return null;
-      const rawReport = safeDoc.lastNewDayReport as unknown as Record<
-        string,
-        unknown
-      >;
-      if (isPlainObject(rawReport.trainerOutcomesByPlayer)) {
-        const trainerOutcomesByPlayer: Record<
-          string,
-          ManualNewDayTrainerOutcome
-        > = {};
-        for (const [pid, outcome] of Object.entries(
-          rawReport.trainerOutcomesByPlayer,
-        )) {
-          if (isPlainObject(outcome)) {
-            trainerOutcomesByPlayer[pid] =
-              normalizeManualNewDayTrainerOutcome(outcome);
-          }
-        }
-        return {
-          ...normalizedReport,
-          trainerOutcomesByPlayer,
-        } as RoomManualNewDayReport;
-      }
-      return normalizedReport as RoomManualNewDayReport;
-    })(),
-    ...(safeDoc.sceneClock !== undefined
-      ? { sceneClock: normalizeSceneClock(safeDoc.sceneClock) }
-      : {}),
-    ...(safeDoc.mapState !== undefined
-      ? { mapState: normalizeRoomMapState(safeDoc.mapState) }
-      : {}),
-  };
-}
+export { normalizeRoomDocument } from './normalizeRoomDocument';
 
 /** Normalizza una richiesta letta da Firestore (retrocompatibile: null se assente/invalida). */
 export function normalizeMasterRequest(raw: unknown): MasterActionRequest | null {
