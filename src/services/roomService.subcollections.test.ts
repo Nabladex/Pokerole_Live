@@ -652,6 +652,9 @@ describe('Player subcollection isolation & mediated room intents', () => {
               const p = room.players[intent.playerId];
               return { exists: () => Boolean(p), data: () => structuredClone(p) };
             }
+            if (ref.path === `rooms/SUBC-1001/intents/${intent.id}`) {
+              return { exists: () => true, data: () => structuredClone(intent) };
+            }
             return { exists: () => false, data: () => undefined };
           },
           update: (_ref: { path: string }, fields: Record<string, unknown>) => {
@@ -821,6 +824,9 @@ describe('Player subcollection isolation & mediated room intents', () => {
               data: () => structuredClone(room.players['player-1']),
             };
           }
+          if (ref.path.startsWith('rooms/SUBC-1001/intents/')) {
+            return { exists: () => true, data: () => ({ status: 'pending' }) };
+          }
           return { exists: () => false, data: () => undefined };
         },
         update: (_ref: unknown, fields: Record<string, unknown>) => {
@@ -922,6 +928,9 @@ describe('Player subcollection isolation & mediated room intents', () => {
         get: async (ref: { path: string }) => {
           if (ref.path === 'rooms/SUBC-1001') {
             return { exists: () => true, data: () => structuredClone(room) };
+          }
+          if (ref.path.startsWith('rooms/SUBC-1001/intents/')) {
+            return { exists: () => true, data: () => ({ status: 'pending' }) };
           }
           return { exists: () => false, data: () => undefined };
         },
@@ -1128,6 +1137,12 @@ describe('Player subcollection isolation & mediated room intents', () => {
           if (ref.path === 'rooms/SUBC-1001') {
             return { exists: () => true, data: () => structuredClone(room) };
           }
+          if (intentStore.has(ref.path)) {
+            return {
+              exists: () => true,
+              data: () => structuredClone(intentStore.get(ref.path)),
+            };
+          }
           return { exists: () => false, data: () => undefined };
         },
         update: vi.fn(),
@@ -1181,7 +1196,12 @@ describe('Player subcollection isolation & mediated room intents', () => {
     const txDelete = vi.fn();
     firestoreMocks.runTransaction.mockImplementationOnce(async (_db, cb) =>
       cb({
-        get: async () => ({ exists: () => true, data: () => structuredClone(room) }),
+        get: async (ref: { path?: string }) => {
+          if (ref?.path?.includes('/intents/')) {
+            return { exists: () => true, data: () => ({ status: 'pending' }) };
+          }
+          return { exists: () => true, data: () => structuredClone(room) };
+        },
         update: vi.fn(),
         delete: txDelete,
         set: vi.fn(),
@@ -1557,10 +1577,15 @@ describe('Player subcollection isolation & mediated room intents', () => {
       const deletes: unknown[] = [];
       firestoreMocks.runTransaction.mockImplementation(async (_db, cb) =>
         cb({
-          get: async () => ({
-            exists: () => true,
-            data: () => structuredClone(liveRoom),
-          }),
+          get: async (ref: { path?: string }) => {
+            if (ref?.path?.includes('/intents/')) {
+              return { exists: () => true, data: () => ({ status: 'pending' }) };
+            }
+            return {
+              exists: () => true,
+              data: () => structuredClone(liveRoom),
+            };
+          },
           update: (ref: unknown, data: Record<string, unknown>) => {
             updates.push({ ref, data });
           },
@@ -2136,10 +2161,15 @@ describe('Player subcollection isolation & mediated room intents', () => {
       firestoreMocks.runTransaction.mockImplementation(
         async (_db: unknown, cb: (tx: unknown) => Promise<unknown>) =>
           cb({
-            get: async () => ({
-              exists: () => true,
-              data: () => structuredClone(currentDoc),
-            }),
+            get: async (ref: { path?: string }) => {
+              if (ref?.path?.includes('/intents/')) {
+                return { exists: () => true, data: () => ({ status: 'pending' }) };
+              }
+              return {
+                exists: () => true,
+                data: () => structuredClone(currentDoc),
+              };
+            },
             update: (_ref: unknown, data: Record<string, unknown>) => {
               updates.push(data);
               currentDoc = applyDotPath(
@@ -2932,13 +2962,18 @@ describe('Player subcollection isolation & mediated room intents', () => {
         async (
           _db: unknown,
           cb: (tx: {
-            get: () => Promise<{ exists: () => boolean; data: () => RoomDocument }>;
+            get: (ref?: { path?: string }) => Promise<{ exists: () => boolean; data: () => unknown }>;
             update: (_ref: unknown, data: Record<string, unknown>) => void;
             delete: () => void;
           }) => Promise<unknown>,
         ) =>
           cb({
-            get: async () => ({ exists: () => true, data: () => room }),
+            get: async (ref?: { path?: string }) => {
+              if (ref?.path?.includes('/intents/')) {
+                return { exists: () => true, data: () => ({ status: 'pending' }) };
+              }
+              return { exists: () => true, data: () => room };
+            },
             update: (_ref: unknown, data: Record<string, unknown>) => {
               updates.push(data);
             },
@@ -3739,6 +3774,9 @@ describe('Player subcollection isolation & mediated room intents', () => {
                 exists: () => entry !== undefined,
                 data: () => (entry ? structuredClone(entry) : undefined),
               };
+            }
+            if (ref.path.startsWith('rooms/SUBC-1001/intents/')) {
+              return { exists: () => true, data: () => ({ status: 'pending' }) };
             }
             return { exists: () => false, data: () => undefined };
           },

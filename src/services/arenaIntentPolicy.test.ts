@@ -207,6 +207,9 @@ function setupTxCapture(room: RoomDocument) {
               data: () => (entry ? structuredClone(entry) : undefined),
             };
           }
+          if (/^rooms\/[^/]+\/intents\/[^/]+$/.test(path)) {
+            return { exists: () => true, data: () => ({ status: 'pending' }) };
+          }
           return { exists: () => false, data: () => undefined };
         },
         update: (_ref: unknown, data: Record<string, unknown>) => {

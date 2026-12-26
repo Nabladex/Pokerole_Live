@@ -548,10 +548,18 @@ describe('Atomic wild capture claim and target-bound cleanup', () => {
     firestoreMocks.runTransaction.mockImplementationOnce(
       async (_db: unknown, cb: (tx: unknown) => Promise<unknown>) => {
         const tx = {
-          get: async () => ({
-            exists: () => true,
-            data: () => structuredClone(storedDoc),
-          }),
+          get: async (ref: { path?: string }) => {
+            if (typeof ref?.path === 'string' && ref.path.includes('/intents/')) {
+              return {
+                exists: () => true,
+                data: () => structuredClone(submittedIntent),
+              };
+            }
+            return {
+              exists: () => true,
+              data: () => structuredClone(storedDoc),
+            };
+          },
           update: (_ref: unknown, fields: Record<string, unknown>) => {
             storedDoc = applyDotPathUpdates(storedDoc, fields);
           },
