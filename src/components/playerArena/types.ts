@@ -47,6 +47,11 @@ export type Derived = ReturnType<typeof calculateDerivedStats>;
 export type Side = 'attacker' | 'defender';
 export type Panel = 'fight' | 'bag' | 'capture' | 'team' | 'actions' | null;
 
+export interface BagItemUseResult {
+  kind: 'success' | 'error' | 'info';
+  message: string;
+}
+
 export interface PlayerCombatantGroup {
   key: string;
   label: string;
@@ -143,6 +148,7 @@ export interface PlayerArenaViewProps {
   throwResult: RoomThrowRollResult | null;
   captureResult: CaptureAttemptResult | null;
   addedCaughtMsg: string | null;
+  addedCaughtDestination?: 'added_to_team' | 'sent_to_pc' | null;
   ballFetchMsg?: string | null;
   holdBackHalf: boolean;
   shieldActive: boolean;
@@ -168,7 +174,10 @@ export interface PlayerArenaViewProps {
   onActivateDynamax: (isGigamax: boolean) => void;
   onActivateTera: (teraType: PokemonType) => void;
   onMorphosynchroCure: () => void;
-  onUseBagItem: (item: ItemData, targetRefId: string) => string | null;
+  onUseBagItem: (
+    item: ItemData,
+    targetRefId: string,
+  ) => BagItemUseResult | null;
   onReaction: (kind: 'evasion' | 'clash') => void;
   onUseReactionMove: (side: Side, move: MoveData) => void;
   onCompletePivotSwitch: (nextRefId: string) => void;

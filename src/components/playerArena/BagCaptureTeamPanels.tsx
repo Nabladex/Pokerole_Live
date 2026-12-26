@@ -21,6 +21,7 @@ import type {
 import {
   BALL_IDS,
   resolveEffectiveMaxHpForPokemon,
+  resolveItemStatusIconId,
   hpFillVar,
   hpTextClass,
   formatDisplayName,
@@ -98,26 +99,18 @@ export function BagMenuPanel({
               )}
             </div>
 
-            {bagFeedback &&
-              (() => {
-                const isBagFeedbackError =
-                  !/^usat[oaie]\b/i.test(bagFeedback.trim()) &&
-                  /(non |nessun|svenuto|limite|errore|impossibile|insufficient|rifiut|non valid)/i.test(
-                    bagFeedback,
-                  );
-                return (
-                  <p
-                    role="status"
-                    className={`rounded-lg border px-2.5 py-1.5 text-xs font-semibold ${
-                      isBagFeedbackError
-                        ? 'border-[var(--pr-accent-crimson)]/45 bg-[var(--pr-accent-crimson)]/12 text-[var(--pr-accent-crimson-text)]'
-                        : 'border-[var(--pr-accent-emerald)]/45 bg-[var(--pr-accent-emerald)]/14 text-[var(--pr-accent-emerald)]'
-                    }`}
-                  >
-                    {bagFeedback}
-                  </p>
-                );
-              })()}
+            {bagFeedback && (
+              <p
+                role="status"
+                className={`rounded-lg border px-2.5 py-1.5 text-xs font-semibold ${
+                  bagFeedback.kind === 'error'
+                    ? 'border-[var(--pr-accent-crimson)]/45 bg-[var(--pr-accent-crimson)]/12 text-[var(--pr-accent-crimson-text)]'
+                    : 'border-[var(--pr-accent-emerald)]/45 bg-[var(--pr-accent-emerald)]/14 text-[var(--pr-accent-emerald)]'
+                }`}
+              >
+                {bagFeedback.message}
+              </p>
+            )}
 
             {usableBagItems.length === 0 ? (
               <p className="text-sm text-[var(--pr-text-muted)]">
@@ -128,20 +121,7 @@ export function BagMenuPanel({
               <ul className="grid max-h-72 grid-cols-1 gap-2 overflow-y-auto pr-1 sm:grid-cols-2">
                 {usableBagItems.map((item) => {
                   const qty = getInventoryCount(p.trainer, item.id);
-                  const effectLower = (item.effectIt ?? '').toLowerCase();
-                  const statusMatch = effectLower.includes('bruci')
-                    ? 'burn1'
-                    : effectLower.includes('paral')
-                      ? 'paralysis'
-                      : effectLower.includes('velen')
-                        ? 'poison'
-                        : effectLower.includes('sonno')
-                          ? 'sleep'
-                          : effectLower.includes('congel')
-                            ? 'frozen'
-                            : effectLower.includes('stato')
-                              ? 'confusion'
-                              : null;
+                  const statusMatch = resolveItemStatusIconId(item);
                   return (
                     <li key={item.id}>
                       <button
@@ -149,14 +129,15 @@ export function BagMenuPanel({
                         disabled={!effectiveBagTargetRefId}
                         onClick={() => {
                           if (!effectiveBagTargetRefId) return;
-                          const msg = p.onUseBagItem(
+                          const result = p.onUseBagItem(
                             item,
                             effectiveBagTargetRefId,
                           );
-                          if (msg) {
+                          if (result) {
                             setBagFeedbackState({
                               scopeKey: bagFeedbackScopeKey,
-                              message: msg,
+                              kind: result.kind,
+                              message: result.message,
                             });
                           }
                         }}
@@ -415,7 +396,7 @@ export function CaptureMenuPanel({
                   <div
                     role="status"
                     className={`rounded-xl border px-3 py-2 text-xs font-semibold ${
-                      p.addedCaughtMsg.includes('Box PC')
+                      p.addedCaughtDestination === 'sent_to_pc'
                         ? 'border-[var(--pr-accent-sky)]/50 bg-[var(--pr-accent-sky)]/14 text-[var(--pr-accent-sky)]'
                         : 'border-[var(--pr-accent-emerald)]/50 bg-[var(--pr-accent-emerald)]/14 text-[var(--pr-accent-emerald)]'
                     }`}

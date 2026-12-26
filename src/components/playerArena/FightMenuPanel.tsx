@@ -6,7 +6,11 @@ import {
   getZMoveMaxEffects,
   mapMoveToDynamaxMove,
 } from '../../engine';
-import { getHeldItemWarnings } from '../../engine/heldItems';
+import {
+  getHeldItemBattleMetadata,
+  getHeldItemWarnings,
+  isHeldItemActive,
+} from '../../engine/heldItems';
 import {
   doesMoveBypassSubstitute,
   getEffectiveMoveFlags,
@@ -335,9 +339,19 @@ export function FightMenuPanel({
                       p.attacker?.choiceLockedMoveId &&
                         p.attacker.choiceLockedMoveId !== mv.id,
                     );
+                    const activeHeldItemId =
+                      p.attacker && isHeldItemActive(p.attacker)
+                        ? p.attacker.heldItem
+                        : undefined;
                     const isAssaultVestBlocked =
                       mv.category === 'Support' &&
-                      moveWarnings.some((w) => w.includes('Corpetto Assalto'));
+                      Boolean(
+                        activeHeldItemId &&
+                          getHeldItemBattleMetadata(
+                            activeHeldItemId,
+                            p.data.itemsMap,
+                          ).isAssaultVest,
+                      );
                     const oorCheck =
                       p.defender?.outOfRange && mv.category !== 'Support'
                         ? checkOutOfRangeIntangibility(p.defender, mv, {

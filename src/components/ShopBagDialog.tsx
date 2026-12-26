@@ -1,5 +1,6 @@
 import { useEffect, useId, useMemo, useRef, useState } from 'react';
 import { CheckboxField } from './ui/CheckboxField';
+import { resolveCraftingSkillKey } from './shopBagHelpers';
 import {
   ArrowRightLeft,
   Backpack,
@@ -633,13 +634,9 @@ export function ShopBagDialog({
 
   const canOverrideCraft = !isRoomActive || isMaster;
 
-  const handleRollCraftCheck = (recipeId: string, skillLabelIt: string) => {
-    const lower = skillLabelIt.toLowerCase();
-    const skillVal = lower.includes('medicina')
-      ? trainer.skills?.medicine ?? 0
-      : lower.includes('natura')
-        ? trainer.skills?.nature ?? 0
-        : trainer.skills?.crafts ?? 0;
+  const handleRollCraftCheck = (recipeId: string) => {
+    const skillKey = resolveCraftingSkillKey(recipeId);
+    const skillVal = trainer.skills?.[skillKey] ?? 0;
     const baseAttr = trainer.socialAttributes?.clever ?? trainer.insight ?? 1;
     const pool = Math.max(2, baseAttr + skillVal);
     const rolled = rollDicePool(pool);
@@ -1691,9 +1688,7 @@ export function ShopBagDialog({
                         </span>
                         <button
                           type="button"
-                          onClick={() =>
-                            handleRollCraftCheck(recipe.id, recipe.skillLabelIt)
-                          }
+                          onClick={() => handleRollCraftCheck(recipe.id)}
                           className="pr-target-min inline-flex items-center gap-1 rounded-lg border border-[var(--pr-accent-teal)]/50 bg-[var(--pr-chip-teal-bg)] px-2.5 py-1 text-[11px] font-semibold text-[var(--pr-accent-teal-text)] transition-colors hover:bg-[var(--pr-accent-teal)]/25"
                         >
                           <D6SuccessIcon size={13} />

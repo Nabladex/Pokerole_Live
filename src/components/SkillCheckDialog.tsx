@@ -533,7 +533,9 @@ export function SkillCheckDialog({
   const [contextLabel, setContextLabel] = useState<string>('');
   const [spendWill, setSpendWill] = useState<boolean>(false);
   const [ignoredPainSuccesses, setIgnoredPainSuccesses] = useState<number>(0);
-  const [history, setHistory] = useState<SkillCheckResult[]>([]);
+  const [history, setHistory] = useState<
+    Array<{ result: SkillCheckResult; hasSkill: boolean }>
+  >([]);
   const [submitting, setSubmitting] = useState<boolean>(false);
   const submittingRef = useRef<boolean>(false);
 
@@ -829,8 +831,12 @@ export function SkillCheckDialog({
     }
 
     if (!result) return;
+    const hasSkill =
+      actorKind === 'trainer'
+        ? trainerSkill !== 'none'
+        : pokemonSkill !== 'none';
     const rollId = `${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
-    setHistory((prev) => [result!, ...prev.slice(0, 9)]);
+    setHistory((prev) => [{ result: result!, hasSkill }, ...prev.slice(0, 9)]);
     setLatestRollId(rollId);
     setExtendedFeedback(null);
     setSpendWill(false);
@@ -1809,7 +1815,9 @@ export function SkillCheckDialog({
     );
   };
 
-  const latest = history[0] ?? null;
+  const latestEntry = history[0] ?? null;
+  const latest = latestEntry?.result ?? null;
+  const latestHasSkill = latestEntry?.hasSkill ?? false;
   const latestOpposed = opposedHistory[0] ?? null;
   const activeStdAttrIsSocial =
     actorKind === 'trainer'
@@ -2554,9 +2562,7 @@ export function SkillCheckDialog({
                 <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
                   <span className="font-display font-bold text-[var(--pr-text)]">
                     {latest.actorName} — {latest.attributeLabel}
-                    {latest.skillLabel !== 'Nessuna'
-                      ? ` + ${latest.skillLabel}`
-                      : ''}
+                    {latestHasSkill ? ` + ${latest.skillLabel}` : ''}
                   </span>
                   <span
                     className={`font-mono-num inline-flex items-center gap-1 rounded-md border px-2 py-0.5 font-bold ${
@@ -2626,7 +2632,7 @@ export function SkillCheckDialog({
                       key={idx}
                       className="rounded-lg border border-[var(--pr-border)] bg-[var(--pr-surface-inset)] px-2.5 py-1.5"
                     >
-                      {h.summaryText}
+                      {h.result.summaryText}
                     </li>
                   ))}
                 </ul>

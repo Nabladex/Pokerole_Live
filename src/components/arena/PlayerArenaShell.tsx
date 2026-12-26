@@ -161,6 +161,7 @@ export function PlayerArenaShell({
       inWater,
       hasCaptureEnvOverride,
       addedCaughtMsg,
+      addedCaughtDestination,
       handleAttemptWildEscape,
       handleRollCombatDisobedience,
       handleRollTrainerThrow,
@@ -260,6 +261,7 @@ export function PlayerArenaShell({
       throwResult={effectiveThrowRollResult}
       captureResult={effectiveCaptureResult}
       addedCaughtMsg={addedCaughtMsg}
+      addedCaughtDestination={addedCaughtDestination}
       ballFetchMsg={ballFetchMsg}
       holdBackHalf={effectiveHoldBackHalf}
       shieldActive={effectiveShieldActive}
@@ -637,7 +639,10 @@ export function PlayerArenaShell({
               incrementCombatantActions(actRef, actSide, 1);
             }
           });
-          return `Uso ${item.nameIt} su ${entry.pokemon.nickname} in corso...`;
+          return {
+            kind: 'info',
+            message: `Uso ${item.nameIt} su ${entry.pokemon.nickname} in corso...`,
+          };
         }
         const res = applyItemToPokemon(
           normPlayerTrainer,
@@ -662,7 +667,10 @@ export function PlayerArenaShell({
           }
         }
         logCombatEvent('info', res.messageIt);
-        return res.messageIt;
+        return {
+          kind: res.ok ? 'success' : 'error',
+          message: res.messageIt,
+        };
       }}
       onReaction={(kind) => {
         const reaction = handleReaction(kind);

@@ -1413,7 +1413,7 @@ export function BattlefieldDialogueBox({
             <div
               role="status"
               className={`mt-2.5 rounded-xl border px-3 py-2 text-xs font-semibold ${
-                p.addedCaughtMsg.includes('Box PC')
+                p.addedCaughtDestination === 'sent_to_pc'
                   ? 'border-[var(--pr-accent-sky)]/50 bg-[var(--pr-accent-sky)]/14 text-[var(--pr-accent-sky)]'
                   : 'border-[var(--pr-accent-emerald)]/50 bg-[var(--pr-accent-emerald)]/14 text-[var(--pr-accent-emerald)]'
               }`}
