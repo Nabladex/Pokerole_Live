@@ -252,6 +252,7 @@ import type {
   PendingEntryAbilityPrompt,
   PokemonInstance,
   PokemonSpecies,
+  RoomMapSecretsDocument,
 } from '../types';
 
 const speciesMap = Object.fromEntries(
@@ -9725,6 +9726,204 @@ describe('Pre-write RoomDocument UTF-8 size guards', () => {
       ),
     ).rejects.toBeInstanceOf(RoomImageBudgetLimitError);
     expect(firestoreMocks.updateDoc).not.toHaveBeenCalled();
+  });
+
+  it('uses merged previous mapState for image budget checks when hidden tokens carry customImageUrl data URLs above MAX_ROOM_IMAGES_BYTES', async () => {
+    const baseRoom = buildFreshRoomDocument({
+      roomCode: 'IMG-5502',
+      hostId: 'master-1',
+      masterUid: 'master-uid-1',
+      trainerName: 'Master',
+      trainerRank: 'starter',
+      defenseMode: 'videogame',
+      patchId: 'patch-img-secrets',
+      now: 1000,
+    });
+    const publicMapImageA = `data:image/webp;base64,${'A'.repeat(270_000)}`;
+    const publicMapImageB = `data:image/webp;base64,${'B'.repeat(270_000)}`;
+    const hiddenAvatarA = `data:image/webp;base64,${'H'.repeat(15_000)}`;
+    const hiddenAvatarB = `data:image/webp;base64,${'J'.repeat(15_000)}`;
+    const extraAvatar10k = `data:image/webp;base64,${'E'.repeat(10_000)}`;
+
+    const publicRoom: RoomDocument = {
+      ...baseRoom,
+      mapState: {
+        activeMapId: 'map-1',
+        round: 1,
+        updatedAt: 1000,
+        maps: [
+          {
+            id: 'map-1',
+            name: 'Map 1',
+            mode: 'exploration',
+            backgroundKind: 'image',
+            imageUrl: publicMapImageA,
+            aspectRatio: 1.5,
+            showGrid: false,
+            snapToGrid: false,
+            gridCols: 12,
+            gridRows: 8,
+            metersPerCell: 1.5,
+            terrain: {},
+            fogEnabled: false,
+            fogCells: [],
+            tokens: [
+              {
+                id: 'tok-public-1',
+                kind: 'pokemon',
+                name: 'Pikachu',
+                affiliation: 'ally',
+                ownerPlayerId: 'master-1',
+                x: 20,
+                y: 20,
+                size: 1,
+                currentHp: 6,
+                maxHp: 6,
+                movementCells: 4,
+                initiative: 10,
+                statuses: [],
+              },
+            ],
+            hotspots: [],
+            updatedAt: 1000,
+          },
+          {
+            id: 'map-2',
+            name: 'Map 2',
+            mode: 'exploration',
+            backgroundKind: 'image',
+            imageUrl: publicMapImageB,
+            aspectRatio: 1.5,
+            showGrid: false,
+            snapToGrid: false,
+            gridCols: 12,
+            gridRows: 8,
+            metersPerCell: 1.5,
+            terrain: {},
+            fogEnabled: false,
+            fogCells: [],
+            tokens: [],
+            hotspots: [],
+            updatedAt: 1000,
+          },
+        ],
+      },
+    };
+
+    const existingSecrets: RoomMapSecretsDocument = {
+      version: 1,
+      scenes: {
+        'map-1': {
+          hiddenTokens: {
+            'tok-hidden-avatar-1': {
+              id: 'tok-hidden-avatar-1',
+              kind: 'pokemon',
+              name: 'Secret Boss A',
+              affiliation: 'enemy',
+              x: 50,
+              y: 50,
+              size: 1,
+              currentHp: 12,
+              maxHp: 12,
+              movementCells: 4,
+              initiative: 14,
+              statuses: [],
+              hiddenFromPlayers: true,
+              customImageUrl: hiddenAvatarA,
+            },
+            'tok-hidden-avatar-2': {
+              id: 'tok-hidden-avatar-2',
+              kind: 'pokemon',
+              name: 'Secret Boss B',
+              affiliation: 'enemy',
+              x: 60,
+              y: 60,
+              size: 1,
+              currentHp: 12,
+              maxHp: 12,
+              movementCells: 4,
+              initiative: 14,
+              statuses: [],
+              hiddenFromPlayers: true,
+              customImageUrl: hiddenAvatarB,
+            },
+          },
+        },
+      },
+      updatedAt: 1000,
+    };
+
+    const txUpdate = vi.fn();
+    const txSet = vi.fn();
+    firestoreMocks.runTransaction.mockImplementation(
+      async (
+        _db: unknown,
+        fn: (tx: {
+          get: (ref: { path?: string }) => Promise<{ exists: () => boolean; data: () => unknown }>;
+          update: typeof txUpdate;
+          set: typeof txSet;
+        }) => Promise<unknown>,
+      ) =>
+        fn({
+          get: async (ref) => {
+            if (String(ref?.path ?? '').includes('masterPrivate/mapSecrets')) {
+              return {
+                exists: () => true,
+                data: () => structuredClone(existingSecrets),
+              };
+            }
+            return {
+              exists: () => true,
+              data: () => structuredClone(publicRoom),
+            };
+          },
+          update: txUpdate,
+          set: txSet,
+        }),
+    );
+
+    // 1) Non-increasing Master map edit (moving token & enabling fog) succeeds even though combined image bytes > MAX_ROOM_IMAGES_BYTES
+    const edited = await mutateRoomMapStateTransaction('IMG-5502', (prev) => ({
+      ...prev,
+      maps: prev.maps.map((m) =>
+        m.id !== 'map-1'
+          ? m
+          : {
+              ...m,
+              fogEnabled: true,
+              fogCells: ['0_0'],
+              tokens: m.tokens.map((t) =>
+                t.id === 'tok-public-1' ? { ...t, x: 40, y: 45 } : t,
+              ),
+            },
+      ),
+    }));
+    expect(edited).not.toBeNull();
+    expect(txUpdate).toHaveBeenCalledTimes(1);
+    expect(txSet).toHaveBeenCalledTimes(1);
+
+    // 2) Master map edit that increases image bytes above MAX_ROOM_IMAGES_BYTES still throws RoomImageBudgetLimitError
+    txUpdate.mockClear();
+    txSet.mockClear();
+    await expect(
+      mutateRoomMapStateTransaction('IMG-5502', (prev) => ({
+        ...prev,
+        maps: prev.maps.map((m) =>
+          m.id !== 'map-1'
+            ? m
+            : {
+                ...m,
+                tokens: m.tokens.map((t) =>
+                  t.id === 'tok-public-1'
+                    ? { ...t, customImageUrl: extraAvatar10k }
+                    : t,
+                ),
+              },
+        ),
+      })),
+    ).rejects.toBeInstanceOf(RoomImageBudgetLimitError);
+    expect(txUpdate).not.toHaveBeenCalled();
+    expect(txSet).not.toHaveBeenCalled();
   });
 });
 

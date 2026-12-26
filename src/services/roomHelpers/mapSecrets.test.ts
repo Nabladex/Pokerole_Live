@@ -3,6 +3,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 const firestoreMocks = vi.hoisted(() => ({
   runTransaction: vi.fn(),
   updateDoc: vi.fn(),
+  deleteDoc: vi.fn(),
   onSnapshot: vi.fn(),
 }));
 
@@ -21,6 +22,7 @@ vi.mock('firebase/firestore', async (importOriginal) => {
     ...actual,
     runTransaction: firestoreMocks.runTransaction,
     updateDoc: firestoreMocks.updateDoc,
+    deleteDoc: firestoreMocks.deleteDoc,
     onSnapshot: firestoreMocks.onSnapshot,
   };
 });
@@ -88,6 +90,8 @@ describe('Master-only map secrets isolation', () => {
     firestoreMocks.runTransaction.mockReset();
     firestoreMocks.updateDoc.mockReset();
     firestoreMocks.updateDoc.mockResolvedValue(undefined);
+    firestoreMocks.deleteDoc.mockReset();
+    firestoreMocks.deleteDoc.mockResolvedValue(undefined);
     firestoreMocks.onSnapshot.mockReset();
     authMocks.authInstance.currentUser = { uid: 'master-uid-1' };
 
@@ -543,26 +547,7 @@ describe('Master-only map secrets isolation', () => {
       ).toMatchObject({ x: 70, y: 80 });
       expect(secretsTouched).not.toHaveBeenCalled();
 
-      // 2) Mediated map_token_patch and map_ping intents via validateAndApplyRoomIntent
-      const patchRes = await validateAndApplyRoomIntent(
-        roomCode,
-        {
-          id: 'intent-patch-1',
-          kind: 'map_token_patch',
-          playerId: 'player-1',
-          authUid: 'uid-player-1',
-          status: 'pending',
-          createdAt: now + 1,
-          payload: {
-            mapId: activeMapId,
-            tokenId: 'tok-player-1',
-            tokenPatch: { x: 75, y: 85 },
-          },
-        },
-        storedRoom,
-      );
-      expect(patchRes.ok).toBe(true);
-
+      // 2) Mediated map_ping intent via validateAndApplyRoomIntent
       const pingRes = await validateAndApplyRoomIntent(
         roomCode,
         {
@@ -590,6 +575,307 @@ describe('Master-only map secrets isolation', () => {
       expect(storedRoom.mapState?.ping?.senderName).toBe('Ash');
       expect(secretsTouched).not.toHaveBeenCalled();
       expect(storedSecrets).toEqual(initialSecrets);
+    });
+  });
+
+  describe('Master-mediated player map intents with fog and mapSecrets', () => {
+    it('routes fogged player upsert, patch, and remove intents through masterPrivate/mapSecrets without leaking to public mapState', async () => {
+      const roomCode = 'SEC-2003';
+      const now = 6500;
+      const baseDoc = makeRoomDoc(roomCode, now);
+      const activeMapId = baseDoc.mapState!.activeMapId;
+      baseDoc.players['player-1'] = {
+        playerId: 'player-1',
+        authUid: 'uid-player-1',
+        trainerName: 'Ash',
+        trainerRank: 'starter',
+        role: 'player',
+        team: [],
+        joinedAt: now,
+        updatedAt: now,
+        lastPatchId: 'p1-init',
+      };
+      baseDoc.players['player-2'] = {
+        playerId: 'player-2',
+        authUid: 'uid-player-2',
+        trainerName: 'Misty',
+        trainerRank: 'starter',
+        role: 'player',
+        team: [],
+        joinedAt: now,
+        updatedAt: now,
+        lastPatchId: 'p2-init',
+      };
+
+      // Enable active fog on cell 0_0 (covers x: 5, y: 5) and place an existing visible token at (50, 50)
+      const visibleToken: MapToken = {
+        id: 'tok-p1-visible',
+        kind: 'pokemon',
+        name: 'Pikachu',
+        affiliation: 'ally',
+        ownerPlayerId: 'player-1',
+        x: 50,
+        y: 50,
+        size: 1,
+        currentHp: 6,
+        maxHp: 6,
+        movementCells: 4,
+        initiative: 10,
+        statuses: [],
+      };
+      let fullInitial = applySetFogCells(
+        baseDoc.mapState!,
+        activeMapId,
+        ['0_0'],
+        true,
+        now,
+      );
+      fullInitial = applyUpsertMapToken(fullInitial, activeMapId, visibleToken, now);
+      fullInitial = applyUpsertMapToken(
+        fullInitial,
+        activeMapId,
+        {
+          id: 'tok-gm-secret',
+          kind: 'pokemon',
+          name: HIDDEN_TOKEN_MARKER,
+          affiliation: 'enemy',
+          x: 60,
+          y: 60,
+          size: 1,
+          currentHp: 12,
+          maxHp: 12,
+          movementCells: 4,
+          initiative: 14,
+          statuses: [],
+          hiddenFromPlayers: true,
+        },
+        now,
+      );
+
+      const initialSplit = splitMapStateForPersistence(fullInitial, now);
+      const store = new Map<string, Record<string, unknown>>();
+      store.set(
+        `rooms/${roomCode}`,
+        structuredClone({
+          ...baseDoc,
+          mapState: initialSplit.publicMapState,
+        }) as unknown as Record<string, unknown>,
+      );
+      store.set(
+        `rooms/${roomCode}/masterPrivate/mapSecrets`,
+        structuredClone(initialSplit.secrets) as unknown as Record<string, unknown>,
+      );
+
+      const deletedIntentPaths: string[] = [];
+      firestoreMocks.runTransaction.mockImplementation(
+        async (_db: unknown, cb: (tx: unknown) => Promise<unknown>) =>
+          cb({
+            get: async (ref: unknown) => {
+              const p = getDocPath(ref);
+              const val = store.get(p);
+              return {
+                exists: () => val !== undefined,
+                data: () => (val ? structuredClone(val) : undefined),
+              };
+            },
+            update: (ref: unknown, fields: Record<string, unknown>) => {
+              const p = getDocPath(ref);
+              const cur = store.get(p) ?? {};
+              store.set(p, { ...cur, ...structuredClone(fields) });
+            },
+            set: (ref: unknown, data: Record<string, unknown>) => {
+              store.set(getDocPath(ref), structuredClone(data));
+            },
+            delete: (ref: unknown) => {
+              deletedIntentPaths.push(getDocPath(ref));
+            },
+          }),
+      );
+
+      const getMasterMergedRoomDoc = (): RoomDocument => {
+        const pub = structuredClone(
+          store.get(`rooms/${roomCode}`),
+        ) as unknown as RoomDocument;
+        const sec = normalizeRoomMapSecrets(
+          store.get(`rooms/${roomCode}/masterPrivate/mapSecrets`),
+        );
+        return {
+          ...pub,
+          mapState: mergeMapStateWithSecrets(pub.mapState!, sec),
+        };
+      };
+
+      // 1) map_token_upsert placing an owned token directly inside active fog (x: 5, y: 5)
+      const upsertRes = await validateAndApplyRoomIntent(
+        roomCode,
+        {
+          id: 'intent-upsert-fog',
+          kind: 'map_token_upsert',
+          playerId: 'player-1',
+          authUid: 'uid-player-1',
+          status: 'pending',
+          createdAt: now + 1,
+          payload: {
+            mapId: activeMapId,
+            token: {
+              id: 'tok-p1-fog-upserted',
+              kind: 'pokemon',
+              name: 'Bulbasaur',
+              affiliation: 'ally',
+              ownerPlayerId: 'player-1',
+              x: 5,
+              y: 5,
+              size: 1,
+              currentHp: 7,
+              maxHp: 7,
+              movementCells: 4,
+              initiative: 8,
+              statuses: [],
+            },
+          },
+        },
+        getMasterMergedRoomDoc(),
+      );
+      expect(upsertRes.ok).toBe(true);
+
+      let publicRoom = store.get(`rooms/${roomCode}`) as unknown as RoomDocument;
+      let secretsDoc = store.get(
+        `rooms/${roomCode}/masterPrivate/mapSecrets`,
+      ) as unknown as RoomMapSecretsDocument;
+      expect(
+        publicRoom.mapState!.maps
+          .find((m) => m.id === activeMapId)!
+          .tokens.some((t) => t.id === 'tok-p1-fog-upserted'),
+      ).toBe(false);
+      expect(
+        secretsDoc.scenes[activeMapId]?.hiddenTokens?.['tok-p1-fog-upserted'],
+      ).toMatchObject({ id: 'tok-p1-fog-upserted', name: 'Bulbasaur', x: 5, y: 5 });
+      expect(
+        secretsDoc.scenes[activeMapId]?.hiddenTokens?.['tok-gm-secret']?.name,
+      ).toBe(HIDDEN_TOKEN_MARKER);
+
+      // 2) map_token_patch moving an owned visible token into active fog (x: 5, y: 5)
+      const moveIntoFogRes = await validateAndApplyRoomIntent(
+        roomCode,
+        {
+          id: 'intent-patch-into-fog',
+          kind: 'map_token_patch',
+          playerId: 'player-1',
+          authUid: 'uid-player-1',
+          status: 'pending',
+          createdAt: now + 2,
+          payload: {
+            mapId: activeMapId,
+            tokenId: 'tok-p1-visible',
+            tokenPatch: { x: 5, y: 5 },
+          },
+        },
+        getMasterMergedRoomDoc(),
+      );
+      expect(moveIntoFogRes.ok).toBe(true);
+
+      publicRoom = store.get(`rooms/${roomCode}`) as unknown as RoomDocument;
+      secretsDoc = store.get(
+        `rooms/${roomCode}/masterPrivate/mapSecrets`,
+      ) as unknown as RoomMapSecretsDocument;
+      expect(
+        publicRoom.mapState!.maps
+          .find((m) => m.id === activeMapId)!
+          .tokens.some((t) => t.id === 'tok-p1-visible'),
+      ).toBe(false);
+      expect(
+        secretsDoc.scenes[activeMapId]?.hiddenTokens?.['tok-p1-visible'],
+      ).toMatchObject({ id: 'tok-p1-visible', x: 5, y: 5, currentHp: 6 });
+
+      // 3) map_token_patch updating an owned token stored in masterPrivate/mapSecrets
+      const patchFoggedRes = await validateAndApplyRoomIntent(
+        roomCode,
+        {
+          id: 'intent-patch-in-fog',
+          kind: 'map_token_patch',
+          playerId: 'player-1',
+          authUid: 'uid-player-1',
+          status: 'pending',
+          createdAt: now + 3,
+          payload: {
+            mapId: activeMapId,
+            tokenId: 'tok-p1-visible',
+            tokenPatch: { currentHp: 4 },
+          },
+        },
+        getMasterMergedRoomDoc(),
+      );
+      expect(patchFoggedRes.ok).toBe(true);
+
+      publicRoom = store.get(`rooms/${roomCode}`) as unknown as RoomDocument;
+      secretsDoc = store.get(
+        `rooms/${roomCode}/masterPrivate/mapSecrets`,
+      ) as unknown as RoomMapSecretsDocument;
+      expect(
+        publicRoom.mapState!.maps
+          .find((m) => m.id === activeMapId)!
+          .tokens.some((t) => t.id === 'tok-p1-visible'),
+      ).toBe(false);
+      expect(
+        secretsDoc.scenes[activeMapId]?.hiddenTokens?.['tok-p1-visible'],
+      ).toMatchObject({ id: 'tok-p1-visible', x: 5, y: 5, currentHp: 4 });
+
+      // 4) Ownership guard: player-2 cannot remove player-1's fogged token
+      const forgedRemoveRes = await validateAndApplyRoomIntent(
+        roomCode,
+        {
+          id: 'intent-remove-forged',
+          kind: 'map_token_remove',
+          playerId: 'player-2',
+          authUid: 'uid-player-2',
+          status: 'pending',
+          createdAt: now + 4,
+          payload: {
+            mapId: activeMapId,
+            tokenId: 'tok-p1-visible',
+          },
+        },
+        getMasterMergedRoomDoc(),
+      );
+      expect(forgedRemoveRes.ok).toBe(false);
+
+      // 5) map_token_remove deleting an owned token stored in masterPrivate/mapSecrets
+      const removeFoggedRes = await validateAndApplyRoomIntent(
+        roomCode,
+        {
+          id: 'intent-remove-fogged',
+          kind: 'map_token_remove',
+          playerId: 'player-1',
+          authUid: 'uid-player-1',
+          status: 'pending',
+          createdAt: now + 5,
+          payload: {
+            mapId: activeMapId,
+            tokenId: 'tok-p1-visible',
+          },
+        },
+        getMasterMergedRoomDoc(),
+      );
+      expect(removeFoggedRes.ok).toBe(true);
+
+      secretsDoc = store.get(
+        `rooms/${roomCode}/masterPrivate/mapSecrets`,
+      ) as unknown as RoomMapSecretsDocument;
+      expect(
+        secretsDoc.scenes[activeMapId]?.hiddenTokens?.['tok-p1-visible'],
+      ).toBeUndefined();
+      expect(
+        secretsDoc.scenes[activeMapId]?.hiddenTokens?.['tok-p1-fog-upserted'],
+      ).toBeDefined();
+      expect(
+        secretsDoc.scenes[activeMapId]?.hiddenTokens?.['tok-gm-secret'],
+      ).toBeDefined();
+      expect(deletedIntentPaths).toEqual([
+        `rooms/${roomCode}/intents/intent-upsert-fog`,
+        `rooms/${roomCode}/intents/intent-patch-into-fog`,
+        `rooms/${roomCode}/intents/intent-patch-in-fog`,
+        `rooms/${roomCode}/intents/intent-remove-fogged`,
+      ]);
     });
   });
 
