@@ -1272,13 +1272,17 @@ describe('Player subcollection isolation & mediated room intents', () => {
       lastPatchId: 'p1-patch-update',
     };
 
+    let subSnapshot: RoomPlayerEntry | null = null;
     const result = await updateOwnPlayerEntryTransaction(
       'SUBC-1001',
       'player-1',
-      () => ({
-        nextPlayer: updatedPlayer,
-        result: { updated: true },
-      }),
+      (player) => {
+        subSnapshot = player;
+        return {
+          nextPlayer: updatedPlayer,
+          result: { updated: true },
+        };
+      },
     );
 
     expect(result).toEqual({ updated: true });
@@ -1286,7 +1290,7 @@ describe('Player subcollection isolation & mediated room intents', () => {
     expect(txUpdate).toHaveBeenCalledTimes(1);
     expect(txUpdate).toHaveBeenCalledWith(
       { type: 'document', path: 'rooms/SUBC-1001/players/player-1' },
-      buildPlayerSyncSubcollectionFields(updatedPlayer),
+      buildPlayerSyncSubcollectionFields(updatedPlayer, subSnapshot),
     );
   });
 
