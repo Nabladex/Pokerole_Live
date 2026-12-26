@@ -1216,6 +1216,7 @@ export function useArenaReactionsAndSwitch({
 
       let nextTurnTracker = undefined;
       let trackerActionNumber: number | undefined;
+      let pendingSwitchLimitWarning: string | null | undefined;
       if (
         isActuallyChanging &&
         activeTurnTracker.active &&
@@ -1270,10 +1271,10 @@ export function useArenaReactionsAndSwitch({
             (updatedEntry && isOverRoundSwitchLimit(updatedEntry)))
         ) {
           const warnText = `⚠️ Cambio #${switchRes.switchesUsedThisRound} nel Round per ${incomingCandidate.nickname} (oltre i ${FREE_SWITCHES_PER_ROUND} cambi gratuiti per Round — nota non bloccante).`;
-          setSwitchLimitWarning(warnText);
+          pendingSwitchLimitWarning = warnText;
           switchLogEntries.push(buildCombatLogEntry('info', warnText, '-swwarn'));
         } else {
-          setSwitchLimitWarning(null);
+          pendingSwitchLimitWarning = null;
         }
       }
 
@@ -1329,7 +1330,7 @@ export function useArenaReactionsAndSwitch({
         }
       }
 
-      await commitRoomCombatantSwitch({
+      const switchCommitRes = await commitRoomCombatantSwitch({
         side,
         nextRefId: nextId,
         outgoingRefId,
@@ -1359,7 +1360,13 @@ export function useArenaReactionsAndSwitch({
         clearPendingReaction: isActuallyChanging,
         ...(switchLogEntries.length > 0 ? { logEntries: switchLogEntries } : {}),
       });
+      if (!switchCommitRes) {
+        return;
+      }
 
+      if (pendingSwitchLimitWarning !== undefined) {
+        setSwitchLimitWarning(pendingSwitchLimitWarning);
+      }
       setPostMoveAppliedForRoll(false);
       setHitResolved(false);
       setWillSpentForRoll(false);

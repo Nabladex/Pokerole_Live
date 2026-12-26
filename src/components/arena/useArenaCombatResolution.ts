@@ -170,6 +170,7 @@ export function useArenaCombatResolution({
     updatedDefender: PokemonInstance | null;
     extraUpdatedPokemons: PokemonInstance[];
     events: string[];
+    pendingPivotSwitch: Parameters<typeof setPendingPivotSwitch>[0];
   } => {
     const curAttacker = overrides?.currentAttacker ?? attacker;
     const curDefender = overrides?.currentDefender ?? defender;
@@ -180,6 +181,7 @@ export function useArenaCombatResolution({
         updatedDefender: curDefender ?? null,
         extraUpdatedPokemons: [],
         events: [],
+        pendingPivotSwitch: null,
       };
     }
 
@@ -255,6 +257,7 @@ export function useArenaCombatResolution({
     }
 
     // Pivot Switch banner/state (including Staffetta / Baton Pass)
+    let pendingPivotSwitch: Parameters<typeof setPendingPivotSwitch>[0] = null;
     if (postRes.triggersPivotSwitch && attackerRefId) {
       const isBatonPass = Boolean(postRes.isBatonPass);
       const postPivotModifiers: StatModifiers = postRes.resetAllStatModifiers
@@ -289,7 +292,7 @@ export function useArenaCombatResolution({
             postPivotChannels,
           )
         : undefined;
-      setPendingPivotSwitch({
+      pendingPivotSwitch = {
         side: 'attacker',
         fromRefId: attackerRefId,
         fromNickname: nextAttacker.nickname,
@@ -305,16 +308,16 @@ export function useArenaCombatResolution({
               outgoingPokemonId: nextAttacker.instanceId,
             }
           : {}),
-      });
+      };
     }
 
-    setPostMoveAppliedForRoll(true);
     return {
       postRes,
       updatedAttacker: nextAttacker,
       updatedDefender: nextDefender ?? null,
       extraUpdatedPokemons,
       events: [...postRes.eventsIt, ...extraEvents],
+      pendingPivotSwitch,
     };
   };
 
@@ -643,7 +646,7 @@ export function useArenaCombatResolution({
   };
 
 
-  const handleRollAccuracy = (
+  const handleRollAccuracy = async (
     alsoRollDamage: boolean,
     opts?: {
       forceReleaseTwoTurn?: boolean;
@@ -843,12 +846,15 @@ export function useArenaCombatResolution({
             ? `${turn1Res.logTextIt} (${buffNotes.join(', ')})`
             : turn1Res.logTextIt;
 
-        void commitHitResolutionUnified({
+        const commitRes = await commitHitResolutionUnified({
           attackerPokemon: nextAttacker,
           arenaPatch,
           clearPendingReaction: true,
           logEntries: [buildCombatLogEntry('attack', fullLog)],
         });
+        if (!commitRes.ok) {
+          return;
+        }
         setPostMoveAppliedForRoll(false);
         patchLiveBattle({
           selectedMoveId: moveToUse.id,
@@ -1251,7 +1257,7 @@ export function useArenaCombatResolution({
   };
 
 
-  const handleApplyDamage = () => {
+  const handleApplyDamage = async () => {
     if (
       !defender ||
       !defenderRefId ||
@@ -1300,6 +1306,9 @@ export function useArenaCombatResolution({
     let nextAttacker = attacker;
     let livePostRes: PostMoveEffectsResult | null = null;
     let liveExtraUpdatedPokemons: PokemonInstance[] = [];
+    let livePendingPivotSwitch: Parameters<typeof setPendingPivotSwitch>[0] =
+      null;
+    let livePreparedPostMove = false;
     if (attacker && attackerRefId && attackerSpecies && selectedMove) {
       let attackerRecoil = 0;
       const lifeOrbRecoil = effectiveDamageResult.lifeOrbRecoilToAttacker ?? 0;
@@ -1352,6 +1361,8 @@ export function useArenaCombatResolution({
           );
           livePostRes = post.postRes;
           liveExtraUpdatedPokemons = post.extraUpdatedPokemons;
+          livePendingPivotSwitch = post.pendingPivotSwitch;
+          livePreparedPostMove = Boolean(post.postRes);
           if (post.updatedAttacker) nextAttacker = post.updatedAttacker;
           if (post.updatedDefender) nextDefender = post.updatedDefender;
           extraNotes.push(...post.events);
@@ -1395,7 +1406,7 @@ export function useArenaCombatResolution({
             livePostRes?.clearAttackerTrapped ||
             livePostRes?.clearAttackerLeechSeed),
       );
-      void commitHitResolutionUnified({
+      const commitRes = await commitHitResolutionUnified({
         ...(attackerNeedsCommit && nextAttacker
           ? { attackerPokemon: nextAttacker }
           : {}),
@@ -1418,6 +1429,15 @@ export function useArenaCombatResolution({
         attackerSide: 'attacker',
         itemsMap: data.itemsMap,
       });
+      if (!commitRes.ok) {
+        return;
+      }
+      if (livePendingPivotSwitch) {
+        setPendingPivotSwitch(livePendingPivotSwitch);
+      }
+      if (livePreparedPostMove) {
+        setPostMoveAppliedForRoll(true);
+      }
       return;
     }
 
@@ -1723,6 +1743,9 @@ export function useArenaCombatResolution({
     // Automatic post-move effects (for Support moves or when Damage wasn't applied first)
     let livePostRes: PostMoveEffectsResult | null = null;
     let liveExtraUpdatedPokemons: PokemonInstance[] = [];
+    let livePendingPivotSwitch: Parameters<typeof setPendingPivotSwitch>[0] =
+      null;
+    let livePreparedPostMove = false;
     if (!postMoveAppliedForRoll) {
       if (isLive) {
         const post = preparePostMoveEffectsForLiveCommit(
@@ -1735,6 +1758,8 @@ export function useArenaCombatResolution({
         );
         livePostRes = post.postRes;
         liveExtraUpdatedPokemons = post.extraUpdatedPokemons;
+        livePendingPivotSwitch = post.pendingPivotSwitch;
+        livePreparedPostMove = Boolean(post.postRes);
         if (post.updatedAttacker && post.updatedAttacker !== currentAttacker) {
           currentAttacker = post.updatedAttacker;
           attackerChanged = true;
@@ -1789,7 +1814,7 @@ export function useArenaCombatResolution({
           livePostRes?.applyCurseToDefender ||
           livePostRes?.markDefenderHitByCatastrofe,
       );
-      await commitHitResolutionUnified({
+      const commitRes = await commitHitResolutionUnified({
         ...(attackerNeedsCommit ? { attackerPokemon: currentAttacker } : {}),
         ...(defenderNeedsCommit ? { defenderPokemon: currentDefender } : {}),
         ...(liveExtraUpdatedPokemons.length > 0
@@ -1820,6 +1845,15 @@ export function useArenaCombatResolution({
         attackerSide: 'attacker',
         itemsMap: data.itemsMap,
       });
+      if (!commitRes.ok) {
+        return;
+      }
+      if (livePendingPivotSwitch) {
+        setPendingPivotSwitch(livePendingPivotSwitch);
+      }
+      if (livePreparedPostMove) {
+        setPostMoveAppliedForRoll(true);
+      }
       return;
     }
 

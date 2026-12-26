@@ -260,6 +260,10 @@ function buildSwitchFixture(params: {
     syncTurnTrackerUpdate: vi.fn(),
     enqueueDetectedEntryAbilities: vi.fn(),
     setPendingPivotSwitch: vi.fn(),
+    setPostMoveAppliedForRoll: vi.fn(),
+    setHitResolved: vi.fn(),
+    setWillSpentForRoll: vi.fn(),
+    setOverrideOutOfRange: vi.fn(),
   };
 
   const derived = {
@@ -321,10 +325,10 @@ function buildSwitchFixture(params: {
     trickRoomActive: false,
     activeTurnTracker,
     effectiveDefenderActionNumber: 1,
-    setPostMoveAppliedForRoll: vi.fn(),
-    setHitResolved: vi.fn(),
-    setWillSpentForRoll: vi.fn(),
-    setOverrideOutOfRange: vi.fn(),
+    setPostMoveAppliedForRoll: spies.setPostMoveAppliedForRoll,
+    setHitResolved: spies.setHitResolved,
+    setWillSpentForRoll: spies.setWillSpentForRoll,
+    setOverrideOutOfRange: spies.setOverrideOutOfRange,
     setPendingPivotSwitch: spies.setPendingPivotSwitch,
     pendingEmergencyPivot: null,
     setPendingEmergencyPivot: vi.fn(),
@@ -579,5 +583,62 @@ describe('useArenaReactionsAndSwitch atomic live combatant switch', () => {
       'dexterity',
       -1,
     );
+  });
+
+  it('aborts local roll resets, pivot clear, and entry abilities when live switch commit returns null', async () => {
+    const outgoing = makeTestPokemon('starter-bulbasaur', 'Bulba Alice', {
+      speciesId: 'bulbasaur',
+      flinched: true,
+    });
+    const incoming = makeTestPokemon('bench-charmander', 'Charmander', {
+      speciesId: 'charmander',
+      currentHp: 10,
+    });
+    const defender = makeTestPokemon('wild-rattata', 'Rattata', {
+      speciesId: 'rattata',
+      currentHp: 10,
+    });
+
+    hookState.beginRender();
+    const { derived, spies, incomingRefId } = buildSwitchFixture({
+      isLive: true,
+      outgoing,
+      incoming,
+      defender,
+    });
+    const commitRoomCombatantSwitch = vi.fn(async () => null);
+    derived.commitRoomCombatantSwitch = commitRoomCombatantSwitch;
+
+    const setSwitchLimitWarning = vi.fn();
+    const { handleSwitchCombatant } = invokeArenaReactionsAndSwitch({
+      derived,
+      setSwitchLimitWarning,
+      buildTurnCombatantInput: () => ({
+        refId: incomingRefId,
+        ownerId: 'plr_alice',
+        displayName: 'Charmander',
+        side: 'players',
+        baseInitiative: 4,
+      }),
+      syncTurnTrackerUpdate: spies.syncTurnTrackerUpdate,
+      incrementCombatantActions: vi.fn(),
+      enqueueDetectedEntryAbilities: spies.enqueueDetectedEntryAbilities,
+    });
+
+    await handleSwitchCombatant('attacker', incomingRefId, {
+      isPivot: true,
+      passesStatBoosts: true,
+      savedActionNumber: 2,
+      savedModifiers: { strength: 2 },
+    });
+
+    expect(commitRoomCombatantSwitch).toHaveBeenCalledTimes(1);
+    expect(spies.setPendingPivotSwitch).not.toHaveBeenCalled();
+    expect(spies.setPostMoveAppliedForRoll).not.toHaveBeenCalled();
+    expect(spies.setHitResolved).not.toHaveBeenCalled();
+    expect(spies.setWillSpentForRoll).not.toHaveBeenCalled();
+    expect(spies.setOverrideOutOfRange).not.toHaveBeenCalled();
+    expect(setSwitchLimitWarning).not.toHaveBeenCalled();
+    expect(spies.enqueueDetectedEntryAbilities).not.toHaveBeenCalled();
   });
 });

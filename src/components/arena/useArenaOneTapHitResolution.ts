@@ -718,10 +718,17 @@ export function useArenaOneTapHitResolution({
             !zMoveConsumed
           ) {
             zMoveConsumed = true;
-            nextBf.attackerTransform = {
+            const nextTransform = {
               ...(nextBf.attackerTransform ?? createEmptyTransformation()),
               zMoveUsed: true,
             };
+            nextBf.attackerTransform = nextTransform;
+            if (attackerRefId) {
+              nextBf.transformsByRefId = {
+                ...(nextBf.transformsByRefId ?? {}),
+                [attackerRefId]: nextTransform,
+              };
+            }
             bfChanged = true;
           }
 

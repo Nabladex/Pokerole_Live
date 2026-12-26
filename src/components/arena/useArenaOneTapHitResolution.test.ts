@@ -676,4 +676,44 @@ describe('useArenaOneTapHitResolution — offline mode fallback', () => {
       }),
     );
   });
+
+  it('multi-target Z-Move consumption syncs both attackerTransform.zMoveUsed and transformsByRefId[attackerRefId].zMoveUsed', async () => {
+    const { derived, spies } = buildDerivedMock({
+      isLive: true,
+      selectedMove: makeMove({
+        id: 'discharge',
+        name: 'Discharge',
+        nameIt: 'Scarica',
+        type: 'Electric',
+        category: 'Special',
+        power: 3,
+        target: 'allFoes',
+      }),
+      useZMoveNext: true,
+      battleSides: {
+        format: '2v2',
+        allySideIds: ['atk-1'],
+        foeSideIds: ['def-1', 'def-2'],
+        allActiveIds: ['atk-1', 'def-1', 'def-2'],
+      } as ArenaDerivedState['battleSides'],
+      resolvedMoveTargets: {
+        targetRefIds: ['def-1', 'def-2'],
+        redirection: null,
+      } as unknown as ArenaDerivedState['resolvedMoveTargets'],
+    });
+    spies.commitRoomMultiTargetCombatHit.mockResolvedValueOnce({
+      nextArena: derived.activeArena,
+      updatedTargets: [],
+    });
+
+    const hook = renderHook(derived);
+    await hook.handleResolveHitOneTap();
+
+    expect(spies.commitRoomMultiTargetCombatHit).toHaveBeenCalledTimes(1);
+    const payload = spies.commitRoomMultiTargetCombatHit.mock.calls[0][0];
+    expect(payload.battlefieldPatch?.attackerTransform?.zMoveUsed).toBe(true);
+    expect(
+      payload.battlefieldPatch?.transformsByRefId?.['atk-1']?.zMoveUsed,
+    ).toBe(true);
+  });
 });
