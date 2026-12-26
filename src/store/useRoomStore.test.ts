@@ -3288,7 +3288,6 @@ describe('useRoomStore tradeRoomPokemon Master gate and applyRoomBagItem target 
     nameIt: 'Pozione',
     category: 'healing',
     price: 200,
-    descriptionIt: 'Cura 2 PS',
     effectIt: 'Cura 2 PS',
     healHp: 2,
   };

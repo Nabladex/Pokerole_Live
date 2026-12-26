@@ -5,6 +5,167 @@ import movesJson from '../../public/data/moves.json';
 import pokedexJson from '../../public/data/pokedex.json';
 import typeChartJson from '../../public/data/typeChart.json';
 import type { AbilityData, ItemData, MoveData, PokemonSpecies } from '../types';
+
+interface HookStateCell {
+  kind: 'state';
+  value: unknown;
+}
+
+interface HookCallbackCell {
+  kind: 'callback';
+  fn: unknown;
+  deps: readonly unknown[] | undefined;
+}
+
+interface HookEffectCell {
+  kind: 'effect';
+  create: () => void | (() => void);
+  deps: readonly unknown[] | undefined;
+  cleanup?: () => void;
+  pending: boolean;
+}
+
+interface HookSyncStoreCell {
+  kind: 'syncStore';
+  subscribe: (onStoreChange: () => void) => () => void;
+  getSnapshot: () => unknown;
+  renderedSnapshot: unknown;
+  unsubscribe?: () => void;
+  subscribed: boolean;
+}
+
+type HookCell =
+  | HookStateCell
+  | HookCallbackCell
+  | HookEffectCell
+  | HookSyncStoreCell;
+
+interface HookRunnerInstance {
+  cells: HookCell[];
+  cursor: number;
+  unmounted: boolean;
+  scheduleRerender: () => void;
+}
+
+const hookRuntime = vi.hoisted(() => ({
+  current: null as HookRunnerInstance | null,
+}));
+
+function depsEqual(
+  prev: readonly unknown[] | undefined,
+  next: readonly unknown[] | undefined,
+): boolean {
+  if (!prev || !next || prev.length !== next.length) return false;
+  for (let i = 0; i < prev.length; i += 1) {
+    if (!Object.is(prev[i], next[i])) return false;
+  }
+  return true;
+}
+
+vi.mock('react', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('react')>();
+  return {
+    ...actual,
+    useState<T>(initialState: T | (() => T)) {
+      const runner = hookRuntime.current;
+      if (!runner) return actual.useState(initialState);
+      const index = runner.cursor;
+      runner.cursor += 1;
+      let cell = runner.cells[index] as HookStateCell | undefined;
+      if (!cell) {
+        const value =
+          typeof initialState === 'function'
+            ? (initialState as () => T)()
+            : initialState;
+        cell = { kind: 'state', value };
+        runner.cells[index] = cell;
+      }
+      const setState = (next: T | ((prev: T) => T)) => {
+        if (runner.unmounted) return;
+        const resolved =
+          typeof next === 'function'
+            ? (next as (prev: T) => T)(cell.value as T)
+            : next;
+        if (!Object.is(cell.value, resolved)) {
+          cell.value = resolved;
+          runner.scheduleRerender();
+        }
+      };
+      return [cell.value as T, setState] as const;
+    },
+    useCallback<T extends (...args: never[]) => unknown>(
+      fn: T,
+      deps: readonly unknown[],
+    ): T {
+      const runner = hookRuntime.current;
+      if (!runner) return actual.useCallback(fn, deps);
+      const index = runner.cursor;
+      runner.cursor += 1;
+      const existing = runner.cells[index] as HookCallbackCell | undefined;
+      if (!existing || !depsEqual(existing.deps, deps)) {
+        runner.cells[index] = { kind: 'callback', fn, deps };
+        return fn;
+      }
+      return existing.fn as T;
+    },
+    useEffect(create: () => void | (() => void), deps?: readonly unknown[]) {
+      const runner = hookRuntime.current;
+      if (!runner) return actual.useEffect(create, deps);
+      const index = runner.cursor;
+      runner.cursor += 1;
+      const existing = runner.cells[index] as HookEffectCell | undefined;
+      if (!existing) {
+        runner.cells[index] = {
+          kind: 'effect',
+          create,
+          deps,
+          pending: true,
+        };
+      } else if (deps === undefined || !depsEqual(existing.deps, deps)) {
+        existing.create = create;
+        existing.deps = deps;
+        existing.pending = true;
+      }
+    },
+    useSyncExternalStore<T>(
+      subscribe: (onStoreChange: () => void) => () => void,
+      getSnapshot: () => T,
+      getServerSnapshot?: () => T,
+    ): T {
+      const runner = hookRuntime.current;
+      if (!runner) {
+        return actual.useSyncExternalStore(
+          subscribe,
+          getSnapshot,
+          getServerSnapshot,
+        );
+      }
+      const index = runner.cursor;
+      runner.cursor += 1;
+      const snapshot = getSnapshot();
+      const existing = runner.cells[index] as HookSyncStoreCell | undefined;
+      if (!existing) {
+        runner.cells[index] = {
+          kind: 'syncStore',
+          subscribe,
+          getSnapshot,
+          renderedSnapshot: snapshot,
+          subscribed: false,
+        };
+      } else {
+        if (existing.subscribe !== subscribe && existing.subscribed) {
+          existing.unsubscribe?.();
+          existing.subscribed = false;
+        }
+        existing.subscribe = subscribe;
+        existing.getSnapshot = getSnapshot;
+        existing.renderedSnapshot = snapshot;
+      }
+      return snapshot;
+    },
+  };
+});
+
 import {
   areAbilityDetailsLoaded,
   areMoveDetailsLoaded,
@@ -14,6 +175,7 @@ import {
   ensurePokedexDetails,
   loadGameData,
   resetGameDataCache,
+  useGameData,
   type AbilityDetailsMap,
   type MoveDetailsMap,
   type PokedexDetailsMap,
@@ -22,7 +184,138 @@ import {
 const canonicalPokedex = pokedexJson as PokemonSpecies[];
 const canonicalMoves = movesJson as MoveData[];
 const canonicalAbilities = abilitiesJson as AbilityData[];
-const canonicalItems = itemsJson as ItemData[];
+const canonicalItems = itemsJson as Array<ItemData & { descriptionIt?: string }>;
+
+interface Deferred<T> {
+  promise: Promise<T>;
+  resolve: (value: T) => void;
+  reject: (reason?: unknown) => void;
+}
+
+function createDeferred<T>(): Deferred<T> {
+  let resolve!: (value: T) => void;
+  let reject!: (reason?: unknown) => void;
+  const promise = new Promise<T>((res, rej) => {
+    resolve = res;
+    reject = rej;
+  });
+  return { promise, resolve, reject };
+}
+
+async function flushMicrotasks(turns = 6): Promise<void> {
+  for (let i = 0; i < turns; i += 1) {
+    await Promise.resolve();
+  }
+}
+
+function createUseGameDataHarness(initialEnabled = true) {
+  let enabled = initialEnabled;
+  let latestResult: ReturnType<typeof useGameData> | null = null;
+  let rendering = false;
+  let rerenderQueued = false;
+
+  const runner: HookRunnerInstance = {
+    cells: [],
+    cursor: 0,
+    unmounted: false,
+    scheduleRerender: () => {
+      if (runner.unmounted) return;
+      if (rendering) {
+        rerenderQueued = true;
+        return;
+      }
+      renderAndCommit();
+    },
+  };
+
+  function HarnessComponent(): ReturnType<typeof useGameData> {
+    return useGameData(enabled);
+  }
+
+  const renderOnly = (): ReturnType<typeof useGameData> => {
+    rendering = true;
+    runner.cursor = 0;
+    hookRuntime.current = runner;
+    try {
+      latestResult = HarnessComponent();
+    } finally {
+      hookRuntime.current = null;
+      rendering = false;
+    }
+    return latestResult;
+  };
+
+  const commitEffects = (): void => {
+    let needsSyncRerender = false;
+    for (const cell of runner.cells) {
+      if (cell.kind === 'syncStore') {
+        if (!cell.subscribed) {
+          cell.subscribed = true;
+          cell.unsubscribe = cell.subscribe(() => {
+            if (runner.unmounted) return;
+            const nextSnapshot = cell.getSnapshot();
+            if (!Object.is(nextSnapshot, cell.renderedSnapshot)) {
+              runner.scheduleRerender();
+            }
+          });
+        }
+        if (!Object.is(cell.getSnapshot(), cell.renderedSnapshot)) {
+          needsSyncRerender = true;
+        }
+      }
+    }
+    if (needsSyncRerender && !runner.unmounted) {
+      renderAndCommit();
+      return;
+    }
+    for (const cell of runner.cells) {
+      if (cell.kind === 'effect' && cell.pending) {
+        cell.pending = false;
+        cell.cleanup?.();
+        const cleanup = cell.create();
+        cell.cleanup = typeof cleanup === 'function' ? cleanup : undefined;
+      }
+    }
+    if (rerenderQueued && !runner.unmounted) {
+      rerenderQueued = false;
+      renderAndCommit();
+    }
+  };
+
+  const renderAndCommit = (): ReturnType<typeof useGameData> => {
+    renderOnly();
+    commitEffects();
+    return latestResult as ReturnType<typeof useGameData>;
+  };
+
+  return {
+    get current(): ReturnType<typeof useGameData> {
+      if (!latestResult) {
+        throw new Error('Harness has not rendered yet');
+      }
+      return latestResult;
+    },
+    mount: () => renderAndCommit(),
+    renderOnly,
+    commitEffects,
+    rerender: (nextEnabled: boolean) => {
+      enabled = nextEnabled;
+      return renderAndCommit();
+    },
+    unmount: () => {
+      runner.unmounted = true;
+      for (const cell of runner.cells) {
+        if (cell.kind === 'syncStore') {
+          cell.unsubscribe?.();
+          cell.subscribed = false;
+        } else if (cell.kind === 'effect') {
+          cell.cleanup?.();
+          cell.cleanup = undefined;
+        }
+      }
+    },
+  };
+}
 
 function buildSplitFixtures() {
   const pokedexCore = canonicalPokedex.map(
@@ -160,7 +453,7 @@ describe('useGameData split loading and lazy detail loaders', () => {
       expect(ab.descriptionIt).toBe('');
     }
     for (const item of coreData.items) {
-      expect(item.descriptionIt).toBe('');
+      expect('descriptionIt' in item).toBe(false);
     }
 
     // Deduplicate concurrent ensurePokedexDetails calls
@@ -438,5 +731,353 @@ describe('useGameData split loading and lazy detail loaders', () => {
     for (const item of itemsCore) {
       expect('descriptionIt' in item).toBe(false);
     }
+  });
+
+  it('discards stale loadGameData() results after resetGameDataCache() and does not clobber a newer reload', async () => {
+    const {
+      pokedexCore,
+      movesCore,
+      abilitiesCore,
+      itemsCore,
+    } = buildSplitFixtures();
+
+    const firstPokedexDeferred = createDeferred<Response>();
+    const secondPokedexDeferred = createDeferred<Response>();
+    let pokedexCoreFetches = 0;
+
+    globalThis.fetch = vi.fn(async (input: RequestInfo | URL) => {
+      const url = typeof input === 'string' ? input : input.toString();
+      if (url.endsWith('data/pokedex-core.json')) {
+        pokedexCoreFetches += 1;
+        if (pokedexCoreFetches === 1) return firstPokedexDeferred.promise;
+        if (pokedexCoreFetches === 2) return secondPokedexDeferred.promise;
+        return jsonResponse(pokedexCore);
+      }
+      if (url.endsWith('data/moves-core.json')) return jsonResponse(movesCore);
+      if (url.endsWith('data/typeChart.json')) return jsonResponse(typeChartJson);
+      if (url.endsWith('data/abilities-core.json')) return jsonResponse(abilitiesCore);
+      if (url.endsWith('data/items-core.json')) return jsonResponse(itemsCore);
+      return new Response('Not found', { status: 404 });
+    }) as typeof fetch;
+
+    // Case 1: resetGameDataCache() while loadGameData() is in flight without a newer reload
+    const staleOnlyPromise = loadGameData();
+    resetGameDataCache();
+
+    firstPokedexDeferred.resolve(
+      jsonResponse([{ ...pokedexCore[0], name: 'StaleSpecies' }]),
+    );
+    await staleOnlyPromise;
+    await flushMicrotasks();
+
+    const observer = createUseGameDataHarness(false);
+    expect(observer.mount().data).toBeNull();
+    expect(arePokedexDetailsLoaded()).toBe(false);
+    expect(areMoveDetailsLoaded()).toBe(false);
+    expect(areAbilityDetailsLoaded()).toBe(false);
+
+    // Case 2: resetGameDataCache() followed immediately by a new loadGameData()
+    const stalePromise2 = loadGameData();
+    expect(pokedexCoreFetches).toBe(2);
+
+    const thirdPokedexDeferred = createDeferred<Response>();
+    globalThis.fetch = vi.fn(async (input: RequestInfo | URL) => {
+      const url = typeof input === 'string' ? input : input.toString();
+      if (url.endsWith('data/pokedex-core.json')) {
+        pokedexCoreFetches += 1;
+        return thirdPokedexDeferred.promise;
+      }
+      if (url.endsWith('data/moves-core.json')) return jsonResponse(movesCore);
+      if (url.endsWith('data/typeChart.json')) return jsonResponse(typeChartJson);
+      if (url.endsWith('data/abilities-core.json')) return jsonResponse(abilitiesCore);
+      if (url.endsWith('data/items-core.json')) return jsonResponse(itemsCore);
+      return new Response('Not found', { status: 404 });
+    }) as typeof fetch;
+
+    resetGameDataCache();
+    const freshPromise = loadGameData();
+    expect(pokedexCoreFetches).toBe(3);
+
+    // Earlier stale promise finishes while freshPromise is still in flight
+    secondPokedexDeferred.resolve(
+      jsonResponse([{ ...pokedexCore[0], name: 'StaleSecond' }]),
+    );
+    await stalePromise2;
+    await flushMicrotasks();
+
+    // Cache must still be empty and freshPromise must remain the active inflight slot
+    expect(observer.current.data).toBeNull();
+    const deduplicatedFreshPromise = loadGameData();
+    expect(pokedexCoreFetches).toBe(3);
+
+    thirdPokedexDeferred.resolve(
+      jsonResponse([{ ...pokedexCore[0], name: 'FreshSpecies' }]),
+    );
+    const [freshA, freshB] = await Promise.all([
+      freshPromise,
+      deduplicatedFreshPromise,
+    ]);
+    expect(freshA).toBe(freshB);
+    expect(freshA.pokedex[0].name).toBe('FreshSpecies');
+    expect(observer.current.data?.pokedex[0].name).toBe('FreshSpecies');
+    observer.unmount();
+  });
+
+  it('discards stale detail fetches on resetGameDataCache() and preserves newer detail promises', async () => {
+    const {
+      pokedexCore,
+      pokedexDetails,
+      movesCore,
+      movesDetails,
+      abilitiesCore,
+      abilitiesDetails,
+      itemsCore,
+    } = buildSplitFixtures();
+
+    const stalePokedexDetails = createDeferred<Response>();
+    const staleMoveDetails = createDeferred<Response>();
+    const staleAbilityDetails = createDeferred<Response>();
+    const freshPokedexDetails = createDeferred<Response>();
+    const freshMoveDetails = createDeferred<Response>();
+    const freshAbilityDetails = createDeferred<Response>();
+
+    let pokedexDetailFetches = 0;
+    let moveDetailFetches = 0;
+    let abilityDetailFetches = 0;
+
+    globalThis.fetch = vi.fn(async (input: RequestInfo | URL) => {
+      const url = typeof input === 'string' ? input : input.toString();
+      if (url.endsWith('data/pokedex-core.json')) return jsonResponse(pokedexCore);
+      if (url.endsWith('data/moves-core.json')) return jsonResponse(movesCore);
+      if (url.endsWith('data/typeChart.json')) return jsonResponse(typeChartJson);
+      if (url.endsWith('data/abilities-core.json')) return jsonResponse(abilitiesCore);
+      if (url.endsWith('data/items-core.json')) return jsonResponse(itemsCore);
+      if (url.endsWith('data/pokedex-details.json')) {
+        pokedexDetailFetches += 1;
+        return pokedexDetailFetches === 1
+          ? stalePokedexDetails.promise
+          : freshPokedexDetails.promise;
+      }
+      if (url.endsWith('data/moves-details.json')) {
+        moveDetailFetches += 1;
+        return moveDetailFetches === 1
+          ? staleMoveDetails.promise
+          : freshMoveDetails.promise;
+      }
+      if (url.endsWith('data/abilities-details.json')) {
+        abilityDetailFetches += 1;
+        return abilityDetailFetches === 1
+          ? staleAbilityDetails.promise
+          : freshAbilityDetails.promise;
+      }
+      return new Response('Not found', { status: 404 });
+    }) as typeof fetch;
+
+    await loadGameData();
+    const stalePokedexPromise = ensurePokedexDetails();
+    const staleMovePromise = ensureMoveDetails();
+    const staleAbilityPromise = ensureAbilityDetails();
+    await flushMicrotasks();
+
+    // Reset while all three detail fetches are in flight
+    resetGameDataCache();
+
+    // Start fresh core + detail fetches right after reset
+    await loadGameData();
+    const freshPokedexPromise = ensurePokedexDetails();
+    const freshMovePromise = ensureMoveDetails();
+    const freshAbilityPromise = ensureAbilityDetails();
+    await flushMicrotasks();
+
+    expect(pokedexDetailFetches).toBe(2);
+    expect(moveDetailFetches).toBe(2);
+    expect(abilityDetailFetches).toBe(2);
+
+    // Resolve stale detail fetches while fresh ones are still pending
+    stalePokedexDetails.resolve(jsonResponse(pokedexDetails));
+    staleMoveDetails.resolve(jsonResponse(movesDetails));
+    staleAbilityDetails.resolve(jsonResponse(abilitiesDetails));
+    await Promise.all([stalePokedexPromise, staleMovePromise, staleAbilityPromise]);
+    await flushMicrotasks();
+
+    // Stale completions must not flip detail flags or clear the newer inflight promises
+    expect(arePokedexDetailsLoaded()).toBe(false);
+    expect(areMoveDetailsLoaded()).toBe(false);
+    expect(areAbilityDetailsLoaded()).toBe(false);
+
+    const dedupPokedex = ensurePokedexDetails();
+    const dedupMove = ensureMoveDetails();
+    const dedupAbility = ensureAbilityDetails();
+    expect(pokedexDetailFetches).toBe(2);
+    expect(moveDetailFetches).toBe(2);
+    expect(abilityDetailFetches).toBe(2);
+
+    // Now resolve fresh detail fetches
+    freshPokedexDetails.resolve(jsonResponse(pokedexDetails));
+    freshMoveDetails.resolve(jsonResponse(movesDetails));
+    freshAbilityDetails.resolve(jsonResponse(abilitiesDetails));
+    await Promise.all([
+      freshPokedexPromise,
+      freshMovePromise,
+      freshAbilityPromise,
+      dedupPokedex,
+      dedupMove,
+      dedupAbility,
+    ]);
+
+    expect(arePokedexDetailsLoaded()).toBe(true);
+    expect(areMoveDetailsLoaded()).toBe(true);
+    expect(areAbilityDetailsLoaded()).toBe(true);
+
+    // Also verify reset without a subsequent reload leaves cache null and flags false
+    const trailingPokedexDeferred = createDeferred<Response>();
+    globalThis.fetch = vi.fn(async (input: RequestInfo | URL) => {
+      const url = typeof input === 'string' ? input : input.toString();
+      if (url.endsWith('data/pokedex-core.json')) return jsonResponse(pokedexCore);
+      if (url.endsWith('data/moves-core.json')) return jsonResponse(movesCore);
+      if (url.endsWith('data/typeChart.json')) return jsonResponse(typeChartJson);
+      if (url.endsWith('data/abilities-core.json')) return jsonResponse(abilitiesCore);
+      if (url.endsWith('data/items-core.json')) return jsonResponse(itemsCore);
+      if (url.endsWith('data/pokedex-details.json')) {
+        return trailingPokedexDeferred.promise;
+      }
+      return new Response('Not found', { status: 404 });
+    }) as typeof fetch;
+
+    resetGameDataCache();
+    await loadGameData();
+    const abandonedDetailsPromise = ensurePokedexDetails();
+    await flushMicrotasks();
+    resetGameDataCache();
+
+    trailingPokedexDeferred.resolve(jsonResponse(pokedexDetails));
+    await abandonedDetailsPromise;
+    await flushMicrotasks();
+
+    const observer = createUseGameDataHarness(false);
+    expect(observer.mount().data).toBeNull();
+    expect(arePokedexDetailsLoaded()).toBe(false);
+    expect(areMoveDetailsLoaded()).toBe(false);
+    expect(areAbilityDetailsLoaded()).toBe(false);
+    observer.unmount();
+  });
+
+  it('useGameData respects enabled=false, loads initial data, recovers from error via reload(), and syncs pre-effect hydration', async () => {
+    const {
+      pokedexCore,
+      pokedexDetails,
+      movesCore,
+      movesDetails,
+      abilitiesCore,
+      abilitiesDetails,
+      itemsCore,
+    } = buildSplitFixtures();
+
+    let failCoreLoad = false;
+    const fetchMock = vi.fn(async (input: RequestInfo | URL) => {
+      const url = typeof input === 'string' ? input : input.toString();
+      if (url.endsWith('data/pokedex-core.json')) {
+        if (failCoreLoad) {
+          return new Response('Service Unavailable', { status: 503 });
+        }
+        return jsonResponse(pokedexCore);
+      }
+      if (url.endsWith('data/pokedex-details.json')) {
+        return jsonResponse(pokedexDetails);
+      }
+      if (url.endsWith('data/moves-core.json')) return jsonResponse(movesCore);
+      if (url.endsWith('data/moves-details.json')) return jsonResponse(movesDetails);
+      if (url.endsWith('data/typeChart.json')) return jsonResponse(typeChartJson);
+      if (url.endsWith('data/abilities-core.json')) return jsonResponse(abilitiesCore);
+      if (url.endsWith('data/abilities-details.json')) {
+        return jsonResponse(abilitiesDetails);
+      }
+      if (url.endsWith('data/items-core.json')) return jsonResponse(itemsCore);
+      return new Response('Not found', { status: 404 });
+    });
+    globalThis.fetch = fetchMock as typeof fetch;
+
+    // 1. enabled=false: does not fetch and is not loading
+    const disabledHarness = createUseGameDataHarness(false);
+    const disabledState = disabledHarness.mount();
+    expect(disabledState.data).toBeNull();
+    expect(disabledState.loading).toBe(false);
+    expect(disabledState.error).toBeNull();
+    expect(fetchMock).not.toHaveBeenCalled();
+    disabledHarness.unmount();
+
+    // 2. Initial load with enabled=true
+    const loadHarness = createUseGameDataHarness(true);
+    const initialState = loadHarness.mount();
+    expect(initialState.data).toBeNull();
+    expect(initialState.loading).toBe(true);
+    expect(initialState.error).toBeNull();
+
+    await vi.waitFor(() => {
+      expect(loadHarness.current.loading).toBe(false);
+    });
+    expect(loadHarness.current.error).toBeNull();
+    expect(loadHarness.current.data?.pokedex.length).toBe(canonicalPokedex.length);
+    expect('descriptionIt' in (loadHarness.current.data?.items[0] ?? {})).toBe(false);
+    loadHarness.unmount();
+
+    // 3. Failure and reload()
+    resetGameDataCache();
+    failCoreLoad = true;
+    const retryHarness = createUseGameDataHarness(true);
+    retryHarness.mount();
+
+    await vi.waitFor(() => {
+      expect(retryHarness.current.error).toContain('HTTP 503');
+    });
+    expect(retryHarness.current.data).toBeNull();
+    expect(retryHarness.current.loading).toBe(false);
+
+    failCoreLoad = false;
+    retryHarness.current.reload();
+    expect(retryHarness.current.data).toBeNull();
+    expect(retryHarness.current.error).toBeNull();
+    expect(retryHarness.current.loading).toBe(true);
+
+    await vi.waitFor(() => {
+      expect(retryHarness.current.loading).toBe(false);
+    });
+    expect(retryHarness.current.error).toBeNull();
+    expect(retryHarness.current.data?.pokedex.length).toBe(canonicalPokedex.length);
+    retryHarness.unmount();
+
+    // 4. Pre-effect hydration sync via useSyncExternalStore
+    resetGameDataCache();
+    await loadGameData();
+
+    const hydrationHarness = createUseGameDataHarness(true);
+    const preCommitState = hydrationHarness.renderOnly();
+    expect(preCommitState.data?.speciesMap[canonicalPokedex[0].id].descriptionIt).toBe('');
+
+    // Hydrate details BEFORE effects/subscription commit
+    await ensurePokedexDetails();
+
+    // Commit subscribes and reconciles the changed external snapshot synchronously
+    hydrationHarness.commitEffects();
+    expect(
+      hydrationHarness.current.data?.speciesMap[canonicalPokedex[0].id].descriptionIt,
+    ).toBe(canonicalPokedex[0].descriptionIt);
+    expect(
+      hydrationHarness.current.data?.speciesMap[canonicalPokedex[0].id].learnset,
+    ).toEqual(canonicalPokedex[0].learnset);
+
+    // Post-mount hydration continues to update the hook via subscription
+    const sampleMoveWithFlavor = canonicalMoves.find((m) => Boolean(m.flavorIt))!;
+    await ensureMoveDetails();
+    expect(
+      hydrationHarness.current.data?.movesMap[sampleMoveWithFlavor.id].flavorIt,
+    ).toBe(sampleMoveWithFlavor.flavorIt);
+
+    await ensureAbilityDetails();
+    expect(
+      hydrationHarness.current.data?.abilitiesMap[canonicalAbilities[0].id].descriptionIt,
+    ).toBe(canonicalAbilities[0].descriptionIt);
+
+    hydrationHarness.unmount();
   });
 });

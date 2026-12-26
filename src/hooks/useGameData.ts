@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useState, useSyncExternalStore } from 'react';
 import type {
   AbilityData,
   ItemData,
@@ -35,8 +35,8 @@ type MoveCore = Omit<MoveData, 'flavorIt'> & { flavorIt?: string };
 type AbilityCore = Omit<AbilityData, 'descriptionIt'> & {
   descriptionIt?: string;
 };
-type ItemCore = Omit<ItemData, 'descriptionIt'> & { descriptionIt?: string };
 
+let cacheEpoch = 0;
 let cachedData: GameData | null = null;
 let inflightPromise: Promise<GameData> | null = null;
 let detailsLoaded = false;
@@ -45,12 +45,23 @@ let moveDetailsLoaded = false;
 let moveDetailsInflightPromise: Promise<GameData> | null = null;
 let abilityDetailsLoaded = false;
 let abilityDetailsInflightPromise: Promise<GameData> | null = null;
-const dataListeners = new Set<(next: GameData | null) => void>();
+const dataListeners = new Set<() => void>();
 
-function notifyDataListeners(next: GameData | null): void {
+function notifyDataListeners(): void {
   for (const listener of dataListeners) {
-    listener(next);
+    listener();
   }
+}
+
+function subscribeGameData(listener: () => void): () => void {
+  dataListeners.add(listener);
+  return () => {
+    dataListeners.delete(listener);
+  };
+}
+
+function getGameDataSnapshot(): GameData | null {
+  return cachedData;
 }
 
 export function arePokedexDetailsLoaded(): boolean {
@@ -66,6 +77,7 @@ export function areAbilityDetailsLoaded(): boolean {
 }
 
 export function resetGameDataCache(): void {
+  cacheEpoch += 1;
   cachedData = null;
   inflightPromise = null;
   detailsLoaded = false;
@@ -74,7 +86,7 @@ export function resetGameDataCache(): void {
   moveDetailsInflightPromise = null;
   abilityDetailsLoaded = false;
   abilityDetailsInflightPromise = null;
-  notifyDataListeners(null);
+  notifyDataListeners();
 }
 
 async function fetchJson<T>(relativePath: string): Promise<T> {
@@ -91,12 +103,13 @@ export async function loadGameData(): Promise<GameData> {
   if (cachedData) return cachedData;
   if (inflightPromise) return inflightPromise;
 
-  inflightPromise = Promise.all([
+  const requestEpoch = cacheEpoch;
+  const requestPromise = Promise.all([
     fetchJson<PokemonSpeciesCore[]>('data/pokedex-core.json'),
     fetchJson<MoveCore[]>('data/moves-core.json'),
     fetchJson<TypeChart>('data/typeChart.json'),
     fetchJson<AbilityCore[]>('data/abilities-core.json'),
-    fetchJson<ItemCore[]>('data/items-core.json'),
+    fetchJson<ItemData[]>('data/items-core.json'),
   ])
     .then(([pokedexCore, movesCore, typeChart, abilitiesCore, itemsCore]) => {
       const pokedex: PokemonSpecies[] = pokedexCore.map((s) => ({
@@ -113,7 +126,6 @@ export async function loadGameData(): Promise<GameData> {
       }));
       const items: ItemData[] = itemsCore.map((it) => ({
         ...it,
-        descriptionIt: it.descriptionIt ?? '',
       }));
       const speciesMap = Object.fromEntries(
         pokedex.map((s) => [s.id, s]),
@@ -128,7 +140,7 @@ export async function loadGameData(): Promise<GameData> {
         items.map((it) => [it.id, it]),
       ) as Record<string, ItemData>;
 
-      cachedData = {
+      const nextData: GameData = {
         pokedex,
         speciesMap,
         moves,
@@ -139,27 +151,39 @@ export async function loadGameData(): Promise<GameData> {
         items,
         itemsMap,
       };
-      notifyDataListeners(cachedData);
+      if (cacheEpoch !== requestEpoch) {
+        return nextData;
+      }
+
+      cachedData = nextData;
+      notifyDataListeners();
       return cachedData;
     })
     .finally(() => {
-      inflightPromise = null;
+      if (inflightPromise === requestPromise) {
+        inflightPromise = null;
+      }
     });
 
-  return inflightPromise;
+  inflightPromise = requestPromise;
+  return requestPromise;
 }
 
 export async function ensurePokedexDetails(): Promise<GameData> {
   if (cachedData && detailsLoaded) return cachedData;
   if (detailsInflightPromise) return detailsInflightPromise;
 
-  detailsInflightPromise = (async () => {
+  const requestEpoch = cacheEpoch;
+  const requestPromise = (async () => {
     const baseData = cachedData ?? (await loadGameData());
+    if (cacheEpoch !== requestEpoch) return baseData;
     if (detailsLoaded && cachedData) return cachedData;
 
     const detailsMap = await fetchJson<PokedexDetailsMap>(
       'data/pokedex-details.json',
     );
+    if (cacheEpoch !== requestEpoch) return baseData;
+
     const latestData = cachedData ?? baseData;
     const hydratedPokedex: PokemonSpecies[] = latestData.pokedex.map(
       (species) => {
@@ -175,32 +199,42 @@ export async function ensurePokedexDetails(): Promise<GameData> {
       hydratedPokedex.map((s) => [s.id, s]),
     ) as Record<string, PokemonSpecies>;
 
-    cachedData = {
+    const nextData: GameData = {
       ...latestData,
       pokedex: hydratedPokedex,
       speciesMap: hydratedSpeciesMap,
     };
+    if (cacheEpoch !== requestEpoch) return nextData;
+
+    cachedData = nextData;
     detailsLoaded = true;
-    notifyDataListeners(cachedData);
+    notifyDataListeners();
     return cachedData;
   })().finally(() => {
-    detailsInflightPromise = null;
+    if (detailsInflightPromise === requestPromise) {
+      detailsInflightPromise = null;
+    }
   });
 
-  return detailsInflightPromise;
+  detailsInflightPromise = requestPromise;
+  return requestPromise;
 }
 
 export async function ensureMoveDetails(): Promise<GameData> {
   if (cachedData && moveDetailsLoaded) return cachedData;
   if (moveDetailsInflightPromise) return moveDetailsInflightPromise;
 
-  moveDetailsInflightPromise = (async () => {
+  const requestEpoch = cacheEpoch;
+  const requestPromise = (async () => {
     const baseData = cachedData ?? (await loadGameData());
+    if (cacheEpoch !== requestEpoch) return baseData;
     if (moveDetailsLoaded && cachedData) return cachedData;
 
     const detailsMap = await fetchJson<MoveDetailsMap>(
       'data/moves-details.json',
     );
+    if (cacheEpoch !== requestEpoch) return baseData;
+
     const latestData = cachedData ?? baseData;
     const hydratedMoves: MoveData[] = latestData.moves.map((move) => {
       const flavorIt = detailsMap[move.id];
@@ -210,32 +244,42 @@ export async function ensureMoveDetails(): Promise<GameData> {
       hydratedMoves.map((m) => [m.id, m]),
     ) as Record<string, MoveData>;
 
-    cachedData = {
+    const nextData: GameData = {
       ...latestData,
       moves: hydratedMoves,
       movesMap: hydratedMovesMap,
     };
+    if (cacheEpoch !== requestEpoch) return nextData;
+
+    cachedData = nextData;
     moveDetailsLoaded = true;
-    notifyDataListeners(cachedData);
+    notifyDataListeners();
     return cachedData;
   })().finally(() => {
-    moveDetailsInflightPromise = null;
+    if (moveDetailsInflightPromise === requestPromise) {
+      moveDetailsInflightPromise = null;
+    }
   });
 
-  return moveDetailsInflightPromise;
+  moveDetailsInflightPromise = requestPromise;
+  return requestPromise;
 }
 
 export async function ensureAbilityDetails(): Promise<GameData> {
   if (cachedData && abilityDetailsLoaded) return cachedData;
   if (abilityDetailsInflightPromise) return abilityDetailsInflightPromise;
 
-  abilityDetailsInflightPromise = (async () => {
+  const requestEpoch = cacheEpoch;
+  const requestPromise = (async () => {
     const baseData = cachedData ?? (await loadGameData());
+    if (cacheEpoch !== requestEpoch) return baseData;
     if (abilityDetailsLoaded && cachedData) return cachedData;
 
     const detailsMap = await fetchJson<AbilityDetailsMap>(
       'data/abilities-details.json',
     );
+    if (cacheEpoch !== requestEpoch) return baseData;
+
     const latestData = cachedData ?? baseData;
     const hydratedAbilities: AbilityData[] = latestData.abilities.map(
       (ability) => ({
@@ -247,19 +291,25 @@ export async function ensureAbilityDetails(): Promise<GameData> {
       hydratedAbilities.map((a) => [a.id, a]),
     ) as Record<string, AbilityData>;
 
-    cachedData = {
+    const nextData: GameData = {
       ...latestData,
       abilities: hydratedAbilities,
       abilitiesMap: hydratedAbilitiesMap,
     };
+    if (cacheEpoch !== requestEpoch) return nextData;
+
+    cachedData = nextData;
     abilityDetailsLoaded = true;
-    notifyDataListeners(cachedData);
+    notifyDataListeners();
     return cachedData;
   })().finally(() => {
-    abilityDetailsInflightPromise = null;
+    if (abilityDetailsInflightPromise === requestPromise) {
+      abilityDetailsInflightPromise = null;
+    }
   });
 
-  return abilityDetailsInflightPromise;
+  abilityDetailsInflightPromise = requestPromise;
+  return requestPromise;
 }
 
 export function useGameData(enabled = true): {
@@ -268,22 +318,13 @@ export function useGameData(enabled = true): {
   error: string | null;
   reload: () => void;
 } {
-  const [data, setData] = useState<GameData | null>(cachedData);
+  const data = useSyncExternalStore(
+    subscribeGameData,
+    getGameDataSnapshot,
+    getGameDataSnapshot,
+  );
   const [error, setError] = useState<string | null>(null);
   const [attempt, setAttempt] = useState<number>(0);
-
-  useEffect(() => {
-    const listener = (next: GameData | null) => {
-      setData(next);
-      if (next) {
-        setError(null);
-      }
-    };
-    dataListeners.add(listener);
-    return () => {
-      dataListeners.delete(listener);
-    };
-  }, []);
 
   const reload = useCallback(() => {
     resetGameDataCache();
@@ -296,9 +337,8 @@ export function useGameData(enabled = true): {
     if (cachedData && attempt === 0) return;
     let active = true;
     loadGameData()
-      .then((loaded) => {
+      .then(() => {
         if (!active) return;
-        setData(loaded);
         setError(null);
       })
       .catch((err: unknown) => {
@@ -312,8 +352,8 @@ export function useGameData(enabled = true): {
     };
   }, [enabled, attempt]);
 
-  const effectiveData = data ?? cachedData;
-  const loading = Boolean(enabled && !effectiveData && !error);
+  const effectiveError = data ? null : error;
+  const loading = Boolean(enabled && !data && !effectiveError);
 
-  return { data: effectiveData, loading, error, reload };
+  return { data, loading, error: effectiveError, reload };
 }

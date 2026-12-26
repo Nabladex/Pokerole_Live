@@ -180,7 +180,6 @@ export interface ItemData {
   category: ItemCategory;
   price: number | null;
   rarity?: string;
-  descriptionIt: string;
   effectIt: string;
   healHp?: number;
   healFull?: boolean;
