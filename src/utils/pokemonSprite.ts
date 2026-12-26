@@ -306,8 +306,10 @@ const STATIC_FORM_SPRITE_IDS: Readonly<Record<string, number>> = {
 };
 
 /**
- * Corrects National Dex numbers for Pokérole 3.0 entries whose PDF header shared
- * the preceding Pokémon's number (e.g. Ultra Beasts, Beartic, Mega Sableye).
+ * Defensive fallback National Dex overrides for legacy saved Pokémon payloads that may still
+ * carry stale `dexNumber` values from earlier PDF extractions (e.g. Ultra Beasts, Beartic,
+ * Mega-Sableye, Necrozma Ultra). `public/data/pokedex.json` is now authoritative for all
+ * catalog entries.
  */
 const POKEROLE_BASE_DEX_OVERRIDES: Readonly<Record<string, number>> = {
   'mega-sableye': 302,
