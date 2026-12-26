@@ -408,12 +408,20 @@ export function mergeSnapshotIntoRoomDoc(
     };
   }
 
-  // Invariante singolo Master: ogni partecipante diverso da current.hostId ha sempre role: 'player' e nessun authUid
+  // Invariante singolo Master: ogni partecipante diverso da current.hostId ha sempre role: 'player'.
+  // Non fidarsi mai dell'authUid proveniente dal JSON dello snapshot: preserva solo l'authUid live
+  // già associato a quel playerId nella stanza corrente (se presente).
   for (const [pid, entry] of Object.entries(mergedPlayers)) {
     if (pid === current.hostId) continue;
+    const liveAuthUid =
+      typeof current.players?.[pid]?.authUid === 'string' &&
+      current.players[pid].authUid!.trim().length > 0
+        ? current.players[pid].authUid!.trim()
+        : undefined;
     mergedPlayers[pid] = {
       ...stripPlayerAuthUid(entry),
       role: 'player',
+      ...(liveAuthUid ? { authUid: liveAuthUid } : {}),
     };
   }
 

@@ -377,6 +377,45 @@ async function fetchRoomSubcollectionPlayerIds(
   }
 }
 
+/**
+ * Pre-legge gli ID dei documenti pendenti in `/rooms/{roomCode}/intents` prima di
+ * aprire una `runTransaction` Firestore (che non supporta query su collection).
+ */
+async function fetchRoomPendingIntentIds(
+  roomCode: string,
+): Promise<string[]> {
+  if (isMockedFunction(runTransaction) && !isMockedFunction(getDocs)) {
+    return [];
+  }
+  try {
+    const pendingQuery = query(
+      getRoomIntentsCollectionRef(roomCode),
+      where('status', '==', 'pending'),
+    );
+    const snap = await getDocs(pendingQuery);
+    const docs = snap?.docs;
+    if (!Array.isArray(docs)) return [];
+    const ids: string[] = [];
+    for (const docSnap of docs) {
+      const id = docSnap?.id;
+      if (typeof id !== 'string' || id.trim().length === 0 || id.includes('/')) {
+        continue;
+      }
+      const raw =
+        typeof docSnap.data === 'function'
+          ? (docSnap.data() as { status?: unknown } | undefined)
+          : undefined;
+      if (raw && raw.status !== undefined && raw.status !== 'pending') {
+        continue;
+      }
+      ids.push(id);
+    }
+    return ids;
+  } catch {
+    return [];
+  }
+}
+
 interface HydratedRoomTransactionContext {
   code: string;
   rawRoomDoc: RoomDocument;
@@ -4258,7 +4297,10 @@ export async function restoreRoomFromSnapshotTransaction(
   const code = normalizeRoomCode(roomCode);
   const ref = getRoomDocRef(code);
   const secretsRef = getRoomMapSecretsDocRef(code);
-  const existingSubPlayerIds = await fetchRoomSubcollectionPlayerIds(code);
+  const [existingSubPlayerIds, pendingIntentIds] = await Promise.all([
+    fetchRoomSubcollectionPlayerIds(code),
+    fetchRoomPendingIntentIds(code),
+  ]);
   return runTransaction(getFirebaseDb(), async (tx) => {
     const snap = await tx.get(ref);
     if (!snap.exists()) {
@@ -4318,17 +4360,30 @@ export async function restoreRoomFromSnapshotTransaction(
     ) {
       tx.set(secretsRef, stripUndefined(splitResult.secrets));
     }
+    const writtenSubPlayerIds = new Set<string>();
     if (typeof tx.set === 'function') {
       for (const [pid, restoredEntry] of Object.entries(merged.players)) {
         if (!isSafeSubcollectionPlayerId(pid)) continue;
+        const isHost = pid === merged.hostId;
+        const hasLiveAuthUid =
+          typeof restoredEntry.authUid === 'string' &&
+          restoredEntry.authUid.trim().length > 0;
+        if (!isHost && !hasLiveAuthUid) {
+          // Snapshot-only / unbound player: rimane solo sul documento radice finché non effettua joinRoom
+          continue;
+        }
+        writtenSubPlayerIds.add(pid);
         tx.set(getRoomPlayerDocRef(code, pid), stripUndefined(restoredEntry));
       }
     }
     if (typeof tx.delete === 'function') {
       for (const existingPid of existingSubPlayerIds) {
-        if (!Object.prototype.hasOwnProperty.call(merged.players, existingPid)) {
+        if (!writtenSubPlayerIds.has(existingPid)) {
           tx.delete(getRoomPlayerDocRef(code, existingPid));
         }
+      }
+      for (const intentId of pendingIntentIds) {
+        tx.delete(getRoomIntentDocRef(code, intentId));
       }
     }
     return {

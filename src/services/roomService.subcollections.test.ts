@@ -3031,6 +3031,7 @@ describe('Player subcollection isolation & mediated room intents', () => {
     interface SubcollectionStoreHarness {
       rootDoc: RoomDocument;
       subPlayers: Map<string, RoomPlayerEntry>;
+      pendingIntents: Map<string, Partial<RoomIntentDocument>>;
       updatesByPath: Array<{ path: string; fields: Record<string, unknown> }>;
       setsByPath: Array<{ path: string; data: Record<string, unknown> }>;
       deletedPaths: string[];
@@ -3056,6 +3057,7 @@ describe('Player subcollection isolation & mediated room intents', () => {
         ['player-1', p1],
         ['player-2', p2],
       ]);
+      const pendingIntents = new Map<string, Partial<RoomIntentDocument>>();
 
       const updatesByPath: Array<{ path: string; fields: Record<string, unknown> }> = [];
       const setsByPath: Array<{ path: string; data: Record<string, unknown> }> = [];
@@ -3079,17 +3081,29 @@ describe('Player subcollection isolation & mediated room intents', () => {
         }
       };
 
-      firestoreMocks.getDocs.mockImplementation(async (colRef: { path: string }) => {
-        if (colRef.path === 'rooms/SUBC-1001/players') {
-          return {
-            docs: Array.from(subPlayers.entries()).map(([id, entry]) => ({
-              id,
-              data: () => structuredClone(entry),
-            })),
-          };
-        }
-        return { docs: [] };
-      });
+      firestoreMocks.getDocs.mockImplementation(
+        async (colOrQuery: { path?: string; type?: string; target?: { path?: string } }) => {
+          const targetPath =
+            colOrQuery?.type === 'query' ? colOrQuery.target?.path : colOrQuery?.path;
+          if (targetPath === 'rooms/SUBC-1001/players') {
+            return {
+              docs: Array.from(subPlayers.entries()).map(([id, entry]) => ({
+                id,
+                data: () => structuredClone(entry),
+              })),
+            };
+          }
+          if (targetPath === 'rooms/SUBC-1001/intents') {
+            return {
+              docs: Array.from(pendingIntents.entries()).map(([id, intent]) => ({
+                id,
+                data: () => structuredClone(intent),
+              })),
+            };
+          }
+          return { docs: [] };
+        },
+      );
 
       firestoreMocks.runTransaction.mockImplementation(async (_db, cb) => {
         let hasWritten = false;
@@ -3146,9 +3160,12 @@ describe('Player subcollection isolation & mediated room intents', () => {
           delete: (ref: { path: string }) => {
             hasWritten = true;
             deletedPaths.push(ref.path);
-            const prefix = 'rooms/SUBC-1001/players/';
-            if (ref.path.startsWith(prefix)) {
-              subPlayers.delete(ref.path.slice(prefix.length));
+            const playersPrefix = 'rooms/SUBC-1001/players/';
+            const intentsPrefix = 'rooms/SUBC-1001/intents/';
+            if (ref.path.startsWith(playersPrefix)) {
+              subPlayers.delete(ref.path.slice(playersPrefix.length));
+            } else if (ref.path.startsWith(intentsPrefix)) {
+              pendingIntents.delete(ref.path.slice(intentsPrefix.length));
             }
           },
         });
@@ -3157,6 +3174,7 @@ describe('Player subcollection isolation & mediated room intents', () => {
       return {
         rootDoc,
         subPlayers,
+        pendingIntents,
         updatesByPath,
         setsByPath,
         deletedPaths,
@@ -3360,7 +3378,7 @@ describe('Player subcollection isolation & mediated room intents', () => {
       ]);
     });
 
-    it('restoreRoomFromSnapshotTransaction overwrites restored /players docs and deletes stale subcollection docs absent from snapshot', async () => {
+    it('restoreRoomFromSnapshotTransaction reconciles /players and pending /intents atomically, preserves live authUid for retained players, keeps snapshot-only players on root until join, and prevents edit reversion', async () => {
       const h = createSubcollectionOnlyRoomHarness();
       h.subPlayers.set('player-stale', {
         ...structuredClone(h.subPlayers.get('player-2')!),
@@ -3368,7 +3386,40 @@ describe('Player subcollection isolation & mediated room intents', () => {
         authUid: 'uid-stale',
         trainerName: 'Gary',
       });
+      // Stale unbound subcollection doc for an offline player in snapshot should be removed
+      h.subPlayers.set('player-offline', {
+        ...structuredClone(h.subPlayers.get('player-2')!),
+        playerId: 'player-offline',
+        authUid: undefined,
+        trainerName: 'Brock Stale Sub',
+      });
+      // Pre-restore pending intents (plus one non-pending intent that should be ignored)
+      h.pendingIntents.set('int-pre-1', {
+        id: 'int-pre-1',
+        kind: 'map_ping',
+        playerId: 'player-1',
+        authUid: 'uid-player-1',
+        status: 'pending',
+        createdAt: 2000,
+      });
+      h.pendingIntents.set('int-pre-2', {
+        id: 'int-pre-2',
+        kind: 'transfer_money',
+        playerId: 'player-2',
+        authUid: 'uid-player-2',
+        status: 'pending',
+        createdAt: 2001,
+      });
+      h.pendingIntents.set('int-completed', {
+        id: 'int-completed',
+        kind: 'map_ping',
+        playerId: 'player-1',
+        authUid: 'uid-player-1',
+        status: 'applied' as unknown as 'pending',
+        createdAt: 1999,
+      });
 
+      const prevP1PatchId = h.subPlayers.get('player-1')!.lastPatchId;
       const snapshot: LiveRoomCampaignSnapshot = {
         format: 'pokerole-live-room-snapshot',
         version: '3.0',
@@ -3385,12 +3436,22 @@ describe('Player subcollection isolation & mediated room intents', () => {
           players: {
             'master-host': {
               ...structuredClone(h.subPlayers.get('master-host')!),
+              authUid: 'uid-forged-master-from-json',
               trainerName: 'Prof. Oak Restored',
             },
             'player-1': {
               ...structuredClone(h.subPlayers.get('player-1')!),
+              authUid: 'uid-forged-player1-from-json',
               trainerName: 'Ash Restored',
               money: 120,
+              inventory: { potion: 9 },
+            },
+            'player-offline': {
+              ...structuredClone(h.subPlayers.get('player-2')!),
+              playerId: 'player-offline',
+              authUid: 'uid-forged-offline-from-json',
+              trainerName: 'Brock Restored',
+              money: 750,
             },
           },
         },
@@ -3398,20 +3459,94 @@ describe('Player subcollection isolation & mediated room intents', () => {
 
       const res = await restoreRoomFromSnapshotTransaction('SUBC-1001', snapshot);
       expect(res.ok).toBe(true);
-      expect(res.playersRestoredCount).toBe(2);
+      expect(res.playersRestoredCount).toBe(3);
 
-      // Restored players are written to /players/{pid}
-      expect(h.subPlayers.get('master-host')?.trainerName).toBe('Prof. Oak Restored');
-      expect(h.subPlayers.get('player-1')?.trainerName).toBe('Ash Restored');
-      expect(h.subPlayers.get('player-1')?.money).toBe(120);
+      // 1. Host and retained bound player-1 are overwritten in /players/{pid} with live authUid preserved
+      const restoredHost = h.subPlayers.get('master-host');
+      expect(restoredHost?.trainerName).toBe('Prof. Oak Restored');
+      expect(restoredHost?.authUid).toBe('uid-master');
 
-      // Players absent from the restored snapshot are deleted from /players
+      const restoredP1 = h.subPlayers.get('player-1');
+      expect(restoredP1?.trainerName).toBe('Ash Restored');
+      expect(restoredP1?.money).toBe(120);
+      expect(restoredP1?.inventory).toEqual({ potion: 9 });
+      expect(restoredP1?.authUid).toBe('uid-player-1');
+      expect(restoredP1?.lastPatchId).not.toBe(prevP1PatchId);
+
+      // 2. Snapshot-only player without live authUid stays on root without authUid and has NO subcollection doc
+      expect(h.subPlayers.has('player-offline')).toBe(false);
+      expect(h.rootDoc.players['player-offline']?.trainerName).toBe('Brock Restored');
+      expect(h.rootDoc.players['player-offline']?.money).toBe(750);
+      expect('authUid' in (h.rootDoc.players['player-offline'] ?? {})).toBe(false);
+
+      // 3. Removed players and stale unbound subcollection docs + pending intents are deleted atomically
       expect(h.subPlayers.has('player-2')).toBe(false);
       expect(h.subPlayers.has('player-stale')).toBe(false);
+      expect(h.pendingIntents.has('int-pre-1')).toBe(false);
+      expect(h.pendingIntents.has('int-pre-2')).toBe(false);
+      expect(h.pendingIntents.has('int-completed')).toBe(true);
       expect(h.deletedPaths.sort()).toEqual([
+        'rooms/SUBC-1001/intents/int-pre-1',
+        'rooms/SUBC-1001/intents/int-pre-2',
         'rooms/SUBC-1001/players/player-2',
+        'rooms/SUBC-1001/players/player-offline',
         'rooms/SUBC-1001/players/player-stale',
       ]);
+
+      // 4. Retained player subsequent syncPlayerEntry and updateOwnPlayerEntryTransaction do not revert restored fields
+      authMocks.authInstance.currentUser = { uid: 'uid-player-1' };
+      firestoreMocks.updateDoc.mockImplementationOnce(
+        async (ref: { path: string }, fields: Record<string, unknown>) => {
+          expect(ref.path).toBe('rooms/SUBC-1001/players/player-1');
+          const cur = h.subPlayers.get('player-1')!;
+          Object.assign(cur, fields);
+        },
+      );
+      await syncPlayerEntry(
+        'SUBC-1001',
+        { ...structuredClone(restoredP1!), money: 145, lastPatchId: 'p1-after-restore-edit' },
+        restoredP1!,
+      );
+      expect(h.subPlayers.get('player-1')?.money).toBe(145);
+      expect(h.subPlayers.get('player-1')?.trainerName).toBe('Ash Restored');
+      expect(h.subPlayers.get('player-1')?.inventory).toEqual({ potion: 9 });
+      expect(h.subPlayers.get('player-1')?.authUid).toBe('uid-player-1');
+
+      const ownTxRes = await updateOwnPlayerEntryTransaction(
+        'SUBC-1001',
+        'player-1',
+        (entry) => ({
+          nextPlayer: {
+            ...entry,
+            money: (entry.money ?? 0) + 5,
+            updatedAt: 10000,
+          },
+          result: { ok: true, trainerName: entry.trainerName },
+        }),
+      );
+      expect(ownTxRes?.ok).toBe(true);
+      expect(ownTxRes?.trainerName).toBe('Ash Restored');
+      expect(h.subPlayers.get('player-1')?.money).toBe(150);
+      expect(h.subPlayers.get('player-1')?.trainerName).toBe('Ash Restored');
+      expect(h.subPlayers.get('player-1')?.inventory).toEqual({ potion: 9 });
+
+      // 5. Snapshot-only player can later joinLiveRoom and claim their seat in /players/{playerId}
+      h.resetTracking();
+      authMocks.authInstance.currentUser = { uid: 'uid-offline-rejoined' };
+      const joinRes = await joinLiveRoom({
+        roomCode: 'SUBC-1001',
+        playerId: 'player-offline',
+        trainerName: 'Brock Restored',
+        trainerRank: 'rookie',
+      });
+      expect(joinRes.ok).toBe(true);
+      expect(h.subPlayers.get('player-offline')?.authUid).toBe('uid-offline-rejoined');
+      expect(h.subPlayers.get('player-offline')?.role).toBe('player');
+      expect(h.subPlayers.get('player-offline')?.money).toBe(750);
+      expect(h.setsByPath.map((s) => s.path)).toEqual([
+        'rooms/SUBC-1001/players/player-offline',
+      ]);
+      expect(h.updatesByPath).toHaveLength(0);
     });
 
     it('joinLiveRoom detects trainer name conflicts for subcollection-only players and supports seat reclaim after releaseRoomPlayerSeatTransaction', async () => {

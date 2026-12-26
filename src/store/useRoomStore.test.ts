@@ -5207,4 +5207,375 @@ describe('non-Master 16 player self-mutation actions routed via /players/{player
   });
 });
 
+describe('useRoomStore snapshot restore intent drain pause and removed player ejection', () => {
+  beforeEach(async () => {
+    firestoreMocks.runTransaction.mockReset();
+    firestoreMocks.updateDoc.mockReset();
+    firestoreMocks.updateDoc.mockResolvedValue(undefined);
+    firestoreMocks.setDoc.mockReset();
+    firestoreMocks.setDoc.mockResolvedValue(undefined);
+    firestoreMocks.onSnapshot.mockReset();
+    authMocks.authInstance.currentUser = { uid: 'host-uid' };
+    await useRoomStore.getState().leaveRoom();
+    useGameStore.getState().resetLocalSession();
+  });
+
+  afterEach(async () => {
+    await useRoomStore.getState().leaveRoom();
+  });
+
+  it('pauses Master intent draining and clears queuedPendingIntents during restoreRoomFromSnapshot so pre-restore intents do not apply', async () => {
+    const roomCode = 'REST-7001';
+    const roomDoc = makeRoomDoc(roomCode, 'player-1', 'Ash');
+    roomDoc.players['host-1'].authUid = 'host-uid';
+    roomDoc.players['player-1'].authUid = 'uid-player-1';
+    roomDoc.mapState = createDefaultRoomMapState(1000);
+    roomDoc.mapState.activeMapId = roomDoc.mapState.maps[0].id;
+
+    let rootOnNext: ((snap: unknown) => void) | null = null;
+    let playersOnNext: ((snap: unknown) => void) | null = null;
+    let intentsOnNext: ((snap: unknown) => void) | null = null;
+
+    firestoreMocks.onSnapshot.mockImplementation((...args: unknown[]) => {
+      const target = args[0] as {
+        type?: string;
+        path?: string;
+        _query?: { path?: { segments?: string[] } };
+      };
+      const onNext =
+        typeof args[1] === 'function'
+          ? (args[1] as (snap: unknown) => void)
+          : (args[2] as (snap: unknown) => void);
+      if (target?.type === 'query') {
+        intentsOnNext = onNext;
+      } else if (target?.type === 'collection') {
+        playersOnNext = onNext;
+      } else if (
+        typeof target?.path === 'string' &&
+        target.path.includes('masterPrivate')
+      ) {
+        // masterPrivate listener
+      } else {
+        rootOnNext = onNext;
+      }
+      return vi.fn();
+    });
+
+    // Join as Master
+    firestoreMocks.runTransaction.mockImplementationOnce(
+      async (_db: unknown, cb: (tx: unknown) => Promise<unknown>) =>
+        cb({
+          get: async () => ({ exists: () => true, data: () => structuredClone(roomDoc) }),
+          update: vi.fn(),
+          set: vi.fn(),
+        }),
+    );
+    useRoomStore.setState({ playerId: 'host-1', isOnline: true });
+    const joined = await useRoomStore.getState().joinRoom(roomCode, 'Master');
+    expect(joined).toBe(true);
+    expect(rootOnNext).not.toBeNull();
+    expect(playersOnNext).not.toBeNull();
+
+    // Deliver server root & players snapshots so Master attaches subscribeToRoomIntents
+    rootOnNext!({
+      exists: () => true,
+      data: () => structuredClone(roomDoc),
+      metadata: { fromCache: false, hasPendingWrites: false },
+    });
+    playersOnNext!({
+      docs: Object.entries(roomDoc.players).map(([id, entry]) => ({
+        id,
+        data: () => structuredClone(entry),
+      })),
+      metadata: { fromCache: false, hasPendingWrites: false },
+    });
+    expect(intentsOnNext).not.toBeNull();
+
+    // Queue 2 pre-restore pending intents; hold the 1st intent's transaction in flight
+    let releaseFirstIntentTx!: () => void;
+    const firstIntentStarted = new Promise<void>((resolve) => {
+      firestoreMocks.runTransaction.mockImplementationOnce(
+        async (_db: unknown, cb: (tx: unknown) => Promise<unknown>) => {
+          resolve();
+          await new Promise<void>((r) => {
+            releaseFirstIntentTx = r;
+          });
+          return cb({
+            get: async (ref: { path?: string }) => {
+              if (ref?.path?.endsWith('/players/player-1')) {
+                return {
+                  exists: () => true,
+                  data: () => structuredClone(roomDoc.players['player-1']),
+                };
+              }
+              return { exists: () => true, data: () => structuredClone(roomDoc) };
+            },
+            update: vi.fn(),
+            set: vi.fn(),
+            delete: vi.fn(),
+          });
+        },
+      );
+    });
+
+    const mapId = roomDoc.mapState.maps[0].id;
+    intentsOnNext!({
+      docs: [
+        {
+          id: 'int-pre-1',
+          data: () => ({
+            id: 'int-pre-1',
+            kind: 'map_ping',
+            playerId: 'player-1',
+            authUid: 'uid-player-1',
+            status: 'pending',
+            createdAt: 2000,
+            payload: {
+              ping: {
+                id: 'ping-1',
+                mapId,
+                x: 1,
+                y: 1,
+                senderName: 'Ash',
+                color: '#fff',
+                createdAt: 2000,
+              },
+            },
+          }),
+        },
+        {
+          id: 'int-pre-2',
+          data: () => ({
+            id: 'int-pre-2',
+            kind: 'map_ping',
+            playerId: 'player-1',
+            authUid: 'uid-player-1',
+            status: 'pending',
+            createdAt: 2001,
+            payload: {
+              ping: {
+                id: 'ping-2',
+                mapId,
+                x: 2,
+                y: 2,
+                senderName: 'Ash',
+                color: '#fff',
+                createdAt: 2001,
+              },
+            },
+          }),
+        },
+      ],
+    });
+
+    await firstIntentStarted;
+    expect(firestoreMocks.runTransaction).toHaveBeenCalledTimes(2); // join + int-pre-1
+
+    // Next runTransaction is the snapshot restore itself
+    const restoreTxCalls: string[] = [];
+    firestoreMocks.runTransaction.mockImplementationOnce(
+      async (_db: unknown, cb: (tx: unknown) => Promise<unknown>) => {
+        restoreTxCalls.push('restore');
+        return cb({
+          get: async () => ({ exists: () => true, data: () => structuredClone(roomDoc) }),
+          set: vi.fn(),
+          update: vi.fn(),
+          delete: vi.fn(),
+        });
+      },
+    );
+
+    const rawSnapshotJson = JSON.stringify({
+      format: 'pokerole-live-room-snapshot',
+      version: '3.0',
+      exportedAt: 5000,
+      sourceRoomCode: roomCode,
+      roomData: {
+        defenseMode: 'videogame',
+        weather: 'none',
+        wildRoster: [],
+        campaignJournal: { pinnedSummary: '', objectives: [], entries: [], updatedAt: 5000 },
+        extendedCheck: null,
+        activeContest: null,
+        combatLog: [],
+        players: {
+          'host-1': { ...roomDoc.players['host-1'], trainerName: 'Master Restored' },
+          'player-1': { ...roomDoc.players['player-1'], trainerName: 'Ash Restored', money: 50 },
+        },
+      },
+    });
+
+    const restorePromise = useRoomStore.getState().restoreRoomFromSnapshot(rawSnapshotJson);
+
+    // Deliver another stale intent snapshot while restore is awaiting the in-flight intent
+    intentsOnNext!({
+      docs: [
+        {
+          id: 'int-pre-3',
+          data: () => ({
+            id: 'int-pre-3',
+            kind: 'map_ping',
+            playerId: 'player-1',
+            authUid: 'uid-player-1',
+            status: 'pending',
+            createdAt: 2002,
+            payload: {
+              ping: {
+                id: 'ping-3',
+                mapId,
+                x: 3,
+                y: 3,
+                senderName: 'Ash',
+                color: '#fff',
+                createdAt: 2002,
+              },
+            },
+          }),
+        },
+      ],
+    });
+
+    // Release in-flight int-pre-1 so restore runs next
+    releaseFirstIntentTx();
+    const restoreRes = await restorePromise;
+    expect(restoreRes.ok).toBe(true);
+    expect(restoreTxCalls).toEqual(['restore']);
+
+    // Flush microtasks: int-pre-2 and int-pre-3 must NEVER trigger extra runTransaction calls
+    await Promise.resolve();
+    await Promise.resolve();
+    expect(firestoreMocks.runTransaction).toHaveBeenCalledTimes(3); // join + int-pre-1 + restore only
+
+    // After restore completes, a brand-new post-restore intent CAN drain normally
+    let postIntentApplied = false;
+    firestoreMocks.runTransaction.mockImplementationOnce(
+      async (_db: unknown, cb: (tx: unknown) => Promise<unknown>) => {
+        postIntentApplied = true;
+        return cb({
+          get: async (ref: { path?: string }) => {
+            if (ref?.path?.endsWith('/players/player-1')) {
+              return {
+                exists: () => true,
+                data: () => structuredClone(roomDoc.players['player-1']),
+              };
+            }
+            return { exists: () => true, data: () => structuredClone(roomDoc) };
+          },
+          update: vi.fn(),
+          set: vi.fn(),
+          delete: vi.fn(),
+        });
+      },
+    );
+    intentsOnNext!({
+      docs: [
+        {
+          id: 'int-post-1',
+          data: () => ({
+            id: 'int-post-1',
+            kind: 'map_ping',
+            playerId: 'player-1',
+            authUid: 'uid-player-1',
+            status: 'pending',
+            createdAt: 6000,
+            payload: {
+              ping: {
+                id: 'ping-post-1',
+                mapId,
+                x: 4,
+                y: 4,
+                senderName: 'Ash Restored',
+                color: '#fff',
+                createdAt: 6000,
+              },
+            },
+          }),
+        },
+      ],
+    });
+    await new Promise((r) => setTimeout(r, 0));
+    expect(postIntentApplied).toBe(true);
+  });
+
+  it('ejects a removed player cleanly to their local save when post-restore root and /players snapshots omit them', async () => {
+    const roomCode = 'EJECT-7002';
+    authMocks.authInstance.currentUser = { uid: 'test-anon-uid' };
+    useGameStore.setState((state) => ({
+      trainer: { ...state.trainer, name: 'Local Save Trainer', money: 999 },
+    }));
+
+    const roomDoc = makeRoomDoc(roomCode, 'player-1', 'Live Ash');
+    let rootOnNext: ((snap: unknown) => void) | null = null;
+    let playersOnNext: ((snap: unknown) => void) | null = null;
+
+    firestoreMocks.onSnapshot.mockImplementation((...args: unknown[]) => {
+      const target = args[0] as { type?: string };
+      const onNext =
+        typeof args[1] === 'function'
+          ? (args[1] as (snap: unknown) => void)
+          : (args[2] as (snap: unknown) => void);
+      if (target?.type === 'collection') {
+        playersOnNext = onNext;
+      } else {
+        rootOnNext = onNext;
+      }
+      return vi.fn();
+    });
+
+    firestoreMocks.runTransaction.mockImplementationOnce(
+      async (_db: unknown, cb: (tx: unknown) => Promise<unknown>) =>
+        cb({
+          get: async () => ({ exists: () => true, data: () => structuredClone(roomDoc) }),
+          update: vi.fn(),
+          set: vi.fn(),
+        }),
+    );
+
+    useRoomStore.setState({ playerId: 'player-1', isOnline: true });
+    const joined = await useRoomStore.getState().joinRoom(roomCode, 'Live Ash');
+    expect(joined).toBe(true);
+
+    // Hydrate from server root + /players snapshots
+    rootOnNext!({
+      exists: () => true,
+      data: () => structuredClone(roomDoc),
+      metadata: { fromCache: false, hasPendingWrites: false },
+    });
+    playersOnNext!({
+      docs: Object.entries(roomDoc.players).map(([id, entry]) => ({
+        id,
+        data: () => structuredClone(entry),
+      })),
+      metadata: { fromCache: false, hasPendingWrites: false },
+    });
+    expect(useRoomStore.getState().status).toBe('connected');
+    expect(useGameStore.getState().trainer.name).toBe('Live Ash');
+
+    // Post-restore server snapshots omit player-1 from both root and /players
+    const restoredDoc = structuredClone(roomDoc);
+    delete restoredDoc.players['player-1'];
+    rootOnNext!({
+      exists: () => true,
+      data: () => restoredDoc,
+      metadata: { fromCache: false, hasPendingWrites: false },
+    });
+    playersOnNext!({
+      docs: [
+        {
+          id: 'host-1',
+          data: () => structuredClone(restoredDoc.players['host-1']),
+        },
+      ],
+      metadata: { fromCache: false, hasPendingWrites: false },
+    });
+
+    // Removed player exits cleanly to their preserved local save
+    expect(useRoomStore.getState().status).toBe('error');
+    expect(useRoomStore.getState().roomCode).toBeNull();
+    expect(useRoomStore.getState().roomDoc).toBeNull();
+    expect(useGameStore.getState().trainer.name).toBe('Local Save Trainer');
+    expect(useGameStore.getState().trainer.money).toBe(999);
+  });
+});
+
 
