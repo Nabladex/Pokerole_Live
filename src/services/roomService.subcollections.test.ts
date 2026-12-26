@@ -67,6 +67,7 @@ vi.mock('./firebase', () => ({
 }));
 
 import {
+  ALLOWED_STAT_MODIFIER_KEYS,
   buildFreshRoomDocument,
   buildPlayerSyncSubcollectionFields,
   createLiveRoom,
@@ -2410,6 +2411,573 @@ describe('Player subcollection isolation & mediated room intents', () => {
       expect(rulesKeys).not.toContain('updatedAt');
       expect(firestoreRulesText).toContain('validPlayerLiveBattlePatchIntent()');
       expect(firestoreRulesText).toContain('validPlayerClaimCapturedWildIntent()');
+    });
+  });
+
+  describe('Arena intent battle participation, ownership, allowlist, and bounds validation', () => {
+    function makeBattleRoomWithSpectator(): RoomDocument {
+      const room = makeRoom();
+      room.players['player-1'].team = [
+        makePokemon('p1-mon-a', 'Sparky'),
+        makePokemon('p1-mon-b', 'Raichu'),
+      ];
+      room.players['player-2'].team = [
+        makePokemon('p2-mon-a', 'Staryu'),
+        makePokemon('p2-mon-b', 'Starmie'),
+      ];
+      room.players['player-spectator'] = {
+        playerId: 'player-spectator',
+        authUid: 'uid-spectator',
+        trainerName: 'Brock',
+        trainerRank: 'rookie',
+        role: 'player',
+        team: [makePokemon('spec-mon-a', 'Onix')],
+        pcBox: [],
+        inventory: {},
+        money: 100,
+        joinedAt: 1003,
+        updatedAt: 1003,
+        lastPatchId: 'spec-init',
+      };
+      room.arena.battleStatus = 'active';
+      room.arena.attackerId = 'player-1:p1-mon-a';
+      room.arena.defenderId = 'player-2:p2-mon-a';
+      room.arena.battlefield = {
+        ...(room.arena.battlefield ?? {}),
+        terrain: 'none',
+        allySideIds: ['player-1:p1-mon-a'],
+        foeSideIds: ['player-2:p2-mon-a'],
+      } as BattlefieldState;
+      const existingReaction = {
+        id: 'existing-react-1',
+        createdAt: 1500,
+        moveId: 'thunder-shock',
+        moveName: 'Tuonoshock',
+        category: 'Special' as const,
+        attackerRefId: 'player-1:p1-mon-a',
+        attackerName: 'Sparky',
+        defenderRefId: 'player-2:p2-mon-a',
+        defenderName: 'Staryu',
+        defenderOwnerPlayerId: 'player-2',
+        accuracySuccesses: 2,
+        accuracyDice: [6, 6, 1],
+        isCritical: false,
+        canEvade: true,
+        canClash: true,
+        status: 'pending' as const,
+      };
+      room.arena.pendingReactions = [existingReaction];
+      room.arena.pendingReaction = existingReaction;
+      return room;
+    }
+
+    function setupArenaTxCapture(room: RoomDocument): {
+      updates: Array<Record<string, unknown>>;
+    } {
+      const updates: Array<Record<string, unknown>> = [];
+      firestoreMocks.runTransaction.mockImplementation(
+        async (
+          _db: unknown,
+          cb: (tx: {
+            get: () => Promise<{ exists: () => boolean; data: () => RoomDocument }>;
+            update: (_ref: unknown, data: Record<string, unknown>) => void;
+            delete: () => void;
+          }) => Promise<unknown>,
+        ) =>
+          cb({
+            get: async () => ({ exists: () => true, data: () => room }),
+            update: (_ref: unknown, data: Record<string, unknown>) => {
+              updates.push(data);
+            },
+            delete: vi.fn(),
+          }),
+      );
+      return { updates };
+    }
+
+    it('rejects all nine arena intent handlers from a non-participating spectator with zero root room writes', async () => {
+      const room = makeBattleRoomWithSpectator();
+      const capture = setupArenaTxCapture(room);
+
+      const spectatorIntents: RoomIntentDocument[] = [
+        {
+          id: 'sec-ko-1',
+          kind: 'arena_patch_pokemon',
+          playerId: 'player-spectator',
+          authUid: 'uid-spectator',
+          status: 'pending',
+          createdAt: 2000,
+          payload: {
+            refId: 'player-2:p2-mon-a',
+            patch: { currentHp: 0, currentWill: 0 },
+          },
+        },
+        {
+          id: 'sec-bp-1',
+          kind: 'arena_baton_pass_switch',
+          playerId: 'player-spectator',
+          authUid: 'uid-spectator',
+          status: 'pending',
+          createdAt: 2001,
+          payload: {
+            payload: {
+              side: 'defender',
+              outgoingPokemonId: 'p2-mon-a',
+              incomingPokemonId: 'p2-mon-b',
+              incomingRefId: 'player-2:p2-mon-b',
+            },
+          },
+        },
+        {
+          id: 'sec-stat-1',
+          kind: 'arena_apply_move_stat_change',
+          playerId: 'player-spectator',
+          authUid: 'uid-spectator',
+          status: 'pending',
+          createdAt: 2002,
+          payload: { side: 'attacker', key: 'canaryStatKey', delta: -3 },
+        },
+        {
+          id: 'sec-stat-2',
+          kind: 'arena_apply_move_stat_change',
+          playerId: 'player-spectator',
+          authUid: 'uid-spectator',
+          status: 'pending',
+          createdAt: 2003,
+          payload: { side: 'attacker', key: 'strength', delta: -2 },
+        },
+        {
+          id: 'sec-react-single',
+          kind: 'arena_set_pending_reaction',
+          playerId: 'player-spectator',
+          authUid: 'uid-spectator',
+          status: 'pending',
+          createdAt: 2004,
+          payload: { prompt: room.arena.pendingReaction },
+        },
+        {
+          id: 'sec-react-multi',
+          kind: 'arena_set_pending_reactions',
+          playerId: 'player-spectator',
+          authUid: 'uid-spectator',
+          status: 'pending',
+          createdAt: 2005,
+          payload: { prompts: room.arena.pendingReactions },
+        },
+        {
+          id: 'sec-action-num',
+          kind: 'arena_set_action_number',
+          playerId: 'player-spectator',
+          authUid: 'uid-spectator',
+          status: 'pending',
+          createdAt: 2006,
+          payload: { side: 'attacker', actionNum: 5 },
+        },
+        {
+          id: 'sec-entry-ability',
+          kind: 'arena_enqueue_entry_ability_prompts',
+          playerId: 'player-spectator',
+          authUid: 'uid-spectator',
+          status: 'pending',
+          createdAt: 2007,
+          payload: {
+            prompts: [
+              {
+                id: 'entry-spec-1',
+                combatantRefId: 'player-1:p1-mon-a',
+                combatantName: 'Sparky',
+                abilityId: 'intimidate',
+                abilityNameIt: 'Prepotenza',
+                summaryIt: 'Riduce Forza.',
+                createdAt: 2007,
+              },
+            ],
+          },
+        },
+        {
+          id: 'sec-ball-fetch',
+          kind: 'arena_record_ball_fetch',
+          playerId: 'player-spectator',
+          authUid: 'uid-spectator',
+          status: 'pending',
+          createdAt: 2008,
+          payload: { refId: 'player-1:p1-mon-a' },
+        },
+        {
+          id: 'sec-battlefield',
+          kind: 'arena_update_battlefield',
+          playerId: 'player-spectator',
+          authUid: 'uid-spectator',
+          status: 'pending',
+          createdAt: 2009,
+          payload: { patch: { terrain: 'grassy' } },
+        },
+      ];
+
+      for (const intent of spectatorIntents) {
+        const res = await validateAndApplyRoomIntent('SEC-9001', intent, room);
+        expect(res.ok).toBe(false);
+      }
+      expect(capture.updates).toHaveLength(0);
+    });
+
+    it('rejects cross-player ownership violations, disallowed stat keys, and empty prompt overwrites even from an active participant', async () => {
+      const room = makeBattleRoomWithSpectator();
+      const capture = setupArenaTxCapture(room);
+
+      // 1. Active participant cannot set action number for opponent's side
+      const badActionSide = await validateAndApplyRoomIntent(
+        'SEC-9001',
+        {
+          id: 'act-cross-1',
+          kind: 'arena_set_action_number',
+          playerId: 'player-1',
+          authUid: 'uid-player-1',
+          status: 'pending',
+          createdAt: 2100,
+          payload: { side: 'defender', actionNum: 4 },
+        },
+        room,
+      );
+      expect(badActionSide.ok).toBe(false);
+
+      // 2. Active participant cannot inject arbitrary or dotted stat keys
+      for (const badKey of ['canaryStatKey', 'strength.nested', '__proto__', '']) {
+        const badStat = await validateAndApplyRoomIntent(
+          'SEC-9001',
+          {
+            id: `stat-bad-${badKey}`,
+            kind: 'arena_apply_move_stat_change',
+            playerId: 'player-1',
+            authUid: 'uid-player-1',
+            status: 'pending',
+            createdAt: 2101,
+            payload: { side: 'defender', key: badKey, delta: -2 },
+          },
+          room,
+        );
+        expect(badStat.ok).toBe(false);
+      }
+
+      // 3. Active participant cannot Baton Pass switch opponent's side or unowned Pokemon
+      const badBpSide = await validateAndApplyRoomIntent(
+        'SEC-9001',
+        {
+          id: 'bp-cross-side',
+          kind: 'arena_baton_pass_switch',
+          playerId: 'player-1',
+          authUid: 'uid-player-1',
+          status: 'pending',
+          createdAt: 2102,
+          payload: {
+            payload: {
+              side: 'defender',
+              outgoingPokemonId: 'p1-mon-a',
+              incomingPokemonId: 'p1-mon-b',
+              incomingRefId: 'player-1:p1-mon-b',
+            },
+          },
+        },
+        room,
+      );
+      expect(badBpSide.ok).toBe(false);
+
+      const badBpUnowned = await validateAndApplyRoomIntent(
+        'SEC-9001',
+        {
+          id: 'bp-cross-mon',
+          kind: 'arena_baton_pass_switch',
+          playerId: 'player-1',
+          authUid: 'uid-player-1',
+          status: 'pending',
+          createdAt: 2103,
+          payload: {
+            payload: {
+              side: 'attacker',
+              outgoingPokemonId: 'p1-mon-a',
+              incomingPokemonId: 'p2-mon-b',
+              incomingRefId: 'player-2:p2-mon-b',
+            },
+          },
+        },
+        room,
+      );
+      expect(badBpUnowned.ok).toBe(false);
+
+      // 4. Active participant cannot record Ball Fetch for another player's Pokemon
+      const badBallFetch = await validateAndApplyRoomIntent(
+        'SEC-9001',
+        {
+          id: 'bf-cross-1',
+          kind: 'arena_record_ball_fetch',
+          playerId: 'player-1',
+          authUid: 'uid-player-1',
+          status: 'pending',
+          createdAt: 2104,
+          payload: { refId: 'player-2:p2-mon-a' },
+        },
+        room,
+      );
+      expect(badBallFetch.ok).toBe(false);
+
+      // 5. Active participant cannot wipe active pending reaction queue with null, [], or malformed prompts
+      const badReactNull = await validateAndApplyRoomIntent(
+        'SEC-9001',
+        {
+          id: 'react-null',
+          kind: 'arena_set_pending_reaction',
+          playerId: 'player-1',
+          authUid: 'uid-player-1',
+          status: 'pending',
+          createdAt: 2105,
+          payload: { prompt: null },
+        },
+        room,
+      );
+      expect(badReactNull.ok).toBe(false);
+
+      const badReactMalformed = await validateAndApplyRoomIntent(
+        'SEC-9001',
+        {
+          id: 'react-malformed',
+          kind: 'arena_set_pending_reactions',
+          playerId: 'player-1',
+          authUid: 'uid-player-1',
+          status: 'pending',
+          createdAt: 2106,
+          payload: { prompts: [{ invalid: true }] },
+        },
+        room,
+      );
+      expect(badReactMalformed.ok).toBe(false);
+
+      const badEntryEmpty = await validateAndApplyRoomIntent(
+        'SEC-9001',
+        {
+          id: 'entry-empty',
+          kind: 'arena_enqueue_entry_ability_prompts',
+          playerId: 'player-1',
+          authUid: 'uid-player-1',
+          status: 'pending',
+          createdAt: 2107,
+          payload: { prompts: [{ invalid: true }] },
+        },
+        room,
+      );
+      expect(badEntryEmpty.ok).toBe(false);
+
+      // 6. Active participant cannot patch an unowned benched Pokemon
+      const badPatchBenched = await validateAndApplyRoomIntent(
+        'SEC-9001',
+        {
+          id: 'patch-benched',
+          kind: 'arena_patch_pokemon',
+          playerId: 'player-1',
+          authUid: 'uid-player-1',
+          status: 'pending',
+          createdAt: 2108,
+          payload: { refId: 'player-2:p2-mon-b', patch: { currentHp: 0 } },
+        },
+        room,
+      );
+      expect(badPatchBenched.ok).toBe(false);
+
+      expect(capture.updates).toHaveLength(0);
+    });
+
+    it('allows legitimate active-participant arena intents and clamps HP, Will, and stat deltas', async () => {
+      const room = makeBattleRoomWithSpectator();
+      const capture = setupArenaTxCapture(room);
+
+      // 1. arena_set_action_number on own active side succeeds
+      const actRes = await validateAndApplyRoomIntent(
+        'SEC-9001',
+        {
+          id: 'ok-act-1',
+          kind: 'arena_set_action_number',
+          playerId: 'player-1',
+          authUid: 'uid-player-1',
+          status: 'pending',
+          createdAt: 3001,
+          payload: { side: 'attacker', actionNum: 3 },
+        },
+        room,
+      );
+      expect(actRes.ok).toBe(true);
+      expect(capture.updates.at(-1)).toMatchObject({
+        'arena.attackerActionNumber': 3,
+      });
+
+      // 2. arena_apply_move_stat_change with allowlisted key clamps delta to [-3, 3]
+      const statRes = await validateAndApplyRoomIntent(
+        'SEC-9001',
+        {
+          id: 'ok-stat-1',
+          kind: 'arena_apply_move_stat_change',
+          playerId: 'player-1',
+          authUid: 'uid-player-1',
+          status: 'pending',
+          createdAt: 3002,
+          payload: { side: 'defender', key: 'defense', delta: -99 },
+        },
+        room,
+      );
+      expect(statRes.ok).toBe(true);
+      expect(capture.updates.at(-1)?.['arena.defenderModifiers.defense']).toBe(-3);
+
+      // 3. arena_set_pending_reaction with valid prompt succeeds
+      const reactSingleRes = await validateAndApplyRoomIntent(
+        'SEC-9001',
+        {
+          id: 'ok-react-1',
+          kind: 'arena_set_pending_reaction',
+          playerId: 'player-1',
+          authUid: 'uid-player-1',
+          status: 'pending',
+          createdAt: 3003,
+          payload: { prompt: room.arena.pendingReaction },
+        },
+        room,
+      );
+      expect(reactSingleRes.ok).toBe(true);
+
+      // 4. arena_set_pending_reactions with valid prompt list succeeds
+      const reactMultiRes = await validateAndApplyRoomIntent(
+        'SEC-9001',
+        {
+          id: 'ok-react-2',
+          kind: 'arena_set_pending_reactions',
+          playerId: 'player-1',
+          authUid: 'uid-player-1',
+          status: 'pending',
+          createdAt: 3004,
+          payload: { prompts: room.arena.pendingReactions },
+        },
+        room,
+      );
+      expect(reactMultiRes.ok).toBe(true);
+
+      // 5. arena_enqueue_entry_ability_prompts with valid prompt succeeds
+      const entryRes = await validateAndApplyRoomIntent(
+        'SEC-9001',
+        {
+          id: 'ok-entry-1',
+          kind: 'arena_enqueue_entry_ability_prompts',
+          playerId: 'player-1',
+          authUid: 'uid-player-1',
+          status: 'pending',
+          createdAt: 3005,
+          payload: {
+            prompts: [
+              {
+                id: 'entry-ok-1',
+                combatantRefId: 'player-1:p1-mon-a',
+                pokemonId: 'p1-mon-a',
+                combatantName: 'Sparky',
+                abilityId: 'intimidate',
+                abilityNameIt: 'Prepotenza',
+                effectKind: 'intimidate',
+                side: 'attacker',
+                summaryIt: 'Riduce Forza avversaria.',
+                createdAt: 3005,
+              },
+            ],
+          },
+        },
+        room,
+      );
+      expect(entryRes.ok).toBe(true);
+
+      // 6. arena_update_battlefield with allowlisted key succeeds
+      const bfRes = await validateAndApplyRoomIntent(
+        'SEC-9001',
+        {
+          id: 'ok-bf-1',
+          kind: 'arena_update_battlefield',
+          playerId: 'player-1',
+          authUid: 'uid-player-1',
+          status: 'pending',
+          createdAt: 3006,
+          payload: { patch: { terrain: 'electric' } },
+        },
+        room,
+      );
+      expect(bfRes.ok).toBe(true);
+
+      // 7. arena_baton_pass_switch on own side and own Pokemon succeeds
+      const bpRes = await validateAndApplyRoomIntent(
+        'SEC-9001',
+        {
+          id: 'ok-bp-1',
+          kind: 'arena_baton_pass_switch',
+          playerId: 'player-1',
+          authUid: 'uid-player-1',
+          status: 'pending',
+          createdAt: 3007,
+          payload: {
+            payload: {
+              side: 'attacker',
+              outgoingPokemonId: 'p1-mon-a',
+              incomingPokemonId: 'p1-mon-b',
+              incomingRefId: 'player-1:p1-mon-b',
+            },
+          },
+        },
+        room,
+      );
+      expect(bpRes.ok).toBe(true);
+
+      // 8. arena_record_ball_fetch on own Pokemon succeeds
+      const ballFetchRes = await validateAndApplyRoomIntent(
+        'SEC-9001',
+        {
+          id: 'ok-ball-fetch-1',
+          kind: 'arena_record_ball_fetch',
+          playerId: 'player-1',
+          authUid: 'uid-player-1',
+          status: 'pending',
+          createdAt: 3008,
+          payload: { refId: 'player-1:p1-mon-a' },
+        },
+        room,
+      );
+      expect(ballFetchRes.ok).toBe(true);
+
+      // 9. arena_patch_pokemon on active defender succeeds and clamps HP/Will to [0, max]
+      const patchRes = await validateAndApplyRoomIntent(
+        'SEC-9001',
+        {
+          id: 'ok-patch-1',
+          kind: 'arena_patch_pokemon',
+          playerId: 'player-1',
+          authUid: 'uid-player-1',
+          status: 'pending',
+          createdAt: 3009,
+          payload: {
+            refId: 'player-2:p2-mon-a',
+            patch: { currentHp: -50, currentWill: 999, nickname: 'IgnoredHack' },
+          },
+        },
+        room,
+      );
+      expect(patchRes.ok).toBe(true);
+      const lastUpdate = capture.updates.at(-1) as Record<string, unknown>;
+      const updatedP2Team = lastUpdate['players.player-2.team'] as PokemonInstance[];
+      const patchedStaryu = updatedP2Team.find((m) => m.instanceId === 'p2-mon-a');
+      expect(patchedStaryu?.currentHp).toBe(0);
+      expect(patchedStaryu?.currentWill).toBe(4);
+      expect(patchedStaryu?.nickname).toBe('Staryu');
+    });
+
+    it('keeps firestore.rules stat modifier key allowlist synchronized with ALLOWED_STAT_MODIFIER_KEYS', () => {
+      const statRuleMatch = firestoreRulesText.match(
+        /kind != 'arena_apply_move_stat_change'[\s\S]*?payload\.key in \[([\s\S]*?)\]/,
+      );
+      expect(statRuleMatch).not.toBeNull();
+      const rulesKeys = Array.from(statRuleMatch![1].matchAll(/'([^']+)'/g)).map(
+        (m) => m[1],
+      );
+      expect(new Set(rulesKeys)).toEqual(new Set(ALLOWED_STAT_MODIFIER_KEYS));
     });
   });
 });

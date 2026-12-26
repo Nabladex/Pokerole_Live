@@ -26,6 +26,7 @@ import {
   type CreateExtendedCheckInput,
   type GroupRewardPayload,
 } from '../engine';
+import { RANK_CONFIGS } from '../engine/rankConfigs';
 import type {
   ArenaState,
   BattlefieldState,
@@ -178,6 +179,7 @@ import {
   normalizeMasterRequest,
   normalizeNpcRoster,
   normalizePcBox,
+  normalizePendingEntryAbilities,
   normalizePendingReaction,
   normalizePendingReactions,
   normalizeRoomCode,
@@ -1373,6 +1375,144 @@ export async function updateRoomFieldsWithBattlefieldTransaction(
   );
 }
 
+export const ALLOWED_STAT_MODIFIER_KEYS: ReadonlySet<keyof StatModifiers> =
+  new Set<keyof StatModifiers>([
+    'strength',
+    'dexterity',
+    'special',
+    'defense',
+    'spDefense',
+    'accuracy',
+  ]);
+
+function isAllowedStatModifierKey(value: unknown): value is keyof StatModifiers {
+  return (
+    typeof value === 'string' &&
+    ALLOWED_STAT_MODIFIER_KEYS.has(value as keyof StatModifiers)
+  );
+}
+
+function clampStatChangeDelta(delta: number): number {
+  return Math.max(-3, Math.min(3, Math.round(delta)));
+}
+
+type PokemonWithOptionalCachedMaxVitals = PokemonInstance & {
+  maxHp?: number;
+  maxWill?: number;
+};
+
+const MAX_SPECIES_BASE_HP = 12;
+
+function resolvePokemonMaxHpBound(
+  prev: PokemonWithOptionalCachedMaxVitals,
+  next: PokemonWithOptionalCachedMaxVitals,
+): number {
+  if (typeof next.maxHp === 'number' && Number.isFinite(next.maxHp)) {
+    return Math.max(0, next.maxHp);
+  }
+  if (typeof prev.maxHp === 'number' && Number.isFinite(prev.maxHp)) {
+    return Math.max(0, prev.maxHp);
+  }
+  const rankCfg = RANK_CONFIGS[next.rank] ?? RANK_CONFIGS[prev.rank];
+  const flatBonus = rankCfg?.flatStatBonus ?? 0;
+  const vitality =
+    next.transformedState?.originalAttributes?.vitality ??
+    next.attributes?.vitality ??
+    prev.attributes?.vitality ??
+    0;
+  const alphaHpBonus = next.isAlpha ? 2 : 0;
+  const vitaminHpBonus =
+    typeof next.vitaminHpBonus === 'number' && Number.isFinite(next.vitaminHpBonus)
+      ? next.vitaminHpBonus
+      : 0;
+  const dynamaxExtraHp =
+    typeof next.dynamaxExtraHp === 'number' && Number.isFinite(next.dynamaxExtraHp)
+      ? Math.max(0, next.dynamaxExtraHp)
+      : 0;
+  const derivedUpperBound =
+    MAX_SPECIES_BASE_HP +
+    Math.max(0, vitality) +
+    alphaHpBonus +
+    vitaminHpBonus +
+    flatBonus +
+    dynamaxExtraHp;
+  const prevHp =
+    typeof prev.currentHp === 'number' && Number.isFinite(prev.currentHp)
+      ? Math.max(0, prev.currentHp)
+      : 0;
+  return Math.max(derivedUpperBound, prevHp);
+}
+
+function resolvePokemonMaxWillBound(
+  prev: PokemonWithOptionalCachedMaxVitals,
+  next: PokemonWithOptionalCachedMaxVitals,
+): number {
+  if (typeof next.maxWill === 'number' && Number.isFinite(next.maxWill)) {
+    return Math.max(0, next.maxWill);
+  }
+  if (typeof prev.maxWill === 'number' && Number.isFinite(prev.maxWill)) {
+    return Math.max(0, prev.maxWill);
+  }
+  const rankCfg = RANK_CONFIGS[next.rank] ?? RANK_CONFIGS[prev.rank];
+  const flatBonus = rankCfg?.flatStatBonus ?? 0;
+  const insight = next.attributes?.insight ?? prev.attributes?.insight ?? 0;
+  const vitaminWillBonus =
+    typeof next.vitaminWillBonus === 'number' &&
+    Number.isFinite(next.vitaminWillBonus)
+      ? next.vitaminWillBonus
+      : 0;
+  const abilityId = (next.volatileAbilityId ?? next.abilityId ?? '').toLowerCase();
+  const innerFocusWillBonus =
+    abilityId === 'forza-interiore' ||
+    abilityId === 'inner-focus' ||
+    abilityId === 'fuocodentro'
+      ? 1
+      : 0;
+  return Math.max(
+    0,
+    Math.max(0, insight) + 3 + flatBonus + vitaminWillBonus + innerFocusWillBonus,
+  );
+}
+
+function clampPokemonCombatVitals(
+  prev: PokemonInstance,
+  next: PokemonInstance,
+): PokemonInstance {
+  const maxHp = resolvePokemonMaxHpBound(
+    prev as PokemonWithOptionalCachedMaxVitals,
+    next as PokemonWithOptionalCachedMaxVitals,
+  );
+  const maxWill = resolvePokemonMaxWillBound(
+    prev as PokemonWithOptionalCachedMaxVitals,
+    next as PokemonWithOptionalCachedMaxVitals,
+  );
+
+  const rawHp =
+    typeof next.currentHp === 'number' && Number.isFinite(next.currentHp)
+      ? next.currentHp
+      : typeof prev.currentHp === 'number' && Number.isFinite(prev.currentHp)
+        ? prev.currentHp
+        : 0;
+  const clampedHp = Math.min(maxHp, Math.max(0, rawHp));
+
+  const rawWill =
+    typeof next.currentWill === 'number' && Number.isFinite(next.currentWill)
+      ? next.currentWill
+      : typeof prev.currentWill === 'number' && Number.isFinite(prev.currentWill)
+        ? prev.currentWill
+        : 0;
+  const clampedWill = Math.min(maxWill, Math.max(0, rawWill));
+
+  if (clampedHp === next.currentHp && clampedWill === next.currentWill) {
+    return next;
+  }
+  return {
+    ...next,
+    currentHp: clampedHp,
+    currentWill: clampedWill,
+  };
+}
+
 export async function patchRoomPokemonTransaction(
   roomCode: string,
   refId: string,
@@ -1386,10 +1526,12 @@ export async function patchRoomPokemonTransaction(
     if (!snap.exists()) return;
     const roomDoc = normalizeRoomDocument(snap.data() as RoomDocument);
     const now = Date.now();
+    const clampedUpdater = (prev: PokemonInstance): PokemonInstance =>
+      clampPokemonCombatVitals(prev, updater(prev));
     const res = applyPokemonPatchInRoomDoc(
       roomDoc,
       refId,
-      updater,
+      clampedUpdater,
       nextPatchId,
       now,
     );
@@ -1427,6 +1569,10 @@ export async function applyRoomMoveStatChangeTransaction(
   buff: number;
   debuff: number;
 }> {
+  if (!isAllowedStatModifierKey(key) || !Number.isFinite(delta)) {
+    return { changed: false, netValue: 0, buff: 0, debuff: 0 };
+  }
+  const clampedDelta = clampStatChangeDelta(delta);
   const ref = getRoomDocRef(normalizeRoomCode(roomCode));
   return runTransaction(getFirebaseDb(), async (tx) => {
     const snap = await tx.get(ref);
@@ -1444,7 +1590,7 @@ export async function applyRoomMoveStatChangeTransaction(
     const result = applyNonStackingStatChange(
       roomDoc.arena[chanKey],
       key,
-      delta,
+      clampedDelta,
       fallbackNet,
     );
 
@@ -4566,6 +4712,22 @@ function isIntentPokemonOwnedByPlayer(
   return !refId.includes(':') && ownTeam.some((p) => p.instanceId === refId);
 }
 
+function isPlayerActiveBattleParticipant(
+  roomDoc: RoomDocument,
+  playerId: string,
+): boolean {
+  if (roomDoc.arena.battleStatus !== 'active') return false;
+  const activeRefIds: Array<string | null | undefined> = [
+    roomDoc.arena.attackerId,
+    roomDoc.arena.defenderId,
+    ...(roomDoc.arena.battlefield?.allySideIds ?? []),
+    ...(roomDoc.arena.battlefield?.foeSideIds ?? []),
+  ];
+  return activeRefIds.some((refId) =>
+    isIntentPokemonOwnedByPlayer(roomDoc, playerId, refId),
+  );
+}
+
 const INTENT_PLAYER_ALLOWED_BATTLEFIELD_KEYS = new Set<string>([
   'allyHazards',
   'foeHazards',
@@ -5026,7 +5188,22 @@ export async function validateAndApplyRoomIntent(
       }
 
       case 'arena_set_action_number': {
-        const side = payload.side === 'defender' ? 'defender' : 'attacker';
+        if (!isPlayerActiveBattleParticipant(roomDoc, intent.playerId)) {
+          return reject(
+            'Azione consentita solo ai partecipanti della battaglia attiva.',
+          );
+        }
+        if (payload.side !== 'attacker' && payload.side !== 'defender') {
+          return reject('Lato azione non valido.');
+        }
+        const side = payload.side;
+        const sideRefId =
+          side === 'attacker'
+            ? roomDoc.arena.attackerId
+            : roomDoc.arena.defenderId;
+        if (!isIntentPokemonOwnedByPlayer(roomDoc, intent.playerId, sideRefId)) {
+          return reject('Combattente del lato selezionato non posseduto dal giocatore.');
+        }
         const rawNum = Number(payload.actionNum);
         if (!Number.isFinite(rawNum)) {
           return reject('Numero azione non valido.');
@@ -5041,17 +5218,30 @@ export async function validateAndApplyRoomIntent(
       }
 
       case 'arena_apply_move_stat_change': {
-        const side = payload.side === 'defender' ? 'defender' : 'attacker';
-        const key = payload.key as keyof StatModifiers | undefined;
-        const delta = Number(payload.delta);
-        if (!key || !Number.isFinite(delta)) {
+        if (!isPlayerActiveBattleParticipant(roomDoc, intent.playerId)) {
+          return reject(
+            'Azione consentita solo ai partecipanti della battaglia attiva.',
+          );
+        }
+        if (payload.side !== 'attacker' && payload.side !== 'defender') {
+          return reject('Lato modifica statistica non valido.');
+        }
+        const side = payload.side;
+        const rawKey = payload.key;
+        const rawDelta = payload.delta;
+        if (
+          !isAllowedStatModifierKey(rawKey) ||
+          typeof rawDelta !== 'number' ||
+          !Number.isFinite(rawDelta)
+        ) {
           return reject('Modifica statistica non valida.');
         }
+        const clampedDelta = clampStatChangeDelta(rawDelta);
         await applyRoomMoveStatChangeTransaction(
           roomCode,
           side,
-          key,
-          delta,
+          rawKey,
+          clampedDelta,
           intentTxOptions,
         );
         return finishApplied();
@@ -5077,10 +5267,26 @@ export async function validateAndApplyRoomIntent(
       }
 
       case 'arena_set_pending_reaction': {
-        const prompt = (payload.prompt ?? null) as PendingReactionPrompt | null;
+        if (!isPlayerActiveBattleParticipant(roomDoc, intent.playerId)) {
+          return reject(
+            'Azione consentita solo ai partecipanti della battaglia attiva.',
+          );
+        }
+        const rawPrompt =
+          payload.prompt &&
+          typeof payload.prompt === 'object' &&
+          !Array.isArray(payload.prompt)
+            ? (payload.prompt as PendingReactionPrompt)
+            : null;
+        const normalizedPrompts = rawPrompt
+          ? normalizePendingReactions([rawPrompt])
+          : [];
+        if (normalizedPrompts.length === 0) {
+          return reject('Reazione pendente non valida o vuota.');
+        }
         await setRoomPendingReactionsTransaction(
           roomCode,
-          prompt ? [prompt] : [],
+          normalizedPrompts,
           payload.logEntry as { kind: CombatLogEntry['kind']; text: string } | undefined,
           intentTxOptions,
         );
@@ -5129,12 +5335,21 @@ export async function validateAndApplyRoomIntent(
       }
 
       case 'arena_set_pending_reactions': {
-        const prompts = Array.isArray(payload.prompts)
+        if (!isPlayerActiveBattleParticipant(roomDoc, intent.playerId)) {
+          return reject(
+            'Azione consentita solo ai partecipanti della battaglia attiva.',
+          );
+        }
+        const rawPrompts = Array.isArray(payload.prompts)
           ? (payload.prompts as PendingReactionPrompt[])
           : [];
+        const normalizedPrompts = normalizePendingReactions(rawPrompts);
+        if (normalizedPrompts.length === 0) {
+          return reject('Lista reazioni pendenti non valida o vuota.');
+        }
         await setRoomPendingReactionsTransaction(
           roomCode,
-          prompts,
+          normalizedPrompts,
           payload.logEntry as { kind: CombatLogEntry['kind']; text: string } | undefined,
           intentTxOptions,
         );
@@ -5309,20 +5524,38 @@ export async function validateAndApplyRoomIntent(
       }
 
       case 'arena_enqueue_entry_ability_prompts': {
-        const prompts = Array.isArray(payload.prompts)
-          ? (payload.prompts as PendingEntryAbilityPrompt[])
-          : [];
+        if (!isPlayerActiveBattleParticipant(roomDoc, intent.playerId)) {
+          return reject(
+            'Azione consentita solo ai partecipanti della battaglia attiva.',
+          );
+        }
+        const rawPrompts = Array.isArray(payload.prompts)
+          ? payload.prompts
+          : payload.prompts && typeof payload.prompts === 'object'
+            ? [payload.prompts]
+            : [];
+        const normalizedPrompts = normalizePendingEntryAbilities(rawPrompts);
+        if (normalizedPrompts.length === 0) {
+          return reject('Nessun prompt abilità di ingresso valido.');
+        }
         await enqueueRoomEntryAbilityPromptsTransaction(
           roomCode,
-          prompts,
+          normalizedPrompts,
           intentTxOptions,
         );
         return finishApplied();
       }
 
       case 'arena_update_battlefield': {
+        if (!isPlayerActiveBattleParticipant(roomDoc, intent.playerId)) {
+          return reject(
+            'Azione consentita solo ai partecipanti della battaglia attiva.',
+          );
+        }
         const patch =
-          payload.patch && typeof payload.patch === 'object'
+          payload.patch &&
+          typeof payload.patch === 'object' &&
+          !Array.isArray(payload.patch)
             ? (payload.patch as Partial<BattlefieldState>)
             : null;
         if (!patch) {
@@ -5350,15 +5583,65 @@ export async function validateAndApplyRoomIntent(
       }
 
       case 'arena_baton_pass_switch': {
-        const bpPayload = payload.payload as
-          | Parameters<typeof applyRoomBatonPassSwitchTransaction>[1]
-          | undefined;
+        if (!isPlayerActiveBattleParticipant(roomDoc, intent.playerId)) {
+          return reject(
+            'Azione consentita solo ai partecipanti della battaglia attiva.',
+          );
+        }
+        const bpPayload =
+          payload.payload &&
+          typeof payload.payload === 'object' &&
+          !Array.isArray(payload.payload)
+            ? (payload.payload as Parameters<
+                typeof applyRoomBatonPassSwitchTransaction
+              >[1])
+            : undefined;
         const patchId =
           typeof payload.patchId === 'string'
             ? payload.patchId
             : generatePatchId();
-        if (!bpPayload) {
+        if (
+          !bpPayload ||
+          (bpPayload.side !== 'attacker' && bpPayload.side !== 'defender') ||
+          typeof bpPayload.outgoingPokemonId !== 'string' ||
+          !bpPayload.outgoingPokemonId ||
+          typeof bpPayload.incomingPokemonId !== 'string' ||
+          !bpPayload.incomingPokemonId ||
+          typeof bpPayload.incomingRefId !== 'string' ||
+          !bpPayload.incomingRefId
+        ) {
           return reject('Payload Staffetta non valido.');
+        }
+        const sideRefId =
+          bpPayload.side === 'attacker'
+            ? roomDoc.arena.attackerId
+            : roomDoc.arena.defenderId;
+        if (!isIntentPokemonOwnedByPlayer(roomDoc, intent.playerId, sideRefId)) {
+          return reject('Lato Staffetta non posseduto dal giocatore.');
+        }
+        const ownTeam = roomDoc.players?.[intent.playerId]?.team ?? [];
+        const ownsOutgoing = ownTeam.some(
+          (p) => p.instanceId === bpPayload.outgoingPokemonId,
+        );
+        const ownsIncoming = ownTeam.some(
+          (p) => p.instanceId === bpPayload.incomingPokemonId,
+        );
+        const expectedIncomingId = bpPayload.incomingRefId.startsWith(
+          `${intent.playerId}:`,
+        )
+          ? bpPayload.incomingRefId.slice(intent.playerId.length + 1)
+          : bpPayload.incomingRefId;
+        if (
+          !ownsOutgoing ||
+          !ownsIncoming ||
+          !isIntentPokemonOwnedByPlayer(
+            roomDoc,
+            intent.playerId,
+            bpPayload.incomingRefId,
+          ) ||
+          expectedIncomingId !== bpPayload.incomingPokemonId
+        ) {
+          return reject('Pokémon Staffetta non posseduti dal giocatore.');
         }
         await applyRoomBatonPassSwitchTransaction(
           roomCode,
@@ -5370,18 +5653,33 @@ export async function validateAndApplyRoomIntent(
       }
 
       case 'arena_record_ball_fetch': {
+        if (!isPlayerActiveBattleParticipant(roomDoc, intent.playerId)) {
+          return reject(
+            'Azione consentita solo ai partecipanti della battaglia attiva.',
+          );
+        }
         const refId = typeof payload.refId === 'string' ? payload.refId : '';
         if (!refId) {
           return reject('refId Ball Fetch non valido.');
+        }
+        if (!isIntentPokemonOwnedByPlayer(roomDoc, intent.playerId, refId)) {
+          return reject('Pokémon Ball Fetch non posseduto dal giocatore.');
         }
         await recordRoomBallFetchTransaction(roomCode, refId, intentTxOptions);
         return finishApplied();
       }
 
       case 'arena_patch_pokemon': {
+        if (!isPlayerActiveBattleParticipant(roomDoc, intent.playerId)) {
+          return reject(
+            'Azione consentita solo ai partecipanti della battaglia attiva.',
+          );
+        }
         const refId = typeof payload.refId === 'string' ? payload.refId : '';
         const patch =
-          payload.patch && typeof payload.patch === 'object'
+          payload.patch &&
+          typeof payload.patch === 'object' &&
+          !Array.isArray(payload.patch)
             ? (payload.patch as Partial<PokemonInstance>)
             : null;
         const patchId =
@@ -5412,6 +5710,9 @@ export async function validateAndApplyRoomIntent(
                 INTENT_BATTLE_SAFE_POKEMON_FIELDS.has(k),
               ),
             );
+        if (!isOwned && Object.keys(safePatch).length === 0) {
+          return reject('Nessun campo consentito nella patch Pokémon.');
+        }
         await patchRoomPokemonTransaction(
           roomCode,
           refId,

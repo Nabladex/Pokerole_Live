@@ -354,6 +354,64 @@ service cloud.firestore {
                 && arenaMapHasNoMasterBattleOptions(payload.patch)
               )
             )
+            && (
+              kind != 'arena_apply_move_stat_change'
+              || (
+                hasPayload
+                && 'side' in payload
+                && payload.side in ['attacker', 'defender']
+                && 'key' in payload
+                && payload.key in [
+                  'strength',
+                  'dexterity',
+                  'special',
+                  'defense',
+                  'spDefense',
+                  'accuracy'
+                ]
+                && 'delta' in payload
+                && payload.delta is number
+              )
+            )
+            && (
+              kind != 'arena_baton_pass_switch'
+              || (
+                hasPayload
+                && 'payload' in payload
+                && payload.payload is map
+                && 'side' in payload.payload
+                && payload.payload.side in ['attacker', 'defender']
+                && 'outgoingPokemonId' in payload.payload
+                && payload.payload.outgoingPokemonId is string
+                && payload.payload.outgoingPokemonId.size() > 0
+                && 'incomingPokemonId' in payload.payload
+                && payload.payload.incomingPokemonId is string
+                && payload.payload.incomingPokemonId.size() > 0
+                && 'incomingRefId' in payload.payload
+                && payload.payload.incomingRefId is string
+                && payload.payload.incomingRefId.size() > 0
+              )
+            )
+            && (
+              kind != 'arena_patch_pokemon'
+              || (
+                hasPayload
+                && 'refId' in payload
+                && payload.refId is string
+                && payload.refId.size() > 0
+                && 'patch' in payload
+                && payload.patch is map
+              )
+            )
+            && (
+              kind != 'arena_record_ball_fetch'
+              || (
+                hasPayload
+                && 'refId' in payload
+                && payload.refId is string
+                && payload.refId.size() > 0
+              )
+            )
           );
       }
 

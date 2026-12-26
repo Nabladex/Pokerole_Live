@@ -812,3 +812,137 @@ test('enforces live_battle_patch allowlist and claim_captured_wild payload valid
     }),
   );
 });
+
+test('enforces defense-in-depth payload validation for arena_apply_move_stat_change, arena_baton_pass_switch, arena_patch_pokemon, and arena_record_ball_fetch', async () => {
+  const p1Db = testEnv.authenticatedContext(PLAYER1_UID).firestore();
+
+  // 1. arena_apply_move_stat_change: valid succeeds, invalid key / side / non-numeric delta fails
+  await assertSucceeds(
+    setDoc(doc(p1Db, 'rooms', ROOM_CODE, 'intents', 'intent-stat-ok'), {
+      intentId: 'intent-stat-ok',
+      kind: 'arena_apply_move_stat_change',
+      playerId: 'player-1',
+      authUid: PLAYER1_UID,
+      status: 'pending',
+      createdAt: 7000,
+      payload: { side: 'defender', key: 'defense', delta: -2 },
+    }),
+  );
+  await assertFails(
+    setDoc(doc(p1Db, 'rooms', ROOM_CODE, 'intents', 'intent-stat-bad-key'), {
+      intentId: 'intent-stat-bad-key',
+      kind: 'arena_apply_move_stat_change',
+      playerId: 'player-1',
+      authUid: PLAYER1_UID,
+      status: 'pending',
+      createdAt: 7001,
+      payload: { side: 'attacker', key: 'canaryStatKey', delta: -3 },
+    }),
+  );
+  await assertFails(
+    setDoc(doc(p1Db, 'rooms', ROOM_CODE, 'intents', 'intent-stat-bad-delta'), {
+      intentId: 'intent-stat-bad-delta',
+      kind: 'arena_apply_move_stat_change',
+      playerId: 'player-1',
+      authUid: PLAYER1_UID,
+      status: 'pending',
+      createdAt: 7002,
+      payload: { side: 'attacker', key: 'strength', delta: 'not-a-number' },
+    }),
+  );
+
+  // 2. arena_baton_pass_switch: valid succeeds, missing fields or bad side fails
+  await assertSucceeds(
+    setDoc(doc(p1Db, 'rooms', ROOM_CODE, 'intents', 'intent-bp-ok'), {
+      intentId: 'intent-bp-ok',
+      kind: 'arena_baton_pass_switch',
+      playerId: 'player-1',
+      authUid: PLAYER1_UID,
+      status: 'pending',
+      createdAt: 7010,
+      payload: {
+        patchId: 'bp-1',
+        payload: {
+          side: 'attacker',
+          outgoingPokemonId: 'p1-mon-a',
+          incomingPokemonId: 'p1-mon-b',
+          incomingRefId: 'player-1:p1-mon-b',
+        },
+      },
+    }),
+  );
+  await assertFails(
+    setDoc(doc(p1Db, 'rooms', ROOM_CODE, 'intents', 'intent-bp-bad'), {
+      intentId: 'intent-bp-bad',
+      kind: 'arena_baton_pass_switch',
+      playerId: 'player-1',
+      authUid: PLAYER1_UID,
+      status: 'pending',
+      createdAt: 7011,
+      payload: {
+        payload: {
+          side: 'invalid-side',
+          outgoingPokemonId: 'p1-mon-a',
+          incomingPokemonId: 'p1-mon-b',
+          incomingRefId: 'player-1:p1-mon-b',
+        },
+      },
+    }),
+  );
+
+  // 3. arena_patch_pokemon: valid succeeds, empty refId or non-map patch fails
+  await assertSucceeds(
+    setDoc(doc(p1Db, 'rooms', ROOM_CODE, 'intents', 'intent-patch-ok'), {
+      intentId: 'intent-patch-ok',
+      kind: 'arena_patch_pokemon',
+      playerId: 'player-1',
+      authUid: PLAYER1_UID,
+      status: 'pending',
+      createdAt: 7020,
+      payload: {
+        refId: 'player-1:p1-mon-a',
+        patch: { currentHp: 8 },
+        patchId: 'patch-ok',
+      },
+    }),
+  );
+  await assertFails(
+    setDoc(doc(p1Db, 'rooms', ROOM_CODE, 'intents', 'intent-patch-bad'), {
+      intentId: 'intent-patch-bad',
+      kind: 'arena_patch_pokemon',
+      playerId: 'player-1',
+      authUid: PLAYER1_UID,
+      status: 'pending',
+      createdAt: 7021,
+      payload: {
+        refId: '',
+        patch: { currentHp: 0 },
+      },
+    }),
+  );
+
+  // 4. arena_record_ball_fetch: valid succeeds, missing/empty refId fails
+  await assertSucceeds(
+    setDoc(doc(p1Db, 'rooms', ROOM_CODE, 'intents', 'intent-ball-fetch-ok'), {
+      intentId: 'intent-ball-fetch-ok',
+      kind: 'arena_record_ball_fetch',
+      playerId: 'player-1',
+      authUid: PLAYER1_UID,
+      status: 'pending',
+      createdAt: 7030,
+      payload: { refId: 'player-1:p1-mon-a' },
+    }),
+  );
+  await assertFails(
+    setDoc(doc(p1Db, 'rooms', ROOM_CODE, 'intents', 'intent-ball-fetch-bad'), {
+      intentId: 'intent-ball-fetch-bad',
+      kind: 'arena_record_ball_fetch',
+      playerId: 'player-1',
+      authUid: PLAYER1_UID,
+      status: 'pending',
+      createdAt: 7031,
+      payload: { refId: '' },
+    }),
+  );
+});
+
