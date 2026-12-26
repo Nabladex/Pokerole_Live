@@ -1410,7 +1410,7 @@ export function MapTab({ data, onOpenSkillCheck }: MapTabProps) {
                 onClick={() => setActiveTool('terrain')}
                 className={`inline-flex min-h-8 items-center gap-1.5 rounded-lg border px-2.5 text-xs font-bold transition-colors ${
                   activeTool === 'terrain'
-                    ? 'border-[#649E36] bg-[#649E36] text-white'
+                    ? 'border-[var(--pr-accent-emerald)] bg-[var(--pr-accent-emerald)] text-[var(--pr-on-emerald)]'
                     : 'border-[var(--pr-border-strong)] bg-[var(--pr-surface-alt)] text-[var(--pr-text)] hover:bg-[var(--pr-surface-hover)]'
                 }`}
               />
@@ -1682,7 +1682,7 @@ export function MapTab({ data, onOpenSkillCheck }: MapTabProps) {
           role={toast.tone === 'error' ? 'alert' : 'status'}
           className={
             toast.tone === 'error'
-              ? 'rounded-lg border border-[var(--pr-accent-crimson)]/45 bg-[var(--pr-accent-crimson)]/12 px-3 py-1.5 text-xs font-bold text-[var(--pr-accent-crimson)]'
+              ? 'rounded-lg border border-[var(--pr-accent-crimson)]/45 bg-[var(--pr-chip-crimson-bg)] px-3 py-1.5 text-xs font-bold text-[var(--pr-accent-crimson-text)]'
               : 'rounded-lg border border-[#267D73]/40 bg-[#267D73]/15 px-3 py-1.5 text-xs font-bold text-[var(--pr-text)]'
           }
         >

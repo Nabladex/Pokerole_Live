@@ -1652,9 +1652,10 @@ export const MapCanvas = memo(function MapCanvas({
                       style={{ left: `${hs.x}%`, top: `${hs.y}%` }}
                     >
                       <span
-                        className="relative flex h-8 w-8 items-center justify-center rounded-full border-2 border-white text-white shadow-md"
+                        className="relative flex h-8 w-8 items-center justify-center rounded-full border-2 border-white shadow-md"
                         style={{
                           backgroundColor: meta.color,
+                          color: meta.inkColor,
                           opacity: hs.hiddenFromPlayers ? 0.6 : 1,
                         }}
                       >

@@ -504,7 +504,7 @@ export function TrainerDialog({ open, onClose }: TrainerDialogProps) {
                       <button
                         type="button"
                         onClick={() => updateTrainer({ avatarUrl: undefined })}
-                        className="inline-flex min-h-8 items-center gap-1 rounded-lg border border-[var(--pr-accent-crimson)]/45 bg-[var(--pr-accent-crimson)]/10 px-2 text-[11px] font-bold text-[var(--pr-accent-crimson-text)] hover:bg-[var(--pr-accent-crimson)]/20"
+                        className="inline-flex min-h-8 items-center gap-1 rounded-lg border border-[var(--pr-accent-crimson)]/45 bg-[var(--pr-chip-crimson-bg)] px-2 text-[11px] font-bold text-[var(--pr-accent-crimson-text)] hover:bg-[var(--pr-accent-crimson)]/20"
                       >
                         <Trash2 className="h-3 w-3" aria-hidden="true" />
                         <span>Rimuovi</span>
@@ -680,7 +680,7 @@ export function TrainerDialog({ open, onClose }: TrainerDialogProps) {
                         statuses: [],
                       })
                     }
-                    className="ml-auto inline-flex items-center gap-1 rounded-md border border-[var(--pr-accent-emerald)]/50 bg-[var(--pr-accent-emerald)]/15 px-2.5 py-1.5 text-xs font-semibold text-[var(--pr-accent-emerald)] transition-colors hover:bg-[var(--pr-accent-emerald)]/25"
+                    className="ml-auto inline-flex items-center gap-1 rounded-md border border-[var(--pr-accent-emerald)]/50 bg-[var(--pr-chip-emerald-bg)] px-2.5 py-1.5 text-xs font-semibold text-[var(--pr-accent-emerald-text)] transition-colors hover:bg-[var(--pr-accent-emerald)]/25"
                   >
                     <RotateCcw className="h-3 w-3" aria-hidden="true" />
                     Riposo
@@ -750,7 +750,7 @@ export function TrainerDialog({ open, onClose }: TrainerDialogProps) {
                         onClick={() => toggleTrainerStatus(stId)}
                         className={`pr-target-min inline-flex items-center gap-1 rounded-md border px-2 py-1 text-[10px] font-semibold transition-colors ${
                           active
-                            ? 'border-[var(--pr-accent-gold)] bg-[var(--pr-accent-gold)]/20 text-[var(--pr-accent-gold)]'
+                            ? 'border-[var(--pr-accent-gold)] bg-[var(--pr-chip-gold-bg)] text-[var(--pr-accent-gold-text)]'
                             : 'border-[var(--pr-border)] bg-[var(--pr-surface)] text-[var(--pr-text-muted)] hover:border-[var(--pr-border-strong)] hover:text-[var(--pr-text)]'
                         }`}
                       >
@@ -817,7 +817,7 @@ export function TrainerDialog({ open, onClose }: TrainerDialogProps) {
                     />
                     Cariche Pietrachiave
                   </span>
-                  <span className="inline-flex items-center gap-1 rounded-full border border-[var(--pr-accent-violet)]/40 bg-[var(--pr-accent-violet)]/15 px-2 py-0.5 font-mono-num text-xs font-bold text-[var(--pr-accent-violet)]">
+                  <span className="inline-flex items-center gap-1 rounded-full border border-[var(--pr-accent-violet)]/40 bg-[var(--pr-chip-violet-bg)] px-2 py-0.5 font-mono-num text-xs font-bold text-[var(--pr-accent-violet-text)]">
                     <PokeballIcon size={12} />
                     {trainer.megaCharges ?? 10}/10
                   </span>
@@ -850,7 +850,7 @@ export function TrainerDialog({ open, onClose }: TrainerDialogProps) {
                   <button
                     type="button"
                     onClick={() => updateTrainer({ megaCharges: 10 })}
-                    className="ml-auto inline-flex items-center gap-1 rounded-md border border-[var(--pr-accent-violet)]/45 bg-[var(--pr-accent-violet)]/15 px-2.5 py-1.5 text-xs font-semibold text-[var(--pr-accent-violet)] transition-colors hover:bg-[var(--pr-accent-violet)]/25"
+                    className="ml-auto inline-flex items-center gap-1 rounded-md border border-[var(--pr-accent-violet)]/45 bg-[var(--pr-chip-violet-bg)] px-2.5 py-1.5 text-xs font-semibold text-[var(--pr-accent-violet-text)] transition-colors hover:bg-[var(--pr-accent-violet)]/25"
                   >
                     <RotateCcw className="h-3 w-3" aria-hidden="true" />
                     Ricarica 10/10
@@ -1202,7 +1202,7 @@ export function TrainerDialog({ open, onClose }: TrainerDialogProps) {
                   </h3>
                 </div>
                 {promo.canPromote && promo.nextRank && (
-                  <span className="inline-flex items-center gap-1 rounded-full border border-[var(--pr-accent-gold)]/50 bg-[var(--pr-accent-gold)]/15 px-2.5 py-0.5 text-[11px] font-bold text-[var(--pr-accent-gold)]">
+                  <span className="inline-flex items-center gap-1 rounded-full border border-[var(--pr-accent-gold)]/50 bg-[var(--pr-chip-gold-bg)] px-2.5 py-0.5 text-[11px] font-bold text-[var(--pr-accent-gold-text)]">
                     <Sparkles className="h-3 w-3" aria-hidden="true" />
                     Pronto per{' '}
                     {(RANK_CONFIGS[promo.nextRank] ?? RANK_CONFIGS.starter).nameIt}!
@@ -1269,7 +1269,7 @@ export function TrainerDialog({ open, onClose }: TrainerDialogProps) {
             </div>
 
             {isRoomLive && isMaster && (
-              <p className="rounded-lg border border-[var(--pr-accent-gold)]/40 bg-[var(--pr-accent-gold)]/10 px-3 py-2 text-[11px] font-medium text-[var(--pr-text)]">
+              <p className="rounded-lg border border-[var(--pr-accent-gold)]/40 bg-[var(--pr-chip-gold-bg)] px-3 py-2 text-[11px] font-medium text-[var(--pr-text)]">
                 Nota Master: in Stanza Live puoi assegnare Medaglie e Fiocchi ai
                 giocatori anche dal Pannello Master (blocco 3.0-J), oppure
                 direttamente qui per il tuo profilo.
@@ -1299,7 +1299,7 @@ export function TrainerDialog({ open, onClose }: TrainerDialogProps) {
                   {(trainer.badgeList ?? []).map((b) => (
                     <span
                       key={b.id}
-                      className="inline-flex items-center gap-1.5 rounded-lg border border-[var(--pr-accent-gold)]/45 bg-[var(--pr-accent-gold)]/15 px-2.5 py-1 text-xs font-semibold text-[var(--pr-text)]"
+                      className="inline-flex items-center gap-1.5 rounded-lg border border-[var(--pr-accent-gold)]/45 bg-[var(--pr-chip-gold-bg)] px-2.5 py-1 text-xs font-semibold text-[var(--pr-text)]"
                     >
                       <GymBadgeIcon
                         size={14}
@@ -1342,7 +1342,7 @@ export function TrainerDialog({ open, onClose }: TrainerDialogProps) {
                   type="button"
                   disabled={awardBusy || !newBadgeName.trim()}
                   onClick={() => void handleAddBadge()}
-                  className="inline-flex shrink-0 items-center justify-center gap-1 rounded-lg border border-[var(--pr-accent-gold)]/50 bg-[var(--pr-accent-gold)]/15 px-3 py-1.5 text-xs font-semibold text-[var(--pr-accent-gold)] transition-colors hover:bg-[var(--pr-accent-gold)]/25 disabled:opacity-50"
+                  className="inline-flex shrink-0 items-center justify-center gap-1 rounded-lg border border-[var(--pr-accent-gold)]/50 bg-[var(--pr-chip-gold-bg)] px-3 py-1.5 text-xs font-semibold text-[var(--pr-accent-gold-text)] transition-colors hover:bg-[var(--pr-accent-gold)]/25 disabled:opacity-50"
                 >
                   <Plus className="h-3.5 w-3.5" aria-hidden="true" />
                   Aggiungi
@@ -1373,7 +1373,7 @@ export function TrainerDialog({ open, onClose }: TrainerDialogProps) {
                   {(trainer.ribbons ?? []).map((ribbon, idx) => (
                     <span
                       key={`${ribbon}-${idx}`}
-                      className="inline-flex items-center gap-1.5 rounded-lg border border-[var(--pr-accent-violet)]/45 bg-[var(--pr-accent-violet)]/15 px-2.5 py-1 text-xs font-semibold text-[var(--pr-text)]"
+                      className="inline-flex items-center gap-1.5 rounded-lg border border-[var(--pr-accent-violet)]/45 bg-[var(--pr-chip-violet-bg)] px-2.5 py-1 text-xs font-semibold text-[var(--pr-text)]"
                     >
                       <ContestRibbonIcon
                         size={14}
@@ -1413,7 +1413,7 @@ export function TrainerDialog({ open, onClose }: TrainerDialogProps) {
                   type="button"
                   disabled={awardBusy || !newRibbonName.trim()}
                   onClick={() => void handleAddRibbon()}
-                  className="inline-flex shrink-0 items-center justify-center gap-1 rounded-lg border border-[var(--pr-accent-violet)]/50 bg-[var(--pr-accent-violet)]/15 px-3 py-1.5 text-xs font-semibold text-[var(--pr-accent-violet)] transition-colors hover:bg-[var(--pr-accent-violet)]/25 disabled:opacity-50"
+                  className="inline-flex shrink-0 items-center justify-center gap-1 rounded-lg border border-[var(--pr-accent-violet)]/50 bg-[var(--pr-chip-violet-bg)] px-3 py-1.5 text-xs font-semibold text-[var(--pr-accent-violet-text)] transition-colors hover:bg-[var(--pr-accent-violet)]/25 disabled:opacity-50"
                 >
                   <Plus className="h-3.5 w-3.5" aria-hidden="true" />
                   Aggiungi

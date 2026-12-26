@@ -851,7 +851,7 @@ export function ShopBagDialog({
                   type="button"
                   disabled={transferBusy || trainer.money < transferMoneyAmount}
                   onClick={() => void handleQuickMoneyTransfer()}
-                  className="pr-btn-compact shrink-0 rounded-lg border border-[var(--pr-accent-gold)]/50 bg-[var(--pr-accent-gold)]/15 px-3 py-1 text-xs font-bold text-[var(--pr-accent-gold)] transition-colors hover:bg-[var(--pr-accent-gold)]/25 disabled:opacity-40"
+                  className="pr-btn-compact shrink-0 rounded-lg border border-[var(--pr-accent-gold)]/50 bg-[var(--pr-chip-gold-bg)] px-3 py-1 text-xs font-bold text-[var(--pr-accent-gold-text)] transition-colors hover:bg-[var(--pr-accent-gold)]/25 disabled:opacity-40"
                 >
                   {transferBusy ? 'Invio...' : `Invia ₽${transferMoneyAmount}`}
                 </button>
@@ -906,7 +906,7 @@ export function ShopBagDialog({
                       transferItemQty
                   }
                   onClick={() => void handleQuickItemTransfer()}
-                  className="pr-btn-compact shrink-0 rounded-lg border border-[var(--pr-accent-emerald)]/50 bg-[var(--pr-accent-emerald)]/15 px-2.5 py-1 text-xs font-bold text-[var(--pr-accent-emerald)] transition-colors hover:bg-[var(--pr-accent-emerald)]/25 disabled:opacity-40"
+                  className="pr-btn-compact shrink-0 rounded-lg border border-[var(--pr-accent-emerald)]/50 bg-[var(--pr-chip-emerald-bg)] px-2.5 py-1 text-xs font-bold text-[var(--pr-accent-emerald-text)] transition-colors hover:bg-[var(--pr-accent-emerald)]/25 disabled:opacity-40"
                 >
                   {transferBusy ? 'Invio...' : `Invia ×${transferItemQty}`}
                 </button>
@@ -942,8 +942,8 @@ export function ShopBagDialog({
             role="status"
             className={`flex items-center justify-between gap-2 rounded-xl border px-3 py-2 text-xs font-semibold ${
               notice.ok
-                ? 'border-[var(--pr-accent-emerald)]/50 bg-[var(--pr-accent-emerald)]/15 text-[var(--pr-accent-emerald)]'
-                : 'border-[var(--pr-accent-crimson)]/50 bg-[var(--pr-accent-crimson)]/15 text-[var(--pr-accent-crimson-text)]'
+                ? 'border-[var(--pr-accent-emerald)]/50 bg-[var(--pr-chip-emerald-bg)] text-[var(--pr-accent-emerald-text)]'
+                : 'border-[var(--pr-accent-crimson)]/50 bg-[var(--pr-chip-crimson-bg)] text-[var(--pr-accent-crimson-text)]'
             }`}
           >
             <span>{notice.text}</span>
@@ -984,8 +984,8 @@ export function ShopBagDialog({
                   <span
                     className={`font-mono-num inline-flex items-center gap-1 rounded-md border px-2 py-0.5 text-[11px] font-semibold ${
                       selectedVitaminsUsed >= MAX_TOTAL_VITAMINS_PER_POKEMON
-                        ? 'border-[var(--pr-accent-gold)]/50 bg-[var(--pr-accent-gold)]/15 text-[var(--pr-accent-gold)]'
-                        : 'border-[var(--pr-accent-emerald)]/45 bg-[var(--pr-accent-emerald)]/12 text-[var(--pr-accent-emerald)]'
+                        ? 'border-[var(--pr-accent-gold)]/50 bg-[var(--pr-chip-gold-bg)] text-[var(--pr-accent-gold-text)]'
+                        : 'border-[var(--pr-accent-emerald)]/45 bg-[var(--pr-chip-emerald-bg)] text-[var(--pr-accent-emerald-text)]'
                     }`}
                   >
                     <HpHeartIcon size={12} />
@@ -1132,7 +1132,7 @@ export function ShopBagDialog({
                             type="button"
                             disabled={isVit && vitaminBusy}
                             onClick={() => void handleUseOnPokemon(item, 'use')}
-                            className="rounded-lg border border-[var(--pr-accent-emerald)]/50 bg-[var(--pr-accent-emerald)]/15 px-3 py-1.5 text-xs font-semibold text-[var(--pr-accent-emerald)] transition-colors hover:bg-[var(--pr-accent-emerald)]/25 disabled:opacity-40"
+                            className="rounded-lg border border-[var(--pr-accent-emerald)]/50 bg-[var(--pr-chip-emerald-bg)] px-3 py-1.5 text-xs font-semibold text-[var(--pr-accent-emerald-text)] transition-colors hover:bg-[var(--pr-accent-emerald)]/25 disabled:opacity-40"
                           >
                             {isVit ? 'Somministra' : 'Usa'}
                           </button>
@@ -1145,8 +1145,8 @@ export function ShopBagDialog({
                             }
                             className={`rounded-lg border px-3 py-1.5 text-xs font-semibold transition-colors ${
                               canConsume
-                                ? 'border-[var(--pr-accent-sky)]/50 bg-[var(--pr-accent-sky)]/15 text-[var(--pr-accent-sky)] hover:bg-[var(--pr-accent-sky)]/25'
-                                : 'border-[var(--pr-accent-emerald)]/50 bg-[var(--pr-accent-emerald)]/15 text-[var(--pr-accent-emerald)] hover:bg-[var(--pr-accent-emerald)]/25'
+                                ? 'border-[var(--pr-accent-sky)]/50 bg-[var(--pr-chip-sky-bg)] text-[var(--pr-accent-sky-text)] hover:bg-[var(--pr-accent-sky)]/25'
+                                : 'border-[var(--pr-accent-emerald)]/50 bg-[var(--pr-chip-emerald-bg)] text-[var(--pr-accent-emerald-text)] hover:bg-[var(--pr-accent-emerald)]/25'
                             }`}
                           >
                             Equipaggia
@@ -1219,7 +1219,7 @@ export function ShopBagDialog({
                           type="button"
                           disabled={trainer.money < item.price * 5}
                           onClick={() => handleBuy(item, 5)}
-                          className="rounded-lg border border-[var(--pr-accent-emerald)]/50 bg-[var(--pr-accent-emerald)]/15 px-2.5 py-1.5 text-xs font-semibold text-[var(--pr-accent-emerald)] transition-colors hover:bg-[var(--pr-accent-emerald)]/25 disabled:cursor-not-allowed disabled:opacity-40"
+                          className="rounded-lg border border-[var(--pr-accent-emerald)]/50 bg-[var(--pr-chip-emerald-bg)] px-2.5 py-1.5 text-xs font-semibold text-[var(--pr-accent-emerald-text)] transition-colors hover:bg-[var(--pr-accent-emerald)]/25 disabled:cursor-not-allowed disabled:opacity-40"
                         >
                           ×5
                         </button>
@@ -1234,7 +1234,7 @@ export function ShopBagDialog({
                       <button
                         type="button"
                         onClick={() => handleMasterGrant(item)}
-                        className="pr-target-min ml-auto inline-flex items-center gap-1 rounded-lg border border-[var(--pr-accent-gold)]/50 bg-[var(--pr-accent-gold)]/15 px-2 py-1 text-[11px] font-semibold text-[var(--pr-accent-gold)] transition-colors hover:bg-[var(--pr-accent-gold)]/25"
+                        className="pr-target-min ml-auto inline-flex items-center gap-1 rounded-lg border border-[var(--pr-accent-gold)]/50 bg-[var(--pr-chip-gold-bg)] px-2 py-1 text-[11px] font-semibold text-[var(--pr-accent-gold-text)] transition-colors hover:bg-[var(--pr-accent-gold)]/25"
                       >
                         <Plus className="h-3 w-3" aria-hidden="true" />
                         Master +1
@@ -1265,7 +1265,7 @@ export function ShopBagDialog({
                   </p>
                 </div>
                 {canOverrideCraft && (
-                  <label className="inline-flex cursor-pointer items-center gap-2 rounded-lg border border-[var(--pr-accent-gold)]/45 bg-[var(--pr-accent-gold)]/15 px-2.5 py-1.5 text-[11px] font-semibold text-[var(--pr-accent-gold)]">
+                  <label className="inline-flex cursor-pointer items-center gap-2 rounded-lg border border-[var(--pr-accent-gold)]/45 bg-[var(--pr-chip-gold-bg)] px-2.5 py-1.5 text-[11px] font-semibold text-[var(--pr-accent-gold-text)]">
                     <input
                       type="checkbox"
                       checked={craftMasterOverride}
@@ -1322,8 +1322,8 @@ export function ShopBagDialog({
                         <span
                           className={`font-mono-num shrink-0 rounded-md border px-2 py-0.5 text-[11px] font-bold ${
                             moneyOk
-                              ? 'border-[var(--pr-accent-emerald)]/50 bg-[var(--pr-accent-emerald)]/15 text-[var(--pr-accent-emerald)]'
-                              : 'border-[var(--pr-accent-crimson)]/50 bg-[var(--pr-accent-crimson)]/15 text-[var(--pr-accent-crimson-text)]'
+                              ? 'border-[var(--pr-accent-emerald)]/50 bg-[var(--pr-chip-emerald-bg)] text-[var(--pr-accent-emerald-text)]'
+                              : 'border-[var(--pr-accent-crimson)]/50 bg-[var(--pr-chip-crimson-bg)] text-[var(--pr-accent-crimson-text)]'
                           }`}
                         >
                           ₽{recipe.pokedollarCost}
@@ -1346,8 +1346,8 @@ export function ShopBagDialog({
                                 key={ing.itemId}
                                 className={`rounded-md border px-2 py-0.5 text-[10px] font-semibold ${
                                   ok
-                                    ? 'border-[var(--pr-accent-emerald)]/45 bg-[var(--pr-accent-emerald)]/12 text-[var(--pr-accent-emerald)]'
-                                    : 'border-[var(--pr-accent-crimson)]/45 bg-[var(--pr-accent-crimson)]/12 text-[var(--pr-accent-crimson-text)]'
+                                    ? 'border-[var(--pr-accent-emerald)]/45 bg-[var(--pr-chip-emerald-bg)] text-[var(--pr-accent-emerald-text)]'
+                                    : 'border-[var(--pr-accent-crimson)]/45 bg-[var(--pr-chip-crimson-bg)] text-[var(--pr-accent-crimson-text)]'
                                 }`}
                               >
                                 {ingName}: {have}/{ing.quantity}
@@ -1376,7 +1376,7 @@ export function ShopBagDialog({
                           onClick={() =>
                             handleRollCraftCheck(recipe.id, recipe.skillLabelIt)
                           }
-                          className="pr-target-min inline-flex items-center gap-1 rounded-lg border border-[var(--pr-accent-teal)]/50 bg-[var(--pr-accent-teal)]/15 px-2.5 py-1 text-[11px] font-semibold text-[var(--pr-accent-teal)] transition-colors hover:bg-[var(--pr-accent-teal)]/25"
+                          className="pr-target-min inline-flex items-center gap-1 rounded-lg border border-[var(--pr-accent-teal)]/50 bg-[var(--pr-chip-teal-bg)] px-2.5 py-1 text-[11px] font-semibold text-[var(--pr-accent-teal-text)] transition-colors hover:bg-[var(--pr-accent-teal)]/25"
                         >
                           <D6SuccessIcon size={13} />
                           Tira Prova

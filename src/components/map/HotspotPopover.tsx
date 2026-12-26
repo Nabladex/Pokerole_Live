@@ -71,8 +71,8 @@ export function HotspotPopover({
     >
       <div className="flex max-h-[90dvh] flex-col">
         <div
-          className="flex shrink-0 items-center justify-between gap-2 px-4 py-3 text-white"
-          style={{ backgroundColor: meta.color }}
+          className="flex shrink-0 items-center justify-between gap-2 px-4 py-3"
+          style={{ backgroundColor: meta.color, color: meta.inkColor }}
         >
         <div className="flex min-w-0 items-center gap-2">
           <Icon className="h-5 w-5 shrink-0" aria-hidden="true" />
@@ -83,7 +83,7 @@ export function HotspotPopover({
             >
               {hotspot.label}
             </h2>
-            <p className="text-[11px] font-semibold text-white/85">
+            <p className="text-[11px] font-semibold">
               {meta.label}
             </p>
           </div>
@@ -92,7 +92,11 @@ export function HotspotPopover({
           type="button"
           onClick={onClose}
           aria-label="Chiudi punto interattivo"
-          className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-black/20 text-white hover:bg-black/35"
+          className={`inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-lg ${
+            meta.inkColor === '#111110'
+              ? 'bg-black/15 text-[#111110] hover:bg-black/25'
+              : 'bg-black/20 text-white hover:bg-black/35'
+          }`}
         >
           <X className="h-4 w-4" aria-hidden="true" />
         </button>
@@ -100,8 +104,8 @@ export function HotspotPopover({
 
       <div className="min-h-0 flex-1 space-y-3 overflow-y-auto overscroll-contain p-4 text-xs text-[var(--pr-text)]">
         {hotspot.hiddenFromPlayers && isMaster && (
-          <div className="flex items-center gap-1.5 rounded-lg border border-[var(--pr-accent-gold)]/50 bg-[var(--pr-accent-gold)]/12 px-2.5 py-1.5 text-[11px] font-semibold text-[var(--pr-text)]">
-            <EyeOff className="h-3.5 w-3.5 shrink-0 text-[var(--pr-accent-gold)]" aria-hidden="true" />
+          <div className="flex items-center gap-1.5 rounded-lg border border-[var(--pr-accent-gold)]/50 bg-[var(--pr-chip-gold-bg)] px-2.5 py-1.5 text-[11px] font-semibold text-[var(--pr-text)]">
+            <EyeOff className="h-3.5 w-3.5 shrink-0 text-[var(--pr-accent-gold-text)]" aria-hidden="true" />
             <span>Nascosto ai giocatori (visibile solo al Master)</span>
           </div>
         )}

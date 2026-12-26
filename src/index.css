@@ -29,6 +29,7 @@
   /* Borders */
   --pr-border: #b5b5af;
   --pr-border-strong: #414042;
+  --pr-border-input: #414042;
   --pr-border-accent: rgba(184, 37, 37, 0.42);
 
   /* Ink / Text (WCAG AA+) */
@@ -63,6 +64,14 @@
   --pr-accent-teal-text: #114c45;
   --pr-accent-sky-text: #0a4d59;
   --pr-accent-violet-text: #612b6e;
+
+  /* Semantic Tinted Chip Surfaces (WCAG 2.2 AA+ with paired --pr-accent-*-text over --pr-surface & --pr-surface-inset) */
+  --pr-chip-crimson-bg: rgba(168, 29, 29, 0.12);
+  --pr-chip-gold-bg: rgba(122, 79, 0, 0.12);
+  --pr-chip-emerald-bg: rgba(24, 96, 56, 0.12);
+  --pr-chip-teal-bg: rgba(24, 97, 89, 0.12);
+  --pr-chip-sky-bg: rgba(14, 98, 112, 0.12);
+  --pr-chip-violet-bg: rgba(122, 57, 138, 0.12);
 
   /* Theme-Aware Contest Category Foreground Text Tokens (WCAG 2.2 AA+ on light surfaces & tinted chips) */
   --pr-contest-cool-text: #8a2c0c;
@@ -171,6 +180,7 @@
   /* Borders */
   --pr-border: #4c4c4b;
   --pr-border-strong: #706f6f;
+  --pr-border-input: #92928c;
   --pr-border-accent: rgba(217, 64, 64, 0.48);
 
   /* Ink / Text (WCAG AA+) */
@@ -205,6 +215,14 @@
   --pr-accent-teal-text: #6bd9ce;
   --pr-accent-sky-text: #74d9eb;
   --pr-accent-violet-text: #dfb8f2;
+
+  /* Semantic Tinted Chip Surfaces (WCAG 2.2 AA+ with paired --pr-accent-*-text over --pr-surface & --pr-surface-inset) */
+  --pr-chip-crimson-bg: rgba(201, 50, 50, 0.16);
+  --pr-chip-gold-bg: rgba(232, 177, 62, 0.16);
+  --pr-chip-emerald-bg: rgba(74, 208, 134, 0.16);
+  --pr-chip-teal-bg: rgba(71, 199, 186, 0.16);
+  --pr-chip-sky-bg: rgba(76, 203, 224, 0.16);
+  --pr-chip-violet-bg: rgba(206, 158, 230, 0.16);
 
   /* Theme-Aware Contest Category Foreground Text Tokens (WCAG 2.2 AA+ on dark surfaces & tinted chips) */
   --pr-contest-cool-text: #fdba74;
@@ -705,7 +723,7 @@
     border-radius: var(--pr-radius-btn);
     background-color: var(--pr-surface-inset);
     color: var(--pr-text);
-    border: 1px solid var(--pr-border-strong);
+    border: 1px solid var(--pr-border-input);
     padding: 0.45rem 0.7rem;
     font-size: 0.875rem;
     transition: border-color 140ms ease, box-shadow 140ms ease;

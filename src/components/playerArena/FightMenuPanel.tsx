@@ -136,13 +136,13 @@ export function FightMenuPanel({
                         {showMega &&
                           (isMegaActive ? (
                             <>
-                              <span className="rounded-lg border border-[var(--pr-accent-violet)]/60 bg-[var(--pr-accent-violet)]/16 px-2 py-1 text-[11px] font-extrabold text-[var(--pr-accent-violet)]">
+                              <span className="rounded-lg border border-[var(--pr-accent-violet)]/60 bg-[var(--pr-chip-violet-bg)] px-2 py-1 text-[11px] font-extrabold text-[var(--pr-accent-violet-text)]">
                                 Mega Attiva
                               </span>
                               <button
                                 type="button"
                                 onClick={p.onMaintainMega}
-                                className="min-h-8 rounded-lg border border-[var(--pr-accent-violet)]/45 bg-[var(--pr-accent-violet)]/12 px-2 text-[11px] font-bold text-[var(--pr-accent-violet)] hover:bg-[var(--pr-accent-violet)]/22"
+                                className="min-h-8 rounded-lg border border-[var(--pr-accent-violet)]/45 bg-[var(--pr-chip-violet-bg)] px-2 text-[11px] font-bold text-[var(--pr-accent-violet-text)] hover:bg-[var(--pr-accent-violet)]/22"
                               >
                                 Mantieni (−1)
                               </button>
@@ -158,7 +158,7 @@ export function FightMenuPanel({
                             <button
                               type="button"
                               onClick={p.onActivateMega}
-                              className="min-h-9 rounded-lg border border-[var(--pr-accent-violet)]/60 bg-[var(--pr-accent-violet)]/15 px-2.5 text-xs font-extrabold text-[var(--pr-accent-violet)] hover:bg-[var(--pr-accent-violet)]/24"
+                              className="min-h-9 rounded-lg border border-[var(--pr-accent-violet)]/60 bg-[var(--pr-chip-violet-bg)] px-2.5 text-xs font-extrabold text-[var(--pr-accent-violet-text)] hover:bg-[var(--pr-accent-violet)]/24"
                             >
                               Megaevolvi
                               {!freeTransform && (
@@ -192,7 +192,7 @@ export function FightMenuPanel({
                             className={`min-h-9 rounded-lg border-2 px-2.5 text-xs font-extrabold transition-colors ${
                               p.useZMoveNext
                                 ? 'border-[var(--pr-accent-gold)] bg-[var(--pr-accent-gold)]/22 text-[var(--pr-text)] ring-2 ring-[var(--pr-accent-gold)]/45'
-                                : 'border-[var(--pr-accent-gold)]/55 bg-[var(--pr-accent-gold)]/12 text-[var(--pr-accent-gold)] hover:bg-[var(--pr-accent-gold)]/20'
+                                : 'border-[var(--pr-accent-gold)]/55 bg-[var(--pr-chip-gold-bg)] text-[var(--pr-accent-gold-text)] hover:bg-[var(--pr-accent-gold)]/20'
                             }`}
                           >
                             Mossa Z{' '}
@@ -204,7 +204,7 @@ export function FightMenuPanel({
 
                         {showDyna &&
                           (isAttackerDynamax ? (
-                            <span className="rounded-lg border border-[var(--pr-accent-crimson)]/60 bg-[var(--pr-accent-crimson)]/16 px-2.5 py-1 text-[11px] font-extrabold text-[var(--pr-accent-crimson)]">
+                            <span className="rounded-lg border border-[var(--pr-accent-crimson)]/60 bg-[var(--pr-chip-crimson-bg)] px-2.5 py-1 text-[11px] font-extrabold text-[var(--pr-accent-crimson-text)]">
                               {isAttackerGigamax ? 'GIGAMAX' : 'DYNAMAX'}
                               {attackerTransform?.roundsRemaining
                                 ? ` • ${attackerTransform.roundsRemaining}R`
@@ -218,7 +218,7 @@ export function FightMenuPanel({
                                   availTransforms.dynamax.isGigamax,
                                 )
                               }
-                              className="min-h-9 rounded-lg border border-[var(--pr-accent-crimson)]/60 bg-[var(--pr-accent-crimson)]/14 px-2.5 text-xs font-extrabold text-[var(--pr-accent-crimson)] hover:bg-[var(--pr-accent-crimson)]/22"
+                              className="min-h-9 rounded-lg border border-[var(--pr-accent-crimson)]/60 bg-[var(--pr-chip-crimson-bg)] px-2.5 text-xs font-extrabold text-[var(--pr-accent-crimson-text)] hover:bg-[var(--pr-accent-crimson)]/22"
                             >
                               {availTransforms.dynamax.isGigamax
                                 ? 'Gigamax (3R)'
@@ -228,14 +228,14 @@ export function FightMenuPanel({
 
                         {showTera &&
                           (isTeraActive ? (
-                            <span className="rounded-lg border border-[var(--pr-accent-sky)]/60 bg-[var(--pr-accent-sky)]/16 px-2.5 py-1 text-[11px] font-extrabold text-[var(--pr-accent-sky)]">
+                            <span className="rounded-lg border border-[var(--pr-accent-sky)]/60 bg-[var(--pr-chip-sky-bg)] px-2.5 py-1 text-[11px] font-extrabold text-[var(--pr-accent-sky-text)]">
                               Tera {activeTeraLabel}
                             </span>
                           ) : (
                             <button
                               type="button"
                               onClick={() => p.onActivateTera(teraType)}
-                              className="min-h-9 rounded-lg border border-[var(--pr-accent-sky)]/60 bg-[var(--pr-accent-sky)]/14 px-2.5 text-xs font-extrabold text-[var(--pr-accent-sky)] hover:bg-[var(--pr-accent-sky)]/22"
+                              className="min-h-9 rounded-lg border border-[var(--pr-accent-sky)]/60 bg-[var(--pr-chip-sky-bg)] px-2.5 text-xs font-extrabold text-[var(--pr-accent-sky-text)] hover:bg-[var(--pr-accent-sky)]/22"
                             >
                               Teracristal ({teraLabel})
                             </button>
@@ -243,7 +243,7 @@ export function FightMenuPanel({
 
                         {showMorpho && (
                           <div className="flex flex-wrap items-center gap-1.5">
-                            <span className="rounded-lg border border-[var(--pr-accent-emerald)]/45 bg-[var(--pr-accent-emerald)]/14 px-2 py-1 text-[11px] font-bold text-[var(--pr-accent-emerald)]">
+                            <span className="rounded-lg border border-[var(--pr-accent-emerald)]/45 bg-[var(--pr-chip-emerald-bg)] px-2 py-1 text-[11px] font-bold text-[var(--pr-accent-emerald-text)]">
                               Morfosintonia Lv.
                               <span className="font-mono-num">
                                 {availTransforms.morphosynchro.level}
@@ -353,14 +353,14 @@ export function FightMenuPanel({
                         key: 'eff-super',
                         label: eff.labelIt,
                         className:
-                          'rounded border border-[var(--pr-accent-emerald)]/50 bg-[var(--pr-accent-emerald)]/15 px-1.5 py-0.5 text-[10px] font-bold text-[var(--pr-accent-emerald)]',
+                          'rounded border border-[var(--pr-accent-emerald)]/50 bg-[var(--pr-chip-emerald-bg)] px-1.5 py-0.5 text-[10px] font-bold text-[var(--pr-accent-emerald-text)]',
                       });
                     } else if (eff && eff.tag === 'not_very') {
                       badges.push({
                         key: 'eff-nv',
                         label: eff.labelIt,
                         className:
-                          'rounded border border-[var(--pr-accent-gold)]/50 bg-[var(--pr-accent-gold)]/15 px-1.5 py-0.5 text-[10px] font-bold text-[var(--pr-accent-gold)]',
+                          'rounded border border-[var(--pr-accent-gold)]/50 bg-[var(--pr-chip-gold-bg)] px-1.5 py-0.5 text-[10px] font-bold text-[var(--pr-accent-gold-text)]',
                       });
                     } else if (eff && eff.tag === 'immune') {
                       badges.push({
@@ -376,7 +376,7 @@ export function FightMenuPanel({
                         key: 'oor-miss',
                         label: '🕳️ Fuori Tiro',
                         className:
-                          'rounded border border-[var(--pr-accent-gold)]/50 bg-[var(--pr-accent-gold)]/15 px-1.5 py-0.5 text-[10px] font-bold text-[var(--pr-accent-gold)]',
+                          'rounded border border-[var(--pr-accent-gold)]/50 bg-[var(--pr-chip-gold-bg)] px-1.5 py-0.5 text-[10px] font-bold text-[var(--pr-accent-gold-text)]',
                       });
                     } else if (oorCheck && oorCheck.isVulnerableHit) {
                       badges.push({
@@ -385,14 +385,14 @@ export function FightMenuPanel({
                         title:
                           'Bersaglio Vulnerabile: blocca Reazioni, ignora Ripari/Schermi, +2 Danni Extra',
                         className:
-                          'rounded border border-[var(--pr-accent-gold)]/55 bg-[var(--pr-accent-gold)]/15 px-1.5 py-0.5 text-[10px] font-bold text-[var(--pr-accent-gold)]',
+                          'rounded border border-[var(--pr-accent-gold)]/55 bg-[var(--pr-chip-gold-bg)] px-1.5 py-0.5 text-[10px] font-bold text-[var(--pr-accent-gold-text)]',
                       });
                     } else if (oorCheck && oorCheck.canHit) {
                       badges.push({
                         key: 'oor-hit',
                         label: '✅ Colpisce Fuori Tiro',
                         className:
-                          'rounded border border-[var(--pr-accent-emerald)]/50 bg-[var(--pr-accent-emerald)]/15 px-1.5 py-0.5 text-[10px] font-bold text-[var(--pr-accent-emerald)]',
+                          'rounded border border-[var(--pr-accent-emerald)]/50 bg-[var(--pr-chip-emerald-bg)] px-1.5 py-0.5 text-[10px] font-bold text-[var(--pr-accent-emerald-text)]',
                       });
                     }
                     if (isChoiceOther) {
@@ -401,7 +401,7 @@ export function FightMenuPanel({
                         label: 'Strumento Scelta',
                         title: moveWarnings.join(' '),
                         className:
-                          'rounded border border-[var(--pr-accent-gold)]/45 bg-[var(--pr-accent-gold)]/14 px-1.5 py-0.5 text-[10px] font-semibold text-[var(--pr-accent-gold)]',
+                          'rounded border border-[var(--pr-accent-gold)]/45 bg-[var(--pr-chip-gold-bg)] px-1.5 py-0.5 text-[10px] font-semibold text-[var(--pr-accent-gold-text)]',
                       });
                     }
                     if (isAssaultVestBlocked) {
@@ -410,7 +410,7 @@ export function FightMenuPanel({
                         label: 'Corpetto Assalto',
                         title: moveWarnings.join(' '),
                         className:
-                          'rounded border border-[var(--pr-accent-gold)]/45 bg-[var(--pr-accent-gold)]/14 px-1.5 py-0.5 text-[10px] font-semibold text-[var(--pr-accent-gold)]',
+                          'rounded border border-[var(--pr-accent-gold)]/45 bg-[var(--pr-chip-gold-bg)] px-1.5 py-0.5 text-[10px] font-semibold text-[var(--pr-accent-gold-text)]',
                       });
                     }
                     const mtBadge = getMoveMultiTargetBadge(mv);
@@ -518,7 +518,7 @@ export function FightMenuPanel({
                   })()}
 
                 {selectedMoveWarnings.length > 0 && (
-                  <div className="flex items-start gap-2 rounded-xl border border-[var(--pr-accent-gold)]/45 bg-[var(--pr-accent-gold)]/12 px-2.5 py-2 text-[11px] text-[var(--pr-text)]">
+                  <div className="flex items-start gap-2 rounded-xl border border-[var(--pr-accent-gold)]/45 bg-[var(--pr-chip-gold-bg)] px-2.5 py-2 text-[11px] text-[var(--pr-text)]">
                     <AlertTriangle
                       className="mt-0.5 h-3.5 w-3.5 shrink-0 text-[var(--pr-accent-gold)]"
                       aria-hidden="true"
@@ -548,7 +548,7 @@ export function FightMenuPanel({
                       return (
                         <div
                           role="status"
-                          className="rounded-xl border border-[var(--pr-accent-gold)]/55 bg-[var(--pr-accent-gold)]/15 px-3 py-2 text-xs font-bold text-[var(--pr-accent-gold)]"
+                          className="rounded-xl border border-[var(--pr-accent-gold)]/55 bg-[var(--pr-chip-gold-bg)] px-3 py-2 text-xs font-bold text-[var(--pr-accent-gold-text)]"
                         >
                           ⚠️ Bersaglio Vulnerabile! ({p.defender.nickname} —{' '}
                           {p.defender.outOfRange.moveNameIt}): blocca Reazioni,
@@ -559,7 +559,7 @@ export function FightMenuPanel({
                     return selectedOorCheck.canHit ? (
                       <div
                         role="status"
-                        className="rounded-xl border border-[var(--pr-accent-emerald)]/50 bg-[var(--pr-accent-emerald)]/14 px-3 py-2 text-xs font-bold text-[var(--pr-accent-emerald)]"
+                        className="rounded-xl border border-[var(--pr-accent-emerald)]/50 bg-[var(--pr-chip-emerald-bg)] px-3 py-2 text-xs font-bold text-[var(--pr-accent-emerald-text)]"
                       >
                         ✅ Colpisce anche Fuori Tiro! ({p.defender.nickname} —{' '}
                         {p.defender.outOfRange.moveNameIt})
@@ -567,7 +567,7 @@ export function FightMenuPanel({
                     ) : (
                       <div
                         role="status"
-                        className="rounded-xl border border-[var(--pr-accent-gold)]/50 bg-[var(--pr-accent-gold)]/14 px-3 py-2 text-xs font-bold text-[var(--pr-accent-gold)]"
+                        className="rounded-xl border border-[var(--pr-accent-gold)]/50 bg-[var(--pr-chip-gold-bg)] px-3 py-2 text-xs font-bold text-[var(--pr-accent-gold-text)]"
                       >
                         🕳️ {p.defender.nickname} è Fuori Tiro (
                         {p.defender.outOfRange.moveNameIt}): andrà a vuoto
@@ -616,7 +616,7 @@ export function FightMenuPanel({
                   <div
                     role="region"
                     aria-label="Avviso rischio disobbedienza"
-                    className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-[var(--pr-accent-gold)]/55 bg-[var(--pr-accent-gold)]/14 px-3 py-2 text-xs text-[var(--pr-text)]"
+                    className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-[var(--pr-accent-gold)]/55 bg-[var(--pr-chip-gold-bg)] px-3 py-2 text-xs text-[var(--pr-text)]"
                   >
                     <span className="font-bold text-[var(--pr-accent-gold)]">
                       ⚠️ Rischio Disobbedienza (
@@ -626,7 +626,7 @@ export function FightMenuPanel({
                       <button
                         type="button"
                         onClick={p.onRollDisobedienceCheck}
-                        className="inline-flex min-h-9 items-center gap-1.5 rounded-lg border border-[var(--pr-accent-gold)] bg-[var(--pr-accent-gold)]/20 px-3 text-xs font-extrabold text-[var(--pr-text)] hover:bg-[var(--pr-accent-gold)]/30"
+                        className="inline-flex min-h-9 items-center gap-1.5 rounded-lg border border-[var(--pr-accent-gold)] bg-[var(--pr-chip-gold-bg)] px-3 text-xs font-extrabold text-[var(--pr-text)] hover:bg-[var(--pr-accent-gold)]/30"
                       >
                         <D6SuccessIcon size={14} className="shrink-0" />
                         Tira Obbedienza
@@ -661,7 +661,7 @@ export function FightMenuPanel({
                         {selectedMoveFormulaPills.map((pill) => (
                           <span
                             key={`${pill.kind}-${pill.text}`}
-                            className="rounded-md border border-[var(--pr-accent-violet)]/45 bg-[var(--pr-accent-violet)]/12 px-2.5 py-1 text-[11px] font-medium text-[var(--pr-accent-violet)]"
+                            className="rounded-md border border-[var(--pr-accent-violet)]/45 bg-[var(--pr-chip-violet-bg)] px-2.5 py-1 text-[11px] font-medium text-[var(--pr-accent-violet-text)]"
                           >
                             {pill.kind === 'formula'
                               ? '📐 Formula Speciale: '
@@ -757,7 +757,7 @@ export function FightMenuPanel({
                               key={`target-chip-${tId}`}
                               type="button"
                               onClick={() => p.onToggleTargetRef?.(tId)}
-                              className="pr-target-min inline-flex items-center gap-1 rounded-md border border-[var(--pr-accent-crimson)]/50 bg-[var(--pr-accent-crimson)]/14 px-2 py-0.5 font-bold text-[var(--pr-accent-crimson)] hover:bg-[var(--pr-accent-crimson)]/22"
+                              className="pr-target-min inline-flex items-center gap-1 rounded-md border border-[var(--pr-accent-crimson)]/50 bg-[var(--pr-chip-crimson-bg)] px-2 py-0.5 font-bold text-[var(--pr-accent-crimson-text)] hover:bg-[var(--pr-accent-crimson)]/22"
                               title="Tocca per deselezionare"
                             >
                               <span>{tMon?.nickname ?? tId}</span>
@@ -767,7 +767,7 @@ export function FightMenuPanel({
                                     eff.tag === 'super'
                                       ? 'bg-[var(--pr-accent-emerald)] text-[var(--pr-on-emerald)]'
                                       : eff.tag === 'not_very'
-                                        ? 'border border-[var(--pr-accent-gold)]/50 bg-[var(--pr-accent-gold)]/20 text-[var(--pr-accent-gold)]'
+                                        ? 'border border-[var(--pr-accent-gold)]/50 bg-[var(--pr-chip-gold-bg)] text-[var(--pr-accent-gold-text)]'
                                         : 'border border-[var(--pr-border)] bg-[var(--pr-surface)] text-[var(--pr-text-muted)]'
                                   }`}
                                 >
@@ -781,7 +781,7 @@ export function FightMenuPanel({
                       </div>
 
                       {p.moveTargetResolution?.redirection?.redirected && (
-                        <div className="flex flex-wrap items-center gap-1.5 rounded-lg border border-[var(--pr-accent-gold)]/55 bg-[var(--pr-accent-gold)]/14 px-2 py-1 font-bold text-[var(--pr-accent-gold)]">
+                        <div className="flex flex-wrap items-center gap-1.5 rounded-lg border border-[var(--pr-accent-gold)]/55 bg-[var(--pr-chip-gold-bg)] px-2 py-1 font-bold text-[var(--pr-accent-gold-text)]">
                           <span>
                             🔀 Rediretto su{' '}
                             {combatantByRefId.get(
@@ -794,7 +794,7 @@ export function FightMenuPanel({
                           </span>
                           {p.moveTargetResolution.redirection
                             .absorbsMoveForSpecialBoost && (
-                            <span className="rounded border border-[var(--pr-accent-teal)]/50 bg-[var(--pr-accent-teal)]/16 px-1.5 py-0.5 text-[10px] font-black text-[var(--pr-accent-teal)]">
+                            <span className="rounded border border-[var(--pr-accent-teal)]/50 bg-[var(--pr-chip-teal-bg)] px-1.5 py-0.5 text-[10px] font-black text-[var(--pr-accent-teal-text)]">
                               ✨ Assorbe: 0 danni, +1 Spe
                             </span>
                           )}
@@ -802,13 +802,13 @@ export function FightMenuPanel({
                       )}
 
                       {(p.moveTargetResolution?.immuneAllyIds.length ?? 0) > 0 && (
-                        <p className="inline-flex items-center gap-1 rounded-md border border-[var(--pr-accent-violet)]/45 bg-[var(--pr-accent-violet)]/14 px-2 py-0.5 font-semibold text-[var(--pr-accent-violet)]">
+                        <p className="inline-flex items-center gap-1 rounded-md border border-[var(--pr-accent-violet)]/45 bg-[var(--pr-chip-violet-bg)] px-2 py-0.5 font-semibold text-[var(--pr-accent-violet-text)]">
                           🧠 Telepatia: alleati protetti
                         </p>
                       )}
 
                       {p.moveTargetResolution?.exceedsRankLimit && (
-                        <p className="rounded-md border border-[var(--pr-accent-gold)]/45 bg-[var(--pr-accent-gold)]/12 px-2 py-0.5 font-semibold text-[var(--pr-accent-gold)]">
+                        <p className="rounded-md border border-[var(--pr-accent-gold)]/45 bg-[var(--pr-chip-gold-bg)] px-2 py-0.5 font-semibold text-[var(--pr-accent-gold-text)]">
                           ⚠️{' '}
                           {p.moveTargetResolution.softWarning ??
                             'Limite bersagli per rango superato (avviso morbido).'}
@@ -873,8 +873,8 @@ export function FightMenuPanel({
                             <span
                               className={`rounded-md border px-2 py-0.5 text-[11px] font-bold ${
                                 bypassesSubstitute
-                                  ? 'border-[var(--pr-accent-teal)]/50 bg-[var(--pr-accent-teal)]/14 text-[var(--pr-accent-teal)]'
-                                  : 'border-[var(--pr-accent-sky)]/50 bg-[var(--pr-accent-sky)]/14 text-[var(--pr-accent-sky)]'
+                                  ? 'border-[var(--pr-accent-teal)]/50 bg-[var(--pr-chip-teal-bg)] text-[var(--pr-accent-teal-text)]'
+                                  : 'border-[var(--pr-accent-sky)]/50 bg-[var(--pr-chip-sky-bg)] text-[var(--pr-accent-sky-text)]'
                               }`}
                             >
                               {bypassesSubstitute

@@ -115,7 +115,7 @@ export function TeamTab({ data }: TeamTabProps) {
       {isPokedexAddLocked && (
         <div
           role="status"
-          className="rounded-xl border border-[var(--pr-accent-gold)]/45 bg-[var(--pr-accent-gold)]/12 px-4 py-2.5 text-xs font-medium text-[var(--pr-text)]"
+          className="rounded-xl border border-[var(--pr-accent-gold)]/45 bg-[var(--pr-chip-gold-bg)] px-4 py-2.5 text-xs font-medium text-[var(--pr-text)]"
         >
           🔒 Aggiunta manuale dal Pokédex bloccata dal Master in questa Stanza
           Live — ottieni nuovi Pokémon tramite Cattura o Regalo del Master.
@@ -157,7 +157,7 @@ export function TeamTab({ data }: TeamTabProps) {
                   (team.length === 0 && (!centerIncludePcBox || box.length === 0))
                 }
                 onClick={() => void handlePokemonCenterHeal()}
-                className="inline-flex items-center gap-1.5 rounded-lg border border-[var(--pr-accent-emerald)]/45 bg-[var(--pr-accent-emerald)]/15 px-3 py-1.5 font-semibold text-[var(--pr-accent-emerald)] transition-colors hover:bg-[var(--pr-accent-emerald)]/25 disabled:opacity-50"
+                className="inline-flex items-center gap-1.5 rounded-lg border border-[var(--pr-accent-emerald)]/45 bg-[var(--pr-chip-emerald-bg)] px-3 py-1.5 font-semibold text-[var(--pr-accent-emerald-text)] transition-colors hover:bg-[var(--pr-accent-emerald)]/25 disabled:opacity-50"
               >
                 <HpHeartIcon size={13} className="shrink-0" />
                 <span>Cura ora (1-clic)</span>
@@ -168,7 +168,7 @@ export function TeamTab({ data }: TeamTabProps) {
           {(injuredPokemonCount > 0 || readyEggsCount > 0) && (
             <div className="flex flex-wrap items-center gap-2">
               {injuredPokemonCount > 0 && (
-                <span className="inline-flex items-center gap-1.5 rounded-lg border border-[var(--pr-accent-crimson)]/40 bg-[var(--pr-accent-crimson)]/12 px-2.5 py-1 text-xs font-medium text-[var(--pr-accent-crimson-text)]">
+                <span className="inline-flex items-center gap-1.5 rounded-lg border border-[var(--pr-accent-crimson)]/40 bg-[var(--pr-chip-crimson-bg)] px-2.5 py-1 text-xs font-medium text-[var(--pr-accent-crimson-text)]">
                   <HpHeartIcon size={13} className="shrink-0" />
                   <span>
                     {injuredPokemonCount} Pokémon ferit
@@ -184,7 +184,7 @@ export function TeamTab({ data }: TeamTabProps) {
                     setActiveSubTab('uova');
                     setEggsPanelOpen(true);
                   }}
-                  className="pr-target-min inline-flex items-center gap-1.5 rounded-lg border border-[var(--pr-accent-gold)]/50 bg-[var(--pr-accent-gold)]/15 px-2.5 py-1 text-xs font-semibold text-[var(--pr-accent-gold)] transition-colors hover:bg-[var(--pr-accent-gold)]/25"
+                  className="pr-target-min inline-flex items-center gap-1.5 rounded-lg border border-[var(--pr-accent-gold)]/50 bg-[var(--pr-chip-gold-bg)] px-2.5 py-1 text-xs font-semibold text-[var(--pr-accent-gold-text)] transition-colors hover:bg-[var(--pr-accent-gold)]/25"
                 >
                   <Sparkles className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
                   <span>
@@ -201,8 +201,8 @@ export function TeamTab({ data }: TeamTabProps) {
               role="status"
               className={`flex items-center justify-between gap-2 rounded-xl border px-3.5 py-2 text-xs ${
                 centerNotice.ok
-                  ? 'border-[var(--pr-accent-emerald)]/45 bg-[var(--pr-accent-emerald)]/12 text-[var(--pr-text)]'
-                  : 'border-[var(--pr-accent-crimson)]/45 bg-[var(--pr-accent-crimson)]/12 text-[var(--pr-accent-crimson-text)]'
+                  ? 'border-[var(--pr-accent-emerald)]/45 bg-[var(--pr-chip-emerald-bg)] text-[var(--pr-text)]'
+                  : 'border-[var(--pr-accent-crimson)]/45 bg-[var(--pr-chip-crimson-bg)] text-[var(--pr-accent-crimson-text)]'
               }`}
             >
               <span>{centerNotice.text}</span>
@@ -248,7 +248,7 @@ export function TeamTab({ data }: TeamTabProps) {
           <span
             className={`font-mono-num rounded-full px-1.5 py-0.5 text-[10px] ${
               effectiveSubTab === 'squadra'
-                ? 'bg-white/20 text-[var(--pr-on-crimson)]'
+                ? 'bg-[var(--pr-surface)] text-[var(--pr-accent-crimson-text)]'
                 : 'bg-[var(--pr-surface-inset)] text-[var(--pr-text-muted)]'
             }`}
           >
@@ -279,7 +279,7 @@ export function TeamTab({ data }: TeamTabProps) {
           <span
             className={`font-mono-num rounded-full px-1.5 py-0.5 text-[10px] ${
               effectiveSubTab === 'box'
-                ? 'bg-white/20 text-[var(--pr-on-sky)]'
+                ? 'bg-[var(--pr-surface)] text-[var(--pr-accent-sky-text)]'
                 : 'bg-[var(--pr-surface-inset)] text-[var(--pr-text-muted)]'
             }`}
           >
@@ -310,9 +310,9 @@ export function TeamTab({ data }: TeamTabProps) {
           <span
             className={`font-mono-num rounded-full px-1.5 py-0.5 text-[10px] ${
               effectiveSubTab === 'uova'
-                ? 'bg-black/15 text-slate-950'
+                ? 'bg-[var(--pr-surface)] text-[var(--pr-accent-gold-text)]'
                 : readyEggsCount > 0
-                  ? 'bg-[var(--pr-accent-gold)]/20 text-[var(--pr-accent-gold)]'
+                  ? 'bg-[var(--pr-chip-gold-bg)] text-[var(--pr-accent-gold-text)]'
                   : 'bg-[var(--pr-surface-inset)] text-[var(--pr-text-muted)]'
             }`}
           >
@@ -344,7 +344,7 @@ export function TeamTab({ data }: TeamTabProps) {
             <span
               className={`font-mono-num rounded-full px-1.5 py-0.5 text-[10px] ${
                 effectiveSubTab === 'compagni'
-                  ? 'bg-white/20 text-[var(--pr-on-emerald)]'
+                  ? 'bg-[var(--pr-surface)] text-[var(--pr-accent-emerald-text)]'
                   : 'bg-[var(--pr-surface-inset)] text-[var(--pr-text-muted)]'
               }`}
             >
