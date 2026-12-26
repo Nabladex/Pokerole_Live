@@ -673,15 +673,31 @@ def parse_stat_change_phrase(phrase: str, target_hint: str | None = None) -> lis
     s = strip_accents_lower(phrase)
     changes: list[dict[str, Any]] = []
 
-    is_up = bool(re.search(r"\b(aumenta|aumentano|incrementa)\b", s))
-    is_down = bool(re.search(r"\b(riduce|riducono|diminuisce|diminuiscono|abbassa|cala)\b", s))
-    if not (is_up or is_down):
+    is_up = bool(re.search(r"\b(aumenta|aumentano|aumentare|incrementa|incrementare)\b", s))
+    is_down = bool(re.search(r"\b(riduce|riducono|ridurre|diminuisce|diminuiscono|diminuire|abbassa|abbassare|cala|calare)\b", s))
+    m_acc_penalty = re.search(
+        r"\brimuov(?:e|ono|ere)\s+(\d+)\s+success[oi]\s+da\s+tutti\s+i\s+tiri\s+di\s+precisione\b",
+        s,
+    )
+    if not (is_up or is_down or m_acc_penalty):
         return changes
+
+    if m_acc_penalty and not (is_up or is_down):
+        amt = max(1, min(3, int(m_acc_penalty.group(1))))
+        if target_hint:
+            target = target_hint
+        elif re.search(r"utilizzatore|se stesso|propri[ao]|sua\b|suo\b", s):
+            target = "self"
+        elif re.search(r"bersagli|avversari|nemico|nemici|colpiti", s):
+            target = "foe"
+        else:
+            target = "foe"
+        return [{"target": target, "stat": "accuracy", "delta": -amt}]
 
     sign = 1 if is_up and not is_down else -1
     if is_up and is_down:
         # Handle clause by clause if needed
-        sign = -1 if "riduce" in s[:30] else 1
+        sign = -1 if re.search(r"\b(riduce|ridurre)\b", s[:30]) else 1
 
     m_num = re.search(r"(?:di|per)\s+(\d+)", s)
     amt = int(m_num.group(1)) if m_num else 1
@@ -875,8 +891,10 @@ def parse_move_mechanics(
                 }
                 if st:
                     ce["status"] = st
-                elif sc_list:
+                elif len(sc_list) == 1:
                     ce["statChange"] = sc_list[0]
+                elif len(sc_list) > 1:
+                    ce["statChanges"] = sc_list
                 chance_effects.append(ce)
         else:
             unconditional_sentences.append(sent)
