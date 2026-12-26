@@ -400,7 +400,7 @@ export function PlayersRewardsPanel({
                     aria-label="Destinatario Medaglie, Fiocchi e Uova"
                     value={effectiveAwardTargetId}
                     onChange={(e) => setAwardTargetId(e.target.value)}
-                    className="rounded-lg border border-[var(--pr-border-strong)] bg-[var(--pr-surface)] px-2 py-1 text-xs text-[var(--pr-text)]"
+                    className="min-h-6 rounded-lg border border-[var(--pr-border-strong)] bg-[var(--pr-surface)] px-2 py-1 text-xs text-[var(--pr-text)]"
                   >
                     <option value="all">Tutti i giocatori</option>
                     {roomParticipants.map((p) => (

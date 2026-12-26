@@ -16,6 +16,7 @@ import type {
 import { D6SuccessIcon, HpHeartIcon } from '../icons';
 import { PokemonSprite } from '../PokemonSprite';
 import { SpeciesPicker } from '../SpeciesPicker';
+import { CheckboxField } from '../ui/CheckboxField';
 import { FormField } from '../ui/FormField';
 import { PHYSICAL_ATTRS, SKILL_GROUPS, clampInt } from './helpers';
 import type { TeamTabCtx } from './useTeamTabController';
@@ -647,26 +648,22 @@ export function EggsDaycareSubTab({ ctx, data }: EggsDaycareSubTabProps) {
                 <span>Centro Pokémon (1-clic)</span>
               </div>
               <div className="space-y-1.5 text-xs text-[var(--pr-text-muted)]">
-                <label className="flex cursor-pointer items-center gap-2">
-                  <input
-                    type="checkbox"
-                    checked={centerIncludePcBox}
-                    onChange={(e) => setCenterIncludePcBox(e.target.checked)}
-                    className="h-3.5 w-3.5 rounded accent-emerald-500"
-                  />
+                <CheckboxField
+                  checked={centerIncludePcBox}
+                  onChange={(e) => setCenterIncludePcBox(e.target.checked)}
+                  accentClassName="accent-emerald-500"
+                >
                   <span>Includi Box PC ({box.length})</span>
-                </label>
-                <label className="flex cursor-pointer items-center gap-2">
-                  <input
-                    type="checkbox"
-                    checked={centerRechargeKeyStone}
-                    onChange={(e) =>
-                      setCenterRechargeKeyStone(e.target.checked)
-                    }
-                    className="h-3.5 w-3.5 rounded accent-emerald-500"
-                  />
+                </CheckboxField>
+                <CheckboxField
+                  checked={centerRechargeKeyStone}
+                  onChange={(e) =>
+                    setCenterRechargeKeyStone(e.target.checked)
+                  }
+                  accentClassName="accent-emerald-500"
+                >
                   <span>Ricarica Pietrachiave 10/10</span>
-                </label>
+                </CheckboxField>
               </div>
               <button
                 type="button"
@@ -826,19 +823,18 @@ export function EggsDaycareSubTab({ ctx, data }: EggsDaycareSubTabProps) {
               <div className="text-[11px] font-bold uppercase tracking-wider text-[var(--pr-accent-emerald)]">
                 Riposo / Accampamento (pp. 110–112)
               </div>
-              <label className="flex items-center gap-2 text-xs text-[var(--pr-text-muted)]">
-                <input
-                  type="checkbox"
-                  checked={consumeCampFood}
-                  onChange={(e) => setConsumeCampFood(e.target.checked)}
-                  className="h-3.5 w-3.5 rounded accent-emerald-500"
-                />
+              <CheckboxField
+                checked={consumeCampFood}
+                onChange={(e) => setConsumeCampFood(e.target.checked)}
+                accentClassName="accent-emerald-500"
+                className="text-xs text-[var(--pr-text-muted)]"
+              >
                 <span>
                   Consuma Cibo Pokémon (
                   {getInventoryCount(normalizedTrainer, 'cibo-pokemon')}{' '}
                   disp.)
                 </span>
-              </label>
+              </CheckboxField>
               <button
                 type="button"
                 disabled={campRestBusy || team.length === 0}

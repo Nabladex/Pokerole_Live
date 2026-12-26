@@ -489,7 +489,7 @@ export function MasterSwitchTab({ ctx }: { ctx: MasterUiCtx }) {
                     else setAddAllyRefId('');
                   }}
                   disabled={allyBenchCandidates.length === 0}
-                  className="rounded-lg border border-[var(--pr-accent-sky)]/40 bg-[var(--pr-surface-inset)] px-2 py-1 text-[11px] font-semibold text-[var(--pr-accent-sky)] disabled:opacity-45"
+                  className="min-h-6 rounded-lg border border-[var(--pr-accent-sky)]/40 bg-[var(--pr-surface-inset)] px-2 py-1 text-[11px] font-semibold text-[var(--pr-accent-sky)] disabled:opacity-45"
                 >
                   <option value="">
                     + Alleato ({battleSides.allySideIds.length}/4)
@@ -513,7 +513,7 @@ export function MasterSwitchTab({ ctx }: { ctx: MasterUiCtx }) {
                     else setAddFoeRefId('');
                   }}
                   disabled={foeBenchCandidates.length === 0}
-                  className="rounded-lg border border-[var(--pr-accent-crimson)]/40 bg-[var(--pr-surface-inset)] px-2 py-1 text-[11px] font-semibold text-[var(--pr-accent-crimson-text)] disabled:opacity-45"
+                  className="min-h-6 rounded-lg border border-[var(--pr-accent-crimson)]/40 bg-[var(--pr-surface-inset)] px-2 py-1 text-[11px] font-semibold text-[var(--pr-accent-crimson-text)] disabled:opacity-45"
                 >
                   <option value="">
                     + Avversario / Orda ({battleSides.foeSideIds.length}/5)

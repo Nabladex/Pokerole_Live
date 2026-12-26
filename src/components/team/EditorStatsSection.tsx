@@ -6,6 +6,7 @@ import type {
 import { ChevronDown } from 'lucide-react';
 import { MAX_TOTAL_VITAMINS_PER_POKEMON, getEffectiveAttributeMax, getEffectiveAttributeMin, getInventoryCount } from '../../engine';
 import { ContestCategoryIcon } from '../icons';
+import { CheckboxField } from '../ui/CheckboxField';
 import { CorebookStatRow } from './CorebookStatRow';
 import { PHYSICAL_ATTRS, SOCIAL_ATTRS, SKILL_GROUPS } from './helpers';
 import type { TeamTabCtx } from './useTeamTabController';
@@ -134,17 +135,17 @@ export function EditorStatsSection({ ctx, selectedPokemon, selectedSpecies, spen
                       {MAX_TOTAL_VITAMINS_PER_POKEMON})
                     </span>
                     {isMasterControl && ownedVitamins.length > 0 && (
-                      <label className="flex cursor-pointer items-center gap-1.5 text-[11px] text-[var(--pr-accent-gold)]">
-                        <input
-                          type="checkbox"
-                          checked={effectiveMasterVitaminOverride}
-                          onChange={(e) =>
-                            setMasterVitaminOverride(e.target.checked)
-                          }
-                          className="h-3.5 w-3.5 rounded accent-amber-400"
-                        />
+                      <CheckboxField
+                        checked={effectiveMasterVitaminOverride}
+                        onChange={(e) =>
+                          setMasterVitaminOverride(e.target.checked)
+                        }
+                        gap="1.5"
+                        accentClassName="accent-amber-400"
+                        className="text-[11px] text-[var(--pr-accent-gold)]"
+                      >
                         <span>Override Master</span>
-                      </label>
+                      </CheckboxField>
                     )}
                   </div>
                   {ownedVitamins.length > 0 && (
@@ -169,7 +170,7 @@ export function EditorStatsSection({ ctx, selectedPokemon, selectedSpecies, spen
                                   )
                                 }
                                 disabled={vitaminBusy}
-                                className="rounded-md border border-[var(--pr-border-strong)] bg-[var(--pr-surface-alt)] px-2 py-0.5 text-[11px] font-semibold text-[var(--pr-text)] focus:border-[var(--pr-accent-gold)] disabled:opacity-40"
+                                className="min-h-6 rounded-md border border-[var(--pr-border-strong)] bg-[var(--pr-surface-alt)] px-2 py-0.5 text-[11px] font-semibold text-[var(--pr-text)] focus:border-[var(--pr-accent-gold)] disabled:opacity-40"
                               >
                                 {PHYSICAL_ATTRS.map(({ key, label }) => (
                                   <option key={key} value={key}>

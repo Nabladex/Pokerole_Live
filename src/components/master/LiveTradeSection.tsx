@@ -198,7 +198,7 @@ export function LiveTradeSection({
                         aria-label="Oggetto da scambiare"
                         value={tradeItemId}
                         onChange={(e) => setTradeItemId(e.target.value)}
-                        className="min-w-0 flex-1 rounded-lg border border-[var(--pr-border-strong)] bg-[var(--pr-surface)] px-2 py-1 text-xs text-[var(--pr-text)]"
+                        className="min-h-6 min-w-0 flex-1 rounded-lg border border-[var(--pr-border-strong)] bg-[var(--pr-surface)] px-2 py-1 text-xs text-[var(--pr-text)]"
                       >
                         {data.items.map((it) => (
                           <option key={it.id} value={it.id}>
@@ -268,7 +268,7 @@ export function LiveTradeSection({
                       aria-label="Pokémon Giocatore A"
                       value={pkmnA?.instanceId ?? ''}
                       onChange={(e) => setTradePkmnAId(e.target.value)}
-                      className="rounded-lg border border-[var(--pr-border-strong)] bg-[var(--pr-surface)] px-2 py-1 text-xs text-[var(--pr-text)]"
+                      className="min-h-6 rounded-lg border border-[var(--pr-border-strong)] bg-[var(--pr-surface)] px-2 py-1 text-xs text-[var(--pr-text)]"
                     >
                       {pATeam.length === 0 ? (
                         <option value="" disabled>
@@ -286,7 +286,7 @@ export function LiveTradeSection({
                       aria-label="Pokémon Giocatore B"
                       value={pkmnB?.instanceId ?? ''}
                       onChange={(e) => setTradePkmnBId(e.target.value)}
-                      className="rounded-lg border border-[var(--pr-border-strong)] bg-[var(--pr-surface)] px-2 py-1 text-xs text-[var(--pr-text)]"
+                      className="min-h-6 rounded-lg border border-[var(--pr-border-strong)] bg-[var(--pr-surface)] px-2 py-1 text-xs text-[var(--pr-text)]"
                     >
                       {pBTeam.length === 0 ? (
                         <option value="" disabled>

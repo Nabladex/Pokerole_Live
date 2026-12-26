@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react';
+import { CheckboxField } from '../ui/CheckboxField';
 import { RotateCcw, Search, X } from 'lucide-react';
 import {
   RANK_CONFIGS,
@@ -203,17 +204,16 @@ export function ManageMovesModal({ ctx, data }: ManageMovesModalProps) {
               </div>
 
               {isMasterControl && (
-                <label className="flex cursor-pointer items-center gap-2 text-xs text-[var(--pr-accent-gold)]">
-                  <input
-                    type="checkbox"
-                    checked={masterMoveOverride}
-                    onChange={(e) => setMasterMoveOverride(e.target.checked)}
-                    className="h-3.5 w-3.5 rounded accent-amber-500"
-                  />
+                <CheckboxField
+                  checked={masterMoveOverride}
+                  onChange={(e) => setMasterMoveOverride(e.target.checked)}
+                  accentClassName="accent-amber-500"
+                  className="text-xs text-[var(--pr-accent-gold)]"
+                >
                   <span>
                     Override Master (ignora limiti PA, learnset e numero massimo mosse con avviso morbido)
                   </span>
-                </label>
+                </CheckboxField>
               )}
 
               <div className="relative">

@@ -12,6 +12,7 @@ import { HotspotEditorModal } from '../map/HotspotEditorModal';
 import { MapCanvas } from '../map/MapCanvas';
 import { MapEditorModal } from '../map/MapEditorModal';
 import { MapSidebar } from '../map/MapSidebar';
+import { CheckboxField } from './CheckboxField';
 import { FormField } from './FormField';
 import { IconButton } from './IconButton';
 
@@ -230,6 +231,78 @@ describe('IconButton accessible primitive', () => {
     expect(uploadHtml).toContain('aria-pressed="true"');
     expect(uploadHtml).toContain('class="sr-only xl:not-sr-only"');
     expect(uploadHtml).toContain('>Carica Mappa</span>');
+  });
+});
+
+describe('CheckboxField accessible primitive', () => {
+  it('renders a label-wrapped checkbox with pr-checkbox-row, min-h-6, and unique htmlFor/id association', () => {
+    const html = renderToStaticMarkup(
+      <>
+        <CheckboxField
+          checked={true}
+          onChange={vi.fn()}
+          accentClassName="accent-emerald-500"
+        >
+          <span>Includi Box PC (3)</span>
+        </CheckboxField>
+        <CheckboxField
+          id="custom-keystone-id"
+          checked={false}
+          onChange={vi.fn()}
+          accentClassName="accent-emerald-500"
+        >
+          <span>Ricarica Pietrachiave 10/10</span>
+        </CheckboxField>
+      </>,
+    );
+
+    const pairs = extractLabelControlPairs(html);
+    expect(pairs).toHaveLength(2);
+    expect(pairs[0].labelText).toBe('Includi Box PC (3)');
+    expect(pairs[0].controlTag).toBe('input');
+    expect(pairs[0].labelClass).toContain('pr-checkbox-row');
+    expect(pairs[0].labelClass).toContain('min-h-6');
+    expect(pairs[0].labelClass).toContain('flex');
+
+    expect(pairs[1].forId).toBe('custom-keystone-id');
+    expect(pairs[1].labelText).toBe('Ricarica Pietrachiave 10/10');
+    expect(pairs[1].controlTag).toBe('input');
+    expect(pairs[1].labelClass).toContain('pr-checkbox-row');
+    expect(pairs[1].labelClass).toContain('min-h-6');
+    expect(pairs[0].forId).not.toBe(pairs[1].forId);
+
+    expect(html).toContain('type="checkbox"');
+    expect(html).toContain('accent-emerald-500');
+  });
+
+  it('supports inline layout, custom size/gap, disabled state, and rich custom JSX label content', () => {
+    const html = renderToStaticMarkup(
+      <CheckboxField
+        inline
+        gap="1.5"
+        inputSize="md"
+        checked={false}
+        disabled={true}
+        onChange={vi.fn()}
+        accentClassName="accent-[var(--pr-accent-sky)]"
+        className="font-medium text-[var(--pr-text)]"
+      >
+        <svg data-testid="will-icon" aria-hidden="true" />
+        <span>Spendi 1 PV (+1 successo automatico)</span>
+      </CheckboxField>,
+    );
+
+    const pairs = extractLabelControlPairs(html);
+    expect(pairs).toHaveLength(1);
+    expect(pairs[0].labelClass).toContain('pr-checkbox-row');
+    expect(pairs[0].labelClass).toContain('min-h-6');
+    expect(pairs[0].labelClass).toContain('inline-flex');
+    expect(pairs[0].labelClass).toContain('gap-1.5');
+    expect(pairs[0].labelClass).toContain('cursor-not-allowed');
+    expect(pairs[0].labelText).toBe('Spendi 1 PV (+1 successo automatico)');
+    expect(html).toContain('h-4 w-4');
+    expect(html).toContain('disabled=""');
+    expect(html).toContain('data-testid="will-icon"');
   });
 });
 

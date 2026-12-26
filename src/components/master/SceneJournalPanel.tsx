@@ -1,5 +1,6 @@
 import type { CampaignJournalEntry } from '../../types';
 import { BookOpen, Plus, Save, Trash2, X } from 'lucide-react';
+import { CheckboxField } from '../ui/CheckboxField';
 import type { MasterTabCtx } from './useMasterTabController';
 
 export type SceneJournalPanelProps = Pick<
@@ -151,14 +152,13 @@ export function SceneJournalPanel({
                     key={obj.id}
                     className="flex items-center justify-between gap-2 rounded-lg border border-[var(--pr-border)] bg-[var(--pr-surface)] px-2.5 py-1.5"
                   >
-                    <label className="flex min-w-0 flex-1 cursor-pointer items-center gap-2">
-                      <input
-                        type="checkbox"
-                        disabled={isActionBusy(`journal-obj-toggle:${obj.id}`)}
-                        checked={obj.completed}
-                        onChange={() => void handleToggleObjective(obj.id)}
-                        className="h-3.5 w-3.5 rounded accent-emerald-400"
-                      />
+                    <CheckboxField
+                      disabled={isActionBusy(`journal-obj-toggle:${obj.id}`)}
+                      checked={obj.completed}
+                      onChange={() => void handleToggleObjective(obj.id)}
+                      accentClassName="accent-emerald-400"
+                      className="min-w-0 flex-1"
+                    >
                       <span
                         className={`truncate ${
                           obj.completed
@@ -168,7 +168,7 @@ export function SceneJournalPanel({
                       >
                         {obj.text}
                       </span>
-                    </label>
+                    </CheckboxField>
                     <button
                       type="button"
                       disabled={isActionBusy(`journal-obj-del:${obj.id}`)}

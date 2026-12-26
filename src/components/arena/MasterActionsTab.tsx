@@ -1,4 +1,5 @@
 import { useMemo } from 'react';
+import { CheckboxField } from '../ui/CheckboxField';
 import {
   AlertTriangle,
   Heart,
@@ -393,17 +394,17 @@ export function MasterActionsTab({ ctx }: { ctx: MasterUiCtx }) {
                     🕸️ {attacker.nickname} è Intrappolato (
                     {attacker.trappedRounds}R)
                   </div>
-                  <label className="mt-1 flex items-center gap-1.5 text-[11px]">
-                    <input
-                      type="checkbox"
-                      checked={escapeMasterOverride}
-                      onChange={(e) =>
-                        setEscapeMasterOverride(e.target.checked)
-                      }
-                      className="h-3.5 w-3.5 rounded accent-[var(--pr-accent-gold)]"
-                    />
+                  <CheckboxField
+                    checked={escapeMasterOverride}
+                    onChange={(e) =>
+                      setEscapeMasterOverride(e.target.checked)
+                    }
+                    gap="1.5"
+                    accentClassName="accent-[var(--pr-accent-gold)]"
+                    className="mt-1 text-[11px]"
+                  >
                     <span>Override Master (consenti fuga)</span>
-                  </label>
+                  </CheckboxField>
                 </div>
               )}
 
@@ -661,48 +662,52 @@ export function MasterActionsTab({ ctx }: { ctx: MasterUiCtx }) {
                       <span>Poké Ball illimitate (Override Master)</span>
                     </span>
                   ) : (
-                    <label className="inline-flex items-center gap-1.5">
-                      <input
-                        type="checkbox"
-                        checked={consumeBallFromBag}
-                        onChange={(e) => setConsumeBallFromBag(e.target.checked)}
-                        className="h-4 w-4 rounded accent-[var(--pr-accent-emerald)]"
-                      />
+                    <CheckboxField
+                      inline
+                      gap="1.5"
+                      inputSize="md"
+                      checked={consumeBallFromBag}
+                      onChange={(e) => setConsumeBallFromBag(e.target.checked)}
+                      accentClassName="accent-[var(--pr-accent-emerald)]"
+                    >
                       <span>Consuma Ball dallo Zaino</span>
-                    </label>
+                    </CheckboxField>
                   )}
                   {effectiveBallId === 'dusk-ball' && (
                     <>
-                      <label className="inline-flex items-center gap-1.5">
-                        <input
-                          type="checkbox"
-                          checked={inCave}
-                          onChange={(e) => setInCaveOverride(e.target.checked)}
-                          className="h-4 w-4 rounded accent-[var(--pr-accent-gold)]"
-                        />
+                      <CheckboxField
+                        inline
+                        gap="1.5"
+                        inputSize="md"
+                        checked={inCave}
+                        onChange={(e) => setInCaveOverride(e.target.checked)}
+                        accentClassName="accent-[var(--pr-accent-gold)]"
+                      >
                         <span>Caverna (+4)</span>
-                      </label>
-                      <label className="inline-flex items-center gap-1.5">
-                        <input
-                          type="checkbox"
-                          checked={isNight}
-                          onChange={(e) => setIsNightOverride(e.target.checked)}
-                          className="h-4 w-4 rounded accent-[var(--pr-accent-gold)]"
-                        />
+                      </CheckboxField>
+                      <CheckboxField
+                        inline
+                        gap="1.5"
+                        inputSize="md"
+                        checked={isNight}
+                        onChange={(e) => setIsNightOverride(e.target.checked)}
+                        accentClassName="accent-[var(--pr-accent-gold)]"
+                      >
                         <span>Notte (+5)</span>
-                      </label>
+                      </CheckboxField>
                     </>
                   )}
                   {effectiveBallId === 'dive-ball' && (
-                    <label className="inline-flex items-center gap-1.5">
-                      <input
-                        type="checkbox"
-                        checked={inWater}
-                        onChange={(e) => setInWaterOverride(e.target.checked)}
-                        className="h-4 w-4 rounded accent-[var(--pr-accent-sky)]"
-                      />
+                    <CheckboxField
+                      inline
+                      gap="1.5"
+                      inputSize="md"
+                      checked={inWater}
+                      onChange={(e) => setInWaterOverride(e.target.checked)}
+                      accentClassName="accent-[var(--pr-accent-sky)]"
+                    >
                       <span>In Acqua (+4 dadi)</span>
-                    </label>
+                    </CheckboxField>
                   )}
                 </div>
 

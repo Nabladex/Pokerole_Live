@@ -370,7 +370,7 @@ export function WildManualPanel({
                       p ? { ...p, abilityId: e.target.value } : null,
                     )
                   }
-                  className="w-full rounded-lg border border-[var(--pr-border-strong)] bg-[var(--pr-surface)] px-2 py-1 text-xs text-[var(--pr-text)]"
+                  className="min-h-6 w-full rounded-lg border border-[var(--pr-border-strong)] bg-[var(--pr-surface)] px-2 py-1 text-xs text-[var(--pr-text)]"
                 >
                   {previewSpecies.abilities.map((abId) => (
                     <option key={abId} value={abId}>
@@ -399,7 +399,7 @@ export function WildManualPanel({
                         : null,
                     )
                   }
-                  className="w-full rounded-lg border border-[var(--pr-border-strong)] bg-[var(--pr-surface)] px-2 py-1 text-xs text-[var(--pr-text)]"
+                  className="min-h-6 w-full rounded-lg border border-[var(--pr-border-strong)] bg-[var(--pr-surface)] px-2 py-1 text-xs text-[var(--pr-text)]"
                 >
                   <option value="">— Nessuno —</option>
                   {data.items
