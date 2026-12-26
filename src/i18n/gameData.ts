@@ -13,6 +13,7 @@ import { getLanguage, type AppLanguage } from './store';
 export type LocalizableSpeciesRef = Pick<PokemonSpecies, 'id' | 'name'> & {
   nameIt?: string | null;
   descriptionIt?: string | null;
+  evolutionInfoIt?: string | null;
 };
 
 export type LocalizableMoveRef = Pick<MoveData, 'id' | 'name' | 'nameIt'> & {
@@ -67,6 +68,19 @@ export function getLocalizedSpeciesDescription(
     return pickNonEmpty(enEntry?.dexEntry, species.descriptionIt);
   }
   return pickNonEmpty(species.descriptionIt);
+}
+
+export function getLocalizedSpeciesEvolutionInfo(
+  species: LocalizableSpeciesRef | null | undefined,
+  lang: AppLanguage = getLanguage(),
+  overlay: GameDataEnOverlay = getEnDataOverlay(),
+): string {
+  if (!species) return '';
+  if (lang === 'en') {
+    const enEntry = overlay.species[species.id];
+    return pickNonEmpty(enEntry?.evolutionInfo, species.evolutionInfoIt);
+  }
+  return pickNonEmpty(species.evolutionInfoIt);
 }
 
 export function getLocalizedMoveName(
@@ -160,6 +174,19 @@ export function getLocalizedItemEffect(
     );
   }
   return pickNonEmpty(item.effectIt, item.descriptionIt);
+}
+
+export function getLocalizedItemDescription(
+  item: LocalizableItemRef | null | undefined,
+  lang: AppLanguage = getLanguage(),
+  overlay: GameDataEnOverlay = getEnDataOverlay(),
+): string {
+  if (!item) return '';
+  if (lang === 'en') {
+    const enEntry = overlay.items[item.id];
+    return pickNonEmpty(enEntry?.description, item.descriptionIt);
+  }
+  return pickNonEmpty(item.descriptionIt);
 }
 
 export function getLocalizedPokemonDisplayName(

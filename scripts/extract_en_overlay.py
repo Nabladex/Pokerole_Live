@@ -49,6 +49,460 @@ MOVE_EXPLICIT_MAP: dict[str, str] = {
     "maledizione-non-spettro": "Curse (Non-Ghost)",
 }
 
+POKEDEX_EXPLICIT_EN_MAP: dict[str, str] = {
+    "necrozma-ali-dellaurora": "Necrozma Dawn Wings",
+}
+
+# Canonical IT item ID -> official EN Corebook v3.0 PDF item title (pp. 122-133)
+ITEM_PDF_MAP: dict[str, str] = {
+    # Poké Balls (p. 126)
+    "poke-ball": "Poké Ball",
+    "great-ball": "Great Ball",
+    "ultra-ball": "Ultra Ball",
+    "dusk-ball": "Dusk Ball",
+    "fast-ball": "Fast Ball",
+    "heavy-ball": "Heavy Ball",
+    "quick-ball": "Quick Ball",
+    "luxury-ball": "Luxury Ball",
+    "master-ball": "Master Ball",
+    # Healing Items (pp. 122, 124)
+    "pozione": "Potion",
+    "superpozione": "Super Potion",
+    "iperpozione": "Hyper Potion",
+    "pozione-max": "Max Potion",
+    "ricarica-totale": "Full Restore",
+    "revitalizzante": "Revive",
+    "revitalizzante-max": "Max Revive",
+    # Status Ailment Heals (p. 122)
+    "antidoto": "Antidote",
+    "antigelo": "Ice Heal",
+    "antiparalisi": "Paralyze Heal",
+    "antiscottatura": "Burn Heal",
+    "sveglia": "Awakening",
+    "cura-totale": "Full Heal",
+    # Berries (p. 123)
+    "baccarancia": "Oran Berry",
+    "baccacedro": "Sitrus Berry",
+    "baccaprugna": "Lum Berry",
+    "baccaliegia": "Cheri Berry",
+    "baccastagna": "Chesto Berry",
+    "baccapesca": "Pecha Berry",
+    "baccafrago": "Rawst Berry",
+    "baccaperina": "Aspear Berry",
+    "baccaki": "Persim Berry",
+    # Energy Drinks (p. 125)
+    "acqua-fresca": "Fresh Water",
+    "gassosa": "Soda Pop",
+    "limonata": "Lemonade",
+    "latte-mumu": "MooMoo Milk",
+    # Food / Care (p. 127)
+    "cibo-pokemon": "Dry Food",
+    "cibo-high-performance": "High-Performance Food",
+    "cibo-gourmet": "Gourmet Food",
+    # Elemental Stones (p. 129)
+    "pietrafocaia": "Fire Stone",
+    "pietraidrica": "Water Stone",
+    "pietratuono": "Thunder Stone",
+    "pietrafoglia": "Leaf Stone",
+    "pietralunare": "Moon Stone",
+    "pietrasolare": "Sun Stone",
+    "pietragelo": "Ice Stone",
+    "pietrabrillo": "Shiny Stone",
+    "pietralbore": "Dawn Stone",
+    "neropietra": "Dusk Stone",
+    # Held Items (pp. 131-133)
+    "acqua-magica": "Mystic Water",
+    "carbonella": "Charcoal",
+    "miracolseme": "Miracle Seed",
+    "calamita": "Magnet",
+    "cinturanera": "Black Belt",
+    "cucchiaio-torto": "Twisted Spoon",
+    "beccaffilato": "Sharp Beak",
+    "dente-di-drago": "Dragon Fang",
+    "eviolite": "Eviolite",
+    "avanzi": "Leftovers",
+    "focalnastro": "Focus Sash",
+    "assorbisfera": "Life Orb",
+    "bendascelta": "Choice Band",
+    "lentiscelta": "Choice Specs",
+    "stolascelta": "Choice Scarf",
+    "bitorzolelmo": "Rocky Helmet",
+    "scarponi-robust": "Heavy-Duty Boots",
+    "fiammosfera": "Flame Orb",
+    "tossicsfera": "Toxic Orb",
+    "ferropalla": "Iron Ball",
+    "facilsaglio": "Ring Target",
+    "sciarpa-seta": "Silk Scarf",
+    "argenpolvere": "Silver Powder",
+    "occhialineri": "Black Glasses",
+    "piuma-fatata": "Fairy Wings",
+    "spettrotarga": "Spell Tag",
+    "sabbia-soffice": "Soft Sand",
+    "gelomai": "Never-Melt Ice",
+    "velenaculeo": "Poison Barb",
+    "pietradura": "Hard Stone",
+    "metalcoperta": "Metal Coat",
+    "vigorerba": "Power Herb",
+    "erbachiara": "White Herb",
+    "palloncino": "Air Balloon",
+    "vulneropolizza": "Weakness Policy",
+    "grandilente": "Wide Lens",
+    "visierantisabbia": "Safety Goggles",
+    "roccia-di-re": "King's Rock",
+    # Vitamins (p. 128)
+    "ps-su": "HP Up",
+    "proteina": "Protein",
+    "ferro": "Iron",
+    "calcio": "Calcium",
+    "zinco": "Zinc",
+    "carburante": "Carbos",
+    "pp-su": "PP Up",
+    "caramella-rara": "Rare Candy",
+}
+
+# Items in public/data/items.json added outside the main PDF item tables (pp. 122-133):
+# extra Poké Balls, TMs/TRs, Advanced Battle key/held items (pp. 616-628),
+# weather rocks / extra held items, and trade-evolution items.
+# Translations strictly follow Pokérole Corebook v3.0 terminology.
+ITEM_SUPPLEMENTAL_EN: dict[str, dict[str, str]] = {
+    # Additional Poké Balls
+    "net-ball": {
+        "name": "Net Ball",
+        "description": "Effective on Water- and Bug-Type Pokémon.",
+        "effect": "4 dice seal (+4 against Water- or Bug-Type targets, max 8).",
+    },
+    "dive-ball": {
+        "name": "Dive Ball",
+        "description": "Designed for catching Pokémon in aquatic environments.",
+        "effect": "4 dice seal (+4 in water or underwater, max 8).",
+    },
+    "timer-ball": {
+        "name": "Timer Ball",
+        "description": "Becomes more effective as the battle drags on.",
+        "effect": "4 dice seal (+1 for every 2 Rounds elapsed, max 9).",
+    },
+    "heal-ball": {
+        "name": "Heal Ball",
+        "description": "A restorative ball for injured Pokémon.",
+        "effect": "4 dice seal. Fully restores HP and heals Status Ailments upon capture.",
+    },
+    "repeat-ball": {
+        "name": "Repeat Ball",
+        "description": "A Poké Ball that works better on species you have already caught.",
+        "effect": "4 dice seal (+4 if you already own the species, max 8).",
+    },
+    "premier-ball": {
+        "name": "Premier Ball",
+        "description": "A commemorative Poké Ball received as a bonus or at special events.",
+        "effect": "4 dice seal (commemorative Poké Ball).",
+    },
+    "nest-ball": {
+        "name": "Nest Ball",
+        "description": "A Poké Ball designed for catching young or inexperienced Pokémon.",
+        "effect": "8 dice seal against Starter or Rookie Rank targets, otherwise 4 dice.",
+    },
+    "safari-ball": {
+        "name": "Safari Ball",
+        "description": "A camouflaged Poké Ball used in the Safari Zone.",
+        "effect": "Special 6 dice seal.",
+    },
+    "dynamax-ball": {
+        "name": "Dynamax Ball",
+        "description": "A Poké Ball enhanced with Galar particles.",
+        "effect": "8 dice seal against Dynamax or Gigantamax Pokémon, otherwise 4 dice.",
+    },
+    # TMs & TRs (p. 130)
+    "mt-fulmine": {
+        "name": "TM Thunderbolt",
+        "description": "A Technical Machine containing the guide to teach Thunderbolt.",
+        "effect": "Teaches Thunderbolt to a compatible Pokémon (within the Insight + 3 move limit).",
+    },
+    "mt-lanciafiamme": {
+        "name": "TM Flamethrower",
+        "description": "A Technical Machine containing the guide to teach Flamethrower.",
+        "effect": "Teaches Flamethrower to a compatible Pokémon (within the Insight + 3 move limit).",
+    },
+    "mt-surf": {
+        "name": "TM Surf",
+        "description": "A Technical Machine containing the guide to teach Surf.",
+        "effect": "Teaches Surf to a compatible Pokémon (within the Insight + 3 move limit).",
+    },
+    "mt-protezione": {
+        "name": "TM Protect",
+        "description": "A defensive Technical Machine containing the guide to teach Protect.",
+        "effect": "Teaches Protect to a compatible Pokémon (within the Insight + 3 move limit).",
+    },
+    "mt-aeroassalto": {
+        "name": "TM Aerial Ace",
+        "description": "A Technical Machine containing the guide to teach Aerial Ace.",
+        "effect": "Teaches Aerial Ace to a compatible Pokémon (within the Insight + 3 move limit).",
+    },
+    "mt-tuononda": {
+        "name": "TM Thunder Wave",
+        "description": "A status Technical Machine containing the guide to teach Thunder Wave.",
+        "effect": "Teaches Thunder Wave to a compatible Pokémon (within the Insight + 3 move limit).",
+    },
+    "mt-forbice-x": {
+        "name": "TR X-Scissor",
+        "description": "A single-use Technical Record containing X-Scissor.",
+        "effect": "Teaches X-Scissor to a compatible Pokémon (within the Insight + 3 move limit).",
+    },
+    "mt-sbadiglio": {
+        "name": "TR Yawn",
+        "description": "A single-use Technical Record containing Yawn.",
+        "effect": "Teaches Yawn to a compatible Pokémon (within the Insight + 3 move limit).",
+    },
+    # Advanced Battle Key Items & Care (pp. 616-628)
+    "pietrachiave": {
+        "name": "Key Stone",
+        "description": "A mysterious stone set in a Trainer's accessory that resonates with a Mega Stone.",
+        "effect": "Allows activating and maintaining Mega Evolution in battle (up to 10 charges per rest).",
+    },
+    "cerchio-z": {
+        "name": "Z-Ring",
+        "description": "A sacred Alolan bracelet that channels Z-Power between Trainer and Pokémon.",
+        "effect": "Allows unleashing a Z-Move with a held Z-Crystal (1 free use per day; 1 Z-Crystal per battle; repeating on the same day costs 3 Will Points for both Trainer and Pokémon).",
+    },
+    "polsino-dynamax": {
+        "name": "Dynamax Band",
+        "description": "A Galarian device fitted with a Wishing Star to control Dynamax energy.",
+        "effect": "Allows activating Dynamax or Gigantamax at an active Power Spot (lasts 3 Rounds).",
+    },
+    "terasfera": {
+        "name": "Tera Orb",
+        "description": "A crystalline Paldean orb that awakens the Terastal phenomenon.",
+        "effect": "Allows Terastallizing a Pokémon (once per battle).",
+    },
+    "funghi-dynamax": {
+        "name": "Max Mushrooms",
+        "description": "Rare mushrooms infused with Galar particles found on the Isle of Armor.",
+        "effect": "Toggles the Gigantamax Factor on a compatible Pokémon.",
+    },
+    # Mega Stone, Tera Crystal & 18 Z-Crystals
+    "megapietra": {
+        "name": "Mega Stone",
+        "description": "A resonant gem tied to a specific species capable of Mega Evolution.",
+        "effect": "When held by a species with a Mega form and paired with a Key Stone, allows Mega Evolution in battle.",
+    },
+    "teracristallo": {
+        "name": "Tera Crystal",
+        "description": "A Paldean crystalline gem that resonates with Terastallization.",
+        "effect": "When held by a Pokémon and paired with a Tera Orb in the Bag, allows Terastallization in battle.",
+    },
+    "normium-z": {
+        "name": "Normalium Z",
+        "description": "A Z-Crystal that channels Normal-Type energy.",
+        "effect": "Allows turning a Normal-Type Move into a Z-Move (+3 Damage Dice, once per battle, requires a Z-Ring).",
+    },
+    "pirium-z": {
+        "name": "Firium Z",
+        "description": "A Z-Crystal that channels Fire-Type energy.",
+        "effect": "Allows turning a Fire-Type Move into a Z-Move (+3 Damage Dice, once per battle, requires a Z-Ring).",
+    },
+    "idrium-z": {
+        "name": "Waterium Z",
+        "description": "A Z-Crystal that channels Water-Type energy.",
+        "effect": "Allows turning a Water-Type Move into a Z-Move (+3 Damage Dice, once per battle, requires a Z-Ring).",
+    },
+    "herbium-z": {
+        "name": "Grassium Z",
+        "description": "A Z-Crystal that channels Grass-Type energy.",
+        "effect": "Allows turning a Grass-Type Move into a Z-Move (+3 Damage Dice, once per battle, requires a Z-Ring).",
+    },
+    "electrium-z": {
+        "name": "Electrium Z",
+        "description": "A Z-Crystal that channels Electric-Type energy.",
+        "effect": "Allows turning an Electric-Type Move into a Z-Move (+3 Damage Dice, once per battle, requires a Z-Ring).",
+    },
+    "glacium-z": {
+        "name": "Icium Z",
+        "description": "A Z-Crystal that channels Ice-Type energy.",
+        "effect": "Allows turning an Ice-Type Move into a Z-Move (+3 Damage Dice, once per battle, requires a Z-Ring).",
+    },
+    "luctium-z": {
+        "name": "Fightinium Z",
+        "description": "A Z-Crystal that channels Fighting-Type energy.",
+        "effect": "Allows turning a Fighting-Type Move into a Z-Move (+3 Damage Dice, once per battle, requires a Z-Ring).",
+    },
+    "venenium-z": {
+        "name": "Poisonium Z",
+        "description": "A Z-Crystal that channels Poison-Type energy.",
+        "effect": "Allows turning a Poison-Type Move into a Z-Move (+3 Damage Dice, once per battle, requires a Z-Ring).",
+    },
+    "terrium-z": {
+        "name": "Groundium Z",
+        "description": "A Z-Crystal that channels Ground-Type energy.",
+        "effect": "Allows turning a Ground-Type Move into a Z-Move (+3 Damage Dice, once per battle, requires a Z-Ring).",
+    },
+    "volantium-z": {
+        "name": "Flyinium Z",
+        "description": "A Z-Crystal that channels Flying-Type energy.",
+        "effect": "Allows turning a Flying-Type Move into a Z-Move (+3 Damage Dice, once per battle, requires a Z-Ring).",
+    },
+    "psichium-z": {
+        "name": "Psychium Z",
+        "description": "A Z-Crystal that channels Psychic-Type energy.",
+        "effect": "Allows turning a Psychic-Type Move into a Z-Move (+3 Damage Dice, once per battle, requires a Z-Ring).",
+    },
+    "insectium-z": {
+        "name": "Buginium Z",
+        "description": "A Z-Crystal that channels Bug-Type energy.",
+        "effect": "Allows turning a Bug-Type Move into a Z-Move (+3 Damage Dice, once per battle, requires a Z-Ring).",
+    },
+    "petrium-z": {
+        "name": "Rockium Z",
+        "description": "A Z-Crystal that channels Rock-Type energy.",
+        "effect": "Allows turning a Rock-Type Move into a Z-Move (+3 Damage Dice, once per battle, requires a Z-Ring).",
+    },
+    "spectrium-z": {
+        "name": "Ghostium Z",
+        "description": "A Z-Crystal that channels Ghost-Type energy.",
+        "effect": "Allows turning a Ghost-Type Move into a Z-Move (+3 Damage Dice, once per battle, requires a Z-Ring).",
+    },
+    "draconium-z": {
+        "name": "Dragonium Z",
+        "description": "A Z-Crystal that channels Dragon-Type energy.",
+        "effect": "Allows turning a Dragon-Type Move into a Z-Move (+3 Damage Dice, once per battle, requires a Z-Ring).",
+    },
+    "obscurium-z": {
+        "name": "Darkinium Z",
+        "description": "A Z-Crystal that channels Dark-Type energy.",
+        "effect": "Allows turning a Dark-Type Move into a Z-Move (+3 Damage Dice, once per battle, requires a Z-Ring).",
+    },
+    "metallium-z": {
+        "name": "Steelium Z",
+        "description": "A Z-Crystal that channels Steel-Type energy.",
+        "effect": "Allows turning a Steel-Type Move into a Z-Move (+3 Damage Dice, once per battle, requires a Z-Ring).",
+    },
+    "folium-z": {
+        "name": "Fairium Z",
+        "description": "A Z-Crystal that channels Fairy-Type energy.",
+        "effect": "Allows turning a Fairy-Type Move into a Z-Move (+3 Damage Dice, once per battle, requires a Z-Ring).",
+    },
+    # Extra Held Items
+    "corpetto-assalto": {
+        "name": "Assault Vest",
+        "description": "Tactical armor that shields against special attacks.",
+        "effect": "Increase Sp. Defense by 2.",
+    },
+    "conchinella": {
+        "name": "Shell Bell",
+        "description": "A resonant shell that absorbs energy from the user's attacks.",
+        "effect": "Whenever the holder deals at least 1 damage with an attacking move, heal 1 HP.",
+    },
+    "palla-fumo": {
+        "name": "Smoke Ball",
+        "description": "An orb that releases a thick screen of smoke.",
+        "effect": "Guarantees escape from any battle against wild Pokémon.",
+    },
+    "rocciaumida": {
+        "name": "Damp Rock",
+        "description": "A porous waterlogged stone that prolongs rainstorms.",
+        "effect": "Extends the duration of Rain created by the holder by +3 Rounds.",
+    },
+    "rocciacalda": {
+        "name": "Heat Rock",
+        "description": "A glowing hot stone that intensifies sunlight.",
+        "effect": "Extends the duration of Sunny weather created by the holder by +3 Rounds.",
+    },
+    "roccialiscia": {
+        "name": "Smooth Rock",
+        "description": "A stone worn smooth by desert winds.",
+        "effect": "Extends the duration of Sandstorm created by the holder by +3 Rounds.",
+    },
+    "rocciafredda": {
+        "name": "Icy Rock",
+        "description": "A frigid stone that fuels blizzards.",
+        "effect": "Extends the duration of Hail/Snow created by the holder by +3 Rounds.",
+    },
+    "mentalerba": {
+        "name": "Mental Herb",
+        "description": "A calming herb that frees the mind from outside influence.",
+        "effect": "Single use: automatically cures Infatuation, Taunt, and Encore.",
+    },
+    "creta-luce": {
+        "name": "Light Clay",
+        "description": "A luminescent clay that reinforces light barriers.",
+        "effect": "Extends the duration of Reflect, Light Screen, and Aurora Veil by +3 Rounds (from 4 to 7 Rounds).",
+    },
+    "fangopece": {
+        "name": "Black Sludge",
+        "description": "Toxic sludge that invigorates Poison-Type Pokémon.",
+        "effect": "At the end of the Round: heals 1 HP for Poison-Type Pokémon, otherwise deals 1 damage to the holder.",
+    },
+    "bandana": {
+        "name": "Focus Band",
+        "description": "A woven red headband that instills fierce determination.",
+        "effect": "When the holder would drop to 0 HP, roll 1d6: on a success (4-6), remain at 1 HP instead.",
+    },
+    # Additional Evolution Items (p. 129 Held Items / Trading Machines)
+    "pietraovale": {
+        "name": "Oval Stone",
+        "description": "A smooth, egg-shaped stone beloved by Happiny.",
+        "effect": "Evolutionary item that triggers the evolution of Happiny into Chansey.",
+    },
+    "elettrorizzatore": {
+        "name": "Electirizer",
+        "description": "A device packed with a high-voltage electric charge.",
+        "effect": "Trade evolution item: triggers the evolution of Electabuzz into Electivire when held during a trade.",
+    },
+    "magmatore": {
+        "name": "Magmarizer",
+        "description": "A thermal container filled with pure magma.",
+        "effect": "Trade evolution item: triggers the evolution of Magmar into Magmortar when held during a trade.",
+    },
+    "copertura": {
+        "name": "Protector",
+        "description": "Protective armor of incredible hardness.",
+        "effect": "Trade evolution item: triggers the evolution of Rhydon into Rhyperior when held during a trade.",
+    },
+    "dubbiodisco": {
+        "name": "Dubious Disc",
+        "description": "A transparent disc overflowing with unstable data.",
+        "effect": "Trade evolution item: triggers the evolution of Porygon2 into Porygon-Z when held during a trade.",
+    },
+    "squama-drago": {
+        "name": "Dragon Scale",
+        "description": "An iridescent scale shed by an ancient Dragon-Type Pokémon.",
+        "effect": "Trade evolution item: triggers the evolution of Seadra into Kingdra when held during a trade.",
+    },
+    "upgrade": {
+        "name": "Up-Grade",
+        "description": "An upgrade device developed by Silph Co.",
+        "effect": "Trade evolution item: triggers the evolution of Porygon into Porygon2 when held during a trade.",
+    },
+    "dente-abissi": {
+        "name": "Deep Sea Tooth",
+        "description": "A razor-sharp fang from the ocean depths.",
+        "effect": "Trade evolution item: triggers the evolution of Clamperl into Huntail when held during a trade.",
+    },
+    "squama-abissi": {
+        "name": "Deep Sea Scale",
+        "description": "A glowing pink scale from the abyssal trenches.",
+        "effect": "Trade evolution item: triggers the evolution of Clamperl into Gorebyss when held during a trade.",
+    },
+    "squama-bella": {
+        "name": "Prism Scale",
+        "description": "A colorful, captivating scale that shimmers in the light.",
+        "effect": "Trade evolution item: triggers the evolution of Feebas into Milotic when held during a trade.",
+    },
+    "bustina-aromi": {
+        "name": "Sachet",
+        "description": "A pouch filled with sweet floral fragrances.",
+        "effect": "Trade evolution item: triggers the evolution of Spritzee into Aromatisse when held during a trade.",
+    },
+    "dolcespuma": {
+        "name": "Whipped Dream",
+        "description": "A soft, sugary treat beloved by Swirlix.",
+        "effect": "Trade evolution item: triggers the evolution of Swirlix into Slurpuff when held during a trade.",
+    },
+    "terrorpanno": {
+        "name": "Reaper Cloth",
+        "description": "A tattered cloth imbued with eerie spectral energy.",
+        "effect": "Trade evolution item: triggers the evolution of Dusclops into Dusknoir when held during a trade.",
+    },
+}
+
 # ---------------------------------------------------------------------------
 # Text normalization helpers
 # ---------------------------------------------------------------------------
@@ -760,12 +1214,70 @@ def extract_en_pokedex_refs(
                     if m_name and m_name not in en_mv_list:
                         en_mv_list.append(m_name)
 
+            # Clean EN display name (strip accidental "Type: ..." bleed from header row)
+            clean_name = re.sub(r"\s*Type\s*:.*$", "", name, flags=re.IGNORECASE).strip()
+            clean_name = re.sub(r"^UB-\s+", "UB-", clean_name)
+
+            # Evolution info (stats_x_range below abilities, excluding mini #dex badges)
+            evo_body_lines = sorted(
+                [
+                    l for l in band_lines
+                    if stats_x_range[0] <= l[0] < stats_x_range[1]
+                    and l[1] >= y_evo_start - 1.0
+                    and l[1] < by1 - 2.0
+                    and l[4] < 16.5
+                    and not (l[4] <= 7.8 and re.fullmatch(r"#\d+", l[5].strip()))
+                    and not re.fullmatch(r"#\d+", l[5].strip())
+                    and not re.match(
+                        r"^(?:HP|Base|Suggested\s*Rank.*|Starter|Rookie|Beginner|Standard|Amateur|Ace|Pro|Master|Champion|\d+)\s*:?$",
+                        l[5],
+                        re.IGNORECASE,
+                    )
+                ],
+                key=lambda l: (l[1], l[0]),
+            )
+            evo_info = join_wrapped_lines([l[5] for l in evo_body_lines])
+            if evo_info == "Evolutive Stage: Second. Second Stage. Evolves With: Thunder Stone. Evolve con a Thunder Stone.":
+                evo_info = "Evolutive Stage: Second. Evolves With: Thunder Stone."
+
+            # Description / dexEntry (title_x_range below HEIGHT / WEIGHT)
+            hw_lines = [
+                l for l in band_lines
+                if title_x_range[0] <= l[0] < title_x_range[1]
+                and (
+                    re.match(r"^(?:HEIGHT|WEIGHT)\b", l[5], re.IGNORECASE)
+                    or re.search(r"\d+(?:[.,]\d+)?\s*(?:m\s*/|kg\s*/|lbs)", l[5], re.IGNORECASE)
+                )
+            ]
+            desc_y_min = (max(l[3] for l in hw_lines) - 1.0) if hw_lines else (top_cand[3] + 95.0)
+            raw_desc_lines = sorted(
+                [
+                    l for l in band_lines
+                    if title_x_range[0] <= l[0] < title_x_range[1]
+                    and l[1] >= desc_y_min
+                    and l[1] < by1 - 1.0
+                    and l[4] <= 11.0
+                    and not re.match(r"^(?:HEIGHT|WEIGHT)\b", l[5], re.IGNORECASE)
+                    and not re.search(r"\d+(?:[.,]\d+)?\s*(?:m\s*/|kg\s*/|lbs)", l[5], re.IGNORECASE)
+                ],
+                key=lambda l: (l[1], l[0]),
+            )
+            desc_texts = [l[5] for l in raw_desc_lines]
+            # Skip short species category subtitle (e.g. "Seed Pokémon", "Lizard Pokémon")
+            if len(desc_texts) > 1 and re.search(r"Pok[eé]mon$", desc_texts[0]) and len(desc_texts[0]) <= 36:
+                desc_texts = desc_texts[1:]
+            dex_entry = join_wrapped_lines(desc_texts)
+
             cards.append({
                 "dexNumber": dex_num,
                 "name": name,
-                "slug": slugify(name),
+                "cleanName": clean_name,
+                "slug": slugify(clean_name),
                 "abilities": en_ab_list,
                 "moves": en_mv_list,
+                "dexEntry": dex_entry,
+                "evolutionInfo": evo_info,
+                "page": pno,
             })
 
     return cards
@@ -813,15 +1325,19 @@ def align_pokedex_cards(
             for a, b in zip(it_list, en_list):
                 pairs.append((a, b))
         else:
-            # Match by slug/name first, then positional fallback
+            # Match by explicit map or slug/name first
             used_en: set[int] = set()
             for sp in it_list:
-                sp_slug = slugify(sp.get("name", ""))
+                sp_id = sp.get("id", "")
+                explicit_en = POKEDEX_EXPLICIT_EN_MAP.get(sp_id)
+                sp_slug = slugify(explicit_en or sp.get("name", ""))
+                sp_alnum = alnum_key(explicit_en or sp.get("name", ""))
                 matched_idx: int | None = None
                 for i, card in enumerate(en_list):
                     if i in used_en:
                         continue
-                    if card["slug"] == sp_slug or alnum_key(card["name"]) == alnum_key(sp.get("name", "")):
+                    card_name = card.get("cleanName") or card["name"]
+                    if card["slug"] == sp_slug or alnum_key(card_name) == sp_alnum:
                         matched_idx = i
                         break
                 if matched_idx is not None:
@@ -1059,13 +1575,300 @@ def match_moves(
 
 
 # ---------------------------------------------------------------------------
+# 6. Extract EN Items (pp. 122 - 133) & build items / pokedex overlays
+# ---------------------------------------------------------------------------
+
+ITEM_SKIP_TITLES = {
+    "Item", "Held Item", "Price", "Effect", "Size", "Rarity",
+    "Increases", "Seal", "Potency",
+}
+
+POKEBALL_EFFECT_EN: dict[str, str] = {
+    "poke-ball": "4 dice seal.",
+    "great-ball": "6 dice seal.",
+    "ultra-ball": "8 dice seal.",
+    "dusk-ball": "4 dice seal (+4 in a cave and/or +5 at nighttime).",
+    "fast-ball": "Seal potency equals the target's Dexterity score (max 9 dice).",
+    "heavy-ball": "4 dice seal (+1 for every 50 lbs / 25 kg of the target, max +5).",
+    "quick-ball": "9 dice seal on the 1st Round, reduced by 2 each Round that passes.",
+    "luxury-ball": "4 dice seal. Any Pokémon caught with this ball increases its Happiness score by 1.",
+    "master-ball": "Guaranteed catch without rolling dice.",
+}
+
+POTION_EFFECT_EN: dict[str, str] = {
+    "pozione": "2 Units (1 unit heals 1 HP; 2 units heal 1 Lethal Damage; stabilizes a fainted Pokémon).",
+    "superpozione": "4 Units (1 unit heals 1 HP, max 3 HP/Round in battle; 2 units heal 1 Lethal Damage).",
+    "iperpozione": "14 Units (1 unit heals 1 HP, max 3 HP/Round in battle; 2 units heal 1 Lethal Damage).",
+    "pozione-max": "Restore Full HP (bypasses in-battle healing limits; the Pokémon cannot restore health further until the next day).",
+    "ricarica-totale": "Restore Full HP & Heal all Status Ailments (bypasses in-battle healing limits; the Pokémon cannot restore health further until the next day).",
+}
+
+FOOD_EFFECT_EN: dict[str, str] = {
+    "cibo-pokemon": "Feeds one Pokémon for a full day.",
+    "cibo-high-performance": "Feeds one Pokémon and adds 2 dice to its next Training Roll.",
+    "cibo-gourmet": "Feeds one Pokémon; regular feeding increases Happiness faster.",
+}
+
+VITAMIN_EFFECT_EN: dict[str, str] = {
+    "ps-su": "Increases Base HP by 2 Points for 30 days (does not stack with the same vitamin).",
+    "proteina": "Increases Strength by 1 Point for 30 days (within Attribute Limits; does not stack with the same vitamin).",
+    "ferro": "Increases Defense by 1 Point for 30 days (does not stack with the same vitamin).",
+    "calcio": "Increases Special by 1 Point for 30 days (within Attribute Limits; does not stack with the same vitamin).",
+    "zinco": "Increases Sp. Defense by 1 Point for 30 days (does not stack with the same vitamin).",
+    "carburante": "Increases Dexterity by 1 Point for 30 days (within Attribute Limits; does not stack with the same vitamin).",
+    "pp-su": "Increases Will by 2 Points for 30 days (does not stack with the same vitamin).",
+    "caramella-rara": "Permanently increases any Attribute/Trait by 1 Point (can exceed Attribute Limits; max 1 per Pokémon).",
+}
+
+
+def extract_en_items(doc: pymupdf.Document) -> dict[str, dict[str, Any]]:
+    """Extract official English items from EN Corebook v3.0 tables (pp. 122-133)."""
+    extracted: dict[str, dict[str, Any]] = {}
+
+    # Pages 122-129: Standard 2-column item tables
+    for pno in range(122, 130):
+        td = doc[pno - 1].get_text("dict")
+        bt_lines: list[tuple[float, float, float, float, float, str]] = []
+        for b in td["blocks"]:
+            if b["type"] != 0:
+                continue
+            for l in b["lines"]:
+                spans = [s for s in l["spans"] if s["text"].strip() and "BlissfulThinking" in s["font"]]
+                if not spans:
+                    continue
+                txt = join_spans(spans)
+                if not txt:
+                    continue
+                x0, y0, x1, y1 = l["bbox"]
+                sz = max(s["size"] for s in spans)
+                bt_lines.append((x0, y0, x1, y1, sz, txt))
+
+        for col_idx, (cx0, cx1) in enumerate([(0.0, 305.0), (305.0, 610.0)]):
+            col_lines = [l for l in bt_lines if cx0 <= l[0] < cx1]
+            tx_max = 100.0 if col_idx == 0 else 390.0
+            titles = sorted(
+                [
+                    l for l in col_lines
+                    if l[4] >= 15.0
+                    and l[0] < tx_max
+                    and l[5] not in ITEM_SKIP_TITLES
+                    and not re.fullmatch(r"[\d,]+", l[5])
+                ],
+                key=lambda l: l[1],
+            )
+            # Pre-assign effect-column lines to their nearest item title in this column
+            eff_by_row: dict[int, list[tuple[float, float, float, float, float, str]]] = defaultdict(list)
+            if pno not in (127, 129) and titles:
+                eff_x_min = 166.0 if col_idx == 0 else 452.0
+                eff_x_max = 228.0 if col_idx == 0 else 532.0
+                first_ty = titles[0][1]
+                for l in col_lines:
+                    if not (eff_x_min <= l[0] < eff_x_max):
+                        continue
+                    if l[1] < first_ty - 16.0:
+                        continue
+                    if l[5] in ITEM_SKIP_TITLES:
+                        continue
+                    best_i = min(range(len(titles)), key=lambda idx: abs(l[1] - (titles[idx][1] + 10.0)))
+                    if abs(l[1] - (titles[best_i][1] + 10.0)) <= 45.0:
+                        eff_by_row[best_i].append(l)
+
+            for i, t in enumerate(titles):
+                ty = t[1]
+                next_ty = titles[i + 1][1] if i + 1 < len(titles) else (ty + 90.0)
+                row_y_max = min(next_ty - 4.0, ty + 88.0)
+                if pno in (127, 129):
+                    desc_x_max = 240.0 if col_idx == 0 else 535.0
+                    desc_ls = sorted(
+                        [l for l in col_lines if l[1] > ty + 14.0 and l[1] < row_y_max and l[0] < desc_x_max],
+                        key=lambda l: l[1],
+                    )
+                    eff_ls: list[tuple[float, float, float, float, float, str]] = []
+                else:
+                    desc_x_max = 166.0 if col_idx == 0 else 452.0
+                    desc_ls = sorted(
+                        [l for l in col_lines if l[1] > ty + 14.0 and l[1] < row_y_max and l[0] < desc_x_max],
+                        key=lambda l: l[1],
+                    )
+                    eff_ls = sorted(eff_by_row.get(i, []), key=lambda l: l[1])
+                desc = join_wrapped_lines([l[5] for l in desc_ls])
+                eff = join_wrapped_lines([l[5] for l in eff_ls])
+                name = clean_text(t[5])
+                extracted[name] = {
+                    "name": name,
+                    "description": desc,
+                    "effect": eff,
+                    "page": pno,
+                }
+
+    # Pages 131-133: Held Items (2 columns, description + effect combined in left text box)
+    for pno in range(131, 134):
+        td = doc[pno - 1].get_text("dict")
+        bt_lines = []
+        for b in td["blocks"]:
+            if b["type"] != 0:
+                continue
+            for l in b["lines"]:
+                spans = [s for s in l["spans"] if s["text"].strip() and "BlissfulThinking" in s["font"]]
+                if not spans:
+                    continue
+                txt = join_spans(spans)
+                if not txt:
+                    continue
+                x0, y0, x1, y1 = l["bbox"]
+                sz = max(s["size"] for s in spans)
+                bt_lines.append((x0, y0, x1, y1, sz, txt))
+
+        for col_idx, (cx0, cx1) in enumerate([(0.0, 305.0), (305.0, 610.0)]):
+            col_lines = [l for l in bt_lines if cx0 <= l[0] < cx1]
+            tx_max = 100.0 if col_idx == 0 else 390.0
+            body_x_max = 198.0 if col_idx == 0 else 490.0
+            titles = sorted(
+                [
+                    l for l in col_lines
+                    if l[4] >= 15.0
+                    and l[0] < tx_max
+                    and l[5] not in ITEM_SKIP_TITLES
+                ],
+                key=lambda l: l[1],
+            )
+            for i, t in enumerate(titles):
+                ty = t[1]
+                next_ty = titles[i + 1][1] if i + 1 < len(titles) else (ty + 68.0)
+                body_ls = sorted(
+                    [
+                        l for l in col_lines
+                        if l[1] > ty + 14.0
+                        and l[1] < min(next_ty - 4.0, ty + 66.0)
+                        and l[0] < body_x_max
+                    ],
+                    key=lambda l: l[1],
+                )
+                body = join_wrapped_lines([l[5] for l in body_ls])
+                # Fix known PDF span-order quirk on Eviolite (p. 132)
+                body = body.replace(
+                    "Increase Defense and Sp. by 1. Defense of a 1st or 2nd stage Pokémon.",
+                    "Increase Defense and Sp. Defense of a 1st or 2nd stage Pokémon by 1.",
+                )
+                name = clean_text(t[5])
+                extracted[name] = {
+                    "name": name,
+                    "description": "",
+                    "effect": body,
+                    "page": pno,
+                }
+
+    return extracted
+
+
+def build_items_overlay(
+    it_items: list[dict[str, Any]],
+    en_pdf_items: dict[str, dict[str, Any]],
+) -> tuple[dict[str, dict[str, str]], list[str], list[str]]:
+    """Build 1:1 EN overlay for public/data/items.json (160/160)."""
+    out: dict[str, dict[str, str]] = {}
+    from_pdf: list[str] = []
+    from_supplemental: list[str] = []
+
+    for it in it_items:
+        iid = it["id"]
+        if iid in ITEM_PDF_MAP:
+            pdf_title = ITEM_PDF_MAP[iid]
+            pdf_item = en_pdf_items.get(pdf_title)
+            if pdf_item is None:
+                raise RuntimeError(f"Expected PDF item '{pdf_title}' for id '{iid}' not found")
+            name_en = pdf_item["name"]
+            desc_en = pdf_item["description"]
+            eff_en = pdf_item["effect"]
+
+            if iid in POKEBALL_EFFECT_EN:
+                eff_en = POKEBALL_EFFECT_EN[iid]
+            elif iid in POTION_EFFECT_EN:
+                eff_en = POTION_EFFECT_EN[iid]
+            elif iid in FOOD_EFFECT_EN:
+                eff_en = FOOD_EFFECT_EN[iid]
+            elif iid in VITAMIN_EFFECT_EN:
+                eff_en = VITAMIN_EFFECT_EN[iid]
+            elif it.get("category") == "evolution" and not eff_en:
+                eff_en = "Triggers evolution in compatible species."
+            elif it.get("category") == "berry":
+                # Keep PDF mechanical effect and mention auto-consume when held (p. 123)
+                if eff_en and not eff_en.endswith("."):
+                    eff_en += "."
+                if it.get("autoTriggerCondition") == "hp_below_50":
+                    eff_en = f"{eff_en} When held, automatically consumed when HP drops below half."
+                elif it.get("autoTriggerCondition") == "status_ailment":
+                    eff_en = f"{eff_en} When held, automatically consumed when the status is inflicted."
+            elif eff_en and not eff_en.endswith("."):
+                eff_en += "."
+
+            entry: dict[str, str] = {"name": name_en}
+            if desc_en:
+                entry["description"] = desc_en
+            entry["effect"] = eff_en or desc_en
+            out[iid] = entry
+            from_pdf.append(iid)
+        elif iid in ITEM_SUPPLEMENTAL_EN:
+            sup = ITEM_SUPPLEMENTAL_EN[iid]
+            entry = {"name": sup["name"]}
+            if sup.get("description"):
+                entry["description"] = sup["description"]
+            entry["effect"] = sup["effect"]
+            out[iid] = entry
+            from_supplemental.append(iid)
+
+    return out, from_pdf, from_supplemental
+
+
+def should_include_species_en_name(it_name: str, en_name: str) -> bool:
+    """Include `name` in pokedex EN overlay only when `species.name` differs meaningfully
+    (e.g. Italian form/Paradox/UB names or `Tipo:` artifacts), without overwriting
+    already-English disambiguated form suffixes like `Deoxys (Psychic) 2`."""
+    if not en_name or it_name == en_name:
+        return False
+    # If IT name is just the EN name plus an English parenthetical disambiguator, keep IT name
+    if it_name.startswith(en_name + " (") and not re.search(r"\b(Nucleo|Tipo|Cavaliere)\b", it_name):
+        return False
+    return True
+
+
+def build_pokedex_overlay(
+    it_pokedex: list[dict[str, Any]],
+    dex_pairs: list[tuple[dict[str, Any], dict[str, Any]]],
+) -> dict[str, dict[str, str]]:
+    """Build EN overlay for public/data/pokedex.json keyed by canonical species id."""
+    pair_by_id: dict[str, dict[str, Any]] = {sp["id"]: card for sp, card in dex_pairs}
+    out: dict[str, dict[str, str]] = {}
+
+    for sp in it_pokedex:
+        sid = sp["id"]
+        card = pair_by_id.get(sid)
+        if not card:
+            continue
+        entry: dict[str, str] = {}
+        en_name = card.get("cleanName") or card.get("name") or ""
+        if should_include_species_en_name(sp.get("name", ""), en_name):
+            entry["name"] = en_name
+        dex_entry = card.get("dexEntry") or ""
+        if dex_entry:
+            entry["dexEntry"] = dex_entry
+        evo_info = card.get("evolutionInfo") or ""
+        if evo_info:
+            entry["evolutionInfo"] = evo_info
+        if entry:
+            out[sid] = entry
+
+    return out
+
+
+# ---------------------------------------------------------------------------
 # Main
 # ---------------------------------------------------------------------------
 
 def main() -> int:
     parser = argparse.ArgumentParser(description="Extract EN overlays from Pokérole Corebook v3.0 PDF.")
     parser.add_argument("--pdf", default="/tmp/EN_Pokerole_Corebook_v3.pdf", help="Path to EN Corebook PDF")
-    parser.add_argument("--write", action="store_true", help="Write public/data/en/abilities.json and moves.json")
+    parser.add_argument("--write", action="store_true", help="Write public/data/en/{abilities,moves,items,pokedex}.json")
     parser.add_argument("--report", action="store_true", help="Print diagnostic matching report")
     args = parser.parse_args()
 
@@ -1076,6 +1879,7 @@ def main() -> int:
 
     it_abilities = json.loads((PUBLIC_DATA_DIR / "abilities.json").read_text(encoding="utf-8"))
     it_moves = json.loads((PUBLIC_DATA_DIR / "moves.json").read_text(encoding="utf-8"))
+    it_items = json.loads((PUBLIC_DATA_DIR / "items.json").read_text(encoding="utf-8"))
     it_pokedex = json.loads((PUBLIC_DATA_DIR / "pokedex.json").read_text(encoding="utf-8"))
     engine_aliases = load_engine_ability_aliases()
 
@@ -1084,12 +1888,15 @@ def main() -> int:
     en_moves = extract_en_moves(doc)
     en_cards = extract_en_pokedex_refs(doc, en_abilities, en_moves)
     dex_pairs = align_pokedex_cards(it_pokedex, en_cards)
+    en_pdf_items = extract_en_items(doc)
 
     ab_matched, ab_unmatched, ab_unused = match_abilities(it_abilities, en_abilities, dex_pairs, engine_aliases)
     mv_matched, mv_unmatched, mv_unused = match_moves(it_moves, en_moves, dex_pairs)
+    items_out, items_from_pdf, items_from_sup = build_items_overlay(it_items, en_pdf_items)
+    pokedex_out = build_pokedex_overlay(it_pokedex, dex_pairs)
 
     if args.report or not args.write:
-        print(f"EN PDF extracted: {len(en_abilities)} abilities, {len(en_moves)} moves, {len(en_cards)} pokedex cards (aligned {len(dex_pairs)}/{len(it_pokedex)})")
+        print(f"EN PDF extracted: {len(en_abilities)} abilities, {len(en_moves)} moves, {len(en_pdf_items)} items, {len(en_cards)} pokedex cards (aligned {len(dex_pairs)}/{len(it_pokedex)})")
         print(f"Abilities matched: {len(ab_matched)}/{len(it_abilities)} (unmatched IT: {len(ab_unmatched)}, unused EN: {len(ab_unused)})")
         if ab_unmatched:
             print("  Unmatched IT abilities:")
@@ -1109,6 +1916,16 @@ def main() -> int:
             print(f"  Unused EN moves ({len(mv_unused)}):")
             for mv in mv_unused[:60]:
                 print(f"    - {mv['name']} (p.{mv['page']}) | {mv['type']}/{mv['category']}/P{mv['power']} | {mv['effect'][:65]}")
+
+        print(f"Items matched: {len(items_out)}/{len(it_items)} (from PDF: {len(items_from_pdf)}, supplemental Corebook 3.0 map: {len(items_from_sup)})")
+        missing_items = [it["id"] for it in it_items if it["id"] not in items_out]
+        if missing_items:
+            print(f"  Missing items ({len(missing_items)}): {missing_items}")
+
+        n_dex = sum(1 for v in pokedex_out.values() if v.get("dexEntry"))
+        n_evo = sum(1 for v in pokedex_out.values() if v.get("evolutionInfo"))
+        n_name = sum(1 for v in pokedex_out.values() if v.get("name"))
+        print(f"Pokédex overlay: {len(pokedex_out)}/{len(it_pokedex)} entries (dexEntry: {n_dex}, evolutionInfo: {n_evo}, name overrides: {n_name})")
 
     if args.write:
         EN_OUT_DIR.mkdir(parents=True, exist_ok=True)
@@ -1138,15 +1955,19 @@ def main() -> int:
                 entry["description"] = en_mv["description"]
             mv_out[mid] = entry
 
-        ab_path = EN_OUT_DIR / "abilities.json"
-        mv_path = EN_OUT_DIR / "moves.json"
-        ab_bytes = json.dumps(ab_out, ensure_ascii=False, separators=(",", ":")).encode("utf-8")
-        mv_bytes = json.dumps(mv_out, ensure_ascii=False, separators=(",", ":")).encode("utf-8")
-        ab_path.write_bytes(ab_bytes)
-        mv_path.write_bytes(mv_bytes)
-
-        print(f"Wrote {ab_path.relative_to(ROOT_DIR)}: {len(ab_out)}/{len(it_abilities)} entries, {len(ab_bytes)} B raw, {len(gzip.compress(ab_bytes))} B gzip")
-        print(f"Wrote {mv_path.relative_to(ROOT_DIR)}: {len(mv_out)}/{len(it_moves)} entries, {len(mv_bytes)} B raw, {len(gzip.compress(mv_bytes))} B gzip")
+        for fname, payload, total in (
+            ("abilities.json", ab_out, len(it_abilities)),
+            ("moves.json", mv_out, len(it_moves)),
+            ("items.json", items_out, len(it_items)),
+            ("pokedex.json", pokedex_out, len(it_pokedex)),
+        ):
+            out_path = EN_OUT_DIR / fname
+            raw_bytes = json.dumps(payload, ensure_ascii=False, separators=(",", ":")).encode("utf-8")
+            out_path.write_bytes(raw_bytes)
+            print(
+                f"Wrote {out_path.relative_to(ROOT_DIR)}: {len(payload)}/{total} entries, "
+                f"{len(raw_bytes)} B raw, {len(gzip.compress(raw_bytes))} B gzip"
+            )
 
     return 0
 

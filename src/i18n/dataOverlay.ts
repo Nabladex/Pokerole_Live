@@ -2,6 +2,7 @@ export interface SpeciesEnOverlayEntry {
   name?: string;
   category?: string;
   dexEntry?: string;
+  evolutionInfo?: string;
 }
 
 export interface MoveEnOverlayEntry {
