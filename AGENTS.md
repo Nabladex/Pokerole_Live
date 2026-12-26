@@ -18,9 +18,9 @@ Run the exact four verification commands executed by `.github/workflows/ci.yml` 
 
 2. **Lint**
    ```bash
-   npm run lint
+   npm run lint:ci
    ```
-   Runs `oxlint` using `.oxlintrc.json` (including `react`, `typescript`, `oxc`, and `jsx-a11y` rules).
+   Runs `oxlint --max-warnings=157` using `.oxlintrc.json` (including `react`, `typescript`, `oxc`, and `jsx-a11y` rules), matching the warning ratchet enforced in `.github/workflows/deploy.yml`. Use `npm run lint` for exploratory local inspection without a warning cap. When fixing pre-existing warnings, lower `--max-warnings` in `package.json` to lock in progress.
 
 3. **Unit tests**
    ```bash
@@ -34,12 +34,12 @@ Run the exact four verification commands executed by `.github/workflows/ci.yml` 
    ```
    Runs `tsc -b && vite build && node scripts/check-eager-bundle.mjs`, enforcing the eager JS bundle gzip budgets (200 kB total, 100 kB per chunk) and ensuring lazy domain/Firebase chunks stay out of the eager entry bundle.
 
-> Tip: Run these commands sequentially locally (`npx tsc -b && npm run lint && npm test && npm run build`) if your environment has limited CPU to avoid test timeouts from concurrent runs.
+> Tip: Run these commands sequentially locally (`npx tsc -b && npm run lint:ci && npm test && npm run build`) if your environment has limited CPU to avoid test timeouts from concurrent runs.
 
 ## Additional Workflows
 
 - `.github/workflows/firestore-rules.yml` runs Firestore Security Rules emulator tests (`scripts/test-firestore-rules.mjs`) when `firestore.rules` or related files change.
-- `.github/workflows/deploy.yml` builds and deploys `main` to GitHub Pages.
+- `.github/workflows/deploy.yml` runs `npm run lint:ci`, builds, tests, and deploys `main` to GitHub Pages.
 
 ## Project Guardrails
 
