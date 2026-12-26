@@ -17,8 +17,6 @@ import {
   getEffectiveAttributeMin,
   getEvolutionReadiness,
   getInventoryCount,
-  getLearnableMovesForRank,
-  getLearnsetMoveTpCost,
   getNextRank,
   getRankIndex,
   getRetrainTpCost,
@@ -60,7 +58,6 @@ import { useRoomStore } from '../../store/useRoomStore';
 import type {
   ItemData,
   MoveCategory,
-  MoveData,
   PhysicalAttributeKey,
   PokemonEgg,
   PokemonInstance,
@@ -74,6 +71,11 @@ import type {
 } from '../../types';
 
 import { normalizeEvolutionItemKey, resolveTargetEvolutionItemStatus } from './helpers';
+import {
+  buildMoveBaseEntries,
+  buildMoveSearchIndex,
+  filterMoveBaseEntries,
+} from './moveFilterHelpers';
 
 export function useTeamTabController(data: GameData) {
   const team = useGameStore((s) => s.team);
@@ -1708,13 +1710,15 @@ export function useTeamTabController(data: GameData) {
     return map;
   }, [selectedSpecies]);
 
+  const selectedPokemonRank = selectedPokemon?.rank ?? null;
+
   const speciesMoveCount = useMemo(() => {
-    if (!selectedPokemon || !selectedSpecies) return 0;
+    if (!selectedPokemonRank || !selectedSpecies) return 0;
     const seen = new Set<string>();
     for (const entry of selectedSpecies.learnset) {
       if (data.movesMap[entry.moveId]) seen.add(entry.moveId);
     }
-    const currentRankIdx = getRankIndex(selectedPokemon.rank);
+    const currentRankIdx = getRankIndex(selectedPokemonRank);
     for (const preSp of preEvolutionSpecies) {
       for (const entry of preSp.learnset) {
         if (
@@ -1727,118 +1731,57 @@ export function useTeamTabController(data: GameData) {
       }
     }
     return seen.size;
-  }, [data.movesMap, preEvolutionSpecies, selectedPokemon, selectedSpecies]);
+  }, [data.movesMap, preEvolutionSpecies, selectedPokemonRank, selectedSpecies]);
 
-  const filteredMoves = useMemo(() => {
-    if (!selectedPokemon || !selectedSpecies) return [];
+  const moveSearchIndex = useMemo(
+    () => buildMoveSearchIndex(data.moves),
+    [data.moves],
+  );
 
-    const learnableSet = new Set(
-      getLearnableMovesForRank(selectedSpecies, selectedPokemon.rank),
-    );
-    const currentRankIdx = getRankIndex(selectedPokemon.rank);
-    const q = deferredMoveQuery.trim().toLowerCase();
+  const moveBaseEntries = useMemo(
+    () =>
+      buildMoveBaseEntries({
+        movesModalOpen,
+        selectedPokemonRank,
+        selectedSpecies,
+        moveMode,
+        preEvolutionSpecies,
+        moves: data.moves,
+        movesMap: data.movesMap,
+        speciesLearnsetRankMap,
+        searchIndex: moveSearchIndex,
+      }),
+    [
+      movesModalOpen,
+      selectedPokemonRank,
+      selectedSpecies,
+      moveMode,
+      preEvolutionSpecies,
+      data.moves,
+      data.movesMap,
+      speciesLearnsetRankMap,
+      moveSearchIndex,
+    ],
+  );
 
-    const baseList: Array<{
-      move: MoveData;
-      rank: RankId | null;
-      unlocked: boolean;
-      isCurrentRank: boolean;
-      preEvolutionName?: string;
-      preEvolutionStagesBack?: 1 | 2;
-    }> = [];
-
-    if (moveMode === 'species') {
-      const seenMoveIds = new Set<string>();
-      const preEvoUnlockedMap = new Map<
-        string,
-        { preSp: PokemonSpecies; rank: RankId }
-      >();
-      for (const preSp of preEvolutionSpecies) {
-        for (const entry of preSp.learnset) {
-          if (preEvoUnlockedMap.has(entry.moveId)) continue;
-          if (getRankIndex(entry.rank) > currentRankIdx) continue;
-          if (!data.movesMap[entry.moveId]) continue;
-          preEvoUnlockedMap.set(entry.moveId, { preSp, rank: entry.rank });
-        }
-      }
-
-      for (const entry of selectedSpecies.learnset) {
-        const move = data.movesMap[entry.moveId];
-        if (!move) continue;
-        const isUnlocked = learnableSet.has(entry.moveId);
-        if (!isUnlocked && preEvoUnlockedMap.has(entry.moveId)) {
-          // Unlocked earlier via a pre-evolution; will be emitted as a pre-evolution move
-          continue;
-        }
-        seenMoveIds.add(entry.moveId);
-        baseList.push({
-          move,
-          rank: entry.rank,
-          unlocked: isUnlocked,
-          isCurrentRank: entry.rank === selectedPokemon.rank,
-        });
-      }
-      for (const [moveId, { preSp, rank: preRank }] of preEvoUnlockedMap) {
-        if (seenMoveIds.has(moveId)) continue;
-        const move = data.movesMap[moveId];
-        if (!move) continue;
-        seenMoveIds.add(moveId);
-        const costInfo = getLearnsetMoveTpCost(
-          selectedPokemon,
-          selectedSpecies,
-          moveId,
-          { preEvolutionSpecies },
-        );
-        baseList.push({
-          move,
-          rank: preRank,
-          unlocked: true,
-          isCurrentRank: false,
-          preEvolutionName: preSp.name,
-          preEvolutionStagesBack:
-            costInfo.source === 'pre-evolution-2' ? 2 : 1,
-        });
-      }
-    } else {
-      for (const move of data.moves) {
-        const learnRank = speciesLearnsetRankMap[move.id] ?? null;
-        baseList.push({
-          move,
-          rank: learnRank,
-          unlocked: true,
-          isCurrentRank: learnRank === selectedPokemon.rank,
-        });
-      }
-    }
-
-    return baseList.filter(({ move, rank }) => {
-      if (moveTypeFilter && move.type !== moveTypeFilter) return false;
-      if (moveCategoryFilter && move.category !== moveCategoryFilter)
-        return false;
-      if (moveMode === 'species' && moveRankFilter && rank !== moveRankFilter)
-        return false;
-      if (q) {
-        const match =
-          move.nameIt.toLowerCase().includes(q) ||
-          move.name.toLowerCase().includes(q) ||
-          move.effectIt.toLowerCase().includes(q);
-        if (!match) return false;
-      }
-      return true;
-    });
-  }, [
-    data.moves,
-    data.movesMap,
-    deferredMoveQuery,
-    moveCategoryFilter,
-    moveMode,
-    moveRankFilter,
-    moveTypeFilter,
-    preEvolutionSpecies,
-    selectedPokemon,
-    selectedSpecies,
-    speciesLearnsetRankMap,
-  ]);
+  const filteredMoves = useMemo(
+    () =>
+      filterMoveBaseEntries(moveBaseEntries, {
+        query: deferredMoveQuery,
+        moveTypeFilter,
+        moveCategoryFilter,
+        moveMode,
+        moveRankFilter,
+      }),
+    [
+      moveBaseEntries,
+      deferredMoveQuery,
+      moveTypeFilter,
+      moveCategoryFilter,
+      moveMode,
+      moveRankFilter,
+    ],
+  );
 
 
   const setSubTabRef = (idx: number, el: HTMLButtonElement | null) => {

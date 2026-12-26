@@ -694,7 +694,7 @@ export interface LearnMoveCostResult {
  * a rank move or pre-evolution move from species stage and move rank.
  */
 export function getLearnsetMoveTpCost(
-  pokemon: PokemonInstance,
+  pokemon: Pick<PokemonInstance, 'rank'>,
   species: PokemonSpecies,
   moveId: string,
   options?: LearnMoveCostOptions,
