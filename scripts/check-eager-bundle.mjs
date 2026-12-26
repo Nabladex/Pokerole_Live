@@ -72,6 +72,169 @@ export const FORBIDDEN_ENTRY_CONTENT_PATTERNS = [
   /Spazio immagini stanza insufficiente/,
 ];
 
+export const FORBIDDEN_LIGHTWEIGHT_LAZY_CHUNKS = [
+  /engine-combat/i,
+  /multiBattle/i,
+  /engine-out-of-combat/i,
+  /outOfCombat/i,
+  /room-players/i,
+  /players/i,
+  /vendor-firebase/i,
+];
+
+export const LAZY_CLOSURE_RULES = [
+  {
+    chunkPrefix: 'ArenaTab',
+    maxExtraGzipBytes: 75 * 1024,
+    forbiddenChunks: FORBIDDEN_LIGHTWEIGHT_LAZY_CHUNKS,
+  },
+  {
+    chunkPrefix: 'PokedexDialog',
+    maxExtraGzipBytes: 75 * 1024,
+    forbiddenChunks: FORBIDDEN_LIGHTWEIGHT_LAZY_CHUNKS,
+  },
+  {
+    chunkPrefix: 'LiveRoomDialog',
+    maxExtraGzipBytes: 15 * 1024,
+    forbiddenChunks: FORBIDDEN_LIGHTWEIGHT_LAZY_CHUNKS,
+  },
+  {
+    chunkPrefix: 'HelpReferenceDialog',
+    maxExtraGzipBytes: 15 * 1024,
+    forbiddenChunks: FORBIDDEN_LIGHTWEIGHT_LAZY_CHUNKS,
+  },
+  {
+    chunkPrefix: 'MapTab',
+    maxExtraGzipBytes: 175 * 1024,
+    forbiddenChunks: [/MasterPlayerInspectorDialog/i, /vendor-firebase/i],
+  },
+];
+
+const STATIC_JS_IMPORT_RE =
+  /(?:^|[;\n}])\s*(?:import|export)\s*(?:(?:\*\s*(?:as\s+[\w$]+\s*)?|\{[^}]*\}|[\w$]+(?:\s*,\s*(?:\{[^}]*\}|\*\s*as\s+[\w$]+))?)\s*from\s*)?["'](\.\/[^"']+\.js)["']/g;
+
+export function extractStaticJsImports(code) {
+  const deps = new Set();
+  for (const match of code.matchAll(STATIC_JS_IMPORT_RE)) {
+    deps.add(path.basename(match[1]));
+  }
+  return [...deps];
+}
+
+export function computeStaticImportClosure(entryFile, importGraph) {
+  const visited = new Set();
+  const stack = [entryFile];
+  while (stack.length > 0) {
+    const current = stack.pop();
+    if (!current || visited.has(current)) continue;
+    visited.add(current);
+    const deps = importGraph.get(current) ?? [];
+    for (const dep of deps) {
+      if (!visited.has(dep)) {
+        stack.push(dep);
+      }
+    }
+  }
+  return visited;
+}
+
+export function checkLazyChunkClosures(
+  distDir,
+  eagerFileNames,
+  rules = LAZY_CLOSURE_RULES,
+) {
+  const assetsDir = path.join(distDir, 'assets');
+  if (!fs.existsSync(assetsDir)) {
+    return { checked: false, errors: [], results: [] };
+  }
+
+  const jsFiles = fs
+    .readdirSync(assetsDir)
+    .filter((file) => file.endsWith('.js'));
+  const nonEagerJsFiles = jsFiles.filter((file) => !eagerFileNames.has(file));
+
+  // Synthetic test fixtures with only eager JS chunks skip lazy closure checks.
+  if (nonEagerJsFiles.length === 0) {
+    return { checked: false, errors: [], results: [] };
+  }
+
+  const importGraph = new Map();
+  const gzipSizes = new Map();
+
+  for (const file of jsFiles) {
+    const buffer = fs.readFileSync(path.join(assetsDir, file));
+    gzipSizes.set(file, zlib.gzipSync(buffer).length);
+    importGraph.set(file, extractStaticJsImports(buffer.toString('utf8')));
+  }
+
+  const errors = [];
+  const results = [];
+
+  for (const rule of rules) {
+    const chunkFile = jsFiles.find((file) =>
+      file.startsWith(`${rule.chunkPrefix}-`),
+    );
+    if (!chunkFile) {
+      errors.push(
+        `Missing expected lazy chunk for prefix "${rule.chunkPrefix}-" in dist/assets/.`,
+      );
+      continue;
+    }
+
+    const closure = computeStaticImportClosure(chunkFile, importGraph);
+    const extraDeps = [...closure].filter(
+      (dep) => dep !== chunkFile && !eagerFileNames.has(dep),
+    );
+    const extraGzipBytes = extraDeps.reduce(
+      (sum, dep) => sum + (gzipSizes.get(dep) ?? 0),
+      0,
+    );
+
+    const forbiddenHits = [];
+    for (const dep of extraDeps) {
+      for (const pattern of rule.forbiddenChunks ?? []) {
+        if (pattern.test(dep)) {
+          forbiddenHits.push({ dep, pattern: pattern.source });
+        }
+      }
+    }
+
+    if (forbiddenHits.length > 0) {
+      errors.push(
+        `${rule.chunkPrefix} (${chunkFile}) statically imports forbidden lazy chunk(s): ` +
+          forbiddenHits
+            .map((hit) => `${hit.dep} (matched /${hit.pattern}/i)`)
+            .join(', '),
+      );
+    }
+
+    if (
+      typeof rule.maxExtraGzipBytes === 'number' &&
+      extraGzipBytes > rule.maxExtraGzipBytes
+    ) {
+      errors.push(
+        `${rule.chunkPrefix} (${chunkFile}) non-eager static closure gzip size ` +
+          `${formatKb(extraGzipBytes)} exceeds budget ${formatKb(rule.maxExtraGzipBytes)} ` +
+          `(deps: ${extraDeps.join(', ') || 'none'}).`,
+      );
+    }
+
+    results.push({
+      chunkPrefix: rule.chunkPrefix,
+      chunkFile,
+      extraDeps,
+      extraGzipBytes,
+      maxExtraGzipBytes: rule.maxExtraGzipBytes,
+    });
+  }
+
+  return {
+    checked: true,
+    errors,
+    results,
+  };
+}
+
 const formatKb = (bytes) => `${(bytes / 1024).toFixed(2)} kB`;
 
 function isNonEmptyJsonCollection(value) {
@@ -120,6 +283,7 @@ export function checkBuildIntegrity(
     maxEagerTotalGzipBytes = MAX_EAGER_TOTAL_GZIP_BYTES,
     maxEagerChunkGzipBytes = MAX_EAGER_CHUNK_GZIP_BYTES,
     maxStartupDataGzipBytes = MAX_STARTUP_DATA_GZIP_BYTES,
+    lazyClosureRules = LAZY_CLOSURE_RULES,
   } = {},
 ) {
   const errors = [];
@@ -334,6 +498,22 @@ export function checkBuildIntegrity(
     );
   }
 
+  // Trace static import closures of lazy chunks in dist/assets/
+  const eagerFileNames = new Set(
+    uniqueRefs.map((ref) => path.basename(ref.split(/[?#]/)[0])),
+  );
+  const lazyCheck = checkLazyChunkClosures(
+    distDir,
+    eagerFileNames,
+    lazyClosureRules,
+  );
+  if (lazyCheck.errors.length > 0) {
+    errors.push(
+      '[check-eager-bundle] Lazy chunk static closure check failed:\n' +
+        lazyCheck.errors.map((err) => `  - ${err}`).join('\n'),
+    );
+  }
+
   if (errors.length > 0) {
     return {
       ok: false,
@@ -346,9 +526,18 @@ export function checkBuildIntegrity(
         startupDataGzipBytes,
         localStylesheetCount: localStylesheetHrefs.length,
         totalCssGzipBytes,
+        lazyClosures: lazyCheck.results,
       },
     };
   }
+
+  const lazySummary = lazyCheck.checked
+    ? `, ${lazyCheck.results.length} lazy chunk closure(s) verified (` +
+      lazyCheck.results
+        .map((r) => `${r.chunkPrefix} extra ${formatKb(r.extraGzipBytes)}`)
+        .join(', ') +
+      ')'
+    : '';
 
   const summary =
     `[check-eager-bundle] OK: ${uniqueRefs.length} eager JS tags ` +
@@ -359,7 +548,7 @@ export function checkBuildIntegrity(
     `(startup gzip: ${formatKb(startupDataGzipBytes)} <= ${formatKb(maxStartupDataGzipBytes)}, ` +
     `zero raw source JSON files), ` +
     `${localStylesheetHrefs.length} local CSS stylesheet(s) ` +
-    `(gzip: ${formatKb(totalCssGzipBytes)}).`;
+    `(gzip: ${formatKb(totalCssGzipBytes)})${lazySummary}.`;
 
   return {
     ok: true,
@@ -372,6 +561,7 @@ export function checkBuildIntegrity(
       startupDataGzipBytes,
       localStylesheetCount: localStylesheetHrefs.length,
       totalCssGzipBytes,
+      lazyClosures: lazyCheck.results,
     },
   };
 }
