@@ -1138,37 +1138,50 @@ export const Navbar = memo(function Navbar({ data, onOpenSkillCheck }: NavbarPro
           </div>
         )}
         {toast && (
-          <div
-            role="status"
-            className="mb-3 flex items-center gap-2 rounded-lg border px-3 py-2 text-xs font-medium text-[var(--pr-text)]"
-            style={
-              toast.kind === 'success'
-                ? {
-                    borderColor:
-                      'color-mix(in oklab, var(--pr-accent-emerald) 45%, var(--pr-border))',
-                    backgroundColor:
-                      'color-mix(in oklab, var(--pr-accent-emerald) 12%, var(--pr-surface))',
-                  }
-                : {
-                    borderColor:
-                      'color-mix(in oklab, var(--pr-accent-crimson) 45%, var(--pr-border))',
-                    backgroundColor:
-                      'color-mix(in oklab, var(--pr-accent-crimson) 12%, var(--pr-surface))',
-                  }
-            }
-          >
-            {toast.kind === 'success' ? (
-              <CheckCircle2
-                className="h-4 w-4 shrink-0 text-[var(--pr-accent-emerald)]"
-                aria-hidden="true"
-              />
-            ) : (
-              <AlertCircle
-                className="h-4 w-4 shrink-0 text-[var(--pr-accent-crimson-text)]"
-                aria-hidden="true"
-              />
-            )}
-            <span>{toast.text}</span>
+          <div className="pointer-events-none fixed inset-x-3 bottom-4 z-50 flex justify-center pb-[env(safe-area-inset-bottom)] sm:inset-x-auto sm:right-5 sm:bottom-5 sm:justify-end">
+            <div
+              role={toast.kind === 'error' ? 'alert' : 'status'}
+              aria-live={toast.kind === 'error' ? 'assertive' : 'polite'}
+              className="pointer-events-auto flex w-full max-w-md items-center justify-between gap-2 rounded-xl border bg-[var(--pr-surface)] px-3.5 py-2.5 text-xs font-semibold text-[var(--pr-text)] shadow-lg"
+              style={
+                toast.kind === 'success'
+                  ? {
+                      borderColor:
+                        'color-mix(in oklab, var(--pr-accent-emerald) 50%, var(--pr-border))',
+                      backgroundColor:
+                        'color-mix(in oklab, var(--pr-accent-emerald) 14%, var(--pr-surface))',
+                    }
+                  : {
+                      borderColor:
+                        'color-mix(in oklab, var(--pr-accent-crimson) 60%, var(--pr-border))',
+                      backgroundColor:
+                        'color-mix(in oklab, var(--pr-accent-crimson) 14%, var(--pr-surface))',
+                    }
+              }
+            >
+              <span className="flex min-w-0 items-center gap-2">
+                {toast.kind === 'success' ? (
+                  <CheckCircle2
+                    className="h-4 w-4 shrink-0 text-[var(--pr-accent-emerald)]"
+                    aria-hidden="true"
+                  />
+                ) : (
+                  <AlertCircle
+                    className="h-4 w-4 shrink-0 text-[var(--pr-accent-crimson-text)]"
+                    aria-hidden="true"
+                  />
+                )}
+                <span className="break-words">{toast.text}</span>
+              </span>
+              <button
+                type="button"
+                aria-label="Chiudi notifica"
+                onClick={() => setToast(null)}
+                className="pr-btn-compact shrink-0 rounded p-1 text-[var(--pr-text-muted)] hover:bg-[var(--pr-surface-hover)] hover:text-[var(--pr-text)]"
+              >
+                <X className="h-3.5 w-3.5" aria-hidden="true" />
+              </button>
+            </div>
           </div>
         )}
       </div>

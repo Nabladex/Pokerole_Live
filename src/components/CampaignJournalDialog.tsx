@@ -95,14 +95,26 @@ export function CampaignJournalDialog({
   const titleId = useId();
 
   const localJournal = useGameStore((s) => s.campaignJournal);
+  const uiRole = useGameStore((s) => s.uiRole);
+  const setActiveTab = useGameStore((s) => s.setActiveTab);
+  const setPendingMasterSection = useGameStore(
+    (s) => s.setPendingMasterSection,
+  );
   const roomStatus = useRoomStore((s) => s.status);
   const roomCode = useRoomStore((s) => s.roomCode);
+  const roomRole = useRoomStore((s) => s.role);
   const hasRoomDoc = useRoomStore((s) => Boolean(s.roomDoc));
   const roomCampaignJournal = useRoomStore((s) => s.roomDoc?.campaignJournal);
 
   const isRoomLive = Boolean(
     roomCode && (roomStatus === 'connected' || roomStatus === 'reconnecting'),
   );
+  const isMaster = isRoomLive ? roomRole === 'master' : uiRole === 'master';
+  const handleOpenMasterJournal = () => {
+    onClose();
+    setPendingMasterSection('journal');
+    setActiveTab('master');
+  };
   const journal = normalizeCampaignJournalState(
     isRoomLive && hasRoomDoc ? roomCampaignJournal : localJournal,
   );
@@ -181,6 +193,16 @@ export function CampaignJournalDialog({
               <p className="mx-auto mt-1.5 max-w-sm text-xs leading-relaxed text-[var(--pr-text-muted)]">
                 {t('journal.emptyDescription')}
               </p>
+              {isMaster && (
+                <button
+                  type="button"
+                  onClick={handleOpenMasterJournal}
+                  className="pr-btn-primary mt-4 inline-flex min-h-9 items-center gap-1.5 px-4 py-2 text-xs"
+                >
+                  <ScrollText className="h-3.5 w-3.5" aria-hidden="true" />
+                  <span>Apri Diario nel Pannello Master</span>
+                </button>
+              )}
             </div>
           ) : (
             <>

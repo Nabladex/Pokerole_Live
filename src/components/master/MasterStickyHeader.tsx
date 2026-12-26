@@ -197,7 +197,7 @@ export const MasterStickyHeader = memo(function MasterStickyHeader({
       </div>
 
       {masterToast && (
-        <div className="pointer-events-none fixed inset-x-3 bottom-4 z-50 flex justify-center sm:inset-x-auto sm:right-5 sm:bottom-5 sm:justify-end">
+        <div className="pointer-events-none fixed inset-x-3 bottom-4 z-50 flex justify-center pb-[env(safe-area-inset-bottom)] sm:inset-x-auto sm:right-5 sm:bottom-5 sm:justify-end">
           <div
             role={masterToast.kind === 'error' ? 'alert' : 'status'}
             aria-live={masterToast.kind === 'error' ? 'assertive' : 'polite'}

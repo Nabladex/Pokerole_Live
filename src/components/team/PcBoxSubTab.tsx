@@ -24,6 +24,7 @@ export function PcBoxSubTab({ ctx, data }: PcBoxSubTabProps) {
     handleSwapWithBox,
     handleWithdrawFromBox,
     pcBoxBusy,
+    setActiveSubTab,
     setConfirmReleaseBoxId,
     setSwapTargetBoxId,
     swapTargetBoxId,
@@ -60,10 +61,18 @@ export function PcBoxSubTab({ ctx, data }: PcBoxSubTabProps) {
                 aria-hidden="true"
                 className="pr-sketch-watermark pr-sketch-subtle right-2 top-1/2 w-52 -translate-y-1/2 object-contain"
               />
-              <p className="text-xs text-[var(--pr-text-muted)]">
+              <p className="relative z-10 text-xs text-[var(--pr-text-muted)]">
                 Nessun Pokémon nel Box PC. Puoi depositare un Pokémon dalla sua
                 scheda per fare spazio in squadra.
               </p>
+              <button
+                type="button"
+                onClick={() => setActiveSubTab('squadra')}
+                className="pr-btn-secondary relative z-10 mt-3 inline-flex min-h-9 items-center gap-1.5 px-3.5 py-1.5 text-xs font-semibold"
+              >
+                <PokeballIcon size={14} className="shrink-0" />
+                <span>Torna alla Squadra</span>
+              </button>
             </div>
           ) : (
             <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2 lg:grid-cols-3">
