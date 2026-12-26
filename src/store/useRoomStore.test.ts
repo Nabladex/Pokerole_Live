@@ -1504,13 +1504,30 @@ describe('useRoomStore flush failure gates and in-flight sync races', () => {
 
 describe('useRoomStore hydration gate on offline reload', () => {
   let snapshotHandlers: SnapshotHandlers[];
+  let playersSnapshotHandlers: SnapshotHandlers[];
+
+  function makePlayersQuerySnapshot(
+    players: Record<string, unknown>,
+    metadata: { fromCache: boolean; hasPendingWrites: boolean },
+  ) {
+    return {
+      docs: Object.entries(players).map(([id, data]) => ({
+        id,
+        data: () => data,
+      })),
+      metadata,
+    };
+  }
 
   beforeEach(async () => {
     vi.useFakeTimers();
     snapshotHandlers = [];
+    playersSnapshotHandlers = [];
     firestoreMocks.runTransaction.mockReset();
     firestoreMocks.updateDoc.mockReset();
     firestoreMocks.updateDoc.mockResolvedValue(undefined);
+    firestoreMocks.setDoc.mockReset();
+    firestoreMocks.setDoc.mockResolvedValue(undefined);
     firestoreMocks.onSnapshot.mockReset();
     firestoreMocks.onSnapshot.mockImplementation(
       (
@@ -1520,7 +1537,12 @@ describe('useRoomStore hydration gate on offline reload', () => {
         onError: (err: unknown) => void,
       ) => {
         const unsubscribe = vi.fn();
-        if ((ref as { type?: string } | null)?.type !== 'collection') {
+        const typedRef = ref as { type?: string; path?: string } | null;
+        if (typedRef?.type === 'collection') {
+          if (typedRef.path?.endsWith('/players')) {
+            playersSnapshotHandlers.push({ onNext, onError, unsubscribe });
+          }
+        } else {
           snapshotHandlers.push({ onNext, onError, unsubscribe });
         }
         return unsubscribe;
@@ -2495,12 +2517,25 @@ describe('useRoomStore hydration gate on offline reload', () => {
       metadata: { fromCache: false, hasPendingWrites: false },
     });
 
+    // Before /players server confirmation, player is not yet ejected
+    expect(snapshotHandlers[0].unsubscribe).not.toHaveBeenCalled();
+
+    // Deliver server-confirmed /players snapshot also omitting player-1
+    expect(playersSnapshotHandlers).toHaveLength(1);
+    playersSnapshotHandlers[0].onNext(
+      makePlayersQuerySnapshot(remainingPlayers, {
+        fromCache: false,
+        hasPendingWrites: false,
+      }),
+    );
+
     // Advance timers to verify no delayed local sync write fires after disconnect
     await vi.advanceTimersByTimeAsync(500);
     expect(firestoreMocks.updateDoc).not.toHaveBeenCalled();
 
     // Room listener was torn down
     expect(snapshotHandlers[0].unsubscribe).toHaveBeenCalledTimes(1);
+    expect(playersSnapshotHandlers[0].unsubscribe).toHaveBeenCalledTimes(1);
 
     // Room store fields were cleared and status set to error with Italian message
     const roomState = useRoomStore.getState();
@@ -2571,6 +2606,277 @@ describe('useRoomStore hydration gate on offline reload', () => {
     expect(useRoomStore.getState().status).toBe('reconnecting');
     expect(useRoomStore.getState().roomCode).toBe('SNAP-9202');
     expect(useGameStore.getState().liveBackup).not.toBeNull();
+  });
+
+  it('keeps a subcollection-only non-Master player connected and preserves pending local sync when root server snapshot arrives before /players', async () => {
+    const baseDoc = makeRoomDoc('SUBC-9301', 'player-1', 'Ash');
+    const player1Entry = baseDoc.players['player-1'];
+    const rootOnlyDoc = {
+      ...baseDoc,
+      players: { 'host-1': baseDoc.players['host-1'] },
+    };
+
+    firestoreMocks.runTransaction.mockImplementationOnce(
+      async (_db: unknown, cb: (tx: unknown) => Promise<unknown>) =>
+        cb({
+          get: async () => ({ exists: () => true, data: () => rootOnlyDoc }),
+          update: vi.fn(),
+          set: vi.fn(),
+        }),
+    );
+
+    useRoomStore.setState({ playerId: 'player-1', isOnline: true });
+    expect(await useRoomStore.getState().joinRoom('SUBC-9301', 'Ash')).toBe(true);
+    expect(useRoomStore.getState().status).toBe('connected');
+    expect(useRoomStore.getState().hasHydratedRemoteSelf).toBe(true);
+    expect(snapshotHandlers).toHaveLength(1);
+    expect(playersSnapshotHandlers).toHaveLength(1);
+
+    // Trigger transient listener error, edit locally while reconnecting, then recover
+    snapshotHandlers[0].onError({ code: 'unavailable', message: 'blip' });
+    useGameStore.setState((state) => ({
+      trainer: { ...state.trainer, money: 888 },
+    }));
+    await vi.advanceTimersByTimeAsync(1500);
+    expect(snapshotHandlers).toHaveLength(2);
+    expect(playersSnapshotHandlers).toHaveLength(2);
+
+    // Root server snapshot arrives FIRST without player-1 (subcollection-only)
+    snapshotHandlers[1].onNext({
+      exists: () => true,
+      data: () => rootOnlyDoc,
+      metadata: { fromCache: false, hasPendingWrites: false },
+    });
+    await Promise.resolve();
+
+    // Must NOT eject, must preserve hasHydratedRemoteSelf, and must NOT fail flush yet
+    expect(useRoomStore.getState().status).toBe('connected');
+    expect(useRoomStore.getState().roomCode).toBe('SUBC-9301');
+    expect(useRoomStore.getState().hasHydratedRemoteSelf).toBe(true);
+    expect(useRoomStore.getState().errorMessage).toBeNull();
+    expect(firestoreMocks.updateDoc).not.toHaveBeenCalled();
+
+    // Now /players server snapshot delivers player-1
+    playersSnapshotHandlers[1].onNext(
+      makePlayersQuerySnapshot(
+        {
+          'player-1': {
+            ...player1Entry,
+            money: 100,
+            trainerName: 'Ash Updated',
+            lastPatchId: 'patch-sub-sync',
+            updatedAt: 2000,
+          },
+        },
+        { fromCache: false, hasPendingWrites: false },
+      ),
+    );
+    await Promise.resolve();
+
+    expect(useRoomStore.getState().status).toBe('connected');
+    expect(useRoomStore.getState().hasHydratedRemoteSelf).toBe(true);
+    expect(useGameStore.getState().trainer.name).toBe('Ash Updated');
+    expect(useGameStore.getState().trainer.money).toBe(888);
+    expect(firestoreMocks.updateDoc).toHaveBeenCalledTimes(1);
+  });
+
+  it('does not eject a non-Master player when an empty cached /players snapshot arrives before the root server snapshot', async () => {
+    const baseDoc = makeRoomDoc('CACH-9302', 'player-1', 'Ash');
+    const player1Entry = baseDoc.players['player-1'];
+    const rootOnlyDoc = {
+      ...baseDoc,
+      players: { 'host-1': baseDoc.players['host-1'] },
+    };
+
+    firestoreMocks.runTransaction.mockImplementationOnce(
+      async (_db: unknown, cb: (tx: unknown) => Promise<unknown>) =>
+        cb({
+          get: async () => ({ exists: () => true, data: () => rootOnlyDoc }),
+          update: vi.fn(),
+          set: vi.fn(),
+        }),
+    );
+
+    useRoomStore.setState({ playerId: 'player-1', isOnline: true });
+    expect(await useRoomStore.getState().joinRoom('CACH-9302', 'Ash')).toBe(true);
+
+    // Empty cached /players snapshot arrives before root server snapshot
+    playersSnapshotHandlers[0].onNext(
+      makePlayersQuerySnapshot({}, { fromCache: true, hasPendingWrites: false }),
+    );
+    snapshotHandlers[0].onNext({
+      exists: () => true,
+      data: () => rootOnlyDoc,
+      metadata: { fromCache: false, hasPendingWrites: false },
+    });
+
+    expect(snapshotHandlers[0].unsubscribe).not.toHaveBeenCalled();
+    expect(useRoomStore.getState().status).toBe('connected');
+    expect(useRoomStore.getState().roomCode).toBe('CACH-9302');
+    expect(useRoomStore.getState().hasHydratedRemoteSelf).toBe(true);
+
+    // Server-confirmed /players arrives with player-1 -> stays connected
+    playersSnapshotHandlers[0].onNext(
+      makePlayersQuerySnapshot(
+        { 'player-1': { ...player1Entry, updatedAt: 2000 } },
+        { fromCache: false, hasPendingWrites: false },
+      ),
+    );
+    expect(useRoomStore.getState().status).toBe('connected');
+    expect(useRoomStore.getState().roomDoc?.players['player-1']?.trainerName).toBe('Ash');
+  });
+
+  it('hydrates useGameStore, sets hasHydratedRemoteSelf, updates savedRoomTrainerName, and enables auto-sync when /players delivers remoteSelf after offline reload', async () => {
+    authMocks.authInstance.currentUser = null;
+    useRoomStore.setState({
+      isOnline: false,
+      savedRoomCode: 'OFFR-9303',
+      savedRole: 'player',
+      savedRoomTrainerName: 'Old Name',
+      status: 'disconnected',
+      roomCode: null,
+      roomDoc: null,
+      hasHydratedRemoteSelf: false,
+    });
+
+    await useRoomStore.getState().reconnectSavedRoom();
+    expect(useRoomStore.getState().hasHydratedRemoteSelf).toBe(false);
+
+    // Return online and recover authenticated listeners
+    useRoomStore.getState().setOnlineStatus(true);
+    await vi.advanceTimersByTimeAsync(0);
+    expect(snapshotHandlers).toHaveLength(2);
+    expect(playersSnapshotHandlers).toHaveLength(2);
+
+    const baseDoc = makeRoomDoc('OFFR-9303', 'player-1', 'Misty Subcollection');
+    const subPlayer1 = {
+      ...baseDoc.players['player-1'],
+      trainerName: 'Misty Subcollection',
+      money: 4200,
+      badges: 4,
+      lastPatchId: 'patch-sub-hydrate',
+      updatedAt: 2000,
+    };
+    const rootOnlyDoc = {
+      ...baseDoc,
+      players: { 'host-1': baseDoc.players['host-1'] },
+    };
+
+    // Root arrives first without player-1 -> remains unhydrated (waiting for /players)
+    snapshotHandlers[1].onNext({
+      exists: () => true,
+      data: () => rootOnlyDoc,
+      metadata: { fromCache: false, hasPendingWrites: false },
+    });
+    expect(useRoomStore.getState().hasHydratedRemoteSelf).toBe(false);
+    expect(useRoomStore.getState().status).toBe('connected');
+
+    // /players delivers player-1 -> immediately hydrates game store and clears hydration gate
+    playersSnapshotHandlers[1].onNext(
+      makePlayersQuerySnapshot(
+        { 'player-1': subPlayer1 },
+        { fromCache: false, hasPendingWrites: false },
+      ),
+    );
+    await Promise.resolve();
+
+    expect(useRoomStore.getState().hasHydratedRemoteSelf).toBe(true);
+    expect(useRoomStore.getState().savedRoomTrainerName).toBe('Misty Subcollection');
+    expect(useGameStore.getState().trainer.name).toBe('Misty Subcollection');
+    expect(useGameStore.getState().trainer.money).toBe(4200);
+    expect(useGameStore.getState().trainer.badges).toBe(4);
+
+    // Local auto-sync is now enabled
+    useGameStore.getState().updateTrainer({ money: 4300 });
+    await vi.advanceTimersByTimeAsync(300);
+    expect(firestoreMocks.updateDoc).toHaveBeenCalledTimes(1);
+    expect(
+      (firestoreMocks.updateDoc.mock.calls[0][1] as Record<string, unknown>)['money'],
+    ).toBe(4300);
+  });
+
+  it('immediately removes deleted /players entries without a root update and runs Master legacy migration from raw root players after server /players readiness', async () => {
+    const baseDoc = makeRoomDoc('DELP-9304', 'legacy-1', 'Legacy Player');
+    const subPlayer2 = {
+      ...baseDoc.players['legacy-1'],
+      playerId: 'player-2',
+      trainerName: 'Sub Player 2',
+      updatedAt: 2000,
+    };
+    const hostDoc = {
+      ...baseDoc,
+      players: {
+        'host-1': baseDoc.players['host-1'],
+        'legacy-1': baseDoc.players['legacy-1'],
+      },
+    };
+
+    firestoreMocks.runTransaction.mockImplementationOnce(
+      async (_db: unknown, cb: (tx: unknown) => Promise<unknown>) =>
+        cb({
+          get: async () => ({ exists: () => true, data: () => hostDoc }),
+          update: vi.fn(),
+          set: vi.fn(),
+        }),
+    );
+
+    useRoomStore.setState({ playerId: 'host-1', isOnline: true });
+    authMocks.authInstance.currentUser = { uid: 'host-uid' };
+    expect(await useRoomStore.getState().joinRoom('DELP-9304', 'Master')).toBe(true);
+
+    const migrationTxSet = vi.fn();
+    firestoreMocks.runTransaction.mockReset();
+    firestoreMocks.runTransaction.mockImplementation(
+      async (_db: unknown, cb: (tx: unknown) => Promise<unknown>) =>
+        cb({
+          get: async () => ({ exists: () => false, data: () => undefined }),
+          set: migrationTxSet,
+          update: vi.fn(),
+        }),
+    );
+
+    // Root server snapshot arrives first; cached /players arrives -> no migration yet
+    snapshotHandlers[0].onNext({
+      exists: () => true,
+      data: () => hostDoc,
+      metadata: { fromCache: false, hasPendingWrites: false },
+    });
+    playersSnapshotHandlers[0].onNext(
+      makePlayersQuerySnapshot(
+        { 'host-1': hostDoc.players['host-1'], 'player-2': subPlayer2 },
+        { fromCache: true, hasPendingWrites: false },
+      ),
+    );
+    await Promise.resolve();
+    expect(firestoreMocks.runTransaction).not.toHaveBeenCalled();
+    expect(useRoomStore.getState().roomDoc?.players['player-2']?.trainerName).toBe(
+      'Sub Player 2',
+    );
+
+    // Server-confirmed /players arrives -> migrates ONLY raw root legacy-1 (not sub-only player-2)
+    playersSnapshotHandlers[0].onNext(
+      makePlayersQuerySnapshot(
+        { 'host-1': hostDoc.players['host-1'], 'player-2': subPlayer2 },
+        { fromCache: false, hasPendingWrites: false },
+      ),
+    );
+    await vi.advanceTimersByTimeAsync(0);
+    expect(migrationTxSet).toHaveBeenCalledTimes(1);
+    expect(
+      (migrationTxSet.mock.calls[0][1] as Record<string, unknown>)['playerId'],
+    ).toBe('legacy-1');
+
+    // Deleting player-2 from /players removes it immediately from roomDoc.players without any root snapshot
+    playersSnapshotHandlers[0].onNext(
+      makePlayersQuerySnapshot(
+        { 'host-1': hostDoc.players['host-1'] },
+        { fromCache: false, hasPendingWrites: false },
+      ),
+    );
+    expect(useRoomStore.getState().roomDoc?.players['player-2']).toBeUndefined();
+    expect(useRoomStore.getState().roomDoc?.players['legacy-1']?.trainerName).toBe(
+      'Legacy Player',
+    );
   });
 
   it('blocks non-Master hitResolved unlock patches in updateRoomLiveBattle while allowing Master unlocks and normal new-turn resets', async () => {

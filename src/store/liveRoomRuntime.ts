@@ -48,7 +48,6 @@ import {
   validateAndApplyPlayerTokenMutation,
   type RoomBagItemPayload,
   type RoomConnectionStatus,
-  type RoomDocument,
   type RoomMedicineTreatmentPayload,
   type RoomPlayerEntry,
   type RoomRole,
@@ -167,14 +166,21 @@ import {
   useRoomStore,
   type RoomStoreState,
 } from './useRoomStore';
+import {
+  applyPlayersSnapshotToCoordinator,
+  applyRootSnapshotToCoordinator,
+  createInitialRoomSnapshotCoordinatorState,
+  reconcileRoomSnapshots,
+  type RoomSnapshotCoordinatorState,
+} from './roomSnapshotCoordinator';
 
 let unsubscribeRoom: (() => void) | null = null;
 let unsubscribePlayers: (() => void) | null = null;
 let unsubscribeIntents: (() => void) | null = null;
 let unsubscribeMasterMapSecrets: (() => void) | null = null;
 let unsubscribeLocalStore: (() => void) | null = null;
-let subcollectionPlayersById: Record<string, RoomPlayerEntry> = {};
-let hasReceivedSubcollectionPlayers = false;
+let roomSnapshotCoordinatorState: RoomSnapshotCoordinatorState =
+  createInitialRoomSnapshotCoordinatorState();
 let hasMigratedLegacyPlayersForSeq: number | null = null;
 let latestPublicMapState: RoomMapState | undefined = undefined;
 let latestMasterMapSecrets: RoomMapSecretsDocument | null = null;
@@ -191,20 +197,6 @@ const pendingPatchFieldsById = new Map<string, Set<PlayerSyncDataField>>();
 const MAX_PENDING_PATCH_IDS = 50;
 let lastAppliedRemotePatchId: string | null = null;
 let connectionSeq = 0;
-
-function mergePlayerMaps(
-  rootPlayers: Record<string, RoomPlayerEntry> | undefined,
-  subPlayers: Record<string, RoomPlayerEntry>,
-): Record<string, RoomPlayerEntry> {
-  const merged: Record<string, RoomPlayerEntry> = { ...(rootPlayers ?? {}) };
-  for (const [pid, subEntry] of Object.entries(subPlayers)) {
-    const rootEntry = merged[pid];
-    if (!rootEntry || (subEntry.updatedAt ?? 0) >= (rootEntry.updatedAt ?? 0)) {
-      merged[pid] = subEntry;
-    }
-  }
-  return merged;
-}
 
 export function cancelReconnectRetryTimer(options?: { resetAttempts?: boolean }): void {
   if (reconnectRetryTimer !== null) {
@@ -567,8 +559,7 @@ function teardownSubscriptions(
     unsubscribeMasterMapSecrets();
     unsubscribeMasterMapSecrets = null;
   }
-  subcollectionPlayersById = {};
-  hasReceivedSubcollectionPlayers = false;
+  roomSnapshotCoordinatorState = createInitialRoomSnapshotCoordinatorState();
   latestPublicMapState = undefined;
   latestMasterMapSecrets = null;
   processingIntentIds.clear();
@@ -683,150 +674,133 @@ function attachRoomListeners(
 
   listenerAttachedWithAuth = Boolean(getCurrentAuthUid());
 
-  unsubscribeRoom = subscribeToRoom(
-    roomCode,
-    (event) => {
-      if (listenerSeq !== connectionSeq) return;
-      const currentState = get();
+  const reconcileCurrentSnapshots = () => {
+    if (listenerSeq !== connectionSeq) return;
+    const currentState = get();
+    const reconciled = reconcileRoomSnapshots({
+      coordinator: roomSnapshotCoordinatorState,
+      playerId: currentState.playerId,
+      isOnline: currentState.isOnline,
+      hasHydratedRemoteSelf: currentState.hasHydratedRemoteSelf,
+      latestMasterMapSecrets,
+    });
 
-      if (!event.exists || !event.data) {
-        if (event.fromCache || !currentState.isOnline) {
-          set({
-            status: 'reconnecting',
-            isFromCache: true,
-          });
-          return;
-        }
-        teardownSubscriptions(set);
-        useGameStore.getState().exitLiveSession();
-        set({
-          status: 'error',
-          roomCode: null,
-          role: null,
-          savedRoomCode: null,
-          savedRole: null,
-          savedRoomTrainerName: null,
-          roomDoc: null,
-          isFromCache: false,
-          hasHydratedRemoteSelf: false,
-          hostAuthMismatch: false,
-          pendingNameConflict: null,
-          errorMessage:
-            'La stanza non esiste più o è stata chiusa. La tua squadra locale è al sicuro.',
-        });
-        return;
+    if (reconciled.kind === 'wait_for_root') {
+      return;
+    }
+
+    if (reconciled.kind === 'room_missing_cached') {
+      set({
+        status: 'reconnecting',
+        isFromCache: true,
+      });
+      return;
+    }
+
+    if (reconciled.kind === 'room_deleted') {
+      teardownSubscriptions(set);
+      useGameStore.getState().exitLiveSession();
+      set({
+        status: 'error',
+        roomCode: null,
+        role: null,
+        savedRoomCode: null,
+        savedRole: null,
+        savedRoomTrainerName: null,
+        roomDoc: null,
+        isFromCache: false,
+        hasHydratedRemoteSelf: false,
+        hostAuthMismatch: false,
+        pendingNameConflict: null,
+        errorMessage:
+          'La stanza non esiste più o è stata chiusa. La tua squadra locale è al sicuro.',
+      });
+      return;
+    }
+
+    if (reconciled.kind === 'player_removed') {
+      teardownSubscriptions(set);
+      useGameStore.getState().exitLiveSession();
+      set({
+        status: 'error',
+        roomCode: null,
+        role: null,
+        savedRoomCode: null,
+        savedRole: null,
+        savedRoomTrainerName: null,
+        roomDoc: null,
+        isFromCache: false,
+        hasHydratedRemoteSelf: false,
+        hostAuthMismatch: false,
+        pendingNameConflict: null,
+        errorMessage:
+          'Non sei più presente in questa stanza (snapshot ripristinato o rimozione). La tua squadra locale è al sicuro.',
+      });
+      return;
+    }
+
+    if (reconciled.shouldCancelReconnectRetry) {
+      cancelReconnectRetryTimer({ resetAttempts: true });
+    }
+
+    latestPublicMapState = reconciled.rawRootDoc.mapState;
+    const {
+      remoteDoc,
+      authoritativeRole,
+      remoteSelf,
+      selfSyncAction,
+      nextHasHydratedRemoteSelf,
+      selfEventMetadata,
+    } = reconciled;
+
+    if (authoritativeRole !== 'master') {
+      if (unsubscribeMasterMapSecrets) {
+        unsubscribeMasterMapSecrets();
+        unsubscribeMasterMapSecrets = null;
       }
+      latestMasterMapSecrets = null;
+    }
 
-      if (!event.fromCache) {
-        cancelReconnectRetryTimer({ resetAttempts: true });
+    // Anti-echo + merge per campo su edit locali pendenti + idratazione iniziale completa
+    let matchedPendingPatchId = false;
+    if (selfSyncAction === 'clear_hydration') {
+      cancelPendingLocalSync({ clearDirty: true });
+      lastSentSelfSnapshot = null;
+    } else if (selfSyncAction === 'hydrate' && remoteSelf) {
+      cancelPendingLocalSync({ clearDirty: true });
+      lastSentSelfSnapshot = null;
+      if (remoteSelf.lastPatchId) {
+        lastAppliedRemotePatchId = remoteSelf.lastPatchId;
       }
-
-      const mergedPlayers = mergePlayerMaps(
-        event.data.players,
-        subcollectionPlayersById,
+      applyRemotePlayerSnapshotToGameStore(remoteSelf);
+    } else if (selfSyncAction === 'apply_patch' && remoteSelf) {
+      matchedPendingPatchId = handleHydratedRemoteSelfPatch(
+        remoteSelf,
+        selfEventMetadata,
       );
-      latestPublicMapState = event.data.mapState;
-      const baseRemoteDoc: RoomDocument = {
-        ...event.data,
-        players: mergedPlayers,
-      };
-      const playerId = currentState.playerId;
-      const authoritativeRole: RoomRole = deriveAuthoritativeRoomRole(
-        baseRemoteDoc,
-        playerId,
-      );
-      if (authoritativeRole !== 'master') {
-        if (unsubscribeMasterMapSecrets) {
-          unsubscribeMasterMapSecrets();
-          unsubscribeMasterMapSecrets = null;
-        }
-        latestMasterMapSecrets = null;
-      }
-      const effectiveMapState =
-        authoritativeRole === 'master' && event.data.mapState !== undefined
-          ? mergeMapStateWithSecrets(event.data.mapState, latestMasterMapSecrets)
-          : event.data.mapState;
-      const remoteDoc: RoomDocument = {
-        ...baseRemoteDoc,
-        ...(effectiveMapState !== undefined
-          ? { mapState: effectiveMapState }
-          : {}),
-      };
-      const remoteSelf = remoteDoc.players?.[playerId];
+    }
 
-      if (
-        !remoteSelf &&
-        playerId !== remoteDoc.hostId &&
-        !event.fromCache &&
-        currentState.isOnline &&
-        (hasReceivedSubcollectionPlayers || currentState.hasHydratedRemoteSelf)
-      ) {
-        teardownSubscriptions(set);
-        useGameStore.getState().exitLiveSession();
-        set({
-          status: 'error',
-          roomCode: null,
-          role: null,
-          savedRoomCode: null,
-          savedRole: null,
-          savedRoomTrainerName: null,
-          roomDoc: null,
-          isFromCache: false,
-          hasHydratedRemoteSelf: false,
-          hostAuthMismatch: false,
-          pendingNameConflict: null,
-          errorMessage:
-            'Non sei più presente in questa stanza (snapshot ripristinato o rimozione). La tua squadra locale è al sicuro.',
-        });
-        return;
+    // P4-M09: Alla conferma server senza scritture pendenti, svuota eventuali patchId coalesced
+    // solo se non c'è un flush in volo e non ci sono patch più recenti ancora in attesa di conferma
+    if (
+      reconciled.shouldClearPendingPatches &&
+      activeLocalSyncFlushPromise === null
+    ) {
+      if (!matchedPendingPatchId) {
+        pendingPatchFieldsById.clear();
       }
-
-      // Anti-echo + merge per campo su edit locali pendenti + idratazione iniziale completa
-      const wasHydratedRemoteSelf = currentState.hasHydratedRemoteSelf;
-      let nextHasHydratedRemoteSelf = wasHydratedRemoteSelf;
-      let matchedPendingPatchId = false;
-      if (!remoteSelf) {
-        cancelPendingLocalSync({ clearDirty: true });
+      if (pendingPatchFieldsById.size === 0) {
         lastSentSelfSnapshot = null;
-        nextHasHydratedRemoteSelf = false;
-      } else if (!wasHydratedRemoteSelf) {
-        cancelPendingLocalSync({ clearDirty: true });
-        lastSentSelfSnapshot = null;
-        if (remoteSelf.lastPatchId) {
-          lastAppliedRemotePatchId = remoteSelf.lastPatchId;
-        }
-        nextHasHydratedRemoteSelf = true;
-        applyRemotePlayerSnapshotToGameStore(remoteSelf);
-      } else if (remoteSelf.lastPatchId) {
-        matchedPendingPatchId = handleHydratedRemoteSelfPatch(remoteSelf, event);
       }
+    }
 
-      // P4-M09: Alla conferma server senza scritture pendenti, svuota eventuali patchId coalesced
-      // solo se non c'è un flush in volo e non ci sono patch più recenti ancora in attesa di conferma
-      if (
-        !event.hasPendingWrites &&
-        !event.fromCache &&
-        activeLocalSyncFlushPromise === null
-      ) {
-        if (!matchedPendingPatchId) {
-          pendingPatchFieldsById.clear();
-        }
-        if (pendingPatchFieldsById.size === 0) {
-          lastSentSelfSnapshot = null;
-        }
-      }
+    const hostAuthMismatch = hasHostAuthUidMismatch(
+      remoteDoc,
+      currentState.playerId,
+      getCurrentAuthUid(),
+    );
 
-      const nextStatus: RoomConnectionStatus =
-        !currentState.isOnline || event.fromCache
-          ? 'reconnecting'
-          : 'connected';
-
-      const hostAuthMismatch = hasHostAuthUidMismatch(
-        remoteDoc,
-        playerId,
-        getCurrentAuthUid(),
-      );
-
+    if (reconciled.trigger === 'root') {
       const gameStoreState = useGameStore.getState();
       if (
         remoteDoc.masterRequest != null ||
@@ -836,144 +810,156 @@ function attachRoomListeners(
           normalizeMasterRequest(remoteDoc.masterRequest),
         );
       }
+    }
 
-      const remoteTrainerName = remoteSelf?.trainerName?.trim() || null;
+    const remoteTrainerName = remoteSelf?.trainerName?.trim() || null;
 
-      set({
-        roomDoc: remoteDoc,
-        role: authoritativeRole,
-        ...(currentState.savedRole !== authoritativeRole
-          ? { savedRole: authoritativeRole }
-          : {}),
-        ...(remoteTrainerName &&
-        currentState.savedRoomTrainerName !== remoteTrainerName
-          ? { savedRoomTrainerName: remoteTrainerName }
-          : {}),
-        isFromCache: event.fromCache,
-        hasHydratedRemoteSelf: nextHasHydratedRemoteSelf,
-        hostAuthMismatch,
-        status: nextStatus,
-        errorMessage: null,
+    set({
+      roomDoc: remoteDoc,
+      role: authoritativeRole,
+      ...(currentState.savedRole !== authoritativeRole
+        ? { savedRole: authoritativeRole }
+        : {}),
+      ...(remoteTrainerName &&
+      currentState.savedRoomTrainerName !== remoteTrainerName
+        ? { savedRoomTrainerName: remoteTrainerName }
+        : {}),
+      isFromCache: reconciled.isFromCache,
+      hasHydratedRemoteSelf: nextHasHydratedRemoteSelf,
+      hostAuthMismatch,
+      status: reconciled.nextStatus,
+      errorMessage: null,
+    });
+
+    if (
+      authoritativeRole === 'master' &&
+      !unsubscribeMasterMapSecrets
+    ) {
+      unsubscribeMasterMapSecrets = subscribeToRoomMapSecrets(
+        roomCode,
+        (secretsEvent) => {
+          if (listenerSeq !== connectionSeq) return;
+          latestMasterMapSecrets = secretsEvent.exists
+            ? secretsEvent.data
+            : null;
+          const latestState = get();
+          if (!latestState.roomDoc || latestState.role !== 'master') return;
+          const baseMapState =
+            latestPublicMapState ?? latestState.roomDoc.mapState;
+          if (baseMapState === undefined) return;
+          const mergedMapState = mergeMapStateWithSecrets(
+            baseMapState,
+            latestMasterMapSecrets,
+          );
+          set({
+            roomDoc: {
+              ...latestState.roomDoc,
+              mapState: mergedMapState,
+            },
+          });
+        },
+        () => {
+          // Transient masterPrivate listener errors are non-fatal for the room session
+        },
+      );
+    }
+
+    if (
+      authoritativeRole === 'master' &&
+      !unsubscribeIntents &&
+      !reconciled.isFromCache
+    ) {
+      unsubscribeIntents = subscribeToRoomIntents(
+        roomCode,
+        (pendingIntents: RoomIntentDocument[]) => {
+          if (listenerSeq !== connectionSeq) return;
+          const latestIds = new Set(pendingIntents.map((intent) => intent.id));
+          for (const queuedId of queuedPendingIntents.keys()) {
+            if (!latestIds.has(queuedId)) {
+              queuedPendingIntents.delete(queuedId);
+            }
+          }
+          for (const intent of pendingIntents) {
+            if (!processingIntentIds.has(intent.id)) {
+              queuedPendingIntents.set(intent.id, intent);
+            }
+          }
+          if (activeIntentDrainToken !== null) return;
+          const drainToken = Symbol('intentDrain');
+          activeIntentDrainToken = drainToken;
+          void (async () => {
+            try {
+              while (queuedPendingIntents.size > 0) {
+                if (
+                  listenerSeq !== connectionSeq ||
+                  activeIntentDrainToken !== drainToken
+                ) {
+                  return;
+                }
+                const nextIntent = Array.from(
+                  queuedPendingIntents.values(),
+                ).sort((a, b) => a.createdAt - b.createdAt)[0];
+                if (!nextIntent) break;
+                queuedPendingIntents.delete(nextIntent.id);
+                if (processingIntentIds.has(nextIntent.id)) continue;
+                const latestDoc = get().roomDoc;
+                if (!latestDoc || get().role !== 'master') break;
+                processingIntentIds.add(nextIntent.id);
+                try {
+                  await validateAndApplyRoomIntent(
+                    roomCode,
+                    nextIntent,
+                    latestDoc,
+                  );
+                } finally {
+                  processingIntentIds.delete(nextIntent.id);
+                }
+              }
+            } finally {
+              if (activeIntentDrainToken === drainToken) {
+                activeIntentDrainToken = null;
+              }
+            }
+          })();
+        },
+        () => {
+          // Transient intent listener errors are non-fatal for the room session
+        },
+      );
+    }
+
+    if (
+      reconciled.shouldMigrateLegacyPlayers &&
+      hasMigratedLegacyPlayersForSeq !== listenerSeq
+    ) {
+      hasMigratedLegacyPlayersForSeq = listenerSeq;
+      void migrateLegacyRoomPlayersToSubcollection(
+        roomCode,
+        reconciled.legacyMigrationRootPlayers,
+        new Set(reconciled.existingSubcollectionPlayerIds),
+      ).catch(() => {
+        // Best-effort legacy migration; will retry on next reconnect
       });
+    }
 
-      if (
-        authoritativeRole === 'master' &&
-        !unsubscribeMasterMapSecrets
-      ) {
-        unsubscribeMasterMapSecrets = subscribeToRoomMapSecrets(
-          roomCode,
-          (secretsEvent) => {
-            if (listenerSeq !== connectionSeq) return;
-            latestMasterMapSecrets = secretsEvent.exists
-              ? secretsEvent.data
-              : null;
-            const latestState = get();
-            if (!latestState.roomDoc || latestState.role !== 'master') return;
-            const baseMapState =
-              latestPublicMapState ?? latestState.roomDoc.mapState;
-            if (baseMapState === undefined) return;
-            const mergedMapState = mergeMapStateWithSecrets(
-              baseMapState,
-              latestMasterMapSecrets,
-            );
-            set({
-              roomDoc: {
-                ...latestState.roomDoc,
-                mapState: mergedMapState,
-              },
-            });
-          },
-          () => {
-            // Transient masterPrivate listener errors are non-fatal for the room session
-          },
-        );
-      }
+    if (
+      reconciled.shouldFlushPendingLocalSync &&
+      hasPendingLocalSync &&
+      syncDebounceTimer === null
+    ) {
+      void flushPendingLocalSync(get, set);
+    }
+  };
 
-      if (
-        authoritativeRole === 'master' &&
-        !unsubscribeIntents &&
-        !event.fromCache
-      ) {
-        unsubscribeIntents = subscribeToRoomIntents(
-          roomCode,
-          (pendingIntents: RoomIntentDocument[]) => {
-            if (listenerSeq !== connectionSeq) return;
-            const latestIds = new Set(pendingIntents.map((intent) => intent.id));
-            for (const queuedId of queuedPendingIntents.keys()) {
-              if (!latestIds.has(queuedId)) {
-                queuedPendingIntents.delete(queuedId);
-              }
-            }
-            for (const intent of pendingIntents) {
-              if (!processingIntentIds.has(intent.id)) {
-                queuedPendingIntents.set(intent.id, intent);
-              }
-            }
-            if (activeIntentDrainToken !== null) return;
-            const drainToken = Symbol('intentDrain');
-            activeIntentDrainToken = drainToken;
-            void (async () => {
-              try {
-                while (queuedPendingIntents.size > 0) {
-                  if (
-                    listenerSeq !== connectionSeq ||
-                    activeIntentDrainToken !== drainToken
-                  ) {
-                    return;
-                  }
-                  const nextIntent = Array.from(
-                    queuedPendingIntents.values(),
-                  ).sort((a, b) => a.createdAt - b.createdAt)[0];
-                  if (!nextIntent) break;
-                  queuedPendingIntents.delete(nextIntent.id);
-                  if (processingIntentIds.has(nextIntent.id)) continue;
-                  const latestDoc = get().roomDoc;
-                  if (!latestDoc || get().role !== 'master') break;
-                  processingIntentIds.add(nextIntent.id);
-                  try {
-                    await validateAndApplyRoomIntent(roomCode, nextIntent, latestDoc);
-                  } finally {
-                    processingIntentIds.delete(nextIntent.id);
-                  }
-                }
-              } finally {
-                if (activeIntentDrainToken === drainToken) {
-                  activeIntentDrainToken = null;
-                }
-              }
-            })();
-          },
-          () => {
-            // Transient intent listener errors are non-fatal for the room session
-          },
-        );
-      }
-
-      if (
-        authoritativeRole === 'master' &&
-        hasReceivedSubcollectionPlayers &&
-        hasMigratedLegacyPlayersForSeq !== listenerSeq &&
-        !event.fromCache
-      ) {
-        hasMigratedLegacyPlayersForSeq = listenerSeq;
-        void migrateLegacyRoomPlayersToSubcollection(
-          roomCode,
-          event.data.players ?? {},
-          new Set(Object.keys(subcollectionPlayersById)),
-        ).catch(() => {
-          // Best-effort legacy migration; will retry on next reconnect
-        });
-      }
-
-      if (
-        !event.fromCache &&
-        currentState.isOnline &&
-        nextHasHydratedRemoteSelf &&
-        hasPendingLocalSync &&
-        syncDebounceTimer === null
-      ) {
-        void flushPendingLocalSync(get, set);
-      }
+  unsubscribeRoom = subscribeToRoom(
+    roomCode,
+    (event) => {
+      if (listenerSeq !== connectionSeq) return;
+      roomSnapshotCoordinatorState = applyRootSnapshotToCoordinator(
+        roomSnapshotCoordinatorState,
+        event,
+      );
+      reconcileCurrentSnapshots();
     },
     (err) => {
       if (listenerSeq !== connectionSeq) return;
@@ -1017,59 +1003,11 @@ function attachRoomListeners(
     roomCode,
     (playersEvent) => {
       if (listenerSeq !== connectionSeq) return;
-      subcollectionPlayersById = playersEvent.players;
-      hasReceivedSubcollectionPlayers = true;
-
-      const currentState = get();
-      const currentDoc = currentState.roomDoc;
-      if (!currentDoc) return;
-
-      const mergedPlayers = mergePlayerMaps(
-        currentDoc.players,
-        playersEvent.players,
+      roomSnapshotCoordinatorState = applyPlayersSnapshotToCoordinator(
+        roomSnapshotCoordinatorState,
+        playersEvent,
       );
-      const nextDoc: RoomDocument = {
-        ...currentDoc,
-        players: mergedPlayers,
-      };
-
-      const playerId = currentState.playerId;
-      const remoteSelf = playersEvent.players[playerId];
-      if (remoteSelf && currentState.hasHydratedRemoteSelf && remoteSelf.lastPatchId) {
-        const matchedPendingPatchId = handleHydratedRemoteSelfPatch(
-          remoteSelf,
-          playersEvent,
-        );
-        if (
-          !playersEvent.hasPendingWrites &&
-          !playersEvent.fromCache &&
-          activeLocalSyncFlushPromise === null
-        ) {
-          if (!matchedPendingPatchId) {
-            pendingPatchFieldsById.clear();
-          }
-          if (pendingPatchFieldsById.size === 0) {
-            lastSentSelfSnapshot = null;
-          }
-        }
-      }
-
-      set({ roomDoc: nextDoc });
-
-      if (
-        currentState.role === 'master' &&
-        hasMigratedLegacyPlayersForSeq !== listenerSeq &&
-        !playersEvent.fromCache
-      ) {
-        hasMigratedLegacyPlayersForSeq = listenerSeq;
-        void migrateLegacyRoomPlayersToSubcollection(
-          roomCode,
-          currentDoc.players ?? {},
-          new Set(playersEvent.playerIds),
-        ).catch(() => {
-          // Best-effort legacy migration
-        });
-      }
+      reconcileCurrentSnapshots();
     },
     () => {
       // Subcollection errors are surfaced via main room listener / write ops
