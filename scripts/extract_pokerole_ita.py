@@ -835,7 +835,7 @@ def parse_move_mechanics(
     m_reac = re.search(r"reazione\s*(\d+)", eff_low)
     if m_late:
         mech["lateReaction"] = int(m_late.group(1))
-    elif m_reac:
+    if m_reac:
         mech["reaction"] = int(m_reac.group(1))
 
     if category == "Support" and any(
@@ -1110,7 +1110,7 @@ def extract_moves(doc: pymupdf.Document) -> tuple[list[dict[str, Any]], dict[str
             if ny <= y_min + 45 and re.fullmatch(r"\d+\*?", ntxt.strip())
         ]
         p_from_dmg = extract_power_from_damage_pool(dmg_raw)
-        if category == "Support" and p_from_dmg is None:
+        if category == "Support":
             power = 0
         elif has_ghost and p_from_dmg is not None:
             power = p_from_dmg
