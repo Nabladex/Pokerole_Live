@@ -572,9 +572,10 @@ export function revertMegaEvolution(
     };
   }
 
+  const isFainted = pokemon.currentHp <= 0;
   const restored: PokemonInstance = {
     ...pokemon,
-    currentHp: snapshot.currentHp,
+    currentHp: isFainted ? 0 : snapshot.currentHp,
     currentWill: snapshot.currentWill,
     statuses: (snapshot.statuses ?? []).map((s) => ({ ...s })),
     lethalDamage: snapshot.lethalDamage,
@@ -627,7 +628,9 @@ export function revertMegaEvolution(
     restoredFromSnapshot: true,
     updatedPokemon: restored,
     transform: nextTransform,
-    messageIt: `${pokemon.nickname} termina la Megaevoluzione e torna allo stato base precedente (PS, Volontà, Stati e Danni Letali ripristinati).`,
+    messageIt: isFainted
+      ? `${pokemon.nickname} è svenuto durante la Megaevoluzione e ritorna alla sua forma originale privo di sensi (0 PS; Volontà, Stati e Danni Letali precedenti ripristinati).`
+      : `${pokemon.nickname} termina la Megaevoluzione e torna allo stato base precedente (PS, Volontà, Stati e Danni Letali ripristinati).`,
   };
 }
 
