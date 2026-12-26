@@ -1,3 +1,4 @@
+import { useMemo } from 'react';
 import { AlertTriangle } from 'lucide-react';
 import {
   RANK_CONFIGS,
@@ -79,6 +80,19 @@ export function CombatantCard({
   } = ctx;
 
     const isAttacker = side === 'attacker';
+    const normTrainer = useMemo(() => normalizeTrainer(trainer), [trainer]);
+    const usableBagItems = useMemo(
+      () =>
+        data.items.filter(
+          (it) =>
+            it.inBattleUsable &&
+            (it.category === 'healing' ||
+              it.category === 'status' ||
+              it.category === 'berry') &&
+            getInventoryCount(normTrainer, it.id) > 0,
+        ),
+      [data.items, normTrainer],
+    );
     const sp = pkmn ? data.speciesMap[pkmn.speciesId] : undefined;
     const displaySpecies = pkmn?.transformedState
       ? (data.speciesMap[pkmn.transformedState.copiedSpeciesId] ?? sp)
@@ -860,66 +874,54 @@ export function CombatantCard({
                   Infliggi
                 </button>
               </div>
-              {(() => {
-                const normTrainer = normalizeTrainer(trainer);
-                const usable = data.items.filter(
-                  (it) =>
-                    it.inBattleUsable &&
-                    (it.category === 'healing' ||
-                      it.category === 'status' ||
-                      it.category === 'berry') &&
-                    getInventoryCount(normTrainer, it.id) > 0,
-                );
-                if (usable.length === 0) return null;
-                return (
-                  <div className="flex max-h-32 flex-wrap items-center gap-1 overflow-y-auto pt-1">
-                    <span className="text-[10px] font-semibold uppercase tracking-wider text-[var(--pr-text-muted)]">
-                      Zaino:
-                    </span>
-                    {usable.map((item) => (
-                      <button
-                        key={item.id}
-                        type="button"
-                        onClick={() => {
-                          const res = applyItemToPokemon(
-                            normTrainer,
-                            pkmn,
-                            sp,
-                            item,
-                            activeDefenseMode,
-                            { inBattle: true, consumeFromBag: true },
+              {usableBagItems.length > 0 && (
+                <div className="flex max-h-32 flex-wrap items-center gap-1 overflow-y-auto pt-1">
+                  <span className="text-[10px] font-semibold uppercase tracking-wider text-[var(--pr-text-muted)]">
+                    Zaino:
+                  </span>
+                  {usableBagItems.map((item) => (
+                    <button
+                      key={item.id}
+                      type="button"
+                      onClick={() => {
+                        const res = applyItemToPokemon(
+                          normTrainer,
+                          pkmn,
+                          sp,
+                          item,
+                          activeDefenseMode,
+                          { inBattle: true, consumeFromBag: true },
+                        );
+                        if (res.ok) {
+                          updateTrainer({
+                            inventory: res.updatedTrainer.inventory,
+                          });
+                          mutateCombatantPokemon(
+                            pkmnTargetId,
+                            res.updatedPokemon,
                           );
-                          if (res.ok) {
-                            updateTrainer({
-                              inventory: res.updatedTrainer.inventory,
-                            });
-                            mutateCombatantPokemon(
-                              pkmnTargetId,
-                              res.updatedPokemon,
-                            );
-                            if (isTrackerAutoCounting) {
-                              const actRef =
-                                activeTurnTracker.activeTurnRefId ??
-                                pkmnTargetId;
-                              const actSide =
-                                actRef === attackerRefId
-                                  ? 'attacker'
-                                  : actRef === defenderRefId
-                                    ? 'defender'
-                                    : null;
-                              incrementCombatantActions(actRef, actSide, 1);
-                            }
+                          if (isTrackerAutoCounting) {
+                            const actRef =
+                              activeTurnTracker.activeTurnRefId ??
+                              pkmnTargetId;
+                            const actSide =
+                              actRef === attackerRefId
+                                ? 'attacker'
+                                : actRef === defenderRefId
+                                  ? 'defender'
+                                  : null;
+                            incrementCombatantActions(actRef, actSide, 1);
                           }
-                          logCombatEvent('info', res.messageIt);
-                        }}
-                        className="pr-btn-compact rounded border border-[var(--pr-accent-emerald)]/35 bg-[var(--pr-accent-emerald)]/10 px-2 py-0.5 text-[10px] font-semibold text-[var(--pr-accent-emerald)] hover:bg-[var(--pr-accent-emerald)]/20"
-                      >
-                        {item.nameIt} (×{getInventoryCount(normTrainer, item.id)})
-                      </button>
-                    ))}
-                  </div>
-                );
-              })()}
+                        }
+                        logCombatEvent('info', res.messageIt);
+                      }}
+                      className="pr-btn-compact rounded border border-[var(--pr-accent-emerald)]/35 bg-[var(--pr-accent-emerald)]/10 px-2 py-0.5 text-[10px] font-semibold text-[var(--pr-accent-emerald)] hover:bg-[var(--pr-accent-emerald)]/20"
+                    >
+                      {item.nameIt} (×{getInventoryCount(normTrainer, item.id)})
+                    </button>
+                  ))}
+                </div>
+              )}
             </div>
           </>
         ) : (

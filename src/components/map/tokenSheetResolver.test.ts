@@ -10,6 +10,7 @@ import type {
 import * as tokenSheetResolverModule from './tokenSheetResolver';
 import {
   activeStatusesToTokenCodes,
+  buildTokenSheetResolveIndex,
   resolveTokenLiveSheet,
   toggleActiveStatusByTokenCode,
   type TokenSheetResolveContext,
@@ -404,5 +405,140 @@ describe('resolveTokenLiveSheet defensive guards', () => {
   it('does not export internal-only runtime helpers TOKEN_STATUS_CODE_TO_ID or statusIdToTokenCode', () => {
     expect('TOKEN_STATUS_CODE_TO_ID' in tokenSheetResolverModule).toBe(false);
     expect('statusIdToTokenCode' in tokenSheetResolverModule).toBe(false);
+  });
+});
+
+describe('buildTokenSheetResolveIndex parity and indexed lookups', () => {
+  it('resolves NPC, NPC team, wild, and live player tokens identically with and without rosterIndex', () => {
+    const npcMon = makePokemon('npc_pk_1', {
+      nickname: 'Persian',
+      speciesId: 'persian',
+      currentHp: 5,
+      currentWill: 2,
+    });
+    const npc: NpcTrainer = {
+      id: 'npc_boss',
+      name: 'Giovanni',
+      title: 'Capo Rocket',
+      rank: 'master',
+      team: [npcMon],
+    };
+    const malformedNpc = {
+      id: 'npc_empty',
+      name: 'Recluta',
+      title: 'PNG',
+      rank: 'starter',
+      team: undefined,
+    } as unknown as NpcTrainer;
+    const wildMon = makePokemon('wild_7', {
+      nickname: 'Mewtwo',
+      speciesId: 'mewtwo',
+      currentHp: 8,
+      currentWill: 5,
+    });
+    const p1Mon = makePokemon('p1_pk_1', {
+      nickname: 'Blastoise',
+      speciesId: 'blastoise',
+      currentHp: 6,
+      currentWill: 3,
+    });
+    const p2Mon = makePokemon('p2_pk_1', {
+      nickname: 'Venusaur',
+      speciesId: 'venusaur',
+      currentHp: 7,
+      currentWill: 4,
+    });
+
+    const plainCtx = makeContext({
+      isRoomLive: true,
+      npcRoster: [npc, malformedNpc],
+      wildRoster: [wildMon],
+      players: {
+        p1: {
+          playerId: 'p1',
+          trainerName: 'Blue',
+          trainerRank: 'ace',
+          role: 'player',
+          joinedAt: 10,
+          lastPatchId: '1',
+          team: [p1Mon],
+          updatedAt: 20,
+        },
+        p2: {
+          playerId: 'p2',
+          trainerName: 'Leaf',
+          trainerRank: 'ace',
+          role: 'player',
+          joinedAt: 11,
+          lastPatchId: '2',
+          team: [p2Mon],
+          updatedAt: 21,
+        },
+      },
+    });
+    const indexedCtx: TokenSheetResolveContext = {
+      ...plainCtx,
+      rosterIndex: buildTokenSheetResolveIndex(plainCtx),
+    };
+
+    const tokens: MapToken[] = [
+      makeToken({ id: 't_npc', kind: 'npc', linkedNpcId: 'npc_boss' }),
+      makeToken({ id: 't_npc_empty', kind: 'npc', linkedNpcId: 'npc_empty' }),
+      makeToken({
+        id: 't_npc_pkmn',
+        linkedPokemonRefId: 'npc:npc_boss:npc_pk_1',
+      }),
+      makeToken({ id: 't_wild_pref', linkedPokemonRefId: 'wild:wild_7' }),
+      makeToken({ id: 't_wild_raw', linkedPokemonRefId: 'wild_7' }),
+      makeToken({ id: 't_p1_pref', linkedPokemonRefId: 'p1:p1_pk_1' }),
+      makeToken({ id: 't_p2_raw', linkedPokemonRefId: 'p2_pk_1' }),
+      makeToken({ id: 't_missing', linkedPokemonRefId: 'npc:unknown:nope' }),
+    ];
+
+    for (const token of tokens) {
+      const plainView = resolveTokenLiveSheet(token, plainCtx);
+      const indexedView = resolveTokenLiveSheet(token, indexedCtx);
+      expect(indexedView).toEqual(plainView);
+    }
+
+    expect(
+      resolveTokenLiveSheet(tokens[2], indexedCtx).ownerName,
+    ).toBe('Giovanni');
+    expect(
+      resolveTokenLiveSheet(tokens[6], indexedCtx).ownerName,
+    ).toBe('Leaf');
+    expect(
+      resolveTokenLiveSheet(tokens[7], indexedCtx).isLinked,
+    ).toBe(false);
+  });
+
+  it('resolves offline localTeam and wildRoster tokens identically with and without rosterIndex', () => {
+    const localMon = makePokemon('local_pk_1', { nickname: 'Eevee' });
+    const wildMon = makePokemon('wild_2', { nickname: 'Pidgey' });
+    const plainCtx = makeContext({
+      isRoomLive: false,
+      localPlayerId: 'local',
+      localTrainer: makeTrainer({ name: 'Brock' }),
+      localTeam: [localMon],
+      wildRoster: [wildMon],
+    });
+    const indexedCtx: TokenSheetResolveContext = {
+      ...plainCtx,
+      rosterIndex: buildTokenSheetResolveIndex(plainCtx),
+    };
+
+    const tokens = [
+      makeToken({ id: 'o1', linkedPokemonRefId: 'local:local_pk_1' }),
+      makeToken({ id: 'o2', linkedPokemonRefId: 'p99:local_pk_1' }),
+      makeToken({ id: 'o3', linkedPokemonRefId: 'local_pk_1' }),
+      makeToken({ id: 'o4', linkedPokemonRefId: 'wild:wild_2' }),
+      makeToken({ id: 'o5', linkedPokemonRefId: 'wild_2' }),
+    ];
+
+    for (const token of tokens) {
+      expect(resolveTokenLiveSheet(token, indexedCtx)).toEqual(
+        resolveTokenLiveSheet(token, plainCtx),
+      );
+    }
   });
 });

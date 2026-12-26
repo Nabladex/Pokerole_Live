@@ -14,6 +14,7 @@ import {
   WillShieldIcon,
 } from '../icons';
 import { ValueDotTrack } from '../icons/CorebookSymbols';
+import { resolveAbilityNameIt } from '../arena/helpers';
 import { PokemonSprite } from '../PokemonSprite';
 import { RankBadge } from '../RankBadge';
 import { TypeBadge } from '../TypeBadge';
@@ -376,15 +377,7 @@ function HudCard({
         )}
         {pokemon.volatileAbilityId && (
           <span className="rounded-md border border-[var(--pr-accent-teal)]/45 bg-[var(--pr-accent-teal)]/14 px-1.5 py-0.5 text-[10px] font-bold text-[var(--pr-accent-teal)]">
-            🧬 Traccia:{' '}
-            {data.abilitiesMap?.[pokemon.volatileAbilityId]?.nameIt ??
-              data.abilities.find(
-                (a) =>
-                  a.id === pokemon.volatileAbilityId ||
-                  a.name.toLowerCase() ===
-                    pokemon.volatileAbilityId?.toLowerCase(),
-              )?.nameIt ??
-              pokemon.volatileAbilityId}
+            🧬 Traccia: {resolveAbilityNameIt(data, pokemon.volatileAbilityId)}
           </span>
         )}
       </div>

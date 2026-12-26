@@ -96,6 +96,18 @@ export function toggleActiveStatusByTokenCode(
   ];
 }
 
+export interface TokenSheetResolveIndex {
+  npcById: ReadonlyMap<string, NpcTrainer>;
+  npcTeamByNpcId: ReadonlyMap<string, ReadonlyMap<string, PokemonInstance>>;
+  wildById: ReadonlyMap<string, PokemonInstance>;
+  localTeamById: ReadonlyMap<string, PokemonInstance>;
+  playerTeamByPlayerId: ReadonlyMap<string, ReadonlyMap<string, PokemonInstance>>;
+  roomPokemonByInstanceId: ReadonlyMap<
+    string,
+    { pokemon: PokemonInstance; ownerPlayerId: string; ownerName: string }
+  >;
+}
+
 export interface TokenSheetResolveContext {
   isRoomLive: boolean;
   localPlayerId: string;
@@ -106,6 +118,76 @@ export interface TokenSheetResolveContext {
   npcRoster: readonly NpcTrainer[];
   speciesMap: Record<string, PokemonSpecies>;
   defenseMode: DefenseRuleMode;
+  rosterIndex?: TokenSheetResolveIndex;
+}
+
+export function buildTokenSheetResolveIndex(
+  ctx: Omit<TokenSheetResolveContext, 'rosterIndex'>,
+): TokenSheetResolveIndex {
+  const npcById = new Map<string, NpcTrainer>();
+  const npcTeamByNpcId = new Map<string, Map<string, PokemonInstance>>();
+  for (const npc of ctx.npcRoster) {
+    if (!npcById.has(npc.id)) {
+      npcById.set(npc.id, npc);
+      if (Array.isArray(npc.team) && npc.team.length > 0) {
+        const teamMap = new Map<string, PokemonInstance>();
+        for (const member of npc.team) {
+          if (!teamMap.has(member.instanceId)) {
+            teamMap.set(member.instanceId, member);
+          }
+        }
+        npcTeamByNpcId.set(npc.id, teamMap);
+      }
+    }
+  }
+
+  const wildById = new Map<string, PokemonInstance>();
+  for (const wild of ctx.wildRoster) {
+    if (!wildById.has(wild.instanceId)) {
+      wildById.set(wild.instanceId, wild);
+    }
+  }
+
+  const localTeamById = new Map<string, PokemonInstance>();
+  for (const member of ctx.localTeam) {
+    if (!localTeamById.has(member.instanceId)) {
+      localTeamById.set(member.instanceId, member);
+    }
+  }
+
+  const playerTeamByPlayerId = new Map<string, Map<string, PokemonInstance>>();
+  const roomPokemonByInstanceId = new Map<
+    string,
+    { pokemon: PokemonInstance; ownerPlayerId: string; ownerName: string }
+  >();
+  if (ctx.isRoomLive) {
+    for (const [playerKey, pl] of Object.entries(ctx.players)) {
+      if (!Array.isArray(pl?.team) || pl.team.length === 0) continue;
+      const teamMap = new Map<string, PokemonInstance>();
+      for (const member of pl.team) {
+        if (!teamMap.has(member.instanceId)) {
+          teamMap.set(member.instanceId, member);
+        }
+        if (!roomPokemonByInstanceId.has(member.instanceId)) {
+          roomPokemonByInstanceId.set(member.instanceId, {
+            pokemon: member,
+            ownerPlayerId: pl.playerId,
+            ownerName: pl.trainerName,
+          });
+        }
+      }
+      playerTeamByPlayerId.set(playerKey, teamMap);
+    }
+  }
+
+  return {
+    npcById,
+    npcTeamByNpcId,
+    wildById,
+    localTeamById,
+    playerTeamByPlayerId,
+    roomPokemonByInstanceId,
+  };
 }
 
 export interface ResolvedTokenView {
@@ -137,6 +219,7 @@ function findPokemonByRef(
   ctx: TokenSheetResolveContext,
 ): { pokemon: PokemonInstance; ownerPlayerId?: string; ownerName?: string } | null {
   if (!refId) return null;
+  const idx = ctx.rosterIndex;
 
   // Supporta Pokémon della squadra di un PNG: `npc:<npcId>:<instanceId>`
   if (refId.startsWith('npc:')) {
@@ -145,8 +228,12 @@ function findPokemonByRef(
     if (sepIdx !== -1) {
       const npcId = rest.slice(0, sepIdx);
       const instanceId = rest.slice(sepIdx + 1);
-      const npc = ctx.npcRoster.find((n) => n.id === npcId);
-      const pkmn = npc?.team?.find((m) => m.instanceId === instanceId);
+      const npc = idx
+        ? idx.npcById.get(npcId)
+        : ctx.npcRoster.find((n) => n.id === npcId);
+      const pkmn = idx
+        ? idx.npcTeamByNpcId.get(npcId)?.get(instanceId)
+        : npc?.team?.find((m) => m.instanceId === instanceId);
       if (npc && pkmn) {
         return {
           pokemon: pkmn,
@@ -163,11 +250,30 @@ function findPokemonByRef(
       const ownerId = refId.slice(0, colonIdx);
       const instanceId = refId.slice(colonIdx + 1);
       if (ownerId === 'wild') {
-        const w = ctx.wildRoster.find((p) => p.instanceId === instanceId);
+        const w = idx
+          ? idx.wildById.get(instanceId)
+          : ctx.wildRoster.find((p) => p.instanceId === instanceId);
         if (w) return { pokemon: w, ownerPlayerId: 'wild', ownerName: 'Selvatico' };
       } else {
         const pl = ctx.players[ownerId];
-        const p = pl?.team?.find((m) => m.instanceId === instanceId);
+        const p = idx
+          ? idx.playerTeamByPlayerId.get(ownerId)?.get(instanceId)
+          : pl?.team?.find((m) => m.instanceId === instanceId);
+        if (pl && p) {
+          return {
+            pokemon: p,
+            ownerPlayerId: pl.playerId,
+            ownerName: pl.trainerName,
+          };
+        }
+      }
+    }
+    if (idx) {
+      const hit = idx.roomPokemonByInstanceId.get(refId);
+      if (hit) return hit;
+    } else {
+      for (const pl of Object.values(ctx.players)) {
+        const p = pl.team?.find((m) => m.instanceId === refId);
         if (p) {
           return {
             pokemon: p,
@@ -177,26 +283,20 @@ function findPokemonByRef(
         }
       }
     }
-    for (const pl of Object.values(ctx.players)) {
-      const p = pl.team?.find((m) => m.instanceId === refId);
-      if (p) {
-        return {
-          pokemon: p,
-          ownerPlayerId: pl.playerId,
-          ownerName: pl.trainerName,
-        };
-      }
-    }
   } else {
     const colonIdx = refId.indexOf(':');
     if (colonIdx !== -1) {
       const ownerId = refId.slice(0, colonIdx);
       const instanceId = refId.slice(colonIdx + 1);
       if (ownerId === 'wild') {
-        const w = ctx.wildRoster.find((p) => p.instanceId === instanceId);
+        const w = idx
+          ? idx.wildById.get(instanceId)
+          : ctx.wildRoster.find((p) => p.instanceId === instanceId);
         if (w) return { pokemon: w, ownerPlayerId: 'wild', ownerName: 'Selvatico' };
       } else {
-        const p = ctx.localTeam.find((m) => m.instanceId === instanceId);
+        const p = idx
+          ? idx.localTeamById.get(instanceId)
+          : ctx.localTeam.find((m) => m.instanceId === instanceId);
         if (p) {
           return {
             pokemon: p,
@@ -206,7 +306,9 @@ function findPokemonByRef(
         }
       }
     }
-    const p = ctx.localTeam.find((m) => m.instanceId === refId);
+    const p = idx
+      ? idx.localTeamById.get(refId)
+      : ctx.localTeam.find((m) => m.instanceId === refId);
     if (p) {
       return {
         pokemon: p,
@@ -216,7 +318,9 @@ function findPokemonByRef(
     }
   }
 
-  const w = ctx.wildRoster.find((p) => p.instanceId === refId);
+  const w = idx
+    ? idx.wildById.get(refId)
+    : ctx.wildRoster.find((p) => p.instanceId === refId);
   if (w) return { pokemon: w, ownerPlayerId: 'wild', ownerName: 'Selvatico' };
 
   return null;
@@ -369,7 +473,9 @@ export function resolveTokenLiveSheet(
 
   // 3) Token collegato a PNG
   if (token.linkedNpcId) {
-    const npc = ctx.npcRoster.find((n) => n.id === token.linkedNpcId);
+    const npc = ctx.rosterIndex
+      ? ctx.rosterIndex.npcById.get(token.linkedNpcId)
+      : ctx.npcRoster.find((n) => n.id === token.linkedNpcId);
     if (npc) {
       return {
         token,
