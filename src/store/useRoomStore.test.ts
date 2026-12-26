@@ -3046,20 +3046,28 @@ describe('useRoomStore hydration gate on offline reload', () => {
     expect(blockedHatch.ok).toBe(false);
     expect(firestoreMocks.runTransaction).not.toHaveBeenCalled();
 
-    // Non-Master allowed to hatch ready egg with assigned species
-    const txUpdateReady = vi.fn();
-    firestoreMocks.runTransaction.mockImplementationOnce(
-      async (_db: unknown, cb: (tx: unknown) => Promise<unknown>) =>
-        cb({
-          get: async () => ({ exists: () => true, data: () => doc }),
-          update: txUpdateReady,
-        }),
+    // Non-Master allowed to hatch ready egg with assigned species (via Master-mediated intent when locked)
+    const txSetReady = vi.fn();
+    firestoreMocks.setDoc.mockImplementationOnce(
+      async (ref: unknown, data: unknown) => {
+        txSetReady(ref, data);
+      },
     );
     const allowedHatch = await useRoomStore
       .getState()
       .hatchRoomEgg('player-1', 'egg-ready', bulbasaur);
     expect(allowedHatch.ok).toBe(true);
-    expect(txUpdateReady).toHaveBeenCalledTimes(1);
+    expect(txSetReady).toHaveBeenCalledTimes(1);
+    expect(txSetReady.mock.calls[0][1]).toMatchObject({
+      kind: 'hatch_egg',
+      playerId: 'player-1',
+      status: 'pending',
+      payload: {
+        eggId: 'egg-ready',
+        speciesId: 'bulbasaur',
+      },
+    });
+    expect(firestoreMocks.runTransaction).not.toHaveBeenCalled();
 
     // Master allowed to adjust egg days
     useRoomStore.setState({

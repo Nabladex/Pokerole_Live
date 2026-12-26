@@ -5136,16 +5136,81 @@ export function createLiveRoomRuntimeActions(
         const patchId = generatePatchId();
         try {
           if (state.role !== 'master') {
+            const submitMediatedEvolution = async (): Promise<{
+              ok: boolean;
+              messageIt: string;
+            }> => {
+              const intentPayload: Record<string, unknown> = {
+                pokemonId: payload.pokemonId,
+                newSpeciesId: payload.newSpecies.id,
+              };
+              if (
+                typeof payload.tpCost === 'number' &&
+                Number.isFinite(payload.tpCost)
+              ) {
+                intentPayload.tpCost = payload.tpCost;
+              }
+              if (typeof payload.freeRetrain === 'boolean') {
+                intentPayload.freeRetrain = payload.freeRetrain;
+              }
+              if (typeof payload.keepNickname === 'boolean') {
+                intentPayload.keepNickname = payload.keepNickname;
+              }
+              if (typeof payload.consumeHeldItem === 'boolean') {
+                intentPayload.consumeHeldItem = payload.consumeHeldItem;
+              }
+              if (
+                typeof payload.consumeInventoryItemId === 'string' &&
+                payload.consumeInventoryItemId.trim().length > 0
+              ) {
+                intentPayload.consumeInventoryItemId =
+                  payload.consumeInventoryItemId.trim();
+              }
+              const intentRes = await submitRoomIntent(state.roomCode!, {
+                kind: 'evolve_pokemon',
+                playerId: state.playerId,
+                payload: intentPayload,
+              });
+              if (!intentRes.ok) {
+                const msg =
+                  intentRes.reason ??
+                  'Impossibile inviare la richiesta di evoluzione al Master.';
+                set({ errorMessage: msg });
+                return { ok: false, messageIt: msg };
+              }
+              if (get().errorMessage) {
+                set({ errorMessage: null });
+              }
+              return {
+                ok: true,
+                messageIt: `Richiesta di evoluzione in ${payload.newSpecies.name} inviata al Master.`,
+              };
+            };
+            if (state.roomDoc?.arena?.lockManualPokedexAdd) {
+              return await submitMediatedEvolution();
+            }
             const txRes = await updateOwnPlayerEntryTransaction<{
               ok: boolean;
               messageIt: string;
               updatedPokemon?: PokemonInstance;
               updatedInventory?: Record<string, number>;
               logEntry: { kind: CombatLogEntry['kind']; text: string } | null;
+              needsLockedMediation: boolean;
             }>(
               state.roomCode,
               payload.targetPlayerId,
               (player, mergedRoomDoc) => {
+                if (mergedRoomDoc.arena.lockManualPokedexAdd) {
+                  return {
+                    nextPlayer: null,
+                    result: {
+                      ok: false as const,
+                      messageIt: '',
+                      logEntry: null,
+                      needsLockedMediation: true as const,
+                    },
+                  };
+                }
                 const applied = applyEvolutionInRoomDoc(
                   mergedRoomDoc,
                   payload,
@@ -5159,6 +5224,7 @@ export function createLiveRoomRuntimeActions(
                       ok: false as const,
                       messageIt: applied.messageIt,
                       logEntry: null,
+                      needsLockedMediation: false as const,
                     },
                   };
                 }
@@ -5176,12 +5242,16 @@ export function createLiveRoomRuntimeActions(
                     logEntry: extractFirstCombatLogEntry(
                       applied.firestoreFields,
                     ),
+                    needsLockedMediation: false as const,
                   },
                 };
               },
             );
             if (!txRes) {
               return { ok: false, messageIt: 'Stanza non trovata.' };
+            }
+            if (txRes.needsLockedMediation) {
+              return await submitMediatedEvolution();
             }
             if (txRes.ok) {
               if (get().errorMessage) {
@@ -5962,40 +6032,89 @@ export function createLiveRoomRuntimeActions(
         }
         const patchId = generatePatchId();
         try {
-          const res =
-            state.role !== 'master'
-              ? Boolean(
-                  await updateOwnPlayerEntryTransaction(
-                    state.roomCode,
-                    targetPlayerId,
-                    (player, mergedRoomDoc) => {
-                      const applied = applyRemoveEggInRoomDoc(
-                        mergedRoomDoc,
-                        targetPlayerId,
-                        eggId,
-                        patchId,
-                        Date.now(),
-                      );
-                      if (!applied.ok || !applied.firestoreFields) {
-                        return { nextPlayer: null, result: false };
-                      }
-                      return {
-                        nextPlayer: applyPlayerFirestoreFieldsToEntry(
-                          player,
-                          targetPlayerId,
-                          applied.firestoreFields,
-                        ),
-                        result: true,
-                      };
+          if (state.role !== 'master') {
+            const submitMediatedRemoveEgg = async (): Promise<boolean> => {
+              const intentRes = await submitRoomIntent(state.roomCode!, {
+                kind: 'remove_egg',
+                playerId: state.playerId,
+                payload: { eggId },
+              });
+              if (!intentRes.ok) {
+                set({
+                  errorMessage:
+                    intentRes.reason ??
+                    'Impossibile inviare la rimozione dell’uovo al Master.',
+                });
+                return false;
+              }
+              if (get().errorMessage) {
+                set({ errorMessage: null });
+              }
+              return true;
+            };
+            if (state.roomDoc?.arena?.lockManualPokedexAdd) {
+              return await submitMediatedRemoveEgg();
+            }
+            const txRes = await updateOwnPlayerEntryTransaction<{
+              ok: boolean;
+              needsLockedMediation: boolean;
+            }>(
+              state.roomCode,
+              targetPlayerId,
+              (player, mergedRoomDoc) => {
+                if (mergedRoomDoc.arena.lockManualPokedexAdd) {
+                  return {
+                    nextPlayer: null,
+                    result: {
+                      ok: false as const,
+                      needsLockedMediation: true as const,
                     },
-                  ),
-                )
-              : await removeRoomEggTransaction(
-                  state.roomCode,
+                  };
+                }
+                const applied = applyRemoveEggInRoomDoc(
+                  mergedRoomDoc,
                   targetPlayerId,
                   eggId,
                   patchId,
+                  Date.now(),
                 );
+                if (!applied.ok || !applied.firestoreFields) {
+                  return {
+                    nextPlayer: null,
+                    result: {
+                      ok: false as const,
+                      needsLockedMediation: false as const,
+                    },
+                  };
+                }
+                return {
+                  nextPlayer: applyPlayerFirestoreFieldsToEntry(
+                    player,
+                    targetPlayerId,
+                    applied.firestoreFields,
+                  ),
+                  result: {
+                    ok: true as const,
+                    needsLockedMediation: false as const,
+                  },
+                };
+              },
+            );
+            if (!txRes) return false;
+            if (txRes.needsLockedMediation) {
+              return await submitMediatedRemoveEgg();
+            }
+            if (txRes.ok && get().errorMessage) {
+              set({ errorMessage: null });
+            }
+            return txRes.ok;
+          }
+          const res = await removeRoomEggTransaction(
+            state.roomCode,
+            targetPlayerId,
+            eggId,
+            patchId,
+          );
           if (res && get().errorMessage) {
             set({ errorMessage: null });
           }
@@ -6091,12 +6210,52 @@ export function createLiveRoomRuntimeActions(
         const patchId = generatePatchId();
         try {
           if (actorRole !== 'master') {
+            const submitMediatedHatchEgg = async (
+              teamLength?: number,
+            ): Promise<{
+              ok: boolean;
+              reason?: string;
+              destination?: CaughtPokemonDestination;
+            }> => {
+              const intentRes = await submitRoomIntent(state.roomCode!, {
+                kind: 'hatch_egg',
+                playerId: state.playerId,
+                payload: {
+                  eggId,
+                  speciesId: species.id,
+                },
+              });
+              if (!intentRes.ok) {
+                const msg =
+                  intentRes.reason ??
+                  'Impossibile inviare la schiusa dell’uovo al Master.';
+                set({ errorMessage: msg });
+                return { ok: false, reason: msg };
+              }
+              if (get().errorMessage) {
+                set({ errorMessage: null });
+              }
+              const effectiveTeamLength =
+                teamLength ??
+                state.roomDoc?.players?.[targetPlayerId]?.team?.length ??
+                0;
+              return {
+                ok: true,
+                destination:
+                  effectiveTeamLength >= 6 ? 'sent_to_pc' : 'added_to_team',
+              };
+            };
+            if (state.roomDoc?.arena?.lockManualPokedexAdd) {
+              return await submitMediatedHatchEgg();
+            }
             const txRes = await updateOwnPlayerEntryTransaction<{
               ok: boolean;
               reason?: string;
               destination?: CaughtPokemonDestination;
               hatchedPokemon?: PokemonInstance;
               logEntry: { kind: CombatLogEntry['kind']; text: string } | null;
+              needsLockedMediation: boolean;
+              teamLength?: number;
             }>(
               state.roomCode,
               targetPlayerId,
@@ -6118,6 +6277,18 @@ export function createLiveRoomRuntimeActions(
                       ok: false as const,
                       reason: applied.reason,
                       logEntry: null,
+                      needsLockedMediation: false as const,
+                    },
+                  };
+                }
+                if (mergedRoomDoc.arena.lockManualPokedexAdd) {
+                  return {
+                    nextPlayer: null,
+                    result: {
+                      ok: false as const,
+                      logEntry: null,
+                      needsLockedMediation: true as const,
+                      teamLength: player.team.length,
                     },
                   };
                 }
@@ -6134,12 +6305,16 @@ export function createLiveRoomRuntimeActions(
                     logEntry: extractFirstCombatLogEntry(
                       applied.firestoreFields,
                     ),
+                    needsLockedMediation: false as const,
                   },
                 };
               },
             );
             if (!txRes) {
               return { ok: false, reason: 'Stanza non trovata.' };
+            }
+            if (txRes.needsLockedMediation) {
+              return await submitMediatedHatchEgg(txRes.teamLength);
             }
             if (txRes.ok) {
               if (get().errorMessage) {

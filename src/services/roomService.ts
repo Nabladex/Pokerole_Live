@@ -2548,6 +2548,9 @@ export async function updateOwnPlayerEntryTransaction<T>(
   const code = normalizeRoomCode(roomCode);
   const roomRef = getRoomDocRef(code);
   const playerRef = getRoomPlayerDocRef(code, playerId);
+  const currentAuthUid = normalizeAuthUid(
+    getCurrentAuthUid() ?? (await ensureFirebaseAuth()),
+  );
   return runTransaction(getFirebaseDb(), async (tx) => {
     const roomSnap = await tx.get(roomRef);
     if (!roomSnap.exists()) return null;
@@ -2581,13 +2584,20 @@ export async function updateOwnPlayerEntryTransaction<T>(
     assertRoomDocumentWithinLimit(outcome.nextPlayer);
     assertRoomImagesWithinLimit(projectedRoomDoc, mergedRoomDoc);
     if (playerSnap.exists()) {
-      const safeUpdate = buildPlayerSyncSubcollectionFields(outcome.nextPlayer);
-      tx.update(playerRef, safeUpdate);
-    } else {
-      tx.set(
-        playerRef,
-        stripUndefined(normalizeRoomPlayerEntry(outcome.nextPlayer)),
+      const safeUpdate = buildPlayerSyncSubcollectionFields(
+        outcome.nextPlayer,
+        subEntry,
       );
+      if (Object.keys(safeUpdate).length > 0) {
+        tx.update(playerRef, safeUpdate);
+      }
+    } else {
+      const normalizedNextPlayer = normalizeRoomPlayerEntry(outcome.nextPlayer);
+      const createdPlayer: RoomPlayerEntry =
+        !normalizedNextPlayer.authUid && currentAuthUid
+          ? { ...normalizedNextPlayer, authUid: currentAuthUid }
+          : normalizedNextPlayer;
+      tx.set(playerRef, stripUndefined(createdPlayer));
     }
     return outcome.result;
   });
@@ -4188,6 +4198,7 @@ export async function evolveRoomPokemonTransaction(
   roomCode: string,
   payload: RoomEvolutionPayload,
   nextPatchId: string = generatePatchId(),
+  txOptions?: RoomTransactionOptions,
 ): Promise<{
   ok: boolean;
   messageIt: string;
@@ -4197,7 +4208,7 @@ export async function evolveRoomPokemonTransaction(
   return runRoomTransaction(
     roomCode,
     () => ({ ok: false, messageIt: 'Stanza non trovata.' }),
-    (_tx, _ref, roomDoc, _commitIntent, applyUpdate) => {
+    (_tx, _ref, roomDoc, commitIntent, applyUpdate) => {
       const res = applyEvolutionInRoomDoc(
         roomDoc,
         payload,
@@ -4208,6 +4219,7 @@ export async function evolveRoomPokemonTransaction(
         return { ok: false, messageIt: res.messageIt };
       }
       applyUpdate(res.firestoreFields);
+      commitIntent();
       return {
         ok: true,
         messageIt: res.messageIt,
@@ -4215,7 +4227,7 @@ export async function evolveRoomPokemonTransaction(
         updatedInventory: res.updatedInventory,
       };
     },
-    undefined,
+    txOptions,
     { playerIds: [payload.targetPlayerId] },
   );
 }
@@ -4875,17 +4887,19 @@ export async function removeRoomEggTransaction(
   targetPlayerId: string,
   eggId: string,
   nextPatchId: string = generatePatchId(),
+  txOptions?: RoomTransactionOptions,
 ): Promise<boolean> {
   return runRoomTransaction(
     roomCode,
     () => false,
-    (_tx, _ref, doc, _commitIntent, applyUpdate) => {
+    (_tx, _ref, doc, commitIntent, applyUpdate) => {
       const res = applyRemoveEggInRoomDoc(doc, targetPlayerId, eggId, nextPatchId, Date.now());
       if (!res.ok || !res.firestoreFields) return false;
       applyUpdate(res.firestoreFields);
+      commitIntent();
       return true;
     },
-    undefined,
+    txOptions,
     { playerIds: [targetPlayerId] },
   );
 }
@@ -4930,6 +4944,7 @@ export async function hatchRoomEggTransaction(
   movesMap?: Record<string, MoveData>,
   nextPatchId: string = generatePatchId(),
   actorRole: RoomRole = 'master',
+  txOptions?: RoomTransactionOptions,
 ): Promise<{
   ok: boolean;
   reason?: string;
@@ -4939,7 +4954,7 @@ export async function hatchRoomEggTransaction(
   return runRoomTransaction(
     roomCode,
     () => ({ ok: false, reason: 'Stanza non trovata.' }),
-    (_tx, _ref, doc, _commitIntent, applyUpdate) => {
+    (_tx, _ref, doc, commitIntent, applyUpdate) => {
       const res = applyHatchEggInRoomDoc(
         doc,
         targetPlayerId,
@@ -4954,13 +4969,14 @@ export async function hatchRoomEggTransaction(
         return { ok: false, reason: res.reason };
       }
       applyUpdate(res.firestoreFields);
+      commitIntent();
       return {
         ok: true,
         destination: res.destination,
         hatchedPokemon: res.hatchedPokemon,
       };
     },
-    undefined,
+    txOptions,
     { playerIds: [targetPlayerId] },
   );
 }
@@ -6628,6 +6644,9 @@ export type RoomIntentKind =
   | 'attempt_wild_capture'
   | 'claim_captured_wild'
   | 'swap_team_with_pc_box'
+  | 'evolve_pokemon'
+  | 'remove_egg'
+  | 'hatch_egg'
   | 'transfer_item'
   | 'transfer_money'
   | 'reclaim_player_seat';
@@ -6762,6 +6781,7 @@ export async function validateAndApplyRoomIntent(
   roomDoc: RoomDocument,
   options?: {
     speciesMap?: Record<string, PokemonSpecies>;
+    movesMap?: Record<string, MoveData>;
     rng?: () => number;
   },
 ): Promise<RoomIntentApplyResult> {
@@ -8227,6 +8247,160 @@ export async function validateAndApplyRoomIntent(
           return reject(
             res.reason ?? 'Impossibile scambiare il Pokémon tra Squadra e Box PC.',
           );
+        }
+        return finishApplied();
+      }
+
+      case 'evolve_pokemon': {
+        const pokemonId =
+          typeof payload.pokemonId === 'string' ? payload.pokemonId.trim() : '';
+        const newSpeciesId =
+          typeof payload.newSpeciesId === 'string'
+            ? payload.newSpeciesId.trim()
+            : '';
+        if (!pokemonId || !newSpeciesId) {
+          return reject('Parametri evoluzione non validi.');
+        }
+        let tpCost: number | undefined;
+        if (payload.tpCost !== undefined) {
+          if (
+            typeof payload.tpCost !== 'number' ||
+            !Number.isFinite(payload.tpCost) ||
+            payload.tpCost < 0
+          ) {
+            return reject('Costo in Punti Allenamento non valido.');
+          }
+          tpCost = payload.tpCost;
+        }
+        let consumeInventoryItemId: string | null | undefined;
+        if (payload.consumeInventoryItemId !== undefined) {
+          if (payload.consumeInventoryItemId === null) {
+            consumeInventoryItemId = null;
+          } else if (
+            typeof payload.consumeInventoryItemId === 'string' &&
+            payload.consumeInventoryItemId.trim().length > 0
+          ) {
+            consumeInventoryItemId = payload.consumeInventoryItemId.trim();
+          } else {
+            return reject('Strumento evolutivo non valido.');
+          }
+        }
+        const targetPokemon = actor.team.find(
+          (p) => p.instanceId === pokemonId,
+        );
+        if (!targetPokemon) {
+          return reject('Pokémon non trovato nella squadra del giocatore.');
+        }
+        const speciesMap =
+          options?.speciesMap ??
+          (await (await import('../hooks/useGameData')).loadGameData())
+            .speciesMap;
+        const oldSpecies = speciesMap[targetPokemon.speciesId];
+        const newSpecies = speciesMap[newSpeciesId];
+        if (!oldSpecies || !newSpecies) {
+          return reject('Specie evolutiva non valida o non trovata.');
+        }
+        const res = await evolveRoomPokemonTransaction(
+          roomCode,
+          {
+            targetPlayerId: intent.playerId,
+            pokemonId,
+            oldSpecies,
+            newSpecies,
+            defenseMode: roomDoc.defenseMode,
+            ...(tpCost !== undefined ? { tpCost } : {}),
+            ...(typeof payload.freeRetrain === 'boolean'
+              ? { freeRetrain: payload.freeRetrain }
+              : {}),
+            ...(typeof payload.keepNickname === 'boolean'
+              ? { keepNickname: payload.keepNickname }
+              : {}),
+            ...(typeof payload.consumeHeldItem === 'boolean'
+              ? { consumeHeldItem: payload.consumeHeldItem }
+              : {}),
+            ...(consumeInventoryItemId !== undefined
+              ? { consumeInventoryItemId }
+              : {}),
+          },
+          generatePatchId(),
+          intentTxOptions,
+        );
+        if (!res.ok) {
+          return reject(res.messageIt || 'Evoluzione rifiutata.');
+        }
+        return finishApplied();
+      }
+
+      case 'remove_egg': {
+        const eggId =
+          typeof payload.eggId === 'string' ? payload.eggId.trim() : '';
+        if (!eggId) {
+          return reject('ID uovo mancante.');
+        }
+        const ok = await removeRoomEggTransaction(
+          roomCode,
+          intent.playerId,
+          eggId,
+          generatePatchId(),
+          intentTxOptions,
+        );
+        if (!ok) {
+          return reject('Uovo non trovato.');
+        }
+        return finishApplied();
+      }
+
+      case 'hatch_egg': {
+        const eggId =
+          typeof payload.eggId === 'string' ? payload.eggId.trim() : '';
+        const speciesId =
+          typeof payload.speciesId === 'string' ? payload.speciesId.trim() : '';
+        if (!eggId || !speciesId) {
+          return reject('Parametri schiusa uovo non validi.');
+        }
+        let speciesMap = options?.speciesMap;
+        let movesMap = options?.movesMap;
+        let useGameDataModule: typeof import('../hooks/useGameData') | null =
+          null;
+        if (!speciesMap || !movesMap) {
+          useGameDataModule = await import('../hooks/useGameData');
+          const gameData = await useGameDataModule.loadGameData();
+          speciesMap = speciesMap ?? gameData.speciesMap;
+          movesMap = movesMap ?? gameData.movesMap;
+        }
+        const baseSpecies = speciesMap[speciesId];
+        if (!baseSpecies) {
+          return reject('Specie non trovata per la schiusa dell’uovo.');
+        }
+        let hydratedSpecies = baseSpecies;
+        if (
+          !options?.speciesMap &&
+          (!hydratedSpecies.learnset || hydratedSpecies.learnset.length === 0)
+        ) {
+          try {
+            const gameDataMod =
+              useGameDataModule ?? (await import('../hooks/useGameData'));
+            const details = await gameDataMod.ensureSpeciesDetails([speciesId]);
+            hydratedSpecies = gameDataMod.resolveSpeciesWithDetails(
+              baseSpecies,
+              details,
+            );
+          } catch {
+            // Fall back to base species if details fetch fails
+          }
+        }
+        const res = await hatchRoomEggTransaction(
+          roomCode,
+          intent.playerId,
+          eggId,
+          hydratedSpecies,
+          movesMap,
+          generatePatchId(),
+          'player',
+          intentTxOptions,
+        );
+        if (!res.ok) {
+          return reject(res.reason ?? 'Impossibile schiudere l’uovo.');
         }
         return finishApplied();
       }

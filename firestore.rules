@@ -489,6 +489,9 @@ service cloud.firestore {
           'attempt_wild_capture',
           'claim_captured_wild',
           'swap_team_with_pc_box',
+          'evolve_pokemon',
+          'remove_egg',
+          'hatch_egg',
           'transfer_item',
           'transfer_money',
           'reclaim_player_seat'
@@ -874,6 +877,80 @@ service cloud.firestore {
             && 'pcBoxInstanceId' in payload
             && payload.pcBoxInstanceId is string
             && payload.pcBoxInstanceId.size() > 0
+          )
+        )
+        && (
+          kind != 'evolve_pokemon'
+          || (
+            hasPayload
+            && payload.keys().hasOnly([
+              'pokemonId',
+              'newSpeciesId',
+              'tpCost',
+              'freeRetrain',
+              'keepNickname',
+              'consumeHeldItem',
+              'consumeInventoryItemId'
+            ])
+            && 'pokemonId' in payload
+            && payload.pokemonId is string
+            && payload.pokemonId.size() > 0
+            && payload.pokemonId.size() <= 128
+            && 'newSpeciesId' in payload
+            && payload.newSpeciesId is string
+            && payload.newSpeciesId.size() > 0
+            && payload.newSpeciesId.size() <= 128
+            && (
+              !('tpCost' in payload)
+              || (payload.tpCost is number && payload.tpCost >= 0)
+            )
+            && (
+              !('freeRetrain' in payload)
+              || payload.freeRetrain is bool
+            )
+            && (
+              !('keepNickname' in payload)
+              || payload.keepNickname is bool
+            )
+            && (
+              !('consumeHeldItem' in payload)
+              || payload.consumeHeldItem is bool
+            )
+            && (
+              !('consumeInventoryItemId' in payload)
+              || payload.consumeInventoryItemId == null
+              || (
+                payload.consumeInventoryItemId is string
+                && payload.consumeInventoryItemId.size() > 0
+                && payload.consumeInventoryItemId.size() <= 128
+              )
+            )
+          )
+        )
+        && (
+          kind != 'remove_egg'
+          || (
+            hasPayload
+            && payload.keys().hasOnly(['eggId'])
+            && 'eggId' in payload
+            && payload.eggId is string
+            && payload.eggId.size() > 0
+            && payload.eggId.size() <= 128
+          )
+        )
+        && (
+          kind != 'hatch_egg'
+          || (
+            hasPayload
+            && payload.keys().hasOnly(['eggId', 'speciesId'])
+            && 'eggId' in payload
+            && payload.eggId is string
+            && payload.eggId.size() > 0
+            && payload.eggId.size() <= 128
+            && 'speciesId' in payload
+            && payload.speciesId is string
+            && payload.speciesId.size() > 0
+            && payload.speciesId.size() <= 128
           )
         );
       }
