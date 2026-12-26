@@ -55,6 +55,8 @@ export function FightMenuPanel({
     availTransforms,
     selectedMoveWarnings,
     selectedMoveFormulaPills,
+    accuracyPreview,
+    damagePreview,
     combatantByRefId,
     isMultiBattle,
     activeTargetIds,
@@ -512,6 +514,9 @@ export function FightMenuPanel({
                             : undefined
                         }
                         effectivenessBadge={effBadge}
+                        formulaPills={selectedMoveFormulaPills}
+                        accuracyFormula={accuracyPreview?.formulaText}
+                        damageFormula={damagePreview?.formulaText}
                       />
                     );
                   })()}
@@ -640,34 +645,19 @@ export function FightMenuPanel({
                       p.selectedMove,
                       p.activeWeather,
                     );
-                    const showDynamicType =
-                      effectiveSelectedType !== p.selectedMove.type;
-                    if (!showDynamicType && selectedMoveFormulaPills.length === 0) {
+                    if (effectiveSelectedType === p.selectedMove.type) {
                       return null;
                     }
                     return (
                       <div className="flex flex-wrap items-center gap-1.5">
-                        {showDynamicType && (
-                          <span className="inline-flex items-center gap-1.5 rounded-md border border-[var(--pr-border)] bg-[var(--pr-surface-alt)] px-2 py-1 text-[11px] font-bold text-[var(--pr-text)]">
-                            Tipo effettivo:
-                            <TypeBadge
-                              type={effectiveSelectedType}
-                              typeChart={p.data.typeChart}
-                              size="sm"
-                            />
-                          </span>
-                        )}
-                        {selectedMoveFormulaPills.map((pill) => (
-                          <span
-                            key={`${pill.kind}-${pill.text}`}
-                            className="rounded-md border border-[var(--pr-accent-violet)]/45 bg-[var(--pr-chip-violet-bg)] px-2.5 py-1 text-[11px] font-medium text-[var(--pr-accent-violet-text)]"
-                          >
-                            {pill.kind === 'formula'
-                              ? '📐 Formula Speciale: '
-                              : '⚡ Bonus Dinamico: '}
-                            {pill.text}
-                          </span>
-                        ))}
+                        <span className="inline-flex items-center gap-1.5 rounded-md border border-[var(--pr-border)] bg-[var(--pr-surface-alt)] px-2 py-1 text-[11px] font-bold text-[var(--pr-text)]">
+                          Tipo effettivo:
+                          <TypeBadge
+                            type={effectiveSelectedType}
+                            typeChart={p.data.typeChart}
+                            size="sm"
+                          />
+                        </span>
                       </div>
                     );
                   })()}

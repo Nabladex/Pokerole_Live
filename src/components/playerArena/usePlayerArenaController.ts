@@ -6,12 +6,16 @@ import {
 } from 'react';
 import {
   advanceTurn,
+  calculateAccuracyPool,
+  calculateDamagePool,
   canUseMoveAsPriorityReaction,
   canUserAdvanceTurn,
   canUserRespondToPendingReaction,
   detectMoveMultiHit,
   getAvailableTransformations,
+  getDefenderShieldReduction,
   getInventoryCount,
+  getNextActionNumberForEntry,
   mapMoveToDynamaxMove,
   resolveArenaTurnBannerState,
   resolveDynamicMoveBonus,
@@ -20,6 +24,9 @@ import {
 } from '../../engine';
 import { getHeldItemWarnings } from '../../engine/heldItems';
 import type { MultiKoReplacementSlot } from '../../engine/multiBattle';
+import { useGameStore } from '../../store/useGameStore';
+import { useRoomStore } from '../../store/useRoomStore';
+import { buildAccuracyInput } from '../arena/helpers';
 import type {
   CombatLogEntry,
   MoveData,
@@ -398,8 +405,15 @@ export function usePlayerArenaController(p: PlayerArenaViewProps) {
     rawCanReact,
   ]);
 
+  const localDefenseMode = useGameStore((s) => s.defenseMode);
+  const roomDefenseMode = useRoomStore((s) => s.roomDoc?.defenseMode);
+  const activeDefenseMode =
+    p.isLive && roomDefenseMode ? roomDefenseMode : localDefenseMode;
+
   const selectedMoveFormulaPills = useMemo(() => {
-    if (!p.selectedMove || !p.attacker || !p.defender) return [];
+    if (panel !== 'fight' || !p.selectedMove || !p.attacker || !p.defender) {
+      return [];
+    }
     const isDefenderHidden = isEnemyDetailsHiddenForRef(
       p.defenderRefId,
       p.defender,
@@ -458,6 +472,7 @@ export function usePlayerArenaController(p: PlayerArenaViewProps) {
     }
     return pills;
   }, [
+    panel,
     p.selectedMove,
     p.attacker,
     p.defender,
@@ -471,6 +486,134 @@ export function usePlayerArenaController(p: PlayerArenaViewProps) {
     p.arena.defenderModifiers,
     p.activeWeather,
     p.data.itemsMap,
+  ]);
+
+  const effectiveAttackerActionNumber = useMemo(() => {
+    const tracker = p.arena.turnTracker;
+    if (tracker?.active && !tracker.freeplayPaused && p.attackerRefId) {
+      const entry = tracker.entries.find((e) => e.refId === p.attackerRefId);
+      if (entry) return getNextActionNumberForEntry(entry);
+    }
+    return p.arena.attackerActionNumber;
+  }, [p.arena.turnTracker, p.attackerRefId, p.arena.attackerActionNumber]);
+
+  const isDefenderDetailsHidden = isEnemyDetailsHiddenForRef(
+    p.defenderRefId,
+    p.defender,
+  );
+
+  const accuracyPreview = useMemo(() => {
+    if (
+      panel !== 'fight' ||
+      !p.attacker ||
+      !p.attackerSpecies ||
+      !p.selectedMove
+    ) {
+      return null;
+    }
+    return calculateAccuracyPool(
+      buildAccuracyInput({
+        attacker: p.attacker,
+        attackerSpecies: p.attackerSpecies,
+        move: p.selectedMove,
+        defender: isDefenderDetailsHidden ? undefined : p.defender,
+        actionNumber: effectiveAttackerActionNumber,
+        defenseMode: activeDefenseMode,
+        battlefield: p.battlefield,
+        weather: p.activeWeather,
+        attackerRefId: p.attackerRefId,
+        defenderRefId: isDefenderDetailsHidden ? null : p.defenderRefId,
+        attackerModifiers: p.arena.attackerModifiers,
+        ignoredPainSuccesses: p.attackerIgnoredPain,
+        extraDice: p.extraDice,
+      }),
+    );
+  }, [
+    panel,
+    p.attacker,
+    p.attackerSpecies,
+    p.selectedMove,
+    isDefenderDetailsHidden,
+    p.defender,
+    effectiveAttackerActionNumber,
+    activeDefenseMode,
+    p.battlefield,
+    p.activeWeather,
+    p.attackerRefId,
+    p.defenderRefId,
+    p.arena.attackerModifiers,
+    p.attackerIgnoredPain,
+    p.extraDice,
+  ]);
+
+  const damagePreview = useMemo(() => {
+    if (
+      panel !== 'fight' ||
+      hideCombatBreakdownDetails ||
+      !p.attacker ||
+      !p.attackerSpecies ||
+      !p.defender ||
+      !p.defenderSpecies ||
+      !p.selectedMove ||
+      p.selectedMove.category === 'Support'
+    ) {
+      return null;
+    }
+    return calculateDamagePool(
+      {
+        attacker: p.attacker,
+        attackerSpecies: p.attackerSpecies,
+        defender: p.defender,
+        defenderSpecies: p.defenderSpecies,
+        move: p.selectedMove,
+        defenseMode: activeDefenseMode,
+        isCriticalHit: p.accuracyResult?.isCriticalHit ?? false,
+        attackerModifiers: p.arena.attackerModifiers,
+        defenderModifiers: p.arena.defenderModifiers,
+        ignoredPainSuccesses: p.attackerIgnoredPain,
+        holdBackHalf: p.holdBackHalf,
+        shieldReduction: p.shieldActive
+          ? getDefenderShieldReduction(p.defender, p.data.movesMap)
+          : 0,
+        weather: p.activeWeather,
+        terrain: p.battlefield.terrain,
+        defenderScreens: p.battlefield.defenderScreens,
+        attackerTransform: p.battlefield.attackerTransform,
+        defenderTransform: p.battlefield.defenderTransform,
+        useZMove:
+          p.useZMoveNext && !p.battlefield.attackerTransform?.zMoveUsed,
+        defenderCover: p.battlefield.defenderCover,
+        envChallenge: p.battlefield.envChallenge,
+        itemsMap: p.data.itemsMap,
+      },
+      p.data.typeChart,
+    );
+  }, [
+    panel,
+    hideCombatBreakdownDetails,
+    p.attacker,
+    p.attackerSpecies,
+    p.defender,
+    p.defenderSpecies,
+    p.selectedMove,
+    activeDefenseMode,
+    p.accuracyResult?.isCriticalHit,
+    p.arena.attackerModifiers,
+    p.arena.defenderModifiers,
+    p.attackerIgnoredPain,
+    p.holdBackHalf,
+    p.shieldActive,
+    p.activeWeather,
+    p.battlefield.terrain,
+    p.battlefield.defenderScreens,
+    p.battlefield.attackerTransform,
+    p.battlefield.defenderTransform,
+    p.battlefield.defenderCover,
+    p.battlefield.envChallenge,
+    p.useZMoveNext,
+    p.data.itemsMap,
+    p.data.movesMap,
+    p.data.typeChart,
   ]);
 
   const accuracyResultKey = p.accuracyResult
@@ -1285,6 +1428,8 @@ export function usePlayerArenaController(p: PlayerArenaViewProps) {
     selectedMoveWarnings,
     reactionMoveEntries,
     selectedMoveFormulaPills,
+    accuracyPreview,
+    damagePreview,
     message,
     pain,
     menuBtn,
