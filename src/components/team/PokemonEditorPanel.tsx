@@ -21,6 +21,7 @@ interface PokemonEditorPanelProps {
 export function PokemonEditorPanel({ ctx, data }: PokemonEditorPanelProps) {
   const {
     derived,
+    effectiveMasterRankCeilingOverride,
     effectiveSubTab,
     evolveBusy,
     handleDeleteSelectedPokemon,
@@ -35,6 +36,7 @@ export function PokemonEditorPanel({ ctx, data }: PokemonEditorPanelProps) {
     isArenaIdleForLivePlayer,
     isEditMode,
     isLive,
+    isMasterControl,
     isSelectedInArena,
     nextRankConfig,
     normalizedTrainer,
@@ -47,6 +49,7 @@ export function PokemonEditorPanel({ ctx, data }: PokemonEditorPanelProps) {
     selectedSpecies,
     sendPokemonToArenaAsAttacker,
     setActiveTab,
+    setMasterRankCeilingOverride,
     setProgressionNotice,
     setRankUpBanner,
     setRoomAttacker,
@@ -57,6 +60,7 @@ export function PokemonEditorPanel({ ctx, data }: PokemonEditorPanelProps) {
     trainer,
     uiRole,
     updatePokemon,
+    wouldExceedTrainerRank,
   } = ctx;
 
   return (
@@ -246,12 +250,43 @@ export function PokemonEditorPanel({ ctx, data }: PokemonEditorPanelProps) {
                     />
                     <span>Scala PA ({nextRankConfig.rankUpTpCost})</span>
                   </label>
+                  {wouldExceedTrainerRank && (
+                    <span
+                      title={`Corebook pag. 31 / 111: il Rango massimo allenabile è quello dell'Allenatore (${(RANK_CONFIGS[trainer.rank] ?? RANK_CONFIGS.starter).nameIt}).`}
+                      className="inline-flex items-center gap-1 rounded-md border border-[var(--pr-accent-gold)]/50 bg-[var(--pr-accent-gold)]/15 px-2 py-1 text-[11px] font-semibold text-[var(--pr-accent-gold)]"
+                    >
+                      <AlertTriangle className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+                      <span>
+                        Oltre Rango Allenatore (
+                        {(RANK_CONFIGS[trainer.rank] ?? RANK_CONFIGS.starter).nameIt})
+                      </span>
+                    </span>
+                  )}
+                  {wouldExceedTrainerRank && isMasterControl && (
+                    <label className="inline-flex min-h-6 cursor-pointer items-center gap-1.5 text-[11px] font-semibold text-[var(--pr-accent-gold)]">
+                      <input
+                        type="checkbox"
+                        checked={effectiveMasterRankCeilingOverride}
+                        onChange={(e) =>
+                          setMasterRankCeilingOverride(e.target.checked)
+                        }
+                        className="h-4 w-4 rounded accent-amber-400"
+                      />
+                      <span>Override Master</span>
+                    </label>
+                  )}
                   <button
                     type="button"
                     onClick={handleRankUp}
                     disabled={
-                      spendTpOnRankUp &&
-                      selectedPokemon.trainingPoints < nextRankConfig.rankUpTpCost
+                      (spendTpOnRankUp &&
+                        selectedPokemon.trainingPoints < nextRankConfig.rankUpTpCost) ||
+                      (wouldExceedTrainerRank && !effectiveMasterRankCeilingOverride)
+                    }
+                    title={
+                      wouldExceedTrainerRank && !effectiveMasterRankCeilingOverride
+                        ? `Promozione oltre il Rango Allenatore (${(RANK_CONFIGS[trainer.rank] ?? RANK_CONFIGS.starter).nameIt}): richiede Override Master.`
+                        : undefined
                     }
                     className="inline-flex items-center gap-1.5 rounded-lg bg-amber-400 px-3.5 py-2 text-xs font-bold text-slate-950 transition-colors hover:bg-amber-300 disabled:cursor-not-allowed disabled:opacity-45"
                   >

@@ -331,12 +331,18 @@ export function calculateDerivedStats(
     ? pokemon.attributes.special
     : pokemon.attributes.insight;
 
-  const maxHpVitality =
-    pokemon.transformedState?.originalAttributes.vitality ??
-    pokemon.attributes.vitality;
+  const useInsightForMaxHp =
+    defenseMode === 'videogame' &&
+    pokemon.option2HpAttribute === 'insight' &&
+    species.attributes.insight.max > species.attributes.vitality.max;
+  const maxHpAttributeValue = useInsightForMaxHp
+    ? (pokemon.transformedState?.originalAttributes.insight ??
+      pokemon.attributes.insight)
+    : (pokemon.transformedState?.originalAttributes.vitality ??
+      pokemon.attributes.vitality);
   const maxHp =
     species.baseHp +
-    maxHpVitality +
+    maxHpAttributeValue +
     alphaHpBonus +
     vitaminHpBonus +
     rankCfg.flatStatBonus;

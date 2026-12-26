@@ -740,21 +740,28 @@ export interface TrainerRankPromotionEvaluation {
   badgeCount: number;
   ribbonCount: number;
   caughtCount: number;
+  seenCount?: number;
   reasonIt: string;
   metCriteria?: string[];
   masterDiscretionAllowed?: boolean;
 }
 
+interface RankPromotionThreshold {
+  minBadges: number;
+  minSeen: number;
+  altMinCaught?: number;
+}
+
 const RANK_PROMOTION_THRESHOLDS: Partial<
-  Record<RankId, { minBadges: number; minCaught: number; minRibbons?: number }>
+  Record<RankId, RankPromotionThreshold>
 > = {
-  rookie: { minBadges: 0, minCaught: 3 },
-  standard: { minBadges: 1, minCaught: 6 },
-  advanced: { minBadges: 3, minCaught: 10 },
-  expert: { minBadges: 5, minCaught: 15 },
-  ace: { minBadges: 7, minCaught: 20 },
-  master: { minBadges: 8, minCaught: 30 },
-  champion: { minBadges: 8, minCaught: 45, minRibbons: 1 },
+  rookie: { minBadges: 0, minSeen: 0 },
+  standard: { minBadges: 1, minSeen: 0, altMinCaught: 6 },
+  advanced: { minBadges: 4, minSeen: 30 },
+  expert: { minBadges: 8, minSeen: 50 },
+  ace: { minBadges: 0, minSeen: 80 },
+  master: { minBadges: 0, minSeen: 150 },
+  champion: { minBadges: 0, minSeen: 0 },
 };
 
 export function evaluateTrainerRankPromotion(
@@ -773,6 +780,7 @@ export function evaluateTrainerRankPromotion(
   const ribbonCount = safeTrainer.ribbons?.length ?? 0;
   const syncedDex = syncPokedexFromRoster(safeTrainer.pokedex, team, pcBox);
   const caughtCount = syncedDex.caughtSpeciesIds.length;
+  const seenCount = syncedDex.seenSpeciesIds.length;
 
   if (!nextRank) {
     return {
@@ -782,50 +790,49 @@ export function evaluateTrainerRankPromotion(
       badgeCount,
       ribbonCount,
       caughtCount,
+      seenCount,
       reasonIt: 'Hai già raggiunto il Rango massimo (Campione).',
       metCriteria: [],
       masterDiscretionAllowed: false,
     };
   }
 
-  const req = RANK_PROMOTION_THRESHOLDS[nextRank] ?? { minBadges: 0, minCaught: 0 };
+  const req = RANK_PROMOTION_THRESHOLDS[nextRank] ?? {
+    minBadges: 0,
+    minSeen: 0,
+  };
   const metCriteria: string[] = [];
-  const suggestions: string[] = [];
+  const missingCriteria: string[] = [];
 
   if (req.minBadges > 0) {
     if (badgeCount >= req.minBadges) {
       metCriteria.push(`${badgeCount}/${req.minBadges} Medaglie`);
+    } else if ((req.altMinCaught ?? 0) > 0 && caughtCount >= (req.altMinCaught ?? 0)) {
+      metCriteria.push(`${caughtCount}/${req.altMinCaught} catture Pokédex`);
     } else {
-      suggestions.push(`${req.minBadges} Medaglie (hai ${badgeCount})`);
+      missingCriteria.push(`${req.minBadges} Medaglie (hai ${badgeCount})`);
     }
   }
-  if (req.minCaught > 0) {
-    if (caughtCount >= req.minCaught) {
-      metCriteria.push(`${caughtCount}/${req.minCaught} catture Pokédex`);
+  if (req.minSeen > 0) {
+    if (seenCount >= req.minSeen) {
+      metCriteria.push(`${seenCount}/${req.minSeen} specie viste nel Pokédex`);
     } else {
-      suggestions.push(`${req.minCaught} catture Pokédex (hai ${caughtCount})`);
-    }
-  }
-  if ((req.minRibbons ?? 0) > 0) {
-    const minRibbons = req.minRibbons ?? 0;
-    if (ribbonCount >= minRibbons) {
-      metCriteria.push(`${ribbonCount}/${minRibbons} Fiocchi`);
-    } else {
-      suggestions.push(`${minRibbons} Fiocchi (hai ${ribbonCount})`);
+      missingCriteria.push(
+        `${req.minSeen} specie viste nel Pokédex (hai ${seenCount})`,
+      );
     }
   }
 
-  const hasApplicableCriteria =
-    req.minBadges > 0 || req.minCaught > 0 || (req.minRibbons ?? 0) > 0;
-  const milestoneMet = !hasApplicableCriteria || metCriteria.length > 0;
+  const hasApplicableCriteria = req.minBadges > 0 || req.minSeen > 0;
+  const milestoneMet = !hasApplicableCriteria || missingCriteria.length === 0;
   const masterOverride = Boolean(options?.masterOverride);
   const nextLabel = RANK_CONFIGS[nextRank]?.nameIt ?? nextRank;
   const canPromote = milestoneMet || masterOverride;
   const reasonIt = milestoneMet
-    ? `Traguardo suggerito raggiunto per promuovere l'Allenatore a ${nextLabel} (${metCriteria.join(' · ') || 'requisiti soddisfatti'}).`
+    ? `Traguardi suggeriti raggiunti per promuovere l'Allenatore a ${nextLabel} (${metCriteria.join(' · ') || 'requisiti soddisfatti'}).`
     : masterOverride
-      ? `Promozione a ${nextLabel} autorizzata a discrezione del Master (${badgeCount} Medaglie, ${caughtCount} catture, ${ribbonCount} Fiocchi).`
-      : `Per salire a ${nextLabel} raggiungi almeno uno dei traguardi suggeriti: ${suggestions.join(' oppure ')} (o approvazione del Master).`;
+      ? `Promozione a ${nextLabel} autorizzata a discrezione del Master (${badgeCount} Medaglie, ${seenCount} viste, ${caughtCount} catture, ${ribbonCount} Fiocchi).`
+      : `Per salire a ${nextLabel} completa tutti i traguardi suggeriti: ${missingCriteria.join(' e ')} (o approvazione del Master).`;
 
   return {
     canPromote,
@@ -834,6 +841,7 @@ export function evaluateTrainerRankPromotion(
     badgeCount,
     ribbonCount,
     caughtCount,
+    seenCount,
     reasonIt,
     metCriteria,
     masterDiscretionAllowed: true,

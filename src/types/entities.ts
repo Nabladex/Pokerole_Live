@@ -46,6 +46,7 @@ export interface PokemonInstance {
   nature: string;
   isAlpha?: boolean;
   isWild?: boolean;
+  option2HpAttribute?: 'vitality' | 'insight';
   attributes: Record<PhysicalAttributeKey, number>;
   socialAttributes: Record<SocialAttributeKey, number>;
   skills: Partial<Record<PokemonSkillKey, number>>;
