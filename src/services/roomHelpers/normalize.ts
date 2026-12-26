@@ -1,3 +1,4 @@
+import { RANK_CONFIGS } from '../../engine/rankConfigs';
 import {
   TRAINER_AGE_CONFIGS,
   TRAINER_SKILL_LABELS_IT,
@@ -274,6 +275,31 @@ export function normalizeMasterBattleOptions(
   };
 }
 
+function sanitizeNonNegativeFiniteInt(value: unknown, fallback = 0): number {
+  const safeFallback =
+    typeof fallback === 'number' && Number.isFinite(fallback)
+      ? Math.max(0, Math.trunc(fallback))
+      : 0;
+  if (typeof value !== 'number' || !Number.isFinite(value)) {
+    return safeFallback;
+  }
+  return Math.max(0, Math.trunc(value));
+}
+
+const OPTIONAL_NON_NEGATIVE_POKEMON_INT_KEYS = [
+  'lethalDamage',
+  'substituteHp',
+  'iceFaceHp',
+  'trappedRounds',
+  'tauntedRounds',
+  'encoreRounds',
+  'perishSongRounds',
+  'leftoversHealedTotal',
+  'battleHpHealedThisRound',
+  'dynamaxExtraHp',
+  'rareCandyUsedCount',
+] as const;
+
 export function normalizePokemonInstance(raw: PokemonInstance): PokemonInstance {
   const safeRaw: PokemonInstance = isPlainObject(raw)
     ? raw
@@ -327,11 +353,151 @@ export function normalizePokemonInstance(raw: PokemonInstance): PokemonInstance 
     }
   }
 
+  const sanitizedOptionalCounters: Partial<PokemonInstance> = {};
+  for (const key of OPTIONAL_NON_NEGATIVE_POKEMON_INT_KEYS) {
+    if (safeRaw[key] !== undefined) {
+      sanitizedOptionalCounters[key] = sanitizeNonNegativeFiniteInt(
+        safeRaw[key],
+        0,
+      );
+    }
+  }
+
   return {
     ...safeRaw,
+    currentHp: sanitizeNonNegativeFiniteInt(safeRaw.currentHp, 0),
+    currentWill: sanitizeNonNegativeFiniteInt(safeRaw.currentWill, 0),
+    trainingPoints: sanitizeNonNegativeFiniteInt(safeRaw.trainingPoints, 0),
+    happiness: sanitizeNonNegativeFiniteInt(safeRaw.happiness, 0),
+    loyalty: sanitizeNonNegativeFiniteInt(safeRaw.loyalty, 0),
+    ...sanitizedOptionalCounters,
     chargingMove,
     outOfRange,
   };
+}
+
+export type PokemonWithOptionalCachedMaxVitals = PokemonInstance & {
+  maxHp?: number;
+  maxWill?: number;
+};
+
+const MAX_SPECIES_BASE_HP = 12;
+
+export function resolvePokemonMaxHpBound(
+  prev: PokemonWithOptionalCachedMaxVitals,
+  next: PokemonWithOptionalCachedMaxVitals,
+): number {
+  if (typeof next.maxHp === 'number' && Number.isFinite(next.maxHp)) {
+    return Math.max(0, Math.trunc(next.maxHp));
+  }
+  if (typeof prev.maxHp === 'number' && Number.isFinite(prev.maxHp)) {
+    return Math.max(0, Math.trunc(prev.maxHp));
+  }
+  const rankCfg = RANK_CONFIGS[next.rank] ?? RANK_CONFIGS[prev.rank];
+  const flatBonus = rankCfg?.flatStatBonus ?? 0;
+  const rawVitality =
+    next.transformedState?.originalAttributes?.vitality ??
+    next.attributes?.vitality ??
+    prev.attributes?.vitality ??
+    0;
+  const vitality =
+    typeof rawVitality === 'number' && Number.isFinite(rawVitality)
+      ? Math.max(0, Math.trunc(rawVitality))
+      : 0;
+  const alphaHpBonus = next.isAlpha ? 2 : 0;
+  const vitaminHpBonus =
+    typeof next.vitaminHpBonus === 'number' && Number.isFinite(next.vitaminHpBonus)
+      ? Math.trunc(next.vitaminHpBonus)
+      : 0;
+  const dynamaxExtraHp =
+    typeof next.dynamaxExtraHp === 'number' && Number.isFinite(next.dynamaxExtraHp)
+      ? Math.max(0, Math.trunc(next.dynamaxExtraHp))
+      : 0;
+  const derivedUpperBound = Math.max(
+    0,
+    MAX_SPECIES_BASE_HP +
+      vitality +
+      alphaHpBonus +
+      vitaminHpBonus +
+      flatBonus +
+      dynamaxExtraHp,
+  );
+  const prevHp =
+    typeof prev.currentHp === 'number' && Number.isFinite(prev.currentHp)
+      ? Math.max(0, Math.trunc(prev.currentHp))
+      : 0;
+  return Math.max(derivedUpperBound, prevHp);
+}
+
+export function resolvePokemonMaxWillBound(
+  prev: PokemonWithOptionalCachedMaxVitals,
+  next: PokemonWithOptionalCachedMaxVitals,
+): number {
+  if (typeof next.maxWill === 'number' && Number.isFinite(next.maxWill)) {
+    return Math.max(0, Math.trunc(next.maxWill));
+  }
+  if (typeof prev.maxWill === 'number' && Number.isFinite(prev.maxWill)) {
+    return Math.max(0, Math.trunc(prev.maxWill));
+  }
+  const rankCfg = RANK_CONFIGS[next.rank] ?? RANK_CONFIGS[prev.rank];
+  const flatBonus = rankCfg?.flatStatBonus ?? 0;
+  const rawInsight = next.attributes?.insight ?? prev.attributes?.insight ?? 0;
+  const insight =
+    typeof rawInsight === 'number' && Number.isFinite(rawInsight)
+      ? Math.max(0, Math.trunc(rawInsight))
+      : 0;
+  const vitaminWillBonus =
+    typeof next.vitaminWillBonus === 'number' &&
+    Number.isFinite(next.vitaminWillBonus)
+      ? Math.trunc(next.vitaminWillBonus)
+      : 0;
+  const abilityId = (next.volatileAbilityId ?? next.abilityId ?? '').toLowerCase();
+  const innerFocusWillBonus =
+    abilityId === 'forza-interiore' ||
+    abilityId === 'inner-focus' ||
+    abilityId === 'fuocodentro'
+      ? 1
+      : 0;
+  return Math.max(
+    0,
+    insight + 3 + flatBonus + vitaminWillBonus + innerFocusWillBonus,
+  );
+}
+
+export function clampPokemonCombatVitals(
+  prev: PokemonInstance,
+  next: PokemonInstance,
+): PokemonInstance {
+  const maxHp = resolvePokemonMaxHpBound(
+    prev as PokemonWithOptionalCachedMaxVitals,
+    next as PokemonWithOptionalCachedMaxVitals,
+  );
+  const maxWill = resolvePokemonMaxWillBound(
+    prev as PokemonWithOptionalCachedMaxVitals,
+    next as PokemonWithOptionalCachedMaxVitals,
+  );
+
+  const rawHp =
+    typeof next.currentHp === 'number' && Number.isFinite(next.currentHp)
+      ? Math.trunc(next.currentHp)
+      : typeof prev.currentHp === 'number' && Number.isFinite(prev.currentHp)
+        ? Math.trunc(prev.currentHp)
+        : 0;
+  const clampedHp = Math.min(maxHp, Math.max(0, rawHp));
+
+  const rawWill =
+    typeof next.currentWill === 'number' && Number.isFinite(next.currentWill)
+      ? Math.trunc(next.currentWill)
+      : typeof prev.currentWill === 'number' && Number.isFinite(prev.currentWill)
+        ? Math.trunc(prev.currentWill)
+        : 0;
+  const clampedWill = Math.min(maxWill, Math.max(0, rawWill));
+
+  return normalizePokemonInstance({
+    ...next,
+    currentHp: clampedHp,
+    currentWill: clampedWill,
+  });
 }
 
 export function normalizePendingEntryAbility(
@@ -1794,7 +1960,7 @@ export function syncPokemonsAcrossRoomDoc(
   const byId = new Map<string, PokemonInstance>();
   for (const p of updatedPokemons) {
     if (p && typeof p.instanceId === 'string' && p.instanceId.length > 0) {
-      byId.set(p.instanceId, normalizePokemonInstance(p));
+      byId.set(p.instanceId, p);
     }
   }
 
@@ -1830,7 +1996,7 @@ export function syncPokemonsAcrossRoomDoc(
       const replacement = byId.get(member.instanceId);
       if (!replacement) return member;
       changed = true;
-      return replacement;
+      return clampPokemonCombatVitals(member, replacement);
     });
     if (changed) {
       const nextEntry: RoomPlayerEntry = {
@@ -1851,7 +2017,7 @@ export function syncPokemonsAcrossRoomDoc(
     const replacement = byId.get(w.instanceId);
     if (!replacement) return w;
     wildDirty = true;
-    return replacement;
+    return clampPokemonCombatVitals(w, replacement);
   });
   if (wildDirty) {
     firestoreFields.wildRoster = wildRoster;
@@ -1863,7 +2029,7 @@ export function syncPokemonsAcrossRoomDoc(
       const replacement = byId.get(member.instanceId);
       if (!replacement) return member;
       changed = true;
-      return replacement;
+      return clampPokemonCombatVitals(member, replacement);
     });
     if (changed) {
       npcDirty = true;

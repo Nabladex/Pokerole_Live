@@ -32,7 +32,10 @@ import {
   type CreateExtendedCheckInput,
   type GroupRewardPayload,
 } from '../engine';
-import { RANK_CONFIGS } from '../engine/rankConfigs';
+import {
+  clampPokemonCombatVitals,
+  normalizePokemonInstance,
+} from './roomHelpers/normalize';
 import type {
   ArenaState,
   BattlefieldState,
@@ -1649,21 +1652,131 @@ export function areSyncValuesEqual(a: unknown, b: unknown): boolean {
   return false;
 }
 
+function sanitizePokemonForPlayerSync(raw: PokemonInstance): PokemonInstance {
+  const normalized = normalizePokemonInstance(raw);
+  if (!raw || typeof raw !== 'object') {
+    return normalized;
+  }
+  const rawRecord = raw as unknown as Record<string, unknown>;
+  const out = { ...normalized } as unknown as Record<string, unknown>;
+  for (const key of [
+    'currentHp',
+    'currentWill',
+    'trainingPoints',
+    'happiness',
+    'loyalty',
+    'chargingMove',
+    'outOfRange',
+  ]) {
+    if (!Object.prototype.hasOwnProperty.call(rawRecord, key)) {
+      delete out[key];
+    }
+  }
+  return out as unknown as PokemonInstance;
+}
+
+function sanitizeInventoryForPlayerSync(
+  raw: Record<string, number>,
+): Record<string, number> {
+  const out: Record<string, number> = {};
+  for (const [k, v] of Object.entries(raw)) {
+    if (typeof v === 'number' && Number.isFinite(v)) {
+      out[k] = Math.max(0, Math.floor(v));
+    }
+  }
+  return out;
+}
+
+function sanitizePlayerFieldsForSync<T extends Partial<RoomPlayerEntry>>(
+  source: T,
+): T {
+  const out: Partial<RoomPlayerEntry> = { ...source };
+  if (Array.isArray(source.team)) {
+    out.team = source.team
+      .filter((m): m is PokemonInstance => Boolean(m && typeof m === 'object'))
+      .map(sanitizePokemonForPlayerSync);
+  }
+  if (Array.isArray(source.pcBox)) {
+    out.pcBox = source.pcBox
+      .filter((m): m is PokemonInstance => Boolean(m && typeof m === 'object'))
+      .map(sanitizePokemonForPlayerSync);
+  }
+  if (source.money !== undefined) {
+    if (typeof source.money === 'number' && Number.isFinite(source.money)) {
+      out.money = Math.max(0, Math.floor(source.money));
+    } else {
+      delete out.money;
+    }
+  }
+  if (source.megaCharges !== undefined) {
+    if (
+      typeof source.megaCharges === 'number' &&
+      Number.isFinite(source.megaCharges)
+    ) {
+      out.megaCharges = Math.max(0, Math.floor(source.megaCharges));
+    } else {
+      delete out.megaCharges;
+    }
+  }
+  if (source.badges !== undefined) {
+    const badgeCount =
+      typeof source.badges === 'number' && Number.isFinite(source.badges)
+        ? Math.max(0, Math.floor(source.badges))
+        : 0;
+    const listCount = Array.isArray(source.badgeList)
+      ? source.badgeList.length
+      : 0;
+    out.badges = Math.max(badgeCount, listCount);
+  }
+  if (
+    source.inventory !== undefined &&
+    source.inventory !== null &&
+    typeof source.inventory === 'object' &&
+    !Array.isArray(source.inventory)
+  ) {
+    out.inventory = sanitizeInventoryForPlayerSync(source.inventory);
+  }
+  if (source.updatedAt !== undefined) {
+    out.updatedAt =
+      typeof source.updatedAt === 'number' && Number.isFinite(source.updatedAt)
+        ? source.updatedAt
+        : 0;
+  }
+  return out as T;
+}
+
+function sanitizePlayerEntryForSync(
+  entry: RoomPlayerEntry,
+): RoomPlayerEntry {
+  return sanitizePlayerFieldsForSync(entry);
+}
+
+function sanitizePreviousPlayerSnapshotForSync(
+  snapshot: Partial<RoomPlayerEntry>,
+): Partial<RoomPlayerEntry> {
+  return sanitizePlayerFieldsForSync(snapshot);
+}
+
 export function buildPlayerSyncFirestoreFields(
   entry: RoomPlayerEntry,
   now = Date.now(),
   previousSnapshot?: Partial<RoomPlayerEntry> | null,
 ): Record<string, unknown> {
-  const prefix = `players.${entry.playerId}`;
+  const sanitizedEntry = sanitizePlayerEntryForSync(entry);
+  const sanitizedPrev =
+    previousSnapshot != null
+      ? sanitizePreviousPlayerSnapshotForSync(previousSnapshot)
+      : null;
+  const prefix = `players.${sanitizedEntry.playerId}`;
   const fields: Record<string, unknown> = {};
   let changedDataFields = 0;
 
   for (const field of PLAYER_SYNC_DATA_FIELDS) {
-    const nextValue = entry[field];
+    const nextValue = sanitizedEntry[field];
     if (nextValue === undefined) continue;
     if (
-      previousSnapshot != null &&
-      areSyncValuesEqual(nextValue, previousSnapshot[field])
+      sanitizedPrev != null &&
+      areSyncValuesEqual(nextValue, sanitizedPrev[field])
     ) {
       continue;
     }
@@ -1671,13 +1784,13 @@ export function buildPlayerSyncFirestoreFields(
     changedDataFields += 1;
   }
 
-  if (previousSnapshot != null && changedDataFields === 0) {
+  if (sanitizedPrev != null && changedDataFields === 0) {
     return {};
   }
 
-  fields[`${prefix}.updatedAt`] = entry.updatedAt;
-  fields[`${prefix}.lastPatchId`] = entry.lastPatchId;
-  fields.updatedAt = now;
+  fields[`${prefix}.updatedAt`] = sanitizedEntry.updatedAt;
+  fields[`${prefix}.lastPatchId`] = sanitizedEntry.lastPatchId;
+  fields.updatedAt = Number.isFinite(now) ? now : Date.now();
 
   return stripUndefined(fields);
 }
@@ -1686,15 +1799,20 @@ export function buildPlayerSyncSubcollectionFields(
   entry: RoomPlayerEntry,
   previousSnapshot?: Partial<RoomPlayerEntry> | null,
 ): Record<string, unknown> {
+  const sanitizedEntry = sanitizePlayerEntryForSync(entry);
+  const sanitizedPrev =
+    previousSnapshot != null
+      ? sanitizePreviousPlayerSnapshotForSync(previousSnapshot)
+      : null;
   const fields: Record<string, unknown> = {};
   let changedDataFields = 0;
 
   for (const field of PLAYER_SYNC_DATA_FIELDS) {
-    const nextValue = entry[field];
+    const nextValue = sanitizedEntry[field];
     if (nextValue === undefined) continue;
     if (
-      previousSnapshot != null &&
-      areSyncValuesEqual(nextValue, previousSnapshot[field])
+      sanitizedPrev != null &&
+      areSyncValuesEqual(nextValue, sanitizedPrev[field])
     ) {
       continue;
     }
@@ -1702,12 +1820,12 @@ export function buildPlayerSyncSubcollectionFields(
     changedDataFields += 1;
   }
 
-  if (previousSnapshot != null && changedDataFields === 0) {
+  if (sanitizedPrev != null && changedDataFields === 0) {
     return {};
   }
 
-  fields.updatedAt = entry.updatedAt;
-  fields.lastPatchId = entry.lastPatchId;
+  fields.updatedAt = sanitizedEntry.updatedAt;
+  fields.lastPatchId = sanitizedEntry.lastPatchId;
 
   return stripUndefined(fields);
 }
@@ -2321,19 +2439,20 @@ export async function syncPlayerEntry(
   _currentRoomDoc?: RoomDocument | null,
   options?: SyncPlayerEntryOptions,
 ): Promise<RoomPlayerEntry | undefined> {
+  const sanitizedEntry = sanitizePlayerEntryForSync(entry);
   const initialFields = buildPlayerSyncSubcollectionFields(
-    entry,
+    sanitizedEntry,
     previousSnapshot,
   );
   if (Object.keys(initialFields).length === 0) {
     return undefined;
   }
-  assertRoomDocumentWithinLimit(entry);
+  assertRoomDocumentWithinLimit(sanitizedEntry);
   assertRoomImagesWithinLimit(
-    { players: [entry] },
+    { players: [sanitizedEntry] },
     previousSnapshot ? { players: [previousSnapshot] } : undefined,
   );
-  const ref = getRoomPlayerDocRef(roomCode, entry.playerId);
+  const ref = getRoomPlayerDocRef(roomCode, sanitizedEntry.playerId);
 
   if (isLegacyUpdateDocMockEnvironment()) {
     await updateDoc(ref, initialFields);
@@ -2348,11 +2467,11 @@ export async function syncPlayerEntry(
   const committedEntry = await runTransaction(getFirebaseDb(), async (tx) => {
     const playerSnap = await tx.get(ref);
     const remoteEntry = playerSnap.exists()
-      ? extractSubcollectionPlayerEntry(playerSnap.data(), entry.playerId)
+      ? extractSubcollectionPlayerEntry(playerSnap.data(), sanitizedEntry.playerId)
       : null;
 
     if (!remoteEntry) {
-      const normalized = normalizeRoomPlayerEntry(entry);
+      const normalized = normalizeRoomPlayerEntry(sanitizedEntry);
       assertRoomDocumentWithinLimit(normalized);
       assertRoomImagesWithinLimit(
         { players: [normalized] },
@@ -2367,7 +2486,7 @@ export async function syncPlayerEntry(
       remoteEntry.lastPatchId === expectedLastPatchId
     ) {
       const fastFields = buildPlayerSyncSubcollectionFields(
-        entry,
+        sanitizedEntry,
         previousSnapshot,
       );
       if (Object.keys(fastFields).length === 0) {
@@ -2376,8 +2495,8 @@ export async function syncPlayerEntry(
       const nextEntry: RoomPlayerEntry = {
         ...remoteEntry,
         ...(fastFields as Partial<RoomPlayerEntry>),
-        updatedAt: entry.updatedAt,
-        lastPatchId: entry.lastPatchId,
+        updatedAt: sanitizedEntry.updatedAt,
+        lastPatchId: sanitizedEntry.lastPatchId,
       };
       assertRoomDocumentWithinLimit(nextEntry);
       assertRoomImagesWithinLimit(
@@ -2388,10 +2507,12 @@ export async function syncPlayerEntry(
       return nextEntry;
     }
 
-    const mergedEntry = mergePlayerEntryThreeWay(
-      previousSnapshot,
-      entry,
-      remoteEntry,
+    const mergedEntry = sanitizePlayerEntryForSync(
+      mergePlayerEntryThreeWay(
+        previousSnapshot,
+        sanitizedEntry,
+        remoteEntry,
+      ),
     );
     const mergedFields = buildPlayerSyncSubcollectionFields(
       mergedEntry,
@@ -2662,123 +2783,6 @@ function isAllowedStatModifierKey(value: unknown): value is keyof StatModifiers 
 
 function clampStatChangeDelta(delta: number): number {
   return Math.max(-3, Math.min(3, Math.round(delta)));
-}
-
-type PokemonWithOptionalCachedMaxVitals = PokemonInstance & {
-  maxHp?: number;
-  maxWill?: number;
-};
-
-const MAX_SPECIES_BASE_HP = 12;
-
-function resolvePokemonMaxHpBound(
-  prev: PokemonWithOptionalCachedMaxVitals,
-  next: PokemonWithOptionalCachedMaxVitals,
-): number {
-  if (typeof next.maxHp === 'number' && Number.isFinite(next.maxHp)) {
-    return Math.max(0, next.maxHp);
-  }
-  if (typeof prev.maxHp === 'number' && Number.isFinite(prev.maxHp)) {
-    return Math.max(0, prev.maxHp);
-  }
-  const rankCfg = RANK_CONFIGS[next.rank] ?? RANK_CONFIGS[prev.rank];
-  const flatBonus = rankCfg?.flatStatBonus ?? 0;
-  const vitality =
-    next.transformedState?.originalAttributes?.vitality ??
-    next.attributes?.vitality ??
-    prev.attributes?.vitality ??
-    0;
-  const alphaHpBonus = next.isAlpha ? 2 : 0;
-  const vitaminHpBonus =
-    typeof next.vitaminHpBonus === 'number' && Number.isFinite(next.vitaminHpBonus)
-      ? next.vitaminHpBonus
-      : 0;
-  const dynamaxExtraHp =
-    typeof next.dynamaxExtraHp === 'number' && Number.isFinite(next.dynamaxExtraHp)
-      ? Math.max(0, next.dynamaxExtraHp)
-      : 0;
-  const derivedUpperBound =
-    MAX_SPECIES_BASE_HP +
-    Math.max(0, vitality) +
-    alphaHpBonus +
-    vitaminHpBonus +
-    flatBonus +
-    dynamaxExtraHp;
-  const prevHp =
-    typeof prev.currentHp === 'number' && Number.isFinite(prev.currentHp)
-      ? Math.max(0, prev.currentHp)
-      : 0;
-  return Math.max(derivedUpperBound, prevHp);
-}
-
-function resolvePokemonMaxWillBound(
-  prev: PokemonWithOptionalCachedMaxVitals,
-  next: PokemonWithOptionalCachedMaxVitals,
-): number {
-  if (typeof next.maxWill === 'number' && Number.isFinite(next.maxWill)) {
-    return Math.max(0, next.maxWill);
-  }
-  if (typeof prev.maxWill === 'number' && Number.isFinite(prev.maxWill)) {
-    return Math.max(0, prev.maxWill);
-  }
-  const rankCfg = RANK_CONFIGS[next.rank] ?? RANK_CONFIGS[prev.rank];
-  const flatBonus = rankCfg?.flatStatBonus ?? 0;
-  const insight = next.attributes?.insight ?? prev.attributes?.insight ?? 0;
-  const vitaminWillBonus =
-    typeof next.vitaminWillBonus === 'number' &&
-    Number.isFinite(next.vitaminWillBonus)
-      ? next.vitaminWillBonus
-      : 0;
-  const abilityId = (next.volatileAbilityId ?? next.abilityId ?? '').toLowerCase();
-  const innerFocusWillBonus =
-    abilityId === 'forza-interiore' ||
-    abilityId === 'inner-focus' ||
-    abilityId === 'fuocodentro'
-      ? 1
-      : 0;
-  return Math.max(
-    0,
-    Math.max(0, insight) + 3 + flatBonus + vitaminWillBonus + innerFocusWillBonus,
-  );
-}
-
-function clampPokemonCombatVitals(
-  prev: PokemonInstance,
-  next: PokemonInstance,
-): PokemonInstance {
-  const maxHp = resolvePokemonMaxHpBound(
-    prev as PokemonWithOptionalCachedMaxVitals,
-    next as PokemonWithOptionalCachedMaxVitals,
-  );
-  const maxWill = resolvePokemonMaxWillBound(
-    prev as PokemonWithOptionalCachedMaxVitals,
-    next as PokemonWithOptionalCachedMaxVitals,
-  );
-
-  const rawHp =
-    typeof next.currentHp === 'number' && Number.isFinite(next.currentHp)
-      ? next.currentHp
-      : typeof prev.currentHp === 'number' && Number.isFinite(prev.currentHp)
-        ? prev.currentHp
-        : 0;
-  const clampedHp = Math.min(maxHp, Math.max(0, rawHp));
-
-  const rawWill =
-    typeof next.currentWill === 'number' && Number.isFinite(next.currentWill)
-      ? next.currentWill
-      : typeof prev.currentWill === 'number' && Number.isFinite(prev.currentWill)
-        ? prev.currentWill
-        : 0;
-  const clampedWill = Math.min(maxWill, Math.max(0, rawWill));
-
-  if (clampedHp === next.currentHp && clampedWill === next.currentWill) {
-    return next;
-  }
-  return {
-    ...next,
-    currentHp: clampedHp,
-    currentWill: clampedWill,
-  };
 }
 
 export async function patchRoomPokemonTransaction(
