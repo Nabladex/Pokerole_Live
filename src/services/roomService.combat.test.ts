@@ -14,6 +14,7 @@ import {
 const firestoreMocks = vi.hoisted(() => ({
   runTransaction: vi.fn(),
   updateDoc: vi.fn(),
+  deleteDoc: vi.fn(async () => undefined),
   onSnapshot: vi.fn(),
 }));
 
@@ -23,6 +24,7 @@ vi.mock('firebase/firestore', async (importOriginal) => {
     ...actual,
     runTransaction: firestoreMocks.runTransaction,
     updateDoc: firestoreMocks.updateDoc,
+    deleteDoc: firestoreMocks.deleteDoc,
     onSnapshot: firestoreMocks.onSnapshot,
   };
 });
@@ -52,6 +54,7 @@ import {
   setRoomPendingReactionsTransaction,
   updateRoomBattlefieldTransaction,
   updateRoomTurnTrackerTransaction,
+  validateAndApplyRoomIntent,
 } from './roomService';
 import { createPendingReactionPrompt, makeCombatantRef } from './roomHelpers';
 
@@ -92,6 +95,8 @@ function makeReactionPrompt(
 describe('roomService combat, arena, NPC, and wild roster transactions', () => {
   beforeEach(() => {
     resetFirestoreAndAuthMocks(firestoreMocks);
+    firestoreMocks.deleteDoc.mockReset();
+    firestoreMocks.deleteDoc.mockResolvedValue(undefined);
   });
 
   describe('applyRoomMoveStatChangeTransaction', () => {
@@ -1075,6 +1080,333 @@ describe('roomService combat, arena, NPC, and wild roster transactions', () => {
       expect(unownedRes).toBeNull();
       expect(rejectedReason).toBeTruthy();
       expect(txUnowned.txUpdate).not.toHaveBeenCalled();
+    });
+  });
+
+  describe('combat hit active battle participation authorization', () => {
+    it('rejects non-participating bystander single-target and multi-target combat hit intents with zero writes', async () => {
+      const doc = makeTestRoomDoc();
+      doc.arena.battleStatus = 'active';
+      doc.arena.attackerId = 'plr_alice:starter-bulbasaur';
+      doc.arena.defenderId = 'wild:wild-rattata';
+
+      const aliceMon = doc.players.plr_alice.team[0];
+      const wildMon = doc.wildRoster[0];
+      const bobMon = doc.players.plr_bob.team[0];
+
+      const hitRes = await validateAndApplyRoomIntent(
+        'PIKA-4821',
+        {
+          id: 'intent-bystander-hit',
+          kind: 'arena_commit_combat_hit',
+          playerId: 'plr_bob',
+          authUid: 'bob-uid',
+          status: 'pending',
+          createdAt: 1700000000000,
+          payload: {
+            payload: {
+              attackerPokemon: { ...aliceMon, currentHp: 0 },
+              defenderPokemon: { ...wildMon, currentHp: 0 },
+              extraUpdatedPokemons: [bobMon],
+              weather: 'rain',
+            },
+          },
+        },
+        doc,
+      );
+      expect(hitRes.ok).toBe(false);
+      expect(firestoreMocks.runTransaction).not.toHaveBeenCalled();
+
+      const multiRes = await validateAndApplyRoomIntent(
+        'PIKA-4821',
+        {
+          id: 'intent-bystander-multi',
+          kind: 'arena_commit_multi_target_hit',
+          playerId: 'plr_bob',
+          authUid: 'bob-uid',
+          status: 'pending',
+          createdAt: 1700000000001,
+          payload: {
+            payload: {
+              attackerRefId: 'plr_bob:bob-squirtle',
+              logEntries: [],
+              weather: 'sandstorm',
+              targetResolutions: [
+                {
+                  targetRefId: 'wild:wild-rattata',
+                  damageDealt: 10,
+                  koTriggered: true,
+                  updatedPokemon: { ...wildMon, currentHp: 0 },
+                },
+              ],
+            },
+          },
+        },
+        doc,
+      );
+      expect(multiRes.ok).toBe(false);
+      expect(firestoreMocks.runTransaction).not.toHaveBeenCalled();
+    });
+
+    it('rejects bystander playerValidation inside combat hit transactions with zero writes', async () => {
+      const doc = makeTestRoomDoc();
+      doc.arena.battleStatus = 'active';
+      doc.arena.attackerId = 'plr_alice:starter-bulbasaur';
+      doc.arena.defenderId = 'wild:wild-rattata';
+
+      const wildMon = doc.wildRoster[0];
+      const bobMon = doc.players.plr_bob.team[0];
+
+      const txSingle = setupTransactionDoc(firestoreMocks.runTransaction, doc);
+      let singleReason = '';
+      const singleRes = await commitRoomCombatHitResolutionTransaction(
+        'pika-4821',
+        {
+          defenderPokemon: { ...wildMon, currentHp: 0 },
+          extraUpdatedPokemons: [bobMon],
+          weather: 'rain',
+        },
+        'patch-bystander-1',
+        {
+          playerValidation: {
+            playerId: 'plr_bob',
+            onRejected: (reason) => {
+              singleReason = reason;
+            },
+          },
+        },
+      );
+      expect(singleRes).toBeNull();
+      expect(singleReason).toBeTruthy();
+      expect(txSingle.txUpdate).not.toHaveBeenCalled();
+
+      const txMulti = setupTransactionDoc(firestoreMocks.runTransaction, doc);
+      let multiReason = '';
+      const multiRes = await commitRoomMultiTargetCombatHitTransaction(
+        'pika-4821',
+        {
+          attackerRefId: 'plr_bob:bob-squirtle',
+          logEntries: [],
+          targetResolutions: [
+            {
+              targetRefId: 'wild:wild-rattata',
+              damageDealt: 4,
+              koTriggered: true,
+              updatedPokemon: { ...wildMon, currentHp: 0 },
+            },
+          ],
+        },
+        'patch-bystander-2',
+        {
+          playerValidation: {
+            playerId: 'plr_bob',
+            onRejected: (reason) => {
+              multiReason = reason;
+            },
+          },
+        },
+      );
+      expect(multiRes).toBeNull();
+      expect(multiReason).toBeTruthy();
+      expect(txMulti.txUpdate).not.toHaveBeenCalled();
+    });
+
+    it('rejects active participant multi-target hit when attackerRefId is a benched Pokemon', async () => {
+      const doc = makeTestRoomDoc();
+      doc.arena.battleStatus = 'active';
+      doc.arena.attackerId = 'plr_alice:starter-bulbasaur';
+      doc.arena.defenderId = 'wild:wild-rattata';
+
+      const wildMon = doc.wildRoster[0];
+
+      const res = await validateAndApplyRoomIntent(
+        'PIKA-4821',
+        {
+          id: 'intent-alice-benched-multi',
+          kind: 'arena_commit_multi_target_hit',
+          playerId: 'plr_alice',
+          authUid: 'alice-uid',
+          status: 'pending',
+          createdAt: 1700000000002,
+          payload: {
+            payload: {
+              attackerRefId: 'plr_alice:alice-pikachu',
+              logEntries: [],
+              targetResolutions: [
+                {
+                  targetRefId: 'wild:wild-rattata',
+                  damageDealt: 2,
+                  koTriggered: false,
+                  updatedPokemon: { ...wildMon, currentHp: 2 },
+                },
+              ],
+            },
+          },
+        },
+        doc,
+      );
+      expect(res.ok).toBe(false);
+      expect(firestoreMocks.runTransaction).not.toHaveBeenCalled();
+    });
+
+    it('allows active 1v1 and 2v2 battle participants to commit single-target and multi-target hits', async () => {
+      const doc = makeTestRoomDoc();
+      doc.arena.battleStatus = 'active';
+      doc.arena.attackerId = 'plr_alice:starter-bulbasaur';
+      doc.arena.defenderId = 'wild:wild-rattata';
+
+      const wildMon = doc.wildRoster[0];
+      const txSingle = setupTransactionDoc(firestoreMocks.runTransaction, doc);
+      const aliceHitRes = await validateAndApplyRoomIntent(
+        'PIKA-4821',
+        {
+          id: 'intent-alice-hit',
+          kind: 'arena_commit_combat_hit',
+          playerId: 'plr_alice',
+          authUid: 'alice-uid',
+          status: 'pending',
+          createdAt: 1700000000003,
+          payload: {
+            payload: {
+              defenderPokemon: { ...wildMon, currentHp: 2 },
+              weather: 'sunny',
+            },
+          },
+        },
+        doc,
+      );
+      expect(aliceHitRes.ok).toBe(true);
+      expect(txSingle.txUpdate).toHaveBeenCalledTimes(1);
+
+      const txMulti = setupTransactionDoc(firestoreMocks.runTransaction, doc);
+      const aliceMultiRes = await validateAndApplyRoomIntent(
+        'PIKA-4821',
+        {
+          id: 'intent-alice-multi',
+          kind: 'arena_commit_multi_target_hit',
+          playerId: 'plr_alice',
+          authUid: 'alice-uid',
+          status: 'pending',
+          createdAt: 1700000000004,
+          payload: {
+            payload: {
+              attackerRefId: 'plr_alice:starter-bulbasaur',
+              logEntries: [],
+              targetResolutions: [
+                {
+                  targetRefId: 'wild:wild-rattata',
+                  damageDealt: 2,
+                  koTriggered: false,
+                  updatedPokemon: { ...wildMon, currentHp: 2 },
+                },
+              ],
+            },
+          },
+        },
+        doc,
+      );
+      expect(aliceMultiRes.ok).toBe(true);
+      expect(txMulti.txUpdate).toHaveBeenCalledTimes(1);
+
+      // 2v2 battle where plr_bob participates via battlefield.allySideIds (not arena.attackerId/defenderId)
+      const doc2v2 = makeTestRoomDoc();
+      doc2v2.arena.battleStatus = 'active';
+      doc2v2.arena.attackerId = 'plr_alice:starter-bulbasaur';
+      doc2v2.arena.defenderId = 'wild:wild-rattata';
+      doc2v2.players.plr_bob.team.push(
+        makeTestPokemon('bob-benched', 'Charmander Bob', {
+          speciesId: 'charmander',
+          currentHp: 5,
+        }),
+      );
+      doc2v2.arena.battlefield = {
+        terrain: 'none',
+        attackerHazards: [],
+        defenderHazards: [],
+        attackerScreens: [],
+        defenderScreens: [],
+        battleFormat: '2v2',
+        allySideIds: ['plr_alice:starter-bulbasaur', 'plr_bob:bob-squirtle'],
+        foeSideIds: ['wild:wild-rattata'],
+      };
+
+      // Bob passing only his benched Pokemon does not satisfy owned active combatant check
+      const runTxCallsBefore = firestoreMocks.runTransaction.mock.calls.length;
+      const bobBenchedRes = await validateAndApplyRoomIntent(
+        'PIKA-4821',
+        {
+          id: 'intent-bob-2v2-benched',
+          kind: 'arena_commit_combat_hit',
+          playerId: 'plr_bob',
+          authUid: 'bob-uid',
+          status: 'pending',
+          createdAt: 1700000000005,
+          payload: {
+            payload: {
+              defenderPokemon: { ...wildMon, currentHp: 2 },
+              extraUpdatedPokemons: [doc2v2.players.plr_bob.team[1]],
+            },
+          },
+        },
+        doc2v2,
+      );
+      expect(bobBenchedRes.ok).toBe(false);
+      expect(firestoreMocks.runTransaction).toHaveBeenCalledTimes(
+        runTxCallsBefore,
+      );
+
+      // Bob using his active 2v2 combatant succeeds for single-target and multi-target hits
+      const txBobSingle = setupTransactionDoc(firestoreMocks.runTransaction, doc2v2);
+      const bobSingleRes = await validateAndApplyRoomIntent(
+        'PIKA-4821',
+        {
+          id: 'intent-bob-2v2-hit',
+          kind: 'arena_commit_combat_hit',
+          playerId: 'plr_bob',
+          authUid: 'bob-uid',
+          status: 'pending',
+          createdAt: 1700000000006,
+          payload: {
+            payload: {
+              attackerPokemon: doc2v2.players.plr_bob.team[0],
+              defenderPokemon: { ...wildMon, currentHp: 2 },
+            },
+          },
+        },
+        doc2v2,
+      );
+      expect(bobSingleRes.ok).toBe(true);
+      expect(txBobSingle.txUpdate).toHaveBeenCalledTimes(1);
+
+      const txBobMulti = setupTransactionDoc(firestoreMocks.runTransaction, doc2v2);
+      const bobMultiRes = await validateAndApplyRoomIntent(
+        'PIKA-4821',
+        {
+          id: 'intent-bob-2v2-multi',
+          kind: 'arena_commit_multi_target_hit',
+          playerId: 'plr_bob',
+          authUid: 'bob-uid',
+          status: 'pending',
+          createdAt: 1700000000007,
+          payload: {
+            payload: {
+              attackerRefId: 'plr_bob:bob-squirtle',
+              logEntries: [],
+              targetResolutions: [
+                {
+                  targetRefId: 'wild:wild-rattata',
+                  damageDealt: 2,
+                  koTriggered: false,
+                  updatedPokemon: { ...wildMon, currentHp: 2 },
+                },
+              ],
+            },
+          },
+        },
+        doc2v2,
+      );
+      expect(bobMultiRes.ok).toBe(true);
+      expect(txBobMulti.txUpdate).toHaveBeenCalledTimes(1);
     });
   });
 });
