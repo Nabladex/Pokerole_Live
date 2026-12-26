@@ -213,6 +213,6 @@ export function rollEnvChallengeEndOfRound(
   return {
     triggered: true,
     statusToApply: targetStatus,
-    summaryIt: `🌿 ${cfg.labelIt}: ${pokemon.nickname} subisce ${targetStatus === 'sleep' ? 'Sonno' : 'Veleno'} (Dadi Opp.: ${roll.dice.join(', ')})!`,
+    summaryIt: `🌿 ${cfg.labelIt}: ${pokemon.nickname} subisce Veleno (Dadi Opp.: ${roll.dice.join(', ')})!`,
   };
 }
