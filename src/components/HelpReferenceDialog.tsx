@@ -124,32 +124,32 @@ const CHEAT_SECTIONS: CheatSectionConfig[] = [
       {
         title: 'Scottatura 1 / 2 / 3',
         tag: 'Persistente',
-        text: 'Infligge danni a fine round e riduce l’efficacia offensiva fisica (Scottatura 1: lieve; 2: grave; 3: letale, fino a 3 danni letali/round).',
+        text: 'Infligge danni all’applicazione e a fine round (ignora le difese): 1° grado = 1 Danno; 2° grado = 2 Danni Letali; 3° grado = 3 Danni Letali (+1 danno per ogni round successivo).',
       },
       {
         title: 'Paralisi',
         tag: 'Persistente',
-        text: '-2 Destrezza. Prima di agire può impedire di completare l’azione se il tiro fallisce o richiede uno sforzo extra.',
+        text: '−2 Destrezza (minimo 0) e velocità di movimento dimezzata.',
       },
       {
         title: 'Veleno / Gravemente Avvelenato',
         tag: 'Persistente',
-        text: 'Veleno infligge 1 danno a fine round (ignora le difese). Gravemente Avvelenato infligge danni crescenti o letali finché non viene curato.',
+        text: 'Veleno infligge 2 Danni all’applicazione e a fine round (ignora le difese). Gravemente Avvelenato infligge 2 Danni all’applicazione e danni crescenti (+1 per round) a fine round finché non viene curato.',
       },
       {
         title: 'Sonno',
         tag: 'Persistente',
-        text: 'Il bersaglio non può agire né schivare. A fine round (o quando subisce danni) tira Vitalità per provare a svegliarsi.',
+        text: 'Il bersaglio non può agire né schivare. A inizio turno tira Percezione come Azione: si sveglia accumulando 5 successi complessivi.',
       },
       {
         title: 'Confusione',
         tag: 'Volatile',
-        text: '-1 successo ai tiri. Se fallisce completamente l’azione o non ottiene successi sufficienti, il bersaglio rischia di colpirsi da solo.',
+        text: 'Rimuove successi ai tiri in base al Rango (−1 Iniziale–Standard, −2 Avanzato–Asso, −3 Maestro+). Se l’azione fallisce, il bersaglio subisce 1 Danno.',
       },
       {
         title: 'Congelamento',
         tag: 'Persistente',
-        text: 'Blocca il bersaglio nel ghiaccio: non può agire fino allo scongelamento (prova di Forza/Vitalità o mossa Fuoco).',
+        text: 'Intrappola il bersaglio in un blocco di ghiaccio da 5 PS con 2 Difesa e 2 Difesa Speciale: si spezza colpendolo con Mosse o istantaneamente con qualsiasi Mossa superefficace contro Ghiaccio.',
       },
       {
         title: 'Tentennamento',
@@ -177,7 +177,7 @@ const CHEAT_SECTIONS: CheatSectionConfig[] = [
       {
         title: 'Schivata vs Contrasto',
         tag: 'Reazione',
-        text: 'Schivata: Destrezza + Elusione per evitare del tutto il colpo. Contrasto: Forza + Rissa (o statistica della mossa) per ridurre il colpo o rispondere.',
+        text: 'Schivata: Destrezza + Evasione per evitare del tutto il colpo. Contrasto: Forza + Contrasto (attacchi fisici) o Speciale + Contrasto (attacchi speciali) per deviare o bloccare il colpo.',
       },
       {
         title: 'Danno, STAB, Critico & 0 Successi',
@@ -185,7 +185,7 @@ const CHEAT_SECTIONS: CheatSectionConfig[] = [
         text: 'Pool Danno = Forza/Speciale + Potenza mossa (+1 STAB se lo stesso tipo) − Difesa/Dif. Speciale del bersaglio.',
         bullets: [
           'Critico: +2 dadi di danno (o bonus della mossa/abilità)',
-          'Superefficace: +1 dado (o +2 se doppio tipo debole)',
+          'Superefficace: +1 danno extra (o +2 se doppia debolezza) aggiunto dopo il tiro, non dadi aggiuntivi',
           'Regola 0 successi: un colpo che colpisce infligge comunque almeno 1 danno minimo (salvo immunità).',
         ],
       },
@@ -214,7 +214,7 @@ const CHEAT_SECTIONS: CheatSectionConfig[] = [
       {
         title: 'Tiro di Lancio',
         tag: 'Base',
-        text: 'Destrezza + Atletica (o Forza/Percezione a seconda della distanza). Il bersaglio deve essere indebolito e raggiunto con successo.',
+        text: 'Destrezza/Forza + Lancio (scegli il valore più alto). Il bersaglio deve essere colpito dal lancio per attivare il tiro di sigillo della Ball.',
       },
       {
         title: 'Bonus PS e Bonus Stati',
@@ -223,8 +223,7 @@ const CHEAT_SECTIONS: CheatSectionConfig[] = [
         bullets: [
           '≤ ½ PS massimi: +1 bonus cattura',
           '1 PS rimanente: +2 bonus cattura',
-          'Stato alterato lieve (Paralisi, Veleno, Scottatura): +1',
-          'Stato alterato grave (Sonno, Congelamento): +2',
+          'Problema di Stato attivo: +1 per ogni problema di stato attivo',
         ],
       },
       {
@@ -237,9 +236,9 @@ const CHEAT_SECTIONS: CheatSectionConfig[] = [
         tag: 'Riepilogo',
         text: 'Scegli la Ball in base al contesto per massimizzare il bonus:',
         bullets: [
-          'Poké Ball: standard (+0)',
-          'Mega Ball: +1 dado / affidabile',
-          'Ultra Ball: +2 dadi / alta efficacia',
+          'Poké Ball: sigillo da 4 dadi',
+          'Mega Ball: sigillo da 6 dadi',
+          'Ultra Ball: sigillo da 8 dadi',
           'Sub Ball / Rete Ball: bonus in acqua o contro Coleottero/Acqua',
           'Scuro Ball: bonus di notte o in grotta',
           'Velox Ball: forte bonus nel 1° round di incontro',
