@@ -108,7 +108,7 @@
     "accuracySkills": [
       "channel"
     ],
-    "target": "single",
+    "target": "allFoes",
     "isRanged": true,
     "chanceEffects": [
       {
@@ -373,7 +373,7 @@
     "accuracySkills": [
       "channel"
     ],
-    "target": "single",
+    "target": "allFoes",
     "highCritical": true,
     "isRanged": true,
     "isCutter": true,
@@ -797,7 +797,7 @@
     "accuracySkills": [
       "athletic"
     ],
-    "target": "self",
+    "target": "allies",
     "reaction": 3,
     "isShield": true,
     "statChanges": [
@@ -913,7 +913,7 @@
     "accuracySkills": [
       "nature"
     ],
-    "target": "self",
+    "target": "allies",
     "effectIt": "Bersaglia l'Utilizzatore e gli Alleati entro Portata. Cura i Problemi di Stato (Tutti i Gradi di Bruciatura, Congelamento, Paralisi, gli Avvelenamenti e Sonno) dei Bersagli.",
     "flavorIt": "Il Pokémon rilascia una serie di oli essenziali e aromi erbacei per rinvigorire sé stesso e i suoi compagni."
   },
@@ -1775,7 +1775,7 @@
     "accuracySkills": [
       "brawl"
     ],
-    "target": "self",
+    "target": "allies",
     "reaction": 3,
     "isShield": true,
     "statChanges": [
@@ -1842,7 +1842,7 @@
     "accuracySkills": [
       "channel"
     ],
-    "target": "single",
+    "target": "allFoes",
     "isRanged": true,
     "chanceEffects": [
       {
@@ -1938,7 +1938,7 @@
     "accuracySkills": [
       "channel"
     ],
-    "target": "battlefield",
+    "target": "allFoes",
     "lowAccuracy": 2,
     "neverMiss": true,
     "isRanged": true,
@@ -2137,7 +2137,7 @@
     "accuracySkills": [
       "channel"
     ],
-    "target": "single",
+    "target": "allFoes",
     "isRanged": true,
     "effectIt": "Bersaglio Tutti gli Avversari a Portata. Distrugge gli Strumenti Tenuti dei bersagli colpiti. Non ha effetto sugli oggetti per trasformazioni delle Lotte Avanzate (Megapietre, Teracristalli ecc.)",
     "flavorIt": "Una piccola esplosione di fuoco che consuma all'istante piccoli oggetti infiammabili."
@@ -2966,7 +2966,7 @@
     "accuracySkills": [
       "perform"
     ],
-    "target": "single",
+    "target": "allFoes",
     "isRanged": true,
     "statChanges": [
       {
@@ -3302,7 +3302,7 @@
     "accuracySkills": [
       "perform"
     ],
-    "target": "single",
+    "target": "allFoes",
     "statChanges": [
       {
         "target": "foe",
@@ -3463,7 +3463,7 @@
     "accuracySkills": [
       "channel"
     ],
-    "target": "single",
+    "target": "allFoes",
     "neverMiss": true,
     "isRanged": true,
     "effectIt": "Bersaglia Tutti gli Avversari a Portata. Inevitabile.",
@@ -3640,7 +3640,7 @@
     "accuracySkills": [
       "channel"
     ],
-    "target": "self",
+    "target": "allies",
     "effectIt": "Bersaglia l'Utilizzatore e gli Alleati a Tiro. Aumenta di 1 la Difesa e la Difesa Speciale dei Bersagli se Tipo Elettro o Tipo Acciaio.",
     "flavorIt": "Il Pokémon altera il campo magnetico attorno a sé per respingere i danni. Questo influenza anche gli altri Pokémon sensibili alle cariche magnetiche."
   },
@@ -4424,7 +4424,7 @@
     "damageAttributes": [
       "strength"
     ],
-    "target": "single",
+    "target": "allFoes",
     "isRanged": true,
     "chanceEffects": [
       {
@@ -4949,7 +4949,7 @@
     "accuracySkills": [
       "channel"
     ],
-    "target": "single",
+    "target": "allFoes",
     "isRanged": true,
     "isLethal": true,
     "effectIt": "Bersaglia Tutti gli Avversari a Portata. Danno Letale. *Rimuovi di 1 Dado dalla Riserva di Danni per ogni PS che manca all'Utilizzatore. Fino a 5 Dadi possono essere rimossi in questo modo.",
@@ -5326,7 +5326,7 @@
     "accuracySkills": [
       "channel"
     ],
-    "target": "single",
+    "target": "allFoes",
     "isRanged": true,
     "statChanges": [
       {
@@ -5435,7 +5435,7 @@
     "accuracySkills": [
       "channel"
     ],
-    "target": "single",
+    "target": "allFoes",
     "isRanged": true,
     "statChanges": [
       {
@@ -5499,7 +5499,7 @@
     "accuracySkills": [
       "channel"
     ],
-    "target": "single",
+    "target": "allFoes",
     "isRanged": true,
     "isLethal": true,
     "effectIt": "Bersaglia Tutti gli Avversari a Portata. Danno Letale. *Rimuovi 1 Dado dalla Riserva di Danni per ogni PS mancante dell'Utilizzatore. Fino a 5 possono essere rimossi in questo modo. Una violenta esplosione di lava fuoriesce dal Pokémon a piena potenza, carbonizzando qualsiasi cosa incontri. Il flusso di lava diminuisce man mano che la rabbia si placa."
@@ -5857,7 +5857,7 @@
     "accuracySkills": [
       "channel"
     ],
-    "target": "single",
+    "target": "allFoes",
     "lowAccuracy": 2,
     "isRanged": true,
     "chanceEffects": [
@@ -6084,7 +6084,7 @@
     "accuracySkills": [
       "channel"
     ],
-    "target": "single",
+    "target": "allFoes",
     "isRanged": true,
     "effectIt": "Bersaglia Tutti gli Avversari a Portata. *Infliggi Bruciatura di 1° Grado a Tutti i Bersagli con Attributi Aumentati.",
     "flavorIt": "L'Utilizzatore non sopporta l'idea che altri siano migliori di lui. La sua gelosia si manifesta sotto forma di un'aura infuocata che si attacca a coloro che disprezza di più."
@@ -6333,7 +6333,7 @@
     "damageAttributes": [
       "strength"
     ],
-    "target": "single",
+    "target": "allFoes",
     "highCritical": true,
     "isRanged": true,
     "isCutter": true,
@@ -6413,7 +6413,7 @@
     "accuracySkills": [
       "perform"
     ],
-    "target": "self",
+    "target": "allies",
     "effectIt": "Bersaglia l'Utilizzatore e gli Alleati a Tiro. Mossa Esclusiva. Il Bersaglio può Ritirare un insuccesso da uno dei suoi tiri. I Brutti Colpi non danno Dadi Bonus contro il Bersaglio. Per l'Intera Durata della Scena. Fuori dalla Lotta, belle cose accadono a Discrezione del Narratore. L'antico incantesimo di una sacerdotessa, eseguito tra danza e canto, porta buona fortuna e protezione divina. La Mossa allontana anche spiriti maligni e maledizioni."
   },
   {
@@ -6543,7 +6543,7 @@
     "damageAttributes": [
       "strength"
     ],
-    "target": "single",
+    "target": "allFoes",
     "isRanged": true,
     "isLethal": true,
     "effectIt": "Bersaglia Tutti gli Avversari a Portata. A Distanza. Danno Letale. Mossa Esclusiva.",
@@ -6703,7 +6703,7 @@
     "damageAttributes": [
       "strength"
     ],
-    "target": "single",
+    "target": "allFoes",
     "lowAccuracy": 1,
     "isRanged": true,
     "chanceEffects": [
@@ -6934,7 +6934,7 @@
     "accuracySkills": [
       "intimidate"
     ],
-    "target": "single",
+    "target": "allFoes",
     "statChanges": [
       {
         "target": "foe",
@@ -7131,7 +7131,7 @@
     "accuracySkills": [
       "channel"
     ],
-    "target": "single",
+    "target": "allFoes",
     "isRanged": true,
     "chanceEffects": [
       {
@@ -7252,7 +7252,7 @@
     "accuracySkills": [
       "channel"
     ],
-    "target": "single",
+    "target": "allFoes",
     "isRanged": true,
     "isLethal": true,
     "chanceEffects": [
@@ -7774,7 +7774,7 @@
     "accuracySkills": [
       "nature"
     ],
-    "target": "self",
+    "target": "allies",
     "costsWillPoint": true,
     "effectIt": "Bersaglia l'Utilizzatore e gli Alleati a Tiro. Cura i Problemi di Stato (Bruciatura, Congelamento, Paralisi, Avvelenamento e Sonno) dei Bersagli. I Bersagli recuperano 1 PS. Se ha successo, spendi 1 Punto Volontà per attivare l'effetto. L'energia vitale della vegetazione circostante confluisce nell'Utilizzatore e nei suoi alleati."
   },
@@ -7794,7 +7794,7 @@
     "damageAttributes": [
       "strength"
     ],
-    "target": "single",
+    "target": "allFoes",
     "guaranteedStatus": "poison",
     "effectIt": "Bersaglia Tutti gli Avversari a Portata. Avvelena i bersagli colpiti. Rimuove le Trappole all'Entrata in Campo, Campi (es. Campo Erboso, Campo Nebbioso), Danno Continuo e Parassiseme dall'Utilizzatore o dal suo lato di Campo.",
     "flavorIt": "Il Pokémon ruota vorticosamente, falciando via gli ostacoli e lanciando minuscoli dardi carichi di tossine. Il suolo, ormai contaminato, diventa sterile."
@@ -7812,7 +7812,7 @@
     "accuracySkills": [
       "nature"
     ],
-    "target": "self",
+    "target": "allies",
     "costsWillPoint": true,
     "effectIt": "Bersaglia l'Utilizzatore e gli Alleati a Tiro. Se ha successo, spendi 1 Punto Volontà per attivalo. l'Utilizzatore e Alleati a Portata si Curano 1 PS alla fine di ogni Round. Durata 4 Round.",
     "flavorIt": "L'Utilizzatore crea una rugiada d'acqua fresca che ripristina le energie e cura le ferite."
@@ -7904,7 +7904,7 @@
       "channel",
       "perform"
     ],
-    "target": "single",
+    "target": "allFoes",
     "isRanged": true,
     "effectIt": "Bersaglia tutti gli Avversari a Portata. Tipo Suono.",
     "flavorIt": "L'Utilizzatore emette un urlo acuto a frequenze talmente elevate da frantumare il vetro. Le orecchie di chi si trova nel raggio d'azione subiscono lo stesso devastante impatto.",
@@ -7942,7 +7942,7 @@
     "accuracySkills": [
       "charm"
     ],
-    "target": "ally",
+    "target": "allies",
     "highCritical": true,
     "effectIt": "Bersaglia gli Alleati a Portata. Tutte le Mosse Fisiche * Forza e Speciali degli Alleati ora possiedono 1 l'Effetto Aggiuntivo “Critico Elevato”. *Se un Alleato è di Tipo Drago, Aumenta di 1 i suoi Forza e Speciale.",
     "flavorIt": "Con un possente ruggito, il Pokémon infiamma lo spirito combattivo dei suoi compagni guidandoli verso la vittoria."
@@ -7960,7 +7960,7 @@
     "accuracySkills": [
       "intimidate"
     ],
-    "target": "self",
+    "target": "allies",
     "statChanges": [
       {
         "target": "foe",
@@ -8297,7 +8297,7 @@
       "charm",
       "perform"
     ],
-    "target": "single",
+    "target": "allFoes",
     "neverMiss": true,
     "isRanged": true,
     "effectIt": "Bersaglia Tutti gli Avversari a Portata. Tipo Suono. Inevitabile.",
@@ -8317,7 +8317,7 @@
     "accuracySkills": [
       "charm"
     ],
-    "target": "single",
+    "target": "allFoes",
     "statChanges": [
       {
         "target": "foe",
@@ -9074,7 +9074,7 @@
     "damageAttributes": [
       "strength"
     ],
-    "target": "single",
+    "target": "allFoes",
     "isLethal": true,
     "effectIt": "Bersaglia Tutti gli Avversari a Portata. Danno Letale. Mossa Esclusiva.",
     "flavorIt": "Sembra una comune Bora finché delle lance di ghiaccio non iniziano a pioverti addosso."
@@ -9500,7 +9500,7 @@
     "accuracySkills": [
       "perform"
     ],
-    "target": "single",
+    "target": "allFoes",
     "isRanged": true,
     "effectIt": "Bersaglia Tutti gli Avversari a Portata.",
     "flavorIt": "Il Pokémon brilla come un diamante. Il potente bagliore ferisce gli occhi di chiunque lo osservi."
@@ -10334,7 +10334,7 @@
     "damageAttributes": [
       "strength"
     ],
-    "target": "single",
+    "target": "allFoes",
     "isRanged": true,
     "isLethal": true,
     "effectIt": "Bersaglia Tutti gli Avversari a Portata. A Distanza. Danno Letale. Mossa Esclusiva. Ignora l'immunità dei Bersagli al Tipo Terra. Rimuove l'immunità dei Bersagli al Tipo Terra. Per l'Intera Durata della Scena.",
@@ -10357,7 +10357,7 @@
     "damageAttributes": [
       "strength"
     ],
-    "target": "single",
+    "target": "allFoes",
     "isRanged": true,
     "effectIt": "Bersaglia Tutti gli Avversari a Portata. A Distanza. Mossa Esclusiva. Blocca. Per l'Intera Durata della Scena.",
     "flavorIt": "Il suolo si trasforma in sabbie mobili, le crepe nella terra si richiudono per intrappolarti i piedi. È come se la terra stessa volesse trattenerti. Non ci sono aggressori né vie di fuga in vista."
@@ -10375,7 +10375,7 @@
     "accuracySkills": [
       "channel"
     ],
-    "target": "single",
+    "target": "allFoes",
     "statChanges": [
       {
         "target": "foe",
@@ -10682,7 +10682,7 @@
       "nature",
       "stealth"
     ],
-    "target": "self",
+    "target": "allies",
     "effectIt": "Bersaglia l'Utilizzatore e gli Alleati a Tiro. Gli Attributi e i Tratti dei Bersagli non possono essere Ridotti. Gli Attributi e i Tratti precedentemente Ridotti restano. Durata 4 Round.",
     "flavorIt": "Una coltre fittissima di nebbia avvolge il gruppo di Pokémon. Chiunque voglia tendergli una trappola o indebolirli dovrà prima scovarli."
   },
@@ -11075,7 +11075,7 @@
     "accuracySkills": [
       "channel"
     ],
-    "target": "single",
+    "target": "allFoes",
     "lowAccuracy": 1,
     "isRanged": true,
     "isWind": true,
@@ -11301,7 +11301,7 @@
     "accuracySkills": [
       "perform"
     ],
-    "target": "single",
+    "target": "allFoes",
     "isRanged": true,
     "effectIt": "Bersaglia Tutti gli Avversari a Portata. Tipo Suono.",
     "flavorIt": "Il Pokémon usa il proprio corpo come amplificatore per i suoni galvanizzanti che produce.",
@@ -11877,7 +11877,7 @@
     "accuracySkills": [
       "channel"
     ],
-    "target": "single",
+    "target": "allFoes",
     "isRanged": true,
     "chanceEffects": [
       {
@@ -12054,7 +12054,7 @@
     "accuracySkills": [
       "channel"
     ],
-    "target": "single",
+    "target": "allFoes",
     "lowAccuracy": 2,
     "isRanged": true,
     "isLethal": true,
@@ -12112,7 +12112,7 @@
     "accuracySkills": [
       "nature"
     ],
-    "target": "single",
+    "target": "allFoes",
     "effectIt": "Bersaglia Tutti gli Avversari a Portata. I bersagli colpiti non possono Schivare le Mosse. Fuori dalla Lotta, attrae i Pokémon selvatici.",
     "flavorIt": "Il Pokémon diffonde un dolce aroma che culla gli avversari in un falso senso di sicurezza."
   },
@@ -13195,7 +13195,7 @@
     "accuracySkills": [
       "athletic"
     ],
-    "target": "self",
+    "target": "allies",
     "reaction": 1,
     "isShield": true,
     "statChanges": [
@@ -13477,7 +13477,7 @@
     "accuracySkills": [
       "perform"
     ],
-    "target": "self",
+    "target": "allies",
     "effectIt": "Bersaglia l'Utilizzatore e gli Alleati a Tiro. Tipo Suono. Cura ogni Problema di Stato presente sui Bersagli.",
     "flavorIt": "Il dolce rintocco di una campana magica rimuove ogni impurità.",
     "isSound": true
@@ -13765,7 +13765,7 @@
     "accuracySkills": [
       "perform"
     ],
-    "target": "single",
+    "target": "allFoes",
     "isRanged": true,
     "chanceEffects": [
       {
@@ -13813,7 +13813,7 @@
     "accuracySkills": [
       "intimidate"
     ],
-    "target": "single",
+    "target": "allFoes",
     "statChanges": [
       {
         "target": "foe",
@@ -14397,7 +14397,7 @@
     "accuracySkills": [
       "channel"
     ],
-    "target": "single",
+    "target": "allFoes",
     "isRanged": true,
     "isLethal": true,
     "effectIt": "Bersaglia Tutti gli Avversari a Portata. Danno Letale. Mossa Esclusiva.",
@@ -15595,7 +15595,7 @@
     "damageAttributes": [
       "strength"
     ],
-    "target": "single",
+    "target": "allFoes",
     "lowAccuracy": 2,
     "isRanged": true,
     "isLethal": true,
@@ -15679,7 +15679,7 @@
     "accuracySkills": [
       "channel"
     ],
-    "target": "single",
+    "target": "allFoes",
     "isRanged": true,
     "isLethal": true,
     "chanceEffects": [
@@ -15937,7 +15937,7 @@
     "accuracySkills": [
       "etiquette"
     ],
-    "target": "single",
+    "target": "allFoes",
     "lowAccuracy": 1,
     "isRanged": true,
     "chanceEffects": [
@@ -16303,7 +16303,7 @@
     "accuracySkills": [
       "athletic"
     ],
-    "target": "single",
+    "target": "allFoes",
     "isRanged": true,
     "chanceEffects": [
       {
@@ -16780,7 +16780,7 @@
       "strength",
       "special"
     ],
-    "target": "battlefield",
+    "target": "allFoes",
     "effectIt": "Bersaglia Tutti gli Avversari a Portata. Mossa Esclusiva. Se l'Utilizzatore è attivamente Teracristal, il Tipo di questa Mossa cambia in base al Tipo Teracristal. Questo effetto influisce su Debolezze, Resistenze e S.T.A.B. Cambia il Tipo dei bersagli colpiti in modo casuale. Cristalli di energia Teracristal precipitano dal cielo come meteoriti. Tutti i Pokémon ne assorbono l'Energia Tera senza controllo, una scena splendida ma estremamente caotica."
   },
   {
@@ -16902,7 +16902,7 @@
     "accuracySkills": [
       "channel"
     ],
-    "target": "single",
+    "target": "allFoes",
     "isRanged": true,
     "isWind": true,
     "chanceEffects": [
@@ -17215,7 +17215,7 @@
     "accuracySkills": [
       "nature"
     ],
-    "target": "self",
+    "target": "allies",
     "reaction": 3,
     "isShield": true,
     "effectIt": "Bersaglia l'Utilizzatore e gli Alleati a Tiro. Reazione 3. Tipo Scudo. Nega gli Effetti Aggiuntivi delle Mosse contro i Bersagli.",
@@ -17697,7 +17697,7 @@
     "accuracySkills": [
       "intimidate"
     ],
-    "target": "single",
+    "target": "allFoes",
     "isRanged": true,
     "statChanges": [
       {
@@ -17905,7 +17905,7 @@
     "damageAttributes": [
       "strength"
     ],
-    "target": "single",
+    "target": "allFoes",
     "statChanges": [
       {
         "target": "foe",
@@ -18049,7 +18049,7 @@
     "accuracySkills": [
       "channel"
     ],
-    "target": "single",
+    "target": "allFoes",
     "lowAccuracy": 1,
     "guaranteedStatus": "poison",
     "effectIt": "Bersaglia Tutti gli Avversari a Portata. Bassa Precisione 1. Avvelena i bersagli colpiti.",
@@ -18139,7 +18139,7 @@
     "accuracySkills": [
       "channel"
     ],
-    "target": "single",
+    "target": "allFoes",
     "effectIt": "Bersaglia Tutti gli Avversari a Portata. *Se i bersagli colpiti erano già Avvelenati o sono diventati Avvelenati nello stesso Round in cui questa Mossa viene utilizzata, Riduci di 1 la Forza, lo Speciale e la Destrezza.",
     "flavorIt": "L'Utilizzatore indebolisce il sistema immunitario già compromesso dell'avversario."
   },
@@ -18241,7 +18241,7 @@
     "accuracySkills": [
       "channel"
     ],
-    "target": "single",
+    "target": "allFoes",
     "highCritical": true,
     "isRanged": true,
     "isCutter": true,
@@ -18305,7 +18305,7 @@
     "accuracySkills": [
       "nature"
     ],
-    "target": "single",
+    "target": "allFoes",
     "isRanged": true,
     "isWind": true,
     "statChanges": [
@@ -18572,7 +18572,7 @@
     "damageAttributes": [
       "strength"
     ],
-    "target": "single",
+    "target": "allFoes",
     "isLethal": true,
     "effectIt": "Bersaglia Tutti gli Avversari a Portata. Danno Letale.",
     "flavorIt": "Il Pokémon inizia ad attaccare a piena forza con i propri artigli, chiunque sia così sfortunato da trovarsi sul suo cammino sarà ferito gravemente."
@@ -18630,7 +18630,7 @@
     "accuracySkills": [
       "channel"
     ],
-    "target": "single",
+    "target": "allFoes",
     "lowAccuracy": 3,
     "effectIt": "Bersaglia Tutti gli Avversari a Portata. Mossa Esclusiva. Bassa Precisione 3. Infliggi la condizione Sonno a tutti i bersagli colpiti.",
     "flavorIt": "Si apre un portale che trasporta tutti gli avversari in un mondo di oscurità. Al suo interno non si vede né percepisce nulla: come essere intrappolati in un sonno eterno."
@@ -18648,7 +18648,7 @@
     "accuracySkills": [
       "channel"
     ],
-    "target": "single",
+    "target": "allFoes",
     "isRanged": true,
     "isLethal": true,
     "effectIt": "Bersaglia Tutti gli Avversari a Portata. Danno Letale. *Riduce di 1 Dado la Riserva di Danni per ogni PS mancante dell'Utilizzatore. Fino a 5 Dadi possono essere rimossi in questo modo.",
