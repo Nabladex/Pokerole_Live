@@ -1,4 +1,5 @@
 import {
+  memo,
   useEffect,
   useId,
   useMemo,
@@ -32,7 +33,6 @@ import {
   ARENA_DEPLOYED_GUARD_ERROR,
   DEFAULT_ROOM_PLAYER_MONEY,
   MAX_ROOM_PLAYER_MONEY,
-  isPokemonDeployedInArena,
   type MasterPlayerPokemonLocation,
   type MasterPlayerPokemonPatch,
   type MasterPlayerTrainerPatch,
@@ -122,7 +122,8 @@ function clampItemQuantity(raw: number): number {
   return Math.min(99, Math.max(1, Math.trunc(raw)));
 }
 
-export function MasterPlayerInspectorDialog({
+export const MasterPlayerInspectorDialog = memo(
+  function MasterPlayerInspectorDialog({
   open,
   onClose,
   player,
@@ -142,7 +143,43 @@ export function MasterPlayerInspectorDialog({
   const roomCode = useRoomStore((s) => s.roomCode);
   const roomStatus = useRoomStore((s) => s.status);
   const hasRoomDoc = useRoomStore((s) => Boolean(s.roomDoc));
-  const roomArena = useRoomStore((s) => s.roomDoc?.arena);
+  const playerIdForArena = player?.playerId ?? null;
+  const deployedArenaInstanceIdsKey = useRoomStore((s) => {
+    const a = s.roomDoc?.arena;
+    if (!a || !playerIdForArena) return '';
+    const ids = new Set<string>();
+    const prefix = `${playerIdForArena}:`;
+    const addRef = (ref: string | null | undefined) => {
+      if (!ref) return;
+      if (ref.startsWith(prefix)) {
+        const inst = ref.slice(prefix.length);
+        if (inst) ids.add(inst);
+      } else if (!ref.includes(':')) {
+        ids.add(ref);
+      }
+    };
+    addRef(a.attackerId);
+    addRef(a.defenderId);
+    const bf = a.battlefield;
+    if (bf) {
+      for (const ref of bf.allySideIds ?? []) addRef(ref);
+      for (const ref of bf.foeSideIds ?? []) addRef(ref);
+      for (const ref of bf.extraAttackerIds ?? []) addRef(ref);
+      for (const ref of bf.extraDefenderIds ?? []) addRef(ref);
+    }
+    for (const entry of a.turnTracker?.entries ?? []) addRef(entry.refId);
+    if (ids.size === 0) return '';
+    return Array.from(ids).sort().join('\u0000');
+  });
+  const deployedArenaInstanceIds = useMemo(() => {
+    const set = new Set<string>();
+    if (deployedArenaInstanceIdsKey) {
+      for (const id of deployedArenaInstanceIdsKey.split('\u0000')) {
+        if (id) set.add(id);
+      }
+    }
+    return set;
+  }, [deployedArenaInstanceIdsKey]);
   const isRoomLive = Boolean(
     roomCode &&
       hasRoomDoc &&
@@ -480,8 +517,7 @@ export function MasterPlayerInspectorDialog({
       noteDrafts[key] !== undefined ? noteDrafts[key] : (pkmn.notes ?? '');
 
     const deployedInArena =
-      location === 'team' &&
-      isPokemonDeployedInArena(roomArena, player.playerId, pkmn.instanceId);
+      location === 'team' && deployedArenaInstanceIds.has(pkmn.instanceId);
     const canMoveToPc =
       location === 'team' && team.length > 1 && !deployedInArena;
     const moveToPcTitle = deployedInArena
@@ -2037,4 +2073,4 @@ export function MasterPlayerInspectorDialog({
       </div>
     </dialog>
   );
-}
+});

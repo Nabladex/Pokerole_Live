@@ -1,4 +1,7 @@
-import { SOFT_MAX_ACTIONS_PER_ROUND, STATUS_LABELS_IT, calculateDerivedStats } from '../../engine';
+import { memo, useMemo } from 'react';
+import { SOFT_MAX_ACTIONS_PER_ROUND, STATUS_LABELS_IT, calculateDerivedStats, createDefaultTurnTracker, sortTurnEntries } from '../../engine';
+import { useGameStore } from '../../store/useGameStore';
+import { useRoomStore } from '../../store/useRoomStore';
 import { PokemonSprite } from '../PokemonSprite';
 import { RankBadge } from '../RankBadge';
 import { TypeBadge } from '../TypeBadge';
@@ -9,9 +12,7 @@ import type { MasterTabCtx } from './useMasterTabController';
 
 export type WildSavedPanelProps = Pick<
   MasterTabCtx,
-  | 'activeArena'
   | 'activeDefenseMode'
-  | 'activeTurnTracker'
   | 'activeWildRoster'
   | 'data'
   | 'deployMultiFormationToArena'
@@ -24,13 +25,10 @@ export type WildSavedPanelProps = Pick<
   | 'livingWildRoster'
   | 'runBusyAction'
   | 'setActiveTab'
-  | 'sortedTurnEntries'
 >;
 
-export function WildSavedPanel({
-  activeArena,
+export const WildSavedPanel = memo(function WildSavedPanel({
   activeDefenseMode,
-  activeTurnTracker,
   activeWildRoster,
   data,
   deployMultiFormationToArena,
@@ -43,8 +41,22 @@ export function WildSavedPanel({
   livingWildRoster,
   runBusyAction,
   setActiveTab,
-  sortedTurnEntries,
 }: WildSavedPanelProps) {
+  const localArenaTurnTracker = useGameStore((s) => s.arena.turnTracker);
+  const localArenaRound = useGameStore((s) => s.arena.round);
+  const roomTurnTracker = useRoomStore((s) => s.roomDoc?.arena?.turnTracker);
+  const roomArenaRound = useRoomStore((s) => s.roomDoc?.arena?.round);
+  const activeArenaRound = isLive ? (roomArenaRound ?? 1) : localArenaRound;
+  const activeTurnTracker = useMemo(
+    () =>
+      (isLive ? roomTurnTracker : localArenaTurnTracker) ??
+      createDefaultTurnTracker(activeArenaRound),
+    [isLive, roomTurnTracker, localArenaTurnTracker, activeArenaRound],
+  );
+  const sortedTurnEntries = useMemo(
+    () => sortTurnEntries(activeTurnTracker.entries),
+    [activeTurnTracker.entries],
+  );
   return (
     <>
       {/* Saved Wild Encounters */}
@@ -251,7 +263,7 @@ export function WildSavedPanel({
               <Dices className="h-4 w-4 text-[var(--pr-accent-gold)]" aria-hidden="true" />
               <span>Tracker Iniziativa &amp; Ordine Turni</span>
               <span className="font-mono-num rounded-md border border-[var(--pr-border-strong)] bg-[var(--pr-surface-inset)] px-2 py-0.5 text-[11px] font-bold text-[var(--pr-accent-gold)]">
-                Round {activeTurnTracker.active ? activeTurnTracker.round : activeArena.round}
+                Round {activeTurnTracker.active ? activeTurnTracker.round : activeArenaRound}
               </span>
               {activeTurnTracker.freeplayPaused && (
                 <span className="rounded-md border border-amber-400/50 bg-amber-500/20 px-2 py-0.5 text-[10px] font-bold text-[var(--pr-accent-gold)]">
@@ -344,4 +356,4 @@ export function WildSavedPanel({
       </section>
     </>
   );
-}
+});

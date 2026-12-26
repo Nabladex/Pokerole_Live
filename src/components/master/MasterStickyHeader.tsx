@@ -1,3 +1,4 @@
+import { memo } from 'react';
 import { RankIcon } from '../icons';
 import { AlertCircle, BookOpen, CheckCircle2, Compass, Eye, EyeOff, Radio, Users, X } from 'lucide-react';
 import type { MasterTabCtx } from './useMasterTabController';
@@ -13,15 +14,17 @@ export type MasterStickyHeaderProps = Pick<
   | 'openHelpDialog'
   | 'roomCode'
   | 'roomHideEnemyDetails'
-  | 'roomParticipants'
   | 'runBusyAction'
   | 'setMasterToast'
   | 'setRoomDialogOpen'
   | 'setRoomHideEnemyDetails'
   | 'showMasterToast'
->;
+> & {
+  roomParticipantsCount?: number;
+  roomParticipants?: MasterTabCtx['roomParticipants'];
+};
 
-export function MasterStickyHeader({
+export const MasterStickyHeader = memo(function MasterStickyHeader({
   collapseAllAccordions,
   expandAllAccordions,
   getLiveError,
@@ -32,12 +35,14 @@ export function MasterStickyHeader({
   roomCode,
   roomHideEnemyDetails,
   roomParticipants,
+  roomParticipantsCount,
   runBusyAction,
   setMasterToast,
   setRoomDialogOpen,
   setRoomHideEnemyDetails,
   showMasterToast,
 }: MasterStickyHeaderProps) {
+  const participantCount = roomParticipantsCount ?? roomParticipants?.length ?? 0;
   return (
     <>
       {/* A. Barra in Cima al Pannello Master (Stitch REGIA NARRATORE) */}
@@ -118,7 +123,7 @@ export function MasterStickyHeader({
                     aria-hidden="true"
                   />
                   <span className="font-mono-num font-bold text-[var(--pr-text)]">
-                    {roomParticipants.length}
+                    {participantCount}
                   </span>
                 </span>
               ) : (
@@ -236,4 +241,4 @@ export function MasterStickyHeader({
       )}
     </>
   );
-}
+});

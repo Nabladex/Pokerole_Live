@@ -36,7 +36,7 @@ export function TeamTab({ data }: TeamTabProps) {
     injuredPokemonCount,
     isLive,
     isPokedexAddLocked,
-    otherParticipants,
+    otherParticipantsCount,
     pcBoxNotice,
     readyEggsCount,
     setActiveSubTab,
@@ -370,7 +370,7 @@ export function TeamTab({ data }: TeamTabProps) {
                   : 'bg-[var(--pr-surface-inset)] text-[var(--pr-text-muted)]'
               }`}
             >
-              {otherParticipants.length}
+              {otherParticipantsCount}
             </span>
           </button>
         )}
@@ -419,7 +419,9 @@ export function TeamTab({ data }: TeamTabProps) {
       <PcBoxSubTab ctx={ctx} data={data} />
       <EggsDaycareSubTab ctx={ctx} data={data} />
       <PokemonEditorPanel ctx={ctx} data={data} />
-      <LiveCompanionsSubTab ctx={ctx} data={data} />
+      {effectiveSubTab === 'compagni' && isLive && (
+        <LiveCompanionsSubTab ctx={ctx} data={data} />
+      )}
       </div>
       {visibleSubTabs
         .filter((tabId) => tabId !== effectiveSubTab)

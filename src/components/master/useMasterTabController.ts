@@ -1,5 +1,5 @@
-import { type GroupRewardPayload, type HabitatId, type MultiEntryCombatantInput, type NarrativeAbilityReminder, type QuickLootResult, type QuickNpcCategory, type QuickNpcProfile, RANK_CONFIGS, SCENE_ENVIRONMENT_LABELS_IT, type SecretRollEntry, TIME_OF_DAY_LABELS_IT, type TravelComplication, type TurnTrackerCombatantInput, advanceSceneClock, calculateDerivedStats, createDefaultTurnTracker, createPokemonFromSpecies, detectMultiEntryAbilities, evaluateTrainerRankPromotion, findNpcTrainerForPokemon, generateWildPokemon, getNarrativeAbilityReminders, normalizeSceneClock, normalizeTrainer, resolveBattleSides, rollTurnTrackerInitiatives, sortTurnEntries, syncBattlefieldSides, upsertCombatantInTracker } from '../../engine';
-import { type BattleFormationPayload, type LiveRoomCampaignSnapshot, makeCombatantRef, normalizeCampaignJournalState, normalizeMasterBattleOptions, parseLiveRoomSnapshotJson } from '../../services/roomHelpers';
+import { type GroupRewardPayload, type HabitatId, type MultiEntryCombatantInput, type NarrativeAbilityReminder, type QuickLootResult, type QuickNpcCategory, type QuickNpcProfile, RANK_CONFIGS, SCENE_ENVIRONMENT_LABELS_IT, type SecretRollEntry, TIME_OF_DAY_LABELS_IT, type TravelComplication, type TurnTrackerCombatantInput, advanceSceneClock, calculateDerivedStats, createDefaultTurnTracker, createPokemonFromSpecies, detectMultiEntryAbilities, evaluateTrainerRankPromotion, findNpcTrainerForPokemon, generateWildPokemon, getNarrativeAbilityReminders, normalizeSceneClock, normalizeTrainer, resolveBattleSides, rollTurnTrackerInitiatives, syncBattlefieldSides, upsertCombatantInTracker } from '../../engine';
+import { type BattleFormationPayload, type LiveRoomCampaignSnapshot, type RoomPlayerEntry, makeCombatantRef, normalizeCampaignJournalState, normalizeMasterBattleOptions, parseLiveRoomSnapshotJson } from '../../services/roomHelpers';
 import {
   deployNpcReplacement,
   setArenaBattleFormation,
@@ -17,7 +17,7 @@ import {
 } from '../../store/actions/progressionActions';
 import { useGameStore } from '../../store/useGameStore';
 import { useRoomStore } from '../../store/useRoomStore';
-import { type AttributeOrTraitKey, type BattleFormat, type BattlefieldState, type CampaignJournalEntry, type CampaignJournalState, type CampaignObjective, DEFAULT_MANUAL_NEW_DAY_OPTIONS, type ExtendedCheckState, type GroupRestMode, type ManualNewDayOptions, type ManualNewDayReport, type MasterActionRequest, type MasterActionRequestInput, type MasterRequestSubject, type MasterRequestTargets, type NpcTrainer, type PokemonInstance, type RankId, type SceneClock, type SceneEnvironmentId, type SkillKey, type TurnTrackerState, type WildArchetype } from '../../types';
+import { type ArenaState, type AttributeOrTraitKey, type BattleFormat, type BattlefieldState, type CampaignJournalEntry, type CampaignJournalState, type CampaignObjective, DEFAULT_MANUAL_NEW_DAY_OPTIONS, type ExtendedCheckState, type GroupRestMode, type ManualNewDayOptions, type ManualNewDayReport, type MasterActionRequest, type MasterActionRequestInput, type MasterRequestSubject, type MasterRequestTargets, type NpcTrainer, type PokemonInstance, type RankId, type SceneClock, type SceneEnvironmentId, type SkillKey, type TurnTrackerState, type WildArchetype } from '../../types';
 import { HELP_OPEN_EVENT, type HelpOpenEventDetail, MASTER_SECTION_EVENT, type MasterSectionEventDetail } from '../helpEvents';
 import type { MasterInspectorTab } from '../MasterPlayerInspectorDialog';
 import type { MasterAccordionId, NpcSubTab, PlayersSubTab, SceneSubTab, ToolkitSubTab, WildSubTab } from './types';
@@ -47,6 +47,113 @@ export function getPendingInspectorPokemonKey(playerId: string): string | null {
   return pendingInspectorPokemonTarget?.playerId === playerId
     ? pendingInspectorPokemonTarget.key
     : null;
+}
+
+export function sortRoomParticipants(
+  roomPlayers: Record<string, RoomPlayerEntry> | undefined,
+): RoomPlayerEntry[] {
+  if (!roomPlayers) return [];
+  return Object.values(roomPlayers).sort((a, b) => {
+    if (a.role === 'master' && b.role !== 'master') return -1;
+    if (b.role === 'master' && a.role !== 'master') return 1;
+    return a.trainerName.localeCompare(b.trainerName, 'it');
+  });
+}
+
+export function useMasterParticipantDerivations(params: {
+  roomPlayers: Record<string, RoomPlayerEntry> | undefined;
+  isLive: boolean;
+  team: PokemonInstance[];
+  selectedRewardPlayerIds: string[] | null;
+  tickSelectedPlayerIds: string[] | null;
+  reqTargetIds: string[];
+  awardTargetId: string;
+}) {
+  const {
+    roomPlayers,
+    isLive,
+    team,
+    selectedRewardPlayerIds,
+    tickSelectedPlayerIds,
+    reqTargetIds,
+    awardTargetId,
+  } = params;
+
+  const roomParticipants = useMemo(
+    () => sortRoomParticipants(roomPlayers),
+    [roomPlayers],
+  );
+
+  const livingParticipantPokemonCount = useMemo(
+    () =>
+      isLive
+        ? roomParticipants.reduce(
+            (sum, p) =>
+              sum + (p.team ?? []).filter((pkmn) => pkmn.currentHp > 0).length,
+            0,
+          )
+        : team.filter((pkmn) => pkmn.currentHp > 0).length,
+    [isLive, roomParticipants, team],
+  );
+
+  const defaultRewardTargets = useMemo(
+    () =>
+      roomParticipants.some((p) => p.role === 'player')
+        ? roomParticipants
+            .filter((p) => p.role === 'player')
+            .map((p) => p.playerId)
+        : roomParticipants.map((p) => p.playerId),
+    [roomParticipants],
+  );
+
+  const effectiveRewardTargetIds = useMemo(
+    () =>
+      (selectedRewardPlayerIds ?? defaultRewardTargets).filter((id) =>
+        roomParticipants.some((p) => p.playerId === id),
+      ),
+    [selectedRewardPlayerIds, defaultRewardTargets, roomParticipants],
+  );
+
+  const validReqTargetIds = useMemo(
+    () =>
+      reqTargetIds.filter((id) =>
+        roomParticipants.some((p) => p.playerId === id),
+      ),
+    [reqTargetIds, roomParticipants],
+  );
+
+  const allRoomPlayerIds = useMemo(
+    () => roomParticipants.map((p) => p.playerId),
+    [roomParticipants],
+  );
+
+  const effectiveTickTargetIds = useMemo(
+    () =>
+      (tickSelectedPlayerIds ?? defaultRewardTargets).filter((id) =>
+        roomParticipants.some((p) => p.playerId === id),
+      ),
+    [tickSelectedPlayerIds, defaultRewardTargets, roomParticipants],
+  );
+
+  const effectiveAwardTargetId = useMemo(
+    () =>
+      awardTargetId === 'all' ||
+      roomParticipants.some((p) => p.playerId === awardTargetId)
+        ? awardTargetId
+        : 'all',
+    [awardTargetId, roomParticipants],
+  );
+
+  return {
+    roomParticipants,
+    livingParticipantPokemonCount,
+    defaultRewardTargets,
+    effectiveRewardTargetIds,
+    validReqTargetIds,
+    allRoomPlayerIds,
+    effectiveTickTargetIds,
+    effectiveAwardTargetId,
+  };
 }
 
 export function useMasterTabController(data: GameData) {
@@ -95,14 +202,19 @@ export function useMasterTabController(data: GameData) {
   const roomDefenseMode = useRoomStore((s) => s.roomDoc?.defenseMode);
   const roomWeather = useRoomStore((s) => s.roomDoc?.weather);
   const roomSceneClock = useRoomStore((s) => s.roomDoc?.sceneClock);
-  const roomArena = useRoomStore((s) => s.roomDoc?.arena);
+  const roomLockManualPokedexAdd = useRoomStore(
+    (s) => s.roomDoc?.arena?.lockManualPokedexAdd,
+  );
+  const roomBattleStatus = useRoomStore((s) => s.roomDoc?.arena?.battleStatus);
   const roomWildRoster = useRoomStore((s) => s.roomDoc?.wildRoster);
   const roomNpcRoster = useRoomStore((s) => s.roomDoc?.npcRoster);
   const roomMasterRequest = useRoomStore((s) => s.roomDoc?.masterRequest);
   const roomExtendedCheck = useRoomStore((s) => s.roomDoc?.extendedCheck);
   const roomCampaignJournal = useRoomStore((s) => s.roomDoc?.campaignJournal);
   const roomLastNewDayReport = useRoomStore((s) => s.roomDoc?.lastNewDayReport);
-  const roomPlayers = useRoomStore((s) => s.roomDoc?.players);
+  const roomParticipantsCount = useRoomStore((s) =>
+    s.roomDoc?.players ? Object.keys(s.roomDoc.players).length : 0,
+  );
   const roomHideEnemyDetails = useRoomStore((s) => s.roomDoc?.hideEnemyDetails);
   const addRoomWild = useRoomStore((s) => s.addRoomWild);
   const saveRoomWildBatch = useRoomStore((s) => s.saveRoomWildBatch);
@@ -176,20 +288,18 @@ export function useMasterTabController(data: GameData) {
         : normalizeSceneClock(localSceneClock),
     [isLive, roomSceneClock, localSceneClock],
   );
-  const activeArena = isLive && roomArena ? roomArena : localArena;
-  const lockManualPokedexAdd = useMemo(
-    () => normalizeMasterBattleOptions(activeArena).lockManualPokedexAdd,
-    [activeArena],
-  );
-  const activeTurnTracker = useMemo(
-    () =>
-      activeArena.turnTracker ?? createDefaultTurnTracker(activeArena.round),
-    [activeArena.turnTracker, activeArena.round],
-  );
-  const sortedTurnEntries = useMemo(
-    () => sortTurnEntries(activeTurnTracker.entries),
-    [activeTurnTracker.entries],
-  );
+  const lockManualPokedexAdd = isLive
+    ? Boolean(roomLockManualPokedexAdd)
+    : normalizeMasterBattleOptions(localArena).lockManualPokedexAdd;
+  const activeBattleStatus: ArenaState['battleStatus'] = isLive
+    ? (roomBattleStatus ?? 'idle')
+    : (localArena.battleStatus ?? 'idle');
+  const getCurrentArena = (): ArenaState =>
+    isLive ? (useRoomStore.getState().roomDoc?.arena ?? localArena) : localArena;
+  const getLiveRoomPlayers = (): Record<string, RoomPlayerEntry> | undefined =>
+    isLive ? useRoomStore.getState().roomDoc?.players : undefined;
+  const getLiveParticipants = (): RoomPlayerEntry[] =>
+    sortRoomParticipants(getLiveRoomPlayers());
   const activeWildRoster = isLive ? (roomWildRoster ?? []) : wildRoster;
   const activeNpcRoster = isLive ? (roomNpcRoster ?? []) : npcRoster;
   const activeMasterRequest: MasterActionRequest | null = isLive
@@ -491,11 +601,17 @@ export function useMasterTabController(data: GameData) {
       initialPokemonKey?: string | null;
     } | null;
   }>({ scopeKey: null, target: null });
+  const inspectorTargetPlayerId =
+    liveScopeKey !== null && inspectorTargetState.scopeKey === liveScopeKey
+      ? (inspectorTargetState.target?.playerId ?? null)
+      : null;
+  const inspectedPlayer = useRoomStore((s) =>
+    inspectorTargetPlayerId
+      ? (s.roomDoc?.players?.[inspectorTargetPlayerId] ?? null)
+      : null,
+  );
   const inspectorTarget =
-    liveScopeKey !== null &&
-    inspectorTargetState.scopeKey === liveScopeKey &&
-    inspectorTargetState.target &&
-    Boolean(roomPlayers?.[inspectorTargetState.target.playerId])
+    inspectorTargetPlayerId && inspectedPlayer
       ? inspectorTargetState.target
       : null;
   const setInspectorTarget = useCallback(
@@ -724,7 +840,7 @@ export function useMasterTabController(data: GameData) {
       findNpcTrainerForPokemon(
         activeNpcRoster,
         pokemon.instanceId,
-        activeArena.activeNpcTrainerId,
+        getCurrentArena().activeNpcTrainerId,
       );
 
     if (isLive) {
@@ -814,28 +930,32 @@ export function useMasterTabController(data: GameData) {
       ? calculateDerivedStats(preview, previewSpecies, activeDefenseMode)
       : null;
 
-  const roomParticipants = useMemo(
-    () =>
-      roomPlayers
-        ? Object.values(roomPlayers).sort((a, b) => {
-            if (a.role === 'master' && b.role !== 'master') return -1;
-            if (b.role === 'master' && a.role !== 'master') return 1;
-            return a.trainerName.localeCompare(b.trainerName, 'it');
-          })
-        : [],
-    [roomPlayers],
-  );
+  const {
+    roomParticipants,
+    livingParticipantPokemonCount,
+    defaultRewardTargets,
+    effectiveRewardTargetIds,
+    validReqTargetIds,
+    allRoomPlayerIds,
+    effectiveTickTargetIds,
+    effectiveAwardTargetId,
+  } = useMasterParticipantDerivations({
+    roomPlayers: undefined,
+    isLive,
+    team,
+    selectedRewardPlayerIds,
+    tickSelectedPlayerIds,
+    reqTargetIds,
+    awardTargetId,
+  });
 
   const toMasterCombatantRef = (ownerId: string, instanceId: string): string =>
     isLive ? makeCombatantRef(ownerId, instanceId) : instanceId;
 
-  const livingWildRoster = activeWildRoster.filter((w) => w.currentHp > 0);
-  const livingParticipantPokemonCount = isLive
-    ? roomParticipants.reduce(
-        (sum, p) => sum + (p.team ?? []).filter((pkmn) => pkmn.currentHp > 0).length,
-        0,
-      )
-    : team.filter((pkmn) => pkmn.currentHp > 0).length;
+  const livingWildRoster = useMemo(
+    () => activeWildRoster.filter((w) => w.currentHp > 0),
+    [activeWildRoster],
+  );
 
   const saveWildBatch = async (
     pokemons: readonly PokemonInstance[],
@@ -875,7 +995,7 @@ export function useMasterTabController(data: GameData) {
   ): Record<string, PokemonInstance> => {
     const map: Record<string, PokemonInstance> = {};
     if (isLive) {
-      for (const p of roomParticipants) {
+      for (const p of getLiveParticipants()) {
         for (const pkmn of p.team ?? []) {
           map[makeCombatantRef(p.playerId, pkmn.instanceId)] = pkmn;
         }
@@ -912,7 +1032,7 @@ export function useMasterTabController(data: GameData) {
     combatantsById: Record<string, PokemonInstance>,
     targetCount = 2,
   ): Array<{ refId: string; pokemon: PokemonInstance; ownerId?: string }> => {
-    const currentSides = resolveBattleSides(activeArena);
+    const currentSides = resolveBattleSides(getCurrentArena());
     const chosen: Array<{
       refId: string;
       pokemon: PokemonInstance;
@@ -946,7 +1066,7 @@ export function useMasterTabController(data: GameData) {
     // 2. Auto-completa fino a targetCount senza sovrascrivere chi è già schierato
     if (chosen.length < targetCount) {
       if (isLive) {
-        const prioritizedPlayers = [...roomParticipants].sort((a, b) => {
+        const prioritizedPlayers = [...getLiveParticipants()].sort((a, b) => {
           if (a.role === 'player' && b.role !== 'player') return -1;
           if (b.role === 'player' && a.role !== 'player') return 1;
           return 0;
@@ -999,16 +1119,17 @@ export function useMasterTabController(data: GameData) {
     ownerId?: string,
     trainerId?: string,
   ): TurnTrackerCombatantInput => {
+    const currentArena = getCurrentArena();
     const sp = data.speciesMap[pkmn.speciesId];
     const tailwindActive =
       side === 'players'
-        ? (activeArena.battlefield?.attackerTailwindRounds ?? 0) > 0
-        : (activeArena.battlefield?.defenderTailwindRounds ?? 0) > 0;
+        ? (currentArena.battlefield?.attackerTailwindRounds ?? 0) > 0
+        : (currentArena.battlefield?.defenderTailwindRounds ?? 0) > 0;
     const baseInitiative = sp
       ? calculateDerivedStats(pkmn, sp, activeDefenseMode, undefined, {
           tailwindActive,
           weather: activeWeather,
-          terrain: activeArena.battlefield?.terrain,
+          terrain: currentArena.battlefield?.terrain,
         }).baseInitiative
       : 1;
     return {
@@ -1060,8 +1181,11 @@ export function useMasterTabController(data: GameData) {
     for (const entry of foeEntries) {
       extraById[entry.refId] = entry.pokemon;
     }
+    const currentArena = getCurrentArena();
+    const currentTurnTracker =
+      currentArena.turnTracker ?? createDefaultTurnTracker(currentArena.round);
     const combatantsById = buildMasterCombatantsMap(extraById);
-    const currentSides = resolveBattleSides(activeArena);
+    const currentSides = resolveBattleSides(currentArena);
     const prevAllySet = new Set(currentSides.allySideIds);
     const allyEntries = resolveAutoAllyEntries(combatantsById, 2);
 
@@ -1084,18 +1208,18 @@ export function useMasterTabController(data: GameData) {
     ];
 
     let nextTracker: TurnTrackerState;
-    if (activeTurnTracker.active) {
-      nextTracker = activeTurnTracker;
+    if (currentTurnTracker.active) {
+      nextTracker = currentTurnTracker;
       for (const input of allTurnInputs) {
         nextTracker = upsertCombatantInTracker(nextTracker, input);
       }
     } else {
       nextTracker = rollTurnTrackerInitiatives(allTurnInputs, {
-        round: activeArena.round || 1,
+        round: currentArena.round || 1,
       });
     }
 
-    const baseBattlefield: BattlefieldState = activeArena.battlefield ?? {
+    const baseBattlefield: BattlefieldState = currentArena.battlefield ?? {
       terrain: 'none',
       attackerHazards: [],
       defenderHazards: [],
@@ -1141,7 +1265,7 @@ export function useMasterTabController(data: GameData) {
       itemsById: data.itemsMap,
     });
 
-    const existingPrompts = activeArena.pendingEntryAbilities ?? [];
+    const existingPrompts = currentArena.pendingEntryAbilities ?? [];
     const existingPromptIds = new Set(existingPrompts.map((p) => p.id));
     const mergedPrompts =
       newEntryPrompts.length > 0
@@ -1214,7 +1338,8 @@ export function useMasterTabController(data: GameData) {
       const allyEntries = resolveAutoAllyEntries(combatantsById, 2);
       if (allyEntries.length < 2) return;
 
-      const currentSides = resolveBattleSides(activeArena);
+      const currentArena = getCurrentArena();
+      const currentSides = resolveBattleSides(currentArena);
       const allySideIds = allyEntries.map((e) => e.refId);
       const foeSideIds = currentSides.foeSideIds;
       const nextFormat: BattleFormat = foeSideIds.length >= 3 ? 'horde' : '2v2';
@@ -1225,7 +1350,7 @@ export function useMasterTabController(data: GameData) {
         foeSideIds,
         battleFormat: nextFormat,
         attackerId: allySideIds[0] ?? null,
-        defenderId: foeSideIds[0] ?? activeArena.defenderId ?? null,
+        defenderId: foeSideIds[0] ?? currentArena.defenderId ?? null,
         logEntry: {
           kind: 'info',
           text: `🤝 Coppia alleata schierata (2v2): ${names}!`,
@@ -1258,27 +1383,28 @@ export function useMasterTabController(data: GameData) {
     });
   };
 
-  const defaultRewardTargets = roomParticipants.some((p) => p.role === 'player')
-    ? roomParticipants
-        .filter((p) => p.role === 'player')
-        .map((p) => p.playerId)
-    : roomParticipants.map((p) => p.playerId);
+  const getLiveDefaultRewardTargets = (
+    participants: RoomPlayerEntry[],
+  ): string[] =>
+    participants.some((p) => p.role === 'player')
+      ? participants.filter((p) => p.role === 'player').map((p) => p.playerId)
+      : participants.map((p) => p.playerId);
 
-  const effectiveRewardTargetIds = (
-    selectedRewardPlayerIds ?? defaultRewardTargets
-  ).filter((id) => roomParticipants.some((p) => p.playerId === id));
+  const getLiveEffectiveRewardTargetIds = (): string[] => {
+    const participants = getLiveParticipants();
+    const defaults = getLiveDefaultRewardTargets(participants);
+    return (selectedRewardPlayerIds ?? defaults).filter((id) =>
+      participants.some((p) => p.playerId === id),
+    );
+  };
 
   const toggleRewardTarget = (playerId: string) => {
-    const cur = effectiveRewardTargetIds;
+    const cur = getLiveEffectiveRewardTargetIds();
     const next = cur.includes(playerId)
       ? cur.filter((id) => id !== playerId)
       : [...cur, playerId];
     setSelectedRewardPlayerIds(next);
   };
-
-  const validReqTargetIds = reqTargetIds.filter((id) =>
-    roomParticipants.some((p) => p.playerId === id),
-  );
 
   const toggleReqTarget = (playerId: string) => {
     setReqTargetMode('custom');
@@ -1291,14 +1417,18 @@ export function useMasterTabController(data: GameData) {
 
   const resolveReqTargets = (): MasterRequestTargets | null => {
     if (!isLive || reqTargetMode === 'all') return 'all';
-    if (validReqTargetIds.length === 0) {
+    const participants = getLiveParticipants();
+    const liveValidReqTargetIds = reqTargetIds.filter((id) =>
+      participants.some((p) => p.playerId === id),
+    );
+    if (liveValidReqTargetIds.length === 0) {
       showMasterToast(
         'Seleziona almeno un giocatore destinatario oppure imposta "Tutti".',
         'error',
       );
       return null;
     }
-    return validReqTargetIds;
+    return liveValidReqTargetIds;
   };
 
   const handleSendMasterRequest = async (input: MasterActionRequestInput) => {
@@ -1377,14 +1507,15 @@ export function useMasterTabController(data: GameData) {
 
     await runBusyAction('group-reward', async () => {
       if (isLive) {
-        if (effectiveRewardTargetIds.length === 0) {
+        const rewardTargetIds = getLiveEffectiveRewardTargetIds();
+        if (rewardTargetIds.length === 0) {
           showMasterToast(
             'Seleziona almeno un partecipante destinatario.',
             'error',
           );
           return;
         }
-        const res = await grantRoomGroupReward(effectiveRewardTargetIds, reward);
+        const res = await grantRoomGroupReward(rewardTargetIds, reward);
         if (res.affectedCount > 0) {
           const msg = `💰 [Master] ${parts.join(', ')} → ${res.affectedNames.join(', ')}.`;
           showMasterToast(msg);
@@ -1405,13 +1536,16 @@ export function useMasterTabController(data: GameData) {
   };
 
   const collectNarrativeRoster = () => {
-    if (isLive && roomParticipants.length > 0) {
-      return roomParticipants.flatMap((p) =>
-        (p.team ?? []).map((pokemon) => ({
-          ownerName: p.trainerName,
-          pokemon,
-        })),
-      );
+    if (isLive) {
+      const liveParticipants = getLiveParticipants();
+      if (liveParticipants.length > 0) {
+        return liveParticipants.flatMap((p) =>
+          (p.team ?? []).map((pokemon) => ({
+            ownerName: p.trainerName,
+            pokemon,
+          })),
+        );
+      }
     }
     return team.map((pokemon) => ({
       ownerName: localTrainer.name,
@@ -1482,13 +1616,16 @@ export function useMasterTabController(data: GameData) {
   };
 
   // --- Blocco 3.0-J: Handlers Campagna Master ---
-  const allRoomPlayerIds = roomParticipants.map((p) => p.playerId);
-  const effectiveTickTargetIds = (
-    tickSelectedPlayerIds ?? defaultRewardTargets
-  ).filter((id) => roomParticipants.some((p) => p.playerId === id));
+  const getLiveEffectiveTickTargetIds = (): string[] => {
+    const participants = getLiveParticipants();
+    const defaults = getLiveDefaultRewardTargets(participants);
+    return (tickSelectedPlayerIds ?? defaults).filter((id) =>
+      participants.some((p) => p.playerId === id),
+    );
+  };
 
   const toggleTickTarget = (playerId: string) => {
-    const cur = effectiveTickTargetIds;
+    const cur = getLiveEffectiveTickTargetIds();
     const next = cur.includes(playerId)
       ? cur.filter((id) => id !== playerId)
       : [...cur, playerId];
@@ -1523,9 +1660,11 @@ export function useMasterTabController(data: GameData) {
 
   const selectAllBoxForDaycare = () => {
     if (isLive) {
+      const liveParticipants = getLiveParticipants();
+      const liveTickTargetIds = getLiveEffectiveTickTargetIds();
       const byPlayer: Record<string, string[]> = {};
-      for (const p of roomParticipants) {
-        if (!effectiveTickTargetIds.includes(p.playerId)) continue;
+      for (const p of liveParticipants) {
+        if (!liveTickTargetIds.includes(p.playerId)) continue;
         const boxIds = (p.pcBox ?? []).map((pkmn) => pkmn.instanceId);
         if (boxIds.length > 0) {
           byPlayer[p.playerId] = boxIds;
@@ -1553,7 +1692,7 @@ export function useMasterTabController(data: GameData) {
       setTickBusy(true);
       try {
         if (isLive) {
-          const targets = overrideTargetIds ?? effectiveTickTargetIds;
+          const targets = overrideTargetIds ?? getLiveEffectiveTickTargetIds();
           if (targets.length === 0) {
             showMasterToast(
               'Seleziona almeno un giocatore bersaglio per il Centro Pokémon.',
@@ -1593,13 +1732,14 @@ export function useMasterTabController(data: GameData) {
 
   const handleExecuteGroupRest = async (mode: GroupRestMode) => {
     if (mode === 'pokecenter') {
-      await handleRunPokemonCenterGroupHeal(effectiveTickTargetIds);
+      await handleRunPokemonCenterGroupHeal(getLiveEffectiveTickTargetIds());
       return;
     }
     const consumeFood = consumeRestFood;
     await runBusyAction('group-rest', async () => {
       if (isLive) {
-        if (effectiveTickTargetIds.length === 0) {
+        const liveTickTargetIds = getLiveEffectiveTickTargetIds();
+        if (liveTickTargetIds.length === 0) {
           showMasterToast(
             'Seleziona almeno un partecipante destinatario.',
             'error',
@@ -1607,7 +1747,7 @@ export function useMasterTabController(data: GameData) {
           return;
         }
         const res = await runRoomGroupRest(
-          effectiveTickTargetIds,
+          liveTickTargetIds,
           data.speciesMap,
           { mode, consumeFood },
         );
@@ -1644,7 +1784,9 @@ export function useMasterTabController(data: GameData) {
       setTickBusy(true);
       try {
         if (isLive) {
-          if (effectiveTickTargetIds.length === 0) {
+          const liveParticipants = getLiveParticipants();
+          const liveTickTargetIds = getLiveEffectiveTickTargetIds();
+          if (liveTickTargetIds.length === 0) {
             showMasterToast(
               'Seleziona almeno un giocatore bersaglio per il Tick Nuovo Giorno.',
               'error',
@@ -1653,8 +1795,8 @@ export function useMasterTabController(data: GameData) {
           }
           const daycareIdsByPlayer: Record<string, string[]> = {};
           if (opts.advanceDaycare) {
-            for (const pid of effectiveTickTargetIds) {
-              const p = roomParticipants.find((x) => x.playerId === pid);
+            for (const pid of liveTickTargetIds) {
+              const p = liveParticipants.find((x) => x.playerId === pid);
               if (!p) continue;
               const validIds = new Set(
                 [...(p.team ?? []), ...(p.pcBox ?? [])].map(
@@ -1670,7 +1812,7 @@ export function useMasterTabController(data: GameData) {
             }
           }
           const report = await runRoomManualNewDayTick({
-            targetPlayerIds: effectiveTickTargetIds,
+            targetPlayerIds: liveTickTargetIds,
             options: opts,
             speciesMap: data.speciesMap,
             itemsMap: data.itemsMap,
@@ -1679,7 +1821,7 @@ export function useMasterTabController(data: GameData) {
               : {}),
           });
           if (report) {
-            const msg = `☀️ [Master] Tick Nuovo Giorno (+${report.daysAdvanced}g) completato per ${effectiveTickTargetIds.length} giocator${effectiveTickTargetIds.length === 1 ? 'e' : 'i'}.`;
+            const msg = `☀️ [Master] Tick Nuovo Giorno (+${report.daysAdvanced}g) completato per ${liveTickTargetIds.length} giocator${liveTickTargetIds.length === 1 ? 'e' : 'i'}.`;
             showMasterToast(msg);
           } else {
             showMasterToast(
@@ -1720,20 +1862,21 @@ export function useMasterTabController(data: GameData) {
     await handleRunManualNewDayTick();
   };
 
-  const effectiveAwardTargetId =
-    awardTargetId === 'all' ||
-    roomParticipants.some((p) => p.playerId === awardTargetId)
-      ? awardTargetId
-      : 'all';
-
   const resolveAwardTargetIds = (): string[] => {
     if (!isLive) return [];
-    if (effectiveAwardTargetId === 'all') {
-      return defaultRewardTargets.length > 0
-        ? defaultRewardTargets
-        : allRoomPlayerIds;
+    const liveParticipants = getLiveParticipants();
+    const resolvedTarget =
+      awardTargetId === 'all' ||
+      liveParticipants.some((p) => p.playerId === awardTargetId)
+        ? awardTargetId
+        : 'all';
+    if (resolvedTarget === 'all') {
+      const defaults = getLiveDefaultRewardTargets(liveParticipants);
+      return defaults.length > 0
+        ? defaults
+        : liveParticipants.map((p) => p.playerId);
     }
-    return [effectiveAwardTargetId];
+    return [resolvedTarget];
   };
 
   const handleAwardBadge = async () => {
@@ -2154,7 +2297,7 @@ export function useMasterTabController(data: GameData) {
     a.click();
     a.remove();
     window.setTimeout(() => URL.revokeObjectURL(url), 1000);
-    const playersCount = Object.keys(roomPlayers ?? {}).length;
+    const playersCount = Object.keys(getLiveRoomPlayers() ?? {}).length;
     const wildCount = (roomWildRoster ?? []).length;
     const npcCount = (roomNpcRoster ?? []).length;
     const msg = `💾 Snapshot scaricato (${filename}): ${playersCount} giocator${playersCount === 1 ? 'e' : 'i'}, ${wildCount} selvatici, ${npcCount} PNG.`;
@@ -2300,7 +2443,13 @@ export function useMasterTabController(data: GameData) {
       const giftRankName = (RANK_CONFIGS[giftRank] ?? RANK_CONFIGS.starter).nameIt;
 
       if (isLive) {
-        if (!resolvedGiftTargetPlayer) {
+        const liveCandidates = getLiveParticipants();
+        const targetPlayer =
+          liveCandidates.find((p) => p.playerId === giftTargetPlayerId) ??
+          liveCandidates.find((p) => p.role !== 'master') ??
+          liveCandidates[0] ??
+          null;
+        if (!targetPlayer) {
           showMasterToast(
             'Nessun giocatore disponibile nella Stanza Live.',
             'error',
@@ -2308,7 +2457,7 @@ export function useMasterTabController(data: GameData) {
           return;
         }
         const res = await giftRoomPokemonToPlayer(
-          resolvedGiftTargetPlayer.playerId,
+          targetPlayer.playerId,
           pkmn,
           source,
         );
@@ -2316,7 +2465,7 @@ export function useMasterTabController(data: GameData) {
           const destText =
             res.destination === 'sent_to_pc' ? 'nel Box PC' : 'in Squadra';
           showMasterToast(
-            `🎁 ${pkmn.nickname} (${giftRankName}) consegnato a ${resolvedGiftTargetPlayer.trainerName} (${destText})!`,
+            `🎁 ${pkmn.nickname} (${giftRankName}) consegnato a ${targetPlayer.trainerName} (${destText})!`,
           );
           setGiftNickname('');
         } else {
@@ -2414,15 +2563,9 @@ export function useMasterTabController(data: GameData) {
     });
   };
 
-  const inspectedPlayer =
-    inspectorTarget && isLive && roomPlayers
-      ? (roomPlayers[inspectorTarget.playerId] ?? null)
-      : null;
-
-
   return {
     setAccordionRef,
-    activeArena,
+    activeBattleStatus,
     activeCampaignJournal,
     activeDefenseMode,
     activeExtendedCheck,
@@ -2431,12 +2574,12 @@ export function useMasterTabController(data: GameData) {
     activeNpcRoster,
     activeRequestTargetCount,
     activeSceneClock,
-    activeTurnTracker,
     activeWildRoster,
     allRoomPlayerIds,
     appendCombatLog,
     appendRoomLog,
     archetype,
+    awardTargetId,
     badgeNameInput,
     clearDaycareSelection,
     collapseAllAccordions,
@@ -2469,6 +2612,7 @@ export function useMasterTabController(data: GameData) {
     giftRank,
     giftSourceLabel,
     giftSpeciesId,
+    giftTargetPlayerId,
     giftTargetTeamLength,
     giftWillGoToPc,
     grantRoomPlayerReward,
@@ -2567,6 +2711,7 @@ export function useMasterTabController(data: GameData) {
     reqReason,
     reqSkill,
     reqSubject,
+    reqTargetIds,
     reqTargetMode,
     resolveReqTargets,
     resolvedGiftTargetPlayer,
@@ -2575,8 +2720,9 @@ export function useMasterTabController(data: GameData) {
     ribbonNameInput,
     roomCode,
     roomHideEnemyDetails,
-    roomPlayers,
+    roomPlayers: undefined as Record<string, RoomPlayerEntry> | undefined,
     roomParticipants,
+    roomParticipantsCount,
     runBusyAction,
     saveNpcTrainer,
     saveRoomNpcTrainer,
@@ -2589,6 +2735,7 @@ export function useMasterTabController(data: GameData) {
     secretRolls,
     selectAllBoxForDaycare,
     selectedHabitat,
+    selectedRewardPlayerIds,
     sendWildToArenaCore,
     setActiveTab,
     setArchetype,
@@ -2683,13 +2830,13 @@ export function useMasterTabController(data: GameData) {
     showMasterToast,
     snapshotRestoring,
     snapshotStatusMsg,
-    sortedTurnEntries,
     specialWildTag,
     speciesId,
     tabIdPrefix,
     team,
     tickBusy,
     tickOptions,
+    tickSelectedPlayerIds,
     toggleAccordion,
     toggleLiveDaycarePokemon,
     toggleLocalDaycarePokemon,

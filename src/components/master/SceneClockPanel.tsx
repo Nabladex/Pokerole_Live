@@ -1,12 +1,17 @@
+import { memo } from 'react';
 import {
   getLocalizedSceneEnvironmentLabel,
   getLocalizedTimeOfDayLabel,
   useI18n,
 } from '../../i18n';
+import { useRoomStore } from '../../store/useRoomStore';
 import { DEFAULT_MANUAL_NEW_DAY_OPTIONS, type SceneEnvironmentId, type TimeOfDayId } from '../../types';
 import { HpHeartIcon } from '../icons';
 import { Moon, Sparkles, Sun } from 'lucide-react';
-import type { MasterTabCtx } from './useMasterTabController';
+import {
+  useMasterParticipantDerivations,
+  type MasterTabCtx,
+} from './useMasterTabController';
 
 const MANUAL_NEW_DAY_OPTION_ITEMS = [
   ['applyLongRest', 'Riposo lungo di gruppo (PS/PV al massimo)'],
@@ -63,18 +68,20 @@ export type SceneClockPanelProps = Pick<
   | 'toggleLiveDaycarePokemon'
   | 'toggleLocalDaycarePokemon'
   | 'toggleTickTarget'
->;
+> & {
+  tickSelectedPlayerIds?: MasterTabCtx['tickSelectedPlayerIds'];
+};
 
-export function SceneClockPanel({
+export const SceneClockPanel = memo(function SceneClockPanel({
   activeLastNewDayReport,
   activeSceneClock,
-  allRoomPlayerIds,
+  allRoomPlayerIds: propAllRoomPlayerIds,
   clearDaycareSelection,
   consumeRestFood,
   data,
   dayAdvanceMode,
-  defaultRewardTargets,
-  effectiveTickTargetIds,
+  defaultRewardTargets: propDefaultRewardTargets,
+  effectiveTickTargetIds: propEffectiveTickTargetIds,
   handleAdvanceSceneAction,
   handleExecuteGroupRest,
   handlePrimaryNewDayAction,
@@ -87,7 +94,7 @@ export function SceneClockPanel({
   newDayPanelOpen,
   pokeCenterIncludePcBox,
   pokeCenterRechargeKeyStone,
-  roomParticipants,
+  roomParticipants: propRoomParticipants,
   sceneReminders,
   selectAllBoxForDaycare,
   setConsumeRestFood,
@@ -101,11 +108,35 @@ export function SceneClockPanel({
   team,
   tickBusy,
   tickOptions,
+  tickSelectedPlayerIds = null,
   toggleLiveDaycarePokemon,
   toggleLocalDaycarePokemon,
   toggleTickTarget,
 }: SceneClockPanelProps) {
   const { lang } = useI18n();
+  const roomPlayers = useRoomStore((s) => s.roomDoc?.players);
+  const liveDerived = useMasterParticipantDerivations({
+    roomPlayers: isLive ? roomPlayers : undefined,
+    isLive,
+    team,
+    selectedRewardPlayerIds: null,
+    tickSelectedPlayerIds,
+    reqTargetIds: [],
+    awardTargetId: 'all',
+  });
+  const hasLivePlayers = Boolean(isLive && roomPlayers);
+  const roomParticipants = hasLivePlayers
+    ? liveDerived.roomParticipants
+    : propRoomParticipants;
+  const allRoomPlayerIds = hasLivePlayers
+    ? liveDerived.allRoomPlayerIds
+    : propAllRoomPlayerIds;
+  const defaultRewardTargets = hasLivePlayers
+    ? liveDerived.defaultRewardTargets
+    : propDefaultRewardTargets;
+  const effectiveTickTargetIds = hasLivePlayers
+    ? liveDerived.effectiveTickTargetIds
+    : propEffectiveTickTargetIds;
   const activeTickOptionCount = MANUAL_NEW_DAY_OPTION_ITEMS.reduce(
     (count, [key]) => count + (tickOptions[key] ? 1 : 0),
     0,
@@ -868,4 +899,4 @@ export function SceneClockPanel({
       </section>
     </>
   );
-}
+});
