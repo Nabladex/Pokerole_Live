@@ -38,7 +38,7 @@ export function LiveCompanionsSubTab({ ctx, data }: LiveCompanionsSubTabProps) {
           <div className="pr-sheet-header">
             <div className="flex items-center gap-2">
               <Radio
-                className="h-4 w-4 animate-pulse text-[var(--pr-accent-emerald)]"
+                className="h-4 w-4 pr-pulse-once text-[var(--pr-accent-emerald)]"
                 aria-hidden="true"
               />
               <h2 className="font-display text-base font-bold text-[var(--pr-text)]">

@@ -778,11 +778,40 @@
 .advanced-disclosure[open] > summary::after {
   transform: rotate(180deg);
 }
-@media (prefers-reduced-motion: reduce) {
-  .advanced-disclosure > summary::after {
-    transition: none;
+@keyframes pr-finite-pulse {
+  0%,
+  100% {
+    opacity: 1;
   }
+  50% {
+    opacity: 0.45;
+  }
+}
+
+.pr-pulse-once {
+  @media (prefers-reduced-motion: no-preference) {
+    animation: pr-finite-pulse 1.2s ease-in-out 3;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  html {
+    scroll-behavior: auto;
+  }
+  .advanced-disclosure > summary::after,
   .pr-hp-fill {
     transition: none;
+  }
+  .animate-pulse,
+  .animate-ping,
+  .animate-bounce,
+  .pr-pulse-once {
+    animation: none !important;
+  }
+  *,
+  *::before,
+  *::after {
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
   }
 }

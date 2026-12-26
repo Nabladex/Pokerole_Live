@@ -295,7 +295,7 @@ function HudCard({
             title="Cambia Pokémon prima della fine del round per azzerare!"
             className={`rounded-md border px-1.5 py-0.5 text-[11px] font-bold ${
               perishSongRounds <= 1
-                ? 'animate-pulse border-[var(--pr-accent-crimson)]/60 bg-[var(--pr-accent-crimson)]/18 text-[var(--pr-accent-crimson-text)]'
+                ? 'pr-pulse-once border-[var(--pr-accent-crimson)] bg-[var(--pr-accent-crimson)]/22 text-[var(--pr-accent-crimson-text)] ring-1 ring-[var(--pr-accent-crimson)]/50'
                 : 'border-[var(--pr-accent-gold)]/50 bg-[var(--pr-accent-gold)]/15 text-[var(--pr-accent-gold)]'
             }`}
           >
@@ -612,7 +612,7 @@ export function BattlefieldFieldSection({
                                 title="Cambia Pokémon prima della fine del round per azzerare!"
                                 className={`rounded border px-1.5 py-0.5 text-[9px] font-bold ${
                                   slotPerishRounds <= 1
-                                    ? 'animate-pulse border-[var(--pr-accent-crimson)]/65 bg-[var(--pr-accent-crimson)]/18 text-[var(--pr-accent-crimson-text)]'
+                                    ? 'pr-pulse-once border-[var(--pr-accent-crimson)] bg-[var(--pr-accent-crimson)]/22 text-[var(--pr-accent-crimson-text)] ring-1 ring-[var(--pr-accent-crimson)]/50'
                                     : 'border-[var(--pr-accent-gold)]/55 bg-[var(--pr-accent-gold)]/15 text-[var(--pr-accent-gold)]'
                                 }`}
                               >
@@ -841,7 +841,7 @@ export function BattlefieldFieldSection({
                                 title="Cambia Pokémon prima della fine del round per azzerare!"
                                 className={`rounded border px-1.5 py-0.5 text-[9px] font-bold ${
                                   slotPerishRounds <= 1
-                                    ? 'animate-pulse border-[var(--pr-accent-crimson)]/65 bg-[var(--pr-accent-crimson)]/18 text-[var(--pr-accent-crimson-text)]'
+                                    ? 'pr-pulse-once border-[var(--pr-accent-crimson)] bg-[var(--pr-accent-crimson)]/22 text-[var(--pr-accent-crimson-text)] ring-1 ring-[var(--pr-accent-crimson)]/50'
                                     : 'border-[var(--pr-accent-gold)]/55 bg-[var(--pr-accent-gold)]/15 text-[var(--pr-accent-gold)]'
                                 }`}
                               >
