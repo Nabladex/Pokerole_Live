@@ -318,7 +318,7 @@ export function rollExtremeWeatherStartOfRoundHazard(
       return { triggered: false, checked: false, damage: 0 };
     }
     const statValue = options?.vitalityOverride ?? pokemon.attributes.vitality;
-    if (statValue > 4) {
+    if (!Number.isFinite(statValue) || statValue > 4) {
       return { triggered: false, checked: false, damage: 0 };
     }
     const diceRoll = rollDicePool(statValue, rng);
@@ -344,7 +344,7 @@ export function rollExtremeWeatherStartOfRoundHazard(
       return { triggered: false, checked: false, damage: 0 };
     }
     const statValue = options?.vitalityOverride ?? pokemon.attributes.vitality;
-    if (statValue > 4) {
+    if (!Number.isFinite(statValue) || statValue > 4) {
       return { triggered: false, checked: false, damage: 0 };
     }
     const diceRoll = rollDicePool(statValue, rng);
@@ -379,7 +379,7 @@ export function rollExtremeWeatherStartOfRoundHazard(
     return { triggered: false, checked: false, damage: 0 };
   }
   const statValue = options?.dexterityOverride ?? pokemon.attributes.dexterity;
-  if (statValue > 4) {
+  if (!Number.isFinite(statValue) || statValue > 4) {
     return { triggered: false, checked: false, damage: 0 };
   }
   const diceRoll = rollDicePool(statValue, rng);

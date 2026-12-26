@@ -71,7 +71,7 @@ export function getConfusionRemovedSuccesses(
 }
 
 export function getConfusionPenaltyIfActive(pokemon: PokemonInstance): number {
-  const confused = pokemon.statuses.some((s) => s.id === 'confusion');
+  const confused = (pokemon.statuses ?? []).some((s) => s.id === 'confusion');
   return confused ? getConfusionRemovedSuccesses(pokemon.rank) : 0;
 }
 
