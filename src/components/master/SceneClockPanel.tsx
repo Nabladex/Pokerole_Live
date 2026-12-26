@@ -4,6 +4,21 @@ import { HpHeartIcon } from '../icons';
 import { Moon, Sparkles, Sun } from 'lucide-react';
 import type { MasterTabCtx } from './useMasterTabController';
 
+const MANUAL_NEW_DAY_OPTION_ITEMS = [
+  ['applyLongRest', 'Riposo lungo di gruppo (PS/PV al massimo)'],
+  ['rechargeKeyStone', 'Ricarica Pietrachiave 10/10'],
+  ['advanceDaycare', 'Avanzamento Pensione Pokémon (+1d6 PA/g)'],
+  ['healLethalDamage', 'Guarigione Danni Letali (−1/giorno)'],
+  [
+    'consumeRations',
+    'Consumo razioni/cibo dallo Zaino (avviso se mancano)',
+  ],
+  ['advanceEggs', 'Avanzamento Uova Pokémon (−N giorni)'],
+  ['triggerHoneyGather', 'Abilità Mielincetta (+₽200/giorno)'],
+  ['triggerRegenerator', 'Abilità Rigenergia (cura giornaliera)'],
+  ['triggerPickup', 'Abilità Raccolta (tiro opzionale oggetti)'],
+] as const;
+
 export type SceneClockPanelProps = Pick<
   MasterTabCtx,
   | 'activeLastNewDayReport'
@@ -12,13 +27,12 @@ export type SceneClockPanelProps = Pick<
   | 'clearDaycareSelection'
   | 'consumeRestFood'
   | 'data'
+  | 'dayAdvanceMode'
   | 'defaultRewardTargets'
-  | 'effectiveRewardTargetIds'
   | 'effectiveTickTargetIds'
   | 'handleAdvanceSceneAction'
   | 'handleExecuteGroupRest'
-  | 'handleRunManualNewDayTick'
-  | 'handleRunPokemonCenterGroupHeal'
+  | 'handlePrimaryNewDayAction'
   | 'handleUpdateSceneClock'
   | 'isActionBusy'
   | 'isLive'
@@ -32,6 +46,7 @@ export type SceneClockPanelProps = Pick<
   | 'sceneReminders'
   | 'selectAllBoxForDaycare'
   | 'setConsumeRestFood'
+  | 'setDayAdvanceMode'
   | 'setNewDayPanelOpen'
   | 'setPokeCenterIncludePcBox'
   | 'setPokeCenterRechargeKeyStone'
@@ -43,7 +58,6 @@ export type SceneClockPanelProps = Pick<
   | 'tickOptions'
   | 'toggleLiveDaycarePokemon'
   | 'toggleLocalDaycarePokemon'
-  | 'toggleRewardTarget'
   | 'toggleTickTarget'
 >;
 
@@ -54,13 +68,12 @@ export function SceneClockPanel({
   clearDaycareSelection,
   consumeRestFood,
   data,
+  dayAdvanceMode,
   defaultRewardTargets,
-  effectiveRewardTargetIds,
   effectiveTickTargetIds,
   handleAdvanceSceneAction,
   handleExecuteGroupRest,
-  handleRunManualNewDayTick,
-  handleRunPokemonCenterGroupHeal,
+  handlePrimaryNewDayAction,
   handleUpdateSceneClock,
   isActionBusy,
   isLive,
@@ -74,6 +87,7 @@ export function SceneClockPanel({
   sceneReminders,
   selectAllBoxForDaycare,
   setConsumeRestFood,
+  setDayAdvanceMode,
   setNewDayPanelOpen,
   setPokeCenterIncludePcBox,
   setPokeCenterRechargeKeyStone,
@@ -85,9 +99,18 @@ export function SceneClockPanel({
   tickOptions,
   toggleLiveDaycarePokemon,
   toggleLocalDaycarePokemon,
-  toggleRewardTarget,
   toggleTickTarget,
 }: SceneClockPanelProps) {
+  const activeTickOptionCount = MANUAL_NEW_DAY_OPTION_ITEMS.reduce(
+    (count, [key]) => count + (tickOptions[key] ? 1 : 0),
+    0,
+  );
+  const totalTickOptionCount = MANUAL_NEW_DAY_OPTION_ITEMS.length;
+  const isNarrativeDayMode = dayAdvanceMode === 'narrative';
+  const primaryNewDayDisabled = isNarrativeDayMode
+    ? isActionBusy('scene-clock')
+    : tickBusy || isActionBusy('new-day-tick');
+
   return (
     <>
       {/* Blocco 3 (alpha-1.1.S): Stato Scena, Ambiente Condiviso & Riposo di Gruppo */}
@@ -108,7 +131,7 @@ export function SceneClockPanel({
             <p className="text-xs text-[var(--pr-text-muted)]">
               Sincronizza Giorno/Notte e Ambiente (alimenta in automatico{' '}
               <strong>Scuro Ball</strong> e <strong>Sub Ball</strong>) e applica
-              Accampamento o Centro Pokémon in 1 clic.
+              Accampamento, Centro Pokémon o Nuovo Giorno sui giocatori selezionati.
             </p>
           </div>
           <span className="font-mono-num inline-flex items-center gap-1.5 rounded-lg border border-[var(--pr-border-strong)] bg-[var(--pr-surface-inset)] px-2.5 py-1 text-xs font-semibold text-[var(--pr-text)]">
@@ -120,6 +143,73 @@ export function SceneClockPanel({
             </span>
           </span>
         </div>
+
+        {/* Fascia unica bersagli scena (Live): condivisa tra Riposo, Centro Pokémon, Tick e Pensione */}
+        {isLive && roomParticipants.length > 0 && (
+          <div
+            role="group"
+            aria-label="Giocatori bersaglio scena"
+            className="space-y-1.5 rounded-xl border border-[var(--pr-border)] bg-[var(--pr-surface-inset)] p-3 text-xs"
+          >
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div className="flex flex-wrap items-center gap-2">
+                <span className="font-semibold text-[var(--pr-text)]">
+                  Giocatori bersaglio scena ({effectiveTickTargetIds.length}/
+                  {roomParticipants.length})
+                </span>
+                <span className="text-[11px] text-[var(--pr-text-muted)]">
+                  Valido per Accampamento, Centro Pokémon, Tick Nuovo Giorno e Pensione
+                </span>
+              </div>
+              <div className="flex flex-wrap gap-1">
+                <button
+                  type="button"
+                  onClick={() =>
+                    setTickSelectedPlayerIds(defaultRewardTargets)
+                  }
+                  className="pr-btn-compact rounded border border-[var(--pr-border-strong)] bg-[var(--pr-surface)] px-2 py-0.5 text-[11px] font-semibold text-[var(--pr-text-muted)] hover:bg-[var(--pr-surface-hover)]"
+                >
+                  Solo Giocatori
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setTickSelectedPlayerIds(allRoomPlayerIds)}
+                  className="pr-btn-compact rounded border border-[var(--pr-border-strong)] bg-[var(--pr-surface)] px-2 py-0.5 text-[11px] font-semibold text-[var(--pr-text-muted)] hover:bg-[var(--pr-surface-hover)]"
+                >
+                  Tutti
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setTickSelectedPlayerIds([])}
+                  className="pr-btn-compact rounded border border-[var(--pr-border-strong)] bg-[var(--pr-surface)] px-2 py-0.5 text-[11px] font-semibold text-[var(--pr-text-muted)] hover:bg-[var(--pr-surface-hover)]"
+                >
+                  Nessuno
+                </button>
+              </div>
+            </div>
+            <div className="flex flex-wrap gap-1.5">
+              {roomParticipants.map((p) => {
+                const checked = effectiveTickTargetIds.includes(p.playerId);
+                return (
+                  <button
+                    key={`scene-target-${p.playerId}`}
+                    type="button"
+                    aria-pressed={checked}
+                    onClick={() => toggleTickTarget(p.playerId)}
+                    className={`pr-target-min inline-flex items-center gap-1 rounded-lg border px-2 py-1 text-[11px] font-semibold transition-colors ${
+                      checked
+                        ? 'border-amber-400/60 bg-amber-500/20 text-[var(--pr-accent-gold)]'
+                        : 'border-[var(--pr-border-strong)] bg-[var(--pr-surface)] text-[var(--pr-text-muted)] hover:text-[var(--pr-text)]'
+                    }`}
+                  >
+                    <span>{checked ? '✓' : '○'}</span>
+                    <span>{p.trainerName}</span>
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+        )}
 
         {sceneReminders.length > 0 && (
           <div
@@ -162,32 +252,92 @@ export function SceneClockPanel({
               <span className="font-semibold text-[var(--pr-text)]">
                 Tempo &amp; Avanzamento Scena
               </span>
-              <div className="flex items-center gap-1">
+              <div className="flex flex-wrap items-center gap-1.5">
                 <button
                   type="button"
                   disabled={activeSceneClock.day <= 1 || isActionBusy('scene-clock')}
+                  aria-label="Indietro di 1 giorno (solo orologio, nessun effetto meccanico)"
                   onClick={() =>
-                    void handleUpdateSceneClock({
-                      ...activeSceneClock,
-                      day: Math.max(1, activeSceneClock.day - 1),
-                    })
+                    void handleUpdateSceneClock(
+                      {
+                        ...activeSceneClock,
+                        day: Math.max(1, activeSceneClock.day - 1),
+                      },
+                      undefined,
+                      'Correzione giorno −1g (solo orologio narrativo)',
+                    )
                   }
                   className="pr-btn-compact font-mono-num rounded border border-[var(--pr-border-strong)] bg-[var(--pr-surface)] px-2 py-0.5 text-[11px] font-bold text-[var(--pr-text-muted)] hover:bg-[var(--pr-surface-hover)] disabled:opacity-40"
                 >
-                  −1g
+                  −1g (solo orologio)
                 </button>
                 <span className="font-mono-num px-1.5 font-bold text-[var(--pr-accent-gold)]">
                   G{activeSceneClock.day}
                 </span>
-                <button
-                  type="button"
-                  disabled={isActionBusy('scene-clock')}
-                  onClick={() => handleAdvanceSceneAction('next-day')}
-                  className="pr-btn-compact font-mono-num rounded border border-[var(--pr-border-strong)] bg-[var(--pr-surface)] px-2 py-0.5 text-[11px] font-bold text-[var(--pr-text-muted)] hover:bg-[var(--pr-surface-hover)] disabled:opacity-40"
-                >
-                  +1g
-                </button>
               </div>
+            </div>
+
+            {/* Azione primaria Nuovo Giorno con selettore esplicito Meccanico / Narrativo */}
+            <div className="space-y-2 rounded-lg border border-amber-500/35 bg-[var(--pr-surface)] p-2.5">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <span className="text-[11px] font-semibold text-[var(--pr-text-muted)]">
+                  Modalità Nuovo Giorno
+                </span>
+                <div
+                  role="group"
+                  aria-label="Modalità avanzamento Nuovo Giorno"
+                  className="inline-flex rounded-lg border border-[var(--pr-border-strong)] bg-[var(--pr-surface-inset)] p-0.5"
+                >
+                  <button
+                    type="button"
+                    aria-pressed={!isNarrativeDayMode}
+                    onClick={() => setDayAdvanceMode('mechanical')}
+                    className={`pr-btn-compact rounded-md px-2 py-0.5 text-[11px] font-semibold transition-colors ${
+                      !isNarrativeDayMode
+                        ? 'bg-amber-500/25 text-[var(--pr-accent-gold)]'
+                        : 'text-[var(--pr-text-muted)] hover:text-[var(--pr-text)]'
+                    }`}
+                  >
+                    Tick Meccanico
+                  </button>
+                  <button
+                    type="button"
+                    aria-pressed={isNarrativeDayMode}
+                    onClick={() => setDayAdvanceMode('narrative')}
+                    className={`pr-btn-compact rounded-md px-2 py-0.5 text-[11px] font-semibold transition-colors ${
+                      isNarrativeDayMode
+                        ? 'bg-indigo-500/25 text-[var(--pr-accent-violet)]'
+                        : 'text-[var(--pr-text-muted)] hover:text-[var(--pr-text)]'
+                    }`}
+                  >
+                    Solo Orologio (Narrativo)
+                  </button>
+                </div>
+              </div>
+
+              <button
+                type="button"
+                disabled={primaryNewDayDisabled}
+                onClick={() => void handlePrimaryNewDayAction()}
+                className={`inline-flex w-full items-center justify-center gap-2 rounded-xl px-4 py-2 text-xs font-extrabold transition-colors disabled:opacity-50 ${
+                  isNarrativeDayMode
+                    ? 'border border-indigo-400/50 bg-indigo-500/20 text-[var(--pr-accent-violet)] hover:bg-indigo-500/30'
+                    : 'bg-amber-500 text-slate-950 hover:bg-amber-400'
+                }`}
+              >
+                <Sun className="h-4 w-4" aria-hidden="true" />
+                <span>
+                  {isNarrativeDayMode
+                    ? 'Nuovo Giorno (+1g • Solo orologio)'
+                    : `Nuovo Giorno (+${tickOptions.days}g)`}
+                </span>
+              </button>
+
+              <p className="text-[11px] text-[var(--pr-text-muted)]">
+                {isNarrativeDayMode
+                  ? 'Aggiorna solo l’orologio di scena (+1g, Giorno) senza cure, razioni, uova o Pensione.'
+                  : `Avanza l’orologio di +${tickOptions.days}g ed esegue ${activeTickOptionCount}/${totalTickOptionCount} opzioni meccaniche giornaliere.`}
+              </p>
             </div>
 
             <div className="flex flex-wrap gap-1.5">
@@ -206,16 +356,8 @@ export function SceneClockPanel({
                 className="rounded-lg border border-indigo-400/40 bg-indigo-500/15 px-2.5 py-1.5 text-xs font-bold text-[var(--pr-accent-violet)] hover:bg-indigo-500/25 disabled:opacity-40"
               >
                 {activeSceneClock.timeOfDay === 'day'
-                  ? 'Passa a Notte'
-                  : 'Alba (Nuovo Giorno)'}
-              </button>
-              <button
-                type="button"
-                disabled={isActionBusy('scene-clock')}
-                onClick={() => handleAdvanceSceneAction('next-day')}
-                className="rounded-lg border border-amber-500/40 bg-amber-500/15 px-2.5 py-1.5 text-xs font-bold text-[var(--pr-accent-gold)] hover:bg-amber-500/25 disabled:opacity-40"
-              >
-                Nuovo Giorno
+                  ? 'Passa a Notte (solo orologio)'
+                  : 'Alba (solo orologio)'}
               </button>
             </div>
 
@@ -306,80 +448,85 @@ export function SceneClockPanel({
               </span>
               <span className="font-mono-num text-[11px] text-[var(--pr-text-muted)]">
                 {isLive
-                  ? `Destinatari selezionati: ${effectiveRewardTargetIds.length}/${roomParticipants.length}`
+                  ? `Bersagli attivi: ${effectiveTickTargetIds.length}/${roomParticipants.length}`
                   : `Squadra locale (${team.length} Pokémon)`}
               </span>
             </div>
 
-            {isLive && roomParticipants.length > 0 && (
-              <div className="flex flex-wrap gap-1.5">
-                {roomParticipants.map((p) => {
-                  const checked = effectiveRewardTargetIds.includes(p.playerId);
-                  return (
-                    <button
-                      key={`rest-target-${p.playerId}`}
-                      type="button"
-                      aria-pressed={checked}
-                      onClick={() => toggleRewardTarget(p.playerId)}
-                      className={`pr-target-min inline-flex items-center gap-1 rounded-lg border px-2 py-1 text-[11px] font-semibold transition-colors ${
-                        checked
-                          ? 'border-[var(--pr-accent-emerald)]/60 bg-emerald-500/15 text-[var(--pr-accent-emerald)]'
-                          : 'border-[var(--pr-border-strong)] bg-[var(--pr-surface)] text-[var(--pr-text-muted)] hover:text-[var(--pr-text)]'
-                      }`}
-                    >
-                      <span>{checked ? '✓' : '○'}</span>
-                      <span>{p.trainerName}</span>
-                    </button>
-                  );
-                })}
-              </div>
-            )}
-
-            <label className="inline-flex min-h-6 items-center gap-2 text-xs text-[var(--pr-text-muted)]">
-              <input
-                type="checkbox"
-                checked={consumeRestFood}
-                onChange={(e) => setConsumeRestFood(e.target.checked)}
-                className="h-4 w-4 rounded accent-[var(--pr-accent-emerald)]"
-              />
-              <span>
-                Consuma razioni <strong className="text-[var(--pr-text)]">Cibo Pokémon</strong> in Accampamento
-                (+1 Felicità, −2 Danni Letali)
-              </span>
-            </label>
-
-            <div className="flex flex-wrap gap-2">
+            <div className="space-y-2 rounded-lg border border-[var(--pr-border)] bg-[var(--pr-surface)] p-2.5">
+              <label className="inline-flex min-h-6 cursor-pointer items-center gap-2 text-xs text-[var(--pr-text-muted)]">
+                <input
+                  type="checkbox"
+                  checked={consumeRestFood}
+                  onChange={(e) => setConsumeRestFood(e.target.checked)}
+                  className="h-4 w-4 rounded accent-[var(--pr-accent-emerald)]"
+                />
+                <span>
+                  Consuma razioni <strong className="text-[var(--pr-text)]">Cibo Pokémon</strong> in Accampamento
+                  (+1 Felicità, −2 Danni Letali)
+                </span>
+              </label>
               <button
                 type="button"
                 disabled={tickBusy || isActionBusy('group-rest')}
                 onClick={() => void handleExecuteGroupRest('camp')}
-                className="inline-flex flex-1 items-center justify-center gap-1.5 rounded-[var(--pr-radius-btn)] border border-[var(--pr-accent-gold)]/50 bg-amber-500/15 px-3 py-2 text-xs font-bold text-[var(--pr-accent-gold)] transition-colors hover:bg-amber-500/25 disabled:opacity-50"
+                className="inline-flex w-full items-center justify-center gap-1.5 rounded-[var(--pr-radius-btn)] border border-[var(--pr-accent-gold)]/50 bg-amber-500/15 px-3 py-2 text-xs font-bold text-[var(--pr-accent-gold)] transition-colors hover:bg-amber-500/25 disabled:opacity-50"
               >
                 <span>⛺ Accampamento di Gruppo</span>
               </button>
-              <button
-                type="button"
-                disabled={tickBusy || isActionBusy('pokecenter-heal')}
-                onClick={() => void handleExecuteGroupRest('pokecenter')}
-                className="inline-flex flex-1 items-center justify-center gap-1.5 rounded-[var(--pr-radius-btn)] bg-[var(--pr-accent-emerald)] px-3 py-2 text-xs font-extrabold text-[var(--pr-on-emerald)] transition-opacity hover:opacity-90 disabled:opacity-50"
-              >
-                <HpHeartIcon size={14} />
-                <span>Centro Pokémon (Cura Totale)</span>
-              </button>
+            </div>
+
+            <div className="space-y-2 rounded-lg border border-emerald-500/35 bg-emerald-500/10 p-2.5">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div className="flex flex-wrap items-center gap-3 text-[11px] text-[var(--pr-accent-emerald)]">
+                  <label className="inline-flex min-h-6 cursor-pointer items-center gap-1.5">
+                    <input
+                      type="checkbox"
+                      checked={pokeCenterIncludePcBox}
+                      onChange={(e) =>
+                        setPokeCenterIncludePcBox(e.target.checked)
+                      }
+                      className="h-3.5 w-3.5 rounded accent-emerald-400"
+                    />
+                    <span>Includi Box PC</span>
+                  </label>
+                  <label className="inline-flex min-h-6 cursor-pointer items-center gap-1.5">
+                    <input
+                      type="checkbox"
+                      checked={pokeCenterRechargeKeyStone}
+                      onChange={(e) =>
+                        setPokeCenterRechargeKeyStone(e.target.checked)
+                      }
+                      className="h-3.5 w-3.5 rounded accent-emerald-400"
+                    />
+                    <span>Ricarica Pietrachiave</span>
+                  </label>
+                </div>
+                <button
+                  type="button"
+                  disabled={tickBusy || isActionBusy('pokecenter-heal')}
+                  onClick={() => void handleExecuteGroupRest('pokecenter')}
+                  className="inline-flex flex-1 items-center justify-center gap-1.5 rounded-[var(--pr-radius-btn)] bg-[var(--pr-accent-emerald)] px-3 py-2 text-xs font-extrabold text-[var(--pr-on-emerald)] transition-opacity hover:opacity-90 disabled:opacity-50"
+                >
+                  <HpHeartIcon size={14} />
+                  <span>Centro Pokémon (Cura Totale)</span>
+                </button>
+              </div>
             </div>
           </div>
         </div>
 
-        {/* Blocco 3.0-J (A): Checklist Manuale Tick Nuovo Giorno + Centro Pokémon di Gruppo */}
+        {/* Blocco 3.0-J (A): Opzioni Avanzate Tick Nuovo Giorno (collassato di default) */}
         <div className="space-y-3 rounded-xl border border-amber-500/35 bg-[var(--pr-surface-inset)] p-3.5 text-xs">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <div className="flex flex-wrap items-center gap-2">
               <Sun className="h-4 w-4 text-[var(--pr-accent-gold)]" aria-hidden="true" />
               <span className="font-bold text-[var(--pr-accent-gold)]">
-                Tick Manuale Nuovo Giorno (+1 / +N giorni) &amp; Centro Pokémon
+                Opzioni Tick Nuovo Giorno (+1 / +N giorni)
               </span>
-              <span className="rounded bg-amber-500/15 px-1.5 py-0.5 text-[10px] font-semibold text-[var(--pr-accent-gold)]">
-                100% manuale — nessuno scatto automatico dall&apos;Orologio
+              <span className="font-mono-num rounded-full border border-amber-500/40 bg-amber-500/15 px-2 py-0.5 text-[11px] font-bold text-[var(--pr-accent-gold)]">
+                {activeTickOptionCount}/{totalTickOptionCount} opzioni • +
+                {tickOptions.days}g
               </span>
             </div>
             <button
@@ -388,13 +535,13 @@ export function SceneClockPanel({
               onClick={() => setNewDayPanelOpen((v) => !v)}
               className="pr-btn-compact rounded border border-[var(--pr-border-strong)] bg-[var(--pr-surface)] px-2 py-0.5 text-[11px] font-semibold text-[var(--pr-text-muted)] hover:bg-[var(--pr-surface-hover)]"
             >
-              {newDayPanelOpen ? 'Nascondi' : 'Espandi'}
+              {newDayPanelOpen ? 'Nascondi opzioni' : 'Configura opzioni'}
             </button>
           </div>
 
           {newDayPanelOpen && (
             <div className="space-y-3">
-              {/* Giorni + Giocatori bersaglio */}
+              {/* Giorni + preset rapidi opzioni */}
               <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-[var(--pr-border)] bg-[var(--pr-surface)] p-2.5">
                 <div className="flex flex-wrap items-center gap-1.5">
                   <span className="font-semibold text-[var(--pr-text-muted)]">
@@ -475,81 +622,9 @@ export function SceneClockPanel({
                 </div>
               </div>
 
-              {isLive && roomParticipants.length > 0 && (
-                <div className="space-y-1.5 rounded-lg border border-[var(--pr-border)] bg-[var(--pr-surface)] p-2.5">
-                  <div className="flex flex-wrap items-center justify-between gap-2">
-                    <span className="text-[11px] font-semibold text-[var(--pr-text-muted)]">
-                      Giocatori bersaglio ({effectiveTickTargetIds.length}/
-                      {roomParticipants.length}):
-                    </span>
-                    <div className="flex gap-1">
-                      <button
-                        type="button"
-                        onClick={() =>
-                          setTickSelectedPlayerIds(defaultRewardTargets)
-                        }
-                        className="pr-btn-compact rounded border border-[var(--pr-border-strong)] bg-[var(--pr-surface-inset)] px-1.5 py-0.5 text-[10px] font-semibold text-[var(--pr-text-muted)] hover:bg-[var(--pr-surface-hover)]"
-                      >
-                        Solo Giocatori
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => setTickSelectedPlayerIds(allRoomPlayerIds)}
-                        className="pr-btn-compact rounded border border-[var(--pr-border-strong)] bg-[var(--pr-surface-inset)] px-1.5 py-0.5 text-[10px] font-semibold text-[var(--pr-text-muted)] hover:bg-[var(--pr-surface-hover)]"
-                      >
-                        Tutti
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => setTickSelectedPlayerIds([])}
-                        className="pr-btn-compact rounded border border-[var(--pr-border-strong)] bg-[var(--pr-surface-inset)] px-1.5 py-0.5 text-[10px] font-semibold text-[var(--pr-text-muted)] hover:bg-[var(--pr-surface-hover)]"
-                      >
-                        Nessuno
-                      </button>
-                    </div>
-                  </div>
-                  <div className="flex flex-wrap gap-1.5">
-                    {roomParticipants.map((p) => {
-                      const checked = effectiveTickTargetIds.includes(p.playerId);
-                      return (
-                        <button
-                          key={`tick-target-${p.playerId}`}
-                          type="button"
-                          aria-pressed={checked}
-                          onClick={() => toggleTickTarget(p.playerId)}
-                          className={`pr-target-min inline-flex items-center gap-1 rounded-lg border px-2 py-0.5 text-[11px] font-semibold transition-colors ${
-                            checked
-                              ? 'border-amber-400/60 bg-amber-500/20 text-[var(--pr-accent-gold)]'
-                              : 'border-[var(--pr-border-strong)] bg-[var(--pr-surface-inset)] text-[var(--pr-text-muted)] hover:text-[var(--pr-text)]'
-                          }`}
-                        >
-                          <span>{checked ? '✓' : '○'}</span>
-                          <span>{p.trainerName}</span>
-                        </button>
-                      );
-                    })}
-                  </div>
-                </div>
-              )}
-
               {/* Checklist spunte ManualNewDayOptions */}
               <div className="grid grid-cols-1 gap-1.5 sm:grid-cols-2 lg:grid-cols-3">
-                {(
-                  [
-                    ['applyLongRest', 'Riposo lungo di gruppo (PS/PV al massimo)'],
-                    ['rechargeKeyStone', 'Ricarica Pietrachiave 10/10'],
-                    ['advanceDaycare', 'Avanzamento Pensione Pokémon (+1d6 PA/g)'],
-                    ['healLethalDamage', 'Guarigione Danni Letali (−1/giorno)'],
-                    [
-                      'consumeRations',
-                      'Consumo razioni/cibo dallo Zaino (avviso se mancano)',
-                    ],
-                    ['advanceEggs', 'Avanzamento Uova Pokémon (−N giorni)'],
-                    ['triggerHoneyGather', 'Abilità Mielincetta (+₽200/giorno)'],
-                    ['triggerRegenerator', 'Abilità Rigenergia (cura giornaliera)'],
-                    ['triggerPickup', 'Abilità Raccolta (tiro opzionale oggetti)'],
-                  ] as const
-                ).map(([key, label]) => (
+                {MANUAL_NEW_DAY_OPTION_ITEMS.map(([key, label]) => (
                   <label
                     key={key}
                     className="flex cursor-pointer items-start gap-2 rounded-lg border border-[var(--pr-border)] bg-[var(--pr-surface)] px-2.5 py-1.5 text-[11px] text-[var(--pr-text)] hover:border-[var(--pr-border-strong)]"
@@ -597,7 +672,7 @@ export function SceneClockPanel({
                   {isLive ? (
                     effectiveTickTargetIds.length === 0 ? (
                       <p className="text-[11px] text-[var(--pr-text-muted)]">
-                        Seleziona almeno un giocatore bersaglio per scegliere i Pokémon in Pensione.
+                        Seleziona almeno un giocatore bersaglio nella fascia in alto per scegliere i Pokémon in Pensione.
                       </p>
                     ) : (
                       <div className="space-y-2">
@@ -716,125 +791,75 @@ export function SceneClockPanel({
                   </p>
                 </div>
               )}
-
-              {/* Azioni primarie: Tick Nuovo Giorno + Centro Pokémon 1-clic */}
-              <div className="grid grid-cols-1 gap-2.5 lg:grid-cols-2">
-                <button
-                  type="button"
-                  disabled={tickBusy || isActionBusy('new-day-tick')}
-                  onClick={() => void handleRunManualNewDayTick()}
-                  className="inline-flex items-center justify-center gap-2 rounded-xl bg-amber-500 px-4 py-2.5 text-xs font-extrabold text-slate-950 transition-colors hover:bg-amber-400 disabled:opacity-50"
-                >
-                  <Sun className="h-4 w-4" aria-hidden="true" />
-                  <span>
-                    ☀️ Esegui Tick Nuovo Giorno (+{tickOptions.days}g)
-                  </span>
-                </button>
-
-                <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-emerald-500/35 bg-emerald-500/10 px-3 py-2">
-                  <div className="flex flex-wrap items-center gap-3 text-[11px] text-[var(--pr-accent-emerald)]">
-                    <label className="inline-flex min-h-6 cursor-pointer items-center gap-1.5">
-                      <input
-                        type="checkbox"
-                        checked={pokeCenterIncludePcBox}
-                        onChange={(e) =>
-                          setPokeCenterIncludePcBox(e.target.checked)
-                        }
-                        className="h-3.5 w-3.5 rounded accent-emerald-400"
-                      />
-                      <span>Includi Box PC</span>
-                    </label>
-                    <label className="inline-flex min-h-6 cursor-pointer items-center gap-1.5">
-                      <input
-                        type="checkbox"
-                        checked={pokeCenterRechargeKeyStone}
-                        onChange={(e) =>
-                          setPokeCenterRechargeKeyStone(e.target.checked)
-                        }
-                        className="h-3.5 w-3.5 rounded accent-emerald-400"
-                      />
-                      <span>Ricarica Pietrachiave</span>
-                    </label>
-                  </div>
-                  <button
-                    type="button"
-                    disabled={tickBusy || isActionBusy('pokecenter-heal')}
-                    onClick={() => void handleRunPokemonCenterGroupHeal()}
-                    className="rounded-lg bg-emerald-500 px-3 py-1.5 text-xs font-extrabold text-slate-950 transition-colors hover:bg-emerald-400 disabled:opacity-50"
-                  >
-                    🏥 Centro Pokémon (Gruppo)
-                  </button>
-                </div>
-              </div>
-
-              {/* Riepilogo Ultimo Tick (lastNewDayReport) */}
-              {activeLastNewDayReport && (() => {
-                const daycareTotalPa = Object.values(
-                  activeLastNewDayReport.daycarePaByPokemonId ?? {},
-                ).reduce((acc, v) => acc + v, 0);
-                return (
-                  <div className="space-y-2 rounded-xl border border-sky-500/35 bg-sky-500/10 p-3 text-xs">
-                    <div className="flex flex-wrap items-center justify-between gap-2">
-                      <span className="font-bold text-[var(--pr-accent-sky)]">
-                        📋 Riepilogo Ultimo Tick (+
-                        {activeLastNewDayReport.daysAdvanced}g)
-                      </span>
-                      <div className="flex flex-wrap items-center gap-1.5 text-[11px]">
-                        {(activeLastNewDayReport.readyToHatchEggIds ?? []).length > 0 && (
-                          <span className="rounded bg-amber-500/25 px-2 py-0.5 font-bold text-[var(--pr-accent-gold)]">
-                            🐣 {(activeLastNewDayReport.readyToHatchEggIds ?? []).length}{' '}
-                            Uova pronte alla schiusa!
-                          </span>
-                        )}
-                        {activeLastNewDayReport.honeyGatherPokedollars > 0 && (
-                          <span className="font-mono-num rounded bg-amber-500/15 px-2 py-0.5 font-semibold text-[var(--pr-accent-gold)]">
-                            🍯 Mielincetta: +₽
-                            {activeLastNewDayReport.honeyGatherPokedollars.toLocaleString(
-                              'it-IT',
-                            )}
-                          </span>
-                        )}
-                        {daycareTotalPa > 0 && (
-                          <span className="font-mono-num rounded bg-sky-500/20 px-2 py-0.5 font-semibold text-[var(--pr-accent-sky)]">
-                            🏫 Pensione: +{daycareTotalPa} PA
-                          </span>
-                        )}
-                      </div>
-                    </div>
-
-                    {(activeLastNewDayReport.summaryLinesIt ?? []).length > 0 && (
-                      <ul className="list-disc space-y-0.5 pl-4 text-[11px] text-[var(--pr-text)]">
-                        {(activeLastNewDayReport.summaryLinesIt ?? []).map((line, idx) => (
-                          <li key={`tick-sum-${idx}`}>{line}</li>
-                        ))}
-                      </ul>
-                    )}
-
-                    {(activeLastNewDayReport.pickupFinds ?? []).length > 0 && (
-                      <div className="rounded-lg border border-emerald-500/30 bg-emerald-500/10 px-2.5 py-1.5 text-[11px] text-[var(--pr-accent-emerald)]">
-                        <strong>🎒 Raccolta:</strong>{' '}
-                        {(activeLastNewDayReport.pickupFinds ?? [])
-                          .map(
-                            (f) =>
-                              `${f.pokemonName} → +${f.quantity}× ${data.itemsMap[f.itemId]?.nameIt ?? f.itemId}`,
-                          )
-                          .join(' • ')}
-                      </div>
-                    )}
-
-                    {(activeLastNewDayReport.warningsIt ?? []).length > 0 && (
-                      <div className="space-y-0.5 rounded-lg border border-amber-500/40 bg-amber-500/15 px-2.5 py-1.5 text-[11px] text-[var(--pr-accent-gold)]">
-                        {(activeLastNewDayReport.warningsIt ?? []).map((w, idx) => (
-                          <div key={`tick-warn-${idx}`}>⚠️ {w}</div>
-                        ))}
-                      </div>
-                    )}
-                  </div>
-                );
-              })()}
             </div>
           )}
         </div>
+
+        {/* Riepilogo Ultimo Tick (lastNewDayReport): sempre visibile anche con opzioni chiuse */}
+        {activeLastNewDayReport && (() => {
+          const daycareTotalPa = Object.values(
+            activeLastNewDayReport.daycarePaByPokemonId ?? {},
+          ).reduce((acc, v) => acc + v, 0);
+          return (
+            <div className="space-y-2 rounded-xl border border-sky-500/35 bg-sky-500/10 p-3 text-xs">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <span className="font-bold text-[var(--pr-accent-sky)]">
+                  📋 Riepilogo Ultimo Tick (+
+                  {activeLastNewDayReport.daysAdvanced}g)
+                </span>
+                <div className="flex flex-wrap items-center gap-1.5 text-[11px]">
+                  {(activeLastNewDayReport.readyToHatchEggIds ?? []).length > 0 && (
+                    <span className="rounded bg-amber-500/25 px-2 py-0.5 font-bold text-[var(--pr-accent-gold)]">
+                      🐣 {(activeLastNewDayReport.readyToHatchEggIds ?? []).length}{' '}
+                      Uova pronte alla schiusa!
+                    </span>
+                  )}
+                  {activeLastNewDayReport.honeyGatherPokedollars > 0 && (
+                    <span className="font-mono-num rounded bg-amber-500/15 px-2 py-0.5 font-semibold text-[var(--pr-accent-gold)]">
+                      🍯 Mielincetta: +₽
+                      {activeLastNewDayReport.honeyGatherPokedollars.toLocaleString(
+                        'it-IT',
+                      )}
+                    </span>
+                  )}
+                  {daycareTotalPa > 0 && (
+                    <span className="font-mono-num rounded bg-sky-500/20 px-2 py-0.5 font-semibold text-[var(--pr-accent-sky)]">
+                      🏫 Pensione: +{daycareTotalPa} PA
+                    </span>
+                  )}
+                </div>
+              </div>
+
+              {(activeLastNewDayReport.summaryLinesIt ?? []).length > 0 && (
+                <ul className="list-disc space-y-0.5 pl-4 text-[11px] text-[var(--pr-text)]">
+                  {(activeLastNewDayReport.summaryLinesIt ?? []).map((line, idx) => (
+                    <li key={`tick-sum-${idx}`}>{line}</li>
+                  ))}
+                </ul>
+              )}
+
+              {(activeLastNewDayReport.pickupFinds ?? []).length > 0 && (
+                <div className="rounded-lg border border-emerald-500/30 bg-emerald-500/10 px-2.5 py-1.5 text-[11px] text-[var(--pr-accent-emerald)]">
+                  <strong>🎒 Raccolta:</strong>{' '}
+                  {(activeLastNewDayReport.pickupFinds ?? [])
+                    .map(
+                      (f) =>
+                        `${f.pokemonName} → +${f.quantity}× ${data.itemsMap[f.itemId]?.nameIt ?? f.itemId}`,
+                    )
+                    .join(' • ')}
+                </div>
+              )}
+
+              {(activeLastNewDayReport.warningsIt ?? []).length > 0 && (
+                <div className="space-y-0.5 rounded-lg border border-amber-500/40 bg-amber-500/15 px-2.5 py-1.5 text-[11px] text-[var(--pr-accent-gold)]">
+                  {(activeLastNewDayReport.warningsIt ?? []).map((w, idx) => (
+                    <div key={`tick-warn-${idx}`}>⚠️ {w}</div>
+                  ))}
+                </div>
+              )}
+            </div>
+          );
+        })()}
       </section>
     </>
   );

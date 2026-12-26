@@ -186,7 +186,10 @@ export function useMasterTabController(data: GameData) {
   const localTrainer = useMemo(() => normalizeTrainer(rawTrainer), [rawTrainer]);
 
   // Blocco 3.0-J: Tick Manuale Nuovo Giorno & Centro Pokémon di Gruppo
-  const [newDayPanelOpen, setNewDayPanelOpen] = useState<boolean>(true);
+  const [newDayPanelOpen, setNewDayPanelOpen] = useState<boolean>(false);
+  const [dayAdvanceMode, setDayAdvanceMode] = useState<
+    'mechanical' | 'narrative'
+  >('mechanical');
   const [tickOptions, setTickOptions] = useState<ManualNewDayOptions>(() => ({
     ...DEFAULT_MANUAL_NEW_DAY_OPTIONS,
   }));
@@ -1410,6 +1413,12 @@ export function useMasterTabController(data: GameData) {
         showMasterToast(msg);
         if (isLive) void appendRoomLog('info', msg);
         else appendCombatLog('info', msg);
+      } else if (logPrefix) {
+        const clockLabel = `Giorno ${nextClock.day} • ${TIME_OF_DAY_LABELS_IT[nextClock.timeOfDay]} • ${SCENE_ENVIRONMENT_LABELS_IT[nextClock.environment]} (Scena #${nextClock.sceneCount})`;
+        const msg = `🕒 [Master] ${logPrefix}: ${clockLabel}.`;
+        showMasterToast(msg);
+        if (isLive) void appendRoomLog('info', msg);
+        else appendCombatLog('info', msg);
       }
     });
   };
@@ -1423,11 +1432,11 @@ export function useMasterTabController(data: GameData) {
     );
     const label =
       action === 'next-day'
-        ? 'Nuovo Giorno'
+        ? 'Nuovo Giorno (solo orologio narrativo)'
         : action === 'toggle-time'
           ? dayChanged
-            ? 'Alba / Nuovo Giorno'
-            : 'Cambio Fascia Oraria'
+            ? 'Alba (solo orologio)'
+            : 'Cambio Fascia Oraria (solo orologio)'
           : 'Nuova Scena';
     void handleUpdateSceneClock(nextClock, dayChanged ? 'day' : 'scene', label);
   };
@@ -1544,13 +1553,13 @@ export function useMasterTabController(data: GameData) {
 
   const handleExecuteGroupRest = async (mode: GroupRestMode) => {
     if (mode === 'pokecenter') {
-      await handleRunPokemonCenterGroupHeal(effectiveRewardTargetIds);
+      await handleRunPokemonCenterGroupHeal(effectiveTickTargetIds);
       return;
     }
     const consumeFood = consumeRestFood;
     await runBusyAction('group-rest', async () => {
       if (isLive) {
-        if (effectiveRewardTargetIds.length === 0) {
+        if (effectiveTickTargetIds.length === 0) {
           showMasterToast(
             'Seleziona almeno un partecipante destinatario.',
             'error',
@@ -1558,7 +1567,7 @@ export function useMasterTabController(data: GameData) {
           return;
         }
         const res = await runRoomGroupRest(
-          effectiveRewardTargetIds,
+          effectiveTickTargetIds,
           data.speciesMap,
           { mode, consumeFood },
         );
@@ -1661,6 +1670,14 @@ export function useMasterTabController(data: GameData) {
         setTickBusy(false);
       }
     });
+  };
+
+  const handlePrimaryNewDayAction = async () => {
+    if (dayAdvanceMode === 'narrative') {
+      handleAdvanceSceneAction('next-day');
+      return;
+    }
+    await handleRunManualNewDayTick();
   };
 
   const effectiveAwardTargetId =
@@ -2447,6 +2464,8 @@ export function useMasterTabController(data: GameData) {
     handleSendWildToArena,
     handleStartEditNpc,
     handleStartExtendedCheck,
+    dayAdvanceMode,
+    handlePrimaryNewDayAction,
     handleTabListKeyDown,
     handleToggleLockPokedex,
     handleToggleObjective,
@@ -2536,6 +2555,7 @@ export function useMasterTabController(data: GameData) {
     setAwardTargetId,
     setBadgeNameInput,
     setConsumeRestFood,
+    setDayAdvanceMode,
     setEggDaysInput,
     setEggLabelInput,
     setEggPanelOpen,
