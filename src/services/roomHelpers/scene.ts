@@ -348,19 +348,25 @@ export function mergeSnapshotIntoRoomDoc(
     };
   }
 
+  const rawHostAuthUid = current.players?.[current.hostId]?.authUid;
   const currentHostAuthUid =
-    typeof current.players?.[current.hostId]?.authUid === 'string' &&
-    current.players[current.hostId].authUid!.trim().length > 0
-      ? current.players[current.hostId].authUid
+    typeof rawHostAuthUid === 'string' && rawHostAuthUid.trim().length > 0
+      ? rawHostAuthUid
       : typeof current.masterUid === 'string' && current.masterUid.trim().length > 0
         ? current.masterUid
         : undefined;
 
   // Anti-lockout host: garantisce che current.hostId mantenga sempre un'entry role === 'master'
   if (current.hostId && isSafePlayerKey(current.hostId)) {
-    if (Object.prototype.hasOwnProperty.call(mergedPlayers, current.hostId)) {
+    const existingHost = Object.prototype.hasOwnProperty.call(
+      mergedPlayers,
+      current.hostId,
+    )
+      ? mergedPlayers[current.hostId]
+      : undefined;
+    if (existingHost) {
       mergedPlayers[current.hostId] = {
-        ...mergedPlayers[current.hostId],
+        ...existingHost,
         playerId: current.hostId,
         role: 'master',
       };
@@ -368,8 +374,11 @@ export function mergeSnapshotIntoRoomDoc(
       const snapshotMasterKey = Object.keys(mergedPlayers).find(
         (pid) => mergedPlayers[pid]?.role === 'master',
       );
-      if (snapshotMasterKey) {
-        const remappedMaster = mergedPlayers[snapshotMasterKey];
+      const remappedMaster = snapshotMasterKey
+        ? mergedPlayers[snapshotMasterKey]
+        : undefined;
+      const currentHostPlayer = current.players?.[current.hostId];
+      if (snapshotMasterKey && remappedMaster) {
         delete mergedPlayers[snapshotMasterKey];
         mergedPlayers[current.hostId] = {
           ...remappedMaster,
@@ -377,9 +386,9 @@ export function mergeSnapshotIntoRoomDoc(
           role: 'master',
           updatedAt: now,
         };
-      } else if (current.players?.[current.hostId]) {
+      } else if (currentHostPlayer) {
         mergedPlayers[current.hostId] = {
-          ...stripPlayerAuthUid(normalizeRoomPlayerEntry(current.players[current.hostId])),
+          ...stripPlayerAuthUid(normalizeRoomPlayerEntry(currentHostPlayer)),
           playerId: current.hostId,
           role: 'master',
           updatedAt: now,
@@ -399,13 +408,16 @@ export function mergeSnapshotIntoRoomDoc(
       }
     }
 
-    const hostEntry = stripPlayerAuthUid(mergedPlayers[current.hostId]);
-    mergedPlayers[current.hostId] = {
-      ...hostEntry,
-      playerId: current.hostId,
-      role: 'master',
-      ...(currentHostAuthUid ? { authUid: currentHostAuthUid } : {}),
-    };
+    const currentMergedHost = mergedPlayers[current.hostId];
+    if (currentMergedHost) {
+      const hostEntry = stripPlayerAuthUid(currentMergedHost);
+      mergedPlayers[current.hostId] = {
+        ...hostEntry,
+        playerId: current.hostId,
+        role: 'master',
+        ...(currentHostAuthUid ? { authUid: currentHostAuthUid } : {}),
+      };
+    }
   }
 
   // Invariante singolo Master: ogni partecipante diverso da current.hostId ha sempre role: 'player'.

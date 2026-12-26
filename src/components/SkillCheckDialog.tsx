@@ -582,9 +582,12 @@ export function SkillCheckDialog({
         : 'none';
 
     setActorKind(effectiveSubject);
-    if (effectiveSubject === 'pokemon' && team[0]) {
+    const firstTeamPokemon = team[0];
+    if (effectiveSubject === 'pokemon' && firstTeamPokemon) {
       setSelectedPokemonId((prev) =>
-        team.some((p) => p.instanceId === prev) ? prev : team[0].instanceId,
+        team.some((p) => p.instanceId === prev)
+          ? prev
+          : firstTeamPokemon.instanceId,
       );
     }
     setTrainerAttr(nextTrainerAttr);
@@ -1056,6 +1059,7 @@ export function SkillCheckDialog({
       const opt =
         opposedPokemonOptions.find((o) => o.key === side.pokemonKey) ??
         opposedPokemonOptions[0];
+      if (!opt) return null;
       const sp = data.speciesMap[opt.pokemon.speciesId];
       if (!sp) return null;
       const curPkmnWill =
@@ -2029,7 +2033,7 @@ export function SkillCheckDialog({
                     onClick={() => {
                       setTrainerAttr(preset.attr);
                       setTrainerSkill(preset.skill);
-                      setContextLabel(preset.label.split(' (')[0]);
+                      setContextLabel(preset.label.split(' (')[0] ?? preset.label);
                     }}
                     className="pr-btn-compact rounded-md border border-[var(--pr-border-strong)] bg-[var(--pr-surface-alt)] px-2 py-1 text-[11px] font-medium text-[var(--pr-text-muted)] transition-colors hover:border-[var(--pr-accent-gold)]/60 hover:text-[var(--pr-text)]"
                   >
@@ -2651,7 +2655,7 @@ export function SkillCheckDialog({
                             : 'border-[var(--pr-border)] bg-[var(--pr-surface-inset)] text-[var(--pr-text-muted)]'
                         }`}
                       >
-                        {targetStatuses.length > 0 && (
+                        {targetStatuses[0] && (
                           <StatusIcon
                             status={targetStatuses[0].id}
                             size={12}

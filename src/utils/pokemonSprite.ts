@@ -671,8 +671,11 @@ function finalizeSpeciesFormSlug(baseSlug: string, formSuffix: string): string {
 
 function resolveBaseDexNumber(target: PokemonSpriteTarget): number {
   const rawId = (target.id ?? target.speciesId ?? '').trim().toLowerCase();
-  if (rawId && rawId in POKEROLE_BASE_DEX_OVERRIDES) {
-    return POKEROLE_BASE_DEX_OVERRIDES[rawId];
+  if (rawId && Object.hasOwn(POKEROLE_BASE_DEX_OVERRIDES, rawId)) {
+    const override = POKEROLE_BASE_DEX_OVERRIDES[rawId];
+    if (override !== undefined) {
+      return override;
+    }
   }
   const num = Math.trunc(Number(target.dexNumber));
   return Number.isFinite(num) && num > 0 ? num : 1;
@@ -713,8 +716,11 @@ export function normalizePokeApiFormSlug(
   }
 
   // 2. Direct Pokérole 3.0 special form ID dictionary
-  if (rawId && rawId in POKEROLE_ID_TO_POKEAPI_SLUG) {
-    return POKEROLE_ID_TO_POKEAPI_SLUG[rawId];
+  if (rawId && Object.hasOwn(POKEROLE_ID_TO_POKEAPI_SLUG, rawId)) {
+    const slug = POKEROLE_ID_TO_POKEAPI_SLUG[rawId];
+    if (slug !== undefined) {
+      return slug;
+    }
   }
 
   // 3. Known base species (including hyphenated base Pokémon like Ho-Oh, Porygon-Z, Paradoxes)
@@ -725,19 +731,19 @@ export function normalizePokeApiFormSlug(
   // 4. Prefix patterns in `id`: mega-charizard-x, gigamax-gengar, gmax-pikachu, origin-giratina
   if (rawId) {
     const megaPrefix = rawId.match(/^mega-(.+?)(?:-([xyz]))?$/);
-    if (megaPrefix) {
+    if (megaPrefix?.[1]) {
       const base = extractCleanBaseSlug(megaPrefix[1]);
       const variant = megaPrefix[2] ? `mega-${megaPrefix[2]}` : 'mega';
       return finalizeSpeciesFormSlug(base, variant);
     }
 
     const gmaxPrefix = rawId.match(/^(?:gigamax|gigantamax|gmax)-(.+)$/);
-    if (gmaxPrefix) {
+    if (gmaxPrefix?.[1]) {
       return finalizeSpeciesFormSlug(extractCleanBaseSlug(gmaxPrefix[1]), 'gmax');
     }
 
     const originPrefix = rawId.match(/^origin-(.+)$/);
-    if (originPrefix) {
+    if (originPrefix?.[1]) {
       return finalizeSpeciesFormSlug(
         extractCleanBaseSlug(originPrefix[1]),
         'origin',
@@ -748,13 +754,13 @@ export function normalizePokeApiFormSlug(
     const suffixMatch = rawId.match(
       /^(.+?)-(mega(?:-[xyz])?|alola|alolan|galar|galarian|hisui|hisuian|paldea|paldean|gmax|gigamax|gigantamax|primal|archeo|origin)$/,
     );
-    if (suffixMatch) {
+    if (suffixMatch?.[1] && suffixMatch[2]) {
       const base = extractCleanBaseSlug(suffixMatch[1]);
       const norm = normalizeFormSuffix(suffixMatch[2]);
       return norm ? finalizeSpeciesFormSlug(base, norm) : null;
     }
 
-    if (rawId in STATIC_FORM_SPRITE_IDS) {
+    if (Object.hasOwn(STATIC_FORM_SPRITE_IDS, rawId)) {
       return rawId;
     }
   }
@@ -762,7 +768,7 @@ export function normalizePokeApiFormSlug(
   // 5. Name-based detection when `id` is absent or generic (e.g. "Mega-Charizard X", "Vulpix (Alola)", "Gengar (Gigamax)")
   if (rawName) {
     const megaName = rawName.match(/^Mega[-\s]+(.+?)(?:\s+([XYZ]))?$/i);
-    if (megaName) {
+    if (megaName?.[1]) {
       const base = extractCleanBaseSlug(megaName[1]);
       const variant = megaName[2]
         ? `mega-${megaName[2].toLowerCase()}`
@@ -771,12 +777,12 @@ export function normalizePokeApiFormSlug(
     }
 
     const gmaxName = rawName.match(/^(?:Gigamax|Gigantamax|G-?Max)\s+(.+)$/i);
-    if (gmaxName) {
+    if (gmaxName?.[1]) {
       return finalizeSpeciesFormSlug(extractCleanBaseSlug(gmaxName[1]), 'gmax');
     }
 
     const parenMatch = rawName.match(/^(.+?)\s*\(([^)]+)\)\s*$/);
-    if (parenMatch) {
+    if (parenMatch?.[1] && parenMatch[2]) {
       const norm = normalizeFormSuffix(parenMatch[2]);
       if (
         norm &&
@@ -990,8 +996,10 @@ export function getPokemonFallbackInitials(name?: string): string {
     .trim();
   if (!cleaned) return '?';
   const words = cleaned.split(/[\s-]+/).filter(Boolean);
-  if (words.length >= 2) {
-    return `${words[0][0] ?? ''}${words[1][0] ?? ''}`.toUpperCase();
+  const firstWord = words[0];
+  const secondWord = words[1];
+  if (firstWord && secondWord) {
+    return `${firstWord[0] ?? ''}${secondWord[0] ?? ''}`.toUpperCase();
   }
   return cleaned.slice(0, 2).toUpperCase();
 }

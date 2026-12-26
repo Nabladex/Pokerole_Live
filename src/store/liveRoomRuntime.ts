@@ -2228,6 +2228,7 @@ export function createLiveRoomRuntimeActions(
                       );
                     }
                     const [pid, instId] = refId.split(':');
+                    if (!pid || !instId) return null;
                     return (
                       doc.players?.[pid]?.team?.find(
                         (m) => m.instanceId === instId,

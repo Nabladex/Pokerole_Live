@@ -767,8 +767,7 @@ export function evaluateMultiTargetBatchPlan(
       ? redirection.reason
       : undefined);
 
-  for (let index = 0; index < targetEntries.length; index += 1) {
-    const entry = targetEntries[index];
+  for (const entry of targetEntries) {
     const targetName = entry.targetName ?? entry.targetRefId;
     const reaction = pendingReactionsByTargetRefId[entry.targetRefId];
 
@@ -851,7 +850,7 @@ export function evaluateMultiTargetBatchPlan(
   let activeCursor = 0;
   const items: MultiTargetBatchPlanItem[] = rawItems.map((item, idx) => {
     const resolvedItem =
-      item.status === 'active' ? sortedActive[activeCursor++] : item;
+      (item.status === 'active' ? sortedActive[activeCursor++] : item) ?? item;
     return {
       ...resolvedItem,
       chargeWillPointOnce: shouldChargeWill && idx === 0,

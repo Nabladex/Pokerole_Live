@@ -56,15 +56,15 @@ export function resolveNextRovingTab<T extends string>(
 
   switch (key) {
     case 'ArrowRight':
-      if (currentIndex === -1) return tabs[0];
-      return tabs[(currentIndex + 1) % tabs.length];
+      if (currentIndex === -1) return tabs[0] ?? null;
+      return tabs[(currentIndex + 1) % tabs.length] ?? null;
     case 'ArrowLeft':
-      if (currentIndex === -1) return tabs[tabs.length - 1];
-      return tabs[(currentIndex - 1 + tabs.length) % tabs.length];
+      if (currentIndex === -1) return tabs[tabs.length - 1] ?? null;
+      return tabs[(currentIndex - 1 + tabs.length) % tabs.length] ?? null;
     case 'Home':
-      return tabs[0];
+      return tabs[0] ?? null;
     case 'End':
-      return tabs[tabs.length - 1];
+      return tabs[tabs.length - 1] ?? null;
     default:
       return null;
   }

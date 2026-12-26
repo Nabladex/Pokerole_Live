@@ -228,11 +228,10 @@ export function rollContestIntroduction(
       ? Math.floor(options.now)
       : Date.now();
   const idx = contest.participants.findIndex((p) => p.id === participantId);
-  if (idx === -1) {
+  const target = idx >= 0 ? contest.participants[idx] : undefined;
+  if (!target) {
     throw new Error(`Partecipante non trovato: ${participantId}`);
   }
-
-  const target = contest.participants[idx];
   const socialStat = clampFiniteInt(target.socialStats[contest.category], 1, 1, 5);
   const performSkill = clampFiniteInt(target.performSkill, 0, 0, 5);
   const bonusDice = clampFiniteInt(
@@ -386,7 +385,7 @@ export function rollContestAppeal(
     );
   }
 
-  const actor = contest.participants[idx];
+  const actor = contest.participants[idx] ?? currentTurnParticipant;
   const categoryMatches = moveCategory === contest.category;
   const repeatPenalty = Boolean(actor.lastMoveId && actor.lastMoveId === input.move.id);
   const wasJammed = Boolean(actor.isJammed);

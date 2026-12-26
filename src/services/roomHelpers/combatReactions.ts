@@ -221,6 +221,14 @@ export function resolvePendingReactionByIdInArena(params: {
   }
 
   const current = queue[targetIndex];
+  if (!current) {
+    return {
+      updated: false,
+      prompt: null,
+      nextArena: arena,
+      actionIncremented: false,
+    };
+  }
   if (current.status !== 'pending') {
     return {
       updated: false,

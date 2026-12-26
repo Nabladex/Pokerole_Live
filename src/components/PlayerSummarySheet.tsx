@@ -285,17 +285,23 @@ export function PlayerSummarySheet({
               <span className="text-[9px] font-bold uppercase text-[var(--pr-text-muted)]">
                 Stato
               </span>
-              {statuses.length === 0 ? (
-                <span className="inline-flex items-center gap-0.5 rounded bg-[#1E6B40] px-1.5 py-0.5 text-[10px] font-bold text-white">
-                  <Check className="h-2.5 w-2.5" aria-hidden="true" />
-                  In Salute
-                </span>
-              ) : (
-                <span className="inline-flex items-center gap-0.5 truncate rounded bg-[#D99B26] px-1.5 py-0.5 text-[10px] font-bold text-[#1C1C1B]">
-                  <StatusIcon status={statuses[0].id} size={10} />
-                  {STATUS_LABELS_IT[statuses[0].id] ?? statuses[0].id}
-                </span>
-              )}
+              {(() => {
+                const firstStatus = statuses[0];
+                if (!firstStatus) {
+                  return (
+                    <span className="inline-flex items-center gap-0.5 rounded bg-[#1E6B40] px-1.5 py-0.5 text-[10px] font-bold text-white">
+                      <Check className="h-2.5 w-2.5" aria-hidden="true" />
+                      In Salute
+                    </span>
+                  );
+                }
+                return (
+                  <span className="inline-flex items-center gap-0.5 truncate rounded bg-[#D99B26] px-1.5 py-0.5 text-[10px] font-bold text-[#1C1C1B]">
+                    <StatusIcon status={firstStatus.id} size={10} />
+                    {STATUS_LABELS_IT[firstStatus.id] ?? firstStatus.id}
+                  </span>
+                );
+              })()}
             </div>
             <div className="flex items-center justify-between gap-1 rounded-lg bg-[var(--pr-surface)] px-2.5 py-1.5 text-[var(--pr-text)]">
               <span className="text-[9px] font-bold uppercase text-[var(--pr-text-muted)]">

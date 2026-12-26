@@ -1837,11 +1837,16 @@ export function MasterPlayerInspectorDialog({
                               <span className="font-semibold text-[var(--pr-text)]">
                                 {egg.label}
                               </span>{' '}
-                              {egg.speciesId && data.speciesMap[egg.speciesId] && (
-                                <span className="text-[var(--pr-text-muted)]">
-                                  ({data.speciesMap[egg.speciesId].name})
-                                </span>
-                              )}
+                              {(() => {
+                                const eggSpecies = egg.speciesId
+                                  ? data.speciesMap[egg.speciesId]
+                                  : undefined;
+                                return eggSpecies ? (
+                                  <span className="text-[var(--pr-text-muted)]">
+                                    ({eggSpecies.name})
+                                  </span>
+                                ) : null;
+                              })()}
                             </div>
                             <div className="flex shrink-0 items-center gap-1.5">
                               <span

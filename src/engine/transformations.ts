@@ -307,7 +307,7 @@ export function getMorphosynchroInfo(
 
   return {
     level,
-    titleIt: currentEntry.titleIt,
+    titleIt: currentEntry?.titleIt ?? 'Livello 0 — Nessuna Morfosintonia',
     bondTotal,
     benefitsIt: buildMorphosynchroBenefits(unlockedLevels, selectedChoices),
     unlockedLevels,

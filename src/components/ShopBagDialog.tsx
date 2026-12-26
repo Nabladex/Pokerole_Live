@@ -244,14 +244,15 @@ export function ShopBagDialog({
   const [targetPokemonId, setTargetPokemonId] = useState<string>(
     team[0]?.instanceId ?? '',
   );
+  const defaultExpensePreset = FREE_EXPENSE_PRESETS[0];
   const [expenseReason, setExpenseReason] = useState<string>(
-    FREE_EXPENSE_PRESETS[0].labelIt,
+    defaultExpensePreset?.labelIt ?? '',
   );
   const [expenseAmount, setExpenseAmount] = useState<number>(
-    FREE_EXPENSE_PRESETS[0].defaultCost,
+    defaultExpensePreset?.defaultCost ?? 0,
   );
   const [expenseAmountDraft, setExpenseAmountDraft] = useState<string>(
-    String(FREE_EXPENSE_PRESETS[0].defaultCost),
+    String(defaultExpensePreset?.defaultCost ?? 0),
   );
   const [transferTargetId, setTransferTargetId] = useState<string>('');
   const [transferMoneyAmount, setTransferMoneyAmount] = useState<number>(100);

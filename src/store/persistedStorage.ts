@@ -74,8 +74,7 @@ export function areStorageValuesShallowEqual<S>(
   const nextKeys = Object.keys(nextState);
   if (prevKeys.length !== nextKeys.length) return false;
 
-  for (let i = 0; i < nextKeys.length; i += 1) {
-    const key = nextKeys[i];
+  for (const key of nextKeys) {
     if (!Object.prototype.hasOwnProperty.call(prevState, key)) {
       return false;
     }

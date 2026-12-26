@@ -178,7 +178,8 @@ function reconcileContestRoundAfterAppeal(
   if (remainingIndices.length > 0) {
     const preferredNext =
       remainingIndices.find((idx) => idx >= updatedContest.activeTurnIndex) ??
-      remainingIndices[0];
+      remainingIndices[0] ??
+      0;
     if (
       updatedContest.phase === 'results' ||
       updatedContest.currentRound !== prevContest.currentRound

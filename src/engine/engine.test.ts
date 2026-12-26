@@ -21430,6 +21430,43 @@ describe('Engine Boundary Guards (NaN, Empty Inputs, OHKO, RNG, and Invalid Rank
     expect(bothBreakdown.formulaText).not.toContain('undefined');
   });
 
+  it('clamps malformed rng outputs in resolveContactStatusAbilities (effect-spore) without undefined statuses', () => {
+    const bulbasaur = speciesMap.bulbasaur;
+    const attacker = {
+      ...createPokemonFromSpecies(bulbasaur, 'starter', movesMap, {
+        defenseMode: 'videogame',
+        nickname: 'Attaccante',
+      }),
+      abilityId: 'blaze',
+    };
+    const defender = {
+      ...createPokemonFromSpecies(bulbasaur, 'starter', movesMap, {
+        defenseMode: 'videogame',
+        nickname: 'Difensore',
+      }),
+      abilityId: 'effect-spore',
+    };
+
+    for (const badChoiceRoll of [-1, Number.NaN, Number.POSITIVE_INFINITY, 5]) {
+      let callCount = 0;
+      const res = resolveContactStatusAbilities({
+        attacker,
+        attackerTypes: ['Normal'],
+        defender,
+        defenderTypes: ['Grass'],
+        move: { category: 'Physical', isRanged: false },
+        rng: () => {
+          callCount += 1;
+          // First 3 rolls are the 3 chance dice (0.99 => die 6 => triggered), 4th roll picks status
+          return callCount <= 3 ? 0.99 : badChoiceRoll;
+        },
+      });
+      expect(['paralysis', 'poison', 'sleep']).toContain(res.attackerStatus);
+      expect(res.defenderAbilityTriggered).toBe('Spargispora');
+      expect(res.logs.join(' ')).not.toContain('undefined');
+    }
+  });
+
   it('clamps malformed rng outputs and handles empty arrays in pickFrom and generateQuickLootForRank', () => {
     expect(pickFrom([], () => 0.5)).toBeUndefined();
     expect(pickFrom(['a', 'b', 'c'], () => Number.NaN)).toBe('a');

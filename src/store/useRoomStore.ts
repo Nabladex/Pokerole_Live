@@ -862,8 +862,7 @@ function deepEqual(a: unknown, b: unknown): boolean {
   const keysA = Object.keys(objA);
   const keysB = Object.keys(objB);
   if (keysA.length !== keysB.length) return false;
-  for (let i = 0; i < keysA.length; i += 1) {
-    const key = keysA[i];
+  for (const key of keysA) {
     if (!Object.prototype.hasOwnProperty.call(objB, key)) return false;
     if (!deepEqual(objA[key], objB[key])) return false;
   }
@@ -927,12 +926,11 @@ function reconcilePlayersRecord(
   let allSame = nextKeys.length === prevKeys.length;
   const reconciled: Record<string, RoomPlayerEntry> = {};
 
-  for (let i = 0; i < nextKeys.length; i += 1) {
-    const key = nextKeys[i];
+  for (const [key, rawNextEntry] of Object.entries(next)) {
     const prevEntry = Object.prototype.hasOwnProperty.call(prev, key)
       ? prev[key]
       : undefined;
-    const nextEntry = reconcilePlayerEntry(prevEntry, next[key]);
+    const nextEntry = reconcilePlayerEntry(prevEntry, rawNextEntry);
     reconciled[key] = nextEntry;
     if (!Object.is(prevEntry, nextEntry)) {
       allSame = false;

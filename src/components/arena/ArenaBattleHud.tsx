@@ -764,21 +764,26 @@ export function ArenaBattleHud({ ctx }: { ctx: MasterUiCtx }) {
       >
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div className="min-w-0 flex-1">
-            {activeArena.combatLog.length > 0 ? (
-              <p className="truncate text-[var(--pr-text)]">
-                <span className="font-mono-num mr-2 rounded bg-[var(--pr-surface-inset)] px-1.5 py-0.5 text-[10px] font-semibold text-[var(--pr-accent-gold)]">
-                  R{activeArena.combatLog[0].round}{' '}
-                  {activeArena.combatLog[0].timestamp}
-                </span>
-                <span>{activeArena.combatLog[0].text}</span>
-              </p>
-            ) : (
-              <p className="text-[var(--pr-text-muted)]">
-                Pronto alla lotta: seleziona una mossa in{' '}
-                <strong className="text-[var(--pr-text)]">⚔️ Lotta</strong> oppure
-                tocca un Pokémon sul campo per farlo agire.
-              </p>
-            )}
+            {(() => {
+              const latestLog = activeArena.combatLog[0];
+              if (!latestLog) {
+                return (
+                  <p className="text-[var(--pr-text-muted)]">
+                    Pronto alla lotta: seleziona una mossa in{' '}
+                    <strong className="text-[var(--pr-text)]">⚔️ Lotta</strong> oppure
+                    tocca un Pokémon sul campo per farlo agire.
+                  </p>
+                );
+              }
+              return (
+                <p className="truncate text-[var(--pr-text)]">
+                  <span className="font-mono-num mr-2 rounded bg-[var(--pr-surface-inset)] px-1.5 py-0.5 text-[10px] font-semibold text-[var(--pr-accent-gold)]">
+                    R{latestLog.round} {latestLog.timestamp}
+                  </span>
+                  <span>{latestLog.text}</span>
+                </p>
+              );
+            })()}
           </div>
           <div className="flex shrink-0 items-center gap-1.5">
             <button

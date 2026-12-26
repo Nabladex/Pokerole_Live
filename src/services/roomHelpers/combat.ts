@@ -1476,20 +1476,23 @@ export function deployNpcReplacementInRoomDoc(
         nextTracker = { ...nextTracker, entries };
       }
     } else if (replaceIdx >= 0) {
-      entries[replaceIdx] = {
-        ...entries[replaceIdx],
-        refId: slotRef,
-        displayName: nextPokemon.nickname,
-        entityKind: 'pokemon',
-      };
-      nextTracker = {
-        ...nextTracker,
-        entries,
-        activeTurnRefId:
-          nextTracker.activeTurnRefId === payload.replacedCombatantRefId
-            ? slotRef
-            : nextTracker.activeTurnRefId,
-      };
+      const existingEntry = entries[replaceIdx];
+      if (existingEntry) {
+        entries[replaceIdx] = {
+          ...existingEntry,
+          refId: slotRef,
+          displayName: nextPokemon.nickname,
+          entityKind: 'pokemon',
+        };
+        nextTracker = {
+          ...nextTracker,
+          entries,
+          activeTurnRefId:
+            nextTracker.activeTurnRefId === payload.replacedCombatantRefId
+              ? slotRef
+              : nextTracker.activeTurnRefId,
+        };
+      }
     }
   }
 

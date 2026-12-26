@@ -316,6 +316,7 @@ export function useMasterTabController(data: GameData) {
     if (nextIdx === null) return;
     e.preventDefault();
     const nextTab = tabs[nextIdx];
+    if (nextTab === undefined) return;
     onSelect(nextTab);
     const nextEl = document.getElementById(
       `${tabIdPrefix}-${group}-tab-${nextTab}`,

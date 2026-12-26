@@ -259,7 +259,8 @@ export function applyContestAppealInRoomDoc(
   if (remainingIndices.length > 0) {
     const preferredNext =
       remainingIndices.find((idx) => idx >= finalContest.activeTurnIndex) ??
-      remainingIndices[0];
+      remainingIndices[0] ??
+      0;
     if (
       finalContest.phase === 'results' ||
       finalContest.currentRound !== current.currentRound

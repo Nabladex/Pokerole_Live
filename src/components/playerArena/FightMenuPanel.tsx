@@ -176,17 +176,16 @@ export function FightMenuPanel({
                             onClick={() => {
                               const next = !p.useZMoveNext;
                               p.onToggleZMove(next);
+                              const firstCompatZMoveId =
+                                availTransforms.zMove.compatibleZMoveIds[0];
                               if (
                                 next &&
-                                availTransforms.zMove.compatibleZMoveIds
-                                  .length > 0 &&
+                                firstCompatZMoveId &&
                                 !availTransforms.zMove.compatibleZMoveIds.includes(
                                   p.activeMoveId,
                                 )
                               ) {
-                                p.onSelectMove(
-                                  availTransforms.zMove.compatibleZMoveIds[0],
-                                );
+                                p.onSelectMove(firstCompatZMoveId);
                               }
                             }}
                             className={`min-h-9 rounded-lg border-2 px-2.5 text-xs font-extrabold transition-colors ${

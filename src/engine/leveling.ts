@@ -370,12 +370,12 @@ export function generateWildPokemon(
 
   const chosenAbility =
     options.abilityId ??
-    (species.abilities.length > 0
-      ? species.abilities[pickSafeIndex(species.abilities.length)]
-      : 'overgrow');
+    species.abilities[pickSafeIndex(species.abilities.length)] ??
+    'overgrow';
   const chosenNature =
     options.nature ??
-    POKEROLE_NATURES_IT[pickSafeIndex(POKEROLE_NATURES_IT.length)];
+    POKEROLE_NATURES_IT[pickSafeIndex(POKEROLE_NATURES_IT.length)] ??
+    'Audace';
 
   const attributes: Record<PhysicalAttributeKey, number> = {
     strength: species.attributes.strength.min,
@@ -418,7 +418,7 @@ export function generateWildPokemon(
   while (socialRemaining > 0 && socialSafety < 100) {
     socialSafety++;
     const key = SOCIAL_KEYS[socialIdx % SOCIAL_KEYS.length];
-    if (socialAttributes[key] < 5) {
+    if (key && socialAttributes[key] < 5) {
       socialAttributes[key] += 1;
       socialRemaining -= 1;
     }
@@ -437,12 +437,12 @@ export function generateWildPokemon(
       const moveB = movesMap[b.moveId];
       const scoreA =
         getRankIndex(a.rank) * 4 +
-        (moveA.power > 0 ? 3 : 0) +
-        (species.types.includes(moveA.type) ? 2 : 0);
+        (moveA && moveA.power > 0 ? 3 : 0) +
+        (moveA && species.types.includes(moveA.type) ? 2 : 0);
       const scoreB =
         getRankIndex(b.rank) * 4 +
-        (moveB.power > 0 ? 3 : 0) +
-        (species.types.includes(moveB.type) ? 2 : 0);
+        (moveB && moveB.power > 0 ? 3 : 0) +
+        (moveB && species.types.includes(moveB.type) ? 2 : 0);
       return scoreB - scoreA;
     });
 
@@ -1949,7 +1949,7 @@ export function getEvolutionReadiness(
     RANK_ORDER.length - 1,
     baseRankIdx + rankStep,
   );
-  const legacyRequiredRank = RANK_ORDER[requiredRankIdx];
+  const legacyRequiredRank: RankId = RANK_ORDER[requiredRankIdx] ?? 'starter';
 
   const pokemonRankIdx = getRankIndex(pokemon.rank);
   const meetsTp = pokemon.trainingPoints >= requiredTp;

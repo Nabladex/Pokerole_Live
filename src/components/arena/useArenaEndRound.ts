@@ -546,7 +546,7 @@ export async function executeArenaEndRound(params: UseArenaEndRoundParams): Prom
               e.side === otherSide &&
               (postHpMap[e.refId] ?? 0) > 0,
           );
-          if (aliveOpponents.length === 1) {
+          if (aliveOpponents.length === 1 && aliveOpponents[0]) {
             suggestedDefenderId = aliveOpponents[0].refId;
           }
         }

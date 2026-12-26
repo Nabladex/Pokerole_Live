@@ -223,8 +223,9 @@ function randomInt(maxExclusive: number, rng?: () => number): number {
     const buf = new Uint8Array(1);
     for (;;) {
       webCrypto.getRandomValues(buf);
-      if (buf[0] < limit) {
-        return buf[0] % maxExclusive;
+      const val = buf[0];
+      if (val !== undefined && val < limit) {
+        return val % maxExclusive;
       }
     }
   }
@@ -232,8 +233,9 @@ function randomInt(maxExclusive: number, rng?: () => number): number {
   const buf = new Uint32Array(1);
   for (;;) {
     webCrypto.getRandomValues(buf);
-    if (buf[0] < limit) {
-      return buf[0] % maxExclusive;
+    const val = buf[0];
+    if (val !== undefined && val < limit) {
+      return val % maxExclusive;
     }
   }
 }
@@ -263,7 +265,7 @@ function randomAlphabetChars(
     webCrypto.getRandomValues(buf);
     for (let i = 0; i < buf.length && out.length < length; i += 1) {
       const value = buf[i];
-      if (value < limit) {
+      if (value !== undefined && value < limit) {
         out += alphabet[value % alphabetLen];
       }
     }
