@@ -97,6 +97,7 @@ export interface NeutralManeuverConfig {
   trainerSkill: TrainerSkillKey | null;
   requiredSuccesses: number;
   effectIt: string;
+  isHomebrew?: boolean;
 }
 
 export const NEUTRAL_MANEUVERS: Record<NeutralManeuverId, NeutralManeuverConfig> = {
@@ -118,6 +119,7 @@ export const NEUTRAL_MANEUVERS: Record<NeutralManeuverId, NeutralManeuverConfig>
     trainerSkill: 'brawl',
     requiredSuccesses: 2,
     effectIt: 'Fa cadere lo Strumento Tenuto o l’arma del bersaglio.',
+    isHomebrew: true,
   },
   shove: {
     id: 'shove',
@@ -127,6 +129,7 @@ export const NEUTRAL_MANEUVERS: Record<NeutralManeuverId, NeutralManeuverConfig>
     trainerSkill: 'athletic',
     requiredSuccesses: 2,
     effectIt: 'Allontana il bersaglio o lo fa cadere prono (−1 dado alla prossima azione).',
+    isHomebrew: true,
   },
   'body-shield': {
     id: 'body-shield',
@@ -228,8 +231,8 @@ export function rollPokemonManeuver(
       diceCount: dicePool,
     };
     const netSuccesses = sixes;
-    const succeeded = netSuccesses >= effectiveRequiredSuccesses;
-    const bonusDiceGranted = succeeded ? Math.min(6, sixes) : 0;
+    const bonusDiceGranted = Math.min(6, sixes);
+    const succeeded = bonusDiceGranted > 0;
 
     return {
       maneuver,
@@ -237,12 +240,12 @@ export function rollPokemonManeuver(
       dicePool,
       diceRoll,
       netSuccesses,
-      requiredSuccesses: effectiveRequiredSuccesses,
+      requiredSuccesses: 1,
       actionNumber: safeActionNumber,
       succeeded,
       bonusDiceGranted,
       isChanceRoll: true,
-      summaryText: `🤸 ${pokemon.nickname} usa ${maneuver.nameIt} (${dicePool} Dadi Opp. → ${sixes} × "6" / richiesti ${effectiveRequiredSuccesses}): ${
+      summaryText: `🤸 ${pokemon.nickname} usa ${maneuver.nameIt} (${dicePool} Dadi Opp. → ${sixes} × "6"): ${
         succeeded
           ? `RIUSCITA! Concede +${bonusDiceGranted} ${bonusDiceGranted === 1 ? 'dado' : 'dadi'} bonus all’alleato (max +6).`
           : 'Fallita.'
@@ -372,8 +375,8 @@ export function rollTrainerManeuver(
       diceCount: dicePool,
     };
     const netSuccesses = sixes;
-    const succeeded = netSuccesses >= effectiveRequiredSuccesses;
-    const bonusDiceGranted = succeeded ? Math.min(6, sixes) : 0;
+    const bonusDiceGranted = Math.min(6, sixes);
+    const succeeded = bonusDiceGranted > 0;
 
     return {
       maneuver,
@@ -381,12 +384,12 @@ export function rollTrainerManeuver(
       dicePool,
       diceRoll,
       netSuccesses,
-      requiredSuccesses: effectiveRequiredSuccesses,
+      requiredSuccesses: 1,
       actionNumber: safeActionNumber,
       succeeded,
       bonusDiceGranted,
       isChanceRoll: true,
-      summaryText: `🧑 ${trainer.name || 'Allenatore'} usa ${maneuver.nameIt} (${dicePool} Dadi Opp. → ${sixes} × "6" / richiesti ${effectiveRequiredSuccesses}): ${
+      summaryText: `🧑 ${trainer.name || 'Allenatore'} usa ${maneuver.nameIt} (${dicePool} Dadi Opp. → ${sixes} × "6"): ${
         succeeded
           ? `RIUSCITA! Concede +${bonusDiceGranted} ${bonusDiceGranted === 1 ? 'dado' : 'dadi'} bonus all’alleato (max +6).`
           : 'Fallita.'

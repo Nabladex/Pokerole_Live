@@ -171,6 +171,14 @@ export function sortTurnEntries(
 ): CombatantTurnEntry[] {
   const trickRoom = Boolean(options?.trickRoomActive);
   return [...entries].sort((a, b) => {
+    // Corebook v3.0 ITA [p. 56]: mid-round switch-ins awaiting next-round Initiative
+    // always sort after active combatants, even when Trick Room reverses Initiative.
+    const aAwaiting = Boolean(a.awaitingNextRoundInitiative);
+    const bAwaiting = Boolean(b.awaitingNextRoundInitiative);
+    if (aAwaiting !== bAwaiting) {
+      return aAwaiting ? 1 : -1;
+    }
+
     const aDelayed = Boolean(a.delayed) && !a.turnCompleted;
     const bDelayed = Boolean(b.delayed) && !b.turnCompleted;
     if (aDelayed !== bDelayed) {

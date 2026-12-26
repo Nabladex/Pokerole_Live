@@ -12135,8 +12135,9 @@ describe('Trick Room BattlefieldState synchronization', () => {
     });
 
     const orderedIds = (nextArena.turnTracker?.entries ?? []).map((e) => e.refId);
-    // Slowest-first order preserved via arena.battlefield.trickRoomActive fallback
-    expect(orderedIds).toEqual(['foe-mid', 'ally-slow', 'foe-fast']);
+    // Slowest-first order preserved via arena.battlefield.trickRoomActive fallback;
+    // waiting switch-in (awaitingNextRoundInitiative) sorts after active combatants [p. 56].
+    expect(orderedIds).toEqual(['ally-slow', 'foe-fast', 'foe-mid']);
     expect(nextArena.battlefield?.trickRoomActive).toBe(true);
 
     // Explicit payload.trickRoomActive: false overrides battlefield flag (fastest-first)

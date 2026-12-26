@@ -1015,10 +1015,12 @@ export function computeMultiClashAttackerDamageDelta(params: {
 }
 
 export interface AggregateMultiTargetOutcomeInput {
-  attacker: Pick<PokemonInstance, 'nickname' | 'abilityId' | 'volatileAbilityId'>;
+  attacker: Pick<PokemonInstance, 'nickname' | 'abilityId' | 'volatileAbilityId'> &
+    Partial<Pick<PokemonInstance, 'currentHp' | 'battleHpHealedThisRound'>>;
   perTargetResults: PerTargetOutcomeInput[];
   attackerMaxHp?: number;
   batchReactions?: readonly PendingReactionPrompt[];
+  masterOverride?: boolean;
 }
 
 /**
@@ -1029,7 +1031,13 @@ export interface AggregateMultiTargetOutcomeInput {
 export function aggregateMultiTargetOutcome(
   input: AggregateMultiTargetOutcomeInput,
 ): MultiTargetAggregatedOutcome {
-  const { attacker, perTargetResults, attackerMaxHp, batchReactions } = input;
+  const {
+    attacker,
+    perTargetResults,
+    attackerMaxHp,
+    batchReactions,
+    masterOverride,
+  } = input;
   const attackerHasMoxie = hasAbility(attacker, 'arroganza', 'moxie');
 
   const koTargetRefIds: string[] = [];
@@ -1111,8 +1119,40 @@ export function aggregateMultiTargetOutcome(
     }
   }
 
-  if (attackerMaxHp !== undefined && totalDrainHeal > attackerMaxHp) {
-    totalDrainHeal = attackerMaxHp;
+  // Corebook v3.0 ITA [p. 77, 82]: clamp drain healing to missing HP and 3 HP/Round cap (unless Master override).
+  const MAX_BATTLE_HEAL_PER_ROUND = 3;
+  if (attackerMaxHp !== undefined) {
+    const safeMaxHp = Math.max(0, Math.floor(attackerMaxHp));
+    const missingHp =
+      typeof attacker.currentHp === 'number' &&
+      Number.isFinite(attacker.currentHp)
+        ? Math.max(0, safeMaxHp - Math.floor(attacker.currentHp))
+        : safeMaxHp;
+    if (totalDrainHeal > missingHp) {
+      totalDrainHeal = missingHp;
+    }
+  }
+
+  const alreadyHealedThisRound = Math.max(
+    0,
+    Math.floor(attacker.battleHpHealedThisRound ?? 0),
+  );
+  const remainingRoundBudget = Math.max(
+    0,
+    MAX_BATTLE_HEAL_PER_ROUND - alreadyHealedThisRound,
+  );
+  if (totalDrainHeal > remainingRoundBudget) {
+    if (masterOverride) {
+      logLines.push(
+        `⚠️ Override Master: ${attacker.nickname} supera il limite di cura in lotta (${MAX_BATTLE_HEAL_PER_ROUND} PS/Round; già curati ${alreadyHealedThisRound} PS, assorbimento applicato +${totalDrainHeal} PS).`,
+      );
+    } else {
+      const rawDrainHeal = totalDrainHeal;
+      totalDrainHeal = remainingRoundBudget;
+      logLines.push(
+        `⚠️ Limite cura in lotta (${MAX_BATTLE_HEAL_PER_ROUND} PS/Round): assorbimento PS di ${attacker.nickname} ridotto da ${rawDrainHeal} a ${totalDrainHeal} PS in questo Round (Override Master disponibile).`,
+      );
+    }
   }
 
   const moxieStacks = attackerHasMoxie ? koTargetRefIds.length : 0;
