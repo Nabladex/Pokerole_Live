@@ -472,6 +472,7 @@ function AppShell() {
     setExtendedDialogOpen(false);
     setSkillRequestSnapshot(null);
     setManualSkillPrefill(null);
+    setExtendedDialogToken((t) => t + 1);
     setManualSkillCheckOpen(true);
   }, []);
 
@@ -1241,6 +1242,7 @@ function AppShell() {
                         setExtendedDialogOpen(false);
                         setSkillRequestSnapshot(null);
                         setManualSkillPrefill(prefill ?? null);
+                        setExtendedDialogToken((t) => t + 1);
                         setManualSkillCheckOpen(true);
                       }}
                     />

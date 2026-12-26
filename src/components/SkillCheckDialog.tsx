@@ -206,6 +206,86 @@ function toTrainerAttr(attr?: AttributeOrTraitKey): TrainerAttrKey {
   return attr;
 }
 
+export interface PrefillSelection {
+  trainerAttr: TrainerAttrKey;
+  trainerSkill: string;
+  pokemonAttr: AttributeOrTraitKey;
+  pokemonSkill: PokemonSkillKey | 'none';
+}
+
+export interface PrefillTokenUpdate {
+  dialogView: 'skill' | 'medicine';
+  checkMode: 'standard';
+  attachToExtended: boolean;
+  clearExtendedFeedback: boolean;
+  selection: PrefillSelection | null;
+}
+
+export function resolvePrefillTrainerAttr(raw?: string): TrainerAttrKey {
+  if (!raw) return 'insight';
+  const normalized = raw.trim().toLowerCase();
+  return TRAINER_ATTR_LIST.includes(normalized as TrainerAttrKey)
+    ? (normalized as TrainerAttrKey)
+    : 'insight';
+}
+
+export function resolvePrefillPokemonAttr(raw?: string): AttributeOrTraitKey {
+  if (!raw) return 'vitality';
+  const normalized = raw.trim().toLowerCase();
+  return POKEMON_ATTR_LIST.some((a) => a.key === normalized)
+    ? (normalized as AttributeOrTraitKey)
+    : 'vitality';
+}
+
+export function resolvePrefillTrainerSkill(raw?: string): string {
+  if (!raw) return 'alert';
+  const normalized = raw.trim().toLowerCase();
+  return TRAINER_SKILL_SET.has(normalized) ? normalized : 'alert';
+}
+
+export function resolvePrefillPokemonSkill(
+  raw?: string,
+): PokemonSkillKey | 'none' {
+  if (!raw) return 'athletic';
+  const normalized = raw.trim().toLowerCase();
+  return POKEMON_SKILL_SET.has(normalized)
+    ? (normalized as PokemonSkillKey)
+    : 'athletic';
+}
+
+export function resolvePrefillSelection(
+  prefillAttribute?: string,
+  prefillSkill?: string,
+): PrefillSelection {
+  return {
+    trainerAttr: resolvePrefillTrainerAttr(prefillAttribute),
+    trainerSkill: resolvePrefillTrainerSkill(prefillSkill),
+    pokemonAttr: resolvePrefillPokemonAttr(prefillAttribute),
+    pokemonSkill: resolvePrefillPokemonSkill(prefillSkill),
+  };
+}
+
+export function computePrefillTokenUpdate(params: {
+  initialMode: 'standard' | 'extended' | 'medicine';
+  hasMasterRequest: boolean;
+  prefillAttribute?: string;
+  prefillSkill?: string;
+}): PrefillTokenUpdate {
+  const isExtended = params.initialMode === 'extended';
+  const shouldApplyPrefill =
+    !params.hasMasterRequest &&
+    (isExtended || params.initialMode === 'standard');
+  return {
+    dialogView: params.initialMode === 'medicine' ? 'medicine' : 'skill',
+    checkMode: 'standard',
+    attachToExtended: isExtended,
+    clearExtendedFeedback: isExtended,
+    selection: shouldApplyPrefill
+      ? resolvePrefillSelection(params.prefillAttribute, params.prefillSkill)
+      : null,
+  };
+}
+
 export function SkillCheckDialog({
   open,
   onClose,
@@ -300,11 +380,17 @@ export function SkillCheckDialog({
   const [selectedPokemonId, setSelectedPokemonId] = useState<string>(
     team[0]?.instanceId ?? '',
   );
-  const [trainerAttr, setTrainerAttr] = useState<TrainerAttrKey>('insight');
-  const [trainerSkill, setTrainerSkill] = useState<string>('alert');
-  const [pokemonAttr, setPokemonAttr] = useState<AttributeOrTraitKey>('vitality');
+  const [trainerAttr, setTrainerAttr] = useState<TrainerAttrKey>(() =>
+    resolvePrefillTrainerAttr(prefillAttribute),
+  );
+  const [trainerSkill, setTrainerSkill] = useState<string>(() =>
+    resolvePrefillTrainerSkill(prefillSkill),
+  );
+  const [pokemonAttr, setPokemonAttr] = useState<AttributeOrTraitKey>(() =>
+    resolvePrefillPokemonAttr(prefillAttribute),
+  );
   const [pokemonSkill, setPokemonSkill] = useState<PokemonSkillKey | 'none'>(
-    'athletic',
+    () => resolvePrefillPokemonSkill(prefillSkill),
   );
   const [extraDice, setExtraDice] = useState<number>(0);
   const [extraDiceDraft, setExtraDiceDraft] = useState<string>('0');
@@ -336,31 +422,23 @@ export function SkillCheckDialog({
 
   if (extendedPrefillToken !== prevExtToken) {
     setPrevExtToken(extendedPrefillToken);
-    setDialogView(initialMode === 'medicine' ? 'medicine' : 'skill');
-    setCheckMode('standard');
-    if (initialMode === 'extended') {
-      setAttachToExtended(true);
+    const next = computePrefillTokenUpdate({
+      initialMode,
+      hasMasterRequest: Boolean(masterRequest),
+      prefillAttribute,
+      prefillSkill,
+    });
+    setDialogView(next.dialogView);
+    setCheckMode(next.checkMode);
+    setAttachToExtended(next.attachToExtended);
+    if (next.clearExtendedFeedback) {
       setExtendedFeedback(null);
-      if (prefillAttribute) {
-        const lowerAttr = prefillAttribute.trim().toLowerCase() as AttributeOrTraitKey;
-        if (
-          TRAINER_ATTR_LIST.includes(lowerAttr as TrainerAttrKey)
-        ) {
-          setTrainerAttr(lowerAttr as TrainerAttrKey);
-        }
-        if (POKEMON_ATTR_LIST.some((a) => a.key === lowerAttr)) {
-          setPokemonAttr(lowerAttr);
-        }
-      }
-      if (prefillSkill) {
-        const lowerSkill = prefillSkill.trim().toLowerCase();
-        if (TRAINER_SKILL_SET.has(lowerSkill)) {
-          setTrainerSkill(lowerSkill);
-        }
-        if (POKEMON_SKILL_SET.has(lowerSkill)) {
-          setPokemonSkill(lowerSkill as PokemonSkillKey);
-        }
-      }
+    }
+    if (next.selection) {
+      setTrainerAttr(next.selection.trainerAttr);
+      setPokemonAttr(next.selection.pokemonAttr);
+      setTrainerSkill(next.selection.trainerSkill);
+      setPokemonSkill(next.selection.pokemonSkill);
     }
   }
 
