@@ -602,6 +602,8 @@ def clean_text(text: str) -> str:
         return ""
     # Fix soft hyphens and PDF line-break hyphenations (word- \n word)
     t = text.replace("\u00ad", "")
+    # Strip ASCII control characters left over from PDF extraction (e.g. \x03 ETX)
+    t = re.sub(r"[\x00-\x08\x0b\x0c\x0e-\x1f\x7f]", "", t)
     t = re.sub(r"([A-Za-z])-\s*\n\s*([a-z])", r"\1\2", t)
     t = t.replace("\r", " ").replace("\n", " ").replace("\t", " ")
     # Normalize curly quotes / dashes lightly while preserving readability
