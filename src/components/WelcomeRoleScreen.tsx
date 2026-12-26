@@ -21,6 +21,10 @@ export function WelcomeRoleScreen() {
   const setUiRole = useGameStore((s) => s.setUiRole);
   const setActiveTab = useGameStore((s) => s.setActiveTab);
   const setRoomDialogOpen = useGameStore((s) => s.setRoomDialogOpen);
+  const setRoomDialogIntent = useGameStore((s) => s.setRoomDialogIntent);
+  const setPendingOpenAddPokemon = useGameStore(
+    (s) => s.setPendingOpenAddPokemon,
+  );
   const teamEmpty = useGameStore((s) => s.team.length === 0);
 
   const [nameInput, setNameInput] = useState(() =>
@@ -35,15 +39,19 @@ export function WelcomeRoleScreen() {
     updateTrainer({ name: cleanName });
     setUiRole(role);
     setActiveTab(role === 'master' ? 'master' : 'team');
+    setPendingOpenAddPokemon(role === 'player' && !openRoom && teamEmpty);
     if (openRoom) {
+      setRoomDialogIntent(role === 'master' ? 'create' : 'join');
       setRoomDialogOpen(true);
+    } else {
+      setRoomDialogIntent(null);
     }
   };
 
   return (
     <section
       aria-labelledby="welcome-title"
-      className="mx-auto max-w-4xl px-2 py-4 sm:px-6 sm:py-10"
+      className="mx-auto max-w-4xl px-1 py-1 sm:px-6 sm:py-10"
     >
       {/* Full-viewport paper-sketch backdrops framing the page edges */}
       <img
@@ -61,25 +69,30 @@ export function WelcomeRoleScreen() {
 
       {/* Hero Cover Header */}
       <div className="pr-card-editorial pr-paper-surface mx-auto max-w-3xl overflow-hidden text-center">
-        <div className="relative bg-[#3C3C3B] px-5 py-3 text-center text-white sm:px-7">
-          <div className="absolute right-3 top-3 sm:right-4 sm:top-4">
-            <LanguageSwitch />
+        <div className="relative bg-[#3C3C3B] px-4 py-2 text-center text-white sm:px-7 sm:py-3">
+          <div className="mb-1 flex items-center justify-between gap-2 sm:mb-0 sm:block">
+            <p className="text-[10px] font-bold uppercase tracking-[0.14em] text-[#F9EAC7] sm:hidden">
+              {t('welcome.editionBadge')}
+            </p>
+            <div className="shrink-0 sm:absolute sm:right-4 sm:top-4">
+              <LanguageSwitch />
+            </div>
           </div>
-          <div className="mx-auto flex h-12 w-12 items-center justify-center rounded-2xl border border-white/20 bg-[#B82525] text-white shadow-xs">
+          <div className="mx-auto hidden h-12 w-12 items-center justify-center rounded-2xl border border-white/20 bg-[#B82525] text-white shadow-xs sm:flex">
             <PokeballIcon size={28} className="shrink-0" />
           </div>
-          <p className="mt-2.5 text-[10px] font-bold uppercase tracking-[0.18em] text-[#F9EAC7]">
+          <p className="hidden text-[10px] font-bold uppercase tracking-[0.18em] text-[#F9EAC7] sm:mt-2.5 sm:block">
             {t('welcome.editionBadge')}
           </p>
           <h1
             id="welcome-title"
-            className="font-display mt-1 text-2xl font-extrabold tracking-tight text-white sm:text-3xl"
+            className="font-display mt-0.5 text-lg font-extrabold tracking-tight text-white sm:mt-1 sm:text-3xl"
           >
             {t('welcome.title')}
           </h1>
         </div>
-        <div className="px-5 py-3.5 sm:px-7">
-          <p className="mx-auto max-w-xl text-sm text-[var(--pr-text-muted)]">
+        <div className="px-4 py-2 sm:px-7 sm:py-3.5">
+          <p className="mx-auto max-w-xl text-xs text-[var(--pr-text-muted)] sm:text-sm">
             {t('welcome.subtitle')}
           </p>
         </div>
@@ -87,7 +100,7 @@ export function WelcomeRoleScreen() {
 
       {/* Trainer Name Input Card */}
       <div
-        className="mt-5 rounded-2xl border bg-[var(--pr-surface)] p-4 sm:p-5"
+        className="mt-3 rounded-2xl border bg-[var(--pr-surface)] p-3 sm:mt-5 sm:p-5"
         style={{
           boxShadow: 'var(--pr-shadow-card)',
           borderColor: isNameInvalid
@@ -97,7 +110,7 @@ export function WelcomeRoleScreen() {
       >
         <label
           htmlFor={nameInputId}
-          className="flex items-center gap-2 text-sm font-bold text-[var(--pr-text)]"
+          className="flex items-center gap-2 text-xs font-bold text-[var(--pr-text)] sm:text-sm"
         >
           <UserRound
             className="h-4 w-4 shrink-0"
@@ -119,7 +132,7 @@ export function WelcomeRoleScreen() {
           autoComplete="nickname"
           aria-invalid={isNameInvalid}
           aria-describedby={`${nameInputId}-hint`}
-          className="mt-2.5 w-full rounded-xl border bg-[var(--pr-surface-inset)] px-3.5 py-2.5 text-sm text-[var(--pr-text)] placeholder:text-[var(--pr-text-subtle)] transition-colors"
+          className="mt-1.5 w-full rounded-xl border bg-[var(--pr-surface-inset)] px-3 py-2 text-sm text-[var(--pr-text)] placeholder:text-[var(--pr-text-subtle)] transition-colors sm:mt-2.5 sm:px-3.5 sm:py-2.5"
           style={{
             borderColor: isNameInvalid
               ? 'color-mix(in oklab, var(--pr-accent-crimson) 50%, var(--pr-border-strong))'
@@ -129,7 +142,7 @@ export function WelcomeRoleScreen() {
         {isNameInvalid ? (
           <p
             id={`${nameInputId}-hint`}
-            className="mt-2 text-xs font-medium"
+            className="mt-1.5 text-[11px] font-medium sm:mt-2 sm:text-xs"
             style={{
               color:
                 'color-mix(in oklab, var(--pr-accent-gold) 78%, var(--pr-text))',
@@ -140,7 +153,7 @@ export function WelcomeRoleScreen() {
         ) : (
           <p
             id={`${nameInputId}-hint`}
-            className="mt-2 text-xs font-semibold"
+            className="mt-1.5 text-[11px] font-semibold sm:mt-2 sm:text-xs"
             style={{
               color:
                 'color-mix(in oklab, var(--pr-accent-teal) 80%, var(--pr-text))',
@@ -152,11 +165,11 @@ export function WelcomeRoleScreen() {
       </div>
 
       {/* Role Cards */}
-      <div className="mt-5 grid gap-4 sm:grid-cols-2">
+      <div className="mt-3 grid gap-2.5 sm:mt-5 sm:grid-cols-2 sm:gap-4">
         {/* Player Card */}
         <div className="pr-card-editorial flex flex-col">
-          <div className="flex flex-1 flex-col p-5">
-            <div className="flex items-center justify-between gap-2">
+          <div className="flex flex-1 flex-col p-3.5 sm:p-5">
+            <div className="hidden items-center justify-between gap-2 sm:flex">
               <div
                 className="flex h-11 w-11 items-center justify-center rounded-xl border text-[var(--pr-accent-teal)]"
                 style={{
@@ -177,22 +190,22 @@ export function WelcomeRoleScreen() {
               </div>
             </div>
 
-            <h2 className="font-display mt-3.5 flex items-center gap-2 text-lg font-bold text-[var(--pr-text)]">
+            <h2 className="font-display flex items-center gap-2 text-base font-bold text-[var(--pr-text)] sm:mt-3.5 sm:text-lg">
               <Gamepad2
-                className="h-5 w-5 shrink-0 text-[var(--pr-accent-teal)]"
+                className="h-4 w-4 shrink-0 text-[var(--pr-accent-teal)] sm:h-5 sm:w-5"
                 aria-hidden="true"
               />
               <span>{t('welcome.playerCardTitle')}</span>
             </h2>
-            <p className="mt-1.5 flex-1 text-sm text-[var(--pr-text-muted)]">
+            <p className="mt-1 flex-1 text-xs text-[var(--pr-text-muted)] sm:mt-1.5 sm:text-sm">
               {t('welcome.playerCardDesc')}
             </p>
-            <div className="mt-4 flex flex-col gap-2">
+            <div className="mt-2.5 flex flex-col gap-1.5 sm:mt-4 sm:gap-2">
               <button
                 type="button"
                 disabled={isNameInvalid}
                 onClick={() => handleChoose('player', false)}
-                className="min-h-11 rounded-xl px-4 text-sm font-bold text-[var(--pr-on-teal)] shadow-xs transition-opacity hover:opacity-95 disabled:cursor-not-allowed disabled:opacity-45"
+                className="min-h-10 rounded-xl px-4 text-sm font-bold text-[var(--pr-on-teal)] shadow-xs transition-opacity hover:opacity-95 disabled:cursor-not-allowed disabled:opacity-45 sm:min-h-11"
                 style={{ backgroundColor: 'var(--pr-accent-teal)' }}
               >
                 {teamEmpty
@@ -203,7 +216,7 @@ export function WelcomeRoleScreen() {
                 type="button"
                 disabled={isNameInvalid}
                 onClick={() => handleChoose('player', true)}
-                className="min-h-11 rounded-xl border border-[var(--pr-border-strong)] bg-[var(--pr-surface-alt)] px-4 text-sm font-semibold text-[var(--pr-text)] transition-colors hover:bg-[var(--pr-surface-hover)] disabled:cursor-not-allowed disabled:opacity-45"
+                className="min-h-10 rounded-xl border border-[var(--pr-border-strong)] bg-[var(--pr-surface-alt)] px-4 text-sm font-semibold text-[var(--pr-text)] transition-colors hover:bg-[var(--pr-surface-hover)] disabled:cursor-not-allowed disabled:opacity-45 sm:min-h-11"
               >
                 {t('welcome.joinLiveRoom')}
               </button>
@@ -213,8 +226,8 @@ export function WelcomeRoleScreen() {
 
         {/* Master Card */}
         <div className="pr-card-editorial flex flex-col">
-          <div className="flex flex-1 flex-col p-5">
-            <div className="flex items-center justify-between gap-2">
+          <div className="flex flex-1 flex-col p-3.5 sm:p-5">
+            <div className="hidden items-center justify-between gap-2 sm:flex">
               <div
                 className="flex h-11 w-11 items-center justify-center rounded-xl border text-[var(--pr-accent-crimson-text)]"
                 style={{
@@ -236,22 +249,22 @@ export function WelcomeRoleScreen() {
               </div>
             </div>
 
-            <h2 className="font-display mt-3.5 flex items-center gap-2 text-lg font-bold text-[var(--pr-text)]">
+            <h2 className="font-display flex items-center gap-2 text-base font-bold text-[var(--pr-text)] sm:mt-3.5 sm:text-lg">
               <Crown
-                className="h-5 w-5 shrink-0 text-[var(--pr-accent-gold)]"
+                className="h-4 w-4 shrink-0 text-[var(--pr-accent-gold)] sm:h-5 sm:w-5"
                 aria-hidden="true"
               />
               <span>{t('welcome.masterCardTitle')}</span>
             </h2>
-            <p className="mt-1.5 flex-1 text-sm text-[var(--pr-text-muted)]">
+            <p className="mt-1 flex-1 text-xs text-[var(--pr-text-muted)] sm:mt-1.5 sm:text-sm">
               {t('welcome.masterCardDesc')}
             </p>
-            <div className="mt-4 flex flex-col gap-2">
+            <div className="mt-2.5 flex flex-col gap-1.5 sm:mt-4 sm:gap-2">
               <button
                 type="button"
                 disabled={isNameInvalid}
                 onClick={() => handleChoose('master', false)}
-                className="min-h-11 rounded-xl bg-[var(--pr-accent-crimson)] px-4 text-sm font-bold text-[var(--pr-on-crimson)] shadow-xs transition-colors hover:bg-[var(--pr-accent-crimson-hover)] disabled:cursor-not-allowed disabled:opacity-45"
+                className="min-h-10 rounded-xl bg-[var(--pr-accent-crimson)] px-4 text-sm font-bold text-[var(--pr-on-crimson)] shadow-xs transition-colors hover:bg-[var(--pr-accent-crimson-hover)] disabled:cursor-not-allowed disabled:opacity-45 sm:min-h-11"
               >
                 {t('welcome.startAsMaster')}
               </button>
@@ -259,7 +272,7 @@ export function WelcomeRoleScreen() {
                 type="button"
                 disabled={isNameInvalid}
                 onClick={() => handleChoose('master', true)}
-                className="min-h-11 rounded-xl border px-4 text-sm font-semibold transition-colors hover:bg-[var(--pr-surface-hover)] disabled:cursor-not-allowed disabled:opacity-45"
+                className="min-h-10 rounded-xl border px-4 text-sm font-semibold transition-colors hover:bg-[var(--pr-surface-hover)] disabled:cursor-not-allowed disabled:opacity-45 sm:min-h-11"
                 style={{
                   borderColor:
                     'color-mix(in oklab, var(--pr-accent-gold) 55%, var(--pr-border-strong))',

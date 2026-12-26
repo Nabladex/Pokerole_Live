@@ -84,14 +84,15 @@ import {
   formatMasterRequestLog,
 } from '../services/roomHelpers/requests';
 import {
-  DEFAULT_MASTER_BATTLE_OPTIONS,
   DEFAULT_ROOM_PLAYER_MONEY,
   createClearedBattlefield,
+  isPlaceholderTrainerName,
   type RoomPlayerTrainerSheet,
 } from '../services/roomHelpers/shared';
 
 export type AppTab = 'team' | 'arena' | 'map' | 'contest' | 'master';
 export type UiRole = 'player' | 'master';
+export type RoomDialogIntent = 'create' | 'join' | null;
 
 /** Copia in memoria della sessione locale mentre si è dentro una Stanza Live. */
 export interface LiveSessionBackup {
@@ -363,31 +364,18 @@ function createInitialWildRoster(): PokemonInstance[] {
 }
 
 function createInitialArena(): ArenaState {
-  return {
-    attackerId: 'starter-bulbasaur',
-    defenderId: 'wild-pidgey-initial',
-    round: 1,
-    attackerActionNumber: 1,
-    defenderActionNumber: 1,
-    attackerModifiers: {},
-    defenderModifiers: {},
-    attackerModifierChannels: {},
-    defenderModifierChannels: {},
-    combatLog: [],
-    turnTracker: createDefaultTurnTracker(1),
-    pendingReaction: null,
-    pendingReactions: [],
-    activeNpcTrainerId: null,
-    pendingEntryAbilities: [],
-    ...DEFAULT_MASTER_BATTLE_OPTIONS,
-  };
+  return createEmptyArenaState();
 }
 
 interface GameStoreState {
   activeTab: AppTab;
   uiRole: UiRole | null;
   roomDialogOpen: boolean;
+  /** Intento effimero di apertura LiveRoomDialog (non persistito). */
+  roomDialogIntent: RoomDialogIntent;
   trainerDialogOpen: boolean;
+  /** Flag effimero per aprire AddPokemonModal al primo ingresso con squadra vuota (non persistito). */
+  pendingOpenAddPokemon: boolean;
   /** Sotto-sezione Master in attesa di essere aperta dal link rapido Guida (non persistita). */
   pendingMasterSection: string | null;
   liveBackup: LiveSessionBackup | null;
@@ -407,7 +395,9 @@ interface GameStoreState {
   setActiveTab: (tab: AppTab) => void;
   setUiRole: (role: UiRole) => void;
   setRoomDialogOpen: (open: boolean) => void;
+  setRoomDialogIntent: (intent: RoomDialogIntent) => void;
   setTrainerDialogOpen: (open: boolean) => void;
+  setPendingOpenAddPokemon: (pending: boolean) => void;
   setPendingMasterSection: (section: string | null) => void;
   enterLiveSession: (params: {
     team: PokemonInstance[];
@@ -426,7 +416,9 @@ interface GameStoreState {
     trainerSheet?: RoomPlayerTrainerSheet;
   }) => void;
   exitLiveSession: () => void;
-  resetLocalSession: () => { ok: true } | { ok: false; error: string };
+  resetLocalSession: (options?: {
+    preserveTrainerName?: boolean;
+  }) => { ok: true } | { ok: false; error: string };
   setDefenseMode: (mode: DefenseRuleMode) => void;
   setWeather: (weather: WeatherId) => void;
   updateSceneClock: (patch: Partial<SceneClock>) => void;
@@ -719,7 +711,9 @@ export const useGameStore = create<GameStoreState>()(
       activeTab: 'team',
       uiRole: null,
       roomDialogOpen: false,
+      roomDialogIntent: null,
       trainerDialogOpen: false,
+      pendingOpenAddPokemon: false,
       pendingMasterSection: null,
       liveBackup: null,
       defenseMode: 'videogame',
@@ -763,8 +757,15 @@ export const useGameStore = create<GameStoreState>()(
               ? 'team'
               : state.activeTab,
         })),
-      setRoomDialogOpen: (open) => set({ roomDialogOpen: open }),
+      setRoomDialogOpen: (open) =>
+        set((state) => ({
+          roomDialogOpen: open,
+          roomDialogIntent: open ? state.roomDialogIntent : null,
+        })),
+      setRoomDialogIntent: (intent) => set({ roomDialogIntent: intent }),
       setTrainerDialogOpen: (open) => set({ trainerDialogOpen: open }),
+      setPendingOpenAddPokemon: (pending) =>
+        set({ pendingOpenAddPokemon: pending }),
       setPendingMasterSection: (section) =>
         set({ pendingMasterSection: section }),
 
@@ -925,27 +926,36 @@ export const useGameStore = create<GameStoreState>()(
             : { activeMasterRequest: null },
         ),
 
-      resetLocalSession: () => {
-        if (get().liveBackup !== null) {
+      resetLocalSession: (options) => {
+        const currentState = get();
+        if (currentState.liveBackup !== null) {
           return {
             ok: false,
             error:
               'Esci prima dalla Stanza Live per azzerare la sessione locale.',
           };
         }
+        const currentTrainerName = currentState.trainer.name.trim();
+        const nextTrainer =
+          options?.preserveTrainerName &&
+          !isPlaceholderTrainerName(currentTrainerName)
+            ? { ...createInitialTrainer(), name: currentTrainerName }
+            : createInitialTrainer();
         appPersistedStorage.clearPending(GAME_STORE_STORAGE_KEY);
         set({
           activeTab: 'team',
           uiRole: null,
           roomDialogOpen: false,
+          roomDialogIntent: null,
           trainerDialogOpen: false,
+          pendingOpenAddPokemon: false,
           pendingMasterSection: null,
           liveBackup: null,
           defenseMode: 'videogame',
           weather: 'none',
           sceneClock: { ...DEFAULT_SCENE_CLOCK },
           activeMasterRequest: null,
-          trainer: createInitialTrainer(),
+          trainer: nextTrainer,
           team: [],
           box: [],
           selectedTeamId: null,
@@ -1725,6 +1735,11 @@ export const useGameStore = create<GameStoreState>()(
         set({
           activeTab: 'team',
           uiRole: null,
+          roomDialogOpen: false,
+          roomDialogIntent: null,
+          trainerDialogOpen: false,
+          pendingOpenAddPokemon: false,
+          pendingMasterSection: null,
           liveBackup: null,
           defenseMode: 'videogame',
           weather: 'none',

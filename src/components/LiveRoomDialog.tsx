@@ -61,6 +61,8 @@ export function LiveRoomDialog({ open, onClose }: LiveRoomDialogProps) {
   const reclaimFocusTimerRef = useRef<number | null>(null);
 
   const trainer = useGameStore((s) => s.trainer);
+  const roomDialogIntent = useGameStore((s) => s.roomDialogIntent);
+  const setRoomDialogIntent = useGameStore((s) => s.setRoomDialogIntent);
 
   const status = useRoomStore((s) => s.status);
   const roomCode = useRoomStore((s) => s.roomCode);
@@ -134,8 +136,14 @@ export function LiveRoomDialog({ open, onClose }: LiveRoomDialogProps) {
   const handleClose = () => {
     clearError();
     clearPendingNameConflict();
+    setRoomDialogIntent(null);
     onClose();
   };
+
+  const showCreateForm = roomDialogIntent !== 'join';
+  const showJoinForm = roomDialogIntent !== 'create';
+  const isSingleFormIntent =
+    roomDialogIntent === 'create' || roomDialogIntent === 'join';
 
   const isInRoom = Boolean(
     roomCode && (status === 'connected' || status === 'reconnecting'),
@@ -654,8 +662,15 @@ export function LiveRoomDialog({ open, onClose }: LiveRoomDialogProps) {
               onCancel={handleRejectReclaim}
             />
 
-            <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
+            <div
+              className={
+                isSingleFormIntent
+                  ? 'grid grid-cols-1 gap-4'
+                  : 'grid grid-cols-1 gap-4 md:grid-cols-2'
+              }
+            >
               {/* Option 1: Create Room (Master) */}
+              {showCreateForm && (
               <form
                 onSubmit={handleCreateRoom}
                 className="pr-panel-inset flex flex-col justify-between space-y-4 p-4"
@@ -729,8 +744,10 @@ export function LiveRoomDialog({ open, onClose }: LiveRoomDialogProps) {
                   <span>{t('welcome.createLiveRoom')}</span>
                 </button>
               </form>
+              )}
 
               {/* Option 2: Join Room (Player) */}
+              {showJoinForm && (
               <form
                 onSubmit={handleJoinRoom}
                 className="pr-panel-inset flex flex-col justify-between space-y-4 p-4"
@@ -822,7 +839,40 @@ export function LiveRoomDialog({ open, onClose }: LiveRoomDialogProps) {
                   <span>{t('liveRoom.joinSubmit')}</span>
                 </button>
               </form>
+              )}
             </div>
+
+            {isSingleFormIntent && (
+              <div className="flex flex-wrap items-center justify-center gap-2 pt-1 text-xs text-[var(--pr-text-muted)]">
+                <button
+                  type="button"
+                  onClick={() =>
+                    setRoomDialogIntent(
+                      roomDialogIntent === 'create' ? 'join' : 'create',
+                    )
+                  }
+                  className="inline-flex min-h-9 items-center gap-1.5 rounded-lg border border-[var(--pr-border-strong)] bg-[var(--pr-surface-alt)] px-3 py-1.5 text-xs font-semibold text-[var(--pr-text)] transition-colors hover:bg-[var(--pr-surface-hover)]"
+                >
+                  {roomDialogIntent === 'create' ? (
+                    <>
+                      <UserPlus
+                        className="h-3.5 w-3.5 text-[var(--pr-accent-sky)]"
+                        aria-hidden="true"
+                      />
+                      <span>{t('welcome.joinLiveRoom')}</span>
+                    </>
+                  ) : (
+                    <>
+                      <Crown
+                        className="h-3.5 w-3.5 text-[var(--pr-accent-gold)]"
+                        aria-hidden="true"
+                      />
+                      <span>{t('welcome.createLiveRoom')}</span>
+                    </>
+                  )}
+                </button>
+              </div>
+            )}
           </div>
         )}
       </div>

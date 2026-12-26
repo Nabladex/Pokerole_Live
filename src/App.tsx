@@ -29,6 +29,7 @@ import { D6SuccessIcon, PokeballIcon } from './components/icons';
 import { StatusDotIndicator } from './components/icons/CorebookSymbols';
 import { IconButton } from './components/ui/IconButton';
 import { Navbar } from './components/Navbar';
+import { ThemeSwitch } from './components/ThemeSwitch';
 import { WelcomeRoleScreen } from './components/WelcomeRoleScreen';
 import { useGameData } from './hooks/useGameData';
 import {
@@ -585,7 +586,36 @@ function AppShell() {
         {t('shell.skipToMain')}
       </a>
 
-      <Navbar data={data} onOpenSkillCheck={handleOpenManualSkillCheck} />
+      {effectiveUiRole !== null ? (
+        <Navbar data={data} onOpenSkillCheck={handleOpenManualSkillCheck} />
+      ) : (
+        <header className="relative z-30 border-b border-[#232323] bg-[#3C3C3B] text-[#F1F1F3] shadow-sm">
+          <div
+            aria-hidden="true"
+            className="h-[3px] w-full"
+            style={{
+              background:
+                'linear-gradient(90deg, #B82525 0%, #D99B26 52%, #38B6C9 100%)',
+            }}
+          />
+          <div className="mx-auto flex max-w-7xl items-center justify-between gap-2 px-3 py-1.5 sm:px-4 sm:py-2">
+            <div className="flex min-w-0 items-center gap-2">
+              <div className="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg border border-[#FFFFFF]/20 bg-[#B82525] text-white shadow-xs sm:h-8 sm:w-8">
+                <PokeballIcon size={16} className="shrink-0" />
+              </div>
+              <div className="min-w-0 leading-tight">
+                <span className="font-display block truncate text-sm font-extrabold tracking-tight text-white sm:text-[15px]">
+                  Pokérole 3.0
+                </span>
+                <span className="hidden truncate text-[10px] font-medium text-[#BDBDB8] sm:block">
+                  {t('nav.brandSubtitle')}
+                </span>
+              </div>
+            </div>
+            <ThemeSwitch />
+          </div>
+        </header>
+      )}
 
       {storageWarning.active && !storageWarning.dismissed && storageWarning.reason && (
         <div
