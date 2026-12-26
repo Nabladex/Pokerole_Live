@@ -14,7 +14,10 @@ import {
   computeSelectedMoveFormulaPills,
 } from './combatHelpers';
 import { buildAccuracyInput } from './helpers';
-import type { ArenaDerivedState } from './useArenaDerivedState';
+import {
+  EMPTY_BATTLEFIELD,
+  type ArenaDerivedState,
+} from './useArenaDerivedState';
 
 export function useMasterArenaDerivedState(derived: ArenaDerivedState) {
   const {
@@ -23,7 +26,7 @@ export function useMasterArenaDerivedState(derived: ArenaDerivedState) {
     activeDefenseMode,
     activeWeather,
     activeArena,
-    activeBattlefield,
+    activeBattlefield: rawActiveBattlefield,
     activeNpcRoster,
     attacker,
     defender,
@@ -45,6 +48,7 @@ export function useMasterArenaDerivedState(derived: ArenaDerivedState) {
     attackerDerived,
     defenderDerived,
   } = derived;
+  const activeBattlefield = rawActiveBattlefield ?? EMPTY_BATTLEFIELD;
 
   const koNpcPrompt = useMemo(
     () =>

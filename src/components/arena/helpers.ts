@@ -147,6 +147,61 @@ export const MASTER_BANNER_TONE_STYLES: MasterBannerToneStylesMap = {
   },
 };
 
+export function buildNpcByPokemonIdMap(
+  npcRoster: readonly NpcTrainer[],
+  activeNpcTrainerId?: string | null,
+): Map<string, NpcTrainer> {
+  const map = new Map<string, NpcTrainer>();
+  if (activeNpcTrainerId) {
+    const active = npcRoster.find((n) => n.id === activeNpcTrainerId);
+    if (active) {
+      for (const p of active.team) {
+        if (!map.has(p.instanceId)) {
+          map.set(p.instanceId, active);
+        }
+      }
+    }
+  }
+  for (const npc of npcRoster) {
+    for (const p of npc.team) {
+      if (!map.has(p.instanceId)) {
+        map.set(p.instanceId, npc);
+      }
+    }
+  }
+  return map;
+}
+
+export function buildRoomCombatantByRefIdMap(
+  roomCombatants: readonly RoomCombatant[],
+): Map<string, RoomCombatant> {
+  const map = new Map<string, RoomCombatant>();
+  for (const c of roomCombatants) {
+    if (!map.has(c.refId)) {
+      map.set(c.refId, c);
+    }
+  }
+  for (const c of roomCombatants) {
+    if (!map.has(c.pokemon.instanceId)) {
+      map.set(c.pokemon.instanceId, c);
+    }
+  }
+  return map;
+}
+
+function findRoomCombatantReadonly(
+  roomCombatants: readonly RoomCombatant[],
+  refId: string,
+): RoomCombatant | null {
+  for (const c of roomCombatants) {
+    if (c.refId === refId) return c;
+  }
+  for (const c of roomCombatants) {
+    if (c.pokemon.instanceId === refId) return c;
+  }
+  return null;
+}
+
 export function resolveCombatantOwnerBadge(params: {
   pkmn: PokemonInstance | null;
   refId: string | null;
@@ -155,6 +210,8 @@ export function resolveCombatantOwnerBadge(params: {
   npcRoster: readonly NpcTrainer[];
   activeNpcTrainerId?: string | null;
   localTrainerName: string;
+  npcByPokemonId?: ReadonlyMap<string, NpcTrainer>;
+  roomCombatantByRefId?: ReadonlyMap<string, RoomCombatant>;
 }): CombatantOwnerBadge {
   const {
     pkmn,
@@ -164,19 +221,25 @@ export function resolveCombatantOwnerBadge(params: {
     npcRoster,
     activeNpcTrainerId,
     localTrainerName,
+    npcByPokemonId,
+    roomCombatantByRefId,
   } = params;
   if (pkmn) {
-    const npc = findNpcTrainerForPokemon(
-      npcRoster,
-      pkmn.instanceId,
-      activeNpcTrainerId,
-    );
+    const npc = npcByPokemonId
+      ? (npcByPokemonId.get(pkmn.instanceId) ?? null)
+      : findNpcTrainerForPokemon(
+          npcRoster,
+          pkmn.instanceId,
+          activeNpcTrainerId,
+        );
     if (npc) {
       return { kind: 'npc', label: npc.name };
     }
   }
   if (isLive && refId) {
-    const rc = resolveRoomCombatant([...roomCombatants], refId);
+    const rc = roomCombatantByRefId
+      ? (roomCombatantByRefId.get(refId) ?? null)
+      : findRoomCombatantReadonly(roomCombatants, refId);
     if (rc && rc.ownerId !== 'wild') {
       return { kind: 'player', label: rc.ownerName || 'Allenatore' };
     }
@@ -271,16 +334,26 @@ export function resolveCombatantByRefPure(params: {
   roomCombatants: RoomCombatant[];
   allLocalCombatants: readonly PokemonInstance[];
   combatantsById: Record<string, PokemonInstance | undefined>;
+  roomCombatantByRefId?: ReadonlyMap<string, RoomCombatant>;
 }): PokemonInstance | null {
-  const { refId, isLive, roomCombatants, allLocalCombatants, combatantsById } =
-    params;
+  const {
+    refId,
+    isLive,
+    roomCombatants,
+    allLocalCombatants,
+    combatantsById,
+    roomCombatantByRefId,
+  } = params;
   if (!refId) return null;
   if (isLive) {
+    if (roomCombatantByRefId) {
+      return roomCombatantByRefId.get(refId)?.pokemon ?? null;
+    }
     return resolveRoomCombatant(roomCombatants, refId)?.pokemon ?? null;
   }
   return (
-    allLocalCombatants.find((p) => p.instanceId === refId) ??
     combatantsById[refId] ??
+    allLocalCombatants.find((p) => p.instanceId === refId) ??
     null
   );
 }
@@ -290,13 +363,14 @@ export function resolveTrainerEntryHpPure(params: {
   isLive: boolean;
   roomPlayerId: string | null;
   trainer: Trainer;
+  normalizedTrainer?: Trainer;
 }): number {
-  const { entry, isLive, roomPlayerId, trainer } = params;
+  const { entry, isLive, roomPlayerId, trainer, normalizedTrainer } = params;
   const isSelfTrainer =
     entry.refId === 'trainer:local' ||
     (isLive && roomPlayerId && entry.ownerId === roomPlayerId);
   if (isSelfTrainer) {
-    const normT = normalizeTrainer(trainer);
+    const normT = normalizedTrainer ?? normalizeTrainer(trainer);
     return normT.currentHp ?? Math.max(1, (normT.vitality ?? 1) + 4);
   }
   return 5;
@@ -441,9 +515,15 @@ export function isMasterPromptDefenderNpcOrWildPure(params: {
   resolveCombatantByRef: (refId: string | null) => PokemonInstance | null;
   activeNpcRoster: readonly NpcTrainer[];
   activeNpcTrainerId?: string | null;
+  npcByPokemonId?: ReadonlyMap<string, NpcTrainer>;
 }): boolean {
-  const { prompt, resolveCombatantByRef, activeNpcRoster, activeNpcTrainerId } =
-    params;
+  const {
+    prompt,
+    resolveCombatantByRef,
+    activeNpcRoster,
+    activeNpcTrainerId,
+    npcByPokemonId,
+  } = params;
   if (prompt.defenderRefId.startsWith('wild:')) return true;
   if (
     !prompt.defenderOwnerId ||
@@ -455,6 +535,9 @@ export function isMasterPromptDefenderNpcOrWildPure(params: {
   const mon = resolveCombatantByRef(prompt.defenderRefId);
   if (!mon) return false;
   if (mon.isWild) return true;
+  if (npcByPokemonId) {
+    return npcByPokemonId.has(mon.instanceId);
+  }
   return Boolean(
     findNpcTrainerForPokemon(activeNpcRoster, mon.instanceId, activeNpcTrainerId),
   );
@@ -470,6 +553,8 @@ export function resolveMasterOwnerLabelPure(params: {
   activeNpcRoster: readonly NpcTrainer[];
   activeNpcTrainerId?: string | null;
   resolveCombatantByRef: (refId: string | null) => PokemonInstance | null;
+  npcByPokemonId?: ReadonlyMap<string, NpcTrainer>;
+  roomCombatantByRefId?: ReadonlyMap<string, RoomCombatant>;
 }): string | null {
   const {
     ownerId,
@@ -481,6 +566,8 @@ export function resolveMasterOwnerLabelPure(params: {
     activeNpcRoster,
     activeNpcTrainerId,
     resolveCombatantByRef,
+    npcByPokemonId,
+    roomCombatantByRefId,
   } = params;
   if (refId?.startsWith('trainer:')) {
     if (refId === 'trainer:local') {
@@ -505,6 +592,8 @@ export function resolveMasterOwnerLabelPure(params: {
       npcRoster: activeNpcRoster,
       activeNpcTrainerId,
       localTrainerName: trainerName.trim() || 'Allenatore',
+      npcByPokemonId,
+      roomCombatantByRefId,
     });
     if (
       badge.kind === 'wild' &&

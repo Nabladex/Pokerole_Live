@@ -1,3 +1,4 @@
+import { memo } from 'react';
 import { Sparkles, Zap } from 'lucide-react';
 import {
   RANK_CONFIGS,
@@ -6,9 +7,13 @@ import {
 import { PokemonSprite } from '../PokemonSprite';
 import { RankBadge } from '../RankBadge';
 import { CheckboxField } from '../ui/CheckboxField';
-import type { MasterUiCtx } from './masterUiTypes';
+import type { ArenaMasterBannersCtx } from './masterUiTypes';
 
-export function ArenaMasterBanners({ ctx }: { ctx: MasterUiCtx }) {
+export const ArenaMasterBanners = memo(function ArenaMasterBanners({
+  ctx,
+}: {
+  ctx: ArenaMasterBannersCtx;
+}) {
   const {
     data,
     trainer,
@@ -477,4 +482,4 @@ export function ArenaMasterBanners({ ctx }: { ctx: MasterUiCtx }) {
         })()}
     </>
   );
-}
+});

@@ -1,3 +1,4 @@
+import { memo } from 'react';
 import {
   ArrowLeftRight,
   Users,
@@ -26,9 +27,13 @@ import {
 } from '../icons';
 import { PokemonSprite } from '../PokemonSprite';
 import { formatCombatantDisplayName } from './helpers';
-import type { MasterUiCtx } from './masterUiTypes';
+import type { MasterSwitchTabCtx } from './masterUiTypes';
 
-export function MasterSwitchTab({ ctx }: { ctx: MasterUiCtx }) {
+export const MasterSwitchTab = memo(function MasterSwitchTab({
+  ctx,
+}: {
+  ctx: MasterSwitchTabCtx;
+}) {
   const {
     data,
     swapArenaCombatants,
@@ -753,4 +758,4 @@ export function MasterSwitchTab({ ctx }: { ctx: MasterUiCtx }) {
       </section>
     </>
   );
-}
+});

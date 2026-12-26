@@ -1,4 +1,4 @@
-import { useMemo } from 'react';
+import { memo, useMemo } from 'react';
 import { CheckboxField } from '../ui/CheckboxField';
 import {
   AlertTriangle,
@@ -49,12 +49,17 @@ import {
   formatCombatantDisplayName,
 } from './helpers';
 import { MultiHitTwoTurnButton } from './MasterFightTab';
-import type { MasterUiCtx } from './masterUiTypes';
+import type { MasterActionsTabCtx } from './masterUiTypes';
 
-export function MasterActionsTab({ ctx }: { ctx: MasterUiCtx }) {
+export const MasterActionsTab = memo(function MasterActionsTab({
+  ctx,
+}: {
+  ctx: MasterActionsTabCtx;
+}) {
   const {
     data,
     trainer,
+    normalizedTrainer,
     addCaughtOrObtainedPokemon,
     removeWildPokemon,
     addRoomCaughtPokemon,
@@ -117,7 +122,10 @@ export function MasterActionsTab({ ctx }: { ctx: MasterUiCtx }) {
     effectiveSceneIgnoredPain,
   } = ctx;
 
-  const normTrainer = useMemo(() => normalizeTrainer(trainer), [trainer]);
+  const normTrainer = useMemo(
+    () => normalizedTrainer ?? normalizeTrainer(trainer),
+    [normalizedTrainer, trainer],
+  );
   const usableBagItems = useMemo(
     () =>
       data.items.filter(
@@ -886,4 +894,4 @@ export function MasterActionsTab({ ctx }: { ctx: MasterUiCtx }) {
         )}
     </>
   );
-}
+});

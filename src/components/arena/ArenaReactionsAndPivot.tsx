@@ -1,3 +1,4 @@
+import { memo } from 'react';
 import {
   Clock,
   Shield,
@@ -11,9 +12,13 @@ import type {
   PendingReactionPrompt,
   PokemonType,
 } from '../../types';
-import type { MasterUiCtx } from './masterUiTypes';
+import type { ArenaReactionsAndPivotCtx } from './masterUiTypes';
 
-export function ArenaReactionsAndPivot({ ctx }: { ctx: MasterUiCtx }) {
+export const ArenaReactionsAndPivot = memo(function ArenaReactionsAndPivot({
+  ctx,
+}: {
+  ctx: ArenaReactionsAndPivotCtx;
+}) {
   const {
     data,
     roomPlayerId,
@@ -617,4 +622,4 @@ export function ArenaReactionsAndPivot({ ctx }: { ctx: MasterUiCtx }) {
       )}
     </>
   );
-}
+});

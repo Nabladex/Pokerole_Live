@@ -1,5 +1,5 @@
 import { Users } from 'lucide-react';
-import { useState } from 'react';
+import { memo, useState } from 'react';
 import {
   COVER_CONFIGS,
   ENV_CHALLENGE_CONFIGS,
@@ -21,9 +21,13 @@ import type {
 } from '../../types';
 import { RankIcon } from '../icons';
 import { CombatantCard } from './CombatantCard';
-import type { MasterUiCtx } from './masterUiTypes';
+import type { MasterControlsTabCtx } from './masterUiTypes';
 
-export function MasterControlsTab({ ctx }: { ctx: MasterUiCtx }) {
+export const MasterControlsTab = memo(function MasterControlsTab({
+  ctx,
+}: {
+  ctx: MasterControlsTabCtx;
+}) {
   const { lang } = useI18n();
   const [confirmingReset, setConfirmingReset] = useState(false);
   const {
@@ -603,4 +607,4 @@ export function MasterControlsTab({ ctx }: { ctx: MasterUiCtx }) {
       </div>
     </>
   );
-}
+});

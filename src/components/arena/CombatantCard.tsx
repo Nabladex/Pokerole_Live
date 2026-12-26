@@ -56,6 +56,7 @@ export function CombatantCard({
   const {
     data,
     trainer,
+    normalizedTrainer,
     setArenaActionNumber,
     setArenaModifier,
     resetArenaModifiers,
@@ -67,7 +68,9 @@ export function CombatantCard({
     activeArena,
     activeBattlefield,
     activeNpcRoster,
+    npcByPokemonId,
     roomCombatants,
+    roomCombatantByRefId,
     groupedRoomCombatants,
     groupedLocalCombatants,
     attackerRefId,
@@ -87,7 +90,10 @@ export function CombatantCard({
   } = ctx;
 
     const isAttacker = side === 'attacker';
-    const normTrainer = useMemo(() => normalizeTrainer(trainer), [trainer]);
+    const normTrainer = useMemo(
+      () => normalizedTrainer ?? normalizeTrainer(trainer),
+      [normalizedTrainer, trainer],
+    );
     const usableBagItems = useMemo(
       () =>
         data.items.filter(
@@ -153,6 +159,8 @@ export function CombatantCard({
       npcRoster: activeNpcRoster,
       activeNpcTrainerId: activeArena.activeNpcTrainerId,
       localTrainerName: trainer.name.trim() || 'Allenatore',
+      npcByPokemonId,
+      roomCombatantByRefId,
     });
     const displayName = formatCombatantDisplayName(
       pkmn,

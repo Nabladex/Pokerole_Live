@@ -1,4 +1,5 @@
 import {
+  useCallback,
   useEffect,
   useMemo,
   useRef,
@@ -10,7 +11,6 @@ import {
   canUserRespondToPendingReaction,
   createDefaultTurnTracker,
   createEmptyBattlefield,
-  findNpcTrainerForPokemon,
   getCombatDisobedienceInfo,
   getNextActionNumberForEntry,
   normalizeSceneClock,
@@ -37,7 +37,6 @@ import {
   makeCombatantRef,
   normalizeMasterBattleOptions,
   resolvePendingReactionPrompt,
-  resolveRoomCombatant,
   type CombatHitResolutionPayload,
   type EndRoundCommitPayload,
   type RoomCombatant,
@@ -89,6 +88,8 @@ import {
   type WeatherId,
 } from '../../types';
 import {
+  buildNpcByPokemonIdMap,
+  buildRoomCombatantByRefIdMap,
   createCombatLogEntry,
   resolveAbilityNameIt as resolveAbilityNameItPure,
   resolveCombatantByRefPure,
@@ -108,6 +109,28 @@ import type {
   VictoryFormOverrides,
 } from './types';
 import type { GameData } from '../../hooks/useGameData';
+
+function freezeBattlefield(bf: BattlefieldState): BattlefieldState {
+  Object.freeze(bf.attackerScreens);
+  Object.freeze(bf.defenderScreens);
+  Object.freeze(bf.defenderHazards);
+  if (bf.activeRedirections) Object.freeze(bf.activeRedirections);
+  if (bf.allySideIds) Object.freeze(bf.allySideIds);
+  if (bf.foeSideIds) Object.freeze(bf.foeSideIds);
+  if (bf.transformsByRefId) Object.freeze(bf.transformsByRefId);
+  if (bf.screenRoundsLeft) {
+    if (bf.screenRoundsLeft.attacker) Object.freeze(bf.screenRoundsLeft.attacker);
+    if (bf.screenRoundsLeft.defender) Object.freeze(bf.screenRoundsLeft.defender);
+    Object.freeze(bf.screenRoundsLeft);
+  }
+  return Object.freeze(bf);
+}
+
+export const EMPTY_BATTLEFIELD: BattlefieldState = freezeBattlefield(
+  createEmptyBattlefield(),
+);
+
+const EMPTY_IGNORED_PAIN: Record<string, number> = Object.freeze({});
 
 export function useArenaDerivedState(data: GameData) {
   const uiRole = useGameStore((s) => s.uiRole);
@@ -265,23 +288,46 @@ export function useArenaDerivedState(data: GameData) {
     [isLive, roomSceneClock, localSceneClock],
   );
   const activeArena = isLive && roomArena ? roomArena : arena;
-  const masterBattleOptions = normalizeMasterBattleOptions(activeArena);
+  const masterBattleOptions = useMemo(
+    () =>
+      normalizeMasterBattleOptions({
+        allowFreeTransformations: activeArena.allowFreeTransformations,
+        dynamaxSpotActive: activeArena.dynamaxSpotActive,
+        hideMoveEffectiveness: activeArena.hideMoveEffectiveness,
+        freePokeballs: activeArena.freePokeballs,
+        lockManualPokedexAdd: activeArena.lockManualPokedexAdd,
+      }),
+    [
+      activeArena.allowFreeTransformations,
+      activeArena.dynamaxSpotActive,
+      activeArena.hideMoveEffectiveness,
+      activeArena.freePokeballs,
+      activeArena.lockManualPokedexAdd,
+    ],
+  );
+  const normalizedTrainer = useMemo(() => normalizeTrainer(trainer), [trainer]);
   const activeBattlefield: BattlefieldState =
-    activeArena.battlefield ?? createEmptyBattlefield();
-  const patchBattlefield = (patch: Partial<BattlefieldState>) => {
-    if (isLive) {
-      void updateRoomBattlefield(patch);
-    } else {
-      updateArenaBattlefield(patch);
-    }
-  };
-  const patchMasterOptionsUnified = (patch: Partial<MasterBattleOptions>) => {
-    if (isLive) {
-      void patchRoomMasterBattleOptions(patch);
-    } else {
-      patchMasterBattleOptions(patch);
-    }
-  };
+    activeArena.battlefield ?? EMPTY_BATTLEFIELD;
+  const patchBattlefield = useCallback(
+    (patch: Partial<BattlefieldState>) => {
+      if (isLive) {
+        void updateRoomBattlefield(patch);
+      } else {
+        updateArenaBattlefield(patch);
+      }
+    },
+    [isLive, updateRoomBattlefield, updateArenaBattlefield],
+  );
+  const patchMasterOptionsUnified = useCallback(
+    (patch: Partial<MasterBattleOptions>) => {
+      if (isLive) {
+        void patchRoomMasterBattleOptions(patch);
+      } else {
+        patchMasterBattleOptions(patch);
+      }
+    },
+    [isLive, patchRoomMasterBattleOptions, patchMasterBattleOptions],
+  );
   const liveBattle = isLive ? (roomLiveBattle ?? null) : null;
   const [masterArenaTab, setMasterArenaTab] =
     useState<MasterArenaTabId>('fight');
@@ -291,6 +337,12 @@ export function useArenaDerivedState(data: GameData) {
   const activeNpcRoster = useMemo(
     () => (isLive ? (roomNpcRoster ?? []) : npcRoster),
     [isLive, roomNpcRoster, npcRoster],
+  );
+
+  const npcByPokemonId = useMemo(
+    () =>
+      buildNpcByPokemonIdMap(activeNpcRoster, activeArena.activeNpcTrainerId),
+    [activeNpcRoster, activeArena.activeNpcTrainerId],
   );
 
   const roomCombatants = useMemo(() => {
@@ -303,11 +355,7 @@ export function useArenaDerivedState(data: GameData) {
     const enriched: RoomCombatant[] = base.map((c) => {
       seenIds.add(c.pokemon.instanceId);
       if (c.ownerId === 'wild') {
-        const npc = findNpcTrainerForPokemon(
-          activeNpcRoster,
-          c.pokemon.instanceId,
-          activeArena.activeNpcTrainerId,
-        );
+        const npc = npcByPokemonId.get(c.pokemon.instanceId) ?? null;
         if (npc) {
           return { ...c, ownerName: npc.name };
         }
@@ -335,8 +383,13 @@ export function useArenaDerivedState(data: GameData) {
     roomWildRoster,
     roomPlayerId,
     activeNpcRoster,
-    activeArena.activeNpcTrainerId,
+    npcByPokemonId,
   ]);
+
+  const roomCombatantByRefId = useMemo(
+    () => buildRoomCombatantByRefIdMap(roomCombatants),
+    [roomCombatants],
+  );
 
   const groupedRoomCombatants = useMemo(
     () =>
@@ -383,23 +436,33 @@ export function useArenaDerivedState(data: GameData) {
   const attackerCombatant = useMemo(() => {
     if (!isLive) return null;
     return (
-      resolveRoomCombatant(roomCombatants, activeArena.attackerId) ??
+      (activeArena.attackerId
+        ? roomCombatantByRefId.get(activeArena.attackerId)
+        : undefined) ??
       roomCombatants.find((c) => c.isLocalOwner) ??
       roomCombatants[0] ??
       null
     );
-  }, [isLive, roomCombatants, activeArena.attackerId]);
+  }, [isLive, roomCombatants, roomCombatantByRefId, activeArena.attackerId]);
 
   const defenderCombatant = useMemo(() => {
     if (!isLive) return null;
     const atkRef = attackerCombatant?.refId;
     return (
-      resolveRoomCombatant(roomCombatants, activeArena.defenderId) ??
+      (activeArena.defenderId
+        ? roomCombatantByRefId.get(activeArena.defenderId)
+        : undefined) ??
       roomCombatants.find((c) => c.ownerId === 'wild' && c.refId !== atkRef) ??
       roomCombatants.find((c) => c.refId !== atkRef) ??
       null
     );
-  }, [isLive, roomCombatants, activeArena.defenderId, attackerCombatant?.refId]);
+  }, [
+    isLive,
+    roomCombatants,
+    roomCombatantByRefId,
+    activeArena.defenderId,
+    attackerCombatant?.refId,
+  ]);
 
   const localAttacker = useMemo(
     () =>
@@ -480,19 +543,11 @@ export function useArenaDerivedState(data: GameData) {
 
   const activeNpcTrainer = useMemo<NpcTrainer | null>(() => {
     if (defender) {
-      const fromDef = findNpcTrainerForPokemon(
-        activeNpcRoster,
-        defender.instanceId,
-        activeArena.activeNpcTrainerId,
-      );
+      const fromDef = npcByPokemonId.get(defender.instanceId) ?? null;
       if (fromDef) return fromDef;
     }
     if (attacker) {
-      const fromAtk = findNpcTrainerForPokemon(
-        activeNpcRoster,
-        attacker.instanceId,
-        activeArena.activeNpcTrainerId,
-      );
+      const fromAtk = npcByPokemonId.get(attacker.instanceId) ?? null;
       if (fromAtk) return fromAtk;
     }
     if (activeArena.activeNpcTrainerId) {
@@ -502,7 +557,13 @@ export function useArenaDerivedState(data: GameData) {
       );
     }
     return null;
-  }, [activeNpcRoster, activeArena.activeNpcTrainerId, attacker, defender]);
+  }, [
+    activeNpcRoster,
+    npcByPokemonId,
+    activeArena.activeNpcTrainerId,
+    attacker,
+    defender,
+  ]);
 
   const roomPlayersList = useMemo(
     () =>
@@ -558,7 +619,7 @@ export function useArenaDerivedState(data: GameData) {
         return null;
       }
       if (attackerCombatant.isLocalOwner) {
-        return normalizeTrainer(trainer);
+        return normalizedTrainer;
       }
       const ownerPlayer = roomPlayers?.[attackerCombatant.ownerId];
       if (!ownerPlayer) return null;
@@ -575,8 +636,8 @@ export function useArenaDerivedState(data: GameData) {
       };
     }
     if (attacker.isWild) return null;
-    return normalizeTrainer(trainer);
-  }, [attacker, isLive, attackerCombatant, trainer, roomPlayers]);
+    return normalizedTrainer;
+  }, [attacker, isLive, attackerCombatant, normalizedTrainer, roomPlayers]);
 
   const combatDisobedienceInfo = useMemo(() => {
     if (!attacker || !attackerOwnerTrainer) return null;
@@ -710,7 +771,7 @@ export function useArenaDerivedState(data: GameData) {
     ? (liveBattle.extraDice ?? 0)
     : extraDice;
   const effectiveSceneIgnoredPain = liveBattle
-    ? (liveBattle.sceneIgnoredPain ?? {})
+    ? (liveBattle.sceneIgnoredPain ?? EMPTY_IGNORED_PAIN)
     : sceneIgnoredPain;
   const effectiveAttackerInit = liveBattle
     ? liveBattle.attackerInit
@@ -871,7 +932,7 @@ export function useArenaDerivedState(data: GameData) {
       }
     };
   }, []);
-  const scheduleBannerScroll = (elementId: string) => {
+  const scheduleBannerScroll = useCallback((elementId: string) => {
     setMasterArenaTab('actions');
     if (bannerScrollTimerRef.current !== null) {
       clearTimeout(bannerScrollTimerRef.current);
@@ -882,7 +943,7 @@ export function useArenaDerivedState(data: GameData) {
         .getElementById(elementId)
         ?.scrollIntoView({ behavior: 'smooth', block: 'center' });
     }, 50);
-  };
+  }, []);
   const [recruitBusy, setRecruitBusy] = useState(false);
   const [clashDamageApplied, setClashDamageApplied] = useState(false);
 
@@ -971,8 +1032,10 @@ export function useArenaDerivedState(data: GameData) {
     [battleSides, combatantsById, allyBenchCandidates, foeBenchCandidates],
   );
 
-  const resolveAbilityNameIt = (abilityId: string): string =>
-    resolveAbilityNameItPure(data, abilityId);
+  const resolveAbilityNameIt = useCallback(
+    (abilityId: string): string => resolveAbilityNameItPure(data, abilityId),
+    [data],
+  );
 
   const attackerDerived = useMemo(() => {
     if (!attacker || !attackerSpecies) return null;
@@ -1066,31 +1129,37 @@ export function useArenaDerivedState(data: GameData) {
     return { ok: true };
   };
 
-  const mutateCombatantPokemon = (
-    targetRefOrId: string,
-    updater:
-      | Partial<PokemonInstance>
-      | ((prev: PokemonInstance) => PokemonInstance),
-  ) => {
-    const wrappedUpdater =
-      typeof updater === 'function'
-        ? (prev: PokemonInstance) => sanitizeTwoTurnState(updater(prev))
-        : (prev: PokemonInstance) =>
-            sanitizeTwoTurnState({ ...prev, ...updater });
-    if (isLive) {
-      void updateRoomPokemon(targetRefOrId, wrappedUpdater);
-    } else {
-      updatePokemon(targetRefOrId, wrappedUpdater);
-    }
-  };
+  const mutateCombatantPokemon = useCallback(
+    (
+      targetRefOrId: string,
+      updater:
+        | Partial<PokemonInstance>
+        | ((prev: PokemonInstance) => PokemonInstance),
+    ) => {
+      const wrappedUpdater =
+        typeof updater === 'function'
+          ? (prev: PokemonInstance) => sanitizeTwoTurnState(updater(prev))
+          : (prev: PokemonInstance) =>
+              sanitizeTwoTurnState({ ...prev, ...updater });
+      if (isLive) {
+        void updateRoomPokemon(targetRefOrId, wrappedUpdater);
+      } else {
+        updatePokemon(targetRefOrId, wrappedUpdater);
+      }
+    },
+    [isLive, updateRoomPokemon, updatePokemon],
+  );
 
-  const logCombatEvent = (kind: CombatLogEntry['kind'], text: string) => {
-    if (isLive) {
-      void appendRoomLog(kind, text);
-    } else {
-      appendCombatLog(kind, text);
-    }
-  };
+  const logCombatEvent = useCallback(
+    (kind: CombatLogEntry['kind'], text: string) => {
+      if (isLive) {
+        void appendRoomLog(kind, text);
+      } else {
+        appendCombatLog(kind, text);
+      }
+    },
+    [isLive, appendRoomLog, appendCombatLog],
+  );
 
   const restoreIceFaceOnHail = () => {
     const candidateIds = new Set<string>();
@@ -1139,96 +1208,116 @@ export function useArenaDerivedState(data: GameData) {
     }
   };
 
-  const patchLiveBattle = (patch: Partial<RoomLiveBattleState>): Promise<void> => {
-    if (isLive) {
-      return updateRoomLiveBattle(patch);
-    }
-    if ('selectedMoveId' in patch && patch.selectedMoveId !== undefined) {
-      setSelectedMoveId(patch.selectedMoveId);
-    }
-    if ('ballId' in patch && patch.ballId !== undefined) {
-      setBallId(patch.ballId);
-    }
-    if ('holdBackHalf' in patch && patch.holdBackHalf !== undefined) {
-      setHoldBackHalf(Boolean(patch.holdBackHalf));
-    }
-    if ('shieldActive' in patch && patch.shieldActive !== undefined) {
-      setShieldActive(Boolean(patch.shieldActive));
-    }
-    if ('extraDice' in patch && patch.extraDice !== undefined) {
-      setExtraDice(patch.extraDice);
-    }
-    if ('sceneIgnoredPain' in patch && patch.sceneIgnoredPain !== undefined) {
-      setSceneIgnoredPain(patch.sceneIgnoredPain);
-    }
-    if ('attackerInit' in patch && patch.attackerInit !== undefined) {
-      setAttackerInit(patch.attackerInit);
-    }
-    if ('defenderInit' in patch && patch.defenderInit !== undefined) {
-      setDefenderInit(patch.defenderInit);
-    }
-    if ('accuracyResult' in patch && patch.accuracyResult !== undefined) {
-      setAccuracyResult(patch.accuracyResult);
-    }
-    if ('reactionResult' in patch && patch.reactionResult !== undefined) {
-      setReactionResult(patch.reactionResult);
-    }
-    if ('damageResult' in patch && patch.damageResult !== undefined) {
-      setDamageResult(patch.damageResult);
-    }
-    if ('damageApplied' in patch && patch.damageApplied !== undefined) {
-      setDamageAppliedForRoll(patch.damageApplied);
-    }
-    if ('effectsApplied' in patch && patch.effectsApplied !== undefined) {
-      setEffectsAppliedForRoll(patch.effectsApplied);
-    }
-    if ('hitResolved' in patch && patch.hitResolved !== undefined) {
-      setHitResolved(Boolean(patch.hitResolved));
-    }
-    if ('throwRollResult' in patch && patch.throwRollResult !== undefined) {
-      setThrowRollResult(patch.throwRollResult);
-    }
-    if ('captureResult' in patch && patch.captureResult !== undefined) {
-      setCaptureResult(patch.captureResult);
-    }
-    return Promise.resolve();
-  };
+  const patchLiveBattle = useCallback(
+    (patch: Partial<RoomLiveBattleState>): Promise<void> => {
+      if (isLive) {
+        return updateRoomLiveBattle(patch);
+      }
+      if ('selectedMoveId' in patch && patch.selectedMoveId !== undefined) {
+        setSelectedMoveId(patch.selectedMoveId);
+      }
+      if ('ballId' in patch && patch.ballId !== undefined) {
+        setBallId(patch.ballId);
+      }
+      if ('holdBackHalf' in patch && patch.holdBackHalf !== undefined) {
+        setHoldBackHalf(Boolean(patch.holdBackHalf));
+      }
+      if ('shieldActive' in patch && patch.shieldActive !== undefined) {
+        setShieldActive(Boolean(patch.shieldActive));
+      }
+      if ('extraDice' in patch && patch.extraDice !== undefined) {
+        setExtraDice(patch.extraDice);
+      }
+      if ('sceneIgnoredPain' in patch && patch.sceneIgnoredPain !== undefined) {
+        setSceneIgnoredPain(patch.sceneIgnoredPain);
+      }
+      if ('attackerInit' in patch && patch.attackerInit !== undefined) {
+        setAttackerInit(patch.attackerInit);
+      }
+      if ('defenderInit' in patch && patch.defenderInit !== undefined) {
+        setDefenderInit(patch.defenderInit);
+      }
+      if ('accuracyResult' in patch && patch.accuracyResult !== undefined) {
+        setAccuracyResult(patch.accuracyResult);
+      }
+      if ('reactionResult' in patch && patch.reactionResult !== undefined) {
+        setReactionResult(patch.reactionResult);
+      }
+      if ('damageResult' in patch && patch.damageResult !== undefined) {
+        setDamageResult(patch.damageResult);
+      }
+      if ('damageApplied' in patch && patch.damageApplied !== undefined) {
+        setDamageAppliedForRoll(patch.damageApplied);
+      }
+      if ('effectsApplied' in patch && patch.effectsApplied !== undefined) {
+        setEffectsAppliedForRoll(patch.effectsApplied);
+      }
+      if ('hitResolved' in patch && patch.hitResolved !== undefined) {
+        setHitResolved(Boolean(patch.hitResolved));
+      }
+      if ('throwRollResult' in patch && patch.throwRollResult !== undefined) {
+        setThrowRollResult(patch.throwRollResult);
+      }
+      if ('captureResult' in patch && patch.captureResult !== undefined) {
+        setCaptureResult(patch.captureResult);
+      }
+      return Promise.resolve();
+    },
+    [isLive, updateRoomLiveBattle],
+  );
 
-  const applyHeldBerryCheck = (
-    pokemon: PokemonInstance,
-    species: typeof attackerSpecies,
-  ): { pokemon: PokemonInstance; logText: string | null } => {
-    if (!species) return { pokemon, logText: null };
-    const berry = tryTriggerHeldBerry(
-      pokemon,
-      species,
-      activeDefenseMode,
-      data.itemsMap,
-    );
-    return {
-      pokemon: berry.triggered ? berry.updatedPokemon : pokemon,
-      logText: berry.triggered ? berry.logText : null,
-    };
-  };
+  const applyHeldBerryCheck = useCallback(
+    (
+      pokemon: PokemonInstance,
+      species: typeof attackerSpecies,
+    ): { pokemon: PokemonInstance; logText: string | null } => {
+      if (!species) return { pokemon, logText: null };
+      const berry = tryTriggerHeldBerry(
+        pokemon,
+        species,
+        activeDefenseMode,
+        data.itemsMap,
+      );
+      return {
+        pokemon: berry.triggered ? berry.updatedPokemon : pokemon,
+        logText: berry.triggered ? berry.logText : null,
+      };
+    },
+    [activeDefenseMode, data.itemsMap],
+  );
 
-  const resolveTrainerEntryHp = (entry: CombatantTurnEntry): number =>
-    resolveTrainerEntryHpPure({
-      entry,
-      isLive,
-      roomPlayerId,
-      trainer,
-    });
+  const resolveTrainerEntryHp = useCallback(
+    (entry: CombatantTurnEntry): number =>
+      resolveTrainerEntryHpPure({
+        entry,
+        isLive,
+        roomPlayerId,
+        trainer,
+        normalizedTrainer,
+      }),
+    [isLive, roomPlayerId, trainer, normalizedTrainer],
+  );
 
-  const resolveCombatantByRef = (refId: string | null): PokemonInstance | null =>
-    resolveCombatantByRefPure({
-      refId,
+  const resolveCombatantByRef = useCallback(
+    (refId: string | null): PokemonInstance | null =>
+      resolveCombatantByRefPure({
+        refId,
+        isLive,
+        roomCombatants,
+        allLocalCombatants,
+        combatantsById,
+        roomCombatantByRefId,
+      }),
+    [
       isLive,
       roomCombatants,
       allLocalCombatants,
       combatantsById,
-    });
+      roomCombatantByRefId,
+    ],
+  );
 
-  const clearActivePendingReaction = () => {
+  const clearActivePendingReaction = useCallback(() => {
     runClearActivePendingReaction({
       activeArena,
       isLive,
@@ -1240,27 +1329,49 @@ export function useArenaDerivedState(data: GameData) {
       setArenaPendingReaction,
       setArenaPendingReactions,
     });
-  };
+  }, [
+    activeArena,
+    isLive,
+    isRoomMaster,
+    roomPlayerId,
+    setRoomPendingReaction,
+    clearRoomPendingReactions,
+    resolveRoomPendingReactionById,
+    setArenaPendingReaction,
+  ]);
 
-  const resolveActivePendingReaction = (resolution: {
-    status?: 'resolved' | 'dismissed';
-    choice?: PendingReactionChoice;
-    summary?: string;
-  }) => {
-    runResolveActivePendingReaction({
+  const resolveActivePendingReaction = useCallback(
+    (resolution: {
+      status?: 'resolved' | 'dismissed';
+      choice?: PendingReactionChoice;
+      summary?: string;
+    }) => {
+      runResolveActivePendingReaction({
+        activeArena,
+        isLive,
+        isRoomMaster,
+        roomPlayerId,
+        resolution,
+        resolveRoomPendingReaction,
+        resolveRoomPendingReactionById,
+        clearRoomPendingReactions,
+        setArenaPendingReaction,
+        setArenaPendingReactions,
+        appendCombatLog,
+      });
+    },
+    [
       activeArena,
       isLive,
       isRoomMaster,
       roomPlayerId,
-      resolution,
       resolveRoomPendingReaction,
       resolveRoomPendingReactionById,
       clearRoomPendingReactions,
       setArenaPendingReaction,
-      setArenaPendingReactions,
       appendCombatLog,
-    });
-  };
+    ],
+  );
 
   return {
     data,
@@ -1369,6 +1480,7 @@ export function useArenaDerivedState(data: GameData) {
     activeSceneClock,
     activeArena,
     masterBattleOptions,
+    normalizedTrainer,
     activeBattlefield,
     patchBattlefield,
     patchMasterOptionsUnified,
@@ -1378,7 +1490,9 @@ export function useArenaDerivedState(data: GameData) {
     showCombatLogDrawer,
     setShowCombatLogDrawer,
     activeNpcRoster,
+    npcByPokemonId,
     roomCombatants,
+    roomCombatantByRefId,
     groupedRoomCombatants,
     allLocalCombatants,
     groupedLocalCombatants,
