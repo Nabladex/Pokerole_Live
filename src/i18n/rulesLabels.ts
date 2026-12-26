@@ -1,13 +1,21 @@
 import type {
   AttributeOrTraitKey,
   ContestCategory,
+  EntryHazardId,
   ItemCategory,
   MoveCategory,
+  MoveTarget,
   PokemonType,
   RankId,
+  SceneEnvironmentId,
+  ScreenId,
   SkillKey,
+  StatModifiers,
   StatusAilmentId,
   TerrainId,
+  TimeOfDayId,
+  TransformationKind,
+  VitaminTarget,
   WeatherId,
 } from '../types';
 import { getLanguage, type AppLanguage } from './store';
@@ -173,6 +181,122 @@ export const ITEM_CATEGORY_LABELS: Record<ItemCategory, BilingualLabel> = {
   key: { it: 'Oggetti Chiave', en: 'Key Items' },
 };
 
+export const TIME_OF_DAY_LABELS: Record<TimeOfDayId, BilingualLabel> = {
+  day: { it: 'Giorno', en: 'Day' },
+  night: { it: 'Notte', en: 'Night' },
+};
+
+export const SCENE_ENVIRONMENT_LABELS: Record<
+  SceneEnvironmentId,
+  BilingualLabel
+> = {
+  open: { it: 'Aperto', en: 'Open' },
+  cave: { it: 'Caverna', en: 'Cave' },
+  water: { it: 'Acqua', en: 'Water' },
+};
+
+export const HAZARD_LABELS: Record<EntryHazardId, BilingualLabel> = {
+  'stealth-rock': { it: 'Levitoroccia', en: 'Stealth Rock' },
+  spikes: { it: 'Punte', en: 'Spikes' },
+  'toxic-spikes': { it: 'Fielepunte', en: 'Toxic Spikes' },
+  'sticky-web': { it: 'Rete Vischiosa', en: 'Sticky Web' },
+};
+
+export const SCREEN_LABELS: Record<ScreenId, BilingualLabel> = {
+  reflect: { it: 'Riflesso (−1 Fis.)', en: 'Reflect (−1 Phys.)' },
+  'light-screen': {
+    it: 'Schermoluce (−1 Spe.)',
+    en: 'Light Screen (−1 Spec.)',
+  },
+  'aurora-veil': { it: 'Velaurora (−1 Tutti)', en: 'Aurora Veil (−1 All)' },
+};
+
+export const TRANSFORMATION_LABELS: Record<TransformationKind, BilingualLabel> =
+  {
+    none: { it: 'Nessuna Trasformazione', en: 'No Transformation' },
+    mega: { it: 'Megaevoluzione', en: 'Mega Evolution' },
+    dynamax: { it: 'Dynamax', en: 'Dynamax' },
+    gigamax: { it: 'Gigamax', en: 'Gigantamax' },
+    terastallize: { it: 'Teracristallizzazione', en: 'Terastallization' },
+  };
+
+export const NATURE_LABELS: Record<string, BilingualLabel> = {
+  Allegra: { it: 'Allegra', en: 'Jolly' },
+  Ardente: { it: 'Ardente', en: 'Rash' },
+  Ardita: { it: 'Ardita', en: 'Hardy' },
+  Audace: { it: 'Audace', en: 'Brave' },
+  Birbona: { it: 'Birbona', en: 'Naughty' },
+  Calma: { it: 'Calma', en: 'Calm' },
+  Cauta: { it: 'Cauta', en: 'Careful' },
+  Decisa: { it: 'Decisa', en: 'Adamant' },
+  Docile: { it: 'Docile', en: 'Docile' },
+  Fiacca: { it: 'Fiacca', en: 'Lax' },
+  Furba: { it: 'Furba', en: 'Quirky' },
+  Gentile: { it: 'Gentile', en: 'Gentle' },
+  Ingenua: { it: 'Ingenua', en: 'Naive' },
+  Lesta: { it: 'Lesta', en: 'Hasty' },
+  Mite: { it: 'Mite', en: 'Mild' },
+  Modesta: { it: 'Modesta', en: 'Modest' },
+  Placida: { it: 'Placida', en: 'Relaxed' },
+  Quieta: { it: 'Quieta', en: 'Quiet' },
+  Ritrosa: { it: 'Ritrosa', en: 'Bashful' },
+  Scaltra: { it: 'Scaltra', en: 'Impish' },
+  Schiva: { it: 'Schiva', en: 'Lonely' },
+  Seria: { it: 'Seria', en: 'Serious' },
+  Sicura: { it: 'Sicura', en: 'Bold' },
+  Timida: { it: 'Timida', en: 'Timid' },
+  Vivace: { it: 'Vivace', en: 'Sassy' },
+};
+
+export const VITAMIN_TARGET_LABELS: Record<VitaminTarget, BilingualLabel> = {
+  hp: { it: 'PS Base', en: 'Base HP' },
+  strength: { it: 'Forza', en: 'Strength' },
+  dexterity: { it: 'Destrezza', en: 'Dexterity' },
+  vitality: { it: 'Vitalità', en: 'Vitality' },
+  special: { it: 'Speciale', en: 'Special' },
+  insight: { it: 'Percezione', en: 'Insight' },
+  defense: { it: 'Difesa', en: 'Defense' },
+  spDefense: { it: 'Difesa Speciale', en: 'Special Defense' },
+  will: { it: 'Volontà (PV Max)', en: 'Will (Max Will)' },
+};
+
+export const MOVE_TARGET_LABELS: Record<MoveTarget, BilingualLabel> = {
+  single: { it: 'Singolo', en: 'Single' },
+  allFoes: { it: 'Tutti i nemici', en: 'All Foes' },
+  self: { it: 'Sé stesso', en: 'Self' },
+  ally: { it: 'Alleato', en: 'Ally' },
+  allies: { it: 'Alleati', en: 'Allies' },
+  area: { it: 'Area', en: 'Area' },
+  battlefield: { it: 'Campo', en: 'Battlefield' },
+};
+
+export const STAT_MODIFIER_LABELS: Record<keyof StatModifiers, BilingualLabel> =
+  {
+    strength: { it: 'Forza', en: 'Strength' },
+    special: { it: 'Speciale', en: 'Special' },
+    dexterity: { it: 'Destrezza', en: 'Dexterity' },
+    defense: { it: 'Difesa', en: 'Defense' },
+    spDefense: { it: 'Dif. Sp.', en: 'Sp. Def.' },
+    accuracy: { it: 'Precisione', en: 'Accuracy' },
+  };
+
+export const TRADE_EVOLUTION_ITEM_LABELS: Record<string, BilingualLabel> = {
+  metalcoperta: { it: 'Metalcoperta', en: 'Metal Coat' },
+  'roccia-di-re': { it: 'Roccia di Re', en: "King's Rock" },
+  elettrorizzatore: { it: 'Elettrorizzatore', en: 'Electirizer' },
+  magmatore: { it: 'Magmatore', en: 'Magmarizer' },
+  copertura: { it: 'Copertura', en: 'Protector' },
+  dubbiodisco: { it: 'Dubbiodisco', en: 'Dubious Disc' },
+  'squama-drago': { it: 'Squama Drago', en: 'Dragon Scale' },
+  upgrade: { it: 'Upgrade', en: 'Upgrade' },
+  'dente-abissi': { it: 'Dente Abissi', en: 'Deep Sea Tooth' },
+  'squama-abissi': { it: 'Squama Abissi', en: 'Deep Sea Scale' },
+  'squama-bella': { it: 'Squama Bella', en: 'Prism Scale' },
+  'bustina-aromi': { it: 'Bustina Aromi', en: 'Sachet' },
+  dolcespuma: { it: 'Dolcespuma', en: 'Whipped Dream' },
+  terrorpanno: { it: 'Terrorpanno', en: 'Reaper Cloth' },
+};
+
 function resolveLabel(
   map: Record<string, BilingualLabel>,
   key: string | null | undefined,
@@ -265,4 +389,74 @@ export function getLocalizedItemCategoryLabel(
   lang: AppLanguage = getLanguage(),
 ): string {
   return resolveLabel(ITEM_CATEGORY_LABELS, category, lang);
+}
+
+export function getLocalizedTimeOfDayLabel(
+  timeOfDay: TimeOfDayId | string,
+  lang: AppLanguage = getLanguage(),
+): string {
+  return resolveLabel(TIME_OF_DAY_LABELS, timeOfDay, lang);
+}
+
+export function getLocalizedSceneEnvironmentLabel(
+  environment: SceneEnvironmentId | string,
+  lang: AppLanguage = getLanguage(),
+): string {
+  return resolveLabel(SCENE_ENVIRONMENT_LABELS, environment, lang);
+}
+
+export function getLocalizedHazardLabel(
+  hazard: EntryHazardId | string,
+  lang: AppLanguage = getLanguage(),
+): string {
+  return resolveLabel(HAZARD_LABELS, hazard, lang);
+}
+
+export function getLocalizedScreenLabel(
+  screen: ScreenId | string,
+  lang: AppLanguage = getLanguage(),
+): string {
+  return resolveLabel(SCREEN_LABELS, screen, lang);
+}
+
+export function getLocalizedTransformationLabel(
+  kind: TransformationKind | string,
+  lang: AppLanguage = getLanguage(),
+): string {
+  return resolveLabel(TRANSFORMATION_LABELS, kind, lang);
+}
+
+export function getLocalizedNatureLabel(
+  nature: string,
+  lang: AppLanguage = getLanguage(),
+): string {
+  return resolveLabel(NATURE_LABELS, nature, lang);
+}
+
+export function getLocalizedVitaminTargetLabel(
+  target: VitaminTarget | string,
+  lang: AppLanguage = getLanguage(),
+): string {
+  return resolveLabel(VITAMIN_TARGET_LABELS, target, lang);
+}
+
+export function getLocalizedMoveTargetLabel(
+  target: MoveTarget | string,
+  lang: AppLanguage = getLanguage(),
+): string {
+  return resolveLabel(MOVE_TARGET_LABELS, target, lang);
+}
+
+export function getLocalizedStatModifierLabel(
+  stat: keyof StatModifiers | string,
+  lang: AppLanguage = getLanguage(),
+): string {
+  return resolveLabel(STAT_MODIFIER_LABELS, stat, lang);
+}
+
+export function getLocalizedTradeEvolutionItemLabel(
+  itemId: string,
+  lang: AppLanguage = getLanguage(),
+): string {
+  return resolveLabel(TRADE_EVOLUTION_ITEM_LABELS, itemId, lang);
 }

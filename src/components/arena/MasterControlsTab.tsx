@@ -2,11 +2,14 @@ import { Users } from 'lucide-react';
 import {
   COVER_CONFIGS,
   ENV_CHALLENGE_CONFIGS,
-  HAZARD_LABELS_IT,
-  SCREEN_LABELS_IT,
-  TERRAIN_LABELS_IT,
   resolveEntryHazardsOnSwitch,
 } from '../../engine';
+import {
+  getLocalizedHazardLabel,
+  getLocalizedScreenLabel,
+  getLocalizedTerrainLabel,
+  useI18n,
+} from '../../i18n';
 import type {
   CoverLevel,
   EntryHazardId,
@@ -20,6 +23,7 @@ import { CombatantCard } from './CombatantCard';
 import type { MasterUiCtx } from './masterUiTypes';
 
 export function MasterControlsTab({ ctx }: { ctx: MasterUiCtx }) {
+  const { lang } = useI18n();
   const {
     data,
     applyArenaMoveStatChange,
@@ -142,7 +146,7 @@ export function MasterControlsTab({ ctx }: { ctx: MasterUiCtx }) {
             Combattimento Avanzato — Campo, Barriere, Trappole, Reazioni &amp; Fuga
           </span>
           <span className="text-[11px] font-normal text-[var(--pr-text-muted)]">
-            {TERRAIN_LABELS_IT[activeBattlefield.terrain]}
+            {getLocalizedTerrainLabel(activeBattlefield.terrain, lang)}
             {activeBattlefield.terrain !== 'none' && terrainRoundsLeft > 0
               ? ` (${terrainRoundsLeft}R)`
               : ''}
@@ -193,7 +197,7 @@ export function MasterControlsTab({ ctx }: { ctx: MasterUiCtx }) {
               {(['none', 'grassy', 'electric', 'psychic', 'misty'] as TerrainId[]).map(
                 (t) => (
                   <option key={t} value={t}>
-                    {TERRAIN_LABELS_IT[t]}
+                    {getLocalizedTerrainLabel(t, lang)}
                   </option>
                 ),
               )}
@@ -305,7 +309,7 @@ export function MasterControlsTab({ ctx }: { ctx: MasterUiCtx }) {
                             : 'border border-[var(--pr-border-strong)] bg-[var(--pr-surface)] text-[var(--pr-text-muted)]'
                         }`}
                       >
-                        {SCREEN_LABELS_IT[sc]}
+                        {getLocalizedScreenLabel(sc, lang)}
                         {active && roundsLeft ? ` (${roundsLeft}R)` : ''}
                       </button>
                     );
@@ -351,7 +355,7 @@ export function MasterControlsTab({ ctx }: { ctx: MasterUiCtx }) {
                             : 'border border-[var(--pr-border-strong)] bg-[var(--pr-surface)] text-[var(--pr-text-muted)]'
                         }`}
                       >
-                        {SCREEN_LABELS_IT[sc]}
+                        {getLocalizedScreenLabel(sc, lang)}
                         {active && roundsLeft ? ` (${roundsLeft}R)` : ''}
                       </button>
                     );
@@ -387,7 +391,7 @@ export function MasterControlsTab({ ctx }: { ctx: MasterUiCtx }) {
                         : 'border border-[var(--pr-border-strong)] bg-[var(--pr-surface)] text-[var(--pr-text-muted)]'
                     }`}
                   >
-                    {HAZARD_LABELS_IT[hz]}
+                    {getLocalizedHazardLabel(hz, lang)}
                   </button>
                 );
               })}

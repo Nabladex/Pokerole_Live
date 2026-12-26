@@ -16,11 +16,9 @@ import {
 import {
   CRAFTING_RECIPES,
   FREE_EXPENSE_PRESETS,
-  ITEM_CATEGORY_LABELS_IT,
   MAX_RARE_CANDY_PER_POKEMON,
   MAX_TOTAL_VITAMINS_PER_POKEMON,
   MAX_VITAMIN_BOOST_PER_ATTRIBUTE,
-  STATUS_LABELS_IT,
   adjustInventory,
   applyTmItemToPokemon,
   buyItem,
@@ -42,6 +40,12 @@ import {
   getOpenPotionUnits,
   hasUsableItemStock,
 } from '../engine/items';
+import {
+  getLocalizedItemCategoryLabel,
+  getLocalizedStatusLabel,
+  getLocalizedVitaminTargetLabel,
+  useI18n,
+} from '../i18n';
 import {
   isEquippableHeldItem,
   syncPokemonHeldItem,
@@ -96,18 +100,6 @@ const CATEGORIES: Array<{ id: ItemCategory | 'all'; label: string }> = [
   { id: 'held', label: 'Tenuti' },
   { id: 'tm', label: 'MT / DT' },
 ];
-
-const VITAMIN_TARGET_LABELS_IT: Record<VitaminTarget, string> = {
-  hp: 'PS Base',
-  strength: 'Forza',
-  dexterity: 'Destrezza',
-  vitality: 'Vitalità',
-  special: 'Speciale',
-  insight: 'Percezione',
-  defense: 'Difesa',
-  spDefense: 'Difesa Speciale',
-  will: 'Volontà (PV Max)',
-};
 
 const RARE_CANDY_ATTR_OPTIONS: ReadonlyArray<{
   key: PhysicalAttributeKey;
@@ -212,6 +204,7 @@ export function ShopBagDialog({
   shopContextTitle,
   openToken,
 }: ShopBagDialogProps) {
+  const { lang } = useI18n();
   const dialogRef = useRef<HTMLDialogElement>(null);
   const titleId = useId();
 
@@ -887,7 +880,7 @@ export function ShopBagDialog({
                           size={11}
                           className="shrink-0"
                         />
-                        <span>{STATUS_LABELS_IT[st.id] ?? st.id}</span>
+                        <span>{getLocalizedStatusLabel(st.id, lang)}</span>
                       </span>
                     ))}
                     {selectedPokemon.heldItem && selectedHeldItemLabel ? (
@@ -1337,13 +1330,13 @@ export function ShopBagDialog({
                   let vitaminHint: string | null = null;
                   let vitaminBlocked = false;
                   if (isRareCandy && selectedPokemon) {
-                    const label = VITAMIN_TARGET_LABELS_IT[rareCandyAttr];
+                    const label = getLocalizedVitaminTargetLabel(rareCandyAttr, lang);
                     const curVal = selectedPokemon.attributes[rareCandyAttr];
                     const usedCount = selectedPokemon.rareCandyUsedCount ?? 0;
                     vitaminHint = `Anteprima: +1 ${label} permanente (${curVal}→${curVal + 1}) • Usate: ${usedCount}/${MAX_RARE_CANDY_PER_POKEMON}`;
                     vitaminBlocked = usedCount >= MAX_RARE_CANDY_PER_POKEMON;
                   } else if (isVit && selectedPokemon && vitTarget) {
-                    const label = VITAMIN_TARGET_LABELS_IT[vitTarget];
+                    const label = getLocalizedVitaminTargetLabel(vitTarget, lang);
                     if (vitTarget === 'hp') {
                       const curBonus = selectedPokemon.vitaminHpBonus ?? 0;
                       vitaminHint = `Anteprima: +2 ${label} (30 gg • attuale +${curBonus})`;
@@ -1406,7 +1399,7 @@ export function ShopBagDialog({
                           </div>
                         </div>
                         <p className="mt-1 text-[11px] text-[var(--pr-text-muted)]">
-                          {ITEM_CATEGORY_LABELS_IT[item.category]} •{' '}
+                          {getLocalizedItemCategoryLabel(item.category, lang)} •{' '}
                           {item.effectIt}
                         </p>
                         {vitaminHint && (

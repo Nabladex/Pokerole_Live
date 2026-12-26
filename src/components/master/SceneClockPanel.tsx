@@ -1,4 +1,8 @@
-import { SCENE_ENVIRONMENT_LABELS_IT, TIME_OF_DAY_LABELS_IT } from '../../engine';
+import {
+  getLocalizedSceneEnvironmentLabel,
+  getLocalizedTimeOfDayLabel,
+  useI18n,
+} from '../../i18n';
 import { DEFAULT_MANUAL_NEW_DAY_OPTIONS, type SceneEnvironmentId, type TimeOfDayId } from '../../types';
 import { HpHeartIcon } from '../icons';
 import { Moon, Sparkles, Sun } from 'lucide-react';
@@ -101,6 +105,7 @@ export function SceneClockPanel({
   toggleLocalDaycarePokemon,
   toggleTickTarget,
 }: SceneClockPanelProps) {
+  const { lang } = useI18n();
   const activeTickOptionCount = MANUAL_NEW_DAY_OPTION_ITEMS.reduce(
     (count, [key]) => count + (tickOptions[key] ? 1 : 0),
     0,
@@ -137,8 +142,8 @@ export function SceneClockPanel({
           <span className="font-mono-num inline-flex items-center gap-1.5 rounded-lg border border-[var(--pr-border-strong)] bg-[var(--pr-surface-inset)] px-2.5 py-1 text-xs font-semibold text-[var(--pr-text)]">
             <span>
               Giorno {activeSceneClock.day} •{' '}
-              {TIME_OF_DAY_LABELS_IT[activeSceneClock.timeOfDay]} •{' '}
-              {SCENE_ENVIRONMENT_LABELS_IT[activeSceneClock.environment]} •
+              {getLocalizedTimeOfDayLabel(activeSceneClock.timeOfDay, lang)} •{' '}
+              {getLocalizedSceneEnvironmentLabel(activeSceneClock.environment, lang)} •
               Scena #{activeSceneClock.sceneCount}
             </span>
           </span>
@@ -379,7 +384,7 @@ export function SceneClockPanel({
                           void handleUpdateSceneClock(
                             { ...activeSceneClock, timeOfDay: tod },
                             'scene',
-                            `Fascia oraria → ${TIME_OF_DAY_LABELS_IT[tod]}`,
+                            `Fascia oraria → ${getLocalizedTimeOfDayLabel(tod, lang)}`,
                           )
                         }
                         className={`inline-flex items-center justify-center gap-1 rounded-lg border px-2 py-1.5 text-xs font-semibold transition-colors disabled:opacity-40 ${
@@ -393,7 +398,7 @@ export function SceneClockPanel({
                         ) : (
                           <Sun className="h-3.5 w-3.5" aria-hidden="true" />
                         )}
-                        <span>{TIME_OF_DAY_LABELS_IT[tod]}</span>
+                        <span>{getLocalizedTimeOfDayLabel(tod, lang)}</span>
                       </button>
                     );
                   })}
@@ -426,7 +431,7 @@ export function SceneClockPanel({
                               : 'border-[var(--pr-border-strong)] bg-[var(--pr-surface)] text-[var(--pr-text-muted)] hover:bg-[var(--pr-surface-hover)]'
                           }`}
                         >
-                          {SCENE_ENVIRONMENT_LABELS_IT[env]}
+                          {getLocalizedSceneEnvironmentLabel(env, lang)}
                         </button>
                       );
                     },

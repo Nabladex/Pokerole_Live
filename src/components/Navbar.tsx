@@ -44,6 +44,8 @@ import { normalizePokedexTracker } from '../engine/trainerNormalize';
 import type { GameData } from '../hooks/useGameData';
 import {
   getLocalizedAbilityName,
+  getLocalizedSceneEnvironmentLabel,
+  getLocalizedTimeOfDayLabel,
   useI18n,
   type TranslationKey,
 } from '../i18n';
@@ -54,11 +56,7 @@ import {
 import { IconButton } from './ui/IconButton';
 import { useMenuKeyboard } from '../hooks/useMenuKeyboard';
 import { useRovingTablist } from '../hooks/useRovingTablist';
-import type {
-  ItemCategory,
-  SceneEnvironmentId,
-  TimeOfDayId,
-} from '../types';
+import type { ItemCategory } from '../types';
 import {
   normalizeCampaignJournalState,
 } from '../services/roomHelpers/normalize';
@@ -99,17 +97,6 @@ const HelpReferenceDialog = lazy(() =>
     default: m.HelpReferenceDialog,
   })),
 );
-
-const TIME_OF_DAY_KEYS: Record<TimeOfDayId, TranslationKey> = {
-  day: 'nav.timeOfDay.day',
-  night: 'nav.timeOfDay.night',
-};
-
-const SCENE_ENVIRONMENT_KEYS: Record<SceneEnvironmentId, TranslationKey> = {
-  open: 'nav.environment.open',
-  cave: 'nav.environment.cave',
-  water: 'nav.environment.water',
-};
 
 const NARRATIVE_ABILITY_NOTE_KEYS: Record<string, TranslationKey> = {
   raccolta: 'nav.abilityReminder.pickup',
@@ -542,9 +529,13 @@ export const Navbar = memo(function Navbar({ data, onOpenSkillCheck }: NavbarPro
     }
   };
 
-  const timeOfDayLabel = t(TIME_OF_DAY_KEYS[effectiveSceneClock.timeOfDay]);
-  const environmentLabel = t(
-    SCENE_ENVIRONMENT_KEYS[effectiveSceneClock.environment],
+  const timeOfDayLabel = getLocalizedTimeOfDayLabel(
+    effectiveSceneClock.timeOfDay,
+    lang,
+  );
+  const environmentLabel = getLocalizedSceneEnvironmentLabel(
+    effectiveSceneClock.environment,
+    lang,
   );
   const defenseModeLockTitle = t('nav.defenseModeLockTitle');
   const liveImportBlockedMsg = t('nav.liveImportBlocked');

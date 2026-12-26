@@ -13,7 +13,6 @@ import {
 } from 'lucide-react';
 import {
   RANK_CONFIGS,
-  TRANSFORMATION_LABELS_IT,
   activateDynamax,
   activateMegaEvolution,
   activateTerastallize,
@@ -39,6 +38,7 @@ import {
   shouldConsumeTeraFirstMove,
 } from '../../engine';
 import { getCombatantSide } from '../../engine/multiBattle';
+import { getLocalizedTransformationLabel, useI18n } from '../../i18n';
 import type {
   PokemonInstance,
   PokemonType,
@@ -262,6 +262,7 @@ export function MultiHitTwoTurnButton({ ctx }: { ctx: MasterUiCtx }) {
 }
 
 export function MasterFightTab({ ctx }: { ctx: MasterUiCtx }) {
+  const { lang } = useI18n();
   const {
     data,
     trainer,
@@ -1701,9 +1702,10 @@ export function MasterFightTab({ ctx }: { ctx: MasterUiCtx }) {
               Mossa Z
             </span>
             <span className="text-[11px] font-normal text-[var(--pr-text-muted)]">
-              {TRANSFORMATION_LABELS_IT[
-                activeBattlefield.attackerTransform?.kind ?? 'none'
-              ]}
+              {getLocalizedTransformationLabel(
+                activeBattlefield.attackerTransform?.kind ?? 'none',
+                lang,
+              )}
               {activeBattlefield.attackerTransform?.roundsRemaining
                 ? ` (${activeBattlefield.attackerTransform.roundsRemaining}R)`
                 : ''}
