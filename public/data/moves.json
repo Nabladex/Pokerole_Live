@@ -14740,7 +14740,6 @@
     "target": "self",
     "reaction": 4,
     "isShield": true,
-    "shieldReduction": 2,
     "effectIt": "Su Sé Stesso. Reazione 4. Tipo Scudo. Riduce 3 Danni che l'Utilizzatore riceverebbe da una Mossa di Danno. *Se l'Avversario ha utilizzato una Mossa Fisica Da Mischia contro l'Utilizzatore, Riduce di 2 la Forza dell'Avversario.",
     "flavorIt": "Via da quel trono, giullare. Lì ci siede il re!"
   },
@@ -16541,7 +16540,6 @@
     "target": "self",
     "reaction": 4,
     "isShield": true,
-    "shieldReduction": 2,
     "effectIt": "Su Sé Stesso. Reazione 4. Tipo Scudo. Riduce 3 Danni che l'Utilizzatore riceverebbe da una Mossa di Danno. *Se l'Avversario usa una Mossa Fisica Da Mischia contro l'Utilizzatore, Riduce di 2 la Destrezza dell'Avversario.",
     "flavorIt": "Il Pokémon intreccia fili di seta attorno a parti specifiche del proprio corpo, usandoli sia come armatura sia come trappola per acciuffare i nemici."
   },
