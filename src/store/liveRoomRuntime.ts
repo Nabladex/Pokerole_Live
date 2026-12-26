@@ -1247,6 +1247,44 @@ function attachRoomListeners(
     }
   };
 
+  let listenerErrorHandled = false;
+  const handleRoomListenerError = (err: unknown) => {
+    if (listenerSeq !== connectionSeq || listenerErrorHandled) return;
+    listenerErrorHandled = true;
+    const unrecoverable = isUnrecoverableListenerError(err);
+    const errorText = formatFirestoreError(err);
+    if (unrecoverable) {
+      teardownSubscriptions(set);
+      useGameStore.getState().exitLiveSession();
+      set({
+        status: 'error',
+        roomCode: null,
+        role: null,
+        roomDoc: null,
+        isFromCache: false,
+        hasHydratedRemoteSelf: false,
+        hostAuthMismatch: false,
+        pendingNameConflict: null,
+        errorMessage: errorText,
+      });
+      return;
+    }
+
+    teardownSubscriptions(set, {
+      preservePendingLocalSync: get().hasHydratedRemoteSelf,
+      keepLocalStoreSubscription: true,
+      preserveReconnectAttempts: true,
+    });
+    set({
+      status: 'reconnecting',
+      errorMessage: errorText,
+    });
+
+    if (get().isOnline && get().roomCode === roomCode) {
+      scheduleReconnectRetry(roomCode, listenerSeq, set, get);
+    }
+  };
+
   unsubscribeRoom = subscribeToRoom(
     roomCode,
     (event) => {
@@ -1257,42 +1295,16 @@ function attachRoomListeners(
       );
       reconcileCurrentSnapshots();
     },
-    (err) => {
-      if (listenerSeq !== connectionSeq) return;
-      const unrecoverable = isUnrecoverableListenerError(err);
-      const errorText = formatFirestoreError(err);
-      if (unrecoverable) {
-        teardownSubscriptions(set);
-        useGameStore.getState().exitLiveSession();
-        set({
-          status: 'error',
-          roomCode: null,
-          role: null,
-          roomDoc: null,
-          isFromCache: false,
-          hasHydratedRemoteSelf: false,
-          hostAuthMismatch: false,
-          pendingNameConflict: null,
-          errorMessage: errorText,
-        });
-        return;
-      }
-
-      teardownSubscriptions(set, {
-        preservePendingLocalSync: get().hasHydratedRemoteSelf,
-        keepLocalStoreSubscription: true,
-        preserveReconnectAttempts: true,
-      });
-      set({
-        status: 'reconnecting',
-        errorMessage: errorText,
-      });
-
-      if (get().isOnline && get().roomCode === roomCode) {
-        scheduleReconnectRetry(roomCode, listenerSeq, set, get);
-      }
-    },
+    handleRoomListenerError,
   );
+
+  if (listenerErrorHandled || listenerSeq !== connectionSeq) {
+    if (unsubscribeRoom) {
+      unsubscribeRoom();
+      unsubscribeRoom = null;
+    }
+    return;
+  }
 
   // Subcollection /rooms/{roomCode}/players listener (UID-isolated player docs)
   unsubscribePlayers = subscribeToRoomPlayers(
@@ -1305,10 +1317,16 @@ function attachRoomListeners(
       );
       reconcileCurrentSnapshots();
     },
-    () => {
-      // Subcollection errors are surfaced via main room listener / write ops
-    },
+    handleRoomListenerError,
   );
+
+  if (listenerErrorHandled || listenerSeq !== connectionSeq) {
+    if (unsubscribePlayers) {
+      unsubscribePlayers();
+      unsubscribePlayers = null;
+    }
+    return;
+  }
 
   // Local -> Remote auto-sync (debounced field-level diff update of players.{playerId})
   unsubscribeLocalStore = useGameStore.subscribe((state, prevState) => {
