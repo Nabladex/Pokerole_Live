@@ -108,7 +108,11 @@ function MasterQuickStartSection({
           type="button"
           role="switch"
           aria-checked={autoRollInitiative}
-          aria-label="Tira iniziativa automaticamente all'avvio"
+          aria-label={
+            autoRollInitiative
+              ? "Tira iniziativa automaticamente all'avvio: Attivo"
+              : "Tira iniziativa automaticamente all'avvio: Manuale"
+          }
           disabled={starting}
           onClick={() => setAutoRollInitiative((prev) => !prev)}
           className={`inline-flex min-h-9 shrink-0 items-center gap-2 rounded-lg border px-3 py-1.5 text-xs font-bold transition-colors disabled:cursor-not-allowed disabled:opacity-50 ${
