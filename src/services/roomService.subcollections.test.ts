@@ -2252,6 +2252,28 @@ describe('Player subcollection isolation & mediated room intents', () => {
       );
       expect(arrRes.ok).toBe(false);
       expect(captureArr.updates).toHaveLength(0);
+
+      // Inactive battle rejects player live_battle_patch combat updates and deletes intent doc
+      const inactiveRoom = makeRoom();
+      inactiveRoom.arena.battleStatus = 'idle';
+      const captureInactive = setupLiveBattleTxCapture(inactiveRoom);
+      firestoreMocks.deleteDoc.mockClear();
+      const inactiveRes = await validateAndApplyRoomIntent(
+        'SUBC-1001',
+        {
+          id: 'intent-inactive-lb-1',
+          kind: 'live_battle_patch',
+          playerId: 'player-1',
+          authUid: 'uid-player-1',
+          status: 'pending',
+          createdAt: 1700000002001,
+          payload: { patch: { selectedMoveId: 'thunderbolt', extraDice: 1 } },
+        },
+        inactiveRoom,
+      );
+      expect(inactiveRes.ok).toBe(false);
+      expect(captureInactive.updates).toHaveLength(0);
+      expect(firestoreMocks.deleteDoc).toHaveBeenCalledTimes(1);
     });
 
     it('accepts allowlisted player live_battle_patch keys, ignores patch.lastActorName, and writes authoritative actor.trainerName', async () => {
@@ -2798,6 +2820,181 @@ describe('Player subcollection isolation & mediated room intents', () => {
         room,
       );
       expect(badPatchBenched.ok).toBe(false);
+
+      // 7. Active participant cannot enqueue pending reaction for unowned/benched combatants
+      firestoreMocks.deleteDoc.mockClear();
+      const badReactUnowned = await validateAndApplyRoomIntent(
+        'SEC-9001',
+        {
+          id: 'react-unowned-pair',
+          kind: 'arena_set_pending_reaction',
+          playerId: 'player-1',
+          authUid: 'uid-player-1',
+          status: 'pending',
+          createdAt: 2109,
+          payload: {
+            prompt: {
+              ...room.arena.pendingReaction!,
+              id: 'forged-react-unowned',
+              attackerRefId: 'player-2:p2-mon-a',
+              defenderRefId: 'player-spectator:spec-mon-a',
+            },
+          },
+        },
+        room,
+      );
+      expect(badReactUnowned.ok).toBe(false);
+      expect(firestoreMocks.deleteDoc).toHaveBeenCalledTimes(1);
+
+      const badReactBatchBenched = await validateAndApplyRoomIntent(
+        'SEC-9001',
+        {
+          id: 'react-batch-benched',
+          kind: 'arena_set_pending_reactions',
+          playerId: 'player-1',
+          authUid: 'uid-player-1',
+          status: 'pending',
+          createdAt: 2110,
+          payload: {
+            prompts: [
+              {
+                ...room.arena.pendingReaction!,
+                id: 'forged-react-benched',
+                attackerRefId: 'player-1:p1-mon-a',
+                defenderRefId: 'player-2:p2-mon-b',
+              },
+            ],
+          },
+        },
+        room,
+      );
+      expect(badReactBatchBenched.ok).toBe(false);
+
+      // 8. Active participant cannot enqueue entry ability prompts for unowned combatant or benched target
+      const badEntryUnowned = await validateAndApplyRoomIntent(
+        'SEC-9001',
+        {
+          id: 'entry-unowned-source',
+          kind: 'arena_enqueue_entry_ability_prompts',
+          playerId: 'player-1',
+          authUid: 'uid-player-1',
+          status: 'pending',
+          createdAt: 2111,
+          payload: {
+            prompts: [
+              {
+                id: 'entry-forged-1',
+                combatantRefId: 'player-2:p2-mon-a',
+                pokemonId: 'p2-mon-a',
+                combatantName: 'Staryu',
+                abilityId: 'intimidate',
+                abilityNameIt: 'Prepotenza',
+                effectKind: 'intimidate',
+                side: 'defender',
+                summaryIt: 'Riduce Forza.',
+                createdAt: 2111,
+              },
+            ],
+          },
+        },
+        room,
+      );
+      expect(badEntryUnowned.ok).toBe(false);
+
+      const badEntryBenchedTarget = await validateAndApplyRoomIntent(
+        'SEC-9001',
+        {
+          id: 'entry-benched-target',
+          kind: 'arena_enqueue_entry_ability_prompts',
+          playerId: 'player-1',
+          authUid: 'uid-player-1',
+          status: 'pending',
+          createdAt: 2112,
+          payload: {
+            prompts: [
+              {
+                id: 'entry-forged-2',
+                combatantRefId: 'player-1:p1-mon-a',
+                pokemonId: 'p1-mon-a',
+                combatantName: 'Sparky',
+                abilityId: 'intimidate',
+                abilityNameIt: 'Prepotenza',
+                effectKind: 'intimidate',
+                side: 'attacker',
+                targetRefId: 'player-2:p2-mon-b',
+                summaryIt: 'Riduce Forza.',
+                createdAt: 2112,
+              },
+            ],
+          },
+        },
+        room,
+      );
+      expect(badEntryBenchedTarget.ok).toBe(false);
+
+      // 9. Active participant cannot record Ball Fetch for an owned but benched Pokemon
+      const badBallFetchBenched = await validateAndApplyRoomIntent(
+        'SEC-9001',
+        {
+          id: 'bf-benched-owned',
+          kind: 'arena_record_ball_fetch',
+          playerId: 'player-1',
+          authUid: 'uid-player-1',
+          status: 'pending',
+          createdAt: 2113,
+          payload: { refId: 'player-1:p1-mon-b' },
+        },
+        room,
+      );
+      expect(badBallFetchBenched.ok).toBe(false);
+
+      // 10. Active participant cannot Baton Pass switch using a benched outgoingPokemonId
+      const badBpOutgoingMismatch = await validateAndApplyRoomIntent(
+        'SEC-9001',
+        {
+          id: 'bp-outgoing-mismatch',
+          kind: 'arena_baton_pass_switch',
+          playerId: 'player-1',
+          authUid: 'uid-player-1',
+          status: 'pending',
+          createdAt: 2114,
+          payload: {
+            payload: {
+              side: 'attacker',
+              outgoingPokemonId: 'p1-mon-b',
+              incomingPokemonId: 'p1-mon-a',
+              incomingRefId: 'player-1:p1-mon-a',
+            },
+          },
+        },
+        room,
+      );
+      expect(badBpOutgoingMismatch.ok).toBe(false);
+
+      // 11. Active ally in multi-battle cannot apply move stat changes when neither attacker nor defender is owned by them
+      const multiBattleRoom = makeBattleRoomWithSpectator();
+      multiBattleRoom.arena.attackerId = 'player-2:p2-mon-a';
+      multiBattleRoom.arena.defenderId = 'player-spectator:spec-mon-a';
+      multiBattleRoom.arena.battlefield = {
+        ...(multiBattleRoom.arena.battlefield ?? {}),
+        terrain: 'none',
+        allySideIds: ['player-1:p1-mon-a', 'player-2:p2-mon-a'],
+        foeSideIds: ['player-spectator:spec-mon-a'],
+      } as BattlefieldState;
+      const badStatUnownedPair = await validateAndApplyRoomIntent(
+        'SEC-9001',
+        {
+          id: 'stat-unowned-pair',
+          kind: 'arena_apply_move_stat_change',
+          playerId: 'player-1',
+          authUid: 'uid-player-1',
+          status: 'pending',
+          createdAt: 2115,
+          payload: { side: 'defender', key: 'defense', delta: -2 },
+        },
+        multiBattleRoom,
+      );
+      expect(badStatUnownedPair.ok).toBe(false);
 
       expect(capture.updates).toHaveLength(0);
     });

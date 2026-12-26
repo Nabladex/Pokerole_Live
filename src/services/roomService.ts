@@ -154,6 +154,7 @@ import {
   applyUpdatePcBoxPokemonInRoomDoc,
   applyVitaminInRoomDoc,
   applyWithdrawPokemonInRoomDoc,
+  areEntryAbilityPromptsAllowedForPlayerInRoomDoc,
   completeBattleWithRewardsInRoomDoc,
   completeMasterActionRequest,
   createDefaultRoomMapState,
@@ -161,8 +162,16 @@ import {
   createEmptyCampaignJournal,
   createEmptyLiveBattle,
   filterBattleSafePokemonPatch,
+  isActiveArenaCombatantRefInRoomDoc,
   isAllowedPlayerBattlefieldPatchInRoomDoc,
+  isBallFetchAllowedForPlayerInRoomDoc,
+  isBattleActiveInRoomDoc,
+  isMoveStatChangeAllowedForPlayerInRoomDoc,
+  isPendingReactionPromptAllowedForPlayerInRoomDoc,
+  isPlayerActiveBattleParticipantInRoomDoc,
+  isPokemonOwnedByPlayerInRoomDoc,
   isTransientRoomIntentError,
+  PLAYER_ALLOWED_LIVE_BATTLE_PATCH_KEYS,
   mergeMapStateWithSecrets,
   normalizeRoomMapSecrets,
   normalizeRoomMapState,
@@ -198,6 +207,7 @@ import {
   stripUndefined,
   syncPokemonsAcrossRoomDoc,
   validateAndApplyPlayerTokenMutation,
+  validatePlayerLiveBattlePatchIntent,
   type ApplyEntryAbilityOptions,
   type BattleFormationPayload,
   type CaughtPokemonDestination,
@@ -221,7 +231,6 @@ import {
   type RoomBagItemPayload,
   type RoomDocument,
   type RoomEvolutionPayload,
-  type RoomLiveBattleState,
   type RoomMedicineTreatmentPayload,
   type RoomNameConflict,
   type RoomPlayerEntry,
@@ -4930,30 +4939,7 @@ export async function deleteRoomIntentDoc(
   }
 }
 
-export const PLAYER_ALLOWED_LIVE_BATTLE_PATCH_KEYS: ReadonlySet<
-  keyof RoomLiveBattleState
-> = new Set([
-  'selectedMoveId',
-  'ballId',
-  'holdBackHalf',
-  'shieldActive',
-  'extraDice',
-  'sceneIgnoredPain',
-  'attackerInit',
-  'defenderInit',
-  'accuracyResult',
-  'reactionResult',
-  'damageResult',
-  'throwRollResult',
-  'manualTargetIds',
-  'useZMoveNext',
-]);
-
-const FORBIDDEN_LIVE_BATTLE_PATCH_KEYS: ReadonlySet<string> = new Set([
-  '__proto__',
-  'constructor',
-  'prototype',
-]);
+export { PLAYER_ALLOWED_LIVE_BATTLE_PATCH_KEYS };
 
 function generateIntentId(): string {
   return `int_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 8)}`;
@@ -5038,34 +5024,9 @@ export function subscribeToRoomIntents(
   );
 }
 
-function isIntentPokemonOwnedByPlayer(
-  roomDoc: RoomDocument,
-  playerId: string,
-  refId: string | null | undefined,
-): boolean {
-  if (!refId || !playerId) return false;
-  if (refId.startsWith(`${playerId}:`)) {
-    return refId.length > playerId.length + 1;
-  }
-  const ownTeam = roomDoc.players?.[playerId]?.team ?? [];
-  return !refId.includes(':') && ownTeam.some((p) => p.instanceId === refId);
-}
-
-function isPlayerActiveBattleParticipant(
-  roomDoc: RoomDocument,
-  playerId: string,
-): boolean {
-  if (roomDoc.arena.battleStatus !== 'active') return false;
-  const activeRefIds: Array<string | null | undefined> = [
-    roomDoc.arena.attackerId,
-    roomDoc.arena.defenderId,
-    ...(roomDoc.arena.battlefield?.allySideIds ?? []),
-    ...(roomDoc.arena.battlefield?.foeSideIds ?? []),
-  ];
-  return activeRefIds.some((refId) =>
-    isIntentPokemonOwnedByPlayer(roomDoc, playerId, refId),
-  );
-}
+// Shared player combatant ownership and active-battle participation helpers
+// are imported from `./roomHelpers` (`isPokemonOwnedByPlayerInRoomDoc`,
+// `isPlayerActiveBattleParticipantInRoomDoc`) so client and Master rules stay in sync.
 
 /**
  * Valida lato Master un intento proveniente da `/rooms/{roomCode}/intents/{intentId}`
@@ -5405,39 +5366,19 @@ export async function validateAndApplyRoomIntent(
       }
 
       case 'live_battle_patch': {
-        const patch =
-          payload.patch &&
-          typeof payload.patch === 'object' &&
-          !Array.isArray(payload.patch)
-            ? (payload.patch as Record<string, unknown>)
-            : null;
-        if (!patch) {
-          return reject('Patch liveBattle non valida.');
-        }
-        const ownKeys = Object.getOwnPropertyNames(patch);
-        for (const key of ownKeys) {
-          if (FORBIDDEN_LIVE_BATTLE_PATCH_KEYS.has(key) || key.includes('.')) {
-            return reject('Chiave liveBattle non consentita.');
-          }
-          if (key === 'lastActorName') {
-            continue;
-          }
-          if (
-            !PLAYER_ALLOWED_LIVE_BATTLE_PATCH_KEYS.has(
-              key as keyof RoomLiveBattleState,
-            )
-          ) {
-            return reject(
-              'Solo il Master può modificare questo campo dello stato battaglia.',
-            );
-          }
+        const validation = validatePlayerLiveBattlePatchIntent(
+          roomDoc,
+          payload.patch,
+        );
+        if (!validation.ok) {
+          return reject(validation.reason);
         }
         const updatePayload: Record<string, unknown> = {
           'liveBattle.updatedAt': Date.now(),
           'liveBattle.lastActorName':
             actor.trainerName?.trim() || 'Allenatore',
         };
-        for (const [k, v] of Object.entries(patch)) {
+        for (const [k, v] of Object.entries(validation.patch)) {
           if (k === 'lastActorName' || v === undefined) continue;
           updatePayload[`liveBattle.${k}`] = v;
         }
@@ -5453,10 +5394,10 @@ export async function validateAndApplyRoomIntent(
         if (refId === undefined) {
           return reject('refId attaccante non valido.');
         }
-        if (roomDoc.arena.battleStatus !== 'active') {
+        if (!isBattleActiveInRoomDoc(roomDoc)) {
           return reject('Nessuna battaglia attiva.');
         }
-        if (!isIntentPokemonOwnedByPlayer(roomDoc, intent.playerId, refId)) {
+        if (!isPokemonOwnedByPlayerInRoomDoc(roomDoc, intent.playerId, refId)) {
           return reject('Pokémon attaccante non posseduto dal giocatore.');
         }
         let battlefieldPatch: Partial<BattlefieldState> | undefined;
@@ -5525,10 +5466,10 @@ export async function validateAndApplyRoomIntent(
         if (refId === undefined) {
           return reject('refId difensore non valido.');
         }
-        if (roomDoc.arena.battleStatus !== 'active') {
+        if (!isBattleActiveInRoomDoc(roomDoc)) {
           return reject('Nessuna battaglia attiva.');
         }
-        if (!isIntentPokemonOwnedByPlayer(roomDoc, intent.playerId, refId)) {
+        if (!isPokemonOwnedByPlayerInRoomDoc(roomDoc, intent.playerId, refId)) {
           return reject('Pokémon difensore non posseduto dal giocatore.');
         }
         let battlefieldPatch: Partial<BattlefieldState> | undefined;
@@ -5590,7 +5531,7 @@ export async function validateAndApplyRoomIntent(
       }
 
       case 'arena_set_action_number': {
-        if (!isPlayerActiveBattleParticipant(roomDoc, intent.playerId)) {
+        if (!isPlayerActiveBattleParticipantInRoomDoc(roomDoc, intent.playerId)) {
           return reject(
             'Azione consentita solo ai partecipanti della battaglia attiva.',
           );
@@ -5603,7 +5544,7 @@ export async function validateAndApplyRoomIntent(
           side === 'attacker'
             ? roomDoc.arena.attackerId
             : roomDoc.arena.defenderId;
-        if (!isIntentPokemonOwnedByPlayer(roomDoc, intent.playerId, sideRefId)) {
+        if (!isPokemonOwnedByPlayerInRoomDoc(roomDoc, intent.playerId, sideRefId)) {
           return reject('Combattente del lato selezionato non posseduto dal giocatore.');
         }
         const rawNum = Number(payload.actionNum);
@@ -5620,7 +5561,7 @@ export async function validateAndApplyRoomIntent(
       }
 
       case 'arena_apply_move_stat_change': {
-        if (!isPlayerActiveBattleParticipant(roomDoc, intent.playerId)) {
+        if (!isPlayerActiveBattleParticipantInRoomDoc(roomDoc, intent.playerId)) {
           return reject(
             'Azione consentita solo ai partecipanti della battaglia attiva.',
           );
@@ -5629,6 +5570,14 @@ export async function validateAndApplyRoomIntent(
           return reject('Lato modifica statistica non valido.');
         }
         const side = payload.side;
+        if (
+          !isMoveStatChangeAllowedForPlayerInRoomDoc(
+            { roomDoc, playerId: intent.playerId, role: 'player' },
+            side,
+          )
+        ) {
+          return reject('Combattente bersaglio non autorizzato per la modifica statistica.');
+        }
         const rawKey = payload.key;
         const rawDelta = payload.delta;
         if (
@@ -5652,7 +5601,7 @@ export async function validateAndApplyRoomIntent(
       case 'arena_adjust_combatant_actions': {
         const refId = typeof payload.refId === 'string' ? payload.refId : '';
         if (
-          !isIntentPokemonOwnedByPlayer(roomDoc, intent.playerId, refId) &&
+          !isPokemonOwnedByPlayerInRoomDoc(roomDoc, intent.playerId, refId) &&
           refId !== `trainer:${intent.playerId}`
         ) {
           return reject('Combattente non posseduto dal giocatore.');
@@ -5669,7 +5618,7 @@ export async function validateAndApplyRoomIntent(
       }
 
       case 'arena_set_pending_reaction': {
-        if (!isPlayerActiveBattleParticipant(roomDoc, intent.playerId)) {
+        if (!isPlayerActiveBattleParticipantInRoomDoc(roomDoc, intent.playerId)) {
           return reject(
             'Azione consentita solo ai partecipanti della battaglia attiva.',
           );
@@ -5685,6 +5634,14 @@ export async function validateAndApplyRoomIntent(
           : [];
         if (normalizedPrompts.length === 0) {
           return reject('Reazione pendente non valida o vuota.');
+        }
+        if (
+          !isPendingReactionPromptAllowedForPlayerInRoomDoc(
+            { roomDoc, playerId: intent.playerId, role: 'player' },
+            normalizedPrompts[0],
+          )
+        ) {
+          return reject('Reazione pendente non autorizzata per i combattenti indicati.');
         }
         await setRoomPendingReactionsTransaction(
           roomCode,
@@ -5737,7 +5694,7 @@ export async function validateAndApplyRoomIntent(
       }
 
       case 'arena_set_pending_reactions': {
-        if (!isPlayerActiveBattleParticipant(roomDoc, intent.playerId)) {
+        if (!isPlayerActiveBattleParticipantInRoomDoc(roomDoc, intent.playerId)) {
           return reject(
             'Azione consentita solo ai partecipanti della battaglia attiva.',
           );
@@ -5748,6 +5705,17 @@ export async function validateAndApplyRoomIntent(
         const normalizedPrompts = normalizePendingReactions(rawPrompts);
         if (normalizedPrompts.length === 0) {
           return reject('Lista reazioni pendenti non valida o vuota.');
+        }
+        if (
+          normalizedPrompts.some(
+            (prompt) =>
+              !isPendingReactionPromptAllowedForPlayerInRoomDoc(
+                { roomDoc, playerId: intent.playerId, role: 'player' },
+                prompt,
+              ),
+          )
+        ) {
+          return reject('Lista reazioni pendenti non autorizzata per i combattenti indicati.');
         }
         await setRoomPendingReactionsTransaction(
           roomCode,
@@ -5926,7 +5894,7 @@ export async function validateAndApplyRoomIntent(
       }
 
       case 'arena_enqueue_entry_ability_prompts': {
-        if (!isPlayerActiveBattleParticipant(roomDoc, intent.playerId)) {
+        if (!isPlayerActiveBattleParticipantInRoomDoc(roomDoc, intent.playerId)) {
           return reject(
             'Azione consentita solo ai partecipanti della battaglia attiva.',
           );
@@ -5940,6 +5908,14 @@ export async function validateAndApplyRoomIntent(
         if (normalizedPrompts.length === 0) {
           return reject('Nessun prompt abilità di ingresso valido.');
         }
+        if (
+          !areEntryAbilityPromptsAllowedForPlayerInRoomDoc(
+            { roomDoc, playerId: intent.playerId, role: 'player' },
+            normalizedPrompts,
+          )
+        ) {
+          return reject('Prompt abilità di ingresso non autorizzati per il giocatore.');
+        }
         await enqueueRoomEntryAbilityPromptsTransaction(
           roomCode,
           normalizedPrompts,
@@ -5949,7 +5925,7 @@ export async function validateAndApplyRoomIntent(
       }
 
       case 'arena_update_battlefield': {
-        if (!isPlayerActiveBattleParticipant(roomDoc, intent.playerId)) {
+        if (!isPlayerActiveBattleParticipantInRoomDoc(roomDoc, intent.playerId)) {
           return reject(
             'Azione consentita solo ai partecipanti della battaglia attiva.',
           );
@@ -5986,7 +5962,7 @@ export async function validateAndApplyRoomIntent(
       }
 
       case 'arena_baton_pass_switch': {
-        if (!isPlayerActiveBattleParticipant(roomDoc, intent.playerId)) {
+        if (!isPlayerActiveBattleParticipantInRoomDoc(roomDoc, intent.playerId)) {
           return reject(
             'Azione consentita solo ai partecipanti della battaglia attiva.',
           );
@@ -6019,9 +5995,13 @@ export async function validateAndApplyRoomIntent(
           bpPayload.side === 'attacker'
             ? roomDoc.arena.attackerId
             : roomDoc.arena.defenderId;
-        if (!isIntentPokemonOwnedByPlayer(roomDoc, intent.playerId, sideRefId)) {
+        if (!isPokemonOwnedByPlayerInRoomDoc(roomDoc, intent.playerId, sideRefId)) {
           return reject('Lato Staffetta non posseduto dal giocatore.');
         }
+        const expectedOutgoingId =
+          sideRefId && sideRefId.startsWith(`${intent.playerId}:`)
+            ? sideRefId.slice(intent.playerId.length + 1)
+            : sideRefId;
         const ownTeam = roomDoc.players?.[intent.playerId]?.team ?? [];
         const ownsOutgoing = ownTeam.some(
           (p) => p.instanceId === bpPayload.outgoingPokemonId,
@@ -6037,7 +6017,8 @@ export async function validateAndApplyRoomIntent(
         if (
           !ownsOutgoing ||
           !ownsIncoming ||
-          !isIntentPokemonOwnedByPlayer(
+          expectedOutgoingId !== bpPayload.outgoingPokemonId ||
+          !isPokemonOwnedByPlayerInRoomDoc(
             roomDoc,
             intent.playerId,
             bpPayload.incomingRefId,
@@ -6048,7 +6029,12 @@ export async function validateAndApplyRoomIntent(
         }
         await applyRoomBatonPassSwitchTransaction(
           roomCode,
-          bpPayload,
+          {
+            side: bpPayload.side,
+            outgoingPokemonId: bpPayload.outgoingPokemonId,
+            incomingPokemonId: bpPayload.incomingPokemonId,
+            incomingRefId: bpPayload.incomingRefId,
+          },
           patchId,
           intentTxOptions,
         );
@@ -6056,7 +6042,7 @@ export async function validateAndApplyRoomIntent(
       }
 
       case 'arena_record_ball_fetch': {
-        if (!isPlayerActiveBattleParticipant(roomDoc, intent.playerId)) {
+        if (!isPlayerActiveBattleParticipantInRoomDoc(roomDoc, intent.playerId)) {
           return reject(
             'Azione consentita solo ai partecipanti della battaglia attiva.',
           );
@@ -6065,15 +6051,20 @@ export async function validateAndApplyRoomIntent(
         if (!refId) {
           return reject('refId Ball Fetch non valido.');
         }
-        if (!isIntentPokemonOwnedByPlayer(roomDoc, intent.playerId, refId)) {
-          return reject('Pokémon Ball Fetch non posseduto dal giocatore.');
+        if (
+          !isBallFetchAllowedForPlayerInRoomDoc(
+            { roomDoc, playerId: intent.playerId, role: 'player' },
+            refId,
+          )
+        ) {
+          return reject('Pokémon Ball Fetch non posseduto o non attivo in battaglia.');
         }
         await recordRoomBallFetchTransaction(roomCode, refId, intentTxOptions);
         return finishApplied();
       }
 
       case 'arena_patch_pokemon': {
-        if (!isPlayerActiveBattleParticipant(roomDoc, intent.playerId)) {
+        if (!isPlayerActiveBattleParticipantInRoomDoc(roomDoc, intent.playerId)) {
           return reject(
             'Azione consentita solo ai partecipanti della battaglia attiva.',
           );
@@ -6092,17 +6083,14 @@ export async function validateAndApplyRoomIntent(
         if (!refId || !patch) {
           return reject('Patch Pokémon non valida.');
         }
-        const isOwned = isIntentPokemonOwnedByPlayer(
+        const isOwned = isPokemonOwnedByPlayerInRoomDoc(
           roomDoc,
           intent.playerId,
           refId,
         );
         const isActiveBattleTarget =
-          roomDoc.arena.battleStatus === 'active' &&
-          (roomDoc.arena.attackerId === refId ||
-            roomDoc.arena.defenderId === refId ||
-            (roomDoc.arena.battlefield?.allySideIds ?? []).includes(refId) ||
-            (roomDoc.arena.battlefield?.foeSideIds ?? []).includes(refId));
+          isBattleActiveInRoomDoc(roomDoc) &&
+          isActiveArenaCombatantRefInRoomDoc(roomDoc, refId);
         if (!isOwned && !isActiveBattleTarget) {
           return reject('Pokémon bersaglio non autorizzato.');
         }
