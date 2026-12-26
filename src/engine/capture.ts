@@ -587,6 +587,69 @@ export function resolveBallFetchRecovery(
   };
 }
 
+export interface ResolveBallFetchEndOfBattleInput {
+  team: ReadonlyArray<{ refId?: string; pokemon: PokemonInstance }>;
+  /** Include fainted Pokémon (defaults to false unless Master override is enabled). */
+  includeFainted?: boolean;
+  allowMasterOverride?: boolean;
+}
+
+export interface BallFetchEndOfBattleFind {
+  refId: string;
+  pokemonId: string;
+  pokemonName: string;
+  ballId: PokeBallId;
+  ballNameIt: string;
+  effectiveRank: RankId;
+  noteIt: string;
+}
+
+export interface ResolveBallFetchEndOfBattleResult {
+  triggered: boolean;
+  finds: BallFetchEndOfBattleFind[];
+  notesIt: string[];
+}
+
+/**
+ * Corebook 3.0 ITA p. 582 — Raccattapalle (Ball Fetch) a Fine Lotta:
+ * al termine di ogni lotta (indipendentemente da catture o sfere distrutte),
+ * ogni Pokémon idoneo con Raccattapalle porta 1 Poké Ball del proprio Rango (fino ad Asso).
+ */
+export function resolveBallFetchEndOfBattle(
+  input: ResolveBallFetchEndOfBattleInput,
+): ResolveBallFetchEndOfBattleResult {
+  const allowFainted = Boolean(
+    input.includeFainted || input.allowMasterOverride,
+  );
+  const finds: BallFetchEndOfBattleFind[] = [];
+  const notesIt: string[] = [];
+
+  for (const entry of input.team) {
+    const { pokemon } = entry;
+    if (!hasAbility(pokemon, 'ball-fetch', 'raccattapalle')) continue;
+    if (pokemon.currentHp <= 0 && !allowFainted) continue;
+
+    const postBattle = getBallFetchPostBattleBall(pokemon.rank);
+    const noteIt = `Raccattapalle (${pokemon.nickname}): ${postBattle.noteIt}`;
+    finds.push({
+      refId: entry.refId ?? pokemon.instanceId,
+      pokemonId: pokemon.instanceId,
+      pokemonName: pokemon.nickname,
+      ballId: postBattle.ballId,
+      ballNameIt: postBattle.ballNameIt,
+      effectiveRank: postBattle.effectiveRank,
+      noteIt,
+    });
+    notesIt.push(noteIt);
+  }
+
+  return {
+    triggered: finds.length > 0,
+    finds,
+    notesIt,
+  };
+}
+
 export interface TrainerCaptureThrowRoll {
   pool: number;
   dice: number[];

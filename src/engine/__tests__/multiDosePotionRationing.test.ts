@@ -68,9 +68,13 @@ describe('multi-dose potion openPotionUnits sanitization, availability helpers, 
 
   it('treats open multi-dose bottles as usable stock even when closed inventory is 0', () => {
     const trainer = normalizeTrainer({
-      inventory: { superpozione: 0, iperpozione: 1, pozione: 0 },
-      openPotionUnits: { superpozione: 2, iperpozione: 11, pozione: 2 },
+      inventory: { superpozione: 0, iperpozione: 1, pozione: 0, antidoto: 0 },
+      openPotionUnits: { superpozione: 2, iperpozione: 11, pozione: 1, antidoto: 2 },
     });
+
+    expect(getOpenPotionUnits(trainer, 'pozione')).toBe(1);
+    expect(hasUsableItemStock(trainer, 'pozione')).toBe(true);
+    expect(formatItemStockLabel(trainer, 'pozione')).toBe('1/2u aperta');
 
     expect(getOpenPotionUnits(trainer, 'superpozione')).toBe(2);
     expect(hasUsableItemStock(trainer, 'superpozione')).toBe(true);
@@ -81,9 +85,9 @@ describe('multi-dose potion openPotionUnits sanitization, availability helpers, 
     expect(formatItemStockLabel(trainer, 'iperpozione')).toBe('×1 • 11/14u');
 
     // Non-multi-dose items ignore openPotionUnits
-    expect(getOpenPotionUnits(trainer, 'pozione')).toBe(0);
-    expect(hasUsableItemStock(trainer, 'pozione')).toBe(false);
-    expect(formatItemStockLabel(trainer, 'pozione')).toBe('×0');
+    expect(getOpenPotionUnits(trainer, 'antidoto')).toBe(0);
+    expect(hasUsableItemStock(trainer, 'antidoto')).toBe(false);
+    expect(formatItemStockLabel(trainer, 'antidoto')).toBe('×0');
 
     expect(sanitizeOpenPotionUnits(null)).toBeUndefined();
     expect(sanitizeOpenPotionUnits([1, 2])).toBeUndefined();

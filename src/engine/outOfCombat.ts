@@ -49,6 +49,18 @@ import type {
 // Sessione di Allenamento (Corebook 3.0 ITA p. 109)
 // ---------------------------------------------------------------------------
 
+export type PokemonTrainingAttributeKey =
+  | PhysicalAttributeKey
+  | SocialAttributeKey;
+
+const PHYSICAL_TRAINING_ATTRIBUTES: ReadonlySet<string> = new Set<PhysicalAttributeKey>([
+  'strength',
+  'dexterity',
+  'vitality',
+  'special',
+  'insight',
+]);
+
 export type TrainerTrainingAttributeKey =
   | 'strength'
   | 'dexterity'
@@ -67,6 +79,16 @@ export interface TrainingSessionOptions {
   trainerAttribute?: TrainerTrainingAttributeKey;
   trainerSkill?: TrainerSkillKey | 'none';
   masterOverride?: boolean;
+  /**
+   * Optional Master roleplay override to grant/adjust Happiness during training.
+   * Per Corebook v3.0 pp. 29, 109, training does not automatically modify Happiness (default 0).
+   */
+  roleplayHappinessDelta?: number;
+  /**
+   * Optional Master roleplay override to grant/adjust Loyalty during training.
+   * Per Corebook v3.0 pp. 29, 109, training does not automatically modify Loyalty (default 0).
+   */
+  roleplayLoyaltyDelta?: number;
 }
 
 export interface TrainingSessionResult {
@@ -97,7 +119,7 @@ export interface TrainingSessionResult {
 
 export function runTrainingSession(
   pokemon: PokemonInstance,
-  attribute: PhysicalAttributeKey,
+  attribute: PokemonTrainingAttributeKey,
   skill: PokemonSkillKey,
   difficulty = 2,
   rng: () => number = Math.random,
@@ -109,7 +131,9 @@ export function runTrainingSession(
   const rankCfg = RANK_CONFIGS[pokemon.rank] ?? RANK_CONFIGS.rookie;
   const statuses = pokemon.statuses ?? [];
   const isParalyzed = statuses.some((s) => s.id === 'paralysis');
-  const rawAttr = pokemon.attributes?.[attribute] ?? 1;
+  const rawAttr = PHYSICAL_TRAINING_ATTRIBUTES.has(attribute)
+    ? (pokemon.attributes?.[attribute as PhysicalAttributeKey] ?? 1)
+    : (pokemon.socialAttributes?.[attribute as SocialAttributeKey] ?? 1);
   const attrVal =
     attribute === 'dexterity' && isParalyzed
       ? Math.max(0, rawAttr - 2)
@@ -260,8 +284,17 @@ export function runTrainingSession(
   const tpGained =
     disobedienceLevel === 'low' ? Math.floor(rawTp / 2) : rawTp;
 
-  const rawHappinessDelta = succeeded ? 1 : 0;
-  const rawLoyaltyDelta = critical ? 1 : 0;
+  // Corebook v3.0 pp. 29, 109: Happiness & Loyalty are roleplay-driven (not auto-awarded by training)
+  const rawHappinessDelta =
+    typeof options?.roleplayHappinessDelta === 'number' &&
+    Number.isFinite(options.roleplayHappinessDelta)
+      ? Math.trunc(options.roleplayHappinessDelta)
+      : 0;
+  const rawLoyaltyDelta =
+    typeof options?.roleplayLoyaltyDelta === 'number' &&
+    Number.isFinite(options.roleplayLoyaltyDelta)
+      ? Math.trunc(options.roleplayLoyaltyDelta)
+      : 0;
   const nextHappiness = Math.min(5, Math.max(0, pokemon.happiness + rawHappinessDelta));
   const nextLoyalty = Math.min(5, Math.max(0, pokemon.loyalty + rawLoyaltyDelta));
   const happinessDelta = nextHappiness - pokemon.happiness;
@@ -367,8 +400,8 @@ export function runTrainingSession(
       trainerWillRecovered && trainerWillRecovered > 0
         ? `, +${trainerWillRecovered} PV All.`
         : ''
-    }${happinessDelta > 0 ? `, +${happinessDelta} Felicità` : ''}${
-      loyaltyDelta > 0 ? `, +${loyaltyDelta} Lealtà` : ''
+    }${happinessDelta !== 0 ? `, ${happinessDelta > 0 ? '+' : ''}${happinessDelta} Felicità` : ''}${
+      loyaltyDelta !== 0 ? `, ${loyaltyDelta > 0 ? '+' : ''}${loyaltyDelta} Lealtà` : ''
     }!`,
   };
 }
@@ -1048,23 +1081,27 @@ export function runPokemonCenterRest(
       currentHp: isHealLocked ? p.currentHp : d.maxHp,
       currentWill: d.maxWill,
       statuses: [],
-      lethalDamage: 0,
+      lethalDamage: isHealLocked ? (p.lethalDamage ?? 0) : 0,
       ...(p.lethalDamageStabilized !== undefined
-        ? { lethalDamageStabilized: false }
+        ? {
+            lethalDamageStabilized: isHealLocked
+              ? p.lethalDamageStabilized
+              : false,
+          }
         : {}),
     };
     delete healed.isCursed;
     if (isHealLocked) {
       lockedCount += 1;
       warningsIt.push(
-        `⚠️ ${p.nickname} ha già usato Pozione Max o Ricarica Totale oggi: il Centro Pokémon non può ripristinarne i PS fino al giorno successivo (Corebook 3.0 p. 122 — Override Master disponibile).`,
+        `⚠️ ${p.nickname} ha già usato Pozione Max o Ricarica Totale oggi: il Centro Pokémon non può ripristinarne PS né Danni Letali fino al giorno successivo (Corebook 3.0 p. 122 — Override Master disponibile).`,
       );
     } else {
       if (p.healLockedUntilNextDay) {
         delete healed.healLockedUntilNextDay;
         if (allowMasterOverride && !nextDay) {
           warningsIt.push(
-            `Override Master: ignorato il blocco cure giornaliero al Centro Pokémon per ${p.nickname} (PS ripristinati e blocco rimosso).`,
+            `Override Master: ignorato il blocco cure giornaliero al Centro Pokémon per ${p.nickname} (PS e Danni Letali ripristinati e blocco rimosso).`,
           );
         }
       }
@@ -1082,7 +1119,7 @@ export function runPokemonCenterRest(
     ...(warningsIt.length > 0 ? { warningsIt } : {}),
     summaryText:
       lockedCount > 0
-        ? `🏥 Centro Pokémon: PV, Stati, Danni Letali (0) e Cariche Mega (10/10) ripristinati (${lockedCount} Pokémon bloccati per i PS fino al giorno successivo).`
+        ? `🏥 Centro Pokémon: PV, Stati e Cariche Mega (10/10) ripristinati (${lockedCount} Pokémon bloccati per PS e Danni Letali fino al giorno successivo).`
         : '🏥 Centro Pokémon: PS, PV, Stati, Danni Letali (0) e Cariche Mega (10/10) completamente ripristinati!',
   };
 }
@@ -1465,23 +1502,187 @@ export function buildHatchedPokemonFromEgg(
 // v3.0.0 Blocco 3.0-B: Abilità Giornaliere & Tick "Nuovo Giorno" Manuale
 // ---------------------------------------------------------------------------
 
+export type PickupValueTierId =
+  | 'starter_rookie'
+  | 'standard_advanced'
+  | 'expert_plus';
+
+export interface PickupValueTierConfig {
+  id: PickupValueTierId;
+  minValue: number;
+  maxValue: number;
+  labelIt: string;
+  fallbackItemIds: readonly string[];
+}
+
 /**
- * Fallback real item IDs present in public/data/items.json for Raccolta (Pickup).
+ * Corebook v3.0 ITA p. 582 — Raccolta (Pickup):
+ * Rango Iniziale e Principiante: 10 - 100
+ * Rango Standard e Avanzato: 100 - 500
+ * Rango Esperto e Più: 500 - 1000
  */
-const PICKUP_ITEM_POOL: readonly string[] = [
-  'poke-ball',
-  'pozione',
-  'antidoto',
-  'baccarancia',
-  'cibo-pokemon',
-  'baccacedro',
-  'superpozione',
-];
+export const PICKUP_VALUE_TIERS: Readonly<
+  Record<PickupValueTierId, PickupValueTierConfig>
+> = {
+  starter_rookie: {
+    id: 'starter_rookie',
+    minValue: 10,
+    maxValue: 100,
+    labelIt: 'Rango Iniziale e Principiante (₽10–100)',
+    fallbackItemIds: ['antidoto', 'cibo-pokemon'],
+  },
+  standard_advanced: {
+    id: 'standard_advanced',
+    minValue: 100,
+    maxValue: 500,
+    labelIt: 'Rango Standard e Avanzato (₽100–500)',
+    fallbackItemIds: [
+      'poke-ball',
+      'pozione',
+      'antiparalisi',
+      'acqua-fresca',
+      'antigelo',
+      'antiscottatura',
+      'sveglia',
+      'gassosa',
+      'limonata',
+      'latte-mumu',
+    ],
+  },
+  expert_plus: {
+    id: 'expert_plus',
+    minValue: 500,
+    maxValue: 1000,
+    labelIt: 'Rango Esperto e Più (₽500–1000)',
+    fallbackItemIds: ['great-ball', 'superpozione', 'cura-totale'],
+  },
+};
+
+export function getPickupValueTierForRank(rank: RankId): PickupValueTierConfig {
+  if (rank === 'starter' || rank === 'rookie') {
+    return PICKUP_VALUE_TIERS.starter_rookie;
+  }
+  if (rank === 'standard' || rank === 'advanced') {
+    return PICKUP_VALUE_TIERS.standard_advanced;
+  }
+  return PICKUP_VALUE_TIERS.expert_plus;
+}
+
+export function getPickupPoolForRank(
+  rank: RankId,
+  itemsMap?: Record<string, ItemData>,
+): string[] {
+  const tier = getPickupValueTierForRank(rank);
+  if (itemsMap) {
+    const tieredFromMap = Object.values(itemsMap)
+      .filter(
+        (item) =>
+          typeof item.price === 'number' &&
+          Number.isFinite(item.price) &&
+          item.price >= tier.minValue &&
+          item.price <= tier.maxValue,
+      )
+      .map((item) => item.id)
+      .sort();
+    if (tieredFromMap.length > 0) {
+      return tieredFromMap;
+    }
+    const existingFallbacks = tier.fallbackItemIds.filter((id) =>
+      Boolean(itemsMap[id]),
+    );
+    if (existingFallbacks.length > 0) {
+      return existingFallbacks;
+    }
+  }
+  return [...tier.fallbackItemIds];
+}
+
+export interface PickupSceneFind {
+  pokemonId: string;
+  pokemonName: string;
+  rank: RankId;
+  tier: PickupValueTierConfig;
+  itemId: string;
+  quantity: number;
+}
+
+export interface ResolvePickupEndOfSceneInput {
+  team: readonly PokemonInstance[];
+  /**
+   * Optional list of instanceIds that remained outside their Poké Ball during the scene
+   * (Corebook v3.0 p. 582). If omitted, all conscious team members with Raccolta are eligible.
+   */
+  outOfBallPokemonIds?: readonly string[];
+  itemsMap?: Record<string, ItemData>;
+  /** Probability [0, 1] per eligible Pokémon (default 0.5; Master override guarantees 1.0). */
+  findChance?: number;
+  allowMasterOverride?: boolean;
+  rng?: () => number;
+}
+
+export interface ResolvePickupEndOfSceneResult {
+  finds: PickupSceneFind[];
+  notesIt: string[];
+}
+
+/**
+ * Corebook v3.0 ITA p. 582 — Raccolta (Pickup) a Fine Scena:
+ * risolve i ritrovamenti per i Pokémon rimasti fuori dalla Poké Ball,
+ * scalando il pool di oggetti sul valore previsto per il Rango del Pokémon.
+ */
+export function resolvePickupEndOfScene(
+  input: ResolvePickupEndOfSceneInput,
+): ResolvePickupEndOfSceneResult {
+  const rng = input.rng ?? Math.random;
+  const allowOverride = Boolean(input.allowMasterOverride);
+  const findChance = allowOverride
+    ? 1
+    : typeof input.findChance === 'number' && Number.isFinite(input.findChance)
+      ? Math.max(0, Math.min(1, input.findChance))
+      : 0.5;
+  const outOfBallSet = input.outOfBallPokemonIds
+    ? new Set(input.outOfBallPokemonIds)
+    : null;
+
+  const finds: PickupSceneFind[] = [];
+  const notesIt: string[] = [];
+
+  for (const p of input.team) {
+    if (!hasAbility(p, 'raccolta', 'pickup')) continue;
+    if (p.currentHp <= 0 && !allowOverride) continue;
+    if (outOfBallSet && !outOfBallSet.has(p.instanceId) && !allowOverride) {
+      continue;
+    }
+
+    if (rng() < findChance) {
+      const tier = getPickupValueTierForRank(p.rank);
+      const pool = getPickupPoolForRank(p.rank, input.itemsMap);
+      const itemIdx = Math.min(pool.length - 1, Math.floor(rng() * pool.length));
+      const itemId = pool[itemIdx] ?? tier.fallbackItemIds[0] ?? 'pozione';
+      finds.push({
+        pokemonId: p.instanceId,
+        pokemonName: p.nickname,
+        rank: p.rank,
+        tier,
+        itemId,
+        quantity: 1,
+      });
+      notesIt.push(
+        `${p.nickname} (Raccolta, fine scena — ${tier.labelIt}): trova 1x ${itemId}.`,
+      );
+    }
+  }
+
+  return { finds, notesIt };
+}
+
+export type RegeneratorHealMode = 'hp' | 'lethal';
 
 export interface OutOfCombatDailyAbilitiesResult {
   updatedTeam: PokemonInstance[];
   honeyGatherPokedollars: number;
   regeneratorHealedByPokemonId: Record<string, number>;
+  regeneratorLethalHealedByPokemonId?: Record<string, number>;
   pickupFinds: Array<{ pokemonId: string; pokemonName: string; itemId: string; quantity: number }>;
   notesIt: string[];
 }
@@ -1494,6 +1695,11 @@ export function resolveOutOfCombatDailyAbilities(input: {
   triggerHoneyGather: boolean;
   triggerRegenerator: boolean;
   triggerPickup: boolean;
+  /**
+   * Corebook v3.0 p. 583 — Rigenergia: choose whether to heal up to 4 HP ('hp')
+   * or up to 2 Lethal Damage ('lethal') per day (global or per-instanceId map).
+   */
+  regeneratorMode?: RegeneratorHealMode | Record<string, RegeneratorHealMode>;
   itemsMap?: Record<string, ItemData>;
   rng?: () => number;
 }): OutOfCombatDailyAbilitiesResult {
@@ -1511,6 +1717,7 @@ export function resolveOutOfCombatDailyAbilities(input: {
   const defenseMode = input.defenseMode ?? 'videogame';
   let honeyGatherPokedollars = 0;
   const regeneratorHealedByPokemonId: Record<string, number> = {};
+  const regeneratorLethalHealedByPokemonId: Record<string, number> = {};
   const pickupFinds: Array<{
     pokemonId: string;
     pokemonName: string;
@@ -1519,15 +1726,10 @@ export function resolveOutOfCombatDailyAbilities(input: {
   }> = [];
   const notesIt: string[] = [];
 
-  const availablePickupIds = input.itemsMap
-    ? PICKUP_ITEM_POOL.filter((id) => Boolean(input.itemsMap?.[id]))
-    : [...PICKUP_ITEM_POOL];
-  const pool = availablePickupIds.length > 0 ? availablePickupIds : ['pozione'];
-
   const updatedTeam = input.team.map((p) => {
     let nextP = p;
 
-    if (input.triggerHoneyGather && hasAbility(p, 'mielincetta')) {
+    if (input.triggerHoneyGather && hasAbility(p, 'mielincetta', 'honey-gather')) {
       const gained = 200 * safeDays;
       honeyGatherPokedollars += gained;
       notesIt.push(
@@ -1535,14 +1737,31 @@ export function resolveOutOfCombatDailyAbilities(input: {
       );
     }
 
-    if (input.triggerRegenerator && hasAbility(p, 'rigenergia')) {
+    if (input.triggerRegenerator && hasAbility(p, 'rigenergia', 'regenerator')) {
       const sp = input.speciesMap?.[p.speciesId];
       if (sp) {
         const maxHp = calculateDerivedStats(p, sp, defenseMode).maxHp;
         const hpMissing = Math.max(0, maxHp - p.currentHp);
         const lethal = p.lethalDamage ?? 0;
+        const selectedMode: RegeneratorHealMode | undefined =
+          typeof input.regeneratorMode === 'string'
+            ? input.regeneratorMode
+            : input.regeneratorMode?.[p.instanceId];
 
-        if (hpMissing > 0) {
+        const healLethal = () => {
+          if (lethal <= 0) return;
+          const lethalHeal = Math.min(lethal, 2 * safeDays);
+          nextP = {
+            ...nextP,
+            lethalDamage: lethal - lethalHeal,
+          };
+          regeneratorHealedByPokemonId[p.instanceId] = lethalHeal;
+          regeneratorLethalHealedByPokemonId[p.instanceId] = lethalHeal;
+          notesIt.push(`${p.nickname} (Rigenergia): cura ${lethalHeal} Danni Letali.`);
+        };
+
+        const healHp = () => {
+          if (hpMissing <= 0) return;
           const healAmount = Math.min(hpMissing, 4 * safeDays);
           nextP = {
             ...nextP,
@@ -1550,31 +1769,35 @@ export function resolveOutOfCombatDailyAbilities(input: {
           };
           regeneratorHealedByPokemonId[p.instanceId] = healAmount;
           notesIt.push(`${p.nickname} (Rigenergia): recupera +${healAmount} PS.`);
+        };
+
+        if (selectedMode === 'lethal') {
+          healLethal();
+        } else if (selectedMode === 'hp') {
+          healHp();
+        } else if (hpMissing > 0) {
+          healHp();
         } else if (lethal > 0) {
-          const lethalHeal = Math.min(lethal, 2 * safeDays);
-          nextP = {
-            ...nextP,
-            lethalDamage: lethal - lethalHeal,
-          };
-          regeneratorHealedByPokemonId[p.instanceId] = lethalHeal;
-          notesIt.push(`${p.nickname} (Rigenergia): cura ${lethalHeal} Danni Letali.`);
+          healLethal();
         }
       }
     }
 
-    if (input.triggerPickup && hasAbility(p, 'raccolta')) {
+    if (input.triggerPickup && hasAbility(p, 'raccolta', 'pickup')) {
+      const tier = getPickupValueTierForRank(p.rank);
+      const pool = getPickupPoolForRank(p.rank, input.itemsMap);
       for (let d = 0; d < safeDays; d++) {
-        // 50% base chance per day for a Pickup find (deterministic via injectable rng)
+        // 50% base chance per roll for a Pickup find (deterministic via injectable rng)
         if (rng() < 0.5) {
           const itemIdx = Math.min(pool.length - 1, Math.floor(rng() * pool.length));
-          const itemId = pool[itemIdx] ?? 'pozione';
+          const itemId = pool[itemIdx] ?? tier.fallbackItemIds[0] ?? 'pozione';
           pickupFinds.push({
             pokemonId: p.instanceId,
             pokemonName: p.nickname,
             itemId,
             quantity: 1,
           });
-          notesIt.push(`${p.nickname} (Raccolta): trova 1x ${itemId}.`);
+          notesIt.push(`${p.nickname} (Raccolta — ${tier.labelIt}): trova 1x ${itemId}.`);
         }
       }
     }
@@ -1586,6 +1809,9 @@ export function resolveOutOfCombatDailyAbilities(input: {
     updatedTeam,
     honeyGatherPokedollars,
     regeneratorHealedByPokemonId,
+    ...(Object.keys(regeneratorLethalHealedByPokemonId).length > 0
+      ? { regeneratorLethalHealedByPokemonId }
+      : {}),
     pickupFinds,
     notesIt,
   };
@@ -2042,12 +2268,19 @@ export function applyPokemonCenterHeal(input: {
       currentHp: isHealLocked ? p.currentHp : d.maxHp,
       currentWill: d.maxWill,
       statuses: [],
-      lethalDamage: 0,
+      lethalDamage: isHealLocked ? (p.lethalDamage ?? 0) : 0,
+      ...(p.lethalDamageStabilized !== undefined
+        ? {
+            lethalDamageStabilized: isHealLocked
+              ? p.lethalDamageStabilized
+              : false,
+          }
+        : {}),
     };
     delete healed.isCursed;
     if (isHealLocked) {
       warningsIt.push(
-        `⚠️ ${p.nickname} (Box PC) ha già usato Pozione Max o Ricarica Totale oggi: il Centro Pokémon non può ripristinarne i PS fino al giorno successivo (Corebook 3.0 p. 122 — Override Master disponibile).`,
+        `⚠️ ${p.nickname} (Box PC) ha già usato Pozione Max o Ricarica Totale oggi: il Centro Pokémon non può ripristinarne PS né Danni Letali fino al giorno successivo (Corebook 3.0 p. 122 — Override Master disponibile).`,
       );
     } else {
       healedCount += 1;
@@ -2055,7 +2288,7 @@ export function applyPokemonCenterHeal(input: {
         delete healed.healLockedUntilNextDay;
         if (allowMasterOverride && !nextDay) {
           warningsIt.push(
-            `Override Master: ignorato il blocco cure giornaliero al Centro Pokémon per ${p.nickname} (Box PC; PS ripristinati e blocco rimosso).`,
+            `Override Master: ignorato il blocco cure giornaliero al Centro Pokémon per ${p.nickname} (Box PC; PS e Danni Letali ripristinati e blocco rimosso).`,
           );
         }
       }
@@ -2082,17 +2315,27 @@ export function evaluateMedicineCheck(input: {
   trainer: Trainer;
   bonusDice?: number;
   difficulty?: number;
+  defenseMode?: DefenseRuleMode;
+  allowMasterOverride?: boolean;
   rng?: () => number;
 }): {
   dicePool: number;
   roll: DiceRollResult;
   successes: number;
+  netSuccesses: number;
+  painPenalty: number;
+  confusionPenalty: number;
   difficulty: number;
   succeeded: boolean;
+  warningsIt?: string[];
   summaryIt: string;
 } {
   const trainer = normalizeTrainer(input.trainer);
-  const rankCfg = RANK_CONFIGS[trainer.rank];
+  const rankCfg = RANK_CONFIGS[trainer.rank] ?? RANK_CONFIGS.starter;
+  const derived = calculateTrainerDerivedStats(
+    trainer,
+    input.defenseMode ?? 'videogame',
+  );
   const clever = trainer.socialAttributes?.clever ?? 1;
   const medicineSkill = trainer.skills?.medicine ?? 0;
   const bonusDice =
@@ -2107,16 +2350,51 @@ export function evaluateMedicineCheck(input: {
     1,
     clever + medicineSkill + rankCfg.skillRollBonusDice + bonusDice,
   );
+  const rawPainPenalty = derived.pain.penalty;
+  const rawConfusionPenalty = (trainer.statuses ?? []).some(
+    (s) => s.id === 'confusion',
+  )
+    ? rankCfg.tier <= 3
+      ? 1
+      : rankCfg.tier <= 6
+        ? 2
+        : 3
+    : 0;
+  const allowOverride = Boolean(input.allowMasterOverride);
+  const painPenalty = allowOverride ? 0 : rawPainPenalty;
+  const confusionPenalty = allowOverride ? 0 : rawConfusionPenalty;
+
   const roll = rollDicePool(dicePool, input.rng ?? Math.random);
-  const succeeded = roll.successes >= difficulty;
+  const netSuccesses = Math.max(
+    0,
+    roll.successes - painPenalty - confusionPenalty,
+  );
+  const succeeded = netSuccesses >= difficulty;
+
+  const warningsIt: string[] = [];
+  if (allowOverride && (rawPainPenalty > 0 || rawConfusionPenalty > 0)) {
+    warningsIt.push(
+      `Override Master: ignorate penalità dell'Allenatore (Dolore -${rawPainPenalty}, Confusione -${rawConfusionPenalty}) sulla prova di Medicina.`,
+    );
+  }
+
+  const penaltyNotes: string[] = [];
+  if (painPenalty > 0) penaltyNotes.push(`Dolore -${painPenalty}`);
+  if (confusionPenalty > 0) penaltyNotes.push(`Confusione -${confusionPenalty}`);
+  const penaltySuffix =
+    penaltyNotes.length > 0 ? ` [${penaltyNotes.join(', ')}]` : '';
 
   return {
     dicePool,
     roll,
-    successes: roll.successes,
+    successes: netSuccesses,
+    netSuccesses,
+    painPenalty,
+    confusionPenalty,
     difficulty,
     succeeded,
-    summaryIt: `Medicina (${dicePool} d6 vs diff. ${difficulty} → ${roll.successes} succ.): ${
+    ...(warningsIt.length > 0 ? { warningsIt } : {}),
+    summaryIt: `Medicina (${dicePool} d6 vs diff. ${difficulty}${penaltySuffix} → ${netSuccesses} succ.): ${
       succeeded ? 'trattamento riuscito!' : 'nessun effetto senza supporto extra.'
     }`,
   };
