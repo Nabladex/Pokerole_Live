@@ -4756,4 +4756,455 @@ describe('reconcileRoomDocument structural sharing and metadata-only snapshot st
   });
 });
 
+describe('non-Master 16 player self-mutation actions routed via /players/{playerId} subcollection', () => {
+  const bulbasaur = (pokedexData as PokemonSpecies[]).find(
+    (s) => s.id === 'bulbasaur',
+  )!;
+  const ivysaur = (pokedexData as PokemonSpecies[]).find(
+    (s) => s.id === 'ivysaur',
+  )!;
+
+  function makeTestPokemon(
+    instanceId: string,
+    overrides: Partial<PokemonInstance> = {},
+  ): PokemonInstance {
+    return {
+      instanceId,
+      speciesId: 'bulbasaur',
+      nickname: 'Bulba',
+      rank: 'starter',
+      gender: 'male',
+      nature: 'Hardy',
+      abilityId: 'overgrow',
+      currentHp: 2,
+      maxHp: 5,
+      currentWill: 2,
+      maxWill: 4,
+      statuses: [],
+      attributes: {
+        strength: 2,
+        dexterity: 2,
+        vitality: 2,
+        special: 2,
+        insight: 2,
+      },
+      social: { tough: 1, cool: 1, beauty: 1, cute: 1, clever: 1 },
+      skills: {
+        brawl: 1,
+        channel: 1,
+        clash: 1,
+        evasion: 1,
+        alert: 1,
+        athletic: 1,
+        nature: 1,
+        stealth: 1,
+        charm: 1,
+        etiquette: 1,
+        intimidate: 1,
+        perform: 1,
+      },
+      knownMoveIds: ['tackle'],
+      happiness: 2,
+      loyalty: 2,
+      battles: 0,
+      victories: 0,
+      customNotes: '',
+      isFainted: false,
+      ...overrides,
+    } as unknown as PokemonInstance;
+  }
+
+  function makeSubcollectionRoomDoc(roomCode = 'SELF-1001') {
+    const doc = makeRoomDoc(roomCode, 'player-1', 'Ash');
+    doc.players['player-1'] = {
+      ...doc.players['player-1'],
+      team: [makeTestPokemon('mon-team-1', { nickname: 'Bulba', currentHp: 1 })],
+      pcBox: [makeTestPokemon('mon-box-1', { nickname: 'Boxy' })],
+      inventory: {
+        proteina: 2,
+        pozione: 3,
+        'leaf-stone': 1,
+      },
+      eggs: [
+        {
+          id: 'egg-ready',
+          label: 'Uovo Pronto',
+          speciesId: 'bulbasaur',
+          totalDays: 3,
+          daysRemaining: 0,
+          createdAt: 1000,
+        },
+        {
+          id: 'egg-free',
+          label: 'Uovo Misterioso',
+          totalDays: 3,
+          daysRemaining: 0,
+          createdAt: 1001,
+        },
+      ],
+      pokedex: { seenSpeciesIds: [], caughtSpeciesIds: [] },
+      megaCharges: 4,
+    };
+    doc.players['player-2'] = {
+      ...doc.players['player-1'],
+      playerId: 'player-2',
+      authUid: 'uid-player-2',
+      trainerName: 'Misty',
+      team: [makeTestPokemon('mon-p2-1', { nickname: 'Staryu' })],
+      pcBox: [makeTestPokemon('mon-p2-box', { nickname: 'Psyduck' })],
+    };
+    return doc;
+  }
+
+  function createSubcollectionTxSpy(serverDoc: ReturnType<typeof makeSubcollectionRoomDoc>) {
+    const updatedPaths: string[] = [];
+    const updatedPayloads: Array<{ path: string; data: Record<string, unknown> }> = [];
+    firestoreMocks.runTransaction.mockImplementation(
+      async (_db: unknown, cb: (tx: unknown) => Promise<unknown>) =>
+        cb({
+          get: async (ref: { path?: string }) => {
+            const path = ref?.path ?? '';
+            const playerMatch = path.match(/\/players\/([^/]+)$/);
+            if (playerMatch) {
+              const pid = playerMatch[1];
+              const entry = serverDoc.players[pid];
+              return {
+                exists: () => Boolean(entry),
+                data: () => (entry ? structuredClone(entry) : undefined),
+              };
+            }
+            return {
+              exists: () => true,
+              data: () => structuredClone(serverDoc),
+            };
+          },
+          update: (ref: { path?: string }, data: Record<string, unknown>) => {
+            const path = ref?.path ?? '';
+            updatedPaths.push(path);
+            updatedPayloads.push({ path, data });
+            const playerMatch = path.match(/\/players\/([^/]+)$/);
+            if (playerMatch) {
+              const pid = playerMatch[1];
+              serverDoc.players[pid] = {
+                ...serverDoc.players[pid],
+                ...data,
+              } as (typeof serverDoc.players)[string];
+            }
+          },
+          set: (ref: { path?: string }, data: Record<string, unknown>) => {
+            const path = ref?.path ?? '';
+            updatedPaths.push(path);
+            updatedPayloads.push({ path, data });
+          },
+        }),
+    );
+    return { updatedPaths, updatedPayloads };
+  }
+
+  const proteinVitamin: ItemData = {
+    id: 'proteina',
+    nameEn: 'Protein',
+    nameIt: 'Proteina',
+    category: 'vitamin',
+    effectIt: '+1 Forza',
+    price: 500,
+    vitaminAttribute: 'strength',
+  } as unknown as ItemData;
+
+  const potionItem: ItemData = {
+    id: 'pozione',
+    nameIt: 'Pozione',
+    category: 'healing',
+    effectIt: 'Cura 2 PS',
+    price: 200,
+    healHp: 2,
+  } as unknown as ItemData;
+
+  beforeEach(async () => {
+    firestoreMocks.runTransaction.mockReset();
+    firestoreMocks.updateDoc.mockReset();
+    firestoreMocks.updateDoc.mockResolvedValue(undefined);
+    firestoreMocks.setDoc.mockReset();
+    firestoreMocks.setDoc.mockResolvedValue(undefined);
+    authMocks.authInstance.currentUser = { uid: 'test-anon-uid' };
+    await useRoomStore.getState().leaveRoom();
+    useGameStore.getState().resetLocalSession();
+  });
+
+  afterEach(async () => {
+    await useRoomStore.getState().leaveRoom();
+  });
+
+  it('routes catching, PC Box, Pokedex, and egg self-mutations for non-Master exclusively to /players/{playerId}', async () => {
+    const serverDoc = makeSubcollectionRoomDoc('SELF-1001');
+    const spy = createSubcollectionTxSpy(serverDoc);
+    useRoomStore.setState({
+      status: 'connected',
+      roomCode: 'SELF-1001',
+      role: 'player',
+      playerId: 'player-1',
+      roomDoc: structuredClone(serverDoc),
+      errorMessage: null,
+    });
+
+    // 1. addRoomCaughtPokemon
+    const caughtRes = await useRoomStore
+      .getState()
+      .addRoomCaughtPokemon(makeTestPokemon('mon-caught-1', { nickname: 'Caterpie' }));
+    expect(caughtRes.ok).toBe(true);
+    expect(caughtRes.destination).toBe('added_to_team');
+
+    // 2. depositRoomPokemonToPcBox
+    const depositRes = await useRoomStore
+      .getState()
+      .depositRoomPokemonToPcBox('mon-caught-1');
+    expect(depositRes.ok).toBe(true);
+
+    // 3. withdrawRoomPokemonFromPcBox
+    const withdrawRes = await useRoomStore
+      .getState()
+      .withdrawRoomPokemonFromPcBox('mon-caught-1');
+    expect(withdrawRes.ok).toBe(true);
+
+    // 4. swapRoomTeamWithPcBox (non-deployed)
+    const swapRes = await useRoomStore
+      .getState()
+      .swapRoomTeamWithPcBox('mon-caught-1', 'mon-box-1');
+    expect(swapRes.ok).toBe(true);
+
+    // 5. updateRoomPcBoxPokemon
+    const updatePcRes = await useRoomStore
+      .getState()
+      .updateRoomPcBoxPokemon('mon-caught-1', { nickname: 'Renamed' });
+    expect(updatePcRes.ok).toBe(true);
+
+    // 6. removeRoomPcBoxPokemon
+    const removePcRes = await useRoomStore
+      .getState()
+      .removeRoomPcBoxPokemon('mon-caught-1');
+    expect(removePcRes.ok).toBe(true);
+
+    // 7. markRoomPokedexSeen & 8. markRoomPokedexCaught
+    expect(await useRoomStore.getState().markRoomPokedexSeen(['pikachu'])).toBe(true);
+    expect(await useRoomStore.getState().markRoomPokedexCaught(['charmander'])).toBe(true);
+
+    // 9. addRoomEgg & 10. removeRoomEgg
+    const addedEgg = await useRoomStore
+      .getState()
+      .addRoomEgg('player-1', { label: 'Nuovo Uovo', totalDays: 4 });
+    expect(addedEgg?.label).toBe('Nuovo Uovo');
+    expect(await useRoomStore.getState().removeRoomEgg('player-1', addedEgg!.id)).toBe(true);
+
+    // Every single write targeted ONLY /rooms/SELF-1001/players/player-1 (zero root writes)
+    expect(spy.updatedPaths.length).toBeGreaterThanOrEqual(10);
+    expect(
+      spy.updatedPaths.every((p) => p === 'rooms/SELF-1001/players/player-1'),
+    ).toBe(true);
+    expect(firestoreMocks.setDoc).not.toHaveBeenCalled();
+  });
+
+  it('routes all 6 log-emitting actions to /players/{playerId} and emits best-effort arena_append_log intents without failing if intent delivery fails', async () => {
+    const serverDoc = makeSubcollectionRoomDoc('SELF-2002');
+    const spy = createSubcollectionTxSpy(serverDoc);
+    useRoomStore.setState({
+      status: 'connected',
+      roomCode: 'SELF-2002',
+      role: 'player',
+      playerId: 'player-1',
+      roomDoc: structuredClone(serverDoc),
+      errorMessage: null,
+    });
+
+    // 1. applyRoomVitaminOnPokemon
+    const vitRes = await useRoomStore.getState().applyRoomVitaminOnPokemon({
+      targetPlayerId: 'player-1',
+      pokemonId: 'mon-team-1',
+      species: bulbasaur,
+      item: proteinVitamin,
+      defenseMode: 'videogame',
+      targetAttribute: 'strength',
+    });
+    expect(vitRes.ok).toBe(true);
+    expect(vitRes.updatedInventory?.proteina).toBe(1);
+
+    // 2. applyRoomMedicineTreatment
+    const medRes = await useRoomStore.getState().applyRoomMedicineTreatment({
+      actorPlayerId: 'player-1',
+      targetPlayerId: 'player-1',
+      pokemonId: 'mon-team-1',
+      targetMaxHp: 5,
+      successes: 1,
+      mode: 'hp',
+    });
+    expect(medRes.ok).toBe(true);
+    expect(medRes.updatedPokemon?.currentHp).toBeGreaterThan(1);
+
+    // 3. applyRoomBagItem (with intent delivery failure to prove best-effort resilience)
+    firestoreMocks.setDoc.mockRejectedValueOnce(new Error('network-intent-fail'));
+    const bagRes = await useRoomStore.getState().applyRoomBagItem({
+      actorPlayerId: 'player-1',
+      targetRefId: 'mon-team-1',
+      item: potionItem,
+      targetSpecies: bulbasaur,
+      defenseMode: 'videogame',
+    });
+    expect(bagRes.ok).toBe(true);
+    expect(bagRes.updatedInventory?.pozione).toBe(2);
+
+    // 4. evolveRoomPokemon
+    const evoRes = await useRoomStore.getState().evolveRoomPokemon({
+      targetPlayerId: 'player-1',
+      pokemonId: 'mon-team-1',
+      oldSpecies: bulbasaur,
+      newSpecies: ivysaur,
+      defenseMode: 'videogame',
+      consumeInventoryItemId: 'leaf-stone',
+    });
+    expect(evoRes.ok).toBe(true);
+    expect(evoRes.updatedPokemon?.speciesId).toBe('ivysaur');
+
+    // 5. applyRoomPokemonCenterHeal
+    const healRes = await useRoomStore.getState().applyRoomPokemonCenterHeal(
+      ['player-1'],
+      { speciesMap: { bulbasaur, ivysaur }, includePcBox: true, rechargeKeyStone: true },
+    );
+    expect(healRes?.healedPlayerIds).toEqual(['player-1']);
+
+    // 6. hatchRoomEgg (with intent delivery failure to prove best-effort resilience)
+    firestoreMocks.setDoc.mockRejectedValueOnce(new Error('offline-master'));
+    const hatchRes = await useRoomStore
+      .getState()
+      .hatchRoomEgg('player-1', 'egg-ready', bulbasaur);
+    expect(hatchRes.ok).toBe(true);
+    expect(hatchRes.hatchedPokemon?.speciesId).toBe('bulbasaur');
+
+    // All 6 mutations wrote ONLY to /rooms/SELF-2002/players/player-1
+    expect(spy.updatedPaths).toHaveLength(6);
+    expect(
+      spy.updatedPaths.every((p) => p === 'rooms/SELF-2002/players/player-1'),
+    ).toBe(true);
+
+    // All 6 attempted an arena_append_log intent
+    expect(firestoreMocks.setDoc).toHaveBeenCalledTimes(6);
+    for (const call of firestoreMocks.setDoc.mock.calls) {
+      const intentDoc = call[1] as { kind?: string; playerId?: string; payload?: { text?: string } };
+      expect(intentDoc.kind).toBe('arena_append_log');
+      expect(intentDoc.playerId).toBe('player-1');
+      expect(intentDoc.payload?.text).toBeTruthy();
+    }
+  });
+
+  it('enforces ownership checks and server-side lockManualPokedexAdd on non-Master subcollection calls', async () => {
+    const serverDoc = makeSubcollectionRoomDoc('SELF-3003');
+    serverDoc.arena.lockManualPokedexAdd = true;
+    const spy = createSubcollectionTxSpy(serverDoc);
+
+    // Local snapshot is stale (lockManualPokedexAdd: false) while server has true
+    const staleLocalDoc = structuredClone(serverDoc);
+    staleLocalDoc.arena.lockManualPokedexAdd = false;
+
+    useRoomStore.setState({
+      status: 'connected',
+      roomCode: 'SELF-3003',
+      role: 'player',
+      playerId: 'player-1',
+      roomDoc: staleLocalDoc,
+      errorMessage: null,
+    });
+
+    // Foreign-player ownership rejections must not touch Firestore
+    expect(
+      (await useRoomStore.getState().addRoomCaughtPokemon(makeTestPokemon('x'), 'player-2')).ok,
+    ).toBe(false);
+    expect(
+      (await useRoomStore.getState().depositRoomPokemonToPcBox('mon-p2-1', 'player-2')).ok,
+    ).toBe(false);
+    expect(
+      await useRoomStore.getState().markRoomPokedexSeen(['pikachu'], 'all'),
+    ).toBe(false);
+    expect(
+      await useRoomStore.getState().applyRoomPokemonCenterHeal(['player-1', 'player-2'], {
+        speciesMap: { bulbasaur },
+      }),
+    ).toBeNull();
+    expect(firestoreMocks.runTransaction).not.toHaveBeenCalled();
+
+    // Server-side lockManualPokedexAdd blocks addRoomEgg inside subcollection tx
+    const blockedEgg = await useRoomStore
+      .getState()
+      .addRoomEgg('player-1', { label: 'Bloccato', totalDays: 3 });
+    expect(blockedEgg).toBeNull();
+    expect(useRoomStore.getState().errorMessage).toContain('bloccata dal Master');
+    expect(spy.updatedPaths).toHaveLength(0);
+
+    // Server-side lockManualPokedexAdd blocks free-species hatchRoomEgg inside subcollection tx
+    const blockedHatch = await useRoomStore
+      .getState()
+      .hatchRoomEgg('player-1', 'egg-free', bulbasaur);
+    expect(blockedHatch.ok).toBe(false);
+    expect(blockedHatch.reason).toContain('bloccata dal Master');
+    expect(spy.updatedPaths).toHaveLength(0);
+  });
+
+  it('routes non-Master swapRoomTeamWithPcBox through swap_team_with_pc_box mediated intent when Pokemon is deployed in active Arena (local or fresh server)', async () => {
+    const serverDoc = makeSubcollectionRoomDoc('SELF-4004');
+    serverDoc.arena.battleStatus = 'active';
+    serverDoc.arena.attackerId = 'player-1:mon-team-1';
+    const spy = createSubcollectionTxSpy(serverDoc);
+
+    // Case A: Local roomDoc already shows Pokemon deployed -> submits intent directly without runTransaction
+    useRoomStore.setState({
+      status: 'connected',
+      roomCode: 'SELF-4004',
+      role: 'player',
+      playerId: 'player-1',
+      roomDoc: structuredClone(serverDoc),
+      errorMessage: null,
+    });
+
+    const localArenaSwap = await useRoomStore
+      .getState()
+      .swapRoomTeamWithPcBox('mon-team-1', 'mon-box-1');
+    expect(localArenaSwap.ok).toBe(true);
+    expect(firestoreMocks.runTransaction).not.toHaveBeenCalled();
+    expect(firestoreMocks.setDoc).toHaveBeenCalledTimes(1);
+    expect(firestoreMocks.setDoc.mock.calls[0][1]).toMatchObject({
+      kind: 'swap_team_with_pc_box',
+      playerId: 'player-1',
+      payload: {
+        teamInstanceId: 'mon-team-1',
+        pcBoxInstanceId: 'mon-box-1',
+      },
+    });
+
+    // Case B: Local roomDoc is stale (not deployed), fresh server doc IS deployed -> aborts player write and falls back to intent
+    firestoreMocks.setDoc.mockClear();
+    const staleLocal = structuredClone(serverDoc);
+    staleLocal.arena.attackerId = null;
+    useRoomStore.setState({ roomDoc: staleLocal });
+
+    const serverArenaSwap = await useRoomStore
+      .getState()
+      .swapRoomTeamWithPcBox('mon-team-1', 'mon-box-1');
+    expect(serverArenaSwap.ok).toBe(true);
+    expect(spy.updatedPaths).toHaveLength(0);
+    expect(firestoreMocks.setDoc).toHaveBeenCalledTimes(1);
+    expect(firestoreMocks.setDoc.mock.calls[0][1]).toMatchObject({
+      kind: 'swap_team_with_pc_box',
+      playerId: 'player-1',
+      payload: {
+        teamInstanceId: 'mon-team-1',
+        pcBoxInstanceId: 'mon-box-1',
+      },
+    });
+
+    // Case C: depositRoomPokemonToPcBox still blocks deployed Pokemon inside subcollection tx
+    const blockedDeposit = await useRoomStore
+      .getState()
+      .depositRoomPokemonToPcBox('mon-team-1');
+    expect(blockedDeposit.ok).toBe(false);
+    expect(spy.updatedPaths).toHaveLength(0);
+  });
+});
+
 

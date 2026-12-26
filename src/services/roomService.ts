@@ -1396,9 +1396,7 @@ export async function updateOwnPlayerEntryTransaction<T>(
   mutator: (
     player: RoomPlayerEntry,
     roomDoc: RoomDocument,
-  ) =>
-    | { nextPlayer: RoomPlayerEntry; result: T }
-    | { nextPlayer: null; result: T },
+  ) => { nextPlayer: RoomPlayerEntry | null; result: T },
 ): Promise<T | null> {
   const code = normalizeRoomCode(roomCode);
   const roomRef = getRoomDocRef(code);
@@ -2455,11 +2453,12 @@ export async function swapRoomTeamWithPcBoxTransaction(
   playerId: string,
   teamInstanceId: string,
   pcBoxInstanceId: string,
+  txOptions?: RoomTransactionOptions,
 ): Promise<{ ok: boolean; reason?: string }> {
   return runRoomTransaction(
     roomCode,
     () => ({ ok: false, reason: 'Stanza non trovata.' }),
-    (_tx, _ref, roomDoc, _commitIntent, applyUpdate) => {
+    (_tx, _ref, roomDoc, commitIntent, applyUpdate) => {
       const now = Date.now();
       const res = applySwapTeamPcBoxInRoomDoc(
         roomDoc,
@@ -2476,9 +2475,10 @@ export async function swapRoomTeamWithPcBoxTransaction(
         ...res.firestoreFields,
         updatedAt: now,
       });
+      commitIntent();
       return { ok: true };
     },
-    undefined,
+    txOptions,
     { playerIds: [playerId] },
   );
 }
@@ -4841,6 +4841,7 @@ export type RoomIntentKind =
   | 'arena_record_ball_fetch'
   | 'arena_patch_pokemon'
   | 'claim_captured_wild'
+  | 'swap_team_with_pc_box'
   | 'transfer_item'
   | 'transfer_money';
 
@@ -6011,6 +6012,33 @@ export async function validateAndApplyRoomIntent(
         );
         if (!res.ok) {
           return reject(res.reason ?? 'Impossibile reclamare il Pokémon catturato.');
+        }
+        return finishApplied();
+      }
+
+      case 'swap_team_with_pc_box': {
+        const teamInstanceId =
+          typeof payload.teamInstanceId === 'string'
+            ? payload.teamInstanceId.trim()
+            : '';
+        const pcBoxInstanceId =
+          typeof payload.pcBoxInstanceId === 'string'
+            ? payload.pcBoxInstanceId.trim()
+            : '';
+        if (!teamInstanceId || !pcBoxInstanceId) {
+          return reject('Parametri scambio Squadra/Box PC non validi.');
+        }
+        const res = await swapRoomTeamWithPcBoxTransaction(
+          roomCode,
+          intent.playerId,
+          teamInstanceId,
+          pcBoxInstanceId,
+          intentTxOptions,
+        );
+        if (!res.ok) {
+          return reject(
+            res.reason ?? 'Impossibile scambiare il Pokémon tra Squadra e Box PC.',
+          );
         }
         return finishApplied();
       }
