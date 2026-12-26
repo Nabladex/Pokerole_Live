@@ -15,6 +15,7 @@ const firestoreMocks = vi.hoisted(() => ({
   updateDoc: vi.fn(),
   setDoc: vi.fn(),
   deleteDoc: vi.fn(),
+  getDocs: vi.fn(),
   onSnapshot: vi.fn(),
   query: vi.fn((target: unknown, ...constraints: unknown[]) => ({
     type: 'query',
@@ -46,6 +47,7 @@ vi.mock('firebase/firestore', () => ({
   collection: firestoreMocks.collection,
   deleteDoc: firestoreMocks.deleteDoc,
   doc: firestoreMocks.doc,
+  getDocs: firestoreMocks.getDocs,
   onSnapshot: firestoreMocks.onSnapshot,
   query: firestoreMocks.query,
   runTransaction: firestoreMocks.runTransaction,
@@ -68,18 +70,30 @@ vi.mock('./firebase', () => ({
 
 import {
   ALLOWED_STAT_MODIFIER_KEYS,
+  PLAYER_AUTH_MISMATCH_ERROR,
   buildFreshRoomDocument,
   buildPlayerSyncSubcollectionFields,
+  claimRoomCapturedWildTransaction,
+  commitRoomCombatHitResolutionTransaction,
   createLiveRoom,
   executeRoomMapActionTransaction,
+  grantRoomGroupRewardTransaction,
   joinLiveRoom,
+  masterUpdateRoomPlayerPokemonTransaction,
+  masterUpdateRoomPlayerTrainerTransaction,
   migrateLegacyRoomPlayersToSubcollection,
   PLAYER_ALLOWED_LIVE_BATTLE_PATCH_KEYS,
+  releaseRoomPlayerSeatTransaction,
+  restoreRoomFromSnapshotTransaction,
   RoomImageBudgetLimitError,
+  runRoomGroupRestTransaction,
   submitRoomIntent,
   subscribeToRoomIntents,
   subscribeToRoomPlayers,
   syncPlayerEntry,
+  tradeRoomPokemonTransaction,
+  transferRoomItemTransaction,
+  transferRoomMoneyTransaction,
   updateOwnPlayerEntryTransaction,
   validateAndApplyRoomIntent,
   type RoomIntentDocument,
@@ -89,7 +103,9 @@ import {
   applyClaimCapturedWildInRoomDoc,
   applyCombatHitResolutionInRoomDoc,
   applyMultiTargetCombatHitInRoomDoc,
+  type LiveRoomCampaignSnapshot,
 } from './roomHelpers';
+import type { PokemonSpecies } from '../types';
 
 function makePokemon(instanceId: string, nickname: string): PokemonInstance {
   return {
@@ -279,6 +295,7 @@ describe('Player subcollection isolation & mediated room intents', () => {
     firestoreMocks.updateDoc.mockReset();
     firestoreMocks.setDoc.mockReset();
     firestoreMocks.deleteDoc.mockReset();
+    firestoreMocks.getDocs.mockReset();
     firestoreMocks.onSnapshot.mockReset();
     firestoreMocks.query.mockClear();
     firestoreMocks.where.mockClear();
@@ -2978,6 +2995,452 @@ describe('Player subcollection isolation & mediated room intents', () => {
         (m) => m[1],
       );
       expect(new Set(rulesKeys)).toEqual(new Set(ALLOWED_STAT_MODIFIER_KEYS));
+    });
+  });
+
+  describe('Canonical /players subcollection routing for room transactions, restore, and join', () => {
+    interface SubcollectionStoreHarness {
+      rootDoc: RoomDocument;
+      subPlayers: Map<string, RoomPlayerEntry>;
+      updatesByPath: Array<{ path: string; fields: Record<string, unknown> }>;
+      setsByPath: Array<{ path: string; data: Record<string, unknown> }>;
+      deletedPaths: string[];
+      resetTracking: () => void;
+    }
+
+    function createSubcollectionOnlyRoomHarness(): SubcollectionStoreHarness {
+      const fullRoom = makeRoom();
+      const p1 = structuredClone(fullRoom.players['player-1']);
+      const p2 = structuredClone(fullRoom.players['player-2']);
+      const host = structuredClone(fullRoom.players['master-host']);
+
+      // Root room document ONLY contains master-host (non-Master players live ONLY in /players/{id})
+      const rootDoc: RoomDocument = {
+        ...fullRoom,
+        players: {
+          'master-host': host,
+        },
+      };
+
+      const subPlayers = new Map<string, RoomPlayerEntry>([
+        ['master-host', structuredClone(host)],
+        ['player-1', p1],
+        ['player-2', p2],
+      ]);
+
+      const updatesByPath: Array<{ path: string; fields: Record<string, unknown> }> = [];
+      const setsByPath: Array<{ path: string; data: Record<string, unknown> }> = [];
+      const deletedPaths: string[] = [];
+
+      const applyDottedFields = (
+        target: Record<string, unknown>,
+        fields: Record<string, unknown>,
+      ): void => {
+        for (const [k, v] of Object.entries(fields)) {
+          const parts = k.split('.');
+          let cur: Record<string, unknown> = target;
+          for (let i = 0; i < parts.length - 1; i += 1) {
+            const seg = parts[i];
+            if (!cur[seg] || typeof cur[seg] !== 'object') {
+              cur[seg] = {};
+            }
+            cur = cur[seg] as Record<string, unknown>;
+          }
+          cur[parts[parts.length - 1]] = structuredClone(v);
+        }
+      };
+
+      firestoreMocks.getDocs.mockImplementation(async (colRef: { path: string }) => {
+        if (colRef.path === 'rooms/SUBC-1001/players') {
+          return {
+            docs: Array.from(subPlayers.entries()).map(([id, entry]) => ({
+              id,
+              data: () => structuredClone(entry),
+            })),
+          };
+        }
+        return { docs: [] };
+      });
+
+      firestoreMocks.runTransaction.mockImplementation(async (_db, cb) => {
+        let hasWritten = false;
+        const assertReadBeforeWrite = (op: string) => {
+          if (hasWritten) {
+            throw new Error(
+              `Firestore transaction violation: tx.get called after ${op}`,
+            );
+          }
+        };
+        return cb({
+          get: async (ref: { path: string }) => {
+            assertReadBeforeWrite('write');
+            if (ref.path === 'rooms/SUBC-1001') {
+              return { exists: () => true, data: () => structuredClone(rootDoc) };
+            }
+            const prefix = 'rooms/SUBC-1001/players/';
+            if (ref.path.startsWith(prefix)) {
+              const pid = ref.path.slice(prefix.length);
+              const entry = subPlayers.get(pid);
+              return {
+                exists: () => entry !== undefined,
+                data: () => (entry ? structuredClone(entry) : undefined),
+              };
+            }
+            return { exists: () => false, data: () => undefined };
+          },
+          update: (ref: { path: string }, fields: Record<string, unknown>) => {
+            hasWritten = true;
+            updatesByPath.push({ path: ref.path, fields: structuredClone(fields) });
+            const prefix = 'rooms/SUBC-1001/players/';
+            if (ref.path === 'rooms/SUBC-1001') {
+              applyDottedFields(rootDoc as unknown as Record<string, unknown>, fields);
+            } else if (ref.path.startsWith(prefix)) {
+              const pid = ref.path.slice(prefix.length);
+              const entry = subPlayers.get(pid);
+              if (!entry) {
+                throw new Error(`Cannot update missing subcollection doc ${ref.path}`);
+              }
+              applyDottedFields(entry as unknown as Record<string, unknown>, fields);
+            }
+          },
+          set: (ref: { path: string }, data: Record<string, unknown>) => {
+            hasWritten = true;
+            setsByPath.push({ path: ref.path, data: structuredClone(data) });
+            const prefix = 'rooms/SUBC-1001/players/';
+            if (ref.path === 'rooms/SUBC-1001') {
+              Object.assign(rootDoc, structuredClone(data));
+            } else if (ref.path.startsWith(prefix)) {
+              const pid = ref.path.slice(prefix.length);
+              subPlayers.set(pid, structuredClone(data) as unknown as RoomPlayerEntry);
+            }
+          },
+          delete: (ref: { path: string }) => {
+            hasWritten = true;
+            deletedPaths.push(ref.path);
+            const prefix = 'rooms/SUBC-1001/players/';
+            if (ref.path.startsWith(prefix)) {
+              subPlayers.delete(ref.path.slice(prefix.length));
+            }
+          },
+        });
+      });
+
+      return {
+        rootDoc,
+        subPlayers,
+        updatesByPath,
+        setsByPath,
+        deletedPaths,
+        resetTracking: () => {
+          updatesByPath.length = 0;
+          setsByPath.length = 0;
+          deletedPaths.length = 0;
+        },
+      };
+    }
+
+    const mockSpeciesMap: Record<string, PokemonSpecies> = {
+      pikachu: {
+        id: 'pikachu',
+        name: 'Pikachu',
+        baseHp: 4,
+        types: ['Electric'],
+      } as unknown as PokemonSpecies,
+    };
+
+    it('routes Master rewards, transfers, trades, group rest, edits, and combat hits through /players/{playerId} for subcollection-only players', async () => {
+      const h = createSubcollectionOnlyRoomHarness();
+      authMocks.authInstance.currentUser = { uid: 'uid-master' };
+
+      // 1. grantRoomGroupRewardTransaction
+      const rewardRes = await grantRoomGroupRewardTransaction(
+        'SUBC-1001',
+        ['player-1', 'player-2'],
+        { moneyDelta: 250 },
+      );
+      expect(rewardRes.affectedCount).toBe(2);
+      expect(rewardRes.affectedNames).toEqual(['Ash', 'Misty']);
+      expect(h.subPlayers.get('player-1')?.money).toBe(750);
+      expect(h.subPlayers.get('player-2')?.money).toBe(450);
+      expect(h.updatesByPath.map((u) => u.path).sort()).toEqual([
+        'rooms/SUBC-1001/players/player-1',
+        'rooms/SUBC-1001/players/player-2',
+      ]);
+      expect(h.rootDoc.players['player-1']).toBeUndefined();
+      expect(h.rootDoc.players['player-2']).toBeUndefined();
+
+      // 2. transferRoomMoneyTransaction
+      h.resetTracking();
+      const moneyRes = await transferRoomMoneyTransaction(
+        'SUBC-1001',
+        'player-1',
+        'player-2',
+        150,
+      );
+      expect(moneyRes).toEqual({ ok: true, amount: 150 });
+      expect(h.subPlayers.get('player-1')?.money).toBe(600);
+      expect(h.subPlayers.get('player-2')?.money).toBe(600);
+      expect(h.updatesByPath.map((u) => u.path).sort()).toEqual([
+        'rooms/SUBC-1001/players/player-1',
+        'rooms/SUBC-1001/players/player-2',
+      ]);
+
+      // 3. transferRoomItemTransaction
+      h.resetTracking();
+      const itemRes = await transferRoomItemTransaction(
+        'SUBC-1001',
+        'player-1',
+        'player-2',
+        'potion',
+        2,
+      );
+      expect(itemRes).toEqual({ ok: true, qty: 2 });
+      expect(h.subPlayers.get('player-1')?.inventory?.potion).toBe(1);
+      expect(h.subPlayers.get('player-2')?.inventory?.potion).toBe(3);
+      expect(h.updatesByPath.map((u) => u.path).sort()).toEqual([
+        'rooms/SUBC-1001/players/player-1',
+        'rooms/SUBC-1001/players/player-2',
+      ]);
+
+      // 4. tradeRoomPokemonTransaction (using bench Pokémon not currently deployed in Arena)
+      h.resetTracking();
+      h.subPlayers.get('player-1')!.team.push(makePokemon('p1-bench', 'Eevee'));
+      h.subPlayers.get('player-2')!.team.push(makePokemon('p2-bench', 'Psyduck'));
+      const tradeRes = await tradeRoomPokemonTransaction(
+        'SUBC-1001',
+        'player-1',
+        'p1-bench',
+        'player-2',
+        'p2-bench',
+        mockSpeciesMap,
+      );
+      expect(tradeRes.ok).toBe(true);
+      expect(h.subPlayers.get('player-1')?.team.map((m) => m.instanceId)).toEqual([
+        'p1-mon-a',
+        'p2-bench',
+      ]);
+      expect(h.subPlayers.get('player-2')?.team.map((m) => m.instanceId)).toEqual([
+        'p2-mon-a',
+        'p1-bench',
+      ]);
+      expect(h.updatesByPath.map((u) => u.path).sort()).toEqual([
+        'rooms/SUBC-1001/players/player-1',
+        'rooms/SUBC-1001/players/player-2',
+      ]);
+
+      // 5. runRoomGroupRestTransaction
+      h.resetTracking();
+      h.subPlayers.get('player-1')!.team[0].currentHp = 2;
+      const restRes = await runRoomGroupRestTransaction(
+        'SUBC-1001',
+        ['player-1', 'player-2'],
+        mockSpeciesMap,
+        'videogame',
+      );
+      expect(restRes.affectedCount).toBe(2);
+      expect(h.subPlayers.get('player-1')!.team[0].currentHp).toBeGreaterThan(2);
+      expect(h.updatesByPath.map((u) => u.path).sort()).toEqual([
+        'rooms/SUBC-1001/players/player-1',
+        'rooms/SUBC-1001/players/player-2',
+      ]);
+
+      // 6. masterUpdateRoomPlayerTrainerTransaction & masterUpdateRoomPlayerPokemonTransaction
+      h.resetTracking();
+      const trainerRes = await masterUpdateRoomPlayerTrainerTransaction(
+        'SUBC-1001',
+        'player-1',
+        { money: 999 },
+      );
+      expect(trainerRes.ok).toBe(true);
+      expect(h.subPlayers.get('player-1')?.money).toBe(999);
+      expect(
+        h.updatesByPath.some((u) => u.path === 'rooms/SUBC-1001/players/player-1'),
+      ).toBe(true);
+
+      h.resetTracking();
+      const pokeRes = await masterUpdateRoomPlayerPokemonTransaction(
+        'SUBC-1001',
+        'player-1',
+        'p1-mon-a',
+        { nickname: 'RenamedMon' },
+        'team',
+      );
+      expect(pokeRes.ok).toBe(true);
+      expect(h.subPlayers.get('player-1')?.team[0].nickname).toBe('RenamedMon');
+      expect(
+        h.updatesByPath.some((u) => u.path === 'rooms/SUBC-1001/players/player-1'),
+      ).toBe(true);
+
+      // 7. claimRoomCapturedWildTransaction splits player fields -> /players/player-1 and wildRoster -> root
+      h.resetTracking();
+      h.rootDoc.liveBattle = {
+        ...h.rootDoc.liveBattle,
+        captureResult: {
+          parameters: {
+            ball: { id: 'poke-ball', nameIt: 'Poké Ball', baseDice: 4, descriptionIt: '' },
+            requiredSuccesses: 2,
+            sealDice: 4,
+            hpBonus: 0,
+            statusBonus: 0,
+            bonusSuccesses: 0,
+            faintedPenalty: false,
+            uncatchable: false,
+            neededRollSuccesses: 2,
+            probability: 0.5,
+            formulaText: '',
+          },
+          roll: { dice: [6, 6, 1, 1], successes: 2, diceCount: 4 },
+          totalSuccesses: 2,
+          outcome: 'caught',
+          ballDestroyed: false,
+          summaryText: 'Caught!',
+          caughtPokemon: h.rootDoc.wildRoster[0],
+          capturedWildInstanceId: 'wild-1',
+          capturedWildRefId: 'wild:wild-1',
+        },
+      };
+      const claimRes = await claimRoomCapturedWildTransaction('SUBC-1001', 'player-1');
+      expect(claimRes.ok).toBe(true);
+      expect(h.subPlayers.get('player-1')?.team.some((m) => m.instanceId === 'wild-1')).toBe(
+        true,
+      );
+      expect(h.rootDoc.wildRoster).toHaveLength(0);
+      expect(h.updatesByPath.map((u) => u.path).sort()).toEqual([
+        'rooms/SUBC-1001',
+        'rooms/SUBC-1001/players/player-1',
+      ]);
+      const rootClaimUpdate = h.updatesByPath.find((u) => u.path === 'rooms/SUBC-1001');
+      expect(
+        Object.keys(rootClaimUpdate?.fields ?? {}).some((k) =>
+          k.startsWith('players.player-1'),
+        ),
+      ).toBe(false);
+
+      // 8. commitRoomCombatHitResolutionTransaction discovers subcollection-only players via getDocs
+      h.resetTracking();
+      const targetMon = structuredClone(h.subPlayers.get('player-2')!.team[0]);
+      targetMon.currentHp = 3;
+      const hitRes = await commitRoomCombatHitResolutionTransaction('SUBC-1001', {
+        defenderPokemon: targetMon,
+      });
+      expect(hitRes).not.toBeNull();
+      expect(h.subPlayers.get('player-2')!.team[0].currentHp).toBe(3);
+      expect(h.updatesByPath.map((u) => u.path).sort()).toEqual([
+        'rooms/SUBC-1001',
+        'rooms/SUBC-1001/players/player-2',
+      ]);
+    });
+
+    it('restoreRoomFromSnapshotTransaction overwrites restored /players docs and deletes stale subcollection docs absent from snapshot', async () => {
+      const h = createSubcollectionOnlyRoomHarness();
+      h.subPlayers.set('player-stale', {
+        ...structuredClone(h.subPlayers.get('player-2')!),
+        playerId: 'player-stale',
+        authUid: 'uid-stale',
+        trainerName: 'Gary',
+      });
+
+      const snapshot: LiveRoomCampaignSnapshot = {
+        format: 'pokerole-live-room-snapshot',
+        version: '3.0',
+        exportedAt: 9000,
+        sourceRoomCode: 'SUBC-1001',
+        roomData: {
+          defenseMode: 'videogame',
+          weather: 'none',
+          wildRoster: [],
+          campaignJournal: { pinnedSummary: '', objectives: [], entries: [], updatedAt: 9000 },
+          extendedCheck: null,
+          activeContest: null,
+          combatLog: [],
+          players: {
+            'master-host': {
+              ...structuredClone(h.subPlayers.get('master-host')!),
+              trainerName: 'Prof. Oak Restored',
+            },
+            'player-1': {
+              ...structuredClone(h.subPlayers.get('player-1')!),
+              trainerName: 'Ash Restored',
+              money: 120,
+            },
+          },
+        },
+      };
+
+      const res = await restoreRoomFromSnapshotTransaction('SUBC-1001', snapshot);
+      expect(res.ok).toBe(true);
+      expect(res.playersRestoredCount).toBe(2);
+
+      // Restored players are written to /players/{pid}
+      expect(h.subPlayers.get('master-host')?.trainerName).toBe('Prof. Oak Restored');
+      expect(h.subPlayers.get('player-1')?.trainerName).toBe('Ash Restored');
+      expect(h.subPlayers.get('player-1')?.money).toBe(120);
+
+      // Players absent from the restored snapshot are deleted from /players
+      expect(h.subPlayers.has('player-2')).toBe(false);
+      expect(h.subPlayers.has('player-stale')).toBe(false);
+      expect(h.deletedPaths.sort()).toEqual([
+        'rooms/SUBC-1001/players/player-2',
+        'rooms/SUBC-1001/players/player-stale',
+      ]);
+    });
+
+    it('joinLiveRoom detects trainer name conflicts for subcollection-only players and supports seat reclaim after releaseRoomPlayerSeatTransaction', async () => {
+      const h = createSubcollectionOnlyRoomHarness();
+
+      // 1. Another device trying to join with subcollection-only player-1's name is rejected
+      authMocks.authInstance.currentUser = { uid: 'uid-intruder' };
+      await expect(
+        joinLiveRoom({
+          roomCode: 'SUBC-1001',
+          playerId: 'player-intruder',
+          trainerName: 'ash',
+          trainerRank: 'rookie',
+        }),
+      ).rejects.toThrow(PLAYER_AUTH_MISMATCH_ERROR);
+
+      // 2. Same device joining with a new playerId and matching trainer name gets nameConflict prompt
+      authMocks.authInstance.currentUser = { uid: 'uid-player-1' };
+      const conflictRes = await joinLiveRoom({
+        roomCode: 'SUBC-1001',
+        playerId: 'player-new-browser',
+        trainerName: 'Ash',
+        trainerRank: 'rookie',
+      });
+      expect(conflictRes.ok).toBe(false);
+      if (!conflictRes.ok) {
+        expect(conflictRes.nameConflict.existingPlayerId).toBe('player-1');
+      }
+
+      // 3. Master releases subcollection-only player-1 seat without touching root.players['player-1']
+      h.resetTracking();
+      authMocks.authInstance.currentUser = { uid: 'uid-master' };
+      const releaseRes = await releaseRoomPlayerSeatTransaction(
+        'SUBC-1001',
+        'player-1',
+      );
+      expect(releaseRes.ok).toBe(true);
+      expect(h.subPlayers.get('player-1')?.authUid).toBeNull();
+      expect(h.updatesByPath.map((u) => u.path)).toEqual([
+        'rooms/SUBC-1001/players/player-1',
+      ]);
+      expect(h.rootDoc.players['player-1']).toBeUndefined();
+
+      // 4. New device can now reclaim player-1 with confirmReclaimExistingName: true
+      authMocks.authInstance.currentUser = { uid: 'uid-new-device' };
+      const reclaimRes = await joinLiveRoom({
+        roomCode: 'SUBC-1001',
+        playerId: 'player-new-device',
+        trainerName: 'Ash',
+        trainerRank: 'rookie',
+        confirmReclaimExistingName: true,
+      });
+      expect(reclaimRes.ok).toBe(true);
+      if (reclaimRes.ok) {
+        expect(reclaimRes.playerId).toBe('player-1');
+        expect(reclaimRes.role).toBe('player');
+      }
+      expect(h.subPlayers.get('player-1')?.authUid).toBe('uid-new-device');
     });
   });
 });
