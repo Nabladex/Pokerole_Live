@@ -1076,6 +1076,80 @@ export function applyCombatHitResolutionInRoomDoc(
   };
 }
 
+function reconcileModifierMapsOnSwitch(params: {
+  modifiersByRefId?: Record<string, StatModifiers>;
+  modifierChannelsByRefId?: Record<string, DetailedStatModifiers>;
+  outgoingRefId: string | null;
+  nextRefId: string | null;
+  isActuallyChanging: boolean;
+  nextMods: StatModifiers;
+  nextChannels: DetailedStatModifiers;
+}): {
+  modifiersByRefId: Record<string, StatModifiers>;
+  modifierChannelsByRefId: Record<string, DetailedStatModifiers>;
+} {
+  const nextModifiersByRefId: Record<string, StatModifiers> = {
+    ...(params.modifiersByRefId ?? {}),
+  };
+  const nextModifierChannelsByRefId: Record<string, DetailedStatModifiers> = {
+    ...(params.modifierChannelsByRefId ?? {}),
+  };
+
+  if (params.isActuallyChanging && params.outgoingRefId) {
+    delete nextModifiersByRefId[params.outgoingRefId];
+    delete nextModifierChannelsByRefId[params.outgoingRefId];
+  }
+
+  if (params.nextRefId) {
+    if (Object.keys(params.nextMods).length > 0) {
+      nextModifiersByRefId[params.nextRefId] = params.nextMods;
+    } else {
+      delete nextModifiersByRefId[params.nextRefId];
+    }
+    if (Object.keys(params.nextChannels).length > 0) {
+      nextModifierChannelsByRefId[params.nextRefId] = params.nextChannels;
+    } else {
+      delete nextModifierChannelsByRefId[params.nextRefId];
+    }
+  }
+
+  return {
+    modifiersByRefId: nextModifiersByRefId,
+    modifierChannelsByRefId: nextModifierChannelsByRefId,
+  };
+}
+
+function reconcileBattlefieldTransformsOnSwitch(
+  battlefield: BattlefieldState,
+  transformKey: 'attackerTransform' | 'defenderTransform',
+  outgoingRefId: string,
+  nextRefId: string | null,
+  explicitIncomingTransform?: ActiveTransformation | null,
+): void {
+  let nextTransformsByRefId:
+    | Record<string, ActiveTransformation | null>
+    | undefined;
+  if (battlefield.transformsByRefId) {
+    nextTransformsByRefId = { ...battlefield.transformsByRefId };
+    delete nextTransformsByRefId[outgoingRefId];
+    if (Object.keys(nextTransformsByRefId).length > 0) {
+      battlefield.transformsByRefId = nextTransformsByRefId;
+    } else {
+      delete battlefield.transformsByRefId;
+      nextTransformsByRefId = undefined;
+    }
+  }
+
+  const incomingTransform =
+    explicitIncomingTransform ??
+    (nextRefId ? (nextTransformsByRefId?.[nextRefId] ?? null) : null);
+  if (incomingTransform) {
+    battlefield[transformKey] = incomingTransform;
+  } else {
+    delete battlefield[transformKey];
+  }
+}
+
 export interface CombatantSwitchPayload {
   side: 'attacker' | 'defender';
   nextRefId: string | null;
@@ -1175,7 +1249,9 @@ export function applyCombatantSwitchInRoomDoc(
           firestoreFields: {} as Record<string, unknown>,
         };
 
-  // 2. Battlefield allySideIds / foeSideIds sync (preserving persisted timers)
+  // 2. Battlefield allySideIds / foeSideIds sync + outgoing transform cleanup (preserving persisted timers)
+  const transformKey =
+    payload.side === 'attacker' ? 'attackerTransform' : 'defenderTransform';
   let nextBattlefield = ensureBattlefield(arena.battlefield);
   if (payload.battlefieldPatch) {
     nextBattlefield = {
@@ -1208,6 +1284,15 @@ export function applyCombatantSwitchInRoomDoc(
         foeSideIds: mappedFoe,
       };
     }
+  }
+  if (isActuallyChanging && outgoingRefId) {
+    reconcileBattlefieldTransformsOnSwitch(
+      nextBattlefield,
+      transformKey,
+      outgoingRefId,
+      payload.nextRefId,
+      payload.battlefieldPatch?.[transformKey] ?? null,
+    );
   }
 
   // 3. Modifiers: reset -> pivot savedModifiers -> Sticky Web dexterity drop
@@ -1274,12 +1359,27 @@ export function applyCombatantSwitchInRoomDoc(
       ? [...incomingLogs, ...(arena.combatLog ?? [])].slice(0, 40)
       : arena.combatLog;
 
+  const {
+    modifiersByRefId: nextModifiersByRefId,
+    modifierChannelsByRefId: nextModifierChannelsByRefId,
+  } = reconcileModifierMapsOnSwitch({
+    modifiersByRefId: arena.modifiersByRefId,
+    modifierChannelsByRefId: arena.modifierChannelsByRefId,
+    outgoingRefId,
+    nextRefId: payload.nextRefId,
+    isActuallyChanging,
+    nextMods,
+    nextChannels,
+  });
+
   const nextArena = normalizeArenaState({
     ...arena,
     ...(payload.nextRefId !== null ? { battleStatus: 'active' as const } : {}),
     [idKey]: payload.nextRefId,
     [modKey]: nextMods,
     [chanKey]: nextChannels,
+    modifiersByRefId: nextModifiersByRefId,
+    modifierChannelsByRefId: nextModifierChannelsByRefId,
     [actionKey]: nextActionNumber,
     battlefield: nextBattlefield,
     ...(nextTurnTracker ? { turnTracker: nextTurnTracker } : {}),
@@ -2882,23 +2982,50 @@ export function applyBatonPassSwitchInArena(params: {
       foeSideIds = [params.incomingRefId, ...foeSideIds];
     }
   }
-  const nextBattlefield = normalizeBattlefieldState(
-    syncBattlefieldSides(
-      ensureBattlefield(arena.battlefield),
-      allySideIds,
-      foeSideIds,
-      sides.format,
-    ),
+  const isActuallyChanging = Boolean(
+    outgoingRefId && params.incomingRefId !== outgoingRefId,
   );
+  const transformKey =
+    params.side === 'attacker' ? 'attackerTransform' : 'defenderTransform';
+  const syncedBattlefield = syncBattlefieldSides(
+    ensureBattlefield(arena.battlefield),
+    allySideIds,
+    foeSideIds,
+    sides.format,
+  );
+  if (isActuallyChanging && outgoingRefId) {
+    reconcileBattlefieldTransformsOnSwitch(
+      syncedBattlefield,
+      transformKey,
+      outgoingRefId,
+      params.incomingRefId,
+    );
+  }
+  const nextBattlefield = normalizeBattlefieldState(syncedBattlefield);
+
+  const nextMods = applied.nextModifiers;
+  const nextChannels = applied.nextModifierChannels ?? {};
+  const {
+    modifiersByRefId: nextModifiersByRefId,
+    modifierChannelsByRefId: nextModifierChannelsByRefId,
+  } = reconcileModifierMapsOnSwitch({
+    modifiersByRefId: arena.modifiersByRefId,
+    modifierChannelsByRefId: arena.modifierChannelsByRefId,
+    outgoingRefId,
+    nextRefId: params.incomingRefId,
+    isActuallyChanging,
+    nextMods,
+    nextChannels,
+  });
 
   const nextArena: ArenaState = {
     ...arena,
     [idKey]: params.incomingRefId,
     [actionKey]: 1,
-    [modKey]: applied.nextModifiers,
-    ...(applied.nextModifierChannels
-      ? { [chanKey]: applied.nextModifierChannels }
-      : { [chanKey]: {} }),
+    [modKey]: nextMods,
+    [chanKey]: nextChannels,
+    modifiersByRefId: nextModifiersByRefId,
+    modifierChannelsByRefId: nextModifierChannelsByRefId,
     ...(nextBattlefield ? { battlefield: nextBattlefield } : {}),
     ...(nextTracker ? { turnTracker: nextTracker } : {}),
     combatLog: [logEntry, ...(arena.combatLog ?? [])].slice(0, 40),

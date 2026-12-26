@@ -848,6 +848,130 @@ describe('roomService combat, arena, NPC, and wild roster transactions', () => {
       expect(typeof payload.updatedAt).toBe('number');
       assertNoUndefinedDeep(payload);
     });
+
+    it('reconciles modifiersByRefId, modifierChannelsByRefId, slot transforms, and transformsByRefId on attacker and defender Baton Pass switches', async () => {
+      const attackerDoc = makeTestRoomDoc();
+      attackerDoc.arena.attackerId = 'plr_alice:starter-bulbasaur';
+      attackerDoc.arena.defenderId = 'wild:wild-rattata';
+      attackerDoc.arena.attackerModifiers = { strength: 2 };
+      attackerDoc.arena.attackerModifierChannels = {
+        strength: { buff: 2, debuff: 0 },
+      };
+      attackerDoc.arena.modifiersByRefId = {
+        'plr_alice:starter-bulbasaur': { strength: 2 },
+        'wild:wild-rattata': { defense: -1 },
+      };
+      attackerDoc.arena.modifierChannelsByRefId = {
+        'plr_alice:starter-bulbasaur': { strength: { buff: 2, debuff: 0 } },
+        'wild:wild-rattata': { defense: { buff: 0, debuff: -1 } },
+      };
+      attackerDoc.arena.battlefield = {
+        terrain: 'none',
+        attackerHazards: [],
+        defenderHazards: [],
+        attackerScreens: [],
+        defenderScreens: [],
+        allySideIds: ['plr_alice:starter-bulbasaur'],
+        foeSideIds: ['wild:wild-rattata'],
+        attackerTransform: { kind: 'mega' },
+        defenderTransform: { kind: 'dynamax', roundsRemaining: 2 },
+        transformsByRefId: {
+          'plr_alice:starter-bulbasaur': { kind: 'mega' },
+          'wild:wild-rattata': { kind: 'dynamax', roundsRemaining: 2 },
+        },
+      };
+
+      const txAtt = setupTransactionDoc(
+        firestoreMocks.runTransaction,
+        attackerDoc,
+      );
+      const resAtt = await applyRoomBatonPassSwitchTransaction('pika-4821', {
+        side: 'attacker',
+        outgoingPokemonId: 'starter-bulbasaur',
+        incomingPokemonId: 'alice-pikachu',
+        incomingRefId: 'plr_alice:alice-pikachu',
+        batonPassPayload: {
+          statModifiers: { strength: 2 },
+          modifierChannels: { strength: { buff: 2, debuff: 0 } },
+          summaryNotesIt: ['Forza +2'],
+        },
+      });
+      expect(resAtt).not.toBeNull();
+      expect(resAtt!.nextArena.modifiersByRefId).toEqual({
+        'plr_alice:alice-pikachu': { strength: 2 },
+        'wild:wild-rattata': { defense: -1 },
+      });
+      expect(resAtt!.nextArena.modifierChannelsByRefId).toEqual({
+        'plr_alice:alice-pikachu': { strength: { buff: 2, debuff: 0 } },
+        'wild:wild-rattata': { defense: { buff: 0, debuff: -1 } },
+      });
+      expect(resAtt!.nextArena.battlefield?.attackerTransform).toBeUndefined();
+      expect(resAtt!.nextArena.battlefield?.defenderTransform).toEqual({
+        kind: 'dynamax',
+        roundsRemaining: 2,
+      });
+      expect(resAtt!.nextArena.battlefield?.transformsByRefId).toEqual({
+        'wild:wild-rattata': { kind: 'dynamax', roundsRemaining: 2 },
+      });
+      assertNoUndefinedDeep(txAtt.getLastUpdatePayload());
+
+      // Defender Baton Pass with no passed modifiers clears both outgoing and stale incoming entries
+      const defenderDoc = makeTestRoomDoc();
+      defenderDoc.players.plr_bob.team.push(
+        makeTestPokemon('bob-charmander', 'Charmander Bob'),
+      );
+      defenderDoc.arena.attackerId = 'plr_alice:starter-bulbasaur';
+      defenderDoc.arena.defenderId = 'plr_bob:bob-squirtle';
+      defenderDoc.arena.defenderModifiers = {};
+      defenderDoc.arena.modifiersByRefId = {
+        'plr_alice:starter-bulbasaur': { special: 1 },
+        'plr_bob:bob-squirtle': { defense: 2 },
+        'plr_bob:bob-charmander': { dexterity: -1 },
+      };
+      defenderDoc.arena.modifierChannelsByRefId = {
+        'plr_alice:starter-bulbasaur': { special: { buff: 1, debuff: 0 } },
+        'plr_bob:bob-squirtle': { defense: { buff: 2, debuff: 0 } },
+        'plr_bob:bob-charmander': { dexterity: { buff: 0, debuff: -1 } },
+      };
+      defenderDoc.arena.battlefield = {
+        terrain: 'none',
+        attackerHazards: [],
+        defenderHazards: [],
+        attackerScreens: [],
+        defenderScreens: [],
+        allySideIds: ['plr_alice:starter-bulbasaur'],
+        foeSideIds: ['plr_bob:bob-squirtle'],
+        defenderTransform: { kind: 'terastallize', teraType: 'Water' },
+        transformsByRefId: {
+          'plr_bob:bob-squirtle': { kind: 'terastallize', teraType: 'Water' },
+        },
+      };
+
+      const txDef = setupTransactionDoc(
+        firestoreMocks.runTransaction,
+        defenderDoc,
+      );
+      const resDef = await applyRoomBatonPassSwitchTransaction('pika-4821', {
+        side: 'defender',
+        outgoingPokemonId: 'bob-squirtle',
+        incomingPokemonId: 'bob-charmander',
+        incomingRefId: 'plr_bob:bob-charmander',
+        batonPassPayload: {
+          statModifiers: {},
+          summaryNotesIt: ['Staffetta'],
+        },
+      });
+      expect(resDef).not.toBeNull();
+      expect(resDef!.nextArena.modifiersByRefId).toEqual({
+        'plr_alice:starter-bulbasaur': { special: 1 },
+      });
+      expect(resDef!.nextArena.modifierChannelsByRefId).toEqual({
+        'plr_alice:starter-bulbasaur': { special: { buff: 1, debuff: 0 } },
+      });
+      expect(resDef!.nextArena.battlefield?.defenderTransform).toBeUndefined();
+      expect(resDef!.nextArena.battlefield?.transformsByRefId).toBeUndefined();
+      assertNoUndefinedDeep(txDef.getLastUpdatePayload());
+    });
   });
 
   describe('recordRoomBallFetchTransaction', () => {
@@ -1031,6 +1155,123 @@ describe('roomService combat, arena, NPC, and wild roster transactions', () => {
         total: 9,
       });
       expect(res!.nextArena.combatLog[0].text).toContain('Cambio Pivot');
+      expect(res!.nextArena.modifiersByRefId?.['plr_alice:starter-bulbasaur']).toBeUndefined();
+      expect(res!.nextArena.modifiersByRefId?.['plr_alice:bench-pidgey']).toEqual({
+        strength: 2,
+        dexterity: 0,
+        special: 2,
+      });
+      expect(res!.nextArena.modifierChannelsByRefId?.['plr_alice:bench-pidgey']).toEqual(
+        res!.nextArena.attackerModifierChannels,
+      );
+    });
+
+    it('reconciles modifiersByRefId, modifierChannelsByRefId, and transforms on standard switches and preserves valid incoming transforms', async () => {
+      const outgoing = makeTestPokemon('starter-bulbasaur', 'Bulba Alice');
+      const incoming = makeTestPokemon('bench-pidgey', 'Pidgey');
+      const doc = makeTestRoomDoc();
+      doc.players.plr_alice.team = [outgoing, incoming];
+      doc.arena.battleStatus = 'active';
+      doc.arena.attackerId = 'plr_alice:starter-bulbasaur';
+      doc.arena.defenderId = 'wild:wild-rattata';
+      doc.arena.attackerModifiers = { strength: 3 };
+      doc.arena.attackerModifierChannels = {
+        strength: { buff: 3, debuff: 0 },
+      };
+      doc.arena.modifiersByRefId = {
+        'plr_alice:starter-bulbasaur': { strength: 3 },
+        'plr_alice:bench-pidgey': { defense: -2 },
+        'wild:wild-rattata': { special: 1 },
+      };
+      doc.arena.modifierChannelsByRefId = {
+        'plr_alice:starter-bulbasaur': { strength: { buff: 3, debuff: 0 } },
+        'plr_alice:bench-pidgey': { defense: { buff: 0, debuff: -2 } },
+        'wild:wild-rattata': { special: { buff: 1, debuff: 0 } },
+      };
+      doc.arena.battlefield = {
+        terrain: 'none',
+        attackerHazards: [],
+        defenderHazards: [],
+        attackerScreens: [],
+        defenderScreens: [],
+        allySideIds: ['plr_alice:starter-bulbasaur'],
+        foeSideIds: ['wild:wild-rattata'],
+        attackerTransform: { kind: 'mega' },
+        defenderTransform: { kind: 'dynamax', roundsRemaining: 2 },
+        transformsByRefId: {
+          'plr_alice:starter-bulbasaur': { kind: 'mega' },
+          'wild:wild-rattata': { kind: 'dynamax', roundsRemaining: 2 },
+        },
+      };
+
+      const txStandard = setupTransactionDoc(
+        firestoreMocks.runTransaction,
+        doc,
+      );
+      const standardRes = await commitRoomCombatantSwitchTransaction(
+        'pika-4821',
+        {
+          side: 'attacker',
+          outgoingRefId: 'plr_alice:starter-bulbasaur',
+          nextRefId: 'plr_alice:bench-pidgey',
+        },
+      );
+      expect(standardRes).not.toBeNull();
+      expect(standardRes!.nextArena.attackerModifiers).toEqual({});
+      expect(standardRes!.nextArena.attackerModifierChannels).toEqual({});
+      expect(standardRes!.nextArena.modifiersByRefId).toEqual({
+        'wild:wild-rattata': { special: 1 },
+      });
+      expect(standardRes!.nextArena.modifierChannelsByRefId).toEqual({
+        'wild:wild-rattata': { special: { buff: 1, debuff: 0 } },
+      });
+      expect(standardRes!.nextArena.battlefield?.attackerTransform).toBeUndefined();
+      expect(standardRes!.nextArena.battlefield?.defenderTransform).toEqual({
+        kind: 'dynamax',
+        roundsRemaining: 2,
+      });
+      expect(standardRes!.nextArena.battlefield?.transformsByRefId).toEqual({
+        'wild:wild-rattata': { kind: 'dynamax', roundsRemaining: 2 },
+      });
+      assertNoUndefinedDeep(txStandard.getLastUpdatePayload());
+
+      // Master switch supplying an explicit incoming transform keeps it while clearing outgoing
+      const txMasterIncoming = setupTransactionDoc(
+        firestoreMocks.runTransaction,
+        doc,
+      );
+      const masterRes = await commitRoomCombatantSwitchTransaction(
+        'pika-4821',
+        {
+          side: 'attacker',
+          outgoingRefId: 'plr_alice:starter-bulbasaur',
+          nextRefId: 'plr_alice:bench-pidgey',
+          battlefieldPatch: {
+            attackerTransform: { kind: 'terastallize', teraType: 'Flying' },
+            transformsByRefId: {
+              'plr_alice:starter-bulbasaur': { kind: 'mega' },
+              'plr_alice:bench-pidgey': {
+                kind: 'terastallize',
+                teraType: 'Flying',
+              },
+              'wild:wild-rattata': { kind: 'dynamax', roundsRemaining: 2 },
+            },
+          },
+        },
+      );
+      expect(masterRes).not.toBeNull();
+      expect(masterRes!.nextArena.battlefield?.attackerTransform).toEqual({
+        kind: 'terastallize',
+        teraType: 'Flying',
+      });
+      expect(masterRes!.nextArena.battlefield?.transformsByRefId).toEqual({
+        'plr_alice:bench-pidgey': {
+          kind: 'terastallize',
+          teraType: 'Flying',
+        },
+        'wild:wild-rattata': { kind: 'dynamax', roundsRemaining: 2 },
+      });
+      assertNoUndefinedDeep(txMasterIncoming.getLastUpdatePayload());
     });
 
     it('rejects non-master player switch when battle is idle or incoming Pokemon is not owned', async () => {

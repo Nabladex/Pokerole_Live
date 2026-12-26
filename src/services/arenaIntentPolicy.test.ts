@@ -70,12 +70,14 @@ vi.mock('./firebase', () => ({
 }));
 
 import {
+  PLAYER_COMBAT_MASTER_ONLY_ERROR,
   PLAYER_NON_OWNED_COMBAT_SAFE_KEYS,
   filterBattleSafePokemonPatch,
   isAllowedPlayerBattlefieldPatchInRoomDoc,
   isOwnedPokemonInRoomDoc,
   isPokemonOwnedByPlayerInRoomDoc,
   isTransientRoomIntentError,
+  sanitizePlayerCombatantSwitchPayload,
   validatePlayerLiveBattlePatchIntent,
 } from './roomHelpers';
 import {
@@ -1154,6 +1156,131 @@ describe('Shared arena intent validation policy & Master retry queue', () => {
       );
 
       expect(capture.updates).toHaveLength(0);
+    });
+  });
+
+  describe('arena_switch_combatant battlefieldPatch allowlist enforcement', () => {
+    it('rejects Master-only battlefieldPatch fields and unowned side edits while accepting self-owned allySideIds and foeSideIds switches', async () => {
+      const room = makeActiveBattleRoom();
+      const capture = setupTxCapture(room);
+
+      const disallowedPatches: Array<Partial<BattlefieldState>> = [
+        { terrain: 'electric' },
+        { attackerHazards: ['stealth-rock'] },
+        { defenderHazards: ['spikes'] },
+        { attackerScreens: ['reflect'] },
+        { defenderScreens: ['light-screen'] },
+        { trickRoomActive: true },
+        { gravity: true } as unknown as Partial<BattlefieldState>,
+        { fieldTimers: { weather: 3 } } as unknown as Partial<BattlefieldState>,
+        { defenderTransform: { kind: 'mega' } },
+        { allowFreeTransformations: true },
+        { foeSideIds: ['player-1:p1-mon-c', 'player-2:p2-mon-b'] },
+      ];
+
+      for (let i = 0; i < disallowedPatches.length; i += 1) {
+        const battlefieldPatch = disallowedPatches[i];
+        const directRes = sanitizePlayerCombatantSwitchPayload(
+          { roomDoc: room, playerId: 'player-1', role: 'player' },
+          {
+            side: 'attacker',
+            outgoingRefId: 'player-1:p1-mon-a',
+            nextRefId: 'player-1:p1-mon-c',
+            battlefieldPatch,
+          },
+        );
+        expect(directRes.ok).toBe(false);
+        if (!directRes.ok) {
+          expect(directRes.errorMessage).toBe(PLAYER_COMBAT_MASTER_ONLY_ERROR);
+        }
+
+        const intentRes = await validateAndApplyRoomIntent(
+          'ARENA-01',
+          {
+            id: `switch-bf-bad-${i}`,
+            kind: 'arena_switch_combatant',
+            playerId: 'player-1',
+            authUid: 'uid-player-1',
+            status: 'pending',
+            createdAt: 2200 + i,
+            payload: {
+              patchId: `patch-switch-bad-${i}`,
+              payload: {
+                side: 'attacker',
+                outgoingRefId: 'player-1:p1-mon-a',
+                nextRefId: 'player-1:p1-mon-c',
+                battlefieldPatch,
+              },
+            },
+          },
+          room,
+        );
+        expect(intentRes.ok).toBe(false);
+        expect(intentRes.reason).toBe(PLAYER_COMBAT_MASTER_ONLY_ERROR);
+      }
+      expect(capture.updates).toHaveLength(0);
+
+      // Valid self-owned allySideIds switch by player-1 (attacker)
+      const validAllyRes = await validateAndApplyRoomIntent(
+        'ARENA-01',
+        {
+          id: 'switch-bf-ally-ok',
+          kind: 'arena_switch_combatant',
+          playerId: 'player-1',
+          authUid: 'uid-player-1',
+          status: 'pending',
+          createdAt: 2250,
+          payload: {
+            patchId: 'patch-switch-ally-ok',
+            payload: {
+              side: 'attacker',
+              outgoingRefId: 'player-1:p1-mon-a',
+              nextRefId: 'player-1:p1-mon-c',
+              battlefieldPatch: {
+                allySideIds: ['player-1:p1-mon-c', 'player-1:p1-mon-b'],
+              },
+            },
+          },
+        },
+        room,
+      );
+      expect(validAllyRes.ok).toBe(true);
+      expect(capture.updates).toHaveLength(1);
+      expect(
+        (capture.updates[0].arena as { battlefield?: BattlefieldState })
+          .battlefield?.allySideIds,
+      ).toEqual(['player-1:p1-mon-c', 'player-1:p1-mon-b']);
+
+      // Valid self-owned foeSideIds switch by player-2 (defender)
+      const validFoeRes = await validateAndApplyRoomIntent(
+        'ARENA-01',
+        {
+          id: 'switch-bf-foe-ok',
+          kind: 'arena_switch_combatant',
+          playerId: 'player-2',
+          authUid: 'uid-player-2',
+          status: 'pending',
+          createdAt: 2251,
+          payload: {
+            patchId: 'patch-switch-foe-ok',
+            payload: {
+              side: 'defender',
+              outgoingRefId: 'player-2:p2-mon-a',
+              nextRefId: 'player-2:p2-mon-b',
+              battlefieldPatch: {
+                foeSideIds: ['player-2:p2-mon-b', 'player-2:p2-mon-a'],
+              },
+            },
+          },
+        },
+        room,
+      );
+      expect(validFoeRes.ok).toBe(true);
+      expect(capture.updates).toHaveLength(2);
+      expect(
+        (capture.updates[1].arena as { battlefield?: BattlefieldState })
+          .battlefield?.foeSideIds,
+      ).toEqual(['player-2:p2-mon-b', 'player-2:p2-mon-a']);
     });
   });
 });
