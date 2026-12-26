@@ -4686,6 +4686,14 @@ export async function swapRoomCombatantsTransaction(
           ...bf,
           attackerScreens: [...(bf.defenderScreens ?? [])],
           defenderScreens: [...(bf.attackerScreens ?? [])],
+          ...(bf.screenRoundsLeft
+            ? {
+                screenRoundsLeft: {
+                  attacker: { ...(bf.screenRoundsLeft.defender ?? {}) },
+                  defender: { ...(bf.screenRoundsLeft.attacker ?? {}) },
+                },
+              }
+            : {}),
           attackerHazards: [...(bf.defenderHazards ?? [])],
           defenderHazards: [...(bf.attackerHazards ?? [])],
           attackerTransform: bf.defenderTransform,

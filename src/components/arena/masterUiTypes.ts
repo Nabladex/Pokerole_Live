@@ -224,11 +224,7 @@ export interface MasterUiCtx {
   overrideOutOfRange: boolean;
   setOverrideOutOfRange: Dispatch<SetStateAction<boolean>>;
   terrainRoundsLeft: number;
-  setTerrainRoundsLeft: Dispatch<SetStateAction<number>>;
   screenRoundsLeft: Record<'attacker' | 'defender', Partial<Record<ScreenId, number>>>;
-  setScreenRoundsLeft: Dispatch<
-    SetStateAction<Record<'attacker' | 'defender', Partial<Record<ScreenId, number>>>>
-  >;
   pendingPivotSwitch: PendingPivotSwitchState | null;
   setPendingPivotSwitch: Dispatch<SetStateAction<PendingPivotSwitchState | null>>;
   pendingEmergencyPivot: PendingEmergencyPivotState | null;

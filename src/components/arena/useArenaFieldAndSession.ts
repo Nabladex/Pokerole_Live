@@ -197,9 +197,6 @@ export function useArenaFieldAndSession({
     setWillSpentForRoll,
     setSkipTwoTurnCharge,
     setOverrideOutOfRange,
-    setWeatherRoundsLeft,
-    setTerrainRoundsLeft,
-    setScreenRoundsLeft,
     setPendingPivotSwitch,
     setPendingEmergencyPivot,
     setUseZMoveNext,
@@ -365,12 +362,6 @@ export function useArenaFieldAndSession({
         wasApplied = Boolean(applyEntryAbilityPrompt(promptId, applyOptions));
       }
       if (!wasApplied) return;
-      if (prompt?.weather) {
-        setWeatherRoundsLeft(prompt.weatherRounds ?? 0);
-      }
-      if (prompt?.terrainRounds) {
-        setTerrainRoundsLeft(prompt.terrainRounds);
-      }
       if (prompt?.weather === 'hail') {
         restoreIceFaceOnHail();
       }
@@ -708,9 +699,6 @@ export function useArenaFieldAndSession({
 
 
   const resetAllArenaTransientState = () => {
-    setWeatherRoundsLeft(0);
-    setTerrainRoundsLeft(0);
-    setScreenRoundsLeft({ attacker: {}, defender: {} });
     setPendingPivotSwitch(null);
     setPendingEmergencyPivot(null);
     setPostMoveAppliedForRoll(false);

@@ -370,6 +370,14 @@ export function applyEntryAbilityPromptInArena(params: {
       logText = `⚠️ ${prompt.pokemonName} (${prompt.abilityNameIt}): ${overwriteCheck.reasonIt}`;
     } else {
       nextWeather = resolved.weather;
+      const prevField = ensureBattlefield(nextArena.battlefield);
+      nextArena = {
+        ...nextArena,
+        battlefield: {
+          ...prevField,
+          weatherRoundsLeft: resolved.weatherRounds ?? 0,
+        },
+      };
       const roundsTxt = resolved.weatherRounds ? ` (${resolved.weatherRounds} round)` : '';
       logText = `🌦️ ${prompt.pokemonName} (${prompt.abilityNameIt}): meteo impostato su ${resolved.weather}${roundsTxt}.`;
       if (nextWeather === 'hail' || nextWeather === 'snow') {
@@ -385,12 +393,13 @@ export function applyEntryAbilityPromptInArena(params: {
     (prompt.effectKind === 'terrain' || prompt.effectKind === 'hadron-engine') &&
     resolved.terrain
   ) {
-    const prevField = ensureBattlefield(arena.battlefield);
+    const prevField = ensureBattlefield(nextArena.battlefield);
     nextArena = {
       ...nextArena,
       battlefield: {
         ...prevField,
         terrain: resolved.terrain,
+        terrainRoundsLeft: resolved.terrainRounds ?? 0,
       },
     };
     const roundsTxt = resolved.terrainRounds ? ` (${resolved.terrainRounds} round)` : '';

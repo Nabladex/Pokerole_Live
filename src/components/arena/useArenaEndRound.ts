@@ -61,14 +61,6 @@ export interface UseArenaEndRoundParams {
   defenderMaxHp: number | undefined;
   combatantsById: Record<string, PokemonInstance | undefined>;
   battleSides: ReturnType<typeof resolveBattleSides>;
-  weatherRoundsLeft: number;
-  setWeatherRoundsLeft: (value: number) => void;
-  terrainRoundsLeft: number;
-  setTerrainRoundsLeft: (value: number) => void;
-  screenRoundsLeft: Record<'attacker' | 'defender', Partial<Record<ScreenId, number>>>;
-  setScreenRoundsLeft: (
-    value: Record<'attacker' | 'defender', Partial<Record<ScreenId, number>>>,
-  ) => void;
   applyHeldBerryCheck: (
     pokemon: PokemonInstance,
     species: PokemonSpecies | undefined,
@@ -111,12 +103,6 @@ export async function executeArenaEndRound(params: UseArenaEndRoundParams): Prom
     defenderMaxHp,
     combatantsById,
     battleSides,
-    weatherRoundsLeft,
-    setWeatherRoundsLeft,
-    terrainRoundsLeft,
-    setTerrainRoundsLeft,
-    screenRoundsLeft,
-    setScreenRoundsLeft,
     applyHeldBerryCheck,
     commitEndRoundUnified,
     buildHpByRefId,
@@ -241,22 +227,36 @@ export async function executeArenaEndRound(params: UseArenaEndRoundParams): Prom
         bfPatch.defenderTailwindRounds = nextDefTw;
         if (nextDefTw === 0) messages.push('🍃 Ventoincoda (Difensore) svanisce.');
       }
+      const currentWeatherRounds = Math.max(
+        0,
+        Math.floor(activeBattlefield.weatherRoundsLeft ?? 0),
+      );
+      const currentTerrainRounds = Math.max(
+        0,
+        Math.floor(activeBattlefield.terrainRoundsLeft ?? 0),
+      );
+      const currentScreenTimers: Record<
+        'attacker' | 'defender',
+        Partial<Record<ScreenId, number>>
+      > = {
+        attacker: { ...(activeBattlefield.screenRoundsLeft?.attacker ?? {}) },
+        defender: { ...(activeBattlefield.screenRoundsLeft?.defender ?? {}) },
+      };
+
       let weatherForNextRound: WeatherId = activeWeather;
       let weatherUpdate: WeatherId | undefined;
-      let nextWeatherRoundsLeft: number | null = null;
-      if (weatherRoundsLeft > 0) {
-        const nextW = weatherRoundsLeft - 1;
-        nextWeatherRoundsLeft = nextW;
+      if (currentWeatherRounds > 0) {
+        const nextW = currentWeatherRounds - 1;
+        bfPatch.weatherRoundsLeft = nextW;
         if (nextW === 0 && activeWeather !== 'none') {
           weatherUpdate = 'none';
           weatherForNextRound = 'none';
           messages.push('Il Meteo torna normale.');
         }
       }
-      let nextTerrainRoundsLeft: number | null = null;
-      if (terrainRoundsLeft > 0) {
-        const nextT = terrainRoundsLeft - 1;
-        nextTerrainRoundsLeft = nextT;
+      if (currentTerrainRounds > 0) {
+        const nextT = currentTerrainRounds - 1;
+        bfPatch.terrainRoundsLeft = nextT;
         if (nextT === 0 && activeBattlefield.terrain !== 'none') {
           bfPatch.terrain = 'none';
           messages.push('Il Campo svanisce.');
@@ -268,8 +268,10 @@ export async function executeArenaEndRound(params: UseArenaEndRoundParams): Prom
       > = { attacker: {}, defender: {} };
       const expiredAttackerScreens: ScreenId[] = [];
       const expiredDefenderScreens: ScreenId[] = [];
-      for (const [scKey, rounds] of Object.entries(screenRoundsLeft.attacker)) {
+      let hadTrackedScreenTimers = false;
+      for (const [scKey, rounds] of Object.entries(currentScreenTimers.attacker)) {
         const sc = scKey as ScreenId;
+        hadTrackedScreenTimers = true;
         if (typeof rounds === 'number' && rounds > 0) {
           if (rounds - 1 <= 0) {
             expiredAttackerScreens.push(sc);
@@ -278,8 +280,9 @@ export async function executeArenaEndRound(params: UseArenaEndRoundParams): Prom
           }
         }
       }
-      for (const [scKey, rounds] of Object.entries(screenRoundsLeft.defender)) {
+      for (const [scKey, rounds] of Object.entries(currentScreenTimers.defender)) {
         const sc = scKey as ScreenId;
+        hadTrackedScreenTimers = true;
         if (typeof rounds === 'number' && rounds > 0) {
           if (rounds - 1 <= 0) {
             expiredDefenderScreens.push(sc);
@@ -287,6 +290,9 @@ export async function executeArenaEndRound(params: UseArenaEndRoundParams): Prom
             nextScreenTimers.defender[sc] = rounds - 1;
           }
         }
+      }
+      if (hadTrackedScreenTimers) {
+        bfPatch.screenRoundsLeft = nextScreenTimers;
       }
       if (expiredAttackerScreens.length > 0) {
         bfPatch.attackerScreens = activeBattlefield.attackerScreens.filter(
@@ -604,13 +610,6 @@ export async function executeArenaEndRound(params: UseArenaEndRoundParams): Prom
 
       const commitRes = await commitEndRoundUnified(commitPayload);
       if (commitRes.ok) {
-        if (nextWeatherRoundsLeft !== null) {
-          setWeatherRoundsLeft(nextWeatherRoundsLeft);
-        }
-        if (nextTerrainRoundsLeft !== null) {
-          setTerrainRoundsLeft(nextTerrainRoundsLeft);
-        }
-        setScreenRoundsLeft(nextScreenTimers);
         onResetForNewRound();
       }
 }

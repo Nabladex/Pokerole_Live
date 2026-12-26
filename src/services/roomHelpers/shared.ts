@@ -30,6 +30,7 @@ import type {
   RankId,
   RoomMapState,
   SceneClock,
+  ScreenId,
   SocialAttributeKey,
   TargetRedirectionKind,
   TerrainId,
@@ -506,6 +507,12 @@ export const VALID_TERRAIN_IDS: ReadonlySet<TerrainId> = new Set([
   'electric',
   'psychic',
   'misty',
+]);
+
+export const VALID_SCREEN_IDS: ReadonlySet<ScreenId> = new Set([
+  'reflect',
+  'light-screen',
+  'aurora-veil',
 ]);
 
 export const VALID_REACTION_CHOICES: ReadonlySet<PendingReactionChoice> = new Set([
