@@ -2304,7 +2304,6 @@ describe('alpha-2.3.S Blocco D - Store & Transazioni Live Mosse, Abilità e Ogge
       nameIt: 'Proteina',
       category: 'vitamin',
       price: 500,
-      descriptionIt: '+1 Forza',
       vitaminAttribute: 'strength',
     } as unknown as ItemData;
 
@@ -8195,7 +8194,6 @@ describe('Wave 6 & 7 — Bag Item Atomico, Victory Guard & Auth UID (P5A-C02, P5
       nameEn: 'Potion',
       category: 'healing' as const,
       price: 200,
-      descriptionIt: 'Cura 2 PS',
       effectIt: 'Cura 2 PS',
       healHp: 2,
     };
@@ -8313,7 +8311,6 @@ describe('Wave 6 & 7 — Bag Item Atomico, Victory Guard & Auth UID (P5A-C02, P5
       nameEn: 'Potion',
       category: 'healing' as const,
       price: 200,
-      descriptionIt: 'Cura 2 PS',
       effectIt: 'Cura 2 PS',
       healHp: 2,
     };
@@ -9970,7 +9967,6 @@ describe('battleHpHealedThisRound end-of-round reset and Rare Candy targetAttrib
       nameIt: 'Iperpozione',
       category: 'healing',
       price: 1200,
-      descriptionIt: 'Cura 14 PS.',
       effectIt: 'Cura fino a 3 PS/Round in lotta.',
       healHp: 14,
       inBattleUsable: true,
@@ -10053,7 +10049,6 @@ describe('battleHpHealedThisRound end-of-round reset and Rare Candy targetAttrib
       nameIt: 'Caramella Rara',
       category: 'vitamin',
       price: null,
-      descriptionIt: 'Dolcetto raro.',
       effectIt: '+1 permanente a un Attributo fisico.',
       inBattleUsable: false,
       isRareCandy: true,
@@ -11351,7 +11346,6 @@ describe('Centralized room store role and ownership guards', () => {
       nameEn: 'Protein',
       nameIt: 'Proteina',
       category: 'vitamin',
-      descriptionIt: 'Aumenta Forza',
       effectIt: '+1 Forza',
       price: 500,
       vitaminAttribute: 'strength',
@@ -11360,7 +11354,6 @@ describe('Centralized room store role and ownership guards', () => {
       id: 'pozione',
       nameIt: 'Pozione',
       category: 'healing',
-      descriptionIt: 'Cura 2 PS',
       effectIt: 'Cura 2 PS',
       price: 200,
       healHp: 2,
@@ -11582,7 +11575,6 @@ describe('Centralized room store role and ownership guards', () => {
       nameEn: 'Protein',
       nameIt: 'Proteina',
       category: 'vitamin',
-      descriptionIt: 'Aumenta Forza',
       effectIt: '+1 Forza',
       price: 500,
       vitaminAttribute: 'strength',
