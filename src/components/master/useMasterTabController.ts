@@ -24,6 +24,27 @@ import type { MasterAccordionId, NpcSubTab, PlayersSubTab, SceneSubTab, ToolkitS
 import { useCallback, useEffect, useId, useMemo, useRef, useState } from 'react';
 import { ensurePokedexDetails, type GameData } from '../../hooks/useGameData';
 
+export const MASTER_TOAST_AUTO_DISMISS_MS = 4500;
+
+interface PendingInspectorPokemonTarget {
+  playerId: string;
+  key: string;
+}
+
+let pendingInspectorPokemonTarget: PendingInspectorPokemonTarget | null = null;
+
+export function setPendingInspectorPokemonKey(
+  target: PendingInspectorPokemonTarget | null,
+): void {
+  pendingInspectorPokemonTarget = target;
+}
+
+export function getPendingInspectorPokemonKey(playerId: string): string | null {
+  return pendingInspectorPokemonTarget?.playerId === playerId
+    ? pendingInspectorPokemonTarget.key
+    : null;
+}
+
 export function useMasterTabController(data: GameData) {
   const defenseMode = useGameStore((s) => s.defenseMode);
   const localWeather = useGameStore((s) => s.weather);
@@ -350,6 +371,13 @@ export function useMasterTabController(data: GameData) {
     },
     [setMasterToast],
   );
+  useEffect(() => {
+    if (!masterToast || masterToast.kind === 'error') return undefined;
+    const timer = setTimeout(() => {
+      setMasterToast(null);
+    }, MASTER_TOAST_AUTO_DISMISS_MS);
+    return () => clearTimeout(timer);
+  }, [masterToast]);
   const getLiveError = useCallback(
     (fallback: string): string =>
       useRoomStore.getState().errorMessage ?? fallback,
@@ -417,16 +445,16 @@ export function useMasterTabController(data: GameData) {
   const [tradePkmnAId, setTradePkmnAId] = useState<string>('');
   const [tradePkmnBId, setTradePkmnBId] = useState<string>('');
 
-  // Blocco 3.1-D: 5 Tendine tematiche (tutte chiuse di default) & Sotto-tab
+  // Blocco 3.1-D: 5 Tendine tematiche (giocatori aperta in Live, scena offline) & Sotto-tab
   const [openAccordions, setOpenAccordions] = useState<
     Record<MasterAccordionId, boolean>
-  >({
-    scene: false,
+  >(() => ({
+    scene: !isLive,
     wild: false,
     npc: false,
     toolkit: false,
-    players: false,
-  });
+    players: isLive,
+  }));
   const [sceneSubTab, setSceneSubTab] = useState<SceneSubTab>('clock');
   const [wildSubTab, setWildSubTab] = useState<WildSubTab>('manual');
   const [npcSubTab, setNpcSubTab] = useState<NpcSubTab>('roster');
@@ -456,6 +484,7 @@ export function useMasterTabController(data: GameData) {
     target: {
       playerId: string;
       initialTab: MasterInspectorTab;
+      initialPokemonKey?: string | null;
     } | null;
   }>({ scopeKey: null, target: null });
   const inspectorTarget =
@@ -470,8 +499,14 @@ export function useMasterTabController(data: GameData) {
       target: {
         playerId: string;
         initialTab: MasterInspectorTab;
+        initialPokemonKey?: string | null;
       } | null,
     ) => {
+      setPendingInspectorPokemonKey(
+        target?.initialPokemonKey
+          ? { playerId: target.playerId, key: target.initialPokemonKey }
+          : null,
+      );
       setInspectorTargetState({
         scopeKey: liveScopeKey,
         target,

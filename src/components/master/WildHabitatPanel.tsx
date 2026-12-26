@@ -1,7 +1,18 @@
-import { HABITAT_CONFIGS, type HabitatId, RANK_CONFIGS, generateHabitatEncounter, generateHordeEncounter } from '../../engine';
+import {
+  HABITAT_CONFIGS,
+  type HabitatId,
+  RANK_CONFIGS,
+  RANK_ORDER,
+  generateHabitatEncounter,
+  generateHordeEncounter,
+} from '../../engine';
 import { ensurePokedexDetails } from '../../hooks/useGameData';
-import { PokeballIcon } from '../icons';
-import { Swords } from 'lucide-react';
+import type { RankId } from '../../types';
+import { PokemonSprite } from '../PokemonSprite';
+import { RankBadge } from '../RankBadge';
+import { TypeBadge } from '../TypeBadge';
+import { HpHeartIcon, PokeballIcon, WillShieldIcon } from '../icons';
+import { BookmarkPlus, RefreshCw, SlidersHorizontal, Swords } from 'lucide-react';
 import type { MasterTabCtx } from './useMasterTabController';
 
 export type WildHabitatPanelProps = Pick<
@@ -9,15 +20,22 @@ export type WildHabitatPanelProps = Pick<
   | 'activeDefenseMode'
   | 'data'
   | 'deployMultiFormationToArena'
+  | 'handleSaveWild'
+  | 'handleSendWildToArena'
   | 'hordeCount'
   | 'isActionBusy'
+  | 'preview'
+  | 'previewDerived'
+  | 'previewSpecies'
   | 'rank'
   | 'runBusyAction'
+  | 'savedNotice'
   | 'saveWildBatch'
   | 'selectedHabitat'
   | 'setHordeCount'
   | 'setIsAlpha'
   | 'setPreview'
+  | 'setRank'
   | 'setSavedNotice'
   | 'setSelectedHabitat'
   | 'setSpecialWildTag'
@@ -31,15 +49,22 @@ export function WildHabitatPanel({
   activeDefenseMode,
   data,
   deployMultiFormationToArena,
+  handleSaveWild,
+  handleSendWildToArena,
   hordeCount,
   isActionBusy,
+  preview,
+  previewDerived,
+  previewSpecies,
   rank,
   runBusyAction,
+  savedNotice,
   saveWildBatch,
   selectedHabitat,
   setHordeCount,
   setIsAlpha,
   setPreview,
+  setRank,
   setSavedNotice,
   setSelectedHabitat,
   setSpecialWildTag,
@@ -48,6 +73,39 @@ export function WildHabitatPanel({
   showMasterToast,
   speciesId,
 }: WildHabitatPanelProps) {
+  const handleRollHabitatEncounter = () => {
+    if (data.pokedex.length === 0) {
+      showMasterToast(
+        'Pokédex vuoto: impossibile generare un incontro.',
+        'error',
+      );
+      return;
+    }
+    void (async () => {
+      let activeData = data;
+      try {
+        activeData = await ensurePokedexDetails();
+      } catch {
+        // Fall back to core data if details fetch fails
+      }
+      const enc = generateHabitatEncounter(
+        selectedHabitat,
+        rank,
+        activeData.pokedex,
+        activeData.movesMap,
+        activeDefenseMode,
+      );
+      setSpeciesId(enc.species.id);
+      setPreview(enc.pokemon);
+      setIsAlpha(Boolean(enc.pokemon.isAlpha));
+      setSpecialWildTag(enc.pokemon.specialWildTag ?? 'none');
+      setSavedNotice(null);
+      showMasterToast(
+        `🌿 Incontro in ${enc.habitat.nameIt}: apparso ${enc.species.name} (${(RANK_CONFIGS[rank] ?? RANK_CONFIGS.starter).nameIt})!`,
+      );
+    })();
+  };
+
   return (
     <>
         {/* Generatore 8 Habitat & Orde */}
@@ -60,7 +118,7 @@ export function WildHabitatPanel({
             <span>Incontri per 8 Habitat (p. 610) &amp; Orde (2–5)</span>
           </h2>
 
-          <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+          <div className="grid grid-cols-1 gap-2 sm:grid-cols-3">
             <select
               aria-label="Habitat Incontro"
               value={selectedHabitat}
@@ -73,42 +131,25 @@ export function WildHabitatPanel({
                 </option>
               ))}
             </select>
+            <select
+              aria-label="Rango Incontro Habitat"
+              value={rank}
+              onChange={(e) => setRank(e.target.value as RankId)}
+              className="pr-input text-xs"
+            >
+              {RANK_ORDER.map((r) => {
+                const cfg = RANK_CONFIGS[r] ?? RANK_CONFIGS.starter;
+                return (
+                  <option key={r} value={r}>
+                    Rango: {cfg.nameIt}
+                  </option>
+                );
+              })}
+            </select>
             <button
               type="button"
               disabled={data.pokedex.length === 0}
-              onClick={() => {
-                if (data.pokedex.length === 0) {
-                  showMasterToast(
-                    'Pokédex vuoto: impossibile generare un incontro.',
-                    'error',
-                  );
-                  return;
-                }
-                void (async () => {
-                  let activeData = data;
-                  try {
-                    activeData = await ensurePokedexDetails();
-                  } catch {
-                    // Fall back to core data if details fetch fails
-                  }
-                  const enc = generateHabitatEncounter(
-                    selectedHabitat,
-                    rank,
-                    activeData.pokedex,
-                    activeData.movesMap,
-                    activeDefenseMode,
-                  );
-                  setSpeciesId(enc.species.id);
-                  setPreview(enc.pokemon);
-                  setIsAlpha(Boolean(enc.pokemon.isAlpha));
-                  setSpecialWildTag(enc.pokemon.specialWildTag ?? 'none');
-                  setSavedNotice(null);
-                  setWildSubTab('manual');
-                  showMasterToast(
-                    `🌿 Incontro in ${enc.habitat.nameIt}: apparso ${enc.species.name} (${(RANK_CONFIGS[rank] ?? RANK_CONFIGS.starter).nameIt})!`,
-                  );
-                })();
-              }}
+              onClick={handleRollHabitatEncounter}
               className="inline-flex items-center justify-center gap-1.5 rounded-[var(--pr-radius-btn)] border border-[var(--pr-accent-emerald)]/45 bg-emerald-500/15 px-3 py-2 text-xs font-bold text-[var(--pr-accent-emerald)] transition-colors hover:bg-emerald-500/25 disabled:opacity-50"
             >
               <PokeballIcon size={14} />
@@ -118,6 +159,114 @@ export function WildHabitatPanel({
           <p className="text-[11px] text-[var(--pr-text-muted)]">
             {HABITAT_CONFIGS[selectedHabitat].descriptionIt}
           </p>
+
+          {preview && previewSpecies && previewDerived && (
+            <section
+              aria-label="Anteprima incontro habitat"
+              className="pr-panel-inset space-y-2.5 p-3"
+            >
+              <div className="flex flex-wrap items-center justify-between gap-2.5">
+                <div className="flex min-w-0 items-center gap-2.5">
+                  <PokemonSprite
+                    species={previewSpecies}
+                    typeChart={data.typeChart}
+                    size="sm"
+                  />
+                  <div className="min-w-0">
+                    <div className="flex flex-wrap items-center gap-1.5">
+                      <h3 className="font-display truncate text-sm font-bold text-[var(--pr-text)]">
+                        {preview.nickname}
+                      </h3>
+                      {preview.isAlpha && (
+                        <span className="rounded bg-amber-500/20 px-1.5 py-0.5 text-[10px] font-bold text-[var(--pr-accent-gold)]">
+                          ALFA
+                        </span>
+                      )}
+                      <RankBadge rank={preview.rank} />
+                    </div>
+                    <div className="mt-1 flex flex-wrap items-center gap-1.5 text-[11px] text-[var(--pr-text-muted)]">
+                      {previewSpecies.types.map((t) => (
+                        <TypeBadge
+                          key={t}
+                          type={t}
+                          typeChart={data.typeChart}
+                          size="sm"
+                        />
+                      ))}
+                      <span className="font-mono-num inline-flex items-center gap-1">
+                        <HpHeartIcon
+                          size={11}
+                          className="text-[var(--pr-accent-crimson-text)]"
+                        />
+                        <span>
+                          {preview.currentHp}/{previewDerived.maxHp}
+                        </span>
+                        <span className="text-[var(--pr-text-subtle)]">•</span>
+                        <WillShieldIcon
+                          size={11}
+                          className="text-[var(--pr-accent-violet)]"
+                        />
+                        <span>
+                          {preview.currentWill}/{previewDerived.maxWill}
+                        </span>
+                        <span className="text-[var(--pr-text-subtle)]">•</span>
+                        <span>
+                          Dif {previewDerived.effectiveDefense} / DifSp {previewDerived.effectiveSpDefense}
+                        </span>
+                      </span>
+                    </div>
+                  </div>
+                </div>
+
+                <div className="flex flex-wrap items-center gap-1.5">
+                  <button
+                    type="button"
+                    disabled={data.pokedex.length === 0}
+                    onClick={handleRollHabitatEncounter}
+                    className="pr-btn-secondary px-2.5 py-1.5 text-xs disabled:opacity-50"
+                  >
+                    <RefreshCw className="h-3.5 w-3.5" aria-hidden="true" />
+                    <span>Rigenera</span>
+                  </button>
+                  <button
+                    type="button"
+                    disabled={isActionBusy(`wild-save:${preview.instanceId}`)}
+                    onClick={() => void handleSaveWild(preview)}
+                    className="pr-btn-secondary px-2.5 py-1.5 text-xs disabled:opacity-50"
+                  >
+                    <BookmarkPlus
+                      className="h-3.5 w-3.5 text-[var(--pr-accent-gold)]"
+                      aria-hidden="true"
+                    />
+                    <span>Salva</span>
+                  </button>
+                  <button
+                    type="button"
+                    disabled={isActionBusy(`wild-arena:${preview.instanceId}`)}
+                    onClick={() => void handleSendWildToArena(preview)}
+                    className="inline-flex items-center gap-1.5 rounded-lg bg-amber-500 px-3 py-1.5 text-xs font-bold text-slate-950 transition-colors hover:bg-amber-400 disabled:opacity-50"
+                  >
+                    <Swords className="h-3.5 w-3.5" aria-hidden="true" />
+                    <span>Invia in Arena</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setWildSubTab('manual')}
+                    className="pr-btn-secondary px-2.5 py-1.5 text-xs"
+                  >
+                    <SlidersHorizontal className="h-3.5 w-3.5" aria-hidden="true" />
+                    <span>Personalizza</span>
+                  </button>
+                </div>
+              </div>
+
+              {savedNotice && (
+                <p className="text-[11px] font-medium text-[var(--pr-accent-emerald)]">
+                  {savedNotice}
+                </p>
+              )}
+            </section>
+          )}
 
           <div className="flex flex-wrap items-center gap-2 border-t border-[var(--pr-border)] pt-3">
             <span className="text-xs font-semibold text-[var(--pr-text-muted)]">

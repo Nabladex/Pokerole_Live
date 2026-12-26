@@ -193,42 +193,45 @@ export function MasterStickyHeader({
       </div>
 
       {masterToast && (
-        <div
-          role={masterToast.kind === 'error' ? 'alert' : 'status'}
-          className={`flex items-center justify-between gap-2 rounded-xl border bg-[var(--pr-surface)] px-3.5 py-2.5 text-xs font-semibold text-[var(--pr-text)] shadow-sm ${
-            masterToast.kind === 'error'
-              ? 'border-[var(--pr-accent-crimson)]/60'
-              : 'border-[var(--pr-accent-emerald)]/50'
-          }`}
-          style={{
-            backgroundColor:
+        <div className="pointer-events-none fixed inset-x-3 bottom-4 z-50 flex justify-center sm:inset-x-auto sm:right-5 sm:bottom-5 sm:justify-end">
+          <div
+            role={masterToast.kind === 'error' ? 'alert' : 'status'}
+            aria-live={masterToast.kind === 'error' ? 'assertive' : 'polite'}
+            className={`pointer-events-auto flex w-full max-w-md items-center justify-between gap-2 rounded-xl border bg-[var(--pr-surface)] px-3.5 py-2.5 text-xs font-semibold text-[var(--pr-text)] shadow-lg ${
               masterToast.kind === 'error'
-                ? 'color-mix(in oklab, var(--pr-accent-crimson) 14%, var(--pr-surface))'
-                : 'color-mix(in oklab, var(--pr-accent-emerald) 14%, var(--pr-surface))',
-          }}
-        >
-          <span className="flex items-center gap-2">
-            {masterToast.kind === 'error' ? (
-              <AlertCircle
-                className="h-4 w-4 shrink-0 text-[var(--pr-accent-crimson-text)]"
-                aria-hidden="true"
-              />
-            ) : (
-              <CheckCircle2
-                className="h-4 w-4 shrink-0 text-[var(--pr-accent-emerald)]"
-                aria-hidden="true"
-              />
-            )}
-            <span>{masterToast.text}</span>
-          </span>
-          <button
-            type="button"
-            aria-label="Chiudi notifica Master"
-            onClick={() => setMasterToast(null)}
-            className="pr-btn-compact rounded p-1 text-[var(--pr-text-muted)] hover:bg-[var(--pr-surface-hover)] hover:text-[var(--pr-text)]"
+                ? 'border-[var(--pr-accent-crimson)]/60'
+                : 'border-[var(--pr-accent-emerald)]/50'
+            }`}
+            style={{
+              backgroundColor:
+                masterToast.kind === 'error'
+                  ? 'color-mix(in oklab, var(--pr-accent-crimson) 14%, var(--pr-surface))'
+                  : 'color-mix(in oklab, var(--pr-accent-emerald) 14%, var(--pr-surface))',
+            }}
           >
-            <X className="h-3.5 w-3.5" aria-hidden="true" />
-          </button>
+            <span className="flex min-w-0 items-center gap-2">
+              {masterToast.kind === 'error' ? (
+                <AlertCircle
+                  className="h-4 w-4 shrink-0 text-[var(--pr-accent-crimson-text)]"
+                  aria-hidden="true"
+                />
+              ) : (
+                <CheckCircle2
+                  className="h-4 w-4 shrink-0 text-[var(--pr-accent-emerald)]"
+                  aria-hidden="true"
+                />
+              )}
+              <span className="break-words">{masterToast.text}</span>
+            </span>
+            <button
+              type="button"
+              aria-label="Chiudi notifica Master"
+              onClick={() => setMasterToast(null)}
+              className="pr-btn-compact shrink-0 rounded p-1 text-[var(--pr-text-muted)] hover:bg-[var(--pr-surface-hover)] hover:text-[var(--pr-text)]"
+            >
+              <X className="h-3.5 w-3.5" aria-hidden="true" />
+            </button>
+          </div>
         </div>
       )}
     </>

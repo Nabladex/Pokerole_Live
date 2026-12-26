@@ -38,6 +38,7 @@ import {
   type RoomPlayerEntry,
 } from '../services/roomHelpers';
 import { useRoomStore } from '../store/useRoomStore';
+import { getPendingInspectorPokemonKey } from './master/useMasterTabController';
 import {
   MAX_ROOM_IMAGES_BYTES,
   compressAvatarImageFile,
@@ -71,8 +72,26 @@ export interface MasterPlayerInspectorDialogProps {
   onClose: () => void;
   player: RoomPlayerEntry | null;
   initialTab?: MasterInspectorTab;
+  initialPokemonKey?: string | null;
   data: GameData;
   defenseMode: DefenseRuleMode;
+}
+
+function resolveInitialExpandedPokemonKey(
+  open: boolean,
+  player: RoomPlayerEntry | null,
+  initialTab: MasterInspectorTab,
+  effectiveInitialPokemonKey: string | null,
+): string | null {
+  if (!open || !player) return null;
+  if (effectiveInitialPokemonKey) return effectiveInitialPokemonKey;
+  if (initialTab === 'team') {
+    const firstTeamPokemon = (player.team ?? [])[0];
+    if (firstTeamPokemon) {
+      return `team:${firstTeamPokemon.instanceId}`;
+    }
+  }
+  return null;
 }
 
 const INSPECTOR_STATUS_IDS: StatusAilmentId[] = [
@@ -107,6 +126,7 @@ export function MasterPlayerInspectorDialog({
   onClose,
   player,
   initialTab = 'team',
+  initialPokemonKey,
   data,
   defenseMode,
 }: MasterPlayerInspectorDialogProps) {
@@ -143,9 +163,19 @@ export function MasterPlayerInspectorDialog({
     (s) => s.masterUpdateRoomPlayerTrainer,
   );
 
+  const effectiveInitialPokemonKey =
+    initialPokemonKey ??
+    (player ? getPendingInspectorPokemonKey(player.playerId) : null);
+
   const [activeTab, setActiveTab] = useState<MasterInspectorTab>(initialTab);
   const [expandedPokemonKey, setExpandedPokemonKey] = useState<string | null>(
-    null,
+    () =>
+      resolveInitialExpandedPokemonKey(
+        open,
+        player,
+        initialTab,
+        effectiveInitialPokemonKey,
+      ),
   );
   const [noteDrafts, setNoteDrafts] = useState<Record<string, string>>({});
   const [busy, setBusy] = useState(false);
@@ -170,12 +200,21 @@ export function MasterPlayerInspectorDialog({
 
   const [lastSyncKey, setLastSyncKey] = useState<string>('');
   const syncKey =
-    open && player ? `${roomCode ?? ''}:${player.playerId}:${initialTab}` : '';
+    open && player
+      ? `${roomCode ?? ''}:${player.playerId}:${initialTab}:${effectiveInitialPokemonKey ?? ''}`
+      : '';
 
   if (open && player && syncKey !== lastSyncKey) {
     setLastSyncKey(syncKey);
     setActiveTab(initialTab);
-    setExpandedPokemonKey(null);
+    setExpandedPokemonKey(
+      resolveInitialExpandedPokemonKey(
+        open,
+        player,
+        initialTab,
+        effectiveInitialPokemonKey,
+      ),
+    );
     setNoteDrafts({});
     setFeedback(null);
     setMoneyDraft(null);
