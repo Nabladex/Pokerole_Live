@@ -202,7 +202,21 @@ describe('EN Corebook 3.0 data overlay integrity', () => {
   });
 
   it('contains zero ASCII control characters across all EN overlays', () => {
-    const ctrlCharPattern = /[\x00-\x08\x0b\x0c\x0e-\x1f\x7f]/;
+    const hasControlChar = (text: string): boolean => {
+      for (let i = 0; i < text.length; i++) {
+        const code = text.charCodeAt(i);
+        if (
+          (code >= 0x00 && code <= 0x08) ||
+          code === 0x0b ||
+          code === 0x0c ||
+          (code >= 0x0e && code <= 0x1f) ||
+          code === 0x7f
+        ) {
+          return true;
+        }
+      }
+      return false;
+    };
     const datasets = [
       ['abilities', enAbilities],
       ['moves', enMoves],
@@ -214,7 +228,7 @@ describe('EN Corebook 3.0 data overlay integrity', () => {
     for (const [name, overlay] of datasets) {
       for (const [id, entry] of Object.entries(overlay)) {
         for (const [field, value] of Object.entries(entry)) {
-          if (typeof value === 'string' && ctrlCharPattern.test(value)) {
+          if (typeof value === 'string' && hasControlChar(value)) {
             hits.push(`${name}.${id}.${field}`);
           }
         }
