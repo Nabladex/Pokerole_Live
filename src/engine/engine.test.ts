@@ -24458,13 +24458,16 @@ describe('Pokedex evolution index WeakMap cache (leveling.ts)', () => {
 });
 
 describe('getDefenderShieldReduction', () => {
-  it('returns custom shieldReduction for scudo-reale (2), telatrappola (2), and urtodimensionale (1)', () => {
+  it('returns 3 for protect, scudo-reale, and telatrappola, and custom shieldReduction (1) for urtodimensionale', () => {
+    expect(
+      getDefenderShieldReduction({ knownMoveIds: ['azione', 'protect'] }, movesMap),
+    ).toBe(3);
     expect(
       getDefenderShieldReduction({ knownMoveIds: ['azione', 'scudo-reale'] }, movesMap),
-    ).toBe(2);
+    ).toBe(3);
     expect(
       getDefenderShieldReduction({ knownMoveIds: ['telatrappola'] }, movesMap),
-    ).toBe(2);
+    ).toBe(3);
     expect(
       getDefenderShieldReduction({ knownMoveIds: ['azione', 'urtodimensionale'] }, movesMap),
     ).toBe(1);
@@ -24473,6 +24476,9 @@ describe('getDefenderShieldReduction', () => {
   it('returns default reduction of 3 for standard Shield moves without custom shieldReduction', () => {
     expect(
       getDefenderShieldReduction({ knownMoveIds: ['azione', 'agodifesa'] }, movesMap),
+    ).toBe(3);
+    expect(
+      getDefenderShieldReduction({ knownMoveIds: ['azione', 'individua'] }, movesMap),
     ).toBe(3);
   });
 
@@ -24497,7 +24503,7 @@ describe('getDefenderShieldReduction', () => {
         { knownMoveIds: ['scudo-reale', 'urtodimensionale'] },
         movesMap,
       ),
-    ).toBe(2);
+    ).toBe(3);
   });
 });
 

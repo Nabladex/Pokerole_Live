@@ -640,35 +640,13 @@ export function useArenaReactionsAndSwitch({
       const reduction = reactionMove.isShield
         ? (reactionMove.shieldReduction ?? 3)
         : 0;
-      const isProtect =
-        reactionMove.id === 'protect' ||
-        reactionMove.id === 'detect' ||
-        reactionMove.id === 'spiky-shield' ||
-        reactionMove.id === 'kings-shield';
-      if (isSingle1v1Reaction) {
-        if (isProtect) {
-          liveBattleSyncPatch = {
-            reactionResult: {
-              allowed: true,
-              reactionType: 'evasion',
-              dicePool: 0,
-              diceRoll: {
-                dice: [],
-                successes: 0,
-                diceCount: 0,
-              },
-              removedSuccesses: 0,
-              netSuccesses: 0,
-              neededSuccesses: 0,
-              succeeded: true,
-              clashDamageToDefender: 0,
-              clashDamageToAttacker: 0,
-              summaryText: `${reactionMove.nameIt} blocca l'attacco!`,
-            },
-          };
-        } else if (reduction > 0) {
-          liveBattleSyncPatch = { shieldActive: true };
-        }
+      const negatesAdditionalEffects =
+        reactionMove.id === 'protect' || reactionMove.id === 'individua';
+      const additionalEffectsNote = negatesAdditionalEffects
+        ? ' • Nota: nega gli effetti aggiuntivi della mossa (Corebook v3.0).'
+        : '';
+      if (isSingle1v1Reaction && reduction > 0) {
+        liveBattleSyncPatch = { shieldActive: true };
       }
       payload = {
         promptId: prompt.id,
@@ -676,11 +654,10 @@ export function useArenaReactionsAndSwitch({
         defenderRefId: prompt.defenderRefId,
         status: 'resolved',
         choice: reactionMove.isShield ? 'shield' : 'reaction_move',
-        reactionNegatedHit: isProtect,
+        reactionNegatedHit: false,
         reactionDamageReduction: reduction,
-        summary: isProtect
-          ? `${reactionMove.nameIt} (attacco bloccato!)`
-          : reduction > 0
+        summary:
+          reduction > 0
             ? `${reactionMove.nameIt} (−${reduction} danni)`
             : `Reazione: ${reactionMove.nameIt}`,
         incrementActionOnReaction: true,
@@ -688,7 +665,7 @@ export function useArenaReactionsAndSwitch({
           kind: 'reaction',
           text: `${prompt.defenderName} usa mossa di reazione ${reactionMove.nameIt}${
             reduction > 0 ? ` (−${reduction} danni)` : ''
-          }.`,
+          }.${additionalEffectsNote}`,
         },
       };
     } else {
@@ -1454,9 +1431,13 @@ export function useArenaReactionsAndSwitch({
       requiredSuccesses > 1
         ? ` [Azione ${effectiveDefenderActionNumber}, diff. ${requiredSuccesses} successi]`
         : '';
+    const additionalEffectsNote =
+      rm.id === 'protect' || rm.id === 'individua'
+        ? ' • Nota: nega gli effetti aggiuntivi della mossa (Corebook v3.0).'
+        : '';
     const text = `${defender.nickname} usa Reazione ${rm.nameIt} (${reactionLabel})${actionNote}${
       rm.isShield ? ` — Scudo −${rm.shieldReduction ?? 3} danni attivo!` : ''
-    }${immuneNote}${willNotes.length > 0 ? ` • ${willNotes.join(' • ')}` : ''}.`;
+    }${immuneNote}${willNotes.length > 0 ? ` • ${willNotes.join(' • ')}` : ''}.${additionalEffectsNote}`;
     logCombatEvent('reaction', text);
     incrementCombatantActions(defenderRefId, 'defender', 1);
     resolveActivePendingReaction({
