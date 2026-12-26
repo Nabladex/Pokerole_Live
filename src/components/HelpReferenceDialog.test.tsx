@@ -1,9 +1,38 @@
 import { createElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
-import { describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+
+vi.mock('react', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('react')>();
+  return {
+    ...actual,
+    useSyncExternalStore: <T,>(
+      subscribe: (onStoreChange: () => void) => () => void,
+      getSnapshot: () => T,
+    ) => actual.useSyncExternalStore(subscribe, getSnapshot, getSnapshot),
+  };
+});
+
+import { enMessages } from '../i18n/en';
+import {
+  getHelpContentVersion,
+  getLoadedHelpContent,
+  loadHelpContent,
+  resetHelpContentForTests,
+  subscribeHelpContent,
+} from '../i18n/helpContent/loader';
+import {
+  itMessages,
+  resetEnMessagesForTests,
+  resetLanguageStoreForTests,
+  setEnMessagesForTests,
+  setLanguage,
+  type TranslationKey,
+} from '../i18n';
 import {
   HelpReferenceDialog,
   type HelpCheatSection,
+  type HelpGuideRole,
 } from './HelpReferenceDialog';
 
 function renderCheatSection(initialCheatSection: HelpCheatSection): string {
@@ -14,6 +43,22 @@ function renderCheatSection(initialCheatSection: HelpCheatSection): string {
       role: 'player',
       initialTab: 'cheatsheet',
       initialCheatSection,
+      onNavigate: () => {},
+    }),
+  );
+}
+
+function renderGuideTab(
+  role: HelpGuideRole,
+  initialGuideRole?: HelpGuideRole,
+): string {
+  return renderToStaticMarkup(
+    createElement(HelpReferenceDialog, {
+      open: true,
+      onClose: () => {},
+      role,
+      initialTab: 'guide',
+      initialGuideRole,
       onNavigate: () => {},
     }),
   );
@@ -33,11 +78,26 @@ function stripTags(html: string): string {
   return html
     .replace(/<[^>]+>/g, ' ')
     .replace(/&amp;/g, '&')
+    .replace(/&#x27;/g, "'")
     .replace(/\s+/g, ' ')
     .trim();
 }
 
 describe('HelpReferenceDialog Corebook v3.0 rules reference', () => {
+  beforeEach(async () => {
+    resetLanguageStoreForTests();
+    resetEnMessagesForTests();
+    resetHelpContentForTests();
+    setLanguage('it');
+    await loadHelpContent('it');
+  });
+
+  afterEach(() => {
+    resetLanguageStoreForTests();
+    resetEnMessagesForTests();
+    resetHelpContentForTests();
+  });
+
   it('accurately states all 6 status condition rules (Corebook v3.0 pp. 88-89)', () => {
     const html = renderCheatSection('statuses');
 
@@ -208,5 +268,180 @@ describe('HelpReferenceDialog Corebook v3.0 rules reference', () => {
         expect(heading).toMatch(/<(?:svg|img)\b/);
       }
     }
+  });
+});
+
+describe('HelpReferenceDialog bilingual lazy i18n', () => {
+  beforeEach(() => {
+    resetLanguageStoreForTests();
+    resetEnMessagesForTests();
+    resetHelpContentForTests();
+  });
+
+  afterEach(() => {
+    resetLanguageStoreForTests();
+    resetEnMessagesForTests();
+    resetHelpContentForTests();
+  });
+
+  it('maintains 1:1 help.* chrome key parity between itMessages and enMessages', () => {
+    const itHelpKeys = (Object.keys(itMessages) as TranslationKey[])
+      .filter((k) => k.startsWith('help.'))
+      .sort();
+    const enHelpKeys = (Object.keys(enMessages) as TranslationKey[])
+      .filter((k) => k.startsWith('help.'))
+      .sort();
+
+    expect(itHelpKeys.length).toBeGreaterThanOrEqual(15);
+    expect(enHelpKeys).toEqual(itHelpKeys);
+    for (const key of itHelpKeys) {
+      expect(itMessages[key].trim().length).toBeGreaterThan(0);
+      expect(enMessages[key].trim().length).toBeGreaterThan(0);
+    }
+  });
+
+  it('loads only the requested locale bundle and caches it by AppLanguage', async () => {
+    const listener = vi.fn();
+    const unsubscribe = subscribeHelpContent(listener);
+    const versionBefore = getHelpContentVersion();
+
+    try {
+      expect(getLoadedHelpContent('en')).toBeNull();
+      expect(getLoadedHelpContent('it')).toBeNull();
+
+      const enBundle = await loadHelpContent('en');
+      expect(enBundle).not.toBeNull();
+      expect(getLoadedHelpContent('en')).toBe(enBundle);
+      expect(getLoadedHelpContent('it')).toBeNull();
+      expect(getHelpContentVersion()).toBe(versionBefore + 1);
+      expect(listener).toHaveBeenCalledTimes(1);
+
+      // Second call hits memory cache without incrementing version or notifying
+      const cachedEn = await loadHelpContent('en');
+      expect(cachedEn).toBe(enBundle);
+      expect(getHelpContentVersion()).toBe(versionBefore + 1);
+      expect(listener).toHaveBeenCalledTimes(1);
+
+      // Loading Italian populates 'it' without evicting 'en'
+      const itBundle = await loadHelpContent('it');
+      expect(itBundle).not.toBeNull();
+      expect(getLoadedHelpContent('it')).toBe(itBundle);
+      expect(getLoadedHelpContent('en')).toBe(enBundle);
+      expect(getHelpContentVersion()).toBe(versionBefore + 2);
+    } finally {
+      unsubscribe();
+    }
+  });
+
+  it('renders localized loading state cleanly before the active locale module loads', () => {
+    setEnMessagesForTests(enMessages);
+    setLanguage('en');
+
+    const cheatHtml = stripTags(renderCheatSection('checks'));
+    expect(cheatHtml).toContain('Rules & Quick Guide');
+    expect(cheatHtml).toContain('Loading guide...');
+    expect(cheatHtml).not.toContain('Regole & Guida Rapida');
+
+    const guideHtml = stripTags(renderGuideTab('master'));
+    expect(guideHtml).toContain('View walkthrough for:');
+    expect(guideHtml).toContain('Master Guide');
+    expect(guideHtml).toContain('Player Guide');
+    expect(guideHtml).toContain('Loading guide...');
+  });
+
+  it('renders full English cheatsheet, localized 8 ranks, and player/master guides with zero Italian rank labels', async () => {
+    setEnMessagesForTests(enMessages);
+    setLanguage('en');
+    await loadHelpContent('en');
+
+    // Checks section + chrome
+    const checksHtml = renderCheatSection('checks');
+    const checksText = stripTags(checksHtml);
+    expect(checksText).toContain('Rules & Quick Guide');
+    expect(checksText).toContain('Corebook Cheat-Sheet');
+    expect(checksText).toContain('Where to Find Things');
+    expect(checksText).toContain('Check Difficulty (1–5+ successes)');
+    expect(checksText).toContain('Pain Penalization');
+    expect(checksText).toContain('Spending Will Points (WP)');
+    expect(checksText).toContain('Multiple Actions per Round');
+    expect(checksText).not.toContain('Prove & Dolore');
+
+    // Statuses section
+    const statusesText = stripTags(renderCheatSection('statuses'));
+    expect(statusesText).toContain('Burn 1 / 2 / 3');
+    expect(statusesText).toContain('Paralysis');
+    expect(statusesText).toContain('Poison / Badly Poisoned');
+    expect(statusesText).toContain('Sleep');
+    expect(statusesText).toContain('Insight');
+    expect(statusesText).not.toContain('Scottatura');
+    expect(statusesText).not.toContain('Percezione');
+
+    // Combat & Capture sections
+    const combatText = stripTags(renderCheatSection('combat'));
+    expect(combatText).toContain('Dodge vs Clash');
+    expect(combatText).toContain('Dexterity + Evasion');
+    expect(combatText).toContain('Strength + Clash');
+    expect(combatText).toContain('Neutral Battle Maneuvers');
+
+    const captureText = stripTags(renderCheatSection('capture'));
+    expect(captureText).toContain('Throw Roll');
+    expect(captureText).toContain('Great Ball: 6-dice seal');
+    expect(captureText).not.toContain('Mega Ball');
+
+    // Weather & 8 Ranks section uses getLocalizedRankLabel with zero Italian rank names
+    const ranksHtml = renderCheatSection('weather_ranks');
+    const ranksArticle = stripTags(
+      getRenderedArticle(ranksHtml, 'The 8 Ranks of Pokérole 3.0'),
+    );
+    expect(ranksArticle).toContain('1. Starter');
+    expect(ranksArticle).toContain('2. Rookie');
+    expect(ranksArticle).toContain('3. Standard');
+    expect(ranksArticle).toContain('4. Advanced');
+    expect(ranksArticle).toContain('5. Expert');
+    expect(ranksArticle).toContain('6. Ace');
+    expect(ranksArticle).toContain('7. Master');
+    expect(ranksArticle).toContain('8. Champion');
+    expect(ranksArticle).not.toContain('Iniziale');
+    expect(ranksArticle).not.toContain('Principiante');
+    expect(ranksArticle).not.toContain('Avanzato');
+    expect(ranksArticle).not.toContain('Esperto');
+    expect(ranksArticle).not.toContain('Asso');
+    expect(ranksArticle).not.toContain('Maestro');
+    expect(ranksArticle).not.toContain('Campione');
+
+    // Player Guide
+    const playerGuideText = stripTags(renderGuideTab('player'));
+    expect(playerGuideText).toContain('Team, Sheets & Progression');
+    expect(playerGuideText).toContain('Team & PC Box');
+    expect(playerGuideText).toContain('Arena & Live Reactions');
+    expect(playerGuideText).not.toContain('Squadra & Box PC');
+
+    // Master Guide
+    const masterGuideText = stripTags(renderGuideTab('master', 'master'));
+    expect(masterGuideText).toContain('1. Before the Session');
+    expect(masterGuideText).toContain('Create or Manage a Live Room');
+    expect(masterGuideText).toContain('Run Arena, Turns & Reactions');
+    expect(masterGuideText).toContain('Award XP, Rewards & Pokémon');
+    expect(masterGuideText).not.toContain('Prima della sessione');
+  });
+
+  it('restores Italian copy cleanly when switching back from en to it', async () => {
+    setEnMessagesForTests(enMessages);
+    setLanguage('en');
+    await loadHelpContent('en');
+    expect(stripTags(renderCheatSection('checks'))).toContain(
+      'Pain Penalization',
+    );
+
+    setLanguage('it');
+    await loadHelpContent('it');
+    const itChecks = stripTags(renderCheatSection('checks'));
+    expect(itChecks).toContain('Regole & Guida Rapida');
+    expect(itChecks).toContain('Penalità da Dolore');
+    expect(itChecks).not.toContain('Pain Penalization');
+
+    const itRanks = stripTags(renderCheatSection('weather_ranks'));
+    expect(itRanks).toContain('1. Iniziale (Starter)');
+    expect(itRanks).toContain('8. Campione (Champion)');
   });
 });
