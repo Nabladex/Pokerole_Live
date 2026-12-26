@@ -44,7 +44,10 @@ import {
   type FogStrokeState,
 } from './fogStrokeHelpers';
 import {
+  DEFAULT_CURSOR_SCROLL_PADDING_PX,
   buildTokenAriaLabel,
+  computeCursorScrollTarget,
+  computeKeyboardPanDelta,
   computeRulerStats,
   createInitialBoardCursor,
   formatRulerAnnouncement,
@@ -151,6 +154,13 @@ function getHpColor(current: number, max: number): string {
   return '#1E6B40';
 }
 
+function prefersReducedMotion(): boolean {
+  if (typeof window === 'undefined' || typeof window.matchMedia !== 'function') {
+    return false;
+  }
+  return window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+}
+
 export const MapCanvas = memo(function MapCanvas({
   scene,
   resolvedById,
@@ -189,6 +199,7 @@ export const MapCanvas = memo(function MapCanvas({
     dragged: boolean;
   } | null>(null);
   const announceTimerRef = useRef<number | null>(null);
+  const lastCursorScrollTsRef = useRef<number>(0);
   const toolHintId = useId();
   const panRef = useRef<{
     pointerId: number;
@@ -459,6 +470,79 @@ export const MapCanvas = memo(function MapCanvas({
   }, [cancelRulerRaf]);
 
   const isPanActive = panMode || spacePressed;
+
+  const scrollCursorIntoView = useCallback(
+    (cursor: Pick<BoardCursor, 'x' | 'y'>, forceInstant = false) => {
+      const vp = viewportRef.current;
+      const board = boardRef.current;
+      if (!vp || !board) return;
+
+      const hasOverflow =
+        vp.scrollWidth > vp.clientWidth || vp.scrollHeight > vp.clientHeight;
+      if (zoom <= 1 && !hasOverflow) return;
+
+      const vpRect = vp.getBoundingClientRect();
+      const boardRect = board.getBoundingClientRect();
+      if (
+        vpRect.width <= 0 ||
+        vpRect.height <= 0 ||
+        boardRect.width <= 0 ||
+        boardRect.height <= 0
+      ) {
+        return;
+      }
+
+      const safeCols = Math.max(1, scene.gridCols);
+      const safeRows = Math.max(1, scene.gridRows);
+      const target = computeCursorScrollTarget({
+        cursor,
+        board: {
+          width: boardRect.width,
+          height: boardRect.height,
+          offsetLeft: boardRect.left - vpRect.left + vp.scrollLeft,
+          offsetTop: boardRect.top - vpRect.top + vp.scrollTop,
+          cellWidth: scene.showGrid ? boardRect.width / safeCols : 28,
+          cellHeight: scene.showGrid ? boardRect.height / safeRows : 28,
+        },
+        viewport: {
+          scrollLeft: vp.scrollLeft,
+          scrollTop: vp.scrollTop,
+          clientWidth: vp.clientWidth,
+          clientHeight: vp.clientHeight,
+          scrollWidth: vp.scrollWidth,
+          scrollHeight: vp.scrollHeight,
+        },
+        edgePaddingPx: DEFAULT_CURSOR_SCROLL_PADDING_PX,
+      });
+
+      if (
+        Math.round(target.scrollLeft) === Math.round(vp.scrollLeft) &&
+        Math.round(target.scrollTop) === Math.round(vp.scrollTop)
+      ) {
+        return;
+      }
+
+      const now = Date.now();
+      const isRapidStep = now - lastCursorScrollTsRef.current < 200;
+      lastCursorScrollTsRef.current = now;
+      const behavior: ScrollBehavior =
+        forceInstant || isRapidStep || prefersReducedMotion()
+          ? 'auto'
+          : 'smooth';
+
+      if (typeof vp.scrollTo === 'function') {
+        vp.scrollTo({
+          left: target.scrollLeft,
+          top: target.scrollTop,
+          behavior,
+        });
+      } else {
+        vp.scrollLeft = target.scrollLeft;
+        vp.scrollTop = target.scrollTop;
+      }
+    },
+    [zoom, scene.showGrid, scene.gridCols, scene.gridRows],
+  );
 
   const canMoveToken = (token: MapToken): boolean => {
     if (isMaster || !isRoomLive) return true;
@@ -827,6 +911,7 @@ export const MapCanvas = memo(function MapCanvas({
     setBoardCursor(initial);
     if (fromPointer) return;
     setIsBoardFocused(true);
+    scrollCursorIntoView(initial);
     if (activeTool === 'aoe') {
       setAoeCenter({ col: initial.col, row: initial.row });
     }
@@ -868,6 +953,39 @@ export const MapCanvas = memo(function MapCanvas({
       return;
     }
 
+    if (isPanActive) {
+      const panDelta = computeKeyboardPanDelta(e.key, { shiftKey: e.shiftKey });
+      if (panDelta) {
+        e.preventDefault();
+        e.stopPropagation();
+        const vp = viewportRef.current;
+        if (vp) {
+          const behavior: ScrollBehavior =
+            e.repeat || prefersReducedMotion() ? 'auto' : 'smooth';
+          if (typeof vp.scrollBy === 'function') {
+            vp.scrollBy({
+              left: panDelta.dx,
+              top: panDelta.dy,
+              behavior,
+            });
+          } else {
+            vp.scrollLeft += panDelta.dx;
+            vp.scrollTop += panDelta.dy;
+          }
+          const directionLabel =
+            e.key === 'ArrowLeft'
+              ? 'sinistra'
+              : e.key === 'ArrowRight'
+                ? 'destra'
+                : e.key === 'ArrowUp'
+                  ? 'alto'
+                  : 'basso';
+          announce(`Mappa spostata verso ${directionLabel}`, 120);
+        }
+        return;
+      }
+    }
+
     const moved = moveBoardCursor(
       boardCursor,
       e.key,
@@ -879,6 +997,7 @@ export const MapCanvas = memo(function MapCanvas({
       e.stopPropagation();
       setIsBoardFocused(true);
       setBoardCursor(moved);
+      scrollCursorIntoView(moved, e.repeat);
       const coordLabel = formatCoordLabel(moved.x, moved.y, scene);
       if (activeTool === 'aoe') {
         setAoeCenter({ col: moved.col, row: moved.row });
@@ -1181,6 +1300,7 @@ export const MapCanvas = memo(function MapCanvas({
     }
     commitOptimisticMove(token.id, next.x, next.y);
     setBoardCursor(next);
+    scrollCursorIntoView(next, e.repeat);
     announce(
       `${displayName} spostato in ${formatCoordLabel(next.x, next.y, scene)}`,
     );
@@ -1491,6 +1611,9 @@ export const MapCanvas = memo(function MapCanvas({
       {/* Viewport Mappa (scrollabile + pan stile Roll20) */}
       <div
         ref={viewportRef}
+        tabIndex={0}
+        role="region"
+        aria-label={`Area scorrevole mappa ${scene.name}`}
         onPointerMove={handleViewportPointerMove}
         onPointerUp={stopViewportPan}
         onPointerCancel={stopViewportPan}
@@ -1507,7 +1630,7 @@ export const MapCanvas = memo(function MapCanvas({
           }
           suppressContextMenuRef.current = false;
         }}
-        className={`max-h-[72vh] overflow-auto bg-[var(--pr-bg)] p-2 sm:p-3 ${
+        className={`pr-focus-ring max-h-[72vh] overflow-auto bg-[var(--pr-bg)] p-2 sm:p-3 ${
           isPanning ? 'cursor-grabbing' : isPanActive ? 'cursor-grab' : ''
         }`}
       >
