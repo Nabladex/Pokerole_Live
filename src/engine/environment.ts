@@ -6,9 +6,9 @@ import {
 import { rollChanceDice, rollDicePool } from './dice';
 import { isAirBalloonActive } from './heldItems';
 import {
-  RANK_CONFIGS,
   calculateDerivedStats,
   getEffectivePhysicalAttribute,
+  getRankConfig,
 } from './ranks';
 import type {
   ActiveTransformation,
@@ -590,7 +590,7 @@ export function rollEnvChallengeEndOfRound(
         summaryIt: null,
       };
     }
-    const rankCfg = RANK_CONFIGS[pokemon.rank];
+    const rankCfg = getRankConfig(pokemon.rank);
     const dex = getEffectivePhysicalAttribute(pokemon, 'dexterity');
     const athletic = pokemon.skills.athletic ?? 0;
     const pool = Math.max(0, dex + athletic + rankCfg.skillRollBonusDice);
