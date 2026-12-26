@@ -176,3 +176,13 @@ export const RANK_CONFIGS: Record<RankId, RankConfig> = {
     color: '#f59e0b',
   },
 };
+
+export function getRankConfig(rank: unknown): RankConfig {
+  if (
+    typeof rank === 'string' &&
+    Object.prototype.hasOwnProperty.call(RANK_CONFIGS, rank)
+  ) {
+    return RANK_CONFIGS[rank as RankId];
+  }
+  return RANK_CONFIGS.rookie;
+}

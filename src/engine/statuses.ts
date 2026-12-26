@@ -11,9 +11,9 @@ import {
 import { rollChanceDice, rollDicePool, type DiceRollResult } from './dice';
 import { getHeldItemEffect, isHeldItemActive } from './heldItems';
 import {
-  RANK_CONFIGS,
   calculateDerivedStats,
   getEffectivePhysicalAttribute,
+  getRankConfig,
 } from './ranks';
 import { checkTerrainStatusImmunity } from './terrain';
 import { checkMaxImmunity } from './transformations';
@@ -69,7 +69,7 @@ export const STATUS_LABELS_IT: Record<StatusAilmentId, string> = {
 export function getConfusionRemovedSuccesses(
   rank: PokemonInstance['rank'],
 ): number {
-  const tier = RANK_CONFIGS[rank].tier;
+  const tier = getRankConfig(rank).tier;
   if (tier <= 3) return 1;
   if (tier <= 6) return 2;
   return 3;
@@ -996,7 +996,7 @@ export function rollStatusRecovery(
   actsNormallyThisRound?: boolean;
   messageIt: string;
 } {
-  const rankCfg = RANK_CONFIGS[pokemon.rank];
+  const rankCfg = getRankConfig(pokemon.rank);
   const existing = pokemon.statuses.find((s) => s.id === statusId);
   const confusionPenalty = pokemon.statuses.some((s) => s.id === 'confusion')
     ? getConfusionRemovedSuccesses(pokemon.rank)

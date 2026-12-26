@@ -2,7 +2,7 @@ import {
   MAX_AVATAR_DATA_URL_BYTES,
   sanitizeImageUrl,
 } from '../utils/mapImage';
-import { RANK_CONFIGS } from './rankConfigs';
+import { getRankConfig } from './rankConfigs';
 import type {
   PokedexTracker,
   PokemonInstance,
@@ -148,10 +148,15 @@ export function awardTrainerBadge(
   const exists = existingList.some(
     (b) => b.name.trim().toLowerCase() === clean.toLowerCase(),
   );
+  const hasValidBadges =
+    typeof trainerInput.badges === 'number' && Number.isFinite(trainerInput.badges);
+  const currentBadges = hasValidBadges ? trainerInput.badges : 0;
   if (!clean || exists) {
-    const totalBadges = Math.max(trainerInput.badges ?? 0, existingList.length);
+    const totalBadges = Math.max(currentBadges, existingList.length);
     return {
-      trainer: trainerInput,
+      trainer: hasValidBadges
+        ? trainerInput
+        : { ...trainerInput, badges: totalBadges },
       added: false,
       totalBadges,
     };
@@ -163,7 +168,7 @@ export function awardTrainerBadge(
       name: clean,
     },
   ];
-  const totalBadges = Math.max((trainerInput.badges ?? 0) + 1, nextList.length);
+  const totalBadges = Math.max(currentBadges + 1, nextList.length);
   return {
     trainer: {
       ...trainerInput,
@@ -232,12 +237,8 @@ export function sanitizeOpenPotionUnits(
 }
 
 export function normalizeTrainer(raw: Partial<Trainer>): Trainer {
-  const rawRank = raw.rank;
-  const rank: RankId =
-    typeof rawRank === 'string' && rawRank in RANK_CONFIGS
-      ? (rawRank as RankId)
-      : 'rookie';
-  const rankCfg = RANK_CONFIGS[rank];
+  const rankCfg = getRankConfig(raw.rank);
+  const rank: RankId = rankCfg.id;
   const rawAge = raw.ageGroup;
   const ageGroup: TrainerAgeGroup =
     typeof rawAge === 'string' && rawAge in TRAINER_AGE_CONFIGS
@@ -258,7 +259,9 @@ export function normalizeTrainer(raw: Partial<Trainer>): Trainer {
   const throwVal =
     typeof existingSkills.throw === 'number' && Number.isFinite(existingSkills.throw)
       ? existingSkills.throw
-      : (raw.throwSkill ?? 2);
+      : typeof raw.throwSkill === 'number' && Number.isFinite(raw.throwSkill)
+        ? raw.throwSkill
+        : 2;
 
   const socialAttributes: Record<SocialAttributeKey, number> = {
     tough: clampAttr(raw.socialAttributes?.tough, 1),
@@ -274,7 +277,9 @@ export function normalizeTrainer(raw: Partial<Trainer>): Trainer {
   };
 
   const badgeList = raw.badgeList ?? [];
-  const badges = Math.max(raw.badges ?? 0, badgeList.length);
+  const rawBadges =
+    typeof raw.badges === 'number' && Number.isFinite(raw.badges) ? raw.badges : 0;
+  const badges = Math.max(rawBadges, badgeList.length);
   const openPotionUnits = sanitizeOpenPotionUnits(raw.openPotionUnits);
 
   return {
@@ -288,17 +293,20 @@ export function normalizeTrainer(raw: Partial<Trainer>): Trainer {
     vitality,
     insight,
     throwSkill: skills.throw ?? 0,
-    money: Math.max(0, raw.money ?? 2000),
+    money:
+      typeof raw.money === 'number' && Number.isFinite(raw.money)
+        ? Math.max(0, raw.money)
+        : 2000,
     badges,
     socialAttributes,
     skills,
     extraSkills: raw.extraSkills ?? [],
     currentHp:
-      typeof raw.currentHp === 'number'
+      typeof raw.currentHp === 'number' && Number.isFinite(raw.currentHp)
         ? Math.min(maxHp, Math.max(0, raw.currentHp))
         : maxHp,
     currentWill:
-      typeof raw.currentWill === 'number'
+      typeof raw.currentWill === 'number' && Number.isFinite(raw.currentWill)
         ? Math.min(maxWill, Math.max(0, raw.currentWill))
         : maxWill,
     statuses: raw.statuses ?? [],
@@ -315,7 +323,7 @@ export function normalizeTrainer(raw: Partial<Trainer>): Trainer {
             'cibo-pokemon': 2,
           },
     megaCharges:
-      typeof raw.megaCharges === 'number'
+      typeof raw.megaCharges === 'number' && Number.isFinite(raw.megaCharges)
         ? Math.min(10, Math.max(0, raw.megaCharges))
         : 10,
     ...(openPotionUnits !== undefined ? { openPotionUnits } : {}),

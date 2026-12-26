@@ -45,12 +45,12 @@ import {
   type LastDamageTakenRecord,
 } from './moveFormulas';
 import {
-  RANK_CONFIGS,
   calculateDerivedStats,
   clampCombatStat,
   clampDefenseStat,
   getEffectivePhysicalAttribute,
   getPainPenalization,
+  getRankConfig,
   getRankIndex,
 } from './ranks';
 import {
@@ -607,8 +607,8 @@ export function calculateAccuracyPool(input: AccuracyInput): AccuracyBreakdown {
     ? (attacker.skills[chosenSkill as keyof typeof attacker.skills] ?? 0)
     : 0;
 
-  const rankCfg = RANK_CONFIGS[attacker.rank];
-  const masterSkillBonus = rankCfg?.skillRollBonusDice ?? 0;
+  const rankCfg = getRankConfig(attacker.rank);
+  const masterSkillBonus = rankCfg.skillRollBonusDice;
   const accuracyPositiveBuff =
     (attackerModifiers?.accuracy ?? 0) > 0 ? attackerModifiers!.accuracy! : 0;
   const attackerAb = getEffectiveAbilityId(attacker);
@@ -1140,7 +1140,7 @@ export function resolveReaction(
     options?.defenderModifiers,
     statContext,
   );
-  const rankCfg = RANK_CONFIGS[defender.rank];
+  const rankCfg = getRankConfig(defender.rank);
   const clashMove = options?.clashMove;
 
   let dicePool = derived.evasionPool;
@@ -3260,7 +3260,9 @@ export function resolveMoveRecoilDamage(
     };
   }
 
-  const diceCount = Math.max(0, Math.floor(damageResult.rolledSuccesses));
+  const diceCount = Number.isFinite(damageResult.rolledSuccesses)
+    ? Math.max(0, Math.floor(damageResult.rolledSuccesses))
+    : 0;
   if (diceCount <= 0) {
     return {
       triggered: false,
@@ -3759,7 +3761,7 @@ export function rollFleeAttempt(
       runnerFieldOpts,
     ) +
       (runner.skills.athletic ?? 0) +
-      RANK_CONFIGS[runner.rank].skillRollBonusDice,
+      getRankConfig(runner.rank).skillRollBonusDice,
   );
 
   const oppPool = Math.max(
@@ -3771,7 +3773,7 @@ export function rollFleeAttempt(
       opponentFieldOpts,
     ) +
       (opponent.skills.athletic ?? 0) +
-      RANK_CONFIGS[opponent.rank].skillRollBonusDice,
+      getRankConfig(opponent.rank).skillRollBonusDice,
   );
 
   const runnerRoll = rollDicePool(runnerPool, rng);

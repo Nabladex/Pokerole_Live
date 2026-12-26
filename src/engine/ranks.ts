@@ -20,9 +20,10 @@ import type {
 import {
   RANK_CONFIGS,
   RANK_ORDER,
+  getRankConfig,
   type RankConfig,
 } from './rankConfigs';
-export { RANK_CONFIGS, RANK_ORDER, type RankConfig };
+export { RANK_CONFIGS, RANK_ORDER, getRankConfig, type RankConfig };
 
 export const POKEROLE_NATURES_IT: readonly string[] = [
   'Allegra',
@@ -306,7 +307,7 @@ export function calculateDerivedStats(
     activeTransform?: ActiveTransformation;
   },
 ): DerivedPokemonStats {
-  const rankCfg = RANK_CONFIGS[pokemon.rank];
+  const rankCfg = getRankConfig(pokemon.rank);
   const alphaHpBonus = pokemon.isAlpha ? 2 : 0;
   const vitaminHpBonus = pokemon.vitaminHpBonus ?? 0;
   const vitaminDefenseBonus = pokemon.vitaminDefenseBonus ?? 0;

@@ -16,7 +16,11 @@ export interface InitiativeRollResult {
 }
 
 export function rollDie(rng: () => number = Math.random): number {
-  const value = Math.floor(rng() * 6) + 1;
+  const raw = rng();
+  if (!Number.isFinite(raw)) {
+    return 1;
+  }
+  const value = Math.floor(raw * 6) + 1;
   return Math.min(6, Math.max(1, value));
 }
 
@@ -80,15 +84,31 @@ export function rollInitiative(
   };
 }
 
-function combinations(n: number, k: number): number {
-  if (k < 0 || k > n) return 0;
-  if (k === 0 || k === n) return 1;
+function logCombinations(n: number, k: number): number {
+  if (k < 0 || k > n) return -Infinity;
+  if (k === 0 || k === n) return 0;
   const r = Math.min(k, n - k);
-  let res = 1;
+  let res = 0;
   for (let i = 1; i <= r; i++) {
-    res = (res * (n - r + i)) / i;
+    res += Math.log(n - r + i) - Math.log(i);
   }
   return res;
+}
+
+function sumUpperBinomialTail(n: number, startK: number): number {
+  if (startK > n) return 0;
+  let logProb = logCombinations(n, startK) - n * Math.LN2;
+  let total = 0;
+  for (let k = startK; k <= n; k++) {
+    if (logProb < -750) {
+      break;
+    }
+    total += Math.exp(logProb);
+    if (k < n) {
+      logProb += Math.log(n - k) - Math.log(k + 1);
+    }
+  }
+  return total;
 }
 
 /**
@@ -99,13 +119,23 @@ export function probabilityAtLeastSuccesses(
   diceCount: number,
   neededSuccesses: number,
 ): number {
-  if (neededSuccesses <= 0) return 1;
-  if (diceCount <= 0 || diceCount < neededSuccesses) return 0;
-
-  const totalOutcomes = 2 ** diceCount;
-  let favorable = 0;
-  for (let k = neededSuccesses; k <= diceCount; k++) {
-    favorable += combinations(diceCount, k);
+  if (Number.isNaN(diceCount) || Number.isNaN(neededSuccesses)) {
+    return 0;
   }
-  return Math.min(1, Math.max(0, favorable / totalOutcomes));
+  if (neededSuccesses <= 0) return 1;
+  if (!Number.isFinite(neededSuccesses)) return 0;
+  if (diceCount <= 0 || diceCount < neededSuccesses) return 0;
+  if (!Number.isFinite(diceCount)) return 1;
+
+  const n = Math.floor(diceCount);
+  const minK = Math.ceil(neededSuccesses);
+  if (minK <= 0) return 1;
+  if (n <= 0 || n < minK) return 0;
+
+  const probability =
+    minK > n / 2
+      ? sumUpperBinomialTail(n, minK)
+      : 1 - sumUpperBinomialTail(n, n - minK + 1);
+
+  return Math.min(1, Math.max(0, probability));
 }

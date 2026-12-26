@@ -4,6 +4,7 @@ import {
   RANK_ORDER,
   calculateDerivedStats,
   getNextRank,
+  getRankConfig,
   getRankIndex,
 } from './ranks';
 import type {
@@ -28,8 +29,8 @@ export interface RankBudget {
   maxTargets: number;
 }
 
-function getRankBudget(rank: RankId): RankBudget {
-  const cfg = RANK_CONFIGS[rank];
+export function getRankBudget(rank: RankId): RankBudget {
+  const cfg = getRankConfig(rank);
   return {
     attributePoints: cfg.attributePoints,
     socialPoints: cfg.socialPoints,
@@ -45,8 +46,8 @@ export function getEffectiveAttributeMax(
   attr: PhysicalAttributeKey,
   pokemon?: PokemonInstance,
 ): number {
-  const cfg = RANK_CONFIGS[rank];
-  const attributeLimitBonus = cfg?.attributeLimitBonus ?? 0;
+  const cfg = getRankConfig(rank);
+  const attributeLimitBonus = cfg.attributeLimitBonus;
   return (
     species.attributes[attr].max +
     attributeLimitBonus +
@@ -209,8 +210,8 @@ export function rankUpPokemon(
     throw new Error('Cannot rank up past Champion rank.');
   }
 
-  const prevCfg = RANK_CONFIGS[previousRank];
-  const nextCfg = RANK_CONFIGS[nextRank];
+  const prevCfg = getRankConfig(previousRank);
+  const nextCfg = getRankConfig(nextRank);
 
   const oldStats = calculateDerivedStats(pokemon, species, defenseMode);
   const availableTp = Number.isFinite(pokemon.trainingPoints)

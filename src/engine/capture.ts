@@ -5,7 +5,7 @@ import {
   type DiceRollResult,
 } from './dice';
 import { adjustInventory } from './items';
-import { RANK_CONFIGS, calculateDerivedStats } from './ranks';
+import { calculateDerivedStats, getRankConfig } from './ranks';
 import {
   normalizeTrainer,
   rollTrainerSkillCheck,
@@ -202,7 +202,7 @@ export function calculateCaptureParameters(
   options: CaptureOptions = {},
 ): CaptureParameters {
   const ball = POKEBALL_CONFIGS[ballId];
-  const rankCfg = RANK_CONFIGS[wildPokemon.rank];
+  const rankCfg = getRankConfig(wildPokemon.rank);
   const tag = wildPokemon.specialWildTag ?? 'none';
   const uncatchable = tag === 'uncatchable';
   const tagDifficultyBonus = tag === 'boss' || tag === 'shadow' ? 2 : 0;
@@ -515,7 +515,7 @@ export function getBallFetchPostBattleBall(rank: RankId): BallFetchPostBattleBal
     ballId = 'ultra-ball';
   }
   const ballNameIt = POKEBALL_CONFIGS[ballId].nameIt;
-  const rankNameIt = RANK_CONFIGS[effectiveRank].nameIt;
+  const rankNameIt = getRankConfig(effectiveRank).nameIt;
   return {
     ballId,
     ballNameIt,
