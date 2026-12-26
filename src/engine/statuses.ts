@@ -2,6 +2,7 @@ import {
   checkStatusImmunityByAbility,
   getEffectiveAbilityId,
   hasAbility,
+  isFullEffectBypassAbility,
   isImmuneToIndirectDamage,
 } from './abilities';
 import { rollChanceDice, rollDicePool, type DiceRollResult } from './dice';
@@ -163,7 +164,13 @@ export function inflictStatus(
       blockedReason: `${pokemon.nickname} è già K.O. e non può subire ${STATUS_LABELS_IT[statusId]}.`,
     };
   }
-  if (isImmuneToStatus(species, statusId, options?.activeTransform)) {
+  const bypassTypeStatusImmunity = isFullEffectBypassAbility(
+    options?.attackerAbility,
+  );
+  if (
+    !bypassTypeStatusImmunity &&
+    isImmuneToStatus(species, statusId, options?.activeTransform)
+  ) {
     return {
       applied: false,
       updatedPokemon: pokemon,

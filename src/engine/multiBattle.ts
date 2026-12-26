@@ -23,7 +23,7 @@ import {
   hasTelepathyAbility,
   isImmuneToIntimidate,
   isImmuneToPowderMove,
-  isMoldBreakerAbility,
+  isDamageImmunityBypassAbility,
 } from './abilities';
 import {
   calculateDamagePool,
@@ -512,7 +512,7 @@ export function resolveTargetRedirection(
 
   // P2-M03: Anche dopo Fai da Scudo / Sonoqui / Polverabbia, controlla sempre le abilità di assorbimento sul bersaglio finale
   if (redirectedOutcome) {
-    if (!isMoldBreakerAbility(attacker)) {
+    if (!isDamageImmunityBypassAbility(attacker)) {
       const finalTarget = combatantsById[redirectedOutcome.effectiveTargetId];
       const absorbed = detectTargetAbsorbingAbility(
         finalTarget,
@@ -546,7 +546,7 @@ export function resolveTargetRedirection(
   // 3. Parafulmine (Lightning Rod) / Acquascolo (Storm Drain)
   if (
     (moveType === 'Electric' || moveType === 'Water') &&
-    !isMoldBreakerAbility(attacker)
+    !isDamageImmunityBypassAbility(attacker)
   ) {
     const candidateIds = sides.allActiveIds.filter(
       (id) => id !== attackerRefId && isCombatantAlive(id, combatantsById),

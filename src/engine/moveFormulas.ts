@@ -16,7 +16,7 @@ import type {
 import {
   getEffectiveAbilityId,
   hasAbility,
-  isMoldBreakerAbility,
+  isFullEffectBypassAbility,
 } from './abilities';
 import { rollDicePool } from './dice';
 import { getHeldItemEffect, isHeldItemActive } from './heldItems';
@@ -1207,8 +1207,8 @@ export function applyPerishSongToCombatant(
   }
 
   const actorIgnoresAbility =
-    (actor ? isMoldBreakerAbility(actor) : false) ||
-    (actorAbilityId ? isMoldBreakerAbility({ abilityId: actorAbilityId }) : false);
+    (actor ? isFullEffectBypassAbility(actor) : false) ||
+    (actorAbilityId ? isFullEffectBypassAbility({ abilityId: actorAbilityId }) : false);
 
   if (!actorIgnoresAbility && hasAbility(pokemon, 'soundproof', 'antisuono')) {
     return {

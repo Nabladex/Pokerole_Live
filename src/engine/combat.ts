@@ -5,8 +5,9 @@ import {
   getEffectiveAbilityId,
   getPowerAbilityStrengthBonus,
   hasAbility,
+  isDamageImmunityBypassAbility,
+  isFullEffectBypassAbility,
   isImmuneToIndirectDamage,
-  isMoldBreakerAbility,
   normalizeAbilityId,
   resolveIceFaceShieldDamage,
   resolvePostRollAbilityDamageModifiers,
@@ -606,7 +607,11 @@ export function calculateAccuracyPool(input: AccuracyInput): AccuracyBreakdown {
   const accuracyPositiveBuff =
     (attackerModifiers?.accuracy ?? 0) > 0 ? attackerModifiers!.accuracy! : 0;
   const attackerAb = getEffectiveAbilityId(attacker);
-  const defenderAb = getDefenderEffectiveAbilityForAttack(attacker, defender);
+  const defenderAb = getDefenderEffectiveAbilityForAttack(
+    attacker,
+    defender,
+    'full-effect',
+  );
   const effectiveMoveType = getEffectiveMoveType(move, weather);
   const transformMods = resolveTransformationCombatModifiers({
     attacker,
@@ -1209,6 +1214,7 @@ export function resolveReaction(
     const effectiveDefenderAbility = getDefenderEffectiveAbilityForAttack(
       options?.attacker,
       defender,
+      'damage-immunity',
     );
     const defenderHeldItem = isHeldItemActive(defender)
       ? defender.heldItem
@@ -1220,7 +1226,7 @@ export function resolveReaction(
       effectiveDefenderAbility || undefined,
       defenderHeldItem,
       options?.weather,
-      isMoldBreakerAbility(options?.attacker),
+      isDamageImmunityBypassAbility(options?.attacker),
     );
     clashDamageToDefender = incomingEff.immune
       ? 0
@@ -1232,7 +1238,11 @@ export function resolveReaction(
         options?.weather,
       );
       const effectiveAttackerAbility = options?.attacker
-        ? getDefenderEffectiveAbilityForAttack(defender, options.attacker)
+        ? getDefenderEffectiveAbilityForAttack(
+            defender,
+            options.attacker,
+            'damage-immunity',
+          )
         : '';
       const attackerHeldItem =
         options?.attacker && isHeldItemActive(options.attacker)
@@ -1245,7 +1255,7 @@ export function resolveReaction(
         effectiveAttackerAbility || undefined,
         attackerHeldItem,
         options?.weather,
-        isMoldBreakerAbility(defender),
+        isDamageImmunityBypassAbility(defender),
       );
       clashDamageToAttacker = outgoingEff.immune
         ? 0
@@ -1433,13 +1443,19 @@ export function calculateDamagePool(
   } = input;
 
   const attackerAb = getEffectiveAbilityId(attacker);
-  const effectiveDefenderAbility = getDefenderEffectiveAbilityForAttack(
+  const damageImmunityDefenderAbility = getDefenderEffectiveAbilityForAttack(
     attacker,
     defender,
+    'damage-immunity',
+  );
+  const fullEffectDefenderAbility = getDefenderEffectiveAbilityForAttack(
+    attacker,
+    defender,
+    'full-effect',
   );
   const isInfiltrator = attackerAb === 'infiltrator';
   const isAttackerUnaware = attackerAb === 'unaware';
-  const isDefenderUnaware = effectiveDefenderAbility === 'unaware';
+  const isDefenderUnaware = fullEffectDefenderAbility === 'unaware';
 
   const baseDefenderTypes: PokemonType[] =
     input.defenderTransform?.kind === 'terastallize' &&
@@ -1494,10 +1510,10 @@ export function calculateDamagePool(
         effectiveMoveType,
         effectiveDefenderTypes,
         typeChart,
-        effectiveDefenderAbility,
+        damageImmunityDefenderAbility,
         isHeldItemActive(defender) ? defender.heldItem : undefined,
         weather,
-        isMoldBreakerAbility(attacker),
+        isDamageImmunityBypassAbility(attacker),
       );
 
   const typeEffectiveness: TypeEffectivenessResult =
@@ -1553,7 +1569,7 @@ export function calculateDamagePool(
     const blockedByGoodAsGold =
       move.target !== 'self' &&
       move.target !== 'battlefield' &&
-      effectiveDefenderAbility === 'corpo-aureo';
+      fullEffectDefenderAbility === 'corpo-aureo';
     if (blockedByGoodAsGold) {
       return {
         isSupport: true,
@@ -1602,7 +1618,7 @@ export function calculateDamagePool(
   // Magidifesa (Wonder Guard): blocks all non-Super-Effective direct damaging moves (skipped if ignoreAllImmunities)
   if (
     !ignoreAllImmunities &&
-    effectiveDefenderAbility === 'magidifesa' &&
+    damageImmunityDefenderAbility === 'magidifesa' &&
     !typeEffectiveness.immune &&
     typeEffectiveness.modifier <= 0
   ) {
@@ -1633,7 +1649,7 @@ export function calculateDamagePool(
   // Vento Propizio (Wind Rider): immune to opponent Wind moves (skipped if ignoreAllImmunities)
   if (
     !ignoreAllImmunities &&
-    effectiveDefenderAbility === 'vento-propizio' &&
+    damageImmunityDefenderAbility === 'vento-propizio' &&
     moveFlags.isWind
   ) {
     return {
@@ -1701,13 +1717,13 @@ export function calculateDamagePool(
     {
       weather,
       terrain: input.terrain,
-      ignoreDefenderAbility: isMoldBreakerAbility(attacker),
+      ignoreDefenderAbility: isFullEffectBypassAbility(attacker),
       activeTransform: input.defenderTransform,
     },
   );
 
   const isSoundImmune =
-    moveFlags.isSound && effectiveDefenderAbility === 'soundproof';
+    moveFlags.isSound && damageImmunityDefenderAbility === 'soundproof';
 
   const isSpecial = move.category === 'Special';
   const targetDefenseLabel = isSpecial ? 'Dif. Sp.' : 'Difesa';
@@ -1743,7 +1759,7 @@ export function calculateDamagePool(
   // fluffy) are applied post-roll via resolvePostRollAbilityDamageModifiers.
   if (
     !isSpecial &&
-    effectiveDefenderAbility === 'marvel-scale' &&
+    fullEffectDefenderAbility === 'marvel-scale' &&
     hasPermanentStatusProblem(defender.statuses)
   ) {
     targetDefenseValue = clampDefenseStat(targetDefenseValue + 2, defenseCap);
@@ -1948,7 +1964,7 @@ export function calculateDamagePool(
   // Corebook v3.0 ambiguity: [p. 84] states Antiproiettile (Bulletproof) stops projectile
   // moves entirely, whereas [p. 555] reduces damage by 1. Preserved as -1 die here so
   // Masters can apply their preferred table ruling via manual override.
-  if (effectiveDefenderAbility === 'antiproiettile' && moveFlags.isBullet) {
+  if (fullEffectDefenderAbility === 'antiproiettile' && moveFlags.isBullet) {
     abilityBonus -= 1;
   }
 
@@ -2214,6 +2230,7 @@ export function resolveDamageRollWithDice(
   const defAb = getDefenderEffectiveAbilityForAttack(
     input.attacker,
     input.defender,
+    'full-effect',
   );
   const pureTypeModifier = breakdown.typeEffectiveness.modifier;
   const defenderMaxHp = calculateDerivedStats(
@@ -2477,7 +2494,7 @@ export function resolveDamageRollWithDice(
     } else if (
       dmg > 0 &&
       defAb === 'gelofaccia' &&
-      input.move.category === 'Physical'
+      (input.move.category === 'Physical' || input.move.category === 'Special')
     ) {
       const iceFaceRes = resolveIceFaceShieldDamage(
         input.defender,
@@ -2796,6 +2813,7 @@ export function resolveOneHpSurvival(
     const effectiveDefenderAb = getDefenderEffectiveAbilityForAttack(
       options?.attacker,
       defender,
+      'damage-immunity',
     );
     if (effectiveDefenderAb === 'sturdy' && !defender.sturdyUsedThisScene) {
       return {
@@ -3937,7 +3955,11 @@ export function resolvePostMoveEffects(
   if (
     defender &&
     getEffectiveMoveFlags(move).isWind &&
-    getDefenderEffectiveAbilityForAttack(attacker, defender) === 'vento-propizio'
+    getDefenderEffectiveAbilityForAttack(
+      attacker,
+      defender,
+      'damage-immunity',
+    ) === 'vento-propizio'
   ) {
     defenderStatBoosts.strength = (defenderStatBoosts.strength ?? 0) + 1;
     eventsIt.push(
@@ -3956,7 +3978,8 @@ export function resolvePostMoveEffects(
       move.target !== 'self' &&
       move.target !== 'battlefield' &&
       !triggersPerishSong &&
-      getDefenderEffectiveAbilityForAttack(attacker, defender) === 'corpo-aureo',
+      getDefenderEffectiveAbilityForAttack(attacker, defender, 'full-effect') ===
+        'corpo-aureo',
   );
   if (blockedByGoodAsGold) {
     eventsIt.push(
@@ -4257,15 +4280,21 @@ export function getMoveEffectivenessPreview(
       ? [options.defenderTransform.teraType]
       : [...defenderSpecies.types];
 
-  const effectiveDefenderAbility = getDefenderEffectiveAbilityForAttack(
+  const damageImmunityDefenderAbility = getDefenderEffectiveAbilityForAttack(
     options?.attackerAbilityId,
     defender,
+    'damage-immunity',
+  );
+  const fullEffectDefenderAbility = getDefenderEffectiveAbilityForAttack(
+    options?.attackerAbilityId,
+    defender,
+    'full-effect',
   );
 
   if (move.category === 'Support') {
     const targetsSelfOrField =
       move.target === 'self' || move.target === 'battlefield';
-    if (!targetsSelfOrField && effectiveDefenderAbility === 'corpo-aureo') {
+    if (!targetsSelfOrField && fullEffectDefenderAbility === 'corpo-aureo') {
       return {
         tag: 'immune',
         modifier: 0,
@@ -4295,7 +4324,7 @@ export function getMoveEffectivenessPreview(
 
   if (
     effectiveMoveFlags.isSound &&
-    hasAbility(effectiveDefenderAbility, 'soundproof')
+    hasAbility(damageImmunityDefenderAbility, 'soundproof')
   ) {
     return {
       tag: 'immune',
@@ -4310,7 +4339,7 @@ export function getMoveEffectivenessPreview(
 
   if (
     effectiveMoveFlags.isWind &&
-    hasAbility(effectiveDefenderAbility, 'vento-propizio', 'wind-rider')
+    hasAbility(damageImmunityDefenderAbility, 'vento-propizio', 'wind-rider')
   ) {
     return {
       tag: 'immune',
@@ -4331,10 +4360,10 @@ export function getMoveEffectivenessPreview(
     effectiveMoveType,
     effectiveDefenderTypes,
     typeChart,
-    effectiveDefenderAbility,
+    damageImmunityDefenderAbility,
     isHeldItemActive(defender) ? defender.heldItem : undefined,
     options?.weather,
-    isMoldBreakerAbility(options?.attackerAbilityId),
+    isDamageImmunityBypassAbility(options?.attackerAbilityId),
   );
 
   if (eff.immune) {
@@ -4349,7 +4378,7 @@ export function getMoveEffectivenessPreview(
     };
   }
 
-  if (effectiveDefenderAbility === 'magidifesa' && eff.modifier <= 0) {
+  if (damageImmunityDefenderAbility === 'magidifesa' && eff.modifier <= 0) {
     return {
       tag: 'immune',
       modifier: eff.modifier,
