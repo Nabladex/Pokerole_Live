@@ -1,8 +1,8 @@
-import { RANK_CONFIGS, calculateDerivedStats, evaluateTrainerRankPromotion, normalizeTrainer } from '../../engine';
+import { RANK_CONFIGS, STATUS_LABELS_IT, calculateDerivedStats, evaluateTrainerRankPromotion, normalizeTrainer } from '../../engine';
 import { DEFAULT_ROOM_PLAYER_MONEY, makeCombatantRef } from '../../services/roomHelpers';
 import { PokemonSprite } from '../PokemonSprite';
 import { RankBadge } from '../RankBadge';
-import { ContestRibbonIcon, GymBadgeIcon, HpHeartIcon, PokeballIcon, RankIcon, WillShieldIcon } from '../icons';
+import { ContestRibbonIcon, GymBadgeIcon, HpHeartIcon, PokeballIcon, RankIcon, StatusIcon, WillShieldIcon } from '../icons';
 import { ClipboardList, Egg, Eye, EyeOff, Lock, Unlock, Users } from 'lucide-react';
 import type { MasterTabCtx } from './useMasterTabController';
 
@@ -58,6 +58,8 @@ export function PlayersRosterPanel({
   showMasterToast,
   updateRoomPokemon,
 }: PlayersRosterPanelProps) {
+  const rewardItemName = data.itemsMap[rewardItemId]?.nameIt ?? rewardItemId;
+
   return (
     <>
                 {/* Toggle Blocco Pokédex Manuale */}
@@ -262,6 +264,7 @@ export function PlayersRosterPanel({
                     <button
                       type="button"
                       disabled={isActionBusy(`reward-item:${p.playerId}`)}
+                      title={`Assegna +${rewardItemQty}× ${rewardItemName} a ${p.trainerName}`}
                       onClick={() => {
                         void runBusyAction(
                           `reward-item:${p.playerId}`,
@@ -280,17 +283,16 @@ export function PlayersRosterPanel({
                               return;
                             }
                             showMasterToast(
-                              `+${rewardItemQty}× ${
-                                data.itemsMap[rewardItemId]?.nameIt ??
-                                rewardItemId
-                              } assegnato a ${p.trainerName}.`,
+                              `+${rewardItemQty}× ${rewardItemName} assegnato a ${p.trainerName}.`,
                             );
                           },
                         );
                       }}
-                      className="pr-btn-compact rounded border border-[var(--pr-accent-emerald)]/45 bg-emerald-500/15 px-2 py-0.5 text-[10px] font-bold text-[var(--pr-accent-emerald)] hover:bg-emerald-500/25 disabled:opacity-50"
+                      className="pr-btn-compact inline-flex max-w-[12rem] items-center rounded border border-[var(--pr-accent-emerald)]/45 bg-emerald-500/15 px-2 py-0.5 text-[10px] font-bold text-[var(--pr-accent-emerald)] hover:bg-emerald-500/25 disabled:opacity-50"
                     >
-                      +{rewardItemQty}× Oggetto
+                      <span className="truncate">
+                        +{rewardItemQty}× {rewardItemName}
+                      </span>
                     </button>
                   </div>
                 </div>
@@ -398,12 +400,26 @@ export function PlayersRosterPanel({
                         p.playerId,
                         pkmn.instanceId,
                       );
+                      const statuses = Array.isArray(pkmn.statuses)
+                        ? pkmn.statuses
+                        : [];
                       return (
                         <li
                           key={pkmn.instanceId}
                           className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-[var(--pr-border)] bg-[var(--pr-surface)] px-2.5 py-1.5 text-xs"
                         >
-                          <div className="flex min-w-0 flex-wrap items-center gap-2">
+                          <button
+                            type="button"
+                            onClick={() =>
+                              setInspectorTarget({
+                                playerId: p.playerId,
+                                initialTab: 'team',
+                                initialPokemonKey: `team:${pkmn.instanceId}`,
+                              })
+                            }
+                            title={`Ispeziona ${pkmn.nickname} di ${p.trainerName}`}
+                            className="pr-target-min flex min-w-0 flex-1 flex-wrap items-center gap-2 rounded-md px-1 py-0.5 text-left transition-colors hover:bg-[var(--pr-surface-hover)]"
+                          >
                             <PokemonSprite
                               species={sp}
                               speciesId={pkmn.speciesId}
@@ -438,7 +454,29 @@ export function PlayersRosterPanel({
                               </span>
                               <span>PA {pkmn.trainingPoints}</span>
                             </span>
-                          </div>
+                            {statuses.length > 0 && (
+                              <span className="flex flex-wrap items-center gap-1">
+                                {statuses.map((st, idx) => (
+                                  <span
+                                    key={`${st.id}-${idx}`}
+                                    className="inline-flex items-center gap-1 rounded border px-1.5 py-0.5 text-[10px] font-semibold"
+                                    style={{
+                                      borderColor:
+                                        'color-mix(in oklab, var(--pr-accent-crimson) 45%, transparent)',
+                                      backgroundColor:
+                                        'color-mix(in oklab, var(--pr-accent-crimson) 12%, transparent)',
+                                      color: 'var(--pr-accent-crimson-text)',
+                                    }}
+                                  >
+                                    <StatusIcon status={st.id} size={11} />
+                                    <span>
+                                      {STATUS_LABELS_IT[st.id] ?? st.id}
+                                    </span>
+                                  </span>
+                                ))}
+                              </span>
+                            )}
+                          </button>
                           <div className="flex flex-wrap items-center gap-1">
                             <button
                               type="button"

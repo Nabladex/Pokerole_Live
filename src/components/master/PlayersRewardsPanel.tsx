@@ -190,6 +190,13 @@ export function PlayersRewardsPanel({
                 >
                   Tutta la Stanza
                 </button>
+                <button
+                  type="button"
+                  onClick={() => setSelectedRewardPlayerIds([])}
+                  className="pr-btn-compact rounded border border-[var(--pr-border-strong)] bg-[var(--pr-surface)] px-2 py-0.5 text-[11px] font-semibold text-[var(--pr-text-muted)] hover:bg-[var(--pr-surface-hover)]"
+                >
+                  Nessuno
+                </button>
               </div>
             </div>
             <div className="flex flex-wrap gap-1.5">
