@@ -25,6 +25,7 @@ import { RankBadge } from './RankBadge';
 import { PokeballIcon, RankIcon } from './icons';
 import { StatusDotIndicator } from './icons/CorebookSymbols';
 import { ConfirmAlertDialog } from './ui/ConfirmAlertDialog';
+import { useModalDialog } from './ui/useModalDialog';
 
 interface LiveRoomDialogProps {
   open: boolean;
@@ -49,9 +50,11 @@ function legacyCopyText(text: string): boolean {
   }
 }
 
-export function LiveRoomDialog({ open, onClose }: LiveRoomDialogProps) {
+export function LiveRoomDialog({
+  open,
+  onClose: onCloseProp,
+}: LiveRoomDialogProps) {
   const { lang, t } = useI18n();
-  const dialogRef = useRef<HTMLDialogElement>(null);
   const joinNameInputRef = useRef<HTMLInputElement>(null);
   const titleId = useId();
   const joinCodeId = useId();
@@ -110,15 +113,20 @@ export function LiveRoomDialog({ open, onClose }: LiveRoomDialogProps) {
     setWasOpen(false);
   }
 
-  useEffect(() => {
-    const dialog = dialogRef.current;
-    if (!dialog) return;
-    if (open && !dialog.open) {
-      dialog.showModal();
-    } else if (!open && dialog.open) {
-      dialog.close();
-    }
-  }, [open]);
+  const {
+    dialogRef,
+    requestClose: onClose,
+    handleCancel,
+    handleClose: handleDialogClose,
+  } = useModalDialog({
+    open,
+    onClose: () => {
+      clearError();
+      clearPendingNameConflict();
+      setRoomDialogIntent(null);
+      onCloseProp();
+    },
+  });
 
   useEffect(() => {
     return () => {
@@ -245,7 +253,8 @@ export function LiveRoomDialog({ open, onClose }: LiveRoomDialogProps) {
     <dialog
       ref={dialogRef}
       aria-labelledby={titleId}
-      onClose={handleClose}
+      onCancel={handleCancel}
+      onClose={handleDialogClose}
       onClick={(e) => {
         if (e.target === e.currentTarget) handleClose();
       }}
@@ -341,8 +350,7 @@ export function LiveRoomDialog({ open, onClose }: LiveRoomDialogProps) {
         {isInRoom && roomCode ? (
           <div className="space-y-4">
             {hostAuthMismatch && (
-              <div
-                role="status"
+              <output
                 className="flex items-start gap-2 rounded-xl border p-3 text-xs font-medium"
                 style={{
                   borderColor: 'color-mix(in oklab, var(--pr-accent-gold) 48%, transparent)',
@@ -356,7 +364,7 @@ export function LiveRoomDialog({ open, onClose }: LiveRoomDialogProps) {
                   aria-hidden="true"
                 />
                 <span>{t('liveRoom.hostAuthMismatchWarning')}</span>
-              </div>
+              </output>
             )}
 
             {/* Active Room Status Card */}

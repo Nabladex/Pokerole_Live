@@ -1,33 +1,33 @@
-import { useEffect, useId, useRef } from 'react';
+import { useId } from 'react';
 import { Database, HardDrive, ShieldCheck, Sparkles, X } from 'lucide-react';
 import { useI18n } from '../i18n';
 import { PokeballIcon } from './icons';
+import { useModalDialog } from './ui/useModalDialog';
 
 interface PrivacyDialogProps {
   open: boolean;
   onClose: () => void;
 }
 
-export function PrivacyDialog({ open, onClose }: PrivacyDialogProps) {
+export function PrivacyDialog({
+  open,
+  onClose: onCloseProp,
+}: PrivacyDialogProps) {
   const { t } = useI18n();
-  const dialogRef = useRef<HTMLDialogElement>(null);
+  const {
+    dialogRef,
+    requestClose: onClose,
+    handleCancel,
+    handleClose,
+  } = useModalDialog({ open, onClose: onCloseProp });
   const titleId = useId();
-
-  useEffect(() => {
-    const dialog = dialogRef.current;
-    if (!dialog) return;
-    if (open && !dialog.open) {
-      dialog.showModal();
-    } else if (!open && dialog.open) {
-      dialog.close();
-    }
-  }, [open]);
 
   return (
     <dialog
       ref={dialogRef}
       aria-labelledby={titleId}
-      onClose={onClose}
+      onCancel={handleCancel}
+      onClose={handleClose}
       onClick={(e) => {
         if (e.target === dialogRef.current) onClose();
       }}

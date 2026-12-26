@@ -42,6 +42,7 @@ import {
 import { PokemonSprite } from './PokemonSprite';
 import { RankBadge } from './RankBadge';
 import { TypeBadge } from './TypeBadge';
+import { useModalDialog } from './ui/useModalDialog';
 
 type PokedexStatusFilter = 'all' | 'caught' | 'seen_only' | 'unseen';
 
@@ -82,9 +83,18 @@ interface PokedexDialogProps {
   data: GameData | null;
 }
 
-export function PokedexDialog({ open, onClose, data }: PokedexDialogProps) {
+export function PokedexDialog({
+  open,
+  onClose: onCloseProp,
+  data,
+}: PokedexDialogProps) {
   const { t, lang } = useI18n();
-  const dialogRef = useRef<HTMLDialogElement>(null);
+  const {
+    dialogRef,
+    requestClose: onClose,
+    handleCancel,
+    handleClose,
+  } = useModalDialog({ open, onClose: onCloseProp });
   const titleId = useId();
 
   const trainer = useGameStore((s) => s.trainer);
@@ -145,16 +155,6 @@ export function PokedexDialog({ open, onClose, data }: PokedexDialogProps) {
     null,
   );
   const noticeTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
-
-  useEffect(() => {
-    const dialog = dialogRef.current;
-    if (!dialog) return;
-    if (open && !dialog.open) {
-      dialog.showModal();
-    } else if (!open && dialog.open) {
-      dialog.close();
-    }
-  }, [open]);
 
   useEffect(() => {
     if (!open || !selectedSpeciesId || !data) return;
@@ -401,10 +401,8 @@ export function PokedexDialog({ open, onClose, data }: PokedexDialogProps) {
     <dialog
       ref={dialogRef}
       aria-labelledby={titleId}
-      onCancel={(e) => {
-        e.preventDefault();
-        onClose();
-      }}
+      onCancel={handleCancel}
+      onClose={handleClose}
       onClick={(e) => {
         if (e.target === dialogRef.current) onClose();
       }}
@@ -539,16 +537,15 @@ export function PokedexDialog({ open, onClose, data }: PokedexDialogProps) {
         </div>
 
         {notice && (
-          <div
-            role="status"
-            className={`rounded-lg border px-3 py-2 text-xs font-semibold ${
+          <output
+            className={`block rounded-lg border px-3 py-2 text-xs font-semibold ${
               notice.ok
                 ? 'border-[var(--pr-accent-emerald)]/50 bg-[var(--pr-chip-emerald-bg)] text-[var(--pr-accent-emerald-text)]'
                 : 'border-[var(--pr-accent-crimson)]/50 bg-[var(--pr-chip-crimson-bg)] text-[var(--pr-accent-crimson-text)]'
             }`}
           >
             {notice.text}
-          </div>
+          </output>
         )}
 
         {/* Selected Species Editorial Detail Card (aligned to Corebook p.138) */}

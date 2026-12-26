@@ -1,4 +1,4 @@
-import { useEffect, useId, useMemo, useRef, useState } from 'react';
+import { useId, useMemo, useRef, useState } from 'react';
 import {
   Check,
   Minus,
@@ -29,6 +29,7 @@ import {
 } from '../i18n';
 import { useRovingTablist } from '../hooks/useRovingTablist';
 import { FormField } from './ui/FormField';
+import { useModalDialog } from './ui/useModalDialog';
 import { useGameStore } from '../store/useGameStore';
 import { useRoomStore } from '../store/useRoomStore';
 import {
@@ -189,9 +190,14 @@ function clampInt(
   return Math.max(min, Math.min(max, Math.trunc(parsed)));
 }
 
-export function TrainerDialog({ open, onClose }: TrainerDialogProps) {
+export function TrainerDialog({ open, onClose: onCloseProp }: TrainerDialogProps) {
   const { t, lang } = useI18n();
-  const dialogRef = useRef<HTMLDialogElement>(null);
+  const {
+    dialogRef,
+    requestClose: onClose,
+    handleCancel,
+    handleClose,
+  } = useModalDialog({ open, onClose: onCloseProp });
   const avatarInputRef = useRef<HTMLInputElement>(null);
   const [avatarBusy, setAvatarBusy] = useState(false);
   const [avatarError, setAvatarError] = useState<string | null>(null);
@@ -269,16 +275,6 @@ export function TrainerDialog({ open, onClose }: TrainerDialogProps) {
   const awardBusyRef = useRef(false);
   const [moneyDraft, setMoneyDraft] = useState<string | null>(null);
   const [badgesDraft, setBadgesDraft] = useState<string | null>(null);
-
-  useEffect(() => {
-    const dialog = dialogRef.current;
-    if (!dialog) return;
-    if (open && !dialog.open) {
-      dialog.showModal();
-    } else if (!open && dialog.open) {
-      dialog.close();
-    }
-  }, [open]);
 
   const toggleTrainerStatus = (statusId: StatusAilmentId) => {
     const existing = trainer.statuses ?? [];
@@ -462,7 +458,8 @@ export function TrainerDialog({ open, onClose }: TrainerDialogProps) {
     <dialog
       ref={dialogRef}
       aria-labelledby={titleId}
-      onClose={onClose}
+      onCancel={handleCancel}
+      onClose={handleClose}
       onClick={(e) => {
         if (e.target === e.currentTarget) onClose();
       }}

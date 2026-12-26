@@ -27,6 +27,7 @@ import type {
 } from '../../types';
 import { CheckboxField } from '../ui/CheckboxField';
 import { FormField } from '../ui/FormField';
+import { useModalDialog } from '../ui/useModalDialog';
 import { MapToggleButton } from './MapToggleButton';
 
 interface MapEditorModalProps {
@@ -58,12 +59,17 @@ export function MapEditorModal({
   editingMap,
   allMaps,
   isRoomLive = false,
-  onClose,
+  onClose: onCloseProp,
   onSave,
   onPatch,
   onDelete,
 }: MapEditorModalProps) {
-  const dialogRef = useRef<HTMLDialogElement>(null);
+  const {
+    dialogRef,
+    requestClose: onClose,
+    handleCancel,
+    handleClose,
+  } = useModalDialog({ open, onClose: onCloseProp });
   const fileInputRef = useRef<HTMLInputElement>(null);
   const titleId = useId();
   const { t } = useI18n();
@@ -101,44 +107,46 @@ export function MapEditorModal({
   const [uploadError, setUploadError] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
   const [submitError, setSubmitError] = useState<string | null>(null);
+  const [lastSyncKey, setLastSyncKey] = useState<string>('');
+
+  const syncKey = open ? `open:${editingMap?.id ?? 'new'}:${editingMap?.imageAssetId ?? ''}:${editingMap?.imageUrl ?? ''}` : '';
+  if (open && syncKey !== lastSyncKey) {
+    setLastSyncKey(syncKey);
+    setName(editingMap?.name ?? '');
+    setMode(editingMap?.mode ?? 'exploration');
+    setBackgroundKind(editingMap?.backgroundKind ?? 'preset');
+    setPresetId(editingMap?.presetId ?? 'summer-resort-town');
+    setImageUrl(editingMap?.imageUrl ?? '');
+    setImageAssetId(editingMap?.imageAssetId ?? '');
+    setExternalUrlDraft(
+      editingMap?.imageUrl && !editingMap.imageUrl.startsWith('data:')
+        ? editingMap.imageUrl
+        : '',
+    );
+    setAspectRatio(editingMap?.aspectRatio ?? 1.35);
+    setShowGrid(editingMap?.showGrid ?? false);
+    setSnapToGrid(editingMap?.snapToGrid ?? false);
+    setGridCols(editingMap?.gridCols ?? 12);
+    setGridRows(editingMap?.gridRows ?? 8);
+    setMetersPerCell(editingMap?.metersPerCell ?? 1.5);
+    setUploadError(null);
+    setSubmitError(null);
+    setSaving(false);
+  } else if (!open && lastSyncKey !== '') {
+    setLastSyncKey('');
+  }
 
   useEffect(() => {
-    const dialog = dialogRef.current;
-    if (!dialog) return;
-    if (open && !dialog.open) {
-      setName(editingMap?.name ?? '');
-      setMode(editingMap?.mode ?? 'exploration');
-      setBackgroundKind(editingMap?.backgroundKind ?? 'preset');
-      setPresetId(editingMap?.presetId ?? 'summer-resort-town');
-      setImageUrl(editingMap?.imageUrl ?? '');
-      setImageAssetId(editingMap?.imageAssetId ?? '');
-      setExternalUrlDraft(
-        editingMap?.imageUrl && !editingMap.imageUrl.startsWith('data:')
-          ? editingMap.imageUrl
-          : '',
-      );
-      if (
-        isRoomLive &&
-        editingMap?.imageAssetId &&
-        !editingMap.imageUrl &&
-        useRoomStore.getState().roomCode
-      ) {
-        void ensureRoomMapAssetLoaded(editingMap.imageAssetId);
-      }
-      setAspectRatio(editingMap?.aspectRatio ?? 1.35);
-      setShowGrid(editingMap?.showGrid ?? false);
-      setSnapToGrid(editingMap?.snapToGrid ?? false);
-      setGridCols(editingMap?.gridCols ?? 12);
-      setGridRows(editingMap?.gridRows ?? 8);
-      setMetersPerCell(editingMap?.metersPerCell ?? 1.5);
-      setUploadError(null);
-      setSubmitError(null);
-      setSaving(false);
-      dialog.showModal();
-    } else if (!open && dialog.open) {
-      dialog.close();
+    if (
+      open &&
+      isRoomLive &&
+      editingMap?.imageAssetId &&
+      !editingMap.imageUrl &&
+      useRoomStore.getState().roomCode
+    ) {
+      void ensureRoomMapAssetLoaded(editingMap.imageAssetId);
     }
-  }, [open, editingMap]);
+  }, [open, editingMap, isRoomLive, ensureRoomMapAssetLoaded]);
 
   const replacedMapBgBytes = editingMap?.imageUrl?.startsWith('data:')
     ? estimateDataUrlBytes(editingMap.imageUrl)
@@ -374,7 +382,8 @@ export function MapEditorModal({
     <dialog
       ref={dialogRef}
       aria-labelledby={titleId}
-      onClose={onClose}
+      onCancel={handleCancel}
+      onClose={handleClose}
       onClick={(e) => {
         if (e.target === dialogRef.current) onClose();
       }}
