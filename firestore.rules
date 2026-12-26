@@ -118,25 +118,21 @@ service cloud.firestore {
 
       function isParentRoomLegacyUnbound() {
         return !parentRoomExists()
-          || !('masterUid' in parentRoomData())
-          || parentRoomData().masterUid == null;
+          || parentRoomData().get('masterUid', null) == null;
       }
 
       function isParentRoomMaster() {
+        let roomExists = parentRoomExists();
         return isSignedIn()
           && (
             (
-              parentRoomExists()
-              && 'masterUid' in parentRoomData()
-              && parentRoomData().masterUid is string
-              && parentRoomData().masterUid == request.auth.uid
+              roomExists
+              && parentRoomData().get('masterUid', null) == request.auth.uid
             )
             || (
-              !parentRoomExists()
+              !roomExists
               && existsAfter(/databases/$(database)/documents/rooms/$(roomCode))
-              && 'masterUid' in getAfter(/databases/$(database)/documents/rooms/$(roomCode)).data
-              && getAfter(/databases/$(database)/documents/rooms/$(roomCode)).data.masterUid is string
-              && getAfter(/databases/$(database)/documents/rooms/$(roomCode)).data.masterUid == request.auth.uid
+              && getAfter(/databases/$(database)/documents/rooms/$(roomCode)).data.get('masterUid', null) == request.auth.uid
             )
           );
       }
@@ -181,14 +177,13 @@ service cloud.firestore {
         }
 
         function isLegacyRootPlayerSelfMigration(pid) {
-          return 'players' in parentRoomData()
-            && parentRoomData().players is map
-            && pid in parentRoomData().players
-            && parentRoomData().players[pid] is map
-            && parentRoomData().players[pid].role == 'player'
-            && 'authUid' in parentRoomData().players[pid]
-            && parentRoomData().players[pid].authUid is string
-            && parentRoomData().players[pid].authUid == request.auth.uid;
+          let room = parentRoomData();
+          return 'players' in room
+            && room.players is map
+            && pid in room.players
+            && room.players[pid] is map
+            && room.players[pid].get('role', null) == 'player'
+            && room.players[pid].get('authUid', null) == request.auth.uid;
         }
 
         function isEmptyPlayerPokedex(pokedex) {
@@ -199,36 +194,19 @@ service cloud.firestore {
 
         function matchesLegacyRootPlayerGameplayState(pid, data) {
           let rootPlayer = parentRoomData().players[pid];
-          return (
-            (!('team' in rootPlayer) && data.team is list && data.team.size() == 0)
-            || ('team' in rootPlayer && data.team == rootPlayer.team)
-          )
-          && (
-            (!('pcBox' in rootPlayer) && (!('pcBox' in data) || (data.pcBox is list && data.pcBox.size() == 0)))
-            || ('pcBox' in rootPlayer && 'pcBox' in data && data.pcBox == rootPlayer.pcBox)
-          )
-          && (
-            (!('money' in rootPlayer) && !('money' in data))
-            || ('money' in rootPlayer && 'money' in data && data.money == rootPlayer.money)
-          )
-          && (
-            (!('inventory' in rootPlayer) && (!('inventory' in data) || (data.inventory is map && data.inventory.size() == 0)))
-            || ('inventory' in rootPlayer && 'inventory' in data && data.inventory == rootPlayer.inventory)
-          )
-          && (
-            (!('pokedex' in rootPlayer) && (!('pokedex' in data) || isEmptyPlayerPokedex(data.pokedex)))
-            || ('pokedex' in rootPlayer && 'pokedex' in data && data.pokedex == rootPlayer.pokedex)
-          )
-          && (
-            (!('eggs' in rootPlayer) && (!('eggs' in data) || (data.eggs is list && data.eggs.size() == 0)))
-            || ('eggs' in rootPlayer && 'eggs' in data && data.eggs == rootPlayer.eggs)
-          );
+          return ('team' in rootPlayer ? data.team == rootPlayer.team : (data.team is list && data.team.size() == 0))
+            && ('pcBox' in rootPlayer ? ('pcBox' in data && data.pcBox == rootPlayer.pcBox) : (!('pcBox' in data) || (data.pcBox is list && data.pcBox.size() == 0)))
+            && ('money' in rootPlayer ? ('money' in data && data.money == rootPlayer.money) : !('money' in data))
+            && ('inventory' in rootPlayer ? ('inventory' in data && data.inventory == rootPlayer.inventory) : (!('inventory' in data) || (data.inventory is map && data.inventory.size() == 0)))
+            && ('pokedex' in rootPlayer ? ('pokedex' in data && data.pokedex == rootPlayer.pokedex) : (!('pokedex' in data) || isEmptyPlayerPokedex(data.pokedex)))
+            && ('eggs' in rootPlayer ? ('eggs' in data && data.eggs == rootPlayer.eggs) : (!('eggs' in data) || (data.eggs is list && data.eggs.size() == 0)));
         }
 
         function isManualPokedexAddLocked() {
-          return 'arena' in parentRoomData()
-            && parentRoomData().arena is map
-            && 'lockManualPokedexAdd' in parentRoomData().arena
+          let room = parentRoomData();
+          return 'arena' in room
+            && room.arena is map
+            && 'lockManualPokedexAdd' in room.arena
             && parentRoomData().arena.lockManualPokedexAdd == true;
         }
 
@@ -298,13 +276,6 @@ service cloud.firestore {
             && !isParentRoomLegacyUnbound()
             && parentRoomData().hostId is string
             && playerId != parentRoomData().hostId
-            && (
-              isUidBoundPlayerId(playerId)
-              || (
-                isLegacyRootPlayerSelfMigration(playerId)
-                && matchesLegacyRootPlayerGameplayState(playerId, request.resource.data)
-              )
-            )
             && request.resource.data.keys().hasOnly([
               'playerId',
               'authUid',
@@ -335,10 +306,20 @@ service cloud.firestore {
             && 'lastPatchId' in request.resource.data
             && validPlayerSchemaBounds(request.resource.data)
             && (
-              !isManualPokedexAddLocked()
-              || validInitialLockedPokedexAndEggs(request.resource.data)
+              (
+                isUidBoundPlayerId(playerId)
+                && (
+                  !isManualPokedexAddLocked()
+                  || validInitialLockedPokedexAndEggs(request.resource.data)
+                  || (
+                    isLegacyRootPlayerSelfMigration(playerId)
+                    && matchesLegacyRootPlayerGameplayState(playerId, request.resource.data)
+                  )
+                )
+              )
               || (
-                isLegacyRootPlayerSelfMigration(playerId)
+                !isUidBoundPlayerId(playerId)
+                && isLegacyRootPlayerSelfMigration(playerId)
                 && matchesLegacyRootPlayerGameplayState(playerId, request.resource.data)
               )
             )
@@ -906,15 +887,13 @@ service cloud.firestore {
         }
 
         function isRootPlayerUnbound(pid) {
-          return 'players' in parentRoomData()
-            && parentRoomData().players is map
-            && pid in parentRoomData().players
-            && parentRoomData().players[pid] is map
-            && parentRoomData().players[pid].role == 'player'
-            && (
-              !('authUid' in parentRoomData().players[pid])
-              || parentRoomData().players[pid].authUid == null
-            );
+          let room = parentRoomData();
+          return 'players' in room
+            && room.players is map
+            && pid in room.players
+            && room.players[pid] is map
+            && room.players[pid].get('role', null) == 'player'
+            && room.players[pid].get('authUid', null) == null;
         }
 
         function isTargetSeatUnbound(pid) {
