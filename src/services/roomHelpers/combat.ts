@@ -10,6 +10,7 @@ import {
   type DamageRollResult,
   type PostMoveEffectsResult,
 } from '../../engine/combat';
+import type { InitiativeRollResult } from '../../engine/dice';
 import { cleanPokemonAfterBattle } from '../../engine/encounters';
 import {
   isAirBalloonActive,
@@ -21,6 +22,7 @@ import {
   applyBatonPassPayload,
   applyPerishSongToCombatant,
   applyTransformToPokemon,
+  clearSwitchResetVolatiles,
   createSubstituteForPokemon,
   doesMoveBypassSubstitute,
   extractBatonPassPayload,
@@ -50,13 +52,16 @@ import type {
   CombatantTurnEntry,
   DefenseRuleMode,
   DetailedStatModifiers,
+  EntryHazardId,
   ItemData,
   MoveData,
   PendingEntryAbilityPrompt,
   PokemonInstance,
   PokemonSpecies,
   PokemonTransformSnapshot,
+  ScreenId,
   StatModifiers,
+  TerrainId,
   TurnTrackerState,
   WeatherId,
 } from '../../types';
@@ -67,6 +72,7 @@ import {
   cloneModifierChannels,
   enqueueEntryAbilityPrompts,
   ensureBattlefield,
+  type CombatStatChangeOutcome,
 } from './combatAbilities';
 import {
   clearPendingReactionBatchInArena,
@@ -159,6 +165,12 @@ export interface CombatHitResolutionPayload {
     >
   >;
   postMoveEffects?: Partial<PostMoveEffectsResult>;
+  nextTerrain?: TerrainId;
+  terrainRoundsLeft?: number;
+  addAttackerScreen?: ScreenId;
+  screenRoundsLeft?: number;
+  addDefenderHazard?: EntryHazardId;
+  weatherRoundsLeft?: number;
   attackerStatChanges?: Partial<StatModifiers>;
   defenderStatChanges?: Partial<StatModifiers>;
   attackerSide?: 'attacker' | 'defender';
@@ -180,6 +192,7 @@ export function resolveCombatHitResolutionState(params: {
   defenderPokemon?: PokemonInstance;
   nextArena: ArenaState;
   nextWeather: WeatherId;
+  statChangeOutcomes: CombatStatChangeOutcome[];
   defenderEmergencyPivotPokemonId?: string;
 } {
   const now = params.now ?? Date.now();
@@ -197,17 +210,26 @@ export function resolveCombatHitResolutionState(params: {
     : undefined;
   let nextWeather: WeatherId = params.weather;
   const autoNotes: string[] = [];
-  if (payload.weather !== undefined && payload.weather !== params.weather) {
+  const statChangeOutcomes: CombatStatChangeOutcome[] = [];
+  const requestedWeather =
+    payload.weather ?? payload.postMoveEffects?.nextWeather ?? undefined;
+  const requestedWeatherRounds =
+    payload.weatherRoundsLeft ?? payload.postMoveEffects?.weatherRounds;
+  let weatherApplied = false;
+  if (requestedWeather !== undefined && requestedWeather !== params.weather) {
     const weatherOverwrite = canOverwriteWeather(
       params.weather,
-      payload.weather,
+      requestedWeather,
       { masterOverride: payload.masterOverride },
     );
     if (weatherOverwrite.allowed) {
-      nextWeather = payload.weather;
+      nextWeather = requestedWeather;
+      weatherApplied = true;
     } else if (weatherOverwrite.reasonIt) {
       autoNotes.push(`⚠️ ${weatherOverwrite.reasonIt}`);
     }
+  } else if (requestedWeather !== undefined && requestedWeather === params.weather) {
+    weatherApplied = true;
   }
 
   const patch = payload.arenaPatch ?? {};
@@ -218,6 +240,20 @@ export function resolveCombatHitResolutionState(params: {
       ? { pendingReaction: null, pendingReactions: [] }
       : {}),
   });
+  if (
+    weatherApplied &&
+    requestedWeatherRounds !== undefined &&
+    Number.isFinite(requestedWeatherRounds)
+  ) {
+    const bf = ensureBattlefield(nextArena.battlefield);
+    nextArena = {
+      ...nextArena,
+      battlefield: {
+        ...bf,
+        weatherRoundsLeft: Math.max(0, Math.floor(requestedWeatherRounds)),
+      },
+    };
+  }
 
   const dmg = payload.damageResult;
   const post = payload.postMoveEffects;
@@ -414,6 +450,8 @@ export function resolveCombatHitResolutionState(params: {
       changes: payload.attackerStatChanges,
       isSelfInflicted: true,
       logs: autoNotes,
+      allowMasterOverride: payload.masterOverride,
+      outcomes: statChangeOutcomes,
     });
   }
   if (post?.attackerStatChanges) {
@@ -425,6 +463,8 @@ export function resolveCombatHitResolutionState(params: {
       changes: post.attackerStatChanges,
       isSelfInflicted: true,
       logs: autoNotes,
+      allowMasterOverride: payload.masterOverride,
+      outcomes: statChangeOutcomes,
     });
   }
   if (payload.defenderStatChanges) {
@@ -448,6 +488,8 @@ export function resolveCombatHitResolutionState(params: {
         changes: payload.defenderStatChanges,
         isSelfInflicted: false,
         logs: autoNotes,
+        allowMasterOverride: payload.masterOverride,
+        outcomes: statChangeOutcomes,
       });
     }
   }
@@ -472,29 +514,56 @@ export function resolveCombatHitResolutionState(params: {
         changes: post.defenderStatBoosts,
         isSelfInflicted: false,
         logs: autoNotes,
+        allowMasterOverride: payload.masterOverride,
+        outcomes: statChangeOutcomes,
       });
     }
   }
 
   // 6. Pulizia & Effetti di Campo Post-Mossa
-  if (post) {
+  const effectiveNextTerrain = payload.nextTerrain ?? post?.nextTerrain ?? null;
+  const effectiveTerrainRounds =
+    payload.terrainRoundsLeft ?? post?.terrainRounds;
+  const effectiveAddAttackerScreen =
+    payload.addAttackerScreen ?? post?.addAttackerScreen ?? null;
+  const effectiveScreenRounds = payload.screenRoundsLeft ?? post?.screenRounds;
+  const effectiveAddDefenderHazard =
+    payload.addDefenderHazard ?? post?.addDefenderHazard ?? null;
+
+  if (
+    post ||
+    effectiveNextTerrain ||
+    effectiveAddAttackerScreen ||
+    effectiveAddDefenderHazard
+  ) {
     let bf = ensureBattlefield(nextArena.battlefield);
     let bfDirty = false;
-    if (post.clearAttackerHazards) {
+    if (post?.clearAttackerHazards) {
       const hzKey =
         attackerSide === 'attacker' ? 'attackerHazards' : 'defenderHazards';
       bf = { ...bf, [hzKey]: [] };
       bfDirty = true;
     }
-    if (post.clearAllHazards) {
+    if (post?.clearAllHazards) {
       bf = { ...bf, attackerHazards: [], defenderHazards: [] };
       bfDirty = true;
     }
-    if (post.clearTerrain) {
+    if (post?.clearTerrain) {
       bf = { ...bf, terrain: 'none', terrainRoundsLeft: 0 };
       bfDirty = true;
     }
-    if (post.clearAllScreens) {
+    if (effectiveNextTerrain) {
+      bf = {
+        ...bf,
+        terrain: effectiveNextTerrain,
+        ...(effectiveTerrainRounds !== undefined &&
+        Number.isFinite(effectiveTerrainRounds)
+          ? { terrainRoundsLeft: Math.max(0, Math.floor(effectiveTerrainRounds)) }
+          : {}),
+      };
+      bfDirty = true;
+    }
+    if (post?.clearAllScreens) {
       bf = {
         ...bf,
         attackerScreens: [],
@@ -503,7 +572,52 @@ export function resolveCombatHitResolutionState(params: {
       };
       bfDirty = true;
     }
-    if (post.setAttackerTailwindRounds && post.setAttackerTailwindRounds > 0) {
+    if (effectiveAddAttackerScreen) {
+      const scKey =
+        attackerSide === 'attacker' ? 'attackerScreens' : 'defenderScreens';
+      const existingScreens = bf[scKey] ?? [];
+      const nextSideScreens = existingScreens.includes(effectiveAddAttackerScreen)
+        ? existingScreens
+        : [...existingScreens, effectiveAddAttackerScreen];
+      const prevTimers = bf.screenRoundsLeft ?? { attacker: {}, defender: {} };
+      const sideTimerKey = attackerSide;
+      const otherSideTimerKey = defenderSide;
+      bf = {
+        ...bf,
+        [scKey]: nextSideScreens,
+        ...(effectiveScreenRounds !== undefined &&
+        Number.isFinite(effectiveScreenRounds)
+          ? {
+              screenRoundsLeft: {
+                [sideTimerKey]: {
+                  ...(prevTimers[sideTimerKey] ?? {}),
+                  [effectiveAddAttackerScreen]: Math.max(
+                    0,
+                    Math.floor(effectiveScreenRounds),
+                  ),
+                },
+                [otherSideTimerKey]: {
+                  ...(prevTimers[otherSideTimerKey] ?? {}),
+                },
+              } as BattlefieldState['screenRoundsLeft'],
+            }
+          : {}),
+      };
+      bfDirty = true;
+    }
+    if (effectiveAddDefenderHazard) {
+      const hzKey =
+        defenderSide === 'attacker' ? 'attackerHazards' : 'defenderHazards';
+      const existingHazards = bf[hzKey] ?? [];
+      if (!existingHazards.includes(effectiveAddDefenderHazard)) {
+        bf = {
+          ...bf,
+          [hzKey]: [...existingHazards, effectiveAddDefenderHazard],
+        };
+        bfDirty = true;
+      }
+    }
+    if (post?.setAttackerTailwindRounds && post.setAttackerTailwindRounds > 0) {
       const twKey =
         attackerSide === 'attacker'
           ? 'attackerTailwindRounds'
@@ -518,6 +632,7 @@ export function resolveCombatHitResolutionState(params: {
           changes: { strength: 1 },
           isSelfInflicted: true,
           logs: autoNotes,
+          outcomes: statChangeOutcomes,
         });
         autoNotes.push(`💨 ${attacker.nickname} (Vento Propizio): +1 Forza!`);
       }
@@ -525,6 +640,8 @@ export function resolveCombatHitResolutionState(params: {
     if (bfDirty) {
       nextArena = { ...nextArena, battlefield: bf };
     }
+
+    if (post) {
 
     if (post.resetAllStatModifiers) {
       nextArena = {
@@ -672,6 +789,7 @@ export function resolveCombatHitResolutionState(params: {
           `🧬 ${attacker.nickname} si trasforma in ${fallbackSnapshot.copiedName}!`,
         );
       }
+    }
     }
   }
 
@@ -829,6 +947,7 @@ export function resolveCombatHitResolutionState(params: {
     defenderPokemon: defender,
     nextArena,
     nextWeather,
+    statChangeOutcomes,
     ...(defenderEmergencyPivotPokemonId
       ? { defenderEmergencyPivotPokemonId }
       : {}),
@@ -893,6 +1012,7 @@ export function applyCombatHitResolutionInRoomDoc(
 ): {
   nextArena: ArenaState;
   nextWeather: WeatherId;
+  statChangeOutcomes: CombatStatChangeOutcome[];
   defenderEmergencyPivotPokemonId?: string;
   firestoreFields: Record<string, unknown>;
 } {
@@ -929,7 +1049,9 @@ export function applyCombatHitResolutionInRoomDoc(
     ...syncRes.firestoreFields,
     ...liveBattleFields,
     arena: resolved.nextArena,
-    ...(payload.weather !== undefined || resolved.nextWeather !== normalizedDoc.weather
+    ...(payload.weather !== undefined ||
+    payload.postMoveEffects?.nextWeather !== undefined ||
+    resolved.nextWeather !== normalizedDoc.weather
       ? { weather: resolved.nextWeather }
       : {}),
     updatedAt: now,
@@ -938,9 +1060,257 @@ export function applyCombatHitResolutionInRoomDoc(
   return {
     nextArena: resolved.nextArena,
     nextWeather: resolved.nextWeather,
+    statChangeOutcomes: resolved.statChangeOutcomes,
     ...(resolved.defenderEmergencyPivotPokemonId
       ? { defenderEmergencyPivotPokemonId: resolved.defenderEmergencyPivotPokemonId }
       : {}),
+    firestoreFields,
+  };
+}
+
+export interface CombatantSwitchPayload {
+  side: 'attacker' | 'defender';
+  nextRefId: string | null;
+  outgoingRefId?: string | null;
+  isPivot?: boolean;
+  passesStatBoosts?: boolean;
+  savedActionNumber?: number;
+  savedModifiers?: StatModifiers;
+  savedModifierChannels?: DetailedStatModifiers;
+  savedInit?: InitiativeRollResult | null;
+  updatedOutgoingPokemon?: PokemonInstance;
+  updatedIncomingPokemon?: PokemonInstance;
+  battlefieldPatch?: Partial<BattlefieldState>;
+  nextTurnTracker?: TurnTrackerState;
+  nextActionNumber?: number;
+  incomingDexModifierDelta?: number;
+  clearPendingReaction?: boolean;
+  logEntries?: CombatLogEntry[];
+  liveBattlePatch?: Partial<RoomLiveBattleState>;
+}
+
+export function applyCombatantSwitchInRoomDoc(
+  roomDoc: RoomDocument,
+  payload: CombatantSwitchPayload,
+  patchId: string = generatePatchId(),
+  now: number = Date.now(),
+): {
+  nextArena: ArenaState;
+  firestoreFields: Record<string, unknown>;
+} {
+  const normalizedDoc = normalizeRoomDocument(roomDoc);
+  const arena = normalizeArenaState(normalizedDoc.arena);
+  const idKey = payload.side === 'attacker' ? 'attackerId' : 'defenderId';
+  const modKey =
+    payload.side === 'attacker' ? 'attackerModifiers' : 'defenderModifiers';
+  const chanKey =
+    payload.side === 'attacker'
+      ? 'attackerModifierChannels'
+      : 'defenderModifierChannels';
+  const actionKey =
+    payload.side === 'attacker'
+      ? 'attackerActionNumber'
+      : 'defenderActionNumber';
+
+  const outgoingRefId = payload.outgoingRefId ?? arena[idKey];
+  const isActuallyChanging = Boolean(
+    outgoingRefId && payload.nextRefId !== outgoingRefId,
+  );
+
+  // 1. Outgoing volatile reset + incoming hazard/berry Pokémon updates
+  const toSyncById = new Map<string, PokemonInstance>();
+  if (payload.updatedOutgoingPokemon) {
+    toSyncById.set(
+      payload.updatedOutgoingPokemon.instanceId,
+      normalizePokemonInstance(payload.updatedOutgoingPokemon),
+    );
+  } else if (isActuallyChanging && outgoingRefId) {
+    const combatants = buildRoomCombatants(normalizedDoc, '');
+    const outgoing = resolveRoomCombatant(combatants, outgoingRefId);
+    if (outgoing) {
+      const p = outgoing.pokemon;
+      const needsReset =
+        p.choiceLockedMoveId ||
+        p.flinched ||
+        (p.trappedRounds ?? 0) > 0 ||
+        p.chargingMove ||
+        p.outOfRange ||
+        p.transformedState ||
+        (p.substituteHp ?? 0) > 0 ||
+        (p.perishSongRounds ?? 0) > 0;
+      if (needsReset) {
+        const cleaned: PokemonInstance = {
+          ...clearSwitchResetVolatiles(p),
+          choiceLockedMoveId: null,
+          flinched: false,
+          trappedRounds: 0,
+          chargingMove: null,
+          outOfRange: null,
+        };
+        toSyncById.set(cleaned.instanceId, normalizePokemonInstance(cleaned));
+      }
+    }
+  }
+  if (payload.updatedIncomingPokemon) {
+    toSyncById.set(
+      payload.updatedIncomingPokemon.instanceId,
+      normalizePokemonInstance(payload.updatedIncomingPokemon),
+    );
+  }
+
+  const updatedList = Array.from(toSyncById.values());
+  const syncRes =
+    updatedList.length > 0
+      ? syncPokemonsAcrossRoomDoc(normalizedDoc, updatedList, patchId, now)
+      : {
+          wildRoster: normalizedDoc.wildRoster,
+          firestoreFields: {} as Record<string, unknown>,
+        };
+
+  // 2. Battlefield allySideIds / foeSideIds sync (preserving persisted timers)
+  let nextBattlefield = ensureBattlefield(arena.battlefield);
+  if (payload.battlefieldPatch) {
+    nextBattlefield = {
+      ...nextBattlefield,
+      ...payload.battlefieldPatch,
+    };
+  }
+  if (
+    isActuallyChanging &&
+    outgoingRefId &&
+    payload.nextRefId &&
+    !payload.battlefieldPatch?.allySideIds &&
+    !payload.battlefieldPatch?.foeSideIds
+  ) {
+    const prevAlly = nextBattlefield.allySideIds ?? [];
+    const prevFoe = nextBattlefield.foeSideIds ?? [];
+    const mappedAlly = prevAlly.map((id) =>
+      id === outgoingRefId ? payload.nextRefId! : id,
+    );
+    const mappedFoe = prevFoe.map((id) =>
+      id === outgoingRefId ? payload.nextRefId! : id,
+    );
+    const changed =
+      mappedAlly.some((id, idx) => id !== prevAlly[idx]) ||
+      mappedFoe.some((id, idx) => id !== prevFoe[idx]);
+    if (changed) {
+      nextBattlefield = {
+        ...nextBattlefield,
+        allySideIds: mappedAlly,
+        foeSideIds: mappedFoe,
+      };
+    }
+  }
+
+  // 3. Modifiers: reset -> pivot savedModifiers -> Sticky Web dexterity drop
+  const nextMods: StatModifiers = {};
+  const nextChannels: DetailedStatModifiers = {};
+  if (payload.isPivot && payload.passesStatBoosts && payload.savedModifiers) {
+    for (const [statKey, rawVal] of Object.entries(payload.savedModifiers) as Array<
+      [keyof StatModifiers, number | undefined]
+    >) {
+      if (typeof rawVal === 'number' && Number.isFinite(rawVal) && rawVal !== 0) {
+        const clamped = Math.max(-6, Math.min(6, Math.trunc(rawVal)));
+        nextMods[statKey] = clamped;
+        const explicitChan = payload.savedModifierChannels?.[statKey];
+        if (explicitChan) {
+          nextChannels[statKey] = {
+            buff: explicitChan.buff,
+            debuff: explicitChan.debuff,
+          };
+        } else {
+          nextChannels[statKey] =
+            clamped > 0
+              ? { buff: clamped, debuff: 0 }
+              : { buff: 0, debuff: clamped };
+        }
+      }
+    }
+  }
+  if (
+    typeof payload.incomingDexModifierDelta === 'number' &&
+    payload.incomingDexModifierDelta < 0
+  ) {
+    const dexRes = applyNonStackingStatChange(
+      nextChannels,
+      'dexterity',
+      payload.incomingDexModifierDelta,
+      nextMods.dexterity ?? 0,
+    );
+    nextMods.dexterity = dexRes.netValue;
+    if (dexRes.next.dexterity) {
+      nextChannels.dexterity = dexRes.next.dexterity;
+    }
+  }
+
+  // 4. Action number (turnTracker vs pivot savedActionNumber)
+  let nextActionNumber = 1;
+  if (payload.nextActionNumber !== undefined) {
+    nextActionNumber = sanitizePositiveInt(payload.nextActionNumber, 1);
+  }
+  if (
+    payload.isPivot &&
+    payload.savedActionNumber !== undefined &&
+    payload.savedActionNumber > 1
+  ) {
+    nextActionNumber = sanitizePositiveInt(payload.savedActionNumber, 1);
+  }
+
+  // 5. Turn tracker & combat log
+  const nextTurnTracker = payload.nextTurnTracker
+    ? normalizeTurnTracker(payload.nextTurnTracker)
+    : arena.turnTracker;
+  const incomingLogs = payload.logEntries ?? [];
+  const nextCombatLog =
+    incomingLogs.length > 0
+      ? [...incomingLogs, ...(arena.combatLog ?? [])].slice(0, 40)
+      : arena.combatLog;
+
+  const nextArena = normalizeArenaState({
+    ...arena,
+    ...(payload.nextRefId !== null ? { battleStatus: 'active' as const } : {}),
+    [idKey]: payload.nextRefId,
+    [modKey]: nextMods,
+    [chanKey]: nextChannels,
+    [actionKey]: nextActionNumber,
+    battlefield: nextBattlefield,
+    ...(nextTurnTracker ? { turnTracker: nextTurnTracker } : {}),
+    ...(isActuallyChanging && payload.clearPendingReaction !== false
+      ? { pendingReaction: null, pendingReactions: [] }
+      : {}),
+    combatLog: nextCombatLog,
+  });
+
+  // 6. liveBattle roll reset + pivot initiative preservation
+  const liveBattleFields: Record<string, unknown> = {
+    ...(payload.side === 'attacker' ? { 'liveBattle.selectedMoveId': '' } : {}),
+    'liveBattle.accuracyResult': null,
+    'liveBattle.reactionResult': null,
+    'liveBattle.damageResult': null,
+    'liveBattle.damageApplied': false,
+    'liveBattle.effectsApplied': false,
+    'liveBattle.hitResolved': false,
+    ...(payload.side === 'defender' ? { 'liveBattle.captureResult': null } : {}),
+    ...(payload.isPivot && payload.savedInit
+      ? payload.side === 'attacker'
+        ? { 'liveBattle.attackerInit': payload.savedInit }
+        : { 'liveBattle.defenderInit': payload.savedInit }
+      : {}),
+    ...(payload.liveBattlePatch?.lastActorName
+      ? { 'liveBattle.lastActorName': payload.liveBattlePatch.lastActorName }
+      : {}),
+    'liveBattle.updatedAt': now,
+  };
+
+  const firestoreFields: Record<string, unknown> = stripUndefined({
+    ...syncRes.firestoreFields,
+    ...liveBattleFields,
+    arena: nextArena,
+    updatedAt: now,
+  });
+
+  return {
+    nextArena,
     firestoreFields,
   };
 }

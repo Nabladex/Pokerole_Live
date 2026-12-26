@@ -131,6 +131,19 @@ export function ensureBattlefield(field?: BattlefieldState): BattlefieldState {
   };
 }
 
+export interface CombatStatChangeOutcome {
+  side: 'attacker' | 'defender';
+  stat: keyof StatModifiers;
+  delta: number;
+  effectiveDelta: number;
+  changed: boolean;
+  netValue: number;
+  buff: number;
+  debuff: number;
+  blocked?: boolean;
+  reasonIt?: string;
+}
+
 export function applyStatDeltaMapWithAbilities(params: {
   arena: ArenaState;
   targetSide: 'attacker' | 'defender';
@@ -141,6 +154,7 @@ export function applyStatDeltaMapWithAbilities(params: {
   logs: string[];
   allowMasterOverride?: boolean;
   stacking?: boolean;
+  outcomes?: CombatStatChangeOutcome[];
 }): ArenaState {
   let nextArena = params.arena;
   const sourceSide: 'attacker' | 'defender' =
@@ -172,6 +186,7 @@ export function applyStatDeltaMapWithAbilities(params: {
       [modKey]: prevMods,
       [chanKey]: res.next,
     };
+    return res;
   };
 
   for (const [statKey, rawDelta] of Object.entries(params.changes) as Array<
@@ -191,12 +206,22 @@ export function applyStatDeltaMapWithAbilities(params: {
         params.logs.push(piped.reasonIt);
       }
       if (piped.reflectedToSource) {
-        applySingle(
+        const refRes = applySingle(
           sourceSide,
           piped.reflectedToSource.stat,
           piped.reflectedToSource.delta,
           false,
         );
+        params.outcomes?.push({
+          side: sourceSide,
+          stat: piped.reflectedToSource.stat,
+          delta: piped.reflectedToSource.delta,
+          effectiveDelta: piped.reflectedToSource.delta,
+          changed: refRes.changed,
+          netValue: refRes.netValue,
+          buff: refRes.buff,
+          debuff: refRes.debuff,
+        });
       }
       if (!piped.blocked && piped.effectiveDelta !== 0) {
         const hasBatonPassBoostLock = Boolean(
@@ -205,9 +230,30 @@ export function applyStatDeltaMapWithAbilities(params: {
             params.targetPokemon.batonPassBoostLockRecipientId,
         );
         if (hasBatonPassBoostLock && !params.allowMasterOverride) {
-          params.logs.push(
-            `🔁 ${params.targetPokemon.nickname} non può incrementare ${statKey} (vincolo Staffetta attivo finché il compagno sostituito non sviene o termina la scena — override Master consentito).`,
-          );
+          const lockMsg = `🔁 ${params.targetPokemon.nickname} non può incrementare ${statKey} (vincolo Staffetta attivo finché il compagno sostituito non sviene o termina la scena — override Master consentito).`;
+          params.logs.push(lockMsg);
+          const modKey =
+            params.targetSide === 'attacker'
+              ? 'attackerModifiers'
+              : 'defenderModifiers';
+          const chanKey =
+            params.targetSide === 'attacker'
+              ? 'attackerModifierChannels'
+              : 'defenderModifierChannels';
+          const curChan = nextArena[chanKey]?.[statKey];
+          const curNet = nextArena[modKey]?.[statKey] ?? 0;
+          params.outcomes?.push({
+            side: params.targetSide,
+            stat: statKey,
+            delta,
+            effectiveDelta: 0,
+            changed: false,
+            netValue: curNet,
+            buff: curChan?.buff ?? (curNet > 0 ? curNet : 0),
+            debuff: curChan?.debuff ?? (curNet < 0 ? curNet : 0),
+            blocked: true,
+            reasonIt: lockMsg,
+          });
           continue;
         }
         if (hasBatonPassBoostLock && params.allowMasterOverride) {
@@ -215,15 +261,64 @@ export function applyStatDeltaMapWithAbilities(params: {
             `⚠️ Override Master: ${params.targetPokemon.nickname} incrementa ${statKey} nonostante il vincolo Staffetta.`,
           );
         }
-        applySingle(
+        const applied = applySingle(
           params.targetSide,
           statKey,
           piped.effectiveDelta,
           Boolean(params.stacking),
         );
+        params.outcomes?.push({
+          side: params.targetSide,
+          stat: statKey,
+          delta,
+          effectiveDelta: piped.effectiveDelta,
+          changed: applied.changed,
+          netValue: applied.netValue,
+          buff: applied.buff,
+          debuff: applied.debuff,
+          ...(piped.reasonIt ? { reasonIt: piped.reasonIt } : {}),
+        });
+      } else {
+        const modKey =
+          params.targetSide === 'attacker'
+            ? 'attackerModifiers'
+            : 'defenderModifiers';
+        const chanKey =
+          params.targetSide === 'attacker'
+            ? 'attackerModifierChannels'
+            : 'defenderModifierChannels';
+        const curChan = nextArena[chanKey]?.[statKey];
+        const curNet = nextArena[modKey]?.[statKey] ?? 0;
+        params.outcomes?.push({
+          side: params.targetSide,
+          stat: statKey,
+          delta,
+          effectiveDelta: 0,
+          changed: false,
+          netValue: curNet,
+          buff: curChan?.buff ?? (curNet > 0 ? curNet : 0),
+          debuff: curChan?.debuff ?? (curNet < 0 ? curNet : 0),
+          blocked: piped.blocked,
+          ...(piped.reasonIt ? { reasonIt: piped.reasonIt } : {}),
+        });
       }
     } else {
-      applySingle(params.targetSide, statKey, delta, Boolean(params.stacking));
+      const applied = applySingle(
+        params.targetSide,
+        statKey,
+        delta,
+        Boolean(params.stacking),
+      );
+      params.outcomes?.push({
+        side: params.targetSide,
+        stat: statKey,
+        delta,
+        effectiveDelta: delta,
+        changed: applied.changed,
+        netValue: applied.netValue,
+        buff: applied.buff,
+        debuff: applied.debuff,
+      });
     }
   }
 

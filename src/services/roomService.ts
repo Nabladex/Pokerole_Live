@@ -101,6 +101,7 @@ import {
   applyClearPendingReactionBatchInRoomDoc,
   applyCloseExtendedCheckInRoomDoc,
   applyCombatHitResolutionInRoomDoc,
+  applyCombatantSwitchInRoomDoc,
   applyContestAppealInRoomDoc,
   applyContestIntroInRoomDoc,
   applyContestStateInRoomDoc,
@@ -205,6 +206,7 @@ import {
   normalizeTurnTracker,
   recordBallFetchInArena,
   sanitizePlayerCombatHitPayload,
+  sanitizePlayerCombatantSwitchPayload,
   sanitizePlayerMultiKoReplacementsPayload,
   sanitizePlayerMultiTargetCombatHitPayload,
   sanitizePositiveInt,
@@ -217,6 +219,7 @@ import {
   type CaughtPokemonDestination,
   type ClaimCapturedWildOptions,
   type CombatHitResolutionPayload,
+  type CombatantSwitchPayload,
   type CompleteBattleWithRewardsPayload,
   type DeployNpcReplacementPayload,
   type EndRoundCommitPayload,
@@ -2795,6 +2798,51 @@ export async function commitRoomCombatHitResolutionTransaction(
   );
 }
 
+export async function commitRoomCombatantSwitchTransaction(
+  roomCode: string,
+  payload: CombatantSwitchPayload,
+  nextPatchId: string = generatePatchId(),
+  txOptions?: RoomTransactionOptions,
+): Promise<{
+  nextArena: ArenaState;
+} | null> {
+  return runRoomTransaction(
+    roomCode,
+    () => null,
+    (_tx, _ref, roomDoc, commitIntent, applyUpdate) => {
+      let effectivePayload = payload;
+      if (txOptions?.playerValidation) {
+        const sanitized = sanitizePlayerCombatantSwitchPayload(
+          {
+            roomDoc,
+            playerId: txOptions.playerValidation.playerId,
+            role: 'player',
+          },
+          payload,
+        );
+        if (!sanitized.ok) {
+          txOptions.playerValidation.onRejected?.(sanitized.errorMessage);
+          return null;
+        }
+        effectivePayload = sanitized.payload;
+      }
+      const res = applyCombatantSwitchInRoomDoc(
+        roomDoc,
+        effectivePayload,
+        nextPatchId,
+        Date.now(),
+      );
+      applyUpdate(res.firestoreFields);
+      commitIntent();
+      return {
+        nextArena: res.nextArena,
+      };
+    },
+    txOptions,
+    { allPlayers: true },
+  );
+}
+
 export async function commitRoomEndRoundTransaction(
   roomCode: string,
   payload: EndRoundCommitPayload,
@@ -5250,6 +5298,7 @@ export type RoomIntentKind =
   | 'arena_set_pending_reactions'
   | 'arena_resolve_pending_reaction_by_id'
   | 'arena_commit_combat_hit'
+  | 'arena_switch_combatant'
   | 'arena_commit_multi_target_hit'
   | 'arena_deploy_multi_ko_replacements'
   | 'arena_enqueue_entry_ability_prompts'
@@ -6240,6 +6289,52 @@ export async function validateAndApplyRoomIntent(
         }
         if (!txRes) {
           return reject('Stanza non trovata o colpo rifiutato.');
+        }
+        return finishApplied();
+      }
+
+      case 'arena_switch_combatant': {
+        const switchPayload = payload.payload as
+          | CombatantSwitchPayload
+          | undefined;
+        const patchId =
+          typeof payload.patchId === 'string'
+            ? payload.patchId
+            : generatePatchId();
+        if (
+          !switchPayload ||
+          typeof switchPayload !== 'object' ||
+          Array.isArray(switchPayload)
+        ) {
+          return reject('Payload cambio combattente non valido.');
+        }
+        const preCheck = sanitizePlayerCombatantSwitchPayload(
+          { roomDoc, playerId: intent.playerId, role: 'player' },
+          switchPayload,
+        );
+        if (!preCheck.ok) {
+          return reject(preCheck.errorMessage);
+        }
+        let txRejectedReason: string | null = null;
+        const txRes = await commitRoomCombatantSwitchTransaction(
+          roomCode,
+          preCheck.payload,
+          patchId,
+          {
+            ...intentTxOptions,
+            playerValidation: {
+              playerId: intent.playerId,
+              onRejected: (reason) => {
+                txRejectedReason = reason;
+              },
+            },
+          },
+        );
+        if (txRejectedReason) {
+          return reject(txRejectedReason);
+        }
+        if (!txRes) {
+          return reject('Stanza non trovata o cambio combattente rifiutato.');
         }
         return finishApplied();
       }

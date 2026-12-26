@@ -65,6 +65,7 @@ import {
   parseLiveRoomSnapshotJson,
   restrictToBattleSafePokemonFields,
   sanitizePlayerCombatHitPayload,
+  sanitizePlayerCombatantSwitchPayload,
   sanitizePlayerMultiKoReplacementsPayload,
   sanitizePlayerMultiTargetCombatHitPayload,
   validateAndApplyPlayerTokenMutation,
@@ -106,6 +107,7 @@ import {
   clearRoomPendingReactionsTransaction,
   closeRoomExtendedCheckTransaction,
   commitRoomCombatHitResolutionTransaction,
+  commitRoomCombatantSwitchTransaction,
   commitRoomEndRoundTransaction,
   commitRoomMultiTargetCombatHitTransaction,
   completeRoomBattleWithRewardsTransaction,
@@ -3105,6 +3107,96 @@ export function createLiveRoomRuntimeActions(
         }
         try {
           const res = await commitRoomCombatHitResolutionTransaction(
+            state.roomCode,
+            effectivePayload,
+            patchId,
+          );
+          if (get().errorMessage) {
+            set({ errorMessage: null });
+          }
+          return res;
+        } catch (err) {
+          set({ errorMessage: formatFirestoreError(err) });
+          return null;
+        }
+      },
+
+      commitRoomCombatantSwitch: async (payload) => {
+        const state = get();
+        if (!state.roomCode) return null;
+        let effectivePayload = payload;
+        if (state.role !== 'master') {
+          if (state.roomDoc?.arena?.battleStatus !== 'active') {
+            set({ errorMessage: MASTER_ONLY_ERROR });
+            return null;
+          }
+          if (!isPokemonOwnedByPlayer(state, payload.nextRefId)) {
+            set({ errorMessage: OWNERSHIP_ONLY_ERROR });
+            return null;
+          }
+          const hasBattlefieldPatch =
+            Boolean(payload.battlefieldPatch) &&
+            Object.keys(payload.battlefieldPatch!).some(
+              (k) =>
+                payload.battlefieldPatch![k as keyof BattlefieldState] !==
+                undefined,
+            );
+          if (
+            hasBattlefieldPatch &&
+            !isAllowedPlayerBattlefieldPatch(state, payload.battlefieldPatch!)
+          ) {
+            set({ errorMessage: MASTER_ONLY_ERROR });
+            return null;
+          }
+          const sanitized = sanitizePlayerCombatantSwitchPayload(
+            state,
+            payload,
+          );
+          if (!sanitized.ok) {
+            set({ errorMessage: sanitized.errorMessage });
+            return null;
+          }
+          effectivePayload = sanitized.payload;
+        }
+        if (effectivePayload.liveBattlePatch?.lastActorName === undefined) {
+          const actorName =
+            useGameStore.getState().trainer.name.trim() || 'Allenatore';
+          effectivePayload = {
+            ...effectivePayload,
+            liveBattlePatch: {
+              ...(effectivePayload.liveBattlePatch ?? {}),
+              lastActorName: actorName,
+            },
+          };
+        }
+        const flushRes = await flushPendingLocalSync(get, set);
+        if (!flushRes.ok) return null;
+        const patchId = generatePatchId();
+        if (state.role !== 'master') {
+          try {
+            const res = await submitRoomIntent(state.roomCode, {
+              kind: 'arena_switch_combatant',
+              playerId: state.playerId,
+              payload: { payload: effectivePayload, patchId },
+            });
+            if (!res.ok) {
+              set({
+                errorMessage:
+                  res.reason ?? 'Errore invio cambio combattente.',
+              });
+              return null;
+            }
+            if (get().errorMessage) set({ errorMessage: null });
+            return state.roomDoc?.arena
+              ? { nextArena: state.roomDoc.arena }
+              : null;
+          } catch (err) {
+            set({ errorMessage: formatFirestoreError(err) });
+            return null;
+          }
+        }
+        try {
+          const res = await commitRoomCombatantSwitchTransaction(
             state.roomCode,
             effectivePayload,
             patchId,

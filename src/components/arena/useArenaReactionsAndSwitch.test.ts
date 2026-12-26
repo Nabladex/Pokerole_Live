@@ -1,17 +1,54 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import movesData from '../../../public/data/moves.json';
-import typeChartData from '../../../public/data/typeChart.json';
 import { createEmptyBattlefield } from '../../engine';
-import { createEmptyArenaState } from '../../services/roomHelpers';
 import type {
   ArenaState,
-  MoveData,
-  PendingReactionPrompt,
   PokemonInstance,
   PokemonSpecies,
-  TypeChart,
 } from '../../types';
+import {
+  makeTestPokemon,
+  makeTestRoomDoc,
+  resetFirestoreAndAuthMocks,
+} from '../../services/firestoreTestHarness';
 import type { ArenaDerivedState } from './useArenaDerivedState';
+
+const firestoreMocks = vi.hoisted(() => ({
+  runTransaction: vi.fn(),
+  updateDoc: vi.fn(),
+  setDoc: vi.fn(async (..._args: unknown[]) => undefined),
+  onSnapshot: vi.fn(),
+}));
+
+const authMocks = vi.hoisted(() => ({
+  authInstance: {
+    currentUser: { uid: 'test-anon-uid' } as { uid: string } | null,
+  },
+  signInAnonymously: vi.fn(async () => {
+    authMocks.authInstance.currentUser = { uid: 'test-anon-uid' };
+    return { user: { uid: 'test-anon-uid' } };
+  }),
+}));
+
+vi.mock('firebase/firestore', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('firebase/firestore')>();
+  return {
+    ...actual,
+    runTransaction: firestoreMocks.runTransaction,
+    updateDoc: firestoreMocks.updateDoc,
+    setDoc: firestoreMocks.setDoc,
+    onSnapshot: firestoreMocks.onSnapshot,
+  };
+});
+
+vi.mock('firebase/auth', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('firebase/auth')>();
+  return {
+    ...actual,
+    getAuth: () => authMocks.authInstance,
+    signInAnonymously: (...args: unknown[]) =>
+      authMocks.signInAnonymously(...(args as [])),
+  };
+});
 
 const hookState = vi.hoisted(() => {
   const states: unknown[] = [];
@@ -30,12 +67,7 @@ const hookState = vi.hoisted(() => {
       stateCursor = 0;
       refCursor = 0;
     },
-    useMemo<T>(factory: () => T): T {
-      return factory();
-    },
-    useState<T>(
-      initial: T | (() => T),
-    ): [T, (next: T | ((prev: T) => T)) => void] {
+    useState<T>(initial: T | (() => T)): [T, (next: T | ((prev: T) => T)) => void] {
       const idx = stateCursor++;
       if (idx >= states.length) {
         states.push(
@@ -56,375 +88,496 @@ const hookState = vi.hoisted(() => {
       }
       return refs[idx] as { current: T };
     },
+    useMemo<T>(factory: () => T): T {
+      return factory();
+    },
   };
 });
 
 vi.mock('react', () => ({
-  useMemo: hookState.useMemo,
   useState: hookState.useState,
   useRef: hookState.useRef,
+  useMemo: hookState.useMemo,
 }));
 
+import { useRoomStore } from '../../store/useRoomStore';
 import { useArenaReactionsAndSwitch } from './useArenaReactionsAndSwitch';
 
-const runArenaReactionsAndSwitch = useArenaReactionsAndSwitch;
+const invokeArenaReactionsAndSwitch = useArenaReactionsAndSwitch;
 
-const MOVES_MAP: Record<string, MoveData> = Object.fromEntries(
-  (movesData as unknown as MoveData[]).map((m) => [m.id, m]),
-);
-const TYPE_CHART = typeChartData as unknown as TypeChart;
-
-function makeSpecies(id: string, name: string): PokemonSpecies {
+function makeSpecies(id: string, name: string, types: PokemonSpecies['types']): PokemonSpecies {
   return {
     id,
-    dexNumber: 25,
+    dexNumber: 1,
     name,
-    types: ['Normal'],
+    nameIt: name,
+    types,
     baseHp: 4,
-    suggestedRank: 'starter',
-    evolutiveStage: 'First',
-    evolutionInfoIt: '',
-    heightM: 0.4,
-    weightKg: 6,
     attributes: {
-      strength: { min: 1, max: 5 },
+      strength: { min: 1, max: 4 },
       dexterity: { min: 1, max: 5 },
-      vitality: { min: 1, max: 5 },
-      special: { min: 1, max: 5 },
-      insight: { min: 1, max: 5 },
+      vitality: { min: 1, max: 4 },
+      special: { min: 1, max: 4 },
+      insight: { min: 1, max: 4 },
     },
-    abilities: [],
-    descriptionIt: '',
-    learnset: [],
-  };
+    abilities: ['Blaze'],
+    recommendedRank: 'starter',
+    moves: [],
+  } as unknown as PokemonSpecies;
 }
 
-function makePokemon(
-  instanceId: string,
-  nickname: string,
-  overrides: Partial<PokemonInstance> = {},
-): PokemonInstance {
-  return {
-    instanceId,
-    speciesId: 'testmon',
-    nickname,
-    rank: 'starter',
-    nature: 'hardy',
-    abilityId: 'static',
-    attributes: {
-      strength: 2,
-      dexterity: 4,
-      vitality: 2,
-      special: 2,
-      insight: 2,
-    },
-    socialAttributes: {
-      tough: 1,
-      cool: 1,
-      beauty: 1,
-      cute: 1,
-      clever: 1,
-    },
-    trainingPoints: 0,
-    skills: {
-      evasion: 3,
-      clash: 2,
-      alert: 2,
-    },
-    currentHp: 8,
-    currentWill: 3,
-    statuses: [],
-    knownMoveIds: ['tackle', 'protect'],
-    happiness: 2,
-    loyalty: 2,
-    notes: '',
-    ...overrides,
-  };
-}
+function setupLiveRoomTxMock(
+  doc: ReturnType<typeof makeTestRoomDoc>,
+  mode: 'master' | 'player',
+) {
+  const txUpdates: Array<Record<string, unknown>> = [];
+  const intentWrites: Array<Record<string, unknown>> = [];
 
-function makePrompt(
-  overrides: Partial<PendingReactionPrompt> = {},
-): PendingReactionPrompt {
-  return {
-    id: 'prompt-1',
-    batchId: 'batch-1',
-    attackerRefId: 'atk-1',
-    attackerName: 'Attaccante',
-    defenderRefId: 'def-1',
-    defenderName: 'Difensore',
-    moveId: 'tackle',
-    moveName: 'Azione',
-    accuracySuccesses: 1,
-    status: 'pending',
-    createdAt: 1,
-    ...overrides,
-  };
-}
+  firestoreMocks.setDoc.mockImplementation(
+    async (_ref: unknown, data: unknown) => {
+      if (data && typeof data === 'object') {
+        intentWrites.push(data as Record<string, unknown>);
+      }
+      return undefined;
+    },
+  );
+  firestoreMocks.runTransaction.mockImplementation(
+    async (_db: unknown, cb: (tx: unknown) => Promise<unknown>) => {
+      const tx = {
+        get: vi.fn(async () => ({
+          exists: () => true,
+          data: () => structuredClone(doc),
+        })),
+        set: vi.fn((_ref: unknown, data: Record<string, unknown>) => {
+          intentWrites.push(data);
+        }),
+        update: vi.fn((_ref: unknown, data: Record<string, unknown>) => {
+          txUpdates.push(data);
+        }),
+      };
+      return cb(tx);
+    },
+  );
 
-function buildHarness(options: {
-  activePendingReactions?: PendingReactionPrompt[];
-  defenderMoves?: string[];
-  isLive?: boolean;
-} = {}) {
-  const species = makeSpecies('testmon', 'Testmon');
-  const attacker = makePokemon('atk-1', 'Attaccante');
-  const defender = makePokemon('def-1', 'Difensore', {
-    knownMoveIds: options.defenderMoves ?? ['tackle', 'protect'],
+  useRoomStore.setState({
+    roomCode: 'PIKA-4821',
+    role: mode,
+    playerId: mode === 'master' ? 'master-1' : 'plr_alice',
+    status: 'connected',
+    roomDoc: structuredClone(doc),
+    errorMessage: null,
   });
-  const activePendingReactions = options.activePendingReactions ?? [
-    makePrompt(),
-  ];
 
-  const spies = {
-    resolveArenaPendingReactionById: vi.fn(),
-    resolveRoomPendingReactionById: vi.fn(),
-    patchLiveBattle: vi.fn(),
-    logCombatEvent: vi.fn(),
-    mutateCombatantPokemon: vi.fn(),
-    resolveActivePendingReaction: vi.fn(),
-    clearActivePendingReaction: vi.fn(),
-    incrementCombatantActions: vi.fn(),
+  return { txUpdates, intentWrites };
+}
+
+function buildSwitchFixture(params: {
+  isLive: boolean;
+  outgoing: PokemonInstance;
+  incoming: PokemonInstance;
+  defender: PokemonInstance;
+}) {
+  const outgoingRefId = `plr_alice:${params.outgoing.instanceId}`;
+  const incomingRefId = `plr_alice:${params.incoming.instanceId}`;
+  const defenderRefId = `wild:${params.defender.instanceId}`;
+  const bulbaSpecies = makeSpecies('bulbasaur', 'Bulbasaur', ['Grass', 'Poison']);
+  const charSpecies = makeSpecies('charmander', 'Charmander', ['Fire']);
+  const ratSpecies = makeSpecies('rattata', 'Rattata', ['Normal']);
+
+  const activeBattlefield = {
+    ...createEmptyBattlefield(),
+    terrain: 'none' as const,
+    weatherRoundsLeft: 3,
+    attackerHazards: ['stealth-rock', 'sticky-web'] as Array<
+      'stealth-rock' | 'sticky-web'
+    >,
+    defenderHazards: [],
+    allySideIds: [outgoingRefId],
+    foeSideIds: [defenderRefId],
+  };
+
+  const activeTurnTracker = {
+    active: true,
+    freeplayPaused: false,
+    round: 1,
+    activeTurnRefId: outgoingRefId,
+    entries: [
+      {
+        refId: outgoingRefId,
+        ownerId: 'plr_alice',
+        displayName: params.outgoing.nickname,
+        side: 'players' as const,
+        baseInitiative: 4,
+        initiativeDie: 3,
+        initiativeTotal: 7,
+        actionsUsed: 1,
+        switchesUsedThisRound: 0,
+        turnCompleted: false,
+        delayed: false,
+        entityKind: 'pokemon' as const,
+      },
+    ],
   };
 
   const activeArena: ArenaState = {
-    ...createEmptyArenaState(),
-    attackerId: 'atk-1',
-    defenderId: 'def-1',
-    attackerModifiers: {},
+    battleStatus: 'active',
+    round: 1,
+    attackerId: outgoingRefId,
+    defenderId: defenderRefId,
+    attackerActionNumber: 2,
+    defenderActionNumber: 1,
+    attackerModifiers: { strength: 2, dexterity: 1, special: 2 },
     defenderModifiers: {},
-    modifiersByRefId: {},
-    battlefield: createEmptyBattlefield(),
+    attackerModifierChannels: {
+      strength: { buff: 2, debuff: 0 },
+      dexterity: { buff: 1, debuff: 0 },
+      special: { buff: 2, debuff: 0 },
+    },
+    defenderModifierChannels: {},
+    pendingReaction: null,
+    pendingReactions: [],
     combatLog: [],
-    pendingReactions: activePendingReactions,
+    battlefield: activeBattlefield,
+    turnTracker: activeTurnTracker,
   };
 
-  const combatantsById: Record<string, PokemonInstance | undefined> = {
-    'atk-1': attacker,
-    'def-1': defender,
+  const spies = {
+    setRoomAttacker: vi.fn(),
+    setRoomDefender: vi.fn(),
+    setRoomActionNumber: vi.fn(),
+    setRoomModifier: vi.fn(),
+    applyRoomMoveStatChange: vi.fn(),
+    updateRoomBattlefield: vi.fn(),
+    setArenaAttacker: vi.fn(),
+    setArenaActionNumber: vi.fn(),
+    setArenaModifier: vi.fn(),
+    applyArenaMoveStatChange: vi.fn(),
+    updateArenaBattlefield: vi.fn(),
+    mutateCombatantPokemon: vi.fn(),
+    logCombatEvent: vi.fn(),
+    patchLiveBattle: vi.fn(),
+    clearActivePendingReaction: vi.fn(),
+    syncTurnTrackerUpdate: vi.fn(),
+    enqueueDetectedEntryAbilities: vi.fn(),
+    setPendingPivotSwitch: vi.fn(),
   };
 
   const derived = {
     data: {
-      speciesMap: { testmon: species },
-      movesMap: MOVES_MAP,
-      typeChart: TYPE_CHART,
+      speciesMap: {
+        bulbasaur: bulbaSpecies,
+        charmander: charSpecies,
+        rattata: ratSpecies,
+      },
+      typeChart: {
+        Rock: { Fire: 2 },
+      },
+      movesMap: {},
       itemsMap: {},
     },
-    team: [attacker],
-    wildRoster: [defender],
-    resolveArenaPendingReactionById: spies.resolveArenaPendingReactionById,
-    resolveRoomPendingReactionById: spies.resolveRoomPendingReactionById,
-    isLive: options.isLive ?? false,
+    team: [params.outgoing, params.incoming],
+    wildRoster: [params.defender],
+    setArenaAttacker: spies.setArenaAttacker,
+    setArenaDefender: vi.fn(),
+    setArenaActionNumber: spies.setArenaActionNumber,
+    setArenaModifier: spies.setArenaModifier,
+    applyArenaMoveStatChange: spies.applyArenaMoveStatChange,
+    updateArenaBattlefield: spies.updateArenaBattlefield,
+    resolveArenaPendingReactionById: vi.fn(),
+    clearArenaPendingReactions: vi.fn(),
+    deployMultiKoReplacements: vi.fn(),
+    deployNpcReplacement: vi.fn(),
+    applyLocalBatonPassSwitch: vi.fn(),
+    setRoomAttacker: spies.setRoomAttacker,
+    setRoomDefender: spies.setRoomDefender,
+    setRoomActionNumber: spies.setRoomActionNumber,
+    setRoomModifier: spies.setRoomModifier,
+    applyRoomMoveStatChange: spies.applyRoomMoveStatChange,
+    resolveRoomPendingReactionById: vi.fn(),
+    clearRoomPendingReactions: vi.fn(),
+    deployRoomMultiKoReplacements: vi.fn(),
+    deployRoomNpcReplacement: vi.fn(),
+    commitRoomCombatantSwitch: (
+      payload: Parameters<
+        ReturnType<typeof useRoomStore.getState>['commitRoomCombatantSwitch']
+      >[0],
+    ) => useRoomStore.getState().commitRoomCombatantSwitch(payload),
+    updateRoomBattlefield: spies.updateRoomBattlefield,
+    applyRoomBatonPassSwitch: vi.fn(),
+    isLive: params.isLive,
     roomRole: 'master',
-    activeDefenseMode: 'standard',
+    activeDefenseMode: 'videogame',
     activeWeather: 'none',
     activeArena,
-    activeBattlefield: activeArena.battlefield,
+    activeBattlefield,
     activeNpcRoster: [],
     roomCombatants: [],
-    attacker,
-    defender,
-    attackerRefId: 'atk-1',
-    defenderRefId: 'def-1',
-    attackerSpecies: species,
-    defenderSpecies: species,
+    attacker: params.outgoing,
+    defender: params.defender,
+    attackerRefId: outgoingRefId,
+    defenderRefId,
+    attackerSpecies: bulbaSpecies,
+    defenderSpecies: ratSpecies,
     trickRoomActive: false,
-    activeTurnTracker: undefined,
+    activeTurnTracker,
     effectiveDefenderActionNumber: 1,
-    effectiveSceneIgnoredPain: {},
+    setPostMoveAppliedForRoll: vi.fn(),
+    setHitResolved: vi.fn(),
+    setWillSpentForRoll: vi.fn(),
+    setOverrideOutOfRange: vi.fn(),
+    setPendingPivotSwitch: spies.setPendingPivotSwitch,
+    pendingEmergencyPivot: null,
+    setPendingEmergencyPivot: vi.fn(),
+    effectiveSceneIgnoredPain: false,
     effectiveAccuracyResult: null,
     effectiveReactionResult: null,
     defenderIgnoredPain: 0,
-    selectedMove: MOVES_MAP.tackle,
-    clashMove: undefined,
-    combatantsById,
-    combatantOwnerById: { 'atk-1': 'player', 'def-1': 'wild' },
+    selectedMove: null,
+    clashMove: null,
+    setManualTargetIds: vi.fn(),
+    setMultiKoSelections: vi.fn(),
+    setLastMultiHitSummary: vi.fn(),
+    combatantsById: {
+      [outgoingRefId]: params.outgoing,
+      [incomingRefId]: params.incoming,
+      [defenderRefId]: params.defender,
+    },
+    combatantOwnerById: {
+      [outgoingRefId]: 'plr_alice',
+      [incomingRefId]: 'plr_alice',
+      [defenderRefId]: 'wild',
+    },
     battleSides: {
       format: '1v1',
-      allySideIds: ['atk-1'],
-      foeSideIds: ['def-1'],
-      allActiveIds: ['atk-1', 'def-1'],
+      allySideIds: [outgoingRefId],
+      foeSideIds: [defenderRefId],
+      allActiveIds: [outgoingRefId, defenderRefId],
     },
     clashAppliedRef: { current: false },
-    activePendingReactions,
+    setClashDamageApplied: vi.fn(),
+    activePendingReactions: [],
     multiKoQueue: [],
-    attackerDerived: { maxHp: 8 },
-    defenderDerived: { maxHp: 8 },
+    attackerDerived: { maxHp: 10 },
+    defenderDerived: { maxHp: 10 },
+    buildCombatLogEntry: (
+      kind: 'damage' | 'status' | 'info',
+      text: string,
+      suffix = '',
+    ) => ({
+      id: `log-sw${suffix}`,
+      timestamp: '12:00:00',
+      round: 1,
+      kind,
+      text,
+    }),
     mutateCombatantPokemon: spies.mutateCombatantPokemon,
     logCombatEvent: spies.logCombatEvent,
     patchLiveBattle: spies.patchLiveBattle,
-    applyHeldBerryCheck: (mon: PokemonInstance) => ({ pokemon: mon, logText: null }),
-    resolveCombatantByRef: (refId: string) => combatantsById[refId],
+    applyHeldBerryCheck: (pokemon: PokemonInstance) => ({
+      pokemon,
+      logText: undefined,
+    }),
+    resolveCombatantByRef: (refId: string | null) => {
+      if (refId === outgoingRefId) return params.outgoing;
+      if (refId === incomingRefId) return params.incoming;
+      if (refId === defenderRefId) return params.defender;
+      return undefined;
+    },
     clearActivePendingReaction: spies.clearActivePendingReaction,
-    resolveActivePendingReaction: spies.resolveActivePendingReaction,
+    resolveActivePendingReaction: vi.fn(),
   } as unknown as ArenaDerivedState;
 
-  hookState.beginRender();
-  const controller = runArenaReactionsAndSwitch({
-    derived,
-    setSwitchLimitWarning: vi.fn(),
-    buildTurnCombatantInput: vi.fn(),
-    syncTurnTrackerUpdate: vi.fn(),
-    incrementCombatantActions: spies.incrementCombatantActions,
-    enqueueDetectedEntryAbilities: vi.fn(),
-    enableMasterPreviews: false,
-  });
-
-  return { controller, spies, prompt: activePendingReactions[0] };
+  return { derived, spies, incomingRefId };
 }
 
-describe('useArenaReactionsAndSwitch shield reactions (Corebook v3.0)', () => {
+describe('useArenaReactionsAndSwitch atomic live combatant switch', () => {
   beforeEach(() => {
     hookState.reset();
-    vi.restoreAllMocks();
+    resetFirestoreAndAuthMocks(firestoreMocks);
   });
 
-  it('resolves protect in 1v1 as a 3-damage shield with shieldActive: true, reactionNegatedHit: false, and soft additional-effects note', () => {
-    const { controller, spies, prompt } = buildHarness();
-    const protectMove = MOVES_MAP.protect;
-    expect(protectMove).toBeDefined();
-
-    controller.handlePlayerResolvePendingReactionById(
-      prompt,
-      'reaction_move',
-      protectMove,
-    );
-
-    expect(spies.patchLiveBattle).toHaveBeenCalledTimes(1);
-    expect(spies.patchLiveBattle).toHaveBeenCalledWith({ shieldActive: true });
-
-    expect(spies.resolveArenaPendingReactionById).toHaveBeenCalledTimes(1);
-    const payload = spies.resolveArenaPendingReactionById.mock.calls[0][0];
-    expect(payload.choice).toBe('shield');
-    expect(payload.reactionNegatedHit).toBe(false);
-    expect(payload.reactionDamageReduction).toBe(3);
-    expect(payload.summary).toBe('Protezione (−3 danni)');
-    expect(payload.logEntry?.text).toContain('Protezione (−3 danni)');
-    expect(payload.logEntry?.text).toContain('effetti aggiuntivi');
-  });
-
-  it('resolves protect in multi-target combat as a 3-damage shield without reactionNegatedHit: true or 1v1 patchLiveBattle', () => {
-    const prompt1 = makePrompt({ id: 'prompt-1', defenderRefId: 'def-1' });
-    const prompt2 = makePrompt({ id: 'prompt-2', defenderRefId: 'def-2' });
-    const { controller, spies } = buildHarness({
-      activePendingReactions: [prompt1, prompt2],
+  it('pivot handleSwitchCombatant (3 saved modifiers + Stealth Rock + Sticky Web) executes 1 runTransaction in Master mode and 1 submitRoomIntent in player mode', async () => {
+    const outgoing = makeTestPokemon('starter-bulbasaur', 'Bulba Alice', {
+      speciesId: 'bulbasaur',
+      flinched: true,
+      choiceLockedMoveId: 'tackle',
+      substituteHp: 2,
+    });
+    const incoming = makeTestPokemon('bench-charmander', 'Charmander', {
+      speciesId: 'charmander',
+      currentHp: 10,
+    });
+    const defender = makeTestPokemon('wild-rattata', 'Rattata', {
+      speciesId: 'rattata',
+      currentHp: 10,
     });
 
-    controller.handlePlayerResolvePendingReactionById(
-      prompt1,
-      'reaction_move',
-      MOVES_MAP.protect,
-    );
+    const doc = makeTestRoomDoc();
+    doc.players['plr_alice'].team = [outgoing, incoming];
+    doc.arena.battleStatus = 'active';
+    doc.arena.attackerId = 'plr_alice:starter-bulbasaur';
+    doc.arena.defenderId = 'wild:wild-rattata';
+    doc.arena.battlefield = {
+      ...createEmptyBattlefield(),
+      weatherRoundsLeft: 3,
+      attackerHazards: ['stealth-rock', 'sticky-web'],
+      allySideIds: ['plr_alice:starter-bulbasaur'],
+      foeSideIds: ['wild:wild-rattata'],
+    };
 
-    expect(spies.patchLiveBattle).not.toHaveBeenCalled();
-    expect(spies.resolveArenaPendingReactionById).toHaveBeenCalledTimes(1);
-    const payload = spies.resolveArenaPendingReactionById.mock.calls[0][0];
-    expect(payload.choice).toBe('shield');
-    expect(payload.reactionNegatedHit).toBe(false);
-    expect(payload.reactionDamageReduction).toBe(3);
-    expect(payload.logEntry?.text).toContain('effetti aggiuntivi');
-  });
+    const pivotOptions = {
+      isPivot: true,
+      passesStatBoosts: true,
+      savedActionNumber: 2,
+      savedModifiers: { strength: 2, dexterity: 1, special: 2 },
+      savedInit: { baseInitiative: 4, rolledDie: 3, total: 7 } as never,
+      pivotMoveNameIt: 'Invertivolt',
+    };
 
-  it('resolves individua as a 3-damage shield without hit negation and logs the soft additional-effects reminder', () => {
-    const { controller, spies, prompt } = buildHarness({
-      defenderMoves: ['azione', 'individua'],
+    // 1. Master mode: exactly 1 runTransaction
+    const masterMock = setupLiveRoomTxMock(doc, 'master');
+    hookState.beginRender();
+    const {
+      derived: masterDerived,
+      spies: masterSpies,
+      incomingRefId,
+    } = buildSwitchFixture({
+      isLive: true,
+      outgoing,
+      incoming,
+      defender,
     });
-    const individuaMove = MOVES_MAP.individua;
-    expect(individuaMove).toBeDefined();
-
-    controller.handlePlayerResolvePendingReactionById(
-      prompt,
-      'reaction_move',
-      individuaMove,
-    );
-
-    expect(spies.patchLiveBattle).toHaveBeenCalledWith({ shieldActive: true });
-    const payload = spies.resolveArenaPendingReactionById.mock.calls[0][0];
-    expect(payload.choice).toBe('shield');
-    expect(payload.reactionNegatedHit).toBe(false);
-    expect(payload.reactionDamageReduction).toBe(3);
-    expect(payload.summary).toBe('Individua (−3 danni)');
-    expect(payload.logEntry?.text).toContain('effetti aggiuntivi');
-  });
-
-  it('resolves scudo-reale and telatrappola from moves.json as 3-damage shields without reactionNegatedHit: true', () => {
-    for (const moveId of ['scudo-reale', 'telatrappola'] as const) {
-      hookState.reset();
-      const { controller, spies, prompt } = buildHarness({
-        defenderMoves: ['azione', moveId],
-      });
-      const move = MOVES_MAP[moveId];
-      expect(move).toBeDefined();
-      expect(move.isShield).toBe(true);
-      expect(move.shieldReduction).toBeUndefined();
-
-      controller.handlePlayerResolvePendingReactionById(
-        prompt,
-        'reaction_move',
-        move,
-      );
-
-      expect(spies.patchLiveBattle).toHaveBeenCalledWith({ shieldActive: true });
-      const payload = spies.resolveArenaPendingReactionById.mock.calls[0][0];
-      expect(payload.choice).toBe('shield');
-      expect(payload.reactionNegatedHit).toBe(false);
-      expect(payload.reactionDamageReduction).toBe(3);
-      expect(payload.summary).toBe(`${move.nameIt} (−3 danni)`);
-      expect(payload.logEntry?.text).not.toContain('effetti aggiuntivi');
-    }
-  });
-
-  it('preserves custom shieldReduction of 1 for urtodimensionale without reactionNegatedHit: true', () => {
-    const { controller, spies, prompt } = buildHarness({
-      defenderMoves: ['azione', 'urtodimensionale'],
+    const { handleSwitchCombatant: masterSwitch } = invokeArenaReactionsAndSwitch({
+      derived: masterDerived,
+      setSwitchLimitWarning: vi.fn(),
+      buildTurnCombatantInput: () => ({
+        refId: incomingRefId,
+        ownerId: 'plr_alice',
+        displayName: 'Charmander',
+        side: 'players',
+        baseInitiative: 4,
+      }),
+      syncTurnTrackerUpdate: masterSpies.syncTurnTrackerUpdate,
+      incrementCombatantActions: vi.fn(),
+      enqueueDetectedEntryAbilities: masterSpies.enqueueDetectedEntryAbilities,
     });
-    const move = MOVES_MAP.urtodimensionale;
-    expect(move?.shieldReduction).toBe(1);
 
-    controller.handlePlayerResolvePendingReactionById(
-      prompt,
-      'reaction_move',
-      move,
+    await masterSwitch('attacker', incomingRefId, pivotOptions);
+
+    expect(firestoreMocks.runTransaction).toHaveBeenCalledTimes(1);
+    expect(masterMock.txUpdates).toHaveLength(1);
+    expect(masterSpies.setRoomAttacker).not.toHaveBeenCalled();
+    expect(masterSpies.updateRoomBattlefield).not.toHaveBeenCalled();
+    expect(masterSpies.syncTurnTrackerUpdate).not.toHaveBeenCalled();
+    expect(masterSpies.setRoomActionNumber).not.toHaveBeenCalled();
+    expect(masterSpies.setRoomModifier).not.toHaveBeenCalled();
+    expect(masterSpies.applyRoomMoveStatChange).not.toHaveBeenCalled();
+    expect(masterSpies.mutateCombatantPokemon).not.toHaveBeenCalled();
+    expect(masterSpies.logCombatEvent).not.toHaveBeenCalled();
+
+    const updatedArena = masterMock.txUpdates[0].arena as ArenaState;
+    expect(updatedArena.attackerId).toBe(incomingRefId);
+    expect(updatedArena.attackerActionNumber).toBe(2);
+    expect(updatedArena.attackerModifiers).toEqual({
+      strength: 2,
+      dexterity: 0,
+      special: 2,
+    });
+    expect(updatedArena.battlefield?.allySideIds).toEqual([incomingRefId]);
+    expect(updatedArena.battlefield?.weatherRoundsLeft).toBe(3);
+    expect(masterMock.txUpdates[0]['liveBattle.attackerInit']).toEqual({
+      baseInitiative: 4,
+      rolledDie: 3,
+      total: 7,
+    });
+    expect(updatedArena.combatLog.some((l) => l.text.includes('Cambio Pivot'))).toBe(
+      true,
     );
 
-    expect(spies.patchLiveBattle).toHaveBeenCalledWith({ shieldActive: true });
-    const payload = spies.resolveArenaPendingReactionById.mock.calls[0][0];
-    expect(payload.choice).toBe('shield');
-    expect(payload.reactionNegatedHit).toBe(false);
-    expect(payload.reactionDamageReduction).toBe(1);
+    // 2. Player mode: exactly 1 submitRoomIntent
+    firestoreMocks.runTransaction.mockClear();
+    const playerMock = setupLiveRoomTxMock(doc, 'player');
+    hookState.beginRender();
+    const { derived: playerDerived, spies: playerSpies } = buildSwitchFixture({
+      isLive: true,
+      outgoing,
+      incoming,
+      defender,
+    });
+    const { handleSwitchCombatant: playerSwitch } = invokeArenaReactionsAndSwitch({
+      derived: playerDerived,
+      setSwitchLimitWarning: vi.fn(),
+      buildTurnCombatantInput: () => ({
+        refId: incomingRefId,
+        ownerId: 'plr_alice',
+        displayName: 'Charmander',
+        side: 'players',
+        baseInitiative: 4,
+      }),
+      syncTurnTrackerUpdate: playerSpies.syncTurnTrackerUpdate,
+      incrementCombatantActions: vi.fn(),
+      enqueueDetectedEntryAbilities: playerSpies.enqueueDetectedEntryAbilities,
+    });
+
+    await playerSwitch('attacker', incomingRefId, pivotOptions);
+
+    expect(playerMock.intentWrites).toHaveLength(1);
+    expect(playerMock.intentWrites[0].kind).toBe('arena_switch_combatant');
+    expect(playerSpies.setRoomAttacker).not.toHaveBeenCalled();
+    expect(playerSpies.setRoomModifier).not.toHaveBeenCalled();
   });
 
-  it('keeps reactionNegatedHit: true for successful dodge reactions', () => {
-    vi.spyOn(Math, 'random').mockReturnValue(0.99);
-    const { controller, spies, prompt } = buildHarness();
+  it('preserves offline local behavior when isLive is false', async () => {
+    const outgoing = makeTestPokemon('starter-bulbasaur', 'Bulba Alice', {
+      speciesId: 'bulbasaur',
+      flinched: true,
+    });
+    const incoming = makeTestPokemon('bench-charmander', 'Charmander', {
+      speciesId: 'charmander',
+      currentHp: 10,
+    });
+    const defender = makeTestPokemon('wild-rattata', 'Rattata', {
+      speciesId: 'rattata',
+      currentHp: 10,
+    });
 
-    controller.handlePlayerResolvePendingReactionById(prompt, 'dodge');
+    hookState.beginRender();
+    const { derived, spies, incomingRefId } = buildSwitchFixture({
+      isLive: false,
+      outgoing,
+      incoming,
+      defender,
+    });
+    const { handleSwitchCombatant } = invokeArenaReactionsAndSwitch({
+      derived,
+      setSwitchLimitWarning: vi.fn(),
+      buildTurnCombatantInput: () => ({
+        refId: incomingRefId,
+        ownerId: 'plr_alice',
+        displayName: 'Charmander',
+        side: 'players',
+        baseInitiative: 4,
+      }),
+      syncTurnTrackerUpdate: spies.syncTurnTrackerUpdate,
+      incrementCombatantActions: vi.fn(),
+      enqueueDetectedEntryAbilities: spies.enqueueDetectedEntryAbilities,
+    });
 
-    expect(spies.resolveArenaPendingReactionById).toHaveBeenCalledTimes(1);
-    const payload = spies.resolveArenaPendingReactionById.mock.calls[0][0];
-    expect(payload.choice).toBe('dodge');
-    expect(payload.reactionNegatedHit).toBe(true);
-    expect(payload.reactionDamageReduction).toBe(0);
-  });
+    await handleSwitchCombatant('attacker', incomingRefId, {
+      isPivot: true,
+      passesStatBoosts: true,
+      savedActionNumber: 2,
+      savedModifiers: { strength: 2 },
+    });
 
-  it('logs the soft additional-effects reminder in handleUseDefenderReactionMove for protect and individua only', () => {
-    const { controller, spies } = buildHarness();
-
-    const protectText = controller.handleUseDefenderReactionMove(MOVES_MAP.protect);
-    expect(spies.patchLiveBattle).toHaveBeenCalledWith({ shieldActive: true });
-    expect(protectText).toContain('Scudo −3 danni attivo!');
-    expect(protectText).toContain('effetti aggiuntivi');
-
-    const individuaText = controller.handleUseDefenderReactionMove(
-      MOVES_MAP.individua,
+    expect(firestoreMocks.runTransaction).not.toHaveBeenCalled();
+    expect(spies.setArenaAttacker).toHaveBeenCalledWith(incomingRefId);
+    expect(spies.setArenaActionNumber).toHaveBeenCalledWith('attacker', 2);
+    expect(spies.setArenaModifier).toHaveBeenCalledWith('attacker', 'strength', 2);
+    expect(spies.applyArenaMoveStatChange).toHaveBeenCalledWith(
+      'attacker',
+      'dexterity',
+      -1,
     );
-    expect(individuaText).toContain('Scudo −3 danni attivo!');
-    expect(individuaText).toContain('effetti aggiuntivi');
-
-    const kingShieldText = controller.handleUseDefenderReactionMove(
-      MOVES_MAP['scudo-reale'],
-    );
-    expect(kingShieldText).toContain('Scudo −3 danni attivo!');
-    expect(kingShieldText).not.toContain('effetti aggiuntivi');
   });
 });

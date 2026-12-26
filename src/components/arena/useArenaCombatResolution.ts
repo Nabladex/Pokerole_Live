@@ -29,6 +29,7 @@ import {
   shouldConsumeTeraFirstMove,
   spendMoveWillPoint,
   type DamageRollResult,
+  type PostMoveEffectsResult,
 } from '../../engine';
 import {
   getHeldItemBattleMetadata,
@@ -148,6 +149,167 @@ export function useArenaCombatResolution({
   } = useArenaOneTapHitResolution({
     derived,
   });
+
+  const preparePostMoveEffectsForLiveCommit = (
+    damageDealt: number,
+    chanceResults?: DamageRollResult['chanceResults'],
+    overrides?: {
+      currentAttacker?: PokemonInstance;
+      currentDefender?: PokemonInstance;
+    },
+  ): {
+    postRes: PostMoveEffectsResult | null;
+    updatedAttacker: PokemonInstance | null;
+    updatedDefender: PokemonInstance | null;
+    extraUpdatedPokemons: PokemonInstance[];
+    events: string[];
+  } => {
+    const curAttacker = overrides?.currentAttacker ?? attacker;
+    const curDefender = overrides?.currentDefender ?? defender;
+    if (!curAttacker || !selectedMove) {
+      return {
+        postRes: null,
+        updatedAttacker: curAttacker ?? null,
+        updatedDefender: curDefender ?? null,
+        extraUpdatedPokemons: [],
+        events: [],
+      };
+    }
+
+    const postRes = resolvePostMoveEffects({
+      move: selectedMove,
+      attacker: curAttacker,
+      defender: curDefender ?? undefined,
+      attackerTypes: attackerSpecies?.types,
+      defenderTypes: defenderSpecies?.types,
+      attackerMaxHp: attackerDerived?.maxHp,
+      attackerTransform: activeBattlefield.attackerTransform,
+      defenderTransform: activeBattlefield.defenderTransform,
+      damageDealt,
+      weather: activeWeather,
+      terrain: activeBattlefield.terrain,
+      chanceResults,
+      itemsMap: data.itemsMap,
+    });
+
+    let nextAttacker = curAttacker;
+    let nextDefender = curDefender;
+    const extraUpdatedPokemons: PokemonInstance[] = [];
+    const extraEvents: string[] = [];
+
+    // Drain + Shell Bell healing to attacker (only if still conscious; not applied in resolveCombatHitResolutionState)
+    if (
+      postRes.attackerHealHp > 0 &&
+      nextAttacker.currentHp > 0 &&
+      attackerDerived
+    ) {
+      nextAttacker = {
+        ...nextAttacker,
+        currentHp: Math.min(
+          attackerDerived.maxHp,
+          nextAttacker.currentHp + postRes.attackerHealHp,
+        ),
+      };
+    }
+
+    // Volatile badges on defender not handled by resolveCombatHitResolutionState (Flinch, Trapped) — respecting Substitute
+    const bypassSub = doesMoveBypassSubstitute(
+      selectedMove,
+      nextAttacker,
+      getEffectiveAbilityId(nextAttacker),
+    );
+    const defenderHasSub = Boolean(
+      nextDefender && (nextDefender.substituteHp ?? 0) > 0,
+    );
+    if (
+      nextDefender &&
+      !(defenderHasSub && !bypassSub) &&
+      (postRes.applyFlinchToDefender || postRes.applyTrappedRoundsToDefender > 0)
+    ) {
+      nextDefender = applyVolatileBadges(nextDefender, {
+        flinched: postRes.applyFlinchToDefender,
+        trappedRounds: postRes.applyTrappedRoundsToDefender,
+      });
+    }
+
+    // Perish Song on extra active combatants (attacker & defender handled atomically in resolveCombatHitResolutionState)
+    if (postRes.triggersPerishSong) {
+      const actorAb = getEffectiveAbilityId(nextAttacker);
+      for (const refId of battleSides.allActiveIds) {
+        if (refId === attackerRefId || refId === defenderRefId) continue;
+        const mon = combatantsById[refId];
+        if (!mon || mon.currentHp <= 0) continue;
+        const psExtra = applyPerishSongToCombatant(mon, nextAttacker, actorAb);
+        if (psExtra.applied) {
+          extraUpdatedPokemons.push(psExtra.updatedPokemon);
+        }
+        extraEvents.push(psExtra.noteIt);
+      }
+    }
+
+    // Pivot Switch banner/state (including Staffetta / Baton Pass)
+    if (postRes.triggersPivotSwitch && attackerRefId) {
+      const isBatonPass = Boolean(postRes.isBatonPass);
+      const postPivotModifiers: StatModifiers = postRes.resetAllStatModifiers
+        ? {}
+        : { ...activeArena.attackerModifiers };
+      const postPivotChannels: DetailedStatModifiers =
+        postRes.resetAllStatModifiers
+          ? {}
+          : { ...(activeArena.attackerModifierChannels ?? {}) };
+      if (!postRes.resetAllStatModifiers && postRes.attackerStatChanges) {
+        for (const [k, delta] of Object.entries(
+          postRes.attackerStatChanges,
+        ) as Array<[keyof StatModifiers, number | undefined]>) {
+          if (!delta) continue;
+          const res = applyNonStackingStatChange(
+            postPivotChannels,
+            k,
+            delta,
+            postPivotModifiers[k],
+          );
+          postPivotChannels[k] = res.next[k];
+          postPivotModifiers[k] = res.netValue;
+        }
+      }
+      const postActionNumber = isTrackerAutoCounting
+        ? Math.max(1, (attackerTurnEntry?.actionsUsed ?? 0) + 1)
+        : Math.max(1, activeArena.attackerActionNumber);
+      const batonPassPayload = isBatonPass
+        ? extractBatonPassPayload(
+            nextAttacker,
+            postPivotModifiers,
+            postPivotChannels,
+          )
+        : undefined;
+      setPendingPivotSwitch({
+        side: 'attacker',
+        fromRefId: attackerRefId,
+        fromNickname: nextAttacker.nickname,
+        moveNameIt: selectedMove.nameIt,
+        passesStatBoosts: postRes.passesStatBoosts || isBatonPass,
+        savedActionNumber: postActionNumber,
+        savedModifiers: postPivotModifiers,
+        savedInit: effectiveAttackerInit,
+        ...(isBatonPass
+          ? {
+              isBatonPass: true,
+              batonPassPayload,
+              outgoingPokemonId: nextAttacker.instanceId,
+            }
+          : {}),
+      });
+    }
+
+    setPostMoveAppliedForRoll(true);
+    return {
+      postRes,
+      updatedAttacker: nextAttacker,
+      updatedDefender: nextDefender ?? null,
+      extraUpdatedPokemons,
+      events: [...postRes.eventsIt, ...extraEvents],
+    };
+  };
 
   const applyPostMoveEffectsUnified = (
     damageDealt: number,
@@ -1117,6 +1279,8 @@ export function useArenaCombatResolution({
     }
 
     let nextAttacker = attacker;
+    let livePostRes: PostMoveEffectsResult | null = null;
+    let liveExtraUpdatedPokemons: PokemonInstance[] = [];
     if (attacker && attackerRefId && attackerSpecies && selectedMove) {
       let attackerRecoil = 0;
       const lifeOrbRecoil = effectiveDamageResult.lifeOrbRecoilToAttacker ?? 0;
@@ -1158,39 +1322,91 @@ export function useArenaCombatResolution({
 
       // Automatic post-move effects (Drain, Shell Bell, Weather, Terrain, Screens, Hazards, Volatile Badges, Pivot)
       if (!postMoveAppliedForRoll) {
-        const post = applyPostMoveEffectsUnified(
-          res.actualDamage,
-          effectiveDamageResult.chanceResults,
-          {
-            currentAttacker: nextAttacker ?? attacker,
-            currentDefender: nextDefender,
-          },
-        );
-        if (post.updatedAttacker) nextAttacker = post.updatedAttacker;
-        if (post.updatedDefender) nextDefender = post.updatedDefender;
-        extraNotes.push(...post.events);
+        if (isLive) {
+          const post = preparePostMoveEffectsForLiveCommit(
+            res.actualDamage,
+            effectiveDamageResult.chanceResults,
+            {
+              currentAttacker: nextAttacker ?? attacker,
+              currentDefender: nextDefender,
+            },
+          );
+          livePostRes = post.postRes;
+          liveExtraUpdatedPokemons = post.extraUpdatedPokemons;
+          if (post.updatedAttacker) nextAttacker = post.updatedAttacker;
+          if (post.updatedDefender) nextDefender = post.updatedDefender;
+          extraNotes.push(...post.events);
+        } else {
+          const post = applyPostMoveEffectsUnified(
+            res.actualDamage,
+            effectiveDamageResult.chanceResults,
+            {
+              currentAttacker: nextAttacker ?? attacker,
+              currentDefender: nextDefender,
+            },
+          );
+          if (post.updatedAttacker) nextAttacker = post.updatedAttacker;
+          if (post.updatedDefender) nextDefender = post.updatedDefender;
+          extraNotes.push(...post.events);
+        }
       }
 
       if (nextAttacker) {
         nextAttacker = clearFlinchAfterAction(nextAttacker);
-        if (nextAttacker !== attacker) {
+        if (!isLive && nextAttacker !== attacker) {
           mutateCombatantPokemon(attackerRefId, nextAttacker);
         }
       }
+    }
+
+    const damageLogText = `${defender.nickname} subisce ${res.actualDamage} ${
+      res.actualDamage === 1 ? 'danno' : 'danni'
+    } (${nextDefender.currentHp} PS rimasti)${
+      res.fainted ? ' — KO!' : ''
+    }${extraNotes.length > 0 ? ` • ${extraNotes.join(' • ')}` : ''}.`;
+
+    if (isLive) {
+      const attackerNeedsCommit = Boolean(
+        nextAttacker &&
+          (nextAttacker !== attacker ||
+            livePostRes?.attackerSelfHpCost ||
+            livePostRes?.createsSubstitute ||
+            livePostRes?.triggersPerishSong ||
+            livePostRes?.triggersTransform ||
+            livePostRes?.clearAttackerTrapped ||
+            livePostRes?.clearAttackerLeechSeed),
+      );
+      void commitHitResolutionUnified({
+        ...(attackerNeedsCommit && nextAttacker
+          ? { attackerPokemon: nextAttacker }
+          : {}),
+        defenderPokemon: nextDefender,
+        ...(liveExtraUpdatedPokemons.length > 0
+          ? { extraUpdatedPokemons: liveExtraUpdatedPokemons }
+          : {}),
+        clearPendingReaction: true,
+        logEntries: [buildCombatLogEntry('damage', damageLogText, '-dmg')],
+        ...(livePostRes?.nextWeather ? { weather: livePostRes.nextWeather } : {}),
+        ...(livePostRes ? { postMoveEffects: livePostRes } : {}),
+        liveBattlePatch: { damageApplied: true },
+        ...(selectedMove ? { move: selectedMove } : {}),
+        netDamage: res.actualDamage,
+        defenderHpBeforeHit: defender.currentHp,
+        ...(attackerDerived ? { attackerMaxHp: attackerDerived.maxHp } : {}),
+        ...(attackerSpecies ? { attackerSpecies } : {}),
+        defenderSpecies,
+        defenseMode: activeDefenseMode,
+        attackerSide: 'attacker',
+        itemsMap: data.itemsMap,
+      });
+      return;
     }
 
     mutateCombatantPokemon(defenderRefId, nextDefender);
     patchLiveBattle({ damageApplied: true });
     clearActivePendingReaction();
 
-    logCombatEvent(
-      'damage',
-      `${defender.nickname} subisce ${res.actualDamage} ${
-        res.actualDamage === 1 ? 'danno' : 'danni'
-      } (${nextDefender.currentHp} PS rimasti)${
-        res.fainted ? ' — KO!' : ''
-      }${extraNotes.length > 0 ? ` • ${extraNotes.join(' • ')}` : ''}.`,
-    );
+    logCombatEvent('damage', damageLogText);
   };
 
   const handleApplyMoveEffects = async () => {
@@ -1258,13 +1474,53 @@ export function useArenaCombatResolution({
       appliedNotes.push(`${attacker.nickname} cura ${healAmount} PS`);
     }
 
+    // Local simulation state for batching stat changes in live mode while preserving exact Italian log notes
+    const pendingAttackerStatChanges: Partial<StatModifiers> = {};
+    const pendingDefenderStatChanges: Partial<StatModifiers> = {};
+    const simAtkMods: StatModifiers = { ...activeArena.attackerModifiers };
+    const simDefMods: StatModifiers = { ...activeArena.defenderModifiers };
+    const simAtkChannels: DetailedStatModifiers = {
+      ...(activeArena.attackerModifierChannels ?? {}),
+    };
+    const simDefChannels: DetailedStatModifiers = {
+      ...(activeArena.defenderModifierChannels ?? {}),
+    };
+
     const applyStatChangeUnified = async (
       side: 'attacker' | 'defender',
       stat: keyof StatModifiers,
       delta: number,
     ) => {
       if (isLive) {
-        return applyRoomMoveStatChange(side, stat, delta);
+        const mods = side === 'attacker' ? simAtkMods : simDefMods;
+        const channels = side === 'attacker' ? simAtkChannels : simDefChannels;
+        const pending =
+          side === 'attacker'
+            ? pendingAttackerStatChanges
+            : pendingDefenderStatChanges;
+        const simRes = applyNonStackingStatChange(
+          channels,
+          stat,
+          delta,
+          mods[stat] ?? 0,
+        );
+        if (simRes.next[stat]) {
+          channels[stat] = simRes.next[stat];
+        }
+        mods[stat] = simRes.netValue;
+        const prevPending = pending[stat];
+        if (
+          prevPending === undefined ||
+          Math.abs(delta) > Math.abs(prevPending)
+        ) {
+          pending[stat] = delta;
+        }
+        return {
+          changed: simRes.changed,
+          netValue: simRes.netValue,
+          buff: simRes.buff,
+          debuff: simRes.debuff,
+        };
       }
       return applyArenaMoveStatChange(side, stat, delta);
     };
@@ -1438,30 +1694,106 @@ export function useArenaCombatResolution({
     }
 
     // Automatic post-move effects (for Support moves or when Damage wasn't applied first)
+    let livePostRes: PostMoveEffectsResult | null = null;
+    let liveExtraUpdatedPokemons: PokemonInstance[] = [];
     if (!postMoveAppliedForRoll) {
-      const post = applyPostMoveEffectsUnified(
-        0,
-        effectiveDamageResult?.chanceResults,
-        {
-          currentAttacker,
-          currentDefender,
-        },
-      );
-      if (post.updatedAttacker && post.updatedAttacker !== currentAttacker) {
-        currentAttacker = post.updatedAttacker;
-        attackerChanged = true;
+      if (isLive) {
+        const post = preparePostMoveEffectsForLiveCommit(
+          0,
+          effectiveDamageResult?.chanceResults,
+          {
+            currentAttacker,
+            currentDefender,
+          },
+        );
+        livePostRes = post.postRes;
+        liveExtraUpdatedPokemons = post.extraUpdatedPokemons;
+        if (post.updatedAttacker && post.updatedAttacker !== currentAttacker) {
+          currentAttacker = post.updatedAttacker;
+          attackerChanged = true;
+        }
+        if (post.updatedDefender && post.updatedDefender !== currentDefender) {
+          currentDefender = post.updatedDefender;
+          defenderChanged = true;
+        }
+        appliedNotes.push(...post.events);
+      } else {
+        const post = applyPostMoveEffectsUnified(
+          0,
+          effectiveDamageResult?.chanceResults,
+          {
+            currentAttacker,
+            currentDefender,
+          },
+        );
+        if (post.updatedAttacker && post.updatedAttacker !== currentAttacker) {
+          currentAttacker = post.updatedAttacker;
+          attackerChanged = true;
+        }
+        if (post.updatedDefender && post.updatedDefender !== currentDefender) {
+          currentDefender = post.updatedDefender;
+          defenderChanged = true;
+        }
+        appliedNotes.push(...post.events);
       }
-      if (post.updatedDefender && post.updatedDefender !== currentDefender) {
-        currentDefender = post.updatedDefender;
-        defenderChanged = true;
-      }
-      appliedNotes.push(...post.events);
     }
 
     const clearedFlinch = clearFlinchAfterAction(currentAttacker);
     if (clearedFlinch !== currentAttacker) {
       currentAttacker = clearedFlinch;
       attackerChanged = true;
+    }
+
+    if (isLive) {
+      const attackerNeedsCommit = Boolean(
+        attackerChanged ||
+          livePostRes?.attackerSelfHpCost ||
+          livePostRes?.createsSubstitute ||
+          livePostRes?.triggersPerishSong ||
+          livePostRes?.triggersTransform ||
+          livePostRes?.clearAttackerTrapped ||
+          livePostRes?.clearAttackerLeechSeed,
+      );
+      const defenderNeedsCommit = Boolean(
+        defenderChanged ||
+          livePostRes?.triggersPerishSong ||
+          livePostRes?.triggersTransform ||
+          livePostRes?.applyLeechSeedToDefender ||
+          livePostRes?.applyCurseToDefender ||
+          livePostRes?.markDefenderHitByCatastrofe,
+      );
+      await commitHitResolutionUnified({
+        ...(attackerNeedsCommit ? { attackerPokemon: currentAttacker } : {}),
+        ...(defenderNeedsCommit ? { defenderPokemon: currentDefender } : {}),
+        ...(liveExtraUpdatedPokemons.length > 0
+          ? { extraUpdatedPokemons: liveExtraUpdatedPokemons }
+          : {}),
+        clearPendingReaction: false,
+        ...(appliedNotes.length > 0
+          ? {
+              logEntries: [
+                buildCombatLogEntry('status', appliedNotes.join(' • '), '-fx'),
+              ],
+            }
+          : {}),
+        ...(livePostRes?.nextWeather ? { weather: livePostRes.nextWeather } : {}),
+        ...(livePostRes ? { postMoveEffects: livePostRes } : {}),
+        ...(Object.keys(pendingAttackerStatChanges).length > 0
+          ? { attackerStatChanges: pendingAttackerStatChanges }
+          : {}),
+        ...(Object.keys(pendingDefenderStatChanges).length > 0
+          ? { defenderStatChanges: pendingDefenderStatChanges }
+          : {}),
+        liveBattlePatch: { effectsApplied: true },
+        move: selectedMove,
+        ...(attackerDerived ? { attackerMaxHp: attackerDerived.maxHp } : {}),
+        attackerSpecies,
+        defenderSpecies,
+        defenseMode: activeDefenseMode,
+        attackerSide: 'attacker',
+        itemsMap: data.itemsMap,
+      });
+      return;
     }
 
     if (attackerChanged) {
