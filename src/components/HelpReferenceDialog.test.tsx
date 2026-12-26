@@ -132,6 +132,15 @@ describe('HelpReferenceDialog Corebook v3.0 rules reference', () => {
     expect(bonusArticle).not.toContain('Stato alterato lieve');
     expect(bonusArticle).not.toContain('Stato alterato grave');
 
+    // 10b. Fallimento Critico (Corebook v3.0 pp. 35, 103)
+    const criticalFailure = stripTags(
+      getRenderedArticle(html, 'Fallimento Critico'),
+    );
+    expect(criticalFailure).toContain('3 successi in meno di quelli richiesti');
+    expect(criticalFailure).toContain('si libera');
+    expect(criticalFailure).toContain('inutilizzabile');
+    expect(criticalFailure).not.toContain('troppi 1');
+
     // 11. Principali Poké Ball & Ambiente
     const ballsArticle = getRenderedArticle(
       html,

@@ -269,7 +269,7 @@ const CHEAT_SECTIONS: CheatSectionConfig[] = [
       {
         title: 'Fallimento Critico',
         tag: 'Rischio',
-        text: 'Un lancio gravemente fallito (o con troppi 1) può rompere la Poké Ball, mancare del tutto o provocare la fuga / reazione ostile del Pokémon.',
+        text: 'In caso di fallimento critico (3 successi in meno di quelli richiesti), il Pokémon si libera e la Poké Ball diventa inutilizzabile (può inoltre provocare la fuga o una reazione ostile).',
       },
       {
         iconKind: 'pokeball',

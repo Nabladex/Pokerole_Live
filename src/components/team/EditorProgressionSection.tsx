@@ -1,5 +1,5 @@
 import type { PokemonInstance, PokemonSpecies } from '../../types';
-import { BookOpen, ChevronDown, RotateCcw, Sparkles } from 'lucide-react';
+import { AlertTriangle, BookOpen, ChevronDown, RotateCcw, Sparkles } from 'lucide-react';
 import { MAX_TOTAL_VITAMINS_PER_POKEMON, RANK_CONFIGS, canOvercomeLimits, getInventoryCount, getRetrainTpCost } from '../../engine';
 import type { GameData } from '../../hooks/useGameData';
 import { RankIcon } from '../icons';
@@ -16,19 +16,24 @@ interface EditorProgressionSectionProps {
 export function EditorProgressionSection({ ctx, data, selectedPokemon, selectedSpecies }: EditorProgressionSectionProps) {
   const {
     editAccordions,
+    effectiveMasterRankCeilingOverride,
     evolveBusy,
     handleOneClickStoneEvolve,
     handleOpenEvolveModal,
     handleOpenMovesModal,
     handleRankUp,
     handleRetrain,
+    isMasterControl,
     nextRankConfig,
     nextRankId,
     normalizedTrainer,
     selectedEvolutionReadiness,
     selectedVitaminsUsed,
+    setMasterRankCeilingOverride,
     spendTpOnRankUp,
     toggleEditAccordion,
+    trainer,
+    wouldExceedTrainerRank,
   } = ctx;
 
   return (
@@ -89,19 +94,47 @@ export function EditorProgressionSection({ ctx, data, selectedPokemon, selectedS
                       : ' (Rango massimo raggiunto)'}
                   </p>
                   {nextRankConfig && (
-                    <button
-                      type="button"
-                      onClick={handleRankUp}
-                      disabled={
-                        spendTpOnRankUp &&
-                        selectedPokemon.trainingPoints <
-                          nextRankConfig.rankUpTpCost
-                      }
-                      className="inline-flex min-h-9 items-center gap-1.5 rounded-lg bg-[var(--pr-accent-emerald)] px-3 py-1.5 text-xs font-semibold text-[var(--pr-on-emerald)] hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-45"
-                    >
-                      <RankIcon rank={nextRankConfig.id} size={14} />
-                      <span>Promuovi a {nextRankConfig.nameIt}</span>
-                    </button>
+                    <div className="space-y-2">
+                      {wouldExceedTrainerRank && (
+                        <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-[var(--pr-accent-gold)]/45 bg-[var(--pr-accent-gold)]/12 px-2.5 py-1.5 text-[11px] text-[var(--pr-accent-gold)]">
+                          <span className="inline-flex items-center gap-1.5 font-semibold">
+                            <AlertTriangle className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+                            <span>
+                              Oltre il Rango dell&apos;Allenatore (
+                              {(RANK_CONFIGS[trainer.rank] ?? RANK_CONFIGS.starter).nameIt}) — pag. 31 / 111
+                            </span>
+                          </span>
+                          {isMasterControl && (
+                            <label className="inline-flex min-h-6 cursor-pointer items-center gap-1.5 font-semibold">
+                              <input
+                                type="checkbox"
+                                checked={effectiveMasterRankCeilingOverride}
+                                onChange={(e) =>
+                                  setMasterRankCeilingOverride(e.target.checked)
+                                }
+                                className="h-4 w-4 rounded accent-amber-400"
+                              />
+                              <span>Override Master</span>
+                            </label>
+                          )}
+                        </div>
+                      )}
+                      <button
+                        type="button"
+                        onClick={handleRankUp}
+                        disabled={
+                          (spendTpOnRankUp &&
+                            selectedPokemon.trainingPoints <
+                              nextRankConfig.rankUpTpCost) ||
+                          (wouldExceedTrainerRank &&
+                            !effectiveMasterRankCeilingOverride)
+                        }
+                        className="inline-flex min-h-9 items-center gap-1.5 rounded-lg bg-[var(--pr-accent-emerald)] px-3 py-1.5 text-xs font-semibold text-[var(--pr-on-emerald)] hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-45"
+                      >
+                        <RankIcon rank={nextRankConfig.id} size={14} />
+                        <span>Promuovi a {nextRankConfig.nameIt}</span>
+                      </button>
+                    </div>
                   )}
                 </div>
 

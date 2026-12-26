@@ -197,7 +197,11 @@ export function rankUpPokemon(
   pokemon: PokemonInstance,
   species: PokemonSpecies,
   defenseMode: DefenseRuleMode,
-  options: { spendTp?: boolean } = {},
+  options: {
+    spendTp?: boolean;
+    trainerRank?: RankId;
+    allowMasterOverride?: boolean;
+  } = {},
 ): RankUpResult {
   const previousRank = pokemon.rank;
   const nextRank = getNextRank(previousRank);
@@ -213,6 +217,29 @@ export function rankUpPokemon(
     ? Math.max(0, pokemon.trainingPoints)
     : 0;
   const tpSpent = options.spendTp ? nextCfg.rankUpTpCost : 0;
+
+  if (
+    options.trainerRank &&
+    !options.allowMasterOverride &&
+    getRankIndex(nextRank) > getRankIndex(options.trainerRank)
+  ) {
+    const trainerCfg = RANK_CONFIGS[options.trainerRank] ?? RANK_CONFIGS.starter;
+    return {
+      ok: false,
+      errorIt: `Non puoi allenare ${pokemon.nickname} oltre il Rango del suo Allenatore (${trainerCfg.nameIt}): promozione a ${nextCfg.nameIt} bloccata (Corebook pag. 31 / 111; usa Override Master per forzare).`,
+      updatedPokemon: pokemon,
+      previousRank,
+      newRank: previousRank,
+      gainedAttributePoints: 0,
+      gainedSocialPoints: 0,
+      gainedSkillPoints: 0,
+      newSkillLimit: prevCfg.skillLimit,
+      newMaxHp: oldStats.maxHp,
+      newMaxWill: oldStats.maxWill,
+      newlyUnlockedMoveIds: [],
+      tpSpent: 0,
+    };
+  }
 
   if (options.spendTp && availableTp < tpSpent) {
     return {

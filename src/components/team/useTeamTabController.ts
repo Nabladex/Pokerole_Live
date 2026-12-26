@@ -337,6 +337,8 @@ export function useTeamTabController(data: GameData) {
   const [masterVitaminOverride, setMasterVitaminOverride] =
     useState<boolean>(false);
   const [masterMoveOverride, setMasterMoveOverride] = useState<boolean>(false);
+  const [masterRankCeilingOverride, setMasterRankCeilingOverride] =
+    useState<boolean>(false);
   const [moveWarningsState, setMoveWarningsState] = useState<{
     scope: string;
     items: string[];
@@ -446,6 +448,8 @@ export function useTeamTabController(data: GameData) {
   const effectiveMasterVitaminOverride =
     isMasterControl && masterVitaminOverride;
   const effectiveMasterMoveOverride = isMasterControl && masterMoveOverride;
+  const effectiveMasterRankCeilingOverride =
+    isMasterControl && masterRankCeilingOverride;
   const moveWarnings =
     moveWarningsState?.scope === selectionScopeKey
       ? moveWarningsState.items
@@ -496,14 +500,25 @@ export function useTeamTabController(data: GameData) {
   const isEvolveDialogOpen = evolveModalOpen && Boolean(selectedPokemon);
 
   useEffect(() => {
-    if (isMasterControl || (!masterVitaminOverride && !masterMoveOverride))
+    if (
+      isMasterControl ||
+      (!masterVitaminOverride &&
+        !masterMoveOverride &&
+        !masterRankCeilingOverride)
+    )
       return;
     const rafId = window.requestAnimationFrame(() => {
       setMasterVitaminOverride(false);
       setMasterMoveOverride(false);
+      setMasterRankCeilingOverride(false);
     });
     return () => window.cancelAnimationFrame(rafId);
-  }, [isMasterControl, masterVitaminOverride, masterMoveOverride]);
+  }, [
+    isMasterControl,
+    masterVitaminOverride,
+    masterMoveOverride,
+    masterRankCeilingOverride,
+  ]);
 
   useEffect(() => {
     return () => {
@@ -1099,8 +1114,20 @@ export function useTeamTabController(data: GameData) {
       selectedPokemon,
       activeSpecies,
       activeDefenseMode,
-      { spendTp: spendTpOnRankUp },
+      {
+        spendTp: spendTpOnRankUp,
+        trainerRank: trainer.rank,
+        allowMasterOverride: effectiveMasterRankCeilingOverride,
+      },
     );
+    if (result.ok === false) {
+      setProgressionNotice(
+        result.errorIt ??
+          `Promozione bloccata: il Rango del Pokémon non può superare quello dell'Allenatore (${(RANK_CONFIGS[trainer.rank] ?? RANK_CONFIGS.starter).nameIt}).`,
+      );
+      return;
+    }
+    setProgressionNotice(null);
     updatePokemon(selectedPokemon.instanceId, result.updatedPokemon);
     setRankUpBanner(result);
   };
@@ -1617,6 +1644,9 @@ export function useTeamTabController(data: GameData) {
   const isDisobedient = selectedPokemon
     ? getRankIndex(selectedPokemon.rank) > getRankIndex(trainer.rank)
     : false;
+  const wouldExceedTrainerRank = Boolean(
+    nextRankId && getRankIndex(nextRankId) > getRankIndex(trainer.rank),
+  );
 
   const moveTypeOptions = useMemo(() => {
     return (Object.keys(data.typeChart) as PokemonType[]).sort((a, b) =>
@@ -1871,6 +1901,9 @@ export function useTeamTabController(data: GameData) {
     isPokedexAddLocked,
     isSelectedInArena,
     masterMoveOverride,
+    effectiveMasterRankCeilingOverride,
+    setMasterRankCeilingOverride,
+    wouldExceedTrainerRank,
     moveCategoryFilter,
     moveCategoryId,
     moveMode,
