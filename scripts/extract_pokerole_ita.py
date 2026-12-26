@@ -756,9 +756,9 @@ def parse_move_mechanics(
     mech: dict[str, Any] = {}
 
     # Target parsing
-    if re.search(r"tutti i nemici|bersagli tutti i nemici", eff_low):
+    if re.search(r"tutti i nemici|bersagli[ao]?\s+tutti\s+gli\s+avversari", eff_low):
         target = "allFoes"
-    elif re.search(r"bersaglia tutti gli alleati|tutti gli alleati", eff_low):
+    elif re.search(r"tutti gli alleati|bersagli[ao]\s+(?:l['’]utilizzatore\s+e\s+)?(?:tutti\s+)?gli\s+alleati", eff_low):
         target = "allies"
     elif re.search(r"mossa ad area|tutti in campo|l'intera arena", eff_low):
         target = "area"
