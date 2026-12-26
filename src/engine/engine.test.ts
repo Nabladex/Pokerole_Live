@@ -29,6 +29,8 @@ import {
   getPowerAbilityStrengthBonus,
   getTypeRedirectAbility,
   hasTelepathyAbility,
+  isDamageImmunityBypassAbility,
+  isFullEffectBypassAbility,
   isImmuneToIndirectDamage,
   isImmuneToIntimidate,
   isImmuneToPowderMove,
@@ -2130,7 +2132,8 @@ describe('alpha-1.0.S Blocco 2: Riparo, Manovre Neutrali, Sfide Ambientali, Diso
     // Fire vs Grass is +1 Super Effective, reduced to 0 by Filter
     expect(filteredHit.typeModifierApplied).toBe(0);
 
-    // Mold Breaker ignores Filter!
+    // Corebook v3.0 [p. 584]: Rompiforma does NOT suppress Filter (non-immunity reducer),
+    // while Teravolt / Piroturbina do!
     charmander.abilityId = 'mold-breaker';
     const moldHit = rollDamage(
       {
@@ -2144,7 +2147,22 @@ describe('alpha-1.0.S Blocco 2: Riparo, Manovre Neutrali, Sfide Ambientali, Diso
       typeChart,
       seqRng([6, 6, 1, 1, 1]),
     );
-    expect(moldHit.typeModifierApplied).toBe(1);
+    expect(moldHit.typeModifierApplied).toBe(0);
+
+    charmander.abilityId = 'teravolt';
+    const teravoltHit = rollDamage(
+      {
+        attacker: charmander,
+        attackerSpecies: speciesMap.charmander,
+        defender: bulba,
+        defenderSpecies: speciesMap.bulbasaur,
+        move: movesMap.ember,
+        defenseMode: 'videogame',
+      },
+      typeChart,
+      seqRng([6, 6, 1, 1, 1]),
+    );
+    expect(teravoltHit.typeModifierApplied).toBe(1);
 
     // Rough Skin deals 1 contact recoil
     bulba.abilityId = 'rough-skin';
@@ -8431,12 +8449,16 @@ describe('Wave 2 — Blocco 2B: Abilità, Formule Mosse & Statistiche Derivate',
     expect(
       getDefenderEffectiveAbilityForAttack('piroturbina', 'scudoprisma'),
     ).toBe('prism-armor');
-    // Le abilità ignorabili restano soppresse da Rompiforma
+    // Corebook v3.0 [p. 580, 584, 592]: Rompiforma bypassa solo immunità ai danni, non Filtro;
+    // Teravolt e Piroturbina bypassano anche Filtro
     expect(
-      getDefenderEffectiveAbilityForAttack('rompiforma', 'filtro'),
+      getDefenderEffectiveAbilityForAttack('rompiforma', 'filtro', 'full-effect'),
+    ).toBe('filter');
+    expect(
+      getDefenderEffectiveAbilityForAttack('teravolt', 'filtro', 'full-effect'),
     ).toBe('');
     expect(
-      getDefenderEffectiveAbilityForAttack('rompiforma', 'levitazione'),
+      getDefenderEffectiveAbilityForAttack('rompiforma', 'levitazione', 'damage-immunity'),
     ).toBe('');
   });
 
@@ -8575,12 +8597,17 @@ describe('Wave 2 — Blocco 2B: Abilità, Formule Mosse & Statistiche Derivate',
       }),
     ).toBe(false);
 
-    // Copricapo protegge normalmente, ma è ignorato da Rompiforma
+    // Copricapo protegge contro Rompiforma (non è immunità a danni), ma è ignorato da Teravolt/Piroturbina
     const overcoatMon = mkMon2B({ abilityId: 'copricapo' });
     expect(isImmuneToPowderMove(overcoatMon, normalSp)).toBe(true);
     expect(
       isImmuneToPowderMove(overcoatMon, normalSp, {
         attacker: mkMon2B({ abilityId: 'rompiforma' }),
+      }),
+    ).toBe(true);
+    expect(
+      isImmuneToPowderMove(overcoatMon, normalSp, {
+        attacker: mkMon2B({ abilityId: 'teravolt' }),
       }),
     ).toBe(false);
 
@@ -9032,7 +9059,7 @@ describe('Wave 2 — Blocco 2C: Combattimento Corebook — Precisione, Danni, So
     expect(accElectric.attributeValue).toBe(accNoTerrain.attributeValue + 2);
     expect(accElectric.dicePool).toBe(accNoTerrain.dicePool + 2);
 
-    // P1-M19: Rompiforma ignora Intricopiedi (tangled-feet) del difensore confuso
+    // P1-M19: Intricopiedi (tangled-feet) resta attivo contro Rompiforma ma è ignorato da Teravolt
     const confusedDefender = mkMon2C({
       abilityId: 'tangled-feet',
       statuses: [{ id: 'confusion', roundsElapsed: 0, treatmentSuccesses: 0 }],
@@ -9053,8 +9080,17 @@ describe('Wave 2 — Blocco 2C: Combattimento Corebook — Precisione, Danni, So
       actionNumber: 1,
       defenseMode: 'videogame',
     });
+    const teravoltAtk = calculateAccuracyPool({
+      attacker: mkMon2C({ abilityId: 'teravolt' }),
+      attackerSpecies: sp,
+      defender: confusedDefender,
+      move: moveDex,
+      actionNumber: 1,
+      defenseMode: 'videogame',
+    });
     expect(normalAtk.tangledFeetPenalty).toBe(2);
-    expect(moldAtk.tangledFeetPenalty).toBe(0);
+    expect(moldAtk.tangledFeetPenalty).toBe(2);
+    expect(teravoltAtk.tangledFeetPenalty).toBe(0);
 
     // P1-D07: Maledizione Spettro (-1 successo al tiro di Precisione)
     const cursedMon = mkMon2C({ isCursed: true });
@@ -9145,8 +9181,22 @@ describe('Wave 2 — Blocco 2C: Combattimento Corebook — Precisione, Danni, So
       },
       seqRng([6, 6, 6, 6, 6]),
     );
-    expect(moldSupportRoll.breakdown.blockedByGoodAsGold).toBeUndefined();
-    expect(moldSupportRoll.hit).toBe(true);
+    expect(moldSupportRoll.breakdown.blockedByGoodAsGold).toBe(true);
+    expect(moldSupportRoll.hit).toBe(false);
+
+    const teravoltSupportRoll = rollAccuracy(
+      {
+        attacker: mkMon2C({ abilityId: 'teravolt' }),
+        attackerSpecies: sp,
+        defender: gholdengo,
+        move: foeSupport,
+        actionNumber: 1,
+        defenseMode: 'videogame',
+      },
+      seqRng([6, 6, 6, 6, 6]),
+    );
+    expect(teravoltSupportRoll.breakdown.blockedByGoodAsGold).toBeUndefined();
+    expect(teravoltSupportRoll.hit).toBe(true);
   });
 
   it('P1-C03 / P1-C07 / P1-M08 / P1-M14 / P1-M15 / P1-M16 / P1-M17: Pool Danni, terreno, tipo effettivo, tetto difese 12, Rompiforma e Pelledura', () => {
@@ -9235,7 +9285,7 @@ describe('Wave 2 — Blocco 2C: Combattimento Corebook — Precisione, Danni, So
     // dex 2 + 2 (Clorofilla) - 2 (Paralisi) = 2 (NON 4!)
     expect(accChloro.attributeValue).toBe(2);
 
-    // P1-M14: Rompiforma ignora Peloderba del difensore sotto Campo Erboso
+    // P1-M14: Peloderba resta attivo contro Rompiforma ma è ignorato da Teravolt sotto Campo Erboso
     const grassPeltDef = mkMon2C({ abilityId: 'peloderba' });
     const dmgVsPelt = calculateDamagePool(
       {
@@ -9261,7 +9311,20 @@ describe('Wave 2 — Blocco 2C: Combattimento Corebook — Precisione, Danni, So
       },
       typeChart,
     );
-    expect(dmgVsPelt.targetDefenseValue).toBe(dmgMoldVsPelt.targetDefenseValue + 2);
+    const dmgTeravoltVsPelt = calculateDamagePool(
+      {
+        attacker: mkMon2C({ abilityId: 'teravolt' }),
+        attackerSpecies: normalSp,
+        defender: grassPeltDef,
+        defenderSpecies: normalSp,
+        move: mkMove2C(),
+        defenseMode: 'videogame',
+        terrain: 'grassy',
+      },
+      typeChart,
+    );
+    expect(dmgMoldVsPelt.targetDefenseValue).toBe(dmgVsPelt.targetDefenseValue);
+    expect(dmgVsPelt.targetDefenseValue).toBe(dmgTeravoltVsPelt.targetDefenseValue + 2);
 
     // P1-M15: Tetto Difese uniforme a 12 (anche con Tempesta di Sabbia su Roccia + Mega)
     const rockSp = mkSpecies2C({ types: ['Rock'] });
@@ -9497,9 +9560,22 @@ describe('Wave 2 — Blocco 2C: Combattimento Corebook — Precisione, Danni, So
       typeChart,
       seqRng([6, 6, 6, 6, 6, 6]),
     );
+    const dmgFilterTeravolt = rollDamage(
+      {
+        attacker: mkMon2C({ abilityId: 'teravolt' }),
+        attackerSpecies: normalSp,
+        defender: filterDef,
+        defenderSpecies: grassSp,
+        move: fireMove,
+        defenseMode: 'videogame',
+      },
+      typeChart,
+      seqRng([6, 6, 6, 6, 6, 6]),
+    );
     expect(dmgPrismMold.finalDamage).toBe(Math.max(1, dmgPlain.finalDamage - 2));
     expect(dmgPrismMold.formulaSummaryText).toContain('Scudoprisma');
-    expect(dmgFilterMold.finalDamage).toBe(dmgPlain.finalDamage);
+    expect(dmgFilterMold.finalDamage).toBe(dmgPlain.finalDamage - 1);
+    expect(dmgFilterTeravolt.finalDamage).toBe(dmgPlain.finalDamage);
 
     // Minimo 1 danno con Scudoprisma quando il danno prima della riduzione era 2 (1 succ + 1 SE)
     const dmgPrismMin1 = rollDamage(
@@ -10048,8 +10124,18 @@ describe('Wave 2 — Blocco 2C: Combattimento Corebook — Precisione, Danni, So
       defender: gholdengo,
       defenderTypes: ['Steel', 'Ghost'],
     });
-    expect(postMold.blockedByGoodAsGold).toBeUndefined();
-    expect(postMold.applyLeechSeedToDefender).toBe(true);
+    expect(postMold.blockedByGoodAsGold).toBe(true);
+    expect(postMold.applyLeechSeedToDefender).toBeUndefined();
+
+    const postTeravolt = resolvePostMoveEffects({
+      move: leechSeed,
+      damageDealt: 0,
+      attacker: mkMon2C({ abilityId: 'teravolt' }),
+      defender: gholdengo,
+      defenderTypes: ['Steel', 'Ghost'],
+    });
+    expect(postTeravolt.blockedByGoodAsGold).toBeUndefined();
+    expect(postTeravolt.applyLeechSeedToDefender).toBe(true);
 
     // P1-M12: volatileAbilityId su rollFleeAttempt, evaluateWildEscape (e Palla Fumo itemKnockedOff) e resolveMoxieOnKo
     const volatileRunner = mkMon2C({
@@ -10489,17 +10575,26 @@ describe('Wave 2 — Blocco 2D: Stati, Fine Round, Trappole Corebook & Multi-Bat
     expect(normalFlinch.applyFlinchToDefender).toBe(false);
     expect(normalFlinch.eventsIt.some((e) => e.includes('Tentenna!'))).toBe(false);
 
-    // Con Rompiforma: bypassa Forza Interiore sia in resolvePostMoveEffects sia in applyVolatileBadges
+    // Con Rompiforma: Forza Interiore resta attivo; con Teravolt: bypassa Forza Interiore
     const moldFlinch = resolvePostMoveEffects({
       move: fakeOut,
       damageDealt: 2,
       attacker: moldAtk,
       defender: innerDef,
     });
-    expect(moldFlinch.applyFlinchToDefender).toBe(true);
-    expect(moldFlinch.eventsIt.some((e) => e.includes('Tentenna!'))).toBe(true);
+    expect(moldFlinch.applyFlinchToDefender).toBe(false);
+
+    const teravoltAtk = mkMon2D({ nickname: 'Zekrom', abilityId: 'teravolt' });
+    const teravoltFlinch = resolvePostMoveEffects({
+      move: fakeOut,
+      damageDealt: 2,
+      attacker: teravoltAtk,
+      defender: innerDef,
+    });
+    expect(teravoltFlinch.applyFlinchToDefender).toBe(true);
+    expect(teravoltFlinch.eventsIt.some((e) => e.includes('Tentenna!'))).toBe(true);
     expect(
-      applyVolatileBadges(innerDef, { flinched: true }, { attackerAbility: moldAtk }).flinched,
+      applyVolatileBadges(innerDef, { flinched: true }, { attackerAbility: teravoltAtk }).flinched,
     ).toBe(true);
 
     // Maledizione Spettro bloccata da Sostituto: 0 costo PS sull'attaccante e nessun log contraddittorio
@@ -15312,7 +15407,7 @@ describe('Corebook v3.0 — Centralized Ability Damage Modifiers & Ice Face HP',
       );
       expect(abRoll.formulaSummaryText, tc.name).toContain(tc.expectedTag);
 
-      // Mold Breaker (rompiforma) bypasses all 8 defensive abilities
+      // Corebook v3.0 [p. 584]: Rompiforma does NOT bypass flat damage modifiers
       const mbRoll = rollDamage(
         {
           attacker: mkMon({ abilityId: 'rompiforma' }),
@@ -15325,8 +15420,28 @@ describe('Corebook v3.0 — Centralized Ability Damage Modifiers & Ice Face HP',
         chart,
         alwaysSixRng,
       );
-      expect(mbRoll.finalDamage, `${tc.name} (Mold Breaker)`).toBe(baseRoll.finalDamage);
-      expect(mbRoll.formulaSummaryText, `${tc.name} (Mold Breaker)`).not.toContain(
+      expect(mbRoll.finalDamage, `${tc.name} (Rompiforma keeps modifier)`).toBe(
+        abRoll.finalDamage,
+      );
+      expect(mbRoll.formulaSummaryText, `${tc.name} (Rompiforma keeps tag)`).toContain(
+        tc.expectedTag,
+      );
+
+      // Corebook v3.0 [p. 580, 592]: Teravolt/Piroturbina bypass all 8 flat damage modifiers
+      const tvRoll = rollDamage(
+        {
+          attacker: mkMon({ abilityId: 'teravolt' }),
+          attackerSpecies: attSp,
+          defender: abilityDef,
+          defenderSpecies: targetSp,
+          move: tc.move,
+          defenseMode: 'videogame',
+        },
+        chart,
+        alwaysSixRng,
+      );
+      expect(tvRoll.finalDamage, `${tc.name} (Teravolt)`).toBe(baseRoll.finalDamage);
+      expect(tvRoll.formulaSummaryText, `${tc.name} (Teravolt)`).not.toContain(
         tc.expectedTag,
       );
     }
@@ -25660,6 +25775,408 @@ describe('Engine defensive guards: Sewer Terastallize, non-finite dice/weather, 
         statuses: [{ id: 'confusion', roundsElapsed: 0, treatmentSuccesses: 0 }],
       }),
     ).toBe(3);
+  });
+});
+
+describe('Corebook v3.0 [p. 552, 566, 580, 584, 592]: Bypass scopes, Gelofaccia Special shield & Accendilotta Support stance', () => {
+  const chart = typeChartData as TypeChart;
+  const alwaysSixRng = () => 0.99;
+  const alwaysOneRng = () => 0.0;
+
+  const mkSp = (
+    types: [PokemonType] | [PokemonType, PokemonType],
+    baseHp = 6,
+  ): PokemonSpecies => ({
+    id: `cb3-${types.join('-').toLowerCase()}`,
+    dexNumber: 999,
+    name: 'TestMon',
+    types,
+    baseHp,
+    suggestedRank: 'standard',
+    evolutiveStage: 'First',
+    evolutionInfoIt: '',
+    descriptionIt: '',
+    heightM: 1,
+    weightKg: 10,
+    attributes: {
+      strength: { min: 1, max: 5 },
+      dexterity: { min: 1, max: 5 },
+      vitality: { min: 1, max: 5 },
+      special: { min: 1, max: 5 },
+      insight: { min: 1, max: 5 },
+    },
+    abilities: [],
+    learnset: [],
+  });
+
+  const mkMon = (overrides: Partial<PokemonInstance> = {}): PokemonInstance => ({
+    instanceId: 'cb3-mon',
+    speciesId: 'cb3-normal',
+    nickname: 'TestMon',
+    nature: 'Docile',
+    rank: 'standard',
+    abilityId: 'none',
+    attributes: { strength: 3, dexterity: 2, vitality: 2, special: 3, insight: 2 },
+    socialAttributes: { tough: 1, cool: 1, beauty: 1, cute: 1, clever: 1 },
+    skills: {
+      brawl: 1,
+      channel: 1,
+      clash: 1,
+      evasion: 1,
+      alert: 0,
+      athletic: 0,
+      nature: 0,
+      stealth: 0,
+      charm: 0,
+      etiquette: 0,
+      intimidate: 0,
+      perform: 0,
+    },
+    currentHp: 8,
+    currentWill: 5,
+    trainingPoints: 0,
+    happiness: 2,
+    loyalty: 2,
+    statuses: [],
+    knownMoveIds: [],
+    ...overrides,
+  });
+
+  const mkMove = (overrides: Partial<MoveData> = {}): MoveData => ({
+    id: 'cb3-move',
+    name: 'Test Move',
+    nameIt: 'Mossa Test',
+    type: 'Normal',
+    category: 'Physical',
+    power: 3,
+    accuracyAttributes: ['strength'],
+    accuracySkills: ['brawl'],
+    effectIt: '',
+    target: 'single',
+    ...overrides,
+  });
+
+  it('Accendilotta [p. 552]: switches to Shield Forme on any Support move and to Blade Forme on Physical/Special moves', () => {
+    const aegislashBlade = mkMon({
+      nickname: 'Aegislash',
+      abilityId: 'accendilotta',
+      bladeFormeActive: true,
+    });
+    const aegislashShield = mkMon({
+      nickname: 'Aegislash',
+      abilityId: 'accendilotta',
+      bladeFormeActive: false,
+    });
+
+    // Non-Scudo Reale Support moves (e.g. Danzaspada, Tossina) switch to Shield Forme
+    const swordsDance = resolveStanceChangeBeforeMove(
+      aegislashBlade,
+      mkMove({ id: 'danzaspada', nameIt: 'Danzaspada', category: 'Support', power: 0 }),
+    );
+    expect(swordsDance.changed).toBe(true);
+    expect(swordsDance.nextBladeFormeActive).toBe(false);
+
+    const toxic = resolveStanceChangeBeforeMove(
+      aegislashBlade,
+      mkMove({ id: 'tossina', nameIt: 'Tossina', category: 'Support', power: 0 }),
+    );
+    expect(toxic.changed).toBe(true);
+    expect(toxic.nextBladeFormeActive).toBe(false);
+
+    // Already in Shield Forme: Support move does not emit a redundant change
+    const alreadyShield = resolveStanceChangeBeforeMove(
+      aegislashShield,
+      mkMove({ id: 'danzaspada', nameIt: 'Danzaspada', category: 'Support', power: 0 }),
+    );
+    expect(alreadyShield.changed).toBe(false);
+    expect(alreadyShield.nextBladeFormeActive).toBe(false);
+
+    // Physical and Special moves switch Shield -> Blade Forme
+    const physToBlade = resolveStanceChangeBeforeMove(
+      aegislashShield,
+      mkMove({ id: 'spadasolenne', nameIt: 'Spadasolenne', category: 'Physical', power: 3 }),
+    );
+    expect(physToBlade.changed).toBe(true);
+    expect(physToBlade.nextBladeFormeActive).toBe(true);
+
+    const specToBlade = resolveStanceChangeBeforeMove(
+      aegislashShield,
+      mkMove({ id: 'palla-ombra', nameIt: 'Palla Ombra', category: 'Special', power: 3 }),
+    );
+    expect(specToBlade.changed).toBe(true);
+    expect(specToBlade.nextBladeFormeActive).toBe(true);
+  });
+
+  it('Gelofaccia [p. 566]: absorbs up to 2 damage from Special and Physical moves, overflows to HP, and ignores Support moves', () => {
+    const eiscue = mkMon({
+      nickname: 'Eiscue',
+      abilityId: 'gelofaccia',
+      currentHp: 8,
+    });
+
+    // Direct helper: Special attack of 1 damage -> absorbed, 1 shield HP left
+    const specHit1 = resolveIceFaceShieldDamage(eiscue, 1, 'Special');
+    expect(specHit1.triggered).toBe(true);
+    expect(specHit1.absorbedDamage).toBe(1);
+    expect(specHit1.overflowDamage).toBe(0);
+    expect(specHit1.remainingShieldHp).toBe(1);
+    expect(specHit1.broken).toBe(false);
+
+    // Direct helper: Special attack of 4 damage -> absorbs 2, overflows 2, breaks into Forma Scioglifaccia
+    const specHitOverflow = resolveIceFaceShieldDamage(eiscue, 4, 'Special');
+    expect(specHitOverflow.triggered).toBe(true);
+    expect(specHitOverflow.absorbedDamage).toBe(2);
+    expect(specHitOverflow.overflowDamage).toBe(2);
+    expect(specHitOverflow.remainingShieldHp).toBe(0);
+    expect(specHitOverflow.broken).toBe(true);
+
+    // Direct helper: Support move does not trigger Gelofaccia
+    const supportHit = resolveIceFaceShieldDamage(eiscue, 2, 'Support');
+    expect(supportHit.triggered).toBe(false);
+    expect(supportHit.remainingShieldHp).toBe(2);
+
+    // rollDamage with a Special move consumes iceFaceHp first and passes overflow
+    const attSp = mkSp(['Normal']);
+    const defSp = mkSp(['Ice'], 6);
+    const specialMove = mkMove({
+      id: 'iperraggio-test',
+      nameIt: 'Onda Speciale',
+      type: 'Normal',
+      category: 'Special',
+      power: 3,
+    });
+
+    // 1 damage hit (alwaysOneRng) -> 0 finalDamage, 1 shield HP remaining
+    const roll1 = rollDamage(
+      {
+        attacker: mkMon({ abilityId: 'none' }),
+        attackerSpecies: attSp,
+        defender: eiscue,
+        defenderSpecies: defSp,
+        move: specialMove,
+        defenseMode: 'videogame',
+      },
+      chart,
+      alwaysOneRng,
+    );
+    expect(roll1.finalDamage).toBe(0);
+    expect(roll1.nextIceFaceHp).toBe(1);
+    expect(roll1.setIceFaceBroken).toBeUndefined();
+
+    // Heavy Special hit (alwaysSixRng -> 5 damage on 1 remaining shield HP) -> 4 overflow, broken
+    const roll2 = rollDamage(
+      {
+        attacker: mkMon({ abilityId: 'none' }),
+        attackerSpecies: attSp,
+        defender: { ...eiscue, iceFaceHp: roll1.nextIceFaceHp },
+        defenderSpecies: defSp,
+        move: specialMove,
+        defenseMode: 'videogame',
+      },
+      chart,
+      alwaysSixRng,
+    );
+    expect(roll2.nextIceFaceHp).toBe(0);
+    expect(roll2.setIceFaceBroken).toBe(true);
+    expect(roll2.finalDamage).toBeGreaterThan(0);
+
+    // Gelofaccia remains unignorable by Rompiforma, Teravolt, and Piroturbina
+    for (const bypassAb of ['rompiforma', 'teravolt', 'piroturbina']) {
+      const vsBypass = resolveIceFaceShieldDamage(eiscue, 2, 'Special', bypassAb);
+      expect(vsBypass.triggered, bypassAb).toBe(true);
+      expect(vsBypass.absorbedDamage, bypassAb).toBe(2);
+      expect(vsBypass.overflowDamage, bypassAb).toBe(0);
+      expect(vsBypass.broken, bypassAb).toBe(true);
+    }
+  });
+
+  it('Rompiforma [p. 584] vs Teravolt/Piroturbina [p. 580, 592]: splits damage-immunity and full-effect bypass scopes', () => {
+    expect(isDamageImmunityBypassAbility('rompiforma')).toBe(true);
+    expect(isDamageImmunityBypassAbility('teravolt')).toBe(true);
+    expect(isDamageImmunityBypassAbility('piroturbina')).toBe(true);
+    expect(isFullEffectBypassAbility('rompiforma')).toBe(false);
+    expect(isFullEffectBypassAbility('teravolt')).toBe(true);
+    expect(isFullEffectBypassAbility('piroturbina')).toBe(true);
+
+    // 1. Rompiforma bypasses damage-blocking immunities (Levitazione, Magidifesa, Parafulmine, damaging Antisuono)
+    const normalSp = mkSp(['Normal']);
+    const groundMove = mkMove({ type: 'Ground', category: 'Physical', power: 3 });
+    const levitateDef = mkMon({ abilityId: 'levitazione' });
+    const mbVsLevitate = calculateDamagePool(
+      {
+        attacker: mkMon({ abilityId: 'rompiforma' }),
+        attackerSpecies: normalSp,
+        defender: levitateDef,
+        defenderSpecies: normalSp,
+        move: groundMove,
+        defenseMode: 'videogame',
+      },
+      chart,
+    );
+    expect(mbVsLevitate.immune).toBe(false);
+
+    const wonderGuardDef = mkMon({ abilityId: 'magidifesa' });
+    const mbVsWonder = calculateDamagePool(
+      {
+        attacker: mkMon({ abilityId: 'rompiforma' }),
+        attackerSpecies: normalSp,
+        defender: wonderGuardDef,
+        defenderSpecies: normalSp,
+        move: mkMove({ type: 'Normal', category: 'Physical', power: 3 }),
+        defenseMode: 'videogame',
+      },
+      chart,
+    );
+    expect(mbVsWonder.immune).toBe(false);
+
+    const lightningRodDef = mkMon({ abilityId: 'parafulmine' });
+    const mbVsLightningRod = calculateDamagePool(
+      {
+        attacker: mkMon({ abilityId: 'rompiforma' }),
+        attackerSpecies: normalSp,
+        defender: lightningRodDef,
+        defenderSpecies: normalSp,
+        move: mkMove({ type: 'Electric', category: 'Special', power: 3 }),
+        defenseMode: 'videogame',
+      },
+      chart,
+    );
+    expect(mbVsLightningRod.immune).toBe(false);
+
+    const soundproofDef = mkMon({ abilityId: 'antisuono' });
+    const mbVsDamagingSound = calculateDamagePool(
+      {
+        attacker: mkMon({ abilityId: 'rompiforma' }),
+        attackerSpecies: normalSp,
+        defender: soundproofDef,
+        defenderSpecies: normalSp,
+        move: mkMove({
+          id: 'granvoce',
+          nameIt: 'Granvoce',
+          type: 'Normal',
+          category: 'Special',
+          power: 3,
+          isSound: true,
+        }),
+        defenseMode: 'videogame',
+      },
+      chart,
+    );
+    expect(mbVsDamagingSound.immune).toBe(false);
+
+    // 2. Ultimocanto + Antisuono: Rompiforma does NOT bypass; Teravolt/Piroturbina DO
+    expect(
+      applyPerishSongToCombatant(soundproofDef, mkMon({ abilityId: 'rompiforma' })).applied,
+    ).toBe(false);
+    expect(
+      applyPerishSongToCombatant(soundproofDef, mkMon({ abilityId: 'teravolt' })).applied,
+    ).toBe(true);
+    expect(
+      applyPerishSongToCombatant(soundproofDef, mkMon({ abilityId: 'piroturbina' })).applied,
+    ).toBe(true);
+
+    // 3. Rompiforma leaves Foltopelo, Grassospesso, Multisquame, Corpochiaro, Insonnia intact
+    expect(
+      resolvePostRollAbilityDamageModifiers({
+        attacker: 'rompiforma',
+        defender: 'foltopelo',
+        moveCategory: 'Physical',
+        effectiveMoveType: 'Normal',
+      }).delta,
+    ).toBe(-2);
+    expect(
+      resolvePostRollAbilityDamageModifiers({
+        attacker: 'rompiforma',
+        defender: 'grassospesso',
+        moveCategory: 'Special',
+        effectiveMoveType: 'Fire',
+      }).delta,
+    ).toBe(-1);
+    expect(
+      resolvePostRollAbilityDamageModifiers({
+        attacker: 'rompiforma',
+        defender: 'multisquame',
+        moveCategory: 'Physical',
+        effectiveMoveType: 'Normal',
+        defenderCurrentHp: 8,
+        defenderMaxHp: 8,
+      }).delta,
+    ).toBe(-1);
+
+    const mbVsClearBody = resolveStatChangeWithAbilities({
+      target: 'corpochiaro',
+      source: 'rompiforma',
+      stat: 'defense',
+      delta: -1,
+      isSelfInflicted: false,
+    });
+    expect(mbVsClearBody.blocked).toBe(true);
+
+    const tvVsClearBody = resolveStatChangeWithAbilities({
+      target: 'corpochiaro',
+      source: 'teravolt',
+      stat: 'defense',
+      delta: -1,
+      isSelfInflicted: false,
+    });
+    expect(tvVsClearBody.blocked).toBe(false);
+
+    // 4. Ability and Type status immunities in inflictStatus
+    const fireSp = mkSp(['Fire']);
+    const fireMon = mkMon({ nickname: 'Arcanine', abilityId: 'none' });
+    const insomniaMon = mkMon({ nickname: 'Honchkrow', abilityId: 'insonnia' });
+    const immunityMon = mkMon({ nickname: 'Snorlax', abilityId: 'immunita' });
+
+    // Rompiforma does NOT bypass Fire-type burn immunity or Insonnia sleep immunity
+    expect(
+      inflictStatus(fireMon, fireSp, 'burn1', { attackerAbility: 'rompiforma' }).applied,
+    ).toBe(false);
+    expect(
+      inflictStatus(insomniaMon, normalSp, 'sleep', { attackerAbility: 'rompiforma' }).applied,
+    ).toBe(false);
+    expect(
+      checkStatusImmunityByAbility(insomniaMon, 'sleep', { attackerAbility: 'rompiforma' }).immune,
+    ).toBe(true);
+
+    // Teravolt and Piroturbina bypass BOTH Type status immunities and Ability status immunities
+    for (const fullBypass of ['teravolt', 'piroturbina'] as const) {
+      expect(
+        inflictStatus(fireMon, fireSp, 'burn1', { attackerAbility: fullBypass }).applied,
+        `${fullBypass} burns Fire-type`,
+      ).toBe(true);
+      expect(
+        inflictStatus(immunityMon, normalSp, 'poison', { attackerAbility: fullBypass }).applied,
+        `${fullBypass} poisons Immunità`,
+      ).toBe(true);
+      expect(
+        inflictStatus(insomniaMon, normalSp, 'sleep', { attackerAbility: fullBypass }).applied,
+        `${fullBypass} sleeps Insonnia`,
+      ).toBe(true);
+
+      // UNIGNORABLE_BY_MOLD_BREAKER stays protected even against Teravolt and Piroturbina
+      expect(
+        resolveStatChangeWithAbilities({
+          target: 'metalprotezione',
+          source: fullBypass,
+          stat: 'defense',
+          delta: -1,
+          isSelfInflicted: false,
+        }).blocked,
+        `${fullBypass} respects Metalprotezione`,
+      ).toBe(true);
+      expect(
+        getDefenderEffectiveAbilityForAttack(fullBypass, 'scudoprisma', 'full-effect'),
+        `${fullBypass} respects Scudoprisma`,
+      ).toBe('prism-armor');
+      expect(
+        getDefenderEffectiveAbilityForAttack(fullBypass, 'fantasmanto', 'full-effect'),
+        `${fullBypass} respects Fantasmanto`,
+      ).toBe('fantasmanto');
+      expect(
+        getDefenderEffectiveAbilityForAttack(fullBypass, 'accendilotta', 'full-effect'),
+        `${fullBypass} respects Accendilotta`,
+      ).toBe('accendilotta');
+    }
   });
 });
 

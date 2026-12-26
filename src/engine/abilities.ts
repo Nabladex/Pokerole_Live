@@ -211,6 +211,8 @@ export function hasAbility(
   return targets.some((t) => norm === normalizeAbilityId(t));
 }
 
+export type AbilityBypassScope = 'damage-immunity' | 'full-effect';
+
 const UNIGNORABLE_BY_MOLD_BREAKER = new Set([
   'metalprotezione',
   'fantasmanto',
@@ -219,23 +221,46 @@ const UNIGNORABLE_BY_MOLD_BREAKER = new Set([
   'prism-armor',
 ]);
 
-export function isMoldBreakerAbility(source?: AbilitySource): boolean {
+/**
+ * Corebook v3.0 [p. 580, 584, 592]:
+ * - Rompiforma (mold-breaker) ignores damage-blocking immunities only.
+ * - Teravolt and Piroturbina (turboblaze) ignore both damage-blocking immunities
+ *   and non-immunity defensive/status/stat abilities.
+ */
+export function isDamageImmunityBypassAbility(source?: AbilitySource): boolean {
   const ab = getEffectiveAbilityId(source);
   return ab === 'mold-breaker' || ab === 'teravolt' || ab === 'turboblaze';
 }
 
+export function isFullEffectBypassAbility(source?: AbilitySource): boolean {
+  const ab = getEffectiveAbilityId(source);
+  return ab === 'teravolt' || ab === 'turboblaze';
+}
+
+export function isMoldBreakerAbility(source?: AbilitySource): boolean {
+  return isDamageImmunityBypassAbility(source);
+}
+
 /**
- * Returns the defender's effective ability ID after accounting for Mold Breaker /
- * Teravolt / Turboblaze. Abilities that cannot be bypassed (e.g. Metalprotezione,
- * Fantasmanto, Gelofaccia, Accendilotta, Scudoprisma) are preserved.
+ * Returns the defender's effective ability ID after accounting for Rompiforma /
+ * Teravolt / Piroturbina according to the requested bypass scope:
+ * - `'damage-immunity'`: bypassed by Rompiforma, Teravolt, and Piroturbina.
+ * - `'full-effect'` (default): bypassed only by Teravolt and Piroturbina.
+ * Abilities that cannot be bypassed (e.g. Metalprotezione, Fantasmanto,
+ * Gelofaccia, Accendilotta, Scudoprisma) are always preserved.
  */
 export function getDefenderEffectiveAbilityForAttack(
   attacker?: AbilitySource,
   defender?: AbilitySource,
+  scope: AbilityBypassScope = 'full-effect',
 ): string {
   const defAb = getEffectiveAbilityId(defender);
   if (!defAb) return '';
-  if (isMoldBreakerAbility(attacker) && !UNIGNORABLE_BY_MOLD_BREAKER.has(defAb)) {
+  const bypasses =
+    scope === 'damage-immunity'
+      ? isDamageImmunityBypassAbility(attacker)
+      : isFullEffectBypassAbility(attacker);
+  if (bypasses && !UNIGNORABLE_BY_MOLD_BREAKER.has(defAb)) {
     return '';
   }
   return defAb;
@@ -1038,7 +1063,7 @@ export function resolveStatChangeWithAbilities(
   const targetAb = getEffectiveAbilityId(target);
   const effectiveTargetAb = isSelfInflicted
     ? targetAb
-    : getDefenderEffectiveAbilityForAttack(source, target);
+    : getDefenderEffectiveAbilityForAttack(source, target, 'full-effect');
 
   if (effectiveTargetAb === 'inversione') {
     const invertedDelta = -delta;
@@ -1225,7 +1250,11 @@ export function checkStatusImmunityByAbility(
   options?: { attackerAbility?: AbilitySource },
 ): StatusImmunityResult {
   const ab = options?.attackerAbility
-    ? getDefenderEffectiveAbilityForAttack(options.attackerAbility, target)
+    ? getDefenderEffectiveAbilityForAttack(
+        options.attackerAbility,
+        target,
+        'full-effect',
+      )
     : getEffectiveAbilityId(target);
 
   if (!ab) return { immune: false };
@@ -1357,6 +1386,7 @@ export function resolvePostRollAbilityDamageModifiers(
   const defAb = getDefenderEffectiveAbilityForAttack(
     input.attacker,
     input.defender,
+    'full-effect',
   );
   if (!defAb) {
     return { delta: 0, tags: [] };
@@ -1424,8 +1454,8 @@ export interface IceFaceShieldDamageResult {
 
 /**
  * Corebook v3.0 [p. 566]: Gelofaccia (ice-face) grants 2 Extra HP in Forma Gelofaccia
- * against Physical moves. Absorbs up to the remaining shield HP, passes overflow
- * damage to regular HP, and switches to Forma Scioglifaccia when shield HP reaches 0.
+ * against Physical and Special damaging moves. Absorbs up to the remaining shield HP,
+ * passes overflow damage to regular HP, and switches to Forma Scioglifaccia when shield HP reaches 0.
  */
 export function resolveIceFaceShieldDamage(
   defender: Pick<
@@ -1439,11 +1469,15 @@ export function resolveIceFaceShieldDamage(
   const currentShieldHp = defender.iceFaceBroken
     ? 0
     : Math.max(0, defender.iceFaceHp ?? ICE_FACE_MAX_HP);
-  const defAb = getDefenderEffectiveAbilityForAttack(attacker, defender);
+  const defAb = getDefenderEffectiveAbilityForAttack(
+    attacker,
+    defender,
+    'full-effect',
+  );
 
   if (
     defAb !== 'gelofaccia' ||
-    moveCategory !== 'Physical' ||
+    (moveCategory !== 'Physical' && moveCategory !== 'Special') ||
     incomingDamage <= 0 ||
     currentShieldHp <= 0
   ) {
@@ -1498,12 +1532,6 @@ export function shouldRestoreIceFace(
   );
 }
 
-const SHIELD_STANCE_MOVE_IDS = new Set([
-  'scudo-reale',
-  'kings-shield',
-  "king's-shield",
-]);
-
 export interface StanceChangeResult {
   changed: boolean;
   nextBladeFormeActive?: boolean;
@@ -1511,8 +1539,9 @@ export interface StanceChangeResult {
 }
 
 /**
- * Accendilotta (stance-change): switches Aegislash to Blade Forme before a
- * Physical/Special attack, and back to Shield Forme when using King's Shield.
+ * Corebook v3.0 [p. 552]: Accendilotta (stance-change) switches Aegislash to Blade Forme
+ * before a Physical/Special attack, and back to Shield Forme when using any Support move
+ * (in addition to manual start-of-round stance toggling).
  */
 export function resolveStanceChangeBeforeMove(
   attacker: Pick<PokemonInstance, 'nickname' | 'abilityId' | 'volatileAbilityId' | 'bladeFormeActive'>,
@@ -1522,12 +1551,7 @@ export function resolveStanceChangeBeforeMove(
     return { changed: false, nextBladeFormeActive: attacker.bladeFormeActive };
   }
 
-  const moveId = move.id.trim().toLowerCase();
-  const isShieldMove =
-    SHIELD_STANCE_MOVE_IDS.has(moveId) ||
-    move.nameIt.trim().toLowerCase() === 'scudo reale';
-
-  if (isShieldMove && attacker.bladeFormeActive) {
+  if (move.category === 'Support' && attacker.bladeFormeActive) {
     return {
       changed: true,
       nextBladeFormeActive: false,
@@ -1658,7 +1682,11 @@ export function isImmuneToPowderMove(
   }
   if (pokemon) {
     const effectiveDefenderAbility = options?.attacker
-      ? getDefenderEffectiveAbilityForAttack(options.attacker, pokemon)
+      ? getDefenderEffectiveAbilityForAttack(
+          options.attacker,
+          pokemon,
+          'full-effect',
+        )
       : getEffectiveAbilityId(pokemon);
     if (effectiveDefenderAbility === 'copricapo') {
       return true;
