@@ -1,6 +1,39 @@
 @import "tailwindcss";
 @custom-variant dark (&:where([data-theme="dark"], [data-theme="dark"] *));
 
+@theme inline {
+  --color-pr-crimson: var(--pr-accent-crimson);
+  --color-pr-crimson-hover: var(--pr-accent-crimson-hover);
+  --color-pr-crimson-text: var(--pr-accent-crimson-text);
+  --color-pr-on-crimson: var(--pr-on-crimson);
+  --color-pr-chip-crimson: var(--pr-chip-crimson-bg);
+
+  --color-pr-gold: var(--pr-accent-gold);
+  --color-pr-gold-text: var(--pr-accent-gold-text);
+  --color-pr-on-gold: var(--pr-on-gold);
+  --color-pr-chip-gold: var(--pr-chip-gold-bg);
+
+  --color-pr-emerald: var(--pr-accent-emerald);
+  --color-pr-emerald-text: var(--pr-accent-emerald-text);
+  --color-pr-on-emerald: var(--pr-on-emerald);
+  --color-pr-chip-emerald: var(--pr-chip-emerald-bg);
+
+  --color-pr-teal: var(--pr-accent-teal);
+  --color-pr-teal-text: var(--pr-accent-teal-text);
+  --color-pr-on-teal: var(--pr-on-teal);
+  --color-pr-chip-teal: var(--pr-chip-teal-bg);
+
+  --color-pr-sky: var(--pr-accent-sky);
+  --color-pr-sky-text: var(--pr-accent-sky-text);
+  --color-pr-on-sky: var(--pr-on-sky);
+  --color-pr-chip-sky: var(--pr-chip-sky-bg);
+
+  --color-pr-violet: var(--pr-accent-violet);
+  --color-pr-violet-text: var(--pr-accent-violet-text);
+  --color-pr-on-violet: var(--pr-on-violet);
+  --color-pr-chip-violet: var(--pr-chip-violet-bg);
+}
+
 /* ==========================================================================
    Pokérole Live — Corebook 3.0 + Stitch Design System (feat/corebook-stitch-ui)
    Palette calibrata sul manuale ufficiale Corebook 3.0 (ITA) & Stitch:

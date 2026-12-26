@@ -354,7 +354,7 @@ export function EggsDaycareSubTab({ ctx, data }: EggsDaycareSubTabProps) {
                   <button
                     type="submit"
                     disabled={eggBusy}
-                    className="rounded-lg bg-amber-400 px-3.5 py-1.5 text-xs font-bold text-slate-950 transition-colors hover:bg-amber-300 disabled:opacity-50"
+                    className="rounded-lg bg-pr-gold px-3.5 py-1.5 text-xs font-bold text-pr-on-gold transition-opacity hover:opacity-90 disabled:opacity-50"
                   >
                     {eggBusy ? 'Salvataggio...' : 'Salva Uovo'}
                   </button>
@@ -524,10 +524,10 @@ export function EggsDaycareSubTab({ ctx, data }: EggsDaycareSubTabProps) {
                             type="button"
                             disabled={eggBusy || isHatchBlocked}
                             onClick={() => handleStartHatchEgg(egg)}
-                            className={`inline-flex min-h-8 flex-1 items-center justify-center gap-1 rounded-lg px-2.5 text-xs font-bold transition-colors disabled:cursor-not-allowed disabled:opacity-40 ${
+                            className={`inline-flex min-h-8 flex-1 items-center justify-center gap-1 rounded-lg px-2.5 text-xs font-bold transition-opacity disabled:cursor-not-allowed disabled:opacity-40 ${
                               isReady && !isMysteryBlocked
-                                ? 'bg-amber-400 text-slate-950 hover:bg-amber-300'
-                                : 'border border-[var(--pr-accent-gold)]/45 bg-[var(--pr-chip-gold-bg)] text-[var(--pr-accent-gold-text)] hover:bg-[var(--pr-accent-gold)]/25'
+                                ? 'bg-pr-gold text-pr-on-gold hover:opacity-90'
+                                : 'border border-pr-gold/45 bg-pr-chip-gold text-pr-gold-text hover:bg-pr-gold/25'
                             }`}
                             title={
                               isMysteryBlocked
@@ -586,7 +586,7 @@ export function EggsDaycareSubTab({ ctx, data }: EggsDaycareSubTabProps) {
                                     );
                                   }
                                 }}
-                                className="pr-btn-compact rounded-lg bg-amber-400 px-3 py-1 text-xs font-bold text-slate-950 hover:bg-amber-300 disabled:opacity-50"
+                                className="pr-btn-compact rounded-lg bg-pr-gold px-3 py-1 text-xs font-bold text-pr-on-gold transition-opacity hover:opacity-90 disabled:opacity-50"
                               >
                                 🐣 Conferma Schiusa
                               </button>
@@ -652,7 +652,7 @@ export function EggsDaycareSubTab({ ctx, data }: EggsDaycareSubTabProps) {
                 <CheckboxField
                   checked={centerIncludePcBox}
                   onChange={(e) => setCenterIncludePcBox(e.target.checked)}
-                  accentClassName="accent-emerald-500"
+                  accentClassName="accent-pr-emerald"
                 >
                   <span>Includi Box PC ({box.length})</span>
                 </CheckboxField>
@@ -661,7 +661,7 @@ export function EggsDaycareSubTab({ ctx, data }: EggsDaycareSubTabProps) {
                   onChange={(e) =>
                     setCenterRechargeKeyStone(e.target.checked)
                   }
-                  accentClassName="accent-emerald-500"
+                  accentClassName="accent-pr-emerald"
                 >
                   <span>Ricarica Pietrachiave 10/10</span>
                 </CheckboxField>
@@ -827,7 +827,7 @@ export function EggsDaycareSubTab({ ctx, data }: EggsDaycareSubTabProps) {
               <CheckboxField
                 checked={consumeCampFood}
                 onChange={(e) => setConsumeCampFood(e.target.checked)}
-                accentClassName="accent-emerald-500"
+                accentClassName="accent-pr-emerald"
                 className="text-xs text-[var(--pr-text-muted)]"
               >
                 <span>

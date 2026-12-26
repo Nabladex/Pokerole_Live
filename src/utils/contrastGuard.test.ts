@@ -181,19 +181,61 @@ const ARENA_BADGE_FILES = [
 ] as const;
 
 const TINTED_CHIP_BG_RE =
-  /(?:^|[\s'"`])(?:bg-\[var\(--pr-accent-(?:crimson|gold|emerald|teal|sky|violet)\)\]\/\d+|bg-\[var\(--pr-chip-(?:crimson|gold|emerald|teal|sky|violet)-bg\)\])/;
+  /(?:^|[\s'"`])(?:bg-\[var\(--pr-accent-(?:crimson|gold|emerald|teal|sky|violet)\)\]\/\d+|bg-\[var\(--pr-chip-(?:crimson|gold|emerald|teal|sky|violet)-bg\)\]|bg-pr-(?:crimson|gold|emerald|teal|sky|violet)\/\d+|bg-pr-chip-(?:crimson|gold|emerald|teal|sky|violet)(?![a-z0-9-]))/;
 const NON_TEXT_ACCENT_FG_RE =
-  /(?:^|[\s'"`])text-\[var\(--pr-accent-(?:crimson|gold|emerald|teal|sky|violet)\)\]/;
+  /(?:^|[\s'"`])(?:text-\[var\(--pr-accent-(?:crimson|gold|emerald|teal|sky|violet)\)\]|text-pr-(?:crimson|gold|emerald|teal|sky|violet)(?![a-z0-9-]))/;
 const INLINE_COLOR_MIX_TINTED_BG_RE =
   /\bbackground(?:Color)?\s*:\s*[^,}]*(?:color-mix\([^)]*--pr-accent-(?:crimson|gold|emerald|teal|sky|violet)[^)]*\)|var\(--pr-chip-(?:crimson|gold|emerald|teal|sky|violet)-bg\))/;
 const INLINE_RAW_ACCENT_COLOR_RE =
   /(?:^|[{,\s])color\s*:\s*['"`]var\(--pr-accent-(?:crimson|gold|emerald|teal|sky|violet)\)['"`]/;
 const NON_TEXT_CRIMSON_FG_RE =
-  /(?:^|[\s'"`])text-\[var\(--pr-accent-crimson\)\]/;
+  /(?:^|[\s'"`])(?:text-\[var\(--pr-accent-crimson\)\]|text-pr-crimson(?![a-z0-9-]))/;
 const HARDCODED_SOLID_HEX_BG_RE =
   /(?:^|[\s'"`])bg-\[(#[0-9a-fA-F]{3,6})\](?!\/)/g;
 const HARDCODED_ARENA_BADGE_RE =
   /(?:^|[\s'"`])(?:(?:border|bg|text)-\[#(?:1E6B40|B82525)\](?:\/\d+)?|text-\[var\(--pr-pokedex-red\)\])/i;
+const RAW_TAILWIND_PALETTE_RE =
+  /(?:^|[\s'"`])((?:[a-z0-9[\]_-]+:)*(?:bg|text|border(?:-[trblxyse])?|ring(?:-offset)?|accent|fill|stroke|from|via|to|outline|decoration|divide|shadow|caret)-(?:slate|gray|zinc|neutral|stone|red|orange|amber|yellow|lime|green|emerald|teal|cyan|sky|blue|indigo|violet|purple|fuchsia|pink|rose)-(?:950|900|800|700|600|500|400|300|200|100|50)(?![0-9])(?:\/(?:\d+|\[[^\]]+\]))?)/g;
+
+/**
+ * Legacy per-file caps for raw Tailwind palette utilities (excluding white/black).
+ * Ratchet rule: unlisted files must have 0 violations, and listed files may never
+ * exceed their cap (`actual > cap` fails; `actual <= cap` passes so parallel cleanup
+ * PRs do not conflict). Remove entries once migrated to `@theme inline` `pr-*` tokens.
+ */
+const RAW_TAILWIND_PALETTE_ALLOWLIST: Readonly<Record<string, number>> = {
+  '../components/MasterTab.tsx': 7,
+  '../components/MapTab.tsx': 2,
+  '../components/TeamTab.tsx': 2,
+  '../components/arena/ArenaTurnTrackerBar.tsx': 1,
+  '../components/map/HotspotPopover.tsx': 1,
+  '../components/map/MapCanvas.tsx': 2,
+  '../components/map/MapSidebar.tsx': 2,
+  '../components/master/LiveTradeSection.tsx': 7,
+  '../components/master/MasterStickyHeader.tsx': 1,
+  '../components/master/NpcEditorPanel.tsx': 8,
+  '../components/master/NpcRosterPanel.tsx': 5,
+  '../components/master/PlayersGiftPanel.tsx': 5,
+  '../components/master/PlayersRosterPanel.tsx': 22,
+  '../components/master/SceneExtendedPanel.tsx': 22,
+  '../components/master/SceneJournalPanel.tsx': 14,
+  '../components/master/ToolkitBackupPanel.tsx': 10,
+  '../components/master/ToolkitGeneratorsPanel.tsx': 23,
+  '../components/master/WildHabitatPanel.tsx': 8,
+  '../components/master/WildManualPanel.tsx': 5,
+  '../components/master/WildSavedPanel.tsx': 13,
+  '../components/team/EditorProgressionSection.tsx': 1,
+  '../components/team/EditorStatsSection.tsx': 1,
+  '../components/team/EvolutionModal.tsx': 3,
+  '../components/team/ManageMovesModal.tsx': 2,
+  '../components/team/PokemonEditorPanel.tsx': 5,
+  '../components/team/SquadraSubTab.tsx': 3,
+  '../components/ui/CheckboxField.tsx': 1,
+};
+
+const THEME_INLINE_TOKENS = parseCustomProperties(
+  extractCssBlock(indexCss, /@theme\s+inline\s*\{/),
+);
 
 function findNonTextTintedChipViolations(source: string): string[] {
   const violations: string[] = [];
@@ -263,6 +305,20 @@ function findHardcodedArenaBadgeViolations(source: string): string[] {
   lines.forEach((line, idx) => {
     if (HARDCODED_ARENA_BADGE_RE.test(line)) {
       violations.push(`L${idx + 1}: ${line.trim()}`);
+    }
+  });
+  return violations;
+}
+
+function findRawTailwindPaletteViolations(source: string): string[] {
+  const violations: string[] = [];
+  const lines = source.split('\n');
+  lines.forEach((line, idx) => {
+    RAW_TAILWIND_PALETTE_RE.lastIndex = 0;
+    let match = RAW_TAILWIND_PALETTE_RE.exec(line);
+    while (match !== null) {
+      violations.push(`L${idx + 1}: ${match[1]}`);
+      match = RAW_TAILWIND_PALETTE_RE.exec(line);
     }
   });
   return violations;
@@ -579,6 +635,52 @@ describe('WCAG 2.2 AA color contrast guardrails', () => {
     );
   });
 
+  it('declares @theme inline color aliases for all semantic --pr-* accent, text, on-accent, and chip tokens in src/index.css', () => {
+    expect(THEME_INLINE_TOKENS['--color-pr-crimson-hover']).toBe(
+      'var(--pr-accent-crimson-hover)',
+    );
+    for (const accent of [
+      'crimson',
+      'gold',
+      'emerald',
+      'teal',
+      'sky',
+      'violet',
+    ] as const) {
+      expect(THEME_INLINE_TOKENS[`--color-pr-${accent}`]).toBe(
+        `var(--pr-accent-${accent})`,
+      );
+      expect(THEME_INLINE_TOKENS[`--color-pr-${accent}-text`]).toBe(
+        `var(--pr-accent-${accent}-text)`,
+      );
+      expect(THEME_INLINE_TOKENS[`--color-pr-on-${accent}`]).toBe(
+        `var(--pr-on-${accent})`,
+      );
+      expect(THEME_INLINE_TOKENS[`--color-pr-chip-${accent}`]).toBe(
+        `var(--pr-chip-${accent}-bg)`,
+      );
+    }
+  });
+
+  it('enforces the raw Tailwind palette allowlist ratchet across all app and component TS/TSX files', () => {
+    const ratchetViolations: string[] = [];
+
+    for (const [filePath, source] of Object.entries(COMPONENT_SOURCES)) {
+      const hits = findRawTailwindPaletteViolations(source);
+      const cap = RAW_TAILWIND_PALETTE_ALLOWLIST[filePath] ?? 0;
+      if (hits.length > cap) {
+        ratchetViolations.push(
+          `${filePath}: found ${hits.length} raw Tailwind palette class(es), exceeding cap ${cap} (${hits.slice(0, 5).join(', ')})`,
+        );
+      }
+    }
+
+    expect(
+      ratchetViolations,
+      `Raw Tailwind palette ratchet exceeded:\n${ratchetViolations.join('\n')}`,
+    ).toEqual([]);
+  });
+
   it('blocks non-text crimson labels and uncalibrated hardcoded bg-[#...] + text-white across all TS/TSX files', () => {
     const crimsonViolations: string[] = [];
     const whiteOnHexViolations: string[] = [];
@@ -661,6 +763,21 @@ describe('WCAG 2.2 AA color contrast guardrails', () => {
       ),
     ).toHaveLength(1);
     expect(
+      findNonTextTintedChipViolations(
+        '<span className="bg-pr-chip-gold text-pr-gold">Bad</span>',
+      ),
+    ).toHaveLength(1);
+    expect(
+      findNonTextTintedChipViolations(
+        '<span className="bg-pr-gold/15 text-pr-gold">Bad</span>',
+      ),
+    ).toHaveLength(1);
+    expect(
+      findNonTextTintedChipViolations(
+        '<span className="bg-pr-chip-gold text-pr-gold-text">Good</span>',
+      ),
+    ).toHaveLength(0);
+    expect(
       findInlineColorMixTintedChipViolations(
         `<span style={{ backgroundColor: 'color-mix(in oklab, var(--pr-accent-gold) 18%, transparent)', color: 'var(--pr-accent-gold)' }}>Bad</span>`,
       ),
@@ -680,6 +797,26 @@ describe('WCAG 2.2 AA color contrast guardrails', () => {
         '<span className="bg-[var(--pr-chip-crimson-bg)] text-[var(--pr-accent-crimson)]">Bad</span>',
       ),
     ).toHaveLength(1);
+    expect(
+      findNonTextCrimsonViolations(
+        '<span className="bg-pr-chip-crimson text-pr-crimson">Bad</span>',
+      ),
+    ).toHaveLength(1);
+    expect(
+      findNonTextCrimsonViolations(
+        '<span className="bg-pr-chip-crimson text-pr-crimson-text">Good</span>',
+      ),
+    ).toHaveLength(0);
+    expect(
+      findRawTailwindPaletteViolations(
+        '<button className="bg-amber-500/15 text-slate-950 hover:bg-amber-400 accent-emerald-500">Bad</button>',
+      ),
+    ).toHaveLength(4);
+    expect(
+      findRawTailwindPaletteViolations(
+        '<button className="bg-white/10 text-white bg-black/50 bg-pr-chip-gold text-pr-gold-text">Good</button>',
+      ),
+    ).toHaveLength(0);
     expect(
       findHardcodedWhiteOnHexViolations(
         '<button className="bg-[#649E36] text-white">Bad</button>',
