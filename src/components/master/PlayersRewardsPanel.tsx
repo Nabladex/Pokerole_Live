@@ -1,9 +1,14 @@
+import { memo } from 'react';
 import { RANK_CONFIGS } from '../../engine';
 import { DEFAULT_ROOM_PLAYER_MONEY } from '../../services/roomHelpers';
+import { useRoomStore } from '../../store/useRoomStore';
 import { SpeciesPicker } from '../SpeciesPicker';
 import { ContestRibbonIcon, GymBadgeIcon, RankIcon } from '../icons';
 import { Coins, Egg, Gift } from 'lucide-react';
-import type { MasterTabCtx } from './useMasterTabController';
+import {
+  useMasterParticipantDerivations,
+  type MasterTabCtx,
+} from './useMasterTabController';
 
 export type PlayersRewardsPanelProps = Pick<
   MasterTabCtx,
@@ -44,13 +49,17 @@ export type PlayersRewardsPanelProps = Pick<
   | 'setSelectedRewardPlayerIds'
   | 'team'
   | 'toggleRewardTarget'
->;
+> & {
+  selectedRewardPlayerIds?: MasterTabCtx['selectedRewardPlayerIds'];
+  awardTargetId?: MasterTabCtx['awardTargetId'];
+};
 
-export function PlayersRewardsPanel({
+export const PlayersRewardsPanel = memo(function PlayersRewardsPanel({
+  awardTargetId = 'all',
   badgeNameInput,
   data,
-  effectiveAwardTargetId,
-  effectiveRewardTargetIds,
+  effectiveAwardTargetId: propEffectiveAwardTargetId,
+  effectiveRewardTargetIds: propEffectiveRewardTargetIds,
   eggDaysInput,
   eggLabelInput,
   eggPanelOpen,
@@ -69,7 +78,8 @@ export function PlayersRewardsPanel({
   rewardItemId,
   rewardItemQty,
   ribbonNameInput,
-  roomParticipants,
+  roomParticipants: propRoomParticipants,
+  selectedRewardPlayerIds = null,
   setAwardTargetId,
   setBadgeNameInput,
   setEggDaysInput,
@@ -85,6 +95,26 @@ export function PlayersRewardsPanel({
   team,
   toggleRewardTarget,
 }: PlayersRewardsPanelProps) {
+  const roomPlayers = useRoomStore((s) => s.roomDoc?.players);
+  const liveDerived = useMasterParticipantDerivations({
+    roomPlayers: isLive ? roomPlayers : undefined,
+    isLive,
+    team,
+    selectedRewardPlayerIds,
+    tickSelectedPlayerIds: null,
+    reqTargetIds: [],
+    awardTargetId,
+  });
+  const hasLivePlayers = Boolean(isLive && roomPlayers);
+  const roomParticipants = hasLivePlayers
+    ? liveDerived.roomParticipants
+    : propRoomParticipants;
+  const effectiveRewardTargetIds = hasLivePlayers
+    ? liveDerived.effectiveRewardTargetIds
+    : propEffectiveRewardTargetIds;
+  const effectiveAwardTargetId = hasLivePlayers
+    ? liveDerived.effectiveAwardTargetId
+    : propEffectiveAwardTargetId;
   return (
     <>
       {/* Blocco 2 (alpha-1.1.S): Ricompense / Spese di Gruppo (Live & Locale) */}
@@ -565,4 +595,4 @@ export function PlayersRewardsPanel({
       </section>
     </>
   );
-}
+});

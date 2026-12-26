@@ -1,8 +1,10 @@
+import { memo } from 'react';
 import {
   getLocalizedSceneEnvironmentLabel,
   getLocalizedTimeOfDayLabel,
   useI18n,
 } from '../i18n';
+import { useRoomStore } from '../store/useRoomStore';
 import salamenceSketchImg from '../assets/corebook/sketches/salamence.webp';
 import { MasterPlayerInspectorDialog } from './MasterPlayerInspectorDialog';
 import { D6SuccessIcon, GymBadgeIcon, PokeballIcon, RankIcon } from './icons';
@@ -23,10 +25,87 @@ import { PlayersGiftPanel } from './master/PlayersGiftPanel';
 import { PlayersRewardsPanel } from './master/PlayersRewardsPanel';
 import { LiveTradeSection } from './master/LiveTradeSection';
 import { MasterStickyHeader } from './master/MasterStickyHeader';
-import { useMasterTabController } from './master/useMasterTabController';
+import {
+  useMasterParticipantDerivations,
+  useMasterTabController,
+  type MasterTabCtx,
+} from './master/useMasterTabController';
 import type { MasterTabProps } from './master/types';
 import { TabList } from './ui/TabList';
 import { TabPanel } from './ui/TabPanel';
+
+const LivePlayersRosterPanel = memo(function LivePlayersRosterPanel({
+  ctrl,
+}: {
+  ctrl: MasterTabCtx;
+}) {
+  const roomPlayers = useRoomStore((s) => s.roomDoc?.players);
+  const { roomParticipants, livingParticipantPokemonCount } =
+    useMasterParticipantDerivations({
+      roomPlayers: ctrl.isLive ? roomPlayers : undefined,
+      isLive: ctrl.isLive,
+      team: ctrl.team,
+      selectedRewardPlayerIds: null,
+      tickSelectedPlayerIds: null,
+      reqTargetIds: [],
+      awardTargetId: 'all',
+    });
+  return (
+    <PlayersRosterPanel
+      {...ctrl}
+      roomParticipants={roomParticipants}
+      livingParticipantPokemonCount={livingParticipantPokemonCount}
+    />
+  );
+});
+
+const LivePlayersGiftPanel = memo(function LivePlayersGiftPanel({
+  ctrl,
+}: {
+  ctrl: MasterTabCtx;
+}) {
+  const roomPlayers = useRoomStore((s) => s.roomDoc?.players);
+  const { roomParticipants } = useMasterParticipantDerivations({
+    roomPlayers: ctrl.isLive ? roomPlayers : undefined,
+    isLive: ctrl.isLive,
+    team: ctrl.team,
+    selectedRewardPlayerIds: null,
+    tickSelectedPlayerIds: null,
+    reqTargetIds: [],
+    awardTargetId: 'all',
+  });
+  const liveGiftCandidates = ctrl.isLive ? roomParticipants : [];
+  const resolvedGiftTargetPlayer = ctrl.isLive
+    ? (liveGiftCandidates.find(
+        (p) => p.playerId === ctrl.giftTargetPlayerId,
+      ) ??
+      liveGiftCandidates.find((p) => p.role !== 'master') ??
+      liveGiftCandidates[0] ??
+      null)
+    : null;
+  const giftTargetTeamLength = ctrl.isLive
+    ? (resolvedGiftTargetPlayer?.team ?? []).length
+    : ctrl.team.length;
+  const giftWillGoToPc = giftTargetTeamLength >= 6;
+  return (
+    <PlayersGiftPanel
+      {...ctrl}
+      liveGiftCandidates={liveGiftCandidates}
+      resolvedGiftTargetPlayer={resolvedGiftTargetPlayer}
+      giftTargetTeamLength={giftTargetTeamLength}
+      giftWillGoToPc={giftWillGoToPc}
+    />
+  );
+});
+
+const LiveTradeSectionBridge = memo(function LiveTradeSectionBridge({
+  ctrl,
+}: {
+  ctrl: MasterTabCtx;
+}) {
+  const roomPlayers = useRoomStore((s) => s.roomDoc?.players);
+  return <LiveTradeSection {...ctrl} roomPlayers={roomPlayers} />;
+});
 
 const MASTER_TAB_BASE_CLASS =
   'rounded-full border px-3.5 py-1.5 text-xs font-bold transition-colors';
@@ -53,7 +132,7 @@ export function MasterTab({ data }: MasterTabProps) {
     npcSubTab,
     openAccordions,
     playersSubTab,
-    roomParticipants,
+    roomParticipantsCount,
     sceneSubTab,
     setInspectorTarget,
     setNpcSubTab,
@@ -529,7 +608,7 @@ export function MasterTab({ data }: MasterTabProps) {
                   {isLive ? (
                     <>
                       <span className="font-mono-num font-bold">
-                        {roomParticipants.length}
+                        {roomParticipantsCount}
                       </span>{' '}
                       Giocatori
                     </>
@@ -576,7 +655,7 @@ export function MasterTab({ data }: MasterTabProps) {
               activeTab={playersSubTab}
               className="space-y-4"
             >
-              <PlayersRosterPanel {...ctrl} />
+              <LivePlayersRosterPanel ctrl={ctrl} />
             </TabPanel>
 
             <TabPanel
@@ -584,7 +663,7 @@ export function MasterTab({ data }: MasterTabProps) {
               tabId="gift"
               activeTab={playersSubTab}
             >
-              <PlayersGiftPanel {...ctrl} />
+              <LivePlayersGiftPanel ctrl={ctrl} />
             </TabPanel>
 
             <TabPanel
@@ -594,7 +673,7 @@ export function MasterTab({ data }: MasterTabProps) {
               className="space-y-4"
             >
               <PlayersRewardsPanel {...ctrl} />
-              <LiveTradeSection {...ctrl} />
+              <LiveTradeSectionBridge ctrl={ctrl} />
             </TabPanel>
           </div>
         )}

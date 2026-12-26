@@ -1,13 +1,18 @@
+import { memo } from 'react';
 import type { ArenaReactionKind, AttributeOrTraitKey, MasterItemOrRestKind, MasterRequestSubject, MasterSwitchKind, SkillKey } from '../../types';
+import { useRoomStore } from '../../store/useRoomStore';
 import { D6SuccessIcon } from '../icons';
 import { ALL_SKILL_LABELS, ARENA_REACTION_LABELS, ATTRIBUTE_OR_TRAIT_OPTIONS, ITEM_OR_REST_LABELS, POKEMON_SKILL_OPTIONS, SKILL_CHECK_PRESETS, SWITCH_POKEMON_LABELS, TRAINER_SKILL_OPTIONS } from './constants';
 import { formatMasterRequestSummary } from './helpers';
 import { CheckCircle2, X } from 'lucide-react';
-import type { MasterTabCtx } from './useMasterTabController';
+import {
+  useMasterParticipantDerivations,
+  type MasterTabCtx,
+} from './useMasterTabController';
 
 export type ToolkitRequestsPanelProps = Pick<
   MasterTabCtx,
-  | 'activeArena'
+  | 'activeBattleStatus'
   | 'activeMasterRequest'
   | 'activeRequestTargetCount'
   | 'data'
@@ -39,14 +44,16 @@ export type ToolkitRequestsPanelProps = Pick<
   | 'setReqTargetMode'
   | 'toggleReqTarget'
   | 'validReqTargetIds'
->;
+> & {
+  reqTargetIds?: MasterTabCtx['reqTargetIds'];
+};
 
-export function ToolkitRequestsPanel({
-  activeArena,
+export const ToolkitRequestsPanel = memo(function ToolkitRequestsPanel({
+  activeBattleStatus,
   activeMasterRequest,
-  activeRequestTargetCount,
+  activeRequestTargetCount: propActiveRequestTargetCount,
   data,
-  defaultRewardTargets,
+  defaultRewardTargets: propDefaultRewardTargets,
   handleClearMasterRequest,
   handleSendMasterRequest,
   isActionBusy,
@@ -60,9 +67,10 @@ export function ToolkitRequestsPanel({
   reqReason,
   reqSkill,
   reqSubject,
+  reqTargetIds = [],
   reqTargetMode,
   resolveReqTargets,
-  roomParticipants,
+  roomParticipants: propRoomParticipants,
   setReqAttr,
   setReqItemId,
   setReqModifierDraft,
@@ -73,9 +81,36 @@ export function ToolkitRequestsPanel({
   setReqSubject,
   setReqTargetMode,
   toggleReqTarget,
-  validReqTargetIds,
+  validReqTargetIds: propValidReqTargetIds,
 }: ToolkitRequestsPanelProps) {
-  const isArenaIdle = (activeArena?.battleStatus ?? 'idle') === 'idle';
+  const roomPlayers = useRoomStore((s) => s.roomDoc?.players);
+  const liveDerived = useMasterParticipantDerivations({
+    roomPlayers: isLive ? roomPlayers : undefined,
+    isLive,
+    team: [],
+    selectedRewardPlayerIds: null,
+    tickSelectedPlayerIds: null,
+    reqTargetIds,
+    awardTargetId: 'all',
+  });
+  const hasLivePlayers = Boolean(isLive && roomPlayers);
+  const roomParticipants = hasLivePlayers
+    ? liveDerived.roomParticipants
+    : propRoomParticipants;
+  const defaultRewardTargets = hasLivePlayers
+    ? liveDerived.defaultRewardTargets
+    : propDefaultRewardTargets;
+  const validReqTargetIds = hasLivePlayers
+    ? liveDerived.validReqTargetIds
+    : propValidReqTargetIds;
+  const activeRequestTargetCount = hasLivePlayers
+    ? activeMasterRequest
+      ? activeMasterRequest.targetPlayerIds === 'all'
+        ? defaultRewardTargets.length
+        : activeMasterRequest.targetPlayerIds.length
+      : 0
+    : propActiveRequestTargetCount;
+  const isArenaIdle = (activeBattleStatus ?? 'idle') === 'idle';
 
   return (
     <>
@@ -497,4 +532,4 @@ export function ToolkitRequestsPanel({
       </section>
     </>
   );
-}
+});

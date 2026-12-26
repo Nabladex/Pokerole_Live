@@ -41,10 +41,7 @@ import {
   useSpeciesDetailsVersion,
   type GameData,
 } from '../../hooks/useGameData';
-import {
-  normalizeArenaState,
-  parseCombatantRef,
-} from '../../services/roomHelpers';
+import { parseCombatantRef } from '../../services/roomHelpers';
 import {
   depositPokemonToPcBox,
   removePokemonFromBox,
@@ -104,8 +101,54 @@ export function useTeamTabController(data: GameData) {
   const roomCode = useRoomStore((s) => s.roomCode);
   const hasRoomDoc = useRoomStore((s) => Boolean(s.roomDoc));
   const roomDefenseMode = useRoomStore((s) => s.roomDoc?.defenseMode);
-  const roomArena = useRoomStore((s) => s.roomDoc?.arena);
-  const roomPlayers = useRoomStore((s) => s.roomDoc?.players);
+  const roomLockManualPokedexAdd = useRoomStore(
+    (s) => s.roomDoc?.arena?.lockManualPokedexAdd,
+  );
+  const roomBattleStatus = useRoomStore((s) => {
+    const a = s.roomDoc?.arena;
+    if (!a) return 'idle' as const;
+    if (a.battleStatus === 'active' || a.battleStatus === 'idle') {
+      return a.battleStatus;
+    }
+    if (a.turnTracker?.active) return 'active' as const;
+    if (a.pendingReaction?.status === 'pending') return 'active' as const;
+    if (a.pendingReactions?.some((p) => p.status === 'pending')) {
+      return 'active' as const;
+    }
+    if (a.attackerId && a.defenderId) return 'active' as const;
+    return 'idle' as const;
+  });
+  const roomDeployedInstanceIdsKey = useRoomStore((s) => {
+    const a = s.roomDoc?.arena;
+    const pid = s.playerId;
+    if (!a || !pid) return '';
+    const ids = new Set<string>();
+    const addRef = (refId: string | null | undefined) => {
+      const parsed = parseCombatantRef(refId ?? null);
+      if (parsed && parsed.ownerId === pid) {
+        ids.add(parsed.instanceId);
+      }
+    };
+    addRef(a.attackerId);
+    addRef(a.defenderId);
+    for (const ref of a.battlefield?.extraAttackerIds ?? []) addRef(ref);
+    for (const ref of a.battlefield?.extraDefenderIds ?? []) addRef(ref);
+    for (const ref of a.battlefield?.allySideIds ?? []) addRef(ref);
+    for (const ref of a.battlefield?.foeSideIds ?? []) addRef(ref);
+    for (const entry of a.turnTracker?.entries ?? []) addRef(entry.refId);
+    if (ids.size === 0) return '';
+    return Array.from(ids).sort().join('\u0000');
+  });
+  const otherParticipantsCount = useRoomStore((s) => {
+    const players = s.roomDoc?.players;
+    if (!players) return 0;
+    const pid = s.playerId;
+    let count = 0;
+    for (const p of Object.values(players)) {
+      if (p.playerId !== pid) count += 1;
+    }
+    return count;
+  });
   const roomPlayerId = useRoomStore((s) => s.playerId);
   const roomRole = useRoomStore((s) => s.role);
   const setRoomAttacker = useRoomStore((s) => s.setRoomAttacker);
@@ -139,15 +182,13 @@ export function useTeamTabController(data: GameData) {
   const activeDefenseMode =
     isLive && roomDefenseMode ? roomDefenseMode : defenseMode;
   const lockManualPokedexAdd = isLive
-    ? roomArena?.lockManualPokedexAdd
+    ? roomLockManualPokedexAdd
     : arena.lockManualPokedexAdd;
   const isPokedexAddLocked =
     Boolean(lockManualPokedexAdd) && isLive && roomRole !== 'master';
   const isLiveNonMaster = isLive && roomRole !== 'master';
   const isArenaIdleForLivePlayer =
-    isLive &&
-    roomRole !== 'master' &&
-    normalizeArenaState(roomArena).battleStatus !== 'active';
+    isLive && roomRole !== 'master' && roomBattleStatus !== 'active';
   const [activeSubTab, setActiveSubTab] = useState<
     'squadra' | 'box' | 'uova' | 'compagni'
   >('squadra');
@@ -173,29 +214,11 @@ export function useTeamTabController(data: GameData) {
 
   const activeArenaInstanceIds = useMemo(() => {
     const ids = new Set<string>();
-    if (isLive && roomArena) {
-      const addRef = (refId: string | null | undefined) => {
-        const parsed = parseCombatantRef(refId ?? null);
-        if (parsed && parsed.ownerId === roomPlayerId) {
-          ids.add(parsed.instanceId);
+    if (isLive) {
+      if (roomDeployedInstanceIdsKey) {
+        for (const id of roomDeployedInstanceIdsKey.split('\u0000')) {
+          if (id) ids.add(id);
         }
-      };
-      addRef(roomArena.attackerId);
-      addRef(roomArena.defenderId);
-      for (const ref of roomArena.battlefield?.extraAttackerIds ?? []) {
-        addRef(ref);
-      }
-      for (const ref of roomArena.battlefield?.extraDefenderIds ?? []) {
-        addRef(ref);
-      }
-      for (const ref of roomArena.battlefield?.allySideIds ?? []) {
-        addRef(ref);
-      }
-      for (const ref of roomArena.battlefield?.foeSideIds ?? []) {
-        addRef(ref);
-      }
-      for (const entry of roomArena.turnTracker?.entries ?? []) {
-        addRef(entry.refId);
       }
     } else {
       if (arena.attackerId) ids.add(arena.attackerId);
@@ -217,7 +240,7 @@ export function useTeamTabController(data: GameData) {
       }
     }
     return ids;
-  }, [isLive, roomArena, roomPlayerId, arena]);
+  }, [isLive, roomDeployedInstanceIdsKey, arena]);
 
   const evolutionReadinessById = useMemo(() => {
     const map: Record<string, EvolutionReadinessResult> = {};
@@ -234,17 +257,6 @@ export function useTeamTabController(data: GameData) {
     }
     return map;
   }, [team, data.speciesMap, data.pokedex, data.itemsMap, normalizedTrainer]);
-
-  const otherParticipants = useMemo(() => {
-    if (!isLive || !roomPlayers) return [];
-    return Object.values(roomPlayers)
-      .filter((p) => p.playerId !== roomPlayerId)
-      .sort((a, b) => {
-        if (a.role === 'master' && b.role !== 'master') return -1;
-        if (b.role === 'master' && a.role !== 'master') return 1;
-        return a.trainerName.localeCompare(b.trainerName, 'it');
-      });
-  }, [isLive, roomPlayers, roomPlayerId]);
 
   const selectedPokemon = useMemo(
     () =>
@@ -1948,7 +1960,7 @@ export function useTeamTabController(data: GameData) {
     nextRankConfig,
     nextRankId,
     normalizedTrainer,
-    otherParticipants,
+    otherParticipantsCount,
     outOfCombatNotice,
     overcomeError,
     ownedVitamins,

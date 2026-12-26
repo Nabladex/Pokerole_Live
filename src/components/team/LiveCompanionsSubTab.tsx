@@ -1,7 +1,9 @@
+import { memo, useMemo } from 'react';
 import { makeCombatantRef } from '../../services/roomHelpers';
 import { Crown, Radio, Users } from 'lucide-react';
 import { STATUS_LABELS_IT, calculateDerivedStats } from '../../engine';
 import type { GameData } from '../../hooks/useGameData';
+import { useRoomStore } from '../../store/useRoomStore';
 import { HpHeartIcon, StatusIcon } from '../icons';
 import { PokemonSprite } from '../PokemonSprite';
 import { RankBadge } from '../RankBadge';
@@ -14,18 +16,32 @@ interface LiveCompanionsSubTabProps {
   data: GameData;
 }
 
-export function LiveCompanionsSubTab({ ctx, data }: LiveCompanionsSubTabProps) {
+export const LiveCompanionsSubTab = memo(function LiveCompanionsSubTab({
+  ctx,
+  data,
+}: LiveCompanionsSubTabProps) {
   const {
     activeDefenseMode,
     effectiveSubTab,
     isLive,
-    otherParticipants,
     roomCode,
+    roomPlayerId,
     roomRole,
     setActiveTab,
     setRoomAttacker,
     setRoomDefender,
   } = ctx;
+  const roomPlayers = useRoomStore((s) => s.roomDoc?.players);
+  const otherParticipants = useMemo(() => {
+    if (!isLive || !roomPlayers) return [];
+    return Object.values(roomPlayers)
+      .filter((p) => p.playerId !== roomPlayerId)
+      .sort((a, b) => {
+        if (a.role === 'master' && b.role !== 'master') return -1;
+        if (b.role === 'master' && a.role !== 'master') return 1;
+        return a.trainerName.localeCompare(b.trainerName, 'it');
+      });
+  }, [isLive, roomPlayers, roomPlayerId]);
 
   return (
     <>
@@ -234,4 +250,4 @@ export function LiveCompanionsSubTab({ ctx, data }: LiveCompanionsSubTabProps) {
 
     </>
   );
-}
+});
