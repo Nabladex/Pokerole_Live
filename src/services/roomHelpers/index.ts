@@ -247,6 +247,9 @@ export {
   applyAwardContestRibbonInRoomDoc,
 } from './contests';
 export {
+  isValidMapAssetId,
+  generateMapAssetId,
+  normalizeRoomMapAsset,
   generateMapEntityId,
   clampPercent,
   clampGridCols,

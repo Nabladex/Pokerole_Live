@@ -9561,14 +9561,11 @@ describe('Pre-write RoomDocument UTF-8 size guards', () => {
     expect(masterRes.reason).toContain('Limite spazio della Stanza Live');
     expect(txUpdate).not.toHaveBeenCalled();
 
-    // 4) syncPlayerEntry aborts cleanly before updateDoc when projected RoomDocument exceeds limit
+    // 4) syncPlayerEntry aborts cleanly before updateDoc when isolated player subcollection doc exceeds limit
     firestoreMocks.updateDoc.mockClear();
     const oversizedEntry = {
       ...nearLimitRoom.players['master-1'],
-      trainerSheet: {
-        ...nearLimitRoom.players['master-1'].trainerSheet,
-        avatarUrl: oversizedDataUrl,
-      },
+      ribbons: ['R'.repeat(960_000)],
       updatedAt: 2000,
       lastPatchId: 'patch-oversized',
     };
@@ -9706,13 +9703,14 @@ describe('Pre-write RoomDocument UTF-8 size guards', () => {
     expect(masterRes.reason).toContain('Spazio immagini stanza insufficiente');
     expect(txUpdate).not.toHaveBeenCalled();
 
-    // 4) syncPlayerEntry rejects with RoomImageBudgetLimitError before updateDoc
+    // 4) syncPlayerEntry rejects with RoomImageBudgetLimitError before updateDoc when player image exceeds limit
     firestoreMocks.updateDoc.mockClear();
+    const oversizedPlayerAvatar = `data:image/webp;base64,${'E'.repeat(560_000)}`;
     const avatarEntry = {
       ...nearImageBudgetRoom.players['master-1'],
       trainerSheet: {
         ...nearImageBudgetRoom.players['master-1'].trainerSheet,
-        avatarUrl: extraImage15k,
+        avatarUrl: oversizedPlayerAvatar,
       },
       updatedAt: 2000,
       lastPatchId: 'patch-img-overflow',

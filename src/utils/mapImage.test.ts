@@ -19,6 +19,7 @@ import * as mapImageModule from './mapImage';
 import {
   FIRESTORE_MAX_DOCUMENT_BYTES,
   MAX_AVATAR_DATA_URL_BYTES,
+  MAX_MAP_ASSET_DATA_URL_BYTES,
   MAX_MAP_IMAGE_DATA_URL_BYTES,
   MAX_ROOM_DOCUMENT_BYTES,
   MAX_ROOM_IMAGES_BYTES,
@@ -28,6 +29,7 @@ import {
   estimateMapImagesBytes,
   estimateRoomImagesBytes,
   estimateSerializedDocumentBytes,
+  extractDataUrlContentType,
   formatRoomDocumentLimitError,
   formatRoomImageBudgetError,
   isValidExternalImageUrl,
@@ -1070,4 +1072,54 @@ describe('upload dialog projected room document and image budget validators', ()
       ),
     ).toBeNull();
   });
+
+  it('supports imageAssetId references alongside legacy inline/HTTPS imageUrl without counting offloaded assets against root image budget', () => {
+    expect(MAX_MAP_ASSET_DATA_URL_BYTES).toBeLessThan(FIRESTORE_MAX_DOCUMENT_BYTES);
+    expect(extractDataUrlContentType('data:image/webp;base64,AAAA')).toBe('image/webp');
+    expect(extractDataUrlContentType('data:image/jpeg;base64,AAAA')).toBe('image/jpeg');
+    expect(extractDataUrlContentType('data:image/svg+xml;base64,AAAA')).toBeNull();
+
+    const legacyDataUrl = makeBase64DataUrl(12_000, 'image/webp');
+    const normalized = normalizeRoomMapState({
+      activeMapId: 'asset-map',
+      round: 1,
+      updatedAt: 1000,
+      maps: [
+        {
+          ...makeScene('asset-map'),
+          backgroundKind: 'image',
+          presetId: undefined,
+          imageAssetId: 'asset_scene1_abc123',
+        },
+        makeScene('legacy-map', legacyDataUrl),
+        makeScene('https-map', 'https://cdn.example.com/map.webp'),
+        {
+          ...makeScene('bad-asset-map'),
+          backgroundKind: 'image',
+          presetId: undefined,
+          imageAssetId: '../invalid/path',
+        },
+      ],
+    });
+
+    expect(normalized.maps[0].imageAssetId).toBe('asset_scene1_abc123');
+    expect(normalized.maps[0].imageUrl).toBeUndefined();
+    expect(normalized.maps[1].imageUrl).toBe(legacyDataUrl);
+    expect(normalized.maps[2].imageUrl).toBe('https://cdn.example.com/map.webp');
+    expect(normalized.maps[3].imageAssetId).toBeUndefined();
+
+    // Offloaded imageAssetId scene contributes 0 bytes to root map image budget
+    expect(estimateMapImagesBytes([normalized.maps[0]])).toBe(0);
+
+    // Patching metadata preserves imageAssetId; switching to preset clears it
+    const renamed = applyPatchMapScene(normalized, 'asset-map', { name: 'Renamed' });
+    expect(renamed.maps[0].imageAssetId).toBe('asset_scene1_abc123');
+
+    const switchedToPreset = applyPatchMapScene(renamed, 'asset-map', {
+      backgroundKind: 'preset',
+      presetId: 'blank-grid',
+    });
+    expect(switchedToPreset.maps[0].imageAssetId).toBeUndefined();
+  });
 });
+

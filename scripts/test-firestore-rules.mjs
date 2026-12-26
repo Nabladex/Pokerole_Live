@@ -14,9 +14,11 @@ import {
   initializeTestEnvironment,
 } from '@firebase/rules-unit-testing';
 import {
+  collection,
   deleteDoc,
   doc,
   getDoc,
+  getDocs,
   setDoc,
   updateDoc,
 } from 'firebase/firestore';
@@ -1411,5 +1413,95 @@ test('enforces arena.lockManualPokedexAdd on player pokedex and eggs updates whi
     }),
   );
 });
+
+test('mapAssets subcollection allows signed-in reads and Master-only bounded writes/deletes', async () => {
+  const masterDb = testEnv.authenticatedContext(MASTER_UID).firestore();
+  const p1Db = testEnv.authenticatedContext(PLAYER1_UID).firestore();
+  const unauthDb = testEnv.unauthenticatedContext().firestore();
+
+  const validAssetId = 'asset_map1_abc123';
+  const validDataUrl = 'data:image/webp;base64,UklGRh4AAABXRUJQVlA4TBEAAAAvAAAAAAfQ//73v/+BiOh/AAA=';
+  const validAssetDoc = {
+    assetId: validAssetId,
+    sceneId: 'map-1',
+    dataUrl: validDataUrl,
+    contentType: 'image/webp',
+    byteSize: validDataUrl.length,
+    updatedAt: 10000,
+  };
+
+  // Master can create and update valid map asset
+  await assertSucceeds(
+    setDoc(doc(masterDb, 'rooms', ROOM_CODE, 'mapAssets', validAssetId), validAssetDoc),
+  );
+  await assertSucceeds(
+    updateDoc(doc(masterDb, 'rooms', ROOM_CODE, 'mapAssets', validAssetId), {
+      updatedAt: 10001,
+    }),
+  );
+
+  // Signed-in Master and non-Master players can get and list mapAssets
+  await assertSucceeds(getDoc(doc(masterDb, 'rooms', ROOM_CODE, 'mapAssets', validAssetId)));
+  await assertSucceeds(getDoc(doc(p1Db, 'rooms', ROOM_CODE, 'mapAssets', validAssetId)));
+  await assertSucceeds(getDocs(collection(p1Db, 'rooms', ROOM_CODE, 'mapAssets')));
+
+  // Unauthenticated client cannot read or write mapAssets
+  await assertFails(getDoc(doc(unauthDb, 'rooms', ROOM_CODE, 'mapAssets', validAssetId)));
+  await assertFails(getDocs(collection(unauthDb, 'rooms', ROOM_CODE, 'mapAssets')));
+  await assertFails(
+    setDoc(doc(unauthDb, 'rooms', ROOM_CODE, 'mapAssets', 'asset_unauth'), {
+      ...validAssetDoc,
+      assetId: 'asset_unauth',
+    }),
+  );
+
+  // Non-Master player cannot create, update, or delete mapAssets
+  await assertFails(
+    setDoc(doc(p1Db, 'rooms', ROOM_CODE, 'mapAssets', 'asset_p1'), {
+      ...validAssetDoc,
+      assetId: 'asset_p1',
+    }),
+  );
+  await assertFails(
+    updateDoc(doc(p1Db, 'rooms', ROOM_CODE, 'mapAssets', validAssetId), {
+      updatedAt: 10002,
+    }),
+  );
+  await assertFails(deleteDoc(doc(p1Db, 'rooms', ROOM_CODE, 'mapAssets', validAssetId)));
+
+  // Master cannot write malformed or oversized mapAssets (wrong assetId, SVG, extra keys, oversized)
+  await assertFails(
+    setDoc(doc(masterDb, 'rooms', ROOM_CODE, 'mapAssets', 'asset_mismatch'), {
+      ...validAssetDoc,
+      assetId: 'different_id',
+    }),
+  );
+  await assertFails(
+    setDoc(doc(masterDb, 'rooms', ROOM_CODE, 'mapAssets', 'asset_svg'), {
+      ...validAssetDoc,
+      assetId: 'asset_svg',
+      contentType: 'image/svg+xml',
+      dataUrl: 'data:image/svg+xml;base64,PHN2Zz48L3N2Zz4=',
+    }),
+  );
+  await assertFails(
+    setDoc(doc(masterDb, 'rooms', ROOM_CODE, 'mapAssets', 'asset_extra'), {
+      ...validAssetDoc,
+      assetId: 'asset_extra',
+      extraField: 'not-allowed',
+    }),
+  );
+  await assertFails(
+    setDoc(doc(masterDb, 'rooms', ROOM_CODE, 'mapAssets', 'asset_huge'), {
+      ...validAssetDoc,
+      assetId: 'asset_huge',
+      byteSize: 600_000,
+    }),
+  );
+
+  // Master can delete mapAssets
+  await assertSucceeds(deleteDoc(doc(masterDb, 'rooms', ROOM_CODE, 'mapAssets', validAssetId)));
+});
+
 
 

@@ -15,6 +15,7 @@ const firestoreMocks = vi.hoisted(() => ({
   updateDoc: vi.fn(),
   setDoc: vi.fn(),
   deleteDoc: vi.fn(),
+  getDoc: vi.fn(),
   getDocs: vi.fn(),
   onSnapshot: vi.fn(),
   query: vi.fn((target: unknown, ...constraints: unknown[]) => ({
@@ -47,6 +48,7 @@ vi.mock('firebase/firestore', () => ({
   collection: firestoreMocks.collection,
   deleteDoc: firestoreMocks.deleteDoc,
   doc: firestoreMocks.doc,
+  getDoc: firestoreMocks.getDoc,
   getDocs: firestoreMocks.getDocs,
   onSnapshot: firestoreMocks.onSnapshot,
   query: firestoreMocks.query,
@@ -77,17 +79,21 @@ import {
   claimRoomCapturedWildTransaction,
   commitRoomCombatHitResolutionTransaction,
   createLiveRoom,
+  deleteLiveRoom,
   executeRoomMapActionTransaction,
+  fetchRoomMapAsset,
   grantRoomGroupRewardTransaction,
   joinLiveRoom,
   masterUpdateRoomPlayerPokemonTransaction,
   masterUpdateRoomPlayerTrainerTransaction,
   migrateLegacyRoomPlayersToSubcollection,
+  mutateRoomMapStateTransaction,
   PLAYER_ALLOWED_LIVE_BATTLE_PATCH_KEYS,
   releaseRoomPlayerSeatTransaction,
   restoreRoomFromSnapshotTransaction,
   RoomImageBudgetLimitError,
   runRoomGroupRestTransaction,
+  saveRoomMapAsset,
   submitRoomIntent,
   subscribeToRoomIntents,
   subscribeToRoomPlayers,
@@ -104,8 +110,11 @@ import {
   applyClaimCapturedWildInRoomDoc,
   applyCombatHitResolutionInRoomDoc,
   applyMultiTargetCombatHitInRoomDoc,
+  exportLiveRoomSnapshotJson,
+  normalizeRoomMapState,
   type LiveRoomCampaignSnapshot,
 } from './roomHelpers';
+import { estimateSerializedDocumentBytes } from '../utils/mapImage';
 import {
   MAX_DICE_POOL,
   MAX_EXTENDED_CHECK_DICE,
@@ -4357,3 +4366,492 @@ describe('Player subcollection isolation & mediated room intents', () => {
     });
   });
 });
+
+describe('mapAssets subcollection offloading, orphan cleanup, legacy compatibility, and syncPlayerEntry scoping', () => {
+  beforeEach(() => {
+    firestoreMocks.runTransaction.mockReset();
+    firestoreMocks.updateDoc.mockReset();
+    firestoreMocks.setDoc.mockReset();
+    firestoreMocks.deleteDoc.mockReset();
+    firestoreMocks.getDoc.mockReset();
+    firestoreMocks.getDocs.mockReset();
+    firestoreMocks.onSnapshot.mockReset();
+    firestoreMocks.setDoc.mockResolvedValue(undefined);
+    firestoreMocks.deleteDoc.mockResolvedValue(undefined);
+    firestoreMocks.updateDoc.mockResolvedValue(undefined);
+  });
+
+  function makeBaseRoomWithMaps(maps: RoomMapScene[]): RoomDocument {
+    const room = buildFreshRoomDocument({
+      roomCode: 'MAPA-1001',
+      hostId: 'master-host',
+      masterUid: 'uid-master',
+      trainerName: 'Master',
+      trainerRank: 'master',
+      defenseMode: 'videogame',
+      patchId: 'init-map',
+      now: 1000,
+    });
+    room.mapState = {
+      activeMapId: maps[0].id,
+      maps,
+      round: 1,
+      updatedAt: 1000,
+    };
+    return room;
+  }
+
+  function makeSampleScene(
+    id: string,
+    overrides: Partial<RoomMapScene> = {},
+  ): RoomMapScene {
+    return {
+      id,
+      name: `Scene ${id}`,
+      mode: 'tactical',
+      backgroundKind: 'preset',
+      presetId: 'blank-grid',
+      aspectRatio: 1.5,
+      showGrid: true,
+      snapToGrid: true,
+      gridCols: 12,
+      gridRows: 8,
+      metersPerCell: 1.5,
+      terrain: {},
+      fogEnabled: false,
+      fogCells: [],
+      tokens: [],
+      hotspots: [],
+      updatedAt: 1000,
+      ...overrides,
+    };
+  }
+
+  it('offloads base64 map backgrounds to /rooms/{code}/mapAssets/{assetId} and stores zero data:image/ strings in rooms/{code}.mapState', async () => {
+    const dataUrl180k = `data:image/webp;base64,${'A'.repeat(180_000)}`;
+    const roomDoc = makeBaseRoomWithMaps([makeSampleScene('map-base')]);
+    const writtenRootPatches: Array<Record<string, unknown>> = [];
+
+    firestoreMocks.runTransaction.mockImplementation(
+      async (
+        _db: unknown,
+        cb: (tx: {
+          get: (ref: { path: string }) => Promise<{ exists: () => boolean; data: () => unknown }>;
+          update: (ref: { path: string }, fields: Record<string, unknown>) => void;
+          set: (ref: { path: string }, data: unknown) => void;
+        }) => Promise<unknown>,
+      ) =>
+        cb({
+          get: async (ref) => {
+            if (ref.path.includes('mapSecrets')) {
+              return { exists: () => false, data: () => undefined };
+            }
+            return { exists: () => true, data: () => structuredClone(roomDoc) };
+          },
+          update: (_ref, fields) => {
+            writtenRootPatches.push(structuredClone(fields));
+            if (fields.mapState) {
+              roomDoc.mapState = fields.mapState as RoomMapState;
+            }
+          },
+          set: vi.fn(),
+        }),
+    );
+
+    const uploadedAssets: Array<{ assetId: string; sceneId: string; dataUrl: string }> = [];
+    const nextState = await executeRoomMapActionTransaction(
+      'MAPA-1001',
+      {
+        kind: 'upsert_scene',
+        scene: makeSampleScene('map-uploaded', {
+          backgroundKind: 'image',
+          presetId: undefined,
+          imageUrl: dataUrl180k,
+        }),
+        setActive: true,
+      },
+      { role: 'master', playerId: 'master-host' },
+      {
+        onAssetUploaded: (asset) => {
+          uploadedAssets.push(asset);
+        },
+      },
+    );
+
+    expect(nextState).not.toBeNull();
+    expect(firestoreMocks.setDoc).toHaveBeenCalledTimes(1);
+    const [assetRef, assetPayload] = firestoreMocks.setDoc.mock.calls[0] as [
+      { path: string },
+      {
+        assetId: string;
+        sceneId: string;
+        dataUrl: string;
+        contentType: string;
+        byteSize: number;
+        updatedAt: number;
+      },
+    ];
+    expect(assetRef.path).toBe(`rooms/MAPA-1001/mapAssets/${assetPayload.assetId}`);
+    expect(assetPayload.sceneId).toBe('map-uploaded');
+    expect(assetPayload.contentType).toBe('image/webp');
+    expect(assetPayload.dataUrl).toBe(dataUrl180k);
+    expect(assetPayload.byteSize).toBeGreaterThan(180_000);
+    expect(uploadedAssets).toHaveLength(1);
+
+    // Root rooms/{code}.mapState must contain ONLY imageAssetId and zero data:image/ strings
+    const persistedJson = JSON.stringify(writtenRootPatches[0]);
+    expect(persistedJson).not.toContain('data:image/');
+    const uploadedScene = nextState!.maps.find((m) => m.id === 'map-uploaded')!;
+    expect(uploadedScene.imageAssetId).toBe(assetPayload.assetId);
+    expect(uploadedScene.imageUrl).toBeUndefined();
+  });
+
+  it('cuts 3-scene room payload by >90% and writes zero base64 map bytes during mutateRoomMapStateTransaction token/ping/fog updates', async () => {
+    const img1 = `data:image/webp;base64,${'A'.repeat(180_000)}`;
+    const img2 = `data:image/webp;base64,${'B'.repeat(180_000)}`;
+    const img3 = `data:image/webp;base64,${'C'.repeat(180_000)}`;
+
+    const baselineInlineRoom = makeBaseRoomWithMaps([
+      makeSampleScene('map-1', { backgroundKind: 'image', presetId: undefined, imageUrl: img1 }),
+      makeSampleScene('map-2', { backgroundKind: 'image', presetId: undefined, imageUrl: img2 }),
+      makeSampleScene('map-3', { backgroundKind: 'image', presetId: undefined, imageUrl: img3 }),
+    ]);
+    const baselineBytes = estimateSerializedDocumentBytes(baselineInlineRoom);
+    expect(baselineBytes).toBeGreaterThan(540_000);
+
+    const token: MapToken = {
+      id: 'tok-pika',
+      kind: 'pokemon',
+      name: 'Pikachu',
+      affiliation: 'ally',
+      ownerPlayerId: 'master-host',
+      x: 20,
+      y: 20,
+      size: 1,
+      currentHp: 6,
+      maxHp: 6,
+      movementCells: 4,
+      initiative: 10,
+      statuses: [],
+    };
+    const offloadedRoom = makeBaseRoomWithMaps([
+      makeSampleScene('map-1', {
+        backgroundKind: 'image',
+        presetId: undefined,
+        imageAssetId: 'asset_map1_1',
+        tokens: [token],
+      }),
+      makeSampleScene('map-2', {
+        backgroundKind: 'image',
+        presetId: undefined,
+        imageAssetId: 'asset_map2_2',
+      }),
+      makeSampleScene('map-3', {
+        backgroundKind: 'image',
+        presetId: undefined,
+        imageAssetId: 'asset_map3_3',
+      }),
+    ]);
+
+    const offloadedRootBytes = estimateSerializedDocumentBytes(offloadedRoom);
+    expect(offloadedRootBytes).toBeLessThan(25_000);
+    expect(offloadedRootBytes / baselineBytes).toBeLessThan(0.1);
+
+    const txWrites: Array<Record<string, unknown>> = [];
+    firestoreMocks.runTransaction.mockImplementation(
+      async (
+        _db: unknown,
+        cb: (tx: {
+          get: (ref: { path: string }) => Promise<{ exists: () => boolean; data: () => unknown }>;
+          update: (ref: { path: string }, fields: Record<string, unknown>) => void;
+          set: (ref: { path: string }, data: unknown) => void;
+        }) => Promise<unknown>,
+      ) =>
+        cb({
+          get: async (ref) => {
+            if (ref.path.includes('mapSecrets')) {
+              return { exists: () => false, data: () => undefined };
+            }
+            return { exists: () => true, data: () => structuredClone(offloadedRoom) };
+          },
+          update: (_ref, fields) => {
+            txWrites.push(structuredClone(fields));
+            if (fields.mapState) {
+              offloadedRoom.mapState = fields.mapState as RoomMapState;
+            }
+          },
+          set: vi.fn(),
+        }),
+    );
+
+    // Token move, ping, and fog toggle via mutateRoomMapStateTransaction / executeRoomMapActionTransaction
+    await executeRoomMapActionTransaction(
+      'MAPA-1001',
+      { kind: 'move_token', mapId: 'map-1', tokenId: 'tok-pika', x: 45, y: 55 },
+      { role: 'master', playerId: 'master-host' },
+    );
+    await executeRoomMapActionTransaction(
+      'MAPA-1001',
+      { kind: 'ping', mapId: 'map-1', x: 60, y: 60, senderName: 'Master', color: '#D99B26' },
+      { role: 'master', playerId: 'master-host' },
+    );
+    await mutateRoomMapStateTransaction('MAPA-1001', (prev) => ({
+      ...prev,
+      maps: prev.maps.map((m) =>
+        m.id === 'map-1' ? { ...m, fogEnabled: true, fogCells: ['1_1', '1_2'] } : m,
+      ),
+    }));
+
+    expect(txWrites).toHaveLength(3);
+    for (const writePayload of txWrites) {
+      const serialized = JSON.stringify(writePayload);
+      expect(serialized).not.toContain('data:image/');
+      expect(estimateSerializedDocumentBytes(writePayload)).toBeLessThan(25_000);
+    }
+  });
+
+  it('cleans up orphaned mapAssets when replacing an image, deleting a scene, or deleting the room', async () => {
+    const roomDoc = makeBaseRoomWithMaps([
+      makeSampleScene('map-1', {
+        backgroundKind: 'image',
+        presetId: undefined,
+        imageAssetId: 'asset_old_1',
+      }),
+      makeSampleScene('map-2', {
+        backgroundKind: 'image',
+        presetId: undefined,
+        imageAssetId: 'asset_old_2',
+      }),
+    ]);
+
+    firestoreMocks.runTransaction.mockImplementation(
+      async (
+        _db: unknown,
+        cb: (tx: {
+          get: (ref: { path: string }) => Promise<{ exists: () => boolean; data: () => unknown }>;
+          update: (ref: { path: string }, fields: Record<string, unknown>) => void;
+          set: (ref: { path: string }, data: unknown) => void;
+        }) => Promise<unknown>,
+      ) =>
+        cb({
+          get: async (ref) => {
+            if (ref.path.includes('mapSecrets')) {
+              return { exists: () => false, data: () => undefined };
+            }
+            return { exists: () => true, data: () => structuredClone(roomDoc) };
+          },
+          update: (_ref, fields) => {
+            if (fields.mapState) {
+              roomDoc.mapState = fields.mapState as RoomMapState;
+            }
+          },
+          set: vi.fn(),
+        }),
+    );
+
+    // 1) Replace map-1 image -> deletes asset_old_1
+    const deletedBatches: string[][] = [];
+    await executeRoomMapActionTransaction(
+      'MAPA-1001',
+      {
+        kind: 'patch_scene',
+        mapId: 'map-1',
+        patch: {
+          backgroundKind: 'image',
+          imageUrl: `data:image/webp;base64,${'D'.repeat(2_000)}`,
+        },
+      },
+      { role: 'master', playerId: 'master-host' },
+      { onAssetsDeleted: (ids) => deletedBatches.push(ids) },
+    );
+
+    expect(deletedBatches[0]).toEqual(['asset_old_1']);
+    expect(firestoreMocks.deleteDoc).toHaveBeenCalledWith({
+      type: 'document',
+      path: 'rooms/MAPA-1001/mapAssets/asset_old_1',
+    });
+
+    // 2) Delete map-2 -> deletes asset_old_2
+    firestoreMocks.deleteDoc.mockClear();
+    await executeRoomMapActionTransaction(
+      'MAPA-1001',
+      { kind: 'remove_scene', mapId: 'map-2' },
+      { role: 'master', playerId: 'master-host' },
+    );
+    expect(firestoreMocks.deleteDoc).toHaveBeenCalledWith({
+      type: 'document',
+      path: 'rooms/MAPA-1001/mapAssets/asset_old_2',
+    });
+
+    // 3) deleteLiveRoom cleans up all remaining mapAssets docs before deleting root room
+    firestoreMocks.deleteDoc.mockClear();
+    firestoreMocks.getDocs.mockResolvedValueOnce({
+      docs: [{ id: 'asset_remaining_1' }, { id: 'asset_remaining_2' }],
+    });
+    await deleteLiveRoom('MAPA-1001');
+    expect(firestoreMocks.deleteDoc).toHaveBeenCalledWith({
+      type: 'document',
+      path: 'rooms/MAPA-1001/mapAssets/asset_remaining_1',
+    });
+    expect(firestoreMocks.deleteDoc).toHaveBeenCalledWith({
+      type: 'document',
+      path: 'rooms/MAPA-1001/mapAssets/asset_remaining_2',
+    });
+    expect(firestoreMocks.deleteDoc).toHaveBeenCalledWith({
+      type: 'document',
+      path: 'rooms/MAPA-1001',
+    });
+  });
+
+  it('preserves legacy inline data:image/ scenes, migrates them transparently on edit, fetches assets, and inlines cached assets in exportLiveRoomSnapshotJson', async () => {
+    const legacyDataUrl = `data:image/png;base64,${'E'.repeat(1_600)}`;
+    const normalizedLegacy = normalizeRoomMapState({
+      activeMapId: 'legacy-map',
+      round: 1,
+      updatedAt: 1000,
+      maps: [
+        makeSampleScene('legacy-map', {
+          backgroundKind: 'image',
+          presetId: undefined,
+          imageUrl: legacyDataUrl,
+        }),
+      ],
+    });
+    expect(normalizedLegacy.maps[0].imageUrl).toBe(legacyDataUrl);
+
+    // Master edits legacy scene -> transparently migrates imageUrl into mapAssets
+    const roomDoc = makeBaseRoomWithMaps(normalizedLegacy.maps);
+    firestoreMocks.runTransaction.mockImplementationOnce(
+      async (
+        _db: unknown,
+        cb: (tx: {
+          get: (ref: { path: string }) => Promise<{ exists: () => boolean; data: () => unknown }>;
+          update: (ref: { path: string }, fields: Record<string, unknown>) => void;
+          set: (ref: { path: string }, data: unknown) => void;
+        }) => Promise<unknown>,
+      ) =>
+        cb({
+          get: async (ref) => {
+            if (ref.path.includes('mapSecrets')) {
+              return { exists: () => false, data: () => undefined };
+            }
+            return { exists: () => true, data: () => structuredClone(roomDoc) };
+          },
+          update: (_ref, fields) => {
+            if (fields.mapState) {
+              roomDoc.mapState = fields.mapState as RoomMapState;
+            }
+          },
+          set: vi.fn(),
+        }),
+    );
+
+    const migrated = await executeRoomMapActionTransaction(
+      'MAPA-1001',
+      {
+        kind: 'patch_scene',
+        mapId: 'legacy-map',
+        patch: {
+          name: 'Legacy Migrated',
+          backgroundKind: 'image',
+          imageUrl: legacyDataUrl,
+        },
+      },
+      { role: 'master', playerId: 'master-host' },
+    );
+
+    const migratedScene = migrated!.maps[0];
+    expect(migratedScene.imageAssetId).toBeTruthy();
+    expect(migratedScene.imageUrl).toBeUndefined();
+
+    // fetchRoomMapAsset loads and normalizes the stored asset
+    const savedAsset = await saveRoomMapAsset('MAPA-1001', {
+      sceneId: 'legacy-map',
+      assetId: migratedScene.imageAssetId,
+      dataUrl: legacyDataUrl,
+    });
+    firestoreMocks.getDoc.mockResolvedValueOnce({
+      exists: () => true,
+      data: () => savedAsset,
+    });
+    const fetched = await fetchRoomMapAsset('MAPA-1001', savedAsset.assetId);
+    expect(fetched).not.toBeNull();
+    expect(fetched!.dataUrl).toBe(legacyDataUrl);
+    expect(fetched!.contentType).toBe('image/png');
+
+    // exportLiveRoomSnapshotJson inlines cached mapAssets back into exported JSON backups
+    const exportedJson = exportLiveRoomSnapshotJson(roomDoc, null, {
+      [savedAsset.assetId]: legacyDataUrl,
+    });
+    const parsedExport = JSON.parse(exportedJson) as {
+      roomData: { mapState?: RoomMapState };
+    };
+    expect(parsedExport.roomData.mapState?.maps[0].imageUrl).toBe(legacyDataUrl);
+    expect(parsedExport.roomData.mapState?.maps[0].imageAssetId).toBeUndefined();
+  });
+
+  it('syncPlayerEntry validates only the isolated player subcollection payload and does not serialize currentRoomDoc', async () => {
+    const hugeLegacyRoom = makeBaseRoomWithMaps([
+      makeSampleScene('map-1', {
+        backgroundKind: 'image',
+        presetId: undefined,
+        imageUrl: `data:image/webp;base64,${'X'.repeat(540_000)}`,
+      }),
+    ]);
+    hugeLegacyRoom.campaignJournal = {
+      pinnedSummary: 'Z'.repeat(500_000),
+      objectives: [],
+      entries: [],
+      updatedAt: 1000,
+    };
+
+    const playerEntry: RoomPlayerEntry = {
+      playerId: 'plr_uid-player-1',
+      authUid: 'uid-player-1',
+      trainerName: 'Ash',
+      trainerRank: 'rookie',
+      role: 'player',
+      team: [],
+      pcBox: [],
+      money: 500,
+      inventory: {},
+      megaCharges: 10,
+      pokedex: { seenSpeciesIds: [], caughtSpeciesIds: [] },
+      eggs: [],
+      ribbons: [],
+      badges: 0,
+      badgeList: [],
+      joinedAt: 1000,
+      updatedAt: 2000,
+      lastPatchId: 'patch-isolated',
+    };
+
+    // Even though hugeLegacyRoom exceeds 1 MB, syncPlayerEntry succeeds because it validates only playerEntry
+    await expect(
+      syncPlayerEntry(
+        'MAPA-1001',
+        playerEntry,
+        { ...playerEntry, money: 400 },
+        hugeLegacyRoom,
+      ),
+    ).resolves.toBeUndefined();
+
+    expect(firestoreMocks.updateDoc).toHaveBeenCalledTimes(1);
+    const [targetRef, writtenFields] = firestoreMocks.updateDoc.mock.calls[0] as [
+      { path: string },
+      Record<string, unknown>,
+    ];
+    expect(targetRef.path).toBe('rooms/MAPA-1001/players/plr_uid-player-1');
+    expect(writtenFields.money).toBe(500);
+  });
+
+  it('declares /mapAssets/{assetId} security rules in firestore.rules with signed-in reads and Master-only writes', () => {
+    expect(firestoreRulesText).toContain('match /mapAssets/{assetId}');
+    expect(firestoreRulesText).toContain('allow get, list: if isSignedIn();');
+    expect(firestoreRulesText).toMatch(
+      /allow create, update: if isParentRoomMaster\(\)[\s\S]*validMapAssetDocument/,
+    );
+    expect(firestoreRulesText).toContain('allow delete: if isParentRoomMaster();');
+  });
+});
+

@@ -2,6 +2,7 @@ import {
   collection,
   deleteDoc,
   doc,
+  getDoc,
   getDocs,
   onSnapshot,
   query,
@@ -56,6 +57,7 @@ import type {
   PokemonInstance,
   PokemonSpecies,
   RankId,
+  RoomMapAssetDocument,
   RoomMapScene,
   RoomMapSecretsDocument,
   RoomMapState,
@@ -73,12 +75,16 @@ import {
 } from './firebase';
 import { HOST_AUTH_MISMATCH_WARNING } from './roomConstants';
 import {
+  MAX_MAP_ASSET_DATA_URL_BYTES,
   MAX_ROOM_DOCUMENT_BYTES,
   MAX_ROOM_IMAGES_BYTES,
+  estimateDataUrlBytes,
   estimateRoomImagesBytes,
   estimateSerializedDocumentBytes,
+  extractDataUrlContentType,
   formatRoomDocumentLimitError,
   formatRoomImageBudgetError,
+  sanitizeImageUrl,
   type RoomImageBudgetSource,
 } from '../utils/mapImage';
 import {
@@ -146,6 +152,9 @@ import {
   applyUpsertMapScene,
   applyUpsertMapToken,
   assertMasterMapActor,
+  generateMapAssetId,
+  isValidMapAssetId,
+  normalizeRoomMapAsset,
   MapAuthorizationError,
   applyMasterMovePlayerPokemonInRoomDoc,
   applyMasterUpdatePlayerPokemonInRoomDoc,
@@ -324,6 +333,118 @@ export function getRoomMapSecretsDocRef(
     'masterPrivate',
     'mapSecrets',
   );
+}
+
+export function getRoomMapAssetsCollectionRef(
+  roomCode: string,
+): CollectionReference<DocumentData> {
+  return collection(
+    getFirebaseDb(),
+    'rooms',
+    normalizeRoomCode(roomCode),
+    'mapAssets',
+  );
+}
+
+export function getRoomMapAssetDocRef(
+  roomCode: string,
+  assetId: string,
+): DocumentReference<DocumentData> {
+  return doc(
+    getFirebaseDb(),
+    'rooms',
+    normalizeRoomCode(roomCode),
+    'mapAssets',
+    assetId,
+  );
+}
+
+export async function saveRoomMapAsset(
+  roomCode: string,
+  params: {
+    sceneId: string;
+    dataUrl: string;
+    assetId?: string;
+    now?: number;
+  },
+): Promise<RoomMapAssetDocument> {
+  const code = normalizeRoomCode(roomCode);
+  const rawBytes = estimateDataUrlBytes(params.dataUrl);
+  if (rawBytes > MAX_MAP_ASSET_DATA_URL_BYTES) {
+    throw new RoomImageBudgetLimitError(rawBytes, MAX_MAP_ASSET_DATA_URL_BYTES);
+  }
+  const sanitizedDataUrl = sanitizeImageUrl(params.dataUrl, {
+    allowExternalHttps: false,
+    maxDataUrlBytes: MAX_MAP_ASSET_DATA_URL_BYTES,
+  });
+  if (!sanitizedDataUrl) {
+    throw new Error('Immagine mappa non valida o formato non supportato.');
+  }
+  const contentType = extractDataUrlContentType(sanitizedDataUrl);
+  if (!contentType) {
+    throw new Error('Tipo immagine mappa non supportato.');
+  }
+  const assetId =
+    params.assetId && isValidMapAssetId(params.assetId)
+      ? params.assetId
+      : generateMapAssetId(params.sceneId);
+  const sceneId =
+    typeof params.sceneId === 'string' && params.sceneId.trim()
+      ? params.sceneId.trim().slice(0, 128)
+      : 'map';
+  const byteSize = estimateDataUrlBytes(sanitizedDataUrl);
+  const assetDoc: RoomMapAssetDocument = {
+    assetId,
+    sceneId,
+    dataUrl: sanitizedDataUrl,
+    contentType,
+    byteSize,
+    updatedAt: params.now ?? Date.now(),
+  };
+  assertRoomDocumentWithinLimit(assetDoc);
+  await setDoc(getRoomMapAssetDocRef(code, assetId), stripUndefined(assetDoc));
+  return assetDoc;
+}
+
+export async function fetchRoomMapAsset(
+  roomCode: string,
+  assetId: string,
+): Promise<RoomMapAssetDocument | null> {
+  if (!isValidMapAssetId(assetId)) return null;
+  const code = normalizeRoomCode(roomCode);
+  const snap = await getDoc(getRoomMapAssetDocRef(code, assetId));
+  if (!snap || !snap.exists()) return null;
+  return normalizeRoomMapAsset(snap.data(), assetId);
+}
+
+export async function deleteRoomMapAsset(
+  roomCode: string,
+  assetId: string,
+): Promise<void> {
+  if (!isValidMapAssetId(assetId)) return;
+  const code = normalizeRoomCode(roomCode);
+  await deleteDoc(getRoomMapAssetDocRef(code, assetId));
+}
+
+export async function deleteAllRoomMapAssets(roomCode: string): Promise<number> {
+  const code = normalizeRoomCode(roomCode);
+  const snap = await getDocs(getRoomMapAssetsCollectionRef(code));
+  const docs = snap?.docs;
+  if (!Array.isArray(docs) || docs.length === 0) return 0;
+  let deleted = 0;
+  for (const docSnap of docs) {
+    const id = docSnap?.id;
+    if (!isValidMapAssetId(id)) continue;
+    await deleteDoc(getRoomMapAssetDocRef(code, id));
+    deleted += 1;
+  }
+  return deleted;
+}
+
+export async function deleteLiveRoom(roomCode: string): Promise<void> {
+  const code = normalizeRoomCode(roomCode);
+  await deleteAllRoomMapAssets(code).catch(() => 0);
+  await deleteDoc(getRoomDocRef(code));
 }
 
 function extractSubcollectionPlayerEntry(
@@ -1431,28 +1552,17 @@ export async function syncPlayerEntry(
   roomCode: string,
   entry: RoomPlayerEntry,
   previousSnapshot?: Partial<RoomPlayerEntry> | null,
-  currentRoomDoc?: RoomDocument | null,
+  _currentRoomDoc?: RoomDocument | null,
 ): Promise<void> {
-  const now = Date.now();
   const fields = buildPlayerSyncSubcollectionFields(entry, previousSnapshot);
   if (Object.keys(fields).length === 0) {
     return;
   }
-  if (currentRoomDoc) {
-    const projectedDoc: RoomDocument = {
-      ...currentRoomDoc,
-      players: {
-        ...currentRoomDoc.players,
-        [entry.playerId]: entry,
-      },
-      updatedAt: now,
-    };
-    assertRoomDocumentWithinLimit(projectedDoc);
-    assertRoomImagesWithinLimit(projectedDoc, currentRoomDoc);
-  } else {
-    assertRoomDocumentWithinLimit(fields);
-    assertRoomImagesWithinLimit({ players: [entry] });
-  }
+  assertRoomDocumentWithinLimit(entry);
+  assertRoomImagesWithinLimit(
+    { players: [entry] },
+    previousSnapshot ? { players: [previousSnapshot] } : undefined,
+  );
   const ref = getRoomPlayerDocRef(roomCode, entry.playerId);
   await updateDoc(ref, fields);
 }
@@ -4129,11 +4239,28 @@ export interface MutateRoomMapStateOptions {
   onCommit?: (tx: Transaction) => void;
 }
 
+export interface ExecuteRoomMapActionOptions
+  extends RoomTransactionOptions,
+    Pick<MutateRoomMapStateOptions, 'publicOnly'> {
+  onAssetUploaded?: (asset: RoomMapAssetDocument) => void;
+  onAssetsDeleted?: (assetIds: string[]) => void;
+}
+
+function collectReferencedMapAssetIds(mapState: RoomMapState): Set<string> {
+  const ids = new Set<string>();
+  for (const scene of mapState.maps) {
+    if (isValidMapAssetId(scene.imageAssetId)) {
+      ids.add(scene.imageAssetId);
+    }
+  }
+  return ids;
+}
+
 export async function executeRoomMapActionTransaction(
   roomCode: string,
   action: RoomMapAction,
   actor: MapMutationActor,
-  txOptions?: RoomTransactionOptions & Pick<MutateRoomMapStateOptions, 'publicOnly'>,
+  txOptions?: ExecuteRoomMapActionOptions,
 ): Promise<RoomMapState | null> {
   if (isMasterOnlyMapAction(action)) {
     assertMasterMapActor(actor);
@@ -4141,12 +4268,107 @@ export async function executeRoomMapActionTransaction(
     throw new MapAuthorizationError('Identificativo giocatore mancante.');
   }
 
+  let effectiveAction: RoomMapAction = action;
+  let uploadedAsset: RoomMapAssetDocument | null = null;
+
+  if (actor.role === 'master') {
+    if (
+      action.kind === 'upsert_scene' &&
+      action.scene.backgroundKind === 'image' &&
+      typeof action.scene.imageUrl === 'string' &&
+      action.scene.imageUrl.trim().toLowerCase().startsWith('data:')
+    ) {
+      uploadedAsset = await saveRoomMapAsset(roomCode, {
+        sceneId: action.scene.id,
+        dataUrl: action.scene.imageUrl,
+      });
+      const nextScene: RoomMapScene = {
+        ...action.scene,
+        imageAssetId: uploadedAsset.assetId,
+      };
+      delete nextScene.imageUrl;
+      effectiveAction = {
+        ...action,
+        scene: nextScene,
+      };
+    } else if (
+      action.kind === 'patch_scene' &&
+      typeof action.patch.imageUrl === 'string' &&
+      action.patch.imageUrl.trim().toLowerCase().startsWith('data:') &&
+      action.patch.backgroundKind !== 'preset'
+    ) {
+      uploadedAsset = await saveRoomMapAsset(roomCode, {
+        sceneId: action.mapId,
+        dataUrl: action.patch.imageUrl,
+      });
+      const nextPatch: MapSceneMetadataPatch = {
+        ...action.patch,
+        imageAssetId: uploadedAsset.assetId,
+        imageUrl: undefined,
+      };
+      effectiveAction = {
+        ...action,
+        patch: nextPatch,
+      };
+    }
+  }
+
   const publicOnly = txOptions?.publicOnly ?? actor.role !== 'master';
-  return mutateRoomMapStateTransaction(
-    roomCode,
-    (prev) => applyAuthorizedRoomMapAction(prev, action, actor, Date.now()),
-    { publicOnly, onCommit: txOptions?.onCommit },
-  );
+  let orphanedAssetIds: string[] = [];
+
+  try {
+    const result = await mutateRoomMapStateTransaction(
+      roomCode,
+      (prev) => {
+        const next = applyAuthorizedRoomMapAction(
+          prev,
+          effectiveAction,
+          actor,
+          Date.now(),
+        );
+        if (actor.role === 'master') {
+          const prevAssetIds = collectReferencedMapAssetIds(prev);
+          const nextAssetIds = collectReferencedMapAssetIds(next);
+          orphanedAssetIds = Array.from(prevAssetIds).filter(
+            (id) => !nextAssetIds.has(id),
+          );
+        }
+        return next;
+      },
+      { publicOnly, onCommit: txOptions?.onCommit },
+    );
+
+    if (!result) {
+      if (uploadedAsset) {
+        await deleteRoomMapAsset(roomCode, uploadedAsset.assetId).catch(
+          () => undefined,
+        );
+      }
+      return null;
+    }
+
+    if (uploadedAsset) {
+      txOptions?.onAssetUploaded?.(uploadedAsset);
+    }
+
+    if (orphanedAssetIds.length > 0) {
+      await Promise.allSettled(
+        orphanedAssetIds.map((assetId) =>
+          deleteRoomMapAsset(roomCode, assetId),
+        ),
+      );
+      txOptions?.onAssetsDeleted?.(orphanedAssetIds);
+    }
+
+    return result;
+  } catch (err) {
+    if (uploadedAsset) {
+      await deleteRoomMapAsset(roomCode, uploadedAsset.assetId).catch(
+        () => undefined,
+      );
+    }
+    throw err;
+  }
 }
 
 export async function mutateRoomMapStateTransaction(

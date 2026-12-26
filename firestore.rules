@@ -678,6 +678,54 @@ service cloud.firestore {
       match /masterPrivate/{docId} {
         allow read, write: if isParentRoomMaster() || isParentRoomHostById();
       }
+
+      // Subcollection asset immagini mappa (base64 compressi separati dal documento radice)
+      match /mapAssets/{assetId} {
+        function validMapAssetDocument(data) {
+          return data.keys().hasOnly([
+            'assetId',
+            'sceneId',
+            'dataUrl',
+            'contentType',
+            'byteSize',
+            'updatedAt'
+          ])
+            && 'assetId' in data
+            && data.assetId is string
+            && data.assetId == assetId
+            && data.assetId.size() >= 1
+            && data.assetId.size() <= 128
+            && 'sceneId' in data
+            && data.sceneId is string
+            && data.sceneId.size() >= 1
+            && data.sceneId.size() <= 128
+            && 'contentType' in data
+            && data.contentType is string
+            && data.contentType in [
+              'image/webp',
+              'image/jpeg',
+              'image/png',
+              'image/gif'
+            ]
+            && 'dataUrl' in data
+            && data.dataUrl is string
+            && data.dataUrl.size() >= 24
+            && data.dataUrl.size() <= 550000
+            && data.dataUrl.split(';base64,')[0] == ('data:' + data.contentType)
+            && 'byteSize' in data
+            && data.byteSize is number
+            && data.byteSize > 0
+            && data.byteSize <= 550000
+            && 'updatedAt' in data
+            && data.updatedAt is number
+            && data.updatedAt >= 0;
+        }
+
+        allow get, list: if isSignedIn();
+        allow create, update: if isParentRoomMaster()
+          && validMapAssetDocument(request.resource.data);
+        allow delete: if isParentRoomMaster();
+      }
     }
 
     // Deny-by-default su qualsiasi altra collezione

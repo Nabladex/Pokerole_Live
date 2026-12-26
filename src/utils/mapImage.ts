@@ -10,6 +10,7 @@ const DEFAULT_AVATAR_SIZE = 160;
 const DEFAULT_MAX_AVATAR_BYTES = 16_000;
 
 export const MAX_MAP_IMAGE_DATA_URL_BYTES = MAX_ROOM_MAP_IMAGES_BYTES;
+export const MAX_MAP_ASSET_DATA_URL_BYTES = MAX_MAP_IMAGE_DATA_URL_BYTES;
 export const MAX_AVATAR_DATA_URL_BYTES = DEFAULT_MAX_AVATAR_BYTES;
 
 const SAFE_RASTER_DATA_URL_RE =
@@ -237,6 +238,14 @@ export function sanitizeImageUrl(
   }
 
   return undefined;
+}
+
+export function extractDataUrlContentType(dataUrl: string): string | null {
+  if (typeof dataUrl !== 'string') return null;
+  const trimmed = dataUrl.trim();
+  const match = SAFE_RASTER_DATA_URL_RE.exec(trimmed);
+  if (!match) return null;
+  return `image/${match[1].toLowerCase()}`;
 }
 
 export function estimateUtf8Bytes(text: string): number {
