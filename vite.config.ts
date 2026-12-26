@@ -242,20 +242,52 @@ export default defineConfig({
   base: './',
   plugins: [react(), tailwindcss(), pokeroleDataSplitPlugin()],
   build: {
-    rollupOptions: {
+    rolldownOptions: {
       output: {
-        manualChunks(id) {
-          if (!id.includes('node_modules')) return undefined;
-          if (id.includes('firebase')) return 'vendor-firebase';
-          if (id.includes('lucide-react')) return 'vendor-icons';
-          if (
-            id.includes('react-dom') ||
-            id.includes('/react/') ||
-            id.includes('zustand')
-          ) {
-            return 'vendor-react';
-          }
-          return undefined;
+        codeSplitting: {
+          includeDependenciesRecursively: false,
+          groups: [
+            {
+              name: 'vendor-firebase',
+              priority: 30,
+              test: /[\\/]node_modules[\\/].*firebase/,
+            },
+            {
+              name: 'vendor-icons',
+              priority: 30,
+              test: /[\\/]node_modules[\\/].*lucide-react/,
+            },
+            {
+              name: 'vendor-react',
+              priority: 30,
+              test: /[\\/]node_modules[\\/](?:react-dom|react|zustand)[\\/]/,
+            },
+            {
+              name: 'engine-shared',
+              priority: 20,
+              test: /[\\/]src[\\/]engine[\\/](?:rankConfigs|trainerNormalize|sceneClock|turnTrackerDefaults)\.ts$/,
+            },
+            {
+              name: 'room-shared',
+              priority: 20,
+              test: /[\\/]src[\\/]services[\\/]roomHelpers[\\/]shared\.ts$/,
+            },
+            {
+              name: 'engine-combat',
+              priority: 10,
+              test: /[\\/]src[\\/]engine[\\/](?:combat|multiBattle|combatEffects|arenaActionRules)\.ts$/,
+            },
+            {
+              name: 'engine-out-of-combat',
+              priority: 10,
+              test: /[\\/]src[\\/]engine[\\/]outOfCombat\.ts$/,
+            },
+            {
+              name: 'room-players',
+              priority: 10,
+              test: /[\\/]src[\\/]services[\\/]roomHelpers[\\/]players\.ts$/,
+            },
+          ],
         },
       },
     },

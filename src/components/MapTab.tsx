@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   Crosshair,
   Eye,
@@ -69,10 +69,13 @@ import {
 } from '../utils/mapImage';
 import { FormField } from './ui/FormField';
 import { IconButton } from './ui/IconButton';
-import {
-  MasterPlayerInspectorDialog,
-  type MasterInspectorTab,
-} from './MasterPlayerInspectorDialog';
+import type { MasterInspectorTab } from './MasterPlayerInspectorDialog';
+
+const MasterPlayerInspectorDialog = lazy(() =>
+  import('./MasterPlayerInspectorDialog').then((m) => ({
+    default: m.MasterPlayerInspectorDialog,
+  })),
+);
 import { SHOP_OPEN_EVENT, type ShopOpenEventDetail } from './shopEvents';
 import { HotspotEditorModal } from './map/HotspotEditorModal';
 import { HotspotPopover } from './map/HotspotPopover';
@@ -2466,14 +2469,16 @@ export function MapTab({ data, onOpenSkillCheck }: MapTabProps) {
       />
 
       {data && inspectedPlayer && (
-        <MasterPlayerInspectorDialog
-          open={Boolean(inspectorState && inspectedPlayer)}
-          onClose={() => setInspectorState(null)}
-          player={inspectedPlayer}
-          initialTab={inspectorState?.tab ?? 'trainer'}
-          data={data}
-          defenseMode={activeDefenseMode}
-        />
+        <Suspense fallback={null}>
+          <MasterPlayerInspectorDialog
+            open={Boolean(inspectorState && inspectedPlayer)}
+            onClose={() => setInspectorState(null)}
+            player={inspectedPlayer}
+            initialTab={inspectorState?.tab ?? 'trainer'}
+            data={data}
+            defenseMode={activeDefenseMode}
+          />
+        </Suspense>
       )}
     </div>
   );
