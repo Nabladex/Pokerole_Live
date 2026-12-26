@@ -276,6 +276,7 @@ const HIGH_PERFORMANCE_TRAINING_BONUS_DICE = 2;
 const GOURMET_MEALS_FOR_HAPPINESS = 3;
 
 export const MULTI_DOSE_POTION_UNITS: Readonly<Record<string, number>> = {
+  pozione: 2,
   superpozione: 4,
   iperpozione: 14,
 };
@@ -855,8 +856,8 @@ export function applyItemToPokemon(
   let warningCode: ItemRuleWarningCode | undefined;
   let warningIt: string | undefined;
 
-  // Corebook v3.0 p. 122: Next-day heal lock after Pozione Max / Ricarica Totale
-  if (pokemon.healLockedUntilNextDay && isHealingItem && !item.revive) {
+  // Corebook v3.0 p. 122: Next-day heal lock after Pozione Max / Ricarica Totale (includes Revitalizzante / Revitalizzante Max)
+  if (pokemon.healLockedUntilNextDay && (isHealingItem || item.revive)) {
     const lockMsg = `${pokemon.nickname} ha già usato Pozione Max o Ricarica Totale oggi e non può ricevere altre cure fino al giorno successivo (Override Master disponibile).`;
     if (!allowOverride) {
       return {

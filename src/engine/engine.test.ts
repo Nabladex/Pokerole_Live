@@ -12369,7 +12369,7 @@ describe('Wave 2 — Blocco 2F: Allenatore, TurnTracker, Manovre & Fuori Combatt
     expect(nonCrit.happinessDelta).toBe(0); // già a 5 => delta reale 0
     expect(nonCrit.summaryText).not.toContain('Felicità');
 
-    // 5 successi a diff 2 => Critico (+3 PA, +1 Lealtà)
+    // 5 successi a diff 2 => Critico (+3 PA; Felicità/Lealtà guidate dal roleplay per Corebook 3.0 pp. 29, 109)
     const crit = runTrainingSession(
       trainee,
       'strength',
@@ -12378,7 +12378,7 @@ describe('Wave 2 — Blocco 2F: Allenatore, TurnTracker, Manovre & Fuori Combatt
       makeRngSeq([6, 6, 6, 6, 6]),
     );
     expect(crit.tpGained).toBe(3);
-    expect(crit.loyaltyDelta).toBe(1);
+    expect(crit.loyaltyDelta).toBe(0);
 
     // Bassa Disobbedienza (+1 Rango) dimezza i PA (floor(3/2) = 1), Alta Disobbedienza (+2) dà 0 PA
     const lowDisobTrain = runTrainingSession(
@@ -18506,11 +18506,11 @@ describe('Corebook 3.0 Out-of-Combat & Evolution Alignment', () => {
     expect(overrideRes.retried).toBe(false);
     expect(overrideRes.trainerSuccesses).toBe(3);
     expect(overrideRes.tpGained).toBe(5); // 3 trainer successes + 2 difficulty
-    expect(overrideRes.happinessDelta).toBe(1);
+    expect(overrideRes.happinessDelta).toBe(0);
     expect(overrideRes.pokemonWillRecovered).toBe(2);
     expect(overrideRes.trainerWillRecovered).toBe(2);
     expect(overrideRes.updatedPokemon.trainingPoints).toBe(12);
-    expect(overrideRes.updatedPokemon.happiness).toBe(3);
+    expect(overrideRes.updatedPokemon.happiness).toBe(2);
     expect(overrideRes.updatedPokemon.currentWill).toBe(3);
     expect(overrideRes.updatedTrainer?.currentWill).toBe(3);
     expect(overrideRes.warningsIt?.some((w) => w.includes('Override Master'))).toBe(true);
