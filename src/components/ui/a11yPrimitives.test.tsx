@@ -2,10 +2,13 @@ import { renderToStaticMarkup } from 'react-dom/server';
 import { describe, expect, it, vi } from 'vitest';
 import type { MapHotspot, MapToken, NpcTrainer, RoomMapScene } from '../../types';
 import appSource from '../../App.tsx?raw';
+import contestViewSource from '../ContestView.tsx?raw';
 import eggsDaycareSource from '../team/EggsDaycareSubTab.tsx?raw';
 import hotspotEditorSource from '../map/HotspotEditorModal.tsx?raw';
 import mapEditorSource from '../map/MapEditorModal.tsx?raw';
 import mapTabSource from '../MapTab.tsx?raw';
+import masterInspectorSource from '../MasterPlayerInspectorDialog.tsx?raw';
+import masterTabSource from '../MasterTab.tsx?raw';
 import navbarSource from '../Navbar.tsx?raw';
 import trainerDialogSource from '../TrainerDialog.tsx?raw';
 import { HotspotEditorModal } from '../map/HotspotEditorModal';
@@ -15,6 +18,8 @@ import { MapSidebar } from '../map/MapSidebar';
 import { CheckboxField } from './CheckboxField';
 import { FormField } from './FormField';
 import { IconButton } from './IconButton';
+import { TabList } from './TabList';
+import { TabPanel } from './TabPanel';
 
 /**
  * Extracts all `<label for="...">text</label>` pairs and verifies that each
@@ -494,5 +499,120 @@ describe('Updated components accessibility verification', () => {
 
     // EggsDaycareSubTab sr-only FormField
     expect(eggsDaycareSource).toContain('label="Giorni in pensione"');
+  });
+
+  it('TabList and TabPanel pair IDs, roving tabIndex, and hidden inactive tabpanel placeholders without mounting inactive children', () => {
+    const inactiveRenderSpy = vi.fn(() => <p>Contenuto inattivo</p>);
+
+    const html = renderToStaticMarkup(
+      <div>
+        <TabList<'clock' | 'extended' | 'journal'>
+          idPrefix="master-scene"
+          ariaLabel="Sotto-sezioni Scena"
+          activeTab="extended"
+          onSelect={vi.fn()}
+          tabs={[
+            { id: 'clock', label: 'Orologio' },
+            { id: 'extended', label: 'Prove Estese' },
+            { id: 'journal', label: 'Diario' },
+          ]}
+        />
+        <TabPanel idPrefix="master-scene" tabId="clock" activeTab="extended">
+          {inactiveRenderSpy}
+        </TabPanel>
+        <TabPanel
+          idPrefix="master-scene"
+          tabId="extended"
+          activeTab="extended"
+          className="space-y-4"
+        >
+          <p>Contenuto attivo</p>
+        </TabPanel>
+        <TabPanel idPrefix="master-scene" tabId="journal" activeTab="extended">
+          {inactiveRenderSpy}
+        </TabPanel>
+      </div>,
+    );
+
+    expect(html).toContain('role="tablist"');
+    expect(html).toContain('aria-label="Sotto-sezioni Scena"');
+
+    // Active tab & panel
+    expect(html).toContain(
+      'id="master-scene-tab-extended" role="tab" aria-selected="true" aria-controls="master-scene-panel-extended" tabindex="0"',
+    );
+    expect(html).toContain(
+      '<div role="tabpanel" id="master-scene-panel-extended" aria-labelledby="master-scene-tab-extended" class="space-y-4"><p>Contenuto attivo</p></div>',
+    );
+
+    // Inactive tabs & hidden empty panel placeholders
+    expect(html).toContain(
+      'id="master-scene-tab-clock" role="tab" aria-selected="false" aria-controls="master-scene-panel-clock" tabindex="-1"',
+    );
+    expect(html).toContain(
+      '<div role="tabpanel" id="master-scene-panel-clock" aria-labelledby="master-scene-tab-clock" hidden=""></div>',
+    );
+    expect(html).toContain(
+      'id="master-scene-tab-journal" role="tab" aria-selected="false" aria-controls="master-scene-panel-journal" tabindex="-1"',
+    );
+    expect(html).toContain(
+      '<div role="tabpanel" id="master-scene-panel-journal" aria-labelledby="master-scene-tab-journal" hidden=""></div>',
+    );
+
+    // Inactive lazy children were never rendered
+    expect(inactiveRenderSpy).not.toHaveBeenCalled();
+    expect(html).not.toContain('Contenuto inattivo');
+  });
+
+  it('MapSidebar exposes role="img" on the hidden-token EyeOff indicator', () => {
+    const hiddenToken = makeToken({ hiddenFromPlayers: true });
+    const scene = makeScene({ tokens: [hiddenToken] });
+    const html = renderToStaticMarkup(
+      <MapSidebar
+        scene={scene}
+        isMaster={true}
+        isRoomLive={false}
+        currentPlayerId="player_1"
+        selectedToken={hiddenToken}
+        playersForLibrary={[]}
+        wildRoster={[]}
+        npcRoster={[]}
+        onSelectToken={vi.fn()}
+        onPatchToken={vi.fn()}
+        onDuplicateToken={vi.fn()}
+        onAdjustTokenHp={vi.fn()}
+        onAdjustTokenWill={vi.fn()}
+        onToggleTokenStatus={vi.fn()}
+        onClearTokenStatuses={vi.fn()}
+        onUploadTokenAvatar={vi.fn()}
+        onLinkTokenToSheet={vi.fn()}
+        onOpenLinkedSheet={vi.fn()}
+        onDeleteToken={vi.fn()}
+        onAddTokenFromPokemon={vi.fn()}
+        onAddTokenFromTrainer={vi.fn()}
+        onAddGenericToken={vi.fn()}
+        onClickHotspot={vi.fn()}
+        onAddHotspot={vi.fn()}
+        onEditHotspot={vi.fn()}
+      />,
+    );
+
+    expect(html).toContain('aria-hidden="true"');
+    expect(html).toContain('<span class="sr-only">Nascosto ai giocatori</span>');
+    expect(html).not.toContain('aria-label="Nascosto ai giocatori"');
+  });
+
+  it('adopts TabList/TabPanel and WCAG 2.5.3 / 4.1.2 fixes in MasterTab, MasterPlayerInspectorDialog, ContestView, and MapTab', () => {
+    expect(contestViewSource).toContain('`Aggiunto: rimuovi ${name} dalla Gara`');
+    expect(masterInspectorSource).toContain('`Full: ripristina PS al massimo per ${pkmn.nickname}`');
+    expect(masterInspectorSource).toContain('`Full: ripristina PV al massimo per ${pkmn.nickname}`');
+    expect(masterInspectorSource).toContain('<TabList<MasterInspectorTab>');
+    expect(masterInspectorSource).toContain('<TabPanel<MasterInspectorTab>');
+    expect(masterTabSource).toContain('<TabList');
+    expect(masterTabSource).toContain('<TabPanel');
+    expect(masterTabSource).not.toContain('role="tablist"');
+    expect(masterTabSource).not.toContain('role="tabpanel"');
+    expect(mapTabSource).toContain('<span className="sr-only">Turno nascosto ai giocatori</span>');
+    expect(mapTabSource).not.toContain('aria-label="Turno nascosto ai giocatori"');
   });
 });

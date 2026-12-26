@@ -908,10 +908,13 @@ export const MapSidebar = memo(function MapSidebar({
                       {nm}
                     </span>
                     {isHiddenForPlayers && (
-                      <EyeOff
-                        className="h-3 w-3 shrink-0 text-[var(--pr-accent-gold)]"
-                        aria-label="Nascosto ai giocatori"
-                      />
+                      <>
+                        <EyeOff
+                          className="h-3 w-3 shrink-0 text-[var(--pr-accent-gold)]"
+                          aria-hidden="true"
+                        />
+                        <span className="sr-only">Nascosto ai giocatori</span>
+                      </>
                     )}
                   </span>
                   <span className="font-mono-num shrink-0 rounded border border-[var(--pr-border-strong)] bg-[var(--pr-surface)] px-1.5 py-0.5 text-[10px] font-bold text-[var(--pr-text)]">

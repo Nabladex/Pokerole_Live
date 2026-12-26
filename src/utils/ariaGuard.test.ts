@@ -42,6 +42,20 @@ interface ProhibitedFocusStyleViolation {
   snippet: string;
 }
 
+interface DanglingTabControlsViolation {
+  file: string;
+  line: number;
+  ariaControls: string;
+  snippet: string;
+}
+
+interface UnroledLabeledSvgViolation {
+  file: string;
+  line: number;
+  tag: string;
+  snippet: string;
+}
+
 const PROHIBITED_ROLE_VALUES = new Set(['', 'generic', 'none', 'presentation']);
 
 /**
@@ -140,49 +154,447 @@ function stripCommentsPreservingLines(source: string): string {
   return out;
 }
 
+function extractBalancedBraces(
+  source: string,
+  openBraceIdx: number,
+): { content: string; endIdx: number } | null {
+  if (source[openBraceIdx] !== '{') return null;
+  let depth = 1;
+  let j = openBraceIdx + 1;
+  let quote: '"' | "'" | '`' | null = null;
+
+  while (j < source.length && depth > 0) {
+    const ch = source[j];
+    if (quote) {
+      if (ch === '\\' && j + 1 < source.length) {
+        j += 2;
+        continue;
+      }
+      if (ch === quote) quote = null;
+      j += 1;
+      continue;
+    }
+    if (ch === '"' || ch === "'" || ch === '`') {
+      quote = ch;
+    } else if (ch === '{') {
+      depth += 1;
+    } else if (ch === '}') {
+      depth -= 1;
+      if (depth === 0) {
+        return { content: source.slice(openBraceIdx + 1, j), endIdx: j };
+      }
+    }
+    j += 1;
+  }
+
+  return null;
+}
+
+function stripOuterParens(expr: string): string {
+  let trimmed = expr.trim();
+  while (trimmed.startsWith('(') && trimmed.endsWith(')')) {
+    let depth = 0;
+    let quote: '"' | "'" | '`' | null = null;
+    let wrapsWhole = true;
+    for (let k = 0; k < trimmed.length; k += 1) {
+      const ch = trimmed[k];
+      if (quote) {
+        if (ch === '\\' && k + 1 < trimmed.length) {
+          k += 1;
+          continue;
+        }
+        if (ch === quote) quote = null;
+        continue;
+      }
+      if (ch === '"' || ch === "'" || ch === '`') {
+        quote = ch;
+      } else if (ch === '(') {
+        depth += 1;
+      } else if (ch === ')') {
+        depth -= 1;
+        if (depth === 0 && k < trimmed.length - 1) {
+          wrapsWhole = false;
+          break;
+        }
+      }
+    }
+    if (!wrapsWhole || depth !== 0) break;
+    trimmed = trimmed.slice(1, -1).trim();
+  }
+  return trimmed;
+}
+
+function normalizeExprCondition(cond: string): string {
+  return stripOuterParens(cond).replace(/\s+/g, '');
+}
+
 /**
- * Extracts static visible text inside a JSX element's children, ignoring `{...}` expressions
- * and elements marked `aria-hidden="true"`.
+ * Strips `${...}` interpolations from a template literal body and returns the static text.
  */
-function extractStaticVisibleText(innerJsx: string): string {
+function extractTemplateStaticText(templateBody: string): string {
   let out = '';
   let i = 0;
+  while (i < templateBody.length) {
+    if (templateBody[i] === '\\' && i + 1 < templateBody.length) {
+      out += templateBody[i + 1];
+      i += 2;
+      continue;
+    }
+    if (templateBody[i] === '$' && templateBody[i + 1] === '{') {
+      const balanced = extractBalancedBraces(templateBody, i + 1);
+      if (!balanced) break;
+      out += ' ';
+      i = balanced.endIdx + 1;
+      continue;
+    }
+    out += templateBody[i];
+    i += 1;
+  }
+  return out.replace(/\s+/g, ' ').trim();
+}
+
+/**
+ * Resolves a string literal or template literal expression into its static text,
+ * or returns `null` if the expression is not a single string/template literal.
+ */
+function extractStaticStringOrTemplate(rawExpr: string): string | null {
+  const expr = stripOuterParens(rawExpr);
+  if (expr.length < 2) return null;
+  const quote = expr[0];
+  if (quote !== '"' && quote !== "'" && quote !== '`') return null;
+
+  let j = 1;
+  while (j < expr.length) {
+    if (expr[j] === '\\' && j + 1 < expr.length) {
+      j += 2;
+      continue;
+    }
+    if (quote === '`' && expr[j] === '$' && expr[j + 1] === '{') {
+      const balanced = extractBalancedBraces(expr, j + 1);
+      if (!balanced) return null;
+      j = balanced.endIdx + 1;
+      continue;
+    }
+    if (expr[j] === quote) {
+      if (j !== expr.length - 1) return null;
+      const body = expr.slice(1, j);
+      return quote === '`'
+        ? extractTemplateStaticText(body)
+        : body.replace(/\s+/g, ' ').trim();
+    }
+    j += 1;
+  }
+  return null;
+}
+
+function splitTopLevelTernary(
+  rawExpr: string,
+): { condition: string; consequent: string; alternate: string } | null {
+  const expr = stripOuterParens(rawExpr);
+  let parenDepth = 0;
+  let braceDepth = 0;
+  let bracketDepth = 0;
+  let quote: '"' | "'" | '`' | null = null;
+  let questionIdx = -1;
+  let nestedTernary = 0;
+
+  for (let k = 0; k < expr.length; k += 1) {
+    const ch = expr[k];
+    if (quote) {
+      if (ch === '\\' && k + 1 < expr.length) {
+        k += 1;
+        continue;
+      }
+      if (quote === '`' && ch === '$' && expr[k + 1] === '{') {
+        const balanced = extractBalancedBraces(expr, k + 1);
+        if (balanced) {
+          k = balanced.endIdx;
+          continue;
+        }
+      }
+      if (ch === quote) quote = null;
+      continue;
+    }
+
+    if (ch === '"' || ch === "'" || ch === '`') {
+      quote = ch;
+    } else if (ch === '(') {
+      parenDepth += 1;
+    } else if (ch === ')') {
+      parenDepth = Math.max(0, parenDepth - 1);
+    } else if (ch === '{') {
+      braceDepth += 1;
+    } else if (ch === '}') {
+      braceDepth = Math.max(0, braceDepth - 1);
+    } else if (ch === '[') {
+      bracketDepth += 1;
+    } else if (ch === ']') {
+      bracketDepth = Math.max(0, bracketDepth - 1);
+    } else if (parenDepth === 0 && braceDepth === 0 && bracketDepth === 0) {
+      if (ch === '?' && expr[k + 1] !== '?' && expr[k + 1] !== '.') {
+        if (questionIdx === -1) {
+          questionIdx = k;
+        } else {
+          nestedTernary += 1;
+        }
+      } else if (ch === ':' && questionIdx !== -1) {
+        if (nestedTernary === 0) {
+          return {
+            condition: expr.slice(0, questionIdx).trim(),
+            consequent: expr.slice(questionIdx + 1, k).trim(),
+            alternate: expr.slice(k + 1).trim(),
+          };
+        }
+        nestedTernary -= 1;
+      }
+    }
+  }
+
+  return null;
+}
+
+function splitTopLevelLogicalAnd(
+  rawExpr: string,
+): { condition: string; rhs: string } | null {
+  const expr = stripOuterParens(rawExpr);
+  let parenDepth = 0;
+  let braceDepth = 0;
+  let bracketDepth = 0;
+  let quote: '"' | "'" | '`' | null = null;
+
+  for (let k = 0; k < expr.length - 1; k += 1) {
+    const ch = expr[k];
+    if (quote) {
+      if (ch === '\\' && k + 1 < expr.length) {
+        k += 1;
+        continue;
+      }
+      if (ch === quote) quote = null;
+      continue;
+    }
+    if (ch === '"' || ch === "'" || ch === '`') {
+      quote = ch;
+    } else if (ch === '(') {
+      parenDepth += 1;
+    } else if (ch === ')') {
+      parenDepth = Math.max(0, parenDepth - 1);
+    } else if (ch === '{') {
+      braceDepth += 1;
+    } else if (ch === '}') {
+      braceDepth = Math.max(0, braceDepth - 1);
+    } else if (ch === '[') {
+      bracketDepth += 1;
+    } else if (ch === ']') {
+      bracketDepth = Math.max(0, bracketDepth - 1);
+    } else if (
+      parenDepth === 0 &&
+      braceDepth === 0 &&
+      bracketDepth === 0 &&
+      ch === '&' &&
+      expr[k + 1] === '&'
+    ) {
+      return {
+        condition: expr.slice(0, k).trim(),
+        rhs: expr.slice(k + 2).trim(),
+      };
+    }
+  }
+
+  return null;
+}
+
+function extractJsxAttributeValue(
+  openTag: string,
+  attrName: string,
+): { kind: 'string'; value: string } | { kind: 'expr'; value: string } | null {
+  const regex = new RegExp(`\\b${attrName}\\s*=\\s*`);
+  const match = regex.exec(openTag);
+  if (!match) return null;
+
+  const valueStart = match.index + match[0].length;
+  const first = openTag[valueStart];
+  if (first === '"' || first === "'") {
+    let j = valueStart + 1;
+    while (j < openTag.length) {
+      if (openTag[j] === '\\' && j + 1 < openTag.length) {
+        j += 2;
+        continue;
+      }
+      if (openTag[j] === first) {
+        return { kind: 'string', value: openTag.slice(valueStart + 1, j) };
+      }
+      j += 1;
+    }
+    return null;
+  }
+  if (first === '{') {
+    const balanced = extractBalancedBraces(openTag, valueStart);
+    if (!balanced) return null;
+    return { kind: 'expr', value: balanced.content.trim() };
+  }
+  return null;
+}
+
+interface AriaLabelBranch {
+  condition: string | null;
+  branch: 'true' | 'false' | 'always';
+  text: string;
+}
+
+function extractAriaLabelBranches(openTag: string): AriaLabelBranch[] {
+  const attr = extractJsxAttributeValue(openTag, 'aria-label');
+  if (!attr) return [];
+  if (attr.kind === 'string') {
+    return [{ condition: null, branch: 'always', text: attr.value }];
+  }
+
+  const direct = extractStaticStringOrTemplate(attr.value);
+  if (direct !== null) {
+    return [{ condition: null, branch: 'always', text: direct }];
+  }
+
+  const ternary = splitTopLevelTernary(attr.value);
+  if (!ternary) return [];
+
+  const cond = normalizeExprCondition(ternary.condition);
+  const branches: AriaLabelBranch[] = [];
+  const trueText = extractStaticStringOrTemplate(ternary.consequent);
+  if (trueText !== null) {
+    branches.push({ condition: cond, branch: 'true', text: trueText });
+  }
+  const falseText = extractStaticStringOrTemplate(ternary.alternate);
+  if (falseText !== null) {
+    branches.push({ condition: cond, branch: 'false', text: falseText });
+  }
+  return branches;
+}
+
+function extractVisibleTextFromJsxOrLiteral(
+  rawExpr: string,
+  targetCondition: string | null,
+  targetBranch: 'true' | 'false' | 'always',
+): string[] {
+  const expr = stripOuterParens(rawExpr);
+  const literal = extractStaticStringOrTemplate(expr);
+  if (literal !== null) {
+    return [literal];
+  }
+  if (expr.startsWith('<')) {
+    return extractStaticVisibleTextVariants(expr, targetCondition, targetBranch);
+  }
+  return [''];
+}
+
+/**
+ * Extracts static visible text variants inside a JSX element's children,
+ * inspecting conditional `{cond ? a : b}` and `{cond && a}` JSX branches while
+ * ignoring `aria-hidden="true"` subtrees and dynamic identifiers.
+ */
+function extractStaticVisibleTextVariants(
+  innerJsx: string,
+  targetCondition: string | null = null,
+  targetBranch: 'true' | 'false' | 'always' = 'always',
+): string[] {
+  let variants = [''];
+  let i = 0;
   let hiddenDepth = 0;
+
+  const appendText = (chunk: string) => {
+    variants = variants.map((v) => v + chunk);
+  };
 
   while (i < innerJsx.length) {
     const ch = innerJsx[i];
 
     if (ch === '{') {
-      let depth = 1;
-      let quote: '"' | "'" | '`' | null = null;
-      i += 1;
-      while (i < innerJsx.length && depth > 0) {
-        const c = innerJsx[i];
-        if (quote) {
-          if (c === '\\' && i + 1 < innerJsx.length) {
-            i += 2;
-            continue;
+      const balanced = extractBalancedBraces(innerJsx, i);
+      if (!balanced) break;
+      if (hiddenDepth === 0) {
+        const expr = balanced.content.trim();
+        const literal = extractStaticStringOrTemplate(expr);
+        if (literal !== null) {
+          appendText(` ${literal} `);
+        } else {
+          const ternary = splitTopLevelTernary(expr);
+          if (ternary) {
+            const cond = normalizeExprCondition(ternary.condition);
+            if (targetCondition !== null && cond === targetCondition) {
+              const selectedBranchExpr =
+                targetBranch === 'true' ? ternary.consequent : ternary.alternate;
+              const subVariants = extractVisibleTextFromJsxOrLiteral(
+                selectedBranchExpr,
+                targetCondition,
+                targetBranch,
+              );
+              variants = variants.flatMap((prefix) =>
+                subVariants.map((sub) => `${prefix} ${sub} `),
+              );
+            } else if (targetBranch === 'always') {
+              const trueVars = extractVisibleTextFromJsxOrLiteral(
+                ternary.consequent,
+                targetCondition,
+                targetBranch,
+              );
+              const falseVars = extractVisibleTextFromJsxOrLiteral(
+                ternary.alternate,
+                targetCondition,
+                targetBranch,
+              );
+              const combined = [...trueVars, ...falseVars];
+              variants = variants.flatMap((prefix) =>
+                combined.map((sub) => `${prefix} ${sub} `),
+              );
+            } else {
+              appendText(' ');
+            }
+          } else {
+            const logicalAnd = splitTopLevelLogicalAnd(expr);
+            if (logicalAnd) {
+              const cond = normalizeExprCondition(logicalAnd.condition);
+              const matchesTrue =
+                targetCondition !== null && cond === targetCondition;
+              const matchesNegated =
+                targetCondition !== null &&
+                (cond === `!${targetCondition}` ||
+                  targetCondition === `!${cond}`);
+              if (
+                targetBranch === 'always' ||
+                (matchesTrue && targetBranch === 'true') ||
+                (matchesNegated && targetBranch === 'false')
+              ) {
+                const subVariants = extractVisibleTextFromJsxOrLiteral(
+                  logicalAnd.rhs,
+                  targetCondition,
+                  targetBranch,
+                );
+                variants = variants.flatMap((prefix) =>
+                  subVariants.map((sub) => `${prefix} ${sub} `),
+                );
+              } else {
+                appendText(' ');
+              }
+            } else {
+              appendText(' ');
+            }
           }
-          if (c === quote) quote = null;
-        } else if (c === '"' || c === "'" || c === '`') {
-          quote = c;
-        } else if (c === '{') {
-          depth += 1;
-        } else if (c === '}') {
-          depth -= 1;
         }
-        i += 1;
       }
-      out += ' ';
+      i = balanced.endIdx + 1;
       continue;
     }
 
     if (ch === '<') {
+      if (innerJsx.startsWith('<>', i) || innerJsx.startsWith('</>', i)) {
+        i += innerJsx.startsWith('</>', i) ? 3 : 2;
+        appendText(' ');
+        continue;
+      }
+
       const closeMatch = /^<\/([A-Za-z][A-Za-z0-9._-]*)\s*>/.exec(innerJsx.slice(i));
       if (closeMatch) {
         if (hiddenDepth > 0) hiddenDepth -= 1;
         i += closeMatch[0].length;
-        out += ' ';
+        appendText(' ');
         continue;
       }
 
@@ -198,18 +610,26 @@ function extractStaticVisibleText(innerJsx: string): string {
           hiddenDepth += 1;
         }
         i = end + 1;
-        out += ' ';
+        appendText(' ');
         continue;
       }
     }
 
     if (hiddenDepth === 0) {
-      out += ch;
+      appendText(ch);
     }
     i += 1;
   }
 
-  return out.replace(/\s+/g, ' ').trim();
+  return Array.from(new Set(variants.map((v) => v.replace(/\s+/g, ' ').trim())));
+}
+
+/**
+ * Extracts static visible text inside a JSX element's children, ignoring `{...}` expressions
+ * and elements marked `aria-hidden="true"`.
+ */
+function extractStaticVisibleText(innerJsx: string): string {
+  return extractStaticVisibleTextVariants(innerJsx, null, 'always').join(' ').trim();
 }
 
 /**
@@ -308,26 +728,36 @@ function findButtonLabelInNameViolations(
       continue;
     }
 
-    const ariaLabelMatch = /\baria-label\s*=\s*(?:"([^"]+)"|'([^']+)')/.exec(openTag);
-    if (ariaLabelMatch) {
-      const ariaLabel = ariaLabelMatch[1] ?? ariaLabelMatch[2];
-      const visibleText = extractStaticVisibleText(cleaned.slice(openEnd + 1, closeIdx));
-      const visibleWords = visibleText.toLowerCase().match(/\p{L}{2,}/gu) ?? [];
-      if (visibleWords.length > 0) {
-        const normalizedLabel = ariaLabel.toLowerCase();
-        const missingWords = visibleWords.filter(
-          (word) => !normalizedLabel.includes(word),
+    const ariaLabelBranches = extractAriaLabelBranches(openTag);
+    if (ariaLabelBranches.length > 0) {
+      const innerJsx = cleaned.slice(openEnd + 1, closeIdx);
+      const line = cleaned.slice(0, ltIdx).split('\n').length;
+
+      for (const labelBranch of ariaLabelBranches) {
+        const visibleVariants = extractStaticVisibleTextVariants(
+          innerJsx,
+          labelBranch.condition,
+          labelBranch.branch,
         );
-        if (missingWords.length > 0) {
-          const line = cleaned.slice(0, ltIdx).split('\n').length;
-          violations.push({
-            file: filePath,
-            line,
-            tag,
-            ariaLabel,
-            visibleText,
-            missingWords,
-          });
+        const normalizedLabel = labelBranch.text.toLowerCase();
+
+        for (const visibleText of visibleVariants) {
+          const visibleWords = visibleText.toLowerCase().match(/\p{L}{2,}/gu) ?? [];
+          if (visibleWords.length === 0) continue;
+
+          const missingWords = visibleWords.filter(
+            (word) => !normalizedLabel.includes(word),
+          );
+          if (missingWords.length > 0) {
+            violations.push({
+              file: filePath,
+              line,
+              tag,
+              ariaLabel: labelBranch.text,
+              visibleText,
+              missingWords,
+            });
+          }
         }
       }
     }
@@ -539,6 +969,218 @@ function findProhibitedFocusStyleViolations(
   return violations;
 }
 
+interface TabPanelIdRecord {
+  normalizedId: string;
+  templatePrefix: string | null;
+}
+
+function getTemplateStaticPrefix(expr: string): string | null {
+  const trimmed = stripOuterParens(expr);
+  if (!trimmed.startsWith('`') || !trimmed.endsWith('`')) return null;
+  const body = trimmed.slice(1, -1);
+  const lastInterpIdx = body.lastIndexOf('${');
+  if (lastInterpIdx === -1) return null;
+  return body.slice(0, lastInterpIdx);
+}
+
+/**
+ * Checks whether a JSX element starting at `ltIdx` is directly wrapped inside a
+ * conditional expression (`cond && (<div ...` or `cond ? (<div ... : ...`) rather
+ * than rendered unconditionally or via `.map(...)`.
+ */
+function isDirectlyConditionallyMounted(cleaned: string, ltIdx: number): boolean {
+  let k = ltIdx - 1;
+  while (k >= 0 && (cleaned[k] === ' ' || cleaned[k] === '\t' || cleaned[k] === '\n' || cleaned[k] === '\r' || cleaned[k] === '(')) {
+    k -= 1;
+  }
+  if (k < 0) return false;
+  if (cleaned[k] === '&' && cleaned[k - 1] === '&') return true;
+  if (cleaned[k] === '?' || cleaned[k] === ':') return true;
+  return false;
+}
+
+/**
+ * Scans JSX source files for `role="tab"` elements whose `aria-controls` ID does not
+ * resolve to an unconditionally rendered `role="tabpanel"` (or a `.map(...)`-rendered
+ * hidden `role="tabpanel"` placeholder) in the same component (WCAG 2.2 SC 4.1.2).
+ */
+function findDanglingTabControlsViolations(
+  source: string,
+  filePath: string,
+): DanglingTabControlsViolation[] {
+  const cleaned = stripCommentsPreservingLines(source);
+  const violations: DanglingTabControlsViolation[] = [];
+  const tabs: Array<{
+    line: number;
+    rawControls: string;
+    normalizedControls: string;
+    templatePrefix: string | null;
+    snippet: string;
+  }> = [];
+  const mountedPanels: TabPanelIdRecord[] = [];
+
+  let i = 0;
+  while (i < cleaned.length) {
+    const ltIdx = cleaned.indexOf('<', i);
+    if (ltIdx === -1) break;
+
+    const match = /^<([A-Za-z][A-Za-z0-9._-]*)(?=[\s/>])/.exec(cleaned.slice(ltIdx));
+    if (!match) {
+      i = ltIdx + 1;
+      continue;
+    }
+
+    const tag = match[1];
+    const end = findJsxOpeningTagEnd(cleaned, ltIdx + 1 + tag.length);
+    if (end === -1) break;
+
+    const openTag = cleaned.slice(ltIdx, end + 1);
+    const roleAttr = extractJsxAttributeValue(openTag, 'role');
+    const roleValue = roleAttr?.kind === 'string' ? roleAttr.value.trim() : null;
+
+    if (roleValue === 'tab') {
+      const controlsAttr = extractJsxAttributeValue(openTag, 'aria-controls');
+      if (controlsAttr) {
+        const raw =
+          controlsAttr.kind === 'string'
+            ? `"${controlsAttr.value}"`
+            : controlsAttr.value;
+        const normalizedControls = raw.replace(/\s+/g, '');
+        tabs.push({
+          line: cleaned.slice(0, ltIdx).split('\n').length,
+          rawControls: raw,
+          normalizedControls,
+          templatePrefix:
+            controlsAttr.kind === 'expr'
+              ? getTemplateStaticPrefix(controlsAttr.value)
+              : null,
+          snippet: openTag.replace(/\s+/g, ' ').slice(0, 140),
+        });
+      }
+    } else if (roleValue === 'tabpanel') {
+      const idAttr = extractJsxAttributeValue(openTag, 'id');
+      if (idAttr && !isDirectlyConditionallyMounted(cleaned, ltIdx)) {
+        const isTernaryId =
+          idAttr.kind === 'expr' && splitTopLevelTernary(idAttr.value) !== null;
+        if (!isTernaryId) {
+          const raw =
+            idAttr.kind === 'string' ? `"${idAttr.value}"` : idAttr.value;
+          mountedPanels.push({
+            normalizedId: raw.replace(/\s+/g, ''),
+            templatePrefix:
+              idAttr.kind === 'expr' ? getTemplateStaticPrefix(idAttr.value) : null,
+          });
+        }
+      }
+    }
+
+    i = end + 1;
+  }
+
+  for (const tab of tabs) {
+    const matched = mountedPanels.some((panel) => {
+      if (panel.normalizedId === tab.normalizedControls) return true;
+      if (panel.templatePrefix !== null) {
+        if (tab.templatePrefix !== null && tab.templatePrefix === panel.templatePrefix) {
+          return true;
+        }
+        // Also match static suffix template like `${base}-panel-squadra` against `${base}-panel-${tabId}`
+        const trimmedTab = stripOuterParens(tab.rawControls);
+        if (
+          trimmedTab.startsWith('`') &&
+          trimmedTab.endsWith('`') &&
+          trimmedTab.slice(1, -1).startsWith(panel.templatePrefix)
+        ) {
+          return true;
+        }
+      }
+      return false;
+    });
+
+    if (!matched) {
+      violations.push({
+        file: filePath,
+        line: tab.line,
+        ariaControls: tab.rawControls,
+        snippet: tab.snippet,
+      });
+    }
+  }
+
+  return violations;
+}
+
+/**
+ * Extracts all local component names imported from `lucide-react` in a TSX source file.
+ */
+function extractLucideIconNames(cleaned: string): Set<string> {
+  const names = new Set<string>();
+  const importRegex = /import\s*\{([\s\S]*?)\}\s*from\s*['"]lucide-react['"]/g;
+  let match: RegExpExecArray | null;
+  while ((match = importRegex.exec(cleaned)) !== null) {
+    for (const part of match[1].split(',')) {
+      const trimmed = part.trim();
+      if (!trimmed || trimmed.startsWith('type ')) continue;
+      const asMatch = /\bas\s+([A-Za-z0-9_]+)$/.exec(trimmed);
+      const localName = asMatch ? asMatch[1] : trimmed;
+      if (/^[A-Za-z][A-Za-z0-9_]*$/.test(localName)) {
+        names.add(localName);
+      }
+    }
+  }
+  return names;
+}
+
+/**
+ * Scans `<svg>` elements and imported `lucide-react` icon tags that declare
+ * `aria-label` or `aria-labelledby` without `role="img"` (WCAG 2.2 SC 1.1.1 / SC 4.1.2).
+ */
+function findUnroledLabeledSvgViolations(
+  source: string,
+  filePath: string,
+): UnroledLabeledSvgViolation[] {
+  const cleaned = stripCommentsPreservingLines(source);
+  const targetTags = new Set<string>(['svg', ...extractLucideIconNames(cleaned)]);
+  const violations: UnroledLabeledSvgViolation[] = [];
+
+  let i = 0;
+  while (i < cleaned.length) {
+    const ltIdx = cleaned.indexOf('<', i);
+    if (ltIdx === -1) break;
+
+    const match = /^<([A-Za-z][A-Za-z0-9._-]*)(?=[\s/>])/.exec(cleaned.slice(ltIdx));
+    if (!match) {
+      i = ltIdx + 1;
+      continue;
+    }
+
+    const tag = match[1];
+    const end = findJsxOpeningTagEnd(cleaned, ltIdx + 1 + tag.length);
+    if (end === -1) break;
+
+    if (targetTags.has(tag)) {
+      const openTag = cleaned.slice(ltIdx, end + 1);
+      const hasAriaLabel = /\baria-label(?:ledby)?\s*=/.test(openTag);
+      if (hasAriaLabel) {
+        const hasImgRole =
+          /\brole\s*=\s*(?:"img"|'img'|\{\s*(?:"img"|'img')\s*\})/.test(openTag);
+        if (!hasImgRole) {
+          const line = cleaned.slice(0, ltIdx).split('\n').length;
+          violations.push({
+            file: filePath,
+            line,
+            tag,
+            snippet: openTag.replace(/\s+/g, ' ').slice(0, 140),
+          });
+        }
+      }
+    }
+
+    i = end + 1;
+  }
+
+  return violations;
+}
 describe('Static JSX ARIA guardrail (WCAG 2.2 SC 4.1.2 / ARIA 1.2)', () => {
   it('flags unroled <span> and <div> elements with aria-label or aria-labelledby', () => {
     const fixture = `
@@ -646,6 +1288,100 @@ describe('Static JSX Label in Name guardrail (WCAG 2.2 SC 2.5.3)', () => {
     `;
 
     expect(findButtonLabelInNameViolations(fixture, 'GoodLabelInName.tsx')).toEqual([]);
+  });
+
+  it('flags dynamic template-literal and ternary aria-label mismatches with conditional button children', () => {
+    const fixture = `
+      export function BadDynamicLabelInName({ isAdded, name, pkmn }: { isAdded: boolean; name: string; pkmn: { nickname: string } }) {
+        return (
+          <>
+            <button
+              type="button"
+              aria-label={isAdded ? \`Rimuovi \${name} dalla Gara\` : \`Aggiungi \${name} alla Gara\`}
+            >
+              {isAdded ? (
+                <>
+                  <Check aria-hidden="true" />
+                  Aggiunto
+                </>
+              ) : (
+                <>
+                  <Plus aria-hidden="true" />
+                  Aggiungi
+                </>
+              )}
+            </button>
+            <button type="button" aria-label={\`Ripristina PS al massimo per \${pkmn.nickname}\`}>
+              Full
+            </button>
+          </>
+        );
+      }
+    `;
+
+    const violations = findButtonLabelInNameViolations(fixture, 'BadDynamicLabelInName.tsx');
+    expect(violations).toHaveLength(2);
+    expect(violations[0].missingWords).toEqual(['aggiunto']);
+    expect(violations[1].missingWords).toEqual(['full']);
+  });
+
+  it('allows dynamic template-literal/ternary aria-labels that include visible words and ignores symbol-only buttons', () => {
+    const fixture = `
+      export function GoodDynamicLabelInName({
+        isAdded,
+        isDeleteArmed,
+        name,
+        pkmn,
+      }: {
+        isAdded: boolean;
+        isDeleteArmed: boolean;
+        name: string;
+        pkmn: { nickname: string };
+      }) {
+        return (
+          <>
+            <button
+              type="button"
+              aria-label={isAdded ? \`Aggiunto: rimuovi \${name} dalla Gara\` : \`Aggiungi \${name} alla Gara\`}
+            >
+              {isAdded ? (
+                <>
+                  <Check aria-hidden="true" />
+                  Aggiunto
+                </>
+              ) : (
+                <>
+                  <Plus aria-hidden="true" />
+                  Aggiungi
+                </>
+              )}
+            </button>
+            <button type="button" aria-label={\`Full: ripristina PS al massimo per \${pkmn.nickname}\`}>
+              Full
+            </button>
+            <button
+              type="button"
+              aria-label={isDeleteArmed ? \`Conferma rimozione di \${pkmn.nickname}\` : \`Rimuovi \${pkmn.nickname}\`}
+            >
+              <Trash2 aria-hidden="true" />
+              {isDeleteArmed && <span>Conferma?</span>}
+            </button>
+            <button type="button" aria-label={\`Aumenta 1 PS a \${pkmn.nickname}\`}>
+              +1
+            </button>
+            <button type="button" aria-label={\`Riduci 1 PS a \${pkmn.nickname}\`}>
+              −1
+            </button>
+            <button type="button" aria-label="Chiudi">
+              ×
+            </button>
+          </>
+        );
+      }
+    `;
+
+    expect(findButtonLabelInNameViolations(fixture, 'GoodDynamicLabelInName.tsx')).toEqual([]);
+    expect(extractStaticVisibleText('<span>Full</span><span aria-hidden="true">×</span>')).toBe('Full');
   });
 
   it('ensures no production .tsx file under src/ has a button label-in-name mismatch', () => {
@@ -846,6 +1582,143 @@ describe('Static JSX focus indicator guardrail (WCAG 2.2 SC 1.4.11 / SC 2.4.7 / 
       allViolations,
       allViolations
         .map((v) => `${v.file}:${v.line} [${v.rule}] -> ${v.snippet}`)
+        .join('\n'),
+    ).toEqual([]);
+  });
+});
+
+describe('Static JSX tablist aria-controls guardrail (WCAG 2.2 SC 4.1.2)', () => {
+  it('flags role="tab" elements whose aria-controls target is unmounted or rendered with a ternary ID', () => {
+    const conditionalFixture = `
+      export function BadConditionalTabs({ tab, prefix }: { tab: 'a' | 'b'; prefix: string }) {
+        return (
+          <div>
+            <div role="tablist" aria-label="Sezioni">
+              <button type="button" role="tab" aria-controls={\`\${prefix}-panel-a\`}>A</button>
+              <button type="button" role="tab" aria-controls={\`\${prefix}-panel-b\`}>B</button>
+            </div>
+            {tab === 'a' && (
+              <div role="tabpanel" id={\`\${prefix}-panel-a\`}>Contenuto A</div>
+            )}
+            {tab === 'b' && (
+              <div role="tabpanel" id={\`\${prefix}-panel-b\`}>Contenuto B</div>
+            )}
+          </div>
+        );
+      }
+    `;
+
+    const ternaryPanelFixture = `
+      export function BadTernaryPanel({ tab, panelA, panelB }: { tab: 'a' | 'b'; panelA: string; panelB: string }) {
+        return (
+          <div>
+            <div role="tablist" aria-label="Sezioni">
+              <button type="button" role="tab" aria-controls={panelA}>A</button>
+              <button type="button" role="tab" aria-controls={panelB}>B</button>
+            </div>
+            <div role="tabpanel" id={tab === 'a' ? panelA : panelB}>Contenuto</div>
+          </div>
+        );
+      }
+    `;
+
+    expect(findDanglingTabControlsViolations(conditionalFixture, 'BadConditionalTabs.tsx')).toHaveLength(2);
+    expect(findDanglingTabControlsViolations(ternaryPanelFixture, 'BadTernaryPanel.tsx')).toHaveLength(2);
+  });
+
+  it('allows role="tab" elements paired with unconditionally rendered or hidden .map tabpanels', () => {
+    const fixture = `
+      export function GoodTabs({ activeTab, baseId }: { activeTab: 'a' | 'b'; baseId: string }) {
+        const tabs = ['a', 'b'] as const;
+        return (
+          <div>
+            <div role="tablist" aria-label="Sezioni">
+              <button type="button" role="tab" aria-controls={\`\${baseId}-panel-a\`}>A</button>
+              <button type="button" role="tab" aria-controls={\`\${baseId}-panel-b\`}>B</button>
+            </div>
+            <div role="tabpanel" id={\`\${baseId}-panel-\${activeTab}\`}>Attivo</div>
+            {tabs
+              .filter((t) => t !== activeTab)
+              .map((t) => (
+                <div key={t} role="tabpanel" id={\`\${baseId}-panel-\${t}\`} hidden />
+              ))}
+          </div>
+        );
+      }
+    `;
+
+    expect(findDanglingTabControlsViolations(fixture, 'GoodTabs.tsx')).toEqual([]);
+  });
+
+  it('ensures no production .tsx file under src/ leaves role="tab" aria-controls dangling', () => {
+    const allViolations: DanglingTabControlsViolation[] = [];
+    for (const [relativePath, source] of Object.entries(tsxSources)) {
+      if (relativePath.endsWith('.test.tsx')) continue;
+      const normalizedPath = relativePath.replace(/^\.\.\//, 'src/');
+      allViolations.push(...findDanglingTabControlsViolations(source, normalizedPath));
+    }
+
+    expect(
+      allViolations,
+      allViolations
+        .map((v) => `${v.file}:${v.line} aria-controls=${v.ariaControls} -> ${v.snippet}`)
+        .join('\n'),
+    ).toEqual([]);
+  });
+});
+
+describe('Static JSX labeled SVG / Lucide icon guardrail (WCAG 2.2 SC 1.1.1 / SC 4.1.2)', () => {
+  it('flags <svg> and imported lucide-react icons that set aria-label or aria-labelledby without role="img"', () => {
+    const fixture = `
+      import { EyeOff, Shield as ShieldIcon } from 'lucide-react';
+
+      export function BadSvgIcons() {
+        return (
+          <div>
+            <EyeOff className="h-3 w-3" aria-label="Nascosto ai giocatori" />
+            <ShieldIcon aria-labelledby="shield-title" />
+            <svg viewBox="0 0 16 16" aria-label="Stemma" />
+          </div>
+        );
+      }
+    `;
+
+    const violations = findUnroledLabeledSvgViolations(fixture, 'BadSvgIcons.tsx');
+    expect(violations).toHaveLength(3);
+    expect(violations.map((v) => v.tag)).toEqual(['EyeOff', 'ShieldIcon', 'svg']);
+  });
+
+  it('allows labeled <svg>/Lucide icons with role="img" and decorative aria-hidden icons', () => {
+    const fixture = `
+      import { EyeOff, Shield } from 'lucide-react';
+
+      export function GoodSvgIcons() {
+        return (
+          <div>
+            <EyeOff className="h-3 w-3" role="img" aria-label="Nascosto ai giocatori" />
+            <Shield className="h-3 w-3" aria-hidden="true" />
+            <svg viewBox="0 0 16 16" role="img" aria-label="Stemma" />
+            <svg viewBox="0 0 16 16" aria-hidden="true" />
+          </div>
+        );
+      }
+    `;
+
+    expect(findUnroledLabeledSvgViolations(fixture, 'GoodSvgIcons.tsx')).toEqual([]);
+  });
+
+  it('ensures no production .tsx file under src/ labels an <svg> or Lucide icon without role="img"', () => {
+    const allViolations: UnroledLabeledSvgViolation[] = [];
+    for (const [relativePath, source] of Object.entries(tsxSources)) {
+      if (relativePath.endsWith('.test.tsx')) continue;
+      const normalizedPath = relativePath.replace(/^\.\.\//, 'src/');
+      allViolations.push(...findUnroledLabeledSvgViolations(source, normalizedPath));
+    }
+
+    expect(
+      allViolations,
+      allViolations
+        .map((v) => `${v.file}:${v.line} <${v.tag}> -> ${v.snippet}`)
         .join('\n'),
     ).toEqual([]);
   });
