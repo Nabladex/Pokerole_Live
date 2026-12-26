@@ -8,6 +8,7 @@ import {
   type TrainerTrainingAttributeKey,
 } from '../../engine';
 import type { GameData } from '../../hooks/useGameData';
+import { useGameStore } from '../../store/useGameStore';
 import type {
   PhysicalAttributeKey,
   PokemonSkillKey,
@@ -111,9 +112,9 @@ export function EggsDaycareSubTab({ ctx, data }: EggsDaycareSubTabProps) {
     trainSkill,
     trainTrainerAttr,
     trainTrainerSkill,
-    updatePokemon,
     updateTrainer,
   } = ctx;
+  const replacePokemon = useGameStore((s) => s.replacePokemon);
 
   return (
     <>
@@ -789,7 +790,7 @@ export function EggsDaycareSubTab({ ctx, data }: EggsDaycareSubTabProps) {
                           trainerSkill: trainTrainerSkill,
                         },
                       );
-                      updatePokemon(
+                      replacePokemon(
                         selectedPokemon.instanceId,
                         res.updatedPokemon,
                       );
@@ -886,7 +887,7 @@ export function EggsDaycareSubTab({ ctx, data }: EggsDaycareSubTabProps) {
                         Math.max(1, Math.trunc(daycareDays) || 1),
                       );
                       const res = runDaycareStay(selectedPokemon, safeDays);
-                      updatePokemon(
+                      replacePokemon(
                         selectedPokemon.instanceId,
                         res.updatedPokemon,
                       );
