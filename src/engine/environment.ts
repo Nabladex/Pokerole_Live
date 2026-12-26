@@ -146,13 +146,14 @@ export function rollEnvChallengeEndOfRound(
     return { triggered: false, statusToApply: null, summaryIt: null };
   }
 
+  const effectiveTypes: readonly PokemonType[] =
+    options?.activeTransform?.kind === 'terastallize' &&
+    options.activeTransform.teraType
+      ? [options.activeTransform.teraType]
+      : species.types;
+
   // Corebook v3.0 ITA [p. 95]: Piattaforme Elevate — prova Destrezza + Atletica a fine round (solo Pokémon non Volante)
   if (envChallenge === 'elevated-platforms') {
-    const effectiveTypes: readonly PokemonType[] =
-      options?.activeTransform?.kind === 'terastallize' &&
-      options.activeTransform.teraType
-        ? [options.activeTransform.teraType]
-        : species.types;
     if (effectiveTypes.includes('Flying')) {
       return {
         triggered: false,
@@ -198,7 +199,7 @@ export function rollEnvChallengeEndOfRound(
   }
   if (
     envChallenge === 'sewer' &&
-    (species.types.includes('Poison') || species.types.includes('Steel'))
+    (effectiveTypes.includes('Poison') || effectiveTypes.includes('Steel'))
   ) {
     return { triggered: false, statusToApply: null, summaryIt: null };
   }

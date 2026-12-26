@@ -25401,6 +25401,271 @@ describe('Corebook v3.0 — Forza Interiore, Corpochiaro, Disinvoltura, Timerles
   });
 });
 
+describe('Engine defensive guards: Sewer Terastallize, non-finite dice/weather, and nullish statuses', () => {
+  const makeSpecies = (
+    id: string,
+    types: PokemonSpecies['types'],
+  ): PokemonSpecies => ({
+    id,
+    dexNumber: 1,
+    name: id,
+    types,
+    baseHp: 4,
+    attributes: {
+      strength: { min: 1, max: 5 },
+      dexterity: { min: 1, max: 5 },
+      vitality: { min: 1, max: 5 },
+      special: { min: 1, max: 5 },
+      insight: { min: 1, max: 5 },
+    },
+    abilities: [],
+    suggestedRank: 'starter',
+    evolutiveStage: 'First',
+    evolutionInfoIt: '',
+    heightM: 0.7,
+    weightKg: 10,
+    descriptionIt: '',
+    learnset: [],
+  });
+
+  const alwaysSixRng = () => 0.99;
+
+  it('rollEnvChallengeEndOfRound resolves active Terastallize types for sewer Poison/Steel immunity and vulnerability', () => {
+    const normalSp = makeSpecies('normal-mon', ['Normal']);
+    const poisonSp = makeSpecies('poison-mon', ['Poison']);
+    const steelSp = makeSpecies('steel-mon', ['Steel']);
+    const mon = createPokemonFromSpecies(normalSp, 'starter', {});
+
+    // Non-Poison/Steel Terastallized into Poison or Steel gains Sewer immunity
+    const teraPoison = rollEnvChallengeEndOfRound(
+      mon,
+      normalSp,
+      'sewer',
+      alwaysSixRng,
+      {
+        activeTransform: {
+          kind: 'terastallize',
+          teraType: 'Poison',
+        },
+      },
+    );
+    expect(teraPoison).toEqual({
+      triggered: false,
+      statusToApply: null,
+      summaryIt: null,
+    });
+
+    const teraSteel = rollEnvChallengeEndOfRound(
+      mon,
+      normalSp,
+      'sewer',
+      alwaysSixRng,
+      {
+        activeTransform: {
+          kind: 'terastallize',
+          teraType: 'Steel',
+        },
+      },
+    );
+    expect(teraSteel).toEqual({
+      triggered: false,
+      statusToApply: null,
+      summaryIt: null,
+    });
+
+    // Poison or Steel Terastallized into a non-immune type becomes vulnerable to Sewer poison
+    const poisonTeraFire = rollEnvChallengeEndOfRound(
+      mon,
+      poisonSp,
+      'sewer',
+      alwaysSixRng,
+      {
+        activeTransform: {
+          kind: 'terastallize',
+          teraType: 'Fire',
+        },
+      },
+    );
+    expect(poisonTeraFire.triggered).toBe(true);
+    expect(poisonTeraFire.statusToApply).toBe('poison');
+
+    const steelTeraWater = rollEnvChallengeEndOfRound(
+      mon,
+      steelSp,
+      'sewer',
+      alwaysSixRng,
+      {
+        activeTransform: {
+          kind: 'terastallize',
+          teraType: 'Water',
+        },
+      },
+    );
+    expect(steelTeraWater.triggered).toBe(true);
+    expect(steelTeraWater.statusToApply).toBe('poison');
+
+    // Absent or non-Terastallize activeTransform preserves base species.types immunity
+    const basePoisonImmune = rollEnvChallengeEndOfRound(
+      mon,
+      poisonSp,
+      'sewer',
+      alwaysSixRng,
+      {
+        activeTransform: {
+          kind: 'mega',
+        },
+      },
+    );
+    expect(basePoisonImmune.triggered).toBe(false);
+    expect(basePoisonImmune.statusToApply).toBeNull();
+  });
+
+  it('rollDicePool and rollChanceDice clamp non-finite diceCount values (NaN, Infinity, -Infinity) to 0', () => {
+    const nonFiniteValues = [
+      Number.NaN,
+      Number.POSITIVE_INFINITY,
+      Number.NEGATIVE_INFINITY,
+    ];
+
+    for (const count of nonFiniteValues) {
+      let rngCalls = 0;
+      const countingRng = () => {
+        rngCalls += 1;
+        return 0.99;
+      };
+
+      expect(rollDicePool(count, countingRng)).toEqual({
+        dice: [],
+        successes: 0,
+        diceCount: 0,
+      });
+      expect(rollChanceDice(count, countingRng)).toEqual({
+        dice: [],
+        triggered: false,
+      });
+      expect(rngCalls).toBe(0);
+    }
+  });
+
+  it('rollExtremeWeatherStartOfRoundHazard skips non-finite stat values across all extreme weathers', () => {
+    const normalSp = makeSpecies('weather-mon', ['Normal']);
+    const baseMon = createPokemonFromSpecies(normalSp, 'starter', {});
+    const nonFiniteValues = [
+      Number.NaN,
+      Number.POSITIVE_INFINITY,
+      Number.NEGATIVE_INFINITY,
+    ];
+
+    for (const badStat of nonFiniteValues) {
+      // Via options overrides
+      expect(
+        rollExtremeWeatherStartOfRoundHazard(
+          'harsh-sunlight',
+          baseMon,
+          ['Normal'],
+          () => 0,
+          { vitalityOverride: badStat },
+        ),
+      ).toEqual({ triggered: false, checked: false, damage: 0 });
+
+      expect(
+        rollExtremeWeatherStartOfRoundHazard(
+          'heavy-rain',
+          baseMon,
+          ['Normal'],
+          () => 0,
+          { vitalityOverride: badStat },
+        ),
+      ).toEqual({ triggered: false, checked: false, damage: 0 });
+
+      expect(
+        rollExtremeWeatherStartOfRoundHazard(
+          'strong-winds',
+          baseMon,
+          ['Normal'],
+          () => 0,
+          { dexterityOverride: badStat },
+        ),
+      ).toEqual({ triggered: false, checked: false, damage: 0 });
+
+      // Via corrupted attributes directly on pokemon
+      const badAttrMon = {
+        ...baseMon,
+        attributes: {
+          ...baseMon.attributes,
+          vitality: badStat,
+          dexterity: badStat,
+        },
+      };
+      expect(
+        rollExtremeWeatherStartOfRoundHazard(
+          'harsh-sunlight',
+          badAttrMon,
+          ['Normal'],
+          () => 0,
+        ),
+      ).toEqual({ triggered: false, checked: false, damage: 0 });
+      expect(
+        rollExtremeWeatherStartOfRoundHazard(
+          'heavy-rain',
+          badAttrMon,
+          ['Normal'],
+          () => 0,
+        ),
+      ).toEqual({ triggered: false, checked: false, damage: 0 });
+      expect(
+        rollExtremeWeatherStartOfRoundHazard(
+          'strong-winds',
+          badAttrMon,
+          ['Normal'],
+          () => 0,
+        ),
+      ).toEqual({ triggered: false, checked: false, damage: 0 });
+    }
+  });
+
+  it('getConfusionPenaltyIfActive safely handles nullish statuses and returns rank-appropriate penalty when confused', () => {
+    const sp = makeSpecies('confuse-mon', ['Normal']);
+    const starter = createPokemonFromSpecies(sp, 'starter', {});
+    const ace = createPokemonFromSpecies(sp, 'ace', {});
+    const champion = createPokemonFromSpecies(sp, 'champion', {});
+
+    const undefinedStatuses = {
+      ...starter,
+      statuses: undefined,
+    } as unknown as PokemonInstance;
+    const nullStatuses = {
+      ...starter,
+      statuses: null,
+    } as unknown as PokemonInstance;
+
+    expect(statusesModule.getConfusionPenaltyIfActive(undefinedStatuses)).toBe(
+      0,
+    );
+    expect(statusesModule.getConfusionPenaltyIfActive(nullStatuses)).toBe(0);
+    expect(statusesModule.getConfusionPenaltyIfActive(starter)).toBe(0);
+
+    expect(
+      statusesModule.getConfusionPenaltyIfActive({
+        ...starter,
+        statuses: [{ id: 'confusion', roundsElapsed: 0, treatmentSuccesses: 0 }],
+      }),
+    ).toBe(1);
+    expect(
+      statusesModule.getConfusionPenaltyIfActive({
+        ...ace,
+        statuses: [{ id: 'confusion', roundsElapsed: 0, treatmentSuccesses: 0 }],
+      }),
+    ).toBe(2);
+    expect(
+      statusesModule.getConfusionPenaltyIfActive({
+        ...champion,
+        statuses: [{ id: 'confusion', roundsElapsed: 0, treatmentSuccesses: 0 }],
+      }),
+    ).toBe(3);
+  });
+});
+
 
 
 
