@@ -25,6 +25,7 @@ import {
   rollDicePool,
   rollPokemonSkillCheck,
   rollTrainerSkillCheck,
+  skillCheckResultToOpposedContender,
   type OpposedContenderRoll,
   type OpposedSkillCheckResult,
   type SkillCheckResult,
@@ -1044,18 +1045,7 @@ export function SkillCheckDialog({
       });
       return {
         skillRes: r,
-        contender: {
-          name: r.actorName,
-          labelIt:
-            r.skillLabel !== 'Nessuna'
-              ? `${r.attributeLabel} + ${r.skillLabel}`
-              : r.attributeLabel,
-          dicePool: r.dicePool,
-          diceRoll: r.diceRoll,
-          bonusSuccesses: r.bonusWillSuccess,
-          penaltySuccesses: r.painPenalty + r.confusionPenalty,
-          netSuccesses: r.netSuccesses,
-        },
+        contender: skillCheckResultToOpposedContender(r),
         willSpentOnTrainer: canPayWill ? 1 : 0,
         willSpentOnPokemonId: null,
       };
@@ -1084,18 +1074,7 @@ export function SkillCheckDialog({
       });
       return {
         skillRes: r,
-        contender: {
-          name: opt.pokemon.nickname,
-          labelIt:
-            r.skillLabel !== 'Nessuna'
-              ? `${r.attributeLabel} + ${r.skillLabel}`
-              : r.attributeLabel,
-          dicePool: r.dicePool,
-          diceRoll: r.diceRoll,
-          bonusSuccesses: r.bonusWillSuccess,
-          penaltySuccesses: r.painPenalty + r.confusionPenalty,
-          netSuccesses: r.netSuccesses,
-        },
+        contender: skillCheckResultToOpposedContender(r, opt.pokemon.nickname),
         willSpentOnTrainer: 0,
         willSpentOnPokemonId: canPayWill ? opt.pokemon.instanceId : null,
       };

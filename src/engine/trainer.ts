@@ -26,11 +26,13 @@ export {
 import {
   RANK_CONFIGS,
   calculateDerivedStats,
+  getEffectivePhysicalAttribute,
   getNextRank,
   getPainPenalization,
   type PainPenalizationInfo,
 } from './ranks';
 import type {
+  ActiveTransformation,
   AttributeOrTraitKey,
   DefenseRuleMode,
   PokedexTracker,
@@ -39,8 +41,11 @@ import type {
   PokemonSpecies,
   RankId,
   SocialAttributeKey,
+  StatModifiers,
+  TerrainId,
   Trainer,
   TrainerSkillKey,
+  WeatherId,
 } from '../types';
 
 export const TRAINER_SKILL_GROUPS: Array<{
@@ -379,6 +384,11 @@ export interface PokemonSkillCheckInput {
   ignorePainWithWill?: boolean;
   ignoredPainSuccesses?: number;
   contextLabel?: string;
+  modifiers?: StatModifiers;
+  weather?: WeatherId;
+  terrain?: TerrainId;
+  tailwindActive?: boolean;
+  activeTransform?: ActiveTransformation;
 }
 
 const POKEMON_ATTR_LABELS_IT: Record<AttributeOrTraitKey, string> = {
@@ -416,20 +426,39 @@ export function rollPokemonSkillCheck(
 ): SkillCheckResult {
   const { pokemon, species, defenseMode } = input;
   const rankCfg = RANK_CONFIGS[pokemon.rank] ?? RANK_CONFIGS.rookie;
-  const derived = calculateDerivedStats(pokemon, species, defenseMode);
+  const derivedOptions = {
+    weather: input.weather,
+    terrain: input.terrain,
+    tailwindActive: input.tailwindActive,
+    activeTransform: input.activeTransform,
+  };
+  const derived = calculateDerivedStats(
+    pokemon,
+    species,
+    defenseMode,
+    input.modifiers,
+    derivedOptions,
+  );
 
   let attrValue = 1;
   if (input.attribute === 'will') {
     attrValue = derived.maxWill;
-  } else if (input.attribute === 'dexterity') {
-    attrValue = derived.effectiveDexterity;
   } else if (
+    input.attribute === 'dexterity' ||
     input.attribute === 'strength' ||
     input.attribute === 'vitality' ||
     input.attribute === 'special' ||
     input.attribute === 'insight'
   ) {
-    attrValue = pokemon.attributes?.[input.attribute] ?? 1;
+    attrValue = getEffectivePhysicalAttribute(
+      pokemon,
+      input.attribute,
+      input.modifiers,
+      {
+        ...derivedOptions,
+        speciesId: species.id,
+      },
+    );
   } else {
     attrValue = pokemon.socialAttributes?.[input.attribute] ?? 1;
   }
@@ -590,13 +619,25 @@ function buildOpposedSummary(
   };
 }
 
-export function compareSkillCheckResults(
-  sideA: SkillCheckResult,
-  sideB: SkillCheckResult,
-  contextLabel?: string,
-): OpposedSkillCheckResult {
-  const toContender = (r: SkillCheckResult): OpposedContenderRoll => ({
-    name: r.actorName,
+export function getSkillCheckPenaltySuccesses(
+  result: Pick<
+    SkillCheckResult,
+    'painPenalty' | 'confusionPenalty' | 'cursedPenalty'
+  >,
+): number {
+  return (
+    result.painPenalty +
+    result.confusionPenalty +
+    (result.cursedPenalty ?? 0)
+  );
+}
+
+export function skillCheckResultToOpposedContender(
+  r: SkillCheckResult,
+  nameOverride?: string,
+): OpposedContenderRoll {
+  return {
+    name: nameOverride ?? r.actorName,
     labelIt:
       r.skillLabel !== 'Nessuna'
         ? `${r.attributeLabel} + ${r.skillLabel}`
@@ -604,13 +645,19 @@ export function compareSkillCheckResults(
     dicePool: r.dicePool,
     diceRoll: r.diceRoll,
     bonusSuccesses: r.bonusWillSuccess,
-    penaltySuccesses: r.painPenalty + r.confusionPenalty,
+    penaltySuccesses: getSkillCheckPenaltySuccesses(r),
     netSuccesses: r.netSuccesses,
-  });
+  };
+}
 
+export function compareSkillCheckResults(
+  sideA: SkillCheckResult,
+  sideB: SkillCheckResult,
+  contextLabel?: string,
+): OpposedSkillCheckResult {
   return buildOpposedSummary(
-    toContender(sideA),
-    toContender(sideB),
+    skillCheckResultToOpposedContender(sideA),
+    skillCheckResultToOpposedContender(sideB),
     contextLabel,
   );
 }

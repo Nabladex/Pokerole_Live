@@ -126,6 +126,10 @@ export interface DerivedPokemonStats {
   effectiveSpDefense: number;
   baseInitiative: number;
   effectiveDexterity: number;
+  effectiveStrength: number;
+  effectiveSpecial: number;
+  effectiveVitality: number;
+  effectiveInsight: number;
   evasionPool: number;
   clashPhysicalPool: number;
   clashSpecialPool: number;
@@ -156,7 +160,7 @@ export function getEffectivePhysicalAttribute(
     else if (attr === 'special') effectiveAttr = 'insight';
     else if (attr === 'insight') effectiveAttr = 'special';
   }
-  const base = pokemon.attributes[effectiveAttr];
+  const base = pokemon.attributes?.[effectiveAttr] ?? 1;
   const held = isHeldItemActive(pokemon)
     ? getHeldItemEffect(pokemon.heldItem)
     : undefined;
@@ -429,6 +433,18 @@ export function calculateDerivedStats(
     modifiers,
     attrOpts,
   );
+  const effectiveVitality = getEffectivePhysicalAttribute(
+    pokemon,
+    'vitality',
+    modifiers,
+    attrOpts,
+  );
+  const effectiveInsight = getEffectivePhysicalAttribute(
+    pokemon,
+    'insight',
+    modifiers,
+    attrOpts,
+  );
 
   const baseInitiative =
     effectiveDexterity +
@@ -463,6 +479,10 @@ export function calculateDerivedStats(
     effectiveSpDefense,
     baseInitiative,
     effectiveDexterity,
+    effectiveStrength,
+    effectiveSpecial,
+    effectiveVitality,
+    effectiveInsight,
     evasionPool,
     clashPhysicalPool,
     clashSpecialPool,
