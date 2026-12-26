@@ -382,13 +382,13 @@ export function AdvancedOptionsDisclosure({
                         </button>
                       ))}
                     </div>
-                    <div className="grid grid-cols-3 gap-1.5">
+                    <div className="grid grid-cols-2 gap-1.5 sm:grid-cols-3">
                       {MODIFIER_KEYS.map(({ key, label }) => {
                         const val = mods[key] ?? 0;
                         return (
                           <div
                             key={key}
-                            className="pr-panel-inset flex flex-col items-center py-1"
+                            className="pr-panel-inset flex min-w-0 flex-col items-center py-1"
                           >
                             <span className="text-[10px] font-semibold text-[var(--pr-text-muted)]">
                               {label}

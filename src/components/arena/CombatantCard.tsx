@@ -847,7 +847,7 @@ export function CombatantCard({
                   Azzera
                 </button>
               </div>
-              <div className="grid grid-cols-3 gap-1.5 sm:grid-cols-6">
+              <div className="grid grid-cols-2 gap-1.5 sm:grid-cols-3 md:grid-cols-6">
                 {MODIFIER_KEYS.map(({ key, label }) => {
                   const val = modifiers[key] ?? 0;
                   const ch = modifierChannels?.[key];
@@ -861,7 +861,7 @@ export function CombatantCard({
                           ? `Aumento ↑${ch.buff} e Riduzione ↓${ch.debuff} attivi (netto ${val > 0 ? `+${val}` : val})`
                           : undefined
                       }
-                      className="flex flex-col items-center rounded-lg border border-[var(--pr-border)] bg-[var(--pr-surface-inset)] px-1.5 py-1"
+                      className="flex min-w-0 flex-col items-center rounded-lg border border-[var(--pr-border)] bg-[var(--pr-surface-inset)] px-1.5 py-1"
                     >
                       <span className="text-[10px] text-[var(--pr-text-muted)]">{label}</span>
                       <div className="mt-0.5 flex items-center gap-1">
