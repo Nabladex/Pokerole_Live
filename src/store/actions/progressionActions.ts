@@ -18,6 +18,7 @@ import {
   runPartyRest,
   type CreateExtendedCheckInput,
 } from '../../engine/outOfCombat';
+import { normalizeSceneClock } from '../../engine/sceneClock';
 import { markSpeciesCaught, normalizeTrainer } from '../../engine/trainer';
 import {
   addCaughtOrObtainedPokemonToLists,
@@ -282,7 +283,12 @@ export function runLocalManualNewDayTick(payload: {
   daycareIds?: string[];
 }): ManualNewDayReport {
   const state = useGameStore.getState();
-  const safeDays = Math.max(0, Math.floor(payload.options.days || 0));
+  const rawDays = payload.options.days;
+  const safeDays =
+    typeof rawDays === 'number' && Number.isFinite(rawDays)
+      ? Math.max(0, Math.floor(rawDays))
+      : 0;
+  const baseSceneClock = normalizeSceneClock(state.sceneClock);
   const res = executeManualNewDayTick({
     trainer: normalizeTrainer(state.trainer),
     team: state.team,
@@ -291,13 +297,13 @@ export function runLocalManualNewDayTick(payload: {
     speciesMap: payload.speciesMap,
     itemsMap: payload.itemsMap,
     defenseMode: state.defenseMode,
-    options: payload.options,
+    options: { ...payload.options, days: safeDays },
   });
   useGameStore.setState({
-    sceneClock: {
-      ...state.sceneClock,
-      day: state.sceneClock.day + safeDays,
-    },
+    sceneClock: normalizeSceneClock({
+      ...baseSceneClock,
+      day: baseSceneClock.day + safeDays,
+    }),
     trainer: { ...res.trainer, pcBox: res.pcBox },
     team: res.team,
     box: res.pcBox,

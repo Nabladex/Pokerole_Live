@@ -1,5 +1,4 @@
 import {
-  DEFAULT_SCENE_CLOCK,
   MAX_EXTENDED_CHECK_DICE,
   addExtendedCheckContribution,
   advanceExtendedCheckRound,
@@ -21,6 +20,7 @@ import {
   normalizeTrainer,
   type CreateExtendedCheckInput,
 } from '../../engine';
+import { normalizeSceneClock } from '../../engine/sceneClock';
 import type {
   ArenaState,
   CampaignJournalState,
@@ -1061,9 +1061,7 @@ export function applyManualNewDayTickInRoomDoc(
   const normalized = normalizeRoomDocument(roomDoc);
   const opts = payload.options;
   const safeDays = sanitizeFiniteInt(opts.days);
-  const prevClock: SceneClock = normalized.sceneClock ?? {
-    ...DEFAULT_SCENE_CLOCK,
-  };
+  const prevClock: SceneClock = normalizeSceneClock(normalized.sceneClock);
   const emptyOutcome: ManualNewDayReport['trainerOutcome'] = {
     trainerName: '',
     restApplied: false,
@@ -1099,10 +1097,10 @@ export function applyManualNewDayTickInRoomDoc(
     };
   }
 
-  const nextSceneClock: SceneClock = {
+  const nextSceneClock: SceneClock = normalizeSceneClock({
     ...prevClock,
     day: prevClock.day + safeDays,
-  };
+  });
 
   const firestoreFields: Record<string, unknown> = {
     sceneClock: nextSceneClock,

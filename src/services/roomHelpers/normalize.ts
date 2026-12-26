@@ -4,6 +4,7 @@ import {
   normalizePokedexTracker,
   sanitizeOpenPotionUnits,
 } from '../../engine/trainerNormalize';
+import { normalizeSceneClock } from '../../engine/sceneClock';
 import { createDefaultTurnTracker } from '../../engine/turnTrackerDefaults';
 import {
   MAX_AVATAR_DATA_URL_BYTES,
@@ -1735,6 +1736,9 @@ export function normalizeRoomDocument(doc: RoomDocument): RoomDocument {
       }
       return normalizedReport as RoomManualNewDayReport;
     })(),
+    ...(safeDoc.sceneClock !== undefined
+      ? { sceneClock: normalizeSceneClock(safeDoc.sceneClock) }
+      : {}),
     ...(safeDoc.mapState !== undefined
       ? { mapState: normalizeRoomMapState(safeDoc.mapState) }
       : {}),

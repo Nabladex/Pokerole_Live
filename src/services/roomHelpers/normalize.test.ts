@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { makeTestPokemon, makeTestRoomDoc } from '../firestoreTestHarness';
 import {
+  applyContestStateInRoomDoc,
   normalizeArenaState,
   normalizeCampaignJournalState,
   normalizeContestState,
@@ -13,6 +14,7 @@ import {
   syncPokemonsAcrossRoomDoc,
   type RoomDocument,
 } from './index';
+import type { ContestState } from '../../types';
 import { normalizeStringIdArray, normalizeTurnEntry } from './normalize';
 
 describe('roomHelpers state normalizers', () => {
@@ -485,6 +487,186 @@ describe('roomHelpers state normalizers', () => {
       expect(synced.wildRoster[0].currentHp).toBe(1);
       expect(synced.npcRoster[0].team[0].currentHp).toBe(1);
       expect(synced.firestoreFields['players.p1.lastPatchId']).toBe('patch-1');
+    });
+
+    it('normalizeRoomDocument normalizes malformed sceneClock and preserves undefined on legacy docs', () => {
+      const legacyDoc = makeTestRoomDoc();
+      delete legacyDoc.sceneClock;
+      const normalizedLegacy = normalizeRoomDocument(legacyDoc);
+      expect(normalizedLegacy.sceneClock).toBeUndefined();
+
+      const corruptedDoc = makeTestRoomDoc({
+        sceneClock: {
+          day: Number.NaN,
+          timeOfDay: 'midnight' as never,
+          environment: 'space' as never,
+          sceneCount: Number.POSITIVE_INFINITY,
+        },
+      });
+      const normalizedCorrupted = normalizeRoomDocument(corruptedDoc);
+      expect(normalizedCorrupted.sceneClock).toEqual({
+        day: 1,
+        timeOfDay: 'day',
+        environment: 'open',
+        sceneCount: 1,
+      });
+
+      const negativeDoc = makeTestRoomDoc({
+        sceneClock: {
+          day: -5,
+          timeOfDay: 'night',
+          environment: 'cave',
+          sceneCount: 0,
+        },
+      });
+      const normalizedNegative = normalizeRoomDocument(negativeDoc);
+      expect(normalizedNegative.sceneClock).toEqual({
+        day: 1,
+        timeOfDay: 'night',
+        environment: 'cave',
+        sceneCount: 1,
+      });
+    });
+
+    it('applyContestStateInRoomDoc normalizes invalid numeric fields, rejects non-object participants, and allows null', () => {
+      const roomDoc = makeTestRoomDoc();
+      const now = 1700000123000;
+
+      const cleared = applyContestStateInRoomDoc(roomDoc, null, now);
+      expect(cleared.ok).toBe(true);
+      expect(cleared.activeContest).toBeNull();
+      expect(cleared.firestoreFields?.activeContest).toBeNull();
+      expect(cleared.firestoreFields?.updatedAt).toBe(now);
+
+      const strippedParticipants = applyContestStateInRoomDoc(
+        roomDoc,
+        {
+          id: 'c-bad',
+          title: 'Gara',
+          category: 'cool',
+          rank: 'starter',
+          phase: 'setup',
+          currentRound: 1,
+          maxRounds: 3,
+          crowdHype: 0,
+          participants: [null, 'bad', 42] as unknown as ContestState['participants'],
+          activeTurnIndex: 0,
+          appeals: [],
+          updatedAt: 0,
+        },
+        now,
+      );
+      expect(strippedParticipants.ok).toBe(false);
+      expect(strippedParticipants.activeContest).toBeNull();
+
+      const invalidPhase = applyContestStateInRoomDoc(
+        roomDoc,
+        {
+          id: 'c-phase',
+          title: 'Gara',
+          category: 'cool',
+          rank: 'starter',
+          phase: 'invalid' as ContestState['phase'],
+          currentRound: 1,
+          maxRounds: 3,
+          crowdHype: 0,
+          participants: [
+            {
+              id: 'p1',
+              refId: 'ref-1',
+              name: 'Pikachu',
+              speciesId: 'pikachu',
+              ownerName: 'Ash',
+              socialStats: { cool: 3, beauty: 2, cute: 2, clever: 2, tough: 2 },
+              performSkill: 2,
+              introScore: 0,
+              introCompleted: false,
+              appealScore: 0,
+              totalScore: 0,
+            },
+          ],
+          activeTurnIndex: 0,
+          appeals: [],
+          updatedAt: 0,
+        },
+        now,
+      );
+      expect(invalidPhase.ok).toBe(false);
+
+      const malformed = applyContestStateInRoomDoc(
+        roomDoc,
+        {
+          id: 'c-1',
+          title: 'Gara Classe',
+          category: 'cool',
+          rank: 'starter',
+          phase: 'appeal',
+          currentRound: Number.NaN,
+          maxRounds: -3,
+          crowdHype: Number.POSITIVE_INFINITY,
+          participants: [
+            null as never,
+            {
+              id: 'p1',
+              refId: 'ref-1',
+              name: 'Pikachu',
+              speciesId: 'pikachu',
+              ownerName: 'Ash',
+              socialStats: {
+                cool: Number.NaN,
+                beauty: -2,
+                cute: Number.POSITIVE_INFINITY,
+                clever: 2,
+                tough: 3,
+              },
+              performSkill: Number.NEGATIVE_INFINITY,
+              introScore: Number.NaN,
+              introCompleted: true,
+              appealScore: Number.POSITIVE_INFINITY,
+              totalScore: Number.NaN,
+            },
+          ],
+          activeTurnIndex: 99,
+          appeals: [
+            {
+              id: 'a1',
+              round: -1,
+              participantId: 'p1',
+              moveId: 'tuonoshock',
+              moveName: 'Tuonoshock',
+              moveCategory: 'cool',
+              dicePool: Number.NaN,
+              successes: Number.POSITIVE_INFINITY,
+              jamApplied: -2,
+              hypeBefore: Number.NaN,
+              hypeAfter: Number.POSITIVE_INFINITY,
+              crowdBonus: Number.NaN,
+              repeatPenalty: false,
+              totalPoints: Number.POSITIVE_INFINITY,
+              noteIt: 'Appello',
+            },
+          ],
+          updatedAt: Number.NaN,
+        },
+        now,
+      );
+
+      expect(malformed.ok).toBe(true);
+      expect(malformed.activeContest).not.toBeNull();
+      expect(malformed.activeContest?.currentRound).toBe(1);
+      expect(malformed.activeContest?.maxRounds).toBe(1);
+      expect(malformed.activeContest?.crowdHype).toBe(0);
+      expect(malformed.activeContest?.activeTurnIndex).toBe(0);
+      expect(malformed.activeContest?.updatedAt).toBe(now);
+      expect(malformed.activeContest?.participants).toHaveLength(1);
+      expect(malformed.activeContest?.participants[0].introScore).toBe(0);
+      expect(malformed.activeContest?.participants[0].appealScore).toBe(0);
+      expect(malformed.activeContest?.participants[0].totalScore).toBe(0);
+      expect(malformed.activeContest?.appeals[0].round).toBe(1);
+      expect(malformed.activeContest?.appeals[0].totalPoints).toBe(0);
+      expect(malformed.firestoreFields?.activeContest).toEqual(
+        malformed.activeContest,
+      );
     });
   });
 });

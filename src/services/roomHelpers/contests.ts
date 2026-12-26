@@ -10,6 +10,7 @@ import type {
   ContestState,
 } from '../../types';
 import {
+  normalizeContestState,
   normalizeRoomDocument,
 } from './normalize';
 import {
@@ -57,17 +58,25 @@ export function applyContestStateInRoomDoc(
       activeContest: null,
     };
   }
+  const normalizedContest = normalizeContestState(contest);
+  if (!normalizedContest || normalizedContest.participants.length === 0) {
+    return {
+      ok: false,
+      reason: 'La Gara richiede almeno 1 partecipante.',
+      activeContest: null,
+    };
+  }
   const boundedTurnIndex = Math.max(
     0,
     Math.min(
-      contest.participants.length - 1,
-      Number.isFinite(contest.activeTurnIndex)
-        ? Math.trunc(contest.activeTurnIndex)
+      normalizedContest.participants.length - 1,
+      Number.isFinite(normalizedContest.activeTurnIndex)
+        ? Math.trunc(normalizedContest.activeTurnIndex)
         : 0,
     ),
   );
   const next: ContestState = {
-    ...contest,
+    ...normalizedContest,
     activeTurnIndex: boundedTurnIndex,
     updatedAt: now,
   };
