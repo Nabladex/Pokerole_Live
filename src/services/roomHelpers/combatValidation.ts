@@ -14,6 +14,10 @@ import type {
   MultiTargetCombatHitPayload,
 } from './combat';
 import {
+  clampPokemonCombatVitals,
+  normalizePokemonInstance,
+} from './normalize';
+import {
   VALID_WEATHER_IDS,
   buildRoomCombatants,
   resolveRoomCombatant,
@@ -378,7 +382,7 @@ export function restrictToBattleSafePokemonFields(
       }
     }
   }
-  return next;
+  return clampPokemonCombatVitals(prev, next);
 }
 
 export function sanitizePlayerLiveBattlePatch(
@@ -412,7 +416,12 @@ export function sanitizePlayerCombatPokemon(
   | { ok: true; pokemon: PokemonInstance; owned: boolean; refId?: string }
   | { ok: false } {
   if (context.role === 'master') {
-    return { ok: true, pokemon: candidate, owned: true, refId: explicitRefId };
+    return {
+      ok: true,
+      pokemon: normalizePokemonInstance(candidate),
+      owned: true,
+      refId: explicitRefId,
+    };
   }
   if (!context.roomDoc || !isNonNullObject(candidate)) return { ok: false };
   const combatants = buildRoomCombatants(context.roomDoc, context.playerId);
@@ -430,7 +439,7 @@ export function sanitizePlayerCombatPokemon(
   ) {
     return {
       ok: true,
-      pokemon: candidate,
+      pokemon: clampPokemonCombatVitals(resolved.pokemon, candidate),
       owned: true,
       refId: resolved.refId,
     };

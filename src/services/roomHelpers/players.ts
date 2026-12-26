@@ -210,7 +210,9 @@ export function updatePokemonInPcBox(
 ): PokemonInstance[] {
   return pcBox.map((p) => {
     if (p.instanceId !== instanceId) return p;
-    return typeof updater === 'function' ? updater(p) : { ...p, ...updater };
+    const updated =
+      typeof updater === 'function' ? updater(p) : { ...p, ...updater };
+    return normalizePokemonInstance(updated);
   });
 }
 

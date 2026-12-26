@@ -138,6 +138,23 @@ export function applyMasterUpdatePlayerPokemonInRoomDoc(
       instanceId: member.instanceId,
     };
 
+    // Preserve previous valid vitals if a direct patch supplies NaN/Infinity/non-number;
+    // finite non-negative overrides (including boss values above derived max) remain intact.
+    for (const key of [
+      'currentHp',
+      'currentWill',
+      'trainingPoints',
+      'happiness',
+      'loyalty',
+    ] as const) {
+      if (key in cleanedPatch) {
+        const candidateVal = cleanedPatch[key];
+        if (typeof candidateVal !== 'number' || !Number.isFinite(candidateVal)) {
+          merged[key] = member[key];
+        }
+      }
+    }
+
     if (atomicOps) {
       if (atomicOps.clearStatuses) {
         merged.statuses = [];
