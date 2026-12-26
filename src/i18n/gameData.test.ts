@@ -10,12 +10,14 @@ import {
 import {
   getLocalizedAbilityEffect,
   getLocalizedAbilityName,
+  getLocalizedItemDescription,
   getLocalizedItemEffect,
   getLocalizedItemName,
   getLocalizedMoveEffect,
   getLocalizedMoveName,
   getLocalizedPokemonDisplayName,
   getLocalizedSpeciesDescription,
+  getLocalizedSpeciesEvolutionInfo,
   getLocalizedSpeciesName,
 } from './gameData';
 import {
@@ -54,6 +56,7 @@ describe('gameData localization helpers', () => {
     id: 'bulbasaur',
     name: 'Bulbasaur',
     descriptionIt: 'Porta un seme sulla schiena.',
+    evolutionInfoIt: 'Stadio Evolutivo: Base. Tempo di Evoluzione: Medio.',
   };
   const move = {
     id: 'abbagliante',
@@ -80,6 +83,9 @@ describe('gameData localization helpers', () => {
     expect(getLocalizedSpeciesDescription(species, 'it')).toBe(
       'Porta un seme sulla schiena.',
     );
+    expect(getLocalizedSpeciesEvolutionInfo(species, 'it')).toBe(
+      'Stadio Evolutivo: Base. Tempo di Evoluzione: Medio.',
+    );
     expect(getLocalizedMoveName(move, 'it')).toBe('Abbagliante');
     expect(getLocalizedMoveEffect(move, 'it')).toBe(
       'Bersaglio Singolo. Riduce la Difesa Speciale.',
@@ -90,6 +96,9 @@ describe('gameData localization helpers', () => {
     );
     expect(getLocalizedItemName(item, 'it')).toBe('Mega Ball');
     expect(getLocalizedItemEffect(item, 'it')).toBe('Sigillo da 6 dadi.');
+    expect(getLocalizedItemDescription(item, 'it')).toBe(
+      'Una sfera più robusta.',
+    );
   });
 
   it('uses EN overlay values when available in EN mode', () => {
@@ -98,6 +107,7 @@ describe('gameData localization helpers', () => {
         bulbasaur: {
           name: 'Bulbasaur (EN)',
           dexEntry: 'It carries a seed on its back.',
+          evolutionInfo: 'Evolutive Stage: First. Evolution Time: Medium.',
         },
       },
       moves: {
@@ -115,7 +125,8 @@ describe('gameData localization helpers', () => {
       items: {
         'great-ball': {
           name: 'Great Ball',
-          description: '6-dice seal.',
+          description: 'A sturdier barrier protects the seal.',
+          effect: '6 dice seal.',
         },
       },
     });
@@ -123,6 +134,9 @@ describe('gameData localization helpers', () => {
     expect(getLocalizedSpeciesName(species, 'en')).toBe('Bulbasaur (EN)');
     expect(getLocalizedSpeciesDescription(species, 'en')).toBe(
       'It carries a seed on its back.',
+    );
+    expect(getLocalizedSpeciesEvolutionInfo(species, 'en')).toBe(
+      'Evolutive Stage: First. Evolution Time: Medium.',
     );
     expect(getLocalizedMoveName(move, 'en')).toBe('Luster Purge');
     expect(getLocalizedMoveEffect(move, 'en')).toBe(
@@ -133,7 +147,10 @@ describe('gameData localization helpers', () => {
       'Raises Dexterity at the end of the round.',
     );
     expect(getLocalizedItemName(item, 'en')).toBe('Great Ball');
-    expect(getLocalizedItemEffect(item, 'en')).toBe('6-dice seal.');
+    expect(getLocalizedItemEffect(item, 'en')).toBe('6 dice seal.');
+    expect(getLocalizedItemDescription(item, 'en')).toBe(
+      'A sturdier barrier protects the seal.',
+    );
   });
 
   it('falls back cleanly to IT / base fields when EN overlay is empty or partial', () => {
@@ -149,6 +166,9 @@ describe('gameData localization helpers', () => {
     expect(getLocalizedSpeciesDescription(species, 'en')).toBe(
       'Porta un seme sulla schiena.',
     );
+    expect(getLocalizedSpeciesEvolutionInfo(species, 'en')).toBe(
+      'Stadio Evolutivo: Base. Tempo di Evoluzione: Medio.',
+    );
     expect(getLocalizedMoveName(move, 'en')).toBe('Abbagliante');
     expect(getLocalizedMoveEffect(move, 'en')).toBe(
       'Bersaglio Singolo. Riduce la Difesa Speciale.',
@@ -159,17 +179,22 @@ describe('gameData localization helpers', () => {
     );
     expect(getLocalizedItemName(item, 'en')).toBe('Mega Ball');
     expect(getLocalizedItemEffect(item, 'en')).toBe('Sigillo da 6 dadi.');
+    expect(getLocalizedItemDescription(item, 'en')).toBe(
+      'Una sfera più robusta.',
+    );
   });
 
   it('handles null/undefined entities without returning undefined', () => {
     expect(getLocalizedSpeciesName(null, 'en')).toBe('');
     expect(getLocalizedSpeciesDescription(undefined, 'it')).toBe('');
+    expect(getLocalizedSpeciesEvolutionInfo(null, 'en')).toBe('');
     expect(getLocalizedMoveName(null, 'en')).toBe('');
     expect(getLocalizedMoveEffect(undefined, 'en')).toBe('');
     expect(getLocalizedAbilityName(null, 'it')).toBe('');
     expect(getLocalizedAbilityEffect(undefined, 'en')).toBe('');
     expect(getLocalizedItemName(null, 'en')).toBe('');
     expect(getLocalizedItemEffect(undefined, 'it')).toBe('');
+    expect(getLocalizedItemDescription(null, 'en')).toBe('');
   });
 
   it('resolves pokemon display name preferring nickname, then localized species, then speciesId', () => {
