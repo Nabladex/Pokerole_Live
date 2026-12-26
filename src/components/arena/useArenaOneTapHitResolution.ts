@@ -3,15 +3,11 @@ import {
   useState,
 } from 'react';
 import {
-  STATUS_LABELS_IT,
   applyDamageToPokemon,
-  applyNonStackingStatChange,
   applyPerishSongToCombatant,
-  applyVolatileBadges,
   calculateDerivedStats,
   clearFlinchAfterAction,
   createEmptyTransformation,
-  doesMoveBypassSubstitute,
   extractBatonPassPayload,
   getDefenderShieldReduction,
   getDynamaxMoveNameIt,
@@ -32,10 +28,14 @@ import {
 import {
   recordRechargeAction,
   resolveBattleHealWithCap,
-  resolveCrescitaStatDelta,
   resolveMoveHealAmount,
   resolveWillPointOnAccuracy,
 } from '../../engine/arenaActionRules';
+import {
+  applyStatChangeToChannels,
+  resolveCombatantModifierChannels,
+  resolveTargetSecondaryEffects,
+} from '../../engine/combatEffects';
 import { getHeldItemBattleMetadata } from '../../engine/heldItems';
 import {
   aggregateMultiTargetOutcome,
@@ -298,7 +298,21 @@ export function useArenaOneTapHitResolution({
         ...attacker,
         statuses: [...attacker.statuses],
       };
-      const nextAtkMods: StatModifiers = { ...activeArena.attackerModifiers };
+      const attackerCtx = resolveTargetCombatContext({
+        arena: activeArena,
+        battlefield: activeBattlefield,
+        targetRefId: attackerRefId,
+        attackerRefId,
+        defenderRefId,
+      });
+      let nextAtkMods: StatModifiers = { ...attackerCtx.modifiers };
+      let nextAtkChannels: DetailedStatModifiers =
+        resolveCombatantModifierChannels({
+          arena: activeArena,
+          refId: attackerRefId,
+          attackerRefId,
+          defenderRefId,
+        });
       let atkModsChanged = false;
       const nextBf: BattlefieldState = {
         ...activeBattlefield,
@@ -543,23 +557,36 @@ export function useArenaOneTapHitResolution({
             attackerRefId,
             defenderRefId,
           });
-          const baseMods: StatModifiers = targetCtx.modifiers;
-          const boostedMods: StatModifiers = {
-            ...baseMods,
-            special: Math.min(6, Math.max(-6, (baseMods.special ?? 0) + 1)),
-          };
           const abilityLabel =
             item.absorptionAbility === 'storm-drain'
               ? 'Acquascolo'
               : 'Parafulmine';
+          const absorbedChannels = resolveCombatantModifierChannels({
+            arena: activeArena,
+            refId: item.targetRefId,
+            attackerRefId,
+            defenderRefId,
+          });
+          const boostRes = applyStatChangeToChannels({
+            modifiers: targetCtx.modifiers,
+            channels: absorbedChannels,
+            stat: 'special',
+            delta: 1,
+            sourceLabelIt: abilityLabel,
+          });
+          if (boostRes.noteIt) {
+            batchNotes.push(`${item.targetName}: ${boostRes.noteIt}`);
+          }
           targetResolutions.push({
             targetRefId: item.targetRefId,
             targetOwnerId: combatantOwnerById[item.targetRefId],
-            statModifiers: boostedMods,
+            ...(boostRes.changed ? { statModifiers: boostRes.modifiers } : {}),
             damageDealt: 0,
             koTriggered: false,
             absorbedByAbility: true,
-            abilityBoostSummary: `${abilityLabel}: +1 Speciale`,
+            abilityBoostSummary: boostRes.changed
+              ? `${abilityLabel}: +1 Speciale`
+              : `${abilityLabel}: Speciale già potenziata`,
           });
           perTargetResults.push({
             targetRefId: item.targetRefId,
@@ -573,7 +600,9 @@ export function useArenaOneTapHitResolution({
           summaryRows.push({
             targetRefId: item.targetRefId,
             targetName: item.targetName,
-            outcomeText: 'Assorbito (+1 Spe)',
+            outcomeText: boostRes.changed
+              ? 'Assorbito (+1 Spe)'
+              : 'Assorbito (Spe max)',
             badgeText:
               item.absorptionAbility === 'storm-drain'
                 ? '💧 Acquascolo'
@@ -595,7 +624,14 @@ export function useArenaOneTapHitResolution({
           attackerRefId,
           defenderRefId,
         });
-        const targetMods: StatModifiers = { ...targetCtx.modifiers };
+        let targetMods: StatModifiers = { ...targetCtx.modifiers };
+        let targetChannels: DetailedStatModifiers =
+          resolveCombatantModifierChannels({
+            arena: activeArena,
+            refId: item.targetRefId,
+            attackerRefId,
+            defenderRefId,
+          });
         let targetModsChanged = false;
         const targetTransform = targetCtx.transform;
         const targetNotes: string[] = [];
@@ -751,17 +787,16 @@ export function useArenaOneTapHitResolution({
             )) {
               const k = statKey as keyof StatModifiers;
               if (typeof delta === 'number' && delta !== 0) {
-                const statRes = applyNonStackingStatChange(
-                  undefined,
-                  k,
+                const statRes = applyStatChangeToChannels({
+                  modifiers: targetMods,
+                  channels: targetChannels,
+                  stat: k,
                   delta,
-                  targetMods[k] ?? 0,
-                  targetDmgRoll.defenderStatBoostsStacking
-                    ? { stacking: true }
-                    : undefined,
-                );
+                  stacking: Boolean(targetDmgRoll.defenderStatBoostsStacking),
+                });
+                targetMods = statRes.modifiers;
+                targetChannels = statRes.channels;
                 if (statRes.changed) {
-                  targetMods[k] = statRes.netValue;
                   targetModsChanged = true;
                 }
               }
@@ -822,97 +857,47 @@ export function useArenaOneTapHitResolution({
             })
           : null;
 
-        // Secondary statuses, chance effects & move stat changes
+        // Secondary statuses, chance effects & move stat changes (shared Substitute + non-stacking pipeline)
         if (hitChecklist.applyMoveEffectsAndChance && tSp) {
-          if (selectedMove.statChanges) {
-            for (const sc of selectedMove.statChanges) {
-              const delta = resolveCrescitaStatDelta(
-                selectedMove.id,
-                sc.delta,
-                activeWeather,
-              );
-              if (sc.target === 'self') {
-                if (item.isFirstActiveTarget) {
-                  nextAtkMods[sc.stat] = Math.min(
-                    6,
-                    Math.max(-6, (nextAtkMods[sc.stat] ?? 0) + delta),
-                  );
-                  atkModsChanged = true;
-                }
-              } else {
-                targetMods[sc.stat] = Math.min(
-                  6,
-                  Math.max(-6, (targetMods[sc.stat] ?? 0) + delta),
-                );
-                targetModsChanged = true;
-              }
-            }
+          const secondaryRes = resolveTargetSecondaryEffects({
+            move: selectedMove,
+            attacker: nextAtk,
+            target: nextTarget,
+            targetSpecies: tSp,
+            weather: activeWeather,
+            attackDodged: false,
+            applySelfEffects: item.isFirstActiveTarget,
+            attackerModifiers: nextAtkMods,
+            attackerChannels: nextAtkChannels,
+            targetModifiers: targetMods,
+            targetChannels,
+            chanceResults: targetDmgRoll?.chanceResults,
+            postMoveFlinch: postRes?.applyFlinchToDefender,
+            postMoveTrappedRounds: postRes?.applyTrappedRoundsToDefender,
+          });
+          nextTarget = secondaryRes.updatedTarget;
+          nextAtkMods = secondaryRes.attackerModifiers;
+          nextAtkChannels = secondaryRes.attackerChannels;
+          if (secondaryRes.attackerModifiersChanged) {
+            atkModsChanged = true;
           }
-
-          if (selectedMove.guaranteedStatus) {
-            const isGrassImmune =
-              selectedMove.isPowder && tSp.types.includes('Grass');
-            if (!isGrassImmune) {
-              const stRes = inflictStatus(
-                nextTarget,
-                tSp,
-                selectedMove.guaranteedStatus,
-              );
-              if (!stRes.blockedReason && stRes.appliedId) {
-                nextTarget = stRes.updatedPokemon;
-                targetNotes.push(STATUS_LABELS_IT[stRes.appliedId]);
-              }
-            }
+          targetMods = secondaryRes.targetModifiers;
+          targetChannels = secondaryRes.targetChannels;
+          if (secondaryRes.targetModifiersChanged) {
+            targetModsChanged = true;
           }
-
-          if (targetDmgRoll) {
-            for (const ch of targetDmgRoll.chanceResults) {
-              if (!ch.roll.triggered) continue;
-              if (ch.status === 'flinch') {
-                nextTarget = applyVolatileBadges(nextTarget, { flinched: true });
-                targetNotes.push('Tentenna');
-              } else if (ch.status) {
-                const stRes = inflictStatus(nextTarget, tSp, ch.status);
-                if (!stRes.blockedReason && stRes.appliedId) {
-                  nextTarget = stRes.updatedPokemon;
-                  targetNotes.push(STATUS_LABELS_IT[stRes.appliedId]);
-                }
-              } else if (ch.statChange) {
-                if (ch.statChange.target === 'self') {
-                  if (item.isFirstActiveTarget) {
-                    nextAtkMods[ch.statChange.stat] = Math.min(
-                      6,
-                      Math.max(
-                        -6,
-                        (nextAtkMods[ch.statChange.stat] ?? 0) +
-                          ch.statChange.delta,
-                      ),
-                    );
-                    atkModsChanged = true;
-                  }
-                } else {
-                  targetMods[ch.statChange.stat] = Math.min(
-                    6,
-                    Math.max(
-                      -6,
-                      (targetMods[ch.statChange.stat] ?? 0) + ch.statChange.delta,
-                    ),
-                  );
-                  targetModsChanged = true;
-                }
-              }
-            }
+          if (secondaryRes.compactTargetNotes.length > 0) {
+            targetNotes.push(...secondaryRes.compactTargetNotes);
           }
-
-          if (
-            postRes &&
-            (postRes.applyFlinchToDefender ||
-              postRes.applyTrappedRoundsToDefender > 0)
-          ) {
-            nextTarget = applyVolatileBadges(nextTarget, {
-              flinched: postRes.applyFlinchToDefender,
-              trappedRounds: postRes.applyTrappedRoundsToDefender,
-            });
+          for (const secNote of secondaryRes.notes) {
+            if (
+              (secNote.includes('Sostituto') ||
+                secNote.includes('nessun accumulo') ||
+                secNote.includes('limite massimo')) &&
+              !batchNotes.includes(secNote)
+            ) {
+              batchNotes.push(secNote);
+            }
           }
         }
 
@@ -1103,11 +1088,22 @@ export function useArenaOneTapHitResolution({
         };
       }
       if (agg.moxieStrengthGain > 0) {
-        nextAtkMods.strength = Math.min(
-          6,
-          Math.max(-6, (nextAtkMods.strength ?? 0) + agg.moxieStrengthGain),
-        );
-        atkModsChanged = true;
+        const moxieStatRes = applyStatChangeToChannels({
+          modifiers: nextAtkMods,
+          channels: nextAtkChannels,
+          stat: 'strength',
+          delta: agg.moxieStrengthGain,
+          stacking: true,
+          sourceLabelIt: `Arroganza (${nextAtk.nickname})`,
+        });
+        nextAtkMods = moxieStatRes.modifiers;
+        nextAtkChannels = moxieStatRes.channels;
+        if (moxieStatRes.changed) {
+          atkModsChanged = true;
+        }
+        if (moxieStatRes.noteIt && !batchNotes.includes(moxieStatRes.noteIt)) {
+          batchNotes.push(moxieStatRes.noteIt);
+        }
       }
 
       const headlineText = `${nextAtk.nickname} risolve ${selectedMove.nameIt} su ${plan.items.length} bersagli: ${agg.logLines.join(' | ')}${
@@ -1406,16 +1402,6 @@ export function useArenaOneTapHitResolution({
       }
     }
 
-    const bypassSubstituteForMove = selectedMove
-      ? doesMoveBypassSubstitute(
-          selectedMove,
-          attacker ?? undefined,
-          attacker ? getEffectiveAbilityId(attacker) : undefined,
-        )
-      : false;
-    const defenderProtectedBySub =
-      (nextDefender.substituteHp ?? 0) > 0 && !bypassSubstituteForMove;
-
     // Smack Down (Abbattimento) grounds a defender currently in 'sky' out-of-range
     const moveKeyLower = selectedMove.id.trim().toLowerCase();
     const moveNameLower = selectedMove.nameIt.trim().toLowerCase();
@@ -1477,110 +1463,58 @@ export function useArenaOneTapHitResolution({
         }
       }
 
-      if (selectedMove.statChanges) {
-        for (const sc of selectedMove.statChanges) {
-          const side = sc.target === 'self' ? 'attacker' : 'defender';
-          if (side === 'defender' && (attackDodged || defenderProtectedBySub)) {
-            if (defenderProtectedBySub && !attackDodged) {
-              notes.push(`Il Sostituto di ${nextDefender.nickname} blocca la variazione di statistica.`);
-            }
-            continue;
-          }
-          if (
-            side === 'attacker' &&
-            hitChecklist.applyFieldDrainAndPivot &&
-            postRes.attackerStatChanges &&
-            (postRes.attackerStatChanges[sc.stat] ?? 0) !== 0
-          ) {
-            continue;
-          }
-          const delta = resolveCrescitaStatDelta(
-            selectedMove.id,
-            sc.delta,
-            activeWeather,
-          );
-          queueStatChange(side, sc.stat, delta);
-        }
-      }
-
-      if (selectedMove.guaranteedStatus && !attackDodged) {
-        if (defenderProtectedBySub) {
-          notes.push(`Il Sostituto di ${nextDefender.nickname} blocca lo stato.`);
-        } else {
-          const isGrassImmuneToPowder =
-            selectedMove.isPowder && defenderSpecies.types.includes('Grass');
-          if (isGrassImmuneToPowder) {
-            notes.push(
-              `${nextDefender.nickname} (Tipo Erba) è immune alle mosse Polvere.`,
-            );
-          } else {
-            const stRes = inflictStatus(
-              nextDefender,
-              defenderSpecies,
-              selectedMove.guaranteedStatus,
-            );
-            if (stRes.blockedReason) {
-              notes.push(stRes.blockedReason);
-            } else {
-              nextDefender = stRes.updatedPokemon;
-              notes.push(
-                `${nextDefender.nickname} ora ha ${STATUS_LABELS_IT[stRes.appliedId!]}`,
-              );
-            }
-          }
-        }
-      }
-
-      if (resolvedDamage && !attackDodged) {
-        for (const ch of resolvedDamage.chanceResults) {
-          if (!ch.roll.triggered) continue;
-          const isSelfTarget = ch.statChange?.target === 'self';
-          if (!isSelfTarget && defenderProtectedBySub) {
-            continue;
-          }
-          if (ch.status === 'flinch') {
-            if (!nextDefender.flinched) {
-              nextDefender = applyVolatileBadges(nextDefender, { flinched: true });
-            }
-            notes.push(`${nextDefender.nickname} tentenna!`);
-          } else if (ch.status) {
-            const stRes = inflictStatus(nextDefender, defenderSpecies, ch.status);
-            if (stRes.blockedReason) {
-              notes.push(stRes.blockedReason);
-            } else {
-              nextDefender = stRes.updatedPokemon;
-              notes.push(
-                `${nextDefender.nickname} subisce ${STATUS_LABELS_IT[stRes.appliedId!]}${
-                  stRes.immediateDamage > 0 ? ` (−${stRes.immediateDamage} PS)` : ''
-                }`,
-              );
-            }
-          } else if (ch.statChange) {
-            const side =
-              ch.statChange.target === 'self' ? 'attacker' : 'defender';
-            queueStatChange(side, ch.statChange.stat, ch.statChange.delta);
-          }
-        }
-      }
-
+      const skipAttackerStatKeys: Array<keyof StatModifiers> = [];
       if (
-        !attackDodged &&
-        !defenderProtectedBySub &&
-        (postRes.applyFlinchToDefender ||
-          postRes.applyTrappedRoundsToDefender > 0)
+        hitChecklist.applyFieldDrainAndPivot &&
+        postRes.attackerStatChanges
       ) {
-        nextDefender = applyVolatileBadges(nextDefender, {
-          flinched: postRes.applyFlinchToDefender,
-          trappedRounds: postRes.applyTrappedRoundsToDefender,
-        });
-        if (postRes.applyTrappedRoundsToDefender > 0) {
-          notes.push(
-            `${nextDefender.nickname} è Intrappolato (${
-              postRes.applyTrappedRoundsToDefender >= 99
-                ? 'Scena'
-                : `${postRes.applyTrappedRoundsToDefender}R`
-            })!`,
-          );
+        for (const [k, v] of Object.entries(postRes.attackerStatChanges)) {
+          if (typeof v === 'number' && v !== 0) {
+            skipAttackerStatKeys.push(k as keyof StatModifiers);
+          }
+        }
+      }
+
+      const singleSecondaryRes = resolveTargetSecondaryEffects({
+        move: selectedMove,
+        attacker: nextAttacker,
+        target: nextDefender,
+        targetSpecies: defenderSpecies,
+        weather: activeWeather,
+        attackDodged,
+        applySelfEffects: true,
+        skipAttackerStatKeys,
+        attackerModifiers: nextAttackerMods,
+        attackerChannels: nextAttackerChannels,
+        targetModifiers: activeArena.defenderModifiers,
+        targetChannels: resolveCombatantModifierChannels({
+          arena: activeArena,
+          refId: defenderRefId,
+          attackerRefId,
+          defenderRefId,
+        }),
+        chanceResults: resolvedDamage?.chanceResults,
+        postMoveFlinch: postRes.applyFlinchToDefender,
+        postMoveTrappedRounds: postRes.applyTrappedRoundsToDefender,
+      });
+      nextDefender = singleSecondaryRes.updatedTarget;
+      for (const [k, v] of Object.entries(
+        singleSecondaryRes.attackerStatDeltas,
+      ) as Array<[keyof StatModifiers, number | undefined]>) {
+        if (typeof v === 'number' && v !== 0) {
+          queueStatChange('attacker', k, v);
+        }
+      }
+      for (const [k, v] of Object.entries(
+        singleSecondaryRes.targetStatDeltas,
+      ) as Array<[keyof StatModifiers, number | undefined]>) {
+        if (typeof v === 'number' && v !== 0) {
+          queueStatChange('defender', k, v);
+        }
+      }
+      for (const secNote of singleSecondaryRes.notes) {
+        if (!notes.includes(secNote)) {
+          notes.push(secNote);
         }
       }
 

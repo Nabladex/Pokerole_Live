@@ -12,6 +12,7 @@ import {
   cleanPokemonAfterBattle,
   clearSwitchResetVolatiles,
   detectEntryAbilityPrompt,
+  doesMoveBypassSubstitute,
   findNpcTrainerForPokemon,
   getAliveNpcTeamPokemon,
   getDefenderShieldReduction,
@@ -32,6 +33,7 @@ import {
   resolveShieldReaction,
   resolveWillPointOnAccuracy,
 } from '../../engine/arenaActionRules';
+import { resolveClashContactEffects } from '../../engine/combatEffects';
 import { isHeldItemActive } from '../../engine/heldItems';
 import {
   computeMultiClashAttackerDamageDelta,
@@ -1953,27 +1955,81 @@ export function useArenaReactionsAndSwitch({
       return;
     clashAppliedRef.current = true;
     setClashDamageApplied(true);
+    const defenderBypassSubstitute = selectedMove
+      ? doesMoveBypassSubstitute(
+          selectedMove,
+          attacker,
+          getEffectiveAbilityId(attacker),
+        )
+      : false;
+    const attackerBypassSubstitute = clashMove
+      ? doesMoveBypassSubstitute(
+          clashMove,
+          defender,
+          getEffectiveAbilityId(defender),
+        )
+      : false;
     const dRes = applyDamageToPokemon(
       defender,
       defenderSpecies,
       effectiveReactionResult.clashDamageToDefender,
       activeDefenseMode,
-      { itemsMap: data.itemsMap },
+      buildDamageApplicationOptions({
+        attacker,
+        move: selectedMove,
+        bypassSubstitute: defenderBypassSubstitute,
+        itemsMap: data.itemsMap,
+      }),
     );
     const aRes = applyDamageToPokemon(
       attacker,
       attackerSpecies,
       effectiveReactionResult.clashDamageToAttacker,
       activeDefenseMode,
-      { itemsMap: data.itemsMap },
+      buildDamageApplicationOptions({
+        attacker: defender,
+        move: clashMove,
+        bypassSubstitute: attackerBypassSubstitute,
+        itemsMap: data.itemsMap,
+      }),
     );
-    const dBerry = applyHeldBerryCheck(dRes.updatedPokemon, defenderSpecies);
-    const aBerry = applyHeldBerryCheck(aRes.updatedPokemon, attackerSpecies);
+    let nextDefender = dRes.updatedPokemon;
+    let nextAttacker = aRes.updatedPokemon;
+    const contactLogs: string[] = [];
+    if (dRes.actualDamage > 0 && selectedMove) {
+      const defContact = resolveClashContactEffects({
+        move: selectedMove,
+        attacker: nextAttacker,
+        attackerSpecies,
+        defender: nextDefender,
+        defenderSpecies,
+        actualDamage: dRes.actualDamage,
+      });
+      nextAttacker = defContact.updatedAttacker;
+      nextDefender = defContact.updatedDefender;
+      contactLogs.push(...defContact.logs);
+    }
+    if (aRes.actualDamage > 0 && clashMove) {
+      const atkContact = resolveClashContactEffects({
+        move: clashMove,
+        attacker: nextDefender,
+        attackerSpecies: defenderSpecies,
+        defender: nextAttacker,
+        defenderSpecies: attackerSpecies,
+        actualDamage: aRes.actualDamage,
+      });
+      nextDefender = atkContact.updatedAttacker;
+      nextAttacker = atkContact.updatedDefender;
+      contactLogs.push(...atkContact.logs);
+    }
+    const dBerry = applyHeldBerryCheck(nextDefender, defenderSpecies);
+    const aBerry = applyHeldBerryCheck(nextAttacker, attackerSpecies);
     mutateCombatantPokemon(defenderRefId, dBerry.pokemon);
     mutateCombatantPokemon(attackerRefId, aBerry.pokemon);
     const clashNotes = [
       dRes.survivalNoteIt,
       aRes.survivalNoteIt,
+      ...contactLogs,
       dBerry.logText,
       aBerry.logText,
     ].filter(Boolean);
