@@ -408,10 +408,11 @@ export function PokedexDialog({ open, onClose, data }: PokedexDialogProps) {
       onClick={(e) => {
         if (e.target === dialogRef.current) onClose();
       }}
-      className="pr-dialog m-auto max-h-[92vh] w-[min(96vw,1100px)] max-w-[min(96vw,1100px)] overflow-y-auto p-0"
+      className="pr-dialog m-auto max-h-[92dvh] w-[min(96vw,1100px)] max-w-[min(96vw,1100px)] overflow-hidden p-0"
     >
-      {/* Header sticky */}
-      <div className="sticky top-0 z-10 border-b border-[#232323] bg-[#3C3C3B] text-white">
+      <div className="flex max-h-[92dvh] flex-col">
+        {/* Header */}
+        <div className="shrink-0 border-b border-[#232323] bg-[#3C3C3B] text-white">
         {/* Pokédex Crimson Editorial Ribbon */}
         <div
           className="h-[3px] w-full"
@@ -476,7 +477,7 @@ export function PokedexDialog({ open, onClose, data }: PokedexDialogProps) {
         </div>
       </div>
 
-      <div className="space-y-4 p-4 sm:p-5">
+      <div className="min-h-0 flex-1 space-y-4 overflow-y-auto p-4 sm:p-5">
         {/* Completion Stats & Sync Button */}
         <div className="pr-panel-inset grid grid-cols-1 gap-3 p-3.5 sm:grid-cols-3">
           <div className="space-y-1.5">
@@ -1046,6 +1047,7 @@ export function PokedexDialog({ open, onClose, data }: PokedexDialogProps) {
             </button>
           </div>
         )}
+      </div>
       </div>
     </dialog>
   );

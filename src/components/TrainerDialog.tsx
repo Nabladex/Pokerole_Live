@@ -466,9 +466,10 @@ export function TrainerDialog({ open, onClose }: TrainerDialogProps) {
       onClick={(e) => {
         if (e.target === e.currentTarget) onClose();
       }}
-      className="pr-dialog max-h-[92dvh] w-[min(96vw,48rem)] max-w-[min(96vw,48rem)] overflow-y-auto"
+      className="pr-dialog max-h-[92dvh] w-[min(96vw,48rem)] max-w-[min(96vw,48rem)] overflow-hidden p-0"
     >
-      <div className="sticky top-0 z-10 border-b border-[#232323] bg-[#3C3C3B] text-white">
+      <div className="flex max-h-[92dvh] flex-col">
+        <div className="shrink-0 border-b border-[#232323] bg-[#3C3C3B] text-white">
         {/* Corebook 3.0 Chapter Ribbon */}
         <div
           className="h-[3px] w-full"
@@ -530,7 +531,7 @@ export function TrainerDialog({ open, onClose }: TrainerDialogProps) {
         </div>
       </div>
 
-      <div className="space-y-5 p-4 sm:p-5">
+      <div className="min-h-0 flex-1 space-y-5 overflow-y-auto p-4 sm:p-5">
         {tab === 'profile' && (
           <div
             {...trainerTablist.getPanelProps('profile')}
@@ -1673,6 +1674,7 @@ export function TrainerDialog({ open, onClose }: TrainerDialogProps) {
             {t('trainer.saveAndClose')}
           </button>
         </div>
+      </div>
       </div>
     </dialog>
   );
