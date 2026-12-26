@@ -2,9 +2,11 @@
 
 Guidelines for contributors and coding agents working in `Nabladex/Pokerole_Live`.
 
-## Dependencies
+## Runtime & Dependencies
 
-Install dependencies using `npm ci` (Node.js 22) to match CI and avoid unintended edits to `package-lock.json`.
+Use **Node.js 24 LTS (`>=24.15.0`)**, tracked in `.node-version` (`24`) and enforced via `engines.node` in `package.json`.
+
+Install dependencies using `npm ci` to match CI and avoid unintended edits to `package-lock.json`.
 
 ## Verification Commands
 
@@ -35,6 +37,12 @@ Run the exact four verification commands executed by `.github/workflows/ci.yml` 
    Runs `tsc -b && vite build && node scripts/check-eager-bundle.mjs`, enforcing the eager JS bundle gzip budgets (200 kB total, 100 kB per chunk) and ensuring lazy domain/Firebase chunks stay out of the eager entry bundle.
 
 > Tip: Run these commands sequentially locally (`npx tsc -b && npm run lint:ci && npm test && npm run build`) if your environment has limited CPU to avoid test timeouts from concurrent runs.
+
+5. **Firestore Security Rules emulator tests** (when `firestore.rules`, `firebase.json`, or `scripts/test-firestore-rules.mjs` change; requires Java 25 for `firebase-tools` v16+)
+   ```bash
+   npx --no-install firebase emulators:exec --project pokerole-live-rules-test --only firestore "node --test scripts/test-firestore-rules.mjs"
+   ```
+   Matches `.github/workflows/firestore-rules.yml`.
 
 ## Additional Workflows
 
