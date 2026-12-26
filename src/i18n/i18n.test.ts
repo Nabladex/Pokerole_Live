@@ -1,18 +1,23 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { enMessages } from './en';
 import {
   LANGUAGE_STORAGE_KEY,
   compareLocalizedText,
   detectBrowserLanguage,
-  enMessages,
+  ensureEnMessagesLoaded,
   formatLocalizedDate,
   formatLocalizedNumber,
+  getEnMessagesVersion,
   getInitialLanguage,
   getIntlLocale,
   getLanguage,
   initLanguage,
   itMessages,
+  resetEnMessagesForTests,
   resetLanguageStoreForTests,
+  setEnMessagesForTests,
   setLanguage,
+  subscribeEnMessages,
   subscribeLanguage,
   toggleLanguage,
   translate,
@@ -84,10 +89,12 @@ function stubDomEnv(options: {
 describe('i18n core', () => {
   beforeEach(() => {
     resetLanguageStoreForTests();
+    resetEnMessagesForTests();
   });
 
   afterEach(() => {
     resetLanguageStoreForTests();
+    resetEnMessagesForTests();
     vi.unstubAllGlobals();
     vi.restoreAllMocks();
   });
@@ -190,11 +197,29 @@ describe('i18n core', () => {
       expect(enKeys).toEqual(itKeys);
     });
 
-    it('translates keys in it and en', () => {
-      expect(translate('common.save', undefined, 'it')).toBe('Salva');
-      expect(translate('common.save', undefined, 'en')).toBe('Save');
-      expect(translate('common.close', undefined, 'it')).toBe('Chiudi');
-      expect(translate('common.close', undefined, 'en')).toBe('Close');
+    it('falls back cleanly to Italian before the EN chunk is loaded', () => {
+      resetEnMessagesForTests();
+      expect(translate('common.save', undefined, 'en')).toBe('Salva');
+      expect(translate('common.close', undefined, 'en')).toBe('Chiudi');
+    });
+
+    it('lazy-loads EN messages, increments version, notifies subscribers, and translates in en', async () => {
+      const versionBefore = getEnMessagesVersion();
+      const listener = vi.fn();
+      const unsubscribe = subscribeEnMessages(listener);
+
+      try {
+        await ensureEnMessagesLoaded();
+
+        expect(getEnMessagesVersion()).toBe(versionBefore + 1);
+        expect(listener).toHaveBeenCalledTimes(1);
+        expect(translate('common.save', undefined, 'it')).toBe('Salva');
+        expect(translate('common.save', undefined, 'en')).toBe('Save');
+        expect(translate('common.close', undefined, 'it')).toBe('Chiudi');
+        expect(translate('common.close', undefined, 'en')).toBe('Close');
+      } finally {
+        unsubscribe();
+      }
     });
 
     it('interpolates {param} placeholders', () => {
@@ -214,13 +239,11 @@ describe('i18n core', () => {
     });
 
     it('falls back to Italian when an English entry is empty or missing', () => {
-      const original = enMessages['common.confirm'];
-      enMessages['common.confirm'] = '';
-      try {
-        expect(translate('common.confirm', undefined, 'en')).toBe('Conferma');
-      } finally {
-        enMessages['common.confirm'] = original;
-      }
+      setEnMessagesForTests({
+        'common.confirm': '',
+      });
+      expect(translate('common.confirm', undefined, 'en')).toBe('Conferma');
+      expect(translate('common.save', undefined, 'en')).toBe('Salva');
     });
   });
 

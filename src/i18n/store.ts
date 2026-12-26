@@ -1,3 +1,5 @@
+import { ensureEnMessagesLoaded } from './enLoader';
+
 export type AppLanguage = 'it' | 'en';
 
 export const LANGUAGE_STORAGE_KEY = 'pokerole-lang';
@@ -76,6 +78,10 @@ export function setLanguage(lang: AppLanguage): void {
     }
   }
 
+  if (lang === 'en') {
+    void ensureEnMessagesLoaded();
+  }
+
   syncDocumentLanguage(lang);
   notifyListeners();
 }
@@ -97,6 +103,9 @@ export function subscribeLanguage(listener: () => void): () => void {
         : detectBrowserLanguage();
       if (currentLanguage === next) return;
       currentLanguage = next;
+      if (next === 'en') {
+        void ensureEnMessagesLoaded();
+      }
       syncDocumentLanguage(next);
       notifyListeners();
     };
@@ -119,6 +128,9 @@ export function subscribeLanguage(listener: () => void): () => void {
 export function initLanguage(): AppLanguage {
   const initial = getInitialLanguage();
   currentLanguage = initial;
+  if (initial === 'en') {
+    void ensureEnMessagesLoaded();
+  }
   syncDocumentLanguage(initial);
   return initial;
 }

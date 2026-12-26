@@ -1,4 +1,4 @@
-import { enMessages } from './en';
+import { getLoadedEnMessages } from './enLoader';
 import { itMessages, type TranslationKey } from './it';
 import { getLanguage, type AppLanguage } from './store';
 
@@ -11,8 +11,8 @@ export function translate(
   params?: TranslationParams,
   lang: AppLanguage = getLanguage(),
 ): string {
-  const template =
-    lang === 'en' && enMessages[key] ? enMessages[key] : itMessages[key];
+  const enEntry = lang === 'en' ? getLoadedEnMessages()?.[key] : undefined;
+  const template = enEntry ? enEntry : itMessages[key];
 
   if (!params) {
     return template;

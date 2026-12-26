@@ -1,5 +1,13 @@
 export { itMessages, type TranslationKey } from './it';
-export { enMessages } from './en';
+export {
+  ensureEnMessagesLoaded,
+  getEnMessagesVersion,
+  getLoadedEnMessages,
+  resetEnMessagesForTests,
+  setEnMessagesForTests,
+  subscribeEnMessages,
+  type EnMessagesDict,
+} from './enLoader';
 export {
   LANGUAGE_STORAGE_KEY,
   detectBrowserLanguage,
