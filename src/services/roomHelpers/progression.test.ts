@@ -1,11 +1,18 @@
 import { describe, expect, it } from 'vitest';
-import { makeTestRoomDoc } from '../firestoreTestHarness';
+import pokedexData from '../../../public/data/pokedex.json';
+import type { PokemonSpecies } from '../../types';
+import { makeTestPokemon, makeTestRoomDoc } from '../firestoreTestHarness';
 import {
   applyAdvanceExtendedCheckRoundInRoomDoc,
   applyCampaignJournalInRoomDoc,
   applyCloseExtendedCheckInRoomDoc,
+  applyEvolutionInRoomDoc,
   applyStartExtendedCheckInRoomDoc,
 } from './progression';
+
+const allSpecies = pokedexData as unknown as PokemonSpecies[];
+const bulbasaur = allSpecies.find((s) => s.id === 'bulbasaur')!;
+const ivysaur = allSpecies.find((s) => s.id === 'ivysaur')!;
 
 describe('roomHelpers/progression', () => {
   describe('applyAdvanceExtendedCheckRoundInRoomDoc', () => {
@@ -92,6 +99,200 @@ describe('roomHelpers/progression', () => {
       expect(res.campaignJournal.updatedAt).toBe(1700000009000);
       expect(res.firestoreFields.campaignJournal).toEqual(res.campaignJournal);
       expect(res.firestoreFields.updatedAt).toBe(1700000009000);
+    });
+  });
+
+  describe('applyEvolutionInRoomDoc', () => {
+    function makeEvoRoom(overrides: {
+      trainingPoints?: number;
+      heldItem?: string;
+      inventory?: Record<string, number>;
+    } = {}) {
+      const base = makeTestRoomDoc();
+      const alice = base.players.plr_alice;
+      return makeTestRoomDoc({
+        players: {
+          ...base.players,
+          plr_alice: {
+            ...alice,
+            team: [
+              makeTestPokemon('starter-bulbasaur', 'Bulba Alice', {
+                speciesId: bulbasaur.id,
+                trainingPoints: overrides.trainingPoints ?? 1,
+                heldItem: overrides.heldItem,
+              }),
+            ],
+            inventory: overrides.inventory ?? { 'leaf-stone': 2 },
+            pokedex: {
+              seenSpeciesIds: [bulbasaur.id],
+              caughtSpeciesIds: [bulbasaur.id],
+            },
+          },
+        },
+      });
+    }
+
+    it('rejects insufficient TP without mutating inventory, heldItem, pokedex, team, combatLog, or producing firestoreFields', () => {
+      const doc = makeEvoRoom({
+        trainingPoints: 1,
+        heldItem: 'everstone',
+        inventory: { 'leaf-stone': 2 },
+      });
+      const snapshot = structuredClone(doc);
+
+      const res = applyEvolutionInRoomDoc(
+        doc,
+        {
+          targetPlayerId: 'plr_alice',
+          pokemonId: 'starter-bulbasaur',
+          oldSpecies: bulbasaur,
+          newSpecies: ivysaur,
+          defenseMode: 'videogame',
+          tpCost: 5,
+          consumeHeldItem: true,
+          consumeInventoryItemId: 'leaf-stone',
+        },
+        'patch-evo-fail-tp',
+        1700000010000,
+      );
+
+      expect(res.ok).toBe(false);
+      expect(res.messageIt).toContain('Punti Allenamento insufficienti');
+      expect(res.updatedPokemon).toBeUndefined();
+      expect(res.updatedInventory).toBeUndefined();
+      expect(res.firestoreFields).toBeUndefined();
+      expect(doc).toEqual(snapshot);
+    });
+
+    it('rejects negative and NaN tpCost with zero Firestore writes and no item consumption', () => {
+      for (const badTpCost of [-1, Number.NaN]) {
+        const doc = makeEvoRoom({
+          trainingPoints: 10,
+          heldItem: 'metalcoperta',
+          inventory: { 'leaf-stone': 1 },
+        });
+        const snapshot = structuredClone(doc);
+
+        const res = applyEvolutionInRoomDoc(
+          doc,
+          {
+            targetPlayerId: 'plr_alice',
+            pokemonId: 'starter-bulbasaur',
+            oldSpecies: bulbasaur,
+            newSpecies: ivysaur,
+            defenseMode: 'videogame',
+            tpCost: badTpCost,
+            consumeHeldItem: true,
+            consumeInventoryItemId: 'leaf-stone',
+          },
+          'patch-evo-fail-invalid',
+          1700000011000,
+        );
+
+        expect(res.ok).toBe(false);
+        expect(res.messageIt).toContain('Costo in Punti Allenamento non valido');
+        expect(res.updatedPokemon).toBeUndefined();
+        expect(res.updatedInventory).toBeUndefined();
+        expect(res.firestoreFields).toBeUndefined();
+        expect(doc).toEqual(snapshot);
+      }
+    });
+
+    it('preserves the missing-stone error when required stone is absent from inventory', () => {
+      const doc = makeEvoRoom({
+        trainingPoints: 10,
+        inventory: { potion: 2 },
+      });
+
+      const res = applyEvolutionInRoomDoc(
+        doc,
+        {
+          targetPlayerId: 'plr_alice',
+          pokemonId: 'starter-bulbasaur',
+          oldSpecies: bulbasaur,
+          newSpecies: ivysaur,
+          defenseMode: 'videogame',
+          tpCost: 2,
+          consumeInventoryItemId: 'leaf-stone',
+        },
+        'patch-evo-missing-stone',
+        1700000012000,
+      );
+
+      expect(res.ok).toBe(false);
+      expect(res.messageIt).toContain('Strumento evolutivo mancante nello Zaino');
+      expect(res.firestoreFields).toBeUndefined();
+    });
+
+    it('succeeds with sufficient TP, consuming configured stone, updating pokedex, and logging evolution', () => {
+      const doc = makeEvoRoom({
+        trainingPoints: 5,
+        inventory: { 'leaf-stone': 2 },
+      });
+
+      const res = applyEvolutionInRoomDoc(
+        doc,
+        {
+          targetPlayerId: 'plr_alice',
+          pokemonId: 'starter-bulbasaur',
+          oldSpecies: bulbasaur,
+          newSpecies: ivysaur,
+          defenseMode: 'videogame',
+          tpCost: 3,
+          consumeInventoryItemId: 'leaf-stone',
+        },
+        'patch-evo-ok',
+        1700000013000,
+      );
+
+      expect(res.ok).toBe(true);
+      expect(res.updatedPokemon?.speciesId).toBe(ivysaur.id);
+      expect(res.updatedPokemon?.trainingPoints).toBe(2);
+      expect(res.updatedInventory?.['leaf-stone']).toBe(1);
+      expect(res.firestoreFields?.['players.plr_alice.inventory']).toEqual({
+        'leaf-stone': 1,
+      });
+      const pokedexField = res.firestoreFields?.['players.plr_alice.pokedex'] as {
+        caughtSpeciesIds: string[];
+      };
+      expect(pokedexField.caughtSpeciesIds).toContain(ivysaur.id);
+      const arenaField = res.firestoreFields?.arena as {
+        combatLog: Array<{ text: string }>;
+      };
+      expect(arenaField.combatLog).toHaveLength(1);
+      expect(arenaField.combatLog[0].text).toContain(ivysaur.name);
+    });
+
+    it('preserves Master tpCost: 0 override with 0 TP, consuming heldItem and logging success', () => {
+      const doc = makeEvoRoom({
+        trainingPoints: 0,
+        heldItem: 'metalcoperta',
+      });
+
+      const res = applyEvolutionInRoomDoc(
+        doc,
+        {
+          targetPlayerId: 'plr_alice',
+          pokemonId: 'starter-bulbasaur',
+          oldSpecies: bulbasaur,
+          newSpecies: ivysaur,
+          defenseMode: 'videogame',
+          tpCost: 0,
+          consumeHeldItem: true,
+        },
+        'patch-evo-master-zero',
+        1700000014000,
+      );
+
+      expect(res.ok).toBe(true);
+      expect(res.updatedPokemon?.speciesId).toBe(ivysaur.id);
+      expect(res.updatedPokemon?.heldItem).toBeUndefined();
+      expect(res.firestoreFields).toBeDefined();
+      const arenaField = res.firestoreFields?.arena as {
+        combatLog: Array<{ text: string }>;
+      };
+      expect(arenaField.combatLog).toHaveLength(1);
+      expect(arenaField.combatLog[0].text).toContain('strumento tenuto consumato');
     });
   });
 });
