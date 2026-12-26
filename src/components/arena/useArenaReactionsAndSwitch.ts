@@ -69,6 +69,8 @@ export interface UseArenaReactionsAndSwitchParams {
   syncTurnTrackerUpdate: ReturnType<typeof useArenaTurnTracker>['syncTurnTrackerUpdate'];
   incrementCombatantActions: ReturnType<typeof useArenaTurnTracker>['incrementCombatantActions'];
   enqueueDetectedEntryAbilities: ReturnType<typeof useArenaFieldAndSession>['enqueueDetectedEntryAbilities'];
+  effectiveMultiKoSelections?: Record<string, string>;
+  enableMasterPreviews?: boolean;
 }
 
 export function useArenaReactionsAndSwitch({
@@ -78,6 +80,8 @@ export function useArenaReactionsAndSwitch({
   syncTurnTrackerUpdate,
   incrementCombatantActions,
   enqueueDetectedEntryAbilities,
+  effectiveMultiKoSelections = {},
+  enableMasterPreviews = true,
 }: UseArenaReactionsAndSwitchParams) {
   const {
     data,
@@ -144,7 +148,6 @@ export function useArenaReactionsAndSwitch({
     setClashDamageApplied,
     activePendingReactions,
     multiKoQueue,
-    effectiveMultiKoSelections,
     attackerDerived,
     defenderDerived,
     buildCombatLogEntry,
@@ -1237,7 +1240,7 @@ export function useArenaReactionsAndSwitch({
   const emergencyPivotCandidates = useMemo<
     Array<{ refId: string; pokemon: PokemonInstance }>
   >(() => {
-    if (!pendingEmergencyPivot) return [];
+    if (!enableMasterPreviews || !pendingEmergencyPivot) return [];
     const { fromRefId, pokemonId } = pendingEmergencyPivot;
     const npc = findNpcTrainerForPokemon(
       activeNpcRoster,
@@ -1275,6 +1278,7 @@ export function useArenaReactionsAndSwitch({
       .filter((p) => p.instanceId !== pokemonId && p.currentHp > 0)
       .map((p) => ({ refId: p.instanceId, pokemon: p }));
   }, [
+    enableMasterPreviews,
     pendingEmergencyPivot,
     activeNpcRoster,
     activeArena.activeNpcTrainerId,

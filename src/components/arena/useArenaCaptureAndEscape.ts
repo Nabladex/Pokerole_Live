@@ -102,6 +102,7 @@ export interface UseArenaCaptureAndEscapeParams {
   syncTurnTrackerUpdate: (params: SyncTurnTrackerUpdateParams) => void;
   patchLiveBattle: (patch: Partial<RoomLiveBattleState>) => void;
   logCombatEvent: (kind: CombatLogEntry['kind'], text: string) => void;
+  enableMasterPreviews?: boolean;
 }
 
 export interface ExecuteLocalCaptureClaimParams {
@@ -205,6 +206,7 @@ export function useArenaCaptureAndEscape(
     uiRole,
     trainer,
     team,
+    enableMasterPreviews = true,
     activeSceneClock,
     activeArena,
     activeBattlefield,
@@ -261,7 +263,7 @@ export function useArenaCaptureAndEscape(
   });
 
   const captureParams = useMemo(() => {
-    if (!defender || !defenderSpecies) return null;
+    if (!enableMasterPreviews || !defender || !defenderSpecies) return null;
     return calculateCaptureParameters(defender, defenderSpecies, effectiveBallId, {
       inCave,
       isNight,
@@ -270,6 +272,7 @@ export function useArenaCaptureAndEscape(
       defenseMode: activeDefenseMode,
     });
   }, [
+    enableMasterPreviews,
     defender,
     defenderSpecies,
     effectiveBallId,
