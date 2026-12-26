@@ -6229,6 +6229,7 @@ export async function validateAndApplyRoomIntent(
       case 'live_battle_patch': {
         const validation = validatePlayerLiveBattlePatchIntent(
           roomDoc,
+          intent.playerId,
           payload.patch,
         );
         if (!validation.ok) {
@@ -6290,6 +6291,22 @@ export async function validateAndApplyRoomIntent(
         }
         if (!isBattleActiveInRoomDoc(roomDoc)) {
           return reject('Nessuna battaglia attiva.');
+        }
+        if (!isPlayerActiveBattleParticipantInRoomDoc(roomDoc, intent.playerId)) {
+          return reject(
+            'Azione consentita solo ai partecipanti della battaglia attiva.',
+          );
+        }
+        const currentAttackerId = roomDoc.arena.attackerId ?? null;
+        if (
+          currentAttackerId &&
+          !isPokemonOwnedByPlayerInRoomDoc(
+            roomDoc,
+            intent.playerId,
+            currentAttackerId,
+          )
+        ) {
+          return reject('Slot attaccante occupato da un altro combattente.');
         }
         if (!isPokemonOwnedByPlayerInRoomDoc(roomDoc, intent.playerId, refId)) {
           return reject('Pokémon attaccante non posseduto dal giocatore.');
@@ -6362,6 +6379,22 @@ export async function validateAndApplyRoomIntent(
         }
         if (!isBattleActiveInRoomDoc(roomDoc)) {
           return reject('Nessuna battaglia attiva.');
+        }
+        if (!isPlayerActiveBattleParticipantInRoomDoc(roomDoc, intent.playerId)) {
+          return reject(
+            'Azione consentita solo ai partecipanti della battaglia attiva.',
+          );
+        }
+        const currentDefenderId = roomDoc.arena.defenderId ?? null;
+        if (
+          currentDefenderId &&
+          !isPokemonOwnedByPlayerInRoomDoc(
+            roomDoc,
+            intent.playerId,
+            currentDefenderId,
+          )
+        ) {
+          return reject('Slot difensore occupato da un altro combattente.');
         }
         if (!isPokemonOwnedByPlayerInRoomDoc(roomDoc, intent.playerId, refId)) {
           return reject('Pokémon difensore non posseduto dal giocatore.');

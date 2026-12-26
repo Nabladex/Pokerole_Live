@@ -73,7 +73,10 @@ import {
   PLAYER_NON_OWNED_COMBAT_SAFE_KEYS,
   filterBattleSafePokemonPatch,
   isAllowedPlayerBattlefieldPatchInRoomDoc,
+  isOwnedPokemonInRoomDoc,
+  isPokemonOwnedByPlayerInRoomDoc,
   isTransientRoomIntentError,
+  validatePlayerLiveBattlePatchIntent,
 } from './roomHelpers';
 import {
   buildFreshRoomDocument,
@@ -861,6 +864,296 @@ describe('Shared arena intent validation policy & Master retry queue', () => {
       expect(firestoreMocks.runTransaction.mock.calls.length).toBe(
         txCallsBeforeLeave,
       );
+    });
+  });
+
+  describe('Battle participant, slot ownership, and team membership enforcement', () => {
+    function makeWildBattleWithBystanderRoom(): RoomDocument {
+      const room = buildFreshRoomDocument({
+        roomCode: 'ARENA-02',
+        hostId: 'master-1',
+        masterUid: 'uid-master-1',
+        trainerName: 'Master Oak',
+        trainerRank: 'master',
+        defenseMode: 'videogame',
+        patchId: 'init-2',
+        now: 2000,
+      });
+
+      room.players['plr_alice'] = {
+        ...room.players['master-1'],
+        playerId: 'plr_alice',
+        authUid: 'uid-alice',
+        trainerName: 'Alice',
+        role: 'player',
+        team: [
+          makePokemon('mon_alice_1', 'Pikachu'),
+          makePokemon('mon_alice_2', 'Eevee'),
+        ],
+        lastPatchId: 'alice-init',
+      };
+
+      room.players['plr_bob'] = {
+        ...room.players['master-1'],
+        playerId: 'plr_bob',
+        authUid: 'uid-bob',
+        trainerName: 'Bob',
+        role: 'player',
+        team: [makePokemon('mon_bob_1', 'Charmander')],
+        lastPatchId: 'bob-init',
+      };
+
+      const bossWild = makePokemon('boss_1', 'Wild Tyranitar');
+      bossWild.isWild = true;
+      room.wildRoster = [bossWild];
+
+      room.arena.battleStatus = 'active';
+      room.arena.attackerId = 'plr_alice:mon_alice_1';
+      room.arena.defenderId = 'wild:boss_1';
+      room.arena.battlefield = {
+        terrain: 'none',
+        battleFormat: '1v1',
+        attackerHazards: [],
+        defenderHazards: [],
+        attackerScreens: [],
+        defenderScreens: [],
+        allySideIds: ['plr_alice:mon_alice_1'],
+        foeSideIds: ['wild:boss_1'],
+      };
+      return room;
+    }
+
+    it('verifies team membership in isPokemonOwnedByPlayerInRoomDoc and isOwnedPokemonInRoomDoc', () => {
+      const room = makeWildBattleWithBystanderRoom();
+
+      // Reject phantom prefixed refIds, empty instanceIds, unknown bare IDs, and non-owned refs
+      expect(
+        isPokemonOwnedByPlayerInRoomDoc(room, 'plr_bob', 'plr_bob:nonexistent_mon'),
+      ).toBe(false);
+      expect(
+        isOwnedPokemonInRoomDoc(room, 'plr_bob', 'plr_bob:nonexistent_mon'),
+      ).toBe(false);
+      expect(isPokemonOwnedByPlayerInRoomDoc(room, 'plr_bob', 'plr_bob:')).toBe(
+        false,
+      );
+      expect(
+        isPokemonOwnedByPlayerInRoomDoc(room, 'plr_bob', 'nonexistent_mon'),
+      ).toBe(false);
+      expect(
+        isPokemonOwnedByPlayerInRoomDoc(room, 'plr_bob', 'plr_alice:mon_alice_1'),
+      ).toBe(false);
+      expect(
+        isPokemonOwnedByPlayerInRoomDoc(room, 'plr_bob', 'wild:boss_1'),
+      ).toBe(false);
+      expect(isPokemonOwnedByPlayerInRoomDoc(room, 'plr_bob', null)).toBe(false);
+
+      // Accept real team members (both prefixed and bare instanceId)
+      expect(
+        isPokemonOwnedByPlayerInRoomDoc(room, 'plr_bob', 'plr_bob:mon_bob_1'),
+      ).toBe(true);
+      expect(isPokemonOwnedByPlayerInRoomDoc(room, 'plr_bob', 'mon_bob_1')).toBe(
+        true,
+      );
+      expect(
+        isOwnedPokemonInRoomDoc(room, 'plr_bob', 'plr_bob:mon_bob_1'),
+      ).toBe(true);
+    });
+
+    it('rejects bystander arena_set_defender, arena_set_attacker, and live_battle_patch with zero room updates', async () => {
+      const room = makeWildBattleWithBystanderRoom();
+      const capture = setupTxCapture(room);
+
+      // Direct helper check for bystander live_battle_patch
+      expect(
+        validatePlayerLiveBattlePatchIntent(room, 'plr_bob', {
+          selectedMoveId: 'tackle',
+        }).ok,
+      ).toBe(false);
+      expect(
+        validatePlayerLiveBattlePatchIntent(room, 'plr_alice', {
+          selectedMoveId: 'tackle',
+        }).ok,
+      ).toBe(true);
+
+      // 1. Bystander arena_set_defender with phantom refId
+      const bystanderDefPhantom = await validateAndApplyRoomIntent(
+        'ARENA-02',
+        {
+          id: 'bystander-def-phantom',
+          kind: 'arena_set_defender',
+          playerId: 'plr_bob',
+          authUid: 'uid-bob',
+          status: 'pending',
+          createdAt: 2001,
+          payload: { refId: 'plr_bob:nonexistent_mon' },
+        },
+        room,
+      );
+      expect(bystanderDefPhantom.ok).toBe(false);
+
+      // 2. Bystander arena_set_defender with real owned refId
+      const bystanderDefReal = await validateAndApplyRoomIntent(
+        'ARENA-02',
+        {
+          id: 'bystander-def-real',
+          kind: 'arena_set_defender',
+          playerId: 'plr_bob',
+          authUid: 'uid-bob',
+          status: 'pending',
+          createdAt: 2002,
+          payload: { refId: 'plr_bob:mon_bob_1' },
+        },
+        room,
+      );
+      expect(bystanderDefReal.ok).toBe(false);
+
+      // 3. Bystander arena_set_attacker with real owned refId
+      const bystanderAtk = await validateAndApplyRoomIntent(
+        'ARENA-02',
+        {
+          id: 'bystander-atk',
+          kind: 'arena_set_attacker',
+          playerId: 'plr_bob',
+          authUid: 'uid-bob',
+          status: 'pending',
+          createdAt: 2003,
+          payload: { refId: 'plr_bob:mon_bob_1' },
+        },
+        room,
+      );
+      expect(bystanderAtk.ok).toBe(false);
+
+      // 4. Bystander live_battle_patch
+      const bystanderLivePatch = await validateAndApplyRoomIntent(
+        'ARENA-02',
+        {
+          id: 'bystander-live-patch',
+          kind: 'live_battle_patch',
+          playerId: 'plr_bob',
+          authUid: 'uid-bob',
+          status: 'pending',
+          createdAt: 2004,
+          payload: {
+            patch: {
+              selectedMoveId: 'tackle',
+              damageResult: null,
+              extraDice: 99,
+            },
+          },
+        },
+        room,
+      );
+      expect(bystanderLivePatch.ok).toBe(false);
+
+      expect(capture.updates).toHaveLength(0);
+      expect(firestoreMocks.deleteDoc).toHaveBeenCalledTimes(4);
+    });
+
+    it('rejects opposing-slot overwrites and phantom refIds from active participants, while allowing own-slot and empty-slot switches', async () => {
+      const room = makeWildBattleWithBystanderRoom();
+      const capture = setupTxCapture(room);
+
+      // Active participant plr_alice cannot overwrite wild defenderId slot
+      const overwriteWildDef = await validateAndApplyRoomIntent(
+        'ARENA-02',
+        {
+          id: 'alice-overwrite-wild-def',
+          kind: 'arena_set_defender',
+          playerId: 'plr_alice',
+          authUid: 'uid-alice',
+          status: 'pending',
+          createdAt: 2101,
+          payload: { refId: 'plr_alice:mon_alice_2' },
+        },
+        room,
+      );
+      expect(overwriteWildDef.ok).toBe(false);
+
+      // Active participant plr_alice cannot inject phantom refId into own slot
+      const phantomOwnSlot = await validateAndApplyRoomIntent(
+        'ARENA-02',
+        {
+          id: 'alice-phantom-atk',
+          kind: 'arena_set_attacker',
+          playerId: 'plr_alice',
+          authUid: 'uid-alice',
+          status: 'pending',
+          createdAt: 2102,
+          payload: { refId: 'plr_alice:nonexistent_mon' },
+        },
+        room,
+      );
+      expect(phantomOwnSlot.ok).toBe(false);
+
+      // Active participant in PvP cannot overwrite opponent's attackerId slot
+      const pvpRoom = makeActiveBattleRoom();
+      const pvpCapture = setupTxCapture(pvpRoom);
+      const overwriteOppAtk = await validateAndApplyRoomIntent(
+        'ARENA-01',
+        {
+          id: 'p2-overwrite-p1-atk',
+          kind: 'arena_set_attacker',
+          playerId: 'player-2',
+          authUid: 'uid-player-2',
+          status: 'pending',
+          createdAt: 2103,
+          payload: { refId: 'player-2:p2-mon-b' },
+        },
+        pvpRoom,
+      );
+      expect(overwriteOppAtk.ok).toBe(false);
+      expect(pvpCapture.updates).toHaveLength(0);
+
+      // Active participant plr_alice CAN switch her own attackerId slot with valid battlefieldPatch
+      const legitimateCapture = setupTxCapture(room);
+      const ownSwitchRes = await validateAndApplyRoomIntent(
+        'ARENA-02',
+        {
+          id: 'alice-switch-own-atk',
+          kind: 'arena_set_attacker',
+          playerId: 'plr_alice',
+          authUid: 'uid-alice',
+          status: 'pending',
+          createdAt: 2104,
+          payload: {
+            refId: 'plr_alice:mon_alice_2',
+            battlefieldPatch: {
+              allySideIds: ['plr_alice:mon_alice_2'],
+            },
+          },
+        },
+        room,
+      );
+      expect(ownSwitchRes.ok).toBe(true);
+      expect(legitimateCapture.updates).toHaveLength(1);
+      expect(legitimateCapture.updates[0]['arena.attackerId']).toBe(
+        'plr_alice:mon_alice_2',
+      );
+
+      // Active participant plr_alice (present in allySideIds) CAN fill an empty (null) attackerId slot
+      const emptySlotRoom = makeWildBattleWithBystanderRoom();
+      emptySlotRoom.arena.attackerId = null;
+      const emptySlotCapture = setupTxCapture(emptySlotRoom);
+      const fillEmptyRes = await validateAndApplyRoomIntent(
+        'ARENA-02',
+        {
+          id: 'alice-fill-empty-atk',
+          kind: 'arena_set_attacker',
+          playerId: 'plr_alice',
+          authUid: 'uid-alice',
+          status: 'pending',
+          createdAt: 2105,
+          payload: { refId: 'plr_alice:mon_alice_2' },
+        },
+        emptySlotRoom,
+      );
+      expect(fillEmptyRes.ok).toBe(true);
+      expect(emptySlotCapture.updates).toHaveLength(1);
+      expect(emptySlotCapture.updates[0]['arena.attackerId']).toBe(
+        'plr_alice:mon_alice_2',
+      );
+
+      expect(capture.updates).toHaveLength(0);
     });
   });
 });

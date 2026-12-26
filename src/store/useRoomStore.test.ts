@@ -4254,6 +4254,13 @@ describe('reconcileRoomDocument structural sharing and metadata-only snapshot st
 
     it('switchRoomArenaSlots enforces active-battle and ownership guards for non-master players', async () => {
       const doc = makeRoomDoc('ROOM-SWITCHROLE', 'player-1', 'Ash');
+      doc.players['player-1'].team = [
+        {
+          ...doc.players['player-1'].team[0],
+          instanceId: 'pk-1',
+          nickname: 'Pikachu',
+        },
+      ];
       doc.arena.battleStatus = 'idle';
       doc.arena.defenderId = 'wild:w-1';
 

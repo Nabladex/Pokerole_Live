@@ -1,6 +1,7 @@
 import type { BattlefieldState, PokemonInstance } from '../../types';
 import {
   PLAYER_NON_OWNED_COMBAT_SAFE_KEYS,
+  isPokemonOwnedByPlayerInRoomDoc,
   type PlayerCombatValidationContext,
 } from './combatValidation';
 import type { RoomDocument } from './shared';
@@ -51,18 +52,7 @@ export function isOwnedPokemonInRoomDoc(
   playerId: string | null | undefined,
   refOrInstanceId: string | null | undefined,
 ): boolean {
-  if (!refOrInstanceId || !playerId) return false;
-  const ownTeam = roomDoc?.players?.[playerId]?.team ?? [];
-  if (refOrInstanceId.startsWith(`${playerId}:`)) {
-    const instanceId = refOrInstanceId.slice(playerId.length + 1);
-    return (
-      Boolean(instanceId) && ownTeam.some((p) => p.instanceId === instanceId)
-    );
-  }
-  if (!refOrInstanceId.includes(':')) {
-    return ownTeam.some((p) => p.instanceId === refOrInstanceId);
-  }
-  return false;
+  return isPokemonOwnedByPlayerInRoomDoc(roomDoc, playerId, refOrInstanceId);
 }
 
 /**
