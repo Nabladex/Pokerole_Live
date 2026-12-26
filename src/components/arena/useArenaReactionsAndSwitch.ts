@@ -110,6 +110,7 @@ export function useArenaReactionsAndSwitch({
     updateRoomBattlefield,
     applyRoomBatonPassSwitch,
     isLive,
+    roomRole,
     activeDefenseMode,
     activeWeather,
     activeArena,
@@ -1015,6 +1016,26 @@ export function useArenaReactionsAndSwitch({
       }
     }
 
+    // P5A-C07: Precompute allySideIds / foeSideIds sync so Master switches can commit atomically
+    let sidesChanged = false;
+    let nextAllyIds: string[] = [];
+    let nextFoeIds: string[] = [];
+    if (isActuallyChanging && outgoingRefId && nextId) {
+      nextAllyIds = (activeBattlefield.allySideIds ?? []).map((id) =>
+        id === outgoingRefId ? nextId : id,
+      );
+      nextFoeIds = (activeBattlefield.foeSideIds ?? []).map((id) =>
+        id === outgoingRefId ? nextId : id,
+      );
+      sidesChanged =
+        nextAllyIds.some((id, idx) => id !== activeBattlefield.allySideIds?.[idx]) ||
+        nextFoeIds.some((id, idx) => id !== activeBattlefield.foeSideIds?.[idx]);
+    }
+    const sidesBattlefieldPatch = sidesChanged
+      ? { allySideIds: nextAllyIds, foeSideIds: nextFoeIds }
+      : undefined;
+    let sidesAppliedAtomically = false;
+
     if (isBatonPassSwitch && outgoing && incomingCandidate && nextId) {
       const batonArgs = {
         side,
@@ -1035,8 +1056,22 @@ export function useArenaReactionsAndSwitch({
         });
       }
     } else if (isLive) {
-      if (side === 'attacker') await setRoomAttacker(nextId);
-      else await setRoomDefender(nextId);
+      const canCombineBattlefield =
+        roomRole === 'master' && Boolean(sidesBattlefieldPatch);
+      if (side === 'attacker') {
+        await setRoomAttacker(
+          nextId,
+          canCombineBattlefield ? sidesBattlefieldPatch : undefined,
+        );
+      } else {
+        await setRoomDefender(
+          nextId,
+          canCombineBattlefield ? sidesBattlefieldPatch : undefined,
+        );
+      }
+      if (canCombineBattlefield) {
+        sidesAppliedAtomically = true;
+      }
     } else {
       if (side === 'attacker') setArenaAttacker(nextId);
       else setArenaDefender(nextId);
@@ -1048,29 +1083,18 @@ export function useArenaReactionsAndSwitch({
       });
     }
 
-    // P5A-C07: Keep allySideIds / foeSideIds in sync when switching a slot
-    if (isActuallyChanging && outgoingRefId && nextId) {
-      const nextAllyIds = (activeBattlefield.allySideIds ?? []).map((id) =>
-        id === outgoingRefId ? nextId : id,
-      );
-      const nextFoeIds = (activeBattlefield.foeSideIds ?? []).map((id) =>
-        id === outgoingRefId ? nextId : id,
-      );
-      const sidesChanged =
-        nextAllyIds.some((id, idx) => id !== activeBattlefield.allySideIds?.[idx]) ||
-        nextFoeIds.some((id, idx) => id !== activeBattlefield.foeSideIds?.[idx]);
-      if (sidesChanged) {
-        if (isLive) {
-          await updateRoomBattlefield({
-            allySideIds: nextAllyIds,
-            foeSideIds: nextFoeIds,
-          });
-        } else {
-          updateArenaBattlefield({
-            allySideIds: nextAllyIds,
-            foeSideIds: nextFoeIds,
-          });
-        }
+    // P5A-C07: Keep allySideIds / foeSideIds in sync when not already applied atomically
+    if (sidesChanged && !sidesAppliedAtomically) {
+      if (isLive) {
+        await updateRoomBattlefield({
+          allySideIds: nextAllyIds,
+          foeSideIds: nextFoeIds,
+        });
+      } else {
+        updateArenaBattlefield({
+          allySideIds: nextAllyIds,
+          foeSideIds: nextFoeIds,
+        });
       }
     }
     setPostMoveAppliedForRoll(false);

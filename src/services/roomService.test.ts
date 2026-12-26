@@ -229,7 +229,10 @@ import {
   releaseRoomPlayerSeatTransaction,
   resolveRoomPendingReactionByIdTransaction,
   restoreRoomFromSnapshotTransaction,
+  sendWildToRoomArenaTransaction,
+  setRoomBattleFormationTransaction,
   updateRoomFieldsTransaction,
+  updateRoomFieldsWithBattlefieldTransaction,
 } from './roomService';
 import {
   runClearActivePendingReaction,
@@ -14817,6 +14820,364 @@ describe('End-of-round atomic commit helper & transaction', () => {
     expect(firestoreMocks.runTransaction).toHaveBeenCalledTimes(1);
     expect(firestoreMocks.updateDoc).not.toHaveBeenCalled();
     expect(txUpdate).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe('Consolidated room transactions (1v1 NPC deploy, 2v2/Horde deploy, Master Arena switch)', () => {
+  beforeEach(() => {
+    firestoreMocks.runTransaction.mockReset();
+    firestoreMocks.updateDoc.mockReset();
+    firestoreMocks.setDoc.mockReset();
+  });
+
+  function makeConsolidatedRoom(): RoomDocument {
+    const room = buildFreshRoomDocument({
+      roomCode: 'CONS-0001',
+      hostId: 'master-1',
+      masterUid: 'master-uid',
+      trainerName: 'Master Oak',
+      trainerRank: 'master',
+      defenseMode: 'videogame',
+      patchId: 'init-cons',
+      now: 1000,
+    });
+    const ashMonA = makeDummyPokemon('ash-mon-a', 'Pikachu', 6);
+    const ashMonB = makeDummyPokemon('ash-mon-b', 'Bulbasaur', 6);
+    room.players['player-1'] = {
+      ...room.players['master-1'],
+      playerId: 'player-1',
+      authUid: 'uid-player-1',
+      trainerName: 'Ash',
+      role: 'player',
+      team: [ashMonA, ashMonB],
+      lastPatchId: 'p1-init',
+    };
+    const npcLead = makeDummyPokemon('npc-mon-1', 'Geodude', 5);
+    const npcPartner = makeDummyPokemon('npc-mon-2', 'Onix', 7);
+    room.npcRoster = [
+      {
+        id: 'npc-brock',
+        name: 'Brock',
+        title: 'Capopalestra',
+        rank: 'starter',
+        team: [npcLead, npcPartner],
+      },
+    ];
+    room.wildRoster = [makeDummyPokemon('wild-existing', 'Pidgey', 4)];
+    room.arena.battleStatus = 'active';
+    room.arena.attackerId = 'player-1:ash-mon-a';
+    room.arena.defenderId = 'wild:wild-existing';
+    room.arena.battlefield = {
+      ...(room.arena.battlefield ?? {}),
+      terrain: 'none',
+      battleFormat: '2v2',
+      allySideIds: ['player-1:ash-mon-a', 'player-1:ash-mon-b'],
+      foeSideIds: ['wild:wild-existing', 'wild:npc-mon-2'],
+      attackerHazards: [],
+      defenderHazards: [],
+      attackerScreens: [],
+      defenderScreens: [],
+    };
+    return room;
+  }
+
+  it('sendWildToRoomArenaTransaction consolidates wildBatch + wild deploy + NPC replacement into 1 runTransaction', async () => {
+    const room = makeConsolidatedRoom();
+    const npcTeam = room.npcRoster![0].team;
+    const lead = npcTeam[0];
+    const txUpdate = vi.fn();
+
+    firestoreMocks.runTransaction.mockImplementation(
+      async (_db: unknown, cb: (tx: unknown) => Promise<unknown>) =>
+        cb({
+          get: async () => ({
+            exists: () => true,
+            data: () => structuredClone(room),
+          }),
+          update: txUpdate,
+        }),
+    );
+
+    const ok = await sendWildToRoomArenaTransaction(
+      'CONS-0001',
+      lead,
+      'Master Oak',
+      {
+        wildBatch: npcTeam,
+        npcReplacement: {
+          npcTrainerId: 'npc-brock',
+          nextPokemonId: lead.instanceId,
+          slot: 'defender',
+          updatedNextPokemon: lead,
+        },
+        nextPatchId: 'patch-npc-1v1',
+      },
+    );
+
+    expect(ok).toBe(true);
+    expect(firestoreMocks.runTransaction).toHaveBeenCalledTimes(1);
+    expect(firestoreMocks.updateDoc).not.toHaveBeenCalled();
+    expect(txUpdate).toHaveBeenCalledTimes(1);
+
+    const updatePayload = txUpdate.mock.calls[0][1] as Record<string, unknown>;
+    const updatedWildIds = (updatePayload.wildRoster as PokemonInstance[]).map(
+      (p) => p.instanceId,
+    );
+    expect(updatedWildIds).toContain('npc-mon-1');
+    expect(updatedWildIds).toContain('npc-mon-2');
+    expect(updatedWildIds).toContain('wild-existing');
+
+    const updatedArena = updatePayload.arena as RoomDocument['arena'];
+    expect(updatedArena.battleStatus).toBe('active');
+    expect(updatedArena.defenderId).toBe('wild:npc-mon-1');
+    expect(updatedArena.activeNpcTrainerId).toBe('npc-brock');
+    expect(
+      (updatePayload.liveBattle as { lastActorName?: string }).lastActorName,
+    ).toBe('Master Oak');
+  });
+
+  it('sendWildToRoomArenaTransaction aborts with 0 writes and surfaces error reason when npcReplacement returns ok: false', async () => {
+    const room = makeConsolidatedRoom();
+    const npcTeam = room.npcRoster![0].team;
+    const lead = npcTeam[0];
+    const txUpdate = vi.fn();
+    let capturedReason: string | null = null;
+
+    firestoreMocks.runTransaction.mockImplementation(
+      async (_db: unknown, cb: (tx: unknown) => Promise<unknown>) =>
+        cb({
+          get: async () => ({
+            exists: () => true,
+            data: () => structuredClone(room),
+          }),
+          update: txUpdate,
+        }),
+    );
+
+    const ok = await sendWildToRoomArenaTransaction(
+      'CONS-0001',
+      lead,
+      'Master Oak',
+      {
+        wildBatch: npcTeam,
+        npcReplacement: {
+          npcTrainerId: 'npc-missing',
+          nextPokemonId: lead.instanceId,
+          slot: 'defender',
+          updatedNextPokemon: lead,
+        },
+        onFailure: (reason) => {
+          capturedReason = reason;
+        },
+      },
+    );
+
+    expect(ok).toBe(false);
+    expect(capturedReason).toBe('Allenatore PNG non trovato.');
+    expect(firestoreMocks.runTransaction).toHaveBeenCalledTimes(1);
+    expect(txUpdate).not.toHaveBeenCalled();
+
+    // Also verify sendRoomWildToArena surfaces the reason into store errorMessage
+    const original = useRoomStore.getState();
+    try {
+      useRoomStore.setState({
+        roomCode: 'CONS-0001',
+        playerId: 'master-1',
+        role: 'master',
+        status: 'connected',
+        roomDoc: room,
+        errorMessage: null,
+      });
+      const sent = await useRoomStore.getState().sendRoomWildToArena(lead, {
+        wildBatch: npcTeam,
+        npcReplacement: {
+          npcTrainerId: 'npc-missing',
+          nextPokemonId: lead.instanceId,
+          slot: 'defender',
+          updatedNextPokemon: lead,
+        },
+      });
+      expect(sent).toBe(false);
+      expect(useRoomStore.getState().errorMessage).toBe(
+        'Allenatore PNG non trovato.',
+      );
+      expect(txUpdate).not.toHaveBeenCalled();
+    } finally {
+      useRoomStore.setState({
+        roomCode: original.roomCode,
+        playerId: original.playerId,
+        role: original.role,
+        status: original.status,
+        roomDoc: original.roomDoc,
+        errorMessage: original.errorMessage,
+      });
+    }
+  });
+
+  it('setRoomBattleFormationTransaction merges wildBatch and updates 2v2/Horde arena formation in 1 runTransaction', async () => {
+    const room = makeConsolidatedRoom();
+    const horde = [
+      makeDummyPokemon('horde-1', 'Zubat #1', 4),
+      makeDummyPokemon('horde-2', 'Zubat #2', 4),
+      makeDummyPokemon('horde-3', 'Zubat #3', 4),
+    ];
+    const txUpdate = vi.fn();
+
+    firestoreMocks.runTransaction.mockImplementation(
+      async (_db: unknown, cb: (tx: unknown) => Promise<unknown>) =>
+        cb({
+          get: async () => ({
+            exists: () => true,
+            data: () => structuredClone(room),
+          }),
+          update: txUpdate,
+        }),
+    );
+
+    const nextArena = await setRoomBattleFormationTransaction('CONS-0001', {
+      allySideIds: ['player-1:ash-mon-a'],
+      foeSideIds: ['wild:horde-1', 'wild:horde-2', 'wild:horde-3'],
+      battleFormat: 'horde',
+      attackerId: 'player-1:ash-mon-a',
+      defenderId: 'wild:horde-1',
+      activeNpcTrainerId: null,
+      wildBatch: horde,
+    });
+
+    expect(nextArena).not.toBeNull();
+    expect(nextArena?.battlefield?.battleFormat).toBe('horde');
+    expect(nextArena?.battlefield?.foeSideIds).toEqual([
+      'wild:horde-1',
+      'wild:horde-2',
+      'wild:horde-3',
+    ]);
+    expect(firestoreMocks.runTransaction).toHaveBeenCalledTimes(1);
+    expect(firestoreMocks.updateDoc).not.toHaveBeenCalled();
+    expect(txUpdate).toHaveBeenCalledTimes(1);
+
+    const updatePayload = txUpdate.mock.calls[0][1] as Record<string, unknown>;
+    const updatedWildIds = (updatePayload.wildRoster as PokemonInstance[]).map(
+      (p) => p.instanceId,
+    );
+    expect(updatedWildIds.slice(0, 3)).toEqual([
+      'horde-1',
+      'horde-2',
+      'horde-3',
+    ]);
+    expect(updatedWildIds).toContain('wild-existing');
+  });
+
+  it('Master setRoomAttacker / setRoomDefender with battlefieldPatch commits combatant + battlefield in 1 runTransaction while player path keeps intent flow', async () => {
+    const room = makeConsolidatedRoom();
+    const txUpdate = vi.fn();
+
+    firestoreMocks.runTransaction.mockImplementation(
+      async (_db: unknown, cb: (tx: unknown) => Promise<unknown>) =>
+        cb({
+          get: async () => ({
+            exists: () => true,
+            data: () => structuredClone(room),
+          }),
+          update: txUpdate,
+        }),
+    );
+
+    // Direct helper check
+    await updateRoomFieldsWithBattlefieldTransaction(
+      'CONS-0001',
+      { 'arena.attackerId': 'player-1:ash-mon-b' },
+      {
+        allySideIds: ['player-1:ash-mon-b', 'player-1:ash-mon-a'],
+        foeSideIds: ['wild:wild-existing', 'wild:npc-mon-2'],
+      },
+    );
+    expect(firestoreMocks.runTransaction).toHaveBeenCalledTimes(1);
+    expect(txUpdate).toHaveBeenCalledTimes(1);
+    const directPayload = txUpdate.mock.calls[0][1] as Record<string, unknown>;
+    expect(directPayload['arena.attackerId']).toBe('player-1:ash-mon-b');
+    expect(
+      (directPayload['arena.battlefield'] as { allySideIds?: string[] })
+        .allySideIds,
+    ).toEqual(['player-1:ash-mon-b', 'player-1:ash-mon-a']);
+
+    // Store Master switch check (1 tx per switch)
+    const original = useRoomStore.getState();
+    try {
+      firestoreMocks.runTransaction.mockClear();
+      txUpdate.mockClear();
+      useRoomStore.setState({
+        roomCode: 'CONS-0001',
+        playerId: 'master-1',
+        role: 'master',
+        status: 'connected',
+        roomDoc: room,
+        errorMessage: null,
+      });
+
+      const atkOk = await useRoomStore
+        .getState()
+        .setRoomAttacker('player-1:ash-mon-b', {
+          allySideIds: ['player-1:ash-mon-b', 'player-1:ash-mon-a'],
+          foeSideIds: ['wild:wild-existing', 'wild:npc-mon-2'],
+        });
+      expect(atkOk).toBe(true);
+      expect(firestoreMocks.runTransaction).toHaveBeenCalledTimes(1);
+      expect(txUpdate).toHaveBeenCalledTimes(1);
+      const atkPayload = txUpdate.mock.calls[0][1] as Record<string, unknown>;
+      expect(atkPayload['arena.attackerId']).toBe('player-1:ash-mon-b');
+      expect(
+        (atkPayload['arena.battlefield'] as { allySideIds?: string[] })
+          .allySideIds,
+      ).toEqual(['player-1:ash-mon-b', 'player-1:ash-mon-a']);
+
+      firestoreMocks.runTransaction.mockClear();
+      txUpdate.mockClear();
+      const defOk = await useRoomStore
+        .getState()
+        .setRoomDefender('wild:npc-mon-1', {
+          allySideIds: ['player-1:ash-mon-a', 'player-1:ash-mon-b'],
+          foeSideIds: ['wild:npc-mon-1', 'wild:npc-mon-2'],
+        });
+      expect(defOk).toBe(true);
+      expect(firestoreMocks.runTransaction).toHaveBeenCalledTimes(1);
+      expect(txUpdate).toHaveBeenCalledTimes(1);
+      const defPayload = txUpdate.mock.calls[0][1] as Record<string, unknown>;
+      expect(defPayload['arena.defenderId']).toBe('wild:npc-mon-1');
+      expect(
+        (defPayload['arena.battlefield'] as { foeSideIds?: string[] })
+          .foeSideIds,
+      ).toEqual(['wild:npc-mon-1', 'wild:npc-mon-2']);
+
+      // Non-master player switch still submits intent via setDoc (0 runTransaction calls)
+      firestoreMocks.runTransaction.mockClear();
+      firestoreMocks.setDoc.mockResolvedValueOnce(undefined);
+      useRoomStore.setState({
+        roomCode: 'CONS-0001',
+        playerId: 'player-1',
+        role: 'player',
+        status: 'connected',
+        roomDoc: room,
+        errorMessage: null,
+      });
+      const playerOk = await useRoomStore
+        .getState()
+        .setRoomAttacker('player-1:ash-mon-b', {
+          allySideIds: ['player-1:ash-mon-b', 'player-1:ash-mon-a'],
+          foeSideIds: ['wild:wild-existing', 'wild:npc-mon-2'],
+        });
+      expect(playerOk).toBe(true);
+      expect(firestoreMocks.runTransaction).not.toHaveBeenCalled();
+      expect(firestoreMocks.setDoc).toHaveBeenCalledTimes(1);
+    } finally {
+      useRoomStore.setState({
+        roomCode: original.roomCode,
+        playerId: original.playerId,
+        role: original.role,
+        status: original.status,
+        roomDoc: original.roomDoc,
+        errorMessage: original.errorMessage,
+      });
+    }
   });
 });
 

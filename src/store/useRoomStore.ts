@@ -98,6 +98,7 @@ import type {
 } from '../services/roomHelpers/map';
 import type {
   PlayerSyncDataField,
+  SendWildToRoomArenaOptions,
   UpdateRoomTurnTrackerParams,
 } from '../services/roomService';
 import type { LiveRoomRuntimeActions } from './liveRoomRuntime';
@@ -299,8 +300,14 @@ export interface RoomStoreState {
       | ((prev: PokemonInstance) => PokemonInstance),
   ) => Promise<boolean>;
 
-  setRoomAttacker: (refId: string | null) => Promise<boolean>;
-  setRoomDefender: (refId: string | null) => Promise<boolean>;
+  setRoomAttacker: (
+    refId: string | null,
+    battlefieldPatch?: Partial<BattlefieldState>,
+  ) => Promise<boolean>;
+  setRoomDefender: (
+    refId: string | null,
+    battlefieldPatch?: Partial<BattlefieldState>,
+  ) => Promise<boolean>;
   switchRoomArenaSlots: (
     params: SwitchRoomArenaSlotsParams,
   ) => Promise<boolean>;
@@ -489,7 +496,10 @@ export interface RoomStoreState {
   addRoomWild: (pokemon: PokemonInstance) => Promise<boolean>;
   saveRoomWildBatch: (pokemons: readonly PokemonInstance[]) => Promise<boolean>;
   removeRoomWild: (instanceId: string) => Promise<boolean>;
-  sendRoomWildToArena: (pokemon: PokemonInstance) => Promise<boolean>;
+  sendRoomWildToArena: (
+    pokemon: PokemonInstance,
+    options?: SendWildToRoomArenaOptions,
+  ) => Promise<boolean>;
 
   setRoomInitiativeOrder: (
     order: InitiativeEntry[],

@@ -94,6 +94,7 @@ export interface BattleFormationPayload {
   turnTracker?: TurnTrackerState;
   pendingEntryAbilities?: PendingEntryAbilityPrompt[];
   logEntry?: CombatLogEntry | { kind: CombatLogEntry['kind']; text: string };
+  wildBatch?: readonly PokemonInstance[];
 }
 
 export function applyBattleFormationInArena(
@@ -172,14 +173,21 @@ export function applyBattleFormationInRoomDoc(
   now: number = Date.now(),
 ): {
   nextArena: ArenaState;
+  nextWildRoster?: PokemonInstance[];
   firestoreFields: Record<string, unknown>;
 } {
   const normalizedDoc = normalizeRoomDocument(roomDoc);
   const nextArena = applyBattleFormationInArena(normalizedDoc.arena, payload, now);
+  const hasWildBatch = Boolean(payload.wildBatch && payload.wildBatch.length > 0);
+  const nextWildRoster = hasWildBatch
+    ? mergeWildRosterBatch(normalizedDoc.wildRoster ?? [], payload.wildBatch!)
+    : undefined;
   return {
     nextArena,
+    ...(nextWildRoster ? { nextWildRoster } : {}),
     firestoreFields: stripUndefined({
       arena: nextArena,
+      ...(nextWildRoster ? { wildRoster: nextWildRoster } : {}),
       updatedAt: now,
     }),
   };

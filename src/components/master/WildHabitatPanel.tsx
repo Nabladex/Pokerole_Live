@@ -189,11 +189,10 @@ export function WildHabitatPanel({
                     activeData.movesMap,
                     activeDefenseMode,
                   );
-                  const saved = await saveWildBatch(horde);
-                  if (!saved) return;
                   await deployMultiFormationToArena({
                     foePokemons: horde,
                     battleFormat: horde.length >= 3 ? 'horde' : '2v2',
+                    wildBatchToSave: horde,
                   });
                 });
               }}
