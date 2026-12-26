@@ -3,7 +3,6 @@ import {
   getEffectiveAbilityId,
   hasAbility,
   resolveStanceChangeBeforeMove,
-  shouldRestoreIceFace,
 } from '../../engine/abilities';
 import {
   applyNonStackingStatChange,
@@ -259,15 +258,23 @@ export function resolveCombatHitResolutionState(params: {
   const post = payload.postMoveEffects;
   const netDamage = Math.max(0, payload.netDamage ?? 0);
 
-  // 1. Accendilotta (Stance Change) pre-mossa
+  // 1. Accendilotta (Stance Change) pre-mossa — Corebook v3.0 [p. 552]:
+  // forma bloccata a inizio round, avviso morbido + override Master in caso di mismatch
   if (attacker && payload.move) {
-    const stance = resolveStanceChangeBeforeMove(attacker, payload.move);
+    const stance = resolveStanceChangeBeforeMove(attacker, payload.move, {
+      currentRound: nextArena.round,
+      masterOverride: payload.masterOverride,
+    });
     if (stance.changed) {
       attacker = {
         ...attacker,
         bladeFormeActive: stance.nextBladeFormeActive,
       };
-      if (stance.logText) autoNotes.push(stance.logText);
+    }
+    if (stance.warningIt) {
+      autoNotes.push(stance.warningIt);
+    } else if (stance.logText) {
+      autoNotes.push(stance.logText);
     }
   }
 
@@ -336,17 +343,8 @@ export function resolveCombatHitResolutionState(params: {
     }
   }
 
-  // Restore Ice Face if weather became hail/snow
-  if (nextWeather === 'hail' || nextWeather === 'snow') {
-    if (defender && shouldRestoreIceFace(defender, nextWeather)) {
-      defender = { ...defender, iceFaceBroken: false, iceFaceHp: 2 };
-      autoNotes.push(`❄️ ${defender.nickname}: Gelofaccia ripristinata!`);
-    }
-    if (attacker && shouldRestoreIceFace(attacker, nextWeather)) {
-      attacker = { ...attacker, iceFaceBroken: false, iceFaceHp: 2 };
-      autoNotes.push(`❄️ ${attacker.nickname}: Gelofaccia ripristinata!`);
-    }
-  }
+  // Gelofaccia (Corebook v3.0 [p. 566]) restores only at end of round after
+  // staying one full round under Hail/Snow (handled in processEndOfRoundStatuses).
 
   // 3. Tracciamento ultimo danno del Round (Contrattacco / Specchiovelo / Metalscoppio / Vendetta / Valanga)
   const damagePoolRolled =

@@ -3,7 +3,9 @@ import {
   isImmuneToIntimidate,
   resolveEntryAbilityApplication,
   resolveStatChangeWithAbilities,
-  shouldRestoreIceFace,
+  type AbilityFieldContext,
+  type AbilityTrackedPokemon,
+  type ExtremeWeatherBattlefieldState,
 } from '../../engine/abilities';
 import { applyNonStackingStatChange } from '../../engine/combat';
 import {
@@ -80,7 +82,7 @@ export function cleanPokemonOnSwitchOut(
   pokemon: PokemonInstance,
 ): PokemonInstance {
   const base = clearSwitchResetVolatiles(pokemon);
-  const cleaned: PokemonInstance = {
+  const cleaned: AbilityTrackedPokemon = {
     ...base,
     statuses: Array.isArray(base.statuses)
       ? base.statuses.filter((s) => !isTemporaryStatus(s.id))
@@ -98,6 +100,8 @@ export function cleanPokemonOnSwitchOut(
   };
   delete cleaned.volatileAbilityId;
   delete cleaned.bladeFormeActive;
+  delete cleaned.stanceLockedRound;
+  delete cleaned.iceFaceHailRounds;
   delete cleaned.lastDamageTakenThisRound;
   delete cleaned.substituteHp;
   delete cleaned.perishSongRounds;
@@ -155,6 +159,7 @@ export function applyStatDeltaMapWithAbilities(params: {
   allowMasterOverride?: boolean;
   stacking?: boolean;
   outcomes?: CombatStatChangeOutcome[];
+  fieldContext?: AbilityFieldContext;
 }): ArenaState {
   let nextArena = params.arena;
   const sourceSide: 'attacker' | 'defender' =
@@ -201,6 +206,7 @@ export function applyStatDeltaMapWithAbilities(params: {
         stat: statKey,
         delta,
         isSelfInflicted: params.isSelfInflicted,
+        fieldContext: params.fieldContext,
       });
       if (piped.reasonIt) {
         params.logs.push(piped.reasonIt);
@@ -278,6 +284,26 @@ export function applyStatDeltaMapWithAbilities(params: {
           debuff: applied.debuff,
           ...(piped.reasonIt ? { reasonIt: piped.reasonIt } : {}),
         });
+        if (piped.reactiveStatBoost) {
+          const boostRes = applySingle(
+            params.targetSide,
+            piped.reactiveStatBoost.stat,
+            piped.reactiveStatBoost.delta,
+            false,
+          );
+          const trackedTarget = params.targetPokemon as AbilityTrackedPokemon;
+          trackedTarget[piped.reactiveStatBoost.markFlag] = true;
+          params.outcomes?.push({
+            side: params.targetSide,
+            stat: piped.reactiveStatBoost.stat,
+            delta: piped.reactiveStatBoost.delta,
+            effectiveDelta: piped.reactiveStatBoost.delta,
+            changed: boostRes.changed,
+            netValue: boostRes.netValue,
+            buff: boostRes.buff,
+            debuff: boostRes.debuff,
+          });
+        }
       } else {
         const modKey =
           params.targetSide === 'attacker'
@@ -369,6 +395,8 @@ export interface ApplyEntryAbilityOptions {
   targetAbilityIdsByRef?: Record<string, string[]>;
   immuneTargetRefIds?: string[];
   masterOverride?: boolean;
+  stealItem?: boolean;
+  itemsMap?: Record<string, import('../../types').ItemData>;
 }
 
 export function applyEntryAbilityPromptInArena(params: {
@@ -443,8 +471,12 @@ export function applyEntryAbilityPromptInArena(params: {
       : 'defenderModifierChannels';
 
   const resolved = resolveEntryAbilityApplication(prompt, {
+    actor: updatedActorPokemon,
     opponent: updatedOpponentPokemon,
     opponentModifiers: arena[targetModKey],
+    stealItem: params.options?.stealItem,
+    itemsMap: params.options?.itemsMap,
+    masterOverride: params.options?.masterOverride,
   });
 
   let affectedTargetRefIds: string[] | undefined;
@@ -465,24 +497,20 @@ export function applyEntryAbilityPromptInArena(params: {
       logText = `⚠️ ${prompt.pokemonName} (${prompt.abilityNameIt}): ${overwriteCheck.reasonIt}`;
     } else {
       nextWeather = resolved.weather;
-      const prevField = ensureBattlefield(nextArena.battlefield);
+      const prevField = ensureBattlefield(
+        nextArena.battlefield,
+      ) as ExtremeWeatherBattlefieldState;
+      const nextField: ExtremeWeatherBattlefieldState = {
+        ...prevField,
+        weatherRoundsLeft: resolved.weatherRounds ?? 0,
+        extremeWeatherOwnerId: resolved.extremeWeatherOwnerId ?? null,
+      };
       nextArena = {
         ...nextArena,
-        battlefield: {
-          ...prevField,
-          weatherRoundsLeft: resolved.weatherRounds ?? 0,
-        },
+        battlefield: nextField,
       };
       const roundsTxt = resolved.weatherRounds ? ` (${resolved.weatherRounds} round)` : '';
       logText = `🌦️ ${prompt.pokemonName} (${prompt.abilityNameIt}): meteo impostato su ${resolved.weather}${roundsTxt}.`;
-      if (nextWeather === 'hail' || nextWeather === 'snow') {
-        if (updatedActorPokemon && shouldRestoreIceFace(updatedActorPokemon, nextWeather)) {
-          updatedActorPokemon = { ...updatedActorPokemon, iceFaceBroken: false, iceFaceHp: 2 };
-        }
-        if (updatedOpponentPokemon && shouldRestoreIceFace(updatedOpponentPokemon, nextWeather)) {
-          updatedOpponentPokemon = { ...updatedOpponentPokemon, iceFaceBroken: false, iceFaceHp: 2 };
-        }
-      }
     }
   } else if (
     (prompt.effectKind === 'terrain' || prompt.effectKind === 'hadron-engine') &&
@@ -574,8 +602,7 @@ export function applyEntryAbilityPromptInArena(params: {
             );
             continue;
           }
-          const effAb = getEffectiveAbilityId(evalTarget);
-          if (effAb === 'agonismo' || effAb === 'defiant') {
+          if (piped.reactiveStatBoost) {
             affected.push(refId);
             inverted.push(refId);
             nextArena = applyStatDeltaMapWithAbilities({
@@ -590,33 +617,22 @@ export function applyEntryAbilityPromptInArena(params: {
               arena: nextArena,
               targetSide,
               targetPokemon: undefined,
-              changes: { strength: 2 },
+              changes: {
+                [piped.reactiveStatBoost.stat]: piped.reactiveStatBoost.delta,
+              },
               isSelfInflicted: true,
               logs: extraLogs,
             });
-            outcomeDetails.push(`${labelFor(refId)}: -1 Forza -> Agonismo (+2 Forza)`);
-            continue;
-          }
-          if (effAb === 'tenacia' || effAb === 'competitive') {
-            affected.push(refId);
-            inverted.push(refId);
-            nextArena = applyStatDeltaMapWithAbilities({
-              arena: nextArena,
-              targetSide,
-              targetPokemon: undefined,
-              changes: { strength: -1 },
-              isSelfInflicted: false,
-              logs: extraLogs,
-            });
-            nextArena = applyStatDeltaMapWithAbilities({
-              arena: nextArena,
-              targetSide,
-              targetPokemon: undefined,
-              changes: { special: 2 },
-              isSelfInflicted: true,
-              logs: extraLogs,
-            });
-            outcomeDetails.push(`${labelFor(refId)}: -1 Forza -> Tenacia (+2 Speciale)`);
+            if (oppMon) {
+              (oppMon as AbilityTrackedPokemon)[
+                piped.reactiveStatBoost.markFlag
+              ] = true;
+            }
+            const boostLabel =
+              piped.reactiveStatBoost.abilityId === 'agonismo'
+                ? 'Agonismo (+2 Forza)'
+                : 'Tenacia (+2 Speciale)';
+            outcomeDetails.push(`${labelFor(refId)}: -1 Forza -> ${boostLabel}`);
             continue;
           }
         }
@@ -718,10 +734,22 @@ export function applyEntryAbilityPromptInArena(params: {
       logText = `👁️ ${prompt.pokemonName} (${prompt.abilityNameIt}): ${updatedOpponentPokemon.nickname} perde ${loss} Volontà.`;
     }
   } else if (prompt.effectKind === 'frisk') {
-    const itemId = resolved.revealedItemId ?? updatedOpponentPokemon?.heldItem;
-    logText = itemId
-      ? `🔍 ${prompt.pokemonName} (${prompt.abilityNameIt}): rivela lo strumento tenuto "${itemId}"!`
-      : `🔍 ${prompt.pokemonName} (${prompt.abilityNameIt}): l'avversario non tiene alcuno strumento.`;
+    if (resolved.stolenItemId) {
+      if (resolved.updatedActor) {
+        updatedActorPokemon = resolved.updatedActor;
+      }
+      if (resolved.updatedOpponent) {
+        updatedOpponentPokemon = resolved.updatedOpponent;
+      }
+      logText = `🔍 ${resolved.logText}`;
+    } else {
+      const itemId = resolved.revealedItemId ?? updatedOpponentPokemon?.heldItem;
+      logText = params.options?.stealItem
+        ? `🔍 ${resolved.logText}`
+        : itemId
+          ? `🔍 ${prompt.pokemonName} (${prompt.abilityNameIt}): rivela lo strumento tenuto "${itemId}"!`
+          : `🔍 ${prompt.pokemonName} (${prompt.abilityNameIt}): l'avversario non tiene alcuno strumento.`;
+    }
   } else if (prompt.effectKind === 'trace') {
     if (updatedActorPokemon && resolved.setVolatileAbilityId) {
       updatedActorPokemon = {
@@ -803,16 +831,6 @@ export function applyEntryAbilityPromptInArena(params: {
         logText = `🧬 ${prompt.pokemonName} (${prompt.abilityNameIt}): si trasforma in ${fallbackSnapshot.copiedName} copiando statistiche, mosse e modificatori dell'avversario!`;
       }
     }
-  }
-
-  // Restore Ice Face if entering into hail/snow
-  if (
-    (nextWeather === 'hail' || nextWeather === 'snow') &&
-    updatedActorPokemon &&
-    shouldRestoreIceFace(updatedActorPokemon, nextWeather)
-  ) {
-    updatedActorPokemon = { ...updatedActorPokemon, iceFaceBroken: false, iceFaceHp: 2 };
-    extraLogs.push(`❄️ ${updatedActorPokemon.nickname}: Gelofaccia ripristinata dalla neve!`);
   }
 
   if (extraLogs.length > 0) {

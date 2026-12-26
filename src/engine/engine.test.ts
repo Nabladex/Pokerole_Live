@@ -5398,10 +5398,19 @@ describe('alpha-2.3.S Blocco B - Abilità Meccaniche Complete', () => {
     expect(eisRes.finalDamage).toBe(2);
     expect(eisRes.nextIceFaceHp).toBe(0);
     expect(eisRes.setIceFaceBroken).toBe(true);
-    expect(shouldRestoreIceFace({ ...eiscue, iceFaceBroken: true }, 'hail')).toBe(true);
-    expect(shouldRestoreIceFace({ ...eiscue, iceFaceBroken: true }, 'sunny')).toBe(false);
+    expect(shouldRestoreIceFace({ ...eiscue, iceFaceBroken: true }, 'hail')).toBe(false);
+    expect(
+      shouldRestoreIceFace({ ...eiscue, iceFaceBroken: true }, 'hail', {
+        completedFullRoundInWeather: true,
+      }),
+    ).toBe(true);
+    expect(
+      shouldRestoreIceFace({ ...eiscue, iceFaceBroken: true }, 'sunny', {
+        completedFullRoundInWeather: true,
+      }),
+    ).toBe(false);
 
-    // Accendilotta (Scudo <-> Spada)
+    // Accendilotta (forma bloccata a inizio round: avviso morbido in caso di mismatch)
     const aegislash = mkB({
       abilityId: 'accendilotta',
       bladeFormeActive: false,
@@ -5411,8 +5420,9 @@ describe('alpha-2.3.S Blocco B - Abilità Meccaniche Complete', () => {
       aegislash,
       mkMv({ id: 'metaltestata', nameIt: 'Metaltestata', category: 'Physical' }),
     );
-    expect(toBlade.changed).toBe(true);
-    expect(toBlade.nextBladeFormeActive).toBe(true);
+    expect(toBlade.changed).toBe(false);
+    expect(toBlade.allowed).toBe(false);
+    expect(toBlade.nextBladeFormeActive).toBe(false);
 
     const bladeDerived = calculateDerivedStats(
       { ...aegislash, bladeFormeActive: true },
@@ -5426,8 +5436,9 @@ describe('alpha-2.3.S Blocco B - Abilità Meccaniche Complete', () => {
       { ...aegislash, bladeFormeActive: true },
       mkMv({ id: 'scudo-reale', nameIt: 'Scudo Reale', category: 'Support' }),
     );
-    expect(toShield.changed).toBe(true);
-    expect(toShield.nextBladeFormeActive).toBe(false);
+    expect(toShield.changed).toBe(false);
+    expect(toShield.allowed).toBe(false);
+    expect(toShield.nextBladeFormeActive).toBe(true);
 
     // Fuggifuggi / Passoindietro (Corebook 3.0 p. 565, 577: riattivabile ogni volta che scende da >50% a <=50% PS)
     const wimpod = mkB({ nickname: 'Wimpod', abilityId: 'fuggifuggi', emergencyExitTriggered: false });
@@ -15604,17 +15615,24 @@ describe('Corebook v3.0 — Centralized Ability Damage Modifiers & Ice Face HP',
     expect(overflowRoll.nextIceFaceHp).toBe(0);
     expect(overflowRoll.setIceFaceBroken).toBe(true);
 
-    // 5. Hail restores Ice Face to 2 HP via shouldRestoreIceFace and resolveCombatHitResolutionState
+    // 5. Hail restores broken Ice Face only after a full round (not on immediate weather activation or 1-HP chip)
     const brokenEiscue: PokemonInstance = {
       ...eiscue,
       iceFaceBroken: true,
       iceFaceHp: 0,
     };
-    expect(shouldRestoreIceFace(brokenEiscue, 'hail')).toBe(true);
-    expect(shouldRestoreIceFace(eiscueAfterHit1, 'hail')).toBe(true);
-    expect(shouldRestoreIceFace({ ...eiscue, iceFaceHp: 2, iceFaceBroken: false }, 'hail')).toBe(
-      false,
-    );
+    expect(shouldRestoreIceFace(brokenEiscue, 'hail')).toBe(false);
+    expect(
+      shouldRestoreIceFace(brokenEiscue, 'hail', { completedFullRoundInWeather: true }),
+    ).toBe(true);
+    expect(
+      shouldRestoreIceFace(eiscueAfterHit1, 'hail', { completedFullRoundInWeather: true }),
+    ).toBe(false);
+    expect(
+      shouldRestoreIceFace({ ...eiscue, iceFaceHp: 2, iceFaceBroken: false }, 'hail', {
+        completedFullRoundInWeather: true,
+      }),
+    ).toBe(false);
 
     const hailRes = resolveCombatHitResolutionState({
       arena: {
@@ -15629,8 +15647,8 @@ describe('Corebook v3.0 — Centralized Ability Damage Modifiers & Ice Face HP',
         weather: 'hail',
       },
     });
-    expect(hailRes.defenderPokemon?.iceFaceBroken).toBe(false);
-    expect(hailRes.defenderPokemon?.iceFaceHp).toBe(2);
+    expect(hailRes.defenderPokemon?.iceFaceBroken).toBe(true);
+    expect(hailRes.defenderPokemon?.iceFaceHp).toBe(0);
 
     // 6. cleanPokemonAfterBattle deletes iceFaceHp (both capture.ts and encounters.ts)
     const cleanedCapture = cleanPokemonAfterBattle({
@@ -25913,43 +25931,48 @@ describe('Corebook v3.0 [p. 552, 566, 580, 584, 592]: Bypass scopes, Gelofaccia 
       bladeFormeActive: false,
     });
 
-    // Non-Scudo Reale Support moves (e.g. Danzaspada, Tossina) switch to Shield Forme
+    // Corebook v3.0 [p. 552]: Forme is locked at start of round; mismatched categories warn without mid-round toggling
     const swordsDance = resolveStanceChangeBeforeMove(
       aegislashBlade,
       mkMove({ id: 'danzaspada', nameIt: 'Danzaspada', category: 'Support', power: 0 }),
     );
-    expect(swordsDance.changed).toBe(true);
-    expect(swordsDance.nextBladeFormeActive).toBe(false);
+    expect(swordsDance.changed).toBe(false);
+    expect(swordsDance.allowed).toBe(false);
+    expect(swordsDance.nextBladeFormeActive).toBe(true);
 
     const toxic = resolveStanceChangeBeforeMove(
       aegislashBlade,
       mkMove({ id: 'tossina', nameIt: 'Tossina', category: 'Support', power: 0 }),
     );
-    expect(toxic.changed).toBe(true);
-    expect(toxic.nextBladeFormeActive).toBe(false);
+    expect(toxic.changed).toBe(false);
+    expect(toxic.allowed).toBe(false);
+    expect(toxic.nextBladeFormeActive).toBe(true);
 
-    // Already in Shield Forme: Support move does not emit a redundant change
+    // Already in Shield Forme: Support move is allowed without change
     const alreadyShield = resolveStanceChangeBeforeMove(
       aegislashShield,
       mkMove({ id: 'danzaspada', nameIt: 'Danzaspada', category: 'Support', power: 0 }),
     );
     expect(alreadyShield.changed).toBe(false);
+    expect(alreadyShield.allowed).toBe(true);
     expect(alreadyShield.nextBladeFormeActive).toBe(false);
 
-    // Physical and Special moves switch Shield -> Blade Forme
+    // Shield Forme with Physical/Special moves warns and does not toggle mid-round
     const physToBlade = resolveStanceChangeBeforeMove(
       aegislashShield,
       mkMove({ id: 'spadasolenne', nameIt: 'Spadasolenne', category: 'Physical', power: 3 }),
     );
-    expect(physToBlade.changed).toBe(true);
-    expect(physToBlade.nextBladeFormeActive).toBe(true);
+    expect(physToBlade.changed).toBe(false);
+    expect(physToBlade.allowed).toBe(false);
+    expect(physToBlade.nextBladeFormeActive).toBe(false);
 
     const specToBlade = resolveStanceChangeBeforeMove(
       aegislashShield,
       mkMove({ id: 'palla-ombra', nameIt: 'Palla Ombra', category: 'Special', power: 3 }),
     );
-    expect(specToBlade.changed).toBe(true);
-    expect(specToBlade.nextBladeFormeActive).toBe(true);
+    expect(specToBlade.changed).toBe(false);
+    expect(specToBlade.allowed).toBe(false);
+    expect(specToBlade.nextBladeFormeActive).toBe(false);
   });
 
   it('Gelofaccia [p. 566]: absorbs up to 2 damage from Special and Physical moves, overflows to HP, and ignores Support moves', () => {
