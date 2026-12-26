@@ -1,4 +1,6 @@
+import { useEffect, useState } from 'react';
 import {
+  SlidersHorizontal,
   Trash2,
   X,
 } from 'lucide-react';
@@ -23,6 +25,11 @@ import {
 import { PokemonSprite } from '../PokemonSprite';
 import { RankBadge } from '../RankBadge';
 import { TypeBadge } from '../TypeBadge';
+import {
+  CombatantQuickEditSheet,
+  quickEditHelpers,
+  type QuickEditAnchorRect,
+} from './CombatantQuickEditSheet';
 import {
   formatCombatantDisplayName,
   resolveCombatantOwnerBadge,
@@ -61,6 +68,45 @@ export function ArenaBattleHud({ ctx }: { ctx: MasterUiCtx }) {
     handleSelectSlotAsAttacker,
     handleToggleManualTarget,
   } = ctx;
+
+  const [quickEditRefId, setQuickEditRefId] = useState<string | null>(null);
+  const [quickEditAnchorRect, setQuickEditAnchorRect] =
+    useState<QuickEditAnchorRect | null>(null);
+
+  const openQuickEdit = (refId: string, triggerEl?: HTMLElement | null) => {
+    if (triggerEl && typeof triggerEl.getBoundingClientRect === 'function') {
+      const rect = triggerEl.getBoundingClientRect();
+      setQuickEditAnchorRect({
+        top: rect.top,
+        left: rect.left,
+        right: rect.right,
+        bottom: rect.bottom,
+        width: rect.width,
+        height: rect.height,
+      });
+    } else {
+      setQuickEditAnchorRect(null);
+    }
+    setQuickEditRefId(refId);
+  };
+
+  const closeQuickEdit = () => {
+    setQuickEditRefId(null);
+    setQuickEditAnchorRect(null);
+  };
+
+  useEffect(() => {
+    if (!quickEditRefId) return;
+    const exists = Boolean(
+      combatantsById[quickEditRefId] ||
+        (quickEditRefId === attackerRefId && attacker) ||
+        (quickEditRefId === defenderRefId && defender),
+    );
+    if (!exists) {
+      setQuickEditRefId(null);
+      setQuickEditAnchorRect(null);
+    }
+  }, [quickEditRefId, combatantsById, attackerRefId, defenderRefId, attacker, defender]);
 
   const weatherLabelMap: Record<string, string> = {
     none: 'Sereno / Normale',
@@ -236,6 +282,16 @@ export function ArenaBattleHud({ ctx }: { ctx: MasterUiCtx }) {
                   : slot.pkmn?.transformedState?.copiedTypes?.length
                     ? slot.pkmn.transformedState.copiedTypes
                     : (slot.sp?.types ?? []);
+              const slotResolvedMods =
+                quickEditHelpers.resolveCombatantModifiersForRef(
+                  activeArena,
+                  slot.refId,
+                  attackerRefId,
+                  defenderRefId,
+                );
+              const slotStageChips = quickEditHelpers.getActiveStatStageChips(
+                slotResolvedMods.modifiers,
+              );
 
               return [
                 <div
@@ -333,6 +389,25 @@ export function ArenaBattleHud({ ctx }: { ctx: MasterUiCtx }) {
                         {isTurnActive ? 'Torna di turno' : 'Agisci'}
                       </button>
                     )}
+                    {slot.pkmn && slot.refId && (
+                      <button
+                        type="button"
+                        onClick={(e) =>
+                          openQuickEdit(slot.refId!, e.currentTarget)
+                        }
+                        title={`Modifica rapida ${displayName} (PS, PV, Stati, Stadi)`}
+                        aria-label={`Modifica rapida ${displayName}`}
+                        aria-haspopup="dialog"
+                        aria-expanded={quickEditRefId === slot.refId}
+                        className="pr-btn-compact inline-flex shrink-0 items-center gap-1 rounded-md border border-[var(--pr-border-strong)] bg-[var(--pr-surface-alt)] px-2 py-0.5 text-[10px] font-bold text-[var(--pr-text)] transition-colors hover:border-[var(--pr-accent-gold)]/60 hover:bg-[var(--pr-surface-hover)]"
+                      >
+                        <SlidersHorizontal
+                          className="h-3 w-3"
+                          aria-hidden="true"
+                        />
+                        <span className="hidden sm:inline">Modifica</span>
+                      </button>
+                    )}
                   </div>
 
                   {slot.pkmn && slot.sp ? (
@@ -407,7 +482,8 @@ export function ArenaBattleHud({ ctx }: { ctx: MasterUiCtx }) {
                         </div>
                         {(slot.pkmn.statuses.length > 0 ||
                           slot.pkmn.flinched ||
-                          (slot.pkmn.substituteHp ?? 0) > 0) && (
+                          (slot.pkmn.substituteHp ?? 0) > 0 ||
+                          slotStageChips.length > 0) && (
                           <div className="flex flex-wrap gap-1 pt-0.5">
                             {slot.pkmn.statuses.map((st) => (
                               <span
@@ -429,6 +505,20 @@ export function ArenaBattleHud({ ctx }: { ctx: MasterUiCtx }) {
                                 🧸 Sostituto ({slot.pkmn.substituteHp} PS)
                               </span>
                             )}
+                            {slotStageChips.map((chip) => (
+                              <span
+                                key={`${slot.side}-stage-${chip.key}`}
+                                title={`${chip.fullLabel}: ${chip.value > 0 ? `+${chip.value}` : chip.value}`}
+                                className={`font-mono-num inline-flex items-center rounded border px-1.5 py-0.5 text-[10px] font-bold ${
+                                  chip.value > 0
+                                    ? 'border-[var(--pr-accent-emerald)]/45 bg-[var(--pr-accent-emerald)]/15 text-[var(--pr-accent-emerald)]'
+                                    : 'border-[var(--pr-accent-crimson)]/45 bg-[var(--pr-accent-crimson)]/15 text-[var(--pr-accent-crimson-text)]'
+                                }`}
+                              >
+                                {chip.shortLabel}{' '}
+                                {chip.value > 0 ? `+${chip.value}` : chip.value}
+                              </span>
+                            ))}
                           </div>
                         )}
                       </div>
@@ -562,6 +652,17 @@ export function ArenaBattleHud({ ctx }: { ctx: MasterUiCtx }) {
                           activeTurnEntry.refId === slotRefId &&
                           !isKo,
                       );
+                      const slotResolvedMods =
+                        quickEditHelpers.resolveCombatantModifiersForRef(
+                          activeArena,
+                          slotRefId,
+                          attackerRefId,
+                          defenderRefId,
+                        );
+                      const slotStageChips =
+                        quickEditHelpers.getActiveStatStageChips(
+                          slotResolvedMods.modifiers,
+                        );
 
                       return (
                         <div
@@ -597,17 +698,35 @@ export function ArenaBattleHud({ ctx }: { ctx: MasterUiCtx }) {
                                 </span>
                               )}
                             </div>
-                            <button
-                              type="button"
-                              title="Rimuovi dallo schieramento"
-                              aria-label={`Rimuovi ${slotDisplayName} dallo schieramento`}
-                              onClick={() =>
-                                handleRemoveSlotFromSide(column.side, slotRefId)
-                              }
-                              className="pr-btn-compact rounded p-0.5 text-[var(--pr-text-muted)] hover:bg-[var(--pr-surface-hover)] hover:text-[var(--pr-text)]"
-                            >
-                              <X className="h-3.5 w-3.5" aria-hidden="true" />
-                            </button>
+                            <div className="flex shrink-0 items-center gap-0.5">
+                              <button
+                                type="button"
+                                title={`Modifica rapida ${slotDisplayName} (PS, PV, Stati, Stadi)`}
+                                aria-label={`Modifica rapida ${slotDisplayName}`}
+                                aria-haspopup="dialog"
+                                aria-expanded={quickEditRefId === slotRefId}
+                                onClick={(e) =>
+                                  openQuickEdit(slotRefId, e.currentTarget)
+                                }
+                                className="pr-btn-compact inline-flex items-center rounded border border-[var(--pr-border-strong)] bg-[var(--pr-surface-alt)] p-0.5 text-[var(--pr-text)] transition-colors hover:border-[var(--pr-accent-gold)]/60 hover:bg-[var(--pr-surface-hover)]"
+                              >
+                                <SlidersHorizontal
+                                  className="h-3.5 w-3.5"
+                                  aria-hidden="true"
+                                />
+                              </button>
+                              <button
+                                type="button"
+                                title="Rimuovi dallo schieramento"
+                                aria-label={`Rimuovi ${slotDisplayName} dallo schieramento`}
+                                onClick={() =>
+                                  handleRemoveSlotFromSide(column.side, slotRefId)
+                                }
+                                className="pr-btn-compact rounded p-0.5 text-[var(--pr-text-muted)] hover:bg-[var(--pr-surface-hover)] hover:text-[var(--pr-text)]"
+                              >
+                                <X className="h-3.5 w-3.5" aria-hidden="true" />
+                              </button>
+                            </div>
                           </div>
 
                           <div className="flex items-center gap-2">
@@ -656,6 +775,22 @@ export function ArenaBattleHud({ ctx }: { ctx: MasterUiCtx }) {
                                     +{mon.statuses.length - 2}
                                   </span>
                                 )}
+                                {slotStageChips.map((chip) => (
+                                  <span
+                                    key={`hud-multi-stage-${slotRefId}-${chip.key}`}
+                                    title={`${chip.fullLabel}: ${chip.value > 0 ? `+${chip.value}` : chip.value}`}
+                                    className={`font-mono-num inline-flex items-center rounded border px-1 py-0.5 text-[9px] font-bold ${
+                                      chip.value > 0
+                                        ? 'border-[var(--pr-accent-emerald)]/45 bg-[var(--pr-accent-emerald)]/15 text-[var(--pr-accent-emerald)]'
+                                        : 'border-[var(--pr-accent-crimson)]/45 bg-[var(--pr-accent-crimson)]/15 text-[var(--pr-accent-crimson-text)]'
+                                    }`}
+                                  >
+                                    {chip.shortLabel}{' '}
+                                    {chip.value > 0
+                                      ? `+${chip.value}`
+                                      : chip.value}
+                                  </span>
+                                ))}
                               </div>
                             </div>
                           </div>
@@ -844,6 +979,12 @@ export function ArenaBattleHud({ ctx }: { ctx: MasterUiCtx }) {
           </div>
         )}
       </section>
+      <CombatantQuickEditSheet
+        refId={quickEditRefId}
+        anchorRect={quickEditAnchorRect}
+        onClose={closeQuickEdit}
+        ctx={ctx}
+      />
     </>
   );
 }
