@@ -11,6 +11,7 @@ import type {
   PendingReactionPrompt,
   PokemonEgg,
   PokemonInstance,
+  RoomMapAssetDocument,
   RoomMapSecretsDocument,
   RoomMapState,
   StatModifiers,
@@ -257,13 +258,57 @@ function evictMapAssetUrls(
 
 function clearMapAssetCache(
   set?: (partial: Partial<RoomStoreState>) => void,
+  forceClearStore = false,
 ) {
   const hadEntries = mapAssetCache.size > 0;
   mapAssetCache.clear();
   mapAssetInFlight.clear();
-  if (hadEntries) {
+  if (hadEntries || forceClearStore) {
     set?.({ mapAssetUrlsById: {} });
   }
+}
+
+async function loadRoomMapAsset(
+  get: () => RoomStoreState,
+  set: (partial: Partial<RoomStoreState>) => void,
+  assetId: string,
+): Promise<string | null> {
+  const trimmedId = typeof assetId === 'string' ? assetId.trim() : '';
+  if (!trimmedId) return null;
+  const cached = mapAssetCache.get(trimmedId);
+  if (cached) return cached;
+  const state = get();
+  const activeRoomCode = state.roomCode;
+  if (!activeRoomCode) return null;
+
+  const existingInFlight = mapAssetInFlight.get(trimmedId);
+  if (existingInFlight) return existingInFlight;
+
+  const expectedSeq = connectionSeq;
+  let loadPromise: Promise<string | null> | null = null;
+  loadPromise = (async () => {
+    try {
+      const asset = await fetchRoomMapAsset(activeRoomCode, trimmedId);
+      if (!asset?.dataUrl) return null;
+      if (
+        connectionSeq !== expectedSeq ||
+        get().roomCode !== activeRoomCode
+      ) {
+        return null;
+      }
+      cacheMapAssetUrl(trimmedId, asset.dataUrl, set);
+      return asset.dataUrl;
+    } catch {
+      return null;
+    } finally {
+      if (mapAssetInFlight.get(trimmedId) === loadPromise) {
+        mapAssetInFlight.delete(trimmedId);
+      }
+    }
+  })();
+
+  mapAssetInFlight.set(trimmedId, loadPromise);
+  return loadPromise;
 }
 const processingIntentIds = new Set<string>();
 const queuedPendingIntents = new Map<string, RoomIntentDocument>();
@@ -6381,44 +6426,8 @@ export function createLiveRoomRuntimeActions(
         return runMasterMapAction(get, set, { kind: 'set_active_map', mapId });
       },
 
-      ensureRoomMapAssetLoaded: async (assetId) => {
-        const trimmedId = typeof assetId === 'string' ? assetId.trim() : '';
-        if (!trimmedId) return null;
-        const cached = mapAssetCache.get(trimmedId);
-        if (cached) return cached;
-        const state = get();
-        const activeRoomCode = state.roomCode;
-        if (!activeRoomCode) return null;
-
-        const existingInFlight = mapAssetInFlight.get(trimmedId);
-        if (existingInFlight) return existingInFlight;
-
-        const expectedSeq = connectionSeq;
-        let loadPromise: Promise<string | null> | null = null;
-        loadPromise = (async () => {
-          try {
-            const asset = await fetchRoomMapAsset(activeRoomCode, trimmedId);
-            if (!asset?.dataUrl) return null;
-            if (
-              connectionSeq !== expectedSeq ||
-              get().roomCode !== activeRoomCode
-            ) {
-              return null;
-            }
-            cacheMapAssetUrl(trimmedId, asset.dataUrl, set);
-            return asset.dataUrl;
-          } catch {
-            return null;
-          } finally {
-            if (mapAssetInFlight.get(trimmedId) === loadPromise) {
-              mapAssetInFlight.delete(trimmedId);
-            }
-          }
-        })();
-
-        mapAssetInFlight.set(trimmedId, loadPromise);
-        return loadPromise;
-      },
+      ensureRoomMapAssetLoaded: async (assetId) =>
+        loadRoomMapAsset(get, set, assetId),
 
       upsertRoomMapScene: async (scene, options) => {
         const state = get();
@@ -7225,6 +7234,122 @@ export function createLiveRoomRuntimeActions(
         );
       },
 
+      exportRoomSnapshot: async () => {
+        const state = get();
+        if (!state.roomDoc) return null;
+        if (!requireMasterRole(state, set)) return null;
+
+        const expectedRoomCode = state.roomCode;
+        const expectedSeq = connectionSeq;
+
+        const referencedAssetIds: string[] = [];
+        const seenAssetIds = new Set<string>();
+        const initialMaps = state.roomDoc.mapState?.maps ?? [];
+        for (const scene of initialMaps) {
+          if (
+            scene.backgroundKind !== 'image' ||
+            scene.imageUrl ||
+            !scene.imageAssetId
+          ) {
+            continue;
+          }
+          const trimmedId = scene.imageAssetId.trim();
+          if (!trimmedId || seenAssetIds.has(trimmedId)) continue;
+          seenAssetIds.add(trimmedId);
+          referencedAssetIds.push(trimmedId);
+        }
+
+        const uncachedAssetIds = referencedAssetIds.filter((assetId) => {
+          const cached = mapAssetCache.get(assetId);
+          if (typeof cached === 'string' && /^data:image\//i.test(cached)) {
+            return false;
+          }
+          const storeUrl = Object.prototype.hasOwnProperty.call(
+            state.mapAssetUrlsById ?? {},
+            assetId,
+          )
+            ? state.mapAssetUrlsById[assetId]
+            : undefined;
+          return !(
+            typeof storeUrl === 'string' && /^data:image\//i.test(storeUrl)
+          );
+        });
+
+        const fetchedById = new Map<string, string>();
+        if (uncachedAssetIds.length > 0) {
+          const settled = await Promise.allSettled(
+            uncachedAssetIds.map(async (assetId) => ({
+              assetId,
+              dataUrl: await loadRoomMapAsset(get, set, assetId),
+            })),
+          );
+          for (const item of settled) {
+            if (
+              item.status === 'fulfilled' &&
+              item.value.dataUrl &&
+              /^data:image\//i.test(item.value.dataUrl)
+            ) {
+              fetchedById.set(item.value.assetId, item.value.dataUrl);
+            }
+          }
+        }
+
+        const latestState = get();
+        if (
+          !latestState.roomDoc ||
+          connectionSeq !== expectedSeq ||
+          latestState.roomCode !== expectedRoomCode
+        ) {
+          return null;
+        }
+        if (!requireMasterRole(latestState, set)) return null;
+
+        const mergedAssets = new Map<string, string>(mapAssetCache);
+        for (const [assetId, dataUrl] of Object.entries(
+          latestState.mapAssetUrlsById ?? {},
+        )) {
+          if (!mergedAssets.has(assetId)) {
+            mergedAssets.set(assetId, dataUrl);
+          }
+        }
+        for (const [assetId, dataUrl] of fetchedById) {
+          if (!mergedAssets.has(assetId)) {
+            mergedAssets.set(assetId, dataUrl);
+          }
+        }
+
+        const missingAssetIds: string[] = [];
+        const seenMissing = new Set<string>();
+        const latestMaps = latestState.roomDoc.mapState?.maps ?? [];
+        for (const scene of latestMaps) {
+          if (
+            scene.backgroundKind !== 'image' ||
+            scene.imageUrl ||
+            !scene.imageAssetId
+          ) {
+            continue;
+          }
+          const rawId = scene.imageAssetId;
+          const trimmedId = rawId.trim();
+          if (!trimmedId || seenMissing.has(trimmedId)) continue;
+          const cachedUrl = mergedAssets.get(rawId) ?? mergedAssets.get(trimmedId);
+          if (
+            typeof cachedUrl !== 'string' ||
+            !/^data:image\//i.test(cachedUrl)
+          ) {
+            seenMissing.add(trimmedId);
+            missingAssetIds.push(trimmedId);
+          }
+        }
+
+        const json = exportLiveRoomSnapshotJson(
+          latestState.roomDoc,
+          undefined,
+          mergedAssets,
+        );
+        return { json, missingAssetIds };
+      },
+
       restoreRoomFromSnapshot: async (rawJson) => {
         const state = get();
         if (!state.roomCode) {
@@ -7280,12 +7405,29 @@ export function createLiveRoomRuntimeActions(
             };
           }
           try {
+            let uploadedAssets: RoomMapAssetDocument[] = [];
             const res = await restoreRoomFromSnapshotTransaction(
               state.roomCode,
               parsed.snapshot,
+              {
+                onAssetsUploaded: (assets) => {
+                  uploadedAssets = assets;
+                },
+              },
             );
-            if (res.ok && get().errorMessage) {
-              set({ errorMessage: null });
+            if (res.ok) {
+              clearMapAssetCache(set, true);
+              if (uploadedAssets.length > 0) {
+                for (const asset of uploadedAssets) {
+                  if (asset.assetId && asset.dataUrl) {
+                    mapAssetCache.set(asset.assetId, asset.dataUrl);
+                  }
+                }
+                syncMapAssetCacheToStore(set);
+              }
+              if (get().errorMessage) {
+                set({ errorMessage: null });
+              }
             }
             return res;
           } catch (err) {

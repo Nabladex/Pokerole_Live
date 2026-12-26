@@ -804,6 +804,10 @@ export interface RoomStoreState {
     targetPlayerId?: string,
   ) => Promise<{ ok: boolean; ribbonName?: string; errorIt?: string }>;
   exportCurrentRoomSnapshotJson: () => string | null;
+  exportRoomSnapshot: () => Promise<{
+    json: string;
+    missingAssetIds: string[];
+  } | null>;
   restoreRoomFromSnapshot: (
     rawJson: string,
   ) => Promise<{ ok: boolean; error?: string; playersRestoredCount: number }>;
@@ -1541,6 +1545,7 @@ export const useRoomStore = create<RoomStoreState>()(
           set({ errorMessage: LIVE_ROOM_RUNTIME_LOAD_ERROR });
           return null;
         },
+        exportRoomSnapshot: delegateAsync('exportRoomSnapshot', null),
         restoreRoomFromSnapshot: delegateAsync('restoreRoomFromSnapshot', {
           ok: false,
           error: LIVE_ROOM_RUNTIME_LOAD_ERROR,

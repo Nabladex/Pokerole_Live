@@ -10,6 +10,7 @@ export type ToolkitBackupPanelProps = Pick<
   | 'pendingSnapshot'
   | 'roomCode'
   | 'setPendingSnapshot'
+  | 'snapshotExporting'
   | 'snapshotRestoring'
   | 'snapshotStatusMsg'
 >;
@@ -22,6 +23,7 @@ export function ToolkitBackupPanel({
   pendingSnapshot,
   roomCode,
   setPendingSnapshot,
+  snapshotExporting,
   snapshotRestoring,
   snapshotStatusMsg,
 }: ToolkitBackupPanelProps) {
@@ -61,11 +63,16 @@ export function ToolkitBackupPanel({
             <div className="flex flex-wrap items-center gap-2.5">
               <button
                 type="button"
-                onClick={handleExportRoomSnapshot}
-                className="pr-btn-primary text-xs"
+                disabled={snapshotExporting || snapshotRestoring}
+                onClick={() => void handleExportRoomSnapshot()}
+                className="pr-btn-primary text-xs disabled:opacity-50"
               >
                 <Download className="h-4 w-4" aria-hidden="true" />
-                <span>Esporta Snapshot Stanza Live (.json)</span>
+                <span>
+                  {snapshotExporting
+                    ? 'Esportazione in corso...'
+                    : 'Esporta Snapshot Stanza Live (.json)'}
+                </span>
               </button>
 
               <label className="pr-btn-secondary cursor-pointer text-xs">
@@ -88,7 +95,9 @@ export function ToolkitBackupPanel({
                 className={`rounded-lg border px-3 py-2 text-xs font-semibold ${
                   snapshotStatusMsg.kind === 'ok'
                     ? 'border-[var(--pr-accent-emerald)]/45 bg-emerald-500/15 text-[var(--pr-accent-emerald)]'
-                    : 'border-[var(--pr-accent-crimson)]/45 bg-rose-500/15 text-[var(--pr-accent-crimson-text)]'
+                    : snapshotStatusMsg.kind === 'warn'
+                      ? 'border-amber-400/60 bg-amber-500/15 text-[var(--pr-accent-gold)]'
+                      : 'border-[var(--pr-accent-crimson)]/45 bg-rose-500/15 text-[var(--pr-accent-crimson-text)]'
                 }`}
               >
                 {snapshotStatusMsg.text}
