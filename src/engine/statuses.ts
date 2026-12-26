@@ -1,9 +1,12 @@
 import {
+  advanceIceFaceEndOfRound,
   checkStatusImmunityByAbility,
   getEffectiveAbilityId,
   hasAbility,
+  isComatoseAbilityActive,
   isFullEffectBypassAbility,
   isImmuneToIndirectDamage,
+  type AbilityFieldContext,
 } from './abilities';
 import { rollChanceDice, rollDicePool, type DiceRollResult } from './dice';
 import { getHeldItemEffect, isHeldItemActive } from './heldItems';
@@ -89,6 +92,26 @@ export function hasPermanentStatusProblem(
   return (statuses ?? []).some((s) => !isTemporaryStatus(s.id));
 }
 
+/**
+ * Corebook v3.0 [p. 588]: Sonno Assoluto (comatose) treats the holder as always
+ * afflicted by Sleep without suffering Sleep action penalties.
+ */
+export function hasEffectiveSleepStatus(
+  pokemon: Pick<PokemonInstance, 'statuses' | 'abilityId' | 'volatileAbilityId'>,
+  fieldContext?: AbilityFieldContext,
+): boolean {
+  if (isComatoseAbilityActive(pokemon, fieldContext)) return true;
+  return (pokemon.statuses ?? []).some((s) => s.id === 'sleep');
+}
+
+export function hasSleepActionPenalty(
+  pokemon: Pick<PokemonInstance, 'statuses' | 'abilityId' | 'volatileAbilityId'>,
+  fieldContext?: AbilityFieldContext,
+): boolean {
+  if (isComatoseAbilityActive(pokemon, fieldContext)) return false;
+  return (pokemon.statuses ?? []).some((s) => s.id === 'sleep');
+}
+
 export function getEffectiveStatusTypes(
   species: PokemonSpecies,
   activeTransform?: ActiveTransformation,
@@ -138,6 +161,8 @@ export interface InflictStatusOptions {
   activeTransform?: ActiveTransformation;
   masterOverride?: boolean;
   disabledMoveId?: string;
+  isSelfInflicted?: boolean;
+  fieldContext?: AbilityFieldContext;
 }
 
 export interface InflictStatusResult {
@@ -189,7 +214,12 @@ export function inflictStatus(
   ) {
     masterOverrideWarningIt = `Override Master: immunità di Tipo a ${STATUS_LABELS_IT[statusId]} ignorata.`;
   }
-  const abImmunity = checkStatusImmunityByAbility(pokemon, statusId, options);
+  const abImmunity = checkStatusImmunityByAbility(pokemon, statusId, {
+    attackerAbility: options?.attackerAbility,
+    weather: options?.weather ?? options?.fieldContext?.weather,
+    isSelfInflicted: options?.isSelfInflicted,
+    fieldContext: options?.fieldContext,
+  });
   if (abImmunity.immune) {
     if (!options?.masterOverride) {
       return {
@@ -726,6 +756,16 @@ export function processEndOfRoundStatuses(
     }
   }
 
+  // Gelofaccia (Ice Face) — Corebook v3.0 [p. 566]: restores only at end of round
+  // after staying one full round under Hail ('hail') or Snow ('snow') when broken.
+  if (nextPokemon.currentHp > 0) {
+    const iceFaceRes = advanceIceFaceEndOfRound(nextPokemon, options?.weather);
+    nextPokemon = iceFaceRes.updatedPokemon;
+    if (iceFaceRes.eventIt) {
+      events.push(iceFaceRes.eventIt);
+    }
+  }
+
   // Rimuovi pulitamente perishSongRounds se il Pokémon scende a 0 PS durante il fine round
   if (nextPokemon.currentHp <= 0 && 'perishSongRounds' in nextPokemon) {
     const cleanedKo: PokemonInstance = { ...nextPokemon };
@@ -895,6 +935,16 @@ export function rollStatusRecovery(
       messageIt: actsNormally
         ? `${pokemon.nickname} supera l'Infatuazione per questo Round (Tiro ${statLabel} ${pool} d6: ${net} netti ≥ 3, agisce normalmente senza rimuovere lo stato)!`
         : `${pokemon.nickname} resta infatuato questo Round (Tiro ${statLabel} ${pool} d6: ${net} netti < 3 — Trattenersi attivo contro l'amato).`,
+    };
+  }
+
+  if (statusId === 'sleep' && isComatoseAbilityActive(pokemon)) {
+    return {
+      updatedPokemon: pokemon,
+      roll: { dice: [], successes: 0, diceCount: 0 },
+      cured: false,
+      actsNormallyThisRound: true,
+      messageIt: `${pokemon.nickname} (Sonno Assoluto): è sempre addormentato ma immune agli effetti del Sonno (agisce normalmente).`,
     };
   }
 

@@ -1,5 +1,7 @@
 import type {
   ActiveTransformation,
+  BattlefieldState,
+  ItemData,
   MoveData,
   PendingEntryAbilityPrompt,
   PokemonInstance,
@@ -173,12 +175,64 @@ const ABILITY_ID_ALIASES: Record<string, string> = {
   'stance-change': 'accendilotta',
   'wimp-out': 'fuggifuggi',
   'emergency-exit': 'passoindietro',
+
+  // Corebook v3.0 Ability Field Context & Round Hooks
+  'shadow-shield': 'spettroguardia',
+  'leaf-guard': 'fogliamanto',
+  'thermal-exchange': 'termoscambio',
+  oblivious: 'indifferenza',
+  'aroma-veil': 'aromavelo',
+  'flower-veil': 'fiorvelo',
+  comatose: 'sonno-assoluto',
+  defiant: 'agonismo',
+  competitive: 'tenacia',
+  'neutralizing-gas': 'gas-reagente',
+  'desolate-land': 'terra-estrema',
+  'primordial-sea': 'mare-primordiale',
+  'delta-stream': 'flusso-delta',
+  'sticky-hold': 'antifurto',
 };
 
 export type AbilitySource =
   | string
   | Pick<PokemonInstance, 'abilityId' | 'volatileAbilityId'>
   | undefined;
+
+export interface AbilityFieldContext {
+  /** Active allies in range (used by Dolcevelo, Pastelvelo, Aromavelo, Fiorvelo). */
+  allies?: readonly AbilitySource[];
+  /** Active opposing Pokémon on the field (used by Gas Reagente). */
+  opponents?: readonly AbilitySource[];
+  /** Active battlefield weather (used by Fogliamanto, etc.). */
+  weather?: WeatherId;
+  /** Current 1-based combat round. */
+  currentRound?: number;
+  /** Master override flag for soft-warning rules. */
+  masterOverride?: boolean;
+}
+
+/**
+ * Additive, optional round-tracking fields stored on Pokémon instances without
+ * requiring a breaking schema migration in saved games or Firestore rooms.
+ */
+export interface AbilityRoundTrackingFields {
+  stanceLockedRound?: number;
+  iceFaceHailRounds?: number;
+  defiantTriggered?: boolean;
+  competitiveTriggered?: boolean;
+}
+
+export type AbilityTrackedPokemon = PokemonInstance & AbilityRoundTrackingFields;
+
+/**
+ * Additive, optional extreme weather owner tracking on BattlefieldState.
+ */
+export interface ExtremeWeatherTrackingFields {
+  extremeWeatherOwnerId?: string | null;
+}
+
+export type ExtremeWeatherBattlefieldState = BattlefieldState &
+  ExtremeWeatherTrackingFields;
 
 /**
  * Normalizes an ability slug (Italian or English) to its canonical engine ID.
@@ -189,16 +243,53 @@ export function normalizeAbilityId(abilityId?: string): string {
   return ABILITY_ID_ALIASES[cleaned] ?? cleaned;
 }
 
-/**
- * Resolves the effective canonical ability ID of a Pokémon, preferring
- * `volatileAbilityId` (e.g. copied by Traccia / Trace) when present.
- */
-export function getEffectiveAbilityId(source?: AbilitySource): string {
+function getRawEffectiveAbilityId(source?: AbilitySource): string {
   if (!source) return '';
   if (typeof source === 'string') {
     return normalizeAbilityId(source);
   }
   return normalizeAbilityId(source.volatileAbilityId || source.abilityId);
+}
+
+const UNIGNORABLE_BY_MOLD_BREAKER = new Set([
+  'metalprotezione',
+  'fantasmanto',
+  'gelofaccia',
+  'accendilotta',
+  'prism-armor',
+  'spettroguardia',
+]);
+
+/**
+ * Corebook v3.0 [p. 566]: Gas Reagente (neutralizing-gas) suppresses opposing
+ * abilities while on the field, except abilities marked unignorable or Gas Reagente itself.
+ */
+export function isAbilitySuppressedByNeutralizingGas(
+  abilityId: string,
+  fieldContext?: AbilityFieldContext,
+): boolean {
+  if (!abilityId || abilityId === 'gas-reagente') return false;
+  if (UNIGNORABLE_BY_MOLD_BREAKER.has(abilityId)) return false;
+  const opponents = fieldContext?.opponents;
+  if (!opponents || opponents.length === 0) return false;
+  return opponents.some((opp) => getRawEffectiveAbilityId(opp) === 'gas-reagente');
+}
+
+/**
+ * Resolves the effective canonical ability ID of a Pokémon, preferring
+ * `volatileAbilityId` (e.g. copied by Traccia / Trace) when present,
+ * and respecting opposing Gas Reagente when `fieldContext` is supplied.
+ */
+export function getEffectiveAbilityId(
+  source?: AbilitySource,
+  fieldContext?: AbilityFieldContext,
+): string {
+  const ab = getRawEffectiveAbilityId(source);
+  if (!ab) return '';
+  if (isAbilitySuppressedByNeutralizingGas(ab, fieldContext)) {
+    return '';
+  }
+  return ab;
 }
 
 /**
@@ -214,14 +305,6 @@ export function hasAbility(
 }
 
 export type AbilityBypassScope = 'damage-immunity' | 'full-effect';
-
-const UNIGNORABLE_BY_MOLD_BREAKER = new Set([
-  'metalprotezione',
-  'fantasmanto',
-  'gelofaccia',
-  'accendilotta',
-  'prism-armor',
-]);
 
 /**
  * Corebook v3.0 [p. 580, 584, 592]:
@@ -245,27 +328,37 @@ export function isMoldBreakerAbility(source?: AbilitySource): boolean {
 
 /**
  * Returns the defender's effective ability ID after accounting for Rompiforma /
- * Teravolt / Piroturbina according to the requested bypass scope:
+ * Teravolt / Piroturbina and opposing Gas Reagente according to the requested bypass scope:
  * - `'damage-immunity'`: bypassed by Rompiforma, Teravolt, and Piroturbina.
  * - `'full-effect'` (default): bypassed only by Teravolt and Piroturbina.
  * Abilities that cannot be bypassed (e.g. Metalprotezione, Fantasmanto,
- * Gelofaccia, Accendilotta, Scudoprisma) are always preserved.
+ * Gelofaccia, Accendilotta, Scudoprisma, Spettroguardia) are always preserved.
  */
 export function getDefenderEffectiveAbilityForAttack(
   attacker?: AbilitySource,
   defender?: AbilitySource,
   scope: AbilityBypassScope = 'full-effect',
+  fieldContext?: AbilityFieldContext,
 ): string {
-  const defAb = getEffectiveAbilityId(defender);
-  if (!defAb) return '';
+  const rawDefAb = getRawEffectiveAbilityId(defender);
+  if (!rawDefAb) return '';
+  if (UNIGNORABLE_BY_MOLD_BREAKER.has(rawDefAb)) {
+    return rawDefAb;
+  }
+  if (
+    getRawEffectiveAbilityId(attacker) === 'gas-reagente' ||
+    isAbilitySuppressedByNeutralizingGas(rawDefAb, fieldContext)
+  ) {
+    return '';
+  }
   const bypasses =
     scope === 'damage-immunity'
       ? isDamageImmunityBypassAbility(attacker)
       : isFullEffectBypassAbility(attacker);
-  if (bypasses && !UNIGNORABLE_BY_MOLD_BREAKER.has(defAb)) {
+  if (bypasses) {
     return '';
   }
-  return defAb;
+  return rawDefAb;
 }
 
 export type EntryAbilityActionKind =
@@ -330,6 +423,33 @@ const ENTRY_ABILITY_PROMPTS: Record<string, EntryAbilityPrompt> = {
     descriptionIt: 'Imposta il Meteo su Grandine / Neve.',
     kind: 'weather',
     weather: 'hail',
+  },
+  'terra-estrema': {
+    canonicalId: 'terra-estrema',
+    nameIt: 'Terra Estrema',
+    buttonLabelIt: 'Attiva Meteo Desertico',
+    descriptionIt:
+      'Attiva automaticamente il Meteo Desertico finché il Pokémon resta in campo.',
+    kind: 'weather',
+    weather: 'harsh-sunlight',
+  },
+  'mare-primordiale': {
+    canonicalId: 'mare-primordiale',
+    nameIt: 'Mare Primordiale',
+    buttonLabelIt: 'Attiva Meteo Temporale',
+    descriptionIt:
+      'Attiva automaticamente il Meteo Temporale finché il Pokémon resta in campo.',
+    kind: 'weather',
+    weather: 'heavy-rain',
+  },
+  'flusso-delta': {
+    canonicalId: 'flusso-delta',
+    nameIt: 'Flusso Delta',
+    buttonLabelIt: 'Attiva Vento Misterioso',
+    descriptionIt:
+      'Attiva automaticamente il Meteo Vento Misterioso finché il Pokémon resta in campo.',
+    kind: 'weather',
+    weather: 'strong-winds',
   },
   elettrogenesi: {
     canonicalId: 'elettrogenesi',
@@ -507,6 +627,12 @@ export interface DetectEntryAbilityInput {
   /** Opponent held item info for Frisk / Indagine. */
   opponentHeldItem?: string;
   opponentItemKnockedOff?: boolean;
+  /** Optional opponent ability ID (e.g. Antifurto / Sticky Hold) for Frisk steal check. */
+  opponentAbilityId?: string;
+  /** Optional flag indicating whether the entering Pokémon already holds an item (defaults to Boolean(heldItemId)). */
+  actorHasHeldItem?: boolean;
+  /** Optional item catalog map for unstealable item detection. */
+  itemsMap?: Record<string, ItemData>;
   /** Opponent current Will points for Pressione / Pressure. */
   opponentCurrentWill?: number;
   /** Optional target refId & state flags for Sosia (Imposter). */
@@ -523,6 +649,9 @@ const DETECTABLE_ENTRY_ABILITIES = new Set([
   'ritmo-doricalco',
   'sabbiafiume',
   'scendineve',
+  'terra-estrema',
+  'mare-primordiale',
+  'flusso-delta',
   'elettrogenesi',
   'motore-adronico',
   'erbogenesi',
@@ -542,7 +671,153 @@ const TIMERLESS_WEATHER_ENTRY_ABILITIES = new Set([
   'siccita',
   'piovischio',
   'sabbiafiume',
+  'terra-estrema',
+  'mare-primordiale',
+  'flusso-delta',
 ]);
+
+export const EXTREME_WEATHER_BY_ABILITY: Readonly<Record<string, WeatherId>> = {
+  'terra-estrema': 'harsh-sunlight',
+  'mare-primordiale': 'heavy-rain',
+  'flusso-delta': 'strong-winds',
+};
+
+export interface ExtremeWeatherSwitchOutResult {
+  shouldClearWeather: boolean;
+  nextWeather: WeatherId;
+  nextOwnerId: string | null;
+  logText?: string;
+}
+
+/**
+ * Corebook v3.0 [p. 564, 572, 593]:
+ * Terra Estrema (Desertico), Mare Primordiale (Temporale), and Flusso Delta
+ * (Vento Misterioso) end automatically when their owner leaves the field,
+ * unless another active Pokémon on the field has the same ability or Master override is set.
+ */
+export function resolveExtremeWeatherOnSwitchOut(params: {
+  leavingPokemon?: AbilitySource & { instanceId?: string; nickname?: string };
+  leavingCombatantRefId?: string;
+  currentWeather?: WeatherId;
+  extremeWeatherOwnerId?: string | null;
+  remainingActivePokemons?: readonly (AbilitySource & {
+    instanceId?: string;
+    combatantRefId?: string;
+  })[];
+  masterOverride?: boolean;
+}): ExtremeWeatherSwitchOutResult {
+  const currentWeather = params.currentWeather ?? 'none';
+  if (
+    currentWeather !== 'harsh-sunlight' &&
+    currentWeather !== 'heavy-rain' &&
+    currentWeather !== 'strong-winds'
+  ) {
+    return {
+      shouldClearWeather: false,
+      nextWeather: currentWeather,
+      nextOwnerId: params.extremeWeatherOwnerId ?? null,
+    };
+  }
+
+  const leavingAb = getRawEffectiveAbilityId(params.leavingPokemon);
+  const leavingInstanceId =
+    typeof params.leavingPokemon === 'object' && params.leavingPokemon
+      ? params.leavingPokemon.instanceId
+      : undefined;
+  const leavingName =
+    typeof params.leavingPokemon === 'object' && params.leavingPokemon?.nickname
+      ? params.leavingPokemon.nickname
+      : 'Il Pokémon';
+
+  const ownerMatches =
+    Boolean(params.extremeWeatherOwnerId) &&
+    (params.extremeWeatherOwnerId === params.leavingCombatantRefId ||
+      (leavingInstanceId !== undefined &&
+        params.extremeWeatherOwnerId === leavingInstanceId));
+  const abilityMatches =
+    EXTREME_WEATHER_BY_ABILITY[leavingAb] === currentWeather;
+
+  if (!ownerMatches && !abilityMatches) {
+    return {
+      shouldClearWeather: false,
+      nextWeather: currentWeather,
+      nextOwnerId: params.extremeWeatherOwnerId ?? null,
+    };
+  }
+
+  // Check if another remaining active Pokémon sustains the same extreme weather
+  const replacementOwner = (params.remainingActivePokemons ?? []).find((mon) => {
+    const monId = typeof mon === 'object' && mon ? mon.instanceId : undefined;
+    if (leavingInstanceId && monId && monId === leavingInstanceId) {
+      return false;
+    }
+    return EXTREME_WEATHER_BY_ABILITY[getRawEffectiveAbilityId(mon)] === currentWeather;
+  });
+
+  if (replacementOwner) {
+    const nextOwnerId =
+      typeof replacementOwner === 'object' && replacementOwner
+        ? (replacementOwner.combatantRefId ?? replacementOwner.instanceId ?? null)
+        : null;
+    return {
+      shouldClearWeather: false,
+      nextWeather: currentWeather,
+      nextOwnerId,
+    };
+  }
+
+  if (params.masterOverride) {
+    return {
+      shouldClearWeather: false,
+      nextWeather: currentWeather,
+      nextOwnerId: null,
+      logText: `Override Master: ${WEATHER_LABELS_IT[currentWeather]} mantenuto nonostante l'uscita di ${leavingName}.`,
+    };
+  }
+
+  return {
+    shouldClearWeather: true,
+    nextWeather: 'none',
+    nextOwnerId: null,
+    logText: `${leavingName} lascia il campo: l'effetto Meteo ${WEATHER_LABELS_IT[currentWeather]} termina!`,
+  };
+}
+
+/**
+ * Corebook v3.0 [p. 568]: Checks whether a revealed held item can be stolen by Indagine (Frisk),
+ * respecting Antifurto (Sticky Hold) and unstealable items (Mega Stones, Tera Crystals, Z-Crystals).
+ */
+export function canStealItemWithFrisk(
+  heldItemId?: string,
+  opponentAbility?: AbilitySource,
+  itemsMap?: Record<string, ItemData>,
+): { canSteal: boolean; reasonIt?: string } {
+  if (!heldItemId) {
+    return { canSteal: false, reasonIt: "L'avversario non tiene alcuno Strumento." };
+  }
+  if (opponentAbility && hasAbility(opponentAbility, 'antifurto', 'sticky-hold')) {
+    return {
+      canSteal: false,
+      reasonIt: 'Antifurto impedisce il furto dello Strumento.',
+    };
+  }
+  const id = heldItemId.trim().toLowerCase();
+  const item = itemsMap?.[heldItemId];
+  if (
+    item?.isMegaStone ||
+    item?.isTeraCrystal ||
+    item?.zCrystalType ||
+    id.includes('megapietra') ||
+    id.includes('teracristallo') ||
+    id.endsWith('-z')
+  ) {
+    return {
+      canSteal: false,
+      reasonIt: `${heldItemId} non può essere rubato.`,
+    };
+  }
+  return { canSteal: true };
+}
 
 /**
  * Detects Entry Abilities (Weather, Terrain, Prepotenza, Download, Spada Indomita,
@@ -732,8 +1007,21 @@ export function detectEntryAbilityPrompt(
   if (basePrompt.kind === 'frisk') {
     const hasItem = Boolean(input.opponentHeldItem) && !input.opponentItemKnockedOff;
     const revealedItemId = hasItem ? input.opponentHeldItem : undefined;
+    const actorHasItem = Boolean(input.actorHasHeldItem ?? input.heldItemId);
+    const stealCheck = revealedItemId
+      ? canStealItemWithFrisk(
+          revealedItemId,
+          input.opponentAbilityId,
+          input.itemsMap,
+        )
+      : { canSteal: false };
+    const canSteal = Boolean(revealedItemId) && !actorHasItem && stealCheck.canSteal;
     const summaryIt = revealedItemId
-      ? `${input.pokemonName} (${basePrompt.nameIt}): rivela lo Strumento dell'avversario: ${revealedItemId}.`
+      ? canSteal
+        ? `${input.pokemonName} (${basePrompt.nameIt}): rivela lo Strumento dell'avversario: ${revealedItemId} (senza strumento tenuto: può rubarlo!).`
+        : !actorHasItem && stealCheck.reasonIt
+          ? `${input.pokemonName} (${basePrompt.nameIt}): rivela lo Strumento dell'avversario: ${revealedItemId} (${stealCheck.reasonIt}).`
+          : `${input.pokemonName} (${basePrompt.nameIt}): rivela lo Strumento dell'avversario: ${revealedItemId}.`
       : input.opponentItemKnockedOff
         ? `${input.pokemonName} (${basePrompt.nameIt}): lo Strumento dell'avversario è già stato rimosso.`
         : `${input.pokemonName} (${basePrompt.nameIt}): l'avversario non tiene alcuno Strumento.`;
@@ -747,7 +1035,7 @@ export function detectEntryAbilityPrompt(
       abilityNameIt: basePrompt.nameIt,
       effectKind: 'frisk',
       revealedItemId,
-      infoOnly: true,
+      infoOnly: !canSteal,
       summaryIt,
     };
   }
@@ -796,6 +1084,7 @@ export function detectEntryAbilityPrompt(
 export interface EntryAbilityApplicationResult {
   weather?: WeatherId;
   weatherRounds?: number;
+  extremeWeatherOwnerId?: string | null;
   terrain?: TerrainId;
   terrainRounds?: number;
   selfStatChanges?: Partial<StatModifiers>;
@@ -803,6 +1092,7 @@ export interface EntryAbilityApplicationResult {
   opponentWillLoss?: number;
   setVolatileAbilityId?: string;
   revealedItemId?: string;
+  stolenItemId?: string;
   transformSnapshot?: {
     attributes: PokemonInstance['attributes'];
     knownMoveIds: string[];
@@ -812,6 +1102,7 @@ export interface EntryAbilityApplicationResult {
   };
   transformedState?: PokemonTransformSnapshot;
   updatedActor?: PokemonInstance;
+  updatedOpponent?: PokemonInstance;
   logText: string;
 }
 
@@ -829,18 +1120,28 @@ export function resolveEntryAbilityApplication(
     opponent?: PokemonInstance;
     opponentSpecies?: PokemonSpecies;
     opponentModifiers?: StatModifiers;
+    stealItem?: boolean;
+    itemsMap?: Record<string, ItemData>;
+    masterOverride?: boolean;
   },
 ): EntryAbilityApplicationResult {
   const actor = options?.actor;
   const opponent = options?.opponent;
   switch (prompt.effectKind) {
     case 'weather':
-    case 'orichalcum-pulse':
+    case 'orichalcum-pulse': {
+      const isExtremeAbility = Boolean(
+        EXTREME_WEATHER_BY_ABILITY[normalizeAbilityId(prompt.abilityId)],
+      );
       return {
         weather: prompt.weather,
         weatherRounds: prompt.weatherRounds,
+        ...(isExtremeAbility
+          ? { extremeWeatherOwnerId: prompt.combatantRefId || prompt.pokemonId }
+          : { extremeWeatherOwnerId: null }),
         logText: prompt.summaryIt,
       };
+    }
     case 'terrain':
     case 'hadron-engine':
       return {
@@ -885,11 +1186,69 @@ export function resolveEntryAbilityApplication(
         logText: prompt.summaryIt,
       };
     }
-    case 'frisk':
+    case 'frisk': {
+      const targetItemId =
+        prompt.revealedItemId ??
+        (opponent && !opponent.itemKnockedOff && !opponent.itemConsumedInBattle
+          ? opponent.heldItem
+          : undefined);
+      if (!options?.stealItem) {
+        return {
+          revealedItemId: targetItemId,
+          logText: prompt.summaryIt,
+        };
+      }
+      if (!targetItemId) {
+        return {
+          logText: `${prompt.pokemonName} (${prompt.abilityNameIt}): nessuno Strumento da rubare.`,
+        };
+      }
+      const actorHasActiveItem = Boolean(
+        actor?.heldItem && !actor.itemKnockedOff && !actor.itemConsumedInBattle,
+      );
+      if (actorHasActiveItem && !options.masterOverride) {
+        return {
+          revealedItemId: targetItemId,
+          logText: `${prompt.pokemonName} (${prompt.abilityNameIt}): rivela ${targetItemId}, ma tiene già uno Strumento e non può rubarlo.`,
+        };
+      }
+      const stealCheck = canStealItemWithFrisk(
+        targetItemId,
+        opponent,
+        options.itemsMap,
+      );
+      if (!stealCheck.canSteal && !options.masterOverride) {
+        return {
+          revealedItemId: targetItemId,
+          logText: `${prompt.pokemonName} (${prompt.abilityNameIt}): rivela ${targetItemId}, ma il furto è bloccato (${stealCheck.reasonIt}).`,
+        };
+      }
+      const updatedActor: PokemonInstance | undefined = actor
+        ? {
+            ...actor,
+            heldItem: targetItemId,
+            itemKnockedOff: false,
+            itemConsumedInBattle: false,
+          }
+        : undefined;
+      let updatedOpponent: PokemonInstance | undefined;
+      if (opponent) {
+        const nextOpp: PokemonInstance = { ...opponent };
+        delete nextOpp.heldItem;
+        updatedOpponent = nextOpp;
+      }
+      const overrideNote =
+        options.masterOverride && (actorHasActiveItem || !stealCheck.canSteal)
+          ? ' (Override Master)'
+          : '';
       return {
-        revealedItemId: prompt.revealedItemId,
-        logText: prompt.summaryIt,
+        revealedItemId: targetItemId,
+        stolenItemId: targetItemId,
+        ...(updatedActor ? { updatedActor } : {}),
+        ...(updatedOpponent ? { updatedOpponent } : {}),
+        logText: `${prompt.pokemonName} (${prompt.abilityNameIt}): rivela e ruba ${targetItemId}${opponent ? ` da ${opponent.nickname}` : ''}!${overrideNote}`,
       };
+    }
     case 'trace':
       return {
         setVolatileAbilityId: prompt.copiedAbilityId,
@@ -1010,11 +1369,14 @@ export function isImmuneToIndirectDamage(source?: AbilitySource): boolean {
 }
 
 export interface StatChangeWithAbilitiesInput {
-  target: AbilitySource;
+  target: AbilitySource & Partial<AbilityRoundTrackingFields>;
   source?: AbilitySource;
   stat: keyof StatModifiers;
   delta: number;
   isSelfInflicted: boolean;
+  fieldContext?: AbilityFieldContext;
+  defiantTriggered?: boolean;
+  competitiveTriggered?: boolean;
 }
 
 export interface StatChangeWithAbilitiesResult {
@@ -1024,6 +1386,12 @@ export interface StatChangeWithAbilitiesResult {
   reflectedToSource?: {
     stat: keyof StatModifiers;
     delta: number;
+  };
+  reactiveStatBoost?: {
+    stat: keyof StatModifiers;
+    delta: number;
+    abilityId: 'agonismo' | 'tenacia';
+    markFlag: 'defiantTriggered' | 'competitiveTriggered';
   };
   reasonIt?: string;
 }
@@ -1035,24 +1403,32 @@ export interface StatChangeWithAbilitiesResult {
  * - Corpochiaro (clear-body): blocks all opponent stat changes (both increases and drops).
  * - Fumo Bianco (fumo-bianco / fumochiaro),
  *   Metalprotezione (metalprotezione, NOT ignored by Mold Breaker): block opponent reductions.
+ * - Fiorvelo (fiorvelo): blocks opponent stat reductions on self and active allies.
  * - Ipertaglio (ipertaglio): blocks opponent Strength reductions.
- * - Pettinfuori (pettinfuori): blocks opponent Defense reductions.
+ * - Pettinfuori (pettinfuori) [p. 579]: blocks ALL Defense reductions (including self-inflicted).
  * - Sguardofermo (keen-eye): blocks opponent Accuracy reductions.
  * - Blindospecchio (blindospecchio): blocks opponent reduction and reflects it to attacker.
+ * - Agonismo (agonismo) [p. 553]: +2 Strength once per battle on first stat reduction.
+ * - Tenacia (tenacia) [p. 592]: +2 Special once per battle on first opponent stat reduction.
  */
 export function resolveStatChangeWithAbilities(
   input: StatChangeWithAbilitiesInput,
 ): StatChangeWithAbilitiesResult {
-  const { target, source, stat, isSelfInflicted } = input;
-  let delta = input.delta;
+  const { target, source, stat, isSelfInflicted, fieldContext } = input;
+  const delta = input.delta;
   if (delta === 0) {
     return { effectiveDelta: 0, blocked: false, inverted: false };
   }
 
-  const targetAb = getEffectiveAbilityId(target);
+  const targetAb = getEffectiveAbilityId(target, fieldContext);
   const effectiveTargetAb = isSelfInflicted
     ? targetAb
-    : getDefenderEffectiveAbilityForAttack(source, target, 'full-effect');
+    : getDefenderEffectiveAbilityForAttack(
+        source,
+        target,
+        'full-effect',
+        fieldContext,
+      );
 
   if (effectiveTargetAb === 'inversione') {
     const invertedDelta = -delta;
@@ -1083,6 +1459,16 @@ export function resolveStatChangeWithAbilities(
     };
   }
 
+  // Corebook v3.0 [p. 579]: Pettinfuori blocks ALL Defense reductions (including self-inflicted)
+  if (delta < 0 && stat === 'defense' && effectiveTargetAb === 'pettinfuori') {
+    return {
+      effectiveDelta: 0,
+      blocked: true,
+      inverted: false,
+      reasonIt: 'Pettinfuori impedisce la riduzione della Difesa.',
+    };
+  }
+
   if (!isSelfInflicted && delta < 0) {
     if (effectiveTargetAb === 'blindospecchio') {
       return {
@@ -1110,6 +1496,32 @@ export function resolveStatChangeWithAbilities(
       };
     }
 
+    // Corebook v3.0 [p. 564]: Fiorvelo protects self and active allies from non-self-inflicted stat drops
+    const hasFlowerVeilProtection =
+      effectiveTargetAb === 'fiorvelo' ||
+      Boolean(
+        fieldContext?.allies?.some(
+          (ally) =>
+            getDefenderEffectiveAbilityForAttack(
+              source,
+              ally,
+              'full-effect',
+              fieldContext,
+            ) === 'fiorvelo',
+        ),
+      );
+    if (hasFlowerVeilProtection) {
+      return {
+        effectiveDelta: 0,
+        blocked: true,
+        inverted: false,
+        reasonIt:
+          effectiveTargetAb === 'fiorvelo'
+            ? 'Fiorvelo impedisce la riduzione delle statistiche.'
+            : 'Fiorvelo di un alleato impedisce la riduzione delle statistiche.',
+      };
+    }
+
     if (stat === 'strength' && effectiveTargetAb === 'ipertaglio') {
       return {
         effectiveDelta: 0,
@@ -1118,20 +1530,58 @@ export function resolveStatChangeWithAbilities(
         reasonIt: 'Ipertaglio impedisce la riduzione della Forza.',
       };
     }
-    if (stat === 'defense' && effectiveTargetAb === 'pettinfuori') {
-      return {
-        effectiveDelta: 0,
-        blocked: true,
-        inverted: false,
-        reasonIt: 'Pettinfuori impedisce la riduzione della Difesa.',
-      };
-    }
     if (stat === 'accuracy' && effectiveTargetAb === 'keen-eye') {
       return {
         effectiveDelta: 0,
         blocked: true,
         inverted: false,
         reasonIt: 'Sguardofermo impedisce la riduzione della Precisione.',
+      };
+    }
+  }
+
+  // Reactive counterplay abilities when a stat reduction is actually applied (delta < 0)
+  if (delta < 0) {
+    const targetObj =
+      typeof target === 'object' && target !== null ? target : undefined;
+    const alreadyDefiant = Boolean(
+      input.defiantTriggered ?? targetObj?.defiantTriggered,
+    );
+    const alreadyCompetitive = Boolean(
+      input.competitiveTriggered ?? targetObj?.competitiveTriggered,
+    );
+
+    if (effectiveTargetAb === 'agonismo' && !alreadyDefiant) {
+      return {
+        effectiveDelta: delta,
+        blocked: false,
+        inverted: false,
+        reactiveStatBoost: {
+          stat: 'strength',
+          delta: 2,
+          abilityId: 'agonismo',
+          markFlag: 'defiantTriggered',
+        },
+        reasonIt: 'Agonismo si attiva: +2 Forza (una volta per lotta)!',
+      };
+    }
+
+    if (
+      !isSelfInflicted &&
+      effectiveTargetAb === 'tenacia' &&
+      !alreadyCompetitive
+    ) {
+      return {
+        effectiveDelta: delta,
+        blocked: false,
+        inverted: false,
+        reactiveStatBoost: {
+          stat: 'special',
+          delta: 2,
+          abilityId: 'tenacia',
+          markFlag: 'competitiveTriggered',
+        },
+        reasonIt: 'Tenacia si attiva: +2 Speciale (una volta per lotta)!',
       };
     }
   }
@@ -1210,11 +1660,24 @@ export function canUseMoveAsPriorityReaction(
 // Famiglia B.3 — Status & Flinch Immunities
 // =============================================================================
 
-export type StatusOrVolatileId = StatusAilmentId | 'flinched';
+export type MentalLockEffectId =
+  | 'taunt'
+  | 'torment'
+  | 'spite'
+  | 'attract'
+  | 'disable'
+  | 'encore'
+  | 'heal-block';
+
+export type StatusOrVolatileId =
+  | StatusAilmentId
+  | 'flinched'
+  | MentalLockEffectId;
 
 export interface StatusImmunityResult {
   immune: boolean;
   abilityId?: string;
+  grantedByAlly?: boolean;
   reasonIt?: string;
 }
 
@@ -1229,24 +1692,107 @@ const PRIMARY_STATUS_SET: ReadonlySet<string> = new Set([
   'frozen',
 ]);
 
+const ALL_STATUS_AILMENT_SET: ReadonlySet<string> = new Set([
+  'burn1',
+  'burn2',
+  'burn3',
+  'paralysis',
+  'poison',
+  'badlyPoisoned',
+  'sleep',
+  'confusion',
+  'frozen',
+  'infatuation',
+  'disabled',
+]);
+
+const AROMA_VEIL_BLOCKED_SET: ReadonlySet<string> = new Set([
+  'infatuation',
+  'disabled',
+  'taunt',
+  'torment',
+  'spite',
+  'attract',
+  'disable',
+  'encore',
+  'heal-block',
+]);
+
 /**
- * Centralized ability-based status / volatile immunity check (Corebook 3.0 ITA).
- * Respects Mold Breaker / Teravolt / Turboblaze when attackerAbility is supplied.
+ * Corebook v3.0 [p. 588]: Sonno Assoluto (comatose) treats the holder as always
+ * afflicted by Sleep without sleep penalties and immune to all other statuses.
+ */
+export function isComatoseAbilityActive(
+  source?: AbilitySource,
+  fieldContext?: AbilityFieldContext,
+): boolean {
+  return getEffectiveAbilityId(source, fieldContext) === 'sonno-assoluto';
+}
+
+/**
+ * Centralized ability-based status / volatile / mental-lock immunity check (Corebook 3.0 ITA).
+ * Respects Mold Breaker / Teravolt / Turboblaze, Gas Reagente, weather, and active ally auras
+ * when `options` / `fieldContext` are supplied.
  */
 export function checkStatusImmunityByAbility(
   target: AbilitySource,
   statusOrVolatile: StatusOrVolatileId,
-  options?: { attackerAbility?: AbilitySource },
+  options?: {
+    attackerAbility?: AbilitySource;
+    weather?: WeatherId;
+    isSelfInflicted?: boolean;
+    fieldContext?: AbilityFieldContext;
+  },
 ): StatusImmunityResult {
-  const ab = options?.attackerAbility
-    ? getDefenderEffectiveAbilityForAttack(
-        options.attackerAbility,
-        target,
-        'full-effect',
-      )
-    : getEffectiveAbilityId(target);
+  const fieldContext = options?.fieldContext;
+  const resolveAb = (source: AbilitySource): string =>
+    options?.attackerAbility
+      ? getDefenderEffectiveAbilityForAttack(
+          options.attackerAbility,
+          source,
+          'full-effect',
+          fieldContext,
+        )
+      : getEffectiveAbilityId(source, fieldContext);
 
-  if (!ab) return { immune: false };
+  const ab = resolveAb(target);
+  const allyAbilities = (fieldContext?.allies ?? []).map((ally) =>
+    resolveAb(ally),
+  );
+  const hasSelfOrAllyAbility = (
+    canonicalId: string,
+  ): { matched: boolean; fromAlly: boolean } => {
+    if (ab === canonicalId) return { matched: true, fromAlly: false };
+    if (allyAbilities.includes(canonicalId)) {
+      return { matched: true, fromAlly: true };
+    }
+    return { matched: false, fromAlly: false };
+  };
+
+  // Corebook v3.0 [p. 588]: Sonno Assoluto — always asleep without penalties, immune to all other statuses
+  if (ab === 'sonno-assoluto' && ALL_STATUS_AILMENT_SET.has(statusOrVolatile)) {
+    return {
+      immune: true,
+      abilityId: ab,
+      reasonIt:
+        'Sonno Assoluto rende immune a tutti i Problemi e le Condizioni di Stato (sempre addormentato senza penalità).',
+    };
+  }
+
+  // Corebook v3.0 [p. 564]: Fogliamanto — blocks new status problems/conditions while Sunny weather is active
+  const effectiveWeather = options?.weather ?? fieldContext?.weather;
+  if (
+    ab === 'fogliamanto' &&
+    (effectiveWeather === 'sunny' || effectiveWeather === 'harsh-sunlight') &&
+    ALL_STATUS_AILMENT_SET.has(statusOrVolatile)
+  ) {
+    return {
+      immune: true,
+      abilityId: ab,
+      reasonIt:
+        'Fogliamanto impedisce nuovi Problemi o Condizioni di Stato sotto Sole Cocente.',
+    };
+  }
 
   if (ab === 'sale-purificante' && PRIMARY_STATUS_SET.has(statusOrVolatile)) {
     return {
@@ -1254,6 +1800,21 @@ export function checkStatusImmunityByAbility(
       abilityId: ab,
       reasonIt: 'Sale Purificante rende immune ai Problemi di Stato.',
     };
+  }
+
+  // Corebook v3.0 [p. 564]: Fiorvelo — self and active allies immune to non-self-inflicted status problems
+  if (!options?.isSelfInflicted && PRIMARY_STATUS_SET.has(statusOrVolatile)) {
+    const flowerVeil = hasSelfOrAllyAbility('fiorvelo');
+    if (flowerVeil.matched) {
+      return {
+        immune: true,
+        abilityId: 'fiorvelo',
+        ...(flowerVeil.fromAlly ? { grantedByAlly: true } : {}),
+        reasonIt: flowerVeil.fromAlly
+          ? 'Fiorvelo di un alleato rende immune ai Problemi di Stato.'
+          : 'Fiorvelo rende immune ai Problemi di Stato.',
+      };
+    }
   }
 
   if (statusOrVolatile === 'flinched' && ab === 'forza-interiore') {
@@ -1264,15 +1825,26 @@ export function checkStatusImmunityByAbility(
     };
   }
 
-  if (
-    statusOrVolatile === 'sleep' &&
-    (ab === 'insonnia' || ab === 'spiritovivo' || ab === 'dolcevelo')
-  ) {
-    return {
-      immune: true,
-      abilityId: ab,
-      reasonIt: `Immune al Sonno (${ab === 'insonnia' ? 'Insonnia' : ab === 'spiritovivo' ? 'Spiritovivo' : 'Dolcevelo'}).`,
-    };
+  if (statusOrVolatile === 'sleep') {
+    if (ab === 'insonnia' || ab === 'spiritovivo') {
+      return {
+        immune: true,
+        abilityId: ab,
+        reasonIt: `Immune al Sonno (${ab === 'insonnia' ? 'Insonnia' : 'Spiritovivo'}).`,
+      };
+    }
+    // Corebook v3.0 [p. 562]: Dolcevelo protects self and active allies from Sleep
+    const sweetVeil = hasSelfOrAllyAbility('dolcevelo');
+    if (sweetVeil.matched) {
+      return {
+        immune: true,
+        abilityId: 'dolcevelo',
+        ...(sweetVeil.fromAlly ? { grantedByAlly: true } : {}),
+        reasonIt: sweetVeil.fromAlly
+          ? 'Immune al Sonno (Dolcevelo di un alleato).'
+          : 'Immune al Sonno (Dolcevelo).',
+      };
+    }
   }
 
   if (statusOrVolatile === 'paralysis' && ab === 'scioltezza') {
@@ -1283,15 +1855,26 @@ export function checkStatusImmunityByAbility(
     };
   }
 
-  if (
-    (statusOrVolatile === 'poison' || statusOrVolatile === 'badlyPoisoned') &&
-    (ab === 'immunita' || ab === 'pastel-veil')
-  ) {
-    return {
-      immune: true,
-      abilityId: ab,
-      reasonIt: `Immune al Veleno (${ab === 'immunita' ? 'Immunità' : 'Pastelvelo'}).`,
-    };
+  if (statusOrVolatile === 'poison' || statusOrVolatile === 'badlyPoisoned') {
+    if (ab === 'immunita') {
+      return {
+        immune: true,
+        abilityId: ab,
+        reasonIt: 'Immune al Veleno (Immunità).',
+      };
+    }
+    // Corebook v3.0 [p. 578]: Pastelvelo protects self and active allies from Poison & Badly Poisoned
+    const pastelVeil = hasSelfOrAllyAbility('pastel-veil');
+    if (pastelVeil.matched) {
+      return {
+        immune: true,
+        abilityId: 'pastel-veil',
+        ...(pastelVeil.fromAlly ? { grantedByAlly: true } : {}),
+        reasonIt: pastelVeil.fromAlly
+          ? 'Immune al Veleno (Pastelvelo di un alleato).'
+          : 'Immune al Veleno (Pastelvelo).',
+      };
+    }
   }
 
   if (statusOrVolatile === 'confusion' && ab === 'mente-locale') {
@@ -1306,12 +1889,15 @@ export function checkStatusImmunityByAbility(
     (statusOrVolatile === 'burn1' ||
       statusOrVolatile === 'burn2' ||
       statusOrVolatile === 'burn3') &&
-    ab === 'idrovelo'
+    (ab === 'idrovelo' || ab === 'termoscambio')
   ) {
     return {
       immune: true,
       abilityId: ab,
-      reasonIt: 'Idrovelo rende immune alla Bruciatura.',
+      reasonIt:
+        ab === 'termoscambio'
+          ? 'Termoscambio rende immune alle Bruciature di ogni Grado.'
+          : 'Idrovelo rende immune alla Bruciatura.',
     };
   }
 
@@ -1321,6 +1907,33 @@ export function checkStatusImmunityByAbility(
       abilityId: ab,
       reasonIt: 'Magmascudo rende immune al Congelamento.',
     };
+  }
+
+  // Corebook v3.0 [p. 569]: Indifferenza blocks Infatuation / Attract
+  if (
+    (statusOrVolatile === 'infatuation' || statusOrVolatile === 'attract') &&
+    ab === 'indifferenza'
+  ) {
+    return {
+      immune: true,
+      abilityId: ab,
+      reasonIt: "Indifferenza rende immune allo Stato Infatuazione.",
+    };
+  }
+
+  // Corebook v3.0 [p. 555]: Aromavelo protects self and active allies from Infatuation and mental locks
+  if (AROMA_VEIL_BLOCKED_SET.has(statusOrVolatile)) {
+    const aromaVeil = hasSelfOrAllyAbility('aromavelo');
+    if (aromaVeil.matched) {
+      return {
+        immune: true,
+        abilityId: 'aromavelo',
+        ...(aromaVeil.fromAlly ? { grantedByAlly: true } : {}),
+        reasonIt: aromaVeil.fromAlly
+          ? 'Aromavelo di un alleato protegge da Infatuazione ed effetti di blocco mentale.'
+          : 'Aromavelo protegge da Infatuazione ed effetti di blocco mentale.',
+      };
+    }
   }
 
   return { immune: false };
@@ -1348,6 +1961,7 @@ export interface PostRollAbilityDamageInput {
   effectiveMoveType: PokemonType;
   defenderCurrentHp?: number;
   defenderMaxHp?: number;
+  fieldContext?: AbilityFieldContext;
 }
 
 export interface PostRollAbilityDamageResult {
@@ -1356,8 +1970,8 @@ export interface PostRollAbilityDamageResult {
 }
 
 /**
- * Corebook v3.0 [p. 555-585]: resolves flat post-roll final-damage modifiers
- * from defensive abilities (respecting Mold Breaker via getDefenderEffectiveAbilityForAttack).
+ * Corebook v3.0 [p. 555-589]: resolves flat post-roll final-damage modifiers
+ * from defensive abilities (respecting Mold Breaker & Gas Reagente via getDefenderEffectiveAbilityForAttack).
  *
  * - Foltopelo (fur-coat) [p. 564]: -2 final damage on Physical moves.
  * - Geloscaglie (ice-scales) [p. 566]: -2 final damage on Special moves.
@@ -1365,6 +1979,7 @@ export interface PostRollAbilityDamageResult {
  *   and +2 final damage on Fire moves.
  * - Grassospesso (thick-fat) [p. 567]: -1 final damage on Fire and Ice moves.
  * - Multisquame (multiscale) [p. 575]: -1 final damage at full HP on Physical/Special moves.
+ * - Spettroguardia (spettroguardia) [p. 589]: -2 final damage at full HP on Physical/Special moves (unignorable).
  * - Antifuoco (antifuoco) [p. 555]: -2 final damage on Fire moves.
  * - Pellearsa (dry-skin) [p. 578]: +1 final damage on Fire moves.
  * - Sale Purificante (sale-purificante) [p. 585]: -3 final damage on Ghost moves.
@@ -1376,6 +1991,7 @@ export function resolvePostRollAbilityDamageModifiers(
     input.attacker,
     input.defender,
     'full-effect',
+    input.fieldContext,
   );
   if (!defAb) {
     return { delta: 0, tags: [] };
@@ -1386,6 +2002,11 @@ export function resolvePostRollAbilityDamageModifiers(
   const isPhysical = input.moveCategory === 'Physical';
   const isSpecial = input.moveCategory === 'Special';
   const moveType = input.effectiveMoveType;
+  const isFullHp =
+    input.defenderMaxHp !== undefined &&
+    input.defenderMaxHp > 0 &&
+    input.defenderCurrentHp !== undefined &&
+    input.defenderCurrentHp >= input.defenderMaxHp;
 
   if (defAb === 'fur-coat' && isPhysical) {
     delta -= 2;
@@ -1408,16 +2029,16 @@ export function resolvePostRollAbilityDamageModifiers(
   ) {
     delta -= 1;
     tags.push('(−1 Grassospesso)');
-  } else if (
-    defAb === 'multiscale' &&
-    (isPhysical || isSpecial) &&
-    input.defenderMaxHp !== undefined &&
-    input.defenderMaxHp > 0 &&
-    input.defenderCurrentHp !== undefined &&
-    input.defenderCurrentHp >= input.defenderMaxHp
-  ) {
+  } else if (defAb === 'multiscale' && (isPhysical || isSpecial) && isFullHp) {
     delta -= 1;
     tags.push('(−1 Multisquame)');
+  } else if (
+    defAb === 'spettroguardia' &&
+    (isPhysical || isSpecial) &&
+    isFullHp
+  ) {
+    delta -= 2;
+    tags.push('(−2 Spettroguardia)');
   } else if (defAb === 'antifuoco' && moveType === 'Fire') {
     delta -= 2;
     tags.push('(−2 Antifuoco)');
@@ -1501,65 +2122,182 @@ export function resolveIceFaceShieldDamage(
 }
 
 /**
- * Returns true if a Pokémon with Gelofaccia (ice-face) should restore its Ice Face
- * when Hail/Snow weather is active.
+ * Corebook v3.0 [p. 566]: Returns true ONLY if a Pokémon with broken Gelofaccia
+ * (Forma Scioglifaccia, `iceFaceBroken: true`) has stayed one full round under
+ * Hail (`hail`) or Snow (`snow`). Never restores on partial 1-HP chip damage
+ * or immediate weather activation.
  */
 export function shouldRestoreIceFace(
   pokemon: Pick<
     PokemonInstance,
     'abilityId' | 'volatileAbilityId' | 'iceFaceBroken' | 'iceFaceHp'
-  >,
+  > &
+    Partial<Pick<AbilityRoundTrackingFields, 'iceFaceHailRounds'>>,
   weather?: WeatherId,
+  options?: { completedFullRoundInWeather?: boolean },
 ): boolean {
-  const currentShieldHp = pokemon.iceFaceBroken
-    ? 0
-    : (pokemon.iceFaceHp ?? ICE_FACE_MAX_HP);
+  const fullRoundComplete =
+    Boolean(options?.completedFullRoundInWeather) ||
+    (pokemon.iceFaceHailRounds ?? 0) >= 1;
   return (
     hasAbility(pokemon, 'gelofaccia', 'ice-face') &&
-    (Boolean(pokemon.iceFaceBroken) || currentShieldHp < ICE_FACE_MAX_HP) &&
-    (weather === 'hail' || weather === 'snow')
+    Boolean(pokemon.iceFaceBroken) &&
+    (weather === 'hail' || weather === 'snow') &&
+    fullRoundComplete
   );
+}
+
+/**
+ * Corebook v3.0 [p. 566]: End-of-round progression for Gelofaccia (ice-face).
+ * Restores Forma Gelofaccia (2 shield HP) only when `iceFaceBroken` is true
+ * and the Pokémon completes a full round under `hail` or `snow`.
+ */
+export function advanceIceFaceEndOfRound<T extends AbilityTrackedPokemon>(
+  pokemon: T,
+  weather?: WeatherId,
+): { updatedPokemon: T; restored: boolean; eventIt?: string } {
+  if (!hasAbility(pokemon, 'gelofaccia', 'ice-face')) {
+    return { updatedPokemon: pokemon, restored: false };
+  }
+  if (!pokemon.iceFaceBroken) {
+    if (pokemon.iceFaceHailRounds !== undefined) {
+      const cleaned = { ...pokemon };
+      delete cleaned.iceFaceHailRounds;
+      return { updatedPokemon: cleaned, restored: false };
+    }
+    return { updatedPokemon: pokemon, restored: false };
+  }
+  if (weather !== 'hail' && weather !== 'snow') {
+    if (pokemon.iceFaceHailRounds !== undefined) {
+      const reset = { ...pokemon };
+      delete reset.iceFaceHailRounds;
+      return { updatedPokemon: reset, restored: false };
+    }
+    return { updatedPokemon: pokemon, restored: false };
+  }
+  const nextRounds = (pokemon.iceFaceHailRounds ?? 0) + 1;
+  if (nextRounds >= 1) {
+    const restoredMon: T = {
+      ...pokemon,
+      iceFaceBroken: false,
+      iceFaceHp: ICE_FACE_MAX_HP,
+    };
+    delete restoredMon.iceFaceHailRounds;
+    return {
+      updatedPokemon: restoredMon,
+      restored: true,
+      eventIt: `❄️ ${pokemon.nickname}: Gelofaccia ripristinata dopo un Round intero sotto ${weather === 'snow' ? 'Neve' : 'Bufera'}!`,
+    };
+  }
+  return {
+    updatedPokemon: { ...pokemon, iceFaceHailRounds: nextRounds },
+    restored: false,
+  };
 }
 
 export interface StanceChangeResult {
   changed: boolean;
   nextBladeFormeActive?: boolean;
+  allowed: boolean;
+  mismatched?: boolean;
+  overriddenByMaster?: boolean;
+  warningIt?: string;
   logText?: string;
 }
 
 /**
- * Corebook v3.0 [p. 552]: Accendilotta (stance-change) switches Aegislash to Blade Forme
- * before a Physical/Special attack, and back to Shield Forme when using any Support move
- * (in addition to manual start-of-round stance toggling).
+ * Corebook v3.0 [p. 552]: Records Aegislash's chosen Accendilotta forme at the
+ * start of the round (`stanceLockedRound`).
+ */
+export function lockStanceForRound<T extends AbilityTrackedPokemon>(
+  pokemon: T,
+  bladeFormeActive: boolean,
+  round: number,
+): { updatedPokemon: T; logText?: string } {
+  if (!hasAbility(pokemon, 'accendilotta', 'stance-change')) {
+    return { updatedPokemon: pokemon };
+  }
+  const updatedPokemon: T = {
+    ...pokemon,
+    bladeFormeActive,
+    stanceLockedRound: round,
+  };
+  const formeLabel = bladeFormeActive ? 'Forma Spada' : 'Forma Scudo';
+  return {
+    updatedPokemon,
+    logText: `${pokemon.nickname} (Accendilotta) sceglie ${formeLabel} per il Round ${round}!`,
+  };
+}
+
+/**
+ * Corebook v3.0 [p. 552]: Accendilotta (stance-change) locks Aegislash's forme
+ * at the start of the round. Does NOT automatically toggle forme mid-round.
+ * - In Forma Spada: only Physical or Special moves are allowed.
+ * - In Forma Scudo: only Support moves are allowed.
+ * Returns a soft warning on mismatch and honors `masterOverride` for roleplay exceptions.
  */
 export function resolveStanceChangeBeforeMove(
-  attacker: Pick<PokemonInstance, 'nickname' | 'abilityId' | 'volatileAbilityId' | 'bladeFormeActive'>,
+  attacker: Pick<
+    PokemonInstance,
+    'nickname' | 'abilityId' | 'volatileAbilityId' | 'bladeFormeActive'
+  > &
+    Partial<Pick<AbilityRoundTrackingFields, 'stanceLockedRound'>>,
   move: Pick<MoveData, 'id' | 'nameIt' | 'category'>,
+  options?: { currentRound?: number; masterOverride?: boolean },
 ): StanceChangeResult {
   if (!hasAbility(attacker, 'accendilotta', 'stance-change')) {
-    return { changed: false, nextBladeFormeActive: attacker.bladeFormeActive };
-  }
-
-  if (move.category === 'Support' && attacker.bladeFormeActive) {
     return {
-      changed: true,
-      nextBladeFormeActive: false,
-      logText: `${attacker.nickname} (Accendilotta) torna in Forma Scudo!`,
+      changed: false,
+      nextBladeFormeActive: attacker.bladeFormeActive,
+      allowed: true,
     };
   }
 
-  if (
-    (move.category === 'Physical' || move.category === 'Special') &&
-    !attacker.bladeFormeActive
-  ) {
+  const isBlade = Boolean(attacker.bladeFormeActive);
+  const isSupport = move.category === 'Support';
+  const isAttack = move.category === 'Physical' || move.category === 'Special';
+  const mismatched = (isBlade && isSupport) || (!isBlade && isAttack);
+
+  if (!mismatched) {
     return {
-      changed: true,
-      nextBladeFormeActive: true,
-      logText: `${attacker.nickname} (Accendilotta) passa in Forma Spada!`,
+      changed: false,
+      nextBladeFormeActive: attacker.bladeFormeActive,
+      allowed: true,
+      mismatched: false,
     };
   }
 
-  return { changed: false, nextBladeFormeActive: attacker.bladeFormeActive };
+  const formeLabel = isBlade ? 'Forma Spada' : 'Forma Scudo';
+  const allowedLabel = isBlade ? 'Mosse Fisiche o Speciali' : 'Mosse di Supporto';
+  const roundNote =
+    attacker.stanceLockedRound !== undefined
+      ? ` (bloccata al Round ${attacker.stanceLockedRound})`
+      : options?.currentRound !== undefined
+        ? ` (Round ${options.currentRound})`
+        : '';
+
+  if (options?.masterOverride) {
+    const warningIt = `⚠️ Override Master: ${attacker.nickname} (Accendilotta, ${formeLabel}${roundNote}) usa ${move.nameIt} nonostante il vincolo di forma.`;
+    return {
+      changed: false,
+      nextBladeFormeActive: attacker.bladeFormeActive,
+      allowed: true,
+      mismatched: true,
+      overriddenByMaster: true,
+      warningIt,
+      logText: warningIt,
+    };
+  }
+
+  const warningIt = `⚠️ ${attacker.nickname} (Accendilotta): in ${formeLabel}${roundNote} può usare solo ${allowedLabel} — scegli la Forma all'inizio del Round o usa Override Master.`;
+  return {
+    changed: false,
+    nextBladeFormeActive: attacker.bladeFormeActive,
+    allowed: false,
+    mismatched: true,
+    warningIt,
+    logText: warningIt,
+  };
 }
 
 export interface EmergencyExitResult {
