@@ -6,10 +6,8 @@ import {
 } from 'firebase/app';
 import { getAuth, signInAnonymously, type Auth } from 'firebase/auth';
 import {
-  collection,
   doc,
   getFirestore,
-  type CollectionReference,
   type DocumentData,
   type DocumentReference,
   type Firestore,
@@ -85,10 +83,6 @@ export async function ensureFirebaseAuth(): Promise<string | null> {
 }
 
 export const ROOMS_COLLECTION = 'rooms';
-
-export function getRoomsCollectionRef(): CollectionReference<DocumentData> {
-  return collection(getFirebaseDb(), ROOMS_COLLECTION);
-}
 
 export function getRoomDocRef(roomCode: string): DocumentReference<DocumentData> {
   return doc(getFirebaseDb(), ROOMS_COLLECTION, roomCode);

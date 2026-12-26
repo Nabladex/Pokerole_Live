@@ -5,8 +5,8 @@ import type {
 } from 'zustand/middleware';
 import { safeLocalStorage } from './safeStorage';
 
-export const DEFAULT_PERSIST_DEBOUNCE_MS = 300;
-export const DEFAULT_PERSIST_MAX_WAIT_MS = 1500;
+const DEFAULT_PERSIST_DEBOUNCE_MS = 300;
+const DEFAULT_PERSIST_MAX_WAIT_MS = 1500;
 
 export interface CreateDebouncedPersistedStorageOptions {
   /** Backing string storage (defaults to resilient safeLocalStorage). */

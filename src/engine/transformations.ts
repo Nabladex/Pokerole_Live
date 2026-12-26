@@ -1541,13 +1541,6 @@ export function mapMoveToDynamaxMove(
   };
 }
 
-export function mapMovesToDynamaxMoves(
-  moves: MoveData[],
-  isGigamax = false,
-): DynamaxMoveMapping[] {
-  return moves.map((move) => mapMoveToDynamaxMove(move, isGigamax));
-}
-
 export interface TransformationDetectionContext {
   currentTransform?: ActiveTransformation;
   battlefield?: BattlefieldState;

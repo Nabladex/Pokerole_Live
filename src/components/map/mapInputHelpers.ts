@@ -3,7 +3,7 @@ import type { RulerPhase } from './mapAccessibilityHelpers';
 
 export const MAP_ZOOM_MIN = 0.75;
 export const MAP_ZOOM_MAX = 2.5;
-export const MAP_ZOOM_STEP = 0.25;
+const MAP_ZOOM_STEP = 0.25;
 
 export function computeNextZoom(currentZoom: number, deltaY: number): number {
   const delta = deltaY < 0 ? MAP_ZOOM_STEP : -MAP_ZOOM_STEP;

@@ -432,18 +432,6 @@ const ENTRY_ABILITY_PROMPTS: Record<string, EntryAbilityPrompt> = {
   },
 };
 
-/**
- * Returns the 1-click Master prompt configuration if the Pokémon has a supported
- * Entry / Weather / Terrain ability, or null otherwise.
- */
-export function getEntryAbilityPrompt(
-  abilityId?: string,
-): EntryAbilityPrompt | null {
-  const norm = normalizeAbilityId(abilityId);
-  if (!norm) return null;
-  return ENTRY_ABILITY_PROMPTS[norm] ?? null;
-}
-
 const INTIMIDATE_IMMUNE_ABILITIES = [
   'corpochiaro',
   'forza-interiore',

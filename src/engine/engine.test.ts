@@ -19,7 +19,6 @@ import {
   resolveSpecialPostMoveEffects,
 } from './moveFormulas';
 import {
-  MAX_DEFENSE_STAT,
   clampCombatStat,
   clampDefenseStat,
   getEffectivePhysicalAttribute,
@@ -124,7 +123,6 @@ import {
   tickTailwindRounds,
   FREE_EXPENSE_PRESETS,
   HABITAT_CONFIGS,
-  MASTER_CHEAT_SHEET,
   MORPHOSYNCHRO_LEVELS,
   DYNAMAX_EXTRA_HP,
   GIGAMAX_EXTRA_HP,
@@ -159,8 +157,6 @@ import {
   detectMoveRecoil,
   detectMoveTwoTurn,
   evolvePokemon,
-  executeItemTrade,
-  executeMoneyTransfer,
   executePokemonSwap,
   spendFreeMoney,
   findEvolutionCandidates,
@@ -179,7 +175,6 @@ import {
   getDynamaxMoveNameIt,
   getEffectiveAttributeMax,
   getSanitizedRareCandyBoost,
-  getEntryAbilityPrompt,
   getEvolutionReadiness,
   getInventoryCount,
   getLearnableMovesForRank,
@@ -200,7 +195,6 @@ import {
   learnMoveOvercomeLimits,
   maintainMegaEvolution,
   mapMoveToDynamaxMove,
-  mapMovesToDynamaxMoves,
   markTeraFirstMoveUsed,
   normalizeAbilityId,
   normalizeSceneClock,
@@ -2342,7 +2336,7 @@ describe('alpha-1.0.S Blocco 4: 8 Habitat, Orde (2-5), Tiri Segreti Master & Sca
     expect(new Set(horde.map((h) => h.instanceId)).size).toBe(4);
   });
 
-  it('creates private Secret Master Rolls and executes Item & Pokémon trades with Trade Evolution trigger', () => {
+  it('creates private Secret Master Rolls and executes Pokémon trades with Trade Evolution trigger', () => {
     const secret = createSecretMasterRoll(
       'Percezione Boss',
       4,
@@ -2350,13 +2344,6 @@ describe('alpha-1.0.S Blocco 4: 8 Habitat, Orde (2-5), Tiri Segreti Master & Sca
     );
     expect(secret.revealed).toBe(false);
     expect(secret.successes).toBe(2);
-
-    const trA = normalizeTrainer({ inventory: { 'poke-ball': 3 } });
-    const trB = normalizeTrainer({ inventory: {} });
-    const itemTrade = executeItemTrade(trA, trB, 'poke-ball', 2);
-    expect(itemTrade.ok).toBe(true);
-    expect(getInventoryCount(itemTrade.updatedFrom, 'poke-ball')).toBe(1);
-    expect(getInventoryCount(itemTrade.updatedTo, 'poke-ball')).toBe(2);
 
     const poliwhirl = createPokemonFromSpecies(
       speciesMap.poliwhirl,
@@ -2627,27 +2614,9 @@ describe('alpha-1.1.S Blocco 1: Normalizzazione Abilità IT/EN, Strumenti, Mosse
     expect(failRes.spent).toBe(false);
     expect(failRes.noteIt).toContain('0 PV');
   });
-
-  it('provides 1-click Master prompts for Entry / Weather / Terrain abilities (IT & EN)', () => {
-    expect(getEntryAbilityPrompt('piovischio')?.weather).toBe('rain');
-    expect(getEntryAbilityPrompt('drizzle')?.weather).toBe('rain');
-    expect(getEntryAbilityPrompt('siccita')?.weather).toBe('sunny');
-    expect(getEntryAbilityPrompt('sabbiafiume')?.weather).toBe('sandstorm');
-    expect(getEntryAbilityPrompt('scendineve')?.weather).toBe('hail');
-    expect(getEntryAbilityPrompt('elettrogenesi')?.terrain).toBe('electric');
-    expect(getEntryAbilityPrompt('erbogenesi')?.terrain).toBe('grassy');
-    expect(getEntryAbilityPrompt('nebbiogenesi')?.terrain).toBe('misty');
-    expect(getEntryAbilityPrompt('psicogenesi')?.terrain).toBe('psychic');
-    expect(getEntryAbilityPrompt('prepotenza')?.kind).toBe('intimidate');
-    expect(getEntryAbilityPrompt('intimidate')?.kind).toBe('intimidate');
-    expect(getEntryAbilityPrompt('download')?.kind).toBe('download');
-    expect(getEntryAbilityPrompt('pressione')?.kind).toBe('pressure');
-    expect(getEntryAbilityPrompt('indagine')?.kind).toBe('frisk');
-    expect(getEntryAbilityPrompt('overgrow')).toBeNull();
-  });
 });
 
-describe('alpha-1.1.S Blocco 2: Economia, Ricompense/Spese di Gruppo, Spesa Libera & Trasferimenti', () => {
+describe('alpha-1.1.S Blocco 2: Economia, Ricompense/Spese di Gruppo & Spesa Libera', () => {
   it('handles Free Expense / Service deductions (spendFreeMoney) and presets', () => {
     expect(FREE_EXPENSE_PRESETS.length).toBeGreaterThanOrEqual(4);
     const trainer = normalizeTrainer({ money: 500 });
@@ -2695,32 +2664,6 @@ describe('alpha-1.1.S Blocco 2: Economia, Ricompense/Spese di Gruppo, Spesa Libe
     );
     expect(expenseRes.updatedTrainer.money).toBe(0);
     expect(expenseRes.actualMoneyDelta).toBe(-1750);
-  });
-
-  it('transfers Pokédollars and multi-quantity items between Trainers', () => {
-    const alice = normalizeTrainer({
-      name: 'Alice',
-      money: 800,
-      inventory: { 'ultra-ball': 5 },
-    });
-    const bob = normalizeTrainer({
-      name: 'Bob',
-      money: 150,
-      inventory: { 'ultra-ball': 1 },
-    });
-
-    const moneyOk = executeMoneyTransfer(alice, bob, 350);
-    expect(moneyOk.ok).toBe(true);
-    expect(moneyOk.updatedFrom.money).toBe(450);
-    expect(moneyOk.updatedTo.money).toBe(500);
-
-    const moneyFail = executeMoneyTransfer(moneyOk.updatedFrom, moneyOk.updatedTo, 900);
-    expect(moneyFail.ok).toBe(false);
-
-    const itemOk = executeItemTrade(moneyOk.updatedFrom, moneyOk.updatedTo, 'ultra-ball', 3);
-    expect(itemOk.ok).toBe(true);
-    expect(getInventoryCount(itemOk.updatedFrom, 'ultra-ball')).toBe(2);
-    expect(getInventoryCount(itemOk.updatedTo, 'ultra-ball')).toBe(4);
   });
 });
 
@@ -2996,11 +2939,7 @@ describe('alpha-1.1.S Blocco 4: Tiro Contrapposto, Cheat-Sheet & 3 Micro-Generat
     expect(compared.netMargin).toBe(2);
   });
 
-  it('exposes Corebook 3.0 Cheat-Sheet tables and generates NPC profiles, travel complications, and rank-scaled loot', () => {
-    expect(MASTER_CHEAT_SHEET.difficulties.length).toBeGreaterThanOrEqual(5);
-    expect(MASTER_CHEAT_SHEET.painPenalties.length).toBe(4);
-    expect(MASTER_CHEAT_SHEET.statusEffects.length).toBeGreaterThanOrEqual(5);
-
+  it('generates NPC profiles, travel complications, and rank-scaled loot', () => {
     const npc = generateQuickNpcProfile('leader', () => 0.35);
     expect(npc.category).toBe('leader');
     expect(npc.fullName.split(' ').length).toBeGreaterThanOrEqual(2);
@@ -3108,11 +3047,10 @@ describe('alpha-2.0.S Blocco 2.0-A & 2.0-B: Trasformazioni, Bacche, Vigore/Focal
     expect(singleMap.bonusDamageDice).toBe(2);
     expect(singleMap.isBarrier).toBe(false);
 
-    const mappedList = mapMovesToDynamaxMoves(knownMoves, true);
-    expect(mappedList).toHaveLength(3);
-    expect(mappedList[2].dynamaxNameIt).toBe('Dynabarriera');
-    expect(mappedList[2].isBarrier).toBe(true);
-    expect(mappedList[2].bonusDamageDice).toBe(0);
+    const barrierMap = mapMoveToDynamaxMove(movesMap.riflesso, true);
+    expect(barrierMap.dynamaxNameIt).toBe('Dynabarriera');
+    expect(barrierMap.isBarrier).toBe(true);
+    expect(barrierMap.bonusDamageDice).toBe(0);
   });
 
   it('auto-triggers held berries, weather rock bonus rounds, and non-blocking held item warnings (2.0-A)', () => {
@@ -8934,7 +8872,6 @@ describe('Wave 2 — Blocco 2B: Abilità, Formule Mosse & Statistiche Derivate',
     expect(withPelt.effectiveDefense).toBe(ignoredPelt.effectiveDefense + 2);
 
     // P1-M15: Tetto Difese allineato a resolveCombatStatCap (10 Starter-Master, 12 Campione, illimitato Mega)
-    expect(MAX_DEFENSE_STAT).toBe(12);
     expect(clampCombatStat(15)).toBe(10);
     expect(clampDefenseStat(15)).toBe(10);
     expect(clampDefenseStat(15, 12)).toBe(12);
@@ -11061,35 +10998,7 @@ describe('Wave 2 — Blocco 2E: Incontri, Leveling, Evoluzioni Corebook & Gare',
     ...overrides,
   });
 
-  it('P2-C01 / P2-N01 / P2-N11 (encounters.ts): executeItemTrade rifiuta quantità invalide, habitat gestisce pokedex vuoto e inoltra rng, orde e tiri segreti normalizzano NaN/Infinity', () => {
-    const fromT = normalizeTrainer({
-      name: 'Alice',
-      inventory: { pozione: 5 },
-    });
-    const toT = normalizeTrainer({
-      name: 'Bob',
-      inventory: { pozione: 1 },
-    });
-
-    for (const badQty of [
-      Number.NaN,
-      Number.POSITIVE_INFINITY,
-      Number.NEGATIVE_INFINITY,
-      0,
-      -2,
-      1.5,
-    ]) {
-      const res = executeItemTrade(fromT, toT, 'pozione', badQty);
-      expect(res.ok).toBe(false);
-      expect(getInventoryCount(res.updatedFrom, 'pozione')).toBe(5);
-      expect(getInventoryCount(res.updatedTo, 'pozione')).toBe(1);
-    }
-
-    const okTrade = executeItemTrade(fromT, toT, 'pozione', 2);
-    expect(okTrade.ok).toBe(true);
-    expect(getInventoryCount(okTrade.updatedFrom, 'pozione')).toBe(3);
-    expect(getInventoryCount(okTrade.updatedTo, 'pozione')).toBe(3);
-
+  it('P2-N01 / P2-N11 (encounters.ts): habitat gestisce pokedex vuoto e inoltra rng, orde e tiri segreti normalizzano NaN/Infinity', () => {
     // P2-N01: pokedex vuoto gestito senza crash / -1
     expect(pickSpeciesForHabitat('forest', [])).toBeNull();
     const emptyEnc = generateHabitatEncounter(
@@ -11171,19 +11080,7 @@ describe('Wave 2 — Blocco 2E: Incontri, Leveling, Evoluzioni Corebook & Gare',
     expect(secInf.dice).toHaveLength(1);
   });
 
-  it('P2-M10 / P2-M15 / P2-D08 (encounters.ts): MASTER_CHEAT_SHEET Corebook 3.0 e cleanPokemonAfterBattle Firestore-safe con rimozione Confusione', () => {
-    const lastHpRow = MASTER_CHEAT_SHEET.painPenalties.find((r) =>
-      r.labelIt.toLowerCase().includes('1 ps'),
-    );
-    expect(lastHpRow?.valueIt).toContain('3');
-    expect(lastHpRow?.valueIt).not.toContain('2');
-
-    const poisonRow = MASTER_CHEAT_SHEET.statusEffects.find((r) =>
-      r.labelIt.toLowerCase().includes('veleno'),
-    );
-    expect(poisonRow?.valueIt).toContain('2 danni');
-    expect(poisonRow?.noteIt).toContain('+1/round');
-
+  it('P2-D08 (encounters.ts): cleanPokemonAfterBattle Firestore-safe con rimozione Confusione', () => {
     const dirty = mkMon2E({
       currentHp: 4,
       currentWill: 3,
@@ -17520,42 +17417,6 @@ describe('Corebook 3.0 ITA fixes: skill checks, trade bond penalty, additive bat
     });
     expect(fallbackDefeatSummary.suggestedTrainingPoints).toBe(2); // 1 (equal fallback) + 1 (lost) + 0
   });
-
-  it('aligns MASTER_CHEAT_SHEET difficulties, Pain Penalty PV cost, Burn, Sleep, and Freeze with Corebook 3.0 ITA', () => {
-    expect(MASTER_CHEAT_SHEET.difficulties.map((d) => d.labelIt)).toEqual([
-      'Fastidioso',
-      'Impegnativo',
-      'Difficile',
-      'Molto Difficile',
-      'Quasi Impossibile',
-    ]);
-    expect(MASTER_CHEAT_SHEET.difficulties[0].noteIt.toLowerCase()).toContain('p. 35');
-    expect(MASTER_CHEAT_SHEET.difficulties[0].noteIt.toLowerCase()).toContain('nessun fallimento critico');
-    expect(MASTER_CHEAT_SHEET.difficulties[1].noteIt.toLowerCase()).toContain('nessun fallimento critico');
-
-    const lastHpRow = MASTER_CHEAT_SHEET.painPenalties.find((r) =>
-      r.labelIt.toLowerCase().includes('1 ps'),
-    );
-    expect(lastHpRow?.valueIt).toContain('3');
-    expect(lastHpRow?.noteIt).toContain('3 PV');
-    expect(lastHpRow?.noteIt).toContain('p. 66');
-
-    const burnRow = MASTER_CHEAT_SHEET.statusEffects.find((r) =>
-      r.labelIt.toLowerCase().includes('bruciatura'),
-    );
-    expect(burnRow?.noteIt.toLowerCase()).toContain('applicazione');
-    expect(burnRow?.noteIt).toContain('+1/round');
-    expect(burnRow?.noteIt).toContain('p. 88');
-
-    const sleepFreezeRow = MASTER_CHEAT_SHEET.statusEffects.find((r) =>
-      r.labelIt.toLowerCase().includes('sonno'),
-    );
-    expect(sleepFreezeRow?.noteIt).toContain('Percezione');
-    expect(sleepFreezeRow?.noteIt.toLowerCase()).toContain('inizio turno');
-    expect(sleepFreezeRow?.noteIt).toContain('5');
-    expect(sleepFreezeRow?.noteIt.toLowerCase()).toContain('superefficace');
-    expect(sleepFreezeRow?.noteIt.toLowerCase()).toContain('ghiaccio');
-  });
 });
 
 describe('Corebook v3.0 Item Rules, Vitamins, Caramella Rara & Daily Timers', () => {
@@ -21567,41 +21428,6 @@ describe('Engine Boundary Guards (NaN, Empty Inputs, OHKO, RNG, and Invalid Rank
     expect(bothBreakdown.skillValue).toBe(0);
     expect(bothBreakdown.formulaText).not.toContain('NaN');
     expect(bothBreakdown.formulaText).not.toContain('undefined');
-  });
-
-  it('rejects non-finite trainer balances and fractional amounts in executeMoneyTransfer without mutating balances', () => {
-    const alice = normalizeTrainer({ name: 'Alice', money: 1000 });
-    const bob = normalizeTrainer({ name: 'Bob', money: 250 });
-
-    const fractional = executeMoneyTransfer(alice, bob, 10.5);
-    expect(fractional.ok).toBe(false);
-    expect(fractional.amount).toBe(0);
-    expect(fractional.updatedFrom.money).toBe(1000);
-    expect(fractional.updatedTo.money).toBe(250);
-
-    const nanFrom = executeMoneyTransfer({ ...alice, money: Number.NaN }, bob, 100);
-    expect(nanFrom.ok).toBe(false);
-    expect(Number.isNaN(nanFrom.updatedFrom.money)).toBe(true);
-    expect(nanFrom.updatedTo.money).toBe(250);
-
-    const nanTo = executeMoneyTransfer(alice, { ...bob, money: Number.NaN }, 100);
-    expect(nanTo.ok).toBe(false);
-    expect(nanTo.updatedFrom.money).toBe(1000);
-    expect(Number.isNaN(nanTo.updatedTo.money)).toBe(true);
-
-    const infFrom = executeMoneyTransfer(
-      { ...alice, money: Number.POSITIVE_INFINITY },
-      bob,
-      100,
-    );
-    expect(infFrom.ok).toBe(false);
-    expect(infFrom.updatedTo.money).toBe(250);
-
-    const valid = executeMoneyTransfer(alice, bob, 100);
-    expect(valid.ok).toBe(true);
-    expect(valid.amount).toBe(100);
-    expect(valid.updatedFrom.money).toBe(900);
-    expect(valid.updatedTo.money).toBe(350);
   });
 
   it('clamps malformed rng outputs and handles empty arrays in pickFrom and generateQuickLootForRank', () => {

@@ -367,8 +367,6 @@ export interface CombatantTurnEntry {
   trainerId?: string;
 }
 
-export type TurnCombatantEntry = CombatantTurnEntry;
-
 export interface TurnTrackerState {
   active: boolean;
   freeplayPaused: boolean;
