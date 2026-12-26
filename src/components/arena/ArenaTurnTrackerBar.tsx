@@ -1,3 +1,4 @@
+import { memo } from 'react';
 import {
   AlertTriangle,
   Clock,
@@ -16,12 +17,17 @@ import {
 import { D6SuccessIcon } from '../icons';
 import { AccessibleIconBadge } from '../icons/CorebookSymbols';
 import { PokemonSprite } from '../PokemonSprite';
-import type { MasterUiCtx } from './masterUiTypes';
+import type { ArenaTurnTrackerBarCtx } from './masterUiTypes';
 
-export function ArenaTurnTrackerBar({ ctx }: { ctx: MasterUiCtx }) {
+export const ArenaTurnTrackerBar = memo(function ArenaTurnTrackerBar({
+  ctx,
+}: {
+  ctx: ArenaTurnTrackerBarCtx;
+}) {
   const {
     data,
     trainer,
+    normalizedTrainer,
     roomPlayerId,
     isLive,
     activeDefenseMode,
@@ -604,7 +610,7 @@ export function ArenaTurnTrackerBar({ ctx }: { ctx: MasterUiCtx }) {
                 (entry.refId === 'trainer:local' ||
                   (isLive && roomPlayerId && entry.ownerId === roomPlayerId));
               const normSelfTrainer = isSelfTrainerEntry
-                ? normalizeTrainer(trainer)
+                ? (normalizedTrainer ?? normalizeTrainer(trainer))
                 : null;
 
               return (
@@ -796,4 +802,4 @@ export function ArenaTurnTrackerBar({ ctx }: { ctx: MasterUiCtx }) {
       </section>
     </>
   );
-}
+});

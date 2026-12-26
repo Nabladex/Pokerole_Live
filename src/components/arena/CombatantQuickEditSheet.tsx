@@ -22,7 +22,10 @@ import {
   resolveCombatantTailwindActive,
   resolveCombatantTransform,
 } from './helpers';
-import type { MasterUiCtx } from './masterUiTypes';
+import type {
+  CombatantQuickEditSheetCtx,
+  MasterUiCtx,
+} from './masterUiTypes';
 
 export const QUICK_EDIT_HP_STEPS = [-5, -3, -1, 1, 3, 5] as const;
 
@@ -374,7 +377,7 @@ export interface CombatantQuickEditSheetProps {
   refId: string | null;
   anchorRect?: QuickEditAnchorRect | null;
   onClose: () => void;
-  ctx: MasterUiCtx;
+  ctx: CombatantQuickEditSheetCtx;
 }
 
 export function CombatantQuickEditSheet({
@@ -392,7 +395,9 @@ export function CombatantQuickEditSheet({
     activeArena,
     activeBattlefield,
     activeNpcRoster,
+    npcByPokemonId,
     roomCombatants,
+    roomCombatantByRefId,
     attacker,
     defender,
     attackerRefId,
@@ -502,6 +507,8 @@ export function CombatantQuickEditSheet({
     npcRoster: activeNpcRoster,
     activeNpcTrainerId: activeArena.activeNpcTrainerId,
     localTrainerName: trainer.name.trim() || 'Allenatore',
+    npcByPokemonId,
+    roomCombatantByRefId,
   });
   const displayName = formatCombatantDisplayName(
     pkmn,

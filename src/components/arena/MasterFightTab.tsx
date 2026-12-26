@@ -1,4 +1,4 @@
-import { useCallback, useMemo } from 'react';
+import { memo, useCallback, useMemo } from 'react';
 import { CheckboxField } from '../ui/CheckboxField';
 import {
   AlertTriangle,
@@ -59,9 +59,12 @@ import {
   SelectedMoveInspector,
   type MoveBadgeItem,
 } from './MoveDisplay';
-import type { MasterUiCtx } from './masterUiTypes';
+import type {
+  MasterFightTabCtx,
+  MultiHitTwoTurnButtonCtx,
+} from './masterUiTypes';
 
-export function MultiHitTwoTurnButton({ ctx }: { ctx: MasterUiCtx }) {
+export function MultiHitTwoTurnButton({ ctx }: { ctx: MultiHitTwoTurnButtonCtx }) {
   const {
     data,
     isLive,
@@ -261,11 +264,16 @@ export function MultiHitTwoTurnButton({ ctx }: { ctx: MasterUiCtx }) {
   );
 }
 
-export function MasterFightTab({ ctx }: { ctx: MasterUiCtx }) {
+export const MasterFightTab = memo(function MasterFightTab({
+  ctx,
+}: {
+  ctx: MasterFightTabCtx;
+}) {
   const { lang } = useI18n();
   const {
     data,
     trainer,
+    normalizedTrainer,
     updateTrainer,
     isLive,
     activeDefenseMode,
@@ -347,6 +355,10 @@ export function MasterFightTab({ ctx }: { ctx: MasterUiCtx }) {
     handleEndRound,
   } = ctx;
 
+  const resolvedNormalizedTrainer = useMemo(
+    () => normalizedTrainer ?? normalizeTrainer(trainer),
+    [normalizedTrainer, trainer],
+  );
   const nextTurnEntry = nextTurnPreview?.nextActiveRefId
     ? sortedTurnEntries.find((e) => e.refId === nextTurnPreview.nextActiveRefId) ??
       null
@@ -1721,7 +1733,7 @@ export function MasterFightTab({ ctx }: { ctx: MasterUiCtx }) {
               <div className="flex items-center justify-between text-[11px] font-bold uppercase tracking-wider text-[var(--pr-text-muted)]">
                 <span>Megaevoluzione &amp; Dynamax</span>
                 <span className="font-mono-num text-[var(--pr-accent-violet)]">
-                  Pietrachiave: {normalizeTrainer(trainer).megaCharges ?? 10}/10
+                  Pietrachiave: {resolvedNormalizedTrainer.megaCharges ?? 10}/10
                 </span>
               </div>
               <div className="flex flex-wrap gap-1.5">
@@ -1754,7 +1766,7 @@ export function MasterFightTab({ ctx }: { ctx: MasterUiCtx }) {
                           return;
                         }
                         const res = maintainMegaEvolution(
-                          normalizeTrainer(trainer),
+                          resolvedNormalizedTrainer,
                           activeBattlefield.attackerTransform,
                           attacker,
                         );
@@ -1856,7 +1868,7 @@ export function MasterFightTab({ ctx }: { ctx: MasterUiCtx }) {
                         prevTr,
                       );
                       const res = activateMegaEvolution(
-                        normalizeTrainer(trainer),
+                        resolvedNormalizedTrainer,
                         prevTr,
                         {
                           allowFree,
@@ -2058,4 +2070,4 @@ export function MasterFightTab({ ctx }: { ctx: MasterUiCtx }) {
       )}
     </>
   );
-}
+});

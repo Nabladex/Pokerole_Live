@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { memo, useEffect, useMemo, useState } from 'react';
 import {
   SlidersHorizontal,
   Trash2,
@@ -15,6 +15,7 @@ import {
 import type {
   BattleSide,
   PokemonType,
+  TargetRedirectionEffect,
 } from '../../types';
 import {
   D6SuccessIcon,
@@ -34,9 +35,130 @@ import {
   formatCombatantDisplayName,
   resolveCombatantOwnerBadge,
 } from './helpers';
-import type { MasterUiCtx } from './masterUiTypes';
+import type {
+  ArenaBattleHudCtx,
+  ArenaCombatLogSectionCtx,
+} from './masterUiTypes';
 
-export function ArenaBattleHud({ ctx }: { ctx: MasterUiCtx }) {
+const WEATHER_LABEL_MAP: Readonly<Record<string, string>> = {
+  none: 'Sereno / Normale',
+  sunny: 'Sole',
+  rain: 'Pioggia',
+  sandstorm: 'Terrempesta',
+  hail: 'Grandine / Neve',
+};
+
+export const ArenaCombatLogSection = memo(function ArenaCombatLogSection({
+  ctx,
+}: {
+  ctx: ArenaCombatLogSectionCtx;
+}) {
+  const {
+    isLive,
+    activeArena,
+    showCombatLogDrawer,
+    setShowCombatLogDrawer,
+    clearCombatLog,
+    clearRoomLog,
+  } = ctx;
+
+  return (
+    <section
+      aria-label="Ultimo evento e cronologia lotta"
+      className="pr-card px-4 py-3 text-xs"
+    >
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <div className="min-w-0 flex-1 overflow-hidden">
+          {(() => {
+            const latestLog = activeArena.combatLog[0];
+            if (!latestLog) {
+              return (
+                <p className="text-[var(--pr-text-muted)]">
+                  Pronto alla lotta: seleziona una mossa in{' '}
+                  <strong className="text-[var(--pr-text)]">⚔️ Lotta</strong> oppure
+                  tocca un Pokémon sul campo per farlo agire.
+                </p>
+              );
+            }
+            return (
+              <p className="break-words text-[var(--pr-text)]">
+                <span className="font-mono-num mr-2 rounded bg-[var(--pr-surface-inset)] px-1.5 py-0.5 text-[10px] font-semibold text-[var(--pr-accent-gold)]">
+                  R{latestLog.round} {latestLog.timestamp}
+                </span>
+                <span>{latestLog.text}</span>
+              </p>
+            );
+          })()}
+        </div>
+        <div className="flex shrink-0 items-center gap-1.5">
+          <button
+            type="button"
+            onClick={() => setShowCombatLogDrawer((v) => !v)}
+            aria-expanded={showCombatLogDrawer}
+            className={`pr-target-min inline-flex items-center gap-1.5 rounded-lg border px-2.5 py-1 text-[11px] font-semibold transition-colors ${
+              showCombatLogDrawer
+                ? 'border-[var(--pr-accent-sky)]/60 bg-[var(--pr-accent-sky)]/20 text-[var(--pr-accent-sky)]'
+                : 'border-[var(--pr-border-strong)] bg-[var(--pr-surface-inset)] text-[var(--pr-text)] hover:bg-[var(--pr-surface-hover)]'
+            }`}
+          >
+            <D6SuccessIcon size={14} />
+            <span>
+              Cronologia &amp; Dadi ({activeArena.combatLog.length})
+            </span>
+          </button>
+        </div>
+      </div>
+
+      {showCombatLogDrawer && (
+        <div className="mt-3 space-y-2 border-t border-[var(--pr-border)] pt-3">
+          <div className="flex items-center justify-between">
+            <span className="font-display text-[11px] font-bold uppercase tracking-wider text-[var(--pr-text-muted)]">
+              Registro di Lotta completo
+            </span>
+            <button
+              type="button"
+              onClick={() => {
+                if (isLive) void clearRoomLog();
+                else clearCombatLog();
+              }}
+              className="pr-target-min inline-flex items-center gap-1 rounded-md border border-[var(--pr-border-strong)] bg-[var(--pr-surface-alt)] px-2.5 py-1 text-[11px] text-[var(--pr-text-muted)] hover:bg-[var(--pr-surface-hover)]"
+            >
+              <Trash2 className="h-3 w-3" aria-hidden="true" />
+              <span>Pulisci</span>
+            </button>
+          </div>
+          {activeArena.combatLog.length === 0 ? (
+            <p className="text-xs text-[var(--pr-text-muted)]">
+              Nessuna azione registrata in questo incontro.
+            </p>
+          ) : (
+            <ul className="max-h-56 space-y-1.5 overflow-y-auto pr-1 text-xs">
+              {activeArena.combatLog.map((entry) => (
+                <li
+                  key={entry.id}
+                  className="pr-panel-inset flex items-start gap-2 px-3 py-1.5"
+                >
+                  <span className="font-mono-num shrink-0 text-[11px] text-[var(--pr-text-muted)]">
+                    [R{entry.round}] {entry.timestamp}
+                  </span>
+                  <span className="text-[var(--pr-text)]">{entry.text}</span>
+                </li>
+              ))}
+            </ul>
+          )}
+        </div>
+      )}
+    </section>
+  );
+});
+
+export const ArenaBattleHud = memo(function ArenaBattleHud({
+  ctx,
+  hideCombatLog = false,
+}: {
+  ctx: ArenaBattleHudCtx;
+  hideCombatLog?: boolean;
+}) {
   const {
     data,
     trainer,
@@ -47,7 +169,9 @@ export function ArenaBattleHud({ ctx }: { ctx: MasterUiCtx }) {
     activeArena,
     activeBattlefield,
     activeNpcRoster,
+    npcByPokemonId,
     roomCombatants,
+    roomCombatantByRefId,
     attacker,
     defender,
     attackerRefId,
@@ -108,13 +232,6 @@ export function ArenaBattleHud({ ctx }: { ctx: MasterUiCtx }) {
     }
   }, [quickEditRefId, combatantsById, attackerRefId, defenderRefId, attacker, defender]);
 
-  const weatherLabelMap: Record<string, string> = {
-    none: 'Sereno / Normale',
-    sunny: 'Sole',
-    rain: 'Pioggia',
-    sandstorm: 'Terrempesta',
-    hail: 'Grandine / Neve',
-  };
   const activeWeatherId = ctx.activeWeather ?? 'none';
   const weatherRounds = activeBattlefield.weatherRoundsLeft ?? 0;
   const hasTerrain = Boolean(
@@ -140,6 +257,257 @@ export function ArenaBattleHud({ ctx }: { ctx: MasterUiCtx }) {
     screensCount > 0 ||
     hazardsCount > 0;
 
+  const isSingle1v1 =
+    battleSides.format === '1v1' &&
+    battleSides.allySideIds.length <= 1 &&
+    battleSides.foeSideIds.length <= 1;
+
+  const localTrainerName = trainer.name.trim() || 'Allenatore';
+
+  const single1v1Slots = useMemo(() => {
+    if (!isSingle1v1) return [];
+    const baseSlots = [
+      {
+        side: 'attacker' as const,
+        pkmn: attacker,
+        refId: attackerRefId,
+        derived: attackerDerived,
+        sp: attackerSpecies,
+      },
+      {
+        side: 'defender' as const,
+        pkmn: defender,
+        refId: defenderRefId,
+        derived: defenderDerived,
+        sp: defenderSpecies,
+      },
+    ] as const;
+
+    return baseSlots.map((slot) => {
+      const isActing = slot.side === 'attacker';
+      const ownerBadge = resolveCombatantOwnerBadge({
+        pkmn: slot.pkmn,
+        refId: slot.refId,
+        isLive,
+        roomCombatants,
+        npcRoster: activeNpcRoster,
+        activeNpcTrainerId: activeArena.activeNpcTrainerId,
+        localTrainerName,
+        npcByPokemonId,
+        roomCombatantByRefId,
+      });
+      const displayName = formatCombatantDisplayName(
+        slot.pkmn,
+        ownerBadge.kind === 'npc',
+      );
+      const maxHp = Math.max(
+        1,
+        slot.derived?.maxHp ?? slot.pkmn?.currentHp ?? 1,
+      );
+      const hp = slot.pkmn?.currentHp ?? 0;
+      const hpPct = Math.max(
+        0,
+        Math.min(100, Math.round((hp / maxHp) * 100)),
+      );
+      const isKo = Boolean(slot.pkmn && hp <= 0);
+      const isTurnActive = Boolean(
+        activeTurnTracker.active &&
+          activeTurnEntry &&
+          slot.refId &&
+          activeTurnEntry.refId === slot.refId &&
+          !isKo,
+      );
+      const isOutOfTurnActing = Boolean(
+        activeTurnTracker.active &&
+          activeTurnEntry &&
+          isActing &&
+          slot.refId &&
+          activeTurnEntry.refId !== slot.refId &&
+          !isKo,
+      );
+      const canFocus = Boolean(!isActing && slot.refId);
+      const slotTransform =
+        slot.side === 'attacker'
+          ? activeBattlefield.attackerTransform
+          : activeBattlefield.defenderTransform;
+      const hudTypes: PokemonType[] =
+        slotTransform?.kind === 'terastallize' && slotTransform.teraType
+          ? [slotTransform.teraType]
+          : slot.pkmn?.transformedState?.copiedTypes?.length
+            ? slot.pkmn.transformedState.copiedTypes
+            : (slot.sp?.types ?? []);
+      const slotResolvedMods =
+        quickEditHelpers.resolveCombatantModifiersForRef(
+          activeArena,
+          slot.refId,
+          attackerRefId,
+          defenderRefId,
+        );
+      const slotStageChips = quickEditHelpers.getActiveStatStageChips(
+        slotResolvedMods.modifiers,
+      );
+      return {
+        ...slot,
+        isActing,
+        ownerBadge,
+        displayName,
+        maxHp,
+        hp,
+        hpPct,
+        isKo,
+        isTurnActive,
+        isOutOfTurnActing,
+        canFocus,
+        hudTypes,
+        slotStageChips,
+      };
+    });
+  }, [
+    isSingle1v1,
+    attacker,
+    attackerRefId,
+    attackerDerived,
+    attackerSpecies,
+    defender,
+    defenderRefId,
+    defenderDerived,
+    defenderSpecies,
+    isLive,
+    roomCombatants,
+    activeNpcRoster,
+    activeArena,
+    localTrainerName,
+    npcByPokemonId,
+    roomCombatantByRefId,
+    activeTurnTracker.active,
+    activeTurnEntry,
+    activeBattlefield.attackerTransform,
+    activeBattlefield.defenderTransform,
+  ]);
+
+  const multiBattleColumns = useMemo(() => {
+    if (isSingle1v1) return [];
+    const redirectionsByRefId = new Map<string, TargetRedirectionEffect[]>();
+    for (const r of activeRedirections) {
+      const list = redirectionsByRefId.get(r.refId);
+      if (list) list.push(r);
+      else redirectionsByRefId.set(r.refId, [r]);
+    }
+    const targetRefIdSet = new Set<string>(
+      resolvedMoveTargets?.targetRefIds ?? [],
+    );
+
+    const buildColumnSlots = (ids: readonly string[]) =>
+      ids.flatMap((slotRefId) => {
+        const mon = combatantsById[slotRefId];
+        if (!mon) return [];
+        const sp = data.speciesMap[mon.speciesId];
+        const derived = sp
+          ? calculateDerivedStats(mon, sp, activeDefenseMode)
+          : null;
+        const maxHp = Math.max(1, derived?.maxHp ?? mon.currentHp);
+        const hpPct = Math.max(
+          0,
+          Math.min(100, Math.round((mon.currentHp / maxHp) * 100)),
+        );
+        const isCurrentAttacker = slotRefId === attackerRefId;
+        const isCurrentTarget = targetRefIdSet.has(slotRefId);
+        const slotOwnerBadge = resolveCombatantOwnerBadge({
+          pkmn: mon,
+          refId: slotRefId,
+          isLive,
+          roomCombatants,
+          npcRoster: activeNpcRoster,
+          activeNpcTrainerId: activeArena.activeNpcTrainerId,
+          localTrainerName,
+          npcByPokemonId,
+          roomCombatantByRefId,
+        });
+        const slotDisplayName = formatCombatantDisplayName(
+          mon,
+          slotOwnerBadge.kind === 'npc',
+        );
+        const slotRedirs = redirectionsByRefId.get(slotRefId) ?? [];
+        const redirectAbility = getTypeRedirectAbility(mon);
+        const telepathy = hasTelepathyAbility(mon);
+        const isKo = mon.currentHp <= 0;
+        const isTurnActive = Boolean(
+          activeTurnTracker.active &&
+            activeTurnEntry &&
+            activeTurnEntry.refId === slotRefId &&
+            !isKo,
+        );
+        const slotResolvedMods =
+          quickEditHelpers.resolveCombatantModifiersForRef(
+            activeArena,
+            slotRefId,
+            attackerRefId,
+            defenderRefId,
+          );
+        const slotStageChips = quickEditHelpers.getActiveStatStageChips(
+          slotResolvedMods.modifiers,
+        );
+        return [
+          {
+            slotRefId,
+            mon,
+            sp,
+            maxHp,
+            hpPct,
+            isCurrentAttacker,
+            isCurrentTarget,
+            slotOwnerBadge,
+            slotDisplayName,
+            slotRedirs,
+            redirectAbility,
+            telepathy,
+            isKo,
+            isTurnActive,
+            slotStageChips,
+          },
+        ];
+      });
+
+    return [
+      {
+        side: 'ally' as BattleSide,
+        title: 'Lato Alleati',
+        idsCount: battleSides.allySideIds.length,
+        slots: buildColumnSlots(battleSides.allySideIds),
+        borderClass: 'border-[var(--pr-accent-sky)]/30',
+        headerClass: 'text-[var(--pr-accent-sky)]',
+      },
+      {
+        side: 'foe' as BattleSide,
+        title: 'Lato Avversari / Orda',
+        idsCount: battleSides.foeSideIds.length,
+        slots: buildColumnSlots(battleSides.foeSideIds),
+        borderClass: 'border-[var(--pr-accent-crimson)]/30',
+        headerClass: 'text-[var(--pr-accent-crimson-text)]',
+      },
+    ];
+  }, [
+    isSingle1v1,
+    activeRedirections,
+    resolvedMoveTargets?.targetRefIds,
+    battleSides.allySideIds,
+    battleSides.foeSideIds,
+    combatantsById,
+    data.speciesMap,
+    activeDefenseMode,
+    attackerRefId,
+    defenderRefId,
+    isLive,
+    roomCombatants,
+    activeNpcRoster,
+    activeArena,
+    localTrainerName,
+    npcByPokemonId,
+    roomCombatantByRefId,
+    activeTurnTracker.active,
+    activeTurnEntry,
+  ]);
+
   return (
     <>
       {/* SCHEDA GESTIONE LOTTA — Stitch Corebook 3.0 Battle Stage */}
@@ -163,7 +531,7 @@ export function ArenaBattleHud({ ctx }: { ctx: MasterUiCtx }) {
           <div className="flex flex-wrap items-center gap-1.5 border-b border-[var(--pr-border)] bg-[var(--pr-surface-alt)]/65 px-3 py-2 text-[11px]">
             {activeWeatherId !== 'none' && (
               <span className="inline-flex items-center gap-1.5 rounded-lg border border-[var(--pr-border-strong)] bg-[var(--pr-surface)] px-2.5 py-1 font-bold text-[var(--pr-text)]">
-                <span>Meteo: {weatherLabelMap[activeWeatherId] ?? activeWeatherId}</span>
+                <span>Meteo: {WEATHER_LABEL_MAP[activeWeatherId] ?? activeWeatherId}</span>
                 {weatherRounds > 0 && (
                   <span
                     className="inline-flex items-center gap-0.5"
@@ -210,88 +578,23 @@ export function ArenaBattleHud({ ctx }: { ctx: MasterUiCtx }) {
         )}
 
         <div className="space-y-3 p-3 sm:p-4">
-        {battleSides.format === '1v1' &&
-        battleSides.allySideIds.length <= 1 &&
-        battleSides.foeSideIds.length <= 1 ? (
+        {isSingle1v1 ? (
           <div className="grid grid-cols-1 gap-3 lg:grid-cols-[1fr_196px_1fr] lg:items-stretch">
-            {(
-              [
-                {
-                  side: 'attacker' as const,
-                  pkmn: attacker,
-                  refId: attackerRefId,
-                  derived: attackerDerived,
-                  sp: attackerSpecies,
-                },
-                {
-                  side: 'defender' as const,
-                  pkmn: defender,
-                  refId: defenderRefId,
-                  derived: defenderDerived,
-                  sp: defenderSpecies,
-                },
-              ] as const
-            ).map((slot, slotIdx) => {
-              const isActing = slot.side === 'attacker';
-              const ownerBadge = resolveCombatantOwnerBadge({
-                pkmn: slot.pkmn,
-                refId: slot.refId,
-                isLive,
-                roomCombatants,
-                npcRoster: activeNpcRoster,
-                activeNpcTrainerId: activeArena.activeNpcTrainerId,
-                localTrainerName: trainer.name.trim() || 'Allenatore',
-              });
-              const displayName = formatCombatantDisplayName(
-                slot.pkmn,
-                ownerBadge.kind === 'npc',
-              );
-              const maxHp = Math.max(
-                1,
-                slot.derived?.maxHp ?? slot.pkmn?.currentHp ?? 1,
-              );
-              const hp = slot.pkmn?.currentHp ?? 0;
-              const hpPct = Math.max(
-                0,
-                Math.min(100, Math.round((hp / maxHp) * 100)),
-              );
-              const isKo = Boolean(slot.pkmn && hp <= 0);
-              const isTurnActive = Boolean(
-                activeTurnTracker.active &&
-                  activeTurnEntry &&
-                  slot.refId &&
-                  activeTurnEntry.refId === slot.refId &&
-                  !isKo,
-              );
-              const isOutOfTurnActing = Boolean(
-                activeTurnTracker.active &&
-                  activeTurnEntry &&
-                  isActing &&
-                  slot.refId &&
-                  activeTurnEntry.refId !== slot.refId &&
-                  !isKo,
-              );
-              const canFocus = Boolean(!isActing && slot.refId);
-              const slotTransform =
-                slot.side === 'attacker'
-                  ? activeBattlefield.attackerTransform
-                  : activeBattlefield.defenderTransform;
-              const hudTypes: PokemonType[] =
-                slotTransform?.kind === 'terastallize' && slotTransform.teraType
-                  ? [slotTransform.teraType]
-                  : slot.pkmn?.transformedState?.copiedTypes?.length
-                    ? slot.pkmn.transformedState.copiedTypes
-                    : (slot.sp?.types ?? []);
-              const slotResolvedMods =
-                quickEditHelpers.resolveCombatantModifiersForRef(
-                  activeArena,
-                  slot.refId,
-                  attackerRefId,
-                  defenderRefId,
-                );
-              const slotStageChips = quickEditHelpers.getActiveStatStageChips(
-                slotResolvedMods.modifiers,
-              );
+            {single1v1Slots.map((slot, slotIdx) => {
+              const {
+                isActing,
+                ownerBadge,
+                displayName,
+                maxHp,
+                hp,
+                hpPct,
+                isKo,
+                isTurnActive,
+                isOutOfTurnActing,
+                canFocus,
+                hudTypes,
+                slotStageChips,
+              } = slot;
 
               return [
                 <div
@@ -577,24 +880,7 @@ export function ArenaBattleHud({ ctx }: { ctx: MasterUiCtx }) {
           </div>
         ) : (
           <div className="grid grid-cols-1 gap-3 md:grid-cols-2">
-            {(
-              [
-                {
-                  side: 'ally' as BattleSide,
-                  title: 'Lato Alleati',
-                  ids: battleSides.allySideIds,
-                  borderClass: 'border-[var(--pr-accent-sky)]/30',
-                  headerClass: 'text-[var(--pr-accent-sky)]',
-                },
-                {
-                  side: 'foe' as BattleSide,
-                  title: 'Lato Avversari / Orda',
-                  ids: battleSides.foeSideIds,
-                  borderClass: 'border-[var(--pr-accent-crimson)]/30',
-                  headerClass: 'text-[var(--pr-accent-crimson-text)]',
-                },
-              ] as const
-            ).map((column) => (
+            {multiBattleColumns.map((column) => (
               <div
                 key={`hud-multi-${column.side}`}
                 className={`space-y-2 rounded-xl border ${column.borderClass} bg-[var(--pr-surface-inset)]/80 p-2.5`}
@@ -603,66 +889,32 @@ export function ArenaBattleHud({ ctx }: { ctx: MasterUiCtx }) {
                   className={`flex items-center justify-between text-[11px] font-bold uppercase tracking-wider ${column.headerClass}`}
                 >
                   <span>{column.title}</span>
-                  <span>{column.ids.length} in campo</span>
+                  <span>{column.idsCount} in campo</span>
                 </div>
-                {column.ids.length === 0 ? (
+                {column.idsCount === 0 ? (
                   <p className="text-[11px] text-[var(--pr-text-muted)]">
                     Nessun combattente schierato su questo lato.
                   </p>
                 ) : (
                   <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
-                    {column.ids.map((slotRefId) => {
-                      const mon = combatantsById[slotRefId];
-                      if (!mon) return null;
-                      const sp = data.speciesMap[mon.speciesId];
-                      const derived = sp
-                        ? calculateDerivedStats(mon, sp, activeDefenseMode)
-                        : null;
-                      const maxHp = Math.max(1, derived?.maxHp ?? mon.currentHp);
-                      const hpPct = Math.max(
-                        0,
-                        Math.min(100, Math.round((mon.currentHp / maxHp) * 100)),
-                      );
-                      const isCurrentAttacker = slotRefId === attackerRefId;
-                      const isCurrentTarget =
-                        resolvedMoveTargets?.targetRefIds.includes(slotRefId) ??
-                        false;
-                      const slotOwnerBadge = resolveCombatantOwnerBadge({
-                        pkmn: mon,
-                        refId: slotRefId,
-                        isLive,
-                        roomCombatants,
-                        npcRoster: activeNpcRoster,
-                        activeNpcTrainerId: activeArena.activeNpcTrainerId,
-                        localTrainerName: trainer.name.trim() || 'Allenatore',
-                      });
-                      const slotDisplayName = formatCombatantDisplayName(
+                    {column.slots.map((slot) => {
+                      const {
+                        slotRefId,
                         mon,
-                        slotOwnerBadge.kind === 'npc',
-                      );
-                      const slotRedirs = activeRedirections.filter(
-                        (r) => r.refId === slotRefId,
-                      );
-                      const redirectAbility = getTypeRedirectAbility(mon);
-                      const telepathy = hasTelepathyAbility(mon);
-                      const isKo = mon.currentHp <= 0;
-                      const isTurnActive = Boolean(
-                        activeTurnTracker.active &&
-                          activeTurnEntry &&
-                          activeTurnEntry.refId === slotRefId &&
-                          !isKo,
-                      );
-                      const slotResolvedMods =
-                        quickEditHelpers.resolveCombatantModifiersForRef(
-                          activeArena,
-                          slotRefId,
-                          attackerRefId,
-                          defenderRefId,
-                        );
-                      const slotStageChips =
-                        quickEditHelpers.getActiveStatStageChips(
-                          slotResolvedMods.modifiers,
-                        );
+                        sp,
+                        maxHp,
+                        hpPct,
+                        isCurrentAttacker,
+                        isCurrentTarget,
+                        slotOwnerBadge,
+                        slotDisplayName,
+                        slotRedirs,
+                        redirectAbility,
+                        telepathy,
+                        isKo,
+                        isTurnActive,
+                        slotStageChips,
+                      } = slot;
 
                       return (
                         <div
@@ -893,92 +1145,21 @@ export function ArenaBattleHud({ ctx }: { ctx: MasterUiCtx }) {
       </section>
 
       {/* BOX DIALOGO / ULTIMO EVENTO + Cassetto Cronologia & Dadi */}
-      <section
-        aria-label="Ultimo evento e cronologia lotta"
-        className="pr-card px-4 py-3 text-xs"
-      >
-        <div className="flex flex-wrap items-center justify-between gap-2">
-          <div className="min-w-0 flex-1 overflow-hidden">
-            {(() => {
-              const latestLog = activeArena.combatLog[0];
-              if (!latestLog) {
-                return (
-                  <p className="text-[var(--pr-text-muted)]">
-                    Pronto alla lotta: seleziona una mossa in{' '}
-                    <strong className="text-[var(--pr-text)]">⚔️ Lotta</strong> oppure
-                    tocca un Pokémon sul campo per farlo agire.
-                  </p>
-                );
-              }
-              return (
-                <p className="break-words text-[var(--pr-text)]">
-                  <span className="font-mono-num mr-2 rounded bg-[var(--pr-surface-inset)] px-1.5 py-0.5 text-[10px] font-semibold text-[var(--pr-accent-gold)]">
-                    R{latestLog.round} {latestLog.timestamp}
-                  </span>
-                  <span>{latestLog.text}</span>
-                </p>
-              );
-            })()}
-          </div>
-          <div className="flex shrink-0 items-center gap-1.5">
-            <button
-              type="button"
-              onClick={() => setShowCombatLogDrawer((v) => !v)}
-              aria-expanded={showCombatLogDrawer}
-              className={`pr-target-min inline-flex items-center gap-1.5 rounded-lg border px-2.5 py-1 text-[11px] font-semibold transition-colors ${
-                showCombatLogDrawer
-                  ? 'border-[var(--pr-accent-sky)]/60 bg-[var(--pr-accent-sky)]/20 text-[var(--pr-accent-sky)]'
-                  : 'border-[var(--pr-border-strong)] bg-[var(--pr-surface-inset)] text-[var(--pr-text)] hover:bg-[var(--pr-surface-hover)]'
-              }`}
-            >
-              <D6SuccessIcon size={14} />
-              <span>
-                Cronologia &amp; Dadi ({activeArena.combatLog.length})
-              </span>
-            </button>
-          </div>
-        </div>
-
-        {showCombatLogDrawer && (
-          <div className="mt-3 space-y-2 border-t border-[var(--pr-border)] pt-3">
-            <div className="flex items-center justify-between">
-              <span className="font-display text-[11px] font-bold uppercase tracking-wider text-[var(--pr-text-muted)]">
-                Registro di Lotta completo
-              </span>
-              <button
-                type="button"
-                onClick={() => {
-                  if (isLive) void clearRoomLog();
-                  else clearCombatLog();
-                }}
-                className="pr-target-min inline-flex items-center gap-1 rounded-md border border-[var(--pr-border-strong)] bg-[var(--pr-surface-alt)] px-2.5 py-1 text-[11px] text-[var(--pr-text-muted)] hover:bg-[var(--pr-surface-hover)]"
-              >
-                <Trash2 className="h-3 w-3" aria-hidden="true" />
-                <span>Pulisci</span>
-              </button>
-            </div>
-            {activeArena.combatLog.length === 0 ? (
-              <p className="text-xs text-[var(--pr-text-muted)]">
-                Nessuna azione registrata in questo incontro.
-              </p>
-            ) : (
-              <ul className="max-h-56 space-y-1.5 overflow-y-auto pr-1 text-xs">
-                {activeArena.combatLog.map((entry) => (
-                  <li
-                    key={entry.id}
-                    className="pr-panel-inset flex items-start gap-2 px-3 py-1.5"
-                  >
-                    <span className="font-mono-num shrink-0 text-[11px] text-[var(--pr-text-muted)]">
-                      [R{entry.round}] {entry.timestamp}
-                    </span>
-                    <span className="text-[var(--pr-text)]">{entry.text}</span>
-                  </li>
-                ))}
-              </ul>
-            )}
-          </div>
+      {!hideCombatLog &&
+        setShowCombatLogDrawer &&
+        clearCombatLog &&
+        clearRoomLog && (
+          <ArenaCombatLogSection
+            ctx={{
+              isLive,
+              activeArena,
+              showCombatLogDrawer: Boolean(showCombatLogDrawer),
+              setShowCombatLogDrawer,
+              clearCombatLog,
+              clearRoomLog,
+            }}
+          />
         )}
-      </section>
       <CombatantQuickEditSheet
         refId={quickEditRefId}
         anchorRect={quickEditAnchorRect}
@@ -987,4 +1168,4 @@ export function ArenaBattleHud({ ctx }: { ctx: MasterUiCtx }) {
       />
     </>
   );
-}
+});
