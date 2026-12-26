@@ -55,6 +55,7 @@ export function usePlayerArenaController(p: PlayerArenaViewProps) {
   const [bagTargetRefId, setBagTargetRefId] = useState<string>('');
   const [bagFeedbackState, setBagFeedbackState] = useState<{
     scopeKey: string;
+    kind: 'success' | 'error' | 'info';
     message: string;
   } | null>(null);
   const [multiHitSelection, setMultiHitSelection] = useState<{
@@ -209,7 +210,10 @@ export function usePlayerArenaController(p: PlayerArenaViewProps) {
   const bagFeedback =
     effectiveBagTargetRefId &&
     bagFeedbackState?.scopeKey === bagFeedbackScopeKey
-      ? bagFeedbackState.message
+      ? {
+          kind: bagFeedbackState.kind,
+          message: bagFeedbackState.message,
+        }
       : null;
 
   const togglePanel = (next: Exclude<Panel, null>) =>
@@ -946,11 +950,7 @@ export function usePlayerArenaController(p: PlayerArenaViewProps) {
         g.items.some((it) => it.refId === prompt.defenderRefId),
       );
       if (group) {
-        return (
-          group.key.startsWith('npc:') ||
-          group.key === 'wild' ||
-          group.label.trim().toLowerCase() === 'selvatico'
-        );
+        return group.key.startsWith('npc:') || group.key === 'wild';
       }
       return !normOwner;
     },

@@ -256,6 +256,9 @@ export function useArenaCaptureAndEscape(
   const [inWaterOverride, setInWaterOverride] = useState<boolean | null>(null);
   const [consumeBallFromBag, setConsumeBallFromBag] = useState(true);
   const [addedCaughtMsg, setAddedCaughtMsg] = useState<string | null>(null);
+  const [addedCaughtDestination, setAddedCaughtDestination] = useState<
+    'added_to_team' | 'sent_to_pc' | null
+  >(null);
   const [addCaughtBusy, setAddCaughtBusy] = useState(false);
   const addingCaughtRef = useRef(false);
   const attemptingCaptureRef = useRef(false);
@@ -326,6 +329,7 @@ export function useArenaCaptureAndEscape(
   const handleAttemptCapture = async () => {
     if (!defender || !defenderSpecies) return;
     if (!defender.isWild || activeNpcTrainer) {
+      setAddedCaughtDestination(null);
       setAddedCaughtMsg(
         'Puoi lanciare Poké Ball solo contro Pokémon selvatici!',
       );
@@ -338,6 +342,7 @@ export function useArenaCaptureAndEscape(
       !isFreeBalls && (uiRole === 'player' || consumeBallFromBag);
 
     if (shouldConsumeBall && owned <= 0) {
+      setAddedCaughtDestination(null);
       setAddedCaughtMsg(
         `Nessuna ${POKEBALL_CONFIGS[effectiveBallId]?.nameIt ?? effectiveBallId} disponibile nello Zaino! Acquista dal Pokémarket oppure chiedi al Master di attivare "Poké Ball illimitate".`,
       );
@@ -363,11 +368,13 @@ export function useArenaCaptureAndEscape(
           },
         });
         if (!res.ok) {
+          setAddedCaughtDestination(null);
           setAddedCaughtMsg(
             res.reason ?? 'Impossibile completare il tentativo di cattura.',
           );
           return;
         }
+        setAddedCaughtDestination(null);
         setAddedCaughtMsg(null);
         setBallFetchMsg(null);
       } finally {
@@ -479,6 +486,7 @@ export function useArenaCaptureAndEscape(
       }
     }
 
+    setAddedCaughtDestination(null);
     setAddedCaughtMsg(null);
     setBallFetchMsg(ballFetchNote);
     patchLiveBattle({ captureResult: res });
@@ -529,6 +537,7 @@ export function useArenaCaptureAndEscape(
         }
         const res = await claimAction(claimOptions);
         if (!res.ok) {
+          setAddedCaughtDestination(null);
           setAddedCaughtMsg(
             res.reason ?? 'Impossibile salvare il Pokémon catturato.',
           );
@@ -559,6 +568,7 @@ export function useArenaCaptureAndEscape(
         destination === 'sent_to_pc'
           ? `Squadra piena (6/6): ${claimedNickname} è stato inviato al Box PC!`
           : `${claimedNickname} aggiunto alla tua squadra!`;
+      setAddedCaughtDestination(destination);
       setAddedCaughtMsg(msg);
       logCombatEvent('capture', msg);
     } finally {
@@ -588,6 +598,8 @@ export function useArenaCaptureAndEscape(
     setConsumeBallFromBag,
     addedCaughtMsg,
     setAddedCaughtMsg,
+    addedCaughtDestination,
+    setAddedCaughtDestination,
     addCaughtBusy,
     captureParams,
     handleAttemptWildEscape,

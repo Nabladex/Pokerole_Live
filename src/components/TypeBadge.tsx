@@ -1,26 +1,6 @@
+import { getLocalizedTypeLabel, useI18n } from '../i18n';
 import type { PokemonType, TypeChart } from '../types';
 import { COREBOOK_TYPE_COLORS, getContrastTextForHex, TypeIcon } from './icons';
-
-const FALLBACK_TYPE_NAMES: Record<PokemonType, string> = {
-  Normal: 'Normale',
-  Bug: 'Coleottero',
-  Dark: 'Buio',
-  Dragon: 'Drago',
-  Electric: 'Elettro',
-  Fairy: 'Folletto',
-  Fight: 'Lotta',
-  Fire: 'Fuoco',
-  Flying: 'Volante',
-  Ghost: 'Spettro',
-  Grass: 'Erba',
-  Ground: 'Terra',
-  Ice: 'Ghiaccio',
-  Poison: 'Veleno',
-  Psychic: 'Psico',
-  Rock: 'Roccia',
-  Steel: 'Acciaio',
-  Water: 'Acqua',
-};
 
 interface TypeBadgeProps {
   type: PokemonType;
@@ -35,10 +15,11 @@ export function TypeBadge({
   size = 'md',
   showIcon = true,
 }: TypeBadgeProps) {
+  const { lang } = useI18n();
   const color =
     COREBOOK_TYPE_COLORS[type] ?? typeChart?.[type]?.color ?? '#7D8591';
   const ink = getContrastTextForHex(color);
-  const label = typeChart?.[type]?.nameIt ?? FALLBACK_TYPE_NAMES[type] ?? type;
+  const label = getLocalizedTypeLabel(type, lang);
   const iconSize = size === 'xs' ? 11 : size === 'sm' ? 12 : 14;
   const paddingClass =
     size === 'xs'
@@ -49,6 +30,7 @@ export function TypeBadge({
 
   return (
     <span
+      title={label}
       className={`inline-flex shrink-0 items-center rounded-[5px] font-bold tracking-wide shadow-xs ${paddingClass}`}
       style={{
         backgroundColor: color,

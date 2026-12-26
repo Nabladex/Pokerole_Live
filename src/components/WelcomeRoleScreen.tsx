@@ -4,6 +4,7 @@ import startersSketchImg from '../assets/corebook/sketches/starters.webp';
 import squirtleSketchImg from '../assets/corebook/sketches/squirtle.webp';
 import { isPlaceholderTrainerName } from '../services/roomHelpers/shared';
 import { useGameStore } from '../store/useGameStore';
+import { LanguageSwitch } from './LanguageSwitch';
 import {
   D6SuccessIcon,
   HpHeartIcon,
@@ -58,7 +59,10 @@ export function WelcomeRoleScreen() {
 
       {/* Hero Cover Header */}
       <div className="pr-card-editorial pr-paper-surface mx-auto max-w-3xl overflow-hidden text-center">
-        <div className="bg-[#3C3C3B] px-5 py-3 text-center text-white sm:px-7">
+        <div className="relative bg-[#3C3C3B] px-5 py-3 text-center text-white sm:px-7">
+          <div className="absolute right-3 top-3 sm:right-4 sm:top-4">
+            <LanguageSwitch />
+          </div>
           <div className="mx-auto flex h-12 w-12 items-center justify-center rounded-2xl border border-white/20 bg-[#B82525] text-white shadow-xs">
             <PokeballIcon size={28} className="shrink-0" />
           </div>

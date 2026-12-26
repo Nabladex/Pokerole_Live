@@ -1,0 +1,77 @@
+export { itMessages, type TranslationKey } from './it';
+export { enMessages } from './en';
+export {
+  LANGUAGE_STORAGE_KEY,
+  detectBrowserLanguage,
+  getInitialLanguage,
+  getLanguage,
+  initLanguage,
+  resetLanguageStoreForTests,
+  setLanguage,
+  subscribeLanguage,
+  toggleLanguage,
+  type AppLanguage,
+} from './store';
+export { translate, type TranslationParams } from './translate';
+export {
+  compareLocalizedText,
+  formatLocalizedDate,
+  formatLocalizedNumber,
+  formatLocalizedTime,
+  getIntlLocale,
+  type AppIntlLocale,
+} from './locale';
+export { useI18n } from './useI18n';
+export {
+  ensureEnDataOverlayLoaded,
+  getEnDataOverlay,
+  getEnDataOverlayVersion,
+  resetEnDataOverlayForTests,
+  setEnDataOverlayForTests,
+  subscribeEnDataOverlay,
+  type AbilityEnOverlayEntry,
+  type GameDataEnOverlay,
+  type ItemEnOverlayEntry,
+  type MoveEnOverlayEntry,
+  type SpeciesEnOverlayEntry,
+} from './dataOverlay';
+export {
+  getLocalizedAbilityEffect,
+  getLocalizedAbilityName,
+  getLocalizedItemEffect,
+  getLocalizedItemName,
+  getLocalizedMoveEffect,
+  getLocalizedMoveName,
+  getLocalizedPokemonDisplayName,
+  getLocalizedSpeciesDescription,
+  getLocalizedSpeciesName,
+  type LocalizableAbilityRef,
+  type LocalizableItemRef,
+  type LocalizableMoveRef,
+  type LocalizableSpeciesRef,
+} from './gameData';
+export {
+  ATTRIBUTE_LABELS,
+  CONTEST_CATEGORY_DESCRIPTIONS,
+  CONTEST_CATEGORY_LABELS,
+  ITEM_CATEGORY_LABELS,
+  MOVE_CATEGORY_LABELS,
+  RANK_LABELS,
+  SKILL_LABELS,
+  STATUS_LABELS,
+  TERRAIN_LABELS,
+  TYPE_LABELS,
+  WEATHER_LABELS,
+  getLocalizedAttributeLabel,
+  getLocalizedContestCategoryDescription,
+  getLocalizedContestCategoryLabel,
+  getLocalizedItemCategoryLabel,
+  getLocalizedMoveCategoryLabel,
+  getLocalizedRankLabel,
+  getLocalizedSkillLabel,
+  getLocalizedStatusLabel,
+  getLocalizedTerrainLabel,
+  getLocalizedTypeLabel,
+  getLocalizedWeatherLabel,
+  type BilingualLabel,
+} from './rulesLabels';

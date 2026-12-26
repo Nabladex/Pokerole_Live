@@ -67,6 +67,7 @@ import {
 } from './helpEvents';
 import { PokeballIcon } from './icons';
 import { SHOP_OPEN_EVENT, type ShopOpenEventDetail } from './shopEvents';
+import { LanguageSwitch } from './LanguageSwitch';
 import { ThemeSwitch } from './ThemeSwitch';
 
 const TrainerDialog = lazy(() =>
@@ -685,6 +686,7 @@ export const Navbar = memo(function Navbar({ data, onOpenSkillCheck }: NavbarPro
             )}
           </IconButton>
 
+          <LanguageSwitch />
           <ThemeSwitch />
         </div>
       </div>

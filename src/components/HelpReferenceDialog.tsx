@@ -59,7 +59,29 @@ interface HelpReferenceDialogProps {
   onNavigate: (target: HelpNavTarget) => void;
 }
 
+type CheatEntryIconKind =
+  | 'd6'
+  | 'hp'
+  | 'will'
+  | 'status-burn'
+  | 'status-paralysis'
+  | 'status-poison'
+  | 'status-sleep'
+  | 'status-confusion'
+  | 'status-frozen'
+  | 'status-flinch'
+  | 'status-trapped'
+  | 'move-physical'
+  | 'move-support'
+  | 'move-special'
+  | 'contest-tough'
+  | 'contest-cool'
+  | 'contest-clever'
+  | 'pokeball'
+  | 'rank-master';
+
 interface CheatEntry {
+  iconKind?: CheatEntryIconKind;
   title: string;
   tag?: string;
   text: string;
@@ -82,6 +104,7 @@ const CHEAT_SECTIONS: CheatSectionConfig[] = [
     icon: Dices,
     entries: [
       {
+        iconKind: 'd6',
         title: 'Difficoltà delle Prove (1–5+ successi)',
         tag: 'd6 • 4+ = successo',
         text: 'Tira Attributo + Abilità (+ eventuali bonus/penalità). Ogni dado con 4, 5 o 6 vale 1 successo.',
@@ -94,6 +117,7 @@ const CHEAT_SECTIONS: CheatSectionConfig[] = [
         ],
       },
       {
+        iconKind: 'hp',
         title: 'Penalità da Dolore',
         tag: 'PS residui',
         text: 'Quando un Pokémon o un Allenatore subisce ferite gravi, rimuove successi dai tiri di azione (puoi ignorare la penalità spendendo fino a 3 Punti Volontà, 1 PV per successo rimosso):',
@@ -104,11 +128,13 @@ const CHEAT_SECTIONS: CheatSectionConfig[] = [
         ],
       },
       {
+        iconKind: 'will',
         title: 'Spesa Punti Volontà (PV)',
         tag: 'Volontà',
         text: 'Puoi spendere 1 PV per ottenere 1 successo automatico o per resistere a effetti mentali / stati che lo richiedono. Alcune abilità o mosse richiedono 1 PV per attivarsi.',
       },
       {
+        iconKind: 'd6',
         title: 'Azioni Multiple nel Round',
         tag: '1–5 successi',
         text: 'Puoi eseguire fino a 5 azioni nello stesso round: la difficoltà aumenta da 1 a 5 successi richiesti (1ª azione: 1 successo, 2ª: 2 successi, …, 5ª: 5 successi). Schivata e Contrasto sono esenti dalla difficoltà per Azioni Multiple (usano solo i successi netti dell’attaccante), mentre le Mosse di Reazione la seguono normalmente.',
@@ -122,41 +148,49 @@ const CHEAT_SECTIONS: CheatSectionConfig[] = [
     icon: Flame,
     entries: [
       {
+        iconKind: 'status-burn',
         title: 'Scottatura 1 / 2 / 3',
         tag: 'Persistente',
         text: 'Infligge danni all’applicazione e a fine round (ignora le difese): 1° grado = 1 Danno; 2° grado = 2 Danni Letali; 3° grado = 3 Danni Letali (+1 danno per ogni round successivo).',
       },
       {
+        iconKind: 'status-paralysis',
         title: 'Paralisi',
         tag: 'Persistente',
         text: '−2 Destrezza (minimo 0) e velocità di movimento dimezzata.',
       },
       {
+        iconKind: 'status-poison',
         title: 'Veleno / Gravemente Avvelenato',
         tag: 'Persistente',
         text: 'Veleno infligge 2 Danni all’applicazione e a fine round (ignora le difese). Gravemente Avvelenato infligge 2 Danni all’applicazione e danni crescenti (+1 per round) a fine round finché non viene curato.',
       },
       {
+        iconKind: 'status-sleep',
         title: 'Sonno',
         tag: 'Persistente',
         text: 'Il bersaglio non può agire né schivare. A inizio turno tira Percezione come Azione: si sveglia accumulando 5 successi complessivi.',
       },
       {
+        iconKind: 'status-confusion',
         title: 'Confusione',
         tag: 'Volatile',
         text: 'Rimuove successi ai tiri in base al Rango (−1 Iniziale–Standard, −2 Avanzato–Asso, −3 Maestro+). Se l’azione fallisce, il bersaglio subisce 1 Danno.',
       },
       {
+        iconKind: 'status-frozen',
         title: 'Congelamento',
         tag: 'Persistente',
         text: 'Intrappola il bersaglio in un blocco di ghiaccio da 5 PS con 2 Difesa e 2 Difesa Speciale: si spezza colpendolo con Mosse o istantaneamente con qualsiasi Mossa superefficace contro Ghiaccio.',
       },
       {
+        iconKind: 'status-flinch',
         title: 'Tentennamento',
         tag: 'Volatile',
         text: 'Il bersaglio perde l’azione successiva in quel round se non l’ha ancora eseguita.',
       },
       {
+        iconKind: 'status-trapped',
         title: 'Intrappolamento',
         tag: 'Volatile',
         text: 'Impedisce la fuga e la sostituzione volontaria finché dura la presa o la tecnica; spesso infligge 1 danno a fine round.',
@@ -170,16 +204,19 @@ const CHEAT_SECTIONS: CheatSectionConfig[] = [
     icon: Swords,
     entries: [
       {
+        iconKind: 'move-physical',
         title: 'Tiro di Precisione',
         tag: 'Attacco',
         text: 'Tira Attributo della mossa + Abilità indicata (es. Forza + Rissa). Ogni successo oltre la Precisione richiesta aiuta a battere la difesa.',
       },
       {
+        iconKind: 'move-support',
         title: 'Schivata vs Contrasto',
         tag: 'Reazione',
         text: 'Schivata: Destrezza + Evasione per evitare del tutto il colpo. Contrasto: Forza + Contrasto (attacchi fisici) o Speciale + Contrasto (attacchi speciali) per deviare o bloccare il colpo.',
       },
       {
+        iconKind: 'move-special',
         title: 'Danno, STAB, Critico & 0 Successi',
         tag: 'Calcolo Danno',
         text: 'Pool Danno = Forza/Speciale + Potenza mossa (+1 STAB se lo stesso tipo) − Difesa/Dif. Speciale del bersaglio.',
@@ -190,6 +227,7 @@ const CHEAT_SECTIONS: CheatSectionConfig[] = [
         ],
       },
       {
+        iconKind: 'contest-tough',
         title: 'Manovre Neutrali in Lotta',
         tag: 'Azioni tattiche',
         text: 'Usabili in Arena anche senza mosse offensive:',
@@ -212,11 +250,13 @@ const CHEAT_SECTIONS: CheatSectionConfig[] = [
     icon: Target,
     entries: [
       {
+        iconKind: 'pokeball',
         title: 'Tiro di Lancio',
         tag: 'Base',
         text: 'Destrezza/Forza + Lancio (scegli il valore più alto). Il bersaglio deve essere colpito dal lancio per attivare il tiro di sigillo della Ball.',
       },
       {
+        iconKind: 'hp',
         title: 'Bonus PS e Bonus Stati',
         tag: 'Modificatori',
         text: 'I modificatori si sommano per aumentare i successi o ridurre la resistenza del Pokémon selvatico:',
@@ -232,6 +272,7 @@ const CHEAT_SECTIONS: CheatSectionConfig[] = [
         text: 'Un lancio gravemente fallito (o con troppi 1) può rompere la Poké Ball, mancare del tutto o provocare la fuga / reazione ostile del Pokémon.',
       },
       {
+        iconKind: 'pokeball',
         title: 'Principali Poké Ball & Ambiente',
         tag: 'Riepilogo',
         text: 'Scegli la Ball in base al contesto per massimizzare il bonus:',
@@ -254,6 +295,7 @@ const CHEAT_SECTIONS: CheatSectionConfig[] = [
     icon: CloudSun,
     entries: [
       {
+        iconKind: 'contest-cool',
         title: 'Condizioni Meteo',
         tag: 'Campo',
         text: 'Modificano danni, Precisione o fine round per tutti i Pokémon in campo:',
@@ -265,11 +307,13 @@ const CHEAT_SECTIONS: CheatSectionConfig[] = [
         ],
       },
       {
+        iconKind: 'contest-clever',
         title: 'Campi (Terrains) & Schermi',
         tag: 'Area',
         text: 'I Campi potenziano tipi specifici e offrono protezioni per chi tocca terra (Erboso, Elettrico, Psichico, Nebbioso). Gli Schermi (Riflesso, Schermoluce, Velaurora) riducono i danni in arrivo finché attivi.',
       },
       {
+        iconKind: 'rank-master',
         title: 'I 8 Ranghi di Pokérole 3.0',
         tag: 'Progressione',
         text: 'La scala di crescita degli Allenatori e dei Pokémon (dal primo viaggio alla Lega):',
@@ -429,31 +473,49 @@ const MASTER_GUIDE_GROUPS: GuideGroup[] = [
   },
 ];
 
-function renderCheatEntryIcon(title: string) {
-  const lower = title.toLowerCase();
-  if (lower.includes('difficolt')) return <D6SuccessIcon size={15} />;
-  if (lower.includes('dolore')) return <HpHeartIcon size={15} />;
-  if (lower.includes('volontà')) return <WillShieldIcon size={15} />;
-  if (lower.includes('azioni multiple')) return <D6SuccessIcon size={15} />;
-  if (lower.includes('scottatura')) return <StatusIcon status="burn1" size={16} />;
-  if (lower.includes('paralisi')) return <StatusIcon status="paralysis" size={16} />;
-  if (lower.includes('veleno')) return <StatusIcon status="poison" size={16} />;
-  if (lower.includes('sonno')) return <StatusIcon status="sleep" size={16} />;
-  if (lower.includes('confusione')) return <StatusIcon status="confusion" size={16} />;
-  if (lower.includes('congelamento')) return <StatusIcon status="frozen" size={16} />;
-  if (lower.includes('tentennamento')) return <StatusIcon status="flinch" size={16} />;
-  if (lower.includes('intrappolamento')) return <StatusIcon status="trapped" size={16} />;
-  if (lower.includes('precisione')) return <MoveCategoryIcon category="Physical" size={15} />;
-  if (lower.includes('schivata')) return <MoveCategoryIcon category="Support" size={15} />;
-  if (lower.includes('danno')) return <MoveCategoryIcon category="Special" size={15} />;
-  if (lower.includes('manovre')) return <ContestCategoryIcon category="tough" size={15} />;
-  if (lower.includes('lancio')) return <PokeballIcon size={15} />;
-  if (lower.includes('bonus ps')) return <HpHeartIcon size={15} />;
-  if (lower.includes('poké ball')) return <PokeballIcon size={15} />;
-  if (lower.includes('ranghi')) return <RankIcon rank="master" size={16} />;
-  if (lower.includes('meteo')) return <ContestCategoryIcon category="cool" size={15} />;
-  if (lower.includes('campi')) return <ContestCategoryIcon category="clever" size={15} />;
-  return null;
+function renderCheatEntryIcon(iconKind?: CheatEntryIconKind) {
+  switch (iconKind) {
+    case 'd6':
+      return <D6SuccessIcon size={15} />;
+    case 'hp':
+      return <HpHeartIcon size={15} />;
+    case 'will':
+      return <WillShieldIcon size={15} />;
+    case 'status-burn':
+      return <StatusIcon status="burn1" size={16} />;
+    case 'status-paralysis':
+      return <StatusIcon status="paralysis" size={16} />;
+    case 'status-poison':
+      return <StatusIcon status="poison" size={16} />;
+    case 'status-sleep':
+      return <StatusIcon status="sleep" size={16} />;
+    case 'status-confusion':
+      return <StatusIcon status="confusion" size={16} />;
+    case 'status-frozen':
+      return <StatusIcon status="frozen" size={16} />;
+    case 'status-flinch':
+      return <StatusIcon status="flinch" size={16} />;
+    case 'status-trapped':
+      return <StatusIcon status="trapped" size={16} />;
+    case 'move-physical':
+      return <MoveCategoryIcon category="Physical" size={15} />;
+    case 'move-support':
+      return <MoveCategoryIcon category="Support" size={15} />;
+    case 'move-special':
+      return <MoveCategoryIcon category="Special" size={15} />;
+    case 'contest-tough':
+      return <ContestCategoryIcon category="tough" size={15} />;
+    case 'contest-cool':
+      return <ContestCategoryIcon category="cool" size={15} />;
+    case 'contest-clever':
+      return <ContestCategoryIcon category="clever" size={15} />;
+    case 'pokeball':
+      return <PokeballIcon size={15} />;
+    case 'rank-master':
+      return <RankIcon rank="master" size={16} />;
+    default:
+      return null;
+  }
 }
 
 const HELP_MAIN_TABS: readonly HelpMainTab[] = ['cheatsheet', 'guide'];
@@ -774,7 +836,7 @@ export function HelpReferenceDialog({
                       )}
                       <div className="grid gap-3 sm:grid-cols-2">
                         {sec.entries.map((entry) => {
-                          const entryIcon = renderCheatEntryIcon(entry.title);
+                          const entryIcon = renderCheatEntryIcon(entry.iconKind);
                           return (
                             <article
                               key={entry.title}

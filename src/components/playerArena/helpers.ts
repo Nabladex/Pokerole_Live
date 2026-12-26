@@ -11,6 +11,7 @@ import { hasTelepathyAbility } from '../../engine/abilities';
 import type {
   ActiveTransformation,
   ArenaReactionKind,
+  ItemData,
   MasterSwitchKind,
   MoveData,
   PendingReactionPrompt,
@@ -184,10 +185,7 @@ export function resolvePlayerViewOwnerBadge(
   if (group.key.startsWith('npc:')) {
     return { kind: 'npc', label: group.label.trim() || 'PNG' };
   }
-  if (
-    group.key === 'wild' ||
-    group.label.trim().toLowerCase() === 'selvatico'
-  ) {
+  if (group.key === 'wild') {
     return { kind: 'wild', label: 'Selvatico' };
   }
   return { kind: 'trainer', label: group.label.trim() || 'Allenatore' };
@@ -282,29 +280,45 @@ export const SWITCH_POKEMON_LABELS: Record<MasterSwitchKind, string> = {
   deploy: 'Schiera Pokémon',
 };
 
+const FOLLOW_ME_MOVE_IDS = new Set([
+  'follow-me',
+  'sonoqui',
+  'rage-powder',
+  'polverabbia',
+]);
+
+const ALLY_SHIELD_MOVE_IDS = new Set([
+  'bodyguard',
+  'fai-da-scudo',
+  'wide-guard',
+  'quick-guard',
+]);
+
+/**
+ * Resolves the canonical StatusAilmentId icon to display for a status-curing
+ * bag item from its structured `curesStatuses` field instead of parsing Italian
+ * `effectIt` text.
+ */
+export function resolveItemStatusIconId(
+  item: Pick<ItemData, 'curesStatuses'>,
+): StatusAilmentId | null {
+  if (!item.curesStatuses) return null;
+  if (item.curesStatuses === 'all') return 'confusion';
+  return item.curesStatuses[0] ?? null;
+}
+
 export function getMoveMultiTargetBadge(
   mv: MoveData,
 ): { label: string; className: string } | null {
-  const idSlug = mv.id.toLowerCase();
-  const nameSlug = (mv.nameIt ?? mv.name ?? '').toLowerCase();
-  if (
-    idSlug === 'follow-me' ||
-    idSlug === 'rage-powder' ||
-    nameSlug.includes('sonoqui') ||
-    nameSlug.includes('polverabbia')
-  ) {
+  const idSlug = mv.id.trim().toLowerCase();
+  if (FOLLOW_ME_MOVE_IDS.has(idSlug)) {
     return {
       label: '📣 Attira attacchi',
       className:
         'border-[var(--pr-accent-gold)]/50 bg-[var(--pr-accent-gold)]/15 text-[var(--pr-accent-gold)]',
     };
   }
-  if (
-    idSlug === 'bodyguard' ||
-    idSlug === 'wide-guard' ||
-    idSlug === 'quick-guard' ||
-    nameSlug.includes('fai da scudo')
-  ) {
+  if (ALLY_SHIELD_MOVE_IDS.has(idSlug)) {
     return {
       label: '🛡️ Scudo Alleato',
       className:
