@@ -169,7 +169,7 @@ export function EditorStatsSection({ ctx, selectedPokemon, selectedSpecies, spen
                                   )
                                 }
                                 disabled={vitaminBusy}
-                                className="rounded-md border border-[var(--pr-border-strong)] bg-[var(--pr-surface-alt)] px-2 py-0.5 text-[11px] font-semibold text-[var(--pr-text)] focus:border-[var(--pr-accent-gold)] focus:outline-none disabled:opacity-40"
+                                className="rounded-md border border-[var(--pr-border-strong)] bg-[var(--pr-surface-alt)] px-2 py-0.5 text-[11px] font-semibold text-[var(--pr-text)] focus:border-[var(--pr-accent-gold)] disabled:opacity-40"
                               >
                                 {PHYSICAL_ATTRS.map(({ key, label }) => (
                                   <option key={key} value={key}>

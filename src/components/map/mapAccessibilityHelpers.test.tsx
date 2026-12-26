@@ -255,7 +255,8 @@ describe('Map accessibility components markup', () => {
     expect(activeHtml).toContain('type="button"');
     expect(activeHtml).toContain('aria-pressed="true"');
     expect(activeHtml).toContain('bg-active');
-    expect(activeHtml).toContain('focus-visible:outline-2');
+    expect(activeHtml).toContain('pr-focus-ring');
+    expect(activeHtml).not.toContain('outline-[#38B6C9]');
 
     const inactiveHtml = renderToStaticMarkup(
       <MapToggleButton

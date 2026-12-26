@@ -1116,7 +1116,7 @@ export function ShopBagDialog({
                               )
                             }
                             disabled={vitaminBusy}
-                            className="rounded-lg border border-[var(--pr-border-strong)] bg-[var(--pr-surface-alt)] px-2 py-1.5 text-xs font-semibold text-[var(--pr-text)] focus:border-[var(--pr-accent-emerald)] focus:outline-none disabled:opacity-40"
+                            className="rounded-lg border border-[var(--pr-border-strong)] bg-[var(--pr-surface-alt)] px-2 py-1.5 text-xs font-semibold text-[var(--pr-text)] focus:border-[var(--pr-accent-emerald)] disabled:opacity-40"
                           >
                             {RARE_CANDY_ATTR_OPTIONS.map((opt) => (
                               <option key={opt.key} value={opt.key}>

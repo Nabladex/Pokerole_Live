@@ -114,7 +114,7 @@ export function WelcomeRoleScreen() {
           autoComplete="nickname"
           aria-invalid={isNameInvalid}
           aria-describedby={`${nameInputId}-hint`}
-          className="mt-2.5 w-full rounded-xl border bg-[var(--pr-surface-inset)] px-3.5 py-2.5 text-sm text-[var(--pr-text)] placeholder:text-[var(--pr-text-subtle)] transition-colors focus:outline-none focus:ring-2"
+          className="mt-2.5 w-full rounded-xl border bg-[var(--pr-surface-inset)] px-3.5 py-2.5 text-sm text-[var(--pr-text)] placeholder:text-[var(--pr-text-subtle)] transition-colors"
           style={{
             borderColor: isNameInvalid
               ? 'color-mix(in oklab, var(--pr-accent-crimson) 50%, var(--pr-border-strong))'

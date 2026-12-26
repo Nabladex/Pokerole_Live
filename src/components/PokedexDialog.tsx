@@ -902,7 +902,7 @@ export function PokedexDialog({ open, onClose, data }: PokedexDialogProps) {
                     onClick={() =>
                       setSelectedSpecies((cur) => (cur?.id === sp.id ? null : sp))
                     }
-                    className="pr-target-min flex w-full cursor-pointer items-start gap-3 rounded-lg text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--pr-accent-crimson)]"
+                    className="pr-target-min flex w-full cursor-pointer items-start gap-3 rounded-lg text-left"
                   >
                     <span
                       className={`shrink-0 rounded-xl border border-[var(--pr-border)] bg-[var(--pr-surface)] p-1 ${
