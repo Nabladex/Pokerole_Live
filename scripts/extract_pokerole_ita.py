@@ -822,13 +822,17 @@ def parse_move_mechanics(
     elif m_reac:
         mech["reaction"] = int(m_reac.group(1))
 
-    if re.search(r"mossa scudo|tipo scudo|\bscudo\b", eff_low):
+    if category == "Support" and any(
+        re.fullmatch(r"(?:tipo|mossa)\s+scudo[.!;]?", strip_accents_lower(sent))
+        for sent in sentences
+    ):
         mech["isShield"] = True
-        m_red = re.search(r"riduce\s+(?:i\s+danni\s+)?di\s*(\d+)", eff_low)
+        m_red = re.search(
+            r"riduce\s+(?:i\s+danni\s+di\s+(\d+)|(?:di\s+)?(\d+)\s+dann[oi])",
+            eff_low,
+        )
         if m_red:
-            mech["shieldReduction"] = int(m_red.group(1))
-        elif re.search(r"mossa scudo", eff_low):
-            mech["shieldReduction"] = 3
+            mech["shieldReduction"] = int(m_red.group(1) or m_red.group(2))
 
     # Healing & Will Point cost
     if re.search(r"cura semplice", eff_low):

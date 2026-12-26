@@ -554,6 +554,7 @@
     "target": "self",
     "reaction": 3,
     "isShield": true,
+    "shieldReduction": 3,
     "effectIt": "Su Sé Stesso. Reazione 3. Tipo Scudo. Riduce 3 Danni che l'Utilizzatore riceverebbe da una Mossa di Danno. Se l'Avversario usa una Mossa Fisica Da Mischia, Tira 2 Dadi di Danno Neutrale contro di esso, ignorando le Difese.",
     "flavorIt": "Il Pokémon si barrica dietro uno scudo di rovi spinosi che spuntano dal terreno. Chi si avvicina troppo rischia di restare impigliato nelle liane appuntite."
   },
@@ -800,6 +801,7 @@
     "target": "allies",
     "reaction": 3,
     "isShield": true,
+    "shieldReduction": 3,
     "statChanges": [
       {
         "target": "self",
@@ -1203,7 +1205,6 @@
     ],
     "target": "battlefield",
     "isLethal": true,
-    "isShield": true,
     "effectIt": "Bersaglio Singolo. Danno Letale. Mossa Esclusiva. Se qualcosa dal lato di Campo dell'Avversario impedisce a questa Mossa di colpire (Tipo Pokémon, Abilità, mossa Tipo Scudo, Meteo o Campo di Forza), ignoralo. Questa Mossa non può essere Contrastata. Ti fermi all'improvviso quando una luce intensa e accecante sfreccia verso di te. Non fai in tempo a capire cosa ti colpisce, che diventa tutto buio."
   },
   {
@@ -1777,6 +1778,7 @@
     "target": "allies",
     "reaction": 3,
     "isShield": true,
+    "shieldReduction": 3,
     "statChanges": [
       {
         "target": "foe",
@@ -3259,7 +3261,6 @@
     ],
     "target": "single",
     "isLethal": true,
-    "isShield": true,
     "effectIt": "Bersaglio Singolo. Mossa Esclusiva. *Se l'Avversario è sotto l'effetto Dynamax/ Gigamax, questa Mossa diventa Danno Letale e aggiunge 4 Dadi Extra alla Riserva di Danni. Il Pokémon si tramuta in un gigantesco scudo di energia che respinge qualsiasi cosa sul suo cammino. Se il bersaglio è sotto l'effetto del fenomeno Dynamax, tutta la sua energia verrà spazzata via."
   },
   {
@@ -4361,7 +4362,6 @@
     ],
     "target": "single",
     "isRanged": true,
-    "isShield": true,
     "effectIt": "Bersaglio Singolo. Mossa Esclusiva. Il danno di questa Mossa viene inflitto all'inizio del prossimo Round. Ignora le mosse Tipo Scudo, Campi di Forza, Ripari e Sostituti diversivi. Se il bersaglio viene ritirato o scambiato dalla Lotta, il danno sarà inflitto al nuovo avversario o ad uno dei suoi alleati. Effetti Aggiuntivi possono essere aggiunti a Discrezione del Narratore. Fa' attenzione a ciò che desideri: questo Pokémon scruta i tuoi desideri più profondi e li esaudisce in maniera inquietante e contorta."
   },
   {
@@ -4539,7 +4539,6 @@
     ],
     "target": "single",
     "isRanged": true,
-    "isShield": true,
     "effectIt": "Bersaglio Singolo. Il Danno della Mossa è inflitto all'inizio del prossimo Round. Ignora: mosse Tipo Scudo, Campi di Forza, Ripari e Sostituti. Se il Bersaglio si ritira o viene scambiato durante la Lotta, il danno viene inflitto al nuovo Avversario o ad uno dei suoi Alleati.",
     "flavorIt": "Il Pokémon intuisce che sta per accadere qualcosa di terribile; tuttavia, quando prova a scrutare il proprio futuro, le immagini . continuano a mutare."
   },
@@ -5098,6 +5097,7 @@
     "target": "self",
     "reaction": 4,
     "isShield": true,
+    "shieldReduction": 3,
     "effectIt": "Su Sé Stesso. Reazione 4. Tipo Scudo. Riduce 3 Danni che l'Utilizzatore riceverebbe da una Mossa di Danno. *Se l'Avversario utilizza una Mossa Fisica Da Mischia, infliggi Bruciatura di 1° Grado.",
     "flavorIt": "Il Pokémon accende attorno a sé un manto di fuoco che funge da barriera protettiva. Toccarlo non è affatto una buona idea."
   },
@@ -6147,7 +6147,6 @@
     ],
     "target": "single",
     "lateReaction": 1,
-    "isShield": true,
     "effectIt": "Bersaglio Singolo. Reazione 6. Reazione Tardiva 1. Questa Mossa può essere utilizzata come Reazione o Reazione Tardiva a scelta dell'Utilizzatore. Questa Mossa ignora gli effetti di qualsiasi Mossa Tipo Scudo attiva sul Bersaglio e ne rimuove gli effetti per il resto del Round. L'Utilizzatore inizia il suo attacco e mentre il bersaglio cerca di proteggersi, lo inganna per rompere la sua difesa e colpirlo con il vero attacco."
   },
   {
@@ -6372,7 +6371,6 @@
     "target": "single",
     "neverMiss": true,
     "isRanged": true,
-    "isShield": true,
     "effectIt": "Bersaglio Singolo. Inevitabile. Mossa Esclusiva. Ignora le Difese. Ignora le Mosse Tipo Scudo e i Campi di Forza.",
     "flavorIt": "Le leggi della fisica vietano a un oggetto di trovarsi in più luoghi contemporaneamente o di occupare lo stesso spazio di altri corpi. L'Utilizzatore, però, non le prende in considerazione."
   },
@@ -6392,6 +6390,7 @@
     "target": "self",
     "reaction": 4,
     "isShield": true,
+    "shieldReduction": 3,
     "effectIt": "Su sé stesso. Reazione 4. Tipo Scudo. Riduce 3 Danni che l'Utilizzatore riceverebbe da una Mossa di Danno. *Se l'Avversario ha usato una Mossa Fisica da Mischia contro l'Utilizzatore, Avvelena quell'Avversario.",
     "flavorIt": "L'Utilizzatore si racchiude in un guscio resistente ricoperto di spine velenose: se anche una punge la pelle dell'avversario, la ferita inizia a infettarsi."
   },
@@ -8457,6 +8456,7 @@
     "target": "self",
     "reaction": 5,
     "isShield": true,
+    "shieldReduction": 3,
     "statChanges": [
       {
         "target": "self",
@@ -8793,7 +8793,6 @@
     ],
     "target": "single",
     "isLethal": true,
-    "isShield": true,
     "effectIt": "Bersaglio Singolo. Danno Letale. Ignora le Mosse Tipo Scudo attive sull'Avversario o dal suo lato del campo.",
     "flavorIt": "Usando la coda come una potente trivella, il Pokémon perfora qualsiasi superficie con cui entra in contatto."
   },
@@ -11181,7 +11180,6 @@
     ],
     "target": "single",
     "isLethal": true,
-    "isShield": true,
     "effectIt": "Bersaglio Singolo. Mossa Caricata. Fuori Tiro durante la Carica. Danno Letale. Mossa Esclusiva. Ignora la Difese e ogni Mossa Tipo Scudo e Campo di Forza attiva sul Bersaglio. Il Danno inflitto tramite questa mossa non può essere curato per le prossime 24 ore. Il Pokémon scompare in una dimensione oscura per colpire l'avversario alla prima occasione. Il colpo ferisce non il corpo, bensì direttamente l'anima."
   },
   {
@@ -12125,6 +12123,7 @@
     "target": "self",
     "reaction": 5,
     "isShield": true,
+    "shieldReduction": 3,
     "statChanges": [
       {
         "target": "self",
@@ -12918,7 +12917,6 @@
     "target": "battlefield",
     "isRanged": true,
     "isLethal": true,
-    "isShield": true,
     "effectIt": "Bersaglio Singolo. Danno Letale. Mossa Esclusiva. Se qualcosa nel Campo dell'Avversario impedisce a questa Mossa di infliggere Danni (Tipo Pokémon, Abilità, Tipo Scudo, Meteo o Campo di Forze) ignoralo. Questa Mossa non può essere Contrastata. Un gelido bagliore lunare illumina il bersaglio. La luce non infligge danni diretti, ma gli avversari crollano solo osservandola."
   },
   {
@@ -13191,6 +13189,7 @@
     "target": "allies",
     "reaction": 1,
     "isShield": true,
+    "shieldReduction": 3,
     "statChanges": [
       {
         "target": "self",
@@ -14158,6 +14157,7 @@
     "target": "self",
     "reaction": 4,
     "isShield": true,
+    "shieldReduction": 3,
     "effectIt": "Su Sé Stesso. Reazione 4. Tipo Scudo. Riduce 3 Danni che l'Utilizzatore riceverebbe da una Mossa di Danno. *Se l'Avversario utilizza una Mossa da Mischia Fisica contro l'Utilizzatore, la Difesa dell'Avversario viene Ridotta di 2. Con un'azione azzardata, l'Utilizzatore carica l'avversario per interromperne l'impeto e bloccarne l'attacco. La vicinanza gli permette anche di colpire i punti deboli."
   },
   {
@@ -14617,7 +14617,6 @@
     ],
     "target": "single",
     "reaction": 6,
-    "isShield": true,
     "effectIt": "Bersaglio Singolo. Reazione 6. Azzera ogni Aumento/Riduzione degli Attributi dell'Avversario, Mosse Tipo Scudo Attive, effetti di Cura sull'Avversario o effetti dal suo lato del Campo; e li mette sull'Utilizzatore. Vedi pag. 547 per maggiori informazioni. L'Utilizzatore adocchia qualcosa di interessante dall'altra parte e se ne impossessa con rapidità. Chi trova tiene, chi perde piange!"
   },
   {
@@ -14733,6 +14732,7 @@
     "target": "self",
     "reaction": 4,
     "isShield": true,
+    "shieldReduction": 3,
     "effectIt": "Su Sé Stesso. Reazione 4. Tipo Scudo. Riduce 3 Danni che l'Utilizzatore riceverebbe da una Mossa di Danno. *Se l'Avversario ha utilizzato una Mossa Fisica Da Mischia contro l'Utilizzatore, Riduce di 2 la Forza dell'Avversario.",
     "flavorIt": "Via da quel trono, giullare. Lì ci siede il re!"
   },
@@ -15330,7 +15330,6 @@
     ],
     "target": "single",
     "isRanged": true,
-    "isShield": true,
     "effectIt": "Bersaglio Singolo. Questa Mossa infligge sempre 1 Danno Neutrale. Ignora le Difese, Campo di Forza, mosse Tipo Scudo, Riparo, Fuori Tiro, Tipi o Abilità che prevengono questo danno.",
     "flavorIt": "Il Pokémon sprigiona una piccola ma devastante onda d'urto sonora che attraversa qualsiasi muro o barriera."
   },
@@ -15801,7 +15800,6 @@
     ],
     "target": "single",
     "isLethal": true,
-    "isShield": true,
     "effectIt": "Bersaglio Singolo. Mossa Caricata. Fuori Tiro durante la Carica. Danno Letale. Ignora ogni Riparo, Tipo Scudo, e/o Campo di Forza attivo sul Bersaglio.",
     "flavorIt": "Il Pokémon scompare in una dimensione oscura per infiltrarsi anche nella fortezza più impenetrabile. Potrebbe riapparire nel suo prossimo turno."
   },
@@ -16426,7 +16424,6 @@
     ],
     "target": "single",
     "isCutter": true,
-    "isShield": true,
     "effectIt": "Bersaglio Singolo. Tipo Taglio. Ignora gli effetti di ogni Campo di Forza e Mossa Tipo Scudo attivi nel campo dell'Avversario.",
     "flavorIt": "Avvolto da una luce abbagliante, il Pokémon squarcia le protezioni dell'avversario e si abbatte su di lui con la forza di un macigno."
   },
@@ -16533,6 +16530,7 @@
     "target": "self",
     "reaction": 4,
     "isShield": true,
+    "shieldReduction": 3,
     "effectIt": "Su Sé Stesso. Reazione 4. Tipo Scudo. Riduce 3 Danni che l'Utilizzatore riceverebbe da una Mossa di Danno. *Se l'Avversario usa una Mossa Fisica Da Mischia contro l'Utilizzatore, Riduce di 2 la Destrezza dell'Avversario.",
     "flavorIt": "Il Pokémon intreccia fili di seta attorno a parti specifiche del proprio corpo, usandoli sia come armatura sia come trappola per acciuffare i nemici."
   },
@@ -17718,8 +17716,6 @@
     ],
     "target": "single",
     "neverMiss": true,
-    "isShield": true,
-    "shieldReduction": 1,
     "statChanges": [
       {
         "target": "self",

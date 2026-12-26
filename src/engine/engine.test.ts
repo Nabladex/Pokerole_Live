@@ -24363,7 +24363,20 @@ describe('Pokedex evolution index WeakMap cache (leveling.ts)', () => {
 });
 
 describe('getDefenderShieldReduction', () => {
-  it('returns 3 for protect, scudo-reale, and telatrappola, and custom shieldReduction (1) for urtodimensionale', () => {
+  const customShieldMove: MoveData = {
+    ...movesMap.protect,
+    id: 'mock-custom-shield',
+    name: 'Mock Custom Shield',
+    nameIt: 'Scudo Personalizzato Mock',
+    isShield: true,
+    shieldReduction: 1,
+  };
+  const movesMapWithCustomShield: Record<string, MoveData> = {
+    ...movesMap,
+    [customShieldMove.id]: customShieldMove,
+  };
+
+  it('returns 3 for protect, scudo-reale, and telatrappola, and custom shieldReduction (1) for a synthetic shield move', () => {
     expect(
       getDefenderShieldReduction({ knownMoveIds: ['azione', 'protect'] }, movesMap),
     ).toBe(3);
@@ -24374,16 +24387,25 @@ describe('getDefenderShieldReduction', () => {
       getDefenderShieldReduction({ knownMoveIds: ['telatrappola'] }, movesMap),
     ).toBe(3);
     expect(
-      getDefenderShieldReduction({ knownMoveIds: ['azione', 'urtodimensionale'] }, movesMap),
+      getDefenderShieldReduction(
+        { knownMoveIds: ['azione', customShieldMove.id] },
+        movesMapWithCustomShield,
+      ),
     ).toBe(1);
   });
 
-  it('returns default reduction of 3 for standard Shield moves without custom shieldReduction', () => {
+  it('returns 3 for standard Shield moves both with explicit shieldReduction and without flat reduction', () => {
     expect(
       getDefenderShieldReduction({ knownMoveIds: ['azione', 'agodifesa'] }, movesMap),
     ).toBe(3);
     expect(
       getDefenderShieldReduction({ knownMoveIds: ['azione', 'individua'] }, movesMap),
+    ).toBe(3);
+    expect(
+      getDefenderShieldReduction({ knownMoveIds: ['azione', 'resistenza'] }, movesMap),
+    ).toBe(3);
+    expect(
+      getDefenderShieldReduction({ knownMoveIds: ['azione', 'truccodifesa'] }, movesMap),
     ).toBe(3);
   });
 
@@ -24399,14 +24421,14 @@ describe('getDefenderShieldReduction', () => {
   it('uses the first Shield move in knownMoveIds when defender knows multiple Shield moves', () => {
     expect(
       getDefenderShieldReduction(
-        { knownMoveIds: ['azione', 'urtodimensionale', 'scudo-reale'] },
-        movesMap,
+        { knownMoveIds: ['azione', customShieldMove.id, 'scudo-reale'] },
+        movesMapWithCustomShield,
       ),
     ).toBe(1);
     expect(
       getDefenderShieldReduction(
-        { knownMoveIds: ['scudo-reale', 'urtodimensionale'] },
-        movesMap,
+        { knownMoveIds: ['scudo-reale', customShieldMove.id] },
+        movesMapWithCustomShield,
       ),
     ).toBe(3);
   });
