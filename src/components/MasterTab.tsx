@@ -1,5 +1,6 @@
 import { memo } from 'react';
 import {
+  formatLocalizedNumber,
   getLocalizedSceneEnvironmentLabel,
   getLocalizedTimeOfDayLabel,
   useI18n,
@@ -113,7 +114,7 @@ const MASTER_TAB_INACTIVE_CLASS =
   'border-[var(--pr-border-strong)] bg-[var(--pr-surface)] text-[var(--pr-text-muted)] hover:bg-[var(--pr-surface-hover)] hover:text-[var(--pr-text)]';
 
 export function MasterTab({ data }: MasterTabProps) {
-  const { lang } = useI18n();
+  const { lang, t } = useI18n();
   const ctrl = useMasterTabController(data);
   const {
     setAccordionRef,
@@ -185,13 +186,13 @@ export function MasterTab({ data }: MasterTabProps) {
             </span>
             <div className="min-w-0">
               <div className="font-display text-sm font-bold text-[var(--pr-text)] sm:text-base">
-                Campagna, Scena &amp; Diario
+                {t('master.accordion.scene.title')}
               </div>
               <div className="mt-0.5 flex flex-wrap items-center gap-1.5 font-sans text-[11px] font-normal text-[var(--pr-text-muted)]">
                 <span className="rounded-md border border-[var(--pr-border)] bg-[var(--pr-surface-inset)] px-2 py-0.5 font-medium text-[var(--pr-text)]">
-                  Giorno{' '}
+                  {t('master.accordion.scene.dayLabel')}{' '}
                   <span className="font-mono-num font-bold">
-                    {activeSceneClock.day}
+                    {formatLocalizedNumber(activeSceneClock.day, undefined, lang)}
                   </span>{' '}
                   • {getLocalizedTimeOfDayLabel(activeSceneClock.timeOfDay, lang)} •{' '}
                   {getLocalizedSceneEnvironmentLabel(activeSceneClock.environment, lang)}
@@ -200,10 +201,19 @@ export function MasterTab({ data }: MasterTabProps) {
                   <span className="inline-flex items-center gap-1 rounded-md border border-[var(--pr-accent-gold)]/50 bg-amber-500/15 px-2 py-0.5 font-bold text-[var(--pr-accent-gold)]">
                     <D6SuccessIcon size={12} />
                     <span>
-                      Prova Estesa:{' '}
+                      {t('master.accordion.scene.extendedCheckLabel')}{' '}
                       <span className="font-mono-num">
-                        {activeExtendedCheck.currentSuccesses}/
-                        {activeExtendedCheck.targetSuccesses}
+                        {formatLocalizedNumber(
+                          activeExtendedCheck.currentSuccesses,
+                          undefined,
+                          lang,
+                        )}
+                        /
+                        {formatLocalizedNumber(
+                          activeExtendedCheck.targetSuccesses,
+                          undefined,
+                          lang,
+                        )}
                       </span>
                     </span>
                   </span>
@@ -212,7 +222,11 @@ export function MasterTab({ data }: MasterTabProps) {
             </div>
           </div>
           <span className="inline-flex shrink-0 items-center gap-1.5 rounded-full border border-[var(--pr-border-strong)] bg-[var(--pr-surface)] px-3 py-1 font-sans text-xs font-semibold text-[var(--pr-text)]">
-            <span>{openAccordions.scene ? 'Chiudi' : 'Apri'}</span>
+            <span>
+              {openAccordions.scene
+                ? t('common.close')
+                : t('master.accordion.open')}
+            </span>
             <ChevronDown
               className={`h-4 w-4 text-[var(--pr-accent-gold)] transition-transform duration-200 ${
                 openAccordions.scene ? 'rotate-180' : ''
@@ -226,7 +240,7 @@ export function MasterTab({ data }: MasterTabProps) {
           <div className="space-y-4 bg-[var(--pr-surface-inset)]/45 p-3.5 sm:p-4">
             <TabList
               idPrefix={`${tabIdPrefix}-scene`}
-              ariaLabel="Sotto-sezioni Campagna, Scena e Diario"
+              ariaLabel={t('master.accordion.scene.tabsAria')}
               activeTab={sceneSubTab}
               onSelect={setSceneSubTab}
               className="flex flex-wrap gap-2"
@@ -234,9 +248,15 @@ export function MasterTab({ data }: MasterTabProps) {
               activeTabClassName="border-[var(--pr-accent-gold)] bg-amber-500/15 text-[var(--pr-accent-gold)]"
               inactiveTabClassName={MASTER_TAB_INACTIVE_CLASS}
               tabs={[
-                { id: 'clock', label: 'Orologio & Nuovo Giorno' },
-                { id: 'extended', label: 'Prove Estese' },
-                { id: 'journal', label: 'Diario Condiviso' },
+                { id: 'clock', label: t('master.accordion.scene.tabClock') },
+                {
+                  id: 'extended',
+                  label: t('master.accordion.scene.tabExtended'),
+                },
+                {
+                  id: 'journal',
+                  label: t('master.accordion.scene.tabJournal'),
+                },
               ]}
             />
 
@@ -298,20 +318,30 @@ export function MasterTab({ data }: MasterTabProps) {
             </span>
             <div className="min-w-0">
               <div className="font-display text-sm font-bold text-[var(--pr-text)] sm:text-base">
-                Pokémon Selvatici &amp; Habitat
+                {t('master.accordion.wild.title')}
               </div>
               <div className="mt-0.5 flex flex-wrap items-center gap-1.5 font-sans text-[11px] font-normal text-[var(--pr-text-muted)]">
                 <span className="rounded-md border border-[var(--pr-border)] bg-[var(--pr-surface-inset)] px-2 py-0.5 font-medium text-[var(--pr-accent-emerald)]">
                   <span className="font-mono-num font-bold">
-                    {activeWildRoster.length}
+                    {formatLocalizedNumber(
+                      activeWildRoster.length,
+                      undefined,
+                      lang,
+                    )}
                   </span>{' '}
-                  salvati • <span className="font-mono-num font-bold">8</span> habitat
+                  {t('master.accordion.wild.savedWord')} •{' '}
+                  <span className="font-mono-num font-bold">8</span>{' '}
+                  {t('master.accordion.wild.habitatsWord')}
                 </span>
               </div>
             </div>
           </div>
           <span className="inline-flex shrink-0 items-center gap-1.5 rounded-full border border-[var(--pr-border-strong)] bg-[var(--pr-surface)] px-3 py-1 font-sans text-xs font-semibold text-[var(--pr-text)]">
-            <span>{openAccordions.wild ? 'Chiudi' : 'Apri'}</span>
+            <span>
+              {openAccordions.wild
+                ? t('common.close')
+                : t('master.accordion.open')}
+            </span>
             <ChevronDown
               className={`h-4 w-4 text-[var(--pr-accent-emerald)] transition-transform duration-200 ${
                 openAccordions.wild ? 'rotate-180' : ''
@@ -325,7 +355,7 @@ export function MasterTab({ data }: MasterTabProps) {
           <div className="space-y-4 bg-[var(--pr-surface-inset)]/45 p-3.5 sm:p-4">
             <TabList
               idPrefix={`${tabIdPrefix}-wild`}
-              ariaLabel="Sotto-sezioni Pokémon Selvatici e Habitat"
+              ariaLabel={t('master.accordion.wild.tabsAria')}
               activeTab={wildSubTab}
               onSelect={setWildSubTab}
               className="flex flex-wrap gap-2"
@@ -333,9 +363,18 @@ export function MasterTab({ data }: MasterTabProps) {
               activeTabClassName="border-[var(--pr-accent-emerald)] bg-emerald-500/15 text-[var(--pr-accent-emerald)]"
               inactiveTabClassName={MASTER_TAB_INACTIVE_CLASS}
               tabs={[
-                { id: 'manual', label: 'Generatore Manuale' },
-                { id: 'habitat', label: 'Habitat & Orde' },
-                { id: 'saved', label: `Selvatici Salvati (${activeWildRoster.length})` },
+                { id: 'manual', label: t('master.accordion.wild.tabManual') },
+                { id: 'habitat', label: t('master.accordion.wild.tabHabitat') },
+                {
+                  id: 'saved',
+                  label: t('master.accordion.wild.tabSaved', {
+                    count: formatLocalizedNumber(
+                      activeWildRoster.length,
+                      undefined,
+                      lang,
+                    ),
+                  }),
+                },
               ]}
             />
 
@@ -397,20 +436,28 @@ export function MasterTab({ data }: MasterTabProps) {
             </span>
             <div className="min-w-0">
               <div className="font-display text-sm font-bold text-[var(--pr-text)] sm:text-base">
-                Allenatori PNG &amp; Squadre
+                {t('master.accordion.npc.title')}
               </div>
               <div className="mt-0.5 flex flex-wrap items-center gap-1.5 font-sans text-[11px] font-normal text-[var(--pr-text-muted)]">
                 <span className="rounded-md border border-[var(--pr-border)] bg-[var(--pr-surface-inset)] px-2 py-0.5 font-medium text-[var(--pr-accent-gold)]">
                   <span className="font-mono-num font-bold">
-                    {activeNpcRoster.length}
+                    {formatLocalizedNumber(
+                      activeNpcRoster.length,
+                      undefined,
+                      lang,
+                    )}
                   </span>{' '}
-                  PNG pronti
+                  {t('master.accordion.npc.readyWord')}
                 </span>
               </div>
             </div>
           </div>
           <span className="inline-flex shrink-0 items-center gap-1.5 rounded-full border border-[var(--pr-border-strong)] bg-[var(--pr-surface)] px-3 py-1 font-sans text-xs font-semibold text-[var(--pr-text)]">
-            <span>{openAccordions.npc ? 'Chiudi' : 'Apri'}</span>
+            <span>
+              {openAccordions.npc
+                ? t('common.close')
+                : t('master.accordion.open')}
+            </span>
             <ChevronDown
               className={`h-4 w-4 text-[var(--pr-accent-crimson-text)] transition-transform duration-200 ${
                 openAccordions.npc ? 'rotate-180' : ''
@@ -424,7 +471,7 @@ export function MasterTab({ data }: MasterTabProps) {
           <div className="space-y-4 bg-[var(--pr-surface-inset)]/45 p-3.5 sm:p-4">
             <TabList
               idPrefix={`${tabIdPrefix}-npc`}
-              ariaLabel="Sotto-sezioni Allenatori PNG e Squadre"
+              ariaLabel={t('master.accordion.npc.tabsAria')}
               activeTab={npcSubTab}
               onSelect={setNpcSubTab}
               className="flex flex-wrap gap-2"
@@ -434,13 +481,19 @@ export function MasterTab({ data }: MasterTabProps) {
               tabs={[
                 {
                   id: 'roster',
-                  label: `Roster & Schieramento (${activeNpcRoster.length})`,
+                  label: t('master.accordion.npc.tabRoster', {
+                    count: formatLocalizedNumber(
+                      activeNpcRoster.length,
+                      undefined,
+                      lang,
+                    ),
+                  }),
                 },
                 {
                   id: 'editor',
                   label: editingNpcId
-                    ? 'Modifica PNG selezionato'
-                    : 'Crea / Modifica PNG',
+                    ? t('master.accordion.npc.tabEditSelected')
+                    : t('master.accordion.npc.tabCreateOrEdit'),
                 },
               ]}
             />
@@ -492,7 +545,7 @@ export function MasterTab({ data }: MasterTabProps) {
             </span>
             <div className="min-w-0">
               <div className="font-display text-sm font-bold text-[var(--pr-text)] sm:text-base">
-                Toolkit Rapido &amp; Backup
+                {t('master.accordion.toolkit.title')}
               </div>
               <div className="mt-0.5 flex flex-wrap items-center gap-1.5 font-sans text-[11px] font-normal text-[var(--pr-text-muted)]">
                 <span
@@ -505,17 +558,21 @@ export function MasterTab({ data }: MasterTabProps) {
                   {activeMasterRequest ? (
                     <>
                       <BellRing className="h-3 w-3" aria-hidden="true" />
-                      <span>Richiesta attiva</span>
+                      <span>{t('master.accordion.toolkit.activeRequest')}</span>
                     </>
                   ) : (
-                    <span>Strumenti &amp; Backup</span>
+                    <span>{t('master.accordion.toolkit.toolsAndBackup')}</span>
                   )}
                 </span>
               </div>
             </div>
           </div>
           <span className="inline-flex shrink-0 items-center gap-1.5 rounded-full border border-[var(--pr-border-strong)] bg-[var(--pr-surface)] px-3 py-1 font-sans text-xs font-semibold text-[var(--pr-text)]">
-            <span>{openAccordions.toolkit ? 'Chiudi' : 'Apri'}</span>
+            <span>
+              {openAccordions.toolkit
+                ? t('common.close')
+                : t('master.accordion.open')}
+            </span>
             <ChevronDown
               className={`h-4 w-4 text-[var(--pr-accent-violet)] transition-transform duration-200 ${
                 openAccordions.toolkit ? 'rotate-180' : ''
@@ -529,7 +586,7 @@ export function MasterTab({ data }: MasterTabProps) {
           <div className="space-y-4 bg-[var(--pr-surface-inset)]/45 p-3.5 sm:p-4">
             <TabList
               idPrefix={`${tabIdPrefix}-toolkit`}
-              ariaLabel="Sotto-sezioni Toolkit Rapido e Backup"
+              ariaLabel={t('master.accordion.toolkit.tabsAria')}
               activeTab={toolkitSubTab}
               onSelect={setToolkitSubTab}
               className="flex flex-wrap gap-2"
@@ -537,9 +594,18 @@ export function MasterTab({ data }: MasterTabProps) {
               activeTabClassName="border-[var(--pr-accent-violet)] bg-purple-500/15 text-[var(--pr-accent-violet)]"
               inactiveTabClassName={MASTER_TAB_INACTIVE_CLASS}
               tabs={[
-                { id: 'requests', label: 'Richieste Rapide' },
-                { id: 'generators', label: 'Generatori & Tiro Segreto' },
-                { id: 'backup', label: 'Backup JSON' },
+                {
+                  id: 'requests',
+                  label: t('master.accordion.toolkit.tabRequests'),
+                },
+                {
+                  id: 'generators',
+                  label: t('master.accordion.toolkit.tabGenerators'),
+                },
+                {
+                  id: 'backup',
+                  label: t('master.accordion.toolkit.tabBackup'),
+                },
               ]}
             />
 
@@ -601,27 +667,38 @@ export function MasterTab({ data }: MasterTabProps) {
             </span>
             <div className="min-w-0">
               <div className="font-display text-sm font-bold text-[var(--pr-text)] sm:text-base">
-                Giocatori, Schede &amp; Regali
+                {t('master.accordion.players.title')}
               </div>
               <div className="mt-0.5 flex flex-wrap items-center gap-1.5 font-sans text-[11px] font-normal text-[var(--pr-text-muted)]">
                 <span className="rounded-md border border-[var(--pr-border)] bg-[var(--pr-surface-inset)] px-2 py-0.5 font-medium text-[var(--pr-accent-sky)]">
                   {isLive ? (
                     <>
                       <span className="font-mono-num font-bold">
-                        {roomParticipantsCount}
+                        {formatLocalizedNumber(
+                          roomParticipantsCount,
+                          undefined,
+                          lang,
+                        )}
                       </span>{' '}
-                      Giocatori
+                      {t('master.accordion.players.playersWord')}
                     </>
                   ) : (
-                    'Sessione Locale'
+                    t('master.accordion.players.localSession')
                   )}{' '}
-                  • {lockManualPokedexAdd ? 'Pokédex bloccato' : 'Pokédex libero'}
+                  •{' '}
+                  {lockManualPokedexAdd
+                    ? t('master.accordion.players.pokedexLocked')
+                    : t('master.accordion.players.pokedexUnlocked')}
                 </span>
               </div>
             </div>
           </div>
           <span className="inline-flex shrink-0 items-center gap-1.5 rounded-full border border-[var(--pr-border-strong)] bg-[var(--pr-surface)] px-3 py-1 font-sans text-xs font-semibold text-[var(--pr-text)]">
-            <span>{openAccordions.players ? 'Chiudi' : 'Apri'}</span>
+            <span>
+              {openAccordions.players
+                ? t('common.close')
+                : t('master.accordion.open')}
+            </span>
             <ChevronDown
               className={`h-4 w-4 text-[var(--pr-accent-sky)] transition-transform duration-200 ${
                 openAccordions.players ? 'rotate-180' : ''
@@ -635,7 +712,7 @@ export function MasterTab({ data }: MasterTabProps) {
           <div className="space-y-4 bg-[var(--pr-surface-inset)]/45 p-3.5 sm:p-4">
             <TabList
               idPrefix={`${tabIdPrefix}-players`}
-              ariaLabel="Sotto-sezioni Giocatori, Schede e Regali"
+              ariaLabel={t('master.accordion.players.tabsAria')}
               activeTab={playersSubTab}
               onSelect={setPlayersSubTab}
               className="flex flex-wrap gap-2"
@@ -643,9 +720,15 @@ export function MasterTab({ data }: MasterTabProps) {
               activeTabClassName="border-[var(--pr-accent-sky)] bg-sky-500/15 text-[var(--pr-accent-sky)]"
               inactiveTabClassName={MASTER_TAB_INACTIVE_CLASS}
               tabs={[
-                { id: 'roster', label: 'Squadre & Schede Giocatori' },
-                { id: 'gift', label: 'Regala Pokémon' },
-                { id: 'rewards', label: 'Ricompense, Medaglie, Uova & Scambi' },
+                {
+                  id: 'roster',
+                  label: t('master.accordion.players.tabRoster'),
+                },
+                { id: 'gift', label: t('master.accordion.players.tabGift') },
+                {
+                  id: 'rewards',
+                  label: t('master.accordion.players.tabRewards'),
+                },
               ]}
             />
 
