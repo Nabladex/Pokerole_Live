@@ -577,9 +577,10 @@ export function PlayerSummarySheet({
                 onClick={onDepositToBox}
                 title="Deposita nel Box PC"
                 aria-label="Deposita nel Box PC"
-                className="inline-flex min-h-9 min-w-9 items-center justify-center rounded-lg border border-white/30 bg-black/20 px-2 py-1.5 text-white transition-colors hover:bg-black/35 disabled:cursor-not-allowed disabled:opacity-45"
+                className="inline-flex min-h-9 items-center justify-center gap-1 rounded-lg border border-white/30 bg-black/20 px-2.5 py-1.5 text-xs font-bold text-white transition-colors hover:bg-black/35 disabled:cursor-not-allowed disabled:opacity-45"
               >
-                <Archive className="h-3.5 w-3.5" aria-hidden="true" />
+                <Archive className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+                <span>Deposita</span>
               </button>
             )}
           </div>

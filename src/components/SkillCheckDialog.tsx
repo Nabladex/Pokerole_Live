@@ -20,6 +20,7 @@ import {
   calculateTrainerDerivedStats,
   compareSkillCheckResults,
   evaluateMedicineCheck,
+  getEffectivePhysicalAttribute,
   normalizeTrainer,
   resolveOpposedSkillCheck,
   rollDicePool,
@@ -46,6 +47,7 @@ import type {
   PokemonSkillKey,
   SkillKey,
   SocialAttributeKey,
+  Trainer,
   TrainerSkillKey,
 } from '../types';
 import {
@@ -183,6 +185,136 @@ const TRAINER_PRESETS: Array<{
   { label: 'Persuasione (Grazia + Empatia)', attr: 'cute', skill: 'empathy' },
   { label: 'Intimidire (Grinta + Intimidire)', attr: 'tough', skill: 'intimidate' },
 ];
+
+export const POKEMON_PRESETS: Array<{
+  label: string;
+  attr: AttributeOrTraitKey;
+  skill: PokemonSkillKey;
+}> = [
+  { label: 'Esplorazione (Per + Allerta)', attr: 'insight', skill: 'alert' },
+  { label: 'Atletica (For + Atletica)', attr: 'strength', skill: 'athletic' },
+  { label: 'Furtività (Des + Furtività)', attr: 'dexterity', skill: 'stealth' },
+  { label: 'Natura (Per + Natura)', attr: 'insight', skill: 'nature' },
+  { label: 'Intimidire (Grinta + Intimidire)', attr: 'tough', skill: 'intimidate' },
+  { label: 'Fascino (Grazia + Fascino)', attr: 'cute', skill: 'charm' },
+  { label: 'Esibizione (Classe + Esibire)', attr: 'cool', skill: 'perform' },
+  { label: 'Schivata (Des + Evasione)', attr: 'dexterity', skill: 'evasion' },
+];
+
+export function getPokemonAttributeRating(
+  pokemon: PokemonInstance | null,
+  attr: AttributeOrTraitKey,
+  derived: ReturnType<typeof calculateDerivedStats> | null,
+): number {
+  if (!pokemon) return 0;
+  if (attr === 'will') {
+    return derived?.maxWill ?? (pokemon.attributes.insight ?? 1) + 2;
+  }
+  if (
+    attr === 'strength' ||
+    attr === 'dexterity' ||
+    attr === 'vitality' ||
+    attr === 'special' ||
+    attr === 'insight'
+  ) {
+    return pokemon.attributes[attr] ?? 1;
+  }
+  return pokemon.socialAttributes?.[attr] ?? 1;
+}
+
+export function computeStandardPoolPreview(params: {
+  actorKind: 'trainer' | 'pokemon';
+  trainer: Trainer;
+  trainerDerived: ReturnType<typeof calculateTrainerDerivedStats>;
+  trainerAttr: TrainerAttrKey;
+  trainerSkill: string;
+  pokemon: PokemonInstance | null;
+  pokemonDerived: ReturnType<typeof calculateDerivedStats> | null;
+  pokemonSpeciesId?: string;
+  pokemonAttr: AttributeOrTraitKey;
+  pokemonSkill: PokemonSkillKey | 'none';
+  extraDice: number;
+}): number {
+  if (params.actorKind === 'trainer') {
+    const { trainer, trainerDerived, trainerAttr, trainerSkill, extraDice } =
+      params;
+    const rankCfg = RANK_CONFIGS[trainer.rank] ?? RANK_CONFIGS.starter;
+    const isParalyzed = (trainer.statuses ?? []).some(
+      (s) => s.id === 'paralysis',
+    );
+    const effDex = isParalyzed
+      ? Math.max(0, trainer.dexterity - 2)
+      : trainer.dexterity;
+
+    let attrValue = 1;
+    if (trainerAttr === 'will') {
+      attrValue = trainerDerived.maxWill;
+    } else if (trainerAttr === 'dexterity') {
+      attrValue = effDex;
+    } else if (
+      trainerAttr === 'strength' ||
+      trainerAttr === 'vitality' ||
+      trainerAttr === 'insight'
+    ) {
+      attrValue = trainer[trainerAttr];
+    } else {
+      attrValue = trainer.socialAttributes?.[trainerAttr] ?? 1;
+    }
+
+    let skillValue = 0;
+    if (trainerSkill.startsWith('extra:')) {
+      const extraSkillId = trainerSkill.slice(6);
+      const found = (trainer.extraSkills ?? []).find(
+        (s) => s.id === extraSkillId,
+      );
+      skillValue = found?.value ?? 0;
+    } else if (trainerSkill !== 'none') {
+      skillValue = trainer.skills?.[trainerSkill as TrainerSkillKey] ?? 0;
+    }
+
+    return Math.max(
+      0,
+      attrValue + skillValue + rankCfg.skillRollBonusDice + extraDice,
+    );
+  }
+
+  const {
+    pokemon,
+    pokemonDerived,
+    pokemonSpeciesId,
+    pokemonAttr,
+    pokemonSkill,
+    extraDice,
+  } = params;
+  if (!pokemon) return 0;
+  const rankCfg = RANK_CONFIGS[pokemon.rank] ?? RANK_CONFIGS.rookie;
+
+  let attrValue = 1;
+  if (pokemonAttr === 'will') {
+    attrValue =
+      pokemonDerived?.maxWill ?? (pokemon.attributes.insight ?? 1) + 2;
+  } else if (
+    pokemonAttr === 'strength' ||
+    pokemonAttr === 'dexterity' ||
+    pokemonAttr === 'vitality' ||
+    pokemonAttr === 'special' ||
+    pokemonAttr === 'insight'
+  ) {
+    attrValue = getEffectivePhysicalAttribute(pokemon, pokemonAttr, undefined, {
+      speciesId: pokemonSpeciesId ?? pokemon.speciesId,
+    });
+  } else {
+    attrValue = pokemon.socialAttributes?.[pokemonAttr] ?? 1;
+  }
+
+  const skillValue =
+    pokemonSkill !== 'none' ? (pokemon.skills?.[pokemonSkill] ?? 0) : 0;
+
+  return Math.max(
+    0,
+    attrValue + skillValue + rankCfg.skillRollBonusDice + extraDice,
+  );
+}
 
 const MASTER_SKILL_CHECK_PRESETS: Record<
   string,
@@ -530,6 +662,9 @@ export function SkillCheckDialog({
     0,
     Math.min(ignoredPainSuccesses, maxIgnorablePain),
   );
+  const netPainPenalty = isPainImmuneAttr
+    ? 0
+    : Math.max(0, activePainPenalty - effectiveIgnoredPain);
   const activeCurWill =
     actorKind === 'trainer'
       ? (trainer.currentWill ?? trainerDerived.maxWill)
@@ -601,6 +736,7 @@ export function SkillCheckDialog({
     setContextLabel(masterRequest.reason.trim());
     setSpendWill(false);
     setIgnoredPainSuccesses(0);
+    setDialogView('skill');
 
     if (masterRequest.opposed) {
       setCheckMode('opposed');
@@ -936,6 +1072,39 @@ export function SkillCheckDialog({
     });
     return items;
   }, [trainer.inventory, data]);
+
+  const standardPoolPreview = useMemo(
+    () =>
+      computeStandardPoolPreview({
+        actorKind,
+        trainer,
+        trainerDerived,
+        trainerAttr,
+        trainerSkill,
+        pokemon: selectedPokemon,
+        pokemonDerived: selectedPokemonDerived,
+        pokemonSpeciesId: selectedPokemon
+          ? data?.speciesMap[selectedPokemon.speciesId]?.id ??
+            selectedPokemon.speciesId
+          : undefined,
+        pokemonAttr,
+        pokemonSkill,
+        extraDice,
+      }),
+    [
+      actorKind,
+      trainer,
+      trainerDerived,
+      trainerAttr,
+      trainerSkill,
+      selectedPokemon,
+      selectedPokemonDerived,
+      data,
+      pokemonAttr,
+      pokemonSkill,
+      extraDice,
+    ],
+  );
 
   const medicinePoolPreview = useMemo(() => {
     const rankCfg = RANK_CONFIGS[trainer.rank] ?? RANK_CONFIGS.starter;
@@ -1743,33 +1912,52 @@ export function SkillCheckDialog({
           </div>
         )}
 
-        {/* Top-level view switcher: Prova Abilità vs Medicina */}
-        <div className="grid grid-cols-2 gap-1.5 rounded-xl border border-[var(--pr-border)] bg-[var(--pr-surface-inset)] p-1">
+        {/* Consolidated 3-way top mode switcher: Prova Standard, Contrapposto, Medicina */}
+        <div className="grid grid-cols-3 gap-1.5 rounded-xl border border-[var(--pr-border)] bg-[var(--pr-surface-inset)] p-1">
           <button
             type="button"
-            aria-pressed={dialogView === 'skill'}
-            onClick={() => setDialogView('skill')}
-            className={`inline-flex min-h-9 items-center justify-center gap-1.5 rounded-lg text-xs font-bold transition-colors ${
-              dialogView === 'skill'
+            aria-pressed={dialogView === 'skill' && checkMode === 'standard'}
+            onClick={() => {
+              setDialogView('skill');
+              setCheckMode('standard');
+            }}
+            className={`inline-flex min-h-9 items-center justify-center gap-1.5 rounded-lg px-2 text-xs font-bold transition-colors ${
+              dialogView === 'skill' && checkMode === 'standard'
                 ? 'bg-[var(--pr-accent-crimson)] text-[var(--pr-on-crimson)] shadow-sm'
                 : 'text-[var(--pr-text-muted)] hover:bg-[var(--pr-surface-hover)] hover:text-[var(--pr-text)]'
             }`}
           >
-            <D6SuccessIcon size={14} />
-            <span>Prova Abilità</span>
+            <D6SuccessIcon size={14} className="shrink-0" />
+            <span className="truncate">Prova Standard</span>
+          </button>
+          <button
+            type="button"
+            aria-pressed={dialogView === 'skill' && checkMode === 'opposed'}
+            onClick={() => {
+              setDialogView('skill');
+              setCheckMode('opposed');
+            }}
+            className={`inline-flex min-h-9 items-center justify-center gap-1.5 rounded-lg px-2 text-xs font-bold transition-colors ${
+              dialogView === 'skill' && checkMode === 'opposed'
+                ? 'bg-[var(--pr-accent-gold)] text-[var(--pr-on-gold)] shadow-sm'
+                : 'text-[var(--pr-text-muted)] hover:bg-[var(--pr-surface-hover)] hover:text-[var(--pr-text)]'
+            }`}
+          >
+            <Swords className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+            <span className="truncate">Contrapposto</span>
           </button>
           <button
             type="button"
             aria-pressed={dialogView === 'medicine'}
             onClick={() => setDialogView('medicine')}
-            className={`inline-flex min-h-9 items-center justify-center gap-1.5 rounded-lg text-xs font-bold transition-colors ${
+            className={`inline-flex min-h-9 items-center justify-center gap-1.5 rounded-lg px-2 text-xs font-bold transition-colors ${
               dialogView === 'medicine'
                 ? 'bg-[var(--pr-accent-emerald)] text-[var(--pr-on-emerald)] shadow-sm'
                 : 'text-[var(--pr-text-muted)] hover:bg-[var(--pr-surface-hover)] hover:text-[var(--pr-text)]'
             }`}
           >
-            <Stethoscope className="h-3.5 w-3.5" aria-hidden="true" />
-            <span>Medicina (Fuori Lotta)</span>
+            <Stethoscope className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+            <span className="truncate">Medicina</span>
           </button>
         </div>
 
@@ -1962,36 +2150,6 @@ export function SkillCheckDialog({
 
         {dialogView === 'skill' && (
           <>
-        {/* Mode switcher: Prova Standard vs Tiro Contrapposto */}
-        <div className="grid grid-cols-2 gap-1.5 rounded-xl border border-[var(--pr-border)] bg-[var(--pr-surface-inset)] p-1">
-          <button
-            type="button"
-            aria-pressed={checkMode === 'standard'}
-            onClick={() => setCheckMode('standard')}
-            className={`inline-flex min-h-9 items-center justify-center gap-1.5 rounded-lg text-xs font-bold transition-colors ${
-              checkMode === 'standard'
-                ? 'bg-[var(--pr-accent-gold)] text-[var(--pr-on-gold)] shadow-sm'
-                : 'text-[var(--pr-text-muted)] hover:bg-[var(--pr-surface-hover)] hover:text-[var(--pr-text)]'
-            }`}
-          >
-            <D6SuccessIcon size={14} />
-            <span>Prova Standard (vs Difficoltà)</span>
-          </button>
-          <button
-            type="button"
-            aria-pressed={checkMode === 'opposed'}
-            onClick={() => setCheckMode('opposed')}
-            className={`inline-flex min-h-9 items-center justify-center gap-1.5 rounded-lg text-xs font-bold transition-colors ${
-              checkMode === 'opposed'
-                ? 'bg-[var(--pr-accent-gold)] text-[var(--pr-on-gold)] shadow-sm'
-                : 'text-[var(--pr-text-muted)] hover:bg-[var(--pr-surface-hover)] hover:text-[var(--pr-text)]'
-            }`}
-          >
-            <Swords className="h-3.5 w-3.5" aria-hidden="true" />
-            <span>Tiro Contrapposto (A vs B)</span>
-          </button>
-        </div>
-
         {checkMode === 'standard' ? (
           <>
             {/* Actor switcher */}
@@ -2023,8 +2181,8 @@ export function SkillCheckDialog({
               </button>
             </div>
 
-            {/* Presets for Trainer */}
-            {actorKind === 'trainer' && (
+            {/* Presets for Trainer & Pokémon */}
+            {actorKind === 'trainer' ? (
               <div className="flex flex-wrap gap-1.5">
                 {TRAINER_PRESETS.map((preset) => (
                   <button
@@ -2033,6 +2191,23 @@ export function SkillCheckDialog({
                     onClick={() => {
                       setTrainerAttr(preset.attr);
                       setTrainerSkill(preset.skill);
+                      setContextLabel(preset.label.split(' (')[0] ?? preset.label);
+                    }}
+                    className="pr-btn-compact rounded-md border border-[var(--pr-border-strong)] bg-[var(--pr-surface-alt)] px-2 py-1 text-[11px] font-medium text-[var(--pr-text-muted)] transition-colors hover:border-[var(--pr-accent-gold)]/60 hover:text-[var(--pr-text)]"
+                  >
+                    {preset.label}
+                  </button>
+                ))}
+              </div>
+            ) : (
+              <div className="flex flex-wrap gap-1.5">
+                {POKEMON_PRESETS.map((preset) => (
+                  <button
+                    key={preset.label}
+                    type="button"
+                    onClick={() => {
+                      setPokemonAttr(preset.attr);
+                      setPokemonSkill(preset.skill);
                       setContextLabel(preset.label.split(' (')[0] ?? preset.label);
                     }}
                     className="pr-btn-compact rounded-md border border-[var(--pr-border-strong)] bg-[var(--pr-surface-alt)] px-2 py-1 text-[11px] font-medium text-[var(--pr-text-muted)] transition-colors hover:border-[var(--pr-accent-gold)]/60 hover:text-[var(--pr-text)]"
@@ -2117,11 +2292,18 @@ export function SkillCheckDialog({
                     }
                     className="pr-input"
                   >
-                    {POKEMON_ATTR_LIST.map((item) => (
-                      <option key={item.key} value={item.key}>
-                        {item.label}
-                      </option>
-                    ))}
+                    {POKEMON_ATTR_LIST.map((item) => {
+                      const val = getPokemonAttributeRating(
+                        selectedPokemon,
+                        item.key,
+                        selectedPokemonDerived,
+                      );
+                      return (
+                        <option key={item.key} value={item.key}>
+                          {item.label} ({val})
+                        </option>
+                      );
+                    })}
                   </select>
                 )}
               </div>
@@ -2352,8 +2534,13 @@ export function SkillCheckDialog({
               <span>
                 {submitting
                   ? 'Invio in corso...'
-                  : `Tira Prova${isLive ? ' (invia al Log Live)' : ''}`}
+                  : `Tira Prova (${standardPoolPreview} d6)${isLive ? ' (invia al Log Live)' : ''}`}
               </span>
+              {!submitting && netPainPenalty > 0 && (
+                <span className="font-mono-num rounded-md border border-white/30 bg-black/25 px-1.5 py-0.5 text-[11px] font-bold text-white">
+                  −{netPainPenalty} dolore
+                </span>
+              )}
             </button>
 
             {latest && (
