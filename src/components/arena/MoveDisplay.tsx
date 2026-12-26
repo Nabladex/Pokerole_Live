@@ -1,4 +1,4 @@
-import { useEffect } from 'react';
+import { useEffect, type KeyboardEvent, type Ref } from 'react';
 import {
   areMoveDetailsLoaded,
   ensureMoveDetails,
@@ -207,6 +207,9 @@ export interface ArenaMoveCardProps {
   isZCompatible?: boolean;
   isZDimmed?: boolean;
   badges?: MoveBadgeItem[];
+  tabIndex?: number;
+  onKeyDown?: (event: KeyboardEvent<HTMLButtonElement>) => void;
+  buttonRef?: Ref<HTMLButtonElement>;
 }
 
 export function ArenaMoveCard({
@@ -222,6 +225,9 @@ export function ArenaMoveCard({
   isZCompatible = false,
   isZDimmed = false,
   badges = [],
+  tabIndex,
+  onKeyDown,
+  buttonRef,
 }: ArenaMoveCardProps) {
   const color = getMoveTypeColor(effectiveType, typeChart);
   const title = displayName ?? move.nameIt;
@@ -236,9 +242,12 @@ export function ArenaMoveCard({
 
   return (
     <button
+      ref={buttonRef}
       type="button"
       {...ariaProps}
+      tabIndex={tabIndex}
       onClick={onSelect}
+      onKeyDown={onKeyDown}
       style={{
         borderColor: isZCompatible
           ? 'var(--pr-pokedex-gold)'

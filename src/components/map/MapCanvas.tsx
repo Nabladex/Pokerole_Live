@@ -1360,7 +1360,7 @@ export const MapCanvas = memo(function MapCanvas({
             pressed={panMode}
             onClick={() => setPanMode((p) => !p)}
             title="Sposta mappa (oppure tieni premuto Spazio, tasto centrale o destro)"
-            aria-label="Sposta mappa"
+            aria-label="Mano (sposta mappa)"
             className={`inline-flex h-7 items-center gap-1 rounded border px-2 text-[11px] font-bold transition-colors ${
               isPanActive
                 ? 'border-[#D99B26] bg-[#D99B26] text-slate-950'

@@ -23,6 +23,7 @@ import { useGameStore } from '../store/useGameStore';
 import { useRoomStore } from '../store/useRoomStore';
 import { RankBadge } from './RankBadge';
 import { PokeballIcon, RankIcon } from './icons';
+import { ConfirmAlertDialog } from './ui/ConfirmAlertDialog';
 
 interface LiveRoomDialogProps {
   open: boolean;
@@ -613,64 +614,30 @@ export function LiveRoomDialog({ open, onClose }: LiveRoomDialogProps) {
           </div>
         ) : (
           <div className="space-y-4">
-            {pendingNameConflict && (
-              <div
-                role="alertdialog"
-                aria-labelledby={`${joinNameId}-conflict-title`}
-                className="space-y-3 rounded-xl border p-4 text-sm text-[var(--pr-text)]"
-                style={{
-                  borderColor: 'color-mix(in oklab, var(--pr-accent-gold) 58%, transparent)',
-                  backgroundColor: 'color-mix(in oklab, var(--pr-accent-gold) 12%, transparent)',
-                }}
-              >
-                <div className="flex items-start gap-2.5">
-                  <AlertTriangle
-                    className="mt-0.5 h-5 w-5 shrink-0"
-                    style={{ color: 'var(--pr-accent-gold)' }}
-                    aria-hidden="true"
-                  />
-                  <div className="space-y-1">
-                    <h3
-                      id={`${joinNameId}-conflict-title`}
-                      className="font-display text-sm font-bold text-[var(--pr-text)]"
-                    >
-                      Profilo disponibile per il recupero
-                    </h3>
-                    <p className="text-xs leading-relaxed text-[var(--pr-text-muted)]">
-                      Il profilo{' '}
-                      <strong className="font-bold text-[var(--pr-text)]">
-                        {pendingNameConflict.existingName}
-                      </strong>{' '}
-                      ({pendingNameConflict.teamCount} Pokémon) è stato liberato
-                      dal Master oppure appartiene già a questa sessione. Vuoi
-                      riprendere questo profilo?
-                    </p>
-                  </div>
-                </div>
-                <div className="flex flex-wrap gap-2">
-                  <button
-                    type="button"
-                    disabled={isBusy}
-                    onClick={() => void handleConfirmReclaim()}
-                    className="inline-flex min-h-9 items-center justify-center gap-1.5 rounded-[var(--pr-radius-btn)] px-3.5 text-xs font-extrabold text-[var(--pr-on-gold)] transition-opacity hover:opacity-90 disabled:opacity-50"
-                    style={{ backgroundColor: 'var(--pr-accent-gold)' }}
-                  >
-                    {isBusy && (
-                      <Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden="true" />
-                    )}
-                    <span>Sì, riprendi il mio profilo</span>
-                  </button>
-                  <button
-                    type="button"
-                    disabled={isBusy}
-                    onClick={handleRejectReclaim}
-                    className="pr-btn-secondary min-h-9 px-3.5 text-xs"
-                  >
-                    No, cambio nome
-                  </button>
-                </div>
-              </div>
-            )}
+            <ConfirmAlertDialog
+              open={Boolean(pendingNameConflict)}
+              title="Profilo disponibile per il recupero"
+              titleId={`${joinNameId}-conflict-title`}
+              descriptionId={`${joinNameId}-conflict-desc`}
+              description={
+                pendingNameConflict ? (
+                  <>
+                    Il profilo{' '}
+                    <strong className="font-bold text-[var(--pr-text)]">
+                      {pendingNameConflict.existingName}
+                    </strong>{' '}
+                    ({pendingNameConflict.teamCount} Pokémon) è stato liberato
+                    dal Master oppure appartiene già a questa sessione. Vuoi
+                    riprendere questo profilo?
+                  </>
+                ) : null
+              }
+              confirmLabel="Sì, riprendi il mio profilo"
+              cancelLabel="No, cambio nome"
+              busy={isBusy}
+              onConfirm={() => void handleConfirmReclaim()}
+              onCancel={handleRejectReclaim}
+            />
 
             <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
               {/* Option 1: Create Room (Master) */}

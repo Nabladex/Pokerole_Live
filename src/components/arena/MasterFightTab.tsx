@@ -1,3 +1,4 @@
+import { useCallback, useMemo } from 'react';
 import {
   AlertTriangle,
   CheckCircle2,
@@ -42,6 +43,7 @@ import type {
   PokemonType,
   StatModifiers,
 } from '../../types';
+import { useRovingRadioGroup } from '../../hooks/useRovingRadioGroup';
 import { D6SuccessIcon } from '../icons';
 import { DiceTray } from '../DiceTray';
 import {
@@ -350,6 +352,49 @@ export function MasterFightTab({ ctx }: { ctx: MasterUiCtx }) {
   const isStep2Active = Boolean(effectiveAccuracyResult?.hit && !hitResolved);
   const isStep1Active = !effectiveAccuracyResult;
 
+  const validAttackerMoveIds = useMemo(
+    () =>
+      (attacker?.knownMoveIds ?? []).filter((mId) =>
+        Boolean(data.movesMap[mId]),
+      ),
+    [attacker?.knownMoveIds, data.movesMap],
+  );
+
+  const handleSelectMove = useCallback(
+    (moveId: string) => {
+      clearActivePendingReaction();
+      setHitResolved(false);
+      setWillSpentForRoll(false);
+      setOverrideOutOfRange(false);
+      setManualTargetIds(undefined);
+      setLastMultiHitSummary(null);
+      patchLiveBattle({
+        selectedMoveId: moveId,
+        accuracyResult: null,
+        reactionResult: null,
+        damageResult: null,
+        damageApplied: false,
+        effectsApplied: false,
+        hitResolved: false,
+      });
+    },
+    [
+      clearActivePendingReaction,
+      patchLiveBattle,
+      setHitResolved,
+      setLastMultiHitSummary,
+      setManualTargetIds,
+      setOverrideOutOfRange,
+      setWillSpentForRoll,
+    ],
+  );
+
+  const moveRadioGroup = useRovingRadioGroup({
+    items: validAttackerMoveIds,
+    selectedValue: activeMoveId,
+    onSelect: handleSelectMove,
+  });
+
   return (
     <>
       {/* Combat Action Engine (Tab 1: Lotta) */}
@@ -498,10 +543,11 @@ export function MasterFightTab({ ctx }: { ctx: MasterUiCtx }) {
                 aria-label={`Mosse di ${formatCombatantDisplayName(attacker)}`}
                 className="grid grid-cols-1 gap-2 sm:grid-cols-2"
               >
-                {attacker.knownMoveIds.map((mId) => {
+                {validAttackerMoveIds.map((mId) => {
                   const m = data.movesMap[mId];
                   if (!m) return null;
                   const isSelected = activeMoveId === m.id;
+                  const radioProps = moveRadioGroup.getRadioProps(m.id);
                   const effType = getEffectiveMoveType(m, activeWeather);
                   const eff =
                     !masterBattleOptions.hideMoveEffectiveness &&
@@ -544,25 +590,12 @@ export function MasterFightTab({ ctx }: { ctx: MasterUiCtx }) {
                       effectiveType={effType}
                       typeChart={data.typeChart}
                       selected={isSelected}
+                      tabIndex={radioProps.tabIndex}
+                      onKeyDown={radioProps.onKeyDown}
+                      buttonRef={radioProps.ref}
                       multiHitCount={multiHitCount > 1 ? multiHitCount : undefined}
                       badges={badges}
-                      onSelect={() => {
-                        clearActivePendingReaction();
-                        setHitResolved(false);
-                        setWillSpentForRoll(false);
-                        setOverrideOutOfRange(false);
-                        setManualTargetIds(undefined);
-                        setLastMultiHitSummary(null);
-                        patchLiveBattle({
-                          selectedMoveId: m.id,
-                          accuracyResult: null,
-                          reactionResult: null,
-                          damageResult: null,
-                          damageApplied: false,
-                          effectsApplied: false,
-                          hitResolved: false,
-                        });
-                      }}
+                      onSelect={() => handleSelectMove(m.id)}
                     />
                   );
                 })}
