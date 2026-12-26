@@ -1297,6 +1297,52 @@ def extract_stat_dots(drawings: list[dict[str, Any]], x_start: float, x_end: flo
     return min_v, max_v
 
 
+# Explicit National Dex lookup for headerless PDF cards (e.g. Ultra Beasts) and
+# collided headers so extraction does not rely on `last_dex` fallback.
+SPECIES_DEX_OVERRIDES: dict[str, int] = {
+    "mega-sableye": 302,
+    "beartic": 614,
+    "uc-01-parasitus": 793,
+    "uc-02-expansio": 794,
+    "uc-02-elegantia": 795,
+    "uc-03-lumen": 796,
+    "uc-04-propulsus": 797,
+    "uc-04-sectio": 798,
+    "uc-05-voracitas": 799,
+    "necrozma-ultra": 800,
+    "uc-06-viscosus": 803,
+    "uc-07-aculeus": 804,
+    "ucstructura": 805,
+    "ucfragor": 806,
+}
+
+# Normalize known PDF header typos while preserving canonical IDs for saved records.
+SPECIES_DISPLAY_NAME_OVERRIDES: dict[str, str] = {
+    "mega-dampa": "Mega-Drampa",
+}
+SPECIES_CANONICAL_ID_OVERRIDES: dict[str, str] = {
+    "mega-drampa": "mega-dampa",
+}
+
+
+def strip_leading_ability_bleed(desc_lines: list[str], ab_raw: str) -> list[str]:
+    """Strip leaked ability text from the start of extracted description lines."""
+    ab_clean = clean_text(ab_raw)
+    if not desc_lines or not ab_clean:
+        return desc_lines
+    cleaned = list(desc_lines)
+    pattern = re.compile(rf"^{re.escape(ab_clean)}(?:\s+|$)", re.IGNORECASE)
+    first = clean_text(cleaned[0])
+    m = pattern.match(first)
+    if m:
+        remainder = first[m.end():].strip()
+        if remainder:
+            cleaned[0] = remainder
+        else:
+            cleaned = cleaned[1:]
+    return cleaned
+
+
 def extract_pokedex(
     doc: pymupdf.Document,
     norm_to_ability: dict[str, dict[str, Any]],
@@ -1405,19 +1451,26 @@ def extract_pokedex(
             raw_title = clean_text(" ".join(l[5] for l in same_row))
             m_dex = re.match(r"^#(\d+)\s+(.+)$", raw_title)
             if m_dex:
-                dex_num = int(m_dex.group(1))
                 name = clean_text(m_dex.group(2))
+                name_slug = slugify(name)
+                name = SPECIES_DISPLAY_NAME_OVERRIDES.get(name_slug, name)
+                dex_num = SPECIES_DEX_OVERRIDES.get(name_slug, int(m_dex.group(1)))
                 last_dex = dex_num
             else:
                 name = clean_text(raw_title)
-                # Try reading #NNN from mini-evolution labels at bottom of stats block
-                mini_nums = [
-                    int(m.group(1))
-                    for l in band_lines
-                    if stats_x_range[0] <= l[0] <= stats_x_range[1] and l[1] > by1 - 35
-                    for m in [re.search(r"#(\d+)", l[5])] if m
-                ]
-                dex_num = mini_nums[-1] if mini_nums else last_dex
+                name_slug = slugify(name)
+                name = SPECIES_DISPLAY_NAME_OVERRIDES.get(name_slug, name)
+                if name_slug in SPECIES_DEX_OVERRIDES:
+                    dex_num = SPECIES_DEX_OVERRIDES[name_slug]
+                else:
+                    # Try reading #NNN from mini-evolution labels at bottom of stats block
+                    mini_nums = [
+                        int(m.group(1))
+                        for l in band_lines
+                        if stats_x_range[0] <= l[0] <= stats_x_range[1] and l[1] > by1 - 35
+                        for m in [re.search(r"#(\d+)", l[5])] if m
+                    ]
+                    dex_num = mini_nums[-1] if mini_nums else last_dex
                 last_dex = dex_num
 
             # 2. Types
@@ -1550,7 +1603,9 @@ def extract_pokedex(
                 l[5] for l in sorted(st_evo_lines, key=lambda x: x[1])
             ))
             evo_low = strip_accents_lower(evo_raw)
-            if "stadio evolutivo: sconosciut" in evo_low:
+            if slugify(name).startswith("mega-"):
+                evo_stage = "Final"
+            elif "stadio evolutivo: sconosciut" in evo_low:
                 evo_stage = "Unknown"
             elif "intermedi" in evo_low or "second" in evo_low:
                 evo_stage = "Second"
@@ -1584,6 +1639,7 @@ def extract_pokedex(
             # Skip short category subtitle like "Pokémon Seme" if multiple lines
             if len(desc_lines) > 1 and desc_lines[0].startswith("Pokémon "):
                 desc_lines = desc_lines[1:]
+            desc_lines = strip_leading_ability_bleed(desc_lines, ab_raw)
             description_it = clean_text(" ".join(desc_lines)) or f"Voce Pokédex di {name}."
 
             # 9. Learnset (2 columns, rank balls + move names)
@@ -1680,7 +1736,8 @@ def extract_pokedex(
     for base_name, group in name_groups.items():
         if len(group) == 1:
             c = group[0]
-            sid = slugify(c["name"])
+            raw_sid = slugify(c["name"])
+            sid = SPECIES_CANONICAL_ID_OVERRIDES.get(raw_sid, raw_sid)
             if sid in used_ids:
                 sid = f"{sid}-{c['dexNumber']}"
             c["id"] = sid
