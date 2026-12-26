@@ -73,6 +73,7 @@ import {
   executeRoomMapActionTransaction,
   joinLiveRoom,
   migrateLegacyRoomPlayersToSubcollection,
+  PLAYER_ALLOWED_LIVE_BATTLE_PATCH_KEYS,
   RoomImageBudgetLimitError,
   submitRoomIntent,
   subscribeToRoomIntents,
@@ -84,6 +85,7 @@ import {
 } from './roomService';
 import {
   MapAuthorizationError,
+  applyClaimCapturedWildInRoomDoc,
   applyCombatHitResolutionInRoomDoc,
   applyMultiTargetCombatHitInRoomDoc,
 } from './roomHelpers';
@@ -2050,6 +2052,364 @@ describe('Player subcollection isolation & mediated room intents', () => {
       expect(firestoreRulesText).toContain("!('captureResult' in combatPayload.liveBattlePatch)");
       expect(firestoreRulesText).toContain("kind != 'arena_deploy_multi_ko_replacements'");
       expect(firestoreRulesText).toContain('payload.payload.replacements is list');
+    });
+  });
+
+  describe('live_battle_patch allowlist and capture provenance enforcement', () => {
+    const setupLiveBattleTxCapture = (initialRoom: RoomDocument) => {
+      let currentDoc = structuredClone(initialRoom);
+      const updates: Array<Record<string, unknown>> = [];
+      const deletedPaths: string[] = [];
+
+      const applyDotPath = (
+        docObj: Record<string, unknown>,
+        fields: Record<string, unknown>,
+      ) => {
+        const clone = structuredClone(docObj);
+        for (const [k, v] of Object.entries(fields)) {
+          const parts = k.split('.');
+          let cursor = clone;
+          for (let i = 0; i < parts.length - 1; i += 1) {
+            const part = parts[i];
+            if (!cursor[part] || typeof cursor[part] !== 'object') {
+              cursor[part] = {};
+            }
+            cursor = cursor[part] as Record<string, unknown>;
+          }
+          cursor[parts[parts.length - 1]] = structuredClone(v);
+        }
+        return clone;
+      };
+
+      firestoreMocks.runTransaction.mockImplementation(
+        async (_db: unknown, cb: (tx: unknown) => Promise<unknown>) =>
+          cb({
+            get: async () => ({
+              exists: () => true,
+              data: () => structuredClone(currentDoc),
+            }),
+            update: (_ref: unknown, data: Record<string, unknown>) => {
+              updates.push(data);
+              currentDoc = applyDotPath(
+                currentDoc as unknown as Record<string, unknown>,
+                data,
+              ) as unknown as RoomDocument;
+            },
+            delete: (ref: { path?: string }) => {
+              if (ref?.path) deletedPaths.push(ref.path);
+            },
+          }),
+      );
+
+      return {
+        getRoom: () => currentDoc,
+        updates,
+        deletedPaths,
+      };
+    };
+
+    it('blocks forged live_battle_patch (hitResolved unlock, spoofed lastActorName, forged captureResult) and subsequent claim_captured_wild', async () => {
+      const room = makeRoom();
+      const wildMarker = makePokemon('wild-marker-1', 'Wild Pikachu');
+      wildMarker.isWild = true;
+      room.wildRoster = [wildMarker];
+      room.players['player-1'].team = [];
+      room.liveBattle.hitResolved = true;
+      room.liveBattle.captureResult = null;
+
+      const forgedPokemon = makePokemon('forged-mewtwo-1', 'Forged Mewtwo');
+      forgedPokemon.speciesId = 'mewtwo';
+      forgedPokemon.rank = 'master';
+
+      const capture = setupLiveBattleTxCapture(room);
+
+      const patchIntent: RoomIntentDocument = {
+        id: 'intent-patch-1',
+        kind: 'live_battle_patch',
+        playerId: 'player-1',
+        authUid: 'uid-player-1',
+        status: 'pending',
+        createdAt: 1700000000000,
+        payload: {
+          patch: {
+            hitResolved: false,
+            accuracyResult: null,
+            lastActorName: 'SpoofedMasterMarker',
+            captureResult: {
+              caught: true,
+              capturedWildInstanceId: 'wild-marker-1',
+              capturedWildRefId: 'wild:wild-marker-1',
+              caughtPokemon: forgedPokemon,
+            },
+          },
+        },
+      };
+
+      const patchRes = await validateAndApplyRoomIntent(
+        'SUBC-1001',
+        patchIntent,
+        capture.getRoom(),
+      );
+      expect(patchRes.ok).toBe(false);
+
+      const claimIntent: RoomIntentDocument = {
+        id: 'intent-claim-1',
+        kind: 'claim_captured_wild',
+        playerId: 'player-1',
+        authUid: 'uid-player-1',
+        status: 'pending',
+        createdAt: 1700000000001,
+        payload: {
+          fallbackWildInstanceId: 'wild-marker-1',
+          fallbackWildRefId: 'wild:wild-marker-1',
+        },
+      };
+      const claimRes = await validateAndApplyRoomIntent(
+        'SUBC-1001',
+        claimIntent,
+        capture.getRoom(),
+      );
+      expect(claimRes.ok).toBe(false);
+
+      const finalRoom = capture.getRoom();
+      expect(finalRoom.liveBattle.hitResolved).toBe(true);
+      expect(finalRoom.liveBattle.captureResult).toBeNull();
+      expect(finalRoom.liveBattle.lastActorName).not.toBe('SpoofedMasterMarker');
+      expect(finalRoom.wildRoster.map((w) => w.instanceId)).toEqual(['wild-marker-1']);
+      expect(finalRoom.players['player-1'].team).toEqual([]);
+      expect(capture.updates).toHaveLength(0);
+    });
+
+    it('rejects non-master live_battle_patch intents with disallowed, unknown, dotted, or prototype-polluting keys', async () => {
+      const room = makeRoom();
+      room.liveBattle.hitResolved = true;
+
+      const disallowedPatches: Array<Record<string, unknown>> = [
+        { captureResult: { outcome: 'caught' } },
+        { hitResolved: false },
+        { hitResolved: true },
+        { damageApplied: true },
+        { effectsApplied: true },
+        { updatedAt: 999999 },
+        { unknownKey: 'evil' },
+        { 'nested.key': 'evil' },
+        { constructor: 'evil' },
+        { prototype: 'evil' },
+        JSON.parse('{"__proto__":{"polluted":true}}') as Record<string, unknown>,
+      ];
+
+      for (let i = 0; i < disallowedPatches.length; i += 1) {
+        const capture = setupLiveBattleTxCapture(room);
+        const res = await validateAndApplyRoomIntent(
+          'SUBC-1001',
+          {
+            id: `intent-bad-lb-${i}`,
+            kind: 'live_battle_patch',
+            playerId: 'player-1',
+            authUid: 'uid-player-1',
+            status: 'pending',
+            createdAt: 1700000001000 + i,
+            payload: { patch: disallowedPatches[i] },
+          },
+          room,
+        );
+        expect(res.ok).toBe(false);
+        expect(capture.updates).toHaveLength(0);
+      }
+
+      // Non-object / array patch is also rejected
+      const captureArr = setupLiveBattleTxCapture(room);
+      const arrRes = await validateAndApplyRoomIntent(
+        'SUBC-1001',
+        {
+          id: 'intent-bad-lb-array',
+          kind: 'live_battle_patch',
+          playerId: 'player-1',
+          authUid: 'uid-player-1',
+          status: 'pending',
+          createdAt: 1700000002000,
+          payload: { patch: ['selectedMoveId'] },
+        },
+        room,
+      );
+      expect(arrRes.ok).toBe(false);
+      expect(captureArr.updates).toHaveLength(0);
+    });
+
+    it('accepts allowlisted player live_battle_patch keys, ignores patch.lastActorName, and writes authoritative actor.trainerName', async () => {
+      const room = makeRoom();
+      room.players['player-1'].trainerName = 'Ash Ketchum';
+      const capture = setupLiveBattleTxCapture(room);
+
+      const res = await validateAndApplyRoomIntent(
+        'SUBC-1001',
+        {
+          id: 'intent-ok-lb-1',
+          kind: 'live_battle_patch',
+          playerId: 'player-1',
+          authUid: 'uid-player-1',
+          status: 'pending',
+          createdAt: 1700000003000,
+          payload: {
+            patch: {
+              selectedMoveId: 'thunderbolt',
+              ballId: 'ultra-ball',
+              holdBackHalf: true,
+              shieldActive: true,
+              extraDice: 2,
+              manualTargetIds: ['wild:wild-1'],
+              useZMoveNext: true,
+              lastActorName: 'SpoofedMaster',
+            },
+          },
+        },
+        room,
+      );
+
+      expect(res.ok).toBe(true);
+      expect(capture.updates).toHaveLength(1);
+      expect(capture.updates[0]).toMatchObject({
+        'liveBattle.selectedMoveId': 'thunderbolt',
+        'liveBattle.ballId': 'ultra-ball',
+        'liveBattle.holdBackHalf': true,
+        'liveBattle.shieldActive': true,
+        'liveBattle.extraDice': 2,
+        'liveBattle.manualTargetIds': ['wild:wild-1'],
+        'liveBattle.useZMoveNext': true,
+        'liveBattle.lastActorName': 'Ash Ketchum',
+      });
+
+      // Blank trainerName falls back to 'Allenatore'
+      room.players['player-1'].trainerName = '   ';
+      const captureFallback = setupLiveBattleTxCapture(room);
+      const fallbackRes = await validateAndApplyRoomIntent(
+        'SUBC-1001',
+        {
+          id: 'intent-ok-lb-2',
+          kind: 'live_battle_patch',
+          playerId: 'player-1',
+          authUid: 'uid-player-1',
+          status: 'pending',
+          createdAt: 1700000003001,
+          payload: {
+            patch: {
+              holdBackHalf: false,
+              lastActorName: 'SpoofedAgain',
+            },
+          },
+        },
+        room,
+      );
+      expect(fallbackRes.ok).toBe(true);
+      expect(captureFallback.updates[0]['liveBattle.lastActorName']).toBe('Allenatore');
+    });
+
+    it('applyClaimCapturedWildInRoomDoc rejects missing wildRoster entries, non-caught outcomes, and uncatchable wilds, and derives claimed Pokemon from authoritative wildRoster', () => {
+      const baseWild = makePokemon('wild-real-1', 'Wild Rattata');
+      baseWild.speciesId = 'rattata';
+      baseWild.rank = 'starter';
+      baseWild.isWild = true;
+      baseWild.knownMoveIds = ['tackle'];
+
+      const forgedPokemon = makePokemon('forged-1', 'Forged Arceus');
+      forgedPokemon.speciesId = 'arceus';
+      forgedPokemon.rank = 'master';
+      forgedPokemon.knownMoveIds = ['judgment'];
+
+      // 1. Missing wild in wildRoster is rejected
+      const roomMissingWild = makeRoom();
+      roomMissingWild.wildRoster = [];
+      roomMissingWild.liveBattle.captureResult = {
+        parameters: {
+          ball: { id: 'poke-ball', nameIt: 'Poké Ball', baseDice: 4, descriptionIt: '' },
+          requiredSuccesses: 2,
+          sealDice: 4,
+          hpBonus: 0,
+          statusBonus: 0,
+          bonusSuccesses: 0,
+          faintedPenalty: false,
+          uncatchable: false,
+          neededRollSuccesses: 2,
+          probability: 0.5,
+          formulaText: '',
+        },
+        roll: { dice: [6, 6, 1, 1], successes: 2, diceCount: 4 },
+        totalSuccesses: 2,
+        outcome: 'caught',
+        ballDestroyed: false,
+        caughtPokemon: forgedPokemon,
+        capturedWildInstanceId: 'wild-nonexistent',
+        capturedWildRefId: 'wild:wild-nonexistent',
+        summaryText: 'Caught',
+      };
+      const missingRes = applyClaimCapturedWildInRoomDoc(roomMissingWild, 'player-1');
+      expect(missingRes.ok).toBe(false);
+
+      // 2. Non-'caught' outcome is rejected even if caughtPokemon is populated
+      const roomEscaped = makeRoom();
+      roomEscaped.wildRoster = [baseWild];
+      roomEscaped.liveBattle.captureResult = {
+        ...roomMissingWild.liveBattle.captureResult,
+        outcome: 'escaped',
+        capturedWildInstanceId: 'wild-real-1',
+        capturedWildRefId: 'wild:wild-real-1',
+      };
+      const escapedRes = applyClaimCapturedWildInRoomDoc(roomEscaped, 'player-1');
+      expect(escapedRes.ok).toBe(false);
+
+      // 3. Uncatchable wild is rejected
+      const roomUncatchable = makeRoom();
+      roomUncatchable.wildRoster = [{ ...baseWild, specialWildTag: 'uncatchable' }];
+      roomUncatchable.liveBattle.captureResult = {
+        ...roomMissingWild.liveBattle.captureResult,
+        outcome: 'caught',
+        capturedWildInstanceId: 'wild-real-1',
+        capturedWildRefId: 'wild:wild-real-1',
+      };
+      const uncatchableRes = applyClaimCapturedWildInRoomDoc(roomUncatchable, 'player-1');
+      expect(uncatchableRes.ok).toBe(false);
+
+      // 4. Valid capture constructs claimed Pokemon strictly from authoritative wildRoster entry, ignoring tampered caughtPokemon payload
+      const roomAuth = makeRoom();
+      roomAuth.wildRoster = [baseWild];
+      roomAuth.players['player-1'].team = [];
+      roomAuth.liveBattle.captureResult = {
+        ...roomMissingWild.liveBattle.captureResult,
+        outcome: 'caught',
+        caughtPokemon: forgedPokemon,
+        capturedWildInstanceId: 'wild-real-1',
+        capturedWildRefId: 'wild:wild-real-1',
+      };
+      const authRes = applyClaimCapturedWildInRoomDoc(roomAuth, 'player-1');
+      expect(authRes.ok).toBe(true);
+      expect(authRes.claimedPokemon?.speciesId).toBe('rattata');
+      expect(authRes.claimedPokemon?.nickname).toBe('Wild Rattata');
+      expect(authRes.claimedPokemon?.rank).toBe('starter');
+      expect(authRes.claimedPokemon?.knownMoveIds).toEqual(['tackle']);
+      expect(authRes.claimedPokemon?.isWild).toBe(false);
+      expect(authRes.nextWildRoster).toEqual([]);
+    });
+
+    it('keeps firestore.rules live_battle_patch allowlist synchronized with PLAYER_ALLOWED_LIVE_BATTLE_PATCH_KEYS', () => {
+      const fnMatch = firestoreRulesText.match(
+        /function validPlayerLiveBattlePatchIntent\(\)\s*\{[\s\S]*?payload\.patch\.keys\(\)\.hasOnly\(\[([\s\S]*?)\]\)/,
+      );
+      expect(fnMatch).not.toBeNull();
+      const rulesKeys = Array.from(fnMatch![1].matchAll(/'([^']+)'/g)).map(
+        (m) => m[1],
+      );
+      const expectedRulesKeys = [
+        ...PLAYER_ALLOWED_LIVE_BATTLE_PATCH_KEYS,
+        'lastActorName',
+      ];
+      expect(new Set(rulesKeys)).toEqual(new Set(expectedRulesKeys));
+      expect(rulesKeys).not.toContain('captureResult');
+      expect(rulesKeys).not.toContain('hitResolved');
+      expect(rulesKeys).not.toContain('damageApplied');
+      expect(rulesKeys).not.toContain('effectsApplied');
+      expect(rulesKeys).not.toContain('updatedAt');
+      expect(firestoreRulesText).toContain('validPlayerLiveBattlePatchIntent()');
+      expect(firestoreRulesText).toContain('validPlayerClaimCapturedWildIntent()');
     });
   });
 });

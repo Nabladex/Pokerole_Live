@@ -215,6 +215,7 @@ import {
   type RoomBagItemPayload,
   type RoomDocument,
   type RoomEvolutionPayload,
+  type RoomLiveBattleState,
   type RoomMedicineTreatmentPayload,
   type RoomNameConflict,
   type RoomPlayerEntry,
@@ -4444,6 +4445,31 @@ export interface RoomIntentApplyResult {
   reason?: string;
 }
 
+export const PLAYER_ALLOWED_LIVE_BATTLE_PATCH_KEYS: ReadonlySet<
+  keyof RoomLiveBattleState
+> = new Set([
+  'selectedMoveId',
+  'ballId',
+  'holdBackHalf',
+  'shieldActive',
+  'extraDice',
+  'sceneIgnoredPain',
+  'attackerInit',
+  'defenderInit',
+  'accuracyResult',
+  'reactionResult',
+  'damageResult',
+  'throwRollResult',
+  'manualTargetIds',
+  'useZMoveNext',
+]);
+
+const FORBIDDEN_LIVE_BATTLE_PATCH_KEYS: ReadonlySet<string> = new Set([
+  '__proto__',
+  'constructor',
+  'prototype',
+]);
+
 function generateIntentId(): string {
   return `int_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 8)}`;
 }
@@ -4890,30 +4916,39 @@ export async function validateAndApplyRoomIntent(
 
       case 'live_battle_patch': {
         const patch =
-          payload.patch && typeof payload.patch === 'object'
+          payload.patch &&
+          typeof payload.patch === 'object' &&
+          !Array.isArray(payload.patch)
             ? (payload.patch as Record<string, unknown>)
             : null;
         if (!patch) {
           return reject('Patch liveBattle non valida.');
         }
-        const isUnlockingResolvedHit =
-          patch.hitResolved === false &&
-          Boolean(roomDoc.liveBattle?.hitResolved) &&
-          (patch.accuracyResult === undefined ||
-            (patch.accuracyResult !== null &&
-              patch.accuracyResult === roomDoc.liveBattle?.accuracyResult));
-        if (isUnlockingResolvedHit) {
-          return reject('Solo il Master può sbloccare un colpo già risolto.');
+        const ownKeys = Object.getOwnPropertyNames(patch);
+        for (const key of ownKeys) {
+          if (FORBIDDEN_LIVE_BATTLE_PATCH_KEYS.has(key) || key.includes('.')) {
+            return reject('Chiave liveBattle non consentita.');
+          }
+          if (key === 'lastActorName') {
+            continue;
+          }
+          if (
+            !PLAYER_ALLOWED_LIVE_BATTLE_PATCH_KEYS.has(
+              key as keyof RoomLiveBattleState,
+            )
+          ) {
+            return reject(
+              'Solo il Master può modificare questo campo dello stato battaglia.',
+            );
+          }
         }
         const updatePayload: Record<string, unknown> = {
           'liveBattle.updatedAt': Date.now(),
           'liveBattle.lastActorName':
-            typeof patch.lastActorName === 'string' && patch.lastActorName.trim()
-              ? patch.lastActorName
-              : actor.trainerName || 'Allenatore',
+            actor.trainerName?.trim() || 'Allenatore',
         };
         for (const [k, v] of Object.entries(patch)) {
-          if (k === 'updatedAt' || k === 'lastActorName') continue;
+          if (k === 'lastActorName' || v === undefined) continue;
           updatePayload[`liveBattle.${k}`] = v;
         }
         await updateRoomFieldsTransaction(roomCode, updatePayload, intentTxOptions);

@@ -705,3 +705,110 @@ test('masterPrivate subcollection allows Master read/write and denies all non-Ma
   // Master can delete masterPrivate docs
   await assertSucceeds(deleteDoc(masterSecretsRef));
 });
+
+test('enforces live_battle_patch allowlist and claim_captured_wild payload validation on intents', async () => {
+  const p1Db = testEnv.authenticatedContext(PLAYER1_UID).firestore();
+
+  // Valid allowlisted live_battle_patch succeeds
+  await assertSucceeds(
+    setDoc(doc(p1Db, 'rooms', ROOM_CODE, 'intents', 'intent-lb-ok'), {
+      intentId: 'intent-lb-ok',
+      kind: 'live_battle_patch',
+      playerId: 'player-1',
+      authUid: PLAYER1_UID,
+      status: 'pending',
+      createdAt: 6000,
+      payload: {
+        patch: {
+          selectedMoveId: 'thunderbolt',
+          ballId: 'ultra-ball',
+          holdBackHalf: true,
+          shieldActive: false,
+          extraDice: 1,
+          manualTargetIds: ['wild:wild-1'],
+          useZMoveNext: false,
+          lastActorName: 'Ash',
+        },
+      },
+    }),
+  );
+
+  // Missing or non-map payload.patch fails
+  await assertFails(
+    setDoc(doc(p1Db, 'rooms', ROOM_CODE, 'intents', 'intent-lb-missing-patch'), {
+      intentId: 'intent-lb-missing-patch',
+      kind: 'live_battle_patch',
+      playerId: 'player-1',
+      authUid: PLAYER1_UID,
+      status: 'pending',
+      createdAt: 6001,
+      payload: {},
+    }),
+  );
+  await assertFails(
+    setDoc(doc(p1Db, 'rooms', ROOM_CODE, 'intents', 'intent-lb-bad-type'), {
+      intentId: 'intent-lb-bad-type',
+      kind: 'live_battle_patch',
+      playerId: 'player-1',
+      authUid: PLAYER1_UID,
+      status: 'pending',
+      createdAt: 6002,
+      payload: { patch: 'not-a-map' },
+    }),
+  );
+
+  // Disallowed live_battle_patch keys fail
+  const forbiddenLiveBattlePatches = [
+    { captureResult: { caught: true } },
+    { hitResolved: false, accuracyResult: null },
+    { damageApplied: true },
+    { effectsApplied: true },
+    { updatedAt: 9999 },
+    { forgedUnknownKey: true },
+  ];
+  for (let i = 0; i < forbiddenLiveBattlePatches.length; i += 1) {
+    await assertFails(
+      setDoc(doc(p1Db, 'rooms', ROOM_CODE, 'intents', `intent-lb-bad-${i}`), {
+        intentId: `intent-lb-bad-${i}`,
+        kind: 'live_battle_patch',
+        playerId: 'player-1',
+        authUid: PLAYER1_UID,
+        status: 'pending',
+        createdAt: 6010 + i,
+        payload: { patch: forbiddenLiveBattlePatches[i] },
+      }),
+    );
+  }
+
+  // Valid claim_captured_wild payload succeeds
+  await assertSucceeds(
+    setDoc(doc(p1Db, 'rooms', ROOM_CODE, 'intents', 'intent-claim-ok'), {
+      intentId: 'intent-claim-ok',
+      kind: 'claim_captured_wild',
+      playerId: 'player-1',
+      authUid: PLAYER1_UID,
+      status: 'pending',
+      createdAt: 6020,
+      payload: {
+        fallbackWildInstanceId: 'wild-1',
+        fallbackWildRefId: 'wild:wild-1',
+      },
+    }),
+  );
+
+  // Forged claim_captured_wild payload with extra keys fails
+  await assertFails(
+    setDoc(doc(p1Db, 'rooms', ROOM_CODE, 'intents', 'intent-claim-bad'), {
+      intentId: 'intent-claim-bad',
+      kind: 'claim_captured_wild',
+      playerId: 'player-1',
+      authUid: PLAYER1_UID,
+      status: 'pending',
+      createdAt: 6021,
+      payload: {
+        fallbackWildInstanceId: 'wild-1',
+        caughtPokemon: { speciesId: 'mewtwo' },
+      },
+    }),
+  );
+});
