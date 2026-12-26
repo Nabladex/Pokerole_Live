@@ -5,6 +5,7 @@ import {
   normalizePokedexTracker,
   normalizeTrainer,
 } from '../engine/trainerNormalize';
+import type { CaptureAttemptResult } from '../engine/capture';
 import type { BatonPassPayload } from '../engine/moveFormulas';
 import type { ContestAppealInput } from '../engine/contests';
 import type { CreateExtendedCheckInput } from '../engine/outOfCombat';
@@ -83,6 +84,7 @@ import type {
   MasterPlayerTrainerPatch,
 } from '../services/roomHelpers/masterEdit';
 import type {
+  AttemptWildCaptureInput,
   CaughtPokemonDestination,
   ClaimCapturedWildOptions,
   GiftPokemonDestination,
@@ -464,6 +466,17 @@ export interface RoomStoreState {
   ) => Promise<{
     ok: boolean;
     destination?: CaughtPokemonDestination;
+    reason?: string;
+  }>;
+  attemptRoomWildCapture: (
+    input: AttemptWildCaptureInput,
+    options?: { speciesMap?: Record<string, PokemonSpecies> },
+  ) => Promise<{
+    ok: boolean;
+    captureResult?: CaptureAttemptResult;
+    ballFetchNote?: string | null;
+    ballFetchTriggeredRefId?: string | null;
+    inventoryChanged?: boolean;
     reason?: string;
   }>;
   claimRoomCapturedWild: (
@@ -1297,6 +1310,10 @@ export const useRoomStore = create<RoomStoreState>()(
         clearRoomMasterRequest: delegateAsync('clearRoomMasterRequest', false),
 
         addRoomCaughtPokemon: delegateAsync('addRoomCaughtPokemon', {
+          ok: false,
+          reason: LIVE_ROOM_RUNTIME_LOAD_ERROR,
+        }),
+        attemptRoomWildCapture: delegateAsync('attemptRoomWildCapture', {
           ok: false,
           reason: LIVE_ROOM_RUNTIME_LOAD_ERROR,
         }),

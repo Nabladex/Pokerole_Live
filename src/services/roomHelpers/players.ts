@@ -1,38 +1,59 @@
+import {
+  POKEBALL_CONFIGS,
+  resolveCaptureWorkflow,
+  type CaptureAttemptResult,
+} from '../../engine/capture';
 import { executePokemonSwap } from '../../engine/encounters';
+import { getInventoryCount, type GroupRewardPayload } from '../../engine/items';
 import {
   markSpeciesCaught,
   normalizePokedexTracker,
   normalizeTrainer,
 } from '../../engine/trainer';
-import { removeCombatantFromTracker } from '../../engine/turnTracker';
+import {
+  getNextActionNumberForEntry,
+  recordCombatantAction,
+  removeCombatantFromTracker,
+} from '../../engine/turnTracker';
 import {
   resolveBattleSides,
   syncBattlefieldSides,
 } from '../../engine/multiBattle';
-import { runPartyRest } from '../../engine/outOfCombat';
-import type { GroupRewardPayload } from '../../engine/items';
+import {
+  deriveCaptureFlagsFromSceneClock,
+  runPartyRest,
+} from '../../engine/outOfCombat';
 import type {
   ArenaState,
   CombatLogEntry,
   DefenseRuleMode,
   GroupRestMode,
+  PokeBallId,
   PokemonInstance,
   PokemonSpecies,
 } from '../../types';
+import { recordBallFetchInArena } from './combat';
 import {
   cleanPokemonOnSwitchOut,
 } from './combatAbilities';
+import {
+  isActiveArenaCombatantRefInRoomDoc,
+  isBattleActiveInRoomDoc,
+  isPlayerActiveBattleParticipantInRoomDoc,
+} from './combatValidation';
 import {
   normalizeArenaState,
   normalizeBattlefieldState,
   normalizePcBox,
   normalizePokemonInstance,
   normalizeRoomDocument,
+  normalizeTurnTracker,
 } from './normalize';
 import {
   ARENA_DEPLOYED_GUARD_ERROR,
   DEFAULT_ROOM_PLAYER_MONEY,
   MAX_ACTIVE_TEAM_SIZE,
+  buildRoomCombatants,
   buildUniquePokemonInstanceId,
   generatePatchId,
   makeCombatantRef,
@@ -790,6 +811,333 @@ export function applyClaimCapturedWildInRoomDoc(
     updatedEntry,
     nextWildRoster,
     nextArena,
+    firestoreFields: stripUndefined(firestoreFields),
+  };
+}
+
+export interface AttemptWildCaptureOptions {
+  inCave?: boolean;
+  isNight?: boolean;
+  inWater?: boolean;
+}
+
+export interface AttemptWildCaptureInput {
+  ballId: PokeBallId;
+  defenderRefId: string;
+  options?: AttemptWildCaptureOptions;
+}
+
+export interface ApplyAttemptWildCaptureResult {
+  ok: boolean;
+  reason?: string;
+  captureResult?: CaptureAttemptResult;
+  ballFetchNote?: string | null;
+  ballFetchTriggeredRefId?: string | null;
+  inventoryChanged?: boolean;
+  updatedInventory?: Record<string, number>;
+  firestoreFields?: Record<string, unknown>;
+}
+
+export function applyAttemptWildCaptureInRoomDoc(
+  roomDoc: RoomDocument,
+  playerId: string,
+  input: AttemptWildCaptureInput,
+  speciesMap: Record<string, PokemonSpecies>,
+  patchId: string = generatePatchId(),
+  now: number = Date.now(),
+  rng: () => number = Math.random,
+): ApplyAttemptWildCaptureResult {
+  const normalized = normalizeRoomDocument(roomDoc);
+  if (!isBattleActiveInRoomDoc(normalized)) {
+    return {
+      ok: false,
+      reason: 'Nessuna battaglia attiva per tentare una cattura.',
+    };
+  }
+
+  const entry = normalized.players[playerId];
+  if (!entry) {
+    return { ok: false, reason: 'Giocatore non trovato nella stanza.' };
+  }
+
+  if (!isPlayerActiveBattleParticipantInRoomDoc(normalized, playerId)) {
+    return {
+      ok: false,
+      reason:
+        'Solo i partecipanti attivi alla battaglia possono tentare una cattura.',
+    };
+  }
+
+  if (normalized.arena.activeNpcTrainerId) {
+    return {
+      ok: false,
+      reason: 'Puoi lanciare Poké Ball solo contro Pokémon selvatici!',
+    };
+  }
+
+  if (
+    typeof input.ballId !== 'string' ||
+    !Object.prototype.hasOwnProperty.call(POKEBALL_CONFIGS, input.ballId)
+  ) {
+    return { ok: false, reason: 'Poké Ball non valida.' };
+  }
+  const ballId = input.ballId;
+
+  const rawDefenderRefId =
+    typeof input.defenderRefId === 'string' ? input.defenderRefId.trim() : '';
+  if (!rawDefenderRefId) {
+    return { ok: false, reason: 'Bersaglio selvatico non valido.' };
+  }
+
+  const parsedRef = parseCombatantRef(rawDefenderRefId);
+  if (parsedRef && parsedRef.ownerId !== 'wild') {
+    return {
+      ok: false,
+      reason: 'Puoi lanciare Poké Ball solo contro Pokémon selvatici!',
+    };
+  }
+  const targetWildInstanceId =
+    parsedRef?.ownerId === 'wild' ? parsedRef.instanceId : rawDefenderRefId;
+  const canonicalWildRefId = makeCombatantRef('wild', targetWildInstanceId);
+
+  const wildRoster = Array.isArray(normalized.wildRoster)
+    ? normalized.wildRoster
+    : [];
+  const wildPokemon =
+    wildRoster.find((w) => w.instanceId === targetWildInstanceId) ?? null;
+  if (!wildPokemon || !wildPokemon.isWild) {
+    return {
+      ok: false,
+      reason: 'Pokémon selvatico bersaglio non trovato nel roster della stanza.',
+    };
+  }
+
+  const isTargetActiveInBattle =
+    isActiveArenaCombatantRefInRoomDoc(normalized, rawDefenderRefId) ||
+    isActiveArenaCombatantRefInRoomDoc(normalized, canonicalWildRefId) ||
+    isActiveArenaCombatantRefInRoomDoc(normalized, wildPokemon.instanceId);
+  if (!isTargetActiveInBattle) {
+    return {
+      ok: false,
+      reason: 'Il Pokémon selvatico selezionato non è attivo in battaglia.',
+    };
+  }
+
+  if (wildPokemon.specialWildTag === 'uncatchable') {
+    return {
+      ok: false,
+      reason:
+        'Questo Pokémon selvatico non è catturabile (flag del Master).',
+    };
+  }
+
+  const species = speciesMap[wildPokemon.speciesId];
+  if (!species) {
+    return {
+      ok: false,
+      reason: 'Dati specie non disponibili per il Pokémon selvatico.',
+    };
+  }
+
+  const normTrainer = normalizeTrainer({
+    name: entry.trainerName,
+    rank: entry.trainerRank,
+    inventory: entry.inventory ?? {},
+    pcBox: entry.pcBox ?? [],
+    pokedex: entry.pokedex,
+  });
+  const isFreeBalls = Boolean(normalized.arena.freePokeballs);
+  const shouldConsumeBall = !isFreeBalls;
+  const owned = getInventoryCount(normTrainer, ballId);
+
+  if (shouldConsumeBall && owned <= 0) {
+    return {
+      ok: false,
+      reason: `Nessuna ${POKEBALL_CONFIGS[ballId]?.nameIt ?? ballId} disponibile nello Zaino! Acquista dal Pokémarket oppure chiedi al Master di attivare "Poké Ball illimitate".`,
+    };
+  }
+
+  const { inCave, isNight, inWater } = deriveCaptureFlagsFromSceneClock(
+    normalized.sceneClock,
+    {
+      inCave:
+        typeof input.options?.inCave === 'boolean' ? input.options.inCave : null,
+      isNight:
+        typeof input.options?.isNight === 'boolean'
+          ? input.options.isNight
+          : null,
+      inWater:
+        typeof input.options?.inWater === 'boolean'
+          ? input.options.inWater
+          : null,
+    },
+  );
+
+  const alreadyOwnedSpecies =
+    (entry.team ?? []).some((p) => p.speciesId === wildPokemon.speciesId) ||
+    (entry.pcBox ?? []).some((p) => p.speciesId === wildPokemon.speciesId) ||
+    (entry.pokedex?.caughtSpeciesIds ?? []).includes(wildPokemon.speciesId);
+
+  const bf = normalized.arena.battlefield;
+  const targetTransform =
+    bf?.transformsByRefId?.[canonicalWildRefId] ??
+    bf?.transformsByRefId?.[wildPokemon.instanceId] ??
+    (normalized.arena.defenderId === canonicalWildRefId ||
+    normalized.arena.defenderId === wildPokemon.instanceId ||
+    normalized.arena.defenderId === rawDefenderRefId
+      ? bf?.defenderTransform
+      : undefined);
+  const isTargetDynamax =
+    targetTransform?.kind === 'dynamax' || targetTransform?.kind === 'gigamax';
+
+  const combatantsList = buildRoomCombatants(normalized, playerId);
+  const combatantsById = new Map<string, PokemonInstance>();
+  for (const c of combatantsList) {
+    combatantsById.set(c.refId, c.pokemon);
+  }
+  const battleSides = resolveBattleSides(normalized.arena);
+  const activeAllies: Array<{ refId: string; pokemon: PokemonInstance }> = [];
+  const seenAllyRefs = new Set<string>();
+  for (const refId of battleSides.allySideIds) {
+    const mon = combatantsById.get(refId);
+    if (mon && !seenAllyRefs.has(refId)) {
+      seenAllyRefs.add(refId);
+      activeAllies.push({ refId, pokemon: mon });
+    }
+  }
+  if (activeAllies.length === 0) {
+    const atkRef = normalized.arena.attackerId;
+    const atkMon = atkRef ? combatantsById.get(atkRef) : undefined;
+    if (atkMon && atkRef && !atkMon.isWild && !seenAllyRefs.has(atkRef)) {
+      seenAllyRefs.add(atkRef);
+      activeAllies.push({ refId: atkRef, pokemon: atkMon });
+    }
+    const defRef = normalized.arena.defenderId;
+    const defMon = defRef ? combatantsById.get(defRef) : undefined;
+    if (defMon && defRef && !defMon.isWild && !seenAllyRefs.has(defRef)) {
+      seenAllyRefs.add(defRef);
+      activeAllies.push({ refId: defRef, pokemon: defMon });
+    }
+  }
+
+  const workflow = resolveCaptureWorkflow(
+    {
+      trainer: normTrainer,
+      wildPokemon,
+      species,
+      ballId,
+      options: {
+        inCave,
+        isNight,
+        inWater,
+        round: normalized.arena.round,
+        defenseMode: normalized.defenseMode,
+        alreadyOwnedSpecies,
+        isTargetDynamax,
+      },
+      shouldConsumeBall,
+      activeAllies,
+      alreadyTriggeredBallFetchRefIds: bf?.ballFetchTriggeredByRefIds,
+    },
+    rng,
+  );
+
+  const rawRes = workflow.captureResult;
+  const captureResult: CaptureAttemptResult =
+    rawRes.caughtPokemon !== null
+      ? {
+          ...rawRes,
+          capturedWildInstanceId:
+            rawRes.capturedWildInstanceId ?? wildPokemon.instanceId,
+          capturedWildRefId: canonicalWildRefId,
+        }
+      : rawRes;
+
+  const firestoreFields: Record<string, unknown> = {
+    'liveBattle.ballId': ballId,
+    'liveBattle.captureResult': captureResult,
+    'liveBattle.lastActorName': entry.trainerName?.trim() || 'Allenatore',
+    'liveBattle.updatedAt': now,
+    updatedAt: now,
+  };
+
+  if (workflow.inventoryChanged) {
+    firestoreFields[`players.${playerId}.inventory`] =
+      workflow.updatedTrainer.inventory ?? {};
+    firestoreFields[`players.${playerId}.updatedAt`] = now;
+    firestoreFields[`players.${playerId}.lastPatchId`] = patchId;
+  }
+
+  let ballFetchTriggeredRefId: string | null = null;
+  if (
+    captureResult.caughtPokemon === null &&
+    workflow.ballFetch.triggered &&
+    workflow.ballFetch.allyRefId
+  ) {
+    ballFetchTriggeredRefId = workflow.ballFetch.allyRefId;
+    const arenaWithBallFetch = recordBallFetchInArena(
+      normalized.arena,
+      workflow.ballFetch.allyRefId,
+    );
+    firestoreFields['arena.battlefield'] = arenaWithBallFetch.battlefield;
+  }
+
+  const currentTracker = normalizeTurnTracker(
+    normalized.arena.turnTracker,
+    normalized.arena.round,
+  );
+  if (currentTracker.active && !currentTracker.freeplayPaused) {
+    const targetRef =
+      currentTracker.activeTurnRefId ?? normalized.arena.attackerId;
+    if (targetRef) {
+      const nextTracker = recordCombatantAction(currentTracker, targetRef, 1);
+      firestoreFields['arena.turnTracker'] = nextTracker;
+      const updatedTurnEntry = nextTracker.entries.find(
+        (e) => e.refId === targetRef,
+      );
+      if (updatedTurnEntry) {
+        const nextActionNumber = getNextActionNumberForEntry(updatedTurnEntry);
+        if (normalized.arena.attackerId === targetRef) {
+          firestoreFields['arena.attackerActionNumber'] = nextActionNumber;
+        }
+        if (normalized.arena.defenderId === targetRef) {
+          firestoreFields['arena.defenderActionNumber'] = nextActionNumber;
+        }
+      }
+    }
+  }
+
+  const newLogs: CombatLogEntry[] = [];
+  if (workflow.ballFetchNote) {
+    newLogs.push(
+      makeLocalLogEntry(
+        normalized.arena.round,
+        'capture',
+        workflow.ballFetchNote,
+        now + 1,
+      ),
+    );
+  }
+  newLogs.push(
+    makeLocalLogEntry(
+      normalized.arena.round,
+      'capture',
+      captureResult.summaryText,
+      now,
+    ),
+  );
+  firestoreFields['arena.combatLog'] = [
+    ...newLogs,
+    ...(normalized.arena.combatLog ?? []),
+  ].slice(0, 40);
+
+  return {
+    ok: true,
+    captureResult,
+    ballFetchNote: workflow.ballFetchNote,
+    ballFetchTriggeredRefId,
+    inventoryChanged: workflow.inventoryChanged,
+    updatedInventory: workflow.updatedTrainer.inventory ?? {},
     firestoreFields: stripUndefined(firestoreFields),
   };
 }
