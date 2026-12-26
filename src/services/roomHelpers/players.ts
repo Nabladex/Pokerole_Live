@@ -431,6 +431,68 @@ export interface ApplyClaimCapturedWildResult {
   firestoreFields?: Record<string, unknown>;
 }
 
+function buildClaimedPokemonFromAuthoritativeWild(
+  wildPokemon: PokemonInstance,
+  captureResult: NonNullable<RoomDocument['liveBattle']['captureResult']>,
+  uniqueInstanceId: string,
+): PokemonInstance {
+  const snap = wildPokemon.transformedState;
+  const cleaned: PokemonInstance = {
+    ...wildPokemon,
+    ...(snap
+      ? {
+          speciesId: snap.originalSpeciesId,
+          abilityId: snap.originalAbilityId,
+          knownMoveIds: [...snap.originalMoves],
+          attributes: { ...snap.originalAttributes },
+        }
+      : {}),
+    specialWildTag: 'none',
+  };
+  delete cleaned.flinched;
+  delete cleaned.trappedRounds;
+  delete cleaned.choiceLockedMoveId;
+  delete cleaned.chargingMove;
+  delete cleaned.outOfRange;
+  delete cleaned.itemKnockedOff;
+  delete cleaned.itemConsumedInBattle;
+  delete cleaned.isSeeded;
+  delete cleaned.isCursed;
+  delete cleaned.isInfatuated;
+  delete cleaned.tauntedRounds;
+  delete cleaned.encoreRounds;
+  delete cleaned.substituteHp;
+  delete cleaned.perishSongRounds;
+  delete cleaned.transformedState;
+  delete cleaned.volatileAbilityId;
+  delete cleaned.disguiseBroken;
+  delete cleaned.iceFaceBroken;
+  delete cleaned.iceFaceHp;
+  delete cleaned.bladeFormeActive;
+  delete cleaned.emergencyExitTriggered;
+  delete cleaned.sturdyUsedThisScene;
+  delete cleaned.hitByCatastrofeThisBattle;
+  delete cleaned.lastDamageTakenThisRound;
+  delete cleaned.batonPassBoostLockRecipientId;
+  delete cleaned.battleHpHealedThisRound;
+
+  const faintedPenalty = Boolean(captureResult.parameters?.faintedPenalty);
+  const ballId = captureResult.parameters?.ball?.id;
+  const baseHappiness = faintedPenalty
+    ? 0
+    : 2 + (ballId === 'luxury-ball' ? 1 : 0);
+  const baseLoyalty = faintedPenalty ? 0 : 1;
+
+  return normalizePokemonInstance({
+    ...cleaned,
+    instanceId: uniqueInstanceId,
+    isWild: false,
+    happiness: baseHappiness,
+    loyalty: baseLoyalty,
+    ...(ballId === 'heal-ball' ? { statuses: [] } : {}),
+  });
+}
+
 export function applyClaimCapturedWildInRoomDoc(
   roomDoc: RoomDocument,
   playerId: string,
@@ -446,13 +508,81 @@ export function applyClaimCapturedWildInRoomDoc(
 
   const captureResult = normalized.liveBattle.captureResult;
   const caughtPokemon = captureResult?.caughtPokemon ?? null;
-  if (!captureResult || !caughtPokemon) {
+  if (!captureResult || captureResult.outcome !== 'caught' || !caughtPokemon) {
     return {
       ok: false,
       reason:
         'Nessun Pokémon catturato da riscattare (già aggiunto da un altro giocatore o non disponibile).',
     };
   }
+
+  const boundRefParsed =
+    typeof captureResult.capturedWildRefId === 'string'
+      ? parseCombatantRef(captureResult.capturedWildRefId)
+      : null;
+  if (boundRefParsed && boundRefParsed.ownerId !== 'wild') {
+    return {
+      ok: false,
+      reason: 'Riferimento Pokémon selvatico non valido.',
+    };
+  }
+  const boundInstanceId =
+    typeof captureResult.capturedWildInstanceId === 'string' &&
+    captureResult.capturedWildInstanceId.trim().length > 0
+      ? captureResult.capturedWildInstanceId.trim()
+      : null;
+  if (
+    boundInstanceId &&
+    boundRefParsed?.ownerId === 'wild' &&
+    boundRefParsed.instanceId !== boundInstanceId
+  ) {
+    return {
+      ok: false,
+      reason: 'Riferimento cattura incoerente con il Pokémon selvatico.',
+    };
+  }
+
+  const fallbackRefParsed =
+    typeof options.fallbackWildRefId === 'string'
+      ? parseCombatantRef(options.fallbackWildRefId)
+      : null;
+
+  const targetWildInstanceId: string | null =
+    boundInstanceId ??
+    (boundRefParsed?.ownerId === 'wild' ? boundRefParsed.instanceId : null) ??
+    (typeof options.fallbackWildInstanceId === 'string' &&
+    options.fallbackWildInstanceId.trim().length > 0
+      ? options.fallbackWildInstanceId.trim()
+      : null) ??
+    (fallbackRefParsed?.ownerId === 'wild'
+      ? fallbackRefParsed.instanceId
+      : null);
+
+  const prevWildRoster = Array.isArray(normalized.wildRoster)
+    ? normalized.wildRoster
+    : [];
+  const authoritativeWild = targetWildInstanceId
+    ? prevWildRoster.find((w) => w.instanceId === targetWildInstanceId) ?? null
+    : null;
+  if (!authoritativeWild) {
+    return {
+      ok: false,
+      reason:
+        'Pokémon selvatico non trovato nel roster della stanza (già reclamato o non valido).',
+    };
+  }
+  if (authoritativeWild.specialWildTag === 'uncatchable') {
+    return {
+      ok: false,
+      reason:
+        'Questo Pokémon selvatico non è catturabile (flag del Master).',
+    };
+  }
+
+  const targetWildRefId: string = makeCombatantRef(
+    'wild',
+    authoritativeWild.instanceId,
+  );
 
   const team = Array.isArray(entry.team) ? entry.team : [];
   const pcBox = normalizePcBox(entry.pcBox);
@@ -461,15 +591,15 @@ export function applyClaimCapturedWildInRoomDoc(
     ...pcBox.map((p) => p.instanceId),
   ]);
   const uniqueInstanceId = buildUniquePokemonInstanceId(
-    caughtPokemon.instanceId,
+    authoritativeWild.instanceId,
     existingIds,
     now,
   );
-  const normalizedPokemon = normalizePokemonInstance({
-    ...caughtPokemon,
-    instanceId: uniqueInstanceId,
-    isWild: false,
-  });
+  const normalizedPokemon = buildClaimedPokemonFromAuthoritativeWild(
+    authoritativeWild,
+    captureResult,
+    uniqueInstanceId,
+  );
   const listRes = addCaughtOrObtainedPokemonToLists(
     team,
     pcBox,
@@ -488,48 +618,9 @@ export function applyClaimCapturedWildInRoomDoc(
     lastPatchId: patchId,
   };
 
-  const boundRefParsed =
-    typeof captureResult.capturedWildRefId === 'string'
-      ? parseCombatantRef(captureResult.capturedWildRefId)
-      : null;
-  const fallbackRefParsed =
-    typeof options.fallbackWildRefId === 'string'
-      ? parseCombatantRef(options.fallbackWildRefId)
-      : null;
-
-  const targetWildInstanceId: string | null =
-    (typeof captureResult.capturedWildInstanceId === 'string' &&
-    captureResult.capturedWildInstanceId.trim().length > 0
-      ? captureResult.capturedWildInstanceId
-      : null) ??
-    (boundRefParsed?.ownerId === 'wild' ? boundRefParsed.instanceId : null) ??
-    (typeof options.fallbackWildInstanceId === 'string' &&
-    options.fallbackWildInstanceId.trim().length > 0
-      ? options.fallbackWildInstanceId
-      : null) ??
-    (fallbackRefParsed?.ownerId === 'wild'
-      ? fallbackRefParsed.instanceId
-      : null);
-
-  const targetWildRefId: string | null =
-    (typeof captureResult.capturedWildRefId === 'string' &&
-    captureResult.capturedWildRefId.trim().length > 0
-      ? captureResult.capturedWildRefId
-      : null) ??
-    (targetWildInstanceId
-      ? makeCombatantRef('wild', targetWildInstanceId)
-      : null) ??
-    (typeof options.fallbackWildRefId === 'string' &&
-    options.fallbackWildRefId.trim().length > 0
-      ? options.fallbackWildRefId
-      : null);
-
-  const prevWildRoster = Array.isArray(normalized.wildRoster)
-    ? normalized.wildRoster
-    : [];
-  const nextWildRoster = targetWildInstanceId
-    ? prevWildRoster.filter((w) => w.instanceId !== targetWildInstanceId)
-    : prevWildRoster;
+  const nextWildRoster = prevWildRoster.filter(
+    (w) => w.instanceId !== authoritativeWild.instanceId,
+  );
   const wildRosterChanged = nextWildRoster.length !== prevWildRoster.length;
 
   const matchesCapturedWild = (ref: string | null | undefined): boolean => {
