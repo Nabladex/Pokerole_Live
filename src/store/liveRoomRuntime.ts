@@ -178,6 +178,8 @@ let hasMigratedLegacyPlayersForSeq: number | null = null;
 let latestPublicMapState: RoomMapState | undefined = undefined;
 let latestMasterMapSecrets: RoomMapSecretsDocument | null = null;
 const processingIntentIds = new Set<string>();
+const queuedPendingIntents = new Map<string, RoomIntentDocument>();
+let activeIntentDrainToken: symbol | null = null;
 let syncDebounceTimer: ReturnType<typeof setTimeout> | null = null;
 let reconnectRetryTimer: ReturnType<typeof setTimeout> | null = null;
 let reconnectRetryAttempt = 0;
@@ -569,6 +571,8 @@ function teardownSubscriptions(
   latestPublicMapState = undefined;
   latestMasterMapSecrets = null;
   processingIntentIds.clear();
+  queuedPendingIntents.clear();
+  activeIntentDrainToken = null;
   listenerAttachedWithAuth = false;
   if (!options?.keepLocalStoreSubscription && unsubscribeLocalStore) {
     unsubscribeLocalStore();
@@ -893,17 +897,47 @@ function attachRoomListeners(
           roomCode,
           (pendingIntents: RoomIntentDocument[]) => {
             if (listenerSeq !== connectionSeq) return;
+            const latestIds = new Set(pendingIntents.map((intent) => intent.id));
+            for (const queuedId of queuedPendingIntents.keys()) {
+              if (!latestIds.has(queuedId)) {
+                queuedPendingIntents.delete(queuedId);
+              }
+            }
+            for (const intent of pendingIntents) {
+              if (!processingIntentIds.has(intent.id)) {
+                queuedPendingIntents.set(intent.id, intent);
+              }
+            }
+            if (activeIntentDrainToken !== null) return;
+            const drainToken = Symbol('intentDrain');
+            activeIntentDrainToken = drainToken;
             void (async () => {
-              for (const intent of pendingIntents) {
-                if (listenerSeq !== connectionSeq) return;
-                if (processingIntentIds.has(intent.id)) continue;
-                const latestDoc = get().roomDoc;
-                if (!latestDoc || get().role !== 'master') continue;
-                processingIntentIds.add(intent.id);
-                try {
-                  await validateAndApplyRoomIntent(roomCode, intent, latestDoc);
-                } finally {
-                  processingIntentIds.delete(intent.id);
+              try {
+                while (queuedPendingIntents.size > 0) {
+                  if (
+                    listenerSeq !== connectionSeq ||
+                    activeIntentDrainToken !== drainToken
+                  ) {
+                    return;
+                  }
+                  const nextIntent = Array.from(
+                    queuedPendingIntents.values(),
+                  ).sort((a, b) => a.createdAt - b.createdAt)[0];
+                  if (!nextIntent) break;
+                  queuedPendingIntents.delete(nextIntent.id);
+                  if (processingIntentIds.has(nextIntent.id)) continue;
+                  const latestDoc = get().roomDoc;
+                  if (!latestDoc || get().role !== 'master') break;
+                  processingIntentIds.add(nextIntent.id);
+                  try {
+                    await validateAndApplyRoomIntent(roomCode, nextIntent, latestDoc);
+                  } finally {
+                    processingIntentIds.delete(nextIntent.id);
+                  }
+                }
+              } finally {
+                if (activeIntentDrainToken === drainToken) {
+                  activeIntentDrainToken = null;
                 }
               }
             })();

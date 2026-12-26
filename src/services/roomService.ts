@@ -1,9 +1,13 @@
 import {
   collection,
+  deleteDoc,
   doc,
   onSnapshot,
+  query,
   runTransaction,
+  setDoc,
   updateDoc,
+  where,
   type CollectionReference,
   type DocumentData,
   type DocumentReference,
@@ -1238,6 +1242,10 @@ export async function updateRoomFields(
   );
 }
 
+export interface RoomTransactionOptions {
+  onCommit?: (tx: Transaction) => void;
+}
+
 async function runRoomTransaction<T, M = T>(
   roomCode: string,
   onMissing: () => M,
@@ -1245,25 +1253,30 @@ async function runRoomTransaction<T, M = T>(
     tx: Transaction,
     ref: ReturnType<typeof getRoomDocRef>,
     roomDoc: RoomDocument,
+    commitIntent: () => void,
   ) => Promise<T> | T,
+  options?: RoomTransactionOptions,
 ): Promise<T | M> {
   const ref = getRoomDocRef(normalizeRoomCode(roomCode));
   return runTransaction(getFirebaseDb(), async (tx) => {
     const snap = await tx.get(ref);
     if (!snap.exists()) return onMissing();
     const roomDoc = normalizeRoomDocument(snap.data() as RoomDocument);
-    return handler(tx, ref, roomDoc);
+    return handler(tx, ref, roomDoc, () => {
+      options?.onCommit?.(tx);
+    });
   });
 }
 
 export async function updateRoomFieldsTransaction(
   roomCode: string,
   fields: Record<string, unknown>,
+  txOptions?: RoomTransactionOptions,
 ): Promise<void> {
   await runRoomTransaction(
     roomCode,
     () => undefined,
-    (tx, ref) => {
+    (tx, ref, _roomDoc, commitIntent) => {
       tx.update(
         ref,
         stripUndefined({
@@ -1271,7 +1284,9 @@ export async function updateRoomFieldsTransaction(
           updatedAt: Date.now(),
         }),
       );
+      commitIntent();
     },
+    txOptions,
   );
 }
 
@@ -1280,6 +1295,7 @@ export async function patchRoomPokemonTransaction(
   refId: string,
   updater: (p: PokemonInstance) => PokemonInstance,
   nextPatchId: string,
+  txOptions?: RoomTransactionOptions,
 ): Promise<void> {
   const ref = getRoomDocRef(normalizeRoomCode(roomCode));
   await runTransaction(getFirebaseDb(), async (tx) => {
@@ -1312,6 +1328,7 @@ export async function patchRoomPokemonTransaction(
         updatedAt: now,
       }),
     );
+    txOptions?.onCommit?.(tx);
   });
 }
 
@@ -1320,6 +1337,7 @@ export async function applyRoomMoveStatChangeTransaction(
   side: 'attacker' | 'defender',
   key: keyof StatModifiers,
   delta: number,
+  txOptions?: RoomTransactionOptions,
 ): Promise<{
   changed: boolean;
   netValue: number;
@@ -1355,6 +1373,7 @@ export async function applyRoomMoveStatChangeTransaction(
         updatedAt: Date.now(),
       }),
     );
+    txOptions?.onCommit?.(tx);
 
     return {
       changed: result.changed,
@@ -1369,11 +1388,12 @@ export async function appendRoomCombatLogTransaction(
   roomCode: string,
   kind: CombatLogEntry['kind'],
   text: string,
+  txOptions?: RoomTransactionOptions,
 ): Promise<void> {
   await runRoomTransaction(
     roomCode,
     () => undefined,
-    (tx, ref, roomDoc) => {
+    (tx, ref, roomDoc, commitIntent) => {
       const entry = buildLogEntry(roomDoc, kind, text);
       const nextLog = [entry, ...(roomDoc.arena?.combatLog ?? [])].slice(0, 40);
       tx.update(
@@ -1383,7 +1403,9 @@ export async function appendRoomCombatLogTransaction(
           updatedAt: Date.now(),
         }),
       );
+      commitIntent();
     },
+    txOptions,
   );
 }
 
@@ -1438,11 +1460,12 @@ export async function completeRoomMasterRequestTransaction(
   playerId: string,
   playerName: string,
   outcome?: string,
+  txOptions?: RoomTransactionOptions,
 ): Promise<void> {
   await runRoomTransaction(
     roomCode,
     () => undefined,
-    (tx, ref, roomDoc) => {
+    (tx, ref, roomDoc, commitIntent) => {
       const current = normalizeMasterRequest(roomDoc.masterRequest);
       if (!current || current.id !== requestId) return;
       if (current.completedBy.includes(playerId)) return;
@@ -1460,7 +1483,9 @@ export async function completeRoomMasterRequestTransaction(
           updatedAt: Date.now(),
         }),
       );
+      commitIntent();
     },
+    txOptions,
   );
 }
 
@@ -1603,11 +1628,12 @@ export async function transferRoomMoneyTransaction(
   fromPlayerId: string,
   toPlayerId: string,
   amount: number,
+  txOptions?: RoomTransactionOptions,
 ): Promise<{ ok: boolean; errorIt?: string; amount: number }> {
   return runRoomTransaction(
     roomCode,
     () => ({ ok: false, errorIt: 'Stanza non trovata.', amount: 0 }),
-    (tx, ref, roomDoc) => {
+    (tx, ref, roomDoc, commitIntent) => {
       const now = Date.now();
       const res = applyMoneyTransferInRoomDoc(
         roomDoc,
@@ -1627,8 +1653,10 @@ export async function transferRoomMoneyTransaction(
           updatedAt: now,
         }),
       );
+      commitIntent();
       return { ok: true, amount: res.amount };
     },
+    txOptions,
   );
 }
 
@@ -1638,11 +1666,12 @@ export async function transferRoomItemTransaction(
   toPlayerId: string,
   itemId: string,
   qty: number,
+  txOptions?: RoomTransactionOptions,
 ): Promise<{ ok: boolean; errorIt?: string; qty: number }> {
   return runRoomTransaction(
     roomCode,
     () => ({ ok: false, errorIt: 'Stanza non trovata.', qty: 0 }),
-    (tx, ref, roomDoc) => {
+    (tx, ref, roomDoc, commitIntent) => {
       const now = Date.now();
       const res = applyItemTransferInRoomDoc(
         roomDoc,
@@ -1663,8 +1692,10 @@ export async function transferRoomItemTransaction(
           updatedAt: now,
         }),
       );
+      commitIntent();
       return { ok: true, qty: res.qty };
     },
+    txOptions,
   );
 }
 
@@ -1831,6 +1862,7 @@ export async function claimRoomCapturedWildTransaction(
   roomCode: string,
   playerId: string,
   options: ClaimCapturedWildOptions = {},
+  txOptions?: RoomTransactionOptions,
 ): Promise<{
   ok: boolean;
   destination?: CaughtPokemonDestination;
@@ -1864,6 +1896,7 @@ export async function claimRoomCapturedWildTransaction(
         updatedAt: now,
       }),
     );
+    txOptions?.onCommit?.(tx);
     return {
       ok: true,
       destination: res.destination,
@@ -2132,6 +2165,7 @@ export async function adjustRoomCombatantActionCountTransaction(
   roomCode: string,
   refId: string,
   options: { delta?: number; count?: number },
+  txOptions?: RoomTransactionOptions,
 ): Promise<TurnTrackerState | null> {
   const ref = getRoomDocRef(normalizeRoomCode(roomCode));
   return runTransaction(getFirebaseDb(), async (tx) => {
@@ -2166,6 +2200,7 @@ export async function adjustRoomCombatantActionCountTransaction(
     }
 
     tx.update(ref, stripUndefined(fields));
+    txOptions?.onCommit?.(tx);
     return nextTracker;
   });
 }
@@ -2179,6 +2214,7 @@ export async function commitRoomCombatHitResolutionTransaction(
   roomCode: string,
   payload: CombatHitResolutionPayload,
   nextPatchId: string = generatePatchId(),
+  txOptions?: RoomTransactionOptions,
 ): Promise<{
   nextArena: ArenaState;
   nextWeather: WeatherId;
@@ -2187,7 +2223,7 @@ export async function commitRoomCombatHitResolutionTransaction(
   return runRoomTransaction(
     roomCode,
     () => null,
-    (tx, ref, roomDoc) => {
+    (tx, ref, roomDoc, commitIntent) => {
       const res = applyCombatHitResolutionInRoomDoc(
         roomDoc,
         payload,
@@ -2195,6 +2231,7 @@ export async function commitRoomCombatHitResolutionTransaction(
         Date.now(),
       );
       tx.update(ref, stripUndefined(res.firestoreFields));
+      commitIntent();
       return {
         nextArena: res.nextArena,
         nextWeather: res.nextWeather,
@@ -2203,6 +2240,7 @@ export async function commitRoomCombatHitResolutionTransaction(
           : {}),
       };
     },
+    txOptions,
   );
 }
 
@@ -2236,19 +2274,22 @@ export async function commitRoomEndRoundTransaction(
 export async function enqueueRoomEntryAbilityPromptsTransaction(
   roomCode: string,
   incoming: PendingEntryAbilityPrompt | readonly PendingEntryAbilityPrompt[],
+  txOptions?: RoomTransactionOptions,
 ): Promise<PendingEntryAbilityPrompt[]> {
   return runRoomTransaction(
     roomCode,
     () => [],
-    (tx, ref, roomDoc) => {
+    (tx, ref, roomDoc, commitIntent) => {
       const res = applyEnqueueEntryAbilityPromptsInRoomDoc(
         roomDoc,
         incoming,
         Date.now(),
       );
       tx.update(ref, stripUndefined(res.firestoreFields));
+      commitIntent();
       return res.nextQueue;
     },
+    txOptions,
   );
 }
 
@@ -2530,11 +2571,12 @@ export async function setRoomPendingReactionsTransaction(
   roomCode: string,
   prompts: readonly PendingReactionPrompt[],
   logEntry?: CombatLogEntry | { kind: CombatLogEntry['kind']; text: string },
+  txOptions?: RoomTransactionOptions,
 ): Promise<ArenaState | null> {
   return runRoomTransaction(
     roomCode,
     () => null,
-    (tx, ref, roomDoc) => {
+    (tx, ref, roomDoc, commitIntent) => {
       const res = applySetPendingReactionsInRoomDoc(
         roomDoc,
         prompts,
@@ -2542,14 +2584,17 @@ export async function setRoomPendingReactionsTransaction(
         Date.now(),
       );
       tx.update(ref, stripUndefined(res.firestoreFields));
+      commitIntent();
       return res.nextArena;
     },
+    txOptions,
   );
 }
 
 export async function resolveRoomPendingReactionByIdTransaction(
   roomCode: string,
   resolution: ResolvePendingReactionByIdInput,
+  txOptions?: RoomTransactionOptions,
 ): Promise<{
   updated: boolean;
   prompt: PendingReactionPrompt | null;
@@ -2558,7 +2603,7 @@ export async function resolveRoomPendingReactionByIdTransaction(
   return runRoomTransaction(
     roomCode,
     () => null,
-    (tx, ref, roomDoc) => {
+    (tx, ref, roomDoc, commitIntent) => {
       const res = applyResolvePendingReactionByIdInRoomDoc(
         roomDoc,
         resolution,
@@ -2566,6 +2611,7 @@ export async function resolveRoomPendingReactionByIdTransaction(
       );
       if (res.updated) {
         tx.update(ref, stripUndefined(res.firestoreFields));
+        commitIntent();
       }
       return {
         updated: res.updated,
@@ -2573,6 +2619,7 @@ export async function resolveRoomPendingReactionByIdTransaction(
         actionIncremented: res.actionIncremented,
       };
     },
+    txOptions,
   );
 }
 
@@ -2616,6 +2663,7 @@ export async function commitRoomMultiTargetCombatHitTransaction(
   roomCode: string,
   payload: MultiTargetCombatHitPayload,
   nextPatchId: string = generatePatchId(),
+  txOptions?: RoomTransactionOptions,
 ): Promise<{
   nextArena: ArenaState;
   updatedAttacker?: PokemonInstance;
@@ -2624,7 +2672,7 @@ export async function commitRoomMultiTargetCombatHitTransaction(
   return runRoomTransaction(
     roomCode,
     () => null,
-    (tx, ref, roomDoc) => {
+    (tx, ref, roomDoc, commitIntent) => {
       const res = applyMultiTargetCombatHitInRoomDoc(
         roomDoc,
         payload,
@@ -2632,12 +2680,14 @@ export async function commitRoomMultiTargetCombatHitTransaction(
         Date.now(),
       );
       tx.update(ref, stripUndefined(res.firestoreFields));
+      commitIntent();
       return {
         nextArena: res.nextArena,
         ...(res.updatedAttacker ? { updatedAttacker: res.updatedAttacker } : {}),
         updatedTargets: res.updatedTargets,
       };
     },
+    txOptions,
   );
 }
 
@@ -2645,6 +2695,7 @@ export async function deployRoomMultiKoReplacementsTransaction(
   roomCode: string,
   payload: MultiKoReplacementsPayload,
   nextPatchId: string = generatePatchId(),
+  txOptions?: RoomTransactionOptions,
 ): Promise<{
   nextArena: ArenaState;
   updatedPokemons: PokemonInstance[];
@@ -2652,7 +2703,7 @@ export async function deployRoomMultiKoReplacementsTransaction(
   return runRoomTransaction(
     roomCode,
     () => null,
-    (tx, ref, roomDoc) => {
+    (tx, ref, roomDoc, commitIntent) => {
       const res = deployMultiKoReplacementsInRoomDoc(
         roomDoc,
         payload,
@@ -2660,11 +2711,13 @@ export async function deployRoomMultiKoReplacementsTransaction(
         Date.now(),
       );
       tx.update(ref, stripUndefined(res.firestoreFields));
+      commitIntent();
       return {
         nextArena: res.nextArena,
         updatedPokemons: res.updatedPokemons,
       };
     },
+    txOptions,
   );
 }
 
@@ -2682,6 +2735,7 @@ export async function applyRoomBatonPassSwitchTransaction(
     batonPassPayload?: BatonPassPayload;
   },
   nextPatchId: string = generatePatchId(),
+  txOptions?: RoomTransactionOptions,
 ): Promise<{
   nextArena: ArenaState;
   updatedOutgoing: PokemonInstance;
@@ -2733,6 +2787,7 @@ export async function applyRoomBatonPassSwitchTransaction(
         updatedAt: now,
       }),
     );
+    txOptions?.onCommit?.(tx);
     return {
       nextArena: res.nextArena,
       updatedOutgoing: res.updatedOutgoing,
@@ -2744,6 +2799,7 @@ export async function applyRoomBatonPassSwitchTransaction(
 export async function recordRoomBallFetchTransaction(
   roomCode: string,
   refId: string,
+  txOptions?: RoomTransactionOptions,
 ): Promise<ArenaState | null> {
   const ref = getRoomDocRef(normalizeRoomCode(roomCode));
   return runTransaction(getFirebaseDb(), async (tx) => {
@@ -2758,6 +2814,7 @@ export async function recordRoomBallFetchTransaction(
         updatedAt: Date.now(),
       }),
     );
+    txOptions?.onCommit?.(tx);
     return nextArena;
   });
 }
@@ -2911,6 +2968,7 @@ export async function submitRoomExtendedCheckContributionTransaction(
     round?: number;
     timestamp?: number;
   },
+  txOptions?: RoomTransactionOptions,
 ): Promise<ExtendedCheckState | null> {
   const ref = getRoomDocRef(normalizeRoomCode(roomCode));
   return runTransaction(getFirebaseDb(), async (tx) => {
@@ -2920,6 +2978,7 @@ export async function submitRoomExtendedCheckContributionTransaction(
     const res = applyExtendedCheckContributionInRoomDoc(doc, contribution, Date.now());
     if (!res.ok || !res.firestoreFields) return null;
     tx.update(ref, stripUndefined(res.firestoreFields));
+    txOptions?.onCommit?.(tx);
     return res.extendedCheck;
   });
 }
@@ -3386,12 +3445,14 @@ export interface MutateRoomMapStateOptions {
    * `/rooms/{roomCode}/masterPrivate/mapSecrets`.
    */
   publicOnly?: boolean;
+  onCommit?: (tx: Transaction) => void;
 }
 
 export async function executeRoomMapActionTransaction(
   roomCode: string,
   action: RoomMapAction,
   actor: MapMutationActor,
+  txOptions?: RoomTransactionOptions,
 ): Promise<RoomMapState | null> {
   if (isMasterOnlyMapAction(action)) {
     assertMasterMapActor(actor);
@@ -3402,7 +3463,7 @@ export async function executeRoomMapActionTransaction(
   return mutateRoomMapStateTransaction(
     roomCode,
     (prev) => applyAuthorizedRoomMapAction(prev, action, actor, Date.now()),
-    { publicOnly: actor.role !== 'master' },
+    { publicOnly: actor.role !== 'master', onCommit: txOptions?.onCommit },
   );
 }
 
@@ -3480,6 +3541,7 @@ export async function mutateRoomMapStateTransaction(
           updatedAt: now,
         }),
       );
+      options?.onCommit?.(tx);
       return fullNext;
     }
 
@@ -3517,6 +3579,7 @@ export async function mutateRoomMapStateTransaction(
     if ((hasSecrets || secretsDocExisted) && typeof tx.set === 'function') {
       tx.set(secretsRef, stripUndefined(secrets));
     }
+    options?.onCommit?.(tx);
     return fullNext;
   });
 }
@@ -3549,6 +3612,7 @@ export async function rollRoomContestIntroTransaction(
   roomCode: string,
   participantId: string,
   options: { bonusDice?: number; advancePhaseWhenAllDone?: boolean } = {},
+  txOptions?: RoomTransactionOptions,
 ): Promise<{ ok: boolean; activeContest: ContestState | null; errorIt?: string }> {
   const ref = getRoomDocRef(normalizeRoomCode(roomCode));
   return runTransaction(getFirebaseDb(), async (tx) => {
@@ -3566,6 +3630,7 @@ export async function rollRoomContestIntroTransaction(
       };
     }
     tx.update(ref, stripUndefined(res.firestoreFields));
+    txOptions?.onCommit?.(tx);
     return { ok: true, activeContest: res.activeContest };
   });
 }
@@ -3573,6 +3638,7 @@ export async function rollRoomContestIntroTransaction(
 export async function rollRoomContestAppealTransaction(
   roomCode: string,
   input: ContestAppealInput,
+  txOptions?: RoomTransactionOptions,
 ): Promise<{ ok: boolean; activeContest: ContestState | null; errorIt?: string }> {
   const ref = getRoomDocRef(normalizeRoomCode(roomCode));
   return runTransaction(getFirebaseDb(), async (tx) => {
@@ -3590,6 +3656,7 @@ export async function rollRoomContestAppealTransaction(
       };
     }
     tx.update(ref, stripUndefined(res.firestoreFields));
+    txOptions?.onCommit?.(tx);
     return { ok: true, activeContest: res.activeContest };
   });
 }
@@ -4051,6 +4118,7 @@ export async function setRoomSceneClockTransaction(
 export async function updateRoomBattlefieldTransaction(
   roomCode: string,
   patch: Partial<BattlefieldState>,
+  txOptions?: RoomTransactionOptions,
 ): Promise<void> {
   const ref = getRoomDocRef(normalizeRoomCode(roomCode));
   await runTransaction(getFirebaseDb(), async (tx) => {
@@ -4078,6 +4146,7 @@ export async function updateRoomBattlefieldTransaction(
         updatedAt: Date.now(),
       }),
     );
+    txOptions?.onCommit?.(tx);
   });
 }
 
@@ -4224,9 +4293,7 @@ export async function submitRoomIntent(
     createdAt: Date.now(),
   };
 
-  await runTransaction(getFirebaseDb(), async (tx) => {
-    tx.set(intentRef, stripUndefined(intentDoc));
-  });
+  await setDoc(intentRef, stripUndefined(intentDoc));
 
   return { ok: true, intentId };
 }
@@ -4237,9 +4304,9 @@ export function subscribeToRoomIntents(
   onError: (err: unknown) => void,
 ): () => void {
   const colRef = getRoomIntentsCollectionRef(roomCode);
+  const pendingQuery = query(colRef, where('status', '==', 'pending'));
   return onSnapshot(
-    colRef,
-    { includeMetadataChanges: true },
+    pendingQuery,
     (querySnap) => {
       const pending: RoomIntentDocument[] = [];
       for (const docSnap of querySnap.docs) {
@@ -4269,23 +4336,6 @@ export function subscribeToRoomIntents(
       onPendingIntents(pending);
     },
     onError,
-  );
-}
-
-async function updateRoomIntentStatus(
-  roomCode: string,
-  intentId: string,
-  status: Exclude<RoomIntentStatus, 'pending'>,
-  errorMessage?: string,
-): Promise<void> {
-  const intentRef = getRoomIntentDocRef(roomCode, intentId);
-  await updateDoc(
-    intentRef,
-    stripUndefined({
-      status,
-      processedAt: Date.now(),
-      ...(errorMessage ? { errorMessage } : {}),
-    }),
   );
 }
 
@@ -4329,13 +4379,37 @@ export async function validateAndApplyRoomIntent(
   intent: RoomIntentDocument,
   roomDoc: RoomDocument,
 ): Promise<RoomIntentApplyResult> {
-  const reject = async (reason: string): Promise<RoomIntentApplyResult> => {
+  const intentRef = getRoomIntentDocRef(roomCode, intent.id);
+  let settledInTx = false;
+  const intentTxOptions: RoomTransactionOptions = {
+    onCommit: (tx) => {
+      if (typeof tx.delete === 'function') {
+        tx.delete(intentRef);
+      }
+      settledInTx = true;
+    },
+  };
+
+  const deleteIntentDoc = async (): Promise<void> => {
     try {
-      await updateRoomIntentStatus(roomCode, intent.id, 'rejected', reason);
+      await deleteDoc(intentRef);
     } catch {
       // Ignore cleanup errors if intent was already removed
     }
+  };
+
+  const reject = async (reason: string): Promise<RoomIntentApplyResult> => {
+    if (!settledInTx) {
+      await deleteIntentDoc();
+    }
     return { ok: false, reason };
+  };
+
+  const finishApplied = async (): Promise<RoomIntentApplyResult> => {
+    if (!settledInTx) {
+      await deleteIntentDoc();
+    }
+    return { ok: true };
   };
 
   if (intent.status !== 'pending') {
@@ -4378,6 +4452,7 @@ export async function validateAndApplyRoomIntent(
         const nextState = await mutateRoomMapStateTransaction(
           roomCode,
           (prev) => {
+            guardError = null;
             const candidate: RoomMapState = {
               ...prev,
               maps: prev.maps.map((m) =>
@@ -4411,13 +4486,12 @@ export async function validateAndApplyRoomIntent(
             }
             return validated.nextState;
           },
-          { publicOnly: true },
+          { publicOnly: true, onCommit: intentTxOptions.onCommit },
         );
         if (guardError || !nextState) {
           return reject(guardError ?? 'Impossibile aggiornare il token.');
         }
-        await updateRoomIntentStatus(roomCode, intent.id, 'applied');
-        return { ok: true };
+        return finishApplied();
       }
 
       case 'map_token_upsert': {
@@ -4463,19 +4537,20 @@ export async function validateAndApplyRoomIntent(
             roomCode,
             { kind: 'upsert_token', mapId, token },
             { role: 'player', playerId: intent.playerId },
+            intentTxOptions,
           );
           if (!nextState) {
             return reject('Impossibile salvare il token sulla mappa.');
           }
         } catch (err) {
+          settledInTx = false;
           return reject(
             err instanceof MapAuthorizationError
               ? err.message
               : 'Impossibile salvare il token sulla mappa.',
           );
         }
-        await updateRoomIntentStatus(roomCode, intent.id, 'applied');
-        return { ok: true };
+        return finishApplied();
       }
 
       case 'map_token_remove': {
@@ -4497,19 +4572,20 @@ export async function validateAndApplyRoomIntent(
             roomCode,
             { kind: 'remove_token', mapId, tokenId },
             { role: 'player', playerId: intent.playerId },
+            intentTxOptions,
           );
           if (!nextState) {
             return reject('Impossibile rimuovere il token.');
           }
         } catch (err) {
+          settledInTx = false;
           return reject(
             err instanceof MapAuthorizationError
               ? err.message
               : 'Impossibile rimuovere il token.',
           );
         }
-        await updateRoomIntentStatus(roomCode, intent.id, 'applied');
-        return { ok: true };
+        return finishApplied();
       }
 
       case 'map_ping': {
@@ -4523,10 +4599,9 @@ export async function validateAndApplyRoomIntent(
         await mutateRoomMapStateTransaction(
           roomCode,
           (prev) => applyGuardedPlayerPingMutation(prev, { ...prev, ping }),
-          { publicOnly: true },
+          { publicOnly: true, onCommit: intentTxOptions.onCommit },
         );
-        await updateRoomIntentStatus(roomCode, intent.id, 'applied');
-        return { ok: true };
+        return finishApplied();
       }
 
       case 'master_request_complete': {
@@ -4554,9 +4629,9 @@ export async function validateAndApplyRoomIntent(
           intent.playerId,
           trainerName,
           outcome,
+          intentTxOptions,
         );
-        await updateRoomIntentStatus(roomCode, intent.id, 'applied');
-        return { ok: true };
+        return finishApplied();
       }
 
       case 'extended_check_contribution': {
@@ -4573,9 +4648,9 @@ export async function validateAndApplyRoomIntent(
         await submitRoomExtendedCheckContributionTransaction(
           roomCode,
           contribution,
+          intentTxOptions,
         );
-        await updateRoomIntentStatus(roomCode, intent.id, 'applied');
-        return { ok: true };
+        return finishApplied();
       }
 
       case 'contest_intro': {
@@ -4598,12 +4673,12 @@ export async function validateAndApplyRoomIntent(
                 ? payload.advancePhaseWhenAllDone
                 : undefined,
           },
+          intentTxOptions,
         );
         if (!res.ok) {
           return reject(res.errorIt ?? 'Errore nel tiro di introduzione.');
         }
-        await updateRoomIntentStatus(roomCode, intent.id, 'applied');
-        return { ok: true };
+        return finishApplied();
       }
 
       case 'contest_appeal': {
@@ -4614,12 +4689,15 @@ export async function validateAndApplyRoomIntent(
         if (!input || !participant || participant.ownerPlayerId !== intent.playerId) {
           return reject('Partecipante esibizione non posseduto dal giocatore.');
         }
-        const res = await rollRoomContestAppealTransaction(roomCode, input);
+        const res = await rollRoomContestAppealTransaction(
+          roomCode,
+          input,
+          intentTxOptions,
+        );
         if (!res.ok) {
           return reject(res.errorIt ?? 'Errore durante l’esibizione.');
         }
-        await updateRoomIntentStatus(roomCode, intent.id, 'applied');
-        return { ok: true };
+        return finishApplied();
       }
 
       case 'live_battle_patch': {
@@ -4650,9 +4728,8 @@ export async function validateAndApplyRoomIntent(
           if (k === 'updatedAt' || k === 'lastActorName') continue;
           updatePayload[`liveBattle.${k}`] = v;
         }
-        await updateRoomFieldsTransaction(roomCode, updatePayload);
-        await updateRoomIntentStatus(roomCode, intent.id, 'applied');
-        return { ok: true };
+        await updateRoomFieldsTransaction(roomCode, updatePayload, intentTxOptions);
+        return finishApplied();
       }
 
       case 'arena_set_attacker': {
@@ -4669,22 +4746,25 @@ export async function validateAndApplyRoomIntent(
         if (!isIntentPokemonOwnedByPlayer(roomDoc, intent.playerId, refId)) {
           return reject('Pokémon attaccante non posseduto dal giocatore.');
         }
-        await updateRoomFieldsTransaction(roomCode, {
-          'arena.battleStatus': 'active',
-          'arena.attackerId': refId,
-          'arena.attackerModifiers': {},
-          'arena.attackerModifierChannels': {},
-          'arena.attackerActionNumber': 1,
-          'liveBattle.selectedMoveId': '',
-          'liveBattle.accuracyResult': null,
-          'liveBattle.reactionResult': null,
-          'liveBattle.damageResult': null,
-          'liveBattle.damageApplied': false,
-          'liveBattle.effectsApplied': false,
-          'liveBattle.hitResolved': false,
-        });
-        await updateRoomIntentStatus(roomCode, intent.id, 'applied');
-        return { ok: true };
+        await updateRoomFieldsTransaction(
+          roomCode,
+          {
+            'arena.battleStatus': 'active',
+            'arena.attackerId': refId,
+            'arena.attackerModifiers': {},
+            'arena.attackerModifierChannels': {},
+            'arena.attackerActionNumber': 1,
+            'liveBattle.selectedMoveId': '',
+            'liveBattle.accuracyResult': null,
+            'liveBattle.reactionResult': null,
+            'liveBattle.damageResult': null,
+            'liveBattle.damageApplied': false,
+            'liveBattle.effectsApplied': false,
+            'liveBattle.hitResolved': false,
+          },
+          intentTxOptions,
+        );
+        return finishApplied();
       }
 
       case 'arena_set_defender': {
@@ -4701,22 +4781,25 @@ export async function validateAndApplyRoomIntent(
         if (!isIntentPokemonOwnedByPlayer(roomDoc, intent.playerId, refId)) {
           return reject('Pokémon difensore non posseduto dal giocatore.');
         }
-        await updateRoomFieldsTransaction(roomCode, {
-          'arena.battleStatus': 'active',
-          'arena.defenderId': refId,
-          'arena.defenderModifiers': {},
-          'arena.defenderModifierChannels': {},
-          'arena.defenderActionNumber': 1,
-          'liveBattle.accuracyResult': null,
-          'liveBattle.reactionResult': null,
-          'liveBattle.damageResult': null,
-          'liveBattle.damageApplied': false,
-          'liveBattle.effectsApplied': false,
-          'liveBattle.hitResolved': false,
-          'liveBattle.captureResult': null,
-        });
-        await updateRoomIntentStatus(roomCode, intent.id, 'applied');
-        return { ok: true };
+        await updateRoomFieldsTransaction(
+          roomCode,
+          {
+            'arena.battleStatus': 'active',
+            'arena.defenderId': refId,
+            'arena.defenderModifiers': {},
+            'arena.defenderModifierChannels': {},
+            'arena.defenderActionNumber': 1,
+            'liveBattle.accuracyResult': null,
+            'liveBattle.reactionResult': null,
+            'liveBattle.damageResult': null,
+            'liveBattle.damageApplied': false,
+            'liveBattle.effectsApplied': false,
+            'liveBattle.hitResolved': false,
+            'liveBattle.captureResult': null,
+          },
+          intentTxOptions,
+        );
+        return finishApplied();
       }
 
       case 'arena_set_action_number': {
@@ -4730,9 +4813,8 @@ export async function validateAndApplyRoomIntent(
           side === 'attacker'
             ? 'arena.attackerActionNumber'
             : 'arena.defenderActionNumber';
-        await updateRoomFieldsTransaction(roomCode, { [key]: clamped });
-        await updateRoomIntentStatus(roomCode, intent.id, 'applied');
-        return { ok: true };
+        await updateRoomFieldsTransaction(roomCode, { [key]: clamped }, intentTxOptions);
+        return finishApplied();
       }
 
       case 'arena_apply_move_stat_change': {
@@ -4742,9 +4824,14 @@ export async function validateAndApplyRoomIntent(
         if (!key || !Number.isFinite(delta)) {
           return reject('Modifica statistica non valida.');
         }
-        await applyRoomMoveStatChangeTransaction(roomCode, side, key, delta);
-        await updateRoomIntentStatus(roomCode, intent.id, 'applied');
-        return { ok: true };
+        await applyRoomMoveStatChangeTransaction(
+          roomCode,
+          side,
+          key,
+          delta,
+          intentTxOptions,
+        );
+        return finishApplied();
       }
 
       case 'arena_adjust_combatant_actions': {
@@ -4761,9 +4848,9 @@ export async function validateAndApplyRoomIntent(
           (payload.options ?? {}) as Parameters<
             typeof adjustRoomCombatantActionCountTransaction
           >[2],
+          intentTxOptions,
         );
-        await updateRoomIntentStatus(roomCode, intent.id, 'applied');
-        return { ok: true };
+        return finishApplied();
       }
 
       case 'arena_set_pending_reaction': {
@@ -4772,9 +4859,9 @@ export async function validateAndApplyRoomIntent(
           roomCode,
           prompt ? [prompt] : [],
           payload.logEntry as { kind: CombatLogEntry['kind']; text: string } | undefined,
+          intentTxOptions,
         );
-        await updateRoomIntentStatus(roomCode, intent.id, 'applied');
-        return { ok: true };
+        return finishApplied();
       }
 
       case 'arena_resolve_pending_reaction': {
@@ -4803,16 +4890,19 @@ export async function validateAndApplyRoomIntent(
           clearAfterResolve?: boolean;
           logEntry?: { kind: CombatLogEntry['kind']; text: string };
         };
-        await resolveRoomPendingReactionByIdTransaction(roomCode, {
-          promptId: reactionId,
-          status: resPayload.status,
-          choice: resPayload.choice,
-          summary: resPayload.summary,
-          clearAfterResolve: resPayload.clearAfterResolve,
-          logEntry: resPayload.logEntry,
-        });
-        await updateRoomIntentStatus(roomCode, intent.id, 'applied');
-        return { ok: true };
+        await resolveRoomPendingReactionByIdTransaction(
+          roomCode,
+          {
+            promptId: reactionId,
+            status: resPayload.status,
+            choice: resPayload.choice,
+            summary: resPayload.summary,
+            clearAfterResolve: resPayload.clearAfterResolve,
+            logEntry: resPayload.logEntry,
+          },
+          intentTxOptions,
+        );
+        return finishApplied();
       }
 
       case 'arena_set_pending_reactions': {
@@ -4823,9 +4913,9 @@ export async function validateAndApplyRoomIntent(
           roomCode,
           prompts,
           payload.logEntry as { kind: CombatLogEntry['kind']; text: string } | undefined,
+          intentTxOptions,
         );
-        await updateRoomIntentStatus(roomCode, intent.id, 'applied');
-        return { ok: true };
+        return finishApplied();
       }
 
       case 'arena_resolve_pending_reaction_by_id': {
@@ -4861,9 +4951,12 @@ export async function validateAndApplyRoomIntent(
         ) {
           return reject('Reazione pendente non autorizzata per il giocatore.');
         }
-        await resolveRoomPendingReactionByIdTransaction(roomCode, resolution);
-        await updateRoomIntentStatus(roomCode, intent.id, 'applied');
-        return { ok: true };
+        await resolveRoomPendingReactionByIdTransaction(
+          roomCode,
+          resolution,
+          intentTxOptions,
+        );
+        return finishApplied();
       }
 
       case 'arena_commit_combat_hit': {
@@ -4881,9 +4974,9 @@ export async function validateAndApplyRoomIntent(
           roomCode,
           hitPayload,
           patchId,
+          intentTxOptions,
         );
-        await updateRoomIntentStatus(roomCode, intent.id, 'applied');
-        return { ok: true };
+        return finishApplied();
       }
 
       case 'arena_commit_multi_target_hit': {
@@ -4901,9 +4994,9 @@ export async function validateAndApplyRoomIntent(
           roomCode,
           hitPayload,
           patchId,
+          intentTxOptions,
         );
-        await updateRoomIntentStatus(roomCode, intent.id, 'applied');
-        return { ok: true };
+        return finishApplied();
       }
 
       case 'arena_deploy_multi_ko_replacements': {
@@ -4921,18 +5014,21 @@ export async function validateAndApplyRoomIntent(
           roomCode,
           repPayload,
           patchId,
+          intentTxOptions,
         );
-        await updateRoomIntentStatus(roomCode, intent.id, 'applied');
-        return { ok: true };
+        return finishApplied();
       }
 
       case 'arena_enqueue_entry_ability_prompts': {
         const prompts = Array.isArray(payload.prompts)
           ? (payload.prompts as PendingEntryAbilityPrompt[])
           : [];
-        await enqueueRoomEntryAbilityPromptsTransaction(roomCode, prompts);
-        await updateRoomIntentStatus(roomCode, intent.id, 'applied');
-        return { ok: true };
+        await enqueueRoomEntryAbilityPromptsTransaction(
+          roomCode,
+          prompts,
+          intentTxOptions,
+        );
+        return finishApplied();
       }
 
       case 'arena_update_battlefield': {
@@ -4950,9 +5046,8 @@ export async function validateAndApplyRoomIntent(
         ) {
           return reject('Campo di battaglia modificabile solo dal Master.');
         }
-        await updateRoomBattlefieldTransaction(roomCode, patch);
-        await updateRoomIntentStatus(roomCode, intent.id, 'applied');
-        return { ok: true };
+        await updateRoomBattlefieldTransaction(roomCode, patch, intentTxOptions);
+        return finishApplied();
       }
 
       case 'arena_append_log': {
@@ -4961,9 +5056,8 @@ export async function validateAndApplyRoomIntent(
         if (!text.trim()) {
           return reject('Testo log vuoto.');
         }
-        await appendRoomCombatLogTransaction(roomCode, kind, text);
-        await updateRoomIntentStatus(roomCode, intent.id, 'applied');
-        return { ok: true };
+        await appendRoomCombatLogTransaction(roomCode, kind, text, intentTxOptions);
+        return finishApplied();
       }
 
       case 'arena_baton_pass_switch': {
@@ -4977,9 +5071,13 @@ export async function validateAndApplyRoomIntent(
         if (!bpPayload) {
           return reject('Payload Staffetta non valido.');
         }
-        await applyRoomBatonPassSwitchTransaction(roomCode, bpPayload, patchId);
-        await updateRoomIntentStatus(roomCode, intent.id, 'applied');
-        return { ok: true };
+        await applyRoomBatonPassSwitchTransaction(
+          roomCode,
+          bpPayload,
+          patchId,
+          intentTxOptions,
+        );
+        return finishApplied();
       }
 
       case 'arena_record_ball_fetch': {
@@ -4987,9 +5085,8 @@ export async function validateAndApplyRoomIntent(
         if (!refId) {
           return reject('refId Ball Fetch non valido.');
         }
-        await recordRoomBallFetchTransaction(roomCode, refId);
-        await updateRoomIntentStatus(roomCode, intent.id, 'applied');
-        return { ok: true };
+        await recordRoomBallFetchTransaction(roomCode, refId, intentTxOptions);
+        return finishApplied();
       }
 
       case 'arena_patch_pokemon': {
@@ -5031,9 +5128,9 @@ export async function validateAndApplyRoomIntent(
           refId,
           (prev) => ({ ...prev, ...safePatch }),
           patchId,
+          intentTxOptions,
         );
-        await updateRoomIntentStatus(roomCode, intent.id, 'applied');
-        return { ok: true };
+        return finishApplied();
       }
 
       case 'claim_captured_wild': {
@@ -5050,12 +5147,12 @@ export async function validateAndApplyRoomIntent(
                 ? payload.fallbackWildRefId
                 : undefined,
           },
+          intentTxOptions,
         );
         if (!res.ok) {
           return reject(res.reason ?? 'Impossibile reclamare il Pokémon catturato.');
         }
-        await updateRoomIntentStatus(roomCode, intent.id, 'applied');
-        return { ok: true };
+        return finishApplied();
       }
 
       case 'transfer_item': {
@@ -5073,12 +5170,12 @@ export async function validateAndApplyRoomIntent(
           toPlayerId,
           itemId,
           qty,
+          intentTxOptions,
         );
         if (!res.ok) {
           return reject(res.errorIt ?? 'Scambio oggetto rifiutato.');
         }
-        await updateRoomIntentStatus(roomCode, intent.id, 'applied');
-        return { ok: true };
+        return finishApplied();
       }
 
       case 'transfer_money': {
@@ -5093,18 +5190,19 @@ export async function validateAndApplyRoomIntent(
           intent.playerId,
           toPlayerId,
           amount,
+          intentTxOptions,
         );
         if (!res.ok) {
           return reject(res.errorIt ?? 'Trasferimento Pokédollari rifiutato.');
         }
-        await updateRoomIntentStatus(roomCode, intent.id, 'applied');
-        return { ok: true };
+        return finishApplied();
       }
 
       default:
         return reject(`Tipo di intento non supportato: ${String(intent.kind)}`);
     }
   } catch (err) {
+    settledInTx = false;
     return reject(formatFirestoreError(err));
   }
 }

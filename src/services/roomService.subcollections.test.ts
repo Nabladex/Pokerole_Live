@@ -13,7 +13,20 @@ import firestoreRulesText from '../../firestore.rules?raw';
 const firestoreMocks = vi.hoisted(() => ({
   runTransaction: vi.fn(),
   updateDoc: vi.fn(),
+  setDoc: vi.fn(),
+  deleteDoc: vi.fn(),
   onSnapshot: vi.fn(),
+  query: vi.fn((target: unknown, ...constraints: unknown[]) => ({
+    type: 'query',
+    target,
+    constraints,
+  })),
+  where: vi.fn((field: string, op: string, value: unknown) => ({
+    type: 'where',
+    field,
+    op,
+    value,
+  })),
   doc: vi.fn((...args: unknown[]) => ({
     type: 'document',
     path: args.filter((a) => typeof a === 'string').join('/'),
@@ -31,10 +44,14 @@ const authMocks = vi.hoisted(() => ({
 
 vi.mock('firebase/firestore', () => ({
   collection: firestoreMocks.collection,
+  deleteDoc: firestoreMocks.deleteDoc,
   doc: firestoreMocks.doc,
   onSnapshot: firestoreMocks.onSnapshot,
+  query: firestoreMocks.query,
   runTransaction: firestoreMocks.runTransaction,
+  setDoc: firestoreMocks.setDoc,
   updateDoc: firestoreMocks.updateDoc,
+  where: firestoreMocks.where,
 }));
 
 vi.mock('./firebase', () => ({
@@ -57,6 +74,7 @@ import {
   joinLiveRoom,
   migrateLegacyRoomPlayersToSubcollection,
   submitRoomIntent,
+  subscribeToRoomIntents,
   subscribeToRoomPlayers,
   syncPlayerEntry,
   validateAndApplyRoomIntent,
@@ -250,7 +268,11 @@ describe('Player subcollection isolation & mediated room intents', () => {
   beforeEach(() => {
     firestoreMocks.runTransaction.mockReset();
     firestoreMocks.updateDoc.mockReset();
+    firestoreMocks.setDoc.mockReset();
+    firestoreMocks.deleteDoc.mockReset();
     firestoreMocks.onSnapshot.mockReset();
+    firestoreMocks.query.mockClear();
+    firestoreMocks.where.mockClear();
     firestoreMocks.doc.mockClear();
     firestoreMocks.collection.mockClear();
     authMocks.authInstance.currentUser = { uid: 'uid-player-1' };
@@ -413,7 +435,7 @@ describe('Player subcollection isolation & mediated room intents', () => {
     expect(writtenPaths).toEqual(['rooms/SUBC-1001/players/player-2']);
   });
 
-  it('submitRoomIntent requires auth and writes a pending intent to /rooms/{code}/intents/{intentId}', async () => {
+  it('submitRoomIntent requires auth and writes a pending intent via setDoc without runTransaction', async () => {
     authMocks.authInstance.currentUser = null;
     const unauth = await submitRoomIntent('SUBC-1001', {
       kind: 'map_ping',
@@ -421,16 +443,11 @@ describe('Player subcollection isolation & mediated room intents', () => {
       payload: { mapId: 'map-1', x: 2, y: 3, label: 'Ash', color: '#fff' },
     });
     expect(unauth.ok).toBe(false);
+    expect(firestoreMocks.setDoc).not.toHaveBeenCalled();
+    expect(firestoreMocks.runTransaction).not.toHaveBeenCalled();
 
     authMocks.authInstance.currentUser = { uid: 'uid-player-1' };
-    const txSet = vi.fn();
-    firestoreMocks.runTransaction.mockImplementationOnce(async (_db, cb) =>
-      cb({
-        get: async () => ({ exists: () => true, data: () => makeRoom() }),
-        set: txSet,
-        update: vi.fn(),
-      }),
-    );
+    firestoreMocks.setDoc.mockResolvedValueOnce(undefined);
 
     const res = await submitRoomIntent('SUBC-1001', {
       kind: 'map_ping',
@@ -439,8 +456,9 @@ describe('Player subcollection isolation & mediated room intents', () => {
     });
 
     expect(res.ok).toBe(true);
-    expect(txSet).toHaveBeenCalledTimes(1);
-    const [ref, docData] = txSet.mock.calls[0] as [
+    expect(firestoreMocks.runTransaction).not.toHaveBeenCalled();
+    expect(firestoreMocks.setDoc).toHaveBeenCalledTimes(1);
+    const [ref, docData] = firestoreMocks.setDoc.mock.calls[0] as [
       { path: string },
       RoomIntentDocument,
     ];
@@ -451,12 +469,13 @@ describe('Player subcollection isolation & mediated room intents', () => {
     expect(docData.kind).toBe('map_ping');
   });
 
-  it('validateAndApplyRoomIntent rejects forged authUid, host impersonation, cross-player map token moves, forged transfers, and forged claims', async () => {
+  it('validateAndApplyRoomIntent rejects forged authUid, host impersonation, cross-player map token moves, forged transfers, and forged claims and deletes rejected intents', async () => {
     const room = makeRoom();
-    const statusUpdates: Array<{ status: string; reason?: string }> = [];
+    const deletedIntentPaths: string[] = [];
 
     const runIntent = async (intent: RoomIntentDocument) => {
-      statusUpdates.length = 0;
+      deletedIntentPaths.length = 0;
+      firestoreMocks.updateDoc.mockClear();
       const rootUpdates: Array<Record<string, unknown>> = [];
       firestoreMocks.runTransaction.mockImplementation(async (_db, cb) =>
         cb({
@@ -470,33 +489,28 @@ describe('Player subcollection isolation & mediated room intents', () => {
             }
             return { exists: () => false, data: () => undefined };
           },
-          update: (ref: { path: string }, fields: Record<string, unknown>) => {
-            if (ref.path.includes('/intents/')) {
-              statusUpdates.push({
-                status: String(fields.status),
-                reason: fields.errorReason as string | undefined,
-              });
-            } else {
-              rootUpdates.push(fields);
-            }
+          update: (_ref: { path: string }, fields: Record<string, unknown>) => {
+            rootUpdates.push(fields);
+          },
+          delete: (ref: { path: string }) => {
+            deletedIntentPaths.push(ref.path);
           },
           set: vi.fn(),
         }),
       );
-      firestoreMocks.updateDoc.mockImplementation(
-        async (_ref: unknown, fields: Record<string, unknown>) => {
-          statusUpdates.push({
-            status: String(fields.status),
-            reason: fields.errorReason as string | undefined,
-          });
-        },
-      );
+      firestoreMocks.deleteDoc.mockImplementation(async (ref: { path: string }) => {
+        deletedIntentPaths.push(ref.path);
+      });
       const outcome = await validateAndApplyRoomIntent(
         'SUBC-1001',
         intent,
         structuredClone(room),
       );
-      return { outcome, rootUpdates, statusUpdates: [...statusUpdates] };
+      return {
+        outcome,
+        rootUpdates,
+        deletedIntentPaths: [...deletedIntentPaths],
+      };
     };
 
     // 1. Forged authUid
@@ -511,7 +525,8 @@ describe('Player subcollection isolation & mediated room intents', () => {
     });
     expect(forgedAuth.outcome.ok).toBe(false);
     expect(forgedAuth.rootUpdates).toHaveLength(0);
-    expect(forgedAuth.statusUpdates.at(-1)?.status).toBe('rejected');
+    expect(forgedAuth.deletedIntentPaths).toEqual(['rooms/SUBC-1001/intents/int-1']);
+    expect(firestoreMocks.updateDoc).not.toHaveBeenCalled();
 
     // 2. Host impersonation
     const hostImp = await runIntent({
@@ -525,6 +540,7 @@ describe('Player subcollection isolation & mediated room intents', () => {
     });
     expect(hostImp.outcome.ok).toBe(false);
     expect(hostImp.rootUpdates).toHaveLength(0);
+    expect(hostImp.deletedIntentPaths).toEqual(['rooms/SUBC-1001/intents/int-2']);
 
     // 3. Cross-player map token tampering (player-1 tries to move player-2's token)
     const stolenToken = await runIntent({
@@ -547,6 +563,7 @@ describe('Player subcollection isolation & mediated room intents', () => {
     });
     expect(stolenToken.outcome.ok).toBe(false);
     expect(stolenToken.rootUpdates).toHaveLength(0);
+    expect(stolenToken.deletedIntentPaths).toEqual(['rooms/SUBC-1001/intents/int-3']);
 
     // 4. Forged transfer_money (player-1 tries to steal money from player-2)
     const stolenMoney = await runIntent({
@@ -564,6 +581,7 @@ describe('Player subcollection isolation & mediated room intents', () => {
     });
     expect(stolenMoney.outcome.ok).toBe(false);
     expect(stolenMoney.rootUpdates).toHaveLength(0);
+    expect(stolenMoney.deletedIntentPaths).toEqual(['rooms/SUBC-1001/intents/int-4']);
 
     // 5. Forged extended_check_contribution (player-1 impersonating player-2)
     const forgedEc = await runIntent({
@@ -585,6 +603,7 @@ describe('Player subcollection isolation & mediated room intents', () => {
     });
     expect(forgedEc.outcome.ok).toBe(false);
     expect(forgedEc.rootUpdates).toHaveLength(0);
+    expect(forgedEc.deletedIntentPaths).toEqual(['rooms/SUBC-1001/intents/int-5']);
 
     // 6. Forged claim_captured_wild (player-1 claiming for player-2)
     const forgedClaim = await runIntent({
@@ -602,6 +621,7 @@ describe('Player subcollection isolation & mediated room intents', () => {
     });
     expect(forgedClaim.outcome.ok).toBe(false);
     expect(forgedClaim.rootUpdates).toHaveLength(0);
+    expect(forgedClaim.deletedIntentPaths).toEqual(['rooms/SUBC-1001/intents/int-6']);
 
     // 7. Forged arena_set_attacker (player-1 trying to switch player-2's Pokémon)
     const forgedSwitch = await runIntent({
@@ -615,12 +635,14 @@ describe('Player subcollection isolation & mediated room intents', () => {
     });
     expect(forgedSwitch.outcome.ok).toBe(false);
     expect(forgedSwitch.rootUpdates).toHaveLength(0);
+    expect(forgedSwitch.deletedIntentPaths).toEqual(['rooms/SUBC-1001/intents/int-7']);
+    expect(firestoreMocks.updateDoc).not.toHaveBeenCalled();
   });
 
-  it('validateAndApplyRoomIntent applies valid own map_token_patch, map_ping, master_request_complete, and transfer_money', async () => {
+  it('validateAndApplyRoomIntent applies valid own map_token_patch, map_ping, master_request_complete, and transfer_money atomically in one transaction', async () => {
     const room = makeRoom();
     const rootUpdates: Array<Record<string, unknown>> = [];
-    const intentStatusUpdates: Array<Record<string, unknown>> = [];
+    const txDeletedPaths: string[] = [];
 
     firestoreMocks.runTransaction.mockImplementation(async (_db, cb) =>
       cb({
@@ -639,13 +661,11 @@ describe('Player subcollection isolation & mediated room intents', () => {
         update: (_ref: unknown, fields: Record<string, unknown>) => {
           rootUpdates.push(fields);
         },
+        delete: (ref: { path: string }) => {
+          txDeletedPaths.push(ref.path);
+        },
         set: vi.fn(),
       }),
-    );
-    firestoreMocks.updateDoc.mockImplementation(
-      async (_ref: unknown, fields: Record<string, unknown>) => {
-        intentStatusUpdates.push(fields);
-      },
     );
 
     // 1. Valid own token move
@@ -670,7 +690,7 @@ describe('Player subcollection isolation & mediated room intents', () => {
       structuredClone(room),
     );
     expect(moveRes.ok).toBe(true);
-    expect(intentStatusUpdates.at(-1)?.status).toBe('applied');
+    expect(txDeletedPaths.at(-1)).toBe('rooms/SUBC-1001/intents/ok-1');
     const updatedMapState = rootUpdates.at(-1)?.mapState as RoomMapState;
     expect(updatedMapState.maps[0].fogCells).toEqual(['1_1']);
     expect(
@@ -702,7 +722,7 @@ describe('Player subcollection isolation & mediated room intents', () => {
       structuredClone(room),
     );
     expect(pingRes.ok).toBe(true);
-    expect(intentStatusUpdates.at(-1)?.status).toBe('applied');
+    expect(txDeletedPaths.at(-1)).toBe('rooms/SUBC-1001/intents/ok-2');
 
     // 3. Valid transfer_money from player-1 to player-2
     const transferRes = await validateAndApplyRoomIntent(
@@ -723,12 +743,15 @@ describe('Player subcollection isolation & mediated room intents', () => {
       structuredClone(room),
     );
     expect(transferRes.ok).toBe(true);
-    expect(intentStatusUpdates.at(-1)?.status).toBe('applied');
+    expect(txDeletedPaths.at(-1)).toBe('rooms/SUBC-1001/intents/ok-3');
+    expect(firestoreMocks.updateDoc).not.toHaveBeenCalled();
+    expect(firestoreMocks.deleteDoc).not.toHaveBeenCalled();
   });
 
   it('executeRoomMapActionTransaction enforces actor role/ownership and validateAndApplyRoomIntent handles map_token_upsert and map_token_remove', async () => {
     const room = makeRoom();
     const txUpdate = vi.fn();
+    const txDelete = vi.fn();
     firestoreMocks.runTransaction.mockImplementation(async (_db, cb) =>
       cb({
         get: async (ref: { path: string }) => {
@@ -738,15 +761,11 @@ describe('Player subcollection isolation & mediated room intents', () => {
           return { exists: () => false, data: () => undefined };
         },
         update: txUpdate,
+        delete: txDelete,
         set: vi.fn(),
       }),
     );
-    const intentStatusUpdates: Array<Record<string, unknown>> = [];
-    firestoreMocks.updateDoc.mockImplementation(
-      async (_ref: unknown, fields: Record<string, unknown>) => {
-        intentStatusUpdates.push(fields);
-      },
-    );
+    firestoreMocks.deleteDoc.mockResolvedValue(undefined);
 
     // Non-Master cannot clear fog via executeRoomMapActionTransaction (0 Firestore writes)
     await expect(
@@ -768,7 +787,7 @@ describe('Player subcollection isolation & mediated room intents', () => {
     ).rejects.toThrow(MapAuthorizationError);
     expect(txUpdate).not.toHaveBeenCalled();
 
-    // Forged map_token_remove intent by player-2 for player-1's token is rejected
+    // Forged map_token_remove intent by player-2 for player-1's token is rejected and deleted
     const forgedRemove = await validateAndApplyRoomIntent(
       'SUBC-1001',
       {
@@ -784,8 +803,12 @@ describe('Player subcollection isolation & mediated room intents', () => {
     );
     expect(forgedRemove.ok).toBe(false);
     expect(txUpdate).not.toHaveBeenCalled();
+    expect(firestoreMocks.deleteDoc).toHaveBeenCalledWith({
+      type: 'document',
+      path: 'rooms/SUBC-1001/intents/bad-rm-1',
+    });
 
-    // Valid map_token_upsert intent by player-1 for own new token succeeds
+    // Valid map_token_upsert intent by player-1 for own new token succeeds atomically
     const ownUpsert = await validateAndApplyRoomIntent(
       'SUBC-1001',
       {
@@ -817,10 +840,13 @@ describe('Player subcollection isolation & mediated room intents', () => {
       structuredClone(room),
     );
     expect(ownUpsert.ok).toBe(true);
-    expect(intentStatusUpdates.at(-1)?.status).toBe('applied');
     expect(txUpdate).toHaveBeenCalledTimes(1);
+    expect(txDelete).toHaveBeenCalledWith({
+      type: 'document',
+      path: 'rooms/SUBC-1001/intents/ok-upsert-1',
+    });
 
-    // Valid map_token_remove intent by player-1 for own token succeeds
+    // Valid map_token_remove intent by player-1 for own token succeeds atomically
     const ownRemove = await validateAndApplyRoomIntent(
       'SUBC-1001',
       {
@@ -835,8 +861,185 @@ describe('Player subcollection isolation & mediated room intents', () => {
       structuredClone(room),
     );
     expect(ownRemove.ok).toBe(true);
-    expect(intentStatusUpdates.at(-1)?.status).toBe('applied');
     expect(txUpdate).toHaveBeenCalledTimes(2);
+    expect(txDelete).toHaveBeenCalledWith({
+      type: 'document',
+      path: 'rooms/SUBC-1001/intents/ok-rm-1',
+    });
+    expect(firestoreMocks.updateDoc).not.toHaveBeenCalled();
+  });
+
+  it('benchmark: filters 500 historical intents server-side, submits with setDoc, and drains 10 pending intents atomically with 0 leftover docs', async () => {
+    const room = makeRoom();
+    const intentStore = new Map<string, RoomIntentDocument>();
+
+    // Seed 500 already-processed historical intents + 10 pending intents (out of order)
+    for (let i = 0; i < 500; i += 1) {
+      const id = `hist-${i}`;
+      intentStore.set(`rooms/SUBC-1001/intents/${id}`, {
+        id,
+        kind: 'arena_append_log',
+        playerId: 'player-1',
+        authUid: 'uid-player-1',
+        status: i % 2 === 0 ? 'applied' : 'rejected',
+        payload: { kind: 'info', text: `Historic ${i}` },
+        createdAt: 1000 + i,
+      });
+    }
+    for (let i = 9; i >= 0; i -= 1) {
+      const id = `pend-${i}`;
+      intentStore.set(`rooms/SUBC-1001/intents/${id}`, {
+        id,
+        kind: 'arena_append_log',
+        playerId: 'player-1',
+        authUid: 'uid-player-1',
+        status: 'pending',
+        payload: { kind: 'info', text: `Pending action ${i}` },
+        createdAt: 5000 + i,
+      });
+    }
+
+    let listenerDocsScanned = 0;
+    let receivedPending: RoomIntentDocument[] = [];
+    firestoreMocks.onSnapshot.mockImplementationOnce(
+      (
+        target: {
+          type: string;
+          constraints?: Array<{ type: string; field: string; op: string; value: unknown }>;
+        },
+        onNext: (snap: {
+          docs: Array<{ id: string; data: () => RoomIntentDocument }>;
+        }) => void,
+      ) => {
+        // Server-side query evaluation: apply where constraints before delivering snapshot
+        const matchingDocs = Array.from(intentStore.values()).filter((docData) => {
+          if (target.type !== 'query' || !target.constraints) return true;
+          return target.constraints.every((c) => {
+            if (c.type === 'where' && c.op === '==') {
+              return (docData as unknown as Record<string, unknown>)[c.field] === c.value;
+            }
+            return true;
+          });
+        });
+        listenerDocsScanned = matchingDocs.length;
+        onNext({
+          docs: matchingDocs.map((d) => ({ id: d.id, data: () => d })),
+        });
+        return vi.fn();
+      },
+    );
+
+    const unsub = subscribeToRoomIntents(
+      'SUBC-1001',
+      (intents) => {
+        receivedPending = intents;
+      },
+      vi.fn(),
+    );
+    unsub();
+
+    // Only K=10 pending docs scanned on listener connect, delivered in ascending createdAt order
+    expect(listenerDocsScanned).toBe(10);
+    expect(receivedPending).toHaveLength(10);
+    expect(receivedPending.map((d) => d.id)).toEqual(
+      Array.from({ length: 10 }, (_, i) => `pend-${i}`),
+    );
+
+    // Submit 1 new intent via setDoc (0 runTransaction calls)
+    firestoreMocks.setDoc.mockResolvedValueOnce(undefined);
+    const submitRes = await submitRoomIntent('SUBC-1001', {
+      kind: 'arena_append_log',
+      playerId: 'player-1',
+      payload: { kind: 'info', text: 'New action' },
+    });
+    expect(submitRes.ok).toBe(true);
+    expect(firestoreMocks.setDoc).toHaveBeenCalledTimes(1);
+    expect(firestoreMocks.runTransaction).toHaveBeenCalledTimes(0);
+
+    // Drain all 10 pending intents atomically (10 runTransaction calls, 0 updateDoc, 0 deleteDoc)
+    firestoreMocks.runTransaction.mockImplementation(async (_db, cb) =>
+      cb({
+        get: async (ref: { path: string }) => {
+          if (ref.path === 'rooms/SUBC-1001') {
+            return { exists: () => true, data: () => structuredClone(room) };
+          }
+          return { exists: () => false, data: () => undefined };
+        },
+        update: vi.fn(),
+        delete: (ref: { path: string }) => {
+          intentStore.delete(ref.path);
+        },
+        set: vi.fn(),
+      }),
+    );
+
+    for (const intent of receivedPending) {
+      const outcome = await validateAndApplyRoomIntent(
+        'SUBC-1001',
+        intent,
+        structuredClone(room),
+      );
+      expect(outcome.ok).toBe(true);
+    }
+
+    expect(firestoreMocks.runTransaction).toHaveBeenCalledTimes(10);
+    expect(firestoreMocks.updateDoc).toHaveBeenCalledTimes(0);
+    expect(firestoreMocks.deleteDoc).toHaveBeenCalledTimes(0);
+    const remainingPending = Array.from(intentStore.values()).filter(
+      (d) => d.status === 'pending',
+    );
+    expect(remainingPending).toHaveLength(0);
+  });
+
+  it('regression guard: subscribeToRoomIntents requires server-side pending filter without includeMetadataChanges and applied intents issue no second write', async () => {
+    const room = makeRoom();
+    firestoreMocks.onSnapshot.mockReturnValueOnce(vi.fn());
+
+    subscribeToRoomIntents('SUBC-1001', vi.fn(), vi.fn());
+
+    expect(firestoreMocks.where).toHaveBeenCalledWith('status', '==', 'pending');
+    expect(firestoreMocks.query).toHaveBeenCalledTimes(1);
+    expect(firestoreMocks.onSnapshot).toHaveBeenCalledTimes(1);
+    const [targetArg, secondArg, thirdArg] = firestoreMocks.onSnapshot.mock.calls[0];
+    expect(targetArg).toMatchObject({
+      type: 'query',
+      constraints: [{ type: 'where', field: 'status', op: '==', value: 'pending' }],
+    });
+    // Second argument must be the snapshot callback (not { includeMetadataChanges: true })
+    expect(typeof secondArg).toBe('function');
+    expect(typeof thirdArg).toBe('function');
+
+    const txDelete = vi.fn();
+    firestoreMocks.runTransaction.mockImplementationOnce(async (_db, cb) =>
+      cb({
+        get: async () => ({ exists: () => true, data: () => structuredClone(room) }),
+        update: vi.fn(),
+        delete: txDelete,
+        set: vi.fn(),
+      }),
+    );
+
+    const res = await validateAndApplyRoomIntent(
+      'SUBC-1001',
+      {
+        id: 'guard-1',
+        kind: 'arena_append_log',
+        playerId: 'player-1',
+        authUid: 'uid-player-1',
+        status: 'pending',
+        createdAt: 9000,
+        payload: { kind: 'info', text: 'Atomic check' },
+      },
+      structuredClone(room),
+    );
+    expect(res.ok).toBe(true);
+    expect(txDelete).toHaveBeenCalledTimes(1);
+    expect(txDelete).toHaveBeenCalledWith({
+      type: 'document',
+      path: 'rooms/SUBC-1001/intents/guard-1',
+    });
+    expect(firestoreMocks.updateDoc).not.toHaveBeenCalled();
+    expect(firestoreMocks.deleteDoc).not.toHaveBeenCalled();
   });
 
   it('firestore.rules strictly isolates root updates to Master and guards players/intents subcollections', () => {
