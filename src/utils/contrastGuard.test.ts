@@ -176,6 +176,12 @@ const MIGRATED_CHIP_FILES = [
   '../components/TeamTab.tsx',
 ] as const;
 
+const ARENA_BADGE_FILES = [
+  '../components/arena/ArenaBattleHud.tsx',
+  '../components/playerArena/BattlefieldHud.tsx',
+  '../components/arena/MoveDisplay.tsx',
+] as const;
+
 const TINTED_CHIP_BG_RE =
   /(?:^|[\s'"`])(?:bg-\[var\(--pr-accent-(?:crimson|gold|emerald|teal|sky|violet)\)\]\/\d+|bg-\[var\(--pr-chip-(?:crimson|gold|emerald|teal|sky|violet)-bg\)\])/;
 const NON_TEXT_ACCENT_FG_RE =
@@ -184,6 +190,8 @@ const NON_TEXT_CRIMSON_FG_RE =
   /(?:^|[\s'"`])text-\[var\(--pr-accent-crimson\)\]/;
 const HARDCODED_SOLID_HEX_BG_RE =
   /(?:^|[\s'"`])bg-\[(#[0-9a-fA-F]{3,6})\](?!\/)/g;
+const HARDCODED_ARENA_BADGE_RE =
+  /(?:^|[\s'"`])(?:(?:border|bg|text)-\[#(?:1E6B40|B82525)\](?:\/\d+)?|text-\[var\(--pr-pokedex-red\)\])/i;
 
 function findNonTextTintedChipViolations(source: string): string[] {
   const violations: string[] = [];
@@ -223,6 +231,17 @@ function findHardcodedWhiteOnHexViolations(source: string): string[] {
         );
       }
       match = HARDCODED_SOLID_HEX_BG_RE.exec(line);
+    }
+  });
+  return violations;
+}
+
+function findHardcodedArenaBadgeViolations(source: string): string[] {
+  const violations: string[] = [];
+  const lines = source.split('\n');
+  lines.forEach((line, idx) => {
+    if (HARDCODED_ARENA_BADGE_RE.test(line)) {
+      violations.push(`L${idx + 1}: ${line.trim()}`);
     }
   });
   return violations;
@@ -401,14 +420,14 @@ describe('WCAG 2.2 AA color contrast guardrails', () => {
         ).toBeGreaterThanOrEqual(3.0);
       });
 
-      it('meets WCAG 2.2 SC 1.4.3 (>= 4.5:1) for composited --pr-chip-*-bg and --pr-accent-*-text pairs over --pr-surface and --pr-surface-inset', () => {
+      it('meets WCAG 2.2 SC 1.4.3 (>= 4.5:1) for composited --pr-chip-*-bg and --pr-accent-*-text pairs over --pr-surface, --pr-surface-alt, and --pr-surface-inset', () => {
         for (const [chipBgToken, textToken] of CHIP_PAIRS) {
           const chipBg = tokens[chipBgToken];
           const textHex = tokens[textToken];
           expect(chipBg, `Missing ${chipBgToken} in ${themeName}`).toBeDefined();
           expect(textHex, `Missing ${textToken} in ${themeName}`).toBeDefined();
 
-          for (const surfaceToken of ['--pr-surface', '--pr-surface-inset'] as const) {
+          for (const surfaceToken of ['--pr-surface', '--pr-surface-alt', '--pr-surface-inset'] as const) {
             const surfaceHex = tokens[surfaceToken];
             const composited = compositeCssColorOverBg(chipBg, surfaceHex);
             const ratio = contrastRatio(textHex, composited);
@@ -584,6 +603,23 @@ describe('WCAG 2.2 AA color contrast guardrails', () => {
     expect(TSX_SOURCES['../components/DiceTray.tsx']).not.toContain("'#FFFFFF'");
   });
 
+  it('blocks hardcoded #1E6B40/#B82525 badge classes and text-[var(--pr-pokedex-red)] in Arena HUD and MoveDisplay', () => {
+    const arenaBadgeViolations: string[] = [];
+
+    for (const filePath of ARENA_BADGE_FILES) {
+      const source = TSX_SOURCES[filePath];
+      expect(source, `Expected TSX source for ${filePath}`).toBeDefined();
+      for (const hit of findHardcodedArenaBadgeViolations(source)) {
+        arenaBadgeViolations.push(`${filePath} ${hit}`);
+      }
+    }
+
+    expect(
+      arenaBadgeViolations,
+      `Found hardcoded Arena badge hex/pokedex-red text usage:\n${arenaBadgeViolations.join('\n')}`,
+    ).toEqual([]);
+  });
+
   it('catches deliberate regressions in static TSX contrast scanners', () => {
     expect(
       findNonTextTintedChipViolations(
@@ -610,5 +646,30 @@ describe('WCAG 2.2 AA color contrast guardrails', () => {
         '<div className="bg-[#D99B26] text-white">Bad</div>',
       ),
     ).toHaveLength(1);
+    expect(
+      findHardcodedArenaBadgeViolations(
+        '<span className="border-[#1E6B40] bg-[#1E6B40]/14 text-[#1E6B40]">1</span>',
+      ),
+    ).toHaveLength(1);
+    expect(
+      findHardcodedArenaBadgeViolations(
+        '<span className="border-[#B82525]/50 bg-[#B82525]/12 text-[#B82525]">1</span>',
+      ),
+    ).toHaveLength(1);
+    expect(
+      findHardcodedArenaBadgeViolations(
+        '<span className="bg-[#B82525]/15 text-[var(--pr-pokedex-red)]">Prec -2</span>',
+      ),
+    ).toHaveLength(1);
+    expect(
+      findHardcodedArenaBadgeViolations(
+        '<span className="bg-[#232323]/60 text-[#F9EAC7]">Header Pill</span>',
+      ),
+    ).toHaveLength(0);
+    expect(
+      findHardcodedArenaBadgeViolations(
+        'className="shadow-md ring-2 ring-[var(--pr-pokedex-red)]/30"',
+      ),
+    ).toHaveLength(0);
   });
 });

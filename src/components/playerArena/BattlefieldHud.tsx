@@ -1032,10 +1032,10 @@ export function BattlefieldFieldSection({
                 <circle cx="48" cy="30" r="3.2" fill="#ECECE8" stroke="#3C3C3B" strokeWidth="1.2" />
               </svg>
               <div className="mt-1.5 flex items-center gap-1.5 font-mono-num text-[10px] font-bold">
-                <span className="rounded border border-[#1E6B40]/50 bg-[#1E6B40]/12 px-1.5 py-0.5 text-[#1E6B40]">
+                <span className="rounded border border-[var(--pr-accent-emerald)]/50 bg-[var(--pr-chip-emerald-bg)] px-1.5 py-0.5 text-[var(--pr-accent-emerald-text)]">
                   1
                 </span>
-                <span className="rounded border border-[#B82525]/50 bg-[#B82525]/12 px-1.5 py-0.5 text-[#B82525]">
+                <span className="rounded border border-[var(--pr-accent-crimson)]/50 bg-[var(--pr-chip-crimson-bg)] px-1.5 py-0.5 text-[var(--pr-accent-crimson-text)]">
                   1
                 </span>
               </div>

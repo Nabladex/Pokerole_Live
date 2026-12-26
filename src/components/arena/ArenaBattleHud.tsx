@@ -563,10 +563,10 @@ export function ArenaBattleHud({ ctx }: { ctx: MasterUiCtx }) {
                       Numero di Bersagli
                     </p>
                     <div className="mt-1 flex items-center gap-2 font-mono-num text-[11px] font-extrabold">
-                      <span className="min-w-9 rounded-md border border-[#1E6B40] bg-[#1E6B40]/14 px-2 py-0.5 text-center text-[#1E6B40]">
+                      <span className="min-w-9 rounded-md border border-[var(--pr-accent-emerald)]/50 bg-[var(--pr-chip-emerald-bg)] px-2 py-0.5 text-center text-[var(--pr-accent-emerald-text)]">
                         {battleSides.allySideIds.length || 1}
                       </span>
-                      <span className="min-w-9 rounded-md border border-[#B82525] bg-[#B82525]/14 px-2 py-0.5 text-center text-[#B82525]">
+                      <span className="min-w-9 rounded-md border border-[var(--pr-accent-crimson)]/50 bg-[var(--pr-chip-crimson-bg)] px-2 py-0.5 text-center text-[var(--pr-accent-crimson-text)]">
                         {battleSides.foeSideIds.length || 1}
                       </span>
                     </div>
