@@ -9,7 +9,6 @@ import {
   clearFlinchAfterAction,
   createEmptyTransformation,
   createSubstituteForPokemon,
-  detectMoveRecoil,
   detectTwoTurnMove,
   doesMoveBypassSubstitute,
   evaluateTwoTurnMoveStart,
@@ -23,12 +22,12 @@ import {
   inflictStatus,
   markTeraFirstMoveUsed,
   recordCombatantAction,
+  resolveMoveRecoilDamage,
   resolvePostMoveEffects,
   rollAccuracy,
   rollDamage,
   shouldConsumeTeraFirstMove,
   spendMoveWillPoint,
-  rollRecoilDamage,
   type DamageRollResult,
 } from '../../engine';
 import {
@@ -1131,14 +1130,16 @@ export function useArenaCombatResolution({
           `${attacker.nickname} −${contactRecoil} PS (${contactReason})`,
         );
       }
-      if (detectMoveRecoil(selectedMove) && res.actualDamage > 0) {
-        const rec = rollRecoilDamage(res.actualDamage);
-        if (rec.recoilDamage > 0) {
-          attackerRecoil += rec.recoilDamage;
-          extraNotes.push(
-            `${attacker.nickname} −${rec.recoilDamage} PS (Contraccolpo)`,
-          );
-        }
+      const moveRecoil = resolveMoveRecoilDamage({
+        move: selectedMove,
+        damageResult: effectiveDamageResult,
+        attacker: nextAttacker ?? attacker,
+      });
+      if (moveRecoil.recoilDamage > 0) {
+        attackerRecoil += moveRecoil.recoilDamage;
+      }
+      if (moveRecoil.notes.length > 0) {
+        extraNotes.push(...moveRecoil.notes);
       }
       if (attackerRecoil > 0 && nextAttacker) {
         nextAttacker = {

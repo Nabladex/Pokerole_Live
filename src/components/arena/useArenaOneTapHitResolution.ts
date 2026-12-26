@@ -11,7 +11,6 @@ import {
   calculateDerivedStats,
   clearFlinchAfterAction,
   createEmptyTransformation,
-  detectMoveRecoil,
   detectMoveTwoTurn,
   doesMoveBypassSubstitute,
   extractBatonPassPayload,
@@ -24,12 +23,12 @@ import {
   inflictStatus,
   markTeraFirstMoveUsed,
   resolveContactStatusAbilities,
+  resolveMoveRecoilDamage,
   resolveMoxieOnKo,
   resolvePostMoveEffects,
   rollDamage,
   shouldConsumeTeraFirstMove,
   spendMoveWillPoint,
-  rollRecoilDamage,
   type DamageRollResult,
 } from '../../engine';
 import { getHeldItemBattleMetadata } from '../../engine/heldItems';
@@ -64,6 +63,7 @@ import {
 } from '../../types';
 import {
   buildDamageApplicationOptions,
+  resolveTargetCombatContext,
   sanitizeTwoTurnState,
 } from './helpers';
 import type { ArenaDerivedState } from './useArenaDerivedState';
@@ -320,14 +320,23 @@ export function useArenaOneTapHitResolution({
           const tSp = tMon ? data.speciesMap[tMon.speciesId] : undefined;
           let effectiveDefense: number | undefined;
           if (!isSupportMove && tMon && tSp) {
-            const targetMods: StatModifiers =
-              tId === defenderRefId ? { ...activeArena.defenderModifiers } : {};
+            const targetCtx = resolveTargetCombatContext({
+              arena: activeArena,
+              battlefield: nextBf,
+              targetRefId: tId,
+              attackerRefId,
+              defenderRefId,
+            });
             const derivedDef = calculateDerivedStats(
               tMon,
               tSp,
               activeDefenseMode,
-              targetMods,
-              { weather: activeWeather, terrain: nextBf.terrain },
+              targetCtx.modifiers,
+              {
+                weather: activeWeather,
+                terrain: nextBf.terrain,
+                activeTransform: targetCtx.transform,
+              },
             );
             effectiveDefense =
               selectedMove.category === 'Special'
@@ -360,14 +369,13 @@ export function useArenaOneTapHitResolution({
           if (!tMon) continue;
           const tSp = data.speciesMap[tMon.speciesId];
           if (!tSp) continue;
-          const targetMods: StatModifiers =
-            item.targetRefId === defenderRefId
-              ? { ...activeArena.defenderModifiers }
-              : {};
-          const targetTransform =
-            item.targetRefId === defenderRefId
-              ? nextBf.defenderTransform
-              : undefined;
+          const targetCtx = resolveTargetCombatContext({
+            arena: activeArena,
+            battlefield: nextBf,
+            targetRefId: item.targetRefId,
+            attackerRefId,
+            defenderRefId,
+          });
           const shieldRed =
             item.reactionDamageReduction > 0
               ? item.reactionDamageReduction
@@ -388,15 +396,15 @@ export function useArenaOneTapHitResolution({
               defenseMode: activeDefenseMode,
               isCriticalHit: effectiveAccuracyResult.isCriticalHit,
               attackerModifiers: nextAtkMods,
-              defenderModifiers: targetMods,
+              defenderModifiers: targetCtx.modifiers,
               ignoredPainSuccesses: attackerIgnoredPain,
               holdBackHalf: effectiveHoldBackHalf,
               shieldReduction: shieldRed,
               weather: activeWeather,
               terrain: nextBf.terrain,
-              defenderScreens: nextBf.defenderScreens,
+              defenderScreens: targetCtx.screens,
               attackerTransform: nextBf.attackerTransform,
-              defenderTransform: targetTransform,
+              defenderTransform: targetCtx.transform,
               useZMove:
                 item.isFirstActiveTarget &&
                 useZMoveNext &&
@@ -504,10 +512,14 @@ export function useArenaOneTapHitResolution({
         }
 
         if (item.status === 'ability_absorbed') {
-          const baseMods: StatModifiers =
-            item.targetRefId === defenderRefId
-              ? { ...activeArena.defenderModifiers }
-              : {};
+          const targetCtx = resolveTargetCombatContext({
+            arena: activeArena,
+            battlefield: nextBf,
+            targetRefId: item.targetRefId,
+            attackerRefId,
+            defenderRefId,
+          });
+          const baseMods: StatModifiers = targetCtx.modifiers;
           const boostedMods: StatModifiers = {
             ...baseMods,
             special: Math.min(6, Math.max(-6, (baseMods.special ?? 0) + 1)),
@@ -552,15 +564,16 @@ export function useArenaOneTapHitResolution({
           ...tMon,
           statuses: [...tMon.statuses],
         };
-        const targetMods: StatModifiers =
-          item.targetRefId === defenderRefId
-            ? { ...activeArena.defenderModifiers }
-            : {};
+        const targetCtx = resolveTargetCombatContext({
+          arena: activeArena,
+          battlefield: nextBf,
+          targetRefId: item.targetRefId,
+          attackerRefId,
+          defenderRefId,
+        });
+        const targetMods: StatModifiers = { ...targetCtx.modifiers };
         let targetModsChanged = false;
-        const targetTransform =
-          item.targetRefId === defenderRefId
-            ? nextBf.defenderTransform
-            : undefined;
+        const targetTransform = targetCtx.transform;
         const targetNotes: string[] = [];
 
         const effPreview =
@@ -624,7 +637,7 @@ export function useArenaOneTapHitResolution({
                 shieldReduction: shieldRed,
                 weather: activeWeather,
                 terrain: nextBf.terrain,
-                defenderScreens: nextBf.defenderScreens,
+                defenderScreens: targetCtx.screens,
                 attackerTransform: nextBf.attackerTransform,
                 defenderTransform: targetTransform,
                 useZMove:
@@ -736,13 +749,33 @@ export function useArenaOneTapHitResolution({
             targetNotes.push('Focalnastro (1 PS)');
           }
 
-          // Recoil & Life Orb (Life Orb applied once on first active target)
+          // Recoil, Contact Recoil & Life Orb (Life Orb applied once on first active target)
           if (item.isFirstActiveTarget && (targetDmgRoll.lifeOrbRecoilToAttacker ?? 0) > 0) {
             targetRecoil += targetDmgRoll.lifeOrbRecoilToAttacker ?? 0;
           }
-          if (detectMoveRecoil(selectedMove) && actualDmg > 0) {
-            const rec = rollRecoilDamage(actualDmg);
-            targetRecoil += rec.recoilDamage;
+          const contactRecoil = targetDmgRoll.contactRecoilToAttacker ?? 0;
+          if (contactRecoil > 0) {
+            targetRecoil += contactRecoil;
+            const contactReason =
+              targetDmgRoll.contactAbilityNote ?? 'Danno da contatto';
+            batchNotes.push(
+              `${nextAtk.nickname} −${contactRecoil} PS (${contactReason})`,
+            );
+          }
+          const moveRecoil = resolveMoveRecoilDamage({
+            move: selectedMove,
+            damageResult: targetDmgRoll,
+            attacker: nextAtk,
+          });
+          if (moveRecoil.recoilDamage > 0) {
+            targetRecoil += moveRecoil.recoilDamage;
+          }
+          if (moveRecoil.notes.length > 0) {
+            for (const recoilNote of moveRecoil.notes) {
+              if (!moveRecoil.blockedByMagicGuard || !batchNotes.includes(recoilNote)) {
+                batchNotes.push(recoilNote);
+              }
+            }
           }
         }
 
@@ -1316,12 +1349,16 @@ export function useArenaOneTapHitResolution({
         recoilTotal += lifeOrbRecoil;
         notes.push(`${nextAttacker.nickname} −${lifeOrbRecoil} PS (Assorbisfera)`);
       }
-      if (detectMoveRecoil(selectedMove) && actualDamage > 0) {
-        const rec = rollRecoilDamage(actualDamage);
-        if (rec.recoilDamage > 0) {
-          recoilTotal += rec.recoilDamage;
-          notes.push(`${nextAttacker.nickname} −${rec.recoilDamage} PS (Contraccolpo)`);
-        }
+      const moveRecoil = resolveMoveRecoilDamage({
+        move: selectedMove,
+        damageResult: resolvedDamage,
+        attacker: nextAttacker,
+      });
+      if (moveRecoil.recoilDamage > 0) {
+        recoilTotal += moveRecoil.recoilDamage;
+      }
+      if (moveRecoil.notes.length > 0) {
+        notes.push(...moveRecoil.notes);
       }
       if (recoilTotal > 0) {
         nextAttacker = {
