@@ -14,7 +14,6 @@ import {
   detectMoveMultiHit,
   getAvailableTransformations,
   getDefenderShieldReduction,
-  getInventoryCount,
   getNextActionNumberForEntry,
   mapMoveToDynamaxMove,
   resolveArenaTurnBannerState,
@@ -23,6 +22,7 @@ import {
   sortTurnEntries,
 } from '../../engine';
 import { getHeldItemWarnings } from '../../engine/heldItems';
+import { hasUsableItemStock } from '../../engine/items';
 import type { MultiKoReplacementSlot } from '../../engine/multiBattle';
 import { useGameStore } from '../../store/useGameStore';
 import { useRoomStore } from '../../store/useRoomStore';
@@ -293,7 +293,7 @@ export function usePlayerArenaController(p: PlayerArenaViewProps) {
         (it) =>
           it.inBattleUsable &&
           it.category !== 'pokeball' &&
-          getInventoryCount(p.trainer, it.id) > 0,
+          hasUsableItemStock(p.trainer, it.id),
       ),
     [p.data.items, p.trainer],
   );

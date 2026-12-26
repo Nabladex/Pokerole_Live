@@ -6,6 +6,7 @@ import {
   TIME_OF_DAY_LABELS_IT,
   getInventoryCount,
 } from '../../engine';
+import { formatItemStockLabel } from '../../engine/items';
 import {
   D6SuccessIcon,
   HpHeartIcon,
@@ -120,7 +121,7 @@ export function BagMenuPanel({
             ) : (
               <ul className="grid max-h-72 grid-cols-1 gap-2 overflow-y-auto pr-1 sm:grid-cols-2">
                 {usableBagItems.map((item) => {
-                  const qty = getInventoryCount(p.trainer, item.id);
+                  const stockLabel = formatItemStockLabel(p.trainer, item.id);
                   const statusMatch = resolveItemStatusIconId(item);
                   return (
                     <li key={item.id}>
@@ -166,7 +167,7 @@ export function BagMenuPanel({
                           </div>
                         </div>
                         <span className="font-mono-num shrink-0 rounded-md border border-[var(--pr-accent-gold)]/45 bg-[var(--pr-accent-gold)]/14 px-2 py-0.5 text-xs font-extrabold text-[var(--pr-accent-gold)]">
-                          ×{qty}
+                          {stockLabel}
                         </span>
                       </button>
                     </li>

@@ -22,7 +22,6 @@ import {
   MAX_VITAMIN_BOOST_PER_ATTRIBUTE,
   STATUS_LABELS_IT,
   adjustInventory,
-  applyItemToPokemon,
   applyTmItemToPokemon,
   buyItem,
   calculateDerivedStats,
@@ -38,6 +37,12 @@ import {
   spendFreeMoney,
 } from '../engine';
 import {
+  MULTI_DOSE_POTION_UNITS,
+  applyItemToPokemon,
+  getOpenPotionUnits,
+  hasUsableItemStock,
+} from '../engine/items';
+import {
   isEquippableHeldItem,
   syncPokemonHeldItem,
 } from '../engine/heldItems';
@@ -46,7 +51,10 @@ import {
   applyVitaminOnPokemon,
   craftLocalRecipe,
 } from '../store/actions/progressionActions';
-import { useGameStore } from '../store/useGameStore';
+import {
+  applyTrainerItemToPokemon,
+  useGameStore,
+} from '../store/useGameStore';
 import { useRoomStore } from '../store/useRoomStore';
 import type {
   ItemCategory,
@@ -337,8 +345,7 @@ export function ShopBagDialog({
 
   const bagItems = useMemo(() => {
     return allItems.filter((item) => {
-      const qty = getInventoryCount(trainer, item.id);
-      if (qty <= 0) return false;
+      if (!hasUsableItemStock(trainer, item.id)) return false;
       if (category !== 'all' && item.category !== category) return false;
       if (
         normalizedSearchQuery &&
@@ -519,17 +526,17 @@ export function ShopBagDialog({
       return;
     }
 
-    const res = applyItemToPokemon(
-      trainer,
-      selectedPokemon,
-      sp,
+    const res = applyTrainerItemToPokemon({
+      applyItem: applyItemToPokemon,
+      pokemon: selectedPokemon,
+      species: sp,
       item,
-      activeDefenseMode,
-      { inBattle: false, consumeFromBag: true },
-    );
+      defenseMode: activeDefenseMode,
+      inBattle: false,
+      consumeFromBag: true,
+      commitPokemon: true,
+    });
     if (res.ok) {
-      updateTrainer({ inventory: res.updatedTrainer.inventory });
-      updatePokemon(selectedPokemon.instanceId, res.updatedPokemon);
       if (isLive) {
         void appendRoomLog('info', res.messageIt);
       } else {
@@ -1316,6 +1323,8 @@ export function ShopBagDialog({
               <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2">
                 {bagItems.map((item) => {
                   const qty = getInventoryCount(trainer, item.id);
+                  const openUnits = getOpenPotionUnits(trainer, item.id);
+                  const openCapacity = MULTI_DOSE_POTION_UNITS[item.id] ?? 0;
                   const sellPrice = getSellPrice(item);
                   const vitTarget = getVitaminTarget(item);
                   const isRareCandy = isRareCandyItem(item);
@@ -1382,9 +1391,19 @@ export function ShopBagDialog({
                             />
                             <span className="truncate">{item.nameIt}</span>
                           </span>
-                          <span className="font-mono-num shrink-0 rounded-md border border-[var(--pr-accent-gold)]/40 bg-[var(--pr-surface-alt)] px-2 py-0.5 text-xs font-bold text-[var(--pr-accent-gold)]">
-                            ×{qty}
-                          </span>
+                          <div className="flex shrink-0 items-center gap-1">
+                            {openUnits > 0 && openCapacity > 0 && (
+                              <span
+                                title={`Boccetta aperta: ${openUnits} di ${openCapacity} unità rimanenti`}
+                                className="font-mono-num shrink-0 rounded-md border border-[var(--pr-accent-emerald)]/45 bg-[var(--pr-chip-emerald-bg)] px-2 py-0.5 text-[11px] font-bold text-[var(--pr-accent-emerald-text)]"
+                              >
+                                Aperta {openUnits}/{openCapacity}u
+                              </span>
+                            )}
+                            <span className="font-mono-num shrink-0 rounded-md border border-[var(--pr-accent-gold)]/40 bg-[var(--pr-surface-alt)] px-2 py-0.5 text-xs font-bold text-[var(--pr-accent-gold)]">
+                              ×{qty}
+                            </span>
+                          </div>
                         </div>
                         <p className="mt-1 text-[11px] text-[var(--pr-text-muted)]">
                           {ITEM_CATEGORY_LABELS_IT[item.category]} •{' '}
@@ -1452,7 +1471,7 @@ export function ShopBagDialog({
                             Equipaggia
                           </button>
                         )}
-                        {sellPrice > 0 && (
+                        {sellPrice > 0 && qty > 0 && (
                           <button
                             type="button"
                             onClick={() => handleSell(item, 1)}

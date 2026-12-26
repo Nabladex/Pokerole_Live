@@ -1,10 +1,20 @@
 import { useEffect, useId, useMemo, useRef, useState } from 'react';
 import { Backpack, CheckCircle2, Heart, Moon, X } from 'lucide-react';
-import { applyItemToPokemon, getInventoryCount } from '../engine/items';
+import {
+  MULTI_DOSE_POTION_UNITS,
+  applyItemToPokemon,
+  formatItemStockLabel,
+  getInventoryCount,
+  getOpenPotionUnits,
+  hasUsableItemStock,
+} from '../engine/items';
 import { runPartyRest } from '../engine/outOfCombat';
 import { normalizeTrainer } from '../engine/trainer';
 import type { GameData } from '../hooks/useGameData';
-import { useGameStore } from '../store/useGameStore';
+import {
+  applyTrainerItemToPokemon,
+  useGameStore,
+} from '../store/useGameStore';
 import { useRoomStore } from '../store/useRoomStore';
 import type {
   DefenseRuleMode,
@@ -40,8 +50,6 @@ export function MasterItemRestDialog({
   const rawTrainer = useGameStore((s) => s.trainer);
   const team = useGameStore((s) => s.team);
   const selectedTeamId = useGameStore((s) => s.selectedTeamId);
-  const updateTrainer = useGameStore((s) => s.updateTrainer);
-  const updatePokemon = useGameStore((s) => s.updatePokemon);
   const appendCombatLog = useGameStore((s) => s.appendCombatLog);
   const appendRoomLog = useRoomStore((s) => s.appendRoomLog);
   const trainer = useMemo(() => normalizeTrainer(rawTrainer), [rawTrainer]);
@@ -57,17 +65,17 @@ export function MasterItemRestDialog({
         Boolean(requestItemId && it.id === requestItemId);
       if (!matchesCategory) return false;
       if (isLiveNonMaster) {
-        return getInventoryCount(trainer, it.id) > 0;
+        return hasUsableItemStock(trainer, it.id);
       }
       return true;
     });
     return list.sort((a, b) => {
       if (requestItemId && a.id === requestItemId) return -1;
       if (requestItemId && b.id === requestItemId) return 1;
-      const qtyA = getInventoryCount(trainer, a.id);
-      const qtyB = getInventoryCount(trainer, b.id);
-      if (qtyA > 0 && qtyB === 0) return -1;
-      if (qtyB > 0 && qtyA === 0) return 1;
+      const hasA = hasUsableItemStock(trainer, a.id);
+      const hasB = hasUsableItemStock(trainer, b.id);
+      if (hasA && !hasB) return -1;
+      if (hasB && !hasA) return 1;
       return a.nameIt.localeCompare(b.nameIt, 'it');
     });
   }, [data, trainer, requestItemId, isLiveNonMaster]);
@@ -94,15 +102,15 @@ export function MasterItemRestDialog({
     if (
       request.itemId &&
       data?.itemsMap[request.itemId] &&
-      (!isLiveNonMaster || getInventoryCount(trainer, request.itemId) > 0)
+      (!isLiveNonMaster || hasUsableItemStock(trainer, request.itemId))
     ) {
       setSelectedItemId(request.itemId);
       setConsumeFromBag(
-        isLiveNonMaster ? true : getInventoryCount(trainer, request.itemId) > 0,
+        isLiveNonMaster ? true : hasUsableItemStock(trainer, request.itemId),
       );
     } else {
-      const firstOwned = usableItems.find(
-        (it) => getInventoryCount(trainer, it.id) > 0,
+      const firstOwned = usableItems.find((it) =>
+        hasUsableItemStock(trainer, it.id),
       );
       const fallback = firstOwned ?? (isLiveNonMaster ? undefined : usableItems[0]);
       setSelectedItemId(fallback?.id ?? '');
@@ -131,6 +139,21 @@ export function MasterItemRestDialog({
     ? data?.itemsMap[effectiveSelectedItemId]
     : undefined;
   const ownedQty = selectedItem ? getInventoryCount(trainer, selectedItem.id) : 0;
+  const openUnits = selectedItem
+    ? getOpenPotionUnits(trainer, selectedItem.id)
+    : 0;
+  const openCapacity = selectedItem
+    ? (MULTI_DOSE_POTION_UNITS[selectedItem.id] ?? 0)
+    : 0;
+  const hasUsableStock = selectedItem
+    ? hasUsableItemStock(trainer, selectedItem.id)
+    : false;
+  const selectedStockSummary =
+    openUnits > 0 && openCapacity > 0
+      ? ownedQty > 0
+        ? `×${ownedQty} chiuse + ${openUnits}/${openCapacity} unità aperte`
+        : `${openUnits}/${openCapacity} unità nella boccetta aperta`
+      : String(ownedQty);
   const targetPokemon =
     team.find((p) => p.instanceId === targetPokemonId) ?? team[0] ?? null;
 
@@ -144,7 +167,7 @@ export function MasterItemRestDialog({
 
   const handleApplyItem = async () => {
     if (busy || !data || !selectedItem || !targetPokemon) return;
-    if (isLiveNonMaster && ownedQty <= 0) {
+    if (isLiveNonMaster && !hasUsableStock) {
       setFeedbackMsg(
         'Non possiedi questo oggetto nello Zaino: seleziona un oggetto disponibile oppure conferma senza consumare oggetti.',
       );
@@ -154,15 +177,17 @@ export function MasterItemRestDialog({
     if (!sp) return;
     const shouldConsume = isLiveNonMaster
       ? true
-      : consumeFromBag && ownedQty > 0;
-    const res = applyItemToPokemon(
-      trainer,
-      targetPokemon,
-      sp,
-      selectedItem,
-      activeDefenseMode,
-      { inBattle: false, consumeFromBag: shouldConsume },
-    );
+      : consumeFromBag && hasUsableStock;
+    const res = applyTrainerItemToPokemon({
+      applyItem: applyItemToPokemon,
+      pokemon: targetPokemon,
+      species: sp,
+      item: selectedItem,
+      defenseMode: activeDefenseMode,
+      inBattle: false,
+      consumeFromBag: shouldConsume,
+      commitPokemon: true,
+    });
     if (!res.ok) {
       setFeedbackMsg(res.messageIt);
       return;
@@ -170,10 +195,6 @@ export function MasterItemRestDialog({
     setBusy(true);
     setFeedbackMsg(null);
     try {
-      if (shouldConsume) {
-        updateTrainer({ inventory: res.updatedTrainer.inventory });
-      }
-      updatePokemon(targetPokemon.instanceId, res.updatedPokemon);
       if (isLive) {
         const flushRes = await useRoomStore.getState().flushPendingSync();
         if (!flushRes.ok) {
@@ -464,18 +485,24 @@ export function MasterItemRestDialog({
                           setConsumeFromBag(
                             isLiveNonMaster
                               ? true
-                              : getInventoryCount(trainer, nextId) > 0,
+                              : hasUsableItemStock(trainer, nextId),
                           );
                           setFeedbackMsg(null);
                         }}
                         className="pr-input disabled:cursor-not-allowed disabled:opacity-60"
                       >
                         {usableItems.map((it) => {
-                          const qty = getInventoryCount(trainer, it.id);
+                          const hasStock = hasUsableItemStock(trainer, it.id);
+                          const stockLabel = formatItemStockLabel(
+                            trainer,
+                            it.id,
+                          );
                           return (
                             <option key={it.id} value={it.id}>
                               {it.nameIt}{' '}
-                              {qty > 0 ? `(×${qty} nello Zaino)` : '(non in Zaino)'}
+                              {hasStock
+                                ? `(${stockLabel} nello Zaino)`
+                                : '(non in Zaino)'}
                             </option>
                           );
                         })}
@@ -494,11 +521,11 @@ export function MasterItemRestDialog({
                   )}
                 </div>
 
-                {ownedQty > 0 &&
+                {hasUsableStock &&
                   (isLiveNonMaster ? (
                     <p className="rounded-lg border border-[var(--pr-border)] bg-[var(--pr-surface-inset)] px-3 py-2 text-[var(--pr-text)]">
-                      Consumo automatico: verrà scalata 1 unità dallo Zaino
-                      (disponibili: {ownedQty}).
+                      Consumo automatico dallo Zaino (disponibili:{' '}
+                      {selectedStockSummary}).
                     </p>
                   ) : (
                     <label className="flex items-center gap-2 rounded-lg border border-[var(--pr-border)] bg-[var(--pr-surface-inset)] px-3 py-2 text-[var(--pr-text)]">
@@ -510,7 +537,7 @@ export function MasterItemRestDialog({
                         className="h-4 w-4 rounded accent-[var(--pr-accent-gold)]"
                       />
                       <span>
-                        Scala 1 unità dallo Zaino (disponibili: {ownedQty})
+                        Scala dallo Zaino (disponibili: {selectedStockSummary})
                       </span>
                     </label>
                   ))}
@@ -537,7 +564,7 @@ export function MasterItemRestDialog({
                     busy ||
                     !selectedItem ||
                     !targetPokemon ||
-                    (isLiveNonMaster && ownedQty <= 0)
+                    (isLiveNonMaster && !hasUsableStock)
                   }
                   onClick={() => void handleApplyItem()}
                   className="inline-flex min-h-11 w-full items-center justify-center gap-2 rounded-xl px-4 text-sm font-extrabold text-[var(--pr-on-emerald)] transition-opacity hover:opacity-95 disabled:cursor-not-allowed disabled:opacity-40"

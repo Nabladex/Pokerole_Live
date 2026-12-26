@@ -1,6 +1,7 @@
 import { STATUS_LABELS_IT } from './statuses';
 import { getEffectiveAttributeMax } from './leveling';
 import { calculateDerivedStats } from './ranks';
+export { sanitizeOpenPotionUnits } from './trainerNormalize';
 import type {
   DefenseRuleMode,
   ItemCategory,
@@ -38,6 +39,41 @@ export function getInventoryCount(
 ): number {
   const raw = trainer.inventory?.[itemId];
   return typeof raw === 'number' && Number.isFinite(raw) ? Math.max(0, raw) : 0;
+}
+
+export function getOpenPotionUnits(
+  trainer: Trainer,
+  itemId: string,
+): number {
+  const bottleCapacity = MULTI_DOSE_POTION_UNITS[itemId] ?? 0;
+  if (bottleCapacity <= 0) return 0;
+  const raw = trainer.openPotionUnits?.[itemId];
+  return typeof raw === 'number' && Number.isFinite(raw) && raw > 0
+    ? Math.floor(raw)
+    : 0;
+}
+
+export function hasUsableItemStock(
+  trainer: Trainer,
+  itemId: string,
+): boolean {
+  return getInventoryCount(trainer, itemId) > 0 || getOpenPotionUnits(trainer, itemId) > 0;
+}
+
+export function formatItemStockLabel(
+  trainer: Trainer,
+  itemId: string,
+): string {
+  const closed = getInventoryCount(trainer, itemId);
+  const open = getOpenPotionUnits(trainer, itemId);
+  const capacity = MULTI_DOSE_POTION_UNITS[itemId] ?? 0;
+  if (open > 0 && capacity > 0) {
+    if (closed > 0) {
+      return `×${closed} • ${open}/${capacity}u`;
+    }
+    return `${open}/${capacity}u aperta`;
+  }
+  return `×${closed}`;
 }
 
 export function adjustInventory(
@@ -774,20 +810,8 @@ export function applyItemToPokemon(
   const allowOverride = Boolean(options.allowMasterOverride);
   const bottleCapacity = MULTI_DOSE_POTION_UNITS[item.id] ?? 0;
   const isMultiDosePotion = bottleCapacity > 0;
-  const openUnitsRaw = isMultiDosePotion
-    ? trainer.openPotionUnits?.[item.id]
-    : undefined;
-  const openUnits =
-    typeof openUnitsRaw === 'number' &&
-    Number.isFinite(openUnitsRaw) &&
-    openUnitsRaw > 0
-      ? Math.floor(openUnitsRaw)
-      : 0;
-  const closedBottles = getInventoryCount(trainer, item.id);
-  if (
-    consume &&
-    (isMultiDosePotion ? openUnits <= 0 && closedBottles <= 0 : closedBottles <= 0)
-  ) {
+  const openUnits = getOpenPotionUnits(trainer, item.id);
+  if (consume && !hasUsableItemStock(trainer, item.id)) {
     return {
       ok: false,
       updatedTrainer: trainer,

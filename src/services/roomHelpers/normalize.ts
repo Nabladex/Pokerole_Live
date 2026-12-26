@@ -2,6 +2,7 @@ import {
   TRAINER_AGE_CONFIGS,
   TRAINER_SKILL_LABELS_IT,
   normalizePokedexTracker,
+  sanitizeOpenPotionUnits,
 } from '../../engine/trainerNormalize';
 import { createDefaultTurnTracker } from '../../engine/turnTrackerDefaults';
 import {
@@ -1159,6 +1160,7 @@ export function normalizeRoomPlayerEntry(entry: Partial<RoomPlayerEntry>): RoomP
       ? Math.max(0, Math.floor(safeEntry.money))
       : undefined;
   const inventory = normalizePlayerInventory(safeEntry.inventory);
+  const openPotionUnits = sanitizeOpenPotionUnits(safeEntry.openPotionUnits);
   const megaCharges =
     typeof safeEntry.megaCharges === 'number' && Number.isFinite(safeEntry.megaCharges)
       ? Math.max(0, Math.floor(safeEntry.megaCharges))
@@ -1184,6 +1186,7 @@ export function normalizeRoomPlayerEntry(entry: Partial<RoomPlayerEntry>): RoomP
     pcBox: normalizePcBox(safeEntry.pcBox),
     ...(money !== undefined ? { money } : {}),
     ...(inventory !== undefined ? { inventory } : {}),
+    ...(openPotionUnits !== undefined ? { openPotionUnits } : {}),
     ...(megaCharges !== undefined ? { megaCharges } : {}),
     pokedex,
     eggs,

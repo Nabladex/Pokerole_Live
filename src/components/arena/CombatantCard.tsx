@@ -3,8 +3,6 @@ import { AlertTriangle } from 'lucide-react';
 import {
   RANK_CONFIGS,
   STATUS_LABELS_IT,
-  applyItemToPokemon,
-  getInventoryCount,
   hasAbility,
   inflictStatus,
   normalizeTrainer,
@@ -12,6 +10,12 @@ import {
   rollInitiative,
   rollStatusRecovery,
 } from '../../engine';
+import {
+  applyItemToPokemon,
+  formatItemStockLabel,
+  hasUsableItemStock,
+} from '../../engine/items';
+import { applyTrainerItemToPokemon } from '../../store/useGameStore';
 import { isAirBalloonActive } from '../../engine/heldItems';
 import type {
   PokemonType,
@@ -55,7 +59,6 @@ export function CombatantCard({
     setArenaActionNumber,
     setArenaModifier,
     resetArenaModifiers,
-    updateTrainer,
     setRoomActionNumber,
     setRoomModifier,
     resetRoomModifiers,
@@ -93,7 +96,7 @@ export function CombatantCard({
             (it.category === 'healing' ||
               it.category === 'status' ||
               it.category === 'berry') &&
-            getInventoryCount(normTrainer, it.id) > 0,
+            hasUsableItemStock(normTrainer, it.id),
         ),
       [data.items, normTrainer],
     );
@@ -1032,18 +1035,16 @@ export function CombatantCard({
                       key={item.id}
                       type="button"
                       onClick={() => {
-                        const res = applyItemToPokemon(
-                          normTrainer,
-                          pkmn,
-                          sp,
+                        const res = applyTrainerItemToPokemon({
+                          applyItem: applyItemToPokemon,
+                          pokemon: pkmn,
+                          species: sp,
                           item,
-                          activeDefenseMode,
-                          { inBattle: true, consumeFromBag: true },
-                        );
+                          defenseMode: activeDefenseMode,
+                          inBattle: true,
+                          consumeFromBag: true,
+                        });
                         if (res.ok) {
-                          updateTrainer({
-                            inventory: res.updatedTrainer.inventory,
-                          });
                           mutateCombatantPokemon(
                             pkmnTargetId,
                             res.updatedPokemon,
@@ -1065,7 +1066,7 @@ export function CombatantCard({
                       }}
                       className="pr-btn-compact rounded border border-[var(--pr-accent-emerald)]/35 bg-[var(--pr-accent-emerald)]/10 px-2 py-0.5 text-[10px] font-semibold text-[var(--pr-accent-emerald)] hover:bg-[var(--pr-accent-emerald)]/20"
                     >
-                      {item.nameIt} (×{getInventoryCount(normTrainer, item.id)})
+                      {item.nameIt} ({formatItemStockLabel(normTrainer, item.id)})
                     </button>
                   ))}
                 </div>
