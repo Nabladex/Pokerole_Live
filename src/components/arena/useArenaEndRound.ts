@@ -1,6 +1,5 @@
 import { useRef } from 'react';
 import {
-  SCREEN_LABELS_IT,
   advanceTurn,
   calculateDerivedStats,
   getEffectiveTypesWithEnvironment,
@@ -23,6 +22,7 @@ import {
 } from '../../engine/arenaActionRules';
 import type { resolveBattleSides } from '../../engine/multiBattle';
 import type { GameData } from '../../hooks/useGameData';
+import { getLocalizedScreenLabel } from '../../i18n';
 import {
   applyEndOfRoundTickInArena,
   formatTurnTrackerLog,
@@ -305,7 +305,7 @@ export async function executeArenaEndRound(params: UseArenaEndRoundParams): Prom
         );
         messages.push(
           ...expiredAttackerScreens.map(
-            (sc) => `${SCREEN_LABELS_IT[sc]} (Attaccante) svanisce.`,
+            (sc) => `${getLocalizedScreenLabel(sc)} (Attaccante) svanisce.`,
           ),
         );
       }
@@ -315,7 +315,7 @@ export async function executeArenaEndRound(params: UseArenaEndRoundParams): Prom
         );
         messages.push(
           ...expiredDefenderScreens.map(
-            (sc) => `${SCREEN_LABELS_IT[sc]} (Difensore) svanisce.`,
+            (sc) => `${getLocalizedScreenLabel(sc)} (Difensore) svanisce.`,
           ),
         );
       }

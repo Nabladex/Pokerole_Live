@@ -12,12 +12,16 @@ import {
   X,
 } from 'lucide-react';
 import {
-  STATUS_LABELS_IT,
   getEffectiveAttributeMax,
   getEffectiveAttributeMin,
   type EvolutionReadinessResult,
   type calculateDerivedStats,
 } from '../engine';
+import {
+  getLocalizedNatureLabel,
+  getLocalizedStatusLabel,
+  useI18n,
+} from '../i18n';
 import {
   areAbilityDetailsLoaded,
   ensureAbilityDetails,
@@ -145,6 +149,7 @@ export function PlayerSummarySheet({
   onSetHappiness,
   onSetLoyalty,
 }: PlayerSummarySheetProps) {
+  const { lang } = useI18n();
   const [statusPopoverPokemonId, setStatusPopoverPokemonId] = useState<
     string | null
   >(null);
@@ -278,7 +283,9 @@ export function PlayerSummarySheet({
                     Natura
                   </span>
                   <span className="truncate font-bold text-[var(--pr-text)]">
-                    {pokemon.nature || '—'}
+                    {pokemon.nature
+                      ? getLocalizedNatureLabel(pokemon.nature, lang)
+                      : '—'}
                   </span>
                 </div>
                 {pokemon.notes ? (
@@ -400,7 +407,7 @@ export function PlayerSummarySheet({
                 </span>
               ) : (
                 statuses.map((st, idx) => {
-                  const statusLabel = STATUS_LABELS_IT[st.id] ?? st.id;
+                  const statusLabel = getLocalizedStatusLabel(st.id, lang);
                   return (
                     <span
                       key={`${st.id}-${idx}`}
@@ -456,7 +463,9 @@ export function PlayerSummarySheet({
                       className="pr-btn-compact inline-flex min-h-7 items-center gap-1.5 rounded-md border border-[var(--pr-border)] bg-[var(--pr-surface-alt)] px-2 py-1 text-left text-[10px] font-semibold text-[var(--pr-text)] transition-colors hover:border-[#D99B26] hover:bg-[var(--pr-surface-hover)]"
                     >
                       <StatusIcon status={statusId} size={11} className="shrink-0" />
-                      <span className="truncate">{STATUS_LABELS_IT[statusId]}</span>
+                      <span className="truncate">
+                        {getLocalizedStatusLabel(statusId, lang)}
+                      </span>
                     </button>
                   ))}
                 </div>
@@ -860,7 +869,9 @@ export function PlayerSummarySheet({
                 Natura
               </p>
               <p className="font-display text-xs font-extrabold text-[var(--pr-text)]">
-                {pokemon.nature || '—'}
+                {pokemon.nature
+                  ? getLocalizedNatureLabel(pokemon.nature, lang)
+                  : '—'}
               </p>
             </div>
             <div className="rounded-xl border border-[var(--pr-border)] bg-[var(--pr-surface-alt)] px-3 py-2">

@@ -3,7 +3,12 @@ import {
   areMoveDetailsLoaded,
   ensureMoveDetails,
 } from '../../hooks/useGameData';
-import type { MoveData, MoveTarget, PokemonType, TypeChart } from '../../types';
+import {
+  getLocalizedMoveCategoryLabel,
+  getLocalizedMoveTargetLabel,
+  useI18n,
+} from '../../i18n';
+import type { MoveData, PokemonType, TypeChart } from '../../types';
 import {
   COREBOOK_TYPE_COLORS,
   MoveCategoryIcon,
@@ -30,22 +35,6 @@ export interface MoveFormulaPill {
   kind: 'formula' | 'dynamic';
   text: string;
 }
-
-const CATEGORY_LABELS_IT: Record<MoveData['category'], string> = {
-  Physical: 'Fisico',
-  Special: 'Speciale',
-  Support: 'Supporto',
-};
-
-const TARGET_LABELS_IT: Record<MoveTarget, string> = {
-  single: 'Singolo',
-  allFoes: 'Tutti i nemici',
-  self: 'Sé stesso',
-  ally: 'Alleato',
-  allies: 'Alleati',
-  area: 'Area',
-  battlefield: 'Campo',
-};
 
 function getMoveTypeColor(type: PokemonType, typeChart: TypeChart): string {
   return COREBOOK_TYPE_COLORS[type] ?? typeChart[type]?.color ?? '#7D8591';
@@ -229,6 +218,7 @@ export function ArenaMoveCard({
   onKeyDown,
   buttonRef,
 }: ArenaMoveCardProps) {
+  const { lang } = useI18n();
   const color = getMoveTypeColor(effectiveType, typeChart);
   const title = displayName ?? move.nameIt;
   const resolvedPower =
@@ -298,7 +288,7 @@ export function ArenaMoveCard({
             category={move.category}
             size={15}
             className="shrink-0 rounded-[2px] border border-white/25"
-            title={CATEGORY_LABELS_IT[move.category] ?? move.category}
+            title={getLocalizedMoveCategoryLabel(move.category, lang)}
           />
         </div>
       </div>
@@ -339,7 +329,7 @@ export function ArenaMoveCard({
             <MoveTargetIcon
               target={targetIconId}
               size={18}
-              title={`Bersaglio: ${TARGET_LABELS_IT[move.target] ?? move.target}`}
+              title={`Bersaglio: ${getLocalizedMoveTargetLabel(move.target, lang)}`}
             />
             {effectIcons.map((ic) => (
               <MoveEffectIcon
@@ -399,6 +389,7 @@ export function SelectedMoveInspector({
   accuracyFormula,
   damageFormula,
 }: SelectedMoveInspectorProps) {
+  const { lang } = useI18n();
   useEffect(() => {
     if (areMoveDetailsLoaded()) return;
     void ensureMoveDetails().catch(() => {});
@@ -409,7 +400,7 @@ export function SelectedMoveInspector({
   const resolvedPower =
     powerLabel ?? (move.category === 'Support' ? 'Supporto' : `POT ${move.power}`);
   const targetIconId = normalizeMoveTargetId(move.target);
-  const targetLabel = TARGET_LABELS_IT[move.target] ?? move.target;
+  const targetLabel = getLocalizedMoveTargetLabel(move.target, lang);
   const traitPills = getMechanicalTraitPills(move);
   const hasFormulaStrip = Boolean(
     accuracyFormula || damageFormula || formulaPills.length > 0,
@@ -437,7 +428,7 @@ export function SelectedMoveInspector({
           <TypeBadge type={effectiveType} typeChart={typeChart} size="xs" />
           <span className="inline-flex items-center gap-1 rounded border border-[var(--pr-border)] bg-[var(--pr-surface-alt)] px-1.5 py-0.5 text-[10px] font-bold text-[var(--pr-text)]">
             <MoveCategoryIcon category={move.category} size={12} />
-            <span>{CATEGORY_LABELS_IT[move.category] ?? move.category}</span>
+            <span>{getLocalizedMoveCategoryLabel(move.category, lang)}</span>
           </span>
           <span className="font-mono-num rounded border border-[var(--pr-border)] bg-[var(--pr-surface-alt)] px-1.5 py-0.5 text-[10px] font-bold text-[var(--pr-text)]">
             {resolvedPower}

@@ -14,13 +14,17 @@ import {
   POKEROLE_NATURES_IT,
   RANK_CONFIGS,
   RANK_ORDER,
-  STATUS_LABELS_IT,
   TRAINER_AGE_CONFIGS,
   TRAINER_SKILL_GROUPS,
   calculateTrainerDerivedStats,
   evaluateTrainerRankPromotion,
   normalizeTrainer,
 } from '../engine';
+import {
+  getLocalizedNatureLabel,
+  getLocalizedStatusLabel,
+  useI18n,
+} from '../i18n';
 import { useRovingTablist } from '../hooks/useRovingTablist';
 import { FormField } from './ui/FormField';
 import { useGameStore } from '../store/useGameStore';
@@ -162,6 +166,7 @@ function clampInt(
 }
 
 export function TrainerDialog({ open, onClose }: TrainerDialogProps) {
+  const { lang } = useI18n();
   const dialogRef = useRef<HTMLDialogElement>(null);
   const avatarInputRef = useRef<HTMLInputElement>(null);
   const [avatarBusy, setAvatarBusy] = useState(false);
@@ -617,7 +622,7 @@ export function TrainerDialog({ open, onClose }: TrainerDialogProps) {
                   >
                     {POKEROLE_NATURES_IT.map((n) => (
                       <option key={n} value={n}>
-                        {n}
+                        {getLocalizedNatureLabel(n, lang)}
                       </option>
                     ))}
                   </select>
@@ -755,7 +760,7 @@ export function TrainerDialog({ open, onClose }: TrainerDialogProps) {
                         }`}
                       >
                         <StatusIcon status={stId} size={12} />
-                        {STATUS_LABELS_IT[stId]}
+                        {getLocalizedStatusLabel(stId, lang)}
                       </button>
                     );
                   })}

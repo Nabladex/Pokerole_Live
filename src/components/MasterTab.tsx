@@ -1,4 +1,8 @@
-import { SCENE_ENVIRONMENT_LABELS_IT, TIME_OF_DAY_LABELS_IT } from '../engine';
+import {
+  getLocalizedSceneEnvironmentLabel,
+  getLocalizedTimeOfDayLabel,
+  useI18n,
+} from '../i18n';
 import salamenceSketchImg from '../assets/corebook/sketches/salamence.webp';
 import { MasterPlayerInspectorDialog } from './MasterPlayerInspectorDialog';
 import { D6SuccessIcon, GymBadgeIcon, PokeballIcon, RankIcon } from './icons';
@@ -23,6 +27,7 @@ import { useMasterTabController } from './master/useMasterTabController';
 import type { MasterTabProps } from './master/types';
 
 export function MasterTab({ data }: MasterTabProps) {
+  const { lang } = useI18n();
   const ctrl = useMasterTabController(data);
   const {
     setAccordionRef,
@@ -103,8 +108,8 @@ export function MasterTab({ data }: MasterTabProps) {
                   <span className="font-mono-num font-bold">
                     {activeSceneClock.day}
                   </span>{' '}
-                  • {TIME_OF_DAY_LABELS_IT[activeSceneClock.timeOfDay]} •{' '}
-                  {SCENE_ENVIRONMENT_LABELS_IT[activeSceneClock.environment]}
+                  • {getLocalizedTimeOfDayLabel(activeSceneClock.timeOfDay, lang)} •{' '}
+                  {getLocalizedSceneEnvironmentLabel(activeSceneClock.environment, lang)}
                 </span>
                 {activeExtendedCheck && activeExtendedCheck.status === 'active' && (
                   <span className="inline-flex items-center gap-1 rounded-md border border-[var(--pr-accent-gold)]/50 bg-amber-500/15 px-2 py-0.5 font-bold text-[var(--pr-accent-gold)]">

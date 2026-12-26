@@ -2,6 +2,7 @@ import { makeCombatantRef } from '../../services/roomHelpers';
 import { AlertTriangle, Archive, RotateCcw, Sparkles, Swords, Trash2, X } from 'lucide-react';
 import { POKEROLE_NATURES_IT, RANK_CONFIGS, getInventoryCount, getRetrainTpCost } from '../../engine';
 import type { GameData } from '../../hooks/useGameData';
+import { getLocalizedNatureLabel, useI18n } from '../../i18n';
 import { RankIcon } from '../icons';
 import { PokemonSprite } from '../PokemonSprite';
 import { RankBadge } from '../RankBadge';
@@ -19,6 +20,7 @@ interface PokemonEditorPanelProps {
 }
 
 export function PokemonEditorPanel({ ctx, data }: PokemonEditorPanelProps) {
+  const { lang } = useI18n();
   const {
     derived,
     effectiveMasterRankCeilingOverride,
@@ -209,7 +211,7 @@ export function PokemonEditorPanel({ ctx, data }: PokemonEditorPanelProps) {
                 >
                   {POKEROLE_NATURES_IT.map((n) => (
                     <option key={n} value={n}>
-                      {n}
+                      {getLocalizedNatureLabel(n, lang)}
                     </option>
                   ))}
                 </select>
