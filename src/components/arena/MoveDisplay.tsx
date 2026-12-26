@@ -314,7 +314,7 @@ export function ArenaMoveCard({
                 Infallibile
               </span>
             ) : move.lowAccuracy ? (
-              <span className="font-mono-num rounded bg-[#B82525]/15 px-1 py-0.5 text-[10px] font-bold text-[var(--pr-pokedex-red)]">
+              <span className="font-mono-num rounded bg-[var(--pr-chip-crimson-bg)] px-1 py-0.5 text-[10px] font-bold text-[var(--pr-accent-crimson-text)]">
                 Prec −{move.lowAccuracy}
               </span>
             ) : null}
