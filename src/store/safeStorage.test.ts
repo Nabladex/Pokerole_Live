@@ -1,9 +1,14 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import {
+  classifyStorageError,
   createSafeStateStorage,
   dismissStorageWarning,
+  formatStorageWarningMessageIt,
   getStorageWarningState,
+  reportStorageWriteFailure,
+  reportStorageWriteSuccess,
   resetStorageWarningState,
+  subscribeStorageWarning,
 } from './safeStorage';
 import { appPersistedStorage } from './persistedStorage';
 import { selectPersistedState, useGameStore } from './useGameStore';
@@ -151,6 +156,226 @@ describe('safeStorage adapter and warning lifecycle', () => {
     useRoomStore.setState({ savedRoomCode: null });
     useGameStore.getState().resetToDefaults();
     appPersistedStorage.clearPending(undefined, { resetCommitted: true });
+  });
+
+  it('reports unavailable warning when getStorage returns null without throwing and clears once storage recovers', () => {
+    let backing: Storage | null = null;
+    const adapter = createSafeStateStorage({ getStorage: () => backing });
+
+    expect(() => adapter.setItem('null-storage-key', 'payload')).not.toThrow();
+    expect(adapter.getItem('null-storage-key')).toBe('payload');
+
+    const warning = getStorageWarningState();
+    expect(warning.active).toBe(true);
+    expect(warning.dismissed).toBe(false);
+    expect(warning.reason).toBe('unavailable');
+    expect(warning.failedKey).toBe('null-storage-key');
+    expect(warning.messageIt).toBe(formatStorageWarningMessageIt('unavailable'));
+
+    expect(() => adapter.removeItem('null-storage-key')).not.toThrow();
+    expect(adapter.getItem('null-storage-key')).toBeNull();
+
+    // Once backing storage becomes available, a successful write clears the warning
+    backing = makeMockStorage();
+    adapter.setItem('null-storage-key', 'persisted');
+    expect(backing.getItem('null-storage-key')).toBe('persisted');
+    expect(getStorageWarningState().active).toBe(false);
+    expect(getStorageWarningState().reason).toBeNull();
+  });
+
+  it('respects notifyOnWriteFailure: false for null storage, access errors, and write errors', () => {
+    const nullAdapter = createSafeStateStorage({
+      getStorage: () => null,
+      notifyOnWriteFailure: false,
+    });
+    nullAdapter.setItem('silent-null', 'v1');
+    expect(nullAdapter.getItem('silent-null')).toBe('v1');
+    expect(getStorageWarningState().active).toBe(false);
+    expect(getStorageWarningState().reason).toBeNull();
+
+    const accessErrorAdapter = createSafeStateStorage({
+      getStorage: () => {
+        throw makeDomError('SecurityError', 'Blocked');
+      },
+      notifyOnWriteFailure: false,
+    });
+    accessErrorAdapter.setItem('silent-access', 'v2');
+    expect(accessErrorAdapter.getItem('silent-access')).toBe('v2');
+    expect(getStorageWarningState().active).toBe(false);
+
+    const writeErrorAdapter = createSafeStateStorage({
+      getStorage: () =>
+        makeMockStorage({
+          setItem: () => {
+            throw makeDomError('QuotaExceededError', 'Full');
+          },
+        }),
+      notifyOnWriteFailure: false,
+    });
+    writeErrorAdapter.setItem('silent-write', 'v3');
+    expect(writeErrorAdapter.getItem('silent-write')).toBe('v3');
+    expect(getStorageWarningState().active).toBe(false);
+  });
+
+  it('classifies unknown errors and primitive thrown values as unknown', () => {
+    expect(classifyStorageError(null)).toBe('unknown');
+    expect(classifyStorageError(undefined)).toBe('unknown');
+    expect(classifyStorageError('disk full')).toBe('unknown');
+    expect(classifyStorageError(500)).toBe('unknown');
+    expect(classifyStorageError(new Error('Unexpected I/O failure'))).toBe('unknown');
+
+    const genericErrorAdapter = createSafeStateStorage({
+      getStorage: () =>
+        makeMockStorage({
+          setItem: () => {
+            throw new Error('Unexpected I/O failure');
+          },
+        }),
+    });
+    genericErrorAdapter.setItem('unknown-err-key', 'v1');
+    expect(getStorageWarningState()).toEqual({
+      active: true,
+      dismissed: false,
+      reason: 'unknown',
+      messageIt: formatStorageWarningMessageIt('unknown'),
+      failedKey: 'unknown-err-key',
+    });
+
+    resetStorageWarningState();
+    const primitiveThrowAdapter = createSafeStateStorage({
+      getStorage: () =>
+        makeMockStorage({
+          setItem: () => {
+            throw 'raw-string-error';
+          },
+        }),
+    });
+    primitiveThrowAdapter.setItem('primitive-err-key', 'v2');
+    expect(getStorageWarningState().reason).toBe('unknown');
+    expect(getStorageWarningState().failedKey).toBe('primitive-err-key');
+  });
+
+  it('classifies legacy quota errors (NS_ERROR_DOM_QUOTA_REACHED, code 22, code 1014) as quota', () => {
+    const legacyErrors: unknown[] = [
+      makeDomError('NS_ERROR_DOM_QUOTA_REACHED', 'Firefox legacy quota'),
+      { name: 'DOMException', code: 22 },
+      { name: 'DOMException', code: 1014 },
+    ];
+
+    for (const [index, legacyError] of legacyErrors.entries()) {
+      resetStorageWarningState();
+      expect(classifyStorageError(legacyError)).toBe('quota');
+
+      const adapter = createSafeStateStorage({
+        getStorage: () =>
+          makeMockStorage({
+            setItem: () => {
+              throw legacyError;
+            },
+          }),
+      });
+      const key = `legacy-quota-${index}`;
+      adapter.setItem(key, 'data');
+      const warning = getStorageWarningState();
+      expect(warning.active).toBe(true);
+      expect(warning.reason).toBe('quota');
+      expect(warning.failedKey).toBe(key);
+      expect(warning.messageIt).toBe(formatStorageWarningMessageIt('quota'));
+    }
+  });
+
+  it('notifies subscribeStorageWarning listeners on state transitions and stops after unsubscribe', () => {
+    const listener = vi.fn();
+    const unsubscribe = subscribeStorageWarning(listener);
+
+    reportStorageWriteFailure(makeDomError('QuotaExceededError', 'Full'), 'k1');
+    expect(listener).toHaveBeenCalledTimes(1);
+
+    dismissStorageWarning();
+    expect(listener).toHaveBeenCalledTimes(2);
+
+    // Dismissing again when already dismissed is a no-op
+    dismissStorageWarning();
+    expect(listener).toHaveBeenCalledTimes(2);
+
+    reportStorageWriteSuccess();
+    expect(listener).toHaveBeenCalledTimes(3);
+
+    // Succeeding again when already inactive is a no-op
+    reportStorageWriteSuccess();
+    expect(listener).toHaveBeenCalledTimes(3);
+
+    unsubscribe();
+
+    reportStorageWriteFailure(makeDomError('SecurityError', 'Blocked'), 'k2');
+    dismissStorageWarning();
+    reportStorageWriteSuccess();
+    expect(listener).toHaveBeenCalledTimes(3);
+  });
+
+  it('suppresses duplicate failures for the same reason and failedKey while notifying on distinct failures', () => {
+    const listener = vi.fn();
+    const unsubscribe = subscribeStorageWarning(listener);
+
+    try {
+      reportStorageWriteFailure(null, 'same-key', 'unavailable');
+      const firstState = getStorageWarningState();
+      expect(listener).toHaveBeenCalledTimes(1);
+
+      // Identical reason + failedKey -> suppressed
+      reportStorageWriteFailure(null, 'same-key', 'unavailable');
+      expect(listener).toHaveBeenCalledTimes(1);
+      expect(getStorageWarningState()).toBe(firstState);
+
+      // Different failedKey with same reason -> notifies and updates
+      reportStorageWriteFailure(null, 'other-key', 'unavailable');
+      expect(listener).toHaveBeenCalledTimes(2);
+      expect(getStorageWarningState().failedKey).toBe('other-key');
+
+      // Different reason with same failedKey -> notifies and updates
+      reportStorageWriteFailure(makeDomError('QuotaExceededError', 'Full'), 'other-key');
+      expect(listener).toHaveBeenCalledTimes(3);
+      expect(getStorageWarningState().reason).toBe('quota');
+    } finally {
+      unsubscribe();
+    }
+  });
+
+  it('preserves dismissed state across distinct failures until a write succeeds', () => {
+    const listener = vi.fn();
+    const unsubscribe = subscribeStorageWarning(listener);
+
+    try {
+      reportStorageWriteFailure(null, 'k1', 'unavailable');
+      expect(getStorageWarningState().dismissed).toBe(false);
+
+      dismissStorageWarning();
+      expect(getStorageWarningState().dismissed).toBe(true);
+      expect(listener).toHaveBeenCalledTimes(2);
+
+      // Distinct failure (different reason and key) keeps dismissed: true
+      reportStorageWriteFailure(makeDomError('QuotaExceededError', 'Full'), 'k2');
+      expect(listener).toHaveBeenCalledTimes(3);
+      expect(getStorageWarningState()).toEqual({
+        active: true,
+        dismissed: true,
+        reason: 'quota',
+        messageIt: formatStorageWarningMessageIt('quota'),
+        failedKey: 'k2',
+      });
+
+      // After a successful write clears the warning, a new failure starts undismissed
+      reportStorageWriteSuccess();
+      expect(getStorageWarningState().active).toBe(false);
+      expect(getStorageWarningState().dismissed).toBe(false);
+
+      reportStorageWriteFailure(makeDomError('SecurityError', 'Denied'), 'k3');
+      expect(getStorageWarningState().active).toBe(true);
+      expect(getStorageWarningState().dismissed).toBe(false);
+      expect(getStorageWarningState().reason).toBe('security');
+    } finally {
+      unsubscribe();
+    }
   });
 });
 

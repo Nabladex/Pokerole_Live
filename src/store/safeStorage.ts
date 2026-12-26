@@ -67,8 +67,9 @@ export function formatStorageWarningMessageIt(
 export function reportStorageWriteFailure(
   error: unknown,
   failedKey: string | null = null,
+  reasonOverride?: StorageWarningReason,
 ): void {
-  const reason = classifyStorageError(error);
+  const reason = reasonOverride ?? classifyStorageError(error);
   const messageIt = formatStorageWarningMessageIt(reason);
   if (
     warningState.active &&
@@ -193,8 +194,12 @@ export function createSafeStateStorage(
       const { storage, error: accessError } = getBackingStorage();
       if (!storage) {
         memoryFallback.set(name, value);
-        if (shouldNotify && accessError !== null) {
-          reportStorageWriteFailure(accessError, name);
+        if (shouldNotify) {
+          if (accessError !== null) {
+            reportStorageWriteFailure(accessError, name);
+          } else {
+            reportStorageWriteFailure(null, name, 'unavailable');
+          }
         }
         return;
       }
