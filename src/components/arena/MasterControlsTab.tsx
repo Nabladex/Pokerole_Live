@@ -118,7 +118,7 @@ export const MasterControlsTab = memo(function MasterControlsTab({
                   key: 'allowFreeTransformations',
                   label: 'Trasformazioni libere',
                   activeClass:
-                    'border-[var(--pr-accent-violet)]/60 bg-[var(--pr-accent-violet)]/20 text-[var(--pr-accent-violet)]',
+                    'border-[var(--pr-accent-violet)]/60 bg-[var(--pr-chip-violet-bg)] text-[var(--pr-accent-violet-text)]',
                 },
                 {
                   key: 'dynamaxSpotActive',
@@ -130,13 +130,13 @@ export const MasterControlsTab = memo(function MasterControlsTab({
                   key: 'hideMoveEffectiveness',
                   label: 'Nascondi efficacia mosse',
                   activeClass:
-                    'border-[var(--pr-accent-gold)]/60 bg-[var(--pr-accent-gold)]/20 text-[var(--pr-accent-gold)]',
+                    'border-[var(--pr-accent-gold)]/60 bg-[var(--pr-chip-gold-bg)] text-[var(--pr-accent-gold-text)]',
                 },
                 {
                   key: 'freePokeballs',
                   label: 'Poké Ball illimitate',
                   activeClass:
-                    'border-[var(--pr-accent-emerald)]/60 bg-[var(--pr-accent-emerald)]/20 text-[var(--pr-accent-emerald)]',
+                    'border-[var(--pr-accent-emerald)]/60 bg-[var(--pr-chip-emerald-bg)] text-[var(--pr-accent-emerald-text)]',
                 },
               ] as Array<{
                 key: keyof MasterBattleOptions;
@@ -339,7 +339,7 @@ export const MasterControlsTab = memo(function MasterControlsTab({
                         }}
                         className={`pr-btn-compact rounded-md px-2 py-1 text-[11px] font-semibold ${
                           active
-                            ? 'border border-[var(--pr-accent-sky)] bg-[var(--pr-accent-sky)]/20 text-[var(--pr-accent-sky)]'
+                            ? 'border border-[var(--pr-accent-sky)] bg-[var(--pr-chip-sky-bg)] text-[var(--pr-accent-sky-text)]'
                             : 'border border-[var(--pr-border-strong)] bg-[var(--pr-surface)] text-[var(--pr-text-muted)]'
                         }`}
                       >
@@ -385,7 +385,7 @@ export const MasterControlsTab = memo(function MasterControlsTab({
                         }}
                         className={`pr-btn-compact rounded-md px-2 py-1 text-[11px] font-semibold ${
                           active
-                            ? 'border border-[var(--pr-accent-emerald)]/60 bg-[var(--pr-accent-emerald)]/20 text-[var(--pr-accent-emerald)]'
+                            ? 'border border-[var(--pr-accent-emerald)]/60 bg-[var(--pr-chip-emerald-bg)] text-[var(--pr-accent-emerald-text)]'
                             : 'border border-[var(--pr-border-strong)] bg-[var(--pr-surface)] text-[var(--pr-text-muted)]'
                         }`}
                       >
@@ -421,7 +421,7 @@ export const MasterControlsTab = memo(function MasterControlsTab({
                     }}
                     className={`pr-btn-compact rounded-md px-2 py-1 text-[11px] font-semibold ${
                       active
-                        ? 'border border-[var(--pr-accent-gold)] bg-[var(--pr-accent-gold)]/20 text-[var(--pr-accent-gold)]'
+                        ? 'border border-[var(--pr-accent-gold)] bg-[var(--pr-chip-gold-bg)] text-[var(--pr-accent-gold-text)]'
                         : 'border border-[var(--pr-border-strong)] bg-[var(--pr-surface)] text-[var(--pr-text-muted)]'
                     }`}
                   >
@@ -468,7 +468,7 @@ export const MasterControlsTab = memo(function MasterControlsTab({
                   logCombatEvent('status', hzEvents.join(' • '));
                 }
               }}
-              className="w-full rounded-lg border border-[var(--pr-accent-gold)]/40 bg-[var(--pr-accent-gold)]/15 px-2.5 py-1.5 text-xs font-semibold text-[var(--pr-accent-gold)] hover:bg-[var(--pr-accent-gold)]/25 disabled:opacity-40"
+              className="w-full rounded-lg border border-[var(--pr-accent-gold)]/40 bg-[var(--pr-chip-gold-bg)] px-2.5 py-1.5 text-xs font-semibold text-[var(--pr-accent-gold-text)] hover:bg-[var(--pr-accent-gold)]/25 disabled:opacity-40"
             >
               Applica Trappole all&apos;Ingresso del Difensore
             </button>

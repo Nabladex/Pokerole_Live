@@ -240,7 +240,7 @@ export const MasterActionsTab = memo(function MasterActionsTab({
                           );
                         }
                       }}
-                      className="rounded-lg border border-[var(--pr-accent-violet)]/50 bg-[var(--pr-accent-violet)]/15 px-3 py-1.5 text-xs font-bold text-[var(--pr-accent-violet)] hover:bg-[var(--pr-accent-violet)]/25 disabled:opacity-40"
+                      className="rounded-lg border border-[var(--pr-accent-violet)]/50 bg-[var(--pr-chip-violet-bg)] px-3 py-1.5 text-xs font-bold text-[var(--pr-accent-violet-text)] hover:bg-[var(--pr-accent-violet)]/25 disabled:opacity-40"
                     >
                       {canIgnoreMorePain
                         ? `✨ Ignora Dolore −1 PV (${formatCombatantDisplayName(attacker)}: ${attacker.currentWill} PV)`
@@ -291,7 +291,7 @@ export const MasterActionsTab = memo(function MasterActionsTab({
                         }
                         logCombatEvent('info', res.messageIt);
                       }}
-                      className="pr-btn-compact rounded-lg border border-[var(--pr-accent-emerald)]/40 bg-[var(--pr-accent-emerald)]/15 px-2.5 py-1 text-[11px] font-semibold text-[var(--pr-accent-emerald)] hover:bg-[var(--pr-accent-emerald)]/25"
+                      className="pr-btn-compact rounded-lg border border-[var(--pr-accent-emerald)]/40 bg-[var(--pr-chip-emerald-bg)] px-2.5 py-1 text-[11px] font-semibold text-[var(--pr-accent-emerald-text)] hover:bg-[var(--pr-accent-emerald)]/25"
                     >
                       {item.nameIt} ({formatItemStockLabel(normTrainer, item.id)}
                       )
@@ -383,8 +383,8 @@ export const MasterActionsTab = memo(function MasterActionsTab({
                           onClick={() => handleUseDefenderReactionMove(rm)}
                           className={`pr-btn-compact rounded border px-2 py-1 text-[11px] font-semibold ${
                             pr.targetImmune
-                              ? 'border-[var(--pr-accent-gold)]/50 bg-[var(--pr-accent-gold)]/15 text-[var(--pr-accent-gold)] hover:bg-[var(--pr-accent-gold)]/25'
-                              : 'border-[var(--pr-accent-sky)]/40 bg-[var(--pr-accent-sky)]/15 text-[var(--pr-accent-sky)] hover:bg-[var(--pr-accent-sky)]/25'
+                              ? 'border-[var(--pr-accent-gold)]/50 bg-[var(--pr-chip-gold-bg)] text-[var(--pr-accent-gold-text)] hover:bg-[var(--pr-accent-gold)]/25'
+                              : 'border-[var(--pr-accent-sky)]/40 bg-[var(--pr-chip-sky-bg)] text-[var(--pr-accent-sky-text)] hover:bg-[var(--pr-accent-sky)]/25'
                           }`}
                         >
                           Reaz: {rm.nameIt}
@@ -399,7 +399,7 @@ export const MasterActionsTab = memo(function MasterActionsTab({
 
             <div className="space-y-1.5">
               {attacker && (attacker.trappedRounds ?? 0) > 0 && (
-                <div className="rounded-lg border border-[var(--pr-accent-gold)]/45 bg-[var(--pr-accent-gold)]/15 px-2.5 py-1.5 text-[11px] text-[var(--pr-accent-gold)]">
+                <div className="rounded-lg border border-[var(--pr-accent-gold)]/45 bg-[var(--pr-chip-gold-bg)] px-2.5 py-1.5 text-[11px] text-[var(--pr-accent-gold-text)]">
                   <div className="font-bold">
                     🕸️ {attacker.nickname} è Intrappolato (
                     {attacker.trappedRounds}R)
@@ -422,7 +422,7 @@ export const MasterActionsTab = memo(function MasterActionsTab({
                 (hasAbility(attacker.abilityId, 'run-away', 'fugafacile') ||
                   getHeldItemBattleMetadata(attacker.heldItem)
                     .smokeBallGuaranteedEscape) && (
-                  <div className="rounded-lg border border-[var(--pr-accent-emerald)]/40 bg-[var(--pr-accent-emerald)]/10 px-2.5 py-1 text-[11px] text-[var(--pr-accent-emerald)]">
+                  <div className="rounded-lg border border-[var(--pr-accent-emerald)]/40 bg-[var(--pr-chip-emerald-bg)] px-2.5 py-1 text-[11px] text-[var(--pr-accent-emerald-text)]">
                     ✨ Fuga automatica attiva (
                     {hasAbility(attacker.abilityId, 'run-away', 'fugafacile')
                       ? 'Fugafacile'
@@ -445,7 +445,7 @@ export const MasterActionsTab = memo(function MasterActionsTab({
                   role="status"
                   className={`space-y-1.5 rounded-lg border px-2.5 py-1.5 text-[11px] ${
                     lastWildEscapeResult.escaped
-                      ? 'border-[var(--pr-accent-emerald)]/50 bg-[var(--pr-accent-emerald)]/15 text-[var(--pr-accent-emerald)]'
+                      ? 'border-[var(--pr-accent-emerald)]/50 bg-[var(--pr-chip-emerald-bg)] text-[var(--pr-accent-emerald-text)]'
                       : 'border-[var(--pr-accent-crimson)]/40 bg-[var(--pr-accent-crimson)]/10 text-[var(--pr-accent-crimson-text)]'
                   }`}
                 >
@@ -541,7 +541,7 @@ export const MasterActionsTab = memo(function MasterActionsTab({
                           const res = rollTrainerManeuver(trainer, mid);
                           logCombatEvent('info', res.summaryText);
                         }}
-                        className="pr-btn-compact rounded bg-[var(--pr-accent-violet)]/20 px-2 py-0.5 text-[10px] font-semibold text-[var(--pr-accent-violet)] hover:bg-[var(--pr-accent-violet)]/30"
+                        className="pr-btn-compact rounded bg-[var(--pr-chip-violet-bg)] px-2 py-0.5 text-[10px] font-semibold text-[var(--pr-accent-violet-text)] hover:bg-[var(--pr-accent-violet)]/20"
                       >
                         {NEUTRAL_MANEUVERS[mid].nameIt.split(' (')[0]}
                       </button>
@@ -658,7 +658,7 @@ export const MasterActionsTab = memo(function MasterActionsTab({
                         setIsNightOverride(null);
                         setInWaterOverride(null);
                       }}
-                      className="pr-btn-compact rounded border border-[var(--pr-accent-gold)]/40 bg-[var(--pr-accent-gold)]/15 px-2 py-0.5 text-[11px] font-semibold text-[var(--pr-accent-gold)] hover:bg-[var(--pr-accent-gold)]/25"
+                      className="pr-btn-compact rounded border border-[var(--pr-accent-gold)]/40 bg-[var(--pr-chip-gold-bg)] px-2 py-0.5 text-[11px] font-semibold text-[var(--pr-accent-gold-text)] hover:bg-[var(--pr-accent-gold)]/25"
                     >
                       Ripristina da Scena
                     </button>
@@ -667,7 +667,7 @@ export const MasterActionsTab = memo(function MasterActionsTab({
 
                 <div className="flex flex-wrap items-center gap-3 text-xs text-[var(--pr-text-muted)]">
                   {masterBattleOptions.freePokeballs ? (
-                    <span className="inline-flex items-center gap-1.5 rounded-md border border-[var(--pr-accent-emerald)]/45 bg-[var(--pr-accent-emerald)]/15 px-2 py-0.5 text-[11px] font-semibold text-[var(--pr-accent-emerald)]">
+                    <span className="inline-flex items-center gap-1.5 rounded-md border border-[var(--pr-accent-emerald)]/45 bg-[var(--pr-chip-emerald-bg)] px-2 py-0.5 text-[11px] font-semibold text-[var(--pr-accent-emerald-text)]">
                       <PokeballIcon size={12} />
                       <span>Poké Ball illimitate (Override Master)</span>
                     </span>
@@ -802,7 +802,7 @@ export const MasterActionsTab = memo(function MasterActionsTab({
                           setRecruitBusy(false);
                         }
                       }}
-                      className="inline-flex items-center justify-center gap-1.5 rounded-lg border border-[var(--pr-accent-emerald)]/45 bg-[var(--pr-accent-emerald)]/15 px-3 py-2 text-xs font-bold text-[var(--pr-accent-emerald)] hover:bg-[var(--pr-accent-emerald)]/25 disabled:cursor-not-allowed disabled:opacity-45"
+                      className="inline-flex items-center justify-center gap-1.5 rounded-lg border border-[var(--pr-accent-emerald)]/45 bg-[var(--pr-chip-emerald-bg)] px-3 py-2 text-xs font-bold text-[var(--pr-accent-emerald-text)] hover:bg-[var(--pr-accent-emerald)]/25 disabled:cursor-not-allowed disabled:opacity-45"
                     >
                       <Heart className="h-3.5 w-3.5" aria-hidden="true" />
                       <span>Recluta per Amicizia</span>
@@ -811,7 +811,7 @@ export const MasterActionsTab = memo(function MasterActionsTab({
                 </div>
 
                 {addedCaughtMsg && (
-                  <p className="rounded-lg border border-[var(--pr-accent-gold)]/40 bg-[var(--pr-accent-gold)]/10 px-3 py-2 text-xs font-medium text-[var(--pr-accent-gold)]">
+                  <p className="rounded-lg border border-[var(--pr-accent-gold)]/40 bg-[var(--pr-chip-gold-bg)] px-3 py-2 text-xs font-medium text-[var(--pr-accent-gold-text)]">
                     {addedCaughtMsg}
                   </p>
                 )}
@@ -861,7 +861,7 @@ export const MasterActionsTab = memo(function MasterActionsTab({
                       )}
 
                       {ballFetchMsg && (
-                        <p className="rounded-lg border border-[var(--pr-accent-sky)]/45 bg-[var(--pr-accent-sky)]/15 px-3 py-2 text-xs font-semibold text-[var(--pr-accent-sky)]">
+                        <p className="rounded-lg border border-[var(--pr-accent-sky)]/45 bg-[var(--pr-chip-sky-bg)] px-3 py-2 text-xs font-semibold text-[var(--pr-accent-sky-text)]">
                           {ballFetchMsg}
                         </p>
                       )}

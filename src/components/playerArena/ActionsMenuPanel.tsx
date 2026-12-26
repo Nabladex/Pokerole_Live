@@ -40,7 +40,7 @@ export function ActionsMenuPanel({
                     type="button"
                     disabled={!canReact || isSelectedMoveNeverMiss}
                     onClick={() => p.onReaction('evasion')}
-                    className="inline-flex min-h-12 items-center justify-center gap-1.5 rounded-xl border-2 border-[var(--pr-accent-sky)]/55 bg-[var(--pr-accent-sky)]/12 px-2 text-sm font-bold text-[var(--pr-accent-sky)] transition-colors hover:bg-[var(--pr-accent-sky)]/20 disabled:cursor-not-allowed disabled:opacity-40"
+                    className="inline-flex min-h-12 items-center justify-center gap-1.5 rounded-xl border-2 border-[var(--pr-accent-sky)]/55 bg-[var(--pr-chip-sky-bg)] px-2 text-sm font-bold text-[var(--pr-accent-sky-text)] transition-colors hover:bg-[var(--pr-accent-sky)]/20 disabled:cursor-not-allowed disabled:opacity-40"
                   >
                     <D6SuccessIcon size={15} className="shrink-0" />
                     Schiva
@@ -51,7 +51,7 @@ export function ActionsMenuPanel({
                       !canReact || !p.hasClashMove || isSelectedMoveNeverMiss
                     }
                     onClick={() => p.onReaction('clash')}
-                    className="inline-flex min-h-12 items-center justify-center gap-1.5 rounded-xl border-2 border-[var(--pr-accent-violet)]/55 bg-[var(--pr-accent-violet)]/12 px-2 text-sm font-bold text-[var(--pr-accent-violet)] transition-colors hover:bg-[var(--pr-accent-violet)]/20 disabled:cursor-not-allowed disabled:opacity-40"
+                    className="inline-flex min-h-12 items-center justify-center gap-1.5 rounded-xl border-2 border-[var(--pr-accent-violet)]/55 bg-[var(--pr-chip-violet-bg)] px-2 text-sm font-bold text-[var(--pr-accent-violet-text)] transition-colors hover:bg-[var(--pr-accent-violet)]/20 disabled:cursor-not-allowed disabled:opacity-40"
                   >
                     <D6SuccessIcon size={15} className="shrink-0" />
                     Contrasta
@@ -68,7 +68,7 @@ export function ActionsMenuPanel({
                   className={`min-h-12 rounded-xl border-2 px-2 text-xs font-bold transition-colors ${
                     entry.targetImmune
                       ? 'cursor-not-allowed border-[var(--pr-border)] bg-[var(--pr-surface-inset)] text-[var(--pr-text-muted)] opacity-65'
-                      : 'border-[var(--pr-accent-teal)]/55 bg-[var(--pr-accent-teal)]/12 text-[var(--pr-accent-teal)] hover:bg-[var(--pr-accent-teal)]/20'
+                      : 'border-[var(--pr-accent-teal)]/55 bg-[var(--pr-chip-teal-bg)] text-[var(--pr-accent-teal-text)] hover:bg-[var(--pr-accent-teal)]/20'
                   }`}
                 >
                   <span className="inline-flex flex-wrap items-center justify-center gap-1">
@@ -79,7 +79,7 @@ export function ActionsMenuPanel({
                     />
                     <span>Reazione: {entry.move.nameIt}</span>
                     {entry.priorityTag && (
-                      <span className="rounded border border-[var(--pr-accent-violet)]/45 bg-[var(--pr-accent-violet)]/14 px-1 py-0.5 text-[9px] font-bold text-[var(--pr-accent-violet)]">
+                      <span className="rounded border border-[var(--pr-accent-violet)]/45 bg-[var(--pr-chip-violet-bg)] px-1 py-0.5 text-[9px] font-bold text-[var(--pr-accent-violet-text)]">
                         [{entry.priorityTag}]
                       </span>
                     )}
@@ -108,7 +108,7 @@ export function ActionsMenuPanel({
                   p.attacker.currentWill <= 0
                 }
                 onClick={p.onSpendWill}
-                className="inline-flex min-h-12 items-center justify-center gap-1.5 rounded-xl border-2 border-[var(--pr-accent-violet)]/55 bg-[var(--pr-accent-violet)]/12 px-2 text-sm font-bold text-[var(--pr-accent-violet)] transition-colors hover:bg-[var(--pr-accent-violet)]/20 disabled:cursor-not-allowed disabled:opacity-40"
+                className="inline-flex min-h-12 items-center justify-center gap-1.5 rounded-xl border-2 border-[var(--pr-accent-violet)]/55 bg-[var(--pr-chip-violet-bg)] px-2 text-sm font-bold text-[var(--pr-accent-violet-text)] transition-colors hover:bg-[var(--pr-accent-violet)]/20 disabled:cursor-not-allowed disabled:opacity-40"
               >
                 <WillShieldIcon size={15} className="shrink-0" />
                 Resisti al Dolore (PV)
@@ -117,7 +117,7 @@ export function ActionsMenuPanel({
                 type="button"
                 disabled={!controlsAttacker || !p.attacker}
                 onClick={() => p.onRollInitiative('attacker')}
-                className="inline-flex min-h-12 items-center justify-center gap-1.5 rounded-xl border-2 border-[var(--pr-accent-gold)]/55 bg-[var(--pr-accent-gold)]/12 px-2 text-sm font-bold text-[var(--pr-accent-gold)] transition-colors hover:bg-[var(--pr-accent-gold)]/20 disabled:cursor-not-allowed disabled:opacity-40"
+                className="inline-flex min-h-12 items-center justify-center gap-1.5 rounded-xl border-2 border-[var(--pr-accent-gold)]/55 bg-[var(--pr-chip-gold-bg)] px-2 text-sm font-bold text-[var(--pr-accent-gold-text)] transition-colors hover:bg-[var(--pr-accent-gold)]/20 disabled:cursor-not-allowed disabled:opacity-40"
               >
                 <D6SuccessIcon size={15} className="shrink-0" />
                 Tira Iniziativa
@@ -167,13 +167,13 @@ export function ActionsMenuPanel({
                     ) : (
                       <>
                         {(hasRunAway || (hasSmokeBall && !isTrappedBlocked)) && (
-                          <div className="rounded-lg border border-[var(--pr-accent-emerald)]/45 bg-[var(--pr-accent-emerald)]/14 px-2.5 py-1 text-[11px] font-bold text-[var(--pr-accent-emerald)]">
+                          <div className="rounded-lg border border-[var(--pr-accent-emerald)]/45 bg-[var(--pr-chip-emerald-bg)] px-2.5 py-1 text-[11px] font-bold text-[var(--pr-accent-emerald-text)]">
                             ✨ Fuga automatica attiva (
                             {hasRunAway ? 'Fugafacile' : 'Palla Fumo'})
                           </div>
                         )}
                         {trappedRounds > 0 && (
-                          <div className="rounded-lg border border-[var(--pr-accent-gold)]/45 bg-[var(--pr-accent-gold)]/14 px-2.5 py-1 text-[11px] font-semibold text-[var(--pr-accent-gold)]">
+                          <div className="rounded-lg border border-[var(--pr-accent-gold)]/45 bg-[var(--pr-chip-gold-bg)] px-2.5 py-1 text-[11px] font-semibold text-[var(--pr-accent-gold-text)]">
                             ⚠️ {p.attacker?.nickname ?? 'Il Pokémon'} è
                             Intrappolato ({trappedRounds}R)
                             {hasRunAway
@@ -206,7 +206,7 @@ export function ActionsMenuPanel({
                         aria-label="Esito tentativo di fuga"
                         className={`space-y-2 rounded-lg border px-2.5 py-2 text-[11px] font-semibold ${
                           p.lastWildEscapeResult.escaped
-                            ? 'border-[var(--pr-accent-emerald)]/50 bg-[var(--pr-accent-emerald)]/14 text-[var(--pr-accent-emerald)]'
+                            ? 'border-[var(--pr-accent-emerald)]/50 bg-[var(--pr-chip-emerald-bg)] text-[var(--pr-accent-emerald-text)]'
                             : 'border-[var(--pr-accent-crimson)]/45 bg-[var(--pr-accent-crimson)]/12 text-[var(--pr-accent-crimson-text)]'
                         }`}
                       >

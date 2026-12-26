@@ -364,7 +364,7 @@ export function EditorIdentitySection({ ctx, data, selectedPokemon, selectedSpec
                   {(selectedPokemon.vitaminHpBonus ?? 0) > 0 && (
                     <span
                       title="Bonus permanente PS Max da Vitamine (PS-Su)"
-                      className="rounded-full border border-[var(--pr-accent-emerald)]/45 bg-[var(--pr-accent-emerald)]/15 px-1.5 py-0.5 text-[10px] font-bold text-[var(--pr-accent-emerald)]"
+                      className="rounded-full border border-[var(--pr-accent-emerald)]/45 bg-[var(--pr-chip-emerald-bg)] px-1.5 py-0.5 text-[10px] font-bold text-[var(--pr-accent-emerald-text)]"
                     >
                       💊 +{selectedPokemon.vitaminHpBonus}
                     </span>
@@ -424,7 +424,7 @@ export function EditorIdentitySection({ ctx, data, selectedPokemon, selectedSpec
                       statuses: [],
                     })
                   }
-                  className="ml-auto inline-flex items-center gap-1 rounded-md border border-[var(--pr-accent-emerald)]/45 bg-[var(--pr-accent-emerald)]/15 px-2.5 py-1.5 text-xs font-semibold text-[var(--pr-accent-emerald)] hover:bg-[var(--pr-accent-emerald)]/25"
+                  className="ml-auto inline-flex items-center gap-1 rounded-md border border-[var(--pr-accent-emerald)]/45 bg-[var(--pr-chip-emerald-bg)] px-2.5 py-1.5 text-xs font-semibold text-[var(--pr-accent-emerald-text)] hover:bg-[var(--pr-accent-emerald)]/25"
                 >
                   <HpHeartIcon size={12} className="shrink-0" />
                   <span>Cura 100%</span>
@@ -642,7 +642,7 @@ export function EditorIdentitySection({ ctx, data, selectedPokemon, selectedSpec
                   (selectedPokemon.statuses ?? []).map((st, idx) => (
                     <span
                       key={`${st.id}-${idx}`}
-                      className="inline-flex items-center gap-1 rounded-md border border-[var(--pr-accent-gold)]/45 bg-[var(--pr-accent-gold)]/15 px-2 py-0.5 text-xs font-medium text-[var(--pr-accent-gold)]"
+                      className="inline-flex items-center gap-1 rounded-md border border-[var(--pr-accent-gold)]/45 bg-[var(--pr-chip-gold-bg)] px-2 py-0.5 text-xs font-medium text-[var(--pr-accent-gold-text)]"
                     >
                       <StatusIcon status={st.id} size={13} className="shrink-0" />
                       <span>{STATUS_LABELS_IT[st.id] ?? st.id}</span>

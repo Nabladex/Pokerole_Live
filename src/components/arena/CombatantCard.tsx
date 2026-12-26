@@ -174,10 +174,10 @@ export function CombatantCard({
             <span
               className={`rounded-md px-2 py-0.5 text-[11px] font-bold tracking-wide ${
                 ownerBadge.kind === 'npc'
-                  ? 'border border-[var(--pr-accent-violet)]/45 bg-[var(--pr-accent-violet)]/20 text-[var(--pr-accent-violet)]'
+                  ? 'border border-[var(--pr-accent-violet)]/45 bg-[var(--pr-chip-violet-bg)] text-[var(--pr-accent-violet-text)]'
                   : ownerBadge.kind === 'wild'
-                    ? 'border border-[var(--pr-accent-gold)]/45 bg-[var(--pr-accent-gold)]/20 text-[var(--pr-accent-gold)]'
-                    : 'border border-[var(--pr-accent-sky)]/45 bg-[var(--pr-accent-sky)]/20 text-[var(--pr-accent-sky)]'
+                    ? 'border border-[var(--pr-accent-gold)]/45 bg-[var(--pr-chip-gold-bg)] text-[var(--pr-accent-gold-text)]'
+                    : 'border border-[var(--pr-accent-sky)]/45 bg-[var(--pr-chip-sky-bg)] text-[var(--pr-accent-sky-text)]'
               }`}
             >
               {ownerBadge.kind === 'npc'
@@ -189,7 +189,7 @@ export function CombatantCard({
             <span
               className={`rounded-full px-2 py-0.5 text-[10px] font-semibold ${
                 isAttacker
-                  ? 'border border-[var(--pr-accent-gold)]/45 bg-[var(--pr-accent-gold)]/15 text-[var(--pr-accent-gold)]'
+                  ? 'border border-[var(--pr-accent-gold)]/45 bg-[var(--pr-chip-gold-bg)] text-[var(--pr-accent-gold-text)]'
                   : 'border border-[var(--pr-border-strong)] bg-[var(--pr-surface-inset)] text-[var(--pr-text-muted)]'
               }`}
             >
@@ -214,7 +214,7 @@ export function CombatantCard({
               </span>
             )}
             {pkmn && (pkmn.trappedRounds ?? 0) > 0 && (
-              <span className="inline-flex items-center gap-1 rounded border border-[var(--pr-accent-violet)]/50 bg-[var(--pr-accent-violet)]/20 px-1.5 py-0.5 text-[10px] font-bold text-[var(--pr-accent-violet)]">
+              <span className="inline-flex items-center gap-1 rounded border border-[var(--pr-accent-violet)]/50 bg-[var(--pr-chip-violet-bg)] px-1.5 py-0.5 text-[10px] font-bold text-[var(--pr-accent-violet-text)]">
                 <span>
                   ⛓️ Intrappolato (
                   {(pkmn.trappedRounds ?? 0) >= 99
@@ -238,7 +238,7 @@ export function CombatantCard({
               </span>
             )}
             {pkmn?.chargingMove && (
-              <span className="inline-flex items-center gap-1 rounded border border-[var(--pr-accent-gold)]/50 bg-[var(--pr-accent-gold)]/20 px-1.5 py-0.5 text-[10px] font-bold text-[var(--pr-accent-gold)]">
+              <span className="inline-flex items-center gap-1 rounded border border-[var(--pr-accent-gold)]/50 bg-[var(--pr-chip-gold-bg)] px-1.5 py-0.5 text-[10px] font-bold text-[var(--pr-accent-gold-text)]">
                 <span>⚡ Carica: {pkmn.chargingMove.moveNameIt}</span>
                 <button
                   type="button"
@@ -256,7 +256,7 @@ export function CombatantCard({
               </span>
             )}
             {pkmn?.outOfRange && (
-              <span className="inline-flex items-center gap-1 rounded border border-[var(--pr-accent-sky)]/50 bg-[var(--pr-accent-sky)]/20 px-1.5 py-0.5 text-[10px] font-bold text-[var(--pr-accent-sky)]">
+              <span className="inline-flex items-center gap-1 rounded border border-[var(--pr-accent-sky)]/50 bg-[var(--pr-chip-sky-bg)] px-1.5 py-0.5 text-[10px] font-bold text-[var(--pr-accent-sky-text)]">
                 <span>🕳️ Fuori Tiro: {pkmn.outOfRange.moveNameIt}</span>
                 <button
                   type="button"
@@ -274,7 +274,7 @@ export function CombatantCard({
               </span>
             )}
             {pkmn?.choiceLockedMoveId && (
-              <span className="inline-flex items-center gap-1 rounded border border-[var(--pr-accent-violet)]/50 bg-[var(--pr-accent-violet)]/20 px-1.5 py-0.5 text-[10px] font-bold text-[var(--pr-accent-violet)]">
+              <span className="inline-flex items-center gap-1 rounded border border-[var(--pr-accent-violet)]/50 bg-[var(--pr-chip-violet-bg)] px-1.5 py-0.5 text-[10px] font-bold text-[var(--pr-accent-violet-text)]">
                 <span>
                   🔒{' '}
                   {data.movesMap[pkmn.choiceLockedMoveId]?.nameIt ??
@@ -293,12 +293,12 @@ export function CombatantCard({
               </span>
             )}
             {isAirBalloonActive(pkmn, data.itemsMap) && (
-              <span className="inline-flex items-center gap-1 rounded border border-[var(--pr-accent-sky)]/50 bg-[var(--pr-accent-sky)]/20 px-1.5 py-0.5 text-[10px] font-bold text-[var(--pr-accent-sky)]">
+              <span className="inline-flex items-center gap-1 rounded border border-[var(--pr-accent-sky)]/50 bg-[var(--pr-chip-sky-bg)] px-1.5 py-0.5 text-[10px] font-bold text-[var(--pr-accent-sky-text)]">
                 🎈 Palloncino
               </span>
             )}
             {pkmn?.isSeeded && (
-              <span className="inline-flex items-center gap-1 rounded border border-[var(--pr-accent-emerald)]/50 bg-[var(--pr-accent-emerald)]/20 px-1.5 py-0.5 text-[10px] font-bold text-[var(--pr-accent-emerald)]">
+              <span className="inline-flex items-center gap-1 rounded border border-[var(--pr-accent-emerald)]/50 bg-[var(--pr-chip-emerald-bg)] px-1.5 py-0.5 text-[10px] font-bold text-[var(--pr-accent-emerald-text)]">
                 <span>🌱 Parassiseme</span>
                 <button
                   type="button"
@@ -316,7 +316,7 @@ export function CombatantCard({
               </span>
             )}
             {pkmn?.isCursed && (
-              <span className="inline-flex items-center gap-1 rounded border border-[var(--pr-accent-violet)]/50 bg-[var(--pr-accent-violet)]/20 px-1.5 py-0.5 text-[10px] font-bold text-[var(--pr-accent-violet)]">
+              <span className="inline-flex items-center gap-1 rounded border border-[var(--pr-accent-violet)]/50 bg-[var(--pr-chip-violet-bg)] px-1.5 py-0.5 text-[10px] font-bold text-[var(--pr-accent-violet-text)]">
                 <span>👻 Maledizione</span>
                 <button
                   type="button"
@@ -346,7 +346,7 @@ export function CombatantCard({
                 className={`pr-target-min inline-flex items-center gap-1 rounded border px-1.5 py-0.5 text-[10px] font-bold ${
                   pkmn.disguiseBroken
                     ? 'border-[var(--pr-border-strong)] bg-[var(--pr-surface-alt)]/70 text-[var(--pr-text-muted)]'
-                    : 'border-[var(--pr-accent-violet)]/50 bg-[var(--pr-accent-violet)]/20 text-[var(--pr-accent-violet)]'
+                    : 'border-[var(--pr-accent-violet)]/50 bg-[var(--pr-chip-violet-bg)] text-[var(--pr-accent-violet-text)]'
                 }`}
               >
                 🎭 Fantasmanto: {pkmn.disguiseBroken ? 'Rotto' : 'Intatto'}
@@ -369,7 +369,7 @@ export function CombatantCard({
                 className={`pr-target-min inline-flex items-center gap-1 rounded border px-1.5 py-0.5 text-[10px] font-bold ${
                   pkmn.iceFaceBroken
                     ? 'border-[var(--pr-border-strong)] bg-[var(--pr-surface-alt)]/70 text-[var(--pr-text-muted)]'
-                    : 'border-[var(--pr-accent-sky)]/50 bg-[var(--pr-accent-sky)]/20 text-[var(--pr-accent-sky)]'
+                    : 'border-[var(--pr-accent-sky)]/50 bg-[var(--pr-chip-sky-bg)] text-[var(--pr-accent-sky-text)]'
                 }`}
               >
                 🧊 Gelofaccia: {pkmn.iceFaceBroken ? 'Rotta' : 'Intatta'}
@@ -388,14 +388,14 @@ export function CombatantCard({
                 className={`pr-target-min inline-flex items-center gap-1 rounded border px-1.5 py-0.5 text-[10px] font-bold ${
                   pkmn.bladeFormeActive
                     ? 'border-[var(--pr-accent-crimson)]/50 bg-[var(--pr-accent-crimson)]/20 text-[var(--pr-accent-crimson-text)]'
-                    : 'border-[var(--pr-accent-sky)]/50 bg-[var(--pr-accent-sky)]/20 text-[var(--pr-accent-sky)]'
+                    : 'border-[var(--pr-accent-sky)]/50 bg-[var(--pr-chip-sky-bg)] text-[var(--pr-accent-sky-text)]'
                 }`}
               >
                 {pkmn.bladeFormeActive ? '⚔️ Forma Spada' : '🛡️ Forma Scudo'}
               </button>
             )}
             {pkmn?.volatileAbilityId && (
-              <span className="inline-flex items-center gap-1 rounded border border-[var(--pr-accent-teal)]/50 bg-[var(--pr-accent-teal)]/20 px-1.5 py-0.5 text-[10px] font-bold text-[var(--pr-accent-teal)]">
+              <span className="inline-flex items-center gap-1 rounded border border-[var(--pr-accent-teal)]/50 bg-[var(--pr-chip-teal-bg)] px-1.5 py-0.5 text-[10px] font-bold text-[var(--pr-accent-teal-text)]">
                 <span>🧬 Traccia: {resolveAbilityNameIt(pkmn.volatileAbilityId)}</span>
                 <button
                   type="button"
@@ -413,7 +413,7 @@ export function CombatantCard({
               </span>
             )}
             {pkmn && (pkmn.substituteHp ?? 0) > 0 && (
-              <span className="inline-flex items-center gap-1 rounded border border-[var(--pr-accent-violet)]/60 bg-[var(--pr-accent-violet)]/20 px-1.5 py-0.5 text-[10px] font-bold text-[var(--pr-accent-violet)]">
+              <span className="inline-flex items-center gap-1 rounded border border-[var(--pr-accent-violet)]/60 bg-[var(--pr-chip-violet-bg)] px-1.5 py-0.5 text-[10px] font-bold text-[var(--pr-accent-violet-text)]">
                 <span>🪆 Sostituto: {pkmn.substituteHp} PS</span>
                 <button
                   type="button"
@@ -441,7 +441,7 @@ export function CombatantCard({
                 className={`inline-flex items-center gap-1 rounded border px-1.5 py-0.5 text-[10px] font-bold ${
                   pkmn.perishSongRounds === 1
                     ? 'border-[var(--pr-accent-crimson)]/80 bg-[var(--pr-accent-crimson)]/30 text-[var(--pr-accent-crimson-text)]'
-                    : 'border-[var(--pr-accent-gold)]/60 bg-[var(--pr-accent-gold)]/20 text-[var(--pr-accent-gold)]'
+                    : 'border-[var(--pr-accent-gold)]/60 bg-[var(--pr-chip-gold-bg)] text-[var(--pr-accent-gold-text)]'
                 }`}
               >
                 <span>🎵 Ultimocanto: {pkmn.perishSongRounds}</span>
@@ -466,7 +466,7 @@ export function CombatantCard({
               </span>
             )}
             {pkmn?.transformedState && (
-              <span className="inline-flex items-center gap-1.5 rounded border border-[var(--pr-accent-violet)]/60 bg-[var(--pr-accent-violet)]/20 px-1.5 py-0.5 text-[10px] font-bold text-[var(--pr-accent-violet)]">
+              <span className="inline-flex items-center gap-1.5 rounded border border-[var(--pr-accent-violet)]/60 bg-[var(--pr-chip-violet-bg)] px-1.5 py-0.5 text-[10px] font-bold text-[var(--pr-accent-violet-text)]">
                 <span>
                   🎭 Trasformato in {pkmn.transformedState.copiedName}
                 </span>
@@ -483,7 +483,7 @@ export function CombatantCard({
                   }}
                   aria-label="Ripristina forma originale"
                   title="Ripristina specie, attributi, abilità e mosse originali"
-                  className="pr-btn-compact rounded border border-[var(--pr-accent-violet)]/50 bg-[var(--pr-accent-violet)]/25 px-1.5 py-0.5 text-[9px] font-bold text-[var(--pr-accent-violet)] hover:bg-[var(--pr-accent-violet)]/40"
+                  className="pr-btn-compact rounded border border-[var(--pr-accent-violet)]/50 bg-[var(--pr-chip-violet-bg)] px-1.5 py-0.5 text-[9px] font-bold text-[var(--pr-accent-violet-text)] hover:bg-[var(--pr-accent-violet)]/20"
                 >
                   ↩️ Ripristina
                 </button>
@@ -685,7 +685,7 @@ export function CombatantCard({
                     className={`pr-btn-compact font-mono-num rounded border px-1.5 py-1 text-xs font-bold transition-colors ${
                       step < 0
                         ? 'border-[var(--pr-accent-crimson)]/40 bg-[var(--pr-accent-crimson)]/10 text-[var(--pr-accent-crimson-text)] hover:bg-[var(--pr-accent-crimson)]/20'
-                        : 'border-[var(--pr-accent-emerald)]/40 bg-[var(--pr-accent-emerald)]/10 text-[var(--pr-accent-emerald)] hover:bg-[var(--pr-accent-emerald)]/20'
+                        : 'border-[var(--pr-accent-emerald)]/40 bg-[var(--pr-chip-emerald-bg)] text-[var(--pr-accent-emerald-text)] hover:bg-[var(--pr-accent-emerald)]/20'
                     }`}
                   >
                     {step > 0 ? `+${step}` : `−${Math.abs(step)}`}
@@ -709,7 +709,7 @@ export function CombatantCard({
                         `💚 ${displayName}: Cura completa (${derived.maxHp} PS, ${derived.maxWill} PV, stati rimossi).`,
                       );
                     }}
-                    className="pr-btn-compact rounded border border-[var(--pr-accent-emerald)]/40 bg-[var(--pr-accent-emerald)]/15 px-2.5 py-0.5 text-xs font-semibold text-[var(--pr-accent-emerald)] hover:bg-[var(--pr-accent-emerald)]/25"
+                    className="pr-btn-compact rounded border border-[var(--pr-accent-emerald)]/40 bg-[var(--pr-chip-emerald-bg)] px-2.5 py-0.5 text-xs font-semibold text-[var(--pr-accent-emerald-text)] hover:bg-[var(--pr-accent-emerald)]/25"
                   >
                     Cura
                   </button>
@@ -952,7 +952,7 @@ export function CombatantCard({
                     return (
                       <div
                         key={st.id}
-                        className="inline-flex items-center gap-1 rounded-md border border-[var(--pr-accent-gold)]/40 bg-[var(--pr-accent-gold)]/15 px-2 py-0.5 text-xs text-[var(--pr-accent-gold)]"
+                        className="inline-flex items-center gap-1 rounded-md border border-[var(--pr-accent-gold)]/40 bg-[var(--pr-chip-gold-bg)] px-2 py-0.5 text-xs text-[var(--pr-accent-gold-text)]"
                       >
                         <StatusIcon status={st.id} size={13} />
                         <span>{STATUS_LABELS_IT[st.id]}</span>
@@ -1072,7 +1072,7 @@ export function CombatantCard({
                         }
                         logCombatEvent('info', res.messageIt);
                       }}
-                      className="pr-btn-compact rounded border border-[var(--pr-accent-emerald)]/35 bg-[var(--pr-accent-emerald)]/10 px-2 py-0.5 text-[10px] font-semibold text-[var(--pr-accent-emerald)] hover:bg-[var(--pr-accent-emerald)]/20"
+                      className="pr-btn-compact rounded border border-[var(--pr-accent-emerald)]/35 bg-[var(--pr-chip-emerald-bg)] px-2 py-0.5 text-[10px] font-semibold text-[var(--pr-accent-emerald-text)] hover:bg-[var(--pr-accent-emerald)]/20"
                     >
                       {item.nameIt} ({formatItemStockLabel(normTrainer, item.id)})
                     </button>

@@ -124,18 +124,18 @@ export const ArenaTurnTrackerBar = memo(function ArenaTurnTrackerBar({
                 )}
                 {activeTurnTracker.active &&
                   masterTurnBanner.nextActionRequiredSuccesses > 1 && (
-                    <span className="font-mono-num rounded-md border border-[var(--pr-accent-gold)]/50 bg-[var(--pr-accent-gold)]/20 px-2 py-0.5 font-bold text-[var(--pr-accent-gold)]">
+                    <span className="font-mono-num rounded-md border border-[var(--pr-accent-gold)]/50 bg-[var(--pr-chip-gold-bg)] px-2 py-0.5 font-bold text-[var(--pr-accent-gold-text)]">
                       Diff. azione {masterTurnBanner.nextActionRequiredSuccesses}{' '}
                       successi
                     </span>
                   )}
                 {trickRoomActive && (
-                  <span className="rounded border border-[var(--pr-accent-violet)]/60 bg-[var(--pr-accent-violet)]/20 px-1.5 py-0.5 text-[10px] font-bold text-[var(--pr-accent-violet)]">
+                  <span className="rounded border border-[var(--pr-accent-violet)]/60 bg-[var(--pr-chip-violet-bg)] px-1.5 py-0.5 text-[10px] font-bold text-[var(--pr-accent-violet-text)]">
                     Distortozona ⇅
                   </span>
                 )}
                 {activeTurnTracker.freeplayPaused && (
-                  <span className="rounded border border-[var(--pr-accent-gold)]/60 bg-[var(--pr-accent-gold)]/20 px-1.5 py-0.5 text-[10px] font-bold text-[var(--pr-accent-gold)]">
+                  <span className="rounded border border-[var(--pr-accent-gold)]/60 bg-[var(--pr-chip-gold-bg)] px-1.5 py-0.5 text-[10px] font-bold text-[var(--pr-accent-gold-text)]">
                     Pausa Roleplay
                   </span>
                 )}
@@ -262,7 +262,7 @@ export const ArenaTurnTrackerBar = memo(function ArenaTurnTrackerBar({
                 <button
                   type="button"
                   onClick={handleToggleFreeplayPause}
-                  className="inline-flex items-center gap-1.5 rounded-lg border border-[var(--pr-accent-gold)]/60 bg-[var(--pr-accent-gold)]/20 px-3 py-1.5 text-xs font-bold text-[var(--pr-accent-gold)] hover:bg-[var(--pr-accent-gold)]/30"
+                  className="inline-flex items-center gap-1.5 rounded-lg border border-[var(--pr-accent-gold)]/60 bg-[var(--pr-chip-gold-bg)] px-3 py-1.5 text-xs font-bold text-[var(--pr-accent-gold-text)] hover:bg-[var(--pr-accent-gold)]/20"
                 >
                   <Play className="h-3.5 w-3.5" aria-hidden="true" />
                   <span>Riprendi Turni</span>
@@ -292,7 +292,7 @@ export const ArenaTurnTrackerBar = memo(function ArenaTurnTrackerBar({
                     title="Inverti ordine di Iniziativa (Distortozona)"
                     className={`pr-target-min inline-flex items-center gap-1 rounded-md border px-2 py-1 text-[11px] font-bold transition-colors ${
                       trickRoomActive
-                        ? 'border-[var(--pr-accent-violet)]/70 bg-[var(--pr-accent-violet)]/25 text-[var(--pr-accent-violet)]'
+                        ? 'border-[var(--pr-accent-violet)]/70 bg-[var(--pr-chip-violet-bg)] text-[var(--pr-accent-violet-text)]'
                         : 'border-[var(--pr-border-strong)] bg-[var(--pr-surface-inset)] text-[var(--pr-text-muted)] hover:text-[var(--pr-text)]'
                     }`}
                   >
@@ -320,7 +320,7 @@ export const ArenaTurnTrackerBar = memo(function ArenaTurnTrackerBar({
                         aria-pressed={activeTurnTracker.freeplayPaused}
                         className={`pr-target-min inline-flex items-center gap-1 rounded-md border px-2 py-1 text-[11px] font-semibold transition-colors ${
                           activeTurnTracker.freeplayPaused
-                            ? 'border-[var(--pr-accent-gold)]/60 bg-[var(--pr-accent-gold)]/20 text-[var(--pr-accent-gold)] hover:bg-[var(--pr-accent-gold)]/30'
+                            ? 'border-[var(--pr-accent-gold)]/60 bg-[var(--pr-chip-gold-bg)] text-[var(--pr-accent-gold-text)] hover:bg-[var(--pr-accent-gold)]/20'
                             : 'border-[var(--pr-border-strong)] bg-[var(--pr-surface-alt)] text-[var(--pr-text)] hover:bg-[var(--pr-surface-hover)]'
                         }`}
                       >
@@ -449,7 +449,7 @@ export const ArenaTurnTrackerBar = memo(function ArenaTurnTrackerBar({
           activeTurnEntry?.entityKind === 'trainer' && (
             <div
               role="status"
-              className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-[var(--pr-accent-sky)]/50 bg-[var(--pr-accent-sky)]/15 px-3 py-2 text-xs text-[var(--pr-accent-sky)]"
+              className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-[var(--pr-accent-sky)]/50 bg-[var(--pr-chip-sky-bg)] px-3 py-2 text-xs text-[var(--pr-accent-sky-text)]"
             >
               <div className="flex items-center gap-2">
                 <span className="text-base" aria-hidden="true">
@@ -550,7 +550,7 @@ export const ArenaTurnTrackerBar = memo(function ArenaTurnTrackerBar({
           isOverRoundActionLimit(attackerTurnEntry) && (
             <div
               role="status"
-              className="flex items-center gap-2 rounded-xl border border-[var(--pr-accent-gold)]/45 bg-[var(--pr-accent-gold)]/10 px-3 py-1.5 text-xs text-[var(--pr-accent-gold)]"
+              className="flex items-center gap-2 rounded-xl border border-[var(--pr-accent-gold)]/45 bg-[var(--pr-chip-gold-bg)] px-3 py-1.5 text-xs text-[var(--pr-accent-gold-text)]"
             >
               <AlertTriangle className="h-3.5 w-3.5 shrink-0 text-[var(--pr-accent-gold)]" aria-hidden="true" />
               <span>
@@ -563,7 +563,7 @@ export const ArenaTurnTrackerBar = memo(function ArenaTurnTrackerBar({
         {switchLimitWarning && (
           <div
             role="status"
-            className="flex items-center justify-between gap-2 rounded-xl border border-[var(--pr-accent-gold)]/45 bg-[var(--pr-accent-gold)]/10 px-3 py-1.5 text-xs text-[var(--pr-accent-gold)]"
+            className="flex items-center justify-between gap-2 rounded-xl border border-[var(--pr-accent-gold)]/45 bg-[var(--pr-chip-gold-bg)] px-3 py-1.5 text-xs text-[var(--pr-accent-gold-text)]"
           >
             <span>{switchLimitWarning}</span>
             <button
@@ -703,7 +703,7 @@ export const ArenaTurnTrackerBar = memo(function ArenaTurnTrackerBar({
                         ▶ ORA
                       </span>
                     ) : isNext ? (
-                      <span className="rounded bg-[var(--pr-accent-sky)]/25 px-1.5 py-0.5 text-[10px] font-bold text-[var(--pr-accent-sky)]">
+                      <span className="rounded bg-[var(--pr-chip-sky-bg)] px-1.5 py-0.5 text-[10px] font-bold text-[var(--pr-accent-sky-text)]">
                         ⏭ PROSSIMO
                       </span>
                     ) : isKo ? (
@@ -721,7 +721,7 @@ export const ArenaTurnTrackerBar = memo(function ArenaTurnTrackerBar({
                       </span>
                     )}
                     {!isKo && !entry.turnCompleted && entry.delayed && (
-                      <span className="rounded bg-[var(--pr-accent-gold)]/25 px-1.5 py-0.5 text-[10px] font-semibold text-[var(--pr-accent-gold)]">
+                      <span className="rounded bg-[var(--pr-chip-gold-bg)] px-1.5 py-0.5 text-[10px] font-semibold text-[var(--pr-accent-gold-text)]">
                         Ritardato
                       </span>
                     )}
@@ -731,17 +731,17 @@ export const ArenaTurnTrackerBar = memo(function ArenaTurnTrackerBar({
                       </span>
                     )}
                     {isRecharging && (
-                      <span className="rounded bg-[var(--pr-accent-violet)]/25 px-1.5 py-0.5 text-[10px] font-semibold text-[var(--pr-accent-violet)]">
+                      <span className="rounded bg-[var(--pr-chip-violet-bg)] px-1.5 py-0.5 text-[10px] font-semibold text-[var(--pr-accent-violet-text)]">
                         Ricarica
                       </span>
                     )}
                     {pkmn?.chargingMove && (
-                      <span className="rounded bg-[var(--pr-accent-gold)]/25 px-1.5 py-0.5 text-[10px] font-semibold text-[var(--pr-accent-gold)]">
+                      <span className="rounded bg-[var(--pr-chip-gold-bg)] px-1.5 py-0.5 text-[10px] font-semibold text-[var(--pr-accent-gold-text)]">
                         ⚡ Carica: {pkmn.chargingMove.moveNameIt}
                       </span>
                     )}
                     {pkmn?.outOfRange && (
-                      <span className="rounded bg-[var(--pr-accent-sky)]/25 px-1.5 py-0.5 text-[10px] font-semibold text-[var(--pr-accent-sky)]">
+                      <span className="rounded bg-[var(--pr-chip-sky-bg)] px-1.5 py-0.5 text-[10px] font-semibold text-[var(--pr-accent-sky-text)]">
                         🕳️ Fuori Tiro: {pkmn.outOfRange.moveNameIt}
                       </span>
                     )}

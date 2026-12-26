@@ -876,7 +876,7 @@ export function CombatantQuickEditSheet({
                   className={`pr-target-min font-mono-num rounded-md border px-1.5 py-1 text-xs font-bold transition-colors ${
                     step < 0
                       ? 'border-[var(--pr-accent-crimson)]/40 bg-[var(--pr-accent-crimson)]/10 text-[var(--pr-accent-crimson-text)] hover:bg-[var(--pr-accent-crimson)]/20'
-                      : 'border-[var(--pr-accent-emerald)]/40 bg-[var(--pr-accent-emerald)]/10 text-[var(--pr-accent-emerald)] hover:bg-[var(--pr-accent-emerald)]/20'
+                      : 'border-[var(--pr-accent-emerald)]/40 bg-[var(--pr-chip-emerald-bg)] text-[var(--pr-accent-emerald-text)] hover:bg-[var(--pr-accent-emerald)]/20'
                   }`}
                 >
                   {step > 0 ? `+${step}` : `−${Math.abs(step)}`}
@@ -889,7 +889,7 @@ export function CombatantQuickEditSheet({
                 <button
                   type="button"
                   onClick={handleFullHeal}
-                  className="pr-target-min rounded-md border border-[var(--pr-accent-emerald)]/45 bg-[var(--pr-accent-emerald)]/15 px-2.5 py-1 text-[11px] font-bold text-[var(--pr-accent-emerald)] hover:bg-[var(--pr-accent-emerald)]/25"
+                  className="pr-target-min rounded-md border border-[var(--pr-accent-emerald)]/45 bg-[var(--pr-chip-emerald-bg)] px-2.5 py-1 text-[11px] font-bold text-[var(--pr-accent-emerald-text)] hover:bg-[var(--pr-accent-emerald)]/25"
                 >
                   Cura
                 </button>
@@ -955,7 +955,7 @@ export function CombatantQuickEditSheet({
                   return (
                     <div
                       key={`qe-active-${st.id}`}
-                      className="inline-flex items-center gap-1 rounded-md border border-[var(--pr-accent-gold)]/45 bg-[var(--pr-accent-gold)]/15 px-2 py-0.5 text-[11px] font-semibold text-[var(--pr-accent-gold)]"
+                      className="inline-flex items-center gap-1 rounded-md border border-[var(--pr-accent-gold)]/45 bg-[var(--pr-chip-gold-bg)] px-2 py-0.5 text-[11px] font-semibold text-[var(--pr-accent-gold-text)]"
                     >
                       <StatusIcon status={st.id} size={12} />
                       <span>{STATUS_LABELS_IT[st.id]}</span>
@@ -1054,7 +1054,7 @@ export function CombatantQuickEditSheet({
                     onClick={() => handleToggleStatusChip(statusId)}
                     className={`pr-target-min inline-flex items-center gap-1 rounded-lg border px-2 py-1 text-[11px] font-semibold transition-colors ${
                       active
-                        ? 'border-[var(--pr-accent-violet)] bg-[var(--pr-accent-violet)]/20 text-[var(--pr-accent-violet)]'
+                        ? 'border-[var(--pr-accent-violet)] bg-[var(--pr-chip-violet-bg)] text-[var(--pr-accent-violet-text)]'
                         : 'border-[var(--pr-border-strong)] bg-[var(--pr-surface-inset)] text-[var(--pr-text)] hover:bg-[var(--pr-surface-hover)]'
                     }`}
                   >

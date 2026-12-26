@@ -106,7 +106,7 @@ export function BagMenuPanel({
                 className={`rounded-lg border px-2.5 py-1.5 text-xs font-semibold ${
                   bagFeedback.kind === 'error'
                     ? 'border-[var(--pr-accent-crimson)]/45 bg-[var(--pr-accent-crimson)]/12 text-[var(--pr-accent-crimson-text)]'
-                    : 'border-[var(--pr-accent-emerald)]/45 bg-[var(--pr-accent-emerald)]/14 text-[var(--pr-accent-emerald)]'
+                    : 'border-[var(--pr-accent-emerald)]/45 bg-[var(--pr-chip-emerald-bg)] text-[var(--pr-accent-emerald-text)]'
                 }`}
               >
                 {bagFeedback.message}
@@ -166,7 +166,7 @@ export function BagMenuPanel({
                             </p>
                           </div>
                         </div>
-                        <span className="font-mono-num shrink-0 rounded-md border border-[var(--pr-accent-gold)]/45 bg-[var(--pr-accent-gold)]/14 px-2 py-0.5 text-xs font-extrabold text-[var(--pr-accent-gold)]">
+                        <span className="font-mono-num shrink-0 rounded-md border border-[var(--pr-accent-gold)]/45 bg-[var(--pr-chip-gold-bg)] px-2 py-0.5 text-xs font-extrabold text-[var(--pr-accent-gold-text)]">
                           {stockLabel}
                         </span>
                       </button>
@@ -217,7 +217,7 @@ export function CaptureMenuPanel({
                       <button
                         type="button"
                         onClick={p.onResetCaptureFlags}
-                        className="pr-btn-compact rounded border border-[var(--pr-accent-gold)]/50 bg-[var(--pr-accent-gold)]/14 px-2 py-0.5 text-[11px] font-semibold text-[var(--pr-accent-gold)] hover:bg-[var(--pr-accent-gold)]/22"
+                        className="pr-btn-compact rounded border border-[var(--pr-accent-gold)]/50 bg-[var(--pr-chip-gold-bg)] px-2 py-0.5 text-[11px] font-semibold text-[var(--pr-accent-gold-text)] hover:bg-[var(--pr-accent-gold)]/22"
                       >
                         Ripristina da Scena
                       </button>
@@ -258,7 +258,7 @@ export function CaptureMenuPanel({
                         <span
                           className={`font-mono-num shrink-0 rounded px-1 py-0.5 text-[10px] font-bold ${
                             isSelectedBall
-                              ? 'bg-[var(--pr-accent-sky)]/20 text-[var(--pr-accent-sky)]'
+                              ? 'bg-[var(--pr-chip-sky-bg)] text-[var(--pr-accent-sky-text)]'
                               : 'text-[var(--pr-text-muted)]'
                           }`}
                         >
@@ -388,7 +388,7 @@ export function CaptureMenuPanel({
                 {p.ballFetchMsg && (
                   <div
                     role="status"
-                    className="rounded-xl border border-[var(--pr-accent-gold)]/55 bg-[var(--pr-accent-gold)]/14 px-3 py-2 text-xs font-semibold text-[var(--pr-accent-gold)]"
+                    className="rounded-xl border border-[var(--pr-accent-gold)]/55 bg-[var(--pr-chip-gold-bg)] px-3 py-2 text-xs font-semibold text-[var(--pr-accent-gold-text)]"
                   >
                     🎾 {p.ballFetchMsg.replace(/^[🐾🎾]\s*/u, '')}
                   </div>
@@ -398,8 +398,8 @@ export function CaptureMenuPanel({
                     role="status"
                     className={`rounded-xl border px-3 py-2 text-xs font-semibold ${
                       p.addedCaughtDestination === 'sent_to_pc'
-                        ? 'border-[var(--pr-accent-sky)]/50 bg-[var(--pr-accent-sky)]/14 text-[var(--pr-accent-sky)]'
-                        : 'border-[var(--pr-accent-emerald)]/50 bg-[var(--pr-accent-emerald)]/14 text-[var(--pr-accent-emerald)]'
+                        ? 'border-[var(--pr-accent-sky)]/50 bg-[var(--pr-chip-sky-bg)] text-[var(--pr-accent-sky-text)]'
+                        : 'border-[var(--pr-accent-emerald)]/50 bg-[var(--pr-chip-emerald-bg)] text-[var(--pr-accent-emerald-text)]'
                     }`}
                   >
                     {p.addedCaughtMsg}
@@ -738,7 +738,7 @@ export function TeamMenuPanel({
                                                             ] ?? s.id,
                                                         )
                                                         .join(', ')}
-                                                      className="rounded border border-[var(--pr-accent-gold)]/45 bg-[var(--pr-accent-gold)]/15 px-1 text-[9px] font-bold text-[var(--pr-accent-gold)]"
+                                                      className="rounded border border-[var(--pr-accent-gold)]/45 bg-[var(--pr-chip-gold-bg)] px-1 text-[9px] font-bold text-[var(--pr-accent-gold-text)]"
                                                     >
                                                       +{itemStatuses.length - 2}
                                                     </span>

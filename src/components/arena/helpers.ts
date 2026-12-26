@@ -102,7 +102,7 @@ export const MASTER_BANNER_TONE_STYLES: MasterBannerToneStylesMap = {
       'border-[var(--pr-accent-emerald)]/60 bg-[var(--pr-accent-emerald)]/12',
     dot: 'bg-[var(--pr-accent-emerald)]',
     badge:
-      'border-[var(--pr-accent-emerald)]/50 bg-[var(--pr-accent-emerald)]/20 text-[var(--pr-accent-emerald)]',
+      'border-[var(--pr-accent-emerald)]/50 bg-[var(--pr-chip-emerald-bg)] text-[var(--pr-accent-emerald-text)]',
   },
   reaction_you: {
     container:
@@ -116,14 +116,14 @@ export const MASTER_BANNER_TONE_STYLES: MasterBannerToneStylesMap = {
       'border-[var(--pr-accent-sky)]/50 bg-[var(--pr-accent-sky)]/10',
     dot: 'bg-[var(--pr-accent-sky)] ring-2 ring-[var(--pr-accent-sky)]/35 pr-pulse-once',
     badge:
-      'border-[var(--pr-accent-sky)]/45 bg-[var(--pr-accent-sky)]/15 text-[var(--pr-accent-sky)]',
+      'border-[var(--pr-accent-sky)]/45 bg-[var(--pr-chip-sky-bg)] text-[var(--pr-accent-sky-text)]',
   },
   paused: {
     container:
       'border-[var(--pr-accent-gold)]/55 bg-[var(--pr-accent-gold)]/12',
     dot: 'bg-[var(--pr-accent-gold)]',
     badge:
-      'border-[var(--pr-accent-gold)]/50 bg-[var(--pr-accent-gold)]/20 text-[var(--pr-accent-gold)]',
+      'border-[var(--pr-accent-gold)]/50 bg-[var(--pr-chip-gold-bg)] text-[var(--pr-accent-gold-text)]',
   },
   warning: {
     container:
@@ -137,7 +137,7 @@ export const MASTER_BANNER_TONE_STYLES: MasterBannerToneStylesMap = {
       'border-[var(--pr-accent-emerald)]/55 bg-[var(--pr-accent-emerald)]/12',
     dot: 'bg-[var(--pr-accent-emerald)]',
     badge:
-      'border-[var(--pr-accent-emerald)]/50 bg-[var(--pr-accent-emerald)]/20 text-[var(--pr-accent-emerald)]',
+      'border-[var(--pr-accent-emerald)]/50 bg-[var(--pr-chip-emerald-bg)] text-[var(--pr-accent-emerald-text)]',
   },
   idle: {
     container: 'border-[var(--pr-border-strong)] bg-[var(--pr-surface)]',

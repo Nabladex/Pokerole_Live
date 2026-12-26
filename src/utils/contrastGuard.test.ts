@@ -157,24 +157,22 @@ const CATEGORY_AND_STATUS_TOKENS = [
   '--pr-status-poison',
 ] as const;
 
-const TSX_SOURCES = import.meta.glob<string>(
-  ['../App.tsx', '../components/**/*.tsx'],
+const COMPONENT_SOURCES = import.meta.glob<string>(
+  [
+    '../App.tsx',
+    '../components/**/*.{ts,tsx}',
+    '!../components/**/*.test.ts',
+    '!../components/**/*.test.tsx',
+  ],
   { query: '?raw', import: 'default', eager: true },
 );
 
-const MIGRATED_CHIP_FILES = [
-  '../components/PokedexDialog.tsx',
-  '../components/TrainerDialog.tsx',
-  '../components/ShopBagDialog.tsx',
-  '../components/team/EggsDaycareSubTab.tsx',
-  '../components/MapTab.tsx',
-  '../components/playerArena/FightMenuPanel.tsx',
-  '../components/map/HotspotPopover.tsx',
-  '../components/map/MapCanvas.tsx',
-  '../components/map/MapSidebar.tsx',
-  '../components/SkillCheckDialog.tsx',
-  '../components/TeamTab.tsx',
-] as const;
+const PENDING_INLINE_COLOR_MIX_DIALOG_FILES = new Set<string>([
+  '../components/HelpReferenceDialog.tsx',
+  '../components/LiveRoomDialog.tsx',
+  '../components/MasterPlayerInspectorDialog.tsx',
+  '../components/PrivacyDialog.tsx',
+]);
 
 const ARENA_BADGE_FILES = [
   '../components/arena/ArenaBattleHud.tsx',
@@ -186,6 +184,10 @@ const TINTED_CHIP_BG_RE =
   /(?:^|[\s'"`])(?:bg-\[var\(--pr-accent-(?:crimson|gold|emerald|teal|sky|violet)\)\]\/\d+|bg-\[var\(--pr-chip-(?:crimson|gold|emerald|teal|sky|violet)-bg\)\])/;
 const NON_TEXT_ACCENT_FG_RE =
   /(?:^|[\s'"`])text-\[var\(--pr-accent-(?:crimson|gold|emerald|teal|sky|violet)\)\]/;
+const INLINE_COLOR_MIX_TINTED_BG_RE =
+  /\bbackground(?:Color)?\s*:\s*[^,}]*(?:color-mix\([^)]*--pr-accent-(?:crimson|gold|emerald|teal|sky|violet)[^)]*\)|var\(--pr-chip-(?:crimson|gold|emerald|teal|sky|violet)-bg\))/;
+const INLINE_RAW_ACCENT_COLOR_RE =
+  /(?:^|[{,\s])color\s*:\s*['"`]var\(--pr-accent-(?:crimson|gold|emerald|teal|sky|violet)\)['"`]/;
 const NON_TEXT_CRIMSON_FG_RE =
   /(?:^|[\s'"`])text-\[var\(--pr-accent-crimson\)\]/;
 const HARDCODED_SOLID_HEX_BG_RE =
@@ -201,6 +203,25 @@ function findNonTextTintedChipViolations(source: string): string[] {
       violations.push(`L${idx + 1}: ${line.trim()}`);
     }
   });
+  return violations;
+}
+
+function findInlineColorMixTintedChipViolations(source: string): string[] {
+  const violations: string[] = [];
+  const objectLiteralRe = /\{[^{}]*\}/g;
+  let match = objectLiteralRe.exec(source);
+  while (match !== null) {
+    const block = match[0];
+    if (
+      INLINE_COLOR_MIX_TINTED_BG_RE.test(block) &&
+      INLINE_RAW_ACCENT_COLOR_RE.test(block)
+    ) {
+      const lineNumber = source.slice(0, match.index).split('\n').length;
+      const snippet = block.replace(/\s+/g, ' ').trim();
+      violations.push(`L${lineNumber}: ${snippet}`);
+    }
+    match = objectLiteralRe.exec(source);
+  }
   return violations;
 }
 
@@ -558,11 +579,11 @@ describe('WCAG 2.2 AA color contrast guardrails', () => {
     );
   });
 
-  it('blocks non-text crimson labels and uncalibrated hardcoded bg-[#...] + text-white across all TSX files', () => {
+  it('blocks non-text crimson labels and uncalibrated hardcoded bg-[#...] + text-white across all TS/TSX files', () => {
     const crimsonViolations: string[] = [];
     const whiteOnHexViolations: string[] = [];
 
-    for (const [filePath, source] of Object.entries(TSX_SOURCES)) {
+    for (const [filePath, source] of Object.entries(COMPONENT_SOURCES)) {
       for (const hit of findNonTextCrimsonViolations(source)) {
         crimsonViolations.push(`${filePath} ${hit}`);
       }
@@ -581,14 +602,18 @@ describe('WCAG 2.2 AA color contrast guardrails', () => {
     ).toEqual([]);
   });
 
-  it('blocks non-text accent foregrounds on tinted chip backgrounds and translucent white labels in migrated TSX components', () => {
+  it('blocks non-text accent foregrounds on tinted chip backgrounds and translucent white labels across all app and component TS/TSX files', () => {
     const chipViolations: string[] = [];
+    const inlineColorMixViolations: string[] = [];
 
-    for (const filePath of MIGRATED_CHIP_FILES) {
-      const source = TSX_SOURCES[filePath];
-      expect(source, `Expected TSX source for ${filePath}`).toBeDefined();
+    for (const [filePath, source] of Object.entries(COMPONENT_SOURCES)) {
       for (const hit of findNonTextTintedChipViolations(source)) {
         chipViolations.push(`${filePath} ${hit}`);
+      }
+      if (!PENDING_INLINE_COLOR_MIX_DIALOG_FILES.has(filePath)) {
+        for (const hit of findInlineColorMixTintedChipViolations(source)) {
+          inlineColorMixViolations.push(`${filePath} ${hit}`);
+        }
       }
     }
 
@@ -596,18 +621,22 @@ describe('WCAG 2.2 AA color contrast guardrails', () => {
       chipViolations,
       `Found non-text accent foreground on tinted chip background:\n${chipViolations.join('\n')}`,
     ).toEqual([]);
-    expect(TSX_SOURCES['../components/SkillCheckDialog.tsx']).not.toContain('text-white/85');
-    expect(TSX_SOURCES['../components/map/HotspotPopover.tsx']).not.toContain('text-white/85');
-    expect(TSX_SOURCES['../components/TeamTab.tsx']).not.toContain('bg-white/20');
-    expect(TSX_SOURCES['../components/DiceTray.tsx']).toContain("var(--pr-on-emerald)");
-    expect(TSX_SOURCES['../components/DiceTray.tsx']).not.toContain("'#FFFFFF'");
+    expect(
+      inlineColorMixViolations,
+      `Found inline color-mix or tinted chip background paired with raw --pr-accent-* foreground:\n${inlineColorMixViolations.join('\n')}`,
+    ).toEqual([]);
+    expect(COMPONENT_SOURCES['../components/SkillCheckDialog.tsx']).not.toContain('text-white/85');
+    expect(COMPONENT_SOURCES['../components/map/HotspotPopover.tsx']).not.toContain('text-white/85');
+    expect(COMPONENT_SOURCES['../components/TeamTab.tsx']).not.toContain('bg-white/20');
+    expect(COMPONENT_SOURCES['../components/DiceTray.tsx']).toContain("var(--pr-on-emerald)");
+    expect(COMPONENT_SOURCES['../components/DiceTray.tsx']).not.toContain("'#FFFFFF'");
   });
 
   it('blocks hardcoded #1E6B40/#B82525 badge classes and text-[var(--pr-pokedex-red)] in Arena HUD and MoveDisplay', () => {
     const arenaBadgeViolations: string[] = [];
 
     for (const filePath of ARENA_BADGE_FILES) {
-      const source = TSX_SOURCES[filePath];
+      const source = COMPONENT_SOURCES[filePath];
       expect(source, `Expected TSX source for ${filePath}`).toBeDefined();
       for (const hit of findHardcodedArenaBadgeViolations(source)) {
         arenaBadgeViolations.push(`${filePath} ${hit}`);
@@ -631,6 +660,21 @@ describe('WCAG 2.2 AA color contrast guardrails', () => {
         '<span className="bg-[var(--pr-chip-emerald-bg)] text-[var(--pr-accent-emerald)]">Bad</span>',
       ),
     ).toHaveLength(1);
+    expect(
+      findInlineColorMixTintedChipViolations(
+        `<span style={{ backgroundColor: 'color-mix(in oklab, var(--pr-accent-gold) 18%, transparent)', color: 'var(--pr-accent-gold)' }}>Bad</span>`,
+      ),
+    ).toHaveLength(1);
+    expect(
+      findInlineColorMixTintedChipViolations(
+        `<span style={{ backgroundColor: 'var(--pr-chip-gold-bg)', color: 'var(--pr-accent-gold)' }}>Bad</span>`,
+      ),
+    ).toHaveLength(1);
+    expect(
+      findInlineColorMixTintedChipViolations(
+        `<span style={{ backgroundColor: 'var(--pr-chip-gold-bg)', color: 'var(--pr-accent-gold-text)' }}>Good</span>`,
+      ),
+    ).toHaveLength(0);
     expect(
       findNonTextCrimsonViolations(
         '<span className="bg-[var(--pr-chip-crimson-bg)] text-[var(--pr-accent-crimson)]">Bad</span>',

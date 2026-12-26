@@ -199,12 +199,12 @@ export function ownerBadgeIcon(kind: PlayerViewOwnerBadge['kind']): string {
 
 export function ownerBadgeClass(kind: PlayerViewOwnerBadge['kind']): string {
   if (kind === 'trainer') {
-    return 'border-[var(--pr-accent-sky)]/45 bg-[var(--pr-accent-sky)]/14 text-[var(--pr-accent-sky)]';
+    return 'border-[var(--pr-accent-sky)]/45 bg-[var(--pr-chip-sky-bg)] text-[var(--pr-accent-sky-text)]';
   }
   if (kind === 'npc') {
-    return 'border-[var(--pr-accent-violet)]/45 bg-[var(--pr-accent-violet)]/14 text-[var(--pr-accent-violet)]';
+    return 'border-[var(--pr-accent-violet)]/45 bg-[var(--pr-chip-violet-bg)] text-[var(--pr-accent-violet-text)]';
   }
-  return 'border-[var(--pr-accent-gold)]/45 bg-[var(--pr-accent-gold)]/14 text-[var(--pr-accent-gold)]';
+  return 'border-[var(--pr-accent-gold)]/45 bg-[var(--pr-chip-gold-bg)] text-[var(--pr-accent-gold-text)]';
 }
 
 export function turnBannerToneMeta(
@@ -245,7 +245,7 @@ export function turnBannerToneMeta(
         containerClass:
           'border border-[var(--pr-accent-gold)]/60 bg-[var(--pr-accent-gold)]/10',
         badgeClass:
-          'border border-[var(--pr-accent-gold)]/55 bg-[var(--pr-accent-gold)]/16 text-[var(--pr-accent-gold)]',
+          'border border-[var(--pr-accent-gold)]/55 bg-[var(--pr-chip-gold-bg)] text-[var(--pr-accent-gold-text)]',
         badgeLabel: '⏸️ PAUSA ROLEPLAY',
       };
     case 'waiting':
@@ -315,14 +315,14 @@ export function getMoveMultiTargetBadge(
     return {
       label: '📣 Attira attacchi',
       className:
-        'border-[var(--pr-accent-gold)]/50 bg-[var(--pr-accent-gold)]/15 text-[var(--pr-accent-gold)]',
+        'border-[var(--pr-accent-gold)]/50 bg-[var(--pr-chip-gold-bg)] text-[var(--pr-accent-gold-text)]',
     };
   }
   if (ALLY_SHIELD_MOVE_IDS.has(idSlug)) {
     return {
       label: '🛡️ Scudo Alleato',
       className:
-        'border-[var(--pr-accent-sky)]/50 bg-[var(--pr-accent-sky)]/15 text-[var(--pr-accent-sky)]',
+        'border-[var(--pr-accent-sky)]/50 bg-[var(--pr-chip-sky-bg)] text-[var(--pr-accent-sky-text)]',
     };
   }
   if (mv.target === 'allFoes') {
@@ -336,14 +336,14 @@ export function getMoveMultiTargetBadge(
     return {
       label: '💥 Ad Area',
       className:
-        'border-[var(--pr-accent-gold)]/55 bg-[var(--pr-accent-gold)]/15 text-[var(--pr-accent-gold)]',
+        'border-[var(--pr-accent-gold)]/55 bg-[var(--pr-chip-gold-bg)] text-[var(--pr-accent-gold-text)]',
     };
   }
   if (mv.target === 'ally' || mv.target === 'allies') {
     return {
       label: '🤝 Alleato',
       className:
-        'border-[var(--pr-accent-emerald)]/50 bg-[var(--pr-accent-emerald)]/15 text-[var(--pr-accent-emerald)]',
+        'border-[var(--pr-accent-emerald)]/50 bg-[var(--pr-chip-emerald-bg)] text-[var(--pr-accent-emerald-text)]',
     };
   }
   return null;
@@ -363,19 +363,19 @@ export function getRedirectionBadgesForSlot(
       badges.push({
         label: '📣 Sonoqui',
         className:
-          'border-[var(--pr-accent-gold)]/55 bg-[var(--pr-accent-gold)]/15 text-[var(--pr-accent-gold)]',
+          'border-[var(--pr-accent-gold)]/55 bg-[var(--pr-chip-gold-bg)] text-[var(--pr-accent-gold-text)]',
       });
     } else if (r.kind === 'rage_powder') {
       badges.push({
         label: '🍄 Polverabbia',
         className:
-          'border-[var(--pr-accent-emerald)]/55 bg-[var(--pr-accent-emerald)]/15 text-[var(--pr-accent-emerald)]',
+          'border-[var(--pr-accent-emerald)]/55 bg-[var(--pr-chip-emerald-bg)] text-[var(--pr-accent-emerald-text)]',
       });
     } else if (r.kind === 'bodyguard') {
       badges.push({
         label: '🛡️ Fai da Scudo',
         className:
-          'border-[var(--pr-accent-sky)]/55 bg-[var(--pr-accent-sky)]/15 text-[var(--pr-accent-sky)]',
+          'border-[var(--pr-accent-sky)]/55 bg-[var(--pr-chip-sky-bg)] text-[var(--pr-accent-sky-text)]',
       });
     }
   }
@@ -383,21 +383,21 @@ export function getRedirectionBadgesForSlot(
     badges.push({
       label: '⚡ Parafulmine',
       className:
-        'border-[var(--pr-accent-gold)]/55 bg-[var(--pr-accent-gold)]/15 text-[var(--pr-accent-gold)]',
+        'border-[var(--pr-accent-gold)]/55 bg-[var(--pr-chip-gold-bg)] text-[var(--pr-accent-gold-text)]',
     });
   }
   if (hasAbility(pokemon, 'acquascolo') || hasAbility(pokemon, 'storm-drain')) {
     badges.push({
       label: '💧 Acquascolo',
       className:
-        'border-[var(--pr-accent-teal)]/55 bg-[var(--pr-accent-teal)]/15 text-[var(--pr-accent-teal)]',
+        'border-[var(--pr-accent-teal)]/55 bg-[var(--pr-chip-teal-bg)] text-[var(--pr-accent-teal-text)]',
     });
   }
   if (hasTelepathyAbility(pokemon)) {
     badges.push({
       label: '🧠 Telepatia',
       className:
-        'border-[var(--pr-accent-violet)]/55 bg-[var(--pr-accent-violet)]/15 text-[var(--pr-accent-violet)]',
+        'border-[var(--pr-accent-violet)]/55 bg-[var(--pr-chip-violet-bg)] text-[var(--pr-accent-violet-text)]',
     });
   }
   return badges;
@@ -411,7 +411,7 @@ export function getReactionChipMeta(prompt: PendingReactionPrompt): {
     return {
       text: `⏳ ${prompt.defenderName}`,
       className:
-        'border-[var(--pr-accent-gold)]/50 bg-[var(--pr-accent-gold)]/14 text-[var(--pr-accent-gold)]',
+        'border-[var(--pr-accent-gold)]/50 bg-[var(--pr-chip-gold-bg)] text-[var(--pr-accent-gold-text)]',
     };
   }
   const choice = prompt.reactionChoice ?? prompt.resolvedChoice;
@@ -419,28 +419,28 @@ export function getReactionChipMeta(prompt: PendingReactionPrompt): {
     return {
       text: `💨 ${prompt.defenderName}: Schiva`,
       className:
-        'border-[var(--pr-accent-sky)]/50 bg-[var(--pr-accent-sky)]/14 text-[var(--pr-accent-sky)]',
+        'border-[var(--pr-accent-sky)]/50 bg-[var(--pr-chip-sky-bg)] text-[var(--pr-accent-sky-text)]',
     };
   }
   if (choice === 'shield' || choice === 'reaction_move') {
     return {
       text: `🛡️ ${prompt.defenderName}: Scudo`,
       className:
-        'border-[var(--pr-accent-teal)]/50 bg-[var(--pr-accent-teal)]/14 text-[var(--pr-accent-teal)]',
+        'border-[var(--pr-accent-teal)]/50 bg-[var(--pr-chip-teal-bg)] text-[var(--pr-accent-teal-text)]',
     };
   }
   if (choice === 'clash') {
     return {
       text: `⚔️ ${prompt.defenderName}: Contrasta`,
       className:
-        'border-[var(--pr-accent-violet)]/50 bg-[var(--pr-accent-violet)]/14 text-[var(--pr-accent-violet)]',
+        'border-[var(--pr-accent-violet)]/50 bg-[var(--pr-chip-violet-bg)] text-[var(--pr-accent-violet-text)]',
     };
   }
   if (choice === 'auto_immune') {
     return {
       text: `✨ ${prompt.defenderName}: Immune`,
       className:
-        'border-[var(--pr-accent-emerald)]/50 bg-[var(--pr-accent-emerald)]/14 text-[var(--pr-accent-emerald)]',
+        'border-[var(--pr-accent-emerald)]/50 bg-[var(--pr-chip-emerald-bg)] text-[var(--pr-accent-emerald-text)]',
     };
   }
   return {

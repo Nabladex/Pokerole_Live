@@ -117,7 +117,7 @@ function MasterQuickStartSection({
           onClick={() => setAutoRollInitiative((prev) => !prev)}
           className={`inline-flex min-h-9 shrink-0 items-center gap-2 rounded-lg border px-3 py-1.5 text-xs font-bold transition-colors disabled:cursor-not-allowed disabled:opacity-50 ${
             autoRollInitiative
-              ? 'border-[var(--pr-accent-emerald)]/60 bg-[var(--pr-accent-emerald)]/18 text-[var(--pr-accent-emerald)]'
+              ? 'border-[var(--pr-accent-emerald)]/60 bg-[var(--pr-chip-emerald-bg)] text-[var(--pr-accent-emerald-text)]'
               : 'border-[var(--pr-border-strong)] bg-[var(--pr-surface)] text-[var(--pr-text-muted)] hover:bg-[var(--pr-surface-hover)] hover:text-[var(--pr-text)]'
           }`}
         >
@@ -155,7 +155,7 @@ function MasterQuickStartSection({
 
         <div className="flex flex-col justify-between gap-2 rounded-xl border border-[var(--pr-accent-sky)]/45 bg-[var(--pr-surface-alt)] p-4 text-left">
           <div className="flex items-start gap-2.5">
-            <span className="inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-[var(--pr-accent-sky)]/14 text-[var(--pr-accent-sky)]">
+            <span className="inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-[var(--pr-chip-sky-bg)] text-[var(--pr-accent-sky-text)]">
               <Users className="h-4 w-4" aria-hidden="true" />
             </span>
             <div>
@@ -323,7 +323,7 @@ export function ArenaIdleScreen({
                             `${masterReqLabel}: ${displayName}`,
                           )
                         }
-                        className="inline-flex min-h-10 items-center gap-1.5 rounded-lg border border-[var(--pr-accent-emerald)]/55 bg-[var(--pr-accent-emerald)]/14 px-3 text-xs font-bold text-[var(--pr-accent-emerald)] transition-colors hover:bg-[var(--pr-accent-emerald)]/22 disabled:cursor-not-allowed disabled:opacity-45"
+                        className="inline-flex min-h-10 items-center gap-1.5 rounded-lg border border-[var(--pr-accent-emerald)]/55 bg-[var(--pr-chip-emerald-bg)] px-3 text-xs font-bold text-[var(--pr-accent-emerald-text)] transition-colors hover:bg-[var(--pr-accent-emerald)]/22 disabled:cursor-not-allowed disabled:opacity-45"
                       >
                         <CheckCircle2
                           className="h-3.5 w-3.5 shrink-0"

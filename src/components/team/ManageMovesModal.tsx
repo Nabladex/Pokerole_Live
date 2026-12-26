@@ -424,17 +424,17 @@ export function ManageMovesModal({ ctx, data }: ManageMovesModalProps) {
                             </span>
                             {rank && <RankBadge rank={rank} />}
                             {isCurrentRank && (
-                              <span className="rounded bg-[var(--pr-accent-gold)]/15 px-1.5 py-0.5 text-[10px] font-semibold text-[var(--pr-accent-gold)]">
+                              <span className="rounded bg-[var(--pr-chip-gold-bg)] px-1.5 py-0.5 text-[10px] font-semibold text-[var(--pr-accent-gold-text)]">
                                 Sbloccata a questo Rango
                               </span>
                             )}
                             {preEvolutionName && (
-                              <span className="rounded bg-[var(--pr-accent-sky)]/15 px-1.5 py-0.5 text-[10px] font-semibold text-[var(--pr-accent-sky)]">
+                              <span className="rounded bg-[var(--pr-chip-sky-bg)] px-1.5 py-0.5 text-[10px] font-semibold text-[var(--pr-accent-sky-text)]">
                                 Pre-evo: {preEvolutionName}
                               </span>
                             )}
                             {selectedPokemon.overcomeLimitMoveId === move.id && (
-                              <span className="rounded bg-[var(--pr-accent-violet)]/15 px-1.5 py-0.5 text-[10px] font-semibold text-[var(--pr-accent-violet)]">
+                              <span className="rounded bg-[var(--pr-chip-violet-bg)] px-1.5 py-0.5 text-[10px] font-semibold text-[var(--pr-accent-violet-text)]">
                                 Supera i Limiti
                               </span>
                             )}
@@ -449,7 +449,7 @@ export function ManageMovesModal({ ctx, data }: ManageMovesModalProps) {
                             <button
                               type="button"
                               onClick={() => handleToggleMove(move.id)}
-                              className="shrink-0 rounded-lg border border-[var(--pr-accent-emerald)]/50 bg-[var(--pr-accent-emerald)]/15 px-3 py-1.5 text-xs font-semibold text-[var(--pr-accent-emerald)] transition-colors hover:bg-[var(--pr-accent-emerald)]/25"
+                              className="shrink-0 rounded-lg border border-[var(--pr-accent-emerald)]/50 bg-[var(--pr-chip-emerald-bg)] px-3 py-1.5 text-xs font-semibold text-[var(--pr-accent-emerald-text)] transition-colors hover:bg-[var(--pr-accent-emerald)]/25"
                             >
                               Dimentica
                             </button>
@@ -472,7 +472,7 @@ export function ManageMovesModal({ ctx, data }: ManageMovesModalProps) {
                                   onClick={() =>
                                     handleLearnOvercomeLimits(move.id, rank)
                                   }
-                                  className="shrink-0 rounded-lg border border-[var(--pr-accent-violet)]/50 bg-[var(--pr-accent-violet)]/15 px-2.5 py-1.5 text-[11px] font-semibold text-[var(--pr-accent-violet)] transition-colors hover:bg-[var(--pr-accent-violet)]/25 disabled:cursor-not-allowed disabled:opacity-40"
+                                  className="shrink-0 rounded-lg border border-[var(--pr-accent-violet)]/50 bg-[var(--pr-chip-violet-bg)] px-2.5 py-1.5 text-[11px] font-semibold text-[var(--pr-accent-violet-text)] transition-colors hover:bg-[var(--pr-accent-violet)]/25 disabled:cursor-not-allowed disabled:opacity-40"
                                 >
                                   {oc.allowed
                                     ? `Supera Limiti (${oc.tpCost} PA)`
@@ -517,7 +517,7 @@ export function ManageMovesModal({ ctx, data }: ManageMovesModalProps) {
                                       );
                                     }
                                   }}
-                                  className="rounded-lg border border-[var(--pr-accent-sky)]/45 bg-[var(--pr-accent-sky)]/15 px-2 py-1.5 text-[11px] font-semibold text-[var(--pr-accent-sky)] hover:bg-[var(--pr-accent-sky)]/25"
+                                  className="rounded-lg border border-[var(--pr-accent-sky)]/45 bg-[var(--pr-chip-sky-bg)] px-2 py-1.5 text-[11px] font-semibold text-[var(--pr-accent-sky-text)] hover:bg-[var(--pr-accent-sky)]/25"
                                 >
                                   Ricorda ({learnCost.tpCost} PA)
                                 </button>
@@ -542,7 +542,7 @@ export function ManageMovesModal({ ctx, data }: ManageMovesModalProps) {
                                     );
                                   }
                                 }}
-                                className="rounded-lg border border-[var(--pr-accent-gold)]/45 bg-[var(--pr-accent-gold)]/15 px-2 py-1.5 text-[11px] font-semibold text-[var(--pr-accent-gold)] hover:bg-[var(--pr-accent-gold)]/25"
+                                className="rounded-lg border border-[var(--pr-accent-gold)]/45 bg-[var(--pr-chip-gold-bg)] px-2 py-1.5 text-[11px] font-semibold text-[var(--pr-accent-gold-text)] hover:bg-[var(--pr-accent-gold)]/25"
                               >
                                 Tutor (3 PA)
                               </button>
@@ -556,7 +556,7 @@ export function ManageMovesModal({ ctx, data }: ManageMovesModalProps) {
                                 onClick={() => handleToggleMove(move.id)}
                                 className={`shrink-0 rounded-lg px-3 py-1.5 text-xs font-semibold transition-colors ${
                                   isKnown
-                                    ? 'border border-[var(--pr-accent-emerald)]/50 bg-[var(--pr-accent-emerald)]/15 text-[var(--pr-accent-emerald)] hover:bg-[var(--pr-accent-emerald)]/25'
+                                    ? 'border border-[var(--pr-accent-emerald)]/50 bg-[var(--pr-chip-emerald-bg)] text-[var(--pr-accent-emerald-text)] hover:bg-[var(--pr-accent-emerald)]/25'
                                     : 'pr-btn-secondary py-1.5 text-xs'
                                 }`}
                               >
@@ -585,7 +585,7 @@ export function ManageMovesModal({ ctx, data }: ManageMovesModalProps) {
             {moveWarnings.length > 0 && (
               <div
                 role="status"
-                className="rounded-lg border border-[var(--pr-accent-gold)]/45 bg-[var(--pr-accent-gold)]/12 px-3 py-2 text-xs text-[var(--pr-accent-gold)]"
+                className="rounded-lg border border-[var(--pr-accent-gold)]/45 bg-[var(--pr-chip-gold-bg)] px-3 py-2 text-xs text-[var(--pr-accent-gold-text)]"
               >
                 {moveWarnings.map((w, i) => (
                   <p key={i}>⚠️ {w}</p>

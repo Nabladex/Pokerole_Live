@@ -104,7 +104,7 @@ export const MasterSwitchTab = memo(function MasterSwitchTab({
                 if (isLive) void swapRoomCombatants();
                 else swapArenaCombatants();
               }}
-              className="inline-flex items-center gap-1.5 rounded-lg border border-[var(--pr-accent-gold)]/50 bg-[var(--pr-accent-gold)]/15 px-3 py-1.5 text-xs font-bold text-[var(--pr-accent-gold)] hover:bg-[var(--pr-accent-gold)]/25"
+              className="inline-flex items-center gap-1.5 rounded-lg border border-[var(--pr-accent-gold)]/50 bg-[var(--pr-chip-gold-bg)] px-3 py-1.5 text-xs font-bold text-[var(--pr-accent-gold-text)] hover:bg-[var(--pr-accent-gold)]/25"
             >
               <ArrowLeftRight className="h-3.5 w-3.5" aria-hidden="true" />
               <span>Scambia In azione ↔ Bersaglio</span>
@@ -165,7 +165,7 @@ export const MasterSwitchTab = memo(function MasterSwitchTab({
                                 <span
                                   key={st.id}
                                   title={STATUS_LABELS_IT[st.id]}
-                                  className="inline-flex items-center gap-0.5 rounded bg-[var(--pr-accent-violet)]/20 px-1 py-0.5 text-[9px] font-bold text-[var(--pr-accent-violet)]"
+                                  className="inline-flex items-center gap-0.5 rounded bg-[var(--pr-chip-violet-bg)] px-1 py-0.5 text-[9px] font-bold text-[var(--pr-accent-violet-text)]"
                                 >
                                   <StatusIcon status={st.id} size={10} />
                                   {STATUS_LABELS_IT[st.id]}
@@ -176,7 +176,7 @@ export const MasterSwitchTab = memo(function MasterSwitchTab({
                                   title={liveMon.statuses
                                     .map((s) => STATUS_LABELS_IT[s.id])
                                     .join(', ')}
-                                  className="inline-flex items-center rounded bg-[var(--pr-accent-violet)]/25 px-1 py-0.5 text-[9px] font-bold text-[var(--pr-accent-violet)]"
+                                  className="inline-flex items-center rounded bg-[var(--pr-chip-violet-bg)] px-1 py-0.5 text-[9px] font-bold text-[var(--pr-accent-violet-text)]"
                                 >
                                   +{liveMon.statuses.length - 2}
                                 </span>
@@ -198,7 +198,7 @@ export const MasterSwitchTab = memo(function MasterSwitchTab({
                                     'attacker',
                                   );
                                 }}
-                                className="pr-btn-compact rounded bg-[var(--pr-accent-gold)]/20 px-2 py-0.5 text-[10px] font-bold text-[var(--pr-accent-gold)] hover:bg-[var(--pr-accent-gold)]/90 hover:text-[var(--pr-on-gold)] disabled:opacity-45"
+                                className="pr-btn-compact rounded bg-[var(--pr-chip-gold-bg)] px-2 py-0.5 text-[10px] font-bold text-[var(--pr-accent-gold-text)] hover:bg-[var(--pr-accent-gold)]/90 hover:text-[var(--pr-on-gold)] disabled:opacity-45"
                               >
                                 {isInAction ? 'In azione' : '🎯 In azione'}
                               </button>
@@ -217,7 +217,7 @@ export const MasterSwitchTab = memo(function MasterSwitchTab({
                                     'defender',
                                   );
                                 }}
-                                className="pr-btn-compact rounded bg-[var(--pr-accent-sky)]/20 px-2 py-0.5 text-[10px] font-bold text-[var(--pr-accent-sky)] hover:bg-[var(--pr-accent-sky)]/90 hover:text-[var(--pr-on-sky)] disabled:opacity-45"
+                                className="pr-btn-compact rounded bg-[var(--pr-chip-sky-bg)] px-2 py-0.5 text-[10px] font-bold text-[var(--pr-accent-sky-text)] hover:bg-[var(--pr-accent-sky)]/90 hover:text-[var(--pr-on-sky)] disabled:opacity-45"
                               >
                                 {isTarget
                                   ? 'Bersaglio'
@@ -271,7 +271,7 @@ export const MasterSwitchTab = memo(function MasterSwitchTab({
                             <span
                               key={st.id}
                               title={STATUS_LABELS_IT[st.id]}
-                              className="inline-flex items-center gap-0.5 rounded bg-[var(--pr-accent-violet)]/20 px-1 py-0.5 text-[9px] font-bold text-[var(--pr-accent-violet)]"
+                              className="inline-flex items-center gap-0.5 rounded bg-[var(--pr-chip-violet-bg)] px-1 py-0.5 text-[9px] font-bold text-[var(--pr-accent-violet-text)]"
                             >
                               <StatusIcon status={st.id} size={10} />
                               {STATUS_LABELS_IT[st.id]}
@@ -282,7 +282,7 @@ export const MasterSwitchTab = memo(function MasterSwitchTab({
                               title={mon.statuses
                                 .map((s) => STATUS_LABELS_IT[s.id])
                                 .join(', ')}
-                              className="inline-flex items-center rounded bg-[var(--pr-accent-violet)]/25 px-1 py-0.5 text-[9px] font-bold text-[var(--pr-accent-violet)]"
+                              className="inline-flex items-center rounded bg-[var(--pr-chip-violet-bg)] px-1 py-0.5 text-[9px] font-bold text-[var(--pr-accent-violet-text)]"
                             >
                               +{mon.statuses.length - 2}
                             </span>
@@ -300,7 +300,7 @@ export const MasterSwitchTab = memo(function MasterSwitchTab({
                             onClick={() =>
                               handleSwitchCombatant('attacker', refId)
                             }
-                            className="pr-btn-compact rounded bg-[var(--pr-accent-gold)]/20 px-2 py-0.5 text-[10px] font-bold text-[var(--pr-accent-gold)] hover:bg-[var(--pr-accent-gold)]/90 hover:text-[var(--pr-on-gold)] disabled:opacity-45"
+                            className="pr-btn-compact rounded bg-[var(--pr-chip-gold-bg)] px-2 py-0.5 text-[10px] font-bold text-[var(--pr-accent-gold-text)] hover:bg-[var(--pr-accent-gold)]/90 hover:text-[var(--pr-on-gold)] disabled:opacity-45"
                           >
                             {isInAction ? 'In azione' : '🎯 In azione'}
                           </button>
@@ -315,7 +315,7 @@ export const MasterSwitchTab = memo(function MasterSwitchTab({
                             onClick={() =>
                               handleSwitchCombatant('defender', refId)
                             }
-                            className="pr-btn-compact rounded bg-[var(--pr-accent-sky)]/20 px-2 py-0.5 text-[10px] font-bold text-[var(--pr-accent-sky)] hover:bg-[var(--pr-accent-sky)]/90 hover:text-[var(--pr-on-sky)] disabled:opacity-45"
+                            className="pr-btn-compact rounded bg-[var(--pr-chip-sky-bg)] px-2 py-0.5 text-[10px] font-bold text-[var(--pr-accent-sky-text)] hover:bg-[var(--pr-accent-sky)]/90 hover:text-[var(--pr-on-sky)] disabled:opacity-45"
                           >
                             {isTarget ? 'Bersaglio' : '⊕ Bersaglio'}
                           </button>
@@ -399,7 +399,7 @@ export const MasterSwitchTab = memo(function MasterSwitchTab({
                           }}
                           className={`pr-btn-compact rounded-lg border px-2 py-1 text-[11px] font-semibold transition ${
                             active
-                              ? 'border-[var(--pr-accent-sky)]/60 bg-[var(--pr-accent-sky)]/20 text-[var(--pr-accent-sky)]'
+                              ? 'border-[var(--pr-accent-sky)]/60 bg-[var(--pr-chip-sky-bg)] text-[var(--pr-accent-sky-text)]'
                               : 'border-[var(--pr-border)] bg-[var(--pr-surface)] text-[var(--pr-text-muted)] hover:text-[var(--pr-text)]'
                           }`}
                         >
@@ -633,7 +633,7 @@ export const MasterSwitchTab = memo(function MasterSwitchTab({
                                     <span
                                       key={st.id}
                                       title={STATUS_LABELS_IT[st.id]}
-                                      className="inline-flex items-center gap-0.5 rounded bg-[var(--pr-accent-violet)]/20 px-1 py-0.5 text-[9px] font-bold text-[var(--pr-accent-violet)]"
+                                      className="inline-flex items-center gap-0.5 rounded bg-[var(--pr-chip-violet-bg)] px-1 py-0.5 text-[9px] font-bold text-[var(--pr-accent-violet-text)]"
                                     >
                                       <StatusIcon status={st.id} size={10} />
                                       {STATUS_LABELS_IT[st.id]}
@@ -644,7 +644,7 @@ export const MasterSwitchTab = memo(function MasterSwitchTab({
                                       title={mon.statuses
                                         .map((s) => STATUS_LABELS_IT[s.id])
                                         .join(', ')}
-                                      className="inline-flex items-center rounded bg-[var(--pr-accent-violet)]/25 px-1 py-0.5 text-[9px] font-bold text-[var(--pr-accent-violet)]"
+                                      className="inline-flex items-center rounded bg-[var(--pr-chip-violet-bg)] px-1 py-0.5 text-[9px] font-bold text-[var(--pr-accent-violet-text)]"
                                     >
                                       +{mon.statuses.length - 2}
                                     </span>
@@ -691,7 +691,7 @@ export const MasterSwitchTab = memo(function MasterSwitchTab({
                             {slotRedirs.map((r) => (
                               <span
                                 key={`${r.refId}-${r.kind}`}
-                                className="rounded bg-[var(--pr-accent-gold)]/25 px-1.5 py-0.5 text-[10px] font-bold text-[var(--pr-accent-gold)]"
+                                className="rounded bg-[var(--pr-chip-gold-bg)] px-1.5 py-0.5 text-[10px] font-bold text-[var(--pr-accent-gold-text)]"
                               >
                                 {r.kind === 'follow_me'
                                   ? '📣 Sonoqui'
@@ -701,17 +701,17 @@ export const MasterSwitchTab = memo(function MasterSwitchTab({
                               </span>
                             ))}
                             {telepathy && (
-                              <span className="rounded bg-[var(--pr-accent-violet)]/20 px-1.5 py-0.5 text-[10px] font-semibold text-[var(--pr-accent-violet)]">
+                              <span className="rounded bg-[var(--pr-chip-violet-bg)] px-1.5 py-0.5 text-[10px] font-semibold text-[var(--pr-accent-violet-text)]">
                                 🧠 Telepatia
                               </span>
                             )}
                             {redirectAbility === 'lightning-rod' && (
-                              <span className="rounded bg-[var(--pr-accent-gold)]/20 px-1.5 py-0.5 text-[10px] font-semibold text-[var(--pr-accent-gold)]">
+                              <span className="rounded bg-[var(--pr-chip-gold-bg)] px-1.5 py-0.5 text-[10px] font-semibold text-[var(--pr-accent-gold-text)]">
                                 ⚡ Parafulmine
                               </span>
                             )}
                             {redirectAbility === 'storm-drain' && (
-                              <span className="rounded bg-[var(--pr-accent-sky)]/20 px-1.5 py-0.5 text-[10px] font-semibold text-[var(--pr-accent-sky)]">
+                              <span className="rounded bg-[var(--pr-chip-sky-bg)] px-1.5 py-0.5 text-[10px] font-semibold text-[var(--pr-accent-sky-text)]">
                                 💧 Acquascolo
                               </span>
                             )}
@@ -739,7 +739,7 @@ export const MasterSwitchTab = memo(function MasterSwitchTab({
                               }
                               className={`pr-target-min flex-1 rounded-md border px-2 py-1 text-[10px] font-bold transition-colors ${
                                 isCurrentTarget
-                                  ? 'border-[var(--pr-accent-emerald)] bg-[var(--pr-accent-emerald)]/25 text-[var(--pr-accent-emerald)]'
+                                  ? 'border-[var(--pr-accent-emerald)] bg-[var(--pr-chip-emerald-bg)] text-[var(--pr-accent-emerald-text)]'
                                   : 'border-[var(--pr-border-strong)] bg-[var(--pr-surface-inset)] text-[var(--pr-text)] hover:bg-[var(--pr-surface-hover)]'
                               }`}
                             >
