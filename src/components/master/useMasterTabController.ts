@@ -84,9 +84,6 @@ export function useMasterTabController(data: GameData) {
   const removeRoomWild = useRoomStore((s) => s.removeRoomWild);
   const sendRoomWildToArena = useRoomStore((s) => s.sendRoomWildToArena);
   const setRoomBattleFormation = useRoomStore((s) => s.setRoomBattleFormation);
-  const deployRoomNpcReplacement = useRoomStore(
-    (s) => s.deployRoomNpcReplacement,
-  );
   const setRoomAttacker = useRoomStore((s) => s.setRoomAttacker);
   const setRoomDefender = useRoomStore((s) => s.setRoomDefender);
   const updateRoomPokemon = useRoomStore((s) => s.updateRoomPokemon);
@@ -674,6 +671,7 @@ export function useMasterTabController(data: GameData) {
   const sendWildToArenaCore = async (
     pokemon: PokemonInstance,
     explicitNpcTrainerId?: string | null,
+    wildBatchToSave?: readonly PokemonInstance[],
   ): Promise<boolean> => {
     const resolvedNpc =
       (explicitNpcTrainerId
@@ -686,34 +684,45 @@ export function useMasterTabController(data: GameData) {
       );
 
     if (isLive) {
-      const sent = await sendRoomWildToArena(pokemon);
+      const sent = await sendRoomWildToArena(
+        pokemon,
+        wildBatchToSave?.length || resolvedNpc
+          ? {
+              ...(wildBatchToSave && wildBatchToSave.length > 0
+                ? { wildBatch: wildBatchToSave }
+                : {}),
+              ...(resolvedNpc
+                ? {
+                    npcReplacement: {
+                      npcTrainerId: resolvedNpc.id,
+                      nextPokemonId: pokemon.instanceId,
+                      slot: 'defender',
+                      updatedNextPokemon: pokemon,
+                    },
+                  }
+                : {}),
+            }
+          : undefined,
+      );
       if (!sent) {
         showMasterToast(
-          getLiveError(`Impossibile inviare ${pokemon.nickname} in Arena.`),
+          getLiveError(
+            resolvedNpc
+              ? `Impossibile associare il PNG ${resolvedNpc.name} in Arena.`
+              : `Impossibile inviare ${pokemon.nickname} in Arena.`,
+          ),
           'error',
         );
         return false;
-      }
-      if (resolvedNpc) {
-        const dep = await deployRoomNpcReplacement({
-          npcTrainerId: resolvedNpc.id,
-          nextPokemonId: pokemon.instanceId,
-          slot: 'defender',
-          updatedNextPokemon: pokemon,
-        });
-        if (!dep.ok) {
-          showMasterToast(
-            dep.reason ??
-              `Impossibile associare il PNG ${resolvedNpc.name} in Arena.`,
-            'error',
-          );
-          return false;
-        }
       }
       setActiveTab('arena');
       return true;
     }
 
+    if (wildBatchToSave && wildBatchToSave.length > 0) {
+      const saved = await saveWildBatch(wildBatchToSave);
+      if (!saved) return false;
+    }
     sendWildToArenaAsDefender(pokemon);
     if (resolvedNpc) {
       deployNpcReplacement({
@@ -977,6 +986,7 @@ export function useMasterTabController(data: GameData) {
     npcTrainerName?: string;
     logText?: string;
     toastText?: string;
+    wildBatchToSave?: readonly PokemonInstance[];
   }): Promise<boolean> => {
     const {
       foePokemons,
@@ -985,6 +995,7 @@ export function useMasterTabController(data: GameData) {
       npcTrainerName,
       logText,
       toastText,
+      wildBatchToSave,
     } = params;
     const dedupedFoes: PokemonInstance[] = [];
     const seenFoeIds = new Set<string>();
@@ -1116,6 +1127,9 @@ export function useMasterTabController(data: GameData) {
         kind: 'info',
         text: logText ?? defaultLog,
       },
+      ...(wildBatchToSave && wildBatchToSave.length > 0
+        ? { wildBatch: wildBatchToSave }
+        : {}),
     };
 
     if (isLive && roomCode) {
@@ -1138,6 +1152,10 @@ export function useMasterTabController(data: GameData) {
         return false;
       }
     } else {
+      if (wildBatchToSave && wildBatchToSave.length > 0) {
+        const saved = await saveWildBatch(wildBatchToSave);
+        if (!saved) return false;
+      }
       setArenaBattleFormation(payload);
     }
 

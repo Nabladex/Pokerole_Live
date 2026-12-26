@@ -435,6 +435,115 @@ describe('Player subcollection isolation & mediated room intents', () => {
     expect(writtenPaths).toEqual(['rooms/SUBC-1001/players/player-2']);
   });
 
+  it('migrateLegacyRoomPlayersToSubcollection runs transactions concurrently with concurrency cap 5, preserves idempotency, and returns deterministic input order', async () => {
+    const legacyPlayers: Record<string, RoomPlayerEntry> = {};
+    const playerIds = Array.from({ length: 8 }, (_, idx) => `player-${idx + 1}`);
+    for (const pid of playerIds) {
+      legacyPlayers[pid] = {
+        playerId: pid,
+        authUid: `uid-${pid}`,
+        trainerName: `Trainer ${pid}`,
+        trainerRank: 'rookie',
+        role: 'player',
+        team: [makePokemon(`${pid}-mon`, `Mon ${pid}`)],
+        pcBox: [],
+        inventory: {},
+        money: 100,
+        joinedAt: 1000,
+        updatedAt: 1000,
+        lastPatchId: `init-${pid}`,
+      };
+    }
+
+    let inFlight = 0;
+    let peakInFlight = 0;
+    const writtenIds: string[] = [];
+    const deferredById = new Map<string, () => void>();
+
+    firestoreMocks.runTransaction.mockImplementation(async (_db, cb) => {
+      inFlight += 1;
+      peakInFlight = Math.max(peakInFlight, inFlight);
+      try {
+        return await cb({
+          get: async (ref: { path: string }) => {
+            const pid = ref.path.split('/').pop() ?? '';
+            await new Promise<void>((resolve) => {
+              deferredById.set(pid, resolve);
+            });
+            // Simulate player-3 already existing in subcollection for idempotency check
+            if (pid === 'player-3') {
+              return {
+                exists: () => true,
+                data: () => legacyPlayers['player-3'],
+              };
+            }
+            return {
+              exists: () => false,
+              data: () => undefined,
+            };
+          },
+          set: (ref: { path: string }) => {
+            writtenIds.push(ref.path.split('/').pop() ?? '');
+          },
+          update: vi.fn(),
+        });
+      } finally {
+        inFlight -= 1;
+      }
+    });
+
+    const migrationPromise = migrateLegacyRoomPlayersToSubcollection(
+      'SUBC-1001',
+      legacyPlayers,
+      new Set<string>(),
+    );
+
+    // Wait a tick for the initial bounded batch of 5 workers to start
+    await Promise.resolve();
+    await Promise.resolve();
+    expect(inFlight).toBe(5);
+    expect(peakInFlight).toBe(5);
+    expect(Array.from(deferredById.keys())).toEqual([
+      'player-1',
+      'player-2',
+      'player-3',
+      'player-4',
+      'player-5',
+    ]);
+
+    // Resolve in reverse order to verify deterministic input-order return values
+    for (const pid of ['player-5', 'player-4', 'player-3', 'player-2', 'player-1']) {
+      deferredById.get(pid)?.();
+      await Promise.resolve();
+      await Promise.resolve();
+    }
+
+    // Remaining 3 players should now be started without exceeding cap 5
+    await new Promise((r) => setTimeout(r, 0));
+    expect(peakInFlight).toBe(5);
+    for (const pid of ['player-8', 'player-7', 'player-6']) {
+      deferredById.get(pid)?.();
+      await Promise.resolve();
+      await Promise.resolve();
+    }
+
+    const migrated = await migrationPromise;
+    expect(peakInFlight).toBe(5);
+    expect(firestoreMocks.runTransaction).toHaveBeenCalledTimes(8);
+    // player-3 existed so it must not be written or returned; others returned in input order
+    expect(writtenIds).not.toContain('player-3');
+    expect(writtenIds).toHaveLength(7);
+    expect(migrated).toEqual([
+      'player-1',
+      'player-2',
+      'player-4',
+      'player-5',
+      'player-6',
+      'player-7',
+      'player-8',
+    ]);
+  });
+
   it('submitRoomIntent requires auth and writes a pending intent via setDoc without runTransaction', async () => {
     authMocks.authInstance.currentUser = null;
     const unauth = await submitRoomIntent('SUBC-1001', {

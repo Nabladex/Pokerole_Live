@@ -25,7 +25,6 @@ export type NpcRosterPanelProps = Pick<
   | 'runBusyAction'
   | 'saveNpcTrainer'
   | 'saveRoomNpcTrainer'
-  | 'saveWildBatch'
   | 'sendWildToArenaCore'
   | 'setNpcSubTab'
   | 'showMasterToast'
@@ -50,7 +49,6 @@ export function NpcRosterPanel({
   runBusyAction,
   saveNpcTrainer,
   saveRoomNpcTrainer,
-  saveWildBatch,
   sendWildToArenaCore,
   setNpcSubTab,
   showMasterToast,
@@ -209,11 +207,10 @@ export function NpcRosterPanel({
                                       );
                                       return;
                                     }
-                                    const saved = await saveWildBatch(npcTeam);
-                                    if (!saved) return;
                                     const sent = await sendWildToArenaCore(
                                       lead,
                                       npc.id,
+                                      npcTeam,
                                     );
                                     if (!sent) return;
                                     showMasterToast(
@@ -242,13 +239,12 @@ export function NpcRosterPanel({
                                   void runBusyAction(
                                     `npc-deploy-2v2:${npc.id}`,
                                     async () => {
-                                      const saved = await saveWildBatch(npcTeam);
-                                      if (!saved) return;
                                       await deployMultiFormationToArena({
                                         foePokemons: pair,
                                         battleFormat: '2v2',
                                         npcTrainerId: npc.id,
                                         npcTrainerName: npc.name,
+                                        wildBatchToSave: npcTeam,
                                       });
                                     },
                                   );

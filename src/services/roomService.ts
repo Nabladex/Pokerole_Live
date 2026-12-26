@@ -1010,6 +1010,8 @@ export function subscribeToRoomPlayers(
   );
 }
 
+const LEGACY_PLAYER_MIGRATION_CONCURRENCY = 5;
+
 /**
  * Migra in modo idempotente le voci giocatori legacy dal documento radice
  * nella subcollection `/rooms/{roomCode}/players/{playerId}` (solo Master).
@@ -1025,22 +1027,39 @@ export async function migrateLegacyRoomPlayersToSubcollection(
   );
   if (missingEntries.length === 0) return [];
 
-  const migrated: string[] = [];
-  for (const entry of missingEntries) {
-    const playerRef = getRoomPlayerDocRef(code, entry.playerId);
-    const didWrite = await runTransaction(getFirebaseDb(), async (tx) => {
-      const snap = await tx.get(playerRef);
-      if (snap.exists() && extractSubcollectionPlayerEntry(snap.data(), entry.playerId)) {
-        return false;
+  const results: Array<string | null> = new Array(missingEntries.length).fill(null);
+  let nextIndex = 0;
+
+  const worker = async (): Promise<void> => {
+    while (true) {
+      const idx = nextIndex++;
+      if (idx >= missingEntries.length) return;
+      const entry = missingEntries[idx];
+      const playerRef = getRoomPlayerDocRef(code, entry.playerId);
+      const didWrite = await runTransaction(getFirebaseDb(), async (tx) => {
+        const snap = await tx.get(playerRef);
+        if (
+          snap.exists() &&
+          extractSubcollectionPlayerEntry(snap.data(), entry.playerId)
+        ) {
+          return false;
+        }
+        tx.set(playerRef, stripUndefined(normalizeRoomPlayerEntry(entry)));
+        return true;
+      });
+      if (didWrite) {
+        results[idx] = entry.playerId;
       }
-      tx.set(playerRef, stripUndefined(normalizeRoomPlayerEntry(entry)));
-      return true;
-    });
-    if (didWrite) {
-      migrated.push(entry.playerId);
     }
-  }
-  return migrated;
+  };
+
+  const workerCount = Math.min(
+    LEGACY_PLAYER_MIGRATION_CONCURRENCY,
+    missingEntries.length,
+  );
+  await Promise.all(Array.from({ length: workerCount }, () => worker()));
+
+  return results.filter((id): id is string => id !== null);
 }
 
 export const PLAYER_SYNC_DATA_FIELDS = [
@@ -1281,6 +1300,47 @@ export async function updateRoomFieldsTransaction(
         ref,
         stripUndefined({
           ...fields,
+          updatedAt: Date.now(),
+        }),
+      );
+      commitIntent();
+    },
+    txOptions,
+  );
+}
+
+export async function updateRoomFieldsWithBattlefieldTransaction(
+  roomCode: string,
+  fields: Record<string, unknown>,
+  battlefieldPatch?: Partial<BattlefieldState>,
+  txOptions?: RoomTransactionOptions,
+): Promise<void> {
+  await runRoomTransaction(
+    roomCode,
+    () => undefined,
+    (tx, ref, roomDoc, commitIntent) => {
+      let nextBattlefield: BattlefieldState | undefined;
+      if (battlefieldPatch && Object.keys(battlefieldPatch).length > 0) {
+        const prev: BattlefieldState = normalizeBattlefieldState(
+          roomDoc.arena.battlefield,
+        ) ?? {
+          terrain: 'none',
+          attackerHazards: [],
+          defenderHazards: [],
+          attackerScreens: [],
+          defenderScreens: [],
+        };
+        nextBattlefield =
+          normalizeBattlefieldState({ ...prev, ...battlefieldPatch }) ?? {
+            ...prev,
+            ...battlefieldPatch,
+          };
+      }
+      tx.update(
+        ref,
+        stripUndefined({
+          ...fields,
+          ...(nextBattlefield ? { 'arena.battlefield': nextBattlefield } : {}),
           updatedAt: Date.now(),
         }),
       );
@@ -1549,30 +1609,81 @@ export async function saveWildBatchToRoomTransaction(
   }));
 }
 
+export interface SendWildToRoomArenaOptions {
+  wildBatch?: readonly PokemonInstance[];
+  npcReplacement?: DeployNpcReplacementPayload;
+  nextPatchId?: string;
+  onFailure?: (reason: string) => void;
+}
+
 export async function sendWildToRoomArenaTransaction(
   roomCode: string,
   pokemon: PokemonInstance,
   actorName: string,
+  options?: SendWildToRoomArenaOptions,
 ): Promise<boolean> {
   return runRoomTransaction(
     roomCode,
     () => false,
     (tx, ref, roomDoc) => {
       const existing = roomDoc.wildRoster ?? [];
-      const nextWild = mergeWildRosterBatch(existing, [pokemon]);
+      const incomingWild =
+        options?.wildBatch && options.wildBatch.length > 0
+          ? [...options.wildBatch, pokemon]
+          : [pokemon];
+      const nextWild = mergeWildRosterBatch(existing, incomingWild);
 
       const now = Date.now();
       const freshBattle = {
         ...createEmptyLiveBattle(now),
         lastActorName: actorName,
       };
+      const defenderRef = makeCombatantRef('wild', pokemon.instanceId);
+
+      if (options?.npcReplacement) {
+        const intermediateDoc: RoomDocument = {
+          ...roomDoc,
+          wildRoster: nextWild,
+          arena: {
+            ...roomDoc.arena,
+            battleStatus: 'active',
+            defenderId: defenderRef,
+            defenderModifiers: {},
+            defenderModifierChannels: {},
+            defenderActionNumber: 1,
+            round: 1,
+          },
+          liveBattle: freshBattle,
+        };
+        const npcRes = deployNpcReplacementInRoomDoc(
+          intermediateDoc,
+          options.npcReplacement,
+          options.nextPatchId ?? generatePatchId(),
+          now,
+        );
+        if (!npcRes.ok || !npcRes.firestoreFields) {
+          options.onFailure?.(
+            npcRes.reason ?? 'Impossibile associare il PNG in Arena.',
+          );
+          return false;
+        }
+        tx.update(
+          ref,
+          stripUndefined({
+            ...npcRes.firestoreFields,
+            liveBattle: freshBattle,
+            updatedAt: now,
+          }),
+        );
+        return true;
+      }
 
       tx.update(
         ref,
         stripUndefined({
           wildRoster: nextWild,
           'arena.battleStatus': 'active',
-          'arena.defenderId': makeCombatantRef('wild', pokemon.instanceId),
+          'arena.defenderId': defenderRef,
           'arena.defenderModifiers': {},
           'arena.defenderModifierChannels': {},
           'arena.defenderActionNumber': 1,

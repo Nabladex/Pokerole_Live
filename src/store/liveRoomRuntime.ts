@@ -150,6 +150,7 @@ import {
   updateRoomBattlefieldTransaction,
   updateRoomFields,
   updateRoomFieldsTransaction,
+  updateRoomFieldsWithBattlefieldTransaction,
   updateRoomPcBoxPokemonTransaction,
   updateRoomTurnTrackerTransaction,
   validateAndApplyRoomIntent,
@@ -2635,7 +2636,7 @@ export function createLiveRoomRuntimeActions(
         });
       },
 
-      setRoomAttacker: async (refId) => {
+      setRoomAttacker: async (refId, battlefieldPatch) => {
         const state = get();
         if (!state.roomCode) return false;
         if (state.role !== 'master') {
@@ -2661,7 +2662,7 @@ export function createLiveRoomRuntimeActions(
           });
         }
         return runRoomMutation(get, set, async (roomCode) => {
-          await updateRoomFieldsTransaction(roomCode, {
+          const fields: Record<string, unknown> = {
             ...(refId !== null ? { 'arena.battleStatus': 'active' } : {}),
             'arena.attackerId': refId,
             'arena.attackerModifiers': {},
@@ -2674,11 +2675,20 @@ export function createLiveRoomRuntimeActions(
             'liveBattle.damageApplied': false,
             'liveBattle.effectsApplied': false,
             'liveBattle.hitResolved': false,
-          });
+          };
+          if (battlefieldPatch && Object.keys(battlefieldPatch).length > 0) {
+            await updateRoomFieldsWithBattlefieldTransaction(
+              roomCode,
+              fields,
+              battlefieldPatch,
+            );
+          } else {
+            await updateRoomFieldsTransaction(roomCode, fields);
+          }
         });
       },
 
-      setRoomDefender: async (refId) => {
+      setRoomDefender: async (refId, battlefieldPatch) => {
         const state = get();
         if (!state.roomCode) return false;
         if (state.role !== 'master') {
@@ -2704,7 +2714,7 @@ export function createLiveRoomRuntimeActions(
           });
         }
         return runRoomMutation(get, set, async (roomCode) => {
-          await updateRoomFieldsTransaction(roomCode, {
+          const fields: Record<string, unknown> = {
             ...(refId !== null ? { 'arena.battleStatus': 'active' } : {}),
             'arena.defenderId': refId,
             'arena.defenderModifiers': {},
@@ -2717,7 +2727,16 @@ export function createLiveRoomRuntimeActions(
             'liveBattle.effectsApplied': false,
             'liveBattle.hitResolved': false,
             'liveBattle.captureResult': null,
-          });
+          };
+          if (battlefieldPatch && Object.keys(battlefieldPatch).length > 0) {
+            await updateRoomFieldsWithBattlefieldTransaction(
+              roomCode,
+              fields,
+              battlefieldPatch,
+            );
+          } else {
+            await updateRoomFieldsTransaction(roomCode, fields);
+          }
         });
       },
 
@@ -4242,14 +4261,32 @@ export function createLiveRoomRuntimeActions(
         });
       },
 
-      sendRoomWildToArena: async (pokemon) => {
+      sendRoomWildToArena: async (pokemon, options) => {
         const state = get();
         if (!state.roomCode) return false;
         if (!requireMasterRole(state, set)) return false;
         return runRoomMutation(get, set, async (roomCode) => {
           const actorName =
             useGameStore.getState().trainer.name.trim() || 'Master';
-          return sendWildToRoomArenaTransaction(roomCode, pokemon, actorName);
+          let failureReason: string | null = null;
+          const ok = await sendWildToRoomArenaTransaction(
+            roomCode,
+            pokemon,
+            actorName,
+            options
+              ? {
+                  ...options,
+                  onFailure: (reason) => {
+                    failureReason = reason;
+                    options.onFailure?.(reason);
+                  },
+                }
+              : undefined,
+          );
+          if (!ok && failureReason) {
+            set({ errorMessage: failureReason });
+          }
+          return ok;
         });
       },
 
