@@ -281,14 +281,22 @@ export const MULTI_DOSE_POTION_UNITS: Readonly<Record<string, number>> = {
   iperpozione: 14,
 };
 
-const BATTLE_HEAL_CAP_EXEMPT_IDS = new Set([
-  'cura-completa',
+export const BATTLE_HEAL_CAP_EXEMPT_IDS = new Set([
   'cura-totale',
   'pozione-max',
   'ricarica-totale',
 ]);
 
-const NEXT_DAY_HEAL_LOCK_IDS = new Set([
+/**
+ * Legacy heal-cap-exempt item slugs preserved for backward compatibility with
+ * older saved rooms and unit tests. Canonical dataset IDs live in
+ * `BATTLE_HEAL_CAP_EXEMPT_IDS`.
+ */
+export const BATTLE_HEAL_CAP_EXEMPT_LEGACY_ALIASES = new Set([
+  'cura-completa',
+]);
+
+export const NEXT_DAY_HEAL_LOCK_IDS = new Set([
   'pozione-max',
   'ricarica-totale',
 ]);
@@ -851,7 +859,9 @@ export function applyItemToPokemon(
   );
   const isHealLockItem = NEXT_DAY_HEAL_LOCK_IDS.has(item.id);
   const isBattleCapExempt =
-    BATTLE_HEAL_CAP_EXEMPT_IDS.has(item.id) || Boolean(item.revive);
+    BATTLE_HEAL_CAP_EXEMPT_IDS.has(item.id) ||
+    BATTLE_HEAL_CAP_EXEMPT_LEGACY_ALIASES.has(item.id) ||
+    Boolean(item.revive);
 
   let warningCode: ItemRuleWarningCode | undefined;
   let warningIt: string | undefined;
@@ -1395,6 +1405,7 @@ export function applyRewardToTrainerAndTeam(
 
 export {
   CHOICE_ITEM_IDS,
+  CHOICE_ITEM_LEGACY_ALIASES,
   HELD_ITEM_EFFECTS,
   getHeldItemBattleMetadata,
   getHeldItemEffect,

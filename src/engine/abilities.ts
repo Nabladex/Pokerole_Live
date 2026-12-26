@@ -2362,8 +2362,14 @@ export function getTypeRedirectAbility(
   return null;
 }
 
-const SAFETY_GOGGLES_SLUGS = new Set([
-  'visierantisabbia',
+export const SAFETY_GOGGLES_SLUGS = new Set(['visierantisabbia']);
+
+/**
+ * Legacy and English aliases for Safety Goggles preserved for backward
+ * compatibility with older saved rooms and unit tests. Canonical dataset IDs
+ * live in `SAFETY_GOGGLES_SLUGS`.
+ */
+export const SAFETY_GOGGLES_LEGACY_ALIASES = new Set([
   'visierafiltrante',
   'safety-goggles',
   'safety_goggles',
@@ -2422,7 +2428,10 @@ export function isImmuneToPowderMove(
     !pokemon.itemConsumedInBattle
   ) {
     const itemSlug = pokemon.heldItem.trim().toLowerCase();
-    if (SAFETY_GOGGLES_SLUGS.has(itemSlug)) {
+    if (
+      SAFETY_GOGGLES_SLUGS.has(itemSlug) ||
+      SAFETY_GOGGLES_LEGACY_ALIASES.has(itemSlug)
+    ) {
       return true;
     }
   }
