@@ -201,6 +201,28 @@ describe('EN Corebook 3.0 data overlay integrity', () => {
     expect(issues).toEqual([]);
   });
 
+  it('contains zero ASCII control characters across all EN overlays', () => {
+    const ctrlCharPattern = /[\x00-\x08\x0b\x0c\x0e-\x1f\x7f]/;
+    const datasets = [
+      ['abilities', enAbilities],
+      ['moves', enMoves],
+      ['items', enItems],
+      ['pokedex', enPokedex],
+    ] as const;
+
+    const hits: string[] = [];
+    for (const [name, overlay] of datasets) {
+      for (const [id, entry] of Object.entries(overlay)) {
+        for (const [field, value] of Object.entries(entry)) {
+          if (typeof value === 'string' && ctrlCharPattern.test(value)) {
+            hits.push(`${name}.${id}.${field}`);
+          }
+        }
+      }
+    }
+    expect(hits).toEqual([]);
+  });
+
   it('integrates with gameData pure localization helpers for EN and preserves IT', () => {
     const flameBodyBase = baseAbilities.find((a) => a.id === 'corpodifuoco');
     const knockOffBase = baseMoves.find((m) => m.id === 'privazione');
