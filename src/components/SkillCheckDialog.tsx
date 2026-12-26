@@ -1832,9 +1832,10 @@ export function SkillCheckDialog({
       onClick={(e) => {
         if (e.target === e.currentTarget) onClose();
       }}
-      className="pr-dialog max-h-[92dvh] w-[min(96vw,48rem)] max-w-[min(96vw,48rem)] overflow-y-auto"
+      className="pr-dialog max-h-[92dvh] w-[min(96vw,48rem)] max-w-[min(96vw,48rem)] overflow-hidden p-0"
     >
-      <div className="sticky top-0 z-10 border-b border-[var(--pr-border)] bg-[var(--pr-surface-alt)]">
+      <div className="flex max-h-[92dvh] flex-col">
+        <div className="shrink-0 border-b border-[var(--pr-border)] bg-[var(--pr-surface-alt)]">
         {/* Corebook 3.0 Teal / Gold Dice Ribbon */}
         <div
           className="h-1 w-full"
@@ -1873,7 +1874,7 @@ export function SkillCheckDialog({
         </div>
       </div>
 
-      <div className="space-y-4 p-4 sm:p-5">
+      <div className="min-h-0 flex-1 space-y-4 overflow-y-auto p-4 sm:p-5">
         {masterRequest && (
           <div
             role="status"
@@ -3084,6 +3085,7 @@ export function SkillCheckDialog({
             )}
           </div>
         )}
+      </div>
       </div>
     </dialog>
   );

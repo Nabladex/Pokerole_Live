@@ -303,6 +303,13 @@
     -webkit-font-smoothing: antialiased;
   }
 
+  /* WCAG 2.2 SC 2.4.11 Focus Not Obscured — Technique C43 for sticky desktop Navbar */
+  @media (min-width: 768px) {
+    html {
+      scroll-padding-top: calc(var(--pr-navbar-h, 6.5rem) + 0.5rem);
+    }
+  }
+
   h1,
   h2,
   h3,

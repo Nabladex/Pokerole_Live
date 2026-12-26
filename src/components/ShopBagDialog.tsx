@@ -745,9 +745,10 @@ export function ShopBagDialog({
       onClick={(e) => {
         if (e.target === e.currentTarget) onClose();
       }}
-      className="pr-dialog max-h-[92dvh] w-[min(96vw,52rem)] max-w-[min(96vw,52rem)] overflow-y-auto"
+      className="pr-dialog max-h-[92dvh] w-[min(96vw,52rem)] max-w-[min(96vw,52rem)] overflow-hidden p-0"
     >
-      <div className="sticky top-0 z-10 border-b border-[#232323] bg-[#3C3C3B] text-white">
+      <div className="flex max-h-[92dvh] flex-col">
+        <div className="shrink-0 border-b border-[#232323] bg-[#3C3C3B] text-white">
         {/* Corebook 3.0 Gold / Crimson Header Ribbon */}
         <div
           className="h-[3px] w-full"
@@ -953,7 +954,7 @@ export function ShopBagDialog({
         )}
       </div>
 
-      <div className="space-y-3 p-3.5 sm:p-5">
+      <div className="min-h-0 flex-1 space-y-3 overflow-y-auto p-3.5 sm:p-5">
         {/* Compact search (bag/shop) & collapsible secondary tool toggles */}
         <div className="flex flex-wrap items-center gap-1.5">
           {(tab === 'bag' || tab === 'shop') && (
@@ -1792,6 +1793,7 @@ export function ShopBagDialog({
             </div>
           </div>
         )}
+      </div>
       </div>
     </dialog>
   );

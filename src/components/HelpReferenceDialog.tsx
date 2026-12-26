@@ -293,9 +293,10 @@ export function HelpReferenceDialog({
       aria-labelledby={titleId}
       onClose={onClose}
       onClick={handleBackdropClick}
-      className="pr-dialog max-h-[90dvh] w-[min(96vw,54rem)] max-w-[min(96vw,54rem)] overflow-y-auto p-0"
+      className="pr-dialog max-h-[90dvh] w-[min(96vw,54rem)] max-w-[min(96vw,54rem)] overflow-hidden p-0"
     >
-      <div className="sticky top-0 z-10 border-b border-[var(--pr-border)] bg-[var(--pr-surface-alt)]">
+      <div className="flex max-h-[90dvh] flex-col">
+        <div className="shrink-0 border-b border-[var(--pr-border)] bg-[var(--pr-surface-alt)]">
         <div
           className="h-[3px] w-full shrink-0"
           style={{
@@ -410,7 +411,7 @@ export function HelpReferenceDialog({
         </div>
       </div>
 
-      <div className="space-y-4 p-4 sm:p-5">
+      <div className="min-h-0 flex-1 space-y-4 overflow-y-auto p-4 sm:p-5">
         {mainTab === 'cheatsheet' ? (
           <div
             {...mainTablist.getPanelProps('cheatsheet')}
@@ -657,6 +658,7 @@ export function HelpReferenceDialog({
             )}
           </div>
         )}
+      </div>
       </div>
     </dialog>
   );

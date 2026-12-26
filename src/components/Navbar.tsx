@@ -229,6 +229,7 @@ export const Navbar = memo(function Navbar({ data, onOpenSkillCheck }: NavbarPro
     [isRoomLive, hasRoomDoc, roomCampaignJournal, localCampaignJournal],
   );
 
+  const headerRef = useRef<HTMLElement>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
   const copyTimerRef = useRef<number | null>(null);
   const toastTimerRef = useRef<number | null>(null);
@@ -541,8 +542,40 @@ export const Navbar = memo(function Navbar({ data, onOpenSkillCheck }: NavbarPro
   const defenseModeLockTitle = t('nav.defenseModeLockTitle');
   const liveImportBlockedMsg = t('nav.liveImportBlocked');
 
+  useEffect(() => {
+    const headerEl = headerRef.current;
+    if (!headerEl || typeof document === 'undefined') return;
+    const root = document.documentElement;
+    const updateNavbarHeight = (height: number) => {
+      if (height > 0) {
+        root.style.setProperty('--pr-navbar-h', `${Math.ceil(height)}px`);
+      }
+    };
+    updateNavbarHeight(headerEl.getBoundingClientRect().height);
+    if (typeof ResizeObserver === 'undefined') {
+      return () => {
+        root.style.removeProperty('--pr-navbar-h');
+      };
+    }
+    const observer = new ResizeObserver((entries) => {
+      const entry = entries[0];
+      const boxHeight =
+        entry?.borderBoxSize?.[0]?.blockSize ??
+        headerEl.getBoundingClientRect().height;
+      updateNavbarHeight(boxHeight);
+    });
+    observer.observe(headerEl, { box: 'border-box' });
+    return () => {
+      observer.disconnect();
+      root.style.removeProperty('--pr-navbar-h');
+    };
+  }, []);
+
   return (
-    <header className="relative z-30 border-b border-[#232323] bg-[#3C3C3B] text-[#F1F1F3] shadow-sm md:sticky md:top-0">
+    <header
+      ref={headerRef}
+      className="relative z-30 border-b border-[#232323] bg-[#3C3C3B] text-[#F1F1F3] shadow-sm md:sticky md:top-0"
+    >
       <div
         aria-hidden="true"
         className="h-[3px] w-full"
