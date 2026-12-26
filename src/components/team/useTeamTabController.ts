@@ -83,6 +83,7 @@ export function useTeamTabController(data: GameData) {
   const setActiveTab = useGameStore((s) => s.setActiveTab);
   const uiRole = useGameStore((s) => s.uiRole);
   const setRoomDialogOpen = useGameStore((s) => s.setRoomDialogOpen);
+  const setTrainerDialogOpen = useGameStore((s) => s.setTrainerDialogOpen);
   const setSelectedTeamId = useGameStore((s) => s.setSelectedTeamId);
   const addPokemonToTeam = useGameStore((s) => s.addPokemonToTeam);
   const removePokemonFromTeam = useGameStore((s) => s.removePokemonFromTeam);
@@ -366,6 +367,7 @@ export function useTeamTabController(data: GameData) {
   const [statusFeedbackState, setStatusFeedbackState] = useState<{
     scope: string;
     text: string;
+    blockedOverrideStatusId?: StatusAilmentId;
   } | null>(null);
   const [statusToAdd, setStatusToAdd] = useState<StatusAilmentId>('paralysis');
   const [spendTpOnRankUp, setSpendTpOnRankUp] = useState(false);
@@ -421,8 +423,25 @@ export function useTeamTabController(data: GameData) {
     statusFeedbackState?.scope === selectionScopeKey
       ? statusFeedbackState.text
       : null;
-  const setStatusFeedback = (text: string | null) =>
-    setStatusFeedbackState(text ? { scope: selectionScopeKey, text } : null);
+  const blockedOverrideStatusId =
+    statusFeedbackState?.scope === selectionScopeKey
+      ? (statusFeedbackState.blockedOverrideStatusId ?? null)
+      : null;
+  const setStatusFeedback = (
+    text: string | null,
+    overrideStatusId?: StatusAilmentId,
+  ) =>
+    setStatusFeedbackState(
+      text
+        ? {
+            scope: selectionScopeKey,
+            text,
+            ...(overrideStatusId
+              ? { blockedOverrideStatusId: overrideStatusId }
+              : {}),
+          }
+        : null,
+    );
 
   const effectiveMasterVitaminOverride =
     isMasterControl && masterVitaminOverride;
@@ -1543,19 +1562,53 @@ export function useTeamTabController(data: GameData) {
     );
   };
 
-  const handleInflictStatus = () => {
-    if (!selectedPokemon || !selectedSpecies) return;
-    const res = inflictStatus(selectedPokemon, selectedSpecies, statusToAdd);
+  const handleApplyStatus = (
+    targetStatusId: StatusAilmentId,
+    options?: { masterOverride?: boolean },
+  ): { applied: boolean; canMasterOverride: boolean } => {
+    if (!selectedPokemon || !selectedSpecies) {
+      return { applied: false, canMasterOverride: false };
+    }
+    const res = inflictStatus(
+      selectedPokemon,
+      selectedSpecies,
+      targetStatusId,
+      options,
+    );
     if (res.blockedReason) {
-      setStatusFeedback(res.blockedReason);
-      return;
+      const canMasterOverride =
+        !options?.masterOverride &&
+        inflictStatus(selectedPokemon, selectedSpecies, targetStatusId, {
+          masterOverride: true,
+        }).applied;
+      setStatusFeedback(
+        res.blockedReason,
+        canMasterOverride ? targetStatusId : undefined,
+      );
+      return { applied: false, canMasterOverride };
     }
     updatePokemon(selectedPokemon.instanceId, res.updatedPokemon);
-    setStatusFeedback(
+    const appliedLabel = STATUS_LABELS_IT[res.appliedId!] ?? res.appliedId!;
+    const overrideSuffix = options?.masterOverride ? ' (Override Master)' : '';
+    const damageSuffix =
       res.immediateDamage > 0
-        ? `Applicato ${STATUS_LABELS_IT[res.appliedId!]} (−${res.immediateDamage} PS immediati).`
-        : `Applicato ${STATUS_LABELS_IT[res.appliedId!]}.`,
-    );
+        ? ` (−${res.immediateDamage} PS immediati)`
+        : '';
+    setStatusFeedback(`Applicato ${appliedLabel}${overrideSuffix}${damageSuffix}.`);
+    return { applied: true, canMasterOverride: false };
+  };
+
+  const handleInflictStatus = () => {
+    handleApplyStatus(statusToAdd);
+  };
+
+  const handleRemoveStatus = (statusId: StatusAilmentId) => {
+    if (!selectedPokemon) return;
+    updatePokemon(selectedPokemon.instanceId, (p) => ({
+      ...p,
+      statuses: (p.statuses ?? []).filter((s) => s.id !== statusId),
+    }));
+    setStatusFeedback(null);
   };
 
   const nextRankId = selectedPokemon ? getNextRank(selectedPokemon.rank) : null;
@@ -1914,10 +1967,14 @@ export function useTeamTabController(data: GameData) {
     setRoomAttacker,
     setRoomDefender,
     setRoomDialogOpen,
+    setTrainerDialogOpen,
     setSelectedTeamId,
     setSpendTpOnRankUp,
     setStatusFeedback,
     setStatusToAdd,
+    blockedOverrideStatusId,
+    handleApplyStatus,
+    handleRemoveStatus,
     setSwapTargetBoxId,
     setTrainAttr,
     setTrainDifficulty,

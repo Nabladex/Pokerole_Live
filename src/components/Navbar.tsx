@@ -117,6 +117,8 @@ export const Navbar = memo(function Navbar({ data, onOpenSkillCheck }: NavbarPro
   const setUiRole = useGameStore((s) => s.setUiRole);
   const roomOpen = useGameStore((s) => s.roomDialogOpen);
   const setRoomOpen = useGameStore((s) => s.setRoomDialogOpen);
+  const trainerOpen = useGameStore((s) => s.trainerDialogOpen);
+  const setTrainerOpen = useGameStore((s) => s.setTrainerDialogOpen);
   const defenseMode = useGameStore((s) => s.defenseMode);
   const setDefenseMode = useGameStore((s) => s.setDefenseMode);
   const localArenaBattleStatus = useGameStore((s) => s.arena.battleStatus);
@@ -203,7 +205,6 @@ export const Navbar = memo(function Navbar({ data, onOpenSkillCheck }: NavbarPro
   const copyTimerRef = useRef<number | null>(null);
   const toastTimerRef = useRef<number | null>(null);
   const resetTimerRef = useRef<number | null>(null);
-  const [trainerOpen, setTrainerOpen] = useState(false);
   const [shopOpen, setShopOpen] = useState(false);
   const [shopInitialTab, setShopInitialTab] = useState<'bag' | 'shop' | 'craft'>('bag');
   const [shopInitialCategory, setShopInitialCategory] = useState<ItemCategory | 'all'>('all');
