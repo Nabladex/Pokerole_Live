@@ -186,11 +186,43 @@ service cloud.firestore {
             && pid in parentRoomData().players
             && parentRoomData().players[pid] is map
             && parentRoomData().players[pid].role == 'player'
-            && (
-              !('authUid' in parentRoomData().players[pid])
-              || parentRoomData().players[pid].authUid == null
-              || parentRoomData().players[pid].authUid == request.auth.uid
-            );
+            && 'authUid' in parentRoomData().players[pid]
+            && parentRoomData().players[pid].authUid is string
+            && parentRoomData().players[pid].authUid == request.auth.uid;
+        }
+
+        function isEmptyPlayerPokedex(pokedex) {
+          return pokedex is map
+            && (!('seenSpeciesIds' in pokedex) || (pokedex.seenSpeciesIds is list && pokedex.seenSpeciesIds.size() == 0))
+            && (!('caughtSpeciesIds' in pokedex) || (pokedex.caughtSpeciesIds is list && pokedex.caughtSpeciesIds.size() == 0));
+        }
+
+        function matchesLegacyRootPlayerGameplayState(pid, data) {
+          let rootPlayer = parentRoomData().players[pid];
+          return (
+            (!('team' in rootPlayer) && data.team is list && data.team.size() == 0)
+            || ('team' in rootPlayer && data.team == rootPlayer.team)
+          )
+          && (
+            (!('pcBox' in rootPlayer) && (!('pcBox' in data) || (data.pcBox is list && data.pcBox.size() == 0)))
+            || ('pcBox' in rootPlayer && 'pcBox' in data && data.pcBox == rootPlayer.pcBox)
+          )
+          && (
+            (!('money' in rootPlayer) && !('money' in data))
+            || ('money' in rootPlayer && 'money' in data && data.money == rootPlayer.money)
+          )
+          && (
+            (!('inventory' in rootPlayer) && (!('inventory' in data) || (data.inventory is map && data.inventory.size() == 0)))
+            || ('inventory' in rootPlayer && 'inventory' in data && data.inventory == rootPlayer.inventory)
+          )
+          && (
+            (!('pokedex' in rootPlayer) && (!('pokedex' in data) || isEmptyPlayerPokedex(data.pokedex)))
+            || ('pokedex' in rootPlayer && 'pokedex' in data && data.pokedex == rootPlayer.pokedex)
+          )
+          && (
+            (!('eggs' in rootPlayer) && (!('eggs' in data) || (data.eggs is list && data.eggs.size() == 0)))
+            || ('eggs' in rootPlayer && 'eggs' in data && data.eggs == rootPlayer.eggs)
+          );
         }
 
         function isManualPokedexAddLocked() {
@@ -254,11 +286,7 @@ service cloud.firestore {
           return (!('eggs' in data) || (data.eggs is list && data.eggs.size() == 0))
             && (
               !('pokedex' in data)
-              || (
-                data.pokedex is map
-                && (!('seenSpeciesIds' in data.pokedex) || (data.pokedex.seenSpeciesIds is list && data.pokedex.seenSpeciesIds.size() == 0))
-                && (!('caughtSpeciesIds' in data.pokedex) || (data.pokedex.caughtSpeciesIds is list && data.pokedex.caughtSpeciesIds.size() == 0))
-              )
+              || isEmptyPlayerPokedex(data.pokedex)
             );
         }
 
@@ -270,7 +298,13 @@ service cloud.firestore {
             && !isParentRoomLegacyUnbound()
             && parentRoomData().hostId is string
             && playerId != parentRoomData().hostId
-            && (isUidBoundPlayerId(playerId) || isLegacyRootPlayerSelfMigration(playerId))
+            && (
+              isUidBoundPlayerId(playerId)
+              || (
+                isLegacyRootPlayerSelfMigration(playerId)
+                && matchesLegacyRootPlayerGameplayState(playerId, request.resource.data)
+              )
+            )
             && request.resource.data.keys().hasOnly([
               'playerId',
               'authUid',
@@ -301,9 +335,12 @@ service cloud.firestore {
             && 'lastPatchId' in request.resource.data
             && validPlayerSchemaBounds(request.resource.data)
             && (
-              isLegacyRootPlayerSelfMigration(playerId)
-              || !isManualPokedexAddLocked()
+              !isManualPokedexAddLocked()
               || validInitialLockedPokedexAndEggs(request.resource.data)
+              || (
+                isLegacyRootPlayerSelfMigration(playerId)
+                && matchesLegacyRootPlayerGameplayState(playerId, request.resource.data)
+              )
             )
           );
 
@@ -346,27 +383,6 @@ service cloud.firestore {
                 'eggs'
               ])
             )
-          )
-          || (
-            isSignedIn()
-            && !isParentRoomLegacyUnbound()
-            && parentRoomData().hostId is string
-            && playerId != parentRoomData().hostId
-            && (!('authUid' in resource.data) || resource.data.authUid == null)
-            && 'authUid' in request.resource.data
-            && request.resource.data.authUid is string
-            && request.resource.data.authUid == request.auth.uid
-            && resource.data.playerId == playerId
-            && request.resource.data.playerId == playerId
-            && resource.data.role == 'player'
-            && request.resource.data.role == 'player'
-            && request.resource.data.diff(resource.data).affectedKeys().hasOnly([
-              'authUid',
-              'updatedAt',
-              'lastPatchId'
-            ])
-            && (!('updatedAt' in request.resource.data) || (request.resource.data.updatedAt is number && request.resource.data.updatedAt >= 0))
-            && (!('lastPatchId' in request.resource.data) || (request.resource.data.lastPatchId is string && request.resource.data.lastPatchId.size() <= 128))
           );
 
         allow delete: if isParentRoomMaster();
@@ -493,7 +509,8 @@ service cloud.firestore {
           'claim_captured_wild',
           'swap_team_with_pc_box',
           'transfer_item',
-          'transfer_money'
+          'transfer_money',
+          'reclaim_player_seat'
         ];
       }
 
@@ -882,6 +899,43 @@ service cloud.firestore {
 
       // Subcollection intenti mediati dal Master per azioni condivise dei giocatori
       match /intents/{intentId} {
+        function isSubcollectionPlayerUnbound(pid) {
+          let docData = get(/databases/$(database)/documents/rooms/$(roomCode)/players/$(pid)).data;
+          return docData.role == 'player'
+            && (!('authUid' in docData) || docData.authUid == null);
+        }
+
+        function isRootPlayerUnbound(pid) {
+          return 'players' in parentRoomData()
+            && parentRoomData().players is map
+            && pid in parentRoomData().players
+            && parentRoomData().players[pid] is map
+            && parentRoomData().players[pid].role == 'player'
+            && (
+              !('authUid' in parentRoomData().players[pid])
+              || parentRoomData().players[pid].authUid == null
+            );
+        }
+
+        function isTargetSeatUnbound(pid) {
+          return exists(/databases/$(database)/documents/rooms/$(roomCode)/players/$(pid))
+            ? isSubcollectionPlayerUnbound(pid)
+            : isRootPlayerUnbound(pid);
+        }
+
+        function isUnboundSeatReclaimIntent() {
+          let uidPlayerId = 'plr_' + request.auth.uid;
+          return request.resource.data.kind == 'reclaim_player_seat'
+            && !isParentRoomMaster()
+            && isTargetSeatUnbound(request.resource.data.playerId)
+            && !exists(/databases/$(database)/documents/rooms/$(roomCode)/players/$(uidPlayerId))
+            && request.resource.data.payload.keys().hasOnly(['trainerName'])
+            && 'trainerName' in request.resource.data.payload
+            && request.resource.data.payload.trainerName is string
+            && request.resource.data.payload.trainerName.size() >= 1
+            && request.resource.data.payload.trainerName.size() <= 80;
+        }
+
         allow get, list: if isParentRoomMaster()
           || (
             isSignedIn()
@@ -909,14 +963,20 @@ service cloud.firestore {
           && 'playerId' in request.resource.data
           && request.resource.data.playerId is string
           && request.resource.data.playerId != parentRoomData().hostId
-          && exists(/databases/$(database)/documents/rooms/$(roomCode)/players/$(request.resource.data.playerId))
-          && get(/databases/$(database)/documents/rooms/$(roomCode)/players/$(request.resource.data.playerId)).data.authUid == request.auth.uid
           && 'kind' in request.resource.data
           && request.resource.data.kind is string
           && isAllowedPlayerIntentKind(request.resource.data.kind)
           && 'payload' in request.resource.data
           && request.resource.data.payload is map
           && request.resource.data.payload.keys().size() <= 20
+          && (
+            isUnboundSeatReclaimIntent()
+            || (
+              request.resource.data.kind != 'reclaim_player_seat'
+              && exists(/databases/$(database)/documents/rooms/$(roomCode)/players/$(request.resource.data.playerId))
+              && get(/databases/$(database)/documents/rooms/$(roomCode)/players/$(request.resource.data.playerId)).data.authUid == request.auth.uid
+            )
+          )
           && (
             !request.resource.data.kind.matches('^map_.*')
             || request.resource.data.kind in [
