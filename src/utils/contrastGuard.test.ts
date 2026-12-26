@@ -146,6 +146,17 @@ const CHIP_PAIRS = [
   ['--pr-chip-violet-bg', '--pr-accent-violet-text'],
 ] as const;
 
+const CATEGORY_AND_STATUS_TOKENS = [
+  '--pr-cat-physical',
+  '--pr-cat-special',
+  '--pr-cat-support',
+  '--pr-status-healthy',
+  '--pr-status-burn',
+  '--pr-status-freeze',
+  '--pr-status-paralysis',
+  '--pr-status-poison',
+] as const;
+
 const TSX_SOURCES = import.meta.glob<string>(
   ['../App.tsx', '../components/**/*.tsx'],
   { query: '?raw', import: 'default', eager: true },
@@ -421,6 +432,59 @@ describe('WCAG 2.2 AA color contrast guardrails', () => {
         ).toBeGreaterThanOrEqual(3.0);
       });
 
+      it('meets WCAG 2.2 SC 1.4.11 (>= 3.0:1) for --pr-border-strong across all surfaces', () => {
+        const borderStrong = tokens['--pr-border-strong'];
+        expect(borderStrong, `Missing --pr-border-strong in ${themeName}`).toBeDefined();
+        for (const surfaceToken of SURFACES) {
+          const bg = tokens[surfaceToken];
+          expect(bg, `Missing ${surfaceToken} in ${themeName}`).toBeDefined();
+          const ratio = contrastRatio(borderStrong, bg);
+          expect(
+            ratio,
+            `${themeName} --pr-border-strong (${borderStrong}) on ${surfaceToken} (${bg}) = ${ratio.toFixed(2)}:1`,
+          ).toBeGreaterThanOrEqual(3.0);
+        }
+      });
+
+      it('meets WCAG 2.2 SC 1.4.11 (>= 3.0:1) for all --pr-cat-* and --pr-status-* tokens across all surfaces, >= 4.5:1 in dark mode, and >= 4.5:1 for --pr-on-emerald on --pr-status-healthy', () => {
+        for (const token of CATEGORY_AND_STATUS_TOKENS) {
+          const color = tokens[token];
+          expect(color, `Missing ${token} in ${themeName}`).toBeDefined();
+          for (const surfaceToken of SURFACES) {
+            const bg = tokens[surfaceToken];
+            expect(bg, `Missing ${surfaceToken} in ${themeName}`).toBeDefined();
+            const ratio = contrastRatio(color, bg);
+            expect(
+              ratio,
+              `${themeName} ${token} (${color}) on ${surfaceToken} (${bg}) = ${ratio.toFixed(2)}:1`,
+            ).toBeGreaterThanOrEqual(3.0);
+            if (themeName === 'dark') {
+              expect(
+                ratio,
+                `dark ${token} (${color}) on ${surfaceToken} (${bg}) = ${ratio.toFixed(2)}:1`,
+              ).toBeGreaterThanOrEqual(4.5);
+            }
+          }
+          if (themeName === 'dark') {
+            const darkInkRatio = contrastRatio('#111110', color);
+            expect(
+              darkInkRatio,
+              `dark ink (#111110) on ${token} (${color}) = ${darkInkRatio.toFixed(2)}:1`,
+            ).toBeGreaterThanOrEqual(4.5);
+          }
+        }
+
+        const healthyBg = tokens['--pr-status-healthy'];
+        const onEmerald = tokens['--pr-on-emerald'];
+        expect(healthyBg, `Missing --pr-status-healthy in ${themeName}`).toBeDefined();
+        expect(onEmerald, `Missing --pr-on-emerald in ${themeName}`).toBeDefined();
+        const healthyInkRatio = contrastRatio(onEmerald, healthyBg);
+        expect(
+          healthyInkRatio,
+          `${themeName} --pr-on-emerald (${onEmerald}) on --pr-status-healthy (${healthyBg}) = ${healthyInkRatio.toFixed(2)}:1`,
+        ).toBeGreaterThanOrEqual(4.5);
+      });
+
       it('meets WCAG 2.2 SC 1.4.3 (>= 4.5:1) for fixed dark header subtitle token --pr-on-dark-muted on #3C3C3B', () => {
         const darkMuted = tokens['--pr-on-dark-muted'];
         expect(darkMuted, `Missing --pr-on-dark-muted in ${themeName}`).toBeDefined();
@@ -516,6 +580,8 @@ describe('WCAG 2.2 AA color contrast guardrails', () => {
     expect(TSX_SOURCES['../components/SkillCheckDialog.tsx']).not.toContain('text-white/85');
     expect(TSX_SOURCES['../components/map/HotspotPopover.tsx']).not.toContain('text-white/85');
     expect(TSX_SOURCES['../components/TeamTab.tsx']).not.toContain('bg-white/20');
+    expect(TSX_SOURCES['../components/DiceTray.tsx']).toContain("var(--pr-on-emerald)");
+    expect(TSX_SOURCES['../components/DiceTray.tsx']).not.toContain("'#FFFFFF'");
   });
 
   it('catches deliberate regressions in static TSX contrast scanners', () => {

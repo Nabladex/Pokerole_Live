@@ -50,7 +50,7 @@ export function DiceTray({ dice, mode = 'standard', label }: DiceTrayProps) {
                       mode === 'chance'
                         ? 'var(--pr-pokedex-gold)'
                         : 'var(--pr-status-healthy)',
-                    color: mode === 'chance' ? '#1C1C1B' : '#FFFFFF',
+                    color: mode === 'chance' ? '#1C1C1B' : 'var(--pr-on-emerald)',
                   }
                 : {
                     backgroundColor: 'var(--pr-surface-alt)',
@@ -88,7 +88,7 @@ export function DiceTray({ dice, mode = 'standard', label }: DiceTrayProps) {
                           : mode === 'chance'
                             ? '#A67213'
                             : '#154D2E',
-                        color: mode === 'chance' ? '#1C1C1B' : '#FFFFFF',
+                        color: mode === 'chance' ? '#1C1C1B' : 'var(--pr-on-emerald)',
                         boxShadow: isSix ? '0 0 0 1px #D99B26' : undefined,
                       }
                     : {

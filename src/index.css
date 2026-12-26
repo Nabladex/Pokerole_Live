@@ -88,9 +88,9 @@
 
   /* Status Conditions */
   --pr-status-healthy: #1e6b40;
-  --pr-status-burn: #d9531e;
-  --pr-status-freeze: #3a96a8;
-  --pr-status-paralysis: #c4af18;
+  --pr-status-burn: #b54212;
+  --pr-status-freeze: #1d6e7d;
+  --pr-status-paralysis: #7a6800;
   --pr-status-poison: #844294;
 
   /* 18 Pokémon Types (Corebook 3.0 / Stitch) */
@@ -180,7 +180,7 @@
 
   /* Borders */
   --pr-border: #4c4c4b;
-  --pr-border-strong: #706f6f;
+  --pr-border-strong: #92928c;
   --pr-border-input: #92928c;
   --pr-border-accent: rgba(217, 64, 64, 0.48);
 
@@ -231,6 +231,18 @@
   --pr-contest-cute-text: #f9a8d4;
   --pr-contest-clever-text: #86efac;
   --pr-contest-tough-text: #fca5a5;
+
+  /* Move Categories (WCAG 2.2 AA+ on all dark surfaces & under dark ink) */
+  --pr-cat-physical: #ff8475;
+  --pr-cat-special: #82b4ff;
+  --pr-cat-support: #b8b0a0;
+
+  /* Status Conditions (WCAG 2.2 AA+ on all dark surfaces & under dark ink) */
+  --pr-status-healthy: #4ad086;
+  --pr-status-burn: #ff925c;
+  --pr-status-freeze: #5ec8db;
+  --pr-status-paralysis: #e8cf4d;
+  --pr-status-poison: #d394e6;
 
   /* High-Contrast On-Accent Ink Tokens */
   --pr-on-accent: #ffffff;
