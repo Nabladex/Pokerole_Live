@@ -310,7 +310,10 @@ export function calculateDerivedStats(
     ? getHeldItemEffect(pokemon.heldItem)
     : undefined;
   const evioliteBonus =
-    held?.eviolite && species.evolutiveStage !== 'Final' ? 1 : 0;
+    held?.eviolite &&
+    (species.evolutiveStage === 'First' || species.evolutiveStage === 'Second')
+      ? 1
+      : 0;
 
   const isBladeStance =
     hasAbility(pokemon, 'accendilotta', 'stance-change') &&

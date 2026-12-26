@@ -100,7 +100,7 @@ export interface PokemonSpecies {
   types: [PokemonType] | [PokemonType, PokemonType];
   baseHp: number;
   suggestedRank: RankId;
-  evolutiveStage: 'First' | 'Second' | 'Final';
+  evolutiveStage: 'First' | 'Second' | 'Final' | 'Unknown';
   evolutionInfoIt: string;
   heightM: number;
   weightKg: number;

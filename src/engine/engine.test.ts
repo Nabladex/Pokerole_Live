@@ -24148,6 +24148,10 @@ describe('Pokedex evolution index WeakMap cache (leveling.ts)', () => {
     species: PokemonSpecies,
     list: PokemonSpecies[],
   ): PokemonSpecies[] {
+    if (species.evolutiveStage === 'Unknown') {
+      return [];
+    }
+
     const candidates: PokemonSpecies[] = [];
     const seen = new Set<string>([species.id]);
     const infoLower = (species.evolutionInfoIt ?? '').toLowerCase();
@@ -26324,6 +26328,67 @@ describe('Corebook v3.0 [p. 552, 566, 580, 584, 592]: Bypass scopes, Gelofaccia 
         getDefenderEffectiveAbilityForAttack(fullBypass, 'accendilotta', 'full-effect'),
         `${fullBypass} respects Accendilotta`,
       ).toBe('accendilotta');
+    }
+  });
+});
+
+describe('Unknown evolutionary stage & Eviolite allowlist (Corebook v3.0 pp. 132, 189)', () => {
+  it('classifies non-evolving Legendaries/Mythicals as Unknown with zero Eviolite bonus and canEvolveAtAll: false', () => {
+    for (const speciesId of ['articuno', 'mewtwo', 'mew'] as const) {
+      const sp = speciesMap[speciesId];
+      expect(sp, `${speciesId} exists in pokedex`).toBeDefined();
+      expect(sp.evolutiveStage).toBe('Unknown');
+      expect(sp.evolutionInfoIt.startsWith('Stadio Evolutivo: Sconosciuto')).toBe(true);
+
+      const mon = createPokemonFromSpecies(sp, 'expert', movesMap);
+      const baseDerived = calculateDerivedStats(mon, sp, 'videogame');
+      mon.heldItem = 'eviolite';
+      const evioDerived = calculateDerivedStats(mon, sp, 'videogame');
+
+      expect(evioDerived.effectiveDefense).toBe(baseDerived.effectiveDefense);
+      expect(evioDerived.effectiveSpDefense).toBe(baseDerived.effectiveSpDefense);
+
+      const readiness = getEvolutionReadiness(mon, sp, pokedex);
+      expect(readiness.canEvolveAtAll).toBe(false);
+      expect(readiness.isReady).toBe(false);
+      expect(readiness.allOptions).toEqual([]);
+      expect(findEvolutionCandidates(sp, pokedex)).toEqual([]);
+      expect(findPreEvolutionSpecies(sp, pokedex)).toEqual([]);
+      expect(parseEvolutionInfo(sp).suggestedTpCost).toBe(0);
+
+      // Final-stage move TP costs apply to Unknown-stage species (6 current rank / 3 previous rank)
+      const currentRankMove = sp.learnset.find((e) => e.rank === 'expert');
+      const prevRankMove = sp.learnset.find((e) => e.rank === 'starter');
+      if (currentRankMove) {
+        expect(getLearnsetMoveTpCost(mon, sp, currentRankMove.moveId).tpCost).toBe(6);
+      }
+      if (prevRankMove) {
+        expect(getLearnsetMoveTpCost(mon, sp, prevRankMove.moveId).tpCost).toBe(3);
+      }
+    }
+  });
+
+  it('preserves First/Second stage and Eviolite bonus for Bulbasaur, Cosmog, Cosmoem, Meltan, and Kubfu', () => {
+    const expectedStages: Record<string, 'First' | 'Second'> = {
+      bulbasaur: 'First',
+      cosmog: 'First',
+      cosmoem: 'Second',
+      meltan: 'First',
+      kubfu: 'First',
+    };
+
+    for (const [speciesId, expectedStage] of Object.entries(expectedStages)) {
+      const sp = speciesMap[speciesId];
+      expect(sp, `${speciesId} exists in pokedex`).toBeDefined();
+      expect(sp.evolutiveStage).toBe(expectedStage);
+
+      const mon = createPokemonFromSpecies(sp, 'rookie', movesMap);
+      const baseDerived = calculateDerivedStats(mon, sp, 'videogame');
+      mon.heldItem = 'eviolite';
+      const evioDerived = calculateDerivedStats(mon, sp, 'videogame');
+
+      expect(evioDerived.effectiveDefense).toBe(baseDerived.effectiveDefense + 1);
+      expect(evioDerived.effectiveSpDefense).toBe(baseDerived.effectiveSpDefense + 1);
     }
   });
 });

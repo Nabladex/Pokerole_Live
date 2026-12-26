@@ -1554,7 +1554,9 @@ def extract_pokedex(
                 l[5] for l in sorted(st_evo_lines, key=lambda x: x[1])
             ))
             evo_low = strip_accents_lower(evo_raw)
-            if "intermedi" in evo_low or "second" in evo_low:
+            if "stadio evolutivo: sconosciut" in evo_low:
+                evo_stage = "Unknown"
+            elif "intermedi" in evo_low or "second" in evo_low:
                 evo_stage = "Second"
             elif any(w in evo_low for w in ("final", "megaevol", "gigamax", "leggend", "mitic", "unica")):
                 evo_stage = "Final"
