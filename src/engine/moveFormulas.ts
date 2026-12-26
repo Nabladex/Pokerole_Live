@@ -185,9 +185,12 @@ export function isItemRemovableByKnockOff(
   if (
     item?.isMegaStone ||
     effect?.isMegaStone ||
+    item?.isTeraCrystal ||
+    effect?.isTeraCrystal ||
     item?.zCrystalType ||
     effect?.zCrystalType ||
     id.includes('megapietra') ||
+    id.includes('teracristallo') ||
     id.endsWith('-z')
   ) {
     return false;

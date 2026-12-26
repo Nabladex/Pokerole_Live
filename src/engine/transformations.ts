@@ -55,7 +55,10 @@ export type MaxImmunityAction =
   | 'infatuation'
   | 'ohko'
   | 'weight_move'
-  | 'transform';
+  | 'transform'
+  | 'destiny_bond'
+  | 'forced_switch'
+  | 'ability_change';
 
 export interface MaxImmunityCheckResult {
   isMax: boolean;
@@ -73,12 +76,16 @@ const MAX_IMMUNITY_ACTION_LABELS_IT: Record<MaxImmunityAction, string> = {
   ohko: 'mosse da KO istantaneo',
   weight_move: 'mosse basate sul peso',
   transform: 'Trasformazione',
+  destiny_bond: 'Destinobbligato',
+  forced_switch: 'Mosse di Scambio',
+  ability_change: 'cambio o rimozione dell’Abilità',
 };
 
 /**
  * Evaluates Official Italian Pokérole Corebook v3.0 [p. 616] Dynamax/Gigamax
  * immunities (Evasion, Clash, Flinch, Infatuation, OHKO moves, weight moves,
- * and Transform), with Master override support.
+ * Transform, Destinobbligato, forced-switch moves, and ability changes), with
+ * Master override support.
  */
 export function checkMaxImmunity(
   transform: ActiveTransformation | undefined | null,
@@ -159,7 +166,7 @@ export const MORPHOSYNCHRO_LEVELS: readonly MorphosynchroLevelEntry[] = [
   },
   {
     level: 2,
-    titleIt: 'Livello 2 — Fiducia Reciproca',
+    titleIt: 'Livello 2 — Tu insegni a me, io insegno a te!',
     choicePromptIt: 'Scegli uno tra:',
     choices: [
       {
@@ -183,9 +190,9 @@ export const MORPHOSYNCHRO_LEVELS: readonly MorphosynchroLevelEntry[] = [
     choices: [
       {
         id: 'lv3-will-recovery',
-        labelIt: 'Recupero Volontà (3 Successi Extra)',
+        labelIt: 'Recupero Volontà (Spesa Volontà + 3 Successi Extra)',
         effectIt:
-          'Quando il Pokémon ottiene 3 successi extra su un tiro, recupera 1 Punto Volontà.',
+          'Quando il Pokémon spende 1 Punto Volontà per un successo automatico e ottiene 3 successi extra sul tiro, recupera 1 Punto Volontà.',
       },
       {
         id: 'lv3-extra-damage',
@@ -194,7 +201,7 @@ export const MORPHOSYNCHRO_LEVELS: readonly MorphosynchroLevelEntry[] = [
       },
     ],
     effectIt:
-      'Scegli uno tra: recupera 1 Punto Volontà quando ottiene 3 successi extra; oppure aggiunge +3 dadi al pool dei danni.',
+      'Scegli uno tra: quando spende 1 Punto Volontà per un successo automatico e ottiene 3 successi extra, recupera 1 Punto Volontà; oppure aggiunge +3 dadi al pool dei danni.',
   },
   {
     level: 4,
@@ -208,13 +215,13 @@ export const MORPHOSYNCHRO_LEVELS: readonly MorphosynchroLevelEntry[] = [
       },
       {
         id: 'lv4-dual-zone',
-        labelIt: 'Presenza Doppia (Campo & Zona Allenatore)',
+        labelIt: 'Presenza Doppia dell’Allenatore (Campo & Zona Allenatore)',
         effectIt:
-          'Il Pokémon conta come presente sia sul Campo di Battaglia sia nella Zona Allenatore.',
+          'Finché il Pokémon è cosciente, l’Allenatore conta come presente sia sul Campo di Battaglia sia nella Zona Allenatore.',
       },
     ],
     effectIt:
-      'Scegli uno tra: agisce per primo in Iniziativa; oppure conta presente sia sul Campo di Battaglia sia nella Zona Allenatore.',
+      'Scegli uno tra: agisce per primo in Iniziativa; oppure, finché il Pokémon è cosciente, l’Allenatore conta come presente sia sul Campo di Battaglia sia nella Zona Allenatore.',
   },
   {
     level: 5,
@@ -972,6 +979,180 @@ export function markTeraFirstMoveUsed(
 // Mosse Z (Corebook 3.0 ITA pp. 626-627)
 // ---------------------------------------------------------------------------
 
+export const Z_MOVE_REPEAT_WILL_COST = 3;
+
+export interface ActivateZMoveOptions {
+  trainer?: Trainer;
+  pokemon?: PokemonInstance;
+  zMoveUsedToday?: boolean;
+  allowFree?: boolean;
+}
+
+export interface ActivateZMoveResult {
+  ok: boolean;
+  transform: ActiveTransformation;
+  updatedTrainer?: Trainer;
+  updatedPokemon?: PokemonInstance;
+  trainerWillSpent: number;
+  pokemonWillSpent: number;
+  isDailyRepeat: boolean;
+  warningIt?: string;
+  messageIt: string;
+}
+
+/**
+ * Pure Z-Move activation helper (Corebook v3.0 ITA [p. 626]):
+ * - First Z-Move of the day costs 0 Will Points.
+ * - Repeating a Z-Move on the same in-game day costs 3 Will Points for BOTH
+ *   Trainer and Pokémon.
+ * - Enforces 1 Z-Crystal resonance per battle (`zMoveUsed`) unless `allowFree`
+ *   Master override is enabled.
+ */
+export function activateZMove(
+  current?: ActiveTransformation,
+  options: ActivateZMoveOptions = {},
+): ActivateZMoveResult {
+  const isDailyRepeat = Boolean(options.zMoveUsedToday);
+  const baseTransform = current ?? createEmptyTransformation();
+
+  if (options.pokemon && options.pokemon.currentHp <= 0) {
+    return {
+      ok: false,
+      transform: baseTransform,
+      ...(options.trainer ? { updatedTrainer: options.trainer } : {}),
+      updatedPokemon: options.pokemon,
+      trainerWillSpent: 0,
+      pokemonWillSpent: 0,
+      isDailyRepeat,
+      messageIt: `${options.pokemon.nickname} è svenuto (0 PS) e non può usare una Mossa Z.`,
+    };
+  }
+
+  if (current?.zMoveUsed && !options.allowFree) {
+    const warn =
+      'Mossa Z già utilizzata in questa lotta (massimo 1 Cristallo Z per lotta [p. 626]; attiva Override Master per procedere comunque).';
+    return {
+      ok: false,
+      transform: baseTransform,
+      ...(options.trainer ? { updatedTrainer: options.trainer } : {}),
+      ...(options.pokemon ? { updatedPokemon: options.pokemon } : {}),
+      trainerWillSpent: 0,
+      pokemonWillSpent: 0,
+      isDailyRepeat,
+      warningIt: warn,
+      messageIt: warn,
+    };
+  }
+
+  const nextTransform: ActiveTransformation = {
+    ...baseTransform,
+    zMoveUsed: true,
+  };
+
+  if (!isDailyRepeat) {
+    const warningIt =
+      current?.zMoveUsed && options.allowFree
+        ? 'Avviso: Mossa Z già utilizzata in questa lotta — consentita tramite Override Master [p. 626].'
+        : undefined;
+    return {
+      ok: true,
+      transform: nextTransform,
+      ...(options.trainer ? { updatedTrainer: options.trainer } : {}),
+      ...(options.pokemon ? { updatedPokemon: options.pokemon } : {}),
+      trainerWillSpent: 0,
+      pokemonWillSpent: 0,
+      isDailyRepeat: false,
+      ...(warningIt ? { warningIt } : {}),
+      messageIt: options.allowFree
+        ? 'Mossa Z attivata (Override Master, 0 Punti Volontà spesi)!'
+        : 'Mossa Z attivata! (1° utilizzo giornaliero: 0 Punti Volontà spesi [p. 626]).',
+    };
+  }
+
+  const trainerCurrentWill = options.trainer
+    ? typeof options.trainer.currentWill === 'number'
+      ? options.trainer.currentWill
+      : options.trainer.insight + 2
+    : undefined;
+  const pokemonCurrentWill = options.pokemon
+    ? (options.pokemon.currentWill ?? 0)
+    : undefined;
+
+  const trainerInsufficient =
+    typeof trainerCurrentWill === 'number' &&
+    trainerCurrentWill < Z_MOVE_REPEAT_WILL_COST;
+  const pokemonInsufficient =
+    typeof pokemonCurrentWill === 'number' &&
+    pokemonCurrentWill < Z_MOVE_REPEAT_WILL_COST;
+  const insufficientWill = trainerInsufficient || pokemonInsufficient;
+
+  if (insufficientWill && !options.allowFree) {
+    const warn =
+      'Avviso: Punti Volontà insufficienti per ripetere una Mossa Z oggi (servono 3 Punti Volontà sia all’Allenatore sia al Pokémon [p. 626]; attiva Override Master per procedere comunque).';
+    return {
+      ok: false,
+      transform: baseTransform,
+      ...(options.trainer ? { updatedTrainer: options.trainer } : {}),
+      ...(options.pokemon ? { updatedPokemon: options.pokemon } : {}),
+      trainerWillSpent: 0,
+      pokemonWillSpent: 0,
+      isDailyRepeat: true,
+      warningIt: warn,
+      messageIt: warn,
+    };
+  }
+
+  if (options.allowFree) {
+    const warningIt = insufficientWill
+      ? 'Avviso: Punti Volontà insufficienti (< 3) — ripetizione giornaliera Mossa Z consentita tramite Override Master [p. 626].'
+      : 'Avviso: ripetizione giornaliera Mossa Z consentita tramite Override Master (0 Punti Volontà spesi) [p. 626].';
+    return {
+      ok: true,
+      transform: nextTransform,
+      ...(options.trainer ? { updatedTrainer: options.trainer } : {}),
+      ...(options.pokemon ? { updatedPokemon: options.pokemon } : {}),
+      trainerWillSpent: 0,
+      pokemonWillSpent: 0,
+      isDailyRepeat: true,
+      warningIt,
+      messageIt:
+        'Mossa Z attivata (ripetizione giornaliera con Override Master, 0 Punti Volontà spesi)!',
+    };
+  }
+
+  const trainerWillSpent = options.trainer ? Z_MOVE_REPEAT_WILL_COST : 0;
+  const pokemonWillSpent = options.pokemon ? Z_MOVE_REPEAT_WILL_COST : 0;
+  const updatedTrainer =
+    options.trainer && typeof trainerCurrentWill === 'number'
+      ? {
+          ...options.trainer,
+          currentWill: Math.max(0, trainerCurrentWill - trainerWillSpent),
+        }
+      : options.trainer;
+  const updatedPokemon =
+    options.pokemon && typeof pokemonCurrentWill === 'number'
+      ? {
+          ...options.pokemon,
+          currentWill: Math.max(0, pokemonCurrentWill - pokemonWillSpent),
+        }
+      : options.pokemon;
+
+  const warningIt =
+    'Avviso: ripetizione giornaliera Mossa Z — spesi 3 Punti Volontà sia dall’Allenatore sia dal Pokémon [p. 626].';
+  return {
+    ok: true,
+    transform: nextTransform,
+    ...(updatedTrainer ? { updatedTrainer } : {}),
+    ...(updatedPokemon ? { updatedPokemon } : {}),
+    trainerWillSpent,
+    pokemonWillSpent,
+    isDailyRepeat: true,
+    warningIt,
+    messageIt:
+      'Mossa Z attivata (ripetizione giornaliera: −3 Punti Volontà Allenatore e −3 Punti Volontà Pokémon [p. 626])!',
+  };
+}
+
 export function getZMoveDamageBonusDice(
   pokemon: Pick<PokemonInstance, 'happiness' | 'loyalty'>,
 ): number {
@@ -1251,6 +1432,17 @@ function isMegaStoneItem(
   return heldItemId === 'megapietra' || heldItemId.endsWith('-ite');
 }
 
+function isTeraCrystalItem(
+  heldItemId?: string,
+  itemsMap?: Record<string, ItemData>,
+): boolean {
+  if (!heldItemId) return false;
+  const item = itemsMap?.[heldItemId];
+  if (item?.isTeraCrystal || item?.heldEffect?.isTeraCrystal) return true;
+  const normalized = heldItemId.trim().toLowerCase();
+  return normalized === 'teracristallo' || normalized.includes('teracristallo');
+}
+
 interface TransformationFormIndex {
   megaByDex: Map<number, PokemonSpecies[]>;
   gigamaxByDex: Map<number, PokemonSpecies[]>;
@@ -1362,6 +1554,7 @@ export interface TransformationDetectionContext {
   allowFreeTransformations?: boolean;
   dynamaxSpotActive?: boolean;
   teraUsedInBattle?: boolean;
+  zMoveUsedToday?: boolean;
   allSpecies?: PokemonSpecies[];
   hasMegaForm?: boolean;
   hasGigamaxForm?: boolean;
@@ -1380,16 +1573,20 @@ export interface AvailableTransformationsResult {
   zMove: {
     available: boolean;
     alreadyUsed: boolean;
+    usedToday: boolean;
+    repeatWillCost: number;
     hasZRing: boolean;
     heldZCrystalType: PokemonType | null;
     compatibleZMoveIds: string[];
     reasonIt: string;
+    warningIt?: string;
   };
   dynamax: {
     available: boolean;
     mode: 'dynamax' | 'gigamax';
     isGigamax: boolean;
     hasDynamaxBand: boolean;
+    hasDynamaxBall: boolean;
     dynamaxSpotActive: boolean;
     reasonIt: string;
     warningIt?: string;
@@ -1398,8 +1595,10 @@ export interface AvailableTransformationsResult {
     available: boolean;
     alreadyUsed: boolean;
     hasTeraOrb: boolean;
+    hasTeraCrystal: boolean;
     teraType: PokemonType;
     reasonIt: string;
+    warningIt?: string;
   };
   morphosynchro: {
     unlocked: boolean;
@@ -1465,8 +1664,10 @@ export function getAvailableTransformations(
       : `Megaevoluzione pronta (${chargesRemaining}/${MAX_MEGA_KEYSTONE_CHARGES} cariche).`;
   }
 
-  // 2. Mossa Z (1 uso/lotta)
+  // 2. Mossa Z (1 Cristallo Z per lotta; 1/giorno gratis, ripetizione = 3 Punti Volontà a testa [p. 626])
   const zAlreadyUsed = Boolean(currentTransform?.zMoveUsed);
+  const zUsedToday = Boolean(context.zMoveUsedToday);
+  const zRepeatWillCost = zUsedToday && !allowFree ? Z_MOVE_REPEAT_WILL_COST : 0;
   const hasZRing = hasBagItem(trainer, 'cerchio-z');
   const heldZCrystalType = getZCrystalType(pokemon.heldItem, context.itemsMap);
   const knownMoveIdSet =
@@ -1484,10 +1685,12 @@ export function getAvailableTransformations(
 
   let zAvailable = false;
   let zReasonIt = '';
+  let zWarningIt: string | undefined;
   if (isFainted) {
     zReasonIt = `${pokemon.nickname} è svenuto.`;
   } else if (zAlreadyUsed) {
-    zReasonIt = 'Mossa Z già utilizzata in questa lotta (1/lotta).';
+    zReasonIt =
+      'Mossa Z già utilizzata in questa lotta (massimo 1 Cristallo Z per lotta [p. 626]).';
   } else if (!allowFree && !hasZRing) {
     zReasonIt = 'Serve un Cerchio Z nello Zaino.';
   } else if (!allowFree && !heldZCrystalType) {
@@ -1498,16 +1701,25 @@ export function getAvailableTransformations(
       : 'Nessuna mossa disponibile per la Mossa Z.';
   } else {
     zAvailable = true;
-    zReasonIt = allowFree
-      ? `Mossa Z disponibile su ${compatibleZMoveIds.length} mosse (Override Master).`
-      : `Mossa Z ${heldZCrystalType} pronta (${compatibleZMoveIds.length} mosse compatibili).`;
+    if (allowFree) {
+      zReasonIt = `Mossa Z disponibile su ${compatibleZMoveIds.length} mosse (Override Master).`;
+    } else if (zUsedToday) {
+      zReasonIt = `Mossa Z ${heldZCrystalType} pronta (${compatibleZMoveIds.length} mosse compatibili — ripetizione giornaliera: costo 3 Punti Volontà sia all’Allenatore sia al Pokémon [p. 626]).`;
+      zWarningIt =
+        '⚠️ Avviso: Mossa Z già usata oggi — ripeterla costa 3 Punti Volontà sia all’Allenatore sia al Pokémon [p. 626].';
+    } else {
+      zReasonIt = `Mossa Z ${heldZCrystalType} pronta (${compatibleZMoveIds.length} mosse compatibili).`;
+    }
   }
 
   // 3. Dynamax / Gigamax
   // Corebook v3.0 ITA [p. 616]: Solo esemplari individualmente abilitati (canGigamax)
   // accedono al Gigamax; gli altri esemplari della stessa specie usano Dynamax standard
   // salvo Override Master (allowFree) con avviso morbido.
+  // Corebook v3.0 ITA [p. 616]: richiede Polsino Dynamax + Dynamax Ball nello Zaino
+  // (avviso morbido se manca la Dynamax Ball per preservare i salvataggi esistenti).
   const hasDynamaxBand = hasBagItem(trainer, 'polsino-dynamax');
+  const hasDynamaxBall = hasBagItem(trainer, 'dynamax-ball');
   const hasIndividualGigamax = Boolean(pokemon.canGigamax);
   const speciesHasGigamaxForm =
     !hasIndividualGigamax && allowFree
@@ -1520,7 +1732,9 @@ export function getAvailableTransformations(
   const dynamaxMode: 'dynamax' | 'gigamax' = isGigamax ? 'gigamax' : 'dynamax';
   const dynamaxWarningIt = gigamaxViaMasterOverride
     ? `⚠️ Override Master: ${pokemon.nickname} non ha il fattore Gigamax (canGigamax) attivo; Gigamax abilitato a discrezione del Narratore.`
-    : undefined;
+    : !allowFree && !hasDynamaxBall
+      ? '⚠️ Avviso: nessuna Dynamax Ball nello Zaino (richiesta da Corebook v3.0 [p. 616] insieme al Polsino Dynamax; attivazione comunque consentita per compatibilità).'
+      : undefined;
 
   let dynamaxAvailable = false;
   let dynamaxReasonIt = '';
@@ -1541,12 +1755,17 @@ export function getAvailableTransformations(
         : `${isGigamax ? 'Gigamax' : 'Dynamax'} pronto per 3 Round.`;
   }
 
-  // 4. Teracristallizzazione (1 uso/lotta)
+  // 4. Teracristallizzazione (1 uso/lotta; Corebook v3.0 ITA [p. 624]: Terasfera nello Zaino + Teracristallo tenuto)
   const teraAlreadyUsed = Boolean(
     context.teraUsedInBattle || activeKind === 'terastallize',
   );
   const hasTeraOrb = hasBagItem(trainer, 'terasfera');
+  const hasTeraCrystal = isTeraCrystalItem(pokemon.heldItem, context.itemsMap);
   const teraType: PokemonType = pokemon.teraType ?? species.types[0];
+  const teraWarningIt =
+    !allowFree && !hasTeraCrystal
+      ? '⚠️ Avviso: nessun Teracristallo equipaggiato dal Pokémon (richiesto da Corebook v3.0 [p. 624] insieme alla Terasfera; attivazione comunque consentita per compatibilità).'
+      : undefined;
 
   let teraAvailable = false;
   let teraReasonIt = '';
@@ -1581,16 +1800,20 @@ export function getAvailableTransformations(
     zMove: {
       available: zAvailable,
       alreadyUsed: zAlreadyUsed,
+      usedToday: zUsedToday,
+      repeatWillCost: zRepeatWillCost,
       hasZRing,
       heldZCrystalType,
       compatibleZMoveIds,
       reasonIt: zReasonIt,
+      ...(zWarningIt ? { warningIt: zWarningIt } : {}),
     },
     dynamax: {
       available: dynamaxAvailable,
       mode: dynamaxMode,
       isGigamax,
       hasDynamaxBand,
+      hasDynamaxBall,
       dynamaxSpotActive,
       reasonIt: dynamaxReasonIt,
       ...(dynamaxWarningIt ? { warningIt: dynamaxWarningIt } : {}),
@@ -1599,8 +1822,10 @@ export function getAvailableTransformations(
       available: teraAvailable,
       alreadyUsed: teraAlreadyUsed,
       hasTeraOrb,
+      hasTeraCrystal,
       teraType,
       reasonIt: teraReasonIt,
+      ...(teraWarningIt ? { warningIt: teraWarningIt } : {}),
     },
     morphosynchro: {
       unlocked: morphoUnlocked,

@@ -151,6 +151,7 @@ export interface HeldItemEffect {
   weatherBonusRounds?: number;
   zCrystalType?: PokemonType;
   isMegaStone?: boolean;
+  isTeraCrystal?: boolean;
   autoBerryTrigger?: BerryAutoTriggerCondition;
   removeImmunities?: boolean;
   removeGroundImmunity?: boolean;
@@ -196,6 +197,7 @@ export interface ItemData {
   grantsGigamax?: boolean;
   zCrystalType?: PokemonType;
   isMegaStone?: boolean;
+  isTeraCrystal?: boolean;
   megaSpeciesId?: string;
   isEvolutionStone?: boolean;
   evolutionType?: PokemonType;

@@ -1053,7 +1053,7 @@
     "price": null,
     "rarity": "Molto Rara",
     "descriptionIt": "Bracciale sacro di Alola che incanala il Potere Z tra Allenatore e Pokémon.",
-    "effectIt": "Consente di scatenare una Mossa Z (1 volta per lotta) con un Cristallo Z tenuto.",
+    "effectIt": "Consente di scatenare una Mossa Z con un Cristallo Z tenuto (1 volta al giorno gratis; 1 Cristallo Z per lotta; ripetere nello stesso giorno costa 3 Punti Volontà sia all'Allenatore sia al Pokémon [p. 626]).",
     "inBattleUsable": false,
     "isKeyItem": true,
     "unlocksTransformation": "z-move"
@@ -1104,6 +1104,19 @@
     "isMegaStone": true,
     "heldEffect": {
       "isMegaStone": true
+    }
+  },
+  {
+    "id": "teracristallo",
+    "nameIt": "Teracristallo",
+    "category": "held",
+    "price": null,
+    "rarity": "Molto Rara",
+    "descriptionIt": "Gemma cristallina di Paldea che risuona con la Terasfera.",
+    "effectIt": "Se tenuto da un Pokémon e abbinato a una Terasfera nello Zaino, permette la Teracristallizzazione [p. 624]. Non può essere rimosso da Privazione.",
+    "isTeraCrystal": true,
+    "heldEffect": {
+      "isTeraCrystal": true
     }
   },
   {
