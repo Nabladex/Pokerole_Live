@@ -5732,4 +5732,314 @@ describe('useRoomStore snapshot restore intent drain pause and removed player ej
   });
 });
 
+describe('useRoomStore /players subcollection listener error recovery', () => {
+  let rootHandlers: SnapshotHandlers[];
+  let playersHandlers: SnapshotHandlers[];
+  let intentHandlers: SnapshotHandlers[];
+
+  function makePlayersQuerySnapshot(
+    players: Record<string, unknown>,
+    metadata: { fromCache: boolean; hasPendingWrites: boolean },
+  ) {
+    return {
+      docs: Object.entries(players).map(([id, data]) => ({
+        id,
+        data: () => structuredClone(data),
+      })),
+      metadata,
+    };
+  }
+
+  beforeEach(async () => {
+    vi.useFakeTimers();
+    rootHandlers = [];
+    playersHandlers = [];
+    intentHandlers = [];
+    firestoreMocks.runTransaction.mockReset();
+    firestoreMocks.updateDoc.mockReset();
+    firestoreMocks.updateDoc.mockResolvedValue(undefined);
+    firestoreMocks.setDoc.mockReset();
+    firestoreMocks.setDoc.mockResolvedValue(undefined);
+    firestoreMocks.onSnapshot.mockReset();
+    firestoreMocks.onSnapshot.mockImplementation((...args: unknown[]) => {
+      const ref = args[0] as { type?: string; path?: string } | null;
+      const onNext =
+        typeof args[1] === 'function'
+          ? (args[1] as (snap: unknown) => void)
+          : (args[2] as (snap: unknown) => void);
+      const onError =
+        typeof args[1] === 'function'
+          ? (args[2] as (err: unknown) => void)
+          : (args[3] as (err: unknown) => void);
+      const unsubscribe = vi.fn();
+
+      if (ref?.type === 'collection' && ref.path?.endsWith('/players')) {
+        playersHandlers.push({ onNext, onError, unsubscribe });
+      } else if (ref?.type === 'query') {
+        intentHandlers.push({ onNext, onError, unsubscribe });
+      } else if (
+        ref?.type === 'document' &&
+        !ref.path?.includes('/masterPrivate/')
+      ) {
+        rootHandlers.push({ onNext, onError, unsubscribe });
+      }
+
+      return unsubscribe;
+    });
+
+    authMocks.authInstance.currentUser = { uid: 'test-anon-uid' };
+    authMocks.signInAnonymously.mockReset();
+    authMocks.signInAnonymously.mockImplementation(async () => {
+      authMocks.authInstance.currentUser = { uid: 'test-anon-uid' };
+      return { user: { uid: 'test-anon-uid' } };
+    });
+
+    await useRoomStore.getState().leaveRoom();
+    useGameStore.getState().resetLocalSession();
+    useRoomStore.setState({
+      playerId: 'player-1',
+      savedRoomCode: null,
+      savedRole: null,
+      status: 'disconnected',
+      roomCode: null,
+      role: null,
+      roomDoc: null,
+      isFromCache: false,
+      isOnline: true,
+      hasHydratedRemoteSelf: false,
+      hostAuthMismatch: false,
+      errorMessage: null,
+      pendingNameConflict: null,
+    });
+  });
+
+  afterEach(async () => {
+    await useRoomStore.getState().leaveRoom();
+    vi.useRealTimers();
+  });
+
+  async function joinRoomForPlayersTest(roomCode: string, playerId = 'player-1') {
+    const doc = makeRoomDoc(roomCode, playerId);
+    firestoreMocks.runTransaction.mockImplementationOnce(
+      async (_db: unknown, cb: (tx: unknown) => Promise<unknown>) =>
+        cb({
+          get: async () => ({
+            exists: () => true,
+            data: () => structuredClone(doc),
+          }),
+          update: vi.fn(),
+          set: vi.fn(),
+        }),
+    );
+    useRoomStore.setState({ playerId, isOnline: true });
+    const ok = await useRoomStore.getState().joinRoom(roomCode, 'Ash');
+    expect(ok).toBe(true);
+    return doc;
+  }
+
+  it('recovers from transient /players listener errors while online, preserves local edits, and reconnects', async () => {
+    const doc = await joinRoomForPlayersTest('PLRT-8001');
+    expect(useRoomStore.getState().status).toBe('connected');
+    expect(rootHandlers).toHaveLength(1);
+    expect(playersHandlers).toHaveLength(1);
+
+    // Simulate transient /players listener error while root listener stays quiet
+    playersHandlers[0].onError({
+      code: 'unavailable',
+      message: 'Transient players subcollection error',
+    });
+
+    expect(useRoomStore.getState().status).toBe('reconnecting');
+    expect(useRoomStore.getState().errorMessage).toBeTruthy();
+    expect(rootHandlers[0].unsubscribe).toHaveBeenCalledTimes(1);
+    expect(playersHandlers[0].unsubscribe).toHaveBeenCalledTimes(1);
+
+    // Local edits made during reconnecting are preserved and not flushed while detached
+    useGameStore.setState((state) => ({
+      trainer: { ...state.trainer, money: 888 },
+    }));
+    await vi.advanceTimersByTimeAsync(300);
+    expect(firestoreMocks.updateDoc).not.toHaveBeenCalled();
+
+    // Advance past first backoff window (1s + jitter <= 1.25s)
+    await vi.advanceTimersByTimeAsync(1500);
+    expect(rootHandlers).toHaveLength(2);
+    expect(playersHandlers).toHaveLength(2);
+
+    // Deliver fresh server snapshots on both re-attached listeners
+    const updatedPlayers = {
+      ...doc.players,
+      'player-1': {
+        ...doc.players['player-1'],
+        money: 100,
+        trainerName: 'Ash Reconnected',
+        lastPatchId: 'patch-players-recovered',
+      },
+    };
+    rootHandlers[1].onNext({
+      exists: () => true,
+      data: () => ({ ...doc, players: updatedPlayers }),
+      metadata: { fromCache: false, hasPendingWrites: false },
+    });
+    playersHandlers[1].onNext(
+      makePlayersQuerySnapshot(updatedPlayers, {
+        fromCache: false,
+        hasPendingWrites: false,
+      }),
+    );
+
+    await Promise.resolve();
+
+    expect(useRoomStore.getState().status).toBe('connected');
+    expect(useRoomStore.getState().errorMessage).toBeNull();
+    expect(useGameStore.getState().trainer.name).toBe('Ash Reconnected');
+    expect(useGameStore.getState().trainer.money).toBe(888);
+    expect(firestoreMocks.updateDoc).toHaveBeenCalledTimes(1);
+    const writtenFields = firestoreMocks.updateDoc.mock.calls[0][1] as Record<
+      string,
+      unknown
+    >;
+    expect(writtenFields['money']).toBe(888);
+  });
+
+  it('exits live session and restores local save on unrecoverable permission-denied /players error', async () => {
+    useGameStore.setState((state) => ({
+      trainer: {
+        ...state.trainer,
+        name: 'Offline Local Trainer',
+        money: 620,
+      },
+    }));
+
+    await joinRoomForPlayersTest('PLPM-8002');
+    expect(useGameStore.getState().liveBackup).not.toBeNull();
+    expect(rootHandlers).toHaveLength(1);
+    expect(playersHandlers).toHaveLength(1);
+
+    playersHandlers[0].onError({
+      code: 'permission-denied',
+      message: 'Missing or insufficient permissions on players subcollection.',
+    });
+
+    const roomState = useRoomStore.getState();
+    expect(roomState.status).toBe('error');
+    expect(roomState.roomCode).toBeNull();
+    expect(roomState.role).toBeNull();
+    expect(roomState.roomDoc).toBeNull();
+    expect(roomState.isFromCache).toBe(false);
+    expect(roomState.pendingNameConflict).toBeNull();
+    expect(roomState.errorMessage).toBeTruthy();
+    expect(rootHandlers[0].unsubscribe).toHaveBeenCalledTimes(1);
+    expect(playersHandlers[0].unsubscribe).toHaveBeenCalledTimes(1);
+
+    // Local save is restored and liveBackup cleared
+    expect(useGameStore.getState().liveBackup).toBeNull();
+    expect(useGameStore.getState().trainer.name).toBe('Offline Local Trainer');
+    expect(useGameStore.getState().trainer.money).toBe(620);
+
+    // Subsequent offline edits persist cleanly
+    useGameStore.setState((state) => ({
+      trainer: { ...state.trainer, name: 'Offline After Error', money: 910 },
+    }));
+    const persisted = selectPersistedState(useGameStore.getState());
+    expect(persisted.trainer.name).toBe('Offline After Error');
+    expect(persisted.trainer.money).toBe(910);
+
+    // No retry timer should fire for unrecoverable errors
+    await vi.advanceTimersByTimeAsync(20000);
+    expect(rootHandlers).toHaveLength(1);
+    expect(playersHandlers).toHaveLength(1);
+  });
+
+  it('deduplicates simultaneous root and /players errors without double teardown or extra backoff increments', async () => {
+    await joinRoomForPlayersTest('PLDP-8003');
+    expect(rootHandlers).toHaveLength(1);
+    expect(playersHandlers).toHaveLength(1);
+
+    // Both listeners fire errors on the same disconnect
+    rootHandlers[0].onError({
+      code: 'unavailable',
+      message: 'Root listener disconnected',
+    });
+    playersHandlers[0].onError({
+      code: 'unavailable',
+      message: 'Players listener disconnected',
+    });
+
+    expect(useRoomStore.getState().status).toBe('reconnecting');
+    // Teardown ran exactly once for both listeners
+    expect(rootHandlers[0].unsubscribe).toHaveBeenCalledTimes(1);
+    expect(playersHandlers[0].unsubscribe).toHaveBeenCalledTimes(1);
+
+    // First retry attempt uses attempt=0 backoff (1s + jitter <= 1.25s).
+    // A duplicate scheduleReconnectRetry call would bump attempt=1 (>= 2s) and not fire at 1.5s.
+    await vi.advanceTimersByTimeAsync(1500);
+    expect(rootHandlers).toHaveLength(2);
+    expect(playersHandlers).toHaveLength(2);
+  });
+
+  it('recovers Master intent listener attachment after an early /players listener error', async () => {
+    authMocks.authInstance.currentUser = { uid: 'host-uid' };
+    firestoreMocks.runTransaction.mockImplementationOnce(
+      async (_db: unknown, cb: (tx: unknown) => Promise<unknown>) =>
+        cb({
+          get: async () => ({ exists: () => false }),
+          set: vi.fn(),
+          update: vi.fn(),
+        }),
+    );
+    useRoomStore.setState({ playerId: 'host-1', isOnline: true });
+
+    const created = await useRoomStore.getState().createRoom('Master');
+    expect(created).toBe(true);
+    const activeCode = useRoomStore.getState().roomCode!;
+    expect(activeCode).toBeTruthy();
+    const masterDoc = useRoomStore.getState().roomDoc!;
+    expect(useRoomStore.getState().role).toBe('master');
+    expect(rootHandlers).toHaveLength(1);
+    expect(playersHandlers).toHaveLength(1);
+    expect(intentHandlers).toHaveLength(0);
+
+    // Master receives root server snapshot, but /players errors before delivering its first snapshot
+    rootHandlers[0].onNext({
+      exists: () => true,
+      data: () => structuredClone(masterDoc),
+      metadata: { fromCache: false, hasPendingWrites: false },
+    });
+    expect(intentHandlers).toHaveLength(0);
+
+    playersHandlers[0].onError({
+      code: 'unavailable',
+      message: 'Early /players listener failure before hydration',
+    });
+    expect(useRoomStore.getState().status).toBe('reconnecting');
+    expect(rootHandlers[0].unsubscribe).toHaveBeenCalledTimes(1);
+    expect(playersHandlers[0].unsubscribe).toHaveBeenCalledTimes(1);
+    expect(intentHandlers).toHaveLength(0);
+
+    // Advance past reconnect backoff to re-attach both listeners
+    await vi.advanceTimersByTimeAsync(1500);
+    expect(rootHandlers).toHaveLength(2);
+    expect(playersHandlers).toHaveLength(2);
+    expect(useRoomStore.getState().roomCode).toBe(activeCode);
+
+    // Deliver server root and /players snapshots on re-attached listeners
+    rootHandlers[1].onNext({
+      exists: () => true,
+      data: () => structuredClone(masterDoc),
+      metadata: { fromCache: false, hasPendingWrites: false },
+    });
+    playersHandlers[1].onNext(
+      makePlayersQuerySnapshot(masterDoc.players, {
+        fromCache: false,
+        hasPendingWrites: false,
+      }),
+    );
+
+    expect(useRoomStore.getState().status).toBe('connected');
+    expect(intentHandlers).toHaveLength(1);
+  });
+});
+
+
 
