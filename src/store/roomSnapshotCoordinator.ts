@@ -1,0 +1,310 @@
+import type { RoomMapSecretsDocument } from '../types';
+import {
+  mergeMapStateWithSecrets,
+  type RoomConnectionStatus,
+  type RoomDocument,
+  type RoomPlayerEntry,
+  type RoomRole,
+} from '../services/roomHelpers';
+import {
+  deriveAuthoritativeRoomRole,
+  type RoomPlayersSnapshotEvent,
+  type RoomSnapshotEvent,
+} from '../services/roomService';
+
+export type RoomSnapshotTrigger = 'root' | 'players';
+
+export type RemoteSelfSource = 'root' | 'players' | null;
+
+export type SelfSyncAction =
+  | 'hydrate'
+  | 'apply_patch'
+  | 'preserve'
+  | 'clear_hydration'
+  | 'noop';
+
+export interface RoomSnapshotCoordinatorState {
+  rawRootEvent: RoomSnapshotEvent | null;
+  rawPlayersEvent: RoomPlayersSnapshotEvent | null;
+  hasServerRootSnapshot: boolean;
+  hasServerPlayersSnapshot: boolean;
+  lastTrigger: RoomSnapshotTrigger | null;
+}
+
+export interface ReconcileRoomSnapshotsInput {
+  coordinator: RoomSnapshotCoordinatorState;
+  playerId: string;
+  isOnline: boolean;
+  hasHydratedRemoteSelf: boolean;
+  latestMasterMapSecrets: RoomMapSecretsDocument | null;
+}
+
+export interface ReconcileApplySnapshotResult {
+  kind: 'apply_snapshot';
+  rawRootDoc: RoomDocument;
+  remoteDoc: RoomDocument;
+  authoritativeRole: RoomRole;
+  remoteSelf: RoomPlayerEntry | undefined;
+  remoteSelfSource: RemoteSelfSource;
+  selfSyncAction: SelfSyncAction;
+  nextHasHydratedRemoteSelf: boolean;
+  isFromCache: boolean;
+  nextStatus: RoomConnectionStatus;
+  trigger: RoomSnapshotTrigger;
+  triggerMetadata: {
+    fromCache: boolean;
+    hasPendingWrites: boolean;
+  };
+  selfEventMetadata: {
+    fromCache: boolean;
+    hasPendingWrites: boolean;
+  };
+  shouldCancelReconnectRetry: boolean;
+  shouldClearPendingPatches: boolean;
+  shouldFlushPendingLocalSync: boolean;
+  shouldMigrateLegacyPlayers: boolean;
+  legacyMigrationRootPlayers: Record<string, RoomPlayerEntry>;
+  existingSubcollectionPlayerIds: string[];
+}
+
+export type ReconcileRoomSnapshotsResult =
+  | { kind: 'wait_for_root' }
+  | { kind: 'room_missing_cached' }
+  | { kind: 'room_deleted' }
+  | { kind: 'player_removed' }
+  | ReconcileApplySnapshotResult;
+
+export function createInitialRoomSnapshotCoordinatorState(): RoomSnapshotCoordinatorState {
+  return {
+    rawRootEvent: null,
+    rawPlayersEvent: null,
+    hasServerRootSnapshot: false,
+    hasServerPlayersSnapshot: false,
+    lastTrigger: null,
+  };
+}
+
+export function mergePlayerMaps(
+  rootPlayers: Record<string, RoomPlayerEntry> | undefined,
+  subPlayers: Record<string, RoomPlayerEntry> | undefined,
+): Record<string, RoomPlayerEntry> {
+  const merged: Record<string, RoomPlayerEntry> = { ...(rootPlayers ?? {}) };
+  if (!subPlayers) return merged;
+  for (const [pid, subEntry] of Object.entries(subPlayers)) {
+    const rootEntry = merged[pid];
+    if (!rootEntry || (subEntry.updatedAt ?? 0) >= (rootEntry.updatedAt ?? 0)) {
+      merged[pid] = subEntry;
+    }
+  }
+  return merged;
+}
+
+export function applyRootSnapshotToCoordinator(
+  state: RoomSnapshotCoordinatorState,
+  event: RoomSnapshotEvent,
+): RoomSnapshotCoordinatorState {
+  const isExistingServerRoot = Boolean(
+    event.exists && event.data && !event.fromCache,
+  );
+  return {
+    ...state,
+    rawRootEvent: event,
+    hasServerRootSnapshot: state.hasServerRootSnapshot || isExistingServerRoot,
+    lastTrigger: 'root',
+  };
+}
+
+export function applyPlayersSnapshotToCoordinator(
+  state: RoomSnapshotCoordinatorState,
+  event: RoomPlayersSnapshotEvent,
+): RoomSnapshotCoordinatorState {
+  return {
+    ...state,
+    rawPlayersEvent: event,
+    hasServerPlayersSnapshot:
+      state.hasServerPlayersSnapshot || !event.fromCache,
+    lastTrigger: 'players',
+  };
+}
+
+function resolveRemoteSelfSource(
+  playerId: string,
+  rootPlayers: Record<string, RoomPlayerEntry> | undefined,
+  subPlayers: Record<string, RoomPlayerEntry> | undefined,
+  remoteSelf: RoomPlayerEntry | undefined,
+): RemoteSelfSource {
+  if (!remoteSelf) return null;
+  if (subPlayers && subPlayers[playerId] === remoteSelf) {
+    return 'players';
+  }
+  if (rootPlayers && rootPlayers[playerId] === remoteSelf) {
+    return 'root';
+  }
+  return null;
+}
+
+export function reconcileRoomSnapshots(
+  input: ReconcileRoomSnapshotsInput,
+): ReconcileRoomSnapshotsResult {
+  const {
+    coordinator,
+    playerId,
+    isOnline,
+    hasHydratedRemoteSelf,
+    latestMasterMapSecrets,
+  } = input;
+
+  const { rawRootEvent, rawPlayersEvent } = coordinator;
+  if (!rawRootEvent) {
+    return { kind: 'wait_for_root' };
+  }
+
+  if (!rawRootEvent.exists || !rawRootEvent.data) {
+    if (rawRootEvent.fromCache || !isOnline) {
+      return { kind: 'room_missing_cached' };
+    }
+    return { kind: 'room_deleted' };
+  }
+
+  const rawRootDoc = rawRootEvent.data;
+  const rawRootPlayers = rawRootDoc.players ?? {};
+  const subcollectionPlayers = rawPlayersEvent?.players;
+  const mergedPlayers = mergePlayerMaps(rawRootPlayers, subcollectionPlayers);
+
+  const baseRemoteDoc: RoomDocument = {
+    ...rawRootDoc,
+    players: mergedPlayers,
+  };
+
+  const authoritativeRole: RoomRole = deriveAuthoritativeRoomRole(
+    baseRemoteDoc,
+    playerId,
+  );
+
+  const effectiveMapState =
+    authoritativeRole === 'master' && rawRootDoc.mapState !== undefined
+      ? mergeMapStateWithSecrets(rawRootDoc.mapState, latestMasterMapSecrets)
+      : rawRootDoc.mapState;
+
+  const remoteDoc: RoomDocument = {
+    ...baseRemoteDoc,
+    ...(effectiveMapState !== undefined ? { mapState: effectiveMapState } : {}),
+  };
+
+  const remoteSelf = remoteDoc.players?.[playerId];
+  const remoteSelfSource = resolveRemoteSelfSource(
+    playerId,
+    rawRootPlayers,
+    subcollectionPlayers,
+    remoteSelf,
+  );
+
+  const areBothListenersServerReady = Boolean(
+    coordinator.hasServerRootSnapshot &&
+      coordinator.hasServerPlayersSnapshot &&
+      !rawRootEvent.fromCache &&
+      rawPlayersEvent !== null &&
+      !rawPlayersEvent.fromCache,
+  );
+
+  if (
+    !remoteSelf &&
+    playerId !== remoteDoc.hostId &&
+    isOnline &&
+    areBothListenersServerReady
+  ) {
+    return { kind: 'player_removed' };
+  }
+
+  const trigger: RoomSnapshotTrigger = coordinator.lastTrigger ?? 'root';
+  const triggerMetadata =
+    trigger === 'players' && rawPlayersEvent
+      ? {
+          fromCache: rawPlayersEvent.fromCache,
+          hasPendingWrites: rawPlayersEvent.hasPendingWrites,
+        }
+      : {
+          fromCache: rawRootEvent.fromCache,
+          hasPendingWrites: rawRootEvent.hasPendingWrites,
+        };
+
+  const selfEventMetadata =
+    remoteSelfSource === 'players' && rawPlayersEvent
+      ? {
+          fromCache: rawPlayersEvent.fromCache,
+          hasPendingWrites: rawPlayersEvent.hasPendingWrites,
+        }
+      : {
+          fromCache: rawRootEvent.fromCache,
+          hasPendingWrites: rawRootEvent.hasPendingWrites,
+        };
+
+  let selfSyncAction: SelfSyncAction;
+  let nextHasHydratedRemoteSelf = hasHydratedRemoteSelf;
+
+  if (!remoteSelf) {
+    if (areBothListenersServerReady && isOnline) {
+      selfSyncAction = 'clear_hydration';
+      nextHasHydratedRemoteSelf = false;
+    } else {
+      selfSyncAction = 'preserve';
+      nextHasHydratedRemoteSelf = hasHydratedRemoteSelf;
+    }
+  } else if (!hasHydratedRemoteSelf) {
+    selfSyncAction = 'hydrate';
+    nextHasHydratedRemoteSelf = true;
+  } else if (remoteSelf.lastPatchId) {
+    selfSyncAction = 'apply_patch';
+    nextHasHydratedRemoteSelf = true;
+  } else {
+    selfSyncAction = 'noop';
+    nextHasHydratedRemoteSelf = true;
+  }
+
+  const nextStatus: RoomConnectionStatus =
+    !isOnline || rawRootEvent.fromCache ? 'reconnecting' : 'connected';
+
+  const shouldClearPendingPatches = Boolean(
+    remoteSelf &&
+      remoteSelfSource === trigger &&
+      !selfEventMetadata.hasPendingWrites &&
+      !selfEventMetadata.fromCache,
+  );
+
+  const shouldFlushPendingLocalSync = Boolean(
+    !triggerMetadata.fromCache &&
+      isOnline &&
+      nextHasHydratedRemoteSelf &&
+      remoteSelf,
+  );
+
+  const shouldMigrateLegacyPlayers = Boolean(
+    authoritativeRole === 'master' &&
+      areBothListenersServerReady &&
+      rawPlayersEvent !== null,
+  );
+
+  return {
+    kind: 'apply_snapshot',
+    rawRootDoc,
+    remoteDoc,
+    authoritativeRole,
+    remoteSelf,
+    remoteSelfSource,
+    selfSyncAction,
+    nextHasHydratedRemoteSelf,
+    isFromCache: rawRootEvent.fromCache,
+    nextStatus,
+    trigger,
+    triggerMetadata,
+    selfEventMetadata,
+    shouldCancelReconnectRetry: !triggerMetadata.fromCache,
+    shouldClearPendingPatches,
+    shouldFlushPendingLocalSync,
+    shouldMigrateLegacyPlayers,
+    legacyMigrationRootPlayers: rawRootPlayers,
+    existingSubcollectionPlayerIds: rawPlayersEvent
+      ? Object.keys(rawPlayersEvent.players)
+      : [],
+  };
+}
