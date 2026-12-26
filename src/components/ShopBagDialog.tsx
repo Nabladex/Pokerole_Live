@@ -40,6 +40,7 @@ import {
   applyItemToPokemon,
   getOpenPotionUnits,
   hasUsableItemStock,
+  isConsumableItem,
 } from '../engine/items';
 import {
   getLocalizedItemCategoryLabel,
@@ -129,21 +130,6 @@ function isVitaminItem(item: ItemData): boolean {
   );
 }
 
-function isConsumableItem(item: ItemData): boolean {
-  return Boolean(
-    item.healHp ||
-      item.healFull ||
-      item.revive ||
-      item.curesStatuses ||
-      item.curesLethal ||
-      item.happinessDelta ||
-      item.grantsGigamax ||
-      item.id === 'funghi-dynamax' ||
-      isVitaminItem(item) ||
-      item.category === 'tm',
-  );
-}
-
 const MAX_MONEY_AMOUNT = 99_999_999;
 
 function clampInt(
@@ -221,6 +207,7 @@ export function ShopBagDialog({
   const uiRole = useGameStore((s) => s.uiRole);
   const updateTrainer = useGameStore((s) => s.updateTrainer);
   const updatePokemon = useGameStore((s) => s.updatePokemon);
+  const replacePokemon = useGameStore((s) => s.replacePokemon);
   const appendCombatLog = useGameStore((s) => s.appendCombatLog);
 
   const roomStatus = useRoomStore((s) => s.status);
@@ -504,7 +491,7 @@ export function ShopBagDialog({
       const res = applyTmItemToPokemon(trainer, selectedPokemon, item);
       if (res.ok) {
         updateTrainer({ inventory: res.updatedTrainer.inventory });
-        updatePokemon(selectedPokemon.instanceId, res.updatedPokemon);
+        replacePokemon(selectedPokemon.instanceId, res.updatedPokemon);
         const msg = res.summaryIt ?? `${selectedPokemon.nickname} impara da ${item.nameIt}!`;
         if (isLive) {
           void appendRoomLog('info', msg);

@@ -176,6 +176,8 @@ export type VitaminTarget =
   | 'spDefense'
   | 'will';
 
+export type FoodTier = 'dry' | 'high-performance' | 'gourmet';
+
 export interface ItemData {
   id: string;
   nameIt: string;

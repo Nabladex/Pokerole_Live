@@ -8,6 +8,8 @@ import {
   getInventoryCount,
   getOpenPotionUnits,
   hasUsableItemStock,
+  isConsumableItem,
+  isTieredFoodItem,
 } from '../engine/items';
 import { runPartyRest } from '../engine/outOfCombat';
 import { normalizeTrainer } from '../engine/trainer';
@@ -59,9 +61,12 @@ export function MasterItemRestDialog({
     if (!data) return [];
     const list = data.items.filter((it) => {
       const matchesCategory =
-        it.category === 'healing' ||
-        it.category === 'status' ||
-        it.category === 'berry' ||
+        ((it.category === 'healing' ||
+          it.category === 'status' ||
+          it.category === 'berry' ||
+          it.category === 'drink' ||
+          isTieredFoodItem(it)) &&
+          isConsumableItem(it)) ||
         Boolean(requestItemId && it.id === requestItemId);
       if (!matchesCategory) return false;
       if (isLiveNonMaster) {

@@ -4,6 +4,7 @@ import { calculateDerivedStats } from './ranks';
 export { sanitizeOpenPotionUnits } from './trainerNormalize';
 import type {
   DefenseRuleMode,
+  FoodTier,
   ItemCategory,
   ItemData,
   PhysicalAttributeKey,
@@ -274,6 +275,41 @@ const MAX_BATTLE_HEAL_PER_ROUND = 3;
 const POTION_UNITS_PER_LETHAL_DAMAGE = 2;
 const HIGH_PERFORMANCE_TRAINING_BONUS_DICE = 2;
 const GOURMET_MEALS_FOR_HAPPINESS = 3;
+
+const TIERED_FOOD_BY_ID: Readonly<Record<string, FoodTier>> = {
+  'cibo-pokemon': 'dry',
+  'cibo-high-performance': 'high-performance',
+  'cibo-gourmet': 'gourmet',
+};
+
+export function getFoodTier(item: Pick<ItemData, 'id'>): FoodTier | undefined {
+  return TIERED_FOOD_BY_ID[item.id];
+}
+
+export function isTieredFoodItem(item: ItemData): boolean {
+  return getFoodTier(item) !== undefined;
+}
+
+export function isConsumableItem(item: ItemData): boolean {
+  const isVitaminOrRareCandy =
+    item.category === 'vitamin' ||
+    Boolean(item.isRareCandy || item.id === 'caramella-rara') ||
+    Boolean(item.vitaminAttribute ?? item.heldEffect?.vitaminAttribute);
+
+  return Boolean(
+    item.healHp ||
+      item.healFull ||
+      item.revive ||
+      item.curesStatuses ||
+      item.curesLethal ||
+      item.happinessDelta ||
+      item.grantsGigamax ||
+      item.id === 'funghi-dynamax' ||
+      isTieredFoodItem(item) ||
+      isVitaminOrRareCandy ||
+      item.category === 'tm',
+  );
+}
 
 export const MULTI_DOSE_POTION_UNITS: Readonly<Record<string, number>> = {
   pozione: 2,
@@ -1102,9 +1138,10 @@ export function applyItemToPokemon(
   }
 
   // Corebook v3.0 p. 127: Tiered Pokémon food items
-  if (item.id === 'cibo-pokemon') {
+  const foodTier = getFoodTier(item);
+  if (foodTier === 'dry') {
     effects.push('sfamato (Cibo Essiccato, 0 Felicità istantanea)');
-  } else if (item.id === 'cibo-high-performance') {
+  } else if (foodTier === 'high-performance') {
     const currentBonus = pokemon.trainingFoodBonusDice ?? 0;
     if (currentBonus >= HIGH_PERFORMANCE_TRAINING_BONUS_DICE && !allowOverride) {
       const msg = `${pokemon.nickname} ha già un bonus Cibo High-Performance (+${currentBonus} dadi) pronto per il prossimo Allenamento (Override Master disponibile).`;
@@ -1128,7 +1165,7 @@ export function applyItemToPokemon(
     effects.push(
       `+${HIGH_PERFORMANCE_TRAINING_BONUS_DICE} dadi al prossimo Allenamento (Cibo High-Performance)`,
     );
-  } else if (item.id === 'cibo-gourmet') {
+  } else if (foodTier === 'gourmet') {
     if (pokemon.gourmetFedToday && !allowOverride) {
       const msg = `${pokemon.nickname} ha già mangiato Cibo Gourmet oggi: serve alimentazione regolare nei giorni successivi per aumentare la Felicità (Corebook 3.0 p. 127 — Override Master disponibile).`;
       return {

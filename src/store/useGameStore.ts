@@ -131,6 +131,22 @@ function isPlainRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value);
 }
 
+function stripUndefinedValues<T>(value: T): T {
+  if (Array.isArray(value)) {
+    return value.map((entry) => stripUndefinedValues(entry)) as T;
+  }
+  if (isPlainRecord(value)) {
+    const out: Record<string, unknown> = {};
+    for (const [key, entry] of Object.entries(value)) {
+      if (entry !== undefined) {
+        out[key] = stripUndefinedValues(entry);
+      }
+    }
+    return out as T;
+  }
+  return value;
+}
+
 function normalizeWeatherValue(raw: unknown): WeatherId {
   return typeof raw === 'string' && VALID_WEATHER_IDS.has(raw as WeatherId)
     ? (raw as WeatherId)
@@ -429,6 +445,10 @@ interface GameStoreState {
     updater:
       | Partial<PokemonInstance>
       | ((prev: PokemonInstance) => PokemonInstance),
+  ) => void;
+  replacePokemon: (
+    instanceId: string,
+    nextPokemon: PokemonInstance,
   ) => void;
   saveNpcTrainer: (npc: NpcTrainer) => void;
   removeNpcTrainer: (npcId: string) => void;
@@ -1074,6 +1094,24 @@ export const useGameStore = create<GameStoreState>()(
               ? updater(p)
               : { ...p, ...updater };
           };
+          const nextBox = state.box.map(apply);
+          return {
+            team: state.team.map(apply),
+            box: nextBox,
+            trainer: { ...state.trainer, pcBox: nextBox },
+            wildRoster: state.wildRoster.map(apply),
+            npcRoster: state.npcRoster.map((npc) => ({
+              ...npc,
+              team: npc.team.map(apply),
+            })),
+          };
+        }),
+
+      replacePokemon: (instanceId, nextPokemon) =>
+        set((state) => {
+          const cleanNext = stripUndefinedValues(nextPokemon);
+          const apply = (p: PokemonInstance): PokemonInstance =>
+            p.instanceId === instanceId ? cleanNext : p;
           const nextBox = state.box.map(apply);
           return {
             team: state.team.map(apply),
@@ -1952,7 +1990,7 @@ export function applyTrainerItemToPokemon({
       });
     }
     if (commitPokemon) {
-      useGameStore.getState().updatePokemon(pokemon.instanceId, res.updatedPokemon);
+      useGameStore.getState().replacePokemon(pokemon.instanceId, res.updatedPokemon);
     }
   }
   return res;
