@@ -931,7 +931,6 @@
       "intimidate"
     ],
     "target": "self",
-    "lowAccuracy": 1,
     "statChanges": [
       {
         "target": "self",
@@ -1940,7 +1939,6 @@
     ],
     "target": "allFoes",
     "lowAccuracy": 2,
-    "neverMiss": true,
     "isRanged": true,
     "isWind": true,
     "isLethal": true,
@@ -2949,7 +2947,6 @@
       "channel"
     ],
     "target": "single",
-    "lowAccuracy": 1,
     "effectIt": "Bersaglio Singolo. Rimuove 1 Successo da tutti i Tiri di Precisione del Bersaglio.",
     "flavorIt": "Una semplice dimostrazione di poteri psichici che fa levitare oggetti e altre creature per un breve periodo di tempo."
   },
@@ -5746,7 +5743,6 @@
       "channel"
     ],
     "target": "single",
-    "lowAccuracy": 1,
     "isRanged": true,
     "effectIt": "Bersaglio Singolo. Rimuove 1 Successo da tutti i Tiri di Precisione del Bersaglio.",
     "flavorIt": "Il nemico viene colpito in pieno volto da una palla di fango che gli offusca la vista e limita la precisione."
@@ -6227,7 +6223,6 @@
       "channel"
     ],
     "target": "single",
-    "lowAccuracy": 1,
     "effectIt": "Bersaglio Singolo. Rimuove 1 Successo a tutti i Tiri di Precisione del Bersaglio.",
     "flavorIt": "Il Pokémon brilla con una luce che acceca e abbaglia momentaneamente l'avversario. È anche perfetto per illuminare posti bui."
   },
@@ -8756,7 +8751,6 @@
       "channel"
     ],
     "target": "ally",
-    "lowAccuracy": 1,
     "healHp": 5,
     "costsWillPoint": true,
     "effectIt": "*Bersaglia Un Alleato o L'Utilizzatore. Mossa Esclusiva. Se ha successo, spendi 1 Punto Volontà per attivare l'effetto. Cura Completa. Cura tutti i Problemi di Stato. Rimuove 1 Successo da tutti i Tiri di Precisione di un Avversario. Affida la tua fede alla luna. Prega durante i tempi più bui e la sua luce illuminerà il tuo cuore, condurrà gli erranti e disperderà le creature delle ombre."
@@ -10628,7 +10622,6 @@
       "stealth"
     ],
     "target": "single",
-    "lowAccuracy": 1,
     "effectIt": "Bersaglio Singolo. Rimuove 1 Successo da tutti i Tiri Precisione del Bersaglio.",
     "flavorIt": "Il Pokémon avvolge l'avversario in una nube di fumo, riducendone la visibilità e facilitando una ritirata."
   },
@@ -17262,7 +17255,6 @@
       "channel"
     ],
     "target": "single",
-    "lowAccuracy": 1,
     "guaranteedStatus": "paralysis",
     "effectIt": "Bersaglio Singolo. Paralizza il Bersaglio.",
     "flavorIt": "Una serie di onde elettriche investe il bersaglio. La tensione non è elevata, ma può causare crampi e rigidità per ore."
@@ -17431,7 +17423,6 @@
       "stealth"
     ],
     "target": "single",
-    "lowAccuracy": 1,
     "effectIt": "Bersaglio Singolo. Rimuove 1 Successo a tutti i Tiri di Precisione del Bersaglio.",
     "flavorIt": "Sabbia negli occhi! Una tattica sporca in tutti i sensi."
   },
@@ -17613,7 +17604,6 @@
       "intimidate"
     ],
     "target": "self",
-    "lowAccuracy": 1,
     "statChanges": [
       {
         "target": "self",
@@ -17753,7 +17743,6 @@
       "channel"
     ],
     "target": "single",
-    "lowAccuracy": 1,
     "isRanged": true,
     "chanceEffects": [
       {
