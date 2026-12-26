@@ -1,4 +1,4 @@
-import { useMemo } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { AlertTriangle } from 'lucide-react';
 import {
   RANK_CONFIGS,
@@ -26,6 +26,10 @@ import {
 import { PokemonSprite } from '../PokemonSprite';
 import { RankBadge } from '../RankBadge';
 import { TypeBadge } from '../TypeBadge';
+import {
+  QUICK_EDIT_HP_STEPS,
+  quickEditHelpers,
+} from './CombatantQuickEditSheet';
 import {
   MODIFIER_KEYS,
   STATUS_OPTIONS,
@@ -111,6 +115,14 @@ export function CombatantCard({
         pkmn.transformedState.originalSpeciesId)
       : null;
     const pkmnTargetId = combatantRefId ?? pkmn?.instanceId ?? '';
+    const [hpInputDraft, setHpInputDraft] = useState<string>(
+      pkmn ? String(pkmn.currentHp) : '0',
+    );
+    useEffect(() => {
+      if (pkmn) {
+        setHpInputDraft(String(pkmn.currentHp));
+      }
+    }, [pkmn?.currentHp, pkmnTargetId]);
     const dynamaxExtraHp =
       typeof pkmn?.dynamaxExtraHp === 'number' && pkmn.dynamaxExtraHp > 0
         ? Math.floor(pkmn.dynamaxExtraHp)
@@ -576,12 +588,12 @@ export function CombatantCard({
             </div>
 
             {/* HP Controls */}
-            <div className="pr-panel-inset space-y-1.5 p-3">
+            <div className="pr-panel-inset space-y-2 p-3">
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <span className="flex items-center gap-1.5 text-xs font-semibold text-[var(--pr-text-muted)]">
                   <HpHeartIcon size={14} className="text-[var(--pr-accent-crimson-text)]" />
                   <span>
-                    PS: <strong className="font-mono-num text-[var(--pr-text)]">{pkmn.currentHp}/{derived.maxHp}</strong>
+                    PS: <strong className="font-mono-num text-[var(--pr-text)]">{pkmn.currentHp}/{effectiveMaxHp}</strong>
                     {dynamaxExtraHp > 0 && (
                       <span
                         title="PS Extra Dynamax/Gigamax (assorbiti prima dei PS normali)"
@@ -591,22 +603,142 @@ export function CombatantCard({
                       </span>
                     )}
                   </span>
-                  <span className="text-[var(--pr-text-muted)]">•</span>
-                  <span className="inline-flex items-center gap-1 font-mono-num text-[var(--pr-accent-sky)]">
+                </span>
+                <div className="flex items-center gap-1.5">
+                  <label htmlFor={`card-hp-input-${side}`} className="sr-only">
+                    PS attuali di {displayName}
+                  </label>
+                  <input
+                    id={`card-hp-input-${side}`}
+                    type="number"
+                    inputMode="numeric"
+                    min={0}
+                    max={effectiveMaxHp}
+                    value={hpInputDraft}
+                    onChange={(e) => {
+                      const val = e.target.value;
+                      setHpInputDraft(val);
+                      const parsed = Number.parseInt(val, 10);
+                      if (Number.isFinite(parsed)) {
+                        const clamped = Math.max(
+                          0,
+                          Math.min(effectiveMaxHp, parsed),
+                        );
+                        mutateCombatantPokemon(pkmnTargetId, (p) => ({
+                          ...p,
+                          currentHp: clamped,
+                        }));
+                      }
+                    }}
+                    onBlur={(e) => {
+                      const parsed = Number.parseInt(e.target.value.trim(), 10);
+                      if (!Number.isFinite(parsed)) {
+                        setHpInputDraft(String(pkmn.currentHp));
+                        return;
+                      }
+                      const clamped = Math.max(
+                        0,
+                        Math.min(effectiveMaxHp, parsed),
+                      );
+                      setHpInputDraft(String(clamped));
+                      if (clamped !== pkmn.currentHp) {
+                        mutateCombatantPokemon(pkmnTargetId, (p) => ({
+                          ...p,
+                          currentHp: clamped,
+                        }));
+                      }
+                    }}
+                    className="font-mono-num w-14 rounded-md border border-[var(--pr-border-strong)] bg-[var(--pr-surface)] px-1.5 py-0.5 text-center text-xs font-bold text-[var(--pr-text)]"
+                  />
+                  <span className="font-mono-num text-[11px] font-semibold text-[var(--pr-text-muted)]">
+                    / {effectiveMaxHp}
+                  </span>
+                </div>
+              </div>
+
+              <div className="grid grid-cols-6 gap-1">
+                {QUICK_EDIT_HP_STEPS.map((step) => (
+                  <button
+                    key={`card-hp-${side}-${step}`}
+                    type="button"
+                    onClick={() =>
+                      mutateCombatantPokemon(pkmnTargetId, (p) => ({
+                        ...p,
+                        currentHp: Math.max(
+                          0,
+                          Math.min(effectiveMaxHp, p.currentHp + step),
+                        ),
+                      }))
+                    }
+                    aria-label={`${step > 0 ? `Aggiungi ${step}` : `Sottrai ${Math.abs(step)}`} PS`}
+                    className={`pr-btn-compact font-mono-num rounded border px-1.5 py-1 text-xs font-bold transition-colors ${
+                      step < 0
+                        ? 'border-[var(--pr-accent-crimson)]/40 bg-[var(--pr-accent-crimson)]/10 text-[var(--pr-accent-crimson-text)] hover:bg-[var(--pr-accent-crimson)]/20'
+                        : 'border-[var(--pr-accent-emerald)]/40 bg-[var(--pr-accent-emerald)]/10 text-[var(--pr-accent-emerald)] hover:bg-[var(--pr-accent-emerald)]/20'
+                    }`}
+                  >
+                    {step > 0 ? `+${step}` : `−${Math.abs(step)}`}
+                  </button>
+                ))}
+              </div>
+
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div className="flex items-center gap-1.5">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      mutateCombatantPokemon(pkmnTargetId, {
+                        currentHp: derived.maxHp,
+                        currentWill: derived.maxWill,
+                        statuses: [],
+                        flinched: false,
+                      });
+                      logCombatEvent(
+                        'info',
+                        `💚 ${displayName}: Cura completa (${derived.maxHp} PS, ${derived.maxWill} PV, stati rimossi).`,
+                      );
+                    }}
+                    className="pr-btn-compact rounded border border-[var(--pr-accent-emerald)]/40 bg-[var(--pr-accent-emerald)]/15 px-2.5 py-0.5 text-xs font-semibold text-[var(--pr-accent-emerald)] hover:bg-[var(--pr-accent-emerald)]/25"
+                  >
+                    Cura
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      mutateCombatantPokemon(pkmnTargetId, (p) => ({
+                        ...p,
+                        currentHp: 0,
+                        ...(typeof p.dynamaxExtraHp === 'number' &&
+                        p.dynamaxExtraHp > 0
+                          ? { dynamaxExtraHp: 0 }
+                          : {}),
+                      }));
+                      logCombatEvent(
+                        'info',
+                        `💀 ${displayName} impostato a K.O. (0 PS) dal Master.`,
+                      );
+                    }}
+                    className="pr-btn-compact rounded border border-[var(--pr-accent-crimson)]/40 bg-[var(--pr-accent-crimson)]/15 px-2.5 py-0.5 text-xs font-semibold text-[var(--pr-accent-crimson-text)] hover:bg-[var(--pr-accent-crimson)]/25"
+                  >
+                    KO
+                  </button>
+                </div>
+
+                <div className="flex items-center gap-1.5">
+                  <span className="inline-flex items-center gap-1 font-mono-num text-xs font-semibold text-[var(--pr-accent-sky)]">
                     <WillShieldIcon size={13} className="text-[var(--pr-accent-sky)]" />
                     PV {pkmn.currentWill}/{derived.maxWill}
                   </span>
-                </span>
-                <div className="flex items-center gap-1">
                   <button
                     type="button"
                     onClick={() =>
                       mutateCombatantPokemon(pkmnTargetId, (p) => ({
                         ...p,
-                        currentHp: Math.max(0, p.currentHp - 1),
+                        currentWill: Math.max(0, p.currentWill - 1),
                       }))
                     }
-                    className="pr-btn-compact rounded border border-[var(--pr-border-strong)] bg-[var(--pr-surface-alt)] px-2 py-0.5 text-xs font-semibold text-[var(--pr-text)] hover:bg-[var(--pr-surface-hover)]"
+                    aria-label="Riduci PV di 1"
+                    className="pr-btn-compact rounded border border-[var(--pr-border-strong)] bg-[var(--pr-surface-alt)] px-2 py-0.5 font-mono-num text-xs font-semibold text-[var(--pr-text)] hover:bg-[var(--pr-surface-hover)]"
                   >
                     −1
                   </button>
@@ -615,25 +747,13 @@ export function CombatantCard({
                     onClick={() =>
                       mutateCombatantPokemon(pkmnTargetId, (p) => ({
                         ...p,
-                        currentHp: Math.min(derived.maxHp, p.currentHp + 1),
+                        currentWill: Math.min(derived.maxWill, p.currentWill + 1),
                       }))
                     }
-                    className="pr-btn-compact rounded border border-[var(--pr-border-strong)] bg-[var(--pr-surface-alt)] px-2 py-0.5 text-xs font-semibold text-[var(--pr-text)] hover:bg-[var(--pr-surface-hover)]"
+                    aria-label="Aumenta PV di 1"
+                    className="pr-btn-compact rounded border border-[var(--pr-border-strong)] bg-[var(--pr-surface-alt)] px-2 py-0.5 font-mono-num text-xs font-semibold text-[var(--pr-text)] hover:bg-[var(--pr-surface-hover)]"
                   >
                     +1
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() =>
-                      mutateCombatantPokemon(pkmnTargetId, {
-                        currentHp: derived.maxHp,
-                        currentWill: derived.maxWill,
-                        statuses: [],
-                      })
-                    }
-                    className="pr-btn-compact rounded border border-[var(--pr-accent-emerald)]/40 bg-[var(--pr-accent-emerald)]/15 px-2 py-0.5 text-xs font-semibold text-[var(--pr-accent-emerald)] hover:bg-[var(--pr-accent-emerald)]/25"
-                  >
-                    Cura
                   </button>
                 </div>
               </div>
@@ -708,8 +828,16 @@ export function CombatantCard({
                 <button
                   type="button"
                   onClick={() => {
-                    if (isLive) void resetRoomModifiers(side);
-                    else resetArenaModifiers(side);
+                    if (pkmnTargetId) {
+                      quickEditHelpers.resetCombatantStatStages({
+                        refId: pkmnTargetId,
+                        ctx,
+                      });
+                    } else if (isLive) {
+                      void resetRoomModifiers(side);
+                    } else {
+                      resetArenaModifiers(side);
+                    }
                   }}
                   className="pr-btn-compact px-1 text-[11px] text-[var(--pr-text-muted)] underline hover:text-[var(--pr-text)]"
                 >
@@ -737,8 +865,18 @@ export function CombatantCard({
                         <button
                           type="button"
                           onClick={() => {
-                            if (isLive) void setRoomModifier(side, key, val - 1);
-                            else setArenaModifier(side, key, val - 1);
+                            if (pkmnTargetId) {
+                              quickEditHelpers.updateCombatantStatStage({
+                                refId: pkmnTargetId,
+                                key,
+                                nextValue: val - 1,
+                                ctx,
+                              });
+                            } else if (isLive) {
+                              void setRoomModifier(side, key, val - 1);
+                            } else {
+                              setArenaModifier(side, key, val - 1);
+                            }
                           }}
                           aria-label={`Riduci ${label}`}
                           className="inline-flex h-6 w-6 items-center justify-center rounded bg-[var(--pr-surface-alt)] text-xs font-bold text-[var(--pr-text-muted)] hover:bg-[var(--pr-surface-hover)]"
@@ -759,8 +897,18 @@ export function CombatantCard({
                         <button
                           type="button"
                           onClick={() => {
-                            if (isLive) void setRoomModifier(side, key, val + 1);
-                            else setArenaModifier(side, key, val + 1);
+                            if (pkmnTargetId) {
+                              quickEditHelpers.updateCombatantStatStage({
+                                refId: pkmnTargetId,
+                                key,
+                                nextValue: val + 1,
+                                ctx,
+                              });
+                            } else if (isLive) {
+                              void setRoomModifier(side, key, val + 1);
+                            } else {
+                              setArenaModifier(side, key, val + 1);
+                            }
                           }}
                           aria-label={`Aumenta ${label}`}
                           className="inline-flex h-6 w-6 items-center justify-center rounded bg-[var(--pr-surface-alt)] text-xs font-bold text-[var(--pr-text-muted)] hover:bg-[var(--pr-surface-hover)]"
