@@ -402,6 +402,7 @@ describe('isValidExternalImageUrl and non-base64 data URL sizing', () => {
 describe('compressMapImageFile and compressAvatarImageFile', () => {
   const originalImage = globalThis.Image;
   const originalDocument = globalThis.document;
+  const originalFileReader = globalThis.FileReader;
 
   afterEach(() => {
     vi.restoreAllMocks();
@@ -415,6 +416,11 @@ describe('compressMapImageFile and compressAvatarImageFile', () => {
     } else {
       globalThis.document = originalDocument;
     }
+    if (originalFileReader === undefined) {
+      delete (globalThis as Record<string, unknown>).FileReader;
+    } else {
+      globalThis.FileReader = originalFileReader;
+    }
   });
 
   function setupMockDom(options: {
@@ -423,6 +429,11 @@ describe('compressMapImageFile and compressAvatarImageFile', () => {
     failImageLoad?: boolean;
     noCanvasContext?: boolean;
     toDataURL?: (mime: string, quality?: number) => string;
+    toBlob?: (
+      mime: string,
+      quality: number | undefined,
+      canvas: { width: number; height: number },
+    ) => Blob | null;
   }) {
     const createObjectURL = vi
       .spyOn(URL, 'createObjectURL')
@@ -450,26 +461,80 @@ describe('compressMapImageFile and compressAvatarImageFile', () => {
     }
     globalThis.Image = MockImage as unknown as typeof Image;
 
+    const readAsDataURLCalls: Blob[] = [];
+    if (options.toBlob) {
+      class MockFileReader {
+        result: string | ArrayBuffer | null = null;
+        onload: (() => void) | null = null;
+        onerror: (() => void) | null = null;
+
+        readAsDataURL(blob: Blob) {
+          readAsDataURLCalls.push(blob);
+          void blob.arrayBuffer().then((buf) => {
+            const bytes = new Uint8Array(buf);
+            let binary = '';
+            const chunkSize = 0x8000;
+            for (let i = 0; i < bytes.length; i += chunkSize) {
+              binary += String.fromCharCode(
+                ...bytes.subarray(i, i + chunkSize),
+              );
+            }
+            const base64 = btoa(binary);
+            this.result = `data:${blob.type};base64,${base64}`;
+            this.onload?.();
+          });
+        }
+      }
+      globalThis.FileReader = MockFileReader as unknown as typeof FileReader;
+    }
+
     const clearRect = vi.fn();
     const drawImage = vi.fn();
-    const canvas = {
+    const toDataURL = vi.fn((mime: string, quality?: number) =>
+      options.toDataURL
+        ? options.toDataURL(mime, quality)
+        : `data:${mime};base64,AAAA`,
+    );
+    const canvas: {
+      width: number;
+      height: number;
+      getContext: ReturnType<typeof vi.fn>;
+      toDataURL: ReturnType<typeof vi.fn>;
+      toBlob?: ReturnType<typeof vi.fn>;
+    } = {
       width: 0,
       height: 0,
       getContext: vi.fn(() =>
         options.noCanvasContext ? null : { clearRect, drawImage },
       ),
-      toDataURL: vi.fn((mime: string, quality?: number) =>
-        options.toDataURL
-          ? options.toDataURL(mime, quality)
-          : `data:${mime};base64,AAAA`,
-      ),
+      toDataURL,
     };
+
+    if (options.toBlob) {
+      const toBlobHandler = options.toBlob;
+      canvas.toBlob = vi.fn(
+        (callback: BlobCallback, mime?: string, quality?: number) => {
+          setTimeout(() => {
+            const resolvedMime = mime ?? 'image/png';
+            callback(toBlobHandler(resolvedMime, quality, canvas));
+          }, 0);
+        },
+      );
+    }
 
     globalThis.document = {
       createElement: vi.fn(() => canvas),
     } as unknown as Document;
 
-    return { createObjectURL, revokeObjectURL, canvas, clearRect, drawImage };
+    return {
+      createObjectURL,
+      revokeObjectURL,
+      canvas,
+      clearRect,
+      drawImage,
+      toDataURL,
+      readAsDataURLCalls,
+    };
   }
 
   it('rejects non-image files in both compression helpers', async () => {
@@ -590,6 +655,193 @@ describe('compressMapImageFile and compressAvatarImageFile', () => {
     );
     await expect(compressAvatarImageFile(imgFile)).rejects.toThrow(
       'Impossibile comprimere',
+    );
+  });
+
+  it('prefers canvas.toBlob, converts only the winning Blob via FileReader, and matches estimateDataUrlBytes', async () => {
+    const encodedCalls: Array<{
+      width: number;
+      height: number;
+      mime: string;
+      quality: number | undefined;
+    }> = [];
+
+    const { canvas, toDataURL, readAsDataURLCalls } = setupMockDom({
+      naturalWidth: 3840,
+      naturalHeight: 2160,
+      toBlob: (mime, quality = 0.8, c) => {
+        encodedCalls.push({
+          width: c.width,
+          height: c.height,
+          mime,
+          quality,
+        });
+        // Scale 0 (1280x720): too big at all qualities
+        // Scale 1 (1050x591): fits at quality <= 0.60
+        const decodedBytes =
+          c.width >= 1200
+            ? Math.round(220_000 * quality) + 120_000
+            : Math.round(180_000 * quality) + 20_000;
+        return new Blob([new Uint8Array(decodedBytes)], { type: mime });
+      },
+    });
+
+    const imgFile = new File(['x'], '4k-map.png', { type: 'image/png' });
+    const result = await compressMapImageFile(imgFile, {
+      maxDimension: 1280,
+      maxBytes: 180_000,
+    });
+
+    expect(toDataURL).not.toHaveBeenCalled();
+    expect(canvas.toBlob).toHaveBeenCalled();
+    // Only WebP was used (never fell back to JPEG)
+    expect(encodedCalls.every((c) => c.mime === 'image/webp')).toBe(true);
+    // At most 3 encodes per scale: scale 0 early-exits in 2 (0.6, 0.36), scale 1 finds 0.6 in 3 (0.6, 0.82, 0.72)
+    const callsByWidth = new Map<number, number>();
+    for (const call of encodedCalls) {
+      callsByWidth.set(call.width, (callsByWidth.get(call.width) ?? 0) + 1);
+    }
+    for (const count of callsByWidth.values()) {
+      expect(count).toBeLessThanOrEqual(3);
+    }
+    expect(encodedCalls.length).toBeLessThanOrEqual(5);
+
+    // FileReader converts only the single winning Blob
+    expect(readAsDataURLCalls).toHaveLength(1);
+    expect(result.dataUrl.startsWith('data:image/webp;base64,')).toBe(true);
+    expect(result.byteSize).toBe(estimateDataUrlBytes(result.dataUrl));
+    expect(result.byteSize).toBeLessThanOrEqual(180_000);
+    expect(
+      sanitizeImageUrl(result.dataUrl, {
+        maxDataUrlBytes: MAX_MAP_IMAGE_DATA_URL_BYTES,
+      }),
+    ).toBe(result.dataUrl);
+  });
+
+  it('prefers canvas.toBlob and converts only the winning Blob in compressAvatarImageFile', async () => {
+    const encodedCalls: Array<{ mime: string; quality: number | undefined }> = [];
+
+    const { canvas, toDataURL, readAsDataURLCalls } = setupMockDom({
+      naturalWidth: 800,
+      naturalHeight: 600,
+      toBlob: (mime, quality = 0.8) => {
+        encodedCalls.push({ mime, quality });
+        // Only quality <= 0.44 fits under 16,000 data URL bytes (~11,982 decoded bytes)
+        const decodedBytes = Math.round(25_000 * quality);
+        return new Blob([new Uint8Array(decodedBytes)], { type: mime });
+      },
+    });
+
+    const imgFile = new File(['x'], 'avatar.png', { type: 'image/png' });
+    const result = await compressAvatarImageFile(imgFile, {
+      size: 160,
+      maxBytes: 16_000,
+    });
+
+    expect(toDataURL).not.toHaveBeenCalled();
+    expect(canvas.toBlob).toHaveBeenCalled();
+    expect(encodedCalls.every((c) => c.mime === 'image/webp')).toBe(true);
+    expect(encodedCalls.length).toBeLessThanOrEqual(3);
+    expect(readAsDataURLCalls).toHaveLength(1);
+    expect(result.dataUrl.startsWith('data:image/webp;base64,')).toBe(true);
+    expect(result.byteSize).toBe(estimateDataUrlBytes(result.dataUrl));
+    expect(result.byteSize).toBeLessThanOrEqual(16_000);
+    expect(
+      sanitizeImageUrl(result.dataUrl, {
+        maxDataUrlBytes: MAX_AVATAR_DATA_URL_BYTES,
+      }),
+    ).toBe(result.dataUrl);
+  });
+
+  it('probes image/webp once per run and falls back to image/jpeg across subsequent scales when unsupported', async () => {
+    const mimeCalls: string[] = [];
+
+    const { readAsDataURLCalls } = setupMockDom({
+      naturalWidth: 2000,
+      naturalHeight: 1000,
+      toBlob: (mime, quality = 0.8, c) => {
+        mimeCalls.push(mime);
+        if (mime === 'image/webp') {
+          // Simulate browser returning PNG fallback when WebP is unsupported
+          return new Blob([new Uint8Array(100)], { type: 'image/png' });
+        }
+        const decodedBytes = c.width >= 1200 ? 250_000 : Math.round(10_000 * quality);
+        return new Blob([new Uint8Array(decodedBytes)], { type: 'image/jpeg' });
+      },
+    });
+
+    const imgFile = new File(['x'], 'map.jpg', { type: 'image/jpeg' });
+    const result = await compressMapImageFile(imgFile, {
+      maxDimension: 1280,
+      maxBytes: 50_000,
+    });
+
+    expect(mimeCalls.filter((m) => m === 'image/webp')).toHaveLength(1);
+    expect(mimeCalls.filter((m) => m === 'image/jpeg').length).toBeGreaterThanOrEqual(2);
+    expect(readAsDataURLCalls).toHaveLength(1);
+    expect(result.dataUrl.startsWith('data:image/jpeg;base64,')).toBe(true);
+    expect(result.byteSize).toBe(estimateDataUrlBytes(result.dataUrl));
+  });
+
+  it('yields to the event loop during multi-pass compression in both toBlob and toDataURL modes', async () => {
+    // 1. toBlob mode
+    setupMockDom({
+      naturalWidth: 2400,
+      naturalHeight: 1600,
+      toBlob: (mime, quality = 0.8, c) => {
+        const decodedBytes =
+          c.width >= 900 ? 200_000 : Math.round(5_000 * quality);
+        return new Blob([new Uint8Array(decodedBytes)], { type: mime });
+      },
+    });
+
+    const imgFile = new File(['x'], 'large.png', { type: 'image/png' });
+    let toBlobTicks = 0;
+    let toBlobRunning = true;
+    const scheduleToBlobTick = () => {
+      if (!toBlobRunning) return;
+      toBlobTicks += 1;
+      setTimeout(scheduleToBlobTick, 0);
+    };
+    setTimeout(scheduleToBlobTick, 0);
+
+    const blobResult = await compressMapImageFile(imgFile, {
+      maxDimension: 1280,
+      maxBytes: 20_000,
+    });
+    toBlobRunning = false;
+
+    expect(toBlobTicks).toBeGreaterThanOrEqual(2);
+    expect(blobResult.byteSize).toBe(estimateDataUrlBytes(blobResult.dataUrl));
+
+    // 2. toDataURL fallback mode
+    setupMockDom({
+      naturalWidth: 2400,
+      naturalHeight: 1600,
+      toDataURL: (mime, quality = 0.8) => {
+        const len = quality > 0.5 ? 25_000 : 1_000;
+        return `data:${mime};base64,${'A'.repeat(len)}`;
+      },
+    });
+
+    let fallbackTicks = 0;
+    let fallbackRunning = true;
+    const scheduleFallbackTick = () => {
+      if (!fallbackRunning) return;
+      fallbackTicks += 1;
+      setTimeout(scheduleFallbackTick, 0);
+    };
+    setTimeout(scheduleFallbackTick, 0);
+
+    const fallbackResult = await compressAvatarImageFile(imgFile, {
+      size: 160,
+      maxBytes: 5_000,
+    });
+    fallbackRunning = false;
+
+    expect(fallbackTicks).toBeGreaterThanOrEqual(2);
+    expect(fallbackResult.byteSize).toBe(
+      estimateDataUrlBytes(fallbackResult.dataUrl),
     );
   });
 });

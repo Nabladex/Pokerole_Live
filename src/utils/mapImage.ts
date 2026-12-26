@@ -507,6 +507,283 @@ function loadImageFromFile(file: File): Promise<HTMLImageElement> {
   });
 }
 
+type EncodedCandidate =
+  | { kind: 'blob'; blob: Blob; mime: string; byteSize: number }
+  | { kind: 'dataUrl'; dataUrl: string; mime: string; byteSize: number };
+
+interface MimeProbeState {
+  mime: 'image/webp' | 'image/jpeg';
+}
+
+function yieldToEventLoop(): Promise<void> {
+  return new Promise((resolve) => {
+    setTimeout(resolve, 0);
+  });
+}
+
+function estimateBlobDataUrlBytes(blobSize: number, mime: string): number {
+  const prefixLength = `data:${mime};base64,`.length;
+  return prefixLength + Math.ceil(blobSize / 3) * 4;
+}
+
+function canvasToBlob(
+  canvas: HTMLCanvasElement,
+  mime: string,
+  quality: number,
+): Promise<Blob | null> {
+  return new Promise((resolve) => {
+    try {
+      canvas.toBlob(
+        (blob) => {
+          if (!blob || blob.size === 0 || blob.type.toLowerCase() !== mime) {
+            resolve(null);
+            return;
+          }
+          resolve(blob);
+        },
+        mime,
+        quality,
+      );
+    } catch {
+      resolve(null);
+    }
+  });
+}
+
+function blobToDataUrl(blob: Blob): Promise<string> {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = () => {
+      if (typeof reader.result === 'string') {
+        resolve(reader.result);
+      } else {
+        reject(new Error('Impossibile convertire l’immagine compressa.'));
+      }
+    };
+    reader.onerror = () => {
+      reject(new Error('Impossibile convertire l’immagine compressa.'));
+    };
+    reader.readAsDataURL(blob);
+  });
+}
+
+async function encodeCanvasAtQuality(
+  canvas: HTMLCanvasElement,
+  mime: string,
+  quality: number,
+  useToBlob: boolean,
+): Promise<EncodedCandidate | null> {
+  if (useToBlob) {
+    const blob = await canvasToBlob(canvas, mime, quality);
+    if (!blob) return null;
+    return {
+      kind: 'blob',
+      blob,
+      mime,
+      byteSize: estimateBlobDataUrlBytes(blob.size, mime),
+    };
+  }
+
+  await yieldToEventLoop();
+  const dataUrl = canvas.toDataURL(mime, quality);
+  if (!dataUrl.startsWith(`data:${mime}`)) return null;
+  return {
+    kind: 'dataUrl',
+    dataUrl,
+    mime,
+    byteSize: estimateDataUrlBytes(dataUrl),
+  };
+}
+
+async function encodeWithMimeFallback(
+  canvas: HTMLCanvasElement,
+  quality: number,
+  mimeState: MimeProbeState,
+  useToBlob: boolean,
+): Promise<EncodedCandidate | null> {
+  const candidate = await encodeCanvasAtQuality(
+    canvas,
+    mimeState.mime,
+    quality,
+    useToBlob,
+  );
+  if (candidate) return candidate;
+
+  if (mimeState.mime === 'image/webp') {
+    mimeState.mime = 'image/jpeg';
+    return encodeCanvasAtQuality(canvas, mimeState.mime, quality, useToBlob);
+  }
+
+  return null;
+}
+
+/**
+ * Adaptive coarse-to-fine binary search over descending quality levels.
+ * For 5 quality levels this performs at most 3 encodes per scale (2 when the
+ * highest quality already fits or when even the lowest quality exceeds maxBytes).
+ */
+async function findBestQualityForScale(
+  canvas: HTMLCanvasElement,
+  qualities: readonly number[],
+  maxBytes: number,
+  mimeState: MimeProbeState,
+  useToBlob: boolean,
+): Promise<{
+  fitting: EncodedCandidate | null;
+  smallest: EncodedCandidate | null;
+}> {
+  if (qualities.length === 0) {
+    return { fitting: null, smallest: null };
+  }
+
+  let smallest: EncodedCandidate | null = null;
+  const recordCandidate = (candidate: EncodedCandidate) => {
+    if (!smallest || candidate.byteSize < smallest.byteSize) {
+      smallest = candidate;
+    }
+  };
+
+  let low = 0;
+  let high = qualities.length - 1;
+  let fitting: EncodedCandidate | null = null;
+
+  const initialMid = Math.floor((low + high) / 2);
+  const initialQuality = qualities[initialMid];
+  if (initialQuality === undefined) {
+    return { fitting: null, smallest };
+  }
+  const midCandidate = await encodeWithMimeFallback(
+    canvas,
+    initialQuality,
+    mimeState,
+    useToBlob,
+  );
+  if (!midCandidate) {
+    return { fitting: null, smallest };
+  }
+  recordCandidate(midCandidate);
+
+  if (midCandidate.byteSize <= maxBytes) {
+    fitting = midCandidate;
+    high = initialMid - 1;
+  } else {
+    if (high === initialMid) {
+      return { fitting: null, smallest };
+    }
+    const lowestQuality = qualities[high];
+    if (lowestQuality === undefined) {
+      return { fitting: null, smallest };
+    }
+    const lowestCandidate = await encodeWithMimeFallback(
+      canvas,
+      lowestQuality,
+      mimeState,
+      useToBlob,
+    );
+    if (!lowestCandidate) {
+      return { fitting: null, smallest };
+    }
+    recordCandidate(lowestCandidate);
+    if (lowestCandidate.byteSize > maxBytes) {
+      return { fitting: null, smallest };
+    }
+    fitting = lowestCandidate;
+    low = initialMid + 1;
+    high -= 1;
+  }
+
+  while (low <= high) {
+    const mid = Math.floor((low + high) / 2);
+    const quality = qualities[mid];
+    if (quality === undefined) break;
+    const candidate = await encodeWithMimeFallback(
+      canvas,
+      quality,
+      mimeState,
+      useToBlob,
+    );
+    if (!candidate) break;
+    recordCandidate(candidate);
+
+    if (candidate.byteSize <= maxBytes) {
+      fitting = candidate;
+      high = mid - 1;
+    } else {
+      low = mid + 1;
+    }
+  }
+
+  return { fitting, smallest };
+}
+
+async function materializeCandidate(
+  candidate: EncodedCandidate,
+): Promise<{ dataUrl: string; byteSize: number }> {
+  if (candidate.kind === 'dataUrl') {
+    return { dataUrl: candidate.dataUrl, byteSize: candidate.byteSize };
+  }
+  const dataUrl = await blobToDataUrl(candidate.blob);
+  return { dataUrl, byteSize: estimateDataUrlBytes(dataUrl) };
+}
+
+async function drawScaledImage(
+  ctx: CanvasRenderingContext2D,
+  file: File,
+  img: HTMLImageElement,
+  targetW: number,
+  targetH: number,
+): Promise<void> {
+  if (typeof createImageBitmap === 'function') {
+    try {
+      const bitmap = await createImageBitmap(file, {
+        resizeWidth: targetW,
+        resizeHeight: targetH,
+      });
+      try {
+        ctx.clearRect(0, 0, targetW, targetH);
+        ctx.drawImage(bitmap, 0, 0, targetW, targetH);
+      } finally {
+        bitmap.close();
+      }
+      return;
+    } catch {
+      // Fall back to direct drawImage when createImageBitmap resize options are unsupported.
+    }
+  }
+  ctx.clearRect(0, 0, targetW, targetH);
+  ctx.drawImage(img, 0, 0, targetW, targetH);
+}
+
+async function drawCroppedAvatar(
+  ctx: CanvasRenderingContext2D,
+  file: File,
+  img: HTMLImageElement,
+  sx: number,
+  sy: number,
+  cropSide: number,
+  size: number,
+): Promise<void> {
+  if (typeof createImageBitmap === 'function') {
+    try {
+      const bitmap = await createImageBitmap(file, sx, sy, cropSide, cropSide, {
+        resizeWidth: size,
+        resizeHeight: size,
+      });
+      try {
+        ctx.clearRect(0, 0, size, size);
+        ctx.drawImage(bitmap, 0, 0, size, size);
+      } finally {
+        bitmap.close();
+      }
+      return;
+    } catch {
+      // Fall back to direct drawImage when createImageBitmap resize options are unsupported.
+    }
+  }
+  ctx.clearRect(0, 0, size, size);
+  ctx.drawImage(img, sx, sy, cropSide, cropSide, 0, 0, size, size);
+}
+
 /**
  * Ridimensiona e comprime un'immagine mappa in WebP (fallback JPEG) per
  * restare abbondantemente sotto il limite Firestore di 1 MiB per documento.
@@ -532,10 +809,10 @@ export async function compressMapImageFile(
   const srcWidth = Math.max(1, img.naturalWidth || img.width || 1);
   const srcHeight = Math.max(1, img.naturalHeight || img.height || 1);
   const aspectRatio = Number((srcWidth / srcHeight).toFixed(3));
+  const clampedAspectRatio = Math.max(0.5, Math.min(3, aspectRatio));
 
   const scaleScales = [1, 0.82, 0.68, 0.54, 0.42];
   const qualities = [0.82, 0.72, 0.6, 0.48, 0.36];
-  const mimeCandidates = ['image/webp', 'image/jpeg'];
 
   const canvas = document.createElement('canvas');
   const ctx = canvas.getContext('2d');
@@ -543,10 +820,13 @@ export async function compressMapImageFile(
     throw new Error('Canvas 2D non disponibile nel browser.');
   }
 
-  let bestDataUrl = '';
-  let bestBytes = Number.POSITIVE_INFINITY;
+  const useToBlob = typeof canvas.toBlob === 'function';
+  const mimeState: MimeProbeState = { mime: 'image/webp' };
+  let bestCandidate: EncodedCandidate | null = null;
 
   for (const scaleFactor of scaleScales) {
+    await yieldToEventLoop();
+
     const maxDim = Math.max(320, Math.round(maxDimension * scaleFactor));
     let targetW = srcWidth;
     let targetH = srcHeight;
@@ -562,37 +842,38 @@ export async function compressMapImageFile(
 
     canvas.width = targetW;
     canvas.height = targetH;
-    ctx.clearRect(0, 0, targetW, targetH);
-    ctx.drawImage(img, 0, 0, targetW, targetH);
+    await drawScaledImage(ctx, file, img, targetW, targetH);
+    await yieldToEventLoop();
 
-    for (const mime of mimeCandidates) {
-      for (const quality of qualities) {
-        const dataUrl = canvas.toDataURL(mime, quality);
-        if (!dataUrl.startsWith(`data:${mime}`)) continue;
-        const byteSize = estimateDataUrlBytes(dataUrl);
-        if (byteSize < bestBytes) {
-          bestBytes = byteSize;
-          bestDataUrl = dataUrl;
-        }
-        if (byteSize <= maxBytes) {
-          return {
-            dataUrl,
-            aspectRatio: Math.max(0.5, Math.min(3, aspectRatio)),
-            byteSize,
-          };
-        }
-      }
+    const { fitting, smallest } = await findBestQualityForScale(
+      canvas,
+      qualities,
+      maxBytes,
+      mimeState,
+      useToBlob,
+    );
+    if (smallest && (!bestCandidate || smallest.byteSize < bestCandidate.byteSize)) {
+      bestCandidate = smallest;
+    }
+    if (fitting) {
+      const { dataUrl, byteSize } = await materializeCandidate(fitting);
+      return {
+        dataUrl,
+        aspectRatio: clampedAspectRatio,
+        byteSize,
+      };
     }
   }
 
-  if (!bestDataUrl) {
+  if (!bestCandidate) {
     throw new Error('Impossibile comprimere l’immagine selezionata.');
   }
 
+  const { dataUrl, byteSize } = await materializeCandidate(bestCandidate);
   return {
-    dataUrl: bestDataUrl,
-    aspectRatio: Math.max(0.5, Math.min(3, aspectRatio)),
-    byteSize: bestBytes,
+    dataUrl,
+    aspectRatio: clampedAspectRatio,
+    byteSize,
   };
 }
 
@@ -638,34 +919,27 @@ export async function compressAvatarImageFile(
     throw new Error('Canvas 2D non disponibile nel browser.');
   }
 
-  ctx.clearRect(0, 0, size, size);
-  ctx.drawImage(img, sx, sy, cropSide, cropSide, 0, 0, size, size);
+  await yieldToEventLoop();
+  await drawCroppedAvatar(ctx, file, img, sx, sy, cropSide, size);
+  await yieldToEventLoop();
 
-  const mimeCandidates = ['image/webp', 'image/jpeg'];
   const qualities = [0.84, 0.72, 0.58, 0.44, 0.32];
+  const useToBlob = typeof canvas.toBlob === 'function';
+  const mimeState: MimeProbeState = { mime: 'image/webp' };
 
-  let bestDataUrl = '';
-  let bestBytes = Number.POSITIVE_INFINITY;
+  const { fitting, smallest } = await findBestQualityForScale(
+    canvas,
+    qualities,
+    maxBytes,
+    mimeState,
+    useToBlob,
+  );
+  const winner = fitting ?? smallest;
 
-  for (const mime of mimeCandidates) {
-    for (const quality of qualities) {
-      const dataUrl = canvas.toDataURL(mime, quality);
-      if (!dataUrl.startsWith(`data:${mime}`)) continue;
-      const byteSize = estimateDataUrlBytes(dataUrl);
-      if (byteSize < bestBytes) {
-        bestBytes = byteSize;
-        bestDataUrl = dataUrl;
-      }
-      if (byteSize <= maxBytes) {
-        return { dataUrl, byteSize };
-      }
-    }
-  }
-
-  if (!bestDataUrl) {
+  if (!winner) {
     throw new Error('Impossibile comprimere l’avatar selezionato.');
   }
 
-  return { dataUrl: bestDataUrl, byteSize: bestBytes };
+  return materializeCandidate(winner);
 }
 
