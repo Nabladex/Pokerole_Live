@@ -23,6 +23,7 @@ import { useGameStore } from '../store/useGameStore';
 import { useRoomStore } from '../store/useRoomStore';
 import { RankBadge } from './RankBadge';
 import { PokeballIcon, RankIcon } from './icons';
+import { StatusDotIndicator } from './icons/CorebookSymbols';
 import { ConfirmAlertDialog } from './ui/ConfirmAlertDialog';
 
 interface LiveRoomDialogProps {
@@ -363,10 +364,9 @@ export function LiveRoomDialog({ open, onClose }: LiveRoomDialogProps) {
                           color: 'var(--pr-accent-emerald)',
                         }}
                       >
-                        <span
-                          className="h-2 w-2 animate-pulse rounded-full"
-                          style={{ backgroundColor: 'var(--pr-accent-emerald)' }}
-                          aria-hidden="true"
+                        <StatusDotIndicator
+                          pulse
+                          dotClassName="inline-flex h-2 w-2 shrink-0 rounded-full bg-[var(--pr-accent-emerald)] ring-2 ring-[var(--pr-accent-emerald)]/35"
                         />
                         Connesso Live
                       </span>

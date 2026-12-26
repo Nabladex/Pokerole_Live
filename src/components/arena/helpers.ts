@@ -103,14 +103,14 @@ export const MASTER_BANNER_TONE_STYLES: MasterBannerToneStylesMap = {
   reaction_you: {
     container:
       'border-[var(--pr-accent-crimson)]/60 bg-[var(--pr-accent-crimson)]/12',
-    dot: 'bg-[var(--pr-accent-crimson)] animate-pulse',
+    dot: 'bg-[var(--pr-accent-crimson)] ring-2 ring-[var(--pr-accent-crimson)]/40 pr-pulse-once',
     badge:
       'border-[var(--pr-accent-crimson)]/50 bg-[var(--pr-accent-crimson)]/20 text-[var(--pr-accent-crimson-text)]',
   },
   waiting: {
     container:
       'border-[var(--pr-accent-sky)]/50 bg-[var(--pr-accent-sky)]/10',
-    dot: 'bg-[var(--pr-accent-sky)] animate-pulse',
+    dot: 'bg-[var(--pr-accent-sky)] ring-2 ring-[var(--pr-accent-sky)]/35 pr-pulse-once',
     badge:
       'border-[var(--pr-accent-sky)]/45 bg-[var(--pr-accent-sky)]/15 text-[var(--pr-accent-sky)]',
   },

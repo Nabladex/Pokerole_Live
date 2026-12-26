@@ -536,13 +536,13 @@ export const Navbar = memo(function Navbar({ data, onOpenSkillCheck }: NavbarPro
                 className="inline-flex min-h-7 items-center gap-1.5 px-2.5 py-1 text-[11px] font-semibold text-white transition-colors hover:bg-white/10"
                 title="Gestisci Stanza Live"
               >
-                <span
-                  className={`h-2 w-2 rounded-full ${
+                <StatusDotIndicator
+                  pulse={roomIsOnline && roomStatus === 'connected'}
+                  dotClassName={`inline-flex h-2 w-2 shrink-0 rounded-full ${
                     roomIsOnline && roomStatus === 'connected'
-                      ? 'bg-[#4ADE80] animate-pulse'
-                      : 'bg-[#E8B13E]'
+                      ? 'bg-[#4ADE80] ring-2 ring-[#4ADE80]/40'
+                      : 'bg-[#E8B13E] ring-2 ring-[#E8B13E]/35'
                   }`}
-                  aria-hidden="true"
                 />
                 <span>Stanza Live:</span>
                 <span className="font-mono-num font-bold">{roomCode}</span>
@@ -607,16 +607,18 @@ export const Navbar = memo(function Navbar({ data, onOpenSkillCheck }: NavbarPro
                     {showLiveContestDot && (
                       <StatusDotIndicator
                         label="Gara Pokémon in corso"
-                        dotClassName="inline-flex h-2 w-2 shrink-0 rounded-full bg-[#D99B26] ring-2 ring-[#D99B26]/40 animate-pulse"
+                        pulse
+                        dotClassName="inline-flex h-2 w-2 shrink-0 rounded-full bg-[#D99B26] ring-2 ring-[#D99B26]/45"
                       />
                     )}
                     {showLiveBattleDot && (
                       <StatusDotIndicator
                         label="Battaglia in corso"
-                        dotClassName={`inline-flex h-2 w-2 shrink-0 rounded-full animate-pulse ${
+                        pulse
+                        dotClassName={`inline-flex h-2 w-2 shrink-0 rounded-full ${
                           selected
-                            ? 'bg-white ring-2 ring-white/40'
-                            : 'bg-[#E04646] ring-2 ring-[#E04646]/40'
+                            ? 'bg-white ring-2 ring-white/45'
+                            : 'bg-[#E04646] ring-2 ring-[#E04646]/45'
                         }`}
                       />
                     )}

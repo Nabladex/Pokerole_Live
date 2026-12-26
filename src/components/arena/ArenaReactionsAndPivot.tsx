@@ -400,7 +400,7 @@ export function ArenaReactionsAndPivot({ ctx }: { ctx: MasterUiCtx }) {
                 <>
                   <div className="flex items-center gap-2 font-semibold">
                     <Clock
-                      className="h-4 w-4 shrink-0 animate-pulse text-[var(--pr-accent-sky)]"
+                      className="h-4 w-4 shrink-0 pr-pulse-once text-[var(--pr-accent-sky)]"
                       aria-hidden="true"
                     />
                     <span>

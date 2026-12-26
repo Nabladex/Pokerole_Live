@@ -1947,8 +1947,9 @@ export const MapCanvas = memo(function MapCanvas({
                   style={{ left: `${activePing.x}%`, top: `${activePing.y}%` }}
                 >
                   <span
-                    className="block h-12 w-12 animate-ping rounded-full border-4 opacity-75"
+                    className="block h-12 w-12 animate-ping motion-reduce:animate-none rounded-full border-4 opacity-75 motion-reduce:opacity-95"
                     style={{ borderColor: activePing.color }}
+                    aria-hidden="true"
                   />
                   <span className="mt-1 block whitespace-nowrap rounded bg-[#232323]/90 px-1.5 py-0.5 text-center text-[10px] font-bold text-white shadow">
                     {activePing.senderName}

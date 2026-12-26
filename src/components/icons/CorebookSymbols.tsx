@@ -209,27 +209,42 @@ export function ValueDotTrack({
   );
 }
 
+export const FINITE_PULSE_CLASS = 'pr-pulse-once';
+
 export interface StatusDotIndicatorProps {
-  /** Accessible status text exposed via sr-only inside interactive controls (e.g. tab buttons). */
-  label: string;
+  /**
+   * Optional accessible status text exposed via sr-only inside interactive controls
+   * (e.g. tab buttons) when adjacent visible text does not already convey status.
+   */
+  label?: string;
   dotClassName: string;
   title?: string;
+  /**
+   * When true, applies a finite pulse animation (`pr-pulse-once`, < 5s) under
+   * `prefers-reduced-motion: no-preference`, settling to a static high-contrast ring.
+   * Defaults to `false` (static high-contrast indicator).
+   */
+  pulse?: boolean;
 }
 
 /**
- * Accessible live status dot intended for use inside interactive buttons/tabs.
- * Uses aria-hidden="true" on the visual dot + sr-only text instead of nested role="img"
- * so screen readers compute the parent button's accessible name reliably.
+ * Accessible live status dot intended for use inside interactive buttons/tabs and status badges.
+ * Renders a high-contrast static ring by default or a finite pulse (< 5s, WCAG 2.2 SC 2.2.2 G11/G152)
+ * that stops all motion under `prefers-reduced-motion: reduce` (Technique C39).
+ * Uses aria-hidden="true" on the visual dot + optional sr-only text instead of nested role="img"
+ * so screen readers compute the parent control's accessible name reliably.
  */
 export function StatusDotIndicator({
   label,
   dotClassName,
   title,
+  pulse = false,
 }: StatusDotIndicatorProps) {
+  const classes = pulse ? `${dotClassName} ${FINITE_PULSE_CLASS}` : dotClassName;
   return (
     <>
-      <span aria-hidden="true" title={title ?? label} className={dotClassName} />
-      <span className="sr-only"> ({label})</span>
+      <span aria-hidden="true" title={title ?? label} className={classes} />
+      {label ? <span className="sr-only"> ({label})</span> : null}
     </>
   );
 }

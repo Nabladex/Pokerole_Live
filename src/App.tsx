@@ -26,6 +26,7 @@ import {
   XCircle,
 } from 'lucide-react';
 import { D6SuccessIcon, PokeballIcon } from './components/icons';
+import { StatusDotIndicator } from './components/icons/CorebookSymbols';
 import { IconButton } from './components/ui/IconButton';
 import { Navbar } from './components/Navbar';
 import { WelcomeRoleScreen } from './components/WelcomeRoleScreen';
@@ -906,9 +907,9 @@ function AppShell() {
                             >
                               {activeExtendedCheck.status === 'active' ? (
                                 <>
-                                  <span
-                                    aria-hidden="true"
-                                    className="h-1.5 w-1.5 rounded-full bg-[var(--pr-accent-emerald)] animate-pulse"
+                                  <StatusDotIndicator
+                                    pulse
+                                    dotClassName="inline-flex h-1.5 w-1.5 shrink-0 rounded-full bg-[var(--pr-accent-emerald)] ring-2 ring-[var(--pr-accent-emerald)]/35"
                                   />
                                   In corso
                                 </>

@@ -105,7 +105,7 @@ export function MasterStickyHeader({
               {isLive && roomCode ? (
                 <span className="inline-flex items-center gap-1.5 rounded-lg border border-[var(--pr-accent-gold)]/45 bg-[var(--pr-surface-alt)] px-2.5 py-1 text-xs font-semibold text-[var(--pr-text)]">
                   <Radio
-                    className="h-3.5 w-3.5 animate-pulse text-[var(--pr-accent-emerald)]"
+                    className="h-3.5 w-3.5 pr-pulse-once text-[var(--pr-accent-emerald)]"
                     aria-hidden="true"
                   />
                   <span>Live:</span>
