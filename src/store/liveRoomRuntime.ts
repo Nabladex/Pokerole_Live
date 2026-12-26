@@ -337,6 +337,17 @@ function applyPlayerFirestoreFieldsToEntry(
     if (!key.startsWith(prefix)) continue;
     const field = key.slice(prefix.length);
     if (!field || field.includes('.')) continue;
+    if (
+      field === 'openPotionUnits' &&
+      (value === undefined ||
+        (typeof value === 'object' &&
+          value !== null &&
+          !Array.isArray(value) &&
+          Object.keys(value as Record<string, unknown>).length === 0))
+    ) {
+      delete next.openPotionUnits;
+      continue;
+    }
     next[field] = value;
   }
   return next as unknown as RoomPlayerEntry;
@@ -500,6 +511,9 @@ function buildLocalPlayerEntry(
     pcBox: freshGame.box,
     money: freshGame.trainer.money,
     inventory: freshGame.trainer.inventory,
+    ...(freshGame.trainer.openPotionUnits !== undefined
+      ? { openPotionUnits: freshGame.trainer.openPotionUnits }
+      : {}),
     megaCharges: freshGame.trainer.megaCharges,
     pokedex: freshGame.trainer.pokedex,
     eggs: freshGame.trainer.eggs,
@@ -1278,7 +1292,13 @@ function attachRoomListeners(
       dirtyLocalFields.add('money');
       changed = true;
     }
-    if (state.trainer.inventory !== prevState.trainer.inventory) {
+    if (
+      state.trainer.inventory !== prevState.trainer.inventory ||
+      !areSyncValuesEqual(
+        state.trainer.openPotionUnits,
+        prevState.trainer.openPotionUnits,
+      )
+    ) {
       dirtyLocalFields.add('inventory');
       changed = true;
     }
@@ -1451,6 +1471,7 @@ async function executeJoinRoom(
       trainerRank: self?.trainerRank ?? localTrainer.rank,
       money: self?.money,
       inventory: self?.inventory,
+      openPotionUnits: self?.openPotionUnits,
       megaCharges: self?.megaCharges,
       pokedex: self?.pokedex,
       eggs: self?.eggs,
@@ -1909,6 +1930,7 @@ export function createLiveRoomRuntimeActions(
             trainerRank: self?.trainerRank ?? hostRank,
             money: self?.money,
             inventory: self?.inventory,
+            openPotionUnits: self?.openPotionUnits,
             megaCharges: self?.megaCharges,
             pokedex: self?.pokedex,
             eggs: self?.eggs,

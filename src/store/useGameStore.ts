@@ -4,6 +4,10 @@ import {
   appPersistedStorage,
   getAppPersistedStorage,
 } from './persistedStorage';
+import type {
+  applyItemToPokemon,
+  UseItemResult,
+} from '../engine/items';
 import {
   DEFAULT_SCENE_CLOCK,
   normalizeSceneClock,
@@ -27,6 +31,7 @@ import type {
   DefenseRuleMode,
   DetailedStatModifiers,
   ExtendedCheckState,
+  ItemData,
   ManualNewDayReport,
   MasterActionRequest,
   MasterActionRequestInput,
@@ -34,11 +39,14 @@ import type {
   NpcTrainer,
   PendingEntryAbilityPrompt,
   PendingReactionPrompt,
+  PhysicalAttributeKey,
   PokedexTracker,
   PokemonEgg,
   PokemonInstance,
+  PokemonSpecies,
   RoomMapState,
   SceneClock,
+  SocialAttributeKey,
   StatModifiers,
   Trainer,
   TrainerBadge,
@@ -408,6 +416,7 @@ interface GameStoreState {
     trainerRank: Trainer['rank'];
     money?: number;
     inventory?: Record<string, number>;
+    openPotionUnits?: Record<string, number>;
     megaCharges?: number;
     pokedex?: PokedexTracker;
     eggs?: PokemonEgg[];
@@ -769,6 +778,7 @@ export const useGameStore = create<GameStoreState>()(
         trainerRank,
         money,
         inventory,
+        openPotionUnits,
         megaCharges,
         pokedex,
         eggs,
@@ -851,6 +861,9 @@ export const useGameStore = create<GameStoreState>()(
               pcBox: normalizedBox,
               money: money !== undefined ? money : DEFAULT_ROOM_PLAYER_MONEY,
               inventory: inventory !== undefined ? { ...inventory } : {},
+              ...(openPotionUnits !== undefined
+                ? { openPotionUnits: { ...openPotionUnits } }
+                : {}),
               megaCharges:
                 megaCharges !== undefined
                   ? megaCharges
@@ -1873,3 +1886,58 @@ export const useGameStore = create<GameStoreState>()(
     },
   ),
 );
+
+export function applyTrainerItemToPokemon({
+  applyItem,
+  pokemon,
+  species,
+  item,
+  defenseMode,
+  inBattle,
+  consumeFromBag = true,
+  allowMasterOverride,
+  targetAttribute,
+  hpHealedThisRound,
+  commitPokemon = false,
+}: {
+  applyItem: typeof applyItemToPokemon;
+  pokemon: PokemonInstance;
+  species: PokemonSpecies;
+  item: ItemData;
+  defenseMode?: DefenseRuleMode;
+  inBattle?: boolean;
+  consumeFromBag?: boolean;
+  allowMasterOverride?: boolean;
+  targetAttribute?: PhysicalAttributeKey | SocialAttributeKey;
+  hpHealedThisRound?: number;
+  commitPokemon?: boolean;
+}): UseItemResult {
+  const state = useGameStore.getState();
+  const currentTrainer = normalizeTrainer(state.trainer);
+  const res = applyItem(
+    currentTrainer,
+    pokemon,
+    species,
+    item,
+    defenseMode ?? state.defenseMode,
+    {
+      inBattle,
+      consumeFromBag,
+      allowMasterOverride,
+      targetAttribute,
+      hpHealedThisRound,
+    },
+  );
+  if (res.ok) {
+    if (consumeFromBag) {
+      useGameStore.getState().updateTrainer({
+        inventory: res.updatedTrainer.inventory,
+        openPotionUnits: res.updatedTrainer.openPotionUnits,
+      });
+    }
+    if (commitPokemon) {
+      useGameStore.getState().updatePokemon(pokemon.instanceId, res.updatedPokemon);
+    }
+  }
+  return res;
+}

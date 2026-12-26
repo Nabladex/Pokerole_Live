@@ -202,6 +202,35 @@ export function awardTrainerRibbon(
   };
 }
 
+const DANGEROUS_OPEN_POTION_KEYS = new Set([
+  '__proto__',
+  'constructor',
+  'prototype',
+]);
+
+export function sanitizeOpenPotionUnits(
+  raw: unknown,
+): Record<string, number> | undefined {
+  if (typeof raw !== 'object' || raw === null || Array.isArray(raw)) {
+    return undefined;
+  }
+  const result: Record<string, number> = {};
+  for (const [itemId, value] of Object.entries(raw as Record<string, unknown>)) {
+    if (DANGEROUS_OPEN_POTION_KEYS.has(itemId) || itemId.trim().length === 0) {
+      continue;
+    }
+    if (
+      typeof value === 'number' &&
+      Number.isFinite(value) &&
+      Number.isInteger(value) &&
+      value > 0
+    ) {
+      result[itemId] = value;
+    }
+  }
+  return Object.keys(result).length > 0 ? result : undefined;
+}
+
 export function normalizeTrainer(raw: Partial<Trainer>): Trainer {
   const rawRank = raw.rank;
   const rank: RankId =
@@ -246,6 +275,7 @@ export function normalizeTrainer(raw: Partial<Trainer>): Trainer {
 
   const badgeList = raw.badgeList ?? [];
   const badges = Math.max(raw.badges ?? 0, badgeList.length);
+  const openPotionUnits = sanitizeOpenPotionUnits(raw.openPotionUnits);
 
   return {
     name: raw.name ?? 'Alex',
@@ -288,6 +318,7 @@ export function normalizeTrainer(raw: Partial<Trainer>): Trainer {
       typeof raw.megaCharges === 'number'
         ? Math.min(10, Math.max(0, raw.megaCharges))
         : 10,
+    ...(openPotionUnits !== undefined ? { openPotionUnits } : {}),
     ...(raw.pcBox !== undefined ? { pcBox: raw.pcBox } : {}),
     ...(raw.pokedex !== undefined ? { pokedex: normalizePokedexTracker(raw.pokedex) } : {}),
     ...(raw.eggs !== undefined ? { eggs: [...raw.eggs] } : {}),

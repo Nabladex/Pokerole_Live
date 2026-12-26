@@ -3,7 +3,6 @@ import {
   activateMegaEvolution,
   activateTerastallize,
   applyDamageToPokemon,
-  applyItemToPokemon,
   calculateDerivedStats,
   canUseMoveAsPriorityReaction,
   createEmptyTransformation,
@@ -24,6 +23,8 @@ import type {
   PokemonType,
   StatModifiers,
 } from '../../types';
+import { applyItemToPokemon } from '../../engine/items';
+import { applyTrainerItemToPokemon } from '../../store/useGameStore';
 import {
   PlayerArenaView,
   type PlayerCombatantGroup,
@@ -644,16 +645,16 @@ export function PlayerArenaShell({
             message: `Uso ${item.nameIt} su ${entry.pokemon.nickname} in corso...`,
           };
         }
-        const res = applyItemToPokemon(
-          normPlayerTrainer,
-          entry.pokemon,
-          targetSp,
+        const res = applyTrainerItemToPokemon({
+          applyItem: applyItemToPokemon,
+          pokemon: entry.pokemon,
+          species: targetSp,
           item,
-          activeDefenseMode,
-          { inBattle: true, consumeFromBag: true },
-        );
+          defenseMode: activeDefenseMode,
+          inBattle: true,
+          consumeFromBag: true,
+        });
         if (res.ok) {
-          updateTrainer({ inventory: res.updatedTrainer.inventory });
           mutateCombatantPokemon(targetRefId, res.updatedPokemon);
           if (isTrackerAutoCounting) {
             const actRef = activeTurnTracker.activeTurnRefId ?? targetRefId;

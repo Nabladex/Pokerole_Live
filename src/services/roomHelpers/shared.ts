@@ -81,6 +81,7 @@ export interface RoomPlayerEntry {
   pcBox?: PokemonInstance[];
   money?: number;
   inventory?: Record<string, number>;
+  openPotionUnits?: Record<string, number>;
   megaCharges?: number;
   pokedex?: PokedexTracker;
   eggs?: PokemonEgg[];
@@ -688,6 +689,9 @@ export function buildSyntheticTrainerFromRoomPlayer(entry: RoomPlayerEntry): Tra
     rank: entry.trainerRank,
     money: entry.money ?? DEFAULT_ROOM_PLAYER_MONEY,
     inventory: entry.inventory ?? {},
+    ...(entry.openPotionUnits !== undefined
+      ? { openPotionUnits: entry.openPotionUnits }
+      : {}),
     megaCharges: entry.megaCharges ?? 10,
     pcBox: entry.pcBox ?? [],
     pokedex: entry.pokedex,

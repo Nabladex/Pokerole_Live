@@ -16,7 +16,6 @@ import {
   SCENE_ENVIRONMENT_LABELS_IT,
   TERRAIN_LABELS_IT,
   TIME_OF_DAY_LABELS_IT,
-  applyItemToPokemon,
   canUseMoveAsPriorityReaction,
   getInventoryCount,
   hasAbility,
@@ -26,6 +25,12 @@ import {
   rollTrainerManeuver,
   type NeutralManeuverId,
 } from '../../engine';
+import {
+  applyItemToPokemon,
+  formatItemStockLabel,
+  hasUsableItemStock,
+} from '../../engine/items';
+import { applyTrainerItemToPokemon } from '../../store/useGameStore';
 import { getHeldItemBattleMetadata } from '../../engine/heldItems';
 import type {
   MoveData,
@@ -50,7 +55,6 @@ export function MasterActionsTab({ ctx }: { ctx: MasterUiCtx }) {
   const {
     data,
     trainer,
-    updateTrainer,
     addCaughtOrObtainedPokemon,
     removeWildPokemon,
     addRoomCaughtPokemon,
@@ -122,7 +126,7 @@ export function MasterActionsTab({ ctx }: { ctx: MasterUiCtx }) {
           (it.category === 'healing' ||
             it.category === 'status' ||
             it.category === 'berry') &&
-          getInventoryCount(normTrainer, it.id) > 0,
+          hasUsableItemStock(normTrainer, it.id),
       ),
     [data.items, normTrainer],
   );
@@ -262,18 +266,16 @@ export function MasterActionsTab({ ctx }: { ctx: MasterUiCtx }) {
                       key={`tab3-bag-${item.id}`}
                       type="button"
                       onClick={() => {
-                        const res = applyItemToPokemon(
-                          normTrainer,
-                          attacker,
-                          attackerSpecies,
+                        const res = applyTrainerItemToPokemon({
+                          applyItem: applyItemToPokemon,
+                          pokemon: attacker,
+                          species: attackerSpecies,
                           item,
-                          activeDefenseMode,
-                          { inBattle: true, consumeFromBag: true },
-                        );
+                          defenseMode: activeDefenseMode,
+                          inBattle: true,
+                          consumeFromBag: true,
+                        });
                         if (res.ok) {
-                          updateTrainer({
-                            inventory: res.updatedTrainer.inventory,
-                          });
                           mutateCombatantPokemon(
                             attackerRefId,
                             res.updatedPokemon,
@@ -283,7 +285,7 @@ export function MasterActionsTab({ ctx }: { ctx: MasterUiCtx }) {
                       }}
                       className="pr-btn-compact rounded-lg border border-[var(--pr-accent-emerald)]/40 bg-[var(--pr-accent-emerald)]/15 px-2.5 py-1 text-[11px] font-semibold text-[var(--pr-accent-emerald)] hover:bg-[var(--pr-accent-emerald)]/25"
                     >
-                      {item.nameIt} (×{getInventoryCount(normTrainer, item.id)}
+                      {item.nameIt} ({formatItemStockLabel(normTrainer, item.id)}
                       )
                     </button>
                   ))}

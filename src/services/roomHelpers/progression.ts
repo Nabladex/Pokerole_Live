@@ -346,6 +346,9 @@ export function applyBagItemInRoomDoc(
     money: actorPlayer.money ?? 0,
     badges: actorPlayer.badges ?? 0,
     inventory: { ...(actorPlayer.inventory ?? {}) },
+    ...(actorPlayer.openPotionUnits !== undefined
+      ? { openPotionUnits: { ...actorPlayer.openPotionUnits } }
+      : {}),
   });
 
   const res = applyItemToPokemon(
@@ -367,6 +370,13 @@ export function applyBagItemInRoomDoc(
   const nextInventory: Record<string, number> = {
     ...(res.updatedTrainer.inventory ?? {}),
   };
+  const nextOpenPotionUnits = res.updatedTrainer.openPotionUnits;
+  const hadOpenPotionUnits =
+    actorPlayer.openPotionUnits !== undefined &&
+    Object.keys(actorPlayer.openPotionUnits).length > 0;
+  const hasNextOpenPotionUnits =
+    nextOpenPotionUnits !== undefined &&
+    Object.keys(nextOpenPotionUnits).length > 0;
   const logEntry = makeLocalLogEntry(
     normalizedDoc.arena.round,
     'info',
@@ -380,6 +390,17 @@ export function applyBagItemInRoomDoc(
 
   const fields: Record<string, unknown> = {
     [`players.${payload.actorPlayerId}.inventory`]: nextInventory,
+    ...(hasNextOpenPotionUnits
+      ? {
+          [`players.${payload.actorPlayerId}.openPotionUnits`]: {
+            ...nextOpenPotionUnits,
+          },
+        }
+      : hadOpenPotionUnits
+        ? {
+            [`players.${payload.actorPlayerId}.openPotionUnits`]: {},
+          }
+        : {}),
     [`players.${payload.actorPlayerId}.updatedAt`]: now,
     [`players.${payload.actorPlayerId}.lastPatchId`]: patchId,
     'arena.combatLog': nextCombatLog,

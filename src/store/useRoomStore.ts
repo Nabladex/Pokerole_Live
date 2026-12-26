@@ -4,6 +4,7 @@ import { getAppPersistedStorage } from './persistedStorage';
 import {
   normalizePokedexTracker,
   normalizeTrainer,
+  sanitizeOpenPotionUnits,
 } from '../engine/trainerNormalize';
 import type { CaptureAttemptResult } from '../engine/capture';
 import type { BatonPassPayload } from '../engine/moveFormulas';
@@ -133,6 +134,7 @@ export function applyRemotePlayerSnapshotToGameStore(
     pcBox?: PokemonInstance[];
     money?: number;
     inventory?: Record<string, number>;
+    openPotionUnits?: Record<string, number>;
     megaCharges?: number;
     pokedex?: PokedexTracker;
     eggs?: PokemonEgg[];
@@ -195,6 +197,14 @@ export function applyRemotePlayerSnapshotToGameStore(
         )
       : undefined;
 
+    const sanitizedRemoteOpenPotions = sanitizeOpenPotionUnits(
+      remoteSelf.openPotionUnits,
+    );
+    const shouldSyncOpenPotions =
+      shouldApply('inventory') &&
+      (remoteSelf.inventory !== undefined ||
+        remoteSelf.openPotionUnits !== undefined);
+
     const nextTrainer = {
       ...localState.trainer,
       ...(nextTrainerSheetFields ?? {}),
@@ -210,6 +220,9 @@ export function applyRemotePlayerSnapshotToGameStore(
         : {}),
       ...(shouldApply('inventory') && remoteSelf.inventory !== undefined
         ? { inventory: remoteSelf.inventory }
+        : {}),
+      ...(shouldSyncOpenPotions && sanitizedRemoteOpenPotions !== undefined
+        ? { openPotionUnits: sanitizedRemoteOpenPotions }
         : {}),
       ...(shouldApply('megaCharges') && remoteSelf.megaCharges !== undefined
         ? { megaCharges: remoteSelf.megaCharges }
@@ -230,6 +243,9 @@ export function applyRemotePlayerSnapshotToGameStore(
         ? { badgeList: remoteSelf.badgeList }
         : {}),
     };
+    if (shouldSyncOpenPotions && sanitizedRemoteOpenPotions === undefined) {
+      delete nextTrainer.openPotionUnits;
+    }
     if (
       nextTrainerSheetFields !== undefined &&
       nextTrainerSheetFields.avatarUrl === undefined
@@ -900,6 +916,10 @@ function reconcilePlayerEntry(
   const pokedex = reuseIfEqual(prev.pokedex, next.pokedex);
   const trainerSheet = reuseIfEqual(prev.trainerSheet, next.trainerSheet);
   const inventory = reuseIfEqual(prev.inventory, next.inventory);
+  const openPotionUnits = reuseIfEqual(
+    prev.openPotionUnits,
+    next.openPotionUnits,
+  );
   const ribbons = reuseIfEqual(prev.ribbons, next.ribbons);
   const badgeList = reuseIfEqual(prev.badgeList, next.badgeList);
 
@@ -910,6 +930,7 @@ function reconcilePlayerEntry(
     pokedex === next.pokedex &&
     trainerSheet === next.trainerSheet &&
     inventory === next.inventory &&
+    openPotionUnits === next.openPotionUnits &&
     ribbons === next.ribbons &&
     badgeList === next.badgeList
   ) {
@@ -922,6 +943,7 @@ function reconcilePlayerEntry(
   if ('pokedex' in next) mergedEntry.pokedex = pokedex;
   if ('trainerSheet' in next) mergedEntry.trainerSheet = trainerSheet;
   if ('inventory' in next) mergedEntry.inventory = inventory;
+  if ('openPotionUnits' in next) mergedEntry.openPotionUnits = openPotionUnits;
   if ('ribbons' in next) mergedEntry.ribbons = ribbons;
   if ('badgeList' in next) mergedEntry.badgeList = badgeList;
   return mergedEntry;
