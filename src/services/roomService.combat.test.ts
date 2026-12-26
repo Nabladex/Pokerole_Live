@@ -1081,6 +1081,299 @@ describe('roomService combat, arena, NPC, and wild roster transactions', () => {
       expect(rejectedReason).toBeTruthy();
       expect(txUnowned.txUpdate).not.toHaveBeenCalled();
     });
+
+    it('rejects bystander or opposing player attempts to switch non-owned slots, mismatched outgoingRefId, or non-owned outgoing/incoming Pokemon updates while allowing valid player self-switches', async () => {
+      const aliceStarter = makeTestPokemon('starter-bulbasaur', 'Bulba Alice', {
+        currentHp: 6,
+      });
+      const aliceBench = makeTestPokemon('bench-pidgey', 'Pidgey', {
+        currentHp: 6,
+      });
+      const bobStarter = makeTestPokemon('bob-squirtle', 'Squirtle Bob', {
+        currentHp: 6,
+      });
+      const bobBench = makeTestPokemon('bob-charmander', 'Charmander Bob', {
+        currentHp: 6,
+      });
+
+      const makeActiveDoc = () => {
+        const doc = makeTestRoomDoc();
+        doc.players.plr_alice.team = [aliceStarter, aliceBench];
+        doc.players.plr_bob.team = [bobStarter, bobBench];
+        doc.arena.battleStatus = 'active';
+        doc.arena.attackerId = 'plr_alice:starter-bulbasaur';
+        doc.arena.defenderId = 'wild:wild-rattata';
+        doc.arena.battlefield = {
+          terrain: 'none',
+          attackerHazards: [],
+          defenderHazards: [],
+          attackerScreens: [],
+          defenderScreens: [],
+          allySideIds: ['plr_alice:starter-bulbasaur'],
+          foeSideIds: ['wild:wild-rattata'],
+        };
+        return doc;
+      };
+
+      // 1. Bystander (plr_bob not participating in active battle) tries to switch out Alice's attacker or wild defender
+      const txBystanderAttacker = setupTransactionDoc(
+        firestoreMocks.runTransaction,
+        makeActiveDoc(),
+      );
+      let rejectedReason = '';
+      const bystanderAttackerRes = await commitRoomCombatantSwitchTransaction(
+        'pika-4821',
+        {
+          side: 'attacker',
+          nextRefId: 'plr_bob:bob-squirtle',
+          outgoingRefId: 'plr_alice:starter-bulbasaur',
+        },
+        'patch-bystander-1',
+        {
+          playerValidation: {
+            playerId: 'plr_bob',
+            onRejected: (r) => {
+              rejectedReason = r;
+            },
+          },
+        },
+      );
+      expect(bystanderAttackerRes).toBeNull();
+      expect(rejectedReason).toBeTruthy();
+      expect(txBystanderAttacker.txUpdate).not.toHaveBeenCalled();
+
+      const txBystanderWild = setupTransactionDoc(
+        firestoreMocks.runTransaction,
+        makeActiveDoc(),
+      );
+      rejectedReason = '';
+      const bystanderWildRes = await commitRoomCombatantSwitchTransaction(
+        'pika-4821',
+        {
+          side: 'defender',
+          nextRefId: 'plr_bob:bob-squirtle',
+          outgoingRefId: 'wild:wild-rattata',
+        },
+        'patch-bystander-2',
+        {
+          playerValidation: {
+            playerId: 'plr_bob',
+            onRejected: (r) => {
+              rejectedReason = r;
+            },
+          },
+        },
+      );
+      expect(bystanderWildRes).toBeNull();
+      expect(rejectedReason).toBeTruthy();
+      expect(txBystanderWild.txUpdate).not.toHaveBeenCalled();
+
+      // 2. Opposing active participant (plr_alice) tries to switch out the wild defender slot
+      const txOpposingWild = setupTransactionDoc(
+        firestoreMocks.runTransaction,
+        makeActiveDoc(),
+      );
+      rejectedReason = '';
+      const opposingWildRes = await commitRoomCombatantSwitchTransaction(
+        'pika-4821',
+        {
+          side: 'defender',
+          nextRefId: 'plr_alice:bench-pidgey',
+          outgoingRefId: 'wild:wild-rattata',
+        },
+        'patch-opposing-wild',
+        {
+          playerValidation: {
+            playerId: 'plr_alice',
+            onRejected: (r) => {
+              rejectedReason = r;
+            },
+          },
+        },
+      );
+      expect(opposingWildRes).toBeNull();
+      expect(rejectedReason).toBeTruthy();
+      expect(txOpposingWild.txUpdate).not.toHaveBeenCalled();
+
+      // 3. Active participant (plr_alice) tries to switch out another player's defender slot (PvP)
+      const pvpDoc = makeActiveDoc();
+      pvpDoc.arena.defenderId = 'plr_bob:bob-squirtle';
+      pvpDoc.arena.battlefield!.foeSideIds = ['plr_bob:bob-squirtle'];
+      const txOpposingPvp = setupTransactionDoc(
+        firestoreMocks.runTransaction,
+        pvpDoc,
+      );
+      rejectedReason = '';
+      const opposingPvpRes = await commitRoomCombatantSwitchTransaction(
+        'pika-4821',
+        {
+          side: 'defender',
+          nextRefId: 'plr_alice:bench-pidgey',
+          outgoingRefId: 'plr_bob:bob-squirtle',
+        },
+        'patch-opposing-pvp',
+        {
+          playerValidation: {
+            playerId: 'plr_alice',
+            onRejected: (r) => {
+              rejectedReason = r;
+            },
+          },
+        },
+      );
+      expect(opposingPvpRes).toBeNull();
+      expect(rejectedReason).toBeTruthy();
+      expect(txOpposingPvp.txUpdate).not.toHaveBeenCalled();
+
+      // 4. Empty target slot (currentSlotRefId === null) is rejected for non-master player
+      const emptySlotDoc = makeActiveDoc();
+      emptySlotDoc.arena.defenderId = null;
+      const txEmptySlot = setupTransactionDoc(
+        firestoreMocks.runTransaction,
+        emptySlotDoc,
+      );
+      rejectedReason = '';
+      const emptySlotRes = await commitRoomCombatantSwitchTransaction(
+        'pika-4821',
+        {
+          side: 'defender',
+          nextRefId: 'plr_alice:bench-pidgey',
+        },
+        'patch-empty-slot',
+        {
+          playerValidation: {
+            playerId: 'plr_alice',
+            onRejected: (r) => {
+              rejectedReason = r;
+            },
+          },
+        },
+      );
+      expect(emptySlotRes).toBeNull();
+      expect(rejectedReason).toBeTruthy();
+      expect(txEmptySlot.txUpdate).not.toHaveBeenCalled();
+
+      // 5. Mismatched outgoingRefId (forged wild refId or different owned refId)
+      const txMismatchedOutgoing = setupTransactionDoc(
+        firestoreMocks.runTransaction,
+        makeActiveDoc(),
+      );
+      rejectedReason = '';
+      const mismatchedOutgoingRes = await commitRoomCombatantSwitchTransaction(
+        'pika-4821',
+        {
+          side: 'attacker',
+          nextRefId: 'plr_alice:bench-pidgey',
+          outgoingRefId: 'wild:wild-rattata',
+        },
+        'patch-mismatch-out',
+        {
+          playerValidation: {
+            playerId: 'plr_alice',
+            onRejected: (r) => {
+              rejectedReason = r;
+            },
+          },
+        },
+      );
+      expect(mismatchedOutgoingRes).toBeNull();
+      expect(rejectedReason).toBeTruthy();
+      expect(txMismatchedOutgoing.txUpdate).not.toHaveBeenCalled();
+
+      // 6. Non-owned updatedOutgoingPokemon (spoofed wild instanceId on owned slot)
+      const activeDocForSpoof = makeActiveDoc();
+      const wildRattata = activeDocForSpoof.wildRoster[0];
+      const txSpoofedOutgoing = setupTransactionDoc(
+        firestoreMocks.runTransaction,
+        activeDocForSpoof,
+      );
+      rejectedReason = '';
+      const spoofedOutgoingRes = await commitRoomCombatantSwitchTransaction(
+        'pika-4821',
+        {
+          side: 'attacker',
+          nextRefId: 'plr_alice:bench-pidgey',
+          outgoingRefId: 'plr_alice:starter-bulbasaur',
+          updatedOutgoingPokemon: { ...wildRattata, currentHp: 0 },
+        },
+        'patch-spoof-out',
+        {
+          playerValidation: {
+            playerId: 'plr_alice',
+            onRejected: (r) => {
+              rejectedReason = r;
+            },
+          },
+        },
+      );
+      expect(spoofedOutgoingRes).toBeNull();
+      expect(rejectedReason).toBeTruthy();
+      expect(txSpoofedOutgoing.txUpdate).not.toHaveBeenCalled();
+
+      // 7. Non-owned updatedIncomingPokemon (spoofed wild instanceId on owned nextRefId)
+      const txSpoofedIncoming = setupTransactionDoc(
+        firestoreMocks.runTransaction,
+        makeActiveDoc(),
+      );
+      rejectedReason = '';
+      const spoofedIncomingRes = await commitRoomCombatantSwitchTransaction(
+        'pika-4821',
+        {
+          side: 'attacker',
+          nextRefId: 'plr_alice:bench-pidgey',
+          outgoingRefId: 'plr_alice:starter-bulbasaur',
+          updatedIncomingPokemon: { ...wildRattata, currentHp: 0 },
+        },
+        'patch-spoof-in',
+        {
+          playerValidation: {
+            playerId: 'plr_alice',
+            onRejected: (r) => {
+              rejectedReason = r;
+            },
+          },
+        },
+      );
+      expect(spoofedIncomingRes).toBeNull();
+      expect(rejectedReason).toBeTruthy();
+      expect(txSpoofedIncoming.txUpdate).not.toHaveBeenCalled();
+
+      // 8. Valid player self-switch with owned outgoing & incoming Pokemon updates succeeds
+      const txValidSelfSwitch = setupTransactionDoc(
+        firestoreMocks.runTransaction,
+        makeActiveDoc(),
+      );
+      rejectedReason = '';
+      const validRes = await commitRoomCombatantSwitchTransaction(
+        'pika-4821',
+        {
+          side: 'attacker',
+          nextRefId: 'plr_alice:bench-pidgey',
+          outgoingRefId: 'plr_alice:starter-bulbasaur',
+          updatedOutgoingPokemon: { ...aliceStarter, flinched: false },
+          updatedIncomingPokemon: { ...aliceBench, currentHp: 5 },
+          battlefieldPatch: {
+            allySideIds: ['plr_alice:bench-pidgey'],
+          },
+        },
+        'patch-valid-self-switch',
+        {
+          playerValidation: {
+            playerId: 'plr_alice',
+            onRejected: (r) => {
+              rejectedReason = r;
+            },
+          },
+        },
+      );
+      expect(validRes).not.toBeNull();
+      expect(rejectedReason).toBe('');
+      expect(txValidSelfSwitch.txUpdate).toHaveBeenCalledTimes(1);
+      expect(validRes!.nextArena.attackerId).toBe('plr_alice:bench-pidgey');
+      expect(validRes!.nextArena.battlefield?.allySideIds).toEqual([
+        'plr_alice:bench-pidgey',
+      ]);
+    });
   });
 
   describe('combat hit active battle participation authorization', () => {
