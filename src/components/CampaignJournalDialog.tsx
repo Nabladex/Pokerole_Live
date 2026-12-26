@@ -1,4 +1,4 @@
-import { useEffect, useId, useRef } from 'react';
+import { useId } from 'react';
 import {
   CheckCircle2,
   Circle,
@@ -23,6 +23,7 @@ import {
   GymBadgeIcon,
   PokeballIcon,
 } from './icons';
+import { useModalDialog } from './ui/useModalDialog';
 
 interface CampaignJournalDialogProps {
   open: boolean;
@@ -82,10 +83,15 @@ function formatJournalDate(timestamp: number, lang: AppLanguage): string {
 
 export function CampaignJournalDialog({
   open,
-  onClose,
+  onClose: onCloseProp,
 }: CampaignJournalDialogProps) {
   const { lang, t } = useI18n();
-  const dialogRef = useRef<HTMLDialogElement>(null);
+  const {
+    dialogRef,
+    requestClose: onClose,
+    handleCancel,
+    handleClose,
+  } = useModalDialog({ open, onClose: onCloseProp });
   const titleId = useId();
 
   const localJournal = useGameStore((s) => s.campaignJournal);
@@ -108,21 +114,12 @@ export function CampaignJournalDialog({
     journal.objectives.length === 0 &&
     journal.entries.length === 0;
 
-  useEffect(() => {
-    const dialog = dialogRef.current;
-    if (!dialog) return;
-    if (open && !dialog.open) {
-      dialog.showModal();
-    } else if (!open && dialog.open) {
-      dialog.close();
-    }
-  }, [open]);
-
   return (
     <dialog
       ref={dialogRef}
       aria-labelledby={titleId}
-      onClose={onClose}
+      onCancel={handleCancel}
+      onClose={handleClose}
       onClick={(e) => {
         if (e.target === dialogRef.current) onClose();
       }}

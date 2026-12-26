@@ -1,5 +1,6 @@
-import { useEffect, useId, useMemo, useRef, useState } from 'react';
+import { useId, useMemo, useRef, useState } from 'react';
 import { CheckboxField } from './ui/CheckboxField';
+import { useModalDialog } from './ui/useModalDialog';
 import {
   AlertTriangle,
   BellRing,
@@ -422,7 +423,7 @@ export function computePrefillTokenUpdate(params: {
 
 export function SkillCheckDialog({
   open,
-  onClose,
+  onClose: onCloseProp,
   data,
   masterRequest = null,
   masterRequestPending = false,
@@ -432,7 +433,12 @@ export function SkillCheckDialog({
   prefillAttribute,
   prefillSkill,
 }: SkillCheckDialogProps) {
-  const dialogRef = useRef<HTMLDialogElement>(null);
+  const {
+    dialogRef,
+    requestClose: onClose,
+    handleCancel,
+    handleClose,
+  } = useModalDialog({ open, onClose: onCloseProp });
   const titleId = useId();
 
   const rawTrainer = useGameStore((s) => s.trainer);
@@ -678,16 +684,6 @@ export function SkillCheckDialog({
   if (ignoredPainSuccesses > maxIgnorablePain) {
     setIgnoredPainSuccesses(maxIgnorablePain);
   }
-
-  useEffect(() => {
-    const dialog = dialogRef.current;
-    if (!dialog) return;
-    if (open && !dialog.open) {
-      dialog.showModal();
-    } else if (!open && dialog.open) {
-      dialog.close();
-    }
-  }, [open]);
 
   const [lastPrefilledReqId, setLastPrefilledReqId] = useState<string | null>(
     null,
@@ -1828,7 +1824,8 @@ export function SkillCheckDialog({
     <dialog
       ref={dialogRef}
       aria-labelledby={titleId}
-      onClose={onClose}
+      onCancel={handleCancel}
+      onClose={handleClose}
       onClick={(e) => {
         if (e.target === e.currentTarget) onClose();
       }}

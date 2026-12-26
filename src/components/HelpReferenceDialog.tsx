@@ -2,7 +2,6 @@ import {
   useEffect,
   useId,
   useMemo,
-  useRef,
   useState,
   useSyncExternalStore,
 } from 'react';
@@ -54,6 +53,7 @@ import {
   StatusIcon,
   WillShieldIcon,
 } from './icons';
+import { useModalDialog } from './ui/useModalDialog';
 
 export {
   HELP_OPEN_EVENT,
@@ -149,7 +149,7 @@ const HELP_MAIN_TABS: readonly HelpMainTab[] = ['cheatsheet', 'guide'];
 
 export function HelpReferenceDialog({
   open,
-  onClose,
+  onClose: onCloseProp,
   role,
   initialTab = 'cheatsheet',
   initialCheatSection = 'checks',
@@ -158,7 +158,12 @@ export function HelpReferenceDialog({
   onNavigate,
 }: HelpReferenceDialogProps) {
   const { lang, t } = useI18n();
-  const dialogRef = useRef<HTMLDialogElement>(null);
+  const {
+    dialogRef,
+    requestClose: onClose,
+    handleCancel,
+    handleClose,
+  } = useModalDialog({ open, onClose: onCloseProp });
   const titleId = useId();
   const searchId = useId();
   const tabsBaseId = useId();
@@ -196,16 +201,6 @@ export function HelpReferenceDialog({
   } else if (!open && lastSyncKey !== '') {
     setLastSyncKey('');
   }
-
-  useEffect(() => {
-    const dialog = dialogRef.current;
-    if (!dialog) return;
-    if (open && !dialog.open) {
-      dialog.showModal();
-    } else if (!open && dialog.open) {
-      dialog.close();
-    }
-  }, [open]);
 
   useEffect(() => {
     if (!open) return;
@@ -291,7 +286,8 @@ export function HelpReferenceDialog({
     <dialog
       ref={dialogRef}
       aria-labelledby={titleId}
-      onClose={onClose}
+      onCancel={handleCancel}
+      onClose={handleClose}
       onClick={handleBackdropClick}
       className="pr-dialog max-h-[90dvh] w-[min(96vw,54rem)] max-w-[min(96vw,54rem)] overflow-hidden p-0"
     >

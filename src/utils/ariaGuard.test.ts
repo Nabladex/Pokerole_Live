@@ -56,6 +56,12 @@ interface UnroledLabeledSvgViolation {
   snippet: string;
 }
 
+interface UnconditionalDialogCancelViolation {
+  file: string;
+  line: number;
+  snippet: string;
+}
+
 const PROHIBITED_ROLE_VALUES = new Set(['', 'generic', 'none', 'presentation']);
 
 /**
@@ -1181,6 +1187,71 @@ function findUnroledLabeledSvgViolations(
 
   return violations;
 }
+
+/**
+ * Scans native `<dialog>` opening tags for inline `onCancel` handlers that call
+ * `preventDefault()` unconditionally, which blocks native `dialog.close()` and focus
+ * restoration on Escape (WCAG 2.2 SC 2.4.3 / F85).
+ * Permits `role="alertdialog"` (`ConfirmAlertDialog.tsx`) and conditionally guarded
+ * cancel handlers (e.g. `if (busy) e.preventDefault()`).
+ */
+function findUnconditionalDialogCancelPreventDefaultViolations(
+  source: string,
+  filePath: string,
+): UnconditionalDialogCancelViolation[] {
+  const cleaned = stripCommentsPreservingLines(source);
+  const violations: UnconditionalDialogCancelViolation[] = [];
+
+  let i = 0;
+  while (i < cleaned.length) {
+    const ltIdx = cleaned.indexOf('<', i);
+    if (ltIdx === -1) break;
+
+    const match = /^<([A-Za-z][A-Za-z0-9._-]*)(?=[\s/>])/.exec(cleaned.slice(ltIdx));
+    if (!match) {
+      i = ltIdx + 1;
+      continue;
+    }
+
+    const tag = match[1];
+    const end = findJsxOpeningTagEnd(cleaned, ltIdx + 1 + tag.length);
+    if (end === -1) break;
+
+    if (tag === 'dialog') {
+      const openTag = cleaned.slice(ltIdx, end + 1);
+      const isAlertDialog =
+        /\brole\s*=\s*(?:"alertdialog"|'alertdialog'|\{\s*(?:"alertdialog"|'alertdialog')\s*\})/.test(
+          openTag,
+        );
+      if (!isAlertDialog) {
+        const onCancelAttr = extractJsxAttributeValue(openTag, 'onCancel');
+        if (onCancelAttr?.kind === 'expr') {
+          const expr = onCancelAttr.value;
+          const preventMatch = /\bpreventDefault\s*\(/.exec(expr);
+          if (preventMatch) {
+            const beforePrevent = expr.slice(0, preventMatch.index);
+            const isConditionallyGuarded =
+              /\bif\s*\(/.test(beforePrevent) ||
+              /&&/.test(beforePrevent) ||
+              /(?<!\?)\?(?![.?])/.test(beforePrevent);
+            if (!isConditionallyGuarded) {
+              const line = cleaned.slice(0, ltIdx).split('\n').length;
+              violations.push({
+                file: filePath,
+                line,
+                snippet: openTag.replace(/\s+/g, ' ').slice(0, 140),
+              });
+            }
+          }
+        }
+      }
+    }
+
+    i = end + 1;
+  }
+
+  return violations;
+}
 describe('Static JSX ARIA guardrail (WCAG 2.2 SC 4.1.2 / ARIA 1.2)', () => {
   it('flags unroled <span> and <div> elements with aria-label or aria-labelledby', () => {
     const fixture = `
@@ -1720,6 +1791,99 @@ describe('Static JSX labeled SVG / Lucide icon guardrail (WCAG 2.2 SC 1.1.1 / SC
       allViolations
         .map((v) => `${v.file}:${v.line} <${v.tag}> -> ${v.snippet}`)
         .join('\n'),
+    ).toEqual([]);
+  });
+});
+
+describe('Static JSX modal <dialog> onCancel guardrail (WCAG 2.2 SC 2.4.3 / F85)', () => {
+  it('flags standard <dialog> elements with unconditional onCancel preventDefault()', () => {
+    const fixture = `
+      export function BadDialogs({ onClose, busy }: { onClose: () => void; busy: boolean }) {
+        return (
+          <>
+            <dialog
+              onCancel={(e) => {
+                e.preventDefault();
+                onClose();
+              }}
+            />
+            <dialog onCancel={(e) => e?.preventDefault()} />
+            <dialog
+              onCancel={(e) => {
+                e.preventDefault();
+                if (!busy) onClose();
+              }}
+            />
+          </>
+        );
+      }
+    `;
+
+    const violations = findUnconditionalDialogCancelPreventDefaultViolations(
+      fixture,
+      'BadDialogs.tsx',
+    );
+    expect(violations).toHaveLength(3);
+  });
+
+  it('permits role="alertdialog", busy-guarded onCancel handlers, and delegated useModalDialog handlers', () => {
+    const fixture = `
+      export function GoodDialogs({
+        busy,
+        handleCancel,
+        onCancel,
+      }: {
+        busy: boolean;
+        handleCancel: () => void;
+        onCancel: () => void;
+      }) {
+        return (
+          <>
+            <dialog
+              role="alertdialog"
+              onCancel={(e) => {
+                e.preventDefault();
+                e.stopPropagation();
+                if (!busy) onCancel();
+              }}
+            />
+            <dialog
+              onCancel={(e) => {
+                if (busy) e.preventDefault();
+              }}
+            />
+            <dialog onCancel={(e) => busy && e.preventDefault()} />
+            <dialog onCancel={(e) => (busy ? e.preventDefault() : undefined)} />
+            <dialog onCancel={handleCancel} />
+          </>
+        );
+      }
+    `;
+
+    expect(
+      findUnconditionalDialogCancelPreventDefaultViolations(
+        fixture,
+        'GoodDialogs.tsx',
+      ),
+    ).toEqual([]);
+  });
+
+  it('ensures no production .tsx file under src/ blocks native Escape on a standard <dialog> unconditionally', () => {
+    const allViolations: UnconditionalDialogCancelViolation[] = [];
+    for (const [relativePath, source] of Object.entries(tsxSources)) {
+      if (relativePath.endsWith('.test.tsx')) continue;
+      const normalizedPath = relativePath.replace(/^\.\.\//, 'src/');
+      allViolations.push(
+        ...findUnconditionalDialogCancelPreventDefaultViolations(
+          source,
+          normalizedPath,
+        ),
+      );
+    }
+
+    expect(
+      allViolations,
+      allViolations.map((v) => `${v.file}:${v.line} -> ${v.snippet}`).join('\n'),
     ).toEqual([]);
   });
 });

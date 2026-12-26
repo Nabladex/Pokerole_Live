@@ -28,6 +28,7 @@ import {
 } from '../engine';
 import { TabList } from './ui/TabList';
 import { TabPanel } from './ui/TabPanel';
+import { useModalDialog } from './ui/useModalDialog';
 import type { GameData } from '../hooks/useGameData';
 import {
   ARENA_DEPLOYED_GUARD_ERROR,
@@ -125,14 +126,22 @@ function clampItemQuantity(raw: number): number {
 export const MasterPlayerInspectorDialog = memo(
   function MasterPlayerInspectorDialog({
   open,
-  onClose,
+  onClose: onCloseProp,
   player,
   initialTab = 'team',
   initialPokemonKey,
   data,
   defenseMode,
 }: MasterPlayerInspectorDialogProps) {
-  const dialogRef = useRef<HTMLDialogElement>(null);
+  const {
+    dialogRef,
+    requestClose: onClose,
+    handleCancel,
+    handleClose,
+  } = useModalDialog({
+    open: Boolean(open && player),
+    onClose: onCloseProp,
+  });
   const busyRef = useRef(false);
   const autoClosedMissingPlayerRef = useRef(false);
 
@@ -264,17 +273,9 @@ export const MasterPlayerInspectorDialog = memo(
   }
 
   useEffect(() => {
-    const dialog = dialogRef.current;
     if (open && player) {
       autoClosedMissingPlayerRef.current = false;
-      if (dialog && !dialog.open) {
-        dialog.showModal();
-      }
       return;
-    }
-
-    if (dialog?.open) {
-      dialog.close();
     }
 
     if (open && !player) {
@@ -300,10 +301,8 @@ export const MasterPlayerInspectorDialog = memo(
       <dialog
         ref={dialogRef}
         aria-label="Ispezione giocatore"
-        onCancel={(e) => {
-          e.preventDefault();
-          onClose();
-        }}
+        onCancel={handleCancel}
+        onClose={handleClose}
         onClick={(e) => {
           if (e.target === dialogRef.current) {
             onClose();
@@ -1126,10 +1125,8 @@ export const MasterPlayerInspectorDialog = memo(
     <dialog
       ref={dialogRef}
       aria-labelledby={titleId}
-      onCancel={(e) => {
-        e.preventDefault();
-        onClose();
-      }}
+      onCancel={handleCancel}
+      onClose={handleClose}
       onClick={(e) => {
         if (e.target === dialogRef.current) {
           onClose();

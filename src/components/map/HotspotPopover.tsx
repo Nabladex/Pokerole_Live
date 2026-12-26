@@ -1,4 +1,4 @@
-import { useEffect, useId, useRef } from 'react';
+import { useId } from 'react';
 import {
   Dices,
   Edit3,
@@ -12,6 +12,7 @@ import {
 } from 'lucide-react';
 import { useI18n } from '../../i18n';
 import type { MapHotspot, RoomMapScene } from '../../types';
+import { useModalDialog } from '../ui/useModalDialog';
 import { HOTSPOT_KIND_META } from './hotspotMeta';
 
 interface HotspotPopoverProps {
@@ -31,7 +32,7 @@ export function HotspotPopover({
   hotspot,
   maps,
   isMaster,
-  onClose,
+  onClose: onCloseProp,
   onOpenShop,
   onNavigateMap,
   onOpenArena,
@@ -39,19 +40,14 @@ export function HotspotPopover({
   onOpenSkillCheck,
   onEdit,
 }: HotspotPopoverProps) {
-  const dialogRef = useRef<HTMLDialogElement>(null);
+  const {
+    dialogRef,
+    requestClose: onClose,
+    handleCancel,
+    handleClose,
+  } = useModalDialog({ open: Boolean(hotspot), onClose: onCloseProp });
   const titleId = useId();
   const { t } = useI18n();
-
-  useEffect(() => {
-    const dialog = dialogRef.current;
-    if (!dialog) return;
-    if (hotspot && !dialog.open) {
-      dialog.showModal();
-    } else if (!hotspot && dialog.open) {
-      dialog.close();
-    }
-  }, [hotspot]);
 
   if (!hotspot) return null;
 
@@ -65,7 +61,8 @@ export function HotspotPopover({
     <dialog
       ref={dialogRef}
       aria-labelledby={titleId}
-      onClose={onClose}
+      onCancel={handleCancel}
+      onClose={handleClose}
       onClick={(e) => {
         if (e.target === dialogRef.current) onClose();
       }}

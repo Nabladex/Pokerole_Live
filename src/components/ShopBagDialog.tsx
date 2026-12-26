@@ -1,5 +1,6 @@
-import { useEffect, useId, useMemo, useRef, useState } from 'react';
+import { useId, useMemo, useRef, useState } from 'react';
 import { CheckboxField } from './ui/CheckboxField';
+import { useModalDialog } from './ui/useModalDialog';
 import { resolveCraftingSkillKey } from './shopBagHelpers';
 import {
   ArrowRightLeft,
@@ -197,7 +198,7 @@ function ItemCategoryBadgeIcon({
 
 export function ShopBagDialog({
   open,
-  onClose,
+  onClose: onCloseProp,
   data,
   initialTab,
   initialCategory,
@@ -205,7 +206,12 @@ export function ShopBagDialog({
   openToken,
 }: ShopBagDialogProps) {
   const { lang } = useI18n();
-  const dialogRef = useRef<HTMLDialogElement>(null);
+  const {
+    dialogRef,
+    requestClose: onClose,
+    handleCancel,
+    handleClose,
+  } = useModalDialog({ open, onClose: onCloseProp });
   const titleId = useId();
 
   const rawTrainer = useGameStore((s) => s.trainer);
@@ -325,13 +331,6 @@ export function ShopBagDialog({
     () => team.find((p) => p.instanceId === targetPokemonId) ?? team[0] ?? null,
     [team, targetPokemonId],
   );
-
-  useEffect(() => {
-    const d = dialogRef.current;
-    if (!d) return;
-    if (open && !d.open) d.showModal();
-    else if (!open && d.open) d.close();
-  }, [open]);
 
   const allItems = useMemo(() => data?.items ?? [], [data?.items]);
   const normalizedSearchQuery = searchQuery.trim().toLowerCase();
@@ -741,7 +740,8 @@ export function ShopBagDialog({
     <dialog
       ref={dialogRef}
       aria-labelledby={titleId}
-      onClose={onClose}
+      onCancel={handleCancel}
+      onClose={handleClose}
       onClick={(e) => {
         if (e.target === e.currentTarget) onClose();
       }}

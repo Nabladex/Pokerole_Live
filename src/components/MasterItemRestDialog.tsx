@@ -1,5 +1,6 @@
-import { useEffect, useId, useMemo, useRef, useState } from 'react';
+import { useId, useMemo, useState } from 'react';
 import { Backpack, CheckCircle2, Heart, Moon, X } from 'lucide-react';
+import { useModalDialog } from './ui/useModalDialog';
 import {
   MULTI_DOSE_POTION_UNITS,
   applyItemToPokemon,
@@ -40,11 +41,10 @@ export function MasterItemRestDialog({
   isLive,
   isRoomMaster,
   activeDefenseMode,
-  onClose,
+  onClose: onCloseProp,
   onComplete,
 }: MasterItemRestDialogProps) {
   const isLiveNonMaster = isLive && !isRoomMaster;
-  const dialogRef = useRef<HTMLDialogElement>(null);
   const titleId = useId();
 
   const rawTrainer = useGameStore((s) => s.trainer);
@@ -120,15 +120,12 @@ export function MasterItemRestDialog({
     setLastInitReqId(null);
   }
 
-  useEffect(() => {
-    const dialog = dialogRef.current;
-    if (!dialog) return;
-    if (open && !dialog.open) {
-      dialog.showModal();
-    } else if (!open && dialog.open) {
-      dialog.close();
-    }
-  }, [open]);
+  const {
+    dialogRef,
+    requestClose: onClose,
+    handleCancel,
+    handleClose,
+  } = useModalDialog({ open, onClose: onCloseProp, busy });
 
   const effectiveSelectedItemId = usableItems.some(
     (it) => it.id === selectedItemId,
@@ -293,10 +290,8 @@ export function MasterItemRestDialog({
     <dialog
       ref={dialogRef}
       aria-labelledby={titleId}
-      onCancel={(e) => {
-        if (busy) e.preventDefault();
-      }}
-      onClose={onClose}
+      onCancel={handleCancel}
+      onClose={handleClose}
       onClick={(e) => {
         if (!busy && e.target === e.currentTarget) onClose();
       }}
