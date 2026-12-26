@@ -1,0 +1,313 @@
+import { afterEach, describe, expect, it } from 'vitest';
+
+const fsSpecifier: string = 'node:fs';
+const osSpecifier: string = 'node:os';
+const pathSpecifier: string = 'node:path';
+const cryptoSpecifier: string = 'node:crypto';
+const checkerSpecifier: string = '../scripts/check-eager-bundle.mjs';
+
+const fs = (await import(/* @vite-ignore */ fsSpecifier)) as {
+  mkdirSync: (p: string, opts?: { recursive?: boolean }) => void;
+  mkdtempSync: (prefix: string) => string;
+  rmSync: (p: string, opts?: { recursive?: boolean; force?: boolean }) => void;
+  unlinkSync: (p: string) => void;
+  writeFileSync: (p: string, data: string | Uint8Array, encoding?: 'utf8') => void;
+};
+
+const os = (await import(/* @vite-ignore */ osSpecifier)) as {
+  tmpdir: () => string;
+};
+
+const path = (await import(/* @vite-ignore */ pathSpecifier)) as {
+  join: (...paths: string[]) => string;
+};
+
+const crypto = (await import(/* @vite-ignore */ cryptoSpecifier)) as {
+  randomBytes: (size: number) => Uint8Array;
+};
+
+interface CheckBuildResult {
+  ok: boolean;
+  errors: string[];
+  summary: string;
+  metrics?: {
+    eagerJsCount: number;
+    eagerTotalGzipBytes: number;
+    largestChunk: { ref: string; gzipBytes: number };
+    startupDataGzipBytes: number;
+    localStylesheetCount: number;
+    totalCssGzipBytes: number;
+  };
+}
+
+const checker = (await import(/* @vite-ignore */ checkerSpecifier)) as {
+  MAX_STARTUP_DATA_GZIP_BYTES: number;
+  REQUIRED_SPLIT_DATA_FILES: string[];
+  FORBIDDEN_RAW_DATA_FILES: string[];
+  extractStylesheetHrefs: (html: string) => string[];
+  checkBuildIntegrity: (
+    distDir?: string,
+    options?: {
+      maxEagerTotalGzipBytes?: number;
+      maxEagerChunkGzipBytes?: number;
+      maxStartupDataGzipBytes?: number;
+    },
+  ) => CheckBuildResult;
+};
+
+const tempDirs: string[] = [];
+
+function createValidDistFixture(options?: {
+  indexHtml?: string;
+  cssContent?: string;
+  jsContent?: string;
+}): string {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'pokerole-check-bundle-'));
+  tempDirs.push(dir);
+
+  const assetsDir = path.join(dir, 'assets');
+  const dataDir = path.join(dir, 'data');
+  fs.mkdirSync(assetsDir, { recursive: true });
+  fs.mkdirSync(dataDir, { recursive: true });
+
+  const defaultHtml = `<!doctype html>
+<html lang="it">
+  <head>
+    <link
+      href="https://fonts.googleapis.com/css2?family=Exo+2:wght@600&display=swap"
+      rel="stylesheet"
+    />
+    <script type="module" crossorigin src="./assets/index-test.js"></script>
+    <link rel="stylesheet" crossorigin href="./assets/index-test.css">
+  </head>
+  <body><div id="root"></div></body>
+</html>`;
+
+  fs.writeFileSync(
+    path.join(dir, 'index.html'),
+    options?.indexHtml ?? defaultHtml,
+    'utf8',
+  );
+  fs.writeFileSync(
+    path.join(assetsDir, 'index-test.js'),
+    options?.jsContent ?? 'console.log("ok");',
+    'utf8',
+  );
+  fs.writeFileSync(
+    path.join(assetsDir, 'index-test.css'),
+    options?.cssContent ?? 'body { color: #111; }',
+    'utf8',
+  );
+
+  const splitPayloads: Record<string, unknown> = {
+    'pokedex-core.json': [{ id: 'pikachu', name: 'Pikachu' }],
+    'pokedex-details.json': { pikachu: { descriptionIt: 'Topolino elettrico', learnset: [] } },
+    'moves-core.json': [{ id: 'tackle', name: 'Azione' }],
+    'moves-details.json': { tackle: 'Attacco fisico base.' },
+    'abilities-core.json': [{ id: 'static', name: 'Statico' }],
+    'abilities-details.json': { static: 'Può paralizzare.' },
+    'items-core.json': [{ id: 'potion', name: 'Pozione' }],
+    'typeChart.json': { Fire: { Grass: 2 } },
+  };
+
+  for (const [filename, payload] of Object.entries(splitPayloads)) {
+    fs.writeFileSync(
+      path.join(dataDir, filename),
+      JSON.stringify(payload),
+      'utf8',
+    );
+  }
+
+  return dir;
+}
+
+afterEach(() => {
+  while (tempDirs.length > 0) {
+    const dir = tempDirs.pop();
+    if (dir) {
+      fs.rmSync(dir, { recursive: true, force: true });
+    }
+  }
+});
+
+describe('scripts/check-eager-bundle.mjs build integrity checks', () => {
+  it('passes for a valid dist fixture with all 8 split JSON files, local CSS, and external Google Fonts link', () => {
+    const distDir = createValidDistFixture();
+    const result = checker.checkBuildIntegrity(distDir);
+
+    expect(result.ok).toBe(true);
+    expect(result.errors).toEqual([]);
+    expect(result.summary).toContain('8 split JSON files');
+    expect(result.summary).toContain('1 local CSS stylesheet(s)');
+    expect(result.metrics?.startupDataGzipBytes).toBeGreaterThan(0);
+    expect(result.metrics?.startupDataGzipBytes).toBeLessThanOrEqual(
+      checker.MAX_STARTUP_DATA_GZIP_BYTES,
+    );
+  });
+
+  it('fails when any required split JSON file is missing', () => {
+    const distDir = createValidDistFixture();
+    fs.unlinkSync(path.join(distDir, 'data', 'moves-details.json'));
+    fs.unlinkSync(path.join(distDir, 'data', 'typeChart.json'));
+
+    const result = checker.checkBuildIntegrity(distDir);
+
+    expect(result.ok).toBe(false);
+    const combined = result.errors.join('\n');
+    expect(combined).toContain('Missing required split JSON file: data/moves-details.json');
+    expect(combined).toContain('Missing required split JSON file: data/typeChart.json');
+  });
+
+  it('fails when a split JSON file has invalid JSON syntax', () => {
+    const distDir = createValidDistFixture();
+    fs.writeFileSync(
+      path.join(distDir, 'data', 'pokedex-core.json'),
+      '{not-valid-json',
+      'utf8',
+    );
+
+    const result = checker.checkBuildIntegrity(distDir);
+
+    expect(result.ok).toBe(false);
+    expect(result.errors.join('\n')).toContain('Invalid JSON in data/pokedex-core.json');
+  });
+
+  it('fails when a split JSON file contains an empty array, empty object, or null', () => {
+    const distDir = createValidDistFixture();
+    fs.writeFileSync(path.join(distDir, 'data', 'pokedex-core.json'), '[]', 'utf8');
+    fs.writeFileSync(path.join(distDir, 'data', 'pokedex-details.json'), '{}', 'utf8');
+    fs.writeFileSync(path.join(distDir, 'data', 'typeChart.json'), 'null', 'utf8');
+
+    const result = checker.checkBuildIntegrity(distDir);
+
+    expect(result.ok).toBe(false);
+    const combined = result.errors.join('\n');
+    expect(combined).toContain(
+      'Split JSON file data/pokedex-core.json must contain a non-empty array or non-empty object.',
+    );
+    expect(combined).toContain(
+      'Split JSON file data/pokedex-details.json must contain a non-empty array or non-empty object.',
+    );
+    expect(combined).toContain(
+      'Split JSON file data/typeChart.json must contain a non-empty array or non-empty object.',
+    );
+  });
+
+  it('fails when startup JSON gzip size exceeds the 150 kB budget', () => {
+    const distDir = createValidDistFixture();
+    // High-entropy base64 string compresses to roughly its raw byte count (~170 kB > 150 kB).
+    const rawBytes = crypto.randomBytes(170 * 1024);
+    let binary = '';
+    for (let i = 0; i < rawBytes.length; i += 1) {
+      binary += String.fromCharCode(rawBytes[i] ?? 0);
+    }
+    const incompressible = btoa(binary);
+    fs.writeFileSync(
+      path.join(distDir, 'data', 'pokedex-core.json'),
+      JSON.stringify([{ id: 'bloated', payload: incompressible }]),
+      'utf8',
+    );
+
+    const result = checker.checkBuildIntegrity(distDir);
+
+    expect(result.ok).toBe(false);
+    expect(result.errors.join('\n')).toContain('Startup JSON gzip budget exceeded');
+    expect(result.metrics?.startupDataGzipBytes).toBeGreaterThan(
+      checker.MAX_STARTUP_DATA_GZIP_BYTES,
+    );
+  });
+
+  it('rejects leftover unsplit raw source JSON files in dist/data/', () => {
+    const distDir = createValidDistFixture();
+    fs.writeFileSync(path.join(distDir, 'data', 'pokedex.json'), '[{"id":"raw"}]', 'utf8');
+    fs.writeFileSync(path.join(distDir, 'data', 'items.json'), '[{"id":"raw"}]', 'utf8');
+
+    const result = checker.checkBuildIntegrity(distDir);
+
+    expect(result.ok).toBe(false);
+    const combined = result.errors.join('\n');
+    expect(combined).toContain('Unexpected unsplit raw source JSON files in dist/data/');
+    expect(combined).toContain('data/pokedex.json');
+    expect(combined).toContain('data/items.json');
+  });
+
+  it('fails when a referenced local CSS stylesheet is missing or empty', () => {
+    const missingCssDir = createValidDistFixture();
+    fs.unlinkSync(path.join(missingCssDir, 'assets', 'index-test.css'));
+
+    const missingResult = checker.checkBuildIntegrity(missingCssDir);
+    expect(missingResult.ok).toBe(false);
+    expect(missingResult.errors.join('\n')).toContain(
+      'Missing local stylesheet asset: ./assets/index-test.css',
+    );
+
+    const emptyCssDir = createValidDistFixture({ cssContent: '' });
+    const emptyResult = checker.checkBuildIntegrity(emptyCssDir);
+    expect(emptyResult.ok).toBe(false);
+    expect(emptyResult.errors.join('\n')).toContain(
+      'Local stylesheet asset is empty (0 bytes): ./assets/index-test.css',
+    );
+  });
+
+  it('ignores external stylesheet URLs (http://, https://, //) regardless of attribute order and requires at least one local stylesheet', () => {
+    const externalOnlyHtml = `<!doctype html>
+<html>
+  <head>
+    <link href="https://fonts.googleapis.com/css2?family=Exo+2" rel="stylesheet" />
+    <link rel="stylesheet" href="http://cdn.example.com/legacy.css" />
+    <link href="//cdn.example.com/protocol-relative.css" rel="stylesheet" />
+    <script type="module" src="./assets/index-test.js"></script>
+  </head>
+</html>`;
+
+    const distDir = createValidDistFixture({ indexHtml: externalOnlyHtml });
+    const result = checker.checkBuildIntegrity(distDir);
+
+    expect(result.ok).toBe(false);
+    expect(result.errors.join('\n')).toContain(
+      'No local stylesheet <link rel="stylesheet"> found in dist/index.html.',
+    );
+
+    const withLocalAfterExternalHtml = `<!doctype html>
+<html>
+  <head>
+    <link href="https://fonts.googleapis.com/css2?family=Exo+2" rel="stylesheet" />
+    <link rel="stylesheet" href="http://cdn.example.com/legacy.css" />
+    <link href="//cdn.example.com/protocol-relative.css" rel="stylesheet" />
+    <link href="./assets/index-test.css" crossorigin rel="stylesheet" />
+    <script type="module" src="./assets/index-test.js"></script>
+  </head>
+</html>`;
+
+    const validDir = createValidDistFixture({
+      indexHtml: withLocalAfterExternalHtml,
+    });
+    const validResult = checker.checkBuildIntegrity(validDir);
+
+    expect(validResult.ok).toBe(true);
+    expect(validResult.metrics?.localStylesheetCount).toBe(1);
+  });
+
+  it('preserves existing forbidden eager JS chunk detection', () => {
+    const forbiddenHtml = `<!doctype html>
+<html>
+  <head>
+    <script type="module" src="./assets/vendor-firebase-abc.js"></script>
+    <link rel="stylesheet" href="./assets/index-test.css" />
+  </head>
+</html>`;
+    const distDir = createValidDistFixture({ indexHtml: forbiddenHtml });
+    fs.writeFileSync(
+      path.join(distDir, 'assets', 'vendor-firebase-abc.js'),
+      'console.log("firebase");',
+      'utf8',
+    );
+
+    const result = checker.checkBuildIntegrity(distDir);
+
+    expect(result.ok).toBe(false);
+    expect(result.errors.join('\n')).toContain(
+      'Forbidden eager domain / Firebase chunk detected in dist/index.html',
+    );
+  });
+});
