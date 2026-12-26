@@ -1007,3 +1007,147 @@ test('enforces defense-in-depth payload validation for arena_apply_move_stat_cha
   );
 });
 
+test('unbound non-Master player seat reclaim allows bounded authUid binding and blocks hijacking, tampering, or Master seat claims', async () => {
+  const masterDb = testEnv.authenticatedContext(MASTER_UID).firestore();
+  const newDeviceUid = 'uid-player-new-device';
+  const newDeviceDb = testEnv.authenticatedContext(newDeviceUid).firestore();
+  const p2Db = testEnv.authenticatedContext(PLAYER2_UID).firestore();
+  const anonDb = testEnv.unauthenticatedContext().firestore();
+
+  const p1RefAsMaster = doc(masterDb, 'rooms', ROOM_CODE, 'players', 'player-1');
+  const p1RefAsNewDevice = doc(newDeviceDb, 'rooms', ROOM_CODE, 'players', 'player-1');
+  const p1RefAsP2 = doc(p2Db, 'rooms', ROOM_CODE, 'players', 'player-1');
+  const p1RefAsAnon = doc(anonDb, 'rooms', ROOM_CODE, 'players', 'player-1');
+
+  // 1. Bound seat protection: another signed-in player cannot hijack player-1 while authUid is bound
+  await assertFails(
+    updateDoc(p1RefAsNewDevice, {
+      authUid: newDeviceUid,
+      updatedAt: 8000,
+      lastPatchId: 'hijack-bound',
+    }),
+  );
+
+  // 2. Master releases player-1's seat by setting authUid to null
+  await assertSucceeds(
+    updateDoc(p1RefAsMaster, {
+      authUid: null,
+      updatedAt: 8001,
+      lastPatchId: 'release-p1',
+    }),
+  );
+
+  // 3. Unauthenticated client cannot claim an unbound seat
+  await assertFails(
+    updateDoc(p1RefAsAnon, {
+      authUid: newDeviceUid,
+      updatedAt: 8002,
+      lastPatchId: 'anon-claim',
+    }),
+  );
+
+  // 4. Signed-in player cannot claim unbound seat for someone else's UID or leave authUid null
+  await assertFails(
+    updateDoc(p1RefAsNewDevice, {
+      authUid: PLAYER2_UID,
+      updatedAt: 8003,
+      lastPatchId: 'forged-uid-claim',
+    }),
+  );
+  await assertFails(
+    updateDoc(p1RefAsNewDevice, {
+      authUid: null,
+      updatedAt: 8004,
+      lastPatchId: 'null-uid-claim',
+    }),
+  );
+
+  // 5. Signed-in player cannot modify gameplay or identity fields while claiming an unbound seat
+  const forbiddenTamperPayloads = [
+    { authUid: newDeviceUid, money: 99999, updatedAt: 8005, lastPatchId: 'tamper-money' },
+    { authUid: newDeviceUid, trainerName: 'Hacked', updatedAt: 8006, lastPatchId: 'tamper-name' },
+    { authUid: newDeviceUid, team: [{ speciesId: 'mewtwo' }], updatedAt: 8007, lastPatchId: 'tamper-team' },
+    { authUid: newDeviceUid, pcBox: [], updatedAt: 8008, lastPatchId: 'tamper-box' },
+    { authUid: newDeviceUid, role: 'master', updatedAt: 8009, lastPatchId: 'tamper-role' },
+    { authUid: newDeviceUid, playerId: 'player-2', updatedAt: 8010, lastPatchId: 'tamper-id' },
+  ];
+  for (const payload of forbiddenTamperPayloads) {
+    await assertFails(updateDoc(p1RefAsNewDevice, payload));
+  }
+
+  // 6. Valid bounded reclaim of unbound seat (authUid == null) succeeds
+  await assertSucceeds(
+    updateDoc(p1RefAsNewDevice, {
+      authUid: newDeviceUid,
+      updatedAt: 8011,
+      lastPatchId: 'reclaim-ok',
+    }),
+  );
+
+  // 7. Once reclaimed, another player can no longer claim or overwrite player-1
+  await assertFails(
+    updateDoc(p1RefAsP2, {
+      authUid: PLAYER2_UID,
+      updatedAt: 8012,
+      lastPatchId: 'post-reclaim-hijack',
+    }),
+  );
+
+  // 8. Unbound seat where authUid key is completely absent (legacy doc) can also be claimed with bounded keys
+  await testEnv.withSecurityRulesDisabled(async (ctx) => {
+    const db = ctx.firestore();
+    await setDoc(doc(db, 'rooms', ROOM_CODE, 'players', 'player-legacy-no-uid'), {
+      playerId: 'player-legacy-no-uid',
+      trainerName: 'LegacyTrainer',
+      trainerRank: 'rookie',
+      role: 'player',
+      team: [],
+      money: 300,
+      joinedAt: 1002,
+      updatedAt: 1002,
+      lastPatchId: 'legacy-init',
+    });
+    // Also seed an unbound host and a rogue master-role doc to verify Master seats can never be claimed
+    await updateDoc(doc(db, 'rooms', ROOM_CODE, 'players', 'master-host'), {
+      authUid: null,
+    });
+    await setDoc(doc(db, 'rooms', ROOM_CODE, 'players', 'rogue-master'), {
+      playerId: 'rogue-master',
+      authUid: null,
+      trainerName: 'FakeMaster',
+      trainerRank: 'master',
+      role: 'master',
+      team: [],
+      money: 0,
+      joinedAt: 1003,
+      updatedAt: 1003,
+      lastPatchId: 'rogue-init',
+    });
+  });
+
+  await assertSucceeds(
+    updateDoc(doc(newDeviceDb, 'rooms', ROOM_CODE, 'players', 'player-legacy-no-uid'), {
+      authUid: newDeviceUid,
+      updatedAt: 8013,
+      lastPatchId: 'legacy-reclaim-ok',
+    }),
+  );
+
+  // 9. Non-Master can NEVER claim the host seat or any seat with role == 'master', even if authUid is null
+  await assertFails(
+    updateDoc(doc(newDeviceDb, 'rooms', ROOM_CODE, 'players', 'master-host'), {
+      authUid: newDeviceUid,
+      updatedAt: 8014,
+      lastPatchId: 'claim-host-fail',
+    }),
+  );
+  await assertFails(
+    updateDoc(doc(newDeviceDb, 'rooms', ROOM_CODE, 'players', 'rogue-master'), {
+      authUid: newDeviceUid,
+      updatedAt: 8015,
+      lastPatchId: 'claim-master-role-fail',
+    }),
+  );
+});
+
+

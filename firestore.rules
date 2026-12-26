@@ -204,6 +204,25 @@ service cloud.firestore {
             && request.resource.data.authUid == resource.data.authUid
             && request.resource.data.playerId == playerId
             && request.resource.data.role == 'player'
+          )
+          || (
+            isSignedIn()
+            && !isParentRoomLegacyUnbound()
+            && parentRoomData().hostId is string
+            && playerId != parentRoomData().hostId
+            && (!('authUid' in resource.data) || resource.data.authUid == null)
+            && 'authUid' in request.resource.data
+            && request.resource.data.authUid is string
+            && request.resource.data.authUid == request.auth.uid
+            && resource.data.playerId == playerId
+            && request.resource.data.playerId == playerId
+            && resource.data.role == 'player'
+            && request.resource.data.role == 'player'
+            && request.resource.data.diff(resource.data).affectedKeys().hasOnly([
+              'authUid',
+              'updatedAt',
+              'lastPatchId'
+            ])
           );
 
         allow delete: if isParentRoomMaster();
