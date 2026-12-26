@@ -37,6 +37,7 @@ import type {
   PokemonEgg,
   PokemonInstance,
   RankId,
+  ScreenId,
   SocialAttributeKey,
   TargetRedirectionEffect,
   TargetRedirectionKind,
@@ -58,6 +59,7 @@ import {
   VALID_OUT_OF_RANGE_ZONES,
   VALID_REACTION_CHOICES,
   VALID_REDIRECTION_KINDS,
+  VALID_SCREEN_IDS,
   VALID_TERRAIN_IDS,
   VALID_WEATHER_IDS,
   createEmptyLiveBattle,
@@ -636,6 +638,49 @@ export function normalizeBattlefieldState(
     normalized.trickRoomActive = raw.trickRoomActive;
   } else {
     delete normalized.trickRoomActive;
+  }
+  if (
+    typeof raw.weatherRoundsLeft === 'number' &&
+    Number.isFinite(raw.weatherRoundsLeft) &&
+    raw.weatherRoundsLeft >= 0
+  ) {
+    normalized.weatherRoundsLeft = Math.floor(raw.weatherRoundsLeft);
+  } else {
+    delete normalized.weatherRoundsLeft;
+  }
+  if (
+    typeof raw.terrainRoundsLeft === 'number' &&
+    Number.isFinite(raw.terrainRoundsLeft) &&
+    raw.terrainRoundsLeft >= 0
+  ) {
+    normalized.terrainRoundsLeft = Math.floor(raw.terrainRoundsLeft);
+  } else {
+    delete normalized.terrainRoundsLeft;
+  }
+  if (isPlainObject(raw.screenRoundsLeft)) {
+    const sanitizeSideScreens = (
+      sideRaw: unknown,
+    ): Partial<Record<ScreenId, number>> => {
+      const out: Partial<Record<ScreenId, number>> = {};
+      if (!isPlainObject(sideRaw)) return out;
+      for (const [key, val] of Object.entries(sideRaw)) {
+        if (
+          VALID_SCREEN_IDS.has(key as ScreenId) &&
+          typeof val === 'number' &&
+          Number.isFinite(val) &&
+          val > 0
+        ) {
+          out[key as ScreenId] = Math.floor(val);
+        }
+      }
+      return out;
+    };
+    normalized.screenRoundsLeft = {
+      attacker: sanitizeSideScreens(raw.screenRoundsLeft.attacker),
+      defender: sanitizeSideScreens(raw.screenRoundsLeft.defender),
+    };
+  } else {
+    delete normalized.screenRoundsLeft;
   }
   return normalized;
 }

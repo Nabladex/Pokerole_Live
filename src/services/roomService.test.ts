@@ -15196,6 +15196,198 @@ describe('Consolidated room transactions (1v1 NPC deploy, 2v2/Horde deploy, Mast
   });
 });
 
+describe('Persisted BattlefieldState field timers (normalize, swap, entry abilities)', () => {
+  it('normalizeBattlefieldState sanitizes weatherRoundsLeft, terrainRoundsLeft, and screenRoundsLeft for legacy and malformed docs without undefined values', () => {
+    const legacy = normalizeBattlefieldState({
+      terrain: 'none',
+      attackerHazards: [],
+      defenderHazards: [],
+      attackerScreens: [],
+      defenderScreens: [],
+    });
+    expect(legacy).toBeDefined();
+    expect('weatherRoundsLeft' in legacy!).toBe(false);
+    expect('terrainRoundsLeft' in legacy!).toBe(false);
+    expect('screenRoundsLeft' in legacy!).toBe(false);
+
+    const malformed = normalizeBattlefieldState({
+      terrain: 'grassy',
+      attackerHazards: [],
+      defenderHazards: [],
+      attackerScreens: ['reflect'],
+      defenderScreens: ['light-screen'],
+      weatherRoundsLeft: -3,
+      terrainRoundsLeft: 4.9,
+      screenRoundsLeft: {
+        attacker: {
+          reflect: 3.7,
+          'light-screen': 0,
+          'aurora-veil': undefined,
+          invalidScreen: 5,
+        } as unknown as Partial<Record<'reflect' | 'light-screen' | 'aurora-veil', number>>,
+        defender: {
+          'light-screen': 2,
+          reflect: Number.NaN,
+        },
+      },
+    });
+    expect(malformed).toBeDefined();
+    expect('weatherRoundsLeft' in malformed!).toBe(false);
+    expect(malformed!.terrainRoundsLeft).toBe(4);
+    expect(malformed!.screenRoundsLeft).toEqual({
+      attacker: { reflect: 3 },
+      defender: { 'light-screen': 2 },
+    });
+    expect(stripUndefined(malformed!)).toEqual(malformed);
+  });
+
+  it('swapArenaCombatants swaps screenRoundsLeft.attacker and screenRoundsLeft.defender alongside screens', () => {
+    useGameStore.getState().resetArenaEncounter();
+    useGameStore.setState((state) => ({
+      arena: {
+        ...state.arena,
+        attackerId: 'atk-1',
+        defenderId: 'def-1',
+        battlefield: {
+          ...createClearedBattlefield(),
+          attackerScreens: ['reflect'],
+          defenderScreens: ['light-screen', 'aurora-veil'],
+          screenRoundsLeft: {
+            attacker: { reflect: 3 },
+            defender: { 'light-screen': 2 },
+          },
+        },
+      },
+    }));
+
+    useGameStore.getState().swapArenaCombatants();
+
+    const bf = useGameStore.getState().arena.battlefield!;
+    expect(bf.attackerScreens).toEqual(['light-screen', 'aurora-veil']);
+    expect(bf.defenderScreens).toEqual(['reflect']);
+    expect(bf.screenRoundsLeft).toEqual({
+      attacker: { 'light-screen': 2 },
+      defender: { reflect: 3 },
+    });
+  });
+
+  it('swapRoomCombatantsTransaction swaps screenRoundsLeft.attacker and screenRoundsLeft.defender in Firestore', async () => {
+    const room = buildFreshRoomDocument({
+      roomCode: 'SWAP-0001',
+      hostId: 'master-1',
+      masterUid: 'master-uid',
+      trainerName: 'Master',
+      trainerRank: 'starter',
+      defenseMode: 'videogame',
+      patchId: 'init',
+      now: 1000,
+    });
+    room.arena = {
+      ...createEmptyArenaState(),
+      attackerId: 'master-1:atk-1',
+      defenderId: 'wild:def-1',
+      battlefield: {
+        ...createClearedBattlefield(),
+        attackerScreens: ['reflect'],
+        defenderScreens: ['light-screen'],
+        screenRoundsLeft: {
+          attacker: { reflect: 4 },
+          defender: { 'light-screen': 2 },
+        },
+      },
+    };
+
+    const txUpdate = vi.fn();
+    firestoreMocks.runTransaction.mockImplementationOnce(
+      async (_db: unknown, callback: (tx: unknown) => Promise<unknown>) =>
+        callback({
+          get: async () => ({
+            exists: () => true,
+            data: () => structuredClone(room),
+          }),
+          update: txUpdate,
+        }),
+    );
+
+    await swapRoomCombatantsTransaction('SWAP-0001');
+
+    expect(txUpdate).toHaveBeenCalledTimes(1);
+    const payload = txUpdate.mock.calls[0][1] as Record<string, unknown>;
+    const nextBf = payload['arena.battlefield'] as {
+      attackerScreens: string[];
+      defenderScreens: string[];
+      screenRoundsLeft?: {
+        attacker?: Record<string, number>;
+        defender?: Record<string, number>;
+      };
+    };
+    expect(nextBf.attackerScreens).toEqual(['light-screen']);
+    expect(nextBf.defenderScreens).toEqual(['reflect']);
+    expect(nextBf.screenRoundsLeft).toEqual({
+      attacker: { 'light-screen': 2 },
+      defender: { reflect: 4 },
+    });
+  });
+
+  it('applyEntryAbilityPromptInArena persists weatherRoundsLeft and terrainRoundsLeft into nextArena.battlefield', () => {
+    const weatherPrompt = {
+      id: 'entry-drizzle',
+      combatantRefId: 'master-1:pelipper',
+      pokemonId: 'pelipper',
+      pokemonName: 'Pelipper',
+      side: 'attacker' as const,
+      abilityId: 'drizzle',
+      abilityNameIt: 'Piovischio',
+      effectKind: 'weather' as const,
+      weather: 'rain' as const,
+      weatherRounds: 5,
+      summaryIt: 'Evoca Pioggia per 5 round.',
+      createdAt: 1000,
+    };
+    const weatherArena = {
+      ...createEmptyArenaState(),
+      pendingEntryAbilities: [weatherPrompt],
+      battlefield: createClearedBattlefield(),
+    };
+    const weatherRes = applyEntryAbilityPromptInArena({
+      arena: weatherArena,
+      weather: 'none',
+      promptId: 'entry-drizzle',
+    });
+    expect(weatherRes.applied).toBe(true);
+    expect(weatherRes.nextWeather).toBe('rain');
+    expect(weatherRes.nextArena.battlefield?.weatherRoundsLeft).toBe(5);
+
+    const terrainPrompt = {
+      id: 'entry-grassy',
+      combatantRefId: 'master-1:rillaboom',
+      pokemonId: 'rillaboom',
+      pokemonName: 'Rillaboom',
+      side: 'attacker' as const,
+      abilityId: 'grassy-surge',
+      abilityNameIt: 'Erbogenesi',
+      effectKind: 'terrain' as const,
+      terrain: 'grassy' as const,
+      terrainRounds: 5,
+      summaryIt: 'Attiva Campo Erboso per 5 round.',
+      createdAt: 1001,
+    };
+    const terrainArena = {
+      ...createEmptyArenaState(),
+      pendingEntryAbilities: [terrainPrompt],
+      battlefield: createClearedBattlefield(),
+    };
+    const terrainRes = applyEntryAbilityPromptInArena({
+      arena: terrainArena,
+      weather: 'none',
+      promptId: 'entry-grassy',
+    });
+    expect(terrainRes.applied).toBe(true);
+    expect(terrainRes.nextArena.battlefield?.terrain).toBe('grassy');
+    expect(terrainRes.nextArena.battlefield?.terrainRoundsLeft).toBe(5);
+  });
+});
+
 
 
 

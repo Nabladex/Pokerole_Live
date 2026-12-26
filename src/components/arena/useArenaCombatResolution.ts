@@ -106,8 +106,6 @@ export function useArenaCombatResolution({
     setWillSpentForRoll,
     skipTwoTurnCharge,
     overrideOutOfRange,
-    setTerrainRoundsLeft,
-    setScreenRoundsLeft,
     setPendingPivotSwitch,
     useZMoveNext,
     setUseZMoveNext,
@@ -230,11 +228,10 @@ export function useArenaCombatResolution({
     if (postRes.clearTerrain) {
       bfPatch.terrain = 'none';
       bfPatch.terrainRoundsLeft = 0;
-      setTerrainRoundsLeft(0);
     }
     if (postRes.nextTerrain) {
       bfPatch.terrain = postRes.nextTerrain;
-      setTerrainRoundsLeft(postRes.terrainRounds);
+      bfPatch.terrainRoundsLeft = postRes.terrainRounds;
     }
     if (postRes.clearAllHazards) {
       bfPatch.attackerHazards = [];
@@ -245,6 +242,7 @@ export function useArenaCombatResolution({
     if (postRes.clearAllScreens) {
       bfPatch.attackerScreens = [];
       bfPatch.defenderScreens = [];
+      bfPatch.screenRoundsLeft = { attacker: {}, defender: {} };
     }
     if (postRes.setAttackerTailwindRounds && postRes.setAttackerTailwindRounds > 0) {
       bfPatch.attackerTailwindRounds = postRes.setAttackerTailwindRounds;
@@ -255,13 +253,18 @@ export function useArenaCombatResolution({
     }
     if (postRes.addAttackerScreen) {
       const sc = postRes.addAttackerScreen;
-      if (!activeBattlefield.attackerScreens.includes(sc)) {
-        bfPatch.attackerScreens = [...activeBattlefield.attackerScreens, sc];
+      const baseAtkScreens = bfPatch.attackerScreens ?? activeBattlefield.attackerScreens;
+      if (!baseAtkScreens.includes(sc)) {
+        bfPatch.attackerScreens = [...baseAtkScreens, sc];
       }
-      setScreenRoundsLeft((prev) => ({
-        ...prev,
-        attacker: { ...prev.attacker, [sc]: postRes.screenRounds },
-      }));
+      const baseScreenTimers = bfPatch.screenRoundsLeft ?? activeBattlefield.screenRoundsLeft;
+      bfPatch.screenRoundsLeft = {
+        attacker: {
+          ...(baseScreenTimers?.attacker ?? {}),
+          [sc]: postRes.screenRounds,
+        },
+        defender: { ...(baseScreenTimers?.defender ?? {}) },
+      };
     }
     if (postRes.addDefenderHazard) {
       const hz = postRes.addDefenderHazard;

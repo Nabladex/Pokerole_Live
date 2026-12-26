@@ -52,7 +52,6 @@ import type {
   BattlefieldState,
   PokemonInstance,
   PokemonSpecies,
-  ScreenId,
   TurnTrackerState,
 } from '../../types';
 import {
@@ -173,6 +172,12 @@ describe('useArenaEndRound atomic round transition regression tests', () => {
     const bf: BattlefieldState = {
       ...createClearedBattlefield(),
       terrain: 'electric',
+      weatherRoundsLeft: 1,
+      terrainRoundsLeft: 1,
+      screenRoundsLeft: {
+        attacker: { reflect: 1 },
+        defender: { 'light-screen': 2 },
+      },
       attackerTailwindRounds: 1,
       attackerScreens: ['reflect'],
       defenderScreens: ['light-screen'],
@@ -256,15 +261,6 @@ describe('useArenaEndRound atomic round transition regression tests', () => {
       roomDoc,
     });
 
-    let weatherRoundsLeft = 1;
-    let terrainRoundsLeft = 1;
-    let screenRoundsLeft: Record<
-      'attacker' | 'defender',
-      Partial<Record<ScreenId, number>>
-    > = {
-      attacker: { reflect: 1 },
-      defender: { 'light-screen': 2 },
-    };
     const onResetForNewRound = vi.fn();
 
     const params: UseArenaEndRoundParams = {
@@ -294,18 +290,6 @@ describe('useArenaEndRound atomic round transition regression tests', () => {
         attackerId: 'master-1:atk-1',
         defenderId: 'wild:def-1',
       }),
-      weatherRoundsLeft,
-      setWeatherRoundsLeft: (v) => {
-        weatherRoundsLeft = v;
-      },
-      terrainRoundsLeft,
-      setTerrainRoundsLeft: (v) => {
-        terrainRoundsLeft = v;
-      },
-      screenRoundsLeft,
-      setScreenRoundsLeft: (v) => {
-        screenRoundsLeft = v;
-      },
       applyHeldBerryCheck: (pokemon) => ({ pokemon, logText: null }),
       commitEndRoundUnified: async (payload) => {
         const res = await useRoomStore.getState().commitRoomEndRound(payload);
@@ -361,10 +345,10 @@ describe('useArenaEndRound atomic round transition regression tests', () => {
     const savedDef = (written.wildRoster as PokemonInstance[])[0];
     expect(savedDef.currentHp).toBe(3);
 
-    // Local timers & UI reset
-    expect(weatherRoundsLeft).toBe(0);
-    expect(terrainRoundsLeft).toBe(0);
-    expect(screenRoundsLeft).toEqual({
+    // Persisted timers & UI reset
+    expect(nextArena.battlefield?.weatherRoundsLeft).toBe(0);
+    expect(nextArena.battlefield?.terrainRoundsLeft).toBe(0);
+    expect(nextArena.battlefield?.screenRoundsLeft).toEqual({
       attacker: {},
       defender: { 'light-screen': 1 },
     });
@@ -476,12 +460,6 @@ describe('useArenaEndRound atomic round transition regression tests', () => {
         attackerId: 'master-1:p1-a',
         defenderId: 'wild:w-1',
       }),
-      weatherRoundsLeft: 0,
-      setWeatherRoundsLeft: vi.fn(),
-      terrainRoundsLeft: 0,
-      setTerrainRoundsLeft: vi.fn(),
-      screenRoundsLeft: { attacker: {}, defender: {} },
-      setScreenRoundsLeft: vi.fn(),
       applyHeldBerryCheck: (pokemon) => ({ pokemon, logText: null }),
       commitEndRoundUnified: async (payload) => {
         const res = await useRoomStore.getState().commitRoomEndRound(payload);
@@ -535,6 +513,8 @@ describe('useArenaEndRound atomic round transition regression tests', () => {
     const bf: BattlefieldState = {
       ...createClearedBattlefield(),
       terrain: 'grassy',
+      weatherRoundsLeft: 1,
+      terrainRoundsLeft: 1,
       attackerTailwindRounds: 1,
     };
 
@@ -585,12 +565,6 @@ describe('useArenaEndRound atomic round transition regression tests', () => {
           attackerId: 'off-atk',
           defenderId: 'off-def',
         }),
-        weatherRoundsLeft: 1,
-        setWeatherRoundsLeft: vi.fn(),
-        terrainRoundsLeft: 1,
-        setTerrainRoundsLeft: vi.fn(),
-        screenRoundsLeft: { attacker: {}, defender: {} },
-        setScreenRoundsLeft: vi.fn(),
         applyHeldBerryCheck: (pokemon) => ({ pokemon, logText: null }),
         commitEndRoundUnified: async (payload) => {
           commitLocalEndRound(payload);
@@ -623,6 +597,8 @@ describe('useArenaEndRound atomic round transition regression tests', () => {
     expect(st.arena.round).toBe(2);
     expect(st.arena.attackerModifiers.dexterity).toBe(1);
     expect(st.arena.battlefield?.terrain).toBe('none');
+    expect(st.arena.battlefield?.weatherRoundsLeft).toBe(0);
+    expect(st.arena.battlefield?.terrainRoundsLeft).toBe(0);
     expect(st.arena.battlefield?.attackerTailwindRounds).toBe(0);
     expect(st.arena.combatLog[0].text).toContain('Fine Round 1 → Inizia Round 2.');
     expect(st.arena.combatLog[0].text).toContain('Il Meteo torna normale.');
@@ -683,12 +659,6 @@ describe('useArenaEndRound atomic round transition regression tests', () => {
         attackerId: 'dyn-atk',
         defenderId: 'dyn-def',
       }),
-      weatherRoundsLeft: 0,
-      setWeatherRoundsLeft: vi.fn(),
-      terrainRoundsLeft: 0,
-      setTerrainRoundsLeft: vi.fn(),
-      screenRoundsLeft: { attacker: {}, defender: {} },
-      setScreenRoundsLeft: vi.fn(),
       applyHeldBerryCheck: (pokemon) => ({ pokemon, logText: null }),
       commitEndRoundUnified: async (payload) => {
         capturedBfPatch = payload.battlefieldPatch;
@@ -739,5 +709,78 @@ describe('useArenaEndRound atomic round transition regression tests', () => {
       kind: 'gigamax',
       roundsRemaining: 1,
     });
+  });
+
+  it('preserves untimed manual weather and screens (0 or absent timers) across end of round', async () => {
+    const atk = makeMon('man-atk', 'Pikachu', { currentHp: 6 });
+    const def = makeMon('man-def', 'Eevee', { currentHp: 6 });
+    const bf: BattlefieldState = {
+      ...createClearedBattlefield(),
+      terrain: 'misty',
+      attackerScreens: ['reflect'],
+      defenderScreens: ['light-screen'],
+    };
+
+    useGameStore.setState({
+      team: [atk],
+      wildRoster: [def],
+      weather: 'rain',
+      arena: {
+        ...createEmptyArenaState(),
+        round: 1,
+        attackerId: 'man-atk',
+        defenderId: 'man-def',
+        battlefield: bf,
+      },
+    });
+
+    await executeArenaEndRound({
+      data: TEST_GAME_DATA,
+      activeArena: useGameStore.getState().arena,
+      activeWeather: 'rain',
+      activeBattlefield: bf,
+      activeDefenseMode: 'videogame',
+      activeTurnTracker: useGameStore.getState().arena.turnTracker!,
+      activeTurnEntry: null,
+      canAdvanceCurrentTurn: true,
+      trickRoomActive: false,
+      attacker: atk,
+      defender: def,
+      attackerRefId: 'man-atk',
+      defenderRefId: 'man-def',
+      attackerSpecies: TEST_SPECIES,
+      defenderSpecies: TEST_SPECIES,
+      attackerMaxHp: 6,
+      defenderMaxHp: 6,
+      combatantsById: {
+        'man-atk': atk,
+        'man-def': def,
+      },
+      battleSides: resolveBattleSides({
+        battlefield: bf,
+        attackerId: 'man-atk',
+        defenderId: 'man-def',
+      }),
+      applyHeldBerryCheck: (pokemon) => ({ pokemon, logText: null }),
+      commitEndRoundUnified: async (payload) => {
+        commitLocalEndRound(payload);
+        return { ok: true };
+      },
+      mutateCombatantPokemon: vi.fn(),
+      patchBattlefield: vi.fn(),
+      patchLiveBattle: vi.fn(),
+      buildHpByRefId: () => ({}),
+      syncTurnTrackerUpdate: vi.fn(),
+      resolveCombatantByRef: () => null,
+      logCombatEvent: vi.fn(),
+      onResetForNewRound: vi.fn(),
+      onResetForTurnAdvance: vi.fn(),
+    });
+
+    const st = useGameStore.getState();
+    expect(st.weather).toBe('rain');
+    expect(st.arena.battlefield?.terrain).toBe('misty');
+    expect(st.arena.battlefield?.attackerScreens).toEqual(['reflect']);
+    expect(st.arena.battlefield?.defenderScreens).toEqual(['light-screen']);
   });
 });

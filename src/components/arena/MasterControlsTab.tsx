@@ -44,9 +44,7 @@ export function MasterControlsTab({ ctx }: { ctx: MasterUiCtx }) {
     effectiveAttackerInit,
     effectiveDefenderInit,
     terrainRoundsLeft,
-    setTerrainRoundsLeft,
     screenRoundsLeft,
-    setScreenRoundsLeft,
     attackerDerived,
     defenderDerived,
     mutateCombatantPokemon,
@@ -185,8 +183,10 @@ export function MasterControlsTab({ ctx }: { ctx: MasterUiCtx }) {
               value={activeBattlefield.terrain}
               onChange={(e) => {
                 const t = e.target.value as TerrainId;
-                setTerrainRoundsLeft(t === 'none' ? 0 : 5);
-                patchBattlefield({ terrain: t });
+                patchBattlefield({
+                  terrain: t,
+                  terrainRoundsLeft: t === 'none' ? 0 : 5,
+                });
               }}
               className="w-full rounded-lg border border-[var(--pr-border-strong)] bg-[var(--pr-surface)] px-2.5 py-1.5 text-xs text-[var(--pr-text)]"
             >
@@ -285,14 +285,19 @@ export function MasterControlsTab({ ctx }: { ctx: MasterUiCtx }) {
                           const next = active
                             ? activeBattlefield.defenderScreens.filter((x) => x !== sc)
                             : [...activeBattlefield.defenderScreens, sc];
-                          if (active) {
-                            setScreenRoundsLeft((prev) => {
-                              const nextDef = { ...prev.defender };
-                              delete nextDef[sc];
-                              return { ...prev, defender: nextDef };
+                          if (active && sc in screenRoundsLeft.defender) {
+                            const nextDef = { ...screenRoundsLeft.defender };
+                            delete nextDef[sc];
+                            patchBattlefield({
+                              defenderScreens: next,
+                              screenRoundsLeft: {
+                                attacker: { ...screenRoundsLeft.attacker },
+                                defender: nextDef,
+                              },
                             });
+                          } else {
+                            patchBattlefield({ defenderScreens: next });
                           }
-                          patchBattlefield({ defenderScreens: next });
                         }}
                         className={`pr-btn-compact rounded-md px-2 py-1 text-[11px] font-semibold ${
                           active
@@ -326,14 +331,19 @@ export function MasterControlsTab({ ctx }: { ctx: MasterUiCtx }) {
                           const next = active
                             ? activeBattlefield.attackerScreens.filter((x) => x !== sc)
                             : [...activeBattlefield.attackerScreens, sc];
-                          if (active) {
-                            setScreenRoundsLeft((prev) => {
-                              const nextAtk = { ...prev.attacker };
-                              delete nextAtk[sc];
-                              return { ...prev, attacker: nextAtk };
+                          if (active && sc in screenRoundsLeft.attacker) {
+                            const nextAtk = { ...screenRoundsLeft.attacker };
+                            delete nextAtk[sc];
+                            patchBattlefield({
+                              attackerScreens: next,
+                              screenRoundsLeft: {
+                                attacker: nextAtk,
+                                defender: { ...screenRoundsLeft.defender },
+                              },
                             });
+                          } else {
+                            patchBattlefield({ attackerScreens: next });
                           }
-                          patchBattlefield({ attackerScreens: next });
                         }}
                         className={`pr-btn-compact rounded-md px-2 py-1 text-[11px] font-semibold ${
                           active

@@ -495,7 +495,12 @@ export function resolveCombatHitResolutionState(params: {
       bfDirty = true;
     }
     if (post.clearAllScreens) {
-      bf = { ...bf, attackerScreens: [], defenderScreens: [] };
+      bf = {
+        ...bf,
+        attackerScreens: [],
+        defenderScreens: [],
+        screenRoundsLeft: { attacker: {}, defender: {} },
+      };
       bfDirty = true;
     }
     if (post.setAttackerTailwindRounds && post.setAttackerTailwindRounds > 0) {

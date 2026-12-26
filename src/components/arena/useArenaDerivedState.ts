@@ -640,12 +640,24 @@ export function useArenaDerivedState(data: GameData) {
   const [skipTwoTurnCharge, setSkipTwoTurnCharge] = useState(false);
   const [overrideOutOfRange, setOverrideOutOfRange] = useState(false);
 
-  // Round counters for automatic Weather / Terrain / Screens & pending Pivot Switch
-  const [weatherRoundsLeft, setWeatherRoundsLeft] = useState<number>(0);
-  const [terrainRoundsLeft, setTerrainRoundsLeft] = useState<number>(0);
-  const [screenRoundsLeft, setScreenRoundsLeft] = useState<
+  // Round counters for automatic Weather / Terrain / Screens (derived from persisted BattlefieldState)
+  const weatherRoundsLeft = Math.max(
+    0,
+    Math.floor(activeBattlefield.weatherRoundsLeft ?? 0),
+  );
+  const terrainRoundsLeft = Math.max(
+    0,
+    Math.floor(activeBattlefield.terrainRoundsLeft ?? 0),
+  );
+  const screenRoundsLeft = useMemo<
     Record<'attacker' | 'defender', Partial<Record<ScreenId, number>>>
-  >({ attacker: {}, defender: {} });
+  >(
+    () => ({
+      attacker: { ...(activeBattlefield.screenRoundsLeft?.attacker ?? {}) },
+      defender: { ...(activeBattlefield.screenRoundsLeft?.defender ?? {}) },
+    }),
+    [activeBattlefield.screenRoundsLeft],
+  );
   const [pendingPivotSwitch, setPendingPivotSwitch] = useState<{
     side: 'attacker';
     fromRefId: string;
@@ -1105,15 +1117,19 @@ export function useArenaDerivedState(data: GameData) {
   };
 
   const applyWeatherChangeUnified = (w: WeatherId, roundsOverride?: number) => {
-    if (w === 'none') {
-      setWeatherRoundsLeft(0);
-    } else if (roundsOverride !== undefined) {
-      setWeatherRoundsLeft(roundsOverride);
-    }
+    const nextWeatherRounds =
+      w === 'none'
+        ? 0
+        : roundsOverride !== undefined
+          ? Math.max(0, Math.floor(roundsOverride))
+          : 0;
     if (isLive) {
       void setRoomWeather(w);
     } else {
       setWeather(w);
+    }
+    if (nextWeatherRounds !== weatherRoundsLeft) {
+      patchBattlefield({ weatherRoundsLeft: nextWeatherRounds });
     }
     if (w === 'hail') {
       restoreIceFaceOnHail();
@@ -1435,11 +1451,8 @@ export function useArenaDerivedState(data: GameData) {
     overrideOutOfRange,
     setOverrideOutOfRange,
     weatherRoundsLeft,
-    setWeatherRoundsLeft,
     terrainRoundsLeft,
-    setTerrainRoundsLeft,
     screenRoundsLeft,
-    setScreenRoundsLeft,
     pendingPivotSwitch,
     setPendingPivotSwitch,
     pendingEmergencyPivot,

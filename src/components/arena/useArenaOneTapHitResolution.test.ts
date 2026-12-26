@@ -181,9 +181,6 @@ function buildDerivedMock(overrides: Partial<ArenaDerivedState> = {}) {
     setPostMoveAppliedForRoll: vi.fn(),
     setHitResolved: vi.fn(),
     setWillSpentForRoll: vi.fn(),
-    setWeatherRoundsLeft: vi.fn(),
-    setTerrainRoundsLeft: vi.fn(),
-    setScreenRoundsLeft: vi.fn(),
     setPendingPivotSwitch: vi.fn(),
     setPendingEmergencyPivot: vi.fn(),
     setUseZMoveNext: vi.fn(),
@@ -416,7 +413,6 @@ describe('useArenaOneTapHitResolution — transaction failure gating', () => {
 
     expect(spies.commitRoomMultiTargetCombatHit).toHaveBeenCalledTimes(1);
     expect(spies.setRoomWeather).not.toHaveBeenCalled();
-    expect(spies.setWeatherRoundsLeft).not.toHaveBeenCalled();
     expect(spies.setWillSpentForRoll).not.toHaveBeenCalled();
     expect(spies.setUseZMoveNext).not.toHaveBeenCalled();
     expect(spies.setLastMultiHitSummary).not.toHaveBeenCalled();
@@ -440,6 +436,9 @@ describe('useArenaOneTapHitResolution — transaction failure gating', () => {
     expect(spies.commitRoomMultiTargetCombatHit).toHaveBeenLastCalledWith(
       expect.objectContaining({
         weather: 'rain',
+        battlefieldPatch: expect.objectContaining({
+          weatherRoundsLeft: 4,
+        }),
         liveBattlePatch: {
           damageApplied: true,
           effectsApplied: true,
@@ -449,7 +448,6 @@ describe('useArenaOneTapHitResolution — transaction failure gating', () => {
     );
     expect(hook.resolveHitError).toBeNull();
     expect(spies.setRoomWeather).not.toHaveBeenCalled();
-    expect(spies.setWeatherRoundsLeft).toHaveBeenCalledTimes(1);
     expect(spies.setWillSpentForRoll).toHaveBeenCalledWith(true);
     expect(spies.setUseZMoveNext).toHaveBeenCalledWith(false);
     expect(spies.setLastMultiHitSummary).toHaveBeenCalledTimes(1);
@@ -612,5 +610,70 @@ describe('useArenaOneTapHitResolution — offline mode fallback', () => {
       effectsApplied: true,
       hitResolved: true,
     });
+  });
+
+  it('single-target hit resolution persists terrainRoundsLeft and screenRoundsLeft in arenaPatch.battlefield', async () => {
+    const { derived: terrainDerived, spies: terrainSpies } = buildDerivedMock({
+      isLive: false,
+      selectedMove: makeMove({
+        id: 'grassy-terrain',
+        name: 'Grassy Terrain',
+        nameIt: 'Campo Erboso',
+        type: 'Grass',
+        category: 'Support',
+        power: 0,
+        target: 'battlefield',
+        effectIt: 'Sets Grassy Terrain for 5 rounds.',
+      }),
+    });
+    terrainSpies.commitHitResolutionUnified.mockResolvedValueOnce({ ok: true });
+
+    const terrainHook = renderHook(terrainDerived);
+    await terrainHook.handleResolveHitOneTap();
+
+    expect(terrainSpies.commitHitResolutionUnified).toHaveBeenCalledTimes(1);
+    expect(terrainSpies.commitHitResolutionUnified).toHaveBeenCalledWith(
+      expect.objectContaining({
+        arenaPatch: expect.objectContaining({
+          battlefield: expect.objectContaining({
+            terrain: 'grassy',
+            terrainRoundsLeft: 4,
+          }),
+        }),
+      }),
+    );
+
+    const { derived: screenDerived, spies: screenSpies } = buildDerivedMock({
+      isLive: false,
+      selectedMove: makeMove({
+        id: 'reflect',
+        name: 'Reflect',
+        nameIt: 'Riflesso',
+        type: 'Psychic',
+        category: 'Support',
+        power: 0,
+        target: 'self',
+        effectIt: 'Raises physical Defense for 4 rounds.',
+      }),
+    });
+    screenSpies.commitHitResolutionUnified.mockResolvedValueOnce({ ok: true });
+
+    const screenHook = renderHook(screenDerived);
+    await screenHook.handleResolveHitOneTap();
+
+    expect(screenSpies.commitHitResolutionUnified).toHaveBeenCalledTimes(1);
+    expect(screenSpies.commitHitResolutionUnified).toHaveBeenCalledWith(
+      expect.objectContaining({
+        arenaPatch: expect.objectContaining({
+          battlefield: expect.objectContaining({
+            attackerScreens: ['reflect'],
+            screenRoundsLeft: {
+              attacker: { reflect: 4 },
+              defender: {},
+            },
+          }),
+        }),
+      }),
+    );
   });
 });

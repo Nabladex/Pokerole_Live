@@ -56,7 +56,6 @@ import {
   type DetailedStatModifiers,
   type PendingReactionPrompt,
   type PokemonInstance,
-  type ScreenId,
   type StatModifiers,
   type TargetRedirectionEffect,
   type WeatherId,
@@ -101,9 +100,6 @@ export function useArenaOneTapHitResolution({
     setHitResolved,
     willSpentForRoll,
     setWillSpentForRoll,
-    setWeatherRoundsLeft,
-    setTerrainRoundsLeft,
-    setScreenRoundsLeft,
     setPendingPivotSwitch,
     setPendingEmergencyPivot,
     useZMoveNext,
@@ -441,9 +437,6 @@ export function useArenaOneTapHitResolution({
       }> = [];
 
       let batchWillSpent = false;
-      let batchWeatherRounds: number | null = null;
-      let batchTerrainRounds: number | null = null;
-      const batchAttackerScreensRounds: Partial<Record<ScreenId, number>> = {};
 
       // Charge Will Point once even if all targets negated/absorbed
       if (
@@ -899,20 +892,38 @@ export function useArenaOneTapHitResolution({
           if (item.isFirstActiveTarget) {
             if (postRes.nextWeather) {
               batchWeather = postRes.nextWeather;
-              batchWeatherRounds = postRes.weatherRounds;
+              nextBf.weatherRoundsLeft = postRes.weatherRounds;
+              bfChanged = true;
+            }
+            if (postRes.clearTerrain) {
+              nextBf.terrain = 'none';
+              nextBf.terrainRoundsLeft = 0;
+              bfChanged = true;
             }
             if (postRes.nextTerrain) {
               nextBf.terrain = postRes.nextTerrain;
+              nextBf.terrainRoundsLeft = postRes.terrainRounds;
               bfChanged = true;
-              batchTerrainRounds = postRes.terrainRounds;
+            }
+            if (postRes.clearAllScreens) {
+              nextBf.attackerScreens = [];
+              nextBf.defenderScreens = [];
+              nextBf.screenRoundsLeft = { attacker: {}, defender: {} };
+              bfChanged = true;
             }
             if (postRes.addAttackerScreen) {
               const sc = postRes.addAttackerScreen;
               if (!nextBf.attackerScreens.includes(sc)) {
                 nextBf.attackerScreens = [...nextBf.attackerScreens, sc];
-                bfChanged = true;
               }
-              batchAttackerScreensRounds[sc] = postRes.screenRounds;
+              nextBf.screenRoundsLeft = {
+                attacker: {
+                  ...(nextBf.screenRoundsLeft?.attacker ?? {}),
+                  [sc]: postRes.screenRounds,
+                },
+                defender: { ...(nextBf.screenRoundsLeft?.defender ?? {}) },
+              };
+              bfChanged = true;
             }
             if (postRes.addDefenderHazard) {
               const hz = postRes.addDefenderHazard;
@@ -1117,18 +1128,6 @@ export function useArenaOneTapHitResolution({
       if (zMoveConsumed) {
         setUseZMoveNext(false);
       }
-      if (batchWeatherRounds !== null) {
-        setWeatherRoundsLeft(batchWeatherRounds);
-      }
-      if (batchTerrainRounds !== null) {
-        setTerrainRoundsLeft(batchTerrainRounds);
-      }
-      if (Object.keys(batchAttackerScreensRounds).length > 0) {
-        setScreenRoundsLeft((prev) => ({
-          ...prev,
-          attacker: { ...prev.attacker, ...batchAttackerScreensRounds },
-        }));
-      }
 
       setLastMultiHitSummary({
         moveName: selectedMove.nameIt,
@@ -1185,9 +1184,6 @@ export function useArenaOneTapHitResolution({
     let modifiersChanged = false;
     let battlefieldChanged = false;
     let singleConsumedZMove = false;
-    let singleWeatherRounds: number | null = null;
-    let singleTerrainRounds: number | null = null;
-    let singleAttackerScreenUpdate: { screen: ScreenId; rounds: number } | null = null;
     let deferredPendingPivot: Parameters<typeof setPendingPivotSwitch>[0] = null;
 
     const logEntries: CombatLogEntry[] = [];
@@ -1568,12 +1564,24 @@ export function useArenaOneTapHitResolution({
       }
       if (postRes.nextWeather) {
         nextWeather = postRes.nextWeather;
-        singleWeatherRounds = postRes.weatherRounds;
+        nextBattlefield.weatherRoundsLeft = postRes.weatherRounds;
+        battlefieldChanged = true;
+      }
+      if (postRes.clearTerrain) {
+        nextBattlefield.terrain = 'none';
+        nextBattlefield.terrainRoundsLeft = 0;
+        battlefieldChanged = true;
       }
       if (postRes.nextTerrain) {
         nextBattlefield.terrain = postRes.nextTerrain;
+        nextBattlefield.terrainRoundsLeft = postRes.terrainRounds;
         battlefieldChanged = true;
-        singleTerrainRounds = postRes.terrainRounds;
+      }
+      if (postRes.clearAllScreens) {
+        nextBattlefield.attackerScreens = [];
+        nextBattlefield.defenderScreens = [];
+        nextBattlefield.screenRoundsLeft = { attacker: {}, defender: {} };
+        battlefieldChanged = true;
       }
       if (postRes.addAttackerScreen) {
         const sc = postRes.addAttackerScreen;
@@ -1582,9 +1590,15 @@ export function useArenaOneTapHitResolution({
             ...nextBattlefield.attackerScreens,
             sc,
           ];
-          battlefieldChanged = true;
         }
-        singleAttackerScreenUpdate = { screen: sc, rounds: postRes.screenRounds };
+        nextBattlefield.screenRoundsLeft = {
+          attacker: {
+            ...(nextBattlefield.screenRoundsLeft?.attacker ?? {}),
+            [sc]: postRes.screenRounds,
+          },
+          defender: { ...(nextBattlefield.screenRoundsLeft?.defender ?? {}) },
+        };
+        battlefieldChanged = true;
       }
       if (postRes.addDefenderHazard) {
         const hz = postRes.addDefenderHazard;
@@ -1853,19 +1867,6 @@ export function useArenaOneTapHitResolution({
     }
     if (singleWillSpent) {
       setWillSpentForRoll(true);
-    }
-    if (singleWeatherRounds !== null) {
-      setWeatherRoundsLeft(singleWeatherRounds);
-    }
-    if (singleTerrainRounds !== null) {
-      setTerrainRoundsLeft(singleTerrainRounds);
-    }
-    if (singleAttackerScreenUpdate) {
-      const { screen, rounds } = singleAttackerScreenUpdate;
-      setScreenRoundsLeft((prev) => ({
-        ...prev,
-        attacker: { ...prev.attacker, [screen]: rounds },
-      }));
     }
     if (deferredPendingPivot) {
       setPendingPivotSwitch(deferredPendingPivot);
