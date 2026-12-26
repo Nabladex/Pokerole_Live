@@ -23,6 +23,7 @@ import type {
   HudCardProps,
 } from './types';
 import {
+  MODIFIER_KEYS,
   STATUS_SHORT,
   resolveEffectiveMaxHpForPokemon,
   hpFillVar,
@@ -46,6 +47,7 @@ function HudCard({
   derived,
   ignoredPain,
   transform,
+  modifiers,
   data,
   hideNumbers = false,
   isActiveTurn = false,
@@ -317,6 +319,27 @@ function HudCard({
             Dolore −{Math.max(0, derived.pain.penalty - ignoredPain)}
           </span>
         )}
+        {!hideNumbers &&
+          modifiers &&
+          MODIFIER_KEYS.map(({ key, label }) => {
+            const val = modifiers[key] ?? 0;
+            if (!val) return null;
+            const isBuff = val > 0;
+            const formatted = isBuff ? `+${val}` : `${val}`;
+            return (
+              <span
+                key={`mod-${key}`}
+                title={`${label} ${formatted}`}
+                className={`font-mono-num rounded-md border px-1.5 py-0.5 text-[10px] font-bold ${
+                  isBuff
+                    ? 'border-[var(--pr-accent-emerald)]/50 bg-[var(--pr-chip-emerald-bg)] text-[var(--pr-accent-emerald-text)]'
+                    : 'border-[var(--pr-accent-crimson)]/50 bg-[var(--pr-chip-crimson-bg)] text-[var(--pr-accent-crimson-text)]'
+                }`}
+              >
+                {label} {formatted}
+              </span>
+            );
+          })}
         {pokemon.itemKnockedOff && (
           <span className="inline-flex items-center gap-1 rounded-md border border-[var(--pr-accent-crimson)]/45 bg-[var(--pr-accent-crimson)]/14 px-1.5 py-0.5 text-[10px] font-bold text-[var(--pr-accent-crimson-text)]">
             <span>🚫 Strumento rimosso</span>
@@ -975,6 +998,7 @@ export function BattlefieldFieldSection({
               derived={p.attackerDerived}
               ignoredPain={p.attackerIgnoredPain}
               transform={p.battlefield.attackerTransform}
+              modifiers={p.arena.attackerModifiers}
               data={p.data}
               hideNumbers={isEnemyDetailsHiddenForRef(p.attackerRefId, p.attacker)}
               isActiveTurn={Boolean(
@@ -1027,6 +1051,7 @@ export function BattlefieldFieldSection({
               derived={p.defenderDerived}
               ignoredPain={p.defenderIgnoredPain}
               transform={p.battlefield.defenderTransform}
+              modifiers={p.arena.defenderModifiers}
               data={p.data}
               hideNumbers={isEnemyDetailsHiddenForRef(p.defenderRefId, p.defender)}
               isActiveTurn={Boolean(

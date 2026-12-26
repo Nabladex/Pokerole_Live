@@ -269,6 +269,7 @@ export interface HudCardProps {
   derived: Derived | null;
   ignoredPain: number;
   transform?: ActiveTransformation;
+  modifiers?: StatModifiers;
   data: GameData;
   hideNumbers?: boolean;
   isActiveTurn?: boolean;
