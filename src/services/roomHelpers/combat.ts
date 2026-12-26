@@ -85,6 +85,7 @@ import {
 } from './normalize';
 import {
   DEFAULT_ROOM_PLAYER_MONEY,
+  VALID_WEATHER_IDS,
   buildRoomCombatants,
   createClearedBattlefield,
   createEmptyLiveBattle,
@@ -99,6 +100,7 @@ import {
   type RoomDocument,
   type RoomLiveBattleState,
 } from './shared';
+import { PLAYER_ALLOWED_COMBAT_LIVE_BATTLE_PATCH_KEYS } from './combatValidation';
 
 function buildLiveBattlePatchFirestoreFields(
   patch: Partial<RoomLiveBattleState> | undefined,
@@ -107,7 +109,15 @@ function buildLiveBattlePatchFirestoreFields(
   if (!patch) return {};
   const fields: Record<string, unknown> = {};
   for (const [key, value] of Object.entries(patch)) {
-    if (key === 'updatedAt' || value === undefined) continue;
+    if (
+      key === 'updatedAt' ||
+      value === undefined ||
+      !PLAYER_ALLOWED_COMBAT_LIVE_BATTLE_PATCH_KEYS.has(
+        key as keyof RoomLiveBattleState,
+      )
+    ) {
+      continue;
+    }
     fields[`liveBattle.${key}`] = value;
   }
   if (Object.keys(fields).length === 0) return {};
@@ -1962,15 +1972,45 @@ export function applyMultiTargetCombatHitInRoomDoc(
     now,
   );
 
+  let nextArena = res.nextArena;
+  let nextWeatherField: { weather: WeatherId } | Record<string, never> = {};
+  if (payload.weather !== undefined && VALID_WEATHER_IDS.has(payload.weather)) {
+    if (payload.weather === normalizedDoc.weather) {
+      nextWeatherField = { weather: payload.weather };
+    } else {
+      const weatherOverwrite = canOverwriteWeather(
+        normalizedDoc.weather,
+        payload.weather,
+        { masterOverride: false },
+      );
+      if (weatherOverwrite.allowed) {
+        nextWeatherField = { weather: payload.weather };
+      } else if (weatherOverwrite.reasonIt) {
+        nextArena = {
+          ...nextArena,
+          combatLog: [
+            makeLocalLogEntry(
+              nextArena.round,
+              'status',
+              `⚠️ ${weatherOverwrite.reasonIt}`,
+              now,
+            ),
+            ...(nextArena.combatLog ?? []),
+          ].slice(0, 40),
+        };
+      }
+    }
+  }
+
   return {
-    nextArena: res.nextArena,
+    nextArena,
     ...(res.updatedAttacker ? { updatedAttacker: res.updatedAttacker } : {}),
     updatedTargets: res.updatedTargets,
     firestoreFields: stripUndefined({
       ...syncRes.firestoreFields,
       ...liveBattleFields,
-      arena: res.nextArena,
-      ...(payload.weather !== undefined ? { weather: payload.weather } : {}),
+      arena: nextArena,
+      ...nextWeatherField,
       updatedAt: now,
     }),
   };

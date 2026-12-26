@@ -1,0 +1,684 @@
+import { canOverwriteWeather } from '../../engine/weather';
+import type {
+  ArenaState,
+  BattlefieldState,
+  MasterBattleOptions,
+  PendingEntryAbilityPrompt,
+  PokemonInstance,
+} from '../../types';
+import type {
+  CombatHitResolutionPayload,
+  MultiKoReplacementsPayload,
+  MultiTargetCombatHitPayload,
+} from './combat';
+import {
+  VALID_WEATHER_IDS,
+  buildRoomCombatants,
+  resolveRoomCombatant,
+  type RoomDocument,
+  type RoomLiveBattleState,
+  type RoomRole,
+} from './shared';
+
+export const PLAYER_COMBAT_MASTER_ONLY_ERROR =
+  'Azione consentita solo al Master della stanza.';
+export const PLAYER_COMBAT_OWNERSHIP_ONLY_ERROR =
+  'Puoi modificare solo il tuo allenatore e la tua squadra.';
+
+export interface PlayerCombatValidationContext {
+  roomDoc: RoomDocument | null;
+  playerId: string;
+  role?: RoomRole | null;
+}
+
+export const PLAYER_NON_OWNED_COMBAT_SAFE_KEYS: ReadonlyArray<
+  keyof PokemonInstance
+> = [
+  'currentHp',
+  'currentWill',
+  'lethalDamage',
+  'lethalDamageStabilized',
+  'statuses',
+  'flinched',
+  'trappedRounds',
+  'choiceLockedMoveId',
+  'chargingMove',
+  'outOfRange',
+  'itemKnockedOff',
+  'itemConsumedInBattle',
+  'leftoversHealedTotal',
+  'isSeeded',
+  'isCursed',
+  'isInfatuated',
+  'tauntedRounds',
+  'encoreRounds',
+  'substituteHp',
+  'perishSongRounds',
+  'transformedState',
+  'volatileAbilityId',
+  'disguiseBroken',
+  'iceFaceBroken',
+  'iceFaceHp',
+  'bladeFormeActive',
+  'emergencyExitTriggered',
+  'sturdyUsedThisScene',
+  'hitByCatastrofeThisBattle',
+  'lastDamageTakenThisRound',
+  'batonPassBoostLockRecipientId',
+  'healLockedUntilNextDay',
+  'battleHpHealedThisRound',
+];
+
+export const MASTER_BATTLE_OPTION_KEYS: ReadonlyArray<
+  keyof MasterBattleOptions
+> = [
+  'allowFreeTransformations',
+  'dynamaxSpotActive',
+  'hideMoveEffectiveness',
+  'freePokeballs',
+  'lockManualPokedexAdd',
+];
+
+export const PLAYER_ALLOWED_COMBAT_ARENA_PATCH_KEYS: ReadonlySet<
+  keyof ArenaState
+> = new Set([
+  'attackerActionNumber',
+  'defenderActionNumber',
+  'attackerModifiers',
+  'defenderModifiers',
+  'attackerModifierChannels',
+  'defenderModifierChannels',
+  'modifiersByRefId',
+  'modifierChannelsByRefId',
+  'battlefield',
+  'turnTracker',
+]);
+
+export const PLAYER_ALLOWED_COMBAT_LIVE_BATTLE_PATCH_KEYS: ReadonlySet<
+  keyof RoomLiveBattleState
+> = new Set([
+  'accuracyResult',
+  'reactionResult',
+  'damageResult',
+  'damageApplied',
+  'effectsApplied',
+  'hitResolved',
+  'lastActorName',
+]);
+
+function isPlainRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === 'object' && value !== null && !Array.isArray(value);
+}
+
+function isNonNullObject(value: unknown): boolean {
+  return typeof value === 'object' && value !== null && !Array.isArray(value);
+}
+
+export function isBattleActiveInRoomDoc(
+  roomDoc: RoomDocument | null | undefined,
+): boolean {
+  return roomDoc?.arena?.battleStatus === 'active';
+}
+
+export function isPokemonOwnedByPlayerInRoomDoc(
+  roomDoc: RoomDocument | null | undefined,
+  playerId: string | null | undefined,
+  refId: string | null | undefined,
+): boolean {
+  if (!refId || !playerId) return false;
+  if (refId.startsWith(`${playerId}:`)) {
+    return refId.length > playerId.length + 1;
+  }
+  const ownTeam = roomDoc?.players?.[playerId]?.team ?? [];
+  if (!refId.includes(':') && ownTeam.some((p) => p.instanceId === refId)) {
+    return true;
+  }
+  return false;
+}
+
+export function isActiveArenaCombatantRefInRoomDoc(
+  roomDoc: RoomDocument | null | undefined,
+  refId: string | null | undefined,
+): boolean {
+  if (!refId) return false;
+  const arena = roomDoc?.arena;
+  if (!arena) return false;
+  if (arena.attackerId === refId || arena.defenderId === refId) return true;
+
+  const bf = arena.battlefield;
+  if (bf) {
+    if (bf.selectedTargetIds?.includes(refId)) return true;
+    if (bf.allySideIds?.includes(refId)) return true;
+    if (bf.foeSideIds?.includes(refId)) return true;
+    if (bf.extraAttackerIds?.includes(refId)) return true;
+    if (bf.extraDefenderIds?.includes(refId)) return true;
+  }
+
+  if (arena.turnTracker?.entries?.some((e) => e.refId === refId)) {
+    return true;
+  }
+
+  if (
+    arena.pendingReaction &&
+    (arena.pendingReaction.attackerRefId === refId ||
+      arena.pendingReaction.defenderRefId === refId)
+  ) {
+    return true;
+  }
+
+  if (
+    arena.pendingReactions?.some(
+      (r) => r.attackerRefId === refId || r.defenderRefId === refId,
+    )
+  ) {
+    return true;
+  }
+
+  return false;
+}
+
+export function isPokemonRefAllowedForPlayerInRoomDoc(
+  context: PlayerCombatValidationContext,
+  refId: string,
+): boolean {
+  if (context.role === 'master') return true;
+  if (isPokemonOwnedByPlayerInRoomDoc(context.roomDoc, context.playerId, refId)) {
+    return true;
+  }
+  return isActiveArenaCombatantRefInRoomDoc(context.roomDoc, refId);
+}
+
+export function restrictToBattleSafePokemonFields(
+  prev: PokemonInstance,
+  candidate: PokemonInstance,
+): PokemonInstance {
+  const next: PokemonInstance = { ...prev };
+  for (const key of PLAYER_NON_OWNED_COMBAT_SAFE_KEYS) {
+    if (key in candidate) {
+      if (candidate[key] === undefined) {
+        delete next[key];
+      } else {
+        (next as unknown as Record<string, unknown>)[key] = candidate[key];
+      }
+    }
+  }
+  return next;
+}
+
+export function sanitizePlayerLiveBattlePatch(
+  candidate: unknown,
+):
+  | { ok: true; liveBattlePatch: Partial<RoomLiveBattleState> }
+  | { ok: false } {
+  if (!isPlainRecord(candidate)) {
+    return { ok: false };
+  }
+  const sanitized: Partial<RoomLiveBattleState> = {};
+  for (const [key, value] of Object.entries(candidate)) {
+    if (value === undefined) continue;
+    if (
+      !PLAYER_ALLOWED_COMBAT_LIVE_BATTLE_PATCH_KEYS.has(
+        key as keyof RoomLiveBattleState,
+      )
+    ) {
+      return { ok: false };
+    }
+    (sanitized as Record<string, unknown>)[key] = value;
+  }
+  return { ok: true, liveBattlePatch: sanitized };
+}
+
+export function sanitizePlayerCombatPokemon(
+  context: PlayerCombatValidationContext,
+  candidate: PokemonInstance,
+  explicitRefId?: string,
+): { ok: true; pokemon: PokemonInstance; owned: boolean } | { ok: false } {
+  if (context.role === 'master') {
+    return { ok: true, pokemon: candidate, owned: true };
+  }
+  if (!context.roomDoc || !isNonNullObject(candidate)) return { ok: false };
+  const combatants = buildRoomCombatants(context.roomDoc, context.playerId);
+  const resolved = resolveRoomCombatant(
+    combatants,
+    explicitRefId ?? candidate.instanceId,
+  );
+  if (!resolved) return { ok: false };
+  if (
+    isPokemonOwnedByPlayerInRoomDoc(
+      context.roomDoc,
+      context.playerId,
+      resolved.refId,
+    )
+  ) {
+    return { ok: true, pokemon: candidate, owned: true };
+  }
+  if (isPokemonRefAllowedForPlayerInRoomDoc(context, resolved.refId)) {
+    return {
+      ok: true,
+      pokemon: restrictToBattleSafePokemonFields(resolved.pokemon, candidate),
+      owned: false,
+    };
+  }
+  return { ok: false };
+}
+
+export function sanitizePlayerCombatBattlefield<
+  T extends Partial<BattlefieldState>,
+>(
+  context: PlayerCombatValidationContext,
+  candidate: T,
+): { ok: true; battlefield: T } | { ok: false } {
+  if (!isNonNullObject(candidate)) {
+    return { ok: false };
+  }
+  const currentBf = context.roomDoc?.arena?.battlefield;
+  const sanitized = { ...candidate } as Record<string, unknown>;
+  for (const key of MASTER_BATTLE_OPTION_KEYS) {
+    if (key in sanitized && sanitized[key] !== undefined) {
+      if (sanitized[key] !== currentBf?.[key]) {
+        return { ok: false };
+      }
+      delete sanitized[key];
+    }
+  }
+  if (
+    candidate.battleFormat !== undefined &&
+    candidate.battleFormat !== currentBf?.battleFormat
+  ) {
+    return { ok: false };
+  }
+  if (
+    candidate.envChallenge !== undefined &&
+    candidate.envChallenge !== currentBf?.envChallenge
+  ) {
+    return { ok: false };
+  }
+  return { ok: true, battlefield: sanitized as T };
+}
+
+export function sanitizePlayerCombatHitPayload(
+  context: PlayerCombatValidationContext,
+  payload: CombatHitResolutionPayload,
+):
+  | { ok: true; payload: CombatHitResolutionPayload }
+  | { ok: false; errorMessage: string } {
+  if (!isNonNullObject(payload)) {
+    return { ok: false, errorMessage: PLAYER_COMBAT_MASTER_ONLY_ERROR };
+  }
+  if (!isBattleActiveInRoomDoc(context.roomDoc)) {
+    return { ok: false, errorMessage: PLAYER_COMBAT_MASTER_ONLY_ERROR };
+  }
+
+  if (payload.weather !== undefined) {
+    if (!VALID_WEATHER_IDS.has(payload.weather)) {
+      return { ok: false, errorMessage: PLAYER_COMBAT_MASTER_ONLY_ERROR };
+    }
+    const weatherOverwrite = canOverwriteWeather(
+      context.roomDoc?.weather,
+      payload.weather,
+      { masterOverride: false },
+    );
+    if (!weatherOverwrite.allowed) {
+      return { ok: false, errorMessage: PLAYER_COMBAT_MASTER_ONLY_ERROR };
+    }
+  }
+
+  let sanitizedLiveBattlePatch = payload.liveBattlePatch;
+  if (payload.liveBattlePatch !== undefined) {
+    const lbRes = sanitizePlayerLiveBattlePatch(payload.liveBattlePatch);
+    if (!lbRes.ok) {
+      return { ok: false, errorMessage: PLAYER_COMBAT_MASTER_ONLY_ERROR };
+    }
+    sanitizedLiveBattlePatch = lbRes.liveBattlePatch;
+  }
+
+  let sanitizedArenaPatch: Partial<ArenaState> | undefined = payload.arenaPatch;
+  if (payload.arenaPatch !== undefined) {
+    if (!isNonNullObject(payload.arenaPatch)) {
+      return { ok: false, errorMessage: PLAYER_COMBAT_MASTER_ONLY_ERROR };
+    }
+    const nextPatch: Partial<ArenaState> = {};
+    for (const key of Object.keys(payload.arenaPatch) as (keyof ArenaState)[]) {
+      const value = payload.arenaPatch[key];
+      if (value === undefined) continue;
+      if (!PLAYER_ALLOWED_COMBAT_ARENA_PATCH_KEYS.has(key)) {
+        return { ok: false, errorMessage: PLAYER_COMBAT_MASTER_ONLY_ERROR };
+      }
+      if (key === 'battlefield') {
+        if (!isNonNullObject(value)) {
+          return { ok: false, errorMessage: PLAYER_COMBAT_MASTER_ONLY_ERROR };
+        }
+        const bfRes = sanitizePlayerCombatBattlefield(
+          context,
+          value as BattlefieldState,
+        );
+        if (!bfRes.ok) {
+          return { ok: false, errorMessage: PLAYER_COMBAT_MASTER_ONLY_ERROR };
+        }
+        nextPatch.battlefield = bfRes.battlefield;
+      } else {
+        (nextPatch as Record<string, unknown>)[key] = value;
+      }
+    }
+    sanitizedArenaPatch = nextPatch;
+  }
+
+  let hasOwnedCombatant =
+    isPokemonOwnedByPlayerInRoomDoc(
+      context.roomDoc,
+      context.playerId,
+      context.roomDoc?.arena?.attackerId,
+    ) ||
+    isPokemonOwnedByPlayerInRoomDoc(
+      context.roomDoc,
+      context.playerId,
+      context.roomDoc?.arena?.defenderId,
+    );
+
+  let sanitizedAttacker = payload.attackerPokemon;
+  if (payload.attackerPokemon) {
+    const res = sanitizePlayerCombatPokemon(context, payload.attackerPokemon);
+    if (!res.ok) {
+      return { ok: false, errorMessage: PLAYER_COMBAT_OWNERSHIP_ONLY_ERROR };
+    }
+    sanitizedAttacker = res.pokemon;
+    if (res.owned) hasOwnedCombatant = true;
+  }
+
+  let sanitizedDefender = payload.defenderPokemon;
+  if (payload.defenderPokemon) {
+    const res = sanitizePlayerCombatPokemon(context, payload.defenderPokemon);
+    if (!res.ok) {
+      return { ok: false, errorMessage: PLAYER_COMBAT_OWNERSHIP_ONLY_ERROR };
+    }
+    sanitizedDefender = res.pokemon;
+    if (res.owned) hasOwnedCombatant = true;
+  }
+
+  let sanitizedExtra = payload.extraUpdatedPokemons;
+  if (payload.extraUpdatedPokemons !== undefined) {
+    if (!Array.isArray(payload.extraUpdatedPokemons)) {
+      return { ok: false, errorMessage: PLAYER_COMBAT_OWNERSHIP_ONLY_ERROR };
+    }
+    if (payload.extraUpdatedPokemons.length > 0) {
+      const nextExtra: PokemonInstance[] = [];
+      for (const mon of payload.extraUpdatedPokemons) {
+        const res = sanitizePlayerCombatPokemon(context, mon);
+        if (!res.ok) {
+          return { ok: false, errorMessage: PLAYER_COMBAT_OWNERSHIP_ONLY_ERROR };
+        }
+        nextExtra.push(res.pokemon);
+        if (res.owned) hasOwnedCombatant = true;
+      }
+      sanitizedExtra = nextExtra;
+    }
+  }
+
+  if (!hasOwnedCombatant) {
+    return { ok: false, errorMessage: PLAYER_COMBAT_OWNERSHIP_ONLY_ERROR };
+  }
+
+  const { masterOverride: _strippedMasterOverride, ...rest } = payload;
+  void _strippedMasterOverride;
+
+  return {
+    ok: true,
+    payload: {
+      ...rest,
+      ...(sanitizedAttacker !== undefined
+        ? { attackerPokemon: sanitizedAttacker }
+        : {}),
+      ...(sanitizedDefender !== undefined
+        ? { defenderPokemon: sanitizedDefender }
+        : {}),
+      ...(sanitizedExtra !== undefined
+        ? { extraUpdatedPokemons: sanitizedExtra }
+        : {}),
+      ...(sanitizedArenaPatch !== undefined
+        ? { arenaPatch: sanitizedArenaPatch }
+        : {}),
+      ...(sanitizedLiveBattlePatch !== undefined
+        ? { liveBattlePatch: sanitizedLiveBattlePatch }
+        : {}),
+    },
+  };
+}
+
+export function sanitizePlayerMultiTargetCombatHitPayload(
+  context: PlayerCombatValidationContext,
+  payload: MultiTargetCombatHitPayload,
+):
+  | { ok: true; payload: MultiTargetCombatHitPayload }
+  | { ok: false; errorMessage: string } {
+  if (!isNonNullObject(payload)) {
+    return { ok: false, errorMessage: PLAYER_COMBAT_MASTER_ONLY_ERROR };
+  }
+  if (!isBattleActiveInRoomDoc(context.roomDoc)) {
+    return { ok: false, errorMessage: PLAYER_COMBAT_MASTER_ONLY_ERROR };
+  }
+  if (payload.weather !== undefined) {
+    if (!VALID_WEATHER_IDS.has(payload.weather)) {
+      return { ok: false, errorMessage: PLAYER_COMBAT_MASTER_ONLY_ERROR };
+    }
+    const weatherOverwrite = canOverwriteWeather(
+      context.roomDoc?.weather,
+      payload.weather,
+      { masterOverride: false },
+    );
+    if (!weatherOverwrite.allowed) {
+      return { ok: false, errorMessage: PLAYER_COMBAT_MASTER_ONLY_ERROR };
+    }
+  }
+
+  let sanitizedLiveBattlePatch = payload.liveBattlePatch;
+  if (payload.liveBattlePatch !== undefined) {
+    const lbRes = sanitizePlayerLiveBattlePatch(payload.liveBattlePatch);
+    if (!lbRes.ok) {
+      return { ok: false, errorMessage: PLAYER_COMBAT_MASTER_ONLY_ERROR };
+    }
+    sanitizedLiveBattlePatch = lbRes.liveBattlePatch;
+  }
+
+  if (
+    !isPokemonOwnedByPlayerInRoomDoc(
+      context.roomDoc,
+      context.playerId,
+      payload.attackerRefId,
+    )
+  ) {
+    return { ok: false, errorMessage: PLAYER_COMBAT_OWNERSHIP_ONLY_ERROR };
+  }
+
+  if (!Array.isArray(payload.targetResolutions)) {
+    return { ok: false, errorMessage: PLAYER_COMBAT_OWNERSHIP_ONLY_ERROR };
+  }
+
+  let sanitizedBattlefieldPatch = payload.battlefieldPatch;
+  if (payload.battlefieldPatch !== undefined) {
+    const bfRes = sanitizePlayerCombatBattlefield(
+      context,
+      payload.battlefieldPatch,
+    );
+    if (!bfRes.ok) {
+      return { ok: false, errorMessage: PLAYER_COMBAT_MASTER_ONLY_ERROR };
+    }
+    sanitizedBattlefieldPatch = bfRes.battlefield;
+  }
+
+  let sanitizedAttacker = payload.updatedAttacker;
+  if (payload.updatedAttacker) {
+    const res = sanitizePlayerCombatPokemon(
+      context,
+      payload.updatedAttacker,
+      payload.attackerRefId,
+    );
+    if (!res.ok) {
+      return { ok: false, errorMessage: PLAYER_COMBAT_OWNERSHIP_ONLY_ERROR };
+    }
+    sanitizedAttacker = res.pokemon;
+  }
+
+  const sanitizedTargets = [];
+  for (const target of payload.targetResolutions) {
+    if (
+      !isNonNullObject(target) ||
+      typeof target.targetRefId !== 'string' ||
+      !isPokemonRefAllowedForPlayerInRoomDoc(context, target.targetRefId)
+    ) {
+      return { ok: false, errorMessage: PLAYER_COMBAT_OWNERSHIP_ONLY_ERROR };
+    }
+    if (target.updatedPokemon) {
+      const res = sanitizePlayerCombatPokemon(
+        context,
+        target.updatedPokemon,
+        target.targetRefId,
+      );
+      if (!res.ok) {
+        return { ok: false, errorMessage: PLAYER_COMBAT_OWNERSHIP_ONLY_ERROR };
+      }
+      sanitizedTargets.push({ ...target, updatedPokemon: res.pokemon });
+    } else {
+      sanitizedTargets.push(target);
+    }
+  }
+
+  return {
+    ok: true,
+    payload: {
+      ...payload,
+      ...(sanitizedAttacker !== undefined
+        ? { updatedAttacker: sanitizedAttacker }
+        : {}),
+      ...(sanitizedBattlefieldPatch !== undefined
+        ? { battlefieldPatch: sanitizedBattlefieldPatch }
+        : {}),
+      ...(sanitizedLiveBattlePatch !== undefined
+        ? { liveBattlePatch: sanitizedLiveBattlePatch }
+        : {}),
+      targetResolutions: sanitizedTargets,
+    },
+  };
+}
+
+export function areEntryAbilityPromptsAllowedForPlayerInRoomDoc(
+  context: PlayerCombatValidationContext,
+  prompts: readonly PendingEntryAbilityPrompt[],
+): boolean {
+  for (const prompt of prompts) {
+    if (
+      !prompt ||
+      !isPokemonOwnedByPlayerInRoomDoc(
+        context.roomDoc,
+        context.playerId,
+        prompt.combatantRefId,
+      )
+    ) {
+      return false;
+    }
+    if (
+      prompt.targetRefId &&
+      !isPokemonRefAllowedForPlayerInRoomDoc(context, prompt.targetRefId)
+    ) {
+      return false;
+    }
+    if (
+      prompt.targetRefIds &&
+      prompt.targetRefIds.some(
+        (ref) => !isPokemonRefAllowedForPlayerInRoomDoc(context, ref),
+      )
+    ) {
+      return false;
+    }
+  }
+  return true;
+}
+
+export function sanitizePlayerMultiKoReplacementsPayload(
+  context: PlayerCombatValidationContext,
+  payload: MultiKoReplacementsPayload,
+):
+  | { ok: true; payload: MultiKoReplacementsPayload }
+  | { ok: false; errorMessage: string } {
+  if (!isNonNullObject(payload)) {
+    return { ok: false, errorMessage: PLAYER_COMBAT_MASTER_ONLY_ERROR };
+  }
+  if (!isBattleActiveInRoomDoc(context.roomDoc)) {
+    return { ok: false, errorMessage: PLAYER_COMBAT_MASTER_ONLY_ERROR };
+  }
+  if (!Array.isArray(payload.replacements) || payload.replacements.length === 0) {
+    return { ok: false, errorMessage: PLAYER_COMBAT_OWNERSHIP_ONLY_ERROR };
+  }
+
+  const sanitizedReplacements = [];
+  for (const rep of payload.replacements) {
+    if (
+      !isNonNullObject(rep) ||
+      !isPokemonOwnedByPlayerInRoomDoc(
+        context.roomDoc,
+        context.playerId,
+        rep.replacedRefId,
+      ) ||
+      !isPokemonOwnedByPlayerInRoomDoc(
+        context.roomDoc,
+        context.playerId,
+        rep.replacementRefId,
+      )
+    ) {
+      return { ok: false, errorMessage: PLAYER_COMBAT_OWNERSHIP_ONLY_ERROR };
+    }
+    let outgoingPokemon = rep.outgoingPokemon;
+    if (rep.outgoingPokemon) {
+      const res = sanitizePlayerCombatPokemon(
+        context,
+        rep.outgoingPokemon,
+        rep.replacedRefId,
+      );
+      if (!res.ok) {
+        return { ok: false, errorMessage: PLAYER_COMBAT_OWNERSHIP_ONLY_ERROR };
+      }
+      outgoingPokemon = res.pokemon;
+    }
+    let updatedReplacementPokemon = rep.updatedReplacementPokemon;
+    if (rep.updatedReplacementPokemon) {
+      const res = sanitizePlayerCombatPokemon(
+        context,
+        rep.updatedReplacementPokemon,
+        rep.replacementRefId,
+      );
+      if (!res.ok) {
+        return { ok: false, errorMessage: PLAYER_COMBAT_OWNERSHIP_ONLY_ERROR };
+      }
+      updatedReplacementPokemon = res.pokemon;
+    }
+    sanitizedReplacements.push({
+      ...rep,
+      ...(outgoingPokemon !== undefined ? { outgoingPokemon } : {}),
+      ...(updatedReplacementPokemon !== undefined
+        ? { updatedReplacementPokemon }
+        : {}),
+    });
+  }
+
+  if (payload.entryAbilityPrompts !== undefined) {
+    if (!Array.isArray(payload.entryAbilityPrompts)) {
+      return { ok: false, errorMessage: PLAYER_COMBAT_OWNERSHIP_ONLY_ERROR };
+    }
+    if (
+      payload.entryAbilityPrompts.length > 0 &&
+      !areEntryAbilityPromptsAllowedForPlayerInRoomDoc(
+        context,
+        payload.entryAbilityPrompts,
+      )
+    ) {
+      return { ok: false, errorMessage: PLAYER_COMBAT_OWNERSHIP_ONLY_ERROR };
+    }
+  }
+
+  return {
+    ok: true,
+    payload: {
+      ...payload,
+      replacements: sanitizedReplacements,
+    },
+  };
+}

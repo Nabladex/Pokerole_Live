@@ -185,6 +185,9 @@ import {
   normalizeRoomPlayerEntry,
   normalizeTurnTracker,
   recordBallFetchInArena,
+  sanitizePlayerCombatHitPayload,
+  sanitizePlayerMultiKoReplacementsPayload,
+  sanitizePlayerMultiTargetCombatHitPayload,
   sanitizePositiveInt,
   stripUndefined,
   syncPokemonsAcrossRoomDoc,
@@ -1278,6 +1281,10 @@ export async function updateRoomFields(
 
 export interface RoomTransactionOptions {
   onCommit?: (tx: Transaction) => void;
+  playerValidation?: {
+    playerId: string;
+    onRejected?: (reason: string) => void;
+  };
 }
 
 async function runRoomTransaction<T, M = T>(
@@ -2350,9 +2357,25 @@ export async function commitRoomCombatHitResolutionTransaction(
     roomCode,
     () => null,
     (tx, ref, roomDoc, commitIntent) => {
+      let effectivePayload = payload;
+      if (txOptions?.playerValidation) {
+        const sanitized = sanitizePlayerCombatHitPayload(
+          {
+            roomDoc,
+            playerId: txOptions.playerValidation.playerId,
+            role: 'player',
+          },
+          payload,
+        );
+        if (!sanitized.ok) {
+          txOptions.playerValidation.onRejected?.(sanitized.errorMessage);
+          return null;
+        }
+        effectivePayload = sanitized.payload;
+      }
       const res = applyCombatHitResolutionInRoomDoc(
         roomDoc,
-        payload,
+        effectivePayload,
         nextPatchId,
         Date.now(),
       );
@@ -2799,9 +2822,25 @@ export async function commitRoomMultiTargetCombatHitTransaction(
     roomCode,
     () => null,
     (tx, ref, roomDoc, commitIntent) => {
+      let effectivePayload = payload;
+      if (txOptions?.playerValidation) {
+        const sanitized = sanitizePlayerMultiTargetCombatHitPayload(
+          {
+            roomDoc,
+            playerId: txOptions.playerValidation.playerId,
+            role: 'player',
+          },
+          payload,
+        );
+        if (!sanitized.ok) {
+          txOptions.playerValidation.onRejected?.(sanitized.errorMessage);
+          return null;
+        }
+        effectivePayload = sanitized.payload;
+      }
       const res = applyMultiTargetCombatHitInRoomDoc(
         roomDoc,
-        payload,
+        effectivePayload,
         nextPatchId,
         Date.now(),
       );
@@ -2830,9 +2869,25 @@ export async function deployRoomMultiKoReplacementsTransaction(
     roomCode,
     () => null,
     (tx, ref, roomDoc, commitIntent) => {
+      let effectivePayload = payload;
+      if (txOptions?.playerValidation) {
+        const sanitized = sanitizePlayerMultiKoReplacementsPayload(
+          {
+            roomDoc,
+            playerId: txOptions.playerValidation.playerId,
+            role: 'player',
+          },
+          payload,
+        );
+        if (!sanitized.ok) {
+          txOptions.playerValidation.onRejected?.(sanitized.errorMessage);
+          return null;
+        }
+        effectivePayload = sanitized.payload;
+      }
       const res = deployMultiKoReplacementsInRoomDoc(
         roomDoc,
-        payload,
+        effectivePayload,
         nextPatchId,
         Date.now(),
       );
@@ -5100,15 +5155,37 @@ export async function validateAndApplyRoomIntent(
           typeof payload.patchId === 'string'
             ? payload.patchId
             : generatePatchId();
-        if (!hitPayload) {
+        if (!hitPayload || typeof hitPayload !== 'object' || Array.isArray(hitPayload)) {
           return reject('Payload colpo non valido.');
         }
-        await commitRoomCombatHitResolutionTransaction(
-          roomCode,
+        const preCheck = sanitizePlayerCombatHitPayload(
+          { roomDoc, playerId: intent.playerId, role: 'player' },
           hitPayload,
-          patchId,
-          intentTxOptions,
         );
+        if (!preCheck.ok) {
+          return reject(preCheck.errorMessage);
+        }
+        let txRejectedReason: string | null = null;
+        const txRes = await commitRoomCombatHitResolutionTransaction(
+          roomCode,
+          preCheck.payload,
+          patchId,
+          {
+            ...intentTxOptions,
+            playerValidation: {
+              playerId: intent.playerId,
+              onRejected: (reason) => {
+                txRejectedReason = reason;
+              },
+            },
+          },
+        );
+        if (txRejectedReason) {
+          return reject(txRejectedReason);
+        }
+        if (!txRes) {
+          return reject('Stanza non trovata o colpo rifiutato.');
+        }
         return finishApplied();
       }
 
@@ -5120,15 +5197,37 @@ export async function validateAndApplyRoomIntent(
           typeof payload.patchId === 'string'
             ? payload.patchId
             : generatePatchId();
-        if (!hitPayload) {
+        if (!hitPayload || typeof hitPayload !== 'object' || Array.isArray(hitPayload)) {
           return reject('Payload colpo multi-bersaglio non valido.');
         }
-        await commitRoomMultiTargetCombatHitTransaction(
-          roomCode,
+        const preCheck = sanitizePlayerMultiTargetCombatHitPayload(
+          { roomDoc, playerId: intent.playerId, role: 'player' },
           hitPayload,
-          patchId,
-          intentTxOptions,
         );
+        if (!preCheck.ok) {
+          return reject(preCheck.errorMessage);
+        }
+        let txRejectedReason: string | null = null;
+        const txRes = await commitRoomMultiTargetCombatHitTransaction(
+          roomCode,
+          preCheck.payload,
+          patchId,
+          {
+            ...intentTxOptions,
+            playerValidation: {
+              playerId: intent.playerId,
+              onRejected: (reason) => {
+                txRejectedReason = reason;
+              },
+            },
+          },
+        );
+        if (txRejectedReason) {
+          return reject(txRejectedReason);
+        }
+        if (!txRes) {
+          return reject('Stanza non trovata o colpo multi-bersaglio rifiutato.');
+        }
         return finishApplied();
       }
 
@@ -5140,15 +5239,37 @@ export async function validateAndApplyRoomIntent(
           typeof payload.patchId === 'string'
             ? payload.patchId
             : generatePatchId();
-        if (!repPayload) {
+        if (!repPayload || typeof repPayload !== 'object' || Array.isArray(repPayload)) {
           return reject('Payload sostituzione KO non valido.');
         }
-        await deployRoomMultiKoReplacementsTransaction(
-          roomCode,
+        const preCheck = sanitizePlayerMultiKoReplacementsPayload(
+          { roomDoc, playerId: intent.playerId, role: 'player' },
           repPayload,
-          patchId,
-          intentTxOptions,
         );
+        if (!preCheck.ok) {
+          return reject(preCheck.errorMessage);
+        }
+        let txRejectedReason: string | null = null;
+        const txRes = await deployRoomMultiKoReplacementsTransaction(
+          roomCode,
+          preCheck.payload,
+          patchId,
+          {
+            ...intentTxOptions,
+            playerValidation: {
+              playerId: intent.playerId,
+              onRejected: (reason) => {
+                txRejectedReason = reason;
+              },
+            },
+          },
+        );
+        if (txRejectedReason) {
+          return reject(txRejectedReason);
+        }
+        if (!txRes) {
+          return reject('Stanza non trovata o sostituzione KO rifiutata.');
+        }
         return finishApplied();
       }
 

@@ -82,7 +82,11 @@ import {
   validateAndApplyRoomIntent,
   type RoomIntentDocument,
 } from './roomService';
-import { MapAuthorizationError } from './roomHelpers';
+import {
+  MapAuthorizationError,
+  applyCombatHitResolutionInRoomDoc,
+  applyMultiTargetCombatHitInRoomDoc,
+} from './roomHelpers';
 
 function makePokemon(instanceId: string, nickname: string): PokemonInstance {
   return {
@@ -1491,5 +1495,561 @@ describe('Player subcollection isolation & mediated room intents', () => {
     capturedOnError?.(boom);
     expect(onError).toHaveBeenCalledTimes(1);
     expect(onError).toHaveBeenCalledWith(boom);
+  });
+
+  describe('Master-side combat intent authorization (validateAndApplyRoomIntent)', () => {
+    function setupTxCapture(liveRoom: RoomDocument) {
+      const updates: Array<{ ref: unknown; data: Record<string, unknown> }> = [];
+      const deletes: unknown[] = [];
+      firestoreMocks.runTransaction.mockImplementation(async (_db, cb) =>
+        cb({
+          get: async () => ({
+            exists: () => true,
+            data: () => structuredClone(liveRoom),
+          }),
+          update: (ref: unknown, data: Record<string, unknown>) => {
+            updates.push({ ref, data });
+          },
+          delete: (ref: unknown) => {
+            deletes.push(ref);
+          },
+        }),
+      );
+      return { updates, deletes };
+    }
+
+    it('rejects all three combat intent kinds while battleStatus is idle with zero room writes', async () => {
+      const room = makeRoom();
+      room.roomCode = 'SEC-1001';
+      room.arena.battleStatus = 'idle';
+      room.arena.attackerId = null;
+      room.arena.defenderId = null;
+      room.arena.battlefield = {
+        ...(room.arena.battlefield ?? {}),
+        allySideIds: [],
+        foeSideIds: [],
+      } as BattlefieldState;
+      const victimMon = room.players['player-2'].team[0];
+      const ownBenchMon = makePokemon('p1-mon-b', 'Raichu');
+      room.players['player-1'].team.push(ownBenchMon);
+
+      const { updates } = setupTxCapture(room);
+
+      const hitOutcome = await validateAndApplyRoomIntent(
+        'SEC-1001',
+        {
+          id: 'intent-hit-idle',
+          kind: 'arena_commit_combat_hit',
+          playerId: 'player-1',
+          authUid: 'uid-player-1',
+          status: 'pending',
+          createdAt: 2000,
+          payload: {
+            payload: {
+              extraUpdatedPokemons: [
+                { ...victimMon, nickname: 'CANARY_HIT_VICTIM', currentHp: 0 },
+              ],
+              arenaPatch: {
+                battleStatus: 'active',
+                attackerId: 'canary-attacker-id',
+              },
+              liveBattlePatch: {
+                lastActorName: 'CANARY_FORGED_ACTOR',
+                captureResult: { captured: true } as unknown as NonNullable<
+                  RoomDocument['liveBattle']['captureResult']
+                >,
+              },
+              weather: 'sandstorm',
+            },
+          },
+        },
+        room,
+      );
+      expect(hitOutcome.ok).toBe(false);
+      expect(updates).toHaveLength(0);
+
+      const multiOutcome = await validateAndApplyRoomIntent(
+        'SEC-1001',
+        {
+          id: 'intent-multi-idle',
+          kind: 'arena_commit_multi_target_hit',
+          playerId: 'player-1',
+          authUid: 'uid-player-1',
+          status: 'pending',
+          createdAt: 2001,
+          payload: {
+            payload: {
+              attackerRefId: 'player-1:p1-mon-a',
+              targetResolutions: [
+                {
+                  targetRefId: 'player-2:p2-mon-a',
+                  updatedPokemon: { ...victimMon, currentHp: 0 },
+                  damageDealt: 10,
+                  koTriggered: true,
+                },
+              ],
+              logEntries: [],
+              weather: 'rain',
+            },
+          },
+        },
+        room,
+      );
+      expect(multiOutcome.ok).toBe(false);
+      expect(updates).toHaveLength(0);
+
+      const koOutcome = await validateAndApplyRoomIntent(
+        'SEC-1001',
+        {
+          id: 'intent-ko-idle',
+          kind: 'arena_deploy_multi_ko_replacements',
+          playerId: 'player-1',
+          authUid: 'uid-player-1',
+          status: 'pending',
+          createdAt: 2002,
+          payload: {
+            payload: {
+              replacements: [
+                {
+                  side: 'ally',
+                  replacedRefId: 'player-1:p1-mon-a',
+                  replacementRefId: 'player-1:p1-mon-b',
+                  replacementDisplayName: 'Raichu',
+                  replacementBaseInitiative: 5,
+                },
+              ],
+            },
+          },
+        },
+        room,
+      );
+      expect(koOutcome.ok).toBe(false);
+      expect(updates).toHaveLength(0);
+      expect(firestoreMocks.deleteDoc).toHaveBeenCalledTimes(3);
+    });
+
+    it('rejects unowned attacker/replacements, unparticipating victims, forged liveBattlePatch, disallowed arenaPatch, and unauthorized weather during active battle', async () => {
+      const room = makeRoom();
+      const benchedVictim = makePokemon('p2-bench-mon', 'Starmie');
+      room.players['player-2'].team.push(benchedVictim);
+      const ownBench = makePokemon('p1-mon-b', 'Raichu');
+      room.players['player-1'].team.push(ownBench);
+      room.weather = 'harsh-sunlight';
+
+      const { updates } = setupTxCapture(room);
+
+      // 1. Unparticipating victim Pokemon in extraUpdatedPokemons
+      const unparticipatingRes = await validateAndApplyRoomIntent(
+        'SUBC-1001',
+        {
+          id: 'intent-hit-unparticipating',
+          kind: 'arena_commit_combat_hit',
+          playerId: 'player-1',
+          authUid: 'uid-player-1',
+          status: 'pending',
+          createdAt: 2100,
+          payload: {
+            payload: {
+              extraUpdatedPokemons: [
+                { ...benchedVictim, nickname: 'TAMPERED', currentHp: 0 },
+              ],
+            },
+          },
+        },
+        room,
+      );
+      expect(unparticipatingRes.ok).toBe(false);
+
+      // 2. Forged liveBattlePatch.captureResult on single-target hit
+      const captureForgeRes = await validateAndApplyRoomIntent(
+        'SUBC-1001',
+        {
+          id: 'intent-hit-capture-forge',
+          kind: 'arena_commit_combat_hit',
+          playerId: 'player-1',
+          authUid: 'uid-player-1',
+          status: 'pending',
+          createdAt: 2101,
+          payload: {
+            payload: {
+              liveBattlePatch: {
+                damageApplied: true,
+                captureResult: { captured: true },
+              },
+            },
+          },
+        },
+        room,
+      );
+      expect(captureForgeRes.ok).toBe(false);
+
+      // 3. Disallowed top-level arenaPatch key (attackerId / battleStatus)
+      const arenaPatchRes = await validateAndApplyRoomIntent(
+        'SUBC-1001',
+        {
+          id: 'intent-hit-bad-arena',
+          kind: 'arena_commit_combat_hit',
+          playerId: 'player-1',
+          authUid: 'uid-player-1',
+          status: 'pending',
+          createdAt: 2102,
+          payload: {
+            payload: {
+              arenaPatch: {
+                battleStatus: 'idle',
+                attackerId: 'player-2:p2-mon-a',
+              },
+            },
+          },
+        },
+        room,
+      );
+      expect(arenaPatchRes.ok).toBe(false);
+
+      // 4. Unauthorized weather overwrite (harsh-sunlight -> rain) on single-target hit
+      const singleWeatherRes = await validateAndApplyRoomIntent(
+        'SUBC-1001',
+        {
+          id: 'intent-hit-bad-weather',
+          kind: 'arena_commit_combat_hit',
+          playerId: 'player-1',
+          authUid: 'uid-player-1',
+          status: 'pending',
+          createdAt: 2103,
+          payload: {
+            payload: {
+              weather: 'rain',
+            },
+          },
+        },
+        room,
+      );
+      expect(singleWeatherRes.ok).toBe(false);
+
+      // 5. Unowned attackerRefId on multi-target hit
+      const multiUnownedRes = await validateAndApplyRoomIntent(
+        'SUBC-1001',
+        {
+          id: 'intent-multi-unowned',
+          kind: 'arena_commit_multi_target_hit',
+          playerId: 'player-1',
+          authUid: 'uid-player-1',
+          status: 'pending',
+          createdAt: 2104,
+          payload: {
+            payload: {
+              attackerRefId: 'player-2:p2-mon-a',
+              targetResolutions: [],
+              logEntries: [],
+            },
+          },
+        },
+        room,
+      );
+      expect(multiUnownedRes.ok).toBe(false);
+
+      // 6. Unauthorized primal weather overwrite and forged captureResult on multi-target hit
+      const multiWeatherRes = await validateAndApplyRoomIntent(
+        'SUBC-1001',
+        {
+          id: 'intent-multi-bad-weather',
+          kind: 'arena_commit_multi_target_hit',
+          playerId: 'player-1',
+          authUid: 'uid-player-1',
+          status: 'pending',
+          createdAt: 2105,
+          payload: {
+            payload: {
+              attackerRefId: 'player-1:p1-mon-a',
+              targetResolutions: [],
+              logEntries: [],
+              weather: 'sandstorm',
+            },
+          },
+        },
+        room,
+      );
+      expect(multiWeatherRes.ok).toBe(false);
+
+      const multiCaptureRes = await validateAndApplyRoomIntent(
+        'SUBC-1001',
+        {
+          id: 'intent-multi-capture-forge',
+          kind: 'arena_commit_multi_target_hit',
+          playerId: 'player-1',
+          authUid: 'uid-player-1',
+          status: 'pending',
+          createdAt: 2106,
+          payload: {
+            payload: {
+              attackerRefId: 'player-1:p1-mon-a',
+              targetResolutions: [],
+              logEntries: [],
+              liveBattlePatch: {
+                hitResolved: true,
+                captureResult: { captured: true },
+              },
+            },
+          },
+        },
+        room,
+      );
+      expect(multiCaptureRes.ok).toBe(false);
+
+      // 7. Unowned replacedRefId / replacementRefId on multi-KO replacements
+      const koUnownedRes = await validateAndApplyRoomIntent(
+        'SUBC-1001',
+        {
+          id: 'intent-ko-unowned',
+          kind: 'arena_deploy_multi_ko_replacements',
+          playerId: 'player-1',
+          authUid: 'uid-player-1',
+          status: 'pending',
+          createdAt: 2107,
+          payload: {
+            payload: {
+              replacements: [
+                {
+                  side: 'foe',
+                  replacedRefId: 'player-2:p2-mon-a',
+                  replacementRefId: 'player-2:p2-bench-mon',
+                  replacementDisplayName: 'Starmie',
+                  replacementBaseInitiative: 6,
+                },
+              ],
+            },
+          },
+        },
+        room,
+      );
+      expect(koUnownedRes.ok).toBe(false);
+      expect(updates).toHaveLength(0);
+    });
+
+    it('re-validates against authoritative live roomDoc inside the transaction when caller snapshot is stale', async () => {
+      const staleActiveRoom = makeRoom();
+      staleActiveRoom.arena.battleStatus = 'active';
+      const liveIdleRoom = structuredClone(staleActiveRoom);
+      liveIdleRoom.arena.battleStatus = 'idle';
+
+      const { updates, deletes } = setupTxCapture(liveIdleRoom);
+
+      const res = await validateAndApplyRoomIntent(
+        'SUBC-1001',
+        {
+          id: 'intent-stale-race',
+          kind: 'arena_commit_combat_hit',
+          playerId: 'player-1',
+          authUid: 'uid-player-1',
+          status: 'pending',
+          createdAt: 2200,
+          payload: {
+            payload: {
+              defenderPokemon: {
+                ...staleActiveRoom.players['player-2'].team[0],
+                currentHp: 4,
+              },
+              liveBattlePatch: {
+                damageApplied: true,
+                hitResolved: true,
+              },
+            },
+          },
+        },
+        staleActiveRoom,
+      );
+
+      expect(res.ok).toBe(false);
+      expect(updates).toHaveLength(0);
+      expect(deletes).toHaveLength(0);
+      expect(firestoreMocks.deleteDoc).toHaveBeenCalledTimes(1);
+    });
+
+    it('allows legitimate active-battle combat hits, multi-target hits, and KO replacements while restricting opposing Pokemon to battle-safe fields', async () => {
+      const room = makeRoom();
+      const ownBench = makePokemon('p1-mon-b', 'Raichu');
+      room.players['player-1'].team.push(ownBench);
+      const opponentMon = room.players['player-2'].team[0];
+
+      // 1. Single-target combat hit
+      const singleCapture = setupTxCapture(room);
+      const singleRes = await validateAndApplyRoomIntent(
+        'SUBC-1001',
+        {
+          id: 'intent-hit-ok',
+          kind: 'arena_commit_combat_hit',
+          playerId: 'player-1',
+          authUid: 'uid-player-1',
+          status: 'pending',
+          createdAt: 2300,
+          payload: {
+            payload: {
+              defenderPokemon: {
+                ...opponentMon,
+                nickname: 'FORGED_NICKNAME',
+                currentHp: 6,
+              },
+              arenaPatch: {
+                attackerActionNumber: 2,
+              },
+              liveBattlePatch: {
+                damageApplied: true,
+                effectsApplied: true,
+                hitResolved: true,
+                lastActorName: 'Ash',
+              },
+              weather: 'rain',
+            },
+          },
+        },
+        room,
+      );
+      expect(singleRes.ok).toBe(true);
+      expect(singleCapture.updates).toHaveLength(1);
+      expect(singleCapture.deletes).toHaveLength(1);
+      const singleFields = singleCapture.updates[0].data;
+      const syncedOpponentTeam = singleFields[
+        'players.player-2.team'
+      ] as PokemonInstance[];
+      expect(syncedOpponentTeam[0].currentHp).toBe(6);
+      expect(syncedOpponentTeam[0].nickname).toBe('Staryu');
+      expect(singleFields.weather).toBe('rain');
+      expect(singleFields['liveBattle.hitResolved']).toBe(true);
+      expect('liveBattle.captureResult' in singleFields).toBe(false);
+
+      // 2. Multi-target combat hit
+      const multiCapture = setupTxCapture(room);
+      const multiRes = await validateAndApplyRoomIntent(
+        'SUBC-1001',
+        {
+          id: 'intent-multi-ok',
+          kind: 'arena_commit_multi_target_hit',
+          playerId: 'player-1',
+          authUid: 'uid-player-1',
+          status: 'pending',
+          createdAt: 2301,
+          payload: {
+            payload: {
+              attackerRefId: 'player-1:p1-mon-a',
+              targetResolutions: [
+                {
+                  targetRefId: 'player-2:p2-mon-a',
+                  updatedPokemon: {
+                    ...opponentMon,
+                    nickname: 'FORGED_MULTI_NAME',
+                    currentHp: 4,
+                  },
+                  damageDealt: 6,
+                  koTriggered: false,
+                },
+              ],
+              logEntries: [],
+              weather: 'sunny',
+              liveBattlePatch: {
+                damageApplied: true,
+                effectsApplied: true,
+                hitResolved: true,
+                lastActorName: 'Ash',
+              },
+            },
+          },
+        },
+        room,
+      );
+      expect(multiRes.ok).toBe(true);
+      expect(multiCapture.updates).toHaveLength(1);
+      const multiFields = multiCapture.updates[0].data;
+      const multiOpponentTeam = multiFields[
+        'players.player-2.team'
+      ] as PokemonInstance[];
+      expect(multiOpponentTeam[0].currentHp).toBe(4);
+      expect(multiOpponentTeam[0].nickname).toBe('Staryu');
+      expect(multiFields.weather).toBe('sunny');
+      expect(multiFields['liveBattle.damageApplied']).toBe(true);
+
+      // 3. Multi-KO replacement for own team
+      const koCapture = setupTxCapture(room);
+      const koRes = await validateAndApplyRoomIntent(
+        'SUBC-1001',
+        {
+          id: 'intent-ko-ok',
+          kind: 'arena_deploy_multi_ko_replacements',
+          playerId: 'player-1',
+          authUid: 'uid-player-1',
+          status: 'pending',
+          createdAt: 2302,
+          payload: {
+            payload: {
+              replacements: [
+                {
+                  side: 'ally',
+                  replacedRefId: 'player-1:p1-mon-a',
+                  replacementRefId: 'player-1:p1-mon-b',
+                  replacementDisplayName: 'Raichu',
+                  replacementBaseInitiative: 5,
+                },
+              ],
+            },
+          },
+        },
+        room,
+      );
+      expect(koRes.ok).toBe(true);
+      expect(koCapture.updates).toHaveLength(1);
+      const nextArena = koCapture.updates[0].data.arena as RoomDocument['arena'];
+      expect(nextArena.attackerId).toBe('player-1:p1-mon-b');
+    });
+
+    it('enforces liveBattlePatch allowlist and multi-target weather guards directly in roomHelpers/combat.ts', () => {
+      const room = makeRoom();
+      room.weather = 'harsh-sunlight';
+
+      const singleRes = applyCombatHitResolutionInRoomDoc(
+        room,
+        {
+          liveBattlePatch: {
+            damageApplied: true,
+            captureResult: { captured: true } as unknown as NonNullable<
+              RoomDocument['liveBattle']['captureResult']
+            >,
+            ...({ forgedKey: 'evil' } as Record<string, unknown>),
+          },
+        },
+        'patch-lb-guard',
+        5000,
+      );
+      expect(singleRes.firestoreFields['liveBattle.damageApplied']).toBe(true);
+      expect('liveBattle.captureResult' in singleRes.firestoreFields).toBe(false);
+      expect('liveBattle.forgedKey' in singleRes.firestoreFields).toBe(false);
+
+      const multiRes = applyMultiTargetCombatHitInRoomDoc(
+        room,
+        {
+          attackerRefId: 'player-1:p1-mon-a',
+          targetResolutions: [],
+          logEntries: [],
+          weather: 'rain',
+          liveBattlePatch: {
+            hitResolved: true,
+            captureResult: { captured: true } as unknown as NonNullable<
+              RoomDocument['liveBattle']['captureResult']
+            >,
+          },
+        },
+        'patch-mlb-guard',
+        5001,
+      );
+      expect('weather' in multiRes.firestoreFields).toBe(false);
+      expect(multiRes.firestoreFields['liveBattle.hitResolved']).toBe(true);
+      expect('liveBattle.captureResult' in multiRes.firestoreFields).toBe(false);
+    });
+
+    it('firestore.rules enforces combat arenaPatch allowlist, blocks captureResult in liveBattlePatch, and validates arena_deploy_multi_ko_replacements', () => {
+      expect(firestoreRulesText).toContain('function validPlayerCombatArenaPatch(arenaPatch)');
+      expect(firestoreRulesText).toContain('function validPlayerCombatLiveBattlePatch(combatPayload)');
+      expect(firestoreRulesText).toContain("!('captureResult' in combatPayload.liveBattlePatch)");
+      expect(firestoreRulesText).toContain("kind != 'arena_deploy_multi_ko_replacements'");
+      expect(firestoreRulesText).toContain('payload.payload.replacements is list');
+    });
   });
 });
