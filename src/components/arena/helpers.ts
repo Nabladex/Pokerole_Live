@@ -230,17 +230,35 @@ export function createCombatLogEntry(
   };
 }
 
+const abilityNameItIndexCache = new WeakMap<
+  GameData['abilities'],
+  Map<string, string>
+>();
+
+function getAbilityNameItIndex(
+  abilities: GameData['abilities'],
+): Map<string, string> {
+  const cached = abilityNameItIndexCache.get(abilities);
+  if (cached) return cached;
+  const index = new Map<string, string>();
+  for (const a of abilities) {
+    const idKey = a.id.toLowerCase();
+    if (!index.has(idKey)) index.set(idKey, a.nameIt);
+    const nameKey = a.name.toLowerCase();
+    if (!index.has(nameKey)) index.set(nameKey, a.nameIt);
+    const nameItKey = a.nameIt.toLowerCase();
+    if (!index.has(nameItKey)) index.set(nameItKey, a.nameIt);
+  }
+  abilityNameItIndexCache.set(abilities, index);
+  return index;
+}
+
 export function resolveAbilityNameIt(data: GameData, abilityId: string): string {
-  const exact = data.abilitiesMap[abilityId];
+  const exact = data.abilitiesMap?.[abilityId];
   if (exact) return exact.nameIt;
+  if (!Array.isArray(data.abilities)) return abilityId;
   const norm = abilityId.trim().toLowerCase();
-  const found = data.abilities.find(
-    (a) =>
-      a.id.toLowerCase() === norm ||
-      a.name.toLowerCase() === norm ||
-      a.nameIt.toLowerCase() === norm,
-  );
-  return found?.nameIt ?? abilityId;
+  return getAbilityNameItIndex(data.abilities).get(norm) ?? abilityId;
 }
 
 export function resolveCombatantByRefPure(params: {

@@ -87,6 +87,7 @@ import {
 } from './map/pingThrottleHelpers';
 import {
   activeStatusesToTokenCodes,
+  buildTokenSheetResolveIndex,
   resolveTokenLiveSheet,
   toggleActiveStatusByTokenCode,
   type ResolvedTokenView,
@@ -402,8 +403,8 @@ export function MapTab({ data, onOpenSkillCheck }: MapTabProps) {
   );
   const roomPlayers = useMemo(() => roomPlayersMap ?? {}, [roomPlayersMap]);
 
-  const resolveCtx: TokenSheetResolveContext = useMemo(
-    () => ({
+  const resolveCtx: TokenSheetResolveContext = useMemo(() => {
+    const baseCtx: Omit<TokenSheetResolveContext, 'rosterIndex'> = {
       isRoomLive,
       localPlayerId: playerId || 'local',
       localTrainer,
@@ -413,19 +414,22 @@ export function MapTab({ data, onOpenSkillCheck }: MapTabProps) {
       npcRoster,
       speciesMap: data?.speciesMap ?? {},
       defenseMode: activeDefenseMode,
-    }),
-    [
-      isRoomLive,
-      playerId,
-      localTrainer,
-      localTeam,
-      roomPlayers,
-      wildRoster,
-      npcRoster,
-      data?.speciesMap,
-      activeDefenseMode,
-    ],
-  );
+    };
+    return {
+      ...baseCtx,
+      rosterIndex: buildTokenSheetResolveIndex(baseCtx),
+    };
+  }, [
+    isRoomLive,
+    playerId,
+    localTrainer,
+    localTeam,
+    roomPlayers,
+    wildRoster,
+    npcRoster,
+    data?.speciesMap,
+    activeDefenseMode,
+  ]);
 
   const resolvedById = useMemo(() => {
     const map: Record<string, ResolvedTokenView> = {};

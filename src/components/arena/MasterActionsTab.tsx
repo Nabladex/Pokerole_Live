@@ -1,3 +1,4 @@
+import { useMemo } from 'react';
 import {
   AlertTriangle,
   Heart,
@@ -110,6 +111,20 @@ export function MasterActionsTab({ ctx }: { ctx: MasterUiCtx }) {
     handleAttemptWildEscape,
     effectiveSceneIgnoredPain,
   } = ctx;
+
+  const normTrainer = useMemo(() => normalizeTrainer(trainer), [trainer]);
+  const usableBagItems = useMemo(
+    () =>
+      data.items.filter(
+        (it) =>
+          it.inBattleUsable &&
+          (it.category === 'healing' ||
+            it.category === 'status' ||
+            it.category === 'berry') &&
+          getInventoryCount(normTrainer, it.id) > 0,
+      ),
+    [data.items, normTrainer],
+  );
 
   return (
     <>
@@ -229,67 +244,50 @@ export function MasterActionsTab({ ctx }: { ctx: MasterUiCtx }) {
                 🎒 Borsa in Lotta (su{' '}
                 {attacker ? formatCombatantDisplayName(attacker) : '—'})
               </div>
-              {(() => {
-                const normTrainer = normalizeTrainer(trainer);
-                const usable = data.items.filter(
-                  (it) =>
-                    it.inBattleUsable &&
-                    (it.category === 'healing' ||
-                      it.category === 'status' ||
-                      it.category === 'berry') &&
-                    getInventoryCount(normTrainer, it.id) > 0,
-                );
-                if (!attacker || !attackerSpecies || !attackerRefId) {
-                  return (
-                    <p className="text-[11px] text-[var(--pr-text-muted)]">
-                      Seleziona un Pokémon in azione per usare oggetti dalla
-                      borsa.
-                    </p>
-                  );
-                }
-                if (usable.length === 0) {
-                  return (
-                    <p className="text-[11px] text-[var(--pr-text-muted)]">
-                      Nessun oggetto curativo o bacca disponibile nella borsa
-                      dell&apos;Allenatore.
-                    </p>
-                  );
-                }
-                return (
-                  <div className="flex flex-wrap gap-1.5">
-                    {usable.map((item) => (
-                      <button
-                        key={`tab3-bag-${item.id}`}
-                        type="button"
-                        onClick={() => {
-                          const res = applyItemToPokemon(
-                            normTrainer,
-                            attacker,
-                            attackerSpecies,
-                            item,
-                            activeDefenseMode,
-                            { inBattle: true, consumeFromBag: true },
+              {!attacker || !attackerSpecies || !attackerRefId ? (
+                <p className="text-[11px] text-[var(--pr-text-muted)]">
+                  Seleziona un Pokémon in azione per usare oggetti dalla
+                  borsa.
+                </p>
+              ) : usableBagItems.length === 0 ? (
+                <p className="text-[11px] text-[var(--pr-text-muted)]">
+                  Nessun oggetto curativo o bacca disponibile nella borsa
+                  dell&apos;Allenatore.
+                </p>
+              ) : (
+                <div className="flex flex-wrap gap-1.5">
+                  {usableBagItems.map((item) => (
+                    <button
+                      key={`tab3-bag-${item.id}`}
+                      type="button"
+                      onClick={() => {
+                        const res = applyItemToPokemon(
+                          normTrainer,
+                          attacker,
+                          attackerSpecies,
+                          item,
+                          activeDefenseMode,
+                          { inBattle: true, consumeFromBag: true },
+                        );
+                        if (res.ok) {
+                          updateTrainer({
+                            inventory: res.updatedTrainer.inventory,
+                          });
+                          mutateCombatantPokemon(
+                            attackerRefId,
+                            res.updatedPokemon,
                           );
-                          if (res.ok) {
-                            updateTrainer({
-                              inventory: res.updatedTrainer.inventory,
-                            });
-                            mutateCombatantPokemon(
-                              attackerRefId,
-                              res.updatedPokemon,
-                            );
-                          }
-                          logCombatEvent('info', res.messageIt);
-                        }}
-                        className="pr-btn-compact rounded-lg border border-[var(--pr-accent-emerald)]/40 bg-[var(--pr-accent-emerald)]/15 px-2.5 py-1 text-[11px] font-semibold text-[var(--pr-accent-emerald)] hover:bg-[var(--pr-accent-emerald)]/25"
-                      >
-                        {item.nameIt} (×{getInventoryCount(normTrainer, item.id)}
-                        )
-                      </button>
-                    ))}
-                  </div>
-                );
-              })()}
+                        }
+                        logCombatEvent('info', res.messageIt);
+                      }}
+                      className="pr-btn-compact rounded-lg border border-[var(--pr-accent-emerald)]/40 bg-[var(--pr-accent-emerald)]/15 px-2.5 py-1 text-[11px] font-semibold text-[var(--pr-accent-emerald)] hover:bg-[var(--pr-accent-emerald)]/25"
+                    >
+                      {item.nameIt} (×{getInventoryCount(normTrainer, item.id)}
+                      )
+                    </button>
+                  ))}
+                </div>
+              )}
             </div>
           </div>
         </section>
@@ -621,10 +619,7 @@ export function MasterActionsTab({ ctx }: { ctx: MasterUiCtx }) {
                     className="pr-input py-2 text-sm"
                   >
                     {BALL_IDS.map((id) => {
-                      const owned = getInventoryCount(
-                        normalizeTrainer(trainer),
-                        id,
-                      );
+                      const owned = getInventoryCount(normTrainer, id);
                       return (
                         <option key={id} value={id}>
                           {POKEBALL_CONFIGS[id].nameIt} (×{owned}) —{' '}

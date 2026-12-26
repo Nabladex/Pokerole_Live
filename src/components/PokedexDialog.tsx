@@ -1,4 +1,4 @@
-import { useEffect, useId, useMemo, useRef, useState } from 'react';
+import { useDeferredValue, useEffect, useId, useMemo, useRef, useState } from 'react';
 import squirtleSketchImg from '../assets/corebook/sketches/squirtle.webp';
 import {
   CheckCircle2,
@@ -125,6 +125,7 @@ export function PokedexDialog({ open, onClose, data }: PokedexDialogProps) {
   const [statusFilter, setStatusFilter] = useState<PokedexStatusFilter>('all');
   const [typeFilter, setTypeFilter] = useState<PokemonType | ''>('');
   const [searchQuery, setSearchQuery] = useState('');
+  const deferredSearchQuery = useDeferredValue(searchQuery);
   const [visibleCount, setVisibleCount] = useState(PAGE_SIZE);
   const [busyIds, setBusyIds] = useState<ReadonlySet<string>>(() => new Set());
   const busyIdsRef = useRef<Set<string>>(new Set());
@@ -214,32 +215,56 @@ export function PokedexDialog({ open, onClose, data }: PokedexDialogProps) {
   );
 
   const allSpecies = useMemo(() => data?.pokedex ?? [], [data?.pokedex]);
+  const indexedSpecies = useMemo(
+    () =>
+      allSpecies.map((sp) => {
+        const dexStr = String(sp.dexNumber);
+        return {
+          species: sp,
+          nameLower: sp.name.toLowerCase(),
+          idLower: sp.id.toLowerCase(),
+          dexStr,
+          dexPadded: dexStr.padStart(3, '0'),
+        };
+      }),
+    [allSpecies],
+  );
   const stats = useMemo(
     () => getPokedexCompletionStats(tracker, allSpecies.length),
     [tracker, allSpecies.length],
   );
 
   const filteredSpecies = useMemo(() => {
-    const q = searchQuery.trim().toLowerCase();
+    const q = deferredSearchQuery.trim().toLowerCase();
     const numericQuery = q.replace(/^#/, '');
-    return allSpecies.filter((sp) => {
+    const out: PokemonSpecies[] = [];
+    for (const entry of indexedSpecies) {
+      const sp = entry.species;
       const isCaught = caughtSet.has(sp.id);
       const isSeen = isCaught || seenSet.has(sp.id);
-      if (statusFilter === 'caught' && !isCaught) return false;
-      if (statusFilter === 'seen_only' && (!isSeen || isCaught)) return false;
-      if (statusFilter === 'unseen' && isSeen) return false;
-      if (typeFilter && !sp.types.includes(typeFilter)) return false;
+      if (statusFilter === 'caught' && !isCaught) continue;
+      if (statusFilter === 'seen_only' && (!isSeen || isCaught)) continue;
+      if (statusFilter === 'unseen' && isSeen) continue;
+      if (typeFilter && !sp.types.includes(typeFilter)) continue;
       if (q) {
-        const nameMatch = sp.name.toLowerCase().includes(q);
-        const idMatch = sp.id.toLowerCase().includes(q);
+        const nameMatch = entry.nameLower.includes(q);
+        const idMatch = entry.idLower.includes(q);
         const dexMatch =
-          String(sp.dexNumber).includes(numericQuery) ||
-          String(sp.dexNumber).padStart(3, '0').includes(numericQuery);
-        if (!nameMatch && !idMatch && !dexMatch) return false;
+          entry.dexStr.includes(numericQuery) ||
+          entry.dexPadded.includes(numericQuery);
+        if (!nameMatch && !idMatch && !dexMatch) continue;
       }
-      return true;
-    });
-  }, [allSpecies, caughtSet, seenSet, statusFilter, typeFilter, searchQuery]);
+      out.push(sp);
+    }
+    return out;
+  }, [
+    indexedSpecies,
+    caughtSet,
+    seenSet,
+    statusFilter,
+    typeFilter,
+    deferredSearchQuery,
+  ]);
 
   const visibleSpecies = useMemo(
     () => filteredSpecies.slice(0, visibleCount),

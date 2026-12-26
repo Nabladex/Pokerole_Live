@@ -8,7 +8,9 @@ import {
   processEndOfRoundStatuses,
   resolveReaction,
 } from '../../engine';
+import type { GameData } from '../../hooks/useGameData';
 import type {
+  AbilityData,
   ActiveTransformation,
   BattlefieldState,
   MoveData,
@@ -20,6 +22,7 @@ import {
   buildAccuracyInput,
   buildDamageApplicationOptions,
   buildReactionOptions,
+  resolveAbilityNameIt,
   resolveCombatantTailwindActive,
   resolveCombatantTransform,
 } from './helpers';
@@ -607,5 +610,85 @@ describe('Arena combat context builders (helpers.ts)', () => {
     );
     expect(eorTeraRock.totalDamage).toBe(0);
     expect(eorTeraRock.updatedPokemon.currentHp).toBe(7);
+  });
+});
+
+describe('resolveAbilityNameIt (WeakMap indexed fallback)', () => {
+  const makeAbilityData = (abilities: AbilityData[]): GameData => {
+    const abilitiesMap: Record<string, AbilityData> = {};
+    for (const a of abilities) abilitiesMap[a.id] = a;
+    return {
+      abilities,
+      abilitiesMap,
+    } as GameData;
+  };
+
+  it('resolves exact abilitiesMap hits and case-insensitive id, name, and nameIt misses', () => {
+    const abilities: AbilityData[] = [
+      {
+        id: 'surge-surfer',
+        name: 'Surge Surfer',
+        nameIt: 'Codasurf',
+        descriptionIt: '',
+        effectIt: '',
+      },
+      {
+        id: 'flash-fire',
+        name: 'Flash Fire',
+        nameIt: 'Fuocardore',
+        descriptionIt: '',
+        effectIt: '',
+      },
+    ];
+    const data = makeAbilityData(abilities);
+
+    // Exact abilitiesMap hit
+    expect(resolveAbilityNameIt(data, 'surge-surfer')).toBe('Codasurf');
+    // Case-insensitive id miss with whitespace
+    expect(resolveAbilityNameIt(data, '  SURGE-SURFER  ')).toBe('Codasurf');
+    // Case-insensitive English name miss
+    expect(resolveAbilityNameIt(data, 'flash fire')).toBe('Fuocardore');
+    expect(resolveAbilityNameIt(data, 'FLASH FIRE')).toBe('Fuocardore');
+    // Case-insensitive Italian nameIt miss
+    expect(resolveAbilityNameIt(data, 'fuocardore')).toBe('Fuocardore');
+    expect(resolveAbilityNameIt(data, 'CODASURF')).toBe('Codasurf');
+    // Unknown ability falls back to original string
+    expect(resolveAbilityNameIt(data, 'CustomAbility')).toBe('CustomAbility');
+  });
+
+  it('preserves first-match precedence and refreshes cache when data.abilities reference changes', () => {
+    const firstList: AbilityData[] = [
+      {
+        id: 'first-ability',
+        name: 'Shared Key',
+        nameIt: 'Prima Abilità',
+        descriptionIt: '',
+        effectIt: '',
+      },
+      {
+        id: 'shared key',
+        name: 'Second Ability',
+        nameIt: 'Seconda Abilità',
+        descriptionIt: '',
+        effectIt: '',
+      },
+    ];
+    const firstData = makeAbilityData(firstList);
+    expect(resolveAbilityNameIt(firstData, 'SHARED KEY')).toBe('Prima Abilità');
+
+    // New abilities array reference should not reuse stale WeakMap entries
+    const reloadedList: AbilityData[] = [
+      {
+        id: 'first-ability',
+        name: 'Shared Key',
+        nameIt: 'Abilità Ricaricata',
+        descriptionIt: '',
+        effectIt: '',
+      },
+    ];
+    const reloadedData = makeAbilityData(reloadedList);
+    expect(resolveAbilityNameIt(reloadedData, 'SHARED KEY')).toBe(
+      'Abilità Ricaricata',
+    );
   });
 });
