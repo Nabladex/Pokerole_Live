@@ -633,19 +633,22 @@ export function useArenaFieldAndSession({
     );
 
     if (isLive) {
-      void updateRoomBattlefield({
-        transformsByRefId: nextTransformsMap,
-        mustRechargeByRefId: nextRechargeMap,
-        attackerTransform: restoredAtkTransform,
-        defenderTransform: restoredDefTransform,
-        attackerMustRecharge: restoredAtkRecharge,
-        defenderMustRecharge: restoredDefRecharge,
-      });
+      if (isRoomMaster) {
+        void updateRoomBattlefield({
+          transformsByRefId: nextTransformsMap,
+          mustRechargeByRefId: nextRechargeMap,
+          attackerTransform: restoredAtkTransform,
+          defenderTransform: restoredDefTransform,
+          attackerMustRecharge: restoredAtkRecharge,
+          defenderMustRecharge: restoredDefRecharge,
+        });
+      }
+      const includeDefenderUpdate = defenderChanged && isRoomMaster;
       void switchRoomArenaSlots({
         attackerId: refId,
         attackerModifiers: restoredAtkMods,
         attackerModifierChannels: restoredAtkCh,
-        ...(defenderChanged
+        ...(includeDefenderUpdate
           ? {
               defenderId: nextDefId,
               defenderModifiers: restoredDefMods,
