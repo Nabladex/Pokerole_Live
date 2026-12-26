@@ -4915,6 +4915,541 @@ describe('reconcileRoomDocument structural sharing and metadata-only snapshot st
       expect(useRoomStore.getState().status).toBe('connected');
       expect(firestoreMocks.updateDoc).not.toHaveBeenCalled();
     });
+
+    async function joinFlushTestRoom(roomCode: string, playerId = 'player-1') {
+      const doc = makeRoomDoc(roomCode, playerId, 'Ash');
+      firestoreMocks.runTransaction.mockImplementationOnce(
+        async (_db: unknown, cb: (tx: unknown) => Promise<unknown>) =>
+          cb({
+            get: async () => ({
+              exists: () => true,
+              data: () => structuredClone(doc),
+            }),
+            update: vi.fn(),
+            set: vi.fn(),
+          }),
+      );
+      useRoomStore.setState({ playerId, isOnline: true });
+      const ok = await useRoomStore.getState().joinRoom(roomCode, 'Ash');
+      expect(ok).toBe(true);
+      return doc;
+    }
+
+    it.each([
+      'permission-denied',
+      'not-found',
+      'invalid-argument',
+      'failed-precondition',
+      'unauthenticated',
+    ] as const)(
+      'stops retry loops and allows joinRoom/createRoom on permanent %s sync error',
+      async (code) => {
+        const roomCode = 'PERM-1001';
+        const playerId = 'player-1';
+        const baseRoom = await joinFlushTestRoom(roomCode, playerId);
+
+        snapshotHandlers[0].onNext({
+          exists: () => true,
+          metadata: { fromCache: false, hasPendingWrites: false },
+          data: () => structuredClone(baseRoom),
+        });
+        await Promise.resolve();
+        expect(useRoomStore.getState().status).toBe('connected');
+
+        firestoreMocks.updateDoc.mockReset();
+        firestoreMocks.updateDoc.mockRejectedValue(
+          Object.assign(new Error(`Permanent ${code}`), { code }),
+        );
+        firestoreMocks.setDoc.mockReset();
+        firestoreMocks.setDoc.mockResolvedValue(undefined);
+
+        useGameStore.getState().updateTrainer({ name: `Ash ${code}` });
+        await vi.advanceTimersByTimeAsync(1500);
+
+        const afterFlush = useRoomStore.getState();
+        expect(afterFlush.status).toBe('connected');
+        expect(afterFlush.errorMessage).toBeTruthy();
+        expect(firestoreMocks.updateDoc).toHaveBeenCalledTimes(1);
+        expect(firestoreMocks.setDoc).not.toHaveBeenCalled();
+
+        // Subsequent non-cache snapshot must NOT re-trigger a retry loop
+        const updatedRemote = structuredClone(baseRoom);
+        updatedRemote.updatedAt = 2500;
+        snapshotHandlers[0].onNext({
+          exists: () => true,
+          metadata: { fromCache: false, hasPendingWrites: false },
+          data: () => structuredClone(updatedRemote),
+        });
+        await Promise.resolve();
+        expect(useRoomStore.getState().status).toBe('connected');
+        expect(firestoreMocks.updateDoc).toHaveBeenCalledTimes(1);
+
+        // Switching rooms via joinRoom succeeds cleanly without being trapped
+        const nextRoomCode = 'NEXT-2001';
+        const nextRoomDoc = makeRoomDoc(nextRoomCode, playerId, 'Ash');
+        firestoreMocks.runTransaction.mockImplementationOnce(
+          async (_db: unknown, cb: (tx: unknown) => Promise<unknown>) =>
+            cb({
+              get: async () => ({
+                exists: () => true,
+                data: () => structuredClone(nextRoomDoc),
+              }),
+              update: vi.fn(),
+              set: vi.fn(),
+            }),
+        );
+        const joinedNext = await useRoomStore
+          .getState()
+          .joinRoom(nextRoomCode, 'Ash');
+        expect(joinedNext).toBe(true);
+        expect(useRoomStore.getState().roomCode).toBe(nextRoomCode);
+
+        // Hydrate new room, hit the same permanent error again, then createRoom succeeds
+        snapshotHandlers[snapshotHandlers.length - 1].onNext({
+          exists: () => true,
+          metadata: { fromCache: false, hasPendingWrites: false },
+          data: () => structuredClone(nextRoomDoc),
+        });
+        await Promise.resolve();
+
+        useGameStore.getState().updateTrainer({ name: `Ash Create ${code}` });
+        await vi.advanceTimersByTimeAsync(1500);
+        expect(useRoomStore.getState().status).toBe('connected');
+        expect(useRoomStore.getState().errorMessage).toBeTruthy();
+
+        firestoreMocks.runTransaction.mockImplementationOnce(
+          async (_db: unknown, cb: (tx: unknown) => Promise<unknown>) =>
+            cb({
+              get: async () => ({ exists: () => false }),
+              update: vi.fn(),
+              set: vi.fn(),
+            }),
+        );
+        const created = await useRoomStore.getState().createRoom('Master Ash');
+        expect(created).toBe(true);
+        expect(useRoomStore.getState().role).toBe('master');
+      },
+    );
+
+    it('clears dirty fields on pre-transition permanent flush failure so the next joinRoom/createRoom succeeds', async () => {
+      const roomCode = 'PERM-2001';
+      const playerId = 'player-1';
+      const baseRoom = await joinFlushTestRoom(roomCode, playerId);
+
+      snapshotHandlers[0].onNext({
+        exists: () => true,
+        metadata: { fromCache: false, hasPendingWrites: false },
+        data: () => structuredClone(baseRoom),
+      });
+      await Promise.resolve();
+
+      firestoreMocks.updateDoc.mockReset();
+      firestoreMocks.updateDoc.mockRejectedValue(
+        Object.assign(new Error('Denied'), { code: 'permission-denied' }),
+      );
+
+      // Queue a local edit without letting debounce fire yet
+      useGameStore.getState().updateTrainer({ name: 'Ash Pending' });
+
+      // First joinRoom flushes, hits permanent error, clears dirty fields, and surfaces error
+      const firstAttempt = await useRoomStore
+        .getState()
+        .joinRoom('DEST-3001', 'Ash');
+      expect(firstAttempt).toBe(false);
+      expect(useRoomStore.getState().errorMessage).toContain(
+        'Permessi Firestore insufficienti',
+      );
+      expect(firestoreMocks.updateDoc).toHaveBeenCalledTimes(1);
+
+      // Second joinRoom succeeds cleanly because dirty fields were cleared
+      const destRoomDoc = makeRoomDoc('DEST-3001', playerId, 'Ash');
+      firestoreMocks.runTransaction.mockImplementationOnce(
+        async (_db: unknown, cb: (tx: unknown) => Promise<unknown>) =>
+          cb({
+            get: async () => ({
+              exists: () => true,
+              data: () => structuredClone(destRoomDoc),
+            }),
+            update: vi.fn(),
+            set: vi.fn(),
+          }),
+      );
+      const secondAttempt = await useRoomStore
+        .getState()
+        .joinRoom('DEST-3001', 'Ash');
+      expect(secondAttempt).toBe(true);
+      expect(useRoomStore.getState().roomCode).toBe('DEST-3001');
+      expect(firestoreMocks.updateDoc).toHaveBeenCalledTimes(1);
+    });
+
+    it.each(['unavailable', 'deadline-exceeded'] as const)(
+      'keeps retrying transient %s sync errors on subsequent snapshots',
+      async (code) => {
+        const roomCode = 'TRAN-1001';
+        const playerId = 'player-1';
+        const baseRoom = await joinFlushTestRoom(roomCode, playerId);
+
+        snapshotHandlers[0].onNext({
+          exists: () => true,
+          metadata: { fromCache: false, hasPendingWrites: false },
+          data: () => structuredClone(baseRoom),
+        });
+        await Promise.resolve();
+        expect(useRoomStore.getState().status).toBe('connected');
+
+        firestoreMocks.updateDoc.mockReset();
+        firestoreMocks.updateDoc
+          .mockRejectedValueOnce(
+            Object.assign(new Error(`Transient ${code}`), { code }),
+          )
+          .mockResolvedValueOnce(undefined);
+
+        useGameStore.getState().updateTrainer({ name: `Ash Retry ${code}` });
+        await vi.advanceTimersByTimeAsync(1500);
+
+        expect(useRoomStore.getState().status).toBe('reconnecting');
+        expect(useRoomStore.getState().errorMessage).toBeTruthy();
+        expect(firestoreMocks.updateDoc).toHaveBeenCalledTimes(1);
+
+        // Next non-cache remote snapshot retries the queued local sync and recovers
+        const updatedRemote = structuredClone(baseRoom);
+        updatedRemote.updatedAt = 2500;
+        snapshotHandlers[0].onNext({
+          exists: () => true,
+          metadata: { fromCache: false, hasPendingWrites: false },
+          data: () => structuredClone(updatedRemote),
+        });
+        await Promise.resolve();
+        await Promise.resolve();
+
+        expect(firestoreMocks.updateDoc).toHaveBeenCalledTimes(2);
+        expect(useRoomStore.getState().status).toBe('connected');
+      },
+    );
+
+    it('self-migrates once via setDoc on not-found for legacy root-only rooms and treats fallback failure as non-retryable', async () => {
+      const roomCode = 'LEGC-1001';
+      const playerId = 'player-1';
+      let rootHandler: SnapshotHandlers | null = null;
+      let playersHandler: SnapshotHandlers | null = null;
+
+      firestoreMocks.onSnapshot.mockReset();
+      firestoreMocks.onSnapshot.mockImplementation(
+        (
+          ref: unknown,
+          _opts: unknown,
+          onNext: (snap: unknown) => void,
+          onError: (err: unknown) => void,
+        ) => {
+          const unsubscribe = vi.fn();
+          if ((ref as { type?: string } | null)?.type === 'collection') {
+            playersHandler = { onNext, onError, unsubscribe };
+          } else {
+            rootHandler = { onNext, onError, unsubscribe };
+          }
+          return unsubscribe;
+        },
+      );
+
+      const baseRoom = await joinFlushTestRoom(roomCode, playerId);
+      expect(rootHandler).not.toBeNull();
+      expect(playersHandler).not.toBeNull();
+
+      // Deliver legacy root snapshot (contains playerId) + empty server /players snapshot
+      rootHandler!.onNext({
+        exists: () => true,
+        metadata: { fromCache: false, hasPendingWrites: false },
+        data: () => structuredClone(baseRoom),
+      });
+      playersHandler!.onNext({
+        docs: [],
+        metadata: { fromCache: false, hasPendingWrites: false },
+      });
+      await Promise.resolve();
+      expect(useRoomStore.getState().status).toBe('connected');
+
+      firestoreMocks.updateDoc.mockReset();
+      firestoreMocks.updateDoc.mockRejectedValueOnce(
+        Object.assign(new Error('No document to update'), {
+          code: 'not-found',
+        }),
+      );
+      firestoreMocks.setDoc.mockReset();
+      firestoreMocks.setDoc.mockResolvedValueOnce(undefined);
+
+      useGameStore.getState().updateTrainer({ name: 'Ash Legacy' });
+      await vi.advanceTimersByTimeAsync(1500);
+
+      expect(firestoreMocks.updateDoc).toHaveBeenCalledTimes(1);
+      expect(firestoreMocks.setDoc).toHaveBeenCalledTimes(1);
+      const writtenPayload = firestoreMocks.setDoc.mock.calls[0]?.[1] as Record<
+        string,
+        unknown
+      >;
+      expect(writtenPayload.playerId).toBe(playerId);
+      expect(writtenPayload.authUid).toBe('test-anon-uid');
+      expect(writtenPayload.role).toBe('player');
+      expect(writtenPayload.trainerName).toBe('Ash Legacy');
+      expect(useRoomStore.getState().status).toBe('connected');
+      expect(useRoomStore.getState().errorMessage).toBeNull();
+
+      // A subsequent not-found must NOT fall back to setDoc a second time
+      firestoreMocks.updateDoc.mockRejectedValueOnce(
+        Object.assign(new Error('No document to update'), {
+          code: 'not-found',
+        }),
+      );
+      useGameStore.getState().updateTrainer({ name: 'Ash Legacy Second' });
+      await vi.advanceTimersByTimeAsync(1500);
+
+      expect(firestoreMocks.updateDoc).toHaveBeenCalledTimes(2);
+      expect(firestoreMocks.setDoc).toHaveBeenCalledTimes(1);
+      expect(useRoomStore.getState().status).toBe('connected');
+      expect(useRoomStore.getState().errorMessage).toContain(
+        'Stanza non trovata',
+      );
+    });
+
+    it('propagates legacy setDoc fallback failure as non-retryable without looping', async () => {
+      const roomCode = 'LEGC-1002';
+      const playerId = 'player-1';
+      let rootHandler: SnapshotHandlers | null = null;
+      let playersHandler: SnapshotHandlers | null = null;
+
+      firestoreMocks.onSnapshot.mockReset();
+      firestoreMocks.onSnapshot.mockImplementation(
+        (
+          ref: unknown,
+          _opts: unknown,
+          onNext: (snap: unknown) => void,
+          onError: (err: unknown) => void,
+        ) => {
+          const unsubscribe = vi.fn();
+          if ((ref as { type?: string } | null)?.type === 'collection') {
+            playersHandler = { onNext, onError, unsubscribe };
+          } else {
+            rootHandler = { onNext, onError, unsubscribe };
+          }
+          return unsubscribe;
+        },
+      );
+
+      const baseRoom = await joinFlushTestRoom(roomCode, playerId);
+      rootHandler!.onNext({
+        exists: () => true,
+        metadata: { fromCache: false, hasPendingWrites: false },
+        data: () => structuredClone(baseRoom),
+      });
+      playersHandler!.onNext({
+        docs: [],
+        metadata: { fromCache: false, hasPendingWrites: false },
+      });
+      await Promise.resolve();
+
+      firestoreMocks.updateDoc.mockReset();
+      firestoreMocks.updateDoc.mockRejectedValueOnce(
+        Object.assign(new Error('No document to update'), {
+          code: 'not-found',
+        }),
+      );
+      firestoreMocks.setDoc.mockReset();
+      firestoreMocks.setDoc.mockRejectedValueOnce(
+        Object.assign(new Error('Migration denied'), {
+          code: 'permission-denied',
+        }),
+      );
+
+      useGameStore.getState().updateTrainer({ name: 'Ash Blocked Migration' });
+      await vi.advanceTimersByTimeAsync(1500);
+
+      expect(firestoreMocks.updateDoc).toHaveBeenCalledTimes(1);
+      expect(firestoreMocks.setDoc).toHaveBeenCalledTimes(1);
+      expect(useRoomStore.getState().status).toBe('connected');
+      expect(useRoomStore.getState().errorMessage).toContain(
+        'Permessi Firestore insufficienti',
+      );
+
+      // Next snapshot must NOT retry the failed fallback
+      const nextRoot = structuredClone(baseRoom);
+      nextRoot.updatedAt = 3500;
+      rootHandler!.onNext({
+        exists: () => true,
+        metadata: { fromCache: false, hasPendingWrites: false },
+        data: () => structuredClone(nextRoot),
+      });
+      await Promise.resolve();
+      expect(firestoreMocks.updateDoc).toHaveBeenCalledTimes(1);
+      expect(firestoreMocks.setDoc).toHaveBeenCalledTimes(1);
+    });
+
+    it('never recreates a removed player seat via setDoc on not-found', async () => {
+      const roomCode = 'RMVD-1001';
+      const playerId = 'plr_test-anon-uid';
+      let rootHandler: SnapshotHandlers | null = null;
+      let playersHandler: SnapshotHandlers | null = null;
+
+      firestoreMocks.onSnapshot.mockReset();
+      firestoreMocks.onSnapshot.mockImplementation(
+        (
+          ref: unknown,
+          _opts: unknown,
+          onNext: (snap: unknown) => void,
+          onError: (err: unknown) => void,
+        ) => {
+          const unsubscribe = vi.fn();
+          if ((ref as { type?: string } | null)?.type === 'collection') {
+            playersHandler = { onNext, onError, unsubscribe };
+          } else {
+            rootHandler = { onNext, onError, unsubscribe };
+          }
+          return unsubscribe;
+        },
+      );
+
+      const baseRoom = await joinFlushTestRoom(roomCode, playerId);
+      const playerEntry = structuredClone(baseRoom.players[playerId]);
+      const rootWithoutPlayer = structuredClone(baseRoom);
+      delete rootWithoutPlayer.players[playerId];
+
+      // Hydrate from /players subcollection (not legacy root map)
+      rootHandler!.onNext({
+        exists: () => true,
+        metadata: { fromCache: false, hasPendingWrites: false },
+        data: () => structuredClone(rootWithoutPlayer),
+      });
+      playersHandler!.onNext({
+        docs: [
+          {
+            id: playerId,
+            data: () => structuredClone(playerEntry),
+          },
+        ],
+        metadata: { fromCache: false, hasPendingWrites: false },
+      });
+      await Promise.resolve();
+      expect(useRoomStore.getState().status).toBe('connected');
+
+      // Simulate player seat removed on server before listener notifies -> updateDoc throws not-found
+      firestoreMocks.updateDoc.mockReset();
+      firestoreMocks.updateDoc.mockRejectedValue(
+        Object.assign(new Error('No document to update'), {
+          code: 'not-found',
+        }),
+      );
+      firestoreMocks.setDoc.mockReset();
+      firestoreMocks.setDoc.mockResolvedValue(undefined);
+
+      useGameStore.getState().updateTrainer({ name: 'Ash After Removal' });
+      await vi.advanceTimersByTimeAsync(1500);
+
+      expect(firestoreMocks.updateDoc).toHaveBeenCalledTimes(1);
+      expect(firestoreMocks.setDoc).not.toHaveBeenCalled();
+      expect(useRoomStore.getState().status).toBe('connected');
+      expect(useRoomStore.getState().errorMessage).toContain(
+        'Stanza non trovata',
+      );
+    });
+
+    it('protects removed player seats and attaches authUid on legacy self-migration in transactional syncPlayerEntry path', async () => {
+      const roomCode = 'TXSM-1001';
+      const playerId = 'plr_test-anon-uid';
+      let rootHandler: SnapshotHandlers | null = null;
+      let playersHandler: SnapshotHandlers | null = null;
+
+      firestoreMocks.onSnapshot.mockReset();
+      firestoreMocks.onSnapshot.mockImplementation(
+        (
+          ref: unknown,
+          _opts: unknown,
+          onNext: (snap: unknown) => void,
+          onError: (err: unknown) => void,
+        ) => {
+          const unsubscribe = vi.fn();
+          if ((ref as { type?: string } | null)?.type === 'collection') {
+            playersHandler = { onNext, onError, unsubscribe };
+          } else {
+            rootHandler = { onNext, onError, unsubscribe };
+          }
+          return unsubscribe;
+        },
+      );
+
+      const baseRoom = await joinFlushTestRoom(roomCode, playerId);
+      const playerEntry = structuredClone(baseRoom.players[playerId]);
+      const rootWithoutPlayer = structuredClone(baseRoom);
+      delete rootWithoutPlayer.players[playerId];
+
+      // 1) Removed seat (hydrated from /players) -> runTransaction sees missing doc, must NOT call tx.set
+      rootHandler!.onNext({
+        exists: () => true,
+        metadata: { fromCache: false, hasPendingWrites: false },
+        data: () => structuredClone(rootWithoutPlayer),
+      });
+      playersHandler!.onNext({
+        docs: [{ id: playerId, data: () => structuredClone(playerEntry) }],
+        metadata: { fromCache: false, hasPendingWrites: false },
+      });
+      await Promise.resolve();
+
+      // Bare updateDoc mock (no implementation) activates production runTransaction path
+      firestoreMocks.updateDoc.mockReset();
+      const txSetRemoved = vi.fn();
+      const txUpdateRemoved = vi.fn();
+      firestoreMocks.runTransaction.mockImplementationOnce(
+        async (_db: unknown, cb: (tx: unknown) => Promise<unknown>) =>
+          cb({
+            get: async () => ({ exists: () => false }),
+            set: txSetRemoved,
+            update: txUpdateRemoved,
+          }),
+      );
+
+      useGameStore.getState().updateTrainer({ name: 'Ash Tx Removed' });
+      await vi.advanceTimersByTimeAsync(1500);
+
+      expect(txSetRemoved).not.toHaveBeenCalled();
+      expect(txUpdateRemoved).not.toHaveBeenCalled();
+      expect(useRoomStore.getState().status).toBe('connected');
+      expect(useRoomStore.getState().errorMessage).toContain(
+        'Stanza non trovata',
+      );
+
+      // 2) Legacy root-only room -> runTransaction sees missing doc, self-migrates with authUid via tx.set
+      rootHandler!.onNext({
+        exists: () => true,
+        metadata: { fromCache: false, hasPendingWrites: false },
+        data: () => structuredClone(baseRoom),
+      });
+      playersHandler!.onNext({
+        docs: [],
+        metadata: { fromCache: false, hasPendingWrites: false },
+      });
+      await Promise.resolve();
+
+      const txSetLegacy = vi.fn();
+      firestoreMocks.runTransaction.mockImplementationOnce(
+        async (_db: unknown, cb: (tx: unknown) => Promise<unknown>) =>
+          cb({
+            get: async () => ({ exists: () => false }),
+            set: txSetLegacy,
+            update: vi.fn(),
+          }),
+      );
+
+      useGameStore.getState().updateTrainer({ name: 'Ash Tx Legacy' });
+      await vi.advanceTimersByTimeAsync(1500);
+
+      expect(txSetLegacy).toHaveBeenCalledTimes(1);
+      const txPayload = txSetLegacy.mock.calls[0]?.[1] as Record<
+        string,
+        unknown
+      >;
+      expect(txPayload.playerId).toBe(playerId);
+      expect(txPayload.authUid).toBe('test-anon-uid');
+      expect(txPayload.trainerName).toBe('Ash Tx Legacy');
+      expect(useRoomStore.getState().status).toBe('connected');
+      expect(useRoomStore.getState().errorMessage).toBeNull();
+    });
   });
 });
 
