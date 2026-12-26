@@ -17,7 +17,6 @@ import {
   LogOut,
   PlusCircle,
   RefreshCw,
-  RotateCcw,
   ShieldCheck,
   Trash2,
   Trophy,
@@ -25,19 +24,27 @@ import {
   X,
   XCircle,
 } from 'lucide-react';
+import { AppErrorFallback } from './components/AppErrorFallback';
 import { D6SuccessIcon, PokeballIcon } from './components/icons';
 import { StatusDotIndicator } from './components/icons/CorebookSymbols';
 import { IconButton } from './components/ui/IconButton';
 import { Navbar } from './components/Navbar';
 import { WelcomeRoleScreen } from './components/WelcomeRoleScreen';
 import { useGameData } from './hooks/useGameData';
+import {
+  getLocalizedAttributeLabel,
+  getLocalizedSkillLabel,
+  useI18n,
+  type TranslationKey,
+  type TranslationParams,
+} from './i18n';
 import { isMasterRequestPendingFor } from './services/roomHelpers/requests';
-import { HOST_AUTH_MISMATCH_WARNING } from './services/roomConstants';
 import { useGameStore } from './store/useGameStore';
 import { useRoomStore } from './store/useRoomStore';
 import {
   dismissStorageWarning,
   useStorageWarning,
+  type StorageWarningReason,
 } from './store/safeStorage';
 import {
   downloadGameBackupJson,
@@ -81,6 +88,8 @@ const PrivacyDialog = lazy(() =>
 );
 
 function ViewFallback() {
+  const { t } = useI18n();
+  // Default Italian copy: Caricamento vista...
   return (
     <div
       role="status"
@@ -91,7 +100,7 @@ function ViewFallback() {
         size={28}
         className="animate-pulse text-[var(--pr-accent-crimson-text)]"
       />
-      <span className="text-xs font-medium">Caricamento vista...</span>
+      <span className="text-xs font-medium">{t('shell.loadingView')}</span>
     </div>
   );
 }
@@ -132,8 +141,7 @@ export class AppErrorBoundary extends Component<
   ): Pick<AppErrorBoundaryState, 'hasError' | 'errorMessage'> {
     return {
       hasError: true,
-      errorMessage:
-        error instanceof Error ? error.message : 'Errore runtime imprevisto.',
+      errorMessage: error instanceof Error ? error.message : '',
     };
   }
 
@@ -176,138 +184,75 @@ export class AppErrorBoundary extends Component<
 
   render() {
     if (this.state.hasError) {
-      const isRoot = this.props.scope === 'root';
       const isRepeatedCrash =
         this.state.recoveryAttempted || this.state.crashCount > 1;
       return (
-        <div
-          className={
-            isRoot
-              ? 'pr-app-shell flex min-h-dvh items-center justify-center px-4 py-8'
-              : ''
+        <AppErrorFallback
+          scope={this.props.scope}
+          errorMessage={this.state.errorMessage}
+          isRepeatedCrash={isRepeatedCrash}
+          backupStatus={this.state.backupStatus}
+          onReload={this.handleReload}
+          onSafeRecover={this.handleSafeRecover}
+          onExportBackup={this.handleExportBackup}
+          onResetDefaults={
+            this.props.onResetDefaults ? this.handleResetDefaults : undefined
           }
-        >
-          <div
-            role="alert"
-            data-testid="app-error-boundary-fallback"
-            className="pr-card mx-auto my-8 max-w-xl p-6 text-sm text-[var(--pr-text)]"
-          >
-            <div className="flex items-center gap-2 font-bold text-[var(--pr-accent-crimson-text)]">
-              <AlertCircle className="h-5 w-5 shrink-0" aria-hidden="true" />
-              <span>Si è verificato un errore imprevisto</span>
-            </div>
-            <p className="mt-2 text-xs text-[var(--pr-text-muted)]">
-              La schermata corrente ha riscontrato un problema durante il
-              rendering. I tuoi dati salvati non sono stati modificati.
-            </p>
-            {isRepeatedCrash && (
-              <p
-                className="mt-2 rounded-lg border px-3 py-2 text-xs font-medium text-[var(--pr-text)]"
-                style={{
-                  borderColor:
-                    'color-mix(in oklab, var(--pr-accent-gold) 52%, var(--pr-border))',
-                  backgroundColor:
-                    'color-mix(in oklab, var(--pr-accent-gold) 12%, var(--pr-surface))',
-                }}
-              >
-                L’errore si è ripresentato anche dopo il ripristino della vista
-                sicura. Esporta un backup JSON dei tuoi dati prima di
-                ripristinare i dati locali predefiniti.
-              </p>
-            )}
-            {this.state.errorMessage && (
-              <p className="font-mono-num mt-2 rounded-lg border border-[var(--pr-border)] bg-[var(--pr-surface-inset)] px-3 py-2 text-[11px] text-[var(--pr-text-muted)]">
-                {this.state.errorMessage}
-              </p>
-            )}
-            {this.state.backupStatus === 'ok' && (
-              <p className="mt-2 text-xs font-semibold text-[var(--pr-accent-emerald)]">
-                Backup JSON esportato con successo.
-              </p>
-            )}
-            {this.state.backupStatus === 'error' && (
-              <p className="mt-2 text-xs font-semibold text-[var(--pr-accent-crimson-text)]">
-                Impossibile esportare il backup JSON automaticamente dal
-                browser.
-              </p>
-            )}
-            <div className="mt-4 flex flex-wrap gap-2">
-              <button
-                type="button"
-                onClick={this.handleReload}
-                className="pr-btn-primary text-xs"
-              >
-                <RefreshCw className="h-3.5 w-3.5" aria-hidden="true" />
-                <span>Ricarica</span>
-              </button>
-              <button
-                type="button"
-                onClick={this.handleSafeRecover}
-                className="pr-btn-secondary text-xs"
-              >
-                <RotateCcw className="h-3.5 w-3.5" aria-hidden="true" />
-                <span>Ripristina vista sicura</span>
-              </button>
-              <button
-                type="button"
-                onClick={this.handleExportBackup}
-                className="pr-btn-secondary text-xs"
-              >
-                <Download className="h-3.5 w-3.5" aria-hidden="true" />
-                <span>Esporta backup JSON</span>
-              </button>
-              {this.props.onResetDefaults && (
-                <button
-                  type="button"
-                  onClick={this.handleResetDefaults}
-                  className="inline-flex min-h-9 items-center gap-1.5 rounded-lg border px-3 py-1.5 text-xs font-bold text-[var(--pr-accent-crimson-text)] transition-colors hover:bg-[var(--pr-surface-hover)]"
-                  style={{
-                    borderColor:
-                      'color-mix(in oklab, var(--pr-accent-crimson) 48%, var(--pr-border))',
-                    backgroundColor: isRepeatedCrash
-                      ? 'color-mix(in oklab, var(--pr-accent-crimson) 16%, transparent)'
-                      : 'color-mix(in oklab, var(--pr-accent-crimson) 8%, transparent)',
-                  }}
-                >
-                  <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
-                  <span>Ripristina dati predefiniti</span>
-                </button>
-              )}
-            </div>
-          </div>
-        </div>
+        />
       );
     }
     return this.props.children;
   }
 }
 
-function describeMasterRequest(req: MasterActionRequest): string {
-  const subj = req.subject === 'trainer' ? 'Allenatore' : 'Pokémon';
+const STORAGE_WARNING_KEYS: Record<StorageWarningReason, TranslationKey> = {
+  quota: 'shell.storageWarning.quota',
+  security: 'shell.storageWarning.security',
+  unavailable: 'shell.storageWarning.unavailable',
+  unknown: 'shell.storageWarning.unknown',
+};
+
+function describeMasterRequest(
+  req: MasterActionRequest,
+  t: (key: TranslationKey, params?: TranslationParams) => string,
+): string {
+  const subject =
+    req.subject === 'trainer'
+      ? t('shell.request.subjectTrainer')
+      : t('shell.request.subjectPokemon');
   if (req.kind === 'skill_check') {
-    return `Prova abilità (${subj})${req.opposed ? ' • Contrapposta' : ''}`;
+    return t(
+      req.opposed
+        ? 'shell.request.skillCheckOpposed'
+        : 'shell.request.skillCheck',
+      { subject },
+    );
   }
   if (req.kind === 'arena_reaction') {
-    const map = {
-      dodge: 'Schivata',
-      clash: 'Contrasto',
-      reaction: 'Reazione',
-      arena_action: 'Azione in Arena',
-    } as const;
-    return `${map[req.reaction]} (${subj})`;
+    const map: Record<typeof req.reaction, TranslationKey> = {
+      dodge: 'shell.request.dodge',
+      clash: 'shell.request.clash',
+      reaction: 'shell.request.reaction',
+      arena_action: 'shell.request.arenaAction',
+    };
+    return t(map[req.reaction], { subject });
   }
   if (req.kind === 'item_or_rest') {
-    const map = {
-      item: 'Usa Oggetto',
-      heal: 'Cura',
-      rest: 'Riposo',
-    } as const;
-    return `${map[req.action]} (${subj})`;
+    const map: Record<typeof req.action, TranslationKey> = {
+      item: 'shell.request.item',
+      heal: 'shell.request.heal',
+      rest: 'shell.request.rest',
+    };
+    return t(map[req.action], { subject });
   }
-  return `${req.action === 'deploy' ? 'Schiera Pokémon' : 'Cambia Pokémon'} (${subj})`;
+  return t(
+    req.action === 'deploy' ? 'shell.request.deploy' : 'shell.request.switch',
+    { subject },
+  );
 }
 
 function AppShell() {
+  const { lang, t } = useI18n();
   const storageWarning = useStorageWarning();
   const storedTab = useGameStore((s) => s.activeTab);
   const uiRole = useGameStore((s) => s.uiRole);
@@ -637,12 +582,12 @@ function AppShell() {
         href="#main-content"
         className="sr-only focus:not-sr-only focus:fixed focus:left-4 focus:top-4 focus:z-50 focus:rounded-lg focus:bg-[var(--pr-accent-gold)] focus:px-3 focus:py-2 focus:text-sm focus:font-bold focus:text-[var(--pr-on-gold)]"
       >
-        Vai al contenuto principale
+        {t('shell.skipToMain')}
       </a>
 
       <Navbar data={data} onOpenSkillCheck={handleOpenManualSkillCheck} />
 
-      {storageWarning.active && !storageWarning.dismissed && storageWarning.messageIt && (
+      {storageWarning.active && !storageWarning.dismissed && storageWarning.reason && (
         <div
           role="status"
           aria-live="polite"
@@ -661,7 +606,9 @@ function AppShell() {
                 className="mt-0.5 h-4 w-4 shrink-0 text-[var(--pr-accent-crimson-text)]"
                 aria-hidden="true"
               />
-              <span className="font-medium">{storageWarning.messageIt}</span>
+              <span className="font-medium">
+                {t(STORAGE_WARNING_KEYS[storageWarning.reason])}
+              </span>
             </div>
             <div className="flex shrink-0 items-center gap-1.5">
               <button
@@ -672,12 +619,12 @@ function AppShell() {
                 className="inline-flex min-h-8 items-center gap-1.5 rounded-lg border border-[var(--pr-border-strong)] bg-[var(--pr-surface-alt)] px-2.5 py-1 text-xs font-bold text-[var(--pr-text)] hover:bg-[var(--pr-surface-hover)]"
               >
                 <Download className="h-3.5 w-3.5" aria-hidden="true" />
-                <span>Esporta backup JSON</span>
+                <span>{t('errorBoundary.exportBackup')}</span>
               </button>
               <button
                 type="button"
                 onClick={dismissStorageWarning}
-                aria-label="Chiudi avviso salvataggio"
+                aria-label={t('shell.closeStorageWarningAria')}
                 className="pr-btn-ghost h-8 w-8 shrink-0 p-0"
               >
                 <X className="h-3.5 w-3.5" aria-hidden="true" />
@@ -706,7 +653,9 @@ function AppShell() {
                 aria-hidden="true"
               />
               <span className="truncate font-bold">
-                Richiesta Master: {describeMasterRequest(activeMasterRequest)}
+                {t('shell.masterRequestBanner', {
+                  summary: describeMasterRequest(activeMasterRequest, t),
+                })}
               </span>
               {activeMasterRequest.reason.trim() && (
                 <span className="hidden truncate text-[var(--pr-text-muted)] sm:inline">
@@ -723,7 +672,7 @@ function AppShell() {
               className="min-h-8 shrink-0 rounded-lg px-3 py-1 text-xs font-extrabold text-[var(--pr-on-gold)] transition-opacity hover:opacity-90"
               style={{ backgroundColor: 'var(--pr-accent-gold)' }}
             >
-              Riapri
+              {t('shell.reopen')}
             </button>
           </div>
         </div>
@@ -752,8 +701,9 @@ function AppShell() {
               size={34}
               className="animate-pulse text-[var(--pr-accent-crimson-text)]"
             />
+            {/* Default Italian copy: Caricamento dati ufficiali Pokérole 3.0... */}
             <p className="text-sm font-medium">
-              Caricamento dati ufficiali Pokérole 3.0...
+              {t('shell.loadingDatabase')}
             </p>
           </div>
         )}
@@ -771,7 +721,7 @@ function AppShell() {
           >
             <div className="flex items-center gap-2 font-bold text-[var(--pr-accent-crimson-text)]">
               <AlertCircle className="h-5 w-5 shrink-0" aria-hidden="true" />
-              <span>Errore nel caricamento del database Pokérole</span>
+              <span>{t('shell.databaseErrorTitle')}</span>
             </div>
             <p className="mt-2 text-xs text-[var(--pr-text-muted)]">{error}</p>
             <div className="mt-4">
@@ -781,7 +731,7 @@ function AppShell() {
                 className="pr-btn-primary text-xs"
               >
                 <RefreshCw className="h-3.5 w-3.5" aria-hidden="true" />
-                <span>Riprova</span>
+                <span>{t('shell.retry')}</span>
               </button>
             </div>
           </div>
@@ -809,12 +759,12 @@ function AppShell() {
                       style={{ color: 'var(--pr-accent-gold)' }}
                       aria-hidden="true"
                     />
-                    <span>{HOST_AUTH_MISMATCH_WARNING}</span>
+                    <span>{t('liveRoom.hostAuthMismatchWarning')}</span>
                   </div>
                   <button
                     type="button"
                     onClick={() => setDismissedHostMismatchRoom(roomCode)}
-                    aria-label="Chiudi avviso sessione Master"
+                    aria-label={t('shell.closeHostMismatchAria')}
                     className="pr-btn-ghost h-7 w-7 shrink-0 p-0"
                   >
                     <X className="h-3.5 w-3.5" aria-hidden="true" />
@@ -824,7 +774,7 @@ function AppShell() {
 
             {!isWaitingForInitialRoomHydration && activeExtendedCheck && (
               <section
-                aria-label="Prova Estesa di Gruppo"
+                aria-label={t('shell.extendedCheck.sectionAria')}
                 className="pr-card-editorial mb-4 text-xs"
                 style={
                   activeExtendedCheck.status === 'succeeded'
@@ -912,25 +862,29 @@ function AppShell() {
                                     pulse
                                     dotClassName="inline-flex h-1.5 w-1.5 shrink-0 rounded-full bg-[var(--pr-accent-emerald)] ring-2 ring-[var(--pr-accent-emerald)]/35"
                                   />
-                                  In corso
+                                  {t('shell.extendedCheck.statusActive')}
                                 </>
                               ) : activeExtendedCheck.status === 'succeeded' ? (
                                 <>
                                   <Trophy className="h-3 w-3" aria-hidden="true" />
-                                  Riuscita
+                                  {t('shell.extendedCheck.statusSucceeded')}
                                 </>
                               ) : (
                                 <>
                                   <XCircle className="h-3 w-3" aria-hidden="true" />
-                                  Fallita
+                                  {t('shell.extendedCheck.statusFailed')}
                                 </>
                               )}
                             </span>
                             <span className="font-mono-num rounded-full border border-[var(--pr-border-strong)] bg-[var(--pr-surface-inset)] px-2 py-0.5 text-[10px] font-bold text-[var(--pr-text-muted)]">
-                              Round {activeExtendedCheck.currentRound}
                               {activeExtendedCheck.maxRounds
-                                ? ` / ${activeExtendedCheck.maxRounds}`
-                                : ''}
+                                ? t('shell.extendedCheck.roundOf', {
+                                    current: activeExtendedCheck.currentRound,
+                                    max: activeExtendedCheck.maxRounds,
+                                  })
+                                : t('shell.extendedCheck.round', {
+                                    current: activeExtendedCheck.currentRound,
+                                  })}
                             </span>
                             {(activeExtendedCheck.suggestedAttribute ||
                               activeExtendedCheck.suggestedSkill) && (
@@ -945,13 +899,24 @@ function AppShell() {
                                     'color-mix(in oklab, var(--pr-accent-sky) 76%, var(--pr-text))',
                                 }}
                               >
-                                Suggerito:{' '}
-                                {[
-                                  activeExtendedCheck.suggestedAttribute,
-                                  activeExtendedCheck.suggestedSkill,
-                                ]
-                                  .filter(Boolean)
-                                  .join(' + ')}
+                                {t('shell.extendedCheck.suggested', {
+                                  suggestion: [
+                                    activeExtendedCheck.suggestedAttribute
+                                      ? getLocalizedAttributeLabel(
+                                          activeExtendedCheck.suggestedAttribute,
+                                          lang,
+                                        )
+                                      : '',
+                                    activeExtendedCheck.suggestedSkill
+                                      ? getLocalizedSkillLabel(
+                                          activeExtendedCheck.suggestedSkill,
+                                          lang,
+                                        )
+                                      : '',
+                                  ]
+                                    .filter(Boolean)
+                                    .join(' + '),
+                                })}
                               </span>
                             )}
                           </div>
@@ -977,7 +942,7 @@ function AppShell() {
                               style={{ backgroundColor: 'var(--pr-accent-gold)' }}
                             >
                               <Dices className="h-3.5 w-3.5" aria-hidden="true" />
-                              <span>Contribuisci alla Prova</span>
+                              <span>{t('shell.extendedCheck.contribute')}</span>
                             </button>
                           )}
 
@@ -1004,7 +969,7 @@ function AppShell() {
                                     className="h-3.5 w-3.5"
                                     aria-hidden="true"
                                   />
-                                  <span>+1 Round</span>
+                                  <span>{t('shell.extendedCheck.addRound')}</span>
                                 </button>
                                 <button
                                   type="button"
@@ -1028,14 +993,16 @@ function AppShell() {
                                       'color-mix(in oklab, var(--pr-accent-crimson) 12%, transparent)',
                                   }}
                                 >
-                                  <span>Chiudi</span>
+                                  <span>{t('common.close')}</span>
                                 </button>
                               </>
                             )}
 
                           {canManageExtendedCheck && (
-                            <IconButton
-                              label="Rimuovi barra"
+                            <>
+                              {/* Default Italian copy: label="Rimuovi barra" */}
+                              <IconButton
+                                label={t('shell.extendedCheck.removeBar')}
                               labelMode="responsive"
                               labelBreakpoint="sm"
                               icon={<Trash2 className="h-3.5 w-3.5" />}
@@ -1047,9 +1014,10 @@ function AppShell() {
                                     : clearLocalExtendedCheck(),
                                 );
                               }}
-                              title="Rimuovi barra Prova Estesa"
-                              className="inline-flex min-h-8 items-center gap-1 rounded-lg border border-[var(--pr-border-strong)] bg-[var(--pr-surface-alt)] px-2.5 py-1 text-[11px] font-semibold text-[var(--pr-text-muted)] hover:bg-[var(--pr-surface-hover)] hover:text-[var(--pr-text)] disabled:cursor-not-allowed disabled:opacity-50"
-                            />
+                              title={t('shell.extendedCheck.removeBarTitle')}
+                                className="inline-flex min-h-8 items-center gap-1 rounded-lg border border-[var(--pr-border-strong)] bg-[var(--pr-surface-alt)] px-2.5 py-1 text-[11px] font-semibold text-[var(--pr-text-muted)] hover:bg-[var(--pr-surface-hover)] hover:text-[var(--pr-text)] disabled:cursor-not-allowed disabled:opacity-50"
+                              />
+                            </>
                           )}
                         </div>
                       </div>
@@ -1058,7 +1026,7 @@ function AppShell() {
                       <div className="space-y-1">
                         <div className="flex items-center justify-between text-[11px] font-semibold">
                           <span className="text-[var(--pr-text-muted)]">
-                            Progresso di gruppo
+                            {t('shell.extendedCheck.groupProgress')}
                           </span>
                           <span
                             className="font-mono-num font-bold"
@@ -1067,8 +1035,11 @@ function AppShell() {
                                 'color-mix(in oklab, var(--pr-accent-gold) 78%, var(--pr-text))',
                             }}
                           >
-                            {activeExtendedCheck.currentSuccesses} /{' '}
-                            {activeExtendedCheck.targetSuccesses} successi ({pct}%)
+                            {t('shell.extendedCheck.successesProgress', {
+                              current: activeExtendedCheck.currentSuccesses,
+                              target: activeExtendedCheck.targetSuccesses,
+                              pct,
+                            })}
                           </span>
                         </div>
                         <div
@@ -1077,7 +1048,10 @@ function AppShell() {
                           aria-valuenow={activeExtendedCheck.currentSuccesses}
                           aria-valuemin={0}
                           aria-valuemax={activeExtendedCheck.targetSuccesses}
-                          aria-label={`Progresso prova estesa: ${activeExtendedCheck.currentSuccesses} su ${activeExtendedCheck.targetSuccesses} successi`}
+                          aria-label={t('shell.extendedCheck.progressAria', {
+                            current: activeExtendedCheck.currentSuccesses,
+                            target: activeExtendedCheck.targetSuccesses,
+                          })}
                         >
                           <div
                             className="h-full rounded-full transition-all duration-500 ease-out"
@@ -1117,7 +1091,7 @@ function AppShell() {
                                 >
                                   +{c.successes}
                                 </span>{' '}
-                                successi{' '}
+                                {t('shell.extendedCheck.successesWord')}{' '}
                                 <span className="text-[var(--pr-text-subtle)]">
                                   [R{c.round}]
                                 </span>
@@ -1133,7 +1107,9 @@ function AppShell() {
                                     'color-mix(in oklab, var(--pr-accent-gold) 78%, var(--pr-text))',
                                 }}
                               >
-                                Mostra tutti i contributi ({orderedContribs.length})
+                                {t('shell.extendedCheck.showAllContributions', {
+                                  count: orderedContribs.length,
+                                })}
                               </summary>
                               <ul className="mt-1.5 flex flex-wrap gap-1.5">
                                 {olderContribs.map((c) => (
@@ -1154,7 +1130,7 @@ function AppShell() {
                                     >
                                       +{c.successes}
                                     </span>{' '}
-                                    successi{' '}
+                                    {t('shell.extendedCheck.successesWord')}{' '}
                                     <span className="text-[var(--pr-text-subtle)]">
                                       [R{c.round}]
                                     </span>
@@ -1192,17 +1168,19 @@ function AppShell() {
                   )}
                 </div>
                 <h2 className="font-display text-lg font-extrabold text-[var(--pr-text)]">
-                  In attesa di sincronizzazione Stanza Live
+                  {t('shell.hydration.title')}
                 </h2>
                 <p className="mt-2 text-sm text-[var(--pr-text-muted)]">
                   {isOnline
-                    ? `Riconnessione alla stanza ${roomCode ?? ''} in corso. I tuoi dati salvati su Firestore verranno caricati a breve.`
-                    : `Sei offline durante la riconnessione alla stanza ${roomCode ?? ''}. La modifica è temporaneamente bloccata per proteggere i tuoi progressi salvati su Firestore.`}
+                    ? t('shell.hydration.onlineDesc', {
+                        roomCode: roomCode ?? '',
+                      })
+                    : t('shell.hydration.offlineDesc', {
+                        roomCode: roomCode ?? '',
+                      })}
                 </p>
                 <p className="mt-2 text-xs text-[var(--pr-text-subtle)]">
-                  Attendi il ripristino della connessione oppure esci dalla
-                  stanza per tornare in sicurezza al tuo salvataggio locale
-                  offline.
+                  {t('shell.hydration.hint')}
                 </p>
                 <div className="mt-5 flex flex-wrap items-center justify-center gap-3">
                   <button
@@ -1213,7 +1191,7 @@ function AppShell() {
                     className="pr-btn-secondary inline-flex items-center gap-2 text-xs font-bold"
                   >
                     <LogOut className="h-3.5 w-3.5" aria-hidden="true" />
-                    <span>Esci dalla stanza e torna alla modalità locale</span>
+                    <span>{t('shell.hydration.leaveAndReturnLocal')}</span>
                   </button>
                 </div>
               </section>
@@ -1350,10 +1328,21 @@ function AppShell() {
       <footer className="border-t border-[var(--pr-border)] bg-[var(--pr-bg-elevated)] px-4 py-3 text-center text-xs text-[var(--pr-text-muted)]">
         <div className="mx-auto flex max-w-7xl flex-wrap items-center justify-center gap-x-2 gap-y-1">
           <span>
-            Pokérole 3.0 Companion GdR (<strong className="font-semibold text-[var(--pr-text)]">beta-1.0.S</strong>) • Salvataggio automatico su localStorage •{' '}
-            {roomCode && (roomStatus === 'connected' || roomStatus === 'reconnecting')
-              ? `Stanza Live ${roomCode} (${roomStatus === 'connected' ? 'Connesso' : 'Riconnessione...'})`
-              : 'Formule conformi al Corebook v3'}
+            {t('shell.footer.appName')} (
+            <strong className="font-semibold text-[var(--pr-text)]">
+              beta-1.0.S
+            </strong>
+            ) • {t('shell.footer.autoSave')} •{' '}
+            {roomCode &&
+            (roomStatus === 'connected' || roomStatus === 'reconnecting')
+              ? t('shell.footer.liveRoomStatus', {
+                  roomCode,
+                  status:
+                    roomStatus === 'connected'
+                      ? t('shell.footer.connected')
+                      : t('shell.footer.reconnecting'),
+                })
+              : t('shell.footer.corebookFormulas')}
           </span>
           <span aria-hidden="true">•</span>
           <button
@@ -1362,7 +1351,7 @@ function AppShell() {
             className="pr-target-min inline-flex min-h-6 items-center gap-1 px-1.5 font-semibold text-[var(--pr-accent-sky)] underline-offset-2 transition-opacity hover:opacity-80 hover:underline"
           >
             <ShieldCheck className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
-            <span>Privacy &amp; Info</span>
+            <span>{t('shell.footer.privacyInfo')}</span>
           </button>
         </div>
       </footer>

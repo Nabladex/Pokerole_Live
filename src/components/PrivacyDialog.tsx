@@ -1,5 +1,6 @@
 import { useEffect, useId, useRef } from 'react';
 import { Database, HardDrive, ShieldCheck, Sparkles, X } from 'lucide-react';
+import { useI18n } from '../i18n';
 import { PokeballIcon } from './icons';
 
 interface PrivacyDialogProps {
@@ -8,6 +9,7 @@ interface PrivacyDialogProps {
 }
 
 export function PrivacyDialog({ open, onClose }: PrivacyDialogProps) {
+  const { t } = useI18n();
   const dialogRef = useRef<HTMLDialogElement>(null);
   const titleId = useId();
 
@@ -56,7 +58,7 @@ export function PrivacyDialog({ open, onClose }: PrivacyDialogProps) {
                 id={titleId}
                 className="font-display truncate text-base font-bold text-[var(--pr-text)]"
               >
-                Privacy &amp; Trasparenza
+                {t('privacy.title')}
               </h2>
               <p className="font-mono-num text-[11px] font-medium text-[var(--pr-text-muted)]">
                 Pokérole 3.0 • beta-1.0.S
@@ -66,7 +68,7 @@ export function PrivacyDialog({ open, onClose }: PrivacyDialogProps) {
           <button
             type="button"
             onClick={onClose}
-            aria-label="Chiudi informativa privacy"
+            aria-label={t('privacy.closeAria')}
             className="pr-btn-ghost h-8 w-8 shrink-0 p-0"
           >
             <X className="h-4 w-4" aria-hidden="true" />
@@ -81,11 +83,10 @@ export function PrivacyDialog({ open, onClose }: PrivacyDialogProps) {
                 style={{ color: 'var(--pr-accent-emerald)' }}
                 aria-hidden="true"
               />
-              <span>Modalità Locale</span>
+              <span>{t('privacy.localTitle')}</span>
             </h3>
             <p>
-              Tutti i dati di squadra, Allenatore, Pokédex e Diario restano
-              esclusivamente nel{' '}
+              {t('privacy.localBodyBefore')}{' '}
               <code
                 className="font-mono-num rounded px-1 py-0.5 text-[11px] font-semibold"
                 style={{
@@ -95,8 +96,7 @@ export function PrivacyDialog({ open, onClose }: PrivacyDialogProps) {
               >
                 localStorage
               </code>{' '}
-              del tuo browser. Non è richiesto alcun account, non sono presenti
-              pubblicità né cookie di tracciamento.
+              {t('privacy.localBodyAfter')}
             </p>
           </section>
 
@@ -107,15 +107,9 @@ export function PrivacyDialog({ open, onClose }: PrivacyDialogProps) {
                 style={{ color: 'var(--pr-accent-sky)' }}
                 aria-hidden="true"
               />
-              <span>Stanze Live (Firebase Firestore)</span>
+              <span>{t('privacy.liveTitle')}</span>
             </h3>
-            <p>
-              Entrando o creando una Stanza Live, solo i dati di gioco della
-              stanza (nomi Allenatore, squadre, Arena, Diario, Gare e Snapshot)
-              vengono sincronizzati su Google Firebase Firestore sotto il codice
-              stanza scelto. Ti consigliamo di non inserire dati personali
-              sensibili nelle note o nel Diario.
-            </p>
+            <p>{t('privacy.liveBody')}</p>
           </section>
 
           <section className="pr-panel-inset p-3.5">
@@ -125,13 +119,14 @@ export function PrivacyDialog({ open, onClose }: PrivacyDialogProps) {
                 style={{ color: 'var(--pr-accent-gold)' }}
                 aria-hidden="true"
               />
-              <span>Controllo dei dati</span>
+              <span>{t('privacy.controlTitle')}</span>
             </h3>
             <p>
-              Puoi esportare in qualsiasi momento un backup completo in formato
-              JSON oppure cancellare tutti i dati salvati sul dispositivo tramite
-              il menu <strong className="text-[var(--pr-text)]">Dati → Reset Sessione</strong>{' '}
-              nella barra superiore.
+              {t('privacy.controlBodyBefore')}{' '}
+              <strong className="text-[var(--pr-text)]">
+                {t('privacy.controlMenuPath')}
+              </strong>{' '}
+              {t('privacy.controlBodyAfter')}
             </p>
           </section>
 
@@ -147,12 +142,10 @@ export function PrivacyDialog({ open, onClose }: PrivacyDialogProps) {
               style={{ color: 'var(--pr-accent-gold)' }}
             >
               <Sparkles className="h-4 w-4 shrink-0" aria-hidden="true" />
-              <span>Nota Fan-Made</span>
+              <span>{t('privacy.fanMadeTitle')}</span>
             </h3>
             <p className="text-[var(--pr-text)]/90">
-              Pokérole Live è un progetto amatoriale gratuito e non affiliato a
-              Nintendo, Creatures, GAME FREAK, The Pokémon Company o agli autori
-              ufficiali di Pokérole.
+              {t('privacy.fanMadeBody')}
             </p>
           </section>
         </div>
@@ -163,7 +156,7 @@ export function PrivacyDialog({ open, onClose }: PrivacyDialogProps) {
             onClick={onClose}
             className="pr-btn-secondary px-3 py-1.5 text-xs"
           >
-            Chiudi
+            {t('common.close')}
           </button>
         </div>
       </div>
