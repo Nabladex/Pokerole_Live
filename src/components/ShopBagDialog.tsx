@@ -1,4 +1,5 @@
 import { useEffect, useId, useMemo, useRef, useState } from 'react';
+import { CheckboxField } from './ui/CheckboxField';
 import {
   ArrowRightLeft,
   Backpack,
@@ -992,15 +993,15 @@ export function ShopBagDialog({
                   </span>
                 )}
                 {isMaster && (
-                  <label className="ml-auto flex cursor-pointer items-center gap-1.5 text-[11px] font-semibold text-[var(--pr-accent-gold)]">
-                    <input
-                      type="checkbox"
-                      checked={masterVitaminOverride}
-                      onChange={(e) => setMasterVitaminOverride(e.target.checked)}
-                      className="h-3.5 w-3.5 rounded accent-[var(--pr-accent-gold)]"
-                    />
+                  <CheckboxField
+                    checked={masterVitaminOverride}
+                    onChange={(e) => setMasterVitaminOverride(e.target.checked)}
+                    gap="1.5"
+                    accentClassName="accent-[var(--pr-accent-gold)]"
+                    className="ml-auto text-[11px] font-semibold text-[var(--pr-accent-gold)]"
+                  >
                     <span>Override Master (ignora limite Vitamine)</span>
-                  </label>
+                  </CheckboxField>
                 )}
               </div>
             )}

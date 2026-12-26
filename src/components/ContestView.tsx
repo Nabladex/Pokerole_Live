@@ -1,4 +1,5 @@
 import { useMemo, useRef, useState } from 'react';
+import { CheckboxField } from './ui/CheckboxField';
 import {
   AlertTriangle,
   Check,
@@ -2812,20 +2813,21 @@ export function ContestView({ data }: { data: GameData | null }) {
                             ))}
                           </select>
                         ) : (
-                          <label className="inline-flex cursor-pointer items-center gap-2 text-xs font-semibold text-[var(--pr-text)]">
-                            <input
-                              type="checkbox"
-                              checked={localNpcAwardAllowed}
-                              disabled={busyAction}
-                              onChange={(e) =>
-                                setLocalNpcAwardState({
-                                  contestId: activeContestId,
-                                  allowed: e.target.checked,
-                                })
-                              }
-                            />
+                          <CheckboxField
+                            inline
+                            inputSize="md"
+                            checked={localNpcAwardAllowed}
+                            disabled={busyAction}
+                            onChange={(e) =>
+                              setLocalNpcAwardState({
+                                contestId: activeContestId,
+                                allowed: e.target.checked,
+                              })
+                            }
+                            className="text-xs font-semibold text-[var(--pr-text)]"
+                          >
                             <span>Assegna comunque il Fiocco al mio Allenatore</span>
-                          </label>
+                          </CheckboxField>
                         )}
                       </div>
                     )}

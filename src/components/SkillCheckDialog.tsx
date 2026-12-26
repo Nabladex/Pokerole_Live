@@ -1,4 +1,5 @@
 import { useEffect, useId, useMemo, useRef, useState } from 'react';
+import { CheckboxField } from './ui/CheckboxField';
 import {
   AlertTriangle,
   BellRing,
@@ -1637,17 +1638,18 @@ export function SkillCheckDialog({
               />
             </label>
             {(side.source === 'trainer' || activeOpt?.isLocalOwned) && (
-              <label className="inline-flex items-center gap-1.5 text-[11px] font-medium text-[var(--pr-text)]">
-                <input
-                  type="checkbox"
-                  checked={side.spendWill}
-                  onChange={(e) =>
-                    setSide((s) => ({ ...s, spendWill: e.target.checked }))
-                  }
-                  className="h-3.5 w-3.5 rounded accent-[var(--pr-accent-sky)]"
-                />
+              <CheckboxField
+                inline
+                gap="1.5"
+                checked={side.spendWill}
+                onChange={(e) =>
+                  setSide((s) => ({ ...s, spendWill: e.target.checked }))
+                }
+                accentClassName="accent-[var(--pr-accent-sky)]"
+                className="text-[11px] font-medium text-[var(--pr-text)]"
+              >
                 <span>+1 succ. (1 PV)</span>
-              </label>
+              </CheckboxField>
             )}
           </div>
         )}
@@ -1830,15 +1832,16 @@ export function SkillCheckDialog({
                   }}
                 />
               </div>
-              <label className="inline-flex cursor-pointer items-center gap-2 text-[11px] font-semibold text-[var(--pr-text)]">
-                <input
-                  type="checkbox"
-                  checked={attachToExtended}
-                  onChange={(e) => setAttachToExtended(e.target.checked)}
-                  className="h-4 w-4 rounded accent-[var(--pr-accent-gold)]"
-                />
+              <CheckboxField
+                inline
+                inputSize="md"
+                checked={attachToExtended}
+                onChange={(e) => setAttachToExtended(e.target.checked)}
+                accentClassName="accent-[var(--pr-accent-gold)]"
+                className="text-[11px] font-semibold text-[var(--pr-text)]"
+              >
                 <span>Somma questo tiro alla Prova Estesa attiva</span>
-              </label>
+              </CheckboxField>
             </div>
           </div>
         )}
@@ -2272,19 +2275,21 @@ export function SkillCheckDialog({
             {/* Will Point options */}
             <div className="pr-panel-inset space-y-2.5 px-3.5 py-2.5 text-xs">
               <div className="flex flex-wrap items-center justify-between gap-3">
-                <label className="inline-flex cursor-pointer items-center gap-1.5 font-medium text-[var(--pr-text)]">
-                  <input
-                    type="checkbox"
-                    checked={spendWill}
-                    onChange={(e) => setSpendWill(e.target.checked)}
-                    className="h-4 w-4 rounded accent-[var(--pr-accent-sky)]"
-                  />
+                <CheckboxField
+                  inline
+                  gap="1.5"
+                  inputSize="md"
+                  checked={spendWill}
+                  onChange={(e) => setSpendWill(e.target.checked)}
+                  accentClassName="accent-[var(--pr-accent-sky)]"
+                  className="font-medium text-[var(--pr-text)]"
+                >
                   <WillShieldIcon
                     size={14}
                     className="text-[var(--pr-accent-sky)]"
                   />
                   <span>Spendi 1 PV (+1 successo automatico)</span>
-                </label>
+                </CheckboxField>
 
                 <div className="flex flex-wrap items-center gap-2">
                   <label
@@ -2816,15 +2821,16 @@ export function SkillCheckDialog({
                 </div>
 
                 {isMasterOrLocal && (
-                  <label className="inline-flex cursor-pointer items-center gap-2 text-xs font-semibold text-[var(--pr-accent-gold)]">
-                    <input
-                      type="checkbox"
-                      checked={medicineOverride}
-                      onChange={(e) => setMedicineOverride(e.target.checked)}
-                      className="h-4 w-4 rounded accent-[var(--pr-accent-gold)]"
-                    />
+                  <CheckboxField
+                    inline
+                    inputSize="md"
+                    checked={medicineOverride}
+                    onChange={(e) => setMedicineOverride(e.target.checked)}
+                    accentClassName="accent-[var(--pr-accent-gold)]"
+                    className="text-xs font-semibold text-[var(--pr-accent-gold)]"
+                  >
                     <span>Override Master (applica cura anche con 0 successi / senza oggetto)</span>
-                  </label>
+                  </CheckboxField>
                 )}
 
                 {/* 4. Action buttons */}

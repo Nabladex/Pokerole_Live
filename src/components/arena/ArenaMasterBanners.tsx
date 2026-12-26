@@ -5,6 +5,7 @@ import {
 } from '../../engine';
 import { PokemonSprite } from '../PokemonSprite';
 import { RankBadge } from '../RankBadge';
+import { CheckboxField } from '../ui/CheckboxField';
 import type { MasterUiCtx } from './masterUiTypes';
 
 export function ArenaMasterBanners({ ctx }: { ctx: MasterUiCtx }) {
@@ -169,7 +170,7 @@ export function ArenaMasterBanners({ ctx }: { ctx: MasterUiCtx }) {
                         [slot.koRefId]: e.target.value,
                       }))
                     }
-                    className="rounded-lg border border-[var(--pr-accent-crimson)]/40 bg-[var(--pr-surface)] px-2.5 py-1 text-xs font-medium text-[var(--pr-text)]"
+                    className="min-h-6 rounded-lg border border-[var(--pr-accent-crimson)]/40 bg-[var(--pr-surface)] px-2.5 py-1 text-xs font-medium text-[var(--pr-text)]"
                   >
                     {slot.candidateRefIds.map((candId) => {
                       const candMon = combatantsById[candId];
@@ -405,21 +406,20 @@ export function ArenaMasterBanners({ ctx }: { ctx: MasterUiCtx }) {
                 </div>
               </div>
 
-              <label className="flex items-center gap-2 text-[11px] text-[var(--pr-text)]">
-                <input
-                  type="checkbox"
-                  checked={cleanArenaVal}
-                  onChange={(e) =>
-                    updateVictoryForm({ cleanArena: e.target.checked })
-                  }
-                  className="h-3.5 w-3.5 rounded accent-[var(--pr-accent-emerald)]"
-                />
+              <CheckboxField
+                checked={cleanArenaVal}
+                onChange={(e) =>
+                  updateVictoryForm({ cleanArena: e.target.checked })
+                }
+                accentClassName="accent-[var(--pr-accent-emerald)]"
+                className="text-[11px] text-[var(--pr-text)]"
+              >
                 <span>
                   Pulisci Turn Tracker, stati volatili, trasformazioni
                   temporanee e modificatori di scena (preserva PS, PV e stati
                   persistenti)
                 </span>
-              </label>
+              </CheckboxField>
 
               <div className="flex flex-wrap items-center gap-2">
                 <button

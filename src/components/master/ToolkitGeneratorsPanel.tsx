@@ -107,7 +107,7 @@ export function ToolkitGeneratorsPanel({
                 onChange={(e) =>
                   setQuickNpcCat(e.target.value as QuickNpcCategory)
                 }
-                className="rounded-lg border border-[var(--pr-border-strong)] bg-[var(--pr-surface)] px-2 py-1 text-[11px] text-[var(--pr-text)]"
+                className="min-h-6 rounded-lg border border-[var(--pr-border-strong)] bg-[var(--pr-surface)] px-2 py-1 text-[11px] text-[var(--pr-text)]"
               >
                 <option value="any">Qualsiasi Ruolo</option>
                 <option value="trainer">Allenatore / Rivale</option>
@@ -202,7 +202,7 @@ export function ToolkitGeneratorsPanel({
                     e.target.value as SceneEnvironmentId | 'any',
                   )
                 }
-                className="rounded-lg border border-[var(--pr-border-strong)] bg-[var(--pr-surface)] px-2 py-1 text-[11px] text-[var(--pr-text)]"
+                className="min-h-6 rounded-lg border border-[var(--pr-border-strong)] bg-[var(--pr-surface)] px-2 py-1 text-[11px] text-[var(--pr-text)]"
               >
                 <option value="any">
                   Da Scena ({SCENE_ENVIRONMENT_LABELS_IT[activeSceneClock.environment]}) / Tutti
@@ -285,7 +285,7 @@ export function ToolkitGeneratorsPanel({
                 id="quick-loot-rank"
                 value={lootRank}
                 onChange={(e) => setLootRank(e.target.value as RankId)}
-                className="rounded-lg border border-[var(--pr-border-strong)] bg-[var(--pr-surface)] px-2 py-1 text-[11px] text-[var(--pr-text)]"
+                className="min-h-6 rounded-lg border border-[var(--pr-border-strong)] bg-[var(--pr-surface)] px-2 py-1 text-[11px] text-[var(--pr-text)]"
               >
                 {RANK_ORDER.map((r) => (
                   <option key={r} value={r}>

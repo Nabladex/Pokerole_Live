@@ -605,6 +605,10 @@
     min-width: 24px;
   }
 
+  .pr-checkbox-row {
+    min-height: 24px;
+  }
+
   .pr-btn-compact {
     display: inline-flex;
     align-items: center;

@@ -23,6 +23,7 @@ import type {
   MapPresetId,
   RoomMapScene,
 } from '../../types';
+import { CheckboxField } from '../ui/CheckboxField';
 import { FormField } from '../ui/FormField';
 import { MapToggleButton } from './MapToggleButton';
 
@@ -565,24 +566,24 @@ export function MapEditorModal({
         </div>
 
         <div className="flex flex-wrap gap-3">
-          <label className="flex items-center gap-2 font-medium text-[var(--pr-text)]">
-            <input
-              type="checkbox"
-              checked={showGrid}
-              onChange={(e) => setShowGrid(e.target.checked)}
-              className="h-4 w-4 rounded accent-[#267D73]"
-            />
+          <CheckboxField
+            checked={showGrid}
+            onChange={(e) => setShowGrid(e.target.checked)}
+            inputSize="md"
+            accentClassName="accent-[#267D73]"
+            className="font-medium text-[var(--pr-text)]"
+          >
             <span>Mostra griglia</span>
-          </label>
-          <label className="flex items-center gap-2 font-medium text-[var(--pr-text)]">
-            <input
-              type="checkbox"
-              checked={snapToGrid}
-              onChange={(e) => setSnapToGrid(e.target.checked)}
-              className="h-4 w-4 rounded accent-[#267D73]"
-            />
+          </CheckboxField>
+          <CheckboxField
+            checked={snapToGrid}
+            onChange={(e) => setSnapToGrid(e.target.checked)}
+            inputSize="md"
+            accentClassName="accent-[#267D73]"
+            className="font-medium text-[var(--pr-text)]"
+          >
             <span>Aggancia token alla griglia</span>
-          </label>
+          </CheckboxField>
         </div>
 
         {submitError && (

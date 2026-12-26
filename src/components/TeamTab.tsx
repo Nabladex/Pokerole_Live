@@ -11,6 +11,7 @@ import { PokemonEditorPanel } from './team/PokemonEditorPanel';
 import { SquadraSubTab } from './team/SquadraSubTab';
 import type { TeamTabProps } from './team/types';
 import { useTeamTabController } from './team/useTeamTabController';
+import { CheckboxField } from './ui/CheckboxField';
 
 export function TeamTab({ data }: TeamTabProps) {
   const ctx = useTeamTabController(data);
@@ -130,26 +131,24 @@ export function TeamTab({ data }: TeamTabProps) {
           {centerOptionsOpen && (
             <div className="pr-card flex flex-wrap items-center justify-between gap-3 border-[var(--pr-accent-emerald)]/40 px-3.5 py-2.5 text-xs text-[var(--pr-text)]">
               <div className="flex flex-wrap items-center gap-4">
-                <label className="inline-flex cursor-pointer items-center gap-2">
-                  <input
-                    type="checkbox"
-                    checked={centerIncludePcBox}
-                    onChange={(e) => setCenterIncludePcBox(e.target.checked)}
-                    className="h-3.5 w-3.5 rounded accent-emerald-500"
-                  />
+                <CheckboxField
+                  inline
+                  checked={centerIncludePcBox}
+                  onChange={(e) => setCenterIncludePcBox(e.target.checked)}
+                  accentClassName="accent-emerald-500"
+                >
                   <span>Includi Box PC ({box.length})</span>
-                </label>
-                <label className="inline-flex cursor-pointer items-center gap-2">
-                  <input
-                    type="checkbox"
-                    checked={centerRechargeKeyStone}
-                    onChange={(e) =>
-                      setCenterRechargeKeyStone(e.target.checked)
-                    }
-                    className="h-3.5 w-3.5 rounded accent-emerald-500"
-                  />
+                </CheckboxField>
+                <CheckboxField
+                  inline
+                  checked={centerRechargeKeyStone}
+                  onChange={(e) =>
+                    setCenterRechargeKeyStone(e.target.checked)
+                  }
+                  accentClassName="accent-emerald-500"
+                >
                   <span>Ricarica Pietrachiave 10/10</span>
-                </label>
+                </CheckboxField>
               </div>
               <button
                 type="button"

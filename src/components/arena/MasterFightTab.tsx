@@ -1,4 +1,5 @@
 import { useCallback, useMemo } from 'react';
+import { CheckboxField } from '../ui/CheckboxField';
 import {
   AlertTriangle,
   CheckCircle2,
@@ -729,41 +730,45 @@ export function MasterFightTab({ ctx }: { ctx: MasterUiCtx }) {
                       )}
                     </summary>
                     <div className="mt-2.5 flex flex-wrap items-center gap-4 border-t border-[var(--pr-border)] pt-2.5 text-xs text-[var(--pr-text-muted)]">
-                      <label className="inline-flex items-center gap-1.5">
-                        <input
-                          type="checkbox"
-                          checked={effectiveHoldBackHalf}
-                          onChange={(e) =>
-                            patchLiveBattle({ holdBackHalf: e.target.checked })
-                          }
-                          className="h-4 w-4 rounded accent-[var(--pr-accent-gold)]"
-                        />
+                      <CheckboxField
+                        inline
+                        gap="1.5"
+                        inputSize="md"
+                        checked={effectiveHoldBackHalf}
+                        onChange={(e) =>
+                          patchLiveBattle({ holdBackHalf: e.target.checked })
+                        }
+                        accentClassName="accent-[var(--pr-accent-gold)]"
+                      >
                         <span>Trattieni (½ Danni)</span>
-                      </label>
+                      </CheckboxField>
 
                       {selectedMove && detectTwoTurnMove(selectedMove) && (
-                        <label className="inline-flex items-center gap-1.5 text-[var(--pr-accent-gold)]">
-                          <input
-                            type="checkbox"
-                            checked={skipTwoTurnCharge}
-                            onChange={(e) => setSkipTwoTurnCharge(e.target.checked)}
-                            className="h-4 w-4 rounded accent-[var(--pr-accent-gold)]"
-                          />
+                        <CheckboxField
+                          inline
+                          gap="1.5"
+                          inputSize="md"
+                          checked={skipTwoTurnCharge}
+                          onChange={(e) => setSkipTwoTurnCharge(e.target.checked)}
+                          accentClassName="accent-[var(--pr-accent-gold)]"
+                          className="text-[var(--pr-accent-gold)]"
+                        >
                           <span>Salta carica (1 turno)</span>
-                        </label>
+                        </CheckboxField>
                       )}
 
-                      <label className="inline-flex items-center gap-1.5">
-                        <input
-                          type="checkbox"
-                          checked={effectiveShieldActive}
-                          onChange={(e) =>
-                            patchLiveBattle({ shieldActive: e.target.checked })
-                          }
-                          className="h-4 w-4 rounded accent-[var(--pr-accent-gold)]"
-                        />
+                      <CheckboxField
+                        inline
+                        gap="1.5"
+                        inputSize="md"
+                        checked={effectiveShieldActive}
+                        onChange={(e) =>
+                          patchLiveBattle({ shieldActive: e.target.checked })
+                        }
+                        accentClassName="accent-[var(--pr-accent-gold)]"
+                      >
                         <span>Scudo su Difensore (−3)</span>
-                      </label>
+                      </CheckboxField>
 
                       <div className="flex items-center gap-1.5">
                         <label
@@ -829,15 +834,16 @@ export function MasterFightTab({ ctx }: { ctx: MasterUiCtx }) {
                       {defender.outOfRange.moveNameIt}): questa mossa mancherà il
                       bersaglio
                     </span>
-                    <label className="inline-flex items-center gap-1.5 font-semibold text-[var(--pr-accent-gold)]">
-                      <input
-                        type="checkbox"
-                        checked={overrideOutOfRange}
-                        onChange={(e) => setOverrideOutOfRange(e.target.checked)}
-                        className="h-3.5 w-3.5 rounded accent-[var(--pr-accent-gold)]"
-                      />
+                    <CheckboxField
+                      inline
+                      gap="1.5"
+                      checked={overrideOutOfRange}
+                      onChange={(e) => setOverrideOutOfRange(e.target.checked)}
+                      accentClassName="accent-[var(--pr-accent-gold)]"
+                      className="font-semibold text-[var(--pr-accent-gold)]"
+                    >
                       <span>Override Master: colpisci comunque</span>
-                    </label>
+                    </CheckboxField>
                   </div>
                 );
               }
@@ -1200,7 +1206,7 @@ export function MasterFightTab({ ctx }: { ctx: MasterUiCtx }) {
                               aria-label="Mossa per Contrasto"
                               value={activeClashMoveId}
                               onChange={(e) => setClashMoveId(e.target.value)}
-                              className="rounded-md border border-[var(--pr-border-strong)] bg-[var(--pr-surface)] px-2 py-1 text-xs text-[var(--pr-text)]"
+                              className="min-h-6 rounded-md border border-[var(--pr-border-strong)] bg-[var(--pr-surface)] px-2 py-1 text-xs text-[var(--pr-text)]"
                             >
                               {defender.knownMoveIds
                                 .filter(
@@ -1437,88 +1443,78 @@ export function MasterFightTab({ ctx }: { ctx: MasterUiCtx }) {
 
                         {showHitExceptions && (
                           <div className="space-y-1.5 rounded-lg border border-[var(--pr-border)] bg-[var(--pr-surface)] p-3 text-xs text-[var(--pr-text)]">
-                            <label className="flex items-center gap-2">
-                              <input
-                                type="checkbox"
-                                checked={hitChecklist.applyDamageAndRecoil}
-                                onChange={(e) =>
-                                  setHitChecklist((prev) => ({
-                                    ...prev,
-                                    applyDamageAndRecoil: e.target.checked,
-                                  }))
-                                }
-                                className="h-3.5 w-3.5 rounded accent-[var(--pr-accent-gold)]"
-                              />
+                            <CheckboxField
+                              checked={hitChecklist.applyDamageAndRecoil}
+                              onChange={(e) =>
+                                setHitChecklist((prev) => ({
+                                  ...prev,
+                                  applyDamageAndRecoil: e.target.checked,
+                                }))
+                              }
+                              accentClassName="accent-[var(--pr-accent-gold)]"
+                            >
                               <span>
                                 Danno netto (Vigore/Focalnastro), contraccolpo &amp;
                                 Assorbisfera
                               </span>
-                            </label>
-                            <label className="flex items-center gap-2">
-                              <input
-                                type="checkbox"
-                                checked={hitChecklist.applyMoveEffectsAndChance}
-                                onChange={(e) =>
-                                  setHitChecklist((prev) => ({
-                                    ...prev,
-                                    applyMoveEffectsAndChance: e.target.checked,
-                                  }))
-                                }
-                                className="h-3.5 w-3.5 rounded accent-[var(--pr-accent-gold)]"
-                              />
+                            </CheckboxField>
+                            <CheckboxField
+                              checked={hitChecklist.applyMoveEffectsAndChance}
+                              onChange={(e) =>
+                                setHitChecklist((prev) => ({
+                                  ...prev,
+                                  applyMoveEffectsAndChance: e.target.checked,
+                                }))
+                              }
+                              accentClassName="accent-[var(--pr-accent-gold)]"
+                            >
                               <span>
                                 Stato garantito, Dadi Opp., Tentennamento/Intrappolato/Ricarica,
                                 cure &amp; stat
                               </span>
-                            </label>
-                            <label className="flex items-center gap-2">
-                              <input
-                                type="checkbox"
-                                checked={hitChecklist.applyFieldDrainAndPivot}
-                                onChange={(e) =>
-                                  setHitChecklist((prev) => ({
-                                    ...prev,
-                                    applyFieldDrainAndPivot: e.target.checked,
-                                  }))
-                                }
-                                className="h-3.5 w-3.5 rounded accent-[var(--pr-accent-gold)]"
-                              />
+                            </CheckboxField>
+                            <CheckboxField
+                              checked={hitChecklist.applyFieldDrainAndPivot}
+                              onChange={(e) =>
+                                setHitChecklist((prev) => ({
+                                  ...prev,
+                                  applyFieldDrainAndPivot: e.target.checked,
+                                }))
+                              }
+                              accentClassName="accent-[var(--pr-accent-gold)]"
+                            >
                               <span>
                                 Meteo, Campo, Schermi, Trappole, Drain/Conchinella &amp;
                                 cambio Pivot
                               </span>
-                            </label>
-                            <label className="flex items-center gap-2">
-                              <input
-                                type="checkbox"
-                                checked={hitChecklist.spendWillPoint}
-                                onChange={(e) =>
-                                  setHitChecklist((prev) => ({
-                                    ...prev,
-                                    spendWillPoint: e.target.checked,
-                                  }))
-                                }
-                                className="h-3.5 w-3.5 rounded accent-[var(--pr-accent-gold)]"
-                              />
+                            </CheckboxField>
+                            <CheckboxField
+                              checked={hitChecklist.spendWillPoint}
+                              onChange={(e) =>
+                                setHitChecklist((prev) => ({
+                                  ...prev,
+                                  spendWillPoint: e.target.checked,
+                                }))
+                              }
+                              accentClassName="accent-[var(--pr-accent-gold)]"
+                            >
                               <span>Spesa −1 PV per mosse con costo PV</span>
-                            </label>
-                            <label className="flex items-center gap-2">
-                              <input
-                                type="checkbox"
-                                checked={hitChecklist.applyContactAndBerries}
-                                onChange={(e) =>
-                                  setHitChecklist((prev) => ({
-                                    ...prev,
-                                    applyContactAndBerries: e.target.checked,
-                                  }))
-                                }
-                                className="h-3.5 w-3.5 rounded accent-[var(--pr-accent-gold)]"
-                              />
+                            </CheckboxField>
+                            <CheckboxField
+                              checked={hitChecklist.applyContactAndBerries}
+                              onChange={(e) =>
+                                setHitChecklist((prev) => ({
+                                  ...prev,
+                                  applyContactAndBerries: e.target.checked,
+                                }))
+                              }
+                              accentClassName="accent-[var(--pr-accent-gold)]"
+                            >
                               <span>
                                 Contatto reale (Bitorzolelmo, Cartavetro, Corpodifuoco,
                                 Statico…), Arroganza &amp; Bacche
                               </span>
-                            </label>
+                            </CheckboxField>
                           </div>
                         )}
 
@@ -1972,7 +1968,7 @@ export function MasterFightTab({ ctx }: { ctx: MasterUiCtx }) {
                   aria-label="Tipo Tera"
                   value={teraSelect}
                   onChange={(e) => setTeraSelect(e.target.value as PokemonType)}
-                  className="flex-1 rounded-lg border border-[var(--pr-border-strong)] bg-[var(--pr-surface)] px-2 py-1 text-xs text-[var(--pr-text)]"
+                  className="min-h-6 flex-1 rounded-lg border border-[var(--pr-border-strong)] bg-[var(--pr-surface)] px-2 py-1 text-xs text-[var(--pr-text)]"
                 >
                   {(Object.keys(data.typeChart) as PokemonType[]).map((t) => (
                     <option key={t} value={t}>

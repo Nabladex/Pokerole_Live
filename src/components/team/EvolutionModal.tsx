@@ -3,6 +3,7 @@ import { RANK_CONFIGS, getInventoryCount } from '../../engine';
 import type { GameData } from '../../hooks/useGameData';
 import { RankIcon } from '../icons';
 import { SpeciesPicker } from '../SpeciesPicker';
+import { CheckboxField } from '../ui/CheckboxField';
 import { clampInt, normalizeEvolutionItemKey } from './helpers';
 import type { TeamTabCtx } from './useTeamTabController';
 
@@ -132,30 +133,30 @@ export function EvolutionModal({ ctx, data }: EvolutionModalProps) {
                   </div>
 
                   {evolutionItemStatus.consumeHeldItem && (
-                    <label className="flex cursor-pointer items-center gap-2 text-[var(--pr-text)]">
-                      <input
-                        type="checkbox"
-                        checked={evolveConsumeItem}
-                        onChange={(e) => setEvolveConsumeItem(e.target.checked)}
-                        className="h-4 w-4 rounded accent-emerald-400"
-                      />
+                    <CheckboxField
+                      checked={evolveConsumeItem}
+                      onChange={(e) => setEvolveConsumeItem(e.target.checked)}
+                      inputSize="md"
+                      accentClassName="accent-emerald-400"
+                      className="text-[var(--pr-text)]"
+                    >
                       <span>Consuma strumento tenuto all&apos;evoluzione</span>
-                    </label>
+                    </CheckboxField>
                   )}
 
                   {!evolutionItemStatus.consumeHeldItem &&
                     evolutionItemStatus.consumeInventoryItemId && (
-                      <label className="flex cursor-pointer items-center gap-2 text-[var(--pr-text)]">
-                        <input
-                          type="checkbox"
-                          checked={evolveConsumeItem}
-                          onChange={(e) =>
-                            setEvolveConsumeItem(e.target.checked)
-                          }
-                          className="h-4 w-4 rounded accent-sky-400"
-                        />
+                      <CheckboxField
+                        checked={evolveConsumeItem}
+                        onChange={(e) =>
+                          setEvolveConsumeItem(e.target.checked)
+                        }
+                        inputSize="md"
+                        accentClassName="accent-sky-400"
+                        className="text-[var(--pr-text)]"
+                      >
                         <span>Consuma ×1 dallo Zaino all&apos;evoluzione</span>
-                      </label>
+                      </CheckboxField>
                     )}
 
                   {evolutionItemStatus.warning && (

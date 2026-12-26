@@ -396,7 +396,7 @@ export function ArenaTurnTrackerBar({ ctx }: { ctx: MasterUiCtx }) {
                           aria-label="Aggiungi combattente alla barra turni"
                           value={addCombatantRefId}
                           onChange={(e) => setAddCombatantRefId(e.target.value)}
-                          className="min-w-0 max-w-full flex-1 rounded-lg border border-[var(--pr-border-strong)] bg-[var(--pr-surface-inset)] px-2 py-1 text-xs text-[var(--pr-text)]"
+                          className="min-h-6 min-w-0 max-w-full flex-1 rounded-lg border border-[var(--pr-border-strong)] bg-[var(--pr-surface-inset)] px-2 py-1 text-xs text-[var(--pr-text)]"
                         >
                           <option value="">+ Combattente…</option>
                           {availablePokemonOptions.length > 0 && (

@@ -469,7 +469,7 @@ export function MasterControlsTab({ ctx }: { ctx: MasterUiCtx }) {
                           defenderCover: e.target.value as CoverLevel,
                         })
                       }
-                      className="mt-0.5 w-full rounded-lg border border-[var(--pr-border-strong)] bg-[var(--pr-surface)] px-2 py-1 text-xs text-[var(--pr-text)]"
+                      className="mt-0.5 min-h-6 w-full rounded-lg border border-[var(--pr-border-strong)] bg-[var(--pr-surface)] px-2 py-1 text-xs text-[var(--pr-text)]"
                     >
                       {(Object.keys(COVER_CONFIGS) as CoverLevel[]).map((cid) => (
                         <option key={cid} value={cid}>
@@ -487,7 +487,7 @@ export function MasterControlsTab({ ctx }: { ctx: MasterUiCtx }) {
                           envChallenge: e.target.value as EnvChallengeId,
                         })
                       }
-                      className="mt-0.5 w-full rounded-lg border border-[var(--pr-border-strong)] bg-[var(--pr-surface)] px-2 py-1 text-xs text-[var(--pr-text)]"
+                      className="mt-0.5 min-h-6 w-full rounded-lg border border-[var(--pr-border-strong)] bg-[var(--pr-surface)] px-2 py-1 text-xs text-[var(--pr-text)]"
                     >
                       {(Object.keys(ENV_CHALLENGE_CONFIGS) as EnvChallengeId[]).map(
                         (eid) => (
