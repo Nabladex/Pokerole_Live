@@ -124,12 +124,12 @@ export function EggsDaycareSubTab({ ctx, data }: EggsDaycareSubTabProps) {
         aria-label="Uova Pokémon"
         className="pr-card-editorial"
       >
-        <div className="pr-sheet-header min-h-11">
+        <div className="pr-sheet-header min-h-11 flex-wrap">
           <button
             type="button"
             onClick={() => setEggsPanelOpen(!isEggsPanelOpen)}
             aria-expanded={isEggsPanelOpen}
-            className="pr-target-min flex flex-1 items-center gap-2 text-left text-sm font-bold text-[var(--pr-text)] hover:text-[var(--pr-accent-gold)]"
+            className="pr-target-min flex min-w-0 flex-1 flex-wrap items-center gap-2 text-left text-sm font-bold text-[var(--pr-text)] hover:text-[var(--pr-accent-gold)]"
           >
             <span aria-hidden="true">🥚</span>
             <span>Uova Pokémon ({eggs.length})</span>
@@ -146,7 +146,7 @@ export function EggsDaycareSubTab({ ctx, data }: EggsDaycareSubTabProps) {
             )}
           </button>
 
-          <div className="flex items-center gap-2">
+          <div className="ml-auto flex shrink-0 items-center gap-2">
             <button
               type="button"
               disabled={isPokedexAddLocked}
