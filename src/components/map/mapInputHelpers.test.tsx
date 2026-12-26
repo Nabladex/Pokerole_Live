@@ -1,13 +1,15 @@
 import { renderToStaticMarkup } from 'react-dom/server';
 import { describe, expect, it, vi } from 'vitest';
-import type { MapToken, RoomMapScene } from '../../types';
-import { MapCanvas } from './MapCanvas';
+import type { MapHotspot, MapToken, RoomMapScene } from '../../types';
+import { HotspotPopover } from './HotspotPopover';
+import { MapCanvas, type MapToolId } from './MapCanvas';
 import {
   MAP_ZOOM_MAX,
   MAP_ZOOM_MIN,
   computeNextZoom,
   isElementFocusVisible,
   shouldActivateSpacePan,
+  shouldMapEntityCapturePointer,
   shouldPreventViewportContextMenu,
   shouldTokenUseTouchNone,
   shouldUpdateRulerOnPointerMove,
@@ -53,6 +55,18 @@ function makeToken(overrides: Partial<MapToken> = {}): MapToken {
     movementCells: 4,
     initiative: 12,
     statuses: [],
+    ...overrides,
+  };
+}
+
+function makeHotspot(overrides: Partial<MapHotspot> = {}): MapHotspot {
+  return {
+    id: 'hs_market',
+    label: 'Poké Market',
+    kind: 'shop',
+    x: 40,
+    y: 45,
+    description: 'Oggetti e Poké Ball per il viaggio.',
     ...overrides,
   };
 }
@@ -283,6 +297,85 @@ describe('mapInputHelpers', () => {
         isDragging: true,
       }),
     ).toBe(true);
+  });
+
+  it('allows map entities to capture pointer/click events only in select mode with primary button and pan inactive', () => {
+    expect(
+      shouldMapEntityCapturePointer({
+        activeTool: 'select',
+        isPanActive: false,
+      }),
+    ).toBe(true);
+    expect(
+      shouldMapEntityCapturePointer({
+        activeTool: 'select',
+        isPanActive: false,
+        button: 0,
+      }),
+    ).toBe(true);
+
+    // Middle and right mouse buttons always pass through for viewport panning
+    expect(
+      shouldMapEntityCapturePointer({
+        activeTool: 'select',
+        isPanActive: false,
+        button: 1,
+      }),
+    ).toBe(false);
+    expect(
+      shouldMapEntityCapturePointer({
+        activeTool: 'select',
+        isPanActive: false,
+        button: 2,
+      }),
+    ).toBe(false);
+
+    // Pan mode / Spacebar pan always passes through
+    expect(
+      shouldMapEntityCapturePointer({
+        activeTool: 'select',
+        isPanActive: true,
+      }),
+    ).toBe(false);
+    expect(
+      shouldMapEntityCapturePointer({
+        activeTool: 'select',
+        isPanActive: true,
+        button: 0,
+      }),
+    ).toBe(false);
+
+    // All non-select tools pass through regardless of pan state or button
+    const nonSelectTools: MapToolId[] = [
+      'ruler',
+      'aoe',
+      'ping',
+      'hotspot',
+      'terrain',
+      'fog',
+    ];
+    for (const tool of nonSelectTools) {
+      expect(
+        shouldMapEntityCapturePointer({
+          activeTool: tool,
+          isPanActive: false,
+        }),
+      ).toBe(false);
+      expect(
+        shouldMapEntityCapturePointer({
+          activeTool: tool,
+          isPanActive: false,
+          button: 0,
+        }),
+      ).toBe(false);
+      expect(
+        shouldMapEntityCapturePointer({
+          activeTool: tool,
+          isPanActive: true,
+          button: 0,
+        }),
+      ).toBe(false);
+    }
   });
 });
 
@@ -973,5 +1066,347 @@ describe('MapCanvas pointermove gating, rAF ruler throttling, and layer memoizat
     } finally {
       h.unmount();
     }
+  });
+});
+
+describe('MapCanvas token & hotspot pointer pass-through', () => {
+  const nonSelectTools: MapToolId[] = [
+    'ruler',
+    'aoe',
+    'ping',
+    'hotspot',
+    'terrain',
+    'fog',
+  ];
+
+  it('sets pointer-events-auto in select mode and pointer-events-none for every non-select tool on token and hotspot buttons', () => {
+    const token = makeToken({ id: 'tok_pika', name: 'Pikachu' });
+    const hotspot = makeHotspot({ id: 'hs_shop', label: 'Poké Market' });
+    const scene = makeScene({ tokens: [token], hotspots: [hotspot] });
+
+    const selectHtml = renderToStaticMarkup(
+      <MapCanvas
+        scene={scene}
+        isMaster={true}
+        isRoomLive={false}
+        currentPlayerId="player_1"
+        activeTool="select"
+        activeTerrainBrush="tree"
+        fogBrushMode="cover"
+        selectedTokenId={null}
+        onSelectToken={vi.fn()}
+        onMoveToken={vi.fn()}
+        onClickHotspot={vi.fn()}
+        onCreateHotspotAt={vi.fn()}
+        onToggleTerrainCell={vi.fn()}
+        onToggleFogCell={vi.fn()}
+        onSendPing={vi.fn()}
+        onToggleGrid={vi.fn()}
+      />,
+    );
+
+    const selectTokenBtn = selectHtml.match(/<button[^>]*aria-label="Pikachu[^"]*"[^>]*>/);
+    const selectHotspotBtn = selectHtml.match(/<button[^>]*title="Poké Market"[^>]*>/);
+    expect(selectTokenBtn?.[0]).toContain('pointer-events-auto');
+    expect(selectTokenBtn?.[0]).not.toContain('pointer-events-none');
+    expect(selectHotspotBtn?.[0]).toContain('pointer-events-auto');
+    expect(selectHotspotBtn?.[0]).not.toContain('pointer-events-none');
+
+    for (const tool of nonSelectTools) {
+      const html = renderToStaticMarkup(
+        <MapCanvas
+          scene={scene}
+          isMaster={true}
+          isRoomLive={false}
+          currentPlayerId="player_1"
+          activeTool={tool}
+          activeTerrainBrush="tree"
+          fogBrushMode="cover"
+          selectedTokenId={null}
+          onSelectToken={vi.fn()}
+          onMoveToken={vi.fn()}
+          onClickHotspot={vi.fn()}
+          onCreateHotspotAt={vi.fn()}
+          onToggleTerrainCell={vi.fn()}
+          onToggleFogCell={vi.fn()}
+          onSendPing={vi.fn()}
+          onToggleGrid={vi.fn()}
+        />,
+      );
+
+      const tokenBtn = html.match(/<button[^>]*aria-label="Pikachu[^"]*"[^>]*>/);
+      const hotspotBtn = html.match(/<button[^>]*title="Poké Market"[^>]*>/);
+      expect(tokenBtn?.[0]).toContain('pointer-events-none');
+      expect(tokenBtn?.[0]).not.toContain('pointer-events-auto');
+      expect(hotspotBtn?.[0]).toContain('pointer-events-none');
+      expect(hotspotBtn?.[0]).not.toContain('pointer-events-auto');
+    }
+  });
+
+  it('passes through token and hotspot pointer/click events without stopping propagation for all non-select tools', async () => {
+    const token = makeToken({ id: 'tok_pika', name: 'Pikachu' });
+    const hotspot = makeHotspot({ id: 'hs_shop', label: 'Poké Market' });
+
+    for (const tool of nonSelectTools) {
+      const onSelectToken = vi.fn();
+      const onClickHotspot = vi.fn();
+      const h = await mountMapCanvasHarness(
+        makeDefaultCanvasProps({
+          scene: makeScene({ tokens: [token], hotspots: [hotspot] }),
+          activeTool: tool,
+          onSelectToken,
+          onClickHotspot,
+        }),
+      );
+      try {
+        const tokenBtn = findElement(
+          h.getTree(),
+          (el) =>
+            el.type === 'button' &&
+            typeof el.props['aria-label'] === 'string' &&
+            el.props['aria-label'].startsWith('Pikachu'),
+        );
+        const hotspotBtn = findElement(
+          h.getTree(),
+          (el) => el.type === 'button' && el.props.title === 'Poké Market',
+        );
+        expect(tokenBtn).toBeTruthy();
+        expect(hotspotBtn).toBeTruthy();
+        expect(String(tokenBtn!.props.className)).toContain('pointer-events-none');
+        expect(String(hotspotBtn!.props.className)).toContain('pointer-events-none');
+
+        const tokenDownStop = vi.fn();
+        (
+          tokenBtn!.props.onPointerDown as (e: unknown) => void
+        )({
+          button: 0,
+          pointerId: 1,
+          clientX: 40,
+          clientY: 40,
+          stopPropagation: tokenDownStop,
+          preventDefault: vi.fn(),
+          currentTarget: { setPointerCapture: vi.fn() },
+        });
+        const tokenClickStop = vi.fn();
+        (
+          tokenBtn!.props.onClick as (e: unknown) => void
+        )({
+          button: 0,
+          detail: 1,
+          stopPropagation: tokenClickStop,
+        });
+
+        const hsDownStop = vi.fn();
+        (
+          hotspotBtn!.props.onPointerDown as (e: unknown) => void
+        )({
+          button: 0,
+          pointerId: 1,
+          stopPropagation: hsDownStop,
+        });
+        const hsClickStop = vi.fn();
+        (
+          hotspotBtn!.props.onClick as (e: unknown) => void
+        )({
+          button: 0,
+          stopPropagation: hsClickStop,
+        });
+
+        expect(tokenDownStop).not.toHaveBeenCalled();
+        expect(tokenClickStop).not.toHaveBeenCalled();
+        expect(hsDownStop).not.toHaveBeenCalled();
+        expect(hsClickStop).not.toHaveBeenCalled();
+        expect(onSelectToken).not.toHaveBeenCalled();
+        expect(onClickHotspot).not.toHaveBeenCalled();
+      } finally {
+        h.unmount();
+      }
+    }
+  });
+
+  it('passes through token and hotspot events during pan mode and middle/right-click while preserving select and keyboard interactions', async () => {
+    const token = makeToken({ id: 'tok_pika', name: 'Pikachu' });
+    const hotspot = makeHotspot({ id: 'hs_shop', label: 'Poké Market' });
+    const onSelectToken = vi.fn();
+    const onMoveToken = vi.fn();
+    const onClickHotspot = vi.fn();
+
+    const h = await mountMapCanvasHarness(
+      makeDefaultCanvasProps({
+        scene: makeScene({ tokens: [token], hotspots: [hotspot] }),
+        activeTool: 'select',
+        onSelectToken,
+        onMoveToken,
+        onClickHotspot,
+      }),
+    );
+
+    try {
+      const getTokenBtn = () =>
+        findElement(
+          h.getTree(),
+          (el) =>
+            el.type === 'button' &&
+            typeof el.props['aria-label'] === 'string' &&
+            el.props['aria-label'].startsWith('Pikachu'),
+        )!;
+      const getHotspotBtn = () =>
+        findElement(
+          h.getTree(),
+          (el) => el.type === 'button' && el.props.title === 'Poké Market',
+        )!;
+
+      // 1. Middle-click (1) and right-click (2) in select mode pass through to board panning
+      for (const button of [1, 2]) {
+        const tokenStop = vi.fn();
+        (getTokenBtn().props.onPointerDown as (e: unknown) => void)({
+          button,
+          pointerId: 1,
+          clientX: 40,
+          clientY: 40,
+          stopPropagation: tokenStop,
+          preventDefault: vi.fn(),
+        });
+        const hsStop = vi.fn();
+        (getHotspotBtn().props.onPointerDown as (e: unknown) => void)({
+          button,
+          pointerId: 1,
+          stopPropagation: hsStop,
+        });
+        expect(tokenStop).not.toHaveBeenCalled();
+        expect(hsStop).not.toHaveBeenCalled();
+      }
+      expect(onSelectToken).not.toHaveBeenCalled();
+      expect(onClickHotspot).not.toHaveBeenCalled();
+
+      // 2. Left-click in select mode selects token and opens hotspot
+      const leftTokenStop = vi.fn();
+      (getTokenBtn().props.onPointerDown as (e: unknown) => void)({
+        button: 0,
+        pointerId: 2,
+        clientX: 40,
+        clientY: 40,
+        stopPropagation: leftTokenStop,
+        preventDefault: vi.fn(),
+        currentTarget: { setPointerCapture: vi.fn() },
+      });
+      expect(leftTokenStop).toHaveBeenCalledTimes(1);
+      expect(onSelectToken).toHaveBeenCalledWith('tok_pika');
+
+      const leftHsDownStop = vi.fn();
+      (getHotspotBtn().props.onPointerDown as (e: unknown) => void)({
+        button: 0,
+        pointerId: 3,
+        stopPropagation: leftHsDownStop,
+      });
+      const leftHsClickStop = vi.fn();
+      (getHotspotBtn().props.onClick as (e: unknown) => void)({
+        button: 0,
+        stopPropagation: leftHsClickStop,
+      });
+      expect(leftHsDownStop).toHaveBeenCalledTimes(1);
+      expect(leftHsClickStop).toHaveBeenCalledTimes(1);
+      expect(onClickHotspot).toHaveBeenCalledWith(hotspot);
+
+      // 3. Keyboard interactions (Enter click, ArrowRight move, Escape deselect) remain intact
+      onSelectToken.mockClear();
+      (getTokenBtn().props.onClick as (e: unknown) => void)({
+        button: 0,
+        detail: 0,
+        stopPropagation: vi.fn(),
+      });
+      expect(onSelectToken).toHaveBeenCalledWith('tok_pika');
+
+      (getTokenBtn().props.onKeyDown as (e: unknown) => void)({
+        key: 'ArrowRight',
+        shiftKey: false,
+        preventDefault: vi.fn(),
+        stopPropagation: vi.fn(),
+      });
+      expect(onMoveToken).toHaveBeenCalledTimes(1);
+
+      (getTokenBtn().props.onKeyDown as (e: unknown) => void)({
+        key: 'Escape',
+        shiftKey: false,
+        preventDefault: vi.fn(),
+        stopPropagation: vi.fn(),
+      });
+      expect(onSelectToken).toHaveBeenLastCalledWith(null);
+
+      // 4. Enabling Pan mode disables pointer hit-testing and blocks entity handlers
+      onSelectToken.mockClear();
+      onClickHotspot.mockClear();
+      const panToggle = findElement(
+        h.getTree(),
+        (el) => el.props['aria-label'] === 'Mano (sposta mappa)',
+      );
+      expect(panToggle).toBeTruthy();
+      (panToggle!.props.onClick as () => void)();
+      h.rerender();
+
+      expect(String(getTokenBtn().props.className)).toContain('pointer-events-none');
+      expect(String(getHotspotBtn().props.className)).toContain('pointer-events-none');
+
+      const panTokenStop = vi.fn();
+      (getTokenBtn().props.onPointerDown as (e: unknown) => void)({
+        button: 0,
+        pointerId: 4,
+        clientX: 40,
+        clientY: 40,
+        stopPropagation: panTokenStop,
+        preventDefault: vi.fn(),
+      });
+      const panHsClickStop = vi.fn();
+      (getHotspotBtn().props.onClick as (e: unknown) => void)({
+        button: 0,
+        stopPropagation: panHsClickStop,
+      });
+      expect(panTokenStop).not.toHaveBeenCalled();
+      expect(panHsClickStop).not.toHaveBeenCalled();
+      expect(onSelectToken).not.toHaveBeenCalled();
+      expect(onClickHotspot).not.toHaveBeenCalled();
+    } finally {
+      h.unmount();
+    }
+  });
+});
+
+describe('HotspotPopover mobile scroll container markup', () => {
+  it('wraps header and scrollable body in a max-h-[90dvh] flex column without putting flex on dialog', () => {
+    const hotspot = makeHotspot({
+      id: 'hs_long',
+      label: 'Archivio Antico',
+      kind: 'shop',
+      shopTitle: 'Emporio',
+      description: 'Descrizione molto lunga '.repeat(25),
+      gmNotes: 'Note segrete del Master '.repeat(20),
+    });
+
+    const html = renderToStaticMarkup(
+      <HotspotPopover
+        hotspot={hotspot}
+        maps={[]}
+        isMaster={true}
+        onClose={vi.fn()}
+        onOpenShop={vi.fn()}
+        onNavigateMap={vi.fn()}
+        onOpenArena={vi.fn()}
+        onOpenPokecenter={vi.fn()}
+        onOpenSkillCheck={vi.fn()}
+        onEdit={vi.fn()}
+      />,
+    );
+
+    const dialogTag = html.match(/<dialog[^>]*>/);
+    expect(dialogTag?.[0]).toBeTruthy();
+    expect(dialogTag?.[0]).not.toMatch(/\bflex\b/);
+
+    expect(html).toContain('class="flex max-h-[90dvh] flex-col"');
+    expect(html).toContain('shrink-0');
+    expect(html).toContain('aria-label="Chiudi punto interattivo"');
+    expect(html).toContain('overflow-y-auto');
+    expect(html).toContain('overscroll-contain');
+    expect(html).toContain('Apri Emporio');
+    expect(html).toContain('Modifica Punto Interattivo');
   });
 });

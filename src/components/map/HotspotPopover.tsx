@@ -69,10 +69,11 @@ export function HotspotPopover({
       }}
       className="pr-dialog w-[min(94vw,26rem)] overflow-hidden p-0"
     >
-      <div
-        className="flex items-center justify-between gap-2 px-4 py-3 text-white"
-        style={{ backgroundColor: meta.color }}
-      >
+      <div className="flex max-h-[90dvh] flex-col">
+        <div
+          className="flex shrink-0 items-center justify-between gap-2 px-4 py-3 text-white"
+          style={{ backgroundColor: meta.color }}
+        >
         <div className="flex min-w-0 items-center gap-2">
           <Icon className="h-5 w-5 shrink-0" aria-hidden="true" />
           <div className="min-w-0">
@@ -97,7 +98,7 @@ export function HotspotPopover({
         </button>
       </div>
 
-      <div className="space-y-3 p-4 text-xs text-[var(--pr-text)]">
+      <div className="min-h-0 flex-1 space-y-3 overflow-y-auto overscroll-contain p-4 text-xs text-[var(--pr-text)]">
         {hotspot.hiddenFromPlayers && isMaster && (
           <div className="flex items-center gap-1.5 rounded-lg border border-[var(--pr-accent-gold)]/50 bg-[var(--pr-accent-gold)]/12 px-2.5 py-1.5 text-[11px] font-semibold text-[var(--pr-text)]">
             <EyeOff className="h-3.5 w-3.5 shrink-0 text-[var(--pr-accent-gold)]" aria-hidden="true" />
@@ -235,6 +236,7 @@ export function HotspotPopover({
             </button>
           )}
         </div>
+      </div>
       </div>
     </dialog>
   );

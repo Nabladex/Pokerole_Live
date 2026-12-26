@@ -58,6 +58,7 @@ import {
 import {
   computeNextZoom,
   shouldActivateSpacePan,
+  shouldMapEntityCapturePointer,
   shouldPreventViewportContextMenu,
   shouldTokenUseTouchNone,
   shouldUpdateRulerOnPointerMove,
@@ -995,17 +996,19 @@ export const MapCanvas = memo(function MapCanvas({
     e: React.PointerEvent<HTMLButtonElement>,
     token: MapToken,
   ) => {
-    if (e.button === 1 || e.button === 2 || isPanActive) {
-      e.preventDefault();
-      e.stopPropagation();
-      startViewportPan(e);
+    if (
+      !shouldMapEntityCapturePointer({
+        activeTool,
+        isPanActive,
+        button: e.button,
+      })
+    ) {
       return;
     }
-    if (activeTool === 'fog' && isMaster) return;
     e.stopPropagation();
     pointerSelectedTokenIdRef.current = token.id;
     onSelectToken(token.id);
-    if (activeTool !== 'select' || !canMoveToken(token)) return;
+    if (!canMoveToken(token)) return;
     e.currentTarget.setPointerCapture(e.pointerId);
     const rect = boardRef.current?.getBoundingClientRect() ?? null;
     boardRectRef.current = rect;
@@ -1123,7 +1126,15 @@ export const MapCanvas = memo(function MapCanvas({
     posX: number,
     posY: number,
   ) => {
-    if (activeTool === 'fog' && isMaster) return;
+    if (
+      !shouldMapEntityCapturePointer({
+        activeTool,
+        isPanActive,
+        button: e.button,
+      })
+    ) {
+      return;
+    }
     e.stopPropagation();
     if (e.detail !== 0 && pointerSelectedTokenIdRef.current === token.id) {
       pointerSelectedTokenIdRef.current = null;
@@ -1171,6 +1182,11 @@ export const MapCanvas = memo(function MapCanvas({
       `${displayName} spostato in ${formatCoordLabel(next.x, next.y, scene)}`,
     );
   };
+
+  const entitiesCapturePointer = shouldMapEntityCapturePointer({
+    activeTool,
+    isPanActive,
+  });
 
   const colLabels = useMemo(
     () => Array.from({ length: scene.gridCols }, (_, i) => columnIndexToLabel(i)),
@@ -1603,16 +1619,36 @@ export const MapCanvas = memo(function MapCanvas({
                       key={hs.id}
                       type="button"
                       onPointerDown={(e) => {
-                        if (activeTool === 'fog' && isMaster) return;
+                        if (
+                          !shouldMapEntityCapturePointer({
+                            activeTool,
+                            isPanActive,
+                            button: e.button,
+                          })
+                        ) {
+                          return;
+                        }
                         e.stopPropagation();
                       }}
                       onClick={(e) => {
-                        if (activeTool === 'fog' && isMaster) return;
+                        if (
+                          !shouldMapEntityCapturePointer({
+                            activeTool,
+                            isPanActive,
+                            button: e.button,
+                          })
+                        ) {
+                          return;
+                        }
                         e.stopPropagation();
                         onClickHotspot(hs);
                       }}
                       title={hs.label}
-                      className="pr-target-min pointer-events-auto absolute -translate-x-1/2 -translate-y-1/2 flex flex-col items-center gap-0.5 transition-transform hover:scale-110 focus:z-30"
+                      className={`pr-target-min absolute -translate-x-1/2 -translate-y-1/2 flex flex-col items-center gap-0.5 transition-transform hover:scale-110 focus:z-30 ${
+                        entitiesCapturePointer
+                          ? 'pointer-events-auto'
+                          : 'pointer-events-none'
+                      }`}
                       style={{ left: `${hs.x}%`, top: `${hs.y}%` }}
                     >
                       <span
@@ -1768,7 +1804,11 @@ export const MapCanvas = memo(function MapCanvas({
                             ? displayName
                             : `${displayName} (${displayHp}/${displayMaxHp} PS${hasWillBar ? ` · ${displayWill ?? displayMaxWill}/${displayMaxWill} PV` : ''}${isLinked ? ' · Collegato a Scheda' : ''})`
                         }
-                        className={`pr-target-min pointer-events-auto absolute -translate-x-1/2 -translate-y-1/2 flex flex-col items-center focus:z-40 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#38B6C9] ${
+                        className={`pr-target-min absolute -translate-x-1/2 -translate-y-1/2 flex flex-col items-center focus:z-40 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#38B6C9] ${
+                          entitiesCapturePointer
+                            ? 'pointer-events-auto'
+                            : 'pointer-events-none'
+                        } ${
                           isDragging
                             ? 'z-40 cursor-grabbing scale-105'
                             : movable && activeTool === 'select'
