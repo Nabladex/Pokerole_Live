@@ -202,11 +202,13 @@ test('non-master CAN update own player subcollection document and join as a new 
     }),
   );
 
-  const p3Db = testEnv.authenticatedContext('uid-player-3').firestore();
+  const p3Uid = 'uid-player-3';
+  const p3Id = `plr_${p3Uid}`;
+  const p3Db = testEnv.authenticatedContext(p3Uid).firestore();
   await assertSucceeds(
     setDoc(
-      doc(p3Db, 'rooms', ROOM_CODE, 'players', 'player-3'),
-      buildPlayerDoc('player-3', 'uid-player-3', 'Brock'),
+      doc(p3Db, 'rooms', ROOM_CODE, 'players', p3Id),
+      buildPlayerDoc(p3Id, p3Uid, 'Brock'),
     ),
   );
 });
@@ -1145,6 +1147,267 @@ test('unbound non-Master player seat reclaim allows bounded authUid binding and 
       authUid: newDeviceUid,
       updatedAt: 8015,
       lastPatchId: 'claim-master-role-fail',
+    }),
+  );
+});
+
+test('enforces UID-bound player creation, blocks duplicate player docs per UID, and preserves legacy root self-migration', async () => {
+  const p3Uid = 'uid-player-3';
+  const p3Id = `plr_${p3Uid}`;
+  const p3Db = testEnv.authenticatedContext(p3Uid).firestore();
+
+  // Non-UID-bound arbitrary playerId creation is rejected
+  await assertFails(
+    setDoc(
+      doc(p3Db, 'rooms', ROOM_CODE, 'players', 'player-3-arbitrary'),
+      buildPlayerDoc('player-3-arbitrary', p3Uid, 'Brock'),
+    ),
+  );
+
+  // Another UID's deterministic playerId is rejected
+  await assertFails(
+    setDoc(
+      doc(p3Db, 'rooms', ROOM_CODE, 'players', 'plr_uid-someone-else'),
+      buildPlayerDoc('plr_uid-someone-else', p3Uid, 'Brock'),
+    ),
+  );
+
+  // Deterministic UID-bound creation succeeds
+  await assertSucceeds(
+    setDoc(
+      doc(p3Db, 'rooms', ROOM_CODE, 'players', p3Id),
+      buildPlayerDoc(p3Id, p3Uid, 'Brock'),
+    ),
+  );
+
+  // Same UID cannot create a second player doc under a different ID (anti-flooding)
+  await assertFails(
+    setDoc(
+      doc(p3Db, 'rooms', ROOM_CODE, 'players', 'plr_uid-player-3-clone'),
+      buildPlayerDoc('plr_uid-player-3-clone', p3Uid, 'Brock Clone'),
+    ),
+  );
+  await assertFails(
+    setDoc(
+      doc(p3Db, 'rooms', ROOM_CODE, 'players', 'player-flood-1'),
+      buildPlayerDoc('player-flood-1', p3Uid, 'Flood 1'),
+    ),
+  );
+
+  // Legacy root player self-migration succeeds when matching root players entry exists
+  const legacyUid = 'uid-legacy-player';
+  const legacyDb = testEnv.authenticatedContext(legacyUid).firestore();
+  await testEnv.withSecurityRulesDisabled(async (ctx) => {
+    const db = ctx.firestore();
+    await updateDoc(doc(db, 'rooms', ROOM_CODE), {
+      'players.legacy-slot-1': buildPlayerDoc('legacy-slot-1', legacyUid, 'LegacyRed'),
+    });
+  });
+  await assertSucceeds(
+    setDoc(
+      doc(legacyDb, 'rooms', ROOM_CODE, 'players', 'legacy-slot-1'),
+      buildPlayerDoc('legacy-slot-1', legacyUid, 'LegacyRed'),
+    ),
+  );
+
+  // Master can still create arbitrary player subcollection docs (e.g. migration/restore)
+  const masterDb = testEnv.authenticatedContext(MASTER_UID).firestore();
+  await assertSucceeds(
+    setDoc(
+      doc(masterDb, 'rooms', ROOM_CODE, 'players', 'migrated-legacy-99'),
+      buildPlayerDoc('migrated-legacy-99', 'uid-old-99', 'MigratedPlayer'),
+    ),
+  );
+});
+
+test('enforces player field allowlists, joinedAt immutability, and schema bounds on create and update', async () => {
+  const p1Db = testEnv.authenticatedContext(PLAYER1_UID).firestore();
+  const p1Ref = doc(p1Db, 'rooms', ROOM_CODE, 'players', 'player-1');
+  const p4Uid = 'uid-player-4';
+  const p4Id = `plr_${p4Uid}`;
+  const p4Db = testEnv.authenticatedContext(p4Uid).firestore();
+  const p4Ref = doc(p4Db, 'rooms', ROOM_CODE, 'players', p4Id);
+
+  // Unknown field injection on create is rejected
+  await assertFails(
+    setDoc(p4Ref, {
+      ...buildPlayerDoc(p4Id, p4Uid, 'Gary'),
+      injectedField: 'evil',
+    }),
+  );
+
+  // Valid create with all allowed fields within bounds succeeds
+  await assertSucceeds(
+    setDoc(p4Ref, {
+      ...buildPlayerDoc(p4Id, p4Uid, 'Gary'),
+      pcBox: [],
+      inventory: { potion: 2 },
+      megaCharges: 10,
+      pokedex: { seenSpeciesIds: ['eevee'], caughtSpeciesIds: ['eevee'] },
+      eggs: [],
+      ribbons: ['Cool Ribbon'],
+      badges: 2,
+      badgeList: [{ id: 'b1', name: 'Boulder Badge' }],
+      trainerSheet: { concept: 'Rival', ageGroup: 'teen' },
+    }),
+  );
+
+  // Unknown field injection on update is rejected
+  await assertFails(
+    updateDoc(p1Ref, {
+      trainerName: 'Ash',
+      arbitraryExtraField: true,
+      updatedAt: 9000,
+    }),
+  );
+
+  // joinedAt mutation on update is rejected
+  await assertFails(
+    updateDoc(p1Ref, {
+      joinedAt: 1,
+      updatedAt: 9001,
+    }),
+  );
+
+  // Out-of-bounds and invalid-type payloads on update are rejected
+  const invalidUpdates = [
+    { trainerName: '', updatedAt: 9010 },
+    { trainerName: 'A'.repeat(81), updatedAt: 9011 },
+    { trainerName: 12345, updatedAt: 9012 },
+    { trainerRank: 'godmode', updatedAt: 9013 },
+    { lastPatchId: 'x'.repeat(129), updatedAt: 9014 },
+    { money: -1, updatedAt: 9015 },
+    { money: 1_000_000_000, updatedAt: 9016 },
+    { money: '500', updatedAt: 9017 },
+    { badges: -1, updatedAt: 9018 },
+    { badges: 101, updatedAt: 9019 },
+    { megaCharges: -1, updatedAt: 9020 },
+    { megaCharges: 11, updatedAt: 9021 },
+    { team: Array.from({ length: 13 }, (_, i) => ({ instanceId: `m-${i}` })), updatedAt: 9022 },
+    { pcBox: Array.from({ length: 301 }, (_, i) => ({ instanceId: `b-${i}` })), updatedAt: 9023 },
+    { eggs: Array.from({ length: 61 }, (_, i) => ({ id: `e-${i}` })), updatedAt: 9024 },
+    { badgeList: Array.from({ length: 101 }, (_, i) => ({ id: `bg-${i}`, name: `B${i}` })), updatedAt: 9025 },
+    { pokedex: { seenSpeciesIds: [], caughtSpeciesIds: [], hackedKey: true }, updatedAt: 9026 },
+  ];
+  for (const patch of invalidUpdates) {
+    await assertFails(updateDoc(p1Ref, patch));
+  }
+
+  // Valid boundary values succeed
+  await assertSucceeds(
+    updateDoc(p1Ref, {
+      trainerName: 'A'.repeat(80),
+      trainerRank: 'champion',
+      money: 999_999_999,
+      badges: 100,
+      megaCharges: 10,
+      lastPatchId: 'p'.repeat(128),
+      team: Array.from({ length: 12 }, (_, i) => ({ instanceId: `m-${i}` })),
+      updatedAt: 9030,
+    }),
+  );
+});
+
+test('enforces arena.lockManualPokedexAdd on player pokedex and eggs updates while preserving Master privileges', async () => {
+  const masterDb = testEnv.authenticatedContext(MASTER_UID).firestore();
+  const p1Db = testEnv.authenticatedContext(PLAYER1_UID).firestore();
+  const masterRoomRef = doc(masterDb, 'rooms', ROOM_CODE);
+  const p1RefAsPlayer = doc(p1Db, 'rooms', ROOM_CODE, 'players', 'player-1');
+  const p1RefAsMaster = doc(masterDb, 'rooms', ROOM_CODE, 'players', 'player-1');
+
+  // 1. Unlocked by default (flag absent): non-Master can update pokedex and eggs
+  await assertSucceeds(
+    updateDoc(p1RefAsPlayer, {
+      pokedex: { seenSpeciesIds: ['pikachu'], caughtSpeciesIds: ['pikachu'] },
+      eggs: [{ id: 'egg-1', label: 'Mystery Egg', daysRemaining: 5, totalDays: 5, createdAt: 9100 }],
+      updatedAt: 9100,
+      lastPatchId: 'unlocked-ok',
+    }),
+  );
+
+  // 2. Master enables arena.lockManualPokedexAdd = true
+  await assertSucceeds(
+    updateDoc(masterRoomRef, {
+      'arena.lockManualPokedexAdd': true,
+      updatedAt: 9101,
+    }),
+  );
+
+  // 3. When locked, non-Master updates touching pokedex or eggs fail
+  await assertFails(
+    updateDoc(p1RefAsPlayer, {
+      pokedex: { seenSpeciesIds: ['pikachu', 'mewtwo'], caughtSpeciesIds: ['pikachu', 'mewtwo'] },
+      updatedAt: 9102,
+      lastPatchId: 'locked-pokedex-fail',
+    }),
+  );
+  await assertFails(
+    updateDoc(p1RefAsPlayer, {
+      eggs: [{ id: 'egg-2', label: 'Forged Egg', daysRemaining: 1, totalDays: 1, createdAt: 9103 }],
+      updatedAt: 9103,
+      lastPatchId: 'locked-eggs-fail',
+    }),
+  );
+
+  // 4. When locked, non-Master updates to other allowed fields (money, trainerName) still succeed
+  await assertSucceeds(
+    updateDoc(p1RefAsPlayer, {
+      trainerName: 'Ash LockedOK',
+      money: 750,
+      updatedAt: 9104,
+      lastPatchId: 'locked-other-ok',
+    }),
+  );
+
+  // 5. When locked, new player join with empty pokedex/eggs succeeds, while non-empty pokedex/eggs on create fails
+  const p5Uid = 'uid-player-5';
+  const p5Id = `plr_${p5Uid}`;
+  const p5Db = testEnv.authenticatedContext(p5Uid).firestore();
+  await assertFails(
+    setDoc(doc(p5Db, 'rooms', ROOM_CODE, 'players', p5Id), {
+      ...buildPlayerDoc(p5Id, p5Uid, 'SneakyJoin'),
+      pokedex: { seenSpeciesIds: ['mew'], caughtSpeciesIds: ['mew'] },
+      eggs: [],
+    }),
+  );
+  await assertFails(
+    setDoc(doc(p5Db, 'rooms', ROOM_CODE, 'players', p5Id), {
+      ...buildPlayerDoc(p5Id, p5Uid, 'SneakyJoinEgg'),
+      pokedex: { seenSpeciesIds: [], caughtSpeciesIds: [] },
+      eggs: [{ id: 'egg-sneak', label: 'Sneaky', daysRemaining: 1, totalDays: 1, createdAt: 9105 }],
+    }),
+  );
+  await assertSucceeds(
+    setDoc(doc(p5Db, 'rooms', ROOM_CODE, 'players', p5Id), {
+      ...buildPlayerDoc(p5Id, p5Uid, 'CleanJoin'),
+      pokedex: { seenSpeciesIds: [], caughtSpeciesIds: [] },
+      eggs: [],
+    }),
+  );
+
+  // 6. When locked, Master can still update player's pokedex and eggs freely
+  await assertSucceeds(
+    updateDoc(p1RefAsMaster, {
+      pokedex: { seenSpeciesIds: ['pikachu', 'lugia'], caughtSpeciesIds: ['pikachu'] },
+      eggs: [{ id: 'egg-master', label: 'Master Gift Egg', daysRemaining: 3, totalDays: 3, createdAt: 9106 }],
+      updatedAt: 9106,
+      lastPatchId: 'master-locked-ok',
+    }),
+  );
+
+  // 7. When Master sets arena.lockManualPokedexAdd = false, non-Master can update pokedex and eggs again
+  await assertSucceeds(
+    updateDoc(masterRoomRef, {
+      'arena.lockManualPokedexAdd': false,
+      updatedAt: 9107,
+    }),
+  );
+  await assertSucceeds(
+    updateDoc(p1RefAsPlayer, {
+      pokedex: { seenSpeciesIds: ['pikachu', 'lugia', 'eevee'], caughtSpeciesIds: ['pikachu'] },
+      eggs: [],
+      updatedAt: 9108,
+      lastPatchId: 'unlocked-again-ok',
     }),
   );
 });

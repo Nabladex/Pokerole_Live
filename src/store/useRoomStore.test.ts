@@ -2627,6 +2627,7 @@ describe('useRoomStore hydration gate on offline reload', () => {
 
     useRoomStore.setState({ playerId: 'player-1', isOnline: true });
     expect(await useRoomStore.getState().joinRoom('SUBC-9301', 'Ash')).toBe(true);
+    const joinedPlayerId = useRoomStore.getState().playerId;
     expect(useRoomStore.getState().status).toBe('connected');
     expect(useRoomStore.getState().hasHydratedRemoteSelf).toBe(true);
     expect(snapshotHandlers).toHaveLength(1);
@@ -2656,12 +2657,13 @@ describe('useRoomStore hydration gate on offline reload', () => {
     expect(useRoomStore.getState().errorMessage).toBeNull();
     expect(firestoreMocks.updateDoc).not.toHaveBeenCalled();
 
-    // Now /players server snapshot delivers player-1
+    // Now /players server snapshot delivers joinedPlayerId
     playersSnapshotHandlers[1].onNext(
       makePlayersQuerySnapshot(
         {
-          'player-1': {
+          [joinedPlayerId]: {
             ...player1Entry,
+            playerId: joinedPlayerId,
             money: 100,
             trainerName: 'Ash Updated',
             lastPatchId: 'patch-sub-sync',
@@ -2699,6 +2701,7 @@ describe('useRoomStore hydration gate on offline reload', () => {
 
     useRoomStore.setState({ playerId: 'player-1', isOnline: true });
     expect(await useRoomStore.getState().joinRoom('CACH-9302', 'Ash')).toBe(true);
+    const joinedPlayerId = useRoomStore.getState().playerId;
 
     // Empty cached /players snapshot arrives before root server snapshot
     playersSnapshotHandlers[0].onNext(
@@ -2715,15 +2718,21 @@ describe('useRoomStore hydration gate on offline reload', () => {
     expect(useRoomStore.getState().roomCode).toBe('CACH-9302');
     expect(useRoomStore.getState().hasHydratedRemoteSelf).toBe(true);
 
-    // Server-confirmed /players arrives with player-1 -> stays connected
+    // Server-confirmed /players arrives with joinedPlayerId -> stays connected
     playersSnapshotHandlers[0].onNext(
       makePlayersQuerySnapshot(
-        { 'player-1': { ...player1Entry, updatedAt: 2000 } },
+        {
+          [joinedPlayerId]: {
+            ...player1Entry,
+            playerId: joinedPlayerId,
+            updatedAt: 2000,
+          },
+        },
         { fromCache: false, hasPendingWrites: false },
       ),
     );
     expect(useRoomStore.getState().status).toBe('connected');
-    expect(useRoomStore.getState().roomDoc?.players['player-1']?.trainerName).toBe('Ash');
+    expect(useRoomStore.getState().roomDoc?.players[joinedPlayerId]?.trainerName).toBe('Ash');
   });
 
   it('hydrates useGameStore, sets hasHydratedRemoteSelf, updates savedRoomTrainerName, and enables auto-sync when /players delivers remoteSelf after offline reload', async () => {

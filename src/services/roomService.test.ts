@@ -4714,7 +4714,8 @@ describe('Wave 1 — Blocco 1C: Isolamento Locale ↔ Live, JSON & npcRoster', (
     });
     expect(joinRes.ok).toBe(true);
     if (joinRes.ok) {
-      const joinedEntry = joinRes.roomDoc.players['plr-new-1c'];
+      expect(joinRes.playerId).toBe('plr_test-anon-uid');
+      const joinedEntry = joinRes.roomDoc.players[joinRes.playerId];
       expect(joinedEntry.money).toBe(DEFAULT_ROOM_PLAYER_MONEY);
       expect(joinedEntry.inventory).toEqual({});
       expect(joinedEntry.megaCharges).toBe(10);

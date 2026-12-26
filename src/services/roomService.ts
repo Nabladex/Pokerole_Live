@@ -915,6 +915,12 @@ export type JoinLiveRoomResult =
       nameConflict: RoomNameConflict;
     };
 
+export const UID_BOUND_PLAYER_ID_PREFIX = 'plr_';
+
+export function buildUidBoundPlayerId(authUid: string): string {
+  return `${UID_BOUND_PLAYER_ID_PREFIX}${authUid.trim()}`;
+}
+
 export async function joinLiveRoom(params: {
   roomCode: string;
   playerId: string;
@@ -939,6 +945,7 @@ export async function joinLiveRoom(params: {
   if (!authUid) {
     throw new Error(ANONYMOUS_AUTH_UNAVAILABLE_ERROR);
   }
+  const uidBoundPlayerId = buildUidBoundPlayerId(authUid);
 
   const prefetchedSubPlayerIds = await fetchRoomSubcollectionPlayerIds(code);
 
@@ -951,6 +958,7 @@ export async function joinLiveRoom(params: {
     const rawExistingDoc = normalizeRoomDocument(snap.data() as RoomDocument);
     const candidatePlayerIds = new Set<string>([
       params.playerId,
+      uidBoundPlayerId,
       ...prefetchedSubPlayerIds,
       ...Object.keys(rawExistingDoc.players ?? {}),
     ]);
@@ -961,8 +969,10 @@ export async function joinLiveRoom(params: {
       candidatePlayerIds,
     );
     const existingDoc = hydrated.roomDoc;
-    const directEntry = existingDoc.players?.[params.playerId] ?? null;
     const isDirectHostId = existingDoc.hostId === params.playerId;
+    const directEntry =
+      existingDoc.players?.[params.playerId] ??
+      (!isDirectHostId ? (existingDoc.players?.[uidBoundPlayerId] ?? null) : null);
     const isDirectHost =
       isDirectHostId ||
       (directEntry !== null && isMasterParticipant(existingDoc, directEntry));
@@ -1023,22 +1033,27 @@ export async function joinLiveRoom(params: {
     }
 
     const allowReclaim = confirmReclaim && !isDirectHost;
-    const existingEntry = findExistingPlayerEntry(
-      existingDoc,
-      params.playerId,
-      cleanName,
-      {
+    const existingEntry =
+      findExistingPlayerEntry(existingDoc, params.playerId, cleanName, {
         allowNameReclaim: allowReclaim,
         preferNameReclaim: allowReclaim,
         authUid,
-      },
-    );
+      }) ??
+      (!isDirectHost && !allowReclaim
+        ? findExistingPlayerEntry(existingDoc, uidBoundPlayerId, cleanName, {
+            allowNameReclaim: false,
+            preferNameReclaim: false,
+            authUid,
+          })
+        : null);
 
     const reclaimedDifferentPlayer = Boolean(
       existingEntry && existingEntry.playerId !== params.playerId,
     );
 
-    const effectiveId = existingEntry?.playerId ?? params.playerId;
+    const effectiveId =
+      existingEntry?.playerId ??
+      (isDirectHostId ? params.playerId : uidBoundPlayerId);
     const isHostEntry = effectiveId === existingDoc.hostId;
     if (isHostEntry) {
       const expectedMasterUid = getExpectedMasterAuthUid(
