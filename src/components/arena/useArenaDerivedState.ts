@@ -211,6 +211,9 @@ export function useArenaDerivedState(data: GameData) {
   const commitRoomCombatHitResolution = useRoomStore(
     (s) => s.commitRoomCombatHitResolution,
   );
+  const commitRoomCombatantSwitch = useRoomStore(
+    (s) => s.commitRoomCombatantSwitch,
+  );
   const commitRoomEndRound = useRoomStore((s) => s.commitRoomEndRound);
   const enqueueRoomEntryAbilityPrompts = useRoomStore(
     (s) => s.enqueueRoomEntryAbilityPrompts,
@@ -1341,6 +1344,7 @@ export function useArenaDerivedState(data: GameData) {
     commitRoomMultiTargetCombatHit,
     deployRoomMultiKoReplacements,
     commitRoomCombatHitResolution,
+    commitRoomCombatantSwitch,
     enqueueRoomEntryAbilityPrompts,
     applyRoomEntryAbilityPrompt,
     dismissRoomEntryAbilityPrompt,

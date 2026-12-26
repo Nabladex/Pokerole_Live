@@ -150,6 +150,7 @@ export {
 } from './combatAbilities';
 export type {
   ApplyEntryAbilityOptions,
+  CombatStatChangeOutcome,
 } from './combatAbilities';
 export {
   createPendingReactionBatch,
@@ -166,6 +167,7 @@ export type {
 export {
   resolveCombatHitResolutionState,
   applyCombatHitResolutionInRoomDoc,
+  applyCombatantSwitchInRoomDoc,
   deployNpcReplacementInRoomDoc,
   completeBattleWithRewardsInRoomDoc,
   applyEndOfRoundTickInArena,
@@ -180,6 +182,7 @@ export {
 } from './combat';
 export type {
   CombatHitResolutionPayload,
+  CombatantSwitchPayload,
   DeployNpcReplacementPayload,
   CompleteBattleWithRewardsPayload,
   EndRoundCommitPayload,
@@ -211,6 +214,7 @@ export {
   sanitizePlayerCombatPokemon,
   sanitizePlayerCombatBattlefield,
   sanitizePlayerCombatHitPayload,
+  sanitizePlayerCombatantSwitchPayload,
   sanitizePlayerMultiTargetCombatHitPayload,
   areEntryAbilityPromptsAllowedForPlayerInRoomDoc,
   sanitizePlayerMultiKoReplacementsPayload,

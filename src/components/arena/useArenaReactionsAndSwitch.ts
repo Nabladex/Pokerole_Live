@@ -107,6 +107,7 @@ export function useArenaReactionsAndSwitch({
     clearRoomPendingReactions,
     deployRoomMultiKoReplacements,
     deployRoomNpcReplacement,
+    commitRoomCombatantSwitch,
     updateRoomBattlefield,
     applyRoomBatonPassSwitch,
     isLive,
@@ -954,7 +955,9 @@ export function useArenaReactionsAndSwitch({
 
     // Clear any pending reaction window when switching combatants
     if (isActuallyChanging) {
-      clearActivePendingReaction();
+      if (!isLive) {
+        clearActivePendingReaction();
+      }
       if (pendingEmergencyPivot?.side === side) {
         setPendingEmergencyPivot(null);
       }
@@ -967,6 +970,235 @@ export function useArenaReactionsAndSwitch({
         nextId &&
         isActuallyChanging,
     );
+
+    // P5A-C07: Precompute allySideIds / foeSideIds sync so switches can commit atomically
+    let sidesChanged = false;
+    let nextAllyIds: string[] = [];
+    let nextFoeIds: string[] = [];
+    if (isActuallyChanging && outgoingRefId && nextId) {
+      nextAllyIds = (activeBattlefield.allySideIds ?? []).map((id) =>
+        id === outgoingRefId ? nextId : id,
+      );
+      nextFoeIds = (activeBattlefield.foeSideIds ?? []).map((id) =>
+        id === outgoingRefId ? nextId : id,
+      );
+      sidesChanged =
+        nextAllyIds.some((id, idx) => id !== activeBattlefield.allySideIds?.[idx]) ||
+        nextFoeIds.some((id, idx) => id !== activeBattlefield.foeSideIds?.[idx]);
+    }
+    const sidesBattlefieldPatch = sidesChanged
+      ? { allySideIds: nextAllyIds, foeSideIds: nextFoeIds }
+      : undefined;
+
+    // Atomic single-transaction switch path for live mode (standard & pivot switches)
+    if (isLive && !isBatonPassSwitch) {
+      let updatedOutgoingPokemon: PokemonInstance | undefined;
+      if (outgoing && outgoingRefId && isActuallyChanging) {
+        const needsReset =
+          outgoing.choiceLockedMoveId ||
+          outgoing.flinched ||
+          (outgoing.trappedRounds ?? 0) > 0 ||
+          outgoing.chargingMove ||
+          outgoing.outOfRange ||
+          outgoing.transformedState ||
+          (outgoing.substituteHp ?? 0) > 0 ||
+          (outgoing.perishSongRounds ?? 0) > 0;
+        if (needsReset) {
+          updatedOutgoingPokemon = {
+            ...clearSwitchResetVolatiles(outgoing),
+            choiceLockedMoveId: null,
+            flinched: false,
+            trappedRounds: 0,
+            chargingMove: null,
+            outOfRange: null,
+          };
+        }
+      }
+
+      const incomingSpecies = incomingCandidate
+        ? data.speciesMap[incomingCandidate.speciesId]
+        : undefined;
+      const switchLogEntries: CombatLogEntry[] = [];
+
+      let nextTurnTracker = undefined;
+      let trackerActionNumber: number | undefined;
+      if (
+        isActuallyChanging &&
+        activeTurnTracker.active &&
+        outgoingRefId &&
+        nextId &&
+        incomingCandidate &&
+        incomingSpecies &&
+        activeTurnTracker.entries.some((e) => e.refId === outgoingRefId)
+      ) {
+        const incomingInput = buildTurnCombatantInput(nextId);
+        const replacement: TurnTrackerSwitchInput = {
+          refId: nextId,
+          ownerId: incomingInput?.ownerId,
+          displayName: incomingCandidate.nickname,
+          side: incomingInput?.side,
+          baseInitiative:
+            incomingInput?.baseInitiative ??
+            calculateDerivedStats(
+              incomingCandidate,
+              incomingSpecies,
+              activeDefenseMode,
+              undefined,
+              {
+                weather: activeWeather,
+                terrain: activeBattlefield.terrain,
+                tailwindActive:
+                  side === 'attacker'
+                    ? (activeBattlefield.attackerTailwindRounds ?? 0) > 0
+                    : (activeBattlefield.defenderTailwindRounds ?? 0) > 0,
+              },
+            ).baseInitiative,
+        };
+        const switchRes = replaceCombatantOnSwitch(
+          activeTurnTracker,
+          outgoingRefId,
+          replacement,
+          {
+            isPivot: Boolean(options?.isPivot),
+            trickRoomActive,
+          },
+        );
+        nextTurnTracker = switchRes.tracker;
+        const updatedEntry = switchRes.tracker.entries.find(
+          (e) => e.refId === nextId,
+        );
+        if (updatedEntry) {
+          trackerActionNumber = getNextActionNumberForEntry(updatedEntry);
+        }
+        if (
+          !options?.isPivot &&
+          (switchRes.overSwitchLimit ||
+            (updatedEntry && isOverRoundSwitchLimit(updatedEntry)))
+        ) {
+          const warnText = `⚠️ Cambio #${switchRes.switchesUsedThisRound} nel Round per ${incomingCandidate.nickname} (oltre i ${FREE_SWITCHES_PER_ROUND} cambi gratuiti per Round — nota non bloccante).`;
+          setSwitchLimitWarning(warnText);
+          switchLogEntries.push(buildCombatLogEntry('info', warnText, '-swwarn'));
+        } else {
+          setSwitchLimitWarning(null);
+        }
+      }
+
+      if (options?.isPivot) {
+        switchLogEntries.push(
+          buildCombatLogEntry(
+            'info',
+            `🔄 Cambio Pivot (${options.pivotMoveNameIt ?? 'Pivot'}): entra ${
+              incomingCandidate?.nickname ?? 'nuovo Pokémon'
+            } mantenendo Iniziativa e Azioni${
+              options.passesStatBoosts ? ' (Modificatori trasferiti!)' : ''
+            }.`,
+            '-pivot',
+          ),
+        );
+      }
+
+      let incomingForEntry = incomingCandidate;
+      let updatedIncomingPokemon: PokemonInstance | undefined;
+      let incomingDexModifierDelta: number | undefined;
+      if (incomingCandidate && nextId && incomingSpecies && isActuallyChanging) {
+        const sideHazards =
+          side === 'attacker'
+            ? activeBattlefield.attackerHazards
+            : activeBattlefield.defenderHazards;
+        if (sideHazards.length > 0) {
+          const hazRes = resolveEntryHazardsOnSwitch(
+            incomingCandidate,
+            incomingSpecies,
+            sideHazards,
+            data.typeChart,
+            activeDefenseMode,
+            { terrain: activeBattlefield.terrain },
+          );
+          const berryCheck = applyHeldBerryCheck(
+            hazRes.updatedPokemon,
+            incomingSpecies,
+          );
+          incomingForEntry = berryCheck.pokemon;
+          updatedIncomingPokemon = berryCheck.pokemon;
+          if (hazRes.dexModifierDelta < 0) {
+            incomingDexModifierDelta = -1;
+          }
+          const hazEvents = [
+            ...hazRes.events,
+            ...(berryCheck.logText ? [berryCheck.logText] : []),
+          ];
+          if (hazEvents.length > 0) {
+            switchLogEntries.push(
+              buildCombatLogEntry('status', hazEvents.join(' • '), '-haz'),
+            );
+          }
+        }
+      }
+
+      await commitRoomCombatantSwitch({
+        side,
+        nextRefId: nextId,
+        outgoingRefId,
+        ...(options?.isPivot ? { isPivot: true } : {}),
+        ...(options?.passesStatBoosts ? { passesStatBoosts: true } : {}),
+        ...(options?.savedActionNumber !== undefined
+          ? { savedActionNumber: options.savedActionNumber }
+          : {}),
+        ...(options?.savedModifiers
+          ? { savedModifiers: options.savedModifiers }
+          : {}),
+        ...(options?.savedInit !== undefined
+          ? { savedInit: options.savedInit }
+          : {}),
+        ...(updatedOutgoingPokemon ? { updatedOutgoingPokemon } : {}),
+        ...(updatedIncomingPokemon ? { updatedIncomingPokemon } : {}),
+        ...(sidesBattlefieldPatch
+          ? { battlefieldPatch: sidesBattlefieldPatch }
+          : {}),
+        ...(nextTurnTracker ? { nextTurnTracker } : {}),
+        ...(trackerActionNumber !== undefined
+          ? { nextActionNumber: trackerActionNumber }
+          : {}),
+        ...(incomingDexModifierDelta !== undefined
+          ? { incomingDexModifierDelta }
+          : {}),
+        clearPendingReaction: isActuallyChanging,
+        ...(switchLogEntries.length > 0 ? { logEntries: switchLogEntries } : {}),
+      });
+
+      setPostMoveAppliedForRoll(false);
+      setHitResolved(false);
+      setWillSpentForRoll(false);
+      setOverrideOutOfRange(false);
+      if (options?.isPivot) {
+        setPendingPivotSwitch(null);
+      }
+
+      if (
+        incomingForEntry &&
+        incomingForEntry.currentHp > 0 &&
+        nextId &&
+        isActuallyChanging
+      ) {
+        const oppPkmn = side === 'attacker' ? defender : attacker;
+        const oppRefId = side === 'attacker' ? defenderRefId : attackerRefId;
+        const oppDerived =
+          side === 'attacker' ? defenderDerived : attackerDerived;
+        const oppEffectiveAb = oppPkmn ? getEffectiveAbilityId(oppPkmn) : '';
+        enqueueDetectedEntryAbilities([
+          {
+            refId: nextId,
+            pokemon: incomingForEntry,
+            side,
+            opponentAbilityIds: oppEffectiveAb ? [oppEffectiveAb] : undefined,
+            opponentRefId: oppRefId ?? undefined,
+            opponentPokemon: oppPkmn,
+            opponentDerived: oppDerived,
+          },
+        ]);
+      }
+      return;
+    }
 
     // Reset Choice lock, 2-turn state, and volatile badges on the outgoing Pokémon
     // On normal switches (non-Staffetta), also clear Transform, Substitute, and Perish Song
@@ -993,24 +1225,6 @@ export function useArenaReactionsAndSwitch({
       }
     }
 
-    // P5A-C07: Precompute allySideIds / foeSideIds sync so Master switches can commit atomically
-    let sidesChanged = false;
-    let nextAllyIds: string[] = [];
-    let nextFoeIds: string[] = [];
-    if (isActuallyChanging && outgoingRefId && nextId) {
-      nextAllyIds = (activeBattlefield.allySideIds ?? []).map((id) =>
-        id === outgoingRefId ? nextId : id,
-      );
-      nextFoeIds = (activeBattlefield.foeSideIds ?? []).map((id) =>
-        id === outgoingRefId ? nextId : id,
-      );
-      sidesChanged =
-        nextAllyIds.some((id, idx) => id !== activeBattlefield.allySideIds?.[idx]) ||
-        nextFoeIds.some((id, idx) => id !== activeBattlefield.foeSideIds?.[idx]);
-    }
-    const sidesBattlefieldPatch = sidesChanged
-      ? { allySideIds: nextAllyIds, foeSideIds: nextFoeIds }
-      : undefined;
     let sidesAppliedAtomically = false;
 
     if (isBatonPassSwitch && outgoing && incomingCandidate && nextId) {

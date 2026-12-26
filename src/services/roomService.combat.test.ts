@@ -35,6 +35,7 @@ import {
   applyRoomMoveStatChangeTransaction,
   clearRoomPendingReactionsTransaction,
   commitRoomCombatHitResolutionTransaction,
+  commitRoomCombatantSwitchTransaction,
   commitRoomMultiTargetCombatHitTransaction,
   completeRoomBattleWithRewardsTransaction,
   deployRoomMultiKoReplacementsTransaction,
@@ -933,6 +934,147 @@ describe('roomService combat, arena, NPC, and wild roster transactions', () => {
       const tx2 = setupTransactionDoc(firestoreMocks.runTransaction, docInactive);
       expect(await removeRoomNpcTrainerTransaction('pika-4821', 'npc-1')).toBe(true);
       expect('arena.activeNpcTrainerId' in tx2.getLastUpdatePayload()!).toBe(false);
+    });
+  });
+
+  describe('commitRoomCombatantSwitchTransaction', () => {
+    it('returns null with zero writes when room does not exist', async () => {
+      const tx = setupMissingRoomTransaction(firestoreMocks.runTransaction);
+      const res = await commitRoomCombatantSwitchTransaction(' pika-4821 ', {
+        side: 'attacker',
+        nextRefId: 'plr_alice:p2',
+      });
+      expect(res).toBeNull();
+      expect(tx.getLastRef()?.id).toBe('PIKA-4821');
+      expect(tx.txUpdate).not.toHaveBeenCalled();
+    });
+
+    it('commits pivot switch with outgoing volatile reset, saved modifiers, Stealth Rock, Sticky Web, and logs in one transaction', async () => {
+      const outgoing = makeTestPokemon('starter-bulbasaur', 'Bulba Alice', {
+        flinched: true,
+        choiceLockedMoveId: 'tackle',
+        substituteHp: 3,
+      });
+      const incoming = makeTestPokemon('bench-pidgey', 'Pidgey', {
+        currentHp: 6,
+      });
+      const doc = makeTestRoomDoc();
+      doc.players['plr_alice'].team = [outgoing, incoming];
+      doc.arena.battleStatus = 'active';
+      doc.arena.attackerId = 'plr_alice:starter-bulbasaur';
+      doc.arena.defenderId = 'wild:wild-rattata';
+      doc.arena.battlefield = {
+        terrain: 'electric',
+        terrainRoundsLeft: 3,
+        weatherRoundsLeft: 2,
+        attackerHazards: ['stealth-rock', 'sticky-web'],
+        defenderHazards: [],
+        attackerScreens: [],
+        defenderScreens: [],
+        allySideIds: ['plr_alice:starter-bulbasaur'],
+        foeSideIds: ['wild:wild-rattata'],
+      };
+      const tx = setupTransactionDoc(firestoreMocks.runTransaction, doc);
+
+      const damagedIncoming = { ...incoming, currentHp: 4 };
+      const res = await commitRoomCombatantSwitchTransaction('pika-4821', {
+        side: 'attacker',
+        nextRefId: 'plr_alice:bench-pidgey',
+        outgoingRefId: 'plr_alice:starter-bulbasaur',
+        isPivot: true,
+        passesStatBoosts: true,
+        savedActionNumber: 2,
+        savedModifiers: { strength: 2, dexterity: 1, special: 2 },
+        savedInit: {
+          baseInitiative: 5,
+          rolledDie: 4,
+          total: 9,
+        } as never,
+        updatedIncomingPokemon: damagedIncoming,
+        incomingDexModifierDelta: -1,
+        logEntries: [
+          {
+            id: 'sw-1',
+            timestamp: '12:00:00',
+            round: 1,
+            kind: 'info',
+            text: '🔄 Cambio Pivot (Invertivolt): entra Pidgey.',
+          },
+        ],
+      });
+
+      expect(res).not.toBeNull();
+      expect(firestoreMocks.runTransaction).toHaveBeenCalledTimes(1);
+      expect(tx.txUpdate).toHaveBeenCalledTimes(1);
+      const payload = tx.getLastUpdatePayload()!;
+      assertNoUndefinedDeep(payload);
+      expect(res!.nextArena.attackerId).toBe('plr_alice:bench-pidgey');
+      expect(res!.nextArena.attackerActionNumber).toBe(2);
+      expect(res!.nextArena.attackerModifiers).toEqual({
+        strength: 2,
+        dexterity: 0,
+        special: 2,
+      });
+      expect(res!.nextArena.battlefield?.allySideIds).toEqual([
+        'plr_alice:bench-pidgey',
+      ]);
+      expect(res!.nextArena.battlefield?.terrainRoundsLeft).toBe(3);
+      expect(res!.nextArena.battlefield?.weatherRoundsLeft).toBe(2);
+      expect(payload['liveBattle.attackerInit']).toEqual({
+        baseInitiative: 5,
+        rolledDie: 4,
+        total: 9,
+      });
+      expect(res!.nextArena.combatLog[0].text).toContain('Cambio Pivot');
+    });
+
+    it('rejects non-master player switch when battle is idle or incoming Pokemon is not owned', async () => {
+      const doc = makeTestRoomDoc();
+      doc.arena.battleStatus = 'idle';
+      const txIdle = setupTransactionDoc(firestoreMocks.runTransaction, doc);
+      let rejectedReason = '';
+      const idleRes = await commitRoomCombatantSwitchTransaction(
+        'pika-4821',
+        {
+          side: 'attacker',
+          nextRefId: 'plr_alice:starter-bulbasaur',
+        },
+        'patch-1',
+        {
+          playerValidation: {
+            playerId: 'plr_alice',
+            onRejected: (r) => {
+              rejectedReason = r;
+            },
+          },
+        },
+      );
+      expect(idleRes).toBeNull();
+      expect(rejectedReason).toBeTruthy();
+      expect(txIdle.txUpdate).not.toHaveBeenCalled();
+
+      doc.arena.battleStatus = 'active';
+      const txUnowned = setupTransactionDoc(firestoreMocks.runTransaction, doc);
+      rejectedReason = '';
+      const unownedRes = await commitRoomCombatantSwitchTransaction(
+        'pika-4821',
+        {
+          side: 'attacker',
+          nextRefId: 'wild:wild-rattata',
+        },
+        'patch-2',
+        {
+          playerValidation: {
+            playerId: 'plr_alice',
+            onRejected: (r) => {
+              rejectedReason = r;
+            },
+          },
+        },
+      );
+      expect(unownedRes).toBeNull();
+      expect(rejectedReason).toBeTruthy();
+      expect(txUnowned.txUpdate).not.toHaveBeenCalled();
     });
   });
 });

@@ -69,6 +69,7 @@ import type { ApplyEntryAbilityOptions } from '../services/roomHelpers/combatAbi
 import type { ResolvePendingReactionByIdInput } from '../services/roomHelpers/combatReactions';
 import type {
   CombatHitResolutionPayload,
+  CombatantSwitchPayload,
   CompleteBattleWithRewardsPayload,
   DeployNpcReplacementPayload,
   EndRoundCommitPayload,
@@ -397,6 +398,11 @@ export interface RoomStoreState {
     nextArena: ArenaState;
     nextWeather: WeatherId;
     defenderEmergencyPivotPokemonId?: string;
+  } | null>;
+  commitRoomCombatantSwitch: (
+    payload: CombatantSwitchPayload,
+  ) => Promise<{
+    nextArena: ArenaState;
   } | null>;
   commitRoomEndRound: (
     payload: EndRoundCommitPayload,
@@ -1240,6 +1246,10 @@ export const useRoomStore = create<RoomStoreState>()(
         ),
         commitRoomCombatHitResolution: delegateAsync(
           'commitRoomCombatHitResolution',
+          null,
+        ),
+        commitRoomCombatantSwitch: delegateAsync(
+          'commitRoomCombatantSwitch',
           null,
         ),
         commitRoomEndRound: delegateAsync('commitRoomEndRound', null),

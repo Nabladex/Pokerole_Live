@@ -4325,6 +4325,141 @@ describe('reconcileRoomDocument structural sharing and metadata-only snapshot st
       expect(intentWrites[0].payload).toEqual({ refId: 'player-1:pk-1' });
     });
 
+    it('commitRoomCombatantSwitch executes 1 transaction as Master and 1 submitRoomIntent as player with active-battle/ownership guards', async () => {
+      const doc = makeRoomDoc('ROOM-SW-ATOMIC', 'player-1', 'Ash');
+      const p1 = {
+        ...doc.players['player-1'].team[0],
+        instanceId: 'pk-1',
+        nickname: 'Pikachu',
+        flinched: true,
+      };
+      const p2 = {
+        ...doc.players['player-1'].team[0],
+        instanceId: 'pk-2',
+        nickname: 'Charmander',
+        currentHp: 8,
+      };
+      doc.players['player-1'].team = [p1, p2];
+      doc.arena.battleStatus = 'active';
+      doc.arena.attackerId = 'player-1:pk-1';
+      doc.arena.defenderId = 'wild:w-1';
+
+      // Master mode -> 1 runTransaction
+      const txUpdates: Array<Record<string, unknown>> = [];
+      firestoreMocks.runTransaction.mockImplementation(async (_db, cb) => {
+        const tx = {
+          get: vi.fn(async () => ({
+            exists: () => true,
+            data: () => structuredClone(doc),
+          })),
+          set: vi.fn(),
+          update: vi.fn((_ref: unknown, data: Record<string, unknown>) => {
+            txUpdates.push(data);
+          }),
+        };
+        return cb(tx);
+      });
+
+      useRoomStore.setState({
+        roomCode: 'ROOM-SW-ATOMIC',
+        role: 'master',
+        playerId: 'master-1',
+        status: 'connected',
+        roomDoc: doc,
+        errorMessage: null,
+      });
+
+      const masterRes = await useRoomStore.getState().commitRoomCombatantSwitch({
+        side: 'attacker',
+        nextRefId: 'player-1:pk-2',
+        outgoingRefId: 'player-1:pk-1',
+        isPivot: true,
+        passesStatBoosts: true,
+        savedActionNumber: 2,
+        savedModifiers: { strength: 2, special: 1, dexterity: 1 },
+        incomingDexModifierDelta: -1,
+      });
+
+      expect(masterRes).not.toBeNull();
+      expect(firestoreMocks.runTransaction).toHaveBeenCalledTimes(1);
+      expect(txUpdates).toHaveLength(1);
+      expect(masterRes?.nextArena.attackerId).toBe('player-1:pk-2');
+      expect(masterRes?.nextArena.attackerActionNumber).toBe(2);
+      expect(masterRes?.nextArena.attackerModifiers).toEqual({
+        strength: 2,
+        special: 1,
+        dexterity: 0,
+      });
+
+      // Player mode -> guards + 1 submitRoomIntent
+      firestoreMocks.runTransaction.mockClear();
+      firestoreMocks.setDoc.mockClear();
+      const intentWrites: Array<Record<string, unknown>> = [];
+      firestoreMocks.setDoc.mockImplementation(
+        async (_ref: unknown, data: unknown) => {
+          if (data && typeof data === 'object') {
+            intentWrites.push(data as Record<string, unknown>);
+          }
+          return undefined;
+        },
+      );
+      firestoreMocks.runTransaction.mockImplementation(async (_db, cb) => {
+        const tx = {
+          get: vi.fn(async () => ({
+            exists: () => true,
+            data: () => structuredClone(doc),
+          })),
+          set: vi.fn((_ref: unknown, data: Record<string, unknown>) => {
+            intentWrites.push(data);
+          }),
+          update: vi.fn(),
+        };
+        return cb(tx);
+      });
+
+      doc.arena.battleStatus = 'idle';
+      useRoomStore.setState({
+        roomCode: 'ROOM-SW-ATOMIC',
+        role: 'player',
+        playerId: 'player-1',
+        status: 'connected',
+        roomDoc: structuredClone(doc),
+        errorMessage: null,
+      });
+
+      const idleRes = await useRoomStore.getState().commitRoomCombatantSwitch({
+        side: 'attacker',
+        nextRefId: 'player-1:pk-2',
+      });
+      expect(idleRes).toBeNull();
+      expect(intentWrites).toHaveLength(0);
+
+      doc.arena.battleStatus = 'active';
+      useRoomStore.setState({
+        roomDoc: structuredClone(doc),
+        errorMessage: null,
+      });
+
+      const unownedRes = await useRoomStore.getState().commitRoomCombatantSwitch({
+        side: 'attacker',
+        nextRefId: 'wild:w-1',
+      });
+      expect(unownedRes).toBeNull();
+      expect(intentWrites).toHaveLength(0);
+
+      const playerRes = await useRoomStore.getState().commitRoomCombatantSwitch({
+        side: 'attacker',
+        nextRefId: 'player-1:pk-2',
+        outgoingRefId: 'player-1:pk-1',
+        isPivot: true,
+        passesStatBoosts: true,
+        savedModifiers: { strength: 2 },
+      });
+      expect(playerRes).not.toBeNull();
+      expect(intentWrites).toHaveLength(1);
+      expect(intentWrites[0].kind).toBe('arena_switch_combatant');
+    });
+
     it('useGameStore switchArenaActiveSlots persists modifiersByRefId and restores channels offline', () => {
       useGameStore.getState().resetLocalSession();
       setArenaAttacker('pk-1');
