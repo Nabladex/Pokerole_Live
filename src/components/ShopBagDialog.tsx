@@ -3,8 +3,10 @@ import { CheckboxField } from './ui/CheckboxField';
 import {
   ArrowRightLeft,
   Backpack,
+  ChevronDown,
   Coins,
   Plus,
+  Search,
   ShoppingBag,
   Sparkles,
   Wrench,
@@ -17,10 +19,12 @@ import {
   MAX_RARE_CANDY_PER_POKEMON,
   MAX_TOTAL_VITAMINS_PER_POKEMON,
   MAX_VITAMIN_BOOST_PER_ATTRIBUTE,
+  STATUS_LABELS_IT,
   adjustInventory,
   applyItemToPokemon,
   applyTmItemToPokemon,
   buyItem,
+  calculateDerivedStats,
   canCraftRecipe,
   executeCraftingRecipe,
   getEffectiveAttributeMax,
@@ -32,7 +36,10 @@ import {
   sellItem,
   spendFreeMoney,
 } from '../engine';
-import { isEquippableHeldItem } from '../engine/heldItems';
+import {
+  isEquippableHeldItem,
+  syncPokemonHeldItem,
+} from '../engine/heldItems';
 import type { GameData } from '../hooks/useGameData';
 import {
   applyVitaminOnPokemon,
@@ -201,6 +208,7 @@ export function ShopBagDialog({
 
   const rawTrainer = useGameStore((s) => s.trainer);
   const team = useGameStore((s) => s.team);
+  const selectedTeamId = useGameStore((s) => s.selectedTeamId);
   const defenseMode = useGameStore((s) => s.defenseMode);
   const uiRole = useGameStore((s) => s.uiRole);
   const updateTrainer = useGameStore((s) => s.updateTrainer);
@@ -229,21 +237,43 @@ export function ShopBagDialog({
 
   const trainer = useMemo(() => normalizeTrainer(rawTrainer), [rawTrainer]);
 
+  const resolveDefaultTargetPokemonId = () => {
+    if (selectedTeamId && team.some((p) => p.instanceId === selectedTeamId)) {
+      return selectedTeamId;
+    }
+    return team[0]?.instanceId ?? '';
+  };
+
   const [tab, setTab] = useState<'bag' | 'shop' | 'craft'>(initialTab ?? 'bag');
   const [category, setCategory] = useState<ItemCategory | 'all'>(
     initialCategory ?? 'all',
   );
+  const [searchQuery, setSearchQuery] = useState<string>('');
+  const [showFreeExpense, setShowFreeExpense] = useState<boolean>(false);
+  const [showQuickTransfer, setShowQuickTransfer] = useState<boolean>(false);
+  const [targetPokemonId, setTargetPokemonId] = useState<string>(
+    resolveDefaultTargetPokemonId,
+  );
   const [lastOpenToken, setLastOpenToken] = useState<number | undefined>(
     openToken,
   );
+  const [wasOpen, setWasOpen] = useState<boolean>(open);
+  if (open && !wasOpen) {
+    setWasOpen(true);
+    setTargetPokemonId(resolveDefaultTargetPokemonId());
+    setShowFreeExpense(false);
+    setShowQuickTransfer(false);
+  } else if (!open && wasOpen) {
+    setWasOpen(false);
+  }
   if (open && openToken !== undefined && openToken !== lastOpenToken) {
     setLastOpenToken(openToken);
     if (initialTab) setTab(initialTab);
     if (initialCategory) setCategory(initialCategory);
+    setTargetPokemonId(resolveDefaultTargetPokemonId());
+    setShowFreeExpense(false);
+    setShowQuickTransfer(false);
   }
-  const [targetPokemonId, setTargetPokemonId] = useState<string>(
-    team[0]?.instanceId ?? '',
-  );
   const defaultExpensePreset = FREE_EXPENSE_PRESETS[0];
   const [expenseReason, setExpenseReason] = useState<string>(
     defaultExpensePreset?.labelIt ?? '',
@@ -279,6 +309,7 @@ export function ShopBagDialog({
   const [notice, setNotice] = useState<{
     ok: boolean;
     text: string;
+    quickItemId?: string;
   } | null>(null);
 
   const otherRoomPlayers = useMemo(() => {
@@ -301,22 +332,48 @@ export function ShopBagDialog({
   }, [open]);
 
   const allItems = useMemo(() => data?.items ?? [], [data?.items]);
+  const normalizedSearchQuery = searchQuery.trim().toLowerCase();
 
   const bagItems = useMemo(() => {
     return allItems.filter((item) => {
       const qty = getInventoryCount(trainer, item.id);
       if (qty <= 0) return false;
       if (category !== 'all' && item.category !== category) return false;
+      if (
+        normalizedSearchQuery &&
+        !item.nameIt.toLowerCase().includes(normalizedSearchQuery) &&
+        !item.effectIt.toLowerCase().includes(normalizedSearchQuery)
+      ) {
+        return false;
+      }
       return true;
     });
-  }, [allItems, trainer, category]);
+  }, [allItems, trainer, category, normalizedSearchQuery]);
 
   const shopItems = useMemo(() => {
     return allItems.filter((item) => {
       if (category !== 'all' && item.category !== category) return false;
-      return isMaster ? true : item.price !== null;
+      if (!(isMaster ? true : item.price !== null)) return false;
+      if (
+        normalizedSearchQuery &&
+        !item.nameIt.toLowerCase().includes(normalizedSearchQuery) &&
+        !item.effectIt.toLowerCase().includes(normalizedSearchQuery)
+      ) {
+        return false;
+      }
+      return true;
     });
-  }, [allItems, category, isMaster]);
+  }, [allItems, category, isMaster, normalizedSearchQuery]);
+
+  const canApplyItemToSelectedPokemon = (item: ItemData): boolean => {
+    if (!selectedPokemon) return false;
+    const canConsume = isConsumableItem(item);
+    const canEquip =
+      isEquippableHeldItem(item) &&
+      !isVitaminItem(item) &&
+      item.category !== 'tm';
+    return canConsume || canEquip;
+  };
 
   const handleBuy = (item: ItemData, qty = 1) => {
     const res = buyItem(trainer, item, qty);
@@ -326,7 +383,13 @@ export function ShopBagDialog({
         inventory: res.updatedTrainer.inventory,
       });
     }
-    setNotice({ ok: res.ok, text: res.messageIt });
+    setNotice({
+      ok: res.ok,
+      text: res.messageIt,
+      ...(res.ok && canApplyItemToSelectedPokemon(item)
+        ? { quickItemId: item.id }
+        : {}),
+    });
   };
 
   const handleSell = (item: ItemData, qty = 1) => {
@@ -347,7 +410,24 @@ export function ShopBagDialog({
     setNotice({
       ok: true,
       text: `+1 ${item.nameIt} aggiunto allo Zaino (Master).`,
+      ...(canApplyItemToSelectedPokemon(item)
+        ? { quickItemId: item.id }
+        : {}),
     });
+  };
+
+  const handleUnequipHeldItem = () => {
+    if (!selectedPokemon || !selectedPokemon.heldItem) return;
+    const res = syncPokemonHeldItem(trainer, selectedPokemon, undefined, {
+      itemsMap: data?.itemsMap,
+    });
+    if (res.ok) {
+      if (res.inventoryChanged) {
+        updateTrainer({ inventory: res.updatedTrainer.inventory });
+      }
+      updatePokemon(selectedPokemon.instanceId, { heldItem: res.nextHeldItem });
+    }
+    setNotice({ ok: res.ok, text: res.messageIt });
   };
 
   const handleUseOnPokemon = async (
@@ -370,17 +450,18 @@ export function ShopBagDialog({
           : canEquip && !isConsumableItem(item);
 
     if (shouldEquip) {
-      const prevHeld = selectedPokemon.heldItem;
-      let nextTrainer = adjustInventory(trainer, item.id, -1);
-      if (prevHeld) {
-        nextTrainer = adjustInventory(nextTrainer, prevHeld, 1);
-      }
-      updateTrainer({ inventory: nextTrainer.inventory });
-      updatePokemon(selectedPokemon.instanceId, { heldItem: item.id });
-      setNotice({
-        ok: true,
-        text: `${item.nameIt} equipaggiato su ${selectedPokemon.nickname}.`,
+      const res = syncPokemonHeldItem(trainer, selectedPokemon, item.id, {
+        itemsMap: data.itemsMap,
       });
+      if (res.ok) {
+        if (res.inventoryChanged) {
+          updateTrainer({ inventory: res.updatedTrainer.inventory });
+        }
+        updatePokemon(selectedPokemon.instanceId, {
+          heldItem: res.nextHeldItem,
+        });
+      }
+      setNotice({ ok: res.ok, text: res.messageIt });
       return;
     }
 
@@ -606,11 +687,58 @@ export function ShopBagDialog({
     setNotice({ ok: res.ok, text: res.summaryIt });
   };
 
+  const teamMaxHpById = useMemo(() => {
+    const map: Record<string, number> = {};
+    if (!data) return map;
+    for (const pkmn of team) {
+      const sp = data.speciesMap[pkmn.speciesId];
+      if (!sp) continue;
+      map[pkmn.instanceId] = calculateDerivedStats(
+        pkmn,
+        sp,
+        activeDefenseMode,
+        data.itemsMap,
+      ).maxHp;
+    }
+    return map;
+  }, [team, data, activeDefenseMode]);
+
   const selectedSpecies =
     selectedPokemon && data ? data.speciesMap[selectedPokemon.speciesId] : null;
+  const selectedMaxHp = selectedPokemon
+    ? teamMaxHpById[selectedPokemon.instanceId]
+    : undefined;
+  const selectedHeldItemLabel = selectedPokemon?.heldItem
+    ? (data?.itemsMap[selectedPokemon.heldItem]?.nameIt ??
+      selectedPokemon.heldItem)
+    : null;
   const selectedVitaminsUsed = selectedPokemon
     ? getTotalVitaminsUsed(selectedPokemon)
     : 0;
+  const quickNoticeItem =
+    notice?.ok && notice.quickItemId && data
+      ? data.itemsMap[notice.quickItemId]
+      : undefined;
+  const quickNoticeHasStock = quickNoticeItem
+    ? getInventoryCount(trainer, quickNoticeItem.id) > 0
+    : false;
+  const quickNoticeCanConsume = Boolean(
+    quickNoticeItem &&
+      quickNoticeHasStock &&
+      selectedPokemon &&
+      isConsumableItem(quickNoticeItem),
+  );
+  const quickNoticeCanEquip = Boolean(
+    quickNoticeItem &&
+      quickNoticeHasStock &&
+      selectedPokemon &&
+      isEquippableHeldItem(quickNoticeItem) &&
+      !isVitaminItem(quickNoticeItem) &&
+      quickNoticeItem.category !== 'tm',
+  );
+  const canShowQuickTransfer = Boolean(
+    isLive && otherRoomPlayers.length > 0 && effectiveTransferTarget,
+  );
 
   return (
     <dialog
@@ -702,14 +830,209 @@ export function ShopBagDialog({
             <span>Crafting</span>
           </button>
         </div>
+
+        {/* Sticky Target & Feedback Bar */}
+        {((team.length > 0 && (tab === 'bag' || tab === 'shop')) || notice) && (
+          <div className="space-y-1.5 border-t border-[var(--pr-border)] bg-[var(--pr-surface)] px-3 py-2 text-xs text-[var(--pr-text)] sm:px-4">
+            {team.length > 0 && (tab === 'bag' || tab === 'shop') && (
+              <div className="flex flex-wrap items-center gap-1.5">
+                <label
+                  htmlFor="bag-target-pkmn"
+                  className="sr-only"
+                >
+                  Pokémon bersaglio per usa o equipaggia
+                </label>
+                <select
+                  id="bag-target-pkmn"
+                  value={selectedPokemon?.instanceId ?? ''}
+                  onChange={(e) => setTargetPokemonId(e.target.value)}
+                  className="pr-input min-w-0 max-w-[13rem] py-1 pl-2 pr-6 text-xs font-semibold"
+                >
+                  {team.map((p) => {
+                    const maxHp = teamMaxHpById[p.instanceId];
+                    const hpLabel =
+                      maxHp !== undefined
+                        ? `${p.currentHp}/${maxHp} PS`
+                        : `PS ${p.currentHp}`;
+                    return (
+                      <option key={p.instanceId} value={p.instanceId}>
+                        {p.nickname} ({hpLabel})
+                      </option>
+                    );
+                  })}
+                </select>
+                {selectedPokemon && (
+                  <>
+                    <span className="font-mono-num inline-flex items-center gap-1 rounded-md border border-[var(--pr-border-strong)] bg-[var(--pr-surface-inset)] px-2 py-0.5 text-[11px] font-bold text-[var(--pr-text)]">
+                      <HpHeartIcon
+                        size={11}
+                        className="shrink-0 text-[var(--pr-accent-crimson-text)]"
+                      />
+                      <span>
+                        {selectedPokemon.currentHp}/
+                        {selectedMaxHp ?? selectedPokemon.currentHp}
+                      </span>
+                    </span>
+                    {(selectedPokemon.statuses ?? []).map((st, idx) => (
+                      <span
+                        key={`${st.id}-${idx}`}
+                        className="inline-flex items-center gap-1 rounded-md border border-[var(--pr-accent-gold)]/50 bg-[var(--pr-chip-gold-bg)] px-1.5 py-0.5 text-[11px] font-semibold text-[var(--pr-accent-gold-text)]"
+                      >
+                        <StatusIcon
+                          status={st.id}
+                          size={11}
+                          className="shrink-0"
+                        />
+                        <span>{STATUS_LABELS_IT[st.id] ?? st.id}</span>
+                      </span>
+                    ))}
+                    {selectedPokemon.heldItem && selectedHeldItemLabel ? (
+                      <span className="inline-flex items-center gap-1 rounded-md border border-[var(--pr-accent-sky)]/50 bg-[var(--pr-chip-sky-bg)] pl-2 pr-1 py-0.5 text-[11px] font-semibold text-[var(--pr-accent-sky-text)]">
+                        <span className="max-w-[9rem] truncate">
+                          {selectedHeldItemLabel}
+                        </span>
+                        <button
+                          type="button"
+                          onClick={handleUnequipHeldItem}
+                          className="pr-btn-compact rounded px-1.5 text-[10px] font-bold text-[var(--pr-accent-crimson-text)] underline-offset-2 hover:underline"
+                        >
+                          Rimuovi
+                        </button>
+                      </span>
+                    ) : (
+                      <span className="text-[11px] text-[var(--pr-text-muted)]">
+                        Nessuno strumento
+                      </span>
+                    )}
+                  </>
+                )}
+              </div>
+            )}
+
+            {notice && (
+              <div
+                role="status"
+                className={`flex flex-wrap items-center justify-between gap-2 rounded-lg border px-2.5 py-1.5 text-xs font-semibold ${
+                  notice.ok
+                    ? 'border-[var(--pr-accent-emerald)]/50 bg-[var(--pr-chip-emerald-bg)] text-[var(--pr-accent-emerald-text)]'
+                    : 'border-[var(--pr-accent-crimson)]/50 bg-[var(--pr-chip-crimson-bg)] text-[var(--pr-accent-crimson-text)]'
+                }`}
+              >
+                <span className="min-w-0 flex-1">{notice.text}</span>
+                <div className="flex shrink-0 items-center gap-1.5">
+                  {quickNoticeCanConsume && quickNoticeItem && (
+                    <button
+                      type="button"
+                      disabled={isVitaminItem(quickNoticeItem) && vitaminBusy}
+                      onClick={() => void handleUseOnPokemon(quickNoticeItem, 'use')}
+                      className="pr-btn-compact rounded-md bg-[var(--pr-accent-emerald)] px-2.5 py-1 text-[11px] font-bold text-[var(--pr-on-emerald)] transition-opacity hover:opacity-90 disabled:opacity-40"
+                    >
+                      Usa ora
+                    </button>
+                  )}
+                  {quickNoticeCanEquip && quickNoticeItem && (
+                    <button
+                      type="button"
+                      onClick={() =>
+                        void handleUseOnPokemon(quickNoticeItem, 'equip')
+                      }
+                      className="pr-btn-compact rounded-md border border-[var(--pr-accent-sky)]/60 bg-[var(--pr-surface)] px-2.5 py-1 text-[11px] font-bold text-[var(--pr-accent-sky-text)] transition-colors hover:bg-[var(--pr-surface-hover)]"
+                    >
+                      Equipaggia ora
+                    </button>
+                  )}
+                  <button
+                    type="button"
+                    onClick={() => setNotice(null)}
+                    aria-label="Chiudi notifica"
+                    className="pr-btn-compact opacity-75 hover:opacity-100"
+                  >
+                    <X className="h-3.5 w-3.5" aria-hidden="true" />
+                  </button>
+                </div>
+              </div>
+            )}
+          </div>
+        )}
       </div>
 
-      <div className="space-y-4 p-4 sm:p-5">
-        {/* Spesa Libera / Servizio (Locanda, Traghetto, Cura, Rifornimenti) */}
-        <form
-          onSubmit={handleFreeExpense}
-          className="pr-panel-inset space-y-2.5 p-3.5 text-xs"
-        >
+      <div className="space-y-3 p-3.5 sm:p-5">
+        {/* Compact search (bag/shop) & collapsible secondary tool toggles */}
+        <div className="flex flex-wrap items-center gap-1.5">
+          {(tab === 'bag' || tab === 'shop') && (
+            <div className="relative min-w-[11rem] flex-1">
+              <Search
+                className="pointer-events-none absolute left-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-[var(--pr-text-muted)]"
+                aria-hidden="true"
+              />
+              <input
+                type="search"
+                value={searchQuery}
+                onChange={(e) => setSearchQuery(e.target.value)}
+                placeholder="Cerca per nome o effetto..."
+                aria-label="Cerca oggetti per nome o effetto"
+                className="pr-input w-full py-1.5 pl-8 pr-7 text-xs"
+              />
+              {searchQuery && (
+                <button
+                  type="button"
+                  onClick={() => setSearchQuery('')}
+                  aria-label="Cancella ricerca oggetti"
+                  className="pr-btn-compact absolute right-1 top-1/2 -translate-y-1/2 rounded text-[var(--pr-text-muted)] hover:text-[var(--pr-text)]"
+                >
+                  <X className="h-3.5 w-3.5" aria-hidden="true" />
+                </button>
+              )}
+            </div>
+          )}
+          <button
+            type="button"
+            aria-expanded={showFreeExpense}
+            onClick={() => setShowFreeExpense((prev) => !prev)}
+            className={`inline-flex min-h-8 shrink-0 items-center gap-1 rounded-lg border px-2.5 py-1 text-xs font-semibold transition-colors ${
+              showFreeExpense
+                ? 'border-[var(--pr-accent-gold)]/60 bg-[var(--pr-chip-gold-bg)] text-[var(--pr-accent-gold-text)]'
+                : 'border-[var(--pr-border-strong)] bg-[var(--pr-surface-alt)] text-[var(--pr-text-muted)] hover:bg-[var(--pr-surface-hover)] hover:text-[var(--pr-text)]'
+            }`}
+          >
+            <Coins className="h-3.5 w-3.5" aria-hidden="true" />
+            <span>Spesa Libera</span>
+            <ChevronDown
+              className={`h-3.5 w-3.5 transition-transform ${
+                showFreeExpense ? 'rotate-180' : ''
+              }`}
+              aria-hidden="true"
+            />
+          </button>
+          {canShowQuickTransfer && (
+            <button
+              type="button"
+              aria-expanded={showQuickTransfer}
+              onClick={() => setShowQuickTransfer((prev) => !prev)}
+              className={`inline-flex min-h-8 shrink-0 items-center gap-1 rounded-lg border px-2.5 py-1 text-xs font-semibold transition-colors ${
+                showQuickTransfer
+                  ? 'border-[var(--pr-accent-sky)]/60 bg-[var(--pr-chip-sky-bg)] text-[var(--pr-accent-sky-text)]'
+                  : 'border-[var(--pr-border-strong)] bg-[var(--pr-surface-alt)] text-[var(--pr-text-muted)] hover:bg-[var(--pr-surface-hover)] hover:text-[var(--pr-text)]'
+              }`}
+            >
+              <ArrowRightLeft className="h-3.5 w-3.5" aria-hidden="true" />
+              <span>Trasferisci</span>
+              <ChevronDown
+                className={`h-3.5 w-3.5 transition-transform ${
+                  showQuickTransfer ? 'rotate-180' : ''
+                }`}
+                aria-hidden="true"
+              />
+            </button>
+          )}
+        </div>
+
+        {/* Spesa Libera / Servizio (collapsible, closed by default) */}
+        {showFreeExpense && (
+          <form
+            onSubmit={handleFreeExpense}
+            className="pr-panel-inset space-y-2.5 p-3.5 text-xs"
+          >
           <div className="flex flex-wrap items-center justify-between gap-2">
             <span className="inline-flex items-center gap-1.5 font-bold text-[var(--pr-text)]">
               <Coins
@@ -781,9 +1104,13 @@ export function ShopBagDialog({
             </button>
           </div>
         </form>
+        )}
 
-        {/* Trasferimento Rapido in Stanza Live (₽ & qty Oggetti) */}
-        {isLive && otherRoomPlayers.length > 0 && effectiveTransferTarget && (
+        {/* Trasferimento Rapido in Stanza Live (collapsible, closed by default) */}
+        {showQuickTransfer &&
+          isLive &&
+          otherRoomPlayers.length > 0 &&
+          effectiveTransferTarget && (
           <div className="pr-panel-inset space-y-2.5 border-[var(--pr-accent-sky)]/45 p-3.5 text-xs">
             <div className="flex flex-wrap items-center justify-between gap-2">
               <span className="inline-flex items-center gap-1.5 font-bold text-[var(--pr-accent-sky)]">
@@ -916,83 +1243,44 @@ export function ShopBagDialog({
           </div>
         )}
 
-        {/* Category pills */}
-        <div className="flex flex-wrap gap-1.5">
-          {CATEGORIES.map((c) => {
-            const active = category === c.id;
-            return (
-              <button
-                key={c.id}
-                type="button"
-                onClick={() => setCategory(c.id)}
-                className={`inline-flex items-center gap-1 rounded-lg px-2.5 py-1.5 text-xs font-semibold transition-colors ${
-                  active
-                    ? 'bg-[var(--pr-accent-gold)] text-[var(--pr-on-gold)] shadow-sm'
-                    : 'border border-[var(--pr-border-strong)] bg-[var(--pr-surface-alt)] text-[var(--pr-text-muted)] hover:bg-[var(--pr-surface-hover)] hover:text-[var(--pr-text)]'
-                }`}
-              >
-                <ItemCategoryBadgeIcon category={c.id} size={13} />
-                <span>{c.label}</span>
-              </button>
-            );
-          })}
-        </div>
-
-        {notice && (
-          <div
-            role="status"
-            className={`flex items-center justify-between gap-2 rounded-xl border px-3 py-2 text-xs font-semibold ${
-              notice.ok
-                ? 'border-[var(--pr-accent-emerald)]/50 bg-[var(--pr-chip-emerald-bg)] text-[var(--pr-accent-emerald-text)]'
-                : 'border-[var(--pr-accent-crimson)]/50 bg-[var(--pr-chip-crimson-bg)] text-[var(--pr-accent-crimson-text)]'
-            }`}
-          >
-            <span>{notice.text}</span>
-            <button
-              type="button"
-              onClick={() => setNotice(null)}
-              aria-label="Chiudi notifica"
-              className="pr-btn-compact opacity-70 hover:opacity-100"
-            >
-              <X className="h-3.5 w-3.5" aria-hidden="true" />
-            </button>
+        {/* Horizontal scrollable category chip strip (bag & shop) */}
+        {(tab === 'bag' || tab === 'shop') && (
+          <div className="flex flex-nowrap gap-1.5 overflow-x-auto pb-1">
+            {CATEGORIES.map((c) => {
+              const active = category === c.id;
+              return (
+                <button
+                  key={c.id}
+                  type="button"
+                  onClick={() => setCategory(c.id)}
+                  className={`inline-flex shrink-0 items-center gap-1 whitespace-nowrap rounded-lg px-2.5 py-1.5 text-xs font-semibold transition-colors ${
+                    active
+                      ? 'bg-[var(--pr-accent-gold)] text-[var(--pr-on-gold)] shadow-sm'
+                      : 'border border-[var(--pr-border-strong)] bg-[var(--pr-surface-alt)] text-[var(--pr-text-muted)] hover:bg-[var(--pr-surface-hover)] hover:text-[var(--pr-text)]'
+                  }`}
+                >
+                  <ItemCategoryBadgeIcon category={c.id} size={13} />
+                  <span>{c.label}</span>
+                </button>
+              );
+            })}
           </div>
         )}
 
         {tab === 'bag' && (
           <div className="space-y-3">
-            {team.length > 0 && (
-              <div className="pr-panel-inset flex flex-wrap items-center gap-2 px-3 py-2.5 text-xs">
-                <label
-                  htmlFor="bag-target-pkmn"
-                  className="font-semibold text-[var(--pr-text-muted)]"
+            {selectedPokemon && (
+              <div className="flex flex-wrap items-center gap-2 text-xs">
+                <span
+                  className={`font-mono-num inline-flex items-center gap-1 rounded-md border px-2 py-0.5 text-[11px] font-semibold ${
+                    selectedVitaminsUsed >= MAX_TOTAL_VITAMINS_PER_POKEMON
+                      ? 'border-[var(--pr-accent-gold)]/50 bg-[var(--pr-chip-gold-bg)] text-[var(--pr-accent-gold-text)]'
+                      : 'border-[var(--pr-accent-emerald)]/45 bg-[var(--pr-chip-emerald-bg)] text-[var(--pr-accent-emerald-text)]'
+                  }`}
                 >
-                  Usa / Equipaggia su:
-                </label>
-                <select
-                  id="bag-target-pkmn"
-                  value={selectedPokemon?.instanceId ?? ''}
-                  onChange={(e) => setTargetPokemonId(e.target.value)}
-                  className="pr-input w-auto px-2.5 py-1 text-xs"
-                >
-                  {team.map((p) => (
-                    <option key={p.instanceId} value={p.instanceId}>
-                      {p.nickname} (PS {p.currentHp})
-                    </option>
-                  ))}
-                </select>
-                {selectedPokemon && (
-                  <span
-                    className={`font-mono-num inline-flex items-center gap-1 rounded-md border px-2 py-0.5 text-[11px] font-semibold ${
-                      selectedVitaminsUsed >= MAX_TOTAL_VITAMINS_PER_POKEMON
-                        ? 'border-[var(--pr-accent-gold)]/50 bg-[var(--pr-chip-gold-bg)] text-[var(--pr-accent-gold-text)]'
-                        : 'border-[var(--pr-accent-emerald)]/45 bg-[var(--pr-chip-emerald-bg)] text-[var(--pr-accent-emerald-text)]'
-                    }`}
-                  >
-                    <HpHeartIcon size={12} />
-                    Vitamine: {selectedVitaminsUsed}/{MAX_TOTAL_VITAMINS_PER_POKEMON}
-                  </span>
-                )}
+                  <HpHeartIcon size={12} />
+                  Vitamine: {selectedVitaminsUsed}/{MAX_TOTAL_VITAMINS_PER_POKEMON}
+                </span>
                 {isMaster && (
                   <CheckboxField
                     checked={masterVitaminOverride}
@@ -1009,9 +1297,23 @@ export function ShopBagDialog({
 
             {bagItems.length === 0 ? (
               <p className="rounded-xl border border-dashed border-[var(--pr-border-strong)] bg-[var(--pr-surface-inset)] p-6 text-center text-sm text-[var(--pr-text-muted)]">
-                Nessun oggetto nello Zaino per questa categoria. Apri il{' '}
-                <strong className="text-[var(--pr-text)]">Pokémarket</strong> per
-                fare scorta!
+                {normalizedSearchQuery ? (
+                  <>
+                    Nessun oggetto nello Zaino corrisponde a{' '}
+                    <strong className="text-[var(--pr-text)]">
+                      “{searchQuery.trim()}”
+                    </strong>
+                    .
+                  </>
+                ) : (
+                  <>
+                    Nessun oggetto nello Zaino per questa categoria. Apri il{' '}
+                    <strong className="text-[var(--pr-text)]">
+                      Pokémarket
+                    </strong>{' '}
+                    per fare scorta!
+                  </>
+                )}
               </p>
             ) : (
               <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2">
@@ -1171,8 +1473,23 @@ export function ShopBagDialog({
           </div>
         )}
 
-        {tab === 'shop' && (
-          <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2">
+        {tab === 'shop' &&
+          (shopItems.length === 0 ? (
+            <p className="rounded-xl border border-dashed border-[var(--pr-border-strong)] bg-[var(--pr-surface-inset)] p-6 text-center text-sm text-[var(--pr-text-muted)]">
+              {normalizedSearchQuery ? (
+                <>
+                  Nessun oggetto in Pokémarket corrisponde a{' '}
+                  <strong className="text-[var(--pr-text)]">
+                    “{searchQuery.trim()}”
+                  </strong>
+                  .
+                </>
+              ) : (
+                'Nessun oggetto disponibile in questa categoria.'
+              )}
+            </p>
+          ) : (
+            <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2">
             {shopItems.map((item) => {
               const owned = getInventoryCount(trainer, item.id);
               const canAfford =
@@ -1246,7 +1563,7 @@ export function ShopBagDialog({
               );
             })}
           </div>
-        )}
+          ))}
 
         {tab === 'craft' && (
           <div className="space-y-3">

@@ -1,10 +1,23 @@
-import { isEquippableHeldItem } from '../../engine/heldItems';
+import { useMemo, useState } from 'react';
+import {
+  isEquippableHeldItem,
+  syncPokemonHeldItem,
+} from '../../engine/heldItems';
 import type { PokemonInstance, PokemonSpecies } from '../../types';
-import { AlertTriangle, Check, ChevronDown, Minus, Plus, X } from 'lucide-react';
-import { STATUS_LABELS_IT } from '../../engine';
+import {
+  AlertTriangle,
+  Check,
+  ChevronDown,
+  Minus,
+  Plus,
+  Search,
+  X,
+} from 'lucide-react';
+import { STATUS_LABELS_IT, getInventoryCount } from '../../engine';
 import type { GameData } from '../../hooks/useGameData';
 import type { StatusAilmentId } from '../../types';
 import { HpHeartIcon, StatDots, StatusIcon, WillShieldIcon } from '../icons';
+import { CheckboxField } from '../ui/CheckboxField';
 import { STATUS_LIST, hpFillColor } from './helpers';
 import type { TeamTabCtx } from './useTeamTabController';
 
@@ -20,12 +33,101 @@ export function EditorIdentitySection({ ctx, data, selectedPokemon, selectedSpec
   const {
     editAccordions,
     handleInflictStatus,
+    isMasterControl,
+    normalizedTrainer,
     setStatusToAdd,
     statusFeedback,
     statusToAdd,
     toggleEditAccordion,
     updatePokemon,
+    updateTrainer,
   } = ctx;
+
+  const [heldItemQuery, setHeldItemQuery] = useState('');
+  const [masterHeldOverride, setMasterHeldOverride] = useState(false);
+  const [heldItemNoticeState, setHeldItemNoticeState] = useState<{
+    pokemonId: string;
+    ok: boolean;
+    text: string;
+  } | null>(null);
+
+  const effectiveMasterHeldOverride = isMasterControl && masterHeldOverride;
+  const heldItemNotice =
+    heldItemNoticeState?.pokemonId === selectedPokemon.instanceId
+      ? heldItemNoticeState
+      : null;
+
+  const allEquippableItems = useMemo(
+    () => data.items.filter((it) => isEquippableHeldItem(it)),
+    [data.items],
+  );
+
+  const normalizedHeldQuery = heldItemQuery.trim().toLowerCase();
+
+  const visibleEquippableItems = useMemo(() => {
+    const base = effectiveMasterHeldOverride
+      ? allEquippableItems
+      : allEquippableItems.filter(
+          (it) => getInventoryCount(normalizedTrainer, it.id) > 0,
+        );
+    const filtered = normalizedHeldQuery
+      ? base.filter(
+          (it) =>
+            it.nameIt.toLowerCase().includes(normalizedHeldQuery) ||
+            it.effectIt.toLowerCase().includes(normalizedHeldQuery),
+        )
+      : base;
+    if (!effectiveMasterHeldOverride) return filtered;
+    return [...filtered].sort((a, b) => {
+      const aOwned = getInventoryCount(normalizedTrainer, a.id) > 0 ? 1 : 0;
+      const bOwned = getInventoryCount(normalizedTrainer, b.id) > 0 ? 1 : 0;
+      if (aOwned !== bOwned) return bOwned - aOwned;
+      return a.nameIt.localeCompare(b.nameIt, 'it');
+    });
+  }, [
+    allEquippableItems,
+    effectiveMasterHeldOverride,
+    normalizedHeldQuery,
+    normalizedTrainer,
+  ]);
+
+  const currentHeldItemId = selectedPokemon.heldItem?.trim() || undefined;
+  const currentHeldItemData = currentHeldItemId
+    ? data.itemsMap[currentHeldItemId]
+    : undefined;
+  const showPreservedCurrentOption = Boolean(
+    currentHeldItemId &&
+      !visibleEquippableItems.some((it) => it.id === currentHeldItemId) &&
+      (!normalizedHeldQuery ||
+        (currentHeldItemData?.nameIt ?? currentHeldItemId)
+          .toLowerCase()
+          .includes(normalizedHeldQuery)),
+  );
+
+  const handleSelectHeldItem = (nextHeldItemId: string | undefined) => {
+    const res = syncPokemonHeldItem(
+      normalizedTrainer,
+      selectedPokemon,
+      nextHeldItemId,
+      {
+        allowMasterOverride: effectiveMasterHeldOverride,
+        itemsMap: data.itemsMap,
+      },
+    );
+    if (res.ok) {
+      if (res.inventoryChanged) {
+        updateTrainer({ inventory: res.updatedTrainer.inventory });
+      }
+      updatePokemon(selectedPokemon.instanceId, {
+        heldItem: res.nextHeldItem,
+      });
+    }
+    setHeldItemNoticeState({
+      pokemonId: selectedPokemon.instanceId,
+      ok: res.ok,
+      text: res.messageIt,
+    });
+  };
 
   return (
     <>
@@ -73,43 +175,170 @@ export function EditorIdentitySection({ ctx, data, selectedPokemon, selectedSpec
                   'Nessuna descrizione.'}
               </p>
             </div>
-            <div className="rounded-xl border border-[var(--pr-border)] bg-[var(--pr-surface)] p-3.5">
-              <label
-                htmlFor="pkmn-held-item"
-                className="block text-xs font-semibold uppercase tracking-wider text-[var(--pr-text-muted)]"
-              >
-                Strumento Tenuto
-              </label>
-              <select
-                id="pkmn-held-item"
-                value={selectedPokemon.heldItem ?? ''}
-                onChange={(e) =>
-                  updatePokemon(selectedPokemon.instanceId, {
-                    heldItem: e.target.value || undefined,
+            <div className="space-y-2 rounded-xl border border-[var(--pr-border)] bg-[var(--pr-surface)] p-3.5">
+              <div className="flex flex-wrap items-center justify-between gap-1.5">
+                <label
+                  htmlFor="pkmn-held-item"
+                  className="block text-xs font-semibold uppercase tracking-wider text-[var(--pr-text-muted)]"
+                >
+                  Strumento Tenuto
+                </label>
+                {isMasterControl && (
+                  <CheckboxField
+                    inline
+                    checked={masterHeldOverride}
+                    onChange={(e) => setMasterHeldOverride(e.target.checked)}
+                    gap="1.5"
+                    accentClassName="accent-[var(--pr-accent-gold)]"
+                    className="text-[11px] font-semibold text-[var(--pr-accent-gold)]"
+                  >
+                    <span>Override Master</span>
+                  </CheckboxField>
+                )}
+              </div>
+
+              {currentHeldItemId ? (
+                <div className="flex items-start justify-between gap-2 rounded-lg border border-[var(--pr-accent-emerald)]/40 bg-[var(--pr-surface-inset)] px-2.5 py-1.5">
+                  <div className="min-w-0">
+                    <div className="flex flex-wrap items-center gap-1.5 text-xs font-bold text-[var(--pr-text)]">
+                      <span className="truncate">
+                        {currentHeldItemData?.nameIt ?? currentHeldItemId}
+                      </span>
+                      {!currentHeldItemData && (
+                        <span className="rounded border border-[var(--pr-border-strong)] px-1 py-0.5 text-[10px] font-semibold text-[var(--pr-text-muted)]">
+                          Legacy
+                        </span>
+                      )}
+                    </div>
+                    {currentHeldItemData ? (
+                      <p className="mt-0.5 text-[11px] text-[var(--pr-accent-emerald)]">
+                        {currentHeldItemData.effectIt}
+                      </p>
+                    ) : (
+                      <p className="mt-0.5 text-[11px] text-[var(--pr-text-muted)]">
+                        Strumento non presente nel catalogo corrente.
+                      </p>
+                    )}
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => handleSelectHeldItem(undefined)}
+                    className="pr-btn-compact shrink-0 rounded-md border border-[var(--pr-accent-crimson)]/45 bg-[var(--pr-chip-crimson-bg)] px-2 py-0.5 text-[11px] font-bold text-[var(--pr-accent-crimson-text)] transition-colors hover:bg-[var(--pr-accent-crimson)]/20"
+                  >
+                    Rimuovi
+                  </button>
+                </div>
+              ) : (
+                <p className="text-xs text-[var(--pr-text-muted)]">
+                  — Nessuno strumento equipaggiato —
+                </p>
+              )}
+
+              <div className="relative">
+                <Search
+                  className="pointer-events-none absolute left-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-[var(--pr-text-muted)]"
+                  aria-hidden="true"
+                />
+                <input
+                  id="pkmn-held-item"
+                  type="search"
+                  value={heldItemQuery}
+                  onChange={(e) => setHeldItemQuery(e.target.value)}
+                  placeholder={
+                    effectiveMasterHeldOverride
+                      ? 'Cerca nel catalogo strumenti...'
+                      : 'Cerca strumenti nello Zaino...'
+                  }
+                  className="pr-input w-full py-1.5 pl-8 pr-7 text-xs"
+                />
+                {heldItemQuery && (
+                  <button
+                    type="button"
+                    onClick={() => setHeldItemQuery('')}
+                    aria-label="Cancella ricerca strumento tenuto"
+                    className="pr-btn-compact absolute right-1 top-1/2 -translate-y-1/2 rounded text-[var(--pr-text-muted)] hover:text-[var(--pr-text)]"
+                  >
+                    <X className="h-3.5 w-3.5" aria-hidden="true" />
+                  </button>
+                )}
+              </div>
+
+              <div className="max-h-36 space-y-1 overflow-y-auto rounded-lg border border-[var(--pr-border)] bg-[var(--pr-surface-inset)] p-1.5">
+                {showPreservedCurrentOption && currentHeldItemId && (
+                  <button
+                    type="button"
+                    disabled
+                    className="flex min-h-7 w-full items-center justify-between gap-2 rounded-md border border-[var(--pr-accent-emerald)]/45 bg-[var(--pr-surface)] px-2 py-1 text-left text-xs font-semibold text-[var(--pr-text)]"
+                  >
+                    <span className="truncate">
+                      {currentHeldItemData?.nameIt ?? currentHeldItemId}
+                    </span>
+                    <span className="shrink-0 text-[10px] font-bold text-[var(--pr-accent-emerald)]">
+                      {currentHeldItemData ? 'Attuale' : 'Legacy'}
+                    </span>
+                  </button>
+                )}
+                {visibleEquippableItems.length === 0 ? (
+                  !showPreservedCurrentOption && (
+                    <p className="px-2 py-2 text-center text-[11px] text-[var(--pr-text-muted)]">
+                      {normalizedHeldQuery
+                        ? 'Nessuno strumento corrisponde alla ricerca.'
+                        : effectiveMasterHeldOverride
+                          ? 'Nessuno strumento equipaggiabile trovato.'
+                          : 'Nessuno strumento equipaggiabile nello Zaino.'}
+                    </p>
+                  )
+                ) : (
+                  visibleEquippableItems.map((it) => {
+                    const qty = getInventoryCount(normalizedTrainer, it.id);
+                    const isCurrent = currentHeldItemId === it.id;
+                    return (
+                      <button
+                        key={it.id}
+                        type="button"
+                        onClick={() => handleSelectHeldItem(it.id)}
+                        className={`flex min-h-7 w-full items-center justify-between gap-2 rounded-md px-2 py-1 text-left text-xs transition-colors ${
+                          isCurrent
+                            ? 'border border-[var(--pr-accent-emerald)]/50 bg-[var(--pr-chip-emerald-bg)] font-bold text-[var(--pr-accent-emerald-text)]'
+                            : 'text-[var(--pr-text)] hover:bg-[var(--pr-surface-hover)]'
+                        }`}
+                      >
+                        <span className="min-w-0 truncate">
+                          {it.nameIt}
+                          {it.tradeEvolutionItem ? ' (Scambio)' : ''}
+                        </span>
+                        <span className="font-mono-num flex shrink-0 items-center gap-1 text-[11px]">
+                          {qty > 0 ? (
+                            <span className="rounded border border-[var(--pr-accent-gold)]/45 bg-[var(--pr-surface)] px-1.5 py-0.5 font-bold text-[var(--pr-accent-gold-text)]">
+                              ×{qty}
+                            </span>
+                          ) : (
+                            <span className="text-[10px] text-[var(--pr-text-muted)]">
+                              Catalogo
+                            </span>
+                          )}
+                          {isCurrent && (
+                            <Check className="h-3.5 w-3.5" aria-hidden="true" />
+                          )}
+                        </span>
+                      </button>
+                    );
                   })
-                }
-                className="pr-input mt-1 py-1.5 text-xs"
-              >
-                <option value="">— Nessuno —</option>
-                {data.items
-                  .filter((it) => isEquippableHeldItem(it))
-                  .map((it) => (
-                    <option key={it.id} value={it.id}>
-                      {it.nameIt}
-                      {it.tradeEvolutionItem ? ' (Scambio)' : ''}
-                    </option>
-                  ))}
-              </select>
-              {(() => {
-                const heldItemData = selectedPokemon.heldItem
-                  ? data.itemsMap[selectedPokemon.heldItem]
-                  : undefined;
-                return heldItemData ? (
-                  <p className="mt-1.5 text-xs text-[var(--pr-accent-emerald)]">
-                    {heldItemData.effectIt}
-                  </p>
-                ) : null;
-              })()}
+                )}
+              </div>
+
+              {heldItemNotice && (
+                <p
+                  role="status"
+                  className={`text-[11px] font-semibold ${
+                    heldItemNotice.ok
+                      ? 'text-[var(--pr-accent-emerald)]'
+                      : 'text-[var(--pr-accent-crimson-text)]'
+                  }`}
+                >
+                  {heldItemNotice.text}
+                </p>
+              )}
             </div>
             <div className="rounded-xl border border-[var(--pr-border)] bg-[var(--pr-surface)] p-3.5">
               <div className="text-xs font-semibold uppercase tracking-wider text-[var(--pr-text-muted)]">

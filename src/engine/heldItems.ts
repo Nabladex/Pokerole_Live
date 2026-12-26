@@ -1,3 +1,4 @@
+import { adjustInventory, getInventoryCount } from './items';
 import { calculateDerivedStats } from './ranks';
 import type {
   BerryAutoTriggerCondition,
@@ -9,6 +10,7 @@ import type {
   PokemonSpecies,
   StatModifiers,
   StatusAilmentId,
+  Trainer,
   WeatherId,
 } from '../types';
 
@@ -131,6 +133,132 @@ export function isEquippableHeldItem(item: ItemData): boolean {
       item.tradeEvolutionItem ||
       item.heldEffect,
   );
+}
+
+export interface SyncHeldItemOptions {
+  /** When true (Master override), updates heldItem without reading or modifying trainer.inventory. */
+  allowMasterOverride?: boolean;
+  /** Optional catalog map used to format Italian item names in feedback messages. */
+  itemsMap?: Record<string, ItemData>;
+}
+
+export interface SyncHeldItemResult {
+  ok: boolean;
+  updatedTrainer: Trainer;
+  updatedPokemon: PokemonInstance;
+  previousHeldItem: string | undefined;
+  nextHeldItem: string | undefined;
+  inventoryChanged: boolean;
+  messageIt: string;
+}
+
+/**
+ * Pure helper that equips, swaps, or unequips a Pokémon's `heldItem` while
+ * keeping `trainer.inventory` synchronized via `adjustInventory`, unless
+ * `allowMasterOverride` is enabled.
+ */
+export function syncPokemonHeldItem(
+  trainer: Trainer,
+  pokemon: PokemonInstance,
+  nextHeldItemId: string | undefined,
+  options?: SyncHeldItemOptions,
+): SyncHeldItemResult {
+  const prevId = pokemon.heldItem?.trim() || undefined;
+  const nextId = nextHeldItemId?.trim() || undefined;
+  const itemsMap = options?.itemsMap;
+  const labelOf = (id: string) => itemsMap?.[id]?.nameIt ?? id;
+
+  if (prevId === nextId) {
+    return {
+      ok: true,
+      updatedTrainer: trainer,
+      updatedPokemon: pokemon,
+      previousHeldItem: prevId,
+      nextHeldItem: nextId,
+      inventoryChanged: false,
+      messageIt: nextId
+        ? `${pokemon.nickname} tiene già ${labelOf(nextId)}.`
+        : `${pokemon.nickname} non tiene alcuno strumento.`,
+    };
+  }
+
+  const buildUpdatedPokemon = (heldId: string | undefined): PokemonInstance => {
+    const nextPokemon: PokemonInstance = { ...pokemon };
+    if (heldId) {
+      nextPokemon.heldItem = heldId;
+    } else {
+      delete nextPokemon.heldItem;
+    }
+    return nextPokemon;
+  };
+
+  if (options?.allowMasterOverride) {
+    const updatedPokemon = buildUpdatedPokemon(nextId);
+    const messageIt = nextId
+      ? `${labelOf(nextId)} assegnato a ${pokemon.nickname} (Override Master).`
+      : `${prevId ? labelOf(prevId) : 'Strumento'} rimosso da ${pokemon.nickname} (Override Master).`;
+    return {
+      ok: true,
+      updatedTrainer: trainer,
+      updatedPokemon,
+      previousHeldItem: prevId,
+      nextHeldItem: nextId,
+      inventoryChanged: false,
+      messageIt,
+    };
+  }
+
+  // Unequip only: return previous held item to Bag (even if legacy/non-catalog)
+  if (!nextId) {
+    const updatedTrainer = prevId
+      ? adjustInventory(trainer, prevId, 1)
+      : trainer;
+    const updatedPokemon = buildUpdatedPokemon(undefined);
+    return {
+      ok: true,
+      updatedTrainer,
+      updatedPokemon,
+      previousHeldItem: prevId,
+      nextHeldItem: undefined,
+      inventoryChanged: Boolean(prevId),
+      messageIt: prevId
+        ? `${labelOf(prevId)} rimosso da ${pokemon.nickname} e riposto nello Zaino.`
+        : `${pokemon.nickname} non tiene alcuno strumento.`,
+    };
+  }
+
+  // Equip or swap: require at least 1 copy of nextId in Bag
+  const owned = getInventoryCount(trainer, nextId);
+  if (owned <= 0) {
+    return {
+      ok: false,
+      updatedTrainer: trainer,
+      updatedPokemon: pokemon,
+      previousHeldItem: prevId,
+      nextHeldItem: prevId,
+      inventoryChanged: false,
+      messageIt: `${labelOf(nextId)} non è disponibile nello Zaino.`,
+    };
+  }
+
+  let updatedTrainer = adjustInventory(trainer, nextId, -1);
+  if (prevId) {
+    updatedTrainer = adjustInventory(updatedTrainer, prevId, 1);
+  }
+  const updatedPokemon = buildUpdatedPokemon(nextId);
+  const messageIt = prevId
+    ? `${labelOf(nextId)} equipaggiato su ${pokemon.nickname} (${labelOf(prevId)} riposto nello Zaino).`
+    : `${labelOf(nextId)} equipaggiato su ${pokemon.nickname}.`;
+
+  return {
+    ok: true,
+    updatedTrainer,
+    updatedPokemon,
+    previousHeldItem: prevId,
+    nextHeldItem: nextId,
+    inventoryChanged: true,
+    messageIt,
+  };
 }
 
 export function getHeldItemEffect(

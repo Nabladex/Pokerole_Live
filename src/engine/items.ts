@@ -1377,12 +1377,15 @@ export {
   getWeatherRockBonusRounds,
   isAirBalloonActive,
   isEquippableHeldItem,
+  syncPokemonHeldItem,
   tryTriggerHeldBerry,
   tryTriggerMentalHerb,
   tryTriggerWhiteHerb,
   type HeldBerryTriggerResult,
   type HeldItemBattleMetadata,
   type MentalHerbTriggerResult,
+  type SyncHeldItemOptions,
+  type SyncHeldItemResult,
   type WhiteHerbTriggerResult,
 } from './heldItems';
 
