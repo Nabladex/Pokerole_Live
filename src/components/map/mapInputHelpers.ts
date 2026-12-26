@@ -76,6 +76,20 @@ export function shouldActivateSpacePan(
   return true;
 }
 
+export function shouldMapEntityCapturePointer(params: {
+  activeTool: MapToolId;
+  isPanActive: boolean;
+  button?: number;
+}): boolean {
+  if (params.activeTool !== 'select' || params.isPanActive) {
+    return false;
+  }
+  if (params.button !== undefined && params.button !== 0) {
+    return false;
+  }
+  return true;
+}
+
 export function shouldTokenUseTouchNone(params: {
   canMove: boolean;
   activeTool: MapToolId;
