@@ -23,6 +23,7 @@ import {
   SNOW_FREEZE_ICE_BLOCK_DEFENSE,
   SNOW_FREEZE_ICE_BLOCK_MAX_HP,
   checkWeatherStatusImmunity,
+  getEffectiveWeatherForPokemon,
   getFreezeIceBlockStats,
   getWeatherEndOfRoundDamage,
   isRainWeather,
@@ -447,6 +448,8 @@ export function processEndOfRoundStatuses(
     activeTransform?: ActiveTransformation;
     itemsMap?: Record<string, ItemData>;
     cover?: CoverLevel;
+    activePokemon?: readonly (PokemonInstance | null | undefined)[];
+    opposingPokemon?: readonly (PokemonInstance | null | undefined)[];
   },
 ): {
   updatedPokemon: PokemonInstance;
@@ -454,6 +457,7 @@ export function processEndOfRoundStatuses(
   leechSeedHealForOpponent?: number;
   speedBoostTriggered?: boolean;
   perishSongFainted?: boolean;
+  shedSkinCuredStatus?: StatusAilmentId;
   events: string[];
 } {
   if (pokemon.currentHp <= 0) {
@@ -469,7 +473,9 @@ export function processEndOfRoundStatuses(
   let leechSeedHealForOpponent = 0;
   let speedBoostTriggered = false;
   let perishSongFainted = false;
+  let shedSkinCuredStatus: StatusAilmentId | undefined;
   const events: string[] = [];
+  const rng = options?.rng ?? Math.random;
   const magicGuard = isImmuneToIndirectDamage(pokemon);
   const effectiveAb = getEffectiveAbilityId(pokemon);
   const hasHeatproof = effectiveAb === 'antifuoco';
@@ -478,6 +484,11 @@ export function processEndOfRoundStatuses(
   const hasDrySkin = effectiveAb === 'dry-skin';
   const hasRainDish = effectiveAb === 'rain-dish';
   const hasSolarPower = effectiveAb === 'solar-power';
+  const effectiveWeather = getEffectiveWeatherForPokemon(options?.weather, {
+    subject: pokemon,
+    activePokemon: options?.activePokemon,
+    itemsMap: options?.itemsMap,
+  });
 
   const effectiveTypes: PokemonType[] = species
     ? getEffectiveStatusTypes(species, options?.activeTransform)
@@ -542,6 +553,7 @@ export function processEndOfRoundStatuses(
       hasSpecies: Boolean(species),
       itemsMap: options?.itemsMap,
       cover: options?.cover,
+      activePokemon: options?.activePokemon,
     },
   );
   if (weatherDot.damage > 0) {
@@ -552,20 +564,20 @@ export function processEndOfRoundStatuses(
   }
 
   // Dry Skin / Pellearsa under Sunny / Harsh Sunlight
-  if (isSunnyWeather(options?.weather) && hasDrySkin && !magicGuard) {
+  if (isSunnyWeather(effectiveWeather) && hasDrySkin && !magicGuard) {
     totalDamage += 1;
     events.push(`${pokemon.nickname} subisce 1 danno (Pellearsa sotto Sole Cocente).`);
   }
 
   // Solar Power / Solarpotere under Sunny / Harsh Sunlight
-  if (isSunnyWeather(options?.weather) && hasSolarPower && !magicGuard) {
+  if (isSunnyWeather(effectiveWeather) && hasSolarPower && !magicGuard) {
     totalDamage += 1;
     events.push(`${pokemon.nickname} subisce 1 danno (Solarpotere sotto Sole Cocente).`);
   }
 
   // Parassiseme (Corebook 3.0 ITA [p. 483, 571]: 2 dadi danno neutrale a fine Round, cura l'avversario; colpisce anche Magicscudo)
   if (pokemon.isSeeded) {
-    const seedRoll = rollDicePool(2, options?.rng ?? Math.random);
+    const seedRoll = rollDicePool(2, rng);
     const seedDmg = seedRoll.successes;
     if (seedDmg > 0) {
       totalDamage += seedDmg;
@@ -585,7 +597,7 @@ export function processEndOfRoundStatuses(
 
   // Idratazione (Hydration): cures all statuses at end of Round under Rain / Heavy Rain
   if (
-    isRainWeather(options?.weather) &&
+    isRainWeather(effectiveWeather) &&
     effectiveAb === 'idratazione' &&
     nextStatuses.length > 0 &&
     nextHp > 0
@@ -594,11 +606,77 @@ export function processEndOfRoundStatuses(
     events.push(`${pokemon.nickname} cura tutti gli stati (Idratazione sotto Pioggia).`);
   }
 
+  // Muta (Shed Skin) — Corebook v3.0 ITA [p. 575]:
+  // Alla Fine del Round, se questo Pokémon ha un Problema/Condizione di Stato,
+  // tira 3 Dadi Opportunità per curarlo (uno a caso se affetto da più stati).
+  if (
+    hasAbility(effectiveAb, 'muta', 'shed-skin') &&
+    nextStatuses.length > 0 &&
+    nextHp > 0
+  ) {
+    const shedRoll = rollChanceDice(3, rng);
+    if (shedRoll.triggered) {
+      let cureIndex = 0;
+      if (nextStatuses.length > 1) {
+        const rawRoll = rng();
+        const safeRoll = Number.isFinite(rawRoll)
+          ? Math.max(0, Math.min(0.999999999999, rawRoll))
+          : 0;
+        cureIndex = Math.max(
+          0,
+          Math.min(
+            nextStatuses.length - 1,
+            Math.floor(safeRoll * nextStatuses.length),
+          ),
+        );
+      }
+      const cured = nextStatuses[cureIndex];
+      if (cured) {
+        nextStatuses = nextStatuses.filter((_, i) => i !== cureIndex);
+        shedSkinCuredStatus = cured.id;
+        events.push(
+          `${pokemon.nickname} guarisce da ${STATUS_LABELS_IT[cured.id]} grazie a Muta!`,
+        );
+      }
+    }
+  }
+
   let nextPokemon: PokemonInstance = {
     ...pokemon,
     currentHp: nextHp,
     statuses: nextStatuses,
   };
+
+  // Sogniamari (Bad Dreams) — Corebook v3.0 ITA [p. 587]:
+  // Alla fine del Round, infligge 1 Danno Neutrale a chiunque sia afflitto da Sonno.
+  if (nextHp > 0 && hasEffectiveSleepStatus(nextPokemon)) {
+    const badDreamsCandidates: Array<PokemonInstance | null | undefined> = [
+      ...(options?.opposingPokemon ?? []),
+      ...(options?.activePokemon ?? []),
+    ];
+    const badDreamsSource = badDreamsCandidates.find(
+      (other) =>
+        Boolean(other) &&
+        other!.currentHp > 0 &&
+        other!.instanceId !== pokemon.instanceId &&
+        hasAbility(getEffectiveAbilityId(other!), 'sogniamari', 'bad-dreams'),
+    );
+    if (badDreamsSource) {
+      if (magicGuard) {
+        events.push(
+          `${pokemon.nickname} ignora il danno di Sogniamari (Magicscudo).`,
+        );
+      } else {
+        const dmg = Math.min(nextHp, 1);
+        nextHp = Math.max(0, nextHp - dmg);
+        totalDamage += dmg;
+        nextPokemon = { ...nextPokemon, currentHp: nextHp };
+        events.push(
+          `${pokemon.nickname} subisce ${dmg} danno da Sogniamari (${badDreamsSource.nickname}) mentre dorme!`,
+        );
+      }
+    }
+  }
 
   const maxHp = species
     ? calculateDerivedStats(nextPokemon, species, defenseMode).maxHp
@@ -615,14 +693,14 @@ export function processEndOfRoundStatuses(
   }
 
   // Copripioggia (Rain Dish): heals 1 HP under Rain / Heavy Rain
-  if (isRainWeather(options?.weather) && hasRainDish && nextHp > 0 && nextHp < maxHp) {
+  if (isRainWeather(effectiveWeather) && hasRainDish && nextHp > 0 && nextHp < maxHp) {
     nextHp = Math.min(maxHp, nextHp + 1);
     nextPokemon = { ...nextPokemon, currentHp: nextHp };
     events.push(`${pokemon.nickname} recupera 1 PS (Copripioggia sotto Pioggia).`);
   }
 
   // Corpogelo (Ice Body): heals 1 HP under Hail / Snow
-  if (isSnowOrHailWeather(options?.weather) && hasIceBody && nextHp > 0 && nextHp < maxHp) {
+  if (isSnowOrHailWeather(effectiveWeather) && hasIceBody && nextHp > 0 && nextHp < maxHp) {
     nextHp = Math.min(maxHp, nextHp + 1);
     nextPokemon = { ...nextPokemon, currentHp: nextHp };
     events.push(`${pokemon.nickname} recupera 1 PS (Corpogelo sotto Neve/Bufera).`);
@@ -696,13 +774,26 @@ export function processEndOfRoundStatuses(
       events.push(`${pokemon.nickname} subisce ${dmg} danno da Fangopece.`);
     }
   }
+  if (held?.stickyBarb && nextHp > 0) {
+    if (magicGuard) {
+      events.push(
+        `${pokemon.nickname} ignora il danno di Vischiopunta (Magicscudo).`,
+      );
+    } else {
+      const dmg = Math.min(nextHp, 1);
+      nextHp = Math.max(0, nextHp - dmg);
+      totalDamage += dmg;
+      nextPokemon = { ...nextPokemon, currentHp: nextHp };
+      events.push(`${pokemon.nickname} subisce ${dmg} danno da Vischiopunta.`);
+    }
+  }
   if (held?.flameOrb && nextHp > 0 && species) {
     const alreadyBurned = nextPokemon.statuses.some(
       (s) => s.id === 'burn1' || s.id === 'burn2' || s.id === 'burn3',
     );
     if (!alreadyBurned) {
       const res = inflictStatus(nextPokemon, species, 'burn1', {
-        weather: options?.weather,
+        weather: effectiveWeather,
         terrain: options?.terrain,
         activeTransform: options?.activeTransform,
       });
@@ -720,7 +811,7 @@ export function processEndOfRoundStatuses(
     );
     if (!alreadyPoisoned) {
       const res = inflictStatus(nextPokemon, species, 'poison', {
-        weather: options?.weather,
+        weather: effectiveWeather,
         terrain: options?.terrain,
         activeTransform: options?.activeTransform,
       });
@@ -759,7 +850,7 @@ export function processEndOfRoundStatuses(
   // Gelofaccia (Ice Face) — Corebook v3.0 [p. 566]: restores only at end of round
   // after staying one full round under Hail ('hail') or Snow ('snow') when broken.
   if (nextPokemon.currentHp > 0) {
-    const iceFaceRes = advanceIceFaceEndOfRound(nextPokemon, options?.weather);
+    const iceFaceRes = advanceIceFaceEndOfRound(nextPokemon, effectiveWeather);
     nextPokemon = iceFaceRes.updatedPokemon;
     if (iceFaceRes.eventIt) {
       events.push(iceFaceRes.eventIt);
@@ -779,6 +870,7 @@ export function processEndOfRoundStatuses(
     ...(leechSeedHealForOpponent > 0 ? { leechSeedHealForOpponent } : {}),
     ...(speedBoostTriggered ? { speedBoostTriggered: true } : {}),
     ...(perishSongFainted ? { perishSongFainted: true } : {}),
+    ...(shedSkinCuredStatus ? { shedSkinCuredStatus } : {}),
     events,
   };
 }
@@ -1079,6 +1171,7 @@ export interface ResolveContactStatusAbilitiesInput {
   move: Pick<MoveData, 'category' | 'isRanged'>;
   isContact?: boolean;
   rng?: () => number;
+  itemsMap?: Record<string, ItemData>;
 }
 
 export interface ResolveContactStatusAbilitiesResult {
@@ -1087,14 +1180,21 @@ export interface ResolveContactStatusAbilitiesResult {
   defenderStatus: StatusAilmentId | null;
   attackerAbilityTriggered?: string;
   defenderAbilityTriggered?: string;
+  contactSuppressedByProtectivePads?: boolean;
+  stickyBarbTransferred?: boolean;
+  stickyBarbItemId?: string;
+  updatedAttacker?: PokemonInstance;
+  updatedDefender?: PokemonInstance;
   logs: string[];
 }
 
 /**
- * Corebook v3.0 ITA [p. 88]:
- * Resolves real Chance Dice rolls for contact status abilities:
+ * Corebook v3.0 ITA [p. 88, 133, 568]:
+ * Resolves real Chance Dice rolls for contact status abilities and contact items:
+ * - Smorzaurti (Protective Pads): bypasses defender contact triggers for the holder.
  * - Defender → Attacker: Corpodifuoco (burn2), Velenopunto (poison), Statico (paralysis),
- *   Spargispora (random paralysis/poison/sleep, ignored by Grass or Copricapo).
+ *   Spargispora (random paralysis/poison/sleep, ignored by Grass or Copricapo),
+ *   Incantevole (infatuation, 3 chance dice), Vischiopunta (transfers to empty-handed melee attacker).
  * - Attacker → Defender: Velentocco (poison, 2 chance dice).
  * Respects type and ability immunities while allowing status stacking and Burn/Poison escalation.
  */
@@ -1121,85 +1221,157 @@ export function resolveContactStatusAbilities(
   let defenderStatus: StatusAilmentId | null = null;
   let defenderAbilityTriggered: string | undefined;
   let attackerAbilityTriggered: string | undefined;
+  let contactSuppressedByProtectivePads: boolean | undefined;
+  let stickyBarbTransferred: boolean | undefined;
+  let stickyBarbItemId: string | undefined;
+  let updatedAttacker: PokemonInstance | undefined;
+  let updatedDefender: PokemonInstance | undefined;
 
-  // Defender contact ability affecting Attacker (stacks statuses & escalates Burn/Poison)
-  if (defenderAb === 'flame-body') {
-    const roll = rollChanceDice(3, rng);
-    if (roll.triggered) {
-      const abImm = checkStatusImmunityByAbility(input.attacker, 'burn2');
-      if (!isTargetImmuneToStatusByType(input.attackerTypes, 'burn2') && !abImm.immune) {
-        attackerStatus = 'burn2';
-        defenderAbilityTriggered = 'Corpodifuoco';
-        logs.push(
-          `Corpodifuoco (${input.defender.nickname}): ${input.attacker.nickname} subisce Bruciatura di 2° Grado!`,
-        );
-      } else {
-        logs.push(
-          `Corpodifuoco (${input.defender.nickname}): ${input.attacker.nickname} è immune alla Bruciatura.`,
-        );
-      }
+  const attackerHasProtectivePads =
+    isHeldItemActive(input.attacker) &&
+    !input.attacker.itemConsumedInBattle &&
+    Boolean(
+      getHeldItemEffect(input.attacker.heldItem, input.itemsMap)?.protectivePads,
+    );
+
+  const defenderHasStickyBarb =
+    isHeldItemActive(input.defender) &&
+    !input.defender.itemConsumedInBattle &&
+    Boolean(
+      getHeldItemEffect(input.defender.heldItem, input.itemsMap)?.stickyBarb,
+    );
+
+  if (attackerHasProtectivePads) {
+    contactSuppressedByProtectivePads = true;
+    const defenderHasContactTrigger =
+      defenderAb === 'flame-body' ||
+      defenderAb === 'poison-point' ||
+      defenderAb === 'static' ||
+      defenderAb === 'effect-spore' ||
+      hasAbility(defenderAb, 'incantevole', 'cute-charm') ||
+      defenderHasStickyBarb;
+    if (defenderHasContactTrigger) {
+      logs.push(
+        `Smorzaurti (${input.attacker.nickname}): annulla gli effetti da contatto di ${input.defender.nickname}.`,
+      );
     }
-  } else if (defenderAb === 'poison-point') {
-    const roll = rollChanceDice(3, rng);
-    if (roll.triggered) {
-      const abImm = checkStatusImmunityByAbility(input.attacker, 'poison');
-      if (!isTargetImmuneToStatusByType(input.attackerTypes, 'poison') && !abImm.immune) {
-        attackerStatus = 'poison';
-        defenderAbilityTriggered = 'Velenopunto';
-        logs.push(
-          `Velenopunto (${input.defender.nickname}): ${input.attacker.nickname} è Avvelenato!`,
-        );
-      } else {
-        logs.push(
-          `Velenopunto (${input.defender.nickname}): ${input.attacker.nickname} è immune al Veleno.`,
-        );
-      }
-    }
-  } else if (defenderAb === 'static') {
-    const roll = rollChanceDice(3, rng);
-    if (roll.triggered) {
-      const abImm = checkStatusImmunityByAbility(input.attacker, 'paralysis');
-      if (!isTargetImmuneToStatusByType(input.attackerTypes, 'paralysis') && !abImm.immune) {
-        attackerStatus = 'paralysis';
-        defenderAbilityTriggered = 'Statico';
-        logs.push(
-          `Statico (${input.defender.nickname}): ${input.attacker.nickname} è Paralizzato!`,
-        );
-      } else {
-        logs.push(
-          `Statico (${input.defender.nickname}): ${input.attacker.nickname} è immune alla Paralisi.`,
-        );
-      }
-    }
-  } else if (defenderAb === 'effect-spore') {
-    const ignoredByGrass = Boolean(input.attackerTypes?.includes('Grass'));
-    const ignoredByOvercoat = hasAbility(attackerAb, 'copricapo', 'overcoat');
-    if (!ignoredByGrass && !ignoredByOvercoat) {
+  } else {
+    // Defender contact ability affecting Attacker (stacks statuses & escalates Burn/Poison)
+    if (defenderAb === 'flame-body') {
       const roll = rollChanceDice(3, rng);
       if (roll.triggered) {
-        const choices = ['paralysis', 'poison', 'sleep'] as const;
-        const rawRoll = rng();
-        const safeRoll = Number.isFinite(rawRoll)
-          ? Math.max(0, Math.min(0.999999999999, rawRoll))
-          : 0;
-        const idx = Math.max(
-          0,
-          Math.min(choices.length - 1, Math.floor(safeRoll * choices.length)),
-        );
-        const picked: StatusAilmentId = choices[idx] ?? 'paralysis';
-        const abImm = checkStatusImmunityByAbility(input.attacker, picked);
-        if (!isTargetImmuneToStatusByType(input.attackerTypes, picked) && !abImm.immune) {
-          attackerStatus = picked;
-          defenderAbilityTriggered = 'Spargispora';
+        const abImm = checkStatusImmunityByAbility(input.attacker, 'burn2');
+        if (!isTargetImmuneToStatusByType(input.attackerTypes, 'burn2') && !abImm.immune) {
+          attackerStatus = 'burn2';
+          defenderAbilityTriggered = 'Corpodifuoco';
           logs.push(
-            `Spargispora (${input.defender.nickname}): ${input.attacker.nickname} subisce ${STATUS_LABELS_IT[picked]}!`,
+            `Corpodifuoco (${input.defender.nickname}): ${input.attacker.nickname} subisce Bruciatura di 2° Grado!`,
           );
         } else {
           logs.push(
-            `Spargispora (${input.defender.nickname}): ${input.attacker.nickname} è immune a ${STATUS_LABELS_IT[picked]}.`,
+            `Corpodifuoco (${input.defender.nickname}): ${input.attacker.nickname} è immune alla Bruciatura.`,
           );
         }
       }
+    } else if (defenderAb === 'poison-point') {
+      const roll = rollChanceDice(3, rng);
+      if (roll.triggered) {
+        const abImm = checkStatusImmunityByAbility(input.attacker, 'poison');
+        if (!isTargetImmuneToStatusByType(input.attackerTypes, 'poison') && !abImm.immune) {
+          attackerStatus = 'poison';
+          defenderAbilityTriggered = 'Velenopunto';
+          logs.push(
+            `Velenopunto (${input.defender.nickname}): ${input.attacker.nickname} è Avvelenato!`,
+          );
+        } else {
+          logs.push(
+            `Velenopunto (${input.defender.nickname}): ${input.attacker.nickname} è immune al Veleno.`,
+          );
+        }
+      }
+    } else if (defenderAb === 'static') {
+      const roll = rollChanceDice(3, rng);
+      if (roll.triggered) {
+        const abImm = checkStatusImmunityByAbility(input.attacker, 'paralysis');
+        if (!isTargetImmuneToStatusByType(input.attackerTypes, 'paralysis') && !abImm.immune) {
+          attackerStatus = 'paralysis';
+          defenderAbilityTriggered = 'Statico';
+          logs.push(
+            `Statico (${input.defender.nickname}): ${input.attacker.nickname} è Paralizzato!`,
+          );
+        } else {
+          logs.push(
+            `Statico (${input.defender.nickname}): ${input.attacker.nickname} è immune alla Paralisi.`,
+          );
+        }
+      }
+    } else if (defenderAb === 'effect-spore') {
+      const ignoredByGrass = Boolean(input.attackerTypes?.includes('Grass'));
+      const ignoredByOvercoat = hasAbility(attackerAb, 'copricapo', 'overcoat');
+      if (!ignoredByGrass && !ignoredByOvercoat) {
+        const roll = rollChanceDice(3, rng);
+        if (roll.triggered) {
+          const choices = ['paralysis', 'poison', 'sleep'] as const;
+          const rawRoll = rng();
+          const safeRoll = Number.isFinite(rawRoll)
+            ? Math.max(0, Math.min(0.999999999999, rawRoll))
+            : 0;
+          const idx = Math.max(
+            0,
+            Math.min(choices.length - 1, Math.floor(safeRoll * choices.length)),
+          );
+          const picked: StatusAilmentId = choices[idx] ?? 'paralysis';
+          const abImm = checkStatusImmunityByAbility(input.attacker, picked);
+          if (!isTargetImmuneToStatusByType(input.attackerTypes, picked) && !abImm.immune) {
+            attackerStatus = picked;
+            defenderAbilityTriggered = 'Spargispora';
+            logs.push(
+              `Spargispora (${input.defender.nickname}): ${input.attacker.nickname} subisce ${STATUS_LABELS_IT[picked]}!`,
+            );
+          } else {
+            logs.push(
+              `Spargispora (${input.defender.nickname}): ${input.attacker.nickname} è immune a ${STATUS_LABELS_IT[picked]}.`,
+            );
+          }
+        }
+      }
+    } else if (hasAbility(defenderAb, 'incantevole', 'cute-charm')) {
+      const roll = rollChanceDice(3, rng);
+      if (roll.triggered) {
+        const abImm = checkStatusImmunityByAbility(input.attacker, 'infatuation');
+        if (!abImm.immune) {
+          attackerStatus = 'infatuation';
+          defenderAbilityTriggered = 'Incantevole';
+          logs.push(
+            `Incantevole (${input.defender.nickname}): ${input.attacker.nickname} è Infatuato!`,
+          );
+        } else {
+          logs.push(
+            `Incantevole (${input.defender.nickname}): ${input.attacker.nickname} è immune all'Infatuazione.`,
+          );
+        }
+      }
+    }
+
+    // Vischiopunta (Sticky Barb) — Corebook v3.0 ITA [p. 133]:
+    // Se colpito da una Mossa Fisica da Mischia, si trasferisce all'attaccante (se non tiene già uno strumento).
+    if (defenderHasStickyBarb && !isHeldItemActive(input.attacker)) {
+      const barbId = input.defender.heldItem!;
+      const nextAttacker: PokemonInstance = {
+        ...input.attacker,
+        heldItem: barbId,
+        itemKnockedOff: false,
+        itemConsumedInBattle: false,
+      };
+      const nextDefender: PokemonInstance = { ...input.defender };
+      delete nextDefender.heldItem;
+      stickyBarbTransferred = true;
+      stickyBarbItemId = barbId;
+      updatedAttacker = nextAttacker;
+      updatedDefender = nextDefender;
+      logs.push(
+        `Vischiopunta si trasferisce da ${input.defender.nickname} a ${input.attacker.nickname}!`,
+      );
     }
   }
 
@@ -1230,6 +1402,17 @@ export function resolveContactStatusAbilities(
     defenderStatus,
     attackerAbilityTriggered,
     defenderAbilityTriggered,
+    ...(contactSuppressedByProtectivePads
+      ? { contactSuppressedByProtectivePads: true }
+      : {}),
+    ...(stickyBarbTransferred
+      ? {
+          stickyBarbTransferred: true,
+          stickyBarbItemId,
+          updatedAttacker,
+          updatedDefender,
+        }
+      : {}),
     logs,
   };
 }

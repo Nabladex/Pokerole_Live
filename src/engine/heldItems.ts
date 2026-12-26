@@ -1,3 +1,4 @@
+import { rollChanceDice, type ChanceRollResult } from './dice';
 import { adjustInventory, getInventoryCount } from './items';
 import { calculateDerivedStats } from './ranks';
 import type {
@@ -14,7 +15,47 @@ import type {
   WeatherId,
 } from '../types';
 
-export const HELD_ITEM_EFFECTS: Record<string, HeldItemEffect> = {
+export interface ExtendedHeldItemEffect extends HeldItemEffect {
+  // Corebook v3.0 [p. 131-133] additional held item mechanics
+  expertBelt?: boolean;
+  superEffectiveBonusDamageDice?: number;
+  razorClaw?: boolean;
+  razorFang?: boolean;
+  highCritical?: boolean;
+  flinchChanceDice?: number;
+  redCard?: boolean;
+  clearAmulet?: boolean;
+  loadedDice?: boolean;
+  minMultiHitCount?: number;
+  destinyKnot?: boolean;
+  lightBall?: boolean;
+  luckyPunch?: boolean;
+  leek?: boolean;
+  brightPowder?: boolean;
+  foeAccuracyPenalty?: number;
+  metronome?: boolean;
+  utilityUmbrella?: boolean;
+  thickClub?: boolean;
+  trainingWeights?: boolean;
+  trainingPointBonus?: number;
+  ejectButton?: boolean;
+  quickClaw?: boolean;
+  quickClawChanceDice?: number;
+  protectivePads?: boolean;
+  throatSpray?: boolean;
+  stickyBarb?: boolean;
+  zoomLens?: boolean;
+  actingAfterAccuracyBonus?: number;
+  speciesRestrictedTo?: readonly string[];
+  singleUse?: boolean;
+}
+
+export type PokemonWithMetronomeState = PokemonInstance & {
+  metronomeMoveId?: string;
+  metronomeStreak?: number;
+};
+
+export const HELD_ITEM_EFFECTS: Record<string, ExtendedHeldItemEffect> = {
   // Potenziatori di Tipo (tutti i 18 Tipi)
   'acqua-magica': { boostType: 'Water', bonusDamageDice: 1 },
   carbonella: { boostType: 'Fire', bonusDamageDice: 1 },
@@ -65,6 +106,63 @@ export const HELD_ITEM_EFFECTS: Record<string, HeldItemEffect> = {
   grandelente: { wideLens: true },
   visierantisabbia: { safetyGoggles: true },
   visierafiltrante: { safetyGoggles: true },
+
+  // Corebook v3.0 [p. 131-133] — 21 official held items
+  abilcintura: { expertBelt: true, superEffectiveBonusDamageDice: 1 },
+  affilartiglio: { razorClaw: true, highCritical: true, tradeEvolutionItem: true },
+  affilodente: { razorFang: true, flinchChanceDice: 1, tradeEvolutionItem: true },
+  cartelrosso: { redCard: true, singleUse: true },
+  ciondolochiaro: { clearAmulet: true },
+  'dado-truccato': { loadedDice: true, minMultiHitCount: 4 },
+  destincomune: { destinyKnot: true },
+  elettropalla: {
+    lightBall: true,
+    speciesRestrictedTo: ['pikachu'],
+    bonusStrength: 2,
+    bonusSpecial: 2,
+  },
+  fortunpugno: {
+    luckyPunch: true,
+    speciesRestrictedTo: ['chansey'],
+    highCritical: true,
+  },
+  gambo: {
+    leek: true,
+    speciesRestrictedTo: ['farfetchd', 'farfetchd-galar', 'sirfetchd'],
+    highCritical: true,
+  },
+  porro: {
+    leek: true,
+    speciesRestrictedTo: ['farfetchd', 'farfetchd-galar', 'sirfetchd'],
+    highCritical: true,
+  },
+  'gambo-porro': {
+    leek: true,
+    speciesRestrictedTo: ['farfetchd', 'farfetchd-galar', 'sirfetchd'],
+    highCritical: true,
+  },
+  luminpolvere: { brightPowder: true, foeAccuracyPenalty: 1 },
+  metronomo: { metronome: true },
+  ombrello: { utilityUmbrella: true },
+  'utility-umbrella': { utilityUmbrella: true },
+  ossospesso: {
+    thickClub: true,
+    speciesRestrictedTo: ['cubone', 'marowak', 'marowak-alola'],
+    bonusStrength: 2,
+  },
+  'pesi-da-allenamento': {
+    trainingWeights: true,
+    bonusDexterity: -1,
+    trainingPointBonus: 1,
+  },
+  pulsantefuga: { ejectButton: true, singleUse: true },
+  rapidartiglio: { quickClaw: true, quickClawChanceDice: 2 },
+  smorzaurti: { protectivePads: true },
+  'protective-pads': { protectivePads: true },
+  'spray-gola': { throatSpray: true, singleUse: true },
+  vischiopunta: { stickyBarb: true },
+  'sticky-barb': { stickyBarb: true },
+  zoomlente: { zoomLens: true, actingAfterAccuracyBonus: 2 },
 
   // Strumenti Evolutivi da Scambio
   'roccia-di-re': { tradeEvolutionItem: true, kingsRock: true },
@@ -264,9 +362,14 @@ export function syncPokemonHeldItem(
 export function getHeldItemEffect(
   heldItemId?: string,
   itemsMap?: Record<string, ItemData>,
-): HeldItemEffect | undefined {
+): ExtendedHeldItemEffect | undefined {
   if (!heldItemId) return undefined;
-  return itemsMap?.[heldItemId]?.heldEffect ?? HELD_ITEM_EFFECTS[heldItemId];
+  const normalizedId = heldItemId.trim().toLowerCase();
+  return (
+    (itemsMap?.[heldItemId]?.heldEffect as ExtendedHeldItemEffect | undefined) ??
+    HELD_ITEM_EFFECTS[heldItemId] ??
+    HELD_ITEM_EFFECTS[normalizedId]
+  );
 }
 
 export function isAirBalloonActive(
@@ -351,11 +454,56 @@ const BERRY_FALLBACK_SPECS: Record<string, BerryFallbackSpec> = {
   },
 };
 
+export type UnnerveOpponentPokemon = Pick<
+  PokemonInstance,
+  'abilityId' | 'volatileAbilityId'
+> &
+  Partial<Pick<PokemonInstance, 'nickname' | 'currentHp'>>;
+
+export interface HeldBerryTriggerOptions {
+  opposingPokemon?: readonly (UnnerveOpponentPokemon | null | undefined)[];
+  masterOverride?: boolean;
+}
+
 export interface HeldBerryTriggerResult {
   triggered: boolean;
   consumedItemId: string | null;
   updatedPokemon: PokemonInstance;
   logText: string | null;
+  suppressedByAbility?: string;
+}
+
+function isUnnerveAbility(pokemon?: UnnerveOpponentPokemon | null): boolean {
+  if (!pokemon) return false;
+  if (pokemon.currentHp !== undefined && pokemon.currentHp <= 0) return false;
+  const raw = (pokemon.volatileAbilityId ?? pokemon.abilityId ?? '')
+    .trim()
+    .toLowerCase();
+  return raw === 'agitazione' || raw === 'unnerve';
+}
+
+/**
+ * Corebook v3.0 ITA [p. 553]:
+ * Agitazione (Unnerve): «Gli avversari non possono consumare le Bacche tenute
+ * o riciclate nel mentre questo Pokémon è in campo.»
+ */
+export function isBerrySuppressedByUnnerve(
+  opposingPokemon?: readonly (UnnerveOpponentPokemon | null | undefined)[],
+  options?: { masterOverride?: boolean },
+): { suppressed: boolean; sourceName?: string; reasonIt?: string } {
+  if (options?.masterOverride || !opposingPokemon || opposingPokemon.length === 0) {
+    return { suppressed: false };
+  }
+  const source = opposingPokemon.find((opp) => isUnnerveAbility(opp));
+  if (!source) {
+    return { suppressed: false };
+  }
+  const sourceName = source.nickname ?? 'avversario';
+  return {
+    suppressed: true,
+    sourceName,
+    reasonIt: `Agitazione (${sourceName}): impedisce di consumare Bacche tenute o riciclate mentre è in campo (usa Override Master per aggirare).`,
+  };
 }
 
 export function tryTriggerHeldBerry(
@@ -363,6 +511,7 @@ export function tryTriggerHeldBerry(
   species: PokemonSpecies,
   defenseMode: DefenseRuleMode,
   itemsMap?: Record<string, ItemData>,
+  options?: HeldBerryTriggerOptions,
 ): HeldBerryTriggerResult {
   const heldId = isHeldItemActive(pokemon) ? pokemon.heldItem : undefined;
   if (!heldId || pokemon.currentHp <= 0) {
@@ -391,6 +540,19 @@ export function tryTriggerHeldBerry(
   }
 
   const itemName = item?.nameIt ?? fallback?.nameIt ?? heldId;
+
+  const unnerveCheck = isBerrySuppressedByUnnerve(options?.opposingPokemon, {
+    masterOverride: options?.masterOverride,
+  });
+  if (unnerveCheck.suppressed) {
+    return {
+      triggered: false,
+      consumedItemId: null,
+      updatedPokemon: pokemon,
+      suppressedByAbility: 'Agitazione',
+      logText: `Agitazione (${unnerveCheck.sourceName}): impedisce a ${pokemon.nickname} di consumare ${itemName} (usa Override Master per aggirare).`,
+    };
+  }
 
   if (trigger === 'hp_below_50') {
     const derived = calculateDerivedStats(pokemon, species, defenseMode);
@@ -698,6 +860,23 @@ export interface HeldItemBattleMetadata {
   weatherBonusRounds: number;
   isChoiceItem: boolean;
   isAssaultVest: boolean;
+  // Corebook v3.0 [p. 131-133] additional held item flags
+  expertBelt: boolean;
+  clearAmulet: boolean;
+  loadedDice: boolean;
+  destinyKnot: boolean;
+  brightPowder: boolean;
+  metronome: boolean;
+  utilityUmbrella: boolean;
+  protectivePads: boolean;
+  stickyBarb: boolean;
+  throatSpray: boolean;
+  quickClaw: boolean;
+  redCard: boolean;
+  ejectButton: boolean;
+  zoomLens: boolean;
+  highCritical: boolean;
+  flinchChanceDice: number;
 }
 
 export function getHeldItemBattleMetadata(
@@ -722,6 +901,22 @@ export function getHeldItemBattleMetadata(
       weatherBonusRounds: 0,
       isChoiceItem: false,
       isAssaultVest: false,
+      expertBelt: false,
+      clearAmulet: false,
+      loadedDice: false,
+      destinyKnot: false,
+      brightPowder: false,
+      metronome: false,
+      utilityUmbrella: false,
+      protectivePads: false,
+      stickyBarb: false,
+      throatSpray: false,
+      quickClaw: false,
+      redCard: false,
+      ejectButton: false,
+      zoomLens: false,
+      highCritical: false,
+      flinchChanceDice: 0,
     };
   }
   const item = itemsMap?.[heldItemId];
@@ -748,6 +943,22 @@ export function getHeldItemBattleMetadata(
     weatherBonusRounds,
     isChoiceItem: CHOICE_ITEM_IDS.has(heldItemId) || Boolean(effect?.choiceItemKind),
     isAssaultVest: heldItemId === 'corpetto-assalto',
+    expertBelt: Boolean(effect?.expertBelt),
+    clearAmulet: Boolean(effect?.clearAmulet),
+    loadedDice: Boolean(effect?.loadedDice),
+    destinyKnot: Boolean(effect?.destinyKnot),
+    brightPowder: Boolean(effect?.brightPowder),
+    metronome: Boolean(effect?.metronome),
+    utilityUmbrella: Boolean(effect?.utilityUmbrella),
+    protectivePads: Boolean(effect?.protectivePads),
+    stickyBarb: Boolean(effect?.stickyBarb),
+    throatSpray: Boolean(effect?.throatSpray),
+    quickClaw: Boolean(effect?.quickClaw),
+    redCard: Boolean(effect?.redCard),
+    ejectButton: Boolean(effect?.ejectButton),
+    zoomLens: Boolean(effect?.zoomLens),
+    highCritical: Boolean(effect?.highCritical),
+    flinchChanceDice: effect?.flinchChanceDice ?? 0,
   };
 }
 
@@ -805,5 +1016,379 @@ export function getHeldItemWarnings(
     );
   }
 
+  const effect = getHeldItemEffect(heldId, itemsMap);
+  if (effect?.speciesRestrictedTo && effect.speciesRestrictedTo.length > 0) {
+    const normSpecies = pokemon.speciesId.trim().toLowerCase();
+    const matchesSpecies = effect.speciesRestrictedTo.some(
+      (sp) => normSpecies === sp || normSpecies.startsWith(`${sp}-`),
+    );
+    if (!matchesSpecies) {
+      warnings.push(
+        `${itemName}: effetto riservato a ${effect.speciesRestrictedTo.join(', ')} (nessun bonus attivo su ${pokemon.nickname}).`,
+      );
+    }
+  }
+
+  if (effect?.trainingWeights) {
+    warnings.push(
+      `${itemName}: −1 Destrezza in lotta (conferisce +1 PA durante l'allenamento).`,
+    );
+  }
+
+  if (effect?.stickyBarb) {
+    warnings.push(
+      `${itemName}: infligge 1 danno a fine Round al portatore e si trasferisce su contatto fisico da mischia.`,
+    );
+  }
+
   return warnings;
+}
+
+// ---------------------------------------------------------------------------
+// Corebook v3.0 [p. 131-133] — Hook dedicati per i 21 Strumenti Tenuti
+// ---------------------------------------------------------------------------
+
+/**
+ * Corebook v3.0 ITA [p. 132]:
+ * Ciondolochiaro (Clear Amulet): «Tratti e Attributi del portatore non possono
+ * essere diminuiti da altri Pokémon.»
+ */
+export function checkClearAmuletStatDropBlock(
+  defender: Pick<
+    PokemonInstance,
+    'nickname' | 'heldItem' | 'itemKnockedOff' | 'itemConsumedInBattle'
+  >,
+  options?: {
+    isSelfInflicted?: boolean;
+    itemsMap?: Record<string, ItemData>;
+    masterOverride?: boolean;
+  },
+): { blocked: boolean; blockedReason?: string } {
+  if (options?.masterOverride || options?.isSelfInflicted) {
+    return { blocked: false };
+  }
+  if (!isHeldItemActive(defender) || defender.itemConsumedInBattle) {
+    return { blocked: false };
+  }
+  const effect = getHeldItemEffect(defender.heldItem, options?.itemsMap);
+  if (!effect?.clearAmulet) {
+    return { blocked: false };
+  }
+  return {
+    blocked: true,
+    blockedReason: `Ciondolochiaro (${defender.nickname}): impedisce la riduzione di Tratti e Attributi da parte di altri Pokémon (usa Override Master per aggirare).`,
+  };
+}
+
+/**
+ * Corebook v3.0 ITA [p. 131-133]:
+ * Bonus di strumenti vincolati a specie specifiche:
+ * - Elettropalla (Pikachu): +2 Forza, +2 Speciale
+ * - Ossospesso (Cubone / Marowak): +2 Forza
+ * - Fortunpugno (Chansey): Critico Facilitato
+ * - Gambo / Porro (Farfetch'd / Sirfetch'd): Critico Facilitato
+ */
+export function getSpeciesSpecificHeldItemBonuses(
+  pokemon: Pick<
+    PokemonInstance,
+    'speciesId' | 'heldItem' | 'itemKnockedOff' | 'itemConsumedInBattle'
+  >,
+  itemsMap?: Record<string, ItemData>,
+): {
+  applies: boolean;
+  bonusStrength: number;
+  bonusSpecial: number;
+  highCritical: boolean;
+} {
+  if (!isHeldItemActive(pokemon) || pokemon.itemConsumedInBattle) {
+    return { applies: false, bonusStrength: 0, bonusSpecial: 0, highCritical: false };
+  }
+  const effect = getHeldItemEffect(pokemon.heldItem, itemsMap);
+  if (!effect?.speciesRestrictedTo || effect.speciesRestrictedTo.length === 0) {
+    return { applies: false, bonusStrength: 0, bonusSpecial: 0, highCritical: false };
+  }
+  const normSpecies = pokemon.speciesId.trim().toLowerCase();
+  const matches = effect.speciesRestrictedTo.some(
+    (sp) => normSpecies === sp || normSpecies.startsWith(`${sp}-`),
+  );
+  if (!matches) {
+    return { applies: false, bonusStrength: 0, bonusSpecial: 0, highCritical: false };
+  }
+  return {
+    applies: true,
+    bonusStrength: effect.bonusStrength ?? 0,
+    bonusSpecial: effect.bonusSpecial ?? 0,
+    highCritical: Boolean(effect.highCritical),
+  };
+}
+
+/**
+ * Corebook v3.0 ITA [p. 132]:
+ * Metronomo: usare la stessa mossa consecutivamente conferisce +1 Dado Extra ai
+ * danni per ogni uso consecutivo dopo il primo (fino a +3).
+ */
+export function advanceMetronomeStreak(
+  pokemon: PokemonWithMetronomeState,
+  moveId: string,
+  itemsMap?: Record<string, ItemData>,
+): {
+  updatedPokemon: PokemonWithMetronomeState;
+  bonusDamageDice: number;
+  streak: number;
+  logText: string | null;
+} {
+  if (!isHeldItemActive(pokemon) || pokemon.itemConsumedInBattle) {
+    return { updatedPokemon: pokemon, bonusDamageDice: 0, streak: 0, logText: null };
+  }
+  const effect = getHeldItemEffect(pokemon.heldItem, itemsMap);
+  if (!effect?.metronome) {
+    return { updatedPokemon: pokemon, bonusDamageDice: 0, streak: 0, logText: null };
+  }
+  const sameMove = pokemon.metronomeMoveId === moveId;
+  const nextStreak = sameMove ? (pokemon.metronomeStreak ?? 1) + 1 : 1;
+  const bonusDamageDice = Math.min(3, Math.max(0, nextStreak - 1));
+  const updatedPokemon: PokemonWithMetronomeState = {
+    ...pokemon,
+    metronomeMoveId: moveId,
+    metronomeStreak: nextStreak,
+  };
+  return {
+    updatedPokemon,
+    bonusDamageDice,
+    streak: nextStreak,
+    logText:
+      bonusDamageDice > 0
+        ? `Metronomo (${pokemon.nickname}): +${bonusDamageDice} ${
+            bonusDamageDice === 1 ? 'Dado' : 'Dadi'
+          } Extra ai danni (serie ${nextStreak}).`
+        : null,
+  };
+}
+
+/**
+ * Corebook v3.0 ITA [p. 133]:
+ * Spray Gola (Throat Spray): monouso, dopo aver usato una Mossa Sonora aumenta
+ * di +1 lo Speciale del portatore e si consuma.
+ */
+export function tryTriggerThroatSpray(
+  pokemon: PokemonInstance,
+  move: Pick<MoveData, 'isSound' | 'nameIt'>,
+  modifiers: StatModifiers,
+  itemsMap?: Record<string, ItemData>,
+): {
+  triggered: boolean;
+  consumedItemId: string | null;
+  updatedPokemon: PokemonInstance;
+  updatedModifiers: StatModifiers;
+  logText: string | null;
+} {
+  const heldId =
+    isHeldItemActive(pokemon) && !pokemon.itemConsumedInBattle
+      ? pokemon.heldItem
+      : undefined;
+  const effect = getHeldItemEffect(heldId, itemsMap);
+  if (!heldId || !effect?.throatSpray || !move.isSound || pokemon.currentHp <= 0) {
+    return {
+      triggered: false,
+      consumedItemId: null,
+      updatedPokemon: pokemon,
+      updatedModifiers: modifiers,
+      logText: null,
+    };
+  }
+  const updatedPokemon: PokemonInstance = {
+    ...pokemon,
+    itemConsumedInBattle: true,
+  };
+  delete updatedPokemon.heldItem;
+  const updatedModifiers: StatModifiers = {
+    ...modifiers,
+    special: (modifiers.special ?? 0) + 1,
+  };
+  const itemName = itemsMap?.[heldId]?.nameIt ?? 'Spray Gola';
+  return {
+    triggered: true,
+    consumedItemId: heldId,
+    updatedPokemon,
+    updatedModifiers,
+    logText: `${pokemon.nickname} consuma ${itemName} dopo ${move.nameIt} e ottiene +1 Speciale!`,
+  };
+}
+
+/**
+ * Corebook v3.0 ITA [p. 133]:
+ * Rapidartiglio (Quick Claw): tira 2 Dadi Opportunità per agire per primo nel Round.
+ */
+export function rollQuickClawPriority(
+  pokemon: Pick<
+    PokemonInstance,
+    'nickname' | 'currentHp' | 'heldItem' | 'itemKnockedOff' | 'itemConsumedInBattle'
+  >,
+  rng: () => number = Math.random,
+  itemsMap?: Record<string, ItemData>,
+): { triggered: boolean; roll?: ChanceRollResult; logText: string | null } {
+  if (
+    pokemon.currentHp <= 0 ||
+    !isHeldItemActive(pokemon) ||
+    pokemon.itemConsumedInBattle
+  ) {
+    return { triggered: false, logText: null };
+  }
+  const effect = getHeldItemEffect(pokemon.heldItem, itemsMap);
+  if (!effect?.quickClaw) {
+    return { triggered: false, logText: null };
+  }
+  const diceCount = effect.quickClawChanceDice ?? 2;
+  const roll = rollChanceDice(diceCount, rng);
+  if (!roll.triggered) {
+    return { triggered: false, roll, logText: null };
+  }
+  return {
+    triggered: true,
+    roll,
+    logText: `Rapidartiglio (${pokemon.nickname}): attivato (${roll.dice.join(', ')}) — agisce con Priorità!`,
+  };
+}
+
+/**
+ * Corebook v3.0 ITA [p. 132]:
+ * Destincomune (Destiny Knot): se il portatore viene Infatuato, riflette
+ * l'Infatuazione sull'avversario.
+ */
+export function checkDestinyKnotReflection(
+  defender: Pick<
+    PokemonInstance,
+    'nickname' | 'heldItem' | 'itemKnockedOff' | 'itemConsumedInBattle'
+  >,
+  attacker: Pick<PokemonInstance, 'nickname'>,
+  itemsMap?: Record<string, ItemData>,
+): { reflected: boolean; logText: string | null } {
+  if (!isHeldItemActive(defender) || defender.itemConsumedInBattle) {
+    return { reflected: false, logText: null };
+  }
+  const effect = getHeldItemEffect(defender.heldItem, itemsMap);
+  if (!effect?.destinyKnot) {
+    return { reflected: false, logText: null };
+  }
+  return {
+    reflected: true,
+    logText: `Destincomune (${defender.nickname}): riflette l'Infatuazione su ${attacker.nickname}!`,
+  };
+}
+
+/**
+ * Corebook v3.0 ITA [p. 131, 133]:
+ * - Cartelrosso (Red Card): monouso, forza la sostituzione dell'attaccante dopo un colpo.
+ * - Pulsantefuga (Eject Button): monouso, consente/attiva la sostituzione immediata del portatore.
+ * Rispetta sempre avvisi morbidi e Override Master.
+ */
+export function tryTriggerReactiveSwitchItem(
+  defender: PokemonInstance,
+  damageTaken: number,
+  options?: {
+    itemsMap?: Record<string, ItemData>;
+    masterOverride?: boolean;
+  },
+): {
+  triggered: boolean;
+  kind: 'red-card' | 'eject-button' | null;
+  consumedItemId: string | null;
+  updatedDefender: PokemonInstance;
+  switchTarget: 'attacker' | 'defender' | null;
+  logText: string | null;
+} {
+  if (
+    options?.masterOverride ||
+    damageTaken <= 0 ||
+    defender.currentHp <= 0 ||
+    !isHeldItemActive(defender) ||
+    defender.itemConsumedInBattle
+  ) {
+    return {
+      triggered: false,
+      kind: null,
+      consumedItemId: null,
+      updatedDefender: defender,
+      switchTarget: null,
+      logText: null,
+    };
+  }
+  const heldId = defender.heldItem;
+  const effect = getHeldItemEffect(heldId, options?.itemsMap);
+  if (!heldId || (!effect?.redCard && !effect?.ejectButton)) {
+    return {
+      triggered: false,
+      kind: null,
+      consumedItemId: null,
+      updatedDefender: defender,
+      switchTarget: null,
+      logText: null,
+    };
+  }
+  const updatedDefender: PokemonInstance = {
+    ...defender,
+    itemConsumedInBattle: true,
+  };
+  delete updatedDefender.heldItem;
+
+  if (effect.redCard) {
+    return {
+      triggered: true,
+      kind: 'red-card',
+      consumedItemId: heldId,
+      updatedDefender,
+      switchTarget: 'attacker',
+      logText: `Cartelrosso (${defender.nickname}): consumato! L'attaccante viene costretto alla sostituzione (Override Master disponibile).`,
+    };
+  }
+  return {
+    triggered: true,
+    kind: 'eject-button',
+    consumedItemId: heldId,
+    updatedDefender,
+    switchTarget: 'defender',
+    logText: `Pulsantefuga (${defender.nickname}): consumato! ${defender.nickname} può essere sostituito immediatamente.`,
+  };
+}
+
+/**
+ * Corebook v3.0 ITA [p. 131-133]:
+ * Calcola il modificatore di precisione da Luminpolvere (difensore) e Zoomlente (attaccante che agisce dopo).
+ */
+export function getHeldItemAccuracyModifier(options: {
+  attacker?: Pick<
+    PokemonInstance,
+    'heldItem' | 'itemKnockedOff' | 'itemConsumedInBattle'
+  > | null;
+  defender?: Pick<
+    PokemonInstance,
+    'heldItem' | 'itemKnockedOff' | 'itemConsumedInBattle'
+  > | null;
+  actedAfterTarget?: boolean;
+  itemsMap?: Record<string, ItemData>;
+}): { bonusAccuracyDice: number; foeAccuracyPenalty: number } {
+  let bonusAccuracyDice = 0;
+  let foeAccuracyPenalty = 0;
+  if (
+    options.actedAfterTarget &&
+    options.attacker &&
+    isHeldItemActive(options.attacker) &&
+    !options.attacker.itemConsumedInBattle
+  ) {
+    const atkEff = getHeldItemEffect(options.attacker.heldItem, options.itemsMap);
+    if (atkEff?.zoomLens) {
+      bonusAccuracyDice += atkEff.actingAfterAccuracyBonus ?? 2;
+    }
+  }
+  if (
+    options.defender &&
+    isHeldItemActive(options.defender) &&
+    !options.defender.itemConsumedInBattle
+  ) {
+    const defEff = getHeldItemEffect(options.defender.heldItem, options.itemsMap);
+    if (defEff?.brightPowder) {
+      foeAccuracyPenalty += defEff.foeAccuracyPenalty ?? 1;
+    }
+  }
+  return { bonusAccuracyDice, foeAccuracyPenalty };
 }

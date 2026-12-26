@@ -68,6 +68,112 @@ export function isExtremeWeather(weather?: WeatherId): boolean {
   );
 }
 
+export type WeatherContextPokemon = Pick<
+  PokemonInstance,
+  'abilityId' | 'volatileAbilityId'
+> &
+  Partial<
+    Pick<
+      PokemonInstance,
+      | 'nickname'
+      | 'currentHp'
+      | 'heldItem'
+      | 'itemKnockedOff'
+      | 'itemConsumedInBattle'
+    >
+  >;
+
+export interface WeatherFieldContext {
+  subject?: WeatherContextPokemon | null;
+  activePokemon?: readonly (WeatherContextPokemon | null | undefined)[];
+  itemsMap?: Record<string, ItemData>;
+  masterOverride?: boolean;
+}
+
+function isAliveForWeatherAbility(
+  pokemon?: WeatherContextPokemon | null,
+): pokemon is WeatherContextPokemon {
+  if (!pokemon) return false;
+  return pokemon.currentHp === undefined || pokemon.currentHp > 0;
+}
+
+function normalizedAbilityId(pokemon: WeatherContextPokemon): string {
+  const effective = getEffectiveAbilityId(pokemon);
+  if (effective) return effective;
+  return (pokemon.volatileAbilityId ?? pokemon.abilityId ?? '')
+    .trim()
+    .toLowerCase();
+}
+
+/**
+ * Corebook v3.0 ITA [p. 584]:
+ * Riparo (Air Lock): «Nega tutti gli effetti del Meteo in campo. Se non è attivo
+ * alcun Meteo, non può essere attivato da Mosse o Abilità.»
+ */
+export function hasAirLockOnField(
+  activePokemon?: readonly (WeatherContextPokemon | null | undefined)[],
+  subject?: WeatherContextPokemon | null,
+): boolean {
+  const candidates: Array<WeatherContextPokemon | null | undefined> = [];
+  if (subject) candidates.push(subject);
+  if (activePokemon) candidates.push(...activePokemon);
+  return candidates.some((mon) => {
+    if (!isAliveForWeatherAbility(mon)) return false;
+    const ab = normalizedAbilityId(mon);
+    return ab === 'riparo' || ab === 'air-lock' || ab === 'airlock';
+  });
+}
+
+/**
+ * Corebook v3.0 ITA [p. 555]:
+ * Antimeteo (Cloud Nine): «Nega gli effetti delle Condizioni Meteo su questo Pokémon.»
+ */
+export function hasCloudNine(pokemon?: WeatherContextPokemon | null): boolean {
+  if (!isAliveForWeatherAbility(pokemon)) return false;
+  const ab = normalizedAbilityId(pokemon);
+  return ab === 'antimeteo' || ab === 'cloud-nine' || ab === 'cloudnine';
+}
+
+/**
+ * Corebook v3.0 ITA [p. 133]:
+ * Ombrello (Utility Umbrella): «Il portatore ignora gli effetti del Meteo
+ * “Sole”, ‘Pioggia’ e “Grandine”.»
+ */
+export function hasUtilityUmbrella(
+  pokemon?: WeatherContextPokemon | null,
+  itemsMap?: Record<string, ItemData>,
+): boolean {
+  if (!isAliveForWeatherAbility(pokemon)) return false;
+  if (!isHeldItemActive(pokemon) || pokemon.itemConsumedInBattle) return false;
+  return Boolean(getHeldItemEffect(pokemon.heldItem, itemsMap)?.utilityUmbrella);
+}
+
+/**
+ * Resolves the effective WeatherId for a given subject and active field context,
+ * applying Riparo (field-wide), Antimeteo (subject-only), and Ombrello
+ * (subject-only for Sunny, Rain, and Hail).
+ */
+export function getEffectiveWeatherForPokemon(
+  weather: WeatherId | undefined,
+  context?: WeatherFieldContext,
+): WeatherId {
+  if (!weather || weather === 'none') return 'none';
+  if (context?.masterOverride) return weather;
+  if (hasAirLockOnField(context?.activePokemon, context?.subject)) {
+    return 'none';
+  }
+  if (hasCloudNine(context?.subject)) {
+    return 'none';
+  }
+  if (
+    hasUtilityUmbrella(context?.subject, context?.itemsMap) &&
+    (isSunnyWeather(weather) || isRainWeather(weather) || weather === 'hail')
+  ) {
+    return 'none';
+  }
+  return weather;
+}
+
 export function detectWeatherFromMove(move: MoveData): WeatherId | null {
   const id = move.id.trim().toLowerCase();
   if (WEATHER_MOVE_MAP[id]) return WEATHER_MOVE_MAP[id];
@@ -92,13 +198,15 @@ export function detectWeatherFromMove(move: MoveData): WeatherId | null {
 export function getWeatherDamagePoolBonus(
   weather: WeatherId | undefined,
   moveType: PokemonType,
+  context?: WeatherFieldContext,
 ): number {
-  if (weather === 'harsh-sunlight' && moveType === 'Fire') return 2;
-  if (weather === 'heavy-rain' && moveType === 'Water') return 2;
-  if (weather === 'strong-winds' && moveType === 'Flying') return 2;
-  if (weather === 'sunny' && moveType === 'Fire') return 1;
-  if (weather === 'rain' && moveType === 'Water') return 1;
-  if (weather === 'snow' && moveType === 'Ice') return 1;
+  const effectiveWeather = getEffectiveWeatherForPokemon(weather, context);
+  if (effectiveWeather === 'harsh-sunlight' && moveType === 'Fire') return 2;
+  if (effectiveWeather === 'heavy-rain' && moveType === 'Water') return 2;
+  if (effectiveWeather === 'strong-winds' && moveType === 'Flying') return 2;
+  if (effectiveWeather === 'sunny' && moveType === 'Fire') return 1;
+  if (effectiveWeather === 'rain' && moveType === 'Water') return 1;
+  if (effectiveWeather === 'snow' && moveType === 'Ice') return 1;
   return 0;
 }
 
@@ -110,9 +218,11 @@ export function getWeatherDamagePoolBonus(
 export function getWeatherFinalDamageReduction(
   weather: WeatherId | undefined,
   moveType: PokemonType,
+  context?: WeatherFieldContext,
 ): number {
-  if (weather === 'sunny' && moveType === 'Water') return 1;
-  if (weather === 'rain' && moveType === 'Fire') return 1;
+  const effectiveWeather = getEffectiveWeatherForPokemon(weather, context);
+  if (effectiveWeather === 'sunny' && moveType === 'Water') return 1;
+  if (effectiveWeather === 'rain' && moveType === 'Fire') return 1;
   return 0;
 }
 
@@ -124,19 +234,20 @@ export function getWeatherFinalDamageReduction(
 export function checkExtremeWeatherMoveBlock(
   weather: WeatherId | undefined,
   moveType: PokemonType,
-  options?: { masterOverride?: boolean },
+  options?: WeatherFieldContext,
 ): { blocked: boolean; blockedReason?: string } {
   if (options?.masterOverride) {
     return { blocked: false };
   }
-  if (weather === 'harsh-sunlight' && moveType === 'Water') {
+  const effectiveWeather = getEffectiveWeatherForPokemon(weather, options);
+  if (effectiveWeather === 'harsh-sunlight' && moveType === 'Water') {
     return {
       blocked: true,
       blockedReason:
         'Meteo Desertico: le mosse di Tipo Acqua evaporano e falliscono automaticamente (usa Override Master per aggirare).',
     };
   }
-  if (weather === 'heavy-rain' && moveType === 'Fire') {
+  if (effectiveWeather === 'heavy-rain' && moveType === 'Fire') {
     return {
       blocked: true,
       blockedReason:
@@ -150,16 +261,23 @@ export function checkExtremeWeatherMoveBlock(
  * Corebook v3.0 ITA [p. 94]:
  * Vento Misterioso (strong-winds) rimuove le debolezze del Tipo Volante.
  */
-export function doesWeatherRemoveFlyingWeaknesses(weather?: WeatherId): boolean {
-  return weather === 'strong-winds';
+export function doesWeatherRemoveFlyingWeaknesses(
+  weather?: WeatherId,
+  context?: WeatherFieldContext,
+): boolean {
+  return getEffectiveWeatherForPokemon(weather, context) === 'strong-winds';
 }
 
 /**
  * Corebook v3.0 ITA [p. 93]:
  * Neve e Bufera conferiscono +1 Dado Opportunità ai tiri per Congelare.
  */
-export function getWeatherFreezeChanceBonus(weather?: WeatherId): number {
-  return weather === 'snow' || weather === 'hail' ? 1 : 0;
+export function getWeatherFreezeChanceBonus(
+  weather?: WeatherId,
+  context?: WeatherFieldContext,
+): number {
+  const effectiveWeather = getEffectiveWeatherForPokemon(weather, context);
+  return effectiveWeather === 'snow' || effectiveWeather === 'hail' ? 1 : 0;
 }
 
 /**
@@ -167,11 +285,14 @@ export function getWeatherFreezeChanceBonus(weather?: WeatherId): number {
  * Blocco di ghiaccio standard: 5 PS, Difesa 2.
  * Sotto Neve: 7 PS, Difesa 3.
  */
-export function getFreezeIceBlockStats(weather?: WeatherId): {
+export function getFreezeIceBlockStats(
+  weather?: WeatherId,
+  context?: WeatherFieldContext,
+): {
   maxHp: number;
   defense: number;
 } {
-  if (weather === 'snow') {
+  if (getEffectiveWeatherForPokemon(weather, context) === 'snow') {
     return {
       maxHp: SNOW_FREEZE_ICE_BLOCK_MAX_HP,
       defense: SNOW_FREEZE_ICE_BLOCK_DEFENSE,
@@ -192,41 +313,46 @@ export function getFreezeIceBlockStats(weather?: WeatherId): {
 export function checkWeatherStatusImmunity(
   weather: WeatherId | undefined,
   statusId: StatusAilmentId,
-  options?: { masterOverride?: boolean },
+  options?: WeatherFieldContext,
 ): { blocked: boolean; blockedReason?: string } {
   if (!weather || weather === 'none' || options?.masterOverride) {
     return { blocked: false };
   }
-  if (isSunnyWeather(weather) && statusId === 'frozen') {
+  const effectiveWeather = getEffectiveWeatherForPokemon(weather, options);
+  if (effectiveWeather === 'none') {
+    return { blocked: false };
+  }
+  if (isSunnyWeather(effectiveWeather) && statusId === 'frozen') {
     return {
       blocked: true,
-      blockedReason: `${WEATHER_LABELS_IT[weather]}: impedisce il Congelamento (usa Override Master per aggirare).`,
+      blockedReason: `${WEATHER_LABELS_IT[effectiveWeather]}: impedisce il Congelamento (usa Override Master per aggirare).`,
     };
   }
   if (
-    weather === 'heavy-rain' &&
+    effectiveWeather === 'heavy-rain' &&
     (statusId === 'burn1' || statusId === 'burn2' || statusId === 'burn3')
   ) {
     return {
       blocked: true,
-      blockedReason: `${WEATHER_LABELS_IT[weather]}: impedisce ogni grado di Bruciatura (usa Override Master per aggirare).`,
+      blockedReason: `${WEATHER_LABELS_IT[effectiveWeather]}: impedisce ogni grado di Bruciatura (usa Override Master per aggirare).`,
     };
   }
   if (
-    weather === 'rain' &&
+    effectiveWeather === 'rain' &&
     (statusId === 'burn2' || statusId === 'burn3')
   ) {
     return {
       blocked: true,
-      blockedReason: `${WEATHER_LABELS_IT[weather]}: impedisce Bruciatura di 2° e 3° grado (usa Override Master per aggirare).`,
+      blockedReason: `${WEATHER_LABELS_IT[effectiveWeather]}: impedisce Bruciatura di 2° e 3° grado (usa Override Master per aggirare).`,
     };
   }
   return { blocked: false };
 }
 
 /**
- * Corebook v3.0 ITA [p. 93-94]:
- * Gerarchia di sovrascrittura dei Meteo Estremi:
+ * Corebook v3.0 ITA [p. 93-94, 584]:
+ * Gerarchia di sovrascrittura dei Meteo Estremi & Riparo (Air Lock):
+ * - Riparo: se non è attivo alcun Meteo, impedisce l'attivazione di nuovi Meteo da Mosse o Abilità.
  * - Desertico ('harsh-sunlight') può essere sostituito solo da Temporale ('heavy-rain') o Vento Misterioso ('strong-winds').
  * - Temporale ('heavy-rain') può essere sostituito solo da Desertico ('harsh-sunlight') o Vento Misterioso ('strong-winds').
  * - Vento Misterioso ('strong-winds') non può essere sostituito da nessun altro meteo.
@@ -235,10 +361,23 @@ export function checkWeatherStatusImmunity(
 export function canOverwriteWeather(
   current: WeatherId | undefined,
   next: WeatherId,
-  options?: { masterOverride?: boolean },
+  options?: {
+    masterOverride?: boolean;
+    activePokemon?: readonly (WeatherContextPokemon | null | undefined)[];
+  },
 ): { allowed: boolean; reasonIt?: string } {
   if (options?.masterOverride) {
     return { allowed: true };
+  }
+  if (
+    (!current || current === 'none') &&
+    next !== 'none' &&
+    hasAirLockOnField(options?.activePokemon)
+  ) {
+    return {
+      allowed: false,
+      reasonIt: `Riparo: nessun Meteo (${WEATHER_LABELS_IT[next]}) può essere attivato da Mosse o Abilità finché Riparo è in campo (usa Override Master per aggirare).`,
+    };
   }
   if (!current || current === 'none' || next === 'none' || current === next) {
     return { allowed: true };
@@ -294,18 +433,24 @@ export function rollExtremeWeatherStartOfRoundHazard(
   pokemon: Pick<
     PokemonInstance,
     'nickname' | 'currentHp' | 'attributes' | 'abilityId' | 'volatileAbilityId'
-  >,
+  > &
+    Partial<
+      Pick<
+        PokemonInstance,
+        'heldItem' | 'itemKnockedOff' | 'itemConsumedInBattle'
+      >
+    >,
   effectiveTypes: readonly PokemonType[],
   rng: () => number = Math.random,
   options?: {
     masterOverride?: boolean;
     vitalityOverride?: number;
     dexterityOverride?: number;
+    activePokemon?: readonly (WeatherContextPokemon | null | undefined)[];
+    itemsMap?: Record<string, ItemData>;
   },
 ): ExtremeWeatherStartOfRoundHazardResult {
   if (
-    !weather ||
-    !isExtremeWeather(weather) ||
     options?.masterOverride ||
     pokemon.currentHp <= 0 ||
     isImmuneToIndirectDamage(pokemon)
@@ -313,7 +458,17 @@ export function rollExtremeWeatherStartOfRoundHazard(
     return { triggered: false, checked: false, damage: 0 };
   }
 
-  if (weather === 'harsh-sunlight') {
+  const effectiveWeather = getEffectiveWeatherForPokemon(weather, {
+    subject: pokemon,
+    activePokemon: options?.activePokemon,
+    itemsMap: options?.itemsMap,
+  });
+
+  if (!isExtremeWeather(effectiveWeather)) {
+    return { triggered: false, checked: false, damage: 0 };
+  }
+
+  if (effectiveWeather === 'harsh-sunlight') {
     if (effectiveTypes.includes('Fire')) {
       return { triggered: false, checked: false, damage: 0 };
     }
@@ -325,8 +480,8 @@ export function rollExtremeWeatherStartOfRoundHazard(
     const triggered = diceRoll.successes < 2;
     const damage = triggered ? 2 : 0;
     const summaryIt = triggered
-      ? `☀️ ${WEATHER_LABELS_IT[weather]} (${pokemon.nickname}): prova Vitalità (${statValue} d6) → ${diceRoll.successes} succ. (< 2) → subisce 2 danni Fuoco!`
-      : `☀️ ${WEATHER_LABELS_IT[weather]} (${pokemon.nickname}): prova Vitalità (${statValue} d6) → ${diceRoll.successes} succ. → resiste al calore.`;
+      ? `☀️ ${WEATHER_LABELS_IT[effectiveWeather]} (${pokemon.nickname}): prova Vitalità (${statValue} d6) → ${diceRoll.successes} succ. (< 2) → subisce 2 danni Fuoco!`
+      : `☀️ ${WEATHER_LABELS_IT[effectiveWeather]} (${pokemon.nickname}): prova Vitalità (${statValue} d6) → ${diceRoll.successes} succ. → resiste al calore.`;
     return {
       triggered,
       checked: true,
@@ -339,7 +494,7 @@ export function rollExtremeWeatherStartOfRoundHazard(
     };
   }
 
-  if (weather === 'heavy-rain') {
+  if (effectiveWeather === 'heavy-rain') {
     if (effectiveTypes.includes('Water')) {
       return { triggered: false, checked: false, damage: 0 };
     }
@@ -351,8 +506,8 @@ export function rollExtremeWeatherStartOfRoundHazard(
     const triggered = diceRoll.successes < 2;
     const damage = triggered ? 2 : 0;
     const summaryIt = triggered
-      ? `⛈️ ${WEATHER_LABELS_IT[weather]} (${pokemon.nickname}): prova Vitalità (${statValue} d6) → ${diceRoll.successes} succ. (< 2) → subisce 2 danni Acqua!`
-      : `⛈️ ${WEATHER_LABELS_IT[weather]} (${pokemon.nickname}): prova Vitalità (${statValue} d6) → ${diceRoll.successes} succ. → resiste alla pioggia torrenziale.`;
+      ? `⛈️ ${WEATHER_LABELS_IT[effectiveWeather]} (${pokemon.nickname}): prova Vitalità (${statValue} d6) → ${diceRoll.successes} succ. (< 2) → subisce 2 danni Acqua!`
+      : `⛈️ ${WEATHER_LABELS_IT[effectiveWeather]} (${pokemon.nickname}): prova Vitalità (${statValue} d6) → ${diceRoll.successes} succ. → resiste alla pioggia torrenziale.`;
     return {
       triggered,
       checked: true,
@@ -386,8 +541,8 @@ export function rollExtremeWeatherStartOfRoundHazard(
   const triggered = diceRoll.successes < 2;
   const damage = triggered ? 2 : 0;
   const summaryIt = triggered
-    ? `🌪️ ${WEATHER_LABELS_IT[weather]} (${pokemon.nickname}): prova Destrezza (${statValue} d6) → ${diceRoll.successes} succ. (< 2) → subisce 2 danni Neutrali!`
-    : `🌪️ ${WEATHER_LABELS_IT[weather]} (${pokemon.nickname}): prova Destrezza (${statValue} d6) → ${diceRoll.successes} succ. → resiste alle raffiche.`;
+    ? `🌪️ ${WEATHER_LABELS_IT[effectiveWeather]} (${pokemon.nickname}): prova Destrezza (${statValue} d6) → ${diceRoll.successes} succ. (< 2) → subisce 2 danni Neutrali!`
+    : `🌪️ ${WEATHER_LABELS_IT[effectiveWeather]} (${pokemon.nickname}): prova Destrezza (${statValue} d6) → ${diceRoll.successes} succ. → resiste alle raffiche.`;
   return {
     triggered,
     checked: true,
@@ -413,7 +568,7 @@ export function getWeatherEndOfRoundDamage(
     Partial<
       Pick<
         PokemonInstance,
-        'heldItem' | 'itemKnockedOff' | 'itemConsumedInBattle'
+        'currentHp' | 'heldItem' | 'itemKnockedOff' | 'itemConsumedInBattle'
       >
     >,
   effectiveTypes: readonly PokemonType[],
@@ -421,12 +576,17 @@ export function getWeatherEndOfRoundDamage(
     hasSpecies?: boolean;
     itemsMap?: Record<string, ItemData>;
     cover?: CoverLevel;
+    activePokemon?: readonly (WeatherContextPokemon | null | undefined)[];
   },
 ): { damage: number; eventIt?: string } {
+  const effectiveWeather = getEffectiveWeatherForPokemon(weather, {
+    subject: pokemon,
+    activePokemon: options?.activePokemon,
+    itemsMap: options?.itemsMap,
+  });
   if (
     !options?.hasSpecies ||
-    !weather ||
-    weather === 'none' ||
+    effectiveWeather === 'none' ||
     options.cover === 'full'
   ) {
     return { damage: 0 };
@@ -438,7 +598,7 @@ export function getWeatherEndOfRoundDamage(
     return { damage: 0 };
   }
 
-  if (weather === 'sandstorm') {
+  if (effectiveWeather === 'sandstorm') {
     const hasSandForce = effectiveAb === 'silicoforza';
     const hasSandRush = effectiveAb === 'sand-rush';
     const hasSandVeil = effectiveAb === 'sabbiavelo';
@@ -462,7 +622,7 @@ export function getWeatherEndOfRoundDamage(
     }
   }
 
-  if (weather === 'hail') {
+  if (effectiveWeather === 'hail') {
     const hasIceBody = effectiveAb === 'corpogelo';
     const hasSlushRush = effectiveAb === 'slush-rush';
     const hasSnowCloak = effectiveAb === 'mantelneve';
