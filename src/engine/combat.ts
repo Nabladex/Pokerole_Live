@@ -3564,47 +3564,163 @@ export function resolveEntryHazardsOnSwitch(
   };
 }
 
+export interface FleeAttemptOptions {
+  runnerModifiers?: StatModifiers;
+  opponentModifiers?: StatModifiers;
+  weather?: WeatherId;
+  terrain?: TerrainId;
+  runnerTailwindActive?: boolean;
+  opponentTailwindActive?: boolean;
+  runnerTransform?: ActiveTransformation;
+  opponentTransform?: ActiveTransformation;
+  runnerSpecies?: PokemonSpecies;
+  opponentSpecies?: PokemonSpecies;
+  runnerMaxHp?: number;
+  opponentMaxHp?: number;
+  defenseMode?: DefenseRuleMode;
+}
+
 export interface FleeAttemptResult {
   runnerRoll: DiceRollResult;
   opponentRoll: DiceRollResult;
+  runnerNetSuccesses?: number;
+  opponentNetSuccesses?: number;
+  runnerPenalty?: number;
+  opponentPenalty?: number;
   escaped: boolean;
   summaryText: string;
 }
 
-/** Corebook 3.0 ITA [p. 70, 544] Flee check: Dex + Athletic vs Opponent Dex + Athletic; ties block escape (Run Away auto-succeeds). */
+/** Corebook 3.0 ITA [p. 66, 70, 544] Flee check: Dex + Athletic vs Opponent Dex + Athletic; ties block escape (Run Away auto-succeeds). */
 export function rollFleeAttempt(
   runner: PokemonInstance,
   opponent: PokemonInstance,
   rng: () => number = Math.random,
+  options?: FleeAttemptOptions,
 ): FleeAttemptResult {
   if (hasAbility(runner, 'run-away', 'fugafacile')) {
     return {
       runnerRoll: { dice: [], successes: 0, diceCount: 0 },
       opponentRoll: { dice: [], successes: 0, diceCount: 0 },
+      runnerNetSuccesses: 0,
+      opponentNetSuccesses: 0,
+      runnerPenalty: 0,
+      opponentPenalty: 0,
       escaped: true,
       summaryText: `${runner.nickname} fugge automaticamente grazie a Fugafacile!`,
     };
   }
 
-  const runnerPool =
-    getEffectivePhysicalAttribute(runner, 'dexterity') +
-    (runner.skills.athletic ?? 0) +
-    RANK_CONFIGS[runner.rank].skillRollBonusDice;
+  const defenseMode: DefenseRuleMode = options?.defenseMode ?? 'videogame';
+  const runnerFieldOpts = {
+    weather: options?.weather,
+    terrain: options?.terrain,
+    tailwindActive: options?.runnerTailwindActive,
+    activeTransform: options?.runnerTransform,
+    speciesId: options?.runnerSpecies?.id ?? runner.speciesId,
+  };
+  const opponentFieldOpts = {
+    weather: options?.weather,
+    terrain: options?.terrain,
+    tailwindActive: options?.opponentTailwindActive,
+    activeTransform: options?.opponentTransform,
+    speciesId: options?.opponentSpecies?.id ?? opponent.speciesId,
+  };
 
-  const oppPool =
-    getEffectivePhysicalAttribute(opponent, 'dexterity') +
-    (opponent.skills.athletic ?? 0) +
-    RANK_CONFIGS[opponent.rank].skillRollBonusDice;
+  const runnerPool = Math.max(
+    0,
+    getEffectivePhysicalAttribute(
+      runner,
+      'dexterity',
+      options?.runnerModifiers,
+      runnerFieldOpts,
+    ) +
+      (runner.skills.athletic ?? 0) +
+      RANK_CONFIGS[runner.rank].skillRollBonusDice,
+  );
+
+  const oppPool = Math.max(
+    0,
+    getEffectivePhysicalAttribute(
+      opponent,
+      'dexterity',
+      options?.opponentModifiers,
+      opponentFieldOpts,
+    ) +
+      (opponent.skills.athletic ?? 0) +
+      RANK_CONFIGS[opponent.rank].skillRollBonusDice,
+  );
 
   const runnerRoll = rollDicePool(runnerPool, rng);
   const opponentRoll = rollDicePool(oppPool, rng);
-  const escaped = runnerRoll.successes > opponentRoll.successes;
+
+  const runnerMaxHp =
+    options?.runnerMaxHp ??
+    (options?.runnerSpecies
+      ? calculateDerivedStats(
+          runner,
+          options.runnerSpecies,
+          defenseMode,
+          options.runnerModifiers,
+          runnerFieldOpts,
+        ).maxHp
+      : undefined);
+  const opponentMaxHp =
+    options?.opponentMaxHp ??
+    (options?.opponentSpecies
+      ? calculateDerivedStats(
+          opponent,
+          options.opponentSpecies,
+          defenseMode,
+          options.opponentModifiers,
+          opponentFieldOpts,
+        ).maxHp
+      : undefined);
+
+  const runnerPainPenalty =
+    runnerMaxHp !== undefined
+      ? getPainPenalization(runner.currentHp, runnerMaxHp).penalty
+      : 0;
+  const opponentPainPenalty =
+    opponentMaxHp !== undefined
+      ? getPainPenalization(opponent.currentHp, opponentMaxHp).penalty
+      : 0;
+
+  const runnerConfusionPenalty = getConfusionPenaltyIfActive(runner);
+  const opponentConfusionPenalty = getConfusionPenaltyIfActive(opponent);
+  const runnerCursedPenalty = runner.isCursed ? 1 : 0;
+  const opponentCursedPenalty = opponent.isCursed ? 1 : 0;
+
+  const runnerPenalty =
+    runnerPainPenalty + runnerConfusionPenalty + runnerCursedPenalty;
+  const opponentPenalty =
+    opponentPainPenalty + opponentConfusionPenalty + opponentCursedPenalty;
+
+  const runnerNetSuccesses = Math.max(0, runnerRoll.successes - runnerPenalty);
+  const opponentNetSuccesses = Math.max(
+    0,
+    opponentRoll.successes - opponentPenalty,
+  );
+  const escaped = runnerNetSuccesses > opponentNetSuccesses;
+
+  const runnerDetail =
+    runnerPenalty > 0
+      ? `${runnerPool}d6 → ${runnerNetSuccesses} succ. netti [−${runnerPenalty} pen.]`
+      : `${runnerPool}d6 → ${runnerRoll.successes} succ.`;
+  const opponentDetail =
+    opponentPenalty > 0
+      ? `${oppPool}d6 → ${opponentNetSuccesses} succ. netti [−${opponentPenalty} pen.]`
+      : `${oppPool}d6 → ${opponentRoll.successes} succ.`;
 
   return {
     runnerRoll,
     opponentRoll,
+    runnerNetSuccesses,
+    opponentNetSuccesses,
+    runnerPenalty,
+    opponentPenalty,
     escaped,
-    summaryText: `Fuga: ${runner.nickname} (${runnerPool}d6 → ${runnerRoll.successes} succ.) vs ${opponent.nickname} (${oppPool}d6 → ${opponentRoll.successes} succ.) → ${
+    summaryText: `Fuga: ${runner.nickname} (${runnerDetail}) vs ${opponent.nickname} (${opponentDetail}) → ${
       escaped ? 'Fuga riuscita!' : 'Fuga bloccata!'
     }`,
   };
@@ -3849,19 +3965,15 @@ export function resolvePostMoveEffects(
   const safeDamage = Math.max(0, Math.floor(input.damageDealt));
   const eventsIt: string[] = [];
 
-  // 1. Drain / Assorbimento PS
+  // 1. Drain / Assorbimento PS & 2. Conchinella (Shell Bell)
+  // Corebook v3.0 ITA [p. 77, 82]: in-battle recovery is capped at 3 HP/Round unless Master override is enabled.
+  const MAX_BATTLE_HEAL_PER_ROUND = 3;
   const isDrainMove =
     DRAIN_MOVE_IDS.has(moveId) ||
     /met[àa]\s+del\s+danno\s+inflitto/i.test(effectText);
-  const drainHealHp =
+  const rawDrainHealHp =
     isDrainMove && safeDamage > 0 ? Math.floor(safeDamage / 2) : 0;
-  if (drainHealHp > 0) {
-    eventsIt.push(
-      `${attacker.nickname} assorbe ${drainHealHp} PS con ${move.nameIt}!`,
-    );
-  }
 
-  // 2. Conchinella (Shell Bell)
   const activeAttackerItem = isHeldItemActive(attacker)
     ? attacker.heldItem
     : undefined;
@@ -3869,8 +3981,51 @@ export function resolvePostMoveEffects(
     activeAttackerItem,
     itemsMap,
   );
-  const shellBellHealHp =
+  const rawShellBellHealHp =
     safeDamage > 0 ? attackerHeldMeta.shellBellHealHp : 0;
+
+  const alreadyHealedThisRound = Math.max(
+    0,
+    Math.floor(attacker.battleHpHealedThisRound ?? 0),
+  );
+  const remainingRoundBudget = Math.max(
+    0,
+    MAX_BATTLE_HEAL_PER_ROUND - alreadyHealedThisRound,
+  );
+  const rawCombinedHealHp = rawDrainHealHp + rawShellBellHealHp;
+
+  let drainHealHp = rawDrainHealHp;
+  let shellBellHealHp = rawShellBellHealHp;
+
+  if (rawCombinedHealHp > remainingRoundBudget) {
+    if (input.masterOverride) {
+      eventsIt.push(
+        `⚠️ Override Master: ${attacker.nickname} supera il limite di cura in lotta (${MAX_BATTLE_HEAL_PER_ROUND} PS/Round; già curati ${alreadyHealedThisRound} PS, cura applicata +${rawCombinedHealHp} PS).`,
+      );
+    } else {
+      drainHealHp = Math.min(rawDrainHealHp, remainingRoundBudget);
+      shellBellHealHp = Math.min(
+        rawShellBellHealHp,
+        Math.max(0, remainingRoundBudget - drainHealHp),
+      );
+      const cappedCombinedHealHp = drainHealHp + shellBellHealHp;
+      if (remainingRoundBudget === 0) {
+        eventsIt.push(
+          `⚠️ Limite cura in lotta (${MAX_BATTLE_HEAL_PER_ROUND} PS/Round): ${attacker.nickname} ha già raggiunto il massimo in questo Round (cura ridotta da ${rawCombinedHealHp} a 0 PS; Override Master disponibile).`,
+        );
+      } else {
+        eventsIt.push(
+          `⚠️ Limite cura in lotta (${MAX_BATTLE_HEAL_PER_ROUND} PS/Round): cura di ${attacker.nickname} ridotta da ${rawCombinedHealHp} a ${cappedCombinedHealHp} PS in questo Round (Override Master disponibile).`,
+        );
+      }
+    }
+  }
+
+  if (drainHealHp > 0) {
+    eventsIt.push(
+      `${attacker.nickname} assorbe ${drainHealHp} PS con ${move.nameIt}!`,
+    );
+  }
   if (shellBellHealHp > 0) {
     eventsIt.push(
       `${attacker.nickname} recupera ${shellBellHealHp} PS grazie a Conchinella!`,
@@ -4825,8 +4980,6 @@ const ZONE_HIT_EXCEPTIONS: Record<OutOfRangeZone, ReadonlySet<string>> = {
     'thunder',
     'tifone',
     'hurricane',
-    'turbine',
-    'whirlwind',
     'raffica',
     'gust',
     'stramontante',
@@ -4905,7 +5058,7 @@ export function checkOutOfRangeIntangibility(
   };
 }
 
-export interface EvaluateWildEscapeOptions {
+export interface EvaluateWildEscapeOptions extends FleeAttemptOptions {
   masterOverride?: boolean;
   rng?: () => number;
 }
@@ -4970,7 +5123,7 @@ export function evaluateWildEscape(
     };
   }
 
-  const fleeRoll = rollFleeAttempt(runner, opponent, options?.rng);
+  const fleeRoll = rollFleeAttempt(runner, opponent, options?.rng, options);
   return {
     canAttempt: true,
     escaped: fleeRoll.escaped,

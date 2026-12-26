@@ -19,7 +19,7 @@ import {
   clampDefenseStat,
   getEffectivePhysicalAttribute,
 } from './ranks';
-import type { PokemonInstance } from '../types';
+import type { CombatantTurnEntry, PokemonInstance } from '../types';
 import {
   canUseMoveAsPriorityReaction,
   checkEmergencyExitTrigger,
@@ -6499,6 +6499,7 @@ describe('alpha-2.4.S - Lotte Multiple 2v2 & Orde (multiBattle)', () => {
     const attacker = mkMultiMon('a1', {
       nickname: 'Krookodile',
       abilityId: 'arroganza',
+      currentHp: 6,
     });
 
     const plan = evaluateMultiTargetBatchPlan({
@@ -6577,7 +6578,7 @@ describe('alpha-2.4.S - Lotte Multiple 2v2 & Orde (multiBattle)', () => {
     expect(aggregated.moxieStacks).toBe(2);
     expect(aggregated.moxieStrengthGain).toBe(2);
     expect(aggregated.totalDamageDealt).toBe(15);
-    expect(aggregated.totalDrainHeal).toBe(4);
+    expect(aggregated.totalDrainHeal).toBe(3);
     expect(aggregated.totalRecoilDamage).toBe(2);
     expect(aggregated.logLines.some((l) => l.includes('Arroganza') && l.includes('+2 Forza'))).toBe(true);
   });
@@ -26398,6 +26399,406 @@ describe('Unknown evolutionary stage & Eviolite allowlist (Corebook v3.0 pp. 132
     }
   });
 });
+
+describe('Corebook v3.0 Combat Helper Rule Fixes', () => {
+  const localItemsMap = Object.fromEntries(
+    (itemsData as ItemData[]).map((it) => [it.id, it]),
+  ) as Record<string, ItemData>;
+
+  it('caps combined Drain + Conchinella healing in resolvePostMoveEffects at 3 HP/Round with soft warning and Master override [p. 77, 82]', () => {
+    const baseAttacker = createPokemonFromSpecies(
+      speciesMap.bulbasaur,
+      'standard',
+      movesMap,
+    );
+    const defender = createPokemonFromSpecies(
+      speciesMap.squirtle,
+      'standard',
+      movesMap,
+    );
+
+    // 1. Raw Drain (floor(10 / 2) = 5) + Conchinella (1) = 6 -> capped to 3 (3 Drain + 0 Shell Bell)
+    const cappedFromZero = resolvePostMoveEffects({
+      move: movesMap.gigassorbimento,
+      damageDealt: 10,
+      attacker: {
+        ...baseAttacker,
+        heldItem: 'conchinella',
+        battleHpHealedThisRound: 0,
+      },
+      defender,
+      itemsMap: localItemsMap,
+    });
+    expect(cappedFromZero.drainHealHp).toBe(3);
+    expect(cappedFromZero.shellBellHealHp).toBe(0);
+    expect(cappedFromZero.attackerHealHp).toBe(3);
+    expect(
+      cappedFromZero.eventsIt.some(
+        (e) => e.includes('3 PS/Round') && e.includes('Override Master'),
+      ),
+    ).toBe(true);
+
+    // 2. Partial budget remaining (already healed 2 HP this round -> only 1 HP remaining)
+    const partialBudget = resolvePostMoveEffects({
+      move: movesMap.gigassorbimento,
+      damageDealt: 6,
+      attacker: {
+        ...baseAttacker,
+        heldItem: 'conchinella',
+        battleHpHealedThisRound: 2,
+      },
+      defender,
+      itemsMap: localItemsMap,
+    });
+    expect(partialBudget.drainHealHp).toBe(1);
+    expect(partialBudget.shellBellHealHp).toBe(0);
+    expect(partialBudget.attackerHealHp).toBe(1);
+    expect(
+      partialBudget.eventsIt.some((e) => e.includes('ridotta da 4 a 1 PS')),
+    ).toBe(true);
+
+    // 3. Budget exhausted (already healed 3 HP this round -> 0 HP healed)
+    const exhaustedBudget = resolvePostMoveEffects({
+      move: movesMap.ember,
+      damageDealt: 4,
+      attacker: {
+        ...baseAttacker,
+        heldItem: 'conchinella',
+        battleHpHealedThisRound: 3,
+      },
+      defender,
+      itemsMap: localItemsMap,
+    });
+    expect(exhaustedBudget.drainHealHp).toBe(0);
+    expect(exhaustedBudget.shellBellHealHp).toBe(0);
+    expect(exhaustedBudget.attackerHealHp).toBe(0);
+    expect(
+      exhaustedBudget.eventsIt.some((e) => e.includes('già raggiunto il massimo')),
+    ).toBe(true);
+
+    // 4. Master override bypasses the 3 HP/Round cap and logs a soft Italian warning
+    const overridden = resolvePostMoveEffects({
+      move: movesMap.gigassorbimento,
+      damageDealt: 10,
+      attacker: {
+        ...baseAttacker,
+        heldItem: 'conchinella',
+        battleHpHealedThisRound: 2,
+      },
+      defender,
+      itemsMap: localItemsMap,
+      masterOverride: true,
+    });
+    expect(overridden.drainHealHp).toBe(5);
+    expect(overridden.shellBellHealHp).toBe(1);
+    expect(overridden.attackerHealHp).toBe(6);
+    expect(
+      overridden.eventsIt.some(
+        (e) => e.includes('Override Master') && e.includes('3 PS/Round'),
+      ),
+    ).toBe(true);
+  });
+
+  it('clamps multi-target Drain healing in aggregateMultiTargetOutcome to missing HP and 3 HP/Round unless masterOverride is true [p. 77, 82]', () => {
+    const baseAttacker = createPokemonFromSpecies(
+      speciesMap.bulbasaur,
+      'standard',
+      movesMap,
+    );
+
+    const perTarget = [
+      {
+        targetRefId: 'f1',
+        targetName: 'Foe 1',
+        status: 'active' as const,
+        damageDealt: 6,
+        hpAfter: 2,
+        drainHeal: 3,
+      },
+      {
+        targetRefId: 'f2',
+        targetName: 'Foe 2',
+        status: 'active' as const,
+        damageDealt: 6,
+        hpAfter: 2,
+        drainHeal: 3,
+      },
+    ];
+
+    // 1. Clamped to missing HP (maxHp 10, currentHp 8 -> missing 2 HP, below 3 HP/round cap)
+    const missingHpClamped = aggregateMultiTargetOutcome({
+      attacker: { ...baseAttacker, currentHp: 8, battleHpHealedThisRound: 0 },
+      attackerMaxHp: 10,
+      perTargetResults: perTarget,
+    });
+    expect(missingHpClamped.totalDrainHeal).toBe(2);
+
+    // 2. Clamped to remaining 3 HP/Round budget (missing 8 HP, already healed 2 -> 1 HP remaining)
+    const roundCapClamped = aggregateMultiTargetOutcome({
+      attacker: { ...baseAttacker, currentHp: 2, battleHpHealedThisRound: 2 },
+      attackerMaxHp: 10,
+      perTargetResults: perTarget,
+    });
+    expect(roundCapClamped.totalDrainHeal).toBe(1);
+    expect(
+      roundCapClamped.logLines.some(
+        (l) => l.includes('3 PS/Round') && l.includes('Override Master'),
+      ),
+    ).toBe(true);
+
+    // 3. masterOverride bypasses 3 HP/Round cap (still respects missing HP)
+    const overrideRes = aggregateMultiTargetOutcome({
+      attacker: { ...baseAttacker, currentHp: 2, battleHpHealedThisRound: 2 },
+      attackerMaxHp: 10,
+      perTargetResults: perTarget,
+      masterOverride: true,
+    });
+    expect(overrideRes.totalDrainHeal).toBe(6);
+    expect(
+      overrideRes.logLines.some(
+        (l) => l.includes('Override Master') && l.includes('3 PS/Round'),
+      ),
+    ).toBe(true);
+  });
+
+  it('applies StatModifiers, field/transform effects, Pain Penalization, Confusion, and Curse in rollFleeAttempt and evaluateWildEscape [p. 66, 544]', () => {
+    const runner = createPokemonFromSpecies(
+      speciesMap.pikachu,
+      'starter',
+      movesMap,
+      { abilityId: 'swift-swim' },
+    );
+    runner.attributes.dexterity = 2;
+    runner.skills.athletic = 1;
+
+    const opponent = createPokemonFromSpecies(
+      speciesMap.squirtle,
+      'starter',
+      movesMap,
+      { abilityId: 'torrent' },
+    );
+    opponent.attributes.dexterity = 2;
+    opponent.skills.athletic = 1;
+
+    // 1. StatModifiers (+2 Dex), Weather (rain + swift-swim => +2 Dex), Tailwind (+2 non-stacking with +2 move mod)
+    const buffedFlee = rollFleeAttempt(
+      runner,
+      opponent,
+      seqRng([6, 6, 6, 6, 6, 6, 6, 1, 1, 1]),
+      {
+        runnerModifiers: { dexterity: 2 },
+        weather: 'rain',
+        runnerTailwindActive: true,
+        runnerSpecies: speciesMap.pikachu,
+        opponentSpecies: speciesMap.squirtle,
+      },
+    );
+    // Base Dex 2 + non-stacking max(+2 mod, +2 tailwind) + 2 Swift Swim = 6; + 1 athletic = 7 dice
+    expect(buffedFlee.runnerRoll.diceCount).toBe(7);
+    expect(buffedFlee.opponentRoll.diceCount).toBe(3);
+    expect(buffedFlee.escaped).toBe(true);
+
+    // 2. Pain Penalization (-1 at half HP), Confusion (-1 at starter tier), and Curse (-1) subtract from successes
+    const runnerDerived = calculateDerivedStats(
+      runner,
+      speciesMap.pikachu,
+      'videogame',
+    );
+    const penalizedRunner: PokemonInstance = {
+      ...runner,
+      currentHp: Math.floor(runnerDerived.maxHp / 2), // -1 Pain
+      statuses: [{ id: 'confusion', roundsElapsed: 0, treatmentSuccesses: 0 }], // -1 Confusion
+      isCursed: true, // -1 Curse
+    };
+    // Runner rolls 3 successes (3 - 3 = 0 net), opponent rolls 1 success (1 - 0 = 1 net) -> blocked!
+    const penalizedFlee = rollFleeAttempt(
+      penalizedRunner,
+      opponent,
+      seqRng([6, 6, 6, 6, 1, 1]),
+      {
+        runnerSpecies: speciesMap.pikachu,
+        opponentSpecies: speciesMap.squirtle,
+      },
+    );
+    expect(penalizedFlee.runnerRoll.successes).toBe(3);
+    expect(penalizedFlee.runnerPenalty).toBe(3);
+    expect(penalizedFlee.runnerNetSuccesses).toBe(0);
+    expect(penalizedFlee.opponentNetSuccesses).toBe(1);
+    expect(penalizedFlee.escaped).toBe(false);
+
+    // 3. evaluateWildEscape forwards optional field, modifier, and species context to rollFleeAttempt
+    const wildEsc = evaluateWildEscape(penalizedRunner, opponent, {
+      rng: seqRng([6, 6, 6, 6, 1, 1]),
+      runnerSpecies: speciesMap.pikachu,
+      opponentSpecies: speciesMap.squirtle,
+    });
+    expect(wildEsc.canAttempt).toBe(true);
+    expect(wildEsc.escaped).toBe(false);
+    expect(wildEsc.fleeRoll?.runnerPenalty).toBe(3);
+    expect(wildEsc.fleeRoll?.runnerNetSuccesses).toBe(0);
+
+    // 4. Backward-compatible 2-arg / 3-arg calls remain valid
+    const legacyFlee = rollFleeAttempt(runner, opponent, seqRng([6, 6, 6, 1, 1, 1]));
+    expect(legacyFlee.escaped).toBe(true);
+  });
+
+  it('grants +1 bonus die per 6 up to 6 on help maneuver regardless of actionNumber and flags homebrew maneuvers [p. 544]', () => {
+    const mon = createPokemonFromSpecies(
+      speciesMap.pikachu,
+      'standard',
+      movesMap,
+    );
+    const trainer = normalizeTrainer({
+      name: 'Ash',
+      rank: 'standard',
+      strength: 2,
+      dexterity: 2,
+      vitality: 2,
+      insight: 2,
+      socialAttributes: { tough: 1, cool: 1, beauty: 1, cute: 1, clever: 2 },
+      skills: { athletic: 1, brawl: 1, medicine: 1, alert: 1 },
+    });
+
+    // Pokemon help on action 2 with a single 6 still succeeds and grants +1 bonus die
+    const pkmnHelpAction2 = rollPokemonManeuver(
+      mon,
+      speciesMap.pikachu,
+      'help',
+      'videogame',
+      seqRng([6, 2, 3, 4]),
+      { helpDicePool: 4, actionNumber: 2 },
+    );
+    expect(pkmnHelpAction2.succeeded).toBe(true);
+    expect(pkmnHelpAction2.bonusDiceGranted).toBe(1);
+    expect(pkmnHelpAction2.actionNumber).toBe(2);
+
+    // Trainer help on action 3 with two 6s still succeeds and grants +2 bonus dice
+    const trainerHelpAction3 = rollTrainerManeuver(
+      trainer,
+      'help',
+      seqRng([6, 6, 1, 2, 3]),
+      { helpDicePool: 5, actionNumber: 3 },
+    );
+    expect(trainerHelpAction3.succeeded).toBe(true);
+    expect(trainerHelpAction3.bonusDiceGranted).toBe(2);
+    expect(trainerHelpAction3.actionNumber).toBe(3);
+
+    // Still capped at 6 bonus dice
+    const trainerHelpCap = rollTrainerManeuver(
+      trainer,
+      'help',
+      seqRng([6, 6, 6, 6, 6, 6, 6]),
+      { helpDicePool: 7, actionNumber: 2 },
+    );
+    expect(trainerHelpCap.bonusDiceGranted).toBe(6);
+
+    // Non-Corebook maneuvers are flagged with isHomebrew: true
+    expect(NEUTRAL_MANEUVERS.disarm.isHomebrew).toBe(true);
+    expect(NEUTRAL_MANEUVERS.shove.isHomebrew).toBe(true);
+    expect(NEUTRAL_MANEUVERS.help.isHomebrew).toBeUndefined();
+    expect(NEUTRAL_MANEUVERS.grapple.isHomebrew).toBeUndefined();
+  });
+
+  it('excludes turbine/whirlwind from sky out-of-range exceptions while keeping the 6 Corebook moves [p. 543-544]', () => {
+    const skyDefender = {
+      nickname: 'Pidgeot',
+      outOfRange: {
+        zone: 'sky' as const,
+        moveId: 'volo',
+        moveNameIt: 'Volo',
+        startedRound: 1,
+      },
+    };
+
+    // Removed non-Corebook exceptions must miss
+    expect(
+      checkOutOfRangeIntangibility(skyDefender, {
+        id: 'turbine',
+        nameIt: 'Turbine',
+      }),
+    ).toMatchObject({ canHit: false, isVulnerableHit: false });
+    expect(
+      checkOutOfRangeIntangibility(skyDefender, {
+        id: 'whirlwind',
+        nameIt: 'Whirlwind',
+      }),
+    ).toMatchObject({ canHit: false, isVulnerableHit: false });
+
+    // All 6 Corebook sky counter-moves still hit with vulnerability
+    const officialSkyMoves = [
+      { id: 'tuono', nameIt: 'Tuono' },
+      { id: 'thunder', nameIt: 'Thunder' },
+      { id: 'tifone', nameIt: 'Tifone' },
+      { id: 'hurricane', nameIt: 'Hurricane' },
+      { id: 'raffica', nameIt: 'Raffica' },
+      { id: 'gust', nameIt: 'Gust' },
+      { id: 'stramontante', nameIt: 'Stramontante' },
+      { id: 'sky-uppercut', nameIt: 'Sky Uppercut' },
+      { id: 'abbattimento', nameIt: 'Abbattimento' },
+      { id: 'smack-down', nameIt: 'Smack Down' },
+      { id: 'tornado', nameIt: 'Tornado' },
+      { id: 'twister', nameIt: 'Twister' },
+    ];
+    for (const move of officialSkyMoves) {
+      expect(
+        checkOutOfRangeIntangibility(skyDefender, move),
+        `${move.id} hits airborne target`,
+      ).toEqual({ canHit: true, isVulnerableHit: true });
+    }
+  });
+
+  it('sorts awaitingNextRoundInitiative entries after active combatants even when trickRoomActive is true [p. 56]', () => {
+    const entries: CombatantTurnEntry[] = [
+      {
+        refId: 'waiting-switch',
+        displayName: 'Snorlax',
+        side: 'players',
+        baseInitiative: 1,
+        initiativeDie: 0,
+        initiativeTotal: 0,
+        actionsUsed: 0,
+        turnCompleted: true,
+        awaitingNextRoundInitiative: true,
+        delayed: false,
+      },
+      {
+        refId: 'fast-active',
+        displayName: 'Jolteon',
+        side: 'foes',
+        baseInitiative: 6,
+        initiativeDie: 5,
+        initiativeTotal: 11,
+        actionsUsed: 0,
+        turnCompleted: false,
+      },
+      {
+        refId: 'slow-active',
+        displayName: 'Torkoal',
+        side: 'players',
+        baseInitiative: 2,
+        initiativeDie: 2,
+        initiativeTotal: 4,
+        actionsUsed: 0,
+        turnCompleted: false,
+      },
+    ];
+
+    const trickRoomSorted = sortTurnEntries(entries, { trickRoomActive: true });
+    expect(trickRoomSorted.map((e) => e.refId)).toEqual([
+      'slow-active',
+      'fast-active',
+      'waiting-switch',
+    ]);
+
+    const normalSorted = sortTurnEntries(entries, { trickRoomActive: false });
+    expect(normalSorted.map((e) => e.refId)).toEqual([
+      'fast-active',
+      'slow-active',
+      'waiting-switch',
+    ]);
+  });
+});
+
 
 
 
