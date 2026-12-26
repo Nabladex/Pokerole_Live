@@ -1366,7 +1366,7 @@ export const MapCanvas = memo(function MapCanvas({
             aria-pressed={scene.showGrid}
             onClick={onToggleGrid}
             title="Mostra / nascondi griglia"
-            className={`focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#38B6C9] inline-flex h-7 items-center gap-1 rounded border px-2 text-[11px] font-bold transition-colors ${
+            className={`inline-flex h-7 items-center gap-1 rounded border px-2 text-[11px] font-bold transition-colors ${
               scene.showGrid
                 ? 'border-[#38B6C9] bg-[#38B6C9]/25 text-white'
                 : 'border-white/20 bg-white/10 text-[#E5E5E0] hover:text-white'
@@ -1562,7 +1562,7 @@ export const MapCanvas = memo(function MapCanvas({
               onPointerLeave={() => {
                 if (activeTool === 'aoe' && !isBoardFocused) setAoeCenter(null);
               }}
-              className={`relative flex-1 overflow-hidden rounded-sm border-2 border-[var(--pr-border-strong)] bg-[#EAE7DC] focus-visible:outline-3 focus-visible:outline-offset-2 focus-visible:outline-[#38B6C9] ${
+              className={`pr-focus-ring relative flex-1 overflow-hidden rounded-sm border-2 border-[var(--pr-border-strong)] bg-[#EAE7DC] ${
                 isPanning
                   ? 'cursor-grabbing touch-none'
                   : isPanActive
@@ -1804,7 +1804,7 @@ export const MapCanvas = memo(function MapCanvas({
                             ? displayName
                             : `${displayName} (${displayHp}/${displayMaxHp} PS${hasWillBar ? ` · ${displayWill ?? displayMaxWill}/${displayMaxWill} PV` : ''}${isLinked ? ' · Collegato a Scheda' : ''})`
                         }
-                        className={`pr-target-min absolute -translate-x-1/2 -translate-y-1/2 flex flex-col items-center focus:z-40 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#38B6C9] ${
+                        className={`pr-target-min absolute -translate-x-1/2 -translate-y-1/2 flex flex-col items-center focus:z-40 ${
                           entitiesCapturePointer
                             ? 'pointer-events-auto'
                             : 'pointer-events-none'

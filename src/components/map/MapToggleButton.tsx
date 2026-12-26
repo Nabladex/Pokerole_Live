@@ -7,9 +7,6 @@ export interface MapToggleButtonProps
   inactiveClassName?: string;
 }
 
-const FOCUS_VISIBLE_CLASSES =
-  'focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#38B6C9]';
-
 export function MapToggleButton({
   pressed,
   className = '',
@@ -19,7 +16,7 @@ export function MapToggleButton({
   ...rest
 }: MapToggleButtonProps) {
   const stateClasses = pressed ? activeClassName : inactiveClassName;
-  const combinedClassName = ['pr-target-min', FOCUS_VISIBLE_CLASSES, className, stateClasses]
+  const combinedClassName = ['pr-target-min', 'pr-focus-ring', className, stateClasses]
     .filter(Boolean)
     .join(' ');
 

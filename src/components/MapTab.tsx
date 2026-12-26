@@ -1394,7 +1394,7 @@ export function MapTab({ data, onOpenSkillCheck }: MapTabProps) {
                 icon={<MapPin className="h-3.5 w-3.5" />}
                 aria-pressed={activeTool === 'hotspot'}
                 onClick={() => setActiveTool('hotspot')}
-                className={`focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#38B6C9] inline-flex min-h-8 items-center gap-1.5 rounded-lg border px-2.5 text-xs font-bold transition-colors ${
+                className={`inline-flex min-h-8 items-center gap-1.5 rounded-lg border px-2.5 text-xs font-bold transition-colors ${
                   activeTool === 'hotspot'
                     ? 'border-[#B82525] bg-[#B82525] text-white'
                     : 'border-[var(--pr-border-strong)] bg-[var(--pr-surface-alt)] text-[var(--pr-text)] hover:bg-[var(--pr-surface-hover)]'
@@ -1408,7 +1408,7 @@ export function MapTab({ data, onOpenSkillCheck }: MapTabProps) {
                 icon={<Trees className="h-3.5 w-3.5" />}
                 aria-pressed={activeTool === 'terrain'}
                 onClick={() => setActiveTool('terrain')}
-                className={`focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#38B6C9] inline-flex min-h-8 items-center gap-1.5 rounded-lg border px-2.5 text-xs font-bold transition-colors ${
+                className={`inline-flex min-h-8 items-center gap-1.5 rounded-lg border px-2.5 text-xs font-bold transition-colors ${
                   activeTool === 'terrain'
                     ? 'border-[#649E36] bg-[#649E36] text-white'
                     : 'border-[var(--pr-border-strong)] bg-[var(--pr-surface-alt)] text-[var(--pr-text)] hover:bg-[var(--pr-surface-hover)]'
