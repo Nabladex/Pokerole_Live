@@ -1,4 +1,5 @@
 import { RANK_CONFIGS } from '../engine';
+import { getLocalizedRankLabel, useI18n } from '../i18n';
 import type { RankId } from '../types';
 import { RankIcon } from './icons';
 
@@ -15,13 +16,16 @@ export function RankBadge({
   showIcon = true,
   size = 'md',
 }: RankBadgeProps) {
+  const { lang, t } = useI18n();
   const cfg = RANK_CONFIGS[rank] ?? RANK_CONFIGS.starter;
+  const label = getLocalizedRankLabel(cfg.id, lang);
   const iconSize = size === 'sm' ? 13 : 15;
   const paddingClass =
     size === 'sm' ? 'gap-1 px-2 py-0.5 text-[11px]' : 'gap-1.5 px-2.5 py-1 text-xs';
 
   return (
     <span
+      title={t('badges.rankLabel', { rank: label })}
       className={`font-display inline-flex shrink-0 items-center rounded-md font-bold tracking-wide text-[var(--pr-text)] shadow-xs ${paddingClass}`}
       style={{
         backgroundColor: `color-mix(in oklab, ${cfg.color} 16%, var(--pr-surface))`,
@@ -39,7 +43,7 @@ export function RankBadge({
           <RankIcon rank={cfg.id} size={iconSize} className="shrink-0" />
         </span>
       )}
-      <span className="leading-none">{cfg.nameIt}</span>
+      <span className="leading-none">{label}</span>
       {showTier && (
         <span
           className="font-mono-num rounded px-1 py-0.5 text-[10px] font-bold"

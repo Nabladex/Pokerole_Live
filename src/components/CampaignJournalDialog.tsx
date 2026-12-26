@@ -7,6 +7,12 @@ import {
   Target,
   X,
 } from 'lucide-react';
+import {
+  formatLocalizedDate,
+  useI18n,
+  type AppLanguage,
+  type TranslationKey,
+} from '../i18n';
 import { normalizeCampaignJournalState } from '../services/roomHelpers/normalize';
 import { useGameStore } from '../store/useGameStore';
 import { useRoomStore } from '../store/useRoomStore';
@@ -25,26 +31,26 @@ interface CampaignJournalDialogProps {
 
 const CATEGORY_META: Record<
   CampaignJournalEntry['category'],
-  { label: string; color: string }
+  { labelKey: TranslationKey; color: string }
 > = {
   note: {
-    label: 'Nota',
+    labelKey: 'journal.category.note',
     color: 'var(--pr-text-muted)',
   },
   recap: {
-    label: 'Recap',
+    labelKey: 'journal.category.recap',
     color: 'var(--pr-accent-sky)',
   },
   npc: {
-    label: 'PNG',
+    labelKey: 'journal.category.npc',
     color: 'var(--pr-accent-violet)',
   },
   location: {
-    label: 'Luogo',
+    labelKey: 'journal.category.location',
     color: 'var(--pr-accent-emerald)',
   },
   quest: {
-    label: 'Quest',
+    labelKey: 'journal.category.quest',
     color: 'var(--pr-accent-gold)',
   },
 };
@@ -57,14 +63,18 @@ function CategoryIcon({ category }: { category: CampaignJournalEntry['category']
   return <D6SuccessIcon size={12} />;
 }
 
-function formatJournalDate(timestamp: number): string {
+function formatJournalDate(timestamp: number, lang: AppLanguage): string {
   if (!timestamp || !Number.isFinite(timestamp)) return '';
   try {
-    return new Intl.DateTimeFormat('it-IT', {
-      day: '2-digit',
-      month: 'short',
-      year: 'numeric',
-    }).format(new Date(timestamp));
+    return formatLocalizedDate(
+      timestamp,
+      {
+        day: '2-digit',
+        month: 'short',
+        year: 'numeric',
+      },
+      lang,
+    );
   } catch {
     return '';
   }
@@ -74,6 +84,7 @@ export function CampaignJournalDialog({
   open,
   onClose,
 }: CampaignJournalDialogProps) {
+  const { lang, t } = useI18n();
   const dialogRef = useRef<HTMLDialogElement>(null);
   const titleId = useId();
 
@@ -135,19 +146,19 @@ export function CampaignJournalDialog({
                 id={titleId}
                 className="font-display truncate text-base font-extrabold text-white"
               >
-                Diario &amp; Bacheca di Campagna
+                {t('journal.title')}
               </h2>
               <p className="font-mono-num text-[11px] font-medium text-[var(--pr-on-dark-muted)]">
                 {isRoomLive && roomCode
-                  ? `Stanza Live ${roomCode} • Sola lettura`
-                  : 'Sessione Locale • Sola lettura'}
+                  ? t('journal.subtitleLive', { roomCode })
+                  : t('journal.subtitleLocal')}
               </p>
             </div>
           </div>
           <button
             type="button"
             onClick={onClose}
-            aria-label="Chiudi diario di campagna"
+            aria-label={t('journal.closeAriaLabel')}
             className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-[var(--pr-radius-btn)] text-[var(--pr-on-dark-muted)] transition-colors hover:bg-white/15 hover:text-white"
           >
             <X className="h-4 w-4" aria-hidden="true" />
@@ -168,19 +179,17 @@ export function CampaignJournalDialog({
                 <PokeballIcon size={24} />
               </div>
               <h3 className="font-display text-sm font-bold text-[var(--pr-text)]">
-                Il Diario è ancora vuoto
+                {t('journal.emptyTitle')}
               </h3>
               <p className="mx-auto mt-1.5 max-w-sm text-xs leading-relaxed text-[var(--pr-text-muted)]">
-                Quando il Master fisserà il luogo attuale, aggiungerà obiettivi o
-                pubblicherà recap e note dal Pannello Master, li troverai qui in
-                tempo reale.
+                {t('journal.emptyDescription')}
               </p>
             </div>
           ) : (
             <>
               {journal.pinnedSummary.trim() && (
                 <section
-                  aria-label="Bacheca e luogo attuale"
+                  aria-label={t('journal.pinnedAriaLabel')}
                   className="pr-card-editorial"
                 >
                   <div
@@ -194,7 +203,7 @@ export function CampaignJournalDialog({
                       style={{ color: 'var(--pr-accent-gold)' }}
                     >
                       <MapPin className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
-                      <span>Bacheca / Luogo Attuale</span>
+                      <span>{t('journal.pinnedTitle')}</span>
                     </div>
                     <p className="whitespace-pre-wrap text-sm leading-relaxed text-[var(--pr-text)]">
                       {journal.pinnedSummary.trim()}
@@ -205,7 +214,7 @@ export function CampaignJournalDialog({
 
               {journal.objectives.length > 0 && (
                 <section
-                  aria-label="Obiettivi di campagna"
+                  aria-label={t('journal.objectivesAriaLabel')}
                   className="pr-panel-inset space-y-2.5 p-3.5"
                 >
                   <div className="flex flex-wrap items-center justify-between gap-2">
@@ -215,15 +224,24 @@ export function CampaignJournalDialog({
                         style={{ color: 'var(--pr-accent-emerald)' }}
                         aria-hidden="true"
                       />
-                      <span>Obiettivi</span>
+                      <span>{t('journal.objectivesTitle')}</span>
                     </h3>
                     <span className="font-mono-num inline-flex items-center gap-1.5 text-[11px] text-[var(--pr-text-muted)]">
                       <D6SuccessIcon size={12} />
                       <span>
-                        {activeObjectives.length} attiv
-                        {activeObjectives.length === 1 ? 'o' : 'i'} •{' '}
-                        {completedObjectives.length} completat
-                        {completedObjectives.length === 1 ? 'o' : 'i'}
+                        {t(
+                          activeObjectives.length === 1
+                            ? 'journal.objectivesActiveOne'
+                            : 'journal.objectivesActiveMany',
+                          { count: activeObjectives.length },
+                        )}{' '}
+                        •{' '}
+                        {t(
+                          completedObjectives.length === 1
+                            ? 'journal.objectivesCompletedOne'
+                            : 'journal.objectivesCompletedMany',
+                          { count: completedObjectives.length },
+                        )}
                       </span>
                     </span>
                   </div>
@@ -264,15 +282,15 @@ export function CampaignJournalDialog({
               )}
 
               {journal.entries.length > 0 && (
-                <section aria-label="Voci del diario" className="space-y-2.5">
+                <section aria-label={t('journal.entriesAriaLabel')} className="space-y-2.5">
                   <h3 className="font-display flex items-center gap-1.5 text-xs font-bold uppercase tracking-wider text-[var(--pr-text-muted)]">
                     <ScrollText className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
-                    <span>Voci del Diario ({journal.entries.length})</span>
+                    <span>{t('journal.entriesTitle', { count: journal.entries.length })}</span>
                   </h3>
                   <div className="space-y-2.5">
                     {journal.entries.map((entry) => {
                       const meta = CATEGORY_META[entry.category] ?? CATEGORY_META.note;
-                      const formattedDate = formatJournalDate(entry.updatedAt);
+                      const formattedDate = formatJournalDate(entry.updatedAt, lang);
                       return (
                         <article
                           key={entry.id}
@@ -290,7 +308,7 @@ export function CampaignJournalDialog({
                                   }}
                                 >
                                   <CategoryIcon category={entry.category} />
-                                  <span>{meta.label}</span>
+                                  <span>{t(meta.labelKey)}</span>
                                 </span>
                                 <h4 className="font-display text-sm font-bold text-[var(--pr-text)]">
                                   {entry.title}
@@ -320,14 +338,14 @@ export function CampaignJournalDialog({
 
         <div className="flex flex-wrap items-center justify-between gap-2 border-t border-[var(--pr-border)] bg-[var(--pr-surface-alt)] px-4 py-2.5 text-[11px] text-[var(--pr-text-muted)]">
           <span>
-            Il Master aggiorna bacheca, obiettivi e voci dal Pannello Master.
+            {t('journal.footerHint')}
           </span>
           <button
             type="button"
             onClick={onClose}
             className="pr-btn-secondary px-3 py-1.5 text-xs"
           >
-            Chiudi
+            {t('common.close')}
           </button>
         </div>
       </div>
