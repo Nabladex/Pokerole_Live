@@ -189,6 +189,27 @@ export type {
   MultiKoReplacementsPayload,
 } from './combat';
 export {
+  PLAYER_COMBAT_MASTER_ONLY_ERROR,
+  PLAYER_COMBAT_OWNERSHIP_ONLY_ERROR,
+  PLAYER_NON_OWNED_COMBAT_SAFE_KEYS,
+  MASTER_BATTLE_OPTION_KEYS,
+  PLAYER_ALLOWED_COMBAT_ARENA_PATCH_KEYS,
+  PLAYER_ALLOWED_COMBAT_LIVE_BATTLE_PATCH_KEYS,
+  isBattleActiveInRoomDoc,
+  isPokemonOwnedByPlayerInRoomDoc,
+  isActiveArenaCombatantRefInRoomDoc,
+  isPokemonRefAllowedForPlayerInRoomDoc,
+  restrictToBattleSafePokemonFields,
+  sanitizePlayerLiveBattlePatch,
+  sanitizePlayerCombatPokemon,
+  sanitizePlayerCombatBattlefield,
+  sanitizePlayerCombatHitPayload,
+  sanitizePlayerMultiTargetCombatHitPayload,
+  areEntryAbilityPromptsAllowedForPlayerInRoomDoc,
+  sanitizePlayerMultiKoReplacementsPayload,
+} from './combatValidation';
+export type { PlayerCombatValidationContext } from './combatValidation';
+export {
   mergeWildRosterBatch,
   applyBattleFormationInArena,
   applyBattleFormationInRoomDoc,

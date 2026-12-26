@@ -515,6 +515,141 @@ test('enforces Master battle option locks on root arena and mediated arena inten
       },
     }),
   );
+
+  // Non-master arena_commit_combat_hit rejects disallowed top-level arenaPatch keys and forged liveBattlePatch.captureResult
+  await assertFails(
+    setDoc(doc(p1Db, 'rooms', ROOM_CODE, 'intents', 'intent-hit-bad-arena-key'), {
+      intentId: 'intent-hit-bad-arena-key',
+      kind: 'arena_commit_combat_hit',
+      playerId: 'player-1',
+      authUid: PLAYER1_UID,
+      status: 'pending',
+      createdAt: 4009,
+      payload: {
+        patchId: 'patch-bad-arena',
+        payload: {
+          arenaPatch: {
+            battleStatus: 'active',
+            attackerId: 'player-2:forged',
+          },
+        },
+      },
+    }),
+  );
+  await assertFails(
+    setDoc(doc(p1Db, 'rooms', ROOM_CODE, 'intents', 'intent-hit-capture-forge'), {
+      intentId: 'intent-hit-capture-forge',
+      kind: 'arena_commit_combat_hit',
+      playerId: 'player-1',
+      authUid: PLAYER1_UID,
+      status: 'pending',
+      createdAt: 4010,
+      payload: {
+        patchId: 'patch-capture-forge',
+        payload: {
+          liveBattlePatch: {
+            damageApplied: true,
+            captureResult: { captured: true },
+          },
+        },
+      },
+    }),
+  );
+  await assertSucceeds(
+    setDoc(doc(p1Db, 'rooms', ROOM_CODE, 'intents', 'intent-hit-livebattle-ok'), {
+      intentId: 'intent-hit-livebattle-ok',
+      kind: 'arena_commit_combat_hit',
+      playerId: 'player-1',
+      authUid: PLAYER1_UID,
+      status: 'pending',
+      createdAt: 4011,
+      payload: {
+        patchId: 'patch-lb-ok',
+        payload: {
+          liveBattlePatch: {
+            damageApplied: true,
+            effectsApplied: true,
+            hitResolved: true,
+            lastActorName: 'Ash',
+          },
+        },
+      },
+    }),
+  );
+
+  // Non-master arena_commit_multi_target_hit rejects forged liveBattlePatch.captureResult
+  await assertFails(
+    setDoc(doc(p1Db, 'rooms', ROOM_CODE, 'intents', 'intent-multi-capture-forge'), {
+      intentId: 'intent-multi-capture-forge',
+      kind: 'arena_commit_multi_target_hit',
+      playerId: 'player-1',
+      authUid: PLAYER1_UID,
+      status: 'pending',
+      createdAt: 4012,
+      payload: {
+        patchId: 'patch-multi-capture',
+        payload: {
+          liveBattlePatch: {
+            hitResolved: true,
+            captureResult: { captured: true },
+          },
+        },
+      },
+    }),
+  );
+
+  // Non-master arena_deploy_multi_ko_replacements requires payload.payload map with non-empty replacements list
+  await assertFails(
+    setDoc(doc(p1Db, 'rooms', ROOM_CODE, 'intents', 'intent-ko-missing-payload'), {
+      intentId: 'intent-ko-missing-payload',
+      kind: 'arena_deploy_multi_ko_replacements',
+      playerId: 'player-1',
+      authUid: PLAYER1_UID,
+      status: 'pending',
+      createdAt: 4013,
+      payload: {},
+    }),
+  );
+  await assertFails(
+    setDoc(doc(p1Db, 'rooms', ROOM_CODE, 'intents', 'intent-ko-empty-list'), {
+      intentId: 'intent-ko-empty-list',
+      kind: 'arena_deploy_multi_ko_replacements',
+      playerId: 'player-1',
+      authUid: PLAYER1_UID,
+      status: 'pending',
+      createdAt: 4014,
+      payload: {
+        patchId: 'patch-ko-empty',
+        payload: {
+          replacements: [],
+        },
+      },
+    }),
+  );
+  await assertSucceeds(
+    setDoc(doc(p1Db, 'rooms', ROOM_CODE, 'intents', 'intent-ko-ok'), {
+      intentId: 'intent-ko-ok',
+      kind: 'arena_deploy_multi_ko_replacements',
+      playerId: 'player-1',
+      authUid: PLAYER1_UID,
+      status: 'pending',
+      createdAt: 4015,
+      payload: {
+        patchId: 'patch-ko-ok',
+        payload: {
+          replacements: [
+            {
+              side: 'ally',
+              replacedRefId: 'player-1:pika',
+              replacementRefId: 'player-1:raichu',
+              replacementDisplayName: 'Raichu',
+              replacementBaseInitiative: 5,
+            },
+          ],
+        },
+      },
+    }),
+  );
 });
 
 test('masterPrivate subcollection allows Master read/write and denies all non-Master and unauthenticated access', async () => {

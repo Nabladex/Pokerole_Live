@@ -4,12 +4,9 @@ import {
   createDefaultTurnTracker,
 } from '../engine';
 import type {
-  ArenaState,
   BattlefieldState,
   DetailedStatModifiers,
   MapToken,
-  MasterBattleOptions,
-  PendingEntryAbilityPrompt,
   PendingReactionPrompt,
   PokemonInstance,
   RoomMapSecretsDocument,
@@ -24,13 +21,17 @@ import {
   applyMoveMapToken,
   applyPatchMapToken,
   applyUpsertMapToken,
-  buildRoomCombatants,
+  areEntryAbilityPromptsAllowedForPlayerInRoomDoc as areEntryAbilityPromptsAllowedForPlayer,
   createClearedBattlefield,
   createEmptyLiveBattle,
   createMasterActionRequest,
   exportLiveRoomSnapshotJson,
   extractTrainerSheetFromTrainer,
   generatePatchId,
+  isActiveArenaCombatantRefInRoomDoc,
+  isBattleActiveInRoomDoc,
+  isPokemonOwnedByPlayerInRoomDoc,
+  isPokemonRefAllowedForPlayerInRoomDoc,
   makeCombatantRef,
   mergeMapStateWithSecrets,
   mergeWildRosterBatch,
@@ -40,11 +41,11 @@ import {
   normalizeRoomCode,
   normalizeRoomMapState,
   parseLiveRoomSnapshotJson,
-  resolveRoomCombatant,
+  restrictToBattleSafePokemonFields,
+  sanitizePlayerCombatHitPayload,
+  sanitizePlayerMultiKoReplacementsPayload,
+  sanitizePlayerMultiTargetCombatHitPayload,
   validateAndApplyPlayerTokenMutation,
-  type CombatHitResolutionPayload,
-  type MultiKoReplacementsPayload,
-  type MultiTargetCombatHitPayload,
   type RoomBagItemPayload,
   type RoomConnectionStatus,
   type RoomDocument,
@@ -53,7 +54,6 @@ import {
   type RoomRole,
   type RoomVitaminPayload,
 } from '../services/roomHelpers';
-import { VALID_WEATHER_IDS } from '../services/roomHelpers/shared';
 import {
   MASTER_NAME_RESERVED_ERROR,
   PLAYER_SYNC_DATA_FIELDS,
@@ -1421,17 +1421,7 @@ function isPokemonOwnedByPlayer(
   state: RoomStoreState,
   refId: string | null | undefined,
 ): boolean {
-  if (!refId) return false;
-  const playerId = state.playerId;
-  if (!playerId) return false;
-  if (refId.startsWith(`${playerId}:`)) {
-    return refId.length > playerId.length + 1;
-  }
-  const ownTeam = state.roomDoc?.players?.[playerId]?.team ?? [];
-  if (!refId.includes(':') && ownTeam.some((p) => p.instanceId === refId)) {
-    return true;
-  }
-  return false;
+  return isPokemonOwnedByPlayerInRoomDoc(state.roomDoc, state.playerId, refId);
 }
 
 function isPokemonInPlayerTeam(
@@ -1450,59 +1440,6 @@ function isPokemonInPlayerTeam(
     return ownTeam.some((p) => p.instanceId === refOrInstanceId);
   }
   return false;
-}
-
-const PLAYER_NON_OWNED_COMBAT_SAFE_KEYS: ReadonlyArray<keyof PokemonInstance> = [
-  'currentHp',
-  'currentWill',
-  'lethalDamage',
-  'lethalDamageStabilized',
-  'statuses',
-  'flinched',
-  'trappedRounds',
-  'choiceLockedMoveId',
-  'chargingMove',
-  'outOfRange',
-  'itemKnockedOff',
-  'itemConsumedInBattle',
-  'leftoversHealedTotal',
-  'isSeeded',
-  'isCursed',
-  'isInfatuated',
-  'tauntedRounds',
-  'encoreRounds',
-  'substituteHp',
-  'perishSongRounds',
-  'transformedState',
-  'volatileAbilityId',
-  'disguiseBroken',
-  'iceFaceBroken',
-  'iceFaceHp',
-  'bladeFormeActive',
-  'emergencyExitTriggered',
-  'sturdyUsedThisScene',
-  'hitByCatastrofeThisBattle',
-  'lastDamageTakenThisRound',
-  'batonPassBoostLockRecipientId',
-  'healLockedUntilNextDay',
-  'battleHpHealedThisRound',
-];
-
-function restrictToBattleSafePokemonFields(
-  prev: PokemonInstance,
-  candidate: PokemonInstance,
-): PokemonInstance {
-  const next: PokemonInstance = { ...prev };
-  for (const key of PLAYER_NON_OWNED_COMBAT_SAFE_KEYS) {
-    if (key in candidate) {
-      if (candidate[key] === undefined) {
-        delete next[key];
-      } else {
-        (next as unknown as Record<string, unknown>)[key] = candidate[key];
-      }
-    }
-  }
-  return next;
 }
 
 function isAllowedPlayerSideSwitchIds(
@@ -1614,80 +1551,22 @@ function canPlayerResolvePendingReactionPrompt(
 }
 
 function isBattleActive(state: RoomStoreState): boolean {
-  return state.roomDoc?.arena?.battleStatus === 'active';
+  return isBattleActiveInRoomDoc(state.roomDoc);
 }
 
 function isActiveArenaCombatantRef(
   state: RoomStoreState,
   refId: string | null | undefined,
 ): boolean {
-  if (!refId) return false;
-  const arena = state.roomDoc?.arena;
-  if (!arena) return false;
-  if (arena.attackerId === refId || arena.defenderId === refId) return true;
-
-  const bf = arena.battlefield;
-  if (bf) {
-    if (bf.selectedTargetIds?.includes(refId)) return true;
-    if (bf.allySideIds?.includes(refId)) return true;
-    if (bf.foeSideIds?.includes(refId)) return true;
-    if (bf.extraAttackerIds?.includes(refId)) return true;
-    if (bf.extraDefenderIds?.includes(refId)) return true;
-  }
-
-  if (arena.turnTracker?.entries?.some((e) => e.refId === refId)) {
-    return true;
-  }
-
-  if (
-    arena.pendingReaction &&
-    (arena.pendingReaction.attackerRefId === refId ||
-      arena.pendingReaction.defenderRefId === refId)
-  ) {
-    return true;
-  }
-
-  if (
-    arena.pendingReactions?.some(
-      (r) => r.attackerRefId === refId || r.defenderRefId === refId,
-    )
-  ) {
-    return true;
-  }
-
-  return false;
+  return isActiveArenaCombatantRefInRoomDoc(state.roomDoc, refId);
 }
 
 function isPokemonRefAllowedForPlayer(
   state: RoomStoreState,
   refId: string,
 ): boolean {
-  if (state.role === 'master') return true;
-  if (isPokemonOwnedByPlayer(state, refId)) return true;
-  return isActiveArenaCombatantRef(state, refId);
+  return isPokemonRefAllowedForPlayerInRoomDoc(state, refId);
 }
-
-const MASTER_BATTLE_OPTION_KEYS: ReadonlyArray<keyof MasterBattleOptions> = [
-  'allowFreeTransformations',
-  'dynamaxSpotActive',
-  'hideMoveEffectiveness',
-  'freePokeballs',
-  'lockManualPokedexAdd',
-];
-
-const PLAYER_ALLOWED_COMBAT_ARENA_PATCH_KEYS: ReadonlySet<keyof ArenaState> =
-  new Set([
-    'attackerActionNumber',
-    'defenderActionNumber',
-    'attackerModifiers',
-    'defenderModifiers',
-    'attackerModifierChannels',
-    'defenderModifierChannels',
-    'modifiersByRefId',
-    'modifierChannelsByRefId',
-    'battlefield',
-    'turnTracker',
-  ]);
 
 function isPendingReactionPromptAllowedForPlayer(
   state: RoomStoreState,
@@ -1704,338 +1583,6 @@ function isPendingReactionPromptAllowedForPlayer(
     isPokemonOwnedByPlayer(state, prompt.attackerRefId) ||
     isPokemonOwnedByPlayer(state, prompt.defenderRefId)
   );
-}
-
-function sanitizePlayerCombatPokemon(
-  state: RoomStoreState,
-  candidate: PokemonInstance,
-  explicitRefId?: string,
-): { ok: true; pokemon: PokemonInstance; owned: boolean } | { ok: false } {
-  if (state.role === 'master') {
-    return { ok: true, pokemon: candidate, owned: true };
-  }
-  if (!state.roomDoc) return { ok: false };
-  const combatants = buildRoomCombatants(state.roomDoc, state.playerId);
-  const resolved = resolveRoomCombatant(
-    combatants,
-    explicitRefId ?? candidate.instanceId,
-  );
-  if (!resolved) return { ok: false };
-  if (isPokemonOwnedByPlayer(state, resolved.refId)) {
-    return { ok: true, pokemon: candidate, owned: true };
-  }
-  if (isPokemonRefAllowedForPlayer(state, resolved.refId)) {
-    return {
-      ok: true,
-      pokemon: restrictToBattleSafePokemonFields(resolved.pokemon, candidate),
-      owned: false,
-    };
-  }
-  return { ok: false };
-}
-
-function sanitizePlayerCombatBattlefield<T extends Partial<BattlefieldState>>(
-  state: RoomStoreState,
-  candidate: T,
-): { ok: true; battlefield: T } | { ok: false } {
-  const currentBf = state.roomDoc?.arena?.battlefield;
-  const sanitized = { ...candidate } as Record<string, unknown>;
-  for (const key of MASTER_BATTLE_OPTION_KEYS) {
-    if (key in sanitized && sanitized[key] !== undefined) {
-      if (sanitized[key] !== currentBf?.[key]) {
-        return { ok: false };
-      }
-      delete sanitized[key];
-    }
-  }
-  if (
-    candidate.battleFormat !== undefined &&
-    candidate.battleFormat !== currentBf?.battleFormat
-  ) {
-    return { ok: false };
-  }
-  if (
-    candidate.envChallenge !== undefined &&
-    candidate.envChallenge !== currentBf?.envChallenge
-  ) {
-    return { ok: false };
-  }
-  return { ok: true, battlefield: sanitized as T };
-}
-
-function sanitizePlayerCombatHitPayload(
-  state: RoomStoreState,
-  payload: CombatHitResolutionPayload,
-):
-  | { ok: true; payload: CombatHitResolutionPayload }
-  | { ok: false; errorMessage: string } {
-  if (!isBattleActive(state)) {
-    return { ok: false, errorMessage: MASTER_ONLY_ERROR };
-  }
-
-  if (payload.weather !== undefined && !VALID_WEATHER_IDS.has(payload.weather)) {
-    return { ok: false, errorMessage: MASTER_ONLY_ERROR };
-  }
-
-  let sanitizedArenaPatch: Partial<ArenaState> | undefined = payload.arenaPatch;
-  if (payload.arenaPatch !== undefined) {
-    const nextPatch: Partial<ArenaState> = {};
-    for (const key of Object.keys(payload.arenaPatch) as (keyof ArenaState)[]) {
-      const value = payload.arenaPatch[key];
-      if (value === undefined) continue;
-      if (!PLAYER_ALLOWED_COMBAT_ARENA_PATCH_KEYS.has(key)) {
-        return { ok: false, errorMessage: MASTER_ONLY_ERROR };
-      }
-      if (key === 'battlefield' && value && typeof value === 'object') {
-        const bfRes = sanitizePlayerCombatBattlefield(
-          state,
-          value as BattlefieldState,
-        );
-        if (!bfRes.ok) {
-          return { ok: false, errorMessage: MASTER_ONLY_ERROR };
-        }
-        nextPatch.battlefield = bfRes.battlefield;
-      } else {
-        (nextPatch as Record<string, unknown>)[key] = value;
-      }
-    }
-    sanitizedArenaPatch = nextPatch;
-  }
-
-  let hasOwnedCombatant =
-    isPokemonOwnedByPlayer(state, state.roomDoc?.arena?.attackerId) ||
-    isPokemonOwnedByPlayer(state, state.roomDoc?.arena?.defenderId);
-
-  let sanitizedAttacker = payload.attackerPokemon;
-  if (payload.attackerPokemon) {
-    const res = sanitizePlayerCombatPokemon(state, payload.attackerPokemon);
-    if (!res.ok) {
-      return { ok: false, errorMessage: OWNERSHIP_ONLY_ERROR };
-    }
-    sanitizedAttacker = res.pokemon;
-    if (res.owned) hasOwnedCombatant = true;
-  }
-
-  let sanitizedDefender = payload.defenderPokemon;
-  if (payload.defenderPokemon) {
-    const res = sanitizePlayerCombatPokemon(state, payload.defenderPokemon);
-    if (!res.ok) {
-      return { ok: false, errorMessage: OWNERSHIP_ONLY_ERROR };
-    }
-    sanitizedDefender = res.pokemon;
-    if (res.owned) hasOwnedCombatant = true;
-  }
-
-  let sanitizedExtra = payload.extraUpdatedPokemons;
-  if (payload.extraUpdatedPokemons && payload.extraUpdatedPokemons.length > 0) {
-    const nextExtra: PokemonInstance[] = [];
-    for (const mon of payload.extraUpdatedPokemons) {
-      const res = sanitizePlayerCombatPokemon(state, mon);
-      if (!res.ok) {
-        return { ok: false, errorMessage: OWNERSHIP_ONLY_ERROR };
-      }
-      nextExtra.push(res.pokemon);
-      if (res.owned) hasOwnedCombatant = true;
-    }
-    sanitizedExtra = nextExtra;
-  }
-
-  if (!hasOwnedCombatant) {
-    return { ok: false, errorMessage: OWNERSHIP_ONLY_ERROR };
-  }
-
-  const { masterOverride: _strippedMasterOverride, ...rest } = payload;
-  void _strippedMasterOverride;
-
-  return {
-    ok: true,
-    payload: {
-      ...rest,
-      ...(sanitizedAttacker !== undefined
-        ? { attackerPokemon: sanitizedAttacker }
-        : {}),
-      ...(sanitizedDefender !== undefined
-        ? { defenderPokemon: sanitizedDefender }
-        : {}),
-      ...(sanitizedExtra !== undefined
-        ? { extraUpdatedPokemons: sanitizedExtra }
-        : {}),
-      ...(sanitizedArenaPatch !== undefined
-        ? { arenaPatch: sanitizedArenaPatch }
-        : {}),
-    },
-  };
-}
-
-function sanitizePlayerMultiTargetCombatHitPayload(
-  state: RoomStoreState,
-  payload: MultiTargetCombatHitPayload,
-):
-  | { ok: true; payload: MultiTargetCombatHitPayload }
-  | { ok: false; errorMessage: string } {
-  if (!isBattleActive(state)) {
-    return { ok: false, errorMessage: MASTER_ONLY_ERROR };
-  }
-  if (payload.weather !== undefined && !VALID_WEATHER_IDS.has(payload.weather)) {
-    return { ok: false, errorMessage: MASTER_ONLY_ERROR };
-  }
-  if (!isPokemonOwnedByPlayer(state, payload.attackerRefId)) {
-    return { ok: false, errorMessage: OWNERSHIP_ONLY_ERROR };
-  }
-
-  let sanitizedBattlefieldPatch = payload.battlefieldPatch;
-  if (payload.battlefieldPatch !== undefined) {
-    const bfRes = sanitizePlayerCombatBattlefield(
-      state,
-      payload.battlefieldPatch,
-    );
-    if (!bfRes.ok) {
-      return { ok: false, errorMessage: MASTER_ONLY_ERROR };
-    }
-    sanitizedBattlefieldPatch = bfRes.battlefield;
-  }
-
-  let sanitizedAttacker = payload.updatedAttacker;
-  if (payload.updatedAttacker) {
-    const res = sanitizePlayerCombatPokemon(
-      state,
-      payload.updatedAttacker,
-      payload.attackerRefId,
-    );
-    if (!res.ok) {
-      return { ok: false, errorMessage: OWNERSHIP_ONLY_ERROR };
-    }
-    sanitizedAttacker = res.pokemon;
-  }
-
-  const sanitizedTargets = [];
-  for (const target of payload.targetResolutions) {
-    if (!isPokemonRefAllowedForPlayer(state, target.targetRefId)) {
-      return { ok: false, errorMessage: OWNERSHIP_ONLY_ERROR };
-    }
-    if (target.updatedPokemon) {
-      const res = sanitizePlayerCombatPokemon(
-        state,
-        target.updatedPokemon,
-        target.targetRefId,
-      );
-      if (!res.ok) {
-        return { ok: false, errorMessage: OWNERSHIP_ONLY_ERROR };
-      }
-      sanitizedTargets.push({ ...target, updatedPokemon: res.pokemon });
-    } else {
-      sanitizedTargets.push(target);
-    }
-  }
-
-  return {
-    ok: true,
-    payload: {
-      ...payload,
-      ...(sanitizedAttacker !== undefined
-        ? { updatedAttacker: sanitizedAttacker }
-        : {}),
-      ...(sanitizedBattlefieldPatch !== undefined
-        ? { battlefieldPatch: sanitizedBattlefieldPatch }
-        : {}),
-      targetResolutions: sanitizedTargets,
-    },
-  };
-}
-
-function areEntryAbilityPromptsAllowedForPlayer(
-  state: RoomStoreState,
-  prompts: readonly PendingEntryAbilityPrompt[],
-): boolean {
-  for (const prompt of prompts) {
-    if (!prompt || !isPokemonOwnedByPlayer(state, prompt.combatantRefId)) {
-      return false;
-    }
-    if (
-      prompt.targetRefId &&
-      !isPokemonRefAllowedForPlayer(state, prompt.targetRefId)
-    ) {
-      return false;
-    }
-    if (
-      prompt.targetRefIds &&
-      prompt.targetRefIds.some((ref) => !isPokemonRefAllowedForPlayer(state, ref))
-    ) {
-      return false;
-    }
-  }
-  return true;
-}
-
-function sanitizePlayerMultiKoReplacementsPayload(
-  state: RoomStoreState,
-  payload: MultiKoReplacementsPayload,
-):
-  | { ok: true; payload: MultiKoReplacementsPayload }
-  | { ok: false; errorMessage: string } {
-  if (!isBattleActive(state)) {
-    return { ok: false, errorMessage: MASTER_ONLY_ERROR };
-  }
-  if (!Array.isArray(payload.replacements) || payload.replacements.length === 0) {
-    return { ok: false, errorMessage: OWNERSHIP_ONLY_ERROR };
-  }
-
-  const sanitizedReplacements = [];
-  for (const rep of payload.replacements) {
-    if (
-      !isPokemonOwnedByPlayer(state, rep.replacedRefId) ||
-      !isPokemonOwnedByPlayer(state, rep.replacementRefId)
-    ) {
-      return { ok: false, errorMessage: OWNERSHIP_ONLY_ERROR };
-    }
-    let outgoingPokemon = rep.outgoingPokemon;
-    if (rep.outgoingPokemon) {
-      const res = sanitizePlayerCombatPokemon(
-        state,
-        rep.outgoingPokemon,
-        rep.replacedRefId,
-      );
-      if (!res.ok) {
-        return { ok: false, errorMessage: OWNERSHIP_ONLY_ERROR };
-      }
-      outgoingPokemon = res.pokemon;
-    }
-    let updatedReplacementPokemon = rep.updatedReplacementPokemon;
-    if (rep.updatedReplacementPokemon) {
-      const res = sanitizePlayerCombatPokemon(
-        state,
-        rep.updatedReplacementPokemon,
-        rep.replacementRefId,
-      );
-      if (!res.ok) {
-        return { ok: false, errorMessage: OWNERSHIP_ONLY_ERROR };
-      }
-      updatedReplacementPokemon = res.pokemon;
-    }
-    sanitizedReplacements.push({
-      ...rep,
-      ...(outgoingPokemon !== undefined ? { outgoingPokemon } : {}),
-      ...(updatedReplacementPokemon !== undefined
-        ? { updatedReplacementPokemon }
-        : {}),
-    });
-  }
-
-  if (
-    payload.entryAbilityPrompts &&
-    payload.entryAbilityPrompts.length > 0 &&
-    !areEntryAbilityPromptsAllowedForPlayer(state, payload.entryAbilityPrompts)
-  ) {
-    return { ok: false, errorMessage: OWNERSHIP_ONLY_ERROR };
-  }
-
-  return {
-    ok: true,
-    payload: {
-      ...payload,
-      replacements: sanitizedReplacements,
-    },
-  };
 }
 
 async function runRoomMutation(

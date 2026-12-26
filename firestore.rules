@@ -220,6 +220,47 @@ service cloud.firestore {
           ]);
       }
 
+      function validPlayerCombatArenaPatch(arenaPatch) {
+        return arenaPatch is map
+          && arenaPatch.keys().hasOnly([
+            'attackerActionNumber',
+            'defenderActionNumber',
+            'attackerModifiers',
+            'defenderModifiers',
+            'attackerModifierChannels',
+            'defenderModifierChannels',
+            'modifiersByRefId',
+            'modifierChannelsByRefId',
+            'battlefield',
+            'turnTracker'
+          ])
+          && arenaMapHasNoMasterBattleOptions(arenaPatch)
+          && (
+            !('battlefield' in arenaPatch)
+            || (
+              arenaPatch.battlefield is map
+              && arenaMapHasNoMasterBattleOptions(arenaPatch.battlefield)
+            )
+          );
+      }
+
+      function validPlayerCombatLiveBattlePatch(combatPayload) {
+        return !('liveBattlePatch' in combatPayload)
+          || (
+            combatPayload.liveBattlePatch is map
+            && !('captureResult' in combatPayload.liveBattlePatch)
+            && combatPayload.liveBattlePatch.keys().hasOnly([
+              'accuracyResult',
+              'reactionResult',
+              'damageResult',
+              'damageApplied',
+              'effectsApplied',
+              'hitResolved',
+              'lastActorName'
+            ])
+          );
+      }
+
       function validPlayerArenaIntent() {
         let kind = request.resource.data.kind;
         let hasPayload = 'payload' in request.resource.data
@@ -272,15 +313,9 @@ service cloud.firestore {
                 )
                 && (
                   !('arenaPatch' in payload.payload)
-                  || (
-                    arenaMapHasNoMasterBattleOptions(payload.payload.arenaPatch)
-                    && (
-                      !(payload.payload.arenaPatch is map)
-                      || !('battlefield' in payload.payload.arenaPatch)
-                      || arenaMapHasNoMasterBattleOptions(payload.payload.arenaPatch.battlefield)
-                    )
-                  )
+                  || validPlayerCombatArenaPatch(payload.payload.arenaPatch)
                 )
+                && validPlayerCombatLiveBattlePatch(payload.payload)
               )
             )
             && (
@@ -291,8 +326,23 @@ service cloud.firestore {
                 && payload.payload is map
                 && (
                   !('battlefieldPatch' in payload.payload)
-                  || arenaMapHasNoMasterBattleOptions(payload.payload.battlefieldPatch)
+                  || (
+                    payload.payload.battlefieldPatch is map
+                    && arenaMapHasNoMasterBattleOptions(payload.payload.battlefieldPatch)
+                  )
                 )
+                && validPlayerCombatLiveBattlePatch(payload.payload)
+              )
+            )
+            && (
+              kind != 'arena_deploy_multi_ko_replacements'
+              || (
+                hasPayload
+                && 'payload' in payload
+                && payload.payload is map
+                && 'replacements' in payload.payload
+                && payload.payload.replacements is list
+                && payload.payload.replacements.size() > 0
               )
             )
             && (
