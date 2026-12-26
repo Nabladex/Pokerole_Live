@@ -1,12 +1,13 @@
 import { describe, expect, it } from 'vitest';
 import pokedexData from '../../../public/data/pokedex.json';
-import type { PokemonSpecies } from '../../types';
+import { DEFAULT_MANUAL_NEW_DAY_OPTIONS, type PokemonSpecies } from '../../types';
 import { makeTestPokemon, makeTestRoomDoc } from '../firestoreTestHarness';
 import {
   applyAdvanceExtendedCheckRoundInRoomDoc,
   applyCampaignJournalInRoomDoc,
   applyCloseExtendedCheckInRoomDoc,
   applyEvolutionInRoomDoc,
+  applyManualNewDayTickInRoomDoc,
   applyStartExtendedCheckInRoomDoc,
 } from './progression';
 
@@ -293,6 +294,77 @@ describe('roomHelpers/progression', () => {
       };
       expect(arenaField.combatLog).toHaveLength(1);
       expect(arenaField.combatLog[0].text).toContain('strumento tenuto consumato');
+    });
+  });
+
+  describe('applyManualNewDayTickInRoomDoc', () => {
+    it('normalizes corrupted roomDoc.sceneClock before advancing days', () => {
+      const docWithNaNClock = makeTestRoomDoc({
+        sceneClock: {
+          day: Number.NaN,
+          timeOfDay: 'night',
+          environment: 'cave',
+          sceneCount: -2,
+        },
+      });
+
+      const res = applyManualNewDayTickInRoomDoc(
+        docWithNaNClock,
+        {
+          targetPlayerIds: [],
+          options: {
+            ...DEFAULT_MANUAL_NEW_DAY_OPTIONS,
+            days: 2,
+          },
+          speciesMap: {},
+        },
+        'patch-day-nan',
+        1700000020000,
+      );
+
+      expect(res.applied).toBe(true);
+      expect(res.nextSceneClock).toEqual({
+        day: 3,
+        timeOfDay: 'night',
+        environment: 'cave',
+        sceneCount: 1,
+      });
+      expect(res.firestoreFields.sceneClock).toEqual(res.nextSceneClock);
+    });
+
+    it('guards non-finite and negative days and still returns normalized sceneClock', () => {
+      const docWithNegativeClock = makeTestRoomDoc({
+        sceneClock: {
+          day: -10,
+          timeOfDay: 'invalid' as never,
+          environment: 'invalid' as never,
+          sceneCount: Number.POSITIVE_INFINITY,
+        },
+      });
+
+      for (const badDays of [Number.POSITIVE_INFINITY, Number.NaN, -3]) {
+        const res = applyManualNewDayTickInRoomDoc(
+          docWithNegativeClock,
+          {
+            targetPlayerIds: [],
+            options: {
+              ...DEFAULT_MANUAL_NEW_DAY_OPTIONS,
+              days: badDays,
+            },
+            speciesMap: {},
+          },
+          'patch-day-bad',
+          1700000021000,
+        );
+
+        expect(res.applied).toBe(false);
+        expect(res.nextSceneClock).toEqual({
+          day: 1,
+          timeOfDay: 'day',
+          environment: 'open',
+          sceneCount: 1,
+        });
+      }
     });
   });
 });

@@ -1,4 +1,4 @@
-import { DEFAULT_SCENE_CLOCK } from '../../engine/outOfCombat';
+import { normalizeSceneClock } from '../../engine/sceneClock';
 import { createDefaultTurnTracker } from '../../engine/turnTracker';
 import { syncBattlefieldSides } from '../../engine/multiBattle';
 import type {
@@ -288,10 +288,9 @@ export function parseLiveRoomSnapshotJson(
           : {}),
         ...(isPlainObject(rawRoomData.sceneClock)
           ? {
-              sceneClock: {
-                ...DEFAULT_SCENE_CLOCK,
-                ...(rawRoomData.sceneClock as Partial<SceneClock>),
-              },
+              sceneClock: normalizeSceneClock(
+                rawRoomData.sceneClock as Partial<SceneClock>,
+              ),
             }
           : {}),
         campaignJournal: normalizeCampaignJournalState(rawRoomData.campaignJournal),
@@ -444,9 +443,11 @@ export function mergeSnapshotIntoRoomDoc(
     : [];
   const restoredNpcRoster =
     data.npcRoster !== undefined ? normalizeNpcRoster(data.npcRoster) : [];
-  const restoredSceneClock: SceneClock = isPlainObject(data.sceneClock)
-    ? { ...DEFAULT_SCENE_CLOCK, ...data.sceneClock }
-    : { ...DEFAULT_SCENE_CLOCK };
+  const restoredSceneClock: SceneClock = normalizeSceneClock(
+    isPlainObject(data.sceneClock)
+      ? (data.sceneClock as Partial<SceneClock>)
+      : undefined,
+  );
   const restoredDefenseMode: DefenseRuleMode =
     data.defenseMode === 'videogame' || data.defenseMode === 'tabletop'
       ? data.defenseMode

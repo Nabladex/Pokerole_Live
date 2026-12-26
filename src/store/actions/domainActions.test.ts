@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { createContestState } from '../../engine/contests';
-import type { PokemonInstance } from '../../types';
+import { DEFAULT_MANUAL_NEW_DAY_OPTIONS, type PokemonInstance } from '../../types';
 import { useGameStore } from '../useGameStore';
 import {
   clearArenaPendingReactions,
@@ -22,6 +22,7 @@ import {
   advanceLocalExtendedCheckRound,
   applyLocalGroupReward,
   closeLocalExtendedCheck,
+  runLocalManualNewDayTick,
   startLocalExtendedCheck,
   submitLocalExtendedCheckContribution,
 } from './progressionActions';
@@ -181,5 +182,61 @@ describe('Lazy store domain actions', () => {
     expect(useGameStore.getState().mapState.updatedAt).toBeGreaterThanOrEqual(
       beforeUpdatedAt,
     );
+  });
+
+  it('runLocalManualNewDayTick guards non-finite/negative days and normalizes sceneClock', () => {
+    useGameStore.setState({
+      sceneClock: {
+        day: Number.NaN,
+        timeOfDay: 'night',
+        environment: 'water',
+        sceneCount: -5,
+      },
+    });
+
+    const infReport = runLocalManualNewDayTick({
+      options: {
+        ...DEFAULT_MANUAL_NEW_DAY_OPTIONS,
+        days: Number.POSITIVE_INFINITY,
+      },
+      speciesMap: {},
+    });
+    expect(infReport.daysAdvanced).toBe(0);
+    expect(useGameStore.getState().sceneClock).toEqual({
+      day: 1,
+      timeOfDay: 'night',
+      environment: 'water',
+      sceneCount: 1,
+    });
+
+    const nanReport = runLocalManualNewDayTick({
+      options: {
+        ...DEFAULT_MANUAL_NEW_DAY_OPTIONS,
+        days: Number.NaN,
+      },
+      speciesMap: {},
+    });
+    expect(nanReport.daysAdvanced).toBe(0);
+    expect(useGameStore.getState().sceneClock.day).toBe(1);
+
+    const negReport = runLocalManualNewDayTick({
+      options: {
+        ...DEFAULT_MANUAL_NEW_DAY_OPTIONS,
+        days: -4,
+      },
+      speciesMap: {},
+    });
+    expect(negReport.daysAdvanced).toBe(0);
+    expect(useGameStore.getState().sceneClock.day).toBe(1);
+
+    const validReport = runLocalManualNewDayTick({
+      options: {
+        ...DEFAULT_MANUAL_NEW_DAY_OPTIONS,
+        days: 2,
+      },
+      speciesMap: {},
+    });
+    expect(validReport.daysAdvanced).toBe(2);
+    expect(useGameStore.getState().sceneClock.day).toBe(3);
   });
 });
