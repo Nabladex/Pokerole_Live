@@ -1096,7 +1096,7 @@ test('enforces defense-in-depth payload validation for arena_apply_move_stat_cha
   );
 });
 
-test('unbound non-Master player seat reclaim allows bounded authUid binding and blocks hijacking, tampering, or Master seat claims', async () => {
+test('unbound non-Master player seats require Master-mediated binding via reclaim_player_seat intent and block direct client updateDoc claims', async () => {
   const masterDb = testEnv.authenticatedContext(MASTER_UID).firestore();
   const newDeviceUid = 'uid-player-new-device';
   const newDeviceDb = testEnv.authenticatedContext(newDeviceUid).firestore();
@@ -1114,6 +1114,19 @@ test('unbound non-Master player seat reclaim allows bounded authUid binding and 
       authUid: newDeviceUid,
       updatedAt: 8000,
       lastPatchId: 'hijack-bound',
+    }),
+  );
+
+  // Cannot submit reclaim_player_seat intent while player-1 is still bound
+  await assertFails(
+    setDoc(doc(newDeviceDb, 'rooms', ROOM_CODE, 'intents', 'intent-reclaim-bound'), {
+      id: 'intent-reclaim-bound',
+      kind: 'reclaim_player_seat',
+      playerId: 'player-1',
+      authUid: newDeviceUid,
+      status: 'pending',
+      createdAt: 8000,
+      payload: { trainerName: 'Ash' },
     }),
   );
 
@@ -1135,54 +1148,126 @@ test('unbound non-Master player seat reclaim allows bounded authUid binding and 
     }),
   );
 
-  // 4. Signed-in player cannot claim unbound seat for someone else's UID or leave authUid null
+  // 4. Signed-in non-Master player CANNOT directly claim an unbound seat (authUid == null) via updateDoc
+  await assertFails(
+    updateDoc(p1RefAsNewDevice, {
+      authUid: newDeviceUid,
+      updatedAt: 8003,
+      lastPatchId: 'direct-reclaim-blocked',
+    }),
+  );
   await assertFails(
     updateDoc(p1RefAsNewDevice, {
       authUid: PLAYER2_UID,
-      updatedAt: 8003,
+      updatedAt: 8004,
       lastPatchId: 'forged-uid-claim',
     }),
   );
   await assertFails(
     updateDoc(p1RefAsNewDevice, {
       authUid: null,
-      updatedAt: 8004,
+      updatedAt: 8005,
       lastPatchId: 'null-uid-claim',
     }),
   );
 
-  // 5. Signed-in player cannot modify gameplay or identity fields while claiming an unbound seat
+  // 5. Signed-in non-Master player cannot modify gameplay or identity fields on an unbound seat
   const forbiddenTamperPayloads = [
-    { authUid: newDeviceUid, money: 99999, updatedAt: 8005, lastPatchId: 'tamper-money' },
-    { authUid: newDeviceUid, trainerName: 'Hacked', updatedAt: 8006, lastPatchId: 'tamper-name' },
-    { authUid: newDeviceUid, team: [{ speciesId: 'mewtwo' }], updatedAt: 8007, lastPatchId: 'tamper-team' },
-    { authUid: newDeviceUid, pcBox: [], updatedAt: 8008, lastPatchId: 'tamper-box' },
-    { authUid: newDeviceUid, role: 'master', updatedAt: 8009, lastPatchId: 'tamper-role' },
-    { authUid: newDeviceUid, playerId: 'player-2', updatedAt: 8010, lastPatchId: 'tamper-id' },
+    { authUid: newDeviceUid, money: 99999, updatedAt: 8006, lastPatchId: 'tamper-money' },
+    { authUid: newDeviceUid, trainerName: 'Hacked', updatedAt: 8007, lastPatchId: 'tamper-name' },
+    { authUid: newDeviceUid, team: [{ speciesId: 'mewtwo' }], updatedAt: 8008, lastPatchId: 'tamper-team' },
+    { authUid: newDeviceUid, pcBox: [], updatedAt: 8009, lastPatchId: 'tamper-box' },
+    { authUid: newDeviceUid, role: 'master', updatedAt: 8010, lastPatchId: 'tamper-role' },
+    { authUid: newDeviceUid, playerId: 'player-2', updatedAt: 8011, lastPatchId: 'tamper-id' },
   ];
   for (const payload of forbiddenTamperPayloads) {
     await assertFails(updateDoc(p1RefAsNewDevice, payload));
   }
 
-  // 6. Valid bounded reclaim of unbound seat (authUid == null) succeeds
+  // 6. Signed-in non-Master player CAN submit a bounded reclaim_player_seat intent for the unbound seat
   await assertSucceeds(
-    updateDoc(p1RefAsNewDevice, {
+    setDoc(doc(newDeviceDb, 'rooms', ROOM_CODE, 'intents', 'intent-reclaim-ok'), {
+      id: 'intent-reclaim-ok',
+      kind: 'reclaim_player_seat',
+      playerId: 'player-1',
       authUid: newDeviceUid,
-      updatedAt: 8011,
-      lastPatchId: 'reclaim-ok',
+      status: 'pending',
+      createdAt: 8012,
+      payload: { trainerName: 'Ash' },
     }),
   );
 
-  // 7. Once reclaimed, another player can no longer claim or overwrite player-1
+  // Invalid reclaim_player_seat payloads (missing trainerName, empty trainerName, extra fields) fail
+  await assertFails(
+    setDoc(doc(newDeviceDb, 'rooms', ROOM_CODE, 'intents', 'intent-reclaim-empty'), {
+      id: 'intent-reclaim-empty',
+      kind: 'reclaim_player_seat',
+      playerId: 'player-1',
+      authUid: newDeviceUid,
+      status: 'pending',
+      createdAt: 8013,
+      payload: { trainerName: '' },
+    }),
+  );
+  await assertFails(
+    setDoc(doc(newDeviceDb, 'rooms', ROOM_CODE, 'intents', 'intent-reclaim-extra'), {
+      id: 'intent-reclaim-extra',
+      kind: 'reclaim_player_seat',
+      playerId: 'player-1',
+      authUid: newDeviceUid,
+      status: 'pending',
+      createdAt: 8014,
+      payload: { trainerName: 'Ash', money: 99999 },
+    }),
+  );
+
+  // A user who already owns a plr_<uid> seat cannot submit a reclaim_player_seat intent
+  const alreadyBoundUid = 'uid-already-bound-seat';
+  const alreadyBoundDb = testEnv.authenticatedContext(alreadyBoundUid).firestore();
+  await assertSucceeds(
+    setDoc(
+      doc(alreadyBoundDb, 'rooms', ROOM_CODE, 'players', `plr_${alreadyBoundUid}`),
+      buildPlayerDoc(`plr_${alreadyBoundUid}`, alreadyBoundUid, 'AlreadySeated'),
+    ),
+  );
+  await assertFails(
+    setDoc(doc(alreadyBoundDb, 'rooms', ROOM_CODE, 'intents', 'intent-reclaim-dup'), {
+      id: 'intent-reclaim-dup',
+      kind: 'reclaim_player_seat',
+      playerId: 'player-1',
+      authUid: alreadyBoundUid,
+      status: 'pending',
+      createdAt: 8015,
+      payload: { trainerName: 'Ash' },
+    }),
+  );
+
+  // 7. Master approves and binds player-1's authUid to newDeviceUid
+  await assertSucceeds(
+    updateDoc(p1RefAsMaster, {
+      authUid: newDeviceUid,
+      updatedAt: 8016,
+      lastPatchId: 'master-bind-ok',
+    }),
+  );
+
+  // 8. Once Master-bound, newDeviceUid can update their own seat, while another player cannot overwrite it
+  await assertSucceeds(
+    updateDoc(p1RefAsNewDevice, {
+      money: 550,
+      updatedAt: 8017,
+      lastPatchId: 'post-bind-owner-ok',
+    }),
+  );
   await assertFails(
     updateDoc(p1RefAsP2, {
       authUid: PLAYER2_UID,
-      updatedAt: 8012,
+      updatedAt: 8018,
       lastPatchId: 'post-reclaim-hijack',
     }),
   );
 
-  // 8. Unbound seat where authUid key is completely absent (legacy doc) can also be claimed with bounded keys
+  // 9. Unbound seat where authUid key is completely absent (legacy doc) ALSO blocks direct updateDoc claims
   await testEnv.withSecurityRulesDisabled(async (ctx) => {
     const db = ctx.firestore();
     await setDoc(doc(db, 'rooms', ROOM_CODE, 'players', 'player-legacy-no-uid'), {
@@ -1214,32 +1299,54 @@ test('unbound non-Master player seat reclaim allows bounded authUid binding and 
     });
   });
 
-  await assertSucceeds(
+  await assertFails(
     updateDoc(doc(newDeviceDb, 'rooms', ROOM_CODE, 'players', 'player-legacy-no-uid'), {
       authUid: newDeviceUid,
-      updatedAt: 8013,
-      lastPatchId: 'legacy-reclaim-ok',
+      updatedAt: 8019,
+      lastPatchId: 'legacy-reclaim-blocked',
     }),
   );
 
-  // 9. Non-Master can NEVER claim the host seat or any seat with role == 'master', even if authUid is null
+  // 10. Non-Master can NEVER claim or request reclaim for the host seat or any seat with role == 'master', even if authUid is null
   await assertFails(
     updateDoc(doc(newDeviceDb, 'rooms', ROOM_CODE, 'players', 'master-host'), {
       authUid: newDeviceUid,
-      updatedAt: 8014,
+      updatedAt: 8020,
       lastPatchId: 'claim-host-fail',
     }),
   );
   await assertFails(
     updateDoc(doc(newDeviceDb, 'rooms', ROOM_CODE, 'players', 'rogue-master'), {
       authUid: newDeviceUid,
-      updatedAt: 8015,
+      updatedAt: 8021,
       lastPatchId: 'claim-master-role-fail',
+    }),
+  );
+  await assertFails(
+    setDoc(doc(newDeviceDb, 'rooms', ROOM_CODE, 'intents', 'intent-reclaim-host-fail'), {
+      id: 'intent-reclaim-host-fail',
+      kind: 'reclaim_player_seat',
+      playerId: 'master-host',
+      authUid: newDeviceUid,
+      status: 'pending',
+      createdAt: 8022,
+      payload: { trainerName: 'Prof. Oak' },
+    }),
+  );
+  await assertFails(
+    setDoc(doc(newDeviceDb, 'rooms', ROOM_CODE, 'intents', 'intent-reclaim-rogue-fail'), {
+      id: 'intent-reclaim-rogue-fail',
+      kind: 'reclaim_player_seat',
+      playerId: 'rogue-master',
+      authUid: newDeviceUid,
+      status: 'pending',
+      createdAt: 8023,
+      payload: { trainerName: 'FakeMaster' },
     }),
   );
 });
 
-test('enforces UID-bound player creation, blocks duplicate player docs per UID, and preserves legacy root self-migration', async () => {
+test('enforces UID-bound player creation, blocks unbound root player claims and forged legacy self-migration, and preserves already-bound migration', async () => {
   const p3Uid = 'uid-player-3';
   const p3Id = `plr_${p3Uid}`;
   const p3Db = testEnv.authenticatedContext(p3Uid).firestore();
@@ -1282,7 +1389,48 @@ test('enforces UID-bound player creation, blocks duplicate player docs per UID, 
     ),
   );
 
-  // Legacy root player self-migration succeeds when matching root players entry exists
+  // Unbound root player entries (authUid absent or null, e.g. after snapshot restore) CANNOT be claimed via setDoc
+  const intruderUid = 'uid-root-intruder';
+  const intruderDb = testEnv.authenticatedContext(intruderUid).firestore();
+  await testEnv.withSecurityRulesDisabled(async (ctx) => {
+    const db = ctx.firestore();
+    const rootNoUid = buildPlayerDoc('snapshot-unbound-1', intruderUid, 'RestoredBrock');
+    delete rootNoUid.authUid;
+    await updateDoc(doc(db, 'rooms', ROOM_CODE), {
+      'players.snapshot-unbound-1': rootNoUid,
+      'players.snapshot-null-uid': {
+        ...buildPlayerDoc('snapshot-null-uid', intruderUid, 'ReleasedMisty'),
+        authUid: null,
+      },
+    });
+  });
+  await assertFails(
+    setDoc(
+      doc(intruderDb, 'rooms', ROOM_CODE, 'players', 'snapshot-unbound-1'),
+      buildPlayerDoc('snapshot-unbound-1', intruderUid, 'RestoredBrock'),
+    ),
+  );
+  await assertFails(
+    setDoc(
+      doc(intruderDb, 'rooms', ROOM_CODE, 'players', 'snapshot-null-uid'),
+      buildPlayerDoc('snapshot-null-uid', intruderUid, 'ReleasedMisty'),
+    ),
+  );
+
+  // Unbound root player CAN request Master-mediated binding via reclaim_player_seat intent
+  await assertSucceeds(
+    setDoc(doc(intruderDb, 'rooms', ROOM_CODE, 'intents', 'intent-reclaim-root-ok'), {
+      id: 'intent-reclaim-root-ok',
+      kind: 'reclaim_player_seat',
+      playerId: 'snapshot-unbound-1',
+      authUid: intruderUid,
+      status: 'pending',
+      createdAt: 8500,
+      payload: { trainerName: 'RestoredBrock' },
+    }),
+  );
+
+  // Already-bound legacy root player self-migration FAILS if gameplay fields are forged, and SUCCEEDS when matching root state
   const legacyUid = 'uid-legacy-player';
   const legacyDb = testEnv.authenticatedContext(legacyUid).firestore();
   await testEnv.withSecurityRulesDisabled(async (ctx) => {
@@ -1291,6 +1439,12 @@ test('enforces UID-bound player creation, blocks duplicate player docs per UID, 
       'players.legacy-slot-1': buildPlayerDoc('legacy-slot-1', legacyUid, 'LegacyRed'),
     });
   });
+  await assertFails(
+    setDoc(doc(legacyDb, 'rooms', ROOM_CODE, 'players', 'legacy-slot-1'), {
+      ...buildPlayerDoc('legacy-slot-1', legacyUid, 'LegacyRed'),
+      money: 999999,
+    }),
+  );
   await assertSucceeds(
     setDoc(
       doc(legacyDb, 'rooms', ROOM_CODE, 'players', 'legacy-slot-1'),
@@ -1469,6 +1623,42 @@ test('enforces arena.lockManualPokedexAdd on player pokedex and eggs updates whi
     setDoc(doc(p5Db, 'rooms', ROOM_CODE, 'players', p5Id), {
       ...buildPlayerDoc(p5Id, p5Uid, 'CleanJoin'),
       pokedex: { seenSpeciesIds: [], caughtSpeciesIds: [] },
+      eggs: [],
+    }),
+  );
+
+  // 5b. When locked, legacy root self-migration CANNOT bypass lockManualPokedexAdd by forging pokedex or eggs
+  const legacyLockedUid = 'uid-legacy-locked';
+  const legacyLockedDb = testEnv.authenticatedContext(legacyLockedUid).firestore();
+  await testEnv.withSecurityRulesDisabled(async (ctx) => {
+    const db = ctx.firestore();
+    await updateDoc(doc(db, 'rooms', ROOM_CODE), {
+      'players.legacy-locked-slot': {
+        ...buildPlayerDoc('legacy-locked-slot', legacyLockedUid, 'LegacyLocked'),
+        pokedex: { seenSpeciesIds: ['charmander'], caughtSpeciesIds: ['charmander'] },
+        eggs: [],
+      },
+    });
+  });
+  await assertFails(
+    setDoc(doc(legacyLockedDb, 'rooms', ROOM_CODE, 'players', 'legacy-locked-slot'), {
+      ...buildPlayerDoc('legacy-locked-slot', legacyLockedUid, 'LegacyLocked'),
+      pokedex: { seenSpeciesIds: ['charmander', 'mewtwo'], caughtSpeciesIds: ['charmander', 'mewtwo'] },
+      eggs: [],
+    }),
+  );
+  await assertFails(
+    setDoc(doc(legacyLockedDb, 'rooms', ROOM_CODE, 'players', 'legacy-locked-slot'), {
+      ...buildPlayerDoc('legacy-locked-slot', legacyLockedUid, 'LegacyLocked'),
+      pokedex: { seenSpeciesIds: ['charmander'], caughtSpeciesIds: ['charmander'] },
+      eggs: [{ id: 'egg-forged', label: 'Forged', daysRemaining: 1, totalDays: 1, createdAt: 9105 }],
+    }),
+  );
+  // Exact match of already-bound root player state succeeds without bypassing lock
+  await assertSucceeds(
+    setDoc(doc(legacyLockedDb, 'rooms', ROOM_CODE, 'players', 'legacy-locked-slot'), {
+      ...buildPlayerDoc('legacy-locked-slot', legacyLockedUid, 'LegacyLocked'),
+      pokedex: { seenSpeciesIds: ['charmander'], caughtSpeciesIds: ['charmander'] },
       eggs: [],
     }),
   );

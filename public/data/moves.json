@@ -17,7 +17,12 @@
     "chanceEffects": [
       {
         "dice": 5,
-        "descriptionIt": "5 Dadi Opp.: Ridurre di 1 la difesa speciale del bersaglio"
+        "descriptionIt": "5 Dadi Opp.: Ridurre di 1 la difesa speciale del bersaglio",
+        "statChange": {
+          "target": "foe",
+          "stat": "spDefense",
+          "delta": -1
+        }
       }
     ],
     "effectIt": "Bersaglio Singolo. Mossa Esclusiva. Tira 5 Dadi Opportunità per Ridurre di 1 la Difesa Speciale del Bersaglio. *Questo effetto può essere accumulato fino a 3 volte per Bersaglio. L'Utilizzatore si avvolge in una luce accecante e scaglia un raggio luminoso contro l'avversario. Questo bagliore priva il bersaglio di ogni forza per resistere al prossimo assalto."
@@ -113,7 +118,12 @@
     "chanceEffects": [
       {
         "dice": 1,
-        "descriptionIt": "1 Dado Opp.: Ridurre di 1 la difesa speciale dei bersagli colpiti"
+        "descriptionIt": "1 Dado Opp.: Ridurre di 1 la difesa speciale dei bersagli colpiti",
+        "statChange": {
+          "target": "foe",
+          "stat": "spDefense",
+          "delta": -1
+        }
       }
     ],
     "effectIt": "Bersaglia Tutti gli Avversari a Portata. Tira 1 Dado Opportunità per Ridurre di 1 la Difesa Speciale dei bersagli colpiti.",
@@ -597,7 +607,12 @@
     "chanceEffects": [
       {
         "dice": 1,
-        "descriptionIt": "1 Dado Opp.: Aumentare di 1 la difesa dell'utilizzatore"
+        "descriptionIt": "1 Dado Opp.: Aumentare di 1 la difesa dell'utilizzatore",
+        "statChange": {
+          "target": "self",
+          "stat": "defense",
+          "delta": 1
+        }
       }
     ],
     "effectIt": "Bersaglio Singolo. Bassa Precisione 1. Tira 1 Dado Opportunità per Aumentare di 1 la Difesa dell'Utilizzatore.",
@@ -1615,7 +1630,19 @@
     "chanceEffects": [
       {
         "dice": 3,
-        "descriptionIt": "3 Dadi Opp.: Aumentare di 1 la difesa e la difesa speciale dell'utilizzatore"
+        "descriptionIt": "3 Dadi Opp.: Aumentare di 1 la difesa e la difesa speciale dell'utilizzatore",
+        "statChanges": [
+          {
+            "target": "self",
+            "stat": "spDefense",
+            "delta": 1
+          },
+          {
+            "target": "self",
+            "stat": "defense",
+            "delta": 1
+          }
+        ]
       }
     ],
     "effectIt": "Bersaglio Singolo. Tira 3 Dadi Opportunità per Aumentare di 1 la Difesa e la Difesa Speciale dell'Utilizzatore.",
@@ -1807,7 +1834,12 @@
     "chanceEffects": [
       {
         "dice": 1,
-        "descriptionIt": "1 Dado Opp.: Ridurre di 1 la destrezza del bersaglio"
+        "descriptionIt": "1 Dado Opp.: Ridurre di 1 la destrezza del bersaglio",
+        "statChange": {
+          "target": "foe",
+          "stat": "dexterity",
+          "delta": -1
+        }
       }
     ],
     "effectIt": "Bersaglio Singolo. Tira 1 Dado Opportunità per Ridurre di 1 la Destrezza del Bersaglio.",
@@ -1848,7 +1880,12 @@
     "chanceEffects": [
       {
         "dice": 1,
-        "descriptionIt": "1 Dado Opp.: Ridurre di 1 la destrezza dei bersagli colpiti"
+        "descriptionIt": "1 Dado Opp.: Ridurre di 1 la destrezza dei bersagli colpiti",
+        "statChange": {
+          "target": "foe",
+          "stat": "dexterity",
+          "delta": -1
+        }
       }
     ],
     "effectIt": "Bersaglia Tutti gli Avversari a Portata. Tira 1 Dado Opportunità per Ridurre di 1 la Destrezza dei bersagli colpiti.",
@@ -2689,7 +2726,12 @@
     "chanceEffects": [
       {
         "dice": 1,
-        "descriptionIt": "1 Dado Opp.: Ridurre di 1 la difesa speciale del bersaglio"
+        "descriptionIt": "1 Dado Opp.: Ridurre di 1 la difesa speciale del bersaglio",
+        "statChange": {
+          "target": "foe",
+          "stat": "spDefense",
+          "delta": -1
+        }
       }
     ],
     "effectIt": "Bersaglio Singolo. Tira 1 Dado Opportunità per Ridurre di 1 la Difesa Speciale del Bersaglio.",
@@ -2845,7 +2887,12 @@
     "chanceEffects": [
       {
         "dice": 1,
-        "descriptionIt": "1 Dado Opp.: Ridurre di 1 la forza del bersaglio"
+        "descriptionIt": "1 Dado Opp.: Ridurre di 1 la forza del bersaglio",
+        "statChange": {
+          "target": "foe",
+          "stat": "strength",
+          "delta": -1
+        }
       }
     ],
     "effectIt": "Bersaglio Singolo. Bassa Precisione 1. Tira 1 Dadi Opportunità per Ridurre di 1 la Forza del Bersaglio.",
@@ -3068,7 +3115,12 @@
     "chanceEffects": [
       {
         "dice": 3,
-        "descriptionIt": "3 Dadi Opp.: Ridurre di 1 la difesa del bersaglio"
+        "descriptionIt": "3 Dadi Opp.: Ridurre di 1 la difesa del bersaglio",
+        "statChange": {
+          "target": "foe",
+          "stat": "defense",
+          "delta": -1
+        }
       }
     ],
     "effectIt": "Bersaglio Singolo. Bassa Precisione 3. Tira 3 Dadi Opportunità per Ridurre di 1 la Difesa del Bersaglio.",
@@ -3505,7 +3557,12 @@
     "chanceEffects": [
       {
         "dice": 1,
-        "descriptionIt": "1 Dado Opp.: Ridurre di 1 la difesa del bersaglio"
+        "descriptionIt": "1 Dado Opp.: Ridurre di 1 la difesa del bersaglio",
+        "statChange": {
+          "target": "foe",
+          "stat": "defense",
+          "delta": -1
+        }
       }
     ],
     "effectIt": "Bersaglio Singolo. Tipo Taglio. Tira 1 Dado Opportunità per Ridurre di 1 la Difesa del Bersaglio.",
@@ -4426,7 +4483,12 @@
     "chanceEffects": [
       {
         "dice": 5,
-        "descriptionIt": "5 Dadi Opp.: Aumentare di 2 la difesa dell'utilizzatore"
+        "descriptionIt": "5 Dadi Opp.: Aumentare di 2 la difesa dell'utilizzatore",
+        "statChange": {
+          "target": "self",
+          "stat": "defense",
+          "delta": 2
+        }
       }
     ],
     "effectIt": "Bersaglia Tutti gli Avversari a Portata. A Distanza. Tira 5 Dadi Opportunità per Aumentare di 2 la Difesa dell'Utilizzatore.",
@@ -5393,7 +5455,12 @@
     "chanceEffects": [
       {
         "dice": 1,
-        "descriptionIt": "1 Dado Opp.: Ridurre di 1 la difesa speciale del bersaglio"
+        "descriptionIt": "1 Dado Opp.: Ridurre di 1 la difesa speciale del bersaglio",
+        "statChange": {
+          "target": "foe",
+          "stat": "spDefense",
+          "delta": -1
+        }
       }
     ],
     "effectIt": "Bersaglio Singolo. Tipo Proiettile. Tira 1 Dado Opportunità per Ridurre di 1 la Difesa Speciale del Bersaglio.",
@@ -5859,7 +5926,12 @@
     "chanceEffects": [
       {
         "dice": 3,
-        "descriptionIt": "3 Dadi Opp.: Rimuovere 1 successo da tutti i tiri di precisione dei bersagli colpiti"
+        "descriptionIt": "3 Dadi Opp.: Rimuovere 1 successo da tutti i tiri di precisione dei bersagli colpiti",
+        "statChange": {
+          "target": "foe",
+          "stat": "accuracy",
+          "delta": -1
+        }
       }
     ],
     "effectIt": "Bersaglia Tutti gli Avversari a Portata. Bassa Precisione 2. Tira 3 Dadi Opportunità per Rimuovere 1 Successo da tutti i Tiri di Precisione dei bersagli colpiti.",
@@ -5954,7 +6026,12 @@
     "chanceEffects": [
       {
         "dice": 1,
-        "descriptionIt": "1 Dado Opp.: Aumentare di 1 la forza dell'utilizzatore"
+        "descriptionIt": "1 Dado Opp.: Aumentare di 1 la forza dell'utilizzatore",
+        "statChange": {
+          "target": "self",
+          "stat": "strength",
+          "delta": 1
+        }
       }
     ],
     "effectIt": "Bersaglio Singolo. Bassa Precisione 1. Tira 1 Dado Opportunità per Aumentare di 1 la Forza dell'Utilizzatore.",
@@ -6244,7 +6321,12 @@
     "chanceEffects": [
       {
         "dice": 1,
-        "descriptionIt": "1 Dado Opp.: Ridurre di 1 la difesa speciale dell'avversario"
+        "descriptionIt": "1 Dado Opp.: Ridurre di 1 la difesa speciale dell'avversario",
+        "statChange": {
+          "target": "foe",
+          "stat": "spDefense",
+          "delta": -1
+        }
       }
     ],
     "effectIt": "Bersaglio Singolo. Bassa Precisione 2. Tipo Proiettile. Tira 1 Dado Opportunità per Ridurre di 1 la Difesa Speciale dell'Avversario.",
@@ -6497,7 +6579,12 @@
     "chanceEffects": [
       {
         "dice": 3,
-        "descriptionIt": "3 Dadi Opp.: Ridurre di 1 lo speciale del bersaglio"
+        "descriptionIt": "3 Dadi Opp.: Ridurre di 1 lo speciale del bersaglio",
+        "statChange": {
+          "target": "foe",
+          "stat": "special",
+          "delta": -1
+        }
       }
     ],
     "effectIt": "Bersaglio Singolo. Tira 3 Dadi Opportunità per Ridurre di 1 lo Speciale del Bersaglio.",
@@ -6561,7 +6648,34 @@
     "chanceEffects": [
       {
         "dice": 1,
-        "descriptionIt": "1 Dado Opp.: Aumentare di 1 forza, destrezza, speciale, difesa e difesa speciale dell'utilizzatore"
+        "descriptionIt": "1 Dado Opp.: Aumentare di 1 forza, destrezza, speciale, difesa e difesa speciale dell'utilizzatore",
+        "statChanges": [
+          {
+            "target": "self",
+            "stat": "spDefense",
+            "delta": 1
+          },
+          {
+            "target": "self",
+            "stat": "defense",
+            "delta": 1
+          },
+          {
+            "target": "self",
+            "stat": "strength",
+            "delta": 1
+          },
+          {
+            "target": "self",
+            "stat": "dexterity",
+            "delta": 1
+          },
+          {
+            "target": "self",
+            "stat": "special",
+            "delta": 1
+          }
+        ]
       }
     ],
     "effectIt": "Bersaglio Singolo. Tira 1 Dado Opportunità per Aumentare di 1 Forza, Destrezza, Speciale, Difesa e Difesa Speciale dell'Utilizzatore.",
@@ -6611,7 +6725,12 @@
     "chanceEffects": [
       {
         "dice": 5,
-        "descriptionIt": "5 Dadi Opp.: Ridurre di 1 lo speciale del bersaglio"
+        "descriptionIt": "5 Dadi Opp.: Ridurre di 1 lo speciale del bersaglio",
+        "statChange": {
+          "target": "foe",
+          "stat": "special",
+          "delta": -1
+        }
       }
     ],
     "effectIt": "Bersaglio Singolo. Mossa Esclusiva. Tipo Proiettile. Tira 5 Dadi Opportunità per Ridurre di 1 lo Speciale del Bersaglio. *Questo effetto può essere accumulato fino a 3 volte per Bersaglio.",
@@ -6958,7 +7077,34 @@
     "chanceEffects": [
       {
         "dice": 1,
-        "descriptionIt": "1 Dado Opp.: Aumentare di 1 la forza, destrezza, speciale, difesa e difesa speciale dell'utilizzatore"
+        "descriptionIt": "1 Dado Opp.: Aumentare di 1 la forza, destrezza, speciale, difesa e difesa speciale dell'utilizzatore",
+        "statChanges": [
+          {
+            "target": "self",
+            "stat": "spDefense",
+            "delta": 1
+          },
+          {
+            "target": "self",
+            "stat": "defense",
+            "delta": 1
+          },
+          {
+            "target": "self",
+            "stat": "strength",
+            "delta": 1
+          },
+          {
+            "target": "self",
+            "stat": "dexterity",
+            "delta": 1
+          },
+          {
+            "target": "self",
+            "stat": "special",
+            "delta": 1
+          }
+        ]
       }
     ],
     "effectIt": "Bersaglio Singolo. Tipo Vento. Tira 1 Dado Opportunità per Aumentare di 1 la Forza, Destrezza, Speciale, Difesa e Difesa Speciale dell'Utilizzatore.",
@@ -7525,7 +7671,12 @@
     "chanceEffects": [
       {
         "dice": 1,
-        "descriptionIt": "1 Dado Opp.: Ridurre di 1 la difesa speciale del bersaglio"
+        "descriptionIt": "1 Dado Opp.: Ridurre di 1 la difesa speciale del bersaglio",
+        "statChange": {
+          "target": "foe",
+          "stat": "spDefense",
+          "delta": -1
+        }
       }
     ],
     "effectIt": "Bersaglio Singolo. Tira 1 Dado Opportunità per Ridurre di 1 la Difesa Speciale del Bersaglio.",
@@ -8053,7 +8204,12 @@
     "chanceEffects": [
       {
         "dice": 2,
-        "descriptionIt": "2 Dadi Opp.: Ridurre di 1 la difesa del bersaglio"
+        "descriptionIt": "2 Dadi Opp.: Ridurre di 1 la difesa del bersaglio",
+        "statChange": {
+          "target": "foe",
+          "stat": "defense",
+          "delta": -1
+        }
       }
     ],
     "effectIt": "Bersaglio Singolo. Danno Letale. Tira 2 Dadi Opportunità per Ridurre di 1 la Difesa del Bersaglio.",
@@ -8507,7 +8663,12 @@
     "chanceEffects": [
       {
         "dice": 4,
-        "descriptionIt": "4 Dadi Opp.: Ridurre di 2 la difesa speciale del bersaglio"
+        "descriptionIt": "4 Dadi Opp.: Ridurre di 2 la difesa speciale del bersaglio",
+        "statChange": {
+          "target": "foe",
+          "stat": "spDefense",
+          "delta": -2
+        }
       }
     ],
     "effectIt": "Bersaglio Singolo. Danno Letale. Mossa Esclusiva. Tira 4 Dadi Opportunità per Ridurre di 2 la Difesa Speciale del Bersaglio.",
@@ -9265,7 +9426,12 @@
     "chanceEffects": [
       {
         "dice": 1,
-        "descriptionIt": "1 Dado Opp.: Ridurre di 1 la destrezza del bersaglio"
+        "descriptionIt": "1 Dado Opp.: Ridurre di 1 la destrezza del bersaglio",
+        "statChange": {
+          "target": "foe",
+          "stat": "dexterity",
+          "delta": -1
+        }
       }
     ],
     "effectIt": "Bersaglio Singolo. Questa Mossa infligge Danno Neutrale. Tira 1 Dado Opportunità per Ridurre di 1 la Destrezza del Bersaglio.",
@@ -10259,7 +10425,12 @@
     "chanceEffects": [
       {
         "dice": 2,
-        "descriptionIt": "2 Dadi Opp.: Aumentare di 1 la forza dell'utilizzatore"
+        "descriptionIt": "2 Dadi Opp.: Aumentare di 1 la forza dell'utilizzatore",
+        "statChange": {
+          "target": "self",
+          "stat": "strength",
+          "delta": 1
+        }
       }
     ],
     "effectIt": "Bersaglio Singolo. Bassa Precisione 1. Tipo Pugno. Tira 2 Dadi Opportunità per Aumentare di 1 la Forza dell'Utilizzatore.",
@@ -10928,7 +11099,12 @@
     "chanceEffects": [
       {
         "dice": 5,
-        "descriptionIt": "5 Dadi Opp.: Rimuovere 1 successo da tutti i tiri di precisione dell'avversario"
+        "descriptionIt": "5 Dadi Opp.: Rimuovere 1 successo da tutti i tiri di precisione dell'avversario",
+        "statChange": {
+          "target": "foe",
+          "stat": "accuracy",
+          "delta": -1
+        }
       }
     ],
     "effectIt": "Bersaglio Singolo. Bassa Precisione 2. Tipo Proiettile. Tira 5 Dadi Opportunità per Rimuovere 1 Successo da tutti i Tiri di Precisione dell'Avversario.",
@@ -11273,7 +11449,12 @@
     "chanceEffects": [
       {
         "dice": 2,
-        "descriptionIt": "2 Dadi Opp.: Ridurre di 1 la difesa dell'avversario"
+        "descriptionIt": "2 Dadi Opp.: Ridurre di 1 la difesa dell'avversario",
+        "statChange": {
+          "target": "foe",
+          "stat": "defense",
+          "delta": -1
+        }
       }
     ],
     "effectIt": "Bersaglio Singolo. Tira 2 Dadi Opportunità per Ridurre di 1 la Difesa dell'Avversario.",
@@ -11389,7 +11570,12 @@
     "chanceEffects": [
       {
         "dice": 1,
-        "descriptionIt": "1 Dado Opp.: Ridurre di 1 la difesa speciale del bersaglio"
+        "descriptionIt": "1 Dado Opp.: Ridurre di 1 la difesa speciale del bersaglio",
+        "statChange": {
+          "target": "foe",
+          "stat": "spDefense",
+          "delta": -1
+        }
       }
     ],
     "effectIt": "Bersaglio Singolo. Tipo Proiettile. Tira 1 Dado Opportunità per Ridurre di 1 la Difesa Speciale del Bersaglio.",
@@ -11467,7 +11653,12 @@
     "chanceEffects": [
       {
         "dice": 3,
-        "descriptionIt": "3 Dadi Opp.: Rimuovere 1 successo da tutti i tiri di precisione del bersaglio"
+        "descriptionIt": "3 Dadi Opp.: Rimuovere 1 successo da tutti i tiri di precisione del bersaglio",
+        "statChange": {
+          "target": "foe",
+          "stat": "accuracy",
+          "delta": -1
+        }
       }
     ],
     "effectIt": "Bersaglio Singolo. Bassa Precisione 2. Tipo Proiettile. Tira 3 Dado Opportunità Rimuovere 1 Successo da tutti i Tiri di Precisione del Bersaglio.",
@@ -12187,7 +12378,12 @@
     "chanceEffects": [
       {
         "dice": 1,
-        "descriptionIt": "1 Dado Opp.: Ridurre di 1 la difesa speciale del bersaglio"
+        "descriptionIt": "1 Dado Opp.: Ridurre di 1 la difesa speciale del bersaglio",
+        "statChange": {
+          "target": "foe",
+          "stat": "spDefense",
+          "delta": -1
+        }
       }
     ],
     "effectIt": "Bersaglio Singolo. Tira 1 Dado Opportunità per Ridurre di 1 la Difesa Speciale del Bersaglio.",
@@ -12876,7 +13072,12 @@
     "chanceEffects": [
       {
         "dice": 1,
-        "descriptionIt": "1 Dado Opp.: Ridurre di 1 la forza del bersaglio"
+        "descriptionIt": "1 Dado Opp.: Ridurre di 1 la forza del bersaglio",
+        "statChange": {
+          "target": "foe",
+          "stat": "strength",
+          "delta": -1
+        }
       }
     ],
     "effectIt": "Bersaglio Singolo. Tira 1 Dado Opportunità per Ridurre di 1 la Forza del Bersaglio.",
@@ -12976,7 +13177,12 @@
     "chanceEffects": [
       {
         "dice": 5,
-        "descriptionIt": "5 Dadi Opp.: Aumentare di 1 lo speciale dell'utilizzatore"
+        "descriptionIt": "5 Dadi Opp.: Aumentare di 1 lo speciale dell'utilizzatore",
+        "statChange": {
+          "target": "self",
+          "stat": "special",
+          "delta": 1
+        }
       }
     ],
     "effectIt": "Bersaglio Singolo. Bassa Precisione 1. Tira 5 Dadi Opportunità per Aumentare di 1 lo Speciale dell'Utilizzatore.",
@@ -13762,7 +13968,12 @@
     "chanceEffects": [
       {
         "dice": 1,
-        "descriptionIt": "1 Dado Opp.: Ridurre di 1 la difesa speciale dei bersagli colpiti"
+        "descriptionIt": "1 Dado Opp.: Ridurre di 1 la difesa speciale dei bersagli colpiti",
+        "statChange": {
+          "target": "foe",
+          "stat": "spDefense",
+          "delta": -1
+        }
       }
     ],
     "effectIt": "Bersaglia Tutti gli Avversari a Portata. Tipo Suono. Tira 1 Dado Opportunità per Ridurre di 1 la Difesa Speciale dei bersagli colpiti.",
@@ -15050,7 +15261,12 @@
     "chanceEffects": [
       {
         "dice": 1,
-        "descriptionIt": "1 Dado Opp.: Ridurre di 1 la difesa dell'avversario"
+        "descriptionIt": "1 Dado Opp.: Ridurre di 1 la difesa dell'avversario",
+        "statChange": {
+          "target": "foe",
+          "stat": "defense",
+          "delta": -1
+        }
       }
     ],
     "effectIt": "Bersaglio Singolo. Tipo Morso. Danno Letale. Tira 1 Dado Opportunità per Ridurre di 1 la Difesa dell'avversario.",
@@ -15525,7 +15741,12 @@
     "chanceEffects": [
       {
         "dice": 5,
-        "descriptionIt": "5 Dadi Opp.: Ridurre di 1 la difesa del bersaglio"
+        "descriptionIt": "5 Dadi Opp.: Ridurre di 1 la difesa del bersaglio",
+        "statChange": {
+          "target": "foe",
+          "stat": "defense",
+          "delta": -1
+        }
       }
     ],
     "effectIt": "Bersaglio Singolo. Tira 5 Dadi Opportunità per Ridurre di 1 la Difesa del Bersaglio.",
@@ -16673,11 +16894,50 @@
     "chanceEffects": [
       {
         "dice": 3,
-        "descriptionIt": "3 Dadi Opp.: Aumentare di 1 forza, speciale, destrezza, difesa e difesa speciale dell'utilizzatore"
+        "descriptionIt": "3 Dadi Opp.: Aumentare di 1 forza, speciale, destrezza, difesa e difesa speciale dell'utilizzatore",
+        "statChanges": [
+          {
+            "target": "self",
+            "stat": "spDefense",
+            "delta": 1
+          },
+          {
+            "target": "self",
+            "stat": "defense",
+            "delta": 1
+          },
+          {
+            "target": "self",
+            "stat": "strength",
+            "delta": 1
+          },
+          {
+            "target": "self",
+            "stat": "dexterity",
+            "delta": 1
+          },
+          {
+            "target": "self",
+            "stat": "special",
+            "delta": 1
+          }
+        ]
       },
       {
         "dice": 3,
-        "descriptionIt": "3 Dadi Opp.: Ridurre di 2 la difesa e la difesa speciale dei bersagli colpiti"
+        "descriptionIt": "3 Dadi Opp.: Ridurre di 2 la difesa e la difesa speciale dei bersagli colpiti",
+        "statChanges": [
+          {
+            "target": "foe",
+            "stat": "spDefense",
+            "delta": -2
+          },
+          {
+            "target": "foe",
+            "stat": "defense",
+            "delta": -2
+          }
+        ]
       }
     ],
     "effectIt": "Mossa ad Area. Danno Letale. Bassa Precisione 2. *Scegli un effetto: Tira 3 Dadi Opportunità per Aumentare di 1 Forza, Speciale, Destrezza, Difesa e Difesa Speciale dell'Utilizzatore. Oppure, Tira 3 Dadi Opportunità per Ridurre di 2 la Difesa e la Difesa Speciale dei bersagli colpiti. L'intero campo di battaglia viene avvolto da un turbine di emozioni. Amore e odio infliggono danni emotivi a chi resta intrappolato nella tempesta."
@@ -17126,7 +17386,12 @@
     "chanceEffects": [
       {
         "dice": 5,
-        "descriptionIt": "5 Dadi Opp.: Ridurre di 2 la difesa del bersaglio"
+        "descriptionIt": "5 Dadi Opp.: Ridurre di 2 la difesa del bersaglio",
+        "statChange": {
+          "target": "foe",
+          "stat": "defense",
+          "delta": -2
+        }
       }
     ],
     "effectIt": "Bersaglio Singolo. Tira 5 Dadi Opportunità per Ridurre di 2 la Difesa del Bersaglio.",
@@ -17743,7 +18008,12 @@
     "chanceEffects": [
       {
         "dice": 4,
-        "descriptionIt": "4 Dadi Opp.: Rimuovere 1 successo da tutti i tiri di precisione dell'avversario"
+        "descriptionIt": "4 Dadi Opp.: Rimuovere 1 successo da tutti i tiri di precisione dell'avversario",
+        "statChange": {
+          "target": "foe",
+          "stat": "accuracy",
+          "delta": -1
+        }
       }
     ],
     "effectIt": "Bersaglio Singolo. Tira 4 Dadi Opportunità per Rimuovere 1 Successo da tutti i Tiri di Precisione dell'Avversario. Fuori dalla Lotta, l'effetto oscurante dura per l'intera durata della scena.",
@@ -18251,7 +18521,34 @@
     "chanceEffects": [
       {
         "dice": 1,
-        "descriptionIt": "1 Dado Opp.: Aumentare di 1 forza, destrezza, speciale, difesa e difesa speciale dell'utilizzatore"
+        "descriptionIt": "1 Dado Opp.: Aumentare di 1 forza, destrezza, speciale, difesa e difesa speciale dell'utilizzatore",
+        "statChanges": [
+          {
+            "target": "self",
+            "stat": "spDefense",
+            "delta": 1
+          },
+          {
+            "target": "self",
+            "stat": "defense",
+            "delta": 1
+          },
+          {
+            "target": "self",
+            "stat": "strength",
+            "delta": 1
+          },
+          {
+            "target": "self",
+            "stat": "dexterity",
+            "delta": 1
+          },
+          {
+            "target": "self",
+            "stat": "special",
+            "delta": 1
+          }
+        ]
       }
     ],
     "effectIt": "Bersaglio Singolo. Tira 1 Dado Opportunità per Aumentare di 1 Forza, Destrezza, Speciale, Difesa e Difesa Speciale dell'Utilizzatore.",
@@ -18469,7 +18766,12 @@
     "chanceEffects": [
       {
         "dice": 5,
-        "descriptionIt": "5 Dadi Opp.: Aumentare di 1 lo speciale dell'utilizzatore"
+        "descriptionIt": "5 Dadi Opp.: Aumentare di 1 lo speciale dell'utilizzatore",
+        "statChange": {
+          "target": "self",
+          "stat": "special",
+          "delta": 1
+        }
       }
     ],
     "effectIt": "Bersaglio Singolo. Tira 5 Dadi Opportunità per Aumentare di 1 lo Speciale dell'Utilizzatore.",
@@ -18535,7 +18837,12 @@
     "chanceEffects": [
       {
         "dice": 5,
-        "descriptionIt": "5 Dadi Opp.: Rimuovere 1 successo da tutti i tiri di precisione del avversario"
+        "descriptionIt": "5 Dadi Opp.: Rimuovere 1 successo da tutti i tiri di precisione del avversario",
+        "statChange": {
+          "target": "foe",
+          "stat": "accuracy",
+          "delta": -1
+        }
       }
     ],
     "effectIt": "Bersaglio Singolo. Bassa Precisione 1. Tira 5 Dadi Opportunità per Rimuovere 1 Successo da tutti i Tiri di Precisione del Avversario.",

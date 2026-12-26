@@ -22,14 +22,12 @@ export type PlayersGiftPanelProps = Pick<
   | 'isLive'
   | 'liveGiftCandidates'
   | 'localTrainer'
-  | 'playersSubTab'
   | 'resolvedGiftTargetPlayer'
   | 'setGiftNickname'
   | 'setGiftRank'
   | 'setGiftSourceLabel'
   | 'setGiftSpeciesId'
   | 'setGiftTargetPlayerId'
-  | 'tabIdPrefix'
   | 'team'
 >;
 
@@ -46,26 +44,19 @@ export function PlayersGiftPanel({
   isLive,
   liveGiftCandidates,
   localTrainer,
-  playersSubTab,
   resolvedGiftTargetPlayer,
   setGiftNickname,
   setGiftRank,
   setGiftSourceLabel,
   setGiftSpeciesId,
   setGiftTargetPlayerId,
-  tabIdPrefix,
   team,
 }: PlayersGiftPanelProps) {
   return (
-    <>
-            {playersSubTab === 'gift' && (
-              <section
-                role="tabpanel"
-                id={`${tabIdPrefix}-players-panel-gift`}
-                aria-labelledby={`${tabIdPrefix}-players-tab-gift`}
-                aria-label="Regala Pokémon a un Giocatore"
-                className="pr-card space-y-4 border-[var(--pr-accent-emerald)]/40 p-4 sm:p-5"
-              >
+    <section
+      aria-label="Regala Pokémon a un Giocatore"
+      className="pr-card space-y-4 border-[var(--pr-accent-emerald)]/40 p-4 sm:p-5"
+    >
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <div>
                     <h2 className="font-display flex items-center gap-2 text-base font-bold text-[var(--pr-text)]">
@@ -240,8 +231,6 @@ export function PlayersGiftPanel({
                     </button>
                   </div>
                 </div>
-              </section>
-            )}
-    </>
+    </section>
   );
 }

@@ -249,6 +249,7 @@ export const Navbar = memo(function Navbar({ data, onOpenSkillCheck }: NavbarPro
   >(undefined);
   const [helpOpenToken, setHelpOpenToken] = useState(0);
   const [dataMenuOpen, setDataMenuOpen] = useState(false);
+  const [mobileToolsOpen, setMobileToolsOpen] = useState(false);
   const [navCopied, setNavCopied] = useState(false);
   const [resetConfirm, setResetConfirm] = useState(false);
   const [resetBusy, setResetBusy] = useState(false);
@@ -470,7 +471,7 @@ export const Navbar = memo(function Navbar({ data, onOpenSkillCheck }: NavbarPro
     try {
       // Disconnette soltanto il client: la Stanza Live su Firestore non viene toccata.
       await useRoomStore.getState().leaveRoom();
-      useGameStore.getState().resetLocalSession();
+      useGameStore.getState().resetLocalSession({ preserveTrainerName: true });
       showToast('success', t('nav.toast.sessionReset'));
     } catch {
       showToast('error', t('nav.toast.resetError'));
@@ -551,18 +552,48 @@ export const Navbar = memo(function Navbar({ data, onOpenSkillCheck }: NavbarPro
         }}
       />
       {/* Top Tier — Brand, Live Room, Navigation Tabs, Role, Pokédex, Theme */}
-      <div className="mx-auto flex max-w-7xl flex-wrap items-center justify-between gap-2 px-3 py-2 sm:gap-2.5 sm:px-4">
-        <div className="flex min-w-0 items-center gap-2.5">
-          <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg border border-[#FFFFFF]/20 bg-[#B82525] text-white shadow-xs">
-            <PokeballIcon size={18} className="shrink-0" />
+      <div className="mx-auto flex max-w-7xl flex-wrap items-center justify-between gap-1.5 px-3 py-1.5 sm:gap-2.5 sm:px-4 sm:py-2">
+        <div className="flex w-full min-w-0 items-center justify-between gap-2 sm:w-auto sm:justify-start sm:gap-2.5">
+          <div className="flex min-w-0 items-center gap-2 sm:gap-2.5">
+            <div className="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg border border-[#FFFFFF]/20 bg-[#B82525] text-white shadow-xs sm:h-8 sm:w-8">
+              <PokeballIcon size={16} className="shrink-0" />
+            </div>
+            <div className="min-w-0 leading-tight">
+              <span className="font-display block truncate text-sm font-extrabold tracking-tight text-white sm:text-[15px]">
+                Pokérole 3.0
+              </span>
+              <span className="hidden truncate text-[10px] font-medium text-[#BDBDB8] sm:block">
+                {t('nav.brandSubtitle')}
+              </span>
+            </div>
           </div>
-          <div className="min-w-0 leading-tight">
-            <span className="font-display block truncate text-[15px] font-extrabold tracking-tight text-white">
-              Pokérole 3.0
-            </span>
-            <span className="block truncate text-[10px] font-medium text-[#BDBDB8]">
-              {t('nav.brandSubtitle')}
-            </span>
+
+          <div className="flex shrink-0 items-center gap-1.5 sm:hidden">
+            <button
+              type="button"
+              onClick={() => setRoomOpen(true)}
+              className="inline-flex min-h-7 items-center gap-1 rounded-md border border-white/15 bg-[#2C2C2A] px-2 py-0.5 text-[11px] font-semibold text-[#F1F1F3]"
+            >
+              <Radio className="h-3 w-3 shrink-0 text-[#4ADE80]" aria-hidden="true" />
+              <span className="max-w-[84px] truncate">
+                {isRoomLive && roomCode ? roomCode : t('nav.liveShort')}
+              </span>
+            </button>
+            <button
+              type="button"
+              aria-expanded={mobileToolsOpen}
+              aria-controls="navbar-utility-strip"
+              onClick={() => setMobileToolsOpen((open) => !open)}
+              className="inline-flex min-h-7 shrink-0 items-center gap-1 rounded-md border border-white/18 bg-[#2C2C2A] px-2 py-0.5 text-[11px] font-semibold text-[#F1F1F3] transition-colors hover:bg-[#4C4C4B]"
+            >
+              <span>{lang === 'en' ? 'Tools' : 'Strumenti'}</span>
+              <ChevronDown
+                className={`h-3 w-3 shrink-0 text-[#BDBDB8] transition-transform ${
+                  mobileToolsOpen ? 'rotate-180' : ''
+                }`}
+                aria-hidden="true"
+              />
+            </button>
           </div>
 
           {isRoomLive && roomCode ? (
@@ -623,7 +654,7 @@ export const Navbar = memo(function Navbar({ data, onOpenSkillCheck }: NavbarPro
             <div
               role="tablist"
               aria-label={t('nav.primaryTabsAria')}
-              className={`grid gap-1 rounded-lg border border-white/15 bg-[#2A2A29] p-0.5 md:flex ${visibleTabs.length >= 5 ? 'grid-cols-2 sm:grid-cols-5' : visibleTabs.length === 4 ? 'grid-cols-2 sm:grid-cols-4' : 'grid-cols-3'}`}
+              className={`flex items-center gap-1 overflow-x-auto rounded-lg border border-white/15 bg-[#2A2A29] p-0.5 sm:grid md:flex ${visibleTabs.length >= 5 ? 'sm:grid-cols-5' : visibleTabs.length === 4 ? 'sm:grid-cols-4' : 'sm:grid-cols-3'}`}
             >
               {visibleTabs.map((tab) => {
                 const Icon = tab.icon;
@@ -636,7 +667,7 @@ export const Navbar = memo(function Navbar({ data, onOpenSkillCheck }: NavbarPro
                     type="button"
                     {...primaryTablist.getTabProps(tab.id)}
                     onClick={() => setActiveTab(tab.id)}
-                    className={`relative inline-flex min-h-8 items-center justify-center gap-1.5 rounded-md px-2.5 py-1 text-xs font-bold transition-all sm:px-3.5 ${
+                    className={`relative inline-flex min-h-8 shrink-0 items-center justify-center gap-1.5 rounded-md px-2.5 py-1 text-xs font-bold transition-all sm:px-3.5 ${
                       selected
                         ? 'bg-[#B82525] text-white shadow-xs'
                         : 'text-[#BDBDB8] hover:bg-white/10 hover:text-white'
@@ -741,7 +772,12 @@ export const Navbar = memo(function Navbar({ data, onOpenSkillCheck }: NavbarPro
       </div>
 
       {/* Bottom Utility Strip — Clock, Defense Rule, Quick Tools */}
-      <div className="relative border-t border-white/10 bg-[#2C2C2B]">
+      <div
+        id="navbar-utility-strip"
+        className={`relative border-t border-white/10 bg-[#2C2C2B] sm:block ${
+          mobileToolsOpen ? 'block' : 'hidden'
+        }`}
+      >
         <div className="mx-auto flex max-w-7xl flex-wrap items-center justify-between gap-2 px-3 py-1.5 sm:px-4">
           <div className="flex flex-wrap items-center gap-1.5">
             <div

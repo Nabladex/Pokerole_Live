@@ -1,5 +1,7 @@
+import { useEffect } from 'react';
 import { Archive, Plus, Radio, SlidersHorizontal, Sparkles, X } from 'lucide-react';
 import teamOneSketchImg from '../assets/corebook/sketches/team-1.webp';
+import { useGameStore } from '../store/useGameStore';
 import { HpHeartIcon, PokeballIcon } from './icons';
 import { AddPokemonModal } from './team/AddPokemonModal';
 import { EggsDaycareSubTab } from './team/EggsDaycareSubTab';
@@ -14,6 +16,10 @@ import { useTeamTabController } from './team/useTeamTabController';
 import { CheckboxField } from './ui/CheckboxField';
 
 export function TeamTab({ data }: TeamTabProps) {
+  const pendingOpenAddPokemon = useGameStore((s) => s.pendingOpenAddPokemon);
+  const setPendingOpenAddPokemon = useGameStore(
+    (s) => s.setPendingOpenAddPokemon,
+  );
   const ctx = useTeamTabController(data);
   const {
     box,
@@ -45,6 +51,20 @@ export function TeamTab({ data }: TeamTabProps) {
     visibleSubTabs,
     team,
   } = ctx;
+
+  useEffect(() => {
+    if (!pendingOpenAddPokemon) return;
+    setPendingOpenAddPokemon(false);
+    if (team.length === 0 && !isPokedexAddLocked) {
+      handleOpenAddModal();
+    }
+  }, [
+    pendingOpenAddPokemon,
+    setPendingOpenAddPokemon,
+    team.length,
+    isPokedexAddLocked,
+    handleOpenAddModal,
+  ]);
 
   return (
     <div className="space-y-6 rounded-2xl p-1 sm:p-2">

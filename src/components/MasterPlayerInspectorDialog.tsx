@@ -1,5 +1,4 @@
 import {
-  type KeyboardEvent,
   useEffect,
   useId,
   useMemo,
@@ -26,6 +25,8 @@ import {
   STATUS_LABELS_IT,
   calculateDerivedStats,
 } from '../engine';
+import { TabList } from './ui/TabList';
+import { TabPanel } from './ui/TabPanel';
 import type { GameData } from '../hooks/useGameData';
 import {
   ARENA_DEPLOYED_GUARD_ERROR,
@@ -133,15 +134,9 @@ export function MasterPlayerInspectorDialog({
   const dialogRef = useRef<HTMLDialogElement>(null);
   const busyRef = useRef(false);
   const autoClosedMissingPlayerRef = useRef(false);
-  const teamTabRef = useRef<HTMLButtonElement>(null);
-  const trainerTabRef = useRef<HTMLButtonElement>(null);
 
   const titleId = useId();
   const controlPrefixId = useId();
-  const teamTabId = `${controlPrefixId}-tab-team`;
-  const trainerTabId = `${controlPrefixId}-tab-trainer`;
-  const teamPanelId = `${controlPrefixId}-panel-team`;
-  const trainerPanelId = `${controlPrefixId}-panel-trainer`;
   const rankSelectId = `${controlPrefixId}-trainer-rank`;
 
   const roomCode = useRoomStore((s) => s.roomCode);
@@ -262,32 +257,6 @@ export function MasterPlayerInspectorDialog({
       ),
     [data.items],
   );
-
-  const handleTabKeyDown = (e: KeyboardEvent<HTMLButtonElement>) => {
-    if (e.key === 'ArrowRight' || e.key === 'ArrowLeft') {
-      e.preventDefault();
-      const nextTab: MasterInspectorTab =
-        activeTab === 'team' ? 'trainer' : 'team';
-      setActiveTab(nextTab);
-      if (nextTab === 'team') {
-        teamTabRef.current?.focus();
-      } else {
-        trainerTabRef.current?.focus();
-      }
-      return;
-    }
-    if (e.key === 'Home') {
-      e.preventDefault();
-      setActiveTab('team');
-      teamTabRef.current?.focus();
-      return;
-    }
-    if (e.key === 'End') {
-      e.preventDefault();
-      setActiveTab('trainer');
-      trainerTabRef.current?.focus();
-    }
-  };
 
   if (!player) {
     return (
@@ -800,7 +769,7 @@ export function MasterPlayerInspectorDialog({
                   <button
                     type="button"
                     disabled={busy || pkmnCurrentHp === maxHp}
-                    aria-label={`Ripristina PS al massimo per ${pkmn.nickname}`}
+                    aria-label={`Full: ripristina PS al massimo per ${pkmn.nickname}`}
                     onClick={() =>
                       void handlePatchPokemon(
                         pkmn,
@@ -876,7 +845,7 @@ export function MasterPlayerInspectorDialog({
                   <button
                     type="button"
                     disabled={busy || pkmnCurrentWill === maxWill}
-                    aria-label={`Ripristina PV al massimo per ${pkmn.nickname}`}
+                    aria-label={`Full: ripristina PV al massimo per ${pkmn.nickname}`}
                     onClick={() =>
                       void handlePatchPokemon(
                         pkmn,
@@ -1182,70 +1151,46 @@ export function MasterPlayerInspectorDialog({
         </div>
 
         {/* Tab Bar */}
-        <div
-          role="tablist"
-          aria-label="Sezioni ispezione giocatore"
+        <TabList<MasterInspectorTab>
+          idPrefix={controlPrefixId}
+          ariaLabel="Sezioni ispezione giocatore"
+          activeTab={activeTab}
+          onSelect={setActiveTab}
           className="flex flex-wrap items-center gap-2 border-b border-[var(--pr-border)] bg-[var(--pr-surface-inset)] px-4 py-2.5"
-        >
-          <button
-            ref={teamTabRef}
-            id={teamTabId}
-            type="button"
-            role="tab"
-            aria-selected={activeTab === 'team'}
-            aria-controls={teamPanelId}
-            tabIndex={activeTab === 'team' ? 0 : -1}
-            onClick={() => setActiveTab('team')}
-            onKeyDown={handleTabKeyDown}
-            className="inline-flex min-h-8 items-center gap-1.5 rounded-lg border px-3 py-1.5 text-xs font-bold transition-colors"
-            style={
-              activeTab === 'team'
-                ? {
-                    borderColor: 'var(--pr-accent-gold)',
-                    backgroundColor: 'color-mix(in oklab, var(--pr-accent-gold) 16%, transparent)',
-                    color: 'var(--pr-accent-gold)',
-                  }
-                : {
-                    borderColor: 'var(--pr-border)',
-                    backgroundColor: 'var(--pr-surface)',
-                    color: 'var(--pr-text-muted)',
-                  }
-            }
-          >
-            <PokeballIcon size={14} />
-            <span>
-              Squadra &amp; Box PC ({team.length}/6 • {pcBox.length} Box)
-            </span>
-          </button>
-          <button
-            ref={trainerTabRef}
-            id={trainerTabId}
-            type="button"
-            role="tab"
-            aria-selected={activeTab === 'trainer'}
-            aria-controls={trainerPanelId}
-            tabIndex={activeTab === 'trainer' ? 0 : -1}
-            onClick={() => setActiveTab('trainer')}
-            onKeyDown={handleTabKeyDown}
-            className="inline-flex min-h-8 items-center gap-1.5 rounded-lg border px-3 py-1.5 text-xs font-bold transition-colors"
-            style={
-              activeTab === 'trainer'
-                ? {
-                    borderColor: 'var(--pr-accent-gold)',
-                    backgroundColor: 'color-mix(in oklab, var(--pr-accent-gold) 16%, transparent)',
-                    color: 'var(--pr-accent-gold)',
-                  }
-                : {
-                    borderColor: 'var(--pr-border)',
-                    backgroundColor: 'var(--pr-surface)',
-                    color: 'var(--pr-text-muted)',
-                  }
-            }
-          >
-            <Backpack className="h-3.5 w-3.5" aria-hidden="true" />
-            <span>Scheda &amp; Zaino</span>
-          </button>
-        </div>
+          tabClassName="inline-flex min-h-8 items-center gap-1.5 rounded-lg border px-3 py-1.5 text-xs font-bold transition-colors"
+          activeTabStyle={{
+            borderColor: 'var(--pr-accent-gold)',
+            backgroundColor: 'color-mix(in oklab, var(--pr-accent-gold) 16%, transparent)',
+            color: 'var(--pr-accent-gold)',
+          }}
+          inactiveTabStyle={{
+            borderColor: 'var(--pr-border)',
+            backgroundColor: 'var(--pr-surface)',
+            color: 'var(--pr-text-muted)',
+          }}
+          tabs={[
+            {
+              id: 'team',
+              label: (
+                <>
+                  <PokeballIcon size={14} />
+                  <span>
+                    Squadra &amp; Box PC ({team.length}/6 • {pcBox.length} Box)
+                  </span>
+                </>
+              ),
+            },
+            {
+              id: 'trainer',
+              label: (
+                <>
+                  <Backpack className="h-3.5 w-3.5" aria-hidden="true" />
+                  <span>Scheda &amp; Zaino</span>
+                </>
+              ),
+            },
+          ]}
+        />
 
         {/* Feedback banner */}
         {feedback && (
@@ -1279,13 +1224,13 @@ export function MasterPlayerInspectorDialog({
         )}
 
         {/* Body */}
-        <div
-          id={activeTab === 'team' ? teamPanelId : trainerPanelId}
-          role="tabpanel"
-          aria-labelledby={activeTab === 'team' ? teamTabId : trainerTabId}
+        <TabPanel<MasterInspectorTab>
+          idPrefix={controlPrefixId}
+          tabId="team"
+          activeTab={activeTab}
           className="flex-1 space-y-5 overflow-y-auto p-4"
         >
-          {activeTab === 'team' ? (
+          {() => (
             <>
               {/* Squadra Attiva */}
               <section className="space-y-2.5">
@@ -1332,7 +1277,15 @@ export function MasterPlayerInspectorDialog({
                 )}
               </section>
             </>
-          ) : (
+          )}
+        </TabPanel>
+        <TabPanel<MasterInspectorTab>
+          idPrefix={controlPrefixId}
+          tabId="trainer"
+          activeTab={activeTab}
+          className="flex-1 space-y-5 overflow-y-auto p-4"
+        >
+          {() => (
             <div className="space-y-4">
               {/* Foto Profilo / Token Personaggio (gestita dal Master) */}
               <div className="pr-panel-inset flex flex-wrap items-center gap-3 p-3">
@@ -2080,7 +2033,7 @@ export function MasterPlayerInspectorDialog({
               </section>
             </div>
           )}
-        </div>
+        </TabPanel>
       </div>
     </dialog>
   );

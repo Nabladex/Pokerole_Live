@@ -41,6 +41,7 @@ export interface MoveChanceEffect {
   dice: number;
   status?: StatusAilmentId | 'flinch';
   statChange?: MoveStatChange;
+  statChanges?: MoveStatChange[];
   descriptionIt: string;
 }
 

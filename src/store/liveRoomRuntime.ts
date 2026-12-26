@@ -141,6 +141,7 @@ import {
   patchRoomMasterBattleOptions as patchRoomMasterBattleOptionsService,
   patchRoomMapTokenWithSheetTransaction,
   patchRoomPokemonTransaction,
+  PendingSeatReclaimError,
   recordRoomBallFetchTransaction,
   releaseRoomPlayerSeatTransaction,
   removeRoomEggTransaction,
@@ -1556,6 +1557,20 @@ async function executeJoinRoom(
     teardownSubscriptions(set);
     if (useGameStore.getState().liveBackup) {
       useGameStore.getState().exitLiveSession();
+    }
+    if (err instanceof PendingSeatReclaimError) {
+      set({
+        status: 'disconnected',
+        roomCode: null,
+        role: null,
+        roomDoc: null,
+        isFromCache: false,
+        hasHydratedRemoteSelf: false,
+        hostAuthMismatch: false,
+        pendingNameConflict: null,
+        errorMessage: err.message,
+      });
+      return false;
     }
     set({
       status: 'error',

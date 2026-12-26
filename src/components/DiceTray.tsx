@@ -1,4 +1,5 @@
 import { Sparkles } from 'lucide-react';
+import { useI18n } from '../i18n';
 import { D6SuccessIcon } from './icons';
 
 interface DiceTrayProps {
@@ -8,10 +9,12 @@ interface DiceTrayProps {
 }
 
 export function DiceTray({ dice, mode = 'standard', label }: DiceTrayProps) {
+  const { t } = useI18n();
+
   if (dice.length === 0) {
     return (
       <div className="rounded-lg border border-[var(--pr-border)] bg-[var(--pr-surface-alt)] px-3 py-2 text-xs text-[var(--pr-text-muted)]">
-        {label ? `${label}: ` : ''}Nessun dado tirato (0 d6)
+        {label ? t('dice.emptyLabeled', { label }) : t('dice.empty')}
       </div>
     );
   }
@@ -22,14 +25,15 @@ export function DiceTray({ dice, mode = 'standard', label }: DiceTrayProps) {
       : dice.filter((d) => d >= 4).length;
 
   const isHitTone = hits > 0;
-  const thresholdLabel = mode === 'chance' ? '6 = Attivato' : '4+ = Successo';
+  const thresholdLabel =
+    mode === 'chance' ? t('dice.thresholdChance') : t('dice.thresholdStandard');
 
   return (
     <div className="pr-paper-surface overflow-hidden rounded-xl border border-[var(--pr-border)] bg-[var(--pr-surface)] shadow-xs">
       <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[var(--pr-border)] bg-[var(--pr-surface-alt)] px-3 py-1.5 text-xs">
         <span className="font-display inline-flex items-center gap-1.5 font-bold uppercase tracking-wide text-[var(--pr-text)]">
           <D6SuccessIcon size={15} className="shrink-0 text-[var(--pr-pokedex-red)]" />
-          <span>{label ?? 'Tray Lancio Dadi'}</span>
+          <span>{label ?? t('dice.defaultTitle')}</span>
         </span>
         <span className="rounded border border-[var(--pr-border)] bg-[var(--pr-surface)] px-1.5 py-0.5 text-[10px] font-semibold text-[var(--pr-text-muted)]">
           {thresholdLabel}
@@ -39,7 +43,7 @@ export function DiceTray({ dice, mode = 'standard', label }: DiceTrayProps) {
       <div className="space-y-2 p-2.5">
         <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
           <span className="font-mono-num text-[11px] font-semibold text-[var(--pr-text-muted)]">
-            Pool: {dice.length} d6
+            {t('dice.pool', { count: dice.length })}
           </span>
           <span
             className="font-mono-num inline-flex items-center gap-1 rounded-md px-2 py-0.5 text-[11px] font-extrabold"
@@ -61,9 +65,11 @@ export function DiceTray({ dice, mode = 'standard', label }: DiceTrayProps) {
           >
             {mode === 'chance'
               ? hits > 0
-                ? 'Attivato (6)'
-                : 'Non attivato'
-              : `${hits} ${hits === 1 ? 'Successo' : 'Successi'}`}
+                ? t('dice.chanceTriggered')
+                : t('dice.chanceNotTriggered')
+              : hits === 1
+                ? t('dice.successOne', { count: hits })
+                : t('dice.successMany', { count: hits })}
           </span>
         </div>
 
@@ -99,8 +105,8 @@ export function DiceTray({ dice, mode = 'standard', label }: DiceTrayProps) {
                 }
                 title={
                   isSuccess && isSix
-                    ? `Dado ${idx + 1}: ${face} (successo critico)`
-                    : `Dado ${idx + 1}: ${face}`
+                    ? t('dice.dieCriticalTitle', { index: idx + 1, face })
+                    : t('dice.dieTitle', { index: idx + 1, face })
                 }
               >
                 <span>{face}</span>

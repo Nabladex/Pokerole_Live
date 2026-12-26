@@ -25,6 +25,13 @@ import { LiveTradeSection } from './master/LiveTradeSection';
 import { MasterStickyHeader } from './master/MasterStickyHeader';
 import { useMasterTabController } from './master/useMasterTabController';
 import type { MasterTabProps } from './master/types';
+import { TabList } from './ui/TabList';
+import { TabPanel } from './ui/TabPanel';
+
+const MASTER_TAB_BASE_CLASS =
+  'rounded-full border px-3.5 py-1.5 text-xs font-bold transition-colors';
+const MASTER_TAB_INACTIVE_CLASS =
+  'border-[var(--pr-border-strong)] bg-[var(--pr-surface)] text-[var(--pr-text-muted)] hover:bg-[var(--pr-surface-hover)] hover:text-[var(--pr-text)]';
 
 export function MasterTab({ data }: MasterTabProps) {
   const { lang } = useI18n();
@@ -38,7 +45,6 @@ export function MasterTab({ data }: MasterTabProps) {
     activeSceneClock,
     activeWildRoster,
     editingNpcId,
-    handleTabListKeyDown,
     highlightedAccordion,
     inspectedPlayer,
     inspectorTarget,
@@ -139,82 +145,48 @@ export function MasterTab({ data }: MasterTabProps) {
 
         {openAccordions.scene && (
           <div className="space-y-4 bg-[var(--pr-surface-inset)]/45 p-3.5 sm:p-4">
-            <div
-              role="tablist"
-              aria-label="Sotto-sezioni Campagna, Scena e Diario"
+            <TabList
+              idPrefix={`${tabIdPrefix}-scene`}
+              ariaLabel="Sotto-sezioni Campagna, Scena e Diario"
+              activeTab={sceneSubTab}
+              onSelect={setSceneSubTab}
               className="flex flex-wrap gap-2"
+              tabClassName={MASTER_TAB_BASE_CLASS}
+              activeTabClassName="border-[var(--pr-accent-gold)] bg-amber-500/15 text-[var(--pr-accent-gold)]"
+              inactiveTabClassName={MASTER_TAB_INACTIVE_CLASS}
+              tabs={[
+                { id: 'clock', label: 'Orologio & Nuovo Giorno' },
+                { id: 'extended', label: 'Prove Estese' },
+                { id: 'journal', label: 'Diario Condiviso' },
+              ]}
+            />
+
+            <TabPanel
+              idPrefix={`${tabIdPrefix}-scene`}
+              tabId="clock"
+              activeTab={sceneSubTab}
+              className="space-y-4"
             >
-              {(
-                [
-                  ['clock', 'Orologio & Nuovo Giorno'],
-                  ['extended', 'Prove Estese'],
-                  ['journal', 'Diario Condiviso'],
-                ] as const
-              ).map(([tabId, label]) => {
-                const selected = sceneSubTab === tabId;
-                return (
-                  <button
-                    key={tabId}
-                    id={`${tabIdPrefix}-scene-tab-${tabId}`}
-                    type="button"
-                    role="tab"
-                    aria-selected={selected}
-                    aria-controls={`${tabIdPrefix}-scene-panel-${tabId}`}
-                    tabIndex={selected ? 0 : -1}
-                    onKeyDown={(e) =>
-                      handleTabListKeyDown(
-                        e,
-                        'scene',
-                        ['clock', 'extended', 'journal'] as const,
-                        tabId,
-                        setSceneSubTab,
-                      )
-                    }
-                    onClick={() => setSceneSubTab(tabId)}
-                    className={`rounded-full border px-3.5 py-1.5 text-xs font-bold transition-colors ${
-                      selected
-                        ? 'border-[var(--pr-accent-gold)] bg-amber-500/15 text-[var(--pr-accent-gold)]'
-                        : 'border-[var(--pr-border-strong)] bg-[var(--pr-surface)] text-[var(--pr-text-muted)] hover:bg-[var(--pr-surface-hover)] hover:text-[var(--pr-text)]'
-                    }`}
-                  >
-                    {label}
-                  </button>
-                );
-              })}
-            </div>
+              <SceneClockPanel {...ctrl} />
+            </TabPanel>
 
-            {sceneSubTab === 'clock' && (
-              <div
-                role="tabpanel"
-                id={`${tabIdPrefix}-scene-panel-clock`}
-                aria-labelledby={`${tabIdPrefix}-scene-tab-clock`}
-                className="space-y-4"
-              >
-                <SceneClockPanel {...ctrl} />
-              </div>
-            )}
+            <TabPanel
+              idPrefix={`${tabIdPrefix}-scene`}
+              tabId="extended"
+              activeTab={sceneSubTab}
+              className="space-y-4"
+            >
+              <SceneExtendedPanel {...ctrl} />
+            </TabPanel>
 
-            {sceneSubTab === 'extended' && (
-              <div
-                role="tabpanel"
-                id={`${tabIdPrefix}-scene-panel-extended`}
-                aria-labelledby={`${tabIdPrefix}-scene-tab-extended`}
-                className="space-y-4"
-              >
-                <SceneExtendedPanel {...ctrl} />
-              </div>
-            )}
-
-            {sceneSubTab === 'journal' && (
-              <div
-                role="tabpanel"
-                id={`${tabIdPrefix}-scene-panel-journal`}
-                aria-labelledby={`${tabIdPrefix}-scene-tab-journal`}
-                className="space-y-4"
-              >
-                <SceneJournalPanel {...ctrl} />
-              </div>
-            )}
+            <TabPanel
+              idPrefix={`${tabIdPrefix}-scene`}
+              tabId="journal"
+              activeTab={sceneSubTab}
+              className="space-y-4"
+            >
+              <SceneJournalPanel {...ctrl} />
+            </TabPanel>
           </div>
         )}
       </div>
@@ -272,82 +244,48 @@ export function MasterTab({ data }: MasterTabProps) {
 
         {openAccordions.wild && (
           <div className="space-y-4 bg-[var(--pr-surface-inset)]/45 p-3.5 sm:p-4">
-            <div
-              role="tablist"
-              aria-label="Sotto-sezioni Pokémon Selvatici e Habitat"
+            <TabList
+              idPrefix={`${tabIdPrefix}-wild`}
+              ariaLabel="Sotto-sezioni Pokémon Selvatici e Habitat"
+              activeTab={wildSubTab}
+              onSelect={setWildSubTab}
               className="flex flex-wrap gap-2"
+              tabClassName={MASTER_TAB_BASE_CLASS}
+              activeTabClassName="border-[var(--pr-accent-emerald)] bg-emerald-500/15 text-[var(--pr-accent-emerald)]"
+              inactiveTabClassName={MASTER_TAB_INACTIVE_CLASS}
+              tabs={[
+                { id: 'manual', label: 'Generatore Manuale' },
+                { id: 'habitat', label: 'Habitat & Orde' },
+                { id: 'saved', label: `Selvatici Salvati (${activeWildRoster.length})` },
+              ]}
+            />
+
+            <TabPanel
+              idPrefix={`${tabIdPrefix}-wild`}
+              tabId="manual"
+              activeTab={wildSubTab}
+              className="space-y-4"
             >
-              {(
-                [
-                  ['manual', 'Generatore Manuale'],
-                  ['habitat', 'Habitat & Orde'],
-                  ['saved', `Selvatici Salvati (${activeWildRoster.length})`],
-                ] as const
-              ).map(([tabId, label]) => {
-                const selected = wildSubTab === tabId;
-                return (
-                  <button
-                    key={tabId}
-                    id={`${tabIdPrefix}-wild-tab-${tabId}`}
-                    type="button"
-                    role="tab"
-                    aria-selected={selected}
-                    aria-controls={`${tabIdPrefix}-wild-panel-${tabId}`}
-                    tabIndex={selected ? 0 : -1}
-                    onKeyDown={(e) =>
-                      handleTabListKeyDown(
-                        e,
-                        'wild',
-                        ['manual', 'habitat', 'saved'] as const,
-                        tabId,
-                        setWildSubTab,
-                      )
-                    }
-                    onClick={() => setWildSubTab(tabId)}
-                    className={`rounded-full border px-3.5 py-1.5 text-xs font-bold transition-colors ${
-                      selected
-                        ? 'border-[var(--pr-accent-emerald)] bg-emerald-500/15 text-[var(--pr-accent-emerald)]'
-                        : 'border-[var(--pr-border-strong)] bg-[var(--pr-surface)] text-[var(--pr-text-muted)] hover:bg-[var(--pr-surface-hover)] hover:text-[var(--pr-text)]'
-                    }`}
-                  >
-                    {label}
-                  </button>
-                );
-              })}
-            </div>
+              <WildManualPanel {...ctrl} />
+            </TabPanel>
 
-            {wildSubTab === 'manual' && (
-              <div
-                role="tabpanel"
-                id={`${tabIdPrefix}-wild-panel-manual`}
-                aria-labelledby={`${tabIdPrefix}-wild-tab-manual`}
-                className="space-y-4"
-              >
-                <WildManualPanel {...ctrl} />
-              </div>
-            )}
+            <TabPanel
+              idPrefix={`${tabIdPrefix}-wild`}
+              tabId="habitat"
+              activeTab={wildSubTab}
+              className="space-y-4"
+            >
+              <WildHabitatPanel {...ctrl} />
+            </TabPanel>
 
-            {wildSubTab === 'habitat' && (
-              <div
-                role="tabpanel"
-                id={`${tabIdPrefix}-wild-panel-habitat`}
-                aria-labelledby={`${tabIdPrefix}-wild-tab-habitat`}
-                className="space-y-4"
-              >
-                <WildHabitatPanel {...ctrl} />
-              </div>
-            )}
-
-            {wildSubTab === 'saved' && (
-              <div
-                role="tabpanel"
-                id={`${tabIdPrefix}-wild-panel-saved`}
-                aria-labelledby={`${tabIdPrefix}-wild-tab-saved`}
-                className="space-y-4"
-              >
-                <WildSavedPanel {...ctrl} />
-              </div>
-            )}
+            <TabPanel
+              idPrefix={`${tabIdPrefix}-wild`}
+              tabId="saved"
+              activeTab={wildSubTab}
+              className="space-y-4"
+            >
+              <WildSavedPanel {...ctrl} />
+            </TabPanel>
           </div>
         )}
       </div>
@@ -405,66 +343,44 @@ export function MasterTab({ data }: MasterTabProps) {
 
         {openAccordions.npc && (
           <div className="space-y-4 bg-[var(--pr-surface-inset)]/45 p-3.5 sm:p-4">
-            <div
-              role="tablist"
-              aria-label="Sotto-sezioni Allenatori PNG e Squadre"
+            <TabList
+              idPrefix={`${tabIdPrefix}-npc`}
+              ariaLabel="Sotto-sezioni Allenatori PNG e Squadre"
+              activeTab={npcSubTab}
+              onSelect={setNpcSubTab}
               className="flex flex-wrap gap-2"
+              tabClassName={MASTER_TAB_BASE_CLASS}
+              activeTabClassName="border-[var(--pr-accent-gold)] bg-amber-500/15 text-[var(--pr-accent-gold)]"
+              inactiveTabClassName={MASTER_TAB_INACTIVE_CLASS}
+              tabs={[
+                {
+                  id: 'roster',
+                  label: `Roster & Schieramento (${activeNpcRoster.length})`,
+                },
+                {
+                  id: 'editor',
+                  label: editingNpcId
+                    ? 'Modifica PNG selezionato'
+                    : 'Crea / Modifica PNG',
+                },
+              ]}
+            />
+
+            <TabPanel
+              idPrefix={`${tabIdPrefix}-npc`}
+              tabId="roster"
+              activeTab={npcSubTab}
             >
-              <button
-                id={`${tabIdPrefix}-npc-tab-roster`}
-                type="button"
-                role="tab"
-                aria-selected={npcSubTab === 'roster'}
-                aria-controls={`${tabIdPrefix}-npc-panel-roster`}
-                tabIndex={npcSubTab === 'roster' ? 0 : -1}
-                onKeyDown={(e) =>
-                  handleTabListKeyDown(
-                    e,
-                    'npc',
-                    ['roster', 'editor'] as const,
-                    'roster',
-                    setNpcSubTab,
-                  )
-                }
-                onClick={() => setNpcSubTab('roster')}
-                className={`rounded-full border px-3.5 py-1.5 text-xs font-bold transition-colors ${
-                  npcSubTab === 'roster'
-                    ? 'border-[var(--pr-accent-gold)] bg-amber-500/15 text-[var(--pr-accent-gold)]'
-                    : 'border-[var(--pr-border-strong)] bg-[var(--pr-surface)] text-[var(--pr-text-muted)] hover:bg-[var(--pr-surface-hover)] hover:text-[var(--pr-text)]'
-                }`}
-              >
-                Roster &amp; Schieramento ({activeNpcRoster.length})
-              </button>
-              <button
-                id={`${tabIdPrefix}-npc-tab-editor`}
-                type="button"
-                role="tab"
-                aria-selected={npcSubTab === 'editor'}
-                aria-controls={`${tabIdPrefix}-npc-panel-editor`}
-                tabIndex={npcSubTab === 'editor' ? 0 : -1}
-                onKeyDown={(e) =>
-                  handleTabListKeyDown(
-                    e,
-                    'npc',
-                    ['roster', 'editor'] as const,
-                    'editor',
-                    setNpcSubTab,
-                  )
-                }
-                onClick={() => setNpcSubTab('editor')}
-                className={`rounded-full border px-3.5 py-1.5 text-xs font-bold transition-colors ${
-                  npcSubTab === 'editor'
-                    ? 'border-[var(--pr-accent-gold)] bg-amber-500/15 text-[var(--pr-accent-gold)]'
-                    : 'border-[var(--pr-border-strong)] bg-[var(--pr-surface)] text-[var(--pr-text-muted)] hover:bg-[var(--pr-surface-hover)] hover:text-[var(--pr-text)]'
-                }`}
-              >
-                {editingNpcId ? 'Modifica PNG selezionato' : 'Crea / Modifica PNG'}
-              </button>
-            </div>
+              <NpcRosterPanel {...ctrl} />
+            </TabPanel>
 
-                <NpcRosterPanel {...ctrl} />
-
-                <NpcEditorPanel {...ctrl} />
+            <TabPanel
+              idPrefix={`${tabIdPrefix}-npc`}
+              tabId="editor"
+              activeTab={npcSubTab}
+            >
+              <NpcEditorPanel {...ctrl} />
+            </TabPanel>
           </div>
         )}
       </div>
@@ -532,82 +448,48 @@ export function MasterTab({ data }: MasterTabProps) {
 
         {openAccordions.toolkit && (
           <div className="space-y-4 bg-[var(--pr-surface-inset)]/45 p-3.5 sm:p-4">
-            <div
-              role="tablist"
-              aria-label="Sotto-sezioni Toolkit Rapido e Backup"
+            <TabList
+              idPrefix={`${tabIdPrefix}-toolkit`}
+              ariaLabel="Sotto-sezioni Toolkit Rapido e Backup"
+              activeTab={toolkitSubTab}
+              onSelect={setToolkitSubTab}
               className="flex flex-wrap gap-2"
+              tabClassName={MASTER_TAB_BASE_CLASS}
+              activeTabClassName="border-[var(--pr-accent-violet)] bg-purple-500/15 text-[var(--pr-accent-violet)]"
+              inactiveTabClassName={MASTER_TAB_INACTIVE_CLASS}
+              tabs={[
+                { id: 'requests', label: 'Richieste Rapide' },
+                { id: 'generators', label: 'Generatori & Tiro Segreto' },
+                { id: 'backup', label: 'Backup JSON' },
+              ]}
+            />
+
+            <TabPanel
+              idPrefix={`${tabIdPrefix}-toolkit`}
+              tabId="requests"
+              activeTab={toolkitSubTab}
+              className="space-y-4"
             >
-              {(
-                [
-                  ['requests', 'Richieste Rapide'],
-                  ['generators', 'Generatori & Tiro Segreto'],
-                  ['backup', 'Backup JSON'],
-                ] as const
-              ).map(([tabId, label]) => {
-                const selected = toolkitSubTab === tabId;
-                return (
-                  <button
-                    key={tabId}
-                    id={`${tabIdPrefix}-toolkit-tab-${tabId}`}
-                    type="button"
-                    role="tab"
-                    aria-selected={selected}
-                    aria-controls={`${tabIdPrefix}-toolkit-panel-${tabId}`}
-                    tabIndex={selected ? 0 : -1}
-                    onKeyDown={(e) =>
-                      handleTabListKeyDown(
-                        e,
-                        'toolkit',
-                        ['requests', 'generators', 'backup'] as const,
-                        tabId,
-                        setToolkitSubTab,
-                      )
-                    }
-                    onClick={() => setToolkitSubTab(tabId)}
-                    className={`rounded-full border px-3.5 py-1.5 text-xs font-bold transition-colors ${
-                      selected
-                        ? 'border-[var(--pr-accent-violet)] bg-purple-500/15 text-[var(--pr-accent-violet)]'
-                        : 'border-[var(--pr-border-strong)] bg-[var(--pr-surface)] text-[var(--pr-text-muted)] hover:bg-[var(--pr-surface-hover)] hover:text-[var(--pr-text)]'
-                    }`}
-                  >
-                    {label}
-                  </button>
-                );
-              })}
-            </div>
+              <ToolkitRequestsPanel {...ctrl} />
+            </TabPanel>
 
-            {toolkitSubTab === 'requests' && (
-              <div
-                role="tabpanel"
-                id={`${tabIdPrefix}-toolkit-panel-requests`}
-                aria-labelledby={`${tabIdPrefix}-toolkit-tab-requests`}
-                className="space-y-4"
-              >
-                <ToolkitRequestsPanel {...ctrl} />
-              </div>
-            )}
+            <TabPanel
+              idPrefix={`${tabIdPrefix}-toolkit`}
+              tabId="generators"
+              activeTab={toolkitSubTab}
+              className="space-y-4"
+            >
+              <ToolkitGeneratorsPanel {...ctrl} />
+            </TabPanel>
 
-            {toolkitSubTab === 'generators' && (
-              <div
-                role="tabpanel"
-                id={`${tabIdPrefix}-toolkit-panel-generators`}
-                aria-labelledby={`${tabIdPrefix}-toolkit-tab-generators`}
-                className="space-y-4"
-              >
-                <ToolkitGeneratorsPanel {...ctrl} />
-              </div>
-            )}
-
-            {toolkitSubTab === 'backup' && (
-              <div
-                role="tabpanel"
-                id={`${tabIdPrefix}-toolkit-panel-backup`}
-                aria-labelledby={`${tabIdPrefix}-toolkit-tab-backup`}
-                className="space-y-4"
-              >
-                <ToolkitBackupPanel {...ctrl} />
-              </div>
-            )}
+            <TabPanel
+              idPrefix={`${tabIdPrefix}-toolkit`}
+              tabId="backup"
+              activeTab={toolkitSubTab}
+              className="space-y-4"
+            >
+              <ToolkitBackupPanel {...ctrl} />
+            </TabPanel>
           </div>
         )}
       </div>
@@ -672,74 +554,48 @@ export function MasterTab({ data }: MasterTabProps) {
 
         {openAccordions.players && (
           <div className="space-y-4 bg-[var(--pr-surface-inset)]/45 p-3.5 sm:p-4">
-            <div
-              role="tablist"
-              aria-label="Sotto-sezioni Giocatori, Schede e Regali"
+            <TabList
+              idPrefix={`${tabIdPrefix}-players`}
+              ariaLabel="Sotto-sezioni Giocatori, Schede e Regali"
+              activeTab={playersSubTab}
+              onSelect={setPlayersSubTab}
               className="flex flex-wrap gap-2"
+              tabClassName={MASTER_TAB_BASE_CLASS}
+              activeTabClassName="border-[var(--pr-accent-sky)] bg-sky-500/15 text-[var(--pr-accent-sky)]"
+              inactiveTabClassName={MASTER_TAB_INACTIVE_CLASS}
+              tabs={[
+                { id: 'roster', label: 'Squadre & Schede Giocatori' },
+                { id: 'gift', label: 'Regala Pokémon' },
+                { id: 'rewards', label: 'Ricompense, Medaglie, Uova & Scambi' },
+              ]}
+            />
+
+            <TabPanel
+              idPrefix={`${tabIdPrefix}-players`}
+              tabId="roster"
+              activeTab={playersSubTab}
+              className="space-y-4"
             >
-              {(
-                [
-                  ['roster', 'Squadre & Schede Giocatori'],
-                  ['gift', 'Regala Pokémon'],
-                  ['rewards', 'Ricompense, Medaglie, Uova & Scambi'],
-                ] as const
-              ).map(([tabId, label]) => {
-                const selected = playersSubTab === tabId;
-                return (
-                  <button
-                    key={tabId}
-                    id={`${tabIdPrefix}-players-tab-${tabId}`}
-                    type="button"
-                    role="tab"
-                    aria-selected={selected}
-                    aria-controls={`${tabIdPrefix}-players-panel-${tabId}`}
-                    tabIndex={selected ? 0 : -1}
-                    onKeyDown={(e) =>
-                      handleTabListKeyDown(
-                        e,
-                        'players',
-                        ['roster', 'gift', 'rewards'] as const,
-                        tabId,
-                        setPlayersSubTab,
-                      )
-                    }
-                    onClick={() => setPlayersSubTab(tabId)}
-                    className={`rounded-full border px-3.5 py-1.5 text-xs font-bold transition-colors ${
-                      selected
-                        ? 'border-[var(--pr-accent-sky)] bg-sky-500/15 text-[var(--pr-accent-sky)]'
-                        : 'border-[var(--pr-border-strong)] bg-[var(--pr-surface)] text-[var(--pr-text-muted)] hover:bg-[var(--pr-surface-hover)] hover:text-[var(--pr-text)]'
-                    }`}
-                  >
-                    {label}
-                  </button>
-                );
-              })}
-            </div>
+              <PlayersRosterPanel {...ctrl} />
+            </TabPanel>
 
-            {playersSubTab === 'roster' && (
-              <div
-                role="tabpanel"
-                id={`${tabIdPrefix}-players-panel-roster`}
-                aria-labelledby={`${tabIdPrefix}-players-tab-roster`}
-                className="space-y-4"
-              >
-                <PlayersRosterPanel {...ctrl} />
-              </div>
-            )}
+            <TabPanel
+              idPrefix={`${tabIdPrefix}-players`}
+              tabId="gift"
+              activeTab={playersSubTab}
+            >
+              <PlayersGiftPanel {...ctrl} />
+            </TabPanel>
 
-                <PlayersGiftPanel {...ctrl} />
-
-            {playersSubTab === 'rewards' && (
-              <div
-                role="tabpanel"
-                id={`${tabIdPrefix}-players-panel-rewards`}
-                aria-labelledby={`${tabIdPrefix}-players-tab-rewards`}
-                className="space-y-4"
-              >
-                <PlayersRewardsPanel {...ctrl} />
-                <LiveTradeSection {...ctrl} />
-              </div>
-            )}
+            <TabPanel
+              idPrefix={`${tabIdPrefix}-players`}
+              tabId="rewards"
+              activeTab={playersSubTab}
+              className="space-y-4"
+            >
+              <PlayersRewardsPanel {...ctrl} />
+              <LiveTradeSection {...ctrl} />
+            </TabPanel>
           </div>
         )}
       </div>

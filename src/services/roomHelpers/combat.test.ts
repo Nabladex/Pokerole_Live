@@ -1,10 +1,12 @@
 import { describe, expect, it } from 'vitest';
+import type { WeatherId } from '../../types';
 import { makeTestPokemon, makeTestRoomDoc } from '../firestoreTestHarness';
 import {
   applyCombatHitResolutionInRoomDoc,
   applyCombatantSwitchInRoomDoc,
   applyMultiKoReplacementsInArena,
   resolveCombatHitResolutionState,
+  resolveEndRoundCommitState,
 } from './combat';
 import { createEmptyArenaState } from './normalize';
 
@@ -254,6 +256,204 @@ describe('roomHelpers/combat', () => {
       });
       expect(res.firestoreFields['liveBattle.selectedMoveId']).toBe('');
       expect(res.firestoreFields['liveBattle.damageApplied']).toBe(false);
+    });
+  });
+
+  describe('resolveEndRoundCommitState', () => {
+    it('applies valid weather and falls back to current weather on invalid weather IDs', () => {
+      const baseArena = createEmptyArenaState();
+
+      const validRes = resolveEndRoundCommitState({
+        arena: baseArena,
+        weather: 'none',
+        payload: {
+          nextRound: 2,
+          weather: 'rain',
+        },
+        now: 1700000000000,
+      });
+      expect(validRes.nextWeather).toBe('rain');
+      expect(validRes.nextArena.round).toBe(2);
+
+      const invalidRes = resolveEndRoundCommitState({
+        arena: baseArena,
+        weather: 'sunny',
+        payload: {
+          nextRound: 3,
+          weather: 'acid-rain' as unknown as WeatherId,
+        },
+        now: 1700000000000,
+      });
+      expect(invalidRes.nextWeather).toBe('sunny');
+    });
+
+    it('ignores non-string or whitespace-only logEntry.text without throwing and logs valid text', () => {
+      const baseArena = createEmptyArenaState();
+
+      const nonStringRes = resolveEndRoundCommitState({
+        arena: baseArena,
+        weather: 'none',
+        payload: {
+          nextRound: 2,
+          logEntry: {
+            kind: 'info',
+            text: 42 as unknown as string,
+          },
+        },
+        now: 1700000000000,
+      });
+      expect(nonStringRes.nextArena.combatLog).toEqual([]);
+
+      const nullTextRes = resolveEndRoundCommitState({
+        arena: baseArena,
+        weather: 'none',
+        payload: {
+          nextRound: 2,
+          logEntry: {
+            kind: 'info',
+            text: null as unknown as string,
+          },
+        },
+        now: 1700000000000,
+      });
+      expect(nullTextRes.nextArena.combatLog).toEqual([]);
+
+      const whitespaceRes = resolveEndRoundCommitState({
+        arena: baseArena,
+        weather: 'none',
+        payload: {
+          nextRound: 2,
+          logEntry: {
+            kind: 'info',
+            text: '   ',
+          },
+        },
+        now: 1700000000000,
+      });
+      expect(whitespaceRes.nextArena.combatLog).toEqual([]);
+
+      const validTextRes = resolveEndRoundCommitState({
+        arena: baseArena,
+        weather: 'none',
+        payload: {
+          nextRound: 2,
+          logEntry: {
+            kind: 'info',
+            text: 'Fine del round 1',
+          },
+        },
+        now: 1700000000000,
+      });
+      expect(validTextRes.nextArena.combatLog).toHaveLength(1);
+      expect(validTextRes.nextArena.combatLog[0].text).toBe('Fine del round 1');
+    });
+
+    it('syncs modifiersByRefId and modifierChannelsByRefId on attacker and defender dexterity deltas when tracked', () => {
+      const arena = {
+        ...createEmptyArenaState(),
+        attackerId: 'p1:a1',
+        defenderId: 'wild:f1',
+        attackerModifiers: { strength: 1, dexterity: 1 },
+        attackerModifierChannels: {
+          strength: { buff: 1, debuff: 0 },
+          dexterity: { buff: 1, debuff: 0 },
+        },
+        defenderModifiers: { defense: -1 },
+        defenderModifierChannels: {
+          defense: { buff: 0, debuff: -1 },
+        },
+        modifiersByRefId: {
+          'p1:a1': { strength: 1, dexterity: 1 },
+          'wild:f1': { defense: -1 },
+          'p2:b1': { special: 2 },
+        },
+        modifierChannelsByRefId: {
+          'p1:a1': {
+            strength: { buff: 1, debuff: 0 },
+            dexterity: { buff: 1, debuff: 0 },
+          },
+          'wild:f1': {
+            defense: { buff: 0, debuff: -1 },
+          },
+          'p2:b1': {
+            special: { buff: 2, debuff: 0 },
+          },
+        },
+      };
+
+      const res = resolveEndRoundCommitState({
+        arena,
+        weather: 'none',
+        payload: {
+          nextRound: 2,
+          attackerDexterityDelta: 2,
+          defenderDexterityDelta: -1,
+        },
+        now: 1700000000000,
+      });
+
+      expect(res.nextArena.attackerModifiers).toEqual({
+        strength: 1,
+        dexterity: 2,
+      });
+      expect(res.nextArena.modifiersByRefId?.['p1:a1']).toEqual({
+        strength: 1,
+        dexterity: 2,
+      });
+      expect(res.nextArena.modifierChannelsByRefId?.['p1:a1']).toEqual(
+        res.nextArena.attackerModifierChannels,
+      );
+
+      expect(res.nextArena.defenderModifiers).toEqual({
+        defense: -1,
+        dexterity: -1,
+      });
+      expect(res.nextArena.modifiersByRefId?.['wild:f1']).toEqual({
+        defense: -1,
+        dexterity: -1,
+      });
+      expect(res.nextArena.modifierChannelsByRefId?.['wild:f1']).toEqual(
+        res.nextArena.defenderModifierChannels,
+      );
+
+      // Unrelated combatants remain untouched
+      expect(res.nextArena.modifiersByRefId?.['p2:b1']).toEqual({ special: 2 });
+    });
+
+    it('leaves modifiersByRefId and modifierChannelsByRefId unchanged when active combatants are not tracked', () => {
+      const arena = {
+        ...createEmptyArenaState(),
+        attackerId: 'p1:a1',
+        defenderId: 'wild:f1',
+        attackerModifiers: {},
+        defenderModifiers: {},
+        modifiersByRefId: {
+          'p2:b1': { special: 1 },
+        },
+        modifierChannelsByRefId: {
+          'p2:b1': { special: { buff: 1, debuff: 0 } },
+        },
+      };
+
+      const res = resolveEndRoundCommitState({
+        arena,
+        weather: 'none',
+        payload: {
+          nextRound: 2,
+          attackerDexterityDelta: 1,
+          defenderDexterityDelta: -1,
+        },
+        now: 1700000000000,
+      });
+
+      expect(res.nextArena.attackerModifiers?.dexterity).toBe(1);
+      expect(res.nextArena.defenderModifiers?.dexterity).toBe(-1);
+      expect(res.nextArena.modifiersByRefId).toEqual({
+        'p2:b1': { special: 1 },
+      });
+      expect(res.nextArena.modifierChannelsByRefId).toEqual({
+        'p2:b1': { special: { buff: 1, debuff: 0 } },
+      });
     });
   });
 });

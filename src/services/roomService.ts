@@ -928,6 +928,93 @@ export const MASTER_AUTH_MISMATCH_ERROR =
 export const PLAYER_AUTH_MISMATCH_ERROR =
   'Accesso negato: questo profilo allenatore è già associato a un altro dispositivo. Scegli un altro nome oppure chiedi al Master di liberare il posto del giocatore dalla finestra Stanza Live.';
 
+export const SEAT_RECLAIM_PENDING_MASTER_ERROR =
+  'Richiesta di recupero del posto inviata al Master. Attendi che il Master sia connesso alla stanza per confermare l’associazione del dispositivo, poi riprova a collegarti.';
+
+export const SEAT_RECLAIM_DUPLICATE_SEAT_ERROR =
+  'Hai già un posto allenatore associato in questa stanza. Chiedi al Master di liberare il tuo posto prima di reclamarne un altro.';
+
+export class PendingSeatReclaimError extends Error {
+  readonly code = 'seat-reclaim-pending-master';
+  readonly roomCode: string;
+  readonly targetPlayerId: string;
+  readonly trainerName: string;
+  readonly intentId?: string;
+
+  constructor(params: {
+    roomCode: string;
+    targetPlayerId: string;
+    trainerName: string;
+    intentId?: string;
+    message?: string;
+  }) {
+    super(params.message ?? SEAT_RECLAIM_PENDING_MASTER_ERROR);
+    this.name = 'PendingSeatReclaimError';
+    this.roomCode = params.roomCode;
+    this.targetPlayerId = params.targetPlayerId;
+    this.trainerName = params.trainerName;
+    this.intentId = params.intentId;
+  }
+}
+
+function isPermissionDeniedError(err: unknown): boolean {
+  if (!err || typeof err !== 'object') return false;
+  const code = 'code' in err ? String((err as { code?: unknown }).code) : '';
+  return code === 'permission-denied' || code === 'firestore/permission-denied';
+}
+
+const MASTER_SEAT_RECLAIM_WAIT_MS = 6000;
+
+async function waitForMasterSeatReclaimBinding(
+  roomCode: string,
+  targetPlayerId: string,
+  authUid: string,
+  timeoutMs: number = MASTER_SEAT_RECLAIM_WAIT_MS,
+): Promise<'bound' | 'taken' | 'timeout'> {
+  return new Promise((resolve) => {
+    let settled = false;
+    let unsubscribe: (() => void) | null = null;
+    const finish = (outcome: 'bound' | 'taken' | 'timeout') => {
+      if (settled) return;
+      settled = true;
+      clearTimeout(timer);
+      try {
+        unsubscribe?.();
+      } catch {
+        // Ignore cleanup errors
+      }
+      resolve(outcome);
+    };
+
+    const timer = setTimeout(() => {
+      finish('timeout');
+    }, timeoutMs);
+
+    try {
+      unsubscribe = onSnapshot(
+        getRoomPlayerDocRef(roomCode, targetPlayerId),
+        (snap) => {
+          if (!snap.exists()) return;
+          const data = snap.data() as { authUid?: unknown } | undefined;
+          const boundUid = normalizeAuthUid(
+            typeof data?.authUid === 'string' ? data.authUid : null,
+          );
+          if (boundUid === authUid) {
+            finish('bound');
+          } else if (boundUid && boundUid !== authUid) {
+            finish('taken');
+          }
+        },
+        () => {
+          finish('timeout');
+        },
+      );
+    } catch {
+      finish('timeout');
+    }
+  });
+}
+
 function normalizeAuthUid(uid: string | null | undefined): string | null {
   if (typeof uid !== 'string') return null;
   const trimmed = uid.trim();
@@ -1085,181 +1172,246 @@ export async function joinLiveRoom(params: {
   const uidBoundPlayerId = buildUidBoundPlayerId(authUid);
 
   const prefetchedSubPlayerIds = await fetchRoomSubcollectionPlayerIds(code);
+  let pendingUnboundReclaimTarget: {
+    playerId: string;
+    trainerName: string;
+  } | null = null;
 
-  return runTransaction(getFirebaseDb(), async (tx) => {
-    const snap = await tx.get(ref);
-    if (!snap.exists()) {
-      throw new Error('Stanza non trovata. Controlla il codice inserito.');
-    }
-
-    const rawExistingDoc = normalizeRoomDocument(snap.data() as RoomDocument);
-    const candidatePlayerIds = new Set<string>([
-      params.playerId,
-      uidBoundPlayerId,
-      ...prefetchedSubPlayerIds,
-      ...Object.keys(rawExistingDoc.players ?? {}),
-    ]);
-    const hydrated = await hydrateRoomDocInTransaction(
-      tx,
-      code,
-      rawExistingDoc,
-      candidatePlayerIds,
-    );
-    const existingDoc = hydrated.roomDoc;
-    const isDirectHostId = existingDoc.hostId === params.playerId;
-    const directEntry =
-      existingDoc.players?.[params.playerId] ??
-      (!isDirectHostId ? (existingDoc.players?.[uidBoundPlayerId] ?? null) : null);
-    const isDirectHost =
-      isDirectHostId ||
-      (directEntry !== null && isMasterParticipant(existingDoc, directEntry));
-
-    // Verifica proprietà Master/host prima di consentire qualsiasi accesso come host
-    if (isDirectHostId) {
-      const expectedMasterUid = getExpectedMasterAuthUid(
-        existingDoc,
-        directEntry,
-      );
-      if (expectedMasterUid && expectedMasterUid !== authUid) {
-        throw new Error(MASTER_AUTH_MISMATCH_ERROR);
-      }
-    }
-
-    // Verifica proprietà authUid sulla voce diretta (se già associata a un altro dispositivo)
-    if (directEntry) {
-      const directAuthUid = normalizeAuthUid(directEntry.authUid);
-      if (directAuthUid && directAuthUid !== authUid) {
-        throw new Error(
-          isDirectHostId ? MASTER_AUTH_MISMATCH_ERROR : PLAYER_AUTH_MISMATCH_ERROR,
-        );
-      }
-    }
-
-    const shouldCheckNameConflicts =
-      !isDirectHost && (!directEntry || confirmReclaim);
-
-    if (shouldCheckNameConflicts) {
-      const playersList = Object.values(existingDoc.players ?? {});
-
-      // Blocca SEMPRE il nome del Master/host per qualsiasi altro playerId
-      const masterNameMatch = playersList.find(
-        (e) =>
-          e.playerId !== params.playerId &&
-          isMasterParticipant(existingDoc, e) &&
-          e.trainerName.trim().toLowerCase() === wanted,
-      );
-      if (masterNameMatch) {
-        throw new Error(MASTER_NAME_RESERVED_ERROR);
+  try {
+    return await runTransaction(getFirebaseDb(), async (tx) => {
+      pendingUnboundReclaimTarget = null;
+      const snap = await tx.get(ref);
+      if (!snap.exists()) {
+        throw new Error('Stanza non trovata. Controlla il codice inserito.');
       }
 
-      const conflict = findRoomNameConflict(
-        existingDoc,
-        cleanName,
+      const rawExistingDoc = normalizeRoomDocument(snap.data() as RoomDocument);
+      const candidatePlayerIds = new Set<string>([
         params.playerId,
+        uidBoundPlayerId,
+        ...prefetchedSubPlayerIds,
+        ...Object.keys(rawExistingDoc.players ?? {}),
+      ]);
+      const hydrated = await hydrateRoomDocInTransaction(
+        tx,
+        code,
+        rawExistingDoc,
+        candidatePlayerIds,
       );
-      if (conflict) {
-        const conflictEntry = existingDoc.players?.[conflict.existingPlayerId];
-        const conflictAuthUid = normalizeAuthUid(conflictEntry?.authUid);
-        if (conflictAuthUid && conflictAuthUid !== authUid) {
-          throw new Error(PLAYER_AUTH_MISMATCH_ERROR);
-        }
-        if (!confirmReclaim) {
-          return { ok: false, nameConflict: conflict };
-        }
-      }
-    }
+      const existingDoc = hydrated.roomDoc;
+      const isDirectHostId = existingDoc.hostId === params.playerId;
+      const directEntry =
+        existingDoc.players?.[params.playerId] ??
+        (!isDirectHostId ? (existingDoc.players?.[uidBoundPlayerId] ?? null) : null);
+      const isDirectHost =
+        isDirectHostId ||
+        (directEntry !== null && isMasterParticipant(existingDoc, directEntry));
 
-    const allowReclaim = confirmReclaim && !isDirectHost;
-    const existingEntry =
-      findExistingPlayerEntry(existingDoc, params.playerId, cleanName, {
-        allowNameReclaim: allowReclaim,
-        preferNameReclaim: allowReclaim,
-        authUid,
-      }) ??
-      (!isDirectHost && !allowReclaim
-        ? findExistingPlayerEntry(existingDoc, uidBoundPlayerId, cleanName, {
-            allowNameReclaim: false,
-            preferNameReclaim: false,
-            authUid,
-          })
-        : null);
-
-    const reclaimedDifferentPlayer = Boolean(
-      existingEntry && existingEntry.playerId !== params.playerId,
-    );
-
-    const effectiveId =
-      existingEntry?.playerId ??
-      (isDirectHostId ? params.playerId : uidBoundPlayerId);
-    const isHostEntry = effectiveId === existingDoc.hostId;
-    if (isHostEntry) {
-      const expectedMasterUid = getExpectedMasterAuthUid(
-        existingDoc,
-        existingEntry,
-      );
-      if (expectedMasterUid && expectedMasterUid !== authUid) {
-        throw new Error(MASTER_AUTH_MISMATCH_ERROR);
-      }
-    }
-
-    if (existingEntry) {
-      const existingAuthUid = normalizeAuthUid(existingEntry.authUid);
-      if (existingAuthUid && existingAuthUid !== authUid) {
-        throw new Error(
-          isHostEntry ? MASTER_AUTH_MISMATCH_ERROR : PLAYER_AUTH_MISMATCH_ERROR,
+      // Verifica proprietà Master/host prima di consentire qualsiasi accesso come host
+      if (isDirectHostId) {
+        const expectedMasterUid = getExpectedMasterAuthUid(
+          existingDoc,
+          directEntry,
         );
+        if (expectedMasterUid && expectedMasterUid !== authUid) {
+          throw new Error(MASTER_AUTH_MISMATCH_ERROR);
+        }
       }
-    }
 
-    const role: RoomRole =
-      !reclaimedDifferentPlayer && isHostEntry ? 'master' : 'player';
+      // Verifica proprietà authUid sulla voce diretta (se già associata a un altro dispositivo)
+      if (directEntry) {
+        const directAuthUid = normalizeAuthUid(directEntry.authUid);
+        if (directAuthUid && directAuthUid !== authUid) {
+          throw new Error(
+            isDirectHostId ? MASTER_AUTH_MISMATCH_ERROR : PLAYER_AUTH_MISMATCH_ERROR,
+          );
+        }
+      }
 
-    const now = Date.now();
-    const patchId = generatePatchId();
-    const targetPlayerRef = getRoomPlayerDocRef(code, effectiveId);
+      const shouldCheckNameConflicts =
+        !isDirectHost && (!directEntry || confirmReclaim);
 
-    if (existingEntry) {
-      // Voce già salvata: si aggiornano solo i metadati, mai la squadra o il ruolo.
-      const bindAuthUid =
-        authUid &&
-        !normalizeAuthUid(existingEntry.authUid) &&
-        (!isHostEntry || existingDoc.masterUid === authUid)
-          ? authUid
-          : undefined;
-      const merged: RoomPlayerEntry = {
-        ...existingEntry,
-        ...(bindAuthUid ? { authUid: bindAuthUid } : {}),
+      if (shouldCheckNameConflicts) {
+        const playersList = Object.values(existingDoc.players ?? {});
+
+        // Blocca SEMPRE il nome del Master/host per qualsiasi altro playerId
+        const masterNameMatch = playersList.find(
+          (e) =>
+            e.playerId !== params.playerId &&
+            isMasterParticipant(existingDoc, e) &&
+            e.trainerName.trim().toLowerCase() === wanted,
+        );
+        if (masterNameMatch) {
+          throw new Error(MASTER_NAME_RESERVED_ERROR);
+        }
+
+        const conflict = findRoomNameConflict(
+          existingDoc,
+          cleanName,
+          params.playerId,
+        );
+        if (conflict) {
+          const conflictEntry = existingDoc.players?.[conflict.existingPlayerId];
+          const conflictAuthUid = normalizeAuthUid(conflictEntry?.authUid);
+          if (conflictAuthUid && conflictAuthUid !== authUid) {
+            throw new Error(PLAYER_AUTH_MISMATCH_ERROR);
+          }
+          if (!confirmReclaim) {
+            return { ok: false, nameConflict: conflict };
+          }
+        }
+      }
+
+      const allowReclaim = confirmReclaim && !isDirectHost;
+      const existingEntry =
+        findExistingPlayerEntry(existingDoc, params.playerId, cleanName, {
+          allowNameReclaim: allowReclaim,
+          preferNameReclaim: allowReclaim,
+          authUid,
+        }) ??
+        (!isDirectHost && !allowReclaim
+          ? findExistingPlayerEntry(existingDoc, uidBoundPlayerId, cleanName, {
+              allowNameReclaim: false,
+              preferNameReclaim: false,
+              authUid,
+            })
+          : null);
+
+      const reclaimedDifferentPlayer = Boolean(
+        existingEntry && existingEntry.playerId !== params.playerId,
+      );
+
+      const effectiveId =
+        existingEntry?.playerId ??
+        (isDirectHostId ? params.playerId : uidBoundPlayerId);
+      const isHostEntry = effectiveId === existingDoc.hostId;
+      if (isHostEntry) {
+        const expectedMasterUid = getExpectedMasterAuthUid(
+          existingDoc,
+          existingEntry,
+        );
+        if (expectedMasterUid && expectedMasterUid !== authUid) {
+          throw new Error(MASTER_AUTH_MISMATCH_ERROR);
+        }
+      }
+
+      if (existingEntry) {
+        const existingAuthUid = normalizeAuthUid(existingEntry.authUid);
+        if (existingAuthUid && existingAuthUid !== authUid) {
+          throw new Error(
+            isHostEntry ? MASTER_AUTH_MISMATCH_ERROR : PLAYER_AUTH_MISMATCH_ERROR,
+          );
+        }
+      }
+
+      const role: RoomRole =
+        !reclaimedDifferentPlayer && isHostEntry ? 'master' : 'player';
+
+      const now = Date.now();
+      const patchId = generatePatchId();
+      const targetPlayerRef = getRoomPlayerDocRef(code, effectiveId);
+
+      if (existingEntry) {
+        // Voce già salvata: si aggiornano solo i metadati, mai la squadra o il ruolo.
+        const bindAuthUid =
+          authUid &&
+          !normalizeAuthUid(existingEntry.authUid) &&
+          (!isHostEntry || existingDoc.masterUid === authUid)
+            ? authUid
+            : undefined;
+        if (role !== 'master' && bindAuthUid) {
+          const alreadyOwnedSeat = Object.values(existingDoc.players ?? {}).find(
+            (entry) =>
+              entry.playerId !== effectiveId &&
+              normalizeAuthUid(entry.authUid) === authUid,
+          );
+          if (alreadyOwnedSeat) {
+            throw new Error(SEAT_RECLAIM_DUPLICATE_SEAT_ERROR);
+          }
+          pendingUnboundReclaimTarget = {
+            playerId: effectiveId,
+            trainerName: existingEntry.trainerName,
+          };
+        }
+        const merged: RoomPlayerEntry = {
+          ...existingEntry,
+          ...(bindAuthUid ? { authUid: bindAuthUid } : {}),
+          role,
+          pcBox: normalizePcBox(existingEntry.pcBox),
+          updatedAt: now,
+          lastPatchId: patchId,
+        };
+        if (role === 'master') {
+          tx.update(
+            ref,
+            stripUndefined({
+              [`players.${effectiveId}.updatedAt`]: now,
+              [`players.${effectiveId}.lastPatchId`]: patchId,
+              ...(bindAuthUid ? { [`players.${effectiveId}.authUid`]: bindAuthUid } : {}),
+              updatedAt: now,
+            }),
+          );
+          tx.set(targetPlayerRef, stripUndefined(merged));
+        } else {
+          // I giocatori non-Master scrivono solo sul proprio documento subcollection
+          if (hydrated.subcollectionPlayerIds.has(effectiveId)) {
+            tx.update(
+              targetPlayerRef,
+              stripUndefined({
+                ...(bindAuthUid ? { authUid: bindAuthUid } : {}),
+                updatedAt: now,
+                lastPatchId: patchId,
+              }),
+            );
+          } else {
+            tx.set(targetPlayerRef, stripUndefined(merged));
+          }
+        }
+        return {
+          ok: true,
+          roomCode: code,
+          role,
+          playerId: effectiveId,
+          roomDoc: {
+            ...existingDoc,
+            updatedAt: now,
+            players: { ...(existingDoc.players ?? {}), [effectiveId]: merged },
+          },
+        };
+      }
+
+      const entry: RoomPlayerEntry = {
+        playerId: effectiveId,
+        ...(authUid ? { authUid } : {}),
+        trainerName: cleanName,
+        trainerRank: params.trainerRank,
         role,
-        pcBox: normalizePcBox(existingEntry.pcBox),
+        team: [],
+        pcBox: [],
+        money: DEFAULT_ROOM_PLAYER_MONEY,
+        inventory: {},
+        megaCharges: 10,
+        pokedex: { seenSpeciesIds: [], caughtSpeciesIds: [] },
+        eggs: [],
+        ribbons: [],
+        badges: 0,
+        badgeList: [],
+        joinedAt: now,
         updatedAt: now,
         lastPatchId: patchId,
       };
+
       if (role === 'master') {
         tx.update(
           ref,
           stripUndefined({
-            [`players.${effectiveId}.updatedAt`]: now,
-            [`players.${effectiveId}.lastPatchId`]: patchId,
-            ...(bindAuthUid ? { [`players.${effectiveId}.authUid`]: bindAuthUid } : {}),
+            [`players.${effectiveId}`]: entry,
             updatedAt: now,
           }),
         );
-        tx.set(targetPlayerRef, stripUndefined(merged));
-      } else {
-        // I giocatori non-Master scrivono solo sul proprio documento subcollection
-        if (hydrated.subcollectionPlayerIds.has(effectiveId)) {
-          tx.update(
-            targetPlayerRef,
-            stripUndefined({
-              ...(bindAuthUid ? { authUid: bindAuthUid } : {}),
-              updatedAt: now,
-              lastPatchId: patchId,
-            }),
-          );
-        } else {
-          tx.set(targetPlayerRef, stripUndefined(merged));
-        }
       }
+      tx.set(targetPlayerRef, stripUndefined(entry));
+
       return {
         ok: true,
         roomCode: code,
@@ -1268,55 +1420,57 @@ export async function joinLiveRoom(params: {
         roomDoc: {
           ...existingDoc,
           updatedAt: now,
-          players: { ...(existingDoc.players ?? {}), [effectiveId]: merged },
+          players: { ...(existingDoc.players ?? {}), [effectiveId]: entry },
         },
       };
+    });
+  } catch (err) {
+    if (!pendingUnboundReclaimTarget || !isPermissionDeniedError(err)) {
+      throw err;
     }
-
-    const entry: RoomPlayerEntry = {
-      playerId: effectiveId,
-      ...(authUid ? { authUid } : {}),
-      trainerName: cleanName,
-      trainerRank: params.trainerRank,
-      role,
-      team: [],
-      pcBox: [],
-      money: DEFAULT_ROOM_PLAYER_MONEY,
-      inventory: {},
-      megaCharges: 10,
-      pokedex: { seenSpeciesIds: [], caughtSpeciesIds: [] },
-      eggs: [],
-      ribbons: [],
-      badges: 0,
-      badgeList: [],
-      joinedAt: now,
-      updatedAt: now,
-      lastPatchId: patchId,
+    const reclaimTarget = pendingUnboundReclaimTarget as {
+      playerId: string;
+      trainerName: string;
     };
-
-    if (role === 'master') {
-      tx.update(
-        ref,
-        stripUndefined({
-          [`players.${effectiveId}`]: entry,
-          updatedAt: now,
-        }),
-      );
-    }
-    tx.set(targetPlayerRef, stripUndefined(entry));
-
-    return {
-      ok: true,
-      roomCode: code,
-      role,
-      playerId: effectiveId,
-      roomDoc: {
-        ...existingDoc,
-        updatedAt: now,
-        players: { ...(existingDoc.players ?? {}), [effectiveId]: entry },
+    const intentRes = await submitRoomIntent(code, {
+      kind: 'reclaim_player_seat',
+      playerId: reclaimTarget.playerId,
+      payload: {
+        trainerName: reclaimTarget.trainerName.trim() || cleanName,
       },
-    };
-  });
+    });
+    if (!intentRes.ok) {
+      throw new PendingSeatReclaimError({
+        roomCode: code,
+        targetPlayerId: reclaimTarget.playerId,
+        trainerName: reclaimTarget.trainerName,
+        message: intentRes.reason ?? SEAT_RECLAIM_PENDING_MASTER_ERROR,
+      });
+    }
+    const outcome = await waitForMasterSeatReclaimBinding(
+      code,
+      reclaimTarget.playerId,
+      authUid,
+    );
+    if (outcome === 'taken') {
+      throw new Error(PLAYER_AUTH_MISMATCH_ERROR);
+    }
+    if (outcome === 'timeout') {
+      throw new PendingSeatReclaimError({
+        roomCode: code,
+        targetPlayerId: reclaimTarget.playerId,
+        trainerName: reclaimTarget.trainerName,
+        intentId: intentRes.intentId,
+      });
+    }
+    return joinLiveRoom({
+      roomCode: code,
+      playerId: reclaimTarget.playerId,
+      trainerName: reclaimTarget.trainerName,
+      trainerRank: params.trainerRank,
+      confirmReclaimExistingName: false,
+    });
+  }
 }
 
 export function subscribeToRoom(
@@ -6014,6 +6168,145 @@ export async function releaseRoomPlayerSeatTransaction(
   });
 }
 
+export async function bindRoomPlayerSeatTransaction(
+  roomCode: string,
+  targetPlayerId: string,
+  targetAuthUid: string,
+  options?: {
+    expectedTrainerName?: string;
+    txOptions?: RoomTransactionOptions;
+  },
+): Promise<{
+  ok: boolean;
+  reason?: string;
+}> {
+  const callerAuthUid = normalizeAuthUid(
+    getCurrentAuthUid() ?? (await ensureFirebaseAuth()),
+  );
+  if (!callerAuthUid) {
+    return { ok: false, reason: ANONYMOUS_AUTH_UNAVAILABLE_ERROR };
+  }
+  const normalizedTargetUid = normalizeAuthUid(targetAuthUid);
+  if (!normalizedTargetUid) {
+    return { ok: false, reason: 'UID giocatore da associare non valido.' };
+  }
+
+  const code = normalizeRoomCode(roomCode);
+  const ref = getRoomDocRef(code);
+  const prefetchedSubPlayerIds = await fetchRoomSubcollectionPlayerIds(code);
+
+  return runTransaction(getFirebaseDb(), async (tx) => {
+    const intentStillPending = await ensurePendingIntentInTransaction(
+      tx,
+      options?.txOptions?.intentGuard,
+    );
+    if (!intentStillPending) {
+      return { ok: false, reason: 'Intento già elaborato.' };
+    }
+    const snap = await tx.get(ref);
+    if (!snap.exists()) {
+      return { ok: false, reason: 'Stanza non trovata.' };
+    }
+    const rawRoomDoc = normalizeRoomDocument(snap.data() as RoomDocument);
+    const candidateIds = new Set<string>([
+      targetPlayerId,
+      ...prefetchedSubPlayerIds,
+      ...Object.keys(rawRoomDoc.players ?? {}),
+    ]);
+    const hydrated = await hydrateRoomDocInTransaction(
+      tx,
+      code,
+      rawRoomDoc,
+      candidateIds,
+    );
+    const roomDoc = hydrated.roomDoc;
+    const expectedMasterUid = getExpectedMasterAuthUid(roomDoc);
+    if (expectedMasterUid && expectedMasterUid !== callerAuthUid) {
+      return {
+        ok: false,
+        reason: 'Azione consentita solo al Master della stanza.',
+      };
+    }
+    if (expectedMasterUid && normalizedTargetUid === expectedMasterUid) {
+      return {
+        ok: false,
+        reason: 'Il Master non può associare il proprio UID a un posto giocatore.',
+      };
+    }
+
+    const target = roomDoc.players?.[targetPlayerId];
+    if (!target) {
+      return { ok: false, reason: 'Giocatore non trovato nella stanza.' };
+    }
+    if (isMasterParticipant(roomDoc, target)) {
+      return { ok: false, reason: 'Non puoi riassegnare il posto del Master.' };
+    }
+    const existingTargetUid = normalizeAuthUid(target.authUid);
+    if (existingTargetUid && existingTargetUid !== normalizedTargetUid) {
+      return { ok: false, reason: PLAYER_AUTH_MISMATCH_ERROR };
+    }
+
+    const expectedName = options?.expectedTrainerName?.trim().toLowerCase();
+    if (
+      expectedName &&
+      target.trainerName.trim().toLowerCase() !== expectedName
+    ) {
+      return {
+        ok: false,
+        reason: 'Il nome allenatore richiesto non corrisponde al posto libero.',
+      };
+    }
+
+    const existingSeatForUid = Object.values(roomDoc.players ?? {}).find(
+      (entry) =>
+        entry.playerId !== targetPlayerId &&
+        normalizeAuthUid(entry.authUid) === normalizedTargetUid,
+    );
+    if (existingSeatForUid) {
+      return { ok: false, reason: SEAT_RECLAIM_DUPLICATE_SEAT_ERROR };
+    }
+
+    const now = Date.now();
+    const patchId = generatePatchId();
+    const playerRef = getRoomPlayerDocRef(code, targetPlayerId);
+    const existsInRoot = Object.prototype.hasOwnProperty.call(
+      rawRoomDoc.players ?? {},
+      targetPlayerId,
+    );
+    if (existsInRoot) {
+      tx.update(ref, {
+        [`players.${targetPlayerId}.authUid`]: normalizedTargetUid,
+        [`players.${targetPlayerId}.updatedAt`]: now,
+        [`players.${targetPlayerId}.lastPatchId`]: patchId,
+        updatedAt: now,
+      });
+    }
+    if (hydrated.subcollectionPlayerIds.has(targetPlayerId)) {
+      tx.update(
+        playerRef,
+        stripUndefined({
+          authUid: normalizedTargetUid,
+          updatedAt: now,
+          lastPatchId: patchId,
+        }),
+      );
+    } else {
+      tx.set(
+        playerRef,
+        stripUndefined({
+          ...normalizeRoomPlayerEntry(target),
+          authUid: normalizedTargetUid,
+          role: 'player',
+          updatedAt: now,
+          lastPatchId: patchId,
+        }),
+      );
+    }
+    options?.txOptions?.onCommit?.(tx);
+    return { ok: true };
+  });
+}
+
 export async function masterUpdateRoomPlayerTrainerTransaction(
   roomCode: string,
   targetPlayerId: string,
@@ -6332,7 +6625,8 @@ export type RoomIntentKind =
   | 'claim_captured_wild'
   | 'swap_team_with_pc_box'
   | 'transfer_item'
-  | 'transfer_money';
+  | 'transfer_money'
+  | 'reclaim_player_seat';
 
 export interface RoomIntentDocument {
   id: string;
@@ -6534,11 +6828,70 @@ export async function validateAndApplyRoomIntent(
   }
   const expectedUid = normalizeAuthUid(actor.authUid);
   const intentUid = normalizeAuthUid(intent.authUid);
+  const payload = intent.payload ?? {};
+
+  if (intent.kind === 'reclaim_player_seat') {
+    if (!intentUid) {
+      return reject('UID autenticato mancante per il recupero del posto.');
+    }
+    if (expectedUid && expectedUid !== intentUid) {
+      return reject(PLAYER_AUTH_MISMATCH_ERROR);
+    }
+    const masterUid = normalizeAuthUid(roomDoc.masterUid);
+    if (masterUid && intentUid === masterUid) {
+      return reject('Il Master non può richiedere un posto giocatore.');
+    }
+    const duplicateSeat = Object.values(roomDoc.players ?? {}).find(
+      (entry) =>
+        entry.playerId !== intent.playerId &&
+        normalizeAuthUid(entry.authUid) === intentUid,
+    );
+    if (duplicateSeat) {
+      return reject(SEAT_RECLAIM_DUPLICATE_SEAT_ERROR);
+    }
+    const requestedTrainerName =
+      typeof payload.trainerName === 'string' ? payload.trainerName.trim() : '';
+    if (!requestedTrainerName) {
+      return reject('Nome allenatore mancante nella richiesta di recupero posto.');
+    }
+    if (
+      actor.trainerName.trim().toLowerCase() !==
+      requestedTrainerName.toLowerCase()
+    ) {
+      return reject(
+        'Il nome allenatore richiesto non corrisponde al posto libero.',
+      );
+    }
+    try {
+      const bindRes = await bindRoomPlayerSeatTransaction(
+        roomCode,
+        intent.playerId,
+        intentUid,
+        {
+          expectedTrainerName: requestedTrainerName,
+          txOptions: intentTxOptions,
+        },
+      );
+      if (!bindRes.ok) {
+        return reject(
+          bindRes.reason ?? 'Impossibile completare il recupero del posto.',
+        );
+      }
+      return finishApplied();
+    } catch (err) {
+      settledInTx = false;
+      alreadySettled = false;
+      const reason = formatFirestoreError(err);
+      if (isTransientRoomIntentError(err)) {
+        return { ok: false, retryable: true, reason };
+      }
+      return reject(reason);
+    }
+  }
+
   if (!expectedUid || !intentUid || expectedUid !== intentUid) {
     return reject('UID autenticato non corrispondente al giocatore.');
   }
-
-  const payload = intent.payload ?? {};
 
   try {
     switch (intent.kind) {
