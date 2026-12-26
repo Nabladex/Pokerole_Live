@@ -1,4 +1,5 @@
 import { Users } from 'lucide-react';
+import { useState } from 'react';
 import {
   COVER_CONFIGS,
   ENV_CHALLENGE_CONFIGS,
@@ -24,6 +25,7 @@ import type { MasterUiCtx } from './masterUiTypes';
 
 export function MasterControlsTab({ ctx }: { ctx: MasterUiCtx }) {
   const { lang } = useI18n();
+  const [confirmingReset, setConfirmingReset] = useState(false);
   const {
     data,
     applyArenaMoveStatChange,
@@ -69,13 +71,41 @@ export function MasterControlsTab({ ctx }: { ctx: MasterUiCtx }) {
               <RankIcon rank="master" size={16} className="text-[var(--pr-accent-gold)]" />
               Override Rapidi Master
             </span>
-            <button
-              type="button"
-              onClick={handleResetEncounterUnified}
-              className="pr-btn-compact rounded-lg border border-[var(--pr-accent-crimson)]/45 bg-[var(--pr-accent-crimson)]/15 px-3 py-1 text-xs font-bold text-[var(--pr-accent-crimson-text)] hover:bg-[var(--pr-accent-crimson)]/25"
-            >
-              Reset Arena
-            </button>
+            {confirmingReset ? (
+              <fieldset
+                aria-label="Conferma reset Arena"
+                className="inline-flex flex-wrap items-center gap-1.5 rounded-lg border border-[var(--pr-accent-crimson)]/55 bg-[var(--pr-accent-crimson)]/12 px-2.5 py-1"
+              >
+                <span className="text-[11px] font-semibold text-[var(--pr-accent-crimson-text)]">
+                  Azzerare lo scontro?
+                </span>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setConfirmingReset(false);
+                    handleResetEncounterUnified();
+                  }}
+                  className="pr-btn-compact rounded-md bg-[var(--pr-accent-crimson)] px-2.5 py-1 text-xs font-extrabold text-[var(--pr-on-crimson)] hover:opacity-90"
+                >
+                  Conferma Reset
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setConfirmingReset(false)}
+                  className="pr-btn-compact rounded-md border border-[var(--pr-border-strong)] bg-[var(--pr-surface)] px-2.5 py-1 text-xs font-semibold text-[var(--pr-text-muted)] hover:bg-[var(--pr-surface-hover)] hover:text-[var(--pr-text)]"
+                >
+                  Annulla
+                </button>
+              </fieldset>
+            ) : (
+              <button
+                type="button"
+                onClick={() => setConfirmingReset(true)}
+                className="pr-btn-compact rounded-lg border border-[var(--pr-accent-crimson)]/45 bg-[var(--pr-accent-crimson)]/15 px-3 py-1 text-xs font-bold text-[var(--pr-accent-crimson-text)] hover:bg-[var(--pr-accent-crimson)]/25"
+              >
+                Reset Arena
+              </button>
+            )}
           </div>
           <div className="flex flex-wrap items-center gap-2">
             {(

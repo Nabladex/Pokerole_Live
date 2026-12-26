@@ -42,7 +42,6 @@ export function FightMenuPanel({
 }) {
   const {
     panel,
-    setPanel,
     setMultiHitSelection,
     setRolledMoveMeta,
     allSpecies,
@@ -902,7 +901,6 @@ export function FightMenuPanel({
                             } else {
                               p.onUseMove();
                             }
-                            setPanel(null);
                           }}
                           className={`font-display inline-flex min-h-12 w-full items-center justify-center gap-2 rounded-xl px-4 text-sm font-extrabold transition-opacity hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-45 ${
                             isSelectedZActive

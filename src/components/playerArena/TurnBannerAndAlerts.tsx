@@ -3,7 +3,6 @@ import {
   BellRing,
   CheckCircle2,
   RefreshCw,
-  SkipForward,
   X,
 } from 'lucide-react';
 import {
@@ -463,7 +462,8 @@ export function TurnBannerTopSection({
                 )}
               </div>
 
-              {turnBanner.actionRequiredByMe && (
+              {(turnBanner.actionRequiredByMe ||
+                (turnBanner.masterCanOverride && canAdvanceTurn)) && (
                 <div className="flex shrink-0 items-center">
                   {turnBanner.phase === 'initiative_needed' &&
                     !isLiveNonMaster &&
@@ -542,7 +542,11 @@ export function TurnBannerTopSection({
                         <button
                           type="button"
                           onClick={p.onCompleteTurn}
-                          className="pr-btn-secondary min-h-9 px-3 py-1.5 text-xs font-bold"
+                          className={
+                            p.hitResolved
+                              ? 'inline-flex min-h-9 items-center gap-1.5 rounded-lg bg-[var(--pr-accent-emerald)] px-3 py-1.5 text-xs font-extrabold text-[var(--pr-on-emerald)] shadow-sm transition-opacity hover:opacity-90'
+                              : 'pr-btn-secondary min-h-9 px-3 py-1.5 text-xs font-bold'
+                          }
                         >
                           {nextTurnEntry
                             ? `Passa a ${formatDisplayName(nextTurnEntry.displayName)} →`
@@ -1077,16 +1081,10 @@ export function ReactionAndTurnAlertsSection({
   const {
     setPanel,
     setRolledMoveMeta,
-    isLiveNonMaster,
     hideCombatBreakdownDetails,
     isAttackerKo,
     turnTracker,
     combatantByRefId,
-    activeTurnEntry,
-    canAdvanceTurn,
-    nextTurnPreview,
-    nextTurnCombatantName,
-    activeTurnBlockingLabel,
     pendingDefenderReactionMoves,
     evaluatedPendingReactions,
     getDefenderReactionMovesForPrompt,
@@ -1098,45 +1096,6 @@ export function ReactionAndTurnAlertsSection({
 
   return (
     <>
-      {/* Banner 1-tocco Tentennamento / Ricarica e pulsante assistito Concludi Turno */}
-      {canAdvanceTurn && activeTurnEntry && (
-        <div className="space-y-2">
-          {activeTurnBlockingLabel && p.onConsumeBlockingStatusAndAdvance && (
-            <button
-              type="button"
-              onClick={p.onConsumeBlockingStatusAndAdvance}
-              className="pr-card-editorial flex min-h-12 w-full items-center justify-between gap-2 border-2 border-[var(--pr-accent-crimson)]/70 px-4 py-2.5 text-left text-xs font-extrabold text-[var(--pr-accent-crimson-text)] transition-colors hover:bg-[var(--pr-surface-hover)]"
-            >
-              <span>
-                ⚡ {activeTurnEntry.displayName} non può agire (
-                {activeTurnBlockingLabel}) → Consuma stato e passa turno
-              </span>
-              <SkipForward className="h-4 w-4 shrink-0" aria-hidden="true" />
-            </button>
-          )}
-
-          {p.onCompleteTurn &&
-            !(Boolean(nextTurnPreview?.shouldEndRound) && isLiveNonMaster) && (
-              <button
-              type="button"
-              onClick={p.onCompleteTurn}
-              className={`font-display flex min-h-12 w-full items-center justify-center gap-2 rounded-2xl px-4 py-2.5 text-sm font-extrabold transition-opacity hover:opacity-90 ${
-                p.hitResolved || nextTurnPreview?.shouldEndRound
-                  ? 'bg-[var(--pr-accent-emerald)] text-[var(--pr-on-emerald)] ring-2 ring-[var(--pr-accent-emerald)]/40 shadow-sm'
-                  : 'bg-[var(--pr-accent-sky)] text-[var(--pr-on-sky)]'
-              }`}
-            >
-              <SkipForward className="h-4 w-4 shrink-0" aria-hidden="true" />
-              <span>
-                {nextTurnPreview?.shouldEndRound
-                  ? `Chiudi Round ${turnTracker?.round ?? p.arena.round} → Round ${(turnTracker?.round ?? p.arena.round) + 1}`
-                  : `Concludi Turno → ${nextTurnCombatantName ?? 'Prossimo Combattente'}`}
-              </span>
-            </button>
-          )}
-        </div>
-      )}
-
       {/* Finestra di Reazione Automatica Live 1-tocco (parallela, non bloccante) */}
       {evaluatedPendingReactions.length > 0 && (
         <div className="space-y-2.5">

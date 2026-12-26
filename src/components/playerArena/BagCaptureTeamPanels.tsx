@@ -686,10 +686,7 @@ export function TeamMenuPanel({
                                             effectiveTeamSide,
                                             it.refId,
                                           );
-                                          if (
-                                            isAttackerKo &&
-                                            effectiveTeamSide === 'attacker'
-                                          ) {
+                                          if (effectiveTeamSide === 'attacker') {
                                             setPanel(null);
                                           }
                                         }

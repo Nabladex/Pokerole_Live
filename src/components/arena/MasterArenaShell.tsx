@@ -7,6 +7,7 @@ import {
   WifiOff,
   X,
 } from 'lucide-react';
+import { useEffect, useRef, useState } from 'react';
 import battleSketchImg from '../../assets/corebook/sketches/battle.webp';
 import { resolveArenaTurnBannerState } from '../../engine';
 import { useRovingTablist } from '../../hooks/useRovingTablist';
@@ -42,6 +43,22 @@ const MASTER_ARENA_TAB_IDS: readonly MasterArenaTabId[] = [
   'actions',
   'controls',
 ];
+
+const AUTO_ROLL_INITIATIVE_KEY = Symbol.for(
+  'pokerole.pendingAutoRollInitiative',
+);
+
+function consumePendingAutoRollInitiative(): boolean {
+  const store = globalThis as Record<symbol, boolean | undefined>;
+  if (!store[AUTO_ROLL_INITIATIVE_KEY]) return false;
+  store[AUTO_ROLL_INITIATIVE_KEY] = false;
+  return true;
+}
+
+function resetPendingAutoRollInitiative(): void {
+  (globalThis as Record<symbol, boolean | undefined>)[AUTO_ROLL_INITIATIVE_KEY] =
+    false;
+}
 
 export function MasterArenaShell({ data }: ArenaTabProps) {
   const derived = useArenaDerivedState(data);
@@ -305,6 +322,33 @@ export function MasterArenaShell({ data }: ArenaTabProps) {
   });
 
   const isMasterViewAdmin = isLive ? isRoomMaster : true;
+  const [confirmingReset, setConfirmingReset] = useState(false);
+  const autoInitHandledRef = useRef(false);
+
+  useEffect(() => {
+    if (autoInitHandledRef.current) return;
+    if (!isMasterViewAdmin) return;
+    if (activeTurnTracker.active) {
+      resetPendingAutoRollInitiative();
+      autoInitHandledRef.current = true;
+      return;
+    }
+    const hasCombatants = isLive
+      ? roomCombatants.length > 0
+      : allLocalCombatants.length > 0;
+    if (!hasCombatants) return;
+    if (consumePendingAutoRollInitiative()) {
+      autoInitHandledRef.current = true;
+      handleStartBattleRollInitiatives();
+    }
+  }, [
+    isMasterViewAdmin,
+    activeTurnTracker.active,
+    isLive,
+    roomCombatants.length,
+    allLocalCombatants.length,
+    handleStartBattleRollInitiatives,
+  ]);
 
   const isMasterPromptDefenderNpcOrWild = (
     prompt: PendingReactionPrompt,
@@ -708,13 +752,43 @@ export function MasterArenaShell({ data }: ArenaTabProps) {
             <span>Fine Round</span>
           </button>
 
-          <button
-            type="button"
-            onClick={handleResetEncounterUnified}
-            className="pr-btn-secondary px-2 py-1 text-xs text-[var(--pr-text-muted)]"
+          <div
+            className="ml-2 flex items-center gap-1.5 border-l border-white/20 pl-2.5"
+            data-reset-guard="master-header"
           >
-            Reset
-          </button>
+            {confirmingReset ? (
+              <fieldset
+                aria-label="Conferma reset scontro"
+                className="inline-flex items-center gap-1.5 rounded-lg border border-[var(--pr-accent-crimson)]/60 bg-[var(--pr-accent-crimson)]/20 px-2 py-0.5"
+              >
+                <button
+                  type="button"
+                  onClick={() => {
+                    setConfirmingReset(false);
+                    handleResetEncounterUnified();
+                  }}
+                  className="pr-target-min inline-flex items-center rounded-md bg-[var(--pr-accent-crimson)] px-2.5 py-1 text-xs font-extrabold text-[var(--pr-on-crimson)] hover:opacity-90"
+                >
+                  Conferma Reset
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setConfirmingReset(false)}
+                  className="pr-btn-secondary px-2 py-1 text-xs"
+                >
+                  Annulla
+                </button>
+              </fieldset>
+            ) : (
+              <button
+                type="button"
+                onClick={() => setConfirmingReset(true)}
+                className="pr-btn-secondary border-[var(--pr-accent-crimson)]/40 px-2.5 py-1 text-xs text-[#FCA5A5] hover:border-[var(--pr-accent-crimson)]/70"
+              >
+                Reset
+              </button>
+            )}
+          </div>
         </div>
       </div>
 
