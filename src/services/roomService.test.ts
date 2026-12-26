@@ -11455,8 +11455,7 @@ describe('Centralized room store role and ownership guards', () => {
       });
       expect(ownBagRes.ok).toBe(true);
       expect(
-        (bagWritten['players.player-1.inventory'] as Record<string, number>)
-          .pozione,
+        (bagWritten.inventory as Record<string, number>).pozione,
       ).toBe(1);
     } finally {
       useRoomStore.setState({

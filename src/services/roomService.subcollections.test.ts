@@ -3442,5 +3442,68 @@ describe('Player subcollection isolation & mediated room intents', () => {
       }
       expect(h.subPlayers.get('player-1')?.authUid).toBe('uid-new-device');
     });
+
+    it('validateAndApplyRoomIntent handles swap_team_with_pc_box atomically, realigning active Arena and updating player subcollection', async () => {
+      const h = createSubcollectionOnlyRoomHarness();
+      const subP1 = h.subPlayers.get('player-1')!;
+      const pcMon = makePokemon('p1-box-b', 'Eevee');
+      subP1.pcBox = [pcMon];
+      h.rootDoc.arena.battleStatus = 'active';
+      h.rootDoc.arena.attackerId = 'player-1:p1-mon-a';
+      h.rootDoc.arena.battlefield = {
+        ...(h.rootDoc.arena.battlefield ?? {}),
+        terrain: 'none',
+        allySideIds: ['player-1:p1-mon-a'],
+        foeSideIds: ['player-2:p2-mon-a'],
+      } as BattlefieldState;
+      h.resetTracking();
+
+      const intent: RoomIntentDocument = {
+        id: 'intent-swap-arena-1',
+        kind: 'swap_team_with_pc_box',
+        playerId: 'player-1',
+        authUid: 'uid-player-1',
+        status: 'pending',
+        payload: {
+          teamInstanceId: 'p1-mon-a',
+          pcBoxInstanceId: 'p1-box-b',
+        },
+        createdAt: 2000,
+      };
+
+      const hydratedRoomDoc: RoomDocument = {
+        ...h.rootDoc,
+        players: Object.fromEntries(h.subPlayers),
+      };
+      const applied = await validateAndApplyRoomIntent(
+        'SUBC-1001',
+        intent,
+        hydratedRoomDoc,
+      );
+      expect(applied.ok).toBe(true);
+      expect(h.rootDoc.arena.attackerId).toBe('player-1:p1-box-b');
+      expect(h.rootDoc.arena.battlefield?.allySideIds).toContain('player-1:p1-box-b');
+      expect(h.subPlayers.get('player-1')?.team.map((p) => p.instanceId)).toEqual([
+        'p1-box-b',
+      ]);
+      expect(h.subPlayers.get('player-1')?.pcBox?.map((p) => p.instanceId)).toEqual([
+        'p1-mon-a',
+      ]);
+      expect(h.deletedPaths).toContain('rooms/SUBC-1001/intents/intent-swap-arena-1');
+
+      // Invalid payload is rejected without mutating player or arena
+      h.resetTracking();
+      const invalidRes = await validateAndApplyRoomIntent(
+        'SUBC-1001',
+        {
+          ...intent,
+          id: 'intent-swap-invalid',
+          payload: { teamInstanceId: '', pcBoxInstanceId: 'p1-box-b' },
+        },
+        hydratedRoomDoc,
+      );
+      expect(invalidRes.ok).toBe(false);
+      expect(invalidRes.reason).toContain('Parametri scambio');
+    });
   });
 });

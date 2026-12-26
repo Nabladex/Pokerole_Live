@@ -5,9 +5,11 @@ import {
 } from '../engine';
 import type {
   BattlefieldState,
+  CombatLogEntry,
   DetailedStatModifiers,
   MapToken,
   PendingReactionPrompt,
+  PokemonEgg,
   PokemonInstance,
   RoomMapSecretsDocument,
   RoomMapState,
@@ -16,11 +18,26 @@ import type {
 import { useGameStore } from './useGameStore';
 import {
   MapAuthorizationError,
+  applyAddEggInRoomDoc,
+  applyBagItemInRoomDoc,
+  applyCaughtPokemonInRoomDoc,
+  applyDepositPokemonInRoomDoc,
+  applyEvolutionInRoomDoc,
   applyGuardedPlayerPingMutation,
+  applyHatchEggInRoomDoc,
   applyMapPing,
+  applyMedicineTreatmentInRoomDoc,
   applyMoveMapToken,
   applyPatchMapToken,
+  applyPokedexMarkInRoomDoc,
+  applyPokemonCenterHealInRoomDoc,
+  applyRemoveEggInRoomDoc,
+  applyRemovePcBoxPokemonInRoomDoc,
+  applySwapTeamPcBoxInRoomDoc,
+  applyUpdatePcBoxPokemonInRoomDoc,
   applyUpsertMapToken,
+  applyVitaminInRoomDoc,
+  applyWithdrawPokemonInRoomDoc,
   areEntryAbilityPromptsAllowedForPlayerInRoomDoc as areEntryAbilityPromptsAllowedForPlayer,
   createClearedBattlefield,
   createEmptyLiveBattle,
@@ -30,6 +47,7 @@ import {
   generatePatchId,
   isActiveArenaCombatantRefInRoomDoc,
   isBattleActiveInRoomDoc,
+  isPokemonDeployedInArena,
   isPokemonOwnedByPlayerInRoomDoc,
   isPokemonRefAllowedForPlayerInRoomDoc,
   makeCombatantRef,
@@ -46,6 +64,7 @@ import {
   sanitizePlayerMultiKoReplacementsPayload,
   sanitizePlayerMultiTargetCombatHitPayload,
   validateAndApplyPlayerTokenMutation,
+  type CaughtPokemonDestination,
   type RoomBagItemPayload,
   type RoomConnectionStatus,
   type RoomMedicineTreatmentPayload,
@@ -227,6 +246,61 @@ let activeLocalSyncFlushPromise: Promise<{
 let lastSentSelfSnapshot: Partial<RoomPlayerEntry> | null = null;
 const LOCAL_SYNC_FLUSH_ERROR =
   'Impossibile completare la sincronizzazione locale. Riprova.';
+
+function applyPlayerFirestoreFieldsToEntry(
+  player: RoomPlayerEntry,
+  playerId: string,
+  firestoreFields: Record<string, unknown>,
+): RoomPlayerEntry {
+  const prefix = `players.${playerId}.`;
+  const next: Record<string, unknown> = { ...player };
+  for (const [key, value] of Object.entries(firestoreFields)) {
+    if (!key.startsWith(prefix)) continue;
+    const field = key.slice(prefix.length);
+    if (!field || field.includes('.')) continue;
+    next[field] = value;
+  }
+  return next as unknown as RoomPlayerEntry;
+}
+
+function extractFirstCombatLogEntry(
+  firestoreFields?: Record<string, unknown>,
+): { kind: CombatLogEntry['kind']; text: string } | null {
+  if (!firestoreFields) return null;
+  const arenaLog = (
+    firestoreFields.arena as { combatLog?: CombatLogEntry[] } | undefined
+  )?.combatLog;
+  const directLog = firestoreFields['arena.combatLog'] as
+    | CombatLogEntry[]
+    | undefined;
+  const list = Array.isArray(arenaLog)
+    ? arenaLog
+    : Array.isArray(directLog)
+      ? directLog
+      : null;
+  const first = list?.[0];
+  if (!first || typeof first.text !== 'string' || !first.text.trim()) {
+    return null;
+  }
+  return { kind: first.kind ?? 'info', text: first.text };
+}
+
+async function emitBestEffortCombatLogIntent(
+  roomCode: string,
+  playerId: string,
+  logEntry: { kind: CombatLogEntry['kind']; text: string } | null | undefined,
+): Promise<void> {
+  if (!logEntry?.text?.trim()) return;
+  try {
+    await submitRoomIntent(roomCode, {
+      kind: 'arena_append_log',
+      playerId,
+      payload: { kind: logEntry.kind, text: logEntry.text },
+    });
+  } catch {
+    // Best-effort: player mutation already committed to /players/{playerId}.
+  }
+}
 
 function getProtectedLocalFields(
   extraProtectedFields?: ReadonlySet<PlayerSyncDataField>,
@@ -3426,11 +3500,40 @@ export function createLiveRoomRuntimeActions(
           }
         }
         try {
-          const res = await addRoomCaughtPokemonTransaction(
-            state.roomCode,
-            effectiveTargetId,
-            pokemon,
-          );
+          const res =
+            state.role !== 'master'
+              ? ((await updateOwnPlayerEntryTransaction<{
+                  ok: boolean;
+                  destination?: CaughtPokemonDestination;
+                  reason?: string;
+                }>(
+                  state.roomCode,
+                  effectiveTargetId,
+                  (_player, mergedRoomDoc) => {
+                    const applied = applyCaughtPokemonInRoomDoc(
+                      mergedRoomDoc,
+                      effectiveTargetId,
+                      pokemon,
+                      generatePatchId(),
+                      Date.now(),
+                    );
+                    if (!applied.ok || !applied.updatedEntry) {
+                      return {
+                        nextPlayer: null,
+                        result: { ok: false, reason: applied.reason },
+                      };
+                    }
+                    return {
+                      nextPlayer: applied.updatedEntry,
+                      result: { ok: true, destination: applied.destination },
+                    };
+                  },
+                )) ?? { ok: false, reason: 'Stanza non trovata.' })
+              : await addRoomCaughtPokemonTransaction(
+                  state.roomCode,
+                  effectiveTargetId,
+                  pokemon,
+                );
           if (res.ok && get().errorMessage) {
             set({ errorMessage: null });
           }
@@ -3522,11 +3625,39 @@ export function createLiveRoomRuntimeActions(
           }
         }
         try {
-          const res = await depositRoomPokemonToPcBoxTransaction(
-            state.roomCode,
-            effectiveTargetId,
-            instanceId,
-          );
+          const res =
+            state.role !== 'master'
+              ? ((await updateOwnPlayerEntryTransaction<{
+                  ok: boolean;
+                  reason?: string;
+                }>(
+                  state.roomCode,
+                  effectiveTargetId,
+                  (_player, mergedRoomDoc) => {
+                    const applied = applyDepositPokemonInRoomDoc(
+                      mergedRoomDoc,
+                      effectiveTargetId,
+                      instanceId,
+                      generatePatchId(),
+                      Date.now(),
+                    );
+                    if (!applied.ok || !applied.updatedEntry) {
+                      return {
+                        nextPlayer: null,
+                        result: { ok: false, reason: applied.reason },
+                      };
+                    }
+                    return {
+                      nextPlayer: applied.updatedEntry,
+                      result: { ok: true },
+                    };
+                  },
+                )) ?? { ok: false, reason: 'Stanza non trovata.' })
+              : await depositRoomPokemonToPcBoxTransaction(
+                  state.roomCode,
+                  effectiveTargetId,
+                  instanceId,
+                );
           if (res.ok && get().errorMessage) {
             set({ errorMessage: null });
           }
@@ -3557,11 +3688,39 @@ export function createLiveRoomRuntimeActions(
           }
         }
         try {
-          const res = await withdrawRoomPokemonFromPcBoxTransaction(
-            state.roomCode,
-            effectiveTargetId,
-            instanceId,
-          );
+          const res =
+            state.role !== 'master'
+              ? ((await updateOwnPlayerEntryTransaction<{
+                  ok: boolean;
+                  reason?: string;
+                }>(
+                  state.roomCode,
+                  effectiveTargetId,
+                  (_player, mergedRoomDoc) => {
+                    const applied = applyWithdrawPokemonInRoomDoc(
+                      mergedRoomDoc,
+                      effectiveTargetId,
+                      instanceId,
+                      generatePatchId(),
+                      Date.now(),
+                    );
+                    if (!applied.ok || !applied.updatedEntry) {
+                      return {
+                        nextPlayer: null,
+                        result: { ok: false, reason: applied.reason },
+                      };
+                    }
+                    return {
+                      nextPlayer: applied.updatedEntry,
+                      result: { ok: true },
+                    };
+                  },
+                )) ?? { ok: false, reason: 'Stanza non trovata.' })
+              : await withdrawRoomPokemonFromPcBoxTransaction(
+                  state.roomCode,
+                  effectiveTargetId,
+                  instanceId,
+                );
           if (res.ok && get().errorMessage) {
             set({ errorMessage: null });
           }
@@ -3593,6 +3752,101 @@ export function createLiveRoomRuntimeActions(
               ok: false,
               reason: flushRes.errorMessage ?? LOCAL_SYNC_FLUSH_ERROR,
             };
+          }
+        }
+        if (state.role !== 'master') {
+          const submitMediatedSwap = async (): Promise<{
+            ok: boolean;
+            reason?: string;
+          }> => {
+            const intentRes = await submitRoomIntent(state.roomCode!, {
+              kind: 'swap_team_with_pc_box',
+              playerId: state.playerId,
+              payload: { teamInstanceId, pcBoxInstanceId },
+            });
+            if (!intentRes.ok) {
+              const msg =
+                intentRes.reason ??
+                'Impossibile inviare lo scambio Squadra/Box PC al Master.';
+              set({ errorMessage: msg });
+              return { ok: false, reason: msg };
+            }
+            if (get().errorMessage) {
+              set({ errorMessage: null });
+            }
+            return { ok: true };
+          };
+          try {
+            if (
+              state.roomDoc?.arena &&
+              isPokemonDeployedInArena(
+                state.roomDoc.arena,
+                effectiveTargetId,
+                teamInstanceId,
+              )
+            ) {
+              return await submitMediatedSwap();
+            }
+            const txRes = await updateOwnPlayerEntryTransaction<{
+              ok: boolean;
+              reason?: string;
+              needsArenaMediation: boolean;
+            }>(
+              state.roomCode,
+              effectiveTargetId,
+              (_player, mergedRoomDoc) => {
+                if (
+                  isPokemonDeployedInArena(
+                    mergedRoomDoc.arena,
+                    effectiveTargetId,
+                    teamInstanceId,
+                  )
+                ) {
+                  return {
+                    nextPlayer: null,
+                    result: { ok: false, needsArenaMediation: true as const },
+                  };
+                }
+                const applied = applySwapTeamPcBoxInRoomDoc(
+                  mergedRoomDoc,
+                  effectiveTargetId,
+                  teamInstanceId,
+                  pcBoxInstanceId,
+                  generatePatchId(),
+                  Date.now(),
+                );
+                if (!applied.ok || !applied.updatedEntry) {
+                  return {
+                    nextPlayer: null,
+                    result: {
+                      ok: false,
+                      reason: applied.reason,
+                      needsArenaMediation: false as const,
+                    },
+                  };
+                }
+                return {
+                  nextPlayer: applied.updatedEntry,
+                  result: { ok: true, needsArenaMediation: false as const },
+                };
+              },
+            );
+            if (!txRes) {
+              return { ok: false, reason: 'Stanza non trovata.' };
+            }
+            if (txRes.needsArenaMediation) {
+              return await submitMediatedSwap();
+            }
+            if (txRes.ok && get().errorMessage) {
+              set({ errorMessage: null });
+            }
+            return txRes.ok
+              ? { ok: true }
+              : { ok: false, reason: txRes.reason };
+          } catch (err) {
+            const msg = formatFirestoreError(err);
+            set({ errorMessage: msg });
+            return { ok: false, reason: msg };
           }
         }
         try {
@@ -3632,11 +3886,39 @@ export function createLiveRoomRuntimeActions(
           }
         }
         try {
-          const res = await removeRoomPcBoxPokemonTransaction(
-            state.roomCode,
-            effectiveTargetId,
-            instanceId,
-          );
+          const res =
+            state.role !== 'master'
+              ? ((await updateOwnPlayerEntryTransaction<{
+                  ok: boolean;
+                  reason?: string;
+                }>(
+                  state.roomCode,
+                  effectiveTargetId,
+                  (_player, mergedRoomDoc) => {
+                    const applied = applyRemovePcBoxPokemonInRoomDoc(
+                      mergedRoomDoc,
+                      effectiveTargetId,
+                      instanceId,
+                      generatePatchId(),
+                      Date.now(),
+                    );
+                    if (!applied.ok || !applied.updatedEntry) {
+                      return {
+                        nextPlayer: null,
+                        result: { ok: false, reason: applied.reason },
+                      };
+                    }
+                    return {
+                      nextPlayer: applied.updatedEntry,
+                      result: { ok: true },
+                    };
+                  },
+                )) ?? { ok: false, reason: 'Stanza non trovata.' })
+              : await removeRoomPcBoxPokemonTransaction(
+                  state.roomCode,
+                  effectiveTargetId,
+                  instanceId,
+                );
           if (!res.ok) {
             set({
               errorMessage:
@@ -3674,12 +3956,41 @@ export function createLiveRoomRuntimeActions(
           }
         }
         try {
-          const res = await updateRoomPcBoxPokemonTransaction(
-            state.roomCode,
-            effectiveTargetId,
-            instanceId,
-            updater,
-          );
+          const res =
+            state.role !== 'master'
+              ? ((await updateOwnPlayerEntryTransaction<{
+                  ok: boolean;
+                  reason?: string;
+                }>(
+                  state.roomCode,
+                  effectiveTargetId,
+                  (_player, mergedRoomDoc) => {
+                    const applied = applyUpdatePcBoxPokemonInRoomDoc(
+                      mergedRoomDoc,
+                      effectiveTargetId,
+                      instanceId,
+                      updater,
+                      generatePatchId(),
+                      Date.now(),
+                    );
+                    if (!applied.ok || !applied.updatedEntry) {
+                      return {
+                        nextPlayer: null,
+                        result: { ok: false, reason: applied.reason },
+                      };
+                    }
+                    return {
+                      nextPlayer: applied.updatedEntry,
+                      result: { ok: true },
+                    };
+                  },
+                )) ?? { ok: false, reason: 'Stanza non trovata.' })
+              : await updateRoomPcBoxPokemonTransaction(
+                  state.roomCode,
+                  effectiveTargetId,
+                  instanceId,
+                  updater,
+                );
           if (!res.ok) {
             set({
               errorMessage:
@@ -4099,6 +4410,72 @@ export function createLiveRoomRuntimeActions(
         }
         const patchId = generatePatchId();
         try {
+          if (state.role !== 'master') {
+            const txRes = await updateOwnPlayerEntryTransaction<{
+              ok: boolean;
+              messageIt: string;
+              updatedPokemon?: PokemonInstance;
+              updatedInventory?: Record<string, number>;
+              logEntry: { kind: CombatLogEntry['kind']; text: string } | null;
+            }>(
+              state.roomCode,
+              effectivePayload.targetPlayerId,
+              (player, mergedRoomDoc) => {
+                const applied = applyVitaminInRoomDoc(
+                  mergedRoomDoc,
+                  effectivePayload,
+                  patchId,
+                  Date.now(),
+                );
+                if (!applied.ok || !applied.firestoreFields) {
+                  return {
+                    nextPlayer: null,
+                    result: {
+                      ok: false as const,
+                      messageIt: applied.messageIt,
+                      logEntry: null,
+                    },
+                  };
+                }
+                return {
+                  nextPlayer: applyPlayerFirestoreFieldsToEntry(
+                    player,
+                    effectivePayload.targetPlayerId,
+                    applied.firestoreFields,
+                  ),
+                  result: {
+                    ok: true as const,
+                    messageIt: applied.messageIt,
+                    updatedPokemon: applied.updatedPokemon,
+                    updatedInventory: applied.updatedInventory,
+                    logEntry: extractFirstCombatLogEntry(
+                      applied.firestoreFields,
+                    ),
+                  },
+                };
+              },
+            );
+            if (!txRes) {
+              return { ok: false, messageIt: 'Stanza non trovata.' };
+            }
+            if (txRes.ok) {
+              if (get().errorMessage) {
+                set({ errorMessage: null });
+              }
+              await emitBestEffortCombatLogIntent(
+                state.roomCode,
+                state.playerId,
+                txRes.logEntry,
+              );
+              return {
+                ok: true,
+                messageIt: txRes.messageIt,
+                updatedPokemon: txRes.updatedPokemon,
+                updatedInventory: txRes.updatedInventory,
+              };
+            }
+            return { ok: false, messageIt: txRes.messageIt };
+          }
           const res = await applyRoomVitaminTransaction(
             state.roomCode,
             effectivePayload,
@@ -4147,6 +4524,80 @@ export function createLiveRoomRuntimeActions(
         }
         const patchId = generatePatchId();
         try {
+          if (state.role !== 'master') {
+            const txRes = await updateOwnPlayerEntryTransaction<{
+              ok: boolean;
+              summaryIt: string;
+              updatedPokemon?: PokemonInstance;
+              updatedInventory?: Record<string, number>;
+              logEntry: { kind: CombatLogEntry['kind']; text: string } | null;
+            }>(
+              state.roomCode,
+              effectivePayload.targetPlayerId,
+              (player, mergedRoomDoc) => {
+                const applied = applyMedicineTreatmentInRoomDoc(
+                  mergedRoomDoc,
+                  effectivePayload,
+                  patchId,
+                  Date.now(),
+                );
+                if (!applied.ok || !applied.firestoreFields) {
+                  return {
+                    nextPlayer: null,
+                    result: {
+                      ok: false as const,
+                      summaryIt: applied.summaryIt,
+                      logEntry: null,
+                    },
+                  };
+                }
+                return {
+                  nextPlayer: applyPlayerFirestoreFieldsToEntry(
+                    player,
+                    effectivePayload.targetPlayerId,
+                    applied.firestoreFields,
+                  ),
+                  result: {
+                    ok: true as const,
+                    summaryIt: applied.summaryIt,
+                    ...(applied.updatedPokemon
+                      ? { updatedPokemon: applied.updatedPokemon }
+                      : {}),
+                    ...(applied.updatedInventory
+                      ? { updatedInventory: applied.updatedInventory }
+                      : {}),
+                    logEntry: extractFirstCombatLogEntry(
+                      applied.firestoreFields,
+                    ),
+                  },
+                };
+              },
+            );
+            if (!txRes) {
+              return { ok: false, summaryIt: 'Stanza non trovata.' };
+            }
+            if (txRes.ok) {
+              if (get().errorMessage) {
+                set({ errorMessage: null });
+              }
+              await emitBestEffortCombatLogIntent(
+                state.roomCode,
+                state.playerId,
+                txRes.logEntry,
+              );
+              return {
+                ok: true,
+                summaryIt: txRes.summaryIt,
+                ...(txRes.updatedPokemon
+                  ? { updatedPokemon: txRes.updatedPokemon }
+                  : {}),
+                ...(txRes.updatedInventory
+                  ? { updatedInventory: txRes.updatedInventory }
+                  : {}),
+              };
+            }
+            return { ok: false, summaryIt: txRes.summaryIt };
+          }
           const res = await applyRoomMedicineTransaction(
             state.roomCode,
             effectivePayload,
@@ -4200,6 +4651,80 @@ export function createLiveRoomRuntimeActions(
         }
         const patchId = generatePatchId();
         try {
+          if (state.role !== 'master') {
+            const txRes = await updateOwnPlayerEntryTransaction<{
+              ok: boolean;
+              messageIt: string;
+              updatedPokemon?: PokemonInstance;
+              updatedInventory?: Record<string, number>;
+              logEntry: { kind: CombatLogEntry['kind']; text: string } | null;
+            }>(
+              state.roomCode,
+              effectivePayload.actorPlayerId,
+              (player, mergedRoomDoc) => {
+                const applied = applyBagItemInRoomDoc(
+                  mergedRoomDoc,
+                  effectivePayload,
+                  patchId,
+                  Date.now(),
+                );
+                if (!applied.ok || !applied.firestoreFields) {
+                  return {
+                    nextPlayer: null,
+                    result: {
+                      ok: false as const,
+                      messageIt: applied.messageIt,
+                      logEntry: null,
+                    },
+                  };
+                }
+                return {
+                  nextPlayer: applyPlayerFirestoreFieldsToEntry(
+                    player,
+                    effectivePayload.actorPlayerId,
+                    applied.firestoreFields,
+                  ),
+                  result: {
+                    ok: true as const,
+                    messageIt: applied.messageIt,
+                    ...(applied.updatedPokemon
+                      ? { updatedPokemon: applied.updatedPokemon }
+                      : {}),
+                    ...(applied.updatedInventory
+                      ? { updatedInventory: applied.updatedInventory }
+                      : {}),
+                    logEntry: extractFirstCombatLogEntry(
+                      applied.firestoreFields,
+                    ),
+                  },
+                };
+              },
+            );
+            if (!txRes) {
+              return { ok: false, messageIt: 'Stanza non trovata.' };
+            }
+            if (txRes.ok) {
+              if (get().errorMessage) {
+                set({ errorMessage: null });
+              }
+              await emitBestEffortCombatLogIntent(
+                state.roomCode,
+                state.playerId,
+                txRes.logEntry,
+              );
+              return {
+                ok: true,
+                messageIt: txRes.messageIt,
+                ...(txRes.updatedPokemon
+                  ? { updatedPokemon: txRes.updatedPokemon }
+                  : {}),
+                ...(txRes.updatedInventory
+                  ? { updatedInventory: txRes.updatedInventory }
+                  : {}),
+              };
+            }
+            return { ok: false, messageIt: txRes.messageIt };
+          }
           const res = await applyBagItemInRoomTransaction(
             state.roomCode,
             effectivePayload,
@@ -4235,6 +4760,72 @@ export function createLiveRoomRuntimeActions(
         }
         const patchId = generatePatchId();
         try {
+          if (state.role !== 'master') {
+            const txRes = await updateOwnPlayerEntryTransaction<{
+              ok: boolean;
+              messageIt: string;
+              updatedPokemon?: PokemonInstance;
+              updatedInventory?: Record<string, number>;
+              logEntry: { kind: CombatLogEntry['kind']; text: string } | null;
+            }>(
+              state.roomCode,
+              payload.targetPlayerId,
+              (player, mergedRoomDoc) => {
+                const applied = applyEvolutionInRoomDoc(
+                  mergedRoomDoc,
+                  payload,
+                  patchId,
+                  Date.now(),
+                );
+                if (!applied.ok || !applied.firestoreFields) {
+                  return {
+                    nextPlayer: null,
+                    result: {
+                      ok: false as const,
+                      messageIt: applied.messageIt,
+                      logEntry: null,
+                    },
+                  };
+                }
+                return {
+                  nextPlayer: applyPlayerFirestoreFieldsToEntry(
+                    player,
+                    payload.targetPlayerId,
+                    applied.firestoreFields,
+                  ),
+                  result: {
+                    ok: true as const,
+                    messageIt: applied.messageIt,
+                    updatedPokemon: applied.updatedPokemon,
+                    updatedInventory: applied.updatedInventory,
+                    logEntry: extractFirstCombatLogEntry(
+                      applied.firestoreFields,
+                    ),
+                  },
+                };
+              },
+            );
+            if (!txRes) {
+              return { ok: false, messageIt: 'Stanza non trovata.' };
+            }
+            if (txRes.ok) {
+              if (get().errorMessage) {
+                set({ errorMessage: null });
+              }
+              await emitBestEffortCombatLogIntent(
+                state.roomCode,
+                state.playerId,
+                txRes.logEntry,
+              );
+              return {
+                ok: true,
+                messageIt: txRes.messageIt,
+                updatedPokemon: txRes.updatedPokemon,
+                updatedInventory: txRes.updatedInventory,
+              };
+            }
+            return { ok: false, messageIt: txRes.messageIt };
+          }
           const res = await evolveRoomPokemonTransaction(
             state.roomCode,
             payload,
@@ -4370,12 +4961,41 @@ export function createLiveRoomRuntimeActions(
         }
         const patchId = generatePatchId();
         try {
-          const res = await markRoomPokedexTransaction(
-            state.roomCode,
-            target,
-            { seenSpeciesIds: list },
-            patchId,
-          );
+          const res =
+            state.role !== 'master'
+              ? await updateOwnPlayerEntryTransaction(
+                  state.roomCode,
+                  target,
+                  (player, mergedRoomDoc) => {
+                    const applied = applyPokedexMarkInRoomDoc(
+                      mergedRoomDoc,
+                      target,
+                      { seenSpeciesIds: list },
+                      patchId,
+                      Date.now(),
+                    );
+                    if (applied.updatedPlayerIds.length === 0) {
+                      return {
+                        nextPlayer: null,
+                        result: { updatedPlayerIds: [] as string[] },
+                      };
+                    }
+                    return {
+                      nextPlayer: applyPlayerFirestoreFieldsToEntry(
+                        player,
+                        target,
+                        applied.firestoreFields,
+                      ),
+                      result: { updatedPlayerIds: applied.updatedPlayerIds },
+                    };
+                  },
+                )
+              : await markRoomPokedexTransaction(
+                  state.roomCode,
+                  target,
+                  { seenSpeciesIds: list },
+                  patchId,
+                );
           if (!res) {
             return false;
           }
@@ -4403,12 +5023,41 @@ export function createLiveRoomRuntimeActions(
         }
         const patchId = generatePatchId();
         try {
-          const res = await markRoomPokedexTransaction(
-            state.roomCode,
-            target,
-            { caughtSpeciesIds: list },
-            patchId,
-          );
+          const res =
+            state.role !== 'master'
+              ? await updateOwnPlayerEntryTransaction(
+                  state.roomCode,
+                  target,
+                  (player, mergedRoomDoc) => {
+                    const applied = applyPokedexMarkInRoomDoc(
+                      mergedRoomDoc,
+                      target,
+                      { caughtSpeciesIds: list },
+                      patchId,
+                      Date.now(),
+                    );
+                    if (applied.updatedPlayerIds.length === 0) {
+                      return {
+                        nextPlayer: null,
+                        result: { updatedPlayerIds: [] as string[] },
+                      };
+                    }
+                    return {
+                      nextPlayer: applyPlayerFirestoreFieldsToEntry(
+                        player,
+                        target,
+                        applied.firestoreFields,
+                      ),
+                      result: { updatedPlayerIds: applied.updatedPlayerIds },
+                    };
+                  },
+                )
+              : await markRoomPokedexTransaction(
+                  state.roomCode,
+                  target,
+                  { caughtSpeciesIds: list },
+                  patchId,
+                );
           if (!res) {
             return false;
           }
@@ -4724,6 +5373,62 @@ export function createLiveRoomRuntimeActions(
         }
         const patchId = generatePatchId();
         try {
+          if (state.role !== 'master') {
+            const txRes = await updateOwnPlayerEntryTransaction<{
+              healedPlayerIds: string[];
+              totalHealedCount: number;
+              logEntry: { kind: CombatLogEntry['kind']; text: string } | null;
+            }>(
+              state.roomCode,
+              state.playerId,
+              (player, mergedRoomDoc) => {
+                const applied = applyPokemonCenterHealInRoomDoc(
+                  mergedRoomDoc,
+                  [state.playerId],
+                  options,
+                  patchId,
+                  Date.now(),
+                );
+                if (applied.healedPlayerIds.length === 0) {
+                  return {
+                    nextPlayer: null,
+                    result: {
+                      healedPlayerIds: applied.healedPlayerIds,
+                      totalHealedCount: applied.totalHealedCount,
+                      logEntry: null,
+                    },
+                  };
+                }
+                return {
+                  nextPlayer: applyPlayerFirestoreFieldsToEntry(
+                    player,
+                    state.playerId,
+                    applied.firestoreFields,
+                  ),
+                  result: {
+                    healedPlayerIds: applied.healedPlayerIds,
+                    totalHealedCount: applied.totalHealedCount,
+                    logEntry: extractFirstCombatLogEntry(
+                      applied.firestoreFields,
+                    ),
+                  },
+                };
+              },
+            );
+            if (!txRes) return null;
+            if (get().errorMessage) {
+              set({ errorMessage: null });
+            }
+            await emitBestEffortCombatLogIntent(
+              state.roomCode,
+              state.playerId,
+              txRes.logEntry,
+            );
+            return {
+              healedPlayerIds: txRes.healedPlayerIds,
+              totalHealedCount: txRes.totalHealedCount,
+            };
+          }
           const res = await applyRoomPokemonCenterHealTransaction(
             state.roomCode,
             targetPlayerIds,
@@ -4764,6 +5469,51 @@ export function createLiveRoomRuntimeActions(
         }
         const patchId = generatePatchId();
         try {
+          if (actorRole !== 'master') {
+            const txRes = await updateOwnPlayerEntryTransaction<{
+              egg: PokemonEgg | null;
+              reason?: string;
+            }>(
+              state.roomCode,
+              targetPlayerId,
+              (player, mergedRoomDoc) => {
+                const applied = applyAddEggInRoomDoc(
+                  mergedRoomDoc,
+                  targetPlayerId,
+                  input,
+                  patchId,
+                  Date.now(),
+                  actorRole,
+                );
+                if (!applied.ok || !applied.firestoreFields || !applied.egg) {
+                  return {
+                    nextPlayer: null,
+                    result: { egg: null, reason: applied.reason },
+                  };
+                }
+                return {
+                  nextPlayer: applyPlayerFirestoreFieldsToEntry(
+                    player,
+                    targetPlayerId,
+                    applied.firestoreFields,
+                  ),
+                  result: { egg: applied.egg, reason: undefined },
+                };
+              },
+            );
+            if (txRes?.egg) {
+              if (get().errorMessage) {
+                set({ errorMessage: null });
+              }
+              return txRes.egg;
+            }
+            set({
+              errorMessage:
+                txRes?.reason ??
+                'Impossibile aggiungere l’uovo nella Stanza Live.',
+            });
+            return null;
+          }
           const res = await addRoomEggTransaction(
             state.roomCode,
             targetPlayerId,
@@ -4840,12 +5590,40 @@ export function createLiveRoomRuntimeActions(
         }
         const patchId = generatePatchId();
         try {
-          const res = await removeRoomEggTransaction(
-            state.roomCode,
-            targetPlayerId,
-            eggId,
-            patchId,
-          );
+          const res =
+            state.role !== 'master'
+              ? Boolean(
+                  await updateOwnPlayerEntryTransaction(
+                    state.roomCode,
+                    targetPlayerId,
+                    (player, mergedRoomDoc) => {
+                      const applied = applyRemoveEggInRoomDoc(
+                        mergedRoomDoc,
+                        targetPlayerId,
+                        eggId,
+                        patchId,
+                        Date.now(),
+                      );
+                      if (!applied.ok || !applied.firestoreFields) {
+                        return { nextPlayer: null, result: false };
+                      }
+                      return {
+                        nextPlayer: applyPlayerFirestoreFieldsToEntry(
+                          player,
+                          targetPlayerId,
+                          applied.firestoreFields,
+                        ),
+                        result: true,
+                      };
+                    },
+                  ),
+                )
+              : await removeRoomEggTransaction(
+                  state.roomCode,
+                  targetPlayerId,
+                  eggId,
+                  patchId,
+                );
           if (res && get().errorMessage) {
             set({ errorMessage: null });
           }
@@ -4940,6 +5718,74 @@ export function createLiveRoomRuntimeActions(
         }
         const patchId = generatePatchId();
         try {
+          if (actorRole !== 'master') {
+            const txRes = await updateOwnPlayerEntryTransaction<{
+              ok: boolean;
+              reason?: string;
+              destination?: CaughtPokemonDestination;
+              hatchedPokemon?: PokemonInstance;
+              logEntry: { kind: CombatLogEntry['kind']; text: string } | null;
+            }>(
+              state.roomCode,
+              targetPlayerId,
+              (player, mergedRoomDoc) => {
+                const applied = applyHatchEggInRoomDoc(
+                  mergedRoomDoc,
+                  targetPlayerId,
+                  eggId,
+                  species,
+                  movesMap,
+                  patchId,
+                  Date.now(),
+                  actorRole,
+                );
+                if (!applied.ok || !applied.firestoreFields) {
+                  return {
+                    nextPlayer: null,
+                    result: {
+                      ok: false as const,
+                      reason: applied.reason,
+                      logEntry: null,
+                    },
+                  };
+                }
+                return {
+                  nextPlayer: applyPlayerFirestoreFieldsToEntry(
+                    player,
+                    targetPlayerId,
+                    applied.firestoreFields,
+                  ),
+                  result: {
+                    ok: true as const,
+                    destination: applied.destination,
+                    hatchedPokemon: applied.hatchedPokemon,
+                    logEntry: extractFirstCombatLogEntry(
+                      applied.firestoreFields,
+                    ),
+                  },
+                };
+              },
+            );
+            if (!txRes) {
+              return { ok: false, reason: 'Stanza non trovata.' };
+            }
+            if (txRes.ok) {
+              if (get().errorMessage) {
+                set({ errorMessage: null });
+              }
+              await emitBestEffortCombatLogIntent(
+                state.roomCode,
+                state.playerId,
+                txRes.logEntry,
+              );
+              return {
+                ok: true,
+                destination: txRes.destination,
+                hatchedPokemon: txRes.hatchedPokemon,
+              };
+            }
+            return { ok: false, reason: txRes.reason };
+          }
           const res = await hatchRoomEggTransaction(
             state.roomCode,
             targetPlayerId,
