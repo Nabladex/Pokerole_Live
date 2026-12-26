@@ -210,6 +210,14 @@ export {
 } from './combatValidation';
 export type { PlayerCombatValidationContext } from './combatValidation';
 export {
+  PLAYER_NON_OWNED_COMBAT_SAFE_KEY_SET,
+  isOwnedPokemonInRoomDoc,
+  isAllowedPlayerSideSwitchIds,
+  isAllowedPlayerBattlefieldPatchInRoomDoc,
+  filterBattleSafePokemonPatch,
+  isTransientRoomIntentError,
+} from './arenaIntentPolicy';
+export {
   mergeWildRosterBatch,
   applyBattleFormationInArena,
   applyBattleFormationInRoomDoc,

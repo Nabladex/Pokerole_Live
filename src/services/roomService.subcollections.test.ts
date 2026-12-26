@@ -2905,7 +2905,23 @@ describe('Player subcollection isolation & mediated room intents', () => {
       );
       expect(entryRes.ok).toBe(true);
 
-      // 6. arena_update_battlefield with allowlisted key succeeds
+      // 6. arena_update_battlefield with ownership-scoped attackerTransform succeeds
+      //    while Master-only terrain patch is rejected
+      const bfRejected = await validateAndApplyRoomIntent(
+        'SEC-9001',
+        {
+          id: 'bad-bf-terrain',
+          kind: 'arena_update_battlefield',
+          playerId: 'player-1',
+          authUid: 'uid-player-1',
+          status: 'pending',
+          createdAt: 3005,
+          payload: { patch: { terrain: 'electric' } },
+        },
+        room,
+      );
+      expect(bfRejected.ok).toBe(false);
+
       const bfRes = await validateAndApplyRoomIntent(
         'SEC-9001',
         {
@@ -2915,7 +2931,20 @@ describe('Player subcollection isolation & mediated room intents', () => {
           authUid: 'uid-player-1',
           status: 'pending',
           createdAt: 3006,
-          payload: { patch: { terrain: 'electric' } },
+          payload: {
+            patch: {
+              attackerTransform: {
+                kind: 'terastallize',
+                teraType: 'Electric',
+              },
+              transformsByRefId: {
+                'player-1:p1-mon-a': {
+                  kind: 'terastallize',
+                  teraType: 'Electric',
+                },
+              },
+            },
+          },
         },
         room,
       );
