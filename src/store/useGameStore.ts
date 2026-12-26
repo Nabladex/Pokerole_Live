@@ -379,6 +379,7 @@ interface GameStoreState {
   activeTab: AppTab;
   uiRole: UiRole | null;
   roomDialogOpen: boolean;
+  trainerDialogOpen: boolean;
   /** Sotto-sezione Master in attesa di essere aperta dal link rapido Guida (non persistita). */
   pendingMasterSection: string | null;
   liveBackup: LiveSessionBackup | null;
@@ -398,6 +399,7 @@ interface GameStoreState {
   setActiveTab: (tab: AppTab) => void;
   setUiRole: (role: UiRole) => void;
   setRoomDialogOpen: (open: boolean) => void;
+  setTrainerDialogOpen: (open: boolean) => void;
   setPendingMasterSection: (section: string | null) => void;
   enterLiveSession: (params: {
     team: PokemonInstance[];
@@ -708,6 +710,7 @@ export const useGameStore = create<GameStoreState>()(
       activeTab: 'team',
       uiRole: null,
       roomDialogOpen: false,
+      trainerDialogOpen: false,
       pendingMasterSection: null,
       liveBackup: null,
       defenseMode: 'videogame',
@@ -752,6 +755,7 @@ export const useGameStore = create<GameStoreState>()(
               : state.activeTab,
         })),
       setRoomDialogOpen: (open) => set({ roomDialogOpen: open }),
+      setTrainerDialogOpen: (open) => set({ trainerDialogOpen: open }),
       setPendingMasterSection: (section) =>
         set({ pendingMasterSection: section }),
 
@@ -921,6 +925,7 @@ export const useGameStore = create<GameStoreState>()(
           activeTab: 'team',
           uiRole: null,
           roomDialogOpen: false,
+          trainerDialogOpen: false,
           pendingMasterSection: null,
           liveBackup: null,
           defenseMode: 'videogame',

@@ -1,5 +1,16 @@
-import { useEffect } from 'react';
-import { Archive, ArrowUpCircle, Check, Pencil, Sparkles, Swords } from 'lucide-react';
+import { useEffect, useId, useState } from 'react';
+import {
+  Archive,
+  ArrowUpCircle,
+  Check,
+  Minus,
+  Pencil,
+  Plus,
+  ShieldAlert,
+  Sparkles,
+  Swords,
+  X,
+} from 'lucide-react';
 import {
   STATUS_LABELS_IT,
   getEffectiveAttributeMax,
@@ -19,6 +30,7 @@ import type {
   PokemonSpecies,
   PokemonType,
   SocialAttributeKey,
+  StatusAilmentId,
 } from '../types';
 import { PokemonSprite } from './PokemonSprite';
 import { RankBadge } from './RankBadge';
@@ -31,7 +43,8 @@ import {
   StatusIcon,
   normalizeMoveTargetId,
 } from './icons';
-import { ValueDotTrack } from './icons/CorebookSymbols';
+import { StatDots, ValueDotTrack } from './icons/CorebookSymbols';
+import { STATUS_LIST } from './team/helpers';
 
 type Derived = ReturnType<typeof calculateDerivedStats>;
 
@@ -90,6 +103,18 @@ interface PlayerSummarySheetProps {
   sendToArenaTitle?: string;
   onSendToArena: () => void;
   onEdit: () => void;
+  onAdjustHp?: (delta: number) => void;
+  onAdjustWill?: (delta: number) => void;
+  onApplyStatus?: (
+    statusId: StatusAilmentId,
+    options?: { masterOverride?: boolean },
+  ) => { applied: boolean; canMasterOverride: boolean } | void;
+  onRemoveStatus?: (statusId: StatusAilmentId) => void;
+  statusFeedback?: string | null;
+  blockedOverrideStatusId?: StatusAilmentId | null;
+  onDismissStatusFeedback?: () => void;
+  onSetHappiness?: (value: number) => void;
+  onSetLoyalty?: (value: number) => void;
 }
 
 export function PlayerSummarySheet({
@@ -110,7 +135,33 @@ export function PlayerSummarySheet({
   sendToArenaTitle,
   onSendToArena,
   onEdit,
+  onAdjustHp,
+  onAdjustWill,
+  onApplyStatus,
+  onRemoveStatus,
+  statusFeedback,
+  blockedOverrideStatusId,
+  onDismissStatusFeedback,
+  onSetHappiness,
+  onSetLoyalty,
 }: PlayerSummarySheetProps) {
+  const [statusPopoverPokemonId, setStatusPopoverPokemonId] = useState<
+    string | null
+  >(null);
+  const statusPopoverOpen = statusPopoverPokemonId === pokemon.instanceId;
+  const statusPopoverId = useId();
+
+  useEffect(() => {
+    if (!statusPopoverOpen) return;
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        setStatusPopoverPokemonId(null);
+      }
+    };
+    window.addEventListener('keydown', handleKeyDown);
+    return () => window.removeEventListener('keydown', handleKeyDown);
+  }, [statusPopoverOpen]);
+
   useEffect(() => {
     if (areAbilityDetailsLoaded()) return;
     void ensureAbilityDetails().catch(() => {});
@@ -128,6 +179,10 @@ export function PlayerSummarySheet({
   };
   const safeMaxHp = Math.max(0, derived.maxHp);
   const clampedHp = Math.min(safeMaxHp, Math.max(0, pokemon.currentHp));
+  const safeMaxWill = Math.max(0, derived.maxWill);
+  const clampedWill = Math.min(safeMaxWill, Math.max(0, pokemon.currentWill));
+  const happiness = Math.min(5, Math.max(0, pokemon.happiness ?? 0));
+  const loyalty = Math.min(5, Math.max(0, pokemon.loyalty ?? 0));
   const ability = data.abilitiesMap[pokemon.abilityId];
   const heldItem = pokemon.heldItem ? data.itemsMap[pokemon.heldItem] : null;
   const allSkills = skillGroups.flatMap((g) => g.items);
@@ -240,22 +295,70 @@ export function PlayerSummarySheet({
           </div>
 
           {/* 3 Primary Vitals Tiles: PS / PV / RANGO */}
-          <div className="grid grid-cols-[minmax(0,1fr)_minmax(0,1fr)_minmax(0,1.35fr)] gap-2 text-center">
-            <div className="min-w-0 rounded-xl border border-[var(--pr-border-strong)] bg-[var(--pr-surface)] px-1.5 py-2 text-[var(--pr-text)] shadow-xs">
+          <div className="grid grid-cols-[minmax(0,1fr)_minmax(0,1fr)_minmax(0,1.15fr)] gap-1.5 text-center">
+            <div className="min-w-0 rounded-xl border border-[var(--pr-border-strong)] bg-[var(--pr-surface)] px-1 py-1.5 text-[var(--pr-text)] shadow-xs">
               <p className="text-[9px] font-extrabold uppercase tracking-wider text-[var(--pr-text-muted)]">
                 PS
               </p>
-              <p className="font-mono-num text-sm font-extrabold">
-                {clampedHp} / {safeMaxHp}
-              </p>
+              <div className="mt-0.5 flex items-center justify-center gap-1">
+                {onAdjustHp && (
+                  <button
+                    type="button"
+                    onClick={() => onAdjustHp(-1)}
+                    disabled={clampedHp <= 0}
+                    aria-label="Riduci PS"
+                    className="pr-btn-compact inline-flex h-6 w-6 shrink-0 items-center justify-center rounded-md border border-[var(--pr-border-strong)] bg-[var(--pr-surface-alt)] text-[var(--pr-text)] transition-colors hover:bg-[var(--pr-surface-hover)] disabled:cursor-not-allowed disabled:opacity-40"
+                  >
+                    <Minus className="h-3 w-3" aria-hidden="true" />
+                  </button>
+                )}
+                <span className="font-mono-num whitespace-nowrap text-xs font-extrabold">
+                  {clampedHp}/{safeMaxHp}
+                </span>
+                {onAdjustHp && (
+                  <button
+                    type="button"
+                    onClick={() => onAdjustHp(1)}
+                    disabled={clampedHp >= safeMaxHp}
+                    aria-label="Aumenta PS"
+                    className="pr-btn-compact inline-flex h-6 w-6 shrink-0 items-center justify-center rounded-md border border-[var(--pr-border-strong)] bg-[var(--pr-surface-alt)] text-[var(--pr-text)] transition-colors hover:bg-[var(--pr-surface-hover)] disabled:cursor-not-allowed disabled:opacity-40"
+                  >
+                    <Plus className="h-3 w-3" aria-hidden="true" />
+                  </button>
+                )}
+              </div>
             </div>
-            <div className="min-w-0 rounded-xl border border-[var(--pr-border-strong)] bg-[var(--pr-surface)] px-1.5 py-2 text-[var(--pr-text)] shadow-xs">
+            <div className="min-w-0 rounded-xl border border-[var(--pr-border-strong)] bg-[var(--pr-surface)] px-1 py-1.5 text-[var(--pr-text)] shadow-xs">
               <p className="text-[9px] font-extrabold uppercase tracking-wider text-[var(--pr-text-muted)]">
                 PV
               </p>
-              <p className="font-mono-num text-sm font-extrabold">
-                {pokemon.currentWill} / {derived.maxWill}
-              </p>
+              <div className="mt-0.5 flex items-center justify-center gap-1">
+                {onAdjustWill && (
+                  <button
+                    type="button"
+                    onClick={() => onAdjustWill(-1)}
+                    disabled={clampedWill <= 0}
+                    aria-label="Riduci PV"
+                    className="pr-btn-compact inline-flex h-6 w-6 shrink-0 items-center justify-center rounded-md border border-[var(--pr-border-strong)] bg-[var(--pr-surface-alt)] text-[var(--pr-text)] transition-colors hover:bg-[var(--pr-surface-hover)] disabled:cursor-not-allowed disabled:opacity-40"
+                  >
+                    <Minus className="h-3 w-3" aria-hidden="true" />
+                  </button>
+                )}
+                <span className="font-mono-num whitespace-nowrap text-xs font-extrabold">
+                  {clampedWill}/{safeMaxWill}
+                </span>
+                {onAdjustWill && (
+                  <button
+                    type="button"
+                    onClick={() => onAdjustWill(1)}
+                    disabled={clampedWill >= safeMaxWill}
+                    aria-label="Aumenta PV"
+                    className="pr-btn-compact inline-flex h-6 w-6 shrink-0 items-center justify-center rounded-md border border-[var(--pr-border-strong)] bg-[var(--pr-surface-alt)] text-[var(--pr-text)] transition-colors hover:bg-[var(--pr-surface-hover)] disabled:cursor-not-allowed disabled:opacity-40"
+                  >
+                    <Plus className="h-3 w-3" aria-hidden="true" />
+                  </button>
+                )}
+              </div>
             </div>
             <div className="flex min-w-0 flex-col items-center justify-center rounded-xl border border-[var(--pr-border-strong)] bg-[var(--pr-surface)] px-1 py-1.5 text-[var(--pr-text)] shadow-xs">
               <p className="mb-0.5 text-[9px] font-extrabold uppercase tracking-wider text-[var(--pr-text-muted)]">
@@ -265,9 +368,143 @@ export function PlayerSummarySheet({
             </div>
           </div>
 
-          {/* 6 Compact Info Pills */}
+          {/* Full Multi-Status Pill Bar + Quick-Add Popover */}
+          <div className="rounded-lg bg-[var(--pr-surface)] px-2.5 py-2 text-[11px] text-[var(--pr-text)]">
+            <div className="flex items-center justify-between gap-2">
+              <span className="text-[9px] font-bold uppercase text-[var(--pr-text-muted)]">
+                Stato{statuses.length > 1 ? ` (${statuses.length})` : ''}
+              </span>
+              {onApplyStatus && (
+                <button
+                  type="button"
+                  onClick={() =>
+                    setStatusPopoverPokemonId((prev) =>
+                      prev === pokemon.instanceId ? null : pokemon.instanceId,
+                    )
+                  }
+                  aria-expanded={statusPopoverOpen}
+                  aria-controls={statusPopoverId}
+                  className="pr-btn-compact inline-flex min-h-6 items-center gap-1 rounded-md border border-[var(--pr-border-strong)] bg-[var(--pr-surface-alt)] px-2 py-0.5 text-[10px] font-bold text-[var(--pr-text)] transition-colors hover:bg-[var(--pr-surface-hover)]"
+                >
+                  <Plus className="h-3 w-3" aria-hidden="true" />
+                  <span>Stato</span>
+                </button>
+              )}
+            </div>
+
+            <div className="mt-1.5 flex flex-wrap items-center gap-1">
+              {statuses.length === 0 ? (
+                <span className="inline-flex items-center gap-1 rounded bg-[#1E6B40] px-1.5 py-0.5 text-[10px] font-bold text-white">
+                  <Check className="h-2.5 w-2.5" aria-hidden="true" />
+                  In Salute
+                </span>
+              ) : (
+                statuses.map((st, idx) => {
+                  const statusLabel = STATUS_LABELS_IT[st.id] ?? st.id;
+                  return (
+                    <span
+                      key={`${st.id}-${idx}`}
+                      className="inline-flex items-center gap-1 rounded-md bg-[#D99B26] py-0.5 pl-1.5 pr-0.5 text-[10px] font-bold text-[#1C1C1B]"
+                    >
+                      <StatusIcon status={st.id} size={11} className="shrink-0" />
+                      <span>{statusLabel}</span>
+                      {onRemoveStatus && (
+                        <button
+                          type="button"
+                          onClick={() => onRemoveStatus(st.id)}
+                          aria-label={`Rimuovi ${statusLabel}`}
+                          className="pr-btn-compact inline-flex min-h-6 min-w-6 items-center justify-center rounded bg-black/10 text-[#1C1C1B] transition-colors hover:bg-black/20"
+                        >
+                          <X className="h-3 w-3" aria-hidden="true" />
+                        </button>
+                      )}
+                    </span>
+                  );
+                })
+              )}
+            </div>
+
+            {statusPopoverOpen && onApplyStatus && (
+              <div
+                id={statusPopoverId}
+                className="mt-2 space-y-1.5 border-t border-[var(--pr-border)] pt-2"
+              >
+                <div className="flex items-center justify-between gap-2">
+                  <span className="text-[9px] font-bold uppercase tracking-wider text-[var(--pr-text-muted)]">
+                    Aggiungi stato alterato
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => setStatusPopoverPokemonId(null)}
+                    aria-label="Chiudi menu stati"
+                    className="pr-btn-compact inline-flex min-h-6 min-w-6 items-center justify-center rounded text-[var(--pr-text-muted)] hover:bg-[var(--pr-surface-hover)] hover:text-[var(--pr-text)]"
+                  >
+                    <X className="h-3 w-3" aria-hidden="true" />
+                  </button>
+                </div>
+                <div className="grid grid-cols-2 gap-1">
+                  {STATUS_LIST.map((statusId) => (
+                    <button
+                      key={statusId}
+                      type="button"
+                      onClick={() => {
+                        const res = onApplyStatus(statusId);
+                        if (res?.applied) {
+                          setStatusPopoverPokemonId(null);
+                        }
+                      }}
+                      className="pr-btn-compact inline-flex min-h-7 items-center gap-1.5 rounded-md border border-[var(--pr-border)] bg-[var(--pr-surface-alt)] px-2 py-1 text-left text-[10px] font-semibold text-[var(--pr-text)] transition-colors hover:border-[#D99B26] hover:bg-[var(--pr-surface-hover)]"
+                    >
+                      <StatusIcon status={statusId} size={11} className="shrink-0" />
+                      <span className="truncate">{STATUS_LABELS_IT[statusId]}</span>
+                    </button>
+                  ))}
+                </div>
+              </div>
+            )}
+
+            {statusFeedback && (
+              <output
+                aria-live="polite"
+                className="mt-2 flex flex-col gap-1.5 rounded-md border border-[var(--pr-accent-gold)]/45 bg-[var(--pr-accent-gold)]/12 px-2 py-1.5 text-[10px] text-[var(--pr-text)]"
+              >
+                <div className="flex items-start justify-between gap-1.5">
+                  <span className="leading-snug font-medium">{statusFeedback}</span>
+                  {onDismissStatusFeedback && (
+                    <button
+                      type="button"
+                      onClick={onDismissStatusFeedback}
+                      aria-label="Chiudi avviso stato"
+                      className="pr-btn-compact inline-flex min-h-6 min-w-6 shrink-0 items-center justify-center rounded text-[var(--pr-text-muted)] hover:text-[var(--pr-text)]"
+                    >
+                      <X className="h-3 w-3" aria-hidden="true" />
+                    </button>
+                  )}
+                </div>
+                {blockedOverrideStatusId && onApplyStatus && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      const res = onApplyStatus(blockedOverrideStatusId, {
+                        masterOverride: true,
+                      });
+                      if (res?.applied) {
+                        setStatusPopoverPokemonId(null);
+                      }
+                    }}
+                    className="pr-btn-compact inline-flex min-h-7 w-fit items-center gap-1 rounded-md border border-[#B82525]/50 bg-[#B82525]/12 px-2 py-1 text-[10px] font-bold text-[var(--pr-accent-crimson-text)] transition-colors hover:bg-[#B82525]/20"
+                  >
+                    <ShieldAlert className="h-3 w-3 shrink-0" aria-hidden="true" />
+                    <span>Forza (Override Master)</span>
+                  </button>
+                )}
+              </output>
+            )}
+          </div>
+
+          {/* 5 Compact Info Pills */}
           <div className="grid grid-cols-2 gap-1.5 text-[11px]">
-            <div className="flex items-center justify-between gap-1 rounded-lg bg-[var(--pr-surface)] px-2.5 py-1.5 text-[var(--pr-text)]">
+            <div className="col-span-2 flex items-center justify-between gap-2 rounded-lg bg-[var(--pr-surface)] px-2.5 py-1.5 text-[var(--pr-text)]">
               <span className="text-[9px] font-bold uppercase text-[var(--pr-text-muted)]">
                 Strumento
               </span>
@@ -280,28 +517,6 @@ export function PlayerSummarySheet({
                 Iniziativa
               </span>
               <span className="font-mono-num font-extrabold">{initPool}</span>
-            </div>
-            <div className="flex items-center justify-between gap-1 rounded-lg bg-[var(--pr-surface)] px-2.5 py-1.5 text-[var(--pr-text)]">
-              <span className="text-[9px] font-bold uppercase text-[var(--pr-text-muted)]">
-                Stato
-              </span>
-              {(() => {
-                const firstStatus = statuses[0];
-                if (!firstStatus) {
-                  return (
-                    <span className="inline-flex items-center gap-0.5 rounded bg-[#1E6B40] px-1.5 py-0.5 text-[10px] font-bold text-white">
-                      <Check className="h-2.5 w-2.5" aria-hidden="true" />
-                      In Salute
-                    </span>
-                  );
-                }
-                return (
-                  <span className="inline-flex items-center gap-0.5 truncate rounded bg-[#D99B26] px-1.5 py-0.5 text-[10px] font-bold text-[#1C1C1B]">
-                    <StatusIcon status={firstStatus.id} size={10} />
-                    {STATUS_LABELS_IT[firstStatus.id] ?? firstStatus.id}
-                  </span>
-                );
-              })()}
             </div>
             <div className="flex items-center justify-between gap-1 rounded-lg bg-[var(--pr-surface)] px-2.5 py-1.5 text-[var(--pr-text)]">
               <span className="text-[9px] font-bold uppercase text-[var(--pr-text-muted)]">
@@ -656,20 +871,54 @@ export function PlayerSummarySheet({
               </p>
             </div>
             <div className="rounded-xl border border-[var(--pr-border)] bg-[var(--pr-surface-alt)] px-3 py-2">
-              <p className="text-[9px] font-bold uppercase text-[var(--pr-text-muted)]">
-                Felicità
-              </p>
-              <p className="font-mono-num text-xs font-extrabold text-[var(--pr-text)]">
-                {pokemon.happiness ?? 0} / 5
-              </p>
+              <div className="flex items-center justify-between gap-1">
+                <p className="text-[9px] font-bold uppercase text-[var(--pr-text-muted)]">
+                  Felicità
+                </p>
+                <span className="font-mono-num text-[11px] font-extrabold text-[var(--pr-text)]">
+                  {happiness} / 5
+                </span>
+              </div>
+              <div className="mt-1">
+                <StatDots
+                  value={happiness}
+                  max={5}
+                  size="sm"
+                  interactive={Boolean(onSetHappiness)}
+                  onSelect={
+                    onSetHappiness
+                      ? (nextVal) =>
+                          onSetHappiness(Math.min(5, Math.max(0, nextVal)))
+                      : undefined
+                  }
+                  ariaLabel="Felicità"
+                />
+              </div>
             </div>
             <div className="rounded-xl border border-[var(--pr-border)] bg-[var(--pr-surface-alt)] px-3 py-2">
-              <p className="text-[9px] font-bold uppercase text-[var(--pr-text-muted)]">
-                Lealtà
-              </p>
-              <p className="font-mono-num text-xs font-extrabold text-[var(--pr-text)]">
-                {pokemon.loyalty ?? 0} / 5
-              </p>
+              <div className="flex items-center justify-between gap-1">
+                <p className="text-[9px] font-bold uppercase text-[var(--pr-text-muted)]">
+                  Lealtà
+                </p>
+                <span className="font-mono-num text-[11px] font-extrabold text-[var(--pr-text)]">
+                  {loyalty} / 5
+                </span>
+              </div>
+              <div className="mt-1">
+                <StatDots
+                  value={loyalty}
+                  max={5}
+                  size="sm"
+                  interactive={Boolean(onSetLoyalty)}
+                  onSelect={
+                    onSetLoyalty
+                      ? (nextVal) =>
+                          onSetLoyalty(Math.min(5, Math.max(0, nextVal)))
+                      : undefined
+                  }
+                  ariaLabel="Lealtà"
+                />
+              </div>
             </div>
             {weaknesses.length > 0 && (
               <div className="col-span-2 rounded-xl border border-[var(--pr-border)] bg-[var(--pr-surface-alt)] px-3 py-2">

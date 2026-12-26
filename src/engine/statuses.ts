@@ -155,18 +155,22 @@ export function inflictStatus(
   statusId: StatusAilmentId,
   options?: InflictStatusOptions,
 ): InflictStatusResult {
+  let masterOverrideWarningIt: string | undefined;
   if (pokemon.currentHp <= 0) {
-    return {
-      applied: false,
-      updatedPokemon: pokemon,
-      appliedId: null,
-      immediateDamage: 0,
-      blockedReason: `${pokemon.nickname} è già K.O. e non può subire ${STATUS_LABELS_IT[statusId]}.`,
-    };
+    if (!options?.masterOverride) {
+      return {
+        applied: false,
+        updatedPokemon: pokemon,
+        appliedId: null,
+        immediateDamage: 0,
+        blockedReason: `${pokemon.nickname} è già K.O. e non può subire ${STATUS_LABELS_IT[statusId]}.`,
+      };
+    }
+    masterOverrideWarningIt = `Override Master: ${STATUS_LABELS_IT[statusId]} applicato nonostante K.O.`;
   }
-  const bypassTypeStatusImmunity = isFullEffectBypassAbility(
-    options?.attackerAbility,
-  );
+  const bypassTypeStatusImmunity =
+    Boolean(options?.masterOverride) ||
+    isFullEffectBypassAbility(options?.attackerAbility);
   if (
     !bypassTypeStatusImmunity &&
     isImmuneToStatus(species, statusId, options?.activeTransform)
@@ -179,17 +183,26 @@ export function inflictStatus(
       blockedReason: `${pokemon.nickname} è immune a ${STATUS_LABELS_IT[statusId]} per il proprio Tipo.`,
     };
   }
+  if (
+    options?.masterOverride &&
+    isImmuneToStatus(species, statusId, options?.activeTransform)
+  ) {
+    masterOverrideWarningIt = `Override Master: immunità di Tipo a ${STATUS_LABELS_IT[statusId]} ignorata.`;
+  }
   const abImmunity = checkStatusImmunityByAbility(pokemon, statusId, options);
   if (abImmunity.immune) {
-    return {
-      applied: false,
-      updatedPokemon: pokemon,
-      appliedId: null,
-      immediateDamage: 0,
-      blockedReason:
-        abImmunity.reasonIt ??
-        `${pokemon.nickname} è immune a ${STATUS_LABELS_IT[statusId]} per la propria Abilità.`,
-    };
+    if (!options?.masterOverride) {
+      return {
+        applied: false,
+        updatedPokemon: pokemon,
+        appliedId: null,
+        immediateDamage: 0,
+        blockedReason:
+          abImmunity.reasonIt ??
+          `${pokemon.nickname} è immune a ${STATUS_LABELS_IT[statusId]} per la propria Abilità.`,
+      };
+    }
+    masterOverrideWarningIt = `Override Master: immunità da Abilità a ${STATUS_LABELS_IT[statusId]} ignorata.`;
   }
 
   const terrainImm = checkTerrainStatusImmunity(
@@ -375,6 +388,10 @@ export function inflictStatus(
   }
   const nextHp = Math.max(0, pokemon.currentHp - immediateDamage);
 
+  const warningIt = [masterOverrideWarningIt, maxWarningIt]
+    .filter(Boolean)
+    .join(' ');
+
   return {
     applied: true,
     updatedPokemon: {
@@ -384,7 +401,7 @@ export function inflictStatus(
     },
     appliedId: targetId,
     immediateDamage,
-    ...(maxWarningIt ? { warningIt: maxWarningIt } : {}),
+    ...(warningIt ? { warningIt } : {}),
   };
 }
 

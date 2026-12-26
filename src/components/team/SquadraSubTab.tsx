@@ -1,6 +1,6 @@
 import { makeCombatantRef } from '../../services/roomHelpers';
 import teamOneSketchImg from '../../assets/corebook/sketches/team-1.webp';
-import { Plus, Radio, Sparkles, UserRound } from 'lucide-react';
+import { Pencil, Plus, Radio, Sparkles, UserRound } from 'lucide-react';
 import {
   STATUS_LABELS_IT,
   calculateDerivedStats,
@@ -23,13 +23,16 @@ interface SquadraSubTabProps {
 export function SquadraSubTab({ ctx, data }: SquadraSubTabProps) {
   const {
     activeDefenseMode,
+    blockedOverrideStatusId,
     clearDeleteConfirmTimer,
     derived,
     effectiveSubTab,
     evolutionReadinessById,
+    handleApplyStatus,
     handleDepositToBox,
     handleOpenAddModal,
     handleOpenEvolveModal,
+    handleRemoveStatus,
     isArenaIdleForLivePlayer,
     isEditMode,
     isLive,
@@ -52,9 +55,12 @@ export function SquadraSubTab({ ctx, data }: SquadraSubTabProps) {
     setRoomDialogOpen,
     setSelectedTeamId,
     setStatusFeedback,
+    setTrainerDialogOpen,
     spending,
+    statusFeedback,
     team,
     uiRole,
+    updatePokemon,
   } = ctx;
 
   const trainerDerived = calculateTrainerDerivedStats(
@@ -116,13 +122,14 @@ export function SquadraSubTab({ ctx, data }: SquadraSubTabProps) {
           </div>
         ) : (
           <div className="grid grid-cols-1 gap-3 lg:grid-cols-[340px_1fr] lg:items-stretch">
-            {/* Trainer Profile Card (avatar/token placeholder matching Stitch mockup) */}
-            <section
-              aria-label={`Profilo Allenatore ${trainerName}`}
-              className="flex items-center gap-3 rounded-xl border border-[var(--pr-border-strong)] bg-[var(--pr-surface)] px-3.5 py-2.5 shadow-xs"
+            {/* Trainer Profile Card (interactive button opening TrainerDialog) */}
+            <button
+              type="button"
+              onClick={() => setTrainerDialogOpen(true)}
+              title={`Apri scheda Allenatore ${trainerName}`}
+              className="group flex w-full cursor-pointer items-center gap-3 rounded-xl border border-[var(--pr-border-strong)] bg-[var(--pr-surface)] px-3.5 py-2.5 text-left shadow-xs transition-all hover:border-[#B82525]/60 hover:bg-[var(--pr-surface-hover)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#B82525]"
             >
               <div
-                title={normalizedTrainer.avatarUrl ? `Avatar di ${trainerName}` : 'Spazio riservato per foto profilo / token personaggio'}
                 className="relative flex h-14 w-14 shrink-0 items-center justify-center rounded-xl border-2 border-[#3C3C3B] bg-[var(--pr-surface-alt)] text-[var(--pr-text-muted)] shadow-inner"
               >
                 {normalizedTrainer.avatarUrl ? (
@@ -147,7 +154,13 @@ export function SquadraSubTab({ ctx, data }: SquadraSubTabProps) {
                   <span className="font-display truncate text-sm font-extrabold text-[var(--pr-text)]">
                     {trainerName}
                   </span>
-                  <RankBadge rank={normalizedTrainer.rank} size="sm" />
+                  <div className="flex items-center gap-1.5">
+                    <RankBadge rank={normalizedTrainer.rank} size="sm" />
+                    <span className="inline-flex items-center gap-1 rounded-md border border-[var(--pr-border)] bg-[var(--pr-surface-alt)] px-1.5 py-0.5 text-[10px] font-bold text-[var(--pr-text-muted)] transition-colors group-hover:border-[#B82525]/50 group-hover:text-[var(--pr-text)]">
+                      <Pencil className="h-2.5 w-2.5" aria-hidden="true" />
+                      <span>Scheda</span>
+                    </span>
+                  </div>
                 </div>
                 <div className="flex flex-wrap items-center gap-1.5 text-[10px]">
                   <span className="font-mono-num rounded-md bg-[#3C3C3B] px-1.5 py-0.5 font-extrabold text-white">
@@ -161,7 +174,7 @@ export function SquadraSubTab({ ctx, data }: SquadraSubTabProps) {
                   </span>
                 </div>
               </div>
-            </section>
+            </button>
 
             <div className="grid grid-cols-2 gap-2 sm:grid-cols-3 lg:grid-cols-6">
             {team.map((pkmn) => {
@@ -345,6 +358,39 @@ export function SquadraSubTab({ ctx, data }: SquadraSubTabProps) {
               }
             }}
             onEdit={() => setIsEditMode(true)}
+            onAdjustHp={(delta) =>
+              updatePokemon(selectedPokemon.instanceId, (p) => ({
+                ...p,
+                currentHp: Math.min(
+                  Math.max(0, derived.maxHp),
+                  Math.max(0, p.currentHp + delta),
+                ),
+              }))
+            }
+            onAdjustWill={(delta) =>
+              updatePokemon(selectedPokemon.instanceId, (p) => ({
+                ...p,
+                currentWill: Math.min(
+                  Math.max(0, derived.maxWill),
+                  Math.max(0, p.currentWill + delta),
+                ),
+              }))
+            }
+            onApplyStatus={handleApplyStatus}
+            onRemoveStatus={handleRemoveStatus}
+            statusFeedback={statusFeedback}
+            blockedOverrideStatusId={blockedOverrideStatusId}
+            onDismissStatusFeedback={() => setStatusFeedback(null)}
+            onSetHappiness={(nextVal) =>
+              updatePokemon(selectedPokemon.instanceId, {
+                happiness: Math.min(5, Math.max(0, nextVal)),
+              })
+            }
+            onSetLoyalty={(nextVal) =>
+              updatePokemon(selectedPokemon.instanceId, {
+                loyalty: Math.min(5, Math.max(0, nextVal)),
+              })
+            }
           />
         )}
 
