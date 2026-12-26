@@ -108,7 +108,7 @@ export function SquadraSubTab({ ctx, data }: SquadraSubTabProps) {
                     : 'Scegli Primo Pokémon'}
                 </span>
               </button>
-              {uiRole === 'player' && (
+              {uiRole === 'player' && !isLive && (
                 <button
                   type="button"
                   onClick={() => setRoomDialogOpen(true)}

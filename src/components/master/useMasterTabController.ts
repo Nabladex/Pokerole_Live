@@ -449,12 +449,12 @@ export function useMasterTabController(data: GameData) {
   const [tradePkmnAId, setTradePkmnAId] = useState<string>('');
   const [tradePkmnBId, setTradePkmnBId] = useState<string>('');
 
-  // Blocco 3.1-D: 5 Tendine tematiche (giocatori aperta in Live, scena offline) & Sotto-tab
+  // Blocco 3.1-D: 5 Tendine tematiche (giocatori aperta in Live, scena e selvatici offline) & Sotto-tab
   const [openAccordions, setOpenAccordions] = useState<
     Record<MasterAccordionId, boolean>
   >(() => ({
     scene: !isLive,
-    wild: false,
+    wild: !isLive,
     npc: false,
     toolkit: false,
     players: isLive,
