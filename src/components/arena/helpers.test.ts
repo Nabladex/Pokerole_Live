@@ -1,12 +1,16 @@
 import { describe, expect, it } from 'vitest';
 import typeChartData from '../../../public/data/typeChart.json';
 import {
+  activateMegaEvolution,
   applyDamageToPokemon,
   calculateAccuracyPool,
   calculateDerivedStats,
   createEmptyBattlefield,
+  createEmptyTransformation,
+  normalizeTrainer,
   processEndOfRoundStatuses,
   resolveReaction,
+  revertMegaEvolution,
 } from '../../engine';
 import type { GameData } from '../../hooks/useGameData';
 import type {
@@ -20,8 +24,10 @@ import type {
 } from '../../types';
 import {
   buildAccuracyInput,
+  buildCombatantTransformPatch,
   buildDamageApplicationOptions,
   buildReactionOptions,
+  clampDynamaxHpForMega,
   resolveAbilityNameIt,
   resolveCombatantTailwindActive,
   resolveCombatantTransform,
@@ -690,5 +696,169 @@ describe('resolveAbilityNameIt (WeakMap indexed fallback)', () => {
     expect(resolveAbilityNameIt(reloadedData, 'SHARED KEY')).toBe(
       'Abilità Ricaricata',
     );
+  });
+});
+
+describe('buildCombatantTransformPatch', () => {
+  it('builds paired attackerTransform/defenderTransform and transformsByRefId updates while preserving sibling entries', () => {
+    const existingOther: ActiveTransformation = {
+      kind: 'dynamax',
+      roundsRemaining: 2,
+    };
+    const nextTera: ActiveTransformation = {
+      kind: 'terastallize',
+      teraType: 'Fire',
+    };
+    const bf: BattlefieldState = {
+      ...createEmptyBattlefield(),
+      transformsByRefId: {
+        'other-1': existingOther,
+      },
+    };
+
+    const attackerPatch = buildCombatantTransformPatch({
+      battlefield: bf,
+      slot: 'attacker',
+      refId: 'atk-1',
+      transform: nextTera,
+    });
+    expect(attackerPatch).toEqual({
+      attackerTransform: nextTera,
+      transformsByRefId: {
+        'other-1': existingOther,
+        'atk-1': nextTera,
+      },
+    });
+
+    const defenderPatch = buildCombatantTransformPatch({
+      battlefield: bf,
+      slot: 'defender',
+      refId: 'def-1',
+      transform: nextTera,
+    });
+    expect(defenderPatch).toEqual({
+      defenderTransform: nextTera,
+      transformsByRefId: {
+        'other-1': existingOther,
+        'def-1': nextTera,
+      },
+    });
+
+    const noRefPatch = buildCombatantTransformPatch({
+      battlefield: bf,
+      slot: 'attacker',
+      refId: null,
+      transform: nextTera,
+    });
+    expect(noRefPatch).toEqual({
+      attackerTransform: nextTera,
+    });
+    expect('transformsByRefId' in noRefPatch).toBe(false);
+  });
+});
+
+describe('resolveCombatantTransform (kind: none fallback)', () => {
+  it('does not let a mapped kind: none entry shadow an active attackerTransform or defenderTransform', () => {
+    const noneTransform = createEmptyTransformation();
+    const teraFire: ActiveTransformation = {
+      kind: 'terastallize',
+      teraType: 'Fire',
+    };
+    const dynamax: ActiveTransformation = {
+      kind: 'dynamax',
+      roundsRemaining: 3,
+    };
+    const bf: BattlefieldState = {
+      ...createEmptyBattlefield(),
+      attackerTransform: teraFire,
+      defenderTransform: dynamax,
+      transformsByRefId: {
+        'atk-1': noneTransform,
+        'def-1': noneTransform,
+      },
+    };
+
+    expect(
+      resolveCombatantTransform({
+        battlefield: bf,
+        refId: 'atk-1',
+        role: 'attacker',
+        attackerRefId: 'atk-1',
+        defenderRefId: 'def-1',
+      }),
+    ).toEqual(teraFire);
+
+    expect(
+      resolveCombatantTransform({
+        battlefield: bf,
+        refId: 'def-1',
+        role: 'defender',
+        attackerRefId: 'atk-1',
+        defenderRefId: 'def-1',
+      }),
+    ).toEqual(dynamax);
+  });
+
+  it('preserves mapped kind: none metadata when the slot transform is absent or also kind: none', () => {
+    const mappedUsedZ: ActiveTransformation = {
+      kind: 'none',
+      zMoveUsed: true,
+      synchroUsed: false,
+    };
+    const bf: BattlefieldState = {
+      ...createEmptyBattlefield(),
+      attackerTransform: createEmptyTransformation(),
+      transformsByRefId: {
+        'atk-1': mappedUsedZ,
+      },
+    };
+
+    expect(
+      resolveCombatantTransform({
+        battlefield: bf,
+        refId: 'atk-1',
+        role: 'attacker',
+        attackerRefId: 'atk-1',
+      }),
+    ).toEqual(mappedUsedZ);
+  });
+});
+
+describe('clampDynamaxHpForMega', () => {
+  it('clamps Dynamax/Gigamax HP to maxHp before activateMegaEvolution snapshots megaBaseSnapshot', () => {
+    const species = makeSpecies({ baseHp: 4 });
+    const baseMon = makePokemon({ currentHp: 14 }); // Dynamax-doubled HP above maxHp (7)
+    const derived = calculateDerivedStats(baseMon, species, 'videogame');
+    expect(derived.maxHp).toBe(7);
+
+    const prevDynamax: ActiveTransformation = {
+      kind: 'dynamax',
+      roundsRemaining: 2,
+    };
+    const clamped = clampDynamaxHpForMega(baseMon, derived.maxHp, prevDynamax);
+    expect(clamped?.currentHp).toBe(7);
+
+    const trainer = normalizeTrainer({ name: 'Red', megaCharges: 10 });
+    const megaRes = activateMegaEvolution(trainer, prevDynamax, {
+      pokemon: clamped ?? undefined,
+      species,
+      defenseMode: 'videogame',
+    });
+    expect(megaRes.ok).toBe(true);
+    expect(megaRes.transform.megaBaseSnapshot?.currentHp).toBe(7);
+
+    const rev = revertMegaEvolution(megaRes.updatedPokemon, megaRes.transform);
+    expect(rev.restoredFromSnapshot).toBe(true);
+    expect(rev.updatedPokemon?.currentHp).toBe(7);
+  });
+
+  it('leaves currentHp untouched when not Dynamax/Gigamax or already within maxHp', () => {
+    const mon = makePokemon({ currentHp: 10 });
+    expect(
+      clampDynamaxHpForMega(mon, 7, { kind: 'terastallize', teraType: 'Fire' }),
+    ).toBe(mon);
+    expect(
+      clampDynamaxHpForMega(mon, 12, { kind: 'gigamax', roundsRemaining: 3 }),
+    ).toBe(mon);
   });
 });

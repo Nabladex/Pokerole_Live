@@ -30,7 +30,9 @@ import {
 } from '../PlayerArenaView';
 import {
   buildAccuracyInput,
+  buildCombatantTransformPatch,
   buildDamageApplicationOptions,
+  clampDynamaxHpForMega,
 } from './helpers';
 import type { ArenaTabProps } from './types';
 import { useArenaActionControllers } from './useArenaActionControllers';
@@ -437,12 +439,18 @@ export function PlayerArenaShell({
       onToggleZMove={(active) => setUseZMoveNext(active)}
       onActivateMega={() => {
         const allowFree = Boolean(masterBattleOptions.allowFreeTransformations);
+        const prevTr = activeBattlefield.attackerTransform;
+        const basePokemon = clampDynamaxHpForMega(
+          attacker,
+          attackerDerived?.maxHp,
+          prevTr,
+        );
         const res = activateMegaEvolution(
           normPlayerTrainer,
-          activeBattlefield.attackerTransform,
+          prevTr,
           {
             allowFree,
-            ...(attacker ? { pokemon: attacker } : {}),
+            ...(basePokemon ? { pokemon: basePokemon } : {}),
             ...(attackerSpecies ? { species: attackerSpecies } : {}),
             defenseMode: activeDefenseMode,
           },
@@ -565,7 +573,14 @@ export function PlayerArenaShell({
           activeBattlefield.attackerTransform,
         );
         mutateCombatantPokemon(attackerRefId, res.updatedPokemon);
-        patchBattlefield({ attackerTransform: res.transform });
+        patchBattlefield(
+          buildCombatantTransformPatch({
+            battlefield: activeBattlefield,
+            slot: 'attacker',
+            refId: attackerRefId,
+            transform: res.transform,
+          }),
+        );
         logCombatEvent('info', res.messageIt);
       }}
       onActivateTera={(teraType) => {
@@ -573,7 +588,14 @@ export function PlayerArenaShell({
           teraType,
           activeBattlefield.attackerTransform,
         );
-        patchBattlefield({ attackerTransform: res.transform });
+        patchBattlefield(
+          buildCombatantTransformPatch({
+            battlefield: activeBattlefield,
+            slot: 'attacker',
+            refId: attackerRefId,
+            transform: res.transform,
+          }),
+        );
         logCombatEvent('info', res.messageIt);
       }}
       onMorphosynchroCure={() => {

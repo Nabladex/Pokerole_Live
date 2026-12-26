@@ -526,6 +526,42 @@ export function resolveMasterOwnerLabelPure(params: {
   return null;
 }
 
+export function buildCombatantTransformPatch(params: {
+  battlefield: Pick<BattlefieldState, 'transformsByRefId'>;
+  slot: 'attacker' | 'defender';
+  refId?: string | null;
+  transform: ActiveTransformation;
+}): Partial<BattlefieldState> {
+  const { battlefield, slot, refId, transform } = params;
+  const patch: Partial<BattlefieldState> =
+    slot === 'attacker'
+      ? { attackerTransform: transform }
+      : { defenderTransform: transform };
+  if (refId) {
+    patch.transformsByRefId = {
+      ...(battlefield.transformsByRefId ?? {}),
+      [refId]: transform,
+    };
+  }
+  return patch;
+}
+
+export function clampDynamaxHpForMega(
+  pokemon: PokemonInstance | null | undefined,
+  maxHp: number | undefined,
+  prevTransform: ActiveTransformation | null | undefined,
+): PokemonInstance | null | undefined {
+  if (
+    pokemon &&
+    typeof maxHp === 'number' &&
+    (prevTransform?.kind === 'dynamax' || prevTransform?.kind === 'gigamax') &&
+    pokemon.currentHp > maxHp
+  ) {
+    return { ...pokemon, currentHp: maxHp };
+  }
+  return pokemon;
+}
+
 export function resolveCombatantTransform(params: {
   battlefield: BattlefieldState;
   refId?: string | null;
@@ -534,17 +570,27 @@ export function resolveCombatantTransform(params: {
   defenderRefId?: string | null;
 }): ActiveTransformation | undefined {
   const { battlefield, refId, role, attackerRefId, defenderRefId } = params;
-  if (refId) {
-    const mapped = battlefield.transformsByRefId?.[refId];
-    if (mapped) return mapped;
+  const mapped = refId
+    ? battlefield.transformsByRefId?.[refId] ?? undefined
+    : undefined;
+  if (mapped && mapped.kind !== 'none') {
+    return mapped;
   }
   if (role === 'attacker' || (refId && attackerRefId && refId === attackerRefId)) {
-    return battlefield.attackerTransform ?? undefined;
+    const slotTransform = battlefield.attackerTransform ?? undefined;
+    if (slotTransform && slotTransform.kind !== 'none') {
+      return slotTransform;
+    }
+    return mapped ?? slotTransform;
   }
   if (role === 'defender' || (refId && defenderRefId && refId === defenderRefId)) {
-    return battlefield.defenderTransform ?? undefined;
+    const slotTransform = battlefield.defenderTransform ?? undefined;
+    if (slotTransform && slotTransform.kind !== 'none') {
+      return slotTransform;
+    }
+    return mapped ?? slotTransform;
   }
-  return undefined;
+  return mapped;
 }
 
 export interface ResolveTargetCombatContextParams {
