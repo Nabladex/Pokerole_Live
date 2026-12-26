@@ -637,4 +637,45 @@ describe('Atomic wild capture claim and target-bound cleanup', () => {
     ).toEqual(['ally-1', 'wild-2']);
     expect(patchLiveBattle).toHaveBeenCalledWith({ captureResult: null });
   });
+
+  it('rejects claiming a fabricated wild Pokémon not backed by roomDoc.wildRoster while preserving legacy fallbackWildRefId records', () => {
+    const forgedWild = makePokemon({
+      instanceId: 'forged-mewtwo',
+      speciesId: 'mewtwo',
+      nickname: 'Forged Mewtwo',
+      isWild: true,
+    });
+    const forgedCapture = attemptCapture(
+      forgedWild,
+      makeSpecies({ id: 'mewtwo', name: 'Mewtwo' }),
+      'master-ball',
+    );
+    const roomWithForgedCapture = makeRoomDoc({
+      wildRoster: [],
+      liveBattle: {
+        ...createEmptyLiveBattle(1000),
+        captureResult: forgedCapture,
+      },
+    });
+
+    const forgedRes = applyClaimCapturedWildInRoomDoc(
+      roomWithForgedCapture,
+      'player-1',
+    );
+    expect(forgedRes.ok).toBe(false);
+    expect(forgedRes.updatedEntry).toBeUndefined();
+
+    // Legacy Master capture without capturedWildInstanceId/RefId still resolves via fallbackWildInstanceId when backed by wildRoster
+    const roomLegacy = makeRoomDoc();
+    if (roomLegacy.liveBattle.captureResult) {
+      delete roomLegacy.liveBattle.captureResult.capturedWildInstanceId;
+      delete roomLegacy.liveBattle.captureResult.capturedWildRefId;
+    }
+    const legacyRes = applyClaimCapturedWildInRoomDoc(roomLegacy, 'player-1', {
+      fallbackWildInstanceId: 'wild-1',
+    });
+    expect(legacyRes.ok).toBe(true);
+    expect(legacyRes.claimedPokemon?.speciesId).toBe('pikachu');
+    expect(legacyRes.nextWildRoster).toEqual([]);
+  });
 });

@@ -45,10 +45,12 @@ import {
   exportLiveRoomSnapshotJson,
   extractTrainerSheetFromTrainer,
   generatePatchId,
-  isActiveArenaCombatantRefInRoomDoc,
   isAllowedPlayerBattlefieldPatchInRoomDoc,
+  isBallFetchAllowedForPlayerInRoomDoc,
   isBattleActiveInRoomDoc,
+  isMoveStatChangeAllowedForPlayerInRoomDoc,
   isOwnedPokemonInRoomDoc,
+  isPendingReactionPromptAllowedForPlayerInRoomDoc,
   isPokemonDeployedInArena,
   isPokemonOwnedByPlayerInRoomDoc,
   isPokemonRefAllowedForPlayerInRoomDoc,
@@ -1575,13 +1577,6 @@ function isBattleActive(state: RoomStoreState): boolean {
   return isBattleActiveInRoomDoc(state.roomDoc);
 }
 
-function isActiveArenaCombatantRef(
-  state: RoomStoreState,
-  refId: string | null | undefined,
-): boolean {
-  return isActiveArenaCombatantRefInRoomDoc(state.roomDoc, refId);
-}
-
 function isPokemonRefAllowedForPlayer(
   state: RoomStoreState,
   refId: string,
@@ -1593,17 +1588,7 @@ function isPendingReactionPromptAllowedForPlayer(
   state: RoomStoreState,
   prompt: PendingReactionPrompt | null | undefined,
 ): boolean {
-  if (!prompt || !prompt.attackerRefId || !prompt.defenderRefId) return false;
-  if (
-    !isPokemonRefAllowedForPlayer(state, prompt.attackerRefId) ||
-    !isPokemonRefAllowedForPlayer(state, prompt.defenderRefId)
-  ) {
-    return false;
-  }
-  return (
-    isPokemonOwnedByPlayer(state, prompt.attackerRefId) ||
-    isPokemonOwnedByPlayer(state, prompt.defenderRefId)
-  );
+  return isPendingReactionPromptAllowedForPlayerInRoomDoc(state, prompt);
 }
 
 async function runRoomMutation(
@@ -2549,15 +2534,7 @@ export function createLiveRoomRuntimeActions(
             set({ errorMessage: MASTER_ONLY_ERROR });
             return { changed: false, netValue: 0, buff: 0, debuff: 0 };
           }
-          const arena = state.roomDoc?.arena;
-          const targetSideRefId =
-            side === 'attacker' ? arena?.attackerId : arena?.defenderId;
-          const isActiveParticipant =
-            Boolean(targetSideRefId) &&
-            isPokemonRefAllowedForPlayer(state, targetSideRefId!) &&
-            (isPokemonOwnedByPlayer(state, arena?.attackerId) ||
-              isPokemonOwnedByPlayer(state, arena?.defenderId));
-          if (!isActiveParticipant) {
+          if (!isMoveStatChangeAllowedForPlayerInRoomDoc(state, side)) {
             set({ errorMessage: OWNERSHIP_ONLY_ERROR });
             return { changed: false, netValue: 0, buff: 0, debuff: 0 };
           }
@@ -4950,10 +4927,7 @@ export function createLiveRoomRuntimeActions(
             set({ errorMessage: MASTER_ONLY_ERROR });
             return false;
           }
-          if (
-            !isPokemonOwnedByPlayer(state, refId) ||
-            !isActiveArenaCombatantRef(state, refId)
-          ) {
+          if (!isBallFetchAllowedForPlayerInRoomDoc(state, refId)) {
             set({ errorMessage: OWNERSHIP_ONLY_ERROR });
             return false;
           }

@@ -4,6 +4,7 @@ import type {
   BattlefieldState,
   MasterBattleOptions,
   PendingEntryAbilityPrompt,
+  PendingReactionPrompt,
   PokemonInstance,
 } from '../../types';
 import type {
@@ -106,6 +107,31 @@ export const PLAYER_ALLOWED_COMBAT_LIVE_BATTLE_PATCH_KEYS: ReadonlySet<
   'lastActorName',
 ]);
 
+export const PLAYER_ALLOWED_LIVE_BATTLE_PATCH_KEYS: ReadonlySet<
+  keyof RoomLiveBattleState
+> = new Set([
+  'selectedMoveId',
+  'ballId',
+  'holdBackHalf',
+  'shieldActive',
+  'extraDice',
+  'sceneIgnoredPain',
+  'attackerInit',
+  'defenderInit',
+  'accuracyResult',
+  'reactionResult',
+  'damageResult',
+  'throwRollResult',
+  'manualTargetIds',
+  'useZMoveNext',
+]);
+
+export const FORBIDDEN_LIVE_BATTLE_PATCH_KEYS: ReadonlySet<string> = new Set([
+  '__proto__',
+  'constructor',
+  'prototype',
+]);
+
 function isPlainRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value);
 }
@@ -118,6 +144,124 @@ export function isBattleActiveInRoomDoc(
   roomDoc: RoomDocument | null | undefined,
 ): boolean {
   return roomDoc?.arena?.battleStatus === 'active';
+}
+
+export function isPlayerActiveBattleParticipantInRoomDoc(
+  roomDoc: RoomDocument | null | undefined,
+  playerId: string | null | undefined,
+): boolean {
+  if (!isBattleActiveInRoomDoc(roomDoc) || !playerId) return false;
+  const activeRefIds: Array<string | null | undefined> = [
+    roomDoc?.arena?.attackerId,
+    roomDoc?.arena?.defenderId,
+    ...(roomDoc?.arena?.battlefield?.allySideIds ?? []),
+    ...(roomDoc?.arena?.battlefield?.foeSideIds ?? []),
+  ];
+  return activeRefIds.some((refId) =>
+    isPokemonOwnedByPlayerInRoomDoc(roomDoc, playerId, refId),
+  );
+}
+
+export function isPendingReactionPromptAllowedForPlayerInRoomDoc(
+  context: PlayerCombatValidationContext,
+  prompt: PendingReactionPrompt | null | undefined,
+): boolean {
+  if (context.role === 'master') return true;
+  if (!isBattleActiveInRoomDoc(context.roomDoc)) return false;
+  if (!prompt || !prompt.attackerRefId || !prompt.defenderRefId) return false;
+  if (
+    !isPokemonRefAllowedForPlayerInRoomDoc(context, prompt.attackerRefId) ||
+    !isPokemonRefAllowedForPlayerInRoomDoc(context, prompt.defenderRefId)
+  ) {
+    return false;
+  }
+  return (
+    isPokemonOwnedByPlayerInRoomDoc(
+      context.roomDoc,
+      context.playerId,
+      prompt.attackerRefId,
+    ) ||
+    isPokemonOwnedByPlayerInRoomDoc(
+      context.roomDoc,
+      context.playerId,
+      prompt.defenderRefId,
+    )
+  );
+}
+
+export function isMoveStatChangeAllowedForPlayerInRoomDoc(
+  context: PlayerCombatValidationContext,
+  side: 'attacker' | 'defender',
+): boolean {
+  if (context.role === 'master') return true;
+  if (!isBattleActiveInRoomDoc(context.roomDoc)) return false;
+  const arena = context.roomDoc?.arena;
+  const targetSideRefId =
+    side === 'attacker' ? arena?.attackerId : arena?.defenderId;
+  if (!targetSideRefId) return false;
+  return (
+    isPokemonRefAllowedForPlayerInRoomDoc(context, targetSideRefId) &&
+    (isPokemonOwnedByPlayerInRoomDoc(
+      context.roomDoc,
+      context.playerId,
+      arena?.attackerId,
+    ) ||
+      isPokemonOwnedByPlayerInRoomDoc(
+        context.roomDoc,
+        context.playerId,
+        arena?.defenderId,
+      ))
+  );
+}
+
+export function isBallFetchAllowedForPlayerInRoomDoc(
+  context: PlayerCombatValidationContext,
+  refId: string | null | undefined,
+): boolean {
+  if (context.role === 'master') return true;
+  if (!isBattleActiveInRoomDoc(context.roomDoc)) return false;
+  return (
+    isPokemonOwnedByPlayerInRoomDoc(context.roomDoc, context.playerId, refId) &&
+    isActiveArenaCombatantRefInRoomDoc(context.roomDoc, refId)
+  );
+}
+
+export function validatePlayerLiveBattlePatchIntent(
+  roomDoc: RoomDocument | null | undefined,
+  candidatePatch: unknown,
+):
+  | { ok: true; patch: Record<string, unknown> }
+  | { ok: false; reason: string } {
+  if (!isBattleActiveInRoomDoc(roomDoc)) {
+    return {
+      ok: false,
+      reason: 'Nessuna battaglia attiva per aggiornare lo stato battaglia.',
+    };
+  }
+  if (!isPlainRecord(candidatePatch)) {
+    return { ok: false, reason: 'Patch liveBattle non valida.' };
+  }
+  const ownKeys = Object.getOwnPropertyNames(candidatePatch);
+  for (const key of ownKeys) {
+    if (FORBIDDEN_LIVE_BATTLE_PATCH_KEYS.has(key) || key.includes('.')) {
+      return { ok: false, reason: 'Chiave liveBattle non consentita.' };
+    }
+    if (key === 'lastActorName') {
+      continue;
+    }
+    if (
+      !PLAYER_ALLOWED_LIVE_BATTLE_PATCH_KEYS.has(
+        key as keyof RoomLiveBattleState,
+      )
+    ) {
+      return {
+        ok: false,
+        reason:
+          'Solo il Master può modificare questo campo dello stato battaglia.',
+      };
+    }
+  }
+  return { ok: true, patch: candidatePatch };
 }
 
 export function isPokemonOwnedByPlayerInRoomDoc(
