@@ -229,6 +229,7 @@ export function isBallFetchAllowedForPlayerInRoomDoc(
 
 export function validatePlayerLiveBattlePatchIntent(
   roomDoc: RoomDocument | null | undefined,
+  playerId: string | null | undefined,
   candidatePatch: unknown,
 ):
   | { ok: true; patch: Record<string, unknown> }
@@ -237,6 +238,12 @@ export function validatePlayerLiveBattlePatchIntent(
     return {
       ok: false,
       reason: 'Nessuna battaglia attiva per aggiornare lo stato battaglia.',
+    };
+  }
+  if (!isPlayerActiveBattleParticipantInRoomDoc(roomDoc, playerId)) {
+    return {
+      ok: false,
+      reason: 'Azione consentita solo ai partecipanti della battaglia attiva.',
     };
   }
   if (!isPlainRecord(candidatePatch)) {
@@ -271,12 +278,15 @@ export function isPokemonOwnedByPlayerInRoomDoc(
   refId: string | null | undefined,
 ): boolean {
   if (!refId || !playerId) return false;
-  if (refId.startsWith(`${playerId}:`)) {
-    return refId.length > playerId.length + 1;
-  }
   const ownTeam = roomDoc?.players?.[playerId]?.team ?? [];
-  if (!refId.includes(':') && ownTeam.some((p) => p.instanceId === refId)) {
-    return true;
+  if (refId.startsWith(`${playerId}:`)) {
+    const instanceId = refId.slice(playerId.length + 1);
+    return (
+      Boolean(instanceId) && ownTeam.some((p) => p.instanceId === instanceId)
+    );
+  }
+  if (!refId.includes(':')) {
+    return ownTeam.some((p) => p.instanceId === refId);
   }
   return false;
 }
