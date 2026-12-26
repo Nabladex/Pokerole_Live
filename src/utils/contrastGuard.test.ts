@@ -427,6 +427,18 @@ describe('WCAG 2.2 AA color contrast guardrails', () => {
         const ratio = contrastRatio(darkMuted, '#3C3C3B');
         expect(ratio).toBeGreaterThanOrEqual(4.5);
       });
+
+      it('meets WCAG 2.2 SC 1.4.3 (>= 4.5:1) for --pr-text on --pr-pokedex-cream', () => {
+        const textHex = tokens['--pr-text'];
+        const creamHex = tokens['--pr-pokedex-cream'];
+        expect(textHex, `Missing --pr-text in ${themeName}`).toBeDefined();
+        expect(creamHex, `Missing --pr-pokedex-cream in ${themeName}`).toBeDefined();
+        const ratio = contrastRatio(textHex, creamHex);
+        expect(
+          ratio,
+          `${themeName} --pr-text (${textHex}) on --pr-pokedex-cream (${creamHex}) = ${ratio.toFixed(2)}:1`,
+        ).toBeGreaterThanOrEqual(4.5);
+      });
     });
   }
 
@@ -455,6 +467,12 @@ describe('WCAG 2.2 AA color contrast guardrails', () => {
     for (const alias of LEGACY_ALIASES) {
       expect(LIGHT_TOKENS[alias], `Missing legacy alias ${alias}`).toBeDefined();
     }
+  });
+
+  it('declares @custom-variant dark bound to [data-theme="dark"] after @import "tailwindcss" in src/index.css', () => {
+    expect(indexCss).toMatch(
+      /@import\s+["']tailwindcss["'];\s*@custom-variant\s+dark\s+\(&:\s*where\(\[data-theme=["']dark["']\],\s*\[data-theme=["']dark["']\]\s*\*\)\);/,
+    );
   });
 
   it('blocks non-text crimson labels and uncalibrated hardcoded bg-[#...] + text-white across all TSX files', () => {

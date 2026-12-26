@@ -338,7 +338,7 @@ export const MapSidebar = memo(function MapSidebar({
                   <span
                     className={`mt-0.5 inline-flex items-center gap-1 rounded px-1.5 py-0.5 text-[9px] font-bold ${
                       resolvedSelected.isLinked
-                        ? 'bg-[#267D73]/15 text-[#267D73] dark:text-[#47c5d8]'
+                        ? 'bg-[var(--pr-chip-teal-bg)] text-[var(--pr-accent-teal-text)]'
                         : 'bg-[var(--pr-surface-inset)] text-[var(--pr-text-muted)]'
                     }`}
                   >
@@ -876,7 +876,7 @@ export const MapSidebar = memo(function MapSidebar({
                   onClick={() => onSelectToken(tok.id)}
                   className={`flex w-full items-center justify-between gap-2 rounded-lg border px-2 py-1.5 text-left text-xs transition-colors ${
                     isTurn
-                      ? 'border-[#D99B26] bg-[#F9EAC7]/75 dark:bg-[#3a3324]'
+                      ? 'border-[var(--pr-pokedex-gold)] bg-[var(--pr-pokedex-cream)]'
                       : isSel
                         ? 'border-[#38B6C9] bg-[var(--pr-surface-hover)]'
                         : 'border-[var(--pr-border)] bg-[var(--pr-surface-alt)] hover:bg-[var(--pr-surface-hover)]'
