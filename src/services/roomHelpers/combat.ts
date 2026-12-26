@@ -232,9 +232,19 @@ export function resolveCombatHitResolutionState(params: {
   }
 
   const patch = payload.arenaPatch ?? {};
+  const mergedBattlefield =
+    patch.battlefield !== undefined
+      ? {
+          ...ensureBattlefield(params.arena.battlefield),
+          ...patch.battlefield,
+        }
+      : undefined;
   let nextArena = normalizeArenaState({
     ...params.arena,
     ...patch,
+    ...(mergedBattlefield !== undefined
+      ? { battlefield: mergedBattlefield }
+      : {}),
     ...(payload.clearPendingReaction !== false
       ? { pendingReaction: null, pendingReactions: [] }
       : {}),

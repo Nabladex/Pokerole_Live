@@ -383,6 +383,44 @@ service cloud.firestore {
           ]);
       }
 
+      function validPlayerCombatHitBattlefield(bf) {
+        return bf is map
+          && arenaMapHasNoMasterBattleOptions(bf)
+          && bf.keys().hasOnly([
+            'terrain',
+            'terrainRoundsLeft',
+            'weatherRoundsLeft',
+            'attackerScreens',
+            'defenderScreens',
+            'screenRoundsLeft',
+            'attackerHazards',
+            'defenderHazards',
+            'attackerMustRecharge',
+            'attackerChargingMoveId',
+            'attackerTailwindRounds',
+            'activeRedirections',
+            'trickRoomActive',
+            'attackerTransform',
+            'transformsByRefId',
+            'mustRechargeByRefId'
+          ]);
+      }
+
+      function validPlayerSwitchBattlefieldPatch(bf) {
+        return bf is map
+          && arenaMapHasNoMasterBattleOptions(bf)
+          && (
+            bf.keys().hasOnly([
+              'allySideIds',
+              'foeSideIds'
+            ])
+            || bf.keys().hasOnly([
+              'attackerTransform',
+              'transformsByRefId'
+            ])
+          );
+      }
+
       function validPlayerCombatArenaPatch(arenaPatch) {
         return arenaPatch is map
           && arenaPatch.keys().hasOnly([
@@ -400,10 +438,7 @@ service cloud.firestore {
           && arenaMapHasNoMasterBattleOptions(arenaPatch)
           && (
             !('battlefield' in arenaPatch)
-            || (
-              arenaPatch.battlefield is map
-              && arenaMapHasNoMasterBattleOptions(arenaPatch.battlefield)
-            )
+            || validPlayerCombatHitBattlefield(arenaPatch.battlefield)
           );
       }
 
@@ -548,10 +583,7 @@ service cloud.firestore {
                 )
                 && (
                   !('battlefieldPatch' in payload.payload)
-                  || (
-                    payload.payload.battlefieldPatch is map
-                    && arenaMapHasNoMasterBattleOptions(payload.payload.battlefieldPatch)
-                  )
+                  || validPlayerSwitchBattlefieldPatch(payload.payload.battlefieldPatch)
                 )
                 && validPlayerCombatLiveBattlePatch(payload.payload)
               )
@@ -564,10 +596,7 @@ service cloud.firestore {
                 && payload.payload is map
                 && (
                   !('battlefieldPatch' in payload.payload)
-                  || (
-                    payload.payload.battlefieldPatch is map
-                    && arenaMapHasNoMasterBattleOptions(payload.payload.battlefieldPatch)
-                  )
+                  || validPlayerCombatHitBattlefield(payload.payload.battlefieldPatch)
                 )
                 && validPlayerCombatLiveBattlePatch(payload.payload)
               )
