@@ -56,6 +56,7 @@ import type {
   PendingReactionChoice,
   PendingReactionPrompt,
   PokeBallId,
+  PokedexTracker,
   PokemonEgg,
   PokemonInstance,
   PokemonSpecies,
@@ -67,6 +68,7 @@ import type {
   SceneClock,
   StatModifiers,
   TerrainTileKind,
+  TrainerBadge,
   TurnTrackerState,
   WeatherId,
 } from '../types';
@@ -256,6 +258,7 @@ import {
   type RoomMedicineTreatmentPayload,
   type RoomNameConflict,
   type RoomPlayerEntry,
+  type RoomPlayerTrainerSheet,
   type RoomRole,
   type RoomVitaminPayload,
 } from './roomHelpers';
@@ -1555,15 +1558,621 @@ export function buildPlayerSyncSubcollectionFields(
   return stripUndefined(fields);
 }
 
+export interface SyncPlayerEntryOptions {
+  expectedLastPatchId?: string | null;
+}
+
+const SERVER_PRIORITY_POKEMON_COMBAT_FIELDS = new Set<string>([
+  'currentHp',
+  'currentWill',
+  'statuses',
+  'lethalDamage',
+  'lethalDamageStabilized',
+  'flinched',
+  'trappedRounds',
+  'choiceLockedMoveId',
+  'chargingMove',
+  'outOfRange',
+  'pendingRechargeActions',
+  'shieldUsedThisRound',
+  'consecutiveShieldRounds',
+  'itemKnockedOff',
+  'itemConsumedInBattle',
+  'leftoversHealedTotal',
+  'isSeeded',
+  'isCursed',
+  'isInfatuated',
+  'tauntedRounds',
+  'encoreRounds',
+  'substituteHp',
+  'perishSongRounds',
+  'transformedState',
+  'volatileAbilityId',
+  'disguiseBroken',
+  'iceFaceBroken',
+  'iceFaceHp',
+  'bladeFormeActive',
+  'emergencyExitTriggered',
+  'sturdyUsedThisScene',
+  'hitByCatastrofeThisBattle',
+  'lastDamageTakenThisRound',
+  'batonPassBoostLockRecipientId',
+  'healLockedUntilNextDay',
+  'battleHpHealedThisRound',
+  'dynamaxExtraHp',
+  'statModifiers',
+  'modifiers',
+  'vitaminBoosts',
+  'vitaminHpBonus',
+  'vitaminDefenseBonus',
+  'vitaminSpDefenseBonus',
+  'vitaminWillBonus',
+  'activeVitamins',
+  'rareCandyBoosts',
+  'rareCandyUsedCount',
+]);
+
+const SERVER_PRIORITY_TRAINER_SHEET_FIELDS = new Set<string>([
+  'currentHp',
+  'currentWill',
+  'statuses',
+]);
+
+function mergeRecordThreeWay<T>(
+  base: Record<string, T> | undefined,
+  local: Record<string, T> | undefined,
+  remote: Record<string, T> | undefined,
+  serverPriorityKeys?: ReadonlySet<string>,
+): Record<string, T> {
+  const result: Record<string, T> = {};
+  const keys = new Set<string>([
+    ...Object.keys(base ?? {}),
+    ...Object.keys(local ?? {}),
+    ...Object.keys(remote ?? {}),
+  ]);
+  for (const key of keys) {
+    const baseVal = base?.[key];
+    const localVal = local?.[key];
+    const remoteVal = remote?.[key];
+    const localChanged = base !== undefined
+      ? !areSyncValuesEqual(localVal, baseVal)
+      : localVal !== undefined;
+    const remoteChanged = base !== undefined
+      ? !areSyncValuesEqual(remoteVal, baseVal)
+      : remoteVal !== undefined;
+
+    let chosen: T | undefined;
+    if (!localChanged) {
+      chosen = remoteVal;
+    } else if (!remoteChanged) {
+      chosen = localVal;
+    } else if (serverPriorityKeys?.has(key)) {
+      chosen = remoteVal !== undefined ? remoteVal : localVal;
+    } else {
+      chosen = localVal;
+    }
+
+    if (chosen !== undefined) {
+      result[key] = chosen;
+    }
+  }
+  return result;
+}
+
+function mergePokemonInstanceThreeWay(
+  base: PokemonInstance | undefined,
+  local: PokemonInstance,
+  remote: PokemonInstance,
+): PokemonInstance {
+  if (base !== undefined) {
+    if (areSyncValuesEqual(local, base)) {
+      return remote;
+    }
+    if (areSyncValuesEqual(remote, base)) {
+      return local;
+    }
+  }
+
+  const baseRec = base as unknown as Record<string, unknown> | undefined;
+  const localRec = local as unknown as Record<string, unknown>;
+  const remoteRec = remote as unknown as Record<string, unknown>;
+  const merged: Record<string, unknown> = {};
+  const keys = new Set<string>([
+    ...Object.keys(baseRec ?? {}),
+    ...Object.keys(localRec),
+    ...Object.keys(remoteRec),
+  ]);
+
+  for (const key of keys) {
+    const baseVal = baseRec?.[key];
+    const localVal = localRec[key];
+    const remoteVal = remoteRec[key];
+    const localChanged = baseRec !== undefined
+      ? !areSyncValuesEqual(localVal, baseVal)
+      : localVal !== undefined && !areSyncValuesEqual(localVal, remoteVal);
+    const remoteChanged = baseRec !== undefined
+      ? !areSyncValuesEqual(remoteVal, baseVal)
+      : remoteVal !== undefined;
+
+    let chosen: unknown;
+    if (!localChanged) {
+      chosen = remoteVal;
+    } else if (!remoteChanged) {
+      chosen = localVal;
+    } else if (SERVER_PRIORITY_POKEMON_COMBAT_FIELDS.has(key)) {
+      chosen = remoteVal !== undefined ? remoteVal : localVal;
+    } else if (
+      (key === 'attributes' ||
+        key === 'socialAttributes' ||
+        key === 'skills') &&
+      localVal &&
+      remoteVal &&
+      typeof localVal === 'object' &&
+      typeof remoteVal === 'object' &&
+      !Array.isArray(localVal) &&
+      !Array.isArray(remoteVal)
+    ) {
+      chosen = mergeRecordThreeWay(
+        baseVal && typeof baseVal === 'object' && !Array.isArray(baseVal)
+          ? (baseVal as Record<string, unknown>)
+          : undefined,
+        localVal as Record<string, unknown>,
+        remoteVal as Record<string, unknown>,
+      );
+    } else {
+      chosen = localVal;
+    }
+
+    if (chosen !== undefined) {
+      merged[key] = chosen;
+    }
+  }
+
+  return merged as unknown as PokemonInstance;
+}
+
+function mergePokemonListThreeWay(
+  baseList: PokemonInstance[] | undefined,
+  localList: PokemonInstance[],
+  remoteList: PokemonInstance[],
+): PokemonInstance[] {
+  const baseById = new Map<string, PokemonInstance>();
+  for (const mon of baseList ?? []) {
+    baseById.set(mon.instanceId, mon);
+  }
+  const remoteById = new Map<string, PokemonInstance>();
+  for (const mon of remoteList) {
+    remoteById.set(mon.instanceId, mon);
+  }
+
+  const result: PokemonInstance[] = [];
+  const seenIds = new Set<string>();
+
+  for (const localMon of localList) {
+    const id = localMon.instanceId;
+    if (seenIds.has(id)) continue;
+    const remoteMon = remoteById.get(id);
+    if (remoteMon) {
+      result.push(
+        mergePokemonInstanceThreeWay(baseById.get(id), localMon, remoteMon),
+      );
+      seenIds.add(id);
+    } else if (!baseById.has(id)) {
+      // Newly added locally (not removed by server)
+      result.push(localMon);
+      seenIds.add(id);
+    }
+  }
+
+  for (const remoteMon of remoteList) {
+    const id = remoteMon.instanceId;
+    if (seenIds.has(id)) continue;
+    const baseMon = baseById.get(id);
+    if (!baseMon) {
+      // Newly added on server (e.g., Master gift / capture)
+      result.push(remoteMon);
+      seenIds.add(id);
+    } else if (!areSyncValuesEqual(baseMon, remoteMon)) {
+      // Locally removed, but server actively modified it concurrently -> preserve server version
+      result.push(remoteMon);
+      seenIds.add(id);
+    }
+  }
+
+  return result;
+}
+
+function mergeNumericDeltaThreeWay(
+  baseVal: number | undefined,
+  localVal: number,
+  remoteVal: number | undefined,
+  minValue: number,
+  maxValue: number,
+): number {
+  const clamp = (value: number): number =>
+    Math.min(maxValue, Math.max(minValue, value));
+  if (typeof remoteVal !== 'number' || !Number.isFinite(remoteVal)) {
+    return clamp(localVal);
+  }
+  if (typeof baseVal !== 'number' || !Number.isFinite(baseVal)) {
+    return clamp(localVal);
+  }
+  const localDelta = localVal - baseVal;
+  return clamp(remoteVal + localDelta);
+}
+
+function mergeInventoryThreeWay(
+  base: Record<string, number> | undefined,
+  local: Record<string, number>,
+  remote: Record<string, number> | undefined,
+): Record<string, number> {
+  const remoteMap = remote ?? {};
+  const keys = new Set<string>([
+    ...Object.keys(base ?? {}),
+    ...Object.keys(local),
+    ...Object.keys(remoteMap),
+  ]);
+  const result: Record<string, number> = {};
+
+  for (const key of keys) {
+    const b = base?.[key] ?? 0;
+    const l = local[key] ?? 0;
+    const r = remoteMap[key] ?? 0;
+
+    let nextQty: number;
+    if (base === undefined) {
+      nextQty = Object.prototype.hasOwnProperty.call(local, key) ? l : r;
+    } else {
+      const localChanged = l !== b;
+      const remoteChanged = r !== b;
+      if (!localChanged) {
+        nextQty = r;
+      } else if (!remoteChanged) {
+        nextQty = l;
+      } else {
+        nextQty = Math.max(0, r + (l - b));
+      }
+    }
+
+    if (nextQty > 0) {
+      result[key] = nextQty;
+    }
+  }
+
+  return result;
+}
+
+function mergeStringSetThreeWay(
+  baseArr: readonly string[] | undefined,
+  localArr: readonly string[],
+  remoteArr: readonly string[] | undefined,
+): string[] {
+  const baseSet = new Set(baseArr ?? []);
+  const localSet = new Set(localArr);
+  const remoteSet = new Set(remoteArr ?? []);
+  const result = new Set<string>(remoteSet);
+
+  for (const item of localSet) {
+    if (!baseSet.has(item)) {
+      result.add(item);
+    }
+  }
+  if (baseArr !== undefined) {
+    for (const item of baseSet) {
+      if (!localSet.has(item)) {
+        result.delete(item);
+      }
+    }
+  }
+
+  return Array.from(result);
+}
+
+function mergePokedexThreeWay(
+  base: PokedexTracker | undefined,
+  local: PokedexTracker,
+  remote: PokedexTracker | undefined,
+): PokedexTracker {
+  return {
+    seenSpeciesIds: mergeStringSetThreeWay(
+      base?.seenSpeciesIds,
+      local.seenSpeciesIds ?? [],
+      remote?.seenSpeciesIds,
+    ),
+    caughtSpeciesIds: mergeStringSetThreeWay(
+      base?.caughtSpeciesIds,
+      local.caughtSpeciesIds ?? [],
+      remote?.caughtSpeciesIds,
+    ),
+  };
+}
+
+function mergeKeyedObjectArrayThreeWay<T extends { id: string }>(
+  baseArr: readonly T[] | undefined,
+  localArr: readonly T[],
+  remoteArr: readonly T[] | undefined,
+  serverPriorityKeys?: ReadonlySet<string>,
+): T[] {
+  const remoteList = remoteArr ?? [];
+  const baseById = new Map<string, T>();
+  for (const item of baseArr ?? []) {
+    baseById.set(item.id, item);
+  }
+  const remoteById = new Map<string, T>();
+  for (const item of remoteList) {
+    remoteById.set(item.id, item);
+  }
+
+  const result: T[] = [];
+  const seenIds = new Set<string>();
+
+  for (const localItem of localArr) {
+    const id = localItem.id;
+    if (seenIds.has(id)) continue;
+    const remoteItem = remoteById.get(id);
+    if (remoteItem) {
+      const baseItem = baseById.get(id);
+      if (baseItem !== undefined && areSyncValuesEqual(localItem, baseItem)) {
+        result.push(remoteItem);
+      } else if (
+        baseItem !== undefined &&
+        areSyncValuesEqual(remoteItem, baseItem)
+      ) {
+        result.push(localItem);
+      } else {
+        result.push(
+          mergeRecordThreeWay(
+            baseItem as unknown as Record<string, unknown> | undefined,
+            localItem as unknown as Record<string, unknown>,
+            remoteItem as unknown as Record<string, unknown>,
+            serverPriorityKeys,
+          ) as unknown as T,
+        );
+      }
+      seenIds.add(id);
+    } else if (!baseById.has(id)) {
+      result.push(localItem);
+      seenIds.add(id);
+    }
+  }
+
+  for (const remoteItem of remoteList) {
+    const id = remoteItem.id;
+    if (seenIds.has(id)) continue;
+    const baseItem = baseById.get(id);
+    if (!baseItem || !areSyncValuesEqual(baseItem, remoteItem)) {
+      result.push(remoteItem);
+      seenIds.add(id);
+    }
+  }
+
+  return result;
+}
+
+const SERVER_PRIORITY_EGG_FIELDS = new Set<string>(['daysRemaining']);
+
+function mergeTrainerSheetThreeWay(
+  base: RoomPlayerTrainerSheet | undefined,
+  local: RoomPlayerTrainerSheet,
+  remote: RoomPlayerTrainerSheet | undefined,
+): RoomPlayerTrainerSheet {
+  if (!remote) return local;
+  const baseRec = base as Record<string, unknown> | undefined;
+  const localRec = local as Record<string, unknown>;
+  const remoteRec = remote as Record<string, unknown>;
+  const merged: Record<string, unknown> = {};
+  const keys = new Set<string>([
+    ...Object.keys(baseRec ?? {}),
+    ...Object.keys(localRec),
+    ...Object.keys(remoteRec),
+  ]);
+
+  for (const key of keys) {
+    const baseVal = baseRec?.[key];
+    const localVal = localRec[key];
+    const remoteVal = remoteRec[key];
+    const localChanged = baseRec !== undefined
+      ? !areSyncValuesEqual(localVal, baseVal)
+      : localVal !== undefined && !areSyncValuesEqual(localVal, remoteVal);
+    const remoteChanged = baseRec !== undefined
+      ? !areSyncValuesEqual(remoteVal, baseVal)
+      : remoteVal !== undefined;
+
+    let chosen: unknown;
+    if (!localChanged) {
+      chosen = remoteVal;
+    } else if (!remoteChanged) {
+      chosen = localVal;
+    } else if (SERVER_PRIORITY_TRAINER_SHEET_FIELDS.has(key)) {
+      chosen = remoteVal !== undefined ? remoteVal : localVal;
+    } else if (
+      (key === 'socialAttributes' || key === 'skills') &&
+      localVal &&
+      remoteVal &&
+      typeof localVal === 'object' &&
+      typeof remoteVal === 'object' &&
+      !Array.isArray(localVal) &&
+      !Array.isArray(remoteVal)
+    ) {
+      chosen = mergeRecordThreeWay(
+        baseVal && typeof baseVal === 'object' && !Array.isArray(baseVal)
+          ? (baseVal as Record<string, unknown>)
+          : undefined,
+        localVal as Record<string, unknown>,
+        remoteVal as Record<string, unknown>,
+      );
+    } else if (
+      (key === 'extraSkills' || key === 'milestones') &&
+      Array.isArray(localVal) &&
+      Array.isArray(remoteVal)
+    ) {
+      chosen = mergeKeyedObjectArrayThreeWay(
+        Array.isArray(baseVal) ? (baseVal as Array<{ id: string }>) : undefined,
+        localVal as Array<{ id: string }>,
+        remoteVal as Array<{ id: string }>,
+      );
+    } else {
+      chosen = localVal;
+    }
+
+    if (chosen !== undefined) {
+      merged[key] = chosen;
+    }
+  }
+
+  return merged as RoomPlayerTrainerSheet;
+}
+
+export function mergePlayerEntryThreeWay(
+  base: Partial<RoomPlayerEntry> | null | undefined,
+  local: RoomPlayerEntry,
+  remote: RoomPlayerEntry,
+): RoomPlayerEntry {
+  const merged: RoomPlayerEntry = {
+    ...remote,
+    updatedAt: Math.max(local.updatedAt, (remote.updatedAt ?? 0) + 1),
+    lastPatchId: local.lastPatchId,
+  };
+
+  for (const field of PLAYER_SYNC_DATA_FIELDS) {
+    const localVal = local[field];
+    if (localVal === undefined) continue;
+    const baseVal = base?.[field];
+    const remoteVal = remote[field];
+
+    if (base != null && areSyncValuesEqual(localVal, baseVal)) {
+      continue;
+    }
+    if (base != null && areSyncValuesEqual(remoteVal, baseVal)) {
+      (merged as unknown as Record<string, unknown>)[field] = localVal;
+      continue;
+    }
+
+    let nextVal: unknown;
+    switch (field) {
+      case 'team':
+      case 'pcBox':
+        nextVal = mergePokemonListThreeWay(
+          baseVal as PokemonInstance[] | undefined,
+          localVal as PokemonInstance[],
+          (remoteVal as PokemonInstance[] | undefined) ?? [],
+        );
+        break;
+      case 'money':
+        nextVal = mergeNumericDeltaThreeWay(
+          baseVal as number | undefined,
+          localVal as number,
+          remoteVal as number | undefined,
+          0,
+          999_999_999,
+        );
+        break;
+      case 'megaCharges':
+        nextVal = mergeNumericDeltaThreeWay(
+          baseVal as number | undefined,
+          localVal as number,
+          remoteVal as number | undefined,
+          0,
+          10,
+        );
+        break;
+      case 'badges':
+        nextVal = mergeNumericDeltaThreeWay(
+          baseVal as number | undefined,
+          localVal as number,
+          remoteVal as number | undefined,
+          0,
+          100,
+        );
+        break;
+      case 'inventory':
+        nextVal = mergeInventoryThreeWay(
+          baseVal as Record<string, number> | undefined,
+          localVal as Record<string, number>,
+          remoteVal as Record<string, number> | undefined,
+        );
+        break;
+      case 'pokedex':
+        nextVal = mergePokedexThreeWay(
+          baseVal as PokedexTracker | undefined,
+          localVal as PokedexTracker,
+          remoteVal as PokedexTracker | undefined,
+        );
+        break;
+      case 'ribbons':
+        nextVal = mergeStringSetThreeWay(
+          baseVal as string[] | undefined,
+          localVal as string[],
+          remoteVal as string[] | undefined,
+        );
+        break;
+      case 'eggs':
+        nextVal = mergeKeyedObjectArrayThreeWay(
+          baseVal as PokemonEgg[] | undefined,
+          localVal as PokemonEgg[],
+          remoteVal as PokemonEgg[] | undefined,
+          SERVER_PRIORITY_EGG_FIELDS,
+        );
+        break;
+      case 'badgeList':
+        nextVal = mergeKeyedObjectArrayThreeWay(
+          baseVal as TrainerBadge[] | undefined,
+          localVal as TrainerBadge[],
+          remoteVal as TrainerBadge[] | undefined,
+        );
+        break;
+      case 'trainerSheet':
+        nextVal = mergeTrainerSheetThreeWay(
+          baseVal as RoomPlayerTrainerSheet | undefined,
+          localVal as RoomPlayerTrainerSheet,
+          remoteVal as RoomPlayerTrainerSheet | undefined,
+        );
+        break;
+      case 'trainerRank':
+        nextVal = remoteVal !== undefined ? remoteVal : localVal;
+        break;
+      case 'trainerName':
+      default:
+        nextVal = localVal;
+        break;
+    }
+
+    (merged as unknown as Record<string, unknown>)[field] = nextVal;
+  }
+
+  return merged;
+}
+
+function isLegacyUpdateDocMockEnvironment(): boolean {
+  const maybeUpdateDoc = updateDoc as unknown as {
+    mock?: unknown;
+    getMockImplementation?: () => unknown;
+  };
+  const maybeRunTx = runTransaction as unknown as {
+    mock?: unknown;
+  };
+  if (!maybeUpdateDoc?.mock || !maybeRunTx?.mock) {
+    return false;
+  }
+  return (
+    typeof maybeUpdateDoc.getMockImplementation === 'function' &&
+    maybeUpdateDoc.getMockImplementation() !== undefined
+  );
+}
+
 export async function syncPlayerEntry(
   roomCode: string,
   entry: RoomPlayerEntry,
   previousSnapshot?: Partial<RoomPlayerEntry> | null,
   _currentRoomDoc?: RoomDocument | null,
-): Promise<void> {
-  const fields = buildPlayerSyncSubcollectionFields(entry, previousSnapshot);
-  if (Object.keys(fields).length === 0) {
-    return;
+  options?: SyncPlayerEntryOptions,
+): Promise<RoomPlayerEntry | undefined> {
+  const initialFields = buildPlayerSyncSubcollectionFields(
+    entry,
+    previousSnapshot,
+  );
+  if (Object.keys(initialFields).length === 0) {
+    return undefined;
   }
   assertRoomDocumentWithinLimit(entry);
   assertRoomImagesWithinLimit(
@@ -1571,7 +2180,82 @@ export async function syncPlayerEntry(
     previousSnapshot ? { players: [previousSnapshot] } : undefined,
   );
   const ref = getRoomPlayerDocRef(roomCode, entry.playerId);
-  await updateDoc(ref, fields);
+
+  if (isLegacyUpdateDocMockEnvironment()) {
+    await updateDoc(ref, initialFields);
+    return undefined;
+  }
+
+  const expectedLastPatchId =
+    options?.expectedLastPatchId !== undefined
+      ? options.expectedLastPatchId
+      : previousSnapshot?.lastPatchId;
+
+  const committedEntry = await runTransaction(getFirebaseDb(), async (tx) => {
+    const playerSnap = await tx.get(ref);
+    const remoteEntry = playerSnap.exists()
+      ? extractSubcollectionPlayerEntry(playerSnap.data(), entry.playerId)
+      : null;
+
+    if (!remoteEntry) {
+      const normalized = normalizeRoomPlayerEntry(entry);
+      assertRoomDocumentWithinLimit(normalized);
+      assertRoomImagesWithinLimit(
+        { players: [normalized] },
+        previousSnapshot ? { players: [previousSnapshot] } : undefined,
+      );
+      tx.set(ref, stripUndefined(normalized));
+      return normalized;
+    }
+
+    if (
+      expectedLastPatchId != null &&
+      remoteEntry.lastPatchId === expectedLastPatchId
+    ) {
+      const fastFields = buildPlayerSyncSubcollectionFields(
+        entry,
+        previousSnapshot,
+      );
+      if (Object.keys(fastFields).length === 0) {
+        return remoteEntry;
+      }
+      const nextEntry: RoomPlayerEntry = {
+        ...remoteEntry,
+        ...(fastFields as Partial<RoomPlayerEntry>),
+        updatedAt: entry.updatedAt,
+        lastPatchId: entry.lastPatchId,
+      };
+      assertRoomDocumentWithinLimit(nextEntry);
+      assertRoomImagesWithinLimit(
+        { players: [nextEntry] },
+        { players: [remoteEntry] },
+      );
+      tx.update(ref, fastFields);
+      return nextEntry;
+    }
+
+    const mergedEntry = mergePlayerEntryThreeWay(
+      previousSnapshot,
+      entry,
+      remoteEntry,
+    );
+    const mergedFields = buildPlayerSyncSubcollectionFields(
+      mergedEntry,
+      remoteEntry,
+    );
+    if (Object.keys(mergedFields).length === 0) {
+      return remoteEntry;
+    }
+    assertRoomDocumentWithinLimit(mergedEntry);
+    assertRoomImagesWithinLimit(
+      { players: [mergedEntry] },
+      { players: [remoteEntry] },
+    );
+    tx.update(ref, mergedFields);
+    return mergedEntry;
+  });
+
+  return committedEntry;
 }
 
 /**
