@@ -1240,9 +1240,24 @@ export async function updateOwnPlayerEntryTransaction<T>(
       return outcome.result;
     }
 
-    const safeUpdate = buildPlayerSyncSubcollectionFields(outcome.nextPlayer);
+    const projectedRoomDoc: RoomDocument = {
+      ...mergedRoomDoc,
+      players: {
+        ...mergedRoomDoc.players,
+        [playerId]: outcome.nextPlayer,
+      },
+    };
     assertRoomDocumentWithinLimit(outcome.nextPlayer);
-    tx.update(playerRef, safeUpdate);
+    assertRoomImagesWithinLimit(projectedRoomDoc, mergedRoomDoc);
+    if (playerSnap.exists()) {
+      const safeUpdate = buildPlayerSyncSubcollectionFields(outcome.nextPlayer);
+      tx.update(playerRef, safeUpdate);
+    } else {
+      tx.set(
+        playerRef,
+        stripUndefined(normalizeRoomPlayerEntry(outcome.nextPlayer)),
+      );
+    }
     return outcome.result;
   });
 }
@@ -4436,14 +4451,21 @@ export function subscribeToRoomIntents(
             authUid: raw.authUid,
             status: 'pending',
             payload:
-              raw.payload && typeof raw.payload === 'object'
+              raw.payload &&
+              typeof raw.payload === 'object' &&
+              !Array.isArray(raw.payload)
                 ? (raw.payload as Record<string, unknown>)
                 : {},
-            createdAt: typeof raw.createdAt === 'number' ? raw.createdAt : 0,
+            createdAt:
+              typeof raw.createdAt === 'number' && Number.isFinite(raw.createdAt)
+                ? raw.createdAt
+                : 0,
           });
         }
       }
-      pending.sort((a, b) => a.createdAt - b.createdAt);
+      pending.sort(
+        (a, b) => a.createdAt - b.createdAt || a.id.localeCompare(b.id),
+      );
       onPendingIntents(pending);
     },
     onError,
