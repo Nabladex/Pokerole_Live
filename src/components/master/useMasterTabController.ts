@@ -22,7 +22,11 @@ import { HELP_OPEN_EVENT, type HelpOpenEventDetail, MASTER_SECTION_EVENT, type M
 import type { MasterInspectorTab } from '../MasterPlayerInspectorDialog';
 import type { MasterAccordionId, NpcSubTab, PlayersSubTab, SceneSubTab, ToolkitSubTab, WildSubTab } from './types';
 import { useCallback, useEffect, useId, useMemo, useRef, useState } from 'react';
-import { ensurePokedexDetails, type GameData } from '../../hooks/useGameData';
+import {
+  ensureSpeciesDetails,
+  resolveSpeciesWithDetails,
+  type GameData,
+} from '../../hooks/useGameData';
 
 export const MASTER_TOAST_AUTO_DISMISS_MS = 4500;
 
@@ -660,18 +664,19 @@ export function useMasterTabController(data: GameData) {
 
   const handleGenerate = async (e?: React.FormEvent) => {
     e?.preventDefault();
-    let activeData = data;
-    try {
-      activeData = await ensurePokedexDetails();
-    } catch {
-      // Fall back to core data if details fetch fails
-    }
-    const sp = activeData.speciesMap[speciesId];
-    if (!sp) {
+    const coreSp = data.speciesMap[speciesId];
+    if (!coreSp) {
       showMasterToast('Nessuna specie disponibile nel Pokédex.', 'error');
       return;
     }
-    const generated = generateWildPokemon(sp, rank, activeData.movesMap, {
+    let sp = coreSp;
+    try {
+      const details = await ensureSpeciesDetails([coreSp.id]);
+      sp = resolveSpeciesWithDetails(coreSp, details);
+    } catch {
+      // Fall back to core data if details fetch fails
+    }
+    const generated = generateWildPokemon(sp, rank, data.movesMap, {
       archetype,
       nickname,
       isAlpha,
@@ -2274,19 +2279,19 @@ export function useMasterTabController(data: GameData) {
   const giftWillGoToPc = giftTargetTeamLength >= 6;
 
   const handleGiftPokemon = async () => {
-    if (!data.speciesMap[giftSpeciesId] || giftBusy) return;
+    const coreSp = data.speciesMap[giftSpeciesId];
+    if (!coreSp || giftBusy) return;
     setGiftBusy(true);
     try {
-      let activeData = data;
+      let sp = coreSp;
       try {
-        activeData = await ensurePokedexDetails();
+        const details = await ensureSpeciesDetails([coreSp.id]);
+        sp = resolveSpeciesWithDetails(coreSp, details);
       } catch {
         // Fall back to core data if details fetch fails
       }
-      const sp = activeData.speciesMap[giftSpeciesId];
-      if (!sp) return;
       const cleanName = giftNickname.trim() || sp.name;
-      const pkmn = createPokemonFromSpecies(sp, giftRank, activeData.movesMap, {
+      const pkmn = createPokemonFromSpecies(sp, giftRank, data.movesMap, {
         nickname: cleanName,
         defenseMode: activeDefenseMode,
         isWild: false,

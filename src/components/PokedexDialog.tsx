@@ -13,8 +13,9 @@ import {
   normalizePokedexTracker,
 } from '../engine';
 import {
-  arePokedexDetailsLoaded,
-  ensurePokedexDetails,
+  areSpeciesDetailsLoaded,
+  ensureSpeciesDetails,
+  useSpeciesDetails,
   type GameData,
 } from '../hooks/useGameData';
 import { useGameStore } from '../store/useGameStore';
@@ -133,10 +134,23 @@ export function PokedexDialog({ open, onClose, data }: PokedexDialogProps) {
   const [selectedSpecies, setSelectedSpecies] = useState<PokemonSpecies | null>(
     null,
   );
-  const [detailsError, setDetailsError] = useState<string | null>(null);
+  const selectedSpeciesId = selectedSpecies?.id ?? null;
+  const selectedSpeciesDetails = useSpeciesDetails(selectedSpeciesId);
+  const [detailsErrorState, setDetailsErrorState] = useState<{
+    speciesId: string;
+    message: string;
+  } | null>(null);
   const [detailsAttempt, setDetailsAttempt] = useState(0);
+  const detailsError =
+    selectedSpeciesId && detailsErrorState?.speciesId === selectedSpeciesId
+      ? detailsErrorState.message
+      : null;
   const detailsLoading =
-    open && (!arePokedexDetailsLoaded() || !data) && !detailsError;
+    open &&
+    Boolean(selectedSpeciesId) &&
+    (!selectedSpeciesDetails &&
+      (!data || !areSpeciesDetailsLoaded([selectedSpeciesId!]))) &&
+    !detailsError;
   const [notice, setNotice] = useState<{ ok: boolean; text: string } | null>(
     null,
   );
@@ -153,26 +167,28 @@ export function PokedexDialog({ open, onClose, data }: PokedexDialogProps) {
   }, [open]);
 
   useEffect(() => {
-    if (!open) return;
-    if (arePokedexDetailsLoaded() && data) return;
+    if (!open || !selectedSpeciesId || !data) return;
+    if (areSpeciesDetailsLoaded([selectedSpeciesId])) return;
     let active = true;
-    ensurePokedexDetails()
+    ensureSpeciesDetails([selectedSpeciesId])
       .then(() => {
         if (!active) return;
-        setDetailsError(null);
+        setDetailsErrorState(null);
       })
       .catch((err: unknown) => {
         if (!active) return;
-        setDetailsError(
-          err instanceof Error
-            ? err.message
-            : 'Impossibile caricare i dettagli del Pokédex.',
-        );
+        setDetailsErrorState({
+          speciesId: selectedSpeciesId,
+          message:
+            err instanceof Error
+              ? err.message
+              : 'Impossibile caricare i dettagli del Pokédex.',
+        });
       });
     return () => {
       active = false;
     };
-  }, [open, data, detailsAttempt]);
+  }, [open, selectedSpeciesId, data, detailsAttempt]);
 
   useEffect(() => {
     return () => {
@@ -537,8 +553,15 @@ export function PokedexDialog({ open, onClose, data }: PokedexDialogProps) {
 
         {/* Selected Species Editorial Detail Card (aligned to Corebook p.138) */}
         {selectedSpecies && data ? (() => {
-          const activeSpecies =
+          const baseActiveSpecies =
             data.speciesMap[selectedSpecies.id] ?? selectedSpecies;
+          const activeSpecies = selectedSpeciesDetails
+            ? {
+                ...baseActiveSpecies,
+                descriptionIt: selectedSpeciesDetails.descriptionIt,
+                learnset: selectedSpeciesDetails.learnset,
+              }
+            : baseActiveSpecies;
           const primaryTypeColor =
             COREBOOK_TYPE_COLORS[activeSpecies.types[0]] ?? '#7D8591';
           const headerInk = getContrastTextForHex(primaryTypeColor);
@@ -708,7 +731,7 @@ export function PokedexDialog({ open, onClose, data }: PokedexDialogProps) {
                         <button
                           type="button"
                           onClick={() => {
-                            setDetailsError(null);
+                            setDetailsErrorState(null);
                             setDetailsAttempt((n) => n + 1);
                           }}
                           className="pr-btn-secondary px-2.5 py-1 text-[11px]"

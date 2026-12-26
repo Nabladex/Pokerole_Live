@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { CheckboxField } from '../ui/CheckboxField';
 import { RotateCcw, Search, X } from 'lucide-react';
 import {
@@ -10,8 +10,9 @@ import {
   teachMoveViaTutor,
 } from '../../engine';
 import {
-  arePokedexDetailsLoaded,
-  ensurePokedexDetails,
+  areSpeciesDetailsLoaded,
+  ensureSpeciesDetails,
+  useSpeciesDetailsVersion,
   type GameData,
 } from '../../hooks/useGameData';
 import type { MoveCategory, PokemonType, RankId } from '../../types';
@@ -67,32 +68,58 @@ export function ManageMovesModal({ ctx, data }: ManageMovesModalProps) {
     updatePokemon,
   } = ctx;
 
-  const [detailsError, setDetailsError] = useState<string | null>(null);
+  const requiredSpeciesIds = useMemo(() => {
+    const ids: string[] = [];
+    if (selectedSpecies) ids.push(selectedSpecies.id);
+    for (const pre of preEvolutionSpecies ?? []) {
+      ids.push(pre.id);
+    }
+    return ids;
+  }, [selectedSpecies, preEvolutionSpecies]);
+  const requiredSpeciesKey = requiredSpeciesIds.join('\0');
+  const speciesDetailsVersion = useSpeciesDetailsVersion(requiredSpeciesIds);
+  void speciesDetailsVersion;
+
+  const [detailsErrorState, setDetailsErrorState] = useState<{
+    key: string;
+    message: string;
+  } | null>(null);
   const [detailsAttempt, setDetailsAttempt] = useState(0);
+  const detailsError =
+    detailsErrorState?.key === requiredSpeciesKey
+      ? detailsErrorState.message
+      : null;
   const detailsLoading =
-    movesModalOpen && !arePokedexDetailsLoaded() && !detailsError;
+    movesModalOpen &&
+    requiredSpeciesIds.length > 0 &&
+    !areSpeciesDetailsLoaded(requiredSpeciesIds) &&
+    !detailsError;
 
   useEffect(() => {
     if (!movesModalOpen) return;
-    if (arePokedexDetailsLoaded()) return;
+    const ids = requiredSpeciesKey ? requiredSpeciesKey.split('\0') : [];
+    if (ids.length === 0) return;
+    if (areSpeciesDetailsLoaded(ids)) return;
     let active = true;
-    ensurePokedexDetails()
+    ensureSpeciesDetails(ids)
       .then(() => {
         if (!active) return;
-        setDetailsError(null);
+        setDetailsErrorState(null);
       })
       .catch((err: unknown) => {
         if (!active) return;
-        setDetailsError(
-          err instanceof Error
-            ? err.message
-            : 'Impossibile caricare il learnset della specie.',
-        );
+        setDetailsErrorState({
+          key: requiredSpeciesKey,
+          message:
+            err instanceof Error
+              ? err.message
+              : 'Impossibile caricare il learnset della specie.',
+        });
       });
     return () => {
       active = false;
     };
-  }, [movesModalOpen, detailsAttempt]);
+  }, [movesModalOpen, requiredSpeciesKey, detailsAttempt]);
 
   return (
     <>
@@ -147,7 +174,7 @@ export function ManageMovesModal({ ctx, data }: ManageMovesModalProps) {
                 <button
                   type="button"
                   onClick={() => {
-                    setDetailsError(null);
+                    setDetailsErrorState(null);
                     setDetailsAttempt((n) => n + 1);
                   }}
                   className="pr-btn-secondary shrink-0 px-2.5 py-1 text-[11px]"

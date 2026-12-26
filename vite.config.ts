@@ -13,8 +13,26 @@ const SPLIT_SOURCE_DATA_FILES = [
   'items.json',
 ] as const;
 
+export const POKEDEX_DETAILS_BUCKET_COUNT = 32;
+
+export function getPokedexDetailsBucketIndex(dexNumber: number): number {
+  const normalized = Number.isFinite(dexNumber) ? Math.trunc(dexNumber) : 1;
+  return Math.max(
+    0,
+    Math.min(
+      POKEDEX_DETAILS_BUCKET_COUNT - 1,
+      Math.floor((Math.max(1, normalized) - 1) / 32),
+    ),
+  );
+}
+
+export function getPokedexDetailsBucketFilename(bucketIndex: number): string {
+  return `pokedex-details/bucket-${String(bucketIndex).padStart(2, '0')}.json`;
+}
+
 interface RawSpeciesRecord {
   id: string;
+  dexNumber?: number;
   descriptionIt?: string;
   learnset?: unknown[];
   [key: string]: unknown;
@@ -59,18 +77,29 @@ export function buildSplitDataPayloads(
     string,
     { descriptionIt: string; learnset: unknown[] }
   > = {};
+  const detailsBuckets: Array<
+    Record<string, { descriptionIt: string; learnset: unknown[] }>
+  > = Array.from({ length: POKEDEX_DETAILS_BUCKET_COUNT }, () => ({}));
 
   for (const species of speciesList) {
     const { descriptionIt = '', learnset = [], ...coreSpecies } = species;
     coreList.push(coreSpecies);
-    detailsMap[species.id] = {
+    const details = {
       descriptionIt,
       learnset,
     };
+    detailsMap[species.id] = details;
+    const bucketIndex = getPokedexDetailsBucketIndex(Number(species.dexNumber));
+    detailsBuckets[bucketIndex][species.id] = details;
   }
 
   payloads['pokedex-core.json'] = JSON.stringify(coreList);
   payloads['pokedex-details.json'] = JSON.stringify(detailsMap);
+  for (let i = 0; i < POKEDEX_DETAILS_BUCKET_COUNT; i += 1) {
+    payloads[getPokedexDetailsBucketFilename(i)] = JSON.stringify(
+      detailsBuckets[i],
+    );
+  }
 
   const rawMoves = fs.readFileSync(
     path.join(publicDataDir, 'moves.json'),
@@ -164,14 +193,16 @@ function pokeroleDataSplitPlugin(): Plugin {
           return;
         }
         const pathname = req.url.split('?')[0];
-        const match = pathname.match(/\/data\/([^/]+\.json)$/);
+        const match = pathname.match(/\/data\/((?:[^/]+\/)*[^/]+\.json)$/);
         if (!match) {
           next();
           return;
         }
         const filename = match[1];
         const payloads = getPayloads();
-        const body = payloads[filename];
+        const body = Object.prototype.hasOwnProperty.call(payloads, filename)
+          ? payloads[filename]
+          : undefined;
         if (body === undefined) {
           next();
           return;
@@ -193,7 +224,9 @@ function pokeroleDataSplitPlugin(): Plugin {
       fs.mkdirSync(distDataDir, { recursive: true });
       const payloads = buildSplitDataPayloads(publicDataDir);
       for (const [filename, content] of Object.entries(payloads)) {
-        fs.writeFileSync(path.join(distDataDir, filename), content, 'utf8');
+        const targetPath = path.join(distDataDir, filename);
+        fs.mkdirSync(path.dirname(targetPath), { recursive: true });
+        fs.writeFileSync(targetPath, content, 'utf8');
       }
       for (const unsplitFile of SPLIT_SOURCE_DATA_FILES) {
         const unsplitDistPath = path.join(distDataDir, unsplitFile);

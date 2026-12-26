@@ -167,15 +167,24 @@ vi.mock('react', async (importOriginal) => {
 });
 
 import {
+  POKEDEX_DETAILS_BUCKET_COUNT,
   areAbilityDetailsLoaded,
   areMoveDetailsLoaded,
   arePokedexDetailsLoaded,
+  areSpeciesDetailsLoaded,
   ensureAbilityDetails,
   ensureMoveDetails,
   ensurePokedexDetails,
+  ensureSpeciesDetails,
+  getPokedexDetailsBucketIndex,
+  getPokedexDetailsBucketPath,
+  getSpeciesDetails,
   loadGameData,
   resetGameDataCache,
+  resolveSpeciesWithDetails,
   useGameData,
+  useSpeciesDetails,
+  useSpeciesDetailsVersion,
   type AbilityDetailsMap,
   type MoveDetailsMap,
   type PokedexDetailsMap,
@@ -1079,5 +1088,379 @@ describe('useGameData split loading and lazy detail loaders', () => {
     ).toBe(canonicalAbilities[0].descriptionIt);
 
     hydrationHarness.unmount();
+  });
+
+  it('emits 32 deterministic dex-number buckets in buildSplitDataPayloads() within gzip budget and covering all species', async () => {
+    const urlSpecifier: string = 'node:url';
+    const zlibSpecifier: string = 'node:zlib';
+    const viteConfigSpecifier: string = '../../vite.config.ts';
+    const { fileURLToPath } = (await import(/* @vite-ignore */ urlSpecifier)) as {
+      fileURLToPath: (url: URL) => string;
+    };
+    const { gzipSync } = (await import(/* @vite-ignore */ zlibSpecifier)) as {
+      gzipSync: (buf: string) => Uint8Array;
+    };
+    const {
+      buildSplitDataPayloads,
+      getPokedexDetailsBucketFilename,
+      POKEDEX_DETAILS_BUCKET_COUNT: configBucketCount,
+    } = (await import(/* @vite-ignore */ viteConfigSpecifier)) as {
+      buildSplitDataPayloads: (publicDataDir: string) => Record<string, string>;
+      getPokedexDetailsBucketFilename: (bucketIndex: number) => string;
+      POKEDEX_DETAILS_BUCKET_COUNT: number;
+    };
+
+    expect(configBucketCount).toBe(POKEDEX_DETAILS_BUCKET_COUNT);
+
+    const publicDataDir = fileURLToPath(
+      new URL('../../public/data', import.meta.url),
+    );
+    const payloads = buildSplitDataPayloads(publicDataDir);
+
+    const bucketMaps: PokedexDetailsMap[] = [];
+    let maxGzipBytes = 0;
+    let totalGzipBytes = 0;
+
+    for (let i = 0; i < POKEDEX_DETAILS_BUCKET_COUNT; i += 1) {
+      const filename = getPokedexDetailsBucketFilename(i);
+      const raw = payloads[filename];
+      expect(typeof raw).toBe('string');
+      const parsed = JSON.parse(raw) as PokedexDetailsMap;
+      expect(Object.keys(parsed).length).toBeGreaterThan(0);
+      bucketMaps.push(parsed);
+
+      const gzipBytes = gzipSync(raw).length;
+      totalGzipBytes += gzipBytes;
+      if (gzipBytes > maxGzipBytes) {
+        maxGzipBytes = gzipBytes;
+      }
+    }
+
+    // Max bucket gzip <= 9 KiB and average <= 8 KiB (>= 95% reduction vs monolithic ~211.6 KiB gzip)
+    expect(maxGzipBytes).toBeLessThanOrEqual(9 * 1024);
+    expect(totalGzipBytes / POKEDEX_DETAILS_BUCKET_COUNT).toBeLessThanOrEqual(
+      8 * 1024,
+    );
+
+    const monolithicGzipBytes = gzipSync(payloads['pokedex-details.json']).length;
+    const avgBucketGzipBytes = totalGzipBytes / POKEDEX_DETAILS_BUCKET_COUNT;
+    expect(1 - avgBucketGzipBytes / monolithicGzipBytes).toBeGreaterThan(0.95);
+
+    for (const canonical of canonicalPokedex) {
+      const bucketIdx = getPokedexDetailsBucketIndex(canonical.dexNumber);
+      const entry = bucketMaps[bucketIdx][canonical.id];
+      expect(entry).toBeDefined();
+      expect(entry.descriptionIt).toBe(canonical.descriptionIt);
+      expect(entry.learnset).toEqual(canonical.learnset);
+    }
+  });
+
+  it('ensureSpeciesDetails() fetches only target buckets, deduplicates concurrent calls, preserves cachedData identity, and notifies only matching subscribers', async () => {
+    const {
+      pokedexCore,
+      movesCore,
+      abilitiesCore,
+      itemsCore,
+    } = buildSplitFixtures();
+
+    const buckets: PokedexDetailsMap[] = Array.from(
+      { length: POKEDEX_DETAILS_BUCKET_COUNT },
+      () => ({}),
+    );
+    for (const sp of canonicalPokedex) {
+      const idx = getPokedexDetailsBucketIndex(sp.dexNumber);
+      buckets[idx][sp.id] = {
+        descriptionIt: sp.descriptionIt,
+        learnset: sp.learnset,
+      };
+    }
+
+    const bulbasaur = canonicalPokedex.find((s) => s.dexNumber === 1)!;
+    const ivysaur = canonicalPokedex.find((s) => s.dexNumber === 2)!;
+    const farSpecies = canonicalPokedex.find((s) => s.dexNumber >= 500)!;
+    const bucketA = getPokedexDetailsBucketIndex(bulbasaur.dexNumber);
+    const bucketB = getPokedexDetailsBucketIndex(farSpecies.dexNumber);
+    expect(bucketA).toBe(getPokedexDetailsBucketIndex(ivysaur.dexNumber));
+    expect(bucketA).not.toBe(bucketB);
+
+    const requestedUrls: string[] = [];
+    globalThis.fetch = vi.fn(async (input: RequestInfo | URL) => {
+      const url = typeof input === 'string' ? input : input.toString();
+      requestedUrls.push(url);
+      if (url.endsWith('data/pokedex-core.json')) return jsonResponse(pokedexCore);
+      if (url.endsWith('data/moves-core.json')) return jsonResponse(movesCore);
+      if (url.endsWith('data/typeChart.json')) return jsonResponse(typeChartJson);
+      if (url.endsWith('data/abilities-core.json')) return jsonResponse(abilitiesCore);
+      if (url.endsWith('data/items-core.json')) return jsonResponse(itemsCore);
+      const bucketMatch = url.match(/data\/pokedex-details\/bucket-(\d{2})\.json$/);
+      if (bucketMatch) {
+        return jsonResponse(buckets[Number(bucketMatch[1])]);
+      }
+      return new Response('Not found', { status: 404 });
+    }) as typeof fetch;
+
+    const coreData = await loadGameData();
+    const corePokedexRef = coreData.pokedex;
+    const coreSpeciesMapRef = coreData.speciesMap;
+
+    // Mount a root useGameData subscriber + two isolated species subscribers
+    const rootHarness = createUseGameDataHarness(true);
+    rootHarness.mount();
+    const rootDataBefore = rootHarness.current.data;
+
+    let watchedARenders = 0;
+    let watchedBRenders = 0;
+    let watchedVersionRenders = 0;
+
+    function createSpeciesWatcher(speciesId: string, onRender: () => void) {
+      let latest: ReturnType<typeof useSpeciesDetails> = undefined;
+      const runner: HookRunnerInstance = {
+        cells: [],
+        cursor: 0,
+        unmounted: false,
+        scheduleRerender: () => {
+          if (runner.unmounted) return;
+          renderAndCommit();
+        },
+      };
+      function WatcherComponent() {
+        onRender();
+        return useSpeciesDetails(speciesId);
+      }
+      const renderAndCommit = () => {
+        runner.cursor = 0;
+        hookRuntime.current = runner;
+        try {
+          latest = WatcherComponent();
+        } finally {
+          hookRuntime.current = null;
+        }
+        for (const cell of runner.cells) {
+          if (cell.kind === 'syncStore' && !cell.subscribed) {
+            cell.subscribed = true;
+            cell.unsubscribe = cell.subscribe(() => {
+              if (runner.unmounted) return;
+              if (!Object.is(cell.getSnapshot(), cell.renderedSnapshot)) {
+                runner.scheduleRerender();
+              }
+            });
+          }
+        }
+        return latest;
+      };
+      return {
+        get current() {
+          return latest;
+        },
+        mount: renderAndCommit,
+        unmount: () => {
+          runner.unmounted = true;
+          for (const cell of runner.cells) {
+            if (cell.kind === 'syncStore') cell.unsubscribe?.();
+          }
+        },
+      };
+    }
+
+    function createVersionWatcher(speciesIds: readonly string[], onRender: () => void) {
+      let latest = 0;
+      const runner: HookRunnerInstance = {
+        cells: [],
+        cursor: 0,
+        unmounted: false,
+        scheduleRerender: () => {
+          if (runner.unmounted) return;
+          renderAndCommit();
+        },
+      };
+      function VersionComponent() {
+        onRender();
+        return useSpeciesDetailsVersion(speciesIds);
+      }
+      const renderAndCommit = () => {
+        runner.cursor = 0;
+        hookRuntime.current = runner;
+        try {
+          latest = VersionComponent();
+        } finally {
+          hookRuntime.current = null;
+        }
+        for (const cell of runner.cells) {
+          if (cell.kind === 'syncStore' && !cell.subscribed) {
+            cell.subscribed = true;
+            cell.unsubscribe = cell.subscribe(() => {
+              if (runner.unmounted) return;
+              if (!Object.is(cell.getSnapshot(), cell.renderedSnapshot)) {
+                runner.scheduleRerender();
+              }
+            });
+          }
+        }
+        return latest;
+      };
+      return {
+        get current() {
+          return latest;
+        },
+        mount: renderAndCommit,
+        unmount: () => {
+          runner.unmounted = true;
+          for (const cell of runner.cells) {
+            if (cell.kind === 'syncStore') cell.unsubscribe?.();
+          }
+        },
+      };
+    }
+
+    const watcherA = createSpeciesWatcher(bulbasaur.id, () => {
+      watchedARenders += 1;
+    });
+    const watcherB = createSpeciesWatcher(farSpecies.id, () => {
+      watchedBRenders += 1;
+    });
+    const versionWatcherA = createVersionWatcher([bulbasaur.id, ivysaur.id], () => {
+      watchedVersionRenders += 1;
+    });
+
+    watcherA.mount();
+    watcherB.mount();
+    versionWatcherA.mount();
+    expect(watchedARenders).toBe(1);
+    expect(watchedBRenders).toBe(1);
+    expect(watchedVersionRenders).toBe(1);
+    expect(areSpeciesDetailsLoaded([bulbasaur.id])).toBe(false);
+
+    // Concurrent calls for two species in the same bucket trigger only 1 bucket fetch
+    const [resA, resB] = await Promise.all([
+      ensureSpeciesDetails([bulbasaur.id]),
+      ensureSpeciesDetails([ivysaur.id]),
+    ]);
+
+    expect(resA[bulbasaur.id]?.descriptionIt).toBe(bulbasaur.descriptionIt);
+    expect(resA[bulbasaur.id]?.learnset).toEqual(bulbasaur.learnset);
+    expect(resB[ivysaur.id]?.learnset).toEqual(ivysaur.learnset);
+    expect(areSpeciesDetailsLoaded([bulbasaur.id, ivysaur.id])).toBe(true);
+    expect(areSpeciesDetailsLoaded([farSpecies.id])).toBe(false);
+    expect(getSpeciesDetails(bulbasaur.id)?.descriptionIt).toBe(
+      bulbasaur.descriptionIt,
+    );
+    expect(
+      resolveSpeciesWithDetails(coreData.speciesMap[bulbasaur.id]).learnset,
+    ).toEqual(bulbasaur.learnset);
+
+    // Never fetched monolithic pokedex-details.json; fetched bucketA exactly once
+    expect(
+      requestedUrls.some((u) => u.endsWith('data/pokedex-details.json')),
+    ).toBe(false);
+    expect(
+      requestedUrls.filter((u) => u.endsWith(getPokedexDetailsBucketPath(bucketA)))
+        .length,
+    ).toBe(1);
+
+    // Subsequent call for already-loaded bucket triggers zero additional fetches
+    await ensureSpeciesDetails([bulbasaur.id, ivysaur.id]);
+    expect(
+      requestedUrls.filter((u) => u.endsWith(getPokedexDetailsBucketPath(bucketA)))
+        .length,
+    ).toBe(1);
+
+    // cachedData, pokedex, and speciesMap references are completely unchanged
+    const afterData = await loadGameData();
+    expect(afterData).toBe(coreData);
+    expect(afterData.pokedex).toBe(corePokedexRef);
+    expect(afterData.speciesMap).toBe(coreSpeciesMapRef);
+    expect(rootHarness.current.data).toBe(rootDataBefore);
+
+    // Only watcherA and versionWatcherA re-rendered; watcherB (different bucket) did NOT
+    expect(watchedARenders).toBe(2);
+    expect(watchedVersionRenders).toBe(2);
+    expect(watchedBRenders).toBe(1);
+    expect(watcherA.current?.descriptionIt).toBe(bulbasaur.descriptionIt);
+    expect(watcherB.current).toBeUndefined();
+
+    watcherA.unmount();
+    watcherB.unmount();
+    versionWatcherA.unmount();
+    rootHarness.unmount();
+  });
+
+  it('retries failed bucket fetches cleanly and discards stale bucket fetches after resetGameDataCache()', async () => {
+    const {
+      pokedexCore,
+      movesCore,
+      abilitiesCore,
+      itemsCore,
+    } = buildSplitFixtures();
+
+    const bulbasaur = canonicalPokedex.find((s) => s.dexNumber === 1)!;
+    const bucketIndex = getPokedexDetailsBucketIndex(bulbasaur.dexNumber);
+    const bucketPath = getPokedexDetailsBucketPath(bucketIndex);
+    const bucketPayload: PokedexDetailsMap = {
+      [bulbasaur.id]: {
+        descriptionIt: bulbasaur.descriptionIt,
+        learnset: bulbasaur.learnset,
+      },
+    };
+
+    let attempts = 0;
+    const staleDeferred = createDeferred<Response>();
+
+    globalThis.fetch = vi.fn(async (input: RequestInfo | URL) => {
+      const url = typeof input === 'string' ? input : input.toString();
+      if (url.endsWith('data/pokedex-core.json')) return jsonResponse(pokedexCore);
+      if (url.endsWith('data/moves-core.json')) return jsonResponse(movesCore);
+      if (url.endsWith('data/typeChart.json')) return jsonResponse(typeChartJson);
+      if (url.endsWith('data/abilities-core.json')) return jsonResponse(abilitiesCore);
+      if (url.endsWith('data/items-core.json')) return jsonResponse(itemsCore);
+      if (url.endsWith(bucketPath)) {
+        attempts += 1;
+        if (attempts === 1) {
+          return new Response('Service Unavailable', { status: 503 });
+        }
+        if (attempts === 2) {
+          return jsonResponse(bucketPayload);
+        }
+        if (attempts === 3) {
+          return staleDeferred.promise;
+        }
+        return jsonResponse(bucketPayload);
+      }
+      return new Response('Not found', { status: 404 });
+    }) as typeof fetch;
+
+    await loadGameData();
+
+    // 1. Network failure clears in-flight promise and retries cleanly
+    await expect(ensureSpeciesDetails([bulbasaur.id])).rejects.toThrow('HTTP 503');
+    expect(areSpeciesDetailsLoaded([bulbasaur.id])).toBe(false);
+
+    const recovered = await ensureSpeciesDetails([bulbasaur.id]);
+    expect(attempts).toBe(2);
+    expect(areSpeciesDetailsLoaded([bulbasaur.id])).toBe(true);
+    expect(recovered[bulbasaur.id]?.descriptionIt).toBe(bulbasaur.descriptionIt);
+
+    // 2. Stale bucket completion after resetGameDataCache() is discarded
+    resetGameDataCache();
+    expect(areSpeciesDetailsLoaded([bulbasaur.id])).toBe(false);
+    expect(getSpeciesDetails(bulbasaur.id)).toBeUndefined();
+
+    await loadGameData();
+    const stalePromise = ensureSpeciesDetails([bulbasaur.id]);
+    await flushMicrotasks();
+
+    resetGameDataCache();
+    staleDeferred.resolve(
+      jsonResponse({
+        [bulbasaur.id]: {
+          descriptionIt: 'STALE',
+          learnset: [],
+        },
+      }),
+    );
+    await stalePromise;
+    await flushMicrotasks();
+
+    expect(getSpeciesDetails(bulbasaur.id)).toBeUndefined();
+    expect(areSpeciesDetailsLoaded([bulbasaur.id])).toBe(false);
   });
 });

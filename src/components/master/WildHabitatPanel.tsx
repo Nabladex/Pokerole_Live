@@ -5,8 +5,12 @@ import {
   RANK_ORDER,
   generateHabitatEncounter,
   generateHordeEncounter,
+  pickSpeciesForHabitat,
 } from '../../engine';
-import { ensurePokedexDetails } from '../../hooks/useGameData';
+import {
+  ensureSpeciesDetails,
+  resolveSpeciesWithDetails,
+} from '../../hooks/useGameData';
 import type { RankId } from '../../types';
 import { PokemonSprite } from '../PokemonSprite';
 import { RankBadge } from '../RankBadge';
@@ -81,19 +85,25 @@ export function WildHabitatPanel({
       );
       return;
     }
+    const pickedSpecies = pickSpeciesForHabitat(selectedHabitat, data.pokedex);
     void (async () => {
-      let activeData = data;
-      try {
-        activeData = await ensurePokedexDetails();
-      } catch {
-        // Fall back to core data if details fetch fails
+      let hydratedPicked = pickedSpecies;
+      if (pickedSpecies) {
+        try {
+          const details = await ensureSpeciesDetails([pickedSpecies.id]);
+          hydratedPicked = resolveSpeciesWithDetails(pickedSpecies, details);
+        } catch {
+          // Fall back to core data if details fetch fails
+        }
       }
       const enc = generateHabitatEncounter(
         selectedHabitat,
         rank,
-        activeData.pokedex,
-        activeData.movesMap,
+        data.pokedex,
+        data.movesMap,
         activeDefenseMode,
+        Math.random,
+        hydratedPicked,
       );
       setSpeciesId(enc.species.id);
       setPreview(enc.pokemon);
@@ -291,18 +301,18 @@ export function WildHabitatPanel({
                 const sp = data.speciesMap[speciesId];
                 if (!sp) return;
                 void runBusyAction('horde-save', async () => {
-                  let activeData = data;
+                  let hydratedSp = sp;
                   try {
-                    activeData = await ensurePokedexDetails();
+                    const details = await ensureSpeciesDetails([sp.id]);
+                    hydratedSp = resolveSpeciesWithDetails(sp, details);
                   } catch {
                     // Fall back to core data if details fetch fails
                   }
-                  const hydratedSp = activeData.speciesMap[speciesId] ?? sp;
                   const horde = generateHordeEncounter(
                     hydratedSp,
                     rank,
                     hordeCount,
-                    activeData.movesMap,
+                    data.movesMap,
                     activeDefenseMode,
                   );
                   const saved = await saveWildBatch(horde);
@@ -324,18 +334,18 @@ export function WildHabitatPanel({
                 const sp = data.speciesMap[speciesId];
                 if (!sp) return;
                 void runBusyAction('horde-deploy', async () => {
-                  let activeData = data;
+                  let hydratedSp = sp;
                   try {
-                    activeData = await ensurePokedexDetails();
+                    const details = await ensureSpeciesDetails([sp.id]);
+                    hydratedSp = resolveSpeciesWithDetails(sp, details);
                   } catch {
                     // Fall back to core data if details fetch fails
                   }
-                  const hydratedSp = activeData.speciesMap[speciesId] ?? sp;
                   const horde = generateHordeEncounter(
                     hydratedSp,
                     rank,
                     hordeCount,
-                    activeData.movesMap,
+                    data.movesMap,
                     activeDefenseMode,
                   );
                   await deployMultiFormationToArena({
