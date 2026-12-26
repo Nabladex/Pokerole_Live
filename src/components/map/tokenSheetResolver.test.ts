@@ -1,4 +1,10 @@
-import { describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import {
+  ensureEnMessagesLoaded,
+  resetEnMessagesForTests,
+  resetLanguageStoreForTests,
+  setLanguage,
+} from '../../i18n';
 import type {
   ActiveStatus,
   MapToken,
@@ -11,6 +17,8 @@ import * as tokenSheetResolverModule from './tokenSheetResolver';
 import {
   activeStatusesToTokenCodes,
   buildTokenSheetResolveIndex,
+  getLocalizedTokenStatusBadge,
+  getLocalizedTokenStatusName,
   resolveTokenLiveSheet,
   toggleActiveStatusByTokenCode,
   type TokenSheetResolveContext,
@@ -198,6 +206,116 @@ describe('tokenSheetResolver status helpers', () => {
 
     const protoRes = toggleActiveStatusByTokenCode(initial, 'toString');
     expect(protoRes).toEqual(initial);
+  });
+
+  it('maps canonical 3-letter codes to localized short badge labels in IT and EN with raw fallback', () => {
+    const expectedBadges: Record<string, { it: string; en: string }> = {
+      PAR: { it: 'PAR', en: 'PAR' },
+      BRU: { it: 'BRU', en: 'BRN' },
+      VEL: { it: 'VEL', en: 'PSN' },
+      SON: { it: 'SON', en: 'SLP' },
+      CON: { it: 'CON', en: 'CNF' },
+      GEL: { it: 'GEL', en: 'FRZ' },
+      INN: { it: 'INN', en: 'INF' },
+      DIS: { it: 'DIS', en: 'DIS' },
+    };
+
+    for (const [code, labels] of Object.entries(expectedBadges)) {
+      expect(getLocalizedTokenStatusBadge(code, 'it')).toBe(labels.it);
+      expect(getLocalizedTokenStatusBadge(code, 'en')).toBe(labels.en);
+    }
+
+    expect(getLocalizedTokenStatusBadge('CUSTOM', 'it')).toBe('CUSTOM');
+    expect(getLocalizedTokenStatusBadge('CUSTOM', 'en')).toBe('CUSTOM');
+    expect(getLocalizedTokenStatusBadge('toString', 'en')).toBe('toString');
+    expect(getLocalizedTokenStatusBadge('constructor', 'it')).toBe('constructor');
+  });
+
+  it('expands canonical 3-letter codes to full localized status names in IT and EN with raw fallback', () => {
+    const expectedNames: Record<string, { it: string; en: string }> = {
+      PAR: { it: 'Paralisi', en: 'Paralysis' },
+      BRU: { it: 'Bruciatura 1°', en: 'Burn 1' },
+      VEL: { it: 'Avvelenamento', en: 'Poison' },
+      SON: { it: 'Sonno', en: 'Sleep' },
+      CON: { it: 'Confusione', en: 'Confusion' },
+      GEL: { it: 'Congelamento', en: 'Frozen' },
+      INN: { it: 'Infatuazione', en: 'Infatuation' },
+      DIS: { it: 'Inibizione', en: 'Disabled' },
+    };
+
+    for (const [code, labels] of Object.entries(expectedNames)) {
+      expect(getLocalizedTokenStatusName(code, 'it')).toBe(labels.it);
+      expect(getLocalizedTokenStatusName(code, 'en')).toBe(labels.en);
+    }
+
+    expect(getLocalizedTokenStatusName('Scudo', 'it')).toBe('Scudo');
+    expect(getLocalizedTokenStatusName('Shield', 'en')).toBe('Shield');
+    expect(getLocalizedTokenStatusName('toString', 'en')).toBe('toString');
+  });
+});
+
+describe('resolveTokenLiveSheet English display labels', () => {
+  beforeEach(() => {
+    setLanguage('it');
+  });
+
+  afterEach(() => {
+    resetLanguageStoreForTests();
+    resetEnMessagesForTests();
+  });
+
+  it('localizes display labels to English while preserving canonical status codes', async () => {
+    await ensureEnMessagesLoaded();
+    const burnedMon = makePokemon('pk_en_1', {
+      nickname: 'Charmander',
+      statuses: [{ id: 'burn1', roundsElapsed: 0, treatmentSuccesses: 0 }],
+    });
+    const npc: NpcTrainer = {
+      id: 'npc_en_1',
+      name: 'Lance',
+      title: '',
+      rank: 'champion',
+      team: [],
+    };
+    const ctx = makeContext({
+      lang: 'en',
+      localTrainer: makeTrainer({
+        name: 'Ash',
+        rank: 'ace',
+        statuses: [{ id: 'paralysis', roundsElapsed: 0, treatmentSuccesses: 0 }],
+      }),
+      wildRoster: [burnedMon],
+      npcRoster: [npc],
+    });
+
+    const trainerView = resolveTokenLiveSheet(
+      makeToken({ kind: 'trainer', linkedTrainerPlayerId: 'local' }),
+      ctx,
+    );
+    expect(trainerView.linkLabel).toBe('Trainer Sheet (Ash)');
+    expect(trainerView.statuses).toEqual(['PAR']);
+    expect(trainerView.statsSummary).toContainEqual({ label: 'STR', value: '2' });
+    expect(trainerView.statsSummary).toContainEqual({ label: 'Rank', value: 'Ace' });
+
+    const wildView = resolveTokenLiveSheet(
+      makeToken({ linkedPokemonRefId: 'wild:pk_en_1' }),
+      ctx,
+    );
+    expect(wildView.linkLabel).toBe('Pokémon Sheet (Charmander)');
+    expect(wildView.ownerName).toBe('Wild');
+    expect(wildView.statuses).toEqual(['BRU']);
+    expect(wildView.statsSummary).toContainEqual({ label: 'DEF/SP.D', value: '—' });
+
+    const npcView = resolveTokenLiveSheet(
+      makeToken({ kind: 'npc', linkedNpcId: 'npc_en_1' }),
+      ctx,
+    );
+    expect(npcView.linkLabel).toBe('NPC (Lance)');
+    expect(npcView.ownerName).toBe('Master (NPC)');
+    expect(npcView.statsSummary).toContainEqual({ label: 'Role', value: 'NPC' });
+
+    const freeView = resolveTokenLiveSheet(makeToken(), ctx);
+    expect(freeView.linkLabel).toBe('Free token');
   });
 });
 

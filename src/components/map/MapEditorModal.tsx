@@ -1,5 +1,6 @@
 import { useEffect, useId, useMemo, useRef, useState } from 'react';
 import { Image as ImageIcon, Map as MapIcon, Trash2, Upload, X } from 'lucide-react';
+import { useI18n, type TranslationKey } from '../../i18n';
 import {
   clampGridCols,
   clampGridRows,
@@ -45,11 +46,11 @@ interface MapEditorModalProps {
   onDelete?: (mapId: string) => Promise<boolean> | boolean | void;
 }
 
-const PRESETS: Array<{ id: MapPresetId; label: string }> = [
-  { id: 'summer-resort-town', label: 'Borgo Estivo (Bozza 1)' },
-  { id: 'battlefield-village', label: 'Villaggio Campo Lotta (Bozza 2)' },
-  { id: 'emerald-clearing', label: 'Bosco Smeraldo — Radura (Tattica)' },
-  { id: 'blank-grid', label: 'Griglia / Pergamena Vuota' },
+const PRESETS: Array<{ id: MapPresetId; labelKey: TranslationKey }> = [
+  { id: 'summer-resort-town', labelKey: 'map.preset.name.summerResortTown' },
+  { id: 'battlefield-village', labelKey: 'map.preset.name.battlefieldVillage' },
+  { id: 'emerald-clearing', labelKey: 'map.preset.name.emeraldClearing' },
+  { id: 'blank-grid', labelKey: 'map.preset.name.blankGrid' },
 ];
 
 export function MapEditorModal({
@@ -65,6 +66,7 @@ export function MapEditorModal({
   const dialogRef = useRef<HTMLDialogElement>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
   const titleId = useId();
+  const { t } = useI18n();
   const roomMapState = useRoomStore((s) =>
     isRoomLive ? s.roomDoc?.mapState : undefined,
   );
@@ -193,7 +195,7 @@ export function MapEditorModal({
             currentRoomDoc,
             {
               id: editingMap?.id ?? '__draft-map__',
-              name: name.trim() || 'Nuova Mappa',
+              name: name.trim() || t('map.editor.newTitle'),
               mode,
               backgroundKind: 'image',
               imageAssetId: '__draft_asset__',
@@ -228,7 +230,7 @@ export function MapEditorModal({
       setAspectRatio(res.aspectRatio);
     } catch (err) {
       setUploadError(
-        err instanceof Error ? err.message : 'Errore caricamento immagine.',
+        err instanceof Error ? err.message : t('map.editor.uploadError'),
       );
     } finally {
       setUploading(false);
@@ -238,9 +240,7 @@ export function MapEditorModal({
   const handleApplyExternalUrl = () => {
     setUploadError(null);
     if (!isValidExternalImageUrl(externalUrlDraft)) {
-      setUploadError(
-        'Inserisci un URL valido che inizi con https:// (esclusi indirizzi locali o privati)',
-      );
+      setUploadError(t('map.editor.invalidExternalUrl'));
       return;
     }
     setBackgroundKind('image');
@@ -262,7 +262,7 @@ export function MapEditorModal({
         ? imageAssetId
         : undefined;
     if (backgroundKind === 'image' && !trimmedImageUrl && !preservedAssetId) {
-      setUploadError('Carica un’immagine o inserisci un URL valido.');
+      setUploadError(t('map.editor.missingImageError'));
       return;
     }
     const safeCols = clampGridCols(gridCols);
@@ -361,7 +361,7 @@ export function MapEditorModal({
       if (ok !== false) {
         onClose();
       } else {
-        setSubmitError('Salvataggio mappa non riuscito. Riprova.');
+        setSubmitError(t('map.editor.saveError'));
       }
     } finally {
       setSaving(false);
@@ -384,13 +384,13 @@ export function MapEditorModal({
         <div className="flex items-center gap-2">
           <MapIcon className="h-5 w-5 text-[var(--pr-accent-teal)]" aria-hidden="true" />
           <h2 id={titleId} className="font-display text-base font-bold text-[var(--pr-text)]">
-            {editingMap ? 'Impostazioni Mappa' : 'Nuova Mappa'}
+            {editingMap ? t('map.editor.editTitle') : t('map.editor.newTitle')}
           </h2>
         </div>
         <button
           type="button"
           onClick={onClose}
-          aria-label="Chiudi editor mappa"
+          aria-label={t('map.editor.closeAria')}
           className="inline-flex h-8 w-8 items-center justify-center rounded-lg border border-[var(--pr-border-strong)] bg-[var(--pr-surface)] text-[var(--pr-text-muted)] hover:text-[var(--pr-text)]"
         >
           <X className="h-4 w-4" aria-hidden="true" />
@@ -400,7 +400,7 @@ export function MapEditorModal({
       <form onSubmit={handleSubmit} className="space-y-3.5 p-4 text-xs">
         <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2">
           <FormField
-            label="Nome mappa"
+            label={t('map.editor.nameLabel')}
             labelClassName="mb-1 block font-bold text-[var(--pr-text)]"
           >
             {({ id }) => (
@@ -410,13 +410,13 @@ export function MapEditorModal({
                 required
                 value={name}
                 onChange={(e) => setName(e.target.value)}
-                placeholder="Es. Borgo Estivo, Grotta Antica..."
+                placeholder={t('map.editor.namePlaceholder')}
                 className="pr-input"
               />
             )}
           </FormField>
           <FormField
-            label="Modalità"
+            label={t('map.editor.modeLabel')}
             labelClassName="mb-1 block font-bold text-[var(--pr-text)]"
           >
             {({ id }) => (
@@ -436,8 +436,8 @@ export function MapEditorModal({
                 }}
                 className="pr-input"
               >
-                <option value="exploration">Esplorazione (Mappa Interattiva)</option>
-                <option value="tactical">Tattica (Griglia di Lotta)</option>
+                <option value="exploration">{t('map.editor.modeExploration')}</option>
+                <option value="tactical">{t('map.editor.modeTactical')}</option>
               </select>
             )}
           </FormField>
@@ -452,7 +452,7 @@ export function MapEditorModal({
               activeClassName="bg-[#3C3C3B] text-white"
               inactiveClassName="bg-[var(--pr-surface)] text-[var(--pr-text-muted)]"
             >
-              Mappa Predefinita
+              {t('map.editor.bgPreset')}
             </MapToggleButton>
             <MapToggleButton
               pressed={backgroundKind === 'image'}
@@ -462,12 +462,16 @@ export function MapEditorModal({
               inactiveClassName="bg-[var(--pr-surface)] text-[var(--pr-text-muted)]"
             >
               <ImageIcon className="h-3.5 w-3.5" aria-hidden="true" />
-              <span>Immagine Custom</span>
+              <span>{t('map.editor.bgImage')}</span>
             </MapToggleButton>
           </div>
 
           {backgroundKind === 'preset' ? (
-            <FormField label="Mappa predefinita" labelMode="sr-only" noWrapper>
+            <FormField
+              label={t('map.editor.presetSelectLabel')}
+              labelMode="sr-only"
+              noWrapper
+            >
               {({ id }) => (
                 <select
                   id={id}
@@ -477,7 +481,7 @@ export function MapEditorModal({
                 >
                   {PRESETS.map((p) => (
                     <option key={p.id} value={p.id}>
-                      {p.label}
+                      {t(p.labelKey)}
                     </option>
                   ))}
                 </select>
@@ -500,24 +504,39 @@ export function MapEditorModal({
                   className="inline-flex min-h-9 items-center gap-1.5 rounded-lg bg-[#267D73] px-3 text-xs font-bold text-white hover:opacity-95 disabled:opacity-50"
                 >
                   <Upload className="h-3.5 w-3.5" aria-hidden="true" />
-                  <span>{uploading ? 'Compressione...' : 'Carica Immagine'}</span>
+                  <span>
+                    {uploading
+                      ? t('map.editor.compressing')
+                      : t('map.editor.uploadImage')}
+                  </span>
                 </button>
                 <span className="font-mono-num text-[11px] text-[var(--pr-text-muted)]">
                   {isRoomLive
-                    ? `Budget stanza: ${Math.round(totalImgBytes / 1024)} / ${Math.round(MAX_ROOM_IMAGES_BYTES / 1024)} KB (rimanenti: ${remainingKb} KB)`
-                    : `Immagini locali: ${Math.round(totalImgBytes / 1024)} KB`}
+                    ? t('map.editor.roomBudget', {
+                        used: Math.round(totalImgBytes / 1024),
+                        max: Math.round(MAX_ROOM_IMAGES_BYTES / 1024),
+                        remaining: remainingKb,
+                      })
+                    : t('map.editor.localImages', {
+                        used: Math.round(totalImgBytes / 1024),
+                      })}
                 </span>
               </div>
 
               <div className="flex gap-1.5">
-                <FormField label="URL immagine mappa" labelMode="sr-only" noWrapper>
+                {/* i18n: map.editor.imageUrlLabel (label="URL immagine mappa") */}
+                <FormField
+                  label={t('map.editor.imageUrlLabel')}
+                  labelMode="sr-only"
+                  noWrapper
+                >
                   {({ id }) => (
                     <input
                       id={id}
                       type="url"
                       value={externalUrlDraft}
                       onChange={(e) => setExternalUrlDraft(e.target.value)}
-                      placeholder="oppure incolla URL https://..."
+                      placeholder={t('map.editor.imageUrlPlaceholder')}
                       className="pr-input flex-1"
                     />
                   )}
@@ -527,7 +546,7 @@ export function MapEditorModal({
                   onClick={handleApplyExternalUrl}
                   className="min-h-9 rounded-lg border border-[var(--pr-border-strong)] bg-[var(--pr-surface)] px-3 text-[11px] font-bold text-[var(--pr-text)] hover:bg-[var(--pr-surface-hover)]"
                 >
-                  Usa URL
+                  {t('map.editor.useUrl')}
                 </button>
               </div>
 
@@ -535,7 +554,7 @@ export function MapEditorModal({
                 <div className="relative overflow-hidden rounded-lg border border-[var(--pr-border)] bg-[var(--pr-surface)]">
                   <img
                     src={imageUrl || cachedAssetUrl}
-                    alt="Anteprima mappa"
+                    alt={t('map.editor.previewAlt')}
                     referrerPolicy="no-referrer"
                     className="max-h-36 w-full object-contain"
                   />
@@ -553,7 +572,7 @@ export function MapEditorModal({
 
         <div className="grid grid-cols-3 gap-2">
           <FormField
-            label="Colonne"
+            label={t('map.editor.colsLabel')}
             labelClassName="mb-1 block font-semibold text-[var(--pr-text-muted)]"
           >
             {({ id }) => (
@@ -569,7 +588,7 @@ export function MapEditorModal({
             )}
           </FormField>
           <FormField
-            label="Righe"
+            label={t('map.editor.rowsLabel')}
             labelClassName="mb-1 block font-semibold text-[var(--pr-text-muted)]"
           >
             {({ id }) => (
@@ -585,7 +604,7 @@ export function MapEditorModal({
             )}
           </FormField>
           <FormField
-            label="Metri / cas."
+            label={t('map.editor.metersPerCellLabel')}
             labelClassName="mb-1 block font-semibold text-[var(--pr-text-muted)]"
           >
             {({ id }) => (
@@ -611,7 +630,7 @@ export function MapEditorModal({
             accentClassName="accent-[#267D73]"
             className="font-medium text-[var(--pr-text)]"
           >
-            <span>Mostra griglia</span>
+            <span>{t('map.editor.showGrid')}</span>
           </CheckboxField>
           <CheckboxField
             checked={snapToGrid}
@@ -620,7 +639,7 @@ export function MapEditorModal({
             accentClassName="accent-[#267D73]"
             className="font-medium text-[var(--pr-text)]"
           >
-            <span>Aggancia token alla griglia</span>
+            <span>{t('map.editor.snapToGrid')}</span>
           </CheckboxField>
         </div>
 
@@ -647,7 +666,7 @@ export function MapEditorModal({
                   if (ok !== false) {
                     onClose();
                   } else {
-                    setSubmitError('Eliminazione mappa non riuscita. Riprova.');
+                    setSubmitError(t('map.editor.deleteError'));
                   }
                 } finally {
                   setSaving(false);
@@ -656,7 +675,7 @@ export function MapEditorModal({
               className="inline-flex min-h-9 items-center gap-1.5 rounded-lg border border-[var(--pr-accent-crimson)]/45 bg-[var(--pr-accent-crimson)]/12 px-3 text-xs font-bold text-[var(--pr-accent-crimson-text)] hover:bg-[var(--pr-accent-crimson)]/20 disabled:opacity-50"
             >
               <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
-              <span>Elimina Mappa</span>
+              <span>{t('map.editor.deleteButton')}</span>
             </button>
           ) : (
             <span />
@@ -669,7 +688,7 @@ export function MapEditorModal({
               onClick={onClose}
               className="min-h-9 rounded-lg border border-[var(--pr-border-strong)] bg-[var(--pr-surface-alt)] px-3 text-xs font-semibold text-[var(--pr-text)] hover:bg-[var(--pr-surface-hover)] disabled:opacity-50"
             >
-              Annulla
+              {t('common.cancel')}
             </button>
             <button
               type="submit"
@@ -677,10 +696,10 @@ export function MapEditorModal({
               className="pr-btn-primary min-h-9 px-4 text-xs disabled:opacity-50"
             >
               {saving
-                ? 'Salvataggio...'
+                ? t('map.editor.saving')
                 : editingMap
-                  ? 'Salva Impostazioni'
-                  : 'Crea Mappa'}
+                  ? t('map.editor.saveSettings')
+                  : t('map.editor.createButton')}
             </button>
           </div>
         </div>

@@ -1,9 +1,16 @@
 import {
-  RANK_CONFIGS,
   calculateDerivedStats,
   calculateTrainerDerivedStats,
   normalizeTrainer,
 } from '../../engine';
+import {
+  getLanguage,
+  getLocalizedRankLabel,
+  getLocalizedStatusLabel,
+  translate,
+  type AppLanguage,
+  type BilingualLabel,
+} from '../../i18n';
 import {
   buildSyntheticTrainerFromRoomPlayer,
   type RoomPlayerEntry,
@@ -70,6 +77,45 @@ export function activeStatusesToTokenCodes(
   return out;
 }
 
+const TOKEN_STATUS_BADGE_LABELS: Record<string, BilingualLabel> = {
+  PAR: { it: 'PAR', en: 'PAR' },
+  BRU: { it: 'BRU', en: 'BRN' },
+  VEL: { it: 'VEL', en: 'PSN' },
+  SON: { it: 'SON', en: 'SLP' },
+  CON: { it: 'CON', en: 'CNF' },
+  GEL: { it: 'GEL', en: 'FRZ' },
+  INN: { it: 'INN', en: 'INF' },
+  DIS: { it: 'DIS', en: 'DIS' },
+};
+
+export function getLocalizedTokenStatusBadge(
+  code: string,
+  lang: AppLanguage = getLanguage(),
+): string {
+  const entry = Object.prototype.hasOwnProperty.call(
+    TOKEN_STATUS_BADGE_LABELS,
+    code,
+  )
+    ? TOKEN_STATUS_BADGE_LABELS[code]
+    : undefined;
+  if (!entry) return code;
+  return entry[lang] ?? entry.it ?? code;
+}
+
+export function getLocalizedTokenStatusName(
+  code: string,
+  lang: AppLanguage = getLanguage(),
+): string {
+  const statusId = Object.prototype.hasOwnProperty.call(
+    TOKEN_STATUS_CODE_TO_ID,
+    code,
+  )
+    ? TOKEN_STATUS_CODE_TO_ID[code]
+    : undefined;
+  if (!statusId) return code;
+  return getLocalizedStatusLabel(statusId, lang);
+}
+
 export function toggleActiveStatusByTokenCode(
   statuses: readonly ActiveStatus[] | undefined,
   code: string,
@@ -119,6 +165,7 @@ export interface TokenSheetResolveContext {
   speciesMap: Record<string, PokemonSpecies>;
   defenseMode: DefenseRuleMode;
   rosterIndex?: TokenSheetResolveIndex;
+  lang?: AppLanguage;
 }
 
 export function buildTokenSheetResolveIndex(
@@ -217,9 +264,16 @@ export interface ResolvedTokenView {
 function findPokemonByRef(
   refId: string,
   ctx: TokenSheetResolveContext,
+  lang: AppLanguage,
 ): { pokemon: PokemonInstance; ownerPlayerId?: string; ownerName?: string } | null {
   if (!refId) return null;
   const idx = ctx.rosterIndex;
+  const wildOwnerLabel = translate('map.token.wildOwner', undefined, lang);
+  const defaultTrainerOwnerLabel = translate(
+    'map.token.defaultTrainerOwner',
+    undefined,
+    lang,
+  );
 
   // Supporta Pokémon della squadra di un PNG: `npc:<npcId>:<instanceId>`
   if (refId.startsWith('npc:')) {
@@ -253,7 +307,7 @@ function findPokemonByRef(
         const w = idx
           ? idx.wildById.get(instanceId)
           : ctx.wildRoster.find((p) => p.instanceId === instanceId);
-        if (w) return { pokemon: w, ownerPlayerId: 'wild', ownerName: 'Selvatico' };
+        if (w) return { pokemon: w, ownerPlayerId: 'wild', ownerName: wildOwnerLabel };
       } else {
         const pl = ctx.players[ownerId];
         const p = idx
@@ -292,7 +346,7 @@ function findPokemonByRef(
         const w = idx
           ? idx.wildById.get(instanceId)
           : ctx.wildRoster.find((p) => p.instanceId === instanceId);
-        if (w) return { pokemon: w, ownerPlayerId: 'wild', ownerName: 'Selvatico' };
+        if (w) return { pokemon: w, ownerPlayerId: 'wild', ownerName: wildOwnerLabel };
       } else {
         const p = idx
           ? idx.localTeamById.get(instanceId)
@@ -301,7 +355,7 @@ function findPokemonByRef(
           return {
             pokemon: p,
             ownerPlayerId: ctx.localPlayerId,
-            ownerName: ctx.localTrainer.name || 'Allenatore',
+            ownerName: ctx.localTrainer.name || defaultTrainerOwnerLabel,
           };
         }
       }
@@ -313,7 +367,7 @@ function findPokemonByRef(
       return {
         pokemon: p,
         ownerPlayerId: ctx.localPlayerId,
-        ownerName: ctx.localTrainer.name || 'Allenatore',
+        ownerName: ctx.localTrainer.name || defaultTrainerOwnerLabel,
       };
     }
   }
@@ -321,7 +375,7 @@ function findPokemonByRef(
   const w = idx
     ? idx.wildById.get(refId)
     : ctx.wildRoster.find((p) => p.instanceId === refId);
-  if (w) return { pokemon: w, ownerPlayerId: 'wild', ownerName: 'Selvatico' };
+  if (w) return { pokemon: w, ownerPlayerId: 'wild', ownerName: wildOwnerLabel };
 
   return null;
 }
@@ -338,6 +392,8 @@ export function resolveTokenLiveSheet(
   token: MapToken,
   ctx: TokenSheetResolveContext,
 ): ResolvedTokenView {
+  const lang = ctx.lang ?? getLanguage();
+
   // 1) Token collegato a scheda Allenatore
   if (token.linkedTrainerPlayerId) {
     let trainer: Trainer | null = null;
@@ -374,14 +430,20 @@ export function resolveTokenLiveSheet(
         Number.isFinite(trainer.currentWill)
           ? Math.max(0, Math.min(maxWill, trainer.currentWill))
           : maxWill;
-      const rankLabel =
-        RANK_CONFIGS[trainer.rank]?.nameIt ?? trainer.rank;
+      const rankLabel = getLocalizedRankLabel(trainer.rank, lang);
+      const trainerDisplayName =
+        trainer.name ||
+        translate('map.token.defaultTrainerOwner', undefined, lang);
 
       return {
         token,
         isLinked: true,
         linkType: 'trainer',
-        linkLabel: `Scheda Allenatore (${trainer.name || 'Allenatore'})`,
+        linkLabel: translate(
+          'map.token.trainerLinkLabel',
+          { name: trainerDisplayName },
+          lang,
+        ),
         name: trainer.name || token.name,
         avatarUrl: trainer.avatarUrl || token.customImageUrl,
         types: [],
@@ -394,11 +456,26 @@ export function resolveTokenLiveSheet(
         movementCells: token.movementCells,
         statuses: activeStatusesToTokenCodes(trainer.statuses),
         statsSummary: [
-          { label: 'FOR', value: String(trainer.strength) },
-          { label: 'DES', value: String(trainer.dexterity) },
-          { label: 'VIT', value: String(trainer.vitality) },
-          { label: 'PER', value: String(trainer.insight) },
-          { label: 'Rango', value: rankLabel },
+          {
+            label: translate('map.token.stat.str', undefined, lang),
+            value: String(trainer.strength),
+          },
+          {
+            label: translate('map.token.stat.dex', undefined, lang),
+            value: String(trainer.dexterity),
+          },
+          {
+            label: translate('map.token.stat.vit', undefined, lang),
+            value: String(trainer.vitality),
+          },
+          {
+            label: translate('map.token.stat.ins', undefined, lang),
+            value: String(trainer.insight),
+          },
+          {
+            label: translate('map.token.stat.rank', undefined, lang),
+            value: rankLabel,
+          },
         ],
         linkedPlayerId: resolvedPlayerId,
       };
@@ -407,7 +484,7 @@ export function resolveTokenLiveSheet(
 
   // 2) Token collegato a scheda Pokémon (Squadra o Selvatico)
   if (token.linkedPokemonRefId) {
-    const found = findPokemonByRef(token.linkedPokemonRefId, ctx);
+    const found = findPokemonByRef(token.linkedPokemonRefId, ctx, lang);
     if (found) {
       const pkmn = found.pokemon;
       const sp = ctx.speciesMap[pkmn.speciesId];
@@ -435,7 +512,11 @@ export function resolveTokenLiveSheet(
         token,
         isLinked: true,
         linkType: 'pokemon',
-        linkLabel: `Scheda Pokémon (${pkmn.nickname})`,
+        linkLabel: translate(
+          'map.token.pokemonLinkLabel',
+          { name: pkmn.nickname },
+          lang,
+        ),
         name: pkmn.nickname || token.name,
         avatarUrl: token.customImageUrl,
         speciesId: pkmn.speciesId,
@@ -449,13 +530,28 @@ export function resolveTokenLiveSheet(
         movementCells: token.movementCells,
         statuses: activeStatusesToTokenCodes(pkmn.statuses),
         statsSummary: [
-          { label: 'FOR', value: String(pkmn.attributes?.strength ?? 1) },
-          { label: 'DES', value: String(pkmn.attributes?.dexterity ?? 1) },
-          { label: 'VIT', value: String(pkmn.attributes?.vitality ?? 1) },
-          { label: 'SPE', value: String(pkmn.attributes?.special ?? 1) },
-          { label: 'PER', value: String(pkmn.attributes?.insight ?? 1) },
           {
-            label: 'DIF/D.SP',
+            label: translate('map.token.stat.str', undefined, lang),
+            value: String(pkmn.attributes?.strength ?? 1),
+          },
+          {
+            label: translate('map.token.stat.dex', undefined, lang),
+            value: String(pkmn.attributes?.dexterity ?? 1),
+          },
+          {
+            label: translate('map.token.stat.vit', undefined, lang),
+            value: String(pkmn.attributes?.vitality ?? 1),
+          },
+          {
+            label: translate('map.token.stat.spe', undefined, lang),
+            value: String(pkmn.attributes?.special ?? 1),
+          },
+          {
+            label: translate('map.token.stat.ins', undefined, lang),
+            value: String(pkmn.attributes?.insight ?? 1),
+          },
+          {
+            label: translate('map.token.stat.defSpDef', undefined, lang),
             value: stats
               ? `${stats.effectiveDefense}/${stats.effectiveSpDefense}`
               : '—',
@@ -481,11 +577,11 @@ export function resolveTokenLiveSheet(
         token,
         isLinked: true,
         linkType: 'npc',
-        linkLabel: `PNG (${npc.name})`,
+        linkLabel: translate('map.token.npcLinkLabel', { name: npc.name }, lang),
         name: npc.name || token.name,
         avatarUrl: npc.avatarUrl || token.customImageUrl,
         types: [],
-        ownerName: 'Master (PNG)',
+        ownerName: translate('map.token.npcOwner', undefined, lang),
         currentHp: token.currentHp,
         maxHp: token.maxHp,
         currentWill: token.currentWill,
@@ -494,8 +590,19 @@ export function resolveTokenLiveSheet(
         movementCells: token.movementCells,
         statuses: token.statuses,
         statsSummary: [
-          { label: 'Team', value: `${npc.team?.length ?? 0} Pkmn` },
-          { label: 'Ruolo', value: npc.title || 'PNG' },
+          {
+            label: translate('map.token.stat.team', undefined, lang),
+            value: translate(
+              'map.token.stat.teamValue',
+              { count: npc.team?.length ?? 0 },
+              lang,
+            ),
+          },
+          {
+            label: translate('map.token.stat.role', undefined, lang),
+            value:
+              npc.title || translate('map.token.npcDefaultRole', undefined, lang),
+          },
         ],
         linkedNpc: npc,
       };
@@ -507,7 +614,7 @@ export function resolveTokenLiveSheet(
     token,
     isLinked: false,
     linkType: 'none',
-    linkLabel: 'Token libero',
+    linkLabel: translate('map.token.freeLinkLabel', undefined, lang),
     name: token.name,
     avatarUrl: token.customImageUrl,
     speciesId: token.speciesId,

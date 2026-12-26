@@ -1,6 +1,16 @@
 import { renderToStaticMarkup } from 'react-dom/server';
-import { describe, expect, it, vi } from 'vitest';
-import type { MapToken, RoomMapScene } from '../../types';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import {
+  ensureEnMessagesLoaded,
+  resetEnMessagesForTests,
+  resetLanguageStoreForTests,
+  setLanguage,
+  translate,
+} from '../../i18n';
+import type { MapHotspot, MapToken, RoomMapScene } from '../../types';
+import { getHotspotKindLabel } from './hotspotMeta';
+import { HotspotEditorModal } from './HotspotEditorModal';
+import { HotspotPopover } from './HotspotPopover';
 import {
   DEFAULT_CURSOR_SCROLL_PADDING_PX,
   KEYBOARD_PAN_SHIFT_MULTIPLIER,
@@ -19,6 +29,7 @@ import {
 } from './mapAccessibilityHelpers';
 import { MapCanvas } from './MapCanvas';
 import { MapEditorModal } from './MapEditorModal';
+import { MapPresetSvg } from './MapPresetSvg';
 import { MapSidebar } from './MapSidebar';
 import { MapToggleButton } from './MapToggleButton';
 
@@ -69,6 +80,15 @@ function makeToken(overrides: Partial<MapToken> = {}): MapToken {
 }
 
 describe('mapAccessibilityHelpers', () => {
+  beforeEach(() => {
+    setLanguage('it');
+  });
+
+  afterEach(() => {
+    resetLanguageStoreForTests();
+    resetEnMessagesForTests();
+  });
+
   it('initializes and moves board cursor by 1 cell, 5 cells with Shift, and to edges with Home/End when grid is visible', () => {
     const scene = makeScene({ showGrid: true, gridCols: 12, gridRows: 8 });
     const start = createInitialBoardCursor(scene, null);
@@ -148,8 +168,22 @@ describe('mapAccessibilityHelpers', () => {
     expect(announcement).toContain('D5');
   });
 
-  it('builds complete token accessible names while hiding HP/Will when masked', () => {
-    const full = buildTokenAriaLabel({
+  it('formats ruler announcements in both Italian and English', async () => {
+    await ensureEnMessagesLoaded();
+    const scene = makeScene({ showGrid: true, gridCols: 10, gridRows: 10, metersPerCell: 1.5 });
+    const ruler = { x1: 5, y1: 5, x2: 35, y2: 45 };
+
+    expect(formatRulerAnnouncement(ruler, scene, 'it')).toBe(
+      'Righello: 5.0 caselle (7.5 m), da A1 a D5',
+    );
+    expect(formatRulerAnnouncement(ruler, scene, 'en')).toBe(
+      'Ruler: 5.0 cells (7.5 m), from A1 to D5',
+    );
+  });
+
+  it('builds complete token accessible names with expanded localized statuses while hiding HP/Will when masked', async () => {
+    await ensureEnMessagesLoaded();
+    const fullIt = buildTokenAriaLabel({
       displayName: 'Pikachu',
       displayHp: 5,
       displayMaxHp: 6,
@@ -159,12 +193,13 @@ describe('mapAccessibilityHelpers', () => {
       isLinked: true,
       isActiveTurn: true,
       maskDetails: false,
+      lang: 'it',
     });
-    expect(full).toBe(
-      'Pikachu, 5 su 6 PS, 3 su 4 PV, Stati: PAR, CON, Collegato a scheda, Turno attivo',
+    expect(fullIt).toBe(
+      'Pikachu, 5 su 6 PS, 3 su 4 PV, Stati: Paralisi, Confusione, Collegato a scheda, Turno attivo',
     );
 
-    const masked = buildTokenAriaLabel({
+    const maskedIt = buildTokenAriaLabel({
       displayName: 'Gengar Selvatico',
       displayHp: 2,
       displayMaxHp: 8,
@@ -174,10 +209,43 @@ describe('mapAccessibilityHelpers', () => {
       isLinked: false,
       isActiveTurn: false,
       maskDetails: true,
+      lang: 'it',
     });
-    expect(masked).toBe('Gengar Selvatico, Stati: BRU');
-    expect(masked).not.toContain('PS');
-    expect(masked).not.toContain('PV');
+    expect(maskedIt).toBe('Gengar Selvatico, Stati: Bruciatura 1°');
+    expect(maskedIt).not.toContain('PS');
+    expect(maskedIt).not.toContain('PV');
+
+    const fullEn = buildTokenAriaLabel({
+      displayName: 'Pikachu',
+      displayHp: 5,
+      displayMaxHp: 6,
+      displayWill: 3,
+      displayMaxWill: 4,
+      statuses: ['PAR', 'BRU', 'CUSTOM'],
+      isLinked: true,
+      isActiveTurn: true,
+      maskDetails: false,
+      lang: 'en',
+    });
+    expect(fullEn).toBe(
+      'Pikachu, 5 of 6 HP, 3 of 4 Will, Statuses: Paralysis, Burn 1, CUSTOM, Linked to sheet, Active turn',
+    );
+
+    const maskedEn = buildTokenAriaLabel({
+      displayName: 'Wild Gengar',
+      displayHp: 2,
+      displayMaxHp: 8,
+      displayWill: 1,
+      displayMaxWill: 5,
+      statuses: ['VEL', 'GEL'],
+      isLinked: false,
+      isActiveTurn: false,
+      maskDetails: true,
+      lang: 'en',
+    });
+    expect(maskedEn).toBe('Wild Gengar, Statuses: Poison, Frozen');
+    expect(maskedEn).not.toContain('HP');
+    expect(maskedEn).not.toContain('Will');
   });
 
   it('scopes global map shortcuts away from buttons, sidebars, toolbars, application boards, and non-select tools', () => {
@@ -398,6 +466,15 @@ describe('mapAccessibilityHelpers', () => {
 });
 
 describe('Map accessibility components markup', () => {
+  beforeEach(() => {
+    setLanguage('it');
+  });
+
+  afterEach(() => {
+    resetLanguageStoreForTests();
+    resetEnMessagesForTests();
+  });
+
   it('renders MapToggleButton with native button type, aria-pressed, and focus-visible ring', () => {
     const activeHtml = renderToStaticMarkup(
       <MapToggleButton
@@ -461,7 +538,7 @@ describe('Map accessibility components markup', () => {
     expect(html).toContain('aria-live="polite"');
     expect(html).toContain('aria-atomic="true"');
     expect(html).toContain('aria-pressed="true"');
-    expect(html).toContain('aria-label="Pikachu, 5 su 6 PS, 3 su 4 PV, Stati: PAR"');
+    expect(html).toContain('aria-label="Pikachu, 5 su 6 PS, 3 su 4 PV, Stati: Paralisi"');
   });
 
   it('renders MapSidebar status, size, aura radius, and aura color toggles with aria-pressed', () => {
@@ -520,5 +597,95 @@ describe('Map accessibility components markup', () => {
     expect(html).toContain('Immagine Custom');
     expect(html).toContain('aria-pressed="true"');
     expect(html).toContain('aria-pressed="false"');
+  });
+
+  it('renders MapPresetSvg landmarks via i18n keys with IT/EN parity', async () => {
+    await ensureEnMessagesLoaded();
+    try {
+      const summerHtml = renderToStaticMarkup(
+        <MapPresetSvg presetId="summer-resort-town" />,
+      );
+      expect(summerHtml).toContain('Piazza');
+      expect(summerHtml).toContain('Bar / Club');
+      expect(summerHtml).toContain('Lab. Idrografico');
+      expect(summerHtml).toContain('Sacrario');
+
+      const villageHtml = renderToStaticMarkup(
+        <MapPresetSvg presetId="battlefield-village" />,
+      );
+      expect(villageHtml).toContain('Piazza');
+      expect(villageHtml).toContain('Campo');
+      expect(villageHtml).toContain('di lotta');
+
+      expect(translate('map.preset.landmark.plaza', undefined, 'en')).toBe('Plaza');
+      expect(translate('map.preset.landmark.barClub', undefined, 'en')).toBe(
+        'Bar / Club',
+      );
+      expect(translate('map.preset.landmark.hydroLab', undefined, 'en')).toBe(
+        'Hydro Lab',
+      );
+      expect(translate('map.preset.landmark.shrine', undefined, 'en')).toBe('Shrine');
+      expect(translate('map.preset.landmark.battlefieldLine1', undefined, 'en')).toBe(
+        'Battle',
+      );
+      expect(translate('map.preset.landmark.battlefieldLine2', undefined, 'en')).toBe(
+        'Field',
+      );
+    } finally {
+      resetEnMessagesForTests();
+    }
+  });
+
+  it('localizes hotspot kind labels in IT and EN and renders HotspotPopover & HotspotEditorModal', async () => {
+    await ensureEnMessagesLoaded();
+    try {
+      expect(getHotspotKindLabel('map_link', 'it')).toBe('Collegamento Mappa');
+      expect(getHotspotKindLabel('map_link', 'en')).toBe('Map Link');
+      expect(getHotspotKindLabel('arena', 'en')).toBe('Battlefield');
+      expect(getHotspotKindLabel('pokecenter', 'en')).toBe('Pokémon Center');
+      expect(getHotspotKindLabel('skill_check', 'en')).toBe('Skill Check');
+
+      const scene = makeScene();
+      const hotspot: MapHotspot = {
+        id: 'hs_1',
+        label: 'Centro del Borgo',
+        kind: 'pokecenter',
+        x: 40,
+        y: 50,
+      };
+      const popoverHtml = renderToStaticMarkup(
+        <HotspotPopover
+          hotspot={hotspot}
+          maps={[scene]}
+          isMaster={true}
+          onClose={vi.fn()}
+          onOpenShop={vi.fn()}
+          onNavigateMap={vi.fn()}
+          onOpenArena={vi.fn()}
+          onOpenPokecenter={vi.fn()}
+          onOpenSkillCheck={vi.fn()}
+          onEdit={vi.fn()}
+        />,
+      );
+      expect(popoverHtml).toContain('Centro Pokémon');
+      expect(popoverHtml).toContain('Cura Squadra al Centro Pokémon');
+
+      const editorHtml = renderToStaticMarkup(
+        <HotspotEditorModal
+          open={false}
+          hotspot={null}
+          initialCoords={{ x: 50, y: 50 }}
+          maps={[scene]}
+          currentMapId={scene.id}
+          npcRoster={[]}
+          onClose={vi.fn()}
+          onSave={vi.fn()}
+        />,
+      );
+      expect(editorHtml).toContain('Nuovo Punto Interattivo');
+      expect(editorHtml).toContain('Salva Punto');
+    } finally {
+      resetEnMessagesForTests();
+    }
   });
 });
