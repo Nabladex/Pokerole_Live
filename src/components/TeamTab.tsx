@@ -1,6 +1,7 @@
 import { useEffect } from 'react';
 import { Archive, Plus, Radio, SlidersHorizontal, Sparkles, X } from 'lucide-react';
 import teamOneSketchImg from '../assets/corebook/sketches/team-1.webp';
+import { useItalianFallbackLangProps } from '../i18n';
 import { useGameStore } from '../store/useGameStore';
 import { HpHeartIcon, PokeballIcon } from './icons';
 import { AddPokemonModal } from './team/AddPokemonModal';
@@ -16,6 +17,7 @@ import { useTeamTabController } from './team/useTeamTabController';
 import { CheckboxField } from './ui/CheckboxField';
 
 export function TeamTab({ data }: TeamTabProps) {
+  const italianFallbackLangProps = useItalianFallbackLangProps();
   const pendingOpenAddPokemon = useGameStore((s) => s.pendingOpenAddPokemon);
   const setPendingOpenAddPokemon = useGameStore(
     (s) => s.setPendingOpenAddPokemon,
@@ -67,7 +69,7 @@ export function TeamTab({ data }: TeamTabProps) {
   ]);
 
   return (
-    <div className="space-y-6 rounded-2xl p-1 sm:p-2">
+    <div {...italianFallbackLangProps} className="space-y-6 rounded-2xl p-1 sm:p-2">
       <img
         src={teamOneSketchImg}
         alt=""

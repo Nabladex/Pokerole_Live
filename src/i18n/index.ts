@@ -31,6 +31,11 @@ export {
 } from './locale';
 export { useI18n } from './useI18n';
 export {
+  getItalianFallbackLangProps,
+  useItalianFallbackLangProps,
+  type ItalianFallbackLangProps,
+} from './unlocalizedLang';
+export {
   ensureEnDataOverlayLoaded,
   getEnDataOverlay,
   getEnDataOverlayVersion,

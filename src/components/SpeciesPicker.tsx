@@ -7,6 +7,7 @@ import {
   getLocalizedSpeciesName,
   getLocalizedTypeLabel,
   useI18n,
+  useItalianFallbackLangProps,
 } from '../i18n';
 import type { PokemonSpecies, PokemonType, RankId, TypeChart } from '../types';
 import { PokemonSprite } from './PokemonSprite';
@@ -33,6 +34,7 @@ export function SpeciesPicker({
   label,
 }: SpeciesPickerProps) {
   const { lang, dataOverlayVersion, t } = useI18n();
+  const italianFallbackLangProps = useItalianFallbackLangProps();
   const [query, setQuery] = useState('');
   const [typeFilter, setTypeFilter] = useState<PokemonType | ''>('');
   const [rankFilter, setRankFilter] = useState<RankId | ''>('');
@@ -108,7 +110,7 @@ export function SpeciesPicker({
   };
 
   return (
-    <div className="space-y-2.5">
+    <div {...italianFallbackLangProps} className="space-y-2.5">
       <div className="flex flex-wrap items-center justify-between gap-2">
         <label
           htmlFor={`${idPrefix}-search`}

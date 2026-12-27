@@ -30,6 +30,7 @@ import {
   getMoveContestCategory,
 } from '../engine';
 import type { GameData } from '../hooks/useGameData';
+import { useItalianFallbackLangProps } from '../i18n';
 import {
   awardLocalContestRibbon,
   rollLocalContestAppeal,
@@ -245,6 +246,7 @@ function getParticipantDisplayName(pokemon: PokemonInstance, speciesMap: Record<
 }
 
 export function ContestView({ data }: { data: GameData | null }) {
+  const italianFallbackLangProps = useItalianFallbackLangProps();
   const trainer = useGameStore((s) => s.trainer);
   const localTeam = useGameStore((s) => s.team);
   const wildRoster = useGameStore((s) => s.wildRoster);
@@ -971,7 +973,10 @@ export function ContestView({ data }: { data: GameData | null }) {
   if (!activeContest || activeContest.phase === 'setup') {
     if (!canManage) {
       return (
-        <section className="mx-auto max-w-4xl space-y-5 px-3 py-5 sm:px-6">
+        <section
+          {...italianFallbackLangProps}
+          className="mx-auto max-w-4xl space-y-5 px-3 py-5 sm:px-6"
+        >
           <h1 className="sr-only">Gare Pokémon</h1>
           <div className="pr-card-editorial">
             <div className="p-6 text-center">
@@ -1072,7 +1077,10 @@ export function ContestView({ data }: { data: GameData | null }) {
     const setupCatMeta = getCategoryMeta(category);
 
     return (
-      <section className="mx-auto max-w-5xl space-y-5 px-3 py-5 sm:px-6">
+      <section
+        {...italianFallbackLangProps}
+        className="mx-auto max-w-5xl space-y-5 px-3 py-5 sm:px-6"
+      >
         <h1 className="sr-only">Gare Pokémon</h1>
         <div className="pr-card-editorial">
           <div className="p-4 sm:p-6">
@@ -1760,7 +1768,10 @@ export function ContestView({ data }: { data: GameData | null }) {
     : winnerOwnerPlayerId;
 
   return (
-    <section className="mx-auto max-w-6xl space-y-5 px-3 py-4 sm:px-6 sm:py-5">
+    <section
+      {...italianFallbackLangProps}
+      className="mx-auto max-w-6xl space-y-5 px-3 py-4 sm:px-6 sm:py-5"
+    >
       <h1 className="sr-only">Gare Pokémon</h1>
       {/* Persistent Contest Status Bar */}
       <div className="pr-card-editorial pr-paper-surface overflow-hidden">
