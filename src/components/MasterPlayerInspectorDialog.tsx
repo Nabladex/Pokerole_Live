@@ -30,6 +30,7 @@ import { TabList } from './ui/TabList';
 import { TabPanel } from './ui/TabPanel';
 import { useModalDialog } from './ui/useModalDialog';
 import type { GameData } from '../hooks/useGameData';
+import { useItalianFallbackLangProps } from '../i18n';
 import {
   ARENA_DEPLOYED_GUARD_ERROR,
   DEFAULT_ROOM_PLAYER_MONEY,
@@ -133,6 +134,7 @@ export const MasterPlayerInspectorDialog = memo(
   data,
   defenseMode,
 }: MasterPlayerInspectorDialogProps) {
+  const italianFallbackLangProps = useItalianFallbackLangProps();
   const {
     dialogRef,
     requestClose: onClose,
@@ -1122,6 +1124,7 @@ export const MasterPlayerInspectorDialog = memo(
 
   return (
     <dialog
+      {...italianFallbackLangProps}
       ref={dialogRef}
       aria-labelledby={titleId}
       onCancel={handleCancel}

@@ -38,6 +38,7 @@ import {
   getLocalizedStatusLabel,
   itMessages,
   useI18n,
+  useItalianFallbackLangProps,
   type AppLanguage,
   type TranslationKey,
 } from '../i18n';
@@ -492,6 +493,7 @@ export function SkillCheckDialog({
   prefillSkill,
 }: SkillCheckDialogProps) {
   const { lang, dataOverlayVersion, t } = useI18n();
+  const italianFallbackLangProps = useItalianFallbackLangProps();
   const {
     dialogRef,
     requestClose: onClose,
@@ -1942,6 +1944,7 @@ export function SkillCheckDialog({
 
   return (
     <dialog
+      {...italianFallbackLangProps}
       ref={dialogRef}
       aria-labelledby={titleId}
       onCancel={handleCancel}

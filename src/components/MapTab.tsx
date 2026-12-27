@@ -15,6 +15,7 @@ import {
 } from 'lucide-react';
 import { calculateDerivedStats, calculateTrainerDerivedStats, normalizeTrainer } from '../engine';
 import type { GameData } from '../hooks/useGameData';
+import { useItalianFallbackLangProps } from '../i18n';
 import {
   applyAdvanceMapTurn,
   applyMapPing,
@@ -182,6 +183,7 @@ function isResolvedTokenViewEqual(
 }
 
 export function MapTab({ data, onOpenSkillCheck }: MapTabProps) {
+  const italianFallbackLangProps = useItalianFallbackLangProps();
   const quickMapUploadRef = useRef<HTMLInputElement>(null);
 
   const uiRole = useGameStore((s) => s.uiRole);
@@ -1973,7 +1975,7 @@ export function MapTab({ data, onOpenSkillCheck }: MapTabProps) {
     inspectorState && isRoomLive ? roomPlayers[inspectorState.playerId] ?? null : null;
 
   return (
-    <div className="space-y-3">
+    <div {...italianFallbackLangProps} className="space-y-3">
       <h1 className="sr-only">Mappa Interattiva</h1>
       {/* Toolbar Roll20 superiore */}
       <div

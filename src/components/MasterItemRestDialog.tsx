@@ -14,6 +14,7 @@ import {
 import { runPartyRest } from '../engine/outOfCombat';
 import { normalizeTrainer } from '../engine/trainer';
 import type { GameData } from '../hooks/useGameData';
+import { useItalianFallbackLangProps } from '../i18n';
 import {
   applyTrainerItemToPokemon,
   useGameStore,
@@ -46,6 +47,7 @@ export function MasterItemRestDialog({
   onClose: onCloseProp,
   onComplete,
 }: MasterItemRestDialogProps) {
+  const italianFallbackLangProps = useItalianFallbackLangProps();
   const isLiveNonMaster = isLive && !isRoomMaster;
   const titleId = useId();
 
@@ -293,6 +295,7 @@ export function MasterItemRestDialog({
 
   return (
     <dialog
+      {...italianFallbackLangProps}
       ref={dialogRef}
       aria-labelledby={titleId}
       onCancel={handleCancel}
