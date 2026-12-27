@@ -1067,11 +1067,11 @@ service cloud.firestore {
             && payload.newSpeciesId.size() <= 128
             && (
               !('tpCost' in payload)
-              || (payload.tpCost is number && payload.tpCost >= 0)
+              || (payload.tpCost is number && payload.tpCost >= 0 && payload.tpCost <= 100)
             )
             && (
               !('freeRetrain' in payload)
-              || payload.freeRetrain is bool
+              || payload.freeRetrain == false
             )
             && (
               !('keepNickname' in payload)

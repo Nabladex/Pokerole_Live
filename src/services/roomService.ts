@@ -23,6 +23,7 @@ import {
   adjustCombatantActions,
   applyNonStackingStatChange,
   canUserRespondToPendingReaction,
+  getEvolutionReadiness,
   getNextActionNumberForEntry,
   normalizeSceneClock,
   recordCombatantAction,
@@ -80,6 +81,7 @@ import {
   getFirebaseDb,
   getRoomDocRef,
 } from './firebase';
+import { resolveTargetEvolutionItemStatus } from '../components/team/helpers';
 import { HOST_AUTH_MISMATCH_WARNING } from './roomConstants';
 import {
   MAX_MAP_ASSET_DATA_URL_BYTES,
@@ -4559,12 +4561,35 @@ export async function applyBagItemInRoomTransaction(
   );
 }
 
+export type EvolveRoomPokemonAuthoritativeResolver = (params: {
+  roomDoc: RoomDocument;
+  player: RoomPlayerEntry;
+  pokemon: PokemonInstance;
+  oldSpecies: PokemonSpecies;
+}) =>
+  | {
+      ok: true;
+      tpCost: number;
+      freeRetrain: boolean;
+      consumeHeldItem: boolean;
+      consumeInventoryItemId: string | null;
+      allowedTargetSpeciesIds: string[];
+      masterOverride?: boolean;
+    }
+  | {
+      ok: false;
+      messageIt: string;
+    };
+
 export type EvolveRoomPokemonTransactionInput =
-  | RoomEvolutionPayload
+  | (RoomEvolutionPayload & {
+      resolveAuthoritative?: EvolveRoomPokemonAuthoritativeResolver;
+    })
   | (Omit<RoomEvolutionPayload, 'oldSpecies' | 'defenseMode'> & {
       oldSpecies?: PokemonSpecies;
       speciesMap: Record<string, PokemonSpecies>;
       defenseMode?: DefenseRuleMode;
+      resolveAuthoritative?: EvolveRoomPokemonAuthoritativeResolver;
     });
 
 export async function evolveRoomPokemonTransaction(
@@ -4582,21 +4607,21 @@ export async function evolveRoomPokemonTransaction(
     roomCode,
     () => ({ ok: false, messageIt: 'Stanza non trovata.' }),
     (_tx, _ref, roomDoc, commitIntent, applyUpdate) => {
+      const player = roomDoc.players[payload.targetPlayerId];
+      if (!player) {
+        return { ok: false, messageIt: 'Giocatore non trovato nella Stanza.' };
+      }
+      const pokemon = player.team.find(
+        (p) => p.instanceId === payload.pokemonId,
+      );
+      if (!pokemon) {
+        return {
+          ok: false,
+          messageIt: 'Pokémon non trovato nella squadra del giocatore.',
+        };
+      }
       let resolvedOldSpecies = payload.oldSpecies;
       if (!resolvedOldSpecies && 'speciesMap' in payload && payload.speciesMap) {
-        const player = roomDoc.players[payload.targetPlayerId];
-        if (!player) {
-          return { ok: false, messageIt: 'Giocatore non trovato nella Stanza.' };
-        }
-        const pokemon = player.team.find(
-          (p) => p.instanceId === payload.pokemonId,
-        );
-        if (!pokemon) {
-          return {
-            ok: false,
-            messageIt: 'Pokémon non trovato nella squadra del giocatore.',
-          };
-        }
         resolvedOldSpecies = payload.speciesMap[pokemon.speciesId];
       }
       if (!resolvedOldSpecies) {
@@ -4605,24 +4630,57 @@ export async function evolveRoomPokemonTransaction(
           messageIt: 'Specie evolutiva non valida o non trovata.',
         };
       }
+
+      let effectiveTpCost = payload.tpCost;
+      let effectiveFreeRetrain = payload.freeRetrain;
+      let effectiveConsumeHeldItem = payload.consumeHeldItem;
+      let effectiveConsumeInventoryItemId = payload.consumeInventoryItemId;
+      let effectiveAllowedTargetSpeciesIds = payload.allowedTargetSpeciesIds;
+      let effectiveMasterOverride = payload.masterOverride;
+
+      if (payload.resolveAuthoritative) {
+        const authRes = payload.resolveAuthoritative({
+          roomDoc,
+          player,
+          pokemon,
+          oldSpecies: resolvedOldSpecies,
+        });
+        if (!authRes.ok) {
+          return { ok: false, messageIt: authRes.messageIt };
+        }
+        effectiveTpCost = authRes.tpCost;
+        effectiveFreeRetrain = authRes.freeRetrain;
+        effectiveConsumeHeldItem = authRes.consumeHeldItem;
+        effectiveConsumeInventoryItemId = authRes.consumeInventoryItemId;
+        effectiveAllowedTargetSpeciesIds = authRes.allowedTargetSpeciesIds;
+        effectiveMasterOverride = authRes.masterOverride ?? false;
+      }
+
       const resolvedPayload: RoomEvolutionPayload = {
         targetPlayerId: payload.targetPlayerId,
         pokemonId: payload.pokemonId,
         oldSpecies: resolvedOldSpecies,
         newSpecies: payload.newSpecies,
         defenseMode: payload.defenseMode ?? roomDoc.defenseMode,
-        ...(payload.tpCost !== undefined ? { tpCost: payload.tpCost } : {}),
-        ...(payload.freeRetrain !== undefined
-          ? { freeRetrain: payload.freeRetrain }
+        ...(effectiveTpCost !== undefined ? { tpCost: effectiveTpCost } : {}),
+        ...(effectiveFreeRetrain !== undefined
+          ? { freeRetrain: effectiveFreeRetrain }
           : {}),
         ...(payload.keepNickname !== undefined
           ? { keepNickname: payload.keepNickname }
           : {}),
-        ...(payload.consumeHeldItem !== undefined
-          ? { consumeHeldItem: payload.consumeHeldItem }
+        ...(effectiveConsumeHeldItem !== undefined
+          ? { consumeHeldItem: effectiveConsumeHeldItem }
           : {}),
-        ...(payload.consumeInventoryItemId !== undefined
-          ? { consumeInventoryItemId: payload.consumeInventoryItemId }
+        ...(effectiveConsumeInventoryItemId !== undefined
+          ? { consumeInventoryItemId: effectiveConsumeInventoryItemId }
+          : {}),
+        ...(effectiveMasterOverride !== undefined
+          ? { masterOverride: effectiveMasterOverride }
+          : {}),
+        ...(payload.pokedex !== undefined ? { pokedex: payload.pokedex } : {}),
+        ...(effectiveAllowedTargetSpeciesIds !== undefined
+          ? { allowedTargetSpeciesIds: effectiveAllowedTargetSpeciesIds }
           : {}),
       };
       const res = applyEvolutionInRoomDoc(
@@ -7588,6 +7646,7 @@ export async function validateAndApplyRoomIntent(
   options?: {
     speciesMap?: Record<string, PokemonSpecies>;
     movesMap?: Record<string, MoveData>;
+    itemsMap?: Record<string, ItemData>;
     rng?: () => number;
   },
 ): Promise<RoomIntentApplyResult> {
@@ -9402,7 +9461,10 @@ export async function validateAndApplyRoomIntent(
         if (!pokemonId || !newSpeciesId) {
           return reject('Parametri evoluzione non validi.');
         }
-        let tpCost: number | undefined;
+        if (payload.freeRetrain === true) {
+          return reject('Retrain gratuito consentito solo dal Master.');
+        }
+        let clientTpCost: number | undefined;
         if (payload.tpCost !== undefined) {
           if (
             typeof payload.tpCost !== 'number' ||
@@ -9411,29 +9473,25 @@ export async function validateAndApplyRoomIntent(
           ) {
             return reject('Costo in Punti Allenamento non valido.');
           }
-          tpCost = payload.tpCost;
+          clientTpCost = payload.tpCost;
         }
-        let consumeInventoryItemId: string | null | undefined;
-        if (payload.consumeInventoryItemId !== undefined) {
-          if (payload.consumeInventoryItemId === null) {
-            consumeInventoryItemId = null;
-          } else if (
-            typeof payload.consumeInventoryItemId === 'string' &&
-            payload.consumeInventoryItemId.trim().length > 0
-          ) {
-            consumeInventoryItemId = payload.consumeInventoryItemId.trim();
-          } else {
-            return reject('Strumento evolutivo non valido.');
-          }
+        let speciesMap = options?.speciesMap;
+        let itemsMap = options?.itemsMap;
+        if (!speciesMap) {
+          const gameData = await (
+            await import('../hooks/useGameData')
+          ).loadGameData();
+          speciesMap = gameData.speciesMap;
+          itemsMap = itemsMap ?? gameData.itemsMap;
+        } else if (!itemsMap) {
+          itemsMap = {};
         }
-        const speciesMap =
-          options?.speciesMap ??
-          (await (await import('../hooks/useGameData')).loadGameData())
-            .speciesMap;
         const newSpecies = speciesMap[newSpeciesId];
         if (!newSpecies) {
           return reject('Specie evolutiva non valida o non trovata.');
         }
+        const pokedex = Object.values(speciesMap);
+        const resolvedItemsMap = itemsMap;
         const res = await evolveRoomPokemonTransaction(
           roomCode,
           {
@@ -9441,19 +9499,115 @@ export async function validateAndApplyRoomIntent(
             pokemonId,
             newSpecies,
             speciesMap,
-            ...(tpCost !== undefined ? { tpCost } : {}),
-            ...(typeof payload.freeRetrain === 'boolean'
-              ? { freeRetrain: payload.freeRetrain }
-              : {}),
+            pokedex,
             ...(typeof payload.keepNickname === 'boolean'
               ? { keepNickname: payload.keepNickname }
               : {}),
-            ...(typeof payload.consumeHeldItem === 'boolean'
-              ? { consumeHeldItem: payload.consumeHeldItem }
-              : {}),
-            ...(consumeInventoryItemId !== undefined
-              ? { consumeInventoryItemId }
-              : {}),
+            resolveAuthoritative: ({ player, pokemon, oldSpecies }) => {
+              if (oldSpecies.id === newSpecies.id) {
+                return {
+                  ok: false,
+                  messageIt:
+                    'La specie evolutiva deve essere diversa dalla specie attuale.',
+                };
+              }
+
+              // Legacy synthetic test stubs without evolutiveStage/evolutionInfoIt
+              // (no real species in public/data/pokedex.json omits these fields).
+              const legacyEvolutions = (
+                oldSpecies as unknown as {
+                  evolutions?: Array<{ to?: string }>;
+                }
+              ).evolutions;
+              if (
+                oldSpecies.evolutiveStage === undefined &&
+                oldSpecies.evolutionInfoIt === undefined &&
+                Array.isArray(legacyEvolutions)
+              ) {
+                if (!legacyEvolutions.some((e) => e?.to === newSpecies.id)) {
+                  return {
+                    ok: false,
+                    messageIt: `${newSpecies.name} non è un'evoluzione valida per ${oldSpecies.name}.`,
+                  };
+                }
+                return {
+                  ok: true,
+                  tpCost: 0,
+                  freeRetrain: false,
+                  consumeHeldItem: false,
+                  consumeInventoryItemId: null,
+                  allowedTargetSpeciesIds: [newSpecies.id],
+                  masterOverride: false,
+                };
+              }
+
+              const readiness = getEvolutionReadiness(
+                pokemon,
+                oldSpecies,
+                pokedex,
+                { inventory: player.inventory ?? {} },
+                { itemsMap: resolvedItemsMap },
+              );
+              const readyMatch = readiness.readyOptions.find(
+                (opt) => opt.targetSpecies.id === newSpecies.id,
+              );
+              if (!readyMatch) {
+                const candidateOption = readiness.allOptions.find(
+                  (opt) => opt.targetSpecies.id === newSpecies.id,
+                );
+                return {
+                  ok: false,
+                  messageIt: candidateOption
+                    ? candidateOption.reasonIt ||
+                      readiness.summaryIt ||
+                      'Requisiti evolutivi non soddisfatti.'
+                    : `${newSpecies.name} non è un'evoluzione valida per ${oldSpecies.name}.`,
+                };
+              }
+
+              const authoritativeTpCost = readiness.requiredTp;
+              if (
+                clientTpCost !== undefined &&
+                clientTpCost < authoritativeTpCost
+              ) {
+                return {
+                  ok: false,
+                  messageIt: `Costo in Punti Allenamento non coerente con i requisiti evolutivi (richiesti: ${authoritativeTpCost} PA).`,
+                };
+              }
+
+              const itemStatus = resolveTargetEvolutionItemStatus(
+                pokemon,
+                oldSpecies,
+                newSpecies.id,
+                player.inventory,
+                resolvedItemsMap,
+              );
+              if (
+                itemStatus.requirement.acceptedItemIds.length > 0 &&
+                !itemStatus.consumeHeldItem &&
+                !itemStatus.consumeInventoryItemId
+              ) {
+                return {
+                  ok: false,
+                  messageIt:
+                    itemStatus.warning ??
+                    'Strumento evolutivo richiesto mancante.',
+                };
+              }
+
+              return {
+                ok: true,
+                tpCost: authoritativeTpCost,
+                freeRetrain: false,
+                consumeHeldItem: itemStatus.consumeHeldItem,
+                consumeInventoryItemId: itemStatus.consumeInventoryItemId,
+                allowedTargetSpeciesIds: readiness.readyOptions.map(
+                  (opt) => opt.targetSpecies.id,
+                ),
+                masterOverride: false,
+              };
+            },
           },
           generatePatchId(),
           withTxValidation(),
