@@ -189,6 +189,10 @@ const PRIMARY_BG_RE =
   /(?:^|[\s'"`])(?:[a-z0-9-]+:)*bg-\[var\(--pr-primary\)\](?:\/\d{1,3})?(?=$|[\s'"`},)])/;
 const TEXT_WHITE_RE =
   /(?:^|[\s'"`])(?:[a-z0-9-]+:)*text-white(?:\/\d{1,3})?(?=$|[\s'"`},)])/;
+const SECONDARY_BTN_CLASS_RE =
+  /(?:^|[\s'"`])pr-btn-secondary(?=$|[\s'"`},)])/;
+const HARDCODED_HEX_TEXT_RE =
+  /(?:^|[\s'"`])(?:[a-z0-9-]+:)*text-\[#[0-9a-fA-F]{3,8}\](?:\/\d{1,3})?(?=$|[\s'"`},)])/;
 const HARDCODED_ARENA_BADGE_RE =
   /(?:^|[\s'"`])(?:(?:border|bg|text)-\[#(?:1E6B40|B82525)\](?:\/\d+)?|text-\[var\(--pr-pokedex-red\)\])/i;
 const RAW_TAILWIND_PALETTE_RE =
@@ -261,6 +265,17 @@ function findWhiteOnPrimaryViolations(source: string): string[] {
   const lines = source.split('\n');
   lines.forEach((line, idx) => {
     if (PRIMARY_BG_RE.test(line) && TEXT_WHITE_RE.test(line)) {
+      violations.push(`L${idx + 1}: ${line.trim()}`);
+    }
+  });
+  return violations;
+}
+
+function findSecondaryButtonHardcodedHexTextViolations(source: string): string[] {
+  const violations: string[] = [];
+  const lines = source.split('\n');
+  lines.forEach((line, idx) => {
+    if (SECONDARY_BTN_CLASS_RE.test(line) && HARDCODED_HEX_TEXT_RE.test(line)) {
       violations.push(`L${idx + 1}: ${line.trim()}`);
     }
   });
@@ -583,6 +598,20 @@ describe('WCAG 2.2 AA color contrast guardrails', () => {
           `${themeName} --pr-text (${textHex}) on --pr-pokedex-cream (${creamHex}) = ${ratio.toFixed(2)}:1`,
         ).toBeGreaterThanOrEqual(4.5);
       });
+
+      it('meets WCAG 2.2 SC 1.4.3 (>= 4.5:1) for --pr-accent-crimson-text on .pr-btn-secondary resting (--pr-surface-alt) and hover (--pr-surface-hover) surfaces', () => {
+        const crimsonText = tokens['--pr-accent-crimson-text'];
+        expect(crimsonText, `Missing --pr-accent-crimson-text in ${themeName}`).toBeDefined();
+        for (const surfaceToken of ['--pr-surface-alt', '--pr-surface-hover'] as const) {
+          const bg = tokens[surfaceToken];
+          expect(bg, `Missing ${surfaceToken} in ${themeName}`).toBeDefined();
+          const ratio = contrastRatio(crimsonText, bg);
+          expect(
+            ratio,
+            `${themeName} --pr-accent-crimson-text (${crimsonText}) on ${surfaceToken} (${bg}) = ${ratio.toFixed(2)}:1`,
+          ).toBeGreaterThanOrEqual(4.5);
+        }
+      });
     });
   }
 
@@ -619,9 +648,10 @@ describe('WCAG 2.2 AA color contrast guardrails', () => {
     );
   });
 
-  it('blocks non-text crimson labels and uncalibrated hardcoded bg-[#...] + text-white across all TS/TSX files', () => {
+  it('blocks non-text crimson labels, uncalibrated hardcoded bg-[#...] + text-white, and hardcoded text-[#...] on pr-btn-secondary across all TS/TSX files', () => {
     const crimsonViolations: string[] = [];
     const whiteOnHexViolations: string[] = [];
+    const secondaryBtnHexTextViolations: string[] = [];
 
     for (const [filePath, source] of Object.entries(COMPONENT_SOURCES)) {
       for (const hit of findNonTextCrimsonViolations(source)) {
@@ -629,6 +659,9 @@ describe('WCAG 2.2 AA color contrast guardrails', () => {
       }
       for (const hit of findHardcodedWhiteOnHexViolations(source)) {
         whiteOnHexViolations.push(`${filePath} ${hit}`);
+      }
+      for (const hit of findSecondaryButtonHardcodedHexTextViolations(source)) {
+        secondaryBtnHexTextViolations.push(`${filePath} ${hit}`);
       }
     }
 
@@ -639,6 +672,10 @@ describe('WCAG 2.2 AA color contrast guardrails', () => {
     expect(
       whiteOnHexViolations,
       `Found hardcoded bg-[#...] + text-white with < 4.5:1 contrast:\n${whiteOnHexViolations.join('\n')}`,
+    ).toEqual([]);
+    expect(
+      secondaryBtnHexTextViolations,
+      `Found hardcoded text-[#...] override on pr-btn-secondary:\n${secondaryBtnHexTextViolations.join('\n')}`,
     ).toEqual([]);
   });
 
@@ -836,6 +873,26 @@ describe('WCAG 2.2 AA color contrast guardrails', () => {
     expect(
       findWhiteOnPrimaryViolations(
         '<header className="bg-[#3C3C3B] text-white">Dark Header</header>',
+      ),
+    ).toHaveLength(0);
+    expect(
+      findSecondaryButtonHardcodedHexTextViolations(
+        '<button className="pr-btn-secondary border-[var(--pr-accent-crimson)]/40 px-2.5 py-1 text-xs text-[#FCA5A5]">Reset</button>',
+      ),
+    ).toHaveLength(1);
+    expect(
+      findSecondaryButtonHardcodedHexTextViolations(
+        '<button className="pr-btn-secondary hover:text-[#FCA5A5]">Reset</button>',
+      ),
+    ).toHaveLength(1);
+    expect(
+      findSecondaryButtonHardcodedHexTextViolations(
+        '<button className="pr-btn-secondary border-[var(--pr-accent-crimson)]/40 px-2.5 py-1 text-xs text-[var(--pr-accent-crimson-text)]">Reset</button>',
+      ),
+    ).toHaveLength(0);
+    expect(
+      findSecondaryButtonHardcodedHexTextViolations(
+        '<span className="font-bold text-[#FCA5A5]">• Room Error</span>',
       ),
     ).toHaveLength(0);
   });
