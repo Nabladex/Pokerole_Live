@@ -73,7 +73,6 @@ function MasterQuickStartSection({
 
   return (
     <section
-      role="region"
       aria-label={t('arena.idle.quickStartAria')}
       className="pr-card-editorial pr-sketch-container pr-paper-surface mx-auto max-w-3xl p-5 sm:p-6"
     >
@@ -288,7 +287,6 @@ export function ArenaIdleScreen({
 
   const masterRequestCard = pendingMasterRequest && masterReqLabel && (
     <section
-      role="region"
       aria-label={t('arena.idle.masterRequestAria')}
       className={`pr-card-editorial mx-auto border-2 border-[var(--pr-accent-gold)]/65 ${
         isLivePlayer ? 'max-w-2xl' : 'max-w-3xl'
@@ -411,7 +409,6 @@ export function ArenaIdleScreen({
       <div className="space-y-4">
         {masterRequestCard}
         <section
-          role="region"
           aria-label={t('arena.idle.statusAria')}
           className="pr-card-editorial pr-sketch-container pr-paper-surface mx-auto max-w-2xl p-6 text-center sm:p-8"
         >
