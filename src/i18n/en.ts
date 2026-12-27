@@ -2,7 +2,7 @@ import type { TranslationKey } from './it';
 
 export const enMessages: Record<TranslationKey, string> = {
   // Language
-  'lang.switchLabel': 'Switch language between Italian and English',
+  'lang.switchLabel': 'IT EN: Switch language between Italian and English',
   'lang.switchToEn': 'Active language: Italian (click to switch to English)',
   'lang.switchToIt': 'Active language: English (click to switch to Italian)',
   'lang.italian': 'Italian',
