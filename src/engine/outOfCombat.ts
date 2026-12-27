@@ -2470,6 +2470,7 @@ export function applyMedicineTreatment(input: {
   trainerInventory?: Record<string, number>;
   allowMasterOverride?: boolean;
   isReviveItem?: boolean;
+  isFullReviveItem?: boolean;
 }): {
   ok: boolean;
   updatedPokemon: PokemonInstance;
@@ -2530,6 +2531,7 @@ export function applyMedicineTreatment(input: {
   };
 
   const effectiveSuccesses = Math.max(1, successes);
+  const hasHealLock = Boolean(input.targetPokemon.healLockedUntilNextDay);
   if (input.mode === 'lethal') {
     const prev = input.targetPokemon.lethalDamage ?? 0;
     if (prev <= 0) {
@@ -2538,6 +2540,14 @@ export function applyMedicineTreatment(input: {
         updatedPokemon: input.targetPokemon,
         ...(updatedInventory ? { updatedInventory } : {}),
         summaryIt: `${input.targetPokemon.nickname} non ha Danni Letali da curare.`,
+      };
+    }
+    if (hasHealLock && !allowOverride) {
+      return {
+        ok: false,
+        updatedPokemon: input.targetPokemon,
+        ...(updatedInventory ? { updatedInventory } : {}),
+        summaryIt: `${input.targetPokemon.nickname} ha già usato Pozione Max o Ricarica Totale oggi e non può ricevere altre cure fino al giorno successivo (Override Master disponibile).`,
       };
     }
     const healed = Math.min(prev, effectiveSuccesses);
@@ -2553,6 +2563,10 @@ export function applyMedicineTreatment(input: {
       ...(updatedInventory ? { updatedInventory } : {}),
       summaryIt: `${input.targetPokemon.nickname}: curati ${healed} Danni Letali tramite Medicina${
         nextLethal > 0 ? ' (ferite residue stabilizzate)' : ''
+      }${
+        hasHealLock && allowOverride
+          ? ' (Override Master: ignorato blocco cure fino al giorno successivo)'
+          : ''
       }.`,
     };
   }
@@ -2582,7 +2596,11 @@ export function applyMedicineTreatment(input: {
 
   const isRevive =
     Boolean(input.isReviveItem) ||
+    Boolean(input.isFullReviveItem) ||
     Boolean(consumedId && /revitalizz|revive/i.test(consumedId));
+  const isFullRevive =
+    Boolean(input.isFullReviveItem) ||
+    Boolean(consumedId && /(?:revitalizzante-max|max-revive)/i.test(consumedId));
   if (input.targetPokemon.currentHp <= 0 && !isRevive) {
     return {
       ok: false,
@@ -2591,7 +2609,6 @@ export function applyMedicineTreatment(input: {
       summaryIt: `${input.targetPokemon.nickname} è KO: serve un Revitalizzante per rianimarlo.`,
     };
   }
-  const hasHealLock = Boolean(input.targetPokemon.healLockedUntilNextDay) && !isRevive;
   if (hasHealLock && !allowOverride) {
     return {
       ok: false,
@@ -2609,10 +2626,12 @@ export function applyMedicineTreatment(input: {
     };
   }
 
-  const hpGain = Math.min(
-    Math.max(0, input.targetMaxHp - input.targetPokemon.currentHp),
-    effectiveSuccesses * 2,
-  );
+  const missingHp = Math.max(0, input.targetMaxHp - input.targetPokemon.currentHp);
+  const hpGain = isFullRevive
+    ? missingHp
+    : isRevive
+      ? Math.min(missingHp, 1)
+      : Math.min(missingHp, effectiveSuccesses * 2);
   const nextHp = Math.max(
     input.targetPokemon.currentHp,
     Math.min(input.targetMaxHp, input.targetPokemon.currentHp + hpGain),

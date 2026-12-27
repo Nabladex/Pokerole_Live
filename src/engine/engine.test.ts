@@ -12332,8 +12332,20 @@ describe('Wave 2 — Blocco 2F: Allenatore, TurnTracker, Manovre & Fuori Combatt
       trainerInventory: { revitalizzante: 1 },
     });
     expect(reviveOnKo.ok).toBe(true);
-    expect(reviveOnKo.updatedPokemon.currentHp).toBe(4);
+    expect(reviveOnKo.updatedPokemon.currentHp).toBe(1);
     expect(reviveOnKo.updatedInventory?.revitalizzante).toBeUndefined();
+
+    const maxReviveOnKo = applyMedicineTreatment({
+      targetPokemon: koMon,
+      targetMaxHp: 8,
+      successes: 1,
+      mode: 'hp',
+      consumedItemId: 'revitalizzante-max',
+      trainerInventory: { 'revitalizzante-max': 1 },
+    });
+    expect(maxReviveOnKo.ok).toBe(true);
+    expect(maxReviveOnKo.updatedPokemon.currentHp).toBe(8);
+    expect(maxReviveOnKo.updatedInventory?.['revitalizzante-max']).toBeUndefined();
 
     // Non taglia i PS di un Pokémon Dynamax (currentHp > targetMaxHp)
     const dynamaxMon = { ...healthyMon, currentHp: 18 };
@@ -24465,7 +24477,7 @@ describe('Corebook v3.0 out-of-combat recovery alignment (Medicine Acume, heal l
     expect(res.succeeded).toBe(true);
   });
 
-  it('applyMedicineTreatment guards non-revive HP healing on healLockedUntilNextDay with Master override and keeps revive/status/lethal allowed', () => {
+  it('applyMedicineTreatment enforces healLockedUntilNextDay on hp, lethal, and Revive checks with Master override, keeps status allowed, and caps standard Revive to 1 PS', () => {
     const lockedMon = createPokemonFromSpecies(speciesMap.pikachu, 'rookie', movesMap);
     lockedMon.nickname = 'Sparky';
     lockedMon.currentHp = 2;
@@ -24473,7 +24485,7 @@ describe('Corebook v3.0 out-of-combat recovery alignment (Medicine Acume, heal l
     lockedMon.lethalDamage = 2;
     lockedMon.statuses = [{ id: 'poison', roundsElapsed: 1, treatmentSuccesses: 0 }];
 
-    // Blocked without Master override; inventory item must not be consumed
+    // HP healing blocked without Master override; inventory item must not be consumed
     const blocked = applyMedicineTreatment({
       targetPokemon: lockedMon,
       targetMaxHp: 6,
@@ -24488,7 +24500,7 @@ describe('Corebook v3.0 out-of-combat recovery alignment (Medicine Acume, heal l
     expect(blocked.summaryIt).toContain('Pozione Max');
     expect(blocked.summaryIt).toContain('Override Master');
 
-    // Allowed with Master override; notes override in summaryIt
+    // HP healing allowed with Master override; notes override in summaryIt
     const overridden = applyMedicineTreatment({
       targetPokemon: lockedMon,
       targetMaxHp: 6,
@@ -24503,7 +24515,7 @@ describe('Corebook v3.0 out-of-combat recovery alignment (Medicine Acume, heal l
     expect(overridden.updatedInventory?.pozione).toBe(1);
     expect(overridden.summaryIt).toContain('Override Master');
 
-    // Status and lethal treatments remain allowed on locked Pokémon
+    // Status treatments remain exempt from the HP heal lock
     const statusRes = applyMedicineTreatment({
       targetPokemon: lockedMon,
       targetMaxHp: 6,
@@ -24513,26 +24525,81 @@ describe('Corebook v3.0 out-of-combat recovery alignment (Medicine Acume, heal l
     expect(statusRes.ok).toBe(true);
     expect(statusRes.updatedPokemon.statuses).toEqual([]);
 
-    const lethalRes = applyMedicineTreatment({
+    // Lethal treatment blocked without Master override; inventory item must not be consumed
+    const lethalBlocked = applyMedicineTreatment({
       targetPokemon: lockedMon,
       targetMaxHp: 6,
       successes: 1,
       mode: 'lethal',
+      consumedItemId: 'pozione',
+      trainerInventory: { pozione: 2 },
     });
-    expect(lethalRes.ok).toBe(true);
-    expect(lethalRes.updatedPokemon.lethalDamage).toBe(1);
+    expect(lethalBlocked.ok).toBe(false);
+    expect(lethalBlocked.updatedPokemon.lethalDamage).toBe(2);
+    expect(lethalBlocked.updatedInventory?.pozione).toBe(2);
+    expect(lethalBlocked.summaryIt).toContain('Override Master');
 
-    // Revive items on a KO locked Pokémon remain allowed
+    // Lethal treatment allowed with Master override; notes override in summaryIt
+    const lethalOverride = applyMedicineTreatment({
+      targetPokemon: lockedMon,
+      targetMaxHp: 6,
+      successes: 1,
+      mode: 'lethal',
+      consumedItemId: 'pozione',
+      trainerInventory: { pozione: 2 },
+      allowMasterOverride: true,
+    });
+    expect(lethalOverride.ok).toBe(true);
+    expect(lethalOverride.updatedPokemon.lethalDamage).toBe(1);
+    expect(lethalOverride.updatedInventory?.pozione).toBe(1);
+    expect(lethalOverride.summaryIt).toContain('Override Master');
+
+    // Revive items on a KO locked Pokémon are blocked without Master override
     const koLockedMon = { ...lockedMon, currentHp: 0 };
-    const reviveRes = applyMedicineTreatment({
+    const reviveBlocked = applyMedicineTreatment({
+      targetPokemon: koLockedMon,
+      targetMaxHp: 6,
+      successes: 3,
+      mode: 'hp',
+      consumedItemId: 'revitalizzante',
+      trainerInventory: { revitalizzante: 1 },
+      isReviveItem: true,
+    });
+    expect(reviveBlocked.ok).toBe(false);
+    expect(reviveBlocked.updatedPokemon.currentHp).toBe(0);
+    expect(reviveBlocked.updatedInventory?.revitalizzante).toBe(1);
+    expect(reviveBlocked.summaryIt).toContain('Override Master');
+
+    // Standard Revive with Master override succeeds with override note and caps recovery to 1 PS
+    const reviveOverride = applyMedicineTreatment({
+      targetPokemon: koLockedMon,
+      targetMaxHp: 6,
+      successes: 3,
+      mode: 'hp',
+      consumedItemId: 'revitalizzante',
+      trainerInventory: { revitalizzante: 1 },
+      isReviveItem: true,
+      allowMasterOverride: true,
+    });
+    expect(reviveOverride.ok).toBe(true);
+    expect(reviveOverride.updatedPokemon.currentHp).toBe(1);
+    expect(reviveOverride.updatedInventory?.revitalizzante).toBeUndefined();
+    expect(reviveOverride.summaryIt).toContain('Override Master');
+
+    // Revitalizzante Max restores full HP (with Master override when heal-locked)
+    const maxReviveOverride = applyMedicineTreatment({
       targetPokemon: koLockedMon,
       targetMaxHp: 6,
       successes: 1,
       mode: 'hp',
+      consumedItemId: 'revitalizzante-max',
+      trainerInventory: { 'revitalizzante-max': 1 },
       isReviveItem: true,
+      allowMasterOverride: true,
     });
-    expect(reviveRes.ok).toBe(true);
-    expect(reviveRes.updatedPokemon.currentHp).toBe(2);
+    expect(maxReviveOverride.ok).toBe(true);
+    expect(maxReviveOverride.updatedPokemon.currentHp).toBe(6);
+    expect(maxReviveOverride.updatedInventory?.['revitalizzante-max']).toBeUndefined();
   });
 
   it('runCampRest enforces healLockedUntilNextDay on sub-24h rests, clears lock and recharges Mega Key Stone on 24h+ rests, and supports masterFullRecovery', () => {

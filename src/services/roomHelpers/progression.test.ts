@@ -431,6 +431,74 @@ describe('roomHelpers/progression', () => {
         },
       ]);
     });
+
+    it('persists players.${pid}.trainerSheet HP, Willpower, and status recovery on manual new-day tick', () => {
+      const base = makeTestRoomDoc();
+      const alice = base.players.plr_alice;
+      const docWithSheet = makeTestRoomDoc({
+        players: {
+          ...base.players,
+          plr_alice: {
+            ...alice,
+            trainerSheet: {
+              vitality: 2,
+              insight: 2,
+              currentHp: 1,
+              currentWill: 1,
+              statuses: [{ id: 'poison', roundsElapsed: 2, treatmentSuccesses: 0 }],
+            },
+          },
+        },
+      });
+
+      const res = applyManualNewDayTickInRoomDoc(
+        docWithSheet,
+        {
+          targetPlayerIds: ['plr_alice'],
+          options: {
+            ...DEFAULT_MANUAL_NEW_DAY_OPTIONS,
+            days: 2,
+            applyLongRest: true,
+          },
+          speciesMap: {},
+        },
+        'patch-day-trainer-sheet',
+        1700000025000,
+      );
+
+      expect(res.applied).toBe(true);
+      const persistedSheet = res.firestoreFields['players.plr_alice.trainerSheet'] as
+        | { currentHp?: number; currentWill?: number; statuses?: unknown[] }
+        | undefined;
+      expect(persistedSheet).toBeDefined();
+      expect(persistedSheet?.currentHp).toBeGreaterThan(1);
+      expect(persistedSheet?.currentWill).toBeGreaterThan(1);
+      expect(persistedSheet?.statuses).toEqual([
+        { id: 'poison', roundsElapsed: 2, treatmentSuccesses: 0 },
+      ]);
+      expect(Object.values(persistedSheet ?? {}).every((v) => v !== undefined)).toBe(true);
+
+      const fullRes = applyManualNewDayTickInRoomDoc(
+        docWithSheet,
+        {
+          targetPlayerIds: ['plr_alice'],
+          options: {
+            ...DEFAULT_MANUAL_NEW_DAY_OPTIONS,
+            days: 1,
+            applyLongRest: true,
+            masterFullRecovery: true,
+          },
+          speciesMap: {},
+        },
+        'patch-day-trainer-sheet-full',
+        1700000026000,
+      );
+      expect(fullRes.applied).toBe(true);
+      const fullSheet = fullRes.firestoreFields['players.plr_alice.trainerSheet'] as
+        | { currentHp?: number; currentWill?: number; statuses?: unknown[] }
+        | undefined;
+      expect(fullSheet?.statuses).toEqual([]);
+    });
   });
 
   describe('egg creation and adjustment bounds in roomDocs', () => {

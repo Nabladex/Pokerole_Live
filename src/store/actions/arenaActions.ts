@@ -1,3 +1,4 @@
+import { resolveBallFetchEndOfBattle } from '../../engine/capture';
 import { applyNonStackingStatChange } from '../../engine/combat';
 import { cleanPokemonAfterBattle } from '../../engine/encounters';
 import type { BatonPassPayload } from '../../engine/moveFormulas';
@@ -674,14 +675,6 @@ export function completeBattleWithRewards(
       (payload.participantPokemonIds ?? []).filter(Boolean),
     );
 
-    const nextTrainer =
-      payload.grantRewards && moneyDelta !== 0
-        ? {
-            ...state.trainer,
-            money: Math.max(0, sanitizeFiniteInt(state.trainer.money) + moneyDelta),
-          }
-        : state.trainer;
-
     const nextTeam = state.team.map((pkmn) => {
       let updated = pkmn;
       if (
@@ -702,6 +695,31 @@ export function completeBattleWithRewards(
       }
       return updated;
     });
+
+    const ballFetchRes = resolveBallFetchEndOfBattle({
+      team: nextTeam.map((pokemon) => ({ pokemon })),
+    });
+
+    let nextTrainer =
+      payload.grantRewards && moneyDelta !== 0
+        ? {
+            ...state.trainer,
+            money: Math.max(0, sanitizeFiniteInt(state.trainer.money) + moneyDelta),
+          }
+        : state.trainer;
+
+    if (ballFetchRes.triggered) {
+      const nextInventory: Record<string, number> = {
+        ...(nextTrainer.inventory ?? {}),
+      };
+      for (const find of ballFetchRes.finds) {
+        nextInventory[find.ballId] = (nextInventory[find.ballId] ?? 0) + 1;
+      }
+      nextTrainer = {
+        ...nextTrainer,
+        inventory: nextInventory,
+      };
+    }
 
     const nextWildRoster = payload.cleanArena
       ? state.wildRoster.map(cleanPokemonAfterBattle)
@@ -765,6 +783,14 @@ export function completeBattleWithRewards(
       text: summaryText,
     };
 
+    const ballFetchLogs: CombatLogEntry[] = ballFetchRes.notesIt.map((note, idx) => ({
+      id: `log-${Date.now()}-bf-${idx}-${Math.random().toString(36).slice(2, 6)}`,
+      timestamp: logEntry.timestamp,
+      round: nextArena.round,
+      kind: 'info',
+      text: `🎾 ${note}`,
+    }));
+
     return {
       trainer: nextTrainer,
       team: nextTeam,
@@ -773,7 +799,10 @@ export function completeBattleWithRewards(
       weather: nextWeather,
       arena: {
         ...nextArena,
-        combatLog: [logEntry, ...(nextArena.combatLog ?? [])].slice(0, 40),
+        combatLog: [...ballFetchLogs, logEntry, ...(nextArena.combatLog ?? [])].slice(
+          0,
+          40,
+        ),
       },
     };
   });

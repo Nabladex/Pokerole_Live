@@ -55,7 +55,9 @@ import {
   DEFAULT_ROOM_PLAYER_MONEY,
   MAX_ACTIVE_TEAM_SIZE,
   buildRoomCombatants,
+  buildSyntheticTrainerFromRoomPlayer,
   buildUniquePokemonInstanceId,
+  extractTrainerSheetFromTrainer,
   generatePatchId,
   makeCombatantRef,
   makeLocalLogEntry,
@@ -1835,13 +1837,7 @@ export function applyGroupRestInRoomDoc(
     const entry = normalized.players[pid];
     if (!entry) continue;
 
-    const tempTrainer = normalizeTrainer({
-      name: entry.trainerName,
-      rank: entry.trainerRank,
-      money: entry.money ?? DEFAULT_ROOM_PLAYER_MONEY,
-      inventory: entry.inventory ?? {},
-      megaCharges: entry.megaCharges ?? 10,
-    });
+    const tempTrainer = buildSyntheticTrainerFromRoomPlayer(entry);
 
     const restRes = runPartyRest(
       tempTrainer,
@@ -1855,12 +1851,22 @@ export function applyGroupRestInRoomDoc(
     const patchId = patchIdFactory();
     const nextInv = restRes.updatedTrainer.inventory ?? {};
     const hasCustomInv = entry.inventory !== undefined || restRes.foodConsumed > 0;
+    const trainerStateChanged =
+      restRes.updatedTrainer.currentHp !== tempTrainer.currentHp ||
+      restRes.updatedTrainer.currentWill !== tempTrainer.currentWill ||
+      JSON.stringify(restRes.updatedTrainer.statuses ?? []) !==
+        JSON.stringify(tempTrainer.statuses ?? []);
+    const nextTrainerSheet =
+      entry.trainerSheet !== undefined || trainerStateChanged
+        ? stripUndefined(extractTrainerSheetFromTrainer(restRes.updatedTrainer))
+        : undefined;
 
     const updated: RoomPlayerEntry = {
       ...entry,
       team: restRes.updatedTeam,
       megaCharges: restRes.updatedTrainer.megaCharges,
       ...(hasCustomInv ? { inventory: nextInv } : {}),
+      ...(nextTrainerSheet ? { trainerSheet: nextTrainerSheet } : {}),
       updatedAt: now,
       lastPatchId: patchId,
     };
@@ -1873,6 +1879,9 @@ export function applyGroupRestInRoomDoc(
       restRes.updatedTrainer.megaCharges;
     if (hasCustomInv) {
       firestoreFields[`players.${pid}.inventory`] = nextInv;
+    }
+    if (nextTrainerSheet) {
+      firestoreFields[`players.${pid}.trainerSheet`] = nextTrainerSheet;
     }
     firestoreFields[`players.${pid}.updatedAt`] = now;
     firestoreFields[`players.${pid}.lastPatchId`] = patchId;

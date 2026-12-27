@@ -12,6 +12,7 @@ import {
   resolveStanceChangeBeforeMove,
   type ExtremeWeatherBattlefieldState,
 } from '../../engine/abilities';
+import { resolveBallFetchEndOfBattle } from '../../engine/capture';
 import {
   applyNonStackingStatChange,
   type DamageRollResult,
@@ -1884,12 +1885,17 @@ export function completeBattleWithRewardsInRoomDoc(
 
   const affectedPlayerIds: string[] = [];
   let updatedPokemonCount = 0;
+  const ballFetchNotes: string[] = [];
 
   for (const [pid, entry] of Object.entries(normalizedDoc.players ?? {})) {
     const isTarget = targetSet.has(pid);
     let playerDirty = false;
+    let inventoryDirty = false;
     let nextMoney = entry.money ?? DEFAULT_ROOM_PLAYER_MONEY;
     let nextTeam = Array.isArray(entry.team) ? entry.team : [];
+    const nextInventory: Record<string, number> = {
+      ...(entry.inventory ?? {}),
+    };
 
     if (payload.grantRewards && isTarget && moneyDelta !== 0) {
       nextMoney = Math.max(0, nextMoney + moneyDelta);
@@ -1926,11 +1932,30 @@ export function completeBattleWithRewardsInRoomDoc(
       return updated;
     });
 
+    if (isTarget) {
+      const ballFetchRes = resolveBallFetchEndOfBattle({
+        team: nextTeam.map((pokemon) => ({ pokemon })),
+      });
+      if (ballFetchRes.triggered) {
+        for (const find of ballFetchRes.finds) {
+          nextInventory[find.ballId] = (nextInventory[find.ballId] ?? 0) + 1;
+        }
+        inventoryDirty = true;
+        playerDirty = true;
+        for (const note of ballFetchRes.notesIt) {
+          ballFetchNotes.push(`[${entry.trainerName}] ${note}`);
+        }
+      }
+    }
+
     if (playerDirty) {
       affectedPlayerIds.push(pid);
       firestoreFields[`players.${pid}.team`] = nextTeam;
       if (payload.grantRewards && isTarget && moneyDelta !== 0) {
         firestoreFields[`players.${pid}.money`] = nextMoney;
+      }
+      if (inventoryDirty) {
+        firestoreFields[`players.${pid}.inventory`] = nextInventory;
       }
       firestoreFields[`players.${pid}.updatedAt`] = now;
       firestoreFields[`players.${pid}.lastPatchId`] = patchIdFactory();
@@ -1993,9 +2018,16 @@ export function completeBattleWithRewardsInRoomDoc(
     payload.logMessage?.trim() ||
     `🏁 Fine lotta${rewardParts.length > 0 ? ` — Ricompense: ${rewardParts.join(', ')}` : ''}${payload.cleanArena ? ' (Arena ripulita)' : ''}.`;
   const logEntry = makeLocalLogEntry(nextArena.round, 'round', summaryText, now);
+  const ballFetchLogEntries = ballFetchNotes.map((note) =>
+    makeLocalLogEntry(nextArena.round, 'info', `🎾 ${note}`, now),
+  );
   nextArena = {
     ...nextArena,
-    combatLog: [logEntry, ...(nextArena.combatLog ?? [])].slice(0, 40),
+    combatLog: [
+      ...ballFetchLogEntries,
+      logEntry,
+      ...(nextArena.combatLog ?? []),
+    ].slice(0, 40),
   };
 
   firestoreFields.arena = nextArena;
