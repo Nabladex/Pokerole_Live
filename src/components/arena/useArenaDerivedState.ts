@@ -13,9 +13,9 @@ import {
   createEmptyBattlefield,
   getCombatDisobedienceInfo,
   getNextActionNumberForEntry,
+  lockStanceForRound,
   normalizeSceneClock,
   normalizeTrainer,
-  shouldRestoreIceFace,
   sortTurnEntries,
   type BatonPassPayload,
   type AccuracyRollResult,
@@ -1189,32 +1189,29 @@ export function useArenaDerivedState(data: GameData) {
     [isLive, appendRoomLog, appendCombatLog],
   );
 
-  const restoreIceFaceOnHail = () => {
-    const candidateIds = new Set<string>();
-    if (attackerRefId) candidateIds.add(attackerRefId);
-    if (defenderRefId) candidateIds.add(defenderRefId);
-    for (const id of activeBattlefield.allySideIds ?? []) {
-      if (id) candidateIds.add(id);
-    }
-    for (const id of activeBattlefield.foeSideIds ?? []) {
-      if (id) candidateIds.add(id);
-    }
-    for (const refId of candidateIds) {
-      const mon = combatantsById[refId];
-      if (!mon || mon.currentHp <= 0) continue;
-      if (shouldRestoreIceFace(mon, 'hail')) {
-        mutateCombatantPokemon(refId, (p) => ({
-          ...p,
-          iceFaceBroken: false,
-          iceFaceHp: 2,
-        }));
-        logCombatEvent(
-          'status',
-          `❄️ ${mon.nickname}: Gelofaccia ripristinata dalla Neve/Grandine!`,
-        );
+  // Corebook v3.0 [p. 566]: Gelofaccia restores only at end of round after staying
+  // one full round under Hail ('hail') or Snow ('snow') via advanceIceFaceEndOfRound.
+  // Kept as a no-op export for backward compatibility with callers.
+  const restoreIceFaceOnHail = () => {};
+
+  const lockCombatantStanceForRound = useCallback(
+    (refId: string, bladeFormeActive: boolean) => {
+      const target = combatantsById[refId];
+      if (!target) return;
+      const locked = lockStanceForRound(
+        target,
+        bladeFormeActive,
+        activeArena.round,
+      );
+      if (locked.updatedPokemon !== target) {
+        mutateCombatantPokemon(refId, locked.updatedPokemon);
       }
-    }
-  };
+      if (locked.logText) {
+        logCombatEvent('status', locked.logText);
+      }
+    },
+    [activeArena.round, combatantsById, logCombatEvent, mutateCombatantPokemon],
+  );
 
   const applyWeatherChangeUnified = (w: WeatherId, roundsOverride?: number) => {
     const nextWeatherRounds =
@@ -1230,9 +1227,6 @@ export function useArenaDerivedState(data: GameData) {
     }
     if (nextWeatherRounds !== weatherRoundsLeft) {
       patchBattlefield({ weatherRoundsLeft: nextWeatherRounds });
-    }
-    if (w === 'hail') {
-      restoreIceFaceOnHail();
     }
   };
 
@@ -1298,20 +1292,52 @@ export function useArenaDerivedState(data: GameData) {
     (
       pokemon: PokemonInstance,
       species: typeof attackerSpecies,
+      options?: {
+        opposingPokemon?: readonly (PokemonInstance | null | undefined)[];
+        masterOverride?: boolean;
+      },
     ): { pokemon: PokemonInstance; logText: string | null } => {
       if (!species) return { pokemon, logText: null };
+      let resolvedOpponents = options?.opposingPokemon;
+      if (resolvedOpponents === undefined) {
+        const allyMons = [
+          ...(attacker ? [attacker] : []),
+          ...(activeBattlefield.allySideIds ?? []).map((id) => combatantsById[id]),
+        ].filter((m): m is PokemonInstance => Boolean(m && m.currentHp > 0));
+        const foeMons = [
+          ...(defender ? [defender] : []),
+          ...(activeBattlefield.foeSideIds ?? []).map((id) => combatantsById[id]),
+        ].filter((m): m is PokemonInstance => Boolean(m && m.currentHp > 0));
+        const isAlly = allyMons.some((m) => m.instanceId === pokemon.instanceId);
+        resolvedOpponents = isAlly ? foeMons : allyMons;
+      }
       const berry = tryTriggerHeldBerry(
         pokemon,
         species,
         activeDefenseMode,
         data.itemsMap,
+        {
+          opposingPokemon: resolvedOpponents,
+          envChallenge: activeBattlefield.envChallenge,
+          masterOverride: options?.masterOverride,
+        },
       );
       return {
         pokemon: berry.triggered ? berry.updatedPokemon : pokemon,
-        logText: berry.triggered ? berry.logText : null,
+        logText:
+          berry.triggered || berry.suppressedByAbility ? berry.logText : null,
       };
     },
-    [activeDefenseMode, data.itemsMap],
+    [
+      activeBattlefield.allySideIds,
+      activeBattlefield.envChallenge,
+      activeBattlefield.foeSideIds,
+      activeDefenseMode,
+      attacker,
+      combatantsById,
+      data.itemsMap,
+      defender,
+    ],
   );
 
   const resolveTrainerEntryHp = useCallback(
@@ -1677,6 +1703,7 @@ export function useArenaDerivedState(data: GameData) {
     replaceCombatantPokemon,
     logCombatEvent,
     restoreIceFaceOnHail,
+    lockCombatantStanceForRound,
     applyWeatherChangeUnified,
     patchLiveBattle,
     applyHeldBerryCheck,

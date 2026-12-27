@@ -4,6 +4,7 @@ import { calculateDerivedStats } from './ranks';
 import type {
   BerryAutoTriggerCondition,
   DefenseRuleMode,
+  EnvChallengeId,
   HeldItemEffect,
   ItemData,
   MoveData,
@@ -465,6 +466,7 @@ export type UnnerveOpponentPokemon = Pick<
 
 export interface HeldBerryTriggerOptions {
   opposingPokemon?: readonly (UnnerveOpponentPokemon | null | undefined)[];
+  envChallenge?: EnvChallengeId;
   masterOverride?: boolean;
 }
 
@@ -543,6 +545,19 @@ export function tryTriggerHeldBerry(
   }
 
   const itemName = item?.nameIt ?? fallback?.nameIt ?? heldId;
+
+  if (
+    options?.envChallenge === 'final-destination' &&
+    !options?.masterOverride
+  ) {
+    return {
+      triggered: false,
+      consumedItemId: null,
+      updatedPokemon: pokemon,
+      logText:
+        "Destinazione Finale: l'uso di Strumenti non è consentito in questo ambiente (usa Override Master per aggirare).",
+    };
+  }
 
   const unnerveCheck = isBerrySuppressedByUnnerve(options?.opposingPokemon, {
     masterOverride: options?.masterOverride,

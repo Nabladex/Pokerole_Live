@@ -23,7 +23,11 @@ import {
 import { rollDicePool } from './dice';
 import { getHeldItemEffect, isHeldItemActive } from './heldItems';
 import { calculateDerivedStats } from './ranks';
-import { hasPermanentStatusProblem, isTemporaryStatus } from './statuses';
+import {
+  hasEffectiveSleepStatus,
+  hasPermanentStatusProblem,
+  isTemporaryStatus,
+} from './statuses';
 import { checkMaxImmunity } from './transformations';
 
 // ---------------------------------------------------------------------------
@@ -940,7 +944,7 @@ const REGISTRY_ENTRIES: readonly MoveFormulaSpec[] = [
   {
     id: 'svegliopacca',
     resolveDynamicBonus: (input) =>
-      input.defender.statuses.some((s) => s.id === 'sleep')
+      hasEffectiveSleepStatus(input.defender)
         ? {
             bonusDice: 2,
             notes: ['Svegliopacca (+2 bersaglio Addormentato)'],

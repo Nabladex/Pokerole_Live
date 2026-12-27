@@ -170,6 +170,7 @@ export interface InflictStatusOptions {
   disabledMoveId?: string;
   isSelfInflicted?: boolean;
   fieldContext?: AbilityFieldContext;
+  activePokemon?: readonly (PokemonInstance | null | undefined)[];
 }
 
 export interface InflictStatusResult {
@@ -223,9 +224,30 @@ export function inflictStatus(
   ) {
     masterOverrideWarningIt = `Override Master: immunità di Tipo a ${STATUS_LABELS_IT[statusId]} ignorata.`;
   }
+  const activePokemonList =
+    options?.activePokemon ??
+    (options?.fieldContext
+      ? [
+          ...(options.fieldContext.allies ?? []),
+          ...(options.fieldContext.opponents ?? []),
+        ].filter(
+          (entry): entry is PokemonInstance =>
+            typeof entry === 'object' && entry !== null,
+        )
+      : undefined);
+  const weatherCtx = {
+    subject: pokemon,
+    activePokemon: activePokemonList,
+    itemsMap: options?.itemsMap,
+    masterOverride: options?.masterOverride,
+  };
+  const effectiveWeather = getEffectiveWeatherForPokemon(
+    options?.weather ?? options?.fieldContext?.weather,
+    weatherCtx,
+  );
   const abImmunity = checkStatusImmunityByAbility(pokemon, statusId, {
     attackerAbility: options?.attackerAbility,
-    weather: options?.weather ?? options?.fieldContext?.weather,
+    weather: effectiveWeather,
     isSelfInflicted: options?.isSelfInflicted,
     fieldContext: options?.fieldContext,
   });
@@ -309,9 +331,11 @@ export function inflictStatus(
       targetId = 'burn3';
     }
 
-    const weatherImm = checkWeatherStatusImmunity(options?.weather, targetId, {
-      masterOverride: options?.masterOverride,
-    });
+    const weatherImm = checkWeatherStatusImmunity(
+      options?.weather,
+      targetId,
+      weatherCtx,
+    );
     if (weatherImm.blocked) {
       return {
         applied: false,
@@ -346,9 +370,11 @@ export function inflictStatus(
     );
     nextStatuses.push({ id: targetId, roundsElapsed: 0, treatmentSuccesses: 0 });
   } else {
-    const weatherImm = checkWeatherStatusImmunity(options?.weather, statusId, {
-      masterOverride: options?.masterOverride,
-    });
+    const weatherImm = checkWeatherStatusImmunity(
+      options?.weather,
+      statusId,
+      weatherCtx,
+    );
     if (weatherImm.blocked) {
       return {
         applied: false,
@@ -395,7 +421,7 @@ export function inflictStatus(
         };
       }
       if (statusId === 'frozen') {
-        const iceStats = getFreezeIceBlockStats(options?.weather);
+        const iceStats = getFreezeIceBlockStats(options?.weather, weatherCtx);
         nextStatuses.push({
           id: 'frozen',
           roundsElapsed: 0,
@@ -408,8 +434,8 @@ export function inflictStatus(
     }
   }
 
-  const effectiveAb = getEffectiveAbilityId(pokemon);
-  const magicGuard = isImmuneToIndirectDamage(pokemon);
+  const effectiveAb = getEffectiveAbilityId(pokemon, options?.fieldContext);
+  const magicGuard = isImmuneToIndirectDamage(pokemon, options?.fieldContext);
   const poisonHealImmune =
     effectiveAb === 'velencura' &&
     (targetId === 'poison' || targetId === 'badlyPoisoned');
@@ -503,19 +529,35 @@ export function processEndOfRoundStatuses(
   let shedSkinCuredStatus: StatusAilmentId | undefined;
   const events: string[] = [];
   const rng = options?.rng ?? Math.random;
-  const magicGuard = isImmuneToIndirectDamage(pokemon);
-  const effectiveAb = getEffectiveAbilityId(pokemon);
+  const effectiveWeather = getEffectiveWeatherForPokemon(options?.weather, {
+    subject: pokemon,
+    activePokemon: options?.activePokemon,
+    itemsMap: options?.itemsMap,
+  });
+  const eorOpponents = (options?.opposingPokemon ?? []).filter(
+    (m): m is PokemonInstance =>
+      m != null && m.currentHp > 0 && m.instanceId !== pokemon.instanceId,
+  );
+  const eorOpponentIds = new Set(eorOpponents.map((m) => m.instanceId));
+  const eorAllies = (options?.activePokemon ?? []).filter(
+    (m): m is PokemonInstance =>
+      m != null &&
+      m.currentHp > 0 &&
+      m.instanceId !== pokemon.instanceId &&
+      !eorOpponentIds.has(m.instanceId),
+  );
+  const eorFieldContext: AbilityFieldContext | undefined =
+    eorAllies.length > 0 || eorOpponents.length > 0
+      ? { allies: eorAllies, opponents: eorOpponents, weather: effectiveWeather }
+      : undefined;
+  const magicGuard = isImmuneToIndirectDamage(pokemon, eorFieldContext);
+  const effectiveAb = getEffectiveAbilityId(pokemon, eorFieldContext);
   const hasHeatproof = effectiveAb === 'antifuoco';
   const hasPoisonHeal = effectiveAb === 'velencura';
   const hasIceBody = effectiveAb === 'corpogelo';
   const hasDrySkin = effectiveAb === 'dry-skin';
   const hasRainDish = effectiveAb === 'rain-dish';
   const hasSolarPower = effectiveAb === 'solar-power';
-  const effectiveWeather = getEffectiveWeatherForPokemon(options?.weather, {
-    subject: pokemon,
-    activePokemon: options?.activePokemon,
-    itemsMap: options?.itemsMap,
-  });
 
   const effectiveTypes: PokemonType[] = species
     ? getEffectiveStatusTypes(species, options?.activeTransform)
@@ -676,18 +718,30 @@ export function processEndOfRoundStatuses(
 
   // Sogniamari (Bad Dreams) — Corebook v3.0 ITA [p. 587]:
   // Alla fine del Round, infligge 1 Danno Neutrale a chiunque sia afflitto da Sonno.
-  if (nextHp > 0 && hasEffectiveSleepStatus(nextPokemon)) {
+  if (nextHp > 0 && hasEffectiveSleepStatus(nextPokemon, eorFieldContext)) {
     const badDreamsCandidates: Array<PokemonInstance | null | undefined> = [
       ...(options?.opposingPokemon ?? []),
       ...(options?.activePokemon ?? []),
     ];
-    const badDreamsSource = badDreamsCandidates.find(
-      (other) =>
-        Boolean(other) &&
-        other!.currentHp > 0 &&
-        other!.instanceId !== pokemon.instanceId &&
-        hasAbility(getEffectiveAbilityId(other!), 'sogniamari', 'bad-dreams'),
-    );
+    const badDreamsSource = badDreamsCandidates.find((other) => {
+      if (
+        !other ||
+        other.currentHp <= 0 ||
+        other.instanceId === pokemon.instanceId
+      ) {
+        return false;
+      }
+      const otherFieldCtx: AbilityFieldContext = {
+        opponents: [pokemon, ...eorAllies],
+        allies: eorOpponents.filter((m) => m.instanceId !== other.instanceId),
+        weather: effectiveWeather,
+      };
+      return hasAbility(
+        getEffectiveAbilityId(other, otherFieldCtx),
+        'sogniamari',
+        'bad-dreams',
+      );
+    });
     if (badDreamsSource) {
       if (magicGuard) {
         events.push(
@@ -823,6 +877,9 @@ export function processEndOfRoundStatuses(
         weather: effectiveWeather,
         terrain: options?.terrain,
         activeTransform: options?.activeTransform,
+        itemsMap: options?.itemsMap,
+        activePokemon: options?.activePokemon,
+        fieldContext: eorFieldContext,
       });
       if (res.appliedId) {
         nextPokemon = res.updatedPokemon;
@@ -841,6 +898,9 @@ export function processEndOfRoundStatuses(
         weather: effectiveWeather,
         terrain: options?.terrain,
         activeTransform: options?.activeTransform,
+        itemsMap: options?.itemsMap,
+        activePokemon: options?.activePokemon,
+        fieldContext: eorFieldContext,
       });
       if (res.appliedId) {
         nextPokemon = res.updatedPokemon;

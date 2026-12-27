@@ -7,7 +7,10 @@ import {
   checkEmergencyExitTrigger,
   getEffectiveAbilityId,
   hasAbility,
+  lockStanceForRound,
+  resolveExtremeWeatherOnSwitchOut,
   resolveStanceChangeBeforeMove,
+  type ExtremeWeatherBattlefieldState,
 } from '../../engine/abilities';
 import {
   applyNonStackingStatChange,
@@ -45,7 +48,7 @@ import {
   createDefaultTurnTracker,
   replaceCombatantOnSwitch,
 } from '../../engine/turnTracker';
-import { canOverwriteWeather } from '../../engine/weather';
+import { canOverwriteWeather, isExtremeWeather } from '../../engine/weather';
 import type {
   ActiveTransformation,
   ArenaState,
@@ -219,11 +222,17 @@ export function resolveCombatHitResolutionState(params: {
   const requestedWeatherRounds =
     payload.weatherRoundsLeft ?? payload.postMoveEffects?.weatherRounds;
   let weatherApplied = false;
+  const hitActivePokemon = [attacker, defender].filter(
+    (m): m is PokemonInstance => Boolean(m),
+  );
   if (requestedWeather !== undefined && requestedWeather !== params.weather) {
     const weatherOverwrite = canOverwriteWeather(
       params.weather,
       requestedWeather,
-      { masterOverride: payload.masterOverride },
+      {
+        masterOverride: payload.masterOverride,
+        activePokemon: hitActivePokemon,
+      },
     );
     if (weatherOverwrite.allowed) {
       nextWeather = requestedWeather;
@@ -275,20 +284,35 @@ export function resolveCombatHitResolutionState(params: {
   // 1. Accendilotta (Stance Change) pre-mossa — Corebook v3.0 [p. 552]:
   // forma bloccata a inizio round, avviso morbido + override Master in caso di mismatch
   if (attacker && payload.move) {
-    const stance = resolveStanceChangeBeforeMove(attacker, payload.move, {
-      currentRound: nextArena.round,
-      masterOverride: payload.masterOverride,
-    });
-    if (stance.changed) {
-      attacker = {
-        ...attacker,
-        bladeFormeActive: stance.nextBladeFormeActive,
-      };
-    }
-    if (stance.warningIt) {
-      autoNotes.push(stance.warningIt);
-    } else if (stance.logText) {
-      autoNotes.push(stance.logText);
+    if (
+      hasAbility(attacker, 'accendilotta', 'stance-change') &&
+      attacker.stanceLockedRound !== nextArena.round
+    ) {
+      const locked = lockStanceForRound(
+        attacker,
+        payload.move.category !== 'Support',
+        nextArena.round,
+      );
+      attacker = locked.updatedPokemon;
+      if (locked.logText) {
+        autoNotes.push(locked.logText);
+      }
+    } else {
+      const stance = resolveStanceChangeBeforeMove(attacker, payload.move, {
+        currentRound: nextArena.round,
+        masterOverride: payload.masterOverride,
+      });
+      if (stance.changed) {
+        attacker = {
+          ...attacker,
+          bladeFormeActive: stance.nextBladeFormeActive,
+        };
+      }
+      if (stance.warningIt) {
+        autoNotes.push(stance.warningIt);
+      } else if (stance.logText) {
+        autoNotes.push(stance.logText);
+      }
     }
   }
 
@@ -318,6 +342,7 @@ export function resolveCombatHitResolutionState(params: {
       if (nextWeather !== 'sandstorm') {
         const sandOverwrite = canOverwriteWeather(nextWeather, 'sandstorm', {
           masterOverride: payload.masterOverride,
+          activePokemon: hitActivePokemon,
         });
         if (!sandOverwrite.allowed) {
           autoNotes.push(
@@ -359,6 +384,9 @@ export function resolveCombatHitResolutionState(params: {
         isSelfInflicted: true,
         logs: autoNotes,
         stacking: isStackingDefenderBoost,
+        onTargetPokemonUpdated: (u) => {
+          defender = u;
+        },
       });
     }
   }
@@ -470,6 +498,9 @@ export function resolveCombatHitResolutionState(params: {
       logs: autoNotes,
       allowMasterOverride: payload.masterOverride,
       outcomes: statChangeOutcomes,
+      onTargetPokemonUpdated: (u) => {
+        attacker = u;
+      },
     });
   }
   if (post?.attackerStatChanges) {
@@ -483,6 +514,9 @@ export function resolveCombatHitResolutionState(params: {
       logs: autoNotes,
       allowMasterOverride: payload.masterOverride,
       outcomes: statChangeOutcomes,
+      onTargetPokemonUpdated: (u) => {
+        attacker = u;
+      },
     });
   }
   if (payload.defenderStatChanges) {
@@ -508,6 +542,9 @@ export function resolveCombatHitResolutionState(params: {
         logs: autoNotes,
         allowMasterOverride: payload.masterOverride,
         outcomes: statChangeOutcomes,
+        onTargetPokemonUpdated: (u) => {
+          defender = u;
+        },
       });
     }
   }
@@ -534,6 +571,9 @@ export function resolveCombatHitResolutionState(params: {
         logs: autoNotes,
         allowMasterOverride: payload.masterOverride,
         outcomes: statChangeOutcomes,
+        onTargetPokemonUpdated: (u) => {
+          defender = u;
+        },
       });
     }
   }
@@ -894,10 +934,17 @@ export function resolveCombatHitResolutionState(params: {
         payload.attackerSpecies,
         payload.defenseMode ?? 'videogame',
         payload.itemsMap,
+        {
+          opposingPokemon: defender ? [defender] : [],
+          envChallenge: nextArena.battlefield?.envChallenge,
+          masterOverride: payload.masterOverride,
+        },
       );
       if (br.triggered) {
         attacker = br.updatedPokemon;
         if (br.logText) autoNotes.push(br.logText);
+      } else if (br.suppressedByAbility && br.logText) {
+        autoNotes.push(br.logText);
       }
     }
   }
@@ -928,10 +975,73 @@ export function resolveCombatHitResolutionState(params: {
         payload.defenderSpecies,
         payload.defenseMode ?? 'videogame',
         payload.itemsMap,
+        {
+          opposingPokemon: attacker ? [attacker] : [],
+          envChallenge: nextArena.battlefield?.envChallenge,
+          masterOverride: payload.masterOverride,
+        },
       );
       if (br.triggered) {
         defender = br.updatedPokemon;
         if (br.logText) autoNotes.push(br.logText);
+      } else if (br.suppressedByAbility && br.logText) {
+        autoNotes.push(br.logText);
+      }
+    }
+  }
+
+  // Corebook v3.0 [p. 564, 572, 593]: Extreme Weather ends when its setter faints
+  if (isExtremeWeather(nextWeather)) {
+    const faintedCandidates: Array<{ mon: PokemonInstance; refId?: string }> = [];
+    if (attacker && attacker.currentHp <= 0) {
+      faintedCandidates.push({
+        mon: attacker,
+        refId:
+          attackerSide === 'attacker'
+            ? (nextArena.attackerId ?? undefined)
+            : (nextArena.defenderId ?? undefined),
+      });
+    }
+    if (defender && defender.currentHp <= 0) {
+      faintedCandidates.push({
+        mon: defender,
+        refId:
+          defenderSide === 'attacker'
+            ? (nextArena.attackerId ?? undefined)
+            : (nextArena.defenderId ?? undefined),
+      });
+    }
+    const remainingLiving = [attacker, defender].filter(
+      (m): m is PokemonInstance => Boolean(m && m.currentHp > 0),
+    );
+    for (const fainted of faintedCandidates) {
+      if (!isExtremeWeather(nextWeather)) break;
+      const bf = ensureBattlefield(
+        nextArena.battlefield,
+      ) as ExtremeWeatherBattlefieldState;
+      const ewRes = resolveExtremeWeatherOnSwitchOut({
+        leavingPokemon: fainted.mon,
+        leavingCombatantRefId: fainted.refId,
+        currentWeather: nextWeather,
+        extremeWeatherOwnerId: bf.extremeWeatherOwnerId,
+        remainingActivePokemons: remainingLiving,
+        masterOverride: payload.masterOverride,
+      });
+      if (ewRes.shouldClearWeather) {
+        nextWeather = ewRes.nextWeather;
+        const clearedBf: ExtremeWeatherBattlefieldState = {
+          ...bf,
+          weatherRoundsLeft: 0,
+          extremeWeatherOwnerId: null,
+        };
+        nextArena = { ...nextArena, battlefield: clearedBf };
+        if (ewRes.logText) autoNotes.push(ewRes.logText);
+      } else if (ewRes.nextOwnerId !== (bf.extremeWeatherOwnerId ?? null)) {
+        const updatedBf: ExtremeWeatherBattlefieldState = {
+          ...bf,
+          extremeWeatherOwnerId: ewRes.nextOwnerId,
+        };
+        nextArena = { ...nextArena, battlefield: updatedBf };
       }
     }
   }
@@ -1371,11 +1481,70 @@ export function applyCombatantSwitchInRoomDoc(
     nextActionNumber = sanitizePositiveInt(payload.savedActionNumber, 1);
   }
 
-  // 5. Turn tracker & combat log
+  // 5. Turn tracker, extreme weather switch-out cleanup & combat log
   const nextTurnTracker = payload.nextTurnTracker
     ? normalizeTurnTracker(payload.nextTurnTracker)
     : arena.turnTracker;
-  const incomingLogs = payload.logEntries ?? [];
+  const switchExtraLogs: CombatLogEntry[] = [];
+  let switchWeatherUpdate: WeatherId | undefined;
+  if (
+    isActuallyChanging &&
+    outgoingRefId &&
+    isExtremeWeather(normalizedDoc.weather)
+  ) {
+    const allCombatants = buildRoomCombatants(normalizedDoc, '');
+    const outgoingEntry =
+      payload.updatedOutgoingPokemon ??
+      resolveRoomCombatant(allCombatants, outgoingRefId)?.pokemon;
+    const remainingIds = new Set<string>([
+      ...(nextBattlefield.allySideIds ?? []),
+      ...(nextBattlefield.foeSideIds ?? []),
+      ...(payload.side === 'attacker'
+        ? [payload.nextRefId ?? '', arena.defenderId ?? '']
+        : [arena.attackerId ?? '', payload.nextRefId ?? '']),
+    ]);
+    remainingIds.delete(outgoingRefId);
+    remainingIds.delete('');
+    const remainingActivePokemons: Array<
+      PokemonInstance & { combatantRefId?: string }
+    > = [];
+    for (const rid of remainingIds) {
+      const found =
+        rid === payload.nextRefId && payload.updatedIncomingPokemon
+          ? payload.updatedIncomingPokemon
+          : resolveRoomCombatant(allCombatants, rid)?.pokemon;
+      if (found && found.currentHp > 0) {
+        remainingActivePokemons.push({ ...found, combatantRefId: rid });
+      }
+    }
+    const bfWithOwner = nextBattlefield as ExtremeWeatherBattlefieldState;
+    const ewRes = resolveExtremeWeatherOnSwitchOut({
+      leavingPokemon: outgoingEntry,
+      leavingCombatantRefId: outgoingRefId,
+      currentWeather: normalizedDoc.weather,
+      extremeWeatherOwnerId: bfWithOwner.extremeWeatherOwnerId,
+      remainingActivePokemons,
+    });
+    if (ewRes.shouldClearWeather) {
+      switchWeatherUpdate = ewRes.nextWeather;
+      nextBattlefield = {
+        ...bfWithOwner,
+        weatherRoundsLeft: 0,
+        extremeWeatherOwnerId: null,
+      } as BattlefieldState;
+      if (ewRes.logText) {
+        switchExtraLogs.push(
+          makeLocalLogEntry(arena.round, 'status', ewRes.logText, now),
+        );
+      }
+    } else if (ewRes.nextOwnerId !== (bfWithOwner.extremeWeatherOwnerId ?? null)) {
+      nextBattlefield = {
+        ...bfWithOwner,
+        extremeWeatherOwnerId: ewRes.nextOwnerId,
+      } as BattlefieldState;
+    }
+  }
+  const incomingLogs = [...switchExtraLogs, ...(payload.logEntries ?? [])];
   const nextCombatLog =
     incomingLogs.length > 0
       ? [...incomingLogs, ...(arena.combatLog ?? [])].slice(0, 40)
@@ -1436,6 +1605,9 @@ export function applyCombatantSwitchInRoomDoc(
     ...syncRes.firestoreFields,
     ...liveBattleFields,
     arena: nextArena,
+    ...(switchWeatherUpdate !== undefined
+      ? { weather: switchWeatherUpdate }
+      : {}),
     updatedAt: now,
   });
 
@@ -1868,6 +2040,9 @@ export function applyEndOfRoundTickInArena(params: {
   attackerTransform?: ActiveTransformation;
   defenderTransform?: ActiveTransformation;
   itemsMap?: Record<string, ItemData>;
+  activePokemon?: readonly (PokemonInstance | null | undefined)[];
+  attackerOpponents?: readonly (PokemonInstance | null | undefined)[];
+  defenderOpponents?: readonly (PokemonInstance | null | undefined)[];
   advanceRound?: boolean;
   rng?: () => number;
   now?: number;
@@ -1922,6 +2097,15 @@ export function applyEndOfRoundTickInArena(params: {
 
   let updatedAttacker = params.attacker ? { ...params.attacker } : undefined;
   let updatedDefender = params.defender ? { ...params.defender } : undefined;
+  const eorActivePokemon =
+    params.activePokemon ??
+    [updatedAttacker, updatedDefender].filter((m): m is PokemonInstance =>
+      Boolean(m),
+    );
+  const attackerOpponents =
+    params.attackerOpponents ?? (updatedDefender ? [updatedDefender] : []);
+  const defenderOpponents =
+    params.defenderOpponents ?? (updatedAttacker ? [updatedAttacker] : []);
 
   if (updatedAttacker) {
     const res = processEndOfRoundStatuses(
@@ -1935,6 +2119,8 @@ export function applyEndOfRoundTickInArena(params: {
         activeTransform: params.attackerTransform,
         itemsMap: params.itemsMap,
         cover: nextArena.battlefield?.attackerCover,
+        activePokemon: eorActivePokemon,
+        opposingPokemon: attackerOpponents,
       },
     );
     const nextAtk: PokemonInstance = { ...res.updatedPokemon };
@@ -1951,6 +2137,9 @@ export function applyEndOfRoundTickInArena(params: {
         isSelfInflicted: true,
         logs: events,
         stacking: true,
+        onTargetPokemonUpdated: (u) => {
+          updatedAttacker = u;
+        },
       });
     }
     if ((res.leechSeedHealForOpponent ?? 0) > 0 && updatedDefender && updatedDefender.currentHp > 0) {
@@ -1979,6 +2168,8 @@ export function applyEndOfRoundTickInArena(params: {
         activeTransform: params.defenderTransform,
         itemsMap: params.itemsMap,
         cover: nextArena.battlefield?.defenderCover,
+        activePokemon: eorActivePokemon,
+        opposingPokemon: defenderOpponents,
       },
     );
     const nextDef: PokemonInstance = { ...res.updatedPokemon };
@@ -1995,6 +2186,9 @@ export function applyEndOfRoundTickInArena(params: {
         isSelfInflicted: true,
         logs: events,
         stacking: true,
+        onTargetPokemonUpdated: (u) => {
+          updatedDefender = u;
+        },
       });
     }
     if ((res.leechSeedHealForOpponent ?? 0) > 0 && updatedAttacker && updatedAttacker.currentHp > 0) {
@@ -2556,10 +2750,13 @@ export function applyMultiTargetCombatHitInRoomDoc(
     if (payload.weather === normalizedDoc.weather) {
       nextWeatherField = { weather: payload.weather };
     } else {
+      const multiActivePokemons = buildRoomCombatants(normalizedDoc, '').map(
+        (c) => c.pokemon,
+      );
       const weatherOverwrite = canOverwriteWeather(
         normalizedDoc.weather,
         payload.weather,
-        { masterOverride: false },
+        { masterOverride: false, activePokemon: multiActivePokemons },
       );
       if (weatherOverwrite.allowed) {
         nextWeatherField = { weather: payload.weather };

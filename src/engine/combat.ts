@@ -12,6 +12,7 @@ import {
   resolveIceFaceShieldDamage,
   resolvePostRollAbilityDamageModifiers,
   resolveStatChangeWithAbilities,
+  type AbilityFieldContext,
 } from './abilities';
 import {
   rollChanceDice,
@@ -69,12 +70,14 @@ import {
   checkExtremeWeatherMoveBlock,
   detectWeatherFromMove,
   doesWeatherRemoveFlyingWeaknesses,
+  getEffectiveWeatherForPokemon,
   getWeatherDamagePoolBonus,
   getWeatherFinalDamageReduction,
   getWeatherFreezeChanceBonus,
   isRainWeather,
   isSnowOrHailWeather,
   isSunnyWeather,
+  type WeatherFieldContext,
 } from './weather';
 import {
   BASE_TERRAIN_ROUNDS,
@@ -87,10 +90,20 @@ import {
 } from './terrain';
 import {
   checkEnvChallengeReactionBlock,
+  checkEnvChallengeSwitchBlock,
+  doesEnvChallengeGrantRunAway,
   getEffectiveTypesWithEnvironment,
+  getEnvChallengeDamagePoolBonus,
   getEnvChallengeDamageReduction,
+  getEnvChallengeDexterityPenalty,
+  getEnvChallengeEntryDamage,
+  getEnvChallengeLowAccuracyPenalty,
   getEnvChallengeSkillBonus,
+  resolveHealingZoneAction,
+  resolveShatteredWorldRandomTarget,
 } from './environment';
+
+export { resolveHealingZoneAction, resolveShatteredWorldRandomTarget };
 import {
   getConfusionPenaltyIfActive,
   hasPermanentStatusProblem,
@@ -284,6 +297,7 @@ export function getTypeEffectiveness(
   defenderHeldItem?: string,
   weather?: WeatherId,
   ignoreTypeImmunities?: boolean,
+  weatherContext?: WeatherFieldContext,
 ): TypeEffectivenessResult {
   const held = getHeldItemEffect(defenderHeldItem);
   const bypassImmunity =
@@ -333,7 +347,10 @@ export function getTypeEffectiveness(
     }
     if (
       entry.weaknesses.includes(moveType) &&
-      !(defType === 'Flying' && doesWeatherRemoveFlyingWeaknesses(weather))
+      !(
+        defType === 'Flying' &&
+        doesWeatherRemoveFlyingWeaknesses(weather, weatherContext)
+      )
     ) {
       total += 1;
     }
@@ -450,10 +467,23 @@ function getAttributeScore(
   weather?: WeatherId,
   terrain?: TerrainId,
   activeTransform?: ActiveTransformation,
+  extra?: {
+    envChallenge?: EnvChallengeId;
+    itemsMap?: Record<string, ItemData>;
+    masterOverride?: boolean;
+    fieldContext?: AbilityFieldContext;
+    activePokemon?: readonly (PokemonInstance | null | undefined)[];
+  },
 ): number {
+  const effectiveWeather = getEffectiveWeatherForPokemon(weather, {
+    subject: pokemon,
+    activePokemon: extra?.activePokemon,
+    itemsMap: extra?.itemsMap,
+    masterOverride: extra?.masterOverride,
+  });
   if (attr === 'will') {
     return calculateDerivedStats(pokemon, species, defenseMode, modifiers, {
-      weather,
+      weather: effectiveWeather,
       terrain,
       activeTransform,
     }).maxWill;
@@ -463,16 +493,43 @@ function getAttributeScore(
       pokemon,
       attr as PhysicalAttributeKey,
       modifiers,
-      { weather, terrain, activeTransform, speciesId: species.id },
+      {
+        weather: effectiveWeather,
+        terrain,
+        activeTransform,
+        speciesId: species.id,
+      },
     );
-    const ab = getEffectiveAbilityId(pokemon);
-    if (isSunnyWeather(weather) && attr === 'special' && ab === 'solar-power') {
+    const ab = getEffectiveAbilityId(pokemon, extra?.fieldContext);
+    if (
+      isSunnyWeather(effectiveWeather) &&
+      attr === 'special' &&
+      ab === 'solar-power'
+    ) {
       const statCap = resolveCombatStatCap({
         rank: pokemon.rank,
         transform: activeTransform,
         speciesId: species.id,
       });
       val = clampCombatStat(val + 2, statCap);
+    }
+    if (attr === 'dexterity' && extra?.envChallenge === 'mud') {
+      const baseTypes: PokemonType[] =
+        activeTransform?.kind === 'terastallize' && activeTransform.teraType
+          ? [activeTransform.teraType]
+          : species.types;
+      const mudPenalty = getEnvChallengeDexterityPenalty(
+        extra.envChallenge,
+        baseTypes,
+        {
+          pokemon,
+          itemsMap: extra.itemsMap,
+          masterOverride: extra.masterOverride,
+        },
+      );
+      if (mudPenalty > 0) {
+        val = Math.max(0, val - mudPenalty);
+      }
     }
     return val;
   }
@@ -500,6 +557,8 @@ export interface AccuracyInput {
   defenderTransform?: ActiveTransformation;
   itemsMap?: Record<string, ItemData>;
   masterOverride?: boolean;
+  activePokemon?: readonly (PokemonInstance | null | undefined)[];
+  fieldContext?: AbilityFieldContext;
 }
 
 export interface AccuracyBreakdown {
@@ -559,6 +618,29 @@ export function calculateAccuracyPool(input: AccuracyInput): AccuracyBreakdown {
     defenderTransform,
   } = input;
 
+  const allActive =
+    input.activePokemon ?? [attacker, ...(defender ? [defender] : [])];
+  const attackerFieldCtx: AbilityFieldContext =
+    input.fieldContext ??
+    (defender ? { opponents: [defender], weather } : { weather });
+  const weatherCtxForAttacker: WeatherFieldContext = {
+    subject: attacker,
+    activePokemon: allActive,
+    itemsMap: input.itemsMap,
+    masterOverride: input.masterOverride,
+  };
+  const effectiveWeatherForAttacker = getEffectiveWeatherForPokemon(
+    weather,
+    weatherCtxForAttacker,
+  );
+  const attrExtra = {
+    envChallenge,
+    itemsMap: input.itemsMap,
+    masterOverride: input.masterOverride,
+    fieldContext: attackerFieldCtx,
+    activePokemon: allActive,
+  };
+
   const attrCandidates = move.accuracyAttributes ?? [];
   let chosenAttr: AttributeOrTraitKey | undefined = attrCandidates[0];
   if (preferredAttribute && attrCandidates.includes(preferredAttribute)) {
@@ -572,9 +654,10 @@ export function calculateAccuracyPool(input: AccuracyInput): AccuracyBreakdown {
         candidate,
         defenseMode,
         attackerModifiers,
-        weather,
+        effectiveWeatherForAttacker,
         terrain,
         attackerTransform,
+        attrExtra,
       );
       if (score > bestScore) {
         bestScore = score;
@@ -590,9 +673,10 @@ export function calculateAccuracyPool(input: AccuracyInput): AccuracyBreakdown {
         chosenAttr,
         defenseMode,
         attackerModifiers,
-        weather,
+        effectiveWeatherForAttacker,
         terrain,
         attackerTransform,
+        attrExtra,
       ) ?? 0)
     : 0;
 
@@ -620,13 +704,17 @@ export function calculateAccuracyPool(input: AccuracyInput): AccuracyBreakdown {
   const masterSkillBonus = rankCfg.skillRollBonusDice;
   const accuracyPositiveBuff =
     (attackerModifiers?.accuracy ?? 0) > 0 ? attackerModifiers!.accuracy! : 0;
-  const attackerAb = getEffectiveAbilityId(attacker);
+  const attackerAb = getEffectiveAbilityId(attacker, attackerFieldCtx);
   const defenderAb = getDefenderEffectiveAbilityForAttack(
     attacker,
     defender,
     'full-effect',
   );
-  const effectiveMoveType = getEffectiveMoveType(move, weather, terrain);
+  const effectiveMoveType = getEffectiveMoveType(
+    move,
+    effectiveWeatherForAttacker,
+    terrain,
+  );
   const transformMods = resolveTransformationCombatModifiers({
     attacker,
     attackerSpecies,
@@ -669,6 +757,10 @@ export function calculateAccuracyPool(input: AccuracyInput): AccuracyBreakdown {
   );
 
   const rawLowAccuracyPenalty = move.lowAccuracy ?? 0;
+  const envLowAccuracyPenalty = getEnvChallengeLowAccuracyPenalty(
+    envChallenge,
+    { masterOverride: input.masterOverride },
+  );
   const heldAccMod = getHeldItemAccuracyModifier({
     attacker,
     defender,
@@ -676,10 +768,9 @@ export function calculateAccuracyPool(input: AccuracyInput): AccuracyBreakdown {
     itemsMap: input.itemsMap,
   });
   const zoomLensReduction = heldAccMod.lowAccuracyReduction;
-  const lowAccuracyPenalty = Math.max(
-    0,
-    rawLowAccuracyPenalty - zoomLensReduction,
-  );
+  const lowAccuracyPenalty =
+    Math.max(0, rawLowAccuracyPenalty - zoomLensReduction) +
+    envLowAccuracyPenalty;
   const brightPowderPenalty = heldAccMod.foeAccuracyPenalty;
   const hustlePenalty =
     attackerAb === 'hustle' && move.category === 'Physical' ? 1 : 0;
@@ -719,7 +810,7 @@ export function calculateAccuracyPool(input: AccuracyInput): AccuracyBreakdown {
   const extremeWeatherBlock = checkExtremeWeatherMoveBlock(
     weather,
     effectiveMoveType,
-    { masterOverride: input.masterOverride },
+    weatherCtxForAttacker,
   );
   const blockedByExtremeWeather = extremeWeatherBlock.blocked;
 
@@ -776,6 +867,7 @@ export function calculateAccuracyPool(input: AccuracyInput): AccuracyBreakdown {
     const extraTags: string[] = [];
     if (cursedPenalty > 0) extraTags.push('−1 Maledizione');
     if (brightPowderPenalty > 0) extraTags.push(`−${brightPowderPenalty} Luminpolvere`);
+    if (envLowAccuracyPenalty > 0) extraTags.push(`−${envLowAccuracyPenalty} Nebbia/Oscurità`);
     formulaText += ` [−${removedSuccesses} succ. penalità${
       extraTags.length > 0 ? `, incl. ${extraTags.join(', ')}` : ''
     }]`;
@@ -922,6 +1014,7 @@ export function resolveReaction(
     isReactionMove?: boolean;
     isDelayedReactionMove?: boolean;
     masterOverride?: boolean;
+    activePokemon?: readonly (PokemonInstance | null | undefined)[];
   },
   rng: () => number = Math.random,
 ): ReactionResult {
@@ -1036,7 +1129,7 @@ export function resolveReaction(
       succeeded: false,
       clashDamageToDefender: 0,
       clashDamageToAttacker: 0,
-      summaryText: envBlock.blockedReason ?? 'Schivata bloccata da Fiori Incantevoli.',
+      summaryText: envBlock.blockedReason ?? 'Reazione bloccata dalla Sfida Ambientale.',
     };
   }
 
@@ -1172,8 +1265,20 @@ export function resolveReaction(
     }
   }
 
+  const reactionActivePokemon =
+    options?.activePokemon ??
+    [defender, ...(options?.attacker ? [options.attacker] : [])];
+  const effectiveReactionWeather = getEffectiveWeatherForPokemon(
+    options?.weather,
+    {
+      subject: defender,
+      activePokemon: reactionActivePokemon,
+      itemsMap: options?.itemsMap,
+      masterOverride: options?.masterOverride,
+    },
+  );
   const statContext = {
-    weather: options?.weather,
+    weather: effectiveReactionWeather,
     terrain: options?.terrain,
     tailwindActive: options?.defenderTailwindActive ?? options?.tailwindActive,
     activeTransform: options?.defenderTransform,
@@ -1189,8 +1294,28 @@ export function resolveReaction(
   const rankCfg = getRankConfig(defender.rank);
   const clashMove = options?.clashMove;
 
-  let dicePool = derived.evasionPool;
-  let label = `${derived.effectiveDexterity} Destrezza + ${defender.skills.evasion ?? 0} Evasione`;
+  const reactionBaseTypes: PokemonType[] =
+    options?.defenderTransform?.kind === 'terastallize' &&
+    options.defenderTransform.teraType
+      ? [options.defenderTransform.teraType]
+      : defenderSpecies.types;
+  const mudDexPenalty = getEnvChallengeDexterityPenalty(
+    options?.envChallenge,
+    reactionBaseTypes,
+    {
+      pokemon: defender,
+      itemsMap: options?.itemsMap,
+      masterOverride: options?.masterOverride,
+    },
+  );
+  const effectiveEvasionDex = Math.max(
+    0,
+    derived.effectiveDexterity - mudDexPenalty,
+  );
+  let dicePool = Math.max(0, derived.evasionPool - mudDexPenalty);
+  let label = `${effectiveEvasionDex} Destrezza + ${defender.skills.evasion ?? 0} Evasione${
+    mudDexPenalty > 0 ? ' (−1 Fango)' : ''
+  }`;
 
   if (reactionType === 'clash') {
     const isSpecial = clashMove?.category === 'Special';
@@ -1205,8 +1330,11 @@ export function resolveReaction(
     );
     if (
       isSpecial &&
-      isSunnyWeather(options?.weather) &&
-      getEffectiveAbilityId(defender) === 'solar-power'
+      isSunnyWeather(effectiveReactionWeather) &&
+      getEffectiveAbilityId(
+        defender,
+        options?.attacker ? { opponents: [options.attacker] } : undefined,
+      ) === 'solar-power'
     ) {
       const defenderStatCap = resolveCombatStatCap({
         rank: defender.rank,
@@ -1402,6 +1530,8 @@ export interface DamageInput {
   defenderDamagedByAttackerThisRound?: boolean;
   assistingAlliesCount?: number;
   rng?: () => number;
+  activePokemon?: readonly (PokemonInstance | null | undefined)[];
+  fieldContext?: AbilityFieldContext;
 }
 
 export interface DamageBreakdown {
@@ -1504,7 +1634,33 @@ export function calculateDamagePool(
     envChallenge = 'none',
   } = input;
 
-  const attackerAb = getEffectiveAbilityId(attacker);
+  const allActive = input.activePokemon ?? [attacker, defender];
+  const attackerFieldCtx: AbilityFieldContext = input.fieldContext ?? {
+    opponents: [defender],
+    weather,
+  };
+  const weatherCtxAttacker: WeatherFieldContext = {
+    subject: attacker,
+    activePokemon: allActive,
+    itemsMap: input.itemsMap,
+    masterOverride: input.masterOverride,
+  };
+  const weatherCtxDefender: WeatherFieldContext = {
+    subject: defender,
+    activePokemon: allActive,
+    itemsMap: input.itemsMap,
+    masterOverride: input.masterOverride,
+  };
+  const effectiveWeatherAttacker = getEffectiveWeatherForPokemon(
+    weather,
+    weatherCtxAttacker,
+  );
+  const effectiveWeatherDefender = getEffectiveWeatherForPokemon(
+    weather,
+    weatherCtxDefender,
+  );
+
+  const attackerAb = getEffectiveAbilityId(attacker, attackerFieldCtx);
   const damageImmunityDefenderAbility = getDefenderEffectiveAbilityForAttack(
     attacker,
     defender,
@@ -1549,7 +1705,11 @@ export function calculateDamagePool(
     },
   );
 
-  const effectiveMoveType = getEffectiveMoveType(move, weather, input.terrain);
+  const effectiveMoveType = getEffectiveMoveType(
+    move,
+    effectiveWeatherAttacker,
+    input.terrain,
+  );
   const secondaryDamageType = getMoveSecondaryDamageType(move);
   const moveFlags = getEffectiveMoveFlags(move);
   const transformMods = resolveTransformationCombatModifiers({
@@ -1591,6 +1751,7 @@ export function calculateDamagePool(
         isHeldItemActive(defender) ? defender.heldItem : undefined,
         weather,
         isDamageImmunityBypassAbility(attacker),
+        weatherCtxDefender,
       );
 
   let rawTypeEffectiveness: TypeEffectivenessResult = primaryTypeEffectiveness;
@@ -1603,6 +1764,7 @@ export function calculateDamagePool(
       isHeldItemActive(defender) ? defender.heldItem : undefined,
       weather,
       isDamageImmunityBypassAbility(attacker),
+      weatherCtxDefender,
     );
     if (primaryTypeEffectiveness.immune || secondaryEff.immune) {
       rawTypeEffectiveness = primaryTypeEffectiveness.immune
@@ -1884,10 +2046,18 @@ export function calculateDamagePool(
     : defenderDerived.effectiveDefense;
 
   // Corebook p. 93: Sandstorm +1 Sp.Def for Rock; Snow +1 Def for Ice (cap via resolveCombatStatCap; Bufera/hail grants no Def bonus)
-  if (weather === 'sandstorm' && usesSpDefense && effectiveDefenderTypes.includes('Rock')) {
+  if (
+    effectiveWeatherDefender === 'sandstorm' &&
+    usesSpDefense &&
+    effectiveDefenderTypes.includes('Rock')
+  ) {
     targetDefenseValue = clampDefenseStat(targetDefenseValue + 1, defenseCap);
   }
-  if (weather === 'snow' && !usesSpDefense && effectiveDefenderTypes.includes('Ice')) {
+  if (
+    effectiveWeatherDefender === 'snow' &&
+    !usesSpDefense &&
+    effectiveDefenderTypes.includes('Ice')
+  ) {
     targetDefenseValue = clampDefenseStat(targetDefenseValue + 1, defenseCap);
   }
   if (!bypassesCover && coverCfg.defenseBonus > 0) {
@@ -2117,7 +2287,7 @@ export function calculateDamagePool(
   }
   if (
     attackerAb === 'silicoforza' &&
-    weather === 'sandstorm' &&
+    effectiveWeatherAttacker === 'sandstorm' &&
     (effectiveMoveType === 'Ground' ||
       effectiveMoveType === 'Rock' ||
       effectiveMoveType === 'Steel')
@@ -2139,8 +2309,11 @@ export function calculateDamagePool(
     effectiveMoveType,
   );
   const fieldBonus =
-    getWeatherDamagePoolBonus(weather, effectiveMoveType) +
-    getTerrainDamagePoolBonus(terrain, effectiveMoveType);
+    getWeatherDamagePoolBonus(weather, effectiveMoveType, weatherCtxAttacker) +
+    getTerrainDamagePoolBonus(terrain, effectiveMoveType) +
+    getEnvChallengeDamagePoolBonus(envChallenge, effectiveMoveType, {
+      masterOverride: input.masterOverride,
+    });
 
   const attackerHeld = isHeldItemActive(attacker)
     ? getHeldItemEffect(attacker.heldItem, input.itemsMap)
@@ -2172,16 +2345,32 @@ export function calculateDamagePool(
     heldItemBonus += metronomeBonus;
   }
 
-  const attackerDex = getEffectivePhysicalAttribute(
-    attacker,
-    'dexterity',
-    attackerModifiers,
+  const attackerMudDexPenalty = getEnvChallengeDexterityPenalty(
+    envChallenge,
+    effectiveAttackerTypes,
     {
-      weather,
+      pokemon: attacker,
+      itemsMap: input.itemsMap,
+      masterOverride: input.masterOverride,
+    },
+  );
+  const defenderMudDexPenalty = getEnvChallengeDexterityPenalty(
+    envChallenge,
+    effectiveDefenderTypes,
+    {
+      pokemon: defender,
+      itemsMap: input.itemsMap,
+      masterOverride: input.masterOverride,
+    },
+  );
+  const attackerDex = Math.max(
+    0,
+    getEffectivePhysicalAttribute(attacker, 'dexterity', attackerModifiers, {
+      weather: effectiveWeatherAttacker,
       terrain: input.terrain,
       activeTransform: input.attackerTransform,
       speciesId: attackerSpecies.id,
-    },
+    }) - attackerMudDexPenalty,
   );
   const dynamicBonus = resolveDynamicMoveBonus({
     move,
@@ -2193,10 +2382,13 @@ export function calculateDamagePool(
     defenderMaxHp: input.defenderMaxHp ?? defenderDerived.maxHp,
     defenseMode,
     attackerDexterity: attackerDex,
-    defenderDexterity: defenderDerived.effectiveDexterity,
+    defenderDexterity: Math.max(
+      0,
+      defenderDerived.effectiveDexterity - defenderMudDexPenalty,
+    ),
     attackerModifiers,
     defenderModifiers: isAttackerUnaware ? undefined : defenderModifiers,
-    weather,
+    weather: effectiveWeatherAttacker,
     terrain: input.terrain,
     itemsMap: input.itemsMap,
     lastDamageTaken: input.lastDamageTaken,
@@ -2475,9 +2667,16 @@ export function resolveDamageRollWithDice(
     }
 
     dmg = Math.max(0, baseDamage + typeModifierApplied);
+    const rollAllActive = input.activePokemon ?? [input.attacker, input.defender];
+    const rollWeatherCtx: WeatherFieldContext = {
+      subject: input.attacker,
+      activePokemon: rollAllActive,
+      itemsMap: input.itemsMap,
+      masterOverride: input.masterOverride,
+    };
     const effectiveMoveTypeForRoll = getEffectiveMoveType(
       input.move,
-      input.weather,
+      getEffectiveWeatherForPokemon(input.weather, rollWeatherCtx),
       input.terrain,
     );
     const postRollAbilityMods = resolvePostRollAbilityDamageModifiers({
@@ -2487,6 +2686,7 @@ export function resolveDamageRollWithDice(
       effectiveMoveType: effectiveMoveTypeForRoll,
       defenderCurrentHp: input.defender.currentHp,
       defenderMaxHp,
+      fieldContext: { opponents: [input.attacker], weather: input.weather },
     });
     if (postRollAbilityMods.tags.length > 0) {
       postRollAbilityTags = postRollAbilityMods.tags;
@@ -2539,6 +2739,7 @@ export function resolveDamageRollWithDice(
     weatherFinalReduction = getWeatherFinalDamageReduction(
       input.weather,
       effectiveMoveTypeForRoll,
+      rollWeatherCtx,
     );
     if (weatherFinalReduction > 0) {
       dmg = Math.max(0, dmg - weatherFinalReduction);
@@ -2584,7 +2785,12 @@ export function resolveDamageRollWithDice(
     attackerHeld?.loadedDice && !input.attacker.itemConsumedInBattle
       ? (attackerHeld.bonusChanceDice ?? 2)
       : 0;
-  const freezeWeatherBonus = getWeatherFreezeChanceBonus(input.weather);
+  const freezeWeatherBonus = getWeatherFreezeChanceBonus(input.weather, {
+    subject: input.attacker,
+    activePokemon: input.activePokemon ?? [input.attacker, input.defender],
+    itemsMap: input.itemsMap,
+    masterOverride: input.masterOverride,
+  });
   const kingsRockFlinchBonus =
     Boolean(attackerHeld?.kingsRock) && input.move.category === 'Special'
       ? 1
@@ -3832,10 +4038,14 @@ export function resolveEntryHazardsOnSwitch(
     itemsMap?: Record<string, ItemData>;
     activeTransform?: ActiveTransformation;
     terrain?: TerrainId;
+    envChallenge?: EnvChallengeId;
     masterOverride?: boolean;
   },
 ): EntryHazardSwitchResult {
-  if (hazards.length === 0 || pokemon.currentHp <= 0) {
+  if (
+    (hazards.length === 0 && options?.envChallenge !== 'minefield') ||
+    pokemon.currentHp <= 0
+  ) {
     return {
       updatedPokemon: pokemon,
       totalDamage: 0,
@@ -3983,6 +4193,29 @@ export function resolveEntryHazardsOnSwitch(
     }
   }
 
+  if (options?.envChallenge === 'minefield' && current.currentHp > 0) {
+    const mineRes = getEnvChallengeEntryDamage(
+      options.envChallenge,
+      current,
+      effectiveTypes,
+      {
+        itemsMap: options.itemsMap,
+        masterOverride: options.masterOverride,
+      },
+    );
+    if (mineRes.damage > 0) {
+      const actualDmg = Math.min(current.currentHp, mineRes.damage);
+      current = {
+        ...current,
+        currentHp: Math.max(0, current.currentHp - actualDmg),
+      };
+      totalDamage += actualDmg;
+      if (mineRes.eventIt) {
+        events.push(mineRes.eventIt);
+      }
+    }
+  }
+
   return {
     updatedPokemon: current,
     totalDamage,
@@ -4006,6 +4239,10 @@ export interface FleeAttemptOptions {
   runnerMaxHp?: number;
   opponentMaxHp?: number;
   defenseMode?: DefenseRuleMode;
+  envChallenge?: EnvChallengeId;
+  itemsMap?: Record<string, ItemData>;
+  masterOverride?: boolean;
+  activePokemon?: readonly (PokemonInstance | null | undefined)[];
 }
 
 export interface FleeAttemptResult {
@@ -4016,6 +4253,7 @@ export interface FleeAttemptResult {
   runnerPenalty?: number;
   opponentPenalty?: number;
   escaped: boolean;
+  blockedReason?: string;
   summaryText: string;
 }
 
@@ -4026,7 +4264,23 @@ export function rollFleeAttempt(
   rng: () => number = Math.random,
   options?: FleeAttemptOptions,
 ): FleeAttemptResult {
-  if (hasAbility(runner, 'run-away', 'fugafacile')) {
+  const runnerBaseTypes: PokemonType[] = options?.runnerSpecies
+    ? options.runnerTransform?.kind === 'terastallize' &&
+      options.runnerTransform.teraType
+      ? [options.runnerTransform.teraType]
+      : options.runnerSpecies.types
+    : [];
+  const opponentBaseTypes: PokemonType[] = options?.opponentSpecies
+    ? options.opponentTransform?.kind === 'terastallize' &&
+      options.opponentTransform.teraType
+      ? [options.opponentTransform.teraType]
+      : options.opponentSpecies.types
+    : [];
+  const grantedRunAway =
+    options?.runnerSpecies !== undefined &&
+    doesEnvChallengeGrantRunAway(options?.envChallenge, runnerBaseTypes);
+
+  if (hasAbility(runner, 'run-away', 'fugafacile') || grantedRunAway) {
     return {
       runnerRoll: { dice: [], successes: 0, diceCount: 0 },
       opponentRoll: { dice: [], successes: 0, diceCount: 0 },
@@ -4035,33 +4289,99 @@ export function rollFleeAttempt(
       runnerPenalty: 0,
       opponentPenalty: 0,
       escaped: true,
-      summaryText: `${runner.nickname} fugge automaticamente grazie a Fugafacile!`,
+      summaryText: grantedRunAway
+        ? `${runner.nickname} fugge automaticamente grazie a Fugafacile (Cimitero Pokémon)!`
+        : `${runner.nickname} fugge automaticamente grazie a Fugafacile!`,
     };
   }
 
+  const mudBlock = checkEnvChallengeSwitchBlock(
+    options?.envChallenge,
+    runnerBaseTypes,
+    {
+      pokemon: runner,
+      itemsMap: options?.itemsMap,
+      masterOverride: options?.masterOverride,
+    },
+  );
+  if (mudBlock.blocked) {
+    return {
+      runnerRoll: { dice: [], successes: 0, diceCount: 0 },
+      opponentRoll: { dice: [], successes: 0, diceCount: 0 },
+      runnerNetSuccesses: 0,
+      opponentNetSuccesses: 0,
+      runnerPenalty: 0,
+      opponentPenalty: 0,
+      escaped: false,
+      blockedReason: mudBlock.blockedReason,
+      summaryText:
+        mudBlock.blockedReason ??
+        `Fuga bloccata: ${runner.nickname} è impantanato nel Fango!`,
+    };
+  }
+
+  const fleeActive = options?.activePokemon ?? [runner, opponent];
+  const effectiveRunnerWeather = getEffectiveWeatherForPokemon(options?.weather, {
+    subject: runner,
+    activePokemon: fleeActive,
+    itemsMap: options?.itemsMap,
+    masterOverride: options?.masterOverride,
+  });
+  const effectiveOpponentWeather = getEffectiveWeatherForPokemon(
+    options?.weather,
+    {
+      subject: opponent,
+      activePokemon: fleeActive,
+      itemsMap: options?.itemsMap,
+      masterOverride: options?.masterOverride,
+    },
+  );
+
   const defenseMode: DefenseRuleMode = options?.defenseMode ?? 'videogame';
   const runnerFieldOpts = {
-    weather: options?.weather,
+    weather: effectiveRunnerWeather,
     terrain: options?.terrain,
     tailwindActive: options?.runnerTailwindActive,
     activeTransform: options?.runnerTransform,
     speciesId: options?.runnerSpecies?.id ?? runner.speciesId,
   };
   const opponentFieldOpts = {
-    weather: options?.weather,
+    weather: effectiveOpponentWeather,
     terrain: options?.terrain,
     tailwindActive: options?.opponentTailwindActive,
     activeTransform: options?.opponentTransform,
     speciesId: options?.opponentSpecies?.id ?? opponent.speciesId,
   };
 
+  const runnerMudPenalty = getEnvChallengeDexterityPenalty(
+    options?.envChallenge,
+    runnerBaseTypes,
+    {
+      pokemon: runner,
+      itemsMap: options?.itemsMap,
+      masterOverride: options?.masterOverride,
+    },
+  );
+  const opponentMudPenalty = getEnvChallengeDexterityPenalty(
+    options?.envChallenge,
+    opponentBaseTypes,
+    {
+      pokemon: opponent,
+      itemsMap: options?.itemsMap,
+      masterOverride: options?.masterOverride,
+    },
+  );
+
   const runnerPool = Math.max(
     0,
-    getEffectivePhysicalAttribute(
-      runner,
-      'dexterity',
-      options?.runnerModifiers,
-      runnerFieldOpts,
+    Math.max(
+      0,
+      getEffectivePhysicalAttribute(
+        runner,
+        'dexterity',
+        options?.runnerModifiers,
+        runnerFieldOpts,
+      ) - runnerMudPenalty,
     ) +
       (runner.skills.athletic ?? 0) +
       getRankConfig(runner.rank).skillRollBonusDice,
@@ -4069,11 +4389,14 @@ export function rollFleeAttempt(
 
   const oppPool = Math.max(
     0,
-    getEffectivePhysicalAttribute(
-      opponent,
-      'dexterity',
-      options?.opponentModifiers,
-      opponentFieldOpts,
+    Math.max(
+      0,
+      getEffectivePhysicalAttribute(
+        opponent,
+        'dexterity',
+        options?.opponentModifiers,
+        opponentFieldOpts,
+      ) - opponentMudPenalty,
     ) +
       (opponent.skills.athletic ?? 0) +
       getRankConfig(opponent.rank).skillRollBonusDice,
@@ -4311,6 +4634,7 @@ export interface PostMoveEffectsInput {
   itemsMap?: Record<string, ItemData>;
   rng?: () => number;
   masterOverride?: boolean;
+  activePokemon?: readonly (PokemonInstance | null | undefined)[];
 }
 
 export interface PostMoveEffectsResult {
@@ -4471,9 +4795,12 @@ export function resolvePostMoveEffects(
   let nextWeather: WeatherId | null = null;
   let weatherRockBonusRounds = 0;
   let weatherRounds = 0;
+  const postMoveActivePokemon =
+    input.activePokemon ?? [attacker, ...(defender ? [defender] : [])];
   if (detectedWeather) {
     const overwriteCheck = canOverwriteWeather(weather, detectedWeather, {
       masterOverride: input.masterOverride,
+      activePokemon: postMoveActivePokemon,
     });
     if (!overwriteCheck.allowed) {
       eventsIt.push(
@@ -4608,6 +4935,7 @@ export function resolvePostMoveEffects(
     ) {
       const overwriteCheck = canOverwriteWeather(weather, 'sandstorm', {
         masterOverride: input.masterOverride,
+        activePokemon: postMoveActivePokemon,
       });
       if (!overwriteCheck.allowed) {
         eventsIt.push(
@@ -5388,6 +5716,10 @@ export interface EvaluateTwoTurnMoveStartInput {
   weather?: WeatherId;
   heldItemId?: string;
   forceImmediateRelease?: boolean;
+  subject?: PokemonInstance;
+  activePokemon?: readonly (PokemonInstance | null | undefined)[];
+  itemsMap?: Record<string, ItemData>;
+  masterOverride?: boolean;
 }
 
 export interface EvaluateTwoTurnMoveStartResult {
@@ -5453,8 +5785,14 @@ export function evaluateTwoTurnMoveStart(
     };
   }
 
+  const effectiveTwoTurnWeather = getEffectiveWeatherForPokemon(input.weather, {
+    subject: input.subject,
+    activePokemon: input.activePokemon,
+    itemsMap: input.itemsMap,
+    masterOverride: input.masterOverride,
+  });
   const isSolarMove = SOLAR_MOVE_IDS.has(idKey) || SOLAR_MOVE_IDS.has(nameKey);
-  if (isSolarMove && isSunnyWeather(input.weather)) {
+  if (isSolarMove && isSunnyWeather(effectiveTwoTurnWeather)) {
     return {
       classification,
       isTwoTurn: true,
@@ -5465,7 +5803,7 @@ export function evaluateTwoTurnMoveStart(
     };
   }
 
-  if (isElectroShot && isRainWeather(input.weather)) {
+  if (isElectroShot && isRainWeather(effectiveTwoTurnWeather)) {
     return {
       classification,
       isTwoTurn: true,
