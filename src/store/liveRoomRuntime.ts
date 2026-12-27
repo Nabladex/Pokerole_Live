@@ -202,6 +202,7 @@ import {
   applyRootSnapshotToCoordinator,
   createInitialRoomSnapshotCoordinatorState,
   reconcileRoomSnapshots,
+  type RemoteSelfSource,
   type RoomSnapshotCoordinatorState,
 } from './roomSnapshotCoordinator';
 
@@ -212,6 +213,8 @@ let unsubscribeMasterMapSecrets: (() => void) | null = null;
 let unsubscribeLocalStore: (() => void) | null = null;
 let roomSnapshotCoordinatorState: RoomSnapshotCoordinatorState =
   createInitialRoomSnapshotCoordinatorState();
+let latestRemoteSelfSource: RemoteSelfSource = null;
+let hasReceivedServerPlayersSnapshot = false;
 let hasMigratedLegacyPlayersForSeq: number | null = null;
 let latestPublicMapState: RoomMapState | undefined = undefined;
 let latestMasterMapSecrets: RoomMapSecretsDocument | null = null;
@@ -518,6 +521,28 @@ function handleHydratedRemoteSelfPatch(
   return false;
 }
 
+const NON_RETRYABLE_LOCAL_SYNC_ERROR_CODES = new Set<string>([
+  'permission-denied',
+  'not-found',
+  'invalid-argument',
+  'failed-precondition',
+  'unauthenticated',
+]);
+
+function isNonRetryableLocalSyncError(err: unknown): boolean {
+  if (isRoomSizeOrImageLimitError(err)) {
+    return true;
+  }
+  if (err && typeof err === 'object' && 'code' in err) {
+    const code = String((err as { code?: unknown }).code).replace(
+      /^firestore\//,
+      '',
+    );
+    return NON_RETRYABLE_LOCAL_SYNC_ERROR_CODES.has(code);
+  }
+  return false;
+}
+
 function isUnrecoverableListenerError(err: unknown): boolean {
   if (err && typeof err === 'object' && 'code' in err) {
     const code = String((err as { code?: unknown }).code);
@@ -684,6 +709,8 @@ async function flushPendingLocalSync(
 
   const expectedLastPatchId =
     lastSentSelfSnapshot?.lastPatchId ?? previousRemote.lastPatchId;
+  const allowLegacyRootSelfMigration =
+    latestRemoteSelfSource === 'root' && hasReceivedServerPlayersSnapshot;
 
   let runFlush!: Promise<{
     ok: boolean;
@@ -699,9 +726,15 @@ async function flushPendingLocalSync(
         nextEntry,
         diffBaseline,
         roomState.roomDoc,
-        { expectedLastPatchId },
+        {
+          expectedLastPatchId,
+          allowLegacyRootSelfMigration,
+        },
       );
       if (get().roomCode === targetRoomCode) {
+        if (allowLegacyRootSelfMigration) {
+          latestRemoteSelfSource = 'players';
+        }
         if (committedEntry) {
           const nextSentBaseline: Partial<RoomPlayerEntry> = {
             ...(lastSentSelfSnapshot ?? {}),
@@ -755,7 +788,8 @@ async function flushPendingLocalSync(
       pendingPatchFieldsById.delete(patchId);
       const errorText = formatFirestoreError(err);
       if (get().roomCode === targetRoomCode) {
-        if (isRoomSizeOrImageLimitError(err)) {
+        if (isNonRetryableLocalSyncError(err)) {
+          cancelReconnectRetryTimer({ resetAttempts: true });
           if (!options?.silentStatusUpdate) {
             set({ errorMessage: errorText });
           }
@@ -816,6 +850,8 @@ function teardownSubscriptions(
     unsubscribeMasterMapSecrets = null;
   }
   roomSnapshotCoordinatorState = createInitialRoomSnapshotCoordinatorState();
+  latestRemoteSelfSource = null;
+  hasReceivedServerPlayersSnapshot = false;
   latestPublicMapState = undefined;
   latestMasterMapSecrets = null;
   if (!options?.preserveHydratedRemoteSelf) {
@@ -1005,6 +1041,9 @@ function attachRoomListeners(
     }
 
     latestPublicMapState = reconciled.rawRootDoc.mapState;
+    latestRemoteSelfSource = reconciled.remoteSelfSource;
+    hasReceivedServerPlayersSnapshot =
+      reconciled.hasReceivedSubcollectionPlayers;
     const {
       remoteDoc,
       authoritativeRole,

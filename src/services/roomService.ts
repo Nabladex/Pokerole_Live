@@ -992,6 +992,12 @@ function isPermissionDeniedError(err: unknown): boolean {
   return code === 'permission-denied' || code === 'firestore/permission-denied';
 }
 
+function isNotFoundError(err: unknown): boolean {
+  if (!err || typeof err !== 'object') return false;
+  const code = 'code' in err ? String((err as { code?: unknown }).code) : '';
+  return code === 'not-found' || code === 'firestore/not-found';
+}
+
 const MASTER_SEAT_RECLAIM_WAIT_MS = 6000;
 
 async function waitForMasterSeatReclaimBinding(
@@ -1858,6 +1864,11 @@ export function buildPlayerSyncSubcollectionFields(
 
 export interface SyncPlayerEntryOptions {
   expectedLastPatchId?: string | null;
+  /**
+   * True only when the player's latest hydrated snapshot came exclusively from
+   * the legacy root `room.players` map (not from `/players/{playerId}`).
+   */
+  allowLegacyRootSelfMigration?: boolean;
 }
 
 const SERVER_PRIORITY_POKEMON_COMBAT_FIELDS = new Set<string>([
@@ -2479,16 +2490,50 @@ export async function syncPlayerEntry(
     previousSnapshot ? { players: [previousSnapshot] } : undefined,
   );
   const ref = getRoomPlayerDocRef(roomCode, sanitizedEntry.playerId);
+  const allowLegacyRootSelfMigration = Boolean(
+    options?.allowLegacyRootSelfMigration,
+  );
 
   if (isLegacyUpdateDocMockEnvironment()) {
-    await updateDoc(ref, initialFields);
-    return undefined;
+    try {
+      await updateDoc(ref, initialFields);
+      return undefined;
+    } catch (err) {
+      if (!allowLegacyRootSelfMigration || !isNotFoundError(err)) {
+        throw err;
+      }
+      const normalized = normalizeRoomPlayerEntry(sanitizedEntry);
+      const resolvedAuthUid = normalizeAuthUid(
+        normalized.authUid ??
+          getCurrentAuthUid() ??
+          (await ensureFirebaseAuth()),
+      );
+      const createdPlayer: RoomPlayerEntry =
+        !normalized.authUid && resolvedAuthUid
+          ? { ...normalized, authUid: resolvedAuthUid }
+          : normalized;
+      assertRoomDocumentWithinLimit(createdPlayer);
+      assertRoomImagesWithinLimit(
+        { players: [createdPlayer] },
+        previousSnapshot ? { players: [previousSnapshot] } : undefined,
+      );
+      await setDoc(ref, stripUndefined(createdPlayer));
+      return undefined;
+    }
   }
 
   const expectedLastPatchId =
     options?.expectedLastPatchId !== undefined
       ? options.expectedLastPatchId
       : previousSnapshot?.lastPatchId;
+
+  const legacySelfMigrationAuthUid = allowLegacyRootSelfMigration
+    ? normalizeAuthUid(
+        sanitizedEntry.authUid ??
+          getCurrentAuthUid() ??
+          (await ensureFirebaseAuth()),
+      )
+    : null;
 
   const committedEntry = await runTransaction(getFirebaseDb(), async (tx) => {
     const playerSnap = await tx.get(ref);
@@ -2497,14 +2542,24 @@ export async function syncPlayerEntry(
       : null;
 
     if (!remoteEntry) {
+      if (!allowLegacyRootSelfMigration) {
+        throw Object.assign(
+          new Error('Stanza non trovata o non più esistente.'),
+          { code: 'not-found' },
+        );
+      }
       const normalized = normalizeRoomPlayerEntry(sanitizedEntry);
-      assertRoomDocumentWithinLimit(normalized);
+      const createdPlayer: RoomPlayerEntry =
+        !normalized.authUid && legacySelfMigrationAuthUid
+          ? { ...normalized, authUid: legacySelfMigrationAuthUid }
+          : normalized;
+      assertRoomDocumentWithinLimit(createdPlayer);
       assertRoomImagesWithinLimit(
-        { players: [normalized] },
+        { players: [createdPlayer] },
         previousSnapshot ? { players: [previousSnapshot] } : undefined,
       );
-      tx.set(ref, stripUndefined(normalized));
-      return normalized;
+      tx.set(ref, stripUndefined(createdPlayer));
+      return createdPlayer;
     }
 
     if (
