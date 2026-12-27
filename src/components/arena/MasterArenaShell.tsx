@@ -1738,7 +1738,7 @@ export function MasterArenaShell({ data }: ArenaTabProps) {
               <button
                 type="button"
                 onClick={() => setConfirmingReset(true)}
-                className="pr-btn-secondary border-[var(--pr-accent-crimson)]/40 px-2.5 py-1 text-xs text-[#FCA5A5] hover:border-[var(--pr-accent-crimson)]/70"
+                className="pr-btn-secondary border-[var(--pr-accent-crimson)]/40 px-2.5 py-1 text-xs text-[var(--pr-accent-crimson-text)] hover:border-[var(--pr-accent-crimson)]/70"
               >
                 {t('masterArena.reset')}
               </button>
