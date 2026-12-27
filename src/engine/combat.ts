@@ -95,6 +95,7 @@ import {
   getConfusionPenaltyIfActive,
   hasPermanentStatusProblem,
   inflictStatus,
+  resolveContactStatusAbilities,
 } from './statuses';
 import {
   checkMaxImmunity,
@@ -2807,31 +2808,55 @@ export function resolveDamageRollWithDice(
   }
 
   const defenderStatBoosts: Partial<StatModifiers> = {};
+  const defenderBoostChannels: DetailedStatModifiers = {};
   let defenderStatBoostsStacking = false;
   let popDefenderAirBalloon: boolean | undefined;
   let consumeDefenderWeaknessPolicy: boolean | undefined;
 
+  const recordDefenderStatBoost = (
+    stat: keyof StatModifiers,
+    delta: number,
+    stacking = false,
+  ) => {
+    if (!delta) return;
+    const res = applyNonStackingStatChange(
+      defenderBoostChannels,
+      stat,
+      delta,
+      0,
+      stacking ? { stacking: true } : undefined,
+    );
+    defenderBoostChannels[stat] = res.next[stat];
+    if (res.netValue !== 0) {
+      defenderStatBoosts[stat] = res.netValue;
+    } else {
+      delete defenderStatBoosts[stat];
+    }
+    if (stacking) {
+      defenderStatBoostsStacking = true;
+    }
+  };
+
   if (!defenderHasActiveSubstitute) {
     const effectiveMoveType = getEffectiveMoveType(input.move, input.weather);
     if (dmg > 0 && effectiveMoveType === 'Dark' && defAb === 'giustizia') {
-      defenderStatBoosts.strength = (defenderStatBoosts.strength ?? 0) + 1;
-      defenderStatBoostsStacking = true;
+      recordDefenderStatBoost('strength', 1, true);
       contactNotes.push(`Giustizia (${input.defender.nickname}): +1 Forza!`);
     }
     const threshold = Math.floor(defenderMaxHp / 2);
     const crossedHalf =
       input.defender.currentHp > threshold && hpAfter > 0 && hpAfter <= threshold;
     if (crossedHalf && defAb === 'iraguscio') {
-      defenderStatBoosts.strength = 1;
-      defenderStatBoosts.special = 1;
-      defenderStatBoosts.dexterity = 1;
-      defenderStatBoosts.defense = -1;
-      defenderStatBoosts.spDefense = -1;
+      recordDefenderStatBoost('strength', 1);
+      recordDefenderStatBoost('special', 1);
+      recordDefenderStatBoost('dexterity', 1);
+      recordDefenderStatBoost('defense', -1);
+      recordDefenderStatBoost('spDefense', -1);
       contactNotes.push(
         `Iraguscio (${input.defender.nickname}): +1 For/Spe/Des, −1 Dif/Dif.Sp.!`,
       );
     } else if (crossedHalf && defAb === 'furore') {
-      defenderStatBoosts.special = (defenderStatBoosts.special ?? 0) + 2;
+      recordDefenderStatBoost('special', 2);
       contactNotes.push(`Furore (${input.defender.nickname}): +2 Speciale!`);
     }
 
@@ -2867,12 +2892,10 @@ export function resolveDamageRollWithDice(
         isSelfInflicted: true,
       });
       if (strRes.effectiveDelta !== 0) {
-        defenderStatBoosts.strength =
-          (defenderStatBoosts.strength ?? 0) + strRes.effectiveDelta;
+        recordDefenderStatBoost('strength', strRes.effectiveDelta);
       }
       if (spcRes.effectiveDelta !== 0) {
-        defenderStatBoosts.special =
-          (defenderStatBoosts.special ?? 0) + spcRes.effectiveDelta;
+        recordDefenderStatBoost('special', spcRes.effectiveDelta);
       }
       const fmt = (n: number) => (n > 0 ? `+${n}` : `${n}`);
       const invertedTag = strRes.inverted || spcRes.inverted ? ' (Inversione!)' : '';
@@ -3428,8 +3451,16 @@ export interface MultiHitSummary {
   totalDamage: number;
   perHitLogs: string[];
   updatedDefender?: PokemonInstance;
+  updatedAttacker?: PokemonInstance;
   defenderFainted?: boolean;
+  attackerFainted?: boolean;
   defenderStatBoosts?: Partial<StatModifiers>;
+  defenderStatBoostsStacking?: boolean;
+  chanceResults?: DamageRollResult['chanceResults'];
+  totalLifeOrbRecoil?: number;
+  totalMoveRecoil?: number;
+  totalContactRecoil?: number;
+  contactStatusLogs?: string[];
 }
 
 export function resolveMultiHitAttack(
@@ -3443,25 +3474,38 @@ export function resolveMultiHitAttack(
   let hitsAttempted = 0;
   let hitsLanded = 0;
   let totalDamage = 0;
+  let totalLifeOrbRecoil = 0;
+  let totalMoveRecoil = 0;
+  let totalContactRecoil = 0;
   const perHitLogs: string[] = [];
+  const allChanceResults: DamageRollResult['chanceResults'] = [];
+  const contactStatusLogs: string[] = [];
+  let currentAttacker: PokemonInstance = { ...baseDmgInput.attacker };
   let currentDefender: PokemonInstance = { ...baseDmgInput.defender };
   let currentDefenderModifiers: StatModifiers = {
     ...(baseDmgInput.defenderModifiers ?? {}),
   };
   const accumulatedDefenderStatBoosts: Partial<StatModifiers> = {};
+  const accumulatedDefenderBoostChannels: DetailedStatModifiers = {};
+  let anyDefenderStatBoostStacking = false;
   const bypassSubstitute = doesMoveBypassSubstitute(
     baseDmgInput.move,
     baseDmgInput.attacker,
   );
 
   for (let i = 0; i < maxHits; i++) {
-    if (currentDefender.currentHp <= 0) {
+    if (currentDefender.currentHp <= 0 || currentAttacker.currentHp <= 0) {
       break;
     }
     hitsAttempted += 1;
     const actionNumber = Math.min(5, baseAccInput.actionNumber + i);
     const acc = rollAccuracy(
-      { ...baseAccInput, defender: currentDefender, actionNumber },
+      {
+        ...baseAccInput,
+        attacker: currentAttacker,
+        defender: currentDefender,
+        actionNumber,
+      },
       rng,
     );
     if (!acc.hit) {
@@ -3474,6 +3518,7 @@ export function resolveMultiHitAttack(
     const dmg = rollDamage(
       {
         ...baseDmgInput,
+        attacker: currentAttacker,
         defender: currentDefender,
         defenderModifiers: currentDefenderModifiers,
         isCriticalHit: acc.isCriticalHit,
@@ -3509,18 +3554,33 @@ export function resolveMultiHitAttack(
       currentDefender = consumed;
     }
     if (dmg.defenderStatBoosts) {
+      const isStacking = Boolean(dmg.defenderStatBoostsStacking);
+      if (isStacking) {
+        anyDefenderStatBoostStacking = true;
+      }
       for (const [statKey, delta] of Object.entries(
         dmg.defenderStatBoosts,
       ) as Array<[keyof StatModifiers, number | undefined]>) {
         if (typeof delta !== 'number' || delta === 0) continue;
-        accumulatedDefenderStatBoosts[statKey] =
-          (accumulatedDefenderStatBoosts[statKey] ?? 0) + delta;
+        const accBoostRes = applyNonStackingStatChange(
+          accumulatedDefenderBoostChannels,
+          statKey,
+          delta,
+          0,
+          isStacking ? { stacking: true } : undefined,
+        );
+        accumulatedDefenderBoostChannels[statKey] = accBoostRes.next[statKey];
+        if (accBoostRes.netValue !== 0) {
+          accumulatedDefenderStatBoosts[statKey] = accBoostRes.netValue;
+        } else {
+          delete accumulatedDefenderStatBoosts[statKey];
+        }
         const statRes = applyNonStackingStatChange(
           undefined,
           statKey,
           delta,
           currentDefenderModifiers[statKey] ?? 0,
-          dmg.defenderStatBoostsStacking ? { stacking: true } : undefined,
+          isStacking ? { stacking: true } : undefined,
         );
         if (statRes.changed) {
           currentDefenderModifiers = {
@@ -3537,7 +3597,7 @@ export function resolveMultiHitAttack(
       dmg.finalDamage,
       baseDmgInput.defenseMode,
       {
-        attacker: baseDmgInput.attacker,
+        attacker: currentAttacker,
         itemsMap: baseDmgInput.itemsMap,
         rng,
         bypassSubstitute,
@@ -3587,6 +3647,108 @@ export function resolveMultiHitAttack(
       notes.push(applied.survivalNoteIt);
     }
 
+    // Corebook v3.0 [p. 86, 458]: Collect per-hit chance dice outcomes
+    if (dmg.chanceResults && dmg.chanceResults.length > 0) {
+      for (const ch of dmg.chanceResults) {
+        allChanceResults.push(ch);
+        if (ch.roll.triggered) {
+          notes.push(`Opportunità: ${ch.descriptionIt}`);
+        }
+      }
+    }
+
+    // Life Orb recoil per hit
+    const lifeOrbRecoil = dmg.lifeOrbRecoilToAttacker ?? 0;
+    if (lifeOrbRecoil > 0) {
+      currentAttacker = {
+        ...currentAttacker,
+        currentHp: Math.max(0, currentAttacker.currentHp - lifeOrbRecoil),
+      };
+      totalLifeOrbRecoil += lifeOrbRecoil;
+      notes.push(
+        `${currentAttacker.nickname} −${lifeOrbRecoil} PS (Assorbisfera)`,
+      );
+    }
+
+    // Corebook v3.0 [p. 85]: Contraccolpo (move recoil) per hit
+    const moveRecoil = resolveMoveRecoilDamage({
+      move: baseDmgInput.move,
+      damageResult: dmg,
+      attacker: currentAttacker,
+      rng,
+    });
+    if (moveRecoil.recoilDamage > 0) {
+      currentAttacker = {
+        ...currentAttacker,
+        currentHp: Math.max(
+          0,
+          currentAttacker.currentHp - moveRecoil.recoilDamage,
+        ),
+      };
+      totalMoveRecoil += moveRecoil.recoilDamage;
+    }
+    if (moveRecoil.notes.length > 0) {
+      notes.push(...moveRecoil.notes);
+    }
+
+    // Contact recoil (Rocky Helmet / Rough Skin / Iron Barbs) per hit
+    const contactRecoil = dmg.contactRecoilToAttacker ?? 0;
+    if (contactRecoil > 0) {
+      currentAttacker = {
+        ...currentAttacker,
+        currentHp: Math.max(0, currentAttacker.currentHp - contactRecoil),
+      };
+      totalContactRecoil += contactRecoil;
+      notes.push(
+        `${currentAttacker.nickname} −${contactRecoil} PS (Contatto)`,
+      );
+    }
+
+    // Contact status abilities (Statico, Corpodifuoco, Velenopunto, Spargispora, etc.) per hit
+    if (!applied.absorbedBySubstitute) {
+      const contactStatusRes = resolveContactStatusAbilities({
+        attacker: currentAttacker,
+        defender: currentDefender,
+        attackerTypes: baseDmgInput.attackerSpecies.types,
+        defenderTypes: baseDmgInput.defenderSpecies.types,
+        move: baseDmgInput.move,
+        itemsMap: baseDmgInput.itemsMap,
+        rng,
+      });
+      if (contactStatusRes.updatedAttacker) {
+        currentAttacker = contactStatusRes.updatedAttacker;
+      }
+      if (contactStatusRes.updatedDefender) {
+        currentDefender = contactStatusRes.updatedDefender;
+      }
+      if (contactStatusRes.attackerStatus) {
+        const stRes = inflictStatus(
+          currentAttacker,
+          baseDmgInput.attackerSpecies,
+          contactStatusRes.attackerStatus,
+          { sourcePokemon: currentDefender, itemsMap: baseDmgInput.itemsMap },
+        );
+        if (!stRes.blockedReason) {
+          currentAttacker = stRes.updatedPokemon;
+        }
+      }
+      if (contactStatusRes.defenderStatus) {
+        const stRes = inflictStatus(
+          currentDefender,
+          baseDmgInput.defenderSpecies,
+          contactStatusRes.defenderStatus,
+          { sourcePokemon: currentAttacker, itemsMap: baseDmgInput.itemsMap },
+        );
+        if (!stRes.blockedReason) {
+          currentDefender = stRes.updatedPokemon;
+        }
+      }
+      if (contactStatusRes.logs.length > 0) {
+        contactStatusLogs.push(...contactStatusRes.logs);
+        notes.push(...contactStatusRes.logs);
+      }
+    }
+
     if (!applied.absorbedBySubstitute && currentDefender.currentHp > 0) {
       const berry = tryTriggerHeldBerry(
         currentDefender,
@@ -3613,6 +3775,12 @@ export function resolveMultiHitAttack(
       );
       break;
     }
+    if (currentAttacker.currentHp <= 0) {
+      perHitLogs.push(
+        `${currentAttacker.nickname} cade K.O. per contraccolpo al colpo ${i + 1}: sequenza interrotta.`,
+      );
+      break;
+    }
   }
 
   return {
@@ -3621,10 +3789,20 @@ export function resolveMultiHitAttack(
     totalDamage,
     perHitLogs,
     updatedDefender: currentDefender,
+    updatedAttacker: currentAttacker,
     defenderFainted: currentDefender.currentHp <= 0,
+    attackerFainted: currentAttacker.currentHp <= 0,
     ...(Object.keys(accumulatedDefenderStatBoosts).length > 0
       ? { defenderStatBoosts: accumulatedDefenderStatBoosts }
       : {}),
+    ...(anyDefenderStatBoostStacking
+      ? { defenderStatBoostsStacking: true }
+      : {}),
+    ...(allChanceResults.length > 0 ? { chanceResults: allChanceResults } : {}),
+    ...(totalLifeOrbRecoil > 0 ? { totalLifeOrbRecoil } : {}),
+    ...(totalMoveRecoil > 0 ? { totalMoveRecoil } : {}),
+    ...(totalContactRecoil > 0 ? { totalContactRecoil } : {}),
+    ...(contactStatusLogs.length > 0 ? { contactStatusLogs } : {}),
   };
 }
 
