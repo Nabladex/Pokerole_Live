@@ -6279,6 +6279,7 @@ describe('useRoomStore /players subcollection listener error recovery', () => {
   let rootHandlers: SnapshotHandlers[];
   let playersHandlers: SnapshotHandlers[];
   let intentHandlers: SnapshotHandlers[];
+  let masterPrivateHandlers: SnapshotHandlers[];
 
   function makePlayersQuerySnapshot(
     players: Record<string, unknown>,
@@ -6298,6 +6299,7 @@ describe('useRoomStore /players subcollection listener error recovery', () => {
     rootHandlers = [];
     playersHandlers = [];
     intentHandlers = [];
+    masterPrivateHandlers = [];
     firestoreMocks.runTransaction.mockReset();
     firestoreMocks.updateDoc.mockReset();
     firestoreMocks.updateDoc.mockResolvedValue(undefined);
@@ -6320,6 +6322,11 @@ describe('useRoomStore /players subcollection listener error recovery', () => {
         playersHandlers.push({ onNext, onError, unsubscribe });
       } else if (ref?.type === 'query') {
         intentHandlers.push({ onNext, onError, unsubscribe });
+      } else if (
+        ref?.type === 'document' &&
+        ref.path?.includes('/masterPrivate/')
+      ) {
+        masterPrivateHandlers.push({ onNext, onError, unsubscribe });
       } else if (
         ref?.type === 'document' &&
         !ref.path?.includes('/masterPrivate/')
@@ -6581,6 +6588,474 @@ describe('useRoomStore /players subcollection listener error recovery', () => {
 
     expect(useRoomStore.getState().status).toBe('connected');
     expect(intentHandlers).toHaveLength(1);
+  });
+
+  async function createMasterRoomForListenerTest() {
+    authMocks.authInstance.currentUser = { uid: 'host-uid' };
+    firestoreMocks.runTransaction.mockImplementationOnce(
+      async (_db: unknown, cb: (tx: unknown) => Promise<unknown>) =>
+        cb({
+          get: async () => ({ exists: () => false }),
+          set: vi.fn(),
+          update: vi.fn(),
+        }),
+    );
+    useRoomStore.setState({ playerId: 'host-1', isOnline: true });
+    const created = await useRoomStore.getState().createRoom('Master');
+    expect(created).toBe(true);
+    const activeCode = useRoomStore.getState().roomCode!;
+    const masterDoc = structuredClone(useRoomStore.getState().roomDoc!);
+    masterDoc.mapState = createDefaultRoomMapState(1000);
+    masterDoc.mapState.activeMapId = masterDoc.mapState.maps[0].id;
+    masterDoc.players['player-1'] = {
+      ...masterDoc.players['host-1'],
+      playerId: 'player-1',
+      authUid: 'uid-player-1',
+      trainerName: 'Ash',
+      role: 'player',
+      money: 100,
+      lastPatchId: 'patch-player-1',
+    };
+    return { activeCode, masterDoc };
+  }
+
+  it('recovers from transient masterPrivate listener errors, re-attaches after backoff, and resumes map secrets sync', async () => {
+    const { activeCode, masterDoc } = await createMasterRoomForListenerTest();
+    const mapId = masterDoc.mapState!.maps[0].id;
+
+    rootHandlers[0].onNext({
+      exists: () => true,
+      data: () => structuredClone(masterDoc),
+      metadata: { fromCache: false, hasPendingWrites: false },
+    });
+    playersHandlers[0].onNext(
+      makePlayersQuerySnapshot(masterDoc.players, {
+        fromCache: false,
+        hasPendingWrites: false,
+      }),
+    );
+
+    expect(masterPrivateHandlers).toHaveLength(1);
+    expect(intentHandlers).toHaveLength(1);
+
+    // Transient error on masterPrivate listener must trigger full listener recovery
+    masterPrivateHandlers[0].onError({
+      code: 'unavailable',
+      message: 'Transient masterPrivate disconnect',
+    });
+
+    expect(useRoomStore.getState().status).toBe('reconnecting');
+    expect(useRoomStore.getState().roomCode).toBe(activeCode);
+    expect(rootHandlers[0].unsubscribe).toHaveBeenCalledTimes(1);
+    expect(playersHandlers[0].unsubscribe).toHaveBeenCalledTimes(1);
+    expect(masterPrivateHandlers[0].unsubscribe).toHaveBeenCalledTimes(1);
+    expect(intentHandlers[0].unsubscribe).toHaveBeenCalledTimes(1);
+
+    // Advance past reconnect backoff
+    await vi.advanceTimersByTimeAsync(1500);
+    expect(rootHandlers).toHaveLength(2);
+    expect(playersHandlers).toHaveLength(2);
+
+    // Deliver fresh server snapshots on re-attached listeners
+    rootHandlers[1].onNext({
+      exists: () => true,
+      data: () => structuredClone(masterDoc),
+      metadata: { fromCache: false, hasPendingWrites: false },
+    });
+    playersHandlers[1].onNext(
+      makePlayersQuerySnapshot(masterDoc.players, {
+        fromCache: false,
+        hasPendingWrites: false,
+      }),
+    );
+
+    expect(useRoomStore.getState().status).toBe('connected');
+    expect(masterPrivateHandlers).toHaveLength(2);
+    expect(intentHandlers).toHaveLength(2);
+
+    // Deliver map secrets on the re-attached masterPrivate listener and verify merge
+    masterPrivateHandlers[1].onNext({
+      exists: () => true,
+      data: () => ({
+        scenes: {
+          [mapId]: {
+            hiddenTokens: {
+              'tok-secret-1': {
+                id: 'tok-secret-1',
+                name: 'Hidden Gengar',
+                kind: 'wild',
+                x: 3,
+                y: 4,
+                size: 1,
+                hiddenFromPlayers: true,
+              },
+            },
+          },
+        },
+        updatedAt: 2500,
+      }),
+      metadata: { fromCache: false, hasPendingWrites: false },
+    });
+
+    const activeMap = useRoomStore
+      .getState()
+      .roomDoc?.mapState?.maps.find((m) => m.id === mapId);
+    expect(activeMap?.tokens.some((t) => t.id === 'tok-secret-1')).toBe(true);
+  });
+
+  it('recovers from transient Master intent listener errors, clears pending intent state, and resumes draining after reconnect', async () => {
+    const { activeCode, masterDoc } = await createMasterRoomForListenerTest();
+    const mapId = masterDoc.mapState!.maps[0].id;
+
+    rootHandlers[0].onNext({
+      exists: () => true,
+      data: () => structuredClone(masterDoc),
+      metadata: { fromCache: false, hasPendingWrites: false },
+    });
+    playersHandlers[0].onNext(
+      makePlayersQuerySnapshot(masterDoc.players, {
+        fromCache: false,
+        hasPendingWrites: false,
+      }),
+    );
+
+    expect(masterPrivateHandlers).toHaveLength(1);
+    expect(intentHandlers).toHaveLength(1);
+
+    // Transient error on intents listener triggers reconnect
+    intentHandlers[0].onError({
+      code: 'unavailable',
+      message: 'Transient intents listener disconnect',
+    });
+
+    expect(useRoomStore.getState().status).toBe('reconnecting');
+    expect(useRoomStore.getState().roomCode).toBe(activeCode);
+    expect(rootHandlers[0].unsubscribe).toHaveBeenCalledTimes(1);
+    expect(playersHandlers[0].unsubscribe).toHaveBeenCalledTimes(1);
+    expect(masterPrivateHandlers[0].unsubscribe).toHaveBeenCalledTimes(1);
+    expect(intentHandlers[0].unsubscribe).toHaveBeenCalledTimes(1);
+
+    // Advance past reconnect backoff
+    await vi.advanceTimersByTimeAsync(1500);
+    expect(rootHandlers).toHaveLength(2);
+    expect(playersHandlers).toHaveLength(2);
+
+    // Re-hydrate root + players snapshots
+    rootHandlers[1].onNext({
+      exists: () => true,
+      data: () => structuredClone(masterDoc),
+      metadata: { fromCache: false, hasPendingWrites: false },
+    });
+    playersHandlers[1].onNext(
+      makePlayersQuerySnapshot(masterDoc.players, {
+        fromCache: false,
+        hasPendingWrites: false,
+      }),
+    );
+
+    expect(useRoomStore.getState().status).toBe('connected');
+    expect(intentHandlers).toHaveLength(2);
+
+    // Deliver a new intent on the re-attached listener and confirm it drains
+    let intentApplied = false;
+    firestoreMocks.runTransaction.mockImplementationOnce(
+      async (_db: unknown, cb: (tx: unknown) => Promise<unknown>) => {
+        intentApplied = true;
+        return cb({
+          get: async (ref: { path?: string }) => {
+            if (ref?.path?.endsWith('/players/player-1')) {
+              return {
+                exists: () => true,
+                data: () => structuredClone(masterDoc.players['player-1']),
+              };
+            }
+            return { exists: () => true, data: () => structuredClone(masterDoc) };
+          },
+          update: vi.fn(),
+          set: vi.fn(),
+          delete: vi.fn(),
+        });
+      },
+    );
+
+    intentHandlers[1].onNext({
+      docs: [
+        {
+          id: 'int-recovered-1',
+          data: () => ({
+            id: 'int-recovered-1',
+            kind: 'map_ping',
+            playerId: 'player-1',
+            authUid: 'uid-player-1',
+            status: 'pending',
+            createdAt: 3000,
+            payload: {
+              ping: {
+                id: 'ping-recovered-1',
+                mapId,
+                x: 5,
+                y: 6,
+                senderName: 'Ash',
+                color: '#fff',
+                createdAt: 3000,
+              },
+            },
+          }),
+        },
+      ],
+    });
+
+    await Promise.resolve();
+    await Promise.resolve();
+    expect(intentApplied).toBe(true);
+  });
+
+  it('deduplicates simultaneous errors across root, /players, masterPrivate, and /intents listeners', async () => {
+    const { masterDoc } = await createMasterRoomForListenerTest();
+
+    rootHandlers[0].onNext({
+      exists: () => true,
+      data: () => structuredClone(masterDoc),
+      metadata: { fromCache: false, hasPendingWrites: false },
+    });
+    playersHandlers[0].onNext(
+      makePlayersQuerySnapshot(masterDoc.players, {
+        fromCache: false,
+        hasPendingWrites: false,
+      }),
+    );
+
+    expect(masterPrivateHandlers).toHaveLength(1);
+    expect(intentHandlers).toHaveLength(1);
+
+    // All 4 listeners fail simultaneously
+    masterPrivateHandlers[0].onError({ code: 'unavailable', message: 'masterPrivate down' });
+    intentHandlers[0].onError({ code: 'unavailable', message: 'intents down' });
+    rootHandlers[0].onError({ code: 'unavailable', message: 'root down' });
+    playersHandlers[0].onError({ code: 'unavailable', message: 'players down' });
+
+    expect(useRoomStore.getState().status).toBe('reconnecting');
+    expect(rootHandlers[0].unsubscribe).toHaveBeenCalledTimes(1);
+    expect(playersHandlers[0].unsubscribe).toHaveBeenCalledTimes(1);
+    expect(masterPrivateHandlers[0].unsubscribe).toHaveBeenCalledTimes(1);
+    expect(intentHandlers[0].unsubscribe).toHaveBeenCalledTimes(1);
+
+    // Only a single retry was scheduled at attempt=0 backoff (<= 1.25s)
+    await vi.advanceTimersByTimeAsync(1500);
+    expect(rootHandlers).toHaveLength(2);
+    expect(playersHandlers).toHaveLength(2);
+  });
+
+  it('exits live session and restores local save on non-mismatch permission-denied from Master listeners', async () => {
+    useGameStore.setState((state) => ({
+      trainer: {
+        ...state.trainer,
+        name: 'Offline Master Save',
+        money: 777,
+      },
+    }));
+
+    const { masterDoc } = await createMasterRoomForListenerTest();
+    expect(useGameStore.getState().liveBackup).not.toBeNull();
+
+    rootHandlers[0].onNext({
+      exists: () => true,
+      data: () => structuredClone(masterDoc),
+      metadata: { fromCache: false, hasPendingWrites: false },
+    });
+    playersHandlers[0].onNext(
+      makePlayersQuerySnapshot(masterDoc.players, {
+        fromCache: false,
+        hasPendingWrites: false,
+      }),
+    );
+
+    expect(useRoomStore.getState().hostAuthMismatch).toBe(false);
+    expect(masterPrivateHandlers).toHaveLength(1);
+    expect(intentHandlers).toHaveLength(1);
+
+    intentHandlers[0].onError({
+      code: 'permission-denied',
+      message: 'Insufficient permissions on intents.',
+    });
+
+    const roomState = useRoomStore.getState();
+    expect(roomState.status).toBe('error');
+    expect(roomState.roomCode).toBeNull();
+    expect(roomState.role).toBeNull();
+    expect(roomState.roomDoc).toBeNull();
+    expect(roomState.errorMessage).toBeTruthy();
+    expect(rootHandlers[0].unsubscribe).toHaveBeenCalledTimes(1);
+    expect(playersHandlers[0].unsubscribe).toHaveBeenCalledTimes(1);
+    expect(masterPrivateHandlers[0].unsubscribe).toHaveBeenCalledTimes(1);
+    expect(intentHandlers[0].unsubscribe).toHaveBeenCalledTimes(1);
+
+    expect(useGameStore.getState().liveBackup).toBeNull();
+    expect(useGameStore.getState().trainer.name).toBe('Offline Master Save');
+    expect(useGameStore.getState().trainer.money).toBe(777);
+
+    // No retry should fire on unrecoverable error
+    await vi.advanceTimersByTimeAsync(20000);
+    expect(rootHandlers).toHaveLength(1);
+    expect(playersHandlers).toHaveLength(1);
+  });
+
+  it('skips Master listeners when hostAuthMismatch is true and preserves session on permission-denied for backup export', async () => {
+    // Case A: Reconnecting as Master with a mismatched auth UID skips Master-only listeners
+    const mismatchedDoc = makeRoomDoc('MISM-9001', 'player-1', 'Ash');
+    mismatchedDoc.masterUid = 'original-host-uid';
+    authMocks.authInstance.currentUser = { uid: 'new-browser-uid' };
+
+    useRoomStore.setState({
+      playerId: 'host-1',
+      savedRoomCode: 'MISM-9001',
+      savedRole: 'master',
+      isOnline: false,
+    });
+    await useRoomStore.getState().reconnectSavedRoom();
+    useRoomStore.setState({ isOnline: true });
+    expect(rootHandlers).toHaveLength(1);
+    expect(playersHandlers).toHaveLength(1);
+
+    rootHandlers[0].onNext({
+      exists: () => true,
+      data: () => structuredClone(mismatchedDoc),
+      metadata: { fromCache: false, hasPendingWrites: false },
+    });
+    playersHandlers[0].onNext(
+      makePlayersQuerySnapshot(mismatchedDoc.players, {
+        fromCache: false,
+        hasPendingWrites: false,
+      }),
+    );
+
+    expect(useRoomStore.getState().status).toBe('connected');
+    expect(useRoomStore.getState().role).toBe('master');
+    expect(useRoomStore.getState().hostAuthMismatch).toBe(true);
+    expect(masterPrivateHandlers).toHaveLength(0);
+    expect(intentHandlers).toHaveLength(0);
+
+    // Case B: If Master listeners were already attached and hostAuthMismatch occurs,
+    // permission-denied clears only the Master listeners and keeps the room open for backup export
+    await useRoomStore.getState().leaveRoom();
+    rootHandlers = [];
+    playersHandlers = [];
+    intentHandlers = [];
+    masterPrivateHandlers = [];
+
+    const { activeCode, masterDoc } = await createMasterRoomForListenerTest();
+    rootHandlers[0].onNext({
+      exists: () => true,
+      data: () => structuredClone(masterDoc),
+      metadata: { fromCache: false, hasPendingWrites: false },
+    });
+    playersHandlers[0].onNext(
+      makePlayersQuerySnapshot(masterDoc.players, {
+        fromCache: false,
+        hasPendingWrites: false,
+      }),
+    );
+    expect(masterPrivateHandlers).toHaveLength(1);
+    expect(intentHandlers).toHaveLength(1);
+
+    // Simulate auth UID mismatch after attachment
+    authMocks.authInstance.currentUser = { uid: 'rotated-browser-uid' };
+    masterPrivateHandlers[0].onError({
+      code: 'permission-denied',
+      message: 'Missing permissions on masterPrivate',
+    });
+    intentHandlers[0].onError({
+      code: 'permission-denied',
+      message: 'Missing permissions on intents',
+    });
+
+    const preservedState = useRoomStore.getState();
+    expect(preservedState.status).toBe('connected');
+    expect(preservedState.roomCode).toBe(activeCode);
+    expect(preservedState.roomDoc).not.toBeNull();
+    expect(preservedState.hostAuthMismatch).toBe(true);
+    expect(masterPrivateHandlers[0].unsubscribe).toHaveBeenCalledTimes(1);
+    expect(intentHandlers[0].unsubscribe).toHaveBeenCalledTimes(1);
+    expect(rootHandlers[0].unsubscribe).not.toHaveBeenCalled();
+    expect(playersHandlers[0].unsubscribe).not.toHaveBeenCalled();
+  });
+
+  it('unsubscribes Master intents and mapSecrets listeners and clears pending intent state on role loss', async () => {
+    const { masterDoc } = await createMasterRoomForListenerTest();
+    const mapId = masterDoc.mapState!.maps[0].id;
+
+    rootHandlers[0].onNext({
+      exists: () => true,
+      data: () => structuredClone(masterDoc),
+      metadata: { fromCache: false, hasPendingWrites: false },
+    });
+    playersHandlers[0].onNext(
+      makePlayersQuerySnapshot(masterDoc.players, {
+        fromCache: false,
+        hasPendingWrites: false,
+      }),
+    );
+
+    expect(useRoomStore.getState().role).toBe('master');
+    expect(masterPrivateHandlers).toHaveLength(1);
+    expect(intentHandlers).toHaveLength(1);
+
+    // Role loss: another player becomes host and host-1 becomes a regular player
+    const demotedDoc = structuredClone(masterDoc);
+    demotedDoc.hostId = 'player-1';
+    demotedDoc.masterUid = 'uid-player-1';
+    demotedDoc.players['host-1'].role = 'player';
+    demotedDoc.players['player-1'].role = 'master';
+
+    rootHandlers[0].onNext({
+      exists: () => true,
+      data: () => demotedDoc,
+      metadata: { fromCache: false, hasPendingWrites: false },
+    });
+    playersHandlers[0].onNext(
+      makePlayersQuerySnapshot(demotedDoc.players, {
+        fromCache: false,
+        hasPendingWrites: false,
+      }),
+    );
+
+    expect(useRoomStore.getState().role).toBe('player');
+    expect(masterPrivateHandlers[0].unsubscribe).toHaveBeenCalledTimes(1);
+    expect(intentHandlers[0].unsubscribe).toHaveBeenCalledTimes(1);
+    expect(masterPrivateHandlers).toHaveLength(1);
+    expect(intentHandlers).toHaveLength(1);
+
+    // Stale intent delivery after role loss must not execute transactions
+    const txCallsBefore = firestoreMocks.runTransaction.mock.calls.length;
+    intentHandlers[0].onNext({
+      docs: [
+        {
+          id: 'int-after-demotion',
+          data: () => ({
+            id: 'int-after-demotion',
+            kind: 'map_ping',
+            playerId: 'player-1',
+            authUid: 'uid-player-1',
+            status: 'pending',
+            createdAt: 4000,
+            payload: {
+              ping: {
+                id: 'ping-after-demotion',
+                mapId,
+                x: 1,
+                y: 1,
+                senderName: 'Ash',
+                color: '#fff',
+                createdAt: 4000,
+              },
+            },
+          }),
+        },
+      ],
+    });
+    await Promise.resolve();
+    await Promise.resolve();
+    expect(firestoreMocks.runTransaction.mock.calls.length).toBe(txCallsBefore);
   });
 });
 
