@@ -2,10 +2,12 @@ import type {
   ActiveTransformation,
   ArenaState,
   DetailedStatModifiers,
+  ItemData,
   MoveData,
   PokemonInstance,
   PokemonSpecies,
   StatModifiers,
+  TerrainId,
   WeatherId,
 } from '../types';
 import {
@@ -179,6 +181,7 @@ export interface ResolveTargetSecondaryEffectsInput {
   target: PokemonInstance;
   targetSpecies: PokemonSpecies;
   weather?: WeatherId;
+  terrain?: TerrainId;
   attackDodged?: boolean;
   applySelfEffects?: boolean;
   skipAttackerStatKeys?: ReadonlyArray<keyof StatModifiers>;
@@ -235,6 +238,7 @@ export function resolveTargetSecondaryEffects(
     attacker,
     targetSpecies,
     weather,
+    terrain,
     attackDodged = false,
     applySelfEffects = true,
     skipAttackerStatKeys,
@@ -493,6 +497,15 @@ export function resolveTargetSecondaryEffects(
           nextTarget,
           targetSpecies,
           move.guaranteedStatus,
+          {
+            terrain,
+            weather: weather ?? fieldContext?.weather,
+            activeTransform: targetTransform ?? undefined,
+            attackerAbility: attacker,
+            masterOverride,
+            fieldContext,
+            sourcePokemon: attacker,
+          },
         );
         if (stRes.blockedReason) {
           pushUnique(notes, stRes.blockedReason);
@@ -501,6 +514,9 @@ export function resolveTargetSecondaryEffects(
           const label = STATUS_LABELS_IT[stRes.appliedId];
           pushUnique(notes, `${nextTarget.nickname} ora ha ${label}`);
           pushUnique(compactTargetNotes, label);
+          if (stRes.warningIt) {
+            pushUnique(notes, stRes.warningIt);
+          }
         }
       }
     }
@@ -553,7 +569,15 @@ export function resolveTargetSecondaryEffects(
           );
         }
       } else if (ch.status) {
-        const stRes = inflictStatus(nextTarget, targetSpecies, ch.status);
+        const stRes = inflictStatus(nextTarget, targetSpecies, ch.status, {
+          terrain,
+          weather: weather ?? fieldContext?.weather,
+          activeTransform: targetTransform ?? undefined,
+          attackerAbility: attacker,
+          masterOverride,
+          fieldContext,
+          sourcePokemon: attacker,
+        });
         if (stRes.blockedReason) {
           pushUnique(notes, stRes.blockedReason);
         } else if (stRes.appliedId) {
@@ -566,6 +590,9 @@ export function resolveTargetSecondaryEffects(
             }`,
           );
           pushUnique(compactTargetNotes, label);
+          if (stRes.warningIt) {
+            pushUnique(notes, stRes.warningIt);
+          }
         }
       } else if (ch.statChange) {
         if (isSelfTarget) {
@@ -648,6 +675,13 @@ export interface ResolveClashContactEffectsInput {
   defenderSpecies: PokemonSpecies;
   actualDamage: number;
   rng?: () => number;
+  terrain?: TerrainId;
+  weather?: WeatherId;
+  attackerTransform?: ActiveTransformation | null;
+  defenderTransform?: ActiveTransformation | null;
+  masterOverride?: boolean;
+  itemsMap?: Record<string, ItemData>;
+  fieldContext?: AbilityFieldContext;
 }
 
 export interface ResolveClashContactEffectsResult {
@@ -669,6 +703,13 @@ export function resolveClashContactEffects(
     defenderSpecies,
     actualDamage,
     rng,
+    terrain,
+    weather,
+    attackerTransform,
+    defenderTransform,
+    masterOverride,
+    itemsMap,
+    fieldContext,
   } = input;
   let updatedAttacker = input.attacker;
   let updatedDefender = input.defender;
@@ -695,6 +736,16 @@ export function resolveClashContactEffects(
       updatedAttacker,
       attackerSpecies,
       contactRes.attackerStatus,
+      {
+        terrain,
+        weather: weather ?? fieldContext?.weather,
+        activeTransform: attackerTransform ?? undefined,
+        attackerAbility: updatedDefender,
+        sourcePokemon: updatedDefender,
+        masterOverride,
+        itemsMap,
+        fieldContext,
+      },
     );
     if (!stRes.blockedReason) {
       updatedAttacker = stRes.updatedPokemon;
@@ -705,6 +756,16 @@ export function resolveClashContactEffects(
       updatedDefender,
       defenderSpecies,
       contactRes.defenderStatus,
+      {
+        terrain,
+        weather: weather ?? fieldContext?.weather,
+        activeTransform: defenderTransform ?? undefined,
+        attackerAbility: updatedAttacker,
+        sourcePokemon: updatedAttacker,
+        masterOverride,
+        itemsMap,
+        fieldContext,
+      },
     );
     if (!stRes.blockedReason) {
       updatedDefender = stRes.updatedPokemon;

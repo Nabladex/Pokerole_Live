@@ -5,7 +5,6 @@ import {
   getEffectiveTypesWithEnvironment,
   getNextActionNumberForEntry,
   hasAbility,
-  inflictStatus,
   isExtremeWeather,
   isImmuneToIndirectDamage,
   processEndOfRoundStatuses,
@@ -43,6 +42,7 @@ import type {
   TurnTrackerState,
   WeatherId,
 } from '../../types';
+import { applyStatusEffect, buildBattleContext } from './battleContextHelpers';
 import { resolveCombatantTransform, sanitizeTwoTurnState } from './helpers';
 import type { SyncTurnTrackerUpdateParams } from './types';
 
@@ -150,6 +150,7 @@ export async function executeArenaEndRound(params: UseArenaEndRoundParams): Prom
         mon: PokemonInstance,
         sp: PokemonSpecies,
         derivedMaxHp: number | undefined,
+        slotTransform?: ActiveTransformation | null,
       ): PokemonInstance => {
         let updated = mon;
         if (
@@ -176,9 +177,23 @@ export async function executeArenaEndRound(params: UseArenaEndRoundParams): Prom
         if (activeEnv !== 'none') {
           const envRes = rollEnvChallengeEndOfRound(updated, sp, activeEnv);
           if (envRes.triggered && envRes.statusToApply && envRes.summaryIt) {
-            const st = inflictStatus(updated, sp, envRes.statusToApply);
-            if (!st.blockedReason) updated = st.updatedPokemon;
-            messages.push(envRes.summaryIt);
+            const st = applyStatusEffect(
+              updated,
+              sp,
+              envRes.statusToApply,
+              buildBattleContext({
+                terrain: activeBattlefield.terrain,
+                weather: activeWeather,
+                activeTransform: slotTransform,
+                itemsMap: data.itemsMap,
+              }),
+            );
+            if (!st.blockedReason) {
+              updated = st.updatedPokemon;
+              messages.push(envRes.summaryIt);
+            } else {
+              messages.push(st.blockedReason);
+            }
           }
         }
         const volTick = tickVolatileBadgesEndOfRound(updated);
@@ -198,6 +213,7 @@ export async function executeArenaEndRound(params: UseArenaEndRoundParams): Prom
           finalAttacker,
           attackerSpecies,
           attackerMaxHp,
+          activeBattlefield.attackerTransform,
         );
       }
 
@@ -212,6 +228,7 @@ export async function executeArenaEndRound(params: UseArenaEndRoundParams): Prom
           finalDefender,
           defenderSpecies,
           defenderMaxHp,
+          activeBattlefield.defenderTransform,
         );
       }
 

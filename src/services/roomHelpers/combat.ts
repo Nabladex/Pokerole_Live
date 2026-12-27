@@ -1,4 +1,9 @@
 import {
+  applyPainSplitNeutralDamage,
+  buildBattleContext,
+  resolveEffectiveMoveTypeWithContext,
+} from '../../components/arena/battleContextHelpers';
+import {
   checkEmergencyExitTrigger,
   getEffectiveAbilityId,
   hasAbility,
@@ -25,7 +30,6 @@ import {
   createSubstituteForPokemon,
   doesMoveBypassSubstitute,
   extractBatonPassPayload,
-  getEffectiveMoveType,
   isItemRemovableByKnockOff,
   tickTailwindRounds,
   type BatonPassPayload,
@@ -337,7 +341,13 @@ export function resolveCombatHitResolutionState(params: {
           defender &&
             hasAbility(defender, 'giustizia') &&
             payload.move &&
-            getEffectiveMoveType(payload.move, nextWeather) === 'Dark' &&
+            resolveEffectiveMoveTypeWithContext(
+              payload.move,
+              buildBattleContext({
+                weather: nextWeather,
+                terrain: ensureBattlefield(nextArena.battlefield).terrain,
+              }),
+            ) === 'Dark' &&
             (dmg.defenderStatBoosts.strength ?? 0) > 0,
         );
       nextArena = applyStatDeltaMapWithAbilities({
@@ -707,6 +717,18 @@ export function resolveCombatHitResolutionState(params: {
         }
         if (post.markDefenderHitByCatastrofe) {
           defender = { ...defender, hitByCatastrofeThisBattle: true };
+        }
+        if ((post.defenderNeutralDamage ?? 0) > 0) {
+          const painSplitRes = applyPainSplitNeutralDamage(
+            defender,
+            post.defenderNeutralDamage,
+          );
+          if (painSplitRes.appliedDamage > 0) {
+            defender = painSplitRes.updatedDefender;
+            if (painSplitRes.noteIt) {
+              autoNotes.push(painSplitRes.noteIt);
+            }
+          }
         }
       }
     }

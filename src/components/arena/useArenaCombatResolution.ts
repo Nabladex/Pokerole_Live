@@ -16,10 +16,8 @@ import {
   getDefenderShieldReduction,
   getDynamaxMoveNameIt,
   getEffectiveAbilityId,
-  getEffectiveMoveType,
   getEffectiveTypesWithEnvironment,
   getNextActionNumberForEntry,
-  inflictStatus,
   markTeraFirstMoveUsed,
   recordCombatantAction,
   resolveMoveRecoilDamage,
@@ -32,9 +30,7 @@ import {
 } from '../../engine';
 import {
   buildTurn2ReleaseAccuracyResult,
-  resolveBattleHealWithCap,
   resolveCrescitaStatDelta,
-  resolveMoveHealAmount,
   resolveTwoTurnTurn1Accuracy,
   resolveWillPointOnAccuracy,
 } from '../../engine/arenaActionRules';
@@ -57,6 +53,14 @@ import {
   type PokemonInstance,
   type StatModifiers,
 } from '../../types';
+import {
+  applyMoveHealing,
+  applyPainSplitNeutralDamage,
+  applyPostMoveHealing,
+  applyStatusEffect,
+  buildBattleContext,
+  resolveEffectiveMoveTypeWithContext,
+} from './battleContextHelpers';
 import {
   MODIFIER_LABELS_IT,
   buildAccuracyInput,
@@ -96,6 +100,7 @@ export function useArenaCombatResolution({
     isLive,
     activeDefenseMode,
     activeWeather,
+    activeSceneClock,
     activeArena,
     activeBattlefield,
     patchBattlefield,
@@ -214,19 +219,29 @@ export function useArenaCombatResolution({
     const extraUpdatedPokemons: PokemonInstance[] = [];
     const extraEvents: string[] = [];
 
-    // Drain + Shell Bell healing to attacker (only if still conscious; not applied in resolveCombatHitResolutionState)
+    // Drain + Shell Bell + Malcomune healing to attacker (enforces 3 HP/Round cap; not applied in resolveCombatHitResolutionState)
     if (
       postRes.attackerHealHp > 0 &&
       nextAttacker.currentHp > 0 &&
       attackerDerived
     ) {
-      nextAttacker = {
-        ...nextAttacker,
-        currentHp: Math.min(
-          attackerDerived.maxHp,
-          nextAttacker.currentHp + postRes.attackerHealHp,
-        ),
-      };
+      const postHealRes = applyPostMoveHealing({
+        pokemon: nextAttacker,
+        maxHp: attackerDerived.maxHp,
+        requestedHealHp: postRes.attackerHealHp,
+        context: buildBattleContext({
+          weather: activeWeather,
+          terrain: activeBattlefield.terrain,
+        }),
+        sourceLabelIt:
+          selectedMove.id.trim().toLowerCase() === 'malcomune'
+            ? selectedMove.nameIt
+            : 'Assorbimento / Conchinella',
+      });
+      nextAttacker = postHealRes.updatedPokemon;
+      if (postHealRes.softWarningIt) {
+        extraEvents.push(postHealRes.softWarningIt);
+      }
     }
 
     // Volatile badges on defender not handled by resolveCombatHitResolutionState (Flinch, Trapped) — respecting Substitute
@@ -369,20 +384,42 @@ export function useArenaCombatResolution({
 
     let nextAttacker = curAttacker;
     let nextDefender = curDefender;
+    const extraEvents: string[] = [];
 
-    // 1. Drain + Shell Bell healing to attacker (only if still conscious)
+    // 1. Drain + Shell Bell + Malcomune healing to attacker (enforces 3 HP/Round cap)
     if (
       postRes.attackerHealHp > 0 &&
       nextAttacker.currentHp > 0 &&
       attackerDerived
     ) {
-      nextAttacker = {
-        ...nextAttacker,
-        currentHp: Math.min(
-          attackerDerived.maxHp,
-          nextAttacker.currentHp + postRes.attackerHealHp,
-        ),
-      };
+      const postHealRes = applyPostMoveHealing({
+        pokemon: nextAttacker,
+        maxHp: attackerDerived.maxHp,
+        requestedHealHp: postRes.attackerHealHp,
+        context: buildBattleContext({
+          weather: activeWeather,
+          terrain: activeBattlefield.terrain,
+        }),
+        sourceLabelIt:
+          selectedMove.id.trim().toLowerCase() === 'malcomune'
+            ? selectedMove.nameIt
+            : 'Assorbimento / Conchinella',
+      });
+      nextAttacker = postHealRes.updatedPokemon;
+      if (postHealRes.softWarningIt) {
+        extraEvents.push(postHealRes.softWarningIt);
+      }
+    }
+
+    // 1b. Malcomune neutral damage to defender (clamped to min 1 HP per Corebook v3.0 [p. 511])
+    if (nextDefender && (postRes.defenderNeutralDamage ?? 0) > 0) {
+      const painSplitRes = applyPainSplitNeutralDamage(
+        nextDefender,
+        postRes.defenderNeutralDamage,
+      );
+      if (painSplitRes.appliedDamage > 0) {
+        nextDefender = painSplitRes.updatedDefender;
+      }
     }
 
     if (postRes.attackerSelfHpCost && postRes.attackerSelfHpCost > 0) {
@@ -488,8 +525,6 @@ export function useArenaCombatResolution({
         }
       }
     }
-
-    const extraEvents: string[] = [];
 
     // 4. Volatile badges on defender (Flinch, Trapped, Leech Seed, Curse) — respecting Substitute
     const bypassSub = doesMoveBypassSubstitute(
@@ -1006,7 +1041,13 @@ export function useArenaCombatResolution({
           activeBattlefield.envChallenge,
         ),
         move: moveToUse,
-        effectiveMoveType: getEffectiveMoveType(moveToUse, activeWeather),
+        effectiveMoveType: resolveEffectiveMoveTypeWithContext(
+          moveToUse,
+          buildBattleContext({
+            weather: activeWeather,
+            terrain: activeBattlefield.terrain,
+          }),
+        ),
       });
       if (consumedZMove || consumedTeraFirstMove) {
         let nextAtkTransform: ActiveTransformation =
@@ -1210,7 +1251,13 @@ export function useArenaCombatResolution({
         activeBattlefield.envChallenge,
       ),
       move: selectedMove,
-      effectiveMoveType: getEffectiveMoveType(selectedMove, activeWeather),
+      effectiveMoveType: resolveEffectiveMoveTypeWithContext(
+        selectedMove,
+        buildBattleContext({
+          weather: activeWeather,
+          terrain: activeBattlefield.terrain,
+        }),
+      ),
     });
     if (consumedZMove || consumedTeraFirstMove) {
       let nextAtkTransform: ActiveTransformation =
@@ -1510,13 +1557,17 @@ export function useArenaCombatResolution({
       attackerChanged = true;
     }
 
-    // Healing move (Corebook v3.0 ITA [p. 77, 82]: 3 HP/Round cap)
-    if (selectedMove.healHp && attackerDerived) {
-      const requestedHealHp = resolveMoveHealAmount(selectedMove, activeWeather);
-      const healRes = resolveBattleHealWithCap({
+    // Healing move (Corebook v3.0 ITA [p. 77, 82, 484, 487, 512, 528]: 3 HP/Round cap + Cura Completa exception)
+    if (attackerDerived) {
+      const healRes = applyMoveHealing({
         pokemon: currentAttacker,
         maxHp: attackerDerived.maxHp,
-        requestedHealHp,
+        move: selectedMove,
+        context: buildBattleContext({
+          weather: activeWeather,
+          terrain: activeBattlefield.terrain,
+          timeOfDay: activeSceneClock?.timeOfDay,
+        }),
         sourceLabelIt: selectedMove.nameIt,
       });
       if (healRes.updatedPokemon !== currentAttacker) {
@@ -1643,10 +1694,18 @@ export function useArenaCombatResolution({
             `${defender.nickname} (Tipo Erba) è immune alle mosse Polvere.`,
           );
         } else {
-          const res = inflictStatus(
+          const res = applyStatusEffect(
             currentDefender,
             defenderSpecies,
             selectedMove.guaranteedStatus,
+            buildBattleContext({
+              terrain: activeBattlefield.terrain,
+              weather: activeWeather,
+              activeTransform: activeBattlefield.defenderTransform,
+              attackerAbility: currentAttacker,
+              itemsMap: data.itemsMap,
+              sourcePokemon: currentAttacker,
+            }),
           );
           if (res.blockedReason) {
             appliedNotes.push(res.blockedReason);
@@ -1683,7 +1742,19 @@ export function useArenaCombatResolution({
             appliedNotes.push(`${defender.nickname} tentenna!`);
           }
         } else if (ch.status) {
-          const res = inflictStatus(currentDefender, defenderSpecies, ch.status);
+          const res = applyStatusEffect(
+            currentDefender,
+            defenderSpecies,
+            ch.status,
+            buildBattleContext({
+              terrain: activeBattlefield.terrain,
+              weather: activeWeather,
+              activeTransform: activeBattlefield.defenderTransform,
+              attackerAbility: currentAttacker,
+              itemsMap: data.itemsMap,
+              sourcePokemon: currentAttacker,
+            }),
+          );
           if (res.blockedReason) {
             appliedNotes.push(res.blockedReason);
           } else {
@@ -1732,8 +1803,22 @@ export function useArenaCombatResolution({
       }
 
       if (effectiveDamageResult.staticAbilityRoll?.triggered) {
-        const res = inflictStatus(currentAttacker, attackerSpecies, 'paralysis');
-        if (!res.blockedReason) {
+        const res = applyStatusEffect(
+          currentAttacker,
+          attackerSpecies,
+          'paralysis',
+          buildBattleContext({
+            terrain: activeBattlefield.terrain,
+            weather: activeWeather,
+            activeTransform: activeBattlefield.attackerTransform,
+            attackerAbility: currentDefender,
+            itemsMap: data.itemsMap,
+            sourcePokemon: currentDefender,
+          }),
+        );
+        if (res.blockedReason) {
+          appliedNotes.push(res.blockedReason);
+        } else {
           const atkBerry = applyHeldBerryCheck(
             res.updatedPokemon,
             attackerSpecies,
@@ -1816,6 +1901,7 @@ export function useArenaCombatResolution({
       );
       const defenderNeedsCommit = Boolean(
         defenderChanged ||
+          livePostRes?.defenderNeutralDamage ||
           livePostRes?.triggersPerishSong ||
           livePostRes?.triggersTransform ||
           livePostRes?.applyLeechSeedToDefender ||

@@ -626,7 +626,7 @@ export function calculateAccuracyPool(input: AccuracyInput): AccuracyBreakdown {
     defender,
     'full-effect',
   );
-  const effectiveMoveType = getEffectiveMoveType(move, weather);
+  const effectiveMoveType = getEffectiveMoveType(move, weather, terrain);
   const transformMods = resolveTransformationCombatModifiers({
     attacker,
     attackerSpecies,
@@ -1263,6 +1263,7 @@ export function resolveReaction(
     const incomingEffectiveType = getEffectiveMoveType(
       incomingMove,
       options?.weather,
+      options?.terrain,
     );
     const effectiveDefenderAbility = getDefenderEffectiveAbilityForAttack(
       options?.attacker,
@@ -1289,6 +1290,7 @@ export function resolveReaction(
       const clashEffectiveType = getEffectiveMoveType(
         clashMove,
         options?.weather,
+        options?.terrain,
       );
       const effectiveAttackerAbility = options?.attacker
         ? getDefenderEffectiveAbilityForAttack(
@@ -2838,7 +2840,11 @@ export function resolveDamageRollWithDice(
   };
 
   if (!defenderHasActiveSubstitute) {
-    const effectiveMoveType = getEffectiveMoveType(input.move, input.weather);
+    const effectiveMoveType = getEffectiveMoveType(
+      input.move,
+      input.weather,
+      input.terrain,
+    );
     if (dmg > 0 && effectiveMoveType === 'Dark' && defAb === 'giustizia') {
       recordDefenderStatBoost('strength', 1, true);
       contactNotes.push(`Giustizia (${input.defender.nickname}): +1 Forza!`);
@@ -5031,6 +5037,7 @@ export function getMoveEffectivenessPreview(
     defenderTransform?: ActiveTransformation;
     attackerAbilityId?: string;
     weather?: WeatherId;
+    terrain?: TerrainId;
   },
 ): MoveEffectivenessPreview {
   const effectiveDefenderTypes: PokemonType[] =
@@ -5112,7 +5119,11 @@ export function getMoveEffectivenessPreview(
   }
 
   const effectiveMoveType = move.id
-    ? getEffectiveMoveType({ id: move.id, type: move.type }, options?.weather)
+    ? getEffectiveMoveType(
+        { id: move.id, type: move.type },
+        options?.weather,
+        options?.terrain,
+      )
     : move.type;
 
   const eff = getTypeEffectiveness(

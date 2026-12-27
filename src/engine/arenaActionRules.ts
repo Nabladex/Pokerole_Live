@@ -7,6 +7,7 @@ import type {
   OutOfRangeZone,
   StatModifiers,
   TerrainId,
+  TimeOfDayId,
   WeatherId,
 } from '../types/rules';
 import {
@@ -265,21 +266,62 @@ export function isSintesiMove(moveId: string | undefined): boolean {
   return normalized === 'sintesi' || normalized === 'synthesis';
 }
 
+export function isMattindoroMove(moveId: string | undefined): boolean {
+  if (!moveId) return false;
+  const normalized = moveId.trim().toLowerCase();
+  return (
+    normalized === 'mattindoro' ||
+    normalized === 'morning-sun' ||
+    normalized === 'morningsun'
+  );
+}
+
+export function isLucelunareMove(moveId: string | undefined): boolean {
+  if (!moveId) return false;
+  const normalized = moveId.trim().toLowerCase();
+  return normalized === 'lucelunare' || normalized === 'moonlight';
+}
+
 export function isCrescitaMove(moveId: string | undefined): boolean {
   if (!moveId) return false;
   const normalized = moveId.trim().toLowerCase();
   return normalized === 'crescita' || normalized === 'growth';
 }
 
+export interface ResolveMoveHealAmountOptions {
+  timeOfDay?: TimeOfDayId;
+}
+
+function isHarshHealingReductionWeather(weather: WeatherId): boolean {
+  return (
+    weather === 'rain' ||
+    weather === 'heavy-rain' ||
+    weather === 'sandstorm' ||
+    weather === 'hail' ||
+    weather === 'snow'
+  );
+}
+
 export function resolveMoveHealAmount(
   move: Pick<MoveData, 'id' | 'healHp'>,
   weather: WeatherId,
+  options?: ResolveMoveHealAmountOptions,
 ): number {
-  if (isSintesiMove(move.id)) {
-    if (weather === 'sunny' || weather === 'harsh-sunlight') {
+  const isSunny = weather === 'sunny' || weather === 'harsh-sunlight';
+  if (isSintesiMove(move.id) || isMattindoroMove(move.id)) {
+    if (isSunny) {
       return 5;
     }
-    return weather !== 'none' ? 1 : 3;
+    return isHarshHealingReductionWeather(weather) ? 1 : 3;
+  }
+  if (isLucelunareMove(move.id)) {
+    if (isHarshHealingReductionWeather(weather)) {
+      return 1;
+    }
+    if (isSunny || options?.timeOfDay === 'night') {
+      return 5;
+    }
+    return 3;
   }
   return Math.max(0, Math.floor(move.healHp ?? 0));
 }
