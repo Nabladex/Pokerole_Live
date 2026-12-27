@@ -59,7 +59,9 @@ export function LiveRoomDialog({
   const titleId = useId();
   const joinCodeId = useId();
   const joinNameId = useId();
+  const joinNameErrorId = `${joinNameId}-error`;
   const masterNameId = useId();
+  const masterNameErrorId = `${masterNameId}-error`;
   const copyTimerRef = useRef<number | null>(null);
   const reclaimFocusTimerRef = useRef<number | null>(null);
 
@@ -720,6 +722,9 @@ export function LiveRoomDialog({
                       }}
                       placeholder={t('liveRoom.masterNamePlaceholder')}
                       aria-invalid={isMasterNameInvalid}
+                      aria-describedby={
+                        isMasterNameInvalid ? masterNameErrorId : undefined
+                      }
                       className="pr-input placeholder:text-[var(--pr-text-subtle)]"
                       style={
                         isMasterNameInvalid
@@ -729,6 +734,7 @@ export function LiveRoomDialog({
                     />
                     {isMasterNameInvalid && (
                       <p
+                        id={masterNameErrorId}
                         className="mt-1 text-[11px] font-medium"
                         style={{ color: 'var(--pr-accent-gold)' }}
                       >
@@ -816,6 +822,9 @@ export function LiveRoomDialog({
                       }}
                       placeholder={t('liveRoom.joinNamePlaceholder')}
                       aria-invalid={isJoinNameInvalid}
+                      aria-describedby={
+                        isJoinNameInvalid ? joinNameErrorId : undefined
+                      }
                       className="pr-input placeholder:text-[var(--pr-text-subtle)]"
                       style={
                         isJoinNameInvalid
@@ -825,6 +834,7 @@ export function LiveRoomDialog({
                     />
                     {isJoinNameInvalid && (
                       <p
+                        id={joinNameErrorId}
                         className="mt-1 text-[11px] font-medium"
                         style={{ color: 'var(--pr-accent-gold)' }}
                       >
