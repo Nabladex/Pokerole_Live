@@ -1,6 +1,7 @@
 import {
   getEffectiveAbilityId,
   isImmuneToIndirectDamage,
+  type AbilityFieldContext,
 } from './abilities';
 import { rollDicePool, type DiceRollResult } from './dice';
 import { getHeldItemEffect, isHeldItemActive } from './heldItems';
@@ -97,12 +98,33 @@ function isAliveForWeatherAbility(
   return pokemon.currentHp === undefined || pokemon.currentHp > 0;
 }
 
-function normalizedAbilityId(pokemon: WeatherContextPokemon): string {
-  const effective = getEffectiveAbilityId(pokemon);
-  if (effective) return effective;
-  return (pokemon.volatileAbilityId ?? pokemon.abilityId ?? '')
-    .trim()
-    .toLowerCase();
+function buildWeatherAbilityFieldContext(
+  subject: WeatherContextPokemon,
+  activePokemon?: readonly (WeatherContextPokemon | null | undefined)[],
+): AbilityFieldContext | undefined {
+  if (!activePokemon || activePokemon.length === 0) return undefined;
+  const opponents = activePokemon.filter(
+    (mon): mon is WeatherContextPokemon =>
+      isAliveForWeatherAbility(mon) && mon !== subject,
+  );
+  if (opponents.length === 0) return undefined;
+  return { opponents };
+}
+
+function isActivePokemonList(
+  value:
+    | readonly (WeatherContextPokemon | null | undefined)[]
+    | AbilityFieldContext
+    | undefined,
+): value is readonly (WeatherContextPokemon | null | undefined)[] {
+  return Array.isArray(value);
+}
+
+function normalizedAbilityId(
+  pokemon: WeatherContextPokemon,
+  fieldContext?: AbilityFieldContext,
+): string {
+  return getEffectiveAbilityId(pokemon, fieldContext);
 }
 
 /**
@@ -119,7 +141,8 @@ export function hasAirLockOnField(
   if (activePokemon) candidates.push(...activePokemon);
   return candidates.some((mon) => {
     if (!isAliveForWeatherAbility(mon)) return false;
-    const ab = normalizedAbilityId(mon);
+    const fieldContext = buildWeatherAbilityFieldContext(mon, candidates);
+    const ab = normalizedAbilityId(mon, fieldContext);
     return ab === 'riparo' || ab === 'air-lock' || ab === 'airlock';
   });
 }
@@ -128,9 +151,17 @@ export function hasAirLockOnField(
  * Corebook v3.0 ITA [p. 555]:
  * Antimeteo (Cloud Nine): «Nega gli effetti delle Condizioni Meteo su questo Pokémon.»
  */
-export function hasCloudNine(pokemon?: WeatherContextPokemon | null): boolean {
+export function hasCloudNine(
+  pokemon?: WeatherContextPokemon | null,
+  activePokemonOrContext?:
+    | readonly (WeatherContextPokemon | null | undefined)[]
+    | AbilityFieldContext,
+): boolean {
   if (!isAliveForWeatherAbility(pokemon)) return false;
-  const ab = normalizedAbilityId(pokemon);
+  const fieldContext = isActivePokemonList(activePokemonOrContext)
+    ? buildWeatherAbilityFieldContext(pokemon, activePokemonOrContext)
+    : activePokemonOrContext;
+  const ab = normalizedAbilityId(pokemon, fieldContext);
   return ab === 'antimeteo' || ab === 'cloud-nine' || ab === 'cloudnine';
 }
 
@@ -162,7 +193,7 @@ export function getEffectiveWeatherForPokemon(
   if (hasAirLockOnField(context?.activePokemon, context?.subject)) {
     return 'none';
   }
-  if (hasCloudNine(context?.subject)) {
+  if (hasCloudNine(context?.subject, context?.activePokemon)) {
     return 'none';
   }
   if (
@@ -450,10 +481,14 @@ export function rollExtremeWeatherStartOfRoundHazard(
     itemsMap?: Record<string, ItemData>;
   },
 ): ExtremeWeatherStartOfRoundHazardResult {
+  const fieldContext = buildWeatherAbilityFieldContext(
+    pokemon,
+    options?.activePokemon,
+  );
   if (
     options?.masterOverride ||
     pokemon.currentHp <= 0 ||
-    isImmuneToIndirectDamage(pokemon)
+    isImmuneToIndirectDamage(pokemon, fieldContext)
   ) {
     return { triggered: false, checked: false, damage: 0 };
   }
@@ -521,15 +556,9 @@ export function rollExtremeWeatherStartOfRoundHazard(
   }
 
   // strong-winds (Vento Misterioso)
-  const effectiveAb = getEffectiveAbilityId(pokemon);
-  const rawAb = (pokemon.volatileAbilityId ?? pokemon.abilityId ?? '')
-    .trim()
-    .toLowerCase();
+  const effectiveAb = normalizedAbilityId(pokemon, fieldContext);
   const hasLevitate =
-    effectiveAb === 'levitate' ||
-    effectiveAb === 'levitazione' ||
-    rawAb === 'levitate' ||
-    rawAb === 'levitazione';
+    effectiveAb === 'levitate' || effectiveAb === 'levitazione';
   if (effectiveTypes.includes('Flying') || hasLevitate) {
     return { triggered: false, checked: false, damage: 0 };
   }
@@ -591,8 +620,12 @@ export function getWeatherEndOfRoundDamage(
   ) {
     return { damage: 0 };
   }
-  const magicGuard = isImmuneToIndirectDamage(pokemon);
-  const effectiveAb = getEffectiveAbilityId(pokemon);
+  const fieldContext = buildWeatherAbilityFieldContext(
+    pokemon,
+    options?.activePokemon,
+  );
+  const magicGuard = isImmuneToIndirectDamage(pokemon, fieldContext);
+  const effectiveAb = getEffectiveAbilityId(pokemon, fieldContext);
   const hasOvercoat = effectiveAb === 'copricapo';
   if (magicGuard || hasOvercoat) {
     return { damage: 0 };

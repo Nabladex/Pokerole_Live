@@ -6,7 +6,9 @@ import {
   detectEntryAbilityPrompt,
   getDefenderEffectiveAbilityForAttack,
   getEffectiveAbilityId,
+  isAbilitySuppressedByNeutralizingGas,
   isComatoseAbilityActive,
+  isImmuneToIndirectDamage,
   lockStanceForRound,
   resolveEntryAbilityApplication,
   resolveExtremeWeatherOnSwitchOut,
@@ -737,6 +739,88 @@ describe('Corebook v3.0 Ability Field Context & Round Hooks', () => {
         checkStatusImmunityByAbility(ally, 'sleep', {
           fieldContext: { allies: [slurpuff], opponents: [weezing] },
         }).immune,
+      ).toBe(false);
+    });
+
+    it('isAbilitySuppressedByNeutralizingGas handles standard abilities, self-exemption, unignorable abilities, and empty opponents', () => {
+      const weezing = mkMon({ nickname: 'Weezing', abilityId: 'gas-reagente' });
+      const weezingEn = mkMon({
+        nickname: 'WeezingEN',
+        abilityId: 'neutralizing-gas',
+      });
+      const copiedGas = mkMon({
+        nickname: 'Gardevoir',
+        abilityId: 'traccia',
+        volatileAbilityId: 'gas-reagente',
+      });
+      const nonGas = mkMon({ nickname: 'Pikachu', abilityId: 'statico' });
+
+      // Standard abilities (including weather negation and indirect-damage immunities) are suppressed
+      for (const ab of [
+        'foltopelo',
+        'riparo',
+        'antimeteo',
+        'levitate',
+        'magic-guard',
+        'copricapo',
+      ]) {
+        expect(
+          isAbilitySuppressedByNeutralizingGas(ab, { opponents: [weezing] }),
+        ).toBe(true);
+        expect(
+          isAbilitySuppressedByNeutralizingGas(ab, { opponents: [weezingEn] }),
+        ).toBe(true);
+        expect(
+          isAbilitySuppressedByNeutralizingGas(ab, { opponents: [copiedGas] }),
+        ).toBe(true);
+      }
+
+      // Self-exemption and empty ability ID
+      expect(
+        isAbilitySuppressedByNeutralizingGas('gas-reagente', {
+          opponents: [weezing],
+        }),
+      ).toBe(false);
+      expect(
+        isAbilitySuppressedByNeutralizingGas('', { opponents: [weezing] }),
+      ).toBe(false);
+
+      // All UNIGNORABLE_BY_MOLD_BREAKER abilities are exempt from Neutralizing Gas
+      const unignorable = [
+        'metalprotezione',
+        'fantasmanto',
+        'gelofaccia',
+        'accendilotta',
+        'prism-armor',
+        'spettroguardia',
+      ];
+      for (const ab of unignorable) {
+        expect(
+          isAbilitySuppressedByNeutralizingGas(ab, { opponents: [weezing] }),
+        ).toBe(false);
+      }
+
+      // Missing fieldContext, empty opponent list, or opponents without Gas Reagente do not suppress
+      expect(isAbilitySuppressedByNeutralizingGas('riparo')).toBe(false);
+      expect(
+        isAbilitySuppressedByNeutralizingGas('riparo', { opponents: [] }),
+      ).toBe(false);
+      expect(
+        isAbilitySuppressedByNeutralizingGas('riparo', { opponents: [nonGas] }),
+      ).toBe(false);
+    });
+
+    it('isImmuneToIndirectDamage honors AbilityFieldContext suppression by Gas Reagente', () => {
+      const clefable = mkMon({ nickname: 'Clefable', abilityId: 'magicscudo' });
+      const weezing = mkMon({ nickname: 'Weezing', abilityId: 'gas-reagente' });
+
+      expect(isImmuneToIndirectDamage(clefable)).toBe(true);
+      expect(isImmuneToIndirectDamage('magiscudo')).toBe(true);
+      expect(isImmuneToIndirectDamage('magic-guard', { opponents: [] })).toBe(
+        true,
+      );
+      expect(
+        isImmuneToIndirectDamage(clefable, { opponents: [weezing] }),
       ).toBe(false);
     });
   });
