@@ -1036,4 +1036,27 @@ export const enMessages: Record<TranslationKey, string> = {
   'skillCheck.medicine.applyButton': 'Apply Treatment',
   'skillCheck.medicine.resultTitle': 'Medicine Result ({pool} d6)',
   'skillCheck.medicine.diceLabel': 'Medicine Dice',
+
+  // Species Picker
+  'speciesPicker.defaultLabel': 'Pokémon Species',
+  'speciesPicker.hpShort': 'HP',
+  'speciesPicker.searchPlaceholder': 'Search name, #number, or type...',
+  'speciesPicker.filterByType': 'Filter by Type',
+  'speciesPicker.allTypes': 'All Types',
+  'speciesPicker.filterBySuggestedRank': 'Filter by Suggested Rank',
+  'speciesPicker.allRanks': 'All Ranks',
+  'speciesPicker.resetFiltersAria': 'Reset species filters',
+  'speciesPicker.resetFiltersTitle': 'Reset filters',
+  'speciesPicker.resultsAria': 'Pokédex species results',
+  'speciesPicker.emptyResults': 'No Pokémon match the selected filters.',
+  'speciesPicker.loadMore': 'Show more (+{count}, {remaining} remaining)',
+
+  // Add Pokémon Modal
+  'team.addModal.title': 'Add Pokémon from Pokédex',
+  'team.addModal.closeAria': 'Close dialog',
+  'team.addModal.speciesLabel': 'Species',
+  'team.addModal.nicknameLabel': 'Nickname (optional)',
+  'team.addModal.initialRankLabel': 'Starting Rank',
+  'team.addModal.abilityLabel': 'Ability',
+  'team.addModal.submit': 'Add to Team',
 };

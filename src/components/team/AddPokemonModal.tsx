@@ -1,6 +1,13 @@
 import { X } from 'lucide-react';
-import { RANK_CONFIGS, RANK_ORDER } from '../../engine';
+import { RANK_ORDER } from '../../engine';
 import type { GameData } from '../../hooks/useGameData';
+import {
+  getLocalizedAbilityEffect,
+  getLocalizedAbilityName,
+  getLocalizedRankLabel,
+  getLocalizedSpeciesName,
+  useI18n,
+} from '../../i18n';
 import type { RankId } from '../../types';
 import { PokeballIcon } from '../icons';
 import { SpeciesPicker } from '../SpeciesPicker';
@@ -12,6 +19,7 @@ interface AddPokemonModalProps {
 }
 
 export function AddPokemonModal({ ctx, data }: AddPokemonModalProps) {
+  const { lang, t } = useI18n();
   const {
     addDialogRef,
     addTitleId,
@@ -42,12 +50,12 @@ export function AddPokemonModal({ ctx, data }: AddPokemonModalProps) {
         <div className="pr-sheet-header px-5 py-4">
           <h2 id={addTitleId} className="font-display flex items-center gap-2 text-lg font-bold text-[var(--pr-text)]">
             <PokeballIcon size={18} className="shrink-0 text-[var(--pr-accent-crimson-text)]" />
-            <span>Aggiungi Pokémon dal Pokédex</span>
+            <span>{t('team.addModal.title')}</span>
           </h2>
           <button
             type="button"
             onClick={() => setAddModalOpen(false)}
-            aria-label="Chiudi finestra"
+            aria-label={t('team.addModal.closeAria')}
             className="pr-btn-secondary h-8 w-8 p-0"
           >
             <X className="h-4 w-4" aria-hidden="true" />
@@ -64,7 +72,7 @@ export function AddPokemonModal({ ctx, data }: AddPokemonModalProps) {
               setNewAbilityId(sp.abilities[0] ?? '');
             }}
             idPrefix="team-add-species"
-            label="Specie"
+            label={t('team.addModal.speciesLabel')}
           />
 
           <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
@@ -73,14 +81,17 @@ export function AddPokemonModal({ ctx, data }: AddPokemonModalProps) {
                 htmlFor="add-nickname"
                 className="mb-1 block text-xs font-medium text-[var(--pr-text-muted)]"
               >
-                Soprannome (opzionale)
+                {t('team.addModal.nicknameLabel')}
               </label>
               <input
                 id="add-nickname"
                 type="text"
                 value={newNickname}
                 onChange={(e) => setNewNickname(e.target.value)}
-                placeholder={data.speciesMap[newSpeciesId]?.name ?? ''}
+                placeholder={getLocalizedSpeciesName(
+                  data.speciesMap[newSpeciesId],
+                  lang,
+                )}
                 className="pr-input"
               />
             </div>
@@ -90,7 +101,7 @@ export function AddPokemonModal({ ctx, data }: AddPokemonModalProps) {
                 htmlFor="add-rank"
                 className="mb-1 block text-xs font-medium text-[var(--pr-text-muted)]"
               >
-                Rango Iniziale
+                {t('team.addModal.initialRankLabel')}
               </label>
               <select
                 id="add-rank"
@@ -100,7 +111,7 @@ export function AddPokemonModal({ ctx, data }: AddPokemonModalProps) {
               >
                 {RANK_ORDER.map((r) => (
                   <option key={r} value={r}>
-                    {(RANK_CONFIGS[r] ?? RANK_CONFIGS.starter).nameIt}
+                    {getLocalizedRankLabel(r, lang)}
                   </option>
                 ))}
               </select>
@@ -112,7 +123,7 @@ export function AddPokemonModal({ ctx, data }: AddPokemonModalProps) {
               htmlFor="add-ability"
               className="mb-1 block text-xs font-medium text-[var(--pr-text-muted)]"
             >
-              Abilità
+              {t('team.addModal.abilityLabel')}
             </label>
             <select
               id="add-ability"
@@ -122,13 +133,15 @@ export function AddPokemonModal({ ctx, data }: AddPokemonModalProps) {
             >
               {(data.speciesMap[newSpeciesId]?.abilities ?? []).map((ab) => (
                 <option key={ab} value={ab}>
-                  {data.abilitiesMap[ab]?.nameIt ?? ab}
+                  {data.abilitiesMap[ab]
+                    ? getLocalizedAbilityName(data.abilitiesMap[ab], lang)
+                    : ab}
                 </option>
               ))}
             </select>
             {data.abilitiesMap[newAbilityId] && (
               <p className="mt-1.5 text-xs text-[var(--pr-text-muted)]">
-                {data.abilitiesMap[newAbilityId].effectIt}
+                {getLocalizedAbilityEffect(data.abilitiesMap[newAbilityId], lang)}
               </p>
             )}
           </div>
@@ -139,13 +152,13 @@ export function AddPokemonModal({ ctx, data }: AddPokemonModalProps) {
               onClick={() => setAddModalOpen(false)}
               className="pr-btn-secondary text-sm"
             >
-              Annulla
+              {t('common.cancel')}
             </button>
             <button
               type="submit"
               className="pr-btn-primary text-sm"
             >
-              Aggiungi in Squadra
+              {t('team.addModal.submit')}
             </button>
           </div>
         </form>

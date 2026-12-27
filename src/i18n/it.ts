@@ -1036,6 +1036,31 @@ export const itMessages = {
   'skillCheck.medicine.applyButton': 'Applica Cura',
   'skillCheck.medicine.resultTitle': 'Risultato Medicina ({pool} d6)',
   'skillCheck.medicine.diceLabel': 'Dadi Medicina',
+
+  // Species Picker
+  'speciesPicker.defaultLabel': 'Specie Pokémon',
+  'speciesPicker.hpShort': 'PS',
+  'speciesPicker.searchPlaceholder': 'Cerca nome, #numero o tipo...',
+  'speciesPicker.filterByType': 'Filtra per Tipo',
+  'speciesPicker.allTypes': 'Tutti i Tipi',
+  'speciesPicker.filterBySuggestedRank': 'Filtra per Rango suggerito',
+  'speciesPicker.allRanks': 'Tutti i Ranghi',
+  'speciesPicker.resetFiltersAria': 'Azzera filtri specie',
+  'speciesPicker.resetFiltersTitle': 'Azzera filtri',
+  'speciesPicker.resultsAria': 'Risultati specie Pokédex',
+  'speciesPicker.emptyResults':
+    'Nessun Pokémon corrisponde ai filtri selezionati.',
+  'speciesPicker.loadMore':
+    'Mostra altri (+{count}, rimangono {remaining})',
+
+  // Add Pokémon Modal
+  'team.addModal.title': 'Aggiungi Pokémon dal Pokédex',
+  'team.addModal.closeAria': 'Chiudi finestra',
+  'team.addModal.speciesLabel': 'Specie',
+  'team.addModal.nicknameLabel': 'Soprannome (opzionale)',
+  'team.addModal.initialRankLabel': 'Rango Iniziale',
+  'team.addModal.abilityLabel': 'Abilità',
+  'team.addModal.submit': 'Aggiungi in Squadra',
 } as const;
 
 export type TranslationKey = keyof typeof itMessages;
