@@ -40,6 +40,7 @@ import {
   isActiveArenaCombatantRefInRoomDoc,
   isBattleActiveInRoomDoc,
   isPlayerActiveBattleParticipantInRoomDoc,
+  isPokemonOwnedByPlayerInRoomDoc,
 } from './combatValidation';
 import {
   normalizeArenaState,
@@ -877,6 +878,49 @@ export function applyAttemptWildCaptureInRoomDoc(
     };
   }
 
+  const existingCaptureResult = normalized.liveBattle.captureResult;
+  if (
+    existingCaptureResult &&
+    (Boolean(existingCaptureResult.caughtPokemon) ||
+      existingCaptureResult.outcome === 'caught')
+  ) {
+    return {
+      ok: false,
+      reason:
+        "C'è già un Pokémon selvatico catturato in attesa di essere riscattato.",
+    };
+  }
+
+  const currentTracker = normalizeTurnTracker(
+    normalized.arena.turnTracker,
+    normalized.arena.round,
+  );
+  const activeTurnTargetRef =
+    currentTracker.active && !currentTracker.freeplayPaused
+      ? (currentTracker.activeTurnRefId ?? normalized.arena.attackerId)
+      : null;
+  if (currentTracker.active && !currentTracker.freeplayPaused) {
+    const activeTurnEntry = activeTurnTargetRef
+      ? (currentTracker.entries.find((e) => e.refId === activeTurnTargetRef) ??
+        null)
+      : null;
+    const isOwnTrainerTurn = Boolean(
+      activeTurnEntry?.entityKind === 'trainer' &&
+        activeTurnEntry.ownerId === playerId,
+    );
+    const isOwnPokemonTurn = isPokemonOwnedByPlayerInRoomDoc(
+      normalized,
+      playerId,
+      activeTurnTargetRef,
+    );
+    if (!activeTurnTargetRef || (!isOwnPokemonTurn && !isOwnTrainerTurn)) {
+      return {
+        ok: false,
+        reason: 'Puoi lanciare una Poké Ball solo durante il tuo turno!',
+      };
+    }
+  }
+
   if (
     typeof input.ballId !== 'string' ||
     !Object.prototype.hasOwnProperty.call(POKEBALL_CONFIGS, input.ballId)
@@ -1084,27 +1128,27 @@ export function applyAttemptWildCaptureInRoomDoc(
     firestoreFields['arena.battlefield'] = arenaWithBallFetch.battlefield;
   }
 
-  const currentTracker = normalizeTurnTracker(
-    normalized.arena.turnTracker,
-    normalized.arena.round,
-  );
-  if (currentTracker.active && !currentTracker.freeplayPaused) {
-    const targetRef =
-      currentTracker.activeTurnRefId ?? normalized.arena.attackerId;
-    if (targetRef) {
-      const nextTracker = recordCombatantAction(currentTracker, targetRef, 1);
-      firestoreFields['arena.turnTracker'] = nextTracker;
-      const updatedTurnEntry = nextTracker.entries.find(
-        (e) => e.refId === targetRef,
-      );
-      if (updatedTurnEntry) {
-        const nextActionNumber = getNextActionNumberForEntry(updatedTurnEntry);
-        if (normalized.arena.attackerId === targetRef) {
-          firestoreFields['arena.attackerActionNumber'] = nextActionNumber;
-        }
-        if (normalized.arena.defenderId === targetRef) {
-          firestoreFields['arena.defenderActionNumber'] = nextActionNumber;
-        }
+  if (
+    currentTracker.active &&
+    !currentTracker.freeplayPaused &&
+    activeTurnTargetRef
+  ) {
+    const nextTracker = recordCombatantAction(
+      currentTracker,
+      activeTurnTargetRef,
+      1,
+    );
+    firestoreFields['arena.turnTracker'] = nextTracker;
+    const updatedTurnEntry = nextTracker.entries.find(
+      (e) => e.refId === activeTurnTargetRef,
+    );
+    if (updatedTurnEntry) {
+      const nextActionNumber = getNextActionNumberForEntry(updatedTurnEntry);
+      if (normalized.arena.attackerId === activeTurnTargetRef) {
+        firestoreFields['arena.attackerActionNumber'] = nextActionNumber;
+      }
+      if (normalized.arena.defenderId === activeTurnTargetRef) {
+        firestoreFields['arena.defenderActionNumber'] = nextActionNumber;
       }
     }
   }
