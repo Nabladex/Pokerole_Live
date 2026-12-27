@@ -397,6 +397,15 @@ export function canOverwriteWeather(
     activePokemon?: readonly (WeatherContextPokemon | null | undefined)[];
   },
 ): { allowed: boolean; reasonIt?: string } {
+  if (
+    typeof next !== 'string' ||
+    !Object.prototype.hasOwnProperty.call(WEATHER_LABELS_IT, next)
+  ) {
+    return {
+      allowed: false,
+      reasonIt: 'Condizione Meteo non valida.',
+    };
+  }
   if (options?.masterOverride) {
     return { allowed: true };
   }
