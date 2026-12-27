@@ -8,7 +8,6 @@ import {
   canUseMoveAsPriorityReaction,
   createEmptyTransformation,
   getDefenderShieldReduction,
-  getEffectiveMoveType,
   getEffectiveTypesWithEnvironment,
   getHeldItemBattleMetadata,
   maintainMegaEvolution,
@@ -20,7 +19,6 @@ import {
   rollMorphosynchroStatusCure,
   shouldConsumeTeraFirstMove,
 } from '../../engine';
-import { resolveBattleHealWithCap } from '../../engine/arenaActionRules';
 import { resolveTargetSecondaryEffects } from '../../engine/combatEffects';
 import type {
   PokemonInstance,
@@ -38,6 +36,11 @@ import {
   PlayerArenaView,
   type PlayerCombatantGroup,
 } from '../PlayerArenaView';
+import {
+  applyPostMoveHealing,
+  buildBattleContext,
+  resolveEffectiveMoveTypeWithContext,
+} from './battleContextHelpers';
 import {
   buildAccuracyInput,
   buildCombatantTransformPatch,
@@ -430,9 +433,12 @@ export function PlayerArenaShell({
             activeBattlefield.envChallenge,
           ),
           move: selectedMove,
-          effectiveMoveType: getEffectiveMoveType(
+          effectiveMoveType: resolveEffectiveMoveTypeWithContext(
             selectedMove,
-            activeWeather,
+            buildBattleContext({
+              weather: activeWeather,
+              terrain: activeBattlefield.terrain,
+            }),
           ),
         })
       ) {
@@ -541,6 +547,7 @@ export function PlayerArenaShell({
           target: nextDefender,
           targetSpecies: defenderSpecies,
           weather: activeWeather,
+          terrain: activeBattlefield.terrain,
           attackDodged: false,
           applySelfEffects: true,
           attackerModifiers: activeArena.attackerModifiers,
@@ -577,10 +584,14 @@ export function PlayerArenaShell({
         }
 
         if (postRes.attackerHealHp > 0 && nextAttacker.currentHp > 0) {
-          const healRes = resolveBattleHealWithCap({
+          const healRes = applyPostMoveHealing({
             pokemon: nextAttacker,
             maxHp: atkMaxHp,
             requestedHealHp: postRes.attackerHealHp,
+            context: buildBattleContext({
+              weather: activeWeather,
+              terrain: activeBattlefield.terrain,
+            }),
             sourceLabelIt: 'Assorbimento / Conchinella',
           });
           nextAttacker = healRes.updatedPokemon;

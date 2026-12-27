@@ -12,10 +12,8 @@ import {
   getDefenderShieldReduction,
   getDynamaxMoveNameIt,
   getEffectiveAbilityId,
-  getEffectiveMoveType,
   getEffectiveTypesWithEnvironment,
   getMoveEffectivenessPreview,
-  inflictStatus,
   markTeraFirstMoveUsed,
   resolveContactStatusAbilities,
   resolveMoveRecoilDamage,
@@ -27,8 +25,6 @@ import {
 } from '../../engine';
 import {
   recordRechargeAction,
-  resolveBattleHealWithCap,
-  resolveMoveHealAmount,
   resolveWillPointOnAccuracy,
 } from '../../engine/arenaActionRules';
 import {
@@ -74,6 +70,14 @@ import {
   type WeatherId,
 } from '../../types';
 import {
+  applyMoveHealing,
+  applyPainSplitNeutralDamage,
+  applyPostMoveHealing,
+  applyStatusEffect,
+  buildBattleContext,
+  resolveEffectiveMoveTypeWithContext,
+} from './battleContextHelpers';
+import {
   buildDamageApplicationOptions,
   resolveTargetCombatContext,
   sanitizeTwoTurnState,
@@ -98,6 +102,7 @@ export function useArenaOneTapHitResolution({
     isLive,
     activeDefenseMode,
     activeWeather,
+    activeSceneClock,
     activeArena,
     masterBattleOptions,
     activeBattlefield,
@@ -684,6 +689,7 @@ export function useArenaOneTapHitResolution({
                 data.typeChart,
                 {
                   weather: activeWeather,
+                  terrain: activeBattlefield.terrain,
                   attackerAbilityId: getEffectiveAbilityId(nextAtk),
                   defenderTransform: targetTransform,
                 },
@@ -917,6 +923,7 @@ export function useArenaOneTapHitResolution({
             target: nextTarget,
             targetSpecies: tSp,
             weather: activeWeather,
+            terrain: nextBf.terrain,
             attackDodged: false,
             applySelfEffects: item.isFirstActiveTarget,
             attackerModifiers: nextAtkMods,
@@ -991,11 +998,18 @@ export function useArenaOneTapHitResolution({
               data.itemsMap,
             );
             if (dkRes.reflected) {
-              const reflectInf = inflictStatus(
+              const reflectInf = applyStatusEffect(
                 nextAtk,
                 attackerSpecies,
                 'infatuation',
-                { sourcePokemon: nextTarget, itemsMap: data.itemsMap },
+                buildBattleContext({
+                  terrain: nextBf.terrain,
+                  weather: activeWeather,
+                  activeTransform: nextBf.attackerTransform,
+                  attackerAbility: nextTarget,
+                  sourcePokemon: nextTarget,
+                  itemsMap: data.itemsMap,
+                }),
               );
               if (reflectInf.applied) {
                 nextAtk = reflectInf.updatedPokemon;
@@ -1020,10 +1034,22 @@ export function useArenaOneTapHitResolution({
           }
         }
 
-        // Field/weather/screens/hazards ONCE (on first active target) + Drain/Shell Bell per target
+        // Field/weather/screens/hazards ONCE (on first active target) + Drain/Shell Bell/Malcomune per target
         if (hitChecklist.applyFieldDrainAndPivot && postRes) {
           if (postRes.attackerHealHp > 0) {
             targetDrainHeal += postRes.attackerHealHp;
+          }
+          if ((postRes.defenderNeutralDamage ?? 0) > 0) {
+            const painSplitRes = applyPainSplitNeutralDamage(
+              nextTarget,
+              postRes.defenderNeutralDamage,
+            );
+            if (painSplitRes.appliedDamage > 0) {
+              nextTarget = painSplitRes.updatedDefender;
+              if (painSplitRes.noteIt) {
+                targetNotes.push(painSplitRes.noteIt);
+              }
+            }
           }
           if (item.isFirstActiveTarget) {
             if (postRes.nextWeather) {
@@ -1115,22 +1141,36 @@ export function useArenaOneTapHitResolution({
                 nextTarget = contactRes.updatedDefender;
               }
               if (contactRes.attackerStatus) {
-                const stRes = inflictStatus(
+                const stRes = applyStatusEffect(
                   nextAtk,
                   attackerSpecies,
                   contactRes.attackerStatus,
-                  { sourcePokemon: nextTarget, itemsMap: data.itemsMap },
+                  buildBattleContext({
+                    terrain: nextBf.terrain,
+                    weather: activeWeather,
+                    activeTransform: nextBf.attackerTransform,
+                    attackerAbility: nextTarget,
+                    sourcePokemon: nextTarget,
+                    itemsMap: data.itemsMap,
+                  }),
                 );
                 if (!stRes.blockedReason) {
                   nextAtk = stRes.updatedPokemon;
                 }
               }
               if (contactRes.defenderStatus) {
-                const stRes = inflictStatus(
+                const stRes = applyStatusEffect(
                   nextTarget,
                   tSp,
                   contactRes.defenderStatus,
-                  { sourcePokemon: nextAtk, itemsMap: data.itemsMap },
+                  buildBattleContext({
+                    terrain: nextBf.terrain,
+                    weather: activeWeather,
+                    activeTransform: targetTransform,
+                    attackerAbility: nextAtk,
+                    sourcePokemon: nextAtk,
+                    itemsMap: data.itemsMap,
+                  }),
                 );
                 if (!stRes.blockedReason) {
                   nextTarget = stRes.updatedPokemon;
@@ -1198,7 +1238,13 @@ export function useArenaOneTapHitResolution({
             nextBf.envChallenge,
           ),
           move: selectedMove,
-          effectiveMoveType: getEffectiveMoveType(selectedMove, activeWeather),
+          effectiveMoveType: resolveEffectiveMoveTypeWithContext(
+            selectedMove,
+            buildBattleContext({
+              weather: activeWeather,
+              terrain: nextBf.terrain,
+            }),
+          ),
         })
       ) {
         const nextTransform = markTeraFirstMoveUsed(nextBf.attackerTransform);
@@ -1221,10 +1267,14 @@ export function useArenaOneTapHitResolution({
 
       // Apply aggregated drain heal (3 HP/Round cap) & recoil to attacker
       if (agg.totalDrainHeal > 0 && nextAtk.currentHp > 0 && attackerDerived) {
-        const drainHealRes = resolveBattleHealWithCap({
+        const drainHealRes = applyPostMoveHealing({
           pokemon: nextAtk,
           maxHp: attackerDerived.maxHp,
           requestedHealHp: agg.totalDrainHeal,
+          context: buildBattleContext({
+            weather: activeWeather,
+            terrain: nextBf.terrain,
+          }),
           sourceLabelIt: 'Assorbimento',
         });
         nextAtk = drainHealRes.updatedPokemon;
@@ -1465,7 +1515,13 @@ export function useArenaOneTapHitResolution({
           nextBattlefield.envChallenge,
         ),
         move: selectedMove,
-        effectiveMoveType: getEffectiveMoveType(selectedMove, activeWeather),
+        effectiveMoveType: resolveEffectiveMoveTypeWithContext(
+          selectedMove,
+          buildBattleContext({
+            weather: activeWeather,
+            terrain: nextBattlefield.terrain,
+          }),
+        ),
       });
       if (consumedZMove || consumedTeraFirstMove) {
         let nextTransform =
@@ -1642,15 +1698,16 @@ export function useArenaOneTapHitResolution({
         };
       }
 
-      if (selectedMove.healHp && attackerDerived) {
-        const requestedHealHp = resolveMoveHealAmount(
-          selectedMove,
-          activeWeather,
-        );
-        const healRes = resolveBattleHealWithCap({
+      if (attackerDerived) {
+        const healRes = applyMoveHealing({
           pokemon: nextAttacker,
           maxHp: attackerDerived.maxHp,
-          requestedHealHp,
+          move: selectedMove,
+          context: buildBattleContext({
+            weather: activeWeather,
+            terrain: nextBattlefield.terrain,
+            timeOfDay: activeSceneClock?.timeOfDay,
+          }),
           sourceLabelIt: selectedMove.nameIt,
         });
         nextAttacker = healRes.updatedPokemon;
@@ -1681,6 +1738,7 @@ export function useArenaOneTapHitResolution({
         target: nextDefender,
         targetSpecies: defenderSpecies,
         weather: activeWeather,
+        terrain: nextBattlefield.terrain,
         attackDodged,
         applySelfEffects: true,
         skipAttackerStatKeys,
@@ -1710,11 +1768,18 @@ export function useArenaOneTapHitResolution({
           data.itemsMap,
         );
         if (dkRes.reflected) {
-          const reflectInf = inflictStatus(
+          const reflectInf = applyStatusEffect(
             nextAttacker,
             attackerSpecies,
             'infatuation',
-            { sourcePokemon: nextDefender, itemsMap: data.itemsMap },
+            buildBattleContext({
+              terrain: nextBattlefield.terrain,
+              weather: activeWeather,
+              activeTransform: nextBattlefield.attackerTransform,
+              attackerAbility: nextDefender,
+              sourcePokemon: nextDefender,
+              itemsMap: data.itemsMap,
+            }),
           );
           if (reflectInf.applied) {
             nextAttacker = reflectInf.updatedPokemon;
@@ -1782,22 +1847,40 @@ export function useArenaOneTapHitResolution({
       }
     }
 
-    // 3. Field (Weather/Terrain/Screens/Hazards), Drain + Shell Bell & Pivot Switch
+    // 3. Field (Weather/Terrain/Screens/Hazards), Drain + Shell Bell + Malcomune & Pivot Switch
+    let appliedPainSplitDamageInOneTap = false;
     if (hitChecklist.applyFieldDrainAndPivot) {
       if (
         postRes.attackerHealHp > 0 &&
         nextAttacker.currentHp > 0 &&
         attackerDerived
       ) {
-        const postHealRes = resolveBattleHealWithCap({
+        const postHealRes = applyPostMoveHealing({
           pokemon: nextAttacker,
           maxHp: attackerDerived.maxHp,
           requestedHealHp: postRes.attackerHealHp,
-          sourceLabelIt: 'Assorbimento / Conchinella',
+          context: buildBattleContext({
+            weather: activeWeather,
+            terrain: nextBattlefield.terrain,
+          }),
+          sourceLabelIt:
+            selectedMove.id.trim().toLowerCase() === 'malcomune'
+              ? selectedMove.nameIt
+              : 'Assorbimento / Conchinella',
         });
         nextAttacker = postHealRes.updatedPokemon;
         if (postHealRes.softWarningIt) {
           notes.push(postHealRes.softWarningIt);
+        }
+      }
+      if (!attackDodged && (postRes.defenderNeutralDamage ?? 0) > 0) {
+        const painSplitRes = applyPainSplitNeutralDamage(
+          nextDefender,
+          postRes.defenderNeutralDamage,
+        );
+        if (painSplitRes.appliedDamage > 0) {
+          nextDefender = painSplitRes.updatedDefender;
+          appliedPainSplitDamageInOneTap = true;
         }
       }
       if (postRes.nextWeather) {
@@ -1963,22 +2046,36 @@ export function useArenaOneTapHitResolution({
           nextDefender = contactStatusRes.updatedDefender;
         }
         if (contactStatusRes.attackerStatus) {
-          const stRes = inflictStatus(
+          const stRes = applyStatusEffect(
             nextAttacker,
             attackerSpecies,
             contactStatusRes.attackerStatus,
-            { sourcePokemon: nextDefender, itemsMap: data.itemsMap },
+            buildBattleContext({
+              terrain: nextBattlefield.terrain,
+              weather: activeWeather,
+              activeTransform: nextBattlefield.attackerTransform,
+              attackerAbility: nextDefender,
+              sourcePokemon: nextDefender,
+              itemsMap: data.itemsMap,
+            }),
           );
           if (!stRes.blockedReason) {
             nextAttacker = stRes.updatedPokemon;
           }
         }
         if (contactStatusRes.defenderStatus) {
-          const stRes = inflictStatus(
+          const stRes = applyStatusEffect(
             nextDefender,
             defenderSpecies,
             contactStatusRes.defenderStatus,
-            { sourcePokemon: nextAttacker, itemsMap: data.itemsMap },
+            buildBattleContext({
+              terrain: nextBattlefield.terrain,
+              weather: activeWeather,
+              activeTransform: nextBattlefield.defenderTransform,
+              attackerAbility: nextAttacker,
+              sourcePokemon: nextAttacker,
+              itemsMap: data.itemsMap,
+            }),
           );
           if (!stRes.blockedReason) {
             nextDefender = stRes.updatedPokemon;
@@ -2156,7 +2253,11 @@ export function useArenaOneTapHitResolution({
           }
         : {}),
       ...(hitChecklist.applyFieldDrainAndPivot
-        ? { postMoveEffects: postRes }
+        ? {
+            postMoveEffects: appliedPainSplitDamageInOneTap
+              ? { ...postRes, defenderNeutralDamage: 0 }
+              : postRes,
+          }
         : {}),
       ...(Object.keys(pendingAttackerStatChanges).length > 0
         ? { attackerStatChanges: pendingAttackerStatChanges }

@@ -25,7 +25,6 @@ import {
   doesMoveBypassSubstitute,
   getDefenderShieldReduction,
   getEffectiveAbilityId,
-  getEffectiveMoveType,
   getEffectiveTypesWithEnvironment,
   getHeldItemBattleMetadata,
   getMorphosynchroInfo,
@@ -40,7 +39,6 @@ import {
   rollMorphosynchroStatusCure,
   shouldConsumeTeraFirstMove,
 } from '../../engine';
-import { resolveBattleHealWithCap } from '../../engine/arenaActionRules';
 import { resolveTargetSecondaryEffects } from '../../engine/combatEffects';
 import { getCombatantSide } from '../../engine/multiBattle';
 import { getLocalizedTransformationLabel, useI18n } from '../../i18n';
@@ -52,6 +50,11 @@ import type {
 import { useRovingRadioGroup } from '../../hooks/useRovingRadioGroup';
 import { D6SuccessIcon } from '../icons';
 import { DiceTray } from '../DiceTray';
+import {
+  applyPostMoveHealing,
+  buildBattleContext,
+  resolveEffectiveMoveTypeWithContext,
+} from './battleContextHelpers';
 import {
   buildAccuracyInput,
   buildCombatantTransformPatch,
@@ -195,9 +198,12 @@ export function MultiHitTwoTurnButton({ ctx }: { ctx: MultiHitTwoTurnButtonCtx }
                         activeBattlefield.envChallenge,
                       ),
                       move: selectedMove,
-                      effectiveMoveType: getEffectiveMoveType(
+                      effectiveMoveType: resolveEffectiveMoveTypeWithContext(
                         selectedMove,
-                        activeWeather,
+                        buildBattleContext({
+                          weather: activeWeather,
+                          terrain: activeBattlefield.terrain,
+                        }),
                       ),
                     })
                   ) {
@@ -309,6 +315,7 @@ export function MultiHitTwoTurnButton({ ctx }: { ctx: MultiHitTwoTurnButtonCtx }
                         target: nextDefender,
                         targetSpecies: defenderSpecies,
                         weather: activeWeather,
+                        terrain: activeBattlefield.terrain,
                         attackDodged: false,
                         applySelfEffects: true,
                         attackerModifiers: activeArena.attackerModifiers,
@@ -351,10 +358,14 @@ export function MultiHitTwoTurnButton({ ctx }: { ctx: MultiHitTwoTurnButtonCtx }
                         postRes.attackerHealHp > 0 &&
                         nextAttacker.currentHp > 0
                       ) {
-                        const healRes = resolveBattleHealWithCap({
+                        const healRes = applyPostMoveHealing({
                           pokemon: nextAttacker,
                           maxHp: atkDerived.maxHp,
                           requestedHealHp: postRes.attackerHealHp,
+                          context: buildBattleContext({
+                            weather: activeWeather,
+                            terrain: activeBattlefield.terrain,
+                          }),
                           sourceLabelIt: 'Assorbimento / Conchinella',
                         });
                         nextAttacker = healRes.updatedPokemon;
@@ -799,7 +810,13 @@ export const MasterFightTab = memo(function MasterFightTab({
                   if (!m) return null;
                   const isSelected = activeMoveId === m.id;
                   const radioProps = moveRadioGroup.getRadioProps(m.id);
-                  const effType = getEffectiveMoveType(m, activeWeather);
+                  const effType = resolveEffectiveMoveTypeWithContext(
+                    m,
+                    buildBattleContext({
+                      weather: activeWeather,
+                      terrain: activeBattlefield.terrain,
+                    }),
+                  );
                   const eff =
                     !masterBattleOptions.hideMoveEffectiveness &&
                     m.category !== 'Support'
@@ -813,6 +830,7 @@ export const MasterFightTab = memo(function MasterFightTab({
                               activeBattlefield.defenderTransform,
                             attackerAbilityId: getEffectiveAbilityId(attacker),
                             weather: activeWeather,
+                            terrain: activeBattlefield.terrain,
                           },
                         )
                       : null;
@@ -853,7 +871,13 @@ export const MasterFightTab = memo(function MasterFightTab({
               </div>
 
               {selectedMove && (() => {
-                const effType = getEffectiveMoveType(selectedMove, activeWeather);
+                const effType = resolveEffectiveMoveTypeWithContext(
+                  selectedMove,
+                  buildBattleContext({
+                    weather: activeWeather,
+                    terrain: activeBattlefield.terrain,
+                  }),
+                );
                 const extraNotes: MoveBadgeItem[] = [];
                 if (moveEffectivenessPreview?.bulletproofReduced) {
                   extraNotes.push({
@@ -1209,6 +1233,7 @@ export const MasterFightTab = memo(function MasterFightTab({
                                 data.typeChart,
                                 {
                                   weather: activeWeather,
+                                  terrain: activeBattlefield.terrain,
                                   attackerAbilityId:
                                     getEffectiveAbilityId(attacker),
                                   defenderTransform:

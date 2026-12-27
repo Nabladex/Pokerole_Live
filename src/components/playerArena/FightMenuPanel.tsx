@@ -1,7 +1,6 @@
 import { AlertTriangle } from 'lucide-react';
 import {
   checkOutOfRangeIntangibility,
-  getEffectiveMoveType,
   getMoveEffectivenessPreview,
   getZMoveMaxEffects,
   mapMoveToDynamaxMove,
@@ -19,6 +18,10 @@ import {
   D6SuccessIcon,
 } from '../icons';
 import { TypeBadge } from '../TypeBadge';
+import {
+  buildBattleContext,
+  resolveEffectiveMoveTypeWithContext,
+} from '../arena/battleContextHelpers';
 import {
   ArenaMoveCard,
   SelectedMoveInspector,
@@ -273,9 +276,12 @@ export function FightMenuPanel({
                   {moves.map((id) => {
                     const mv = p.data.movesMap[id];
                     if (!mv) return null;
-                    const effectiveMoveType = getEffectiveMoveType(
+                    const effectiveMoveType = resolveEffectiveMoveTypeWithContext(
                       mv,
-                      p.activeWeather,
+                      buildBattleContext({
+                        weather: p.activeWeather,
+                        terrain: p.battlefield.terrain,
+                      }),
                     );
                     const selected = id === p.activeMoveId;
 
@@ -327,6 +333,7 @@ export function FightMenuPanel({
                                 p.attacker?.volatileAbilityId ??
                                 p.attacker?.abilityId,
                               weather: p.activeWeather,
+                              terrain: p.battlefield.terrain,
                             },
                           )
                         : null;
@@ -469,9 +476,12 @@ export function FightMenuPanel({
 
                 {p.selectedMove &&
                   (() => {
-                    const effType = getEffectiveMoveType(
+                    const effType = resolveEffectiveMoveTypeWithContext(
                       p.selectedMove,
-                      p.activeWeather,
+                      buildBattleContext({
+                        weather: p.activeWeather,
+                        terrain: p.battlefield.terrain,
+                      }),
                     );
                     const dynaMap = isAttackerDynamax
                       ? mapMoveToDynamaxMove(p.selectedMove, isAttackerGigamax)
@@ -502,6 +512,7 @@ export function FightMenuPanel({
                                 p.attacker?.volatileAbilityId ??
                                 p.attacker?.abilityId,
                               weather: p.activeWeather,
+                              terrain: p.battlefield.terrain,
                             },
                           )
                         : null;
@@ -654,9 +665,12 @@ export function FightMenuPanel({
 
                 {p.selectedMove &&
                   (() => {
-                    const effectiveSelectedType = getEffectiveMoveType(
+                    const effectiveSelectedType = resolveEffectiveMoveTypeWithContext(
                       p.selectedMove,
-                      p.activeWeather,
+                      buildBattleContext({
+                        weather: p.activeWeather,
+                        terrain: p.battlefield.terrain,
+                      }),
                     );
                     if (effectiveSelectedType === p.selectedMove.type) {
                       return null;
@@ -751,6 +765,7 @@ export function FightMenuPanel({
                                       p.attacker?.volatileAbilityId ??
                                       p.attacker?.abilityId,
                                     weather: p.activeWeather,
+                                    terrain: p.battlefield.terrain,
                                   },
                                 )
                               : null;
