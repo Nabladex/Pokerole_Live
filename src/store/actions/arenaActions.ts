@@ -39,7 +39,10 @@ import {
   applyBattleFormationInArena,
   type BattleFormationPayload,
 } from '../../services/roomHelpers/scene';
-import { createClearedBattlefield } from '../../services/roomHelpers/shared';
+import {
+  createClearedBattlefield,
+  sanitizeFiniteInt,
+} from '../../services/roomHelpers/shared';
 import type {
   ArenaState,
   CombatLogEntry,
@@ -661,8 +664,8 @@ export function completeBattleWithRewards(
   payload: CompleteBattleWithRewardsPayload,
 ): void {
   useGameStore.setState((state) => {
-    const moneyDelta = Math.trunc(payload.moneyDelta ?? 0);
-    const tpDelta = Math.trunc(payload.trainingPointsDelta ?? 0);
+    const moneyDelta = sanitizeFiniteInt(payload.moneyDelta);
+    const tpDelta = sanitizeFiniteInt(payload.trainingPointsDelta);
     const hasExplicitParticipants = Array.isArray(
       payload.participantPokemonIds,
     );
@@ -674,7 +677,7 @@ export function completeBattleWithRewards(
       payload.grantRewards && moneyDelta !== 0
         ? {
             ...state.trainer,
-            money: Math.max(0, (state.trainer.money ?? 0) + moneyDelta),
+            money: Math.max(0, sanitizeFiniteInt(state.trainer.money) + moneyDelta),
           }
         : state.trainer;
 
@@ -687,7 +690,10 @@ export function completeBattleWithRewards(
       ) {
         updated = {
           ...updated,
-          trainingPoints: Math.max(0, (updated.trainingPoints ?? 0) + tpDelta),
+          trainingPoints: Math.max(
+            0,
+            sanitizeFiniteInt(updated.trainingPoints) + tpDelta,
+          ),
         };
       }
       if (payload.cleanArena) {

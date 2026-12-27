@@ -154,4 +154,81 @@ describe('evolveTeamPokemon evo.ok guards', () => {
     expect(after.arena.combatLog).toHaveLength(1);
     expect(after.arena.combatLog[0].text).toContain('strumento tenuto consumato');
   });
+
+  it('rejects missing or zero-quantity consumeInventoryItemId without mutating team, heldItem, inventory, pokedex, or combatLog', () => {
+    const cases: Array<{
+      label: string;
+      inventory: Record<string, number>;
+      itemId: string;
+    }> = [
+      { label: 'missing item', inventory: {}, itemId: 'leaf-stone' },
+      {
+        label: 'zero quantity',
+        inventory: { 'leaf-stone': 0 },
+        itemId: 'leaf-stone',
+      },
+    ];
+
+    for (const testCase of cases) {
+      useGameStore.getState().resetToDefaults();
+      setupLocalEvolutionState({ trainingPoints: 5, heldItem: 'pietrasolare' });
+      useGameStore.setState((prev) => ({
+        trainer: {
+          ...prev.trainer,
+          inventory: { ...testCase.inventory },
+        },
+      }));
+
+      const beforeState = useGameStore.getState();
+      const beforeTeam = structuredClone(beforeState.team);
+      const beforeInventory = structuredClone(beforeState.trainer.inventory);
+      const beforePokedex = structuredClone(beforeState.trainer.pokedex);
+
+      const res = evolveTeamPokemon({
+        pokemonId: 'evo-guard-bulba',
+        oldSpecies: bulbasaur,
+        newSpecies: ivysaur,
+        tpCost: 2,
+        consumeHeldItem: true,
+        consumeInventoryItemId: testCase.itemId,
+      });
+
+      expect(res.ok, testCase.label).toBe(false);
+      expect(res.messageIt, testCase.label).toBe(
+        `Strumento evolutivo mancante nello Zaino (${testCase.itemId}).`,
+      );
+      expect(res.updatedPokemon, testCase.label).toBeUndefined();
+
+      const after = useGameStore.getState();
+      expect(after.team, testCase.label).toEqual(beforeTeam);
+      expect(after.team[0].speciesId, testCase.label).toBe(bulbasaur.id);
+      expect(after.team[0].heldItem, testCase.label).toBe('pietrasolare');
+      expect(after.trainer.inventory, testCase.label).toEqual(beforeInventory);
+      expect(after.trainer.pokedex, testCase.label).toEqual(beforePokedex);
+      expect(after.arena.combatLog, testCase.label).toEqual([]);
+    }
+  });
+
+  it('deletes the inventory key when consuming the last evolution item (curCount === 1)', () => {
+    setupLocalEvolutionState({ trainingPoints: 5, heldItem: undefined });
+    useGameStore.setState((prev) => ({
+      trainer: {
+        ...prev.trainer,
+        inventory: { 'leaf-stone': 1 },
+      },
+    }));
+
+    const res = evolveTeamPokemon({
+      pokemonId: 'evo-guard-bulba',
+      oldSpecies: bulbasaur,
+      newSpecies: ivysaur,
+      tpCost: 2,
+      consumeInventoryItemId: 'leaf-stone',
+    });
+
+    expect(res.ok).toBe(true);
+    const after = useGameStore.getState();
+    expect(after.team[0].speciesId).toBe(ivysaur.id);
+    expect(after.trainer.inventory).not.toHaveProperty('leaf-stone');
+  });
 });
