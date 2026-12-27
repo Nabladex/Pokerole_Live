@@ -26,6 +26,7 @@ import type {
   CombatantQuickEditSheetCtx,
   MasterUiCtx,
 } from './masterUiTypes';
+import { replaceCombatantPokemonByMode } from './useArenaDerivedState';
 
 export const QUICK_EDIT_HP_STEPS = [-5, -3, -1, 1, 3, 5] as const;
 
@@ -621,7 +622,7 @@ export function CombatantQuickEditSheet({
 
     setBlockedStatusWarning(null);
     const berry = applyHeldBerryCheck(res.updatedPokemon, sp);
-    mutateCombatantPokemon(refId, berry.pokemon);
+    replaceCombatantPokemonByMode(isLive, refId, berry.pokemon);
     logCombatEvent(
       'status',
       `${displayName} affetto da ${STATUS_LABELS_IT[res.appliedId ?? statusId]}${
@@ -649,7 +650,7 @@ export function CombatantQuickEditSheet({
               ],
         };
     const berry = applyHeldBerryCheck(nextPokemon, sp);
-    mutateCombatantPokemon(refId, berry.pokemon);
+    replaceCombatantPokemonByMode(isLive, refId, berry.pokemon);
     setBlockedStatusWarning(null);
     logCombatEvent(
       'status',
@@ -964,7 +965,11 @@ export function CombatantQuickEditSheet({
                           type="button"
                           onClick={() => {
                             const rec = rollStatusRecovery(pkmn, st.id);
-                            mutateCombatantPokemon(refId, rec.updatedPokemon);
+                            replaceCombatantPokemonByMode(
+                              isLive,
+                              refId,
+                              rec.updatedPokemon,
+                            );
                             logCombatEvent('status', rec.messageIt);
                           }}
                           title="Tira per curare/superare lo stato"

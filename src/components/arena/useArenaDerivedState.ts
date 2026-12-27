@@ -132,6 +132,21 @@ export const EMPTY_BATTLEFIELD: BattlefieldState = freezeBattlefield(
 
 const EMPTY_IGNORED_PAIN: Record<string, number> = Object.freeze({});
 
+export function replaceCombatantPokemonByMode(
+  isLive: boolean,
+  targetRefOrId: string,
+  nextPokemon: PokemonInstance,
+): void {
+  const sanitized = sanitizeTwoTurnState(nextPokemon);
+  if (isLive) {
+    void useRoomStore
+      .getState()
+      .updateRoomPokemon(targetRefOrId, () => sanitized);
+  } else {
+    useGameStore.getState().replacePokemon(targetRefOrId, sanitized);
+  }
+}
+
 export function useArenaDerivedState(data: GameData) {
   const uiRole = useGameStore((s) => s.uiRole);
   const team = useGameStore((s) => s.team);
@@ -169,6 +184,7 @@ export function useArenaDerivedState(data: GameData) {
   const appendCombatLog = useGameStore((s) => s.appendCombatLog);
   const clearCombatLog = useGameStore((s) => s.clearCombatLog);
   const updatePokemon = useGameStore((s) => s.updatePokemon);
+  const replacePokemon = useGameStore((s) => s.replacePokemon);
   const updateTrainer = useGameStore((s) => s.updateTrainer);
   const removeWildPokemon = useGameStore((s) => s.removeWildPokemon);
   const markLocalPokedexSeen = useGameStore((s) => s.markLocalPokedexSeen);
@@ -1150,6 +1166,18 @@ export function useArenaDerivedState(data: GameData) {
     [isLive, updateRoomPokemon, updatePokemon],
   );
 
+  const replaceCombatantPokemon = useCallback(
+    (targetRefOrId: string, nextPokemon: PokemonInstance) => {
+      const sanitized = sanitizeTwoTurnState(nextPokemon);
+      if (isLive) {
+        void updateRoomPokemon(targetRefOrId, () => sanitized);
+      } else {
+        replacePokemon(targetRefOrId, sanitized);
+      }
+    },
+    [isLive, updateRoomPokemon, replacePokemon],
+  );
+
   const logCombatEvent = useCallback(
     (kind: CombatLogEntry['kind'], text: string) => {
       if (isLive) {
@@ -1646,6 +1674,7 @@ export function useArenaDerivedState(data: GameData) {
     commitHitResolutionUnified,
     commitEndRoundUnified,
     mutateCombatantPokemon,
+    replaceCombatantPokemon,
     logCombatEvent,
     restoreIceFaceOnHail,
     applyWeatherChangeUnified,

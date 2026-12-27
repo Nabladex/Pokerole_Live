@@ -148,6 +148,7 @@ export function PlayerArenaShell({
     attackerDerived,
     defenderDerived,
     mutateCombatantPokemon,
+    replaceCombatantPokemon,
     logCombatEvent,
     applyWeatherChangeUnified,
     patchLiveBattle,
@@ -449,7 +450,7 @@ export function PlayerArenaShell({
       incrementCombatantActions(attackerRefId, 'attacker', res.hitsAttempted);
       const extraNotes: string[] = [];
       if (res.hitsLanded > 0 && res.updatedDefender) {
-        mutateCombatantPokemon(defenderRefId, res.updatedDefender);
+        replaceCombatantPokemon(defenderRefId, res.updatedDefender);
       } else if (res.totalDamage > 0) {
         const applied = applyDamageToPokemon(
           defender,
@@ -470,7 +471,7 @@ export function PlayerArenaShell({
           defenderSpecies,
         );
         if (berry.logText) extraNotes.push(berry.logText);
-        mutateCombatantPokemon(defenderRefId, berry.pokemon);
+        replaceCombatantPokemon(defenderRefId, berry.pokemon);
       }
       if (res.defenderStatBoosts) {
         for (const [k, delta] of Object.entries(
@@ -534,7 +535,7 @@ export function PlayerArenaShell({
           });
         }
         if (attackerRefId && res.updatedPokemon) {
-          mutateCombatantPokemon(attackerRefId, res.updatedPokemon);
+          replaceCombatantPokemon(attackerRefId, res.updatedPokemon);
         }
         patchBattlefield({
           attackerTransform: res.transform,
@@ -567,7 +568,7 @@ export function PlayerArenaShell({
       );
       updateTrainer({ megaCharges: res.updatedTrainer.megaCharges });
       if (attackerRefId && res.updatedPokemon && !res.maintained) {
-        mutateCombatantPokemon(attackerRefId, res.updatedPokemon);
+        replaceCombatantPokemon(attackerRefId, res.updatedPokemon);
       }
       patchBattlefield({
         attackerTransform: res.transform,
@@ -587,7 +588,7 @@ export function PlayerArenaShell({
       if (prevTransform?.kind === 'mega') {
         const rev = revertMegaEvolution(attacker ?? undefined, prevTransform);
         if (attackerRefId && rev.updatedPokemon && rev.restoredFromSnapshot) {
-          mutateCombatantPokemon(attackerRefId, rev.updatedPokemon);
+          replaceCombatantPokemon(attackerRefId, rev.updatedPokemon);
         }
         patchBattlefield({
           attackerTransform: rev.transform,
@@ -645,7 +646,7 @@ export function PlayerArenaShell({
         isGigamax,
         activeBattlefield.attackerTransform,
       );
-      mutateCombatantPokemon(attackerRefId, res.updatedPokemon);
+      replaceCombatantPokemon(attackerRefId, res.updatedPokemon);
       patchBattlefield(
         buildCombatantTransformPatch({
           battlefield: activeBattlefield,
@@ -675,7 +676,7 @@ export function PlayerArenaShell({
       if (!attacker || !attackerRefId) return;
       const res = rollMorphosynchroStatusCure(attacker);
       if (res.cured) {
-        mutateCombatantPokemon(attackerRefId, res.updatedPokemon);
+        replaceCombatantPokemon(attackerRefId, res.updatedPokemon);
       }
       logCombatEvent('status', res.summaryText);
     },
@@ -727,7 +728,7 @@ export function PlayerArenaShell({
         consumeFromBag: true,
       });
       if (res.ok) {
-        mutateCombatantPokemon(targetRefId, res.updatedPokemon);
+        replaceCombatantPokemon(targetRefId, res.updatedPokemon);
         if (isTrackerAutoCounting) {
           const actRef = activeTurnTracker.activeTurnRefId ?? targetRefId;
           const actSide =
@@ -966,7 +967,7 @@ export function PlayerArenaShell({
         outOfRange: null,
       };
       if (attackerRefId) {
-        mutateCombatantPokemon(attackerRefId, clearedAttacker);
+        replaceCombatantPokemon(attackerRefId, clearedAttacker);
       }
       patchLiveBattle({
         selectedMoveId: pendingTwoTurn.moveId,

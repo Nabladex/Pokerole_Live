@@ -63,6 +63,7 @@ import type {
   MasterFightTabCtx,
   MultiHitTwoTurnButtonCtx,
 } from './masterUiTypes';
+import { replaceCombatantPokemonByMode } from './useArenaDerivedState';
 
 export function MultiHitTwoTurnButton({ ctx }: { ctx: MultiHitTwoTurnButtonCtx }) {
   const {
@@ -91,7 +92,6 @@ export function MultiHitTwoTurnButton({ ctx }: { ctx: MultiHitTwoTurnButtonCtx }
     hitChecklist,
     overrideOutOfRange,
     resolveHitBusy,
-    mutateCombatantPokemon,
     logCombatEvent,
     applyHeldBerryCheck,
     incrementCombatantActions,
@@ -214,7 +214,11 @@ export function MultiHitTwoTurnButton({ ctx }: { ctx: MultiHitTwoTurnButtonCtx }
                   incrementCombatantActions(attackerRefId, 'attacker', res.hitsAttempted);
                   const extraNotes: string[] = [];
                   if (res.hitsLanded > 0 && res.updatedDefender) {
-                    mutateCombatantPokemon(defenderRefId, res.updatedDefender);
+                    replaceCombatantPokemonByMode(
+                      isLive,
+                      defenderRefId,
+                      res.updatedDefender,
+                    );
                   } else if (res.totalDamage > 0) {
                     const applied = applyDamageToPokemon(
                       defender,
@@ -236,7 +240,7 @@ export function MultiHitTwoTurnButton({ ctx }: { ctx: MultiHitTwoTurnButtonCtx }
                       if (berry.logText) extraNotes.push(berry.logText);
                       nextDef = berry.pokemon;
                     }
-                    mutateCombatantPokemon(defenderRefId, nextDef);
+                    replaceCombatantPokemonByMode(isLive, defenderRefId, nextDef);
                   }
                   if (res.defenderStatBoosts) {
                     for (const [k, delta] of Object.entries(
@@ -499,7 +503,11 @@ export const MasterFightTab = memo(function MasterFightTab({
                           outOfRange: null,
                         };
                         if (attackerRefId) {
-                          mutateCombatantPokemon(attackerRefId, clearedAttacker);
+                          replaceCombatantPokemonByMode(
+                            isLive,
+                            attackerRefId,
+                            clearedAttacker,
+                          );
                         }
                         patchLiveBattle({
                           selectedMoveId: pendingTwoTurn.moveId,
@@ -1774,7 +1782,11 @@ export const MasterFightTab = memo(function MasterFightTab({
                           megaCharges: res.updatedTrainer.megaCharges,
                         });
                         if (attackerRefId && res.updatedPokemon && !res.maintained) {
-                          mutateCombatantPokemon(attackerRefId, res.updatedPokemon);
+                          replaceCombatantPokemonByMode(
+                            isLive,
+                            attackerRefId,
+                            res.updatedPokemon,
+                          );
                         }
                         patchBattlefield({
                           attackerTransform: res.transform,
@@ -1806,7 +1818,11 @@ export const MasterFightTab = memo(function MasterFightTab({
                             rev.updatedPokemon &&
                             rev.restoredFromSnapshot
                           ) {
-                            mutateCombatantPokemon(attackerRefId, rev.updatedPokemon);
+                            replaceCombatantPokemonByMode(
+                              isLive,
+                              attackerRefId,
+                              rev.updatedPokemon,
+                            );
                           }
                           patchBattlefield({
                             attackerTransform: rev.transform,
@@ -1887,7 +1903,11 @@ export const MasterFightTab = memo(function MasterFightTab({
                           });
                         }
                         if (attackerRefId && res.updatedPokemon) {
-                          mutateCombatantPokemon(attackerRefId, res.updatedPokemon);
+                          replaceCombatantPokemonByMode(
+                            isLive,
+                            attackerRefId,
+                            res.updatedPokemon,
+                          );
                         }
                         patchBattlefield({
                           attackerTransform: res.transform,
@@ -1925,7 +1945,11 @@ export const MasterFightTab = memo(function MasterFightTab({
                       false,
                       activeBattlefield.attackerTransform,
                     );
-                    mutateCombatantPokemon(attackerRefId, res.updatedPokemon);
+                    replaceCombatantPokemonByMode(
+                      isLive,
+                      attackerRefId,
+                      res.updatedPokemon,
+                    );
                     patchBattlefield(
                       buildCombatantTransformPatch({
                         battlefield: activeBattlefield,
@@ -1954,7 +1978,11 @@ export const MasterFightTab = memo(function MasterFightTab({
                       true,
                       activeBattlefield.attackerTransform,
                     );
-                    mutateCombatantPokemon(attackerRefId, res.updatedPokemon);
+                    replaceCombatantPokemonByMode(
+                      isLive,
+                      attackerRefId,
+                      res.updatedPokemon,
+                    );
                     patchBattlefield(
                       buildCombatantTransformPatch({
                         battlefield: activeBattlefield,
@@ -2050,7 +2078,8 @@ export const MasterFightTab = memo(function MasterFightTab({
                       onClick={() => {
                         const res = rollMorphosynchroStatusCure(attacker);
                         if (res.cured) {
-                          mutateCombatantPokemon(
+                          replaceCombatantPokemonByMode(
+                            isLive,
                             attackerRefId,
                             res.updatedPokemon,
                           );

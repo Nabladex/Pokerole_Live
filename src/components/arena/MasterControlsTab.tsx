@@ -22,6 +22,7 @@ import type {
 import { RankIcon } from '../icons';
 import { CombatantCard } from './CombatantCard';
 import type { MasterControlsTabCtx } from './masterUiTypes';
+import { replaceCombatantPokemonByMode } from './useArenaDerivedState';
 
 export const MasterControlsTab = memo(function MasterControlsTab({
   ctx,
@@ -57,7 +58,6 @@ export const MasterControlsTab = memo(function MasterControlsTab({
     screenRoundsLeft,
     attackerDerived,
     defenderDerived,
-    mutateCombatantPokemon,
     logCombatEvent,
     applyHeldBerryCheck,
     handleResetEncounterUnified,
@@ -452,7 +452,11 @@ export const MasterControlsTab = memo(function MasterControlsTab({
                   res.updatedPokemon,
                   defenderSpecies,
                 );
-                mutateCombatantPokemon(defenderRefId, defBerry.pokemon);
+                replaceCombatantPokemonByMode(
+                  isLive,
+                  defenderRefId,
+                  defBerry.pokemon,
+                );
                 if (res.dexModifierDelta < 0) {
                   if (isLive) {
                     void applyRoomMoveStatChange('defender', 'dexterity', -1);

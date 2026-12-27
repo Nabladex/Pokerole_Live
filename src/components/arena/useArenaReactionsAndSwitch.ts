@@ -64,7 +64,10 @@ import {
   buildDamageApplicationOptions,
   buildReactionOptions,
 } from './helpers';
-import type { ArenaDerivedState } from './useArenaDerivedState';
+import {
+  replaceCombatantPokemonByMode,
+  type ArenaDerivedState,
+} from './useArenaDerivedState';
 import type { useArenaFieldAndSession } from './useArenaFieldAndSession';
 import type { useArenaTurnTracker } from './useArenaTurnTracker';
 
@@ -160,6 +163,7 @@ export function useArenaReactionsAndSwitch({
     defenderDerived,
     buildCombatLogEntry,
     mutateCombatantPokemon,
+    replaceCombatantPokemon: derivedReplaceCombatantPokemon,
     logCombatEvent,
     patchLiveBattle,
     applyHeldBerryCheck,
@@ -167,6 +171,11 @@ export function useArenaReactionsAndSwitch({
     clearActivePendingReaction,
     resolveActivePendingReaction,
   } = derived;
+
+  const replaceCombatantPokemon =
+    derivedReplaceCombatantPokemon ??
+    ((targetRefOrId: string, nextPokemon: PokemonInstance) =>
+      replaceCombatantPokemonByMode(isLive, targetRefOrId, nextPokemon));
 
   const multiKoInFlightRef = useRef(false);
   const [multiKoBusy, setMultiKoBusy] = useState(false);
@@ -487,7 +496,7 @@ export function useArenaReactionsAndSwitch({
           );
           return;
         }
-        mutateCombatantPokemon(prompt.defenderRefId, shieldRes.updatedDefender);
+        replaceCombatantPokemon(prompt.defenderRefId, shieldRes.updatedDefender);
         if (isSingle1v1Reaction && shieldRes.succeeded) {
           liveBattleSyncPatch = { shieldActive: true };
         }
@@ -668,7 +677,7 @@ export function useArenaReactionsAndSwitch({
             }),
           );
           const dBerry = applyHeldBerryCheck(dDmg.updatedPokemon, targetSp);
-          mutateCombatantPokemon(prompt.defenderRefId, dBerry.pokemon);
+          replaceCombatantPokemon(prompt.defenderRefId, dBerry.pokemon);
           clashNotes.push(`${targetMon.nickname} −${dDmg.actualDamage} PS`);
           if (dBerry.logText) clashNotes.push(dBerry.logText);
         }
@@ -697,7 +706,7 @@ export function useArenaReactionsAndSwitch({
               }),
             );
             const aBerry = applyHeldBerryCheck(aDmg.updatedPokemon, atkSp);
-            mutateCombatantPokemon(prompt.attackerRefId, aBerry.pokemon);
+            replaceCombatantPokemon(prompt.attackerRefId, aBerry.pokemon);
             clashNotes.push(`${atkMon.nickname} −${aDmg.actualDamage} PS`);
             if (aBerry.logText) clashNotes.push(aBerry.logText);
           } else {
@@ -784,7 +793,7 @@ export function useArenaReactionsAndSwitch({
           );
           return;
         }
-        mutateCombatantPokemon(prompt.defenderRefId, shieldRes.updatedDefender);
+        replaceCombatantPokemon(prompt.defenderRefId, shieldRes.updatedDefender);
         if (isSingle1v1Reaction && shieldRes.succeeded) {
           liveBattleSyncPatch = { shieldActive: true };
         }
@@ -832,7 +841,7 @@ export function useArenaReactionsAndSwitch({
             accuracySucceeded: acc.hit,
           });
           if (willRes.spent) {
-            mutateCombatantPokemon(prompt.defenderRefId, willRes.updatedPokemon);
+            replaceCombatantPokemon(prompt.defenderRefId, willRes.updatedPokemon);
           }
           if (willRes.noteIt) willNotes.push(willRes.noteIt);
         }
@@ -1616,7 +1625,7 @@ export function useArenaReactionsAndSwitch({
           incomingSpecies,
         );
         incomingForEntry = berryCheck.pokemon;
-        mutateCombatantPokemon(nextId, berryCheck.pokemon);
+        replaceCombatantPokemon(nextId, berryCheck.pokemon);
         if (hazRes.dexModifierDelta < 0) {
           if (isLive) {
             void applyRoomMoveStatChange(side, 'dexterity', -1);
@@ -1865,7 +1874,7 @@ export function useArenaReactionsAndSwitch({
         logCombatEvent('reaction', warnText);
         return warnText;
       }
-      mutateCombatantPokemon(defenderRefId, shieldRes.updatedDefender);
+      replaceCombatantPokemon(defenderRefId, shieldRes.updatedDefender);
       if (shieldRes.succeeded) {
         patchLiveBattle({ shieldActive: true });
       }
@@ -1911,7 +1920,7 @@ export function useArenaReactionsAndSwitch({
         masterOverride: options?.masterOverride,
       });
       if (willRes.spent) {
-        mutateCombatantPokemon(defenderRefId, willRes.updatedPokemon);
+        replaceCombatantPokemon(defenderRefId, willRes.updatedPokemon);
       }
       if (willRes.noteIt) willNotes.push(willRes.noteIt);
     } else if (rm.costsWillPoint) {
@@ -1922,7 +1931,7 @@ export function useArenaReactionsAndSwitch({
         masterOverride: options?.masterOverride,
       });
       if (willRes.spent) {
-        mutateCombatantPokemon(defenderRefId, willRes.updatedPokemon);
+        replaceCombatantPokemon(defenderRefId, willRes.updatedPokemon);
       }
       if (willRes.noteIt) willNotes.push(willRes.noteIt);
     }
@@ -2031,8 +2040,8 @@ export function useArenaReactionsAndSwitch({
     }
     const dBerry = applyHeldBerryCheck(nextDefender, defenderSpecies);
     const aBerry = applyHeldBerryCheck(nextAttacker, attackerSpecies);
-    mutateCombatantPokemon(defenderRefId, dBerry.pokemon);
-    mutateCombatantPokemon(attackerRefId, aBerry.pokemon);
+    replaceCombatantPokemon(defenderRefId, dBerry.pokemon);
+    replaceCombatantPokemon(attackerRefId, aBerry.pokemon);
     const clashNotes = [
       dRes.survivalNoteIt,
       aRes.survivalNoteIt,
