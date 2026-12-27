@@ -112,7 +112,11 @@ describe('HelpReferenceDialog Corebook v3.0 rules reference', () => {
     // 2. Paralisi
     const paralysis = stripTags(getRenderedArticle(html, 'Paralisi'));
     expect(paralysis).toContain('2 Destrezza');
-    expect(paralysis).toContain('velocità di movimento dimezzata');
+    expect(paralysis).toContain('minimo 0');
+    expect(paralysis).toContain('12 ore');
+    expect(paralysis).toContain('immobilizzato');
+    expect(paralysis).toContain('riserva di dadi');
+    expect(paralysis).not.toContain('velocità di movimento dimezzata');
     expect(paralysis).not.toContain('tiro fallisce');
     expect(paralysis).not.toContain('sforzo extra');
 
@@ -121,6 +125,7 @@ describe('HelpReferenceDialog Corebook v3.0 rules reference', () => {
       getRenderedArticle(html, 'Veleno / Gravemente Avvelenato'),
     );
     expect(poison).toContain('2 Danni all’applicazione e a fine round');
+    expect(poison).toContain('2 Danni Letali');
     expect(poison).not.toContain('1 danno a fine round');
 
     // 4. Sonno
@@ -367,7 +372,8 @@ describe('HelpReferenceDialog bilingual lazy i18n', () => {
     expect(checksText).not.toContain('Prove & Dolore');
 
     // Statuses section
-    const statusesText = stripTags(renderCheatSection('statuses'));
+    const statusesHtml = renderCheatSection('statuses');
+    const statusesText = stripTags(statusesHtml);
     expect(statusesText).toContain('Burn 1 / 2 / 3');
     expect(statusesText).toContain('Paralysis');
     expect(statusesText).toContain('Poison / Badly Poisoned');
@@ -375,6 +381,20 @@ describe('HelpReferenceDialog bilingual lazy i18n', () => {
     expect(statusesText).toContain('Insight');
     expect(statusesText).not.toContain('Scottatura');
     expect(statusesText).not.toContain('Percezione');
+
+    const enParalysis = stripTags(getRenderedArticle(statusesHtml, 'Paralysis'));
+    expect(enParalysis).toContain('2 Dexterity');
+    expect(enParalysis).toContain('minimum 0');
+    expect(enParalysis).toContain('12 hours');
+    expect(enParalysis).toContain('immobilized');
+    expect(enParalysis).toContain('dice pool');
+    expect(enParalysis).not.toContain('movement speed is halved');
+
+    const enPoison = stripTags(
+      getRenderedArticle(statusesHtml, 'Poison / Badly Poisoned'),
+    );
+    expect(enPoison).toContain('2 Damage when applied');
+    expect(enPoison).toContain('2 Lethal Damage');
 
     // Combat & Capture sections
     const combatText = stripTags(renderCheatSection('combat'));
