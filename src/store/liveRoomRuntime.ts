@@ -5342,10 +5342,12 @@ export function createLiveRoomRuntimeActions(
           state.role === 'master'
             ? {
                 ...payload,
+                allowMasterOverride: Boolean(payload.allowMasterOverride),
                 restrictToActorTeam: false,
               }
             : {
                 ...payload,
+                allowMasterOverride: false,
                 consumeFromBag: true,
                 restrictToActorTeam: true,
               };

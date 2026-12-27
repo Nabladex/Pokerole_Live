@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useState } from 'react';
 import { AlertTriangle } from 'lucide-react';
+import { CheckboxField } from '../ui/CheckboxField';
 import {
   RANK_CONFIGS,
   STATUS_LABELS_IT,
@@ -91,6 +92,8 @@ export function CombatantCard({
   } = ctx;
 
     const isAttacker = side === 'attacker';
+    const [battleBagMasterOverride, setBattleBagMasterOverride] =
+      useState(false);
     const normTrainer = useMemo(
       () => normalizedTrainer ?? normalizeTrainer(trainer),
       [normalizedTrainer, trainer],
@@ -1047,6 +1050,18 @@ export function CombatantCard({
                   <span className="text-[10px] font-semibold uppercase tracking-wider text-[var(--pr-text-muted)]">
                     Zaino:
                   </span>
+                  <CheckboxField
+                    checked={battleBagMasterOverride}
+                    onChange={(e) =>
+                      setBattleBagMasterOverride(e.target.checked)
+                    }
+                    inline
+                    gap="1.5"
+                    accentClassName="accent-[var(--pr-accent-gold)]"
+                    className="mr-1 text-[10px] font-semibold text-[var(--pr-accent-gold)]"
+                  >
+                    <span>Override Master</span>
+                  </CheckboxField>
                   {usableBagItems.map((item) => (
                     <button
                       key={item.id}
@@ -1060,6 +1075,7 @@ export function CombatantCard({
                           defenseMode: activeDefenseMode,
                           inBattle: true,
                           consumeFromBag: true,
+                          allowMasterOverride: battleBagMasterOverride,
                         });
                         if (res.ok) {
                           replaceCombatantPokemonByMode(
@@ -1080,7 +1096,13 @@ export function CombatantCard({
                             incrementCombatantActions(actRef, actSide, 1);
                           }
                         }
-                        logCombatEvent('info', res.messageIt);
+                        const logText =
+                          res.ok &&
+                          res.warningIt &&
+                          !res.messageIt.includes(res.warningIt)
+                            ? `${res.messageIt} • ${res.warningIt}`
+                            : res.messageIt;
+                        logCombatEvent('info', logText);
                       }}
                       className="pr-btn-compact rounded border border-[var(--pr-accent-emerald)]/35 bg-[var(--pr-chip-emerald-bg)] px-2 py-0.5 text-[10px] font-semibold text-[var(--pr-accent-emerald-text)] hover:bg-[var(--pr-accent-emerald)]/20"
                     >

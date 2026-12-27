@@ -1,5 +1,6 @@
 import { useId, useMemo, useState } from 'react';
 import { Backpack, CheckCircle2, Heart, Moon, X } from 'lucide-react';
+import { CheckboxField } from './ui/CheckboxField';
 import { useModalDialog } from './ui/useModalDialog';
 import {
   MULTI_DOSE_POTION_UNITS,
@@ -54,8 +55,10 @@ export function MasterItemRestDialog({
   const rawTrainer = useGameStore((s) => s.trainer);
   const team = useGameStore((s) => s.team);
   const selectedTeamId = useGameStore((s) => s.selectedTeamId);
+  const uiRole = useGameStore((s) => s.uiRole);
   const appendCombatLog = useGameStore((s) => s.appendCombatLog);
   const appendRoomLog = useRoomStore((s) => s.appendRoomLog);
+  const isMaster = isLive ? isRoomMaster : uiRole === 'master';
   const trainer = useMemo(() => normalizeTrainer(rawTrainer), [rawTrainer]);
 
   const requestItemId = request?.itemId;
@@ -90,6 +93,8 @@ export function MasterItemRestDialog({
   const [targetPokemonId, setTargetPokemonId] = useState<string>('');
   const [selectedItemId, setSelectedItemId] = useState<string>('');
   const [consumeFromBag, setConsumeFromBag] = useState<boolean>(true);
+  const [masterConsumableOverride, setMasterConsumableOverride] =
+    useState<boolean>(false);
   const [restMode, setRestMode] = useState<GroupRestMode>('camp');
   const [consumeFood, setConsumeFood] = useState<boolean>(true);
   const [busy, setBusy] = useState<boolean>(false);
@@ -100,6 +105,7 @@ export function MasterItemRestDialog({
   if (activeInitKey && request && lastInitReqId !== activeInitKey) {
     setLastInitReqId(activeInitKey);
     setFeedbackMsg(null);
+    setMasterConsumableOverride(false);
     const defaultPkmn =
       team.find((p) => p.instanceId === selectedTeamId)?.instanceId ??
       team[0]?.instanceId ??
@@ -125,6 +131,7 @@ export function MasterItemRestDialog({
     }
   } else if (!activeInitKey && lastInitReqId !== null) {
     setLastInitReqId(null);
+    setMasterConsumableOverride(false);
   }
 
   const {
@@ -190,12 +197,17 @@ export function MasterItemRestDialog({
       defenseMode: activeDefenseMode,
       inBattle: false,
       consumeFromBag: shouldConsume,
+      allowMasterOverride: isMaster && masterConsumableOverride,
       commitPokemon: true,
     });
     if (!res.ok) {
       setFeedbackMsg(res.messageIt);
       return;
     }
+    const outcomeText =
+      res.warningIt && !res.messageIt.includes(res.warningIt)
+        ? `${res.messageIt} • ${res.warningIt}`
+        : res.messageIt;
     setBusy(true);
     setFeedbackMsg(null);
     try {
@@ -209,8 +221,8 @@ export function MasterItemRestDialog({
           return;
         }
       }
-      logEvent(res.messageIt);
-      await onComplete(res.messageIt);
+      logEvent(outcomeText);
+      await onComplete(outcomeText);
     } catch {
       setFeedbackMsg(
         'Errore di sincronizzazione con la Stanza Live. Riprova tra un istante.',
@@ -544,6 +556,21 @@ export function MasterItemRestDialog({
                       </span>
                     </label>
                   ))}
+
+                {isMaster && (
+                  <CheckboxField
+                    checked={masterConsumableOverride}
+                    disabled={busy}
+                    onChange={(e) =>
+                      setMasterConsumableOverride(e.target.checked)
+                    }
+                    gap="1.5"
+                    accentClassName="accent-[var(--pr-accent-gold)]"
+                    className="rounded-lg border border-[var(--pr-accent-gold)]/35 bg-[var(--pr-surface-inset)] px-3 py-2 text-[11px] font-semibold text-[var(--pr-accent-gold)]"
+                  >
+                    <span>Override Master (ignora limiti consumabili)</span>
+                  </CheckboxField>
+                )}
 
                 <div role="alert" className="empty:mb-0">
                   {feedbackMsg && (

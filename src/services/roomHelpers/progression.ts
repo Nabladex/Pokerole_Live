@@ -257,6 +257,7 @@ export interface RoomBagItemPayload {
   defenseMode: DefenseRuleMode;
   inBattle?: boolean;
   consumeFromBag?: boolean;
+  allowMasterOverride?: boolean;
   targetAttribute?: RareCandyTargetAttribute;
   /** When true (non-Master callers), restrict target lookup to actorPlayerId's own team. */
   restrictToActorTeam?: boolean;
@@ -270,6 +271,7 @@ export function applyBagItemInRoomDoc(
 ): {
   ok: boolean;
   messageIt: string;
+  warningIt?: string;
   updatedPokemon?: PokemonInstance;
   updatedInventory?: Record<string, number>;
   firestoreFields?: Record<string, unknown>;
@@ -363,11 +365,16 @@ export function applyBagItemInRoomDoc(
     {
       inBattle: payload.inBattle ?? true,
       consumeFromBag: payload.consumeFromBag ?? true,
+      allowMasterOverride: Boolean(payload.allowMasterOverride),
       targetAttribute: payload.targetAttribute,
     },
   );
   if (!res.ok) {
-    return { ok: false, messageIt: res.messageIt };
+    return {
+      ok: false,
+      messageIt: res.messageIt,
+      ...(res.warningIt ? { warningIt: res.warningIt } : {}),
+    };
   }
 
   const nextInventory: Record<string, number> = {
@@ -380,10 +387,14 @@ export function applyBagItemInRoomDoc(
   const hasNextOpenPotionUnits =
     nextOpenPotionUnits !== undefined &&
     Object.keys(nextOpenPotionUnits).length > 0;
+  const logMessage =
+    res.warningIt && !res.messageIt.includes(res.warningIt)
+      ? `${res.messageIt} • ${res.warningIt}`
+      : res.messageIt;
   const logEntry = makeLocalLogEntry(
     normalizedDoc.arena.round,
     'info',
-    res.messageIt,
+    logMessage,
     now,
   );
   const nextCombatLog = [
@@ -439,6 +450,7 @@ export function applyBagItemInRoomDoc(
   return {
     ok: true,
     messageIt: res.messageIt,
+    ...(res.warningIt ? { warningIt: res.warningIt } : {}),
     updatedPokemon: res.updatedPokemon,
     updatedInventory: nextInventory,
     firestoreFields: stripUndefined(fields),
