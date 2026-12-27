@@ -569,9 +569,8 @@ export const MasterPlayerInspectorDialog = memo(
                     style={{
                       borderColor:
                         'color-mix(in oklab, var(--pr-accent-gold) 50%, transparent)',
-                      backgroundColor:
-                        'color-mix(in oklab, var(--pr-accent-gold) 16%, transparent)',
-                      color: 'var(--pr-accent-gold)',
+                      backgroundColor: 'var(--pr-chip-gold-bg)',
+                      color: 'var(--pr-accent-gold-text)',
                     }}
                   >
                     In Arena
@@ -624,7 +623,7 @@ export const MasterPlayerInspectorDialog = memo(
                       className="inline-flex items-center gap-1 rounded border px-1.5 py-0.5 text-[10px] font-semibold"
                       style={{
                         borderColor: 'color-mix(in oklab, var(--pr-accent-crimson) 45%, transparent)',
-                        backgroundColor: 'color-mix(in oklab, var(--pr-accent-crimson) 12%, transparent)',
+                        backgroundColor: 'var(--pr-chip-crimson-bg)',
                         color: 'var(--pr-accent-crimson-text)',
                       }}
                     >
@@ -659,8 +658,8 @@ export const MasterPlayerInspectorDialog = memo(
                 className="inline-flex min-h-8 items-center gap-1 rounded-lg border px-2.5 py-1 text-[11px] font-semibold transition-opacity hover:opacity-85 disabled:opacity-40"
                 style={{
                   borderColor: 'color-mix(in oklab, var(--pr-accent-sky) 45%, transparent)',
-                  backgroundColor: 'color-mix(in oklab, var(--pr-accent-sky) 12%, transparent)',
-                  color: 'var(--pr-accent-sky)',
+                  backgroundColor: 'var(--pr-chip-sky-bg)',
+                  color: 'var(--pr-accent-sky-text)',
                 }}
               >
                 <ArrowLeftRight className="h-3 w-3" aria-hidden="true" />
@@ -680,8 +679,8 @@ export const MasterPlayerInspectorDialog = memo(
                 className="inline-flex min-h-8 items-center gap-1 rounded-lg border px-2.5 py-1 text-[11px] font-semibold transition-opacity hover:opacity-85 disabled:opacity-40"
                 style={{
                   borderColor: 'color-mix(in oklab, var(--pr-accent-emerald) 45%, transparent)',
-                  backgroundColor: 'color-mix(in oklab, var(--pr-accent-emerald) 12%, transparent)',
-                  color: 'var(--pr-accent-emerald)',
+                  backgroundColor: 'var(--pr-chip-emerald-bg)',
+                  color: 'var(--pr-accent-emerald-text)',
                 }}
               >
                 <ArrowLeftRight className="h-3 w-3" aria-hidden="true" />
@@ -774,7 +773,7 @@ export const MasterPlayerInspectorDialog = memo(
                     className="pr-btn-compact rounded border px-2 py-0.5 font-bold transition-opacity hover:opacity-85 disabled:opacity-40"
                     style={{
                       borderColor: 'color-mix(in oklab, var(--pr-accent-crimson) 45%, transparent)',
-                      backgroundColor: 'color-mix(in oklab, var(--pr-accent-crimson) 12%, transparent)',
+                      backgroundColor: 'var(--pr-chip-crimson-bg)',
                       color: 'var(--pr-accent-crimson-text)',
                     }}
                   >
@@ -795,8 +794,8 @@ export const MasterPlayerInspectorDialog = memo(
                     className="pr-btn-compact rounded border px-2 py-0.5 font-bold transition-opacity hover:opacity-85 disabled:opacity-40"
                     style={{
                       borderColor: 'color-mix(in oklab, var(--pr-accent-emerald) 45%, transparent)',
-                      backgroundColor: 'color-mix(in oklab, var(--pr-accent-emerald) 12%, transparent)',
-                      color: 'var(--pr-accent-emerald)',
+                      backgroundColor: 'var(--pr-chip-emerald-bg)',
+                      color: 'var(--pr-accent-emerald-text)',
                     }}
                   >
                     +1
@@ -816,8 +815,8 @@ export const MasterPlayerInspectorDialog = memo(
                     className="pr-btn-compact rounded border px-2 py-0.5 font-bold transition-opacity hover:opacity-85 disabled:opacity-40"
                     style={{
                       borderColor: 'color-mix(in oklab, var(--pr-accent-emerald) 55%, transparent)',
-                      backgroundColor: 'color-mix(in oklab, var(--pr-accent-emerald) 20%, transparent)',
-                      color: 'var(--pr-accent-emerald)',
+                      backgroundColor: 'var(--pr-chip-emerald-bg)',
+                      color: 'var(--pr-accent-emerald-text)',
                     }}
                   >
                     Full
@@ -850,7 +849,7 @@ export const MasterPlayerInspectorDialog = memo(
                     className="pr-btn-compact rounded border px-2 py-0.5 font-bold transition-opacity hover:opacity-85 disabled:opacity-40"
                     style={{
                       borderColor: 'color-mix(in oklab, var(--pr-accent-crimson) 45%, transparent)',
-                      backgroundColor: 'color-mix(in oklab, var(--pr-accent-crimson) 12%, transparent)',
+                      backgroundColor: 'var(--pr-chip-crimson-bg)',
                       color: 'var(--pr-accent-crimson-text)',
                     }}
                   >
@@ -871,8 +870,8 @@ export const MasterPlayerInspectorDialog = memo(
                     className="pr-btn-compact rounded border px-2 py-0.5 font-bold transition-opacity hover:opacity-85 disabled:opacity-40"
                     style={{
                       borderColor: 'color-mix(in oklab, var(--pr-accent-sky) 45%, transparent)',
-                      backgroundColor: 'color-mix(in oklab, var(--pr-accent-sky) 12%, transparent)',
-                      color: 'var(--pr-accent-sky)',
+                      backgroundColor: 'var(--pr-chip-sky-bg)',
+                      color: 'var(--pr-accent-sky-text)',
                     }}
                   >
                     +1
@@ -892,8 +891,8 @@ export const MasterPlayerInspectorDialog = memo(
                     className="pr-btn-compact rounded border px-2 py-0.5 font-bold transition-opacity hover:opacity-85 disabled:opacity-40"
                     style={{
                       borderColor: 'color-mix(in oklab, var(--pr-accent-sky) 55%, transparent)',
-                      backgroundColor: 'color-mix(in oklab, var(--pr-accent-sky) 20%, transparent)',
-                      color: 'var(--pr-accent-sky)',
+                      backgroundColor: 'var(--pr-chip-sky-bg)',
+                      color: 'var(--pr-accent-sky-text)',
                     }}
                   >
                     Full
@@ -926,8 +925,8 @@ export const MasterPlayerInspectorDialog = memo(
                     className="pr-btn-compact rounded border px-2 py-0.5 font-bold transition-opacity hover:opacity-85 disabled:opacity-40"
                     style={{
                       borderColor: 'color-mix(in oklab, var(--pr-accent-gold) 45%, transparent)',
-                      backgroundColor: 'color-mix(in oklab, var(--pr-accent-gold) 12%, transparent)',
-                      color: 'var(--pr-accent-gold)',
+                      backgroundColor: 'var(--pr-chip-gold-bg)',
+                      color: 'var(--pr-accent-gold-text)',
                     }}
                   >
                     +1
@@ -947,8 +946,8 @@ export const MasterPlayerInspectorDialog = memo(
                     className="pr-btn-compact rounded border px-2 py-0.5 font-bold transition-opacity hover:opacity-85 disabled:opacity-40"
                     style={{
                       borderColor: 'color-mix(in oklab, var(--pr-accent-gold) 55%, transparent)',
-                      backgroundColor: 'color-mix(in oklab, var(--pr-accent-gold) 20%, transparent)',
-                      color: 'var(--pr-accent-gold)',
+                      backgroundColor: 'var(--pr-chip-gold-bg)',
+                      color: 'var(--pr-accent-gold-text)',
                     }}
                   >
                     +5
@@ -997,7 +996,7 @@ export const MasterPlayerInspectorDialog = memo(
                         active
                           ? {
                               borderColor: 'var(--pr-accent-crimson)',
-                              backgroundColor: 'color-mix(in oklab, var(--pr-accent-crimson) 18%, transparent)',
+                              backgroundColor: 'var(--pr-chip-crimson-bg)',
                               color: 'var(--pr-accent-crimson-text)',
                             }
                           : {
@@ -1106,8 +1105,8 @@ export const MasterPlayerInspectorDialog = memo(
                     className="rounded-lg border px-2.5 py-1.5 text-xs font-bold transition-opacity hover:opacity-85 disabled:opacity-40"
                     style={{
                       borderColor: 'color-mix(in oklab, var(--pr-accent-gold) 48%, transparent)',
-                      backgroundColor: 'color-mix(in oklab, var(--pr-accent-gold) 16%, transparent)',
-                      color: 'var(--pr-accent-gold)',
+                      backgroundColor: 'var(--pr-chip-gold-bg)',
+                      color: 'var(--pr-accent-gold-text)',
                     }}
                   >
                     Salva
@@ -1149,8 +1148,8 @@ export const MasterPlayerInspectorDialog = memo(
               className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg border"
               style={{
                 borderColor: 'color-mix(in oklab, var(--pr-accent-gold) 48%, transparent)',
-                backgroundColor: 'color-mix(in oklab, var(--pr-accent-gold) 14%, transparent)',
-                color: 'var(--pr-accent-gold)',
+                backgroundColor: 'var(--pr-chip-gold-bg)',
+                color: 'var(--pr-accent-gold-text)',
               }}
             >
               <UserCheck className="h-4 w-4" aria-hidden="true" />
@@ -1166,8 +1165,8 @@ export const MasterPlayerInspectorDialog = memo(
               className="font-mono-num rounded border px-2 py-0.5 text-xs font-bold"
               style={{
                 borderColor: 'color-mix(in oklab, var(--pr-accent-gold) 42%, transparent)',
-                backgroundColor: 'color-mix(in oklab, var(--pr-accent-gold) 14%, transparent)',
-                color: 'var(--pr-accent-gold)',
+                backgroundColor: 'var(--pr-chip-gold-bg)',
+                color: 'var(--pr-accent-gold-text)',
               }}
             >
               ₽{playerMoney.toLocaleString('it-IT')}
@@ -1193,8 +1192,8 @@ export const MasterPlayerInspectorDialog = memo(
           tabClassName="inline-flex min-h-8 items-center gap-1.5 rounded-lg border px-3 py-1.5 text-xs font-bold transition-colors"
           activeTabStyle={{
             borderColor: 'var(--pr-accent-gold)',
-            backgroundColor: 'color-mix(in oklab, var(--pr-accent-gold) 16%, transparent)',
-            color: 'var(--pr-accent-gold)',
+            backgroundColor: 'var(--pr-chip-gold-bg)',
+            color: 'var(--pr-accent-gold-text)',
           }}
           inactiveTabStyle={{
             borderColor: 'var(--pr-border)',
@@ -1234,12 +1233,12 @@ export const MasterPlayerInspectorDialog = memo(
               feedback.kind === 'ok'
                 ? {
                     borderColor: 'color-mix(in oklab, var(--pr-accent-emerald) 35%, transparent)',
-                    backgroundColor: 'color-mix(in oklab, var(--pr-accent-emerald) 14%, transparent)',
-                    color: 'var(--pr-accent-emerald)',
+                    backgroundColor: 'var(--pr-chip-emerald-bg)',
+                    color: 'var(--pr-accent-emerald-text)',
                   }
                 : {
                     borderColor: 'color-mix(in oklab, var(--pr-accent-crimson) 35%, transparent)',
-                    backgroundColor: 'color-mix(in oklab, var(--pr-accent-crimson) 14%, transparent)',
+                    backgroundColor: 'var(--pr-chip-crimson-bg)',
                     color: 'var(--pr-accent-crimson-text)',
                   }
             }
@@ -1521,8 +1520,8 @@ export const MasterPlayerInspectorDialog = memo(
                       className="pr-btn-compact rounded-lg border px-2.5 py-1 text-xs font-bold transition-opacity hover:opacity-85 disabled:opacity-40"
                       style={{
                         borderColor: 'color-mix(in oklab, var(--pr-accent-gold) 45%, transparent)',
-                        backgroundColor: 'color-mix(in oklab, var(--pr-accent-gold) 15%, transparent)',
-                        color: 'var(--pr-accent-gold)',
+                        backgroundColor: 'var(--pr-chip-gold-bg)',
+                        color: 'var(--pr-accent-gold-text)',
                       }}
                     >
                       Imposta
@@ -1554,13 +1553,13 @@ export const MasterPlayerInspectorDialog = memo(
                           delta < 0
                             ? {
                                 borderColor: 'color-mix(in oklab, var(--pr-accent-crimson) 45%, transparent)',
-                                backgroundColor: 'color-mix(in oklab, var(--pr-accent-crimson) 12%, transparent)',
+                                backgroundColor: 'var(--pr-chip-crimson-bg)',
                                 color: 'var(--pr-accent-crimson-text)',
                               }
                             : {
                                 borderColor: 'color-mix(in oklab, var(--pr-accent-emerald) 45%, transparent)',
-                                backgroundColor: 'color-mix(in oklab, var(--pr-accent-emerald) 12%, transparent)',
-                                color: 'var(--pr-accent-emerald)',
+                                backgroundColor: 'var(--pr-chip-emerald-bg)',
+                                color: 'var(--pr-accent-emerald-text)',
                               }
                         }
                       >
@@ -1598,7 +1597,7 @@ export const MasterPlayerInspectorDialog = memo(
                       className="pr-btn-compact rounded border px-2.5 py-1 text-xs font-bold transition-opacity hover:opacity-85 disabled:opacity-40"
                       style={{
                         borderColor: 'color-mix(in oklab, var(--pr-accent-crimson) 45%, transparent)',
-                        backgroundColor: 'color-mix(in oklab, var(--pr-accent-crimson) 12%, transparent)',
+                        backgroundColor: 'var(--pr-chip-crimson-bg)',
                         color: 'var(--pr-accent-crimson-text)',
                       }}
                     >
@@ -1617,8 +1616,8 @@ export const MasterPlayerInspectorDialog = memo(
                       className="pr-btn-compact rounded border px-2.5 py-1 text-xs font-bold transition-opacity hover:opacity-85 disabled:opacity-40"
                       style={{
                         borderColor: 'color-mix(in oklab, var(--pr-accent-violet) 45%, transparent)',
-                        backgroundColor: 'color-mix(in oklab, var(--pr-accent-violet) 12%, transparent)',
-                        color: 'var(--pr-accent-violet)',
+                        backgroundColor: 'var(--pr-chip-violet-bg)',
+                        color: 'var(--pr-accent-violet-text)',
                       }}
                     >
                       +1
@@ -1636,8 +1635,8 @@ export const MasterPlayerInspectorDialog = memo(
                       className="pr-btn-compact rounded border px-2.5 py-1 text-xs font-bold transition-opacity hover:opacity-85 disabled:opacity-40"
                       style={{
                         borderColor: 'color-mix(in oklab, var(--pr-accent-violet) 55%, transparent)',
-                        backgroundColor: 'color-mix(in oklab, var(--pr-accent-violet) 20%, transparent)',
-                        color: 'var(--pr-accent-violet)',
+                        backgroundColor: 'var(--pr-chip-violet-bg)',
+                        color: 'var(--pr-accent-violet-text)',
                       }}
                     >
                       Ricarica 10/10
@@ -1684,8 +1683,8 @@ export const MasterPlayerInspectorDialog = memo(
                             className="inline-flex items-center gap-1 rounded-full border px-2.5 py-0.5 text-[11px] font-semibold"
                             style={{
                               borderColor: 'color-mix(in oklab, var(--pr-accent-gold) 45%, transparent)',
-                              backgroundColor: 'color-mix(in oklab, var(--pr-accent-gold) 14%, transparent)',
-                              color: 'var(--pr-accent-gold)',
+                              backgroundColor: 'var(--pr-chip-gold-bg)',
+                              color: 'var(--pr-accent-gold-text)',
                             }}
                           >
                             <GymBadgeIcon size={11} />
@@ -1743,8 +1742,8 @@ export const MasterPlayerInspectorDialog = memo(
                         className="inline-flex shrink-0 items-center gap-1 rounded-lg border px-2.5 py-1.5 text-xs font-bold transition-opacity hover:opacity-85 disabled:opacity-40"
                         style={{
                           borderColor: 'color-mix(in oklab, var(--pr-accent-gold) 45%, transparent)',
-                          backgroundColor: 'color-mix(in oklab, var(--pr-accent-gold) 15%, transparent)',
-                          color: 'var(--pr-accent-gold)',
+                          backgroundColor: 'var(--pr-chip-gold-bg)',
+                          color: 'var(--pr-accent-gold-text)',
                         }}
                       >
                         <Plus className="h-3.5 w-3.5" aria-hidden="true" />
@@ -1772,7 +1771,7 @@ export const MasterPlayerInspectorDialog = memo(
                             className="inline-flex items-center gap-1 rounded-full border px-2.5 py-0.5 text-[11px] font-semibold"
                             style={{
                               borderColor: 'color-mix(in oklab, var(--pr-accent-crimson) 42%, transparent)',
-                              backgroundColor: 'color-mix(in oklab, var(--pr-accent-crimson) 12%, transparent)',
+                              backgroundColor: 'var(--pr-chip-crimson-bg)',
                               color: 'var(--pr-accent-crimson-text)',
                             }}
                           >
@@ -1827,7 +1826,7 @@ export const MasterPlayerInspectorDialog = memo(
                         className="inline-flex shrink-0 items-center gap-1 rounded-lg border px-2.5 py-1.5 text-xs font-bold transition-opacity hover:opacity-85 disabled:opacity-40"
                         style={{
                           borderColor: 'color-mix(in oklab, var(--pr-accent-crimson) 45%, transparent)',
-                          backgroundColor: 'color-mix(in oklab, var(--pr-accent-crimson) 14%, transparent)',
+                          backgroundColor: 'var(--pr-chip-crimson-bg)',
                           color: 'var(--pr-accent-crimson-text)',
                         }}
                       >
@@ -1968,8 +1967,8 @@ export const MasterPlayerInspectorDialog = memo(
                       className="inline-flex items-center gap-1 rounded-lg border px-3 py-1.5 text-xs font-bold transition-opacity hover:opacity-85 disabled:opacity-40"
                       style={{
                         borderColor: 'color-mix(in oklab, var(--pr-accent-emerald) 48%, transparent)',
-                        backgroundColor: 'color-mix(in oklab, var(--pr-accent-emerald) 16%, transparent)',
-                        color: 'var(--pr-accent-emerald)',
+                        backgroundColor: 'var(--pr-chip-emerald-bg)',
+                        color: 'var(--pr-accent-emerald-text)',
                       }}
                     >
                       <Plus className="h-3.5 w-3.5" aria-hidden="true" />
@@ -2010,7 +2009,7 @@ export const MasterPlayerInspectorDialog = memo(
                                 className="pr-btn-compact rounded border px-1.5 py-0.5 text-[11px] font-bold transition-opacity hover:opacity-85 disabled:opacity-40"
                                 style={{
                                   borderColor: 'color-mix(in oklab, var(--pr-accent-crimson) 45%, transparent)',
-                                  backgroundColor: 'color-mix(in oklab, var(--pr-accent-crimson) 12%, transparent)',
+                                  backgroundColor: 'var(--pr-chip-crimson-bg)',
                                   color: 'var(--pr-accent-crimson-text)',
                                 }}
                               >
@@ -2032,8 +2031,8 @@ export const MasterPlayerInspectorDialog = memo(
                                 className="pr-btn-compact rounded border px-1.5 py-0.5 text-[11px] font-bold transition-opacity hover:opacity-85 disabled:opacity-40"
                                 style={{
                                   borderColor: 'color-mix(in oklab, var(--pr-accent-emerald) 45%, transparent)',
-                                  backgroundColor: 'color-mix(in oklab, var(--pr-accent-emerald) 12%, transparent)',
-                                  color: 'var(--pr-accent-emerald)',
+                                  backgroundColor: 'var(--pr-chip-emerald-bg)',
+                                  color: 'var(--pr-accent-emerald-text)',
                                 }}
                               >
                                 +1

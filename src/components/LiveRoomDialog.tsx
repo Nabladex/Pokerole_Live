@@ -281,14 +281,14 @@ export function LiveRoomDialog({
                 : 'color-mix(in oklab, var(--pr-accent-crimson) 42%, transparent)',
               backgroundColor: isInRoom
                 ? status === 'reconnecting'
-                  ? 'color-mix(in oklab, var(--pr-accent-gold) 14%, transparent)'
-                  : 'color-mix(in oklab, var(--pr-accent-emerald) 14%, transparent)'
-                : 'color-mix(in oklab, var(--pr-accent-crimson) 12%, transparent)',
+                  ? 'var(--pr-chip-gold-bg)'
+                  : 'var(--pr-chip-emerald-bg)'
+                : 'var(--pr-chip-crimson-bg)',
               color: isInRoom
                 ? status === 'reconnecting'
-                  ? 'var(--pr-accent-gold)'
-                  : 'var(--pr-accent-emerald)'
-                : 'var(--pr-accent-crimson)',
+                  ? 'var(--pr-accent-gold-text)'
+                  : 'var(--pr-accent-emerald-text)'
+                : 'var(--pr-accent-crimson-text)',
             }}
           >
             <PokeballIcon size={20} />
@@ -340,7 +340,7 @@ export function LiveRoomDialog({
             className="flex items-start gap-2 rounded-xl border p-3 text-xs font-medium"
             style={{
               borderColor: 'color-mix(in oklab, var(--pr-accent-crimson) 45%, transparent)',
-              backgroundColor: 'color-mix(in oklab, var(--pr-accent-crimson) 12%, transparent)',
+              backgroundColor: 'var(--pr-chip-crimson-bg)',
               color: 'var(--pr-accent-crimson-text)',
             }}
           >
@@ -356,13 +356,13 @@ export function LiveRoomDialog({
                 className="flex items-start gap-2 rounded-xl border p-3 text-xs font-medium"
                 style={{
                   borderColor: 'color-mix(in oklab, var(--pr-accent-gold) 48%, transparent)',
-                  backgroundColor: 'color-mix(in oklab, var(--pr-accent-gold) 12%, transparent)',
+                  backgroundColor: 'var(--pr-chip-gold-bg)',
                   color: 'var(--pr-text)',
                 }}
               >
                 <AlertTriangle
                   className="mt-0.5 h-4 w-4 shrink-0"
-                  style={{ color: 'var(--pr-accent-gold)' }}
+                  style={{ color: 'var(--pr-accent-gold-text)' }}
                   aria-hidden="true"
                 />
                 <span>{t('liveRoom.hostAuthMismatchWarning')}</span>
@@ -379,8 +379,8 @@ export function LiveRoomDialog({
                         className="inline-flex items-center gap-1.5 rounded-full border px-2.5 py-0.5 text-xs font-semibold"
                         style={{
                           borderColor: 'color-mix(in oklab, var(--pr-accent-emerald) 45%, transparent)',
-                          backgroundColor: 'color-mix(in oklab, var(--pr-accent-emerald) 14%, transparent)',
-                          color: 'var(--pr-accent-emerald)',
+                          backgroundColor: 'var(--pr-chip-emerald-bg)',
+                          color: 'var(--pr-accent-emerald-text)',
                         }}
                       >
                         <StatusDotIndicator
@@ -394,8 +394,8 @@ export function LiveRoomDialog({
                         className="inline-flex items-center gap-1.5 rounded-full border px-2.5 py-0.5 text-xs font-semibold"
                         style={{
                           borderColor: 'color-mix(in oklab, var(--pr-accent-gold) 45%, transparent)',
-                          backgroundColor: 'color-mix(in oklab, var(--pr-accent-gold) 14%, transparent)',
-                          color: 'var(--pr-accent-gold)',
+                          backgroundColor: 'var(--pr-chip-gold-bg)',
+                          color: 'var(--pr-accent-gold-text)',
                         }}
                       >
                         <WifiOff className="h-3.5 w-3.5" aria-hidden="true" />
@@ -412,9 +412,9 @@ export function LiveRoomDialog({
                             : 'color-mix(in oklab, var(--pr-accent-sky) 45%, transparent)',
                         backgroundColor:
                           role === 'master'
-                            ? 'color-mix(in oklab, var(--pr-accent-gold) 14%, transparent)'
-                            : 'color-mix(in oklab, var(--pr-accent-sky) 14%, transparent)',
-                        color: role === 'master' ? 'var(--pr-accent-gold)' : 'var(--pr-accent-sky)',
+                            ? 'var(--pr-chip-gold-bg)'
+                            : 'var(--pr-chip-sky-bg)',
+                        color: role === 'master' ? 'var(--pr-accent-gold-text)' : 'var(--pr-accent-sky-text)',
                       }}
                     >
                       {role === 'master' ? (
@@ -523,11 +523,11 @@ export function LiveRoomDialog({
                                 : 'var(--pr-border)',
                             backgroundColor:
                               p.role === 'master'
-                                ? 'color-mix(in oklab, var(--pr-accent-gold) 14%, transparent)'
+                                ? 'var(--pr-chip-gold-bg)'
                                 : 'var(--pr-surface-alt)',
                             color:
                               p.role === 'master'
-                                ? 'var(--pr-accent-gold)'
+                                ? 'var(--pr-accent-gold-text)'
                                 : 'var(--pr-text-muted)',
                           }}
                         >
@@ -544,8 +544,8 @@ export function LiveRoomDialog({
                           <span
                             className="rounded px-1.5 py-0.5 text-[10px] font-bold"
                             style={{
-                              backgroundColor: 'color-mix(in oklab, var(--pr-accent-emerald) 16%, transparent)',
-                              color: 'var(--pr-accent-emerald)',
+                              backgroundColor: 'var(--pr-chip-emerald-bg)',
+                              color: 'var(--pr-accent-emerald-text)',
                             }}
                           >
                             {t('liveRoom.youBadge')}
@@ -556,11 +556,11 @@ export function LiveRoomDialog({
                           style={{
                             backgroundColor:
                               p.role === 'master'
-                                ? 'color-mix(in oklab, var(--pr-accent-gold) 16%, transparent)'
+                                ? 'var(--pr-chip-gold-bg)'
                                 : 'var(--pr-surface-alt)',
                             color:
                               p.role === 'master'
-                                ? 'var(--pr-accent-gold)'
+                                ? 'var(--pr-accent-gold-text)'
                                 : 'var(--pr-text-muted)',
                           }}
                         >
@@ -600,9 +600,8 @@ export function LiveRoomDialog({
                             <span
                               className="rounded px-1.5 py-0.5 text-[10px] font-semibold"
                               style={{
-                                backgroundColor:
-                                  'color-mix(in oklab, var(--pr-accent-gold) 14%, transparent)',
-                                color: 'var(--pr-accent-gold)',
+                                backgroundColor: 'var(--pr-chip-gold-bg)',
+                                color: 'var(--pr-accent-gold-text)',
                               }}
                             >
                               {t('liveRoom.seatOpen')}
@@ -630,7 +629,7 @@ export function LiveRoomDialog({
                 className="inline-flex items-center gap-2 rounded-[var(--pr-radius-btn)] border px-4 py-2 text-xs font-bold transition-colors disabled:cursor-not-allowed disabled:opacity-50"
                 style={{
                   borderColor: 'color-mix(in oklab, var(--pr-accent-crimson) 48%, transparent)',
-                  backgroundColor: 'color-mix(in oklab, var(--pr-accent-crimson) 14%, transparent)',
+                  backgroundColor: 'var(--pr-chip-crimson-bg)',
                   color: 'var(--pr-accent-crimson-text)',
                 }}
               >

@@ -47,7 +47,7 @@ export function PrivacyDialog({
               className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg border"
               style={{
                 borderColor: 'color-mix(in oklab, var(--pr-accent-crimson) 42%, transparent)',
-                backgroundColor: 'color-mix(in oklab, var(--pr-accent-crimson) 12%, transparent)',
+                backgroundColor: 'var(--pr-chip-crimson-bg)',
                 color: 'var(--pr-accent-crimson-text)',
               }}
             >
@@ -90,8 +90,8 @@ export function PrivacyDialog({
               <code
                 className="font-mono-num rounded px-1 py-0.5 text-[11px] font-semibold"
                 style={{
-                  backgroundColor: 'color-mix(in oklab, var(--pr-accent-emerald) 14%, transparent)',
-                  color: 'var(--pr-accent-emerald)',
+                  backgroundColor: 'var(--pr-chip-emerald-bg)',
+                  color: 'var(--pr-accent-emerald-text)',
                 }}
               >
                 localStorage
@@ -134,12 +134,12 @@ export function PrivacyDialog({
             className="rounded-[var(--pr-radius-panel)] border p-3.5 text-[var(--pr-text)]"
             style={{
               borderColor: 'color-mix(in oklab, var(--pr-accent-gold) 42%, transparent)',
-              backgroundColor: 'color-mix(in oklab, var(--pr-accent-gold) 10%, transparent)',
+              backgroundColor: 'var(--pr-chip-gold-bg)',
             }}
           >
             <h3
               className="font-display mb-1 flex items-center gap-1.5 text-sm font-bold"
-              style={{ color: 'var(--pr-accent-gold)' }}
+              style={{ color: 'var(--pr-accent-gold-text)' }}
             >
               <Sparkles className="h-4 w-4 shrink-0" aria-hidden="true" />
               <span>{t('privacy.fanMadeTitle')}</span>
