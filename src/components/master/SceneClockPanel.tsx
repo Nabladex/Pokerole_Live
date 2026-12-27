@@ -70,6 +70,8 @@ export type SceneClockPanelProps = Pick<
   | 'toggleTickTarget'
 > & {
   tickSelectedPlayerIds?: MasterTabCtx['tickSelectedPlayerIds'];
+  pokeCenterMasterOverride?: MasterTabCtx['pokeCenterMasterOverride'];
+  setPokeCenterMasterOverride?: MasterTabCtx['setPokeCenterMasterOverride'];
 };
 
 export const SceneClockPanel = memo(function SceneClockPanel({
@@ -93,6 +95,7 @@ export const SceneClockPanel = memo(function SceneClockPanel({
   localDaycareIds,
   newDayPanelOpen,
   pokeCenterIncludePcBox,
+  pokeCenterMasterOverride = false,
   pokeCenterRechargeKeyStone,
   roomParticipants: propRoomParticipants,
   sceneReminders,
@@ -101,6 +104,7 @@ export const SceneClockPanel = memo(function SceneClockPanel({
   setDayAdvanceMode,
   setNewDayPanelOpen,
   setPokeCenterIncludePcBox,
+  setPokeCenterMasterOverride,
   setPokeCenterRechargeKeyStone,
   setSceneReminders,
   setTickOptions,
@@ -536,6 +540,17 @@ export const SceneClockPanel = memo(function SceneClockPanel({
                       className="h-3.5 w-3.5 rounded accent-[var(--pr-accent-emerald)]"
                     />
                     <span>Ricarica Pietrachiave</span>
+                  </label>
+                  <label className="inline-flex min-h-6 cursor-pointer items-center gap-1.5 font-semibold text-[var(--pr-accent-gold-text)]">
+                    <input
+                      type="checkbox"
+                      checked={pokeCenterMasterOverride}
+                      onChange={(e) =>
+                        setPokeCenterMasterOverride?.(e.target.checked)
+                      }
+                      className="h-4 w-4 rounded accent-[var(--pr-accent-gold)]"
+                    />
+                    <span>Override Master</span>
                   </label>
                 </div>
                 <button

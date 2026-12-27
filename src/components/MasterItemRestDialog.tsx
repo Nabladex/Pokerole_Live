@@ -95,6 +95,7 @@ export function MasterItemRestDialog({
   const [consumeFromBag, setConsumeFromBag] = useState<boolean>(true);
   const [masterConsumableOverride, setMasterConsumableOverride] =
     useState<boolean>(false);
+  const [masterRestOverride, setMasterRestOverride] = useState<boolean>(false);
   const [restMode, setRestMode] = useState<GroupRestMode>('camp');
   const [consumeFood, setConsumeFood] = useState<boolean>(true);
   const [busy, setBusy] = useState<boolean>(false);
@@ -106,6 +107,7 @@ export function MasterItemRestDialog({
     setLastInitReqId(activeInitKey);
     setFeedbackMsg(null);
     setMasterConsumableOverride(false);
+    setMasterRestOverride(false);
     const defaultPkmn =
       team.find((p) => p.instanceId === selectedTeamId)?.instanceId ??
       team[0]?.instanceId ??
@@ -132,6 +134,7 @@ export function MasterItemRestDialog({
   } else if (!activeInitKey && lastInitReqId !== null) {
     setLastInitReqId(null);
     setMasterConsumableOverride(false);
+    setMasterRestOverride(false);
   }
 
   const {
@@ -245,6 +248,8 @@ export function MasterItemRestDialog({
         {
           mode: restMode,
           consumeFood: restMode === 'camp' ? consumeFood : false,
+          allowMasterOverride:
+            restMode === 'pokecenter' && isMaster && masterRestOverride,
         },
       );
       useGameStore.setState((state) => ({
@@ -270,8 +275,16 @@ export function MasterItemRestDialog({
           return;
         }
       }
-      logEvent(res.summaryText);
-      await onComplete(res.summaryText);
+      const warnings = res.warningsIt ?? [];
+      const outcomeText =
+        warnings.length > 0
+          ? `${res.summaryText} • ${warnings.join(' • ')}`
+          : res.summaryText;
+      if (warnings.length > 0) {
+        setFeedbackMsg(warnings.join(' '));
+      }
+      logEvent(outcomeText);
+      await onComplete(outcomeText);
     } catch {
       setFeedbackMsg(
         'Errore di sincronizzazione con la Stanza Live. Riprova tra un istante.',
@@ -424,6 +437,19 @@ export function MasterItemRestDialog({
                 />
                 <span>Consuma razioni dallo Zaino (se disponibili)</span>
               </label>
+            )}
+
+            {restMode === 'pokecenter' && isMaster && (
+              <CheckboxField
+                checked={masterRestOverride}
+                disabled={busy}
+                onChange={(e) => setMasterRestOverride(e.target.checked)}
+                gap="1.5"
+                accentClassName="accent-[var(--pr-accent-gold)]"
+                className="rounded-lg border border-[var(--pr-accent-gold)]/35 bg-[var(--pr-surface-inset)] px-3 py-2 text-[11px] font-semibold text-[var(--pr-accent-gold)]"
+              >
+                <span>Override Master (ignora blocco cure giornaliero)</span>
+              </CheckboxField>
             )}
 
             <div role="alert" className="empty:mb-0">

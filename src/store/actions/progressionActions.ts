@@ -328,7 +328,8 @@ export function applyLocalPokemonCenterHeal(options: {
   speciesMap: Record<string, PokemonSpecies>;
   includePcBox?: boolean;
   rechargeKeyStone?: boolean;
-}): { healedCount: number; summaryIt: string } {
+  allowMasterOverride?: boolean;
+}): { healedCount: number; summaryIt: string; warningsIt: string[] } {
   const state = useGameStore.getState();
   const res = applyPokemonCenterHeal({
     trainer: normalizeTrainer(state.trainer),
@@ -338,13 +339,18 @@ export function applyLocalPokemonCenterHeal(options: {
     defenseMode: state.defenseMode,
     includePcBox: options.includePcBox,
     rechargeKeyStone: options.rechargeKeyStone,
+    allowMasterOverride: options.allowMasterOverride,
   });
   useGameStore.setState({
     trainer: { ...res.trainer, pcBox: res.pcBox },
     team: res.team,
     box: res.pcBox,
   });
-  return { healedCount: res.healedCount, summaryIt: res.summaryIt };
+  return {
+    healedCount: res.healedCount,
+    summaryIt: res.summaryIt,
+    warningsIt: res.warningsIt ?? [],
+  };
 }
 
 export function applyLocalMedicineTreatment(input: {

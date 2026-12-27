@@ -336,12 +336,16 @@ export function useTeamTabController(data: GameData) {
   const [centerIncludePcBox, setCenterIncludePcBox] = useState<boolean>(false);
   const [centerRechargeKeyStone, setCenterRechargeKeyStone] =
     useState<boolean>(true);
+  const [centerMasterOverride, setCenterMasterOverride] =
+    useState<boolean>(false);
   const [centerOptionsOpen, setCenterOptionsOpen] = useState<boolean>(false);
   const [centerBusy, setCenterBusy] = useState<boolean>(false);
   const [centerNoticeState, setCenterNoticeState] = useState<{
     scope: string;
     ok: boolean;
+    tone?: 'ok' | 'warning' | 'error';
     text: string;
+    warnings?: string[];
   } | null>(null);
   const [eggsPanelOpen, setEggsPanelOpen] = useState<boolean | null>(null);
   const [addEggFormOpen, setAddEggFormOpen] = useState<boolean>(false);
@@ -438,8 +442,14 @@ export function useTeamTabController(data: GameData) {
 
   const centerNotice =
     centerNoticeState?.scope === roomScopeKey ? centerNoticeState : null;
-  const setCenterNotice = (notice: { ok: boolean; text: string } | null) =>
-    setCenterNoticeState(notice ? { scope: roomScopeKey, ...notice } : null);
+  const setCenterNotice = (
+    notice: {
+      ok: boolean;
+      tone?: 'ok' | 'warning' | 'error';
+      text: string;
+      warnings?: string[];
+    } | null,
+  ) => setCenterNoticeState(notice ? { scope: roomScopeKey, ...notice } : null);
 
   const eggNotice =
     eggNoticeState?.scope === roomScopeKey ? eggNoticeState : null;
@@ -719,6 +729,8 @@ export function useTeamTabController(data: GameData) {
 
   const handlePokemonCenterHeal = async () => {
     if (centerBusy) return;
+    const effectiveCenterMasterOverride =
+      isMasterControl && centerMasterOverride;
     if (isLive) {
       if (!roomPlayerId) return;
       setCenterBusy(true);
@@ -727,14 +739,25 @@ export function useTeamTabController(data: GameData) {
           speciesMap: data.speciesMap,
           includePcBox: centerIncludePcBox,
           rechargeKeyStone: centerRechargeKeyStone,
+          allowMasterOverride: effectiveCenterMasterOverride,
         });
         if (res) {
-          const msg = `🏥 Centro Pokémon: ${res.totalHealedCount} Pokémon curati al 100% (PS, PV, stati e Danni Letali azzerati)${centerIncludePcBox ? ' · incluso Box PC' : ''}${centerRechargeKeyStone ? ' · Pietrachiave 10/10' : ''}.`;
-          setCenterNotice({ ok: true, text: msg });
-          setOutOfCombatNotice(msg);
+          const warnings = res.warningsIt ?? [];
+          const hasWarnings = warnings.length > 0;
+          const msg = `🏥 Centro Pokémon: ${res.totalHealedCount} Pokémon curati al 100% (PS, PV, stati e Danni Letali azzerati)${centerIncludePcBox ? ' · incluso Box PC' : ''}${centerRechargeKeyStone ? ' · Pietrachiave 10/10' : ''}${effectiveCenterMasterOverride ? ' · Override Master' : ''}.`;
+          setCenterNotice({
+            ok: true,
+            tone: hasWarnings ? 'warning' : 'ok',
+            text: msg,
+            ...(hasWarnings ? { warnings } : {}),
+          });
+          setOutOfCombatNotice(
+            hasWarnings ? `${msg} ${warnings.join(' ')}` : msg,
+          );
         } else {
           setCenterNotice({
             ok: false,
+            tone: 'error',
             text: 'Impossibile completare la cura al Centro Pokémon.',
           });
         }
@@ -746,11 +769,24 @@ export function useTeamTabController(data: GameData) {
         speciesMap: data.speciesMap,
         includePcBox: centerIncludePcBox,
         rechargeKeyStone: centerRechargeKeyStone,
+        allowMasterOverride: effectiveCenterMasterOverride,
       });
+      const warnings = res.warningsIt ?? [];
+      const hasWarnings = warnings.length > 0;
       const msg = `🏥 ${res.summaryIt}`;
-      setCenterNotice({ ok: true, text: msg });
-      setOutOfCombatNotice(msg);
-      appendCombatLog('info', msg);
+      setCenterNotice({
+        ok: true,
+        tone: hasWarnings ? 'warning' : 'ok',
+        text: msg,
+        ...(hasWarnings ? { warnings } : {}),
+      });
+      setOutOfCombatNotice(
+        hasWarnings ? `${msg} ${warnings.join(' ')}` : msg,
+      );
+      appendCombatLog(
+        'info',
+        hasWarnings ? `${msg} ${warnings.join(' ')}` : msg,
+      );
     }
   };
 
@@ -1831,6 +1867,7 @@ export function useTeamTabController(data: GameData) {
     campRestBusy,
     centerBusy,
     centerIncludePcBox,
+    centerMasterOverride,
     centerNotice,
     centerOptionsOpen,
     centerRechargeKeyStone,
@@ -1965,6 +2002,7 @@ export function useTeamTabController(data: GameData) {
     setAddModalOpen,
     setArmedDeleteScopeKey,
     setCenterIncludePcBox,
+    setCenterMasterOverride,
     setCenterNotice,
     setCenterOptionsOpen,
     setCenterRechargeKeyStone,

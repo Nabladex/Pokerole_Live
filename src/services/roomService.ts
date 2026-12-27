@@ -5369,9 +5369,14 @@ export async function applyRoomPokemonCenterHealTransaction(
     speciesMap: Record<string, PokemonSpecies>;
     includePcBox?: boolean;
     rechargeKeyStone?: boolean;
+    allowMasterOverride?: boolean;
   },
   nextPatchId: string = generatePatchId(),
-): Promise<{ healedPlayerIds: string[]; totalHealedCount: number } | null> {
+): Promise<{
+  healedPlayerIds: string[];
+  totalHealedCount: number;
+  warningsIt: string[];
+} | null> {
   return runRoomTransaction(
     roomCode,
     () => null,
@@ -5387,6 +5392,7 @@ export async function applyRoomPokemonCenterHealTransaction(
       return {
         healedPlayerIds: res.healedPlayerIds,
         totalHealedCount: res.totalHealedCount,
+        warningsIt: res.warningsIt,
       };
     },
     undefined,

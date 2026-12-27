@@ -1588,17 +1588,20 @@ export function applyPokemonCenterHealInRoomDoc(
     speciesMap: Record<string, PokemonSpecies>;
     includePcBox?: boolean;
     rechargeKeyStone?: boolean;
+    allowMasterOverride?: boolean;
   },
   patchId: string = generatePatchId(),
   now: number = Date.now(),
 ): {
   healedPlayerIds: string[];
   totalHealedCount: number;
+  warningsIt: string[];
   firestoreFields: Record<string, unknown>;
 } {
   const normalized = normalizeRoomDocument(roomDoc);
   const firestoreFields: Record<string, unknown> = { updatedAt: now };
   const healedPlayerIds: string[] = [];
+  const warningsIt: string[] = [];
   let totalHealedCount = 0;
 
   const uniqueTargetPlayerIds = Array.from(new Set(targetPlayerIds));
@@ -1613,9 +1616,13 @@ export function applyPokemonCenterHealInRoomDoc(
       defenseMode: normalized.defenseMode,
       includePcBox: options.includePcBox,
       rechargeKeyStone: options.rechargeKeyStone,
+      allowMasterOverride: options.allowMasterOverride,
     });
     healedPlayerIds.push(pid);
     totalHealedCount += res.healedCount;
+    if (res.warningsIt && res.warningsIt.length > 0) {
+      warningsIt.push(...res.warningsIt);
+    }
     const playerPatchId =
       patchId && patchId !== entry.lastPatchId ? patchId : generatePatchId();
     firestoreFields[`players.${pid}.team`] = res.team;
@@ -1625,10 +1632,12 @@ export function applyPokemonCenterHealInRoomDoc(
     firestoreFields[`players.${pid}.lastPatchId`] = playerPatchId;
   }
 
+  const warningsSuffix =
+    warningsIt.length > 0 ? ` • ${warningsIt.join(' • ')}` : '';
   const logEntry = makeLocalLogEntry(
     normalized.arena.round,
     'info',
-    `🏥 Centro Pokémon: curati ${totalHealedCount} Pokémon per ${healedPlayerIds.length} allenator${healedPlayerIds.length === 1 ? 'e' : 'i'}.`,
+    `🏥 Centro Pokémon: curati ${totalHealedCount} Pokémon per ${healedPlayerIds.length} allenator${healedPlayerIds.length === 1 ? 'e' : 'i'}.${warningsSuffix}`,
     now,
   );
   firestoreFields.arena = {
@@ -1639,6 +1648,7 @@ export function applyPokemonCenterHealInRoomDoc(
   return {
     healedPlayerIds,
     totalHealedCount,
+    warningsIt,
     firestoreFields: stripUndefined(firestoreFields),
   };
 }
