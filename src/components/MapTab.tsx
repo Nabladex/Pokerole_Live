@@ -568,14 +568,34 @@ export function MapTab({ data, onOpenSkillCheck }: MapTabProps) {
   const cachedActiveMapAssetUrl = useRoomStore((s) =>
     activeSceneAssetId ? s.mapAssetUrlsById[activeSceneAssetId] : undefined,
   );
+  const activeMapAssetStatus = useRoomStore((s) =>
+    activeSceneAssetId ? s.mapAssetStatusById[activeSceneAssetId] : undefined,
+  );
   const ensureRoomMapAssetLoaded = useRoomStore(
     (s) => s.ensureRoomMapAssetLoaded,
   );
 
   useEffect(() => {
-    if (!activeSceneAssetId || cachedActiveMapAssetUrl) return;
+    if (
+      !activeSceneAssetId ||
+      cachedActiveMapAssetUrl ||
+      activeMapAssetStatus === 'loading' ||
+      activeMapAssetStatus === 'error'
+    ) {
+      return;
+    }
     void ensureRoomMapAssetLoaded(activeSceneAssetId);
-  }, [activeSceneAssetId, cachedActiveMapAssetUrl, ensureRoomMapAssetLoaded]);
+  }, [
+    activeSceneAssetId,
+    cachedActiveMapAssetUrl,
+    activeMapAssetStatus,
+    ensureRoomMapAssetLoaded,
+  ]);
+
+  const handleRetryMapAsset = useCallback(() => {
+    if (!activeSceneAssetId) return;
+    void ensureRoomMapAssetLoaded(activeSceneAssetId);
+  }, [activeSceneAssetId, ensureRoomMapAssetLoaded]);
 
   const hideEnemyDetails = Boolean(isRoomLive && roomHideEnemyDetails);
   const activeFogSet = useMemo(
@@ -883,6 +903,10 @@ export function MapTab({ data, onOpenSkillCheck }: MapTabProps) {
       currentHp: nextHp,
       maxHp,
     });
+    if (!mapOk) {
+      showErrorNotice('Impossibile salvare i PS sul token in mappa.');
+      return;
+    }
 
     let sheetOk = true;
     let sheetReason: string | undefined;
@@ -916,13 +940,9 @@ export function MapTab({ data, onOpenSkillCheck }: MapTabProps) {
       }
     }
 
-    if (!mapOk || !sheetOk) {
+    if (!sheetOk) {
       showErrorNotice(
-        !mapOk && !sheetOk
-          ? 'Impossibile aggiornare i PS su mappa e scheda.'
-          : !mapOk
-            ? 'Impossibile salvare i PS sul token in mappa.'
-            : 'PS aggiornati sul token, ma impossibile sincronizzare la scheda.',
+        'PS aggiornati sul token, ma impossibile sincronizzare la scheda.',
         sheetReason,
       );
     }
@@ -991,6 +1011,10 @@ export function MapTab({ data, onOpenSkillCheck }: MapTabProps) {
       currentWill: nextWill,
       maxWill,
     });
+    if (!mapOk) {
+      showErrorNotice('Impossibile salvare i PV sul token in mappa.');
+      return;
+    }
 
     let sheetOk = true;
     let sheetReason: string | undefined;
@@ -1024,13 +1048,9 @@ export function MapTab({ data, onOpenSkillCheck }: MapTabProps) {
       }
     }
 
-    if (!mapOk || !sheetOk) {
+    if (!sheetOk) {
       showErrorNotice(
-        !mapOk && !sheetOk
-          ? 'Impossibile aggiornare i PV su mappa e scheda.'
-          : !mapOk
-            ? 'Impossibile salvare i PV sul token in mappa.'
-            : 'PV aggiornati sul token, ma impossibile sincronizzare la scheda.',
+        'PV aggiornati sul token, ma impossibile sincronizzare la scheda.',
         sheetReason,
       );
     }
@@ -1086,16 +1106,16 @@ export function MapTab({ data, onOpenSkillCheck }: MapTabProps) {
           statuses: nextActiveStatuses,
         });
       }
+      if (!sheetOk) {
+        showErrorNotice('Impossibile aggiornare gli stati sulla scheda.');
+        return;
+      }
       const mapOk = await patchTokenAction(activeScene.id, token.id, {
         statuses: nextTokenStatuses,
       });
-      if (!mapOk || !sheetOk) {
+      if (!mapOk) {
         showErrorNotice(
-          !mapOk && !sheetOk
-            ? 'Impossibile aggiornare gli stati su mappa e scheda.'
-            : !mapOk
-              ? 'Stato aggiornato sulla scheda, ma impossibile salvare sul token.'
-              : 'Stato aggiornato sul token, ma impossibile sincronizzare la scheda.',
+          'Stato aggiornato sulla scheda, ma impossibile salvare sul token.',
         );
       }
       return;
@@ -1145,16 +1165,19 @@ export function MapTab({ data, onOpenSkillCheck }: MapTabProps) {
       } else {
         updateLocalTrainer({ statuses: nextActiveStatuses });
       }
+      if (!sheetOk) {
+        showErrorNotice(
+          'Impossibile aggiornare gli stati sulla scheda.',
+          sheetReason,
+        );
+        return;
+      }
       const mapOk = await patchTokenAction(activeScene.id, token.id, {
         statuses: nextTokenStatuses,
       });
-      if (!mapOk || !sheetOk) {
+      if (!mapOk) {
         showErrorNotice(
-          !mapOk && !sheetOk
-            ? 'Impossibile aggiornare gli stati su mappa e scheda.'
-            : !mapOk
-              ? 'Stato aggiornato sulla scheda, ma impossibile salvare sul token.'
-              : 'Stato aggiornato sul token, ma impossibile sincronizzare la scheda.',
+          'Stato aggiornato sulla scheda, ma impossibile salvare sul token.',
           sheetReason,
         );
       }
@@ -1257,16 +1280,19 @@ export function MapTab({ data, onOpenSkillCheck }: MapTabProps) {
         updateLocalTrainer({ statuses: [] });
       }
     }
+    if (!sheetOk) {
+      showErrorNotice(
+        'Impossibile pulire gli stati sulla scheda.',
+        sheetReason,
+      );
+      return;
+    }
     const mapOk = await patchTokenAction(activeScene.id, token.id, {
       statuses: [],
     });
-    if (!mapOk || !sheetOk) {
+    if (!mapOk) {
       showErrorNotice(
-        !mapOk && !sheetOk
-          ? 'Impossibile pulire gli stati su mappa e scheda.'
-          : !mapOk
-            ? 'Stati puliti sulla scheda, ma impossibile salvare sul token.'
-            : 'Stati puliti sul token, ma impossibile sincronizzare la scheda.',
+        'Stati puliti sulla scheda, ma impossibile salvare sul token.',
         sheetReason,
       );
     }
@@ -1432,6 +1458,7 @@ export function MapTab({ data, onOpenSkillCheck }: MapTabProps) {
       // I duplicati rapidi sono token indipendenti per evitare di clonare lo stesso riferimento scheda
       linkedPokemonRefId: undefined,
       linkedTrainerPlayerId: undefined,
+      linkedNpcId: undefined,
     };
     const ok = await upsertTokenAction(activeScene.id, copy);
     if (!ok) {
@@ -2316,6 +2343,10 @@ export function MapTab({ data, onOpenSkillCheck }: MapTabProps) {
             scene={activeScene}
             resolvedById={resolvedById}
             resolvedImageUrl={cachedActiveMapAssetUrl}
+            resolvedImageStatus={activeMapAssetStatus}
+            onRetryImageLoad={
+              activeSceneAssetId ? handleRetryMapAsset : undefined
+            }
             isMaster={isMaster}
             isRoomLive={isRoomLive}
             hideEnemyDetails={hideEnemyDetails}

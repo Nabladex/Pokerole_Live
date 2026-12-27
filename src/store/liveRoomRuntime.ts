@@ -195,6 +195,7 @@ import {
   isLocalSyncSuppressed,
   runWithSuppressedLocalSync,
   useRoomStore,
+  type MapAssetLoadStatus,
   type RoomStoreState,
 } from './useRoomStore';
 import {
@@ -219,6 +220,7 @@ let hasMigratedLegacyPlayersForSeq: number | null = null;
 let latestPublicMapState: RoomMapState | undefined = undefined;
 let latestMasterMapSecrets: RoomMapSecretsDocument | null = null;
 const mapAssetCache = new Map<string, string>();
+const mapAssetStatus = new Map<string, MapAssetLoadStatus>();
 const mapAssetInFlight = new Map<string, Promise<string | null>>();
 
 function syncMapAssetCacheToStore(
@@ -229,7 +231,30 @@ function syncMapAssetCacheToStore(
   for (const [assetId, dataUrl] of mapAssetCache.entries()) {
     nextRecord[assetId] = dataUrl;
   }
-  set({ mapAssetUrlsById: nextRecord });
+  const nextStatusRecord: Record<string, MapAssetLoadStatus> = {};
+  for (const [assetId, status] of mapAssetStatus.entries()) {
+    nextStatusRecord[assetId] = status;
+  }
+  set({
+    mapAssetUrlsById: nextRecord,
+    mapAssetStatusById: nextStatusRecord,
+  });
+}
+
+function setMapAssetStatus(
+  assetId: string,
+  status: MapAssetLoadStatus,
+  set?: (partial: Partial<RoomStoreState>) => void,
+) {
+  if (!assetId) return;
+  if (mapAssetStatus.get(assetId) === status) return;
+  mapAssetStatus.set(assetId, status);
+  if (!set) return;
+  const nextStatusRecord: Record<string, MapAssetLoadStatus> = {};
+  for (const [id, st] of mapAssetStatus.entries()) {
+    nextStatusRecord[id] = st;
+  }
+  set({ mapAssetStatusById: nextStatusRecord });
 }
 
 function cacheMapAssetUrl(
@@ -238,8 +263,11 @@ function cacheMapAssetUrl(
   set?: (partial: Partial<RoomStoreState>) => void,
 ) {
   if (!assetId || !dataUrl) return;
-  if (mapAssetCache.get(assetId) === dataUrl) return;
+  const urlChanged = mapAssetCache.get(assetId) !== dataUrl;
+  const statusChanged = mapAssetStatus.get(assetId) !== 'loaded';
+  if (!urlChanged && !statusChanged) return;
   mapAssetCache.set(assetId, dataUrl);
+  mapAssetStatus.set(assetId, 'loaded');
   syncMapAssetCacheToStore(set);
 }
 
@@ -250,6 +278,9 @@ function evictMapAssetUrls(
   let changed = false;
   for (const assetId of assetIds) {
     if (mapAssetCache.delete(assetId)) {
+      changed = true;
+    }
+    if (mapAssetStatus.delete(assetId)) {
       changed = true;
     }
     mapAssetInFlight.delete(assetId);
@@ -263,11 +294,12 @@ function clearMapAssetCache(
   set?: (partial: Partial<RoomStoreState>) => void,
   forceClearStore = false,
 ) {
-  const hadEntries = mapAssetCache.size > 0;
+  const hadEntries = mapAssetCache.size > 0 || mapAssetStatus.size > 0;
   mapAssetCache.clear();
+  mapAssetStatus.clear();
   mapAssetInFlight.clear();
   if (hadEntries || forceClearStore) {
-    set?.({ mapAssetUrlsById: {} });
+    set?.({ mapAssetUrlsById: {}, mapAssetStatusById: {} });
   }
 }
 
@@ -279,7 +311,10 @@ async function loadRoomMapAsset(
   const trimmedId = typeof assetId === 'string' ? assetId.trim() : '';
   if (!trimmedId) return null;
   const cached = mapAssetCache.get(trimmedId);
-  if (cached) return cached;
+  if (cached) {
+    setMapAssetStatus(trimmedId, 'loaded', set);
+    return cached;
+  }
   const state = get();
   const activeRoomCode = state.roomCode;
   if (!activeRoomCode) return null;
@@ -287,21 +322,32 @@ async function loadRoomMapAsset(
   const existingInFlight = mapAssetInFlight.get(trimmedId);
   if (existingInFlight) return existingInFlight;
 
+  setMapAssetStatus(trimmedId, 'loading', set);
+
   const expectedSeq = connectionSeq;
   let loadPromise: Promise<string | null> | null = null;
   loadPromise = (async () => {
     try {
       const asset = await fetchRoomMapAsset(activeRoomCode, trimmedId);
-      if (!asset?.dataUrl) return null;
       if (
         connectionSeq !== expectedSeq ||
         get().roomCode !== activeRoomCode
       ) {
         return null;
       }
+      if (!asset?.dataUrl) {
+        setMapAssetStatus(trimmedId, 'error', set);
+        return null;
+      }
       cacheMapAssetUrl(trimmedId, asset.dataUrl, set);
       return asset.dataUrl;
     } catch {
+      if (
+        connectionSeq === expectedSeq &&
+        get().roomCode === activeRoomCode
+      ) {
+        setMapAssetStatus(trimmedId, 'error', set);
+      }
       return null;
     } finally {
       if (mapAssetInFlight.get(trimmedId) === loadPromise) {
@@ -1996,6 +2042,7 @@ export type LiveRoomRuntimeActions = Omit<
   | 'role'
   | 'roomDoc'
   | 'mapAssetUrlsById'
+  | 'mapAssetStatusById'
   | 'isFromCache'
   | 'isOnline'
   | 'hasHydratedRemoteSelf'

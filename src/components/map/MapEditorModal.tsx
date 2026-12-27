@@ -176,7 +176,11 @@ export function MapEditorModal({
   const currentImgBytes = imageUrl.startsWith('data:')
     ? estimateDataUrlBytes(imageUrl)
     : 0;
-  const totalImgBytes = baseImagesBytes + currentImgBytes;
+  // In Live Room le immagini mappa vengono offloaded nella subcollection mapAssets
+  // e non consumano il budget immagini del documento radice della stanza.
+  const totalImgBytes = isRoomLive
+    ? baseImagesBytes
+    : baseImagesBytes + currentImgBytes;
   const remainingKb = Math.max(
     0,
     Math.floor((MAX_ROOM_IMAGES_BYTES - totalImgBytes) / 1024),

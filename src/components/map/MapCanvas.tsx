@@ -1,12 +1,15 @@
 import { memo, useCallback, useEffect, useId, useMemo, useRef, useState } from 'react';
 import {
+  AlertTriangle,
   BrickWall,
   EyeOff,
   Grid3x3,
   Hand,
   Link2,
+  Loader2,
   Map as MapIcon,
   Mountain,
+  RefreshCw,
   Sprout,
   Trees,
   User as UserIcon,
@@ -75,6 +78,7 @@ import {
   prunePendingPositions,
   type PendingPositionsMap,
 } from './optimisticPositionHelpers';
+import type { MapAssetLoadStatus } from '../../store/useRoomStore';
 import type { ResolvedTokenView } from './tokenSheetResolver';
 
 export type MapToolId =
@@ -99,6 +103,8 @@ interface MapCanvasProps {
   selectedTokenId: string | null;
   activeTurnTokenId?: string | null;
   resolvedImageUrl?: string;
+  resolvedImageStatus?: MapAssetLoadStatus;
+  onRetryImageLoad?: () => void;
   ping?: MapPing | null;
   onSelectToken: (tokenId: string | null) => void;
   onMoveToken: (tokenId: string, x: number, y: number) => void;
@@ -174,6 +180,8 @@ export const MapCanvas = memo(function MapCanvas({
   selectedTokenId,
   activeTurnTokenId,
   resolvedImageUrl,
+  resolvedImageStatus,
+  onRetryImageLoad,
   ping,
   onSelectToken,
   onMoveToken,
@@ -1712,6 +1720,50 @@ export const MapCanvas = memo(function MapCanvas({
                   referrerPolicy="no-referrer"
                   className="pointer-events-none h-full w-full object-fill select-none"
                 />
+              ) : scene.backgroundKind === 'image' &&
+                resolvedImageStatus === 'error' ? (
+                <div
+                  role="alert"
+                  className="absolute inset-0 z-30 flex flex-col items-center justify-center gap-3 bg-[#EAE7DC]/95 p-4 text-center"
+                >
+                  <AlertTriangle
+                    className="h-7 w-7 text-[var(--pr-accent-crimson-text)]"
+                    aria-hidden="true"
+                  />
+                  <p className="max-w-xs text-sm font-bold text-[var(--pr-text)]">
+                    Impossibile caricare l&apos;immagine della mappa.
+                  </p>
+                  {onRetryImageLoad && (
+                    <button
+                      type="button"
+                      onPointerDown={(e) => e.stopPropagation()}
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        onRetryImageLoad();
+                      }}
+                      className="pr-btn-primary inline-flex min-h-9 items-center gap-1.5 rounded-lg px-3.5 text-xs font-bold"
+                    >
+                      <RefreshCw className="h-3.5 w-3.5" aria-hidden="true" />
+                      <span>Riprova</span>
+                    </button>
+                  )}
+                </div>
+              ) : scene.backgroundKind === 'image' &&
+                (resolvedImageStatus === 'loading' ||
+                  Boolean(scene.imageAssetId)) ? (
+                <div
+                  role="status"
+                  aria-live="polite"
+                  className="pointer-events-none absolute inset-0 z-20 flex flex-col items-center justify-center gap-2 bg-[#EAE7DC]/90 p-4 text-center"
+                >
+                  <Loader2
+                    className="h-6 w-6 animate-spin text-[#267D73]"
+                    aria-hidden="true"
+                  />
+                  <p className="text-xs font-bold text-[var(--pr-text-muted)]">
+                    Caricamento immagine mappa in corso…
+                  </p>
+                </div>
               ) : (
                 <MapPresetSvg presetId={scene.presetId} />
               )}
