@@ -292,7 +292,7 @@ export const SceneClockPanel = memo(function SceneClockPanel({
                 <button
                   type="button"
                   disabled={activeSceneClock.day <= 1 || isActionBusy('scene-clock')}
-                  aria-label="Indietro di 1 giorno (solo orologio, nessun effetto meccanico)"
+                  aria-label="−1g (solo orologio): indietro di 1 giorno, nessun effetto meccanico"
                   onClick={() =>
                     void handleUpdateSceneClock(
                       {

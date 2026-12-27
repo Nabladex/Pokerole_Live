@@ -1,4 +1,6 @@
 import { describe, expect, it } from 'vitest';
+import { enMessages } from '../i18n/en';
+import { itMessages } from '../i18n/it';
 
 const tsxSources = import.meta.glob<string>('../**/*.tsx', {
   query: '?raw',
@@ -466,6 +468,37 @@ interface AriaLabelBranch {
   text: string;
 }
 
+const I18N_DICTIONARIES: readonly Record<string, string>[] = [itMessages, enMessages];
+
+function extractI18nCallTexts(rawExpr: string): string[] {
+  const expr = stripOuterParens(rawExpr);
+  const match = /^t\(\s*(['"])([^'"\\]+)\1(?:\s*,[\s\S]*)?\s*\)$/.exec(expr);
+  if (!match) return [];
+  const key = match[2];
+  const resolved: string[] = [];
+  for (const dict of I18N_DICTIONARIES) {
+    const value = dict[key];
+    if (typeof value === 'string') {
+      const staticText = value
+        .replace(/\{[^}]+\}/g, ' ')
+        .replace(/\s+/g, ' ')
+        .trim();
+      if (staticText.length > 0) {
+        resolved.push(staticText);
+      }
+    }
+  }
+  return Array.from(new Set(resolved));
+}
+
+function extractStaticLabelTexts(rawExpr: string): string[] {
+  const direct = extractStaticStringOrTemplate(rawExpr);
+  if (direct !== null) {
+    return [direct];
+  }
+  return extractI18nCallTexts(rawExpr);
+}
+
 function extractAriaLabelBranches(openTag: string): AriaLabelBranch[] {
   const attr = extractJsxAttributeValue(openTag, 'aria-label');
   if (!attr) return [];
@@ -473,9 +506,13 @@ function extractAriaLabelBranches(openTag: string): AriaLabelBranch[] {
     return [{ condition: null, branch: 'always', text: attr.value }];
   }
 
-  const direct = extractStaticStringOrTemplate(attr.value);
-  if (direct !== null) {
-    return [{ condition: null, branch: 'always', text: direct }];
+  const directTexts = extractStaticLabelTexts(attr.value);
+  if (directTexts.length > 0) {
+    return directTexts.map((text) => ({
+      condition: null,
+      branch: 'always',
+      text,
+    }));
   }
 
   const ternary = splitTopLevelTernary(attr.value);
@@ -483,12 +520,10 @@ function extractAriaLabelBranches(openTag: string): AriaLabelBranch[] {
 
   const cond = normalizeExprCondition(ternary.condition);
   const branches: AriaLabelBranch[] = [];
-  const trueText = extractStaticStringOrTemplate(ternary.consequent);
-  if (trueText !== null) {
+  for (const trueText of extractStaticLabelTexts(ternary.consequent)) {
     branches.push({ condition: cond, branch: 'true', text: trueText });
   }
-  const falseText = extractStaticStringOrTemplate(ternary.alternate);
-  if (falseText !== null) {
+  for (const falseText of extractStaticLabelTexts(ternary.alternate)) {
     branches.push({ condition: cond, branch: 'false', text: falseText });
   }
   return branches;
@@ -713,10 +748,24 @@ function findProhibitedAriaLabelTags(
   return violations;
 }
 
+function normalizeLabelToken(token: string): string {
+  return token.toLowerCase().replace(/\u2212/g, '-');
+}
+
+function extractLabelInNameTokens(text: string): string[] {
+  return (
+    text
+      .toLowerCase()
+      .match(
+        /(?:[+\-−]?\p{Nd}+\p{L}[\p{L}\p{Nd}]*|\p{L}[\p{L}\p{Nd}]*\p{Nd}[\p{L}\p{Nd}]*|\p{L}{2,})/gu,
+      ) ?? []
+  );
+}
+
 /**
- * Scans `<button>` and `<MapToggleButton>` elements with a static `aria-label` and verifies
- * that every static visible word inside the button appears in the accessible name
- * (WCAG 2.2 SC 2.5.3 Label in Name).
+ * Scans `<button>` and `<MapToggleButton>` elements with a static or i18n `aria-label`
+ * and verifies that visible static text (including alphanumeric shorthand tokens like `−1g`)
+ * appears contiguously in the accessible name (WCAG 2.2 SC 2.5.3 Label in Name).
  */
 function findButtonLabelInNameViolations(
   source: string,
@@ -764,23 +813,34 @@ function findButtonLabelInNameViolations(
           labelBranch.condition,
           labelBranch.branch,
         );
-        const normalizedLabel = labelBranch.text.toLowerCase();
+        const normalizedLabelTokens = extractLabelInNameTokens(labelBranch.text).map(
+          normalizeLabelToken,
+        );
+        const paddedLabelPhrase = ` ${normalizedLabelTokens.join(' ')} `;
 
         for (const visibleText of visibleVariants) {
-          const visibleWords = visibleText.toLowerCase().match(/\p{L}{2,}/gu) ?? [];
-          if (visibleWords.length === 0) continue;
+          const visibleTokens = extractLabelInNameTokens(visibleText);
+          if (visibleTokens.length === 0) continue;
 
-          const missingWords = visibleWords.filter(
-            (word) => !normalizedLabel.includes(word),
+          const missingWords = visibleTokens.filter(
+            (token) => !paddedLabelPhrase.includes(` ${normalizeLabelToken(token)} `),
           );
-          if (missingWords.length > 0) {
+          const normalizedVisiblePhrase = visibleTokens
+            .map(normalizeLabelToken)
+            .join(' ');
+          const hasContiguousMatch = paddedLabelPhrase.includes(
+            ` ${normalizedVisiblePhrase} `,
+          );
+
+          if (missingWords.length > 0 || !hasContiguousMatch) {
             violations.push({
               file: filePath,
               line,
               tag,
               ariaLabel: labelBranch.text,
               visibleText,
-              missingWords,
+              missingWords:
+                missingWords.length > 0 ? missingWords : [normalizedVisiblePhrase],
             });
           }
         }
@@ -1550,6 +1610,90 @@ describe('Static JSX Label in Name guardrail (WCAG 2.2 SC 2.5.3)', () => {
 
     expect(findButtonLabelInNameViolations(fixture, 'GoodDynamicLabelInName.tsx')).toEqual([]);
     expect(extractStaticVisibleText('<span>Full</span><span aria-hidden="true">×</span>')).toBe('Full');
+  });
+
+  it('flags i18n t() and ternary t() aria-label mismatches across both Italian and English locales', () => {
+    const fixture = `
+      export function BadI18nLabelInName({ isIt, t }: { isIt: boolean; t: (k: string) => string }) {
+        return (
+          <>
+            <button type="button" aria-label={t('common.close')}>
+              <span>Esci</span>
+            </button>
+            <button
+              type="button"
+              aria-label={isIt ? t('common.save') : t('common.cancel')}
+            >
+              {isIt ? <span>Conferma</span> : <span>Indietro</span>}
+            </button>
+          </>
+        );
+      }
+    `;
+
+    const violations = findButtonLabelInNameViolations(fixture, 'BadI18nLabelInName.tsx');
+    // 2 locales for common.close + 2 locales for common.save + 2 locales for common.cancel
+    expect(violations).toHaveLength(6);
+    expect(violations.some((v) => v.ariaLabel === itMessages['common.close'])).toBe(true);
+    expect(violations.some((v) => v.ariaLabel === enMessages['common.close'])).toBe(true);
+    expect(violations.some((v) => v.ariaLabel === itMessages['common.save'])).toBe(true);
+    expect(violations.some((v) => v.ariaLabel === enMessages['common.save'])).toBe(true);
+    expect(violations.some((v) => v.ariaLabel === itMessages['common.cancel'])).toBe(true);
+    expect(violations.some((v) => v.ariaLabel === enMessages['common.cancel'])).toBe(true);
+  });
+
+  it('flags missing alphanumeric shorthand tokens like −1g and non-contiguous visible labels while allowing matching labels', () => {
+    const badFixture = `
+      export function BadShorthandAndOrder() {
+        return (
+          <>
+            <button
+              type="button"
+              aria-label="Indietro di 1 giorno (solo orologio, nessun effetto meccanico)"
+            >
+              −1g (solo orologio)
+            </button>
+            <button type="button" aria-label="Cambia lingua: EN poi IT">
+              <span>IT</span>
+              <span aria-hidden="true">/</span>
+              <span>EN</span>
+            </button>
+          </>
+        );
+      }
+    `;
+
+    const badViolations = findButtonLabelInNameViolations(
+      badFixture,
+      'BadShorthandAndOrder.tsx',
+    );
+    expect(badViolations).toHaveLength(2);
+    expect(badViolations[0].missingWords).toEqual(['−1g']);
+    expect(badViolations[1].missingWords).toEqual(['it en']);
+
+    const goodFixture = `
+      export function GoodShorthandAndOrder() {
+        return (
+          <>
+            <button
+              type="button"
+              aria-label="−1g (solo orologio): indietro di 1 giorno, nessun effetto meccanico"
+            >
+              −1g (solo orologio)
+            </button>
+            <button type="button" aria-label="IT EN: Cambia lingua tra italiano e inglese">
+              <span>IT</span>
+              <span aria-hidden="true">/</span>
+              <span>EN</span>
+            </button>
+          </>
+        );
+      }
+    `;
+
+    expect(
+      findButtonLabelInNameViolations(goodFixture, 'GoodShorthandAndOrder.tsx'),
+    ).toEqual([]);
   });
 
   it('ensures no production .tsx file under src/ has a button label-in-name mismatch', () => {

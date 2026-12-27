@@ -165,7 +165,7 @@ describe('Mobile Navbar layout overflow regressions', () => {
     mockLang = 'it';
     const itHtml = renderToStaticMarkup(createElement(LanguageSwitch));
 
-    expect(itHtml).toContain('aria-label="Cambia lingua tra italiano e inglese"');
+    expect(itHtml).toContain('aria-label="IT EN: Cambia lingua tra italiano e inglese"');
     expect(itHtml).toContain(
       'title="Lingua attiva: Italiano (clicca per passare a English)"',
     );
@@ -183,7 +183,7 @@ describe('Mobile Navbar layout overflow regressions', () => {
     const enHtml = renderToStaticMarkup(createElement(LanguageSwitch));
 
     expect(enHtml).toContain(
-      'aria-label="Switch language between Italian and English"',
+      'aria-label="IT EN: Switch language between Italian and English"',
     );
     expect(enHtml).toContain(
       'title="Active language: English (click to switch to Italian)"',
