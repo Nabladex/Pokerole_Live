@@ -24,7 +24,7 @@ export function LanguageSwitch({ className = '' }: LanguageSwitchProps) {
       <span
         className={
           isIt
-            ? 'rounded bg-[var(--pr-primary)] px-1 py-0.5 text-[11px] font-bold text-white'
+            ? 'rounded bg-[var(--pr-primary)] px-1 py-0.5 text-[11px] font-bold text-[var(--pr-on-primary)]'
             : 'px-0.5 text-[11px] font-medium text-[var(--pr-text-muted)]'
         }
       >
@@ -36,7 +36,7 @@ export function LanguageSwitch({ className = '' }: LanguageSwitchProps) {
       <span
         className={
           !isIt
-            ? 'rounded bg-[var(--pr-primary)] px-1 py-0.5 text-[11px] font-bold text-white'
+            ? 'rounded bg-[var(--pr-primary)] px-1 py-0.5 text-[11px] font-bold text-[var(--pr-on-primary)]'
             : 'px-0.5 text-[11px] font-medium text-[var(--pr-text-muted)]'
         }
       >

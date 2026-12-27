@@ -192,6 +192,10 @@ const NON_TEXT_CRIMSON_FG_RE =
   /(?:^|[\s'"`])text-\[var\(--pr-accent-crimson\)\]/;
 const HARDCODED_SOLID_HEX_BG_RE =
   /(?:^|[\s'"`])bg-\[(#[0-9a-fA-F]{3,6})\](?!\/)/g;
+const PRIMARY_BG_RE =
+  /(?:^|[\s'"`])(?:[a-z0-9-]+:)*bg-\[var\(--pr-primary\)\](?:\/\d{1,3})?(?=$|[\s'"`},)])/;
+const TEXT_WHITE_RE =
+  /(?:^|[\s'"`])(?:[a-z0-9-]+:)*text-white(?:\/\d{1,3})?(?=$|[\s'"`},)])/;
 const HARDCODED_ARENA_BADGE_RE =
   /(?:^|[\s'"`])(?:(?:border|bg|text)-\[#(?:1E6B40|B82525)\](?:\/\d+)?|text-\[var\(--pr-pokedex-red\)\])/i;
 const RAW_TAILWIND_PALETTE_RE =
@@ -254,6 +258,17 @@ function findHardcodedWhiteOnHexViolations(source: string): string[] {
         );
       }
       match = HARDCODED_SOLID_HEX_BG_RE.exec(line);
+    }
+  });
+  return violations;
+}
+
+function findWhiteOnPrimaryViolations(source: string): string[] {
+  const violations: string[] = [];
+  const lines = source.split('\n');
+  lines.forEach((line, idx) => {
+    if (PRIMARY_BG_RE.test(line) && TEXT_WHITE_RE.test(line)) {
+      violations.push(`L${idx + 1}: ${line.trim()}`);
     }
   });
   return violations;
@@ -349,6 +364,18 @@ describe('WCAG 2.2 AA color contrast guardrails', () => {
             ).toBeGreaterThanOrEqual(4.5);
           }
         }
+      });
+
+      it('meets WCAG 2.2 SC 1.4.3 (>= 4.5:1) for --pr-on-primary on --pr-primary', () => {
+        const primaryBg = tokens['--pr-primary'];
+        const onPrimary = tokens['--pr-on-primary'];
+        expect(primaryBg, `Missing --pr-primary in ${themeName}`).toBeDefined();
+        expect(onPrimary, `Missing --pr-on-primary in ${themeName}`).toBeDefined();
+        const ratio = contrastRatio(onPrimary, primaryBg);
+        expect(
+          ratio,
+          `${themeName} --pr-on-primary (${onPrimary}) on --pr-primary (${primaryBg}) = ${ratio.toFixed(2)}:1`,
+        ).toBeGreaterThanOrEqual(4.5);
       });
 
       it('meets WCAG 2.2 SC 1.4.3 (>= 4.5:1) for all solid accent fills with paired --pr-on-* ink and crimson hover/white ink', () => {
@@ -684,6 +711,21 @@ describe('WCAG 2.2 AA color contrast guardrails', () => {
     ).toEqual([]);
   });
 
+  it('blocks bg-[var(--pr-primary)] paired with hardcoded text-white across all app and component TS/TSX files', () => {
+    const whiteOnPrimaryViolations: string[] = [];
+
+    for (const [filePath, source] of Object.entries(COMPONENT_SOURCES)) {
+      for (const hit of findWhiteOnPrimaryViolations(source)) {
+        whiteOnPrimaryViolations.push(`${filePath} ${hit}`);
+      }
+    }
+
+    expect(
+      whiteOnPrimaryViolations,
+      `Found bg-[var(--pr-primary)] paired with hardcoded text-white (use text-[var(--pr-on-primary)] instead):\n${whiteOnPrimaryViolations.join('\n')}`,
+    ).toEqual([]);
+  });
+
   it('catches deliberate regressions in static TSX contrast scanners', () => {
     expect(
       findNonTextTintedChipViolations(
@@ -783,6 +825,26 @@ describe('WCAG 2.2 AA color contrast guardrails', () => {
     expect(
       findRawTailwindPaletteViolations(
         '<input type="checkbox" className="h-4 w-4 accent-[var(--pr-accent-emerald)]" />',
+      ),
+    ).toHaveLength(0);
+    expect(
+      findWhiteOnPrimaryViolations(
+        '<span className="rounded bg-[var(--pr-primary)] px-1 py-0.5 text-[11px] font-bold text-white">IT</span>',
+      ),
+    ).toHaveLength(1);
+    expect(
+      findWhiteOnPrimaryViolations(
+        '<span className="text-white font-bold bg-[var(--pr-primary)]">EN</span>',
+      ),
+    ).toHaveLength(1);
+    expect(
+      findWhiteOnPrimaryViolations(
+        '<span className="rounded bg-[var(--pr-primary)] px-1 py-0.5 text-[11px] font-bold text-[var(--pr-on-primary)]">IT</span>',
+      ),
+    ).toHaveLength(0);
+    expect(
+      findWhiteOnPrimaryViolations(
+        '<header className="bg-[#3C3C3B] text-white">Dark Header</header>',
       ),
     ).toHaveLength(0);
   });

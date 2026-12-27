@@ -114,6 +114,7 @@
   --pr-type-flying: #6880b8;
 
   /* High-Contrast On-Accent Ink Tokens */
+  --pr-on-primary: #ffffff;
   --pr-on-accent: #ffffff;
   --pr-on-crimson: #ffffff;
   --pr-on-gold: #ffffff;
@@ -245,6 +246,7 @@
   --pr-status-poison: #d394e6;
 
   /* High-Contrast On-Accent Ink Tokens */
+  --pr-on-primary: #1c1c1b;
   --pr-on-accent: #ffffff;
   --pr-on-crimson: #ffffff;
   --pr-on-gold: #1c1303;
