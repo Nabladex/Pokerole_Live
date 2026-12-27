@@ -20,8 +20,12 @@ import {
   type DiceRollResult,
 } from './dice';
 import {
+  getHeldItemAccuracyModifier,
   getHeldItemBattleMetadata,
   getHeldItemEffect,
+  getMetronomeBonusDamageDice,
+  getSpeciesSpecificHeldItemBonuses,
+  getTrainingWeightsStatBonus,
   getWeatherRockBonusRounds,
   isHeldItemActive,
   tryTriggerHeldBerry,
@@ -471,7 +475,8 @@ function getAttributeScore(
     }
     return val;
   }
-  return pokemon.socialAttributes[attr as SocialAttributeKey] ?? 0;
+  const baseSocial = pokemon.socialAttributes[attr as SocialAttributeKey] ?? 0;
+  return baseSocial + getTrainingWeightsStatBonus(pokemon, attr);
 }
 
 export interface AccuracyInput {
@@ -492,6 +497,7 @@ export interface AccuracyInput {
   envChallenge?: EnvChallengeId;
   attackerTransform?: ActiveTransformation;
   defenderTransform?: ActiveTransformation;
+  itemsMap?: Record<string, ItemData>;
   masterOverride?: boolean;
 }
 
@@ -506,6 +512,8 @@ export interface AccuracyBreakdown {
   requiredSuccesses: number;
   removedSuccesses: number;
   lowAccuracyPenalty: number;
+  zoomLensReduction?: number;
+  brightPowderPenalty?: number;
   tangledFeetPenalty: number;
   painPenalty: number;
   confusionPenalty: number;
@@ -659,7 +667,19 @@ export function calculateAccuracyPool(input: AccuracyInput): AccuracyBreakdown {
     { weather, terrain, activeTransform: attackerTransform },
   );
 
-  const lowAccuracyPenalty = move.lowAccuracy ?? 0;
+  const rawLowAccuracyPenalty = move.lowAccuracy ?? 0;
+  const heldAccMod = getHeldItemAccuracyModifier({
+    attacker,
+    defender,
+    lowAccuracy: rawLowAccuracyPenalty,
+    itemsMap: input.itemsMap,
+  });
+  const zoomLensReduction = heldAccMod.lowAccuracyReduction;
+  const lowAccuracyPenalty = Math.max(
+    0,
+    rawLowAccuracyPenalty - zoomLensReduction,
+  );
+  const brightPowderPenalty = heldAccMod.foeAccuracyPenalty;
   const hustlePenalty =
     attackerAb === 'hustle' && move.category === 'Physical' ? 1 : 0;
   const tangledFeetPenalty =
@@ -687,6 +707,7 @@ export function calculateAccuracyPool(input: AccuracyInput): AccuracyBreakdown {
 
   const removedSuccesses =
     lowAccuracyPenalty +
+    brightPowderPenalty +
     hustlePenalty +
     tangledFeetPenalty +
     painPenalty +
@@ -714,10 +735,26 @@ export function calculateAccuracyPool(input: AccuracyInput): AccuracyBreakdown {
       ? `Corpo Aureo (${defender!.nickname}): blocca la mossa di Supporto ${move.nameIt}!`
       : undefined;
 
+  const attackerHeldForCrit =
+    isHeldItemActive(attacker) && !attacker.itemConsumedInBattle
+      ? getHeldItemEffect(attacker.heldItem, input.itemsMap)
+      : undefined;
+  const speciesCritBonus = getSpeciesSpecificHeldItemBonuses(
+    attacker,
+    input.itemsMap,
+    move.category,
+  ).highCritical;
+  const genericHeldHighCrit = Boolean(
+    attackerHeldForCrit?.highCritical &&
+      !attackerHeldForCrit.speciesRestrictedTo?.length,
+  );
+  const hasHighCritical = Boolean(
+    move.highCritical || speciesCritBonus || genericHeldHighCrit,
+  );
   const superLuckReduction = attackerAb === 'super-luck' ? 1 : 0;
   const critThreshold = Math.max(
     requiredSuccesses + 1,
-    requiredSuccesses + (move.highCritical ? 2 : 3) - superLuckReduction,
+    requiredSuccesses + (hasHighCritical ? 2 : 3) - superLuckReduction,
   );
 
   const parts: string[] = [
@@ -735,9 +772,15 @@ export function calculateAccuracyPool(input: AccuracyInput): AccuracyBreakdown {
 
   let formulaText = `${parts.join(' + ')} = ${dicePool} d6 (Richiesti: ${requiredSuccesses})`;
   if (removedSuccesses > 0) {
+    const extraTags: string[] = [];
+    if (cursedPenalty > 0) extraTags.push('−1 Maledizione');
+    if (brightPowderPenalty > 0) extraTags.push(`−${brightPowderPenalty} Luminpolvere`);
     formulaText += ` [−${removedSuccesses} succ. penalità${
-      cursedPenalty > 0 ? ', incl. −1 Maledizione' : ''
+      extraTags.length > 0 ? `, incl. ${extraTags.join(', ')}` : ''
     }]`;
+  }
+  if (zoomLensReduction > 0) {
+    formulaText += ` [Zoomlente: −${zoomLensReduction} Bassa Prec.]`;
   }
   if (blockedByExtremeWeather) {
     formulaText += ` [Bloccata da ${WEATHER_LABELS_IT[weather ?? 'none']}]`;
@@ -756,6 +799,8 @@ export function calculateAccuracyPool(input: AccuracyInput): AccuracyBreakdown {
     requiredSuccesses,
     removedSuccesses,
     lowAccuracyPenalty,
+    ...(zoomLensReduction > 0 ? { zoomLensReduction } : {}),
+    ...(brightPowderPenalty > 0 ? { brightPowderPenalty } : {}),
     tangledFeetPenalty,
     painPenalty,
     confusionPenalty,
@@ -1323,6 +1368,7 @@ export interface DamageInput {
   defenderSpecies: PokemonSpecies;
   move: MoveData;
   defenseMode: DefenseRuleMode;
+  actionNumber?: number;
   isCriticalHit?: boolean;
   attackerModifiers?: StatModifiers;
   defenderModifiers?: StatModifiers;
@@ -2114,6 +2160,14 @@ export function calculateDamagePool(
       heldItemBonus -= 3;
     }
   }
+  const metronomeBonus = getMetronomeBonusDamageDice(
+    attacker,
+    input.actionNumber ?? 1,
+    input.itemsMap,
+  );
+  if (metronomeBonus > 0) {
+    heldItemBonus += metronomeBonus;
+  }
 
   const attackerDex = getEffectivePhysicalAttribute(
     attacker,
@@ -2496,6 +2550,15 @@ export function resolveDamageRollWithDice(
       dmg = Math.max(0, dmg - envFinalReduction);
     }
 
+    // Corebook v3.0 ITA [p. 131]: Abilcintura (Expert Belt) infligge 1 danno extra fisso sulle mosse Superefficaci.
+    const attackerHeldForExpertBelt =
+      isHeldItemActive(input.attacker) && !input.attacker.itemConsumedInBattle
+        ? getHeldItemEffect(input.attacker.heldItem, input.itemsMap)
+        : undefined;
+    if (attackerHeldForExpertBelt?.expertBelt && pureTypeModifier > 0 && dmg > 0) {
+      dmg += attackerHeldForExpertBelt.superEffectiveFlatBonusDamage ?? 1;
+    }
+
     if (
       breakdown.maxDamageCap !== undefined &&
       dmg > breakdown.maxDamageCap
@@ -2514,12 +2577,21 @@ export function resolveDamageRollWithDice(
     effectiveForfeitAddedEffects ||
     attackerAb === 'sheer-force';
   const sereneGraceBonus = attackerAb === 'serene-grace' ? 2 : 0;
+  const loadedDiceBonus =
+    attackerHeld?.loadedDice && !input.attacker.itemConsumedInBattle
+      ? (attackerHeld.bonusChanceDice ?? 2)
+      : 0;
   const freezeWeatherBonus = getWeatherFreezeChanceBonus(input.weather);
   const kingsRockFlinchBonus =
     Boolean(attackerHeld?.kingsRock) && input.move.category === 'Special'
       ? 1
       : 0;
+  const razorFangFlinchBonus =
+    Boolean(attackerHeld?.razorFang) && !input.attacker.itemConsumedInBattle
+      ? (attackerHeld?.flinchChanceDice ?? 1)
+      : 0;
   let kingsRockMergedIntoExistingFlinch = false;
+  let razorFangMergedIntoExistingFlinch = false;
   if (!suppressSecondary && input.move.chanceEffects) {
     for (const effect of input.move.chanceEffects) {
       const weatherChanceExtra =
@@ -2533,12 +2605,26 @@ export function resolveDamageRollWithDice(
       if (kingsRockExtra > 0) {
         kingsRockMergedIntoExistingFlinch = true;
       }
+      const razorFangExtra =
+        !razorFangMergedIntoExistingFlinch &&
+        razorFangFlinchBonus > 0 &&
+        effect.status === 'flinch'
+          ? razorFangFlinchBonus
+          : 0;
+      if (razorFangExtra > 0) {
+        razorFangMergedIntoExistingFlinch = true;
+      }
       chanceResults.push({
         descriptionIt: effect.descriptionIt,
         status: effect.status,
         statChange: effect.statChange,
         roll: rollChanceDice(
-          effect.dice + sereneGraceBonus + weatherChanceExtra + kingsRockExtra,
+          effect.dice +
+            sereneGraceBonus +
+            loadedDiceBonus +
+            weatherChanceExtra +
+            kingsRockExtra +
+            razorFangExtra,
           rng,
         ),
       });
@@ -2552,7 +2638,24 @@ export function resolveDamageRollWithDice(
     chanceResults.push({
       descriptionIt: 'Roccia di Re: Tentennamento',
       status: 'flinch',
-      roll: rollChanceDice(kingsRockFlinchBonus + sereneGraceBonus, rng),
+      roll: rollChanceDice(
+        kingsRockFlinchBonus + sereneGraceBonus + loadedDiceBonus,
+        rng,
+      ),
+    });
+  }
+  if (
+    !suppressSecondary &&
+    razorFangFlinchBonus > 0 &&
+    !razorFangMergedIntoExistingFlinch
+  ) {
+    chanceResults.push({
+      descriptionIt: 'Affilodente: Tentennamento',
+      status: 'flinch',
+      roll: rollChanceDice(
+        razorFangFlinchBonus + sereneGraceBonus + loadedDiceBonus,
+        rng,
+      ),
     });
   }
 
@@ -2563,18 +2666,34 @@ export function resolveDamageRollWithDice(
   const isContact = input.move.category === 'Physical' && !input.move.isRanged;
   const contactNotes: string[] = [];
   let contactRecoilToAttacker = 0;
+  const attackerHasProtectivePads = Boolean(
+    attackerHeld?.protectivePads && !input.attacker.itemConsumedInBattle,
+  );
   if (isContact && !defenderHasActiveSubstitute && !(isFixedDamage && dmg === 0)) {
-    if (defenderAb === 'rough-skin' || defenderAb === 'iron-barbs') {
-      contactRecoilToAttacker += 1;
-      contactNotes.push('Cartavetro/Spineferrate: attaccante subisce 1 danno da contatto!');
-    }
-
     const defenderHeld = isHeldItemActive(input.defender)
       ? getHeldItemEffect(input.defender.heldItem, input.itemsMap)
       : undefined;
-    if (defenderHeld?.rockyHelmet) {
-      contactRecoilToAttacker += 1;
-      contactNotes.push('Bitorzolelmo: attaccante subisce 1 danno da contatto!');
+    const hasContactRecoilSource =
+      defenderAb === 'rough-skin' ||
+      defenderAb === 'iron-barbs' ||
+      Boolean(defenderHeld?.rockyHelmet);
+
+    if (attackerHasProtectivePads) {
+      if (hasContactRecoilSource) {
+        contactNotes.push(
+          `Smorzaurti (${input.attacker.nickname}): annulla il danno da contatto!`,
+        );
+      }
+    } else {
+      if (defenderAb === 'rough-skin' || defenderAb === 'iron-barbs') {
+        contactRecoilToAttacker += 1;
+        contactNotes.push('Cartavetro/Spineferrate: attaccante subisce 1 danno da contatto!');
+      }
+
+      if (defenderHeld?.rockyHelmet) {
+        contactRecoilToAttacker += 1;
+        contactNotes.push('Bitorzolelmo: attaccante subisce 1 danno da contatto!');
+      }
     }
   }
 

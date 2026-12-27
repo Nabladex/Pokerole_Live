@@ -1,5 +1,10 @@
 import { hasAbility } from './abilities';
-import { getHeldItemEffect, isHeldItemActive } from './heldItems';
+import {
+  getHeldItemEffect,
+  getSpeciesSpecificHeldItemBonuses,
+  getTrainingWeightsStatBonus,
+  isHeldItemActive,
+} from './heldItems';
 import { hasPermanentStatusProblem } from './statuses';
 import {
   resolveCombatStatCap,
@@ -248,6 +253,14 @@ export function getEffectivePhysicalAttribute(
   let abilityBonus = 0;
   let moveMod = 0;
   let itemMod = 0;
+  const pokemonForSpeciesCheck = options?.speciesId
+    ? { ...pokemon, speciesId: options.speciesId }
+    : pokemon;
+  const speciesBonuses = held?.speciesRestrictedTo?.length
+    ? getSpeciesSpecificHeldItemBonuses(pokemonForSpeciesCheck)
+    : undefined;
+  const trainingWeightsBonus = getTrainingWeightsStatBonus(pokemon, attr);
+
   if (attr === 'strength') {
     const hasStatusAilment = hasPermanentStatusProblem(pokemon.statuses);
     if (hasAbility(pokemon, 'guts') && hasStatusAilment) {
@@ -263,7 +276,10 @@ export function getEffectivePhysicalAttribute(
       abilityBonus += 2;
     }
     moveMod = modifiers?.strength ?? 0;
-    itemMod = held?.bonusStrength ?? 0;
+    const heldStrength = speciesBonuses
+      ? speciesBonuses.bonusStrength
+      : (held?.bonusStrength ?? 0);
+    itemMod = heldStrength + trainingWeightsBonus;
   } else if (attr === 'special') {
     if (
       options?.terrain === 'electric' &&
@@ -272,7 +288,12 @@ export function getEffectivePhysicalAttribute(
       abilityBonus += 2;
     }
     moveMod = modifiers?.special ?? 0;
-    itemMod = held?.bonusSpecial ?? 0;
+    const heldSpecial = speciesBonuses
+      ? speciesBonuses.bonusSpecial
+      : (held?.bonusSpecial ?? 0);
+    itemMod = heldSpecial + trainingWeightsBonus;
+  } else if (trainingWeightsBonus !== 0) {
+    itemMod = trainingWeightsBonus;
   }
 
   const transformAttrBonus =

@@ -9,7 +9,11 @@ import {
   type AbilityFieldContext,
 } from './abilities';
 import { rollChanceDice, rollDicePool, type DiceRollResult } from './dice';
-import { getHeldItemEffect, isHeldItemActive } from './heldItems';
+import {
+  checkDestinyKnotReflection,
+  getHeldItemEffect,
+  isHeldItemActive,
+} from './heldItems';
 import {
   calculateDerivedStats,
   getEffectivePhysicalAttribute,
@@ -157,6 +161,8 @@ export interface InflictStatusOptions {
   attackerAbility?:
     | string
     | Pick<PokemonInstance, 'abilityId' | 'volatileAbilityId'>;
+  sourcePokemon?: Pick<PokemonInstance, 'nickname'>;
+  itemsMap?: Record<string, ItemData>;
   weather?: WeatherId;
   terrain?: TerrainId;
   activeTransform?: ActiveTransformation;
@@ -173,6 +179,8 @@ export interface InflictStatusResult {
   immediateDamage: number;
   blockedReason?: string;
   warningIt?: string;
+  reflectedInfatuation?: boolean;
+  reflectedInfatuationLogIt?: string;
 }
 
 export function inflictStatus(
@@ -423,6 +431,17 @@ export function inflictStatus(
     .filter(Boolean)
     .join(' ');
 
+  const destinyKnotRes =
+    targetId === 'infatuation' &&
+    options?.sourcePokemon &&
+    !options?.isSelfInflicted
+      ? checkDestinyKnotReflection(
+          pokemon,
+          options.sourcePokemon,
+          options.itemsMap,
+        )
+      : undefined;
+
   return {
     applied: true,
     updatedPokemon: {
@@ -433,6 +452,14 @@ export function inflictStatus(
     appliedId: targetId,
     immediateDamage,
     ...(warningIt ? { warningIt } : {}),
+    ...(destinyKnotRes?.reflected
+      ? {
+          reflectedInfatuation: true,
+          ...(destinyKnotRes.logText
+            ? { reflectedInfatuationLogIt: destinyKnotRes.logText }
+            : {}),
+        }
+      : {}),
   };
 }
 
@@ -1345,6 +1372,27 @@ export function resolveContactStatusAbilities(
           logs.push(
             `Incantevole (${input.defender.nickname}): ${input.attacker.nickname} è Infatuato!`,
           );
+          const dkRes = checkDestinyKnotReflection(
+            input.attacker,
+            input.defender,
+            input.itemsMap,
+          );
+          if (dkRes.reflected) {
+            const defImm = checkStatusImmunityByAbility(
+              input.defender,
+              'infatuation',
+            );
+            if (!defImm.immune) {
+              defenderStatus = 'infatuation';
+              if (dkRes.logText) {
+                logs.push(dkRes.logText);
+              }
+            } else {
+              logs.push(
+                `Destincomune (${input.attacker.nickname}): ${input.defender.nickname} è immune all'Infatuazione.`,
+              );
+            }
+          }
         } else {
           logs.push(
             `Incantevole (${input.defender.nickname}): ${input.attacker.nickname} è immune all'Infatuazione.`,

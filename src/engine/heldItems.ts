@@ -1,4 +1,4 @@
-import { rollChanceDice, type ChanceRollResult } from './dice';
+import type { ChanceRollResult } from './dice';
 import { adjustInventory, getInventoryCount } from './items';
 import { calculateDerivedStats } from './ranks';
 import type {
@@ -18,15 +18,16 @@ import type {
 export interface ExtendedHeldItemEffect extends HeldItemEffect {
   // Corebook v3.0 [p. 131-133] additional held item mechanics
   expertBelt?: boolean;
-  superEffectiveBonusDamageDice?: number;
+  superEffectiveFlatBonusDamage?: number;
   razorClaw?: boolean;
   razorFang?: boolean;
   highCritical?: boolean;
+  highCriticalPhysicalOnly?: boolean;
   flinchChanceDice?: number;
   redCard?: boolean;
   clearAmulet?: boolean;
   loadedDice?: boolean;
-  minMultiHitCount?: number;
+  bonusChanceDice?: number;
   destinyKnot?: boolean;
   lightBall?: boolean;
   luckyPunch?: boolean;
@@ -34,18 +35,18 @@ export interface ExtendedHeldItemEffect extends HeldItemEffect {
   brightPowder?: boolean;
   foeAccuracyPenalty?: number;
   metronome?: boolean;
+  successiveActionBonusDamageDice?: number;
   utilityUmbrella?: boolean;
   thickClub?: boolean;
   trainingWeights?: boolean;
-  trainingPointBonus?: number;
+  trainingWeightsBonusAmount?: number;
   ejectButton?: boolean;
   quickClaw?: boolean;
-  quickClawChanceDice?: number;
   protectivePads?: boolean;
   throatSpray?: boolean;
   stickyBarb?: boolean;
   zoomLens?: boolean;
-  actingAfterAccuracyBonus?: number;
+  lowAccuracyReduction?: number;
   speciesRestrictedTo?: readonly string[];
   singleUse?: boolean;
 }
@@ -108,23 +109,25 @@ export const HELD_ITEM_EFFECTS: Record<string, ExtendedHeldItemEffect> = {
   visierafiltrante: { safetyGoggles: true },
 
   // Corebook v3.0 [p. 131-133] — 21 official held items
-  abilcintura: { expertBelt: true, superEffectiveBonusDamageDice: 1 },
+  abilcintura: { expertBelt: true, superEffectiveFlatBonusDamage: 1 },
   affilartiglio: { razorClaw: true, highCritical: true, tradeEvolutionItem: true },
   affilodente: { razorFang: true, flinchChanceDice: 1, tradeEvolutionItem: true },
-  cartelrosso: { redCard: true, singleUse: true },
+  cartelrosso: { redCard: true },
   ciondolochiaro: { clearAmulet: true },
-  'dado-truccato': { loadedDice: true, minMultiHitCount: 4 },
+  'dado-truccato': { loadedDice: true, bonusChanceDice: 2 },
   destincomune: { destinyKnot: true },
   elettropalla: {
     lightBall: true,
     speciesRestrictedTo: ['pikachu'],
-    bonusStrength: 2,
-    bonusSpecial: 2,
+    bonusStrength: 1,
+    bonusSpecial: 1,
   },
   fortunpugno: {
     luckyPunch: true,
     speciesRestrictedTo: ['chansey'],
+    bonusStrength: 2,
     highCritical: true,
+    highCriticalPhysicalOnly: true,
   },
   gambo: {
     leek: true,
@@ -142,7 +145,7 @@ export const HELD_ITEM_EFFECTS: Record<string, ExtendedHeldItemEffect> = {
     highCritical: true,
   },
   luminpolvere: { brightPowder: true, foeAccuracyPenalty: 1 },
-  metronomo: { metronome: true },
+  metronomo: { metronome: true, successiveActionBonusDamageDice: 1 },
   ombrello: { utilityUmbrella: true },
   'utility-umbrella': { utilityUmbrella: true },
   ossospesso: {
@@ -153,16 +156,16 @@ export const HELD_ITEM_EFFECTS: Record<string, ExtendedHeldItemEffect> = {
   'pesi-da-allenamento': {
     trainingWeights: true,
     bonusDexterity: -1,
-    trainingPointBonus: 1,
+    trainingWeightsBonusAmount: 2,
   },
-  pulsantefuga: { ejectButton: true, singleUse: true },
-  rapidartiglio: { quickClaw: true, quickClawChanceDice: 2 },
+  pulsantefuga: { ejectButton: true },
+  rapidartiglio: { quickClaw: true, bonusInitiative: 2 },
   smorzaurti: { protectivePads: true },
   'protective-pads': { protectivePads: true },
   'spray-gola': { throatSpray: true, singleUse: true },
   vischiopunta: { stickyBarb: true },
   'sticky-barb': { stickyBarb: true },
-  zoomlente: { zoomLens: true, actingAfterAccuracyBonus: 2 },
+  zoomlente: { zoomLens: true, lowAccuracyReduction: 2 },
 
   // Strumenti Evolutivi da Scambio
   'roccia-di-re': { tradeEvolutionItem: true, kingsRock: true },
@@ -1039,7 +1042,10 @@ export function getHeldItemWarnings(
 
   if (effect?.trainingWeights) {
     warnings.push(
-      `${itemName}: −1 Destrezza in lotta (conferisce +1 PA durante l'allenamento).`,
+      pokemon.trainingWeightsBonusStat &&
+        pokemon.trainingWeightsBonusStat !== 'dexterity'
+        ? `${itemName}: −1 Destrezza e +2 a ${pokemon.trainingWeightsBonusStat}.`
+        : `${itemName}: −1 Destrezza e +2 a un altro Tratto o Attributo a scelta.`,
     );
   }
 
@@ -1091,10 +1097,10 @@ export function checkClearAmuletStatDropBlock(
 /**
  * Corebook v3.0 ITA [p. 131-133]:
  * Bonus di strumenti vincolati a specie specifiche:
- * - Elettropalla (Pikachu): +2 Forza, +2 Speciale
+ * - Elettropalla (Pikachu): +1 Forza, +1 Speciale
  * - Ossospesso (Cubone / Marowak): +2 Forza
- * - Fortunpugno (Chansey): Critico Facilitato
- * - Gambo / Porro (Farfetch'd / Sirfetch'd): Critico Facilitato
+ * - Fortunpugno (Chansey): +2 Forza e Critico Elevato alle Mosse Fisiche
+ * - Gambo / Porro (Farfetch'd / Sirfetch'd): Critico Elevato
  */
 export function getSpeciesSpecificHeldItemBonuses(
   pokemon: Pick<
@@ -1102,6 +1108,7 @@ export function getSpeciesSpecificHeldItemBonuses(
     'speciesId' | 'heldItem' | 'itemKnockedOff' | 'itemConsumedInBattle'
   >,
   itemsMap?: Record<string, ItemData>,
+  moveCategory?: MoveData['category'],
 ): {
   applies: boolean;
   bonusStrength: number;
@@ -1122,23 +1129,89 @@ export function getSpeciesSpecificHeldItemBonuses(
   if (!matches) {
     return { applies: false, bonusStrength: 0, bonusSpecial: 0, highCritical: false };
   }
+  const highCritical = Boolean(
+    effect.highCritical &&
+      (!effect.highCriticalPhysicalOnly ||
+        moveCategory === undefined ||
+        moveCategory === 'Physical'),
+  );
   return {
     applies: true,
     bonusStrength: effect.bonusStrength ?? 0,
     bonusSpecial: effect.bonusSpecial ?? 0,
-    highCritical: Boolean(effect.highCritical),
+    highCritical,
   };
 }
 
 /**
- * Corebook v3.0 ITA [p. 132]:
- * Metronomo: usare la stessa mossa consecutivamente conferisce +1 Dado Extra ai
- * danni per ogni uso consecutivo dopo il primo (fino a +3).
+ * Corebook v3.0 ITA [p. 133]:
+ * Pesi da Allenamento: riducono la Destrezza di 1 ma aumentano un altro
+ * Tratto o Attributo a scelta di 2.
+ */
+export function getTrainingWeightsStatBonus(
+  pokemon: Pick<
+    PokemonInstance,
+    | 'heldItem'
+    | 'itemKnockedOff'
+    | 'itemConsumedInBattle'
+    | 'trainingWeightsBonusStat'
+  >,
+  statKey: string,
+  itemsMap?: Record<string, ItemData>,
+): number {
+  if (
+    statKey === 'dexterity' ||
+    !pokemon.trainingWeightsBonusStat ||
+    pokemon.trainingWeightsBonusStat !== statKey ||
+    !isHeldItemActive(pokemon) ||
+    pokemon.itemConsumedInBattle
+  ) {
+    return 0;
+  }
+  const effect = getHeldItemEffect(pokemon.heldItem, itemsMap);
+  if (!effect?.trainingWeights) {
+    return 0;
+  }
+  return effect.trainingWeightsBonusAmount ?? 2;
+}
+
+/**
+ * Corebook v3.0 ITA [p. 133]:
+ * Metronomo: «Aggiungi 1 Dado Extra alla Riserva di Danno delle Azioni Doppie,
+ * Triple e Successive.»
+ */
+export function getMetronomeBonusDamageDice(
+  pokemon: Pick<
+    PokemonInstance,
+    'heldItem' | 'itemKnockedOff' | 'itemConsumedInBattle'
+  >,
+  actionNumber: number,
+  itemsMap?: Record<string, ItemData>,
+): number {
+  if (
+    actionNumber < 2 ||
+    !isHeldItemActive(pokemon) ||
+    pokemon.itemConsumedInBattle
+  ) {
+    return 0;
+  }
+  const effect = getHeldItemEffect(pokemon.heldItem, itemsMap);
+  if (!effect?.metronome) {
+    return 0;
+  }
+  return effect.successiveActionBonusDamageDice ?? 1;
+}
+
+/**
+ * Corebook v3.0 ITA [p. 133]:
+ * Metronomo: «Aggiungi 1 Dado Extra alla Riserva di Danno delle Azioni Doppie,
+ * Triple e Successive.» (actionNumber >= 2 → +1 dado danno, nessun accumulo per serie).
  */
 export function advanceMetronomeStreak(
   pokemon: PokemonWithMetronomeState,
   moveId: string,
   itemsMap?: Record<string, ItemData>,
+  actionNumber = 1,
 ): {
   updatedPokemon: PokemonWithMetronomeState;
   bonusDamageDice: number;
@@ -1152,23 +1225,21 @@ export function advanceMetronomeStreak(
   if (!effect?.metronome) {
     return { updatedPokemon: pokemon, bonusDamageDice: 0, streak: 0, logText: null };
   }
-  const sameMove = pokemon.metronomeMoveId === moveId;
-  const nextStreak = sameMove ? (pokemon.metronomeStreak ?? 1) + 1 : 1;
-  const bonusDamageDice = Math.min(3, Math.max(0, nextStreak - 1));
+  const normalizedAction = Math.max(1, Math.floor(actionNumber));
+  const bonusDamageDice =
+    normalizedAction >= 2 ? (effect.successiveActionBonusDamageDice ?? 1) : 0;
   const updatedPokemon: PokemonWithMetronomeState = {
     ...pokemon,
     metronomeMoveId: moveId,
-    metronomeStreak: nextStreak,
+    metronomeStreak: normalizedAction,
   };
   return {
     updatedPokemon,
     bonusDamageDice,
-    streak: nextStreak,
+    streak: normalizedAction,
     logText:
       bonusDamageDice > 0
-        ? `Metronomo (${pokemon.nickname}): +${bonusDamageDice} ${
-            bonusDamageDice === 1 ? 'Dado' : 'Dadi'
-          } Extra ai danni (serie ${nextStreak}).`
+        ? `Metronomo (${pokemon.nickname}): +${bonusDamageDice} Dado Extra ai danni (Azione #${normalizedAction}).`
         : null,
   };
 }
@@ -1224,38 +1295,19 @@ export function tryTriggerThroatSpray(
 }
 
 /**
- * Corebook v3.0 ITA [p. 133]:
- * Rapidartiglio (Quick Claw): tira 2 Dadi Opportunità per agire per primo nel Round.
+ * @deprecated Corebook v3.0 ITA [p. 133]: Rapidartiglio (Quick Claw) aumenta
+ * passivamente l'Iniziativa del portatore di +2 (`bonusInitiative: 2` in
+ * `HELD_ITEM_EFFECTS.rapidartiglio`), non tira dadi per agire con Priorità.
  */
 export function rollQuickClawPriority(
-  pokemon: Pick<
+  _pokemon: Pick<
     PokemonInstance,
     'nickname' | 'currentHp' | 'heldItem' | 'itemKnockedOff' | 'itemConsumedInBattle'
   >,
-  rng: () => number = Math.random,
-  itemsMap?: Record<string, ItemData>,
+  _rng: () => number = Math.random,
+  _itemsMap?: Record<string, ItemData>,
 ): { triggered: boolean; roll?: ChanceRollResult; logText: string | null } {
-  if (
-    pokemon.currentHp <= 0 ||
-    !isHeldItemActive(pokemon) ||
-    pokemon.itemConsumedInBattle
-  ) {
-    return { triggered: false, logText: null };
-  }
-  const effect = getHeldItemEffect(pokemon.heldItem, itemsMap);
-  if (!effect?.quickClaw) {
-    return { triggered: false, logText: null };
-  }
-  const diceCount = effect.quickClawChanceDice ?? 2;
-  const roll = rollChanceDice(diceCount, rng);
-  if (!roll.triggered) {
-    return { triggered: false, roll, logText: null };
-  }
-  return {
-    triggered: true,
-    roll,
-    logText: `Rapidartiglio (${pokemon.nickname}): attivato (${roll.dice.join(', ')}) — agisce con Priorità!`,
-  };
+  return { triggered: false, logText: null };
 }
 
 /**
@@ -1285,9 +1337,11 @@ export function checkDestinyKnotReflection(
 }
 
 /**
- * Corebook v3.0 ITA [p. 131, 133]:
- * - Cartelrosso (Red Card): monouso, forza la sostituzione dell'attaccante dopo un colpo.
- * - Pulsantefuga (Eject Button): monouso, consente/attiva la sostituzione immediata del portatore.
+ * Corebook v3.0 ITA [p. 132-133]:
+ * - Cartelrosso (Red Card): dopo che il portatore subisce danno, l'avversario viene Sostituito.
+ *   L'effetto si attiva solo una volta per Round (non si consuma).
+ * - Pulsantefuga (Eject Button): dopo che ha subito danno, il portatore viene Sostituito.
+ *   L'effetto si attiva solo una volta per Round (non si consuma).
  * Rispetta sempre avvisi morbidi e Override Master.
  */
 export function tryTriggerReactiveSwitchItem(
@@ -1296,6 +1350,8 @@ export function tryTriggerReactiveSwitchItem(
   options?: {
     itemsMap?: Record<string, ItemData>;
     masterOverride?: boolean;
+    round?: number;
+    alreadyTriggeredThisRound?: boolean;
   },
 ): {
   triggered: boolean;
@@ -1305,8 +1361,15 @@ export function tryTriggerReactiveSwitchItem(
   switchTarget: 'attacker' | 'defender' | null;
   logText: string | null;
 } {
+  const currentRound = options?.round;
+  const usedThisRound =
+    Boolean(options?.alreadyTriggeredThisRound) ||
+    (currentRound !== undefined &&
+      defender.reactiveSwitchItemUsedRound === currentRound);
+
   if (
     options?.masterOverride ||
+    usedThisRound ||
     damageTaken <= 0 ||
     defender.currentHp <= 0 ||
     !isHeldItemActive(defender) ||
@@ -1335,33 +1398,34 @@ export function tryTriggerReactiveSwitchItem(
   }
   const updatedDefender: PokemonInstance = {
     ...defender,
-    itemConsumedInBattle: true,
+    reactiveSwitchItemUsedRound: currentRound ?? 1,
   };
-  delete updatedDefender.heldItem;
 
   if (effect.redCard) {
     return {
       triggered: true,
       kind: 'red-card',
-      consumedItemId: heldId,
+      consumedItemId: null,
       updatedDefender,
       switchTarget: 'attacker',
-      logText: `Cartelrosso (${defender.nickname}): consumato! L'attaccante viene costretto alla sostituzione (Override Master disponibile).`,
+      logText: `Cartelrosso (${defender.nickname}): attivato (1 volta per Round)! L'attaccante viene costretto alla sostituzione (Override Master disponibile).`,
     };
   }
   return {
     triggered: true,
     kind: 'eject-button',
-    consumedItemId: heldId,
+    consumedItemId: null,
     updatedDefender,
     switchTarget: 'defender',
-    logText: `Pulsantefuga (${defender.nickname}): consumato! ${defender.nickname} può essere sostituito immediatamente.`,
+    logText: `Pulsantefuga (${defender.nickname}): attivato (1 volta per Round)! ${defender.nickname} viene sostituito immediatamente (Override Master disponibile).`,
   };
 }
 
 /**
  * Corebook v3.0 ITA [p. 131-133]:
- * Calcola il modificatore di precisione da Luminpolvere (difensore) e Zoomlente (attaccante che agisce dopo).
+ * Calcola il modificatore di precisione da:
+ * - Zoomlente (attaccante): riduce la Bassa Precisione della mossa di massimo 2 punti (minimo 0).
+ * - Luminpolvere (difensore): −1 successo di precisione agli attacchi avversari.
  */
 export function getHeldItemAccuracyModifier(options: {
   attacker?: Pick<
@@ -1372,20 +1436,28 @@ export function getHeldItemAccuracyModifier(options: {
     PokemonInstance,
     'heldItem' | 'itemKnockedOff' | 'itemConsumedInBattle'
   > | null;
+  lowAccuracy?: number;
   actedAfterTarget?: boolean;
   itemsMap?: Record<string, ItemData>;
-}): { bonusAccuracyDice: number; foeAccuracyPenalty: number } {
-  let bonusAccuracyDice = 0;
+}): {
+  lowAccuracyReduction: number;
+  foeAccuracyPenalty: number;
+  bonusAccuracyDice: number;
+} {
+  let lowAccuracyReduction = 0;
   let foeAccuracyPenalty = 0;
   if (
-    options.actedAfterTarget &&
     options.attacker &&
     isHeldItemActive(options.attacker) &&
     !options.attacker.itemConsumedInBattle
   ) {
     const atkEff = getHeldItemEffect(options.attacker.heldItem, options.itemsMap);
     if (atkEff?.zoomLens) {
-      bonusAccuracyDice += atkEff.actingAfterAccuracyBonus ?? 2;
+      const maxReduction = atkEff.lowAccuracyReduction ?? 2;
+      lowAccuracyReduction =
+        options.lowAccuracy !== undefined
+          ? Math.min(Math.max(0, options.lowAccuracy), maxReduction)
+          : maxReduction;
     }
   }
   if (
@@ -1398,5 +1470,5 @@ export function getHeldItemAccuracyModifier(options: {
       foeAccuracyPenalty += defEff.foeAccuracyPenalty ?? 1;
     }
   }
-  return { bonusAccuracyDice, foeAccuracyPenalty };
+  return { lowAccuracyReduction, foeAccuracyPenalty, bonusAccuracyDice: 0 };
 }
