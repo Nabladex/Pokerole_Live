@@ -1,6 +1,13 @@
 import { useDeferredValue, useMemo, useState } from 'react';
 import { RotateCcw, Search } from 'lucide-react';
-import { RANK_CONFIGS, RANK_ORDER } from '../engine';
+import { RANK_ORDER } from '../engine';
+import {
+  compareLocalizedText,
+  getLocalizedRankLabel,
+  getLocalizedSpeciesName,
+  getLocalizedTypeLabel,
+  useI18n,
+} from '../i18n';
 import type { PokemonSpecies, PokemonType, RankId, TypeChart } from '../types';
 import { PokemonSprite } from './PokemonSprite';
 import { RankBadge } from './RankBadge';
@@ -23,23 +30,26 @@ export function SpeciesPicker({
   selectedSpeciesId,
   onSelect,
   idPrefix,
-  label = 'Specie Pokémon',
+  label,
 }: SpeciesPickerProps) {
+  const { lang, dataOverlayVersion, t } = useI18n();
   const [query, setQuery] = useState('');
   const [typeFilter, setTypeFilter] = useState<PokemonType | ''>('');
   const [rankFilter, setRankFilter] = useState<RankId | ''>('');
   const [visibleCount, setVisibleCount] = useState(PAGE_SIZE);
 
   const deferredQuery = useDeferredValue(query);
+  const resolvedLabel = label ?? t('speciesPicker.defaultLabel');
 
   const typeOptions = useMemo(() => {
     return (Object.keys(typeChart) as PokemonType[]).sort((a, b) =>
-      (typeChart[a]?.nameIt ?? a).localeCompare(
-        typeChart[b]?.nameIt ?? b,
-        'it',
+      compareLocalizedText(
+        getLocalizedTypeLabel(a, lang),
+        getLocalizedTypeLabel(b, lang),
+        lang,
       ),
     );
-  }, [typeChart]);
+  }, [typeChart, lang]);
 
   const selectedSpecies = useMemo(
     () => pokedex.find((sp) => sp.id === selectedSpeciesId) ?? pokedex[0],
@@ -47,6 +57,7 @@ export function SpeciesPicker({
   );
 
   const filteredSpecies = useMemo(() => {
+    void dataOverlayVersion;
     const q = deferredQuery.trim().toLowerCase().replace(/^#/, '');
     return pokedex.filter((sp) => {
       if (typeFilter && !sp.types.includes(typeFilter)) return false;
@@ -55,14 +66,31 @@ export function SpeciesPicker({
 
       const dexStr = String(sp.dexNumber);
       const dexPadded = dexStr.padStart(3, '0');
-      const nameMatch = sp.name.toLowerCase().includes(q);
+      const localizedName = getLocalizedSpeciesName(sp, lang).toLowerCase();
+      const nameMatch =
+        localizedName.includes(q) || sp.name.toLowerCase().includes(q);
       const dexMatch = dexStr.includes(q) || dexPadded.includes(q);
-      const typeMatch = sp.types.some((t) =>
-        (typeChart[t]?.nameIt ?? t).toLowerCase().includes(q),
-      );
+      const typeMatch = sp.types.some((typeKey) => {
+        const localizedType = getLocalizedTypeLabel(typeKey, lang).toLowerCase();
+        const canonicalType = typeKey.toLowerCase();
+        const italianType = (typeChart[typeKey]?.nameIt ?? '').toLowerCase();
+        return (
+          localizedType.includes(q) ||
+          canonicalType.includes(q) ||
+          (italianType.length > 0 && italianType.includes(q))
+        );
+      });
       return nameMatch || dexMatch || typeMatch;
     });
-  }, [pokedex, typeChart, deferredQuery, typeFilter, rankFilter]);
+  }, [
+    pokedex,
+    typeChart,
+    deferredQuery,
+    typeFilter,
+    rankFilter,
+    lang,
+    dataOverlayVersion,
+  ]);
 
   const visibleSpecies = useMemo(
     () => filteredSpecies.slice(0, visibleCount),
@@ -86,7 +114,7 @@ export function SpeciesPicker({
           htmlFor={`${idPrefix}-search`}
           className="text-xs font-semibold text-[var(--pr-text-muted)]"
         >
-          {label}
+          {resolvedLabel}
         </label>
         <span className="font-mono-num rounded-md border border-[var(--pr-border)] bg-[var(--pr-surface-inset)] px-2 py-0.5 text-[11px] font-semibold text-[var(--pr-text-muted)]">
           {filteredSpecies.length} / {pokedex.length}
@@ -113,18 +141,23 @@ export function SpeciesPicker({
                   #{String(selectedSpecies.dexNumber).padStart(3, '0')}
                 </span>
                 <span className="font-display truncate text-sm font-bold text-[var(--pr-text)]">
-                  {selectedSpecies.name}
+                  {getLocalizedSpeciesName(selectedSpecies, lang)}
                 </span>
               </div>
             </div>
           </div>
           <div className="flex min-w-0 max-w-full flex-wrap items-center gap-1.5">
-            {selectedSpecies.types.map((t) => (
-              <TypeBadge key={t} type={t} typeChart={typeChart} size="sm" />
+            {selectedSpecies.types.map((typeKey) => (
+              <TypeBadge
+                key={typeKey}
+                type={typeKey}
+                typeChart={typeChart}
+                size="sm"
+              />
             ))}
             <RankBadge rank={selectedSpecies.suggestedRank} size="sm" />
             <span className="font-mono-num text-[11px] font-medium text-[var(--pr-text-muted)]">
-              PS {selectedSpecies.baseHp}
+              {t('speciesPicker.hpShort')} {selectedSpecies.baseHp}
             </span>
           </div>
         </div>
@@ -145,14 +178,14 @@ export function SpeciesPicker({
               setQuery(e.target.value);
               setVisibleCount(PAGE_SIZE);
             }}
-            placeholder="Cerca nome, #numero o tipo..."
+            placeholder={t('speciesPicker.searchPlaceholder')}
             className="min-h-9 w-full rounded-lg border border-[var(--pr-border-strong)] bg-[var(--pr-surface-inset)] py-1.5 pl-8 pr-3 text-xs text-[var(--pr-text)] placeholder:text-[var(--pr-text-subtle)] transition-colors focus:border-[var(--pr-accent-teal)]"
           />
         </div>
 
         <div className="sm:col-span-3">
           <label htmlFor={`${idPrefix}-type`} className="sr-only">
-            Filtra per Tipo
+            {t('speciesPicker.filterByType')}
           </label>
           <select
             id={`${idPrefix}-type`}
@@ -163,10 +196,10 @@ export function SpeciesPicker({
             }}
             className="min-h-9 w-full rounded-lg border border-[var(--pr-border-strong)] bg-[var(--pr-surface-inset)] px-2.5 py-1.5 text-xs text-[var(--pr-text)] transition-colors focus:border-[var(--pr-accent-teal)]"
           >
-            <option value="">Tutti i Tipi</option>
-            {typeOptions.map((t) => (
-              <option key={t} value={t}>
-                {typeChart[t]?.nameIt ?? t}
+            <option value="">{t('speciesPicker.allTypes')}</option>
+            {typeOptions.map((typeKey) => (
+              <option key={typeKey} value={typeKey}>
+                {getLocalizedTypeLabel(typeKey, lang)}
               </option>
             ))}
           </select>
@@ -174,7 +207,7 @@ export function SpeciesPicker({
 
         <div className="flex gap-1.5 sm:col-span-3">
           <label htmlFor={`${idPrefix}-rank`} className="sr-only">
-            Filtra per Rango suggerito
+            {t('speciesPicker.filterBySuggestedRank')}
           </label>
           <select
             id={`${idPrefix}-rank`}
@@ -185,10 +218,10 @@ export function SpeciesPicker({
             }}
             className="min-h-9 min-w-0 flex-1 rounded-lg border border-[var(--pr-border-strong)] bg-[var(--pr-surface-inset)] px-2.5 py-1.5 text-xs text-[var(--pr-text)] transition-colors focus:border-[var(--pr-accent-teal)]"
           >
-            <option value="">Tutti i Ranghi</option>
+            <option value="">{t('speciesPicker.allRanks')}</option>
             {RANK_ORDER.map((r) => (
               <option key={r} value={r}>
-                {RANK_CONFIGS[r].nameIt}
+                {getLocalizedRankLabel(r, lang)}
               </option>
             ))}
           </select>
@@ -197,8 +230,8 @@ export function SpeciesPicker({
             <button
               type="button"
               onClick={handleResetFilters}
-              aria-label="Azzera filtri specie"
-              title="Azzera filtri"
+              aria-label={t('speciesPicker.resetFiltersAria')}
+              title={t('speciesPicker.resetFiltersTitle')}
               className="inline-flex min-h-9 w-9 shrink-0 items-center justify-center rounded-lg border border-[var(--pr-border-strong)] bg-[var(--pr-surface-alt)] text-[var(--pr-text-muted)] transition-colors hover:bg-[var(--pr-surface-hover)] hover:text-[var(--pr-text)]"
             >
               <RotateCcw className="h-3.5 w-3.5" aria-hidden="true" />
@@ -210,12 +243,12 @@ export function SpeciesPicker({
       {/* Results List */}
       <div
         role="region"
-        aria-label="Risultati specie Pokédex"
+        aria-label={t('speciesPicker.resultsAria')}
         className="max-h-60 space-y-1.5 overflow-y-auto rounded-xl border border-[var(--pr-border)] bg-[var(--pr-surface-inset)] p-2 sm:max-h-72"
       >
         {filteredSpecies.length === 0 ? (
           <div className="px-3 py-6 text-center text-xs text-[var(--pr-text-muted)]">
-            Nessun Pokémon corrisponde ai filtri selezionati.
+            {t('speciesPicker.emptyResults')}
           </div>
         ) : (
           <>
@@ -245,16 +278,16 @@ export function SpeciesPicker({
                           #{String(sp.dexNumber).padStart(3, '0')}
                         </span>
                         <span className="font-display truncate text-xs font-bold text-[var(--pr-text)] sm:text-sm">
-                          {sp.name}
+                          {getLocalizedSpeciesName(sp, lang)}
                         </span>
                       </div>
                     </div>
                   </div>
                   <div className="flex min-w-0 max-w-full flex-wrap items-center gap-1 sm:shrink-0">
-                    {sp.types.map((t) => (
+                    {sp.types.map((typeKey) => (
                       <TypeBadge
-                        key={t}
-                        type={t}
+                        key={typeKey}
+                        type={typeKey}
                         typeChart={typeChart}
                         size="xs"
                       />
@@ -271,8 +304,10 @@ export function SpeciesPicker({
                 onClick={() => setVisibleCount((prev) => prev + PAGE_SIZE)}
                 className="min-h-9 w-full rounded-lg border border-[var(--pr-border-strong)] bg-[var(--pr-surface-alt)] px-3 py-2 text-xs font-semibold text-[var(--pr-text)] transition-colors hover:bg-[var(--pr-surface-hover)]"
               >
-                Mostra altri (+{Math.min(PAGE_SIZE, remaining)}, rimangono{' '}
-                {remaining})
+                {t('speciesPicker.loadMore', {
+                  count: Math.min(PAGE_SIZE, remaining),
+                  remaining,
+                })}
               </button>
             )}
           </>
