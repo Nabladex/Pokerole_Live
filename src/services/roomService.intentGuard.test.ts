@@ -960,4 +960,337 @@ describe('Transactional intent guard and retry settlement reset', () => {
       fs.txReadPaths.some((p) => p.includes('/intents/')),
     ).toBe(false);
   });
+
+  it('commits back-to-back dependent map_token_upsert -> map_token_patch intents against a stale cached roomDoc', async () => {
+    const roomCode = 'GUARD-CHAIN-MAP';
+    const staleRoom = makeRoom(roomCode);
+    const upsertIntent: RoomIntentDocument = {
+      id: 'int-chain-upsert',
+      kind: 'map_token_upsert',
+      playerId: 'plr_alice',
+      authUid: 'uid-alice',
+      status: 'pending',
+      createdAt: 3001,
+      payload: {
+        mapId: 'map-1',
+        token: {
+          id: 'tok-alice-new',
+          kind: 'pokemon',
+          name: 'Pichu',
+          affiliation: 'ally',
+          ownerPlayerId: 'plr_alice',
+          x: 30,
+          y: 30,
+          size: 1,
+          currentHp: 6,
+          maxHp: 6,
+          movementCells: 4,
+          initiative: 4,
+          statuses: [],
+        },
+      },
+    };
+    const patchIntent: RoomIntentDocument = {
+      id: 'int-chain-patch',
+      kind: 'map_token_patch',
+      playerId: 'plr_alice',
+      authUid: 'uid-alice',
+      status: 'pending',
+      createdAt: 3002,
+      payload: {
+        mapId: 'map-1',
+        tokenId: 'tok-alice-new',
+        tokenPatch: { x: 65, y: 70 },
+      },
+    };
+
+    const fs = createInMemoryFirestore({
+      [`rooms/${roomCode}`]: staleRoom as unknown as Record<string, unknown>,
+      [`rooms/${roomCode}/intents/${upsertIntent.id}`]: upsertIntent as unknown as Record<
+        string,
+        unknown
+      >,
+      [`rooms/${roomCode}/intents/${patchIntent.id}`]: patchIntent as unknown as Record<
+        string,
+        unknown
+      >,
+    });
+
+    // Both intents receive the same staleRoom snapshot (no onSnapshot wait between drains)
+    const first = await validateAndApplyRoomIntent(
+      roomCode,
+      upsertIntent,
+      structuredClone(staleRoom),
+    );
+    const second = await validateAndApplyRoomIntent(
+      roomCode,
+      patchIntent,
+      structuredClone(staleRoom),
+    );
+
+    expect(first).toEqual({ ok: true });
+    expect(second).toEqual({ ok: true });
+    expect(fs.deleteDocPaths).toEqual([]);
+    expect(fs.txDeletePaths).toEqual([
+      `rooms/${roomCode}/intents/${upsertIntent.id}`,
+      `rooms/${roomCode}/intents/${patchIntent.id}`,
+    ]);
+    const finalScene = fs.getRoom(roomCode).mapState?.maps.find((m) => m.id === 'map-1');
+    const movedToken = finalScene?.tokens.find((t) => t.id === 'tok-alice-new');
+    expect(movedToken).toBeDefined();
+    expect(movedToken?.x).toBe(65);
+    expect(movedToken?.y).toBe(70);
+  });
+
+  it('commits back-to-back swap_team_with_pc_box -> evolve_pokemon against a stale cached roomDoc using hydrated player subcollection state', async () => {
+    const roomCode = 'GUARD-CHAIN-EVO';
+    const staleRoom = makeRoom(roomCode);
+    const pichuMon: PokemonInstance = {
+      ...makePokemon('p1-box-pichu', 'Pichu'),
+      speciesId: 'pichu',
+      rank: 'starter',
+      trainingPoints: 5,
+    };
+    staleRoom.players['plr_alice'].pcBox = [pichuMon];
+
+    const swapIntent: RoomIntentDocument = {
+      id: 'int-chain-swap',
+      kind: 'swap_team_with_pc_box',
+      playerId: 'plr_alice',
+      authUid: 'uid-alice',
+      status: 'pending',
+      createdAt: 3101,
+      payload: {
+        teamInstanceId: 'p1-mon-a',
+        pcBoxInstanceId: 'p1-box-pichu',
+      },
+    };
+    const evolveIntent: RoomIntentDocument = {
+      id: 'int-chain-evo',
+      kind: 'evolve_pokemon',
+      playerId: 'plr_alice',
+      authUid: 'uid-alice',
+      status: 'pending',
+      createdAt: 3102,
+      payload: {
+        pokemonId: 'p1-box-pichu',
+        newSpeciesId: 'pikachu',
+        tpCost: 0,
+      },
+    };
+
+    const speciesMap = {
+      pichu: {
+        id: 'pichu',
+        name: 'Pichu',
+        dexNumber: 172,
+        types: ['Electric'],
+        baseHp: 3,
+        attributes: {
+          strength: { min: 1, max: 3 },
+          dexterity: { min: 1, max: 4 },
+          vitality: { min: 1, max: 3 },
+          special: { min: 1, max: 3 },
+          insight: { min: 1, max: 3 },
+        },
+        abilities: ['Static'],
+        recommendedRank: 'starter',
+        evolutions: [{ to: 'pikachu', kind: 'happiness' }],
+      },
+      pikachu: {
+        id: 'pikachu',
+        name: 'Pikachu',
+        dexNumber: 25,
+        types: ['Electric'],
+        baseHp: 4,
+        attributes: {
+          strength: { min: 2, max: 4 },
+          dexterity: { min: 2, max: 5 },
+          vitality: { min: 2, max: 4 },
+          special: { min: 2, max: 4 },
+          insight: { min: 2, max: 4 },
+        },
+        abilities: ['Static'],
+        recommendedRank: 'rookie',
+        evolutions: [],
+      },
+    } as unknown as NonNullable<Parameters<typeof validateAndApplyRoomIntent>[3]>['speciesMap'];
+
+    const fs = createInMemoryFirestore({
+      [`rooms/${roomCode}`]: staleRoom as unknown as Record<string, unknown>,
+      [`rooms/${roomCode}/players/plr_alice`]: staleRoom.players[
+        'plr_alice'
+      ] as unknown as Record<string, unknown>,
+      [`rooms/${roomCode}/intents/${swapIntent.id}`]: swapIntent as unknown as Record<
+        string,
+        unknown
+      >,
+      [`rooms/${roomCode}/intents/${evolveIntent.id}`]: evolveIntent as unknown as Record<
+        string,
+        unknown
+      >,
+    });
+
+    const swapRes = await validateAndApplyRoomIntent(
+      roomCode,
+      swapIntent,
+      structuredClone(staleRoom),
+    );
+    const evoRes = await validateAndApplyRoomIntent(
+      roomCode,
+      evolveIntent,
+      structuredClone(staleRoom),
+      { speciesMap },
+    );
+
+    expect(swapRes).toEqual({ ok: true });
+    expect(evoRes).toEqual({ ok: true });
+    expect(fs.deleteDocPaths).toEqual([]);
+    const aliceSubDoc = fs.store.get(`rooms/${roomCode}/players/plr_alice`)
+      ?.data as unknown as RoomDocument['players'][string];
+    expect(aliceSubDoc.team.find((p) => p.instanceId === 'p1-box-pichu')?.speciesId).toBe(
+      'pikachu',
+    );
+  });
+
+  it('prevents stale arena_set_attacker and arena_set_defender intents from resurrecting an ended battle or overwriting Master combatant changes', async () => {
+    const roomCode = 'GUARD-STALE-BATTLE';
+    const staleRoom = makeRoom(roomCode);
+    staleRoom.players['plr_alice'].team.push(makePokemon('p1-mon-b', 'Raichu'));
+    staleRoom.players['plr_bob'].team.push(makePokemon('p2-mon-b', 'Starmie'));
+
+    // Live Firestore room has been ended by the Master
+    const endedLiveRoom = structuredClone(staleRoom);
+    endedLiveRoom.arena.battleStatus = 'idle';
+    endedLiveRoom.arena.attackerId = null;
+    endedLiveRoom.arena.defenderId = null;
+
+    const staleAttackerIntent: RoomIntentDocument = {
+      id: 'int-stale-atk',
+      kind: 'arena_set_attacker',
+      playerId: 'plr_alice',
+      authUid: 'uid-alice',
+      status: 'pending',
+      createdAt: 3201,
+      payload: { refId: 'plr_alice:p1-mon-b' },
+    };
+    const staleDefenderIntent: RoomIntentDocument = {
+      id: 'int-stale-def',
+      kind: 'arena_set_defender',
+      playerId: 'plr_bob',
+      authUid: 'uid-bob',
+      status: 'pending',
+      createdAt: 3202,
+      payload: { refId: 'plr_bob:p2-mon-b' },
+    };
+
+    const fsEnded = createInMemoryFirestore({
+      [`rooms/${roomCode}`]: endedLiveRoom as unknown as Record<string, unknown>,
+      [`rooms/${roomCode}/intents/${staleAttackerIntent.id}`]:
+        staleAttackerIntent as unknown as Record<string, unknown>,
+      [`rooms/${roomCode}/intents/${staleDefenderIntent.id}`]:
+        staleDefenderIntent as unknown as Record<string, unknown>,
+    });
+
+    const atkRes = await validateAndApplyRoomIntent(
+      roomCode,
+      staleAttackerIntent,
+      structuredClone(staleRoom),
+    );
+    const defRes = await validateAndApplyRoomIntent(
+      roomCode,
+      staleDefenderIntent,
+      structuredClone(staleRoom),
+    );
+
+    expect(atkRes.ok).toBe(false);
+    expect(defRes.ok).toBe(false);
+    expect(fsEnded.txWritePaths).toEqual([]);
+    expect(fsEnded.getRoom(roomCode).arena.battleStatus).toBe('idle');
+    expect(fsEnded.getRoom(roomCode).arena.attackerId).toBeNull();
+    expect(fsEnded.getRoom(roomCode).arena.defenderId).toBeNull();
+    expect(fsEnded.deleteDocPaths).toEqual([
+      `rooms/${roomCode}/intents/${staleAttackerIntent.id}`,
+      `rooms/${roomCode}/intents/${staleDefenderIntent.id}`,
+    ]);
+
+    // Master replaced the attacker slot with Bob's Pokemon while battle remains active
+    const swappedLiveRoom = structuredClone(staleRoom);
+    swappedLiveRoom.arena.attackerId = 'plr_bob:p2-mon-a';
+    const staleOverwriteIntent: RoomIntentDocument = {
+      id: 'int-stale-overwrite',
+      kind: 'arena_set_attacker',
+      playerId: 'plr_alice',
+      authUid: 'uid-alice',
+      status: 'pending',
+      createdAt: 3203,
+      payload: { refId: 'plr_alice:p1-mon-b' },
+    };
+
+    const fsSwapped = createInMemoryFirestore({
+      [`rooms/${roomCode}`]: swappedLiveRoom as unknown as Record<string, unknown>,
+      [`rooms/${roomCode}/intents/${staleOverwriteIntent.id}`]:
+        staleOverwriteIntent as unknown as Record<string, unknown>,
+    });
+
+    const overwriteRes = await validateAndApplyRoomIntent(
+      roomCode,
+      staleOverwriteIntent,
+      structuredClone(staleRoom),
+    );
+    expect(overwriteRes.ok).toBe(false);
+    expect(fsSwapped.txWritePaths).toEqual([]);
+    expect(fsSwapped.getRoom(roomCode).arena.attackerId).toBe('plr_bob:p2-mon-a');
+    expect(fsSwapped.deleteDocPaths).toEqual([
+      `rooms/${roomCode}/intents/${staleOverwriteIntent.id}`,
+    ]);
+  });
+
+  it('validates combat intents exclusively inside transactions without stale outer preCheck rejections', async () => {
+    const roomCode = 'GUARD-COMBAT-NO-PRECHECK';
+    const liveRoom = makeRoom(roomCode);
+    liveRoom.players['plr_alice'].team.push(makePokemon('p1-mon-b', 'Raichu'));
+
+    // Caller passes a stale idle roomDoc where battle has not yet synced
+    const staleIdleRoom = structuredClone(liveRoom);
+    staleIdleRoom.arena.battleStatus = 'idle';
+    staleIdleRoom.arena.attackerId = null;
+
+    const switchIntent: RoomIntentDocument = {
+      id: 'int-switch-fresh',
+      kind: 'arena_switch_combatant',
+      playerId: 'plr_alice',
+      authUid: 'uid-alice',
+      status: 'pending',
+      createdAt: 3301,
+      payload: {
+        payload: {
+          side: 'attacker',
+          nextRefId: 'plr_alice:p1-mon-b',
+          outgoingRefId: 'plr_alice:p1-mon-a',
+        },
+      },
+    };
+
+    const fs = createInMemoryFirestore({
+      [`rooms/${roomCode}`]: liveRoom as unknown as Record<string, unknown>,
+      [`rooms/${roomCode}/intents/${switchIntent.id}`]: switchIntent as unknown as Record<
+        string,
+        unknown
+      >,
+    });
+
+    const res = await validateAndApplyRoomIntent(
+      roomCode,
+      switchIntent,
+      staleIdleRoom,
+    );
+
+    expect(res).toEqual({ ok: true });
+    expect(fs.getRoom(roomCode).arena.attackerId).toBe('plr_alice:p1-mon-b');
+    expect(fs.txDeletePaths).toEqual([
+      `rooms/${roomCode}/intents/${switchIntent.id}`,
+    ]);
+    expect(fs.deleteDocPaths).toEqual([]);
+  });
 });
