@@ -580,6 +580,89 @@ test('enforces Master battle option locks on root arena and mediated arena inten
     }),
   );
 
+  // Non-master arena_resolve_pending_reaction_by_id requires resolution map
+  await assertFails(
+    setDoc(doc(p1Db, 'rooms', ROOM_CODE, 'intents', 'intent-resolve-react-bad'), {
+      intentId: 'intent-resolve-react-bad',
+      kind: 'arena_resolve_pending_reaction_by_id',
+      playerId: 'player-1',
+      authUid: PLAYER1_UID,
+      status: 'pending',
+      createdAt: 40081,
+      payload: { resolution: 'not-a-map' },
+    }),
+  );
+  await assertSucceeds(
+    setDoc(doc(p1Db, 'rooms', ROOM_CODE, 'intents', 'intent-resolve-react-ok'), {
+      intentId: 'intent-resolve-react-ok',
+      kind: 'arena_resolve_pending_reaction_by_id',
+      playerId: 'player-1',
+      authUid: PLAYER1_UID,
+      status: 'pending',
+      createdAt: 40082,
+      payload: { resolution: { promptId: 'react-1', status: 'resolved', choice: 'dodge' } },
+    }),
+  );
+
+  // Non-master arena_append_log requires bounded text (1..240) and player-safe kind
+  await assertFails(
+    setDoc(doc(p1Db, 'rooms', ROOM_CODE, 'intents', 'intent-log-oversized'), {
+      intentId: 'intent-log-oversized',
+      kind: 'arena_append_log',
+      playerId: 'player-1',
+      authUid: PLAYER1_UID,
+      status: 'pending',
+      createdAt: 40083,
+      payload: { kind: 'info', text: 'A'.repeat(241) },
+    }),
+  );
+  await assertFails(
+    setDoc(doc(p1Db, 'rooms', ROOM_CODE, 'intents', 'intent-log-privileged'), {
+      intentId: 'intent-log-privileged',
+      kind: 'arena_append_log',
+      playerId: 'player-1',
+      authUid: PLAYER1_UID,
+      status: 'pending',
+      createdAt: 40084,
+      payload: { kind: 'capture', text: 'Forged capture log' },
+    }),
+  );
+  await assertSucceeds(
+    setDoc(doc(p1Db, 'rooms', ROOM_CODE, 'intents', 'intent-log-ok'), {
+      intentId: 'intent-log-ok',
+      kind: 'arena_append_log',
+      playerId: 'player-1',
+      authUid: PLAYER1_UID,
+      status: 'pending',
+      createdAt: 40085,
+      payload: { kind: 'info', text: 'Ash usa Pozione' },
+    }),
+  );
+
+  // Non-master arena_adjust_combatant_actions requires refId string and options map
+  await assertFails(
+    setDoc(doc(p1Db, 'rooms', ROOM_CODE, 'intents', 'intent-actions-bad-options'), {
+      intentId: 'intent-actions-bad-options',
+      kind: 'arena_adjust_combatant_actions',
+      playerId: 'player-1',
+      authUid: PLAYER1_UID,
+      status: 'pending',
+      createdAt: 40086,
+      payload: { refId: 'player-1:pika', options: ['bad'] },
+    }),
+  );
+  await assertSucceeds(
+    setDoc(doc(p1Db, 'rooms', ROOM_CODE, 'intents', 'intent-actions-ok'), {
+      intentId: 'intent-actions-ok',
+      kind: 'arena_adjust_combatant_actions',
+      playerId: 'player-1',
+      authUid: PLAYER1_UID,
+      status: 'pending',
+      createdAt: 40087,
+      payload: { refId: 'player-1:pika', options: { count: 1 } },
+    }),
+  );
+
   // Non-master arena_commit_combat_hit rejects disallowed top-level arenaPatch keys and forged liveBattlePatch.captureResult
   await assertFails(
     setDoc(doc(p1Db, 'rooms', ROOM_CODE, 'intents', 'intent-hit-bad-arena-key'), {

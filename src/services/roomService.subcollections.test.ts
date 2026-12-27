@@ -5543,3 +5543,476 @@ describe('deleteLiveRoom subcollection cleanup', () => {
   });
 });
 
+describe('validateAndApplyRoomIntent — arena reaction, log, and action intent sanitization', () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+  });
+
+  function setupMockRoomTx(roomDoc: RoomDocument) {
+    let lastUpdatedFields: Record<string, unknown> | null = null;
+    firestoreMocks.runTransaction.mockImplementation(async (_db, cb) =>
+      cb({
+        get: async (ref: { path?: string }) => {
+          if (ref?.path?.includes('/intents/')) {
+            return { exists: () => true, data: () => ({ status: 'pending' }) };
+          }
+          if (ref?.path?.includes('/players/')) {
+            const pid = ref.path.split('/players/')[1];
+            const entry = pid ? roomDoc.players[pid] : undefined;
+            return entry
+              ? { exists: () => true, data: () => structuredClone(entry) }
+              : { exists: () => false, data: () => undefined };
+          }
+          return { exists: () => true, data: () => structuredClone(roomDoc) };
+        },
+        update: vi.fn((_ref: unknown, fields: Record<string, unknown>) => {
+          lastUpdatedFields = fields;
+        }),
+        delete: vi.fn(),
+        set: vi.fn(),
+      }),
+    );
+    return () => lastUpdatedFields;
+  }
+
+  function makeBattleRoom(battleStatus: 'idle' | 'active'): RoomDocument {
+    const room = makeRoom();
+    room.arena.battleStatus = battleStatus;
+    room.arena.attackerId = 'player-2:p2-mon-a';
+    room.arena.defenderId = 'player-1:p1-mon-a';
+    room.arena.turnTracker = {
+      active: battleStatus === 'active',
+      freeplayPaused: false,
+      round: 1,
+      activeTurnRefId: 'player-1:p1-mon-a',
+      entries: [
+        {
+          refId: 'player-1:p1-mon-a',
+          displayName: 'Sparky',
+          ownerId: 'player-1',
+          side: 'players',
+          baseInitiative: 4,
+          initiativeDie: 4,
+          initiativeTotal: 8,
+          actionsUsed: 0,
+          turnCompleted: false,
+          delayed: false,
+          switchesUsedThisRound: 0,
+        },
+      ],
+    };
+    const pendingPrompt = {
+      id: 'react_1',
+      batchId: 'batch_1',
+      attackerRefId: 'player-2:p2-mon-a',
+      attackerName: 'Staryu',
+      defenderRefId: 'player-1:p1-mon-a',
+      defenderOwnerId: 'player-1',
+      defenderName: 'Sparky',
+      moveId: 'bite',
+      moveName: 'Morso',
+      accuracySuccesses: 2,
+      isNeverMiss: false,
+      status: 'pending' as const,
+      createdAt: 1700000001000,
+    };
+    room.arena.pendingReaction = pendingPrompt;
+    room.arena.pendingReactions = [pendingPrompt];
+    return room;
+  }
+
+  it('rejects arena_resolve_pending_reaction_by_id and arena_resolve_pending_reaction while battle is idle', async () => {
+    const idleRoom = makeBattleRoom('idle');
+    setupMockRoomTx(idleRoom);
+
+    const resById = await validateAndApplyRoomIntent(
+      'SUBC-1001',
+      {
+        id: 'intent_react_idle_1',
+        kind: 'arena_resolve_pending_reaction_by_id',
+        playerId: 'player-1',
+        authUid: 'uid-player-1',
+        status: 'pending',
+        createdAt: 1700000002000,
+        payload: {
+          resolution: {
+            promptId: 'react_1',
+            status: 'resolved',
+            choice: 'dodge',
+          },
+        },
+      },
+      idleRoom,
+    );
+    expect(resById.ok).toBe(false);
+
+    const resLegacy = await validateAndApplyRoomIntent(
+      'SUBC-1001',
+      {
+        id: 'intent_react_idle_2',
+        kind: 'arena_resolve_pending_reaction',
+        playerId: 'player-1',
+        authUid: 'uid-player-1',
+        status: 'pending',
+        createdAt: 1700000002001,
+        payload: {
+          reactionId: 'react_1',
+          resolution: {
+            status: 'resolved',
+            choice: 'dodge',
+          },
+        },
+      },
+      idleRoom,
+    );
+    expect(resLegacy.ok).toBe(false);
+  });
+
+  it('clamps forged reaction metrics, forces clearAfterResolve=false and action increment, and strips spoofed logEntry', async () => {
+    const activeRoom = makeBattleRoom('active');
+    const getLastFields = setupMockRoomTx(activeRoom);
+
+    const res = await validateAndApplyRoomIntent(
+      'SUBC-1001',
+      {
+        id: 'intent_react_1',
+        kind: 'arena_resolve_pending_reaction_by_id',
+        playerId: 'player-1',
+        authUid: 'uid-player-1',
+        status: 'pending',
+        createdAt: 1700000002000,
+        payload: {
+          resolution: {
+            promptId: 'react_1',
+            status: 'resolved',
+            choice: 'clash',
+            reactionSuccesses: 999,
+            reactionDamageReduction: 999,
+            clashDamageToAttacker: 999,
+            clearAfterResolve: true,
+            incrementActionOnReaction: false,
+            summary: `  Test\n\t${'X'.repeat(300)}`,
+            logEntry: { kind: 'capture', text: 'SPOOFED_MASTER_MARKER' },
+          },
+        },
+      },
+      activeRoom,
+    );
+
+    expect(res.ok).toBe(true);
+    const fields = getLastFields();
+    expect(fields).toBeTruthy();
+
+    const persistedQueue = fields?.['arena.pendingReactions'] as Array<{
+      id: string;
+      status: string;
+      reactionSuccesses?: number;
+      reactionDamageReduction?: number;
+      clashDamageToAttacker?: number;
+      reactionSummary?: string;
+    }>;
+    // clearAfterResolve forced to false -> resolved prompt stays in queue
+    expect(persistedQueue).toHaveLength(1);
+    expect(persistedQueue[0]?.status).toBe('resolved');
+    expect(persistedQueue[0]?.reactionSuccesses).toBe(20);
+    expect(persistedQueue[0]?.reactionDamageReduction).toBe(20);
+    expect(persistedQueue[0]?.clashDamageToAttacker).toBe(3);
+    expect((persistedQueue[0]?.reactionSummary ?? '').length).toBeLessThanOrEqual(240);
+
+    // incrementActionOnReaction forced to true for action-consuming 'clash'
+    const persistedTracker = fields?.['arena.turnTracker'] as {
+      entries: Array<{ refId: string; actionsUsed: number }>;
+    };
+    expect(
+      persistedTracker.entries.find((e) => e.refId === 'player-1:p1-mon-a')?.actionsUsed,
+    ).toBe(1);
+
+    // Spoofed logEntry omitted -> auto-generated reaction log used instead
+    const persistedLog = fields?.['arena.combatLog'] as Array<{
+      kind: string;
+      text: string;
+    }>;
+    expect(persistedLog[0]?.kind).toBe('reaction');
+    expect(persistedLog[0]?.text).not.toContain('SPOOFED_MASTER_MARKER');
+  });
+
+  it('omits clashDamageToAttacker when choice is not clash', async () => {
+    const activeRoom = makeBattleRoom('active');
+    const getLastFields = setupMockRoomTx(activeRoom);
+
+    const res = await validateAndApplyRoomIntent(
+      'SUBC-1001',
+      {
+        id: 'intent_react_dodge',
+        kind: 'arena_resolve_pending_reaction_by_id',
+        playerId: 'player-1',
+        authUid: 'uid-player-1',
+        status: 'pending',
+        createdAt: 1700000002050,
+        payload: {
+          resolution: {
+            promptId: 'react_1',
+            status: 'resolved',
+            choice: 'dodge',
+            reactionSuccesses: 4,
+            clashDamageToAttacker: 3,
+          },
+        },
+      },
+      activeRoom,
+    );
+
+    expect(res.ok).toBe(true);
+    const fields = getLastFields();
+    const persistedQueue = fields?.['arena.pendingReactions'] as Array<{
+      clashDamageToAttacker?: number;
+    }>;
+    expect(persistedQueue[0]?.clashDamageToAttacker).toBeUndefined();
+  });
+
+  it('strips privileged logEntry and attributes safe logEntry in arena_set_pending_reaction(s)', async () => {
+    const activeRoom = makeBattleRoom('active');
+    activeRoom.arena.attackerId = 'player-1:p1-mon-a';
+    activeRoom.arena.defenderId = 'player-2:p2-mon-a';
+    const getLastFields = setupMockRoomTx(activeRoom);
+
+    const prompt = {
+      id: 'react_new_1',
+      batchId: 'batch_new_1',
+      attackerRefId: 'player-1:p1-mon-a',
+      attackerName: 'Sparky',
+      defenderRefId: 'player-2:p2-mon-a',
+      defenderName: 'Staryu',
+      moveId: 'thunder-shock',
+      moveName: 'Tuonoshock',
+      accuracySuccesses: 2,
+      isNeverMiss: false,
+      status: 'pending' as const,
+      createdAt: 1700000002100,
+    };
+
+    // 1. Privileged logEntry is stripped (arena.combatLog not updated)
+    const spoofRes = await validateAndApplyRoomIntent(
+      'SUBC-1001',
+      {
+        id: 'intent_set_react_spoof',
+        kind: 'arena_set_pending_reaction',
+        playerId: 'player-1',
+        authUid: 'uid-player-1',
+        status: 'pending',
+        createdAt: 1700000002101,
+        payload: {
+          prompt,
+          logEntry: { kind: 'capture', text: 'SPOOFED_SET_REACTION_LOG' },
+        },
+      },
+      activeRoom,
+    );
+    expect(spoofRes.ok).toBe(true);
+    expect(getLastFields()?.['arena.combatLog']).toBeUndefined();
+
+    // 2. Safe logEntry in arena_set_pending_reactions is attributed to actor.trainerName
+    const safeRes = await validateAndApplyRoomIntent(
+      'SUBC-1001',
+      {
+        id: 'intent_set_reacts_safe',
+        kind: 'arena_set_pending_reactions',
+        playerId: 'player-1',
+        authUid: 'uid-player-1',
+        status: 'pending',
+        createdAt: 1700000002102,
+        payload: {
+          prompts: [prompt],
+          logEntry: { kind: 'reaction', text: 'Attesa reazione su Tuonoshock' },
+        },
+      },
+      activeRoom,
+    );
+    expect(safeRes.ok).toBe(true);
+    const persistedLog = getLastFields()?.['arena.combatLog'] as Array<{
+      kind: string;
+      text: string;
+    }>;
+    expect(persistedLog[0]?.kind).toBe('reaction');
+    expect(persistedLog[0]?.text).toBe('Ash: Attesa reazione su Tuonoshock');
+  });
+
+  it('rejects privileged arena_append_log kinds and sanitizes, caps, and attributes safe idle logs', async () => {
+    const idleRoom = makeBattleRoom('idle');
+    const getLastFields = setupMockRoomTx(idleRoom);
+
+    for (const badKind of ['capture', 'damage', 'ko', 'attack', 'status', 'round']) {
+      const res = await validateAndApplyRoomIntent(
+        'SUBC-1001',
+        {
+          id: `intent_log_bad_${badKind}`,
+          kind: 'arena_append_log',
+          playerId: 'player-1',
+          authUid: 'uid-player-1',
+          status: 'pending',
+          createdAt: 1700000003000,
+          payload: { kind: badKind, text: `SPOOFED_LOG_MARKER: ${'A'.repeat(2000)}` },
+        },
+        idleRoom,
+      );
+      expect(res.ok).toBe(false);
+    }
+
+    // Safe kind while idle: strips control chars, caps at 240, attributes to Ash
+    const okRes = await validateAndApplyRoomIntent(
+      'SUBC-1001',
+      {
+        id: 'intent_log_ok_1',
+        kind: 'arena_append_log',
+        playerId: 'player-1',
+        authUid: 'uid-player-1',
+        status: 'pending',
+        createdAt: 1700000003001,
+        payload: {
+          kind: 'info',
+          text: `Usa\n\tPozione\u0000 ${'B'.repeat(500)}`,
+        },
+      },
+      idleRoom,
+    );
+    expect(okRes.ok).toBe(true);
+    const log1Entries = getLastFields()?.['arena.combatLog'] as
+      | Array<{ kind: string; text: string }>
+      | undefined;
+    const log1 = log1Entries?.[0];
+    expect(log1?.kind).toBe('info');
+    expect(log1?.text.startsWith('Ash: ')).toBe(true);
+    expect(log1?.text.length).toBeLessThanOrEqual(240);
+    expect(log1?.text).not.toMatch(/[\n\t\r\0]/);
+
+    // Already-attributed text is not double-prefixed
+    const alreadyAttrRes = await validateAndApplyRoomIntent(
+      'SUBC-1001',
+      {
+        id: 'intent_log_ok_2',
+        kind: 'arena_append_log',
+        playerId: 'player-1',
+        authUid: 'uid-player-1',
+        status: 'pending',
+        createdAt: 1700000003002,
+        payload: {
+          kind: 'check',
+          text: 'Ash: Prova Atletica riuscita (3 successi)',
+        },
+      },
+      idleRoom,
+    );
+    expect(alreadyAttrRes.ok).toBe(true);
+    const log2Entries = getLastFields()?.['arena.combatLog'] as
+      | Array<{ kind: string; text: string }>
+      | undefined;
+    const log2 = log2Entries?.[0];
+    expect(log2?.kind).toBe('check');
+    expect(log2?.text).toBe('Ash: Prova Atletica riuscita (3 successi)');
+  });
+
+  it('guards arena_adjust_combatant_actions against idle battle, non-object options, negative delta, and unbounded increments', async () => {
+    const idleRoom = makeBattleRoom('idle');
+    setupMockRoomTx(idleRoom);
+
+    // 1. Negative delta while idle -> rejected
+    const idleNegRes = await validateAndApplyRoomIntent(
+      'SUBC-1001',
+      {
+        id: 'intent_actions_reset_idle',
+        kind: 'arena_adjust_combatant_actions',
+        playerId: 'player-1',
+        authUid: 'uid-player-1',
+        status: 'pending',
+        createdAt: 1700000004000,
+        payload: { refId: 'player-1:p1-mon-a', options: { delta: -999 } },
+      },
+      idleRoom,
+    );
+    expect(idleNegRes.ok).toBe(false);
+
+    // 2. Positive delta while idle -> rejected
+    const idlePosRes = await validateAndApplyRoomIntent(
+      'SUBC-1001',
+      {
+        id: 'intent_actions_pos_idle',
+        kind: 'arena_adjust_combatant_actions',
+        playerId: 'player-1',
+        authUid: 'uid-player-1',
+        status: 'pending',
+        createdAt: 1700000004001,
+        payload: { refId: 'player-1:p1-mon-a', options: { delta: 1 } },
+      },
+      idleRoom,
+    );
+    expect(idlePosRes.ok).toBe(false);
+
+    const activeRoom = makeBattleRoom('active');
+    const getLastFields = setupMockRoomTx(activeRoom);
+
+    // 3. Non-object options -> rejected
+    const badOptsRes = await validateAndApplyRoomIntent(
+      'SUBC-1001',
+      {
+        id: 'intent_actions_bad_opts',
+        kind: 'arena_adjust_combatant_actions',
+        playerId: 'player-1',
+        authUid: 'uid-player-1',
+        status: 'pending',
+        createdAt: 1700000004002,
+        payload: { refId: 'player-1:p1-mon-a', options: ['invalid'] },
+      },
+      activeRoom,
+    );
+    expect(badOptsRes.ok).toBe(false);
+
+    // 4. Negative delta while active -> rejected
+    const activeNegRes = await validateAndApplyRoomIntent(
+      'SUBC-1001',
+      {
+        id: 'intent_actions_neg_active',
+        kind: 'arena_adjust_combatant_actions',
+        playerId: 'player-1',
+        authUid: 'uid-player-1',
+        status: 'pending',
+        createdAt: 1700000004003,
+        payload: { refId: 'player-1:p1-mon-a', options: { delta: -2 } },
+      },
+      activeRoom,
+    );
+    expect(activeNegRes.ok).toBe(false);
+
+    // 5. Unbounded positive count/delta while active -> clamped to 5
+    const clampedRes = await validateAndApplyRoomIntent(
+      'SUBC-1001',
+      {
+        id: 'intent_actions_clamped',
+        kind: 'arena_adjust_combatant_actions',
+        playerId: 'player-1',
+        authUid: 'uid-player-1',
+        status: 'pending',
+        createdAt: 1700000004004,
+        payload: { refId: 'player-1:p1-mon-a', options: { count: 999 } },
+      },
+      activeRoom,
+    );
+    expect(clampedRes.ok).toBe(true);
+    const tracker = getLastFields()?.['arena.turnTracker'] as {
+      entries: Array<{ refId: string; actionsUsed: number }>;
+    };
+    expect(
+      tracker.entries.find((e) => e.refId === 'player-1:p1-mon-a')?.actionsUsed,
+    ).toBe(5);
+  });
+
+  it('firestore.rules enforces payload bounds for arena_resolve_pending_reaction_by_id, arena_append_log, and arena_adjust_combatant_actions', () => {
+    expect(firestoreRulesText).toContain("kind != 'arena_adjust_combatant_actions'");
+    expect(firestoreRulesText).toContain('payload.options is map');
+    expect(firestoreRulesText).toContain("kind != 'arena_resolve_pending_reaction_by_id'");
+    expect(firestoreRulesText).toContain('payload.resolution is map');
+    expect(firestoreRulesText).toContain("kind != 'arena_append_log'");
+    expect(firestoreRulesText).toContain('payload.text.size() <= 240');
+  });
+});
+
+

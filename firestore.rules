@@ -812,6 +812,39 @@ service cloud.firestore {
                 && payload.refId.size() > 0
               )
             )
+            && (
+              kind != 'arena_adjust_combatant_actions'
+              || (
+                hasPayload
+                && 'refId' in payload
+                && payload.refId is string
+                && payload.refId.size() > 0
+                && 'options' in payload
+                && payload.options is map
+              )
+            )
+            && (
+              kind != 'arena_resolve_pending_reaction_by_id'
+              || (
+                hasPayload
+                && 'resolution' in payload
+                && payload.resolution is map
+              )
+            )
+            && (
+              kind != 'arena_append_log'
+              || (
+                hasPayload
+                && 'text' in payload
+                && payload.text is string
+                && payload.text.size() > 0
+                && payload.text.size() <= 240
+                && (
+                  !('kind' in payload)
+                  || payload.kind in ['info', 'check', 'reaction']
+                )
+              )
+            )
           );
       }
 
