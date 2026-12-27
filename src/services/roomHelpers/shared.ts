@@ -486,66 +486,42 @@ export const DEFAULT_MASTER_BATTLE_OPTIONS: Required<MasterBattleOptions> = {
   lockManualPokedexAdd: false,
 };
 
-export const VALID_OUT_OF_RANGE_ZONES: ReadonlySet<OutOfRangeZone> = new Set([
-  'sky',
-  'underground',
-  'underwater',
-  'shadow',
-]);
+const strSet = <T extends string>(s: string): Set<T> =>
+  new Set<T>(s.split(' ') as T[]);
 
-export const VALID_WEATHER_IDS: ReadonlySet<WeatherId> = new Set([
-  'none',
-  'sunny',
-  'rain',
-  'sandstorm',
-  'hail',
-  'snow',
-  'harsh-sunlight',
-  'heavy-rain',
-  'strong-winds',
-]);
+export const VALID_OUT_OF_RANGE_ZONES: ReadonlySet<OutOfRangeZone> = strSet(
+  'sky underground underwater shadow',
+);
 
-export const VALID_TERRAIN_IDS: ReadonlySet<TerrainId> = new Set([
-  'none',
-  'grassy',
-  'electric',
-  'psychic',
-  'misty',
-]);
+export const VALID_WEATHER_IDS: ReadonlySet<WeatherId> = strSet(
+  'none sunny rain sandstorm hail snow harsh-sunlight heavy-rain strong-winds',
+);
 
-export const VALID_SCREEN_IDS: ReadonlySet<ScreenId> = new Set([
-  'reflect',
-  'light-screen',
-  'aurora-veil',
-]);
+export const VALID_TERRAIN_IDS: ReadonlySet<TerrainId> = strSet(
+  'none grassy electric psychic misty',
+);
 
-export const VALID_REACTION_CHOICES: ReadonlySet<PendingReactionChoice> = new Set([
-  'dodge',
-  'clash',
-  'reaction_move',
-  'take_hit',
-]);
+export const VALID_SCREEN_IDS: ReadonlySet<ScreenId> = strSet(
+  'reflect light-screen aurora-veil',
+);
+
+export const VALID_REACTION_CHOICES: ReadonlySet<PendingReactionChoice> = strSet(
+  'dodge clash reaction_move take_hit',
+);
 
 export type PendingReactionExtendedChoice = NonNullable<
   PendingReactionPrompt['reactionChoice']
 >;
 
-export const VALID_EXTENDED_REACTION_CHOICES = new Set<PendingReactionExtendedChoice>([
-  'dodge',
-  'clash',
-  'reaction_move',
-  'take_hit',
-  'shield',
-  'auto_immune',
-]);
+export const VALID_EXTENDED_REACTION_CHOICES = strSet<PendingReactionExtendedChoice>(
+  'dodge clash reaction_move take_hit shield auto_immune',
+);
 
-export const VALID_BATTLE_FORMATS = new Set<BattleFormat>(['1v1', '2v2', 'horde']);
+export const VALID_BATTLE_FORMATS = strSet<BattleFormat>('1v1 2v2 horde');
 
-export const VALID_REDIRECTION_KINDS = new Set<TargetRedirectionKind>([
-  'follow_me',
-  'rage_powder',
-  'bodyguard',
-]);
+export const VALID_REDIRECTION_KINDS = strSet<TargetRedirectionKind>(
+  'follow_me rage_powder bodyguard',
+);
 
 export const MAX_ACTIVE_TEAM_SIZE = 6;
 
@@ -615,34 +591,15 @@ export function createClearedBattlefield(
     ballFetchTriggeredByRefIds: [],
   };
   const record = cleaned as unknown as Record<string, unknown>;
-  delete record.attackerTransform;
-  delete record.defenderTransform;
-  delete record.transformsByRefId;
-  delete record.mustRechargeByRefId;
-  delete record.dynamaxUsedInBattle;
-  delete record.dynamaxUsedByTrainerId;
-  delete record.teraUsedInBattle;
-  delete record.teraUsedByTrainerId;
-  delete record.zMoveUsedInBattle;
-  delete record.zMoveUsedByTrainerId;
-  delete record.attackerCover;
-  delete record.defenderCover;
-  delete record.envChallenge;
-  delete record.weatherRoundsLeft;
-  delete record.terrainRoundsLeft;
-  delete record.screenRoundsLeft;
-  delete record.attackerTailwindRounds;
-  delete record.defenderTailwindRounds;
-  delete record.trickRoomActive;
+  for (const k of 'attackerTransform defenderTransform transformsByRefId mustRechargeByRefId dynamaxUsedInBattle dynamaxUsedByTrainerId teraUsedInBattle teraUsedByTrainerId zMoveUsedInBattle zMoveUsedByTrainerId attackerCover defenderCover envChallenge weatherRoundsLeft terrainRoundsLeft screenRoundsLeft attackerTailwindRounds defenderTailwindRounds trickRoomActive'.split(' ')) {
+    delete record[k];
+  }
   return cleaned;
 }
 
-export const REACTION_ACTION_CONSUMING_CHOICES = new Set<PendingReactionExtendedChoice>([
-  'dodge',
-  'clash',
-  'reaction_move',
-  'shield',
-]);
+export const REACTION_ACTION_CONSUMING_CHOICES = strSet<PendingReactionExtendedChoice>(
+  'dodge clash reaction_move shield',
+);
 
 export const EXTENDED_REACTION_CHOICE_LABEL: Record<
   PendingReactionExtendedChoice,
@@ -711,16 +668,57 @@ export function buildSyntheticTrainerFromRoomPlayer(entry: RoomPlayerEntry): Tra
   });
 }
 
-export const VALID_CONTEST_PHASES: ReadonlySet<ContestState['phase']> = new Set([
-  'setup',
-  'introduction',
-  'appeal',
-  'results',
-]);
+export const VALID_CONTEST_PHASES: ReadonlySet<ContestState['phase']> = strSet(
+  'setup introduction appeal results',
+);
 
 export const MAX_ROOM_PLAYER_MONEY = 999_999_999;
-
 export const MAX_ROOM_PLAYER_MEGA_CHARGES = 10;
+
+export const PLAYER_BOUNDS = {
+  money: MAX_ROOM_PLAYER_MONEY,
+  megaCharges: MAX_ROOM_PLAYER_MEGA_CHARGES,
+  badges: 100,
+  team: 12,
+  pcBox: 300,
+  inventory: 300,
+  eggs: 60,
+  ribbons: 100,
+  badgeList: 100,
+  bond: 5,
+} as const;
+
+export const FORBIDDEN_RECORD_KEYS = strSet('__proto__ constructor prototype');
+
+export function clampNonNegativeBoundedInt(
+  value: unknown,
+  max = Infinity,
+  fallback = 0,
+): number {
+  return typeof value === 'number' && Number.isFinite(value)
+    ? Math.max(0, Math.min(max, Math.floor(value)))
+    : fallback;
+}
+
+export function sanitizeBoundedInventory(
+  raw: unknown,
+  keepZero = false,
+): Record<string, number> {
+  const out: Record<string, number> = {};
+  if (!isPlainObject(raw)) return out;
+  let n = 0;
+  for (const [k, v] of Object.entries(raw)) {
+    if (n >= PLAYER_BOUNDS.inventory) break;
+    if (!FORBIDDEN_RECORD_KEYS.has(k) && k.trim() && typeof v === 'number' && Number.isFinite(v)) {
+      const q = Math.max(0, Math.floor(v));
+      if (keepZero || q > 0) {
+        out[k] = q;
+        n += 1;
+      }
+    }
+  }
+  return out;
+}
 
 export interface RoomNameConflict {
   existingPlayerId: string;

@@ -146,6 +146,9 @@ export interface DerivedPokemonStats {
   pain: PainPenalizationInfo;
 }
 
+const finiteOr = (v: unknown, fb = 0): number =>
+  typeof v === 'number' && Number.isFinite(v) ? v : fb;
+
 export function getEffectivePhysicalAttribute(
   pokemon: PokemonInstance,
   attr: PhysicalAttributeKey,
@@ -169,7 +172,7 @@ export function getEffectivePhysicalAttribute(
     else if (attr === 'special') effectiveAttr = 'insight';
     else if (attr === 'insight') effectiveAttr = 'special';
   }
-  const base = pokemon.attributes?.[effectiveAttr] ?? 1;
+  const base = finiteOr(pokemon.attributes?.[effectiveAttr], 1);
   const held = isHeldItemActive(pokemon)
     ? getHeldItemEffect(pokemon.heldItem)
     : undefined;
@@ -345,10 +348,10 @@ export function calculateDerivedStats(
 ): DerivedPokemonStats {
   const rankCfg = getRankConfig(pokemon.rank);
   const alphaHpBonus = pokemon.isAlpha ? 2 : 0;
-  const vitaminHpBonus = pokemon.vitaminHpBonus ?? 0;
-  const vitaminDefenseBonus = pokemon.vitaminDefenseBonus ?? 0;
-  const vitaminSpDefenseBonus = pokemon.vitaminSpDefenseBonus ?? 0;
-  const vitaminWillBonus = pokemon.vitaminWillBonus ?? 0;
+  const vitaminHpBonus = finiteOr(pokemon.vitaminHpBonus);
+  const vitaminDefenseBonus = finiteOr(pokemon.vitaminDefenseBonus);
+  const vitaminSpDefenseBonus = finiteOr(pokemon.vitaminSpDefenseBonus);
+  const vitaminWillBonus = finiteOr(pokemon.vitaminWillBonus);
   const held = isHeldItemActive(pokemon)
     ? getHeldItemEffect(pokemon.heldItem)
     : undefined;
@@ -361,24 +364,29 @@ export function calculateDerivedStats(
   const isBladeStance =
     hasAbility(pokemon, 'accendilotta', 'stance-change') &&
     Boolean(pokemon.bladeFormeActive);
-  const effectiveVitalityForDef = isBladeStance
-    ? pokemon.attributes.strength
-    : pokemon.attributes.vitality;
-  const effectiveInsightForDef = isBladeStance
-    ? pokemon.attributes.special
-    : pokemon.attributes.insight;
+  const effectiveVitalityForDef = finiteOr(
+    isBladeStance ? pokemon.attributes?.strength : pokemon.attributes?.vitality,
+    1,
+  );
+  const effectiveInsightForDef = finiteOr(
+    isBladeStance ? pokemon.attributes?.special : pokemon.attributes?.insight,
+    1,
+  );
 
   const useInsightForMaxHp =
     defenseMode === 'videogame' &&
     pokemon.option2HpAttribute === 'insight' &&
     species.attributes.insight.max > species.attributes.vitality.max;
-  const maxHpAttributeValue = useInsightForMaxHp
-    ? (pokemon.transformedState?.originalAttributes.insight ??
-      pokemon.attributes.insight)
-    : (pokemon.transformedState?.originalAttributes.vitality ??
-      pokemon.attributes.vitality);
+  const maxHpAttributeValue = finiteOr(
+    useInsightForMaxHp
+      ? (pokemon.transformedState?.originalAttributes?.insight ??
+        pokemon.attributes?.insight)
+      : (pokemon.transformedState?.originalAttributes?.vitality ??
+        pokemon.attributes?.vitality),
+    1,
+  );
   const maxHp =
-    species.baseHp +
+    finiteOr(species.baseHp, 1) +
     maxHpAttributeValue +
     alphaHpBonus +
     vitaminHpBonus +
@@ -391,8 +399,9 @@ export function calculateDerivedStats(
   )
     ? 1
     : 0;
+  const insightAttr = finiteOr(pokemon.attributes?.insight, 1);
   const maxWill =
-    pokemon.attributes.insight +
+    insightAttr +
     3 +
     rankCfg.flatStatBonus +
     vitaminWillBonus +
@@ -495,27 +504,28 @@ export function calculateDerivedStats(
 
   const baseInitiative =
     effectiveDexterity +
-    (pokemon.skills.alert ?? 0) +
+    finiteOr(pokemon.skills?.alert) +
     rankCfg.flatStatBonus +
     (held?.bonusInitiative ?? 0);
 
   const evasionPool =
     effectiveDexterity +
-    (pokemon.skills.evasion ?? 0) +
+    finiteOr(pokemon.skills?.evasion) +
     rankCfg.skillRollBonusDice;
 
+  const clashSkill = finiteOr(pokemon.skills?.clash);
   const clashPhysicalPool =
     effectiveStrength +
-    (pokemon.skills.clash ?? 0) +
+    clashSkill +
     rankCfg.skillRollBonusDice;
 
   const clashSpecialPool =
     effectiveSpecial +
-    (pokemon.skills.clash ?? 0) +
+    clashSkill +
     rankCfg.skillRollBonusDice;
 
-  const maxKnownMoves = pokemon.attributes.insight + 3;
-  const pain = getPainPenalization(pokemon.currentHp, maxHp);
+  const maxKnownMoves = insightAttr + 3;
+  const pain = getPainPenalization(finiteOr(pokemon.currentHp), maxHp);
 
   return {
     maxHp,

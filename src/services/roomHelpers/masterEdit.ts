@@ -32,11 +32,12 @@ import {
 import {
   ARENA_DEPLOYED_GUARD_ERROR,
   DEFAULT_ROOM_PLAYER_MONEY,
-  MAX_ROOM_PLAYER_MEGA_CHARGES,
-  MAX_ROOM_PLAYER_MONEY,
+  PLAYER_BOUNDS,
+  clampNonNegativeBoundedInt,
   generatePatchId,
   isPlainObject,
   makeLocalLogEntry,
+  sanitizeBoundedInventory,
   sanitizeFiniteInt,
   stripUndefined,
   type RoomDocument,
@@ -492,52 +493,33 @@ export function applyMasterUpdatePlayerTrainerInRoomDoc(
     assign('trainerRank', trainerPatch.trainerRank);
   }
   if (trainerPatch.money !== undefined) {
-    assign(
-      'money',
-      Math.min(MAX_ROOM_PLAYER_MONEY, Math.max(0, sanitizeFiniteInt(trainerPatch.money))),
-    );
+    assign('money', clampNonNegativeBoundedInt(trainerPatch.money, PLAYER_BOUNDS.money));
   } else if (
     typeof trainerPatch.moneyDelta === 'number' &&
     Number.isFinite(trainerPatch.moneyDelta) &&
     Math.trunc(trainerPatch.moneyDelta) !== 0
   ) {
-    const baseMoney = Math.min(
-      MAX_ROOM_PLAYER_MONEY,
-      Math.max(
-        0,
-        sanitizeFiniteInt(entry.money ?? DEFAULT_ROOM_PLAYER_MONEY),
+    const baseMoney = clampNonNegativeBoundedInt(
+      entry.money ?? DEFAULT_ROOM_PLAYER_MONEY,
+      PLAYER_BOUNDS.money,
+    );
+    assign(
+      'money',
+      clampNonNegativeBoundedInt(
+        baseMoney + Math.trunc(trainerPatch.moneyDelta),
+        PLAYER_BOUNDS.money,
       ),
     );
-    const nextMoney = Math.min(
-      MAX_ROOM_PLAYER_MONEY,
-      Math.max(0, baseMoney + Math.trunc(trainerPatch.moneyDelta)),
-    );
-    assign('money', nextMoney);
   }
 
   if (isPlainObject(trainerPatch.inventory)) {
-    const cleanInv: Record<string, number> = {};
-    for (const [itemId, qty] of Object.entries(trainerPatch.inventory)) {
-      const safeQty = sanitizeFiniteInt(qty);
-      if (itemId.trim().length > 0 && safeQty > 0) {
-        cleanInv[itemId] = safeQty;
-      }
-    }
-    assign('inventory', cleanInv);
+    assign('inventory', sanitizeBoundedInventory(trainerPatch.inventory));
   } else if (
     isPlainObject(trainerPatch.inventoryDeltas) ||
     (Array.isArray(trainerPatch.removeInventoryItemIds) &&
       trainerPatch.removeInventoryItemIds.length > 0)
   ) {
-    const cleanInv: Record<string, number> = {};
-    if (isPlainObject(entry.inventory)) {
-      for (const [itemId, qty] of Object.entries(entry.inventory)) {
-        const safeQty = sanitizeFiniteInt(qty);
-        if (itemId.trim().length > 0 && safeQty > 0) {
-          cleanInv[itemId] = safeQty;
-        }
-      }
-    }
+    const cleanInv = sanitizeBoundedInventory(entry.inventory);
     let invChanged = false;
     if (isPlainObject(trainerPatch.inventoryDeltas)) {
       for (const [itemId, rawDelta] of Object.entries(trainerPatch.inventoryDeltas)) {
@@ -554,7 +536,10 @@ export function applyMasterUpdatePlayerTrainerInRoomDoc(
             delete cleanInv[cleanId];
             invChanged = true;
           }
-        } else {
+        } else if (
+          cleanId in cleanInv ||
+          Object.keys(cleanInv).length < PLAYER_BOUNDS.inventory
+        ) {
           cleanInv[cleanId] = nextQty;
           invChanged = true;
         }
@@ -578,28 +563,24 @@ export function applyMasterUpdatePlayerTrainerInRoomDoc(
   if (trainerPatch.megaCharges !== undefined) {
     assign(
       'megaCharges',
-      Math.min(
-        MAX_ROOM_PLAYER_MEGA_CHARGES,
-        Math.max(0, sanitizeFiniteInt(trainerPatch.megaCharges)),
-      ),
+      clampNonNegativeBoundedInt(trainerPatch.megaCharges, PLAYER_BOUNDS.megaCharges),
     );
   } else if (
     typeof trainerPatch.megaChargesDelta === 'number' &&
     Number.isFinite(trainerPatch.megaChargesDelta) &&
     Math.trunc(trainerPatch.megaChargesDelta) !== 0
   ) {
-    const baseCharges = Math.min(
-      MAX_ROOM_PLAYER_MEGA_CHARGES,
-      Math.max(
-        0,
-        sanitizeFiniteInt(entry.megaCharges ?? MAX_ROOM_PLAYER_MEGA_CHARGES),
+    const baseCharges = clampNonNegativeBoundedInt(
+      entry.megaCharges ?? PLAYER_BOUNDS.megaCharges,
+      PLAYER_BOUNDS.megaCharges,
+    );
+    assign(
+      'megaCharges',
+      clampNonNegativeBoundedInt(
+        baseCharges + Math.trunc(trainerPatch.megaChargesDelta),
+        PLAYER_BOUNDS.megaCharges,
       ),
     );
-    const nextCharges = Math.min(
-      MAX_ROOM_PLAYER_MEGA_CHARGES,
-      Math.max(0, baseCharges + Math.trunc(trainerPatch.megaChargesDelta)),
-    );
-    assign('megaCharges', nextCharges);
   }
 
   if (isPlainObject(trainerPatch.pokedex)) {
@@ -607,7 +588,10 @@ export function applyMasterUpdatePlayerTrainerInRoomDoc(
   }
 
   if (Array.isArray(trainerPatch.eggs)) {
-    assign('eggs', normalizePokemonEggs(trainerPatch.eggs));
+    assign(
+      'eggs',
+      normalizePokemonEggs(trainerPatch.eggs).slice(0, PLAYER_BOUNDS.eggs),
+    );
   } else if (
     typeof trainerPatch.removeEggId === 'string' &&
     trainerPatch.removeEggId.trim().length > 0
@@ -615,7 +599,7 @@ export function applyMasterUpdatePlayerTrainerInRoomDoc(
     const prevEggs = Array.isArray(entry.eggs) ? entry.eggs : [];
     const nextEggs = prevEggs.filter((e) => e.id !== trainerPatch.removeEggId);
     if (nextEggs.length !== prevEggs.length) {
-      assign('eggs', nextEggs);
+      assign('eggs', nextEggs.slice(0, PLAYER_BOUNDS.eggs));
     }
   }
 
@@ -625,14 +609,21 @@ export function applyMasterUpdatePlayerTrainerInRoomDoc(
       trainerPatch.ribbons
         .filter((r): r is string => typeof r === 'string')
         .map((r) => r.trim())
-        .filter((r) => r.length > 0),
+        .filter((r) => r.length > 0)
+        .slice(0, PLAYER_BOUNDS.ribbons),
     );
   } else if (
     typeof trainerPatch.addRibbon === 'string' &&
     trainerPatch.addRibbon.trim().length > 0
   ) {
     const prevRibbons = Array.isArray(entry.ribbons) ? entry.ribbons : [];
-    assign('ribbons', [...prevRibbons, trainerPatch.addRibbon.trim()]);
+    assign(
+      'ribbons',
+      [...prevRibbons, trainerPatch.addRibbon.trim()].slice(
+        0,
+        PLAYER_BOUNDS.ribbons,
+      ),
+    );
   } else if (
     isPlainObject(trainerPatch.removeRibbon) &&
     typeof trainerPatch.removeRibbon.name === 'string'
@@ -660,10 +651,15 @@ export function applyMasterUpdatePlayerTrainerInRoomDoc(
     }
   }
 
+  const clampBadges = (v: unknown): number =>
+    clampNonNegativeBoundedInt(v, PLAYER_BOUNDS.badges);
   if (Array.isArray(trainerPatch.badgeList)) {
     assign(
       'badgeList',
-      trainerPatch.badgeList.filter(isPlainObject) as unknown as TrainerBadge[],
+      (trainerPatch.badgeList.filter(isPlainObject) as unknown as TrainerBadge[]).slice(
+        0,
+        PLAYER_BOUNDS.badgeList,
+      ),
     );
     badgeTouched = true;
   } else if (
@@ -672,10 +668,7 @@ export function applyMasterUpdatePlayerTrainerInRoomDoc(
     trainerPatch.addBadge.name.trim().length > 0
   ) {
     const prevList = Array.isArray(entry.badgeList) ? entry.badgeList : [];
-    const prevCount = Math.max(
-      sanitizeFiniteInt(entry.badges ?? 0),
-      prevList.length,
-    );
+    const prevCount = clampBadges(Math.max(clampBadges(entry.badges), prevList.length));
     const badgeId =
       typeof trainerPatch.addBadge.id === 'string' &&
       trainerPatch.addBadge.id.trim().length > 0
@@ -691,38 +684,35 @@ export function applyMasterUpdatePlayerTrainerInRoomDoc(
       name: trainerPatch.addBadge.name.trim(),
       ...(cleanGym !== undefined ? { gym: cleanGym } : {}),
     };
-    const nextList = [...prevList, nextBadge];
+    const nextList = [...prevList, nextBadge].slice(0, PLAYER_BOUNDS.badgeList);
     assign('badgeList', nextList);
-    assign('badges', Math.max(prevCount + 1, nextList.length));
+    assign('badges', clampBadges(Math.max(prevCount + 1, nextList.length)));
     badgeTouched = true;
   } else if (
     typeof trainerPatch.removeBadgeId === 'string' &&
     trainerPatch.removeBadgeId.trim().length > 0
   ) {
     const prevList = Array.isArray(entry.badgeList) ? entry.badgeList : [];
-    const prevCount = Math.max(
-      sanitizeFiniteInt(entry.badges ?? 0),
-      prevList.length,
-    );
+    const prevCount = clampBadges(Math.max(clampBadges(entry.badges), prevList.length));
     const nextList = prevList.filter((b) => b.id !== trainerPatch.removeBadgeId);
     if (nextList.length !== prevList.length) {
       assign('badgeList', nextList);
-      assign('badges', Math.max(nextList.length, prevCount - 1));
+      assign('badges', clampBadges(Math.max(nextList.length, prevCount - 1)));
       badgeTouched = true;
     }
   }
 
   if (trainerPatch.badges !== undefined) {
-    assign('badges', Math.max(0, sanitizeFiniteInt(trainerPatch.badges)));
+    assign('badges', clampBadges(trainerPatch.badges));
     badgeTouched = true;
   }
 
   const effectiveBadgeListLen = Array.isArray(nextEntry.badgeList)
     ? nextEntry.badgeList.length
     : 0;
-  const currentBadges = Math.max(0, sanitizeFiniteInt(nextEntry.badges ?? 0));
+  const currentBadges = clampBadges(nextEntry.badges);
   if (badgeTouched && currentBadges < effectiveBadgeListLen) {
-    assign('badges', effectiveBadgeListLen);
+    assign('badges', clampBadges(effectiveBadgeListLen));
   }
 
   if (isPlainObject(trainerPatch.trainerSheetPatch)) {

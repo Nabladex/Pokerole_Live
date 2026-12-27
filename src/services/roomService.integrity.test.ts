@@ -1250,4 +1250,126 @@ describe('Transactional field-aware merge in syncPlayerEntry and liveRoomRuntime
       pokeball: 6,
     });
   });
+
+  it('clamps numeric scalars and caps collection sizes in sanitizePlayerFieldsForSync', () => {
+    const oversizedInventory = Object.fromEntries(
+      Array.from({ length: 320 }, (_, i) => [`item-${i}`, i === 0 ? 9999999999 : 2]),
+    );
+    const oversizedTeam = Array.from({ length: 15 }, (_, i) =>
+      makeTestPokemon(`team-${i}`, `Team ${i}`),
+    );
+    const oversizedPcBox = Array.from({ length: 310 }, (_, i) =>
+      makeTestPokemon(`box-${i}`, `Box ${i}`),
+    );
+    const oversizedEggs = Array.from({ length: 70 }, (_, i) => ({
+      id: `egg-${i}`,
+      label: `Uovo ${i}`,
+      totalDays: 5,
+      daysRemaining: 3,
+      createdAt: 1000 + i,
+    }));
+    const oversizedRibbons = Array.from({ length: 110 }, (_, i) => `Fiocco ${i}`);
+    const oversizedBadgeList = Array.from({ length: 110 }, (_, i) => ({
+      id: `badge-${i}`,
+      name: `Medaglia ${i}`,
+    }));
+
+    const entry = makeAliceEntry({
+      money: 5_000_000_000,
+      megaCharges: 99,
+      badges: 250,
+      team: oversizedTeam,
+      pcBox: oversizedPcBox,
+      inventory: oversizedInventory,
+      eggs: oversizedEggs,
+      ribbons: oversizedRibbons,
+      badgeList: oversizedBadgeList,
+    });
+
+    const fields = buildPlayerSyncSubcollectionFields(entry, null);
+    expect(fields.money).toBe(999_999_999);
+    expect(fields.megaCharges).toBe(10);
+    expect(fields.badges).toBe(100);
+    expect((fields.team as PokemonInstance[]).length).toBe(6);
+    expect((fields.pcBox as PokemonInstance[]).length).toBe(300);
+    expect(Object.keys(fields.inventory as Record<string, number>).length).toBe(300);
+    expect((fields.eggs as unknown[]).length).toBe(60);
+    expect((fields.ribbons as unknown[]).length).toBe(100);
+    expect((fields.badgeList as unknown[]).length).toBe(100);
+
+    // Without pcBox in payload, team still caps at 12 (Firestore rule parity)
+    const teamOnlyEntry = makeAliceEntry({
+      team: oversizedTeam,
+      pcBox: undefined,
+    });
+    const teamOnlyFields = buildPlayerSyncSubcollectionFields(teamOnlyEntry, null);
+    expect((teamOnlyFields.team as PokemonInstance[]).length).toBe(12);
+  });
+
+  it('guards Infinity and enforces upper bounds in mergePlayerEntryThreeWay for scalars and inventory', () => {
+    const base = makeAliceEntry({
+      money: 1000,
+      megaCharges: 3,
+      badges: 2,
+      inventory: { potion: 2, 'poke-ball': 5 },
+    });
+    const remote: RoomPlayerEntry = {
+      ...structuredClone(base),
+      money: 2000,
+      megaCharges: 5,
+      badges: 4,
+      inventory: { potion: 4, 'poke-ball': 5, antidote: 3 },
+      updatedAt: 1500,
+      lastPatchId: 'patch-remote-inf',
+    };
+    const localInf: RoomPlayerEntry = {
+      ...structuredClone(base),
+      money: Number.POSITIVE_INFINITY,
+      megaCharges: Number.NEGATIVE_INFINITY,
+      badges: Number.POSITIVE_INFINITY,
+      inventory: {
+        potion: Number.POSITIVE_INFINITY,
+        'poke-ball': Number.NaN,
+        superpotion: 2,
+      },
+      updatedAt: 2000,
+      lastPatchId: 'patch-local-inf',
+    };
+
+    const merged = mergePlayerEntryThreeWay(base, localInf, remote);
+    expect(merged.money).toBe(2000);
+    expect(merged.megaCharges).toBe(5);
+    expect(merged.badges).toBe(4);
+    expect(merged.inventory).toEqual({
+      potion: 4,
+      'poke-ball': 5,
+      antidote: 3,
+      superpotion: 2,
+    });
+    for (const qty of Object.values(merged.inventory ?? {})) {
+      expect(Number.isFinite(qty)).toBe(true);
+    }
+
+    // Non-conflicting branch (remote === base) still enforces upper bounds
+    const localOverCap: RoomPlayerEntry = {
+      ...structuredClone(base),
+      money: 2_000_000_000,
+      megaCharges: 50,
+      badges: 150,
+      inventory: Object.fromEntries(
+        Array.from({ length: 315 }, (_, i) => [`inv-${i}`, 1]),
+      ),
+      updatedAt: 2100,
+      lastPatchId: 'patch-local-cap',
+    };
+    const mergedOverCap = mergePlayerEntryThreeWay(
+      base,
+      localOverCap,
+      structuredClone(base),
+    );
+    expect(mergedOverCap.money).toBe(999_999_999);
+    expect(mergedOverCap.megaCharges).toBe(10);
+    expect(mergedOverCap.badges).toBe(100);
+    expect(Object.keys(mergedOverCap.inventory ?? {}).length).toBe(300);
+  });
 });

@@ -3,7 +3,11 @@ import type {
   StatModifierChannels,
   StatModifiers,
 } from '../../types';
-import { isPlainObject } from './shared';
+import {
+  FORBIDDEN_RECORD_KEYS,
+  clampNonNegativeBoundedInt,
+  isPlainObject,
+} from './shared';
 
 export const MIN_STAT_STAGE = -6;
 export const MAX_STAT_STAGE = 6;
@@ -36,9 +40,7 @@ const NON_NEG_ROLL_KEYS: ReadonlySet<string> = new Set(
   ),
 );
 
-function isForbiddenKey(key: string): boolean {
-  return key === '__proto__' || key === 'constructor' || key === 'prototype';
-}
+const isForbiddenKey = (key: string): boolean => FORBIDDEN_RECORD_KEYS.has(key);
 
 export function isFiniteNumber(value: unknown): value is number {
   return typeof value === 'number' && Number.isFinite(value);
@@ -55,15 +57,7 @@ export function clampFiniteInt(
     : fallback;
 }
 
-export function clampNonNegativeInt(
-  value: unknown,
-  max: number,
-  fallback = 0,
-): number {
-  return isFiniteNumber(value)
-    ? Math.max(0, Math.min(max, Math.floor(value)))
-    : fallback;
-}
+export const clampNonNegativeInt = clampNonNegativeBoundedInt;
 
 export function clampStatStage(value: unknown, fallback = 0): number {
   return clampFiniteInt(value, MIN_STAT_STAGE, MAX_STAT_STAGE, fallback);

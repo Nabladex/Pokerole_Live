@@ -276,7 +276,7 @@ service cloud.firestore {
 
         allow get, list: if isSignedIn();
 
-        allow create: if isParentRoomMaster()
+        allow create: if (isParentRoomMaster() && validPlayerSchemaBounds(request.resource.data))
           || (
             isSignedIn()
             && !isParentRoomLegacyUnbound()
@@ -332,7 +332,7 @@ service cloud.firestore {
             )
           );
 
-        allow update: if isParentRoomMaster()
+        allow update: if (isParentRoomMaster() && validPlayerSchemaBounds(request.resource.data))
           || (
             isSignedIn()
             && !isParentRoomLegacyUnbound()

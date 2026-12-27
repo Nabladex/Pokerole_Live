@@ -5,6 +5,7 @@ import {
   applyCombatHitResolutionInRoomDoc,
   applyCombatantSwitchInRoomDoc,
   applyMultiKoReplacementsInArena,
+  completeBattleWithRewardsInRoomDoc,
   resolveCombatHitResolutionState,
   resolveEndRoundCommitState,
 } from './combat';
@@ -454,6 +455,43 @@ describe('roomHelpers/combat', () => {
       expect(res.nextArena.modifierChannelsByRefId).toEqual({
         'p2:b1': { special: { buff: 1, debuff: 0 } },
       });
+    });
+  });
+
+  describe('completeBattleWithRewardsInRoomDoc', () => {
+    it('caps rewarded player money at 999,999,999 and ignores non-finite moneyDelta', () => {
+      const doc = makeTestRoomDoc();
+      doc.players.plr_alice.money = 999_999_900;
+
+      const capped = completeBattleWithRewardsInRoomDoc(
+        doc,
+        {
+          grantRewards: true,
+          cleanArena: true,
+          moneyDelta: 5000,
+          trainingPointsDelta: 2,
+          targetPlayerIds: ['plr_alice'],
+        },
+        () => 'patch-reward-cap',
+        1700000020000,
+      );
+
+      expect(capped.firestoreFields['players.plr_alice.money']).toBe(999_999_999);
+
+      const nonFinite = completeBattleWithRewardsInRoomDoc(
+        doc,
+        {
+          grantRewards: true,
+          cleanArena: true,
+          moneyDelta: Number.POSITIVE_INFINITY,
+          trainingPointsDelta: Number.NaN,
+          targetPlayerIds: ['plr_alice'],
+        },
+        () => 'patch-reward-nan',
+        1700000021000,
+      );
+
+      expect(nonFinite.firestoreFields['players.plr_alice.money']).toBeUndefined();
     });
   });
 });

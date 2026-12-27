@@ -2138,5 +2138,71 @@ test('enforces global intent kind allowlist, top-level key restrictions, payload
   );
 });
 
+test('Master player subcollection create/update enforces validPlayerSchemaBounds and prevents non-master lockout', async () => {
+  const masterDb = testEnv.authenticatedContext(MASTER_UID).firestore();
+  const p1Db = testEnv.authenticatedContext(PLAYER1_UID).firestore();
+  const p1Ref = doc(masterDb, 'rooms', ROOM_CODE, 'players', 'player-1');
+
+  const makeArray = (len, prefix) =>
+    Array.from({ length: len }, (_, i) => ({ id: `${prefix}-${i}` }));
+  const makeInventory = (len) =>
+    Object.fromEntries(Array.from({ length: len }, (_, i) => [`item-${i}`, 1]));
+
+  // 1. Master updates exceeding schema bounds are rejected
+  const overBoundUpdates = [
+    { money: 1_000_000_000 },
+    { money: -1 },
+    { megaCharges: 11 },
+    { megaCharges: -1 },
+    { badges: 101 },
+    { badges: -1 },
+    { team: makeArray(13, 'mon') },
+    { pcBox: makeArray(301, 'box') },
+    { inventory: makeInventory(301) },
+    { eggs: makeArray(61, 'egg') },
+    { ribbons: makeArray(101, 'rib') },
+    { badgeList: makeArray(101, 'badge') },
+  ];
+  for (const patch of overBoundUpdates) {
+    await assertFails(updateDoc(p1Ref, patch));
+  }
+
+  // 2. Master create exceeding schema bounds is rejected
+  await assertFails(
+    setDoc(doc(masterDb, 'rooms', ROOM_CODE, 'players', 'player-overbound'), {
+      ...buildPlayerDoc('player-overbound', 'uid-overbound', 'Overbound'),
+      badges: 101,
+    }),
+  );
+
+  // 3. Master create & update at exact schema bounds succeed
+  const exactBoundFields = {
+    money: 999_999_999,
+    megaCharges: 10,
+    badges: 100,
+    team: makeArray(12, 'mon'),
+    pcBox: makeArray(300, 'box'),
+    inventory: makeInventory(300),
+    eggs: makeArray(60, 'egg'),
+    ribbons: makeArray(100, 'rib'),
+    badgeList: makeArray(100, 'badge'),
+  };
+  await assertSucceeds(updateDoc(p1Ref, exactBoundFields));
+  await assertSucceeds(
+    setDoc(doc(masterDb, 'rooms', ROOM_CODE, 'players', 'player-at-cap'), {
+      ...buildPlayerDoc('player-at-cap', 'uid-at-cap', 'AtCap'),
+      ...exactBoundFields,
+    }),
+  );
+
+  // 4. Subsequent non-master player sync update still succeeds (no lockout)
+  await assertSucceeds(
+    updateDoc(doc(p1Db, 'rooms', ROOM_CODE, 'players', 'player-1'), {
+      trainerName: 'Ash Post-Master-Cap',
+      updatedAt: 5000,
+    }),
+  );
+});
+
 
 
