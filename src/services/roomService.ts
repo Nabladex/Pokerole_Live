@@ -8644,6 +8644,7 @@ export async function validateAndApplyRoomIntent(
               typeof payload.fallbackWildRefId === 'string'
                 ? payload.fallbackWildRefId
                 : undefined,
+            allowMasterOverride: false,
           },
           intentTxOptions,
         );

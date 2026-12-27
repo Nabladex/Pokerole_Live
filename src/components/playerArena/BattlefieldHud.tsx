@@ -1096,6 +1096,19 @@ export function BattlefieldDialogueBox({
     isSupportOrZeroPowerMove,
   } = ctx;
 
+  const catcherPlayerId =
+    typeof p.captureResult?.catcherPlayerId === 'string' &&
+    p.captureResult.catcherPlayerId.trim().length > 0
+      ? p.captureResult.catcherPlayerId.trim()
+      : null;
+  const canClaimCaught =
+    p.captureResult?.outcome === 'caught' &&
+    Boolean(p.captureResult.caughtPokemon) &&
+    (!p.isLive ||
+      Boolean(p.isRoomMaster) ||
+      !catcherPlayerId ||
+      catcherPlayerId === p.roomPlayerId);
+
   // Fascia centrale: box di dialogo
   return (
     <section
@@ -1263,8 +1276,7 @@ export function BattlefieldDialogueBox({
                 )}
               </>
             ))}
-            {p.captureResult?.outcome === 'caught' &&
-              p.captureResult.caughtPokemon && (
+            {canClaimCaught && (
                 <button
                   type="button"
                   disabled={isAddingCaught}

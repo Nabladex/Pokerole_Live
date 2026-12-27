@@ -192,6 +192,7 @@ export interface CaptureAttemptResult {
   caughtPokemon: PokemonInstance | null;
   capturedWildInstanceId?: string;
   capturedWildRefId?: string;
+  catcherPlayerId?: string;
   summaryText: string;
 }
 

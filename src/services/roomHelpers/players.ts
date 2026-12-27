@@ -440,6 +440,7 @@ export function applyCaughtPokemonInRoomDoc(
 export interface ClaimCapturedWildOptions {
   fallbackWildInstanceId?: string | null;
   fallbackWildRefId?: string | null;
+  allowMasterOverride?: boolean;
 }
 
 export interface ApplyClaimCapturedWildResult {
@@ -538,6 +539,43 @@ export function applyClaimCapturedWildInRoomDoc(
       reason:
         'Nessun Pokémon catturato da riscattare (già aggiunto da un altro giocatore o non disponibile).',
     };
+  }
+
+  const allowMasterOverride = Boolean(options.allowMasterOverride);
+  const catcherPlayerId =
+    typeof captureResult.catcherPlayerId === 'string' &&
+    captureResult.catcherPlayerId.trim().length > 0
+      ? captureResult.catcherPlayerId.trim()
+      : null;
+  if (!allowMasterOverride) {
+    if (catcherPlayerId && catcherPlayerId !== playerId) {
+      return {
+        ok: false,
+        reason:
+          'Solo il giocatore che ha catturato questo Pokémon può riscattarlo.',
+      };
+    }
+    if (!catcherPlayerId && isBattleActiveInRoomDoc(normalized)) {
+      const isParticipant =
+        isPlayerActiveBattleParticipantInRoomDoc(normalized, playerId) ||
+        [
+          normalized.arena.attackerId,
+          normalized.arena.defenderId,
+          ...(normalized.arena.battlefield?.allySideIds ?? []),
+          ...(normalized.arena.battlefield?.foeSideIds ?? []),
+        ].some((refId) => {
+          if (typeof refId !== 'string') return false;
+          const parsed = parseCombatantRef(refId);
+          return parsed?.ownerId === playerId;
+        });
+      if (!isParticipant) {
+        return {
+          ok: false,
+          reason:
+            'Solo i partecipanti attivi alla battaglia possono riscattare questo Pokémon.',
+        };
+      }
+    }
   }
 
   const boundRefParsed =
@@ -1096,6 +1134,7 @@ export function applyAttemptWildCaptureInRoomDoc(
           capturedWildInstanceId:
             rawRes.capturedWildInstanceId ?? wildPokemon.instanceId,
           capturedWildRefId: canonicalWildRefId,
+          catcherPlayerId: playerId,
         }
       : rawRes;
 
