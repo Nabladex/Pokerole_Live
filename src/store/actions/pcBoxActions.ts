@@ -1,4 +1,5 @@
 import { markSpeciesCaught } from '../../engine/trainer';
+import { formatLocalizedTime } from '../../i18n/locale';
 import {
   addCaughtOrObtainedPokemonToLists,
   depositPokemonToPcBox as depositPokemonToPcBoxHelper,
@@ -47,9 +48,10 @@ export function giftLocalPokemon(
   const sourceSuffix = sourceLabel?.trim() ? ` (${sourceLabel.trim()})` : '';
   const logEntry: CombatLogEntry = {
     id: `log-gift-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
-    timestamp: new Date().toLocaleTimeString('it-IT', {
+    timestamp: formatLocalizedTime(new Date(), {
       hour: '2-digit',
       minute: '2-digit',
+      second: '2-digit',
     }),
     round: state.arena.round,
     kind: 'info',

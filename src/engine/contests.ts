@@ -121,6 +121,8 @@ export function computeContestStandings(contest: ContestState): ContestParticipa
     if (b.totalScore !== a.totalScore) return b.totalScore - a.totalScore;
     if (b.appealScore !== a.appealScore) return b.appealScore - a.appealScore;
     if (b.introScore !== a.introScore) return b.introScore - a.introScore;
+    // Keep deterministic 'it' collation so contest standings remain identical
+    // across multiplayer clients regardless of each user's UI language.
     return a.name.localeCompare(b.name, 'it');
   });
 }
