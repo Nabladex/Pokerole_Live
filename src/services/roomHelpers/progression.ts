@@ -16,6 +16,7 @@ import {
   createPokemonEgg,
   evolvePokemon,
   executeManualNewDayTick,
+  getEvolutionReadiness,
   markSpeciesCaught,
   markSpeciesSeen,
   normalizePokedexTracker,
@@ -468,6 +469,9 @@ export interface RoomEvolutionPayload {
   keepNickname?: boolean;
   consumeHeldItem?: boolean;
   consumeInventoryItemId?: string | null;
+  masterOverride?: boolean;
+  pokedex?: PokemonSpecies[];
+  allowedTargetSpeciesIds?: readonly string[];
 }
 
 export function applyEvolutionInRoomDoc(
@@ -490,6 +494,52 @@ export function applyEvolutionInRoomDoc(
   const pokemon = player.team.find((p) => p.instanceId === payload.pokemonId);
   if (!pokemon) {
     return { ok: false, messageIt: 'Pokémon non trovato nella squadra del giocatore.' };
+  }
+
+  if (!payload.masterOverride) {
+    if (payload.oldSpecies.id === payload.newSpecies.id) {
+      return {
+        ok: false,
+        messageIt: 'La specie evolutiva deve essere diversa dalla specie attuale.',
+      };
+    }
+    if (
+      payload.oldSpecies.evolutiveStage === 'Final' ||
+      payload.oldSpecies.evolutiveStage === 'Unknown'
+    ) {
+      return {
+        ok: false,
+        messageIt:
+          payload.oldSpecies.evolutiveStage === 'Unknown'
+            ? `${payload.oldSpecies.name} ha stadio evolutivo sconosciuto e non può evolversi.`
+            : `${payload.oldSpecies.name} è già allo stadio evolutivo finale.`,
+      };
+    }
+    if (payload.allowedTargetSpeciesIds !== undefined) {
+      if (!payload.allowedTargetSpeciesIds.includes(payload.newSpecies.id)) {
+        return {
+          ok: false,
+          messageIt: `${payload.newSpecies.name} non è un'evoluzione valida per ${payload.oldSpecies.name}.`,
+        };
+      }
+    } else if (payload.pokedex && payload.pokedex.length > 0) {
+      const candidateReadiness = getEvolutionReadiness(
+        pokemon,
+        payload.oldSpecies,
+        payload.pokedex,
+        undefined,
+        { masterOverride: true },
+      );
+      const isValidCandidate = candidateReadiness.allOptions.some(
+        (opt) => opt.targetSpecies.id === payload.newSpecies.id,
+      );
+      if (!isValidCandidate) {
+        return {
+          ok: false,
+          messageIt: `${payload.newSpecies.name} non è un'evoluzione valida per ${payload.oldSpecies.name}.`,
+        };
+      }
+    }
   }
 
   if (payload.consumeInventoryItemId) {

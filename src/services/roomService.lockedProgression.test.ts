@@ -1,6 +1,13 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import type { MoveData, PokemonEgg, PokemonInstance, PokemonSpecies } from '../types';
+import type {
+  ItemData,
+  MoveData,
+  PokemonEgg,
+  PokemonInstance,
+  PokemonSpecies,
+} from '../types';
 import type { RoomDocument, RoomPlayerEntry } from './roomHelpers/shared';
+import { applyEvolutionInRoomDoc } from './roomHelpers/progression';
 import firestoreRulesText from '../../firestore.rules?raw';
 
 const firestoreMocks = vi.hoisted(() => ({
@@ -161,17 +168,237 @@ const THUNDER_SHOCK: MoveData = {
   flavorIt: '',
 } as unknown as MoveData;
 
+const CATERPIE_SPECIES: PokemonSpecies = {
+  id: 'caterpie',
+  dexNumber: 10,
+  name: 'Caterpie',
+  types: ['Bug'],
+  baseHp: 3,
+  suggestedRank: 'starter',
+  evolutiveStage: 'First',
+  evolutionInfoIt: 'Rapido (10 PA). Si evolve in Metapod.',
+  heightM: 0.3,
+  weightKg: 2.9,
+  attributes: {
+    strength: { min: 1, max: 3 },
+    dexterity: { min: 1, max: 3 },
+    vitality: { min: 1, max: 3 },
+    special: { min: 1, max: 2 },
+    insight: { min: 1, max: 2 },
+  },
+  abilities: ['shield-dust'],
+  descriptionIt: 'Bruco verde.',
+  learnset: [{ moveId: 'thunder-shock', rank: 'starter' }],
+};
+
+const METAPOD_SPECIES: PokemonSpecies = {
+  id: 'metapod',
+  dexNumber: 11,
+  name: 'Metapod',
+  types: ['Bug'],
+  baseHp: 4,
+  suggestedRank: 'rookie',
+  evolutiveStage: 'Second',
+  evolutionInfoIt: 'Rapido (10 PA). Si evolve in Butterfree.',
+  heightM: 0.7,
+  weightKg: 9.9,
+  attributes: {
+    strength: { min: 1, max: 3 },
+    dexterity: { min: 1, max: 3 },
+    vitality: { min: 2, max: 4 },
+    special: { min: 1, max: 3 },
+    insight: { min: 1, max: 3 },
+  },
+  abilities: ['shed-skin'],
+  descriptionIt: 'Bozzolo corazzato.',
+  learnset: [{ moveId: 'thunder-shock', rank: 'starter' }],
+};
+
+const ARCEUS_SPECIES: PokemonSpecies = {
+  id: 'arceus',
+  dexNumber: 493,
+  name: 'Arceus',
+  types: ['Normal'],
+  baseHp: 8,
+  suggestedRank: 'master',
+  evolutiveStage: 'Unknown',
+  evolutionInfoIt: 'Nessuna evoluzione.',
+  heightM: 3.2,
+  weightKg: 320.0,
+  attributes: {
+    strength: { min: 4, max: 9 },
+    dexterity: { min: 4, max: 9 },
+    vitality: { min: 4, max: 9 },
+    special: { min: 4, max: 9 },
+    insight: { min: 4, max: 9 },
+  },
+  abilities: ['multitype'],
+  descriptionIt: 'Pokémon Primevo.',
+  learnset: [{ moveId: 'thunder-shock', rank: 'starter' }],
+};
+
+const EEVEE_SPECIES: PokemonSpecies = {
+  id: 'eevee',
+  dexNumber: 133,
+  name: 'Eevee',
+  types: ['Normal'],
+  baseHp: 4,
+  suggestedRank: 'starter',
+  evolutiveStage: 'First',
+  evolutionInfoIt: 'Si evolve con metodi differenti (Pietre Evolutive o Felicità 4).',
+  heightM: 0.3,
+  weightKg: 6.5,
+  attributes: {
+    strength: { min: 2, max: 4 },
+    dexterity: { min: 2, max: 4 },
+    vitality: { min: 2, max: 4 },
+    special: { min: 2, max: 4 },
+    insight: { min: 2, max: 4 },
+  },
+  abilities: ['run-away'],
+  descriptionIt: 'Pokémon Evoluzione.',
+  learnset: [{ moveId: 'thunder-shock', rank: 'starter' }],
+};
+
+const JOLTEON_SPECIES: PokemonSpecies = {
+  id: 'jolteon',
+  dexNumber: 135,
+  name: 'Jolteon',
+  types: ['Electric'],
+  baseHp: 5,
+  suggestedRank: 'standard',
+  evolutiveStage: 'Final',
+  evolutionInfoIt: 'Stadio finale.',
+  heightM: 0.8,
+  weightKg: 24.5,
+  attributes: {
+    strength: { min: 2, max: 5 },
+    dexterity: { min: 3, max: 7 },
+    vitality: { min: 2, max: 4 },
+    special: { min: 3, max: 6 },
+    insight: { min: 2, max: 5 },
+  },
+  abilities: ['volt-absorb'],
+  descriptionIt: 'Evoluzione elettrica di Eevee.',
+  learnset: [{ moveId: 'thunder-shock', rank: 'starter' }],
+};
+
+const VAPOREON_SPECIES: PokemonSpecies = {
+  id: 'vaporeon',
+  dexNumber: 134,
+  name: 'Vaporeon',
+  types: ['Water'],
+  baseHp: 6,
+  suggestedRank: 'standard',
+  evolutiveStage: 'Final',
+  evolutionInfoIt: 'Stadio finale.',
+  heightM: 1.0,
+  weightKg: 29.0,
+  attributes: {
+    strength: { min: 2, max: 4 },
+    dexterity: { min: 2, max: 4 },
+    vitality: { min: 2, max: 5 },
+    special: { min: 3, max: 6 },
+    insight: { min: 2, max: 5 },
+  },
+  abilities: ['water-absorb'],
+  descriptionIt: 'Evoluzione acqua di Eevee.',
+  learnset: [{ moveId: 'thunder-shock', rank: 'starter' }],
+};
+
+const HAPPINY_SPECIES: PokemonSpecies = {
+  id: 'happiny',
+  dexNumber: 440,
+  name: 'Happiny',
+  types: ['Normal'],
+  baseHp: 4,
+  suggestedRank: 'starter',
+  evolutiveStage: 'First',
+  evolutionInfoIt: 'Si evolve in Chansey con Pietraovale.',
+  heightM: 0.6,
+  weightKg: 24.4,
+  attributes: {
+    strength: { min: 1, max: 2 },
+    dexterity: { min: 1, max: 3 },
+    vitality: { min: 1, max: 3 },
+    special: { min: 1, max: 3 },
+    insight: { min: 2, max: 4 },
+  },
+  abilities: ['natural-cure'],
+  descriptionIt: 'Pokémon Ovetto.',
+  learnset: [{ moveId: 'thunder-shock', rank: 'starter' }],
+};
+
+const CHANSEY_SPECIES: PokemonSpecies = {
+  id: 'chansey',
+  dexNumber: 113,
+  name: 'Chansey',
+  types: ['Normal'],
+  baseHp: 8,
+  suggestedRank: 'standard',
+  evolutiveStage: 'Second',
+  evolutionInfoIt: 'Si evolve in Blissey con Felicità 4.',
+  heightM: 1.1,
+  weightKg: 34.6,
+  attributes: {
+    strength: { min: 1, max: 2 },
+    dexterity: { min: 2, max: 4 },
+    vitality: { min: 1, max: 3 },
+    special: { min: 1, max: 3 },
+    insight: { min: 3, max: 6 },
+  },
+  abilities: ['natural-cure'],
+  descriptionIt: 'Pokémon Uovo.',
+  learnset: [{ moveId: 'thunder-shock', rank: 'starter' }],
+};
+
 const SPECIES_MAP: Record<string, PokemonSpecies> = {
+  caterpie: CATERPIE_SPECIES,
+  metapod: METAPOD_SPECIES,
+  arceus: ARCEUS_SPECIES,
   pichu: PICHU_SPECIES,
   pikachu: PIKACHU_SPECIES,
   raichu: RAICHU_SPECIES,
+  eevee: EEVEE_SPECIES,
+  jolteon: JOLTEON_SPECIES,
+  vaporeon: VAPOREON_SPECIES,
+  happiny: HAPPINY_SPECIES,
+  chansey: CHANSEY_SPECIES,
+};
+
+const ITEMS_MAP: Record<string, ItemData> = {
+  pietratuono: {
+    id: 'pietratuono',
+    nameIt: 'Pietratuono',
+    category: 'evolution',
+    descriptionIt: 'Pietra evolutiva elettrica.',
+    price: 1500,
+  } as unknown as ItemData,
+  pietraidrica: {
+    id: 'pietraidrica',
+    nameIt: 'Pietraidrica',
+    category: 'evolution',
+    descriptionIt: 'Pietra evolutiva acqua.',
+    price: 1500,
+  } as unknown as ItemData,
+  pietraovale: {
+    id: 'pietraovale',
+    nameIt: 'Pietraovale',
+    category: 'evolution',
+    descriptionIt: 'Pietra ovale evolutiva.',
+    price: 1500,
+  } as unknown as ItemData,
 };
 
 const MOVES_MAP: Record<string, MoveData> = {
   'thunder-shock': THUNDER_SHOCK,
 };
 
-function makePokemon(instanceId: string, nickname: string): PokemonInstance {
+function makePokemon(
+  instanceId: string,
+  nickname: string,
+  overrides: Partial<PokemonInstance> = {},
+): PokemonInstance {
   return {
     instanceId,
     speciesId: 'pikachu',
@@ -180,7 +407,6 @@ function makePokemon(instanceId: string, nickname: string): PokemonInstance {
     gender: 'male',
     nature: 'Jolly',
     abilityId: 'static',
-    heldItem: 'thunder-stone',
     currentHp: 6,
     maxHp: 6,
     currentWill: 4,
@@ -216,6 +442,7 @@ function makePokemon(instanceId: string, nickname: string): PokemonInstance {
     victories: 0,
     customNotes: '',
     isFainted: false,
+    ...overrides,
   } as unknown as PokemonInstance;
 }
 
@@ -251,7 +478,7 @@ function makeLockedRoom(eggs: PokemonEgg[] = [makeEgg()]): RoomDocument {
     role: 'player',
     team: [makePokemon('p1-pika', 'Pikachu')],
     pcBox: [],
-    inventory: { 'thunder-stone': 1, potion: 2 },
+    inventory: { pietratuono: 1, potion: 2 },
     money: 500,
     eggs,
     pokedex: { seenSpeciesIds: ['pikachu'], caughtSpeciesIds: ['pikachu'] },
@@ -462,15 +689,16 @@ describe('validateAndApplyRoomIntent for locked progression intents', () => {
       payload: {
         pokemonId: 'p1-pika',
         newSpeciesId: 'raichu',
-        tpCost: 2,
+        tpCost: 0,
         freeRetrain: false,
-        consumeInventoryItemId: 'thunder-stone',
+        consumeInventoryItemId: 'pietratuono',
       },
       createdAt: 2000,
     };
 
     const res = await validateAndApplyRoomIntent('LOCK-1001', intent, room, {
       speciesMap: SPECIES_MAP,
+      itemsMap: ITEMS_MAP,
     });
 
     expect(res).toEqual({ ok: true });
@@ -482,13 +710,360 @@ describe('validateAndApplyRoomIntent for locked progression intents', () => {
     const playerPatch = playerUpdateCall?.[1] as Record<string, unknown>;
     const updatedTeam = playerPatch.team as PokemonInstance[];
     expect(updatedTeam[0].speciesId).toBe('raichu');
-    expect(updatedTeam[0].trainingPoints).toBe(4);
+    // Authoritative stone evolution costs 0 TP
+    expect(updatedTeam[0].trainingPoints).toBe(6);
     expect(
       (playerPatch.pokedex as { caughtSpeciesIds: string[] }).caughtSpeciesIds,
     ).toContain('raichu');
     expect(
-      (playerPatch.inventory as Record<string, number>)['thunder-stone'],
+      (playerPatch.inventory as Record<string, number>).pietratuono,
     ).toBeUndefined();
+  });
+
+  it('rejects non-evolution target (caterpie -> arceus) with tpCost: 0 and freeRetrain: true under lockManualPokedexAdd', async () => {
+    const room = makeLockedRoom();
+    room.players['player-1'].team = [
+      makePokemon('mon-caterpie-1', 'Caterpie', {
+        speciesId: 'caterpie',
+        rank: 'starter',
+        trainingPoints: 0,
+      }),
+    ];
+    room.players['player-1'].inventory = {};
+    room.players['player-1'].pokedex = {
+      seenSpeciesIds: ['caterpie'],
+      caughtSpeciesIds: ['caterpie'],
+    };
+
+    const intent: RoomIntentDocument = {
+      id: 'int-evo-arbitrary',
+      kind: 'evolve_pokemon',
+      playerId: 'player-1',
+      authUid: 'uid-player-1',
+      status: 'pending',
+      payload: {
+        pokemonId: 'mon-caterpie-1',
+        newSpeciesId: 'arceus',
+        tpCost: 0,
+        freeRetrain: true,
+        consumeHeldItem: false,
+        consumeInventoryItemId: null,
+      },
+      createdAt: 2000,
+    };
+
+    const res = await validateAndApplyRoomIntent('LOCK-1001', intent, room, {
+      speciesMap: SPECIES_MAP,
+      itemsMap: ITEMS_MAP,
+    });
+
+    expect(res.ok).toBe(false);
+    expect(firestoreMocks.runTransaction).not.toHaveBeenCalled();
+    expect(firestoreMocks.deleteDoc).toHaveBeenCalledTimes(1);
+  });
+
+  it('rejects non-evolution target (caterpie -> arceus) in-transaction without mutating team or pokedex', async () => {
+    const room = makeLockedRoom();
+    room.players['player-1'].team = [
+      makePokemon('mon-caterpie-1', 'Caterpie', {
+        speciesId: 'caterpie',
+        rank: 'starter',
+        trainingPoints: 50,
+      }),
+    ];
+    room.players['player-1'].inventory = {};
+    room.players['player-1'].pokedex = {
+      seenSpeciesIds: ['caterpie'],
+      caughtSpeciesIds: ['caterpie'],
+    };
+    const { txUpdate } = mockMasterRoomTransaction(room, 'int-evo-non-lineage');
+
+    const intent: RoomIntentDocument = {
+      id: 'int-evo-non-lineage',
+      kind: 'evolve_pokemon',
+      playerId: 'player-1',
+      authUid: 'uid-player-1',
+      status: 'pending',
+      payload: {
+        pokemonId: 'mon-caterpie-1',
+        newSpeciesId: 'arceus',
+      },
+      createdAt: 2000,
+    };
+
+    const res = await validateAndApplyRoomIntent('LOCK-1001', intent, room, {
+      speciesMap: SPECIES_MAP,
+      itemsMap: ITEMS_MAP,
+    });
+
+    expect(res.ok).toBe(false);
+    expect(txUpdate).not.toHaveBeenCalled();
+  });
+
+  it('rejects evolve_pokemon intent when TP is insufficient for standard evolution', async () => {
+    const room = makeLockedRoom();
+    room.players['player-1'].team = [
+      makePokemon('mon-caterpie-1', 'Caterpie', {
+        speciesId: 'caterpie',
+        rank: 'starter',
+        trainingPoints: 4,
+      }),
+    ];
+    room.players['player-1'].inventory = {};
+    const { txUpdate } = mockMasterRoomTransaction(room, 'int-evo-low-tp');
+
+    const intent: RoomIntentDocument = {
+      id: 'int-evo-low-tp',
+      kind: 'evolve_pokemon',
+      playerId: 'player-1',
+      authUid: 'uid-player-1',
+      status: 'pending',
+      payload: {
+        pokemonId: 'mon-caterpie-1',
+        newSpeciesId: 'metapod',
+      },
+      createdAt: 2000,
+    };
+
+    const res = await validateAndApplyRoomIntent('LOCK-1001', intent, room, {
+      speciesMap: SPECIES_MAP,
+      itemsMap: ITEMS_MAP,
+    });
+
+    expect(res.ok).toBe(false);
+    expect(txUpdate).not.toHaveBeenCalled();
+  });
+
+  it('rejects evolve_pokemon intent when required evolution stone is missing', async () => {
+    const room = makeLockedRoom();
+    room.players['player-1'].inventory = { potion: 2 };
+    const { txUpdate } = mockMasterRoomTransaction(room, 'int-evo-no-stone');
+
+    const intent: RoomIntentDocument = {
+      id: 'int-evo-no-stone',
+      kind: 'evolve_pokemon',
+      playerId: 'player-1',
+      authUid: 'uid-player-1',
+      status: 'pending',
+      payload: {
+        pokemonId: 'p1-pika',
+        newSpeciesId: 'raichu',
+        consumeHeldItem: false,
+        consumeInventoryItemId: null,
+      },
+      createdAt: 2000,
+    };
+
+    const res = await validateAndApplyRoomIntent('LOCK-1001', intent, room, {
+      speciesMap: SPECIES_MAP,
+      itemsMap: ITEMS_MAP,
+    });
+
+    expect(res.ok).toBe(false);
+    expect(txUpdate).not.toHaveBeenCalled();
+  });
+
+  it('rejects tpCost: 0 tampering for a ready TP-based evolution under lockManualPokedexAdd', async () => {
+    const room = makeLockedRoom();
+    room.players['player-1'].team = [
+      makePokemon('mon-caterpie-1', 'Caterpie', {
+        speciesId: 'caterpie',
+        rank: 'starter',
+        trainingPoints: 10,
+      }),
+    ];
+    room.players['player-1'].inventory = {};
+    const { txUpdate } = mockMasterRoomTransaction(room, 'int-evo-tp-tamper');
+
+    const intent: RoomIntentDocument = {
+      id: 'int-evo-tp-tamper',
+      kind: 'evolve_pokemon',
+      playerId: 'player-1',
+      authUid: 'uid-player-1',
+      status: 'pending',
+      payload: {
+        pokemonId: 'mon-caterpie-1',
+        newSpeciesId: 'metapod',
+        tpCost: 0,
+      },
+      createdAt: 2000,
+    };
+
+    const res = await validateAndApplyRoomIntent('LOCK-1001', intent, room, {
+      speciesMap: SPECIES_MAP,
+      itemsMap: ITEMS_MAP,
+    });
+
+    expect(res.ok).toBe(false);
+    expect(txUpdate).not.toHaveBeenCalled();
+  });
+
+  it('deducts authoritative TP cost for a ready TP-based evolution even when client omits tpCost', async () => {
+    const room = makeLockedRoom();
+    room.players['player-1'].team = [
+      makePokemon('mon-caterpie-1', 'Caterpie', {
+        speciesId: 'caterpie',
+        rank: 'starter',
+        trainingPoints: 12,
+      }),
+    ];
+    room.players['player-1'].inventory = {};
+    const { txUpdate, txDelete } = mockMasterRoomTransaction(room, 'int-evo-tp-ok');
+
+    const intent: RoomIntentDocument = {
+      id: 'int-evo-tp-ok',
+      kind: 'evolve_pokemon',
+      playerId: 'player-1',
+      authUid: 'uid-player-1',
+      status: 'pending',
+      payload: {
+        pokemonId: 'mon-caterpie-1',
+        newSpeciesId: 'metapod',
+      },
+      createdAt: 2000,
+    };
+
+    const res = await validateAndApplyRoomIntent('LOCK-1001', intent, room, {
+      speciesMap: SPECIES_MAP,
+      itemsMap: ITEMS_MAP,
+    });
+
+    expect(res).toEqual({ ok: true });
+    expect(txDelete).toHaveBeenCalledTimes(1);
+    const playerUpdateCall = txUpdate.mock.calls.find(
+      (c) => (c[0] as { path: string }).path === 'rooms/LOCK-1001/players/player-1',
+    );
+    expect(playerUpdateCall).toBeDefined();
+    const playerPatch = playerUpdateCall?.[1] as Record<string, unknown>;
+    const updatedTeam = playerPatch.team as PokemonInstance[];
+    expect(updatedTeam[0].speciesId).toBe('metapod');
+    expect(updatedTeam[0].trainingPoints).toBe(2);
+  });
+
+  it('consumes held evolution stone authoritatively even when client sends consumeHeldItem: false', async () => {
+    const room = makeLockedRoom();
+    room.players['player-1'].team = [
+      makePokemon('p1-pika', 'Pikachu', { heldItem: 'pietratuono' }),
+    ];
+    room.players['player-1'].inventory = { potion: 2 };
+    const { txUpdate } = mockMasterRoomTransaction(room, 'int-evo-held-stone');
+
+    const intent: RoomIntentDocument = {
+      id: 'int-evo-held-stone',
+      kind: 'evolve_pokemon',
+      playerId: 'player-1',
+      authUid: 'uid-player-1',
+      status: 'pending',
+      payload: {
+        pokemonId: 'p1-pika',
+        newSpeciesId: 'raichu',
+        consumeHeldItem: false,
+        consumeInventoryItemId: null,
+      },
+      createdAt: 2000,
+    };
+
+    const res = await validateAndApplyRoomIntent('LOCK-1001', intent, room, {
+      speciesMap: SPECIES_MAP,
+      itemsMap: ITEMS_MAP,
+    });
+
+    expect(res).toEqual({ ok: true });
+    const playerUpdateCall = txUpdate.mock.calls.find(
+      (c) => (c[0] as { path: string }).path === 'rooms/LOCK-1001/players/player-1',
+    );
+    expect(playerUpdateCall).toBeDefined();
+    const playerPatch = playerUpdateCall?.[1] as Record<string, unknown>;
+    const updatedTeam = playerPatch.team as PokemonInstance[];
+    expect(updatedTeam[0].speciesId).toBe('raichu');
+    expect(updatedTeam[0].heldItem).toBeUndefined();
+  });
+
+  it('supports branching evolutions (eevee -> jolteon with pietratuono) and rejects wrong branch stone (vaporeon)', async () => {
+    const roomOk = makeLockedRoom();
+    roomOk.players['player-1'].team = [
+      makePokemon('p1-eevee', 'Eevee', { speciesId: 'eevee', happiness: 2 }),
+    ];
+    roomOk.players['player-1'].inventory = { pietratuono: 1 };
+    const { txUpdate: txUpdateOk } = mockMasterRoomTransaction(roomOk, 'int-evo-eevee-ok');
+
+    const okRes = await validateAndApplyRoomIntent(
+      'LOCK-1001',
+      {
+        id: 'int-evo-eevee-ok',
+        kind: 'evolve_pokemon',
+        playerId: 'player-1',
+        authUid: 'uid-player-1',
+        status: 'pending',
+        payload: { pokemonId: 'p1-eevee', newSpeciesId: 'jolteon' },
+        createdAt: 2000,
+      },
+      roomOk,
+      { speciesMap: SPECIES_MAP, itemsMap: ITEMS_MAP },
+    );
+
+    expect(okRes).toEqual({ ok: true });
+    const patchOk = txUpdateOk.mock.calls.find(
+      (c) => (c[0] as { path: string }).path === 'rooms/LOCK-1001/players/player-1',
+    )?.[1] as Record<string, unknown>;
+    expect((patchOk.team as PokemonInstance[])[0].speciesId).toBe('jolteon');
+    expect((patchOk.inventory as Record<string, number>).pietratuono).toBeUndefined();
+
+    const roomBad = makeLockedRoom();
+    roomBad.players['player-1'].team = [
+      makePokemon('p1-eevee', 'Eevee', { speciesId: 'eevee', happiness: 2 }),
+    ];
+    roomBad.players['player-1'].inventory = { pietratuono: 1 };
+    const { txUpdate: txUpdateBad } = mockMasterRoomTransaction(roomBad, 'int-evo-eevee-bad');
+
+    const badRes = await validateAndApplyRoomIntent(
+      'LOCK-1001',
+      {
+        id: 'int-evo-eevee-bad',
+        kind: 'evolve_pokemon',
+        playerId: 'player-1',
+        authUid: 'uid-player-1',
+        status: 'pending',
+        payload: { pokemonId: 'p1-eevee', newSpeciesId: 'vaporeon' },
+        createdAt: 2001,
+      },
+      roomBad,
+      { speciesMap: SPECIES_MAP, itemsMap: ITEMS_MAP },
+    );
+
+    expect(badRes.ok).toBe(false);
+    expect(txUpdateBad).not.toHaveBeenCalled();
+  });
+
+  it('supports item aliases such as oval-stone for happiny -> chansey', async () => {
+    const room = makeLockedRoom();
+    room.players['player-1'].team = [
+      makePokemon('p1-happiny', 'Happiny', { speciesId: 'happiny' }),
+    ];
+    room.players['player-1'].inventory = { 'oval-stone': 1 };
+    const { txUpdate } = mockMasterRoomTransaction(room, 'int-evo-alias');
+
+    const res = await validateAndApplyRoomIntent(
+      'LOCK-1001',
+      {
+        id: 'int-evo-alias',
+        kind: 'evolve_pokemon',
+        playerId: 'player-1',
+        authUid: 'uid-player-1',
+        status: 'pending',
+        payload: { pokemonId: 'p1-happiny', newSpeciesId: 'chansey' },
+        createdAt: 2000,
+      },
+      room,
+      { speciesMap: SPECIES_MAP, itemsMap: ITEMS_MAP },
+    );
+
+    expect(res).toEqual({ ok: true });
+    const patch = txUpdate.mock.calls.find(
+      (c) => (c[0] as { path: string }).path === 'rooms/LOCK-1001/players/player-1',
+    )?.[1] as Record<string, unknown>;
+    expect((patch.team as PokemonInstance[])[0].speciesId).toBe('chansey');
+    expect((patch.inventory as Record<string, number>)['oval-stone']).toBeUndefined();
   });
 
   it('rejects evolve_pokemon intent for unknown species without running transaction', async () => {
@@ -621,11 +1196,71 @@ describe('validateAndApplyRoomIntent for locked progression intents', () => {
   });
 });
 
+describe('applyEvolutionInRoomDoc defensive lineage guards', () => {
+  it('rejects same-species, Final/Unknown stage, and non-candidate evolutions unless masterOverride is true', () => {
+    const room = makeLockedRoom();
+    const pokedex = Object.values(SPECIES_MAP);
+
+    const sameSpeciesRes = applyEvolutionInRoomDoc(room, {
+      targetPlayerId: 'player-1',
+      pokemonId: 'p1-pika',
+      oldSpecies: PIKACHU_SPECIES,
+      newSpecies: PIKACHU_SPECIES,
+      defenseMode: 'videogame',
+      pokedex,
+    });
+    expect(sameSpeciesRes.ok).toBe(false);
+
+    const finalStageRes = applyEvolutionInRoomDoc(room, {
+      targetPlayerId: 'player-1',
+      pokemonId: 'p1-pika',
+      oldSpecies: RAICHU_SPECIES,
+      newSpecies: PIKACHU_SPECIES,
+      defenseMode: 'videogame',
+      pokedex,
+    });
+    expect(finalStageRes.ok).toBe(false);
+
+    const unknownStageRes = applyEvolutionInRoomDoc(room, {
+      targetPlayerId: 'player-1',
+      pokemonId: 'p1-pika',
+      oldSpecies: ARCEUS_SPECIES,
+      newSpecies: PIKACHU_SPECIES,
+      defenseMode: 'videogame',
+      pokedex,
+    });
+    expect(unknownStageRes.ok).toBe(false);
+
+    const invalidLineageRes = applyEvolutionInRoomDoc(room, {
+      targetPlayerId: 'player-1',
+      pokemonId: 'p1-pika',
+      oldSpecies: PIKACHU_SPECIES,
+      newSpecies: ARCEUS_SPECIES,
+      defenseMode: 'videogame',
+      pokedex,
+    });
+    expect(invalidLineageRes.ok).toBe(false);
+
+    const masterOverrideRes = applyEvolutionInRoomDoc(room, {
+      targetPlayerId: 'player-1',
+      pokemonId: 'p1-pika',
+      oldSpecies: PIKACHU_SPECIES,
+      newSpecies: ARCEUS_SPECIES,
+      defenseMode: 'videogame',
+      pokedex,
+      masterOverride: true,
+    });
+    expect(masterOverrideRes.ok).toBe(true);
+    expect(masterOverrideRes.updatedPokemon?.speciesId).toBe('arceus');
+  });
+});
+
 describe('firestore.rules locked progression intent guardrails', () => {
-  it('allowlists evolve_pokemon, remove_egg, and hatch_egg while preserving direct pokedex/eggs lock', () => {
+  it('allowlists evolve_pokemon, remove_egg, and hatch_egg while preserving direct pokedex/eggs lock and forbidding freeRetrain: true', () => {
     expect(firestoreRulesText).toContain("'evolve_pokemon'");
     expect(firestoreRulesText).toContain("'remove_egg'");
     expect(firestoreRulesText).toContain("'hatch_egg'");
+    expect(firestoreRulesText).toContain('payload.freeRetrain == false');
     expect(firestoreRulesText).toContain(
       "!request.resource.data.diff(resource.data).affectedKeys().hasAny([\n                'pokedex',\n                'eggs'\n              ])",
     );

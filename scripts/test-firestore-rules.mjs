@@ -2051,6 +2051,12 @@ test('enforces global intent kind allowlist, top-level key restrictions, payload
     ['swap-missing-box', 'swap_team_with_pc_box', { teamInstanceId: 'mon-1', pcBoxInstanceId: '' }],
     ['claim-nonstring-id', 'claim_captured_wild', { fallbackWildInstanceId: 12345 }],
     ['claim-nonstring-ref', 'claim_captured_wild', { fallbackWildRefId: { bad: true } }],
+    ['evo-empty-pokemon', 'evolve_pokemon', { pokemonId: '', newSpeciesId: 'raichu' }],
+    ['evo-empty-species', 'evolve_pokemon', { pokemonId: 'mon-1', newSpeciesId: '' }],
+    ['evo-free-retrain-true', 'evolve_pokemon', { pokemonId: 'mon-1', newSpeciesId: 'raichu', freeRetrain: true }],
+    ['evo-neg-tp', 'evolve_pokemon', { pokemonId: 'mon-1', newSpeciesId: 'raichu', tpCost: -1 }],
+    ['evo-excess-tp', 'evolve_pokemon', { pokemonId: 'mon-1', newSpeciesId: 'raichu', tpCost: 101 }],
+    ['evo-extra-key', 'evolve_pokemon', { pokemonId: 'mon-1', newSpeciesId: 'raichu', masterOverride: true }],
   ];
   for (const [suffix, kind, payload] of invalidGeneralIntents) {
     await assertFails(
@@ -2060,6 +2066,31 @@ test('enforces global intent kind allowlist, top-level key restrictions, payload
       ),
     );
   }
+
+  // 8. Valid evolve_pokemon intent payloads succeed (minimal and with freeRetrain: false)
+  await assertSucceeds(
+    setDoc(
+      doc(p1Db, 'rooms', ROOM_CODE, 'intents', 'intent-evo-minimal-ok'),
+      makeIntent('intent-evo-minimal-ok', 'evolve_pokemon', {
+        pokemonId: 'mon-1',
+        newSpeciesId: 'raichu',
+        keepNickname: true,
+      }),
+    ),
+  );
+  await assertSucceeds(
+    setDoc(
+      doc(p1Db, 'rooms', ROOM_CODE, 'intents', 'intent-evo-full-ok'),
+      makeIntent('intent-evo-full-ok', 'evolve_pokemon', {
+        pokemonId: 'mon-1',
+        newSpeciesId: 'raichu',
+        tpCost: 0,
+        freeRetrain: false,
+        consumeHeldItem: false,
+        consumeInventoryItemId: 'pietratuono',
+      }),
+    ),
+  );
 });
 
 

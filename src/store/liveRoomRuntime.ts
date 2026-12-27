@@ -5487,7 +5487,7 @@ export function createLiveRoomRuntimeActions(
                 intentPayload.tpCost = payload.tpCost;
               }
               if (typeof payload.freeRetrain === 'boolean') {
-                intentPayload.freeRetrain = payload.freeRetrain;
+                intentPayload.freeRetrain = false;
               }
               if (typeof payload.keepNickname === 'boolean') {
                 intentPayload.keepNickname = payload.keepNickname;
@@ -5549,7 +5549,7 @@ export function createLiveRoomRuntimeActions(
                 }
                 const applied = applyEvolutionInRoomDoc(
                   mergedRoomDoc,
-                  payload,
+                  { ...payload, masterOverride: false },
                   patchId,
                   Date.now(),
                 );
@@ -5609,7 +5609,7 @@ export function createLiveRoomRuntimeActions(
           }
           const res = await evolveRoomPokemonTransaction(
             state.roomCode,
-            payload,
+            { ...payload, masterOverride: true },
             patchId,
           );
           if (res.ok && get().errorMessage) {
