@@ -2,6 +2,7 @@ import { applyNonStackingStatChange } from '../../engine/combat';
 import { cleanPokemonAfterBattle } from '../../engine/encounters';
 import type { BatonPassPayload } from '../../engine/moveFormulas';
 import { createDefaultTurnTracker } from '../../engine/turnTracker';
+import { formatLocalizedTime } from '../../i18n/locale';
 import {
   applyBatonPassSwitchInArena,
   applyMultiKoReplacementsInArena,
@@ -626,7 +627,7 @@ export function deployNpcReplacement(
 
     const defaultLog: CombatLogEntry = {
       id: `log-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
-      timestamp: new Date().toLocaleTimeString('it-IT', {
+      timestamp: formatLocalizedTime(new Date(), {
         hour: '2-digit',
         minute: '2-digit',
         second: '2-digit',
@@ -754,7 +755,7 @@ export function completeBattleWithRewards(
       `🏁 Fine lotta${rewardParts.length > 0 ? ` — Ricompense: ${rewardParts.join(', ')}` : ''}${payload.cleanArena ? ' (Arena ripulita)' : ''}.`;
     const logEntry: CombatLogEntry = {
       id: `log-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
-      timestamp: new Date().toLocaleTimeString('it-IT', {
+      timestamp: formatLocalizedTime(new Date(), {
         hour: '2-digit',
         minute: '2-digit',
         second: '2-digit',

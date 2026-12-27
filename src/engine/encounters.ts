@@ -3,6 +3,7 @@ import { generateWildPokemon, parseEvolutionRequirement } from './leveling';
 import { clearSwitchResetVolatiles } from './moveFormulas';
 import { RANK_CONFIGS } from './ranks';
 import { isTemporaryStatus } from './statuses';
+import { formatLocalizedNumber, formatLocalizedTime } from '../i18n/locale';
 import type {
   BattleVictorySummary,
   DefenseRuleMode,
@@ -241,9 +242,10 @@ export function createSecretMasterRoll(
   const roll = rollDicePool(safePool, rng);
   return {
     id: `sec-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
-    timestamp: new Date().toLocaleTimeString('it-IT', {
+    timestamp: formatLocalizedTime(new Date(), {
       hour: '2-digit',
       minute: '2-digit',
+      second: '2-digit',
     }),
     label: label.trim() || 'Tiro Segreto Master',
     dicePool: safePool,
@@ -749,7 +751,7 @@ export function generateQuickLootForRank(
     itemId: pickedItem.id,
     itemNameIt: pickedItem.nameIt,
     itemQty,
-    summaryIt: `🎁 Bottino (${cfg.nameIt}): ₽${money.toLocaleString('it-IT')} + ${itemQty}× ${pickedItem.nameIt}`,
+    summaryIt: `🎁 Bottino (${cfg.nameIt}): ₽${formatLocalizedNumber(money)} + ${itemQty}× ${pickedItem.nameIt}`,
   };
 }
 

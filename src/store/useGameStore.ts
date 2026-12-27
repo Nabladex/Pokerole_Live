@@ -21,6 +21,7 @@ import {
   normalizeTrainer,
   syncPokedexFromRoster,
 } from '../engine/trainerNormalize';
+import { formatLocalizedTime } from '../i18n/locale';
 import { createDefaultTurnTracker } from '../engine/turnTrackerDefaults';
 import type {
   AppSavePayload,
@@ -1557,7 +1558,7 @@ export const useGameStore = create<GameStoreState>()(
         set((state) => {
           const entry: CombatLogEntry = {
             id: `log-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
-            timestamp: new Date().toLocaleTimeString('it-IT', {
+            timestamp: formatLocalizedTime(new Date(), {
               hour: '2-digit',
               minute: '2-digit',
               second: '2-digit',

@@ -1,4 +1,5 @@
 import { normalizeTrainer } from '../../engine/trainerNormalize';
+import { compareLocalizedText } from '../../i18n/locale';
 import type {
   AccuracyRollResult,
   DamageRollResult,
@@ -437,7 +438,7 @@ export function buildRoomCombatants(
     if (b.playerId === localPlayerId && a.playerId !== localPlayerId) return 1;
     if (a.role === 'master' && b.role !== 'master') return -1;
     if (b.role === 'master' && a.role !== 'master') return 1;
-    return a.trainerName.localeCompare(b.trainerName, 'it');
+    return compareLocalizedText(a.trainerName, b.trainerName);
   });
 
   for (const entry of players) {
@@ -577,6 +578,8 @@ export function makeLocalLogEntry(
 ): CombatLogEntry {
   return {
     id: `log-${now}-${Math.random().toString(36).slice(2, 6)}`,
+    // Keep deterministic 24-hour 'it-IT' HH:MM:SS formatting so shared room
+    // CombatLogEntry.timestamp strings stay consistent across mixed-locale clients.
     timestamp: new Date(now).toLocaleTimeString('it-IT', {
       hour: '2-digit',
       minute: '2-digit',
