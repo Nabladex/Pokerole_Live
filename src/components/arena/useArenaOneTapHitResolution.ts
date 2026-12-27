@@ -36,7 +36,15 @@ import {
   resolveCombatantModifierChannels,
   resolveTargetSecondaryEffects,
 } from '../../engine/combatEffects';
-import { getHeldItemBattleMetadata } from '../../engine/heldItems';
+import {
+  checkClearAmuletStatDropBlock,
+  checkDestinyKnotReflection,
+  getHeldItemBattleMetadata,
+  isBerrySuppressedByUnnerve,
+  tryTriggerHeldBerry,
+  tryTriggerReactiveSwitchItem,
+  tryTriggerThroatSpray,
+} from '../../engine/heldItems';
 import {
   aggregateMultiTargetOutcome,
   detectRedirectionMoveEffect,
@@ -132,8 +140,38 @@ export function useArenaOneTapHitResolution({
     buildCombatLogEntry,
     commitHitResolutionUnified,
     patchLiveBattle,
-    applyHeldBerryCheck,
   } = derived;
+
+  const applyHeldBerryWithUnnerve = (
+    pokemon: PokemonInstance,
+    species: typeof attackerSpecies,
+    holderRefId: string,
+    overrides?: Record<string, PokemonInstance>,
+  ): { pokemon: PokemonInstance; logText: string | null } => {
+    if (!species) return { pokemon, logText: null };
+    const holderSide = getCombatantSide(holderRefId, battleSides);
+    const oppIds =
+      holderSide === 'foe' ? battleSides.allySideIds : battleSides.foeSideIds;
+    const opposingPokemon = oppIds
+      .map((id) => overrides?.[id] ?? combatantsById[id])
+      .filter((m): m is PokemonInstance => Boolean(m && m.currentHp > 0));
+    const unnerve = isBerrySuppressedByUnnerve(opposingPokemon);
+    const berry = tryTriggerHeldBerry(
+      pokemon,
+      species,
+      activeDefenseMode,
+      data.itemsMap,
+      { opposingPokemon },
+    );
+    return {
+      pokemon: berry.triggered ? berry.updatedPokemon : pokemon,
+      logText: berry.triggered
+        ? berry.logText
+        : unnerve.suppressed && berry.suppressedByAbility
+          ? berry.logText
+          : null,
+    };
+  };
 
   const resolveHitInFlightRef = useRef(false);
   const [resolveHitBusy, setResolveHitBusy] = useState(false);
@@ -416,6 +454,7 @@ export function useArenaOneTapHitResolution({
               defenderSpecies: tSp,
               move: selectedMove,
               defenseMode: activeDefenseMode,
+              actionNumber: activeArena.attackerActionNumber,
               isCriticalHit: effectiveAccuracyResult.isCriticalHit,
               attackerModifiers: nextAtkMods,
               defenderModifiers: targetCtx.modifiers,
@@ -866,6 +905,12 @@ export function useArenaOneTapHitResolution({
 
         // Secondary statuses, chance effects & move stat changes (shared Substitute + non-stacking pipeline)
         if (hitChecklist.applyMoveEffectsAndChance && tSp) {
+          const targetWasInfatuatedBefore = Boolean(
+            nextTarget.isInfatuated ||
+              nextTarget.statuses.some((s) => s.id === 'infatuation'),
+          );
+          const prevTargetMods = { ...targetMods };
+          const prevTargetChannels = { ...targetChannels };
           const secondaryRes = resolveTargetSecondaryEffects({
             move: selectedMove,
             attacker: nextAtk,
@@ -888,10 +933,76 @@ export function useArenaOneTapHitResolution({
           if (secondaryRes.attackerModifiersChanged) {
             atkModsChanged = true;
           }
-          targetMods = secondaryRes.targetModifiers;
-          targetChannels = secondaryRes.targetChannels;
-          if (secondaryRes.targetModifiersChanged) {
-            targetModsChanged = true;
+          const clearAmuletCheck = checkClearAmuletStatDropBlock(nextTarget, {
+            isSelfInflicted: false,
+            itemsMap: data.itemsMap,
+          });
+          if (clearAmuletCheck.blocked && secondaryRes.targetModifiersChanged) {
+            const filteredMods: StatModifiers = { ...secondaryRes.targetModifiers };
+            const filteredChannels: DetailedStatModifiers = {
+              ...secondaryRes.targetChannels,
+            };
+            let blockedAnyDrop = false;
+            for (const statKey of Object.keys(filteredMods) as Array<
+              keyof StatModifiers
+            >) {
+              const beforeVal = prevTargetMods[statKey] ?? 0;
+              const afterVal = filteredMods[statKey] ?? 0;
+              if (afterVal < beforeVal) {
+                filteredMods[statKey] = beforeVal;
+                if (prevTargetChannels[statKey]) {
+                  filteredChannels[statKey] = prevTargetChannels[statKey];
+                } else {
+                  delete filteredChannels[statKey];
+                }
+                blockedAnyDrop = true;
+              }
+            }
+            targetMods = filteredMods;
+            targetChannels = filteredChannels;
+            if (blockedAnyDrop && clearAmuletCheck.blockedReason) {
+              batchNotes.push(clearAmuletCheck.blockedReason);
+            }
+            if (
+              Object.keys(filteredMods).some(
+                (k) =>
+                  (filteredMods[k as keyof StatModifiers] ?? 0) !==
+                  (prevTargetMods[k as keyof StatModifiers] ?? 0),
+              )
+            ) {
+              targetModsChanged = true;
+            }
+          } else {
+            targetMods = secondaryRes.targetModifiers;
+            targetChannels = secondaryRes.targetChannels;
+            if (secondaryRes.targetModifiersChanged) {
+              targetModsChanged = true;
+            }
+          }
+          const targetIsInfatuatedAfter = Boolean(
+            nextTarget.isInfatuated ||
+              nextTarget.statuses.some((s) => s.id === 'infatuation'),
+          );
+          if (!targetWasInfatuatedBefore && targetIsInfatuatedAfter) {
+            const dkRes = checkDestinyKnotReflection(
+              nextTarget,
+              nextAtk,
+              data.itemsMap,
+            );
+            if (dkRes.reflected) {
+              const reflectInf = inflictStatus(
+                nextAtk,
+                attackerSpecies,
+                'infatuation',
+                { sourcePokemon: nextTarget, itemsMap: data.itemsMap },
+              );
+              if (reflectInf.applied) {
+                nextAtk = reflectInf.updatedPokemon;
+              }
+              if (dkRes.logText) {
+                batchNotes.push(dkRes.logText);
+              }
+            }
           }
           if (secondaryRes.compactTargetNotes.length > 0) {
             targetNotes.push(...secondaryRes.compactTargetNotes);
@@ -959,24 +1070,55 @@ export function useArenaOneTapHitResolution({
           }
         }
 
-        // Held berry & contact abilities per target
+        // Held berry, reactive switch items & contact abilities per target
         if (hitChecklist.applyContactAndBerries && tSp) {
-          const berryCheck = applyHeldBerryCheck(nextTarget, tSp);
+          const berryCheck = applyHeldBerryWithUnnerve(
+            nextTarget,
+            tSp,
+            item.targetRefId,
+            { [attackerRefId]: nextAtk, [item.targetRefId]: nextTarget },
+          );
           nextTarget = berryCheck.pokemon;
           if (berryCheck.logText) targetNotes.push(berryCheck.logText);
 
           if (actualDmg > 0) {
+            const reactiveSwitchRes = tryTriggerReactiveSwitchItem(
+              nextTarget,
+              actualDmg,
+              {
+                itemsMap: data.itemsMap,
+                round: activeArena.round,
+              },
+            );
+            if (reactiveSwitchRes.triggered) {
+              nextTarget = reactiveSwitchRes.updatedDefender;
+              if (reactiveSwitchRes.logText) {
+                batchNotes.push(reactiveSwitchRes.logText);
+                targetNotes.push(reactiveSwitchRes.logText);
+              }
+            }
+
             const contactRes = resolveContactStatusAbilities({
               move: selectedMove,
               attacker: nextAtk,
               defender: nextTarget,
+              attackerTypes: attackerSpecies.types,
+              defenderTypes: tSp.types,
+              itemsMap: data.itemsMap,
             });
             if (contactRes.isContact) {
+              if (contactRes.updatedAttacker) {
+                nextAtk = contactRes.updatedAttacker;
+              }
+              if (contactRes.updatedDefender) {
+                nextTarget = contactRes.updatedDefender;
+              }
               if (contactRes.attackerStatus) {
                 const stRes = inflictStatus(
                   nextAtk,
                   attackerSpecies,
                   contactRes.attackerStatus,
+                  { sourcePokemon: nextTarget, itemsMap: data.itemsMap },
                 );
                 if (!stRes.blockedReason) {
                   nextAtk = stRes.updatedPokemon;
@@ -987,6 +1129,7 @@ export function useArenaOneTapHitResolution({
                   nextTarget,
                   tSp,
                   contactRes.defenderStatus,
+                  { sourcePokemon: nextAtk, itemsMap: data.itemsMap },
                 );
                 if (!stRes.blockedReason) {
                   nextTarget = stRes.updatedPokemon;
@@ -1113,6 +1256,32 @@ export function useArenaOneTapHitResolution({
         }
       }
 
+      if (hitChecklist.applyMoveEffectsAndChance) {
+        const sprayRes = tryTriggerThroatSpray(
+          nextAtk,
+          selectedMove,
+          nextAtkMods,
+          data.itemsMap,
+        );
+        if (sprayRes.triggered) {
+          nextAtk = sprayRes.updatedPokemon;
+          const sprayStatRes = applyStatChangeToChannels({
+            modifiers: nextAtkMods,
+            channels: nextAtkChannels,
+            stat: 'special',
+            delta: 1,
+          });
+          nextAtkMods = sprayStatRes.modifiers;
+          nextAtkChannels = sprayStatRes.channels;
+          if (sprayStatRes.changed) {
+            atkModsChanged = true;
+          }
+          if (sprayRes.logText) {
+            batchNotes.push(sprayRes.logText);
+          }
+        }
+      }
+
       const headlineText = `${nextAtk.nickname} risolve ${selectedMove.nameIt} su ${plan.items.length} bersagli: ${agg.logLines.join(' | ')}${
         batchNotes.length > 0 ? ` • ${batchNotes.join(' • ')}` : ''
       }`;
@@ -1223,6 +1392,7 @@ export function useArenaOneTapHitResolution({
     let battlefieldChanged = false;
     let singleConsumedZMove = false;
     let deferredPendingPivot: Parameters<typeof setPendingPivotSwitch>[0] = null;
+    let deferredReactiveSwitch: Parameters<typeof setPendingEmergencyPivot>[0] = null;
 
     const logEntries: CombatLogEntry[] = [];
     const notes: string[] = [];
@@ -1244,6 +1414,7 @@ export function useArenaOneTapHitResolution({
           defenderSpecies,
           move: selectedMove,
           defenseMode: activeDefenseMode,
+          actionNumber: activeArena.attackerActionNumber,
           isCriticalHit: effectiveAccuracyResult.isCriticalHit,
           attackerModifiers: nextAttackerMods,
           defenderModifiers: activeArena.defenderModifiers,
@@ -1482,6 +1653,10 @@ export function useArenaOneTapHitResolution({
         }
       }
 
+      const defenderWasInfatuatedBefore = Boolean(
+        nextDefender.isInfatuated ||
+          nextDefender.statuses.some((s) => s.id === 'infatuation'),
+      );
       const singleSecondaryRes = resolveTargetSecondaryEffects({
         move: selectedMove,
         attacker: nextAttacker,
@@ -1505,6 +1680,45 @@ export function useArenaOneTapHitResolution({
         postMoveTrappedRounds: postRes.applyTrappedRoundsToDefender,
       });
       nextDefender = singleSecondaryRes.updatedTarget;
+      const defenderIsInfatuatedAfter = Boolean(
+        nextDefender.isInfatuated ||
+          nextDefender.statuses.some((s) => s.id === 'infatuation'),
+      );
+      if (!defenderWasInfatuatedBefore && defenderIsInfatuatedAfter) {
+        const dkRes = checkDestinyKnotReflection(
+          nextDefender,
+          nextAttacker,
+          data.itemsMap,
+        );
+        if (dkRes.reflected) {
+          const reflectInf = inflictStatus(
+            nextAttacker,
+            attackerSpecies,
+            'infatuation',
+            { sourcePokemon: nextDefender, itemsMap: data.itemsMap },
+          );
+          if (reflectInf.applied) {
+            nextAttacker = reflectInf.updatedPokemon;
+          }
+          if (dkRes.logText) {
+            notes.push(dkRes.logText);
+          }
+        }
+      }
+
+      const sprayRes = tryTriggerThroatSpray(
+        nextAttacker,
+        selectedMove,
+        nextAttackerMods,
+        data.itemsMap,
+      );
+      if (sprayRes.triggered) {
+        nextAttacker = sprayRes.updatedPokemon;
+        queueStatChange('attacker', 'special', 1);
+        if (sprayRes.logText) {
+          notes.push(sprayRes.logText);
+        }
+      }
       for (const [k, v] of Object.entries(
         singleSecondaryRes.attackerStatDeltas,
       ) as Array<[keyof StatModifiers, number | undefined]>) {
@@ -1665,18 +1879,62 @@ export function useArenaOneTapHitResolution({
       }
 
       if (!(effectiveReactionResult?.succeeded ?? false)) {
+        if (actualDamage > 0 && nextDefender.currentHp > 0) {
+          const reactiveSwitchRes = tryTriggerReactiveSwitchItem(
+            nextDefender,
+            actualDamage,
+            {
+              itemsMap: data.itemsMap,
+              round: activeArena.round,
+            },
+          );
+          if (reactiveSwitchRes.triggered) {
+            nextDefender = reactiveSwitchRes.updatedDefender;
+            if (reactiveSwitchRes.logText) {
+              notes.push(reactiveSwitchRes.logText);
+            }
+            if (reactiveSwitchRes.switchTarget === 'defender') {
+              deferredReactiveSwitch = {
+                side: 'defender',
+                fromRefId: defenderRefId,
+                pokemonId: nextDefender.instanceId,
+                fromNickname: nextDefender.nickname,
+                savedActionNumber: activeArena.defenderActionNumber,
+                savedInit: effectiveDefenderInit,
+              };
+            } else if (reactiveSwitchRes.switchTarget === 'attacker') {
+              deferredReactiveSwitch = {
+                side: 'attacker',
+                fromRefId: attackerRefId,
+                pokemonId: nextAttacker.instanceId,
+                fromNickname: nextAttacker.nickname,
+                savedActionNumber: activeArena.attackerActionNumber,
+                savedInit: effectiveAttackerInit,
+              };
+            }
+          }
+        }
+
         const contactStatusRes = resolveContactStatusAbilities({
           attacker: nextAttacker,
           defender: nextDefender,
           attackerTypes: attackerSpecies.types,
           defenderTypes: defenderSpecies.types,
           move: selectedMove,
+          itemsMap: data.itemsMap,
         });
+        if (contactStatusRes.updatedAttacker) {
+          nextAttacker = contactStatusRes.updatedAttacker;
+        }
+        if (contactStatusRes.updatedDefender) {
+          nextDefender = contactStatusRes.updatedDefender;
+        }
         if (contactStatusRes.attackerStatus) {
           const stRes = inflictStatus(
             nextAttacker,
             attackerSpecies,
             contactStatusRes.attackerStatus,
+            { sourcePokemon: nextDefender, itemsMap: data.itemsMap },
           );
           if (!stRes.blockedReason) {
             nextAttacker = stRes.updatedPokemon;
@@ -1687,6 +1945,7 @@ export function useArenaOneTapHitResolution({
             nextDefender,
             defenderSpecies,
             contactStatusRes.defenderStatus,
+            { sourcePokemon: nextAttacker, itemsMap: data.itemsMap },
           );
           if (!stRes.blockedReason) {
             nextDefender = stRes.updatedPokemon;
@@ -1719,14 +1978,28 @@ export function useArenaOneTapHitResolution({
         }
       }
 
-      // Held Berries on both Defender and Attacker
-      const defBerry = applyHeldBerryCheck(nextDefender, defenderSpecies);
+      // Held Berries on both Defender and Attacker (with Agitazione / Unnerve suppression)
+      const berryOverrides = {
+        [attackerRefId]: nextAttacker,
+        [defenderRefId]: nextDefender,
+      };
+      const defBerry = applyHeldBerryWithUnnerve(
+        nextDefender,
+        defenderSpecies,
+        defenderRefId,
+        berryOverrides,
+      );
       nextDefender = defBerry.pokemon;
       if (defBerry.logText) {
         notes.push(defBerry.logText);
       }
 
-      const atkBerry = applyHeldBerryCheck(nextAttacker, attackerSpecies);
+      const atkBerry = applyHeldBerryWithUnnerve(
+        nextAttacker,
+        attackerSpecies,
+        attackerRefId,
+        { [attackerRefId]: nextAttacker, [defenderRefId]: nextDefender },
+      );
       nextAttacker = atkBerry.pokemon;
       if (atkBerry.logText) {
         notes.push(atkBerry.logText);
@@ -1886,6 +2159,8 @@ export function useArenaOneTapHitResolution({
         savedActionNumber: activeArena.defenderActionNumber,
         savedInit: effectiveDefenderInit,
       });
+    } else if (deferredReactiveSwitch) {
+      setPendingEmergencyPivot(deferredReactiveSwitch);
     }
 
     setPostMoveAppliedForRoll(true);

@@ -8,6 +8,7 @@ import {
   type ExtremeWeatherBattlefieldState,
 } from '../../engine/abilities';
 import { applyNonStackingStatChange } from '../../engine/combat';
+import { checkClearAmuletStatDropBlock } from '../../engine/heldItems';
 import {
   applyTransformToPokemon,
   clearSwitchResetVolatiles,
@@ -20,6 +21,7 @@ import type {
   BattlefieldState,
   CombatLogEntry,
   DetailedStatModifiers,
+  ItemData,
   PendingEntryAbilityPrompt,
   PokemonInstance,
   PokemonSpecies,
@@ -160,6 +162,7 @@ export function applyStatDeltaMapWithAbilities(params: {
   stacking?: boolean;
   outcomes?: CombatStatChangeOutcome[];
   fieldContext?: AbilityFieldContext;
+  itemsMap?: Record<string, ItemData>;
 }): ArenaState {
   let nextArena = params.arena;
   const sourceSide: 'attacker' | 'defender' =
@@ -200,6 +203,56 @@ export function applyStatDeltaMapWithAbilities(params: {
     const delta = rawDelta ?? 0;
     if (!delta) continue;
     if (params.targetPokemon) {
+      if (delta < 0) {
+        const clearAmuletCheck = checkClearAmuletStatDropBlock(
+          params.targetPokemon,
+          {
+            isSelfInflicted: params.isSelfInflicted,
+            itemsMap: params.itemsMap,
+            masterOverride: params.allowMasterOverride,
+          },
+        );
+        if (clearAmuletCheck.blocked) {
+          if (clearAmuletCheck.blockedReason) {
+            params.logs.push(clearAmuletCheck.blockedReason);
+          }
+          const modKey =
+            params.targetSide === 'attacker'
+              ? 'attackerModifiers'
+              : 'defenderModifiers';
+          const chanKey =
+            params.targetSide === 'attacker'
+              ? 'attackerModifierChannels'
+              : 'defenderModifierChannels';
+          const curChan = nextArena[chanKey]?.[statKey];
+          const curNet = nextArena[modKey]?.[statKey] ?? 0;
+          params.outcomes?.push({
+            side: params.targetSide,
+            stat: statKey,
+            delta,
+            effectiveDelta: 0,
+            changed: false,
+            netValue: curNet,
+            buff: curChan?.buff ?? (curNet > 0 ? curNet : 0),
+            debuff: curChan?.debuff ?? (curNet < 0 ? curNet : 0),
+            blocked: true,
+            reasonIt: clearAmuletCheck.blockedReason,
+          });
+          continue;
+        }
+        if (
+          params.allowMasterOverride &&
+          checkClearAmuletStatDropBlock(params.targetPokemon, {
+            isSelfInflicted: params.isSelfInflicted,
+            itemsMap: params.itemsMap,
+            masterOverride: false,
+          }).blocked
+        ) {
+          params.logs.push(
+            `Override Master: Ciondolochiaro (${params.targetPokemon.nickname}) aggirato per ${statKey}.`,
+          );
+        }
+      }
       const piped = resolveStatChangeWithAbilities({
         target: params.targetPokemon,
         source: params.sourcePokemon,

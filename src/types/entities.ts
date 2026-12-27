@@ -90,6 +90,8 @@ export interface PokemonInstance {
   consecutiveShieldRounds?: number;
   itemKnockedOff?: boolean;
   itemConsumedInBattle?: boolean;
+  trainingWeightsBonusStat?: PhysicalAttributeKey | SocialAttributeKey;
+  reactiveSwitchItemUsedRound?: number;
   leftoversHealedTotal?: number;
   isSeeded?: boolean;
   isCursed?: boolean;

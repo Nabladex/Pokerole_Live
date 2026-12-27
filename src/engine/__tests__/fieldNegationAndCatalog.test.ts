@@ -556,15 +556,15 @@ describe('Opposing Agitazione (Unnerve) Berry Suppression & 21 Held Items Catalo
         .blocked,
     ).toBe(false);
 
-    // Species-specific items
+    // Species-specific items (Corebook v3.0: Elettropalla +1/+1 for Pikachu)
     const pikachu = makePokemon({
       speciesId: 'pikachu',
       heldItem: 'elettropalla',
     });
     expect(getSpeciesSpecificHeldItemBonuses(pikachu)).toEqual({
       applies: true,
-      bonusStrength: 2,
-      bonusSpecial: 2,
+      bonusStrength: 1,
+      bonusSpecial: 1,
       highCritical: false,
     });
     const wrongSpecies = makePokemon({
@@ -588,22 +588,19 @@ describe('Opposing Agitazione (Unnerve) Berry Suppression & 21 Held Items Catalo
       true,
     );
 
-    // Metronome
+    // Metronome (Corebook v3.0: +1 damage die on actionNumber >= 2)
     let metMon: PokemonWithMetronomeState = makePokemon({
       heldItem: 'metronomo',
     });
-    const m1 = advanceMetronomeStreak(metMon, 'furia');
+    const m1 = advanceMetronomeStreak(metMon, 'furia', undefined, 1);
     expect(m1.bonusDamageDice).toBe(0);
     metMon = m1.updatedPokemon;
-    const m2 = advanceMetronomeStreak(metMon, 'furia');
+    const m2 = advanceMetronomeStreak(metMon, 'furia', undefined, 2);
     expect(m2.bonusDamageDice).toBe(1);
     metMon = m2.updatedPokemon;
-    const m3 = advanceMetronomeStreak(metMon, 'furia');
-    expect(m3.bonusDamageDice).toBe(2);
-    metMon = m3.updatedPokemon;
-    const m4 = advanceMetronomeStreak(metMon, 'furia');
-    expect(m4.bonusDamageDice).toBe(3);
-    const mReset = advanceMetronomeStreak(m4.updatedPokemon, 'azione');
+    const m3 = advanceMetronomeStreak(metMon, 'furia', undefined, 3);
+    expect(m3.bonusDamageDice).toBe(1);
+    const mReset = advanceMetronomeStreak(m3.updatedPokemon, 'azione', undefined, 1);
     expect(mReset.bonusDamageDice).toBe(0);
     expect(mReset.streak).toBe(1);
 
@@ -619,12 +616,10 @@ describe('Opposing Agitazione (Unnerve) Berry Suppression & 21 Held Items Catalo
     expect(sprayRes.updatedPokemon.heldItem).toBeUndefined();
     expect(sprayRes.updatedPokemon.itemConsumedInBattle).toBe(true);
 
-    // Rapidartiglio
+    // Rapidartiglio (Corebook v3.0: passive +2 Initiative; rollQuickClawPriority deprecated)
     const clawMon = makePokemon({ heldItem: 'rapidartiglio' });
+    expect(HELD_ITEM_EFFECTS.rapidartiglio?.bonusInitiative).toBe(2);
     expect(rollQuickClawPriority(clawMon, makeSeqRng([6, 1])).triggered).toBe(
-      true,
-    );
-    expect(rollQuickClawPriority(clawMon, makeSeqRng([2, 3])).triggered).toBe(
       false,
     );
 
@@ -632,26 +627,30 @@ describe('Opposing Agitazione (Unnerve) Berry Suppression & 21 Held Items Catalo
     const knotMon = makePokemon({ heldItem: 'destincomune' });
     expect(checkDestinyKnotReflection(knotMon, pikachu).reflected).toBe(true);
 
-    // Cartelrosso & Pulsantefuga
+    // Cartelrosso & Pulsantefuga (Corebook v3.0: once per round, not consumed)
     const redCardMon = makePokemon({ heldItem: 'cartelrosso' });
-    const rcRes = tryTriggerReactiveSwitchItem(redCardMon, 2);
+    const rcRes = tryTriggerReactiveSwitchItem(redCardMon, 2, { round: 1 });
     expect(rcRes.triggered).toBe(true);
     expect(rcRes.switchTarget).toBe('attacker');
-    expect(rcRes.updatedDefender.heldItem).toBeUndefined();
+    expect(rcRes.updatedDefender.heldItem).toBe('cartelrosso');
 
     const ejectMon = makePokemon({ heldItem: 'pulsantefuga' });
-    const ejRes = tryTriggerReactiveSwitchItem(ejectMon, 2);
+    const ejRes = tryTriggerReactiveSwitchItem(ejectMon, 2, { round: 1 });
     expect(ejRes.triggered).toBe(true);
     expect(ejRes.switchTarget).toBe('defender');
-    expect(ejRes.updatedDefender.heldItem).toBeUndefined();
+    expect(ejRes.updatedDefender.heldItem).toBe('pulsantefuga');
 
-    // Luminpolvere & Zoomlente
+    // Luminpolvere & Zoomlente (Corebook v3.0: Zoomlente reduces lowAccuracy by up to 2)
     const accMod = getHeldItemAccuracyModifier({
       attacker: makePokemon({ heldItem: 'zoomlente' }),
       defender: makePokemon({ heldItem: 'luminpolvere' }),
-      actedAfterTarget: true,
+      lowAccuracy: 3,
     });
-    expect(accMod).toEqual({ bonusAccuracyDice: 2, foeAccuracyPenalty: 1 });
+    expect(accMod).toEqual({
+      lowAccuracyReduction: 2,
+      foeAccuracyPenalty: 1,
+      bonusAccuracyDice: 0,
+    });
   });
 });
 

@@ -1,6 +1,16 @@
 import { describe, expect, it } from 'vitest';
 import { normalizeTrainer } from './trainer';
-import { syncPokemonHeldItem } from './heldItems';
+import {
+  HELD_ITEM_EFFECTS,
+  advanceMetronomeStreak,
+  getHeldItemAccuracyModifier,
+  getMetronomeBonusDamageDice,
+  getSpeciesSpecificHeldItemBonuses,
+  getTrainingWeightsStatBonus,
+  rollQuickClawPriority,
+  syncPokemonHeldItem,
+  tryTriggerReactiveSwitchItem,
+} from './heldItems';
 import type { ItemData, PokemonInstance } from '../types';
 
 function createDefaultTrainer() {
@@ -222,5 +232,159 @@ describe('syncPokemonHeldItem', () => {
     expect(res.ok).toBe(true);
     expect(res.inventoryChanged).toBe(false);
     expect(res.updatedTrainer.inventory?.avanzi).toBe(1);
+  });
+});
+
+describe('Corebook v3.0 [p. 131-133] held item formulas', () => {
+  it('Elettropalla grants +1 Strength and +1 Special to Pikachu only', () => {
+    const pikachu = makePokemon({ speciesId: 'pikachu', heldItem: 'elettropalla' });
+    const raichu = makePokemon({ speciesId: 'raichu', heldItem: 'elettropalla' });
+
+    expect(getSpeciesSpecificHeldItemBonuses(pikachu)).toEqual({
+      applies: true,
+      bonusStrength: 1,
+      bonusSpecial: 1,
+      highCritical: false,
+    });
+    expect(getSpeciesSpecificHeldItemBonuses(raichu)).toEqual({
+      applies: false,
+      bonusStrength: 0,
+      bonusSpecial: 0,
+      highCritical: false,
+    });
+  });
+
+  it('Fortunpugno grants +2 Strength to Chansey and Physical-only highCritical', () => {
+    const chansey = makePokemon({ speciesId: 'chansey', heldItem: 'fortunpugno' });
+    const blissey = makePokemon({ speciesId: 'blissey', heldItem: 'fortunpugno' });
+
+    expect(getSpeciesSpecificHeldItemBonuses(chansey, undefined, 'Physical')).toEqual({
+      applies: true,
+      bonusStrength: 2,
+      bonusSpecial: 0,
+      highCritical: true,
+    });
+    expect(getSpeciesSpecificHeldItemBonuses(chansey, undefined, 'Special')).toEqual({
+      applies: true,
+      bonusStrength: 2,
+      bonusSpecial: 0,
+      highCritical: false,
+    });
+    expect(getSpeciesSpecificHeldItemBonuses(blissey, undefined, 'Physical').applies).toBe(
+      false,
+    );
+  });
+
+  it('Zoomlente unconditionally reduces lowAccuracy by up to 2 (floor at 0)', () => {
+    const attacker = makePokemon({ heldItem: 'zoomlente' });
+    const defender = makePokemon({ heldItem: 'luminpolvere' });
+
+    expect(
+      getHeldItemAccuracyModifier({
+        attacker,
+        defender,
+        lowAccuracy: 3,
+        actedAfterTarget: false,
+      }),
+    ).toEqual({
+      lowAccuracyReduction: 2,
+      foeAccuracyPenalty: 1,
+      bonusAccuracyDice: 0,
+    });
+
+    expect(
+      getHeldItemAccuracyModifier({
+        attacker,
+        lowAccuracy: 1,
+      }).lowAccuracyReduction,
+    ).toBe(1);
+
+    expect(
+      getHeldItemAccuracyModifier({
+        attacker,
+        lowAccuracy: 0,
+      }).lowAccuracyReduction,
+    ).toBe(0);
+  });
+
+  it('Metronomo grants +1 damage die on actionNumber >= 2 only (no streak escalation)', () => {
+    const metMon = makePokemon({ heldItem: 'metronomo' });
+
+    expect(getMetronomeBonusDamageDice(metMon, 1)).toBe(0);
+    expect(getMetronomeBonusDamageDice(metMon, 2)).toBe(1);
+    expect(getMetronomeBonusDamageDice(metMon, 3)).toBe(1);
+
+    const a1 = advanceMetronomeStreak(metMon, 'furia', undefined, 1);
+    expect(a1.bonusDamageDice).toBe(0);
+    const a2 = advanceMetronomeStreak(a1.updatedPokemon, 'furia', undefined, 2);
+    expect(a2.bonusDamageDice).toBe(1);
+    const a3 = advanceMetronomeStreak(a2.updatedPokemon, 'furia', undefined, 3);
+    expect(a3.bonusDamageDice).toBe(1);
+  });
+
+  it('Rapidartiglio grants +2 Initiative passively and deprecates rollQuickClawPriority', () => {
+    expect(HELD_ITEM_EFFECTS.rapidartiglio?.bonusInitiative).toBe(2);
+    const clawMon = makePokemon({ heldItem: 'rapidartiglio' });
+    expect(rollQuickClawPriority(clawMon, () => 0.99)).toEqual({
+      triggered: false,
+      logText: null,
+    });
+  });
+
+  it('Dado Truccato grants +2 Chance Dice and Abilcintura grants flat +1 super-effective damage', () => {
+    expect(HELD_ITEM_EFFECTS['dado-truccato']?.loadedDice).toBe(true);
+    expect(HELD_ITEM_EFFECTS['dado-truccato']?.bonusChanceDice).toBe(2);
+    expect(HELD_ITEM_EFFECTS.abilcintura?.expertBelt).toBe(true);
+    expect(HELD_ITEM_EFFECTS.abilcintura?.superEffectiveFlatBonusDamage).toBe(1);
+  });
+
+  it('Pesi da Allenamento reduces Dexterity by 1 and grants +2 to chosen non-Dexterity stat', () => {
+    expect(HELD_ITEM_EFFECTS['pesi-da-allenamento']?.bonusDexterity).toBe(-1);
+    const weighted = makePokemon({
+      heldItem: 'pesi-da-allenamento',
+      trainingWeightsBonusStat: 'strength',
+    });
+    expect(getTrainingWeightsStatBonus(weighted, 'strength')).toBe(2);
+    expect(getTrainingWeightsStatBonus(weighted, 'vitality')).toBe(0);
+    expect(getTrainingWeightsStatBonus(weighted, 'dexterity')).toBe(0);
+
+    const invalidDex = makePokemon({
+      heldItem: 'pesi-da-allenamento',
+      trainingWeightsBonusStat: 'dexterity',
+    });
+    expect(getTrainingWeightsStatBonus(invalidDex, 'dexterity')).toBe(0);
+  });
+
+  it('Cartelrosso and Pulsantefuga trigger once per round without consuming heldItem', () => {
+    expect(HELD_ITEM_EFFECTS.cartelrosso?.singleUse).toBeUndefined();
+    expect(HELD_ITEM_EFFECTS.pulsantefuga?.singleUse).toBeUndefined();
+
+    const redCardMon = makePokemon({ heldItem: 'cartelrosso' });
+    const rc1 = tryTriggerReactiveSwitchItem(redCardMon, 2, { round: 1 });
+    expect(rc1.triggered).toBe(true);
+    expect(rc1.switchTarget).toBe('attacker');
+    expect(rc1.consumedItemId).toBeNull();
+    expect(rc1.updatedDefender.heldItem).toBe('cartelrosso');
+    expect(rc1.updatedDefender.itemConsumedInBattle).toBeUndefined();
+
+    const rc1Again = tryTriggerReactiveSwitchItem(rc1.updatedDefender, 2, { round: 1 });
+    expect(rc1Again.triggered).toBe(false);
+
+    const rc2 = tryTriggerReactiveSwitchItem(rc1.updatedDefender, 2, { round: 2 });
+    expect(rc2.triggered).toBe(true);
+    expect(rc2.updatedDefender.heldItem).toBe('cartelrosso');
+
+    const ejectMon = makePokemon({ heldItem: 'pulsantefuga' });
+    const ej1 = tryTriggerReactiveSwitchItem(ejectMon, 2, { round: 1 });
+    expect(ej1.triggered).toBe(true);
+    expect(ej1.switchTarget).toBe('defender');
+    expect(ej1.consumedItemId).toBeNull();
+    expect(ej1.updatedDefender.heldItem).toBe('pulsantefuga');
+
+    const ej1Again = tryTriggerReactiveSwitchItem(ej1.updatedDefender, 2, { round: 1 });
+    expect(ej1Again.triggered).toBe(false);
+
+    const ej2 = tryTriggerReactiveSwitchItem(ej1.updatedDefender, 2, { round: 2 });
+    expect(ej2.triggered).toBe(true);
   });
 });
