@@ -41,6 +41,7 @@ vi.mock('firebase/auth', async (importOriginal) => {
 
 import {
   buildFreshRoomDocument,
+  buildPlayerSyncSubcollectionFields,
   mergePlayerEntryThreeWay,
   patchRoomPokemonTransaction,
   RoomDocumentSizeLimitError,
@@ -790,5 +791,463 @@ describe('Transactional field-aware merge in syncPlayerEntry and liveRoomRuntime
     expect(persisted.team[0].currentHp).toBe(2);
     expect(persisted.team[1].nickname).toBe('Sparky Live');
     expect(persisted.team[2].instanceId).toBe('gift-lapras');
+  });
+
+  it('reconciles concurrent deposit (team -> pcBox) when Master updates combat stats in team without cloning', async () => {
+    const base = makeAliceEntry();
+    const remote: RoomPlayerEntry = {
+      ...structuredClone(base),
+      team: [
+        {
+          ...structuredClone(base.team[0]),
+          currentHp: 2,
+          currentWill: 1,
+          statuses: [{ id: 'burn1', roundsElapsed: 1, treatmentSuccesses: 0 }],
+          flinched: true,
+        },
+        structuredClone(base.team[1]),
+      ],
+      updatedAt: 1500,
+      lastPatchId: 'patch-master-deposit-hit',
+    };
+
+    // Player deposits Bulbasaur (team -> pcBox) and updates its notes locally
+    const depositedBulba: PokemonInstance = {
+      ...structuredClone(base.team[0]),
+      notes: 'Riposo nel box',
+    };
+    const local: RoomPlayerEntry = {
+      ...structuredClone(base),
+      team: [structuredClone(base.team[1])],
+      pcBox: [...structuredClone(base.pcBox ?? []), depositedBulba],
+      updatedAt: 2000,
+      lastPatchId: 'patch-alice-deposit',
+    };
+
+    // Direct 3-way merge check
+    const merged = mergePlayerEntryThreeWay(base, local, remote);
+    expect(merged.team.map((m) => m.instanceId)).toEqual(['alice-pikachu']);
+    expect(merged.pcBox?.map((m) => m.instanceId)).toEqual([
+      'box-charmander',
+      'starter-bulbasaur',
+    ]);
+    const mergedBulba = merged.pcBox?.find(
+      (m) => m.instanceId === 'starter-bulbasaur',
+    );
+    expect(mergedBulba?.currentHp).toBe(2);
+    expect(mergedBulba?.currentWill).toBe(1);
+    expect(mergedBulba?.statuses).toEqual([
+      { id: 'burn1', roundsElapsed: 1, treatmentSuccesses: 0 },
+    ]);
+    expect(mergedBulba?.flinched).toBe(true);
+    expect(mergedBulba?.notes).toBe('Riposo nel box');
+
+    // Transactional syncPlayerEntry check
+    const room = makeTestRoomDoc({
+      roomCode: 'INTG-3001',
+      players: {
+        plr_master: makeTestRoomDoc().players.plr_master,
+        plr_alice: structuredClone(remote),
+      },
+    });
+    const store = installSubcollectionStore(room);
+
+    const committed = await syncPlayerEntry('INTG-3001', local, base, room, {
+      expectedLastPatchId: base.lastPatchId,
+    });
+    expect(committed?.team.map((m) => m.instanceId)).toEqual(['alice-pikachu']);
+    expect(committed?.pcBox?.map((m) => m.instanceId)).toEqual([
+      'box-charmander',
+      'starter-bulbasaur',
+    ]);
+    const persisted = store.subPlayers.get('plr_alice')!;
+    expect(persisted.team.map((m) => m.instanceId)).toEqual(['alice-pikachu']);
+    expect(persisted.pcBox?.map((m) => m.instanceId)).toEqual([
+      'box-charmander',
+      'starter-bulbasaur',
+    ]);
+    expect(persisted.pcBox?.[1].currentHp).toBe(2);
+    expect(persisted.pcBox?.[1].notes).toBe('Riposo nel box');
+  });
+
+  it('reconciles concurrent withdraw (pcBox -> team) when Master edits Pokemon in pcBox without cloning', async () => {
+    const base = makeAliceEntry();
+    const remote: RoomPlayerEntry = {
+      ...structuredClone(base),
+      pcBox: [
+        {
+          ...structuredClone(base.pcBox![0]),
+          currentHp: 3,
+          statuses: [{ id: 'poison', roundsElapsed: 2, treatmentSuccesses: 0 }],
+        },
+      ],
+      updatedAt: 1500,
+      lastPatchId: 'patch-master-pcbox-edit',
+    };
+
+    // Player withdraws Charmander (pcBox -> team) and renames it locally
+    const withdrawnChar: PokemonInstance = {
+      ...structuredClone(base.pcBox![0]),
+      nickname: 'Fiamma',
+    };
+    const local: RoomPlayerEntry = {
+      ...structuredClone(base),
+      team: [...structuredClone(base.team), withdrawnChar],
+      pcBox: [],
+      updatedAt: 2000,
+      lastPatchId: 'patch-alice-withdraw',
+    };
+
+    const room = makeTestRoomDoc({
+      roomCode: 'INTG-3002',
+      players: {
+        plr_master: makeTestRoomDoc().players.plr_master,
+        plr_alice: structuredClone(remote),
+      },
+    });
+    const store = installSubcollectionStore(room);
+
+    const committed = await syncPlayerEntry('INTG-3002', local, base, room, {
+      expectedLastPatchId: base.lastPatchId,
+    });
+
+    expect(committed?.team.map((m) => m.instanceId)).toEqual([
+      'starter-bulbasaur',
+      'alice-pikachu',
+      'box-charmander',
+    ]);
+    expect(committed?.pcBox).toEqual([]);
+    const mergedChar = committed?.team.find(
+      (m) => m.instanceId === 'box-charmander',
+    );
+    expect(mergedChar?.nickname).toBe('Fiamma');
+    expect(mergedChar?.currentHp).toBe(3);
+    expect(mergedChar?.statuses).toEqual([
+      { id: 'poison', roundsElapsed: 2, treatmentSuccesses: 0 },
+    ]);
+
+    const persisted = store.subPlayers.get('plr_alice')!;
+    expect(persisted.team.map((m) => m.instanceId)).toEqual([
+      'starter-bulbasaur',
+      'alice-pikachu',
+      'box-charmander',
+    ]);
+    expect(persisted.pcBox).toEqual([]);
+  });
+
+  it('reconciles concurrent swap on a full 6-Pokemon team without duplicating or overflowing', () => {
+    const teamSix: PokemonInstance[] = [
+      makeTestPokemon('mon-1', 'Mon 1', { currentHp: 6 }),
+      makeTestPokemon('mon-2', 'Mon 2', { currentHp: 6 }),
+      makeTestPokemon('mon-3', 'Mon 3', { currentHp: 6 }),
+      makeTestPokemon('mon-4', 'Mon 4', { currentHp: 6 }),
+      makeTestPokemon('mon-5', 'Mon 5', { currentHp: 6 }),
+      makeTestPokemon('mon-6', 'Mon 6', { currentHp: 6 }),
+    ];
+    const boxOne = makeTestPokemon('box-1', 'Box 1', { currentHp: 5 });
+    const base = makeAliceEntry({ team: teamSix, pcBox: [boxOne] });
+
+    // Master edits both mon-6 in team and box-1 in pcBox
+    const remote: RoomPlayerEntry = {
+      ...structuredClone(base),
+      team: teamSix.map((m) =>
+        m.instanceId === 'mon-6' ? { ...structuredClone(m), currentHp: 1 } : structuredClone(m),
+      ),
+      pcBox: [{ ...structuredClone(boxOne), currentHp: 2 }],
+      updatedAt: 1500,
+      lastPatchId: 'patch-master-swap-conflict',
+    };
+
+    // Player swaps mon-6 (team -> pcBox) with box-1 (pcBox -> team)
+    const local: RoomPlayerEntry = {
+      ...structuredClone(base),
+      team: [
+        ...structuredClone(teamSix.slice(0, 5)),
+        { ...structuredClone(boxOne), nickname: 'Box 1 Attivo' },
+      ],
+      pcBox: [{ ...structuredClone(teamSix[5]), notes: 'In panchina' }],
+      updatedAt: 2000,
+      lastPatchId: 'patch-alice-swap',
+    };
+
+    const merged = mergePlayerEntryThreeWay(base, local, remote);
+    expect(merged.team).toHaveLength(6);
+    expect(merged.team.map((m) => m.instanceId)).toEqual([
+      'mon-1',
+      'mon-2',
+      'mon-3',
+      'mon-4',
+      'mon-5',
+      'box-1',
+    ]);
+    expect(merged.pcBox?.map((m) => m.instanceId)).toEqual(['mon-6']);
+    expect(merged.team[5].currentHp).toBe(2);
+    expect(merged.team[5].nickname).toBe('Box 1 Attivo');
+    expect(merged.pcBox?.[0].currentHp).toBe(1);
+    expect(merged.pcBox?.[0].notes).toBe('In panchina');
+  });
+
+  it('keeps a single merged Pokemon in team when both sides independently add the same instanceId to team and pcBox', () => {
+    const base = makeAliceEntry();
+    const localAdded = makeTestPokemon('shared-new-1', 'Eevee Locale', {
+      speciesId: 'eevee',
+      currentHp: 5,
+      notes: 'Note locali',
+    });
+    const remoteAdded = makeTestPokemon('shared-new-1', 'Eevee Master', {
+      speciesId: 'eevee',
+      currentHp: 2,
+      statuses: [{ id: 'burn1', roundsElapsed: 1, treatmentSuccesses: 0 }],
+    });
+
+    const local: RoomPlayerEntry = {
+      ...structuredClone(base),
+      pcBox: [...structuredClone(base.pcBox ?? []), localAdded],
+      updatedAt: 2000,
+      lastPatchId: 'patch-local-indep-add',
+    };
+    const remote: RoomPlayerEntry = {
+      ...structuredClone(base),
+      team: [...structuredClone(base.team), remoteAdded],
+      updatedAt: 1500,
+      lastPatchId: 'patch-remote-indep-add',
+    };
+
+    const merged = mergePlayerEntryThreeWay(base, local, remote);
+    expect(merged.team.map((m) => m.instanceId)).toContain('shared-new-1');
+    expect(merged.pcBox?.map((m) => m.instanceId)).not.toContain('shared-new-1');
+    const mergedNew = merged.team.find((m) => m.instanceId === 'shared-new-1');
+    expect(mergedNew?.currentHp).toBe(2);
+    expect(mergedNew?.statuses).toEqual([
+      { id: 'burn1', roundsElapsed: 1, treatmentSuccesses: 0 },
+    ]);
+    expect(mergedNew?.notes).toBe('Note locali');
+  });
+
+  it('caps merged team at 6 Pokemon and spills 7th Pokemon to pcBox on concurrent additions to a 5-Pokemon team', async () => {
+    const fiveTeam: PokemonInstance[] = [
+      makeTestPokemon('mon-1', 'Mon 1'),
+      makeTestPokemon('mon-2', 'Mon 2'),
+      makeTestPokemon('mon-3', 'Mon 3'),
+      makeTestPokemon('mon-4', 'Mon 4'),
+      makeTestPokemon('mon-5', 'Mon 5'),
+    ];
+    const base = makeAliceEntry({
+      team: fiveTeam,
+      pcBox: [makeTestPokemon('box-0', 'Box 0')],
+    });
+
+    const masterGift = makeTestPokemon('mon-remote-6', 'Master Gift', {
+      speciesId: 'eevee',
+      currentHp: 5,
+    });
+    const localCatch = makeTestPokemon('mon-local-6', 'Local Catch', {
+      speciesId: 'squirtle',
+      currentHp: 5,
+    });
+
+    const remote: RoomPlayerEntry = {
+      ...structuredClone(base),
+      team: [...structuredClone(fiveTeam), masterGift],
+      updatedAt: 1500,
+      lastPatchId: 'patch-master-gift-6',
+    };
+    const local: RoomPlayerEntry = {
+      ...structuredClone(base),
+      team: [...structuredClone(fiveTeam), localCatch],
+      updatedAt: 2000,
+      lastPatchId: 'patch-alice-catch-6',
+    };
+
+    const room = makeTestRoomDoc({
+      roomCode: 'INTG-3003',
+      players: {
+        plr_master: makeTestRoomDoc().players.plr_master,
+        plr_alice: structuredClone(remote),
+      },
+    });
+    const store = installSubcollectionStore(room);
+
+    const committed = await syncPlayerEntry('INTG-3003', local, base, room, {
+      expectedLastPatchId: base.lastPatchId,
+    });
+
+    expect(committed?.team).toHaveLength(6);
+    expect(committed?.team.map((m) => m.instanceId)).toEqual([
+      'mon-1',
+      'mon-2',
+      'mon-3',
+      'mon-4',
+      'mon-5',
+      'mon-local-6',
+    ]);
+    expect(committed?.pcBox?.map((m) => m.instanceId)).toEqual([
+      'box-0',
+      'mon-remote-6',
+    ]);
+
+    const persisted = store.subPlayers.get('plr_alice')!;
+    expect(persisted.team).toHaveLength(6);
+    expect(persisted.pcBox?.map((m) => m.instanceId)).toEqual([
+      'box-0',
+      'mon-remote-6',
+    ]);
+  });
+
+  it('defensively deduplicates cross-list instanceIds and enforces 6-Pokemon team cap in sanitizePlayerFieldsForSync', () => {
+    const duplicateMon = makeTestPokemon('dup-1', 'Dup Team');
+    const oversizedTeam = [
+      duplicateMon,
+      makeTestPokemon('t-2', 'T2'),
+      makeTestPokemon('t-3', 'T3'),
+      makeTestPokemon('t-4', 'T4'),
+      makeTestPokemon('t-5', 'T5'),
+      makeTestPokemon('t-6', 'T6'),
+      makeTestPokemon('t-7', 'T7 Overflow'),
+    ];
+    const entry = makeAliceEntry({
+      team: oversizedTeam,
+      pcBox: [
+        makeTestPokemon('dup-1', 'Dup Box Copy'),
+        makeTestPokemon('box-keep', 'Box Keep'),
+      ],
+    });
+
+    const fields = buildPlayerSyncSubcollectionFields(entry, null);
+    const sanitizedTeam = fields.team as PokemonInstance[];
+    const sanitizedPcBox = fields.pcBox as PokemonInstance[];
+
+    expect(sanitizedTeam).toHaveLength(6);
+    expect(sanitizedTeam.map((m) => m.instanceId)).toEqual([
+      'dup-1',
+      't-2',
+      't-3',
+      't-4',
+      't-5',
+      't-6',
+    ]);
+    expect(sanitizedPcBox.map((m) => m.instanceId)).toEqual([
+      'box-keep',
+      't-7',
+    ]);
+  });
+
+  it('returns finite clamped numbers when mergePlayerEntryThreeWay receives NaN in money, megaCharges, or badges', () => {
+    const base = makeAliceEntry({
+      money: 100,
+      megaCharges: 2,
+      badges: 1,
+    });
+    const remoteDiverged: RoomPlayerEntry = {
+      ...structuredClone(base),
+      money: 250,
+      megaCharges: 4,
+      badges: 3,
+      updatedAt: 1500,
+      lastPatchId: 'patch-remote-stats',
+    };
+    const localCorrupted: RoomPlayerEntry = {
+      ...structuredClone(base),
+      money: Number.NaN,
+      megaCharges: Number.NaN,
+      badges: Number.NaN,
+      updatedAt: Number.NaN,
+      lastPatchId: 'patch-local-nan',
+    };
+
+    const mergedDiverged = mergePlayerEntryThreeWay(
+      base,
+      localCorrupted,
+      remoteDiverged,
+    );
+    expect(Number.isFinite(mergedDiverged.money)).toBe(true);
+    expect(mergedDiverged.money).toBe(250);
+    expect(Number.isFinite(mergedDiverged.megaCharges)).toBe(true);
+    expect(mergedDiverged.megaCharges).toBe(4);
+    expect(Number.isFinite(mergedDiverged.badges)).toBe(true);
+    expect(mergedDiverged.badges).toBe(3);
+    expect(Number.isFinite(mergedDiverged.updatedAt)).toBe(true);
+
+    // Even when remote matches base (fast-path candidate), NaN local inputs must not leak
+    const mergedSameRemote = mergePlayerEntryThreeWay(
+      base,
+      localCorrupted,
+      structuredClone(base),
+    );
+    expect(mergedSameRemote.money).toBe(100);
+    expect(mergedSameRemote.megaCharges).toBe(2);
+    expect(mergedSameRemote.badges).toBe(1);
+
+    // When both local and remote are non-finite, fall back cleanly to minValue (0)
+    const remoteAlsoCorrupted: RoomPlayerEntry = {
+      ...structuredClone(base),
+      money: Number.NaN,
+      megaCharges: Number.POSITIVE_INFINITY,
+      badges: Number.NaN,
+    };
+    const mergedBothCorrupted = mergePlayerEntryThreeWay(
+      base,
+      localCorrupted,
+      remoteAlsoCorrupted,
+    );
+    expect(mergedBothCorrupted.money).toBe(0);
+    expect(mergedBothCorrupted.megaCharges).toBe(0);
+    expect(mergedBothCorrupted.badges).toBe(0);
+  });
+
+  it('sanitizes previousSnapshot in syncPlayerEntry so non-finite base inventory quantities do not drop valid items', async () => {
+    const baseCorrupted: Partial<RoomPlayerEntry> = {
+      ...makeAliceEntry(),
+      inventory: {
+        potion: Number.NaN,
+        superpotion: Number.POSITIVE_INFINITY,
+      },
+      lastPatchId: 'patch-base-nan-inv',
+    };
+
+    const remote: RoomPlayerEntry = {
+      ...makeAliceEntry(),
+      inventory: { potion: 4, superpotion: 2, pokeball: 5 },
+      updatedAt: 1500,
+      lastPatchId: 'patch-master-inv',
+    };
+    const local: RoomPlayerEntry = {
+      ...makeAliceEntry(),
+      inventory: { potion: 3, pokeball: 1 },
+      updatedAt: 2000,
+      lastPatchId: 'patch-alice-inv',
+    };
+
+    const room = makeTestRoomDoc({
+      roomCode: 'INTG-3004',
+      players: {
+        plr_master: makeTestRoomDoc().players.plr_master,
+        plr_alice: structuredClone(remote),
+      },
+    });
+    const store = installSubcollectionStore(room);
+
+    const committed = await syncPlayerEntry(
+      'INTG-3004',
+      local,
+      baseCorrupted,
+      room,
+      { expectedLastPatchId: baseCorrupted.lastPatchId },
+    );
+
+    expect(committed).toBeDefined();
+    expect(committed?.inventory).toEqual({
+      potion: 7, // sanitized base omits NaN -> 0, so 4 + (3 - 0)
+      superpotion: 2, // untouched locally -> remote preserved
+      pokeball: 6, // 5 + (1 - 0)
+    });
+    for (const qty of Object.values(committed?.inventory ?? {})) {
+      expect(Number.isFinite(qty)).toBe(true);
+    }
+    expect(store.subPlayers.get('plr_alice')?.inventory).toEqual({
+      potion: 7,
+      superpotion: 2,
+      pokeball: 6,
+    });
   });
 });
