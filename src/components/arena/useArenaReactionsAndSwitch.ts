@@ -1203,6 +1203,7 @@ export function useArenaReactionsAndSwitch({
           (outgoing.trappedRounds ?? 0) > 0 ||
           outgoing.chargingMove ||
           outgoing.outOfRange ||
+          typeof outgoing.dynamaxExtraHp === 'number' ||
           outgoing.transformedState ||
           (outgoing.substituteHp ?? 0) > 0 ||
           (outgoing.perishSongRounds ?? 0) > 0;
@@ -1419,19 +1420,29 @@ export function useArenaReactionsAndSwitch({
         (outgoing.trappedRounds ?? 0) > 0 ||
         outgoing.chargingMove ||
         outgoing.outOfRange ||
+        typeof outgoing.dynamaxExtraHp === 'number' ||
         (!isBatonPassSwitch &&
           (outgoing.transformedState ||
             (outgoing.substituteHp ?? 0) > 0 ||
             (outgoing.perishSongRounds ?? 0) > 0));
       if (needsReset) {
-        mutateCombatantPokemon(outgoingRefId, (p) => ({
-          ...(isBatonPassSwitch ? p : clearSwitchResetVolatiles(p)),
-          choiceLockedMoveId: null,
-          flinched: false,
-          trappedRounds: 0,
-          chargingMove: null,
-          outOfRange: null,
-        }));
+        mutateCombatantPokemon(outgoingRefId, (p) => {
+          const base = isBatonPassSwitch
+            ? (() => {
+                const copy: PokemonInstance = { ...p };
+                delete copy.dynamaxExtraHp;
+                return copy;
+              })()
+            : clearSwitchResetVolatiles(p);
+          return {
+            ...base,
+            choiceLockedMoveId: null,
+            flinched: false,
+            trappedRounds: 0,
+            chargingMove: null,
+            outOfRange: null,
+          };
+        });
       }
     }
 

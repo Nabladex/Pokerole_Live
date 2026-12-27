@@ -198,6 +198,7 @@ export interface Trainer {
   inventory?: Record<string, number>;
   openPotionUnits?: Record<string, number>;
   megaCharges?: number;
+  zMoveUsedToday?: boolean;
   pcBox?: PokemonInstance[];
   pokedex?: PokedexTracker;
   eggs?: PokemonEgg[];

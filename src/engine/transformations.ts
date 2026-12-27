@@ -58,6 +58,8 @@ const PERMANENT_STATUS_PROBLEM_IDS: ReadonlySet<string> = new Set([
 export interface BattleTransformationLimitState {
   dynamaxUsedInBattle?: boolean;
   dynamaxUsedByTrainerId?: Record<string, boolean>;
+  teraUsedInBattle?: boolean;
+  teraUsedByTrainerId?: Record<string, boolean>;
   zMoveUsedInBattle?: boolean;
   zMoveUsedByTrainerId?: Record<string, boolean>;
 }
@@ -978,6 +980,9 @@ export function getDynamaxMoveNameIt(
 export interface ActivateTerastallizeOptions {
   pokemon?: PokemonInstance;
   trainer?: Trainer;
+  teraUsedInBattle?: boolean;
+  battlefield?: BattlefieldState & BattleTransformationLimitState;
+  trainerId?: string;
   allowFree?: boolean;
 }
 
@@ -995,9 +1000,47 @@ export function activateTerastallize(
   warningIt?: string;
   messageIt: string;
 } {
+  if (options.pokemon && options.pokemon.currentHp <= 0) {
+    return {
+      ok: false,
+      transform: current ?? createEmptyTransformation(),
+      updatedPokemon: options.pokemon,
+      ...(options.trainer ? { updatedTrainer: options.trainer } : {}),
+      willSpent: 0,
+      temporaryMoveIds: [],
+      messageIt: `${options.pokemon.nickname} è svenuto (0 PS) e non può Teracristallizzare.`,
+    };
+  }
+
+  const teraAlreadyUsedInBattle = resolveBattleWideFlag(
+    options.teraUsedInBattle,
+    options.battlefield?.teraUsedInBattle,
+    options.battlefield?.teraUsedByTrainerId,
+    options.trainerId,
+  );
+  if (teraAlreadyUsedInBattle && !options.allowFree) {
+    const warn =
+      'Teracristallizzazione già utilizzata in questa lotta (massimo 1 Pokémon per Allenatore per lotta [p. 624]; attiva Override Master per procedere comunque).';
+    return {
+      ok: false,
+      transform: current ?? createEmptyTransformation(),
+      ...(options.pokemon ? { updatedPokemon: options.pokemon } : {}),
+      ...(options.trainer ? { updatedTrainer: options.trainer } : {}),
+      willSpent: 0,
+      temporaryMoveIds: [],
+      warningIt: warn,
+      messageIt: warn,
+    };
+  }
+
   const hasActor = Boolean(options.pokemon || options.trainer);
   let willSpent = 0;
-  let warningIt: string | undefined;
+  const warnings: string[] = [];
+  if (teraAlreadyUsedInBattle && options.allowFree) {
+    warnings.push(
+      'Avviso: Teracristallizzazione già utilizzata in questa lotta — consentita tramite Override Master [p. 624].',
+    );
+  }
   let updatedPokemon = options.pokemon;
   let updatedTrainer = options.trainer;
 
@@ -1018,8 +1061,9 @@ export function activateTerastallize(
           messageIt: warn,
         };
       }
-      warningIt =
-        'Avviso: Volontà a 0 — Teracristallizzazione consentita tramite Override Master.';
+      warnings.push(
+        'Avviso: Volontà a 0 — Teracristallizzazione consentita tramite Override Master.',
+      );
     } else if (!options.allowFree) {
       willSpent = TERA_WILL_COST;
       updatedPokemon = {
@@ -1043,8 +1087,9 @@ export function activateTerastallize(
           messageIt: warn,
         };
       }
-      warningIt =
-        'Avviso: Volontà a 0 — Teracristallizzazione consentita tramite Override Master.';
+      warnings.push(
+        'Avviso: Volontà a 0 — Teracristallizzazione consentita tramite Override Master.',
+      );
     } else if (!options.allowFree) {
       willSpent = TERA_WILL_COST;
       updatedTrainer = {
@@ -1053,6 +1098,8 @@ export function activateTerastallize(
       };
     }
   }
+
+  const warningIt = warnings.length > 0 ? warnings.join(' ') : undefined;
 
   const transform: ActiveTransformation = {
     ...(current ?? createEmptyTransformation()),
@@ -1963,31 +2010,47 @@ export function getAvailableTransformations(
   }
 
   // 4. Teracristallizzazione (1 uso/lotta; Corebook v3.0 ITA [p. 624]: Terasfera nello Zaino + Teracristallo tenuto)
-  const teraAlreadyUsed = Boolean(
-    context.teraUsedInBattle || activeKind === 'terastallize',
-  );
+  const teraAlreadyUsed =
+    activeKind === 'terastallize' ||
+    resolveBattleWideFlag(
+      context.teraUsedInBattle,
+      context.battlefield?.teraUsedInBattle,
+      context.battlefield?.teraUsedByTrainerId,
+      context.trainerId,
+    );
   const hasTeraOrb = hasBagItem(trainer, 'terasfera');
   const hasTeraCrystal = isTeraCrystalItem(pokemon.heldItem, context.itemsMap);
   const teraType: PokemonType = pokemon.teraType ?? species.types[0];
+  const teraWarnings: string[] = [];
+  if (teraAlreadyUsed && allowFree && !alreadyMainTransformed) {
+    teraWarnings.push(
+      '⚠️ Override Master: Teracristallizzazione già utilizzata in questa lotta (massimo 1 Pokémon per Allenatore per lotta [p. 624]).',
+    );
+  }
+  if (!allowFree && !hasTeraCrystal) {
+    teraWarnings.push(
+      '⚠️ Avviso: nessun Teracristallo equipaggiato dal Pokémon (richiesto da Corebook v3.0 [p. 624] insieme alla Terasfera; attivazione comunque consentita per compatibilità).',
+    );
+  }
   const teraWarningIt =
-    !allowFree && !hasTeraCrystal
-      ? '⚠️ Avviso: nessun Teracristallo equipaggiato dal Pokémon (richiesto da Corebook v3.0 [p. 624] insieme alla Terasfera; attivazione comunque consentita per compatibilità).'
-      : undefined;
+    teraWarnings.length > 0 ? teraWarnings.join(' ') : undefined;
 
   let teraAvailable = false;
   let teraReasonIt = '';
   if (isFainted) {
     teraReasonIt = `${pokemon.nickname} è svenuto.`;
-  } else if (teraAlreadyUsed) {
-    teraReasonIt = 'Teracristallizzazione già utilizzata in questa lotta (1/lotta).';
   } else if (alreadyMainTransformed) {
     teraReasonIt = `Trasformazione già attiva (${TRANSFORMATION_LABELS_IT[activeKind]}).`;
+  } else if (teraAlreadyUsed && !allowFree) {
+    teraReasonIt = 'Teracristallizzazione già utilizzata in questa lotta (1/lotta).';
   } else if (!allowFree && !hasTeraOrb) {
     teraReasonIt = 'Serve una Terasfera nello Zaino.';
   } else {
     teraAvailable = true;
     teraReasonIt = allowFree
-      ? `Teracristallizzazione (${teraType}) disponibile (Override Master).`
+      ? teraAlreadyUsed
+        ? `Teracristallizzazione (${teraType}) disponibile (Override Master — già utilizzata in questa lotta).`
+        : `Teracristallizzazione (${teraType}) disponibile (Override Master).`
       : `Teracristallizzazione (${teraType}) pronta.`;
   }
 

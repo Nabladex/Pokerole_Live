@@ -144,6 +144,12 @@ describe('roomHelpers/shared', () => {
         mustRechargeByRefId: {
           'atk-1': true,
         },
+        dynamaxUsedInBattle: true,
+        dynamaxUsedByTrainerId: { 'player-1': true },
+        teraUsedInBattle: true,
+        teraUsedByTrainerId: { 'player-1': true },
+        zMoveUsedInBattle: true,
+        zMoveUsedByTrainerId: { 'player-1': true },
         weatherRoundsLeft: 3,
         terrainRoundsLeft: 4,
         screenRoundsLeft: { attacker: { reflect: 2 } },
@@ -157,6 +163,12 @@ describe('roomHelpers/shared', () => {
       expect('defenderTransform' in cleared).toBe(false);
       expect('transformsByRefId' in cleared).toBe(false);
       expect('mustRechargeByRefId' in cleared).toBe(false);
+      expect('dynamaxUsedInBattle' in cleared).toBe(false);
+      expect('dynamaxUsedByTrainerId' in cleared).toBe(false);
+      expect('teraUsedInBattle' in cleared).toBe(false);
+      expect('teraUsedByTrainerId' in cleared).toBe(false);
+      expect('zMoveUsedInBattle' in cleared).toBe(false);
+      expect('zMoveUsedByTrainerId' in cleared).toBe(false);
       expect('weatherRoundsLeft' in cleared).toBe(false);
       expect('terrainRoundsLeft' in cleared).toBe(false);
       expect('screenRoundsLeft' in cleared).toBe(false);

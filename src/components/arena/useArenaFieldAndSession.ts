@@ -5,6 +5,7 @@ import {
   useState,
 } from 'react';
 import {
+  calculateDerivedStats,
   clearSwitchResetVolatiles,
   detectEntryAbilityPrompt,
   getEffectiveAbilityId,
@@ -148,6 +149,7 @@ export function useArenaFieldAndSession({
   const {
     data,
     trainer,
+    activeDefenseMode,
     switchArenaActiveSlots,
     swapArenaCombatants,
     updateArenaBattlefield,
@@ -759,6 +761,10 @@ export function useArenaFieldAndSession({
               undefined)
             : (activeBattlefield.transformsByRefId?.[slotId] ?? undefined);
       const needsMegaRevert = slotTransform?.kind === 'mega';
+      const needsMaxCleanup =
+        slotTransform?.kind === 'dynamax' ||
+        slotTransform?.kind === 'gigamax' ||
+        typeof mon.dynamaxExtraHp === 'number';
       const hasVolatilesToClear = Boolean(
         mon.choiceLockedMoveId ||
           mon.flinched ||
@@ -773,7 +779,7 @@ export function useArenaFieldAndSession({
           mon.isCursed ||
           mon.bladeFormeActive,
       );
-      if (needsMegaRevert || hasVolatilesToClear) {
+      if (needsMegaRevert || needsMaxCleanup || hasVolatilesToClear) {
         mutateCombatantPokemon(slotId, (p) => {
           let next = p;
           if (needsMegaRevert) {
@@ -781,6 +787,21 @@ export function useArenaFieldAndSession({
             if (rev.updatedPokemon && rev.restoredFromSnapshot) {
               next = rev.updatedPokemon;
             }
+          }
+          if (needsMaxCleanup) {
+            const sp = data.speciesMap[next.speciesId];
+            const derivedMaxHp = sp
+              ? calculateDerivedStats(next, sp, activeDefenseMode ?? 'videogame')
+                  .maxHp
+              : undefined;
+            next = {
+              ...next,
+              ...(typeof derivedMaxHp === 'number' &&
+              next.currentHp > derivedMaxHp
+                ? { currentHp: derivedMaxHp }
+                : {}),
+            };
+            delete next.dynamaxExtraHp;
           }
           if (
             next.choiceLockedMoveId ||

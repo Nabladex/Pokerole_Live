@@ -283,6 +283,8 @@ export function usePlayerArenaController(p: PlayerArenaViewProps) {
       {
         currentTransform: attackerTransform,
         battlefield: p.battlefield,
+        trainerId: (p.isLive ? p.roomPlayerId : undefined) ?? 'local-player',
+        zMoveUsedToday: Boolean(p.trainer.zMoveUsedToday),
         allowFreeTransformations: p.masterBattleOptions.allowFreeTransformations,
         dynamaxSpotActive: p.masterBattleOptions.dynamaxSpotActive,
         allSpecies,
@@ -291,6 +293,7 @@ export function usePlayerArenaController(p: PlayerArenaViewProps) {
     );
   }, [
     p.isLive,
+    p.roomPlayerId,
     controlsAttacker,
     p.trainer,
     p.attacker,

@@ -1,5 +1,6 @@
 import {
   STATUS_LABELS_IT,
+  activateZMove,
   applyDamageToPokemon,
   applyNonStackingStatChange,
   applyPerishSongToCombatant,
@@ -52,6 +53,7 @@ import {
   type MoveData,
   type PokemonInstance,
   type StatModifiers,
+  type Trainer,
 } from '../../types';
 import {
   applyMoveHealing,
@@ -64,6 +66,7 @@ import {
 import {
   MODIFIER_LABELS_IT,
   buildAccuracyInput,
+  buildCombatantTransformPatch,
   buildDamageApplicationOptions,
 } from './helpers';
 import {
@@ -84,6 +87,10 @@ export function useArenaCombatResolution({
 }: UseArenaCombatResolutionParams) {
   const {
     data,
+    trainer,
+    updateTrainer,
+    roomPlayerId,
+    masterBattleOptions,
     setArenaModifier,
     applyArenaMoveStatChange,
     resetArenaModifiers,
@@ -1002,9 +1009,54 @@ export function useArenaCombatResolution({
 
     let nextDamage: DamageRollResult | null = null;
     if (alsoRollDamage && acc.hit && moveToUse.category !== 'Support' && defender && defenderSpecies) {
+      const zTrainerId =
+        (attackerRefId ? combatantOwnerById?.[attackerRefId] : undefined) ??
+        (isLive ? (roomPlayerId ?? undefined) : 'local-player');
+      const allowFree = Boolean(masterBattleOptions?.allowFreeTransformations);
+      const zRes = useZMoveNext
+        ? activateZMove(activeBattlefield.attackerTransform, {
+            pokemon: effectiveAttacker,
+            ...(trainer ? { trainer } : {}),
+            zMoveUsedToday: Boolean(trainer?.zMoveUsedToday),
+            battlefield: activeBattlefield,
+            trainerId: zTrainerId,
+            allowFree,
+          })
+        : null;
+      const consumedZMove = Boolean(zRes?.ok);
+      if (zRes && !zRes.ok) {
+        setUseZMoveNext(false);
+        logCombatEvent('info', zRes.messageIt);
+      }
+      const attackerForDamage =
+        consumedZMove && zRes?.updatedPokemon
+          ? zRes.updatedPokemon
+          : effectiveAttacker;
+      if (
+        consumedZMove &&
+        zRes &&
+        zRes.pokemonWillSpent > 0 &&
+        zRes.updatedPokemon &&
+        attackerRefId
+      ) {
+        replaceCombatantPokemon(attackerRefId, zRes.updatedPokemon);
+      }
+      if (consumedZMove && zRes && updateTrainer) {
+        const trainerPatch: Partial<Trainer> = { zMoveUsedToday: true };
+        if (
+          zRes.trainerWillSpent > 0 &&
+          typeof zRes.updatedTrainer?.currentWill === 'number'
+        ) {
+          trainerPatch.currentWill = zRes.updatedTrainer.currentWill;
+        }
+        updateTrainer(trainerPatch);
+      }
+      if (consumedZMove && zRes?.warningIt) {
+        logCombatEvent('info', zRes.warningIt);
+      }
       nextDamage = rollDamage(
         {
-          attacker: effectiveAttacker,
+          attacker: attackerForDamage,
           attackerSpecies,
           defender,
           defenderSpecies,
@@ -1023,15 +1075,12 @@ export function useArenaCombatResolution({
           defenderScreens: activeBattlefield.defenderScreens,
           attackerTransform: activeBattlefield.attackerTransform,
           defenderTransform: activeBattlefield.defenderTransform,
-          useZMove: useZMoveNext && !activeBattlefield.attackerTransform?.zMoveUsed,
+          useZMove: consumedZMove,
           defenderCover: activeBattlefield.defenderCover,
           envChallenge: activeBattlefield.envChallenge,
           itemsMap: data.itemsMap,
         },
         data.typeChart,
-      );
-      const consumedZMove = Boolean(
-        useZMoveNext && !activeBattlefield.attackerTransform?.zMoveUsed,
       );
       const consumedTeraFirstMove = shouldConsumeTeraFirstMove({
         attackerTransform: activeBattlefield.attackerTransform,
@@ -1051,28 +1100,25 @@ export function useArenaCombatResolution({
       });
       if (consumedZMove || consumedTeraFirstMove) {
         let nextAtkTransform: ActiveTransformation =
-          activeBattlefield.attackerTransform ?? createEmptyTransformation();
+          consumedZMove && zRes
+            ? zRes.transform
+            : (activeBattlefield.attackerTransform ??
+              createEmptyTransformation());
         if (consumedZMove) {
           setUseZMoveNext(false);
-          nextAtkTransform = {
-            ...nextAtkTransform,
-            zMoveUsed: true,
-          };
         }
         if (consumedTeraFirstMove) {
           nextAtkTransform = markTeraFirstMoveUsed(nextAtkTransform);
         }
-        patchBattlefield({
-          attackerTransform: nextAtkTransform,
-          ...(attackerRefId
-            ? {
-                transformsByRefId: {
-                  ...(activeBattlefield.transformsByRefId ?? {}),
-                  [attackerRefId]: nextAtkTransform,
-                },
-              }
-            : {}),
-        });
+        patchBattlefield(
+          buildCombatantTransformPatch({
+            battlefield: activeBattlefield,
+            slot: 'attacker',
+            refId: attackerRefId,
+            transform: nextAtkTransform,
+            trainerId: zTrainerId,
+          }),
+        );
       }
       const moveDisplayName =
         activeBattlefield.attackerTransform?.kind === 'dynamax' ||
@@ -1086,7 +1132,7 @@ export function useArenaCombatResolution({
       ].filter(Boolean);
       logCombatEvent(
         'damage',
-        `${moveDisplayName}${useZMoveNext ? ' (MOSSA Z!)' : ''} vs ${defender.nickname}: ${nextDamage.formulaSummaryText}${
+        `${moveDisplayName}${consumedZMove ? ' (MOSSA Z!)' : ''} vs ${defender.nickname}: ${nextDamage.formulaSummaryText}${
           damageNotes.length > 0 ? ` • ${damageNotes.join(' • ')}` : ''
         }`,
       );
@@ -1212,12 +1258,52 @@ export function useArenaCombatResolution({
     ) {
       return;
     }
-    const consumedZMove = Boolean(
-      useZMoveNext && !activeBattlefield.attackerTransform?.zMoveUsed,
-    );
+    const zTrainerId =
+      (attackerRefId ? combatantOwnerById?.[attackerRefId] : undefined) ??
+      (isLive ? (roomPlayerId ?? undefined) : 'local-player');
+    const allowFree = Boolean(masterBattleOptions?.allowFreeTransformations);
+    const zRes = useZMoveNext
+      ? activateZMove(activeBattlefield.attackerTransform, {
+          pokemon: attacker,
+          ...(trainer ? { trainer } : {}),
+          zMoveUsedToday: Boolean(trainer?.zMoveUsedToday),
+          battlefield: activeBattlefield,
+          trainerId: zTrainerId,
+          allowFree,
+        })
+      : null;
+    const consumedZMove = Boolean(zRes?.ok);
+    if (zRes && !zRes.ok) {
+      setUseZMoveNext(false);
+      logCombatEvent('info', zRes.messageIt);
+    }
+    const attackerForDamage =
+      consumedZMove && zRes?.updatedPokemon ? zRes.updatedPokemon : attacker;
+    if (
+      consumedZMove &&
+      zRes &&
+      zRes.pokemonWillSpent > 0 &&
+      zRes.updatedPokemon &&
+      attackerRefId
+    ) {
+      replaceCombatantPokemon(attackerRefId, zRes.updatedPokemon);
+    }
+    if (consumedZMove && zRes && updateTrainer) {
+      const trainerPatch: Partial<Trainer> = { zMoveUsedToday: true };
+      if (
+        zRes.trainerWillSpent > 0 &&
+        typeof zRes.updatedTrainer?.currentWill === 'number'
+      ) {
+        trainerPatch.currentWill = zRes.updatedTrainer.currentWill;
+      }
+      updateTrainer(trainerPatch);
+    }
+    if (consumedZMove && zRes?.warningIt) {
+      logCombatEvent('info', zRes.warningIt);
+    }
     const dmg = rollDamage(
       {
-        attacker,
+        attacker: attackerForDamage,
         attackerSpecies,
         defender,
         defenderSpecies,
@@ -1260,29 +1346,23 @@ export function useArenaCombatResolution({
       ),
     });
     if (consumedZMove || consumedTeraFirstMove) {
-      let nextAtkTransform: ActiveTransformation =
-        activeBattlefield.attackerTransform ?? createEmptyTransformation();
+      let nextAtkTransform: ActiveTransformation = consumedZMove && zRes
+        ? zRes.transform
+        : (activeBattlefield.attackerTransform ?? createEmptyTransformation());
       if (consumedZMove) {
-        nextAtkTransform = {
-          ...nextAtkTransform,
-          zMoveUsed: true,
-        };
         setUseZMoveNext(false);
       }
       if (consumedTeraFirstMove) {
         nextAtkTransform = markTeraFirstMoveUsed(nextAtkTransform);
       }
-      const transformPatch: Partial<BattlefieldState> = {
-        attackerTransform: nextAtkTransform,
-        ...(attackerRefId
-          ? {
-              transformsByRefId: {
-                ...(activeBattlefield.transformsByRefId ?? {}),
-                [attackerRefId]: nextAtkTransform,
-              },
-            }
-          : {}),
-      };
+      const transformPatch: Partial<BattlefieldState> =
+        buildCombatantTransformPatch({
+          battlefield: activeBattlefield,
+          slot: 'attacker',
+          refId: attackerRefId,
+          transform: nextAtkTransform,
+          trainerId: zTrainerId,
+        });
       if (isLive) {
         void updateRoomBattlefield(transformPatch);
       } else {

@@ -1282,5 +1282,36 @@ describe('Shared arena intent validation policy & Master retry queue', () => {
           .battlefield?.foeSideIds,
       ).toEqual(['player-2:p2-mon-b', 'player-2:p2-mon-a']);
     });
+
+    it('allows player attackerTransform patches with own Trainer battle-wide usage key and blocks mutating another Trainer key', () => {
+      const room = makeActiveBattleRoom();
+      room.arena.attackerId = 'player-1:p1-mon-a';
+      room.arena.battlefield = {
+        ...room.arena.battlefield!,
+        teraUsedByTrainerId: { 'player-2': true },
+      };
+
+      expect(
+        isAllowedPlayerBattlefieldPatchInRoomDoc(
+          { roomDoc: room, playerId: 'player-1', role: 'player' },
+          {
+            attackerTransform: { kind: 'terastallize', teraType: 'Fire' },
+            teraUsedInBattle: true,
+            teraUsedByTrainerId: { 'player-2': true, 'player-1': true },
+          },
+        ),
+      ).toBe(true);
+
+      expect(
+        isAllowedPlayerBattlefieldPatchInRoomDoc(
+          { roomDoc: room, playerId: 'player-1', role: 'player' },
+          {
+            attackerTransform: { kind: 'terastallize', teraType: 'Fire' },
+            teraUsedInBattle: true,
+            teraUsedByTrainerId: { 'player-2': false, 'player-1': true },
+          },
+        ),
+      ).toBe(false);
+    });
   });
 });

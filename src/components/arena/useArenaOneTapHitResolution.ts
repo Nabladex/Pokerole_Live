@@ -3,6 +3,7 @@ import {
   useState,
 } from 'react';
 import {
+  activateZMove,
   applyDamageToPokemon,
   applyPerishSongToCombatant,
   calculateDerivedStats,
@@ -67,6 +68,7 @@ import {
   type PokemonInstance,
   type StatModifiers,
   type TargetRedirectionEffect,
+  type Trainer,
   type WeatherId,
 } from '../../types';
 import {
@@ -96,6 +98,9 @@ export function useArenaOneTapHitResolution({
 }: UseArenaOneTapHitResolutionParams) {
   const {
     data,
+    trainer,
+    updateTrainer,
+    roomPlayerId,
     setWeather,
     commitMultiTargetCombatHit,
     commitRoomMultiTargetCombatHit,
@@ -368,8 +373,50 @@ export function useArenaOneTapHitResolution({
       let batchWeather: WeatherId | undefined;
       let willCharged = willSpentForRoll;
       let zMoveConsumed = false;
+      let batchResetZMoveToggle = false;
+      let batchZMoveTrainerPatch: Partial<Trainer> | null = null;
       const batchLogEntries: CombatLogEntry[] = [];
       const batchNotes: string[] = [];
+
+      const batchZTrainerId =
+        (attackerRefId ? combatantOwnerById?.[attackerRefId] : undefined) ??
+        (isLive ? (roomPlayerId ?? undefined) : 'local-player');
+      const batchAllowFree = Boolean(
+        masterBattleOptions?.allowFreeTransformations,
+      );
+      const batchZRes =
+        !isSupportMove && useZMoveNext
+          ? activateZMove(nextBf.attackerTransform, {
+              pokemon: nextAtk,
+              ...(trainer ? { trainer } : {}),
+              zMoveUsedToday: Boolean(trainer?.zMoveUsedToday),
+              battlefield: nextBf,
+              trainerId: batchZTrainerId,
+              allowFree: batchAllowFree,
+            })
+          : null;
+      const batchZMoveActive = Boolean(batchZRes?.ok);
+      if (batchZRes && !batchZRes.ok) {
+        batchResetZMoveToggle = true;
+        batchLogEntries.push(buildCombatLogEntry('info', batchZRes.messageIt));
+      } else if (batchZRes?.ok) {
+        if (batchZRes.pokemonWillSpent > 0 && batchZRes.updatedPokemon) {
+          nextAtk = {
+            ...nextAtk,
+            currentWill: batchZRes.updatedPokemon.currentWill,
+          };
+        }
+        batchZMoveTrainerPatch = {
+          zMoveUsedToday: true,
+          ...(batchZRes.trainerWillSpent > 0 &&
+          typeof batchZRes.updatedTrainer?.currentWill === 'number'
+            ? { currentWill: batchZRes.updatedTrainer.currentWill }
+            : {}),
+        };
+        if (batchZRes.warningIt) {
+          batchLogEntries.push(buildCombatLogEntry('info', batchZRes.warningIt));
+        }
+      }
 
       const pendingReactionsByTargetRefId: Record<
         string,
@@ -471,10 +518,7 @@ export function useArenaOneTapHitResolution({
               defenderScreens: targetCtx.screens,
               attackerTransform: nextBf.attackerTransform,
               defenderTransform: targetCtx.transform,
-              useZMove:
-                item.isFirstActiveTarget &&
-                useZMoveNext &&
-                !nextBf.attackerTransform?.zMoveUsed,
+              useZMove: item.isFirstActiveTarget && batchZMoveActive,
               defenderCover: nextBf.defenderCover,
               envChallenge: nextBf.envChallenge,
               itemsMap: data.itemsMap,
@@ -745,10 +789,7 @@ export function useArenaOneTapHitResolution({
                 defenderScreens: targetCtx.screens,
                 attackerTransform: nextBf.attackerTransform,
                 defenderTransform: targetTransform,
-                useZMove:
-                  item.isFirstActiveTarget &&
-                  useZMoveNext &&
-                  !nextBf.attackerTransform?.zMoveUsed,
+                useZMove: item.isFirstActiveTarget && batchZMoveActive,
                 defenderCover: nextBf.defenderCover,
                 envChallenge: nextBf.envChallenge,
                 itemsMap: data.itemsMap,
@@ -758,20 +799,24 @@ export function useArenaOneTapHitResolution({
 
           if (
             item.isFirstActiveTarget &&
-            useZMoveNext &&
-            !nextBf.attackerTransform?.zMoveUsed &&
+            batchZMoveActive &&
+            batchZRes &&
             !zMoveConsumed
           ) {
             zMoveConsumed = true;
-            const nextTransform = {
-              ...(nextBf.attackerTransform ?? createEmptyTransformation()),
-              zMoveUsed: true,
-            };
+            const nextTransform = batchZRes.transform;
             nextBf.attackerTransform = nextTransform;
             if (attackerRefId) {
               nextBf.transformsByRefId = {
                 ...(nextBf.transformsByRefId ?? {}),
                 [attackerRefId]: nextTransform,
+              };
+            }
+            nextBf.zMoveUsedInBattle = true;
+            if (batchZTrainerId) {
+              nextBf.zMoveUsedByTrainerId = {
+                ...(nextBf.zMoveUsedByTrainerId ?? {}),
+                [batchZTrainerId]: true,
               };
             }
             bfChanged = true;
@@ -1383,8 +1428,11 @@ export function useArenaOneTapHitResolution({
       if (batchWillSpent) {
         setWillSpentForRoll(true);
       }
-      if (zMoveConsumed) {
+      if (zMoveConsumed || batchResetZMoveToggle) {
         setUseZMoveNext(false);
+      }
+      if (zMoveConsumed && batchZMoveTrainerPatch && updateTrainer) {
+        updateTrainer(batchZMoveTrainerPatch);
       }
 
       setLastMultiHitSummary({
@@ -1459,6 +1507,8 @@ export function useArenaOneTapHitResolution({
     let modifiersChanged = false;
     let battlefieldChanged = false;
     let singleConsumedZMove = false;
+    let singleResetZMoveToggle = false;
+    let singleZMoveTrainerPatch: Partial<Trainer> | null = null;
     let deferredPendingPivot: Parameters<typeof setPendingPivotSwitch>[0] = null;
     let deferredReactiveSwitch: Parameters<typeof setPendingEmergencyPivot>[0] = null;
 
@@ -1474,6 +1524,44 @@ export function useArenaOneTapHitResolution({
       hitChecklist.applyDamageAndRecoil &&
       !(effectiveReactionResult?.succeeded ?? false)
     ) {
+      const singleZTrainerId =
+        (attackerRefId ? combatantOwnerById?.[attackerRefId] : undefined) ??
+        (isLive ? (roomPlayerId ?? undefined) : 'local-player');
+      const singleAllowFree = Boolean(
+        masterBattleOptions?.allowFreeTransformations,
+      );
+      const singleZRes = useZMoveNext
+        ? activateZMove(nextBattlefield.attackerTransform, {
+            pokemon: nextAttacker,
+            ...(trainer ? { trainer } : {}),
+            zMoveUsedToday: Boolean(trainer?.zMoveUsedToday),
+            battlefield: nextBattlefield,
+            trainerId: singleZTrainerId,
+            allowFree: singleAllowFree,
+          })
+        : null;
+      const consumedZMove = Boolean(singleZRes?.ok);
+      if (singleZRes && !singleZRes.ok) {
+        singleResetZMoveToggle = true;
+        logEntries.push(buildCombatLogEntry('info', singleZRes.messageIt));
+      } else if (singleZRes?.ok) {
+        if (singleZRes.pokemonWillSpent > 0 && singleZRes.updatedPokemon) {
+          nextAttacker = {
+            ...nextAttacker,
+            currentWill: singleZRes.updatedPokemon.currentWill,
+          };
+        }
+        singleZMoveTrainerPatch = {
+          zMoveUsedToday: true,
+          ...(singleZRes.trainerWillSpent > 0 &&
+          typeof singleZRes.updatedTrainer?.currentWill === 'number'
+            ? { currentWill: singleZRes.updatedTrainer.currentWill }
+            : {}),
+        };
+        if (singleZRes.warningIt) {
+          logEntries.push(buildCombatLogEntry('info', singleZRes.warningIt));
+        }
+      }
       resolvedDamage = rollDamage(
         {
           attacker: nextAttacker,
@@ -1496,7 +1584,7 @@ export function useArenaOneTapHitResolution({
           defenderScreens: nextBattlefield.defenderScreens,
           attackerTransform: nextBattlefield.attackerTransform,
           defenderTransform: nextBattlefield.defenderTransform,
-          useZMove: useZMoveNext && !nextBattlefield.attackerTransform?.zMoveUsed,
+          useZMove: consumedZMove,
           defenderCover: nextBattlefield.defenderCover,
           envChallenge: nextBattlefield.envChallenge,
           itemsMap: data.itemsMap,
@@ -1504,9 +1592,6 @@ export function useArenaOneTapHitResolution({
         data.typeChart,
       );
       rolledDamageNow = true;
-      const consumedZMove = Boolean(
-        useZMoveNext && !nextBattlefield.attackerTransform?.zMoveUsed,
-      );
       const consumedTeraFirstMove = shouldConsumeTeraFirstMove({
         attackerTransform: nextBattlefield.attackerTransform,
         attackerSpecies,
@@ -1525,13 +1610,18 @@ export function useArenaOneTapHitResolution({
       });
       if (consumedZMove || consumedTeraFirstMove) {
         let nextTransform =
-          nextBattlefield.attackerTransform ?? createEmptyTransformation();
+          consumedZMove && singleZRes
+            ? singleZRes.transform
+            : (nextBattlefield.attackerTransform ?? createEmptyTransformation());
         if (consumedZMove) {
           singleConsumedZMove = true;
-          nextTransform = {
-            ...nextTransform,
-            zMoveUsed: true,
-          };
+          nextBattlefield.zMoveUsedInBattle = true;
+          if (singleZTrainerId) {
+            nextBattlefield.zMoveUsedByTrainerId = {
+              ...(nextBattlefield.zMoveUsedByTrainerId ?? {}),
+              [singleZTrainerId]: true,
+            };
+          }
         }
         if (consumedTeraFirstMove) {
           nextTransform = markTeraFirstMoveUsed(nextTransform);
@@ -2274,8 +2364,11 @@ export function useArenaOneTapHitResolution({
       return;
     }
 
-    if (singleConsumedZMove) {
+    if (singleConsumedZMove || singleResetZMoveToggle) {
       setUseZMoveNext(false);
+    }
+    if (singleConsumedZMove && singleZMoveTrainerPatch && updateTrainer) {
+      updateTrainer(singleZMoveTrainerPatch);
     }
     if (singleWillSpent) {
       setWillSpentForRoll(true);
