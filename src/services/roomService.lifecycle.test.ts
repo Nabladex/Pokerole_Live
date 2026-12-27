@@ -45,7 +45,6 @@ import {
   formatFirestoreError,
   patchRoomMasterBattleOptions,
   subscribeToRoom,
-  updateRoomFields,
 } from './roomService';
 import { isValidRoomCode } from './roomHelpers';
 
@@ -288,43 +287,36 @@ describe('roomService lifecycle, subscription, and direct update helpers', () =>
     });
   });
 
-  describe('updateRoomFields', () => {
-    it('normalizes roomCode, appends updatedAt, and strips undefined values', async () => {
-      await updateRoomFields('  pika-4821 ', {
-        weather: 'rain',
-        droppedField: undefined,
-        nested: { keep: true, drop: undefined },
-      });
-
-      expect(firestoreMocks.updateDoc).toHaveBeenCalledTimes(1);
-      const [ref, payload] = firestoreMocks.updateDoc.mock.calls[0] as [
-        { id?: string },
-        Record<string, unknown>,
-      ];
-      expect(ref.id).toBe('PIKA-4821');
-      expect(payload.weather).toBe('rain');
-      expect(payload.nested).toEqual({ keep: true });
-      expect('droppedField' in payload).toBe(false);
-      expect(typeof payload.updatedAt).toBe('number');
-      assertNoUndefinedDeep(payload);
-    });
-  });
-
   describe('patchRoomMasterBattleOptions', () => {
-    it('short-circuits without calling updateDoc when patch is empty', async () => {
+    it('short-circuits without calling runTransaction or updateDoc when patch is empty', async () => {
       await patchRoomMasterBattleOptions('pika-4821', {});
+      expect(firestoreMocks.runTransaction).not.toHaveBeenCalled();
       expect(firestoreMocks.updateDoc).not.toHaveBeenCalled();
     });
 
-    it('writes mapped arena battle option fields with updatedAt and normalized roomCode', async () => {
+    it('writes mapped arena battle option fields inside runTransaction with updatedAt and normalized roomCode', async () => {
+      const txUpdate = vi.fn();
+      firestoreMocks.runTransaction.mockImplementationOnce(
+        async (_db: unknown, cb: (tx: unknown) => Promise<unknown>) =>
+          cb({
+            get: vi.fn(async () => ({
+              exists: () => true,
+              data: () => makeTestRoomDoc({ roomCode: 'PIKA-4821' }),
+            })),
+            update: txUpdate,
+          }),
+      );
+
       await patchRoomMasterBattleOptions(' pika-4821 ', {
         allowFreeTransformations: true,
         hideMoveEffectiveness: false,
         freePokeballs: true,
       });
 
-      expect(firestoreMocks.updateDoc).toHaveBeenCalledTimes(1);
-      const [ref, payload] = firestoreMocks.updateDoc.mock.calls[0] as [
+      expect(firestoreMocks.runTransaction).toHaveBeenCalledTimes(1);
+      expect(firestoreMocks.updateDoc).not.toHaveBeenCalled();
+      expect(txUpdate).toHaveBeenCalledTimes(1);
+      const [ref, payload] = txUpdate.mock.calls[0] as [
         { id?: string },
         Record<string, unknown>,
       ];
@@ -334,6 +326,30 @@ describe('roomService lifecycle, subscription, and direct update helpers', () =>
       expect(payload['arena.freePokeballs']).toBe(true);
       expect(typeof payload.updatedAt).toBe('number');
       assertNoUndefinedDeep(payload);
+    });
+
+    it('exits cleanly without calling tx.update when the room document does not exist', async () => {
+      const txUpdate = vi.fn();
+      firestoreMocks.runTransaction.mockImplementationOnce(
+        async (_db: unknown, cb: (tx: unknown) => Promise<unknown>) =>
+          cb({
+            get: vi.fn(async () => ({
+              exists: () => false,
+              data: () => undefined,
+            })),
+            update: txUpdate,
+          }),
+      );
+
+      await expect(
+        patchRoomMasterBattleOptions('pika-4821', {
+          allowFreeTransformations: true,
+        }),
+      ).resolves.toBeUndefined();
+
+      expect(firestoreMocks.runTransaction).toHaveBeenCalledTimes(1);
+      expect(txUpdate).not.toHaveBeenCalled();
+      expect(firestoreMocks.updateDoc).not.toHaveBeenCalled();
     });
   });
 });

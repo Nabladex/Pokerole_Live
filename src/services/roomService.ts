@@ -3042,20 +3042,6 @@ export async function updateOwnPlayerEntryTransaction<T>(
   });
 }
 
-export async function updateRoomFields(
-  roomCode: string,
-  fields: Record<string, unknown>,
-): Promise<void> {
-  const ref = getRoomDocRef(normalizeRoomCode(roomCode));
-  await updateDoc(
-    ref,
-    stripUndefined({
-      ...fields,
-      updatedAt: Date.now(),
-    }),
-  );
-}
-
 export interface RoomTransactionIntentGuard {
   intentRef: DocumentReference<DocumentData>;
   onAttemptStart?: () => void;
@@ -3848,7 +3834,7 @@ export async function patchRoomMasterBattleOptions(
 ): Promise<void> {
   const fields = buildMasterBattleOptionsFirestoreFields(patch);
   if (Object.keys(fields).length === 0) return;
-  await updateRoomFields(roomCode, fields);
+  await updateRoomFieldsTransaction(roomCode, fields);
 }
 
 export async function addRoomCaughtPokemonTransaction(
