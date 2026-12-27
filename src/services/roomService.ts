@@ -438,6 +438,40 @@ export async function deleteRoomMapAsset(
   await deleteDoc(getRoomMapAssetDocRef(code, assetId));
 }
 
+async function deleteAllRoomPlayers(roomCode: string): Promise<number> {
+  const code = normalizeRoomCode(roomCode);
+  const snap = await getDocs(getRoomPlayersCollectionRef(code));
+  const docs = snap?.docs;
+  if (!Array.isArray(docs) || docs.length === 0) return 0;
+  let deleted = 0;
+  for (const docSnap of docs) {
+    const id = docSnap?.id;
+    if (typeof id !== 'string' || id.trim().length === 0 || id.includes('/')) {
+      continue;
+    }
+    await deleteDoc(getRoomPlayerDocRef(code, id));
+    deleted += 1;
+  }
+  return deleted;
+}
+
+async function deleteAllRoomIntents(roomCode: string): Promise<number> {
+  const code = normalizeRoomCode(roomCode);
+  const snap = await getDocs(getRoomIntentsCollectionRef(code));
+  const docs = snap?.docs;
+  if (!Array.isArray(docs) || docs.length === 0) return 0;
+  let deleted = 0;
+  for (const docSnap of docs) {
+    const id = docSnap?.id;
+    if (typeof id !== 'string' || id.trim().length === 0 || id.includes('/')) {
+      continue;
+    }
+    await deleteDoc(getRoomIntentDocRef(code, id));
+    deleted += 1;
+  }
+  return deleted;
+}
+
 export async function deleteAllRoomMapAssets(roomCode: string): Promise<number> {
   const code = normalizeRoomCode(roomCode);
   const snap = await getDocs(getRoomMapAssetsCollectionRef(code));
@@ -455,7 +489,10 @@ export async function deleteAllRoomMapAssets(roomCode: string): Promise<number> 
 
 export async function deleteLiveRoom(roomCode: string): Promise<void> {
   const code = normalizeRoomCode(roomCode);
-  await deleteAllRoomMapAssets(code).catch(() => 0);
+  await deleteAllRoomPlayers(code);
+  await deleteAllRoomIntents(code);
+  await deleteDoc(getRoomMapSecretsDocRef(code));
+  await deleteAllRoomMapAssets(code);
   await deleteDoc(getRoomDocRef(code));
 }
 
