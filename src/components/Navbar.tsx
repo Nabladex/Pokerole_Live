@@ -735,7 +735,7 @@ export const Navbar = memo(function Navbar({ data, onOpenSkillCheck }: NavbarPro
           </nav>
         )}
 
-        <div className="order-2 flex items-center gap-1.5 md:order-3">
+        <div className="order-2 flex min-w-0 max-w-full flex-wrap items-center gap-1 sm:gap-1.5 md:order-3">
           {effectiveUiRole &&
             (isRoleLockedLive ? (
               <AccessibleIconBadge
@@ -770,7 +770,7 @@ export const Navbar = memo(function Navbar({ data, onOpenSkillCheck }: NavbarPro
                     type="button"
                     aria-pressed={effectiveUiRole === r}
                     onClick={() => setUiRole(r)}
-                    className={`min-h-7 rounded-md px-2 font-bold transition-colors sm:px-2.5 ${
+                    className={`min-h-7 rounded-md px-1.5 font-bold transition-colors sm:px-2.5 ${
                       effectiveUiRole === r
                         ? 'bg-[#F1F1F3] text-[#232323] shadow-2xs'
                         : 'text-[#BDBDB8] hover:text-white'
@@ -790,7 +790,7 @@ export const Navbar = memo(function Navbar({ data, onOpenSkillCheck }: NavbarPro
             labelBreakpoint="sm"
             icon={<BookOpen className="h-3.5 w-3.5 shrink-0" />}
             onClick={() => setPokedexOpen(true)}
-            className="inline-flex min-h-8 items-center gap-1.5 rounded-lg border border-[#8C1818] bg-[#B82525] px-2.5 py-1 text-xs font-bold text-white transition-colors hover:bg-[#8C1818]"
+            className="inline-flex min-h-8 items-center gap-1.5 rounded-lg border border-[#8C1818] bg-[#B82525] px-2 py-1 text-xs font-bold text-white transition-colors hover:bg-[#8C1818] sm:px-2.5"
           >
             {pokedexCaughtCount > 0 && (
               <span className="font-mono-num rounded bg-black/25 px-1.5 py-0.5 text-[10px] font-bold text-white">
