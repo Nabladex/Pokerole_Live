@@ -210,7 +210,17 @@ export type EnvChallengeId =
   | 'sewer'
   | 'dense-jungle'
   | 'elevated-platforms'
-  | 'sprinklers';
+  | 'sprinklers'
+  | 'fog-darkness'
+  | 'mud'
+  | 'underwater'
+  | 'on-fire'
+  | 'electric-discharges'
+  | 'pokemon-graveyard'
+  | 'minefield'
+  | 'healing-zones'
+  | 'shattered-world'
+  | 'final-destination';
 
 export interface MasterBattleOptions {
   allowFreeTransformations?: boolean;

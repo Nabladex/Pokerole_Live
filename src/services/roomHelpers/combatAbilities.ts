@@ -104,6 +104,7 @@ export function cleanPokemonOnSwitchOut(
   delete cleaned.bladeFormeActive;
   delete cleaned.stanceLockedRound;
   delete cleaned.iceFaceHailRounds;
+  delete cleaned.underwaterRounds;
   delete cleaned.lastDamageTakenThisRound;
   delete cleaned.substituteHp;
   delete cleaned.perishSongRounds;
@@ -150,7 +151,7 @@ export interface CombatStatChangeOutcome {
   reasonIt?: string;
 }
 
-export function applyStatDeltaMapWithAbilities(params: {
+export interface ApplyStatDeltaMapParams {
   arena: ArenaState;
   targetSide: 'attacker' | 'defender';
   targetPokemon?: PokemonInstance;
@@ -163,10 +164,24 @@ export function applyStatDeltaMapWithAbilities(params: {
   outcomes?: CombatStatChangeOutcome[];
   fieldContext?: AbilityFieldContext;
   itemsMap?: Record<string, ItemData>;
-}): ArenaState {
+  onTargetPokemonUpdated?: (updated: PokemonInstance) => void;
+}
+
+export function applyStatDeltaMapWithAbilitiesResult(
+  params: ApplyStatDeltaMapParams,
+): {
+  arena: ArenaState;
+  updatedTargetPokemon?: PokemonInstance;
+} {
   let nextArena = params.arena;
+  let currentTarget = params.targetPokemon;
   const sourceSide: 'attacker' | 'defender' =
     params.targetSide === 'attacker' ? 'defender' : 'attacker';
+  const effectiveFieldContext: AbilityFieldContext | undefined =
+    params.fieldContext ??
+    (!params.isSelfInflicted && params.sourcePokemon
+      ? { opponents: [params.sourcePokemon] }
+      : undefined);
 
   const applySingle = (
     side: 'attacker' | 'defender',
@@ -202,16 +217,13 @@ export function applyStatDeltaMapWithAbilities(params: {
   >) {
     const delta = rawDelta ?? 0;
     if (!delta) continue;
-    if (params.targetPokemon) {
+    if (currentTarget) {
       if (delta < 0) {
-        const clearAmuletCheck = checkClearAmuletStatDropBlock(
-          params.targetPokemon,
-          {
-            isSelfInflicted: params.isSelfInflicted,
-            itemsMap: params.itemsMap,
-            masterOverride: params.allowMasterOverride,
-          },
-        );
+        const clearAmuletCheck = checkClearAmuletStatDropBlock(currentTarget, {
+          isSelfInflicted: params.isSelfInflicted,
+          itemsMap: params.itemsMap,
+          masterOverride: params.allowMasterOverride,
+        });
         if (clearAmuletCheck.blocked) {
           if (clearAmuletCheck.blockedReason) {
             params.logs.push(clearAmuletCheck.blockedReason);
@@ -242,24 +254,24 @@ export function applyStatDeltaMapWithAbilities(params: {
         }
         if (
           params.allowMasterOverride &&
-          checkClearAmuletStatDropBlock(params.targetPokemon, {
+          checkClearAmuletStatDropBlock(currentTarget, {
             isSelfInflicted: params.isSelfInflicted,
             itemsMap: params.itemsMap,
             masterOverride: false,
           }).blocked
         ) {
           params.logs.push(
-            `Override Master: Ciondolochiaro (${params.targetPokemon.nickname}) aggirato per ${statKey}.`,
+            `Override Master: Ciondolochiaro (${currentTarget.nickname}) aggirato per ${statKey}.`,
           );
         }
       }
       const piped = resolveStatChangeWithAbilities({
-        target: params.targetPokemon,
+        target: currentTarget,
         source: params.sourcePokemon,
         stat: statKey,
         delta,
         isSelfInflicted: params.isSelfInflicted,
-        fieldContext: params.fieldContext,
+        fieldContext: effectiveFieldContext,
       });
       if (piped.reasonIt) {
         params.logs.push(piped.reasonIt);
@@ -286,10 +298,10 @@ export function applyStatDeltaMapWithAbilities(params: {
         const hasBatonPassBoostLock = Boolean(
           params.isSelfInflicted &&
             piped.effectiveDelta > 0 &&
-            params.targetPokemon.batonPassBoostLockRecipientId,
+            currentTarget.batonPassBoostLockRecipientId,
         );
         if (hasBatonPassBoostLock && !params.allowMasterOverride) {
-          const lockMsg = `🔁 ${params.targetPokemon.nickname} non può incrementare ${statKey} (vincolo Staffetta attivo finché il compagno sostituito non sviene o termina la scena — override Master consentito).`;
+          const lockMsg = `🔁 ${currentTarget.nickname} non può incrementare ${statKey} (vincolo Staffetta attivo finché il compagno sostituito non sviene o termina la scena — override Master consentito).`;
           params.logs.push(lockMsg);
           const modKey =
             params.targetSide === 'attacker'
@@ -317,7 +329,7 @@ export function applyStatDeltaMapWithAbilities(params: {
         }
         if (hasBatonPassBoostLock && params.allowMasterOverride) {
           params.logs.push(
-            `⚠️ Override Master: ${params.targetPokemon.nickname} incrementa ${statKey} nonostante il vincolo Staffetta.`,
+            `⚠️ Override Master: ${currentTarget.nickname} incrementa ${statKey} nonostante il vincolo Staffetta.`,
           );
         }
         const applied = applySingle(
@@ -344,8 +356,10 @@ export function applyStatDeltaMapWithAbilities(params: {
             piped.reactiveStatBoost.delta,
             false,
           );
-          const trackedTarget = params.targetPokemon as AbilityTrackedPokemon;
-          trackedTarget[piped.reactiveStatBoost.markFlag] = true;
+          currentTarget = {
+            ...currentTarget,
+            [piped.reactiveStatBoost.markFlag]: true,
+          };
           params.outcomes?.push({
             side: params.targetSide,
             stat: piped.reactiveStatBoost.stat,
@@ -401,7 +415,32 @@ export function applyStatDeltaMapWithAbilities(params: {
     }
   }
 
-  return nextArena;
+  return {
+    arena: nextArena,
+    ...(currentTarget && currentTarget !== params.targetPokemon
+      ? { updatedTargetPokemon: currentTarget }
+      : {}),
+  };
+}
+
+export function applyStatDeltaMapWithAbilities(
+  params: ApplyStatDeltaMapParams,
+): ArenaState {
+  const res = applyStatDeltaMapWithAbilitiesResult(params);
+  if (res.updatedTargetPokemon) {
+    if (params.onTargetPokemonUpdated) {
+      params.onTargetPokemonUpdated(res.updatedTargetPokemon);
+    } else if (params.targetPokemon) {
+      const legacyTarget = params.targetPokemon as AbilityTrackedPokemon;
+      if (res.updatedTargetPokemon.defiantTriggered) {
+        legacyTarget.defiantTriggered = true;
+      }
+      if (res.updatedTargetPokemon.competitiveTriggered) {
+        legacyTarget.competitiveTriggered = true;
+      }
+    }
+  }
+  return res.arena;
 }
 
 export function clearNegativeModifiers(
@@ -537,6 +576,12 @@ export function applyEntryAbilityPromptInArena(params: {
   const extraLogs: string[] = [];
   let logText = `✨ ${prompt.pokemonName} (${prompt.abilityNameIt}): ${resolved.logText || prompt.summaryIt || 'abilità d’ingresso applicata.'}`;
 
+  const entryActivePokemons: PokemonInstance[] = [
+    ...(updatedActorPokemon ? [updatedActorPokemon] : []),
+    ...(updatedOpponentPokemon ? [updatedOpponentPokemon] : []),
+    ...Object.values(params.options?.opponentPokemonsByRef ?? {}),
+  ];
+
   if (
     (prompt.effectKind === 'weather' || prompt.effectKind === 'orichalcum-pulse') &&
     resolved.weather
@@ -544,7 +589,10 @@ export function applyEntryAbilityPromptInArena(params: {
     const overwriteCheck = canOverwriteWeather(
       params.weather,
       resolved.weather,
-      { masterOverride: params.options?.masterOverride },
+      {
+        masterOverride: params.options?.masterOverride,
+        activePokemon: entryActivePokemons,
+      },
     );
     if (!overwriteCheck.allowed) {
       logText = `⚠️ ${prompt.pokemonName} (${prompt.abilityNameIt}): ${overwriteCheck.reasonIt}`;
@@ -607,6 +655,13 @@ export function applyEntryAbilityPromptInArena(params: {
         }
         const evalTarget =
           oppMon ?? (abilityIds[0] ? { abilityId: abilityIds[0] } : undefined);
+        const oppFieldCtx: AbilityFieldContext = {
+          opponents: updatedActorPokemon ? [updatedActorPokemon] : [],
+          allies: Object.entries(params.options?.opponentPokemonsByRef ?? {})
+            .filter(([id]) => id !== refId)
+            .map(([, mon]) => mon),
+          weather: nextWeather,
+        };
         if (evalTarget) {
           const piped = resolveStatChangeWithAbilities({
             target: evalTarget,
@@ -614,6 +669,7 @@ export function applyEntryAbilityPromptInArena(params: {
             stat: 'strength',
             delta: -1,
             isSelfInflicted: false,
+            fieldContext: oppFieldCtx,
           });
           if (piped.reflectedToSource) {
             immune.push(refId);
@@ -628,6 +684,13 @@ export function applyEntryAbilityPromptInArena(params: {
               },
               isSelfInflicted: false,
               logs: extraLogs,
+              fieldContext: {
+                opponents: oppMon ? [oppMon] : [],
+                weather: nextWeather,
+              },
+              onTargetPokemonUpdated: (u) => {
+                updatedActorPokemon = u;
+              },
             });
             outcomeDetails.push(`${labelFor(refId)}: riflesso (Blindospecchio)`);
             continue;
@@ -730,6 +793,10 @@ export function applyEntryAbilityPromptInArena(params: {
         const evalTarget =
           updatedOpponentPokemon ??
           (opponentAbilities[0] ? { abilityId: opponentAbilities[0] } : undefined);
+        const oppFieldCtx: AbilityFieldContext = {
+          opponents: updatedActorPokemon ? [updatedActorPokemon] : [],
+          weather: nextWeather,
+        };
         const piped = evalTarget
           ? resolveStatChangeWithAbilities({
               target: evalTarget,
@@ -737,6 +804,7 @@ export function applyEntryAbilityPromptInArena(params: {
               stat: 'strength',
               delta: -1,
               isSelfInflicted: false,
+              fieldContext: oppFieldCtx,
             })
           : null;
 
@@ -748,6 +816,10 @@ export function applyEntryAbilityPromptInArena(params: {
           changes: resolved.opponentStatChanges,
           isSelfInflicted: false,
           logs: extraLogs,
+          fieldContext: oppFieldCtx,
+          onTargetPokemonUpdated: (u) => {
+            updatedOpponentPokemon = u;
+          },
         });
         const nextStr = nextArena[targetModKey]?.strength ?? 0;
         const sideLabel = targetSide === 'attacker' ? 'Attaccante' : 'Difensore';

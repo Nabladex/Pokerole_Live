@@ -2,18 +2,22 @@ import { useRef } from 'react';
 import {
   advanceTurn,
   calculateDerivedStats,
+  getEffectiveAbilityId,
   getEffectiveTypesWithEnvironment,
   getNextActionNumberForEntry,
-  hasAbility,
+  getTypeEffectiveness,
   isExtremeWeather,
-  isImmuneToIndirectDamage,
   processEndOfRoundStatuses,
+  resolveExtremeWeatherOnSwitchOut,
   rollEnvChallengeEndOfRound,
   rollExtremeWeatherStartOfRoundHazard,
   startNextRoundInTracker,
   tickTransformationEndOfRound,
   tickVolatileBadgesEndOfRound,
+  type AbilityFieldContext,
+  type ExtremeWeatherBattlefieldState,
 } from '../../engine';
+import { isHeldItemActive } from '../../engine/heldItems';
 import {
   consumeRechargeAction,
   getPendingRechargeActions,
@@ -69,6 +73,10 @@ export interface UseArenaEndRoundParams {
   applyHeldBerryCheck: (
     pokemon: PokemonInstance,
     species: PokemonSpecies | undefined,
+    options?: {
+      opposingPokemon?: readonly (PokemonInstance | null | undefined)[];
+      masterOverride?: boolean;
+    },
   ) => { pokemon: PokemonInstance; logText: string | null };
   commitEndRoundUnified: (
     payload: EndRoundCommitPayload,
@@ -119,6 +127,51 @@ export async function executeArenaEndRound(params: UseArenaEndRoundParams): Prom
   const postRoundHpOverrides: Record<string, number> = {};
   const updatedPokemons: PokemonInstance[] = [];
 
+  const allySideIdSet = new Set<string>([
+    ...battleSides.allySideIds,
+    ...(activeBattlefield.allySideIds ?? []),
+    ...(attackerRefId ? [attackerRefId] : []),
+  ]);
+  const foeSideIdSet = new Set<string>([
+    ...battleSides.foeSideIds,
+    ...(activeBattlefield.foeSideIds ?? []),
+    ...(defenderRefId && defenderRefId !== attackerRefId ? [defenderRefId] : []),
+  ]);
+  const collectSidePokemons = (
+    idSet: ReadonlySet<string>,
+    primaryRefId: string | null,
+    primaryMon: PokemonInstance | null,
+  ): PokemonInstance[] => {
+    const out: PokemonInstance[] = [];
+    const seen = new Set<string>();
+    const addMon = (mon?: PokemonInstance | null) => {
+      if (!mon || mon.currentHp <= 0 || seen.has(mon.instanceId)) return;
+      seen.add(mon.instanceId);
+      out.push(mon);
+    };
+    if (primaryRefId && primaryMon) addMon(primaryMon);
+    for (const id of idSet) {
+      addMon(combatantsById[id]);
+    }
+    return out;
+  };
+  const allyActivePokemons = collectSidePokemons(
+    allySideIdSet,
+    attackerRefId,
+    attacker,
+  );
+  const foeActivePokemons = collectSidePokemons(
+    foeSideIdSet,
+    defenderRefId,
+    defender && defenderRefId !== attackerRefId ? defender : null,
+  );
+  const allActivePokemons: PokemonInstance[] = [
+    ...allyActivePokemons,
+    ...foeActivePokemons.filter(
+      (f) => !allyActivePokemons.some((a) => a.instanceId === f.instanceId),
+    ),
+  ];
+
   const eor = applyEndOfRoundTickInArena({
         arena: activeArena,
         weather: activeWeather,
@@ -133,6 +186,9 @@ export async function executeArenaEndRound(params: UseArenaEndRoundParams): Prom
         attackerTransform: activeBattlefield.attackerTransform,
         defenderTransform: activeBattlefield.defenderTransform,
         itemsMap: data.itemsMap,
+        activePokemon: allActivePokemons,
+        attackerOpponents: foeActivePokemons,
+        defenderOpponents: allyActivePokemons,
         advanceRound: false,
       });
       messages.push(...eor.events);
@@ -149,58 +205,86 @@ export async function executeArenaEndRound(params: UseArenaEndRoundParams): Prom
       const applyEndOfRoundSlotExtras = (
         mon: PokemonInstance,
         sp: PokemonSpecies,
-        derivedMaxHp: number | undefined,
+        _derivedMaxHp: number | undefined,
         slotTransform?: ActiveTransformation | null,
+        slotContext?: {
+          allies?: readonly PokemonInstance[];
+          opponents?: readonly PokemonInstance[];
+        },
       ): PokemonInstance => {
         let updated = mon;
-        if (
-          activeWeather === 'rain' &&
-          hasAbility(updated, 'rain-dish') &&
-          derivedMaxHp !== undefined &&
-          updated.currentHp > 0
-        ) {
-          updated = {
-            ...updated,
-            currentHp: Math.min(derivedMaxHp, updated.currentHp + 1),
-          };
-          messages.push(`${updated.nickname} recupera 1 PS (Copripioggia).`);
-        }
-        if (
-          activeWeather === 'sunny' &&
-          hasAbility(updated, 'solar-power') &&
-          !isImmuneToIndirectDamage(updated) &&
-          updated.currentHp > 0
-        ) {
-          updated = { ...updated, currentHp: Math.max(0, updated.currentHp - 1) };
-          messages.push(`${updated.nickname} subisce 1 danno (Solarpotere).`);
-        }
-        if (activeEnv !== 'none') {
-          const envRes = rollEnvChallengeEndOfRound(updated, sp, activeEnv);
-          if (envRes.triggered && envRes.statusToApply && envRes.summaryIt) {
-            const st = applyStatusEffect(
-              updated,
-              sp,
-              envRes.statusToApply,
-              buildBattleContext({
-                terrain: activeBattlefield.terrain,
+        const slotFieldContext: AbilityFieldContext | undefined =
+          (slotContext?.allies?.length ?? 0) > 0 ||
+          (slotContext?.opponents?.length ?? 0) > 0
+            ? {
+                allies: slotContext?.allies,
+                opponents: slotContext?.opponents,
                 weather: activeWeather,
-                activeTransform: slotTransform,
-                itemsMap: data.itemsMap,
-              }),
-            );
-            if (!st.blockedReason) {
-              updated = st.updatedPokemon;
-              messages.push(envRes.summaryIt);
-            } else {
-              messages.push(st.blockedReason);
+              }
+            : undefined;
+        if (activeEnv !== 'none') {
+          const envRes = rollEnvChallengeEndOfRound(
+            updated,
+            sp,
+            activeEnv,
+            undefined,
+            {
+              activeTransform: slotTransform ?? undefined,
+            },
+          );
+          if (envRes.nextUnderwaterRounds !== undefined) {
+            updated = {
+              ...updated,
+              underwaterRounds: envRes.nextUnderwaterRounds,
+            };
+          }
+          if (envRes.triggered) {
+            if (envRes.statusToApply) {
+              const st = applyStatusEffect(
+                updated,
+                sp,
+                envRes.statusToApply,
+                buildBattleContext({
+                  terrain: activeBattlefield.terrain,
+                  weather: activeWeather,
+                  activeTransform: slotTransform,
+                  itemsMap: data.itemsMap,
+                  fieldContext: slotFieldContext,
+                }),
+              );
+              if (!st.blockedReason) {
+                updated = st.updatedPokemon;
+                if (envRes.summaryIt) messages.push(envRes.summaryIt);
+              } else {
+                messages.push(st.blockedReason);
+              }
+            } else if (envRes.faintImmediately) {
+              updated = {
+                ...updated,
+                currentHp: 0,
+              };
+              if (envRes.summaryIt) messages.push(envRes.summaryIt);
+            } else if ((envRes.damageToApply ?? 0) > 0) {
+              updated = {
+                ...updated,
+                currentHp: Math.max(
+                  0,
+                  updated.currentHp - (envRes.damageToApply ?? 0),
+                ),
+              };
+              if (envRes.summaryIt) messages.push(envRes.summaryIt);
             }
+          } else if (envRes.summaryIt) {
+            messages.push(envRes.summaryIt);
           }
         }
         const volTick = tickVolatileBadgesEndOfRound(updated);
         updated = volTick.updatedPokemon;
         messages.push(...volTick.events);
 
-        const berry = applyHeldBerryCheck(updated, sp);
+        const berry = applyHeldBerryCheck(updated, sp, {
+          opposingPokemon: slotContext?.opponents,
+        });
         updated = berry.pokemon;
         if (berry.logText) messages.push(berry.logText);
 
@@ -214,6 +298,12 @@ export async function executeArenaEndRound(params: UseArenaEndRoundParams): Prom
           attackerSpecies,
           attackerMaxHp,
           activeBattlefield.attackerTransform,
+          {
+            allies: allyActivePokemons.filter(
+              (m) => m.instanceId !== finalAttacker!.instanceId,
+            ),
+            opponents: foeActivePokemons,
+          },
         );
       }
 
@@ -229,6 +319,12 @@ export async function executeArenaEndRound(params: UseArenaEndRoundParams): Prom
           defenderSpecies,
           defenderMaxHp,
           activeBattlefield.defenderTransform,
+          {
+            allies: foeActivePokemons.filter(
+              (m) => m.instanceId !== finalDefender!.instanceId,
+            ),
+            opponents: allyActivePokemons,
+          },
         );
       }
 
@@ -388,6 +484,69 @@ export async function executeArenaEndRound(params: UseArenaEndRoundParams): Prom
         }
       }
 
+      const clearRoundStanceLock = (mon: PokemonInstance): PokemonInstance => {
+        if (mon.stanceLockedRound === undefined) return mon;
+        const next = { ...mon };
+        delete next.stanceLockedRound;
+        return next;
+      };
+
+      // Corebook v3.0 [p. 564, 572, 593]: Clear extreme weather if its owner fainted at end of round
+      const checkExtremeWeatherAfterFaint = (
+        faintedMon: PokemonInstance,
+        faintedRefId: string,
+        remainingLiving: readonly PokemonInstance[],
+      ) => {
+        if (!isExtremeWeather(weatherForNextRound)) return;
+        const bfOwner = (activeBattlefield as ExtremeWeatherBattlefieldState)
+          .extremeWeatherOwnerId;
+        const ewRes = resolveExtremeWeatherOnSwitchOut({
+          leavingPokemon: faintedMon,
+          leavingCombatantRefId: faintedRefId,
+          currentWeather: weatherForNextRound,
+          extremeWeatherOwnerId: bfOwner,
+          remainingActivePokemons: remainingLiving,
+        });
+        if (ewRes.shouldClearWeather) {
+          weatherUpdate = ewRes.nextWeather;
+          weatherForNextRound = ewRes.nextWeather;
+          bfPatch.weatherRoundsLeft = 0;
+          (bfPatch as ExtremeWeatherBattlefieldState).extremeWeatherOwnerId =
+            null;
+          if (ewRes.logText) messages.push(ewRes.logText);
+        }
+      };
+
+      const postEorLivingPrimary: PokemonInstance[] = [
+        ...(finalAttacker && finalAttacker.currentHp > 0 ? [finalAttacker] : []),
+        ...(finalDefender && finalDefender.currentHp > 0 ? [finalDefender] : []),
+        ...allActivePokemons.filter(
+          (m) =>
+            m.instanceId !== finalAttacker?.instanceId &&
+            m.instanceId !== finalDefender?.instanceId &&
+            m.currentHp > 0,
+        ),
+      ];
+      if (finalAttacker && attackerRefId && finalAttacker.currentHp <= 0) {
+        checkExtremeWeatherAfterFaint(
+          finalAttacker,
+          attackerRefId,
+          postEorLivingPrimary,
+        );
+      }
+      if (
+        finalDefender &&
+        defenderRefId &&
+        defenderRefId !== attackerRefId &&
+        finalDefender.currentHp <= 0
+      ) {
+        checkExtremeWeatherAfterFaint(
+          finalDefender,
+          defenderRefId,
+          postEorLivingPrimary,
+        );
+      }
+
       const applyExtremeWeatherStartOfRoundHazard = (
         mon: PokemonInstance,
         sp: PokemonSpecies | undefined,
@@ -408,17 +567,114 @@ export async function executeArenaEndRound(params: UseArenaEndRoundParams): Prom
           weatherForNextRound,
           mon,
           effectiveTypes,
+          Math.random,
+          {
+            activePokemon: postEorLivingPrimary,
+            itemsMap: data.itemsMap,
+          },
         );
+        if (hazardRes.damage <= 0) {
+          if (hazardRes.summaryIt) {
+            messages.push(hazardRes.summaryIt);
+          }
+          return mon;
+        }
+
+        if (
+          hazardRes.damageType === 'Fire' ||
+          hazardRes.damageType === 'Water'
+        ) {
+          const hazardFieldCtx: AbilityFieldContext = {
+            opponents: postEorLivingPrimary.filter(
+              (other) => other.instanceId !== mon.instanceId,
+            ),
+            weather: weatherForNextRound,
+          };
+          const monAb = getEffectiveAbilityId(mon, hazardFieldCtx);
+          const eff = getTypeEffectiveness(
+            hazardRes.damageType,
+            effectiveTypes,
+            data.typeChart,
+            monAb,
+            isHeldItemActive(mon) ? mon.heldItem : undefined,
+            weatherForNextRound,
+            false,
+            {
+              subject: mon,
+              activePokemon: postEorLivingPrimary,
+              itemsMap: data.itemsMap,
+            },
+          );
+          if (eff.immune) {
+            if (
+              hazardRes.damageType === 'Water' &&
+              (monAb === 'water-absorb' || monAb === 'dry-skin')
+            ) {
+              const maxHp = calculateDerivedStats(
+                mon,
+                sp,
+                activeDefenseMode,
+                undefined,
+                {
+                  weather: weatherForNextRound,
+                  terrain: activeBattlefield.terrain,
+                  activeTransform: transform ?? undefined,
+                },
+              ).maxHp;
+              const nextHp = Math.min(maxHp, mon.currentHp + 1);
+              const abLabel =
+                monAb === 'water-absorb' ? 'Assorbacqua' : 'Pellearsa';
+              messages.push(
+                `💧 ${mon.nickname} assorbe il danno Acqua di Temporale grazie a ${abLabel}${
+                  nextHp > mon.currentHp ? ' e recupera 1 PS!' : '!'
+                }`,
+              );
+              return nextHp !== mon.currentHp
+                ? { ...mon, currentHp: nextHp }
+                : mon;
+            }
+            const abNote =
+              monAb === 'flash-fire'
+                ? 'Fuocardore'
+                : monAb === 'storm-drain'
+                  ? 'Acquascolo'
+                  : eff.labelIt;
+            messages.push(
+              `🛡️ ${mon.nickname} è immune al danno ${hazardRes.damageType === 'Fire' ? 'Fuoco' : 'Acqua'} del Meteo Estremo (${abNote})!`,
+            );
+            return mon;
+          }
+          const drySkinFireExtra =
+            hazardRes.damageType === 'Fire' && monAb === 'dry-skin' ? 1 : 0;
+          const finalDmg = Math.max(
+            0,
+            hazardRes.damage + eff.modifier + drySkinFireExtra,
+          );
+          if (hazardRes.summaryIt) {
+            const effSuffix =
+              finalDmg !== hazardRes.damage
+                ? ` → ${finalDmg} danni effettivi (${eff.labelIt}${
+                    drySkinFireExtra > 0 ? ', +1 Pellearsa' : ''
+                  })`
+                : '';
+            messages.push(`${hazardRes.summaryIt}${effSuffix}`);
+          }
+          if (finalDmg > 0) {
+            return {
+              ...mon,
+              currentHp: Math.max(0, mon.currentHp - finalDmg),
+            };
+          }
+          return mon;
+        }
+
         if (hazardRes.summaryIt) {
           messages.push(hazardRes.summaryIt);
         }
-        if (hazardRes.damage > 0) {
-          return {
-            ...mon,
-            currentHp: Math.max(0, mon.currentHp - hazardRes.damage),
-          };
-        }
-        return mon;
+        return {
+          ...mon,
+          currentHp: Math.max(0, mon.currentHp - hazardRes.damage),
+        };
       };
 
       if (finalAttacker && attackerRefId) {
@@ -430,7 +686,9 @@ export async function executeArenaEndRound(params: UseArenaEndRoundParams): Prom
             : activeBattlefield.attackerTransform,
         );
         finalAttacker = sanitizeTwoTurnState(finalAttacker);
-        finalAttacker = resetRoundActionTrackers(finalAttacker);
+        finalAttacker = clearRoundStanceLock(
+          resetRoundActionTrackers(finalAttacker),
+        );
         postRoundHpOverrides[attackerRefId] = finalAttacker.currentHp;
         updatedPokemons.push(finalAttacker);
       }
@@ -443,7 +701,9 @@ export async function executeArenaEndRound(params: UseArenaEndRoundParams): Prom
             : activeBattlefield.defenderTransform,
         );
         finalDefender = sanitizeTwoTurnState(finalDefender);
-        finalDefender = resetRoundActionTrackers(finalDefender);
+        finalDefender = clearRoundStanceLock(
+          resetRoundActionTrackers(finalDefender),
+        );
         postRoundHpOverrides[defenderRefId] = finalDefender.currentHp;
         updatedPokemons.push(finalDefender);
       }
@@ -467,6 +727,13 @@ export async function executeArenaEndRound(params: UseArenaEndRoundParams): Prom
           attackerRefId,
           defenderRefId,
         });
+        const isExtraAlly = allySideIdSet.has(refId);
+        const extraOpponents = isExtraAlly
+          ? foeActivePokemons
+          : allyActivePokemons;
+        const extraAllies = (
+          isExtraAlly ? allyActivePokemons : foeActivePokemons
+        ).filter((m) => m.instanceId !== extraMon.instanceId);
         const extraRes = processEndOfRoundStatuses(
           extraMon,
           extraSp,
@@ -476,6 +743,8 @@ export async function executeArenaEndRound(params: UseArenaEndRoundParams): Prom
             terrain: activeBattlefield.terrain,
             activeTransform: extraTransform,
             itemsMap: data.itemsMap,
+            activePokemon: allActivePokemons,
+            opposingPokemon: extraOpponents,
           },
         );
         const {
@@ -483,10 +752,12 @@ export async function executeArenaEndRound(params: UseArenaEndRoundParams): Prom
           ...restExtra
         } = extraRes.updatedPokemon;
         void _droppedDmg;
-        let nextExtra: PokemonInstance = resetRoundActionTrackers({
-          ...restExtra,
-          ...(extraRes.perishSongFainted ? { currentHp: 0 } : {}),
-        });
+        let nextExtra: PokemonInstance = clearRoundStanceLock(
+          resetRoundActionTrackers({
+            ...restExtra,
+            ...(extraRes.perishSongFainted ? { currentHp: 0 } : {}),
+          }),
+        );
         if (extraRes.events.length > 0) {
           messages.push(...extraRes.events);
         }
@@ -506,6 +777,11 @@ export async function executeArenaEndRound(params: UseArenaEndRoundParams): Prom
             nextExtra,
             extraSp,
             extraDerived.maxHp,
+            extraTransform,
+            {
+              allies: extraAllies,
+              opponents: extraOpponents,
+            },
           );
           if (extraTransform) {
             const tRes = tickTransformationEndOfRound(
@@ -523,6 +799,15 @@ export async function executeArenaEndRound(params: UseArenaEndRoundParams): Prom
               }
             }
           }
+        }
+        if (nextExtra.currentHp <= 0) {
+          checkExtremeWeatherAfterFaint(
+            nextExtra,
+            refId,
+            postEorLivingPrimary.filter(
+              (m) => m.instanceId !== nextExtra.instanceId,
+            ),
+          );
         }
         nextExtra = applyExtremeWeatherStartOfRoundHazard(
           nextExtra,

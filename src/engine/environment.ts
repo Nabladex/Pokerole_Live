@@ -26,22 +26,9 @@ import type {
 // Sfide Ambientali (Corebook 3.0 ITA p. 94-95)
 // ---------------------------------------------------------------------------
 
-export type ExtendedEnvChallengeId =
-  | EnvChallengeId
-  | 'fog-darkness'
-  | 'mud'
-  | 'underwater'
-  | 'on-fire'
-  | 'electric-discharges'
-  | 'pokemon-graveyard'
-  | 'minefield'
-  | 'healing-zones'
-  | 'shattered-world'
-  | 'final-destination';
+export type ExtendedEnvChallengeId = EnvChallengeId;
 
-export type PokemonWithUnderwaterState = PokemonInstance & {
-  underwaterRounds?: number;
-};
+export type PokemonWithUnderwaterState = PokemonInstance;
 
 export interface EnvChallengeConfig {
   id: ExtendedEnvChallengeId;
@@ -108,7 +95,7 @@ export const ENV_CHALLENGE_CONFIGS: Record<
     id: 'underwater',
     labelIt: "Sott'acqua",
     effectIt:
-      "Immersione: a fine round i Pokémon che non respirano sott'acqua tirano Vitalità (difficoltà crescente) o subiscono 2 Danni Neutrali.",
+      "Immersione: a fine round i Pokémon che non respirano sott'acqua tirano Vitalità (difficoltà +2 ogni round); chi fallisce Sviene immediatamente.",
   },
   'on-fire': {
     id: 'on-fire',
@@ -555,6 +542,7 @@ export interface EnvChallengeEndOfRoundResult {
   triggered: boolean;
   statusToApply: StatusAilmentId | null;
   damageToApply?: number;
+  faintImmediately?: boolean;
   nextUnderwaterRounds?: number;
   summaryIt: string | null;
 }
@@ -623,7 +611,8 @@ export function rollEnvChallengeEndOfRound(
     }
     const prevRounds = Math.max(0, pokemon.underwaterRounds ?? 0);
     const nextUnderwaterRounds = prevRounds + 1;
-    const requiredSuccesses = nextUnderwaterRounds;
+    // Corebook v3.0 ITA [p. 94]: "La Difficoltà aumenta di 2 dopo ogni Round. Chi fallisce Sviene immediatamente."
+    const requiredSuccesses = nextUnderwaterRounds * 2;
     const vit = getEffectivePhysicalAttribute(pokemon, 'vitality');
     const pool = Math.max(0, vit);
     const roll = rollDicePool(pool, rng);
@@ -632,6 +621,7 @@ export function rollEnvChallengeEndOfRound(
         triggered: false,
         statusToApply: null,
         damageToApply: 0,
+        faintImmediately: false,
         nextUnderwaterRounds,
         summaryIt: `🌊 Sott'acqua: ${pokemon.nickname} trattiene il respiro (Vitalità ${pool} d6 → ${roll.successes}/${requiredSuccesses} succ., round ${nextUnderwaterRounds}).`,
       };
@@ -639,9 +629,10 @@ export function rollEnvChallengeEndOfRound(
     return {
       triggered: true,
       statusToApply: null,
+      faintImmediately: true,
       damageToApply: 2,
       nextUnderwaterRounds,
-      summaryIt: `🌊 Sott'acqua: ${pokemon.nickname} fallisce la prova di Vitalità (${pool} d6 → ${roll.successes}/${requiredSuccesses} succ.) e subisce 2 Danni Neutrali!`,
+      summaryIt: `🌊 Sott'acqua: ${pokemon.nickname} fallisce la prova di Vitalità (${pool} d6 → ${roll.successes}/${requiredSuccesses} succ., round ${nextUnderwaterRounds}) e Sviene immediatamente!`,
     };
   }
 

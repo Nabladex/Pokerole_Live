@@ -105,7 +105,12 @@ export interface PokemonInstance {
   disguiseBroken?: boolean;
   iceFaceBroken?: boolean;
   iceFaceHp?: number;
+  iceFaceHailRounds?: number;
   bladeFormeActive?: boolean;
+  stanceLockedRound?: number;
+  defiantTriggered?: boolean;
+  competitiveTriggered?: boolean;
+  underwaterRounds?: number;
   emergencyExitTriggered?: boolean;
   sturdyUsedThisScene?: boolean;
   hitByCatastrofeThisBattle?: boolean;
