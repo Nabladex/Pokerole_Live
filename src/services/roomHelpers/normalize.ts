@@ -72,6 +72,7 @@ import {
   type PendingReactionExtendedChoice,
   type RoomDocument,
   type RoomLiveBattleState,
+  type RoomManualNewDayReport,
   type RoomPlayerEntry,
   type RoomPlayerTrainerSheet,
   type RoomRole,
@@ -1403,6 +1404,7 @@ function normalizeNumberMap(raw: unknown): Record<string, number> {
   if (!isPlainObject(raw)) return {};
   const result: Record<string, number> = {};
   for (const [k, v] of Object.entries(raw)) {
+    if (DANGEROUS_INVENTORY_KEYS.has(k) || k.trim().length === 0) continue;
     if (typeof v === 'number' && Number.isFinite(v)) {
       result[k] = v;
     }
@@ -1495,6 +1497,34 @@ export function normalizeManualNewDayReport(
     warningsIt: normalizeStringArray(raw.warningsIt),
     trainerOutcome: normalizeManualNewDayTrainerOutcome(raw.trainerOutcome),
   };
+}
+
+export function normalizeRoomManualNewDayReport(
+  raw: unknown,
+): RoomManualNewDayReport | null {
+  const normalizedReport = normalizeManualNewDayReport(raw);
+  if (!normalizedReport) return null;
+  const rawReport = raw as Record<string, unknown>;
+  if (isPlainObject(rawReport.trainerOutcomesByPlayer)) {
+    const trainerOutcomesByPlayer: Record<string, ManualNewDayTrainerOutcome> =
+      {};
+    for (const [pid, outcome] of Object.entries(
+      rawReport.trainerOutcomesByPlayer,
+    )) {
+      if (DANGEROUS_INVENTORY_KEYS.has(pid) || pid.trim().length === 0) {
+        continue;
+      }
+      if (isPlainObject(outcome)) {
+        trainerOutcomesByPlayer[pid] =
+          normalizeManualNewDayTrainerOutcome(outcome);
+      }
+    }
+    return {
+      ...normalizedReport,
+      trainerOutcomesByPlayer,
+    };
+  }
+  return normalizedReport;
 }
 
 function normalizeExtendedCheckContribution(
