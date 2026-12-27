@@ -200,9 +200,9 @@ export function applyRemotePlayerSnapshotToGameStore(
       remoteSelf.openPotionUnits,
     );
     const shouldSyncOpenPotions =
-      shouldApply('inventory') &&
-      (remoteSelf.inventory !== undefined ||
-        remoteSelf.openPotionUnits !== undefined);
+      shouldApply('openPotionUnits') &&
+      (remoteSelf.openPotionUnits !== undefined ||
+        (shouldApply('inventory') && remoteSelf.inventory !== undefined));
 
     const nextTrainer = {
       ...localState.trainer,

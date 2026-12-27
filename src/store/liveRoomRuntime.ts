@@ -873,6 +873,8 @@ async function flushPendingLocalSync(
             if (committedEntry[field] !== undefined) {
               (nextSentBaseline as Record<string, unknown>)[field] =
                 committedEntry[field];
+            } else if (field === 'openPotionUnits') {
+              (nextSentBaseline as Record<string, unknown>)[field] = undefined;
             }
           }
           lastSentSelfSnapshot = nextSentBaseline;
@@ -1655,14 +1657,17 @@ function attachRoomListeners(
       dirtyLocalFields.add('money');
       changed = true;
     }
+    if (state.trainer.inventory !== prevState.trainer.inventory) {
+      dirtyLocalFields.add('inventory');
+      changed = true;
+    }
     if (
-      state.trainer.inventory !== prevState.trainer.inventory ||
       !areSyncValuesEqual(
         state.trainer.openPotionUnits,
         prevState.trainer.openPotionUnits,
       )
     ) {
-      dirtyLocalFields.add('inventory');
+      dirtyLocalFields.add('openPotionUnits');
       changed = true;
     }
     if (state.trainer.megaCharges !== prevState.trainer.megaCharges) {

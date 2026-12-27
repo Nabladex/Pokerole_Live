@@ -198,6 +198,11 @@ service cloud.firestore {
             && ('pcBox' in rootPlayer ? ('pcBox' in data && data.pcBox == rootPlayer.pcBox) : (!('pcBox' in data) || (data.pcBox is list && data.pcBox.size() == 0)))
             && ('money' in rootPlayer ? ('money' in data && data.money == rootPlayer.money) : !('money' in data))
             && ('inventory' in rootPlayer ? ('inventory' in data && data.inventory == rootPlayer.inventory) : (!('inventory' in data) || (data.inventory is map && data.inventory.size() == 0)))
+            && (
+              ('openPotionUnits' in rootPlayer && rootPlayer.openPotionUnits is map && rootPlayer.openPotionUnits.size() > 0)
+                ? ('openPotionUnits' in data && data.openPotionUnits == rootPlayer.openPotionUnits)
+                : (!('openPotionUnits' in data) || (data.openPotionUnits is map && data.openPotionUnits.size() == 0))
+            )
             && ('pokedex' in rootPlayer ? ('pokedex' in data && data.pokedex == rootPlayer.pokedex) : (!('pokedex' in data) || isEmptyPlayerPokedex(data.pokedex)))
             && ('eggs' in rootPlayer ? ('eggs' in data && data.eggs == rootPlayer.eggs) : (!('eggs' in data) || (data.eggs is list && data.eggs.size() == 0)));
         }
@@ -246,6 +251,7 @@ service cloud.firestore {
             && (!('pcBox' in data) || (data.pcBox is list && data.pcBox.size() <= 300))
             && (!('money' in data) || (data.money is number && data.money >= 0 && data.money <= 999999999))
             && (!('inventory' in data) || (data.inventory is map && data.inventory.size() <= 300))
+            && (!('openPotionUnits' in data) || (data.openPotionUnits is map && data.openPotionUnits.size() <= 32))
             && (!('megaCharges' in data) || (data.megaCharges is number && data.megaCharges >= 0 && data.megaCharges <= 10))
             && (!('pokedex' in data) || validPlayerPokedex(data.pokedex))
             && (!('eggs' in data) || (data.eggs is list && data.eggs.size() <= 60))
@@ -289,6 +295,7 @@ service cloud.firestore {
               'pcBox',
               'money',
               'inventory',
+              'openPotionUnits',
               'megaCharges',
               'pokedex',
               'eggs',
@@ -346,6 +353,7 @@ service cloud.firestore {
               'pcBox',
               'money',
               'inventory',
+              'openPotionUnits',
               'megaCharges',
               'pokedex',
               'eggs',

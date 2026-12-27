@@ -37,6 +37,7 @@ import {
   clampPokemonCombatVitals,
   normalizePokemonInstance,
 } from './roomHelpers/normalize';
+import { sanitizeOpenPotionUnits } from '../engine/trainerNormalize';
 import type {
   ArenaState,
   BattlefieldState,
@@ -1684,6 +1685,7 @@ export const PLAYER_SYNC_DATA_FIELDS = [
   'pcBox',
   'money',
   'inventory',
+  'openPotionUnits',
   'megaCharges',
   'pokedex',
   'eggs',
@@ -1837,6 +1839,16 @@ function sanitizePlayerFieldsForSync<T extends Partial<RoomPlayerEntry>>(
   ) {
     out.inventory = sanitizeInventoryForPlayerSync(source.inventory);
   }
+  if (source.openPotionUnits !== undefined) {
+    const sanitizedOpenPotions = sanitizeOpenPotionUnits(
+      source.openPotionUnits,
+    );
+    if (sanitizedOpenPotions !== undefined) {
+      out.openPotionUnits = sanitizedOpenPotions;
+    } else {
+      delete out.openPotionUnits;
+    }
+  }
   if (source.updatedAt !== undefined) {
     out.updatedAt =
       typeof source.updatedAt === 'number' && Number.isFinite(source.updatedAt)
@@ -1874,7 +1886,16 @@ export function buildPlayerSyncFirestoreFields(
 
   for (const field of PLAYER_SYNC_DATA_FIELDS) {
     const nextValue = sanitizedEntry[field];
-    if (nextValue === undefined) continue;
+    if (nextValue === undefined) {
+      if (
+        field === 'openPotionUnits' &&
+        sanitizedPrev?.openPotionUnits !== undefined
+      ) {
+        fields[`${prefix}.${field}`] = {};
+        changedDataFields += 1;
+      }
+      continue;
+    }
     if (
       sanitizedPrev != null &&
       areSyncValuesEqual(nextValue, sanitizedPrev[field])
@@ -1910,7 +1931,16 @@ export function buildPlayerSyncSubcollectionFields(
 
   for (const field of PLAYER_SYNC_DATA_FIELDS) {
     const nextValue = sanitizedEntry[field];
-    if (nextValue === undefined) continue;
+    if (nextValue === undefined) {
+      if (
+        field === 'openPotionUnits' &&
+        sanitizedPrev?.openPotionUnits !== undefined
+      ) {
+        fields[field] = {};
+        changedDataFields += 1;
+      }
+      continue;
+    }
     if (
       sanitizedPrev != null &&
       areSyncValuesEqual(nextValue, sanitizedPrev[field])
@@ -2363,6 +2393,49 @@ function mergeInventoryThreeWay(
   return result;
 }
 
+function mergeOpenPotionUnitsThreeWay(
+  base: Record<string, number> | undefined,
+  local: Record<string, number> | undefined,
+  remote: Record<string, number> | undefined,
+): Record<string, number> | undefined {
+  const baseMap = sanitizeOpenPotionUnits(base) ?? {};
+  const localMap = sanitizeOpenPotionUnits(local) ?? {};
+  const remoteMap = sanitizeOpenPotionUnits(remote) ?? {};
+  const keys = new Set<string>([
+    ...Object.keys(baseMap),
+    ...Object.keys(localMap),
+    ...Object.keys(remoteMap),
+  ]);
+  const result: Record<string, number> = {};
+
+  for (const key of keys) {
+    const b = baseMap[key];
+    const l = localMap[key];
+    const r = remoteMap[key];
+
+    let chosen: number | undefined;
+    if (base === undefined) {
+      chosen = l !== undefined ? l : r;
+    } else {
+      const localChanged = l !== b;
+      const remoteChanged = r !== b;
+      if (!localChanged) {
+        chosen = r;
+      } else if (!remoteChanged) {
+        chosen = l;
+      } else {
+        chosen = l;
+      }
+    }
+
+    if (chosen !== undefined && Number.isInteger(chosen) && chosen > 0) {
+      result[key] = chosen;
+    }
+  }
+
+  return Object.keys(result).length > 0 ? result : undefined;
+}
+
 function mergeStringSetThreeWay(
   baseArr: readonly string[] | undefined,
   localArr: readonly string[],
@@ -2561,7 +2634,7 @@ export function mergePlayerEntryThreeWay(
 
   for (const field of PLAYER_SYNC_DATA_FIELDS) {
     const localVal = local[field];
-    if (localVal === undefined) continue;
+    if (localVal === undefined && field !== 'openPotionUnits') continue;
     const baseVal = base?.[field];
     const remoteVal = remote[field];
 
@@ -2577,7 +2650,11 @@ export function mergePlayerEntryThreeWay(
       continue;
     }
     if (!hasNonFiniteNumeric && base != null && areSyncValuesEqual(remoteVal, baseVal)) {
-      (merged as unknown as Record<string, unknown>)[field] = localVal;
+      if (field === 'openPotionUnits' && localVal === undefined) {
+        delete merged.openPotionUnits;
+      } else {
+        (merged as unknown as Record<string, unknown>)[field] = localVal;
+      }
       continue;
     }
 
@@ -2622,6 +2699,13 @@ export function mergePlayerEntryThreeWay(
         nextVal = mergeInventoryThreeWay(
           baseVal as Record<string, number> | undefined,
           localVal as Record<string, number>,
+          remoteVal as Record<string, number> | undefined,
+        );
+        break;
+      case 'openPotionUnits':
+        nextVal = mergeOpenPotionUnitsThreeWay(
+          baseVal as Record<string, number> | undefined,
+          localVal as Record<string, number> | undefined,
           remoteVal as Record<string, number> | undefined,
         );
         break;
@@ -2670,7 +2754,11 @@ export function mergePlayerEntryThreeWay(
         break;
     }
 
-    (merged as unknown as Record<string, unknown>)[field] = nextVal;
+    if (field === 'openPotionUnits' && nextVal === undefined) {
+      delete merged.openPotionUnits;
+    } else {
+      (merged as unknown as Record<string, unknown>)[field] = nextVal;
+    }
   }
 
   const reconciledLists = reconcileMergedPokemonLists(
@@ -2820,12 +2908,12 @@ export async function syncPlayerEntry(
       if (Object.keys(fastFields).length === 0) {
         return remoteEntry;
       }
-      const nextEntry: RoomPlayerEntry = {
+      const nextEntry: RoomPlayerEntry = sanitizePlayerEntryForSync({
         ...remoteEntry,
         ...(fastFields as Partial<RoomPlayerEntry>),
         updatedAt: sanitizedEntry.updatedAt,
         lastPatchId: sanitizedEntry.lastPatchId,
-      };
+      });
       assertRoomDocumentWithinLimit(nextEntry);
       assertRoomImagesWithinLimit(
         { players: [nextEntry] },

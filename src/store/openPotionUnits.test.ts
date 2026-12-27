@@ -133,4 +133,63 @@ describe('useGameStore and useRoomStore openPotionUnits persistence', () => {
     });
     expect(useGameStore.getState().trainer.openPotionUnits).toBeUndefined();
   });
+
+  it('does not wipe locally dirty or in-flight openPotionUnits on remote snapshot echoes', () => {
+    useGameStore.getState().enterLiveSession({
+      team: [],
+      trainerName: 'LivePlayer',
+      trainerRank: 'standard',
+      inventory: { superpozione: 0, 'poke-ball': 3 },
+      openPotionUnits: { superpozione: 2 },
+    });
+
+    // Stale remote snapshot echo with inventory but without openPotionUnits must not wipe local doses when openPotionUnits is skipped
+    applyRemotePlayerSnapshotToGameStore(
+      {
+        inventory: { superpozione: 0, 'poke-ball': 3 },
+      },
+      new Set(['openPotionUnits']),
+    );
+    expect(useGameStore.getState().trainer.openPotionUnits).toEqual({
+      superpozione: 2,
+    });
+
+    // Stale remote snapshot with outdated openPotionUnits must also be skipped while openPotionUnits is dirty
+    applyRemotePlayerSnapshotToGameStore(
+      {
+        inventory: { superpozione: 0, 'poke-ball': 4 },
+        openPotionUnits: { superpozione: 1 },
+      },
+      new Set(['openPotionUnits']),
+    );
+    expect(useGameStore.getState().trainer.inventory).toEqual({
+      superpozione: 0,
+      'poke-ball': 4,
+    });
+    expect(useGameStore.getState().trainer.openPotionUnits).toEqual({
+      superpozione: 2,
+    });
+
+    // Remote openPotionUnits update still applies when only inventory is skipped
+    applyRemotePlayerSnapshotToGameStore(
+      {
+        inventory: { superpozione: 99 },
+        openPotionUnits: { superpozione: 1 },
+      },
+      new Set(['inventory']),
+    );
+    expect(useGameStore.getState().trainer.inventory).toEqual({
+      superpozione: 0,
+      'poke-ball': 4,
+    });
+    expect(useGameStore.getState().trainer.openPotionUnits).toEqual({
+      superpozione: 1,
+    });
+
+    // Explicit empty map {} from Firestore clears openPotionUnits when not skipped
+    applyRemotePlayerSnapshotToGameStore({
+      openPotionUnits: {},
+    });
+    expect(useGameStore.getState().trainer.openPotionUnits).toBeUndefined();
+  });
 });

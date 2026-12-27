@@ -79,6 +79,7 @@ import {
   ALLOWED_STAT_MODIFIER_KEYS,
   PLAYER_AUTH_MISMATCH_ERROR,
   buildFreshRoomDocument,
+  buildPlayerSyncFirestoreFields,
   buildPlayerSyncSubcollectionFields,
   buildUidBoundPlayerId,
   claimRoomCapturedWildTransaction,
@@ -91,6 +92,7 @@ import {
   joinLiveRoom,
   masterUpdateRoomPlayerPokemonTransaction,
   masterUpdateRoomPlayerTrainerTransaction,
+  mergePlayerEntryThreeWay,
   migrateLegacyRoomPlayersToSubcollection,
   mutateRoomMapStateTransaction,
   PLAYER_ALLOWED_LIVE_BATTLE_PATCH_KEYS,
@@ -428,6 +430,161 @@ describe('Player subcollection isolation & mediated room intents', () => {
     expect('players.player-1.trainerName' in payload).toBe(false);
     expect('role' in payload).toBe(false);
     expect('authUid' in payload).toBe(false);
+  });
+
+  it('syncs, sanitizes, and clears openPotionUnits in player sync builders and three-way merge', async () => {
+    const baseEntry = makeRoom().players['player-1'];
+
+    // 1. Adding openPotionUnits sanitizes invalid entries and emits in both subcollection and root builders
+    const withOpenPotions: RoomPlayerEntry = {
+      ...baseEntry,
+      inventory: { superpozione: 0, iperpozione: 1 },
+      openPotionUnits: {
+        superpozione: 2,
+        iperpozione: 0,
+        badNegative: -3,
+      },
+      updatedAt: 2000,
+      lastPatchId: 'patch-open-1',
+    };
+    const subAdd = buildPlayerSyncSubcollectionFields(withOpenPotions, baseEntry);
+    expect(subAdd.openPotionUnits).toEqual({ superpozione: 2 });
+    const rootAdd = buildPlayerSyncFirestoreFields(withOpenPotions, 2000, baseEntry);
+    expect(rootAdd['players.player-1.openPotionUnits']).toEqual({ superpozione: 2 });
+
+    // Unchanged openPotionUnits is omitted
+    const prevWithOpen: RoomPlayerEntry = {
+      ...baseEntry,
+      inventory: { superpozione: 0, iperpozione: 1 },
+      openPotionUnits: { superpozione: 2 },
+      updatedAt: 2000,
+      lastPatchId: 'patch-open-1',
+    };
+    expect(buildPlayerSyncSubcollectionFields(prevWithOpen, prevWithOpen)).toEqual({});
+
+    // 2. Clearing previously non-empty openPotionUnits emits {} in both builders
+    const clearedEntry: RoomPlayerEntry = {
+      ...baseEntry,
+      inventory: { superpozione: 0, iperpozione: 1 },
+      updatedAt: 3000,
+      lastPatchId: 'patch-clear-1',
+    };
+    const subClear = buildPlayerSyncSubcollectionFields(clearedEntry, prevWithOpen);
+    expect(subClear.openPotionUnits).toEqual({});
+    const rootClear = buildPlayerSyncFirestoreFields(clearedEntry, 3000, prevWithOpen);
+    expect(rootClear['players.player-1.openPotionUnits']).toEqual({});
+
+    // Absent on both prev and next omits openPotionUnits
+    expect(buildPlayerSyncSubcollectionFields(clearedEntry, baseEntry).openPotionUnits).toBeUndefined();
+
+    // 3. Three-way merge preserves non-conflicting remote and local updates per potion key
+    const mergedConcurrent = mergePlayerEntryThreeWay(
+      { ...baseEntry, openPotionUnits: { superpozione: 2 } },
+      { ...baseEntry, openPotionUnits: { superpozione: 1 }, updatedAt: 4000, lastPatchId: 'p-local' },
+      {
+        ...baseEntry,
+        openPotionUnits: { superpozione: 2, iperpozione: 11 },
+        updatedAt: 3500,
+        lastPatchId: 'p-remote',
+      },
+    );
+    expect(mergedConcurrent.openPotionUnits).toEqual({
+      superpozione: 1,
+      iperpozione: 11,
+    });
+
+    // 4. Three-way merge propagates explicit local clear when remote is untouched
+    const mergedCleared = mergePlayerEntryThreeWay(
+      { ...baseEntry, openPotionUnits: { superpozione: 2 } },
+      { ...baseEntry, updatedAt: 4000, lastPatchId: 'p-local-clear' },
+      { ...baseEntry, openPotionUnits: { superpozione: 2 }, updatedAt: 3500, lastPatchId: 'p-remote' },
+    );
+    expect(mergedCleared.openPotionUnits).toBeUndefined();
+
+    // 5. Three-way merge removes locally cleared key while preserving concurrent remote addition
+    const mergedPartialClear = mergePlayerEntryThreeWay(
+      { ...baseEntry, openPotionUnits: { superpozione: 2 } },
+      { ...baseEntry, updatedAt: 4000, lastPatchId: 'p-local-clear-2' },
+      {
+        ...baseEntry,
+        openPotionUnits: { superpozione: 2, iperpozione: 11 },
+        updatedAt: 3500,
+        lastPatchId: 'p-remote-2',
+      },
+    );
+    expect(mergedPartialClear.openPotionUnits).toEqual({ iperpozione: 11 });
+
+    // 6. updateOwnPlayerEntryTransaction persists and clears openPotionUnits on existing and new docs
+    const txUpdate = vi.fn();
+    const txSet = vi.fn();
+    const room = makeRoom();
+    firestoreMocks.runTransaction.mockImplementationOnce(async (_db, cb) =>
+      cb({
+        get: async (ref: { path: string }) => {
+          if (ref.path === 'rooms/SUBC-1001') {
+            return { exists: () => true, data: () => room };
+          }
+          return {
+            exists: () => true,
+            data: () => ({
+              ...room.players['player-1'],
+              openPotionUnits: { superpozione: 2 },
+            }),
+          };
+        },
+        update: txUpdate,
+        set: txSet,
+      }),
+    );
+
+    await updateOwnPlayerEntryTransaction('SUBC-1001', 'player-1', (player) => {
+      const nextPlayer: RoomPlayerEntry = {
+        ...player,
+        updatedAt: 5000,
+        lastPatchId: 'tx-clear',
+      };
+      delete nextPlayer.openPotionUnits;
+      return { nextPlayer, result: true };
+    });
+    expect(txUpdate).toHaveBeenCalledTimes(1);
+    const [, updatedFields] = txUpdate.mock.calls[0] as [
+      { path: string },
+      Record<string, unknown>,
+    ];
+    expect(updatedFields.openPotionUnits).toEqual({});
+
+    txUpdate.mockClear();
+    txSet.mockClear();
+    firestoreMocks.runTransaction.mockImplementationOnce(async (_db, cb) =>
+      cb({
+        get: async (ref: { path: string }) => {
+          if (ref.path === 'rooms/SUBC-1001') {
+            return { exists: () => true, data: () => room };
+          }
+          return { exists: () => false, data: () => undefined };
+        },
+        update: txUpdate,
+        set: txSet,
+      }),
+    );
+
+    await updateOwnPlayerEntryTransaction('SUBC-1001', 'player-1', (player) => ({
+      nextPlayer: {
+        ...player,
+        openPotionUnits: { superpozione: 2 },
+        updatedAt: 5001,
+        lastPatchId: 'tx-create',
+      },
+      result: true,
+    }));
+    expect(txSet).toHaveBeenCalledTimes(1);
+    const [, createdDoc] = txSet.mock.calls[0] as [
+      { path: string },
+      Record<string, unknown>,
+    ];
+    expect(createdDoc.openPotionUnits).toEqual({
+      superpozione: 2,
+    });
   });
 
   it('subscribeToRoomPlayers normalizes entries and skips dangerous document IDs', () => {
