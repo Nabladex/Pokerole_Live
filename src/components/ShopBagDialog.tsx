@@ -1281,25 +1281,35 @@ export function ShopBagDialog({
             )}
 
             {bagItems.length === 0 ? (
-              <p className="rounded-xl border border-dashed border-[var(--pr-border-strong)] bg-[var(--pr-surface-inset)] p-6 text-center text-sm text-[var(--pr-text-muted)]">
+              <div className="rounded-xl border border-dashed border-[var(--pr-border-strong)] bg-[var(--pr-surface-inset)] p-6 text-center text-sm text-[var(--pr-text-muted)]">
                 {normalizedSearchQuery ? (
-                  <>
+                  <p>
                     Nessun oggetto nello Zaino corrisponde a{' '}
                     <strong className="text-[var(--pr-text)]">
                       “{searchQuery.trim()}”
                     </strong>
                     .
-                  </>
+                  </p>
                 ) : (
                   <>
-                    Nessun oggetto nello Zaino per questa categoria. Apri il{' '}
-                    <strong className="text-[var(--pr-text)]">
-                      Pokémarket
-                    </strong>{' '}
-                    per fare scorta!
+                    <p>
+                      Nessun oggetto nello Zaino per questa categoria. Apri il{' '}
+                      <strong className="text-[var(--pr-text)]">
+                        Pokémarket
+                      </strong>{' '}
+                      per fare scorta!
+                    </p>
+                    <button
+                      type="button"
+                      onClick={() => setTab('shop')}
+                      className="pr-btn-primary mt-3 inline-flex min-h-9 items-center gap-1.5 px-3.5 py-1.5 text-xs"
+                    >
+                      <ShoppingBag className="h-3.5 w-3.5" aria-hidden="true" />
+                      <span>Apri Pokémarket</span>
+                    </button>
                   </>
                 )}
-              </p>
+              </div>
             ) : (
               <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2">
                 {bagItems.map((item) => {

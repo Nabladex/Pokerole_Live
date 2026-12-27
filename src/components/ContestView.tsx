@@ -251,6 +251,7 @@ export function ContestView({ data }: { data: GameData | null }) {
   const npcRoster = useGameStore((s) => s.npcRoster);
   const localActiveContest = useGameStore((s) => s.activeContest);
   const setLocalActiveContest = useGameStore((s) => s.setLocalActiveContest);
+  const setActiveTab = useGameStore((s) => s.setActiveTab);
 
   const roomStatus = useRoomStore((s) => s.status);
   const roomCode = useRoomStore((s) => s.roomCode);
@@ -1004,7 +1005,19 @@ export function ContestView({ data }: { data: GameData | null }) {
               Attributi Sociali della tua squadra
             </h3>
             {myOwnLiveTeam.length === 0 ? (
-              <p className="text-xs text-[var(--pr-text-muted)]">Nessun Pokémon nella tua squadra.</p>
+              <div className="pr-panel-inset flex flex-col items-start gap-3 p-4">
+                <p className="text-xs text-[var(--pr-text-muted)]">
+                  Nessun Pokémon nella tua squadra.
+                </p>
+                <button
+                  type="button"
+                  onClick={() => setActiveTab('team')}
+                  className="pr-btn-secondary inline-flex min-h-9 items-center gap-1.5 px-3.5 py-1.5 text-xs font-semibold"
+                >
+                  <Users className="h-3.5 w-3.5" aria-hidden="true" />
+                  <span>Vai alla Squadra</span>
+                </button>
+              </div>
             ) : (
               <div className="grid gap-3 sm:grid-cols-2">
                 {myOwnLiveTeam.map((poke) => {

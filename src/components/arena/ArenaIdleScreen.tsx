@@ -1,6 +1,7 @@
 import { BellRing, CheckCircle2, Crown, Dices, Swords, Users, X } from 'lucide-react';
 import { useState } from 'react';
 import battleSketchImg from '../../assets/corebook/sketches/battle.webp';
+import { useGameStore } from '../../store/useGameStore';
 import type {
   BattleFormat,
   MasterArenaReactionRequest,
@@ -39,11 +40,13 @@ function setPendingAutoRollInitiative(value: boolean): void {
 
 function MasterQuickStartSection({
   isLive,
+  isMaster,
   onStartBattle,
   starting,
   defaultAutoRollInitiative = false,
 }: {
   isLive: boolean;
+  isMaster: boolean;
   onStartBattle: (format: BattleFormat) => void | Promise<void>;
   starting: boolean;
   defaultAutoRollInitiative?: boolean;
@@ -51,10 +54,19 @@ function MasterQuickStartSection({
   const [autoRollInitiative, setAutoRollInitiative] = useState(
     defaultAutoRollInitiative,
   );
+  const setActiveTab = useGameStore((s) => s.setActiveTab);
+  const setPendingMasterSection = useGameStore(
+    (s) => s.setPendingMasterSection,
+  );
 
   const handleLaunchBattle = (format: BattleFormat) => {
     setPendingAutoRollInitiative(autoRollInitiative);
     void onStartBattle(format);
+  };
+
+  const handleOpenMasterSetup = (section: 'encounters' | 'npc') => {
+    setPendingMasterSection(section);
+    setActiveTab('master');
   };
 
   return (
@@ -133,7 +145,9 @@ function MasterQuickStartSection({
         </button>
       </div>
 
-      <div className="mt-4 grid gap-3 sm:grid-cols-2">
+      <div
+        className={`mt-4 grid gap-3 ${isMaster ? 'sm:grid-cols-3' : 'sm:grid-cols-2'}`}
+      >
         <button
           type="button"
           disabled={starting}
@@ -186,6 +200,43 @@ function MasterQuickStartSection({
             </button>
           </div>
         </div>
+
+        {isMaster && (
+          <div className="flex flex-col justify-between gap-2 rounded-xl border border-[var(--pr-accent-gold)]/45 bg-[var(--pr-surface-alt)] p-4 text-left">
+            <div className="flex items-start gap-2.5">
+              <span className="inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-[var(--pr-chip-gold-bg)] text-[var(--pr-accent-gold-text)]">
+                <Crown className="h-4 w-4" aria-hidden="true" />
+              </span>
+              <div>
+                <span className="font-display block text-sm font-extrabold text-[var(--pr-text)]">
+                  Prepara Incontri Master
+                </span>
+                <span className="mt-0.5 block text-xs text-[var(--pr-text-muted)]">
+                  Genera selvatici o schiera un Allenatore PNG dal Pannello
+                  Master.
+                </span>
+              </div>
+            </div>
+            <div className="mt-1 flex items-center gap-2">
+              <button
+                type="button"
+                disabled={starting}
+                onClick={() => handleOpenMasterSetup('encounters')}
+                className="pr-btn-secondary min-h-8 flex-1 px-2.5 py-1 text-xs font-bold"
+              >
+                Selvatici
+              </button>
+              <button
+                type="button"
+                disabled={starting}
+                onClick={() => handleOpenMasterSetup('npc')}
+                className="pr-btn-secondary min-h-8 flex-1 px-2.5 py-1 text-xs font-bold"
+              >
+                PNG
+              </button>
+            </div>
+          </div>
+        )}
       </div>
 
       {isLive && (
@@ -382,6 +433,7 @@ export function ArenaIdleScreen({
       {masterRequestCard}
       <MasterQuickStartSection
         isLive={isLive}
+        isMaster={isMaster}
         onStartBattle={onStartBattle}
         starting={starting}
         defaultAutoRollInitiative={defaultAutoRollInitiative}

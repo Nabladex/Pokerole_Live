@@ -25,6 +25,7 @@ export type WildSavedPanelProps = Pick<
   | 'livingWildRoster'
   | 'runBusyAction'
   | 'setActiveTab'
+  | 'setWildSubTab'
 >;
 
 export const WildSavedPanel = memo(function WildSavedPanel({
@@ -41,6 +42,7 @@ export const WildSavedPanel = memo(function WildSavedPanel({
   livingWildRoster,
   runBusyAction,
   setActiveTab,
+  setWildSubTab,
 }: WildSavedPanelProps) {
   const localArenaTurnTracker = useGameStore((s) => s.arena.turnTracker);
   const localArenaRound = useGameStore((s) => s.arena.round);
@@ -117,10 +119,37 @@ export const WildSavedPanel = memo(function WildSavedPanel({
         </div>
 
         {activeWildRoster.length === 0 ? (
-          <p className="text-xs text-[var(--pr-text-muted)]">
-            Nessun Pokémon selvatico salvato. Genera un Pokémon qui sopra e
-            invialo in Arena o salvalo.
-          </p>
+          <div className="pr-panel-inset flex flex-col items-start gap-3 p-4 text-xs text-[var(--pr-text-muted)]">
+            <p>
+              Nessun Pokémon selvatico salvato. Genera un incontro dal
+              generatore manuale o per habitat per salvarlo qui o inviarlo in
+              Arena.
+            </p>
+            <div className="flex flex-wrap items-center gap-2">
+              <button
+                type="button"
+                onClick={() => setWildSubTab('manual')}
+                className="pr-btn-secondary inline-flex min-h-9 items-center gap-1.5 px-3 py-1.5 text-xs font-semibold"
+              >
+                <PokeballIcon
+                  size={13}
+                  className="text-[var(--pr-accent-emerald)]"
+                />
+                <span>Generatore Manuale</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => setWildSubTab('habitat')}
+                className="pr-btn-secondary inline-flex min-h-9 items-center gap-1.5 px-3 py-1.5 text-xs font-semibold"
+              >
+                <Dices
+                  className="h-3.5 w-3.5 text-[var(--pr-accent-gold)]"
+                  aria-hidden="true"
+                />
+                <span>Generatore Habitat</span>
+              </button>
+            </div>
+          </div>
         ) : (
           <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3">
             {activeWildRoster.map((wild) => {
@@ -287,10 +316,20 @@ export const WildSavedPanel = memo(function WildSavedPanel({
         </div>
 
         {!activeTurnTracker.active || sortedTurnEntries.length === 0 ? (
-          <p className="text-xs text-[var(--pr-text-subtle)]">
-            Nessun tracker turni attivo. Apri l&apos;Arena e premi &quot;Avvia
-            Lotta / Tira Iniziative&quot; per generare l&apos;ordine di turno.
-          </p>
+          <div className="pr-panel-inset flex flex-col items-start gap-3 p-4 text-xs text-[var(--pr-text-subtle)]">
+            <p>
+              Nessun tracker turni attivo. Apri l&apos;Arena e premi &quot;Avvia
+              Lotta / Tira Iniziative&quot; per generare l&apos;ordine di turno.
+            </p>
+            <button
+              type="button"
+              onClick={() => setActiveTab('arena')}
+              className="pr-btn-secondary inline-flex min-h-9 items-center gap-1.5 px-3 py-1.5 text-xs font-semibold"
+            >
+              <Play className="h-3.5 w-3.5 text-[var(--pr-accent-gold)]" aria-hidden="true" />
+              <span>Apri Arena</span>
+            </button>
+          </div>
         ) : (
           <ol className="grid grid-cols-1 gap-2 sm:grid-cols-2 lg:grid-cols-3">
             {sortedTurnEntries.map((entry, idx) => {

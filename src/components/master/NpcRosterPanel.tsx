@@ -80,11 +80,27 @@ export function NpcRosterPanel({
                 </div>
 
                 {activeNpcRoster.length === 0 ? (
-                  <p className="pr-panel-inset p-4 text-xs text-[var(--pr-text-muted)]">
-                    Nessun PNG salvato. Usa &quot;Crea / Modifica PNG&quot; per
-                    preparare Capipalestra, Rivali o Allenatori con squadre fino
-                    a 6 Pokémon.
-                  </p>
+                  <div className="pr-panel-inset flex flex-col items-start gap-3 p-4 text-xs text-[var(--pr-text-muted)]">
+                    <p>
+                      Nessun PNG salvato. Usa &quot;Crea / Modifica PNG&quot; per
+                      preparare Capipalestra, Rivali o Allenatori con squadre fino
+                      a 6 Pokémon.
+                    </p>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        handleResetNpcEditor();
+                        setNpcSubTab('editor');
+                      }}
+                      className="pr-btn-secondary inline-flex min-h-9 items-center gap-1.5 px-3 py-1.5 text-xs font-semibold"
+                    >
+                      <Plus
+                        className="h-3.5 w-3.5 text-[var(--pr-accent-gold)]"
+                        aria-hidden="true"
+                      />
+                      <span>Crea / Modifica PNG</span>
+                    </button>
+                  </div>
                 ) : (
                   <div className="grid grid-cols-1 gap-3 md:grid-cols-2">
                     {activeNpcRoster.map((npc) => (

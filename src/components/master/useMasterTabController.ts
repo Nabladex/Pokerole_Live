@@ -707,9 +707,15 @@ export function useMasterTabController(data: GameData) {
     if (section === 'scene') {
       targetAccordion = 'scene';
       setSceneSubTab('clock');
+    } else if (section === 'journal') {
+      targetAccordion = 'scene';
+      setSceneSubTab('journal');
     } else if (section === 'encounters') {
       targetAccordion = 'wild';
       setWildSubTab('manual');
+    } else if (section === 'npc') {
+      targetAccordion = 'npc';
+      setNpcSubTab('roster');
     } else if (section === 'requests') {
       targetAccordion = 'toolkit';
       setToolkitSubTab('requests');
@@ -737,7 +743,7 @@ export function useMasterTabController(data: GameData) {
         block: 'start',
       });
     });
-  }, [setPlayersSubTab, setSceneSubTab, setToolkitSubTab, setWildSubTab]);
+  }, [setNpcSubTab, setPlayersSubTab, setSceneSubTab, setToolkitSubTab, setWildSubTab]);
 
   useEffect(() => {
     const handleMasterSection = (ev: Event) => {
