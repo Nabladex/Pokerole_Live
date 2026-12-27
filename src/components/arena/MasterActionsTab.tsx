@@ -1,4 +1,4 @@
-import { memo, useMemo } from 'react';
+import { memo, useMemo, useState } from 'react';
 import { CheckboxField } from '../ui/CheckboxField';
 import {
   AlertTriangle,
@@ -57,6 +57,7 @@ export const MasterActionsTab = memo(function MasterActionsTab({
 }: {
   ctx: MasterActionsTabCtx;
 }) {
+  const [battleBagMasterOverride, setBattleBagMasterOverride] = useState(false);
   const {
     data,
     trainer,
@@ -254,9 +255,21 @@ export const MasterActionsTab = memo(function MasterActionsTab({
 
             {/* Borsa in lotta */}
             <div className="space-y-2 rounded-xl border border-[var(--pr-border)] bg-[var(--pr-surface-inset)] p-3">
-              <div className="text-[11px] font-bold uppercase tracking-wider text-[var(--pr-text-muted)]">
-                🎒 Borsa in Lotta (su{' '}
-                {attacker ? formatCombatantDisplayName(attacker) : '—'})
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div className="text-[11px] font-bold uppercase tracking-wider text-[var(--pr-text-muted)]">
+                  🎒 Borsa in Lotta (su{' '}
+                  {attacker ? formatCombatantDisplayName(attacker) : '—'})
+                </div>
+                <CheckboxField
+                  checked={battleBagMasterOverride}
+                  onChange={(e) => setBattleBagMasterOverride(e.target.checked)}
+                  inline
+                  gap="1.5"
+                  accentClassName="accent-[var(--pr-accent-gold)]"
+                  className="text-[11px] font-semibold text-[var(--pr-accent-gold)]"
+                >
+                  <span>Override Master</span>
+                </CheckboxField>
               </div>
               {!attacker || !attackerSpecies || !attackerRefId ? (
                 <p className="text-[11px] text-[var(--pr-text-muted)]">
@@ -283,6 +296,7 @@ export const MasterActionsTab = memo(function MasterActionsTab({
                           defenseMode: activeDefenseMode,
                           inBattle: true,
                           consumeFromBag: true,
+                          allowMasterOverride: battleBagMasterOverride,
                         });
                         if (res.ok) {
                           replaceCombatantPokemonByMode(
@@ -291,7 +305,13 @@ export const MasterActionsTab = memo(function MasterActionsTab({
                             res.updatedPokemon,
                           );
                         }
-                        logCombatEvent('info', res.messageIt);
+                        const logText =
+                          res.ok &&
+                          res.warningIt &&
+                          !res.messageIt.includes(res.warningIt)
+                            ? `${res.messageIt} • ${res.warningIt}`
+                            : res.messageIt;
+                        logCombatEvent('info', logText);
                       }}
                       className="pr-btn-compact rounded-lg border border-[var(--pr-accent-emerald)]/40 bg-[var(--pr-chip-emerald-bg)] px-2.5 py-1 text-[11px] font-semibold text-[var(--pr-accent-emerald-text)] hover:bg-[var(--pr-accent-emerald)]/25"
                     >

@@ -909,6 +909,7 @@ export function PlayerArenaShell({
           defenseMode: activeDefenseMode,
           inBattle: true,
           consumeFromBag: true,
+          allowMasterOverride: false,
         }).then((txRes) => {
           if (!txRes.ok) {
             logCombatEvent('info', txRes.messageIt);
@@ -941,6 +942,7 @@ export function PlayerArenaShell({
         defenseMode: activeDefenseMode,
         inBattle: true,
         consumeFromBag: true,
+        allowMasterOverride: false,
       });
       if (res.ok) {
         replaceCombatantPokemon(targetRefId, res.updatedPokemon);
@@ -955,10 +957,14 @@ export function PlayerArenaShell({
           incrementCombatantActions(actRef, actSide, 1);
         }
       }
-      logCombatEvent('info', res.messageIt);
+      const displayMessage =
+        res.ok && res.warningIt && !res.messageIt.includes(res.warningIt)
+          ? `${res.messageIt} • ${res.warningIt}`
+          : res.messageIt;
+      logCombatEvent('info', displayMessage);
       return {
         kind: res.ok ? 'success' : 'error',
-        message: res.messageIt,
+        message: displayMessage,
       };
     }) as PlayerArenaViewProps['onUseBagItem'],
     onReaction: ((kind) => {

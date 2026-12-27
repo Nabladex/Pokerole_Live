@@ -275,6 +275,8 @@ export function ShopBagDialog({
   const [searchQuery, setSearchQuery] = useState<string>('');
   const [showFreeExpense, setShowFreeExpense] = useState<boolean>(false);
   const [showQuickTransfer, setShowQuickTransfer] = useState<boolean>(false);
+  const [masterConsumableOverride, setMasterConsumableOverride] =
+    useState(false);
   const [targetPokemonId, setTargetPokemonId] = useState<string>(
     resolveDefaultTargetPokemonId,
   );
@@ -287,6 +289,7 @@ export function ShopBagDialog({
     setTargetPokemonId(resolveDefaultTargetPokemonId());
     setShowFreeExpense(false);
     setShowQuickTransfer(false);
+    setMasterConsumableOverride(false);
   } else if (!open && wasOpen) {
     setWasOpen(false);
   }
@@ -297,6 +300,7 @@ export function ShopBagDialog({
     setTargetPokemonId(resolveDefaultTargetPokemonId());
     setShowFreeExpense(false);
     setShowQuickTransfer(false);
+    setMasterConsumableOverride(false);
   }
   const defaultExpensePreset = FREE_EXPENSE_PRESETS[0];
   const [expenseReason, setExpenseReason] = useState<string>(
@@ -317,7 +321,6 @@ export function ShopBagDialog({
   const [transferItemQtyDraft, setTransferItemQtyDraft] = useState<string>('1');
   const [transferBusy, setTransferBusy] = useState(false);
   const transferBusyRef = useRef(false);
-  const [masterVitaminOverride, setMasterVitaminOverride] = useState(false);
   const [vitaminBusy, setVitaminBusy] = useState(false);
   const [rareCandyAttr, setRareCandyAttr] =
     useState<RareCandyTargetAttribute>('strength');
@@ -483,7 +486,7 @@ export function ShopBagDialog({
 
     if (isVitaminItem(item)) {
       if (vitaminBusy) return;
-      const allowOverride = isMaster && masterVitaminOverride;
+      const allowOverride = isMaster && masterConsumableOverride;
       const targetAttribute = isRareCandyItem(item) ? rareCandyAttr : undefined;
       if (isLive) {
         setVitaminBusy(true);
@@ -542,16 +545,21 @@ export function ShopBagDialog({
       defenseMode: activeDefenseMode,
       inBattle: false,
       consumeFromBag: true,
+      allowMasterOverride: isMaster && masterConsumableOverride,
       commitPokemon: true,
     });
+    const displayText =
+      res.ok && res.warningIt && !res.messageIt.includes(res.warningIt)
+        ? `${res.messageIt} • ${res.warningIt}`
+        : res.messageIt;
     if (res.ok) {
       if (isLive) {
-        void appendRoomLog('info', res.messageIt);
+        void appendRoomLog('info', displayText);
       } else {
-        appendCombatLog('info', res.messageIt);
+        appendCombatLog('info', displayText);
       }
     }
-    setNotice({ ok: res.ok, text: res.messageIt });
+    setNotice({ ok: res.ok, text: displayText });
   };
 
   const handleFreeExpense = (e?: React.FormEvent) => {
@@ -1297,13 +1305,15 @@ export function ShopBagDialog({
                 </span>
                 {isMaster && (
                   <CheckboxField
-                    checked={masterVitaminOverride}
-                    onChange={(e) => setMasterVitaminOverride(e.target.checked)}
+                    checked={masterConsumableOverride}
+                    onChange={(e) =>
+                      setMasterConsumableOverride(e.target.checked)
+                    }
                     gap="1.5"
                     accentClassName="accent-[var(--pr-accent-gold)]"
                     className="ml-auto text-[11px] font-semibold text-[var(--pr-accent-gold)]"
                   >
-                    <span>Override Master (ignora limite Vitamine)</span>
+                    <span>Override Master (ignora limiti consumabili)</span>
                   </CheckboxField>
                 )}
               </div>
@@ -1435,13 +1445,15 @@ export function ShopBagDialog({
                         {vitaminHint && (
                           <p
                             className={`mt-1 text-[11px] font-semibold ${
-                              vitaminBlocked && !(isMaster && masterVitaminOverride)
+                              vitaminBlocked &&
+                              !(isMaster && masterConsumableOverride)
                                 ? 'text-[var(--pr-accent-gold)]'
                                 : 'text-[var(--pr-accent-emerald)]'
                             }`}
                           >
                             {vitaminHint}
-                            {vitaminBlocked && !(isMaster && masterVitaminOverride)
+                            {vitaminBlocked &&
+                            !(isMaster && masterConsumableOverride)
                               ? ' • Limite raggiunto'
                               : ''}
                           </p>
