@@ -369,6 +369,78 @@ let activeIntentDrainPromise: Promise<void> | null = null;
 let isRestoringRoomSnapshot = false;
 const MAX_INTENT_RETRY_ATTEMPTS = 3;
 
+interface QueuedMasterRoomWrite {
+  run: () => Promise<void>;
+  cancel: () => void;
+}
+
+const masterRoomWriteQueue: QueuedMasterRoomWrite[] = [];
+let activeMasterRoomWritePromise: Promise<void> | null = null;
+let masterRoomWriteEpoch = 0;
+
+function clearPendingMasterRoomWriteQueue(): void {
+  masterRoomWriteEpoch += 1;
+  const pending = masterRoomWriteQueue.splice(0, masterRoomWriteQueue.length);
+  for (const item of pending) {
+    item.cancel();
+  }
+}
+
+function drainMasterRoomWriteQueue(): void {
+  if (activeMasterRoomWritePromise !== null) return;
+  const next = masterRoomWriteQueue.shift();
+  if (!next) return;
+  let runPromise: Promise<void> | null = null;
+  runPromise = (async () => {
+    try {
+      await next.run();
+    } catch {
+      // Individual queued tasks isolate and handle their own errors/rejections.
+    } finally {
+      if (activeMasterRoomWritePromise === runPromise) {
+        activeMasterRoomWritePromise = null;
+      }
+      if (masterRoomWriteQueue.length > 0) {
+        drainMasterRoomWriteQueue();
+      }
+    }
+  })();
+  activeMasterRoomWritePromise = runPromise;
+}
+
+function enqueueMasterRoomWrite<T>(
+  task: () => Promise<T>,
+  onCancel: () => T,
+): Promise<T> {
+  return new Promise<T>((resolve, reject) => {
+    let settled = false;
+    const item: QueuedMasterRoomWrite = {
+      run: async () => {
+        if (settled) return;
+        try {
+          const result = await task();
+          if (!settled) {
+            settled = true;
+            resolve(result);
+          }
+        } catch (err) {
+          if (!settled) {
+            settled = true;
+            reject(err);
+          }
+        }
+      },
+      cancel: () => {
+        if (settled) return;
+        settled = true;
+        resolve(onCancel());
+      },
+    };
+    masterRoomWriteQueue.push(item);
+    drainMasterRoomWriteQueue();
+  });
+}
+
 function clearPendingIntentQueueState(): void {
   for (const timer of intentRetryTimers.values()) {
     clearTimeout(timer);
@@ -915,6 +987,7 @@ function teardownSubscriptions(
     clearMapAssetCache(set);
   }
   clearPendingIntentQueueState();
+  clearPendingMasterRoomWriteQueue();
   processingIntentIds.clear();
   activeIntentDrainToken = null;
   activeIntentDrainPromise = null;
@@ -1035,6 +1108,7 @@ function attachRoomListeners(
     const unrecoverable = isUnrecoverableListenerError(err);
     const errorText = formatFirestoreError(err);
     if (unrecoverable) {
+      connectionSeq += 1;
       teardownSubscriptions(set);
       useGameStore.getState().exitLiveSession();
       set({
@@ -1112,6 +1186,7 @@ function attachRoomListeners(
     }
 
     if (reconciled.kind === 'room_deleted') {
+      connectionSeq += 1;
       teardownSubscriptions(set);
       useGameStore.getState().exitLiveSession();
       set({
@@ -1133,6 +1208,7 @@ function attachRoomListeners(
     }
 
     if (reconciled.kind === 'player_removed') {
+      connectionSeq += 1;
       teardownSubscriptions(set);
       useGameStore.getState().exitLiveSession();
       set({
@@ -1349,12 +1425,29 @@ function attachRoomListeners(
               if (!latestDoc || get().role !== 'master') break;
               processingIntentIds.add(nextIntent.id);
               try {
-                const result = await validateAndApplyRoomIntent(
-                  roomCode,
-                  nextIntent,
-                  latestDoc,
+                const result = await enqueueMasterRoomWrite(
+                  async () => {
+                    if (
+                      isRestoringRoomSnapshot ||
+                      listenerSeq !== connectionSeq ||
+                      activeIntentDrainToken !== drainToken
+                    ) {
+                      return null;
+                    }
+                    const currentDoc = get().roomDoc;
+                    if (!currentDoc || get().role !== 'master') {
+                      return null;
+                    }
+                    return validateAndApplyRoomIntent(
+                      roomCode,
+                      nextIntent,
+                      currentDoc,
+                    );
+                  },
+                  () => null,
                 );
                 if (
+                  result === null ||
                   isRestoringRoomSnapshot ||
                   listenerSeq !== connectionSeq ||
                   activeIntentDrainToken !== drainToken
@@ -1854,38 +1947,69 @@ async function runMasterMapAction(
   set: (partial: Partial<RoomStoreState>) => void,
   action: RoomMapAction,
 ): Promise<boolean> {
-  const state = get();
-  if (!state.roomCode) return false;
-  try {
-    const res = await executeRoomMapActionTransaction(
-      state.roomCode,
-      action,
-      {
-        role: 'master',
-        playerId: state.playerId,
-      },
-      {
-        onAssetUploaded: (asset) => {
-          cacheMapAssetUrl(asset.assetId, asset.dataUrl, set);
-        },
-        onAssetsDeleted: (assetIds) => {
-          evictMapAssetUrls(assetIds, set);
-        },
-      },
-    );
-    if (res && get().errorMessage) {
-      set({ errorMessage: null });
-    }
-    return res !== null;
-  } catch (err) {
-    set({
-      errorMessage:
-        err instanceof MapAuthorizationError
-          ? err.message
-          : formatFirestoreError(err),
-    });
+  const initialState = get();
+  const roomCode = initialState.roomCode;
+  if (!roomCode || initialState.role !== 'master' || isRestoringRoomSnapshot) {
     return false;
   }
+  const expectedSeq = connectionSeq;
+  const expectedEpoch = masterRoomWriteEpoch;
+
+  const isStillValidSession = (): boolean => {
+    if (
+      isRestoringRoomSnapshot ||
+      connectionSeq !== expectedSeq ||
+      masterRoomWriteEpoch !== expectedEpoch
+    ) {
+      return false;
+    }
+    const latestState = get();
+    return latestState.roomCode === roomCode && latestState.role === 'master';
+  };
+
+  return enqueueMasterRoomWrite(
+    async () => {
+      if (!isStillValidSession()) return false;
+      const currentState = get();
+      try {
+        const res = await executeRoomMapActionTransaction(
+          roomCode,
+          action,
+          {
+            role: 'master',
+            playerId: currentState.playerId,
+          },
+          {
+            onAssetUploaded: (asset) => {
+              if (isStillValidSession()) {
+                cacheMapAssetUrl(asset.assetId, asset.dataUrl, set);
+              }
+            },
+            onAssetsDeleted: (assetIds) => {
+              if (isStillValidSession()) {
+                evictMapAssetUrls(assetIds, set);
+              }
+            },
+          },
+        );
+        if (!isStillValidSession()) return false;
+        if (res && get().errorMessage) {
+          set({ errorMessage: null });
+        }
+        return res !== null;
+      } catch (err) {
+        if (!isStillValidSession()) return false;
+        set({
+          errorMessage:
+            err instanceof MapAuthorizationError
+              ? err.message
+              : formatFirestoreError(err),
+        });
+        return false;
+      }
+    },
+    () => false,
+  );
 }
 
 export async function patchRoomMapFogCells(
@@ -7539,8 +7663,13 @@ export function createLiveRoomRuntimeActions(
         try {
           activeIntentDrainToken = null;
           clearPendingIntentQueueState();
+          clearPendingMasterRoomWriteQueue();
           cancelPendingLocalSync({ clearDirty: true });
-          while (activeLocalSyncFlushPromise || activeIntentDrainPromise) {
+          while (
+            activeLocalSyncFlushPromise ||
+            activeIntentDrainPromise ||
+            activeMasterRoomWritePromise
+          ) {
             if (activeLocalSyncFlushPromise) {
               try {
                 await activeLocalSyncFlushPromise;
@@ -7555,9 +7684,17 @@ export function createLiveRoomRuntimeActions(
                 // Ignora errori di un intent drain in corso: il restore sovrascriverà lo stato della stanza.
               }
             }
+            if (activeMasterRoomWritePromise) {
+              try {
+                await activeMasterRoomWritePromise;
+              } catch {
+                // Ignora errori di una scrittura mappa in corso: il restore sovrascriverà lo stato della stanza.
+              }
+            }
           }
           activeIntentDrainToken = null;
           clearPendingIntentQueueState();
+          clearPendingMasterRoomWriteQueue();
           cancelPendingLocalSync({ clearDirty: true });
           pendingPatchFieldsById.clear();
           lastSentSelfSnapshot = null;
