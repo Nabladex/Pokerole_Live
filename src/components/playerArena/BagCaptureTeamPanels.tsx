@@ -324,13 +324,44 @@ export function CaptureMenuPanel({
                 {(() => {
                   const isWildCatchTarget =
                     !p.isNpcBattle && Boolean(p.defender?.isWild);
+                  const hasPendingCatch = Boolean(
+                    p.captureResult &&
+                      (Boolean(p.captureResult.caughtPokemon) ||
+                        p.captureResult.outcome === 'caught'),
+                  );
+                  const isTurnLocked = Boolean(
+                    ctx.turnTracker?.active && !ctx.turnTracker.freeplayPaused,
+                  );
+                  const activeTurnRef =
+                    ctx.turnTracker?.activeTurnRefId ?? p.attackerRefId ?? null;
+                  const isOwnActiveTurn = Boolean(
+                    activeTurnRef &&
+                      (ctx.isRefOwnedByLocalPlayer(activeTurnRef) ||
+                        p.ownTeam.some(
+                          (it) => it.pokemon.instanceId === activeTurnRef,
+                        ) ||
+                        (ctx.activeTurnEntry?.entityKind === 'trainer' &&
+                          Boolean(p.roomPlayerId) &&
+                          ctx.activeTurnEntry.ownerId === p.roomPlayerId)),
+                  );
+                  const isOffTurnForPlayer = Boolean(
+                    ctx.isLiveNonMaster && isTurnLocked && !isOwnActiveTurn,
+                  );
+                  const canAttemptCaptureNow =
+                    isWildCatchTarget && !hasPendingCatch && !isOffTurnForPlayer;
                   const catchDisabledReason = p.isNpcBattle
                     ? 'Non puoi catturare il Pokémon di un Allenatore PNG.'
                     : !p.defender
                       ? 'Seleziona un Pokémon selvatico come bersaglio per lanciare una Poké Ball.'
                       : !p.defender.isWild
                         ? 'Puoi lanciare una Poké Ball solo contro un Pokémon selvatico.'
-                        : null;
+                        : hasPendingCatch
+                          ? "C'è già un Pokémon selvatico catturato in attesa di essere riscattato."
+                          : isOffTurnForPlayer
+                            ? ctx.activeTurnEntry
+                              ? `Non è il tuo turno (turno attivo: ${ctx.activeTurnEntry.displayName}). Attendi il tuo turno per lanciare una Poké Ball.`
+                              : 'Non è il tuo turno. Attendi il tuo turno per lanciare una Poké Ball.'
+                            : null;
                   const selectedBallLabel =
                     POKEBALL_CONFIGS[p.ballId]?.nameIt ?? p.ballId;
                   return (
@@ -356,14 +387,14 @@ export function CaptureMenuPanel({
                         <button
                           type="button"
                           onClick={p.onAttemptCapture}
-                          disabled={!isWildCatchTarget || !canThrowSelected}
+                          disabled={!canAttemptCaptureNow || !canThrowSelected}
                           className="font-display inline-flex min-h-11 flex-1 items-center justify-center gap-1.5 rounded-lg bg-[var(--pr-accent-sky)] px-3 text-sm font-extrabold text-[var(--pr-on-sky)] transition-opacity hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-45"
                         >
                           <PokeballIcon size={16} className="shrink-0" />
                           Lancia {selectedBallLabel}!
                         </button>
                       </div>
-                      {isWildCatchTarget && !canThrowSelected && (
+                      {canAttemptCaptureNow && !canThrowSelected && (
                         <p className="text-[11px] font-semibold text-[var(--pr-accent-gold)]">
                           Nessuna {selectedBallLabel} nello Zaino. Seleziona
                           un&apos;altra Ball disponibile.

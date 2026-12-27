@@ -14,10 +14,11 @@ import {
   type EvaluateWildEscapeResult,
 } from '../../engine';
 import type { resolveBattleSides } from '../../engine/multiBattle';
-import type {
-  AttemptWildCaptureInput,
-  ClaimCapturedWildOptions,
-  RoomLiveBattleState,
+import {
+  isPokemonOwnedByPlayerInRoomDoc,
+  type AttemptWildCaptureInput,
+  type ClaimCapturedWildOptions,
+  type RoomLiveBattleState,
 } from '../../services/roomHelpers';
 import { useRoomStore } from '../../store/useRoomStore';
 import type {
@@ -334,6 +335,61 @@ export function useArenaCaptureAndEscape(
         'Puoi lanciare Poké Ball solo contro Pokémon selvatici!',
       );
       return;
+    }
+    if (
+      effectiveCaptureResult &&
+      (Boolean(effectiveCaptureResult.caughtPokemon) ||
+        effectiveCaptureResult.outcome === 'caught')
+    ) {
+      setAddedCaughtDestination(null);
+      setAddedCaughtMsg(
+        "C'è già un Pokémon selvatico catturato in attesa di essere riscattato.",
+      );
+      return;
+    }
+    if (
+      isLive &&
+      uiRole !== 'master' &&
+      activeTurnTracker.active &&
+      !activeTurnTracker.freeplayPaused
+    ) {
+      const roomState = useRoomStore.getState();
+      const localPlayerId = roomState.playerId;
+      const targetTurnRef = activeTurnTracker.activeTurnRefId ?? attackerRefId;
+      const activeTurnEntry = targetTurnRef
+        ? (activeTurnTracker.entries.find((e) => e.refId === targetTurnRef) ??
+          null)
+        : null;
+      const isOwnTrainerTurn = Boolean(
+        localPlayerId &&
+          activeTurnEntry?.entityKind === 'trainer' &&
+          activeTurnEntry.ownerId === localPlayerId,
+      );
+      const isOwnPokemonTurn = Boolean(
+        targetTurnRef &&
+          (roomState.roomDoc
+            ? isPokemonOwnedByPlayerInRoomDoc(
+                roomState.roomDoc,
+                localPlayerId,
+                targetTurnRef,
+              )
+            : localPlayerId &&
+              (targetTurnRef.startsWith(`${localPlayerId}:`)
+                ? team.some(
+                    (m) =>
+                      m.instanceId ===
+                      targetTurnRef.slice(localPlayerId.length + 1),
+                  )
+                : !targetTurnRef.includes(':') &&
+                  team.some((m) => m.instanceId === targetTurnRef))),
+      );
+      if (!targetTurnRef || (!isOwnPokemonTurn && !isOwnTrainerTurn)) {
+        setAddedCaughtDestination(null);
+        setAddedCaughtMsg(
+          'Puoi lanciare una Poké Ball solo durante il tuo turno!',
+        );
+        return;
+      }
     }
     const normTrainer = normalizeTrainer(trainer);
     const owned = getInventoryCount(normTrainer, effectiveBallId);
