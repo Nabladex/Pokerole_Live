@@ -21,7 +21,7 @@ export function ThemeSwitch({ className = '' }: ThemeSwitchProps) {
           : 'Tema attivo: Light Mode (clicca per Dark Mode)'
       }
       onClick={toggleTheme}
-      className={`inline-flex min-h-8 shrink-0 items-center gap-1.5 rounded-lg border px-2.5 py-1 text-xs font-semibold leading-none transition-colors ${
+      className={`inline-flex min-h-8 min-w-8 shrink-0 items-center justify-center gap-1.5 rounded-lg border px-2 py-1 text-xs font-semibold leading-none transition-colors sm:px-2.5 ${
         isDark
           ? 'border-[#5a5a58] bg-[#2c2c2a] text-[#f1f1f3] hover:bg-[#383836]'
           : 'border-[#d3d3ce] bg-[#f5f5f2] text-[#232323] hover:bg-white'
@@ -36,7 +36,6 @@ export function ThemeSwitch({ className = '' }: ThemeSwitchProps) {
       <span className="hidden sm:inline">
         {isDark ? 'Dark Mode' : 'Light Mode'}
       </span>
-      <span className="sm:hidden">{isDark ? 'Dark' : 'Light'}</span>
     </button>
   );
 }

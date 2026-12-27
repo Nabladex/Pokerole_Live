@@ -25,19 +25,19 @@ export function LanguageSwitch({ className = '' }: LanguageSwitchProps) {
         className={
           isIt
             ? 'rounded bg-[var(--pr-primary)] px-1 py-0.5 text-[11px] font-bold text-[var(--pr-on-primary)]'
-            : 'px-0.5 text-[11px] font-medium text-[var(--pr-text-muted)]'
+            : 'hidden px-0.5 text-[11px] font-medium text-[var(--pr-text-muted)] sm:inline'
         }
       >
         IT
       </span>
-      <span className="text-[10px] text-[var(--pr-text-subtle)]" aria-hidden="true">
+      <span className="hidden text-[10px] text-[var(--pr-text-subtle)] sm:inline" aria-hidden="true">
         /
       </span>
       <span
         className={
           !isIt
             ? 'rounded bg-[var(--pr-primary)] px-1 py-0.5 text-[11px] font-bold text-[var(--pr-on-primary)]'
-            : 'px-0.5 text-[11px] font-medium text-[var(--pr-text-muted)]'
+            : 'hidden px-0.5 text-[11px] font-medium text-[var(--pr-text-muted)] sm:inline'
         }
       >
         EN
