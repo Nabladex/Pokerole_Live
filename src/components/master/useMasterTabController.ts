@@ -345,6 +345,8 @@ export function useMasterTabController(data: GameData) {
     useState<boolean>(true);
   const [pokeCenterRechargeKeyStone, setPokeCenterRechargeKeyStone] =
     useState<boolean>(true);
+  const [pokeCenterMasterOverride, setPokeCenterMasterOverride] =
+    useState<boolean>(false);
   const [tickBusy, setTickBusy] = useState<boolean>(false);
 
   // Blocco 3.0-J: Medaglie, Fiocchi & Uova (1-clic)
@@ -1758,9 +1760,14 @@ export function useMasterTabController(data: GameData) {
             speciesMap: data.speciesMap,
             includePcBox: pokeCenterIncludePcBox,
             rechargeKeyStone: pokeCenterRechargeKeyStone,
+            allowMasterOverride: pokeCenterMasterOverride,
           });
           if (res) {
-            const msg = `🏥 [Master] Centro Pokémon (Gruppo): curati ${res.totalHealedCount} Pokémon su ${res.healedPlayerIds.length} giocator${res.healedPlayerIds.length === 1 ? 'e' : 'i'}${pokeCenterIncludePcBox ? ' (Box PC incluso)' : ''}${pokeCenterRechargeKeyStone ? ' + Pietrachiave 10/10' : ''}.`;
+            const warningsSuffix =
+              res.warningsIt.length > 0
+                ? ` • ${res.warningsIt.join(' • ')}`
+                : '';
+            const msg = `🏥 [Master] Centro Pokémon (Gruppo): curati ${res.totalHealedCount} Pokémon su ${res.healedPlayerIds.length} giocator${res.healedPlayerIds.length === 1 ? 'e' : 'i'}${pokeCenterIncludePcBox ? ' (Box PC incluso)' : ''}${pokeCenterRechargeKeyStone ? ' + Pietrachiave 10/10' : ''}${pokeCenterMasterOverride ? ' · Override Master' : ''}.${warningsSuffix}`;
             showMasterToast(msg);
           } else {
             showMasterToast(
@@ -1773,8 +1780,13 @@ export function useMasterTabController(data: GameData) {
             speciesMap: data.speciesMap,
             includePcBox: pokeCenterIncludePcBox,
             rechargeKeyStone: pokeCenterRechargeKeyStone,
+            allowMasterOverride: pokeCenterMasterOverride,
           });
-          const msg = `🏥 [Master Locale] ${res.summaryIt}`;
+          const warningsSuffix =
+            res.warningsIt.length > 0
+              ? ` • ${res.warningsIt.join(' • ')}`
+              : '';
+          const msg = `🏥 [Master Locale] ${res.summaryIt}${warningsSuffix}`;
           showMasterToast(msg);
           appendCombatLog('info', msg);
         }
@@ -2772,6 +2784,7 @@ export function useMasterTabController(data: GameData) {
     pinnedDraft,
     playersSubTab,
     pokeCenterIncludePcBox,
+    pokeCenterMasterOverride,
     pokeCenterRechargeKeyStone,
     preview,
     previewDerived,
@@ -2861,6 +2874,7 @@ export function useMasterTabController(data: GameData) {
     setPinnedDraft,
     setPlayersSubTab,
     setPokeCenterIncludePcBox,
+    setPokeCenterMasterOverride,
     setPokeCenterRechargeKeyStone,
     setPreview,
     setQuickNpcCat,

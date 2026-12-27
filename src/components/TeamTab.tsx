@@ -27,6 +27,7 @@ export function TeamTab({ data }: TeamTabProps) {
     box,
     centerBusy,
     centerIncludePcBox,
+    centerMasterOverride,
     centerNotice,
     centerOptionsOpen,
     centerRechargeKeyStone,
@@ -37,12 +38,14 @@ export function TeamTab({ data }: TeamTabProps) {
     handleSubTabKeyDown,
     injuredPokemonCount,
     isLive,
+    isMasterControl,
     isPokedexAddLocked,
     otherParticipantsCount,
     pcBoxNotice,
     readyEggsCount,
     setActiveSubTab,
     setCenterIncludePcBox,
+    setCenterMasterOverride,
     setCenterNotice,
     setCenterOptionsOpen,
     setCenterRechargeKeyStone,
@@ -173,6 +176,19 @@ export function TeamTab({ data }: TeamTabProps) {
                 >
                   <span>Ricarica Pietrachiave 10/10</span>
                 </CheckboxField>
+                {isMasterControl && (
+                  <CheckboxField
+                    inline
+                    checked={Boolean(centerMasterOverride)}
+                    onChange={(e) =>
+                      setCenterMasterOverride?.(e.target.checked)
+                    }
+                    accentClassName="accent-[var(--pr-accent-gold)]"
+                    className="font-semibold text-[var(--pr-accent-gold-text)]"
+                  >
+                    <span>Override Master (ignora blocco cure giornaliero)</span>
+                  </CheckboxField>
+                )}
               </div>
               <button
                 type="button"
@@ -220,26 +236,45 @@ export function TeamTab({ data }: TeamTabProps) {
             </div>
           )}
 
-          {centerNotice && (
-            <div
-              role="status"
-              className={`flex items-center justify-between gap-2 rounded-xl border px-3.5 py-2 text-xs ${
-                centerNotice.ok
-                  ? 'border-[var(--pr-accent-emerald)]/45 bg-[var(--pr-chip-emerald-bg)] text-[var(--pr-text)]'
-                  : 'border-[var(--pr-accent-crimson)]/45 bg-[var(--pr-chip-crimson-bg)] text-[var(--pr-accent-crimson-text)]'
-              }`}
-            >
-              <span>{centerNotice.text}</span>
-              <button
-                type="button"
-                onClick={() => setCenterNotice(null)}
-                aria-label="Chiudi avviso Centro Pokémon"
-                className="pr-btn-compact rounded p-0.5 opacity-75 hover:opacity-100"
+          {centerNotice && (() => {
+            const warnings = centerNotice.warnings ?? [];
+            const noticeTone = !centerNotice.ok
+              ? 'error'
+              : centerNotice.tone === 'warning' || warnings.length > 0
+                ? 'warning'
+                : 'ok';
+            return (
+              <div
+                role="status"
+                className={`flex items-start justify-between gap-2 rounded-xl border px-3.5 py-2 text-xs ${
+                  noticeTone === 'error'
+                    ? 'border-[var(--pr-accent-crimson)]/45 bg-[var(--pr-chip-crimson-bg)] text-[var(--pr-accent-crimson-text)]'
+                    : noticeTone === 'warning'
+                      ? 'border-[var(--pr-accent-gold)]/55 bg-[var(--pr-chip-gold-bg)] text-[var(--pr-text)]'
+                      : 'border-[var(--pr-accent-emerald)]/45 bg-[var(--pr-chip-emerald-bg)] text-[var(--pr-text)]'
+                }`}
               >
-                <X className="h-3.5 w-3.5" aria-hidden="true" />
-              </button>
-            </div>
-          )}
+                <div className="space-y-1">
+                  <p className="font-medium">{centerNotice.text}</p>
+                  {warnings.length > 0 && (
+                    <ul className="list-disc space-y-0.5 pl-4 text-[11px] text-[var(--pr-text)]">
+                      {warnings.map((warning, idx) => (
+                        <li key={`${idx}-${warning}`}>{warning}</li>
+                      ))}
+                    </ul>
+                  )}
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setCenterNotice(null)}
+                  aria-label="Chiudi avviso Centro Pokémon"
+                  className="pr-btn-compact shrink-0 rounded p-0.5 opacity-75 hover:opacity-100"
+                >
+                  <X className="h-3.5 w-3.5" aria-hidden="true" />
+                </button>
+              </div>
+            );
+          })()}
         </div>
       )}
 

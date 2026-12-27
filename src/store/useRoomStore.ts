@@ -688,8 +688,13 @@ export interface RoomStoreState {
       speciesMap: Record<string, PokemonSpecies>;
       includePcBox?: boolean;
       rechargeKeyStone?: boolean;
+      allowMasterOverride?: boolean;
     },
-  ) => Promise<{ healedPlayerIds: string[]; totalHealedCount: number } | null>;
+  ) => Promise<{
+    healedPlayerIds: string[];
+    totalHealedCount: number;
+    warningsIt: string[];
+  } | null>;
   addRoomEgg: (
     targetPlayerId: string,
     input: { speciesId?: string; label: string; totalDays?: number; notes?: string },

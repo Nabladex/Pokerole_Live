@@ -526,6 +526,65 @@ describe('roomService roster, economy, items, healing, and evolution transaction
       expect(typeof payload.updatedAt).toBe('number');
       assertNoUndefinedDeep(payload);
     });
+
+    it('aggregates warningsIt and logs them when a player has a healLockedUntilNextDay pokemon', async () => {
+      const doc = makeTestRoomDoc();
+      doc.players.plr_alice.team[0].currentHp = 1;
+      doc.players.plr_alice.team[0].healLockedUntilNextDay = true;
+      const tx = setupTransactionDoc(firestoreMocks.runTransaction, doc);
+
+      const res = await applyRoomPokemonCenterHealTransaction(
+        'pika-4821',
+        ['plr_alice'],
+        { speciesMap, includePcBox: false, rechargeKeyStone: true },
+      );
+      expect(res).not.toBeNull();
+      expect(res?.totalHealedCount).toBe(doc.players.plr_alice.team.length - 1);
+      expect(res?.warningsIt).toHaveLength(1);
+      expect(res?.warningsIt[0]).toContain('Override Master disponibile');
+      const payload = tx.getLastUpdatePayload()!;
+      const updatedTeam = payload['players.plr_alice.team'] as Array<{
+        currentHp: number;
+        healLockedUntilNextDay?: boolean;
+      }>;
+      expect(updatedTeam[0].currentHp).toBe(1);
+      expect(updatedTeam[0].healLockedUntilNextDay).toBe(true);
+      const updatedArena = payload.arena as { combatLog: Array<{ text: string }> };
+      expect(updatedArena.combatLog[0]?.text).toContain('Override Master disponibile');
+      assertNoUndefinedDeep(payload);
+    });
+
+    it('bypasses healLockedUntilNextDay and clears lock when allowMasterOverride is true', async () => {
+      const doc = makeTestRoomDoc();
+      doc.players.plr_alice.team[0].currentHp = 1;
+      doc.players.plr_alice.team[0].healLockedUntilNextDay = true;
+      const tx = setupTransactionDoc(firestoreMocks.runTransaction, doc);
+
+      const res = await applyRoomPokemonCenterHealTransaction(
+        'pika-4821',
+        ['plr_alice'],
+        {
+          speciesMap,
+          includePcBox: false,
+          rechargeKeyStone: true,
+          allowMasterOverride: true,
+        },
+      );
+      expect(res).not.toBeNull();
+      expect(res?.totalHealedCount).toBe(doc.players.plr_alice.team.length);
+      expect(res?.warningsIt).toHaveLength(1);
+      expect(res?.warningsIt[0]).toContain('Override Master');
+      const payload = tx.getLastUpdatePayload()!;
+      const updatedTeam = payload['players.plr_alice.team'] as Array<{
+        currentHp: number;
+        healLockedUntilNextDay?: boolean;
+      }>;
+      expect(updatedTeam[0].currentHp).toBeGreaterThan(1);
+      expect(updatedTeam[0].healLockedUntilNextDay).toBeUndefined();
+      const updatedArena = payload.arena as { combatLog: Array<{ text: string }> };
+      expect(updatedArena.combatLog[0]?.text).toContain('Override Master');
+      assertNoUndefinedDeep(payload);
+    });
   });
 
   describe('giftRoomPokemonToPlayerTransaction', () => {

@@ -6157,9 +6157,14 @@ export function createLiveRoomRuntimeActions(
         const patchId = generatePatchId();
         try {
           if (state.role !== 'master') {
+            const safeOptions = {
+              ...options,
+              allowMasterOverride: false,
+            };
             const txRes = await updateOwnPlayerEntryTransaction<{
               healedPlayerIds: string[];
               totalHealedCount: number;
+              warningsIt: string[];
               logEntry: { kind: CombatLogEntry['kind']; text: string } | null;
             }>(
               state.roomCode,
@@ -6168,7 +6173,7 @@ export function createLiveRoomRuntimeActions(
                 const applied = applyPokemonCenterHealInRoomDoc(
                   mergedRoomDoc,
                   [state.playerId],
-                  options,
+                  safeOptions,
                   patchId,
                   Date.now(),
                 );
@@ -6178,6 +6183,7 @@ export function createLiveRoomRuntimeActions(
                     result: {
                       healedPlayerIds: applied.healedPlayerIds,
                       totalHealedCount: applied.totalHealedCount,
+                      warningsIt: applied.warningsIt,
                       logEntry: null,
                     },
                   };
@@ -6191,6 +6197,7 @@ export function createLiveRoomRuntimeActions(
                   result: {
                     healedPlayerIds: applied.healedPlayerIds,
                     totalHealedCount: applied.totalHealedCount,
+                    warningsIt: applied.warningsIt,
                     logEntry: extractFirstCombatLogEntry(
                       applied.firestoreFields,
                     ),
@@ -6210,6 +6217,7 @@ export function createLiveRoomRuntimeActions(
             return {
               healedPlayerIds: txRes.healedPlayerIds,
               totalHealedCount: txRes.totalHealedCount,
+              warningsIt: txRes.warningsIt,
             };
           }
           const res = await applyRoomPokemonCenterHealTransaction(

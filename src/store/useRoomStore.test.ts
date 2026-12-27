@@ -5843,6 +5843,41 @@ describe('non-Master 16 player self-mutation actions routed via /players/{player
     expect(spy.updatedPaths).toHaveLength(0);
   });
 
+  it('strips allowMasterOverride for non-Master Live players and preserves healLockedUntilNextDay with warningsIt', async () => {
+    const serverDoc = makeSubcollectionRoomDoc('SELF-3004');
+    serverDoc.players['player-1'].team[0].currentHp = 1;
+    serverDoc.players['player-1'].team[0].healLockedUntilNextDay = true;
+    createSubcollectionTxSpy(serverDoc);
+
+    useRoomStore.setState({
+      status: 'connected',
+      roomCode: 'SELF-3004',
+      role: 'player',
+      playerId: 'player-1',
+      roomDoc: structuredClone(serverDoc),
+      errorMessage: null,
+    });
+
+    const healRes = await useRoomStore.getState().applyRoomPokemonCenterHeal(
+      ['player-1'],
+      {
+        speciesMap: { bulbasaur },
+        includePcBox: false,
+        rechargeKeyStone: true,
+        allowMasterOverride: true,
+      },
+    );
+
+    expect(healRes).not.toBeNull();
+    expect(healRes?.totalHealedCount).toBe(0);
+    expect(healRes?.warningsIt).toHaveLength(1);
+    expect(healRes?.warningsIt[0]).toContain('Override Master disponibile');
+    expect(serverDoc.players['player-1'].team[0].currentHp).toBe(1);
+    expect(serverDoc.players['player-1'].team[0].healLockedUntilNextDay).toBe(
+      true,
+    );
+  });
+
   it('routes non-Master swapRoomTeamWithPcBox through swap_team_with_pc_box mediated intent when Pokemon is deployed in active Arena (local or fresh server)', async () => {
     const serverDoc = makeSubcollectionRoomDoc('SELF-4004');
     serverDoc.arena.battleStatus = 'active';

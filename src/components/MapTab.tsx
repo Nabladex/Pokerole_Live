@@ -1651,11 +1651,15 @@ export function MapTab({ data, onOpenSkillCheck }: MapTabProps) {
             rechargeKeyStone: true,
           },
         );
-        showNotice(
-          res
-            ? `Centro Pokémon: curati ${res.totalHealedCount} Pokémon in stanza.`
-            : 'Impossibile curare in Stanza Live.',
-        );
+        if (res) {
+          const warningsSuffix =
+            res.warningsIt.length > 0 ? ` • ${res.warningsIt.join(' • ')}` : '';
+          showNotice(
+            `Centro Pokémon: curati ${res.totalHealedCount} Pokémon in stanza.${warningsSuffix}`,
+          );
+        } else {
+          showNotice('Impossibile curare in Stanza Live.');
+        }
       } else {
         showNotice('Chiedi al Master di confermare la cura al Centro Pokémon.');
       }
@@ -1665,7 +1669,9 @@ export function MapTab({ data, onOpenSkillCheck }: MapTabProps) {
         includePcBox: false,
         rechargeKeyStone: true,
       });
-      showNotice(res.summaryIt);
+      const warningsSuffix =
+        res.warningsIt.length > 0 ? ` • ${res.warningsIt.join(' • ')}` : '';
+      showNotice(`${res.summaryIt}${warningsSuffix}`);
     }
   };
 
