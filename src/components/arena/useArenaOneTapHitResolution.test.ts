@@ -1,5 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { createEmptyBattlefield } from '../../engine';
+import masterFightTabSource from './MasterFightTab.tsx?raw';
+import playerArenaShellSource from './PlayerArenaShell.tsx?raw';
 import type {
   ArenaState,
   MoveData,
@@ -715,5 +717,117 @@ describe('useArenaOneTapHitResolution — offline mode fallback', () => {
     expect(
       payload.battlefieldPatch?.transformsByRefId?.['atk-1']?.zMoveUsed,
     ).toBe(true);
+  });
+
+  it('queueStatChange keeps non-stacking highest positive/negative delta instead of summing duplicate same-stat buffs', async () => {
+    const throatSprayMove = makeMove({
+      id: 'torch-song-test',
+      name: 'Torch Song',
+      nameIt: 'Cantoardente',
+      type: 'Fire',
+      category: 'Special',
+      power: 3,
+      target: 'single',
+      isSound: true,
+      statChanges: [{ target: 'self', stat: 'special', delta: 1 }],
+    });
+    const { derived, spies } = buildDerivedMock({
+      isLive: false,
+      attacker: makePokemon('atk-1', 'Skeledirge', {
+        heldItem: 'spray-gola',
+      }),
+      selectedMove: throatSprayMove,
+      data: {
+        speciesMap: { pikachu: makeSpecies('pikachu') },
+        movesMap: {},
+        itemsMap: {
+          'spray-gola': {
+            id: 'spray-gola',
+            name: 'Throat Spray',
+            nameIt: 'Spray Gola',
+            category: 'held',
+            descriptionIt: '+1 Speciale dopo mossa sonora.',
+          } as never,
+        },
+        typeChart: {} as never,
+      } as unknown as ArenaDerivedState['data'],
+    });
+    spies.commitHitResolutionUnified.mockResolvedValueOnce({ ok: true });
+
+    const hook = renderHook(derived);
+    await hook.handleResolveHitOneTap();
+
+    expect(spies.commitHitResolutionUnified).toHaveBeenCalledTimes(1);
+    const commitPayload = spies.commitHitResolutionUnified.mock.calls[0][0];
+    // Throat Spray (+1 Special) + Move self-boost (+1 Special) must NOT sum to +2
+    expect(commitPayload.attackerStatChanges?.special).toBe(1);
+  });
+
+  it('Baton Pass exports fresh nextAttackerChannels including same-resolution stat updates', async () => {
+    const batonPassMove = makeMove({
+      id: 'staffetta',
+      name: 'Baton Pass',
+      nameIt: 'Staffetta',
+      type: 'Normal',
+      category: 'Support',
+      power: 0,
+      target: 'self',
+      isSound: true,
+      effectIt:
+        "Ogni incremento degli Attributi dell'Utilizzatore passa al Pokémon successivo.",
+      statChanges: [{ target: 'self', stat: 'strength', delta: 2 }],
+    });
+    const { derived, spies } = buildDerivedMock({
+      isLive: false,
+      attacker: makePokemon('atk-1', 'Eevee', {
+        heldItem: 'spray-gola',
+      }),
+      selectedMove: batonPassMove,
+      effectiveDamageResult: null,
+      data: {
+        speciesMap: { pikachu: makeSpecies('pikachu') },
+        movesMap: {},
+        itemsMap: {
+          'spray-gola': {
+            id: 'spray-gola',
+            name: 'Throat Spray',
+            nameIt: 'Spray Gola',
+            category: 'held',
+            descriptionIt: '+1 Speciale dopo mossa sonora.',
+          } as never,
+        },
+        typeChart: {} as never,
+      } as unknown as ArenaDerivedState['data'],
+    });
+    spies.commitHitResolutionUnified.mockResolvedValueOnce({ ok: true });
+
+    const hook = renderHook(derived);
+    await hook.handleResolveHitOneTap();
+
+    expect(spies.setPendingPivotSwitch).toHaveBeenCalledTimes(1);
+    const pivotPayload = spies.setPendingPivotSwitch.mock.calls[0][0];
+    expect(pivotPayload?.isBatonPass).toBe(true);
+    expect(pivotPayload?.batonPassPayload?.modifierChannels?.strength?.buff).toBe(2);
+    expect(pivotPayload?.batonPassPayload?.modifierChannels?.special?.buff).toBe(1);
+    expect(pivotPayload?.batonPassPayload?.statModifiers?.strength).toBe(2);
+    expect(pivotPayload?.batonPassPayload?.statModifiers?.special).toBe(1);
+  });
+
+  it('MasterFightTab and PlayerArenaShell multi-hit handlers persist attacker updates, berries outside fallback, Will deduction, Choice lock, and post-move effects', () => {
+    for (const src of [masterFightTabSource, playerArenaShellSource]) {
+      expect(src).toContain('res.updatedAttacker');
+      expect(src).toContain('selectedMove.costsWillPoint');
+      expect(src).toContain('choiceLockedMoveId: selectedMove.id');
+      expect(src).toContain('resolvePostMoveEffects({');
+      expect(src).toContain('resolveTargetSecondaryEffects({');
+      expect(src).toContain('chanceResults: res.chanceResults');
+      expect(src).toContain('applyHeldBerryCheck(');
+    }
+    expect(masterFightTabSource).toContain(
+      'replaceCombatantPokemonByMode(\n                      isLive,\n                      attackerRefId,\n                      nextAttacker,',
+    );
+    expect(playerArenaShellSource).toContain(
+      'replaceCombatantPokemon(attackerRefId, nextAttacker);',
+    );
   });
 });

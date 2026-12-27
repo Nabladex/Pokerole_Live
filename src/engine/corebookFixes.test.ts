@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import itemsData from '../../public/data/items.json';
 import movesData from '../../public/data/moves.json';
 import pokedexData from '../../public/data/pokedex.json';
+import typeChartData from '../../public/data/typeChart.json';
 import {
   applyItemToPokemon,
   applyPokemonCenterHeal,
@@ -12,16 +13,22 @@ import {
   getInventoryCount,
   getSkillCheckPenaltySuccesses,
   normalizeTrainer,
+  resolveMultiHitAttack,
+  rollDamage,
   rollPokemonSkillCheck,
   runPokemonCenterRest,
   runTrainingSession,
   skillCheckResultToOpposedContender,
 } from './index';
+import { resolveTargetSecondaryEffects } from './combatEffects';
+import { evaluateMultiTargetBatchPlan } from './multiBattle';
 import type {
+  ActiveTransformation,
   ItemData,
   MoveData,
   PokemonInstance,
   PokemonSpecies,
+  TypeChart,
 } from '../types';
 
 const speciesMap = Object.fromEntries(
@@ -553,3 +560,358 @@ describe('Corebook v3.0 fixes: skill checks, tiered food, center lock, and potio
     expect(h2.updatedTrainer.openPotionUnits?.iperpozione).toBe(8);
   });
 });
+
+describe('Corebook v3.0 multi-hit, multi-target, and stat resolution fixes', () => {
+  const realTypeChart = typeChartData as unknown as TypeChart;
+
+  it('evaluateMultiTargetBatchPlan charges Will Point ONLY when move.costsWillPoint is true', () => {
+    const attacker = {
+      instanceId: 'atk-1',
+      nickname: 'Pikachu',
+      abilityId: 'statico',
+    };
+    const targetEntries = [
+      { targetRefId: 'def-1', targetName: 'Bulbasaur' },
+      { targetRefId: 'def-2', targetName: 'Charmander' },
+    ];
+
+    const planUndefined = evaluateMultiTargetBatchPlan({
+      move: {
+        id: 'surf',
+        name: 'Surf',
+        nameIt: 'Surf',
+        type: 'Water',
+        target: 'allFoes',
+      },
+      attacker,
+      targetEntries,
+    });
+    expect(planUndefined.items.every((it) => !it.chargeWillPointOnce)).toBe(true);
+
+    const planFalse = evaluateMultiTargetBatchPlan({
+      move: {
+        id: 'surf',
+        name: 'Surf',
+        nameIt: 'Surf',
+        type: 'Water',
+        target: 'allFoes',
+        costsWillPoint: false,
+      },
+      attacker,
+      targetEntries,
+    });
+    expect(planFalse.items.every((it) => !it.chargeWillPointOnce)).toBe(true);
+
+    const planTrue = evaluateMultiTargetBatchPlan({
+      move: {
+        id: 'earthquake',
+        name: 'Earthquake',
+        nameIt: 'Terremoto',
+        type: 'Ground',
+        target: 'allFoes',
+        costsWillPoint: true,
+      },
+      attacker,
+      targetEntries,
+    });
+    expect(planTrue.items[0]?.chargeWillPointOnce).toBe(true);
+    expect(planTrue.items[1]?.chargeWillPointOnce).toBe(false);
+  });
+
+  it('resolveTargetSecondaryEffects enforces Corpochiaro, Inversione, Baton Pass lock, Rompiforma vs Forza Interiore, and Dynamax flinch immunity', () => {
+    const sp = speciesMap.pikachu ?? Object.values(speciesMap)[0];
+    const baseMon = createPokemonFromSpecies(sp, 'standard', movesMap);
+    const statDropMove: MoveData = {
+      id: 'growl-aoe',
+      name: 'Growl',
+      nameIt: 'Ruggito',
+      type: 'Normal',
+      category: 'Support',
+      power: 0,
+      accuracyAttributes: ['dexterity'],
+      accuracySkills: ['perform'],
+      damageAttributes: [],
+      target: 'allFoes',
+      effectIt: 'Riduce Forza avversaria.',
+      statChanges: [{ target: 'foe', stat: 'strength', delta: -1 }],
+    };
+
+    // 1. Corpochiaro blocks opponent stat drop
+    const clearBodyRes = resolveTargetSecondaryEffects({
+      move: statDropMove,
+      attacker: { ...baseMon, instanceId: 'atk', abilityId: 'statico' },
+      target: { ...baseMon, instanceId: 'def', abilityId: 'corpochiaro' },
+      targetSpecies: sp,
+      attackerModifiers: {},
+      targetModifiers: {},
+    });
+    expect(clearBodyRes.targetModifiersChanged).toBe(false);
+    expect(clearBodyRes.targetModifiers.strength ?? 0).toBe(0);
+    expect(clearBodyRes.targetStatDeltas.strength).toBeUndefined();
+
+    // 2. Inversione inverts opponent -1 into +1
+    const contraryRes = resolveTargetSecondaryEffects({
+      move: statDropMove,
+      attacker: { ...baseMon, instanceId: 'atk', abilityId: 'statico' },
+      target: { ...baseMon, instanceId: 'def', abilityId: 'inversione' },
+      targetSpecies: sp,
+      attackerModifiers: {},
+      targetModifiers: {},
+    });
+    expect(contraryRes.targetModifiersChanged).toBe(true);
+    expect(contraryRes.targetModifiers.strength).toBe(1);
+    expect(contraryRes.targetStatDeltas.strength).toBe(1);
+
+    // 3. Baton Pass self-boost lock blocks self stat boost
+    const selfBoostMove: MoveData = {
+      ...statDropMove,
+      id: 'swords-dance',
+      name: 'Swords Dance',
+      nameIt: 'Danzaspada',
+      target: 'self',
+      statChanges: [{ target: 'self', stat: 'strength', delta: 2 }],
+    };
+    const bpLockedRes = resolveTargetSecondaryEffects({
+      move: selfBoostMove,
+      attacker: {
+        ...baseMon,
+        instanceId: 'atk',
+        batonPassBoostLockRecipientId: 'ally-recipient',
+      },
+      target: { ...baseMon, instanceId: 'def' },
+      targetSpecies: sp,
+      attackerModifiers: {},
+      targetModifiers: {},
+    });
+    expect(bpLockedRes.attackerModifiersChanged).toBe(false);
+    expect(bpLockedRes.attackerModifiers.strength ?? 0).toBe(0);
+
+    // 4. Forza Interiore blocks flinch, but Teravolt/Piroturbina (attackerAbility) overrides Forza Interiore
+    const flinchChance: NonNullable<
+      Parameters<typeof resolveTargetSecondaryEffects>[0]['chanceResults']
+    > = [
+      {
+        descriptionIt: 'Tentennamento',
+        status: 'flinch',
+        roll: { dice: [6, 6, 6], triggered: true },
+      },
+    ];
+    const innerFocusBlocked = resolveTargetSecondaryEffects({
+      move: statDropMove,
+      attacker: { ...baseMon, instanceId: 'atk', abilityId: 'statico' },
+      target: { ...baseMon, instanceId: 'def', abilityId: 'forza-interiore' },
+      targetSpecies: sp,
+      attackerModifiers: {},
+      targetModifiers: {},
+      chanceResults: flinchChance,
+    });
+    expect(innerFocusBlocked.updatedTarget.flinched).toBeFalsy();
+
+    const teravoltOverride = resolveTargetSecondaryEffects({
+      move: statDropMove,
+      attacker: { ...baseMon, instanceId: 'atk', abilityId: 'teravolt' },
+      target: { ...baseMon, instanceId: 'def', abilityId: 'forza-interiore' },
+      targetSpecies: sp,
+      attackerModifiers: {},
+      targetModifiers: {},
+      chanceResults: flinchChance,
+    });
+    expect(teravoltOverride.updatedTarget.flinched).toBe(true);
+
+    // 5. Dynamax target is immune to flinch (chance + postMoveFlinch)
+    const dynamaxTransform: ActiveTransformation = {
+      kind: 'dynamax',
+      roundsRemaining: 3,
+      zMoveUsed: false,
+      teraFirstMoveUsed: false,
+    };
+    const dynamaxBlocked = resolveTargetSecondaryEffects({
+      move: statDropMove,
+      attacker: { ...baseMon, instanceId: 'atk', abilityId: 'rompiforma' },
+      target: { ...baseMon, instanceId: 'def', abilityId: 'statico' },
+      targetSpecies: sp,
+      attackerModifiers: {},
+      targetModifiers: {},
+      chanceResults: flinchChance,
+      postMoveFlinch: true,
+      targetTransform: dynamaxTransform,
+    });
+    expect(dynamaxBlocked.updatedTarget.flinched).toBeFalsy();
+  });
+
+  it('rollDamage tracks non-stacking defenderStatBoosts while preserving stacking for Giustizia', () => {
+    const sp = speciesMap.pikachu ?? Object.values(speciesMap)[0];
+    const baseMon = createPokemonFromSpecies(sp, 'standard', movesMap);
+
+    const groundMove: MoveData = {
+      id: 'mud-shot',
+      name: 'Mud Shot',
+      nameIt: 'Colpodifango',
+      type: 'Ground',
+      category: 'Special',
+      power: 1,
+      accuracyAttributes: ['dexterity'],
+      accuracySkills: ['channel'],
+      damageAttributes: ['special'],
+      target: 'single',
+      effectIt: 'Attacco Terra.',
+    };
+
+    // Furore (+2 Special at <=50% HP) + Vulneropolizza (+1 Strength, +1 Special on SE hit)
+    // Non-stacking rule: Special must be max(2, 1) = 2 (NOT 3), Strength = 1
+    const furoreDefBase: PokemonInstance = {
+      ...baseMon,
+      instanceId: 'def-furore',
+      abilityId: 'furore',
+      heldItem: 'vulneropolizza',
+      attributes: { ...baseMon.attributes, vitality: 4, insight: 4 },
+    };
+    const furoreDerived = calculateDerivedStats(furoreDefBase, sp, 'videogame');
+    const furoreDef: PokemonInstance = {
+      ...furoreDefBase,
+      currentHp: Math.floor(furoreDerived.maxHp / 2) + 1,
+    };
+    const atk: PokemonInstance = {
+      ...baseMon,
+      instanceId: 'atk-1',
+      attributes: { ...baseMon.attributes, special: 2 },
+    };
+    const resFurore = rollDamage(
+      {
+        attacker: atk,
+        attackerSpecies: sp,
+        defender: furoreDef,
+        defenderSpecies: sp,
+        move: groundMove,
+        defenseMode: 'videogame',
+        itemsMap,
+      },
+      realTypeChart,
+      alwaysSuccessRng,
+    );
+    expect(resFurore.consumeDefenderWeaknessPolicy).toBe(true);
+    expect(resFurore.defenderStatBoosts?.special).toBe(2);
+    expect(resFurore.defenderStatBoosts?.strength).toBe(1);
+    expect(resFurore.defenderStatBoostsStacking).toBeUndefined();
+
+    // Giustizia (+1 Strength on Dark hit) preserves defenderStatBoostsStacking: true
+    const darkMove: MoveData = {
+      ...groundMove,
+      id: 'bite',
+      name: 'Bite',
+      nameIt: 'Morso',
+      type: 'Dark',
+      category: 'Physical',
+      power: 2,
+      damageAttributes: ['strength'],
+    };
+    const derived = calculateDerivedStats(baseMon, sp, 'videogame');
+    const justifiedDef: PokemonInstance = {
+      ...baseMon,
+      instanceId: 'def-just',
+      abilityId: 'giustizia',
+      currentHp: derived.maxHp,
+    };
+    const resJust = rollDamage(
+      {
+        attacker: atk,
+        attackerSpecies: sp,
+        defender: justifiedDef,
+        defenderSpecies: sp,
+        move: darkMove,
+        defenseMode: 'videogame',
+        itemsMap,
+      },
+      realTypeChart,
+      alwaysSuccessRng,
+    );
+    expect(resJust.defenderStatBoosts?.strength).toBe(1);
+    expect(resJust.defenderStatBoostsStacking).toBe(true);
+  });
+
+  it('resolveMultiHitAttack resolves per-hit chance rolls, Life Orb recoil, Contraccolpo, contact recoil, and contact status on updatedAttacker', () => {
+    const defSp = speciesMap.pikachu ?? Object.values(speciesMap)[0];
+    const atkSp =
+      speciesMap.bulbasaur ??
+      Object.values(speciesMap).find((s) => !s.types.includes('Electric')) ??
+      defSp;
+    const baseAtk = createPokemonFromSpecies(atkSp, 'standard', movesMap);
+    const baseDef = createPokemonFromSpecies(defSp, 'standard', movesMap);
+
+    const doubleHitMove: MoveData = {
+      id: 'pugni-corazzati-test',
+      name: 'Double Iron Bash',
+      nameIt: 'Pugni Corazzati',
+      type: 'Steel',
+      category: 'Physical',
+      power: 2,
+      accuracyAttributes: ['dexterity'],
+      accuracySkills: ['brawl'],
+      damageAttributes: ['strength'],
+      target: 'single',
+      effectIt:
+        'Azione Doppia. Contraccolpo. Tira 3 Dadi Opportunità per far Tentennare il Bersaglio dopo ogni colpo.',
+      chanceEffects: [{ dice: 3, status: 'flinch', descriptionIt: 'Tentenna' }],
+    };
+
+    const attacker: PokemonInstance = {
+      ...baseAtk,
+      instanceId: 'atk-mh',
+      nickname: 'Melmetal',
+      currentHp: 20,
+      heldItem: 'assorbisfera',
+      attributes: { ...baseAtk.attributes, strength: 3, dexterity: 4 },
+      skills: { ...baseAtk.skills, brawl: 3 },
+      statuses: [],
+    };
+    const defender: PokemonInstance = {
+      ...baseDef,
+      instanceId: 'def-mh',
+      nickname: 'PikachuDef',
+      currentHp: 30,
+      abilityId: 'statico',
+      heldItem: 'bitorzolelmo',
+      attributes: { ...baseDef.attributes, vitality: 1, insight: 1 },
+      statuses: [],
+    };
+
+    const summary = resolveMultiHitAttack(
+      {
+        attacker,
+        attackerSpecies: atkSp,
+        defender,
+        move: doubleHitMove,
+        actionNumber: 1,
+        defenseMode: 'videogame',
+      },
+      {
+        attacker,
+        attackerSpecies: atkSp,
+        defender,
+        defenderSpecies: defSp,
+        move: doubleHitMove,
+        defenseMode: 'videogame',
+        itemsMap,
+      },
+      2,
+      realTypeChart,
+      alwaysSuccessRng,
+    );
+
+    expect(summary.hitsLanded).toBe(2);
+    expect(summary.chanceResults?.length).toBe(2);
+    expect(summary.chanceResults?.every((c) => c.status === 'flinch' && c.roll.triggered)).toBe(
+      true,
+    );
+    expect(summary.totalLifeOrbRecoil).toBeGreaterThan(0);
+    expect(summary.totalMoveRecoil).toBeGreaterThan(0);
+    expect(summary.totalContactRecoil).toBeGreaterThan(0);
+    expect(summary.updatedAttacker).toBeDefined();
+    expect(summary.updatedAttacker!.currentHp).toBeLessThan(attacker.currentHp);
+    expect(
+      summary.updatedAttacker!.statuses.some((s) => s.id === 'paralysis'),
+    ).toBe(true);
+    expect((summary.contactStatusLogs ?? []).length).toBeGreaterThan(0);
+  });
+});
+

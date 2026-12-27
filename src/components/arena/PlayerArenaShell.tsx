@@ -10,14 +10,18 @@ import {
   getDefenderShieldReduction,
   getEffectiveMoveType,
   getEffectiveTypesWithEnvironment,
+  getHeldItemBattleMetadata,
   maintainMegaEvolution,
   markTeraFirstMoveUsed,
   resolveMultiHitAttack,
+  resolvePostMoveEffects,
   revertMegaEvolution,
   rollInitiative,
   rollMorphosynchroStatusCure,
   shouldConsumeTeraFirstMove,
 } from '../../engine';
+import { resolveBattleHealWithCap } from '../../engine/arenaActionRules';
+import { resolveTargetSecondaryEffects } from '../../engine/combatEffects';
 import type {
   PokemonInstance,
   PokemonType,
@@ -449,16 +453,53 @@ export function PlayerArenaShell({
       }
       incrementCombatantActions(attackerRefId, 'attacker', res.hitsAttempted);
       const extraNotes: string[] = [];
-      if (res.hitsLanded > 0 && res.updatedDefender) {
-        replaceCombatantPokemon(defenderRefId, res.updatedDefender);
-      } else if (res.totalDamage > 0) {
+      let nextAttacker: PokemonInstance = res.updatedAttacker
+        ? { ...res.updatedAttacker }
+        : { ...attacker };
+      let nextDefender: PokemonInstance = res.updatedDefender
+        ? { ...res.updatedDefender }
+        : { ...defender };
+      let attackerChanged = Boolean(res.updatedAttacker);
+      let defenderChanged = Boolean(res.hitsLanded > 0 && res.updatedDefender);
+
+      if (selectedMove.costsWillPoint) {
+        if (nextAttacker.currentWill > 0) {
+          nextAttacker = {
+            ...nextAttacker,
+            currentWill: nextAttacker.currentWill - 1,
+          };
+          attackerChanged = true;
+          setWillSpentForRoll(true);
+          extraNotes.push(
+            `${nextAttacker.nickname} −1 PV (${selectedMove.nameIt})`,
+          );
+        } else {
+          extraNotes.push(
+            `⚠️ ${nextAttacker.nickname} ha 0 PV per ${selectedMove.nameIt}`,
+          );
+        }
+      }
+
+      const atkHeldMeta = getHeldItemBattleMetadata(
+        nextAttacker.heldItem,
+        data.itemsMap,
+      );
+      if (atkHeldMeta.isChoiceItem && !nextAttacker.choiceLockedMoveId) {
+        nextAttacker = {
+          ...nextAttacker,
+          choiceLockedMoveId: selectedMove.id,
+        };
+        attackerChanged = true;
+      }
+
+      if (!(res.hitsLanded > 0 && res.updatedDefender) && res.totalDamage > 0) {
         const applied = applyDamageToPokemon(
-          defender,
+          nextDefender,
           defenderSpecies,
           res.totalDamage,
           activeDefenseMode,
           buildDamageApplicationOptions({
-            attacker,
+            attacker: nextAttacker,
             move: selectedMove,
             itemsMap: data.itemsMap,
           }),
@@ -466,12 +507,175 @@ export function PlayerArenaShell({
         if (applied.survivalNoteIt) {
           extraNotes.push(applied.survivalNoteIt);
         }
-        const berry = applyHeldBerryCheck(
-          applied.updatedPokemon,
-          defenderSpecies,
-        );
-        if (berry.logText) extraNotes.push(berry.logText);
-        replaceCombatantPokemon(defenderRefId, berry.pokemon);
+        nextDefender = applied.updatedPokemon;
+        defenderChanged = true;
+      }
+
+      if (res.hitsLanded > 0) {
+        const atkMaxHp =
+          attackerDerived?.maxHp ??
+          calculateDerivedStats(
+            nextAttacker,
+            attackerSpecies,
+            activeDefenseMode,
+          ).maxHp;
+        const postRes = resolvePostMoveEffects({
+          move: selectedMove,
+          attacker: nextAttacker,
+          defender: nextDefender,
+          attackerTypes: attackerSpecies.types,
+          defenderTypes: defenderSpecies.types,
+          attackerMaxHp: atkMaxHp,
+          attackerTransform: activeBattlefield.attackerTransform,
+          defenderTransform: activeBattlefield.defenderTransform,
+          damageDealt: res.totalDamage,
+          weather: activeWeather,
+          terrain: activeBattlefield.terrain,
+          chanceResults: res.chanceResults,
+          itemsMap: data.itemsMap,
+        });
+
+        const secondaryRes = resolveTargetSecondaryEffects({
+          move: selectedMove,
+          attacker: nextAttacker,
+          target: nextDefender,
+          targetSpecies: defenderSpecies,
+          weather: activeWeather,
+          attackDodged: false,
+          applySelfEffects: true,
+          attackerModifiers: activeArena.attackerModifiers,
+          attackerChannels: activeArena.attackerModifierChannels,
+          targetModifiers: activeArena.defenderModifiers,
+          targetChannels: activeArena.defenderModifierChannels,
+          chanceResults: res.chanceResults,
+          postMoveFlinch: postRes.applyFlinchToDefender,
+          postMoveTrappedRounds: postRes.applyTrappedRoundsToDefender,
+          targetTransform: activeBattlefield.defenderTransform,
+        });
+        if (secondaryRes.updatedTarget !== nextDefender) {
+          nextDefender = secondaryRes.updatedTarget;
+          defenderChanged = true;
+        }
+        for (const [k, delta] of Object.entries(
+          secondaryRes.attackerStatDeltas,
+        ) as Array<[keyof StatModifiers, number | undefined]>) {
+          if (!delta) continue;
+          if (isLive) void applyRoomMoveStatChange('attacker', k, delta);
+          else applyArenaMoveStatChange('attacker', k, delta);
+        }
+        for (const [k, delta] of Object.entries(
+          secondaryRes.targetStatDeltas,
+        ) as Array<[keyof StatModifiers, number | undefined]>) {
+          if (!delta) continue;
+          if (isLive) void applyRoomMoveStatChange('defender', k, delta);
+          else applyArenaMoveStatChange('defender', k, delta);
+        }
+        for (const secNote of secondaryRes.notes) {
+          if (!extraNotes.includes(secNote)) {
+            extraNotes.push(secNote);
+          }
+        }
+
+        if (postRes.attackerHealHp > 0 && nextAttacker.currentHp > 0) {
+          const healRes = resolveBattleHealWithCap({
+            pokemon: nextAttacker,
+            maxHp: atkMaxHp,
+            requestedHealHp: postRes.attackerHealHp,
+            sourceLabelIt: 'Assorbimento / Conchinella',
+          });
+          nextAttacker = healRes.updatedPokemon;
+          attackerChanged = true;
+          if (healRes.softWarningIt) {
+            extraNotes.push(healRes.softWarningIt);
+          }
+        }
+        if (postRes.nextWeather) {
+          applyWeatherChangeUnified(postRes.nextWeather);
+        }
+        const bfPatch: Partial<typeof activeBattlefield> = {};
+        if (postRes.clearTerrain) {
+          bfPatch.terrain = 'none';
+          bfPatch.terrainRoundsLeft = 0;
+        }
+        if (postRes.nextTerrain) {
+          bfPatch.terrain = postRes.nextTerrain;
+          bfPatch.terrainRoundsLeft = postRes.terrainRounds;
+        }
+        if (postRes.clearAllScreens) {
+          bfPatch.attackerScreens = [];
+          bfPatch.defenderScreens = [];
+          bfPatch.screenRoundsLeft = { attacker: {}, defender: {} };
+        }
+        if (
+          postRes.addAttackerScreen &&
+          !activeBattlefield.attackerScreens.includes(postRes.addAttackerScreen)
+        ) {
+          bfPatch.attackerScreens = [
+            ...activeBattlefield.attackerScreens,
+            postRes.addAttackerScreen,
+          ];
+        }
+        if (
+          postRes.addDefenderHazard &&
+          !activeBattlefield.defenderHazards.includes(postRes.addDefenderHazard)
+        ) {
+          bfPatch.defenderHazards = [
+            ...activeBattlefield.defenderHazards,
+            postRes.addDefenderHazard,
+          ];
+        }
+        if (Object.keys(bfPatch).length > 0) {
+          patchBattlefield(bfPatch);
+        }
+        if (postRes.attackerStatChanges) {
+          for (const [k, delta] of Object.entries(
+            postRes.attackerStatChanges,
+          ) as Array<[keyof StatModifiers, number | undefined]>) {
+            if (!delta) continue;
+            if (isLive) void applyRoomMoveStatChange('attacker', k, delta);
+            else applyArenaMoveStatChange('attacker', k, delta);
+          }
+        }
+        if (postRes.defenderStatBoosts) {
+          for (const [k, delta] of Object.entries(
+            postRes.defenderStatBoosts,
+          ) as Array<[keyof StatModifiers, number | undefined]>) {
+            if (!delta) continue;
+            if (isLive) void applyRoomMoveStatChange('defender', k, delta);
+            else applyArenaMoveStatChange('defender', k, delta);
+          }
+        }
+        for (const ev of postRes.eventsIt) {
+          if (!extraNotes.includes(ev)) {
+            extraNotes.push(ev);
+          }
+        }
+      }
+
+      const defBerry = applyHeldBerryCheck(nextDefender, defenderSpecies);
+      if (defBerry.logText) {
+        extraNotes.push(defBerry.logText);
+      }
+      if (defBerry.pokemon !== nextDefender) {
+        nextDefender = defBerry.pokemon;
+        defenderChanged = true;
+      }
+      if (nextAttacker.currentHp > 0) {
+        const atkBerry = applyHeldBerryCheck(nextAttacker, attackerSpecies);
+        if (atkBerry.logText) {
+          extraNotes.push(atkBerry.logText);
+        }
+        if (atkBerry.pokemon !== nextAttacker) {
+          nextAttacker = atkBerry.pokemon;
+          attackerChanged = true;
+        }
+      }
+
+      if (defenderChanged) {
+        replaceCombatantPokemon(defenderRefId, nextDefender);
+      }
+      if (attackerChanged && attackerRefId) {
+        replaceCombatantPokemon(attackerRefId, nextAttacker);
       }
       if (res.defenderStatBoosts) {
         for (const [k, delta] of Object.entries(

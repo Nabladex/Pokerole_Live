@@ -926,6 +926,7 @@ export function useArenaOneTapHitResolution({
             chanceResults: targetDmgRoll?.chanceResults,
             postMoveFlinch: postRes?.applyFlinchToDefender,
             postMoveTrappedRounds: postRes?.applyTrappedRoundsToDefender,
+            targetTransform,
           });
           nextTarget = secondaryRes.updatedTarget;
           nextAtkMods = secondaryRes.attackerModifiers;
@@ -1368,6 +1369,8 @@ export function useArenaOneTapHitResolution({
     };
     const pendingAttackerStatChanges: Partial<StatModifiers> = {};
     const pendingDefenderStatChanges: Partial<StatModifiers> = {};
+    const pendingAttackerStatChannels: DetailedStatModifiers = {};
+    const pendingDefenderStatChannels: DetailedStatModifiers = {};
     const queueStatChange = (
       side: 'attacker' | 'defender',
       stat: keyof StatModifiers,
@@ -1378,7 +1381,22 @@ export function useArenaOneTapHitResolution({
         side === 'attacker'
           ? pendingAttackerStatChanges
           : pendingDefenderStatChanges;
-      map[stat] = (map[stat] ?? 0) + delta;
+      const channels =
+        side === 'attacker'
+          ? pendingAttackerStatChannels
+          : pendingDefenderStatChannels;
+      const prev = channels[stat] ?? { buff: 0, debuff: 0 };
+      const nextBuff =
+        delta > 0 ? Math.max(prev.buff, Math.min(3, delta)) : prev.buff;
+      const nextDebuff =
+        delta < 0 ? Math.max(prev.debuff, Math.min(3, -delta)) : prev.debuff;
+      channels[stat] = { buff: nextBuff, debuff: nextDebuff };
+      const net = nextBuff - nextDebuff;
+      if (net !== 0) {
+        map[stat] = net;
+      } else {
+        delete map[stat];
+      }
     };
     const nextBattlefield: BattlefieldState = {
       ...activeBattlefield,
@@ -1678,6 +1696,7 @@ export function useArenaOneTapHitResolution({
         chanceResults: resolvedDamage?.chanceResults,
         postMoveFlinch: postRes.applyFlinchToDefender,
         postMoveTrappedRounds: postRes.applyTrappedRoundsToDefender,
+        targetTransform: nextBattlefield.defenderTransform,
       });
       nextDefender = singleSecondaryRes.updatedTarget;
       const defenderIsInfatuatedAfter = Boolean(
@@ -1831,11 +1850,25 @@ export function useArenaOneTapHitResolution({
       }
       if (!attackDodged && postRes.triggersPivotSwitch && attackerRefId) {
         const isBatonPass = Boolean(postRes.isBatonPass);
+        for (const [statKey, delta] of Object.entries(
+          pendingAttackerStatChanges,
+        ) as Array<[keyof StatModifiers, number | undefined]>) {
+          if (typeof delta !== 'number' || delta === 0) continue;
+          const appliedChannel = applyStatChangeToChannels({
+            modifiers: nextAttackerMods,
+            channels: nextAttackerChannels,
+            stat: statKey,
+            delta,
+            sourceLabelIt: selectedMove.nameIt,
+          });
+          nextAttackerMods = appliedChannel.modifiers;
+          nextAttackerChannels = appliedChannel.channels;
+        }
         const batonPassPayload = isBatonPass
           ? extractBatonPassPayload(
               nextAttacker,
               nextAttackerMods,
-              activeArena.attackerModifierChannels,
+              nextAttackerChannels,
             )
           : undefined;
         deferredPendingPivot = {

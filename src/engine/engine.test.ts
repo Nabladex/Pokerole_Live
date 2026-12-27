@@ -6474,6 +6474,7 @@ describe('alpha-2.4.S - Lotte Multiple 2v2 & Orde (multiBattle)', () => {
         nameIt: 'Frana',
         type: 'Rock',
         target: 'allFoes',
+        costsWillPoint: true,
       },
       attacker,
       targetEntries: [
@@ -14509,6 +14510,7 @@ describe('Corebook ITA v3.0 alignment: turn tracker & multi-battle rules', () =>
         nameIt: 'Terremoto',
         type: 'Ground',
         target: 'area',
+        costsWillPoint: true,
       },
       attacker,
       targetEntries: [

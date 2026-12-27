@@ -759,7 +759,7 @@ export function evaluateMultiTargetBatchPlan(
   const rawItems: MultiTargetBatchPlanItem[] = [];
   const negatedTargetIds: string[] = [];
   const absorbedTargetIds: string[] = [];
-  const shouldChargeWill = move.costsWillPoint !== false;
+  const shouldChargeWill = Boolean(move.costsWillPoint);
   const redirectAbsorbAbility =
     redirection?.absorptionAbility ??
     (redirection?.reason === 'lightning-rod' ||

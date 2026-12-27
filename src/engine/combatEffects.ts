@@ -1,4 +1,5 @@
 import type {
+  ActiveTransformation,
   ArenaState,
   DetailedStatModifiers,
   MoveData,
@@ -7,19 +8,27 @@ import type {
   StatModifiers,
   WeatherId,
 } from '../types';
-import { getEffectiveAbilityId } from './abilities';
+import {
+  getEffectiveAbilityId,
+  resolveStatChangeWithAbilities,
+  type AbilityFieldContext,
+} from './abilities';
 import { resolveCrescitaStatDelta } from './arenaActionRules';
 import {
   applyNonStackingStatChange,
   applyVolatileBadges,
   type DamageRollResult,
 } from './combat';
-import { doesMoveBypassSubstitute } from './moveFormulas';
+import {
+  checkBatonPassSelfBoostLock,
+  doesMoveBypassSubstitute,
+} from './moveFormulas';
 import {
   STATUS_LABELS_IT,
   inflictStatus,
   resolveContactStatusAbilities,
 } from './statuses';
+import { checkMaxImmunity } from './transformations';
 
 export const STAT_MODIFIER_LABELS_IT: Record<keyof StatModifiers, string> = {
   strength: 'Forza',
@@ -181,6 +190,9 @@ export interface ResolveTargetSecondaryEffectsInput {
   postMoveFlinch?: boolean;
   postMoveTrappedRounds?: number;
   bypassSubstitute?: boolean;
+  targetTransform?: ActiveTransformation | null;
+  masterOverride?: boolean;
+  fieldContext?: AbilityFieldContext;
 }
 
 export interface ResolveTargetSecondaryEffectsResult {
@@ -230,6 +242,9 @@ export function resolveTargetSecondaryEffects(
     postMoveFlinch = false,
     postMoveTrappedRounds = 0,
     bypassSubstitute,
+    targetTransform,
+    masterOverride = false,
+    fieldContext,
   } = input;
 
   let nextTarget: PokemonInstance = input.target;
@@ -268,14 +283,74 @@ export function resolveTargetSecondaryEffects(
       ? new Set(skipAttackerStatKeys)
       : null;
 
-  const applySelfStatDelta = (stat: keyof StatModifiers, delta: number) => {
-    if (!delta || !applySelfEffects) return;
-    attackerStatDeltas[stat] = (attackerStatDeltas[stat] ?? 0) + delta;
+  const attackerDeltaChannels: DetailedStatModifiers = {};
+  const targetDeltaChannels: DetailedStatModifiers = {};
+
+  const recordNonStackingDelta = (
+    deltasMap: Partial<StatModifiers>,
+    channelsMap: DetailedStatModifiers,
+    stat: keyof StatModifiers,
+    delta: number,
+  ) => {
+    const res = applyNonStackingStatChange(channelsMap, stat, delta, 0);
+    channelsMap[stat] = res.next[stat];
+    if (res.netValue !== 0) {
+      deltasMap[stat] = res.netValue;
+    } else {
+      delete deltasMap[stat];
+    }
+  };
+
+  const applySelfStatDelta = (
+    stat: keyof StatModifiers,
+    delta: number,
+    options?: { isSelfInflicted?: boolean; source?: PokemonInstance; ignoreSelfEffectsFlag?: boolean },
+  ) => {
+    if (!delta || (!applySelfEffects && !options?.ignoreSelfEffectsFlag)) return;
+    const isSelfInflicted = options?.isSelfInflicted ?? true;
+    const sourcePokemon = options?.source ?? attacker;
+    const abRes = resolveStatChangeWithAbilities({
+      target: attacker,
+      source: sourcePokemon,
+      stat,
+      delta,
+      isSelfInflicted,
+      fieldContext,
+    });
+    if (abRes.reasonIt) {
+      pushUnique(notes, `${attacker.nickname}: ${abRes.reasonIt}`);
+    }
+    if (abRes.blocked || abRes.effectiveDelta === 0) return;
+
+    const effectiveDelta = abRes.effectiveDelta;
+    if (isSelfInflicted && effectiveDelta > 0) {
+      const bpLock = checkBatonPassSelfBoostLock(attacker, {
+        isSelfInflicted: true,
+        statDelta: effectiveDelta,
+        masterOverride,
+      });
+      if (bpLock.blocked) {
+        if (bpLock.warningIt) {
+          pushUnique(notes, bpLock.warningIt);
+        }
+        return;
+      }
+      if (bpLock.warningIt) {
+        pushUnique(notes, bpLock.warningIt);
+      }
+    }
+
+    recordNonStackingDelta(
+      attackerStatDeltas,
+      attackerDeltaChannels,
+      stat,
+      effectiveDelta,
+    );
     const res = applyStatChangeToChannels({
       modifiers: nextAtkMods,
       channels: nextAtkChannels,
       stat,
-      delta,
+      delta: effectiveDelta,
       sourceLabelIt: move.nameIt,
     });
     nextAtkMods = res.modifiers;
@@ -289,12 +364,42 @@ export function resolveTargetSecondaryEffects(
 
   const applyTargetStatDelta = (stat: keyof StatModifiers, delta: number) => {
     if (!delta) return;
-    targetStatDeltas[stat] = (targetStatDeltas[stat] ?? 0) + delta;
+    const abRes = resolveStatChangeWithAbilities({
+      target: nextTarget,
+      source: attacker,
+      stat,
+      delta,
+      isSelfInflicted: false,
+      fieldContext,
+    });
+    if (abRes.reasonIt) {
+      pushUnique(notes, `${nextTarget.nickname}: ${abRes.reasonIt}`);
+    }
+    if (abRes.reflectedToSource) {
+      applySelfStatDelta(
+        abRes.reflectedToSource.stat,
+        abRes.reflectedToSource.delta,
+        {
+          isSelfInflicted: false,
+          source: nextTarget,
+          ignoreSelfEffectsFlag: true,
+        },
+      );
+    }
+    if (abRes.blocked || abRes.effectiveDelta === 0) return;
+
+    const effectiveDelta = abRes.effectiveDelta;
+    recordNonStackingDelta(
+      targetStatDeltas,
+      targetDeltaChannels,
+      stat,
+      effectiveDelta,
+    );
     const res = applyStatChangeToChannels({
       modifiers: nextTargetMods,
       channels: nextTargetChannels,
       stat,
-      delta,
+      delta: effectiveDelta,
       sourceLabelIt: move.nameIt,
     });
     nextTargetMods = res.modifiers;
@@ -303,6 +408,35 @@ export function resolveTargetSecondaryEffects(
       targetModsChanged = true;
     } else if (res.noteIt) {
       pushUnique(notes, `${nextTarget.nickname}: ${res.noteIt}`);
+    }
+
+    if (abRes.reactiveStatBoost && abRes.reactiveStatBoost.delta !== 0) {
+      const bonusStat = abRes.reactiveStatBoost.stat;
+      const bonusDelta = abRes.reactiveStatBoost.delta;
+      nextTarget = {
+        ...nextTarget,
+        [abRes.reactiveStatBoost.markFlag]: true,
+      };
+      recordNonStackingDelta(
+        targetStatDeltas,
+        targetDeltaChannels,
+        bonusStat,
+        bonusDelta,
+      );
+      const bonusRes = applyStatChangeToChannels({
+        modifiers: nextTargetMods,
+        channels: nextTargetChannels,
+        stat: bonusStat,
+        delta: bonusDelta,
+        sourceLabelIt: move.nameIt,
+      });
+      nextTargetMods = bonusRes.modifiers;
+      nextTargetChannels = bonusRes.channels;
+      if (bonusRes.changed) {
+        targetModsChanged = true;
+      } else if (bonusRes.noteIt) {
+        pushUnique(notes, `${nextTarget.nickname}: ${bonusRes.noteIt}`);
+      }
     }
   };
 
@@ -387,11 +521,37 @@ export function resolveTargetSecondaryEffects(
         continue;
       }
       if (ch.status === 'flinch') {
-        if (!nextTarget.flinched) {
-          nextTarget = applyVolatileBadges(nextTarget, { flinched: true });
+        const maxFlinchCheck = checkMaxImmunity(targetTransform, 'flinch', {
+          targetName: nextTarget.nickname,
+          moveName: move.nameIt,
+          masterOverride,
+        });
+        if (maxFlinchCheck.blocked) {
+          if (maxFlinchCheck.reasonIt) {
+            pushUnique(notes, maxFlinchCheck.reasonIt);
+          }
+          continue;
         }
-        pushUnique(notes, `${nextTarget.nickname} tentenna!`);
-        pushUnique(compactTargetNotes, 'Tentenna');
+        if (maxFlinchCheck.warningIt) {
+          pushUnique(notes, maxFlinchCheck.warningIt);
+        }
+        const wasFlinched = Boolean(nextTarget.flinched);
+        if (!wasFlinched) {
+          nextTarget = applyVolatileBadges(
+            nextTarget,
+            { flinched: true },
+            { attackerAbility: attacker },
+          );
+        }
+        if (nextTarget.flinched) {
+          pushUnique(notes, `${nextTarget.nickname} tentenna!`);
+          pushUnique(compactTargetNotes, 'Tentenna');
+        } else {
+          pushUnique(
+            notes,
+            `${nextTarget.nickname} è immune al Tentennamento!`,
+          );
+        }
       } else if (ch.status) {
         const stRes = inflictStatus(nextTarget, targetSpecies, ch.status);
         if (stRes.blockedReason) {
@@ -427,10 +587,30 @@ export function resolveTargetSecondaryEffects(
       );
       pushUnique(compactTargetNotes, 'Sostituto blocca effetto');
     } else {
-      nextTarget = applyVolatileBadges(nextTarget, {
-        flinched: postMoveFlinch,
-        trappedRounds: postMoveTrappedRounds,
-      });
+      let effectivePostMoveFlinch = postMoveFlinch;
+      if (effectivePostMoveFlinch) {
+        const maxFlinchCheck = checkMaxImmunity(targetTransform, 'flinch', {
+          targetName: nextTarget.nickname,
+          moveName: move.nameIt,
+          masterOverride,
+        });
+        if (maxFlinchCheck.blocked) {
+          effectivePostMoveFlinch = false;
+          if (maxFlinchCheck.reasonIt) {
+            pushUnique(notes, maxFlinchCheck.reasonIt);
+          }
+        } else if (maxFlinchCheck.warningIt) {
+          pushUnique(notes, maxFlinchCheck.warningIt);
+        }
+      }
+      nextTarget = applyVolatileBadges(
+        nextTarget,
+        {
+          flinched: effectivePostMoveFlinch,
+          trappedRounds: postMoveTrappedRounds,
+        },
+        { attackerAbility: attacker },
+      );
       if (postMoveTrappedRounds > 0) {
         pushUnique(
           notes,
