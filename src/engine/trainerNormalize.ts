@@ -5,6 +5,7 @@ import {
 import { getRankConfig } from './rankConfigs';
 import type {
   PokedexTracker,
+  PokemonEgg,
   PokemonInstance,
   RankId,
   SocialAttributeKey,
@@ -13,6 +14,75 @@ import type {
   TrainerMilestone,
   TrainerSkillKey,
 } from '../types';
+
+export const MIN_EGG_TOTAL_DAYS = 1;
+export const DEFAULT_EGG_TOTAL_DAYS = 5;
+export const MAX_EGG_INCUBATION_DAYS = 99;
+
+export function normalizePokemonEgg(raw: unknown): PokemonEgg | null {
+  if (typeof raw !== 'object' || raw === null || Array.isArray(raw)) {
+    return null;
+  }
+  const record = raw as Record<string, unknown>;
+  const id = typeof record.id === 'string' ? record.id.trim() : '';
+  if (!id) return null;
+
+  const totalDays =
+    typeof record.totalDays === 'number' && Number.isFinite(record.totalDays)
+      ? Math.min(
+          MAX_EGG_INCUBATION_DAYS,
+          Math.max(MIN_EGG_TOTAL_DAYS, Math.floor(record.totalDays)),
+        )
+      : DEFAULT_EGG_TOTAL_DAYS;
+
+  const daysRemaining =
+    typeof record.daysRemaining === 'number' &&
+    Number.isFinite(record.daysRemaining)
+      ? Math.min(totalDays, Math.max(0, Math.floor(record.daysRemaining)))
+      : totalDays;
+
+  const label =
+    typeof record.label === 'string' && record.label.trim().length > 0
+      ? record.label.trim()
+      : 'Uovo Pokémon';
+
+  const speciesId =
+    typeof record.speciesId === 'string' && record.speciesId.trim().length > 0
+      ? record.speciesId.trim()
+      : undefined;
+
+  const notes =
+    typeof record.notes === 'string' && record.notes.trim().length > 0
+      ? record.notes.trim()
+      : undefined;
+
+  const createdAt =
+    typeof record.createdAt === 'number' && Number.isFinite(record.createdAt)
+      ? record.createdAt
+      : 0;
+
+  return {
+    id,
+    ...(speciesId ? { speciesId } : {}),
+    label,
+    daysRemaining,
+    totalDays,
+    ...(notes ? { notes } : {}),
+    createdAt,
+  };
+}
+
+export function normalizePokemonEggs(raw: unknown): PokemonEgg[] {
+  if (!Array.isArray(raw)) return [];
+  const result: PokemonEgg[] = [];
+  for (const item of raw) {
+    const normalized = normalizePokemonEgg(item);
+    if (normalized) {
+      result.push(normalized);
+    }
+  }
+  return result;
+}
 
 export interface TrainerAgeConfig {
   id: TrainerAgeGroup;
@@ -329,7 +399,7 @@ export function normalizeTrainer(raw: Partial<Trainer>): Trainer {
     ...(openPotionUnits !== undefined ? { openPotionUnits } : {}),
     ...(raw.pcBox !== undefined ? { pcBox: raw.pcBox } : {}),
     ...(raw.pokedex !== undefined ? { pokedex: normalizePokedexTracker(raw.pokedex) } : {}),
-    ...(raw.eggs !== undefined ? { eggs: [...raw.eggs] } : {}),
+    ...(raw.eggs !== undefined ? { eggs: normalizePokemonEggs(raw.eggs) } : {}),
     ...(raw.ribbons !== undefined ? { ribbons: [...raw.ribbons] } : {}),
     ...(() => {
       const sanitizedAvatarUrl = sanitizeImageUrl(raw.avatarUrl, {

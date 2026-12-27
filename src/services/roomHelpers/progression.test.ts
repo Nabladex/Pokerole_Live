@@ -3,6 +3,9 @@ import pokedexData from '../../../public/data/pokedex.json';
 import { DEFAULT_MANUAL_NEW_DAY_OPTIONS, type PokemonSpecies } from '../../types';
 import { makeTestPokemon, makeTestRoomDoc } from '../firestoreTestHarness';
 import {
+  applyAddEggInRoomDoc,
+  applyAddEggToPlayersInRoomDoc,
+  applyAdjustEggDaysInRoomDoc,
   applyAdvanceExtendedCheckRoundInRoomDoc,
   applyCampaignJournalInRoomDoc,
   applyCloseExtendedCheckInRoomDoc,
@@ -365,6 +368,154 @@ describe('roomHelpers/progression', () => {
           sceneCount: 1,
         });
       }
+    });
+
+    it('sanitizes corrupted eggs during manual new day tick without stalling hatching', () => {
+      const base = makeTestRoomDoc();
+      const alice = base.players.plr_alice;
+      const docWithBadEggs = makeTestRoomDoc({
+        players: {
+          ...base.players,
+          plr_alice: {
+            ...alice,
+            eggs: [
+              {
+                id: 'egg-corrupted',
+                label: 'Uovo Rotto',
+                totalDays: Number.NaN,
+                daysRemaining: Number.NaN,
+                createdAt: Number.NaN,
+              },
+              {
+                id: 'egg-already-ready',
+                label: 'Uovo Pronto',
+                totalDays: 5,
+                daysRemaining: 0,
+                createdAt: 1700000000000,
+              },
+            ],
+          },
+        },
+      });
+
+      const res = applyManualNewDayTickInRoomDoc(
+        docWithBadEggs,
+        {
+          targetPlayerIds: ['plr_alice'],
+          options: {
+            ...DEFAULT_MANUAL_NEW_DAY_OPTIONS,
+            days: 2,
+            advanceEggs: true,
+          },
+          speciesMap: {},
+        },
+        'patch-day-eggs',
+        1700000022000,
+      );
+
+      expect(res.applied).toBe(true);
+      expect(res.firestoreFields['players.plr_alice.eggs']).toEqual([
+        {
+          id: 'egg-corrupted',
+          label: 'Uovo Rotto',
+          totalDays: 5,
+          daysRemaining: 3,
+          createdAt: 0,
+        },
+        {
+          id: 'egg-already-ready',
+          label: 'Uovo Pronto',
+          totalDays: 5,
+          daysRemaining: 0,
+          createdAt: 1700000000000,
+        },
+      ]);
+    });
+  });
+
+  describe('egg creation and adjustment bounds in roomDocs', () => {
+    it('applyAddEggInRoomDoc and applyAddEggToPlayersInRoomDoc sanitize malformed totalDays inputs', () => {
+      const doc = makeTestRoomDoc();
+
+      const single = applyAddEggInRoomDoc(
+        doc,
+        'plr_alice',
+        { label: 'Uovo NaN', totalDays: Number.NaN },
+        'patch-egg-1',
+        1700000030000,
+      );
+      expect(single.ok).toBe(true);
+      expect(single.egg?.totalDays).toBe(5);
+      expect(single.egg?.daysRemaining).toBe(5);
+
+      const multi = applyAddEggToPlayersInRoomDoc(
+        doc,
+        ['plr_alice'],
+        { label: 'Uovo Cap', totalDays: 500 },
+        'patch-egg-2',
+        1700000031000,
+      );
+      expect(multi.ok).toBe(true);
+      expect(multi.addedEggsByPlayerId.plr_alice.totalDays).toBe(99);
+      expect(multi.addedEggsByPlayerId.plr_alice.daysRemaining).toBe(99);
+    });
+
+    it('applyAdjustEggDaysInRoomDoc sanitizes existing NaN counters and caps at 99 days', () => {
+      const base = makeTestRoomDoc();
+      const alice = base.players.plr_alice;
+      const doc = makeTestRoomDoc({
+        players: {
+          ...base.players,
+          plr_alice: {
+            ...alice,
+            eggs: [
+              {
+                id: 'egg-nan',
+                label: 'Uovo NaN',
+                totalDays: Number.NaN,
+                daysRemaining: Number.NaN,
+                createdAt: Number.NaN,
+              },
+              {
+                id: 'egg-high',
+                label: 'Uovo Lungo',
+                totalDays: 80,
+                daysRemaining: 80,
+                createdAt: 1700000000000,
+              },
+            ],
+          },
+        },
+      });
+
+      const healed = applyAdjustEggDaysInRoomDoc(
+        doc,
+        'plr_alice',
+        'egg-nan',
+        -2,
+        'patch-adj-1',
+        1700000032000,
+      );
+      expect(healed.ok).toBe(true);
+      expect(healed.egg).toEqual({
+        id: 'egg-nan',
+        label: 'Uovo NaN',
+        totalDays: 5,
+        daysRemaining: 3,
+        createdAt: 0,
+      });
+
+      const capped = applyAdjustEggDaysInRoomDoc(
+        doc,
+        'plr_alice',
+        'egg-high',
+        50,
+        'patch-adj-2',
+        1700000033000,
+      );
+      expect(capped.ok).toBe(true);
+      expect(capped.egg?.daysRemaining).toBe(99);
+      expect(capped.egg?.totalDays).toBe(99);
     });
   });
 });
