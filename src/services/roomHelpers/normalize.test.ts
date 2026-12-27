@@ -16,7 +16,11 @@ import {
   type RoomDocument,
 } from './index';
 import type { ContestState } from '../../types';
-import { normalizeStringIdArray, normalizeTurnEntry } from './normalize';
+import {
+  normalizeRoomManualNewDayReport,
+  normalizeStringIdArray,
+  normalizeTurnEntry,
+} from './normalize';
 import { normalizeRoomDocument as normalizeRoomDocumentDirect } from './normalizeRoomDocument';
 import normalizeSource from './normalize.ts?raw';
 import appSource from '../../App.tsx?raw';
@@ -265,6 +269,179 @@ describe('roomHelpers state normalizers', () => {
         normalizedDoc.lastNewDayReport?.trainerOutcomesByPlayer?.['p-1']
           ?.warningsIt,
       ).toEqual([]);
+    });
+  });
+
+  describe('normalizeRoomManualNewDayReport', () => {
+    it('returns null for null, undefined, or non-plain-object inputs', () => {
+      expect(normalizeRoomManualNewDayReport(null)).toBeNull();
+      expect(normalizeRoomManualNewDayReport(undefined)).toBeNull();
+      expect(normalizeRoomManualNewDayReport('bad')).toBeNull();
+      expect(normalizeRoomManualNewDayReport(42)).toBeNull();
+      expect(normalizeRoomManualNewDayReport([])).toBeNull();
+    });
+
+    it('omits trainerOutcomesByPlayer when missing or not a plain object', () => {
+      const missing = normalizeRoomManualNewDayReport({
+        daysAdvanced: 1,
+        summaryLinesIt: ['Nuovo giorno'],
+      });
+      expect(missing).not.toBeNull();
+      expect('trainerOutcomesByPlayer' in (missing ?? {})).toBe(false);
+
+      const wrongType = normalizeRoomManualNewDayReport({
+        daysAdvanced: 1,
+        trainerOutcomesByPlayer: ['not-a-map'],
+      });
+      expect(wrongType).not.toBeNull();
+      expect('trainerOutcomesByPlayer' in (wrongType ?? {})).toBe(false);
+    });
+
+    it('clamps malformed counters, sanitizes arrays, strips extra keys, and drops invalid or dangerous trainerOutcomesByPlayer entries', () => {
+      const raw = JSON.parse(`{
+        "daysAdvanced": -3,
+        "summaryLinesIt": ["Giorno 2", 123, null],
+        "readyToHatchEggIds": "not-an-array",
+        "pickupFinds": [
+          null,
+          "bad",
+          {
+            "pokemonId": "pk-1",
+            "pokemonName": "Meowth",
+            "itemId": "potion",
+            "quantity": -5,
+            "injected": true
+          }
+        ],
+        "honeyGatherPokedollars": "not-a-number",
+        "daycarePaByPokemonId": {
+          "pk-1": 2,
+          "bad": "nope",
+          "__proto__": 99,
+          "constructor": 77
+        },
+        "rationsConsumed": 3.9,
+        "healLocksClearedCount": -2,
+        "warningsIt": ["Avviso", false],
+        "extraKey": "should-be-dropped",
+        "trainerOutcome": {
+          "trainerName": "Ash",
+          "restApplied": 1,
+          "rationsConsumed": -4,
+          "lethalHealedCount": 2.8,
+          "honeyGatherPokedollars": "bad",
+          "pickupFinds": "not-an-array",
+          "warningsIt": ["OK", 42],
+          "extraOutcomeKey": "dropped"
+        },
+        "trainerOutcomesByPlayer": {
+          "p-1": {
+            "trainerName": "Misty",
+            "restApplied": true,
+            "keyStoneRecharged": false,
+            "rationsConsumed": -1,
+            "lethalHealedCount": 1.7,
+            "honeyGatherPokedollars": 50.9,
+            "pickupFinds": [
+              {
+                "pokemonId": "pk-2",
+                "pokemonName": "Psyduck",
+                "itemId": "oran-berry",
+                "quantity": 2.4
+              }
+            ],
+            "daycarePaByPokemonId": { "pk-2": 1, "prototype": 5 },
+            "readyToHatchEggIds": ["egg-1", 99],
+            "regeneratorHealedByPokemonId": { "pk-2": 3, "__proto__": 8 },
+            "healLocksClearedCount": 2.2,
+            "warningsIt": ["Attenzione", null],
+            "unexpectedField": "strip-me"
+          },
+          "p-bad-null": null,
+          "p-bad-array": [],
+          "p-bad-primitive": "invalid",
+          "   ": { "trainerName": "BlankKey" },
+          "__proto__": { "trainerName": "PollutedProto" },
+          "constructor": { "trainerName": "PollutedCtor" },
+          "prototype": { "trainerName": "PollutedPrototype" }
+        }
+      }`);
+
+      const normalized = normalizeRoomManualNewDayReport(raw);
+      expect(normalized).not.toBeNull();
+      expect(normalized).toEqual({
+        daysAdvanced: 0,
+        summaryLinesIt: ['Giorno 2'],
+        readyToHatchEggIds: [],
+        pickupFinds: [
+          {
+            pokemonId: 'pk-1',
+            pokemonName: 'Meowth',
+            itemId: 'potion',
+            quantity: 0,
+          },
+        ],
+        honeyGatherPokedollars: 0,
+        daycarePaByPokemonId: { 'pk-1': 2 },
+        rationsConsumed: 3,
+        healLocksClearedCount: 0,
+        warningsIt: ['Avviso'],
+        trainerOutcome: {
+          trainerName: 'Ash',
+          restApplied: true,
+          keyStoneRecharged: false,
+          rationsConsumed: 0,
+          lethalHealedCount: 2,
+          honeyGatherPokedollars: 0,
+          pickupFinds: [],
+          daycarePaByPokemonId: {},
+          readyToHatchEggIds: [],
+          regeneratorHealedByPokemonId: {},
+          warningsIt: ['OK'],
+        },
+        trainerOutcomesByPlayer: {
+          'p-1': {
+            trainerName: 'Misty',
+            restApplied: true,
+            keyStoneRecharged: false,
+            rationsConsumed: 0,
+            lethalHealedCount: 1,
+            honeyGatherPokedollars: 50,
+            pickupFinds: [
+              {
+                pokemonId: 'pk-2',
+                pokemonName: 'Psyduck',
+                itemId: 'oran-berry',
+                quantity: 2,
+              },
+            ],
+            daycarePaByPokemonId: { 'pk-2': 1 },
+            readyToHatchEggIds: ['egg-1'],
+            regeneratorHealedByPokemonId: { 'pk-2': 3 },
+            healLocksClearedCount: 2,
+            warningsIt: ['Attenzione'],
+          },
+        },
+      });
+      expect(
+        Object.prototype.hasOwnProperty.call(
+          normalized?.trainerOutcomesByPlayer ?? {},
+          '__proto__',
+        ),
+      ).toBe(false);
+      expect(
+        Object.prototype.hasOwnProperty.call(
+          normalized?.trainerOutcomesByPlayer ?? {},
+          'constructor',
+        ),
+      ).toBe(false);
+      expect(
+        Object.prototype.hasOwnProperty.call(
+          normalized?.trainerOutcomesByPlayer ?? {},
+          'prototype',
+        ),
+      ).toBe(false);
+      expect('extraKey' in (normalized ?? {})).toBe(false);
     });
   });
 

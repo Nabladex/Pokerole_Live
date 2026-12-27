@@ -29,6 +29,7 @@ import {
   normalizePendingEntryAbilities,
   normalizePokemonInstance,
   normalizeRoomDocument,
+  normalizeRoomManualNewDayReport,
   normalizeRoomPlayerEntry,
   normalizeTurnTracker,
 } from './normalize';
@@ -258,9 +259,12 @@ export function parseLiveRoomSnapshotJson(
     typeof rawRoomData.hideEnemyDetails === 'boolean'
       ? rawRoomData.hideEnemyDetails
       : undefined;
-  const hasLastNewDayReport =
-    rawRoomData.lastNewDayReport === null ||
-    isPlainObject(rawRoomData.lastNewDayReport);
+  const normalizedLastNewDayReport =
+    rawRoomData.lastNewDayReport === null
+      ? null
+      : isPlainObject(rawRoomData.lastNewDayReport)
+        ? normalizeRoomManualNewDayReport(rawRoomData.lastNewDayReport)
+        : undefined;
   const masterBattleOptions = isPlainObject(rawRoomData.masterBattleOptions)
     ? normalizeMasterBattleOptions(
         rawRoomData.masterBattleOptions as Partial<MasterBattleOptions>,
@@ -302,11 +306,8 @@ export function parseLiveRoomSnapshotJson(
         ...(defenseMode !== undefined ? { defenseMode } : {}),
         ...(weather !== undefined ? { weather } : {}),
         ...(hideEnemyDetails !== undefined ? { hideEnemyDetails } : {}),
-        ...(hasLastNewDayReport
-          ? {
-              lastNewDayReport:
-                rawRoomData.lastNewDayReport as RoomManualNewDayReport | null,
-            }
+        ...(normalizedLastNewDayReport !== undefined
+          ? { lastNewDayReport: normalizedLastNewDayReport }
           : {}),
         ...(masterBattleOptions !== undefined ? { masterBattleOptions } : {}),
         ...(rawRoomData.mapState !== undefined
@@ -460,11 +461,8 @@ export function mergeSnapshotIntoRoomDoc(
     typeof data.hideEnemyDetails === 'boolean'
       ? data.hideEnemyDetails
       : Boolean(current.hideEnemyDetails);
-  const restoredLastNewDayReport: RoomManualNewDayReport | null = isPlainObject(
-    data.lastNewDayReport,
-  )
-    ? data.lastNewDayReport
-    : null;
+  const restoredLastNewDayReport: RoomManualNewDayReport | null =
+    normalizeRoomManualNewDayReport(data.lastNewDayReport);
   const restoredMasterBattleOptions = isPlainObject(data.masterBattleOptions)
     ? normalizeMasterBattleOptions(data.masterBattleOptions)
     : normalizeMasterBattleOptions(current.arena);

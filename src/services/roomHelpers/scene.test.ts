@@ -3,6 +3,7 @@ import { makeTestRoomDoc } from '../firestoreTestHarness';
 import { createEmptyArenaState } from './normalize';
 import {
   applyBattleFormationInArena,
+  exportLiveRoomSnapshotJson,
   mergeSnapshotIntoRoomDoc,
   parseLiveRoomSnapshotJson,
 } from './scene';
@@ -146,6 +147,359 @@ describe('roomHelpers/scene', () => {
         environment: 'cave',
         sceneCount: 1,
       });
+    });
+  });
+
+  describe('lastNewDayReport snapshot parsing and restore normalization', () => {
+    it('parseLiveRoomSnapshotJson sanitizes malformed lastNewDayReport, strips extra keys, and blocks prototype keys', () => {
+      const rawJson = `{
+        "format": "pokerole-live-room-snapshot",
+        "version": "3.0",
+        "exportedAt": 1700000000000,
+        "sourceRoomCode": "ABC123",
+        "roomData": {
+          "players": {},
+          "wildRoster": [],
+          "lastNewDayReport": {
+            "daysAdvanced": -2,
+            "summaryLinesIt": ["Nuovo giorno", 42],
+            "readyToHatchEggIds": "not-an-array",
+            "pickupFinds": [null, { "pokemonId": "p1", "pokemonName": "Meowth", "itemId": "potion", "quantity": -3, "extra": 1 }],
+            "honeyGatherPokedollars": -10,
+            "daycarePaByPokemonId": { "p1": 2, "bad": "x", "__proto__": 9 },
+            "rationsConsumed": 1.9,
+            "warningsIt": null,
+            "arbitraryExtra": "evil",
+            "trainerOutcome": {
+              "trainerName": "Ash",
+              "restApplied": true,
+              "rationsConsumed": -1,
+              "extraField": "drop"
+            },
+            "trainerOutcomesByPlayer": {
+              "p-1": {
+                "trainerName": "Brock",
+                "restApplied": true,
+                "lethalHealedCount": 2.9,
+                "warningsIt": ["ok", 99],
+                "bogus": true
+              },
+              "invalid-entry": "not-an-object",
+              "__proto__": { "trainerName": "Polluted" },
+              "constructor": { "trainerName": "PollutedCtor" },
+              "prototype": { "trainerName": "PollutedProto" }
+            }
+          }
+        }
+      }`;
+
+      const parsed = parseLiveRoomSnapshotJson(rawJson);
+      expect(parsed.ok).toBe(true);
+      if (parsed.ok) {
+        const report = parsed.snapshot.roomData.lastNewDayReport;
+        expect(report).toEqual({
+          daysAdvanced: 0,
+          summaryLinesIt: ['Nuovo giorno'],
+          readyToHatchEggIds: [],
+          pickupFinds: [
+            {
+              pokemonId: 'p1',
+              pokemonName: 'Meowth',
+              itemId: 'potion',
+              quantity: 0,
+            },
+          ],
+          honeyGatherPokedollars: 0,
+          daycarePaByPokemonId: { p1: 2 },
+          rationsConsumed: 1,
+          warningsIt: [],
+          trainerOutcome: {
+            trainerName: 'Ash',
+            restApplied: true,
+            keyStoneRecharged: false,
+            rationsConsumed: 0,
+            lethalHealedCount: 0,
+            honeyGatherPokedollars: 0,
+            pickupFinds: [],
+            daycarePaByPokemonId: {},
+            readyToHatchEggIds: [],
+            regeneratorHealedByPokemonId: {},
+            warningsIt: [],
+          },
+          trainerOutcomesByPlayer: {
+            'p-1': {
+              trainerName: 'Brock',
+              restApplied: true,
+              keyStoneRecharged: false,
+              rationsConsumed: 0,
+              lethalHealedCount: 2,
+              honeyGatherPokedollars: 0,
+              pickupFinds: [],
+              daycarePaByPokemonId: {},
+              readyToHatchEggIds: [],
+              regeneratorHealedByPokemonId: {},
+              warningsIt: ['ok'],
+            },
+          },
+        });
+        expect('arbitraryExtra' in (report ?? {})).toBe(false);
+        expect(
+          Object.prototype.hasOwnProperty.call(
+            report?.trainerOutcomesByPlayer ?? {},
+            '__proto__',
+          ),
+        ).toBe(false);
+      }
+    });
+
+    it('parseLiveRoomSnapshotJson preserves explicit null and omits missing or non-object lastNewDayReport', () => {
+      const withNull = parseLiveRoomSnapshotJson(
+        JSON.stringify({
+          format: 'pokerole-live-room-snapshot',
+          version: '3.0',
+          roomData: {
+            players: {},
+            wildRoster: [],
+            lastNewDayReport: null,
+          },
+        }),
+      );
+      expect(withNull.ok).toBe(true);
+      if (withNull.ok) {
+        expect('lastNewDayReport' in withNull.snapshot.roomData).toBe(true);
+        expect(withNull.snapshot.roomData.lastNewDayReport).toBeNull();
+      }
+
+      const omitted = parseLiveRoomSnapshotJson(
+        JSON.stringify({
+          format: 'pokerole-live-room-snapshot',
+          version: '3.0',
+          roomData: {
+            players: {},
+            wildRoster: [],
+          },
+        }),
+      );
+      expect(omitted.ok).toBe(true);
+      if (omitted.ok) {
+        expect('lastNewDayReport' in omitted.snapshot.roomData).toBe(false);
+      }
+
+      const wrongType = parseLiveRoomSnapshotJson(
+        JSON.stringify({
+          format: 'pokerole-live-room-snapshot',
+          version: '3.0',
+          roomData: {
+            players: {},
+            wildRoster: [],
+            lastNewDayReport: 'not-an-object',
+          },
+        }),
+      );
+      expect(wrongType.ok).toBe(true);
+      if (wrongType.ok) {
+        expect('lastNewDayReport' in wrongType.snapshot.roomData).toBe(false);
+      }
+    });
+
+    it('mergeSnapshotIntoRoomDoc sanitizes malformed lastNewDayReport passed directly and handles null/omitted', () => {
+      const current = makeTestRoomDoc();
+      const malformedReport = JSON.parse(
+        `{
+          "daysAdvanced": 2.9,
+          "summaryLinesIt": ["Riposo", 123],
+          "readyToHatchEggIds": null,
+          "pickupFinds": "bad",
+          "honeyGatherPokedollars": -5,
+          "daycarePaByPokemonId": { "pk-1": 4, "bad": "nope" },
+          "rationsConsumed": -1,
+          "warningsIt": ["W1", false],
+          "extraRootKey": "strip",
+          "trainerOutcome": null,
+          "trainerOutcomesByPlayer": {
+            "p-1": { "trainerName": "Dawn", "restApplied": true, "extra": 1 },
+            "bad": 123,
+            "__proto__": { "trainerName": "Evil" },
+            "constructor": { "trainerName": "EvilCtor" }
+          }
+        }`,
+      );
+
+      const restored = mergeSnapshotIntoRoomDoc(
+        current,
+        {
+          format: 'pokerole-live-room-snapshot',
+          version: '3.0',
+          exportedAt: 1700000000000,
+          sourceRoomCode: 'OLD999',
+          roomData: {
+            players: {},
+            wildRoster: [],
+            campaignJournal: {
+              pinnedSummary: '',
+              objectives: [],
+              entries: [],
+              updatedAt: 0,
+            },
+            extendedCheck: null,
+            activeContest: null,
+            combatLog: [],
+            lastNewDayReport: malformedReport,
+          },
+        },
+        1700000005000,
+      );
+
+      expect(restored.lastNewDayReport).toEqual({
+        daysAdvanced: 2,
+        summaryLinesIt: ['Riposo'],
+        readyToHatchEggIds: [],
+        pickupFinds: [],
+        honeyGatherPokedollars: 0,
+        daycarePaByPokemonId: { 'pk-1': 4 },
+        rationsConsumed: 0,
+        warningsIt: ['W1'],
+        trainerOutcome: {
+          trainerName: '',
+          restApplied: false,
+          keyStoneRecharged: false,
+          rationsConsumed: 0,
+          lethalHealedCount: 0,
+          honeyGatherPokedollars: 0,
+          pickupFinds: [],
+          daycarePaByPokemonId: {},
+          readyToHatchEggIds: [],
+          regeneratorHealedByPokemonId: {},
+          warningsIt: [],
+        },
+        trainerOutcomesByPlayer: {
+          'p-1': {
+            trainerName: 'Dawn',
+            restApplied: true,
+            keyStoneRecharged: false,
+            rationsConsumed: 0,
+            lethalHealedCount: 0,
+            honeyGatherPokedollars: 0,
+            pickupFinds: [],
+            daycarePaByPokemonId: {},
+            readyToHatchEggIds: [],
+            regeneratorHealedByPokemonId: {},
+            warningsIt: [],
+          },
+        },
+      });
+      expect('extraRootKey' in (restored.lastNewDayReport ?? {})).toBe(false);
+      expect(
+        Object.prototype.hasOwnProperty.call(
+          restored.lastNewDayReport?.trainerOutcomesByPlayer ?? {},
+          '__proto__',
+        ),
+      ).toBe(false);
+
+      const restoredNull = mergeSnapshotIntoRoomDoc(
+        current,
+        {
+          format: 'pokerole-live-room-snapshot',
+          version: '3.0',
+          exportedAt: 1700000000000,
+          sourceRoomCode: 'OLD999',
+          roomData: {
+            players: {},
+            wildRoster: [],
+            campaignJournal: {
+              pinnedSummary: '',
+              objectives: [],
+              entries: [],
+              updatedAt: 0,
+            },
+            extendedCheck: null,
+            activeContest: null,
+            combatLog: [],
+            lastNewDayReport: null,
+          },
+        },
+        1700000006000,
+      );
+      expect(restoredNull.lastNewDayReport).toBeNull();
+    });
+
+    it('round-trips a valid lastNewDayReport through exportLiveRoomSnapshotJson, parseLiveRoomSnapshotJson, and mergeSnapshotIntoRoomDoc', () => {
+      const validReport = {
+        daysAdvanced: 1,
+        summaryLinesIt: ['Giorno 2 completato'],
+        readyToHatchEggIds: ['egg-1'],
+        pickupFinds: [
+          {
+            pokemonId: 'pk-1',
+            pokemonName: 'Meowth',
+            itemId: 'super-potion',
+            quantity: 1,
+          },
+        ],
+        honeyGatherPokedollars: 100,
+        daycarePaByPokemonId: { 'pk-2': 1 },
+        rationsConsumed: 2,
+        healLocksClearedCount: 1,
+        warningsIt: ['Controlla le razioni'],
+        trainerOutcome: {
+          trainerName: 'Ash',
+          restApplied: true,
+          keyStoneRecharged: true,
+          rationsConsumed: 2,
+          lethalHealedCount: 1,
+          honeyGatherPokedollars: 100,
+          pickupFinds: [
+            {
+              pokemonId: 'pk-1',
+              pokemonName: 'Meowth',
+              itemId: 'super-potion',
+              quantity: 1,
+            },
+          ],
+          daycarePaByPokemonId: { 'pk-2': 1 },
+          readyToHatchEggIds: ['egg-1'],
+          regeneratorHealedByPokemonId: { 'pk-3': 2 },
+          healLocksClearedCount: 1,
+          warningsIt: ['Controlla le razioni'],
+        },
+        trainerOutcomesByPlayer: {
+          'p-1': {
+            trainerName: 'Ash',
+            restApplied: true,
+            keyStoneRecharged: true,
+            rationsConsumed: 2,
+            lethalHealedCount: 1,
+            honeyGatherPokedollars: 100,
+            pickupFinds: [
+              {
+                pokemonId: 'pk-1',
+                pokemonName: 'Meowth',
+                itemId: 'super-potion',
+                quantity: 1,
+              },
+            ],
+            daycarePaByPokemonId: { 'pk-2': 1 },
+            readyToHatchEggIds: ['egg-1'],
+            regeneratorHealedByPokemonId: { 'pk-3': 2 },
+            healLocksClearedCount: 1,
+            warningsIt: ['Controlla le razioni'],
+          },
+        },
+      };
+
+      const sourceRoom = makeTestRoomDoc({ lastNewDayReport: validReport });
+      const exportedJson = exportLiveRoomSnapshotJson(sourceRoom);
+      const parsed = parseLiveRoomSnapshotJson(exportedJson);
+      expect(parsed.ok).toBe(true);
+      if (parsed.ok) {
+        expect(parsed.snapshot.roomData.lastNewDayReport).toEqual(validReport);
+        const merged = mergeSnapshotIntoRoomDoc(
+          makeTestRoomDoc(),
+          parsed.snapshot,
+          1700000010000,
+        );
+        expect(merged.lastNewDayReport).toEqual(validReport);
+      }
     });
   });
 });

@@ -1,6 +1,5 @@
 import { normalizeSceneClock } from '../../engine/sceneClock';
 import type {
-  ManualNewDayTrainerOutcome,
   PokemonInstance,
 } from '../../types';
 import { normalizeRoomMapState } from './map';
@@ -10,17 +9,15 @@ import {
   normalizeContestState,
   normalizeExtendedCheckState,
   normalizeLiveBattleState,
-  normalizeManualNewDayReport,
-  normalizeManualNewDayTrainerOutcome,
   normalizeMasterRequest,
   normalizeNpcRoster,
   normalizePokemonInstance,
+  normalizeRoomManualNewDayReport,
   normalizeRoomPlayerEntry,
 } from './normalize';
 import {
   isPlainObject,
   type RoomDocument,
-  type RoomManualNewDayReport,
   type RoomPlayerEntry,
 } from './shared';
 
@@ -59,35 +56,7 @@ export function normalizeRoomDocument(doc: RoomDocument): RoomDocument {
     extendedCheck: normalizeExtendedCheckState(safeDoc.extendedCheck),
     campaignJournal: normalizeCampaignJournalState(safeDoc.campaignJournal),
     activeContest: normalizeContestState(safeDoc.activeContest),
-    lastNewDayReport: (() => {
-      const normalizedReport = normalizeManualNewDayReport(
-        safeDoc.lastNewDayReport,
-      );
-      if (!normalizedReport) return null;
-      const rawReport = safeDoc.lastNewDayReport as unknown as Record<
-        string,
-        unknown
-      >;
-      if (isPlainObject(rawReport.trainerOutcomesByPlayer)) {
-        const trainerOutcomesByPlayer: Record<
-          string,
-          ManualNewDayTrainerOutcome
-        > = {};
-        for (const [pid, outcome] of Object.entries(
-          rawReport.trainerOutcomesByPlayer,
-        )) {
-          if (isPlainObject(outcome)) {
-            trainerOutcomesByPlayer[pid] =
-              normalizeManualNewDayTrainerOutcome(outcome);
-          }
-        }
-        return {
-          ...normalizedReport,
-          trainerOutcomesByPlayer,
-        } as RoomManualNewDayReport;
-      }
-      return normalizedReport as RoomManualNewDayReport;
-    })(),
+    lastNewDayReport: normalizeRoomManualNewDayReport(safeDoc.lastNewDayReport),
     ...(safeDoc.sceneClock !== undefined
       ? { sceneClock: normalizeSceneClock(safeDoc.sceneClock) }
       : {}),
