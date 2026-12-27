@@ -8,6 +8,7 @@ import {
   resolveSpecialPostMoveEffects,
 } from '../../engine';
 import type { GameData } from '../../hooks/useGameData';
+import { translate, type AppLanguage } from '../../i18n';
 import type { RoomCombatant } from '../../services/roomHelpers';
 import type {
   ActiveTransformation,
@@ -36,18 +37,20 @@ export function groupRoomCombatants(params: {
   roomCombatants: readonly RoomCombatant[];
   activeNpcRoster: readonly NpcTrainer[];
   activeNpcTrainerId?: string | null;
+  lang?: AppLanguage;
 }): RoomCombatantGroup[] {
-  const { isLive, roomCombatants, activeNpcRoster, activeNpcTrainerId } =
+  const { isLive, roomCombatants, activeNpcRoster, activeNpcTrainerId, lang } =
     params;
   if (!isLive) return [];
   const groups: RoomCombatantGroup[] = [];
   const groupMap = new Map<string, RoomCombatant[]>();
   const groupLabels = new Map<string, string>();
+  const wildLabel = translate('arena.helpers.wildLabel', undefined, lang);
   for (const c of roomCombatants) {
     let groupKey = c.ownerId;
     let label = c.isLocalOwner
-      ? `Tua Squadra (${c.ownerName})`
-      : `Squadra di ${c.ownerName}`;
+      ? translate('arena.helpers.yourTeamGroup', { owner: c.ownerName }, lang)
+      : translate('arena.helpers.otherTeamGroup', { owner: c.ownerName }, lang);
     if (c.ownerId === 'wild') {
       const npc = findNpcTrainerForPokemon(
         activeNpcRoster,
@@ -59,7 +62,7 @@ export function groupRoomCombatants(params: {
         label = npc.name;
       } else {
         groupKey = 'wild';
-        label = 'Selvatico';
+        label = wildLabel;
       }
     }
     if (!groupMap.has(groupKey)) {
@@ -79,10 +82,13 @@ export function groupLocalCombatants(params: {
   wildRoster: readonly PokemonInstance[];
   activeNpcRoster: readonly NpcTrainer[];
   trainerName: string;
+  lang?: AppLanguage;
 }): LocalCombatantGroup[] {
-  const { team, wildRoster, activeNpcRoster, trainerName } = params;
+  const { team, wildRoster, activeNpcRoster, trainerName, lang } = params;
   const groups: LocalCombatantGroup[] = [];
-  const localTrainerLabel = trainerName.trim() || 'Squadra';
+  const localTrainerLabel =
+    trainerName.trim() ||
+    translate('arena.helpers.teamFallback', undefined, lang);
   if (team.length > 0) {
     groups.push({
       key: 'team',
@@ -108,7 +114,7 @@ export function groupLocalCombatants(params: {
   if (trueWilds.length > 0) {
     groups.push({
       key: 'wild',
-      label: 'Selvatico',
+      label: translate('arena.helpers.wildLabel', undefined, lang),
       items: trueWilds,
     });
   }
@@ -174,6 +180,7 @@ export function computeVictoryCandidate(params: {
   localDefender: PokemonInstance | null;
   localAttacker: PokemonInstance | null;
   lastCapturedWildInfo: LastCapturedWildInfo | null;
+  lang?: AppLanguage;
 }): VictoryCandidateState | null {
   const {
     turnEntries,
@@ -189,6 +196,7 @@ export function computeVictoryCandidate(params: {
     localDefender,
     localAttacker,
     lastCapturedWildInfo,
+    lang,
   } = params;
 
   const getHighestRank = (
@@ -269,7 +277,11 @@ export function computeVictoryCandidate(params: {
         outcome: 'won',
         grantVictory: true,
       }),
-      reasonLabel: `Squadra di ${activeNpcTrainer.name} sconfitta`,
+      reasonLabel: translate(
+        'arena.helpers.victoryNpcTeamDefeated',
+        { name: activeNpcTrainer.name },
+        lang,
+      ),
     };
   }
 
@@ -345,10 +357,26 @@ export function computeVictoryCandidate(params: {
           grantVictory: true,
         }),
         reasonLabel: lastCapturedWildInfo
-          ? `${lastCapturedWildInfo.name} catturato!`
+          ? translate(
+              'arena.helpers.victoryWildCaptured',
+              { name: lastCapturedWildInfo.name },
+              lang,
+            )
           : wildOpponents.length > 1
-            ? `Tutti i ${wildOpponents.length} selvatici sconfitti`
-            : `${wildOpponents[0]?.nickname ?? 'Selvatico'} sconfitto`,
+            ? translate(
+                'arena.helpers.victoryAllWildsDefeated',
+                { count: wildOpponents.length },
+                lang,
+              )
+            : translate(
+                'arena.helpers.victoryWildDefeated',
+                {
+                  name:
+                    wildOpponents[0]?.nickname ??
+                    translate('arena.helpers.wildLabel', undefined, lang),
+                },
+                lang,
+              ),
       };
     }
   }
@@ -361,8 +389,9 @@ export function computeAllyBenchCandidates(params: {
   isLive: boolean;
   roomCombatants: readonly RoomCombatant[];
   team: readonly PokemonInstance[];
+  lang?: AppLanguage;
 }): BenchCandidateItem[] {
-  const { allActiveIds, isLive, roomCombatants, team } = params;
+  const { allActiveIds, isLive, roomCombatants, team, lang } = params;
   const activeSet = new Set(allActiveIds);
   if (isLive) {
     return roomCombatants
@@ -376,7 +405,15 @@ export function computeAllyBenchCandidates(params: {
         refId: c.refId,
         pokemon: c.pokemon,
         ownerId: c.ownerId,
-        label: `${c.pokemon.nickname} (${c.ownerName} · ${c.pokemon.currentHp} PS)`,
+        label: translate(
+          'arena.helpers.benchCandidateWithOwner',
+          {
+            name: c.pokemon.nickname,
+            owner: c.ownerName,
+            hp: c.pokemon.currentHp,
+          },
+          lang,
+        ),
       }));
   }
   return team
@@ -385,7 +422,11 @@ export function computeAllyBenchCandidates(params: {
       refId: p.instanceId,
       pokemon: p,
       ownerId: 'local-player',
-      label: `${p.nickname} (${p.currentHp} PS)`,
+      label: translate(
+        'arena.helpers.benchCandidateLocal',
+        { name: p.nickname, hp: p.currentHp },
+        lang,
+      ),
     }));
 }
 
@@ -396,6 +437,7 @@ export function computeFoeBenchCandidates(params: {
   wildRoster: readonly PokemonInstance[];
   activeNpcRoster: readonly NpcTrainer[];
   activeNpcTrainerId?: string | null;
+  lang?: AppLanguage;
 }): BenchCandidateItem[] {
   const {
     allActiveIds,
@@ -404,8 +446,10 @@ export function computeFoeBenchCandidates(params: {
     wildRoster,
     activeNpcRoster,
     activeNpcTrainerId,
+    lang,
   } = params;
   const activeSet = new Set(allActiveIds);
+  const wildLabel = translate('arena.helpers.wildLabel', undefined, lang);
   if (isLive) {
     return roomCombatants
       .filter(
@@ -424,12 +468,16 @@ export function computeFoeBenchCandidates(params: {
           c.pokemon,
           Boolean(npc),
         );
-        const ownerTag = npc ? npc.name : 'Selvatico';
+        const ownerTag = npc ? npc.name : wildLabel;
         return {
           refId: c.refId,
           pokemon: c.pokemon,
           ownerId: 'wild',
-          label: `${displayName} (${ownerTag} · ${c.pokemon.currentHp} PS)`,
+          label: translate(
+            'arena.helpers.benchCandidateWithOwner',
+            { name: displayName, owner: ownerTag, hp: c.pokemon.currentHp },
+            lang,
+          ),
         };
       });
   }
@@ -449,7 +497,15 @@ export function computeFoeBenchCandidates(params: {
           refId: liveMon.instanceId,
           pokemon: liveMon,
           ownerId: 'wild',
-          label: `${formatCombatantDisplayName(liveMon, true)} (${npc.name} · ${liveMon.currentHp} PS)`,
+          label: translate(
+            'arena.helpers.benchCandidateWithOwner',
+            {
+              name: formatCombatantDisplayName(liveMon, true),
+              owner: npc.name,
+              hp: liveMon.currentHp,
+            },
+            lang,
+          ),
         });
       }
     }
@@ -465,7 +521,15 @@ export function computeFoeBenchCandidates(params: {
         refId: w.instanceId,
         pokemon: w,
         ownerId: 'wild',
-        label: `${formatCombatantDisplayName(w)} (Selvatico · ${w.currentHp} PS)`,
+        label: translate(
+          'arena.helpers.benchCandidateWithOwner',
+          {
+            name: formatCombatantDisplayName(w),
+            owner: wildLabel,
+            hp: w.currentHp,
+          },
+          lang,
+        ),
       });
     }
   }
@@ -487,6 +551,7 @@ export function computeSelectedMoveFormulaPills(params: {
   attackerTransform?: ActiveTransformation;
   defenderTransform?: ActiveTransformation;
   itemsMap: GameData['itemsMap'];
+  lang?: AppLanguage;
 }): MoveFormulaPill[] {
   const {
     selectedMove,
@@ -503,6 +568,7 @@ export function computeSelectedMoveFormulaPills(params: {
     attackerTransform,
     defenderTransform,
     itemsMap,
+    lang,
   } = params;
   if (!selectedMove || !attacker) return [];
   const pills: MoveFormulaPill[] = [];
@@ -516,7 +582,11 @@ export function computeSelectedMoveFormulaPills(params: {
     if (special) {
       pills.push({
         kind: 'formula',
-        text: `📐 Formula Speciale: ${special.labelIt}`,
+        text: translate(
+          'arena.helpers.specialFormulaPill',
+          { detail: special.labelIt },
+          lang,
+        ),
       });
     }
     if (
@@ -547,7 +617,11 @@ export function computeSelectedMoveFormulaPills(params: {
             : `${dynamic.bonusDice > 0 ? `+${dynamic.bonusDice}` : dynamic.bonusDice} d6`;
         pills.push({
           kind: 'dynamic',
-          text: `⚡ Bonus Dinamico: ${desc}`,
+          text: translate(
+            'arena.helpers.dynamicBonusPill',
+            { detail: desc },
+            lang,
+          ),
         });
       }
     }
@@ -562,10 +636,15 @@ export function computeSelectedMoveFormulaPills(params: {
     attackerTransform,
     defenderTransform,
   });
-  if (specialPost.eventsIt.length > 0) {
+  const firstPostEvent = specialPost.eventsIt[0];
+  if (firstPostEvent) {
     pills.push({
       kind: 'formula',
-      text: `📐 Formula Speciale: ${specialPost.eventsIt[0]}`,
+      text: translate(
+        'arena.helpers.specialFormulaPill',
+        { detail: firstPostEvent },
+        lang,
+      ),
     });
   }
   return pills;

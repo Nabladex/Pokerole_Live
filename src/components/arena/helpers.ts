@@ -13,10 +13,19 @@ import {
 } from '../../engine';
 import type { GameData } from '../../hooks/useGameData';
 import {
+  STAT_MODIFIER_LABELS,
+  formatLocalizedTime,
+  getLocalizedAbilityName,
+  getLocalizedStatModifierShortLabel,
+  translate,
+  type AppLanguage,
+} from '../../i18n';
+import {
   resolveRoomCombatant,
   type RoomCombatant,
 } from '../../services/roomHelpers';
 import type {
+  AbilityData,
   ActiveTransformation,
   ArenaState,
   AttributeOrTraitKey,
@@ -66,22 +75,34 @@ export const BALL_IDS: PokeBallId[] = [
   'master-ball',
 ];
 
-export const MODIFIER_KEYS: Array<{ key: keyof StatModifiers; label: string }> = [
-  { key: 'strength', label: 'For' },
-  { key: 'special', label: 'Spe' },
-  { key: 'dexterity', label: 'Des' },
-  { key: 'defense', label: 'Dif' },
-  { key: 'spDefense', label: 'D.Sp' },
-  { key: 'accuracy', label: 'Prec' },
+export const STAT_MODIFIER_ORDER: readonly (keyof StatModifiers)[] = [
+  'strength',
+  'special',
+  'dexterity',
+  'defense',
+  'spDefense',
+  'accuracy',
 ];
 
+export function getLocalizedModifierKeys(
+  lang?: AppLanguage,
+): Array<{ key: keyof StatModifiers; label: string }> {
+  return STAT_MODIFIER_ORDER.map((key) => ({
+    key,
+    label: getLocalizedStatModifierShortLabel(key, lang),
+  }));
+}
+
+export const MODIFIER_KEYS: Array<{ key: keyof StatModifiers; label: string }> =
+  getLocalizedModifierKeys('it');
+
 export const MODIFIER_LABELS_IT: Record<keyof StatModifiers, string> = {
-  strength: 'Forza',
-  special: 'Speciale',
-  dexterity: 'Destrezza',
-  defense: 'Difesa',
-  spDefense: 'Dif. Sp.',
-  accuracy: 'Precisione',
+  strength: STAT_MODIFIER_LABELS.strength.it,
+  special: STAT_MODIFIER_LABELS.special.it,
+  dexterity: STAT_MODIFIER_LABELS.dexterity.it,
+  defense: STAT_MODIFIER_LABELS.defense.it,
+  spDefense: STAT_MODIFIER_LABELS.spDefense.it,
+  accuracy: STAT_MODIFIER_LABELS.accuracy.it,
 };
 
 export const STATUS_OPTIONS: StatusAilmentId[] = [
@@ -212,6 +233,7 @@ export function resolveCombatantOwnerBadge(params: {
   localTrainerName: string;
   npcByPokemonId?: ReadonlyMap<string, NpcTrainer>;
   roomCombatantByRefId?: ReadonlyMap<string, RoomCombatant>;
+  lang?: AppLanguage;
 }): CombatantOwnerBadge {
   const {
     pkmn,
@@ -223,6 +245,7 @@ export function resolveCombatantOwnerBadge(params: {
     localTrainerName,
     npcByPokemonId,
     roomCombatantByRefId,
+    lang,
   } = params;
   if (pkmn) {
     const npc = npcByPokemonId
@@ -236,21 +259,27 @@ export function resolveCombatantOwnerBadge(params: {
       return { kind: 'npc', label: npc.name };
     }
   }
+  const trainerFallback = translate(
+    'arena.helpers.trainerFallback',
+    undefined,
+    lang,
+  );
+  const wildLabel = translate('arena.helpers.wildLabel', undefined, lang);
   if (isLive && refId) {
     const rc = roomCombatantByRefId
       ? (roomCombatantByRefId.get(refId) ?? null)
       : findRoomCombatantReadonly(roomCombatants, refId);
     if (rc && rc.ownerId !== 'wild') {
-      return { kind: 'player', label: rc.ownerName || 'Allenatore' };
+      return { kind: 'player', label: rc.ownerName || trainerFallback };
     }
   }
   if (pkmn?.isWild) {
-    return { kind: 'wild', label: 'Selvatico' };
+    return { kind: 'wild', label: wildLabel };
   }
   if (!isLive && pkmn) {
-    return { kind: 'player', label: localTrainerName || 'Allenatore' };
+    return { kind: 'player', label: localTrainerName || trainerFallback };
   }
-  return { kind: 'wild', label: 'Selvatico' };
+  return { kind: 'wild', label: wildLabel };
 }
 
 export function formatCombatantDisplayName(
@@ -283,49 +312,63 @@ export function createCombatLogEntry(
   kind: CombatLogEntry['kind'],
   text: string,
   suffix = '',
+  lang?: AppLanguage,
 ): CombatLogEntry {
   return {
     id: `${Date.now()}-${Math.random().toString(36).slice(2, 8)}${suffix}`,
-    timestamp: new Date().toLocaleTimeString('it-IT', {
-      hour: '2-digit',
-      minute: '2-digit',
-      second: '2-digit',
-    }),
+    timestamp: formatLocalizedTime(
+      new Date(),
+      {
+        hour: '2-digit',
+        minute: '2-digit',
+        second: '2-digit',
+      },
+      lang,
+    ),
     round,
     kind,
     text,
   };
 }
 
-const abilityNameItIndexCache = new WeakMap<
+const abilityIndexCache = new WeakMap<
   GameData['abilities'],
-  Map<string, string>
+  Map<string, AbilityData>
 >();
 
-function getAbilityNameItIndex(
+function getAbilityIndex(
   abilities: GameData['abilities'],
-): Map<string, string> {
-  const cached = abilityNameItIndexCache.get(abilities);
+): Map<string, AbilityData> {
+  const cached = abilityIndexCache.get(abilities);
   if (cached) return cached;
-  const index = new Map<string, string>();
+  const index = new Map<string, AbilityData>();
   for (const a of abilities) {
     const idKey = a.id.toLowerCase();
-    if (!index.has(idKey)) index.set(idKey, a.nameIt);
+    if (!index.has(idKey)) index.set(idKey, a);
     const nameKey = a.name.toLowerCase();
-    if (!index.has(nameKey)) index.set(nameKey, a.nameIt);
+    if (!index.has(nameKey)) index.set(nameKey, a);
     const nameItKey = a.nameIt.toLowerCase();
-    if (!index.has(nameItKey)) index.set(nameItKey, a.nameIt);
+    if (!index.has(nameItKey)) index.set(nameItKey, a);
   }
-  abilityNameItIndexCache.set(abilities, index);
+  abilityIndexCache.set(abilities, index);
   return index;
 }
 
-export function resolveAbilityNameIt(data: GameData, abilityId: string): string {
+export function resolveAbilityName(
+  data: GameData,
+  abilityId: string,
+  lang?: AppLanguage,
+): string {
   const exact = data.abilitiesMap?.[abilityId];
-  if (exact) return exact.nameIt;
+  if (exact) return getLocalizedAbilityName(exact, lang);
   if (!Array.isArray(data.abilities)) return abilityId;
   const norm = abilityId.trim().toLowerCase();
-  return getAbilityNameItIndex(data.abilities).get(norm) ?? abilityId;
+  const matched = getAbilityIndex(data.abilities).get(norm);
+  return matched ? getLocalizedAbilityName(matched, lang) : abilityId;
+}
+
+export function resolveAbilityNameIt(data: GameData, abilityId: string): string {
+  return resolveAbilityName(data, abilityId, 'it');
 }
 
 export function resolveCombatantByRefPure(params: {
@@ -555,6 +598,7 @@ export function resolveMasterOwnerLabelPure(params: {
   resolveCombatantByRef: (refId: string | null) => PokemonInstance | null;
   npcByPokemonId?: ReadonlyMap<string, NpcTrainer>;
   roomCombatantByRefId?: ReadonlyMap<string, RoomCombatant>;
+  lang?: AppLanguage;
 }): string | null {
   const {
     ownerId,
@@ -568,18 +612,26 @@ export function resolveMasterOwnerLabelPure(params: {
     resolveCombatantByRef,
     npcByPokemonId,
     roomCombatantByRefId,
+    lang,
   } = params;
+  const trainerFallback = translate(
+    'arena.helpers.trainerFallback',
+    undefined,
+    lang,
+  );
+  const masterLabel = translate('arena.helpers.masterLabel', undefined, lang);
+  const wildLabel = translate('arena.helpers.wildLabel', undefined, lang);
   if (refId?.startsWith('trainer:')) {
     if (refId === 'trainer:local') {
-      return trainerName.trim() || 'Allenatore';
+      return trainerName.trim() || trainerFallback;
     }
     if (refId.startsWith('trainer:player:')) {
       const pid = refId.slice('trainer:player:'.length);
-      return roomPlayers?.[pid]?.trainerName || 'Allenatore';
+      return roomPlayers?.[pid]?.trainerName || trainerFallback;
     }
     if (refId.startsWith('trainer:npc:')) {
       const npcId = refId.slice('trainer:npc:'.length);
-      return activeNpcRoster.find((n) => n.id === npcId)?.name || 'Master';
+      return activeNpcRoster.find((n) => n.id === npcId)?.name || masterLabel;
     }
   }
   const pkmn = refId ? resolveCombatantByRef(refId) : null;
@@ -591,9 +643,10 @@ export function resolveMasterOwnerLabelPure(params: {
       roomCombatants,
       npcRoster: activeNpcRoster,
       activeNpcTrainerId,
-      localTrainerName: trainerName.trim() || 'Allenatore',
+      localTrainerName: trainerName.trim() || trainerFallback,
       npcByPokemonId,
       roomCombatantByRefId,
+      lang,
     });
     if (
       badge.kind === 'wild' &&
@@ -607,8 +660,8 @@ export function resolveMasterOwnerLabelPure(params: {
     }
     return badge.label;
   }
-  if (ownerId === 'wild') return 'Selvatico';
-  if (ownerId === 'npc') return 'Master';
+  if (ownerId === 'wild') return wildLabel;
+  if (ownerId === 'npc') return masterLabel;
   if (ownerId && isLive) {
     return roomPlayers?.[ownerId]?.trainerName || null;
   }
