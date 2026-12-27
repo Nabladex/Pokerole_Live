@@ -92,6 +92,18 @@ export const PLAYER_NON_OWNED_COMBAT_SAFE_KEYS: ReadonlyArray<
   'battleHpHealedThisRound',
 ];
 
+/**
+ * Optional combat-safe PokemonInstance keys that non-owners can clear via a
+ * `null` sentinel in `arena_patch_pokemon` (excludes required `currentHp`,
+ * `currentWill`, and `statuses`).
+ */
+export const CLEARABLE_NON_OWNED_COMBAT_SAFE_POKEMON_KEYS: ReadonlySet<string> =
+  new Set(
+    PLAYER_NON_OWNED_COMBAT_SAFE_KEYS.filter(
+      (k) => k !== 'currentHp' && k !== 'currentWill' && k !== 'statuses',
+    ),
+  );
+
 export const MASTER_BATTLE_OPTION_KEYS: ReadonlyArray<
   keyof MasterBattleOptions
 > = [
@@ -588,6 +600,11 @@ export function restrictToBattleSafePokemonFields(
       } else {
         (next as unknown as Record<string, unknown>)[key] = candidate[key];
       }
+    } else if (
+      key in prev &&
+      CLEARABLE_NON_OWNED_COMBAT_SAFE_POKEMON_KEYS.has(key)
+    ) {
+      delete next[key];
     }
   }
   return clampPokemonCombatVitals(prev, next);
@@ -801,11 +818,26 @@ export function isAllowedPlayerBattlefieldPatchInRoomDoc(
   const arena = context.roomDoc?.arena;
   const currentBf = arena?.battlefield;
 
+  const isSideSwitchKey = (k: keyof BattlefieldState): boolean =>
+    k === 'allySideIds' || k === 'foeSideIds';
+  const isTransformScopedKey = (k: keyof BattlefieldState): boolean =>
+    k === 'attackerTransform' ||
+    k === 'transformsByRefId' ||
+    BATTLE_WIDE_USAGE_FLAG_KEYS.has(k) ||
+    BATTLE_WIDE_USAGE_MAP_KEYS.has(k);
+
+  // Every defined key (including explicit `null` sentinels) must belong to the
+  // player-allowed side-switch or attackerTransform sets; Master-only keys are
+  // always rejected even when their value is `null`.
+  if (!definedKeys.every((k) => isSideSwitchKey(k) || isTransformScopedKey(k))) {
+    return false;
+  }
+
+  const hasSideSwitch = definedKeys.some(isSideSwitchKey);
+  const hasTransformScoped = definedKeys.some(isTransformScopedKey);
+
   // 1. Scoped self-switch slot updates (allySideIds / foeSideIds replacing own Pokémon)
-  const isSideSwitchOnly = definedKeys.every(
-    (k) => k === 'allySideIds' || k === 'foeSideIds',
-  );
-  if (isSideSwitchOnly) {
+  if (hasSideSwitch) {
     if (
       patch.allySideIds !== undefined &&
       !isAllowedPlayerSideSwitchIds(
@@ -828,20 +860,14 @@ export function isAllowedPlayerBattlefieldPatchInRoomDoc(
     ) {
       return false;
     }
-    return true;
   }
 
-  // 2. Scoped self-owned attackerTransform (and matching transformsByRefId / battle-wide usage) updates
-  const isAttackerTransformOnly =
-    definedKeys.includes('attackerTransform') &&
-    definedKeys.every(
-      (k) =>
-        k === 'attackerTransform' ||
-        k === 'transformsByRefId' ||
-        BATTLE_WIDE_USAGE_FLAG_KEYS.has(k) ||
-        BATTLE_WIDE_USAGE_MAP_KEYS.has(k),
-    );
-  if (isAttackerTransformOnly) {
+  // 2. Scoped self-owned attackerTransform (including `null` clear sentinel,
+  //    and matching transformsByRefId / battle-wide usage) updates
+  if (hasTransformScoped) {
+    if (!definedKeys.includes('attackerTransform')) {
+      return false;
+    }
     const attackerId = arena?.attackerId ?? null;
     if (
       !attackerId ||
@@ -905,10 +931,9 @@ export function isAllowedPlayerBattlefieldPatchInRoomDoc(
         return false;
       }
     }
-    return true;
   }
 
-  return false;
+  return hasSideSwitch || hasTransformScoped;
 }
 
 export function sanitizePlayerCombatBattlefield<

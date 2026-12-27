@@ -98,6 +98,10 @@ import {
   type RoomImageBudgetSource,
 } from '../utils/mapImage';
 import {
+  CLEARABLE_BATTLEFIELD_KEYS,
+  CLEARABLE_MAP_TOKEN_KEYS,
+  CLEARABLE_NON_OWNED_COMBAT_SAFE_POKEMON_KEYS,
+  CLEARABLE_POKEMON_KEYS,
   DEFAULT_ROOM_PLAYER_MONEY,
   applyAddEggInRoomDoc,
   applyAddEggToPlayersInRoomDoc,
@@ -132,6 +136,7 @@ import {
   applyGroupRestInRoomDoc,
   applyGroupRewardInRoomDoc,
   applyHatchEggInRoomDoc,
+  applyIntentPatchWithNullClears,
   applyItemTransferInRoomDoc,
   applyManualNewDayTickInRoomDoc,
   applyMedicineTreatmentInRoomDoc,
@@ -7259,11 +7264,13 @@ export async function updateRoomBattlefieldTransaction(
         attackerScreens: [],
         defenderScreens: [],
       };
+      const mergedBattlefield = applyIntentPatchWithNullClears(
+        prev,
+        patch as Record<string, unknown>,
+        CLEARABLE_BATTLEFIELD_KEYS,
+      );
       const nextBattlefield =
-        normalizeBattlefieldState({ ...prev, ...patch }) ?? {
-          ...prev,
-          ...patch,
-        };
+        normalizeBattlefieldState(mergedBattlefield) ?? mergedBattlefield;
       tx.update(
         ref,
         stripUndefined({
@@ -7953,8 +7960,11 @@ export async function validateAndApplyRoomIntent(
                         t.id !== tokenId
                           ? t
                           : {
-                              ...t,
-                              ...tokenPatch,
+                              ...applyIntentPatchWithNullClears(
+                                t,
+                                tokenPatch,
+                                CLEARABLE_MAP_TOKEN_KEYS,
+                              ),
                               id: t.id,
                               ownerPlayerId: t.ownerPlayerId,
                             },
@@ -9407,11 +9417,18 @@ export async function validateAndApplyRoomIntent(
         if (!refId || !patch) {
           return reject('Patch Pokémon non valida.');
         }
-        let resolvedSafePatch: Partial<PokemonInstance> = {};
+        let resolvedSafePatch: Record<string, unknown> = {};
+        let resolvedClearableKeys: ReadonlySet<string> =
+          CLEARABLE_NON_OWNED_COMBAT_SAFE_POKEMON_KEYS;
         await patchRoomPokemonTransaction(
           roomCode,
           refId,
-          (prev) => ({ ...prev, ...resolvedSafePatch }),
+          (prev) =>
+            applyIntentPatchWithNullClears(
+              prev,
+              resolvedSafePatch,
+              resolvedClearableKeys,
+            ),
           patchId,
           withTxValidation((txRoomDoc) => {
             if (
@@ -9449,7 +9466,10 @@ export async function validateAndApplyRoomIntent(
                 reason: 'Nessun campo consentito nella patch Pokémon.',
               };
             }
-            resolvedSafePatch = safePatch;
+            resolvedSafePatch = safePatch as Record<string, unknown>;
+            resolvedClearableKeys = isOwned
+              ? CLEARABLE_POKEMON_KEYS
+              : CLEARABLE_NON_OWNED_COMBAT_SAFE_POKEMON_KEYS;
             return { ok: true };
           }),
         );

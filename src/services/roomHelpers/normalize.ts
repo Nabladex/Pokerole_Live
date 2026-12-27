@@ -310,6 +310,14 @@ const OPTIONAL_NON_NEGATIVE_POKEMON_INT_KEYS = [
   'rareCandyUsedCount',
 ] as const;
 
+function omitNullFields<T extends object>(obj: T, keepSuffix: string): T {
+  const rec = obj as Record<string, unknown>;
+  for (const k in rec) {
+    if (rec[k] === null && !k.endsWith(keepSuffix)) delete rec[k];
+  }
+  return obj;
+}
+
 export function normalizePokemonInstance(raw: PokemonInstance): PokemonInstance {
   const safeRaw: PokemonInstance = isPlainObject(raw)
     ? raw
@@ -365,7 +373,7 @@ export function normalizePokemonInstance(raw: PokemonInstance): PokemonInstance 
 
   const sanitizedOptionalCounters: Partial<PokemonInstance> = {};
   for (const key of OPTIONAL_NON_NEGATIVE_POKEMON_INT_KEYS) {
-    if (safeRaw[key] !== undefined) {
+    if (safeRaw[key] != null) {
       sanitizedOptionalCounters[key] = sanitizeNonNegativeFiniteInt(
         safeRaw[key],
         0,
@@ -373,7 +381,7 @@ export function normalizePokemonInstance(raw: PokemonInstance): PokemonInstance 
     }
   }
 
-  return {
+  const normalized: PokemonInstance = {
     ...safeRaw,
     currentHp: sanitizeNonNegativeFiniteInt(safeRaw.currentHp, 0),
     currentWill: sanitizeNonNegativeFiniteInt(safeRaw.currentWill, 0),
@@ -381,9 +389,11 @@ export function normalizePokemonInstance(raw: PokemonInstance): PokemonInstance 
     happiness: sanitizeNonNegativeFiniteInt(safeRaw.happiness, 0),
     loyalty: sanitizeNonNegativeFiniteInt(safeRaw.loyalty, 0),
     ...sanitizedOptionalCounters,
-    chargingMove,
-    outOfRange,
   };
+  omitNullFields(normalized, 'LockedMoveId');
+  normalized.chargingMove = chargingMove;
+  normalized.outOfRange = outOfRange;
+  return normalized;
 }
 
 export type PokemonWithOptionalCachedMaxVitals = PokemonInstance & {
@@ -713,7 +723,7 @@ export function normalizeTurnTracker(
         .filter((e): e is CombatantTurnEntry => e !== null)
     : [];
   const round =
-    typeof r.round === 'number' && Number.isFinite(r.round) && r.round >= 1
+    isFiniteNumber(r.round) && r.round >= 1
       ? Math.floor(r.round)
       : base.round;
   const activeTurnRefId =
@@ -756,8 +766,7 @@ function normalizeActiveRedirections(raw: unknown): TargetRedirectionEffect[] {
       !VALID_REDIRECTION_KINDS.has(e.kind as TargetRedirectionKind) ||
       typeof e.sourceLabel !== 'string' ||
       !e.sourceLabel.trim() ||
-      typeof e.round !== 'number' ||
-      !Number.isFinite(e.round)
+      !isFiniteNumber(e.round)
     ) {
       continue;
     }
@@ -818,23 +827,13 @@ export function normalizeBattlefieldState(
   } else {
     delete normalized.trickRoomActive;
   }
-  if (
-    typeof raw.weatherRoundsLeft === 'number' &&
-    Number.isFinite(raw.weatherRoundsLeft) &&
-    raw.weatherRoundsLeft >= 0
-  ) {
-    normalized.weatherRoundsLeft = Math.floor(raw.weatherRoundsLeft);
-  } else {
-    delete normalized.weatherRoundsLeft;
-  }
-  if (
-    typeof raw.terrainRoundsLeft === 'number' &&
-    Number.isFinite(raw.terrainRoundsLeft) &&
-    raw.terrainRoundsLeft >= 0
-  ) {
-    normalized.terrainRoundsLeft = Math.floor(raw.terrainRoundsLeft);
-  } else {
-    delete normalized.terrainRoundsLeft;
+  for (const rKey of ['weatherRoundsLeft', 'terrainRoundsLeft'] as const) {
+    const rawR = raw[rKey];
+    if (isFiniteNumber(rawR) && rawR >= 0) {
+      normalized[rKey] = Math.floor(rawR);
+    } else {
+      delete normalized[rKey];
+    }
   }
   if (isPlainObject(raw.screenRoundsLeft)) {
     const sanitizeSideScreens = (
@@ -845,8 +844,7 @@ export function normalizeBattlefieldState(
       for (const [key, val] of Object.entries(sideRaw)) {
         if (
           VALID_SCREEN_IDS.has(key as ScreenId) &&
-          typeof val === 'number' &&
-          Number.isFinite(val) &&
+          isFiniteNumber(val) &&
           val > 0
         ) {
           out[key as ScreenId] = Math.floor(val);
@@ -872,7 +870,7 @@ export function normalizeBattlefieldState(
       delete normalized[twKey];
     }
   }
-  return normalized;
+  return omitNullFields(normalized, 'ChargingMoveId');
 }
 
 export function normalizePendingReaction(
