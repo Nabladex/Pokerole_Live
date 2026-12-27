@@ -7,6 +7,10 @@ import type {
   TurnTrackerState,
 } from '../../types';
 import {
+  MAX_DICE_POOL_RESULT,
+  clampNonNegativeInt,
+} from './numericGuards';
+import {
   normalizeArenaState,
   normalizePendingReactions,
   normalizeRoomDocument,
@@ -94,7 +98,11 @@ export function createPendingReactionBatch(
     moveName: input.moveName,
     ...(input.moveTarget ? { moveTarget: input.moveTarget } : {}),
     targetIndex: idx,
-    accuracySuccesses: Math.max(0, Math.floor(input.accuracySuccesses)),
+    accuracySuccesses: clampNonNegativeInt(
+      input.accuracySuccesses,
+      MAX_DICE_POOL_RESULT,
+      0,
+    ),
     isNeverMiss: Boolean(input.isNeverMiss),
     status: 'pending',
     createdAt: now,

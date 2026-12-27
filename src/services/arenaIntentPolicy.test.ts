@@ -1313,5 +1313,61 @@ describe('Shared arena intent validation policy & Master retry queue', () => {
         ),
       ).toBe(false);
     });
+
+    it('rejects live_battle_patch intents with NaN, Infinity, 1e9 extraDice, or negative sceneIgnoredPain and writes sanitized values for valid intents', async () => {
+      const room = makeActiveBattleRoom();
+      const capture = setupTxCapture(room);
+
+      const badPatches = [
+        { extraDice: NaN },
+        { extraDice: Infinity },
+        { extraDice: 1e9 },
+        { sceneIgnoredPain: { 'player-1:p1-mon-a': -5 } },
+        { attackerInit: { base: 3, die: 4, total: NaN } },
+      ];
+
+      for (let i = 0; i < badPatches.length; i += 1) {
+        const res = await validateAndApplyRoomIntent(
+          'ARENA-01',
+          {
+            id: `bad-lb-${i}`,
+            kind: 'live_battle_patch',
+            playerId: 'player-1',
+            authUid: 'uid-player-1',
+            status: 'pending',
+            createdAt: 3000 + i,
+            payload: { patch: badPatches[i] },
+          },
+          room,
+        );
+        expect(res.ok).toBe(false);
+      }
+      expect(capture.updates).toHaveLength(0);
+
+      const okRes = await validateAndApplyRoomIntent(
+        'ARENA-01',
+        {
+          id: 'good-lb-1',
+          kind: 'live_battle_patch',
+          playerId: 'player-1',
+          authUid: 'uid-player-1',
+          status: 'pending',
+          createdAt: 3010,
+          payload: {
+            patch: {
+              extraDice: 2.9,
+              sceneIgnoredPain: { 'player-1:p1-mon-a': 1.7 },
+            },
+          },
+        },
+        room,
+      );
+      expect(okRes.ok).toBe(true);
+      expect(capture.updates).toHaveLength(1);
+      expect(capture.updates[0]['liveBattle.extraDice']).toBe(2);
+      expect(capture.updates[0]['liveBattle.sceneIgnoredPain']).toEqual({
+        'player-1:p1-mon-a': 1,
+      });
+    });
   });
 });

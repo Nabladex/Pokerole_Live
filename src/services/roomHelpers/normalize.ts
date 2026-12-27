@@ -53,6 +53,18 @@ import type {
   WeatherId,
 } from '../../types';
 import {
+  MAX_LIVE_BATTLE_EXTRA_DICE,
+  MAX_TAILWIND_ROUNDS,
+  MIN_LIVE_BATTLE_EXTRA_DICE,
+  clampFiniteInt,
+  clampNonNegativeInt,
+  isFiniteNumber,
+  sanitizeDetailedStatModifiers,
+  sanitizeRollResultObject,
+  sanitizeSceneIgnoredPainMap,
+  sanitizeStatModifiers,
+} from './numericGuards';
+import {
   DEFAULT_MASTER_BATTLE_OPTIONS,
   MASTER_REQUEST_KIND_LABEL,
   VALID_BATTLE_FORMATS,
@@ -558,8 +570,9 @@ export function normalizePendingEntryAbility(
     typeof p.terrainRounds === 'number' && Number.isFinite(p.terrainRounds)
       ? Math.max(1, Math.floor(p.terrainRounds))
       : undefined;
+  const sanitizedStatBoost = sanitizeStatModifiers(p.statBoost);
   const statBoost =
-    p.statBoost && typeof p.statBoost === 'object' ? p.statBoost : undefined;
+    Object.keys(sanitizedStatBoost).length > 0 ? sanitizedStatBoost : undefined;
   const copiedAbilityId =
     typeof p.copiedAbilityId === 'string' && p.copiedAbilityId.trim()
       ? p.copiedAbilityId
@@ -848,6 +861,17 @@ export function normalizeBattlefieldState(
   } else {
     delete normalized.screenRoundsLeft;
   }
+  for (const twKey of [
+    'attackerTailwindRounds',
+    'defenderTailwindRounds',
+  ] as const) {
+    const rawTw = raw[twKey];
+    if (isFiniteNumber(rawTw) && rawTw >= 0) {
+      normalized[twKey] = clampNonNegativeInt(rawTw, MAX_TAILWIND_ROUNDS, 0);
+    } else {
+      delete normalized[twKey];
+    }
+  }
   return normalized;
 }
 
@@ -1065,10 +1089,14 @@ export function normalizeArenaState(
     round,
     attackerActionNumber: sanitizePositiveInt(raw.attackerActionNumber, 1),
     defenderActionNumber: sanitizePositiveInt(raw.defenderActionNumber, 1),
-    attackerModifiers: raw.attackerModifiers ?? {},
-    defenderModifiers: raw.defenderModifiers ?? {},
-    attackerModifierChannels: raw.attackerModifierChannels ?? {},
-    defenderModifierChannels: raw.defenderModifierChannels ?? {},
+    attackerModifiers: sanitizeStatModifiers(raw.attackerModifiers),
+    defenderModifiers: sanitizeStatModifiers(raw.defenderModifiers),
+    attackerModifierChannels: sanitizeDetailedStatModifiers(
+      raw.attackerModifierChannels,
+    ),
+    defenderModifierChannels: sanitizeDetailedStatModifiers(
+      raw.defenderModifierChannels,
+    ),
     ...(battlefield !== undefined ? { battlefield } : {}),
     combatLog: Array.isArray(raw.combatLog) ? raw.combatLog : [],
     turnTracker,
@@ -1788,10 +1816,12 @@ export function normalizeLiveBattleState(
     }
     captureResult = normalizedCapture;
   }
-  const extraDice =
-    typeof rawRecord.extraDice === 'number' && Number.isFinite(rawRecord.extraDice)
-      ? Math.trunc(rawRecord.extraDice)
-      : 0;
+  const extraDice = clampFiniteInt(
+    rawRecord.extraDice,
+    MIN_LIVE_BATTLE_EXTRA_DICE,
+    MAX_LIVE_BATTLE_EXTRA_DICE,
+    0,
+  );
   return {
     selectedMoveId:
       typeof rawRecord.selectedMoveId === 'string'
@@ -1810,40 +1840,28 @@ export function normalizeLiveBattleState(
         ? rawRecord.shieldActive
         : false,
     extraDice,
-    sceneIgnoredPain: normalizeNumberMap(rawRecord.sceneIgnoredPain),
-    attackerInit: isPlainObject(rawRecord.attackerInit)
-      ? (rawRecord.attackerInit as unknown as NonNullable<
-          RoomLiveBattleState['attackerInit']
-        >)
-      : null,
-    defenderInit: isPlainObject(rawRecord.defenderInit)
-      ? (rawRecord.defenderInit as unknown as NonNullable<
-          RoomLiveBattleState['defenderInit']
-        >)
-      : null,
-    accuracyResult: isPlainObject(rawRecord.accuracyResult)
-      ? (rawRecord.accuracyResult as unknown as NonNullable<
-          RoomLiveBattleState['accuracyResult']
-        >)
-      : null,
-    reactionResult: isPlainObject(rawRecord.reactionResult)
-      ? (rawRecord.reactionResult as unknown as NonNullable<
-          RoomLiveBattleState['reactionResult']
-        >)
-      : null,
-    damageResult: isPlainObject(rawRecord.damageResult)
-      ? (rawRecord.damageResult as unknown as NonNullable<
-          RoomLiveBattleState['damageResult']
-        >)
-      : null,
+    sceneIgnoredPain: sanitizeSceneIgnoredPainMap(rawRecord.sceneIgnoredPain),
+    attackerInit: sanitizeRollResultObject<
+      NonNullable<RoomLiveBattleState['attackerInit']>
+    >(rawRecord.attackerInit),
+    defenderInit: sanitizeRollResultObject<
+      NonNullable<RoomLiveBattleState['defenderInit']>
+    >(rawRecord.defenderInit),
+    accuracyResult: sanitizeRollResultObject<
+      NonNullable<RoomLiveBattleState['accuracyResult']>
+    >(rawRecord.accuracyResult),
+    reactionResult: sanitizeRollResultObject<
+      NonNullable<RoomLiveBattleState['reactionResult']>
+    >(rawRecord.reactionResult),
+    damageResult: sanitizeRollResultObject<
+      NonNullable<RoomLiveBattleState['damageResult']>
+    >(rawRecord.damageResult),
     damageApplied,
     effectsApplied,
     hitResolved,
-    throwRollResult: isPlainObject(rawRecord.throwRollResult)
-      ? (rawRecord.throwRollResult as unknown as NonNullable<
-          RoomLiveBattleState['throwRollResult']
-        >)
-      : null,
+    throwRollResult: sanitizeRollResultObject<
+      NonNullable<RoomLiveBattleState['throwRollResult']>
+    >(rawRecord.throwRollResult),
     captureResult,
     ...(Array.isArray(rawRecord.manualTargetIds)
       ? { manualTargetIds: normalizeStringArray(rawRecord.manualTargetIds) }

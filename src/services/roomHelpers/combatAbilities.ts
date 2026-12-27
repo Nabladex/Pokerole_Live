@@ -215,7 +215,8 @@ export function applyStatDeltaMapWithAbilitiesResult(
   for (const [statKey, rawDelta] of Object.entries(params.changes) as Array<
     [keyof StatModifiers, number | undefined]
   >) {
-    const delta = rawDelta ?? 0;
+    if (typeof rawDelta !== 'number' || !Number.isFinite(rawDelta)) continue;
+    const delta = Math.trunc(rawDelta);
     if (!delta) continue;
     if (currentTarget) {
       if (delta < 0) {
