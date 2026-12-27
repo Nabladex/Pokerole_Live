@@ -1,19 +1,77 @@
 import { memo } from 'react';
 import { Sparkles, Zap } from 'lucide-react';
+import { calculateDerivedStats } from '../../engine';
 import {
-  RANK_CONFIGS,
-  calculateDerivedStats,
-} from '../../engine';
+  getLocalizedAbilityName,
+  getLocalizedRankLabel,
+  getLocalizedStatModifierLabel,
+  getLocalizedTerrainLabel,
+  getLocalizedWeatherLabel,
+  useI18n,
+  type AppLanguage,
+  type TranslationKey,
+  type TranslationParams,
+} from '../../i18n';
+import type { PendingEntryAbilityPrompt } from '../../types';
 import { PokemonSprite } from '../PokemonSprite';
 import { RankBadge } from '../RankBadge';
 import { CheckboxField } from '../ui/CheckboxField';
 import type { ArenaMasterBannersCtx } from './masterUiTypes';
+
+function resolveEntryAbilitySummary(
+  prompt: PendingEntryAbilityPrompt,
+  lang: AppLanguage,
+  t: (key: TranslationKey, params?: TranslationParams) => string,
+): string {
+  if (lang === 'it') {
+    return prompt.summaryIt;
+  }
+  switch (prompt.effectKind) {
+    case 'weather':
+      return t('masterArena.banners.entryEffect.weather', {
+        weather: getLocalizedWeatherLabel(prompt.weather ?? 'none', lang),
+        rounds: prompt.weatherRounds ?? 5,
+      });
+    case 'terrain':
+      return t('masterArena.banners.entryEffect.terrain', {
+        terrain: getLocalizedTerrainLabel(prompt.terrain ?? 'none', lang),
+        rounds: prompt.terrainRounds ?? 5,
+      });
+    case 'intimidate':
+      return prompt.targetRefIds && prompt.targetRefIds.length === 0
+        ? t('masterArena.banners.entryEffect.intimidateImmune')
+        : t('masterArena.banners.entryEffect.intimidate');
+    case 'download': {
+      const boostedStat = prompt.statBoost?.strength ? 'strength' : 'special';
+      return t('masterArena.banners.entryEffect.download', {
+        stat: getLocalizedStatModifierLabel(boostedStat, lang),
+      });
+    }
+    case 'intrepid-sword':
+      return t('masterArena.banners.entryEffect.intrepidSword');
+    case 'dauntless-shield':
+      return t('masterArena.banners.entryEffect.dauntlessShield');
+    case 'pressure':
+      return t('masterArena.banners.entryEffect.pressure');
+    case 'frisk':
+      return t('masterArena.banners.entryEffect.frisk');
+    case 'trace':
+      return t('masterArena.banners.entryEffect.trace');
+    case 'imposter':
+      return t('masterArena.banners.entryEffect.imposter');
+    case 'orichalcum-pulse':
+      return t('masterArena.banners.entryEffect.orichalcumPulse');
+    case 'hadron-engine':
+      return t('masterArena.banners.entryEffect.hadronEngine');
+  }
+}
 
 export const ArenaMasterBanners = memo(function ArenaMasterBanners({
   ctx,
 }: {
   ctx: ArenaMasterBannersCtx;
 }) {
+  const { lang, t } = useI18n();
   const {
     data,
     trainer,
@@ -50,7 +108,7 @@ export const ArenaMasterBanners = memo(function ArenaMasterBanners({
       {/* Toast 1-clic Abilità d'Ingresso (Blocco 2.2-D & 2.4-C Multi-Nemico) */}
       {pendingEntryAbilities.length > 0 && (
         <section
-          aria-label="Abilità d'ingresso in campo"
+          aria-label={t('masterArena.banners.entryAbilitiesAria')}
           className="space-y-2"
         >
           {pendingEntryAbilities.map((prompt) => {
@@ -60,6 +118,15 @@ export const ArenaMasterBanners = memo(function ArenaMasterBanners({
                     .map((id) => combatantsById[id]?.nickname ?? id)
                     .join(', ')
                 : null;
+            const abilityLabel = getLocalizedAbilityName(
+              data.abilitiesMap[prompt.abilityId] ?? {
+                id: prompt.abilityId,
+                name: prompt.abilityNameIt,
+                nameIt: prompt.abilityNameIt,
+              },
+              lang,
+            );
+            const entrySummary = resolveEntryAbilitySummary(prompt, lang, t);
             return (
               <div
                 key={prompt.id}
@@ -72,11 +139,14 @@ export const ArenaMasterBanners = memo(function ArenaMasterBanners({
                     aria-hidden="true"
                   />
                   <span>
-                    ✨ <strong>{prompt.pokemonName}</strong> entra in campo con{' '}
-                    <strong>{prompt.abilityNameIt}</strong> → {prompt.summaryIt}
+                    ✨ <strong>{prompt.pokemonName}</strong>{' '}
+                    {t('masterArena.banners.entersWith')}{' '}
+                    <strong>{abilityLabel}</strong> → {entrySummary}
                     {multiTargetNames && (
                       <span className="ml-1.5 inline-flex items-center rounded-md border border-[var(--pr-accent-gold)]/40 bg-[var(--pr-chip-gold-bg)] px-1.5 py-0.5 text-[11px] font-bold text-[var(--pr-accent-gold-text)]">
-                        su {multiTargetNames}
+                        {t('masterArena.banners.onTargets', {
+                          targets: multiTargetNames,
+                        })}
                       </span>
                     )}
                   </span>
@@ -88,14 +158,14 @@ export const ArenaMasterBanners = memo(function ArenaMasterBanners({
                     onClick={() => void handleApplyPendingEntryAbility(prompt.id)}
                     className="pr-btn-compact rounded-lg bg-[var(--pr-accent-gold)] px-3 py-1 text-xs font-bold text-[var(--pr-on-gold)] transition-colors hover:bg-[var(--pr-accent-gold)]/90 disabled:cursor-not-allowed disabled:opacity-45"
                   >
-                    Applica
+                    {t('masterArena.banners.apply')}
                   </button>
                   <button
                     type="button"
                     onClick={() => handleDismissPendingEntryAbility(prompt.id)}
                     className="pr-btn-compact rounded-lg border border-[var(--pr-accent-gold)]/40 bg-[var(--pr-surface-inset)] px-2.5 py-1 text-xs font-semibold text-[var(--pr-accent-gold)] transition-colors hover:bg-[var(--pr-accent-gold)]/20"
                   >
-                    Ignora
+                    {t('masterArena.banners.dismiss')}
                   </button>
                 </div>
               </div>
@@ -109,12 +179,14 @@ export const ArenaMasterBanners = memo(function ArenaMasterBanners({
         (battleSides.format !== '1v1' &&
           multiKoQueue.some((slot) => slot.candidateRefIds.length > 0))) && (
         <section
-          aria-label="Subentro Multi-KO"
+          aria-label={t('masterArena.banners.multiKoAria')}
           className="space-y-3 rounded-2xl border border-[var(--pr-accent-crimson)]/55 bg-[var(--pr-accent-crimson)]/15 p-4 text-xs text-[var(--pr-accent-crimson-text)] shadow-sm"
         >
           <div className="flex flex-wrap items-center justify-between gap-2">
             <div className="font-bold text-[var(--pr-accent-crimson-text)]">
-              🔄 Subentro Multi-KO ({multiKoQueue.length} Pokémon a 0 PS)
+              {t('masterArena.banners.multiKoTitle', {
+                count: multiKoQueue.length,
+              })}
             </div>
             <button
               type="button"
@@ -130,7 +202,7 @@ export const ArenaMasterBanners = memo(function ArenaMasterBanners({
               className="inline-flex items-center gap-1.5 rounded-lg bg-[var(--pr-accent-crimson)] px-3 py-1.5 text-xs font-bold text-[var(--pr-on-crimson)] transition-colors hover:bg-[var(--pr-accent-crimson-hover)] disabled:cursor-not-allowed disabled:opacity-45"
             >
               <Zap className="h-3.5 w-3.5" aria-hidden="true" />
-              <span>⚡ Schiera Tutti i Sostituti</span>
+              <span>{t('masterArena.banners.deployAllReplacements')}</span>
             </button>
           </div>
           <div className="grid grid-cols-1 gap-2 md:grid-cols-2">
@@ -160,14 +232,18 @@ export const ArenaMasterBanners = memo(function ArenaMasterBanners({
                           : 'bg-[var(--pr-accent-crimson)]/20 text-[var(--pr-accent-crimson-text)]'
                       }`}
                     >
-                      {slot.side === 'ally' ? 'Alleato' : 'Avversario'}
+                      {slot.side === 'ally'
+                        ? t('masterArena.banners.sideAlly')
+                        : t('masterArena.banners.sideFoe')}
                     </span>
                     <span className="font-semibold text-[var(--pr-accent-crimson-text)]">
                       💀 {slot.koName}
                     </span>
                   </div>
                   <select
-                    aria-label={`Sostituto per ${slot.koName}`}
+                    aria-label={t('masterArena.banners.replacementSelectAria', {
+                      name: slot.koName,
+                    })}
                     value={selectedVal}
                     onChange={(e) =>
                       setMultiKoSelections((prev) => ({
@@ -187,14 +263,19 @@ export const ArenaMasterBanners = memo(function ArenaMasterBanners({
                           disabled={isTakenByOther}
                         >
                           {candMon
-                            ? `${candMon.nickname} (${candMon.currentHp} PS)`
+                            ? t('masterArena.banners.candidateOptionHp', {
+                                name: candMon.nickname,
+                                hp: candMon.currentHp,
+                              })
                             : candId}
-                          {isTakenByOther ? ' (già selezionato)' : ''}
+                          {isTakenByOther
+                            ? t('masterArena.banners.alreadySelectedSuffix')
+                            : ''}
                         </option>
                       );
                     })}
                     <option value="__none__">
-                      Lascia vuoto / non sostituire
+                      {t('masterArena.banners.leaveEmptyOption')}
                     </option>
                   </select>
                 </div>
@@ -207,15 +288,17 @@ export const ArenaMasterBanners = memo(function ArenaMasterBanners({
       {/* Banner non bloccante: KO Squadra PNG → Cambio 1-clic (Blocco 2.2-D) */}
       {koNpcPrompt && (
         <section
-          aria-label="Cambio 1-clic squadra PNG"
+          aria-label={t('masterArena.banners.npcKoAria')}
           className="space-y-2.5 rounded-2xl border border-[var(--pr-accent-crimson)]/55 bg-[var(--pr-accent-crimson)]/15 p-4 text-xs text-[var(--pr-accent-crimson-text)] shadow-sm"
         >
           <div className="flex flex-wrap items-center justify-between gap-2">
             <div className="font-bold text-[var(--pr-accent-crimson-text)]">
-              🔴 {koNpcPrompt.koPokemon.nickname} di{' '}
-              {koNpcPrompt.npcTrainer.name} è KO! Manda il prossimo (
-              {koNpcPrompt.aliveMembers.length}/{koNpcPrompt.totalCount}{' '}
-              disponibili)
+              {t('masterArena.banners.npcKoTitle', {
+                pokemon: koNpcPrompt.koPokemon.nickname,
+                trainer: koNpcPrompt.npcTrainer.name,
+                alive: koNpcPrompt.aliveMembers.length,
+                total: koNpcPrompt.totalCount,
+              })}
             </div>
             <RankBadge rank={koNpcPrompt.npcTrainer.rank} />
           </div>
@@ -260,7 +343,10 @@ export const ArenaMasterBanners = memo(function ArenaMasterBanners({
                       <RankBadge rank={member.rank} />
                     </div>
                     <span className="font-mono-num text-[11px] text-[var(--pr-accent-emerald)]">
-                      PS {member.currentHp}/{maxHp}
+                      {t('masterArena.banners.hpRatio', {
+                        current: member.currentHp,
+                        max: maxHp,
+                      })}
                     </span>
                   </div>
                 </button>
@@ -316,32 +402,37 @@ export const ArenaMasterBanners = memo(function ArenaMasterBanners({
 
           return (
             <section
-              aria-label="Fine Lotta e Ricompense"
+              aria-label={t('masterArena.banners.victoryAria')}
               className="space-y-3 rounded-2xl border border-[var(--pr-accent-emerald)]/55 bg-[var(--pr-chip-emerald-bg)] p-4 text-xs text-[var(--pr-accent-emerald-text)] shadow-sm"
             >
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <div>
                   <h2 className="text-sm font-bold text-[var(--pr-accent-emerald)]">
-                    🏆 Fine Lotta &amp; Ricompense
+                    {t('masterArena.banners.victoryTitle')}
                   </h2>
                   <p className="text-[11px] text-[var(--pr-accent-emerald)]/80">
                     {victoryCandidate.reasonLabel}
                     {victoryCandidate.summary.npcRank
-                      ? ` • Rango PNG: ${RANK_CONFIGS[victoryCandidate.summary.npcRank].nameIt}`
+                      ? t('masterArena.banners.npcRankSuffix', {
+                          rank: getLocalizedRankLabel(
+                            victoryCandidate.summary.npcRank,
+                            lang,
+                          ),
+                        })
                       : ''}
                   </p>
                 </div>
                 <span className="rounded-md border border-[var(--pr-accent-emerald)]/40 bg-[var(--pr-chip-emerald-bg)] px-2 py-0.5 text-[11px] font-bold text-[var(--pr-accent-emerald-text)]">
                   {victoryCandidate.summary.encounterKind === 'npc'
-                    ? 'Lotta Allenatore PNG'
-                    : 'Incontro Selvatico'}
+                    ? t('masterArena.banners.encounterNpc')
+                    : t('masterArena.banners.encounterWild')}
                 </span>
               </div>
 
               <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
                 <label className="flex flex-col gap-1">
                   <span className="text-[11px] font-semibold text-[var(--pr-text-muted)]">
-                    ₽ Pokédollari
+                    {t('masterArena.banners.pokedollarsLabel')}
                   </span>
                   <input
                     type="number"
@@ -359,7 +450,7 @@ export const ArenaMasterBanners = memo(function ArenaMasterBanners({
 
                 <label className="flex flex-col gap-1">
                   <span className="text-[11px] font-semibold text-[var(--pr-text-muted)]">
-                    +PA (Punti Allenamento)
+                    {t('masterArena.banners.tpLabel')}
                   </span>
                   <input
                     type="number"
@@ -378,7 +469,7 @@ export const ArenaMasterBanners = memo(function ArenaMasterBanners({
 
                 <div className="flex flex-col gap-1">
                   <span className="text-[11px] font-semibold text-[var(--pr-text-muted)]">
-                    Destinatari
+                    {t('masterArena.banners.recipientsLabel')}
                   </span>
                   {isLive && roomPlayersList.length > 0 ? (
                     <div className="flex flex-wrap gap-1.5">
@@ -403,9 +494,12 @@ export const ArenaMasterBanners = memo(function ArenaMasterBanners({
                     </div>
                   ) : (
                     <div className="rounded-lg border border-[var(--pr-border-strong)] bg-[var(--pr-surface-inset)] px-2.5 py-1.5 text-[11px] text-[var(--pr-text)]">
-                      {trainer.name || 'Allenatore'} (
-                      {victoryCandidate.summary.participantPokemonIds.length}{' '}
-                      Pokémon partecipanti)
+                      {t('masterArena.banners.localRecipientSummary', {
+                        trainer:
+                          trainer.name || t('arena.idle.subjectTrainer'),
+                        count:
+                          victoryCandidate.summary.participantPokemonIds.length,
+                      })}
                     </div>
                   )}
                 </div>
@@ -419,11 +513,7 @@ export const ArenaMasterBanners = memo(function ArenaMasterBanners({
                 accentClassName="accent-[var(--pr-accent-emerald)]"
                 className="text-[11px] text-[var(--pr-text)]"
               >
-                <span>
-                  Pulisci Turn Tracker, stati volatili, trasformazioni
-                  temporanee e modificatori di scena (preserva PS, PV e stati
-                  persistenti)
-                </span>
+                <span>{t('masterArena.banners.cleanArenaCheckbox')}</span>
               </CheckboxField>
 
               <div className="flex flex-wrap items-center gap-2">
@@ -443,14 +533,18 @@ export const ArenaMasterBanners = memo(function ArenaMasterBanners({
                         participantPokemonIds:
                           victoryCandidate.summary.participantPokemonIds,
                         cleanArena: cleanArenaVal,
-                        logMessage: `🏆 Vittoria! ${victoryCandidate.reasonLabel} (+₽${moneyVal}, +${tpVal} PA).`,
+                        logMessage: t('masterArena.banners.victoryLogMessage', {
+                          reason: victoryCandidate.reasonLabel,
+                          money: moneyVal,
+                          tp: tpVal,
+                        }),
                       },
                       victoryCandidate.key,
                     )
                   }
                   className="rounded-lg bg-[var(--pr-accent-emerald)] px-3.5 py-1.5 text-xs font-bold text-[var(--pr-on-emerald)] transition-colors hover:bg-[var(--pr-accent-emerald)]/90 disabled:cursor-not-allowed disabled:opacity-50"
                 >
-                  🏆 Assegna Ricompense &amp; Chiudi Lotta
+                  {t('masterArena.banners.grantAndClose')}
                 </button>
                 <button
                   type="button"
@@ -460,21 +554,21 @@ export const ArenaMasterBanners = memo(function ArenaMasterBanners({
                       {
                         grantRewards: false,
                         cleanArena: true,
-                        logMessage: '🧹 Arena pulita al termine della lotta.',
+                        logMessage: t('masterArena.banners.cleanOnlyLogMessage'),
                       },
                       victoryCandidate.key,
                     )
                   }
                   className="rounded-lg border border-[var(--pr-accent-sky)]/50 bg-[var(--pr-chip-sky-bg)] px-3 py-1.5 text-xs font-semibold text-[var(--pr-accent-sky-text)] transition-colors hover:bg-[var(--pr-accent-sky)]/25 disabled:cursor-not-allowed disabled:opacity-50"
                 >
-                  🧹 Solo Pulisci Arena
+                  {t('masterArena.banners.cleanOnly')}
                 </button>
                 <button
                   type="button"
                   onClick={() => setDismissedVictoryKey(victoryCandidate.key)}
                   className="rounded-lg border border-[var(--pr-border-strong)] bg-[var(--pr-surface-inset)] px-3 py-1.5 text-xs font-semibold text-[var(--pr-text-muted)] transition-colors hover:bg-[var(--pr-surface-hover)]"
                 >
-                  Continua Scena (Ignora)
+                  {t('masterArena.banners.continueScene')}
                 </button>
               </div>
             </section>

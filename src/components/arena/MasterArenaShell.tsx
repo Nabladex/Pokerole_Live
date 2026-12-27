@@ -11,6 +11,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import battleSketchImg from '../../assets/corebook/sketches/battle.webp';
 import { resolveArenaTurnBannerState } from '../../engine';
 import { useRovingTablist } from '../../hooks/useRovingTablist';
+import { useI18n, type TranslationKey } from '../../i18n';
 import type { PendingReactionPrompt, WeatherId } from '../../types';
 import { ArenaBattleHud, ArenaCombatLogSection } from './ArenaBattleHud';
 import { ArenaMasterBanners } from './ArenaMasterBanners';
@@ -41,11 +42,14 @@ import { useArenaActionControllers } from './useArenaActionControllers';
 import { useArenaDerivedState } from './useArenaDerivedState';
 import { useMasterArenaDerivedState } from './useMasterArenaDerivedState';
 
-const MASTER_ARENA_TABS: ReadonlyArray<{ id: MasterArenaTabId; label: string }> = [
-  { id: 'fight', label: '⚔️ Lotta' },
-  { id: 'switch', label: '🔄 Cambio' },
-  { id: 'actions', label: '🛡️ Azioni & Cattura' },
-  { id: 'controls', label: '⚙️ Campo & Regole' },
+const MASTER_ARENA_TABS: ReadonlyArray<{
+  id: MasterArenaTabId;
+  labelKey: TranslationKey;
+}> = [
+  { id: 'fight', labelKey: 'masterArena.tabs.fight' },
+  { id: 'switch', labelKey: 'masterArena.tabs.switch' },
+  { id: 'actions', labelKey: 'masterArena.tabs.actions' },
+  { id: 'controls', labelKey: 'masterArena.tabs.controls' },
 ];
 const MASTER_ARENA_TAB_IDS: readonly MasterArenaTabId[] = [
   'fight',
@@ -71,6 +75,7 @@ function resetPendingAutoRollInitiative(): void {
 }
 
 export function MasterArenaShell({ data }: ArenaTabProps) {
+  const { t } = useI18n();
   const derived = useArenaDerivedState(data);
   const {
     koNpcPrompt,
@@ -674,16 +679,18 @@ export function MasterArenaShell({ data }: ArenaTabProps) {
     activeTurnEntry &&
     activeTurnEntry.entityKind !== 'trainer'
       ? [
-          activeTurnMonForBanner?.flinched ? 'Tentennato' : null,
+          activeTurnMonForBanner?.flinched
+            ? t('masterArena.blocking.flinched')
+            : null,
           (activeTurnEntry.refId === attackerRefId &&
             Boolean(activeBattlefield.attackerMustRecharge)) ||
           (activeTurnEntry.refId === defenderRefId &&
             Boolean(activeBattlefield.defenderMustRecharge))
-            ? 'In Ricarica'
+            ? t('masterArena.blocking.recharging')
             : null,
         ]
           .filter(Boolean)
-          .join(' e ') || null
+          .join(t('masterArena.blocking.joinAnd')) || null
       : null;
 
   const combatantCount = isLive
@@ -1592,10 +1599,10 @@ export function MasterArenaShell({ data }: ArenaTabProps) {
       <div className="flex flex-wrap items-center justify-between gap-2.5 rounded-xl border border-[#232323] bg-[#3C3C3B] px-3.5 py-2.5 text-[#F1F1F3] shadow-sm">
         <div className="flex flex-wrap items-center gap-2">
           <h1 className="font-display text-base font-extrabold tracking-tight text-white sm:text-lg">
-            Arena Master
+            {t('masterArena.title')}
           </h1>
           <span className="font-mono-num rounded-md border border-[#A67213]/60 bg-[#D99B26]/20 px-2 py-0.5 text-[11px] font-bold text-[#F9EAC7]">
-            Round {activeArena.round}
+            {t('masterArena.round', { round: activeArena.round })}
           </span>
           {isLive && (
             <span
@@ -1606,7 +1613,9 @@ export function MasterArenaShell({ data }: ArenaTabProps) {
               }`}
               title={
                 liveBattle?.lastActorName
-                  ? `Ultima azione: ${liveBattle.lastActorName}`
+                  ? t('masterArena.lastActionTitle', {
+                      actor: liveBattle.lastActorName,
+                    })
                   : undefined
               }
             >
@@ -1619,7 +1628,8 @@ export function MasterArenaShell({ data }: ArenaTabProps) {
                 <WifiOff className="h-3 w-3 text-[#FBBF24]" aria-hidden="true" />
               )}
               <span>
-                Live <code className="font-mono-num font-bold">{roomCode}</code>
+                {t('masterArena.liveLabel')}{' '}
+                <code className="font-mono-num font-bold">{roomCode}</code>
               </span>
               <span className="inline-flex items-center gap-0.5 opacity-85">
                 <Users className="h-3 w-3" aria-hidden="true" />
@@ -1637,7 +1647,7 @@ export function MasterArenaShell({ data }: ArenaTabProps) {
         <div className="flex flex-wrap items-center gap-1.5">
           <div className="flex items-center gap-1 rounded-lg border border-[var(--pr-border)] bg-[var(--pr-surface)] px-2 py-1 text-xs">
             <label htmlFor="arena-weather" className="text-[var(--pr-text-muted)]">
-              Meteo:
+              {t('masterArena.weatherLabel')}
             </label>
             <select
               id="arena-weather"
@@ -1648,11 +1658,21 @@ export function MasterArenaShell({ data }: ArenaTabProps) {
               }}
               className="pr-focus-ring min-h-6 rounded-sm bg-transparent font-medium text-[var(--pr-text)]"
             >
-              <option value="none" className="bg-[var(--pr-surface)]">Normale</option>
-              <option value="sunny" className="bg-[var(--pr-surface)]">Sole</option>
-              <option value="rain" className="bg-[var(--pr-surface)]">Pioggia</option>
-              <option value="sandstorm" className="bg-[var(--pr-surface)]">Terrempesta</option>
-              <option value="hail" className="bg-[var(--pr-surface)]">Grandine / Neve</option>
+              <option value="none" className="bg-[var(--pr-surface)]">
+                {t('masterArena.weather.none')}
+              </option>
+              <option value="sunny" className="bg-[var(--pr-surface)]">
+                {t('masterArena.weather.sunny')}
+              </option>
+              <option value="rain" className="bg-[var(--pr-surface)]">
+                {t('masterArena.weather.rain')}
+              </option>
+              <option value="sandstorm" className="bg-[var(--pr-surface)]">
+                {t('masterArena.weather.sandstorm')}
+              </option>
+              <option value="hail" className="bg-[var(--pr-surface)]">
+                {t('masterArena.weather.hail')}
+              </option>
             </select>
             {activeWeather !== 'none' && weatherRoundsLeft > 0 && (
               <span className="font-mono-num rounded bg-[var(--pr-chip-sky-bg)] px-1 py-0.5 text-[10px] font-bold text-[var(--pr-accent-sky-text)]">
@@ -1671,10 +1691,10 @@ export function MasterArenaShell({ data }: ArenaTabProps) {
               else swapArenaCombatants();
             }}
             className="pr-btn-secondary px-2.5 py-1 text-xs"
-            title="Inverti Attaccante e Bersaglio"
+            title={t('masterArena.swapTitle')}
           >
             <ArrowLeftRight className="h-3.5 w-3.5" aria-hidden="true" />
-            <span>Inverti</span>
+            <span>{t('masterArena.swap')}</span>
           </button>
 
           <button
@@ -1683,16 +1703,17 @@ export function MasterArenaShell({ data }: ArenaTabProps) {
             className="pr-target-min inline-flex items-center gap-1 rounded-lg bg-[var(--pr-accent-gold)] px-2.5 py-1 text-xs font-bold text-[var(--pr-on-gold)] hover:bg-[var(--pr-accent-gold)]/90"
           >
             <RefreshCw className="h-3.5 w-3.5" aria-hidden="true" />
-            <span>Fine Round</span>
+            <span>{t('masterArena.endRound')}</span>
           </button>
 
           <div
             className="ml-2 flex items-center gap-1.5 border-l border-white/20 pl-2.5"
             data-reset-guard="master-header"
           >
+            {/* 2-step reset confirmation guard (Conferma Reset / Annulla) */}
             {confirmingReset ? (
               <fieldset
-                aria-label="Conferma reset scontro"
+                aria-label={t('masterArena.confirmResetGroupAria')}
                 className="inline-flex items-center gap-1.5 rounded-lg border border-[var(--pr-accent-crimson)]/60 bg-[var(--pr-accent-crimson)]/20 px-2 py-0.5"
               >
                 <button
@@ -1703,14 +1724,14 @@ export function MasterArenaShell({ data }: ArenaTabProps) {
                   }}
                   className="pr-target-min inline-flex items-center rounded-md bg-[var(--pr-accent-crimson)] px-2.5 py-1 text-xs font-extrabold text-[var(--pr-on-crimson)] hover:opacity-90"
                 >
-                  Conferma Reset
+                  {t('masterArena.confirmReset')}
                 </button>
                 <button
                   type="button"
                   onClick={() => setConfirmingReset(false)}
                   className="pr-btn-secondary px-2 py-1 text-xs"
                 >
-                  Annulla
+                  {t('common.cancel')}
                 </button>
               </fieldset>
             ) : (
@@ -1719,7 +1740,7 @@ export function MasterArenaShell({ data }: ArenaTabProps) {
                 onClick={() => setConfirmingReset(true)}
                 className="pr-btn-secondary border-[var(--pr-accent-crimson)]/40 px-2.5 py-1 text-xs text-[#FCA5A5] hover:border-[var(--pr-accent-crimson)]/70"
               >
-                Reset
+                {t('masterArena.reset')}
               </button>
             )}
           </div>
@@ -1741,7 +1762,7 @@ export function MasterArenaShell({ data }: ArenaTabProps) {
           <button
             type="button"
             onClick={clearResolveHitError}
-            aria-label="Chiudi avviso errore risoluzione colpo"
+            aria-label={t('masterArena.dismissResolveHitErrorAria')}
             className="pr-target-min pr-focus-ring inline-flex shrink-0 items-center justify-center rounded-md p-1 text-[var(--pr-text-muted)] hover:bg-[var(--pr-surface-hover)] hover:text-[var(--pr-text)]"
           >
             <X className="h-3.5 w-3.5" aria-hidden="true" />
@@ -1760,10 +1781,10 @@ export function MasterArenaShell({ data }: ArenaTabProps) {
       <ArenaCombatLogSection ctx={combatLogCtx} />
 
       {/* PLANCIA AZIONI MASTER — 4 TAB ORIZZONTALI */}
-      <nav aria-label="Console di battaglia Master">
+      <nav aria-label={t('masterArena.consoleNavAria')}>
         <div
           role="tablist"
-          aria-label="Console di battaglia Master"
+          aria-label={t('masterArena.consoleNavAria')}
           className="grid grid-cols-2 gap-1.5 rounded-2xl border border-[var(--pr-border)] bg-[var(--pr-surface-inset)] p-1.5 sm:grid-cols-4"
         >
           {MASTER_ARENA_TABS.map((tab) => {
@@ -1780,7 +1801,7 @@ export function MasterArenaShell({ data }: ArenaTabProps) {
                     : 'text-[var(--pr-text-muted)] hover:bg-[var(--pr-surface-hover)] hover:text-[var(--pr-text)]'
                 }`}
               >
-                {tab.label}
+                {t(tab.labelKey)}
               </button>
             );
           })}

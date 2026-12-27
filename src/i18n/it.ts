@@ -1061,6 +1061,148 @@ export const itMessages = {
   'team.addModal.initialRankLabel': 'Rango Iniziale',
   'team.addModal.abilityLabel': 'Abilità',
   'team.addModal.submit': 'Aggiungi in Squadra',
+
+  // Arena Shell & Idle Entry
+  'arena.loadingView': 'Caricamento vista...',
+  'arena.liveRoom': 'Stanza Live {code}',
+  'arena.status.reconnecting': 'Riconnessione in corso...',
+  'arena.status.connected': 'Connesso',
+  'arena.status.offline': 'Offline',
+  'arena.idle.quickStartAria': 'Avvio rapido Arena',
+  'arena.idle.statusAria': 'Stato Arena',
+  'arena.idle.noBattleTitle': 'Nessuna battaglia in corso',
+  'arena.idle.masterDesc':
+    "Avvia uno scontro rapido in 1 clic oppure invia un selvatico, un'orda o un PNG dal Pannello Master per aprire automaticamente l'Arena.",
+  'arena.idle.playerWaitingDesc':
+    'In attesa che il Master avvii uno scontro in Arena. Appena inizierà una lotta, vedrai il pallino rosso pulsante sul tab Arena e il campo si aprirà automaticamente.',
+  'arena.idle.autoRollLabel': "Tira iniziativa automaticamente all'avvio",
+  'arena.idle.autoRollOnDesc':
+    'Avvia subito il Round 1 ordinando i combattenti per Iniziativa.',
+  'arena.idle.autoRollOffDesc':
+    'Disattivo: apre l’Arena in preparazione libera prima di tirare l’Iniziativa.',
+  'arena.idle.autoRollOnAria':
+    "Tira iniziativa automaticamente all'avvio: Attivo",
+  'arena.idle.autoRollOffAria':
+    "Tira iniziativa automaticamente all'avvio: Manuale",
+  'arena.idle.autoRollOn': 'Attivo',
+  'arena.idle.autoRollOff': 'Manuale',
+  'arena.idle.newBattle1v1': 'Nuova Lotta 1v1',
+  'arena.idle.newBattle1v1Desc':
+    'Duello classico uno contro uno o scontro rapido libero.',
+  'arena.idle.newBattleMulti': 'Nuova Lotta 2v2 / Orda',
+  'arena.idle.newBattleMultiDesc':
+    "Doppio in coppia o scontro contro un'orda.",
+  'arena.idle.horde': 'Orda',
+  'arena.idle.prepareMasterEncounters': 'Prepara Incontri Master',
+  'arena.idle.prepareMasterEncountersDesc':
+    'Genera selvatici o schiera un Allenatore PNG dal Pannello Master.',
+  'arena.idle.wilds': 'Selvatici',
+  'arena.idle.npc': 'PNG',
+  'arena.idle.livePlayersNotice':
+    'I giocatori vedranno automaticamente la battaglia appena la avvii.',
+  'arena.idle.masterRequestAria': 'Richiesta del Master in Arena',
+  'arena.idle.masterRequestTitle': 'Richiesta del Master — {label} ({subject})',
+  'arena.idle.subjectTrainer': 'Allenatore',
+  'arena.idle.subjectPokemon': 'Pokémon',
+  'arena.idle.dismissRequestAria': 'Chiudi richiesta del Master',
+  'arena.idle.reactionWaitingNote':
+    "L'Arena è in attesa: i tiri completi di combattimento non sono disponibili finché il Master non avvia una battaglia.",
+  'arena.idle.reactionOutcome': '{label} eseguita',
+  'arena.idle.reactionOutcomeWithActor': '{label} eseguita ({actor})',
+  'arena.idle.confirmReaction': 'Conferma {label}',
+  'arena.idle.switchPrompt':
+    'Scegli un Pokémon disponibile in squadra per completare la richiesta del Master.',
+  'arena.idle.switchEmpty':
+    'Nessun Pokémon disponibile (non KO) in squadra al momento.',
+
+  // Master Arena Shell & Banners
+  'masterArena.title': 'Arena Master',
+  'masterArena.round': 'Round {round}',
+  'masterArena.liveLabel': 'Live',
+  'masterArena.lastActionTitle': 'Ultima azione: {actor}',
+  'masterArena.weatherLabel': 'Meteo:',
+  'masterArena.weather.none': 'Normale',
+  'masterArena.weather.sunny': 'Sole',
+  'masterArena.weather.rain': 'Pioggia',
+  'masterArena.weather.sandstorm': 'Terrempesta',
+  'masterArena.weather.hail': 'Grandine / Neve',
+  'masterArena.swapTitle': 'Inverti Attaccante e Bersaglio',
+  'masterArena.swap': 'Inverti',
+  'masterArena.endRound': 'Fine Round',
+  'masterArena.confirmResetGroupAria': 'Conferma reset scontro',
+  'masterArena.confirmReset': 'Conferma Reset',
+  'masterArena.reset': 'Reset',
+  'masterArena.dismissResolveHitErrorAria':
+    'Chiudi avviso errore risoluzione colpo',
+  'masterArena.consoleNavAria': 'Console di battaglia Master',
+  'masterArena.tabs.fight': '⚔️ Lotta',
+  'masterArena.tabs.switch': '🔄 Cambio',
+  'masterArena.tabs.actions': '🛡️ Azioni & Cattura',
+  'masterArena.tabs.controls': '⚙️ Campo & Regole',
+  'masterArena.blocking.flinched': 'Tentennato',
+  'masterArena.blocking.recharging': 'In Ricarica',
+  'masterArena.blocking.joinAnd': ' e ',
+  'masterArena.banners.entryAbilitiesAria': "Abilità d'ingresso in campo",
+  'masterArena.banners.entersWith': 'entra in campo con',
+  'masterArena.banners.onTargets': 'su {targets}',
+  'masterArena.banners.apply': 'Applica',
+  'masterArena.banners.dismiss': 'Ignora',
+  'masterArena.banners.entryEffect.weather':
+    'attiva {weather} ({rounds} round).',
+  'masterArena.banners.entryEffect.terrain':
+    'attiva {terrain} ({rounds} round).',
+  'masterArena.banners.entryEffect.intimidate':
+    'applica −1 Forza (non cumulabile) agli avversari attivi.',
+  'masterArena.banners.entryEffect.intimidateImmune':
+    'gli avversari attivi sono immuni a Prepotenza.',
+  'masterArena.banners.entryEffect.download': 'aumenta +1 {stat}.',
+  'masterArena.banners.entryEffect.intrepidSword': 'aumenta +2 Forza.',
+  'masterArena.banners.entryEffect.dauntlessShield': 'aumenta +2 Difesa.',
+  'masterArena.banners.entryEffect.pressure':
+    'gli avversari spendono metà (arr. per eccesso) dei PV rimanenti.',
+  'masterArena.banners.entryEffect.frisk':
+    "rivela lo strumento tenuto dall'avversario.",
+  'masterArena.banners.entryEffect.trace':
+    "copia l'Abilità attiva dell'avversario.",
+  'masterArena.banners.entryEffect.imposter':
+    "si trasforma subito nell'avversario attivo.",
+  'masterArena.banners.entryEffect.orichalcumPulse':
+    'attiva Sole Cocente e potenzia Forza sotto il sole.',
+  'masterArena.banners.entryEffect.hadronEngine':
+    'attiva Campo Elettrico e potenzia Speciale sul Campo Elettrico.',
+  'masterArena.banners.multiKoAria': 'Subentro Multi-KO',
+  'masterArena.banners.multiKoTitle':
+    '🔄 Subentro Multi-KO ({count} Pokémon a 0 PS)',
+  'masterArena.banners.deployAllReplacements': '⚡ Schiera Tutti i Sostituti',
+  'masterArena.banners.sideAlly': 'Alleato',
+  'masterArena.banners.sideFoe': 'Avversario',
+  'masterArena.banners.replacementSelectAria': 'Sostituto per {name}',
+  'masterArena.banners.candidateOptionHp': '{name} ({hp} PS)',
+  'masterArena.banners.alreadySelectedSuffix': ' (già selezionato)',
+  'masterArena.banners.leaveEmptyOption': 'Lascia vuoto / non sostituire',
+  'masterArena.banners.npcKoAria': 'Cambio 1-clic squadra PNG',
+  'masterArena.banners.npcKoTitle':
+    '🔴 {pokemon} di {trainer} è KO! Manda il prossimo ({alive}/{total} disponibili)',
+  'masterArena.banners.hpRatio': 'PS {current}/{max}',
+  'masterArena.banners.victoryAria': 'Fine Lotta e Ricompense',
+  'masterArena.banners.victoryTitle': '🏆 Fine Lotta & Ricompense',
+  'masterArena.banners.npcRankSuffix': ' • Rango PNG: {rank}',
+  'masterArena.banners.encounterNpc': 'Lotta Allenatore PNG',
+  'masterArena.banners.encounterWild': 'Incontro Selvatico',
+  'masterArena.banners.pokedollarsLabel': '₽ Pokédollari',
+  'masterArena.banners.tpLabel': '+PA (Punti Allenamento)',
+  'masterArena.banners.recipientsLabel': 'Destinatari',
+  'masterArena.banners.localRecipientSummary':
+    '{trainer} ({count} Pokémon partecipanti)',
+  'masterArena.banners.cleanArenaCheckbox':
+    'Pulisci Turn Tracker, stati volatili, trasformazioni temporanee e modificatori di scena (preserva PS, PV e stati persistenti)',
+  'masterArena.banners.victoryLogMessage':
+    '🏆 Vittoria! {reason} (+₽{money}, +{tp} PA).',
+  'masterArena.banners.grantAndClose': '🏆 Assegna Ricompense & Chiudi Lotta',
+  'masterArena.banners.cleanOnlyLogMessage':
+    '🧹 Arena pulita al termine della lotta.',
+  'masterArena.banners.cleanOnly': '🧹 Solo Pulisci Arena',
+  'masterArena.banners.continueScene': 'Continua Scena (Ignora)',
 } as const;
 
 export type TranslationKey = keyof typeof itMessages;

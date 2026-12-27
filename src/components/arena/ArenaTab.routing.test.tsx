@@ -1,6 +1,25 @@
 import { renderToStaticMarkup } from 'react-dom/server';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+
+vi.mock('react', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('react')>();
+  return {
+    ...actual,
+    useSyncExternalStore: <T,>(
+      subscribe: (onStoreChange: () => void) => () => void,
+      getSnapshot: () => T,
+    ) => actual.useSyncExternalStore(subscribe, getSnapshot, getSnapshot),
+  };
+});
+
 import type { GameData } from '../../hooks/useGameData';
+import { enMessages } from '../../i18n/en';
+import {
+  resetEnMessagesForTests,
+  resetLanguageStoreForTests,
+  setEnMessagesForTests,
+  setLanguage,
+} from '../../i18n';
 import type {
   MoveData,
   PokemonInstance,
@@ -105,8 +124,10 @@ import arenaTabSource from '../ArenaTab.tsx?raw';
 import masterArenaShellSource from './MasterArenaShell.tsx?raw';
 import playerArenaShellSource from './PlayerArenaShell.tsx?raw';
 import { ArenaTab } from '../ArenaTab';
+import { ArenaMasterBanners } from './ArenaMasterBanners';
 import { MasterArenaShell } from './MasterArenaShell';
 import { PlayerArenaShell } from './PlayerArenaShell';
+import type { ArenaMasterBannersCtx } from './masterUiTypes';
 import { useGameStore } from '../../store/useGameStore';
 import { useRoomStore } from '../../store/useRoomStore';
 
@@ -300,6 +321,9 @@ function seedActiveBattle(uiRole: 'player' | 'master') {
 describe('ArenaTab role routing, lazy shell isolation, and Master hook gating', () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    resetLanguageStoreForTests();
+    resetEnMessagesForTests();
+    setLanguage('it');
     vi.spyOn(useGameStore, 'getInitialState').mockImplementation(() =>
       useGameStore.getState(),
     );
@@ -320,6 +344,8 @@ describe('ArenaTab role routing, lazy shell isolation, and Master hook gating', 
   });
 
   afterEach(() => {
+    resetLanguageStoreForTests();
+    resetEnMessagesForTests();
     vi.restoreAllMocks();
   });
 
@@ -406,5 +432,135 @@ describe('ArenaTab role routing, lazy shell isolation, and Master hook gating', 
     expect(spies.computeSelectedMoveFormulaPills).toHaveBeenCalled();
     expect(spies.calculateCaptureParameters).toHaveBeenCalled();
     expect(spies.advanceTurn).toHaveBeenCalled();
+  });
+
+  it('renders ArenaTab live idle header and MasterArenaShell controls in English when language is en', () => {
+    setEnMessagesForTests(enMessages);
+    setLanguage('en');
+
+    const data = makeGameData();
+    useGameStore.setState((state) => ({
+      ...state,
+      uiRole: 'master',
+      arena: {
+        ...state.arena,
+        battleStatus: 'idle',
+      },
+    }));
+    useRoomStore.setState({
+      status: 'connected',
+      roomCode: 'ABCD',
+      role: 'master',
+      playerId: 'master-1',
+      isOnline: true,
+      roomDoc: {
+        arena: { battleStatus: 'idle' },
+        players: {},
+      } as unknown as ReturnType<typeof useRoomStore.getState>['roomDoc'],
+    });
+
+    const idleHtml = renderToStaticMarkup(<ArenaTab data={data} />);
+    expect(idleHtml).toContain('Live Room ABCD');
+    expect(idleHtml).toContain('Connected');
+    expect(idleHtml).toContain('No battle in progress');
+    expect(idleHtml).toContain('New 1v1 Battle');
+
+    useRoomStore.setState({
+      status: 'disconnected',
+      roomCode: null,
+      role: null,
+      roomDoc: null,
+    });
+    seedActiveBattle('master');
+    const shellHtml = renderToStaticMarkup(<MasterArenaShell data={data} />);
+    expect(shellHtml).toContain('Master Arena');
+    expect(shellHtml).toContain('Weather:');
+    expect(shellHtml).toContain('Swap');
+    expect(shellHtml).toContain('End Round');
+    expect(shellHtml).toContain('⚔️ Fight');
+    expect(shellHtml).toContain('🔄 Switch');
+    expect(shellHtml).toContain('🛡️ Actions &amp; Capture');
+    expect(shellHtml).toContain('⚙️ Field &amp; Rules');
+  });
+
+  it('renders ArenaMasterBanners in English with localized ability, rank, and reward labels', () => {
+    setEnMessagesForTests(enMessages);
+    setLanguage('en');
+
+    const data = makeGameData();
+    data.abilitiesMap = {
+      prepotenza: {
+        id: 'prepotenza',
+        name: 'Intimidate',
+        nameIt: 'Prepotenza',
+        effectIt: '',
+      } as unknown as GameData['abilitiesMap'][string],
+    };
+
+    const ctx = {
+      data,
+      trainer: { name: 'Red' },
+      isLive: false,
+      activeDefenseMode: 'simple',
+      activeWeather: 'none',
+      activeBattlefield: { terrain: 'none' },
+      pendingEntryAbilities: [
+        {
+          id: 'entry-1',
+          combatantRefId: 'pk-ally',
+          pokemonId: 'pk-ally',
+          pokemonName: 'Growlithe',
+          side: 'attacker',
+          abilityId: 'prepotenza',
+          abilityNameIt: 'Prepotenza',
+          effectKind: 'intimidate',
+          summaryIt: 'Growlithe (Prepotenza): applica −1 Forza agli avversari.',
+        },
+      ],
+      victoryFormOverrides: null,
+      setVictoryFormOverrides: vi.fn(),
+      koNpcPrompt: null,
+      roomPlayersList: [],
+      defaultVictoryPlayerIds: [],
+      victoryCandidate: {
+        key: 'vic-1',
+        reasonLabel: 'All NPC Pokémon fainted',
+        summary: {
+          encounterKind: 'npc',
+          npcRank: 'ace',
+          suggestedMoney: 300,
+          suggestedTrainingPoints: 2,
+          grantVictory: true,
+          participantPokemonIds: ['pk-ally'],
+        },
+      },
+      dismissedVictoryKey: null,
+      setDismissedVictoryKey: vi.fn(),
+      setMultiKoSelections: vi.fn(),
+      victoryBusy: false,
+      entryAbilityBusyId: null,
+      multiKoBusy: false,
+      combatantsById: {},
+      battleSides: { format: '1v1', allies: [], foes: [] },
+      multiKoQueue: [],
+      effectiveMultiKoSelections: {},
+      handleApplyPendingEntryAbility: vi.fn(),
+      handleDismissPendingEntryAbility: vi.fn(),
+      handleDeployNpcReplacement: vi.fn(),
+      handleCompleteBattleWithRewards: vi.fn(),
+      handleDeployAllMultiKoReplacements: vi.fn(),
+    } as unknown as ArenaMasterBannersCtx;
+
+    const html = renderToStaticMarkup(<ArenaMasterBanners ctx={ctx} />);
+    expect(html).toContain('enters the field with');
+    expect(html).toContain('Intimidate');
+    expect(html).toContain('applies −1 Strength (non-stacking) to active foes.');
+    expect(html).toContain('Apply');
+    expect(html).toContain('Dismiss');
+    expect(html).toContain('Battle End &amp; Rewards');
+    expect(html).toContain('NPC Rank: Ace');
+    expect(html).toContain('NPC Trainer Battle');
+    expect(html).toContain('+TP (Training Points)');
+    expect(html).toContain('Grant Rewards &amp; End Battle');
   });
 });

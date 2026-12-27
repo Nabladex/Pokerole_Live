@@ -1,6 +1,7 @@
 import { Radio, WifiOff } from 'lucide-react';
 import { Suspense, lazy, useMemo } from 'react';
 import { normalizeTrainer } from '../engine';
+import { useI18n } from '../i18n';
 import { makeCombatantRef } from '../services/roomHelpers';
 import { useGameStore } from '../store/useGameStore';
 import { useRoomStore } from '../store/useRoomStore';
@@ -22,6 +23,7 @@ const MasterArenaShell = lazy(() =>
 );
 
 function ArenaViewFallback() {
+  const { t } = useI18n();
   return (
     <output
       aria-live="polite"
@@ -31,12 +33,13 @@ function ArenaViewFallback() {
         size={28}
         className="animate-pulse text-[var(--pr-accent-crimson-text)]"
       />
-      <span className="text-xs font-medium">Caricamento vista...</span>
+      <span className="text-xs font-medium">{t('arena.loadingView')}</span>
     </output>
   );
 }
 
 export function ArenaTab(props: ArenaTabProps) {
+  const { t } = useI18n();
   const {
     pendingArenaRequest = null,
     onCompleteMasterRequest,
@@ -110,14 +113,14 @@ export function ArenaTab(props: ArenaTabProps) {
                   aria-hidden="true"
                 />
               )}
-              Stanza Live {roomCode}
+              {t('arena.liveRoom', { code: roomCode ?? '' })}
             </span>
             <span className="text-[var(--pr-text-muted)]">
               {roomStatus === 'reconnecting'
-                ? 'Riconnessione in corso...'
+                ? t('arena.status.reconnecting')
                 : roomIsOnline
-                  ? 'Connesso'
-                  : 'Offline'}
+                  ? t('arena.status.connected')
+                  : t('arena.status.offline')}
             </span>
           </div>
         )}

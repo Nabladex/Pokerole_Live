@@ -1059,4 +1059,143 @@ export const enMessages: Record<TranslationKey, string> = {
   'team.addModal.initialRankLabel': 'Starting Rank',
   'team.addModal.abilityLabel': 'Ability',
   'team.addModal.submit': 'Add to Team',
+
+  // Arena Shell & Idle Entry
+  'arena.loadingView': 'Loading view...',
+  'arena.liveRoom': 'Live Room {code}',
+  'arena.status.reconnecting': 'Reconnecting...',
+  'arena.status.connected': 'Connected',
+  'arena.status.offline': 'Offline',
+  'arena.idle.quickStartAria': 'Arena quick start',
+  'arena.idle.statusAria': 'Arena status',
+  'arena.idle.noBattleTitle': 'No battle in progress',
+  'arena.idle.masterDesc':
+    'Start a 1-click quick battle or send a wild Pokémon, horde, or NPC from the Master Panel to open the Arena automatically.',
+  'arena.idle.playerWaitingDesc':
+    'Waiting for the Master to start an Arena battle. As soon as combat begins, the pulsing red dot will appear on the Arena tab and the battlefield will open automatically.',
+  'arena.idle.autoRollLabel': 'Auto-roll initiative on start',
+  'arena.idle.autoRollOnDesc':
+    'Starts Round 1 immediately, sorting combatants by Initiative.',
+  'arena.idle.autoRollOffDesc':
+    'Off: opens the Arena in free setup mode before rolling Initiative.',
+  'arena.idle.autoRollOnAria': 'Auto-roll initiative on start: Active',
+  'arena.idle.autoRollOffAria': 'Auto-roll initiative on start: Manual',
+  'arena.idle.autoRollOn': 'Active',
+  'arena.idle.autoRollOff': 'Manual',
+  'arena.idle.newBattle1v1': 'New 1v1 Battle',
+  'arena.idle.newBattle1v1Desc':
+    'Classic one-on-one duel or open quick encounter.',
+  'arena.idle.newBattleMulti': 'New 2v2 / Horde Battle',
+  'arena.idle.newBattleMultiDesc':
+    'Doubles match or battle against a wild horde.',
+  'arena.idle.horde': 'Horde',
+  'arena.idle.prepareMasterEncounters': 'Prepare Master Encounters',
+  'arena.idle.prepareMasterEncountersDesc':
+    'Generate wild Pokémon or deploy an NPC Trainer from the Master Panel.',
+  'arena.idle.wilds': 'Wild Pokémon',
+  'arena.idle.npc': 'NPC',
+  'arena.idle.livePlayersNotice':
+    'Players will automatically see the battle as soon as you start it.',
+  'arena.idle.masterRequestAria': 'Master Arena request',
+  'arena.idle.masterRequestTitle': 'Master Request — {label} ({subject})',
+  'arena.idle.subjectTrainer': 'Trainer',
+  'arena.idle.subjectPokemon': 'Pokémon',
+  'arena.idle.dismissRequestAria': 'Dismiss Master request',
+  'arena.idle.reactionWaitingNote':
+    'The Arena is idle: full combat rolls are unavailable until the Master starts a battle.',
+  'arena.idle.reactionOutcome': '{label} completed',
+  'arena.idle.reactionOutcomeWithActor': '{label} completed ({actor})',
+  'arena.idle.confirmReaction': 'Confirm {label}',
+  'arena.idle.switchPrompt':
+    'Choose an available Pokémon in your team to complete the Master request.',
+  'arena.idle.switchEmpty':
+    'No available (non-fainted) Pokémon in your team right now.',
+
+  // Master Arena Shell & Banners
+  'masterArena.title': 'Master Arena',
+  'masterArena.round': 'Round {round}',
+  'masterArena.liveLabel': 'Live',
+  'masterArena.lastActionTitle': 'Last action: {actor}',
+  'masterArena.weatherLabel': 'Weather:',
+  'masterArena.weather.none': 'Clear',
+  'masterArena.weather.sunny': 'Sunny',
+  'masterArena.weather.rain': 'Rain',
+  'masterArena.weather.sandstorm': 'Sandstorm',
+  'masterArena.weather.hail': 'Hail / Snow',
+  'masterArena.swapTitle': 'Swap Attacker and Target',
+  'masterArena.swap': 'Swap',
+  'masterArena.endRound': 'End Round',
+  'masterArena.confirmResetGroupAria': 'Confirm encounter reset',
+  'masterArena.confirmReset': 'Confirm Reset',
+  'masterArena.reset': 'Reset',
+  'masterArena.dismissResolveHitErrorAria': 'Dismiss hit resolution error alert',
+  'masterArena.consoleNavAria': 'Master battle console',
+  'masterArena.tabs.fight': '⚔️ Fight',
+  'masterArena.tabs.switch': '🔄 Switch',
+  'masterArena.tabs.actions': '🛡️ Actions & Capture',
+  'masterArena.tabs.controls': '⚙️ Field & Rules',
+  'masterArena.blocking.flinched': 'Flinched',
+  'masterArena.blocking.recharging': 'Recharging',
+  'masterArena.blocking.joinAnd': ' and ',
+  'masterArena.banners.entryAbilitiesAria': 'Entry abilities',
+  'masterArena.banners.entersWith': 'enters the field with',
+  'masterArena.banners.onTargets': 'on {targets}',
+  'masterArena.banners.apply': 'Apply',
+  'masterArena.banners.dismiss': 'Dismiss',
+  'masterArena.banners.entryEffect.weather':
+    'activates {weather} ({rounds} rounds).',
+  'masterArena.banners.entryEffect.terrain':
+    'activates {terrain} ({rounds} rounds).',
+  'masterArena.banners.entryEffect.intimidate':
+    'applies −1 Strength (non-stacking) to active foes.',
+  'masterArena.banners.entryEffect.intimidateImmune':
+    'active foes are immune to Intimidate.',
+  'masterArena.banners.entryEffect.download': 'raises +1 {stat}.',
+  'masterArena.banners.entryEffect.intrepidSword': 'raises +2 Strength.',
+  'masterArena.banners.entryEffect.dauntlessShield': 'raises +2 Defense.',
+  'masterArena.banners.entryEffect.pressure':
+    'foes spend half (rounded up) of their remaining Will.',
+  'masterArena.banners.entryEffect.frisk':
+    "reveals the opponent's held item.",
+  'masterArena.banners.entryEffect.trace':
+    "copies the opponent's active Ability.",
+  'masterArena.banners.entryEffect.imposter':
+    'transforms immediately into the active opponent.',
+  'masterArena.banners.entryEffect.orichalcumPulse':
+    'activates Sunny weather and boosts Strength in sunlight.',
+  'masterArena.banners.entryEffect.hadronEngine':
+    'activates Electric Terrain and boosts Special on Electric Terrain.',
+  'masterArena.banners.multiKoAria': 'Multi-KO Replacements',
+  'masterArena.banners.multiKoTitle':
+    '🔄 Multi-KO Replacements ({count} Pokémon at 0 HP)',
+  'masterArena.banners.deployAllReplacements': '⚡ Deploy All Replacements',
+  'masterArena.banners.sideAlly': 'Ally',
+  'masterArena.banners.sideFoe': 'Foe',
+  'masterArena.banners.replacementSelectAria': 'Replacement for {name}',
+  'masterArena.banners.candidateOptionHp': '{name} ({hp} HP)',
+  'masterArena.banners.alreadySelectedSuffix': ' (already selected)',
+  'masterArena.banners.leaveEmptyOption': 'Leave empty / do not replace',
+  'masterArena.banners.npcKoAria': '1-click NPC team switch',
+  'masterArena.banners.npcKoTitle':
+    "🔴 {trainer}'s {pokemon} fainted! Send the next one ({alive}/{total} available)",
+  'masterArena.banners.hpRatio': 'HP {current}/{max}',
+  'masterArena.banners.victoryAria': 'Battle End & Rewards',
+  'masterArena.banners.victoryTitle': '🏆 Battle End & Rewards',
+  'masterArena.banners.npcRankSuffix': ' • NPC Rank: {rank}',
+  'masterArena.banners.encounterNpc': 'NPC Trainer Battle',
+  'masterArena.banners.encounterWild': 'Wild Encounter',
+  'masterArena.banners.pokedollarsLabel': '₽ Pokédollars',
+  'masterArena.banners.tpLabel': '+TP (Training Points)',
+  'masterArena.banners.recipientsLabel': 'Recipients',
+  'masterArena.banners.localRecipientSummary':
+    '{trainer} ({count} participating Pokémon)',
+  'masterArena.banners.cleanArenaCheckbox':
+    'Clear Turn Tracker, volatile statuses, temporary transformations, and scene modifiers (preserves HP, Will, and persistent statuses)',
+  'masterArena.banners.victoryLogMessage':
+    '🏆 Victory! {reason} (+₽{money}, +{tp} TP).',
+  'masterArena.banners.grantAndClose': '🏆 Grant Rewards & End Battle',
+  'masterArena.banners.cleanOnlyLogMessage':
+    '🧹 Arena cleared at the end of battle.',
+  'masterArena.banners.cleanOnly': '🧹 Clear Arena Only',
+  'masterArena.banners.continueScene': 'Continue Scene (Dismiss)',
 };
