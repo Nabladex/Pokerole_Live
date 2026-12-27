@@ -68,6 +68,10 @@ export function getNextRank(rank: RankId): RankId | null {
   return RANK_ORDER[idx + 1] ?? null;
 }
 
+export function getTrainerAttributeCap(rank?: RankId): number {
+  return 5 + getRankConfig(rank).attributeLimitBonus;
+}
+
 export const MAX_COMBAT_STAT = 10;
 
 export function clampCombatStat(
@@ -237,6 +241,14 @@ export function getEffectivePhysicalAttribute(
     ) {
       abilityDexBonus += 2;
     }
+    // ITA Corebook p. 579: Piedisvelti (Quick Feet) grants +2 Dexterity under any permanent
+    // status problem and prevents the effects of Paralysis.
+    const hasQuickFeetStatus =
+      hasAbility(pokemon, 'piedisvelti', 'quick-feet') &&
+      hasPermanentStatusProblem(pokemon.statuses);
+    if (hasQuickFeetStatus) {
+      abilityDexBonus += 2;
+    }
     // ITA Corebook p. 79: positive Dex bonuses (weather/terrain/Tailwind/Gigamax) apply
     // BEFORE Paralysis (−2) so a paralyzed Pokémon does not lose its speed bonuses.
     let val = clampCombatStat(
@@ -244,7 +256,10 @@ export function getEffectivePhysicalAttribute(
       statCap,
     );
     // ITA Corebook p. 90: Paralysis stacks with other reductions and can lower Dexterity down to 0.
-    if ((pokemon.statuses ?? []).some((s) => s.id === 'paralysis')) {
+    if (
+      !hasQuickFeetStatus &&
+      (pokemon.statuses ?? []).some((s) => s.id === 'paralysis')
+    ) {
       val = Math.max(0, val - 2);
     }
     return val;

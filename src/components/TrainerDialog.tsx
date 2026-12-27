@@ -17,6 +17,7 @@ import {
   TRAINER_SKILL_GROUPS,
   calculateTrainerDerivedStats,
   evaluateTrainerRankPromotion,
+  getTrainerAttributeCap,
   normalizeTrainer,
 } from '../engine';
 import {
@@ -250,6 +251,7 @@ export function TrainerDialog({ open, onClose: onCloseProp }: TrainerDialogProps
     () => calculateTrainerDerivedStats(trainer, activeDefenseMode),
     [trainer, activeDefenseMode],
   );
+  const attrCap = getTrainerAttributeCap(trainer.rank);
   const promo = useMemo(
     () =>
       evaluateTrainerRankPromotion(
@@ -1012,7 +1014,7 @@ export function TrainerDialog({ open, onClose: onCloseProp }: TrainerDialogProps
                       label={getLocalizedAttributeLabel(key, lang)}
                       value={trainer[key]}
                       min={1}
-                      max={5}
+                      max={attrCap}
                       onChange={(next) => updateTrainer({ [key]: next })}
                     />
                   ))}
@@ -1053,7 +1055,7 @@ export function TrainerDialog({ open, onClose: onCloseProp }: TrainerDialogProps
                         label={getLocalizedAttributeLabel(key, lang)}
                         value={cur}
                         min={1}
-                        max={5}
+                        max={attrCap}
                         icon={
                           <ContestCategoryIcon
                             category={key}

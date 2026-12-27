@@ -22,6 +22,7 @@ import {
   normalizePokemonEgg,
   normalizeTrainer,
   type CreateExtendedCheckInput,
+  type RareCandyTargetAttribute,
 } from '../../engine';
 import { normalizeSceneClock } from '../../engine/sceneClock';
 import type {
@@ -34,7 +35,6 @@ import type {
   ManualNewDayOptions,
   ManualNewDayReport,
   MoveData,
-  PhysicalAttributeKey,
   PokemonEgg,
   PokemonInstance,
   PokemonSpecies,
@@ -69,7 +69,7 @@ export interface RoomVitaminPayload {
   defenseMode: DefenseRuleMode;
   allowMasterOverride?: boolean;
   consumeFromBag?: boolean;
-  targetAttribute?: PhysicalAttributeKey;
+  targetAttribute?: RareCandyTargetAttribute;
 }
 
 export function applyVitaminInRoomDoc(
@@ -257,7 +257,7 @@ export interface RoomBagItemPayload {
   defenseMode: DefenseRuleMode;
   inBattle?: boolean;
   consumeFromBag?: boolean;
-  targetAttribute?: PhysicalAttributeKey;
+  targetAttribute?: RareCandyTargetAttribute;
   /** When true (non-Master callers), restrict target lookup to actorPlayerId's own team. */
   restrictToActorTeam?: boolean;
 }

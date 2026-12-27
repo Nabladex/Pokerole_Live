@@ -17,6 +17,8 @@ import {
   findPreEvolutionSpecies,
   getEffectiveAttributeMax,
   getEffectiveAttributeMin,
+  getEffectiveSocialAttributeMax,
+  getEffectiveSocialAttributeMin,
   getEvolutionReadiness,
   getInventoryCount,
   getNextRank,
@@ -33,6 +35,7 @@ import {
   runCampRest,
   type EvolutionReadinessResult,
   type RankUpResult,
+  type RareCandyTargetAttribute,
   type TrainerTrainingAttributeKey,
 } from '../../engine';
 import {
@@ -1123,9 +1126,15 @@ export function useTeamTabController(data: GameData) {
 
   const handleChangeSocial = (key: SocialAttributeKey, delta: number) => {
     if (!selectedPokemon || !spending) return;
+    const minVal = getEffectiveSocialAttributeMin(selectedPokemon, key);
+    const maxVal = getEffectiveSocialAttributeMax(
+      selectedPokemon.rank,
+      key,
+      selectedPokemon,
+    );
     const curVal = selectedPokemon.socialAttributes?.[key] ?? 1;
     const nextVal = curVal + delta;
-    if (nextVal < 1 || nextVal > 5) return;
+    if (nextVal < minVal || nextVal > maxVal) return;
     if (delta > 0 && spending.socialPointsRemaining <= 0) return;
 
     updatePokemon(selectedPokemon.instanceId, (prev) => ({
@@ -1264,7 +1273,7 @@ export function useTeamTabController(data: GameData) {
   };
 
   const [rareCandyAttr, setRareCandyAttr] =
-    useState<PhysicalAttributeKey>('strength');
+    useState<RareCandyTargetAttribute>('strength');
 
   const ownedVitamins = useMemo(
     () =>
@@ -1284,7 +1293,7 @@ export function useTeamTabController(data: GameData) {
 
   const handleQuickUseVitamin = async (
     item: ItemData,
-    targetAttribute?: PhysicalAttributeKey,
+    targetAttribute?: RareCandyTargetAttribute,
   ) => {
     if (!selectedPokemon || !selectedSpecies || vitaminBusy) return;
     const allowOverride = effectiveMasterVitaminOverride;

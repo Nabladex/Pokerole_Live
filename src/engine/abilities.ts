@@ -191,6 +191,7 @@ const ABILITY_ID_ALIASES: Record<string, string> = {
   'primordial-sea': 'mare-primordiale',
   'delta-stream': 'flusso-delta',
   'sticky-hold': 'antifurto',
+  'quick-feet': 'piedisvelti',
 };
 
 export type AbilitySource =
