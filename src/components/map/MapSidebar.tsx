@@ -35,11 +35,31 @@ import { MapToggleButton } from './MapToggleButton';
 import type { ResolvedTokenView } from './tokenSheetResolver';
 
 const STATUS_BADGES = [
-  { id: 'PAR', bg: '#C4AF18', text: '#111111' },
-  { id: 'BRU', bg: '#D9531E', text: '#FFFFFF' },
-  { id: 'VEL', bg: '#844294', text: '#FFFFFF' },
-  { id: 'SON', bg: '#43669E', text: '#FFFFFF' },
-  { id: 'CON', bg: '#D99B26', text: '#111111' },
+  {
+    id: 'PAR',
+    bgVar: 'var(--pr-status-badge-par-bg)',
+    inkVar: 'var(--pr-status-badge-par-ink)',
+  },
+  {
+    id: 'BRU',
+    bgVar: 'var(--pr-status-badge-bru-bg)',
+    inkVar: 'var(--pr-status-badge-bru-ink)',
+  },
+  {
+    id: 'VEL',
+    bgVar: 'var(--pr-status-badge-vel-bg)',
+    inkVar: 'var(--pr-status-badge-vel-ink)',
+  },
+  {
+    id: 'SON',
+    bgVar: 'var(--pr-status-badge-son-bg)',
+    inkVar: 'var(--pr-status-badge-son-ink)',
+  },
+  {
+    id: 'CON',
+    bgVar: 'var(--pr-status-badge-con-bg)',
+    inkVar: 'var(--pr-status-badge-con-ink)',
+  },
 ] as const;
 
 const AURA_COLORS = ['#D99B26', '#267D73', '#B82525', '#844294'] as const;
@@ -611,10 +631,14 @@ export const MapSidebar = memo(function MapSidebar({
                         key={st.id}
                         pressed={active}
                         onClick={() => onToggleTokenStatus(selectedToken, st.id)}
-                        className="rounded px-1.5 py-0.5 text-[10px] font-extrabold transition-opacity"
-                        activeClassName="ring-2 ring-[#232323]"
-                        inactiveClassName="opacity-60 hover:opacity-100"
-                        style={{ backgroundColor: st.bg, color: st.text }}
+                        className="rounded px-1.5 py-0.5 text-[10px] font-extrabold transition-colors"
+                        activeClassName="border border-transparent ring-2 ring-[var(--pr-border-strong)]"
+                        inactiveClassName="border border-[var(--pr-status-badge-inactive-border)] bg-[var(--pr-status-badge-inactive-bg)] text-[var(--pr-status-badge-inactive-ink)] hover:bg-[var(--pr-surface-hover)] hover:text-[var(--pr-text)]"
+                        style={
+                          active
+                            ? { backgroundColor: st.bgVar, color: st.inkVar }
+                            : undefined
+                        }
                       >
                         {st.id}
                       </MapToggleButton>
@@ -709,8 +733,8 @@ export const MapSidebar = memo(function MapSidebar({
                           onPatchToken(selectedToken.id, { auraColor: c })
                         }
                         className="inline-flex h-6 w-6 items-center justify-center rounded-full"
-                        activeClassName="ring-2 ring-[#232323]"
-                        inactiveClassName="opacity-75 hover:opacity-100"
+                        activeClassName="ring-2 ring-[var(--pr-border-strong)]"
+                        inactiveClassName="ring-1 ring-transparent hover:ring-[var(--pr-border-strong)]"
                       >
                         <span
                           aria-hidden="true"

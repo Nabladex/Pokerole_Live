@@ -93,6 +93,21 @@
   --pr-status-paralysis: #7a6800;
   --pr-status-poison: #844294;
 
+  /* Map Status Badge Toggle Tokens (WCAG 2.2 AA >= 4.5:1 text & >= 3:1 inactive border) */
+  --pr-status-badge-par-bg: #c4af18;
+  --pr-status-badge-par-ink: #111110;
+  --pr-status-badge-bru-bg: #b54212;
+  --pr-status-badge-bru-ink: #ffffff;
+  --pr-status-badge-vel-bg: #844294;
+  --pr-status-badge-vel-ink: #ffffff;
+  --pr-status-badge-son-bg: #43669e;
+  --pr-status-badge-son-ink: #ffffff;
+  --pr-status-badge-con-bg: #d99b26;
+  --pr-status-badge-con-ink: #111110;
+  --pr-status-badge-inactive-bg: #ffffff;
+  --pr-status-badge-inactive-ink: #52524f;
+  --pr-status-badge-inactive-border: #696963;
+
   /* 18 Pokémon Types (Corebook 3.0 / Stitch) */
   --pr-type-normal: #9e9d76;
   --pr-type-steel: #7d8591;
@@ -244,6 +259,21 @@
   --pr-status-freeze: #5ec8db;
   --pr-status-paralysis: #e8cf4d;
   --pr-status-poison: #d394e6;
+
+  /* Map Status Badge Toggle Tokens (WCAG 2.2 AA >= 4.5:1 text & >= 3:1 inactive border) */
+  --pr-status-badge-par-bg: #e8cf4d;
+  --pr-status-badge-par-ink: #111110;
+  --pr-status-badge-bru-bg: #ff925c;
+  --pr-status-badge-bru-ink: #111110;
+  --pr-status-badge-vel-bg: #d394e6;
+  --pr-status-badge-vel-ink: #111110;
+  --pr-status-badge-son-bg: #82b4ff;
+  --pr-status-badge-son-ink: #111110;
+  --pr-status-badge-con-bg: #e8b13e;
+  --pr-status-badge-con-ink: #111110;
+  --pr-status-badge-inactive-bg: #262625;
+  --pr-status-badge-inactive-ink: #bdbdb8;
+  --pr-status-badge-inactive-border: #92928c;
 
   /* High-Contrast On-Accent Ink Tokens */
   --pr-on-primary: #1c1c1b;

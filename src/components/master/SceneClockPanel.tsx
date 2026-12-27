@@ -307,7 +307,7 @@ export const SceneClockPanel = memo(function SceneClockPanel({
                 >
                   −1g (solo orologio)
                 </button>
-                <span className="font-mono-num px-1.5 font-bold text-[var(--pr-accent-gold)]">
+                <span className="font-mono-num px-1.5 font-bold text-[var(--pr-accent-gold-text)]">
                   G{activeSceneClock.day}
                 </span>
               </div>
@@ -357,7 +357,7 @@ export const SceneClockPanel = memo(function SceneClockPanel({
                 onClick={() => void handlePrimaryNewDayAction()}
                 className={`inline-flex w-full items-center justify-center gap-2 rounded-xl px-4 py-2 text-xs font-extrabold transition-colors disabled:opacity-50 ${
                   isNarrativeDayMode
-                    ? 'border border-[var(--pr-accent-violet)]/50 bg-[var(--pr-chip-violet-bg)] text-[var(--pr-accent-violet-text)] hover:bg-[var(--pr-accent-violet)]/25'
+                    ? 'border border-[var(--pr-accent-violet)]/50 bg-[var(--pr-chip-violet-bg)] text-[var(--pr-accent-violet-text)] hover:bg-[var(--pr-accent-violet)]/18'
                     : 'bg-[var(--pr-accent-gold)] text-[var(--pr-on-gold)] hover:opacity-90'
                 }`}
               >
@@ -381,7 +381,7 @@ export const SceneClockPanel = memo(function SceneClockPanel({
                 type="button"
                 disabled={isActionBusy('scene-clock')}
                 onClick={() => handleAdvanceSceneAction('next-scene')}
-                className="rounded-lg border border-[var(--pr-accent-sky)]/40 bg-[var(--pr-chip-sky-bg)] px-2.5 py-1.5 text-xs font-bold text-[var(--pr-accent-sky-text)] hover:bg-[var(--pr-accent-sky)]/25 disabled:opacity-40"
+                className="rounded-lg border border-[var(--pr-accent-sky)]/40 bg-[var(--pr-chip-sky-bg)] px-2.5 py-1.5 text-xs font-bold text-[var(--pr-accent-sky-text)] hover:bg-[var(--pr-accent-sky)]/18 disabled:opacity-40"
               >
                 Avanza Scena (+1)
               </button>
@@ -389,7 +389,7 @@ export const SceneClockPanel = memo(function SceneClockPanel({
                 type="button"
                 disabled={isActionBusy('scene-clock')}
                 onClick={() => handleAdvanceSceneAction('toggle-time')}
-                className="rounded-lg border border-[var(--pr-accent-violet)]/40 bg-[var(--pr-chip-violet-bg)] px-2.5 py-1.5 text-xs font-bold text-[var(--pr-accent-violet-text)] hover:bg-[var(--pr-accent-violet)]/25 disabled:opacity-40"
+                className="rounded-lg border border-[var(--pr-accent-violet)]/40 bg-[var(--pr-chip-violet-bg)] px-2.5 py-1.5 text-xs font-bold text-[var(--pr-accent-violet-text)] hover:bg-[var(--pr-accent-violet)]/18 disabled:opacity-40"
               >
                 {activeSceneClock.timeOfDay === 'day'
                   ? 'Passa a Notte (solo orologio)'
@@ -506,7 +506,7 @@ export const SceneClockPanel = memo(function SceneClockPanel({
                 type="button"
                 disabled={tickBusy || isActionBusy('group-rest')}
                 onClick={() => void handleExecuteGroupRest('camp')}
-                className="inline-flex w-full items-center justify-center gap-1.5 rounded-[var(--pr-radius-btn)] border border-[var(--pr-accent-gold)]/50 bg-[var(--pr-chip-gold-bg)] px-3 py-2 text-xs font-bold text-[var(--pr-accent-gold-text)] transition-colors hover:bg-[var(--pr-accent-gold)]/25 disabled:opacity-50"
+                className="inline-flex w-full items-center justify-center gap-1.5 rounded-[var(--pr-radius-btn)] border border-[var(--pr-accent-gold)]/50 bg-[var(--pr-chip-gold-bg)] px-3 py-2 text-xs font-bold text-[var(--pr-accent-gold-text)] transition-colors hover:bg-[var(--pr-accent-gold)]/18 disabled:opacity-50"
               >
                 <span>⛺ Accampamento di Gruppo</span>
               </button>
@@ -557,7 +557,7 @@ export const SceneClockPanel = memo(function SceneClockPanel({
           <div className="flex flex-wrap items-center justify-between gap-2">
             <div className="flex flex-wrap items-center gap-2">
               <Sun className="h-4 w-4 text-[var(--pr-accent-gold)]" aria-hidden="true" />
-              <span className="font-bold text-[var(--pr-accent-gold)]">
+              <span className="font-bold text-[var(--pr-accent-gold-text)]">
                 Opzioni Tick Nuovo Giorno (+1 / +N giorni)
               </span>
               <span className="font-mono-num rounded-full border border-[var(--pr-accent-gold)]/40 bg-[var(--pr-chip-gold-bg)] px-2 py-0.5 text-[11px] font-bold text-[var(--pr-accent-gold-text)]">
@@ -631,7 +631,7 @@ export const SceneClockPanel = memo(function SceneClockPanel({
                         days: prev.days,
                       }))
                     }
-                    className="pr-btn-compact rounded border border-[var(--pr-accent-emerald)]/40 bg-[var(--pr-chip-emerald-bg)] px-2 py-0.5 text-[11px] font-semibold text-[var(--pr-accent-emerald-text)] hover:bg-[var(--pr-accent-emerald)]/25"
+                    className="pr-btn-compact rounded border border-[var(--pr-accent-emerald)]/40 bg-[var(--pr-chip-emerald-bg)] px-2 py-0.5 text-[11px] font-semibold text-[var(--pr-accent-emerald-text)] hover:bg-[var(--pr-accent-emerald)]/18"
                   >
                     Seleziona tutto
                   </button>
@@ -685,14 +685,14 @@ export const SceneClockPanel = memo(function SceneClockPanel({
               {tickOptions.advanceDaycare && (
                 <div className="space-y-2 rounded-lg border border-[var(--pr-accent-sky)]/35 bg-[var(--pr-surface)] p-2.5">
                   <div className="flex flex-wrap items-center justify-between gap-2">
-                    <span className="text-[11px] font-bold text-[var(--pr-accent-sky)]">
+                    <span className="text-[11px] font-bold text-[var(--pr-accent-sky-text)]">
                       🏫 Pokémon in Pensione (+1d6 PA/giorno)
                     </span>
                     <div className="flex flex-wrap gap-1.5">
                       <button
                         type="button"
                         onClick={selectAllBoxForDaycare}
-                        className="pr-btn-compact rounded border border-[var(--pr-accent-sky)]/40 bg-[var(--pr-chip-sky-bg)] px-2 py-0.5 text-[10px] font-semibold text-[var(--pr-accent-sky-text)] hover:bg-[var(--pr-accent-sky)]/25"
+                        className="pr-btn-compact rounded border border-[var(--pr-accent-sky)]/40 bg-[var(--pr-chip-sky-bg)] px-2 py-0.5 text-[10px] font-semibold text-[var(--pr-accent-sky-text)] hover:bg-[var(--pr-accent-sky)]/18"
                       >
                         Seleziona Box PC
                       </button>
