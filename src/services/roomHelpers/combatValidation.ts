@@ -20,6 +20,7 @@ import {
 import {
   VALID_WEATHER_IDS,
   buildRoomCombatants,
+  isPlainObject,
   resolveRoomCombatant,
   type RoomDocument,
   type RoomLiveBattleState,
@@ -158,14 +159,6 @@ export const FORBIDDEN_LIVE_BATTLE_PATCH_KEYS: ReadonlySet<string> = new Set([
   'prototype',
 ]);
 
-function isPlainRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === 'object' && value !== null && !Array.isArray(value);
-}
-
-function isNonNullObject(value: unknown): boolean {
-  return typeof value === 'object' && value !== null && !Array.isArray(value);
-}
-
 export function isBattleActiveInRoomDoc(
   roomDoc: RoomDocument | null | undefined,
 ): boolean {
@@ -271,7 +264,7 @@ export function validatePlayerLiveBattlePatchIntent(
       reason: 'Azione consentita solo ai partecipanti della battaglia attiva.',
     };
   }
-  if (!isPlainRecord(candidatePatch)) {
+  if (!isPlainObject(candidatePatch)) {
     return { ok: false, reason: 'Patch liveBattle non valida.' };
   }
   const ownKeys = Object.getOwnPropertyNames(candidatePatch);
@@ -390,7 +383,7 @@ export function sanitizePlayerLiveBattlePatch(
 ):
   | { ok: true; liveBattlePatch: Partial<RoomLiveBattleState> }
   | { ok: false } {
-  if (!isPlainRecord(candidate)) {
+  if (!isPlainObject(candidate)) {
     return { ok: false };
   }
   const sanitized: Partial<RoomLiveBattleState> = {};
@@ -423,7 +416,7 @@ export function sanitizePlayerCombatPokemon(
       refId: explicitRefId,
     };
   }
-  if (!context.roomDoc || !isNonNullObject(candidate)) return { ok: false };
+  if (!context.roomDoc || !isPlainObject(candidate)) return { ok: false };
   const combatants = buildRoomCombatants(context.roomDoc, context.playerId);
   const resolved = resolveRoomCombatant(
     combatants,
@@ -487,7 +480,12 @@ function areBattlefieldValuesEqual(a: unknown, b: unknown): boolean {
   return true;
 }
 
-function isAllowedPlayerSideSwitchIdsLocal(
+/**
+ * Validates that a side slot array (`allySideIds` / `foeSideIds`) keeps the same
+ * length and only replaces Pokémon owned by `playerId` with other Pokémon owned
+ * by `playerId`.
+ */
+export function isAllowedPlayerSideSwitchIds(
   roomDoc: RoomDocument | null | undefined,
   playerId: string | null | undefined,
   prevIds: readonly string[],
@@ -510,13 +508,29 @@ function isAllowedPlayerSideSwitchIdsLocal(
   return true;
 }
 
-function isAllowedPlayerSwitchBattlefieldPatch(
+/**
+ * Shared client + Master validation policy for player battlefield patches.
+ *
+ * Non-Master players may ONLY submit:
+ * 1. Self-owned `allySideIds` / `foeSideIds` slot switches.
+ * 2. Self-owned `attackerTransform` (with optional `transformsByRefId` where
+ *    only the owned `attackerId` entry is modified).
+ */
+export function isAllowedPlayerBattlefieldPatchInRoomDoc(
   context: PlayerCombatValidationContext,
-  patch: Record<string, unknown>,
-  definedKeys: readonly (keyof BattlefieldState)[],
+  patch: Partial<BattlefieldState> | null | undefined,
 ): boolean {
   if (context.role === 'master') return true;
-  if (definedKeys.length === 0) return true;
+  if (!isPlainObject(patch)) return false;
+
+  const ownKeys = Object.getOwnPropertyNames(patch);
+  if (ownKeys.some((k) => FORBIDDEN_LIVE_BATTLE_PATCH_KEYS.has(k))) {
+    return false;
+  }
+  const definedKeys = ownKeys.filter(
+    (k) => patch[k as keyof BattlefieldState] !== undefined,
+  ) as (keyof BattlefieldState)[];
+  if (definedKeys.length === 0) return false;
 
   const arena = context.roomDoc?.arena;
   const currentBf = arena?.battlefield;
@@ -528,7 +542,7 @@ function isAllowedPlayerSwitchBattlefieldPatch(
   if (isSideSwitchOnly) {
     if (
       patch.allySideIds !== undefined &&
-      !isAllowedPlayerSideSwitchIdsLocal(
+      !isAllowedPlayerSideSwitchIds(
         context.roomDoc,
         context.playerId,
         currentBf?.allySideIds ?? [],
@@ -539,7 +553,7 @@ function isAllowedPlayerSwitchBattlefieldPatch(
     }
     if (
       patch.foeSideIds !== undefined &&
-      !isAllowedPlayerSideSwitchIdsLocal(
+      !isAllowedPlayerSideSwitchIds(
         context.roomDoc,
         context.playerId,
         currentBf?.foeSideIds ?? [],
@@ -561,12 +575,16 @@ function isAllowedPlayerSwitchBattlefieldPatch(
     const attackerId = arena?.attackerId ?? null;
     if (
       !attackerId ||
-      !isPokemonOwnedByPlayerInRoomDoc(context.roomDoc, context.playerId, attackerId)
+      !isPokemonOwnedByPlayerInRoomDoc(
+        context.roomDoc,
+        context.playerId,
+        attackerId,
+      )
     ) {
       return false;
     }
     if (patch.transformsByRefId !== undefined) {
-      if (!isPlainRecord(patch.transformsByRefId)) {
+      if (!isPlainObject(patch.transformsByRefId)) {
         return false;
       }
       if (
@@ -576,7 +594,7 @@ function isAllowedPlayerSwitchBattlefieldPatch(
       ) {
         return false;
       }
-      const prevMap = isPlainRecord(currentBf?.transformsByRefId)
+      const prevMap = isPlainObject(currentBf?.transformsByRefId)
         ? currentBf.transformsByRefId
         : {};
       const nextMap = patch.transformsByRefId;
@@ -608,7 +626,7 @@ export function sanitizePlayerCombatBattlefield<
   context: PlayerCombatValidationContext,
   candidate: T,
 ): { ok: true; battlefield: T } | { ok: false } {
-  if (!isPlainRecord(candidate)) {
+  if (!isPlainObject(candidate)) {
     return { ok: false };
   }
   if (context.role === 'master') {
@@ -651,7 +669,7 @@ export function sanitizePlayerCombatBattlefield<
         return { ok: false };
       }
     } else if (key === 'transformsByRefId') {
-      if (!isPlainRecord(value)) {
+      if (!isPlainObject(value)) {
         return { ok: false };
       }
       if (
@@ -661,7 +679,7 @@ export function sanitizePlayerCombatBattlefield<
       ) {
         return { ok: false };
       }
-      const prevMap = isPlainRecord(currentValue) ? currentValue : {};
+      const prevMap = isPlainObject(currentValue) ? currentValue : {};
       const allRefIds = new Set([
         ...Object.keys(prevMap),
         ...Object.keys(value),
@@ -682,7 +700,7 @@ export function sanitizePlayerCombatBattlefield<
         }
       }
     } else if (key === 'mustRechargeByRefId') {
-      if (!isPlainRecord(value)) {
+      if (!isPlainObject(value)) {
         return { ok: false };
       }
       if (
@@ -692,7 +710,7 @@ export function sanitizePlayerCombatBattlefield<
       ) {
         return { ok: false };
       }
-      const prevMap = isPlainRecord(currentValue) ? currentValue : {};
+      const prevMap = isPlainObject(currentValue) ? currentValue : {};
       const allRefIds = new Set([
         ...Object.keys(prevMap),
         ...Object.keys(value),
@@ -728,7 +746,7 @@ export function sanitizePlayerCombatHitPayload(
 ):
   | { ok: true; payload: CombatHitResolutionPayload }
   | { ok: false; errorMessage: string } {
-  if (!isNonNullObject(payload)) {
+  if (!isPlainObject(payload as unknown)) {
     return { ok: false, errorMessage: PLAYER_COMBAT_MASTER_ONLY_ERROR };
   }
   if (!isBattleActiveInRoomDoc(context.roomDoc)) {
@@ -740,13 +758,18 @@ export function sanitizePlayerCombatHitPayload(
     return { ok: false, errorMessage: PLAYER_COMBAT_OWNERSHIP_ONLY_ERROR };
   }
 
-  if (payload.weather !== undefined) {
-    if (!VALID_WEATHER_IDS.has(payload.weather)) {
+  const requestedWeathers = [
+    payload.weather,
+    payload.postMoveEffects?.nextWeather,
+  ];
+  for (const requestedWeather of requestedWeathers) {
+    if (requestedWeather === undefined || requestedWeather === null) continue;
+    if (!VALID_WEATHER_IDS.has(requestedWeather)) {
       return { ok: false, errorMessage: PLAYER_COMBAT_MASTER_ONLY_ERROR };
     }
     const weatherOverwrite = canOverwriteWeather(
       context.roomDoc?.weather,
-      payload.weather,
+      requestedWeather,
       { masterOverride: false },
     );
     if (!weatherOverwrite.allowed) {
@@ -765,7 +788,7 @@ export function sanitizePlayerCombatHitPayload(
 
   let sanitizedArenaPatch: Partial<ArenaState> | undefined = payload.arenaPatch;
   if (payload.arenaPatch !== undefined) {
-    if (!isNonNullObject(payload.arenaPatch)) {
+    if (!isPlainObject(payload.arenaPatch as unknown)) {
       return { ok: false, errorMessage: PLAYER_COMBAT_MASTER_ONLY_ERROR };
     }
     const nextPatch: Partial<ArenaState> = {};
@@ -776,7 +799,7 @@ export function sanitizePlayerCombatHitPayload(
         return { ok: false, errorMessage: PLAYER_COMBAT_MASTER_ONLY_ERROR };
       }
       if (key === 'battlefield') {
-        if (!isNonNullObject(value)) {
+        if (!isPlainObject(value as unknown)) {
           return { ok: false, errorMessage: PLAYER_COMBAT_MASTER_ONLY_ERROR };
         }
         const bfRes = sanitizePlayerCombatBattlefield(
@@ -896,7 +919,7 @@ export function sanitizePlayerCombatantSwitchPayload(
 ):
   | { ok: true; payload: CombatantSwitchPayload }
   | { ok: false; errorMessage: string } {
-  if (!isNonNullObject(payload)) {
+  if (!isPlainObject(payload)) {
     return { ok: false, errorMessage: PLAYER_COMBAT_MASTER_ONLY_ERROR };
   }
   if (!isBattleActiveInRoomDoc(context.roomDoc)) {
@@ -950,7 +973,7 @@ export function sanitizePlayerCombatantSwitchPayload(
 
   let sanitizedBattlefieldPatch = payload.battlefieldPatch;
   if (payload.battlefieldPatch !== undefined) {
-    if (!isPlainRecord(payload.battlefieldPatch)) {
+    if (!isPlainObject(payload.battlefieldPatch)) {
       return { ok: false, errorMessage: PLAYER_COMBAT_MASTER_ONLY_ERROR };
     }
     const ownKeys = Object.getOwnPropertyNames(payload.battlefieldPatch);
@@ -962,10 +985,9 @@ export function sanitizePlayerCombatantSwitchPayload(
     ) as (keyof BattlefieldState)[];
     if (
       definedKeys.length > 0 &&
-      !isAllowedPlayerSwitchBattlefieldPatch(
+      !isAllowedPlayerBattlefieldPatchInRoomDoc(
         context,
-        payload.battlefieldPatch as Record<string, unknown>,
-        definedKeys,
+        payload.battlefieldPatch,
       )
     ) {
       return { ok: false, errorMessage: PLAYER_COMBAT_MASTER_ONLY_ERROR };
@@ -1058,7 +1080,7 @@ export function sanitizePlayerMultiTargetCombatHitPayload(
 ):
   | { ok: true; payload: MultiTargetCombatHitPayload }
   | { ok: false; errorMessage: string } {
-  if (!isNonNullObject(payload)) {
+  if (!isPlainObject(payload)) {
     return { ok: false, errorMessage: PLAYER_COMBAT_MASTER_ONLY_ERROR };
   }
   if (!isBattleActiveInRoomDoc(context.roomDoc)) {
@@ -1135,7 +1157,7 @@ export function sanitizePlayerMultiTargetCombatHitPayload(
   const sanitizedTargets = [];
   for (const target of payload.targetResolutions) {
     if (
-      !isNonNullObject(target) ||
+      !isPlainObject(target) ||
       typeof target.targetRefId !== 'string' ||
       !isPokemonRefAllowedForPlayerInRoomDoc(context, target.targetRefId)
     ) {
@@ -1213,11 +1235,16 @@ export function sanitizePlayerMultiKoReplacementsPayload(
 ):
   | { ok: true; payload: MultiKoReplacementsPayload }
   | { ok: false; errorMessage: string } {
-  if (!isNonNullObject(payload)) {
+  if (!isPlainObject(payload)) {
     return { ok: false, errorMessage: PLAYER_COMBAT_MASTER_ONLY_ERROR };
   }
   if (!isBattleActiveInRoomDoc(context.roomDoc)) {
     return { ok: false, errorMessage: PLAYER_COMBAT_MASTER_ONLY_ERROR };
+  }
+  if (
+    !isPlayerActiveBattleParticipantInRoomDoc(context.roomDoc, context.playerId)
+  ) {
+    return { ok: false, errorMessage: PLAYER_COMBAT_OWNERSHIP_ONLY_ERROR };
   }
   if (!Array.isArray(payload.replacements) || payload.replacements.length === 0) {
     return { ok: false, errorMessage: PLAYER_COMBAT_OWNERSHIP_ONLY_ERROR };
@@ -1226,10 +1253,14 @@ export function sanitizePlayerMultiKoReplacementsPayload(
   const sanitizedReplacements = [];
   for (const rep of payload.replacements) {
     if (
-      !isNonNullObject(rep) ||
+      !isPlainObject(rep) ||
       !isPokemonOwnedByPlayerInRoomDoc(
         context.roomDoc,
         context.playerId,
+        rep.replacedRefId,
+      ) ||
+      !isActiveArenaCombatantRefInRoomDoc(
+        context.roomDoc,
         rep.replacedRefId,
       ) ||
       !isPokemonOwnedByPlayerInRoomDoc(
