@@ -137,7 +137,7 @@ export function EvolutionModal({ ctx, data }: EvolutionModalProps) {
                       checked={evolveConsumeItem}
                       onChange={(e) => setEvolveConsumeItem(e.target.checked)}
                       inputSize="md"
-                      accentClassName="accent-emerald-400"
+                      accentClassName="accent-[var(--pr-accent-emerald)]"
                       className="text-[var(--pr-text)]"
                     >
                       <span>Consuma strumento tenuto all&apos;evoluzione</span>
@@ -152,7 +152,7 @@ export function EvolutionModal({ ctx, data }: EvolutionModalProps) {
                           setEvolveConsumeItem(e.target.checked)
                         }
                         inputSize="md"
-                        accentClassName="accent-sky-400"
+                        accentClassName="accent-[var(--pr-accent-sky)]"
                         className="text-[var(--pr-text)]"
                       >
                         <span>Consuma ×1 dallo Zaino all&apos;evoluzione</span>
@@ -319,7 +319,7 @@ export function EvolutionModal({ ctx, data }: EvolutionModalProps) {
                   type="checkbox"
                   checked={evolveFreeRetrain}
                   onChange={(e) => setEvolveFreeRetrain(e.target.checked)}
-                  className="h-4 w-4 rounded accent-purple-400"
+                  className="h-4 w-4 rounded accent-[var(--pr-accent-violet)]"
                 />
                 <span>Riallenamento gratuito all&apos;evoluzione (pag. 116)</span>
               </label>

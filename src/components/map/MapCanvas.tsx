@@ -1502,7 +1502,7 @@ export const MapCanvas = memo(function MapCanvas({
             aria-label="Mano (sposta mappa)"
             className={`inline-flex h-7 items-center gap-1 rounded border px-2 text-[11px] font-bold transition-colors ${
               isPanActive
-                ? 'border-[#D99B26] bg-[#D99B26] text-slate-950'
+                ? 'border-[var(--pr-accent-gold)] bg-[var(--pr-accent-gold)] text-[var(--pr-on-gold)]'
                 : 'border-white/20 bg-white/10 text-[#E5E5E0] hover:text-white'
             }`}
           >
@@ -2029,7 +2029,7 @@ export const MapCanvas = memo(function MapCanvas({
                       {/* Badge TURNO & Stati */}
                       <span className="mt-0.5 flex flex-wrap justify-center gap-0.5">
                         {isActiveTurn && (
-                          <span className="rounded bg-[#D99B26] px-1 text-[9px] font-extrabold uppercase text-slate-950 shadow">
+                          <span className="rounded bg-[var(--pr-accent-gold)] px-1 text-[9px] font-extrabold uppercase text-[var(--pr-on-gold)] shadow">
                             TURNO
                           </span>
                         )}

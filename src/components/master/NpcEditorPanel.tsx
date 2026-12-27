@@ -232,7 +232,7 @@ export function NpcEditorPanel({
                           },
                         ]);
                       }}
-                      className="pr-target-min inline-flex items-center gap-1 rounded-lg border border-sky-500/40 bg-sky-500/15 px-2.5 py-1 text-xs font-bold text-[var(--pr-accent-sky)] hover:bg-sky-500/25 disabled:opacity-40"
+                      className="pr-target-min inline-flex items-center gap-1 rounded-lg border border-[var(--pr-accent-sky)]/40 bg-[var(--pr-chip-sky-bg)] px-2.5 py-1 text-xs font-bold text-[var(--pr-accent-sky-text)] hover:bg-[var(--pr-accent-sky)]/25 disabled:opacity-40"
                     >
                       <Plus className="h-3.5 w-3.5" aria-hidden="true" />
                       <span>
@@ -275,7 +275,7 @@ export function NpcEditorPanel({
                                 prev.filter((x) => x.instanceId !== p.instanceId),
                               )
                             }
-                            className="pr-btn-compact rounded border border-red-500/30 p-1 text-[var(--pr-accent-crimson-text)] hover:bg-red-500/15"
+                            className="pr-btn-compact rounded border border-[var(--pr-accent-crimson)]/30 p-1 text-[var(--pr-accent-crimson-text)] hover:bg-[var(--pr-accent-crimson)]/15"
                           >
                             <Trash2 className="h-3 w-3" aria-hidden="true" />
                           </button>
@@ -290,7 +290,7 @@ export function NpcEditorPanel({
                     type="button"
                     disabled={isActionBusy('npc-save')}
                     onClick={() => void handleSaveNpcEditor()}
-                    className="inline-flex items-center gap-1.5 rounded-lg bg-amber-500 px-4 py-2 text-xs font-bold text-slate-950 hover:bg-amber-400 disabled:opacity-50"
+                    className="inline-flex items-center gap-1.5 rounded-lg bg-[var(--pr-accent-gold)] px-4 py-2 text-xs font-bold text-[var(--pr-on-gold)] hover:opacity-90 disabled:opacity-50"
                   >
                     <Save className="h-3.5 w-3.5" aria-hidden="true" />
                     <span>

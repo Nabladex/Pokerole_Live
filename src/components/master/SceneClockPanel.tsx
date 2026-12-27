@@ -234,7 +234,7 @@ export const SceneClockPanel = memo(function SceneClockPanel({
                     onClick={() => toggleTickTarget(p.playerId)}
                     className={`pr-target-min inline-flex items-center gap-1 rounded-lg border px-2 py-1 text-[11px] font-semibold transition-colors ${
                       checked
-                        ? 'border-amber-400/60 bg-amber-500/20 text-[var(--pr-accent-gold)]'
+                        ? 'border-[var(--pr-accent-gold)]/60 bg-[var(--pr-chip-gold-bg)] text-[var(--pr-accent-gold-text)]'
                         : 'border-[var(--pr-border-strong)] bg-[var(--pr-surface)] text-[var(--pr-text-muted)] hover:text-[var(--pr-text)]'
                     }`}
                   >
@@ -251,19 +251,19 @@ export const SceneClockPanel = memo(function SceneClockPanel({
           <div
             role="status"
             aria-live="polite"
-            className="flex flex-wrap items-start justify-between gap-2 rounded-xl border border-amber-500/40 bg-amber-500/10 px-3 py-2 text-xs text-[var(--pr-accent-gold)]"
+            className="flex flex-wrap items-start justify-between gap-2 rounded-xl border border-[var(--pr-accent-gold)]/40 bg-[var(--pr-chip-gold-bg)] px-3 py-2 text-xs text-[var(--pr-accent-gold-text)]"
           >
             <div className="space-y-1">
-              <div className="flex items-center gap-1.5 font-bold text-[var(--pr-accent-gold)]">
+              <div className="flex items-center gap-1.5 font-bold text-[var(--pr-accent-gold-text)]">
                 <Sparkles className="h-3.5 w-3.5" aria-hidden="true" />
                 <span>Promemoria Abilità di Scena / Giornaliere</span>
               </div>
-              <ul className="space-y-0.5 text-[11px] text-[var(--pr-accent-gold)]/95">
+              <ul className="space-y-0.5 text-[11px] text-[var(--pr-accent-gold-text)]">
                 {sceneReminders.map((rem) => (
                   <li key={`${rem.pokemonId}-${rem.abilityId}`}>
                     <strong>{rem.pokemonNickname}</strong>
                     {rem.ownerName ? ` (${rem.ownerName})` : ''} —{' '}
-                    <span className="font-semibold text-[var(--pr-accent-gold)]">
+                    <span className="font-semibold text-[var(--pr-accent-gold-text)]">
                       {rem.abilityNameIt}
                     </span>
                     : {rem.noteIt}
@@ -274,7 +274,7 @@ export const SceneClockPanel = memo(function SceneClockPanel({
             <button
               type="button"
               onClick={() => setSceneReminders([])}
-              className="pr-btn-compact rounded border border-amber-400/35 px-2 py-0.5 text-[11px] font-semibold text-[var(--pr-accent-gold)] hover:bg-amber-500/20"
+              className="pr-btn-compact rounded border border-[var(--pr-accent-gold)]/35 px-2 py-0.5 text-[11px] font-semibold text-[var(--pr-accent-gold-text)] hover:bg-[var(--pr-accent-gold)]/20"
             >
               Chiudi
             </button>
@@ -314,7 +314,7 @@ export const SceneClockPanel = memo(function SceneClockPanel({
             </div>
 
             {/* Azione primaria Nuovo Giorno con selettore esplicito Meccanico / Narrativo */}
-            <div className="space-y-2 rounded-lg border border-amber-500/35 bg-[var(--pr-surface)] p-2.5">
+            <div className="space-y-2 rounded-lg border border-[var(--pr-accent-gold)]/35 bg-[var(--pr-surface)] p-2.5">
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <span className="text-[11px] font-semibold text-[var(--pr-text-muted)]">
                   Modalità Nuovo Giorno
@@ -330,7 +330,7 @@ export const SceneClockPanel = memo(function SceneClockPanel({
                     onClick={() => setDayAdvanceMode('mechanical')}
                     className={`pr-btn-compact rounded-md px-2 py-0.5 text-[11px] font-semibold transition-colors ${
                       !isNarrativeDayMode
-                        ? 'bg-amber-500/25 text-[var(--pr-accent-gold)]'
+                        ? 'bg-[var(--pr-chip-gold-bg)] text-[var(--pr-accent-gold-text)]'
                         : 'text-[var(--pr-text-muted)] hover:text-[var(--pr-text)]'
                     }`}
                   >
@@ -342,7 +342,7 @@ export const SceneClockPanel = memo(function SceneClockPanel({
                     onClick={() => setDayAdvanceMode('narrative')}
                     className={`pr-btn-compact rounded-md px-2 py-0.5 text-[11px] font-semibold transition-colors ${
                       isNarrativeDayMode
-                        ? 'bg-indigo-500/25 text-[var(--pr-accent-violet)]'
+                        ? 'bg-[var(--pr-chip-violet-bg)] text-[var(--pr-accent-violet-text)]'
                         : 'text-[var(--pr-text-muted)] hover:text-[var(--pr-text)]'
                     }`}
                   >
@@ -357,8 +357,8 @@ export const SceneClockPanel = memo(function SceneClockPanel({
                 onClick={() => void handlePrimaryNewDayAction()}
                 className={`inline-flex w-full items-center justify-center gap-2 rounded-xl px-4 py-2 text-xs font-extrabold transition-colors disabled:opacity-50 ${
                   isNarrativeDayMode
-                    ? 'border border-indigo-400/50 bg-indigo-500/20 text-[var(--pr-accent-violet)] hover:bg-indigo-500/30'
-                    : 'bg-amber-500 text-slate-950 hover:bg-amber-400'
+                    ? 'border border-[var(--pr-accent-violet)]/50 bg-[var(--pr-chip-violet-bg)] text-[var(--pr-accent-violet-text)] hover:bg-[var(--pr-accent-violet)]/25'
+                    : 'bg-[var(--pr-accent-gold)] text-[var(--pr-on-gold)] hover:opacity-90'
                 }`}
               >
                 <Sun className="h-4 w-4" aria-hidden="true" />
@@ -381,7 +381,7 @@ export const SceneClockPanel = memo(function SceneClockPanel({
                 type="button"
                 disabled={isActionBusy('scene-clock')}
                 onClick={() => handleAdvanceSceneAction('next-scene')}
-                className="rounded-lg border border-sky-500/40 bg-sky-500/15 px-2.5 py-1.5 text-xs font-bold text-[var(--pr-accent-sky)] hover:bg-sky-500/25 disabled:opacity-40"
+                className="rounded-lg border border-[var(--pr-accent-sky)]/40 bg-[var(--pr-chip-sky-bg)] px-2.5 py-1.5 text-xs font-bold text-[var(--pr-accent-sky-text)] hover:bg-[var(--pr-accent-sky)]/25 disabled:opacity-40"
               >
                 Avanza Scena (+1)
               </button>
@@ -389,7 +389,7 @@ export const SceneClockPanel = memo(function SceneClockPanel({
                 type="button"
                 disabled={isActionBusy('scene-clock')}
                 onClick={() => handleAdvanceSceneAction('toggle-time')}
-                className="rounded-lg border border-indigo-400/40 bg-indigo-500/15 px-2.5 py-1.5 text-xs font-bold text-[var(--pr-accent-violet)] hover:bg-indigo-500/25 disabled:opacity-40"
+                className="rounded-lg border border-[var(--pr-accent-violet)]/40 bg-[var(--pr-chip-violet-bg)] px-2.5 py-1.5 text-xs font-bold text-[var(--pr-accent-violet-text)] hover:bg-[var(--pr-accent-violet)]/25 disabled:opacity-40"
               >
                 {activeSceneClock.timeOfDay === 'day'
                   ? 'Passa a Notte (solo orologio)'
@@ -420,7 +420,7 @@ export const SceneClockPanel = memo(function SceneClockPanel({
                         }
                         className={`inline-flex items-center justify-center gap-1 rounded-lg border px-2 py-1.5 text-xs font-semibold transition-colors disabled:opacity-40 ${
                           active
-                            ? 'border-amber-400/60 bg-amber-500/20 text-[var(--pr-accent-gold)]'
+                            ? 'border-[var(--pr-accent-gold)]/60 bg-[var(--pr-chip-gold-bg)] text-[var(--pr-accent-gold-text)]'
                             : 'border-[var(--pr-border-strong)] bg-[var(--pr-surface)] text-[var(--pr-text-muted)] hover:bg-[var(--pr-surface-hover)]'
                         }`}
                       >
@@ -458,7 +458,7 @@ export const SceneClockPanel = memo(function SceneClockPanel({
                           }
                           className={`rounded-lg border px-2 py-1.5 text-xs font-semibold transition-colors disabled:opacity-40 ${
                             active
-                              ? 'border-emerald-400/60 bg-emerald-500/20 text-[var(--pr-accent-emerald)]'
+                              ? 'border-[var(--pr-accent-emerald)]/60 bg-[var(--pr-chip-emerald-bg)] text-[var(--pr-accent-emerald-text)]'
                               : 'border-[var(--pr-border-strong)] bg-[var(--pr-surface)] text-[var(--pr-text-muted)] hover:bg-[var(--pr-surface-hover)]'
                           }`}
                         >
@@ -506,15 +506,15 @@ export const SceneClockPanel = memo(function SceneClockPanel({
                 type="button"
                 disabled={tickBusy || isActionBusy('group-rest')}
                 onClick={() => void handleExecuteGroupRest('camp')}
-                className="inline-flex w-full items-center justify-center gap-1.5 rounded-[var(--pr-radius-btn)] border border-[var(--pr-accent-gold)]/50 bg-amber-500/15 px-3 py-2 text-xs font-bold text-[var(--pr-accent-gold)] transition-colors hover:bg-amber-500/25 disabled:opacity-50"
+                className="inline-flex w-full items-center justify-center gap-1.5 rounded-[var(--pr-radius-btn)] border border-[var(--pr-accent-gold)]/50 bg-[var(--pr-chip-gold-bg)] px-3 py-2 text-xs font-bold text-[var(--pr-accent-gold-text)] transition-colors hover:bg-[var(--pr-accent-gold)]/25 disabled:opacity-50"
               >
                 <span>⛺ Accampamento di Gruppo</span>
               </button>
             </div>
 
-            <div className="space-y-2 rounded-lg border border-emerald-500/35 bg-emerald-500/10 p-2.5">
+            <div className="space-y-2 rounded-lg border border-[var(--pr-accent-emerald)]/35 bg-[var(--pr-chip-emerald-bg)] p-2.5">
               <div className="flex flex-wrap items-center justify-between gap-2">
-                <div className="flex flex-wrap items-center gap-3 text-[11px] text-[var(--pr-accent-emerald)]">
+                <div className="flex flex-wrap items-center gap-3 text-[11px] text-[var(--pr-accent-emerald-text)]">
                   <label className="inline-flex min-h-6 cursor-pointer items-center gap-1.5">
                     <input
                       type="checkbox"
@@ -522,7 +522,7 @@ export const SceneClockPanel = memo(function SceneClockPanel({
                       onChange={(e) =>
                         setPokeCenterIncludePcBox(e.target.checked)
                       }
-                      className="h-3.5 w-3.5 rounded accent-emerald-400"
+                      className="h-3.5 w-3.5 rounded accent-[var(--pr-accent-emerald)]"
                     />
                     <span>Includi Box PC</span>
                   </label>
@@ -533,7 +533,7 @@ export const SceneClockPanel = memo(function SceneClockPanel({
                       onChange={(e) =>
                         setPokeCenterRechargeKeyStone(e.target.checked)
                       }
-                      className="h-3.5 w-3.5 rounded accent-emerald-400"
+                      className="h-3.5 w-3.5 rounded accent-[var(--pr-accent-emerald)]"
                     />
                     <span>Ricarica Pietrachiave</span>
                   </label>
@@ -553,14 +553,14 @@ export const SceneClockPanel = memo(function SceneClockPanel({
         </div>
 
         {/* Blocco 3.0-J (A): Opzioni Avanzate Tick Nuovo Giorno (collassato di default) */}
-        <div className="space-y-3 rounded-xl border border-amber-500/35 bg-[var(--pr-surface-inset)] p-3.5 text-xs">
+        <div className="space-y-3 rounded-xl border border-[var(--pr-accent-gold)]/35 bg-[var(--pr-surface-inset)] p-3.5 text-xs">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <div className="flex flex-wrap items-center gap-2">
               <Sun className="h-4 w-4 text-[var(--pr-accent-gold)]" aria-hidden="true" />
               <span className="font-bold text-[var(--pr-accent-gold)]">
                 Opzioni Tick Nuovo Giorno (+1 / +N giorni)
               </span>
-              <span className="font-mono-num rounded-full border border-amber-500/40 bg-amber-500/15 px-2 py-0.5 text-[11px] font-bold text-[var(--pr-accent-gold)]">
+              <span className="font-mono-num rounded-full border border-[var(--pr-accent-gold)]/40 bg-[var(--pr-chip-gold-bg)] px-2 py-0.5 text-[11px] font-bold text-[var(--pr-accent-gold-text)]">
                 {activeTickOptionCount}/{totalTickOptionCount} opzioni • +
                 {tickOptions.days}g
               </span>
@@ -595,7 +595,7 @@ export const SceneClockPanel = memo(function SceneClockPanel({
                         }
                         className={`pr-btn-compact font-mono-num rounded border px-2 py-0.5 text-[11px] font-bold transition-colors ${
                           active
-                            ? 'border-amber-400/70 bg-amber-500/25 text-[var(--pr-accent-gold)]'
+                            ? 'border-[var(--pr-accent-gold)]/70 bg-[var(--pr-chip-gold-bg)] text-[var(--pr-accent-gold-text)]'
                             : 'border-[var(--pr-border-strong)] bg-[var(--pr-surface-inset)] text-[var(--pr-text-muted)] hover:bg-[var(--pr-surface-hover)]'
                         }`}
                       >
@@ -631,7 +631,7 @@ export const SceneClockPanel = memo(function SceneClockPanel({
                         days: prev.days,
                       }))
                     }
-                    className="pr-btn-compact rounded border border-emerald-500/40 bg-emerald-500/15 px-2 py-0.5 text-[11px] font-semibold text-[var(--pr-accent-emerald)] hover:bg-emerald-500/25"
+                    className="pr-btn-compact rounded border border-[var(--pr-accent-emerald)]/40 bg-[var(--pr-chip-emerald-bg)] px-2 py-0.5 text-[11px] font-semibold text-[var(--pr-accent-emerald-text)] hover:bg-[var(--pr-accent-emerald)]/25"
                   >
                     Seleziona tutto
                   </button>
@@ -674,7 +674,7 @@ export const SceneClockPanel = memo(function SceneClockPanel({
                           [key]: e.target.checked,
                         }))
                       }
-                      className="mt-0.5 h-3.5 w-3.5 rounded accent-amber-400"
+                      className="mt-0.5 h-3.5 w-3.5 rounded accent-[var(--pr-accent-gold)]"
                     />
                     <span>{label}</span>
                   </label>
@@ -683,7 +683,7 @@ export const SceneClockPanel = memo(function SceneClockPanel({
 
               {/* P7-C03: Selettore esplicito Pokémon in Pensione */}
               {tickOptions.advanceDaycare && (
-                <div className="space-y-2 rounded-lg border border-sky-500/35 bg-[var(--pr-surface)] p-2.5">
+                <div className="space-y-2 rounded-lg border border-[var(--pr-accent-sky)]/35 bg-[var(--pr-surface)] p-2.5">
                   <div className="flex flex-wrap items-center justify-between gap-2">
                     <span className="text-[11px] font-bold text-[var(--pr-accent-sky)]">
                       🏫 Pokémon in Pensione (+1d6 PA/giorno)
@@ -692,7 +692,7 @@ export const SceneClockPanel = memo(function SceneClockPanel({
                       <button
                         type="button"
                         onClick={selectAllBoxForDaycare}
-                        className="pr-btn-compact rounded border border-sky-500/40 bg-sky-500/15 px-2 py-0.5 text-[10px] font-semibold text-[var(--pr-accent-sky)] hover:bg-sky-500/25"
+                        className="pr-btn-compact rounded border border-[var(--pr-accent-sky)]/40 bg-[var(--pr-chip-sky-bg)] px-2 py-0.5 text-[10px] font-semibold text-[var(--pr-accent-sky-text)] hover:bg-[var(--pr-accent-sky)]/25"
                       >
                         Seleziona Box PC
                       </button>
@@ -756,7 +756,7 @@ export const SceneClockPanel = memo(function SceneClockPanel({
                                         }
                                         className={`pr-target-min inline-flex items-center gap-1 rounded-md border px-2 py-0.5 text-[10px] font-semibold transition-colors ${
                                           checked
-                                            ? 'border-sky-400/70 bg-sky-500/20 text-[var(--pr-accent-sky)]'
+                                            ? 'border-[var(--pr-accent-sky)]/70 bg-[var(--pr-chip-sky-bg)] text-[var(--pr-accent-sky-text)]'
                                             : 'border-[var(--pr-border-strong)] bg-[var(--pr-surface-inset)] text-[var(--pr-text-muted)] hover:text-[var(--pr-text)]'
                                         }`}
                                       >
@@ -808,7 +808,7 @@ export const SceneClockPanel = memo(function SceneClockPanel({
                               }
                               className={`pr-target-min inline-flex items-center gap-1 rounded-md border px-2 py-0.5 text-[10px] font-semibold transition-colors ${
                                 checked
-                                  ? 'border-sky-400/70 bg-sky-500/20 text-[var(--pr-accent-sky)]'
+                                  ? 'border-[var(--pr-accent-sky)]/70 bg-[var(--pr-chip-sky-bg)] text-[var(--pr-accent-sky-text)]'
                                   : 'border-[var(--pr-border-strong)] bg-[var(--pr-surface-inset)] text-[var(--pr-text-muted)] hover:text-[var(--pr-text)]'
                               }`}
                             >
@@ -837,21 +837,21 @@ export const SceneClockPanel = memo(function SceneClockPanel({
             activeLastNewDayReport.daycarePaByPokemonId ?? {},
           ).reduce((acc, v) => acc + v, 0);
           return (
-            <div className="space-y-2 rounded-xl border border-sky-500/35 bg-sky-500/10 p-3 text-xs">
+            <div className="space-y-2 rounded-xl border border-[var(--pr-accent-sky)]/35 bg-[var(--pr-chip-sky-bg)] p-3 text-xs">
               <div className="flex flex-wrap items-center justify-between gap-2">
-                <span className="font-bold text-[var(--pr-accent-sky)]">
+                <span className="font-bold text-[var(--pr-accent-sky-text)]">
                   📋 Riepilogo Ultimo Tick (+
                   {activeLastNewDayReport.daysAdvanced}g)
                 </span>
                 <div className="flex flex-wrap items-center gap-1.5 text-[11px]">
                   {(activeLastNewDayReport.readyToHatchEggIds ?? []).length > 0 && (
-                    <span className="rounded bg-amber-500/25 px-2 py-0.5 font-bold text-[var(--pr-accent-gold)]">
+                    <span className="rounded bg-[var(--pr-chip-gold-bg)] px-2 py-0.5 font-bold text-[var(--pr-accent-gold-text)]">
                       🐣 {(activeLastNewDayReport.readyToHatchEggIds ?? []).length}{' '}
                       Uova pronte alla schiusa!
                     </span>
                   )}
                   {activeLastNewDayReport.honeyGatherPokedollars > 0 && (
-                    <span className="font-mono-num rounded bg-amber-500/15 px-2 py-0.5 font-semibold text-[var(--pr-accent-gold)]">
+                    <span className="font-mono-num rounded bg-[var(--pr-chip-gold-bg)] px-2 py-0.5 font-semibold text-[var(--pr-accent-gold-text)]">
                       🍯 Mielincetta: +₽
                       {activeLastNewDayReport.honeyGatherPokedollars.toLocaleString(
                         'it-IT',
@@ -859,7 +859,7 @@ export const SceneClockPanel = memo(function SceneClockPanel({
                     </span>
                   )}
                   {daycareTotalPa > 0 && (
-                    <span className="font-mono-num rounded bg-sky-500/20 px-2 py-0.5 font-semibold text-[var(--pr-accent-sky)]">
+                    <span className="font-mono-num rounded bg-[var(--pr-chip-sky-bg)] px-2 py-0.5 font-semibold text-[var(--pr-accent-sky-text)]">
                       🏫 Pensione: +{daycareTotalPa} PA
                     </span>
                   )}
@@ -875,7 +875,7 @@ export const SceneClockPanel = memo(function SceneClockPanel({
               )}
 
               {(activeLastNewDayReport.pickupFinds ?? []).length > 0 && (
-                <div className="rounded-lg border border-emerald-500/30 bg-emerald-500/10 px-2.5 py-1.5 text-[11px] text-[var(--pr-accent-emerald)]">
+                <div className="rounded-lg border border-[var(--pr-accent-emerald)]/30 bg-[var(--pr-chip-emerald-bg)] px-2.5 py-1.5 text-[11px] text-[var(--pr-accent-emerald-text)]">
                   <strong>🎒 Raccolta:</strong>{' '}
                   {(activeLastNewDayReport.pickupFinds ?? [])
                     .map(
@@ -887,7 +887,7 @@ export const SceneClockPanel = memo(function SceneClockPanel({
               )}
 
               {(activeLastNewDayReport.warningsIt ?? []).length > 0 && (
-                <div className="space-y-0.5 rounded-lg border border-amber-500/40 bg-amber-500/15 px-2.5 py-1.5 text-[11px] text-[var(--pr-accent-gold)]">
+                <div className="space-y-0.5 rounded-lg border border-[var(--pr-accent-gold)]/40 bg-[var(--pr-chip-gold-bg)] px-2.5 py-1.5 text-[11px] text-[var(--pr-accent-gold-text)]">
                   {(activeLastNewDayReport.warningsIt ?? []).map((w, idx) => (
                     <div key={`tick-warn-${idx}`}>⚠️ {w}</div>
                   ))}

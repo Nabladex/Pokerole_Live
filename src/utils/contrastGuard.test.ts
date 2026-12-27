@@ -194,6 +194,8 @@ const HARDCODED_SOLID_HEX_BG_RE =
   /(?:^|[\s'"`])bg-\[(#[0-9a-fA-F]{3,6})\](?!\/)/g;
 const HARDCODED_ARENA_BADGE_RE =
   /(?:^|[\s'"`])(?:(?:border|bg|text)-\[#(?:1E6B40|B82525)\](?:\/\d+)?|text-\[var\(--pr-pokedex-red\)\])/i;
+const RAW_TAILWIND_PALETTE_RE =
+  /(?:^|[\s'"`])((?:(?:hover|focus|focus-visible|active|disabled|group-hover|dark|sm|md|lg|xl|2xl|peer-checked|checked|open|aria-selected):)*(?:bg|text|border|ring|accent|from|to|via|divide|outline|decoration|shadow|placeholder|fill|stroke)-(?:slate|gray|zinc|neutral|stone|red|orange|amber|yellow|lime|green|emerald|teal|cyan|sky|blue|indigo|violet|purple|fuchsia|pink|rose)-(?:50|100|200|300|400|500|600|700|800|900|950)(?:\/\d{1,3})?)(?=$|[\s'"`},)])/g;
 
 function findNonTextTintedChipViolations(source: string): string[] {
   const violations: string[] = [];
@@ -263,6 +265,24 @@ function findHardcodedArenaBadgeViolations(source: string): string[] {
   lines.forEach((line, idx) => {
     if (HARDCODED_ARENA_BADGE_RE.test(line)) {
       violations.push(`L${idx + 1}: ${line.trim()}`);
+    }
+  });
+  return violations;
+}
+
+function findRawTailwindPaletteViolations(source: string): string[] {
+  const violations: string[] = [];
+  const lines = source.split('\n');
+  lines.forEach((line, idx) => {
+    RAW_TAILWIND_PALETTE_RE.lastIndex = 0;
+    const hits: string[] = [];
+    let match = RAW_TAILWIND_PALETTE_RE.exec(line);
+    while (match !== null) {
+      hits.push(match[1]);
+      match = RAW_TAILWIND_PALETTE_RE.exec(line);
+    }
+    if (hits.length > 0) {
+      violations.push(`L${idx + 1}: [${hits.join(', ')}] ${line.trim()}`);
     }
   });
   return violations;
@@ -649,6 +669,21 @@ describe('WCAG 2.2 AA color contrast guardrails', () => {
     ).toEqual([]);
   });
 
+  it('blocks raw Tailwind palette color classes across all app and component TS/TSX files', () => {
+    const rawPaletteViolations: string[] = [];
+
+    for (const [filePath, source] of Object.entries(COMPONENT_SOURCES)) {
+      for (const hit of findRawTailwindPaletteViolations(source)) {
+        rawPaletteViolations.push(`${filePath} ${hit}`);
+      }
+    }
+
+    expect(
+      rawPaletteViolations,
+      `Found raw Tailwind palette color utilities instead of --pr-* semantic tokens:\n${rawPaletteViolations.join('\n')}`,
+    ).toEqual([]);
+  });
+
   it('catches deliberate regressions in static TSX contrast scanners', () => {
     expect(
       findNonTextTintedChipViolations(
@@ -713,6 +748,41 @@ describe('WCAG 2.2 AA color contrast guardrails', () => {
     expect(
       findHardcodedArenaBadgeViolations(
         'className="shadow-md ring-2 ring-[var(--pr-pokedex-red)]/30"',
+      ),
+    ).toHaveLength(0);
+    expect(
+      findRawTailwindPaletteViolations(
+        '<span className="border-amber-400/60 bg-amber-500/15 text-[var(--pr-accent-gold-text)]">Bad</span>',
+      ),
+    ).toHaveLength(1);
+    expect(
+      findRawTailwindPaletteViolations(
+        '<button className="bg-amber-400 text-slate-950 hover:bg-amber-300">Bad</button>',
+      ),
+    ).toHaveLength(1);
+    expect(
+      findRawTailwindPaletteViolations(
+        '<input type="checkbox" className="h-4 w-4 accent-emerald-500" />',
+      ),
+    ).toHaveLength(1);
+    expect(
+      findRawTailwindPaletteViolations(
+        '<div className="bg-gradient-to-r from-indigo-500 via-purple-500 to-sky-500 ring-red-500/40" />',
+      ),
+    ).toHaveLength(1);
+    expect(
+      findRawTailwindPaletteViolations(
+        '<button className="bg-[var(--pr-accent-gold)] text-[var(--pr-on-gold)] hover:opacity-90">Good</button>',
+      ),
+    ).toHaveLength(0);
+    expect(
+      findRawTailwindPaletteViolations(
+        '<header className="bg-black/40 text-white border-white/20">Dark Hardware Header</header>',
+      ),
+    ).toHaveLength(0);
+    expect(
+      findRawTailwindPaletteViolations(
+        '<input type="checkbox" className="h-4 w-4 accent-[var(--pr-accent-emerald)]" />',
       ),
     ).toHaveLength(0);
   });

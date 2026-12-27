@@ -69,10 +69,10 @@ export function SceneExtendedPanel({
               <span
                 className={`rounded-full px-2 py-0.5 text-[10px] font-bold uppercase ${
                   activeExtendedCheck.status === 'succeeded'
-                    ? 'bg-emerald-500/15 text-[var(--pr-accent-emerald)]'
+                    ? 'bg-[var(--pr-chip-emerald-bg)] text-[var(--pr-accent-emerald-text)]'
                     : activeExtendedCheck.status === 'failed'
-                      ? 'bg-rose-500/15 text-[var(--pr-accent-crimson-text)]'
-                      : 'bg-sky-500/15 text-[var(--pr-accent-sky)]'
+                      ? 'bg-[var(--pr-chip-crimson-bg)] text-[var(--pr-accent-crimson-text)]'
+                      : 'bg-[var(--pr-chip-sky-bg)] text-[var(--pr-accent-sky-text)]'
                 }`}
               >
                 {activeExtendedCheck.status === 'succeeded'
@@ -176,7 +176,7 @@ export function SceneExtendedPanel({
                   type="button"
                   disabled={isActionBusy('ext-start')}
                   onClick={() => void handleStartExtendedCheck()}
-                  className="rounded-lg bg-sky-500 px-3.5 py-1.5 text-xs font-extrabold text-slate-950 hover:bg-sky-400 disabled:opacity-50"
+                  className="rounded-lg bg-[var(--pr-accent-sky)] px-3.5 py-1.5 text-xs font-extrabold text-[var(--pr-on-sky)] hover:opacity-90 disabled:opacity-50"
                 >
                   🏁 Avvia Prova Estesa
                 </button>
@@ -192,7 +192,7 @@ export function SceneExtendedPanel({
               ),
             );
             return (
-              <div className="space-y-3 rounded-xl border border-sky-500/35 bg-[var(--pr-surface-inset)] p-3.5 text-xs">
+              <div className="space-y-3 rounded-xl border border-[var(--pr-accent-sky)]/35 bg-[var(--pr-surface-inset)] p-3.5 text-xs">
                 <div className="flex flex-wrap items-start justify-between gap-2">
                   <div>
                     <div className="text-sm font-bold text-[var(--pr-text)]">
@@ -205,14 +205,14 @@ export function SceneExtendedPanel({
                     )}
                     {(activeExtendedCheck.suggestedAttribute ||
                       activeExtendedCheck.suggestedSkill) && (
-                      <div className="mt-1 flex flex-wrap gap-1.5 text-[11px] text-[var(--pr-accent-sky)]">
+                      <div className="mt-1 flex flex-wrap gap-1.5 text-[11px] text-[var(--pr-accent-sky-text)]">
                         {activeExtendedCheck.suggestedAttribute && (
-                          <span className="rounded bg-sky-500/15 px-1.5 py-0.5">
+                          <span className="rounded bg-[var(--pr-chip-sky-bg)] px-1.5 py-0.5">
                             Attributo: {activeExtendedCheck.suggestedAttribute}
                           </span>
                         )}
                         {activeExtendedCheck.suggestedSkill && (
-                          <span className="rounded bg-sky-500/15 px-1.5 py-0.5">
+                          <span className="rounded bg-[var(--pr-chip-sky-bg)] px-1.5 py-0.5">
                             Abilità: {activeExtendedCheck.suggestedSkill}
                           </span>
                         )}
@@ -226,7 +226,7 @@ export function SceneExtendedPanel({
                         ? ` / ${activeExtendedCheck.maxRounds}`
                         : ''}
                     </span>
-                    <span className="rounded bg-sky-500/20 px-2 py-1 font-extrabold text-[var(--pr-accent-sky)]">
+                    <span className="rounded bg-[var(--pr-chip-sky-bg)] px-2 py-1 font-extrabold text-[var(--pr-accent-sky-text)]">
                       {activeExtendedCheck.currentSuccesses} /{' '}
                       {activeExtendedCheck.targetSuccesses} successi
                     </span>
@@ -238,10 +238,10 @@ export function SceneExtendedPanel({
                   <div
                     className={`h-full transition-all ${
                       activeExtendedCheck.status === 'failed'
-                        ? 'bg-red-500'
+                        ? 'bg-[var(--pr-accent-crimson)]'
                         : activeExtendedCheck.status === 'succeeded'
-                          ? 'bg-emerald-400'
-                          : 'bg-sky-400'
+                          ? 'bg-[var(--pr-accent-emerald)]'
+                          : 'bg-[var(--pr-accent-sky)]'
                     }`}
                     style={{ width: `${pct}%` }}
                   />
@@ -256,7 +256,7 @@ export function SceneExtendedPanel({
                       isActionBusy('ext-round')
                     }
                     onClick={() => void handleAdvanceExtendedCheckRound()}
-                    className="rounded-lg border border-sky-500/40 bg-sky-500/15 px-3 py-1.5 text-xs font-bold text-[var(--pr-accent-sky)] hover:bg-sky-500/25 disabled:opacity-40"
+                    className="rounded-lg border border-[var(--pr-accent-sky)]/40 bg-[var(--pr-chip-sky-bg)] px-3 py-1.5 text-xs font-bold text-[var(--pr-accent-sky-text)] hover:bg-[var(--pr-accent-sky)]/25 disabled:opacity-40"
                   >
                     +1 Round
                   </button>
@@ -267,7 +267,7 @@ export function SceneExtendedPanel({
                       isActionBusy('ext-close')
                     }
                     onClick={() => void handleCloseExtendedCheck('succeeded')}
-                    className="rounded-lg border border-emerald-500/40 bg-emerald-500/15 px-3 py-1.5 text-xs font-bold text-[var(--pr-accent-emerald)] hover:bg-emerald-500/25 disabled:opacity-40"
+                    className="rounded-lg border border-[var(--pr-accent-emerald)]/40 bg-[var(--pr-chip-emerald-bg)] px-3 py-1.5 text-xs font-bold text-[var(--pr-accent-emerald-text)] hover:bg-[var(--pr-accent-emerald)]/25 disabled:opacity-40"
                   >
                     Segna Riuscita
                   </button>
@@ -278,7 +278,7 @@ export function SceneExtendedPanel({
                       isActionBusy('ext-close')
                     }
                     onClick={() => void handleCloseExtendedCheck('failed')}
-                    className="rounded-lg border border-red-500/40 bg-red-500/15 px-3 py-1.5 text-xs font-bold text-[var(--pr-accent-crimson-text)] hover:bg-red-500/25 disabled:opacity-40"
+                    className="rounded-lg border border-[var(--pr-accent-crimson)]/40 bg-[var(--pr-chip-crimson-bg)] px-3 py-1.5 text-xs font-bold text-[var(--pr-accent-crimson-text)] hover:bg-[var(--pr-accent-crimson)]/25 disabled:opacity-40"
                   >
                     Segna Fallita
                   </button>

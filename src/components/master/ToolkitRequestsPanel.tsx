@@ -156,7 +156,7 @@ export const ToolkitRequestsPanel = memo(function ToolkitRequestsPanel({
                   }}
                   className={`pr-btn-compact rounded-lg border px-2.5 py-1 text-xs font-semibold transition-colors ${
                     active
-                      ? 'border-amber-400/60 bg-amber-500/20 text-[var(--pr-accent-gold)]'
+                      ? 'border-[var(--pr-accent-gold)]/60 bg-[var(--pr-chip-gold-bg)] text-[var(--pr-accent-gold-text)]'
                       : 'border-[var(--pr-border-strong)] bg-[var(--pr-surface-inset)] text-[var(--pr-text-muted)] hover:bg-[var(--pr-surface-hover)]'
                   }`}
                 >
@@ -172,19 +172,19 @@ export const ToolkitRequestsPanel = memo(function ToolkitRequestsPanel({
           <div
             role="status"
             aria-live="polite"
-            className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-emerald-500/45 bg-emerald-500/10 px-3.5 py-2.5 text-xs"
+            className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-[var(--pr-accent-emerald)]/45 bg-[var(--pr-chip-emerald-bg)] px-3.5 py-2.5 text-xs"
           >
             <div className="min-w-0 space-y-0.5">
-              <div className="flex flex-wrap items-center gap-2 font-bold text-[var(--pr-accent-emerald)]">
+              <div className="flex flex-wrap items-center gap-2 font-bold text-[var(--pr-accent-emerald-text)]">
                 <CheckCircle2 className="h-4 w-4 shrink-0" aria-hidden="true" />
                 <span>{formatMasterRequestSummary(activeMasterRequest)}</span>
-                <span className="font-mono-num rounded bg-[var(--pr-surface-inset)]/80 px-2 py-0.5 text-[11px] font-bold text-[var(--pr-accent-gold)]">
+                <span className="font-mono-num rounded bg-[var(--pr-surface-inset)]/80 px-2 py-0.5 text-[11px] font-bold text-[var(--pr-accent-gold-text)]">
                   {(activeMasterRequest.completedBy ?? []).length}/
                   {activeRequestTargetCount} completati
                 </span>
               </div>
               {activeMasterRequest.reason && (
-                <p className="truncate text-[11px] text-[var(--pr-accent-emerald)]/85">
+                <p className="truncate text-[11px] text-[var(--pr-accent-emerald-text)]">
                   Nota: {activeMasterRequest.reason}
                 </p>
               )}
@@ -193,7 +193,7 @@ export const ToolkitRequestsPanel = memo(function ToolkitRequestsPanel({
               type="button"
               disabled={isActionBusy('master-req-clear')}
               onClick={() => void handleClearMasterRequest()}
-              className="pr-target-min inline-flex items-center gap-1 rounded-lg border border-red-400/45 bg-red-500/15 px-2.5 py-1 text-xs font-bold text-[var(--pr-accent-crimson-text)] hover:bg-red-500/25 disabled:opacity-50"
+              className="pr-target-min inline-flex items-center gap-1 rounded-lg border border-[var(--pr-accent-crimson)]/45 bg-[var(--pr-chip-crimson-bg)] px-2.5 py-1 text-xs font-bold text-[var(--pr-accent-crimson-text)] hover:bg-[var(--pr-accent-crimson)]/25 disabled:opacity-50"
             >
               <X className="h-3.5 w-3.5" aria-hidden="true" />
               <span>Chiudi Richiesta</span>
@@ -212,7 +212,7 @@ export const ToolkitRequestsPanel = memo(function ToolkitRequestsPanel({
                 onClick={() => setReqTargetMode('all')}
                 className={`pr-btn-compact rounded-lg border px-2.5 py-1 text-[11px] font-semibold transition-colors ${
                   reqTargetMode === 'all'
-                    ? 'border-amber-400/60 bg-amber-500/20 text-[var(--pr-accent-gold)]'
+                    ? 'border-[var(--pr-accent-gold)]/60 bg-[var(--pr-chip-gold-bg)] text-[var(--pr-accent-gold-text)]'
                     : 'border-[var(--pr-border-strong)] bg-[var(--pr-surface)] text-[var(--pr-text-muted)] hover:bg-[var(--pr-surface-hover)]'
                 }`}
               >
@@ -231,7 +231,7 @@ export const ToolkitRequestsPanel = memo(function ToolkitRequestsPanel({
                       onClick={() => toggleReqTarget(p.playerId)}
                       className={`pr-target-min inline-flex items-center gap-1 rounded-lg border px-2 py-1 text-[11px] font-semibold transition-colors ${
                         selected
-                          ? 'border-sky-400/60 bg-sky-500/20 text-[var(--pr-accent-sky)]'
+                          ? 'border-[var(--pr-accent-sky)]/60 bg-[var(--pr-chip-sky-bg)] text-[var(--pr-accent-sky-text)]'
                           : 'border-[var(--pr-border-strong)] bg-[var(--pr-surface)] text-[var(--pr-text-muted)] hover:text-[var(--pr-text)]'
                       }`}
                     >
@@ -293,7 +293,7 @@ export const ToolkitRequestsPanel = memo(function ToolkitRequestsPanel({
                       : {}),
                   });
                 }}
-                className="pr-btn-compact rounded-lg border border-amber-500/40 bg-amber-500/15 px-2.5 py-1 text-[11px] font-bold text-[var(--pr-accent-gold)] hover:bg-amber-500/25 disabled:opacity-50"
+                className="pr-btn-compact rounded-lg border border-[var(--pr-accent-gold)]/40 bg-[var(--pr-chip-gold-bg)] px-2.5 py-1 text-[11px] font-bold text-[var(--pr-accent-gold-text)] hover:bg-[var(--pr-accent-gold)]/25 disabled:opacity-50"
               >
                 {preset.label}
               </button>
@@ -352,7 +352,7 @@ export const ToolkitRequestsPanel = memo(function ToolkitRequestsPanel({
                 type="checkbox"
                 checked={reqOpposed}
                 onChange={(e) => setReqOpposed(e.target.checked)}
-                className="h-3.5 w-3.5 rounded accent-amber-400"
+                className="h-3.5 w-3.5 rounded accent-[var(--pr-accent-gold)]"
               />
               <span>Contrapposta</span>
             </label>
@@ -394,7 +394,7 @@ export const ToolkitRequestsPanel = memo(function ToolkitRequestsPanel({
                     : {}),
                 });
               }}
-              className="rounded-lg bg-amber-500 px-3 py-1.5 text-xs font-extrabold text-slate-950 hover:bg-amber-400 disabled:opacity-50"
+              className="rounded-lg bg-[var(--pr-accent-gold)] px-3 py-1.5 text-xs font-extrabold text-[var(--pr-on-gold)] hover:opacity-90 disabled:opacity-50"
             >
               Invia Prova
             </button>
@@ -432,7 +432,7 @@ export const ToolkitRequestsPanel = memo(function ToolkitRequestsPanel({
                         reaction,
                       });
                     }}
-                    className="rounded-lg border border-red-500/40 bg-red-500/15 px-2.5 py-1.5 text-[11px] font-bold text-[var(--pr-accent-crimson-text)] hover:bg-red-500/25 disabled:opacity-50"
+                    className="rounded-lg border border-[var(--pr-accent-crimson)]/40 bg-[var(--pr-chip-crimson-bg)] px-2.5 py-1.5 text-[11px] font-bold text-[var(--pr-accent-crimson-text)] hover:bg-[var(--pr-accent-crimson)]/25 disabled:opacity-50"
                   >
                     {ARENA_REACTION_LABELS[reaction]}
                   </button>
@@ -482,7 +482,7 @@ export const ToolkitRequestsPanel = memo(function ToolkitRequestsPanel({
                           : {}),
                       });
                     }}
-                    className="rounded-lg border border-emerald-500/40 bg-emerald-500/15 px-2 py-1.5 text-[11px] font-bold text-[var(--pr-accent-emerald)] hover:bg-emerald-500/25 disabled:opacity-50"
+                    className="rounded-lg border border-[var(--pr-accent-emerald)]/40 bg-[var(--pr-chip-emerald-bg)] px-2 py-1.5 text-[11px] font-bold text-[var(--pr-accent-emerald-text)] hover:bg-[var(--pr-accent-emerald)]/25 disabled:opacity-50"
                   >
                     {ITEM_OR_REST_LABELS[action]}
                   </button>
@@ -520,7 +520,7 @@ export const ToolkitRequestsPanel = memo(function ToolkitRequestsPanel({
                         action,
                       });
                     }}
-                    className="rounded-lg border border-sky-500/40 bg-sky-500/15 px-2.5 py-1.5 text-[11px] font-bold text-[var(--pr-accent-sky)] hover:bg-sky-500/25 disabled:opacity-50"
+                    className="rounded-lg border border-[var(--pr-accent-sky)]/40 bg-[var(--pr-chip-sky-bg)] px-2.5 py-1.5 text-[11px] font-bold text-[var(--pr-accent-sky-text)] hover:bg-[var(--pr-accent-sky)]/25 disabled:opacity-50"
                   >
                     {SWITCH_POKEMON_LABELS[action]}
                   </button>

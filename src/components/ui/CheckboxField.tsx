@@ -23,7 +23,7 @@ export interface CheckboxFieldProps
   gap?: CheckboxFieldGap;
   /** Visual size of the native checkbox indicator (`sm` = 14px, `md` = 16px). Defaults to `'sm'`. */
   inputSize?: CheckboxFieldSize;
-  /** Optional Tailwind accent color utility (e.g. `accent-emerald-500`, `accent-[var(--pr-accent-gold)]`). */
+  /** Optional Tailwind accent color utility (e.g. `accent-[var(--pr-accent-emerald)]`, `accent-[var(--pr-accent-gold)]`). */
   accentClassName?: string;
   /** Optional extra CSS classes applied to the native `<input type="checkbox">`. */
   inputClassName?: string;

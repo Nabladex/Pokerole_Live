@@ -75,8 +75,8 @@ export function PlayersGiftPanel({
                   <span
                     className={`inline-flex items-center gap-1.5 rounded-lg border px-2.5 py-1 text-xs font-bold ${
                       giftWillGoToPc
-                        ? 'border-[var(--pr-accent-sky)]/50 bg-sky-500/15 text-[var(--pr-accent-sky)]'
-                        : 'border-[var(--pr-accent-emerald)]/50 bg-emerald-500/15 text-[var(--pr-accent-emerald)]'
+                        ? 'border-[var(--pr-accent-sky)]/50 bg-[var(--pr-chip-sky-bg)] text-[var(--pr-accent-sky-text)]'
+                        : 'border-[var(--pr-accent-emerald)]/50 bg-[var(--pr-chip-emerald-bg)] text-[var(--pr-accent-emerald-text)]'
                     }`}
                   >
                     <PokeballIcon size={13} />
@@ -220,7 +220,7 @@ export function PlayersGiftPanel({
                         (isLive && !resolvedGiftTargetPlayer)
                       }
                       onClick={() => void handleGiftPokemon()}
-                      className="inline-flex w-full items-center justify-center gap-2 rounded-xl bg-emerald-500 px-4 py-2.5 text-sm font-bold text-slate-950 transition-colors hover:bg-emerald-400 disabled:opacity-40"
+                      className="inline-flex w-full items-center justify-center gap-2 rounded-xl bg-[var(--pr-accent-emerald)] px-4 py-2.5 text-sm font-bold text-[var(--pr-on-emerald)] transition-opacity hover:opacity-90 disabled:opacity-40"
                     >
                       <Gift className="h-4 w-4" aria-hidden="true" />
                       <span>

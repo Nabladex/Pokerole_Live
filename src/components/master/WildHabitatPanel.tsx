@@ -160,7 +160,7 @@ export function WildHabitatPanel({
               type="button"
               disabled={data.pokedex.length === 0}
               onClick={handleRollHabitatEncounter}
-              className="inline-flex items-center justify-center gap-1.5 rounded-[var(--pr-radius-btn)] border border-[var(--pr-accent-emerald)]/45 bg-emerald-500/15 px-3 py-2 text-xs font-bold text-[var(--pr-accent-emerald)] transition-colors hover:bg-emerald-500/25 disabled:opacity-50"
+              className="inline-flex items-center justify-center gap-1.5 rounded-[var(--pr-radius-btn)] border border-[var(--pr-accent-emerald)]/45 bg-[var(--pr-chip-emerald-bg)] px-3 py-2 text-xs font-bold text-[var(--pr-accent-emerald-text)] transition-colors hover:bg-[var(--pr-accent-emerald)]/25 disabled:opacity-50"
             >
               <PokeballIcon size={14} />
               <span>Genera Incontro Habitat</span>
@@ -188,7 +188,7 @@ export function WildHabitatPanel({
                         {preview.nickname}
                       </h3>
                       {preview.isAlpha && (
-                        <span className="rounded bg-amber-500/20 px-1.5 py-0.5 text-[10px] font-bold text-[var(--pr-accent-gold)]">
+                        <span className="rounded bg-[var(--pr-chip-gold-bg)] px-1.5 py-0.5 text-[10px] font-bold text-[var(--pr-accent-gold-text)]">
                           ALFA
                         </span>
                       )}
@@ -254,7 +254,7 @@ export function WildHabitatPanel({
                     type="button"
                     disabled={isActionBusy(`wild-arena:${preview.instanceId}`)}
                     onClick={() => void handleSendWildToArena(preview)}
-                    className="inline-flex items-center gap-1.5 rounded-lg bg-amber-500 px-3 py-1.5 text-xs font-bold text-slate-950 transition-colors hover:bg-amber-400 disabled:opacity-50"
+                    className="inline-flex items-center gap-1.5 rounded-lg bg-[var(--pr-accent-gold)] px-3 py-1.5 text-xs font-bold text-[var(--pr-on-gold)] transition-opacity hover:opacity-90 disabled:opacity-50"
                   >
                     <Swords className="h-3.5 w-3.5" aria-hidden="true" />
                     <span>Invia in Arena</span>
@@ -322,7 +322,7 @@ export function WildHabitatPanel({
                   );
                 });
               }}
-              className="inline-flex items-center gap-1.5 rounded-[var(--pr-radius-btn)] border border-[var(--pr-accent-crimson)]/45 bg-rose-500/15 px-3 py-1.5 text-xs font-bold text-[var(--pr-accent-crimson-text)] transition-colors hover:bg-rose-500/25 disabled:opacity-50"
+              className="inline-flex items-center gap-1.5 rounded-[var(--pr-radius-btn)] border border-[var(--pr-accent-crimson)]/45 bg-[var(--pr-chip-crimson-bg)] px-3 py-1.5 text-xs font-bold text-[var(--pr-accent-crimson-text)] transition-colors hover:bg-[var(--pr-accent-crimson)]/25 disabled:opacity-50"
             >
               <PokeballIcon size={13} />
               <span>Aggiungi Orda agli Incontri</span>

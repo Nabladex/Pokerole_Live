@@ -174,7 +174,7 @@ export const WildSavedPanel = memo(function WildSavedPanel({
                         type="button"
                         onClick={() => handleDeleteWild(wild.instanceId)}
                         aria-label={`Elimina ${wild.nickname}`}
-                        className="pr-target-min inline-flex items-center gap-1 rounded-lg border border-red-500/40 bg-red-500/10 px-2.5 py-1 text-xs font-semibold text-[var(--pr-accent-crimson-text)] hover:bg-red-500/20"
+                        className="pr-target-min inline-flex items-center gap-1 rounded-lg border border-[var(--pr-accent-crimson)]/40 bg-[var(--pr-chip-crimson-bg)] px-2.5 py-1 text-xs font-semibold text-[var(--pr-accent-crimson-text)] hover:bg-[var(--pr-accent-crimson)]/25"
                       >
                         <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
                         <span>Elimina</span>
@@ -295,7 +295,7 @@ export const WildSavedPanel = memo(function WildSavedPanel({
                 Round {activeTurnTracker.active ? activeTurnTracker.round : activeArenaRound}
               </span>
               {activeTurnTracker.freeplayPaused && (
-                <span className="rounded-md border border-amber-400/50 bg-amber-500/20 px-2 py-0.5 text-[10px] font-bold text-[var(--pr-accent-gold)]">
+                <span className="rounded-md border border-[var(--pr-accent-gold)]/50 bg-[var(--pr-chip-gold-bg)] px-2 py-0.5 text-[10px] font-bold text-[var(--pr-accent-gold-text)]">
                   Pausa Roleplay
                 </span>
               )}
@@ -308,7 +308,7 @@ export const WildSavedPanel = memo(function WildSavedPanel({
           <button
             type="button"
             onClick={() => setActiveTab('arena')}
-            className="inline-flex items-center gap-1.5 rounded-lg bg-amber-500 px-3 py-1.5 text-xs font-bold text-slate-950 hover:bg-amber-400"
+            className="inline-flex items-center gap-1.5 rounded-lg bg-[var(--pr-accent-gold)] px-3 py-1.5 text-xs font-bold text-[var(--pr-on-gold)] hover:opacity-90"
           >
             <Play className="h-3.5 w-3.5" aria-hidden="true" />
             <span>Gestisci Barra Turni in Arena</span>
@@ -340,7 +340,7 @@ export const WildSavedPanel = memo(function WildSavedPanel({
                   key={entry.refId}
                   className={`flex items-center justify-between gap-2 rounded-xl border px-3 py-2 text-xs ${
                     isCurrent
-                      ? 'border-emerald-400 bg-emerald-500/15 text-[var(--pr-accent-emerald)]'
+                      ? 'border-[var(--pr-accent-emerald)] bg-[var(--pr-chip-emerald-bg)] text-[var(--pr-accent-emerald-text)]'
                       : entry.turnCompleted
                         ? 'border-[var(--pr-border)] bg-[var(--pr-surface-inset)] text-[var(--pr-text-muted)]'
                         : 'border-[var(--pr-border)] bg-[var(--pr-surface-inset)] text-[var(--pr-text)]'
@@ -355,7 +355,7 @@ export const WildSavedPanel = memo(function WildSavedPanel({
                         {entry.displayName}
                       </span>
                       {isCurrent && (
-                        <span className="rounded bg-emerald-500 px-1.5 py-0.5 text-[10px] font-bold text-slate-950">
+                        <span className="rounded bg-[var(--pr-accent-emerald)] px-1.5 py-0.5 text-[10px] font-bold text-[var(--pr-on-emerald)]">
                           DI TURNO
                         </span>
                       )}
@@ -365,7 +365,7 @@ export const WildSavedPanel = memo(function WildSavedPanel({
                         </span>
                       )}
                       {!entry.turnCompleted && entry.delayed && (
-                        <span className="rounded bg-amber-500/25 px-1.5 py-0.5 text-[10px] font-semibold text-[var(--pr-accent-gold)]">
+                        <span className="rounded bg-[var(--pr-chip-gold-bg)] px-1.5 py-0.5 text-[10px] font-semibold text-[var(--pr-accent-gold-text)]">
                           Ritardato
                         </span>
                       )}

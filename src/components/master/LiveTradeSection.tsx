@@ -126,7 +126,7 @@ export function LiveTradeSection({
                 {isSameTradePlayer && (
                   <p
                     role="alert"
-                    className="rounded-lg border border-[var(--pr-accent-gold)]/45 bg-amber-500/10 px-3 py-1.5 text-xs font-semibold text-[var(--pr-accent-gold)]"
+                    className="rounded-lg border border-[var(--pr-accent-gold)]/45 bg-[var(--pr-chip-gold-bg)] px-3 py-1.5 text-xs font-semibold text-[var(--pr-accent-gold-text)]"
                   >
                     Seleziona due giocatori diversi per effettuare un trasferimento o uno scambio.
                   </p>
@@ -181,7 +181,7 @@ export function LiveTradeSection({
                             }
                           });
                         }}
-                        className="pr-btn-compact rounded-lg bg-amber-500/20 px-3 py-1 text-xs font-bold text-[var(--pr-accent-gold)] hover:bg-amber-500/30 disabled:cursor-not-allowed disabled:opacity-40"
+                        className="pr-btn-compact rounded-lg bg-[var(--pr-chip-gold-bg)] px-3 py-1 text-xs font-bold text-[var(--pr-accent-gold-text)] hover:bg-[var(--pr-accent-gold)]/25 disabled:cursor-not-allowed disabled:opacity-40"
                       >
                         Invia ₽
                       </button>
@@ -251,7 +251,7 @@ export function LiveTradeSection({
                             }
                           });
                         }}
-                        className="pr-btn-compact rounded-lg bg-emerald-500/20 px-2.5 py-1 text-xs font-bold text-[var(--pr-accent-emerald)] hover:bg-emerald-500/30 disabled:cursor-not-allowed disabled:opacity-40"
+                        className="pr-btn-compact rounded-lg bg-[var(--pr-chip-emerald-bg)] px-2.5 py-1 text-xs font-bold text-[var(--pr-accent-emerald-text)] hover:bg-[var(--pr-accent-emerald)]/25 disabled:cursor-not-allowed disabled:opacity-40"
                       >
                         ×{tradeItemQty}
                       </button>
@@ -335,7 +335,7 @@ export function LiveTradeSection({
                         }
                       });
                     }}
-                    className="w-full rounded-lg bg-sky-500/20 px-3 py-1.5 text-xs font-bold text-[var(--pr-accent-sky)] hover:bg-sky-500/30 disabled:cursor-not-allowed disabled:opacity-40"
+                    className="w-full rounded-lg bg-[var(--pr-chip-sky-bg)] px-3 py-1.5 text-xs font-bold text-[var(--pr-accent-sky-text)] hover:bg-[var(--pr-accent-sky)]/25 disabled:cursor-not-allowed disabled:opacity-40"
                   >
                     Esegui Scambio Pokémon
                   </button>

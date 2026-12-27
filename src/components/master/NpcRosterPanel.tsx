@@ -179,7 +179,7 @@ export function NpcRosterPanel({
                                     },
                                   );
                                 }}
-                                className="pr-target-min inline-flex items-center gap-1 rounded-[var(--pr-radius-btn)] border border-[var(--pr-accent-sky)]/45 bg-sky-500/15 px-2 py-0.5 text-[10px] font-bold text-[var(--pr-accent-sky)] hover:bg-sky-500/25 disabled:opacity-50"
+                                className="pr-target-min inline-flex items-center gap-1 rounded-[var(--pr-radius-btn)] border border-[var(--pr-accent-sky)]/45 bg-[var(--pr-chip-sky-bg)] px-2 py-0.5 text-[10px] font-bold text-[var(--pr-accent-sky-text)] hover:bg-[var(--pr-accent-sky)]/25 disabled:opacity-50"
                               >
                                 <PokeballIcon size={11} />
                                 <span>
@@ -254,7 +254,7 @@ export function NpcRosterPanel({
                                     },
                                   );
                                 }}
-                                className="pr-target-min inline-flex items-center gap-1 rounded-[var(--pr-radius-btn)] border border-[var(--pr-accent-gold)]/45 bg-amber-500/15 px-2 py-0.5 text-[10px] font-bold text-[var(--pr-accent-gold)] hover:bg-amber-500/25 disabled:opacity-50"
+                                className="pr-target-min inline-flex items-center gap-1 rounded-[var(--pr-radius-btn)] border border-[var(--pr-accent-gold)]/45 bg-[var(--pr-chip-gold-bg)] px-2 py-0.5 text-[10px] font-bold text-[var(--pr-accent-gold-text)] hover:bg-[var(--pr-accent-gold)]/25 disabled:opacity-50"
                               >
                                 <PokeballIcon size={11} />
                                 <span>Schiera Coppia (2v2)</span>
@@ -289,7 +289,7 @@ export function NpcRosterPanel({
                                   },
                                 );
                               }}
-                              className="pr-btn-compact rounded border border-[var(--pr-accent-crimson)]/40 p-1 text-[var(--pr-accent-crimson-text)] hover:bg-rose-500/15 disabled:opacity-50"
+                              className="pr-btn-compact rounded border border-[var(--pr-accent-crimson)]/40 p-1 text-[var(--pr-accent-crimson-text)] hover:bg-[var(--pr-accent-crimson)]/15 disabled:opacity-50"
                             >
                               <Trash2 className="h-3 w-3" aria-hidden="true" />
                             </button>

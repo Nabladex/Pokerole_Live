@@ -405,7 +405,7 @@ export function SquadraSubTab({ ctx, data }: SquadraSubTabProps) {
           <button
             type="button"
             onClick={() => setIsEditMode(false)}
-            className="min-h-11 rounded-lg bg-amber-400 px-4 text-sm font-bold text-slate-950 transition-colors hover:bg-amber-300"
+            className="min-h-11 rounded-lg bg-[var(--pr-accent-gold)] px-4 text-sm font-bold text-[var(--pr-on-gold)] transition-opacity hover:opacity-90"
           >
             Fine Modifica
           </button>

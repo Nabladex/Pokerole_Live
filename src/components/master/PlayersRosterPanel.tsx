@@ -100,7 +100,7 @@ export function PlayersRosterPanel({
                     onClick={() => void handleToggleLockPokedex()}
                     className={`inline-flex min-h-10 shrink-0 items-center gap-2 rounded-xl border px-3.5 text-xs font-bold transition-colors disabled:opacity-50 ${
                       lockManualPokedexAdd
-                        ? 'border-[var(--pr-accent-gold)] bg-amber-500/15 text-[var(--pr-accent-gold)] hover:bg-amber-500/25'
+                        ? 'border-[var(--pr-accent-gold)] bg-[var(--pr-chip-gold-bg)] text-[var(--pr-accent-gold-text)] hover:bg-[var(--pr-accent-gold)]/25'
                         : 'border-[var(--pr-border-strong)] bg-[var(--pr-surface-alt)] text-[var(--pr-text)] hover:bg-[var(--pr-surface-hover)]'
                     }`}
                   >
@@ -172,7 +172,7 @@ export function PlayersRosterPanel({
                 }}
                 className={`inline-flex items-center gap-1.5 rounded-lg border px-3 py-1.5 text-xs font-semibold transition-colors disabled:opacity-50 ${
                   roomHideEnemyDetails
-                    ? 'border-[var(--pr-accent-violet)]/60 bg-purple-500/15 text-[var(--pr-accent-violet)]'
+                    ? 'border-[var(--pr-accent-violet)]/60 bg-[var(--pr-chip-violet-bg)] text-[var(--pr-accent-violet-text)]'
                     : 'border-[var(--pr-border-strong)] bg-[var(--pr-surface-alt)] text-[var(--pr-text-muted)] hover:bg-[var(--pr-surface-hover)] hover:text-[var(--pr-text)]'
                 }`}
               >
@@ -220,14 +220,14 @@ export function PlayersRosterPanel({
                     <span
                       className={`rounded px-1.5 py-0.5 text-[10px] font-semibold ${
                         p.role === 'master'
-                          ? 'bg-amber-500/15 text-[var(--pr-accent-gold)]'
+                          ? 'bg-[var(--pr-chip-gold-bg)] text-[var(--pr-accent-gold-text)]'
                           : 'bg-[var(--pr-surface-alt)] text-[var(--pr-text-muted)]'
                       }`}
                     >
                       {p.role === 'master' ? 'Master' : 'Giocatore'}
                     </span>
                     <RankBadge rank={p.trainerRank} />
-                    <span className="font-mono-num rounded bg-amber-500/15 px-1.5 py-0.5 text-[11px] font-bold text-[var(--pr-accent-gold)]">
+                    <span className="font-mono-num rounded bg-[var(--pr-chip-gold-bg)] px-1.5 py-0.5 text-[11px] font-bold text-[var(--pr-accent-gold-text)]">
                       ₽{(p.money ?? DEFAULT_ROOM_PLAYER_MONEY).toLocaleString('it-IT')}
                     </span>
                   </div>
@@ -257,7 +257,7 @@ export function PlayersRosterPanel({
                           },
                         );
                       }}
-                      className="pr-btn-compact font-mono-num rounded border border-[var(--pr-accent-gold)]/45 bg-amber-500/15 px-2 py-0.5 text-[10px] font-bold text-[var(--pr-accent-gold)] hover:bg-amber-500/25 disabled:opacity-50"
+                      className="pr-btn-compact font-mono-num rounded border border-[var(--pr-accent-gold)]/45 bg-[var(--pr-chip-gold-bg)] px-2 py-0.5 text-[10px] font-bold text-[var(--pr-accent-gold-text)] hover:bg-[var(--pr-accent-gold)]/25 disabled:opacity-50"
                     >
                       +₽500
                     </button>
@@ -288,7 +288,7 @@ export function PlayersRosterPanel({
                           },
                         );
                       }}
-                      className="pr-btn-compact inline-flex max-w-[12rem] items-center rounded border border-[var(--pr-accent-emerald)]/45 bg-emerald-500/15 px-2 py-0.5 text-[10px] font-bold text-[var(--pr-accent-emerald)] hover:bg-emerald-500/25 disabled:opacity-50"
+                      className="pr-btn-compact inline-flex max-w-[12rem] items-center rounded border border-[var(--pr-accent-emerald)]/45 bg-[var(--pr-chip-emerald-bg)] px-2 py-0.5 text-[10px] font-bold text-[var(--pr-accent-emerald-text)] hover:bg-[var(--pr-accent-emerald)]/25 disabled:opacity-50"
                     >
                       <span className="truncate">
                         +{rewardItemQty}× {rewardItemName}
@@ -330,7 +330,7 @@ export function PlayersRosterPanel({
                   {pRankEval.canPromote && pRankEval.nextRank && (
                     <span
                       title={pRankEval.reasonIt}
-                      className="inline-flex items-center gap-1.5 rounded-lg border border-[var(--pr-accent-gold)]/65 bg-amber-500/15 px-2 py-1 font-bold text-[var(--pr-accent-gold)]"
+                      className="inline-flex items-center gap-1.5 rounded-lg border border-[var(--pr-accent-gold)]/65 bg-[var(--pr-chip-gold-bg)] px-2 py-1 font-bold text-[var(--pr-accent-gold-text)]"
                     >
                       <RankIcon rank={pRankEval.nextRank} size={13} />
                       <span>
@@ -498,7 +498,7 @@ export function PlayersRosterPanel({
                                   }
                                 });
                               }}
-                              className="pr-btn-compact rounded border border-amber-500/35 bg-amber-500/10 px-1.5 py-0.5 text-[10px] font-semibold text-[var(--pr-accent-gold)] hover:bg-amber-500/20 disabled:opacity-50"
+                              className="pr-btn-compact rounded border border-[var(--pr-accent-gold)]/35 bg-[var(--pr-chip-gold-bg)] px-1.5 py-0.5 text-[10px] font-semibold text-[var(--pr-accent-gold-text)] hover:bg-[var(--pr-accent-gold)]/25 disabled:opacity-50"
                             >
                               +1 PA
                             </button>
@@ -522,7 +522,7 @@ export function PlayersRosterPanel({
                                   }
                                 });
                               }}
-                              className="pr-btn-compact rounded border border-red-500/35 bg-red-500/10 px-1.5 py-0.5 text-[10px] font-semibold text-[var(--pr-accent-crimson-text)] hover:bg-red-500/20 disabled:opacity-50"
+                              className="pr-btn-compact rounded border border-[var(--pr-accent-crimson)]/35 bg-[var(--pr-chip-crimson-bg)] px-1.5 py-0.5 text-[10px] font-semibold text-[var(--pr-accent-crimson-text)] hover:bg-[var(--pr-accent-crimson)]/25 disabled:opacity-50"
                             >
                               −1 PS
                             </button>
@@ -560,7 +560,7 @@ export function PlayersRosterPanel({
                                   },
                                 );
                               }}
-                              className="pr-btn-compact rounded border border-emerald-500/35 bg-emerald-500/10 px-1.5 py-0.5 text-[10px] font-semibold text-[var(--pr-accent-emerald)] hover:bg-emerald-500/20 disabled:cursor-not-allowed disabled:opacity-40"
+                              className="pr-btn-compact rounded border border-[var(--pr-accent-emerald)]/35 bg-[var(--pr-chip-emerald-bg)] px-1.5 py-0.5 text-[10px] font-semibold text-[var(--pr-accent-emerald-text)] hover:bg-[var(--pr-accent-emerald)]/25 disabled:cursor-not-allowed disabled:opacity-40"
                             >
                               Cura
                             </button>
@@ -642,7 +642,7 @@ export function PlayersRosterPanel({
                     <button
                       type="button"
                       onClick={() => setRoomDialogOpen(true)}
-                      className="rounded-lg border border-amber-400/50 bg-amber-500/15 px-3 py-2 text-xs font-bold text-[var(--pr-accent-gold)] hover:bg-amber-500/25"
+                      className="rounded-lg border border-[var(--pr-accent-gold)]/50 bg-[var(--pr-chip-gold-bg)] px-3 py-2 text-xs font-bold text-[var(--pr-accent-gold-text)] hover:bg-[var(--pr-accent-gold)]/25"
                     >
                       Crea Stanza Live
                     </button>

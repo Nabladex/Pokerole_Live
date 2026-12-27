@@ -248,7 +248,7 @@ export function PokemonEditorPanel({ ctx, data }: PokemonEditorPanelProps) {
                       type="checkbox"
                       checked={spendTpOnRankUp}
                       onChange={(e) => setSpendTpOnRankUp(e.target.checked)}
-                      className="h-4 w-4 rounded accent-amber-400"
+                      className="h-4 w-4 rounded accent-[var(--pr-accent-gold)]"
                     />
                     <span>Scala PA ({nextRankConfig.rankUpTpCost})</span>
                   </label>
@@ -272,7 +272,7 @@ export function PokemonEditorPanel({ ctx, data }: PokemonEditorPanelProps) {
                         onChange={(e) =>
                           setMasterRankCeilingOverride(e.target.checked)
                         }
-                        className="h-4 w-4 rounded accent-amber-400"
+                        className="h-4 w-4 rounded accent-[var(--pr-accent-gold)]"
                       />
                       <span>Override Master</span>
                     </label>
@@ -290,7 +290,7 @@ export function PokemonEditorPanel({ ctx, data }: PokemonEditorPanelProps) {
                         ? `Promozione oltre il Rango Allenatore (${(RANK_CONFIGS[trainer.rank] ?? RANK_CONFIGS.starter).nameIt}): richiede Override Master.`
                         : undefined
                     }
-                    className="inline-flex items-center gap-1.5 rounded-lg bg-amber-400 px-3.5 py-2 text-xs font-bold text-slate-950 transition-colors hover:bg-amber-300 disabled:cursor-not-allowed disabled:opacity-45"
+                    className="inline-flex items-center gap-1.5 rounded-lg bg-[var(--pr-accent-gold)] px-3.5 py-2 text-xs font-bold text-[var(--pr-on-gold)] transition-opacity hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-45"
                   >
                     <RankIcon rank={nextRankConfig.id} size={15} />
                     <span>Sali a {nextRankConfig.nameIt}</span>

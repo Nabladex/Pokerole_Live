@@ -1981,7 +1981,7 @@ export function MapTab({ data, onOpenSkillCheck }: MapTabProps) {
             pressed={activeTool === 'aoe'}
             onClick={() => setActiveTool('aoe')}
             className="inline-flex min-h-8 items-center gap-1.5 rounded-lg border px-2.5 text-xs font-bold transition-colors"
-            activeClassName="border-[#D99B26] bg-[#D99B26] text-slate-950"
+            activeClassName="border-[var(--pr-accent-gold)] bg-[var(--pr-accent-gold)] text-[var(--pr-on-gold)]"
             inactiveClassName="border-[var(--pr-border-strong)] bg-[var(--pr-surface-alt)] text-[var(--pr-text)] hover:bg-[var(--pr-surface-hover)]"
           >
             <Crosshair className="h-3.5 w-3.5" aria-hidden="true" />
@@ -1993,7 +1993,7 @@ export function MapTab({ data, onOpenSkillCheck }: MapTabProps) {
             pressed={activeTool === 'ping'}
             onClick={() => setActiveTool('ping')}
             className="inline-flex min-h-8 items-center gap-1.5 rounded-lg border px-2.5 text-xs font-bold transition-colors"
-            activeClassName="border-[#D99B26] bg-[#D99B26] text-slate-950"
+            activeClassName="border-[var(--pr-accent-gold)] bg-[var(--pr-accent-gold)] text-[var(--pr-on-gold)]"
             inactiveClassName="border-[var(--pr-border-strong)] bg-[var(--pr-surface-alt)] text-[var(--pr-text)] hover:bg-[var(--pr-surface-hover)]"
           >
             <Radio className="h-3.5 w-3.5" aria-hidden="true" />
