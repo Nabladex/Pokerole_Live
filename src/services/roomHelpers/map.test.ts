@@ -1853,4 +1853,194 @@ describe('roomHelpers/map', () => {
     );
     expect(negRoundWrap.round).toBe(2);
   });
+
+  it('enforces Master-only token and link ownership guards for player mutations in map helpers', () => {
+    let state = createDefaultRoomMapState(1000);
+    const mapId = state.activeMapId;
+    const playerActor = { role: 'player' as const, playerId: 'player-1' };
+    const masterActor = { role: 'master' as const, playerId: 'master-1' };
+    const ownToken: MapToken = {
+      id: 'tok_own_guard',
+      kind: 'pokemon',
+      name: 'Pikachu',
+      affiliation: 'ally',
+      ownerPlayerId: 'player-1',
+      x: 30,
+      y: 30,
+      size: 1,
+      currentHp: 6,
+      maxHp: 6,
+      movementCells: 4,
+      initiative: 10,
+      statuses: [],
+    };
+    state = applyUpsertMapToken(state, mapId, ownToken, 1001, playerActor);
+
+    // 1) validateAndApplyPlayerTokenMutation rejects Master-only kind/affiliation on update & create
+    for (const escalation of [
+      { kind: 'npc' as const },
+      { kind: 'marker' as const },
+      { affiliation: 'enemy' as const },
+      { affiliation: 'npc' as const },
+      { linkedNpcId: 'npc_boss_1' },
+      { linkedTrainerPlayerId: 'player-2' },
+      { linkedTrainerPlayerId: 'local' },
+      { linkedPokemonRefId: 'wild:boss_1' },
+      { linkedPokemonRefId: 'npc:npc_1:mon_1' },
+      { linkedPokemonRefId: 'player-2:mon_2' },
+      { linkedPokemonRefId: 'local:mon_1' },
+      { linkedPokemonRefId: 'player-1:' },
+    ]) {
+      const updatedCandidate = applyUpsertMapToken(
+        state,
+        mapId,
+        { ...ownToken, ...escalation },
+        1010,
+      );
+      expect(
+        validateAndApplyPlayerTokenMutation(
+          state,
+          updatedCandidate,
+          mapId,
+          ownToken.id,
+          'player-1',
+        ).ok,
+      ).toBe(false);
+
+      const createdCandidate = applyUpsertMapToken(
+        state,
+        mapId,
+        { ...ownToken, id: 'tok_new_guard', ...escalation },
+        1011,
+      );
+      expect(
+        validateAndApplyPlayerTokenMutation(
+          state,
+          createdCandidate,
+          mapId,
+          'tok_new_guard',
+          'player-1',
+        ).ok,
+      ).toBe(false);
+    }
+
+    // Optional isPokemonOwned callback rejects unowned Pokemon refIds and allows owned ones
+    const unownedMonCandidate = applyUpsertMapToken(
+      state,
+      mapId,
+      { ...ownToken, linkedPokemonRefId: 'player-1:mon_missing' },
+      1012,
+    );
+    expect(
+      validateAndApplyPlayerTokenMutation(
+        state,
+        unownedMonCandidate,
+        mapId,
+        ownToken.id,
+        'player-1',
+        { isPokemonOwned: (refId) => refId === 'player-1:mon_1' },
+      ).ok,
+    ).toBe(false);
+
+    const ownedLinksCandidate = applyUpsertMapToken(
+      state,
+      mapId,
+      {
+        ...ownToken,
+        linkedTrainerPlayerId: 'player-1',
+        linkedPokemonRefId: 'player-1:mon_1',
+      },
+      1013,
+    );
+    expect(
+      validateAndApplyPlayerTokenMutation(
+        state,
+        ownedLinksCandidate,
+        mapId,
+        ownToken.id,
+        'player-1',
+        { isPokemonOwned: (refId) => refId === 'player-1:mon_1' },
+      ).ok,
+    ).toBe(true);
+
+    // 2) applyPatchMapToken & applyUpsertMapToken enforce isMasterOnlyToken and link ownership for players
+    for (const forbiddenPatch of [
+      { kind: 'npc' as const },
+      { kind: 'marker' as const },
+      { affiliation: 'enemy' as const },
+      { affiliation: 'npc' as const },
+      { linkedNpcId: 'npc_boss_1' },
+      { linkedTrainerPlayerId: 'player-2' },
+      { linkedTrainerPlayerId: 'local' },
+      { linkedPokemonRefId: 'wild:boss_1' },
+      { linkedPokemonRefId: 'npc:npc_1:mon_1' },
+      { linkedPokemonRefId: 'player-2:mon_2' },
+    ]) {
+      expect(() =>
+        applyPatchMapToken(state, mapId, ownToken.id, forbiddenPatch, 1020, playerActor),
+      ).toThrow(MapAuthorizationError);
+      expect(() =>
+        applyUpsertMapToken(
+          state,
+          mapId,
+          { ...ownToken, ...forbiddenPatch },
+          1021,
+          playerActor,
+        ),
+      ).toThrow(MapAuthorizationError);
+      expect(() =>
+        applyUpsertMapToken(
+          state,
+          mapId,
+          { ...ownToken, id: 'tok_new_forbidden', ...forbiddenPatch },
+          1022,
+          playerActor,
+        ),
+      ).toThrow(MapAuthorizationError);
+    }
+
+    // Legitimate own links succeed for player actor
+    const validPlayerPatched = applyPatchMapToken(
+      state,
+      mapId,
+      ownToken.id,
+      {
+        linkedTrainerPlayerId: 'player-1',
+        linkedPokemonRefId: 'player-1:mon_1',
+      },
+      1025,
+      playerActor,
+    );
+    expect(
+      validPlayerPatched.maps
+        .find((m) => m.id === mapId)
+        ?.tokens.find((t) => t.id === ownToken.id),
+    ).toMatchObject({
+      linkedTrainerPlayerId: 'player-1',
+      linkedPokemonRefId: 'player-1:mon_1',
+    });
+
+    // Master actor can still escalate kind/affiliation and attach NPC/enemy links
+    const masterPatched = applyPatchMapToken(
+      state,
+      mapId,
+      ownToken.id,
+      {
+        kind: 'npc',
+        affiliation: 'enemy',
+        linkedNpcId: 'npc_boss_1',
+      },
+      1030,
+      masterActor,
+    );
+    expect(
+      masterPatched.maps
+        .find((m) => m.id === mapId)
+        ?.tokens.find((t) => t.id === ownToken.id),
+    ).toMatchObject({
+      kind: 'npc',
+      affiliation: 'enemy',
+      linkedNpcId: 'npc_boss_1',
+    });
+  });
 });

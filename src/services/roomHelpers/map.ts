@@ -837,6 +837,39 @@ function isMasterOnlyToken(token: Pick<MapToken, 'kind' | 'affiliation' | 'owner
   );
 }
 
+function validatePlayerTokenLinks(
+  token: Pick<
+    MapToken,
+    'linkedNpcId' | 'linkedTrainerPlayerId' | 'linkedPokemonRefId'
+  >,
+  playerId: string,
+  isPokemonOwned?: (refId: string) => boolean,
+): string | null {
+  if (token.linkedNpcId) {
+    return 'Solo il Master può collegare un token a un PNG.';
+  }
+  if (
+    token.linkedTrainerPlayerId &&
+    token.linkedTrainerPlayerId !== playerId
+  ) {
+    return 'Puoi collegare un token solo al tuo Allenatore.';
+  }
+  if (token.linkedPokemonRefId) {
+    const refId = token.linkedPokemonRefId;
+    if (isPokemonOwned) {
+      if (!isPokemonOwned(refId)) {
+        return 'Puoi collegare un token solo ai tuoi Pokémon.';
+      }
+    } else if (refId.includes(':')) {
+      const prefix = `${playerId}:`;
+      if (!refId.startsWith(prefix) || refId.length <= prefix.length) {
+        return 'Puoi collegare un token solo ai tuoi Pokémon.';
+      }
+    }
+  }
+  return null;
+}
+
 export function applySetActiveMap(
   state: RoomMapState,
   mapId: string,
@@ -1097,7 +1130,25 @@ export function applyPatchMapToken(
             delete merged.customImageUrl;
           }
         }
-        return normalizeToken(merged) ?? t;
+        const normalized = normalizeToken(merged);
+        if (actor && actor.role !== 'master') {
+          if (
+            isMasterOnlyToken(merged) ||
+            (normalized && isMasterOnlyToken(normalized))
+          ) {
+            throw new MapAuthorizationError(
+              'Azione consentita solo al Master della stanza.',
+            );
+          }
+          const linkError = validatePlayerTokenLinks(
+            normalized ?? merged,
+            actor.playerId ?? '',
+          );
+          if (linkError) {
+            throw new MapAuthorizationError(linkError);
+          }
+        }
+        return normalized ?? t;
       }),
     }),
     now,
@@ -1132,8 +1183,19 @@ export function applyUpsertMapToken(
           'Solo il Master può modificare la visibilità di un token.',
         );
       }
+      if (
+        isMasterOnlyToken(token) ||
+        (normalizedToken && isMasterOnlyToken(normalizedToken))
+      ) {
+        throw new MapAuthorizationError(
+          'Azione consentita solo al Master della stanza.',
+        );
+      }
     } else {
-      if (isMasterOnlyToken(token)) {
+      if (
+        isMasterOnlyToken(token) ||
+        (normalizedToken && isMasterOnlyToken(normalizedToken))
+      ) {
         throw new MapAuthorizationError(
           'Azione consentita solo al Master della stanza.',
         );
@@ -1143,6 +1205,13 @@ export function applyUpsertMapToken(
         token.ownerPlayerId,
         'Puoi aggiungere solo i tuoi token sulla mappa.',
       );
+    }
+    const linkError = validatePlayerTokenLinks(
+      normalizedToken ?? token,
+      actor.playerId ?? '',
+    );
+    if (linkError) {
+      throw new MapAuthorizationError(linkError);
     }
   }
   if (!normalizedToken) return state;
@@ -1625,6 +1694,9 @@ export function validateAndApplyPlayerTokenMutation(
   mapId: string,
   tokenId: string,
   playerId: string,
+  options?: {
+    isPokemonOwned?: (refId: string) => boolean;
+  },
 ): GuardedPlayerTokenMutationResult {
   if (!playerId) {
     return { ok: false, reason: 'Identificativo giocatore mancante.' };
@@ -1651,6 +1723,20 @@ export function validateAndApplyPlayerTokenMutation(
         reason: 'Solo il Master può modificare la visibilità di un token.',
       };
     }
+    if (isMasterOnlyToken(nextToken)) {
+      return {
+        ok: false,
+        reason: 'Azione consentita solo al Master della stanza.',
+      };
+    }
+    const linkError = validatePlayerTokenLinks(
+      nextToken,
+      playerId,
+      options?.isPokemonOwned,
+    );
+    if (linkError) {
+      return { ok: false, reason: linkError };
+    }
   } else if (existingToken && !nextToken) {
     if (existingToken.ownerPlayerId !== playerId) {
       return { ok: false, reason: 'Puoi rimuovere solo i tuoi token sulla mappa.' };
@@ -1664,6 +1750,20 @@ export function validateAndApplyPlayerTokenMutation(
         ok: false,
         reason: 'Solo il Master può creare token nascosti ai giocatori.',
       };
+    }
+    if (isMasterOnlyToken(nextToken)) {
+      return {
+        ok: false,
+        reason: 'Azione consentita solo al Master della stanza.',
+      };
+    }
+    const linkError = validatePlayerTokenLinks(
+      nextToken,
+      playerId,
+      options?.isPokemonOwned,
+    );
+    if (linkError) {
+      return { ok: false, reason: linkError };
     }
   } else {
     return { ok: true, nextState: prev };
