@@ -1756,19 +1756,50 @@ function sanitizeInventoryForPlayerSync(
   return out;
 }
 
+const MAX_PLAYER_TEAM_SIZE = 6;
+
+function dedupePokemonListByInstanceId(
+  list: PokemonInstance[],
+): PokemonInstance[] {
+  const seen = new Set<string>();
+  const out: PokemonInstance[] = [];
+  for (const mon of list) {
+    if (seen.has(mon.instanceId)) continue;
+    seen.add(mon.instanceId);
+    out.push(mon);
+  }
+  return out;
+}
+
 function sanitizePlayerFieldsForSync<T extends Partial<RoomPlayerEntry>>(
   source: T,
 ): T {
   const out: Partial<RoomPlayerEntry> = { ...source };
   if (Array.isArray(source.team)) {
-    out.team = source.team
-      .filter((m): m is PokemonInstance => Boolean(m && typeof m === 'object'))
-      .map(sanitizePokemonForPlayerSync);
+    out.team = dedupePokemonListByInstanceId(
+      source.team
+        .filter((m): m is PokemonInstance => Boolean(m && typeof m === 'object'))
+        .map(sanitizePokemonForPlayerSync),
+    );
   }
   if (Array.isArray(source.pcBox)) {
-    out.pcBox = source.pcBox
-      .filter((m): m is PokemonInstance => Boolean(m && typeof m === 'object'))
-      .map(sanitizePokemonForPlayerSync);
+    out.pcBox = dedupePokemonListByInstanceId(
+      source.pcBox
+        .filter((m): m is PokemonInstance => Boolean(m && typeof m === 'object'))
+        .map(sanitizePokemonForPlayerSync),
+    );
+  }
+  if (Array.isArray(out.team) && Array.isArray(out.pcBox)) {
+    const teamIds = new Set<string>(out.team.map((m) => m.instanceId));
+    let nextPcBox = out.pcBox.filter((m) => !teamIds.has(m.instanceId));
+    let nextTeam = out.team;
+    if (nextTeam.length > MAX_PLAYER_TEAM_SIZE) {
+      const overflow = nextTeam.slice(MAX_PLAYER_TEAM_SIZE);
+      nextTeam = nextTeam.slice(0, MAX_PLAYER_TEAM_SIZE);
+      nextPcBox = [...nextPcBox, ...overflow];
+    }
+    out.team = nextTeam;
+    out.pcBox = nextPcBox;
   }
   if (source.money !== undefined) {
     if (typeof source.money === 'number' && Number.isFinite(source.money)) {
@@ -2128,6 +2159,135 @@ function mergePokemonListThreeWay(
   return result;
 }
 
+function reconcileMergedPokemonLists(
+  base: Partial<RoomPlayerEntry> | null | undefined,
+  local: RoomPlayerEntry,
+  remote: RoomPlayerEntry,
+  mergedTeam: PokemonInstance[],
+  mergedPcBox: PokemonInstance[],
+): { team: PokemonInstance[]; pcBox: PokemonInstance[]; changed: boolean } {
+  const dedupedTeam = dedupePokemonListByInstanceId(mergedTeam);
+  const dedupedPcBox = dedupePokemonListByInstanceId(mergedPcBox);
+  const pcById = new Map<string, PokemonInstance>();
+  for (const mon of dedupedPcBox) {
+    pcById.set(mon.instanceId, mon);
+  }
+
+  const duplicateIds = new Set<string>();
+  for (const mon of dedupedTeam) {
+    if (pcById.has(mon.instanceId)) {
+      duplicateIds.add(mon.instanceId);
+    }
+  }
+
+  let nextTeam = dedupedTeam;
+  let nextPcBox = dedupedPcBox;
+  let changed =
+    dedupedTeam.length !== mergedTeam.length ||
+    dedupedPcBox.length !== mergedPcBox.length;
+
+  if (duplicateIds.size > 0) {
+    changed = true;
+    const toMap = (list: PokemonInstance[] | undefined) => {
+      const map = new Map<string, PokemonInstance>();
+      for (const mon of list ?? []) {
+        if (!map.has(mon.instanceId)) {
+          map.set(mon.instanceId, mon);
+        }
+      }
+      return map;
+    };
+
+    const baseTeamById = toMap(base?.team);
+    const basePcById = toMap(base?.pcBox);
+    const localTeamById = toMap(local.team);
+    const localPcById = toMap(local.pcBox);
+    const remoteTeamById = toMap(remote.team);
+    const remotePcById = toMap(remote.pcBox);
+    const mergedTeamById = toMap(dedupedTeam);
+
+    const resolvedById = new Map<
+      string,
+      { mon: PokemonInstance; destination: 'team' | 'pcBox' }
+    >();
+
+    for (const id of duplicateIds) {
+      const inBaseTeam = baseTeamById.has(id);
+      const inBasePc = basePcById.has(id);
+      const inLocalTeam = localTeamById.has(id);
+      const inLocalPc = localPcById.has(id);
+      const inRemoteTeam = remoteTeamById.has(id);
+      const inRemotePc = remotePcById.has(id);
+
+      const baseMon = baseTeamById.get(id) ?? basePcById.get(id);
+      const localMon = localTeamById.get(id) ?? localPcById.get(id);
+      const remoteMon = remoteTeamById.get(id) ?? remotePcById.get(id);
+      const teamMon = mergedTeamById.get(id)!;
+      const pcMon = pcById.get(id)!;
+
+      const mergedMon =
+        localMon && remoteMon
+          ? mergePokemonInstanceThreeWay(baseMon, localMon, remoteMon)
+          : mergePokemonInstanceThreeWay(baseMon, teamMon, pcMon);
+
+      const localMovedToPc =
+        inBaseTeam && !inBasePc && !inLocalTeam && inLocalPc;
+      const localMovedToTeam =
+        !inBaseTeam && inBasePc && inLocalTeam && !inLocalPc;
+      const remoteMovedToPc =
+        inBaseTeam && !inBasePc && !inRemoteTeam && inRemotePc;
+      const remoteMovedToTeam =
+        !inBaseTeam && inBasePc && inRemoteTeam && !inRemotePc;
+
+      let destination: 'team' | 'pcBox' = 'team';
+      if (localMovedToPc) {
+        destination = 'pcBox';
+      } else if (localMovedToTeam) {
+        destination = 'team';
+      } else if (remoteMovedToPc) {
+        destination = 'pcBox';
+      } else if (remoteMovedToTeam) {
+        destination = 'team';
+      }
+
+      resolvedById.set(id, { mon: mergedMon, destination });
+    }
+
+    nextTeam = [];
+    for (const mon of dedupedTeam) {
+      const resolved = resolvedById.get(mon.instanceId);
+      if (!resolved) {
+        nextTeam.push(mon);
+      } else if (resolved.destination === 'team') {
+        nextTeam.push(resolved.mon);
+      }
+    }
+
+    nextPcBox = [];
+    for (const mon of dedupedPcBox) {
+      const resolved = resolvedById.get(mon.instanceId);
+      if (!resolved) {
+        nextPcBox.push(mon);
+      } else if (resolved.destination === 'pcBox') {
+        nextPcBox.push(resolved.mon);
+      }
+    }
+  }
+
+  if (nextTeam.length > MAX_PLAYER_TEAM_SIZE) {
+    changed = true;
+    const overflow = nextTeam.slice(MAX_PLAYER_TEAM_SIZE);
+    nextTeam = nextTeam.slice(0, MAX_PLAYER_TEAM_SIZE);
+    const existingPcIds = new Set<string>(nextPcBox.map((m) => m.instanceId));
+    nextPcBox = [
+      ...nextPcBox,
+      ...overflow.filter((m) => !existingPcIds.has(m.instanceId)),
+    ];
+  }
+
+  return { team: nextTeam, pcBox: nextPcBox, changed };
+}
+
 function mergeNumericDeltaThreeWay(
   baseVal: number | undefined,
   localVal: number,
@@ -2137,7 +2297,12 @@ function mergeNumericDeltaThreeWay(
 ): number {
   const clamp = (value: number): number =>
     Math.min(maxValue, Math.max(minValue, value));
-  if (typeof remoteVal !== 'number' || !Number.isFinite(remoteVal)) {
+  const hasFiniteRemote =
+    typeof remoteVal === 'number' && Number.isFinite(remoteVal);
+  if (typeof localVal !== 'number' || !Number.isFinite(localVal)) {
+    return hasFiniteRemote ? clamp(remoteVal) : minValue;
+  }
+  if (!hasFiniteRemote) {
     return clamp(localVal);
   }
   if (typeof baseVal !== 'number' || !Number.isFinite(baseVal)) {
@@ -2161,13 +2326,22 @@ function mergeInventoryThreeWay(
   const result: Record<string, number> = {};
 
   for (const key of keys) {
-    const b = base?.[key] ?? 0;
-    const l = local[key] ?? 0;
-    const r = remoteMap[key] ?? 0;
+    const rawB = base?.[key];
+    const rawL = local[key];
+    const rawR = remoteMap[key];
+    const hasLocalKey = Object.prototype.hasOwnProperty.call(local, key);
+    const hasFiniteB = typeof rawB === 'number' && Number.isFinite(rawB);
+    const hasFiniteL = typeof rawL === 'number' && Number.isFinite(rawL);
+    const hasFiniteR = typeof rawR === 'number' && Number.isFinite(rawR);
+    const b = hasFiniteB ? Math.max(0, Math.floor(rawB)) : 0;
+    const l = hasFiniteL ? Math.max(0, Math.floor(rawL)) : 0;
+    const r = hasFiniteR ? Math.max(0, Math.floor(rawR)) : 0;
 
     let nextQty: number;
-    if (base === undefined) {
-      nextQty = Object.prototype.hasOwnProperty.call(local, key) ? l : r;
+    if (hasLocalKey && !hasFiniteL) {
+      nextQty = r;
+    } else if (base === undefined) {
+      nextQty = hasLocalKey ? l : r;
     } else {
       const localChanged = l !== b;
       const remoteChanged = r !== b;
@@ -2180,7 +2354,7 @@ function mergeInventoryThreeWay(
       }
     }
 
-    if (nextQty > 0) {
+    if (Number.isFinite(nextQty) && nextQty > 0) {
       result[key] = nextQty;
     }
   }
@@ -2374,9 +2548,13 @@ export function mergePlayerEntryThreeWay(
   local: RoomPlayerEntry,
   remote: RoomPlayerEntry,
 ): RoomPlayerEntry {
+  const localUpdatedAt = Number.isFinite(local.updatedAt) ? local.updatedAt : 0;
+  const remoteUpdatedAt = Number.isFinite(remote.updatedAt)
+    ? remote.updatedAt
+    : 0;
   const merged: RoomPlayerEntry = {
     ...remote,
-    updatedAt: Math.max(local.updatedAt, (remote.updatedAt ?? 0) + 1),
+    updatedAt: Math.max(localUpdatedAt, remoteUpdatedAt + 1),
     lastPatchId: local.lastPatchId,
   };
 
@@ -2386,10 +2564,18 @@ export function mergePlayerEntryThreeWay(
     const baseVal = base?.[field];
     const remoteVal = remote[field];
 
-    if (base != null && areSyncValuesEqual(localVal, baseVal)) {
+    const isNumericField =
+      field === 'money' || field === 'megaCharges' || field === 'badges';
+    const hasNonFiniteNumeric =
+      isNumericField &&
+      ((typeof localVal === 'number' && !Number.isFinite(localVal)) ||
+        (typeof remoteVal === 'number' && !Number.isFinite(remoteVal)) ||
+        (typeof baseVal === 'number' && !Number.isFinite(baseVal)));
+
+    if (!hasNonFiniteNumeric && base != null && areSyncValuesEqual(localVal, baseVal)) {
       continue;
     }
-    if (base != null && areSyncValuesEqual(remoteVal, baseVal)) {
+    if (!hasNonFiniteNumeric && base != null && areSyncValuesEqual(remoteVal, baseVal)) {
       (merged as unknown as Record<string, unknown>)[field] = localVal;
       continue;
     }
@@ -2486,6 +2672,25 @@ export function mergePlayerEntryThreeWay(
     (merged as unknown as Record<string, unknown>)[field] = nextVal;
   }
 
+  const reconciledLists = reconcileMergedPokemonLists(
+    base,
+    local,
+    remote,
+    Array.isArray(merged.team) ? merged.team : [],
+    Array.isArray(merged.pcBox) ? merged.pcBox : [],
+  );
+  if (reconciledLists.changed) {
+    merged.team = reconciledLists.team;
+    if (
+      reconciledLists.pcBox.length > 0 ||
+      merged.pcBox !== undefined ||
+      local.pcBox !== undefined ||
+      remote.pcBox !== undefined
+    ) {
+      merged.pcBox = reconciledLists.pcBox;
+    }
+  }
+
   return merged;
 }
 
@@ -2514,9 +2719,13 @@ export async function syncPlayerEntry(
   options?: SyncPlayerEntryOptions,
 ): Promise<RoomPlayerEntry | undefined> {
   const sanitizedEntry = sanitizePlayerEntryForSync(entry);
+  const sanitizedPrev =
+    previousSnapshot != null
+      ? sanitizePreviousPlayerSnapshotForSync(previousSnapshot)
+      : null;
   const initialFields = buildPlayerSyncSubcollectionFields(
     sanitizedEntry,
-    previousSnapshot,
+    sanitizedPrev,
   );
   if (Object.keys(initialFields).length === 0) {
     return undefined;
@@ -2524,7 +2733,7 @@ export async function syncPlayerEntry(
   assertRoomDocumentWithinLimit(sanitizedEntry);
   assertRoomImagesWithinLimit(
     { players: [sanitizedEntry] },
-    previousSnapshot ? { players: [previousSnapshot] } : undefined,
+    sanitizedPrev ? { players: [sanitizedPrev] } : undefined,
   );
   const ref = getRoomPlayerDocRef(roomCode, sanitizedEntry.playerId);
   const allowLegacyRootSelfMigration = Boolean(
@@ -2552,7 +2761,7 @@ export async function syncPlayerEntry(
       assertRoomDocumentWithinLimit(createdPlayer);
       assertRoomImagesWithinLimit(
         { players: [createdPlayer] },
-        previousSnapshot ? { players: [previousSnapshot] } : undefined,
+        sanitizedPrev ? { players: [sanitizedPrev] } : undefined,
       );
       await setDoc(ref, stripUndefined(createdPlayer));
       return undefined;
@@ -2562,7 +2771,7 @@ export async function syncPlayerEntry(
   const expectedLastPatchId =
     options?.expectedLastPatchId !== undefined
       ? options.expectedLastPatchId
-      : previousSnapshot?.lastPatchId;
+      : sanitizedPrev?.lastPatchId;
 
   const legacySelfMigrationAuthUid = allowLegacyRootSelfMigration
     ? normalizeAuthUid(
@@ -2593,7 +2802,7 @@ export async function syncPlayerEntry(
       assertRoomDocumentWithinLimit(createdPlayer);
       assertRoomImagesWithinLimit(
         { players: [createdPlayer] },
-        previousSnapshot ? { players: [previousSnapshot] } : undefined,
+        sanitizedPrev ? { players: [sanitizedPrev] } : undefined,
       );
       tx.set(ref, stripUndefined(createdPlayer));
       return createdPlayer;
@@ -2605,7 +2814,7 @@ export async function syncPlayerEntry(
     ) {
       const fastFields = buildPlayerSyncSubcollectionFields(
         sanitizedEntry,
-        previousSnapshot,
+        sanitizedPrev,
       );
       if (Object.keys(fastFields).length === 0) {
         return remoteEntry;
@@ -2627,7 +2836,7 @@ export async function syncPlayerEntry(
 
     const mergedEntry = sanitizePlayerEntryForSync(
       mergePlayerEntryThreeWay(
-        previousSnapshot,
+        sanitizedPrev,
         sanitizedEntry,
         remoteEntry,
       ),
