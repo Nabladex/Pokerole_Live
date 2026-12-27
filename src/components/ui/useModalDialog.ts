@@ -188,7 +188,7 @@ export function requestModalDialogClose(
 /**
  * Handles the native `<dialog>` `onClose` event (e.g. after native Escape dismissal),
  * restoring focus and notifying `onClose` once per open session while ignoring bubbled
- * close events from nested dialogs.
+ * close events from nested dialogs and stale queued `close` events while `dialog.open` is true.
  */
 export function handleModalDialogCloseEvent(
   event: { target?: unknown; currentTarget?: unknown },
@@ -203,6 +203,9 @@ export function handleModalDialogCloseEvent(
     event.currentTarget !== undefined &&
     event.target !== event.currentTarget
   ) {
+    return;
+  }
+  if (dialog?.open) {
     return;
   }
   if (hasClosedSessionRef.current) {
