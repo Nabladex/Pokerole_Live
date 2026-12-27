@@ -23,11 +23,14 @@ export function AddPokemonModal({ ctx, data }: AddPokemonModalProps) {
   const {
     addDialogRef,
     addTitleId,
+    handleAddDialogCancel,
+    handleAddDialogClose,
     handleCreatePokemon,
     newAbilityId,
     newNickname,
     newRank,
     newSpeciesId,
+    requestCloseAddModal,
     setAddModalOpen,
     setNewAbilityId,
     setNewNickname,
@@ -41,7 +44,8 @@ export function AddPokemonModal({ ctx, data }: AddPokemonModalProps) {
       <dialog
         ref={addDialogRef}
         aria-labelledby={addTitleId}
-        onClose={() => setAddModalOpen(false)}
+        onCancel={handleAddDialogCancel}
+        onClose={handleAddDialogClose}
         onClick={(e) => {
           if (e.target === e.currentTarget) setAddModalOpen(false);
         }}
@@ -54,7 +58,7 @@ export function AddPokemonModal({ ctx, data }: AddPokemonModalProps) {
           </h2>
           <button
             type="button"
-            onClick={() => setAddModalOpen(false)}
+            onClick={requestCloseAddModal}
             aria-label={t('team.addModal.closeAria')}
             className="pr-btn-secondary h-8 w-8 p-0"
           >
@@ -149,7 +153,7 @@ export function AddPokemonModal({ ctx, data }: AddPokemonModalProps) {
           <div className="flex justify-end gap-2 border-t border-[var(--pr-border)] pt-3">
             <button
               type="button"
-              onClick={() => setAddModalOpen(false)}
+              onClick={requestCloseAddModal}
               className="pr-btn-secondary text-sm"
             >
               {t('common.cancel')}

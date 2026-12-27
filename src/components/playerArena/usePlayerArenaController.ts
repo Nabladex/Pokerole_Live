@@ -4,6 +4,7 @@ import {
   useRef,
   useState,
 } from 'react';
+import { useModalDialog } from '../ui/useModalDialog';
 import {
   advanceTurn,
   calculateAccuracyPool,
@@ -85,7 +86,18 @@ export function usePlayerArenaController(p: PlayerArenaViewProps) {
     resultKey: string | null;
     moveLabel: string;
   }>({ resultKey: null, moveLabel: '' });
-  const historyRef = useRef<HTMLDialogElement>(null);
+  const [historyOpen, setHistoryOpen] = useState(false);
+  const openHistoryDialog = useCallback(() => setHistoryOpen(true), []);
+  const handleCloseHistory = useCallback(() => setHistoryOpen(false), []);
+  const {
+    dialogRef: historyRef,
+    requestClose: requestCloseHistory,
+    handleCancel: handleHistoryCancel,
+    handleClose: handleHistoryClose,
+  } = useModalDialog({
+    open: historyOpen,
+    onClose: handleCloseHistory,
+  });
 
   const handleAddCaughtClick = async () => {
     if (
@@ -1450,6 +1462,11 @@ export function usePlayerArenaController(p: PlayerArenaViewProps) {
     isAddingCaught,
     setRolledMoveMeta,
     historyRef,
+    historyOpen,
+    openHistoryDialog,
+    requestCloseHistory,
+    handleHistoryCancel,
+    handleHistoryClose,
     handleAddCaughtClick,
     allSpecies,
     isLiveNonMaster,

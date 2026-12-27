@@ -32,6 +32,8 @@ export function ManageMovesModal({ ctx, data }: ManageMovesModalProps) {
     effectiveMasterMoveOverride,
     filteredMoves,
     handleLearnOvercomeLimits,
+    handleMovesDialogCancel,
+    handleMovesDialogClose,
     handleToggleMove,
     isMasterControl,
     masterMoveOverride,
@@ -52,6 +54,7 @@ export function ManageMovesModal({ ctx, data }: ManageMovesModalProps) {
     movesTitleId,
     overcomeError,
     preEvolutionSpecies,
+    requestCloseMovesModal,
     selectedPokemon,
     selectedSpecies,
     setMasterMoveOverride,
@@ -127,7 +130,8 @@ export function ManageMovesModal({ ctx, data }: ManageMovesModalProps) {
       <dialog
         ref={movesDialogRef}
         aria-labelledby={movesTitleId}
-        onClose={() => setMovesModalOpen(false)}
+        onCancel={handleMovesDialogCancel}
+        onClose={handleMovesDialogClose}
         onClick={(e) => {
           if (e.target === e.currentTarget) setMovesModalOpen(false);
         }}
@@ -150,7 +154,7 @@ export function ManageMovesModal({ ctx, data }: ManageMovesModalProps) {
           </div>
           <button
             type="button"
-            onClick={() => setMovesModalOpen(false)}
+            onClick={requestCloseMovesModal}
             aria-label="Chiudi gestione mosse"
             className="pr-btn-secondary h-8 w-8 p-0"
           >
@@ -602,7 +606,7 @@ export function ManageMovesModal({ ctx, data }: ManageMovesModalProps) {
             <div className="flex justify-end border-t border-[var(--pr-border)] pt-3">
               <button
                 type="button"
-                onClick={() => setMovesModalOpen(false)}
+                onClick={requestCloseMovesModal}
                 className="pr-btn-primary text-sm"
               >
                 Fatto

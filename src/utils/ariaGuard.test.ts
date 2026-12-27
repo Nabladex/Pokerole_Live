@@ -6,6 +6,12 @@ const tsxSources = import.meta.glob<string>('../**/*.tsx', {
   eager: true,
 });
 
+const tsSources = import.meta.glob<string>('../**/*.ts', {
+  query: '?raw',
+  import: 'default',
+  eager: true,
+});
+
 interface ProhibitedAriaViolation {
   file: string;
   line: number;
@@ -59,6 +65,19 @@ interface UnroledLabeledSvgViolation {
 interface UnconditionalDialogCancelViolation {
   file: string;
   line: number;
+  snippet: string;
+}
+
+interface RawShowModalViolation {
+  file: string;
+  line: number;
+  snippet: string;
+}
+
+interface NonDialogModalDialogViolation {
+  file: string;
+  line: number;
+  tag: string;
   snippet: string;
 }
 
@@ -841,6 +860,84 @@ function findNonDialogAlertDialogViolations(
     if (
       tag !== 'dialog' &&
       /\brole\s*=\s*(?:"alertdialog"|'alertdialog')/.test(openTag)
+    ) {
+      const line = cleaned.slice(0, ltIdx).split('\n').length;
+      violations.push({
+        file: filePath,
+        line,
+        tag,
+        snippet: openTag.replace(/\s+/g, ' ').slice(0, 140),
+      });
+    }
+
+    i = end + 1;
+  }
+
+  return violations;
+}
+
+/**
+ * Flags any raw `.showModal(` / `?.showModal(` invocation outside `src/components/ui/useModalDialog.ts`
+ * so all modal `<dialog>` elements share focus capture, restoration, Escape guards, and unmount cleanup.
+ */
+function findRawShowModalViolations(
+  source: string,
+  filePath: string,
+): RawShowModalViolation[] {
+  if (filePath === 'src/components/ui/useModalDialog.ts') {
+    return [];
+  }
+  const cleaned = stripCommentsPreservingLines(source);
+  const violations: RawShowModalViolation[] = [];
+  const regex = /\??\.\s*showModal\s*\(/g;
+
+  for (const match of cleaned.matchAll(regex)) {
+    const idx = match.index ?? 0;
+    const line = cleaned.slice(0, idx).split('\n').length;
+    const lineText = (cleaned.split('\n')[line - 1] ?? '').trim();
+    violations.push({
+      file: filePath,
+      line,
+      snippet: lineText.slice(0, 140),
+    });
+  }
+
+  return violations;
+}
+
+/**
+ * Flags non-native modal dialog containers (e.g. `<div role="dialog" aria-modal="true">`)
+ * which bypass browser top-layer focus trapping and inertness (WCAG 2.2 SC 2.4.3 / F85).
+ */
+function findNonDialogModalDialogViolations(
+  source: string,
+  filePath: string,
+): NonDialogModalDialogViolation[] {
+  const cleaned = stripCommentsPreservingLines(source);
+  const violations: NonDialogModalDialogViolation[] = [];
+
+  let i = 0;
+  while (i < cleaned.length) {
+    const ltIdx = cleaned.indexOf('<', i);
+    if (ltIdx === -1) break;
+
+    const match = /^<([A-Za-z][A-Za-z0-9._-]*)(?=[\s/>])/.exec(
+      cleaned.slice(ltIdx),
+    );
+    if (!match) {
+      i = ltIdx + 1;
+      continue;
+    }
+
+    const tag = match[1];
+    const end = findJsxOpeningTagEnd(cleaned, ltIdx + 1 + tag.length);
+    if (end === -1) break;
+
+    const openTag = cleaned.slice(ltIdx, end + 1);
+    if (
+      tag !== 'dialog' &&
+      /\brole\s*=\s*(?:"dialog"|'dialog')/.test(openTag) &&
+      /\baria-modal\s*=\s*(?:"true"|'true'|\{\s*true\s*\})/.test(openTag)
     ) {
       const line = cleaned.slice(0, ltIdx).split('\n').length;
       violations.push({
@@ -1884,6 +1981,119 @@ describe('Static JSX modal <dialog> onCancel guardrail (WCAG 2.2 SC 2.4.3 / F85)
     expect(
       allViolations,
       allViolations.map((v) => `${v.file}:${v.line} -> ${v.snippet}`).join('\n'),
+    ).toEqual([]);
+  });
+});
+
+describe('Static modal dialog unification guardrail (useModalDialog / WCAG 2.2 SC 2.4.3)', () => {
+  it('flags raw .showModal() calls outside src/components/ui/useModalDialog.ts', () => {
+    const fixture = `
+      export function openDialog(ref: { current: HTMLDialogElement | null }) {
+        ref.current?.showModal();
+        if (ref.current) {
+          ref.current.showModal();
+        }
+      }
+    `;
+
+    expect(
+      findRawShowModalViolations(fixture, 'src/components/BadModal.tsx'),
+    ).toHaveLength(2);
+    expect(
+      findRawShowModalViolations(fixture, 'src/components/ui/useModalDialog.ts'),
+    ).toEqual([]);
+  });
+
+  it('ignores .showModal() mentions inside comments', () => {
+    const fixture = `
+      // Uses useModalDialog instead of dialog.showModal()
+      /* Never call ref.current.showModal() directly */
+      export const ok = true;
+    `;
+
+    expect(
+      findRawShowModalViolations(fixture, 'src/components/GoodModal.tsx'),
+    ).toEqual([]);
+  });
+
+  it('ensures no production .ts or .tsx file under src/ calls .showModal() outside useModalDialog.ts', () => {
+    const allViolations: RawShowModalViolation[] = [];
+    const allSources: Array<[string, string]> = [
+      ...Object.entries(tsSources),
+      ...Object.entries(tsxSources),
+    ];
+
+    for (const [relativePath, source] of allSources) {
+      if (
+        relativePath.endsWith('.test.ts') ||
+        relativePath.endsWith('.test.tsx') ||
+        relativePath.endsWith('.d.ts')
+      ) {
+        continue;
+      }
+      const normalizedPath = relativePath.replace(/^\.\.\//, 'src/');
+      allViolations.push(...findRawShowModalViolations(source, normalizedPath));
+    }
+
+    expect(
+      allViolations,
+      allViolations.map((v) => `${v.file}:${v.line} -> ${v.snippet}`).join('\n'),
+    ).toEqual([]);
+  });
+
+  it('flags non-native modal dialog divs (<div role="dialog" aria-modal="true">)', () => {
+    const fixture = `
+      export function BadCustomDialog() {
+        return (
+          <div role="dialog" aria-modal="true" aria-labelledby="t">
+            <h2 id="t">Custom</h2>
+          </div>
+        );
+      }
+    `;
+
+    const violations = findNonDialogModalDialogViolations(
+      fixture,
+      'src/components/BadCustomDialog.tsx',
+    );
+    expect(violations).toHaveLength(1);
+    expect(violations[0]?.tag).toBe('div');
+  });
+
+  it('permits native <dialog> elements', () => {
+    const fixture = `
+      export function GoodNativeDialog() {
+        return (
+          <dialog role="dialog" aria-labelledby="t">
+            <h2 id="t">Native</h2>
+          </dialog>
+        );
+      }
+    `;
+
+    expect(
+      findNonDialogModalDialogViolations(
+        fixture,
+        'src/components/GoodNativeDialog.tsx',
+      ),
+    ).toEqual([]);
+  });
+
+  it('ensures no production .tsx file under src/ renders <div role="dialog" aria-modal="true">', () => {
+    const allViolations: NonDialogModalDialogViolation[] = [];
+    for (const [relativePath, source] of Object.entries(tsxSources)) {
+      if (relativePath.endsWith('.test.tsx')) continue;
+      const normalizedPath = relativePath.replace(/^\.\.\//, 'src/');
+      allViolations.push(
+        ...findNonDialogModalDialogViolations(source, normalizedPath),
+      );
+    }
+
+    expect(
+      allViolations,
+      allViolations
+        .map((v) => `${v.file}:${v.line} <${v.tag}> -> ${v.snippet}`)
+        .join('\n'),
     ).toEqual([]);
   });
 });

@@ -1078,7 +1078,7 @@ export function BattlefieldDialogueBox({
   const {
     setHitExceptionsOpenScope,
     isAddingCaught,
-    historyRef,
+    openHistoryDialog,
     handleAddCaughtClick,
     controlsAttacker,
     hitExceptionsScopeKey,
@@ -1279,11 +1279,7 @@ export function BattlefieldDialogueBox({
               )}
             <button
               type="button"
-              onClick={() => {
-                if (historyRef.current && !historyRef.current.open) {
-                  historyRef.current.showModal();
-                }
-              }}
+              onClick={openHistoryDialog}
               className="pr-btn-secondary ml-auto min-h-10 px-3 py-1.5 text-xs"
             >
               <History className="h-3.5 w-3.5" aria-hidden="true" />

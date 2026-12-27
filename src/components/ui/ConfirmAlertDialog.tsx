@@ -6,6 +6,11 @@ import {
   type SyntheticEvent,
 } from 'react';
 import { AlertTriangle, Loader2 } from 'lucide-react';
+import {
+  syncModalDialogOpenState,
+  type DocumentLike,
+  type FocusableTriggerLike,
+} from './useModalDialog';
 
 export interface ConfirmAlertDialogProps {
   open: boolean;
@@ -36,20 +41,27 @@ export interface FocusableActionLike {
 }
 
 /**
- * Synchronizes a native `<dialog role="alertdialog">` with the React `open` state,
- * opening it via `showModal()` and transferring initial focus to the designated action.
+ * Synchronizes a native `<dialog role="alertdialog">` with the React `open` state
+ * via `syncModalDialogOpenState`, capturing/restoring trigger focus on close or unmount
+ * and transferring initial focus to the designated action when opened.
  */
 export function syncAlertDialogOpenState(
   dialog: AlertDialogLike | null,
   open: boolean,
   primaryTarget: FocusableActionLike | null,
   fallbackTarget?: FocusableActionLike | null,
-): void {
-  if (!dialog) return;
-  if (open) {
-    if (!dialog.open && typeof dialog.showModal === 'function') {
-      dialog.showModal();
-    }
+  triggerRef: { current: FocusableTriggerLike | null } = { current: null },
+  hasClosedSessionRef: { current: boolean } = { current: false },
+  doc?: DocumentLike | null,
+): () => void {
+  const cleanup = syncModalDialogOpenState(
+    dialog,
+    open,
+    triggerRef,
+    hasClosedSessionRef,
+    doc,
+  );
+  if (dialog && open) {
     if (primaryTarget && !primaryTarget.disabled) {
       primaryTarget.focus();
     } else if (fallbackTarget && !fallbackTarget.disabled) {
@@ -57,9 +69,8 @@ export function syncAlertDialogOpenState(
     } else if (typeof dialog.focus === 'function') {
       dialog.focus();
     }
-  } else if (dialog.open && typeof dialog.close === 'function') {
-    dialog.close();
   }
+  return cleanup;
 }
 
 /**
@@ -102,6 +113,9 @@ export function ConfirmAlertDialog({
   const dialogRef = useRef<HTMLDialogElement>(null);
   const confirmButtonRef = useRef<HTMLButtonElement>(null);
   const cancelButtonRef = useRef<HTMLButtonElement>(null);
+  const triggerRef = useRef<FocusableTriggerLike | null>(null);
+  const hasClosedSessionRef = useRef(false);
+  const initialFocusRef = useRef(initialFocus);
   const generatedTitleId = useId();
   const generatedDescriptionId = useId();
 
@@ -109,22 +123,28 @@ export function ConfirmAlertDialog({
   const resolvedDescriptionId = descriptionId ?? generatedDescriptionId;
 
   useEffect(() => {
+    initialFocusRef.current = initialFocus;
+  }, [initialFocus]);
+
+  useEffect(() => {
     const primaryTarget =
-      initialFocus === 'cancel'
+      initialFocusRef.current === 'cancel'
         ? cancelButtonRef.current
         : confirmButtonRef.current;
     const fallbackTarget =
-      initialFocus === 'cancel'
+      initialFocusRef.current === 'cancel'
         ? confirmButtonRef.current
         : cancelButtonRef.current;
 
-    syncAlertDialogOpenState(
+    return syncAlertDialogOpenState(
       dialogRef.current,
       open,
       primaryTarget,
       fallbackTarget,
+      triggerRef,
+      hasClosedSessionRef,
     );
-  }, [open, initialFocus]);
+  }, [open]);
 
   const accentVar =
     accentTone === 'crimson'

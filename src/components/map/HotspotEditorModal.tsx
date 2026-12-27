@@ -10,6 +10,7 @@ import type {
   RoomMapScene,
 } from '../../types';
 import { FormField } from '../ui/FormField';
+import { useModalDialog } from '../ui/useModalDialog';
 import { HOTSPOT_KIND_META } from './hotspotMeta';
 
 interface HotspotEditorModalProps {
@@ -49,7 +50,6 @@ export function HotspotEditorModal({
   onSave,
   onDelete,
 }: HotspotEditorModalProps) {
-  const dialogRef = useRef<HTMLDialogElement>(null);
   const titleId = useId();
   const { lang, t } = useI18n();
 
@@ -66,11 +66,16 @@ export function HotspotEditorModal({
   const [hiddenFromPlayers, setHiddenFromPlayers] = useState(false);
   const [saving, setSaving] = useState(false);
   const [submitError, setSubmitError] = useState<string | null>(null);
+  const wasOpenRef = useRef(false);
+
+  const { dialogRef, requestClose, handleCancel, handleClose } = useModalDialog({
+    open,
+    onClose,
+    busy: saving,
+  });
 
   useEffect(() => {
-    const dialog = dialogRef.current;
-    if (!dialog) return;
-    if (open && !dialog.open) {
+    if (open && !wasOpenRef.current) {
       setLabel(hotspot?.label ?? '');
       setKind(hotspot?.kind ?? 'info');
       setDescription(hotspot?.description ?? '');
@@ -86,10 +91,8 @@ export function HotspotEditorModal({
       setHiddenFromPlayers(Boolean(hotspot?.hiddenFromPlayers));
       setSaving(false);
       setSubmitError(null);
-      dialog.showModal();
-    } else if (!open && dialog.open) {
-      dialog.close();
     }
+    wasOpenRef.current = open;
   }, [open, hotspot, maps, currentMapId]);
 
   const handleSubmit = async (e: React.FormEvent) => {
@@ -143,9 +146,10 @@ export function HotspotEditorModal({
     <dialog
       ref={dialogRef}
       aria-labelledby={titleId}
-      onClose={onClose}
+      onCancel={handleCancel}
+      onClose={handleClose}
       onClick={(e) => {
-        if (e.target === dialogRef.current) onClose();
+        if (e.target === dialogRef.current) requestClose();
       }}
       className="pr-dialog max-h-[90dvh] w-[min(95vw,30rem)] overflow-y-auto p-0"
     >
@@ -160,9 +164,10 @@ export function HotspotEditorModal({
         </div>
         <button
           type="button"
-          onClick={onClose}
+          disabled={saving}
+          onClick={requestClose}
           aria-label={t('map.hotspotEditor.closeAria')}
-          className="inline-flex h-8 w-8 items-center justify-center rounded-lg border border-[var(--pr-border-strong)] bg-[var(--pr-surface)] text-[var(--pr-text-muted)] hover:text-[var(--pr-text)]"
+          className="inline-flex h-8 w-8 items-center justify-center rounded-lg border border-[var(--pr-border-strong)] bg-[var(--pr-surface)] text-[var(--pr-text-muted)] hover:text-[var(--pr-text)] disabled:opacity-50"
         >
           <X className="h-4 w-4" aria-hidden="true" />
         </button>
@@ -417,7 +422,7 @@ export function HotspotEditorModal({
             <button
               type="button"
               disabled={saving}
-              onClick={onClose}
+              onClick={requestClose}
               className="min-h-9 rounded-lg border border-[var(--pr-border-strong)] bg-[var(--pr-surface-alt)] px-3 text-xs font-semibold text-[var(--pr-text)] hover:bg-[var(--pr-surface-hover)] disabled:opacity-50"
             >
               {t('common.cancel')}

@@ -1,4 +1,5 @@
 import {
+  useCallback,
   useDeferredValue,
   useEffect,
   useId,
@@ -6,6 +7,7 @@ import {
   useRef,
   useState,
 } from 'react';
+import { useModalDialog } from '../ui/useModalDialog';
 import {
   RANK_CONFIGS,
   STATUS_LABELS_IT,
@@ -529,9 +531,6 @@ export function useTeamTabController(data: GameData) {
   const [moveVisibleCount, setMoveVisibleCount] = useState(60);
   const deferredMoveQuery = useDeferredValue(moveQuery);
 
-  const addDialogRef = useRef<HTMLDialogElement>(null);
-  const movesDialogRef = useRef<HTMLDialogElement>(null);
-  const evolveDialogRef = useRef<HTMLDialogElement>(null);
   const subTabRefs = useRef<Array<HTMLButtonElement | null>>([]);
   const subTabsBaseId = useId();
   const addTitleId = useId();
@@ -544,6 +543,44 @@ export function useTeamTabController(data: GameData) {
 
   const isMovesDialogOpen = movesModalOpen && Boolean(selectedPokemon);
   const isEvolveDialogOpen = evolveModalOpen && Boolean(selectedPokemon);
+
+  const handleCloseAddModal = useCallback(() => setAddModalOpen(false), []);
+  const handleCloseMovesModal = useCallback(() => setMovesModalOpen(false), []);
+  const handleCloseEvolveModal = useCallback(
+    () => setEvolveModalOpen(false),
+    [],
+  );
+
+  const {
+    dialogRef: addDialogRef,
+    requestClose: requestCloseAddModal,
+    handleCancel: handleAddDialogCancel,
+    handleClose: handleAddDialogClose,
+  } = useModalDialog({
+    open: addModalOpen,
+    onClose: handleCloseAddModal,
+  });
+
+  const {
+    dialogRef: movesDialogRef,
+    requestClose: requestCloseMovesModal,
+    handleCancel: handleMovesDialogCancel,
+    handleClose: handleMovesDialogClose,
+  } = useModalDialog({
+    open: isMovesDialogOpen,
+    onClose: handleCloseMovesModal,
+  });
+
+  const {
+    dialogRef: evolveDialogRef,
+    requestClose: requestCloseEvolveModal,
+    handleCancel: handleEvolveDialogCancel,
+    handleClose: handleEvolveDialogClose,
+  } = useModalDialog({
+    open: isEvolveDialogOpen,
+    onClose: handleCloseEvolveModal,
+    busy: evolveBusy,
+  });
 
   useEffect(() => {
     if (
@@ -574,27 +611,6 @@ export function useTeamTabController(data: GameData) {
       }
     };
   }, []);
-
-  useEffect(() => {
-    const d = addDialogRef.current;
-    if (!d) return;
-    if (addModalOpen && !d.open) d.showModal();
-    else if (!addModalOpen && d.open) d.close();
-  }, [addModalOpen]);
-
-  useEffect(() => {
-    const d = movesDialogRef.current;
-    if (!d) return;
-    if (isMovesDialogOpen && !d.open) d.showModal();
-    else if (!isMovesDialogOpen && d.open) d.close();
-  }, [isMovesDialogOpen]);
-
-  useEffect(() => {
-    const d = evolveDialogRef.current;
-    if (!d) return;
-    if (isEvolveDialogOpen && !d.open) d.showModal();
-    else if (!isEvolveDialogOpen && d.open) d.close();
-  }, [isEvolveDialogOpen]);
 
   const clearDeleteConfirmTimer = () => {
     if (deleteConfirmTimerRef.current !== null) {
@@ -1794,6 +1810,9 @@ export function useTeamTabController(data: GameData) {
     activeArenaInstanceIds,
     activeDefenseMode,
     addDialogRef,
+    requestCloseAddModal,
+    handleAddDialogCancel,
+    handleAddDialogClose,
     addEggFormOpen,
     addTitleId,
     appendCombatLog,
@@ -1832,6 +1851,9 @@ export function useTeamTabController(data: GameData) {
     evolveBusy,
     evolveConsumeItem,
     evolveDialogRef,
+    requestCloseEvolveModal,
+    handleEvolveDialogCancel,
+    handleEvolveDialogClose,
     evolveFreeRetrain,
     evolveTargetId,
     evolveTitleId,
@@ -1895,6 +1917,9 @@ export function useTeamTabController(data: GameData) {
     moveVisibleCount,
     moveWarnings,
     movesDialogRef,
+    requestCloseMovesModal,
+    handleMovesDialogCancel,
+    handleMovesDialogClose,
     movesModalOpen,
     movesTitleId,
     newAbilityId,
