@@ -56,6 +56,9 @@ export function PlayerArenaView(
     panel,
     setBagFeedbackState,
     historyRef,
+    requestCloseHistory,
+    handleHistoryCancel,
+    handleHistoryClose,
     isLiveNonMaster,
     isEnemyDetailsHiddenForRef,
     hideCombatBreakdownDetails,
@@ -243,8 +246,10 @@ export function PlayerArenaView(
         ref={historyRef}
         aria-label={t('playerArena.history.dialogAria')}
         className="pr-dialog w-[min(92vw,40rem)] p-0"
+        onCancel={handleHistoryCancel}
+        onClose={handleHistoryClose}
         onClick={(e) => {
-          if (e.target === historyRef.current) historyRef.current?.close();
+          if (e.target === historyRef.current) requestCloseHistory();
         }}
       >
         <div className="pr-sheet-header">
@@ -253,7 +258,7 @@ export function PlayerArenaView(
           </h2>
           <button
             type="button"
-            onClick={() => historyRef.current?.close()}
+            onClick={requestCloseHistory}
             className="pr-btn-secondary min-h-9 px-3 py-1 text-xs"
           >
             {t('common.close')}

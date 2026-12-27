@@ -1,4 +1,4 @@
-import { useEffect, useId, useState } from 'react';
+import { useCallback, useEffect, useId, useRef, useState } from 'react';
 import {
   Archive,
   ArrowUpCircle,
@@ -131,17 +131,25 @@ export function PlayerSummarySheet({
   >(null);
   const statusPopoverOpen = statusPopoverPokemonId === pokemon.instanceId;
   const statusPopoverId = useId();
+  const addStatusTriggerRef = useRef<HTMLButtonElement>(null);
+
+  const closeStatusPopover = useCallback((restoreFocus = true) => {
+    setStatusPopoverPokemonId(null);
+    if (restoreFocus) {
+      addStatusTriggerRef.current?.focus();
+    }
+  }, []);
 
   useEffect(() => {
     if (!statusPopoverOpen) return;
     const handleKeyDown = (e: KeyboardEvent) => {
       if (e.key === 'Escape') {
-        setStatusPopoverPokemonId(null);
+        closeStatusPopover(true);
       }
     };
     window.addEventListener('keydown', handleKeyDown);
     return () => window.removeEventListener('keydown', handleKeyDown);
-  }, [statusPopoverOpen]);
+  }, [statusPopoverOpen, closeStatusPopover]);
 
   useEffect(() => {
     if (areAbilityDetailsLoaded()) return;
@@ -371,6 +379,7 @@ export function PlayerSummarySheet({
               </span>
               {onApplyStatus && (
                 <button
+                  ref={addStatusTriggerRef}
                   type="button"
                   onClick={() =>
                     setStatusPopoverPokemonId((prev) =>
@@ -378,7 +387,7 @@ export function PlayerSummarySheet({
                     )
                   }
                   aria-expanded={statusPopoverOpen}
-                  aria-controls={statusPopoverId}
+                  aria-controls={statusPopoverOpen ? statusPopoverId : undefined}
                   className="pr-btn-compact inline-flex min-h-6 items-center gap-1 rounded-md border border-[var(--pr-border-strong)] bg-[var(--pr-surface-alt)] px-2 py-0.5 text-[10px] font-bold text-[var(--pr-text)] transition-colors hover:bg-[var(--pr-surface-hover)]"
                 >
                   <Plus className="h-3 w-3" aria-hidden="true" />
@@ -432,7 +441,7 @@ export function PlayerSummarySheet({
                   </span>
                   <button
                     type="button"
-                    onClick={() => setStatusPopoverPokemonId(null)}
+                    onClick={() => closeStatusPopover(true)}
                     aria-label={t('summary.closeStatusMenuAria')}
                     className="pr-btn-compact inline-flex min-h-6 min-w-6 items-center justify-center rounded text-[var(--pr-text-muted)] hover:bg-[var(--pr-surface-hover)] hover:text-[var(--pr-text)]"
                   >
@@ -447,7 +456,7 @@ export function PlayerSummarySheet({
                       onClick={() => {
                         const res = onApplyStatus(statusId);
                         if (res?.applied) {
-                          setStatusPopoverPokemonId(null);
+                          closeStatusPopover(true);
                         }
                       }}
                       className="pr-btn-compact inline-flex min-h-7 items-center gap-1.5 rounded-md border border-[var(--pr-border)] bg-[var(--pr-surface-alt)] px-2 py-1 text-left text-[10px] font-semibold text-[var(--pr-text)] transition-colors hover:border-[#D99B26] hover:bg-[var(--pr-surface-hover)]"
@@ -488,7 +497,7 @@ export function PlayerSummarySheet({
                         masterOverride: true,
                       });
                       if (res?.applied) {
-                        setStatusPopoverPokemonId(null);
+                        closeStatusPopover(true);
                       }
                     }}
                     className="pr-btn-compact inline-flex min-h-7 w-fit items-center gap-1 rounded-md border border-[#B82525]/50 bg-[#B82525]/12 px-2 py-1 text-[10px] font-bold text-[var(--pr-accent-crimson-text)] transition-colors hover:bg-[#B82525]/20"

@@ -1,5 +1,6 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useState } from 'react';
 import { AlertTriangle, RotateCcw, ShieldAlert, X } from 'lucide-react';
+import { useModalDialog } from '../ui/useModalDialog';
 import {
   STATUS_LABELS_IT,
   calculateDerivedStats,
@@ -430,7 +431,16 @@ export function CombatantQuickEditSheet({
   const [isDesktop, setIsDesktop] = useState<boolean>(() =>
     typeof window !== 'undefined' ? window.innerWidth >= 768 : false,
   );
-  const dialogRef = useRef<HTMLDivElement | null>(null);
+  const isOpen = Boolean(refId && pkmn && sp);
+  const {
+    dialogRef,
+    requestClose,
+    handleCancel,
+    handleClose,
+  } = useModalDialog({
+    open: isOpen,
+    onClose,
+  });
 
   useEffect(() => {
     setBlockedStatusWarning(null);
@@ -447,20 +457,12 @@ export function CombatantQuickEditSheet({
     const updateViewport = () => {
       setIsDesktop(window.innerWidth >= 768);
     };
-    const handleKeyDown = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') {
-        e.preventDefault();
-        onClose();
-      }
-    };
     updateViewport();
     window.addEventListener('resize', updateViewport);
-    window.addEventListener('keydown', handleKeyDown);
     return () => {
       window.removeEventListener('resize', updateViewport);
-      window.removeEventListener('keydown', handleKeyDown);
     };
-  }, [refId, onClose]);
+  }, [refId]);
 
   if (!refId || !pkmn || !sp) {
     return null;
@@ -729,22 +731,19 @@ export function CombatantQuickEditSheet({
   }
 
   return (
-    <div className="fixed inset-0 z-50">
-      <button
-        type="button"
-        aria-label="Chiudi modifica rapida"
-        onClick={onClose}
-        className="pr-target-min fixed inset-0 h-full w-full cursor-default bg-black/45 backdrop-blur-[1px]"
-      />
-
-      <div
-        ref={dialogRef}
-        role="dialog"
-        aria-modal="true"
-        aria-labelledby="quick-edit-sheet-title"
-        style={desktopPopoverStyle}
-        className="fixed inset-x-0 bottom-0 z-10 flex max-h-[85vh] flex-col overflow-hidden rounded-t-2xl border-t-2 border-[var(--pr-border-strong)] bg-[var(--pr-surface)] shadow-2xl md:inset-x-auto md:bottom-auto md:max-h-[calc(100vh-32px)] md:w-[432px] md:rounded-2xl md:border-2"
-      >
+    <dialog
+      ref={dialogRef}
+      role="dialog"
+      aria-labelledby="quick-edit-sheet-title"
+      style={desktopPopoverStyle}
+      onCancel={handleCancel}
+      onClose={handleClose}
+      onClick={(e) => {
+        if (e.target === dialogRef.current) requestClose();
+      }}
+      className="fixed inset-x-0 bottom-0 top-auto m-0 max-h-[85vh] w-full max-w-none overflow-hidden rounded-t-2xl rounded-b-none border-x-0 border-b-0 border-t-2 border-[var(--pr-border-strong)] bg-[var(--pr-surface)] p-0 text-[var(--pr-text)] shadow-2xl backdrop:bg-black/45 backdrop:backdrop-blur-[1px] md:inset-x-auto md:bottom-auto md:max-h-[calc(100vh-32px)] md:w-[432px] md:max-w-[432px] md:rounded-2xl md:border-2"
+    >
+      <div className="flex max-h-[85vh] flex-col overflow-hidden md:max-h-[calc(100vh-32px)]">
         {/* Mobile sheet drag handle */}
         <div className="flex justify-center pt-2 md:hidden" aria-hidden="true">
           <span className="h-1 w-10 rounded-full bg-[var(--pr-border-strong)]" />
@@ -787,7 +786,7 @@ export function CombatantQuickEditSheet({
 
           <button
             type="button"
-            onClick={onClose}
+            onClick={requestClose}
             aria-label="Chiudi modifica rapida"
             className="pr-btn-compact inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-lg border border-[var(--pr-border-strong)] bg-[var(--pr-surface)] text-[var(--pr-text-muted)] hover:bg-[var(--pr-surface-hover)] hover:text-[var(--pr-text)]"
           >
@@ -1156,6 +1155,6 @@ export function CombatantQuickEditSheet({
           </div>
         </div>
       </div>
-    </div>
+    </dialog>
   );
 }

@@ -25,9 +25,12 @@ export function EvolutionModal({ ctx, data }: EvolutionModalProps) {
     evolveTpCost,
     evolveTpCostDraft,
     handleConfirmEvolve,
+    handleEvolveDialogCancel,
+    handleEvolveDialogClose,
     handleOneClickStoneEvolve,
     handleSelectEvolveTarget,
     normalizedTrainer,
+    requestCloseEvolveModal,
     selectedEvolutionReadiness,
     selectedPokemon,
     selectedSpecies,
@@ -44,7 +47,8 @@ export function EvolutionModal({ ctx, data }: EvolutionModalProps) {
       <dialog
         ref={evolveDialogRef}
         aria-labelledby={evolveTitleId}
-        onClose={() => setEvolveModalOpen(false)}
+        onCancel={handleEvolveDialogCancel}
+        onClose={handleEvolveDialogClose}
         onClick={(e) => {
           if (!evolveBusy && e.target === e.currentTarget) {
             setEvolveModalOpen(false);
@@ -66,9 +70,10 @@ export function EvolutionModal({ ctx, data }: EvolutionModalProps) {
               </div>
               <button
                 type="button"
-                onClick={() => setEvolveModalOpen(false)}
+                disabled={evolveBusy}
+                onClick={requestCloseEvolveModal}
                 aria-label="Chiudi modale evoluzione"
-                className="pr-btn-secondary h-8 w-8 p-0"
+                className="pr-btn-secondary h-8 w-8 p-0 disabled:opacity-50"
               >
                 <X className="h-4 w-4" aria-hidden="true" />
               </button>
@@ -328,8 +333,9 @@ export function EvolutionModal({ ctx, data }: EvolutionModalProps) {
             <div className="flex justify-end gap-2 border-t border-[var(--pr-border)] pt-3">
               <button
                 type="button"
-                onClick={() => setEvolveModalOpen(false)}
-                className="pr-btn-secondary text-xs"
+                disabled={evolveBusy}
+                onClick={requestCloseEvolveModal}
+                className="pr-btn-secondary text-xs disabled:opacity-50"
               >
                 Annulla
               </button>
