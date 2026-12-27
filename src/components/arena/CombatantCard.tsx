@@ -41,6 +41,7 @@ import {
   resolveCombatantOwnerBadge,
 } from './helpers';
 import type { CombatantCardProps } from './masterUiTypes';
+import { replaceCombatantPokemonByMode } from './useArenaDerivedState';
 
 export function CombatantCard({
   side,
@@ -961,7 +962,11 @@ export function CombatantCard({
                             type="button"
                             onClick={() => {
                               const rec = rollStatusRecovery(pkmn, st.id);
-                              mutateCombatantPokemon(pkmnTargetId, rec.updatedPokemon);
+                              replaceCombatantPokemonByMode(
+                                isLive,
+                                pkmnTargetId,
+                                rec.updatedPokemon,
+                              );
                               logCombatEvent('status', rec.messageIt);
                             }}
                             className="pr-btn-compact ml-1 rounded bg-[var(--pr-accent-gold)]/30 px-1.5 py-0.5 text-[10px] font-semibold hover:bg-[var(--pr-accent-gold)]/40"
@@ -1017,7 +1022,11 @@ export function CombatantCard({
                       logCombatEvent('status', res.blockedReason);
                     } else {
                       const berry = applyHeldBerryCheck(res.updatedPokemon, sp);
-                      mutateCombatantPokemon(pkmnTargetId, berry.pokemon);
+                      replaceCombatantPokemonByMode(
+                        isLive,
+                        pkmnTargetId,
+                        berry.pokemon,
+                      );
                       logCombatEvent(
                         'status',
                         `${pkmn.nickname} affetto da ${STATUS_LABELS_IT[res.appliedId!]}${
@@ -1053,7 +1062,8 @@ export function CombatantCard({
                           consumeFromBag: true,
                         });
                         if (res.ok) {
-                          mutateCombatantPokemon(
+                          replaceCombatantPokemonByMode(
+                            isLive,
                             pkmnTargetId,
                             res.updatedPokemon,
                           );

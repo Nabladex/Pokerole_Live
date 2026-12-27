@@ -92,6 +92,7 @@ export function useTeamTabController(data: GameData) {
   const addPokemonToTeam = useGameStore((s) => s.addPokemonToTeam);
   const removePokemonFromTeam = useGameStore((s) => s.removePokemonFromTeam);
   const updatePokemon = useGameStore((s) => s.updatePokemon);
+  const replacePokemon = useGameStore((s) => s.replacePokemon);
   const updateTrainer = useGameStore((s) => s.updateTrainer);
   const appendCombatLog = useGameStore((s) => s.appendCombatLog);
   const sendPokemonToArenaAsAttacker = useGameStore(
@@ -888,7 +889,7 @@ export function useTeamTabController(data: GameData) {
     );
     updateTrainer(res.updatedTrainer);
     for (const p of res.updatedTeam) {
-      updatePokemon(p.instanceId, p);
+      replacePokemon(p.instanceId, p);
     }
     setOutOfCombatNotice(res.summaryText);
     appendCombatLog('info', res.summaryText);
@@ -1175,7 +1176,7 @@ export function useTeamTabController(data: GameData) {
       return;
     }
     setProgressionNotice(null);
-    updatePokemon(selectedPokemon.instanceId, result.updatedPokemon);
+    replacePokemon(selectedPokemon.instanceId, result.updatedPokemon);
     setRankUpBanner(result);
   };
 
@@ -1238,7 +1239,7 @@ export function useTeamTabController(data: GameData) {
       return;
     }
     setOvercomeError(null);
-    updatePokemon(selectedPokemon.instanceId, res.updatedPokemon);
+    replacePokemon(selectedPokemon.instanceId, res.updatedPokemon);
     setProgressionNotice(
       `${selectedPokemon.nickname} ha Superato i Limiti e imparato ${
         data.movesMap[moveId]?.nameIt ?? moveId
@@ -1620,7 +1621,7 @@ export function useTeamTabController(data: GameData) {
         spendTp,
       },
     );
-    updatePokemon(selectedPokemon.instanceId, res.updatedPokemon);
+    replacePokemon(selectedPokemon.instanceId, res.updatedPokemon);
     setProgressionNotice(
       `${selectedPokemon.nickname} riallenato${
         res.tpSpent > 0 ? ` (−${res.tpSpent} PA)` : ' (gratuito)'
@@ -1657,7 +1658,7 @@ export function useTeamTabController(data: GameData) {
       );
       return { applied: false, canMasterOverride };
     }
-    updatePokemon(selectedPokemon.instanceId, res.updatedPokemon);
+    replacePokemon(selectedPokemon.instanceId, res.updatedPokemon);
     const appliedLabel = STATUS_LABELS_IT[res.appliedId!] ?? res.appliedId!;
     const overrideSuffix = options?.masterOverride ? ' (Override Master)' : '';
     const damageSuffix =

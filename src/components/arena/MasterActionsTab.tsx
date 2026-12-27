@@ -50,6 +50,7 @@ import {
 } from './helpers';
 import { MultiHitTwoTurnButton } from './MasterFightTab';
 import type { MasterActionsTabCtx } from './masterUiTypes';
+import { replaceCombatantPokemonByMode } from './useArenaDerivedState';
 
 export const MasterActionsTab = memo(function MasterActionsTab({
   ctx,
@@ -284,7 +285,8 @@ export const MasterActionsTab = memo(function MasterActionsTab({
                           consumeFromBag: true,
                         });
                         if (res.ok) {
-                          mutateCombatantPokemon(
+                          replaceCombatantPokemonByMode(
+                            isLive,
                             attackerRefId,
                             res.updatedPokemon,
                           );

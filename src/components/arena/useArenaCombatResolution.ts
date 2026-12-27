@@ -62,7 +62,10 @@ import {
   buildAccuracyInput,
   buildDamageApplicationOptions,
 } from './helpers';
-import type { ArenaDerivedState } from './useArenaDerivedState';
+import {
+  replaceCombatantPokemonByMode,
+  type ArenaDerivedState,
+} from './useArenaDerivedState';
 import type { useArenaTurnTracker } from './useArenaTurnTracker';
 import { useArenaOneTapHitResolution } from './useArenaOneTapHitResolution';
 
@@ -140,13 +143,18 @@ export function useArenaCombatResolution({
     attackerDerived,
     buildCombatLogEntry,
     commitHitResolutionUnified,
-    mutateCombatantPokemon,
+    replaceCombatantPokemon: derivedReplaceCombatantPokemon,
     logCombatEvent,
     applyWeatherChangeUnified,
     patchLiveBattle,
     applyHeldBerryCheck,
     clearActivePendingReaction,
   } = derived;
+
+  const replaceCombatantPokemon =
+    derivedReplaceCombatantPokemon ??
+    ((targetRefOrId: string, nextPokemon: PokemonInstance) =>
+      replaceCombatantPokemonByMode(isLive, targetRefOrId, nextPokemon));
 
   const {
     resolveHitBusy,
@@ -548,7 +556,7 @@ export function useArenaCombatResolution({
         if (!mon || mon.currentHp <= 0) continue;
         const psExtra = applyPerishSongToCombatant(mon, nextAttacker, actorAb);
         if (psExtra.applied) {
-          mutateCombatantPokemon(refId, psExtra.updatedPokemon);
+          replaceCombatantPokemon(refId, psExtra.updatedPokemon);
         }
         extraEvents.push(psExtra.noteIt);
       }
@@ -944,7 +952,7 @@ export function useArenaCombatResolution({
     }
 
     if (attackerDirty && attackerRefId) {
-      mutateCombatantPokemon(attackerRefId, effectiveAttacker);
+      replaceCombatantPokemon(attackerRefId, effectiveAttacker);
     }
 
     logCombatEvent(
@@ -1384,7 +1392,7 @@ export function useArenaCombatResolution({
       if (nextAttacker) {
         nextAttacker = clearFlinchAfterAction(nextAttacker);
         if (!isLive && nextAttacker !== attacker) {
-          mutateCombatantPokemon(attackerRefId, nextAttacker);
+          replaceCombatantPokemon(attackerRefId, nextAttacker);
         }
       }
     }
@@ -1441,7 +1449,7 @@ export function useArenaCombatResolution({
       return;
     }
 
-    mutateCombatantPokemon(defenderRefId, nextDefender);
+    replaceCombatantPokemon(defenderRefId, nextDefender);
     patchLiveBattle({ damageApplied: true });
     clearActivePendingReaction();
 
@@ -1858,10 +1866,10 @@ export function useArenaCombatResolution({
     }
 
     if (attackerChanged) {
-      mutateCombatantPokemon(attackerRefId, currentAttacker);
+      replaceCombatantPokemon(attackerRefId, currentAttacker);
     }
     if (defenderChanged) {
-      mutateCombatantPokemon(defenderRefId, currentDefender);
+      replaceCombatantPokemon(defenderRefId, currentDefender);
     }
 
     patchLiveBattle({ effectsApplied: true });
