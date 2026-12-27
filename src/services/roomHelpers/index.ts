@@ -255,6 +255,12 @@ export {
 } from './combatValidation';
 export type { PlayerCombatValidationContext } from './combatValidation';
 export {
+  CLEARABLE_MAP_TOKEN_KEYS,
+  CLEARABLE_BATTLEFIELD_KEYS,
+  CLEARABLE_NON_OWNED_COMBAT_SAFE_POKEMON_KEYS,
+  CLEARABLE_POKEMON_KEYS,
+  encodeIntentPatchClears,
+  applyIntentPatchWithNullClears,
   PLAYER_NON_OWNED_COMBAT_SAFE_KEY_SET,
   isOwnedPokemonInRoomDoc,
   isAllowedPlayerSideSwitchIds,

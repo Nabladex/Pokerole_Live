@@ -18,6 +18,9 @@ import type {
 } from '../types';
 import { useGameStore } from './useGameStore';
 import {
+  CLEARABLE_BATTLEFIELD_KEYS,
+  CLEARABLE_MAP_TOKEN_KEYS,
+  CLEARABLE_NON_OWNED_COMBAT_SAFE_POKEMON_KEYS,
   MapAuthorizationError,
   applyAddEggInRoomDoc,
   applyBagItemInRoomDoc,
@@ -43,6 +46,7 @@ import {
   createClearedBattlefield,
   createEmptyLiveBattle,
   createMasterActionRequest,
+  encodeIntentPatchClears,
   exportLiveRoomSnapshotJson,
   extractTrainerSheetFromTrainer,
   generatePatchId,
@@ -2673,15 +2677,44 @@ export function createLiveRoomRuntimeActions(
                     );
                   })()
                 : null;
-            const computedPatch: Partial<PokemonInstance> =
-              typeof updater === 'function'
-                ? currentTarget
-                  ? restrictToBattleSafePokemonFields(
-                      currentTarget,
-                      rawFn(currentTarget),
-                    )
-                  : {}
-                : updater;
+            let computedPatch: Record<string, unknown>;
+            if (typeof updater === 'function') {
+              if (currentTarget) {
+                const candidate = rawFn(currentTarget);
+                const nextTarget = restrictToBattleSafePokemonFields(
+                  currentTarget,
+                  candidate,
+                );
+                computedPatch = {
+                  ...(nextTarget as unknown as Record<string, unknown>),
+                };
+                const prevRec = currentTarget as unknown as Record<
+                  string,
+                  unknown
+                >;
+                const nextRec = nextTarget as unknown as Record<
+                  string,
+                  unknown
+                >;
+                const candRec = candidate as unknown as Record<string, unknown>;
+                for (const key of CLEARABLE_NON_OWNED_COMBAT_SAFE_POKEMON_KEYS) {
+                  if (
+                    (prevRec[key] !== undefined &&
+                      nextRec[key] === undefined) ||
+                    (key in candRec && candRec[key] === undefined)
+                  ) {
+                    computedPatch[key] = null;
+                  }
+                }
+              } else {
+                computedPatch = {};
+              }
+            } else {
+              computedPatch = encodeIntentPatchClears(
+                updater as Record<string, unknown>,
+                CLEARABLE_NON_OWNED_COMBAT_SAFE_POKEMON_KEYS,
+              );
+            }
             const res = await submitRoomIntent(roomCode, {
               kind: 'arena_patch_pokemon',
               playerId: current.playerId,
@@ -3917,7 +3950,14 @@ export function createLiveRoomRuntimeActions(
       updateRoomBattlefield: async (patch) => {
         const state = get();
         if (!state.roomCode) return;
-        if (!isAllowedPlayerBattlefieldPatch(state, patch)) {
+        const effectivePatch =
+          state.role !== 'master'
+            ? (encodeIntentPatchClears(
+                patch as Record<string, unknown>,
+                CLEARABLE_BATTLEFIELD_KEYS,
+              ) as Partial<BattlefieldState>)
+            : patch;
+        if (!isAllowedPlayerBattlefieldPatch(state, effectivePatch)) {
           set({ errorMessage: MASTER_ONLY_ERROR });
           return;
         }
@@ -3926,7 +3966,7 @@ export function createLiveRoomRuntimeActions(
             const res = await submitRoomIntent(roomCode, {
               kind: 'arena_update_battlefield',
               playerId: state.playerId,
-              payload: { patch },
+              payload: { patch: effectivePatch },
             });
             if (!res.ok) {
               throw new Error(res.reason ?? 'Errore aggiornamento campo.');
@@ -6997,6 +7037,9 @@ export function createLiveRoomRuntimeActions(
         if (!flushRes.ok) return false;
 
         const currentMapState = normalizeRoomMapState(get().roomDoc?.mapState);
+        const prevToken = currentMapState.maps
+          .find((m) => m.id === mapId)
+          ?.tokens.find((t) => t.id === tokenId);
         try {
           const candidate = applyPatchMapToken(
             currentMapState,
@@ -7024,13 +7067,23 @@ export function createLiveRoomRuntimeActions(
             set({ errorMessage: OWNERSHIP_ONLY_ERROR });
             return false;
           }
+          const tokenPatchPayload: Record<string, unknown> = { ...nextToken };
+          if (prevToken) {
+            const prevRec = prevToken as unknown as Record<string, unknown>;
+            const nextRec = nextToken as unknown as Record<string, unknown>;
+            for (const key of CLEARABLE_MAP_TOKEN_KEYS) {
+              if (prevRec[key] !== undefined && nextRec[key] === undefined) {
+                tokenPatchPayload[key] = null;
+              }
+            }
+          }
           const res = await submitRoomIntent(state.roomCode, {
             kind: 'map_token_patch',
             playerId: state.playerId,
             payload: {
               mapId,
               tokenId,
-              tokenPatch: nextToken,
+              tokenPatch: tokenPatchPayload,
             },
           });
           if (!res.ok) {
