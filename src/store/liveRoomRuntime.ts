@@ -4177,6 +4177,7 @@ export function createLiveRoomRuntimeActions(
             {
               fallbackWildInstanceId: options?.fallbackWildInstanceId,
               fallbackWildRefId: options?.fallbackWildRefId,
+              allowMasterOverride: true,
             },
           );
           if (res.ok && get().errorMessage) {

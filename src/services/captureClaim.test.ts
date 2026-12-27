@@ -1,3 +1,5 @@
+import { createElement } from 'react';
+import { renderToStaticMarkup } from 'react-dom/server';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { CombatantTurnSide, PokemonInstance, PokemonSpecies } from '../types';
 import {
@@ -6,6 +8,7 @@ import {
   type CaptureAttemptResult,
 } from '../engine';
 import {
+  applyAttemptWildCaptureInRoomDoc,
   applyClaimCapturedWildInRoomDoc,
   createClearedBattlefield,
   createEmptyArenaState,
@@ -16,6 +19,8 @@ import {
   type RoomPlayerEntry,
 } from './roomHelpers';
 import { executeLocalCaptureClaim } from '../components/arena/useArenaCaptureAndEscape';
+import { BattlefieldDialogueBox } from '../components/playerArena/BattlefieldHud';
+import type { PlayerArenaViewProps } from '../components/playerArena/types';
 
 const firestoreMocks = vi.hoisted(() => ({
   runTransaction: vi.fn(),
@@ -842,6 +847,296 @@ describe('Atomic wild capture claim and target-bound cleanup', () => {
     expect(submittedIntents[2].payload).toEqual({
       fallbackWildInstanceId: 'wild-1',
       fallbackWildRefId: 'wild:wild-1',
+    });
+  });
+
+  describe('catcher ownership enforcement on wild capture claims', () => {
+    it('records catcherPlayerId on successful wild capture and omits it on failed capture', () => {
+      const species = makeSpecies();
+      const baseDoc = makeRoomDoc();
+      baseDoc.arena.battleStatus = 'active';
+      baseDoc.liveBattle.captureResult = null;
+      baseDoc.arena.turnTracker = {
+        ...baseDoc.arena.turnTracker!,
+        activeTurnRefId: makeCombatantRef('player-1', 'ally-1'),
+      };
+      baseDoc.players['player-1'].inventory = { 'master-ball': 1, 'poke-ball': 2 };
+
+      // Successful catch (Master Ball) records catcherPlayerId
+      const caughtRes = applyAttemptWildCaptureInRoomDoc(
+        baseDoc,
+        'player-1',
+        { ballId: 'master-ball', defenderRefId: 'wild:wild-1' },
+        { pikachu: species },
+        'patch-catch',
+        2000,
+        () => 0.99,
+      );
+      expect(caughtRes.ok).toBe(true);
+      expect(caughtRes.captureResult?.outcome).toBe('caught');
+      expect(caughtRes.captureResult?.caughtPokemon).not.toBeNull();
+      expect(caughtRes.captureResult?.catcherPlayerId).toBe('player-1');
+
+      // Failed catch (rolls all 1s -> escaped) does not record catcherPlayerId
+      const escapedRes = applyAttemptWildCaptureInRoomDoc(
+        baseDoc,
+        'player-1',
+        { ballId: 'poke-ball', defenderRefId: 'wild:wild-1' },
+        { pikachu: species },
+        'patch-escape',
+        2001,
+        () => 0.0,
+      );
+      expect(escapedRes.ok).toBe(true);
+      expect(escapedRes.captureResult?.caughtPokemon).toBeNull();
+      expect(escapedRes.captureResult?.catcherPlayerId).toBeUndefined();
+    });
+
+    it('rejects non-catcher claims and allows the catching player to claim', () => {
+      const roomDoc = makeRoomDoc();
+      roomDoc.players['player-2'] = makePlayerEntry({
+        playerId: 'player-2',
+        authUid: 'player-2-auth-uid',
+        trainerName: 'Misty',
+        team: [
+          makePokemon({
+            instanceId: 'ally-2',
+            nickname: 'Staryu',
+            speciesId: 'staryu',
+          }),
+        ],
+      });
+      // Even if player-2 is an active participant in the battle, catcherPlayerId='player-1' blocks them
+      roomDoc.arena.battlefield = {
+        ...roomDoc.arena.battlefield!,
+        allySideIds: [
+          makeCombatantRef('player-1', 'ally-1'),
+          makeCombatantRef('player-2', 'ally-2'),
+        ],
+      };
+      roomDoc.liveBattle.captureResult = {
+        ...roomDoc.liveBattle.captureResult!,
+        capturedWildInstanceId: 'wild-1',
+        capturedWildRefId: 'wild:wild-1',
+        catcherPlayerId: 'player-1',
+      };
+
+      const rejected = applyClaimCapturedWildInRoomDoc(roomDoc, 'player-2', {
+        allowMasterOverride: false,
+      });
+      expect(rejected.ok).toBe(false);
+      expect(rejected.reason).toContain('Solo il giocatore che ha catturato');
+
+      const rejectedDefault = applyClaimCapturedWildInRoomDoc(roomDoc, 'player-2');
+      expect(rejectedDefault.ok).toBe(false);
+
+      const allowed = applyClaimCapturedWildInRoomDoc(roomDoc, 'player-1', {
+        allowMasterOverride: false,
+      });
+      expect(allowed.ok).toBe(true);
+      expect(allowed.claimedPokemon?.speciesId).toBe('pikachu');
+    });
+
+    it('allows Master override claims for any target player', async () => {
+      const roomDoc = makeRoomDoc();
+      roomDoc.players['player-2'] = makePlayerEntry({
+        playerId: 'player-2',
+        authUid: 'player-2-auth-uid',
+        trainerName: 'Misty',
+        team: [],
+      });
+      roomDoc.liveBattle.captureResult = {
+        ...roomDoc.liveBattle.captureResult!,
+        capturedWildInstanceId: 'wild-1',
+        capturedWildRefId: 'wild:wild-1',
+        catcherPlayerId: 'player-1',
+      };
+
+      // Direct helper with allowMasterOverride: true succeeds for non-catcher player-2
+      const directRes = applyClaimCapturedWildInRoomDoc(roomDoc, 'player-2', {
+        allowMasterOverride: true,
+      });
+      expect(directRes.ok).toBe(true);
+      expect(directRes.updatedEntry?.team).toHaveLength(1);
+
+      // Store Master claimRoomCapturedWild path passes allowMasterOverride: true
+      let storedDoc = structuredClone(roomDoc);
+      firestoreMocks.runTransaction.mockImplementation(
+        async (_db: unknown, updateFn: (tx: unknown) => Promise<unknown>) => {
+          const tx = {
+            get: async (ref: { path?: string }) => {
+              const path = String(ref?.path ?? '');
+              if (path.includes('/players/')) {
+                const pid = path.split('/players/')[1];
+                const player = storedDoc.players[pid];
+                return { exists: () => Boolean(player), data: () => player };
+              }
+              return { exists: () => true, data: () => storedDoc };
+            },
+            update: (
+              _ref: unknown,
+              fields: Record<string, unknown>,
+            ) => {
+              storedDoc = applyDotPathUpdates(storedDoc, fields);
+            },
+            set: () => undefined,
+          };
+          return updateFn(tx);
+        },
+      );
+
+      useRoomStore.setState({
+        roomCode: 'PIKA1234',
+        playerId: 'master-1',
+        role: 'master',
+        status: 'connected',
+        roomDoc: storedDoc,
+        errorMessage: null,
+      });
+
+      const storeRes = await useRoomStore.getState().claimRoomCapturedWild({
+        targetPlayerId: 'player-2',
+      });
+      expect(storeRes.ok).toBe(true);
+    });
+
+    it('handles legacy payloads without catcherPlayerId (or whitespace-only) safely', () => {
+      const roomDoc = makeRoomDoc();
+      roomDoc.arena.battleStatus = 'active';
+      roomDoc.players['bystander-1'] = makePlayerEntry({
+        playerId: 'bystander-1',
+        authUid: 'bystander-auth-uid',
+        trainerName: 'Brock',
+        team: [
+          makePokemon({
+            instanceId: 'bystander-mon',
+            nickname: 'Onix',
+            speciesId: 'onix',
+          }),
+        ],
+      });
+      // Legacy payload: catcherPlayerId absent (or whitespace-only)
+      roomDoc.liveBattle.captureResult = {
+        ...roomDoc.liveBattle.captureResult!,
+        capturedWildInstanceId: 'wild-1',
+        capturedWildRefId: 'wild:wild-1',
+        catcherPlayerId: '   ',
+      };
+
+      // Active battle participant can claim
+      const activeRes = applyClaimCapturedWildInRoomDoc(roomDoc, 'player-1');
+      expect(activeRes.ok).toBe(true);
+
+      // Non-participant bystander is rejected during active battle
+      const bystanderRes = applyClaimCapturedWildInRoomDoc(roomDoc, 'bystander-1');
+      expect(bystanderRes.ok).toBe(false);
+      expect(bystanderRes.reason).toContain('partecipanti attivi');
+
+      // Master override still allows bystander claim on legacy payload
+      const overrideRes = applyClaimCapturedWildInRoomDoc(roomDoc, 'bystander-1', {
+        allowMasterOverride: true,
+      });
+      expect(overrideRes.ok).toBe(true);
+
+      // When battle is idle (not active), legacy payload can be claimed by a room player
+      const idleDoc = structuredClone(roomDoc);
+      idleDoc.arena = createEmptyArenaState();
+      delete idleDoc.liveBattle.captureResult!.catcherPlayerId;
+      const idleRes = applyClaimCapturedWildInRoomDoc(idleDoc, 'bystander-1');
+      expect(idleRes.ok).toBe(true);
+    });
+
+    it('gates the Aggiungi alla squadra button in BattlefieldDialogueBox by catcherPlayerId', () => {
+      const baseCapture = makeRoomDoc().liveBattle.captureResult!;
+      const makeHudProps = (
+        overrides: Partial<PlayerArenaViewProps> = {},
+      ): PlayerArenaViewProps =>
+        ({
+          isLive: true,
+          isRoomMaster: false,
+          roomPlayerId: 'player-1',
+          captureResult: {
+            ...baseCapture,
+            catcherPlayerId: 'player-1',
+          },
+          ballFetchMsg: null,
+          reactionResult: null,
+          damageResult: null,
+          hitResolved: false,
+          hitChecklist: undefined,
+          onChangeHitChecklist: undefined,
+          onResolveHitOneTap: undefined,
+          onUnlockHitResolved: undefined,
+          onApplyDamage: () => undefined,
+          onApplyEffects: () => undefined,
+          ...overrides,
+        }) as unknown as PlayerArenaViewProps;
+
+      const baseCtx = {
+        setHitExceptionsOpenScope: () => undefined,
+        isAddingCaught: false,
+        openHistoryDialog: () => undefined,
+        handleAddCaughtClick: async () => undefined,
+        controlsAttacker: false,
+        hitExceptionsScopeKey: 'scope',
+        showHitExceptions: false,
+        hit: false,
+        canApplyDamage: false,
+        canApplyEffects: false,
+        isSelectedMoveNeverMiss: false,
+        message: 'Wild Pikachu catturato!',
+        allBatchReactions: [],
+        primaryWaitingReaction: null,
+        showGlobalReactionButtons: false,
+        hasParallelReactionSummary: false,
+        resolvedBatchReactionsCount: 0,
+        isSupportOrZeroPowerMove: false,
+      } as unknown as Parameters<typeof BattlefieldDialogueBox>[0]['ctx'];
+
+      // Catcher sees button
+      const catcherHtml = renderToStaticMarkup(
+        createElement(BattlefieldDialogueBox, { p: makeHudProps(), ctx: baseCtx }),
+      );
+      expect(catcherHtml).toContain('Aggiungi alla squadra');
+
+      // Other live non-Master player does NOT see button
+      const otherPlayerHtml = renderToStaticMarkup(
+        createElement(BattlefieldDialogueBox, {
+          p: makeHudProps({ roomPlayerId: 'player-2' }),
+          ctx: baseCtx,
+        }),
+      );
+      expect(otherPlayerHtml).not.toContain('Aggiungi alla squadra');
+
+      // Master sees button even when catcherPlayerId is another player
+      const masterHtml = renderToStaticMarkup(
+        createElement(BattlefieldDialogueBox, {
+          p: makeHudProps({ isRoomMaster: true, roomPlayerId: 'master-1' }),
+          ctx: baseCtx,
+        }),
+      );
+      expect(masterHtml).toContain('Aggiungi alla squadra');
+
+      // Legacy capture without catcherPlayerId shows button
+      const legacyHtml = renderToStaticMarkup(
+        createElement(BattlefieldDialogueBox, {
+          p: makeHudProps({
+            roomPlayerId: 'player-2',
+            captureResult: { ...baseCapture, catcherPlayerId: undefined },
+          }),
+          ctx: baseCtx,
+        }),
+      );
+      expect(legacyHtml).toContain('Aggiungi alla squadra');
+
+      // Offline mode shows button
+      const offlineHtml = renderToStaticMarkup(
+        createElement(BattlefieldDialogueBox, {
+          p: makeHudProps({ isLive: false, roomPlayerId: 'player-2' }),
+          ctx: baseCtx,
+        }),
+      );
+      expect(offlineHtml).toContain('Aggiungi alla squadra');
     });
   });
 });
