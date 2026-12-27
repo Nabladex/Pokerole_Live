@@ -5114,24 +5114,32 @@ describe('mapAssets subcollection offloading, orphan cleanup, legacy compatibili
       path: 'rooms/MAPA-1001/mapAssets/asset_old_2',
     });
 
-    // 3) deleteLiveRoom cleans up all remaining mapAssets docs before deleting root room
+    // 3) deleteLiveRoom cleans up all subcollections (players, intents, mapSecrets, mapAssets) before deleting root room
     firestoreMocks.deleteDoc.mockClear();
-    firestoreMocks.getDocs.mockResolvedValueOnce({
-      docs: [{ id: 'asset_remaining_1' }, { id: 'asset_remaining_2' }],
+    firestoreMocks.getDocs.mockImplementation(async (ref: { path: string }) => {
+      if (ref.path === 'rooms/MAPA-1001/players') {
+        return { docs: [{ id: 'master-host' }] };
+      }
+      if (ref.path === 'rooms/MAPA-1001/intents') {
+        return { docs: [{ id: 'intent-1' }] };
+      }
+      if (ref.path === 'rooms/MAPA-1001/mapAssets') {
+        return { docs: [{ id: 'asset_remaining_1' }, { id: 'asset_remaining_2' }] };
+      }
+      return { docs: [] };
     });
     await deleteLiveRoom('MAPA-1001');
-    expect(firestoreMocks.deleteDoc).toHaveBeenCalledWith({
-      type: 'document',
-      path: 'rooms/MAPA-1001/mapAssets/asset_remaining_1',
-    });
-    expect(firestoreMocks.deleteDoc).toHaveBeenCalledWith({
-      type: 'document',
-      path: 'rooms/MAPA-1001/mapAssets/asset_remaining_2',
-    });
-    expect(firestoreMocks.deleteDoc).toHaveBeenCalledWith({
-      type: 'document',
-      path: 'rooms/MAPA-1001',
-    });
+    const deletedPaths = firestoreMocks.deleteDoc.mock.calls.map(
+      (call) => (call[0] as { path: string }).path,
+    );
+    expect(deletedPaths).toEqual([
+      'rooms/MAPA-1001/players/master-host',
+      'rooms/MAPA-1001/intents/intent-1',
+      'rooms/MAPA-1001/masterPrivate/mapSecrets',
+      'rooms/MAPA-1001/mapAssets/asset_remaining_1',
+      'rooms/MAPA-1001/mapAssets/asset_remaining_2',
+      'rooms/MAPA-1001',
+    ]);
   });
 
   it('preserves legacy inline data:image/ scenes, migrates them transparently on edit, fetches assets, and inlines cached assets in exportLiveRoomSnapshotJson', async () => {
@@ -5283,6 +5291,133 @@ describe('mapAssets subcollection offloading, orphan cleanup, legacy compatibili
       /allow create, update: if isParentRoomMaster\(\)[\s\S]*validMapAssetDocument/,
     );
     expect(firestoreRulesText).toContain('allow delete: if isParentRoomMaster();');
+  });
+});
+
+describe('deleteLiveRoom subcollection cleanup', () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    firestoreMocks.deleteDoc.mockResolvedValue(undefined);
+    firestoreMocks.getDocs.mockResolvedValue({ docs: [] });
+  });
+
+  it('deletes all players, intents, masterPrivate/mapSecrets, and mapAssets before deleting the root room document', async () => {
+    firestoreMocks.getDocs.mockImplementation(async (ref: { path: string }) => {
+      if (ref.path === 'rooms/DELR-1001/players') {
+        return { docs: [{ id: 'host-1' }, { id: 'plr_uid-player-1' }] };
+      }
+      if (ref.path === 'rooms/DELR-1001/intents') {
+        return { docs: [{ id: 'int_1' }, { id: 'int_2' }] };
+      }
+      if (ref.path === 'rooms/DELR-1001/mapAssets') {
+        return { docs: [{ id: 'asset_1' }, { id: 'asset_2' }] };
+      }
+      return { docs: [] };
+    });
+
+    await deleteLiveRoom(' delr-1001 ');
+
+    const deletedPaths = firestoreMocks.deleteDoc.mock.calls.map(
+      (call) => (call[0] as { path: string }).path,
+    );
+    expect(deletedPaths).toEqual([
+      'rooms/DELR-1001/players/host-1',
+      'rooms/DELR-1001/players/plr_uid-player-1',
+      'rooms/DELR-1001/intents/int_1',
+      'rooms/DELR-1001/intents/int_2',
+      'rooms/DELR-1001/masterPrivate/mapSecrets',
+      'rooms/DELR-1001/mapAssets/asset_1',
+      'rooms/DELR-1001/mapAssets/asset_2',
+      'rooms/DELR-1001',
+    ]);
+  });
+
+  it('succeeds cleanly when subcollections are empty and masterPrivate/mapSecrets does not exist', async () => {
+    firestoreMocks.getDocs.mockResolvedValue({ docs: [] });
+
+    await expect(deleteLiveRoom('DELR-1002')).resolves.toBeUndefined();
+
+    const deletedPaths = firestoreMocks.deleteDoc.mock.calls.map(
+      (call) => (call[0] as { path: string }).path,
+    );
+    expect(deletedPaths).toEqual([
+      'rooms/DELR-1002/masterPrivate/mapSecrets',
+      'rooms/DELR-1002',
+    ]);
+  });
+
+  it('aborts without deleting the root room when players cleanup fails', async () => {
+    firestoreMocks.getDocs.mockImplementation(async (ref: { path: string }) => {
+      if (ref.path === 'rooms/DELR-1003/players') {
+        return { docs: [{ id: 'p1' }] };
+      }
+      return { docs: [] };
+    });
+    firestoreMocks.deleteDoc.mockImplementation(async (ref: { path: string }) => {
+      if (ref.path === 'rooms/DELR-1003/players/p1') {
+        throw new Error('players delete denied');
+      }
+    });
+
+    await expect(deleteLiveRoom('DELR-1003')).rejects.toThrow('players delete denied');
+
+    const deletedPaths = firestoreMocks.deleteDoc.mock.calls.map(
+      (call) => (call[0] as { path: string }).path,
+    );
+    expect(deletedPaths).not.toContain('rooms/DELR-1003');
+  });
+
+  it('aborts without deleting the root room when intents cleanup fails', async () => {
+    firestoreMocks.getDocs.mockImplementation(async (ref: { path: string }) => {
+      if (ref.path === 'rooms/DELR-1004/intents') {
+        throw new Error('intents list failed');
+      }
+      return { docs: [] };
+    });
+
+    await expect(deleteLiveRoom('DELR-1004')).rejects.toThrow('intents list failed');
+
+    const deletedPaths = firestoreMocks.deleteDoc.mock.calls.map(
+      (call) => (call[0] as { path: string }).path,
+    );
+    expect(deletedPaths).not.toContain('rooms/DELR-1004');
+  });
+
+  it('aborts without deleting the root room when masterPrivate/mapSecrets deletion fails', async () => {
+    firestoreMocks.deleteDoc.mockImplementation(async (ref: { path: string }) => {
+      if (ref.path === 'rooms/DELR-1005/masterPrivate/mapSecrets') {
+        throw new Error('mapSecrets delete failed');
+      }
+    });
+
+    await expect(deleteLiveRoom('DELR-1005')).rejects.toThrow('mapSecrets delete failed');
+
+    const deletedPaths = firestoreMocks.deleteDoc.mock.calls.map(
+      (call) => (call[0] as { path: string }).path,
+    );
+    expect(deletedPaths).toEqual(['rooms/DELR-1005/masterPrivate/mapSecrets']);
+    expect(deletedPaths).not.toContain('rooms/DELR-1005');
+  });
+
+  it('aborts without deleting the root room when mapAssets cleanup fails', async () => {
+    firestoreMocks.getDocs.mockImplementation(async (ref: { path: string }) => {
+      if (ref.path === 'rooms/DELR-1006/mapAssets') {
+        return { docs: [{ id: 'asset_fail_1' }] };
+      }
+      return { docs: [] };
+    });
+    firestoreMocks.deleteDoc.mockImplementation(async (ref: { path: string }) => {
+      if (ref.path === 'rooms/DELR-1006/mapAssets/asset_fail_1') {
+        throw new Error('mapAssets delete failed');
+      }
+    });
+
+    await expect(deleteLiveRoom('DELR-1006')).rejects.toThrow('mapAssets delete failed');
+
+    const deletedPaths = firestoreMocks.deleteDoc.mock.calls.map(
+      (call) => (call[0] as { path: string }).path,
+    );
+    expect(deletedPaths).not.toContain('rooms/DELR-1006');
   });
 });
 
