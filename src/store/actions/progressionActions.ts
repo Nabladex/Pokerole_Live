@@ -354,6 +354,8 @@ export function applyLocalMedicineTreatment(input: {
   mode: 'lethal' | 'status' | 'hp';
   consumedItemId?: string;
   allowMasterOverride?: boolean;
+  isReviveItem?: boolean;
+  isFullReviveItem?: boolean;
 }): { ok: boolean; summaryIt: string } {
   const state = useGameStore.getState();
   const target = state.team.find((p) => p.instanceId === input.pokemonId);
@@ -369,6 +371,12 @@ export function applyLocalMedicineTreatment(input: {
     consumedItemId: input.consumedItemId,
     trainerInventory: trainer.inventory,
     allowMasterOverride: input.allowMasterOverride,
+    ...(input.isReviveItem !== undefined
+      ? { isReviveItem: input.isReviveItem }
+      : {}),
+    ...(input.isFullReviveItem !== undefined
+      ? { isFullReviveItem: input.isFullReviveItem }
+      : {}),
   });
   if (res.ok) {
     useGameStore.setState({

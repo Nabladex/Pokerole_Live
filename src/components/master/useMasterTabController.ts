@@ -1,4 +1,5 @@
 import { type GroupRewardPayload, type HabitatId, type MultiEntryCombatantInput, type NarrativeAbilityReminder, type QuickLootResult, type QuickNpcCategory, type QuickNpcProfile, RANK_CONFIGS, SCENE_ENVIRONMENT_LABELS_IT, type SecretRollEntry, TIME_OF_DAY_LABELS_IT, type TravelComplication, type TurnTrackerCombatantInput, advanceSceneClock, calculateDerivedStats, createDefaultTurnTracker, createPokemonFromSpecies, detectMultiEntryAbilities, evaluateTrainerRankPromotion, findNpcTrainerForPokemon, generateWildPokemon, getNarrativeAbilityReminders, normalizeSceneClock, normalizeTrainer, resolveBattleSides, rollTurnTrackerInitiatives, syncBattlefieldSides, upsertCombatantInTracker } from '../../engine';
+import { resolvePickupEndOfScene } from '../../engine/outOfCombat';
 import { type BattleFormationPayload, type LiveRoomCampaignSnapshot, type RoomPlayerEntry, makeCombatantRef, normalizeCampaignJournalState, normalizeMasterBattleOptions, parseLiveRoomSnapshotJson } from '../../services/roomHelpers';
 import {
   deployNpcReplacement,
@@ -1554,8 +1555,9 @@ export function useMasterTabController(data: GameData) {
         );
       }
     }
-    return team.map((pokemon) => ({
-      ownerName: localTrainer.name,
+    const latestGame = useGameStore.getState();
+    return latestGame.team.map((pokemon) => ({
+      ownerName: latestGame.trainer.name,
       pokemon,
     }));
   };
@@ -1580,17 +1582,62 @@ export function useMasterTabController(data: GameData) {
       }
 
       if (reminderEvent) {
+        const roster = collectNarrativeRoster();
         const reminders = getNarrativeAbilityReminders(
-          collectNarrativeRoster(),
+          roster,
           reminderEvent,
         );
+        let pickupNotesIt: string[] = [];
+        if (reminderEvent === 'scene') {
+          const pickupRes = resolvePickupEndOfScene({
+            team: roster.map((entry) => entry.pokemon),
+            itemsMap: data?.itemsMap,
+          });
+          pickupNotesIt = pickupRes.notesIt;
+          if (pickupRes.finds.length > 0) {
+            const ownerByPokemonId = new Map(
+              roster.map((entry) => [entry.pokemon.instanceId, entry.ownerName]),
+            );
+            for (let i = 0; i < pickupRes.finds.length; i++) {
+              const find = pickupRes.finds[i];
+              if (!find) continue;
+              const findNote =
+                pickupRes.notesIt[i] ??
+                `${find.pokemonName} (Raccolta, fine scena — ${find.tier.labelIt}): trova 1x ${find.itemId}.`;
+              const masterHint = `${findNote} (A discrezione del Master: confermare o ignorare).`;
+              const existing = reminders.find(
+                (r) =>
+                  r.pokemonId === find.pokemonId &&
+                  (r.abilityId.trim().toLowerCase() === 'raccolta' ||
+                    r.abilityId.trim().toLowerCase() === 'pickup'),
+              );
+              if (existing) {
+                existing.noteIt = masterHint;
+              } else {
+                reminders.push({
+                  ownerName: ownerByPokemonId.get(find.pokemonId),
+                  pokemonId: find.pokemonId,
+                  pokemonNickname: find.pokemonName,
+                  abilityId: 'raccolta',
+                  abilityNameIt: 'Raccolta',
+                  trigger: 'scene',
+                  noteIt: masterHint,
+                });
+              }
+            }
+          }
+        }
         setSceneReminders(reminders);
         const clockLabel = `Giorno ${nextClock.day} • ${TIME_OF_DAY_LABELS_IT[nextClock.timeOfDay]} • ${SCENE_ENVIRONMENT_LABELS_IT[nextClock.environment]} (Scena #${nextClock.sceneCount})`;
         const remNote =
           reminders.length > 0
             ? ` — Promemoria abilità: ${reminders.map((r) => `${r.pokemonNickname} (${r.abilityNameIt})`).join(', ')}`
             : '';
-        const msg = `🕒 [Master] ${logPrefix ?? 'Scena aggiornata'}: ${clockLabel}${remNote}.`;
+        const pickupLogNote =
+          pickupNotesIt.length > 0
+            ? ` — Raccolta (proposta Master): ${pickupNotesIt.join(' | ')}`
+            : '';
+        const msg = `🕒 [Master] ${logPrefix ?? 'Scena aggiornata'}: ${clockLabel}${remNote}${pickupLogNote}.`;
         showMasterToast(msg);
         if (isLive) void appendRoomLog('info', msg);
         else appendCombatLog('info', msg);

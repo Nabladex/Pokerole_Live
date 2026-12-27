@@ -1244,6 +1244,7 @@ export function SkillCheckDialog({
           mode: medicineMode,
           consumedItemId,
           allowMasterOverride: allowOverride,
+          ...(isReviveItem !== undefined ? { isReviveItem } : {}),
         });
         setMedicineResultMsg({ ok: res.ok, text: res.summaryIt });
         if (res.ok) {

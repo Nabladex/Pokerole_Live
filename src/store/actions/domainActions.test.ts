@@ -22,6 +22,7 @@ import {
 import {
   advanceLocalExtendedCheckRound,
   applyLocalGroupReward,
+  applyLocalMedicineTreatment,
   closeLocalExtendedCheck,
   runLocalManualNewDayTick,
   startLocalExtendedCheck,
@@ -329,5 +330,81 @@ describe('Lazy store domain actions', () => {
     expect(after.arena.attackerId).toBeNull();
     expect(after.arena.defenderId).toBeNull();
     expect(after.arena.round).toBe(1);
+  });
+
+  it('applyLocalMedicineTreatment forwards isReviveItem for custom revive items and caps recovery at 1 PS', () => {
+    const base = useGameStore.getState().team[0];
+    const faintedMon: PokemonInstance = {
+      ...base,
+      instanceId: 'ko-custom-revive',
+      nickname: 'FaintedMon',
+      currentHp: 0,
+      lethalDamage: 1,
+      lethalDamageStabilized: false,
+    };
+    useGameStore.setState((prev) => ({
+      trainer: {
+        ...prev.trainer,
+        inventory: { 'erba-curativa-custom': 2 },
+      },
+      team: [faintedMon],
+    }));
+
+    const res = applyLocalMedicineTreatment({
+      pokemonId: 'ko-custom-revive',
+      targetMaxHp: 8,
+      successes: 3,
+      mode: 'hp',
+      consumedItemId: 'erba-curativa-custom',
+      isReviveItem: true,
+    });
+
+    expect(res.ok).toBe(true);
+    const after = useGameStore.getState();
+    expect(after.team[0].currentHp).toBe(1);
+    expect(after.team[0].lethalDamageStabilized).toBe(true);
+    expect(after.trainer.inventory?.['erba-curativa-custom']).toBe(1);
+  });
+
+  it('completeBattleWithRewards triggers Raccattapalle, credits rank-appropriate Poké Ball, and logs the find', () => {
+    const base = useGameStore.getState().team[0];
+    const yamper: PokemonInstance = {
+      ...base,
+      instanceId: 'yamper-ball-fetch',
+      nickname: 'Yamper',
+      abilityId: 'raccattapalle',
+      rank: 'expert',
+      currentHp: 4,
+    };
+    useGameStore.setState((prev) => ({
+      trainer: {
+        ...prev.trainer,
+        inventory: {},
+      },
+      team: [yamper],
+      arena: {
+        ...prev.arena,
+        battleStatus: 'active',
+        combatLog: [],
+      },
+    }));
+
+    completeBattleWithRewards({
+      grantRewards: true,
+      cleanArena: true,
+      moneyDelta: 0,
+      trainingPointsDelta: 0,
+    });
+
+    const after = useGameStore.getState();
+    expect(after.trainer.inventory?.['ultra-ball']).toBe(1);
+    expect(
+      after.arena.combatLog.some(
+        (entry) =>
+          entry.text.includes('Raccattapalle') &&
+          entry.text.includes('Yamper') &&
+          entry.text.includes('Ultra Ball'),
+      ),
+    ).toBe(true);
   });
 });

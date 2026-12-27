@@ -53,6 +53,7 @@ import {
 import {
   DEFAULT_ROOM_PLAYER_MONEY,
   buildSyntheticTrainerFromRoomPlayer,
+  extractTrainerSheetFromTrainer,
   generatePatchId,
   makeLocalLogEntry,
   sanitizeFiniteInt,
@@ -1189,8 +1190,9 @@ export function applyManualNewDayTickInRoomDoc(
   for (const pid of uniqueTargetPlayerIds) {
     const entry = normalized.players[pid];
     if (!entry) continue;
+    const prevTrainer = buildSyntheticTrainerFromRoomPlayer(entry);
     const tick = executeManualNewDayTick({
-      trainer: buildSyntheticTrainerFromRoomPlayer(entry),
+      trainer: prevTrainer,
       team: entry.team,
       pcBox: entry.pcBox ?? [],
       daycareIds: payload.daycareIdsByPlayer?.[pid] ?? [],
@@ -1200,6 +1202,11 @@ export function applyManualNewDayTickInRoomDoc(
       options: { ...opts, days: safeDays },
       rng: payload.rng,
     });
+    const trainerStateChanged =
+      tick.trainer.currentHp !== prevTrainer.currentHp ||
+      tick.trainer.currentWill !== prevTrainer.currentWill ||
+      JSON.stringify(tick.trainer.statuses ?? []) !==
+        JSON.stringify(prevTrainer.statuses ?? []);
     updatedPlayerIds.push(pid);
     firestoreFields[`players.${pid}.team`] = tick.team;
     firestoreFields[`players.${pid}.pcBox`] = tick.pcBox;
@@ -1207,6 +1214,10 @@ export function applyManualNewDayTickInRoomDoc(
     firestoreFields[`players.${pid}.inventory`] = tick.trainer.inventory ?? {};
     firestoreFields[`players.${pid}.megaCharges`] = tick.trainer.megaCharges ?? 10;
     firestoreFields[`players.${pid}.eggs`] = tick.trainer.eggs ?? [];
+    if (entry.trainerSheet !== undefined || trainerStateChanged) {
+      firestoreFields[`players.${pid}.trainerSheet`] =
+        extractTrainerSheetFromTrainer(tick.trainer);
+    }
     firestoreFields[`players.${pid}.updatedAt`] = now;
     firestoreFields[`players.${pid}.lastPatchId`] = patchId;
 

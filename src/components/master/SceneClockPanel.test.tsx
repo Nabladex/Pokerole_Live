@@ -368,4 +368,68 @@ describe('SceneClockPanel', () => {
     expect(useGameStore.getState().team[0]?.lethalDamage).toBe(0);
     expect(useGameStore.getState().lastNewDayReport?.daysAdvanced).toBe(1);
   });
+
+  it('invokes resolvePickupEndOfScene on scene advance to surface a non-blocking Master reminder and log entry without mutating inventory', async () => {
+    const meowth = createPokemonFromSpecies(TEST_SPECIES, 'standard', {}, {
+      nickname: 'Meowth',
+    });
+    meowth.abilityId = 'raccolta';
+    meowth.currentHp = 4;
+
+    useGameStore.setState((prev) => ({
+      trainer: {
+        ...prev.trainer,
+        inventory: {},
+      },
+      sceneClock: {
+        day: 1,
+        timeOfDay: 'day',
+        environment: 'open',
+        sceneCount: 1,
+      },
+      team: [meowth],
+      box: [],
+      arena: {
+        ...prev.arena,
+        combatLog: [],
+      },
+    }));
+
+    let captured: MasterTabCtx | null = null;
+    function ControllerHarness() {
+      captured = useMasterTabController(MINIMAL_GAME_DATA);
+      return null;
+    }
+
+    renderToStaticMarkup(<ControllerHarness />);
+    expect(captured).not.toBeNull();
+
+    const rngSpy = vi.spyOn(Math, 'random').mockReturnValue(0.1);
+    try {
+      await captured!.handleUpdateSceneClock(
+        {
+          day: 1,
+          timeOfDay: 'day',
+          environment: 'open',
+          sceneCount: 2,
+        },
+        'scene',
+        'Nuova Scena',
+      );
+    } finally {
+      rngSpy.mockRestore();
+    }
+
+    const after = useGameStore.getState();
+    expect(after.sceneClock.sceneCount).toBe(2);
+    expect(after.trainer.inventory).toEqual({});
+    const logTexts = after.arena.combatLog.map((entry) => entry.text);
+    expect(logTexts).toEqual(
+      expect.arrayContaining([
+        expect.stringContaining('Raccolta (proposta Master)'),
+      ]),
+    );
+    expect(logTexts[0]).toContain('Meowth');
+    expect(logTexts[0]).toContain('potion');
+  });
 });

@@ -15584,6 +15584,84 @@ describe('Persisted BattlefieldState field timers (normalize, swap, entry abilit
     expect(terrainRes.nextArena.battlefield?.terrain).toBe('grassy');
     expect(terrainRes.nextArena.battlefield?.terrainRoundsLeft).toBe(5);
   });
+
+  it('applyGroupRestInRoomDoc loads entry.trainerSheet and persists updated players.${pid}.trainerSheet HP, Willpower, and statuses', () => {
+    const doc = makeTestRoomDoc();
+    doc.players.plr_alice.trainerSheet = {
+      vitality: 2,
+      insight: 2,
+      currentHp: 1,
+      currentWill: 1,
+      statuses: [{ id: 'poison', roundsElapsed: 1, treatmentSuccesses: 0 }],
+    };
+
+    const res = applyGroupRestInRoomDoc(
+      doc,
+      ['plr_alice'],
+      speciesMap,
+      'videogame',
+      { mode: 'pokecenter' },
+      () => 'patch-rest-sheet',
+      7000,
+    );
+
+    expect(res.affectedCount).toBe(1);
+    const persistedSheet = res.firestoreFields['players.plr_alice.trainerSheet'] as
+      | { currentHp?: number; currentWill?: number; statuses?: unknown[] }
+      | undefined;
+    expect(persistedSheet).toBeDefined();
+    expect(persistedSheet?.currentHp).toBeGreaterThan(1);
+    expect(persistedSheet?.currentWill).toBeGreaterThan(1);
+    expect(persistedSheet?.statuses).toEqual([]);
+    expect(res.updatedEntries.plr_alice.trainerSheet?.currentHp).toBe(
+      persistedSheet?.currentHp,
+    );
+    expect(res.updatedEntries.plr_alice.trainerSheet?.currentWill).toBe(
+      persistedSheet?.currentWill,
+    );
+  });
+
+  it('completeBattleWithRewardsInRoomDoc triggers resolveBallFetchEndOfBattle, credits inventory, and logs the find', () => {
+    const doc = makeTestRoomDoc();
+    doc.players.plr_alice.inventory = { pozione: 1 };
+    doc.players.plr_alice.team = [
+      {
+        ...doc.players.plr_alice.team[0],
+        instanceId: 'yamper-live-bf',
+        nickname: 'Yamper',
+        abilityId: 'raccattapalle',
+        rank: 'standard',
+        currentHp: 4,
+      },
+    ];
+
+    const res = completeBattleWithRewardsInRoomDoc(
+      doc,
+      {
+        grantRewards: true,
+        moneyDelta: 0,
+        trainingPointsDelta: 0,
+        targetPlayerIds: ['plr_alice'],
+        cleanArena: true,
+      },
+      () => 'patch-bf-live',
+      8000,
+    );
+
+    expect(res.affectedPlayerIds).toContain('plr_alice');
+    expect(res.firestoreFields['players.plr_alice.inventory']).toEqual({
+      pozione: 1,
+      'great-ball': 1,
+    });
+    expect(
+      res.nextArena.combatLog.some(
+        (entry) =>
+          entry.text.includes('Raccattapalle') &&
+          entry.text.includes('Yamper') &&
+          entry.text.includes('Mega Ball'),
+      ),
+    ).toBe(true);
+  });
 });
 
 
