@@ -1203,6 +1203,22 @@ export const itMessages = {
     '🧹 Arena pulita al termine della lotta.',
   'masterArena.banners.cleanOnly': '🧹 Solo Pulisci Arena',
   'masterArena.banners.continueScene': 'Continua Scena (Ignora)',
+
+  // Arena Combat Helpers
+  'arena.helpers.trainerFallback': 'Allenatore',
+  'arena.helpers.wildLabel': 'Selvatico',
+  'arena.helpers.masterLabel': 'Master',
+  'arena.helpers.teamFallback': 'Squadra',
+  'arena.helpers.yourTeamGroup': 'Tua Squadra ({owner})',
+  'arena.helpers.otherTeamGroup': 'Squadra di {owner}',
+  'arena.helpers.victoryNpcTeamDefeated': 'Squadra di {name} sconfitta',
+  'arena.helpers.victoryWildCaptured': '{name} catturato!',
+  'arena.helpers.victoryAllWildsDefeated': 'Tutti i {count} selvatici sconfitti',
+  'arena.helpers.victoryWildDefeated': '{name} sconfitto',
+  'arena.helpers.benchCandidateWithOwner': '{name} ({owner} · {hp} PS)',
+  'arena.helpers.benchCandidateLocal': '{name} ({hp} PS)',
+  'arena.helpers.specialFormulaPill': '📐 Formula Speciale: {detail}',
+  'arena.helpers.dynamicBonusPill': '⚡ Bonus Dinamico: {detail}',
 } as const;
 
 export type TranslationKey = keyof typeof itMessages;

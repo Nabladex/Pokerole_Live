@@ -1198,4 +1198,20 @@ export const enMessages: Record<TranslationKey, string> = {
     '🧹 Arena cleared at the end of battle.',
   'masterArena.banners.cleanOnly': '🧹 Clear Arena Only',
   'masterArena.banners.continueScene': 'Continue Scene (Dismiss)',
+
+  // Arena Combat Helpers
+  'arena.helpers.trainerFallback': 'Trainer',
+  'arena.helpers.wildLabel': 'Wild',
+  'arena.helpers.masterLabel': 'Master',
+  'arena.helpers.teamFallback': 'Team',
+  'arena.helpers.yourTeamGroup': 'Your Team ({owner})',
+  'arena.helpers.otherTeamGroup': "{owner}'s Team",
+  'arena.helpers.victoryNpcTeamDefeated': "{name}'s team defeated",
+  'arena.helpers.victoryWildCaptured': '{name} captured!',
+  'arena.helpers.victoryAllWildsDefeated': 'All {count} wild Pokémon defeated',
+  'arena.helpers.victoryWildDefeated': '{name} defeated',
+  'arena.helpers.benchCandidateWithOwner': '{name} ({owner} · {hp} HP)',
+  'arena.helpers.benchCandidateLocal': '{name} ({hp} HP)',
+  'arena.helpers.specialFormulaPill': '📐 Special Formula: {detail}',
+  'arena.helpers.dynamicBonusPill': '⚡ Dynamic Bonus: {detail}',
 };
