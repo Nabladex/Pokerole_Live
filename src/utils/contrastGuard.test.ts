@@ -157,6 +157,20 @@ const CATEGORY_AND_STATUS_TOKENS = [
   '--pr-status-poison',
 ] as const;
 
+const STATUS_BADGE_PAIRS = [
+  ['--pr-status-badge-par-bg', '--pr-status-badge-par-ink'],
+  ['--pr-status-badge-bru-bg', '--pr-status-badge-bru-ink'],
+  ['--pr-status-badge-vel-bg', '--pr-status-badge-vel-ink'],
+  ['--pr-status-badge-son-bg', '--pr-status-badge-son-ink'],
+  ['--pr-status-badge-con-bg', '--pr-status-badge-con-ink'],
+] as const;
+
+const MIGRATED_NO_OPACITY_DIMMING_FILES = [
+  '../components/team/ManageMovesModal.tsx',
+  '../components/map/MapSidebar.tsx',
+  '../components/master/SceneClockPanel.tsx',
+] as const;
+
 const COMPONENT_SOURCES = import.meta.glob<string>(
   [
     '../App.tsx',
@@ -197,6 +211,10 @@ const HARDCODED_ARENA_BADGE_RE =
   /(?:^|[\s'"`])(?:(?:border|bg|text)-\[#(?:1E6B40|B82525)\](?:\/\d+)?|text-\[var\(--pr-pokedex-red\)\])/i;
 const RAW_TAILWIND_PALETTE_RE =
   /(?:^|[\s'"`])((?:(?:hover|focus|focus-visible|active|disabled|group-hover|dark|sm|md|lg|xl|2xl|peer-checked|checked|open|aria-selected):)*(?:bg|text|border|ring|accent|from|to|via|divide|outline|decoration|shadow|placeholder|fill|stroke)-(?:slate|gray|zinc|neutral|stone|red|orange|amber|yellow|lime|green|emerald|teal|cyan|sky|blue|indigo|violet|purple|fuchsia|pink|rose)-(?:50|100|200|300|400|500|600|700|800|900|950)(?:\/\d{1,3})?)(?=$|[\s'"`},)])/g;
+const INACTIVE_TOGGLE_OPACITY_RE =
+  /\binactiveClassName\s*=\s*(["'`])(?:(?:(?!\1).)*\s)?opacity-(?:[0-9]|[1-9][0-9])(?=$|[\s"'`}])/;
+const NON_DISABLED_OPACITY_DIMMING_RE =
+  /(?:^|[\s'"`])(opacity-(?:[0-9]|[1-9][0-9]))(?=$|[\s'"`},)])/g;
 
 function findNonTextTintedChipViolations(source: string): string[] {
   const violations: string[] = [];
@@ -303,6 +321,35 @@ function findRawTailwindPaletteViolations(source: string): string[] {
     while (match !== null) {
       hits.push(match[1]);
       match = RAW_TAILWIND_PALETTE_RE.exec(line);
+    }
+    if (hits.length > 0) {
+      violations.push(`L${idx + 1}: [${hits.join(', ')}] ${line.trim()}`);
+    }
+  });
+  return violations;
+}
+
+function findInactiveToggleOpacityViolations(source: string): string[] {
+  const violations: string[] = [];
+  const lines = source.split('\n');
+  lines.forEach((line, idx) => {
+    if (INACTIVE_TOGGLE_OPACITY_RE.test(line)) {
+      violations.push(`L${idx + 1}: ${line.trim()}`);
+    }
+  });
+  return violations;
+}
+
+function findNonDisabledOpacityDimmingViolations(source: string): string[] {
+  const violations: string[] = [];
+  const lines = source.split('\n');
+  lines.forEach((line, idx) => {
+    NON_DISABLED_OPACITY_DIMMING_RE.lastIndex = 0;
+    const hits: string[] = [];
+    let match = NON_DISABLED_OPACITY_DIMMING_RE.exec(line);
+    while (match !== null) {
+      hits.push(match[1]);
+      match = NON_DISABLED_OPACITY_DIMMING_RE.exec(line);
     }
     if (hits.length > 0) {
       violations.push(`L${idx + 1}: [${hits.join(', ')}] ${line.trim()}`);
@@ -612,6 +659,48 @@ describe('WCAG 2.2 AA color contrast guardrails', () => {
           ).toBeGreaterThanOrEqual(4.5);
         }
       });
+
+      it('meets WCAG 2.2 SC 1.4.3 (>= 4.5:1) for all --pr-status-badge-* active/inactive pairs and SC 1.4.11 (>= 3.0:1) for inactive toggle borders', () => {
+        for (const [bgToken, inkToken] of STATUS_BADGE_PAIRS) {
+          const bg = tokens[bgToken];
+          const ink = tokens[inkToken];
+          expect(bg, `Missing ${bgToken} in ${themeName}`).toBeDefined();
+          expect(ink, `Missing ${inkToken} in ${themeName}`).toBeDefined();
+          const ratio = contrastRatio(ink, bg);
+          expect(
+            ratio,
+            `${themeName} ${inkToken} (${ink}) on ${bgToken} (${bg}) = ${ratio.toFixed(2)}:1`,
+          ).toBeGreaterThanOrEqual(4.5);
+        }
+
+        const inactiveBg = tokens['--pr-status-badge-inactive-bg'];
+        const inactiveInk = tokens['--pr-status-badge-inactive-ink'];
+        const inactiveBorder = tokens['--pr-status-badge-inactive-border'];
+        expect(inactiveBg, `Missing --pr-status-badge-inactive-bg in ${themeName}`).toBeDefined();
+        expect(inactiveInk, `Missing --pr-status-badge-inactive-ink in ${themeName}`).toBeDefined();
+        expect(inactiveBorder, `Missing --pr-status-badge-inactive-border in ${themeName}`).toBeDefined();
+
+        const inactiveTextRatio = contrastRatio(inactiveInk, inactiveBg);
+        expect(
+          inactiveTextRatio,
+          `${themeName} --pr-status-badge-inactive-ink (${inactiveInk}) on --pr-status-badge-inactive-bg (${inactiveBg}) = ${inactiveTextRatio.toFixed(2)}:1`,
+        ).toBeGreaterThanOrEqual(4.5);
+
+        for (const surfaceToken of [
+          '--pr-status-badge-inactive-bg',
+          '--pr-surface',
+          '--pr-surface-alt',
+          '--pr-surface-inset',
+        ] as const) {
+          const surfaceHex = tokens[surfaceToken];
+          expect(surfaceHex, `Missing ${surfaceToken} in ${themeName}`).toBeDefined();
+          const borderRatio = contrastRatio(inactiveBorder, surfaceHex);
+          expect(
+            borderRatio,
+            `${themeName} --pr-status-badge-inactive-border (${inactiveBorder}) against ${surfaceToken} (${surfaceHex}) = ${borderRatio.toFixed(2)}:1`,
+          ).toBeGreaterThanOrEqual(3.0);
+        }
+      });
     });
   }
 
@@ -754,6 +843,46 @@ describe('WCAG 2.2 AA color contrast guardrails', () => {
     ).toEqual([]);
   });
 
+  it('blocks inactiveClassName opacity dimming across all app and component TS/TSX files and non-disabled opacity dimming in migrated components', () => {
+    const inactiveToggleOpacityViolations: string[] = [];
+    const migratedOpacityDimmingViolations: string[] = [];
+
+    for (const [filePath, source] of Object.entries(COMPONENT_SOURCES)) {
+      for (const hit of findInactiveToggleOpacityViolations(source)) {
+        inactiveToggleOpacityViolations.push(`${filePath} ${hit}`);
+      }
+    }
+
+    for (const filePath of MIGRATED_NO_OPACITY_DIMMING_FILES) {
+      const source = COMPONENT_SOURCES[filePath];
+      expect(source, `Expected TSX source for ${filePath}`).toBeDefined();
+      for (const hit of findNonDisabledOpacityDimmingViolations(source)) {
+        migratedOpacityDimmingViolations.push(`${filePath} ${hit}`);
+      }
+    }
+
+    expect(
+      inactiveToggleOpacityViolations,
+      `Found inactiveClassName using opacity-* dimming instead of semantic surface/border tokens:\n${inactiveToggleOpacityViolations.join('\n')}`,
+    ).toEqual([]);
+    expect(
+      migratedOpacityDimmingViolations,
+      `Found non-disabled opacity-* dimming in migrated components:\n${migratedOpacityDimmingViolations.join('\n')}`,
+    ).toEqual([]);
+
+    const mapSidebarSource = COMPONENT_SOURCES['../components/map/MapSidebar.tsx'];
+    expect(mapSidebarSource).not.toContain('#D9531E');
+    expect(mapSidebarSource).not.toContain('ring-[#232323]');
+    expect(mapSidebarSource).toContain('--pr-status-badge-bru-bg');
+    expect(mapSidebarSource).toContain('--pr-status-badge-inactive-bg');
+
+    const manageMovesSource = COMPONENT_SOURCES['../components/team/ManageMovesModal.tsx'];
+    expect(manageMovesSource).not.toContain('bg-[var(--pr-surface-inset)]/55');
+    expect(manageMovesSource).toContain(
+      'border-dashed border-[var(--pr-border)] bg-[var(--pr-surface-alt)]',
+    );
+  });
+
   it('catches deliberate regressions in static TSX contrast scanners', () => {
     expect(
       findNonTextTintedChipViolations(
@@ -893,6 +1022,31 @@ describe('WCAG 2.2 AA color contrast guardrails', () => {
     expect(
       findSecondaryButtonHardcodedHexTextViolations(
         '<span className="font-bold text-[#FCA5A5]">• Room Error</span>',
+      ),
+    ).toHaveLength(0);
+    expect(
+      findInactiveToggleOpacityViolations(
+        '<MapToggleButton inactiveClassName="opacity-60 hover:opacity-100" />',
+      ),
+    ).toHaveLength(1);
+    expect(
+      findInactiveToggleOpacityViolations(
+        '<MapToggleButton inactiveClassName="opacity-75" />',
+      ),
+    ).toHaveLength(1);
+    expect(
+      findInactiveToggleOpacityViolations(
+        '<MapToggleButton inactiveClassName="border border-[var(--pr-status-badge-inactive-border)] bg-[var(--pr-status-badge-inactive-bg)]" />',
+      ),
+    ).toHaveLength(0);
+    expect(
+      findNonDisabledOpacityDimmingViolations(
+        `<div className="border-[var(--pr-border)] bg-[var(--pr-surface-inset)]/55 opacity-60">Locked</div>`,
+      ),
+    ).toHaveLength(1);
+    expect(
+      findNonDisabledOpacityDimmingViolations(
+        '<button className="disabled:opacity-40 hover:opacity-90 opacity-100 transition-opacity">Ok</button>',
       ),
     ).toHaveLength(0);
   });

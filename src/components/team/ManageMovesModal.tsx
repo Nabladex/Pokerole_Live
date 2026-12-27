@@ -239,7 +239,7 @@ export function ManageMovesModal({ ctx, data }: ManageMovesModalProps) {
                   checked={masterMoveOverride}
                   onChange={(e) => setMasterMoveOverride(e.target.checked)}
                   accentClassName="accent-[var(--pr-accent-gold)]"
-                  className="text-xs text-[var(--pr-accent-gold)]"
+                  className="text-xs text-[var(--pr-accent-gold-text)]"
                 >
                   <span>
                     Override Master (ignora limiti PA, learnset e numero massimo mosse con avviso morbido)
@@ -403,12 +403,18 @@ export function ManageMovesModal({ ctx, data }: ManageMovesModalProps) {
                         className={`picker-item-deferred flex items-center justify-between gap-3 rounded-xl border p-3 ${
                           unlocked
                             ? 'border-[var(--pr-border)] bg-[var(--pr-surface-inset)]'
-                            : 'border-[var(--pr-border)] bg-[var(--pr-surface-inset)]/55 opacity-60'
+                            : 'border-dashed border-[var(--pr-border)] bg-[var(--pr-surface-alt)]'
                         }`}
                       >
                         <div className="min-w-0 space-y-1">
                           <div className="flex flex-wrap items-center gap-2">
-                            <span className="font-display inline-flex items-center gap-1.5 text-sm font-bold text-[var(--pr-text)]">
+                            <span
+                              className={`font-display inline-flex items-center gap-1.5 text-sm font-bold ${
+                                unlocked
+                                  ? 'text-[var(--pr-text)]'
+                                  : 'text-[var(--pr-text-muted)]'
+                              }`}
+                            >
                               <MoveCategoryIcon
                                 category={move.category}
                                 size={15}
@@ -422,7 +428,13 @@ export function ManageMovesModal({ ctx, data }: ManageMovesModalProps) {
                               typeChart={data.typeChart}
                               size="sm"
                             />
-                            <span className="font-mono-num rounded bg-[var(--pr-surface-alt)] px-1.5 py-0.5 text-[10px] font-medium text-[var(--pr-text-muted)]">
+                            <span
+                              className={`font-mono-num rounded px-1.5 py-0.5 text-[10px] font-medium text-[var(--pr-text-muted)] ${
+                                unlocked
+                                  ? 'bg-[var(--pr-surface-alt)]'
+                                  : 'bg-[var(--pr-surface)]'
+                              }`}
+                            >
                               {categoryLabel}
                               {move.power > 0 ? ` · Pot. ${move.power}` : ''}
                             </span>
@@ -598,7 +610,7 @@ export function ManageMovesModal({ ctx, data }: ManageMovesModalProps) {
             )}
 
             {overcomeError && (
-              <p className="rounded-lg border border-[var(--pr-accent-crimson)]/45 bg-[var(--pr-accent-crimson)]/12 px-3 py-2 text-xs text-[var(--pr-accent-crimson-text)]">
+              <p className="rounded-lg border border-[var(--pr-accent-crimson)]/45 bg-[var(--pr-chip-crimson-bg)] px-3 py-2 text-xs text-[var(--pr-accent-crimson-text)]">
                 {overcomeError}
               </p>
             )}
