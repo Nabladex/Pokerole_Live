@@ -10,25 +10,35 @@ import {
 import { MODIFIER_LABELS_IT } from '../components/arena/helpers';
 import {
   HAZARD_LABELS,
+  MOVE_CATEGORY_LABELS,
   MOVE_TARGET_LABELS,
   NATURE_LABELS,
+  RANK_LABELS,
   SCENE_ENVIRONMENT_LABELS,
   SCREEN_LABELS,
   STAT_MODIFIER_LABELS,
+  STATUS_LABELS,
+  TERRAIN_LABELS,
   TIME_OF_DAY_LABELS,
   TRADE_EVOLUTION_ITEM_LABELS,
   TRANSFORMATION_LABELS,
   VITAMIN_TARGET_LABELS,
+  WEATHER_LABELS,
   getLocalizedHazardLabel,
+  getLocalizedMoveCategoryLabel,
   getLocalizedMoveTargetLabel,
   getLocalizedNatureLabel,
+  getLocalizedRankLabel,
   getLocalizedSceneEnvironmentLabel,
   getLocalizedScreenLabel,
   getLocalizedStatModifierLabel,
+  getLocalizedStatusLabel,
+  getLocalizedTerrainLabel,
   getLocalizedTimeOfDayLabel,
   getLocalizedTradeEvolutionItemLabel,
   getLocalizedTransformationLabel,
   getLocalizedVitaminTargetLabel,
+  getLocalizedWeatherLabel,
   resetLanguageStoreForTests,
   setLanguage,
 } from './index';
@@ -256,5 +266,28 @@ describe('rulesLabels bilingual rule domains', () => {
       'custom-item',
     );
     expect(getLocalizedNatureLabel('', 'en')).toBe('');
+  });
+
+  it('covers shared battle enum getters (status, terrain, weather, move category, rank) in IT and EN', () => {
+    for (const [key, entry] of Object.entries(STATUS_LABELS)) {
+      expect(getLocalizedStatusLabel(key, 'it')).toBe(entry.it);
+      expect(getLocalizedStatusLabel(key, 'en')).toBe(entry.en);
+    }
+    for (const [key, entry] of Object.entries(TERRAIN_LABELS)) {
+      expect(getLocalizedTerrainLabel(key, 'it')).toBe(entry.it);
+      expect(getLocalizedTerrainLabel(key, 'en')).toBe(entry.en);
+    }
+    for (const [key, entry] of Object.entries(WEATHER_LABELS)) {
+      expect(getLocalizedWeatherLabel(key, 'it')).toBe(entry.it);
+      expect(getLocalizedWeatherLabel(key, 'en')).toBe(entry.en);
+    }
+    for (const [key, entry] of Object.entries(MOVE_CATEGORY_LABELS)) {
+      expect(getLocalizedMoveCategoryLabel(key, 'it')).toBe(entry.it);
+      expect(getLocalizedMoveCategoryLabel(key, 'en')).toBe(entry.en);
+    }
+    for (const [key, entry] of Object.entries(RANK_LABELS)) {
+      expect(getLocalizedRankLabel(key, 'it')).toBe(entry.it);
+      expect(getLocalizedRankLabel(key, 'en')).toBe(entry.en);
+    }
   });
 });

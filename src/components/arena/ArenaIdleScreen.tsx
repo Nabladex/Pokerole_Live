@@ -1,6 +1,7 @@
 import { BellRing, CheckCircle2, Crown, Dices, Swords, Users, X } from 'lucide-react';
 import { useState } from 'react';
 import battleSketchImg from '../../assets/corebook/sketches/battle.webp';
+import { useI18n } from '../../i18n';
 import { useGameStore } from '../../store/useGameStore';
 import type {
   BattleFormat,
@@ -9,9 +10,9 @@ import type {
   PokemonInstance,
 } from '../../types';
 import {
-  ARENA_REACTION_LABELS,
-  SWITCH_POKEMON_LABELS,
   formatDisplayName,
+  getArenaReactionLabel,
+  getSwitchPokemonLabel,
 } from '../playerArena/helpers';
 
 export interface ArenaIdleScreenProps {
@@ -51,6 +52,7 @@ function MasterQuickStartSection({
   starting: boolean;
   defaultAutoRollInitiative?: boolean;
 }) {
+  const { t } = useI18n();
   const [autoRollInitiative, setAutoRollInitiative] = useState(
     defaultAutoRollInitiative,
   );
@@ -72,7 +74,7 @@ function MasterQuickStartSection({
   return (
     <section
       role="region"
-      aria-label="Avvio rapido Arena"
+      aria-label={t('arena.idle.quickStartAria')}
       className="pr-card-editorial pr-sketch-container pr-paper-surface mx-auto max-w-3xl p-5 sm:p-6"
     >
       <img
@@ -88,12 +90,10 @@ function MasterQuickStartSection({
           </div>
           <div>
             <h1 className="font-display text-lg font-extrabold text-[var(--pr-text)]">
-              Nessuna battaglia in corso
+              {t('arena.idle.noBattleTitle')}
             </h1>
             <p className="mt-0.5 text-xs text-[var(--pr-text-muted)] sm:text-sm">
-              Avvia uno scontro rapido in 1 clic oppure invia un selvatico,
-              un&apos;orda o un PNG dal Pannello Master per aprire
-              automaticamente l&apos;Arena.
+              {t('arena.idle.masterDesc')}
             </p>
           </div>
         </div>
@@ -107,12 +107,12 @@ function MasterQuickStartSection({
           />
           <div className="text-left">
             <span className="block text-xs font-bold text-[var(--pr-text)]">
-              Tira iniziativa automaticamente all&apos;avvio
+              {t('arena.idle.autoRollLabel')}
             </span>
             <span className="block text-[11px] text-[var(--pr-text-muted)]">
               {autoRollInitiative
-                ? 'Avvia subito il Round 1 ordinando i combattenti per Iniziativa.'
-                : 'Disattivo: apre l\u2019Arena in preparazione libera prima di tirare l\u2019Iniziativa.'}
+                ? t('arena.idle.autoRollOnDesc')
+                : t('arena.idle.autoRollOffDesc')}
             </span>
           </div>
         </div>
@@ -122,8 +122,8 @@ function MasterQuickStartSection({
           aria-checked={autoRollInitiative}
           aria-label={
             autoRollInitiative
-              ? "Tira iniziativa automaticamente all'avvio: Attivo"
-              : "Tira iniziativa automaticamente all'avvio: Manuale"
+              ? t('arena.idle.autoRollOnAria')
+              : t('arena.idle.autoRollOffAria')
           }
           disabled={starting}
           onClick={() => setAutoRollInitiative((prev) => !prev)}
@@ -141,7 +141,11 @@ function MasterQuickStartSection({
             }`}
             aria-hidden="true"
           />
-          <span>{autoRollInitiative ? 'Attivo' : 'Manuale'}</span>
+          <span>
+            {autoRollInitiative
+              ? t('arena.idle.autoRollOn')
+              : t('arena.idle.autoRollOff')}
+          </span>
         </button>
       </div>
 
@@ -159,10 +163,10 @@ function MasterQuickStartSection({
           </span>
           <div>
             <span className="font-display block text-sm font-extrabold text-[var(--pr-text)]">
-              Nuova Lotta 1v1
+              {t('arena.idle.newBattle1v1')}
             </span>
             <span className="mt-0.5 block text-xs text-[var(--pr-text-muted)]">
-              Duello classico uno contro uno o scontro rapido libero.
+              {t('arena.idle.newBattle1v1Desc')}
             </span>
           </div>
         </button>
@@ -174,10 +178,10 @@ function MasterQuickStartSection({
             </span>
             <div>
               <span className="font-display block text-sm font-extrabold text-[var(--pr-text)]">
-                Nuova Lotta 2v2 / Orda
+                {t('arena.idle.newBattleMulti')}
               </span>
               <span className="mt-0.5 block text-xs text-[var(--pr-text-muted)]">
-                Doppio in coppia o scontro contro un&apos;orda.
+                {t('arena.idle.newBattleMultiDesc')}
               </span>
             </div>
           </div>
@@ -196,7 +200,7 @@ function MasterQuickStartSection({
               onClick={() => handleLaunchBattle('horde')}
               className="pr-btn-secondary min-h-8 flex-1 px-2.5 py-1 text-xs font-bold"
             >
-              Orda
+              {t('arena.idle.horde')}
             </button>
           </div>
         </div>
@@ -209,11 +213,10 @@ function MasterQuickStartSection({
               </span>
               <div>
                 <span className="font-display block text-sm font-extrabold text-[var(--pr-text)]">
-                  Prepara Incontri Master
+                  {t('arena.idle.prepareMasterEncounters')}
                 </span>
                 <span className="mt-0.5 block text-xs text-[var(--pr-text-muted)]">
-                  Genera selvatici o schiera un Allenatore PNG dal Pannello
-                  Master.
+                  {t('arena.idle.prepareMasterEncountersDesc')}
                 </span>
               </div>
             </div>
@@ -224,7 +227,7 @@ function MasterQuickStartSection({
                 onClick={() => handleOpenMasterSetup('encounters')}
                 className="pr-btn-secondary min-h-8 flex-1 px-2.5 py-1 text-xs font-bold"
               >
-                Selvatici
+                {t('arena.idle.wilds')}
               </button>
               <button
                 type="button"
@@ -232,7 +235,7 @@ function MasterQuickStartSection({
                 onClick={() => handleOpenMasterSetup('npc')}
                 className="pr-btn-secondary min-h-8 flex-1 px-2.5 py-1 text-xs font-bold"
               >
-                PNG
+                {t('arena.idle.npc')}
               </button>
             </div>
           </div>
@@ -245,7 +248,7 @@ function MasterQuickStartSection({
             className="h-3.5 w-3.5 text-[var(--pr-accent-gold)]"
             aria-hidden="true"
           />
-          I giocatori vedranno automaticamente la battaglia appena la avvii.
+          {t('arena.idle.livePlayersNotice')}
         </p>
       )}
     </section>
@@ -264,19 +267,20 @@ export function ArenaIdleScreen({
   trainerName,
   ownTeam = [],
 }: ArenaIdleScreenProps) {
+  const { lang, t } = useI18n();
   const isLivePlayer = isLive && !isMaster;
 
   const masterReqLabel = pendingMasterRequest
     ? pendingMasterRequest.kind === 'arena_reaction'
-      ? ARENA_REACTION_LABELS[pendingMasterRequest.reaction]
-      : SWITCH_POKEMON_LABELS[pendingMasterRequest.action]
+      ? getArenaReactionLabel(pendingMasterRequest.reaction, lang)
+      : getSwitchPokemonLabel(pendingMasterRequest.action, lang)
     : null;
 
   const availableTeam = ownTeam.filter((entry) => entry.pokemon.currentHp > 0);
   const firstAvailablePokemon = availableTeam[0] ?? ownTeam[0] ?? null;
   const reactionActorName = pendingMasterRequest
     ? pendingMasterRequest.subject === 'trainer'
-      ? trainerName?.trim() || 'Allenatore'
+      ? trainerName?.trim() || t('arena.idle.subjectTrainer')
       : firstAvailablePokemon
         ? formatDisplayName(firstAvailablePokemon.pokemon.nickname)
         : null
@@ -285,7 +289,7 @@ export function ArenaIdleScreen({
   const masterRequestCard = pendingMasterRequest && masterReqLabel && (
     <section
       role="region"
-      aria-label="Richiesta del Master in Arena"
+      aria-label={t('arena.idle.masterRequestAria')}
       className={`pr-card-editorial mx-auto border-2 border-[var(--pr-accent-gold)]/65 ${
         isLivePlayer ? 'max-w-2xl' : 'max-w-3xl'
       }`}
@@ -299,11 +303,13 @@ export function ArenaIdleScreen({
             />
             <div className="min-w-0">
               <p className="font-display text-sm font-bold text-[var(--pr-accent-gold)]">
-                Richiesta del Master — {masterReqLabel} (
-                {pendingMasterRequest.subject === 'trainer'
-                  ? 'Allenatore'
-                  : 'Pokémon'}
-                )
+                {t('arena.idle.masterRequestTitle', {
+                  label: masterReqLabel,
+                  subject:
+                    pendingMasterRequest.subject === 'trainer'
+                      ? t('arena.idle.subjectTrainer')
+                      : t('arena.idle.subjectPokemon'),
+                })}
               </p>
               {pendingMasterRequest.reason.trim() && (
                 <p className="mt-0.5 text-[var(--pr-text)]">
@@ -316,7 +322,7 @@ export function ArenaIdleScreen({
             <button
               type="button"
               onClick={onDismissMasterRequest}
-              aria-label="Chiudi richiesta del Master"
+              aria-label={t('arena.idle.dismissRequestAria')}
               className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-lg border border-[var(--pr-border-strong)] bg-[var(--pr-surface-alt)] text-[var(--pr-text-muted)] hover:bg-[var(--pr-surface-hover)] hover:text-[var(--pr-text)]"
             >
               <X className="h-4 w-4" aria-hidden="true" />
@@ -327,8 +333,7 @@ export function ArenaIdleScreen({
         {pendingMasterRequest.kind === 'arena_reaction' && (
           <div className="mt-2.5 space-y-2">
             <p className="text-[11px] leading-relaxed text-[var(--pr-text-muted)]">
-              L&apos;Arena è in attesa: i tiri completi di combattimento non
-              sono disponibili finché il Master non avvia una battaglia.
+              {t('arena.idle.reactionWaitingNote')}
             </p>
             {onCompleteMasterRequest && (
               <div className="flex flex-wrap items-center gap-2">
@@ -336,15 +341,20 @@ export function ArenaIdleScreen({
                   type="button"
                   onClick={() =>
                     onCompleteMasterRequest(
-                      `${masterReqLabel} eseguita${
-                        reactionActorName ? ` (${reactionActorName})` : ''
-                      }`,
+                      reactionActorName
+                        ? t('arena.idle.reactionOutcomeWithActor', {
+                            label: masterReqLabel,
+                            actor: reactionActorName,
+                          })
+                        : t('arena.idle.reactionOutcome', {
+                            label: masterReqLabel,
+                          }),
                     )
                   }
                   className="inline-flex min-h-10 items-center gap-1.5 rounded-lg bg-[var(--pr-accent-emerald)] px-3.5 text-xs font-extrabold text-[var(--pr-on-emerald)] transition-opacity hover:opacity-90"
                 >
                   <CheckCircle2 className="h-3.5 w-3.5" aria-hidden="true" />
-                  Conferma {masterReqLabel}
+                  {t('arena.idle.confirmReaction', { label: masterReqLabel })}
                 </button>
               </div>
             )}
@@ -356,8 +366,7 @@ export function ArenaIdleScreen({
             {availableTeam.length > 0 ? (
               <>
                 <p className="text-[11px] leading-relaxed text-[var(--pr-text-muted)]">
-                  Scegli un Pokémon disponibile in squadra per completare la
-                  richiesta del Master.
+                  {t('arena.idle.switchPrompt')}
                 </p>
                 <div className="flex flex-wrap items-center gap-2">
                   {availableTeam.map((entry) => {
@@ -388,7 +397,7 @@ export function ArenaIdleScreen({
               </>
             ) : (
               <p className="text-[11px] leading-relaxed text-[var(--pr-text-muted)]">
-                Nessun Pokémon disponibile (non KO) in squadra al momento.
+                {t('arena.idle.switchEmpty')}
               </p>
             )}
           </div>
@@ -403,7 +412,7 @@ export function ArenaIdleScreen({
         {masterRequestCard}
         <section
           role="region"
-          aria-label="Stato Arena"
+          aria-label={t('arena.idle.statusAria')}
           className="pr-card-editorial pr-sketch-container pr-paper-surface mx-auto max-w-2xl p-6 text-center sm:p-8"
         >
           <img
@@ -416,12 +425,10 @@ export function ArenaIdleScreen({
             <Swords className="h-6 w-6" aria-hidden="true" />
           </div>
           <h1 className="font-display mt-4 text-lg font-extrabold text-[var(--pr-text)] sm:text-xl">
-            Nessuna battaglia in corso
+            {t('arena.idle.noBattleTitle')}
           </h1>
           <p className="mx-auto mt-2 max-w-md text-sm leading-relaxed text-[var(--pr-text-muted)]">
-            In attesa che il Master avvii uno scontro in Arena. Appena inizierà
-            una lotta, vedrai il pallino rosso pulsante sul tab Arena e il campo
-            si aprirà automaticamente.
+            {t('arena.idle.playerWaitingDesc')}
           </p>
         </section>
       </div>

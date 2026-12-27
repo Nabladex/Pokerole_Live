@@ -1,6 +1,35 @@
 import { isValidElement, type ReactElement, type ReactNode } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
-import { describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+
+vi.mock('../../i18n', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('../../i18n')>();
+  return {
+    ...actual,
+    useI18n: () => {
+      const lang = actual.getLanguage();
+      return {
+        lang,
+        intlLocale: actual.getIntlLocale(lang),
+        dataOverlayVersion: actual.getEnDataOverlayVersion(),
+        setLanguage: actual.setLanguage,
+        toggleLanguage: actual.toggleLanguage,
+        t: (
+          key: Parameters<typeof actual.translate>[0],
+          params?: Parameters<typeof actual.translate>[1],
+        ) => actual.translate(key, params, lang),
+      };
+    },
+  };
+});
+
+import { enMessages } from '../../i18n/en';
+import {
+  resetEnMessagesForTests,
+  resetLanguageStoreForTests,
+  setEnMessagesForTests,
+  setLanguage,
+} from '../../i18n';
 import type {
   MasterArenaReactionRequest,
   MasterSwitchPokemonRequest,
@@ -95,6 +124,17 @@ function renderIdle(props: ArenaIdleScreenProps) {
 }
 
 describe('ArenaIdleScreen Master request card', () => {
+  beforeEach(() => {
+    resetLanguageStoreForTests();
+    resetEnMessagesForTests();
+    setLanguage('it');
+  });
+
+  afterEach(() => {
+    resetLanguageStoreForTests();
+    resetEnMessagesForTests();
+  });
+
   it('renders only the waiting notice when no pendingMasterRequest is present for a live player', () => {
     const onStartBattle = vi.fn();
     const { html, buttons } = renderIdle({
@@ -322,5 +362,78 @@ describe('ArenaIdleScreen Master request card', () => {
       'Reazione eseguita (Red)',
     );
     expect(onStartBattle).not.toHaveBeenCalled();
+  });
+
+  it('renders English copy for master quick-start and live player waiting views when language is en', () => {
+    setEnMessagesForTests(enMessages);
+    setLanguage('en');
+
+    const masterHtml = renderToStaticMarkup(
+      <ArenaIdleScreen
+        isLive={true}
+        isMaster={true}
+        onStartBattle={vi.fn()}
+      />,
+    );
+    expect(masterHtml).toContain('No battle in progress');
+    expect(masterHtml).toContain('Auto-roll initiative on start');
+    expect(masterHtml).toContain('New 1v1 Battle');
+    expect(masterHtml).toContain('New 2v2 / Horde Battle');
+    expect(masterHtml).toContain('Prepare Master Encounters');
+    expect(masterHtml).toContain('Wild Pokémon');
+    expect(masterHtml).toContain('NPC');
+    expect(masterHtml).toContain(
+      'Players will automatically see the battle as soon as you start it.',
+    );
+
+    const playerHtml = renderToStaticMarkup(
+      <ArenaIdleScreen
+        isLive={true}
+        isMaster={false}
+        onStartBattle={vi.fn()}
+      />,
+    );
+    expect(playerHtml).toContain('No battle in progress');
+    expect(playerHtml).toContain('Waiting for the Master to start an Arena battle');
+  });
+
+  it('renders English master request cards and localized outcomes when language is en', () => {
+    setEnMessagesForTests(enMessages);
+    setLanguage('en');
+
+    const onCompleteMasterRequest = vi.fn();
+    const req: MasterArenaReactionRequest = {
+      id: 'req-react-en',
+      createdAt: 1005,
+      targetPlayerIds: ['p1'],
+      subject: 'trainer',
+      reason: 'A boulder falls from the ceiling!',
+      completedBy: [],
+      kind: 'arena_reaction',
+      reaction: 'dodge',
+    };
+
+    const { html, buttons } = renderIdle({
+      isLive: true,
+      isMaster: false,
+      onStartBattle: vi.fn(),
+      pendingMasterRequest: req,
+      onCompleteMasterRequest,
+      onDismissMasterRequest: vi.fn(),
+      trainerName: 'Ash',
+    });
+
+    expect(html).toContain('Master Arena request');
+    expect(html).toContain('Master Request — Dodge (Trainer)');
+    expect(html).toContain('Confirm Dodge');
+
+    const confirmBtn = buttons.find((b) =>
+      extractText(b.props.children).includes('Confirm Dodge'),
+    );
+    expect(confirmBtn).toBeDefined();
+    confirmBtn?.props.onClick?.();
+    expect(onCompleteMasterRequest).toHaveBeenCalledWith(
+      'Dodge completed (Ash)',
+    );
   });
 });
