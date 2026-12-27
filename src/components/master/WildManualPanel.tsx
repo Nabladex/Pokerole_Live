@@ -176,7 +176,7 @@ export function WildManualPanel({
                   };
                 });
               }}
-              className="h-4 w-4 rounded accent-amber-400"
+              className="h-4 w-4 rounded accent-[var(--pr-accent-gold)]"
             />
             <span>Pokémon Alfa (+2 PS Base, pag. 101)</span>
           </label>
@@ -252,7 +252,7 @@ export function WildManualPanel({
                       {preview.nickname}
                     </h2>
                     {preview.isAlpha && (
-                      <span className="rounded bg-amber-500/20 px-2 py-0.5 text-xs font-bold text-[var(--pr-accent-gold)]">
+                      <span className="rounded bg-[var(--pr-chip-gold-bg)] px-2 py-0.5 text-xs font-bold text-[var(--pr-accent-gold-text)]">
                         ALFA
                       </span>
                     )}
@@ -295,7 +295,7 @@ export function WildManualPanel({
                   type="button"
                   disabled={isActionBusy(`wild-arena:${preview.instanceId}`)}
                   onClick={() => void handleSendWildToArena(preview)}
-                  className="inline-flex items-center gap-1.5 rounded-lg bg-amber-500 px-3.5 py-2 text-xs font-bold text-slate-950 hover:bg-amber-400 disabled:opacity-50"
+                  className="inline-flex items-center gap-1.5 rounded-lg bg-[var(--pr-accent-gold)] px-3.5 py-2 text-xs font-bold text-[var(--pr-on-gold)] hover:opacity-90 disabled:opacity-50"
                 >
                   <Swords className="h-4 w-4" aria-hidden="true" />
                   <span>Invia nell&apos;Arena come Nemico</span>

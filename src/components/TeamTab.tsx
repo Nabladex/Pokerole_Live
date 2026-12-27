@@ -157,7 +157,7 @@ export function TeamTab({ data }: TeamTabProps) {
                   inline
                   checked={centerIncludePcBox}
                   onChange={(e) => setCenterIncludePcBox(e.target.checked)}
-                  accentClassName="accent-emerald-500"
+                  accentClassName="accent-[var(--pr-accent-emerald)]"
                 >
                   <span>Includi Box PC ({box.length})</span>
                 </CheckboxField>
@@ -167,7 +167,7 @@ export function TeamTab({ data }: TeamTabProps) {
                   onChange={(e) =>
                     setCenterRechargeKeyStone(e.target.checked)
                   }
-                  accentClassName="accent-emerald-500"
+                  accentClassName="accent-[var(--pr-accent-emerald)]"
                 >
                   <span>Ricarica Pietrachiave 10/10</span>
                 </CheckboxField>

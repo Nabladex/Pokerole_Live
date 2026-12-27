@@ -138,7 +138,7 @@ export const PlayersRewardsPanel = memo(function PlayersRewardsPanel({
           </div>
           {!isLive && (
             <div className="flex flex-wrap items-center gap-1.5">
-              <span className="font-mono-num inline-flex items-center gap-1.5 rounded-lg border border-[var(--pr-accent-gold)]/45 bg-amber-500/15 px-2.5 py-1 text-xs font-bold text-[var(--pr-accent-gold)]">
+              <span className="font-mono-num inline-flex items-center gap-1.5 rounded-lg border border-[var(--pr-accent-gold)]/45 bg-[var(--pr-chip-gold-bg)] px-2.5 py-1 text-xs font-bold text-[var(--pr-accent-gold-text)]">
                 <Coins className="h-3.5 w-3.5" aria-hidden="true" />
                 <span>
                   {localTrainer.name}: ₽
@@ -174,7 +174,7 @@ export const PlayersRewardsPanel = memo(function PlayersRewardsPanel({
               {localRankEval.canPromote && localRankEval.nextRank && (
                 <span
                   title={localRankEval.reasonIt}
-                  className="inline-flex items-center gap-1.5 rounded-lg border border-[var(--pr-accent-gold)]/65 bg-amber-500/15 px-2 py-1 text-[11px] font-bold text-[var(--pr-accent-gold)]"
+                  className="inline-flex items-center gap-1.5 rounded-lg border border-[var(--pr-accent-gold)]/65 bg-[var(--pr-chip-gold-bg)] px-2 py-1 text-[11px] font-bold text-[var(--pr-accent-gold-text)]"
                 >
                   <RankIcon rank={localRankEval.nextRank} size={13} />
                   <span>
@@ -241,7 +241,7 @@ export const PlayersRewardsPanel = memo(function PlayersRewardsPanel({
                     onClick={() => toggleRewardTarget(p.playerId)}
                     className={`pr-target-min inline-flex items-center gap-1.5 rounded-lg border px-2.5 py-1 text-xs font-semibold transition-colors ${
                       checked
-                        ? 'border-amber-400/60 bg-amber-500/20 text-[var(--pr-accent-gold)]'
+                        ? 'border-[var(--pr-accent-gold)]/60 bg-[var(--pr-chip-gold-bg)] text-[var(--pr-accent-gold-text)]'
                         : 'border-[var(--pr-border-strong)] bg-[var(--pr-surface)] text-[var(--pr-text-muted)] hover:text-[var(--pr-text)]'
                     }`}
                   >
@@ -297,8 +297,8 @@ export const PlayersRewardsPanel = memo(function PlayersRewardsPanel({
                 }
                 className={`rounded-lg px-3 py-1.5 text-xs font-bold transition-colors disabled:opacity-40 ${
                   parsedGroupMoneyDelta < 0
-                    ? 'bg-red-500/20 text-[var(--pr-accent-crimson-text)] hover:bg-red-500/30'
-                    : 'bg-amber-500 text-slate-950 hover:bg-amber-400'
+                    ? 'bg-[var(--pr-chip-crimson-bg)] text-[var(--pr-accent-crimson-text)] hover:bg-[var(--pr-accent-crimson)]/25'
+                    : 'bg-[var(--pr-accent-gold)] text-[var(--pr-on-gold)] hover:opacity-90'
                 }`}
               >
                 {parsedGroupMoneyDelta < 0 ? 'Addebita ₽' : 'Assegna ₽'}
@@ -343,7 +343,7 @@ export const PlayersRewardsPanel = memo(function PlayersRewardsPanel({
                 onClick={() =>
                   void handleExecuteGroupReward({ tpDelta: groupTpDelta })
                 }
-                className="flex-1 rounded-lg bg-sky-500/20 px-3 py-1.5 text-xs font-bold text-[var(--pr-accent-sky)] hover:bg-sky-500/30 disabled:opacity-40"
+                className="flex-1 rounded-lg bg-[var(--pr-chip-sky-bg)] px-3 py-1.5 text-xs font-bold text-[var(--pr-accent-sky-text)] hover:bg-[var(--pr-accent-sky)]/25 disabled:opacity-40"
               >
                 +{groupTpDelta} PA Squadra
               </button>
@@ -357,7 +357,7 @@ export const PlayersRewardsPanel = memo(function PlayersRewardsPanel({
                     tpDelta: groupTpDelta,
                   })
                 }
-                className="rounded-lg border border-amber-500/40 bg-amber-500/15 px-2.5 py-1.5 text-xs font-bold text-[var(--pr-accent-gold)] hover:bg-amber-500/25 disabled:opacity-40"
+                className="rounded-lg border border-[var(--pr-accent-gold)]/40 bg-[var(--pr-chip-gold-bg)] px-2.5 py-1.5 text-xs font-bold text-[var(--pr-accent-gold-text)] hover:bg-[var(--pr-accent-gold)]/25 disabled:opacity-40"
               >
                 ₽ + PA
               </button>
@@ -407,7 +407,7 @@ export const PlayersRewardsPanel = memo(function PlayersRewardsPanel({
                     itemQty: rewardItemQty,
                   })
                 }
-                className="rounded-lg bg-emerald-500/20 px-2.5 py-1.5 text-xs font-bold text-[var(--pr-accent-emerald)] hover:bg-emerald-500/30 disabled:opacity-40"
+                className="rounded-lg bg-[var(--pr-chip-emerald-bg)] px-2.5 py-1.5 text-xs font-bold text-[var(--pr-accent-emerald-text)] hover:bg-[var(--pr-accent-emerald)]/25 disabled:opacity-40"
               >
                 +{rewardItemQty}×
               </button>
@@ -458,7 +458,7 @@ export const PlayersRewardsPanel = memo(function PlayersRewardsPanel({
                 onClick={() => setEggPanelOpen((v) => !v)}
                 className={`pr-target-min inline-flex items-center gap-1 rounded-lg border px-2 py-1 text-[11px] font-semibold transition-colors ${
                   eggPanelOpen
-                    ? 'border-emerald-400/60 bg-emerald-500/20 text-[var(--pr-accent-emerald)]'
+                    ? 'border-[var(--pr-accent-emerald)]/60 bg-[var(--pr-chip-emerald-bg)] text-[var(--pr-accent-emerald-text)]'
                     : 'border-[var(--pr-border-strong)] bg-[var(--pr-surface)] text-[var(--pr-text-muted)] hover:bg-[var(--pr-surface-hover)]'
                 }`}
               >
@@ -489,7 +489,7 @@ export const PlayersRewardsPanel = memo(function PlayersRewardsPanel({
                 type="button"
                 disabled={isActionBusy('award-badge')}
                 onClick={() => void handleAwardBadge()}
-                className="shrink-0 rounded-lg bg-amber-500 px-3 py-1.5 text-xs font-bold text-slate-950 hover:bg-amber-400 disabled:opacity-50"
+                className="shrink-0 rounded-lg bg-[var(--pr-accent-gold)] px-3 py-1.5 text-xs font-bold text-[var(--pr-on-gold)] hover:opacity-90 disabled:opacity-50"
               >
                 + Consegna Medaglia
               </button>
@@ -515,7 +515,7 @@ export const PlayersRewardsPanel = memo(function PlayersRewardsPanel({
                 type="button"
                 disabled={isActionBusy('award-ribbon')}
                 onClick={() => void handleAwardRibbon()}
-                className="shrink-0 rounded-lg bg-pink-500/25 px-3 py-1.5 text-xs font-bold text-[var(--pr-accent-crimson-text)] hover:bg-pink-500/35 disabled:opacity-50"
+                className="shrink-0 rounded-lg bg-[var(--pr-chip-crimson-bg)] px-3 py-1.5 text-xs font-bold text-[var(--pr-accent-crimson-text)] hover:bg-[var(--pr-accent-crimson)]/25 disabled:opacity-50"
               >
                 + Consegna Fiocco
               </button>
@@ -524,7 +524,7 @@ export const PlayersRewardsPanel = memo(function PlayersRewardsPanel({
 
           {/* Uovo Pokémon (opzionale, collassabile) */}
           {eggPanelOpen && (
-            <div className="space-y-2.5 rounded-xl border border-emerald-500/30 bg-[var(--pr-surface)] p-3">
+            <div className="space-y-2.5 rounded-xl border border-[var(--pr-accent-emerald)]/30 bg-[var(--pr-surface)] p-3">
               <div className="grid grid-cols-1 gap-2 sm:grid-cols-[1fr_auto_auto]">
                 <input
                   type="text"
@@ -554,7 +554,7 @@ export const PlayersRewardsPanel = memo(function PlayersRewardsPanel({
                   type="button"
                   disabled={isActionBusy('award-egg')}
                   onClick={() => void handleAwardEgg()}
-                  className="rounded-lg bg-emerald-500 px-3 py-1.5 text-xs font-extrabold text-slate-950 hover:bg-emerald-400 disabled:opacity-50"
+                  className="rounded-lg bg-[var(--pr-accent-emerald)] px-3 py-1.5 text-xs font-extrabold text-[var(--pr-on-emerald)] hover:opacity-90 disabled:opacity-50"
                 >
                   + Consegna Uovo
                 </button>

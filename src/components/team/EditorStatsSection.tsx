@@ -141,7 +141,7 @@ export function EditorStatsSection({ ctx, selectedPokemon, selectedSpecies, spen
                           setMasterVitaminOverride(e.target.checked)
                         }
                         gap="1.5"
-                        accentClassName="accent-amber-400"
+                        accentClassName="accent-[var(--pr-accent-gold)]"
                         className="text-[11px] text-[var(--pr-accent-gold)]"
                       >
                         <span>Override Master</span>

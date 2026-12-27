@@ -120,7 +120,7 @@ export function ToolkitGeneratorsPanel({
               onClick={() =>
                 setQuickNpcResult(generateQuickNpcProfile(quickNpcCat))
               }
-              className="inline-flex w-full items-center justify-center gap-1.5 rounded-lg bg-amber-500/20 px-3 py-1.5 text-xs font-bold text-[var(--pr-accent-gold)] hover:bg-amber-500/30"
+              className="inline-flex w-full items-center justify-center gap-1.5 rounded-lg bg-[var(--pr-chip-gold-bg)] px-3 py-1.5 text-xs font-bold text-[var(--pr-accent-gold-text)] hover:bg-[var(--pr-accent-gold)]/25"
             >
               <RefreshCw className="h-3.5 w-3.5" aria-hidden="true" />
               <span>Genera Nome PNG</span>
@@ -176,7 +176,7 @@ export function ToolkitGeneratorsPanel({
                         showMasterToast(quickNpcResult.summaryIt);
                       });
                     }}
-                    className="pr-btn-compact rounded border border-amber-400/40 bg-amber-500/15 px-2 py-1 text-[11px] font-semibold text-[var(--pr-accent-gold)] hover:bg-amber-500/25 disabled:opacity-50"
+                    className="pr-btn-compact rounded border border-[var(--pr-accent-gold)]/40 bg-[var(--pr-chip-gold-bg)] px-2 py-1 text-[11px] font-semibold text-[var(--pr-accent-gold-text)] hover:bg-[var(--pr-accent-gold)]/25 disabled:opacity-50"
                   >
                     Invia al Log
                   </button>
@@ -221,7 +221,7 @@ export function ToolkitGeneratorsPanel({
                     : travelEnvFilter;
                 setTravelResult(generateTravelComplication(envToUse));
               }}
-              className="inline-flex w-full items-center justify-center gap-1.5 rounded-lg bg-sky-500/20 px-3 py-1.5 text-xs font-bold text-[var(--pr-accent-sky)] hover:bg-sky-500/30"
+              className="inline-flex w-full items-center justify-center gap-1.5 rounded-lg bg-[var(--pr-chip-sky-bg)] px-3 py-1.5 text-xs font-bold text-[var(--pr-accent-sky-text)] hover:bg-[var(--pr-accent-sky)]/25"
             >
               <RefreshCw className="h-3.5 w-3.5" aria-hidden="true" />
               <span>Genera Imprevisto</span>
@@ -264,7 +264,7 @@ export function ToolkitGeneratorsPanel({
                       showMasterToast(travelResult.summaryIt);
                     });
                   }}
-                  className="pr-btn-compact rounded border border-sky-400/40 bg-sky-500/15 px-2 py-1 text-[11px] font-semibold text-[var(--pr-accent-sky)] hover:bg-sky-500/25 disabled:opacity-50"
+                  className="pr-btn-compact rounded border border-[var(--pr-accent-sky)]/40 bg-[var(--pr-chip-sky-bg)] px-2 py-1 text-[11px] font-semibold text-[var(--pr-accent-sky-text)] hover:bg-[var(--pr-accent-sky)]/25 disabled:opacity-50"
                 >
                   Invia al Log
                 </button>
@@ -299,7 +299,7 @@ export function ToolkitGeneratorsPanel({
               onClick={() =>
                 setLootResult(generateQuickLootForRank(lootRank, data.items))
               }
-              className="inline-flex w-full items-center justify-center gap-1.5 rounded-lg bg-emerald-500/20 px-3 py-1.5 text-xs font-bold text-[var(--pr-accent-emerald)] hover:bg-emerald-500/30"
+              className="inline-flex w-full items-center justify-center gap-1.5 rounded-lg bg-[var(--pr-chip-emerald-bg)] px-3 py-1.5 text-xs font-bold text-[var(--pr-accent-emerald-text)] hover:bg-[var(--pr-accent-emerald)]/25"
             >
               <RefreshCw className="h-3.5 w-3.5" aria-hidden="true" />
               <span>Genera Bottino</span>
@@ -325,7 +325,7 @@ export function ToolkitGeneratorsPanel({
                         itemQty: lootResult.itemQty,
                       })
                     }
-                    className="pr-btn-compact rounded bg-emerald-500 px-2.5 py-1 text-[11px] font-extrabold text-slate-950 hover:bg-emerald-400 disabled:opacity-50"
+                    className="pr-btn-compact rounded bg-[var(--pr-accent-emerald)] px-2.5 py-1 text-[11px] font-extrabold text-[var(--pr-on-emerald)] hover:opacity-90 disabled:opacity-50"
                   >
                     Assegna subito al Gruppo
                   </button>
@@ -352,7 +352,7 @@ export function ToolkitGeneratorsPanel({
                         showMasterToast(lootResult.summaryIt);
                       });
                     }}
-                    className="pr-btn-compact rounded border border-emerald-400/40 bg-emerald-500/15 px-2 py-1 text-[11px] font-semibold text-[var(--pr-accent-emerald)] hover:bg-emerald-500/25 disabled:opacity-50"
+                    className="pr-btn-compact rounded border border-[var(--pr-accent-emerald)]/40 bg-[var(--pr-chip-emerald-bg)] px-2 py-1 text-[11px] font-semibold text-[var(--pr-accent-emerald-text)] hover:bg-[var(--pr-accent-emerald)]/25 disabled:opacity-50"
                   >
                     Solo nel Log
                   </button>
@@ -409,7 +409,7 @@ export function ToolkitGeneratorsPanel({
                 setSecretRolls((prev) => [entry, ...prev.slice(0, 9)]);
                 setSecretLabel('');
               }}
-              className="inline-flex items-center gap-1.5 rounded-[var(--pr-radius-btn)] border border-[var(--pr-accent-violet)]/50 bg-purple-500/15 px-3 py-1.5 text-xs font-bold text-[var(--pr-accent-violet)] transition-colors hover:bg-purple-500/25"
+              className="inline-flex items-center gap-1.5 rounded-[var(--pr-radius-btn)] border border-[var(--pr-accent-violet)]/50 bg-[var(--pr-chip-violet-bg)] px-3 py-1.5 text-xs font-bold text-[var(--pr-accent-violet-text)] transition-colors hover:bg-[var(--pr-accent-violet)]/25"
             >
               <D6SuccessIcon size={13} />
               <span>Tira Segreto</span>
@@ -460,8 +460,8 @@ export function ToolkitGeneratorsPanel({
                     }}
                     className={`pr-btn-compact rounded-[var(--pr-radius-btn)] border px-2.5 py-1 text-[11px] font-bold transition-colors disabled:opacity-60 ${
                       r.revealed
-                        ? 'border-[var(--pr-accent-emerald)]/45 bg-emerald-500/15 text-[var(--pr-accent-emerald)]'
-                        : 'border-[var(--pr-accent-violet)]/50 bg-purple-500/15 text-[var(--pr-accent-violet)] hover:bg-purple-500/25'
+                        ? 'border-[var(--pr-accent-emerald)]/45 bg-[var(--pr-chip-emerald-bg)] text-[var(--pr-accent-emerald-text)]'
+                        : 'border-[var(--pr-accent-violet)]/50 bg-[var(--pr-chip-violet-bg)] text-[var(--pr-accent-violet-text)] hover:bg-[var(--pr-accent-violet)]/25'
                     }`}
                   >
                     {r.revealed ? 'Rivelato ✓' : 'Rivela ai Giocatori'}

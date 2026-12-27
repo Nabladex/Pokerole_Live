@@ -48,7 +48,7 @@ export function ToolkitBackupPanel({
             </p>
           </div>
           {isLive && roomCode && (
-            <span className="font-mono-num rounded-lg border border-[var(--pr-accent-sky)]/45 bg-sky-500/15 px-2.5 py-1 text-xs font-bold text-[var(--pr-accent-sky)]">
+            <span className="font-mono-num rounded-lg border border-[var(--pr-accent-sky)]/45 bg-[var(--pr-chip-sky-bg)] px-2.5 py-1 text-xs font-bold text-[var(--pr-accent-sky-text)]">
               Stanza: {roomCode}
             </span>
           )}
@@ -94,10 +94,10 @@ export function ToolkitBackupPanel({
               <div
                 className={`rounded-lg border px-3 py-2 text-xs font-semibold ${
                   snapshotStatusMsg.kind === 'ok'
-                    ? 'border-[var(--pr-accent-emerald)]/45 bg-emerald-500/15 text-[var(--pr-accent-emerald)]'
+                    ? 'border-[var(--pr-accent-emerald)]/45 bg-[var(--pr-chip-emerald-bg)] text-[var(--pr-accent-emerald-text)]'
                     : snapshotStatusMsg.kind === 'warn'
-                      ? 'border-amber-400/60 bg-amber-500/15 text-[var(--pr-accent-gold)]'
-                      : 'border-[var(--pr-accent-crimson)]/45 bg-rose-500/15 text-[var(--pr-accent-crimson-text)]'
+                      ? 'border-[var(--pr-accent-gold)]/60 bg-[var(--pr-chip-gold-bg)] text-[var(--pr-accent-gold-text)]'
+                      : 'border-[var(--pr-accent-crimson)]/45 bg-[var(--pr-chip-crimson-bg)] text-[var(--pr-accent-crimson-text)]'
                 }`}
               >
                 {snapshotStatusMsg.text}
@@ -117,8 +117,8 @@ export function ToolkitBackupPanel({
               );
               const hasContest = Boolean(snap.roomData.activeContest);
               return (
-                <div className="space-y-3 rounded-xl border border-amber-400/60 bg-amber-500/10 p-3.5">
-                  <div className="font-bold text-[var(--pr-accent-gold)]">
+                <div className="space-y-3 rounded-xl border border-[var(--pr-accent-gold)]/60 bg-[var(--pr-chip-gold-bg)] p-3.5">
+                  <div className="font-bold text-[var(--pr-accent-gold-text)]">
                     ⚠️ Anteprima Snapshot pronto per il ripristino
                   </div>
                   <div className="grid grid-cols-1 gap-1.5 text-[11px] text-[var(--pr-text)] sm:grid-cols-2 lg:grid-cols-3">
@@ -156,7 +156,7 @@ export function ToolkitBackupPanel({
                       type="button"
                       disabled={snapshotRestoring}
                       onClick={() => void handleConfirmRestoreSnapshot()}
-                      className="rounded-lg bg-emerald-500 px-3.5 py-1.5 text-xs font-extrabold text-slate-950 hover:bg-emerald-400 disabled:opacity-50"
+                      className="rounded-lg bg-[var(--pr-accent-emerald)] px-3.5 py-1.5 text-xs font-extrabold text-[var(--pr-on-emerald)] hover:opacity-90 disabled:opacity-50"
                     >
                       {snapshotRestoring
                         ? 'Ripristino in corso...'

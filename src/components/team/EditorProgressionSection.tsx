@@ -112,7 +112,7 @@ export function EditorProgressionSection({ ctx, data, selectedPokemon, selectedS
                                 onChange={(e) =>
                                   setMasterRankCeilingOverride(e.target.checked)
                                 }
-                                className="h-4 w-4 rounded accent-amber-400"
+                                className="h-4 w-4 rounded accent-[var(--pr-accent-gold)]"
                               />
                               <span>Override Master</span>
                             </label>

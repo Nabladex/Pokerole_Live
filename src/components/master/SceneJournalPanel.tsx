@@ -66,7 +66,7 @@ export function SceneJournalPanel({
               Luogo attuale, obiettivi attivi e note di campagna condivise con il tavolo.
             </p>
           </div>
-          <span className="rounded-full border border-emerald-500/40 bg-emerald-500/15 px-2.5 py-1 text-[11px] font-semibold text-[var(--pr-accent-emerald)]">
+          <span className="rounded-full border border-[var(--pr-accent-emerald)]/40 bg-[var(--pr-chip-emerald-bg)] px-2.5 py-1 text-[11px] font-semibold text-[var(--pr-accent-emerald-text)]">
             {isLive
               ? '👁️ Visibile a tutti i giocatori in Stanza Live'
               : '💾 Salvato nella sessione locale'}
@@ -103,7 +103,7 @@ export function SceneJournalPanel({
                 type="button"
                 disabled={isActionBusy('journal-pinned')}
                 onClick={() => void handleSavePinnedSummary()}
-                className="inline-flex items-center gap-1.5 rounded-lg bg-emerald-500 px-3 py-1.5 text-xs font-extrabold text-slate-950 hover:bg-emerald-400 disabled:opacity-50"
+                className="inline-flex items-center gap-1.5 rounded-lg bg-[var(--pr-accent-emerald)] px-3 py-1.5 text-xs font-extrabold text-[var(--pr-on-emerald)] hover:opacity-90 disabled:opacity-50"
               >
                 <Save className="h-3.5 w-3.5" aria-hidden="true" />
                 <span>Salva Bacheca</span>
@@ -135,7 +135,7 @@ export function SceneJournalPanel({
                 type="button"
                 disabled={isActionBusy('journal-obj-add')}
                 onClick={() => void handleAddObjective()}
-                className="inline-flex shrink-0 items-center gap-1 rounded-lg bg-sky-500/20 px-2.5 py-1.5 text-xs font-bold text-[var(--pr-accent-sky)] hover:bg-sky-500/30 disabled:opacity-50"
+                className="inline-flex shrink-0 items-center gap-1 rounded-lg bg-[var(--pr-chip-sky-bg)] px-2.5 py-1.5 text-xs font-bold text-[var(--pr-accent-sky-text)] hover:bg-[var(--pr-accent-sky)]/25 disabled:opacity-50"
               >
                 <Plus className="h-3.5 w-3.5" aria-hidden="true" />
                 <span>Aggiungi obiettivo</span>
@@ -156,7 +156,7 @@ export function SceneJournalPanel({
                       disabled={isActionBusy(`journal-obj-toggle:${obj.id}`)}
                       checked={obj.completed}
                       onChange={() => void handleToggleObjective(obj.id)}
-                      accentClassName="accent-emerald-400"
+                      accentClassName="accent-[var(--pr-accent-emerald)]"
                       className="min-w-0 flex-1"
                     >
                       <span
@@ -174,7 +174,7 @@ export function SceneJournalPanel({
                       disabled={isActionBusy(`journal-obj-del:${obj.id}`)}
                       aria-label={`Rimuovi obiettivo ${obj.text}`}
                       onClick={() => void handleRemoveObjective(obj.id)}
-                      className="pr-btn-compact rounded p-0.5 text-[var(--pr-text-muted)] hover:bg-red-500/20 hover:text-[var(--pr-accent-crimson-text)] disabled:opacity-50"
+                      className="pr-btn-compact rounded p-0.5 text-[var(--pr-text-muted)] hover:bg-[var(--pr-accent-crimson)]/20 hover:text-[var(--pr-accent-crimson-text)] disabled:opacity-50"
                     >
                       <X className="h-3.5 w-3.5" aria-hidden="true" />
                     </button>
@@ -229,7 +229,7 @@ export function SceneJournalPanel({
               type="button"
               disabled={isActionBusy('journal-entry-add')}
               onClick={() => void handleAddJournalEntry()}
-              className="inline-flex shrink-0 items-center justify-center gap-1 self-end rounded-lg bg-amber-500 px-3 py-2 text-xs font-extrabold text-slate-950 hover:bg-amber-400 disabled:opacity-50"
+              className="inline-flex shrink-0 items-center justify-center gap-1 self-end rounded-lg bg-[var(--pr-accent-gold)] px-3 py-2 text-xs font-extrabold text-[var(--pr-on-gold)] hover:opacity-90 disabled:opacity-50"
             >
               <Plus className="h-3.5 w-3.5" aria-hidden="true" />
               <span>Nuova voce</span>
@@ -253,7 +253,7 @@ export function SceneJournalPanel({
                   >
                     <div className="flex flex-wrap items-center justify-between gap-2">
                       <div className="flex flex-wrap items-center gap-1.5">
-                        <span className="rounded bg-amber-500/20 px-1.5 py-0.5 text-[10px] font-bold uppercase text-[var(--pr-accent-gold)]">
+                        <span className="rounded bg-[var(--pr-chip-gold-bg)] px-1.5 py-0.5 text-[10px] font-bold uppercase text-[var(--pr-accent-gold-text)]">
                           {catLabel[entry.category] ?? entry.category}
                         </span>
                         <span className="font-bold text-[var(--pr-text)]">
@@ -269,7 +269,7 @@ export function SceneJournalPanel({
                           disabled={isActionBusy(`journal-entry-del:${entry.id}`)}
                           aria-label={`Elimina voce ${entry.title}`}
                           onClick={() => void handleRemoveJournalEntry(entry.id)}
-                          className="pr-btn-compact rounded p-1 text-[var(--pr-text-muted)] hover:bg-red-500/20 hover:text-[var(--pr-accent-crimson-text)] disabled:opacity-50"
+                          className="pr-btn-compact rounded p-1 text-[var(--pr-text-muted)] hover:bg-[var(--pr-accent-crimson)]/20 hover:text-[var(--pr-accent-crimson-text)] disabled:opacity-50"
                         >
                           <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
                         </button>

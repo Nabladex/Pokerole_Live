@@ -168,7 +168,7 @@ export function ManageMovesModal({ ctx, data }: ManageMovesModalProps) {
             {detailsError && (
               <div
                 role="alert"
-                className="flex items-center justify-between gap-2 rounded-lg border border-[var(--pr-accent-crimson)]/45 bg-rose-500/10 px-3 py-2 text-xs text-[var(--pr-accent-crimson-text)]"
+                className="flex items-center justify-between gap-2 rounded-lg border border-[var(--pr-accent-crimson)]/45 bg-[var(--pr-chip-crimson-bg)] px-3 py-2 text-xs text-[var(--pr-accent-crimson-text)]"
               >
                 <span>{detailsError}</span>
                 <button
@@ -234,7 +234,7 @@ export function ManageMovesModal({ ctx, data }: ManageMovesModalProps) {
                 <CheckboxField
                   checked={masterMoveOverride}
                   onChange={(e) => setMasterMoveOverride(e.target.checked)}
-                  accentClassName="accent-amber-500"
+                  accentClassName="accent-[var(--pr-accent-gold)]"
                   className="text-xs text-[var(--pr-accent-gold)]"
                 >
                   <span>

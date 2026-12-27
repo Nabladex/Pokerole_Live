@@ -147,7 +147,7 @@ export function HotspotPopover({
                 onClose();
                 onOpenShop(hotspot);
               }}
-              className="inline-flex min-h-10 w-full items-center justify-center gap-2 rounded-lg bg-[#D99B26] px-3 text-xs font-extrabold text-slate-950 hover:opacity-95"
+              className="inline-flex min-h-10 w-full items-center justify-center gap-2 rounded-lg bg-[var(--pr-accent-gold)] px-3 text-xs font-extrabold text-[var(--pr-on-gold)] hover:opacity-95"
             >
               <ShoppingBag className="h-4 w-4" aria-hidden="true" />
               <span>

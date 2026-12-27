@@ -618,7 +618,7 @@ export const ArenaTurnTrackerBar = memo(function ArenaTurnTrackerBar({
                   key={entry.refId}
                   className={`flex min-w-[205px] max-w-[240px] shrink-0 flex-col justify-between gap-2 rounded-xl border p-2.5 text-xs transition-colors ${
                     isCurrent
-                      ? 'border-[var(--pr-accent-emerald)] bg-[var(--pr-accent-emerald)]/15 shadow-sm shadow-emerald-500/10'
+                      ? 'border-[var(--pr-accent-emerald)] bg-[var(--pr-accent-emerald)]/15 shadow-sm shadow-[var(--pr-accent-emerald)]/10'
                       : isNext
                         ? 'border-[var(--pr-accent-sky)]/65 bg-[var(--pr-accent-sky)]/10'
                         : isKo

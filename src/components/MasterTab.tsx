@@ -198,7 +198,7 @@ export function MasterTab({ data }: MasterTabProps) {
                   {getLocalizedSceneEnvironmentLabel(activeSceneClock.environment, lang)}
                 </span>
                 {activeExtendedCheck && activeExtendedCheck.status === 'active' && (
-                  <span className="inline-flex items-center gap-1 rounded-md border border-[var(--pr-accent-gold)]/50 bg-amber-500/15 px-2 py-0.5 font-bold text-[var(--pr-accent-gold)]">
+                  <span className="inline-flex items-center gap-1 rounded-md border border-[var(--pr-accent-gold)]/50 bg-[var(--pr-chip-gold-bg)] px-2 py-0.5 font-bold text-[var(--pr-accent-gold-text)]">
                     <D6SuccessIcon size={12} />
                     <span>
                       {t('master.accordion.scene.extendedCheckLabel')}{' '}
@@ -245,7 +245,7 @@ export function MasterTab({ data }: MasterTabProps) {
               onSelect={setSceneSubTab}
               className="flex flex-wrap gap-2"
               tabClassName={MASTER_TAB_BASE_CLASS}
-              activeTabClassName="border-[var(--pr-accent-gold)] bg-amber-500/15 text-[var(--pr-accent-gold)]"
+              activeTabClassName="border-[var(--pr-accent-gold)] bg-[var(--pr-chip-gold-bg)] text-[var(--pr-accent-gold-text)]"
               inactiveTabClassName={MASTER_TAB_INACTIVE_CLASS}
               tabs={[
                 { id: 'clock', label: t('master.accordion.scene.tabClock') },
@@ -360,7 +360,7 @@ export function MasterTab({ data }: MasterTabProps) {
               onSelect={setWildSubTab}
               className="flex flex-wrap gap-2"
               tabClassName={MASTER_TAB_BASE_CLASS}
-              activeTabClassName="border-[var(--pr-accent-emerald)] bg-emerald-500/15 text-[var(--pr-accent-emerald)]"
+              activeTabClassName="border-[var(--pr-accent-emerald)] bg-[var(--pr-chip-emerald-bg)] text-[var(--pr-accent-emerald-text)]"
               inactiveTabClassName={MASTER_TAB_INACTIVE_CLASS}
               tabs={[
                 { id: 'manual', label: t('master.accordion.wild.tabManual') },
@@ -476,7 +476,7 @@ export function MasterTab({ data }: MasterTabProps) {
               onSelect={setNpcSubTab}
               className="flex flex-wrap gap-2"
               tabClassName={MASTER_TAB_BASE_CLASS}
-              activeTabClassName="border-[var(--pr-accent-gold)] bg-amber-500/15 text-[var(--pr-accent-gold)]"
+              activeTabClassName="border-[var(--pr-accent-gold)] bg-[var(--pr-chip-gold-bg)] text-[var(--pr-accent-gold-text)]"
               inactiveTabClassName={MASTER_TAB_INACTIVE_CLASS}
               tabs={[
                 {
@@ -551,7 +551,7 @@ export function MasterTab({ data }: MasterTabProps) {
                 <span
                   className={`inline-flex items-center gap-1 rounded-md border px-2 py-0.5 font-medium ${
                     activeMasterRequest
-                      ? 'border-[var(--pr-accent-gold)]/55 bg-amber-500/15 font-bold text-[var(--pr-accent-gold)]'
+                      ? 'border-[var(--pr-accent-gold)]/55 bg-[var(--pr-chip-gold-bg)] font-bold text-[var(--pr-accent-gold-text)]'
                       : 'border-[var(--pr-border)] bg-[var(--pr-surface-inset)] text-[var(--pr-text-muted)]'
                   }`}
                 >
@@ -591,7 +591,7 @@ export function MasterTab({ data }: MasterTabProps) {
               onSelect={setToolkitSubTab}
               className="flex flex-wrap gap-2"
               tabClassName={MASTER_TAB_BASE_CLASS}
-              activeTabClassName="border-[var(--pr-accent-violet)] bg-purple-500/15 text-[var(--pr-accent-violet)]"
+              activeTabClassName="border-[var(--pr-accent-violet)] bg-[var(--pr-chip-violet-bg)] text-[var(--pr-accent-violet-text)]"
               inactiveTabClassName={MASTER_TAB_INACTIVE_CLASS}
               tabs={[
                 {
@@ -717,7 +717,7 @@ export function MasterTab({ data }: MasterTabProps) {
               onSelect={setPlayersSubTab}
               className="flex flex-wrap gap-2"
               tabClassName={MASTER_TAB_BASE_CLASS}
-              activeTabClassName="border-[var(--pr-accent-sky)] bg-sky-500/15 text-[var(--pr-accent-sky)]"
+              activeTabClassName="border-[var(--pr-accent-sky)] bg-[var(--pr-chip-sky-bg)] text-[var(--pr-accent-sky-text)]"
               inactiveTabClassName={MASTER_TAB_INACTIVE_CLASS}
               tabs={[
                 {

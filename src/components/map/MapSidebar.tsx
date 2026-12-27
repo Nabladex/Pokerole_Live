@@ -314,7 +314,7 @@ export const MapSidebar = memo(function MapSidebar({
                     {displayName}
                   </p>
                   {displayPrimaryType && (
-                    <span className="rounded bg-[#D99E12] px-1.5 py-0.5 text-[9px] font-extrabold uppercase text-slate-950">
+                    <span className="rounded bg-[var(--pr-accent-gold)] px-1.5 py-0.5 text-[9px] font-extrabold uppercase text-[var(--pr-on-gold)]">
                       {displayPrimaryType}
                     </span>
                   )}
@@ -1045,7 +1045,7 @@ export const MapSidebar = memo(function MapSidebar({
                       )}
                       <span className="truncate">+ {npc.name}</span>
                     </span>
-                    <span className="shrink-0 rounded bg-[#D99B26] px-1.5 py-0.5 text-[9px] font-extrabold uppercase text-slate-950">
+                    <span className="shrink-0 rounded bg-[var(--pr-accent-gold)] px-1.5 py-0.5 text-[9px] font-extrabold uppercase text-[var(--pr-on-gold)]">
                       PNG
                     </span>
                   </button>
