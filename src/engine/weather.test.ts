@@ -4,17 +4,25 @@ import {
   FREEZE_ICE_BLOCK_MAX_HP,
   SNOW_FREEZE_ICE_BLOCK_DEFENSE,
   SNOW_FREEZE_ICE_BLOCK_MAX_HP,
+  canOverwriteWeather,
   checkExtremeWeatherMoveBlock,
   detectWeatherFromMove,
   doesWeatherRemoveFlyingWeaknesses,
+  getEffectiveWeatherForPokemon,
   getFreezeIceBlockStats,
+  getWeatherEndOfRoundDamage,
   getWeatherFinalDamageReduction,
   getWeatherFreezeChanceBonus,
+  hasAirLockOnField,
+  hasCloudNine,
+  hasUtilityUmbrella,
   isRainWeather,
   isSnowOrHailWeather,
   isSunnyWeather,
+  rollExtremeWeatherStartOfRoundHazard,
+  type WeatherContextPokemon,
 } from './weather';
-import type { MoveData, WeatherId } from '../types';
+import type { MoveData, PokemonInstance, WeatherId } from '../types';
 
 function makeMove(overrides: Partial<MoveData> = {}): MoveData {
   return {
@@ -290,6 +298,473 @@ describe('weather.ts helpers', () => {
         }
       }
       expect(getFreezeIceBlockStats(undefined)).toEqual(standard);
+    });
+  });
+
+  describe('hasAirLockOnField', () => {
+    const weezing: WeatherContextPokemon = {
+      nickname: 'Weezing',
+      abilityId: 'gas-reagente',
+      currentHp: 8,
+    };
+    const faintedWeezing: WeatherContextPokemon = {
+      nickname: 'Weezing',
+      abilityId: 'gas-reagente',
+      currentHp: 0,
+    };
+
+    it('detects Italian and English Air Lock aliases and volatileAbilityId', () => {
+      expect(hasAirLockOnField([{ abilityId: 'riparo', currentHp: 8 }])).toBe(
+        true,
+      );
+      expect(
+        hasAirLockOnField([{ abilityId: '  AIR-LOCK  ', currentHp: 8 }]),
+      ).toBe(true);
+      expect(
+        hasAirLockOnField(undefined, { abilityId: 'airlock', currentHp: 8 }),
+      ).toBe(true);
+      expect(
+        hasAirLockOnField([
+          { abilityId: 'statico', volatileAbilityId: 'riparo', currentHp: 8 },
+        ]),
+      ).toBe(true);
+      expect(hasAirLockOnField([{ abilityId: 'statico', currentHp: 8 }])).toBe(
+        false,
+      );
+      expect(hasAirLockOnField(undefined, null)).toBe(false);
+    });
+
+    it('ignores fainted Air Lock Pokémon', () => {
+      expect(hasAirLockOnField([{ abilityId: 'riparo', currentHp: 0 }])).toBe(
+        false,
+      );
+      expect(
+        hasAirLockOnField(undefined, { abilityId: 'air-lock', currentHp: 0 }),
+      ).toBe(false);
+    });
+
+    it('is suppressed by active opposing Neutralizing Gas but not by fainted Neutralizing Gas', () => {
+      const rayquaza: WeatherContextPokemon = {
+        nickname: 'Rayquaza',
+        abilityId: 'riparo',
+        currentHp: 10,
+      };
+      const enGas: WeatherContextPokemon = {
+        nickname: 'WeezingEN',
+        abilityId: 'neutralizing-gas',
+        currentHp: 6,
+      };
+
+      expect(hasAirLockOnField([rayquaza, weezing])).toBe(false);
+      expect(hasAirLockOnField([rayquaza, enGas])).toBe(false);
+      expect(hasAirLockOnField([weezing], rayquaza)).toBe(false);
+      expect(hasAirLockOnField([rayquaza], weezing)).toBe(false);
+      expect(hasAirLockOnField([rayquaza, faintedWeezing])).toBe(true);
+
+      expect(
+        canOverwriteWeather('none', 'rain', {
+          activePokemon: [rayquaza, weezing],
+        }).allowed,
+      ).toBe(true);
+      expect(
+        canOverwriteWeather('none', 'rain', {
+          activePokemon: [rayquaza, faintedWeezing],
+        }).allowed,
+      ).toBe(false);
+    });
+  });
+
+  describe('hasCloudNine', () => {
+    const golduck: WeatherContextPokemon = {
+      nickname: 'Golduck',
+      abilityId: 'antimeteo',
+      currentHp: 8,
+    };
+    const weezing: WeatherContextPokemon = {
+      nickname: 'Weezing',
+      abilityId: 'gas-reagente',
+      currentHp: 8,
+    };
+    const faintedWeezing: WeatherContextPokemon = {
+      nickname: 'Weezing',
+      abilityId: 'gas-reagente',
+      currentHp: 0,
+    };
+
+    it('detects Italian and English Cloud Nine aliases and volatileAbilityId', () => {
+      expect(hasCloudNine(golduck)).toBe(true);
+      expect(hasCloudNine({ abilityId: 'cloud-nine', currentHp: 8 })).toBe(
+        true,
+      );
+      expect(hasCloudNine({ abilityId: '  CloudNine ', currentHp: 8 })).toBe(
+        true,
+      );
+      expect(
+        hasCloudNine({
+          abilityId: 'statico',
+          volatileAbilityId: 'antimeteo',
+          currentHp: 8,
+        }),
+      ).toBe(true);
+      expect(hasCloudNine({ abilityId: 'statico', currentHp: 8 })).toBe(false);
+      expect(hasCloudNine(null)).toBe(false);
+      expect(hasCloudNine(undefined)).toBe(false);
+    });
+
+    it('returns false for fainted Pokémon', () => {
+      expect(hasCloudNine({ ...golduck, currentHp: 0 })).toBe(false);
+    });
+
+    it('is suppressed by active opposing Neutralizing Gas via activePokemon or fieldContext', () => {
+      expect(hasCloudNine(golduck, [golduck, weezing])).toBe(false);
+      expect(
+        hasCloudNine(golduck, [
+          golduck,
+          { abilityId: 'neutralizing-gas', currentHp: 8 },
+        ]),
+      ).toBe(false);
+      expect(hasCloudNine(golduck, { opponents: [weezing] })).toBe(false);
+      expect(hasCloudNine(golduck, [golduck, faintedWeezing])).toBe(true);
+
+      // getEffectiveWeatherForPokemon threads activePokemon to hasCloudNine and preserves masterOverride
+      expect(
+        getEffectiveWeatherForPokemon('sunny', {
+          subject: golduck,
+          activePokemon: [golduck, weezing],
+        }),
+      ).toBe('sunny');
+      expect(
+        getEffectiveWeatherForPokemon('sunny', {
+          subject: golduck,
+          activePokemon: [golduck, faintedWeezing],
+        }),
+      ).toBe('none');
+      expect(
+        getEffectiveWeatherForPokemon('sunny', {
+          subject: golduck,
+          activePokemon: [golduck],
+          masterOverride: true,
+        }),
+      ).toBe('sunny');
+    });
+  });
+
+  describe('hasUtilityUmbrella', () => {
+    it('returns true only when living holder has an active, unconsumed, unknocked-off umbrella', () => {
+      expect(
+        hasUtilityUmbrella({
+          abilityId: 'statico',
+          heldItem: 'ombrello',
+          currentHp: 8,
+        }),
+      ).toBe(true);
+      expect(
+        hasUtilityUmbrella({
+          abilityId: 'statico',
+          heldItem: 'utility-umbrella',
+          currentHp: 8,
+        }),
+      ).toBe(true);
+      expect(
+        hasUtilityUmbrella({
+          abilityId: 'statico',
+          heldItem: 'ombrello',
+          currentHp: 0,
+        }),
+      ).toBe(false);
+      expect(
+        hasUtilityUmbrella({
+          abilityId: 'statico',
+          heldItem: 'ombrello',
+          itemKnockedOff: true,
+          currentHp: 8,
+        }),
+      ).toBe(false);
+      expect(
+        hasUtilityUmbrella({
+          abilityId: 'statico',
+          heldItem: 'ombrello',
+          itemConsumedInBattle: true,
+          currentHp: 8,
+        }),
+      ).toBe(false);
+      expect(
+        hasUtilityUmbrella({
+          abilityId: 'statico',
+          heldItem: 'avanzi',
+          currentHp: 8,
+        }),
+      ).toBe(false);
+      expect(hasUtilityUmbrella(null)).toBe(false);
+    });
+
+    it('is never suppressed by Neutralizing Gas in getEffectiveWeatherForPokemon', () => {
+      const umbrellaMon: WeatherContextPokemon = {
+        nickname: 'Blissey',
+        abilityId: 'statico',
+        heldItem: 'ombrello',
+        currentHp: 10,
+      };
+      const weezing: WeatherContextPokemon = {
+        nickname: 'Weezing',
+        abilityId: 'gas-reagente',
+        currentHp: 8,
+      };
+      expect(
+        getEffectiveWeatherForPokemon('sunny', {
+          subject: umbrellaMon,
+          activePokemon: [umbrellaMon, weezing],
+        }),
+      ).toBe('none');
+      expect(
+        getEffectiveWeatherForPokemon('rain', {
+          subject: umbrellaMon,
+          activePokemon: [umbrellaMon, weezing],
+        }),
+      ).toBe('none');
+      expect(
+        getEffectiveWeatherForPokemon('hail', {
+          subject: umbrellaMon,
+          activePokemon: [umbrellaMon, weezing],
+        }),
+      ).toBe('none');
+    });
+  });
+
+  describe('Neutralizing Gas regression tests for weather hazards and end-of-round damage', () => {
+    const alwaysFailRng = () => 0.01;
+    const weezing: WeatherContextPokemon = {
+      nickname: 'Weezing',
+      abilityId: 'gas-reagente',
+      currentHp: 8,
+    };
+    const faintedWeezing: WeatherContextPokemon = {
+      nickname: 'Weezing',
+      abilityId: 'gas-reagente',
+      currentHp: 0,
+    };
+
+    function makeHazardMon(
+      overrides: Partial<
+        Pick<
+          PokemonInstance,
+          | 'nickname'
+          | 'currentHp'
+          | 'attributes'
+          | 'abilityId'
+          | 'volatileAbilityId'
+          | 'heldItem'
+          | 'itemKnockedOff'
+          | 'itemConsumedInBattle'
+        >
+      > = {},
+    ) {
+      return {
+        nickname: 'TestMon',
+        currentHp: 8,
+        abilityId: 'statico',
+        attributes: {
+          strength: 3,
+          dexterity: 2,
+          vitality: 2,
+          special: 3,
+          insight: 3,
+        },
+        ...overrides,
+      };
+    }
+
+    it('rollExtremeWeatherStartOfRoundHazard suppresses Levitate under strong-winds when Gas Reagente is active', () => {
+      const gengarIt = makeHazardMon({
+        nickname: 'Gengar',
+        abilityId: 'levitazione',
+      });
+      const gengarEn = makeHazardMon({
+        nickname: 'GengarEN',
+        abilityId: 'levitate',
+      });
+
+      // Without Neutralizing Gas, Levitate avoids strong-winds hazard
+      expect(
+        rollExtremeWeatherStartOfRoundHazard(
+          'strong-winds',
+          gengarIt,
+          ['Ghost'],
+          alwaysFailRng,
+        ).checked,
+      ).toBe(false);
+
+      // With active Neutralizing Gas, Levitate is suppressed and hazard triggers
+      const suppressedIt = rollExtremeWeatherStartOfRoundHazard(
+        'strong-winds',
+        gengarIt,
+        ['Ghost'],
+        alwaysFailRng,
+        { activePokemon: [gengarIt, weezing] },
+      );
+      expect(suppressedIt.checked).toBe(true);
+      expect(suppressedIt.triggered).toBe(true);
+      expect(suppressedIt.damage).toBe(2);
+
+      const suppressedEn = rollExtremeWeatherStartOfRoundHazard(
+        'strong-winds',
+        gengarEn,
+        ['Ghost'],
+        alwaysFailRng,
+        { activePokemon: [gengarEn, weezing] },
+      );
+      expect(suppressedEn.checked).toBe(true);
+      expect(suppressedEn.triggered).toBe(true);
+
+      // Fainted Neutralizing Gas does NOT suppress Levitate
+      expect(
+        rollExtremeWeatherStartOfRoundHazard(
+          'strong-winds',
+          gengarIt,
+          ['Ghost'],
+          alwaysFailRng,
+          { activePokemon: [gengarIt, faintedWeezing] },
+        ).checked,
+      ).toBe(false);
+
+      // masterOverride still skips the hazard even with Neutralizing Gas
+      expect(
+        rollExtremeWeatherStartOfRoundHazard(
+          'strong-winds',
+          gengarIt,
+          ['Ghost'],
+          alwaysFailRng,
+          { activePokemon: [gengarIt, weezing], masterOverride: true },
+        ).checked,
+      ).toBe(false);
+    });
+
+    it('rollExtremeWeatherStartOfRoundHazard suppresses Magic Guard when Gas Reagente is active', () => {
+      const clefable = makeHazardMon({
+        nickname: 'Clefable',
+        abilityId: 'magicscudo',
+      });
+
+      expect(
+        rollExtremeWeatherStartOfRoundHazard(
+          'harsh-sunlight',
+          clefable,
+          ['Fairy'],
+          alwaysFailRng,
+        ).checked,
+      ).toBe(false);
+
+      const suppressedSun = rollExtremeWeatherStartOfRoundHazard(
+        'harsh-sunlight',
+        clefable,
+        ['Fairy'],
+        alwaysFailRng,
+        { activePokemon: [clefable, weezing] },
+      );
+      expect(suppressedSun.checked).toBe(true);
+      expect(suppressedSun.triggered).toBe(true);
+      expect(suppressedSun.damage).toBe(2);
+
+      const suppressedRain = rollExtremeWeatherStartOfRoundHazard(
+        'heavy-rain',
+        clefable,
+        ['Fairy'],
+        alwaysFailRng,
+        { activePokemon: [clefable, weezing] },
+      );
+      expect(suppressedRain.checked).toBe(true);
+      expect(suppressedRain.triggered).toBe(true);
+
+      expect(
+        rollExtremeWeatherStartOfRoundHazard(
+          'harsh-sunlight',
+          clefable,
+          ['Fairy'],
+          alwaysFailRng,
+          { activePokemon: [clefable, faintedWeezing] },
+        ).checked,
+      ).toBe(false);
+    });
+
+    it('getWeatherEndOfRoundDamage suppresses Magic Guard, Overcoat, and weather-immunity abilities under Gas Reagente', () => {
+      const sandAbilities = [
+        'magicscudo',
+        'copricapo',
+        'overcoat',
+        'silicoforza',
+        'remasabbia',
+        'sabbiavelo',
+      ];
+      for (const ab of sandAbilities) {
+        const mon = makeHazardMon({ abilityId: ab });
+        expect(
+          getWeatherEndOfRoundDamage('sandstorm', mon, ['Normal'], {
+            hasSpecies: true,
+          }).damage,
+        ).toBe(0);
+        expect(
+          getWeatherEndOfRoundDamage('sandstorm', mon, ['Normal'], {
+            hasSpecies: true,
+            activePokemon: [mon, weezing],
+          }).damage,
+        ).toBe(1);
+        expect(
+          getWeatherEndOfRoundDamage('sandstorm', mon, ['Normal'], {
+            hasSpecies: true,
+            activePokemon: [mon, faintedWeezing],
+          }).damage,
+        ).toBe(0);
+      }
+
+      const hailAbilities = [
+        'magicscudo',
+        'copricapo',
+        'corpogelo',
+        'spalaneve',
+        'mantelneve',
+        'scendineve',
+      ];
+      for (const ab of hailAbilities) {
+        const mon = makeHazardMon({ abilityId: ab });
+        expect(
+          getWeatherEndOfRoundDamage('hail', mon, ['Normal'], {
+            hasSpecies: true,
+          }).damage,
+        ).toBe(0);
+        expect(
+          getWeatherEndOfRoundDamage('hail', mon, ['Normal'], {
+            hasSpecies: true,
+            activePokemon: [mon, weezing],
+          }).damage,
+        ).toBe(1);
+        expect(
+          getWeatherEndOfRoundDamage('hail', mon, ['Normal'], {
+            hasSpecies: true,
+            activePokemon: [mon, faintedWeezing],
+          }).damage,
+        ).toBe(0);
+      }
+
+      // Safety Goggles (item) and natural type immunities remain unaffected by Neutralizing Gas
+      const gogglesMon = makeHazardMon({ heldItem: 'visierantisabbia' });
+      expect(
+        getWeatherEndOfRoundDamage('sandstorm', gogglesMon, ['Normal'], {
+          hasSpecies: true,
+          activePokemon: [gogglesMon, weezing],
+        }).damage,
+      ).toBe(0);
+      expect(
+        getWeatherEndOfRoundDamage('sandstorm', makeHazardMon(), ['Rock'], {
+          hasSpecies: true,
+          activePokemon: [weezing],
+        }).damage,
+      ).toBe(0);
+      expect(
+        getWeatherEndOfRoundDamage('hail', makeHazardMon(), ['Ice'], {
+          hasSpecies: true,
+          activePokemon: [weezing],
+        }).damage,
+      ).toBe(0);
     });
   });
 });

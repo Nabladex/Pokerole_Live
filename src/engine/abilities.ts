@@ -1364,8 +1364,11 @@ export function resolveEntryAbilityApplication(
  * burn/poison ticks, move recoil, Life Orb, Rocky Helmet/Rough Skin/Iron Barbs,
  * Leech Seed, Ghost Curse, trapping ticks).
  */
-export function isImmuneToIndirectDamage(source?: AbilitySource): boolean {
-  return hasAbility(source, 'magic-guard', 'magicscudo', 'magiscudo');
+export function isImmuneToIndirectDamage(
+  source?: AbilitySource,
+  fieldContext?: AbilityFieldContext,
+): boolean {
+  return getEffectiveAbilityId(source, fieldContext) === 'magic-guard';
 }
 
 export interface StatChangeWithAbilitiesInput {
