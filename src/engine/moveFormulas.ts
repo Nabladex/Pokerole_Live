@@ -2232,6 +2232,7 @@ export function clearSwitchResetVolatiles(
   delete cleaned.bladeFormeActive;
   delete cleaned.emergencyExitTriggered;
   delete cleaned.lastDamageTakenThisRound;
+  delete cleaned.dynamaxExtraHp;
 
   if (!preserveBatonPass) {
     delete cleaned.isSeeded;

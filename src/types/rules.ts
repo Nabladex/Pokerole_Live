@@ -272,6 +272,12 @@ export interface BattlefieldState extends MasterBattleOptions {
   ballFetchTriggeredByRefIds?: string[];
   transformsByRefId?: Record<string, ActiveTransformation | null>;
   mustRechargeByRefId?: Record<string, boolean>;
+  dynamaxUsedInBattle?: boolean;
+  dynamaxUsedByTrainerId?: Record<string, boolean>;
+  teraUsedInBattle?: boolean;
+  teraUsedByTrainerId?: Record<string, boolean>;
+  zMoveUsedInBattle?: boolean;
+  zMoveUsedByTrainerId?: Record<string, boolean>;
   trickRoomActive?: boolean;
   weatherRoundsLeft?: number;
   terrainRoundsLeft?: number;

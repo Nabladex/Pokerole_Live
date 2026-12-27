@@ -724,6 +724,7 @@ describe('buildCombatantTransformPatch', () => {
     });
     expect(attackerPatch).toEqual({
       attackerTransform: nextTera,
+      teraUsedInBattle: true,
       transformsByRefId: {
         'other-1': existingOther,
         'atk-1': nextTera,
@@ -738,6 +739,7 @@ describe('buildCombatantTransformPatch', () => {
     });
     expect(defenderPatch).toEqual({
       defenderTransform: nextTera,
+      teraUsedInBattle: true,
       transformsByRefId: {
         'other-1': existingOther,
         'def-1': nextTera,
@@ -752,8 +754,70 @@ describe('buildCombatantTransformPatch', () => {
     });
     expect(noRefPatch).toEqual({
       attackerTransform: nextTera,
+      teraUsedInBattle: true,
     });
     expect('transformsByRefId' in noRefPatch).toBe(false);
+  });
+
+  it('persists battle-wide usage flags and per-Trainer maps for Dynamax, Gigamax, Tera, and Z-Moves', () => {
+    const bf: BattlefieldState = {
+      ...createEmptyBattlefield(),
+      dynamaxUsedByTrainerId: { 'player-existing': true },
+      teraUsedByTrainerId: { 'player-existing': true },
+      zMoveUsedByTrainerId: { 'player-existing': true },
+    };
+
+    const dynPatch = buildCombatantTransformPatch({
+      battlefield: bf,
+      slot: 'attacker',
+      refId: 'p1:mon-1',
+      transform: { kind: 'dynamax', roundsRemaining: 3, dynamaxHpBonus: 10 },
+      trainerId: 'player-1',
+    });
+    expect(dynPatch.dynamaxUsedInBattle).toBe(true);
+    expect(dynPatch.dynamaxUsedByTrainerId).toEqual({
+      'player-existing': true,
+      'player-1': true,
+    });
+
+    const gigaPatch = buildCombatantTransformPatch({
+      battlefield: bf,
+      slot: 'attacker',
+      refId: 'p1:mon-1',
+      transform: { kind: 'gigamax', roundsRemaining: 3, dynamaxHpBonus: 12 },
+      trainerId: 'player-2',
+    });
+    expect(gigaPatch.dynamaxUsedInBattle).toBe(true);
+    expect(gigaPatch.dynamaxUsedByTrainerId).toEqual({
+      'player-existing': true,
+      'player-2': true,
+    });
+
+    const teraPatch = buildCombatantTransformPatch({
+      battlefield: bf,
+      slot: 'attacker',
+      refId: 'p1:mon-1',
+      transform: { kind: 'terastallize', teraType: 'Electric' },
+      trainerId: 'player-1',
+    });
+    expect(teraPatch.teraUsedInBattle).toBe(true);
+    expect(teraPatch.teraUsedByTrainerId).toEqual({
+      'player-existing': true,
+      'player-1': true,
+    });
+
+    const zPatch = buildCombatantTransformPatch({
+      battlefield: bf,
+      slot: 'attacker',
+      refId: 'p1:mon-1',
+      transform: { kind: 'none', zMoveUsed: true, synchroUsed: false },
+      trainerId: 'player-1',
+    });
+    expect(zPatch.zMoveUsedInBattle).toBe(true);
+    expect(zPatch.zMoveUsedByTrainerId).toEqual({
+      'player-existing': true,
+      'player-1': true,
+    });
   });
 });
 

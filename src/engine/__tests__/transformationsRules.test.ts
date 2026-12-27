@@ -3,6 +3,8 @@ import itemsData from '../../../public/data/items.json';
 import movesData from '../../../public/data/moves.json';
 import pokedexData from '../../../public/data/pokedex.json';
 import { createPokemonFromSpecies } from '../leveling';
+import { clearSwitchResetVolatiles } from '../moveFormulas';
+import { executeManualNewDayTick, runCampRest } from '../outOfCombat';
 import {
   calculateDerivedStats,
   getEffectivePhysicalAttribute,
@@ -720,6 +722,166 @@ describe('Corebook v3.0 transformation limits, Gigamax non-stacking, Willpower, 
         ]);
         expect(res.updatedPokemon.flinched).toBe(true);
       }
+    });
+  });
+
+  describe('Terastallization battle-wide limits, faint guard, and Master Override parity', () => {
+    const pikachuSpecies = speciesMap.pikachu;
+    const pikachu = createPokemonFromSpecies(
+      pikachuSpecies,
+      'starter',
+      {},
+    );
+    const trainer = normalizeTrainer({
+      name: 'Ash',
+      rank: 'starter',
+      currentWill: 5,
+    });
+
+    it('rejects fainted Pokémon and enforces teraUsedInBattle / teraUsedByTrainerId unless allowFree is true', () => {
+      const fainted = { ...pikachu, currentHp: 0, currentWill: 3 };
+      const faintedRes = activateTerastallize('Fire', undefined, {
+        pokemon: fainted,
+        trainer,
+      });
+      expect(faintedRes.ok).toBe(false);
+      expect(faintedRes.willSpent).toBe(0);
+      expect(faintedRes.messageIt).toContain('svenuto');
+
+      const bfWithTrainerA = {
+        terrain: 'none' as const,
+        attackerHazards: [],
+        defenderHazards: [],
+        attackerScreens: [],
+        defenderScreens: [],
+        teraUsedInBattle: true,
+        teraUsedByTrainerId: { 'trainer-a': true },
+      };
+
+      const blockedRes = activateTerastallize('Fire', undefined, {
+        pokemon: { ...pikachu, currentHp: 6, currentWill: 3 },
+        trainer,
+        battlefield: bfWithTrainerA,
+        trainerId: 'trainer-a',
+      });
+      expect(blockedRes.ok).toBe(false);
+      expect(blockedRes.willSpent).toBe(0);
+      expect(blockedRes.warningIt).toContain('Teracristallizzazione già utilizzata');
+
+      // Different trainer is not blocked by trainer-a's map entry
+      const otherTrainerRes = activateTerastallize('Fire', undefined, {
+        pokemon: { ...pikachu, currentHp: 6, currentWill: 3 },
+        trainer,
+        battlefield: bfWithTrainerA,
+        trainerId: 'trainer-b',
+      });
+      expect(otherTrainerRes.ok).toBe(true);
+      expect(otherTrainerRes.willSpent).toBe(1);
+      expect(otherTrainerRes.updatedPokemon?.currentWill).toBe(2);
+
+      // Master override bypasses battle-wide limit with soft warning and 0 Will spent
+      const overrideRes = activateTerastallize('Fire', undefined, {
+        pokemon: { ...pikachu, currentHp: 6, currentWill: 0 },
+        trainer,
+        battlefield: bfWithTrainerA,
+        trainerId: 'trainer-a',
+        allowFree: true,
+      });
+      expect(overrideRes.ok).toBe(true);
+      expect(overrideRes.willSpent).toBe(0);
+      expect(overrideRes.warningIt).toContain('Override Master');
+    });
+
+    it('getAvailableTransformations blocks teraAlreadyUsed only when !allowFree', () => {
+      const teraTrainer = normalizeTrainer({
+        ...trainer,
+        inventory: { terasfera: 1 },
+      });
+      const bf = {
+        terrain: 'none' as const,
+        attackerHazards: [],
+        defenderHazards: [],
+        attackerScreens: [],
+        defenderScreens: [],
+        teraUsedInBattle: true,
+        teraUsedByTrainerId: { 'trainer-a': true },
+      };
+
+      const blocked = getAvailableTransformations(
+        teraTrainer,
+        pikachu,
+        speciesMap.pikachu,
+        [],
+        { battlefield: bf, trainerId: 'trainer-a' },
+      );
+      expect(blocked.terastallize.available).toBe(false);
+
+      const allowedOverride = getAvailableTransformations(
+        teraTrainer,
+        pikachu,
+        speciesMap.pikachu,
+        [],
+        {
+          battlefield: bf,
+          trainerId: 'trainer-a',
+          allowFreeTransformations: true,
+        },
+      );
+      expect(allowedOverride.terastallize.available).toBe(true);
+      expect(allowedOverride.terastallize.warningIt).toContain('Override Master');
+    });
+
+    it('clears zMoveUsedToday via delete on full-day rest and executeManualNewDayTick, and deletes dynamaxExtraHp in clearSwitchResetVolatiles', () => {
+      const usedTrainer: Trainer = {
+        ...trainer,
+        zMoveUsedToday: true,
+      };
+
+      const shortRest = runCampRest(
+        usedTrainer,
+        [pikachu],
+        speciesMap,
+        'videogame',
+        false,
+        { hours: 8 },
+      );
+      expect(shortRest.updatedTrainer.zMoveUsedToday).toBe(true);
+
+      const fullDayRest = runCampRest(
+        usedTrainer,
+        [pikachu],
+        speciesMap,
+        'videogame',
+        false,
+        { hours: 24 },
+      );
+      expect('zMoveUsedToday' in fullDayRest.updatedTrainer).toBe(false);
+
+      const newDay = executeManualNewDayTick({
+        trainer: usedTrainer,
+        team: [pikachu],
+        speciesMap,
+        options: {
+          days: 1,
+          applyLongRest: false,
+          rechargeKeyStone: false,
+          healLethalDamage: false,
+          consumeRations: false,
+          advanceDaycare: false,
+          advanceEggs: false,
+          triggerHoneyGather: false,
+          triggerRegenerator: false,
+          triggerPickup: false,
+        },
+      });
+      expect('zMoveUsedToday' in newDay.trainer).toBe(false);
+
+      const maxMon: PokemonInstance = {
+        ...pikachu,
+        dynamaxExtraHp: 12,
+      };
+      const cleaned = clearSwitchResetVolatiles(maxMon);
+      expect('dynamaxExtraHp' in cleaned).toBe(false);
     });
   });
 });

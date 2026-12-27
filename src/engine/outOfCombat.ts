@@ -468,6 +468,7 @@ export function runCampRest(
       statuses: [],
       megaCharges: MAX_MEGA_KEYSTONE_CHARGES,
     };
+    delete updatedTrainer.zMoveUsedToday;
     const updatedTeam = team.map((p) => {
       const sp = speciesMap[p.speciesId];
       if (!sp) return p;
@@ -517,6 +518,9 @@ export function runCampRest(
 
   const updatedTrainer: Trainer = {
     ...trainer,
+    ...(trainerInput.zMoveUsedToday && !isFullDayRest
+      ? { zMoveUsedToday: true }
+      : {}),
     currentHp: nextTrHp,
     currentWill: isMultiDayRest
       ? trDerived.maxWill
@@ -524,6 +528,9 @@ export function runCampRest(
     statuses: trainer.statuses ?? [],
     megaCharges: isFullDayRest ? MAX_MEGA_KEYSTONE_CHARGES : trainer.megaCharges,
   };
+  if (isFullDayRest) {
+    delete updatedTrainer.zMoveUsedToday;
+  }
 
   const updatedTeam = team.map((p) => {
     const sp = speciesMap[p.speciesId];
@@ -1070,11 +1077,17 @@ export function runPokemonCenterRest(
     ...(trainerInput.openPotionUnits
       ? { openPotionUnits: { ...trainerInput.openPotionUnits } }
       : {}),
+    ...(trainerInput.zMoveUsedToday && !nextDay
+      ? { zMoveUsedToday: true }
+      : {}),
     currentHp: trDerived.maxHp,
     currentWill: trDerived.maxWill,
     statuses: [],
     megaCharges: MAX_MEGA_KEYSTONE_CHARGES,
   };
+  if (nextDay) {
+    delete updatedTrainer.zMoveUsedToday;
+  }
 
   let lockedCount = 0;
   const updatedTeam = team.map((p) => {
@@ -1906,9 +1919,13 @@ export function executeManualNewDayTick(input: {
   let restApplied = false;
   let keyStoneRecharged = false;
 
-  // Corebook v3.0 [p. 122, 128]: clear Pozione Max / Ricarica Totale heal lock
-  // and decrement 30-day active vitamin timers when at least 1 day passes.
+  // Corebook v3.0 [p. 122, 128, 626]: clear Pozione Max / Ricarica Totale heal lock,
+  // daily Z-Move usage flag, and decrement 30-day active vitamin timers when at least 1 day passes.
   if (safeDays > 0) {
+    if (trainer.zMoveUsedToday) {
+      trainer = { ...trainer };
+      delete trainer.zMoveUsedToday;
+    }
     const advanceDailyItemTimers = (p: PokemonInstance): PokemonInstance => {
       let changed = false;
       let next: PokemonInstance = p;

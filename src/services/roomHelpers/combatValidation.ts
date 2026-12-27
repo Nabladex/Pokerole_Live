@@ -114,6 +114,12 @@ export const PLAYER_ALLOWED_COMBAT_HIT_BATTLEFIELD_KEYS: ReadonlySet<
   'attackerTransform',
   'transformsByRefId',
   'mustRechargeByRefId',
+  'dynamaxUsedInBattle',
+  'dynamaxUsedByTrainerId',
+  'teraUsedInBattle',
+  'teraUsedByTrainerId',
+  'zMoveUsedInBattle',
+  'zMoveUsedByTrainerId',
 ]);
 
 export const PLAYER_ALLOWED_COMBAT_ARENA_PATCH_KEYS: ReadonlySet<
@@ -623,13 +629,53 @@ export function isAllowedPlayerSideSwitchIds(
   return true;
 }
 
+const BATTLE_WIDE_USAGE_FLAG_KEYS: ReadonlySet<keyof BattlefieldState> =
+  new Set(['dynamaxUsedInBattle', 'teraUsedInBattle', 'zMoveUsedInBattle']);
+
+const BATTLE_WIDE_USAGE_MAP_KEYS: ReadonlySet<keyof BattlefieldState> = new Set(
+  ['dynamaxUsedByTrainerId', 'teraUsedByTrainerId', 'zMoveUsedByTrainerId'],
+);
+
+function isAllowedPlayerBattleUsageMapChange(
+  prevValue: unknown,
+  nextValue: unknown,
+  playerId: string | null | undefined,
+): boolean {
+  if (!playerId || !isPlainObject(nextValue)) return false;
+  if (
+    Object.getOwnPropertyNames(nextValue).some((k) =>
+      FORBIDDEN_LIVE_BATTLE_PATCH_KEYS.has(k),
+    )
+  ) {
+    return false;
+  }
+  const prevMap = isPlainObject(prevValue) ? prevValue : {};
+  const allKeys = new Set([
+    ...Object.keys(prevMap),
+    ...Object.keys(nextValue),
+  ]);
+  for (const key of allKeys) {
+    if (key === playerId) {
+      if (!areBattlefieldValuesEqual(prevMap[key], nextValue[key])) {
+        if (nextValue[key] !== true) return false;
+      }
+      continue;
+    }
+    if (!areBattlefieldValuesEqual(prevMap[key], nextValue[key])) {
+      return false;
+    }
+  }
+  return true;
+}
+
 /**
  * Shared client + Master validation policy for player battlefield patches.
  *
  * Non-Master players may ONLY submit:
  * 1. Self-owned `allySideIds` / `foeSideIds` slot switches.
  * 2. Self-owned `attackerTransform` (with optional `transformsByRefId` where
- *    only the owned `attackerId` entry is modified).
+ *    only the owned `attackerId` entry is modified, plus battle-wide usage
+ *    flags/maps scoped strictly to the player's own `playerId`).
  */
 export function isAllowedPlayerBattlefieldPatchInRoomDoc(
   context: PlayerCombatValidationContext,
@@ -680,11 +726,15 @@ export function isAllowedPlayerBattlefieldPatchInRoomDoc(
     return true;
   }
 
-  // 2. Scoped self-owned attackerTransform (and matching transformsByRefId entry) updates
+  // 2. Scoped self-owned attackerTransform (and matching transformsByRefId / battle-wide usage) updates
   const isAttackerTransformOnly =
     definedKeys.includes('attackerTransform') &&
     definedKeys.every(
-      (k) => k === 'attackerTransform' || k === 'transformsByRefId',
+      (k) =>
+        k === 'attackerTransform' ||
+        k === 'transformsByRefId' ||
+        BATTLE_WIDE_USAGE_FLAG_KEYS.has(k) ||
+        BATTLE_WIDE_USAGE_MAP_KEYS.has(k),
     );
   if (isAttackerTransformOnly) {
     const attackerId = arena?.attackerId ?? null;
@@ -727,6 +777,27 @@ export function isAllowedPlayerBattlefieldPatchInRoomDoc(
         ) {
           return false;
         }
+      }
+    }
+    for (const flagKey of BATTLE_WIDE_USAGE_FLAG_KEYS) {
+      const nextVal = patch[flagKey];
+      if (nextVal === undefined) continue;
+      const prevVal = currentBf?.[flagKey];
+      if (!areBattlefieldValuesEqual(prevVal, nextVal) && nextVal !== true) {
+        return false;
+      }
+    }
+    for (const mapKey of BATTLE_WIDE_USAGE_MAP_KEYS) {
+      const nextVal = patch[mapKey];
+      if (nextVal === undefined) continue;
+      if (
+        !isAllowedPlayerBattleUsageMapChange(
+          currentBf?.[mapKey],
+          nextVal,
+          context.playerId,
+        )
+      ) {
+        return false;
       }
     }
     return true;
@@ -813,6 +884,40 @@ export function sanitizePlayerCombatBattlefield<
         ) {
           return { ok: false };
         }
+      }
+    } else if (
+      BATTLE_WIDE_USAGE_FLAG_KEYS.has(key as keyof BattlefieldState)
+    ) {
+      const attackerId = context.roomDoc?.arena?.attackerId ?? null;
+      if (
+        !attackerId ||
+        !isPokemonOwnedByPlayerInRoomDoc(
+          context.roomDoc,
+          context.playerId,
+          attackerId,
+        ) ||
+        value !== true
+      ) {
+        return { ok: false };
+      }
+    } else if (
+      BATTLE_WIDE_USAGE_MAP_KEYS.has(key as keyof BattlefieldState)
+    ) {
+      const attackerId = context.roomDoc?.arena?.attackerId ?? null;
+      if (
+        !attackerId ||
+        !isPokemonOwnedByPlayerInRoomDoc(
+          context.roomDoc,
+          context.playerId,
+          attackerId,
+        ) ||
+        !isAllowedPlayerBattleUsageMapChange(
+          currentValue,
+          value,
+          context.playerId,
+        )
+      ) {
+        return { ok: false };
       }
     } else if (key === 'mustRechargeByRefId') {
       if (!isPlainObject(value)) {

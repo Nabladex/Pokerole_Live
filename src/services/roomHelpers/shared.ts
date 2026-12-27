@@ -619,6 +619,12 @@ export function createClearedBattlefield(
   delete record.defenderTransform;
   delete record.transformsByRefId;
   delete record.mustRechargeByRefId;
+  delete record.dynamaxUsedInBattle;
+  delete record.dynamaxUsedByTrainerId;
+  delete record.teraUsedInBattle;
+  delete record.teraUsedByTrainerId;
+  delete record.zMoveUsedInBattle;
+  delete record.zMoveUsedByTrainerId;
   delete record.attackerCover;
   delete record.defenderCover;
   delete record.envChallenge;

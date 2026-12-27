@@ -327,6 +327,8 @@ function createFieldAndSessionHarness(overrides: {
     switchArenaActiveSlots: vi.fn(),
     swapArenaCombatants: vi.fn(),
     updateArenaBattlefield: vi.fn(),
+    resetArenaEncounter: vi.fn(),
+    mutateCombatantPokemon: vi.fn(),
     switchRoomArenaSlots: vi.fn(async (_params: unknown) => true),
     swapRoomCombatants: vi.fn(async () => true),
     updateRoomBattlefield: vi.fn(async (_patch: unknown) => true),
@@ -343,7 +345,7 @@ function createFieldAndSessionHarness(overrides: {
     switchArenaActiveSlots: mocks.switchArenaActiveSlots,
     swapArenaCombatants: mocks.swapArenaCombatants,
     updateArenaBattlefield: mocks.updateArenaBattlefield,
-    resetArenaEncounter: vi.fn(),
+    resetArenaEncounter: mocks.resetArenaEncounter,
     setArenaBattleFormation: vi.fn(),
     enqueueEntryAbilityPrompts: vi.fn(),
     applyEntryAbilityPrompt: vi.fn(),
@@ -420,7 +422,7 @@ function createFieldAndSessionHarness(overrides: {
     setClashDamageApplied: vi.fn(),
     resolvedMoveTargets: null,
     attackerDerived: null,
-    mutateCombatantPokemon: vi.fn(),
+    mutateCombatantPokemon: mocks.mutateCombatantPokemon,
     logCombatEvent: vi.fn(),
     restoreIceFaceOnHail: vi.fn(),
     patchLiveBattle: vi.fn(),
@@ -595,5 +597,49 @@ describe('handleSelectSlotAsAttacker', () => {
     expect(mocks.switchRoomArenaSlots).not.toHaveBeenCalled();
     expect(mocks.updateArenaBattlefield).not.toHaveBeenCalled();
     expect(mocks.switchArenaActiveSlots).not.toHaveBeenCalled();
+  });
+
+  it('handleResetBattle deletes dynamaxExtraHp and clamps legacy HP for active Dynamax/Gigamax combatants', () => {
+    const dynMon = {
+      ...makeMon('ally-1', 'pikachu', 'Sparky', 6),
+      dynamaxExtraHp: 12,
+    };
+    const gigaMon = {
+      ...makeMon('foe-1', 'rattata', 'Rattata Max', 20),
+      dynamaxExtraHp: 14,
+    };
+
+    const mutated: Record<string, PokemonInstance> = {};
+    const { controller, mocks } = createFieldAndSessionHarness({
+      isLive: false,
+      attackerRefId: 'ally-1',
+      defenderRefId: 'foe-1',
+      combatantsById: {
+        'ally-1': dynMon,
+        'foe-1': gigaMon,
+      },
+      activeBattlefield: {
+        attackerTransform: { kind: 'dynamax', roundsRemaining: 2, dynamaxHpBonus: 12 },
+        defenderTransform: { kind: 'gigamax', roundsRemaining: 1, dynamaxHpBonus: 14 },
+        transformsByRefId: {
+          'ally-1': { kind: 'dynamax', roundsRemaining: 2, dynamaxHpBonus: 12 },
+          'foe-1': { kind: 'gigamax', roundsRemaining: 1, dynamaxHpBonus: 14 },
+        },
+      },
+    });
+    mocks.mutateCombatantPokemon.mockImplementation(
+      (refId: string, updater: (p: PokemonInstance) => PokemonInstance) => {
+        const src = refId === 'ally-1' ? dynMon : gigaMon;
+        mutated[refId] = updater(src);
+      },
+    );
+
+    controller.handleResetEncounterUnified();
+
+    expect(mutated['ally-1']).toBeDefined();
+    expect('dynamaxExtraHp' in mutated['ally-1']).toBe(false);
+    expect(mutated['foe-1']).toBeDefined();
+    expect('dynamaxExtraHp' in mutated['foe-1']).toBe(false);
+    expect(mocks.resetArenaEncounter).toHaveBeenCalledTimes(1);
   });
 });

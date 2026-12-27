@@ -830,4 +830,131 @@ describe('useArenaOneTapHitResolution — offline mode fallback', () => {
       'replaceCombatantPokemon(attackerRefId, nextAttacker);',
     );
   });
+
+  it('routes single-target Z-Move through activateZMove, persists battle-wide flags and zMoveUsedToday, and deducts 3 Will Points on daily repeats unless allowFree is true', async () => {
+    const updateTrainer = vi.fn();
+    const { derived, spies } = buildDerivedMock({
+      isLive: false,
+      useZMoveNext: true,
+      effectiveDamageResult: null,
+      attacker: makePokemon('atk-1', 'Pikachu', { currentWill: 5 }),
+      trainer: {
+        name: 'Ash',
+        ageGroup: 'teen',
+        rank: 'starter',
+        nature: 'brave',
+        concept: 'Allenatore',
+        dexterity: 2,
+        strength: 2,
+        vitality: 2,
+        insight: 2,
+        throwSkill: 2,
+        money: 0,
+        badges: 0,
+        currentWill: 5,
+        zMoveUsedToday: true,
+      },
+      updateTrainer,
+      combatantOwnerById: { 'atk-1': 'local-player' },
+      data: {
+        speciesMap: {
+          pikachu: makeSpecies('pikachu'),
+          charmander: makeSpecies('charmander'),
+        },
+        movesMap: {},
+        itemsMap: {},
+        typeChart: {
+          Electric: {
+            weaknesses: [],
+            resistances: [],
+            immunities: [],
+          },
+          Normal: {
+            weaknesses: [],
+            resistances: [],
+            immunities: [],
+          },
+          Fire: {
+            weaknesses: [],
+            resistances: [],
+            immunities: [],
+          },
+        } as never,
+      } as unknown as ArenaDerivedState['data'],
+    });
+    spies.commitHitResolutionUnified.mockResolvedValueOnce({ ok: true });
+
+    const hook = renderHook(derived);
+    await hook.handleResolveHitOneTap();
+
+    expect(spies.commitHitResolutionUnified).toHaveBeenCalledTimes(1);
+    const payload = spies.commitHitResolutionUnified.mock.calls[0][0];
+    expect(payload.attackerPokemon?.currentWill).toBe(2);
+    expect(payload.arenaPatch?.battlefield?.zMoveUsedInBattle).toBe(true);
+    expect(payload.arenaPatch?.battlefield?.zMoveUsedByTrainerId).toEqual({
+      'local-player': true,
+    });
+    expect(updateTrainer).toHaveBeenCalledWith({
+      zMoveUsedToday: true,
+      currentWill: 2,
+    });
+    expect(spies.setUseZMoveNext).toHaveBeenCalledWith(false);
+
+    // Master override bypasses 3 Will repeat cost and battle-wide cap
+    const overrideUpdateTrainer = vi.fn();
+    const overrideMock = buildDerivedMock({
+      isLive: false,
+      useZMoveNext: true,
+      effectiveDamageResult: null,
+      attacker: makePokemon('atk-1', 'Pikachu', { currentWill: 1 }),
+      masterBattleOptions: {
+        allowFreeTransformations: true,
+        dynamaxSpotActive: false,
+        hideMoveEffectiveness: false,
+        freePokeballs: false,
+        lockManualPokedexAdd: false,
+      },
+      activeBattlefield: {
+        terrain: 'none',
+        attackerHazards: [],
+        defenderHazards: [],
+        attackerScreens: [],
+        defenderScreens: [],
+        zMoveUsedInBattle: true,
+        zMoveUsedByTrainerId: { 'local-player': true },
+      },
+      trainer: {
+        name: 'Ash',
+        ageGroup: 'teen',
+        rank: 'starter',
+        nature: 'brave',
+        concept: 'Allenatore',
+        dexterity: 2,
+        strength: 2,
+        vitality: 2,
+        insight: 2,
+        throwSkill: 2,
+        money: 0,
+        badges: 0,
+        currentWill: 1,
+        zMoveUsedToday: true,
+      },
+      updateTrainer: overrideUpdateTrainer,
+      combatantOwnerById: { 'atk-1': 'local-player' },
+      data: derived.data,
+    });
+    overrideMock.spies.commitHitResolutionUnified.mockResolvedValueOnce({
+      ok: true,
+    });
+
+    const overrideHook = renderHook(overrideMock.derived);
+    await overrideHook.handleResolveHitOneTap();
+
+    const overridePayload =
+      overrideMock.spies.commitHitResolutionUnified.mock.calls[0][0];
+    expect(overridePayload.attackerPokemon?.currentWill).toBe(1);
+    expect(overrideUpdateTrainer).toHaveBeenCalledWith({
+      zMoveUsedToday: true,
+    });
+  });
 });

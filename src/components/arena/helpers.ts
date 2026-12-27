@@ -669,12 +669,19 @@ export function resolveMasterOwnerLabelPure(params: {
 }
 
 export function buildCombatantTransformPatch(params: {
-  battlefield: Pick<BattlefieldState, 'transformsByRefId'>;
+  battlefield: Pick<
+    BattlefieldState,
+    | 'transformsByRefId'
+    | 'dynamaxUsedByTrainerId'
+    | 'teraUsedByTrainerId'
+    | 'zMoveUsedByTrainerId'
+  >;
   slot: 'attacker' | 'defender';
   refId?: string | null;
   transform: ActiveTransformation;
+  trainerId?: string | null;
 }): Partial<BattlefieldState> {
-  const { battlefield, slot, refId, transform } = params;
+  const { battlefield, slot, refId, transform, trainerId } = params;
   const patch: Partial<BattlefieldState> =
     slot === 'attacker'
       ? { attackerTransform: transform }
@@ -684,6 +691,33 @@ export function buildCombatantTransformPatch(params: {
       ...(battlefield.transformsByRefId ?? {}),
       [refId]: transform,
     };
+  }
+  if (transform.kind === 'dynamax' || transform.kind === 'gigamax') {
+    patch.dynamaxUsedInBattle = true;
+    if (trainerId) {
+      patch.dynamaxUsedByTrainerId = {
+        ...(battlefield.dynamaxUsedByTrainerId ?? {}),
+        [trainerId]: true,
+      };
+    }
+  }
+  if (transform.kind === 'terastallize') {
+    patch.teraUsedInBattle = true;
+    if (trainerId) {
+      patch.teraUsedByTrainerId = {
+        ...(battlefield.teraUsedByTrainerId ?? {}),
+        [trainerId]: true,
+      };
+    }
+  }
+  if (transform.zMoveUsed) {
+    patch.zMoveUsedInBattle = true;
+    if (trainerId) {
+      patch.zMoveUsedByTrainerId = {
+        ...(battlefield.zMoveUsedByTrainerId ?? {}),
+        [trainerId]: true,
+      };
+    }
   }
   return patch;
 }

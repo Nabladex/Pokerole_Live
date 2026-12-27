@@ -822,15 +822,23 @@ export function PlayerArenaShell({
       if (
         attacker &&
         attackerRefId &&
-        attackerDerived &&
         (prevTransform?.kind === 'dynamax' || prevTransform?.kind === 'gigamax')
       ) {
-        const clampedHp = Math.min(attacker.currentHp, attackerDerived.maxHp);
-        if (clampedHp !== attacker.currentHp) {
-          mutateCombatantPokemon(attackerRefId, (p) => ({
-            ...p,
-            currentHp: clampedHp,
-          }));
+        const maxHp = attackerDerived?.maxHp;
+        const needsClamp =
+          typeof maxHp === 'number' && attacker.currentHp > maxHp;
+        const hasExtraHp = typeof attacker.dynamaxExtraHp === 'number';
+        if (needsClamp || hasExtraHp) {
+          mutateCombatantPokemon(attackerRefId, (p) => {
+            const next: PokemonInstance = {
+              ...p,
+              ...(typeof maxHp === 'number' && p.currentHp > maxHp
+                ? { currentHp: maxHp }
+                : {}),
+            };
+            delete next.dynamaxExtraHp;
+            return next;
+          });
         }
       }
       const cleared = createEmptyTransformation();
@@ -854,37 +862,73 @@ export function PlayerArenaShell({
     },
     onActivateDynamax: (isGigamax: boolean) => {
       if (!attacker || !attackerSpecies || !attackerRefId) return;
+      const allowFree = Boolean(masterBattleOptions.allowFreeTransformations);
+      const trainerId = (isLive ? roomPlayerId : undefined) ?? 'local-player';
       const res = activateDynamax(
         attacker,
         attackerSpecies,
         activeDefenseMode,
         isGigamax,
         activeBattlefield.attackerTransform,
-      );
-      replaceCombatantPokemon(attackerRefId, res.updatedPokemon);
-      patchBattlefield(
-        buildCombatantTransformPatch({
+        {
           battlefield: activeBattlefield,
-          slot: 'attacker',
-          refId: attackerRefId,
-          transform: res.transform,
-        }),
+          trainerId,
+          allowFree,
+        },
       );
+      if (res.ok) {
+        replaceCombatantPokemon(attackerRefId, res.updatedPokemon);
+        patchBattlefield(
+          buildCombatantTransformPatch({
+            battlefield: activeBattlefield,
+            slot: 'attacker',
+            refId: attackerRefId,
+            transform: res.transform,
+            trainerId,
+          }),
+        );
+      }
       logCombatEvent('info', res.messageIt);
     },
     onActivateTera: (teraType: PokemonType) => {
+      const allowFree = Boolean(masterBattleOptions.allowFreeTransformations);
+      const trainerId = (isLive ? roomPlayerId : undefined) ?? 'local-player';
       const res = activateTerastallize(
         teraType,
         activeBattlefield.attackerTransform,
-      );
-      patchBattlefield(
-        buildCombatantTransformPatch({
+        {
+          ...(attacker ? { pokemon: attacker } : {}),
+          trainer: normPlayerTrainer,
           battlefield: activeBattlefield,
-          slot: 'attacker',
-          refId: attackerRefId,
-          transform: res.transform,
-        }),
+          trainerId,
+          allowFree,
+        },
       );
+      if (res.ok) {
+        if (
+          attackerRefId &&
+          res.updatedPokemon &&
+          res.updatedPokemon !== attacker
+        ) {
+          replaceCombatantPokemon(attackerRefId, res.updatedPokemon);
+        }
+        if (
+          res.updatedTrainer &&
+          res.updatedTrainer !== normPlayerTrainer &&
+          typeof res.updatedTrainer.currentWill === 'number'
+        ) {
+          updateTrainer({ currentWill: res.updatedTrainer.currentWill });
+        }
+        patchBattlefield(
+          buildCombatantTransformPatch({
+            battlefield: activeBattlefield,
+            slot: 'attacker',
+            refId: attackerRefId,
+            transform: res.transform,
+            trainerId,
+          }),
+        );
+      }
       logCombatEvent('info', res.messageIt);
     },
     onMorphosynchroCure: () => {

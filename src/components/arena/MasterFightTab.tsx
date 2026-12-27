@@ -2093,15 +2093,24 @@ export const MasterFightTab = memo(function MasterFightTab({
                         if (
                           attacker &&
                           attackerRefId &&
-                          attackerDerived &&
                           (prevTr?.kind === 'dynamax' || prevTr?.kind === 'gigamax')
                         ) {
-                          const clamped = Math.min(attacker.currentHp, attackerDerived.maxHp);
-                          if (clamped !== attacker.currentHp) {
-                            mutateCombatantPokemon(attackerRefId, (p) => ({
-                              ...p,
-                              currentHp: clamped,
-                            }));
+                          const maxHp = attackerDerived?.maxHp;
+                          const needsClamp =
+                            typeof maxHp === 'number' && attacker.currentHp > maxHp;
+                          const hasExtraHp =
+                            typeof attacker.dynamaxExtraHp === 'number';
+                          if (needsClamp || hasExtraHp) {
+                            mutateCombatantPokemon(attackerRefId, (p) => {
+                              const next: PokemonInstance = {
+                                ...p,
+                                ...(typeof maxHp === 'number' && p.currentHp > maxHp
+                                  ? { currentHp: maxHp }
+                                  : {}),
+                              };
+                              delete next.dynamaxExtraHp;
+                              return next;
+                            });
                           }
                         }
                         const cleared = createEmptyTransformation();
@@ -2190,26 +2199,44 @@ export const MasterFightTab = memo(function MasterFightTab({
                     activeBattlefield.attackerTransform?.kind === 'gigamax'
                   }
                   onClick={() => {
+                    const allowFree = Boolean(
+                      masterBattleOptions.allowFreeTransformations,
+                    );
+                    const trainerId = isLive
+                      ? attackerRefId?.includes(':')
+                        ? attackerRefId.slice(0, attackerRefId.indexOf(':'))
+                        : undefined
+                      : attacker.isWild
+                        ? 'wild'
+                        : 'local-player';
                     const res = activateDynamax(
                       attacker,
                       attackerSpecies,
                       activeDefenseMode,
                       false,
                       activeBattlefield.attackerTransform,
-                    );
-                    replaceCombatantPokemonByMode(
-                      isLive,
-                      attackerRefId,
-                      res.updatedPokemon,
-                    );
-                    patchBattlefield(
-                      buildCombatantTransformPatch({
+                      {
                         battlefield: activeBattlefield,
-                        slot: 'attacker',
-                        refId: attackerRefId,
-                        transform: res.transform,
-                      }),
+                        trainerId,
+                        allowFree,
+                      },
                     );
+                    if (res.ok) {
+                      replaceCombatantPokemonByMode(
+                        isLive,
+                        attackerRefId,
+                        res.updatedPokemon,
+                      );
+                      patchBattlefield(
+                        buildCombatantTransformPatch({
+                          battlefield: activeBattlefield,
+                          slot: 'attacker',
+                          refId: attackerRefId,
+                          transform: res.transform,
+                          trainerId,
+                        }),
+                      );
+                    }
                     logCombatEvent('info', res.messageIt);
                   }}
                   className="pr-btn-compact rounded-lg border border-[var(--pr-accent-crimson)]/45 bg-[var(--pr-accent-crimson)]/15 px-2.5 py-1 text-[11px] font-bold text-[var(--pr-accent-crimson-text)] hover:bg-[var(--pr-accent-crimson)]/25 disabled:opacity-40"
@@ -2223,26 +2250,44 @@ export const MasterFightTab = memo(function MasterFightTab({
                     activeBattlefield.attackerTransform?.kind === 'gigamax'
                   }
                   onClick={() => {
+                    const allowFree = Boolean(
+                      masterBattleOptions.allowFreeTransformations,
+                    );
+                    const trainerId = isLive
+                      ? attackerRefId?.includes(':')
+                        ? attackerRefId.slice(0, attackerRefId.indexOf(':'))
+                        : undefined
+                      : attacker.isWild
+                        ? 'wild'
+                        : 'local-player';
                     const res = activateDynamax(
                       attacker,
                       attackerSpecies,
                       activeDefenseMode,
                       true,
                       activeBattlefield.attackerTransform,
-                    );
-                    replaceCombatantPokemonByMode(
-                      isLive,
-                      attackerRefId,
-                      res.updatedPokemon,
-                    );
-                    patchBattlefield(
-                      buildCombatantTransformPatch({
+                      {
                         battlefield: activeBattlefield,
-                        slot: 'attacker',
-                        refId: attackerRefId,
-                        transform: res.transform,
-                      }),
+                        trainerId,
+                        allowFree,
+                      },
                     );
+                    if (res.ok) {
+                      replaceCombatantPokemonByMode(
+                        isLive,
+                        attackerRefId,
+                        res.updatedPokemon,
+                      );
+                      patchBattlefield(
+                        buildCombatantTransformPatch({
+                          battlefield: activeBattlefield,
+                          slot: 'attacker',
+                          refId: attackerRefId,
+                          transform: res.transform,
+                          trainerId,
+                        }),
+                      );
+                    }
                     logCombatEvent('info', res.messageIt);
                   }}
                   className="pr-btn-compact rounded-lg border border-[var(--pr-accent-crimson)]/45 bg-[var(--pr-accent-crimson)]/15 px-2.5 py-1 text-[11px] font-bold text-[var(--pr-accent-crimson-text)] hover:bg-[var(--pr-accent-crimson)]/25 disabled:opacity-40"
@@ -2273,18 +2318,57 @@ export const MasterFightTab = memo(function MasterFightTab({
                 <button
                   type="button"
                   onClick={() => {
+                    const allowFree = Boolean(
+                      masterBattleOptions.allowFreeTransformations,
+                    );
+                    const trainerId = isLive
+                      ? attackerRefId?.includes(':')
+                        ? attackerRefId.slice(0, attackerRefId.indexOf(':'))
+                        : undefined
+                      : attacker.isWild
+                        ? 'wild'
+                        : 'local-player';
                     const res = activateTerastallize(
                       teraSelect,
                       activeBattlefield.attackerTransform,
-                    );
-                    patchBattlefield(
-                      buildCombatantTransformPatch({
+                      {
+                        pokemon: attacker,
+                        trainer: resolvedNormalizedTrainer,
                         battlefield: activeBattlefield,
-                        slot: 'attacker',
-                        refId: attackerRefId,
-                        transform: res.transform,
-                      }),
+                        trainerId,
+                        allowFree,
+                      },
                     );
+                    if (res.ok) {
+                      if (
+                        res.updatedPokemon &&
+                        res.updatedPokemon !== attacker
+                      ) {
+                        replaceCombatantPokemonByMode(
+                          isLive,
+                          attackerRefId,
+                          res.updatedPokemon,
+                        );
+                      }
+                      if (
+                        res.updatedTrainer &&
+                        res.updatedTrainer !== resolvedNormalizedTrainer &&
+                        typeof res.updatedTrainer.currentWill === 'number'
+                      ) {
+                        updateTrainer({
+                          currentWill: res.updatedTrainer.currentWill,
+                        });
+                      }
+                      patchBattlefield(
+                        buildCombatantTransformPatch({
+                          battlefield: activeBattlefield,
+                          slot: 'attacker',
+                          refId: attackerRefId,
+                          transform: res.transform,
+                          trainerId,
+                        }),
+                      );
+                    }
                     logCombatEvent('info', res.messageIt);
                   }}
                   className="pr-btn-compact rounded-lg border border-[var(--pr-accent-sky)]/45 bg-[var(--pr-chip-sky-bg)] px-2.5 py-1 text-[11px] font-bold text-[var(--pr-accent-sky-text)] hover:bg-[var(--pr-accent-sky)]/25"

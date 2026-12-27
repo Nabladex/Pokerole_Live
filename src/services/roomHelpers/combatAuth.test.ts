@@ -12,6 +12,7 @@ import {
   type RoomDocument,
   type RoomPlayerEntry,
 } from './shared';
+import { isAllowedPlayerBattlefieldPatchInRoomDoc } from './combatValidation';
 
 const firestoreMocks = vi.hoisted(() => ({
   runTransaction: vi.fn(),
@@ -1289,5 +1290,54 @@ describe('Combat sanitizer strict allowlists and tampering regression suite', ()
     expect(multiBlockMatch).not.toBeNull();
     expect(multiBlockMatch![0]).toContain('payload.payload.keys().hasOnly([');
     expect(multiBlockMatch![0]).not.toContain("'attackerPatch'");
+  });
+
+  it('scopes battle-wide transformation usage maps in sanitizePlayerCombatBattlefield and isAllowedPlayerBattlefieldPatchInRoomDoc to the acting playerId only', () => {
+    const roomDoc = buildTamperTestRoom();
+    roomDoc.arena.battlefield = {
+      ...roomDoc.arena.battlefield!,
+      dynamaxUsedByTrainerId: { 'player-2': true },
+      teraUsedByTrainerId: { 'player-2': true },
+      zMoveUsedByTrainerId: { 'player-2': true },
+    };
+    const ctx = { roomDoc, playerId: 'player-1', role: 'player' as const };
+
+    // Valid: player-1 sets own key to true while preserving player-2's entry
+    const validSanitized = sanitizePlayerCombatBattlefield(ctx, {
+      attackerTransform: { kind: 'terastallize', teraType: 'Electric' },
+      teraUsedInBattle: true,
+      teraUsedByTrainerId: { 'player-2': true, 'player-1': true },
+    });
+    expect(validSanitized.ok).toBe(true);
+
+    expect(
+      isAllowedPlayerBattlefieldPatchInRoomDoc(ctx, {
+        attackerTransform: { kind: 'dynamax', roundsRemaining: 3 },
+        dynamaxUsedInBattle: true,
+        dynamaxUsedByTrainerId: { 'player-2': true, 'player-1': true },
+      }),
+    ).toBe(true);
+
+    // Invalid: player-1 attempts to mutate or clear player-2's entry
+    expect(
+      sanitizePlayerCombatBattlefield(ctx, {
+        teraUsedByTrainerId: { 'player-1': true },
+      }).ok,
+    ).toBe(false);
+
+    expect(
+      isAllowedPlayerBattlefieldPatchInRoomDoc(ctx, {
+        attackerTransform: { kind: 'terastallize', teraType: 'Fire' },
+        teraUsedByTrainerId: { 'player-2': false, 'player-1': true },
+      }),
+    ).toBe(false);
+
+    // Invalid: player-1 attempts to reset battle-wide flag to false
+    expect(
+      isAllowedPlayerBattlefieldPatchInRoomDoc(ctx, {
+        attackerTransform: { kind: 'none' },
+        zMoveUsedInBattle: false,
+      }),
+    ).toBe(false);
   });
 });
