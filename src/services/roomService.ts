@@ -6545,25 +6545,32 @@ export interface RestoreRoomSnapshotOptions {
   offloadMapAssets?: boolean;
   onAssetsUploaded?: (assets: RoomMapAssetDocument[]) => void;
   onAssetsDeleted?: (assetIds: string[]) => void;
+  onTransactionCommitted?: (deletedIntentIds: string[]) => void;
+}
+
+export interface RestoreRoomSnapshotResult {
+  ok: boolean;
+  playersRestoredCount: number;
+  error?: string;
+  committed: boolean;
+  deletedIntentIds: string[];
 }
 
 export async function restoreRoomFromSnapshotTransaction(
   roomCode: string,
   snapshot: LiveRoomCampaignSnapshot,
   options?: RestoreRoomSnapshotOptions,
-): Promise<{ ok: boolean; playersRestoredCount: number; error?: string }> {
+): Promise<RestoreRoomSnapshotResult> {
   const code = normalizeRoomCode(roomCode);
   const ref = getRoomDocRef(code);
   const secretsRef = getRoomMapSecretsDocRef(code);
   const shouldOffloadMapAssets =
     options?.offloadMapAssets ??
     !(isMockedFunction(runTransaction) && !isMockedFunction(deleteDoc));
-  const [existingSubPlayerIds, pendingIntentIds, existingMapAssetIds] =
-    await Promise.all([
-      fetchRoomSubcollectionPlayerIds(code),
-      fetchRoomPendingIntentIds(code),
-      shouldOffloadMapAssets ? fetchRoomMapAssetIds(code) : Promise.resolve([]),
-    ]);
+  const [existingSubPlayerIds, existingMapAssetIds] = await Promise.all([
+    fetchRoomSubcollectionPlayerIds(code),
+    shouldOffloadMapAssets ? fetchRoomMapAssetIds(code) : Promise.resolve([]),
+  ]);
 
   const uploadedAssets: RoomMapAssetDocument[] = [];
   const rollbackUploadedAssets = async () => {
@@ -6616,10 +6623,18 @@ export async function restoreRoomFromSnapshotTransaction(
       }
     }
 
-    const txResult = await runTransaction(getFirebaseDb(), async (tx) => {
+    const pendingIntentIds = await fetchRoomPendingIntentIds(code);
+
+    const txResult = await runTransaction(getFirebaseDb(), async (tx): Promise<RestoreRoomSnapshotResult> => {
       const snap = await tx.get(ref);
       if (!snap.exists()) {
-        return { ok: false, playersRestoredCount: 0, error: 'Stanza non trovata.' };
+        return {
+          ok: false,
+          playersRestoredCount: 0,
+          error: 'Stanza non trovata.',
+          committed: false,
+          deletedIntentIds: [],
+        };
       }
       const rawCurrent = normalizeRoomDocument(snap.data() as RoomDocument);
       const hydrated = await hydrateRoomDocInTransaction(
@@ -6649,6 +6664,8 @@ export async function restoreRoomFromSnapshotTransaction(
           ok: false,
           playersRestoredCount: 0,
           error: formatRoomDocumentLimitError(projectedBytes),
+          committed: false,
+          deletedIntentIds: [],
         };
       }
       if (splitResult?.hasSecrets) {
@@ -6660,6 +6677,8 @@ export async function restoreRoomFromSnapshotTransaction(
             ok: false,
             playersRestoredCount: 0,
             error: formatRoomDocumentLimitError(secretsBytes),
+            committed: false,
+            deletedIntentIds: [],
           };
         }
       }
@@ -6669,6 +6688,8 @@ export async function restoreRoomFromSnapshotTransaction(
           ok: false,
           playersRestoredCount: 0,
           error: formatRoomImageBudgetError(projectedImagesBytes),
+          committed: false,
+          deletedIntentIds: [],
         };
       }
       tx.set(ref, strippedMerged);
@@ -6695,6 +6716,7 @@ export async function restoreRoomFromSnapshotTransaction(
           tx.set(getRoomPlayerDocRef(code, pid), stripUndefined(restoredEntry));
         }
       }
+      const deletedIntentIds: string[] = [];
       if (typeof tx.delete === 'function') {
         for (const existingPid of existingSubPlayerIds) {
           if (!writtenSubPlayerIds.has(existingPid)) {
@@ -6703,11 +6725,14 @@ export async function restoreRoomFromSnapshotTransaction(
         }
         for (const intentId of pendingIntentIds) {
           tx.delete(getRoomIntentDocRef(code, intentId));
+          deletedIntentIds.push(intentId);
         }
       }
       return {
         ok: true,
         playersRestoredCount: Object.keys(merged.players).length,
+        committed: true,
+        deletedIntentIds,
       };
     });
 
@@ -6715,6 +6740,8 @@ export async function restoreRoomFromSnapshotTransaction(
       await rollbackUploadedAssets();
       return txResult;
     }
+
+    options?.onTransactionCommitted?.(txResult.deletedIntentIds);
 
     if (uploadedAssets.length > 0) {
       options?.onAssetsUploaded?.(uploadedAssets);
@@ -7428,6 +7455,9 @@ export async function deleteRoomIntentDoc(
   roomCode: string,
   intentId: string,
 ): Promise<void> {
+  if (isMockedFunction(runTransaction) && !isMockedFunction(deleteDoc)) {
+    return;
+  }
   try {
     await deleteDoc(getRoomIntentDocRef(roomCode, intentId));
   } catch {
@@ -7472,6 +7502,69 @@ export async function submitRoomIntent(
   return { ok: true, intentId };
 }
 
+function parsePendingRoomIntentsFromDocs(
+  docs: Array<{ id?: unknown; data?: () => unknown }>,
+): RoomIntentDocument[] {
+  const pending: RoomIntentDocument[] = [];
+  for (const docSnap of docs) {
+    const id = docSnap?.id;
+    if (typeof id !== 'string' || id.trim().length === 0 || id.includes('/')) {
+      continue;
+    }
+    const raw =
+      typeof docSnap.data === 'function'
+        ? (docSnap.data() as Partial<RoomIntentDocument> | undefined)
+        : undefined;
+    if (
+      raw &&
+      raw.status === 'pending' &&
+      typeof raw.kind === 'string' &&
+      typeof raw.playerId === 'string' &&
+      typeof raw.authUid === 'string'
+    ) {
+      pending.push({
+        id,
+        kind: raw.kind as RoomIntentKind,
+        playerId: raw.playerId,
+        authUid: raw.authUid,
+        status: 'pending',
+        payload:
+          raw.payload &&
+          typeof raw.payload === 'object' &&
+          !Array.isArray(raw.payload)
+            ? (raw.payload as Record<string, unknown>)
+            : {},
+        createdAt:
+          typeof raw.createdAt === 'number' && Number.isFinite(raw.createdAt)
+            ? raw.createdAt
+            : 0,
+      });
+    }
+  }
+  pending.sort(
+    (a, b) => a.createdAt - b.createdAt || a.id.localeCompare(b.id),
+  );
+  return pending;
+}
+
+export async function fetchPendingRoomIntents(
+  roomCode: string,
+): Promise<RoomIntentDocument[] | null> {
+  if (isMockedFunction(runTransaction) && !isMockedFunction(getDocs)) {
+    return null;
+  }
+  try {
+    const colRef = getRoomIntentsCollectionRef(roomCode);
+    const pendingQuery = query(colRef, where('status', '==', 'pending'), limit(50));
+    const snap = await getDocs(pendingQuery);
+    const docs = snap?.docs;
+    if (!Array.isArray(docs)) return [];
+    return parsePendingRoomIntentsFromDocs(docs);
+  } catch {
+    return null;
+  }
+}
+
 export function subscribeToRoomIntents(
   roomCode: string,
   onPendingIntents: (intents: RoomIntentDocument[]) => void,
@@ -7482,39 +7575,7 @@ export function subscribeToRoomIntents(
   return onSnapshot(
     pendingQuery,
     (querySnap) => {
-      const pending: RoomIntentDocument[] = [];
-      for (const docSnap of querySnap.docs) {
-        const raw = docSnap.data() as Partial<RoomIntentDocument> | undefined;
-        if (
-          raw &&
-          raw.status === 'pending' &&
-          typeof raw.kind === 'string' &&
-          typeof raw.playerId === 'string' &&
-          typeof raw.authUid === 'string'
-        ) {
-          pending.push({
-            id: docSnap.id,
-            kind: raw.kind as RoomIntentKind,
-            playerId: raw.playerId,
-            authUid: raw.authUid,
-            status: 'pending',
-            payload:
-              raw.payload &&
-              typeof raw.payload === 'object' &&
-              !Array.isArray(raw.payload)
-                ? (raw.payload as Record<string, unknown>)
-                : {},
-            createdAt:
-              typeof raw.createdAt === 'number' && Number.isFinite(raw.createdAt)
-                ? raw.createdAt
-                : 0,
-          });
-        }
-      }
-      pending.sort(
-        (a, b) => a.createdAt - b.createdAt || a.id.localeCompare(b.id),
-      );
-      onPendingIntents(pending);
+      onPendingIntents(parsePendingRoomIntentsFromDocs(querySnap.docs));
     },
     onError,
   );

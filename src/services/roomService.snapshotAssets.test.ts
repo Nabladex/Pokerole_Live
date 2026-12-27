@@ -27,7 +27,7 @@ vi.mock('firebase/firestore', () => ({
   getDocs: firestoreMocks.getDocs,
   limit: vi.fn(),
   onSnapshot: vi.fn(),
-  query: vi.fn(),
+  query: vi.fn((ref: unknown) => ref),
   runTransaction: firestoreMocks.runTransaction,
   setDoc: firestoreMocks.setDoc,
   updateDoc: vi.fn(),
@@ -334,5 +334,140 @@ describe('restoreRoomFromSnapshotTransaction — map asset offloading & cleanup'
 
     expect(firestoreMocks.runTransaction).not.toHaveBeenCalled();
     expect(storedMapAssets.size).toBe(0);
+  });
+
+  it('defers fetchRoomPendingIntentIds until after map asset uploads finish and returns commit metadata with deleted intent IDs', async () => {
+    const pendingIntents = new Map<string, Record<string, unknown>>([
+      [
+        'int-before-upload',
+        {
+          id: 'int-before-upload',
+          kind: 'map_ping',
+          playerId: 'player-1',
+          authUid: 'uid-p1',
+          status: 'pending',
+          createdAt: 1000,
+        },
+      ],
+    ]);
+    const timeline: string[] = [];
+    const deletedPaths: string[] = [];
+
+    firestoreMocks.setDoc.mockImplementation(
+      async (ref: unknown, data: RoomMapAssetDocument) => {
+        const path = getDocPath(ref);
+        const match = path.match(/^rooms\/[^/]+\/mapAssets\/([^/]+)$/);
+        if (match) {
+          timeline.push(`upload:${data.sceneId}`);
+          storedMapAssets.set(match[1], structuredClone(data));
+          // Simulate a player submitting a new intent while map assets are uploading
+          pendingIntents.set('int-during-upload', {
+            id: 'int-during-upload',
+            kind: 'map_ping',
+            playerId: 'player-1',
+            authUid: 'uid-p1',
+            status: 'pending',
+            createdAt: 2000,
+          });
+        }
+      },
+    );
+
+    firestoreMocks.getDocs.mockImplementation(async (ref: unknown) => {
+      const path = getDocPath(ref);
+      if (path === `rooms/${roomCode}/mapAssets`) {
+        timeline.push('fetch:mapAssets');
+        return {
+          docs: Array.from(storedMapAssets.entries()).map(([id, data]) => ({
+            id,
+            data: () => structuredClone(data),
+          })),
+        };
+      }
+      if (path === `rooms/${roomCode}/intents`) {
+        timeline.push('fetch:intents');
+        return {
+          docs: Array.from(pendingIntents.entries()).map(([id, data]) => ({
+            id,
+            data: () => structuredClone(data),
+          })),
+        };
+      }
+      return { docs: [] };
+    });
+
+    firestoreMocks.runTransaction.mockImplementationOnce(
+      async (_db: unknown, cb: (tx: unknown) => Promise<unknown>) => {
+        timeline.push('runTransaction');
+        return cb({
+          get: async (ref: unknown) => {
+            if (getDocPath(ref) === `rooms/${roomCode}`) {
+              return {
+                exists: () => true,
+                data: () => structuredClone(baseDoc),
+              };
+            }
+            return { exists: () => false, data: () => undefined };
+          },
+          set: (ref: unknown, data: Record<string, unknown>) => {
+            if (getDocPath(ref) === `rooms/${roomCode}`) {
+              writtenRootDoc = structuredClone(data);
+            }
+          },
+          delete: (ref: unknown) => {
+            deletedPaths.push(getDocPath(ref));
+          },
+        });
+      },
+    );
+
+    const snapshot = makeSnapshot(baseDoc, [
+      makeImageScene('scene-upload', 'Bosco', 'data:image/png;base64,AAAA'),
+    ]);
+    const onTransactionCommitted = vi.fn();
+    const res = await restoreRoomFromSnapshotTransaction(roomCode, snapshot, {
+      onTransactionCommitted,
+    });
+
+    expect(res.ok).toBe(true);
+    expect(res.committed).toBe(true);
+    expect(res.deletedIntentIds).toEqual([
+      'int-before-upload',
+      'int-during-upload',
+    ]);
+    expect(onTransactionCommitted).toHaveBeenCalledWith([
+      'int-before-upload',
+      'int-during-upload',
+    ]);
+    expect(deletedPaths).toContain(`rooms/${roomCode}/intents/int-before-upload`);
+    expect(deletedPaths).toContain(`rooms/${roomCode}/intents/int-during-upload`);
+    expect(timeline.indexOf('upload:scene-upload')).toBeLessThan(
+      timeline.indexOf('fetch:intents'),
+    );
+    expect(timeline.indexOf('fetch:intents')).toBeLessThan(
+      timeline.indexOf('runTransaction'),
+    );
+  });
+
+  it('returns committed: false and empty deletedIntentIds when transaction aborts', async () => {
+    firestoreMocks.runTransaction.mockImplementationOnce(
+      async (_db: unknown, cb: (tx: unknown) => Promise<unknown>) =>
+        cb({
+          get: async () => ({ exists: () => false, data: () => undefined }),
+          set: vi.fn(),
+          delete: vi.fn(),
+        }),
+    );
+
+    const onTransactionCommitted = vi.fn();
+    const snapshot = makeSnapshot(baseDoc, []);
+    const res = await restoreRoomFromSnapshotTransaction(roomCode, snapshot, {
+      onTransactionCommitted,
+    });
+
+    expect(res.ok).toBe(false);
+    expect(res.committed).toBe(false);
+    expect(res.deletedIntentIds).toEqual([]);
+    expect(onTransactionCommitted).not.toHaveBeenCalled();
   });
 });

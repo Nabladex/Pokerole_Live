@@ -128,6 +128,7 @@ import {
   enqueueRoomEntryAbilityPromptsTransaction,
   evolveRoomPokemonTransaction,
   executeRoomMapActionTransaction,
+  fetchPendingRoomIntents,
   fetchRoomMapAsset,
   formatFirestoreError,
   giftRoomPokemonToPlayerTransaction,
@@ -371,6 +372,13 @@ const intentRetryTimers = new Map<string, ReturnType<typeof setTimeout>>();
 let activeIntentDrainToken: symbol | null = null;
 let activeIntentDrainPromise: Promise<void> | null = null;
 let isRestoringRoomSnapshot = false;
+let bufferedRestorePendingIntents: RoomIntentDocument[] | null = null;
+const preRestoreObservedIntentIds = new Set<string>();
+const restoreDeletedIntentIds = new Set<string>();
+const discardedPreRestoreIntentIds = new Set<string>();
+let restoreTransactionCommitted = false;
+let intentSnapshotSeq = 0;
+let triggerActiveIntentDrain: (() => void) | null = null;
 const MAX_INTENT_RETRY_ATTEMPTS = 3;
 
 interface QueuedMasterRoomWrite {
@@ -443,6 +451,65 @@ function enqueueMasterRoomWrite<T>(
     masterRoomWriteQueue.push(item);
     drainMasterRoomWriteQueue();
   });
+}
+
+function clearIntentRetryState(intentId: string): void {
+  const timer = intentRetryTimers.get(intentId);
+  if (timer !== undefined) {
+    clearTimeout(timer);
+    intentRetryTimers.delete(intentId);
+  }
+  intentRetryAttempts.delete(intentId);
+}
+
+function clearRestoreIntentTrackingState(): void {
+  bufferedRestorePendingIntents = null;
+  preRestoreObservedIntentIds.clear();
+  restoreDeletedIntentIds.clear();
+  restoreTransactionCommitted = false;
+}
+
+function reconcilePendingIntentsSnapshot(
+  pendingIntents: RoomIntentDocument[],
+  options?: { excludeIds?: ReadonlySet<string> },
+): void {
+  const excludeIds = options?.excludeIds;
+  const acceptedIntents: RoomIntentDocument[] = [];
+  const acceptedIds = new Set<string>();
+  for (const intent of pendingIntents) {
+    if (
+      excludeIds?.has(intent.id) ||
+      discardedPreRestoreIntentIds.has(intent.id)
+    ) {
+      continue;
+    }
+    acceptedIntents.push(intent);
+    acceptedIds.add(intent.id);
+  }
+  for (const trackedId of Array.from(latestPendingIntentsById.keys())) {
+    if (!acceptedIds.has(trackedId)) {
+      latestPendingIntentsById.delete(trackedId);
+      queuedPendingIntents.delete(trackedId);
+      clearIntentRetryState(trackedId);
+    }
+  }
+  for (const queuedId of Array.from(queuedPendingIntents.keys())) {
+    if (!acceptedIds.has(queuedId)) {
+      queuedPendingIntents.delete(queuedId);
+    }
+  }
+  for (const intent of acceptedIntents) {
+    latestPendingIntentsById.set(intent.id, intent);
+    if (
+      !processingIntentIds.has(intent.id) &&
+      !intentRetryTimers.has(intent.id)
+    ) {
+      queuedPendingIntents.set(intent.id, intent);
+    }
+  }
+  if (queuedPendingIntents.size > 0) {
+    triggerActiveIntentDrain?.();
+  }
 }
 
 function clearPendingIntentQueueState(): void {
@@ -993,10 +1060,13 @@ function teardownSubscriptions(
     clearMapAssetCache(set);
   }
   clearPendingIntentQueueState();
+  clearRestoreIntentTrackingState();
+  discardedPreRestoreIntentIds.clear();
   clearPendingMasterRoomWriteQueue();
   processingIntentIds.clear();
   activeIntentDrainToken = null;
   activeIntentDrainPromise = null;
+  triggerActiveIntentDrain = null;
   isRestoringRoomSnapshot = false;
   listenerAttachedWithAuth = false;
   if (!options?.keepLocalStoreSubscription && unsubscribeLocalStore) {
@@ -1163,9 +1233,12 @@ function attachRoomListeners(
       unsubscribeIntents = null;
     }
     clearPendingIntentQueueState();
+    clearRestoreIntentTrackingState();
+    discardedPreRestoreIntentIds.clear();
     processingIntentIds.clear();
     activeIntentDrainToken = null;
     activeIntentDrainPromise = null;
+    triggerActiveIntentDrain = null;
   };
 
   const reconcileCurrentSnapshots = () => {
@@ -1395,15 +1468,6 @@ function attachRoomListeners(
       !reconciled.isFromCache &&
       reconciled.hasReceivedSubcollectionPlayers
     ) {
-      const clearIntentRetryState = (intentId: string) => {
-        const timer = intentRetryTimers.get(intentId);
-        if (timer !== undefined) {
-          clearTimeout(timer);
-          intentRetryTimers.delete(intentId);
-        }
-        intentRetryAttempts.delete(intentId);
-      };
-
       const startIntentDrainIfIdle = () => {
         if (isRestoringRoomSnapshot || activeIntentDrainToken !== null) return;
         const drainToken = Symbol('intentDrain');
@@ -1514,35 +1578,30 @@ function attachRoomListeners(
         activeIntentDrainPromise = drainPromise;
       };
 
+      triggerActiveIntentDrain = startIntentDrainIfIdle;
       unsubscribeIntents = subscribeToRoomIntents(
         roomCode,
         (pendingIntents: RoomIntentDocument[]) => {
-          if (listenerSeq !== connectionSeq || isRestoringRoomSnapshot) return;
-          const latestIds = new Set(pendingIntents.map((intent) => intent.id));
-          for (const trackedId of Array.from(latestPendingIntentsById.keys())) {
-            if (!latestIds.has(trackedId)) {
-              latestPendingIntentsById.delete(trackedId);
-              queuedPendingIntents.delete(trackedId);
-              clearIntentRetryState(trackedId);
+          if (listenerSeq !== connectionSeq) return;
+          intentSnapshotSeq += 1;
+          if (isRestoringRoomSnapshot) {
+            bufferedRestorePendingIntents = pendingIntents;
+            if (!restoreTransactionCommitted) {
+              for (const intent of pendingIntents) {
+                preRestoreObservedIntentIds.add(intent.id);
+              }
+            }
+            return;
+          }
+          if (discardedPreRestoreIntentIds.size > 0) {
+            const latestIds = new Set(pendingIntents.map((intent) => intent.id));
+            for (const discardedId of Array.from(discardedPreRestoreIntentIds)) {
+              if (!latestIds.has(discardedId)) {
+                discardedPreRestoreIntentIds.delete(discardedId);
+              }
             }
           }
-          for (const queuedId of Array.from(queuedPendingIntents.keys())) {
-            if (!latestIds.has(queuedId)) {
-              queuedPendingIntents.delete(queuedId);
-            }
-          }
-          for (const intent of pendingIntents) {
-            latestPendingIntentsById.set(intent.id, intent);
-            if (
-              !processingIntentIds.has(intent.id) &&
-              !intentRetryTimers.has(intent.id)
-            ) {
-              queuedPendingIntents.set(intent.id, intent);
-            }
-          }
-          if (queuedPendingIntents.size > 0) {
-            startIntentDrainIfIdle();
-          }
+          reconcilePendingIntentsSnapshot(pendingIntents);
         },
         (err) => {
           if (listenerSeq !== connectionSeq) return;
@@ -7727,6 +7786,27 @@ export function createLiveRoomRuntimeActions(
         if (!parsed.ok) {
           return { ok: false, error: parsed.error, playersRestoredCount: 0 };
         }
+        if (isRestoringRoomSnapshot) {
+          return {
+            ok: false,
+            error: 'Ripristino snapshot già in corso.',
+            playersRestoredCount: 0,
+          };
+        }
+        const expectedConnectionSeq = connectionSeq;
+        const preRestoreFallbackIntents = Array.from(
+          latestPendingIntentsById.values(),
+        );
+        clearRestoreIntentTrackingState();
+        for (const intentId of latestPendingIntentsById.keys()) {
+          preRestoreObservedIntentIds.add(intentId);
+        }
+        for (const intentId of queuedPendingIntents.keys()) {
+          preRestoreObservedIntentIds.add(intentId);
+        }
+        for (const intentId of processingIntentIds) {
+          preRestoreObservedIntentIds.add(intentId);
+        }
         isRestoringRoomSnapshot = true;
         try {
           activeIntentDrainToken = null;
@@ -7783,9 +7863,23 @@ export function createLiveRoomRuntimeActions(
                 onAssetsUploaded: (assets) => {
                   uploadedAssets = assets;
                 },
+                onTransactionCommitted: (deletedIntentIds) => {
+                  restoreTransactionCommitted = true;
+                  for (const id of deletedIntentIds) {
+                    restoreDeletedIntentIds.add(id);
+                    preRestoreObservedIntentIds.add(id);
+                  }
+                },
               },
             );
             if (res.ok) {
+              if (res.committed) {
+                restoreTransactionCommitted = true;
+                for (const id of res.deletedIntentIds) {
+                  restoreDeletedIntentIds.add(id);
+                  preRestoreObservedIntentIds.add(id);
+                }
+              }
               clearMapAssetCache(set, true);
               if (uploadedAssets.length > 0) {
                 for (const asset of uploadedAssets) {
@@ -7806,7 +7900,69 @@ export function createLiveRoomRuntimeActions(
             return { ok: false, error: msg, playersRestoredCount: 0 };
           }
         } finally {
+          const bufferedSnapshot = bufferedRestorePendingIntents;
+          const observedPreRestoreIds = new Set(preRestoreObservedIntentIds);
+          const deletedByTxIds = new Set(restoreDeletedIntentIds);
+          const didCommit = restoreTransactionCommitted;
+          clearRestoreIntentTrackingState();
           isRestoringRoomSnapshot = false;
+          if (didCommit) {
+            for (const id of observedPreRestoreIds) {
+              discardedPreRestoreIntentIds.add(id);
+            }
+          }
+          const isStillActiveMasterSession = () =>
+            expectedConnectionSeq === connectionSeq &&
+            !isRestoringRoomSnapshot &&
+            get().roomCode === state.roomCode &&
+            get().role === 'master' &&
+            unsubscribeIntents !== null;
+
+          if (isStillActiveMasterSession()) {
+            let intentsToReconcile: RoomIntentDocument[] | null = bufferedSnapshot;
+            if (intentsToReconcile === null) {
+              const snapshotSeqBeforeFallback = intentSnapshotSeq;
+              const fetched = await fetchPendingRoomIntents(state.roomCode);
+              if (
+                !isStillActiveMasterSession() ||
+                intentSnapshotSeq !== snapshotSeqBeforeFallback
+              ) {
+                intentsToReconcile = null;
+              } else if (fetched !== null) {
+                intentsToReconcile = fetched;
+              } else if (!didCommit) {
+                intentsToReconcile = preRestoreFallbackIntents;
+              }
+            }
+
+            if (intentsToReconcile !== null && isStillActiveMasterSession()) {
+              if (didCommit) {
+                const survivingStaleIds: string[] = [];
+                for (const intent of intentsToReconcile) {
+                  if (
+                    observedPreRestoreIds.has(intent.id) &&
+                    !deletedByTxIds.has(intent.id)
+                  ) {
+                    survivingStaleIds.push(intent.id);
+                  }
+                }
+                if (survivingStaleIds.length > 0) {
+                  await Promise.allSettled(
+                    survivingStaleIds.map((id) =>
+                      deleteRoomIntentDoc(state.roomCode!, id),
+                    ),
+                  );
+                }
+                if (isStillActiveMasterSession()) {
+                  reconcilePendingIntentsSnapshot(intentsToReconcile, {
+                    excludeIds: observedPreRestoreIds,
+                  });
+                }
+              } else {
+                reconcilePendingIntentsSnapshot(intentsToReconcile);
+              }
+            }
+          }
         }
       },
 
