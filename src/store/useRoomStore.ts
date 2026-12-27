@@ -279,6 +279,8 @@ export interface SwitchRoomArenaSlotsParams {
   turnTracker?: TurnTrackerState;
 }
 
+export type MapAssetLoadStatus = 'loading' | 'loaded' | 'error';
+
 export interface RoomStoreState {
   playerId: string;
   savedRoomCode: string | null;
@@ -290,6 +292,7 @@ export interface RoomStoreState {
   role: RoomRole | null;
   roomDoc: RoomDocument | null;
   mapAssetUrlsById: Record<string, string>;
+  mapAssetStatusById: Record<string, MapAssetLoadStatus>;
   isFromCache: boolean;
   isOnline: boolean;
   hasHydratedRemoteSelf: boolean;
@@ -1135,6 +1138,7 @@ export const useRoomStore = create<RoomStoreState>()(
         role: null,
         roomDoc: null,
         mapAssetUrlsById: {},
+        mapAssetStatusById: {},
         isFromCache: false,
         isOnline: typeof navigator !== 'undefined' ? navigator.onLine : true,
         hasHydratedRemoteSelf: false,
@@ -1200,6 +1204,7 @@ export const useRoomStore = create<RoomStoreState>()(
               savedRoomTrainerName: null,
               roomDoc: null,
               mapAssetUrlsById: {},
+              mapAssetStatusById: {},
               isFromCache: false,
               hasHydratedRemoteSelf: false,
               hostAuthMismatch: false,
