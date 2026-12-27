@@ -14,8 +14,6 @@ import {
 } from 'lucide-react';
 import {
   RANK_CONFIGS,
-  STATUS_LABELS_IT,
-  TRAINER_ATTR_LABELS_IT,
   TRAINER_SKILL_GROUPS,
   calculateDerivedStats,
   calculateTrainerDerivedStats,
@@ -32,6 +30,17 @@ import {
   type OpposedSkillCheckResult,
   type SkillCheckResult,
 } from '../engine';
+import {
+  compareLocalizedText,
+  getLocalizedAttributeLabel,
+  getLocalizedItemName,
+  getLocalizedSkillLabel,
+  getLocalizedStatusLabel,
+  itMessages,
+  useI18n,
+  type AppLanguage,
+  type TranslationKey,
+} from '../i18n';
 import type { GameData } from '../hooks/useGameData';
 import { buildRoomCombatants } from '../services/roomHelpers';
 import {
@@ -88,10 +97,11 @@ function clampInt(
 
 function formatStatusLabels(
   statuses: PokemonInstance['statuses'] | undefined,
+  lang: AppLanguage,
 ): string {
   if (!Array.isArray(statuses) || statuses.length === 0) return '';
   return statuses
-    .map((s) => STATUS_LABELS_IT[s.id] ?? s.id)
+    .map((s) => getLocalizedStatusLabel(s.id, lang))
     .filter(Boolean)
     .join(', ');
 }
@@ -143,63 +153,111 @@ const TRAINER_ATTR_LIST: TrainerAttrKey[] = [
   'will',
 ];
 
-const POKEMON_ATTR_LIST: Array<{ key: AttributeOrTraitKey; label: string }> = [
-  { key: 'strength', label: 'Forza' },
-  { key: 'dexterity', label: 'Destrezza' },
-  { key: 'vitality', label: 'Vitalità' },
-  { key: 'special', label: 'Speciale' },
-  { key: 'insight', label: 'Percezione' },
-  { key: 'tough', label: 'Grinta' },
-  { key: 'cool', label: 'Classe' },
-  { key: 'beauty', label: 'Bellezza' },
-  { key: 'cute', label: 'Grazia' },
-  { key: 'clever', label: 'Acume' },
-  { key: 'will', label: 'Volontà' },
+const TRAINER_SKILL_GROUP_KEYS = [
+  'combat',
+  'survival',
+  'social',
+  'knowledge',
+] as const;
+
+const POKEMON_ATTR_LIST: Array<{ key: AttributeOrTraitKey }> = [
+  { key: 'strength' },
+  { key: 'dexterity' },
+  { key: 'vitality' },
+  { key: 'special' },
+  { key: 'insight' },
+  { key: 'tough' },
+  { key: 'cool' },
+  { key: 'beauty' },
+  { key: 'cute' },
+  { key: 'clever' },
+  { key: 'will' },
 ];
 
-const POKEMON_SKILL_LIST: Array<{ key: PokemonSkillKey; label: string }> = [
-  { key: 'alert', label: 'Allerta' },
-  { key: 'athletic', label: 'Atletica' },
-  { key: 'nature', label: 'Natura' },
-  { key: 'stealth', label: 'Furtività' },
-  { key: 'charm', label: 'Fascino' },
-  { key: 'etiquette', label: 'Etichetta' },
-  { key: 'intimidate', label: 'Intimidire' },
-  { key: 'perform', label: 'Esibire' },
-  { key: 'brawl', label: 'Rissa' },
-  { key: 'channel', label: 'Incanalare' },
-  { key: 'clash', label: 'Contrasto' },
-  { key: 'evasion', label: 'Evasione' },
+const POKEMON_SKILL_LIST: Array<{ key: PokemonSkillKey }> = [
+  { key: 'alert' },
+  { key: 'athletic' },
+  { key: 'nature' },
+  { key: 'stealth' },
+  { key: 'charm' },
+  { key: 'etiquette' },
+  { key: 'intimidate' },
+  { key: 'perform' },
+  { key: 'brawl' },
+  { key: 'channel' },
+  { key: 'clash' },
+  { key: 'evasion' },
 ];
 
 const TRAINER_PRESETS: Array<{
-  label: string;
+  labelKey: TranslationKey;
   attr: TrainerAttrKey;
   skill: TrainerSkillKey;
 }> = [
-  { label: 'Esplorazione (Per + Allerta)', attr: 'insight', skill: 'alert' },
-  { label: 'Furtività (Des + Furtività)', attr: 'dexterity', skill: 'stealth' },
-  { label: 'Sopravvivenza (Per + Natura)', attr: 'insight', skill: 'nature' },
-  { label: 'Primo Soccorso (Acume + Medicina)', attr: 'clever', skill: 'medicine' },
-  { label: 'Ricerca (Acume + Scienza)', attr: 'clever', skill: 'science' },
-  { label: 'Artigianato / Ball (Des + Artig.)', attr: 'dexterity', skill: 'crafts' },
-  { label: 'Persuasione (Grazia + Empatia)', attr: 'cute', skill: 'empathy' },
-  { label: 'Intimidire (Grinta + Intimidire)', attr: 'tough', skill: 'intimidate' },
+  { labelKey: 'skillCheck.preset.trainer.explore', attr: 'insight', skill: 'alert' },
+  { labelKey: 'skillCheck.preset.trainer.stealth', attr: 'dexterity', skill: 'stealth' },
+  { labelKey: 'skillCheck.preset.trainer.survival', attr: 'insight', skill: 'nature' },
+  { labelKey: 'skillCheck.preset.trainer.firstAid', attr: 'clever', skill: 'medicine' },
+  { labelKey: 'skillCheck.preset.trainer.research', attr: 'clever', skill: 'science' },
+  { labelKey: 'skillCheck.preset.trainer.crafting', attr: 'dexterity', skill: 'crafts' },
+  { labelKey: 'skillCheck.preset.trainer.persuasion', attr: 'cute', skill: 'empathy' },
+  { labelKey: 'skillCheck.preset.trainer.intimidate', attr: 'tough', skill: 'intimidate' },
 ];
 
 export const POKEMON_PRESETS: Array<{
   label: string;
+  labelKey: TranslationKey;
   attr: AttributeOrTraitKey;
   skill: PokemonSkillKey;
 }> = [
-  { label: 'Esplorazione (Per + Allerta)', attr: 'insight', skill: 'alert' },
-  { label: 'Atletica (For + Atletica)', attr: 'strength', skill: 'athletic' },
-  { label: 'Furtività (Des + Furtività)', attr: 'dexterity', skill: 'stealth' },
-  { label: 'Natura (Per + Natura)', attr: 'insight', skill: 'nature' },
-  { label: 'Intimidire (Grinta + Intimidire)', attr: 'tough', skill: 'intimidate' },
-  { label: 'Fascino (Grazia + Fascino)', attr: 'cute', skill: 'charm' },
-  { label: 'Esibizione (Classe + Esibire)', attr: 'cool', skill: 'perform' },
-  { label: 'Schivata (Des + Evasione)', attr: 'dexterity', skill: 'evasion' },
+  {
+    label: itMessages['skillCheck.preset.pokemon.explore'],
+    labelKey: 'skillCheck.preset.pokemon.explore',
+    attr: 'insight',
+    skill: 'alert',
+  },
+  {
+    label: itMessages['skillCheck.preset.pokemon.athletic'],
+    labelKey: 'skillCheck.preset.pokemon.athletic',
+    attr: 'strength',
+    skill: 'athletic',
+  },
+  {
+    label: itMessages['skillCheck.preset.pokemon.stealth'],
+    labelKey: 'skillCheck.preset.pokemon.stealth',
+    attr: 'dexterity',
+    skill: 'stealth',
+  },
+  {
+    label: itMessages['skillCheck.preset.pokemon.nature'],
+    labelKey: 'skillCheck.preset.pokemon.nature',
+    attr: 'insight',
+    skill: 'nature',
+  },
+  {
+    label: itMessages['skillCheck.preset.pokemon.intimidate'],
+    labelKey: 'skillCheck.preset.pokemon.intimidate',
+    attr: 'tough',
+    skill: 'intimidate',
+  },
+  {
+    label: itMessages['skillCheck.preset.pokemon.allure'],
+    labelKey: 'skillCheck.preset.pokemon.allure',
+    attr: 'cute',
+    skill: 'charm',
+  },
+  {
+    label: itMessages['skillCheck.preset.pokemon.perform'],
+    labelKey: 'skillCheck.preset.pokemon.perform',
+    attr: 'cool',
+    skill: 'perform',
+  },
+  {
+    label: itMessages['skillCheck.preset.pokemon.evasion'],
+    labelKey: 'skillCheck.preset.pokemon.evasion',
+    attr: 'dexterity',
+    skill: 'evasion',
+  },
 ];
 
 export function getPokemonAttributeRating(
@@ -433,6 +491,7 @@ export function SkillCheckDialog({
   prefillAttribute,
   prefillSkill,
 }: SkillCheckDialogProps) {
+  const { lang, dataOverlayVersion, t } = useI18n();
   const {
     dialogRef,
     requestClose: onClose,
@@ -499,18 +558,18 @@ export function SkillCheckDialog({
     }
     const localTeamOpts: RosterPokemonOption[] = team.map((p) => ({
       key: `team:${p.instanceId}`,
-      label: `${p.nickname} (Squadra)`,
+      label: `${p.nickname} (${t('skillCheck.roster.team')})`,
       pokemon: p,
       isLocalOwned: true,
     }));
     const localWildOpts: RosterPokemonOption[] = wildRoster.map((w) => ({
       key: `wild:${w.instanceId}`,
-      label: `${w.nickname} (Selvatico)`,
+      label: `${w.nickname} (${t('skillCheck.roster.wild')})`,
       pokemon: w,
       isLocalOwned: false,
     }));
     return [...localTeamOpts, ...localWildOpts];
-  }, [isLive, roomPlayers, roomWildRoster, roomPlayerId, team, wildRoster]);
+  }, [isLive, roomPlayers, roomWildRoster, roomPlayerId, team, wildRoster, t]);
 
   const [dialogView, setDialogView] = useState<'skill' | 'medicine'>(
     initialMode === 'medicine' ? 'medicine' : 'skill',
@@ -617,7 +676,7 @@ export function SkillCheckDialog({
     extraDice: 0,
     extraDiceDraft: '0',
     spendWill: false,
-    customName: 'Sfidante A',
+    customName: t('skillCheck.opposed.sideA'),
     customPool: 4,
     customPoolDraft: '4',
     customBonusSuccesses: 0,
@@ -634,7 +693,7 @@ export function SkillCheckDialog({
     extraDice: 0,
     extraDiceDraft: '0',
     spendWill: false,
-    customName: 'Avversario / PNG',
+    customName: t('skillCheck.opposed.defaultSideB'),
     customPool: 4,
     customPoolDraft: '4',
     customBonusSuccesses: 0,
@@ -759,7 +818,9 @@ export function SkillCheckDialog({
       setSideB((prev) => ({
         ...prev,
         source: 'custom',
-        customName: masterRequest.opposedLabel?.trim() || 'Avversario / Master',
+        customName:
+          masterRequest.opposedLabel?.trim() ||
+          t('skillCheck.opposed.defaultMasterOpponent'),
         spendWill: false,
       }));
     } else {
@@ -855,7 +916,7 @@ export function SkillCheckDialog({
       if (shouldSubmitExtended) {
         const payload = {
           playerId: roomPlayerId || 'local',
-          playerName: trainer.name.trim() || 'Allenatore',
+          playerName: trainer.name.trim() || t('skillCheck.trainerFallback'),
           actorName: result.actorName,
           successes: result.netSuccesses,
           diceRolled: result.dicePool,
@@ -867,11 +928,20 @@ export function SkillCheckDialog({
           [rollId]: result!.netSuccesses,
         }));
         setExtendedFeedback(
-          `Contributo inviato (+${result.netSuccesses} successi)`,
+          t('skillCheck.extended.contributionSent', {
+            count: result.netSuccesses,
+          }),
         );
       }
       if (shouldCompleteMaster && onCompleteMasterRequest) {
-        const outcome = `${result.actorName}: ${result.netSuccesses}/${result.requiredSuccesses} succ. (${result.succeeded ? 'Riuscita' : 'Fallita'})`;
+        const outcome = t('skillCheck.masterOutcome.standard', {
+          actor: result.actorName,
+          net: result.netSuccesses,
+          required: result.requiredSuccesses,
+          status: result.succeeded
+            ? t('skillCheck.outcome.succeeded')
+            : t('skillCheck.outcome.failed'),
+        });
         await Promise.resolve(onCompleteMasterRequest(outcome));
       }
       return;
@@ -885,7 +955,7 @@ export function SkillCheckDialog({
       if (shouldSubmitExtended) {
         const payload = {
           playerId: roomPlayerId || 'local',
-          playerName: trainer.name.trim() || 'Allenatore',
+          playerName: trainer.name.trim() || t('skillCheck.trainerFallback'),
           actorName: result.actorName,
           successes: result.netSuccesses,
           diceRolled: result.dicePool,
@@ -898,17 +968,24 @@ export function SkillCheckDialog({
             [rollId]: result!.netSuccesses,
           }));
           setExtendedFeedback(
-            `Contributo inviato (+${result.netSuccesses} successi)`,
+            t('skillCheck.extended.contributionSent', {
+              count: result.netSuccesses,
+            }),
           );
         } else {
-          setExtendedFeedback(
-            'Invio contributo Live non riuscito: riprova dal pulsante sotto.',
-          );
+          setExtendedFeedback(t('skillCheck.extended.contributionLiveError'));
         }
       }
 
       if (shouldCompleteMaster && onCompleteMasterRequest) {
-        const outcome = `${result.actorName}: ${result.netSuccesses}/${result.requiredSuccesses} succ. (${result.succeeded ? 'Riuscita' : 'Fallita'})`;
+        const outcome = t('skillCheck.masterOutcome.standard', {
+          actor: result.actorName,
+          net: result.netSuccesses,
+          required: result.requiredSuccesses,
+          status: result.succeeded
+            ? t('skillCheck.outcome.succeeded')
+            : t('skillCheck.outcome.failed'),
+        });
         await Promise.resolve(onCompleteMasterRequest(outcome));
       }
     } finally {
@@ -926,7 +1003,7 @@ export function SkillCheckDialog({
     if (rollId in submittedRollIds) return;
     const payload = {
       playerId: roomPlayerId || 'local',
-      playerName: trainer.name.trim() || 'Allenatore',
+      playerName: trainer.name.trim() || t('skillCheck.trainerFallback'),
       actorName: result.actorName,
       successes: result.netSuccesses,
       diceRolled: result.dicePool,
@@ -935,7 +1012,11 @@ export function SkillCheckDialog({
     if (!isLive) {
       submitLocalExtendedCheckContribution(payload);
       setSubmittedRollIds((prev) => ({ ...prev, [rollId]: result.netSuccesses }));
-      setExtendedFeedback(`Contributo inviato (+${result.netSuccesses} successi)`);
+      setExtendedFeedback(
+        t('skillCheck.extended.contributionSent', {
+          count: result.netSuccesses,
+        }),
+      );
       return;
     }
     submittingRef.current = true;
@@ -948,12 +1029,12 @@ export function SkillCheckDialog({
           [rollId]: result.netSuccesses,
         }));
         setExtendedFeedback(
-          `Contributo inviato (+${result.netSuccesses} successi)`,
+          t('skillCheck.extended.contributionSent', {
+            count: result.netSuccesses,
+          }),
         );
       } else {
-        setExtendedFeedback(
-          'Invio contributo Live non riuscito: riprova tra un istante.',
-        );
+        setExtendedFeedback(t('skillCheck.extended.contributionLiveRetry'));
       }
     } finally {
       submittingRef.current = false;
@@ -984,7 +1065,7 @@ export function SkillCheckDialog({
       try {
         const created = await startRoomExtendedCheck(input);
         if (!created) {
-          setExtendedFeedback('Impossibile avviare la Prova Estesa Live.');
+          setExtendedFeedback(t('skillCheck.extended.startLiveError'));
           return;
         }
       } finally {
@@ -1036,13 +1117,13 @@ export function SkillCheckDialog({
         key: p.instanceId,
         refId: p.instanceId,
         ownerId: 'local',
-        ownerName: trainer.name.trim() || 'Allenatore',
+        ownerName: trainer.name.trim() || t('skillCheck.trainerFallback'),
         isLocalOwner: true,
         pokemon: p,
         maxHp,
       };
     });
-  }, [isLive, roomPlayers, roomWildRoster, roomPlayerId, isMasterOrLocal, team, data, activeDefenseMode, trainer.name]);
+  }, [isLive, roomPlayers, roomWildRoster, roomPlayerId, isMasterOrLocal, team, data, activeDefenseMode, trainer.name, t]);
 
   const activeMedicineTarget = useMemo(
     () =>
@@ -1053,6 +1134,7 @@ export function SkillCheckDialog({
   );
 
   const medicineInventoryOptions = useMemo(() => {
+    void dataOverlayVersion;
     const inv = trainer.inventory ?? {};
     const medicalCategories = new Set(['healing', 'status', 'berry', 'drink', 'care']);
     const items = Object.entries(inv)
@@ -1063,17 +1145,17 @@ export function SkillCheckDialog({
         return {
           itemId,
           qty,
-          label: meta?.nameIt ?? itemId,
+          label: meta ? getLocalizedItemName(meta, lang) : itemId,
           category: meta?.category ?? 'care',
           isMedical,
         };
       });
     items.sort((a, b) => {
       if (a.isMedical !== b.isMedical) return a.isMedical ? -1 : 1;
-      return a.label.localeCompare(b.label, 'it');
+      return compareLocalizedText(a.label, b.label, lang);
     });
     return items;
-  }, [trainer.inventory, data]);
+  }, [trainer.inventory, data, lang, dataOverlayVersion]);
 
   const standardPoolPreview = useMemo(
     () =>
@@ -1138,7 +1220,7 @@ export function SkillCheckDialog({
     if (!activeMedicineTarget) {
       setMedicineResultMsg({
         ok: false,
-        text: 'Seleziona un Pokémon bersaglio.',
+        text: t('skillCheck.medicine.selectTargetError'),
       });
       return;
     }
@@ -1264,8 +1346,8 @@ export function SkillCheckDialog({
     return {
       skillRes: null,
       contender: {
-        name: side.customName.trim() || 'Avversario',
-        labelIt: `${safePool} d6${delta !== 0 ? ` (${delta > 0 ? '+' : ''}${delta} succ.)` : ''}`,
+        name: side.customName.trim() || t('skillCheck.opposed.opponentFallback'),
+        labelIt: `${safePool} d6${delta !== 0 ? ` (${delta > 0 ? '+' : ''}${delta} ${t('skillCheck.succShort')})` : ''}`,
         dicePool: safePool,
         diceRoll,
         bonusSuccesses: bonus,
@@ -1286,13 +1368,13 @@ export function SkillCheckDialog({
       const deltaB = Math.trunc(sideB.customBonusSuccesses);
       result = resolveOpposedSkillCheck({
         sideA: {
-          name: sideA.customName.trim() || 'Sfidante A',
+          name: sideA.customName.trim() || t('skillCheck.opposed.sideA'),
           dicePool: sideA.customPool,
           bonusSuccesses: deltaA > 0 ? deltaA : 0,
           penaltySuccesses: deltaA < 0 ? Math.abs(deltaA) : 0,
         },
         sideB: {
-          name: sideB.customName.trim() || 'Sfidante B',
+          name: sideB.customName.trim() || t('skillCheck.opposed.sideB'),
           dicePool: sideB.customPool,
           bonusSuccesses: deltaB > 0 ? deltaB : 0,
           penaltySuccesses: deltaB < 0 ? Math.abs(deltaB) : 0,
@@ -1353,10 +1435,21 @@ export function SkillCheckDialog({
         const prefix = contextLabel.trim()
           ? `[${contextLabel.trim()}] `
           : '';
-        const outcomeIt =
+        const outcomeText =
           winner === 'tie'
-            ? `Pareggio (${evalA.contender.netSuccesses} a ${evalB.contender.netSuccesses}, margine 0)`
-            : `Vince ${winnerName} (+${netMargin} ${netMargin === 1 ? 'successo netto' : 'successi netti'})!`;
+            ? t('skillCheck.opposed.tieOutcome', {
+                succA: evalA.contender.netSuccesses,
+                succB: evalB.contender.netSuccesses,
+              })
+            : netMargin === 1
+              ? t('skillCheck.opposed.winOutcomeOne', {
+                  winner: winnerName ?? '',
+                  margin: netMargin,
+                })
+              : t('skillCheck.opposed.winOutcomeMany', {
+                  winner: winnerName ?? '',
+                  margin: netMargin,
+                });
         result = {
           contenderA: evalA.contender,
           contenderB: evalB.contender,
@@ -1364,7 +1457,16 @@ export function SkillCheckDialog({
           winnerName,
           netMargin,
           ...(contextLabel.trim() ? { contextLabel: contextLabel.trim() } : {}),
-          summaryText: `⚔️ ${prefix}Tiro Contrapposto: ${evalA.contender.name} (${evalA.contender.dicePool} d6 → ${evalA.contender.netSuccesses} succ.) vs ${evalB.contender.name} (${evalB.contender.dicePool} d6 → ${evalB.contender.netSuccesses} succ.) → ${outcomeIt}`,
+          summaryText: t('skillCheck.opposed.summaryText', {
+            prefix,
+            nameA: evalA.contender.name,
+            poolA: evalA.contender.dicePool,
+            succA: evalA.contender.netSuccesses,
+            nameB: evalB.contender.name,
+            poolB: evalB.contender.dicePool,
+            succB: evalB.contender.netSuccesses,
+            outcome: outcomeText,
+          }),
         };
       }
 
@@ -1411,8 +1513,20 @@ export function SkillCheckDialog({
     if (masterRequest && masterRequestPending && onCompleteMasterRequest) {
       const outcome =
         result.winner === 'tie'
-          ? `${result.contenderA.name} (${result.contenderA.netSuccesses}) vs ${result.contenderB.name} (${result.contenderB.netSuccesses}) → Pareggio`
-          : `${result.contenderA.name} (${result.contenderA.netSuccesses}) vs ${result.contenderB.name} (${result.contenderB.netSuccesses}) → Vince ${result.winnerName} (+${result.netMargin})`;
+          ? t('skillCheck.masterOutcome.opposedTie', {
+              nameA: result.contenderA.name,
+              succA: result.contenderA.netSuccesses,
+              nameB: result.contenderB.name,
+              succB: result.contenderB.netSuccesses,
+            })
+          : t('skillCheck.masterOutcome.opposedWin', {
+              nameA: result.contenderA.name,
+              succA: result.contenderA.netSuccesses,
+              nameB: result.contenderB.name,
+              succB: result.contenderB.netSuccesses,
+              winner: result.winnerName ?? '',
+              margin: result.netMargin,
+            });
       submittingRef.current = true;
       setSubmitting(true);
       try {
@@ -1451,9 +1565,9 @@ export function SkillCheckDialog({
           <div className="inline-flex rounded-lg border border-[var(--pr-border-strong)] bg-[var(--pr-surface)] p-0.5">
             {(
               [
-                { id: 'trainer', label: 'Allenatore' },
-                { id: 'pokemon', label: 'Pokémon' },
-                { id: 'custom', label: 'PNG / Pool' },
+                { id: 'trainer', labelKey: 'skillCheck.opposed.sourceTrainer' as const },
+                { id: 'pokemon', labelKey: 'skillCheck.opposed.sourcePokemon' as const },
+                { id: 'custom', labelKey: 'skillCheck.opposed.sourceCustom' as const },
               ] as const
             ).map((tab) => {
               const disabled =
@@ -1472,7 +1586,7 @@ export function SkillCheckDialog({
                       : 'text-[var(--pr-text-muted)] hover:text-[var(--pr-text)]'
                   }`}
                 >
-                  {tab.label}
+                  {t(tab.labelKey)}
                 </button>
               );
             })}
@@ -1493,7 +1607,7 @@ export function SkillCheckDialog({
                     className="text-[var(--pr-accent-teal)]"
                   />
                 )}
-                <span>Attributo ({trainer.name})</span>
+                <span>{t('skillCheck.attributeNamedLabel', { name: trainer.name })}</span>
               </label>
               <select
                 id={`${prefixId}-tr-attr`}
@@ -1518,7 +1632,7 @@ export function SkillCheckDialog({
                         : (trainer.socialAttributes?.[k] ?? 1);
                   return (
                     <option key={k} value={k}>
-                      {TRAINER_ATTR_LABELS_IT[k]} ({val})
+                      {getLocalizedAttributeLabel(k, lang)} ({val})
                     </option>
                   );
                 })}
@@ -1529,7 +1643,7 @@ export function SkillCheckDialog({
                 htmlFor={`${prefixId}-tr-skill`}
                 className="mb-1 block text-[11px] font-semibold text-[var(--pr-text-muted)]"
               >
-                Abilità
+                {t('skillCheck.skillLabel')}
               </label>
               <select
                 id={`${prefixId}-tr-skill`}
@@ -1539,18 +1653,24 @@ export function SkillCheckDialog({
                 }
                 className="pr-input py-1.5 text-xs"
               >
-                <option value="none">— Nessuna Abilità (0) —</option>
-                {TRAINER_SKILL_GROUPS.map((g) => (
-                  <optgroup key={g.title} label={g.title}>
-                    {g.items.map((it) => (
-                      <option key={it.key} value={it.key}>
-                        {it.label} ({trainer.skills?.[it.key] ?? 0})
-                      </option>
-                    ))}
-                  </optgroup>
-                ))}
+                <option value="none">{t('skillCheck.noSkillOption')}</option>
+                {TRAINER_SKILL_GROUPS.map((g, groupIdx) => {
+                  const groupKey = TRAINER_SKILL_GROUP_KEYS[groupIdx];
+                  const groupTitle = groupKey
+                    ? t(`trainer.skillGroup.${groupKey}`)
+                    : g.title;
+                  return (
+                    <optgroup key={g.title} label={groupTitle}>
+                      {g.items.map((it) => (
+                        <option key={it.key} value={it.key}>
+                          {getLocalizedSkillLabel(it.key, lang)} ({trainer.skills?.[it.key] ?? 0})
+                        </option>
+                      ))}
+                    </optgroup>
+                  );
+                })}
                 {(trainer.extraSkills ?? []).length > 0 && (
-                  <optgroup label="Abilità Extra">
+                  <optgroup label={t('skillCheck.extraSkillsGroup')}>
                     {(trainer.extraSkills ?? []).map((ex) => (
                       <option key={ex.id} value={`extra:${ex.id}`}>
                         {ex.name} ({ex.value})
@@ -1570,7 +1690,7 @@ export function SkillCheckDialog({
                 htmlFor={`${prefixId}-pk-sel`}
                 className="mb-1 block text-[11px] font-semibold text-[var(--pr-text-muted)]"
               >
-                Pokémon Sfidante
+                {t('skillCheck.opposed.pokemonLabel')}
               </label>
               <select
                 id={`${prefixId}-pk-sel`}
@@ -1600,7 +1720,7 @@ export function SkillCheckDialog({
                       className="text-[var(--pr-accent-teal)]"
                     />
                   )}
-                  <span>Attributo</span>
+                  <span>{t('skillCheck.attributeLabel')}</span>
                 </label>
                 <select
                   id={`${prefixId}-pk-attr`}
@@ -1615,7 +1735,7 @@ export function SkillCheckDialog({
                 >
                   {POKEMON_ATTR_LIST.map((item) => (
                     <option key={item.key} value={item.key}>
-                      {item.label}
+                      {getLocalizedAttributeLabel(item.key, lang)}
                     </option>
                   ))}
                 </select>
@@ -1625,7 +1745,7 @@ export function SkillCheckDialog({
                   htmlFor={`${prefixId}-pk-skill`}
                   className="mb-1 block text-[11px] font-semibold text-[var(--pr-text-muted)]"
                 >
-                  Abilità
+                  {t('skillCheck.skillLabel')}
                 </label>
                 <select
                   id={`${prefixId}-pk-skill`}
@@ -1638,10 +1758,10 @@ export function SkillCheckDialog({
                   }
                   className="pr-input px-2 py-1.5 text-xs"
                 >
-                  <option value="none">— Nessuna (0) —</option>
+                  <option value="none">{t('skillCheck.noSkillShortOption')}</option>
                   {POKEMON_SKILL_LIST.map((it) => (
                     <option key={it.key} value={it.key}>
-                      {it.label} ({activeOpt?.pokemon.skills[it.key] ?? 0})
+                      {getLocalizedSkillLabel(it.key, lang)} ({activeOpt?.pokemon.skills[it.key] ?? 0})
                     </option>
                   ))}
                 </select>
@@ -1657,7 +1777,7 @@ export function SkillCheckDialog({
                 htmlFor={`${prefixId}-custom-name`}
                 className="mb-1 block text-[11px] font-semibold text-[var(--pr-text-muted)]"
               >
-                Nome Sfidante / PNG
+                {t('skillCheck.opposed.customNameLabel')}
               </label>
               <input
                 id={`${prefixId}-custom-name`}
@@ -1666,7 +1786,7 @@ export function SkillCheckDialog({
                 onChange={(e) =>
                   setSide((s) => ({ ...s, customName: e.target.value }))
                 }
-                placeholder="Es. Guardia Rocket, Rivale, Masso..."
+                placeholder={t('skillCheck.opposed.customNamePlaceholder')}
                 className="pr-input py-1.5 text-xs"
               />
             </div>
@@ -1676,7 +1796,7 @@ export function SkillCheckDialog({
                   htmlFor={`${prefixId}-custom-pool`}
                   className="mb-1 block text-[11px] font-semibold text-[var(--pr-text-muted)]"
                 >
-                  Pool Dadi (d6)
+                  {t('skillCheck.opposed.customPoolLabel')}
                 </label>
                 <input
                   id={`${prefixId}-custom-pool`}
@@ -1713,7 +1833,7 @@ export function SkillCheckDialog({
                   htmlFor={`${prefixId}-custom-bonus`}
                   className="mb-1 block text-[11px] font-semibold text-[var(--pr-text-muted)]"
                 >
-                  Mod. Successi (±)
+                  {t('skillCheck.opposed.customBonusLabel')}
                 </label>
                 <input
                   id={`${prefixId}-custom-bonus`}
@@ -1760,7 +1880,7 @@ export function SkillCheckDialog({
               htmlFor={`${prefixId}-extra-dice`}
               className="inline-flex items-center gap-1.5 text-[11px] text-[var(--pr-text-muted)]"
             >
-              <span>Mod. Dadi:</span>
+              <span>{t('skillCheck.opposed.diceModLabel')}</span>
               <input
                 id={`${prefixId}-extra-dice`}
                 type="number"
@@ -1802,7 +1922,7 @@ export function SkillCheckDialog({
                 accentClassName="accent-[var(--pr-accent-sky)]"
                 className="text-[11px] font-medium text-[var(--pr-text)]"
               >
-                <span>+1 succ. (1 PV)</span>
+                <span>{t('skillCheck.opposed.spendWillShort')}</span>
               </CheckboxField>
             )}
           </div>
@@ -1853,17 +1973,17 @@ export function SkillCheckDialog({
                 id={titleId}
                 className="font-display truncate text-base font-extrabold text-white sm:text-lg"
               >
-                Prove Fuori Combattimento
+                {t('skillCheck.title')}
               </h2>
               <p className="text-[11px] text-white">
-                Pool d6 Corebook 3.0 · 4+ = Successo
+                {t('skillCheck.subtitle')}
               </p>
             </div>
           </div>
           <button
             type="button"
             onClick={onClose}
-            aria-label="Chiudi prove fuori combattimento"
+            aria-label={t('skillCheck.closeAria')}
             className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-lg border border-white/25 bg-black/20 text-white transition-colors hover:bg-black/35"
           >
             <X className="h-4 w-4" aria-hidden="true" />
@@ -1896,12 +2016,14 @@ export function SkillCheckDialog({
               <div className="min-w-0">
                 <p className="font-bold">
                   {masterRequestPending
-                    ? 'Richiesta del Master — Prova precompilata'
-                    : 'Richiesta del Master completata e inviata al Log'}
+                    ? t('skillCheck.masterBanner.pending')
+                    : t('skillCheck.masterBanner.completed')}
                 </p>
                 {masterRequest.reason.trim() && (
                   <p className="mt-0.5 text-[var(--pr-text-muted)]">
-                    Nota: {masterRequest.reason.trim()}
+                    {t('skillCheck.masterBanner.note', {
+                      reason: masterRequest.reason.trim(),
+                    })}
                   </p>
                 )}
               </div>
@@ -1912,7 +2034,7 @@ export function SkillCheckDialog({
                 onClick={onClose}
                 className="min-h-8 shrink-0 rounded-lg border border-[var(--pr-accent-emerald)]/50 bg-[var(--pr-chip-emerald-bg)] px-2.5 py-1 text-xs font-bold text-[var(--pr-accent-emerald-text)] hover:bg-[var(--pr-accent-emerald)]/25"
               >
-                Chiudi
+                {t('common.close')}
               </button>
             )}
           </div>
@@ -1934,7 +2056,7 @@ export function SkillCheckDialog({
             }`}
           >
             <D6SuccessIcon size={14} className="shrink-0" />
-            <span className="truncate">Prova Standard</span>
+            <span className="truncate">{t('skillCheck.mode.standard')}</span>
           </button>
           <button
             type="button"
@@ -1950,7 +2072,7 @@ export function SkillCheckDialog({
             }`}
           >
             <Swords className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
-            <span className="truncate">Contrapposto</span>
+            <span className="truncate">{t('skillCheck.mode.opposed')}</span>
           </button>
           <button
             type="button"
@@ -1963,7 +2085,7 @@ export function SkillCheckDialog({
             }`}
           >
             <Stethoscope className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
-            <span className="truncate">Medicina</span>
+            <span className="truncate">{t('skillCheck.mode.medicine')}</span>
           </button>
         </div>
 
@@ -1983,14 +2105,20 @@ export function SkillCheckDialog({
                 </div>
                 <div className="flex flex-wrap items-center gap-1.5">
                   <span className="font-mono-num rounded-md border border-[var(--pr-accent-gold)]/45 bg-[var(--pr-chip-gold-bg)] px-2 py-0.5 text-[11px] font-bold text-[var(--pr-accent-gold-text)]">
-                    {activeExtendedCheck.currentSuccesses} /{' '}
-                    {activeExtendedCheck.targetSuccesses} successi
+                    {t('skillCheck.extended.progress', {
+                      current: activeExtendedCheck.currentSuccesses,
+                      target: activeExtendedCheck.targetSuccesses,
+                    })}
                   </span>
                   <span className="font-mono-num rounded-md border border-[var(--pr-border)] bg-[var(--pr-surface-alt)] px-2 py-0.5 text-[11px] text-[var(--pr-text-muted)]">
-                    Round {activeExtendedCheck.currentRound}
                     {activeExtendedCheck.maxRounds
-                      ? ` / ${activeExtendedCheck.maxRounds}`
-                      : ''}
+                      ? t('skillCheck.extended.roundWithMax', {
+                          current: activeExtendedCheck.currentRound,
+                          max: activeExtendedCheck.maxRounds,
+                        })
+                      : t('skillCheck.extended.round', {
+                          current: activeExtendedCheck.currentRound,
+                        })}
                   </span>
                 </div>
               </div>
@@ -2017,7 +2145,7 @@ export function SkillCheckDialog({
                 accentClassName="accent-[var(--pr-accent-gold)]"
                 className="text-[11px] font-semibold text-[var(--pr-text)]"
               >
-                <span>Somma questo tiro alla Prova Estesa attiva</span>
+                <span>{t('skillCheck.extended.attachCheckbox')}</span>
               </CheckboxField>
             </div>
           </div>
@@ -2030,7 +2158,7 @@ export function SkillCheckDialog({
             <details className="pr-panel-inset px-3.5 py-2.5 text-xs text-[var(--pr-text)]">
               <summary className="cursor-pointer font-bold text-[var(--pr-accent-gold)] hover:opacity-90">
                 <Flag className="mr-1.5 inline h-3.5 w-3.5" aria-hidden="true" />
-                Avvia Nuova Prova Estesa
+                {t('skillCheck.extended.startHeading')}
               </summary>
               <div className="mt-3 space-y-2.5">
                 <div>
@@ -2038,14 +2166,14 @@ export function SkillCheckDialog({
                     htmlFor="new-ext-title"
                     className="mb-1 block text-[11px] font-semibold text-[var(--pr-text-muted)]"
                   >
-                    Titolo Prova Estesa
+                    {t('skillCheck.extended.titleLabel')}
                   </label>
                   <input
                     id="new-ext-title"
                     type="text"
                     value={newExtTitle}
                     onChange={(e) => setNewExtTitle(e.target.value)}
-                    placeholder="Es. Disinnescare il generatore, Scalata della torre..."
+                    placeholder={t('skillCheck.extended.titlePlaceholder')}
                     className="pr-input py-1.5 text-xs"
                   />
                 </div>
@@ -2055,7 +2183,7 @@ export function SkillCheckDialog({
                       htmlFor="new-ext-target"
                       className="mb-1 block text-[11px] font-semibold text-[var(--pr-text-muted)]"
                     >
-                      Target successi
+                      {t('skillCheck.extended.targetLabel')}
                     </label>
                     <input
                       id="new-ext-target"
@@ -2083,7 +2211,7 @@ export function SkillCheckDialog({
                       htmlFor="new-ext-rounds"
                       className="mb-1 block text-[11px] font-semibold text-[var(--pr-text-muted)]"
                     >
-                      Max round (opz.)
+                      {t('skillCheck.extended.maxRoundsLabel')}
                     </label>
                     <input
                       id="new-ext-rounds"
@@ -2109,14 +2237,14 @@ export function SkillCheckDialog({
                       htmlFor="new-ext-attr"
                       className="mb-1 block text-[11px] font-semibold text-[var(--pr-text-muted)]"
                     >
-                      Attributo (opz.)
+                      {t('skillCheck.extended.attrLabel')}
                     </label>
                     <input
                       id="new-ext-attr"
                       type="text"
                       value={newExtAttr}
                       onChange={(e) => setNewExtAttr(e.target.value)}
-                      placeholder="es. insight"
+                      placeholder={t('skillCheck.extended.attrPlaceholder')}
                       className="pr-input py-1.5 text-xs"
                     />
                   </div>
@@ -2125,14 +2253,14 @@ export function SkillCheckDialog({
                       htmlFor="new-ext-skill"
                       className="mb-1 block text-[11px] font-semibold text-[var(--pr-text-muted)]"
                     >
-                      Abilità (opz.)
+                      {t('skillCheck.extended.skillLabel')}
                     </label>
                     <input
                       id="new-ext-skill"
                       type="text"
                       value={newExtSkill}
                       onChange={(e) => setNewExtSkill(e.target.value)}
-                      placeholder="es. science"
+                      placeholder={t('skillCheck.extended.skillPlaceholder')}
                       className="pr-input py-1.5 text-xs"
                     />
                   </div>
@@ -2146,8 +2274,10 @@ export function SkillCheckDialog({
                   <Flag className="h-3.5 w-3.5" aria-hidden="true" />
                   <span>
                     {submitting
-                      ? 'Avvio in corso...'
-                      : `Avvia Prova Estesa${isLive ? ' (Live)' : ''}`}
+                      ? t('skillCheck.extended.starting')
+                      : isLive
+                        ? t('skillCheck.extended.startBtnLive')
+                        : t('skillCheck.extended.startBtn')}
                   </span>
                 </button>
               </div>
@@ -2170,7 +2300,7 @@ export function SkillCheckDialog({
                     : 'text-[var(--pr-text-muted)] hover:bg-[var(--pr-surface-hover)] hover:text-[var(--pr-text)]'
                 }`}
               >
-                Allenatore ({trainer.name})
+                {t('skillCheck.actor.trainer', { name: trainer.name })}
               </button>
               <button
                 type="button"
@@ -2183,44 +2313,54 @@ export function SkillCheckDialog({
                     : 'text-[var(--pr-text-muted)] hover:bg-[var(--pr-surface-hover)] hover:text-[var(--pr-text)]'
                 }`}
               >
-                Pokémon ({team.length})
+                {t('skillCheck.actor.pokemon', { count: team.length })}
               </button>
             </div>
 
             {/* Presets for Trainer & Pokémon */}
             {actorKind === 'trainer' ? (
               <div className="flex flex-wrap gap-1.5">
-                {TRAINER_PRESETS.map((preset) => (
-                  <button
-                    key={preset.label}
-                    type="button"
-                    onClick={() => {
-                      setTrainerAttr(preset.attr);
-                      setTrainerSkill(preset.skill);
-                      setContextLabel(preset.label.split(' (')[0] ?? preset.label);
-                    }}
-                    className="pr-btn-compact rounded-md border border-[var(--pr-border-strong)] bg-[var(--pr-surface-alt)] px-2 py-1 text-[11px] font-medium text-[var(--pr-text-muted)] transition-colors hover:border-[var(--pr-accent-gold)]/60 hover:text-[var(--pr-text)]"
-                  >
-                    {preset.label}
-                  </button>
-                ))}
+                {TRAINER_PRESETS.map((preset) => {
+                  const presetLabel = t(preset.labelKey);
+                  return (
+                    <button
+                      key={preset.labelKey}
+                      type="button"
+                      onClick={() => {
+                        setTrainerAttr(preset.attr);
+                        setTrainerSkill(preset.skill);
+                        setContextLabel(
+                          presetLabel.split(' (')[0] ?? presetLabel,
+                        );
+                      }}
+                      className="pr-btn-compact rounded-md border border-[var(--pr-border-strong)] bg-[var(--pr-surface-alt)] px-2 py-1 text-[11px] font-medium text-[var(--pr-text-muted)] transition-colors hover:border-[var(--pr-accent-gold)]/60 hover:text-[var(--pr-text)]"
+                    >
+                      {presetLabel}
+                    </button>
+                  );
+                })}
               </div>
             ) : (
               <div className="flex flex-wrap gap-1.5">
-                {POKEMON_PRESETS.map((preset) => (
-                  <button
-                    key={preset.label}
-                    type="button"
-                    onClick={() => {
-                      setPokemonAttr(preset.attr);
-                      setPokemonSkill(preset.skill);
-                      setContextLabel(preset.label.split(' (')[0] ?? preset.label);
-                    }}
-                    className="pr-btn-compact rounded-md border border-[var(--pr-border-strong)] bg-[var(--pr-surface-alt)] px-2 py-1 text-[11px] font-medium text-[var(--pr-text-muted)] transition-colors hover:border-[var(--pr-accent-gold)]/60 hover:text-[var(--pr-text)]"
-                  >
-                    {preset.label}
-                  </button>
-                ))}
+                {POKEMON_PRESETS.map((preset) => {
+                  const presetLabel = t(preset.labelKey);
+                  return (
+                    <button
+                      key={preset.labelKey}
+                      type="button"
+                      onClick={() => {
+                        setPokemonAttr(preset.attr);
+                        setPokemonSkill(preset.skill);
+                        setContextLabel(
+                          presetLabel.split(' (')[0] ?? presetLabel,
+                        );
+                      }}
+                      className="pr-btn-compact rounded-md border border-[var(--pr-border-strong)] bg-[var(--pr-surface-alt)] px-2 py-1 text-[11px] font-medium text-[var(--pr-text-muted)] transition-colors hover:border-[var(--pr-accent-gold)]/60 hover:text-[var(--pr-text)]"
+                    >
+                      {presetLabel}
+                    </button>
+                  );
+                })}
               </div>
             )}
 
@@ -2232,7 +2372,7 @@ export function SkillCheckDialog({
                     htmlFor="check-pkmn"
                     className="mb-1 block text-xs font-semibold text-[var(--pr-text-muted)]"
                   >
-                    Pokémon che effettua la prova
+                    {t('skillCheck.pokemonSelectorLabel')}
                   </label>
                   <select
                     id="check-pkmn"
@@ -2242,7 +2382,10 @@ export function SkillCheckDialog({
                   >
                     {team.map((p) => (
                       <option key={p.instanceId} value={p.instanceId}>
-                        {p.nickname} (PV {p.currentWill})
+                        {t('skillCheck.pokemonOptionWill', {
+                          name: p.nickname,
+                          will: p.currentWill,
+                        })}
                       </option>
                     ))}
                   </select>
@@ -2261,7 +2404,7 @@ export function SkillCheckDialog({
                       className="text-[var(--pr-accent-teal)]"
                     />
                   )}
-                  <span>Attributo / Tratto</span>
+                  <span>{t('skillCheck.attributeTraitLabel')}</span>
                 </label>
                 {actorKind === 'trainer' ? (
                   <select
@@ -2284,7 +2427,7 @@ export function SkillCheckDialog({
                             : (trainer.socialAttributes?.[k] ?? 1);
                       return (
                         <option key={k} value={k}>
-                          {TRAINER_ATTR_LABELS_IT[k]} ({val})
+                          {getLocalizedAttributeLabel(k, lang)} ({val})
                         </option>
                       );
                     })}
@@ -2306,7 +2449,7 @@ export function SkillCheckDialog({
                       );
                       return (
                         <option key={item.key} value={item.key}>
-                          {item.label} ({val})
+                          {getLocalizedAttributeLabel(item.key, lang)} ({val})
                         </option>
                       );
                     })}
@@ -2319,7 +2462,7 @@ export function SkillCheckDialog({
                   htmlFor="check-skill"
                   className="mb-1 block text-xs font-semibold text-[var(--pr-text-muted)]"
                 >
-                  Abilità
+                  {t('skillCheck.skillLabel')}
                 </label>
                 {actorKind === 'trainer' ? (
                   <select
@@ -2328,18 +2471,24 @@ export function SkillCheckDialog({
                     onChange={(e) => setTrainerSkill(e.target.value)}
                     className="pr-input"
                   >
-                    <option value="none">— Nessuna Abilità (0) —</option>
-                    {TRAINER_SKILL_GROUPS.map((g) => (
-                      <optgroup key={g.title} label={g.title}>
-                        {g.items.map((it) => (
-                          <option key={it.key} value={it.key}>
-                            {it.label} ({trainer.skills?.[it.key] ?? 0})
-                          </option>
-                        ))}
-                      </optgroup>
-                    ))}
+                    <option value="none">{t('skillCheck.noSkillOption')}</option>
+                    {TRAINER_SKILL_GROUPS.map((g, groupIdx) => {
+                      const groupKey = TRAINER_SKILL_GROUP_KEYS[groupIdx];
+                      const groupTitle = groupKey
+                        ? t(`trainer.skillGroup.${groupKey}`)
+                        : g.title;
+                      return (
+                        <optgroup key={g.title} label={groupTitle}>
+                          {g.items.map((it) => (
+                            <option key={it.key} value={it.key}>
+                              {getLocalizedSkillLabel(it.key, lang)} ({trainer.skills?.[it.key] ?? 0})
+                            </option>
+                          ))}
+                        </optgroup>
+                      );
+                    })}
                     {(trainer.extraSkills ?? []).length > 0 && (
-                      <optgroup label="Abilità Extra">
+                      <optgroup label={t('skillCheck.extraSkillsGroup')}>
                         {(trainer.extraSkills ?? []).map((ex) => (
                           <option key={ex.id} value={`extra:${ex.id}`}>
                             {ex.name} ({ex.value})
@@ -2357,10 +2506,10 @@ export function SkillCheckDialog({
                     }
                     className="pr-input"
                   >
-                    <option value="none">— Nessuna Abilità (0) —</option>
+                    <option value="none">{t('skillCheck.noSkillOption')}</option>
                     {POKEMON_SKILL_LIST.map((it) => (
                       <option key={it.key} value={it.key}>
-                        {it.label} ({selectedPokemon?.skills[it.key] ?? 0})
+                        {getLocalizedSkillLabel(it.key, lang)} ({selectedPokemon?.skills[it.key] ?? 0})
                       </option>
                     ))}
                   </select>
@@ -2372,7 +2521,7 @@ export function SkillCheckDialog({
                   htmlFor="check-diff"
                   className="mb-1 block text-xs font-semibold text-[var(--pr-text-muted)]"
                 >
-                  Difficoltà (Successi richiesti)
+                  {t('skillCheck.difficultyLabel')}
                 </label>
                 <input
                   id="check-diff"
@@ -2401,7 +2550,7 @@ export function SkillCheckDialog({
                   htmlFor="check-mod"
                   className="mb-1 block text-xs font-semibold text-[var(--pr-text-muted)]"
                 >
-                  Dadi Extra / Penalità (−5..+5)
+                  {t('skillCheck.extraDiceLabel')}
                 </label>
                 <input
                   id="check-mod"
@@ -2430,14 +2579,14 @@ export function SkillCheckDialog({
                   htmlFor="check-context"
                   className="mb-1 block text-xs font-semibold text-[var(--pr-text-muted)]"
                 >
-                  Contesto / Azione (opzionale, appare nel Log)
+                  {t('skillCheck.contextLabel')}
                 </label>
                 <input
                   id="check-context"
                   type="text"
                   value={contextLabel}
                   onChange={(e) => setContextLabel(e.target.value)}
-                  placeholder="Es. Esplorazione grotta, Allenamento resistenza, Cucina..."
+                  placeholder={t('skillCheck.contextPlaceholder')}
                   className="pr-input"
                 />
               </div>
@@ -2459,7 +2608,7 @@ export function SkillCheckDialog({
                     size={14}
                     className="text-[var(--pr-accent-sky)]"
                   />
-                  <span>Spendi 1 PV (+1 successo automatico)</span>
+                  <span>{t('skillCheck.spendWillLabel')}</span>
                 </CheckboxField>
 
                 <div className="flex flex-wrap items-center gap-2">
@@ -2467,7 +2616,7 @@ export function SkillCheckDialog({
                     htmlFor="check-ignore-pain"
                     className="inline-flex items-center gap-1.5 font-medium text-[var(--pr-text)]"
                   >
-                    <span>Resisti al Dolore</span>
+                    <span>{t('skillCheck.endurePainLabel')}</span>
                     {activePainPenalty > 0 && !isPainImmuneAttr && (
                       <span className="font-mono-num rounded border border-[var(--pr-accent-crimson)]/45 bg-[var(--pr-chip-crimson-bg)] px-1.5 py-0.5 text-[10px] font-bold text-[var(--pr-accent-crimson-text)]">
                         −{activePainPenalty}
@@ -2488,22 +2637,25 @@ export function SkillCheckDialog({
                     {maxIgnorablePain === 0 ? (
                       <option value={0}>
                         {isPainImmuneAttr
-                          ? `0 PV — Immune (${activeAttr === 'vitality' ? 'Vitalità' : 'Volontà'})`
-                          : '0 PV — Nessuna penalità'}
+                          ? t('skillCheck.endurePainImmune', {
+                              attr: getLocalizedAttributeLabel(activeAttr, lang),
+                            })
+                          : t('skillCheck.endurePainNone')}
                       </option>
                     ) : (
                       <>
-                        <option value={0}>0 PV (non ignorare)</option>
+                        <option value={0}>{t('skillCheck.endurePainZero')}</option>
                         {Array.from(
                           { length: maxIgnorablePain },
                           (_, i) => i + 1,
                         ).map((n) => (
                           <option key={n} value={n}>
-                            {n} PV (ignora −{n}
                             {n === activePainPenalty
-                              ? ', totale'
-                              : `, resta −${activePainPenalty - n}`}
-                            )
+                              ? t('skillCheck.endurePainFull', { cost: n })
+                              : t('skillCheck.endurePainPartial', {
+                                  cost: n,
+                                  remaining: activePainPenalty - n,
+                                })}
                           </option>
                         ))}
                       </>
@@ -2522,9 +2674,10 @@ export function SkillCheckDialog({
                     aria-hidden="true"
                   />
                   <span>
-                    PV insufficienti ({activeCurWill} disponibili, richiesti{' '}
-                    {plannedWillCost} PV): riduci la spesa oppure tira comunque
-                    senza scalare PV (override Master / roleplay).
+                    {t('skillCheck.insufficientWill', {
+                      available: activeCurWill,
+                      required: plannedWillCost,
+                    })}
                   </span>
                 </div>
               )}
@@ -2539,12 +2692,14 @@ export function SkillCheckDialog({
               <D6SuccessIcon size={17} />
               <span>
                 {submitting
-                  ? 'Invio in corso...'
-                  : `Tira Prova (${standardPoolPreview} d6)${isLive ? ' (invia al Log Live)' : ''}`}
+                  ? t('skillCheck.sending')
+                  : isLive
+                    ? t('skillCheck.rollButtonLive', { pool: standardPoolPreview })
+                    : t('skillCheck.rollButton', { pool: standardPoolPreview })}
               </span>
               {!submitting && netPainPenalty > 0 && (
                 <span className="font-mono-num rounded-md border border-white/30 bg-black/25 px-1.5 py-0.5 text-[11px] font-bold text-white">
-                  −{netPainPenalty} dolore
+                  {t('skillCheck.painPenaltyBadge', { penalty: netPainPenalty })}
                 </span>
               )}
             </button>
@@ -2572,10 +2727,14 @@ export function SkillCheckDialog({
                     {latest.isCriticalSuccess && (
                       <Sparkles className="h-3 w-3" aria-hidden="true" />
                     )}
-                    {latest.netSuccesses} / {latest.requiredSuccesses} succ.
+                    {latest.netSuccesses} / {latest.requiredSuccesses}{' '}
+                    {t('skillCheck.succShort')}
                   </span>
                 </div>
-                <DiceTray dice={latest.diceRoll.dice} label="Risultato d6" />
+                <DiceTray
+                  dice={latest.diceRoll.dice}
+                  label={t('skillCheck.diceResultLabel')}
+                />
                 <p className="text-xs text-[var(--pr-text-muted)]">
                   {latest.summaryText}
                 </p>
@@ -2585,8 +2744,9 @@ export function SkillCheckDialog({
                       <span className="inline-flex items-center gap-1.5 rounded-lg border border-[var(--pr-accent-emerald)]/50 bg-[var(--pr-chip-emerald-bg)] px-2.5 py-1 text-[11px] font-bold text-[var(--pr-accent-emerald-text)]">
                         <CheckCircle2 className="h-3.5 w-3.5" aria-hidden="true" />
                         <span>
-                          Contributo inviato (+{submittedRollIds[latestRollId]}{' '}
-                          successi)
+                          {t('skillCheck.extended.contributionSent', {
+                            count: submittedRollIds[latestRollId] ?? 0,
+                          })}
                         </span>
                       </span>
                     ) : (
@@ -2604,8 +2764,10 @@ export function SkillCheckDialog({
                         <Plus className="h-3.5 w-3.5" aria-hidden="true" />
                         <span>
                           {submitting
-                            ? 'Invio...'
-                            : `Invia +${latest.netSuccesses} successi alla Prova Estesa`}
+                            ? t('skillCheck.extended.sendingShort')
+                            : t('skillCheck.extended.sendBtn', {
+                                count: latest.netSuccesses,
+                              })}
                         </span>
                       </button>
                     )}
@@ -2622,7 +2784,7 @@ export function SkillCheckDialog({
             {history.length > 1 && (
               <div className="space-y-1.5 border-t border-[var(--pr-border)] pt-3">
                 <h3 className="font-display text-[11px] font-bold uppercase tracking-wider text-[var(--pr-text-muted)]">
-                  Prove recenti
+                  {t('skillCheck.recentChecks')}
                 </h3>
                 <ul className="space-y-1 text-xs text-[var(--pr-text-muted)]">
                   {history.slice(1, 5).map((h, idx) => (
@@ -2640,8 +2802,18 @@ export function SkillCheckDialog({
         ) : (
           <>
             <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-              {renderOpposedSideCard('Sfidante A', 'opp-a', sideA, setSideA)}
-              {renderOpposedSideCard('Sfidante B', 'opp-b', sideB, setSideB)}
+              {renderOpposedSideCard(
+                t('skillCheck.opposed.sideA'),
+                'opp-a',
+                sideA,
+                setSideA,
+              )}
+              {renderOpposedSideCard(
+                t('skillCheck.opposed.sideB'),
+                'opp-b',
+                sideB,
+                setSideB,
+              )}
             </div>
 
             <div>
@@ -2649,14 +2821,14 @@ export function SkillCheckDialog({
                 htmlFor="opposed-context"
                 className="mb-1 block text-xs font-semibold text-[var(--pr-text-muted)]"
               >
-                Contesto della Contesa (opzionale, appare nel Log)
+                {t('skillCheck.opposed.contextLabel')}
               </label>
               <input
                 id="opposed-context"
                 type="text"
                 value={contextLabel}
                 onChange={(e) => setContextLabel(e.target.value)}
-                placeholder="Es. Braccio di ferro, Furtività vs Allerta, Gara di scatto..."
+                placeholder={t('skillCheck.opposed.contextPlaceholder')}
                 className="pr-input"
               />
             </div>
@@ -2670,8 +2842,10 @@ export function SkillCheckDialog({
               <Swords className="h-4 w-4" aria-hidden="true" />
               <span>
                 {submitting
-                  ? 'Invio in corso...'
-                  : `Tira Contrapposto (A vs B)${isLive ? ' — invia al Log Live' : ''}`}
+                  ? t('skillCheck.sending')
+                  : isLive
+                    ? t('skillCheck.opposed.rollButtonLive')
+                    : t('skillCheck.opposed.rollButton')}
               </span>
             </button>
 
@@ -2698,8 +2872,11 @@ export function SkillCheckDialog({
                     }`}
                   >
                     {latestOpposed.winner === 'tie'
-                      ? 'Pareggio (Margine 0)'
-                      : `Vince ${latestOpposed.winnerName} (+${latestOpposed.netMargin} netti)`}
+                      ? t('skillCheck.opposed.tieBadge')
+                      : t('skillCheck.opposed.winBadge', {
+                          winner: latestOpposed.winnerName ?? '',
+                          margin: latestOpposed.netMargin,
+                        })}
                   </span>
                 </div>
 
@@ -2707,13 +2884,13 @@ export function SkillCheckDialog({
                   <div className="pr-panel-inset p-2.5">
                     <DiceTray
                       dice={latestOpposed.contenderA.diceRoll.dice}
-                      label={`${latestOpposed.contenderA.name} (${latestOpposed.contenderA.labelIt}) → ${latestOpposed.contenderA.netSuccesses} succ.`}
+                      label={`${latestOpposed.contenderA.name} (${latestOpposed.contenderA.labelIt}) → ${latestOpposed.contenderA.netSuccesses} ${t('skillCheck.succShort')}`}
                     />
                   </div>
                   <div className="pr-panel-inset p-2.5">
                     <DiceTray
                       dice={latestOpposed.contenderB.diceRoll.dice}
-                      label={`${latestOpposed.contenderB.name} (${latestOpposed.contenderB.labelIt}) → ${latestOpposed.contenderB.netSuccesses} succ.`}
+                      label={`${latestOpposed.contenderB.name} (${latestOpposed.contenderB.labelIt}) → ${latestOpposed.contenderB.netSuccesses} ${t('skillCheck.succShort')}`}
                     />
                   </div>
                 </div>
@@ -2727,7 +2904,7 @@ export function SkillCheckDialog({
             {opposedHistory.length > 1 && (
               <div className="space-y-1.5 border-t border-[var(--pr-border)] pt-3">
                 <h3 className="font-display text-[11px] font-bold uppercase tracking-wider text-[var(--pr-text-muted)]">
-                  Contese recenti
+                  {t('skillCheck.opposed.recentContests')}
                 </h3>
                 <ul className="space-y-1 text-xs text-[var(--pr-text-muted)]">
                   {opposedHistory.slice(1, 5).map((h, idx) => (
@@ -2752,16 +2929,21 @@ export function SkillCheckDialog({
               <div className="px-3.5 py-2.5 text-xs">
                 <p className="font-display flex items-center gap-1.5 font-bold text-[var(--pr-accent-emerald)]">
                   <Stethoscope className="h-4 w-4" aria-hidden="true" />
-                  Prova Guidata Medicina (Fuori Lotta)
+                  {t('skillCheck.medicine.title')}
                 </p>
                 <p className="mt-0.5 text-[11px] text-[var(--pr-text-muted)]">
-                  Usa Acume ({trainer.socialAttributes?.clever ?? 1}) + Medicina (
-                  {trainer.skills?.medicine ?? 0}) + Bonus Rango (
-                  {(RANK_CONFIGS[trainer.rank] ?? RANK_CONFIGS.starter).skillRollBonusDice})
-                  {medicineBonusDice !== 0
-                    ? ` ${medicineBonusDice > 0 ? '+' : ''}${medicineBonusDice}`
-                    : ''}{' '}
-                  ={' '}
+                  {t('skillCheck.medicine.formulaPrefix', {
+                    cleverLabel: getLocalizedAttributeLabel('clever', lang),
+                    clever: trainer.socialAttributes?.clever ?? 1,
+                    medicineLabel: getLocalizedSkillLabel('medicine', lang),
+                    medicine: trainer.skills?.medicine ?? 0,
+                    rankBonus: (RANK_CONFIGS[trainer.rank] ?? RANK_CONFIGS.starter)
+                      .skillRollBonusDice,
+                    mod:
+                      medicineBonusDice !== 0
+                        ? ` ${medicineBonusDice > 0 ? '+' : ''}${medicineBonusDice}`
+                        : '',
+                  })}{' '}
                   <strong className="font-mono-num text-[var(--pr-text)]">
                     {medicinePoolPreview} d6
                   </strong>
@@ -2771,7 +2953,7 @@ export function SkillCheckDialog({
 
             {medicineTargetOptions.length === 0 ? (
               <div className="pr-panel-inset p-4 text-center text-xs text-[var(--pr-text-muted)]">
-                Nessun Pokémon disponibile in squadra per applicare cure.
+                {t('skillCheck.medicine.emptyTeam')}
               </div>
             ) : (
               <>
@@ -2781,7 +2963,7 @@ export function SkillCheckDialog({
                     htmlFor="med-target"
                     className="mb-1 block text-xs font-semibold text-[var(--pr-text-muted)]"
                   >
-                    1. Bersaglio
+                    {t('skillCheck.medicine.stepTarget')}
                   </label>
                   <select
                     id="med-target"
@@ -2794,17 +2976,28 @@ export function SkillCheckDialog({
                   >
                     {medicineTargetOptions.map((opt) => {
                       const lethal = opt.pokemon.lethalDamage ?? 0;
-                      const statusLabels = formatStatusLabels(opt.pokemon.statuses);
+                      const statusLabels = formatStatusLabels(
+                        opt.pokemon.statuses,
+                        lang,
+                      );
                       const statusTxt = statusLabels
-                        ? ` • Stati: ${statusLabels}`
+                        ? t('skillCheck.medicine.statusOptionSuffix', {
+                            labels: statusLabels,
+                          })
                         : '';
-                      const lethalTxt = lethal > 0 ? ` • Letali: ${lethal}` : '';
+                      const lethalTxt =
+                        lethal > 0
+                          ? t('skillCheck.medicine.lethalOptionSuffix', {
+                              count: lethal,
+                            })
+                          : '';
                       const ownerTxt =
                         isLive && isMasterOrLocal ? ` (${opt.ownerName})` : '';
                       return (
                         <option key={opt.key} value={opt.key}>
                           {opt.pokemon.nickname}
-                          {ownerTxt} — PS {opt.pokemon.currentHp}/{opt.maxHp}
+                          {ownerTxt} — {t('skillCheck.medicine.hpShort')}{' '}
+                          {opt.pokemon.currentHp}/{opt.maxHp}
                           {lethalTxt}
                           {statusTxt}
                         </option>
@@ -2813,7 +3006,10 @@ export function SkillCheckDialog({
                   </select>
                   {activeMedicineTarget && (() => {
                     const targetStatuses = activeMedicineTarget.pokemon.statuses ?? [];
-                    const targetStatusLabels = formatStatusLabels(targetStatuses);
+                    const targetStatusLabels = formatStatusLabels(
+                      targetStatuses,
+                      lang,
+                    );
                     return (
                     <div className="mt-1.5 flex flex-wrap gap-1.5 text-[11px]">
                       <span className="inline-flex items-center gap-1 rounded-md border border-[var(--pr-border)] bg-[var(--pr-surface-inset)] px-2 py-0.5 text-[var(--pr-text)]">
@@ -2821,7 +3017,7 @@ export function SkillCheckDialog({
                           size={12}
                           className="text-[var(--pr-accent-crimson-text)]"
                         />
-                        PS:{' '}
+                        {t('skillCheck.medicine.hpShort')}:{' '}
                         <strong className="font-mono-num">
                           {activeMedicineTarget.pokemon.currentHp}/
                           {activeMedicineTarget.maxHp}
@@ -2834,7 +3030,7 @@ export function SkillCheckDialog({
                             : 'border-[var(--pr-border)] bg-[var(--pr-surface-inset)] text-[var(--pr-text-muted)]'
                         }`}
                       >
-                        Danni Letali:{' '}
+                        {t('skillCheck.medicine.lethalBadgeLabel')}{' '}
                         <strong className="font-mono-num">
                           {activeMedicineTarget.pokemon.lethalDamage ?? 0}
                         </strong>
@@ -2852,7 +3048,8 @@ export function SkillCheckDialog({
                             size={12}
                           />
                         )}
-                        Stati: {targetStatusLabels || 'Nessuno'}
+                        {t('skillCheck.medicine.statusBadgeLabel')}{' '}
+                        {targetStatusLabels || t('common.none')}
                       </span>
                     </div>
                     );
@@ -2862,25 +3059,25 @@ export function SkillCheckDialog({
                 {/* 2. Treatment mode */}
                 <div>
                   <span className="mb-1 block text-xs font-semibold text-[var(--pr-text-muted)]">
-                    2. Tipo di Trattamento
+                    {t('skillCheck.medicine.stepTreatment')}
                   </span>
                   <div className="grid grid-cols-1 gap-1.5 sm:grid-cols-3">
                     {(
                       [
                         {
                           id: 'hp',
-                          label: 'Recupero PS',
-                          desc: '+2 PS per successo',
+                          labelKey: 'skillCheck.medicine.modeHpLabel' as const,
+                          descKey: 'skillCheck.medicine.modeHpDesc' as const,
                         },
                         {
                           id: 'lethal',
-                          label: 'Danni Letali',
-                          desc: '-1 Letale per successo',
+                          labelKey: 'skillCheck.medicine.modeLethalLabel' as const,
+                          descKey: 'skillCheck.medicine.modeLethalDesc' as const,
                         },
                         {
                           id: 'status',
-                          label: 'Stato Alterato',
-                          desc: 'Rimuove 1 stato attivo',
+                          labelKey: 'skillCheck.medicine.modeStatusLabel' as const,
+                          descKey: 'skillCheck.medicine.modeStatusDesc' as const,
                         },
                       ] as const
                     ).map((m) => (
@@ -2898,8 +3095,8 @@ export function SkillCheckDialog({
                             : 'border-[var(--pr-border)] bg-[var(--pr-surface-inset)] text-[var(--pr-text-muted)] hover:border-[var(--pr-border-strong)] hover:text-[var(--pr-text)]'
                         }`}
                       >
-                        <div className="font-bold">{m.label}</div>
-                        <div className="text-[10px] opacity-80">{m.desc}</div>
+                        <div className="font-bold">{t(m.labelKey)}</div>
+                        <div className="text-[10px] opacity-80">{t(m.descKey)}</div>
                       </button>
                     ))}
                   </div>
@@ -2912,7 +3109,7 @@ export function SkillCheckDialog({
                       htmlFor="med-item"
                       className="mb-1 block text-xs font-semibold text-[var(--pr-text-muted)]"
                     >
-                      3. Oggetto dallo Zaino (opzionale)
+                      {t('skillCheck.medicine.stepItem')}
                     </label>
                     <select
                       id="med-item"
@@ -2921,7 +3118,7 @@ export function SkillCheckDialog({
                       className="pr-input text-xs"
                     >
                       <option value="">
-                        Nessun oggetto — solo prova Medicina
+                        {t('skillCheck.medicine.noItemOption')}
                       </option>
                       {medicineInventoryOptions.map((it) => (
                         <option key={it.itemId} value={it.itemId}>
@@ -2936,7 +3133,7 @@ export function SkillCheckDialog({
                         htmlFor="med-bonus"
                         className="mb-1 block text-xs font-semibold text-[var(--pr-text-muted)]"
                       >
-                        Mod. Dadi
+                        {t('skillCheck.medicine.diceModLabel')}
                       </label>
                       <input
                         id="med-bonus"
@@ -2966,7 +3163,7 @@ export function SkillCheckDialog({
                         htmlFor="med-diff"
                         className="mb-1 block text-xs font-semibold text-[var(--pr-text-muted)]"
                       >
-                        Difficoltà
+                        {t('skillCheck.medicine.difficultyLabel')}
                       </label>
                       <input
                         id="med-diff"
@@ -3003,7 +3200,7 @@ export function SkillCheckDialog({
                     accentClassName="accent-[var(--pr-accent-gold)]"
                     className="text-xs font-semibold text-[var(--pr-accent-gold)]"
                   >
-                    <span>Override Master (applica cura anche con 0 successi / senza oggetto)</span>
+                    <span>{t('skillCheck.medicine.overrideLabel')}</span>
                   </CheckboxField>
                 )}
 
@@ -3016,7 +3213,11 @@ export function SkillCheckDialog({
                     className="inline-flex min-h-11 items-center justify-center gap-2 rounded-xl bg-[var(--pr-accent-gold)] px-4 py-2.5 text-sm font-extrabold text-[var(--pr-on-gold)] transition-opacity hover:opacity-90 disabled:opacity-40"
                   >
                     <D6SuccessIcon size={16} />
-                    <span>Tira Prova Medicina ({medicinePoolPreview} d6)</span>
+                    <span>
+                      {t('skillCheck.medicine.rollButton', {
+                        pool: medicinePoolPreview,
+                      })}
+                    </span>
                   </button>
                   <button
                     type="button"
@@ -3029,7 +3230,9 @@ export function SkillCheckDialog({
                   >
                     <Stethoscope className="h-4 w-4" aria-hidden="true" />
                     <span>
-                      {medicineBusy ? 'Applicazione...' : 'Applica Cura'}
+                      {medicineBusy
+                        ? t('skillCheck.medicine.applying')
+                        : t('skillCheck.medicine.applyButton')}
                     </span>
                   </button>
                 </div>
@@ -3046,7 +3249,9 @@ export function SkillCheckDialog({
                   >
                     <div className="flex flex-wrap items-center justify-between gap-2">
                       <span className="font-display font-bold text-[var(--pr-text)]">
-                        Risultato Medicina ({medicineRoll.dicePool} d6)
+                        {t('skillCheck.medicine.resultTitle', {
+                          pool: medicineRoll.dicePool,
+                        })}
                       </span>
                       <span
                         className={`font-mono-num rounded-md border px-2 py-0.5 font-bold ${
@@ -3055,10 +3260,14 @@ export function SkillCheckDialog({
                             : 'border-[var(--pr-accent-crimson)]/50 bg-[var(--pr-chip-crimson-bg)] text-[var(--pr-accent-crimson-text)]'
                         }`}
                       >
-                        {medicineRoll.successes} / {medicineRoll.difficulty} succ.
+                        {medicineRoll.successes} / {medicineRoll.difficulty}{' '}
+                        {t('skillCheck.succShort')}
                       </span>
                     </div>
-                    <DiceTray dice={medicineRoll.roll.dice} label="Dadi Medicina" />
+                    <DiceTray
+                      dice={medicineRoll.roll.dice}
+                      label={t('skillCheck.medicine.diceLabel')}
+                    />
                     <p className="text-[var(--pr-text-muted)]">
                       {medicineRoll.summaryIt}
                     </p>
