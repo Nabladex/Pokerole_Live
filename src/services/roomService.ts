@@ -2950,9 +2950,22 @@ export interface RoomTransactionIntentGuard {
   onAlreadySettled?: () => void;
 }
 
+export interface RoomTransactionValidationResult {
+  ok: boolean;
+  reason?: string;
+}
+
+export interface RoomTransactionValidationHook {
+  playerIds?: readonly string[];
+  allPlayers?: boolean;
+  validate: (roomDoc: RoomDocument) => RoomTransactionValidationResult;
+  onRejected?: (reason: string) => void;
+}
+
 export interface RoomTransactionOptions {
   onCommit?: (tx: Transaction) => void;
   intentGuard?: RoomTransactionIntentGuard;
+  txValidation?: RoomTransactionValidationHook;
   playerValidation?: {
     playerId: string;
     onRejected?: (reason: string) => void;
@@ -2996,7 +3009,10 @@ async function runRoomTransaction<T, M = T>(
 ): Promise<T | M> {
   const code = normalizeRoomCode(roomCode);
   const ref = getRoomDocRef(code);
-  const prefetchedPlayerIds = hydration?.allPlayers
+  const needsAllPlayers = Boolean(
+    hydration?.allPlayers || options?.txValidation?.allPlayers,
+  );
+  const prefetchedPlayerIds = needsAllPlayers
     ? await fetchRoomSubcollectionPlayerIds(code)
     : [];
   return runTransaction(getFirebaseDb(), async (tx) => {
@@ -3012,7 +3028,10 @@ async function runRoomTransaction<T, M = T>(
     if (hydration?.playerIds?.length) {
       candidateIds.push(...hydration.playerIds);
     }
-    if (hydration?.allPlayers) {
+    if (options?.txValidation?.playerIds?.length) {
+      candidateIds.push(...options.txValidation.playerIds);
+    }
+    if (needsAllPlayers) {
       candidateIds.push(
         ...prefetchedPlayerIds,
         ...Object.keys(rawRoomDoc.players ?? {}),
@@ -3024,6 +3043,15 @@ async function runRoomTransaction<T, M = T>(
       rawRoomDoc,
       candidateIds,
     );
+    if (options?.txValidation) {
+      const validation = options.txValidation.validate(ctx.roomDoc);
+      if (!validation.ok) {
+        options.txValidation.onRejected?.(
+          validation.reason ?? 'Azione non autorizzata.',
+        );
+        return onMissing();
+      }
+    }
     return handler(
       tx,
       ref,
@@ -3310,10 +3338,14 @@ export async function completeRoomMasterRequestTransaction(
       if (!current || current.id !== requestId) return;
       if (current.completedBy.includes(playerId)) return;
       const next = completeMasterActionRequest(current, playerId);
+      const resolvedPlayerName =
+        roomDoc.players?.[playerId]?.trainerName?.trim() ||
+        playerName.trim() ||
+        'Allenatore';
       const entry = buildLogEntry(
         roomDoc,
         'check',
-        formatMasterRequestCompletionLog(current, playerName, outcome),
+        formatMasterRequestCompletionLog(current, resolvedPlayerName, outcome),
       );
       tx.update(
         ref,
@@ -4521,9 +4553,17 @@ export async function applyBagItemInRoomTransaction(
   );
 }
 
+export type EvolveRoomPokemonTransactionInput =
+  | RoomEvolutionPayload
+  | (Omit<RoomEvolutionPayload, 'oldSpecies' | 'defenseMode'> & {
+      oldSpecies?: PokemonSpecies;
+      speciesMap: Record<string, PokemonSpecies>;
+      defenseMode?: DefenseRuleMode;
+    });
+
 export async function evolveRoomPokemonTransaction(
   roomCode: string,
-  payload: RoomEvolutionPayload,
+  payload: EvolveRoomPokemonTransactionInput,
   nextPatchId: string = generatePatchId(),
   txOptions?: RoomTransactionOptions,
 ): Promise<{
@@ -4536,9 +4576,52 @@ export async function evolveRoomPokemonTransaction(
     roomCode,
     () => ({ ok: false, messageIt: 'Stanza non trovata.' }),
     (_tx, _ref, roomDoc, commitIntent, applyUpdate) => {
+      let resolvedOldSpecies = payload.oldSpecies;
+      if (!resolvedOldSpecies && 'speciesMap' in payload && payload.speciesMap) {
+        const player = roomDoc.players[payload.targetPlayerId];
+        if (!player) {
+          return { ok: false, messageIt: 'Giocatore non trovato nella Stanza.' };
+        }
+        const pokemon = player.team.find(
+          (p) => p.instanceId === payload.pokemonId,
+        );
+        if (!pokemon) {
+          return {
+            ok: false,
+            messageIt: 'Pokémon non trovato nella squadra del giocatore.',
+          };
+        }
+        resolvedOldSpecies = payload.speciesMap[pokemon.speciesId];
+      }
+      if (!resolvedOldSpecies) {
+        return {
+          ok: false,
+          messageIt: 'Specie evolutiva non valida o non trovata.',
+        };
+      }
+      const resolvedPayload: RoomEvolutionPayload = {
+        targetPlayerId: payload.targetPlayerId,
+        pokemonId: payload.pokemonId,
+        oldSpecies: resolvedOldSpecies,
+        newSpecies: payload.newSpecies,
+        defenseMode: payload.defenseMode ?? roomDoc.defenseMode,
+        ...(payload.tpCost !== undefined ? { tpCost: payload.tpCost } : {}),
+        ...(payload.freeRetrain !== undefined
+          ? { freeRetrain: payload.freeRetrain }
+          : {}),
+        ...(payload.keepNickname !== undefined
+          ? { keepNickname: payload.keepNickname }
+          : {}),
+        ...(payload.consumeHeldItem !== undefined
+          ? { consumeHeldItem: payload.consumeHeldItem }
+          : {}),
+        ...(payload.consumeInventoryItemId !== undefined
+          ? { consumeInventoryItemId: payload.consumeInventoryItemId }
+          : {}),
+      };
       const res = applyEvolutionInRoomDoc(
         roomDoc,
-        payload,
+        resolvedPayload,
         nextPatchId,
         Date.now(),
       );
@@ -5008,22 +5091,31 @@ export async function startRoomExtendedCheckTransaction(
   });
 }
 
+export type RoomExtendedCheckContributionInput = Omit<
+  ExtendedCheckContribution,
+  'id' | 'round' | 'timestamp'
+> & {
+  id?: string;
+  round?: number;
+  timestamp?: number;
+};
+
 export async function submitRoomExtendedCheckContributionTransaction(
   roomCode: string,
-  contribution: Omit<ExtendedCheckContribution, 'id' | 'round' | 'timestamp'> & {
-    id?: string;
-    round?: number;
-    timestamp?: number;
-  },
+  contribution:
+    | RoomExtendedCheckContributionInput
+    | ((roomDoc: RoomDocument) => RoomExtendedCheckContributionInput),
   txOptions?: RoomTransactionOptions,
 ): Promise<ExtendedCheckState | null> {
   return runRoomTransaction(
     roomCode,
     () => null,
     (tx, ref, doc, commitIntent) => {
+      const resolvedContribution =
+        typeof contribution === 'function' ? contribution(doc) : contribution;
       const res = applyExtendedCheckContributionInRoomDoc(
         doc,
-        contribution,
+        resolvedContribution,
         Date.now(),
       );
       if (!res.ok || !res.firestoreFields) return null;
@@ -5517,6 +5609,7 @@ export interface MutateRoomMapStateOptions {
   publicOnly?: boolean;
   onCommit?: (tx: Transaction) => void;
   intentGuard?: RoomTransactionIntentGuard;
+  txValidation?: RoomTransactionValidationHook;
 }
 
 export interface ExecuteRoomMapActionOptions
@@ -5619,6 +5712,7 @@ export async function executeRoomMapActionTransaction(
         publicOnly,
         onCommit: txOptions?.onCommit,
         intentGuard: txOptions?.intentGuard,
+        txValidation: txOptions?.txValidation,
       },
     );
 
@@ -5657,13 +5751,17 @@ export async function executeRoomMapActionTransaction(
 
 export async function mutateRoomMapStateTransaction(
   roomCode: string,
-  mutator: (prev: RoomMapState, doc: RoomDocument) => RoomMapState,
+  mutator: (prev: RoomMapState, doc: RoomDocument) => RoomMapState | null,
   options?: MutateRoomMapStateOptions,
 ): Promise<RoomMapState | null> {
   const code = normalizeRoomCode(roomCode);
   const ref = getRoomDocRef(code);
   const secretsRef = getRoomMapSecretsDocRef(code);
   const publicOnly = Boolean(options?.publicOnly);
+  const needsAllPlayers = Boolean(options?.txValidation?.allPlayers);
+  const prefetchedPlayerIds = needsAllPlayers
+    ? await fetchRoomSubcollectionPlayerIds(code)
+    : [];
 
   return runTransaction(getFirebaseDb(), async (tx) => {
     const intentStillPending = await ensurePendingIntentInTransaction(
@@ -5696,16 +5794,50 @@ export async function mutateRoomMapStateTransaction(
       !Array.isArray(rawMapState) &&
       Object.prototype.hasOwnProperty.call(rawMapState, 'activeTurnTokenId') &&
       rawMapState.activeTurnTokenId !== undefined;
-    const doc = normalizeRoomDocument(rawData);
+    const rawDoc = normalizeRoomDocument(rawData);
+    let doc = rawDoc;
     const now = Date.now();
-    const publicPrev = doc.mapState
-      ? normalizeRoomMapState(doc.mapState)
+    const publicPrev = rawDoc.mapState
+      ? normalizeRoomMapState(rawDoc.mapState)
       : createDefaultRoomMapState(now);
     const prev = publicOnly
       ? publicPrev
       : mergeMapStateWithSecrets(publicPrev, existingSecrets);
+    if (options?.txValidation) {
+      const candidateIds: string[] = [];
+      if (options.txValidation.playerIds?.length) {
+        candidateIds.push(...options.txValidation.playerIds);
+      }
+      if (needsAllPlayers) {
+        candidateIds.push(
+          ...prefetchedPlayerIds,
+          ...Object.keys(rawDoc.players ?? {}),
+        );
+      }
+      if (candidateIds.length > 0) {
+        const ctx = await hydrateRoomDocInTransaction(
+          tx,
+          code,
+          rawDoc,
+          candidateIds,
+        );
+        doc = ctx.roomDoc;
+      }
+      const validation = options.txValidation.validate({
+        ...doc,
+        mapState: prev,
+      });
+      if (!validation.ok) {
+        options.txValidation.onRejected?.(
+          validation.reason ?? 'Azione non autorizzata.',
+        );
+        return null;
+      }
+    }
+    const mutated = mutator(prev, doc);
+    if (!mutated) return null;
     const normalizedNext = normalizeRoomMapState({
-      ...mutator(prev, doc),
+      ...mutated,
       updatedAt: now,
     });
     let fullNext: RoomMapState = normalizedNext;
@@ -7207,7 +7339,7 @@ export function subscribeToRoomIntents(
 export async function validateAndApplyRoomIntent(
   roomCode: string,
   intent: RoomIntentDocument,
-  roomDoc: RoomDocument,
+  _roomDoc: RoomDocument,
   options?: {
     speciesMap?: Record<string, PokemonSpecies>;
     movesMap?: Record<string, MoveData>;
@@ -7217,11 +7349,13 @@ export async function validateAndApplyRoomIntent(
   const intentRef = getRoomIntentDocRef(roomCode, intent.id);
   let settledInTx = false;
   let alreadySettled = false;
+  let txValidationRejectedReason: string | null = null;
   const intentGuard: RoomTransactionIntentGuard = {
     intentRef,
     onAttemptStart: () => {
       settledInTx = false;
       alreadySettled = false;
+      txValidationRejectedReason = null;
     },
     onAlreadySettled: () => {
       alreadySettled = true;
@@ -7265,6 +7399,9 @@ export async function validateAndApplyRoomIntent(
     if (alreadySettled) {
       return alreadySettledResult();
     }
+    if (txValidationRejectedReason) {
+      return reject(txValidationRejectedReason);
+    }
     if (!settledInTx) {
       await deleteIntentDoc();
     }
@@ -7275,11 +7412,12 @@ export async function validateAndApplyRoomIntent(
     return { ok: false, reason: 'Intento già elaborato.' };
   }
 
-  const actor = roomDoc.players?.[intent.playerId];
-  if (!actor || intent.playerId === roomDoc.hostId || actor.role === 'master') {
+  const intentPlayerId =
+    typeof intent.playerId === 'string' ? intent.playerId.trim() : '';
+  if (!intentPlayerId) {
     return reject('Giocatore mittente non valido.');
   }
-  const expectedUid = normalizeAuthUid(actor.authUid);
+
   const intentUid = normalizeAuthUid(intent.authUid);
   const payload = intent.payload ?? {};
 
@@ -7287,33 +7425,10 @@ export async function validateAndApplyRoomIntent(
     if (!intentUid) {
       return reject('UID autenticato mancante per il recupero del posto.');
     }
-    if (expectedUid && expectedUid !== intentUid) {
-      return reject(PLAYER_AUTH_MISMATCH_ERROR);
-    }
-    const masterUid = normalizeAuthUid(roomDoc.masterUid);
-    if (masterUid && intentUid === masterUid) {
-      return reject('Il Master non può richiedere un posto giocatore.');
-    }
-    const duplicateSeat = Object.values(roomDoc.players ?? {}).find(
-      (entry) =>
-        entry.playerId !== intent.playerId &&
-        normalizeAuthUid(entry.authUid) === intentUid,
-    );
-    if (duplicateSeat) {
-      return reject(SEAT_RECLAIM_DUPLICATE_SEAT_ERROR);
-    }
     const requestedTrainerName =
       typeof payload.trainerName === 'string' ? payload.trainerName.trim() : '';
     if (!requestedTrainerName) {
       return reject('Nome allenatore mancante nella richiesta di recupero posto.');
-    }
-    if (
-      actor.trainerName.trim().toLowerCase() !==
-      requestedTrainerName.toLowerCase()
-    ) {
-      return reject(
-        'Il nome allenatore richiesto non corrisponde al posto libero.',
-      );
     }
     try {
       const bindRes = await bindRoomPlayerSeatTransaction(
@@ -7342,9 +7457,67 @@ export async function validateAndApplyRoomIntent(
     }
   }
 
-  if (!expectedUid || !intentUid || expectedUid !== intentUid) {
+  if (!intentUid) {
     return reject('UID autenticato non corrispondente al giocatore.');
   }
+
+  const validateActorInRoomDoc = (
+    txRoomDoc: RoomDocument,
+  ):
+    | { ok: true; actor: RoomPlayerEntry }
+    | { ok: false; reason: string } => {
+    const txActor = txRoomDoc.players?.[intent.playerId];
+    if (
+      !txActor ||
+      intent.playerId === txRoomDoc.hostId ||
+      txActor.role === 'master'
+    ) {
+      return { ok: false, reason: 'Giocatore mittente non valido.' };
+    }
+    const expectedUid = normalizeAuthUid(txActor.authUid);
+    if (!expectedUid || expectedUid !== intentUid) {
+      return {
+        ok: false,
+        reason: 'UID autenticato non corrispondente al giocatore.',
+      };
+    }
+    return { ok: true, actor: txActor };
+  };
+
+  const withTxValidation = (
+    validateExtra?: (
+      txRoomDoc: RoomDocument,
+      txActor: RoomPlayerEntry,
+    ) => RoomTransactionValidationResult,
+    hydrationOpts?: { playerIds?: readonly string[]; allPlayers?: boolean },
+  ): RoomTransactionOptions => {
+    const playerIds = new Set<string>([intent.playerId]);
+    if (hydrationOpts?.playerIds) {
+      for (const pid of hydrationOpts.playerIds) {
+        playerIds.add(pid);
+      }
+    }
+    return {
+      ...intentTxOptions,
+      txValidation: {
+        playerIds: Array.from(playerIds),
+        ...(hydrationOpts?.allPlayers ? { allPlayers: true } : {}),
+        validate: (txRoomDoc) => {
+          const actorCheck = validateActorInRoomDoc(txRoomDoc);
+          if (!actorCheck.ok) {
+            return actorCheck;
+          }
+          if (validateExtra) {
+            return validateExtra(txRoomDoc, actorCheck.actor);
+          }
+          return { ok: true };
+        },
+        onRejected: (reason) => {
+          txValidationRejectedReason = reason;
+        },
+      },
+    };
+  };
 
   try {
     switch (intent.kind) {
@@ -7359,18 +7532,18 @@ export async function validateAndApplyRoomIntent(
           return reject('Payload token mappa non valido.');
         }
 
-        const currentMapState = normalizeRoomMapState(roomDoc.mapState);
-        const scene = currentMapState.maps.find((m) => m.id === mapId);
-        const existingToken = scene?.tokens.find((t) => t.id === tokenId);
-        if (!existingToken || existingToken.ownerPlayerId !== intent.playerId) {
-          return reject('Token non posseduto dal giocatore.');
-        }
-
         let guardError: string | null = null;
+        const mapTxOpts = withTxValidation();
         const nextState = await mutateRoomMapStateTransaction(
           roomCode,
           (prev) => {
             guardError = null;
+            const scene = prev.maps.find((m) => m.id === mapId);
+            const existingToken = scene?.tokens.find((t) => t.id === tokenId);
+            if (!existingToken || existingToken.ownerPlayerId !== intent.playerId) {
+              guardError = 'Token non posseduto dal giocatore.';
+              return null;
+            }
             const candidate: RoomMapState = {
               ...prev,
               maps: prev.maps.map((m) =>
@@ -7400,16 +7573,20 @@ export async function validateAndApplyRoomIntent(
             );
             if (!validated.ok) {
               guardError = validated.reason;
-              return prev;
+              return null;
             }
             return validated.nextState;
           },
           {
             publicOnly: false,
-            onCommit: intentTxOptions.onCommit,
-            intentGuard: intentTxOptions.intentGuard,
+            onCommit: mapTxOpts.onCommit,
+            intentGuard: mapTxOpts.intentGuard,
+            txValidation: mapTxOpts.txValidation,
           },
         );
+        if (txValidationRejectedReason) {
+          return reject(txValidationRejectedReason);
+        }
         if (guardError || !nextState) {
           return reject(guardError ?? 'Impossibile aggiornare il token.');
         }
@@ -7425,16 +7602,6 @@ export async function validateAndApplyRoomIntent(
         if (!mapId || !token || typeof token.id !== 'string' || !token.id.trim()) {
           return reject('Payload token mappa non valido.');
         }
-
-        const currentMapState = normalizeRoomMapState(roomDoc.mapState);
-        const scene = currentMapState.maps.find((m) => m.id === mapId);
-        if (!scene) {
-          return reject('Scena mappa non trovata.');
-        }
-        const existingToken = scene.tokens.find((t) => t.id === token.id);
-        if (existingToken && existingToken.ownerPlayerId !== intent.playerId) {
-          return reject('Token non posseduto dal giocatore.');
-        }
         if (token.ownerPlayerId !== intent.playerId) {
           return reject('Puoi aggiungere o modificare solo i tuoi token sulla mappa.');
         }
@@ -7446,21 +7613,43 @@ export async function validateAndApplyRoomIntent(
         ) {
           return reject('Azione consentita solo al Master della stanza.');
         }
-        if (
-          existingToken
-            ? Boolean(token.hiddenFromPlayers) !== Boolean(existingToken.hiddenFromPlayers)
-            : Boolean(token.hiddenFromPlayers)
-        ) {
-          return reject('Solo il Master può modificare la visibilità di un token.');
-        }
 
         try {
           const nextState = await executeRoomMapActionTransaction(
             roomCode,
             { kind: 'upsert_token', mapId, token },
             { role: 'player', playerId: intent.playerId },
-            { ...intentTxOptions, publicOnly: false },
+            {
+              ...withTxValidation((txRoomDoc) => {
+                const currentMapState = normalizeRoomMapState(txRoomDoc.mapState);
+                const scene = currentMapState.maps.find((m) => m.id === mapId);
+                if (!scene) {
+                  return { ok: false, reason: 'Scena mappa non trovata.' };
+                }
+                const existingToken = scene.tokens.find((t) => t.id === token.id);
+                if (existingToken && existingToken.ownerPlayerId !== intent.playerId) {
+                  return { ok: false, reason: 'Token non posseduto dal giocatore.' };
+                }
+                if (
+                  existingToken
+                    ? Boolean(token.hiddenFromPlayers) !==
+                      Boolean(existingToken.hiddenFromPlayers)
+                    : Boolean(token.hiddenFromPlayers)
+                ) {
+                  return {
+                    ok: false,
+                    reason:
+                      'Solo il Master può modificare la visibilità di un token.',
+                  };
+                }
+                return { ok: true };
+              }),
+              publicOnly: false,
+            },
           );
+          if (txValidationRejectedReason) {
+            return reject(txValidationRejectedReason);
+          }
           if (!nextState) {
             return reject('Impossibile salvare il token sulla mappa.');
           }
@@ -7486,20 +7675,30 @@ export async function validateAndApplyRoomIntent(
           return reject('Payload rimozione token mappa non valido.');
         }
 
-        const currentMapState = normalizeRoomMapState(roomDoc.mapState);
-        const scene = currentMapState.maps.find((m) => m.id === mapId);
-        const existingToken = scene?.tokens.find((t) => t.id === tokenId);
-        if (!existingToken || existingToken.ownerPlayerId !== intent.playerId) {
-          return reject('Puoi rimuovere solo i tuoi token sulla mappa.');
-        }
-
         try {
           const nextState = await executeRoomMapActionTransaction(
             roomCode,
             { kind: 'remove_token', mapId, tokenId },
             { role: 'player', playerId: intent.playerId },
-            { ...intentTxOptions, publicOnly: false },
+            {
+              ...withTxValidation((txRoomDoc) => {
+                const currentMapState = normalizeRoomMapState(txRoomDoc.mapState);
+                const scene = currentMapState.maps.find((m) => m.id === mapId);
+                const existingToken = scene?.tokens.find((t) => t.id === tokenId);
+                if (!existingToken || existingToken.ownerPlayerId !== intent.playerId) {
+                  return {
+                    ok: false,
+                    reason: 'Puoi rimuovere solo i tuoi token sulla mappa.',
+                  };
+                }
+                return { ok: true };
+              }),
+              publicOnly: false,
+            },
           );
+          if (txValidationRejectedReason) {
+            return reject(txValidationRejectedReason);
+          }
           if (!nextState) {
             return reject('Impossibile rimuovere il token.');
           }
@@ -7530,8 +7729,7 @@ export async function validateAndApplyRoomIntent(
         }
         const mapId =
           typeof rawPing.mapId === 'string' ? rawPing.mapId.trim() : '';
-        const currentMapState = normalizeRoomMapState(roomDoc.mapState);
-        if (!mapId || !currentMapState.maps.some((m) => m.id === mapId)) {
+        if (!mapId) {
           return reject('Scena mappa non trovata per il ping.');
         }
         if (
@@ -7542,36 +7740,51 @@ export async function validateAndApplyRoomIntent(
         ) {
           return reject('Coordinate ping mappa non valide.');
         }
-        const sanitizedPing: NonNullable<RoomMapState['ping']> = {
-          id:
-            typeof rawPing.id === 'string' && rawPing.id.trim()
-              ? rawPing.id.trim()
-              : generateMapEntityId('ping'),
-          mapId,
-          x: clampPercent(rawPing.x),
-          y: clampPercent(rawPing.y),
-          senderName: actor.trainerName?.trim() || 'Allenatore',
-          color:
-            typeof rawPing.color === 'string' && rawPing.color.trim()
-              ? rawPing.color.trim()
-              : '#D99B26',
-          createdAt:
-            typeof rawPing.createdAt === 'number' &&
-            Number.isFinite(rawPing.createdAt)
-              ? rawPing.createdAt
-              : Date.now(),
-        };
+        const pingId =
+          typeof rawPing.id === 'string' && rawPing.id.trim()
+            ? rawPing.id.trim()
+            : generateMapEntityId('ping');
+        const pingX = clampPercent(rawPing.x);
+        const pingY = clampPercent(rawPing.y);
+        const pingColor =
+          typeof rawPing.color === 'string' && rawPing.color.trim()
+            ? rawPing.color.trim()
+            : '#D99B26';
+        const pingCreatedAt =
+          typeof rawPing.createdAt === 'number' &&
+          Number.isFinite(rawPing.createdAt)
+            ? rawPing.createdAt
+            : Date.now();
+        const pingTxOpts = withTxValidation((txRoomDoc) => {
+          const currentMapState = normalizeRoomMapState(txRoomDoc.mapState);
+          if (!currentMapState.maps.some((m) => m.id === mapId)) {
+            return { ok: false, reason: 'Scena mappa non trovata per il ping.' };
+          }
+          return { ok: true };
+        });
         await mutateRoomMapStateTransaction(
           roomCode,
-          (prev) =>
-            applyGuardedPlayerPingMutation(prev, {
+          (prev, txRoomDoc) => {
+            const txActor = txRoomDoc.players?.[intent.playerId];
+            const sanitizedPing: NonNullable<RoomMapState['ping']> = {
+              id: pingId,
+              mapId,
+              x: pingX,
+              y: pingY,
+              senderName: txActor?.trainerName?.trim() || 'Allenatore',
+              color: pingColor,
+              createdAt: pingCreatedAt,
+            };
+            return applyGuardedPlayerPingMutation(prev, {
               ...prev,
               ping: sanitizedPing,
-            }),
+            });
+          },
           {
             publicOnly: true,
-            onCommit: intentTxOptions.onCommit,
-            intentGuard: intentTxOptions.intentGuard,
+            onCommit: pingTxOpts.onCommit,
+            intentGuard: pingTxOpts.intentGuard,
+            txValidation: pingTxOpts.txValidation,
           },
         );
         return finishApplied();
@@ -7582,27 +7795,35 @@ export async function validateAndApplyRoomIntent(
           typeof payload.requestId === 'string' ? payload.requestId : '';
         const outcome =
           typeof payload.outcome === 'string' ? payload.outcome : '';
-        const activeReq = normalizeMasterRequest(roomDoc.masterRequest);
-        if (!activeReq || activeReq.id !== requestId) {
-          return reject('Richiesta Master non attiva o non corrispondente.');
-        }
-        const targeted =
-          activeReq.targetPlayerIds === 'all' ||
-          activeReq.targetPlayerIds.includes(intent.playerId);
-        if (!targeted) {
-          return reject('Giocatore non destinatario della richiesta Master.');
-        }
-        const trainerName =
-          actor.trainerName?.trim() ||
-          (typeof payload.trainerName === 'string' && payload.trainerName.trim()) ||
-          'Allenatore';
+        const fallbackTrainerName =
+          typeof payload.trainerName === 'string' && payload.trainerName.trim()
+            ? payload.trainerName.trim()
+            : 'Allenatore';
         await completeRoomMasterRequestTransaction(
           roomCode,
           requestId,
           intent.playerId,
-          trainerName,
+          fallbackTrainerName,
           outcome,
-          intentTxOptions,
+          withTxValidation((txRoomDoc) => {
+            const activeReq = normalizeMasterRequest(txRoomDoc.masterRequest);
+            if (!activeReq || activeReq.id !== requestId) {
+              return {
+                ok: false,
+                reason: 'Richiesta Master non attiva o non corrispondente.',
+              };
+            }
+            const targeted =
+              activeReq.targetPlayerIds === 'all' ||
+              activeReq.targetPlayerIds.includes(intent.playerId);
+            if (!targeted) {
+              return {
+                ok: false,
+                reason: 'Giocatore non destinatario della richiesta Master.',
+              };
+            }
+            return { ok: true };
+          }),
         );
         return finishApplied();
       }
@@ -7619,44 +7840,47 @@ export async function validateAndApplyRoomIntent(
         ) {
           return reject('Contributo prova estesa non appartenente al giocatore.');
         }
-        const verifiedPlayerName = actor.trainerName?.trim() || 'Allenatore';
-        const allowedActorNames = new Set<string>([verifiedPlayerName]);
-        for (const mon of actor.team ?? []) {
-          const nick = mon.nickname?.trim();
-          if (nick) {
-            allowedActorNames.add(nick);
-          }
-        }
-        const rawActorName =
-          typeof contribution.actorName === 'string'
-            ? contribution.actorName.trim()
-            : '';
-        const verifiedActorName = allowedActorNames.has(rawActorName)
-          ? rawActorName
-          : verifiedPlayerName;
-        const sanitizedContribution: ExtendedCheckContribution = {
-          ...contribution,
-          playerId: intent.playerId,
-          playerName: verifiedPlayerName,
-          actorName: verifiedActorName,
-        };
-        await submitRoomExtendedCheckContributionTransaction(
+        const res = await submitRoomExtendedCheckContributionTransaction(
           roomCode,
-          sanitizedContribution,
-          intentTxOptions,
+          (txRoomDoc) => {
+            const txActor = txRoomDoc.players?.[intent.playerId];
+            const verifiedPlayerName =
+              txActor?.trainerName?.trim() || 'Allenatore';
+            const allowedActorNames = new Set<string>([verifiedPlayerName]);
+            for (const mon of txActor?.team ?? []) {
+              const nick = mon.nickname?.trim();
+              if (nick) {
+                allowedActorNames.add(nick);
+              }
+            }
+            const rawActorName =
+              typeof contribution.actorName === 'string'
+                ? contribution.actorName.trim()
+                : '';
+            const verifiedActorName = allowedActorNames.has(rawActorName)
+              ? rawActorName
+              : verifiedPlayerName;
+            return {
+              ...contribution,
+              playerId: intent.playerId,
+              playerName: verifiedPlayerName,
+              actorName: verifiedActorName,
+            };
+          },
+          withTxValidation(),
         );
+        if (txValidationRejectedReason) {
+          return reject(txValidationRejectedReason);
+        }
+        if (!res) {
+          return reject('Prova estesa non attiva o contributo rifiutato.');
+        }
         return finishApplied();
       }
 
       case 'contest_intro': {
         const participantId =
           typeof payload.participantId === 'string' ? payload.participantId : '';
-        const participant = roomDoc.activeContest?.participants?.find(
-          (p) => p.id === participantId,
-        );
-        if (!participant || participant.ownerPlayerId !== intent.playerId) {
-          return reject('Partecipante gara non posseduto dal giocatore.');
-        }
         const clampedBonusDice =
           typeof payload.bonusDice === 'number' &&
           Number.isFinite(payload.bonusDice)
@@ -7675,8 +7899,22 @@ export async function validateAndApplyRoomIntent(
                 ? payload.advancePhaseWhenAllDone
                 : undefined,
           },
-          intentTxOptions,
+          withTxValidation((txRoomDoc) => {
+            const participant = txRoomDoc.activeContest?.participants?.find(
+              (p) => p.id === participantId,
+            );
+            if (!participant || participant.ownerPlayerId !== intent.playerId) {
+              return {
+                ok: false,
+                reason: 'Partecipante gara non posseduto dal giocatore.',
+              };
+            }
+            return { ok: true };
+          }),
         );
+        if (txValidationRejectedReason) {
+          return reject(txValidationRejectedReason);
+        }
         if (!res.ok) {
           return reject(res.errorIt ?? 'Errore nel tiro di introduzione.');
         }
@@ -7685,10 +7923,7 @@ export async function validateAndApplyRoomIntent(
 
       case 'contest_appeal': {
         const input = payload.input as ContestAppealInput | undefined;
-        const participant = roomDoc.activeContest?.participants?.find(
-          (p) => p.id === input?.participantId,
-        );
-        if (!input || !participant || participant.ownerPlayerId !== intent.playerId) {
+        if (!input || typeof input !== 'object' || Array.isArray(input)) {
           return reject('Partecipante esibizione non posseduto dal giocatore.');
         }
         const clampedBonusDice =
@@ -7708,8 +7943,22 @@ export async function validateAndApplyRoomIntent(
         const res = await rollRoomContestAppealTransaction(
           roomCode,
           sanitizedInput,
-          intentTxOptions,
+          withTxValidation((txRoomDoc) => {
+            const participant = txRoomDoc.activeContest?.participants?.find(
+              (p) => p.id === input.participantId,
+            );
+            if (!participant || participant.ownerPlayerId !== intent.playerId) {
+              return {
+                ok: false,
+                reason: 'Partecipante esibizione non posseduto dal giocatore.',
+              };
+            }
+            return { ok: true };
+          }),
         );
+        if (txValidationRejectedReason) {
+          return reject(txValidationRejectedReason);
+        }
         if (!res.ok) {
           return reject(res.errorIt ?? 'Errore durante l’esibizione.');
         }
@@ -7717,35 +7966,29 @@ export async function validateAndApplyRoomIntent(
       }
 
       case 'live_battle_patch': {
-        const validation = validatePlayerLiveBattlePatchIntent(
-          roomDoc,
-          intent.playerId,
-          payload.patch,
-        );
-        if (!validation.ok) {
-          return reject(validation.reason);
-        }
-        const hasAccuracyUpdate =
-          Object.prototype.hasOwnProperty.call(
-            validation.patch,
-            'accuracyResult',
-          ) && validation.patch.accuracyResult !== undefined;
-        const hasDamageUpdate =
-          Object.prototype.hasOwnProperty.call(
-            validation.patch,
-            'damageResult',
-          ) && validation.patch.damageResult !== undefined;
-        const actorDisplayName = actor.trainerName?.trim() || 'Allenatore';
+        let resolvedPatch: Record<string, unknown> | null = null;
+        let resolvedActorName = 'Allenatore';
         await runRoomTransaction(
           roomCode,
           () => undefined,
           (tx, ref, txRoomDoc, commitIntent) => {
+            if (!resolvedPatch) return;
+            const hasAccuracyUpdate =
+              Object.prototype.hasOwnProperty.call(
+                resolvedPatch,
+                'accuracyResult',
+              ) && resolvedPatch.accuracyResult !== undefined;
+            const hasDamageUpdate =
+              Object.prototype.hasOwnProperty.call(
+                resolvedPatch,
+                'damageResult',
+              ) && resolvedPatch.damageResult !== undefined;
             const now = Date.now();
             const updatePayload: Record<string, unknown> = {
               'liveBattle.updatedAt': now,
-              'liveBattle.lastActorName': actorDisplayName,
+              'liveBattle.lastActorName': resolvedActorName,
             };
-            for (const [k, v] of Object.entries(validation.patch)) {
+            for (const [k, v] of Object.entries(resolvedPatch)) {
               if (k === 'lastActorName' || v === undefined) continue;
               updatePayload[`liveBattle.${k}`] = v;
             }
@@ -7766,7 +8009,20 @@ export async function validateAndApplyRoomIntent(
             );
             commitIntent();
           },
-          intentTxOptions,
+          withTxValidation((txRoomDoc, txActor) => {
+            resolvedPatch = null;
+            const validation = validatePlayerLiveBattlePatchIntent(
+              txRoomDoc,
+              intent.playerId,
+              payload.patch,
+            );
+            if (!validation.ok) {
+              return { ok: false, reason: validation.reason };
+            }
+            resolvedPatch = validation.patch;
+            resolvedActorName = txActor.trainerName?.trim() || 'Allenatore';
+            return { ok: true };
+          }),
         );
         return finishApplied();
       }
@@ -7778,28 +8034,6 @@ export async function validateAndApplyRoomIntent(
             : undefined;
         if (refId === undefined) {
           return reject('refId attaccante non valido.');
-        }
-        if (!isBattleActiveInRoomDoc(roomDoc)) {
-          return reject('Nessuna battaglia attiva.');
-        }
-        if (!isPlayerActiveBattleParticipantInRoomDoc(roomDoc, intent.playerId)) {
-          return reject(
-            'Azione consentita solo ai partecipanti della battaglia attiva.',
-          );
-        }
-        const currentAttackerId = roomDoc.arena.attackerId ?? null;
-        if (
-          currentAttackerId &&
-          !isPokemonOwnedByPlayerInRoomDoc(
-            roomDoc,
-            intent.playerId,
-            currentAttackerId,
-          )
-        ) {
-          return reject('Slot attaccante occupato da un altro combattente.');
-        }
-        if (!isPokemonOwnedByPlayerInRoomDoc(roomDoc, intent.playerId, refId)) {
-          return reject('Pokémon attaccante non posseduto dal giocatore.');
         }
         let battlefieldPatch: Partial<BattlefieldState> | undefined;
         if (payload.battlefieldPatch !== undefined) {
@@ -7817,14 +8051,6 @@ export async function validateAndApplyRoomIntent(
               candidatePatch[k as keyof BattlefieldState] !== undefined,
           );
           if (hasDefinedKeys) {
-            if (
-              !isAllowedPlayerBattlefieldPatchInRoomDoc(
-                { roomDoc, playerId: intent.playerId, role: 'player' },
-                candidatePatch,
-              )
-            ) {
-              return reject('Campo di battaglia modificabile solo dal Master.');
-            }
             battlefieldPatch = candidatePatch;
           }
         }
@@ -7842,18 +8068,63 @@ export async function validateAndApplyRoomIntent(
           'liveBattle.effectsApplied': false,
           'liveBattle.hitResolved': false,
         };
+        const attackerTxOpts = withTxValidation((txRoomDoc) => {
+          if (!isBattleActiveInRoomDoc(txRoomDoc)) {
+            return { ok: false, reason: 'Nessuna battaglia attiva.' };
+          }
+          if (!isPlayerActiveBattleParticipantInRoomDoc(txRoomDoc, intent.playerId)) {
+            return {
+              ok: false,
+              reason:
+                'Azione consentita solo ai partecipanti della battaglia attiva.',
+            };
+          }
+          const currentAttackerId = txRoomDoc.arena.attackerId ?? null;
+          if (
+            currentAttackerId &&
+            !isPokemonOwnedByPlayerInRoomDoc(
+              txRoomDoc,
+              intent.playerId,
+              currentAttackerId,
+            )
+          ) {
+            return {
+              ok: false,
+              reason: 'Slot attaccante occupato da un altro combattente.',
+            };
+          }
+          if (!isPokemonOwnedByPlayerInRoomDoc(txRoomDoc, intent.playerId, refId)) {
+            return {
+              ok: false,
+              reason: 'Pokémon attaccante non posseduto dal giocatore.',
+            };
+          }
+          if (
+            battlefieldPatch &&
+            !isAllowedPlayerBattlefieldPatchInRoomDoc(
+              { roomDoc: txRoomDoc, playerId: intent.playerId, role: 'player' },
+              battlefieldPatch,
+            )
+          ) {
+            return {
+              ok: false,
+              reason: 'Campo di battaglia modificabile solo dal Master.',
+            };
+          }
+          return { ok: true };
+        });
         if (battlefieldPatch) {
           await updateRoomFieldsWithBattlefieldTransaction(
             roomCode,
             attackerFields,
             battlefieldPatch,
-            intentTxOptions,
+            attackerTxOpts,
           );
         } else {
           await updateRoomFieldsTransaction(
             roomCode,
             attackerFields,
-            intentTxOptions,
+            attackerTxOpts,
           );
         }
         return finishApplied();
@@ -7866,28 +8137,6 @@ export async function validateAndApplyRoomIntent(
             : undefined;
         if (refId === undefined) {
           return reject('refId difensore non valido.');
-        }
-        if (!isBattleActiveInRoomDoc(roomDoc)) {
-          return reject('Nessuna battaglia attiva.');
-        }
-        if (!isPlayerActiveBattleParticipantInRoomDoc(roomDoc, intent.playerId)) {
-          return reject(
-            'Azione consentita solo ai partecipanti della battaglia attiva.',
-          );
-        }
-        const currentDefenderId = roomDoc.arena.defenderId ?? null;
-        if (
-          currentDefenderId &&
-          !isPokemonOwnedByPlayerInRoomDoc(
-            roomDoc,
-            intent.playerId,
-            currentDefenderId,
-          )
-        ) {
-          return reject('Slot difensore occupato da un altro combattente.');
-        }
-        if (!isPokemonOwnedByPlayerInRoomDoc(roomDoc, intent.playerId, refId)) {
-          return reject('Pokémon difensore non posseduto dal giocatore.');
         }
         let battlefieldPatch: Partial<BattlefieldState> | undefined;
         if (payload.battlefieldPatch !== undefined) {
@@ -7905,14 +8154,6 @@ export async function validateAndApplyRoomIntent(
               candidatePatch[k as keyof BattlefieldState] !== undefined,
           );
           if (hasDefinedKeys) {
-            if (
-              !isAllowedPlayerBattlefieldPatchInRoomDoc(
-                { roomDoc, playerId: intent.playerId, role: 'player' },
-                candidatePatch,
-              )
-            ) {
-              return reject('Campo di battaglia modificabile solo dal Master.');
-            }
             battlefieldPatch = candidatePatch;
           }
         }
@@ -7930,40 +8171,73 @@ export async function validateAndApplyRoomIntent(
           'liveBattle.hitResolved': false,
           'liveBattle.captureResult': null,
         };
+        const defenderTxOpts = withTxValidation((txRoomDoc) => {
+          if (!isBattleActiveInRoomDoc(txRoomDoc)) {
+            return { ok: false, reason: 'Nessuna battaglia attiva.' };
+          }
+          if (!isPlayerActiveBattleParticipantInRoomDoc(txRoomDoc, intent.playerId)) {
+            return {
+              ok: false,
+              reason:
+                'Azione consentita solo ai partecipanti della battaglia attiva.',
+            };
+          }
+          const currentDefenderId = txRoomDoc.arena.defenderId ?? null;
+          if (
+            currentDefenderId &&
+            !isPokemonOwnedByPlayerInRoomDoc(
+              txRoomDoc,
+              intent.playerId,
+              currentDefenderId,
+            )
+          ) {
+            return {
+              ok: false,
+              reason: 'Slot difensore occupato da un altro combattente.',
+            };
+          }
+          if (!isPokemonOwnedByPlayerInRoomDoc(txRoomDoc, intent.playerId, refId)) {
+            return {
+              ok: false,
+              reason: 'Pokémon difensore non posseduto dal giocatore.',
+            };
+          }
+          if (
+            battlefieldPatch &&
+            !isAllowedPlayerBattlefieldPatchInRoomDoc(
+              { roomDoc: txRoomDoc, playerId: intent.playerId, role: 'player' },
+              battlefieldPatch,
+            )
+          ) {
+            return {
+              ok: false,
+              reason: 'Campo di battaglia modificabile solo dal Master.',
+            };
+          }
+          return { ok: true };
+        });
         if (battlefieldPatch) {
           await updateRoomFieldsWithBattlefieldTransaction(
             roomCode,
             defenderFields,
             battlefieldPatch,
-            intentTxOptions,
+            defenderTxOpts,
           );
         } else {
           await updateRoomFieldsTransaction(
             roomCode,
             defenderFields,
-            intentTxOptions,
+            defenderTxOpts,
           );
         }
         return finishApplied();
       }
 
       case 'arena_set_action_number': {
-        if (!isPlayerActiveBattleParticipantInRoomDoc(roomDoc, intent.playerId)) {
-          return reject(
-            'Azione consentita solo ai partecipanti della battaglia attiva.',
-          );
-        }
         if (payload.side !== 'attacker' && payload.side !== 'defender') {
           return reject('Lato azione non valido.');
         }
         const side = payload.side;
-        const sideRefId =
-          side === 'attacker'
-            ? roomDoc.arena.attackerId
-            : roomDoc.arena.defenderId;
-        if (!isPokemonOwnedByPlayerInRoomDoc(roomDoc, intent.playerId, sideRefId)) {
-          return reject('Combattente del lato selezionato non posseduto dal giocatore.');
-        }
         const rawNum = Number(payload.actionNum);
         if (!Number.isFinite(rawNum)) {
           return reject('Numero azione non valido.');
@@ -7973,28 +8247,50 @@ export async function validateAndApplyRoomIntent(
           side === 'attacker'
             ? 'arena.attackerActionNumber'
             : 'arena.defenderActionNumber';
-        await updateRoomFieldsTransaction(roomCode, { [key]: clamped }, intentTxOptions);
+        await updateRoomFieldsTransaction(
+          roomCode,
+          { [key]: clamped },
+          withTxValidation((txRoomDoc) => {
+            if (
+              !isPlayerActiveBattleParticipantInRoomDoc(
+                txRoomDoc,
+                intent.playerId,
+              )
+            ) {
+              return {
+                ok: false,
+                reason:
+                  'Azione consentita solo ai partecipanti della battaglia attiva.',
+              };
+            }
+            const sideRefId =
+              side === 'attacker'
+                ? txRoomDoc.arena.attackerId
+                : txRoomDoc.arena.defenderId;
+            if (
+              !isPokemonOwnedByPlayerInRoomDoc(
+                txRoomDoc,
+                intent.playerId,
+                sideRefId,
+              )
+            ) {
+              return {
+                ok: false,
+                reason:
+                  'Combattente del lato selezionato non posseduto dal giocatore.',
+              };
+            }
+            return { ok: true };
+          }),
+        );
         return finishApplied();
       }
 
       case 'arena_apply_move_stat_change': {
-        if (!isPlayerActiveBattleParticipantInRoomDoc(roomDoc, intent.playerId)) {
-          return reject(
-            'Azione consentita solo ai partecipanti della battaglia attiva.',
-          );
-        }
         if (payload.side !== 'attacker' && payload.side !== 'defender') {
           return reject('Lato modifica statistica non valido.');
         }
         const side = payload.side;
-        if (
-          !isMoveStatChangeAllowedForPlayerInRoomDoc(
-            { roomDoc, playerId: intent.playerId, role: 'player' },
-            side,
-          )
-        ) {
-          return reject('Combattente bersaglio non autorizzato per la modifica statistica.');
-        }
         const rawKey = payload.key;
         const rawDelta = payload.delta;
         if (
@@ -8010,17 +8306,40 @@ export async function validateAndApplyRoomIntent(
           side,
           rawKey,
           clampedDelta,
-          intentTxOptions,
+          withTxValidation((txRoomDoc) => {
+            if (
+              !isPlayerActiveBattleParticipantInRoomDoc(
+                txRoomDoc,
+                intent.playerId,
+              )
+            ) {
+              return {
+                ok: false,
+                reason:
+                  'Azione consentita solo ai partecipanti della battaglia attiva.',
+              };
+            }
+            if (
+              !isMoveStatChangeAllowedForPlayerInRoomDoc(
+                { roomDoc: txRoomDoc, playerId: intent.playerId, role: 'player' },
+                side,
+              )
+            ) {
+              return {
+                ok: false,
+                reason:
+                  'Combattente bersaglio non autorizzato per la modifica statistica.',
+              };
+            }
+            return { ok: true };
+          }),
         );
         return finishApplied();
       }
 
       case 'arena_adjust_combatant_actions': {
         const refId = typeof payload.refId === 'string' ? payload.refId : '';
-        if (
-          !isPokemonOwnedByPlayerInRoomDoc(roomDoc, intent.playerId, refId) &&
-          refId !== `trainer:${intent.playerId}`
-        ) {
+        if (!refId) {
           return reject('Combattente non posseduto dal giocatore.');
         }
         await adjustRoomCombatantActionCountTransaction(
@@ -8029,17 +8348,27 @@ export async function validateAndApplyRoomIntent(
           (payload.options ?? {}) as Parameters<
             typeof adjustRoomCombatantActionCountTransaction
           >[2],
-          intentTxOptions,
+          withTxValidation((txRoomDoc) => {
+            if (
+              !isPokemonOwnedByPlayerInRoomDoc(
+                txRoomDoc,
+                intent.playerId,
+                refId,
+              ) &&
+              refId !== `trainer:${intent.playerId}`
+            ) {
+              return {
+                ok: false,
+                reason: 'Combattente non posseduto dal giocatore.',
+              };
+            }
+            return { ok: true };
+          }),
         );
         return finishApplied();
       }
 
       case 'arena_set_pending_reaction': {
-        if (!isPlayerActiveBattleParticipantInRoomDoc(roomDoc, intent.playerId)) {
-          return reject(
-            'Azione consentita solo ai partecipanti della battaglia attiva.',
-          );
-        }
         const rawPrompt =
           payload.prompt &&
           typeof payload.prompt === 'object' &&
@@ -8052,19 +8381,37 @@ export async function validateAndApplyRoomIntent(
         if (normalizedPrompts.length === 0) {
           return reject('Reazione pendente non valida o vuota.');
         }
-        if (
-          !isPendingReactionPromptAllowedForPlayerInRoomDoc(
-            { roomDoc, playerId: intent.playerId, role: 'player' },
-            normalizedPrompts[0],
-          )
-        ) {
-          return reject('Reazione pendente non autorizzata per i combattenti indicati.');
-        }
         await setRoomPendingReactionsTransaction(
           roomCode,
           normalizedPrompts,
           payload.logEntry as { kind: CombatLogEntry['kind']; text: string } | undefined,
-          intentTxOptions,
+          withTxValidation((txRoomDoc) => {
+            if (
+              !isPlayerActiveBattleParticipantInRoomDoc(
+                txRoomDoc,
+                intent.playerId,
+              )
+            ) {
+              return {
+                ok: false,
+                reason:
+                  'Azione consentita solo ai partecipanti della battaglia attiva.',
+              };
+            }
+            if (
+              !isPendingReactionPromptAllowedForPlayerInRoomDoc(
+                { roomDoc: txRoomDoc, playerId: intent.playerId, role: 'player' },
+                normalizedPrompts[0],
+              )
+            ) {
+              return {
+                ok: false,
+                reason:
+                  'Reazione pendente non autorizzata per i combattenti indicati.',
+              };
+            }
+            return { ok: true };
+          }),
         );
         return finishApplied();
       }
@@ -8072,22 +8419,6 @@ export async function validateAndApplyRoomIntent(
       case 'arena_resolve_pending_reaction': {
         const reactionId =
           typeof payload.reactionId === 'string' ? payload.reactionId : '';
-        const queue = normalizePendingReactions(
-          roomDoc.arena.pendingReactions,
-          roomDoc.arena.pendingReaction,
-        );
-        const prompt = queue.find((p) => p.id === reactionId);
-        if (
-          !prompt ||
-          !canUserRespondToPendingReaction({
-            prompt,
-            isLive: true,
-            isMaster: false,
-            localPlayerId: intent.playerId,
-          }).canRespond
-        ) {
-          return reject('Reazione pendente non autorizzata per il giocatore.');
-        }
         const resPayload = (payload.resolution ?? {}) as {
           status?: 'resolved' | 'dismissed';
           choice?: PendingReactionChoice;
@@ -8105,17 +8436,33 @@ export async function validateAndApplyRoomIntent(
             clearAfterResolve: resPayload.clearAfterResolve,
             logEntry: resPayload.logEntry,
           },
-          intentTxOptions,
+          withTxValidation((txRoomDoc) => {
+            const queue = normalizePendingReactions(
+              txRoomDoc.arena.pendingReactions,
+              txRoomDoc.arena.pendingReaction,
+            );
+            const prompt = queue.find((p) => p.id === reactionId);
+            if (
+              !prompt ||
+              !canUserRespondToPendingReaction({
+                prompt,
+                isLive: true,
+                isMaster: false,
+                localPlayerId: intent.playerId,
+              }).canRespond
+            ) {
+              return {
+                ok: false,
+                reason: 'Reazione pendente non autorizzata per il giocatore.',
+              };
+            }
+            return { ok: true };
+          }),
         );
         return finishApplied();
       }
 
       case 'arena_set_pending_reactions': {
-        if (!isPlayerActiveBattleParticipantInRoomDoc(roomDoc, intent.playerId)) {
-          return reject(
-            'Azione consentita solo ai partecipanti della battaglia attiva.',
-          );
-        }
         const rawPrompts = Array.isArray(payload.prompts)
           ? (payload.prompts as PendingReactionPrompt[])
           : [];
@@ -8123,22 +8470,44 @@ export async function validateAndApplyRoomIntent(
         if (normalizedPrompts.length === 0) {
           return reject('Lista reazioni pendenti non valida o vuota.');
         }
-        if (
-          normalizedPrompts.some(
-            (prompt) =>
-              !isPendingReactionPromptAllowedForPlayerInRoomDoc(
-                { roomDoc, playerId: intent.playerId, role: 'player' },
-                prompt,
-              ),
-          )
-        ) {
-          return reject('Lista reazioni pendenti non autorizzata per i combattenti indicati.');
-        }
         await setRoomPendingReactionsTransaction(
           roomCode,
           normalizedPrompts,
           payload.logEntry as { kind: CombatLogEntry['kind']; text: string } | undefined,
-          intentTxOptions,
+          withTxValidation((txRoomDoc) => {
+            if (
+              !isPlayerActiveBattleParticipantInRoomDoc(
+                txRoomDoc,
+                intent.playerId,
+              )
+            ) {
+              return {
+                ok: false,
+                reason:
+                  'Azione consentita solo ai partecipanti della battaglia attiva.',
+              };
+            }
+            if (
+              normalizedPrompts.some(
+                (prompt) =>
+                  !isPendingReactionPromptAllowedForPlayerInRoomDoc(
+                    {
+                      roomDoc: txRoomDoc,
+                      playerId: intent.playerId,
+                      role: 'player',
+                    },
+                    prompt,
+                  ),
+              )
+            ) {
+              return {
+                ok: false,
+                reason:
+                  'Lista reazioni pendenti non autorizzata per i combattenti indicati.',
+              };
+            }
+            return { ok: true };
+          }),
         );
         return finishApplied();
       }
@@ -8150,36 +8519,43 @@ export async function validateAndApplyRoomIntent(
         if (!resolution) {
           return reject('Risoluzione reazione non valida.');
         }
-        const queue = normalizePendingReactions(
-          roomDoc.arena.pendingReactions,
-          roomDoc.arena.pendingReaction,
-        );
-        const prompt = queue.find((p) => {
-          if (resolution.promptId && p.id === resolution.promptId) return true;
-          if (
-            !resolution.promptId &&
-            resolution.defenderRefId &&
-            p.defenderRefId === resolution.defenderRefId
-          ) {
-            return resolution.batchId ? p.batchId === resolution.batchId : true;
-          }
-          return false;
-        });
-        if (
-          !prompt ||
-          !canUserRespondToPendingReaction({
-            prompt,
-            isLive: true,
-            isMaster: false,
-            localPlayerId: intent.playerId,
-          }).canRespond
-        ) {
-          return reject('Reazione pendente non autorizzata per il giocatore.');
-        }
         await resolveRoomPendingReactionByIdTransaction(
           roomCode,
           resolution,
-          intentTxOptions,
+          withTxValidation((txRoomDoc) => {
+            const queue = normalizePendingReactions(
+              txRoomDoc.arena.pendingReactions,
+              txRoomDoc.arena.pendingReaction,
+            );
+            const prompt = queue.find((p) => {
+              if (resolution.promptId && p.id === resolution.promptId) return true;
+              if (
+                !resolution.promptId &&
+                resolution.defenderRefId &&
+                p.defenderRefId === resolution.defenderRefId
+              ) {
+                return resolution.batchId
+                  ? p.batchId === resolution.batchId
+                  : true;
+              }
+              return false;
+            });
+            if (
+              !prompt ||
+              !canUserRespondToPendingReaction({
+                prompt,
+                isLive: true,
+                isMaster: false,
+                localPlayerId: intent.playerId,
+              }).canRespond
+            ) {
+              return {
+                ok: false,
+                reason: 'Reazione pendente non autorizzata per il giocatore.',
+              };
+            }
+            return { ok: true };
+          }),
         );
         return finishApplied();
       }
@@ -8195,30 +8571,22 @@ export async function validateAndApplyRoomIntent(
         if (!hitPayload || typeof hitPayload !== 'object' || Array.isArray(hitPayload)) {
           return reject('Payload colpo non valido.');
         }
-        const preCheck = sanitizePlayerCombatHitPayload(
-          { roomDoc, playerId: intent.playerId, role: 'player' },
-          hitPayload,
-        );
-        if (!preCheck.ok) {
-          return reject(preCheck.errorMessage);
-        }
-        let txRejectedReason: string | null = null;
         const txRes = await commitRoomCombatHitResolutionTransaction(
           roomCode,
-          preCheck.payload,
+          hitPayload,
           patchId,
           {
-            ...intentTxOptions,
+            ...withTxValidation(),
             playerValidation: {
               playerId: intent.playerId,
               onRejected: (reason) => {
-                txRejectedReason = reason;
+                txValidationRejectedReason = reason;
               },
             },
           },
         );
-        if (txRejectedReason) {
-          return reject(txRejectedReason);
+        if (txValidationRejectedReason) {
+          return reject(txValidationRejectedReason);
         }
         if (!txRes) {
           return reject('Stanza non trovata o colpo rifiutato.');
@@ -8241,30 +8609,22 @@ export async function validateAndApplyRoomIntent(
         ) {
           return reject('Payload cambio combattente non valido.');
         }
-        const preCheck = sanitizePlayerCombatantSwitchPayload(
-          { roomDoc, playerId: intent.playerId, role: 'player' },
-          switchPayload,
-        );
-        if (!preCheck.ok) {
-          return reject(preCheck.errorMessage);
-        }
-        let txRejectedReason: string | null = null;
         const txRes = await commitRoomCombatantSwitchTransaction(
           roomCode,
-          preCheck.payload,
+          switchPayload,
           patchId,
           {
-            ...intentTxOptions,
+            ...withTxValidation(),
             playerValidation: {
               playerId: intent.playerId,
               onRejected: (reason) => {
-                txRejectedReason = reason;
+                txValidationRejectedReason = reason;
               },
             },
           },
         );
-        if (txRejectedReason) {
-          return reject(txRejectedReason);
+        if (txValidationRejectedReason) {
+          return reject(txValidationRejectedReason);
         }
         if (!txRes) {
           return reject('Stanza non trovata o cambio combattente rifiutato.');
@@ -8283,30 +8643,22 @@ export async function validateAndApplyRoomIntent(
         if (!hitPayload || typeof hitPayload !== 'object' || Array.isArray(hitPayload)) {
           return reject('Payload colpo multi-bersaglio non valido.');
         }
-        const preCheck = sanitizePlayerMultiTargetCombatHitPayload(
-          { roomDoc, playerId: intent.playerId, role: 'player' },
-          hitPayload,
-        );
-        if (!preCheck.ok) {
-          return reject(preCheck.errorMessage);
-        }
-        let txRejectedReason: string | null = null;
         const txRes = await commitRoomMultiTargetCombatHitTransaction(
           roomCode,
-          preCheck.payload,
+          hitPayload,
           patchId,
           {
-            ...intentTxOptions,
+            ...withTxValidation(),
             playerValidation: {
               playerId: intent.playerId,
               onRejected: (reason) => {
-                txRejectedReason = reason;
+                txValidationRejectedReason = reason;
               },
             },
           },
         );
-        if (txRejectedReason) {
-          return reject(txRejectedReason);
+        if (txValidationRejectedReason) {
+          return reject(txValidationRejectedReason);
         }
         if (!txRes) {
           return reject('Stanza non trovata o colpo multi-bersaglio rifiutato.');
@@ -8325,30 +8677,22 @@ export async function validateAndApplyRoomIntent(
         if (!repPayload || typeof repPayload !== 'object' || Array.isArray(repPayload)) {
           return reject('Payload sostituzione KO non valido.');
         }
-        const preCheck = sanitizePlayerMultiKoReplacementsPayload(
-          { roomDoc, playerId: intent.playerId, role: 'player' },
-          repPayload,
-        );
-        if (!preCheck.ok) {
-          return reject(preCheck.errorMessage);
-        }
-        let txRejectedReason: string | null = null;
         const txRes = await deployRoomMultiKoReplacementsTransaction(
           roomCode,
-          preCheck.payload,
+          repPayload,
           patchId,
           {
-            ...intentTxOptions,
+            ...withTxValidation(),
             playerValidation: {
               playerId: intent.playerId,
               onRejected: (reason) => {
-                txRejectedReason = reason;
+                txValidationRejectedReason = reason;
               },
             },
           },
         );
-        if (txRejectedReason) {
-          return reject(txRejectedReason);
+        if (txValidationRejectedReason) {
+          return reject(txValidationRejectedReason);
         }
         if (!txRes) {
           return reject('Stanza non trovata o sostituzione KO rifiutata.');
@@ -8357,11 +8701,6 @@ export async function validateAndApplyRoomIntent(
       }
 
       case 'arena_enqueue_entry_ability_prompts': {
-        if (!isPlayerActiveBattleParticipantInRoomDoc(roomDoc, intent.playerId)) {
-          return reject(
-            'Azione consentita solo ai partecipanti della battaglia attiva.',
-          );
-        }
         const rawPrompts = Array.isArray(payload.prompts)
           ? payload.prompts
           : payload.prompts && typeof payload.prompts === 'object'
@@ -8371,28 +8710,41 @@ export async function validateAndApplyRoomIntent(
         if (normalizedPrompts.length === 0) {
           return reject('Nessun prompt abilità di ingresso valido.');
         }
-        if (
-          !areEntryAbilityPromptsAllowedForPlayerInRoomDoc(
-            { roomDoc, playerId: intent.playerId, role: 'player' },
-            normalizedPrompts,
-          )
-        ) {
-          return reject('Prompt abilità di ingresso non autorizzati per il giocatore.');
-        }
         await enqueueRoomEntryAbilityPromptsTransaction(
           roomCode,
           normalizedPrompts,
-          intentTxOptions,
+          withTxValidation((txRoomDoc) => {
+            if (
+              !isPlayerActiveBattleParticipantInRoomDoc(
+                txRoomDoc,
+                intent.playerId,
+              )
+            ) {
+              return {
+                ok: false,
+                reason:
+                  'Azione consentita solo ai partecipanti della battaglia attiva.',
+              };
+            }
+            if (
+              !areEntryAbilityPromptsAllowedForPlayerInRoomDoc(
+                { roomDoc: txRoomDoc, playerId: intent.playerId, role: 'player' },
+                normalizedPrompts,
+              )
+            ) {
+              return {
+                ok: false,
+                reason:
+                  'Prompt abilità di ingresso non autorizzati per il giocatore.',
+              };
+            }
+            return { ok: true };
+          }),
         );
         return finishApplied();
       }
 
       case 'arena_update_battlefield': {
-        if (!isPlayerActiveBattleParticipantInRoomDoc(roomDoc, intent.playerId)) {
-          return reject(
-            'Azione consentita solo ai partecipanti della battaglia attiva.',
-          );
-        }
         const patch =
           payload.patch &&
           typeof payload.patch === 'object' &&
@@ -8402,15 +8754,36 @@ export async function validateAndApplyRoomIntent(
         if (!patch) {
           return reject('Patch campo di battaglia non valida.');
         }
-        if (
-          !isAllowedPlayerBattlefieldPatchInRoomDoc(
-            { roomDoc, playerId: intent.playerId, role: 'player' },
-            patch,
-          )
-        ) {
-          return reject('Campo di battaglia modificabile solo dal Master.');
-        }
-        await updateRoomBattlefieldTransaction(roomCode, patch, intentTxOptions);
+        await updateRoomBattlefieldTransaction(
+          roomCode,
+          patch,
+          withTxValidation((txRoomDoc) => {
+            if (
+              !isPlayerActiveBattleParticipantInRoomDoc(
+                txRoomDoc,
+                intent.playerId,
+              )
+            ) {
+              return {
+                ok: false,
+                reason:
+                  'Azione consentita solo ai partecipanti della battaglia attiva.',
+              };
+            }
+            if (
+              !isAllowedPlayerBattlefieldPatchInRoomDoc(
+                { roomDoc: txRoomDoc, playerId: intent.playerId, role: 'player' },
+                patch,
+              )
+            ) {
+              return {
+                ok: false,
+                reason: 'Campo di battaglia modificabile solo dal Master.',
+              };
+            }
+            return { ok: true };
+          }),
+        );
         return finishApplied();
       }
 
@@ -8420,16 +8793,16 @@ export async function validateAndApplyRoomIntent(
         if (!text.trim()) {
           return reject('Testo log vuoto.');
         }
-        await appendRoomCombatLogTransaction(roomCode, kind, text, intentTxOptions);
+        await appendRoomCombatLogTransaction(
+          roomCode,
+          kind,
+          text,
+          withTxValidation(),
+        );
         return finishApplied();
       }
 
       case 'arena_baton_pass_switch': {
-        if (!isPlayerActiveBattleParticipantInRoomDoc(roomDoc, intent.playerId)) {
-          return reject(
-            'Azione consentita solo ai partecipanti della battaglia attiva.',
-          );
-        }
         const bpPayload =
           payload.payload &&
           typeof payload.payload === 'object' &&
@@ -8454,42 +8827,6 @@ export async function validateAndApplyRoomIntent(
         ) {
           return reject('Payload Staffetta non valido.');
         }
-        const sideRefId =
-          bpPayload.side === 'attacker'
-            ? roomDoc.arena.attackerId
-            : roomDoc.arena.defenderId;
-        if (!isPokemonOwnedByPlayerInRoomDoc(roomDoc, intent.playerId, sideRefId)) {
-          return reject('Lato Staffetta non posseduto dal giocatore.');
-        }
-        const expectedOutgoingId =
-          sideRefId && sideRefId.startsWith(`${intent.playerId}:`)
-            ? sideRefId.slice(intent.playerId.length + 1)
-            : sideRefId;
-        const ownTeam = roomDoc.players?.[intent.playerId]?.team ?? [];
-        const ownsOutgoing = ownTeam.some(
-          (p) => p.instanceId === bpPayload.outgoingPokemonId,
-        );
-        const ownsIncoming = ownTeam.some(
-          (p) => p.instanceId === bpPayload.incomingPokemonId,
-        );
-        const expectedIncomingId = bpPayload.incomingRefId.startsWith(
-          `${intent.playerId}:`,
-        )
-          ? bpPayload.incomingRefId.slice(intent.playerId.length + 1)
-          : bpPayload.incomingRefId;
-        if (
-          !ownsOutgoing ||
-          !ownsIncoming ||
-          expectedOutgoingId !== bpPayload.outgoingPokemonId ||
-          !isPokemonOwnedByPlayerInRoomDoc(
-            roomDoc,
-            intent.playerId,
-            bpPayload.incomingRefId,
-          ) ||
-          expectedIncomingId !== bpPayload.incomingPokemonId
-        ) {
-          return reject('Pokémon Staffetta non posseduti dal giocatore.');
-        }
         await applyRoomBatonPassSwitchTransaction(
           roomCode,
           {
@@ -8499,39 +8836,113 @@ export async function validateAndApplyRoomIntent(
             incomingRefId: bpPayload.incomingRefId,
           },
           patchId,
-          intentTxOptions,
+          withTxValidation((txRoomDoc, txActor) => {
+            if (
+              !isPlayerActiveBattleParticipantInRoomDoc(
+                txRoomDoc,
+                intent.playerId,
+              )
+            ) {
+              return {
+                ok: false,
+                reason:
+                  'Azione consentita solo ai partecipanti della battaglia attiva.',
+              };
+            }
+            const sideRefId =
+              bpPayload.side === 'attacker'
+                ? txRoomDoc.arena.attackerId
+                : txRoomDoc.arena.defenderId;
+            if (
+              !isPokemonOwnedByPlayerInRoomDoc(
+                txRoomDoc,
+                intent.playerId,
+                sideRefId,
+              )
+            ) {
+              return {
+                ok: false,
+                reason: 'Lato Staffetta non posseduto dal giocatore.',
+              };
+            }
+            const expectedOutgoingId =
+              sideRefId && sideRefId.startsWith(`${intent.playerId}:`)
+                ? sideRefId.slice(intent.playerId.length + 1)
+                : sideRefId;
+            const ownTeam = txActor.team ?? [];
+            const ownsOutgoing = ownTeam.some(
+              (p) => p.instanceId === bpPayload.outgoingPokemonId,
+            );
+            const ownsIncoming = ownTeam.some(
+              (p) => p.instanceId === bpPayload.incomingPokemonId,
+            );
+            const expectedIncomingId = bpPayload.incomingRefId.startsWith(
+              `${intent.playerId}:`,
+            )
+              ? bpPayload.incomingRefId.slice(intent.playerId.length + 1)
+              : bpPayload.incomingRefId;
+            if (
+              !ownsOutgoing ||
+              !ownsIncoming ||
+              expectedOutgoingId !== bpPayload.outgoingPokemonId ||
+              !isPokemonOwnedByPlayerInRoomDoc(
+                txRoomDoc,
+                intent.playerId,
+                bpPayload.incomingRefId,
+              ) ||
+              expectedIncomingId !== bpPayload.incomingPokemonId
+            ) {
+              return {
+                ok: false,
+                reason: 'Pokémon Staffetta non posseduti dal giocatore.',
+              };
+            }
+            return { ok: true };
+          }),
         );
         return finishApplied();
       }
 
       case 'arena_record_ball_fetch': {
-        if (!isPlayerActiveBattleParticipantInRoomDoc(roomDoc, intent.playerId)) {
-          return reject(
-            'Azione consentita solo ai partecipanti della battaglia attiva.',
-          );
-        }
         const refId = typeof payload.refId === 'string' ? payload.refId : '';
         if (!refId) {
           return reject('refId Ball Fetch non valido.');
         }
-        if (
-          !isBallFetchAllowedForPlayerInRoomDoc(
-            { roomDoc, playerId: intent.playerId, role: 'player' },
-            refId,
-          )
-        ) {
-          return reject('Pokémon Ball Fetch non posseduto o non attivo in battaglia.');
-        }
-        await recordRoomBallFetchTransaction(roomCode, refId, intentTxOptions);
+        await recordRoomBallFetchTransaction(
+          roomCode,
+          refId,
+          withTxValidation((txRoomDoc) => {
+            if (
+              !isPlayerActiveBattleParticipantInRoomDoc(
+                txRoomDoc,
+                intent.playerId,
+              )
+            ) {
+              return {
+                ok: false,
+                reason:
+                  'Azione consentita solo ai partecipanti della battaglia attiva.',
+              };
+            }
+            if (
+              !isBallFetchAllowedForPlayerInRoomDoc(
+                { roomDoc: txRoomDoc, playerId: intent.playerId, role: 'player' },
+                refId,
+              )
+            ) {
+              return {
+                ok: false,
+                reason:
+                  'Pokémon Ball Fetch non posseduto o non attivo in battaglia.',
+              };
+            }
+            return { ok: true };
+          }),
+        );
         return finishApplied();
       }
 
       case 'arena_patch_pokemon': {
-        if (!isPlayerActiveBattleParticipantInRoomDoc(roomDoc, intent.playerId)) {
-          return reject(
-            'Azione consentita solo ai partecipanti della battaglia attiva.',
-          );
-        }
         const refId = typeof payload.refId === 'string' ? payload.refId : '';
         const patch =
           payload.patch &&
@@ -8546,29 +8957,51 @@ export async function validateAndApplyRoomIntent(
         if (!refId || !patch) {
           return reject('Patch Pokémon non valida.');
         }
-        const isOwned = isPokemonOwnedByPlayerInRoomDoc(
-          roomDoc,
-          intent.playerId,
-          refId,
-        );
-        const isActiveBattleTarget =
-          isBattleActiveInRoomDoc(roomDoc) &&
-          isActiveArenaCombatantRefInRoomDoc(roomDoc, refId);
-        if (!isOwned && !isActiveBattleTarget) {
-          return reject('Pokémon bersaglio non autorizzato.');
-        }
-        const safePatch: Partial<PokemonInstance> = isOwned
-          ? patch
-          : filterBattleSafePokemonPatch(patch);
-        if (!isOwned && Object.keys(safePatch).length === 0) {
-          return reject('Nessun campo consentito nella patch Pokémon.');
-        }
+        let resolvedSafePatch: Partial<PokemonInstance> = {};
         await patchRoomPokemonTransaction(
           roomCode,
           refId,
-          (prev) => ({ ...prev, ...safePatch }),
+          (prev) => ({ ...prev, ...resolvedSafePatch }),
           patchId,
-          intentTxOptions,
+          withTxValidation((txRoomDoc) => {
+            if (
+              !isPlayerActiveBattleParticipantInRoomDoc(
+                txRoomDoc,
+                intent.playerId,
+              )
+            ) {
+              return {
+                ok: false,
+                reason:
+                  'Azione consentita solo ai partecipanti della battaglia attiva.',
+              };
+            }
+            const isOwned = isPokemonOwnedByPlayerInRoomDoc(
+              txRoomDoc,
+              intent.playerId,
+              refId,
+            );
+            const isActiveBattleTarget =
+              isBattleActiveInRoomDoc(txRoomDoc) &&
+              isActiveArenaCombatantRefInRoomDoc(txRoomDoc, refId);
+            if (!isOwned && !isActiveBattleTarget) {
+              return {
+                ok: false,
+                reason: 'Pokémon bersaglio non autorizzato.',
+              };
+            }
+            const safePatch: Partial<PokemonInstance> = isOwned
+              ? patch
+              : filterBattleSafePokemonPatch(patch);
+            if (!isOwned && Object.keys(safePatch).length === 0) {
+              return {
+                ok: false,
+                reason: 'Nessun campo consentito nella patch Pokémon.',
+              };
+            }
+            resolvedSafePatch = safePatch;
+            return { ok: true };
+          }),
         );
         return finishApplied();
       }
@@ -8620,9 +9053,12 @@ export async function validateAndApplyRoomIntent(
           {
             speciesMap,
             rng: options?.rng,
-            txOptions: intentTxOptions,
+            txOptions: withTxValidation(),
           },
         );
+        if (txValidationRejectedReason) {
+          return reject(txValidationRejectedReason);
+        }
         if (!res.ok) {
           return reject(
             res.reason ?? 'Impossibile completare il tentativo di cattura.',
@@ -8646,8 +9082,11 @@ export async function validateAndApplyRoomIntent(
                 : undefined,
             allowMasterOverride: false,
           },
-          intentTxOptions,
+          withTxValidation(),
         );
+        if (txValidationRejectedReason) {
+          return reject(txValidationRejectedReason);
+        }
         if (!res.ok) {
           return reject(res.reason ?? 'Impossibile reclamare il Pokémon catturato.');
         }
@@ -8671,8 +9110,11 @@ export async function validateAndApplyRoomIntent(
           intent.playerId,
           teamInstanceId,
           pcBoxInstanceId,
-          intentTxOptions,
+          withTxValidation(),
         );
+        if (txValidationRejectedReason) {
+          return reject(txValidationRejectedReason);
+        }
         if (!res.ok) {
           return reject(
             res.reason ?? 'Impossibile scambiare il Pokémon tra Squadra e Box PC.',
@@ -8715,19 +9157,12 @@ export async function validateAndApplyRoomIntent(
             return reject('Strumento evolutivo non valido.');
           }
         }
-        const targetPokemon = actor.team.find(
-          (p) => p.instanceId === pokemonId,
-        );
-        if (!targetPokemon) {
-          return reject('Pokémon non trovato nella squadra del giocatore.');
-        }
         const speciesMap =
           options?.speciesMap ??
           (await (await import('../hooks/useGameData')).loadGameData())
             .speciesMap;
-        const oldSpecies = speciesMap[targetPokemon.speciesId];
         const newSpecies = speciesMap[newSpeciesId];
-        if (!oldSpecies || !newSpecies) {
+        if (!newSpecies) {
           return reject('Specie evolutiva non valida o non trovata.');
         }
         const res = await evolveRoomPokemonTransaction(
@@ -8735,9 +9170,8 @@ export async function validateAndApplyRoomIntent(
           {
             targetPlayerId: intent.playerId,
             pokemonId,
-            oldSpecies,
             newSpecies,
-            defenseMode: roomDoc.defenseMode,
+            speciesMap,
             ...(tpCost !== undefined ? { tpCost } : {}),
             ...(typeof payload.freeRetrain === 'boolean'
               ? { freeRetrain: payload.freeRetrain }
@@ -8753,8 +9187,11 @@ export async function validateAndApplyRoomIntent(
               : {}),
           },
           generatePatchId(),
-          intentTxOptions,
+          withTxValidation(),
         );
+        if (txValidationRejectedReason) {
+          return reject(txValidationRejectedReason);
+        }
         if (!res.ok) {
           return reject(res.messageIt || 'Evoluzione rifiutata.');
         }
@@ -8772,8 +9209,11 @@ export async function validateAndApplyRoomIntent(
           intent.playerId,
           eggId,
           generatePatchId(),
-          intentTxOptions,
+          withTxValidation(),
         );
+        if (txValidationRejectedReason) {
+          return reject(txValidationRejectedReason);
+        }
         if (!ok) {
           return reject('Uovo non trovato.');
         }
@@ -8827,8 +9267,11 @@ export async function validateAndApplyRoomIntent(
           movesMap,
           generatePatchId(),
           'player',
-          intentTxOptions,
+          withTxValidation(),
         );
+        if (txValidationRejectedReason) {
+          return reject(txValidationRejectedReason);
+        }
         if (!res.ok) {
           return reject(res.reason ?? 'Impossibile schiudere l’uovo.');
         }
@@ -8850,8 +9293,11 @@ export async function validateAndApplyRoomIntent(
           toPlayerId,
           itemId,
           qty,
-          intentTxOptions,
+          withTxValidation(),
         );
+        if (txValidationRejectedReason) {
+          return reject(txValidationRejectedReason);
+        }
         if (!res.ok) {
           return reject(res.errorIt ?? 'Scambio oggetto rifiutato.');
         }
@@ -8870,8 +9316,11 @@ export async function validateAndApplyRoomIntent(
           intent.playerId,
           toPlayerId,
           amount,
-          intentTxOptions,
+          withTxValidation(),
         );
+        if (txValidationRejectedReason) {
+          return reject(txValidationRejectedReason);
+        }
         if (!res.ok) {
           return reject(res.errorIt ?? 'Trasferimento Pokédollari rifiutato.');
         }

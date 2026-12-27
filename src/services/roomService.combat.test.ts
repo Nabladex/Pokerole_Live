@@ -1628,6 +1628,7 @@ describe('roomService combat, arena, NPC, and wild roster transactions', () => {
       const wildMon = doc.wildRoster[0];
       const bobMon = doc.players.plr_bob.team[0];
 
+      const txHit = setupTransactionDoc(firestoreMocks.runTransaction, doc);
       const hitRes = await validateAndApplyRoomIntent(
         'PIKA-4821',
         {
@@ -1649,8 +1650,9 @@ describe('roomService combat, arena, NPC, and wild roster transactions', () => {
         doc,
       );
       expect(hitRes.ok).toBe(false);
-      expect(firestoreMocks.runTransaction).not.toHaveBeenCalled();
+      expect(txHit.txUpdate).not.toHaveBeenCalled();
 
+      const txMulti = setupTransactionDoc(firestoreMocks.runTransaction, doc);
       const multiRes = await validateAndApplyRoomIntent(
         'PIKA-4821',
         {
@@ -1679,7 +1681,7 @@ describe('roomService combat, arena, NPC, and wild roster transactions', () => {
         doc,
       );
       expect(multiRes.ok).toBe(false);
-      expect(firestoreMocks.runTransaction).not.toHaveBeenCalled();
+      expect(txMulti.txUpdate).not.toHaveBeenCalled();
     });
 
     it('rejects bystander playerValidation inside combat hit transactions with zero writes', async () => {
@@ -1753,6 +1755,7 @@ describe('roomService combat, arena, NPC, and wild roster transactions', () => {
 
       const wildMon = doc.wildRoster[0];
 
+      const txMulti = setupTransactionDoc(firestoreMocks.runTransaction, doc);
       const res = await validateAndApplyRoomIntent(
         'PIKA-4821',
         {
@@ -1780,7 +1783,7 @@ describe('roomService combat, arena, NPC, and wild roster transactions', () => {
         doc,
       );
       expect(res.ok).toBe(false);
-      expect(firestoreMocks.runTransaction).not.toHaveBeenCalled();
+      expect(txMulti.txUpdate).not.toHaveBeenCalled();
     });
 
     it('allows active 1v1 and 2v2 battle participants to commit single-target and multi-target hits', async () => {
@@ -1865,7 +1868,7 @@ describe('roomService combat, arena, NPC, and wild roster transactions', () => {
       };
 
       // Bob passing only his benched Pokemon does not satisfy owned active combatant check
-      const runTxCallsBefore = firestoreMocks.runTransaction.mock.calls.length;
+      const txBobBenched = setupTransactionDoc(firestoreMocks.runTransaction, doc2v2);
       const bobBenchedRes = await validateAndApplyRoomIntent(
         'PIKA-4821',
         {
@@ -1885,9 +1888,7 @@ describe('roomService combat, arena, NPC, and wild roster transactions', () => {
         doc2v2,
       );
       expect(bobBenchedRes.ok).toBe(false);
-      expect(firestoreMocks.runTransaction).toHaveBeenCalledTimes(
-        runTxCallsBefore,
-      );
+      expect(txBobBenched.txUpdate).not.toHaveBeenCalled();
 
       // Bob using his active 2v2 combatant succeeds for single-target and multi-target hits
       const txBobSingle = setupTransactionDoc(firestoreMocks.runTransaction, doc2v2);

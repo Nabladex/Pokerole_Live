@@ -3434,6 +3434,7 @@ describe('Player subcollection isolation & mediated room intents', () => {
         allySideIds: ['player-1:p1-mon-a', 'player-2:p2-mon-a'],
         foeSideIds: ['player-spectator:spec-mon-a'],
       } as BattlefieldState;
+      const multiCapture = setupArenaTxCapture(multiBattleRoom);
       const badStatUnownedPair = await validateAndApplyRoomIntent(
         'SEC-9001',
         {
@@ -3450,6 +3451,7 @@ describe('Player subcollection isolation & mediated room intents', () => {
       expect(badStatUnownedPair.ok).toBe(false);
 
       expect(capture.updates).toHaveLength(0);
+      expect(multiCapture.updates).toHaveLength(0);
     });
 
     it('allows legitimate active-participant arena intents and clamps HP, Will, and stat deltas', async () => {
@@ -4794,6 +4796,126 @@ describe('Player subcollection isolation & mediated room intents', () => {
         pingRoom,
       );
       expect(badCoordsPing.ok).toBe(false);
+    });
+
+    it('hydrates acting player subcollection entry inside transactions so live authUid and trainerName supersede stale cached roomDoc', async () => {
+      const staleRoom = makeRoom();
+      // Stale cached roomDoc does not yet contain player-new, and still has old authUid for player-1
+      const liveRootRoom = structuredClone(staleRoom);
+      const liveNewPlayer: RoomPlayerEntry = {
+        playerId: 'player-new',
+        authUid: 'uid-player-new',
+        trainerName: 'Brock Live',
+        trainerRank: 'rookie',
+        role: 'player',
+        team: [makePokemon('pnew-mon-a', 'Onix')],
+        pcBox: [],
+        inventory: {},
+        money: 300,
+        joinedAt: 1500,
+        updatedAt: 1500,
+        lastPatchId: 'pnew-init',
+      };
+      const liveRotatedPlayer1: RoomPlayerEntry = {
+        ...staleRoom.players['player-1'],
+        authUid: 'uid-player-1-rotated',
+      };
+
+      const writtenUpdates: Array<Record<string, unknown>> = [];
+      const deletedPaths: string[] = [];
+
+      const mockTx = (intent: RoomIntentDocument) => {
+        writtenUpdates.length = 0;
+        deletedPaths.length = 0;
+        firestoreMocks.deleteDoc.mockImplementation(async (ref: { path: string }) => {
+          deletedPaths.push(ref.path);
+        });
+        firestoreMocks.runTransaction.mockImplementation(async (_db, cb) =>
+          cb({
+            get: async (ref: { path: string }) => {
+              if (ref.path === 'rooms/SUBC-1001') {
+                return { exists: () => true, data: () => structuredClone(liveRootRoom) };
+              }
+              if (ref.path === 'rooms/SUBC-1001/players/player-new') {
+                return { exists: () => true, data: () => structuredClone(liveNewPlayer) };
+              }
+              if (ref.path === 'rooms/SUBC-1001/players/player-1') {
+                return {
+                  exists: () => true,
+                  data: () => structuredClone(liveRotatedPlayer1),
+                };
+              }
+              if (ref.path === `rooms/SUBC-1001/intents/${intent.id}`) {
+                return { exists: () => true, data: () => structuredClone(intent) };
+              }
+              return { exists: () => false, data: () => undefined };
+            },
+            update: (_ref: { path: string }, fields: Record<string, unknown>) => {
+              writtenUpdates.push(fields);
+            },
+            delete: (ref: { path: string }) => {
+              deletedPaths.push(ref.path);
+            },
+            set: vi.fn(),
+          }),
+        );
+      };
+
+      // 1. Newly joined subcollection player succeeds against stale cached roomDoc and uses live trainerName
+      const newPlayerPing: RoomIntentDocument = {
+        id: 'int-subc-new-ping',
+        kind: 'map_ping',
+        playerId: 'player-new',
+        authUid: 'uid-player-new',
+        status: 'pending',
+        createdAt: 4001,
+        payload: {
+          ping: {
+            id: 'ping-new',
+            mapId: 'map-1',
+            x: 42,
+            y: 58,
+            color: '#2563eb',
+          },
+        },
+      };
+      mockTx(newPlayerPing);
+      const newRes = await validateAndApplyRoomIntent(
+        'SUBC-1001',
+        newPlayerPing,
+        structuredClone(staleRoom),
+      );
+      expect(newRes).toEqual({ ok: true });
+      expect(writtenUpdates).toHaveLength(1);
+      const writtenMapState = writtenUpdates[0].mapState as RoomMapState;
+      expect(writtenMapState.ping?.senderName).toBe('Brock Live');
+
+      // 2. Stale cached authUid matching old roomDoc is rejected when live subcollection authUid rotated
+      const staleAuthPing: RoomIntentDocument = {
+        id: 'int-subc-rotated-ping',
+        kind: 'map_ping',
+        playerId: 'player-1',
+        authUid: 'uid-player-1',
+        status: 'pending',
+        createdAt: 4002,
+        payload: {
+          ping: {
+            id: 'ping-old',
+            mapId: 'map-1',
+            x: 10,
+            y: 10,
+          },
+        },
+      };
+      mockTx(staleAuthPing);
+      const rotatedRes = await validateAndApplyRoomIntent(
+        'SUBC-1001',
+        staleAuthPing,
+        structuredClone(staleRoom),
+      );
+      expect(rotatedRes.ok).toBe(false);
+      expect(writtenUpdates).toHaveLength(0);
+      expect(deletedPaths).toEqual(['rooms/SUBC-1001/intents/int-subc-rotated-ping']);
     });
   });
 });

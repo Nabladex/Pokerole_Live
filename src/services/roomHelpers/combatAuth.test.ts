@@ -443,13 +443,12 @@ describe('Combat battlefield authority validation', () => {
     expect(multiOutcome.ok).toBe(false);
     expect(multiOutcome.reason).toBe(PLAYER_COMBAT_MASTER_ONLY_ERROR);
 
-    expect(firestoreMocks.runTransaction).not.toHaveBeenCalled();
     expect(harness.appliedUpdates).toHaveLength(0);
   });
 
   it('rejects every disallowed battlefield field change in arena_commit_combat_hit', async () => {
     const room = buildActiveBattleRoom();
-    setupTransactionHarness(room);
+    const harness = setupTransactionHarness(room);
 
     const disallowedPatches: Array<Record<string, unknown>> = [
       { allySideIds: ['player-1:p1-mon-b'] },
@@ -505,7 +504,7 @@ describe('Combat battlefield authority validation', () => {
       expect(outcome.reason).toBe(PLAYER_COMBAT_MASTER_ONLY_ERROR);
     }
 
-    expect(firestoreMocks.runTransaction).not.toHaveBeenCalled();
+    expect(harness.appliedUpdates).toHaveLength(0);
   });
 
   it('accepts legitimate arena_commit_combat_hit that spreads currentBf and updates allowed combat-effect fields while preserving existing battlefield state', async () => {
@@ -602,7 +601,7 @@ describe('Combat battlefield authority validation', () => {
     );
     expect(badSwitch.ok).toBe(false);
     expect(badSwitch.reason).toBe(PLAYER_COMBAT_MASTER_ONLY_ERROR);
-    expect(firestoreMocks.runTransaction).not.toHaveBeenCalled();
+    expect(harness.appliedUpdates).toHaveLength(0);
 
     // Legitimate self-owned allySideIds swap must succeed
     const okSwitch = await validateAndApplyRoomIntent(
