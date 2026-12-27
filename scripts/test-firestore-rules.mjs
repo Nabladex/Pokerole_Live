@@ -1519,20 +1519,30 @@ test('enforces UID-bound player creation, blocks unbound root player claims and 
   await testEnv.withSecurityRulesDisabled(async (ctx) => {
     const db = ctx.firestore();
     await updateDoc(doc(db, 'rooms', ROOM_CODE), {
-      'players.legacy-slot-1': buildPlayerDoc('legacy-slot-1', legacyUid, 'LegacyRed'),
+      'players.legacy-slot-1': {
+        ...buildPlayerDoc('legacy-slot-1', legacyUid, 'LegacyRed'),
+        openPotionUnits: { superpozione: 2 },
+      },
     });
   });
   await assertFails(
     setDoc(doc(legacyDb, 'rooms', ROOM_CODE, 'players', 'legacy-slot-1'), {
       ...buildPlayerDoc('legacy-slot-1', legacyUid, 'LegacyRed'),
+      openPotionUnits: { superpozione: 2 },
       money: 999999,
     }),
   );
+  await assertFails(
+    setDoc(doc(legacyDb, 'rooms', ROOM_CODE, 'players', 'legacy-slot-1'), {
+      ...buildPlayerDoc('legacy-slot-1', legacyUid, 'LegacyRed'),
+      openPotionUnits: { superpozione: 4 },
+    }),
+  );
   await assertSucceeds(
-    setDoc(
-      doc(legacyDb, 'rooms', ROOM_CODE, 'players', 'legacy-slot-1'),
-      buildPlayerDoc('legacy-slot-1', legacyUid, 'LegacyRed'),
-    ),
+    setDoc(doc(legacyDb, 'rooms', ROOM_CODE, 'players', 'legacy-slot-1'), {
+      ...buildPlayerDoc('legacy-slot-1', legacyUid, 'LegacyRed'),
+      openPotionUnits: { superpozione: 2 },
+    }),
   );
 
   // Master can still create arbitrary player subcollection docs (e.g. migration/restore)
@@ -1561,12 +1571,29 @@ test('enforces player field allowlists, joinedAt immutability, and schema bounds
     }),
   );
 
+  // Invalid or oversized openPotionUnits on create are rejected
+  await assertFails(
+    setDoc(p4Ref, {
+      ...buildPlayerDoc(p4Id, p4Uid, 'Gary'),
+      openPotionUnits: ['superpozione'],
+    }),
+  );
+  await assertFails(
+    setDoc(p4Ref, {
+      ...buildPlayerDoc(p4Id, p4Uid, 'Gary'),
+      openPotionUnits: Object.fromEntries(
+        Array.from({ length: 33 }, (_, i) => [`potion-${i}`, 1]),
+      ),
+    }),
+  );
+
   // Valid create with all allowed fields within bounds succeeds
   await assertSucceeds(
     setDoc(p4Ref, {
       ...buildPlayerDoc(p4Id, p4Uid, 'Gary'),
       pcBox: [],
       inventory: { potion: 2 },
+      openPotionUnits: { superpozione: 2 },
       megaCharges: 10,
       pokedex: { seenSpeciesIds: ['eevee'], caughtSpeciesIds: ['eevee'] },
       eggs: [],
@@ -1613,12 +1640,20 @@ test('enforces player field allowlists, joinedAt immutability, and schema bounds
     { eggs: Array.from({ length: 61 }, (_, i) => ({ id: `e-${i}` })), updatedAt: 9024 },
     { badgeList: Array.from({ length: 101 }, (_, i) => ({ id: `bg-${i}`, name: `B${i}` })), updatedAt: 9025 },
     { pokedex: { seenSpeciesIds: [], caughtSpeciesIds: [], hackedKey: true }, updatedAt: 9026 },
+    { openPotionUnits: ['superpozione'], updatedAt: 9027 },
+    { openPotionUnits: 2, updatedAt: 9028 },
+    {
+      openPotionUnits: Object.fromEntries(
+        Array.from({ length: 33 }, (_, i) => [`potion-${i}`, 1]),
+      ),
+      updatedAt: 9029,
+    },
   ];
   for (const patch of invalidUpdates) {
     await assertFails(updateDoc(p1Ref, patch));
   }
 
-  // Valid boundary values succeed
+  // Valid boundary values succeed (including openPotionUnits at max size and explicit {} clear)
   await assertSucceeds(
     updateDoc(p1Ref, {
       trainerName: 'A'.repeat(80),
@@ -1626,9 +1661,19 @@ test('enforces player field allowlists, joinedAt immutability, and schema bounds
       money: 999_999_999,
       badges: 100,
       megaCharges: 10,
+      openPotionUnits: Object.fromEntries(
+        Array.from({ length: 32 }, (_, i) => [`potion-${i}`, 1]),
+      ),
       lastPatchId: 'p'.repeat(128),
       team: Array.from({ length: 12 }, (_, i) => ({ instanceId: `m-${i}` })),
       updatedAt: 9030,
+    }),
+  );
+  await assertSucceeds(
+    updateDoc(p1Ref, {
+      openPotionUnits: {},
+      updatedAt: 9031,
+      lastPatchId: 'clear-open-potions',
     }),
   );
 });
