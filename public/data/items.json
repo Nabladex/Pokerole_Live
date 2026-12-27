@@ -383,10 +383,9 @@
     "price": null,
     "rarity": "Comune",
     "descriptionIt": "Bacca dolcissima capace di neutralizzare le tossine.",
-    "effectIt": "Cura Avvelenamento e Intossicazione. Se tenuta, si consuma automaticamente quando si viene avvelenati.",
+    "effectIt": "Cura Avvelenamento. Se tenuta, si consuma automaticamente quando si viene avvelenati.",
     "curesStatuses": [
-      "poison",
-      "badlyPoisoned"
+      "poison"
     ],
     "inBattleUsable": true,
     "isHeldUsable": true,

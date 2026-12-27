@@ -438,7 +438,7 @@ const BERRY_FALLBACK_SPECS: Record<string, BerryFallbackSpec> = {
   baccapesca: {
     nameIt: 'Baccapesca',
     trigger: 'status_ailment',
-    curesStatuses: ['poison', 'badlyPoisoned'],
+    curesStatuses: ['poison'],
   },
   baccafrago: {
     nameIt: 'Baccafrago',

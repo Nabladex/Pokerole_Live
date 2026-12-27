@@ -62,13 +62,13 @@ export const enHelpContent: HelpContentBundle = {
           iconKind: 'status-paralysis',
           title: 'Paralysis',
           tag: 'Persistent',
-          text: '−2 Dexterity (minimum 0) and movement speed is halved.',
+          text: '−2 Dexterity (minimum 0) for 12 hours. At 0 Dexterity the Pokémon is narratively immobilized, but as long as it has a dice pool it can still take actions.',
         },
         {
           iconKind: 'status-poison',
           title: 'Poison / Badly Poisoned',
           tag: 'Persistent',
-          text: 'Poison deals 2 Damage when applied and at the end of each round (ignores defenses). Badly Poisoned deals 2 Damage when applied and escalating damage (+1 per round) at the end of each round until cured.',
+          text: 'Poison deals 2 Damage when applied and at the end of each round (ignores defenses). Badly Poisoned deals 2 Lethal Damage when applied and at the end of each round, increasing by +1 for each round it remains uncured.',
         },
         {
           iconKind: 'status-sleep',

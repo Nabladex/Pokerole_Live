@@ -62,13 +62,13 @@ export const itHelpContent: HelpContentBundle = {
           iconKind: 'status-paralysis',
           title: 'Paralisi',
           tag: 'Persistente',
-          text: '−2 Destrezza (minimo 0) e velocità di movimento dimezzata.',
+          text: '−2 Destrezza (minimo 0) per 12 ore. A Destrezza 0 il Pokémon è narrativamente immobilizzato, ma finché ha una riserva di dadi può comunque compiere azioni.',
         },
         {
           iconKind: 'status-poison',
           title: 'Veleno / Gravemente Avvelenato',
           tag: 'Persistente',
-          text: 'Veleno infligge 2 Danni all’applicazione e a fine round (ignora le difese). Gravemente Avvelenato infligge 2 Danni all’applicazione e danni crescenti (+1 per round) a fine round finché non viene curato.',
+          text: 'Veleno infligge 2 Danni all’applicazione e a fine round (ignora le difese). Gravemente Avvelenato infligge 2 Danni Letali all’applicazione e a fine round, aumentando di +1 per ogni round in cui non viene curato.',
         },
         {
           iconKind: 'status-sleep',

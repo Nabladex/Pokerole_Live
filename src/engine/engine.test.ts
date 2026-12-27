@@ -26902,8 +26902,7 @@ describe('Corebook v3.0 Area 2 — Status, Weather, Ability, Curative Berry & Gr
     }> = [
       { berryId: 'baccaliegia', matching: 'paralysis', other: 'sleep' },
       { berryId: 'baccastagna', matching: 'sleep', other: 'paralysis' },
-      { berryId: 'baccapesca', matching: 'poison', other: 'paralysis' },
-      { berryId: 'baccapesca', matching: 'badlyPoisoned', other: 'confusion' },
+      { berryId: 'baccapesca', matching: 'poison', other: 'badlyPoisoned' },
       { berryId: 'baccafrago', matching: 'burn1', other: 'paralysis' },
       { berryId: 'baccafrago', matching: 'burn2', other: 'sleep' },
       { berryId: 'baccaperina', matching: 'frozen', other: 'paralysis' },
@@ -26937,6 +26936,60 @@ describe('Corebook v3.0 Area 2 — Status, Weather, Ability, Curative Berry & Gr
       expect(resNoMatch.updatedPokemon.heldItem).toBe(berryId);
       expect(resNoMatch.updatedPokemon.statuses.map((s) => s.id)).toEqual([other]);
     }
+
+    // Baccapesca fallback (senza itemsById) NON cura badlyPoisoned ma cura poison
+    const pechaFallbackBadlyPoisoned = mkPokemon({
+      heldItem: 'baccapesca',
+      statuses: [{ id: 'badlyPoisoned', roundsElapsed: 0, treatmentSuccesses: 0 }],
+    });
+    const pechaFallbackNoTrigger = tryTriggerHeldBerry(
+      pechaFallbackBadlyPoisoned,
+      sp,
+      'videogame',
+    );
+    expect(pechaFallbackNoTrigger.triggered).toBe(false);
+    expect(pechaFallbackNoTrigger.updatedPokemon.heldItem).toBe('baccapesca');
+    expect(pechaFallbackNoTrigger.updatedPokemon.statuses.map((s) => s.id)).toEqual([
+      'badlyPoisoned',
+    ]);
+
+    const pechaFallbackBoth = mkPokemon({
+      heldItem: 'baccapesca',
+      statuses: [
+        { id: 'poison', roundsElapsed: 0, treatmentSuccesses: 0 },
+        { id: 'badlyPoisoned', roundsElapsed: 0, treatmentSuccesses: 0 },
+      ],
+    });
+    const pechaFallbackTrigger = tryTriggerHeldBerry(
+      pechaFallbackBoth,
+      sp,
+      'videogame',
+    );
+    expect(pechaFallbackTrigger.triggered).toBe(true);
+    expect(pechaFallbackTrigger.updatedPokemon.heldItem).toBeUndefined();
+    expect(pechaFallbackTrigger.updatedPokemon.statuses.map((s) => s.id)).toEqual([
+      'badlyPoisoned',
+    ]);
+
+    // Uso dallo Zaino (applyItemToPokemon): Baccapesca cura poison e lascia badlyPoisoned intatto
+    const bagTrainer = normalizeTrainer({ inventory: { baccapesca: 2 } });
+    const bagMonBoth = mkPokemon({
+      statuses: [
+        { id: 'poison', roundsElapsed: 0, treatmentSuccesses: 0 },
+        { id: 'badlyPoisoned', roundsElapsed: 0, treatmentSuccesses: 0 },
+      ],
+    });
+    const bagPechaRes = applyItemToPokemon(
+      bagTrainer,
+      bagMonBoth,
+      sp,
+      itemsById['baccapesca'],
+      'videogame',
+    );
+    expect(bagPechaRes.ok).toBe(true);
+    expect(bagPechaRes.updatedPokemon.statuses.map((s) => s.id)).toEqual([
+      'badlyPoisoned',
+    ]);
 
     // Baccafrago NON cura burn3 (Corebook v3.0 p. 123: solo 1° e 2° grado)
     const burn3Mon = mkPokemon({
