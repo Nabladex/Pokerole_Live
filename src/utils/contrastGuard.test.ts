@@ -167,13 +167,6 @@ const COMPONENT_SOURCES = import.meta.glob<string>(
   { query: '?raw', import: 'default', eager: true },
 );
 
-const PENDING_INLINE_COLOR_MIX_DIALOG_FILES = new Set<string>([
-  '../components/HelpReferenceDialog.tsx',
-  '../components/LiveRoomDialog.tsx',
-  '../components/MasterPlayerInspectorDialog.tsx',
-  '../components/PrivacyDialog.tsx',
-]);
-
 const ARENA_BADGE_FILES = [
   '../components/arena/ArenaBattleHud.tsx',
   '../components/playerArena/BattlefieldHud.tsx',
@@ -657,10 +650,8 @@ describe('WCAG 2.2 AA color contrast guardrails', () => {
       for (const hit of findNonTextTintedChipViolations(source)) {
         chipViolations.push(`${filePath} ${hit}`);
       }
-      if (!PENDING_INLINE_COLOR_MIX_DIALOG_FILES.has(filePath)) {
-        for (const hit of findInlineColorMixTintedChipViolations(source)) {
-          inlineColorMixViolations.push(`${filePath} ${hit}`);
-        }
+      for (const hit of findInlineColorMixTintedChipViolations(source)) {
+        inlineColorMixViolations.push(`${filePath} ${hit}`);
       }
     }
 

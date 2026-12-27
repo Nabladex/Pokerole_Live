@@ -307,8 +307,8 @@ export function HelpReferenceDialog({
                 className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg border"
                 style={{
                   borderColor: 'color-mix(in oklab, var(--pr-accent-sky) 45%, transparent)',
-                  backgroundColor: 'color-mix(in oklab, var(--pr-accent-sky) 14%, transparent)',
-                  color: 'var(--pr-accent-sky)',
+                  backgroundColor: 'var(--pr-chip-sky-bg)',
+                  color: 'var(--pr-accent-sky-text)',
                 }}
               >
                 <BookOpen className="h-5 w-5" aria-hidden="true" />
@@ -439,8 +439,8 @@ export function HelpReferenceDialog({
                             active
                               ? {
                                   borderColor: 'var(--pr-accent-sky)',
-                                  backgroundColor: 'color-mix(in oklab, var(--pr-accent-sky) 16%, transparent)',
-                                  color: 'var(--pr-accent-sky)',
+                                  backgroundColor: 'var(--pr-chip-sky-bg)',
+                                  color: 'var(--pr-accent-sky-text)',
                                 }
                               : {
                                   borderColor: 'var(--pr-border)',
@@ -510,8 +510,8 @@ export function HelpReferenceDialog({
                                           className="font-mono-num shrink-0 rounded-md border px-1.5 py-0.5 text-[10px] font-semibold"
                                           style={{
                                             borderColor: 'color-mix(in oklab, var(--pr-accent-sky) 35%, transparent)',
-                                            backgroundColor: 'color-mix(in oklab, var(--pr-accent-sky) 10%, transparent)',
-                                            color: 'var(--pr-accent-sky)',
+                                            backgroundColor: 'var(--pr-chip-sky-bg)',
+                                            color: 'var(--pr-accent-sky-text)',
                                           }}
                                         >
                                           {entry.tag}
