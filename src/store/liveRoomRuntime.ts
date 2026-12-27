@@ -551,6 +551,17 @@ function isUnrecoverableListenerError(err: unknown): boolean {
   return false;
 }
 
+function isPermissionDeniedListenerError(err: unknown): boolean {
+  if (err && typeof err === 'object' && 'code' in err) {
+    const code = String((err as { code?: unknown }).code).replace(
+      /^firestore\//,
+      '',
+    );
+    return code === 'permission-denied';
+  }
+  return false;
+}
+
 function cancelPendingLocalSync(options?: { clearDirty?: boolean }): void {
   if (syncDebounceTimer !== null) {
     clearTimeout(syncDebounceTimer);
@@ -971,6 +982,66 @@ function attachRoomListeners(
 
   listenerAttachedWithAuth = Boolean(getCurrentAuthUid());
 
+  let listenerErrorHandled = false;
+  const handleRoomListenerError = (err: unknown) => {
+    if (listenerSeq !== connectionSeq || listenerErrorHandled) return;
+    listenerErrorHandled = true;
+    const unrecoverable = isUnrecoverableListenerError(err);
+    const errorText = formatFirestoreError(err);
+    if (unrecoverable) {
+      teardownSubscriptions(set);
+      useGameStore.getState().exitLiveSession();
+      set({
+        status: 'error',
+        roomCode: null,
+        role: null,
+        roomDoc: null,
+        isFromCache: false,
+        hasHydratedRemoteSelf: false,
+        hostAuthMismatch: false,
+        pendingNameConflict: null,
+        errorMessage: errorText,
+      });
+      return;
+    }
+
+    teardownSubscriptions(set, {
+      preservePendingLocalSync: get().hasHydratedRemoteSelf,
+      keepLocalStoreSubscription: true,
+      preserveReconnectAttempts: true,
+    });
+    set({
+      status: 'reconnecting',
+      errorMessage: errorText,
+    });
+
+    if (get().isOnline && get().roomCode === roomCode) {
+      scheduleReconnectRetry(roomCode, listenerSeq, set, get);
+    }
+  };
+
+  const hasMasterHostAuthMismatch = (): boolean => {
+    const latestState = get();
+    if (latestState.hostAuthMismatch) return true;
+    if (!latestState.roomDoc) return false;
+    return hasHostAuthUidMismatch(
+      latestState.roomDoc,
+      latestState.playerId,
+      getCurrentAuthUid(),
+    );
+  };
+
+  const clearMasterIntentListenerState = () => {
+    if (unsubscribeIntents) {
+      unsubscribeIntents();
+      unsubscribeIntents = null;
+    }
+    clearPendingIntentQueueState();
+    processingIntentIds.clear();
+    activeIntentDrainToken = null;
+    activeIntentDrainPromise = null;
+  };
+
   const reconcileCurrentSnapshots = () => {
     if (listenerSeq !== connectionSeq) return;
     const currentState = get();
@@ -1059,6 +1130,7 @@ function attachRoomListeners(
         unsubscribeMasterMapSecrets = null;
       }
       latestMasterMapSecrets = null;
+      clearMasterIntentListenerState();
     }
 
     // Anti-echo + merge per campo su edit locali pendenti + idratazione iniziale completa
@@ -1133,6 +1205,7 @@ function attachRoomListeners(
 
     if (
       authoritativeRole === 'master' &&
+      !hostAuthMismatch &&
       !unsubscribeMasterMapSecrets
     ) {
       unsubscribeMasterMapSecrets = subscribeToRoomMapSecrets(
@@ -1158,14 +1231,38 @@ function attachRoomListeners(
             },
           });
         },
-        () => {
-          // Transient masterPrivate listener errors are non-fatal for the room session
+        (err) => {
+          if (listenerSeq !== connectionSeq) return;
+          if (unsubscribeMasterMapSecrets) {
+            unsubscribeMasterMapSecrets();
+            unsubscribeMasterMapSecrets = null;
+          }
+          latestMasterMapSecrets = null;
+          if (
+            isPermissionDeniedListenerError(err) &&
+            hasMasterHostAuthMismatch()
+          ) {
+            if (!get().hostAuthMismatch) {
+              set({ hostAuthMismatch: true });
+            }
+            return;
+          }
+          handleRoomListenerError(err);
         },
       );
+
+      if (listenerErrorHandled || listenerSeq !== connectionSeq) {
+        if (unsubscribeMasterMapSecrets) {
+          unsubscribeMasterMapSecrets();
+          unsubscribeMasterMapSecrets = null;
+        }
+        return;
+      }
     }
 
     if (
       authoritativeRole === 'master' &&
+      !hostAuthMismatch &&
       !unsubscribeIntents &&
       !reconciled.isFromCache &&
       reconciled.hasReceivedSubcollectionPlayers
@@ -1302,10 +1399,29 @@ function attachRoomListeners(
             startIntentDrainIfIdle();
           }
         },
-        () => {
-          // Transient intent listener errors are non-fatal for the room session
+        (err) => {
+          if (listenerSeq !== connectionSeq) return;
+          clearMasterIntentListenerState();
+          if (
+            isPermissionDeniedListenerError(err) &&
+            hasMasterHostAuthMismatch()
+          ) {
+            if (!get().hostAuthMismatch) {
+              set({ hostAuthMismatch: true });
+            }
+            return;
+          }
+          handleRoomListenerError(err);
         },
       );
+
+      if (listenerErrorHandled || listenerSeq !== connectionSeq) {
+        if (unsubscribeIntents) {
+          unsubscribeIntents();
+          unsubscribeIntents = null;
+        }
+        return;
+      }
     }
 
     if (
@@ -1328,44 +1444,6 @@ function attachRoomListeners(
       syncDebounceTimer === null
     ) {
       void flushPendingLocalSync(get, set);
-    }
-  };
-
-  let listenerErrorHandled = false;
-  const handleRoomListenerError = (err: unknown) => {
-    if (listenerSeq !== connectionSeq || listenerErrorHandled) return;
-    listenerErrorHandled = true;
-    const unrecoverable = isUnrecoverableListenerError(err);
-    const errorText = formatFirestoreError(err);
-    if (unrecoverable) {
-      teardownSubscriptions(set);
-      useGameStore.getState().exitLiveSession();
-      set({
-        status: 'error',
-        roomCode: null,
-        role: null,
-        roomDoc: null,
-        isFromCache: false,
-        hasHydratedRemoteSelf: false,
-        hostAuthMismatch: false,
-        pendingNameConflict: null,
-        errorMessage: errorText,
-      });
-      return;
-    }
-
-    teardownSubscriptions(set, {
-      preservePendingLocalSync: get().hasHydratedRemoteSelf,
-      keepLocalStoreSubscription: true,
-      preserveReconnectAttempts: true,
-    });
-    set({
-      status: 'reconnecting',
-      errorMessage: errorText,
-    });
-
-    if (get().isOnline && get().roomCode === roomCode) {
-      scheduleReconnectRetry(roomCode, listenerSeq, set, get);
     }
   };
 
