@@ -42,6 +42,8 @@ import {
   type BattleFormationPayload,
 } from '../../services/roomHelpers/scene';
 import {
+  PLAYER_BOUNDS,
+  clampNonNegativeBoundedInt,
   createClearedBattlefield,
   sanitizeFiniteInt,
 } from '../../services/roomHelpers/shared';
@@ -704,7 +706,10 @@ export function completeBattleWithRewards(
       payload.grantRewards && moneyDelta !== 0
         ? {
             ...state.trainer,
-            money: Math.max(0, sanitizeFiniteInt(state.trainer.money) + moneyDelta),
+            money: clampNonNegativeBoundedInt(
+              sanitizeFiniteInt(state.trainer.money) + moneyDelta,
+              PLAYER_BOUNDS.money,
+            ),
           }
         : state.trainer;
 

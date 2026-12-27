@@ -66,7 +66,9 @@ import {
 } from './numericGuards';
 import {
   DEFAULT_MASTER_BATTLE_OPTIONS,
+  FORBIDDEN_RECORD_KEYS as DANGEROUS_INVENTORY_KEYS,
   MASTER_REQUEST_KIND_LABEL,
+  PLAYER_BOUNDS,
   VALID_BATTLE_FORMATS,
   VALID_EXTENDED_REACTION_CHOICES,
   VALID_OUT_OF_RANGE_ZONES,
@@ -75,10 +77,12 @@ import {
   VALID_SCREEN_IDS,
   VALID_TERRAIN_IDS,
   VALID_WEATHER_IDS,
+  clampNonNegativeBoundedInt,
   createEmptyLiveBattle,
   generatePatchId,
   isPlainObject,
   parseCombatantRef,
+  sanitizeBoundedInventory,
   sanitizePositiveInt,
   stripUndefined,
   type PendingReactionExtendedChoice,
@@ -285,16 +289,8 @@ export function normalizeMasterBattleOptions(
   };
 }
 
-function sanitizeNonNegativeFiniteInt(value: unknown, fallback = 0): number {
-  const safeFallback =
-    typeof fallback === 'number' && Number.isFinite(fallback)
-      ? Math.max(0, Math.trunc(fallback))
-      : 0;
-  if (typeof value !== 'number' || !Number.isFinite(value)) {
-    return safeFallback;
-  }
-  return Math.max(0, Math.trunc(value));
-}
+const sanitizeNonNegativeFiniteInt = (value: unknown, fallback = 0): number =>
+  clampNonNegativeBoundedInt(value, Infinity, fallback);
 
 const OPTIONAL_NON_NEGATIVE_POKEMON_INT_KEYS = [
   'lethalDamage',
@@ -308,7 +304,23 @@ const OPTIONAL_NON_NEGATIVE_POKEMON_INT_KEYS = [
   'battleHpHealedThisRound',
   'dynamaxExtraHp',
   'rareCandyUsedCount',
+  'vitaminHpBonus',
+  'vitaminDefenseBonus',
+  'vitaminSpDefenseBonus',
+  'vitaminWillBonus',
 ] as const;
+
+function sanitizeFiniteStatRecord<T extends Record<string, number>>(
+  raw: unknown,
+  fallback: number,
+): T | undefined {
+  if (!isPlainObject(raw)) return undefined;
+  const out: Record<string, number> = {};
+  for (const [k, v] of Object.entries(raw)) {
+    out[k] = sanitizeNonNegativeFiniteInt(v, fallback);
+  }
+  return out as T;
+}
 
 function omitNullFields<T extends object>(obj: T, keepSuffix: string): T {
   const rec = obj as Record<string, unknown>;
@@ -386,10 +398,14 @@ export function normalizePokemonInstance(raw: PokemonInstance): PokemonInstance 
     currentHp: sanitizeNonNegativeFiniteInt(safeRaw.currentHp, 0),
     currentWill: sanitizeNonNegativeFiniteInt(safeRaw.currentWill, 0),
     trainingPoints: sanitizeNonNegativeFiniteInt(safeRaw.trainingPoints, 0),
-    happiness: sanitizeNonNegativeFiniteInt(safeRaw.happiness, 0),
-    loyalty: sanitizeNonNegativeFiniteInt(safeRaw.loyalty, 0),
+    happiness: clampNonNegativeBoundedInt(safeRaw.happiness, PLAYER_BOUNDS.bond),
+    loyalty: clampNonNegativeBoundedInt(safeRaw.loyalty, PLAYER_BOUNDS.bond),
     ...sanitizedOptionalCounters,
   };
+  for (const [k, fb] of [['attributes', 1], ['socialAttributes', 1], ['skills', 0]] as const) {
+    const rec = sanitizeFiniteStatRecord(safeRaw[k], fb);
+    if (rec) (normalized as unknown as Record<string, unknown>)[k] = rec;
+  }
   omitNullFields(normalized, 'LockedMoveId');
   normalized.chargingMove = chargingMove;
   normalized.outOfRange = outOfRange;
@@ -407,12 +423,8 @@ export function resolvePokemonMaxHpBound(
   prev: PokemonWithOptionalCachedMaxVitals,
   next: PokemonWithOptionalCachedMaxVitals,
 ): number {
-  if (typeof next.maxHp === 'number' && Number.isFinite(next.maxHp)) {
-    return Math.max(0, Math.trunc(next.maxHp));
-  }
-  if (typeof prev.maxHp === 'number' && Number.isFinite(prev.maxHp)) {
-    return Math.max(0, Math.trunc(prev.maxHp));
-  }
+  if (isFiniteNumber(next.maxHp)) return Math.max(0, Math.trunc(next.maxHp));
+  if (isFiniteNumber(prev.maxHp)) return Math.max(0, Math.trunc(prev.maxHp));
   const rankCfg = RANK_CONFIGS[next.rank] ?? RANK_CONFIGS[prev.rank];
   const flatBonus = rankCfg?.flatStatBonus ?? 0;
   const rawVitality =
@@ -420,19 +432,12 @@ export function resolvePokemonMaxHpBound(
     next.attributes?.vitality ??
     prev.attributes?.vitality ??
     0;
-  const vitality =
-    typeof rawVitality === 'number' && Number.isFinite(rawVitality)
-      ? Math.max(0, Math.trunc(rawVitality))
-      : 0;
+  const vitality = sanitizeNonNegativeFiniteInt(rawVitality);
   const alphaHpBonus = next.isAlpha ? 2 : 0;
-  const vitaminHpBonus =
-    typeof next.vitaminHpBonus === 'number' && Number.isFinite(next.vitaminHpBonus)
-      ? Math.trunc(next.vitaminHpBonus)
-      : 0;
-  const dynamaxExtraHp =
-    typeof next.dynamaxExtraHp === 'number' && Number.isFinite(next.dynamaxExtraHp)
-      ? Math.max(0, Math.trunc(next.dynamaxExtraHp))
-      : 0;
+  const vitaminHpBonus = isFiniteNumber(next.vitaminHpBonus)
+    ? Math.trunc(next.vitaminHpBonus)
+    : 0;
+  const dynamaxExtraHp = sanitizeNonNegativeFiniteInt(next.dynamaxExtraHp);
   const derivedUpperBound = Math.max(
     0,
     MAX_SPECIES_BASE_HP +
@@ -442,35 +447,23 @@ export function resolvePokemonMaxHpBound(
       flatBonus +
       dynamaxExtraHp,
   );
-  const prevHp =
-    typeof prev.currentHp === 'number' && Number.isFinite(prev.currentHp)
-      ? Math.max(0, Math.trunc(prev.currentHp))
-      : 0;
-  return Math.max(derivedUpperBound, prevHp);
+  return Math.max(derivedUpperBound, sanitizeNonNegativeFiniteInt(prev.currentHp));
 }
 
 export function resolvePokemonMaxWillBound(
   prev: PokemonWithOptionalCachedMaxVitals,
   next: PokemonWithOptionalCachedMaxVitals,
 ): number {
-  if (typeof next.maxWill === 'number' && Number.isFinite(next.maxWill)) {
-    return Math.max(0, Math.trunc(next.maxWill));
-  }
-  if (typeof prev.maxWill === 'number' && Number.isFinite(prev.maxWill)) {
-    return Math.max(0, Math.trunc(prev.maxWill));
-  }
+  if (isFiniteNumber(next.maxWill)) return Math.max(0, Math.trunc(next.maxWill));
+  if (isFiniteNumber(prev.maxWill)) return Math.max(0, Math.trunc(prev.maxWill));
   const rankCfg = RANK_CONFIGS[next.rank] ?? RANK_CONFIGS[prev.rank];
   const flatBonus = rankCfg?.flatStatBonus ?? 0;
-  const rawInsight = next.attributes?.insight ?? prev.attributes?.insight ?? 0;
-  const insight =
-    typeof rawInsight === 'number' && Number.isFinite(rawInsight)
-      ? Math.max(0, Math.trunc(rawInsight))
-      : 0;
-  const vitaminWillBonus =
-    typeof next.vitaminWillBonus === 'number' &&
-    Number.isFinite(next.vitaminWillBonus)
-      ? Math.trunc(next.vitaminWillBonus)
-      : 0;
+  const insight = sanitizeNonNegativeFiniteInt(
+    next.attributes?.insight ?? prev.attributes?.insight ?? 0,
+  );
+  const vitaminWillBonus = isFiniteNumber(next.vitaminWillBonus)
+    ? Math.trunc(next.vitaminWillBonus)
+    : 0;
   const abilityId = (next.volatileAbilityId ?? next.abilityId ?? '').toLowerCase();
   const innerFocusWillBonus =
     abilityId === 'forza-interiore' ||
@@ -497,20 +490,18 @@ export function clampPokemonCombatVitals(
     next as PokemonWithOptionalCachedMaxVitals,
   );
 
-  const rawHp =
-    typeof next.currentHp === 'number' && Number.isFinite(next.currentHp)
-      ? Math.trunc(next.currentHp)
-      : typeof prev.currentHp === 'number' && Number.isFinite(prev.currentHp)
-        ? Math.trunc(prev.currentHp)
-        : 0;
+  const rawHp = isFiniteNumber(next.currentHp)
+    ? Math.trunc(next.currentHp)
+    : isFiniteNumber(prev.currentHp)
+      ? Math.trunc(prev.currentHp)
+      : 0;
   const clampedHp = Math.min(maxHp, Math.max(0, rawHp));
 
-  const rawWill =
-    typeof next.currentWill === 'number' && Number.isFinite(next.currentWill)
-      ? Math.trunc(next.currentWill)
-      : typeof prev.currentWill === 'number' && Number.isFinite(prev.currentWill)
-        ? Math.trunc(prev.currentWill)
-        : 0;
+  const rawWill = isFiniteNumber(next.currentWill)
+    ? Math.trunc(next.currentWill)
+    : isFiniteNumber(prev.currentWill)
+      ? Math.trunc(prev.currentWill)
+      : 0;
   const clampedWill = Math.min(maxWill, Math.max(0, rawWill));
 
   return normalizePokemonInstance({
@@ -678,27 +669,11 @@ export function normalizeTurnEntry(raw: unknown): CombatantTurnEntry | null {
         ? e.displayName
         : e.refId,
     side: e.side === 'foes' ? 'foes' : 'players',
-    baseInitiative:
-      typeof e.baseInitiative === 'number' && Number.isFinite(e.baseInitiative)
-        ? e.baseInitiative
-        : 0,
-    initiativeDie:
-      typeof e.initiativeDie === 'number' && Number.isFinite(e.initiativeDie)
-        ? e.initiativeDie
-        : 1,
-    initiativeTotal:
-      typeof e.initiativeTotal === 'number' && Number.isFinite(e.initiativeTotal)
-        ? e.initiativeTotal
-        : 1,
-    actionsUsed:
-      typeof e.actionsUsed === 'number' && Number.isFinite(e.actionsUsed)
-        ? Math.max(0, Math.floor(e.actionsUsed))
-        : 0,
-    switchesUsedThisRound:
-      typeof e.switchesUsedThisRound === 'number' &&
-      Number.isFinite(e.switchesUsedThisRound)
-        ? Math.max(0, Math.floor(e.switchesUsedThisRound))
-        : 0,
+    baseInitiative: isFiniteNumber(e.baseInitiative) ? e.baseInitiative : 0,
+    initiativeDie: isFiniteNumber(e.initiativeDie) ? e.initiativeDie : 1,
+    initiativeTotal: isFiniteNumber(e.initiativeTotal) ? e.initiativeTotal : 1,
+    actionsUsed: sanitizeNonNegativeFiniteInt(e.actionsUsed),
+    switchesUsedThisRound: sanitizeNonNegativeFiniteInt(e.switchesUsedThisRound),
     turnCompleted: Boolean(e.turnCompleted),
     delayed: Boolean(e.delayed),
     ...(awaitingNextRoundInitiative !== undefined
@@ -928,16 +903,12 @@ export function normalizePendingReaction(
       : undefined;
   const reactionNegatedHit =
     typeof r.reactionNegatedHit === 'boolean' ? r.reactionNegatedHit : undefined;
-  const reactionDamageReduction =
-    typeof r.reactionDamageReduction === 'number' &&
-    Number.isFinite(r.reactionDamageReduction)
-      ? Math.max(0, r.reactionDamageReduction)
-      : undefined;
-  const clashDamageToAttacker =
-    typeof r.clashDamageToAttacker === 'number' &&
-    Number.isFinite(r.clashDamageToAttacker)
-      ? Math.max(0, r.clashDamageToAttacker)
-      : undefined;
+  const reactionDamageReduction = isFiniteNumber(r.reactionDamageReduction)
+    ? Math.max(0, r.reactionDamageReduction)
+    : undefined;
+  const clashDamageToAttacker = isFiniteNumber(r.clashDamageToAttacker)
+    ? Math.max(0, r.clashDamageToAttacker)
+    : undefined;
   const reactionSummary =
     typeof r.reactionSummary === 'string' && r.reactionSummary.trim().length > 0
       ? r.reactionSummary.trim()
@@ -957,11 +928,7 @@ export function normalizePendingReaction(
     defenderName: typeof r.defenderName === 'string' ? r.defenderName : '',
     moveId: typeof r.moveId === 'string' ? r.moveId : '',
     moveName: typeof r.moveName === 'string' ? r.moveName : '',
-    accuracySuccesses:
-      typeof r.accuracySuccesses === 'number' &&
-      Number.isFinite(r.accuracySuccesses)
-        ? Math.max(0, Math.floor(r.accuracySuccesses))
-        : 0,
+    accuracySuccesses: sanitizeNonNegativeFiniteInt(r.accuracySuccesses),
     isNeverMiss: Boolean(r.isNeverMiss),
     status:
       r.status === 'resolved' || r.status === 'dismissed'
@@ -969,10 +936,7 @@ export function normalizePendingReaction(
         : 'pending',
     ...(resolvedChoice !== undefined ? { resolvedChoice } : {}),
     ...(resolvedSummary !== undefined ? { resolvedSummary } : {}),
-    createdAt:
-      typeof r.createdAt === 'number' && Number.isFinite(r.createdAt)
-        ? r.createdAt
-        : 0,
+    createdAt: isFiniteNumber(r.createdAt) ? r.createdAt : 0,
     ...(batchId !== undefined ? { batchId } : {}),
     ...(moveTarget !== undefined ? { moveTarget } : {}),
     ...(targetIndex !== undefined ? { targetIndex } : {}),
@@ -1112,6 +1076,7 @@ export function normalizePcBox(raw: unknown): PokemonInstance[] {
   return Array.isArray(raw)
     ? raw
         .filter((item): item is PokemonInstance => isPlainObject(item))
+        .slice(0, PLAYER_BOUNDS.pcBox)
         .map(normalizePokemonInstance)
     : [];
 }
@@ -1192,45 +1157,25 @@ export function normalizeRoomPlayerTrainerSheet(
   if (typeof raw.nature === 'string') {
     sheet.nature = raw.nature;
   }
-  if (typeof raw.currentHp === 'number' && Number.isFinite(raw.currentHp)) {
-    sheet.currentHp = Math.max(0, Math.floor(raw.currentHp));
-  }
-  if (typeof raw.currentWill === 'number' && Number.isFinite(raw.currentWill)) {
-    sheet.currentWill = Math.max(0, Math.floor(raw.currentWill));
-  }
+  if (isFiniteNumber(raw.currentHp)) sheet.currentHp = sanitizeNonNegativeFiniteInt(raw.currentHp);
+  if (isFiniteNumber(raw.currentWill)) sheet.currentWill = sanitizeNonNegativeFiniteInt(raw.currentWill);
   if (Array.isArray(raw.statuses)) {
     sheet.statuses = raw.statuses
       .filter((s): s is ActiveStatus => isPlainObject(s) && typeof s.id === 'string')
       .map((s) => ({
         id: s.id,
-        roundsElapsed:
-          typeof s.roundsElapsed === 'number' && Number.isFinite(s.roundsElapsed)
-            ? Math.max(0, Math.floor(s.roundsElapsed))
-            : 0,
-        treatmentSuccesses:
-          typeof s.treatmentSuccesses === 'number' &&
-          Number.isFinite(s.treatmentSuccesses)
-            ? Math.max(0, Math.floor(s.treatmentSuccesses))
-            : 0,
-        ...(typeof s.iceBlockHp === 'number' && Number.isFinite(s.iceBlockHp)
-          ? { iceBlockHp: Math.max(0, Math.floor(s.iceBlockHp)) }
+        roundsElapsed: sanitizeNonNegativeFiniteInt(s.roundsElapsed),
+        treatmentSuccesses: sanitizeNonNegativeFiniteInt(s.treatmentSuccesses),
+        ...(isFiniteNumber(s.iceBlockHp)
+          ? { iceBlockHp: sanitizeNonNegativeFiniteInt(s.iceBlockHp) }
           : {}),
         ...(typeof s.disabledMoveId === 'string' && s.disabledMoveId.length > 0
           ? { disabledMoveId: s.disabledMoveId }
           : {}),
       }));
   }
-  if (typeof raw.strength === 'number' && Number.isFinite(raw.strength)) {
-    sheet.strength = Math.max(1, Math.floor(raw.strength));
-  }
-  if (typeof raw.dexterity === 'number' && Number.isFinite(raw.dexterity)) {
-    sheet.dexterity = Math.max(1, Math.floor(raw.dexterity));
-  }
-  if (typeof raw.vitality === 'number' && Number.isFinite(raw.vitality)) {
-    sheet.vitality = Math.max(1, Math.floor(raw.vitality));
-  }
-  if (typeof raw.insight === 'number' && Number.isFinite(raw.insight)) {
-    sheet.insight = Math.max(1, Math.floor(raw.insight));
+  for (const attr of ['strength', 'dexterity', 'vitality', 'insight'] as const) {
+    if (isFiniteNumber(raw[attr])) sheet[attr] = sanitizePositiveInt(raw[attr], 1);
   }
   if (isPlainObject(raw.socialAttributes)) {
     const social = raw.socialAttributes as Record<string, unknown>;
@@ -1242,10 +1187,7 @@ export function normalizeRoomPlayerTrainerSheet(
       clever: 1,
     };
     for (const key of SOCIAL_ATTRIBUTE_KEYS) {
-      const v = social[key];
-      if (typeof v === 'number' && Number.isFinite(v)) {
-        normalizedSocial[key] = Math.max(1, Math.floor(v));
-      }
+      if (isFiniteNumber(social[key])) normalizedSocial[key] = sanitizePositiveInt(social[key], 1);
     }
     sheet.socialAttributes = normalizedSocial;
   }
@@ -1253,22 +1195,13 @@ export function normalizeRoomPlayerTrainerSheet(
     const rawSkills = raw.skills as Record<string, unknown>;
     const normalizedSkills: Partial<Record<TrainerSkillKey, number>> = {};
     for (const [k, v] of Object.entries(rawSkills)) {
-      if (
-        k in TRAINER_SKILL_LABELS_IT &&
-        typeof v === 'number' &&
-        Number.isFinite(v)
-      ) {
-        normalizedSkills[k as TrainerSkillKey] = Math.min(
-          5,
-          Math.max(0, Math.floor(v)),
-        );
+      if (k in TRAINER_SKILL_LABELS_IT && isFiniteNumber(v)) {
+        normalizedSkills[k as TrainerSkillKey] = clampNonNegativeBoundedInt(v, 5);
       }
     }
     sheet.skills = normalizedSkills;
   }
-  if (typeof raw.throwSkill === 'number' && Number.isFinite(raw.throwSkill)) {
-    sheet.throwSkill = Math.min(5, Math.max(0, Math.floor(raw.throwSkill)));
-  }
+  if (isFiniteNumber(raw.throwSkill)) sheet.throwSkill = clampNonNegativeBoundedInt(raw.throwSkill, 5);
   if (Array.isArray(raw.extraSkills)) {
     sheet.extraSkills = raw.extraSkills
       .filter(
@@ -1276,13 +1209,12 @@ export function normalizeRoomPlayerTrainerSheet(
           isPlainObject(es) &&
           typeof es.id === 'string' &&
           typeof es.name === 'string' &&
-          typeof es.value === 'number' &&
-          Number.isFinite(es.value),
+          isFiniteNumber(es.value),
       )
       .map((es) => ({
         id: es.id,
         name: es.name,
-        value: Math.min(5, Math.max(0, Math.floor(es.value))),
+        value: clampNonNegativeBoundedInt(es.value, 5),
       }));
   }
   if (Array.isArray(raw.milestones)) {
@@ -1311,49 +1243,37 @@ export function normalizeRoomPlayerTrainerSheet(
   return sheet;
 }
 
-const DANGEROUS_INVENTORY_KEYS = new Set(['__proto__', 'constructor', 'prototype']);
-
-function normalizePlayerInventory(raw: unknown): Record<string, number> | undefined {
-  if (!isPlainObject(raw)) return undefined;
-  const result: Record<string, number> = {};
-  for (const [itemId, qty] of Object.entries(raw)) {
-    if (DANGEROUS_INVENTORY_KEYS.has(itemId) || itemId.trim().length === 0) continue;
-    if (typeof qty === 'number' && Number.isFinite(qty)) {
-      result[itemId] = Math.max(0, Math.floor(qty));
-    }
-  }
-  return result;
-}
-
 export function normalizeRoomPlayerEntry(entry: Partial<RoomPlayerEntry>): RoomPlayerEntry {
   const safeEntry: Partial<RoomPlayerEntry> = isPlainObject(entry) ? entry : {};
   const pokedex = normalizePokedexTracker(safeEntry.pokedex);
-  const eggs = normalizePokemonEggs(safeEntry.eggs);
+  const eggs = normalizePokemonEggs(safeEntry.eggs).slice(0, PLAYER_BOUNDS.eggs);
   const ribbons = Array.isArray(safeEntry.ribbons)
-    ? safeEntry.ribbons.filter((r): r is string => typeof r === 'string' && r.trim().length > 0)
+    ? safeEntry.ribbons
+        .filter((r): r is string => typeof r === 'string' && r.trim().length > 0)
+        .slice(0, PLAYER_BOUNDS.ribbons)
     : [];
   const badgeList = Array.isArray(safeEntry.badgeList)
-    ? safeEntry.badgeList.filter(
-        (b): b is TrainerBadge =>
-          isPlainObject(b) && typeof b.name === 'string' && b.name.trim().length > 0,
-      )
+    ? safeEntry.badgeList
+        .filter(
+          (b): b is TrainerBadge =>
+            isPlainObject(b) && typeof b.name === 'string' && b.name.trim().length > 0,
+        )
+        .slice(0, PLAYER_BOUNDS.badgeList)
     : [];
-  const badges = Math.max(
-    typeof safeEntry.badges === 'number' && Number.isFinite(safeEntry.badges)
-      ? Math.max(0, Math.floor(safeEntry.badges))
-      : 0,
-    badgeList.length,
+  const badges = clampNonNegativeBoundedInt(
+    Math.max(clampNonNegativeBoundedInt(safeEntry.badges, PLAYER_BOUNDS.badges), badgeList.length),
+    PLAYER_BOUNDS.badges,
   );
-  const money =
-    typeof safeEntry.money === 'number' && Number.isFinite(safeEntry.money)
-      ? Math.max(0, Math.floor(safeEntry.money))
-      : undefined;
-  const inventory = normalizePlayerInventory(safeEntry.inventory);
+  const money = isFiniteNumber(safeEntry.money)
+    ? clampNonNegativeBoundedInt(safeEntry.money, PLAYER_BOUNDS.money)
+    : undefined;
+  const inventory = isPlainObject(safeEntry.inventory)
+    ? sanitizeBoundedInventory(safeEntry.inventory, true)
+    : undefined;
   const openPotionUnits = sanitizeOpenPotionUnits(safeEntry.openPotionUnits);
-  const megaCharges =
-    typeof safeEntry.megaCharges === 'number' && Number.isFinite(safeEntry.megaCharges)
-      ? Math.max(0, Math.floor(safeEntry.megaCharges))
-      : undefined;
+  const megaCharges = isFiniteNumber(safeEntry.megaCharges)
+    ? clampNonNegativeBoundedInt(safeEntry.megaCharges, PLAYER_BOUNDS.megaCharges)
+    : undefined;
   const trainerSheet = normalizeRoomPlayerTrainerSheet(safeEntry.trainerSheet);
   const role: RoomRole = safeEntry.role === 'master' ? 'master' : 'player';
   return {
@@ -1370,6 +1290,7 @@ export function normalizeRoomPlayerEntry(entry: Partial<RoomPlayerEntry>): RoomP
     team: Array.isArray(safeEntry.team)
       ? safeEntry.team
           .filter((member): member is PokemonInstance => isPlainObject(member))
+          .slice(0, PLAYER_BOUNDS.team)
           .map(normalizePokemonInstance)
       : [],
     pcBox: normalizePcBox(safeEntry.pcBox),
@@ -1569,10 +1490,7 @@ function normalizeExtendedCheckContribution(
     diceRolled: normalizeFiniteInt(raw.diceRolled, 0, 0),
     round: normalizeFiniteInt(raw.round, 1, 1),
     ...(typeof raw.note === 'string' ? { note: raw.note } : {}),
-    timestamp:
-      typeof raw.timestamp === 'number' && Number.isFinite(raw.timestamp)
-        ? raw.timestamp
-        : 0,
+    timestamp: isFiniteNumber(raw.timestamp) ? raw.timestamp : 0,
   };
 }
 
@@ -1607,19 +1525,14 @@ export function normalizeExtendedCheckState(raw: unknown): ExtendedCheckState | 
       : {}),
     targetSuccesses: normalizeFiniteInt(ec.targetSuccesses, 1, 1),
     currentSuccesses: normalizeFiniteInt(ec.currentSuccesses, 0, 0),
-    ...(typeof ec.maxRounds === 'number' && Number.isFinite(ec.maxRounds)
+    ...(isFiniteNumber(ec.maxRounds)
       ? { maxRounds: Math.max(1, Math.floor(ec.maxRounds)) }
       : {}),
     currentRound: normalizeFiniteInt(ec.currentRound, 1, 1),
     status,
     contributions,
-    createdAt:
-      typeof ec.createdAt === 'number' && Number.isFinite(ec.createdAt)
-        ? ec.createdAt
-        : 0,
-    ...(typeof ec.closedAt === 'number' && Number.isFinite(ec.closedAt)
-      ? { closedAt: ec.closedAt }
-      : {}),
+    createdAt: isFiniteNumber(ec.createdAt) ? ec.createdAt : 0,
+    ...(isFiniteNumber(ec.closedAt) ? { closedAt: ec.closedAt } : {}),
   };
 }
 
@@ -1651,21 +1564,12 @@ function normalizeContestParticipant(
     ownerName: typeof raw.ownerName === 'string' ? raw.ownerName : '',
     socialStats,
     performSkill: normalizeFiniteInt(raw.performSkill, 0, 0),
-    introScore:
-      typeof raw.introScore === 'number' && Number.isFinite(raw.introScore)
-        ? raw.introScore
-        : 0,
+    introScore: isFiniteNumber(raw.introScore) ? raw.introScore : 0,
     ...(typeof raw.introCompleted === 'boolean'
       ? { introCompleted: raw.introCompleted }
       : {}),
-    appealScore:
-      typeof raw.appealScore === 'number' && Number.isFinite(raw.appealScore)
-        ? raw.appealScore
-        : 0,
-    totalScore:
-      typeof raw.totalScore === 'number' && Number.isFinite(raw.totalScore)
-        ? raw.totalScore
-        : 0,
+    appealScore: isFiniteNumber(raw.appealScore) ? raw.appealScore : 0,
+    totalScore: isFiniteNumber(raw.totalScore) ? raw.totalScore : 0,
     ...(typeof raw.lastMoveId === 'string' ? { lastMoveId: raw.lastMoveId } : {}),
     ...(typeof raw.isJammed === 'boolean' ? { isJammed: raw.isJammed } : {}),
   };
@@ -1695,23 +1599,11 @@ function normalizeContestAppeal(
     dicePool: normalizeFiniteInt(raw.dicePool, 0, 0),
     successes: normalizeFiniteInt(raw.successes, 0, 0),
     jamApplied: normalizeFiniteInt(raw.jamApplied, 0, 0),
-    hypeBefore:
-      typeof raw.hypeBefore === 'number' && Number.isFinite(raw.hypeBefore)
-        ? raw.hypeBefore
-        : 0,
-    hypeAfter:
-      typeof raw.hypeAfter === 'number' && Number.isFinite(raw.hypeAfter)
-        ? raw.hypeAfter
-        : 0,
-    crowdBonus:
-      typeof raw.crowdBonus === 'number' && Number.isFinite(raw.crowdBonus)
-        ? raw.crowdBonus
-        : 0,
+    hypeBefore: isFiniteNumber(raw.hypeBefore) ? raw.hypeBefore : 0,
+    hypeAfter: isFiniteNumber(raw.hypeAfter) ? raw.hypeAfter : 0,
+    crowdBonus: isFiniteNumber(raw.crowdBonus) ? raw.crowdBonus : 0,
     repeatPenalty: Boolean(raw.repeatPenalty),
-    totalPoints:
-      typeof raw.totalPoints === 'number' && Number.isFinite(raw.totalPoints)
-        ? raw.totalPoints
-        : 0,
+    totalPoints: isFiniteNumber(raw.totalPoints) ? raw.totalPoints : 0,
     noteIt: typeof raw.noteIt === 'string' ? raw.noteIt : '',
   };
 }
@@ -1754,10 +1646,7 @@ export function normalizeContestState(raw: unknown): ContestState | null {
     phase,
     currentRound: normalizeFiniteInt(c.currentRound, 1, 1),
     maxRounds: normalizeFiniteInt(c.maxRounds, 3, 1),
-    crowdHype:
-      typeof c.crowdHype === 'number' && Number.isFinite(c.crowdHype)
-        ? c.crowdHype
-        : 0,
+    crowdHype: isFiniteNumber(c.crowdHype) ? c.crowdHype : 0,
     participants,
     activeTurnIndex: normalizeFiniteInt(c.activeTurnIndex, 0, 0),
     appeals,
@@ -1770,10 +1659,7 @@ export function normalizeContestState(raw: unknown): ContestState | null {
     ...(typeof c.ribbonAwarded === 'boolean'
       ? { ribbonAwarded: c.ribbonAwarded }
       : {}),
-    updatedAt:
-      typeof c.updatedAt === 'number' && Number.isFinite(c.updatedAt)
-        ? c.updatedAt
-        : 0,
+    updatedAt: isFiniteNumber(c.updatedAt) ? c.updatedAt : 0,
   };
 }
 

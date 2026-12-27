@@ -983,4 +983,188 @@ describe('roomHelpers state normalizers', () => {
       ]);
     });
   });
+
+  describe('player and Pokemon bounds normalization & master trainer edit caps', () => {
+    it('normalizeRoomDocument clamps player scalars, collection caps, and Pokemon bond/stat finiteness', () => {
+      const base = makeTestRoomDoc();
+      const corruptedMon = makeTestPokemon('mon-corrupt', 'Corrupted', {
+        happiness: 99,
+        loyalty: -4,
+        attributes: {
+          strength: Number.NaN,
+          dexterity: Number.POSITIVE_INFINITY,
+          vitality: -3,
+          special: 4.8,
+          insight: 2,
+        },
+        socialAttributes: {
+          tough: Number.NaN,
+          cool: Number.NEGATIVE_INFINITY,
+          beauty: 3,
+          cute: 0,
+          clever: 2,
+        },
+        skills: {
+          brawl: Number.NaN,
+          evasion: Number.POSITIVE_INFINITY,
+          clash: -2,
+          alert: 3.9,
+        },
+        vitaminHpBonus: Number.NaN,
+        vitaminDefenseBonus: Number.POSITIVE_INFINITY,
+        vitaminSpDefenseBonus: -5,
+        vitaminWillBonus: 2.7,
+      });
+
+      const oversizedTeam = [
+        corruptedMon,
+        ...Array.from({ length: 15 }, (_, i) =>
+          makeTestPokemon(`mon-extra-${i}`, `Mon ${i}`),
+        ),
+      ];
+      const oversizedPcBox = Array.from({ length: 310 }, (_, i) =>
+        makeTestPokemon(`pc-${i}`, `PC ${i}`),
+      );
+      const oversizedInventory = Object.fromEntries(
+        Array.from({ length: 315 }, (_, i) => [`item-${i}`, i === 0 ? Number.NaN : 2]),
+      );
+      const oversizedEggs = Array.from({ length: 65 }, (_, i) => ({
+        id: `egg-${i}`,
+        label: `Uovo ${i}`,
+        totalDays: 5,
+        daysRemaining: 2,
+        createdAt: 1000 + i,
+      }));
+      const oversizedRibbons = Array.from({ length: 105 }, (_, i) => `Fiocco ${i}`);
+      const oversizedBadgeList = Array.from({ length: 105 }, (_, i) => ({
+        id: `b-${i}`,
+        name: `Medaglia ${i}`,
+      }));
+
+      const roomDoc = makeTestRoomDoc({
+        players: {
+          ...base.players,
+          plr_alice: {
+            ...base.players.plr_alice,
+            money: 9_999_999_999,
+            megaCharges: 42,
+            badges: 250,
+            team: oversizedTeam,
+            pcBox: oversizedPcBox,
+            inventory: oversizedInventory,
+            eggs: oversizedEggs,
+            ribbons: oversizedRibbons,
+            badgeList: oversizedBadgeList,
+          },
+        },
+      });
+
+      const normalized = normalizeRoomDocument(roomDoc);
+      const alice = normalized.players.plr_alice;
+
+      expect(alice.money).toBe(999_999_999);
+      expect(alice.megaCharges).toBe(10);
+      expect(alice.badges).toBe(100);
+      expect(alice.team).toHaveLength(12);
+      expect(alice.pcBox).toHaveLength(300);
+      expect(Object.keys(alice.inventory ?? {})).toHaveLength(300);
+      expect(alice.eggs).toHaveLength(60);
+      expect(alice.ribbons).toHaveLength(100);
+      expect(alice.badgeList).toHaveLength(100);
+
+      const mon = alice.team[0];
+      expect(mon.happiness).toBe(5);
+      expect(mon.loyalty).toBe(0);
+      expect(mon.attributes).toEqual({
+        strength: 1,
+        dexterity: 1,
+        vitality: 0,
+        special: 4,
+        insight: 2,
+      });
+      expect(mon.socialAttributes).toEqual({
+        tough: 1,
+        cool: 1,
+        beauty: 3,
+        cute: 0,
+        clever: 2,
+      });
+      expect(mon.skills).toEqual({
+        brawl: 0,
+        evasion: 0,
+        clash: 0,
+        alert: 3,
+      });
+      expect(mon.vitaminHpBonus).toBe(0);
+      expect(mon.vitaminDefenseBonus).toBe(0);
+      expect(mon.vitaminSpDefenseBonus).toBe(0);
+      expect(mon.vitaminWillBonus).toBe(2);
+    });
+
+    it('applyMasterUpdatePlayerTrainerInRoomDoc enforces upper bounds for badges, badgeList, ribbons, eggs, inventory, money, and megaCharges', () => {
+      const base = makeTestRoomDoc();
+      const oversizedBadgeList = Array.from({ length: 105 }, (_, i) => ({
+        id: `badge-${i}`,
+        name: `Medaglia ${i}`,
+      }));
+      const oversizedRibbons = Array.from({ length: 105 }, (_, i) => `Fiocco ${i}`);
+      const oversizedEggs = Array.from({ length: 65 }, (_, i) => ({
+        id: `egg-${i}`,
+        label: `Uovo ${i}`,
+        totalDays: 5,
+        daysRemaining: 3,
+        createdAt: 1000 + i,
+      }));
+      const oversizedInventory = Object.fromEntries(
+        Array.from({ length: 310 }, (_, i) => [`item-${i}`, 2]),
+      );
+
+      const res = applyMasterUpdatePlayerTrainerInRoomDoc(
+        base,
+        'plr_alice',
+        {
+          money: 9_999_999_999,
+          megaCharges: 99,
+          badges: 250,
+          badgeList: oversizedBadgeList,
+          ribbons: oversizedRibbons,
+          eggs: oversizedEggs,
+          inventory: oversizedInventory,
+        },
+        'patch-master-bounds',
+        1700000010000,
+      );
+
+      expect(res.ok).toBe(true);
+      expect(res.updatedEntry?.money).toBe(999_999_999);
+      expect(res.updatedEntry?.megaCharges).toBe(10);
+      expect(res.updatedEntry?.badges).toBe(100);
+      expect(res.updatedEntry?.badgeList).toHaveLength(100);
+      expect(res.updatedEntry?.ribbons).toHaveLength(100);
+      expect(res.updatedEntry?.eggs).toHaveLength(60);
+      expect(Object.keys(res.updatedEntry?.inventory ?? {})).toHaveLength(300);
+
+      // Adding a badge or ribbon at the 100 cap does not exceed 100
+      const atCapDoc = makeTestRoomDoc({
+        players: {
+          ...base.players,
+          plr_alice: res.updatedEntry!,
+        },
+      });
+      const addAtCapRes = applyMasterUpdatePlayerTrainerInRoomDoc(
+        atCapDoc,
+        'plr_alice',
+        {
+          addBadge: { id: 'badge-overflow', name: 'Overflow' },
+          addRibbon: 'Fiocco Overflow',
+        },
+        'patch-master-at-cap',
+        1700000011000,
+      );
+      expect(addAtCapRes.ok).toBe(true);
+      expect(addAtCapRes.updatedEntry?.badgeList).toHaveLength(100);
+      expect(addAtCapRes.updatedEntry?.badges).toBe(100);
+      expect(addAtCapRes.updatedEntry?.ribbons).toHaveLength(100);
+    });
+  });
 });

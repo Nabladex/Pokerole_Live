@@ -112,7 +112,9 @@ import {
 } from './normalize';
 import {
   DEFAULT_ROOM_PLAYER_MONEY,
+  PLAYER_BOUNDS,
   VALID_WEATHER_IDS,
+  clampNonNegativeBoundedInt,
   buildRoomCombatants,
   createClearedBattlefield,
   createEmptyLiveBattle,
@@ -1922,14 +1924,20 @@ export function completeBattleWithRewardsInRoomDoc(
     const isTarget = targetSet.has(pid);
     let playerDirty = false;
     let inventoryDirty = false;
-    let nextMoney = entry.money ?? DEFAULT_ROOM_PLAYER_MONEY;
+    let nextMoney = clampNonNegativeBoundedInt(
+      entry.money ?? DEFAULT_ROOM_PLAYER_MONEY,
+      PLAYER_BOUNDS.money,
+    );
     let nextTeam = Array.isArray(entry.team) ? entry.team : [];
     const nextInventory: Record<string, number> = {
       ...(entry.inventory ?? {}),
     };
 
     if (payload.grantRewards && isTarget && moneyDelta !== 0) {
-      nextMoney = Math.max(0, nextMoney + moneyDelta);
+      nextMoney = clampNonNegativeBoundedInt(
+        nextMoney + moneyDelta,
+        PLAYER_BOUNDS.money,
+      );
       playerDirty = true;
     }
 
@@ -1969,7 +1977,12 @@ export function completeBattleWithRewardsInRoomDoc(
       });
       if (ballFetchRes.triggered) {
         for (const find of ballFetchRes.finds) {
-          nextInventory[find.ballId] = (nextInventory[find.ballId] ?? 0) + 1;
+          if (
+            find.ballId in nextInventory ||
+            Object.keys(nextInventory).length < PLAYER_BOUNDS.inventory
+          ) {
+            nextInventory[find.ballId] = (nextInventory[find.ballId] ?? 0) + 1;
+          }
         }
         inventoryDirty = true;
         playerDirty = true;

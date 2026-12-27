@@ -183,7 +183,10 @@ import {
   applyVitaminInRoomDoc,
   applyWithdrawPokemonInRoomDoc,
   areEntryAbilityPromptsAllowedForPlayerInRoomDoc,
+  PLAYER_BOUNDS,
+  clampNonNegativeBoundedInt,
   clampPercent,
+  sanitizeBoundedInventory,
   completeBattleWithRewardsInRoomDoc,
   completeMasterActionRequest,
   createDefaultRoomMapState,
@@ -1755,13 +1758,7 @@ function sanitizePokemonForPlayerSync(raw: PokemonInstance): PokemonInstance {
 function sanitizeInventoryForPlayerSync(
   raw: Record<string, number>,
 ): Record<string, number> {
-  const out: Record<string, number> = {};
-  for (const [k, v] of Object.entries(raw)) {
-    if (typeof v === 'number' && Number.isFinite(v)) {
-      out[k] = Math.max(0, Math.floor(v));
-    }
-  }
-  return out;
+  return sanitizeBoundedInventory(raw, true);
 }
 
 const MAX_PLAYER_TEAM_SIZE = 6;
@@ -1807,11 +1804,27 @@ function sanitizePlayerFieldsForSync<T extends Partial<RoomPlayerEntry>>(
       nextPcBox = [...nextPcBox, ...overflow];
     }
     out.team = nextTeam;
-    out.pcBox = nextPcBox;
+    out.pcBox = nextPcBox.slice(0, PLAYER_BOUNDS.pcBox);
+  } else {
+    if (Array.isArray(out.team)) {
+      out.team = out.team.slice(0, PLAYER_BOUNDS.team);
+    }
+    if (Array.isArray(out.pcBox)) {
+      out.pcBox = out.pcBox.slice(0, PLAYER_BOUNDS.pcBox);
+    }
+  }
+  if (Array.isArray(source.eggs)) {
+    out.eggs = source.eggs.slice(0, PLAYER_BOUNDS.eggs);
+  }
+  if (Array.isArray(source.ribbons)) {
+    out.ribbons = source.ribbons.slice(0, PLAYER_BOUNDS.ribbons);
+  }
+  if (Array.isArray(source.badgeList)) {
+    out.badgeList = source.badgeList.slice(0, PLAYER_BOUNDS.badgeList);
   }
   if (source.money !== undefined) {
     if (typeof source.money === 'number' && Number.isFinite(source.money)) {
-      out.money = Math.max(0, Math.floor(source.money));
+      out.money = clampNonNegativeBoundedInt(source.money, PLAYER_BOUNDS.money);
     } else {
       delete out.money;
     }
@@ -1821,20 +1834,24 @@ function sanitizePlayerFieldsForSync<T extends Partial<RoomPlayerEntry>>(
       typeof source.megaCharges === 'number' &&
       Number.isFinite(source.megaCharges)
     ) {
-      out.megaCharges = Math.max(0, Math.floor(source.megaCharges));
+      out.megaCharges = clampNonNegativeBoundedInt(
+        source.megaCharges,
+        PLAYER_BOUNDS.megaCharges,
+      );
     } else {
       delete out.megaCharges;
     }
   }
   if (source.badges !== undefined) {
-    const badgeCount =
-      typeof source.badges === 'number' && Number.isFinite(source.badges)
-        ? Math.max(0, Math.floor(source.badges))
-        : 0;
-    const listCount = Array.isArray(source.badgeList)
-      ? source.badgeList.length
-      : 0;
-    out.badges = Math.max(badgeCount, listCount);
+    const badgeCount = clampNonNegativeBoundedInt(
+      source.badges,
+      PLAYER_BOUNDS.badges,
+    );
+    const listCount = Array.isArray(out.badgeList) ? out.badgeList.length : 0;
+    out.badges = clampNonNegativeBoundedInt(
+      Math.max(badgeCount, listCount),
+      PLAYER_BOUNDS.badges,
+    );
   }
   if (
     source.inventory !== undefined &&
@@ -2360,6 +2377,7 @@ function mergeInventoryThreeWay(
     ...Object.keys(remoteMap),
   ]);
   const result: Record<string, number> = {};
+  let count = 0;
 
   for (const key of keys) {
     const rawB = base?.[key];
@@ -2391,7 +2409,9 @@ function mergeInventoryThreeWay(
     }
 
     if (Number.isFinite(nextQty) && nextQty > 0) {
+      if (count >= PLAYER_BOUNDS.inventory) break;
       result[key] = nextQty;
+      count += 1;
     }
   }
 
@@ -2643,18 +2663,16 @@ export function mergePlayerEntryThreeWay(
     const baseVal = base?.[field];
     const remoteVal = remote[field];
 
-    const isNumericField =
-      field === 'money' || field === 'megaCharges' || field === 'badges';
-    const hasNonFiniteNumeric =
-      isNumericField &&
-      ((typeof localVal === 'number' && !Number.isFinite(localVal)) ||
-        (typeof remoteVal === 'number' && !Number.isFinite(remoteVal)) ||
-        (typeof baseVal === 'number' && !Number.isFinite(baseVal)));
+    const isBoundedField =
+      field === 'money' ||
+      field === 'megaCharges' ||
+      field === 'badges' ||
+      field === 'inventory';
 
-    if (!hasNonFiniteNumeric && base != null && areSyncValuesEqual(localVal, baseVal)) {
+    if (!isBoundedField && base != null && areSyncValuesEqual(localVal, baseVal)) {
       continue;
     }
-    if (!hasNonFiniteNumeric && base != null && areSyncValuesEqual(remoteVal, baseVal)) {
+    if (!isBoundedField && base != null && areSyncValuesEqual(remoteVal, baseVal)) {
       if (field === 'openPotionUnits' && localVal === undefined) {
         delete merged.openPotionUnits;
       } else {
@@ -2679,7 +2697,7 @@ export function mergePlayerEntryThreeWay(
           localVal as number,
           remoteVal as number | undefined,
           0,
-          999_999_999,
+          PLAYER_BOUNDS.money,
         );
         break;
       case 'megaCharges':
@@ -2688,7 +2706,7 @@ export function mergePlayerEntryThreeWay(
           localVal as number,
           remoteVal as number | undefined,
           0,
-          10,
+          PLAYER_BOUNDS.megaCharges,
         );
         break;
       case 'badges':
@@ -2697,7 +2715,7 @@ export function mergePlayerEntryThreeWay(
           localVal as number,
           remoteVal as number | undefined,
           0,
-          100,
+          PLAYER_BOUNDS.badges,
         );
         break;
       case 'inventory':

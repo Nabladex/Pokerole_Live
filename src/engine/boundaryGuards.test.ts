@@ -478,4 +478,42 @@ describe('unknown rank string fallback across all six affected engine modules', 
       expect(envRes.damageToApply).toBe(2);
     }
   });
+
+  it('calculateDerivedStats returns all-finite stats even when Pokemon attributes, skills, or vitamin bonuses are non-finite', () => {
+    const species = makeSpecies({ baseHp: Number.NaN });
+    const corruptedMon = makePokemon({
+      attributes: {
+        strength: Number.NaN,
+        dexterity: Number.POSITIVE_INFINITY,
+        vitality: Number.NEGATIVE_INFINITY,
+        special: Number.NaN,
+        insight: Number.POSITIVE_INFINITY,
+      },
+      skills: {
+        brawl: Number.NaN,
+        evasion: Number.POSITIVE_INFINITY,
+        clash: Number.NEGATIVE_INFINITY,
+        alert: Number.NaN,
+      },
+      vitaminHpBonus: Number.NaN,
+      vitaminDefenseBonus: Number.POSITIVE_INFINITY,
+      vitaminSpDefenseBonus: Number.NEGATIVE_INFINITY,
+      vitaminWillBonus: Number.NaN,
+      currentHp: Number.NaN,
+    });
+
+    const stats = calculateDerivedStats(corruptedMon, species, 'videogame');
+    expect(Number.isFinite(stats.maxHp)).toBe(true);
+    expect(Number.isFinite(stats.maxWill)).toBe(true);
+    expect(Number.isFinite(stats.baseInitiative)).toBe(true);
+    expect(Number.isFinite(stats.effectiveDefense)).toBe(true);
+    expect(Number.isFinite(stats.effectiveSpDefense)).toBe(true);
+    expect(Number.isFinite(stats.evasionPool)).toBe(true);
+    expect(Number.isFinite(stats.clashPhysicalPool)).toBe(true);
+    expect(Number.isFinite(stats.clashSpecialPool)).toBe(true);
+    expect(Number.isFinite(stats.maxKnownMoves)).toBe(true);
+    expect(Number.isFinite(stats.pain.penalty)).toBe(true);
+    expect(stats.maxHp).toBeGreaterThanOrEqual(1);
+    expect(stats.maxWill).toBeGreaterThanOrEqual(1);
+  });
 });

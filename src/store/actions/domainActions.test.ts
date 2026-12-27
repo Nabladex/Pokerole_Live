@@ -407,4 +407,20 @@ describe('Lazy store domain actions', () => {
       ),
     ).toBe(true);
   });
+
+  it('completeBattleWithRewards caps trainer.money at 999,999,999', () => {
+    useGameStore.setState((prev) => ({
+      trainer: { ...prev.trainer, money: 999_999_950 },
+      arena: { ...prev.arena, battleStatus: 'active' },
+    }));
+
+    completeBattleWithRewards({
+      grantRewards: true,
+      cleanArena: true,
+      moneyDelta: 500,
+      trainingPointsDelta: 0,
+    });
+
+    expect(useGameStore.getState().trainer.money).toBe(999_999_999);
+  });
 });
