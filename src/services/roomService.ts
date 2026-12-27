@@ -7928,7 +7928,7 @@ export async function validateAndApplyRoomIntent(
         const mapTxOpts = withTxValidation();
         const nextState = await mutateRoomMapStateTransaction(
           roomCode,
-          (prev) => {
+          (prev, doc) => {
             guardError = null;
             const scene = prev.maps.find((m) => m.id === mapId);
             const existingToken = scene?.tokens.find((t) => t.id === tokenId);
@@ -7962,6 +7962,10 @@ export async function validateAndApplyRoomIntent(
               mapId,
               tokenId,
               intent.playerId,
+              {
+                isPokemonOwned: (refId) =>
+                  isPokemonOwnedByPlayerInRoomDoc(doc, intent.playerId, refId),
+              },
             );
             if (!validated.ok) {
               guardError = validated.reason;
@@ -8005,6 +8009,16 @@ export async function validateAndApplyRoomIntent(
         ) {
           return reject('Azione consentita solo al Master della stanza.');
         }
+        if (typeof token.linkedNpcId === 'string' && token.linkedNpcId) {
+          return reject('Solo il Master può collegare un token a un PNG.');
+        }
+        if (
+          typeof token.linkedTrainerPlayerId === 'string' &&
+          token.linkedTrainerPlayerId &&
+          token.linkedTrainerPlayerId !== intent.playerId
+        ) {
+          return reject('Puoi collegare un token solo al tuo Allenatore.');
+        }
 
         try {
           const nextState = await executeRoomMapActionTransaction(
@@ -8013,6 +8027,20 @@ export async function validateAndApplyRoomIntent(
             { role: 'player', playerId: intent.playerId },
             {
               ...withTxValidation((txRoomDoc) => {
+                if (
+                  typeof token.linkedPokemonRefId === 'string' &&
+                  token.linkedPokemonRefId &&
+                  !isPokemonOwnedByPlayerInRoomDoc(
+                    txRoomDoc,
+                    intent.playerId,
+                    token.linkedPokemonRefId,
+                  )
+                ) {
+                  return {
+                    ok: false,
+                    reason: 'Puoi collegare un token solo ai tuoi Pokémon.',
+                  };
+                }
                 const currentMapState = normalizeRoomMapState(txRoomDoc.mapState);
                 const scene = currentMapState.maps.find((m) => m.id === mapId);
                 if (!scene) {

@@ -1200,6 +1200,188 @@ describe('Player subcollection isolation & mediated room intents', () => {
     expect(firestoreMocks.updateDoc).not.toHaveBeenCalled();
   });
 
+  it('validateAndApplyRoomIntent rejects Master-only token escalations and unowned entity links on map_token_patch and map_token_upsert', async () => {
+    const room = makeRoom();
+    const txUpdate = vi.fn();
+    const txDelete = vi.fn();
+
+    firestoreMocks.runTransaction.mockImplementation(async (_db, cb) =>
+      cb({
+        get: async (ref: { path: string }) => {
+          if (ref.path === 'rooms/SUBC-1001') {
+            return { exists: () => true, data: () => structuredClone(room) };
+          }
+          if (ref.path === 'rooms/SUBC-1001/players/player-1') {
+            return {
+              exists: () => true,
+              data: () => structuredClone(room.players['player-1']),
+            };
+          }
+          if (ref.path.startsWith('rooms/SUBC-1001/intents/')) {
+            return { exists: () => true, data: () => ({ status: 'pending' }) };
+          }
+          return { exists: () => false, data: () => undefined };
+        },
+        update: txUpdate,
+        delete: txDelete,
+        set: vi.fn(),
+      }),
+    );
+    firestoreMocks.deleteDoc.mockResolvedValue(undefined);
+
+    // Combined privilege escalation payload on map_token_patch must be rejected with 0 room updates
+    const combinedEscalation = await validateAndApplyRoomIntent(
+      'SUBC-1001',
+      {
+        id: 'intent-esc-1',
+        kind: 'map_token_patch',
+        playerId: 'player-1',
+        authUid: 'uid-player-1',
+        status: 'pending',
+        createdAt: 2000,
+        payload: {
+          mapId: 'map-1',
+          tokenId: 'tok-p1',
+          tokenPatch: {
+            kind: 'npc',
+            affiliation: 'enemy',
+            linkedNpcId: 'npc_boss_1',
+            linkedTrainerPlayerId: 'player-2',
+          },
+        },
+      },
+      structuredClone(room),
+    );
+    expect(combinedEscalation.ok).toBe(false);
+    expect(txUpdate).not.toHaveBeenCalled();
+
+    // Individual forbidden patches on map_token_patch must each be rejected
+    const forbiddenPatches: Array<Record<string, unknown>> = [
+      { kind: 'npc' },
+      { kind: 'marker' },
+      { affiliation: 'enemy' },
+      { affiliation: 'npc' },
+      { linkedNpcId: 'npc_boss_1' },
+      { linkedTrainerPlayerId: 'player-2' },
+      { linkedTrainerPlayerId: 'local' },
+      { linkedPokemonRefId: 'wild:boss_1' },
+      { linkedPokemonRefId: 'npc:npc_1:mon_1' },
+      { linkedPokemonRefId: 'player-2:p2-mon-a' },
+      { linkedPokemonRefId: 'local:p1-mon-a' },
+      { linkedPokemonRefId: 'player-1:nonexistent' },
+      { linkedPokemonRefId: 'p2-mon-a' },
+    ];
+
+    for (let i = 0; i < forbiddenPatches.length; i += 1) {
+      const res = await validateAndApplyRoomIntent(
+        'SUBC-1001',
+        {
+          id: `intent-patch-bad-${i}`,
+          kind: 'map_token_patch',
+          playerId: 'player-1',
+          authUid: 'uid-player-1',
+          status: 'pending',
+          createdAt: 2001 + i,
+          payload: {
+            mapId: 'map-1',
+            tokenId: 'tok-p1',
+            tokenPatch: forbiddenPatches[i],
+          },
+        },
+        structuredClone(room),
+      );
+      expect(res.ok).toBe(false);
+    }
+    expect(txUpdate).not.toHaveBeenCalled();
+
+    // Forbidden links and escalations on map_token_upsert (both new and existing token) must be rejected
+    const baseOwnToken: MapToken = {
+      id: 'tok-p1-upsert-test',
+      kind: 'pokemon',
+      name: 'Sparky',
+      affiliation: 'ally',
+      ownerPlayerId: 'player-1',
+      x: 20,
+      y: 20,
+      size: 1,
+      currentHp: 10,
+      maxHp: 10,
+      movementCells: 4,
+      initiative: 5,
+      statuses: [],
+    };
+    for (let i = 0; i < forbiddenPatches.length; i += 1) {
+      const res = await validateAndApplyRoomIntent(
+        'SUBC-1001',
+        {
+          id: `intent-upsert-bad-${i}`,
+          kind: 'map_token_upsert',
+          playerId: 'player-1',
+          authUid: 'uid-player-1',
+          status: 'pending',
+          createdAt: 2100 + i,
+          payload: {
+            mapId: 'map-1',
+            token: {
+              ...baseOwnToken,
+              ...forbiddenPatches[i],
+            },
+          },
+        },
+        structuredClone(room),
+      );
+      expect(res.ok).toBe(false);
+    }
+    expect(txUpdate).not.toHaveBeenCalled();
+
+    // Legitimate own trainer and own team Pokemon links succeed on both map_token_patch and map_token_upsert
+    const validPatch = await validateAndApplyRoomIntent(
+      'SUBC-1001',
+      {
+        id: 'intent-patch-ok-links',
+        kind: 'map_token_patch',
+        playerId: 'player-1',
+        authUid: 'uid-player-1',
+        status: 'pending',
+        createdAt: 2200,
+        payload: {
+          mapId: 'map-1',
+          tokenId: 'tok-p1',
+          tokenPatch: {
+            linkedTrainerPlayerId: 'player-1',
+            linkedPokemonRefId: 'player-1:p1-mon-a',
+          },
+        },
+      },
+      structuredClone(room),
+    );
+    expect(validPatch.ok).toBe(true);
+    expect(txUpdate).toHaveBeenCalledTimes(1);
+
+    const validUpsert = await validateAndApplyRoomIntent(
+      'SUBC-1001',
+      {
+        id: 'intent-upsert-ok-links',
+        kind: 'map_token_upsert',
+        playerId: 'player-1',
+        authUid: 'uid-player-1',
+        status: 'pending',
+        createdAt: 2201,
+        payload: {
+          mapId: 'map-1',
+          token: {
+            ...baseOwnToken,
+            linkedTrainerPlayerId: 'player-1',
+            linkedPokemonRefId: 'player-1:p1-mon-a',
+          },
+        },
+      },
+      structuredClone(room),
+    );
+    expect(validUpsert.ok).toBe(true);
+    expect(txUpdate).toHaveBeenCalledTimes(2);
+  });
+
   it('benchmark: filters 500 historical intents server-side, submits with setDoc, and drains 10 pending intents atomically with 0 leftover docs', async () => {
     const room = makeRoom();
     const intentStore = new Map<string, RoomIntentDocument>();
