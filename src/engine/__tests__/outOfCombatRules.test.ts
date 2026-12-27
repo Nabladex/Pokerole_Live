@@ -11,11 +11,18 @@ import {
   getOpenPotionUnits,
 } from '../items';
 import {
+  DEFAULT_EGG_TOTAL_DAYS,
+  MAX_EGG_INCUBATION_DAYS,
+  MIN_EGG_TOTAL_DAYS,
   PICKUP_VALUE_TIERS,
+  advanceEggsByDays,
   applyPokemonCenterHeal,
+  createPokemonEgg,
   evaluateMedicineCheck,
   getPickupPoolForRank,
   getPickupValueTierForRank,
+  normalizePokemonEgg,
+  normalizePokemonEggs,
   resolveOutOfCombatDailyAbilities,
   resolvePickupEndOfScene,
   runPokemonCenterRest,
@@ -651,6 +658,192 @@ describe('Corebook v3.0 out-of-combat engine rules alignment', () => {
       expect(mixed.updatedTeam[0].lethalDamage).toBe(1);
       expect(mixed.updatedTeam[1].currentHp).toBe(6);
       expect(mixed.updatedTeam[1].lethalDamage).toBe(2);
+    });
+  });
+
+  describe('Shared numeric validation and normalization for Pokémon eggs', () => {
+    it('createPokemonEgg guards non-finite totalDays/now and clamps totalDays to [1, MAX_EGG_INCUBATION_DAYS]', () => {
+      const nanEgg = createPokemonEgg({
+        id: ' egg-nan ',
+        label: '  ',
+        totalDays: Number.NaN,
+        now: Number.NaN,
+      });
+      expect(nanEgg.id).toBe('egg-nan');
+      expect(nanEgg.label).toBe('Uovo Pokémon');
+      expect(nanEgg.totalDays).toBe(DEFAULT_EGG_TOTAL_DAYS);
+      expect(nanEgg.daysRemaining).toBe(DEFAULT_EGG_TOTAL_DAYS);
+      expect(Number.isFinite(nanEgg.createdAt)).toBe(true);
+
+      const infEgg = createPokemonEgg({
+        label: 'Uovo Infinito',
+        totalDays: Number.POSITIVE_INFINITY,
+        now: Number.POSITIVE_INFINITY,
+      });
+      expect(infEgg.totalDays).toBe(DEFAULT_EGG_TOTAL_DAYS);
+      expect(infEgg.daysRemaining).toBe(DEFAULT_EGG_TOTAL_DAYS);
+      expect(Number.isFinite(infEgg.createdAt)).toBe(true);
+
+      const negEgg = createPokemonEgg({
+        label: 'Uovo Negativo',
+        totalDays: -12,
+        now: 1700000000000,
+      });
+      expect(negEgg.totalDays).toBe(MIN_EGG_TOTAL_DAYS);
+      expect(negEgg.daysRemaining).toBe(MIN_EGG_TOTAL_DAYS);
+      expect(negEgg.createdAt).toBe(1700000000000);
+
+      const fracEgg = createPokemonEgg({
+        label: 'Uovo Frazionario',
+        totalDays: 7.9,
+        now: 1700000000001,
+      });
+      expect(fracEgg.totalDays).toBe(7);
+      expect(fracEgg.daysRemaining).toBe(7);
+
+      const hugeEgg = createPokemonEgg({
+        label: 'Uovo Enorme',
+        totalDays: 9999,
+        now: 1700000000002,
+      });
+      expect(hugeEgg.totalDays).toBe(MAX_EGG_INCUBATION_DAYS);
+      expect(hugeEgg.daysRemaining).toBe(MAX_EGG_INCUBATION_DAYS);
+    });
+
+    it('normalizePokemonEgg and normalizePokemonEggs drop malformed entries and sanitize bounds', () => {
+      expect(normalizePokemonEgg(null)).toBeNull();
+      expect(normalizePokemonEgg('bad')).toBeNull();
+      expect(normalizePokemonEgg([])).toBeNull();
+      expect(normalizePokemonEgg({ id: '   ', label: 'No ID' })).toBeNull();
+
+      const sanitized = normalizePokemonEggs([
+        null,
+        { id: '' },
+        {
+          id: ' egg-1 ',
+          speciesId: ' pichu ',
+          label: '   ',
+          totalDays: Number.NaN,
+          daysRemaining: Number.POSITIVE_INFINITY,
+          notes: '  caldo  ',
+          createdAt: Number.NaN,
+        },
+        {
+          id: 'egg-ready',
+          label: 'Pronto',
+          totalDays: 250,
+          daysRemaining: 0,
+          createdAt: 1700000001000,
+        },
+        {
+          id: 'egg-clamped',
+          label: 'Clamped',
+          totalDays: 4.8,
+          daysRemaining: 12.9,
+          createdAt: Number.NEGATIVE_INFINITY,
+        },
+      ]);
+
+      expect(sanitized).toEqual([
+        {
+          id: 'egg-1',
+          speciesId: 'pichu',
+          label: 'Uovo Pokémon',
+          totalDays: DEFAULT_EGG_TOTAL_DAYS,
+          daysRemaining: DEFAULT_EGG_TOTAL_DAYS,
+          notes: 'caldo',
+          createdAt: 0,
+        },
+        {
+          id: 'egg-ready',
+          label: 'Pronto',
+          totalDays: MAX_EGG_INCUBATION_DAYS,
+          daysRemaining: 0,
+          createdAt: 1700000001000,
+        },
+        {
+          id: 'egg-clamped',
+          label: 'Clamped',
+          totalDays: 4,
+          daysRemaining: 4,
+          createdAt: 0,
+        },
+      ]);
+    });
+
+    it('advanceEggsByDays guards non-finite/negative days, sanitizes corrupted eggs, and preserves already-ready eggs', () => {
+      const corruptedEggs = [
+        null as never,
+        { id: '', label: 'Bad', totalDays: 5, daysRemaining: 3, createdAt: 0 },
+        {
+          id: 'egg-nan',
+          label: 'Corrotto',
+          totalDays: Number.NaN,
+          daysRemaining: Number.NaN,
+          createdAt: Number.NaN,
+        },
+        {
+          id: 'egg-ready',
+          label: 'Già pronto',
+          totalDays: 5,
+          daysRemaining: 0,
+          createdAt: 100,
+        },
+        {
+          id: 'egg-soon',
+          label: 'Quasi pronto',
+          totalDays: 5,
+          daysRemaining: 2,
+          createdAt: 200,
+        },
+      ];
+
+      const nonFiniteTick = advanceEggsByDays(corruptedEggs, Number.NaN);
+      expect(nonFiniteTick.updatedEggs.map((e) => [e.id, e.daysRemaining, e.totalDays])).toEqual([
+        ['egg-nan', DEFAULT_EGG_TOTAL_DAYS, DEFAULT_EGG_TOTAL_DAYS],
+        ['egg-ready', 0, 5],
+        ['egg-soon', 2, 5],
+      ]);
+      expect(nonFiniteTick.newlyReadyEggIds).toEqual([]);
+      expect(nonFiniteTick.readyEggIds).toEqual(['egg-ready']);
+
+      const infTick = advanceEggsByDays(corruptedEggs, Number.POSITIVE_INFINITY);
+      expect(infTick.newlyReadyEggIds).toEqual([]);
+      expect(infTick.updatedEggs.find((e) => e.id === 'egg-soon')?.daysRemaining).toBe(2);
+
+      const normalTick = advanceEggsByDays(corruptedEggs, 2.9);
+      expect(normalTick.updatedEggs.find((e) => e.id === 'egg-nan')?.daysRemaining).toBe(3);
+      expect(normalTick.updatedEggs.find((e) => e.id === 'egg-ready')?.daysRemaining).toBe(0);
+      expect(normalTick.updatedEggs.find((e) => e.id === 'egg-soon')?.daysRemaining).toBe(0);
+      expect(normalTick.newlyReadyEggIds).toEqual(['egg-soon']);
+      expect(normalTick.readyEggIds).toEqual(['egg-ready', 'egg-soon']);
+    });
+
+    it('normalizeTrainer sanitizes raw.eggs instead of copying malformed entries', () => {
+      const normalized = normalizeTrainer({
+        name: 'Ash',
+        eggs: [
+          null as never,
+          { id: ' ', label: 'NoId', daysRemaining: 1, totalDays: 5, createdAt: 0 },
+          {
+            id: 'egg-trainer',
+            label: 'Uovo Misterioso',
+            totalDays: 500,
+            daysRemaining: Number.NaN,
+            createdAt: Number.POSITIVE_INFINITY,
+          },
+        ],
+      });
+
+      expect(normalized.eggs).toEqual([
+        {
+          id: 'egg-trainer',
+          label: 'Uovo Misterioso',
+          totalDays: MAX_EGG_INCUBATION_DAYS,
+          daysRemaining: MAX_EGG_INCUBATION_DAYS,
+          createdAt: 0,
+        },
+      ]);
     });
   });
 });

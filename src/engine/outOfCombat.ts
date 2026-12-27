@@ -23,6 +23,13 @@ import {
   normalizeTrainer,
   rollTrainerSkillCheck,
 } from './trainer';
+import {
+  DEFAULT_EGG_TOTAL_DAYS,
+  MAX_EGG_INCUBATION_DAYS,
+  MIN_EGG_TOTAL_DAYS,
+  normalizePokemonEgg,
+  normalizePokemonEggs,
+} from './trainerNormalize';
 import type {
   DefenseRuleMode,
   ExtendedCheckContribution,
@@ -1414,6 +1421,14 @@ export function closeExtendedCheck(
 // v3.0.0 Blocco 3.0-B: Uova Pokémon
 // ---------------------------------------------------------------------------
 
+export {
+  DEFAULT_EGG_TOTAL_DAYS,
+  MAX_EGG_INCUBATION_DAYS,
+  MIN_EGG_TOTAL_DAYS,
+  normalizePokemonEgg,
+  normalizePokemonEggs,
+};
+
 export function createPokemonEgg(input: {
   id?: string;
   speciesId?: string;
@@ -1422,15 +1437,40 @@ export function createPokemonEgg(input: {
   notes?: string;
   now?: number;
 }): PokemonEgg {
-  const now = input.now ?? Date.now();
-  const totalDays = Math.max(1, Math.floor(input.totalDays ?? 5));
+  const now =
+    typeof input.now === 'number' && Number.isFinite(input.now)
+      ? input.now
+      : Date.now();
+  const totalDays =
+    typeof input.totalDays === 'number' && Number.isFinite(input.totalDays)
+      ? Math.min(
+          MAX_EGG_INCUBATION_DAYS,
+          Math.max(MIN_EGG_TOTAL_DAYS, Math.floor(input.totalDays)),
+        )
+      : DEFAULT_EGG_TOTAL_DAYS;
+  const id =
+    typeof input.id === 'string' && input.id.trim().length > 0
+      ? input.id.trim()
+      : `egg-${now}`;
+  const speciesId =
+    typeof input.speciesId === 'string' && input.speciesId.trim().length > 0
+      ? input.speciesId.trim()
+      : undefined;
+  const label =
+    typeof input.label === 'string' && input.label.trim().length > 0
+      ? input.label.trim()
+      : 'Uovo Pokémon';
+  const notes =
+    typeof input.notes === 'string' && input.notes.trim().length > 0
+      ? input.notes.trim()
+      : undefined;
   return {
-    id: input.id?.trim() || `egg-${now}`,
-    ...(input.speciesId?.trim() ? { speciesId: input.speciesId.trim() } : {}),
-    label: input.label.trim() || 'Uovo Pokémon',
+    id,
+    ...(speciesId ? { speciesId } : {}),
+    label,
     daysRemaining: totalDays,
     totalDays,
-    ...(input.notes?.trim() ? { notes: input.notes.trim() } : {}),
+    ...(notes ? { notes } : {}),
     createdAt: now,
   };
 }
@@ -1443,11 +1483,15 @@ export function advanceEggsByDays(
   newlyReadyEggIds: string[];
   readyEggIds: string[];
 } {
-  const safeDays = Math.max(0, Math.floor(days));
+  const safeDays =
+    typeof days === 'number' && Number.isFinite(days)
+      ? Math.max(0, Math.floor(days))
+      : 0;
   const newlyReadyEggIds: string[] = [];
   const readyEggIds: string[] = [];
+  const normalizedEggs = normalizePokemonEggs(eggs);
 
-  const updatedEggs = eggs.map((egg) => {
+  const updatedEggs = normalizedEggs.map((egg) => {
     const nextRemaining = Math.max(0, egg.daysRemaining - safeDays);
     if (egg.daysRemaining > 0 && nextRemaining === 0) {
       newlyReadyEggIds.push(egg.id);

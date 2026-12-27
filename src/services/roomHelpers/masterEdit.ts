@@ -1,6 +1,7 @@
 import {
   normalizePokedexTracker,
 } from '../../engine';
+import { normalizePokemonEggs } from '../../engine/trainerNormalize';
 import {
   MAX_AVATAR_DATA_URL_BYTES,
   sanitizeImageUrl,
@@ -9,7 +10,6 @@ import type {
   ActiveStatus,
   ArenaState,
   CombatLogEntry,
-  PokemonEgg,
   PokemonInstance,
   StatusAilmentId,
   TrainerBadge,
@@ -607,10 +607,7 @@ export function applyMasterUpdatePlayerTrainerInRoomDoc(
   }
 
   if (Array.isArray(trainerPatch.eggs)) {
-    assign(
-      'eggs',
-      trainerPatch.eggs.filter(isPlainObject) as unknown as PokemonEgg[],
-    );
+    assign('eggs', normalizePokemonEggs(trainerPatch.eggs));
   } else if (
     typeof trainerPatch.removeEggId === 'string' &&
     trainerPatch.removeEggId.trim().length > 0

@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { makeTestPokemon, makeTestRoomDoc } from '../firestoreTestHarness';
 import {
   applyContestStateInRoomDoc,
+  applyMasterUpdatePlayerTrainerInRoomDoc,
   normalizeArenaState,
   normalizeCampaignJournalState,
   normalizeContestState,
@@ -690,6 +691,119 @@ describe('roomHelpers state normalizers', () => {
       expect(welcomeSource).not.toMatch(/from\s+['"]\.\/icons['"]/);
       expect(useGameStoreSource).not.toMatch(/from\s+['"]\.\.\/services\/roomHelpers\/map['"]/);
       expect(useRoomStoreSource).not.toMatch(/from\s+['"]\.\.\/services\/roomHelpers\/snapshot['"]/);
+    });
+  });
+
+  describe('egg normalization in room players and master trainer patches', () => {
+    it('normalizeRoomDocument sanitizes malformed eggs and drops entries without valid id', () => {
+      const base = makeTestRoomDoc();
+      const alice = base.players.plr_alice;
+      const roomWithBadEggs = makeTestRoomDoc({
+        players: {
+          ...base.players,
+          plr_alice: {
+            ...alice,
+            eggs: [
+              null as never,
+              { id: '   ', label: 'Invalid', totalDays: 5, daysRemaining: 2, createdAt: 0 },
+              {
+                id: 'egg-bad-num',
+                label: ' ',
+                totalDays: Number.NaN,
+                daysRemaining: Number.POSITIVE_INFINITY,
+                createdAt: Number.NaN,
+              },
+              {
+                id: 'egg-oversized',
+                label: 'Uovo Gigante',
+                totalDays: 500,
+                daysRemaining: 120,
+                createdAt: 1700000000000,
+              },
+              {
+                id: 'egg-ready',
+                label: 'Pronto',
+                totalDays: 4,
+                daysRemaining: 0,
+                createdAt: 1700000000001,
+              },
+            ],
+          },
+        },
+      });
+
+      const normalized = normalizeRoomDocument(roomWithBadEggs);
+      expect(normalized.players.plr_alice.eggs).toEqual([
+        {
+          id: 'egg-bad-num',
+          label: 'Uovo Pokémon',
+          totalDays: 5,
+          daysRemaining: 5,
+          createdAt: 0,
+        },
+        {
+          id: 'egg-oversized',
+          label: 'Uovo Gigante',
+          totalDays: 99,
+          daysRemaining: 99,
+          createdAt: 1700000000000,
+        },
+        {
+          id: 'egg-ready',
+          label: 'Pronto',
+          totalDays: 4,
+          daysRemaining: 0,
+          createdAt: 1700000000001,
+        },
+      ]);
+    });
+
+    it('applyMasterUpdatePlayerTrainerInRoomDoc sanitizes trainerPatch.eggs before writing to Firestore', () => {
+      const base = makeTestRoomDoc();
+      const res = applyMasterUpdatePlayerTrainerInRoomDoc(
+        base,
+        'plr_alice',
+        {
+          eggs: [
+            null as never,
+            { id: '', label: 'Dropped', totalDays: 3, daysRemaining: 1, createdAt: 0 },
+            {
+              id: 'egg-master',
+              label: 'Uovo Master',
+              totalDays: Number.POSITIVE_INFINITY,
+              daysRemaining: -5,
+              createdAt: Number.NaN,
+            },
+            {
+              id: 'egg-cap',
+              label: 'Uovo Cap',
+              totalDays: 150.7,
+              daysRemaining: 10.9,
+              createdAt: 1700000005000,
+            },
+          ],
+        },
+        'patch-master-eggs',
+        1700000006000,
+      );
+
+      expect(res.ok).toBe(true);
+      expect(res.firestoreFields?.['players.plr_alice.eggs']).toEqual([
+        {
+          id: 'egg-master',
+          label: 'Uovo Master',
+          totalDays: 5,
+          daysRemaining: 0,
+          createdAt: 0,
+        },
+        {
+          id: 'egg-cap',
+          label: 'Uovo Cap',
+          totalDays: 99,
+          daysRemaining: 10,
+          createdAt: 1700000005000,
+        },
+      ]);
     });
   });
 });

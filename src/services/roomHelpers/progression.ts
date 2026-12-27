@@ -1,5 +1,7 @@
 import {
+  MAX_EGG_INCUBATION_DAYS,
   MAX_EXTENDED_CHECK_DICE,
+  MIN_EGG_TOTAL_DAYS,
   addExtendedCheckContribution,
   advanceExtendedCheckRound,
   applyItemToPokemon,
@@ -17,6 +19,7 @@ import {
   markSpeciesCaught,
   markSpeciesSeen,
   normalizePokedexTracker,
+  normalizePokemonEgg,
   normalizeTrainer,
   type CreateExtendedCheckInput,
 } from '../../engine';
@@ -1389,10 +1392,17 @@ export function applyAdjustEggDaysInRoomDoc(
   const safeDelta = Math.trunc(delta);
   const nextEggs = prevEggs.map((egg) => {
     if (egg.id !== eggId) return egg;
-    const nextDays = Math.min(60, Math.max(0, egg.daysRemaining + safeDelta));
-    const nextTotal = Math.min(60, Math.max(egg.totalDays, nextDays, 1));
+    const safeEgg = normalizePokemonEgg(egg) ?? egg;
+    const nextDays = Math.min(
+      MAX_EGG_INCUBATION_DAYS,
+      Math.max(0, safeEgg.daysRemaining + safeDelta),
+    );
+    const nextTotal = Math.min(
+      MAX_EGG_INCUBATION_DAYS,
+      Math.max(safeEgg.totalDays, nextDays, MIN_EGG_TOTAL_DAYS),
+    );
     updatedEgg = {
-      ...egg,
+      ...safeEgg,
       daysRemaining: nextDays,
       totalDays: nextTotal,
     };

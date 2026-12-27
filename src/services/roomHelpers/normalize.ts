@@ -3,6 +3,7 @@ import {
   TRAINER_AGE_CONFIGS,
   TRAINER_SKILL_LABELS_IT,
   normalizePokedexTracker,
+  normalizePokemonEggs,
   sanitizeOpenPotionUnits,
 } from '../../engine/trainerNormalize';
 import { createDefaultTurnTracker } from '../../engine/turnTrackerDefaults';
@@ -36,7 +37,6 @@ import type {
   PendingEntryAbilityPrompt,
   PendingReactionChoice,
   PendingReactionPrompt,
-  PokemonEgg,
   PokemonInstance,
   RankId,
   ScreenId,
@@ -1301,9 +1301,7 @@ function normalizePlayerInventory(raw: unknown): Record<string, number> | undefi
 export function normalizeRoomPlayerEntry(entry: Partial<RoomPlayerEntry>): RoomPlayerEntry {
   const safeEntry: Partial<RoomPlayerEntry> = isPlainObject(entry) ? entry : {};
   const pokedex = normalizePokedexTracker(safeEntry.pokedex);
-  const eggs = Array.isArray(safeEntry.eggs)
-    ? safeEntry.eggs.filter((egg): egg is PokemonEgg => isPlainObject(egg))
-    : [];
+  const eggs = normalizePokemonEggs(safeEntry.eggs);
   const ribbons = Array.isArray(safeEntry.ribbons)
     ? safeEntry.ribbons.filter((r): r is string => typeof r === 'string' && r.trim().length > 0)
     : [];
