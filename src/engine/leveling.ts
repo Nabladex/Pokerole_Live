@@ -40,6 +40,10 @@ export function getRankBudget(rank: RankId): RankBudget {
   };
 }
 
+export type RareCandyTargetAttribute =
+  | PhysicalAttributeKey
+  | SocialAttributeKey;
+
 export function getEffectiveAttributeMax(
   species: PokemonSpecies,
   rank: RankId,
@@ -53,6 +57,22 @@ export function getEffectiveAttributeMax(
     attributeLimitBonus +
     getSanitizedRareCandyBoost(pokemon, attr)
   );
+}
+
+export function getEffectiveSocialAttributeMin(
+  pokemon: PokemonInstance | undefined,
+  attr: SocialAttributeKey,
+): number {
+  return 1 + getSanitizedRareCandyBoost(pokemon, attr);
+}
+
+export function getEffectiveSocialAttributeMax(
+  rank: RankId,
+  attr: SocialAttributeKey,
+  pokemon?: PokemonInstance,
+): number {
+  const cfg = getRankConfig(rank);
+  return 5 + cfg.attributeLimitBonus + getSanitizedRareCandyBoost(pokemon, attr);
 }
 
 export interface PointSpendingSummary {
@@ -432,7 +452,7 @@ export function generateWildPokemon(
     if (!spentInPass) break;
   }
 
-  // Distribute Social Points respecting cap of 5
+  // Distribute Social Points respecting rank attribute limit (5, or 7 at Champion)
   const socialAttributes: Record<SocialAttributeKey, number> = {
     tough: 1,
     cool: 1,
@@ -446,7 +466,7 @@ export function generateWildPokemon(
   while (socialRemaining > 0 && socialSafety < 100) {
     socialSafety++;
     const key = SOCIAL_KEYS[socialIdx % SOCIAL_KEYS.length];
-    if (key && socialAttributes[key] < 5) {
+    if (key && socialAttributes[key] < getEffectiveSocialAttributeMax(rank, key)) {
       socialAttributes[key] += 1;
       socialRemaining -= 1;
     }

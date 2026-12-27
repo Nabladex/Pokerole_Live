@@ -3,6 +3,7 @@ import {
   sanitizeImageUrl,
 } from '../utils/imageUrlSanitize';
 import { getRankConfig } from './rankConfigs';
+import { getTrainerAttributeCap } from './ranks';
 import type {
   PokedexTracker,
   PokemonEgg,
@@ -314,7 +315,7 @@ export function normalizeTrainer(raw: Partial<Trainer>): Trainer {
     typeof rawAge === 'string' && rawAge in TRAINER_AGE_CONFIGS
       ? (rawAge as TrainerAgeGroup)
       : 'teen';
-  const attrCap = 5 + rankCfg.attributeLimitBonus;
+  const attrCap = getTrainerAttributeCap(rank);
   const clampAttr = (val: unknown, fallback: number): number => {
     const num = typeof val === 'number' && Number.isFinite(val) ? val : fallback;
     return Math.min(attrCap, Math.max(1, num));

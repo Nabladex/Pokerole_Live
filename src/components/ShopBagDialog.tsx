@@ -34,6 +34,7 @@ import {
   rollDicePool,
   sellItem,
   spendFreeMoney,
+  type RareCandyTargetAttribute,
 } from '../engine';
 import {
   MULTI_DOSE_POTION_UNITS,
@@ -43,6 +44,7 @@ import {
   isConsumableItem,
 } from '../engine/items';
 import {
+  getLocalizedAttributeLabel,
   getLocalizedItemCategoryLabel,
   getLocalizedStatusLabel,
   getLocalizedVitaminTargetLabel,
@@ -66,6 +68,7 @@ import type {
   ItemCategory,
   ItemData,
   PhysicalAttributeKey,
+  PokemonInstance,
   VitaminTarget,
 } from '../types';
 import {
@@ -104,7 +107,7 @@ const CATEGORIES: Array<{ id: ItemCategory | 'all'; label: string }> = [
 ];
 
 const RARE_CANDY_ATTR_OPTIONS: ReadonlyArray<{
-  key: PhysicalAttributeKey;
+  key: RareCandyTargetAttribute;
   label: string;
 }> = [
   { key: 'strength', label: 'Forza' },
@@ -112,7 +115,33 @@ const RARE_CANDY_ATTR_OPTIONS: ReadonlyArray<{
   { key: 'vitality', label: 'Vitalità' },
   { key: 'special', label: 'Speciale' },
   { key: 'insight', label: 'Percezione' },
+  { key: 'tough', label: 'Grinta' },
+  { key: 'cool', label: 'Classe' },
+  { key: 'beauty', label: 'Bellezza' },
+  { key: 'cute', label: 'Grazia' },
+  { key: 'clever', label: 'Acume' },
 ];
+
+function isPhysicalAttrKey(
+  key: RareCandyTargetAttribute,
+): key is PhysicalAttributeKey {
+  return (
+    key === 'strength' ||
+    key === 'dexterity' ||
+    key === 'vitality' ||
+    key === 'special' ||
+    key === 'insight'
+  );
+}
+
+function getRareCandyAttrValue(
+  pokemon: PokemonInstance,
+  key: RareCandyTargetAttribute,
+): number {
+  return isPhysicalAttrKey(key)
+    ? (pokemon.attributes[key] ?? 1)
+    : (pokemon.socialAttributes?.[key] ?? 1);
+}
 
 function isRareCandyItem(item: ItemData): boolean {
   return Boolean(item.isRareCandy || item.id === 'caramella-rara');
@@ -291,7 +320,7 @@ export function ShopBagDialog({
   const [masterVitaminOverride, setMasterVitaminOverride] = useState(false);
   const [vitaminBusy, setVitaminBusy] = useState(false);
   const [rareCandyAttr, setRareCandyAttr] =
-    useState<PhysicalAttributeKey>('strength');
+    useState<RareCandyTargetAttribute>('strength');
   const [craftingSuccessesByRecipe, setCraftingSuccessesByRecipe] = useState<
     Record<string, number | undefined>
   >({});
@@ -1328,8 +1357,11 @@ export function ShopBagDialog({
                   let vitaminHint: string | null = null;
                   let vitaminBlocked = false;
                   if (isRareCandy && selectedPokemon) {
-                    const label = getLocalizedVitaminTargetLabel(rareCandyAttr, lang);
-                    const curVal = selectedPokemon.attributes[rareCandyAttr];
+                    const label = getLocalizedAttributeLabel(rareCandyAttr, lang);
+                    const curVal = getRareCandyAttrValue(
+                      selectedPokemon,
+                      rareCandyAttr,
+                    );
                     const usedCount = selectedPokemon.rareCandyUsedCount ?? 0;
                     vitaminHint = `Anteprima: +1 ${label} permanente (${curVal}→${curVal + 1}) • Usate: ${usedCount}/${MAX_RARE_CANDY_PER_POKEMON}`;
                     vitaminBlocked = usedCount >= MAX_RARE_CANDY_PER_POKEMON;
@@ -1419,22 +1451,28 @@ export function ShopBagDialog({
                       <div className="flex flex-wrap items-center gap-1.5">
                         {selectedPokemon && isRareCandy && (
                           <select
-                            aria-label="Attributo fisico per Caramella Rara"
+                            aria-label="Attributo per Caramella Rara"
                             value={rareCandyAttr}
                             onChange={(e) =>
                               setRareCandyAttr(
-                                e.target.value as PhysicalAttributeKey,
+                                e.target.value as RareCandyTargetAttribute,
                               )
                             }
                             disabled={vitaminBusy}
                             className="rounded-lg border border-[var(--pr-border-strong)] bg-[var(--pr-surface-alt)] px-2 py-1.5 text-xs font-semibold text-[var(--pr-text)] focus:border-[var(--pr-accent-emerald)] disabled:opacity-40"
                           >
-                            {RARE_CANDY_ATTR_OPTIONS.map((opt) => (
-                              <option key={opt.key} value={opt.key}>
-                                {opt.label} ({selectedPokemon.attributes[opt.key]}→
-                                {selectedPokemon.attributes[opt.key] + 1})
-                              </option>
-                            ))}
+                            {RARE_CANDY_ATTR_OPTIONS.map((opt) => {
+                              const curVal = getRareCandyAttrValue(
+                                selectedPokemon,
+                                opt.key,
+                              );
+                              return (
+                                <option key={opt.key} value={opt.key}>
+                                  {getLocalizedAttributeLabel(opt.key, lang)} (
+                                  {curVal}→{curVal + 1})
+                                </option>
+                              );
+                            })}
                           </select>
                         )}
                         {selectedPokemon && canConsume && (

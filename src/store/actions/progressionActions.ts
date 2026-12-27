@@ -3,7 +3,10 @@ import {
   applyVitaminToPokemon,
   type GroupRewardPayload,
 } from '../../engine/items';
-import { evolvePokemon } from '../../engine/leveling';
+import {
+  evolvePokemon,
+  type RareCandyTargetAttribute,
+} from '../../engine/leveling';
 import {
   addExtendedCheckContribution,
   advanceExtendedCheckRound,
@@ -32,7 +35,6 @@ import type {
   ManualNewDayOptions,
   ManualNewDayReport,
   MoveData,
-  PhysicalAttributeKey,
   PokemonEgg,
   PokemonInstance,
   PokemonSpecies,
@@ -84,7 +86,7 @@ export function applyVitaminOnPokemon(payload: {
   species: PokemonSpecies;
   allowMasterOverride?: boolean;
   consumeFromBag?: boolean;
-  targetAttribute?: PhysicalAttributeKey;
+  targetAttribute?: RareCandyTargetAttribute;
 }): { ok: boolean; messageIt: string; updatedPokemon?: PokemonInstance } {
   const state = useGameStore.getState();
   const pokemon = state.team.find((p) => p.instanceId === payload.pokemonId);

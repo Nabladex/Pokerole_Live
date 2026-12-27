@@ -4,12 +4,48 @@ import type {
   PokemonSpecies,
 } from '../../types';
 import { ChevronDown } from 'lucide-react';
-import { MAX_TOTAL_VITAMINS_PER_POKEMON, getEffectiveAttributeMax, getEffectiveAttributeMin, getInventoryCount } from '../../engine';
+import {
+  MAX_TOTAL_VITAMINS_PER_POKEMON,
+  getEffectiveAttributeMax,
+  getEffectiveAttributeMin,
+  getEffectiveSocialAttributeMax,
+  getEffectiveSocialAttributeMin,
+  getInventoryCount,
+  getSanitizedRareCandyBoost,
+  type RareCandyTargetAttribute,
+} from '../../engine';
+import { getLocalizedAttributeLabel, useI18n } from '../../i18n';
 import { ContestCategoryIcon } from '../icons';
 import { CheckboxField } from '../ui/CheckboxField';
 import { CorebookStatRow } from './CorebookStatRow';
 import { PHYSICAL_ATTRS, SOCIAL_ATTRS, SKILL_GROUPS } from './helpers';
 import type { TeamTabCtx } from './useTeamTabController';
+
+const RARE_CANDY_ATTRS: ReadonlyArray<{
+  key: RareCandyTargetAttribute;
+  label: string;
+}> = [...PHYSICAL_ATTRS, ...SOCIAL_ATTRS];
+
+function isPhysicalAttrKey(
+  key: RareCandyTargetAttribute,
+): key is PhysicalAttributeKey {
+  return (
+    key === 'strength' ||
+    key === 'dexterity' ||
+    key === 'vitality' ||
+    key === 'special' ||
+    key === 'insight'
+  );
+}
+
+function getRareCandyAttrValue(
+  pokemon: PokemonInstance,
+  key: RareCandyTargetAttribute,
+): number {
+  return isPhysicalAttrKey(key)
+    ? (pokemon.attributes[key] ?? 1)
+    : (pokemon.socialAttributes?.[key] ?? 1);
+}
 
 interface EditorStatsSectionProps {
   ctx: TeamTabCtx;
@@ -19,6 +55,7 @@ interface EditorStatsSectionProps {
 }
 
 export function EditorStatsSection({ ctx, selectedPokemon, selectedSpecies, spending }: EditorStatsSectionProps) {
+  const { lang } = useI18n();
   const {
     editAccordions,
     effectiveMasterVitaminOverride,
@@ -162,22 +199,28 @@ export function EditorStatsSection({ ctx, selectedPokemon, selectedSpecies, spen
                               className="inline-flex flex-wrap items-center gap-1 rounded-lg border border-[var(--pr-accent-gold)]/40 bg-[var(--pr-accent-gold)]/10 p-1"
                             >
                               <select
-                                aria-label="Attributo fisico per Caramella Rara"
+                                aria-label="Attributo per Caramella Rara"
                                 value={rareCandyAttr}
                                 onChange={(e) =>
                                   setRareCandyAttr(
-                                    e.target.value as PhysicalAttributeKey,
+                                    e.target.value as RareCandyTargetAttribute,
                                   )
                                 }
                                 disabled={vitaminBusy}
                                 className="min-h-6 rounded-md border border-[var(--pr-border-strong)] bg-[var(--pr-surface-alt)] px-2 py-0.5 text-[11px] font-semibold text-[var(--pr-text)] focus:border-[var(--pr-accent-gold)] disabled:opacity-40"
                               >
-                                {PHYSICAL_ATTRS.map(({ key, label }) => (
-                                  <option key={key} value={key}>
-                                    {label} ({selectedPokemon.attributes[key]}→
-                                    {selectedPokemon.attributes[key] + 1})
-                                  </option>
-                                ))}
+                                {RARE_CANDY_ATTRS.map(({ key }) => {
+                                  const curVal = getRareCandyAttrValue(
+                                    selectedPokemon,
+                                    key,
+                                  );
+                                  return (
+                                    <option key={key} value={key}>
+                                      {getLocalizedAttributeLabel(key, lang)} (
+                                      {curVal}→{curVal + 1})
+                                    </option>
+                                  );
+                                })}
                               </select>
                               <button
                                 type="button"
@@ -235,26 +278,40 @@ export function EditorStatsSection({ ctx, selectedPokemon, selectedSpecies, spen
                 </span>
               </div>
               <div className="space-y-2">
-                {SOCIAL_ATTRS.map(({ key, label }) => (
-                  <CorebookStatRow
-                    key={key}
-                    label={label}
-                    icon={
-                      <ContestCategoryIcon
-                        category={key}
-                        size={15}
-                        className="text-[var(--pr-accent-teal)]"
-                        title={label}
-                      />
-                    }
-                    value={selectedPokemon.socialAttributes?.[key] ?? 1}
-                    min={1}
-                    max={5}
-                    canIncrement={spending.socialPointsRemaining > 0}
-                    onIncrement={() => handleChangeSocial(key, 1)}
-                    onDecrement={() => handleChangeSocial(key, -1)}
-                  />
-                ))}
+                {SOCIAL_ATTRS.map(({ key, label }) => {
+                  const rareCandyBoost = getSanitizedRareCandyBoost(
+                    selectedPokemon,
+                    key,
+                  );
+                  return (
+                    <CorebookStatRow
+                      key={key}
+                      label={label}
+                      icon={
+                        <ContestCategoryIcon
+                          category={key}
+                          size={15}
+                          className="text-[var(--pr-accent-teal)]"
+                          title={label}
+                        />
+                      }
+                      value={selectedPokemon.socialAttributes?.[key] ?? 1}
+                      min={getEffectiveSocialAttributeMin(selectedPokemon, key)}
+                      max={getEffectiveSocialAttributeMax(
+                        selectedPokemon.rank,
+                        key,
+                        selectedPokemon,
+                      )}
+                      bonus={rareCandyBoost}
+                      helperText={
+                        rareCandyBoost > 0 ? `🍬 +${rareCandyBoost}` : undefined
+                      }
+                      canIncrement={spending.socialPointsRemaining > 0}
+                      onIncrement={() => handleChangeSocial(key, 1)}
+                      onDecrement={() => handleChangeSocial(key, -1)}
+                    />
+                  );
+                })}
               </div>
             </div>
           </div>
