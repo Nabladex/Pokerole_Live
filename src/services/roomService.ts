@@ -56,7 +56,6 @@ import type {
   MoveData,
   NpcTrainer,
   PendingEntryAbilityPrompt,
-  PendingReactionChoice,
   PendingReactionPrompt,
   PokeBallId,
   PokedexTracker,
@@ -2966,6 +2965,7 @@ export interface RoomTransactionOptions {
   onCommit?: (tx: Transaction) => void;
   intentGuard?: RoomTransactionIntentGuard;
   txValidation?: RoomTransactionValidationHook;
+  attributeLogToPlayerId?: string;
   playerValidation?: {
     playerId: string;
     onRejected?: (reason: string) => void;
@@ -3262,7 +3262,13 @@ export async function appendRoomCombatLogTransaction(
     roomCode,
     () => undefined,
     (tx, ref, roomDoc, commitIntent) => {
-      const entry = buildLogEntry(roomDoc, kind, text);
+      const actorTrainerName = txOptions?.attributeLogToPlayerId
+        ? roomDoc.players?.[txOptions.attributeLogToPlayerId]?.trainerName
+        : undefined;
+      const finalText = txOptions?.attributeLogToPlayerId
+        ? attributePlayerArenaLogText(text, actorTrainerName)
+        : text;
+      const entry = buildLogEntry(roomDoc, kind, finalText);
       const nextLog = [entry, ...(roomDoc.arena?.combatLog ?? [])].slice(0, 40);
       tx.update(
         ref,
@@ -4657,10 +4663,20 @@ export async function setRoomPendingReactionsTransaction(
     roomCode,
     () => null,
     (tx, ref, roomDoc, commitIntent) => {
+      const effectiveLogEntry =
+        logEntry && txOptions?.attributeLogToPlayerId
+          ? {
+              kind: logEntry.kind,
+              text: attributePlayerArenaLogText(
+                logEntry.text,
+                roomDoc.players?.[txOptions.attributeLogToPlayerId]?.trainerName,
+              ),
+            }
+          : logEntry;
       const res = applySetPendingReactionsInRoomDoc(
         roomDoc,
         prompts,
-        logEntry,
+        effectiveLogEntry,
         Date.now(),
       );
       tx.update(ref, stripUndefined(res.firestoreFields));
@@ -7331,6 +7347,235 @@ export function subscribeToRoomIntents(
 // are imported from `./roomHelpers` (`isPokemonOwnedByPlayerInRoomDoc`,
 // `isPlayerActiveBattleParticipantInRoomDoc`) so client and Master rules stay in sync.
 
+const PLAYER_SAFE_ARENA_LOG_KINDS: ReadonlySet<CombatLogEntry['kind']> = new Set([
+  'info',
+  'check',
+  'reaction',
+]);
+
+const MAX_PLAYER_ARENA_LOG_TEXT_LENGTH = 240;
+const MAX_PLAYER_REACTION_SUCCESSES = 20;
+const MAX_PLAYER_REACTION_DAMAGE_REDUCTION = 20;
+const MAX_PLAYER_CLASH_DAMAGE_TO_ATTACKER = 3;
+const MAX_PLAYER_ACTION_INCREMENT = 5;
+
+type PlayerReactionChoice = NonNullable<ResolvePendingReactionByIdInput['choice']>;
+
+const PLAYER_ALLOWED_REACTION_CHOICES: ReadonlySet<PlayerReactionChoice> = new Set([
+  'dodge',
+  'clash',
+  'reaction_move',
+  'take_hit',
+  'shield',
+  'auto_immune',
+]);
+
+const PLAYER_ACTION_CONSUMING_REACTION_CHOICES: ReadonlySet<PlayerReactionChoice> =
+  new Set(['dodge', 'clash', 'reaction_move', 'shield']);
+
+function isPlainRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === 'object' && value !== null && !Array.isArray(value);
+}
+
+function stripControlChars(raw: string): string {
+  let out = '';
+  for (let i = 0; i < raw.length; i += 1) {
+    const code = raw.charCodeAt(i);
+    if (code <= 0x1f || code === 0x7f) {
+      out += ' ';
+    } else {
+      out += raw[i];
+    }
+  }
+  return out;
+}
+
+function sanitizePlayerArenaText(
+  raw: unknown,
+  maxLength: number = MAX_PLAYER_ARENA_LOG_TEXT_LENGTH,
+): string {
+  if (typeof raw !== 'string') return '';
+  return stripControlChars(raw).trim().slice(0, maxLength).trim();
+}
+
+function attributePlayerArenaLogText(text: string, trainerName?: string): string {
+  const cleanText = sanitizePlayerArenaText(text, MAX_PLAYER_ARENA_LOG_TEXT_LENGTH);
+  const cleanName = sanitizePlayerArenaText(trainerName ?? '', 60);
+  if (!cleanName) return cleanText;
+  if (cleanText.toLowerCase().includes(cleanName.toLowerCase())) {
+    return cleanText;
+  }
+  const prefix = `${cleanName}: `;
+  const maxBody = Math.max(0, MAX_PLAYER_ARENA_LOG_TEXT_LENGTH - prefix.length);
+  return `${prefix}${cleanText.slice(0, maxBody)}`.trim();
+}
+
+function sanitizePlayerOptionalLogEntry(
+  raw: unknown,
+): { kind: CombatLogEntry['kind']; text: string } | undefined {
+  if (!isPlainRecord(raw)) return undefined;
+  const rawKind = raw.kind === undefined ? 'reaction' : raw.kind;
+  if (
+    typeof rawKind !== 'string' ||
+    !PLAYER_SAFE_ARENA_LOG_KINDS.has(rawKind as CombatLogEntry['kind'])
+  ) {
+    return undefined;
+  }
+  const text = sanitizePlayerArenaText(raw.text, MAX_PLAYER_ARENA_LOG_TEXT_LENGTH);
+  if (!text) return undefined;
+  return {
+    kind: rawKind as CombatLogEntry['kind'],
+    text,
+  };
+}
+
+function clampNonNegativeInt(raw: number, max: number): number {
+  return Math.max(0, Math.min(max, Math.floor(raw)));
+}
+
+function sanitizePlayerReactionResolution(
+  raw: unknown,
+  overrides?: { promptId?: string },
+):
+  | { ok: true; resolution: ResolvePendingReactionByIdInput }
+  | { ok: false; reason: string } {
+  if (!isPlainRecord(raw)) {
+    return { ok: false, reason: 'Risoluzione reazione non valida.' };
+  }
+
+  const promptIdRaw =
+    overrides?.promptId !== undefined
+      ? overrides.promptId
+      : typeof raw.promptId === 'string'
+        ? raw.promptId
+        : '';
+  const promptId = promptIdRaw.trim().slice(0, 120);
+  const batchId =
+    typeof raw.batchId === 'string' && raw.batchId.trim()
+      ? raw.batchId.trim().slice(0, 120)
+      : undefined;
+  const defenderRefId =
+    typeof raw.defenderRefId === 'string' && raw.defenderRefId.trim()
+      ? raw.defenderRefId.trim().slice(0, 120)
+      : undefined;
+
+  if (!promptId && !defenderRefId) {
+    return { ok: false, reason: 'Risoluzione reazione non valida.' };
+  }
+
+  let status: 'resolved' | 'dismissed' = 'resolved';
+  if (raw.status !== undefined) {
+    if (raw.status !== 'resolved' && raw.status !== 'dismissed') {
+      return { ok: false, reason: 'Stato reazione non valido.' };
+    }
+    status = raw.status;
+  }
+
+  let choice: PlayerReactionChoice | undefined;
+  if (raw.choice !== undefined) {
+    if (
+      typeof raw.choice !== 'string' ||
+      !PLAYER_ALLOWED_REACTION_CHOICES.has(raw.choice as PlayerReactionChoice)
+    ) {
+      return { ok: false, reason: 'Scelta di reazione non valida.' };
+    }
+    choice = raw.choice as PlayerReactionChoice;
+  }
+
+  const summary =
+    raw.summary !== undefined
+      ? sanitizePlayerArenaText(raw.summary, MAX_PLAYER_ARENA_LOG_TEXT_LENGTH)
+      : '';
+
+  const resolution: ResolvePendingReactionByIdInput = {
+    ...(promptId ? { promptId } : {}),
+    ...(batchId ? { batchId } : {}),
+    ...(defenderRefId ? { defenderRefId } : {}),
+    status,
+    ...(choice !== undefined ? { choice } : {}),
+    ...(summary ? { summary } : {}),
+    ...(typeof raw.reactionSuccesses === 'number' &&
+    Number.isFinite(raw.reactionSuccesses)
+      ? {
+          reactionSuccesses: clampNonNegativeInt(
+            raw.reactionSuccesses,
+            MAX_PLAYER_REACTION_SUCCESSES,
+          ),
+        }
+      : {}),
+    ...(typeof raw.reactionNegatedHit === 'boolean'
+      ? { reactionNegatedHit: raw.reactionNegatedHit }
+      : {}),
+    ...(typeof raw.reactionDamageReduction === 'number' &&
+    Number.isFinite(raw.reactionDamageReduction)
+      ? {
+          reactionDamageReduction: clampNonNegativeInt(
+            raw.reactionDamageReduction,
+            MAX_PLAYER_REACTION_DAMAGE_REDUCTION,
+          ),
+        }
+      : {}),
+    ...(choice === 'clash' &&
+    typeof raw.clashDamageToAttacker === 'number' &&
+    Number.isFinite(raw.clashDamageToAttacker)
+      ? {
+          clashDamageToAttacker: clampNonNegativeInt(
+            raw.clashDamageToAttacker,
+            MAX_PLAYER_CLASH_DAMAGE_TO_ATTACKER,
+          ),
+        }
+      : {}),
+    clearAfterResolve: false,
+    incrementActionOnReaction:
+      choice !== undefined && PLAYER_ACTION_CONSUMING_REACTION_CHOICES.has(choice),
+  };
+
+  return { ok: true, resolution };
+}
+
+function sanitizePlayerActionAdjustOptions(
+  raw: unknown,
+):
+  | { ok: true; options: { delta?: number; count?: number } }
+  | { ok: false; reason: string } {
+  if (!isPlainRecord(raw)) {
+    return { ok: false, reason: 'Opzioni conteggio azioni non valide.' };
+  }
+
+  if (raw.delta !== undefined) {
+    if (typeof raw.delta !== 'number' || !Number.isFinite(raw.delta)) {
+      return { ok: false, reason: 'Incremento azioni non valido.' };
+    }
+    const deltaInt = Math.trunc(raw.delta);
+    if (deltaInt <= 0) {
+      return {
+        ok: false,
+        reason: 'Solo il Master può ridurre il conteggio azioni.',
+      };
+    }
+    return {
+      ok: true,
+      options: { delta: Math.min(MAX_PLAYER_ACTION_INCREMENT, deltaInt) },
+    };
+  }
+
+  if (raw.count !== undefined) {
+    if (typeof raw.count !== 'number' || !Number.isFinite(raw.count)) {
+      return { ok: false, reason: 'Incremento azioni non valido.' };
+    }
+    const countInt = Math.floor(raw.count);
+    if (countInt <= 0) {
+      return { ok: false, reason: 'Incremento azioni non valido.' };
+    }
+    return {
+      ok: true,
+      options: { count: Math.min(MAX_PLAYER_ACTION_INCREMENT, countInt) },
+    };
+  }
+
+  return { ok: true, options: { count: 1 } };
+}
+
 /**
  * Valida lato Master un intento proveniente da `/rooms/{roomCode}/intents/{intentId}`
  * e lo applica sul documento radice `/rooms/{roomCode}` (rifiutando actorId,
@@ -8338,17 +8583,22 @@ export async function validateAndApplyRoomIntent(
       }
 
       case 'arena_adjust_combatant_actions': {
-        const refId = typeof payload.refId === 'string' ? payload.refId : '';
+        const refId = typeof payload.refId === 'string' ? payload.refId.trim() : '';
         if (!refId) {
           return reject('Combattente non posseduto dal giocatore.');
+        }
+        const sanitizedOpts = sanitizePlayerActionAdjustOptions(payload.options);
+        if (!sanitizedOpts.ok) {
+          return reject(sanitizedOpts.reason);
         }
         await adjustRoomCombatantActionCountTransaction(
           roomCode,
           refId,
-          (payload.options ?? {}) as Parameters<
-            typeof adjustRoomCombatantActionCountTransaction
-          >[2],
+          sanitizedOpts.options,
           withTxValidation((txRoomDoc) => {
+            if (!isBattleActiveInRoomDoc(txRoomDoc)) {
+              return { ok: false, reason: 'Nessuna battaglia attiva.' };
+            }
             if (
               !isPokemonOwnedByPlayerInRoomDoc(
                 txRoomDoc,
@@ -8381,62 +8631,65 @@ export async function validateAndApplyRoomIntent(
         if (normalizedPrompts.length === 0) {
           return reject('Reazione pendente non valida o vuota.');
         }
+        const sanitizedLogEntry = sanitizePlayerOptionalLogEntry(payload.logEntry);
         await setRoomPendingReactionsTransaction(
           roomCode,
           normalizedPrompts,
-          payload.logEntry as { kind: CombatLogEntry['kind']; text: string } | undefined,
-          withTxValidation((txRoomDoc) => {
-            if (
-              !isPlayerActiveBattleParticipantInRoomDoc(
-                txRoomDoc,
-                intent.playerId,
-              )
-            ) {
-              return {
-                ok: false,
-                reason:
-                  'Azione consentita solo ai partecipanti della battaglia attiva.',
-              };
-            }
-            if (
-              !isPendingReactionPromptAllowedForPlayerInRoomDoc(
-                { roomDoc: txRoomDoc, playerId: intent.playerId, role: 'player' },
-                normalizedPrompts[0],
-              )
-            ) {
-              return {
-                ok: false,
-                reason:
-                  'Reazione pendente non autorizzata per i combattenti indicati.',
-              };
-            }
-            return { ok: true };
-          }),
+          sanitizedLogEntry,
+          {
+            ...withTxValidation((txRoomDoc) => {
+              if (
+                !isPlayerActiveBattleParticipantInRoomDoc(
+                  txRoomDoc,
+                  intent.playerId,
+                )
+              ) {
+                return {
+                  ok: false,
+                  reason:
+                    'Azione consentita solo ai partecipanti della battaglia attiva.',
+                };
+              }
+              if (
+                !isPendingReactionPromptAllowedForPlayerInRoomDoc(
+                  { roomDoc: txRoomDoc, playerId: intent.playerId, role: 'player' },
+                  normalizedPrompts[0],
+                )
+              ) {
+                return {
+                  ok: false,
+                  reason:
+                    'Reazione pendente non autorizzata per i combattenti indicati.',
+                };
+              }
+              return { ok: true };
+            }),
+            attributeLogToPlayerId: intent.playerId,
+          },
         );
         return finishApplied();
       }
 
       case 'arena_resolve_pending_reaction': {
         const reactionId =
-          typeof payload.reactionId === 'string' ? payload.reactionId : '';
-        const resPayload = (payload.resolution ?? {}) as {
-          status?: 'resolved' | 'dismissed';
-          choice?: PendingReactionChoice;
-          summary?: string;
-          clearAfterResolve?: boolean;
-          logEntry?: { kind: CombatLogEntry['kind']; text: string };
-        };
+          typeof payload.reactionId === 'string' ? payload.reactionId.trim() : '';
+        if (!reactionId) {
+          return reject('Risoluzione reazione non valida.');
+        }
+        const sanitizedRes = sanitizePlayerReactionResolution(
+          payload.resolution === undefined ? {} : payload.resolution,
+          { promptId: reactionId },
+        );
+        if (!sanitizedRes.ok) {
+          return reject(sanitizedRes.reason);
+        }
         await resolveRoomPendingReactionByIdTransaction(
           roomCode,
-          {
-            promptId: reactionId,
-            status: resPayload.status,
-            choice: resPayload.choice,
-            summary: resPayload.summary,
-            clearAfterResolve: resPayload.clearAfterResolve,
-            logEntry: resPayload.logEntry,
-          },
+          sanitizedRes.resolution,
           withTxValidation((txRoomDoc) => {
+            if (!isBattleActiveInRoomDoc(txRoomDoc)) {
+              return { ok: false, reason: 'Nessuna battaglia attiva.' };
+            }
             const queue = normalizePendingReactions(
               txRoomDoc.arena.pendingReactions,
               txRoomDoc.arena.pendingReaction,
@@ -8470,72 +8723,80 @@ export async function validateAndApplyRoomIntent(
         if (normalizedPrompts.length === 0) {
           return reject('Lista reazioni pendenti non valida o vuota.');
         }
+        const sanitizedLogEntry = sanitizePlayerOptionalLogEntry(payload.logEntry);
         await setRoomPendingReactionsTransaction(
           roomCode,
           normalizedPrompts,
-          payload.logEntry as { kind: CombatLogEntry['kind']; text: string } | undefined,
-          withTxValidation((txRoomDoc) => {
-            if (
-              !isPlayerActiveBattleParticipantInRoomDoc(
-                txRoomDoc,
-                intent.playerId,
-              )
-            ) {
-              return {
-                ok: false,
-                reason:
-                  'Azione consentita solo ai partecipanti della battaglia attiva.',
-              };
-            }
-            if (
-              normalizedPrompts.some(
-                (prompt) =>
-                  !isPendingReactionPromptAllowedForPlayerInRoomDoc(
-                    {
-                      roomDoc: txRoomDoc,
-                      playerId: intent.playerId,
-                      role: 'player',
-                    },
-                    prompt,
-                  ),
-              )
-            ) {
-              return {
-                ok: false,
-                reason:
-                  'Lista reazioni pendenti non autorizzata per i combattenti indicati.',
-              };
-            }
-            return { ok: true };
-          }),
+          sanitizedLogEntry,
+          {
+            ...withTxValidation((txRoomDoc) => {
+              if (
+                !isPlayerActiveBattleParticipantInRoomDoc(
+                  txRoomDoc,
+                  intent.playerId,
+                )
+              ) {
+                return {
+                  ok: false,
+                  reason:
+                    'Azione consentita solo ai partecipanti della battaglia attiva.',
+                };
+              }
+              if (
+                normalizedPrompts.some(
+                  (prompt) =>
+                    !isPendingReactionPromptAllowedForPlayerInRoomDoc(
+                      {
+                        roomDoc: txRoomDoc,
+                        playerId: intent.playerId,
+                        role: 'player',
+                      },
+                      prompt,
+                    ),
+                )
+              ) {
+                return {
+                  ok: false,
+                  reason:
+                    'Lista reazioni pendenti non autorizzata per i combattenti indicati.',
+                };
+              }
+              return { ok: true };
+            }),
+            attributeLogToPlayerId: intent.playerId,
+          },
         );
         return finishApplied();
       }
 
       case 'arena_resolve_pending_reaction_by_id': {
-        const resolution = payload.resolution as
-          | ResolvePendingReactionByIdInput
-          | undefined;
-        if (!resolution) {
-          return reject('Risoluzione reazione non valida.');
+        const sanitizedRes = sanitizePlayerReactionResolution(payload.resolution);
+        if (!sanitizedRes.ok) {
+          return reject(sanitizedRes.reason);
         }
+        const sanitizedResolution = sanitizedRes.resolution;
         await resolveRoomPendingReactionByIdTransaction(
           roomCode,
-          resolution,
+          sanitizedResolution,
           withTxValidation((txRoomDoc) => {
+            if (!isBattleActiveInRoomDoc(txRoomDoc)) {
+              return { ok: false, reason: 'Nessuna battaglia attiva.' };
+            }
             const queue = normalizePendingReactions(
               txRoomDoc.arena.pendingReactions,
               txRoomDoc.arena.pendingReaction,
             );
             const prompt = queue.find((p) => {
-              if (resolution.promptId && p.id === resolution.promptId) return true;
+              if (sanitizedResolution.promptId && p.id === sanitizedResolution.promptId) {
+                return true;
+              }
               if (
-                !resolution.promptId &&
-                resolution.defenderRefId &&
-                p.defenderRefId === resolution.defenderRefId
+                !sanitizedResolution.promptId &&
+                sanitizedResolution.defenderRefId &&
+                p.defenderRefId === sanitizedResolution.defenderRefId
               ) {
-                return resolution.batchId
-                  ? p.batchId === resolution.batchId
+                return sanitizedResolution.batchId
+                  ? p.batchId === sanitizedResolution.batchId
                   : true;
               }
               return false;
@@ -8788,17 +9049,25 @@ export async function validateAndApplyRoomIntent(
       }
 
       case 'arena_append_log': {
-        const kind = (payload.kind ?? 'info') as CombatLogEntry['kind'];
-        const text = typeof payload.text === 'string' ? payload.text : '';
-        if (!text.trim()) {
+        const rawKind = payload.kind === undefined ? 'info' : payload.kind;
+        if (
+          typeof rawKind !== 'string' ||
+          !PLAYER_SAFE_ARENA_LOG_KINDS.has(rawKind as CombatLogEntry['kind'])
+        ) {
+          return reject('Tipo di log non consentito per il giocatore.');
+        }
+        const kind = rawKind as CombatLogEntry['kind'];
+        const text = sanitizePlayerArenaText(
+          payload.text,
+          MAX_PLAYER_ARENA_LOG_TEXT_LENGTH,
+        );
+        if (!text) {
           return reject('Testo log vuoto.');
         }
-        await appendRoomCombatLogTransaction(
-          roomCode,
-          kind,
-          text,
-          withTxValidation(),
-        );
+        await appendRoomCombatLogTransaction(roomCode, kind, text, {
+          ...withTxValidation(),
+          attributeLogToPlayerId: intent.playerId,
+        });
         return finishApplied();
       }
 
