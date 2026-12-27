@@ -424,18 +424,21 @@ service cloud.firestore {
             'attackerActionNumber',
             'defenderActionNumber',
             'attackerModifiers',
-            'defenderModifiers',
             'attackerModifierChannels',
-            'defenderModifierChannels',
-            'modifiersByRefId',
-            'modifierChannelsByRefId',
-            'battlefield',
-            'turnTracker'
+            'battlefield'
           ])
           && arenaMapHasNoMasterBattleOptions(arenaPatch)
           && (
             !('battlefield' in arenaPatch)
             || validPlayerCombatHitBattlefield(arenaPatch.battlefield)
+          );
+      }
+
+      function validPlayerCombatLogEntries(combatPayload) {
+        return !('logEntries' in combatPayload)
+          || (
+            combatPayload.logEntries is list
+            && combatPayload.logEntries.size() <= 20
           );
       }
 
@@ -555,6 +558,36 @@ service cloud.firestore {
                 hasPayload
                 && 'payload' in payload
                 && payload.payload is map
+                && payload.payload.keys().hasOnly([
+                  'attackerPokemon',
+                  'defenderPokemon',
+                  'extraUpdatedPokemons',
+                  'arenaPatch',
+                  'clearPendingReaction',
+                  'logEntries',
+                  "weather",
+                  'liveBattlePatch',
+                  'move',
+                  'netDamage',
+                  'defenderHpBeforeHit',
+                  'defenderMaxHp',
+                  'attackerMaxHp',
+                  'attackerSpecies',
+                  'defenderSpecies',
+                  'defenseMode',
+                  'damageResult',
+                  'postMoveEffects',
+                  'nextTerrain',
+                  'terrainRoundsLeft',
+                  'addAttackerScreen',
+                  'screenRoundsLeft',
+                  'addDefenderHazard',
+                  'weatherRoundsLeft',
+                  'attackerStatChanges',
+                  'defenderStatChanges',
+                  'attackerSide',
+                  'itemsMap'
+                ])
                 && (
                   !('masterOverride' in payload.payload)
                   || payload.payload.masterOverride != true
@@ -563,6 +596,59 @@ service cloud.firestore {
                   !('arenaPatch' in payload.payload)
                   || validPlayerCombatArenaPatch(payload.payload.arenaPatch)
                 )
+                && (
+                  !('damageResult' in payload.payload)
+                  || (
+                    payload.payload.damageResult is map
+                    && payload.payload.damageResult.keys().hasOnly([
+                      'damagePoolRolled',
+                      'knockOffDefenderItem',
+                      'setDisguiseBroken',
+                      'setIceFaceBroken',
+                      'nextIceFaceHp',
+                      'popDefenderAirBalloon',
+                      'consumeDefenderWeaknessPolicy',
+                      'defenderStatBoosts',
+                      'defenderStatBoostsStacking',
+                      'triggerDefenderPivot'
+                    ])
+                  )
+                )
+                && (
+                  !('postMoveEffects' in payload.payload)
+                  || (
+                    payload.payload.postMoveEffects is map
+                    && payload.payload.postMoveEffects.keys().hasOnly([
+                      'nextWeather',
+                      'weatherRounds',
+                      'nextTerrain',
+                      'terrainRounds',
+                      'addAttackerScreen',
+                      'screenRounds',
+                      'addDefenderHazard',
+                      'clearAttackerHazards',
+                      'clearAllHazards',
+                      'clearAllScreens',
+                      'clearTerrain',
+                      'clearAttackerTrapped',
+                      'clearAttackerLeechSeed',
+                      'resetAllStatModifiers',
+                      'resetDefenderStatModifiers',
+                      'setAttackerTailwindRounds',
+                      'applyLeechSeedToDefender',
+                      'applyCurseToDefender',
+                      'markDefenderHitByCatastrofe',
+                      'createsSubstitute',
+                      'blockedBySubstitute',
+                      'triggersPerishSong',
+                      'triggersTransform',
+                      'attackerSelfHpCost',
+                      'attackerStatChanges',
+                      'defenderStatBoosts'
+                    ])
+                  )
+                )
+                && validPlayerCombatLogEntries(payload.payload)
                 && validPlayerCombatLiveBattlePatch(payload.payload)
               )
             )
@@ -572,6 +658,25 @@ service cloud.firestore {
                 hasPayload
                 && 'payload' in payload
                 && payload.payload is map
+                && payload.payload.keys().hasOnly([
+                  'side',
+                  'nextRefId',
+                  'outgoingRefId',
+                  'isPivot',
+                  'passesStatBoosts',
+                  'savedActionNumber',
+                  'savedModifiers',
+                  'savedModifierChannels',
+                  'savedInit',
+                  'updatedOutgoingPokemon',
+                  'updatedIncomingPokemon',
+                  'battlefieldPatch',
+                  'nextActionNumber',
+                  'incomingDexModifierDelta',
+                  'clearPendingReaction',
+                  'logEntries',
+                  'liveBattlePatch'
+                ])
                 && 'side' in payload.payload
                 && payload.payload.side in ['attacker', 'defender']
                 && 'nextRefId' in payload.payload
@@ -586,6 +691,7 @@ service cloud.firestore {
                   !('battlefieldPatch' in payload.payload)
                   || validPlayerSwitchBattlefieldPatch(payload.payload.battlefieldPatch)
                 )
+                && validPlayerCombatLogEntries(payload.payload)
                 && validPlayerCombatLiveBattlePatch(payload.payload)
               )
             )
@@ -595,10 +701,29 @@ service cloud.firestore {
                 hasPayload
                 && 'payload' in payload
                 && payload.payload is map
+                && payload.payload.keys().hasOnly([
+                  'attackerRefId',
+                  'attackerOwnerId',
+                  'updatedAttacker',
+                  'attackerStatModifiers',
+                  'targetResolutions',
+                  'moxieStacksGained',
+                  'battlefieldPatch',
+                  'clearReactionBatchId',
+                  'incrementAttackerActions',
+                  'logEntries',
+                  "weather",
+                  'liveBattlePatch'
+                ])
+                && (
+                  !('targetResolutions' in payload.payload)
+                  || payload.payload.targetResolutions is list
+                )
                 && (
                   !('battlefieldPatch' in payload.payload)
                   || validPlayerCombatHitBattlefield(payload.payload.battlefieldPatch)
                 )
+                && validPlayerCombatLogEntries(payload.payload)
                 && validPlayerCombatLiveBattlePatch(payload.payload)
               )
             )
@@ -608,9 +733,16 @@ service cloud.firestore {
                 hasPayload
                 && 'payload' in payload
                 && payload.payload is map
+                && payload.payload.keys().hasOnly([
+                  'replacements',
+                  'entryAbilityPrompts',
+                  'logEntries',
+                  'trickRoomActive'
+                ])
                 && 'replacements' in payload.payload
                 && payload.payload.replacements is list
                 && payload.payload.replacements.size() > 0
+                && validPlayerCombatLogEntries(payload.payload)
               )
             )
             && (

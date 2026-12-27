@@ -2354,6 +2354,7 @@ export function applyMultiTargetCombatHitInArena(params: {
     updatedAttacker = normalizePokemonInstance({
       ...params.existingAttacker,
       ...payload.attackerPatch,
+      instanceId: params.existingAttacker.instanceId,
     });
   }
 

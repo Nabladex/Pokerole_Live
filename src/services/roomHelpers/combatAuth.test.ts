@@ -1,8 +1,10 @@
+import firestoreRulesText from '../../../firestore.rules?raw';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type {
   ActiveTransformation,
   ArenaState,
   BattlefieldState,
+  MoveData,
   PokemonInstance,
 } from '../../types';
 import {
@@ -83,11 +85,22 @@ vi.mock('../firebase', () => ({
 }));
 
 import { validateAndApplyRoomIntent } from '../roomService';
-import { resolveCombatHitResolutionState } from './combat';
 import {
+  applyCombatHitResolutionInRoomDoc,
+  applyCombatantSwitchInRoomDoc,
+  applyMultiTargetCombatHitInRoomDoc,
+  deployMultiKoReplacementsInRoomDoc,
+  resolveCombatHitResolutionState,
+} from './combat';
+import {
+  PLAYER_ALLOWED_COMBAT_ARENA_PATCH_KEYS,
   PLAYER_COMBAT_MASTER_ONLY_ERROR,
+  PLAYER_COMBAT_OWNERSHIP_ONLY_ERROR,
   sanitizePlayerCombatBattlefield,
+  sanitizePlayerCombatHitPayload,
   sanitizePlayerCombatantSwitchPayload,
+  sanitizePlayerMultiKoReplacementsPayload,
+  sanitizePlayerMultiTargetCombatHitPayload,
 } from './combatValidation';
 
 function makePokemon(
@@ -739,5 +752,543 @@ describe('Combat battlefield authority validation', () => {
       'player-2:p2-mon-a',
     ]);
     expect(res.nextArena.battlefield?.defenderCover).toBe('half');
+  });
+});
+
+describe('Combat sanitizer strict allowlists and tampering regression suite', () => {
+  function buildTamperTestRoom(): RoomDocument {
+    const mon1 = makePokemon('mon-1', 'Pikachu', 'pikachu');
+    const mon2 = makePokemon('mon-2', 'Bulbasaur', 'bulbasaur');
+    const boss = {
+      ...makePokemon('boss-1', 'Mewtwo', 'mewtwo'),
+      heldItem: 'leftovers',
+    };
+
+    const room = buildActiveBattleRoom();
+    room.players['player-1'].team = [mon1, mon2];
+    room.wildRoster = [boss];
+    room.arena = {
+      ...room.arena,
+      battleStatus: 'active',
+      round: 1,
+      attackerId: 'player-1:mon-1',
+      defenderId: 'wild:boss-1',
+      attackerActionNumber: 2,
+      defenderActionNumber: 1,
+      attackerModifiers: { strength: 1 },
+      defenderModifiers: { defense: 2 },
+      attackerModifierChannels: { strength: { buff: 1, debuff: 0 } },
+      defenderModifierChannels: { defense: { buff: 2, debuff: 0 } },
+      battlefield: {
+        ...room.arena.battlefield!,
+        allySideIds: ['player-1:mon-1'],
+        foeSideIds: ['wild:boss-1'],
+        defenderHazards: ['stealth-rock'],
+        defenderScreens: ['reflect'],
+        trickRoomActive: false,
+      },
+      turnTracker: {
+        active: true,
+        freeplayPaused: false,
+        round: 1,
+        activeTurnRefId: 'player-1:mon-1',
+        entries: [
+          {
+            refId: 'player-1:mon-1',
+            ownerId: 'player-1',
+            displayName: 'Pikachu',
+            side: 'players',
+            baseInitiative: 5,
+            initiativeDie: 3,
+            initiativeTotal: 8,
+            actionsUsed: 0,
+            turnCompleted: false,
+          },
+          {
+            refId: 'wild:boss-1',
+            displayName: 'Mewtwo',
+            side: 'foes',
+            baseInitiative: 6,
+            initiativeDie: 2,
+            initiativeTotal: 8,
+            actionsUsed: 0,
+            turnCompleted: false,
+          },
+        ],
+      },
+      combatLog: [],
+    };
+    return room;
+  }
+
+  it('removes turnTracker and non-owned modifier maps from PLAYER_ALLOWED_COMBAT_ARENA_PATCH_KEYS', () => {
+    expect(PLAYER_ALLOWED_COMBAT_ARENA_PATCH_KEYS.has('turnTracker')).toBe(false);
+    expect(PLAYER_ALLOWED_COMBAT_ARENA_PATCH_KEYS.has('modifiersByRefId')).toBe(false);
+    expect(
+      PLAYER_ALLOWED_COMBAT_ARENA_PATCH_KEYS.has('modifierChannelsByRefId'),
+    ).toBe(false);
+    expect(PLAYER_ALLOWED_COMBAT_ARENA_PATCH_KEYS.has('defenderModifiers')).toBe(false);
+    expect(
+      PLAYER_ALLOWED_COMBAT_ARENA_PATCH_KEYS.has('defenderModifierChannels'),
+    ).toBe(false);
+  });
+
+  it('blocks all combat hit tampering vectors (forged turnTracker, postMoveEffects, knockOffDefenderItem, system log, unknown keys)', () => {
+    const roomDoc = buildTamperTestRoom();
+    const bossBefore = roomDoc.wildRoster[0];
+    const ctx = { roomDoc, playerId: 'player-1', role: 'player' as const };
+
+    // Full combined verification vector from security spec
+    const combinedRes = sanitizePlayerCombatHitPayload(ctx, {
+      defenderPokemon: { ...bossBefore },
+      arenaPatch: {
+        turnTracker: {
+          active: true,
+          freeplayPaused: false,
+          round: 99,
+          activeTurnRefId: 'player-1:mon-1',
+          entries: [],
+        },
+      },
+      postMoveEffects: {
+        clearAllHazards: true,
+        clearAllScreens: true,
+        resetAllStatModifiers: true,
+        setAttackerTailwindRounds: 99,
+      },
+      damageResult: { knockOffDefenderItem: true },
+      logEntries: [
+        {
+          id: 'forged-hit-log',
+          timestamp: '12:00',
+          round: 1,
+          type: 'system',
+          text: 'Forged Master message',
+        } as unknown as ArenaState['combatLog'][number],
+      ],
+    });
+    expect(combinedRes.ok).toBe(false);
+
+    // Individual vectors:
+    // 1. Forged turnTracker is stripped and never mutates authoritative round
+    const ttRes = sanitizePlayerCombatHitPayload(ctx, {
+      arenaPatch: {
+        turnTracker: {
+          active: true,
+          freeplayPaused: false,
+          round: 99,
+          activeTurnRefId: 'player-1:mon-1',
+          entries: [],
+        },
+      },
+    });
+    expect(ttRes.ok).toBe(true);
+    if (ttRes.ok) {
+      expect(ttRes.payload.arenaPatch?.turnTracker).toBeUndefined();
+      const applied = applyCombatHitResolutionInRoomDoc(roomDoc, ttRes.payload);
+      expect(applied.nextArena.turnTracker?.round).toBe(1);
+    }
+
+    // 2. Disallowed modifier maps and out-of-bounds modifiers in arenaPatch are rejected
+    expect(
+      sanitizePlayerCombatHitPayload(ctx, {
+        arenaPatch: { defenderModifiers: { defense: -3 } },
+      }).ok,
+    ).toBe(false);
+    expect(
+      sanitizePlayerCombatHitPayload(ctx, {
+        arenaPatch: { modifiersByRefId: { 'wild:boss-1': { defense: -3 } } },
+      }).ok,
+    ).toBe(false);
+    expect(
+      sanitizePlayerCombatHitPayload(ctx, {
+        arenaPatch: { attackerModifiers: { strength: 6 } },
+      }).ok,
+    ).toBe(false);
+
+    // 3. Privileged postMoveEffects and knockOffDefenderItem rejected without matching move
+    for (const badPost of [
+      { clearAllHazards: true },
+      { clearAllScreens: true },
+      { resetAllStatModifiers: true },
+      { setAttackerTailwindRounds: 99 },
+      { setAttackerTailwindRounds: 4 },
+    ]) {
+      const res = sanitizePlayerCombatHitPayload(ctx, {
+        postMoveEffects: badPost,
+      });
+      expect(res.ok).toBe(false);
+    }
+    expect(
+      sanitizePlayerCombatHitPayload(ctx, {
+        damageResult: { knockOffDefenderItem: true },
+      }).ok,
+    ).toBe(false);
+
+    // 4. Forged system log rejected
+    expect(
+      sanitizePlayerCombatHitPayload(ctx, {
+        logEntries: [
+          {
+            id: 'forged-sys',
+            timestamp: '12:00',
+            round: 99,
+            type: 'system',
+            text: 'Forged Master message',
+          } as unknown as ArenaState['combatLog'][number],
+        ],
+      }).ok,
+    ).toBe(false);
+
+    // 5. Unknown keys are stripped instead of spread through, and valid logs are tagged with playerId
+    const unknownKeyRes = sanitizePlayerCombatHitPayload(ctx, {
+      ...({ injectedRootKey: 'evil', masterOverride: true } as Record<
+        string,
+        unknown
+      >),
+      logEntries: [
+        {
+          id: 'legit-hit',
+          timestamp: '12:01',
+          round: 99,
+          kind: 'damage',
+          text: 'Pikachu colpisce Mewtwo',
+        },
+      ],
+    });
+    expect(unknownKeyRes.ok).toBe(true);
+    if (unknownKeyRes.ok) {
+      expect('injectedRootKey' in unknownKeyRes.payload).toBe(false);
+      expect(unknownKeyRes.payload.masterOverride).toBeUndefined();
+      expect(unknownKeyRes.payload.logEntries?.[0].round).toBe(1);
+      expect(
+        (
+          unknownKeyRes.payload.logEntries?.[0] as unknown as {
+            playerId?: string;
+          }
+        )?.playerId,
+      ).toBe('player-1');
+    }
+
+    // 6. Legitimate matching moves ARE allowed (privazione, scacciabruma, nube, ventoincoda)
+    const knockOffMove = { id: 'privazione', nameIt: 'Privazione' } as MoveData;
+    expect(
+      sanitizePlayerCombatHitPayload(ctx, {
+        move: knockOffMove,
+        damageResult: { knockOffDefenderItem: true },
+      }).ok,
+    ).toBe(true);
+
+    const defogMove = { id: 'scacciabruma', nameIt: 'Scacciabruma' } as MoveData;
+    expect(
+      sanitizePlayerCombatHitPayload(ctx, {
+        move: defogMove,
+        postMoveEffects: { clearAllHazards: true, clearAllScreens: true },
+      }).ok,
+    ).toBe(true);
+
+    const tailwindMove = { id: 'ventoincoda', nameIt: 'Ventoincoda' } as MoveData;
+    expect(
+      sanitizePlayerCombatHitPayload(ctx, {
+        move: tailwindMove,
+        postMoveEffects: { setAttackerTailwindRounds: 4 },
+      }).ok,
+    ).toBe(true);
+    // Even with Tailwind, > 4 rounds is rejected
+    expect(
+      sanitizePlayerCombatHitPayload(ctx, {
+        move: tailwindMove,
+        postMoveEffects: { setAttackerTailwindRounds: 99 },
+      }).ok,
+    ).toBe(false);
+  });
+
+  it('strips nextTurnTracker, derives savedModifiers/savedActionNumber authoritatively, and drops unknown keys in sanitizePlayerCombatantSwitchPayload', () => {
+    const roomDoc = buildTamperTestRoom();
+    const ctx = { roomDoc, playerId: 'player-1', role: 'player' as const };
+
+    const switchRes = sanitizePlayerCombatantSwitchPayload(ctx, {
+      side: 'attacker',
+      outgoingRefId: 'player-1:mon-1',
+      nextRefId: 'player-1:mon-2',
+      isPivot: true,
+      passesStatBoosts: true,
+      savedModifiers: { strength: 6, dexterity: 6 },
+      savedActionNumber: 99,
+      nextTurnTracker: {
+        active: true,
+        freeplayPaused: false,
+        round: 88,
+        activeTurnRefId: 'player-1:mon-2',
+        entries: [],
+      },
+      ...({ unknownSwitchKey: 'evil' } as Record<string, unknown>),
+    });
+
+    expect(switchRes.ok).toBe(true);
+    if (switchRes.ok) {
+      expect(switchRes.payload.nextTurnTracker).toBeUndefined();
+      expect('unknownSwitchKey' in switchRes.payload).toBe(false);
+      // Derived from authoritative roomDoc.arena (strength: 1, actionNumber: 2), NOT client's +6 / 99
+      expect(switchRes.payload.savedModifiers).toEqual({ strength: 1 });
+      expect(switchRes.payload.savedActionNumber).toBe(2);
+
+      const applied = applyCombatantSwitchInRoomDoc(roomDoc, switchRes.payload);
+      expect(applied.nextArena.turnTracker?.round).toBe(1);
+      expect(applied.nextArena.attackerModifiers).toEqual({ strength: 1 });
+      expect(applied.nextArena.attackerActionNumber).toBe(2);
+    }
+
+    // Forged system log entry in switch is rejected
+    expect(
+      sanitizePlayerCombatantSwitchPayload(ctx, {
+        side: 'attacker',
+        outgoingRefId: 'player-1:mon-1',
+        nextRefId: 'player-1:mon-2',
+        logEntries: [
+          {
+            id: 'forged-sw-log',
+            timestamp: '12:00',
+            round: 1,
+            type: 'system',
+            text: 'Forged Master switch',
+          } as unknown as ArenaState['combatLog'][number],
+        ],
+      }).ok,
+    ).toBe(false);
+  });
+
+  it('clamps attackerPatch vitals, blocks instanceId tamper, rejects unauthorized statModifiers, and drops unknown keys in sanitizePlayerMultiTargetCombatHitPayload', () => {
+    const roomDoc = buildTamperTestRoom();
+    const ctx = { roomDoc, playerId: 'player-1', role: 'player' as const };
+
+    // 1. Verification vector: unauthorized attackerStatModifiers & target statModifiers with no selectedMoveId -> rejected
+    const forgedMultiRes = sanitizePlayerMultiTargetCombatHitPayload(ctx, {
+      attackerRefId: 'player-1:mon-1',
+      attackerPatch: { currentHp: 999, currentWill: 999 },
+      attackerStatModifiers: { strength: 3 },
+      targetResolutions: [
+        {
+          targetRefId: 'wild:boss-1',
+          damageDealt: 1,
+          koTriggered: false,
+          statModifiers: { defense: -3 },
+        },
+      ],
+      logEntries: [],
+    });
+    expect(forgedMultiRes.ok).toBe(false);
+
+    // 2. attackerPatch vitals are routed through clampPokemonCombatVitals and attackerPatch is omitted
+    const clampRes = sanitizePlayerMultiTargetCombatHitPayload(ctx, {
+      attackerRefId: 'player-1:mon-1',
+      attackerPatch: { currentHp: 999, currentWill: 999 },
+      targetResolutions: [
+        {
+          targetRefId: 'wild:boss-1',
+          damageDealt: 1,
+          koTriggered: false,
+          ...({ forgedTargetField: true } as Record<string, unknown>),
+        },
+      ],
+      logEntries: [],
+      ...({ unknownMultiKey: 'evil' } as Record<string, unknown>),
+    });
+    expect(clampRes.ok).toBe(true);
+    if (clampRes.ok) {
+      expect(clampRes.payload.attackerPatch).toBeUndefined();
+      expect('unknownMultiKey' in clampRes.payload).toBe(false);
+      expect('forgedTargetField' in clampRes.payload.targetResolutions[0]).toBe(
+        false,
+      );
+      expect(clampRes.payload.updatedAttacker?.currentHp).toBeLessThan(999);
+      expect(clampRes.payload.updatedAttacker?.currentHp).toBeLessThanOrEqual(
+        14,
+      );
+      expect(clampRes.payload.updatedAttacker?.currentWill).toBeLessThan(999);
+      expect(clampRes.payload.updatedAttacker?.currentWill).toBeLessThanOrEqual(
+        5,
+      );
+
+      const applied = applyMultiTargetCombatHitInRoomDoc(
+        roomDoc,
+        clampRes.payload,
+      );
+      expect(applied.updatedAttacker?.currentHp).toBeLessThan(999);
+      expect(applied.updatedAttacker?.currentHp).toBeLessThanOrEqual(14);
+      expect(applied.updatedAttacker?.currentWill).toBeLessThanOrEqual(5);
+    }
+
+    // 3. attackerPatch attempting to mutate instanceId is rejected
+    const idTamperRes = sanitizePlayerMultiTargetCombatHitPayload(ctx, {
+      attackerRefId: 'player-1:mon-1',
+      attackerPatch: { instanceId: 'boss-1' },
+      targetResolutions: [],
+      logEntries: [],
+    });
+    expect(idTamperRes).toEqual({
+      ok: false,
+      errorMessage: PLAYER_COMBAT_OWNERSHIP_ONLY_ERROR,
+    });
+
+    // 4. With an active selectedMoveId, in-bounds statModifiers succeed while out-of-bounds fail
+    const roomWithMove = buildTamperTestRoom();
+    roomWithMove.liveBattle.selectedMoveId = 'terremoto';
+    const ctxWithMove = {
+      roomDoc: roomWithMove,
+      playerId: 'player-1',
+      role: 'player' as const,
+    };
+    expect(
+      sanitizePlayerMultiTargetCombatHitPayload(ctxWithMove, {
+        attackerRefId: 'player-1:mon-1',
+        attackerStatModifiers: { strength: 1 },
+        targetResolutions: [
+          {
+            targetRefId: 'wild:boss-1',
+            damageDealt: 2,
+            koTriggered: false,
+            statModifiers: { defense: -1 },
+          },
+        ],
+        logEntries: [],
+      }).ok,
+    ).toBe(true);
+    expect(
+      sanitizePlayerMultiTargetCombatHitPayload(ctxWithMove, {
+        attackerRefId: 'player-1:mon-1',
+        attackerStatModifiers: { strength: 6 },
+        targetResolutions: [],
+        logEntries: [],
+      }).ok,
+    ).toBe(false);
+
+    // 5. Forged moxieStacksGained with 0 KOs and system logEntries are rejected
+    expect(
+      sanitizePlayerMultiTargetCombatHitPayload(ctxWithMove, {
+        attackerRefId: 'player-1:mon-1',
+        moxieStacksGained: 2,
+        targetResolutions: [
+          { targetRefId: 'wild:boss-1', damageDealt: 1, koTriggered: false },
+        ],
+        logEntries: [],
+      }).ok,
+    ).toBe(false);
+    expect(
+      sanitizePlayerMultiTargetCombatHitPayload(ctxWithMove, {
+        attackerRefId: 'player-1:mon-1',
+        targetResolutions: [],
+        logEntries: [
+          {
+            id: 'forged-multi-log',
+            timestamp: '12:00',
+            round: 1,
+            type: 'system',
+            text: 'Forged Master multi log',
+          } as unknown as ArenaState['combatLog'][number],
+        ],
+      }).ok,
+    ).toBe(false);
+  });
+
+  it('enforces explicit allowlists, authoritative trickRoomActive, ownership, and log sanitization in sanitizePlayerMultiKoReplacementsPayload', () => {
+    const roomDoc = buildTamperTestRoom();
+    const ctx = { roomDoc, playerId: 'player-1', role: 'player' as const };
+
+    const res = sanitizePlayerMultiKoReplacementsPayload(ctx, {
+      replacements: [
+        {
+          side: 'ally',
+          replacedRefId: 'player-1:mon-1',
+          replacementRefId: 'player-1:mon-2',
+          replacementDisplayName: 'Bulbasaur',
+          replacementBaseInitiative: 4,
+          replacementOwnerId: 'player-2',
+          ...({ forgedRepKey: 'evil' } as Record<string, unknown>),
+        },
+      ],
+      trickRoomActive: true,
+      logEntries: [
+        {
+          id: 'ko-rep-1',
+          timestamp: '12:05',
+          round: 99,
+          kind: 'info',
+          text: 'Bulbasaur entra in campo',
+        },
+      ],
+      ...({ unknownRootKey: 'evil' } as Record<string, unknown>),
+    });
+
+    expect(res.ok).toBe(true);
+    if (res.ok) {
+      expect('unknownRootKey' in res.payload).toBe(false);
+      expect('forgedRepKey' in res.payload.replacements[0]).toBe(false);
+      expect(res.payload.replacements[0].replacementOwnerId).toBe('player-1');
+      // Derived from authoritative roomDoc.arena.battlefield.trickRoomActive (false)
+      expect(res.payload.trickRoomActive).toBe(false);
+      expect(res.payload.logEntries?.[0].round).toBe(1);
+      expect(
+        (res.payload.logEntries?.[0] as unknown as { playerId?: string })
+          ?.playerId,
+      ).toBe('player-1');
+
+      const deployed = deployMultiKoReplacementsInRoomDoc(roomDoc, res.payload);
+      expect(deployed.nextArena.attackerId).toBe('player-1:mon-2');
+    }
+
+    // Forged system log entry rejected
+    expect(
+      sanitizePlayerMultiKoReplacementsPayload(ctx, {
+        replacements: [
+          {
+            side: 'ally',
+            replacedRefId: 'player-1:mon-1',
+            replacementRefId: 'player-1:mon-2',
+            replacementDisplayName: 'Bulbasaur',
+            replacementBaseInitiative: 4,
+          },
+        ],
+        logEntries: [
+          {
+            id: 'forged-ko-log',
+            timestamp: '12:05',
+            round: 1,
+            type: 'system',
+            text: 'Forged Master KO log',
+          } as unknown as ArenaState['combatLog'][number],
+        ],
+      }).ok,
+    ).toBe(false);
+  });
+
+  it('mirrors combat sanitizer allowlists and arenaPatch restrictions in firestore.rules', () => {
+    const rulesText = firestoreRulesText;
+    const arenaPatchFnMatch = rulesText.match(
+      /function validPlayerCombatArenaPatch\(arenaPatch\)[\s\S]*?\n      \}/,
+    );
+    expect(arenaPatchFnMatch).not.toBeNull();
+    const arenaPatchFn = arenaPatchFnMatch![0];
+    expect(arenaPatchFn).not.toContain("'turnTracker'");
+    expect(arenaPatchFn).not.toContain("'modifiersByRefId'");
+    expect(arenaPatchFn).not.toContain("'modifierChannelsByRefId'");
+    expect(arenaPatchFn).not.toContain("'defenderModifiers'");
+    expect(arenaPatchFn).not.toContain("'defenderModifierChannels'");
+
+    expect(rulesText).toContain('function validPlayerCombatLogEntries(combatPayload)');
+
+    const switchBlockMatch = rulesText.match(
+      /kind != 'arena_switch_combatant'[\s\S]*?kind != 'arena_commit_multi_target_hit'/,
+    );
+    expect(switchBlockMatch).not.toBeNull();
+    expect(switchBlockMatch![0]).toContain('payload.payload.keys().hasOnly([');
+    expect(switchBlockMatch![0]).not.toContain("'nextTurnTracker'");
+
+    const multiBlockMatch = rulesText.match(
+      /kind != 'arena_commit_multi_target_hit'[\s\S]*?kind != 'arena_deploy_multi_ko_replacements'/,
+    );
+    expect(multiBlockMatch).not.toBeNull();
+    expect(multiBlockMatch![0]).toContain('payload.payload.keys().hasOnly([');
+    expect(multiBlockMatch![0]).not.toContain("'attackerPatch'");
   });
 });
