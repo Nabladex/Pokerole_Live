@@ -154,6 +154,17 @@ export function evolveTeamPokemon(payload: {
   if (!pokemon) {
     return { ok: false, messageIt: 'Pokémon non trovato in squadra.' };
   }
+  const prevTrainer = normalizeTrainer(state.trainer);
+  if (payload.consumeInventoryItemId) {
+    const curCount =
+      prevTrainer.inventory?.[payload.consumeInventoryItemId] ?? 0;
+    if (!Number.isFinite(curCount) || curCount <= 0) {
+      return {
+        ok: false,
+        messageIt: `Strumento evolutivo mancante nello Zaino (${payload.consumeInventoryItemId}).`,
+      };
+    }
+  }
   const evo = evolvePokemon(
     pokemon,
     payload.oldSpecies,
@@ -175,7 +186,6 @@ export function evolveTeamPokemon(payload: {
   if (payload.consumeHeldItem && nextPokemon.heldItem) {
     nextPokemon = { ...nextPokemon, heldItem: undefined };
   }
-  const prevTrainer = normalizeTrainer(state.trainer);
   const nextInventory = { ...(prevTrainer.inventory ?? {}) };
   if (payload.consumeInventoryItemId) {
     const curCount = nextInventory[payload.consumeInventoryItemId] ?? 0;

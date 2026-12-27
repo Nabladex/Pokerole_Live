@@ -4,6 +4,7 @@ import { DEFAULT_MANUAL_NEW_DAY_OPTIONS, type PokemonInstance } from '../../type
 import { useGameStore } from '../useGameStore';
 import {
   clearArenaPendingReactions,
+  completeBattleWithRewards,
   setArenaAttacker,
   setArenaDefender,
   setArenaPendingReactions,
@@ -238,5 +239,95 @@ describe('Lazy store domain actions', () => {
     });
     expect(validReport.daysAdvanced).toBe(2);
     expect(useGameStore.getState().sceneClock.day).toBe(3);
+  });
+
+  it('completeBattleWithRewards ignores non-finite reward deltas while preserving arena cleanup', () => {
+    for (const nonFinite of [
+      Number.NaN,
+      Number.POSITIVE_INFINITY,
+      Number.NEGATIVE_INFINITY,
+    ]) {
+      useGameStore.getState().resetToDefaults();
+      const baseTeam = useGameStore.getState().team;
+      const pkmn1 = {
+        ...baseTeam[0],
+        instanceId: 'battle-pkmn-1',
+        trainingPoints: 4,
+      };
+      useGameStore.setState((prev) => ({
+        trainer: { ...prev.trainer, money: 500 },
+        team: [pkmn1],
+        weather: 'rain',
+        arena: {
+          ...prev.arena,
+          battleStatus: 'active',
+          attackerId: pkmn1.instanceId,
+          defenderId: 'wild-1',
+          round: 3,
+        },
+      }));
+
+      completeBattleWithRewards({
+        grantRewards: true,
+        cleanArena: true,
+        moneyDelta: nonFinite,
+        trainingPointsDelta: nonFinite,
+      });
+
+      const after = useGameStore.getState();
+      expect(after.trainer.money).toBe(500);
+      expect(Number.isFinite(after.trainer.money)).toBe(true);
+      expect(after.team[0].trainingPoints).toBe(4);
+      expect(Number.isFinite(after.team[0].trainingPoints)).toBe(true);
+      expect(after.weather).toBe('none');
+      expect(after.arena.battleStatus).toBe('idle');
+      expect(after.arena.attackerId).toBeNull();
+      expect(after.arena.defenderId).toBeNull();
+      expect(after.arena.round).toBe(1);
+    }
+  });
+
+  it('completeBattleWithRewards applies valid integer deltas, filters participants, and sanitizes non-finite base values', () => {
+    const base = useGameStore.getState().team[0];
+    const participant: PokemonInstance = {
+      ...base,
+      instanceId: 'participant-1',
+      trainingPoints: Number.NaN,
+    };
+    const benched: PokemonInstance = {
+      ...base,
+      instanceId: 'benched-1',
+      trainingPoints: 7,
+    };
+    useGameStore.setState((prev) => ({
+      trainer: { ...prev.trainer, money: Number.NaN },
+      team: [participant, benched],
+      weather: 'harsh-sunlight',
+      arena: {
+        ...prev.arena,
+        battleStatus: 'active',
+        attackerId: participant.instanceId,
+        defenderId: 'wild-2',
+        round: 4,
+      },
+    }));
+
+    completeBattleWithRewards({
+      grantRewards: true,
+      cleanArena: true,
+      moneyDelta: 350.9,
+      trainingPointsDelta: 2.7,
+      participantPokemonIds: ['participant-1'],
+    });
+
+    const after = useGameStore.getState();
+    expect(after.trainer.money).toBe(350);
+    expect(after.team[0].trainingPoints).toBe(2);
+    expect(after.team[1].trainingPoints).toBe(7);
+    expect(after.weather).toBe('none');
+    expect(after.arena.battleStatus).toBe('idle');
+    expect(after.arena.attackerId).toBeNull();
+    expect(after.arena.defenderId).toBeNull();
+    expect(after.arena.round).toBe(1);
   });
 });
