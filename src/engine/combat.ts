@@ -234,21 +234,31 @@ export function applyNonStackingStatChange(
   fallbackNet = 0,
   options?: { stacking?: boolean },
 ): NonStackingStatChangeResult {
+  const safeFallbackNet = Number.isFinite(fallbackNet)
+    ? Math.max(-6, Math.min(6, Math.trunc(fallbackNet)))
+    : 0;
+  const safeDelta = Number.isFinite(delta) ? Math.trunc(delta) : 0;
   const existing = current?.[stat];
-  const buff = existing ? existing.buff : Math.max(0, fallbackNet);
-  const debuff = existing ? existing.debuff : Math.max(0, -fallbackNet);
+  const buff =
+    existing && Number.isFinite(existing.buff)
+      ? Math.max(0, Math.min(3, Math.trunc(existing.buff)))
+      : Math.min(3, Math.max(0, safeFallbackNet));
+  const debuff =
+    existing && Number.isFinite(existing.debuff)
+      ? Math.max(0, Math.min(3, Math.trunc(existing.debuff)))
+      : Math.min(3, Math.max(0, -safeFallbackNet));
 
   let nextBuff = buff;
   let nextDebuff = debuff;
 
-  if (delta > 0) {
+  if (safeDelta > 0) {
     nextBuff = options?.stacking
-      ? Math.min(3, buff + delta)
-      : Math.max(buff, Math.min(3, delta));
-  } else if (delta < 0) {
+      ? Math.min(3, buff + safeDelta)
+      : Math.max(buff, Math.min(3, safeDelta));
+  } else if (safeDelta < 0) {
     nextDebuff = options?.stacking
-      ? Math.min(3, debuff + -delta)
-      : Math.max(debuff, Math.min(3, -delta));
+      ? Math.min(3, debuff + -safeDelta)
+      : Math.max(debuff, Math.min(3, -safeDelta));
   }
 
   const netValue = nextBuff - nextDebuff;

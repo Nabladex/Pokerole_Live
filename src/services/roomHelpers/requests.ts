@@ -5,6 +5,10 @@ import type {
   PendingReactionPrompt,
 } from '../../types';
 import {
+  MAX_DICE_POOL_RESULT,
+  clampNonNegativeInt,
+} from './numericGuards';
+import {
   MASTER_REQUEST_KIND_LABEL,
   PENDING_REACTION_CHOICE_LABEL,
 } from './shared';
@@ -100,7 +104,11 @@ export function createPendingReactionPrompt(
     defenderName: input.defenderName,
     moveId: input.moveId,
     moveName: input.moveName,
-    accuracySuccesses: Math.max(0, Math.floor(input.accuracySuccesses)),
+    accuracySuccesses: clampNonNegativeInt(
+      input.accuracySuccesses,
+      MAX_DICE_POOL_RESULT,
+      0,
+    ),
     isNeverMiss: Boolean(input.isNeverMiss),
     status: 'pending',
     createdAt: now,

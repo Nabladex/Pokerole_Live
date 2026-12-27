@@ -168,6 +168,17 @@ export function resolveInitiativeTies(
   return nextEntries;
 }
 
+function sanitizeBaseInitiative(value: number): number {
+  if (typeof value !== 'number' || !Number.isFinite(value)) {
+    return 0;
+  }
+  return Math.max(-99, Math.min(999, Math.trunc(value)));
+}
+
+function safeSortMetric(value: number | undefined): number {
+  return typeof value === 'number' && Number.isFinite(value) ? value : 0;
+}
+
 export function sortTurnEntries(
   entries: readonly CombatantTurnEntry[],
   options?: { trickRoomActive?: boolean },
@@ -188,20 +199,20 @@ export function sortTurnEntries(
       return aDelayed ? 1 : -1;
     }
 
-    if (a.initiativeTotal !== b.initiativeTotal) {
-      return trickRoom
-        ? a.initiativeTotal - b.initiativeTotal
-        : b.initiativeTotal - a.initiativeTotal;
+    const aInitTotal = safeSortMetric(a.initiativeTotal);
+    const bInitTotal = safeSortMetric(b.initiativeTotal);
+    if (aInitTotal !== bInitTotal) {
+      return trickRoom ? aInitTotal - bInitTotal : bInitTotal - aInitTotal;
     }
 
-    if (a.baseInitiative !== b.baseInitiative) {
-      return trickRoom
-        ? a.baseInitiative - b.baseInitiative
-        : b.baseInitiative - a.baseInitiative;
+    const aBaseInit = safeSortMetric(a.baseInitiative);
+    const bBaseInit = safeSortMetric(b.baseInitiative);
+    if (aBaseInit !== bBaseInit) {
+      return trickRoom ? aBaseInit - bBaseInit : bBaseInit - aBaseInit;
     }
 
-    const aTieBreaker = a.initiativeTieBreaker ?? 0;
-    const bTieBreaker = b.initiativeTieBreaker ?? 0;
+    const aTieBreaker = safeSortMetric(a.initiativeTieBreaker);
+    const bTieBreaker = safeSortMetric(b.initiativeTieBreaker);
     if (aTieBreaker !== bTieBreaker) {
       return bTieBreaker - aTieBreaker;
     }
@@ -354,6 +365,9 @@ export function replaceCombatantOnSwitch(
     return true;
   };
   const replacementAlive = isEntryAlive(replacement.refId, replacement.currentHp);
+  const safeReplacementBaseInitiative = sanitizeBaseInitiative(
+    replacement.baseInitiative,
+  );
 
   if (options.isPivot) {
     const updatedEntry: CombatantTurnEntry = {
@@ -366,7 +380,7 @@ export function replaceCombatantOnSwitch(
           : {}),
       displayName: replacement.displayName,
       side: replacement.side ?? oldEntry.side,
-      baseInitiative: replacement.baseInitiative,
+      baseInitiative: safeReplacementBaseInitiative,
       initiativeDie: oldEntry.initiativeDie,
       initiativeTotal: oldEntry.initiativeTotal,
       actionsUsed: oldEntry.actionsUsed,
@@ -417,7 +431,7 @@ export function replaceCombatantOnSwitch(
         : {}),
     displayName: replacement.displayName,
     side: replacement.side ?? oldEntry.side,
-    baseInitiative: replacement.baseInitiative,
+    baseInitiative: safeReplacementBaseInitiative,
     initiativeDie: 0,
     initiativeTotal: 0,
     actionsUsed: 0,

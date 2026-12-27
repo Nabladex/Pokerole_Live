@@ -23,6 +23,13 @@ import type {
   MultiTargetResolutionEntry,
 } from './combat';
 import {
+  MAX_LIVE_BATTLE_EXTRA_DICE,
+  MIN_LIVE_BATTLE_EXTRA_DICE,
+  isFiniteNumber,
+  validateRollResultObject,
+  validateSceneIgnoredPainMap,
+} from './numericGuards';
+import {
   clampPokemonCombatVitals,
   normalizePokemonInstance,
 } from './normalize';
@@ -366,6 +373,82 @@ export function isBallFetchAllowedForPlayerInRoomDoc(
   );
 }
 
+function validateLiveBattleFieldValue(
+  key: keyof RoomLiveBattleState,
+  value: unknown,
+): { ok: true; value: unknown } | { ok: false; reason: string } {
+  switch (key) {
+    case 'selectedMoveId':
+      return typeof value === 'string'
+        ? { ok: true, value }
+        : { ok: false, reason: 'Mossa selezionata non valida.' };
+    case 'ballId':
+      return typeof value === 'string' && value.trim().length > 0
+        ? { ok: true, value }
+        : { ok: false, reason: 'Tipo di Poké Ball non valido.' };
+    case 'holdBackHalf':
+    case 'shieldActive':
+    case 'useZMoveNext':
+    case 'damageApplied':
+    case 'effectsApplied':
+    case 'hitResolved':
+      return typeof value === 'boolean'
+        ? { ok: true, value }
+        : { ok: false, reason: `Valore booleano non valido per ${key}.` };
+    case 'extraDice':
+      if (
+        !isFiniteNumber(value) ||
+        value < MIN_LIVE_BATTLE_EXTRA_DICE ||
+        value > MAX_LIVE_BATTLE_EXTRA_DICE
+      ) {
+        return {
+          ok: false,
+          reason: `Dadi extra non validi (consentiti da ${MIN_LIVE_BATTLE_EXTRA_DICE} a ${MAX_LIVE_BATTLE_EXTRA_DICE}).`,
+        };
+      }
+      return { ok: true, value: Math.trunc(value) };
+    case 'sceneIgnoredPain': {
+      const painRes = validateSceneIgnoredPainMap(value);
+      return painRes.ok
+        ? { ok: true, value: painRes.value }
+        : { ok: false, reason: 'Mappa dolore ignorato non valida.' };
+    }
+    case 'attackerInit':
+    case 'defenderInit':
+    case 'accuracyResult':
+    case 'reactionResult':
+    case 'damageResult':
+    case 'throwRollResult': {
+      const rollRes = validateRollResultObject(value);
+      if (!rollRes.ok) {
+        return {
+          ok: false,
+          reason: `Risultato lancio non valido per ${key}.`,
+        };
+      }
+      return { ok: true, value: rollRes.value };
+    }
+    case 'manualTargetIds':
+      if (
+        !Array.isArray(value) ||
+        value.some((item) => typeof item !== 'string')
+      ) {
+        return { ok: false, reason: 'Elenco bersagli manuali non valido.' };
+      }
+      return { ok: true, value: [...value] };
+    case 'lastActorName':
+      return value === null || typeof value === 'string'
+        ? { ok: true, value }
+        : { ok: false, reason: 'Nome attore non valido.' };
+    default:
+      return {
+        ok: false,
+        reason:
+          'Solo il Master può modificare questo campo dello stato battaglia.',
+      };
+  }
+}
+
 export function validatePlayerLiveBattlePatchIntent(
   roomDoc: RoomDocument | null | undefined,
   playerId: string | null | undefined,
@@ -388,15 +471,18 @@ export function validatePlayerLiveBattlePatchIntent(
   if (!isPlainObject(candidatePatch)) {
     return { ok: false, reason: 'Patch liveBattle non valida.' };
   }
+  const sanitizedPatch: Record<string, unknown> = {};
   const ownKeys = Object.getOwnPropertyNames(candidatePatch);
   for (const key of ownKeys) {
     if (FORBIDDEN_LIVE_BATTLE_PATCH_KEYS.has(key) || key.includes('.')) {
       return { ok: false, reason: 'Chiave liveBattle non consentita.' };
     }
-    if (key === 'lastActorName') {
+    const rawValue = candidatePatch[key];
+    if (rawValue === undefined) {
       continue;
     }
     if (
+      key !== 'lastActorName' &&
       !PLAYER_ALLOWED_LIVE_BATTLE_PATCH_KEYS.has(
         key as keyof RoomLiveBattleState,
       )
@@ -407,8 +493,16 @@ export function validatePlayerLiveBattlePatchIntent(
           'Solo il Master può modificare questo campo dello stato battaglia.',
       };
     }
+    const fieldRes = validateLiveBattleFieldValue(
+      key as keyof RoomLiveBattleState,
+      rawValue,
+    );
+    if (!fieldRes.ok) {
+      return { ok: false, reason: fieldRes.reason };
+    }
+    sanitizedPatch[key] = fieldRes.value;
   }
-  return { ok: true, patch: candidatePatch };
+  return { ok: true, patch: sanitizedPatch };
 }
 
 export function isPokemonOwnedByPlayerInRoomDoc(
@@ -508,7 +602,11 @@ export function sanitizePlayerLiveBattlePatch(
     return { ok: false };
   }
   const sanitized: Partial<RoomLiveBattleState> = {};
-  for (const [key, value] of Object.entries(candidate)) {
+  for (const key of Object.getOwnPropertyNames(candidate)) {
+    if (FORBIDDEN_LIVE_BATTLE_PATCH_KEYS.has(key)) {
+      return { ok: false };
+    }
+    const value = candidate[key];
     if (value === undefined) continue;
     if (
       !PLAYER_ALLOWED_COMBAT_LIVE_BATTLE_PATCH_KEYS.has(
@@ -517,7 +615,14 @@ export function sanitizePlayerLiveBattlePatch(
     ) {
       return { ok: false };
     }
-    (sanitized as Record<string, unknown>)[key] = value;
+    const fieldRes = validateLiveBattleFieldValue(
+      key as keyof RoomLiveBattleState,
+      value,
+    );
+    if (!fieldRes.ok) {
+      return { ok: false };
+    }
+    (sanitized as Record<string, unknown>)[key] = fieldRes.value;
   }
   return { ok: true, liveBattlePatch: sanitized };
 }

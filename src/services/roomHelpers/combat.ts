@@ -50,6 +50,20 @@ import {
   replaceCombatantOnSwitch,
 } from '../../engine/turnTracker';
 import { canOverwriteWeather, isExtremeWeather } from '../../engine/weather';
+import {
+  MAX_COMBAT_DAMAGE,
+  MAX_ICE_FACE_HP,
+  MAX_INITIATIVE_VALUE,
+  MAX_MOXIE_STACKS,
+  MAX_TAILWIND_ROUNDS,
+  MIN_INITIATIVE_VALUE,
+  clampFiniteInt,
+  clampNonNegativeInt,
+  clampStatChannelValue,
+  clampStatStage,
+  isFiniteNumber,
+  sanitizeStatModifierChannel,
+} from './numericGuards';
 import type {
   ActiveTransformation,
   ArenaState,
@@ -280,7 +294,11 @@ export function resolveCombatHitResolutionState(params: {
 
   const dmg = payload.damageResult;
   const post = payload.postMoveEffects;
-  const netDamage = Math.max(0, payload.netDamage ?? 0);
+  const netDamage = clampNonNegativeInt(
+    payload.netDamage,
+    MAX_COMBAT_DAMAGE,
+    0,
+  );
 
   // 1. Accendilotta (Stance Change) pre-mossa — Corebook v3.0 [p. 552]:
   // forma bloccata a inizio round, avviso morbido + override Master in caso di mismatch
@@ -322,8 +340,11 @@ export function resolveCombatHitResolutionState(params: {
     if (dmg?.setDisguiseBroken) {
       defender = { ...defender, disguiseBroken: true };
     }
-    if (dmg?.nextIceFaceHp !== undefined) {
-      defender = { ...defender, iceFaceHp: dmg.nextIceFaceHp };
+    if (dmg?.nextIceFaceHp !== undefined && isFiniteNumber(dmg.nextIceFaceHp)) {
+      defender = {
+        ...defender,
+        iceFaceHp: clampNonNegativeInt(dmg.nextIceFaceHp, MAX_ICE_FACE_HP, 0),
+      };
     }
     if (dmg?.setIceFaceBroken) {
       defender = { ...defender, iceFaceBroken: true, iceFaceHp: 0 };
@@ -676,12 +697,19 @@ export function resolveCombatHitResolutionState(params: {
         bfDirty = true;
       }
     }
-    if (post?.setAttackerTailwindRounds && post.setAttackerTailwindRounds > 0) {
+    const tailwindRounds = isFiniteNumber(post?.setAttackerTailwindRounds)
+      ? clampNonNegativeInt(
+          post.setAttackerTailwindRounds,
+          MAX_TAILWIND_ROUNDS,
+          0,
+        )
+      : 0;
+    if (tailwindRounds > 0) {
       const twKey =
         attackerSide === 'attacker'
           ? 'attackerTailwindRounds'
           : 'defenderTailwindRounds';
-      bf = { ...bf, [twKey]: post.setAttackerTailwindRounds };
+      bf = { ...bf, [twKey]: tailwindRounds };
       bfDirty = true;
       if (attacker && getEffectiveAbilityId(attacker) === 'vento-propizio') {
         nextArena = applyStatDeltaMapWithAbilities({
@@ -1435,37 +1463,40 @@ export function applyCombatantSwitchInRoomDoc(
     for (const [statKey, rawVal] of Object.entries(payload.savedModifiers) as Array<
       [keyof StatModifiers, number | undefined]
     >) {
-      if (typeof rawVal === 'number' && Number.isFinite(rawVal) && rawVal !== 0) {
-        const clamped = Math.max(-6, Math.min(6, Math.trunc(rawVal)));
+      if (isFiniteNumber(rawVal) && rawVal !== 0) {
+        const clamped = clampStatStage(rawVal, 0);
+        if (clamped === 0) continue;
         nextMods[statKey] = clamped;
-        const explicitChan = payload.savedModifierChannels?.[statKey];
-        if (explicitChan) {
-          nextChannels[statKey] = {
-            buff: explicitChan.buff,
-            debuff: explicitChan.debuff,
-          };
+        const sanitizedExplicit = sanitizeStatModifierChannel(
+          payload.savedModifierChannels?.[statKey],
+        );
+        if (sanitizedExplicit) {
+          nextChannels[statKey] = sanitizedExplicit;
         } else {
-          nextChannels[statKey] =
-            clamped > 0
-              ? { buff: clamped, debuff: 0 }
-              : { buff: 0, debuff: clamped };
+          nextChannels[statKey] = {
+            buff: clampStatChannelValue(Math.max(0, clamped), 0),
+            debuff: clampStatChannelValue(Math.max(0, -clamped), 0),
+          };
         }
       }
     }
   }
   if (
-    typeof payload.incomingDexModifierDelta === 'number' &&
+    isFiniteNumber(payload.incomingDexModifierDelta) &&
     payload.incomingDexModifierDelta < 0
   ) {
-    const dexRes = applyNonStackingStatChange(
-      nextChannels,
-      'dexterity',
-      payload.incomingDexModifierDelta,
-      nextMods.dexterity ?? 0,
-    );
-    nextMods.dexterity = dexRes.netValue;
-    if (dexRes.next.dexterity) {
-      nextChannels.dexterity = dexRes.next.dexterity;
+    const dexDelta = clampStatStage(payload.incomingDexModifierDelta, 0);
+    if (dexDelta < 0) {
+      const dexRes = applyNonStackingStatChange(
+        nextChannels,
+        'dexterity',
+        dexDelta,
+        nextMods.dexterity ?? 0,
+      );
+      nextMods.dexterity = dexRes.netValue;
+      if (dexRes.next.dexterity) {
+        nextChannels.dexterity = dexRes.next.dexterity;
+      }
     }
   }
 
@@ -2614,16 +2645,25 @@ export function applyMultiTargetCombatHitInArena(params: {
       [actorModKey]: built.mods,
       [actorChanKey]: built.channels,
     };
-  } else if (payload.moxieStacksGained && payload.moxieStacksGained > 0) {
-    const stacks = Math.floor(payload.moxieStacksGained);
-    nextArena = applyStatDeltaMapWithAbilities({
-      arena: nextArena,
-      targetSide: attackerSide,
-      targetPokemon: updatedAttacker ?? params.existingAttacker,
-      changes: { strength: stacks },
-      isSelfInflicted: true,
-      logs: [],
-    });
+  } else if (
+    isFiniteNumber(payload.moxieStacksGained) &&
+    payload.moxieStacksGained > 0
+  ) {
+    const stacks = clampNonNegativeInt(
+      payload.moxieStacksGained,
+      MAX_MOXIE_STACKS,
+      0,
+    );
+    if (stacks > 0) {
+      nextArena = applyStatDeltaMapWithAbilities({
+        arena: nextArena,
+        targetSide: attackerSide,
+        targetPokemon: updatedAttacker ?? params.existingAttacker,
+        changes: { strength: stacks },
+        isSelfInflicted: true,
+        logs: [],
+      });
+    }
   }
 
   // Collect updated target pokemons and sync primary slot + secondary target modifiers & channels
@@ -2908,7 +2948,12 @@ export function applyMultiKoReplacementsInArena(
       {
         refId: rep.replacementRefId,
         displayName: rep.replacementDisplayName,
-        baseInitiative: rep.replacementBaseInitiative,
+        baseInitiative: clampFiniteInt(
+          rep.replacementBaseInitiative,
+          MIN_INITIATIVE_VALUE,
+          MAX_INITIATIVE_VALUE,
+          0,
+        ),
         side: rep.side === 'ally' ? 'players' : 'foes',
         ...(rep.replacementOwnerId ? { ownerId: rep.replacementOwnerId } : {}),
       },
