@@ -1,12 +1,14 @@
-import { useCallback, useEffect, useId, useRef, useState } from 'react';
+import { useCallback, useEffect, useId, useMemo, useRef, useState } from 'react';
 import {
   Archive,
   ArrowUpCircle,
   Check,
+  ChevronDown,
   Dices,
   Minus,
   Pencil,
   Plus,
+  Search,
   ShieldAlert,
   Sparkles,
   Swords,
@@ -15,6 +17,8 @@ import {
 import {
   getEffectiveAttributeMax,
   getEffectiveAttributeMin,
+  getInventoryCount,
+  isEquippableHeldItem,
   type EvolutionReadinessResult,
   type calculateDerivedStats,
 } from '../engine';
@@ -22,6 +26,7 @@ import {
   getLocalizedAbilityEffect,
   getLocalizedAbilityName,
   getLocalizedAttributeLabel,
+  getLocalizedItemEffect,
   getLocalizedItemName,
   getLocalizedMoveCategoryLabel,
   getLocalizedMoveEffect,
@@ -46,6 +51,7 @@ import type {
   PokemonType,
   SocialAttributeKey,
   StatusAilmentId,
+  Trainer,
 } from '../types';
 import { PokemonSprite } from './PokemonSprite';
 import { RankBadge } from './RankBadge';
@@ -60,6 +66,7 @@ import {
 } from './icons';
 import { StatDots, ValueDotTrack } from './icons/CorebookSymbols';
 import type { SkillCheckPrefill } from './SkillCheckDialog';
+import { CheckboxField } from './ui/CheckboxField';
 import { STATUS_LIST } from './team/helpers';
 
 type Derived = ReturnType<typeof calculateDerivedStats>;
@@ -78,6 +85,13 @@ interface PlayerSummarySheetProps {
   }>;
   evolutionReadiness?: EvolutionReadinessResult | null;
   onOpenEvolution?: () => void;
+  onOpenMoves?: () => void;
+  trainer?: Trainer;
+  isMasterControl?: boolean;
+  onSelectHeldItem?: (
+    nextHeldItemId: string | undefined,
+    options?: { masterOverride?: boolean },
+  ) => { ok: boolean; messageIt: string } | void;
   onDepositToBox?: () => void;
   canDepositToBox?: boolean;
   isInArena?: boolean;
@@ -111,6 +125,10 @@ export function PlayerSummarySheet({
   skillGroups,
   evolutionReadiness,
   onOpenEvolution,
+  onOpenMoves,
+  trainer,
+  isMasterControl = false,
+  onSelectHeldItem,
   onDepositToBox,
   canDepositToBox = true,
   isInArena = false,
@@ -137,6 +155,29 @@ export function PlayerSummarySheet({
   const statusPopoverId = useId();
   const addStatusTriggerRef = useRef<HTMLButtonElement>(null);
 
+  const [heldItemPopoverPokemonId, setHeldItemPopoverPokemonId] = useState<
+    string | null
+  >(null);
+  const heldItemPopoverOpen = heldItemPopoverPokemonId === pokemon.instanceId;
+  const heldItemPopoverId = useId();
+  const heldItemSearchId = useId();
+  const heldItemTriggerRef = useRef<HTMLButtonElement>(null);
+  const [heldItemQuery, setHeldItemQuery] = useState('');
+  const [heldItemMasterOverride, setHeldItemMasterOverride] = useState(false);
+  const [heldItemFeedbackState, setHeldItemFeedbackState] = useState<{
+    pokemonId: string;
+    ok: boolean;
+    text: string;
+  } | null>(null);
+
+  const effectiveHeldMasterOverride = Boolean(
+    isMasterControl && heldItemMasterOverride,
+  );
+  const heldItemFeedback =
+    heldItemFeedbackState?.pokemonId === pokemon.instanceId
+      ? heldItemFeedbackState
+      : null;
+
   const closeStatusPopover = useCallback((restoreFocus = true) => {
     setStatusPopoverPokemonId(null);
     if (restoreFocus) {
@@ -144,16 +185,33 @@ export function PlayerSummarySheet({
     }
   }, []);
 
+  const closeHeldItemPopover = useCallback((restoreFocus = true) => {
+    setHeldItemPopoverPokemonId(null);
+    setHeldItemQuery('');
+    if (restoreFocus) {
+      heldItemTriggerRef.current?.focus();
+    }
+  }, []);
+
   useEffect(() => {
-    if (!statusPopoverOpen) return;
+    if (!statusPopoverOpen && !heldItemPopoverOpen) return;
     const handleKeyDown = (e: KeyboardEvent) => {
       if (e.key === 'Escape') {
-        closeStatusPopover(true);
+        if (heldItemPopoverOpen) {
+          closeHeldItemPopover(true);
+        } else if (statusPopoverOpen) {
+          closeStatusPopover(true);
+        }
       }
     };
     window.addEventListener('keydown', handleKeyDown);
     return () => window.removeEventListener('keydown', handleKeyDown);
-  }, [statusPopoverOpen, closeStatusPopover]);
+  }, [
+    statusPopoverOpen,
+    heldItemPopoverOpen,
+    closeStatusPopover,
+    closeHeldItemPopover,
+  ]);
 
   useEffect(() => {
     if (areAbilityDetailsLoaded()) return;
@@ -177,7 +235,71 @@ export function PlayerSummarySheet({
   const happiness = Math.min(5, Math.max(0, pokemon.happiness ?? 0));
   const loyalty = Math.min(5, Math.max(0, pokemon.loyalty ?? 0));
   const ability = data.abilitiesMap[pokemon.abilityId];
-  const heldItem = pokemon.heldItem ? data.itemsMap[pokemon.heldItem] : null;
+  const currentHeldItemId = pokemon.heldItem?.trim() || undefined;
+  const heldItem = currentHeldItemId ? data.itemsMap[currentHeldItemId] : null;
+  const allEquippableItems = useMemo(
+    () => data.items.filter((it) => isEquippableHeldItem(it)),
+    [data.items],
+  );
+  const ownedEquippableItems = useMemo(
+    () =>
+      trainer
+        ? allEquippableItems.filter((it) => getInventoryCount(trainer, it.id) > 0)
+        : [],
+    [allEquippableItems, trainer],
+  );
+  const normalizedHeldQuery = heldItemQuery.trim().toLowerCase();
+  const showHeldItemSearch =
+    effectiveHeldMasterOverride || ownedEquippableItems.length > 4;
+  const visibleEquippableItems = useMemo(() => {
+    const base = effectiveHeldMasterOverride
+      ? allEquippableItems
+      : ownedEquippableItems;
+    const filtered = normalizedHeldQuery
+      ? base.filter((it) => {
+          const localizedName = getLocalizedItemName(it, lang).toLowerCase();
+          const localizedEffect = getLocalizedItemEffect(it, lang).toLowerCase();
+          return (
+            localizedName.includes(normalizedHeldQuery) ||
+            localizedEffect.includes(normalizedHeldQuery) ||
+            it.nameIt.toLowerCase().includes(normalizedHeldQuery) ||
+            it.effectIt.toLowerCase().includes(normalizedHeldQuery)
+          );
+        })
+      : base;
+    if (!effectiveHeldMasterOverride || !trainer) return filtered;
+    return [...filtered].sort((a, b) => {
+      const aOwned = getInventoryCount(trainer, a.id) > 0 ? 1 : 0;
+      const bOwned = getInventoryCount(trainer, b.id) > 0 ? 1 : 0;
+      if (aOwned !== bOwned) return bOwned - aOwned;
+      return a.nameIt.localeCompare(b.nameIt, 'it');
+    });
+  }, [
+    allEquippableItems,
+    effectiveHeldMasterOverride,
+    lang,
+    normalizedHeldQuery,
+    ownedEquippableItems,
+    trainer,
+  ]);
+  const handlePickHeldItem = (nextHeldItemId: string | undefined) => {
+    if (!onSelectHeldItem) return;
+    const res = onSelectHeldItem(nextHeldItemId, {
+      masterOverride: effectiveHeldMasterOverride,
+    });
+    if (res) {
+      setHeldItemFeedbackState({
+        pokemonId: pokemon.instanceId,
+        ok: res.ok,
+        text: res.messageIt,
+      });
+      if (res.ok) {
+        closeHeldItemPopover(true);
+      }
+    } else {
+      closeHeldItemPopover(true);
+    }
+  };
   const allSkills = skillGroups.flatMap((g) => g.items);
 
   // Compute defensive weaknesses from typeChart for the summary pill box
@@ -208,7 +330,10 @@ export function PlayerSummarySheet({
     : '';
   const localizedHeldItemName = heldItem
     ? getLocalizedItemName(heldItem, lang)
-    : '—';
+    : currentHeldItemId ?? '—';
+  const localizedHeldItemEffect = heldItem
+    ? getLocalizedItemEffect(heldItem, lang)
+    : '';
 
   return (
     <section
@@ -516,13 +641,212 @@ export function PlayerSummarySheet({
 
           {/* 5 Compact Info Pills */}
           <div className="grid grid-cols-2 gap-1.5 text-[11px]">
-            <div className="col-span-2 flex items-center justify-between gap-2 rounded-lg bg-[var(--pr-surface)] px-2.5 py-1.5 text-[var(--pr-text)]">
-              <span className="text-[9px] font-bold uppercase text-[var(--pr-text-muted)]">
-                {t('summary.heldItemLabel')}
-              </span>
-              <span className="truncate font-bold">
-                {localizedHeldItemName}
-              </span>
+            <div className="col-span-2 rounded-lg bg-[var(--pr-surface)] px-2.5 py-1.5 text-[var(--pr-text)]">
+              {onSelectHeldItem ? (
+                <button
+                  ref={heldItemTriggerRef}
+                  type="button"
+                  onClick={() => {
+                    setHeldItemPopoverPokemonId((prev) =>
+                      prev === pokemon.instanceId ? null : pokemon.instanceId,
+                    );
+                    setHeldItemQuery('');
+                  }}
+                  aria-expanded={heldItemPopoverOpen}
+                  aria-controls={
+                    heldItemPopoverOpen ? heldItemPopoverId : undefined
+                  }
+                  className="pr-btn-compact flex w-full items-center justify-between gap-2 rounded-md text-left transition-colors hover:text-[var(--pr-accent-crimson-text)]"
+                >
+                  <span className="shrink-0 text-[9px] font-bold uppercase text-[var(--pr-text-muted)]">
+                    {t('summary.heldItemLabel')}
+                  </span>
+                  <span className="flex min-w-0 items-center gap-1 font-bold">
+                    <span className="truncate">{localizedHeldItemName}</span>
+                    <ChevronDown
+                      className={`h-3 w-3 shrink-0 text-[var(--pr-text-muted)] transition-transform ${
+                        heldItemPopoverOpen ? 'rotate-180' : ''
+                      }`}
+                      aria-hidden="true"
+                    />
+                  </span>
+                </button>
+              ) : (
+                <div className="flex items-center justify-between gap-2">
+                  <span className="text-[9px] font-bold uppercase text-[var(--pr-text-muted)]">
+                    {t('summary.heldItemLabel')}
+                  </span>
+                  <span className="truncate font-bold">
+                    {localizedHeldItemName}
+                  </span>
+                </div>
+              )}
+
+              {heldItemPopoverOpen && onSelectHeldItem && (
+                <div
+                  id={heldItemPopoverId}
+                  className="mt-2 space-y-2 border-t border-[var(--pr-border)] pt-2"
+                >
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="text-[9px] font-bold uppercase tracking-wider text-[var(--pr-text-muted)]">
+                      Gestisci strumento tenuto
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => closeHeldItemPopover(true)}
+                      aria-label="Chiudi menu strumento tenuto"
+                      className="pr-btn-compact inline-flex min-h-6 min-w-6 items-center justify-center rounded text-[var(--pr-text-muted)] hover:bg-[var(--pr-surface-hover)] hover:text-[var(--pr-text)]"
+                    >
+                      <X className="h-3 w-3" aria-hidden="true" />
+                    </button>
+                  </div>
+
+                  {currentHeldItemId && (
+                    <div className="rounded-md border border-[var(--pr-border)] bg-[var(--pr-surface-alt)] p-2">
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="truncate text-[11px] font-bold text-[var(--pr-text)]">
+                          {localizedHeldItemName}
+                        </span>
+                        <button
+                          type="button"
+                          onClick={() => handlePickHeldItem(undefined)}
+                          className="pr-btn-compact inline-flex min-h-6 shrink-0 items-center gap-1 rounded-md border border-[#B82525]/45 bg-[#B82525]/10 px-2 py-0.5 text-[10px] font-bold text-[var(--pr-accent-crimson-text)] transition-colors hover:bg-[#B82525]/20"
+                        >
+                          <X className="h-3 w-3" aria-hidden="true" />
+                          <span>Rimuovi</span>
+                        </button>
+                      </div>
+                      {localizedHeldItemEffect && (
+                        <p className="mt-1 text-[10px] leading-snug text-[var(--pr-text-muted)]">
+                          {localizedHeldItemEffect}
+                        </p>
+                      )}
+                    </div>
+                  )}
+
+                  {isMasterControl && (
+                    <CheckboxField
+                      checked={heldItemMasterOverride}
+                      onChange={(e) =>
+                        setHeldItemMasterOverride(e.target.checked)
+                      }
+                      accentClassName="accent-[var(--pr-accent-gold)]"
+                      className="text-[10px] text-[var(--pr-accent-gold-text)]"
+                    >
+                      <span>Override Master (catalogo completo)</span>
+                    </CheckboxField>
+                  )}
+
+                  {showHeldItemSearch && (
+                    <div className="relative">
+                      <label htmlFor={heldItemSearchId} className="sr-only">
+                        Cerca strumento tenuto
+                      </label>
+                      <Search
+                        className="pointer-events-none absolute left-2 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-[var(--pr-text-muted)]"
+                        aria-hidden="true"
+                      />
+                      <input
+                        id={heldItemSearchId}
+                        type="search"
+                        value={heldItemQuery}
+                        onChange={(e) => setHeldItemQuery(e.target.value)}
+                        placeholder={
+                          effectiveHeldMasterOverride
+                            ? 'Cerca nel catalogo...'
+                            : 'Cerca nello Zaino...'
+                        }
+                        className="pr-input w-full py-1 pl-7 pr-6 text-[11px]"
+                      />
+                      {heldItemQuery && (
+                        <button
+                          type="button"
+                          onClick={() => setHeldItemQuery('')}
+                          aria-label="Cancella ricerca strumento tenuto"
+                          className="pr-btn-compact absolute right-1 top-1/2 -translate-y-1/2 rounded text-[var(--pr-text-muted)] hover:text-[var(--pr-text)]"
+                        >
+                          <X className="h-3 w-3" aria-hidden="true" />
+                        </button>
+                      )}
+                    </div>
+                  )}
+
+                  <div className="max-h-40 space-y-1 overflow-y-auto pr-0.5">
+                    {visibleEquippableItems.length === 0 ? (
+                      <p className="rounded-md border border-dashed border-[var(--pr-border)] bg-[var(--pr-surface-alt)] px-2 py-2 text-center text-[10px] text-[var(--pr-text-muted)]">
+                        {normalizedHeldQuery
+                          ? 'Nessuno strumento corrisponde alla ricerca.'
+                          : effectiveHeldMasterOverride
+                            ? 'Nessuno strumento equipaggiabile trovato.'
+                            : 'Nessuno strumento equipaggiabile nello Zaino.'}
+                      </p>
+                    ) : (
+                      visibleEquippableItems.map((it) => {
+                        const qty = trainer
+                          ? getInventoryCount(trainer, it.id)
+                          : 0;
+                        const isCurrent = currentHeldItemId === it.id;
+                        const itemName = getLocalizedItemName(it, lang);
+                        return (
+                          <button
+                            key={it.id}
+                            type="button"
+                            onClick={() => handlePickHeldItem(it.id)}
+                            className={`pr-btn-compact flex min-h-7 w-full items-center justify-between gap-2 rounded-md border px-2 py-1 text-left text-[10px] transition-colors ${
+                              isCurrent
+                                ? 'border-[var(--pr-accent-emerald)]/50 bg-[var(--pr-chip-emerald-bg)] font-bold text-[var(--pr-accent-emerald-text)]'
+                                : 'border-[var(--pr-border)] bg-[var(--pr-surface-alt)] font-semibold text-[var(--pr-text)] hover:border-[var(--pr-accent-gold)] hover:bg-[var(--pr-surface-hover)]'
+                            }`}
+                          >
+                            <span className="min-w-0 truncate">
+                              {itemName}
+                              {it.tradeEvolutionItem ? ' (Scambio)' : ''}
+                            </span>
+                            <span className="font-mono-num flex shrink-0 items-center gap-1 text-[10px]">
+                              {qty > 0 ? (
+                                <span className="rounded border border-[var(--pr-accent-gold)]/45 bg-[var(--pr-surface)] px-1 py-0.25 font-bold text-[var(--pr-accent-gold-text)]">
+                                  ×{qty}
+                                </span>
+                              ) : (
+                                <span className="text-[9px] text-[var(--pr-text-muted)]">
+                                  Catalogo
+                                </span>
+                              )}
+                              {isCurrent && (
+                                <Check
+                                  className="h-3 w-3 shrink-0"
+                                  aria-hidden="true"
+                                />
+                              )}
+                            </span>
+                          </button>
+                        );
+                      })
+                    )}
+                  </div>
+                </div>
+              )}
+
+              {heldItemFeedback && (
+                <output
+                  aria-live="polite"
+                  className={`mt-1.5 flex items-start justify-between gap-1.5 rounded-md border px-2 py-1 text-[10px] font-medium ${
+                    heldItemFeedback.ok
+                      ? 'border-[var(--pr-accent-emerald)]/40 bg-[var(--pr-chip-emerald-bg)] text-[var(--pr-accent-emerald-text)]'
+                      : 'border-[#B82525]/45 bg-[#B82525]/10 text-[var(--pr-accent-crimson-text)]'
+                  }`}
+                >
+                  <span className="leading-snug">{heldItemFeedback.text}</span>
+                  <button
+                    type="button"
+                    onClick={() => setHeldItemFeedbackState(null)}
+                    aria-label="Chiudi avviso strumento tenuto"
+                    className="pr-btn-compact inline-flex min-h-6 min-w-6 shrink-0 items-center justify-center rounded opacity-75 hover:opacity-100"
+                  >
+                    <X className="h-3 w-3" aria-hidden="true" />
+                  </button>
+                </output>
+              )}
             </div>
             <div className="flex items-center justify-between gap-1 rounded-lg bg-[var(--pr-surface)] px-2.5 py-1.5 text-[var(--pr-text)]">
               <span className="text-[9px] font-bold uppercase text-[var(--pr-text-muted)]">
@@ -781,7 +1105,7 @@ export function PlayerSummarySheet({
             </h3>
             <button
               type="button"
-              onClick={onEdit}
+              onClick={onOpenMoves ?? onEdit}
               className="pr-target-min inline-flex items-center gap-1 rounded-md border border-[var(--pr-border)] bg-[var(--pr-surface-alt)] px-2 py-0.5 text-[11px] font-semibold text-[var(--pr-text-muted)] hover:text-[var(--pr-text)]"
             >
               <ArrowUpCircle className="h-3 w-3" aria-hidden="true" />

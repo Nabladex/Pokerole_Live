@@ -1252,12 +1252,17 @@ export function useTeamTabController(data: GameData) {
     setRankUpBanner(result);
   };
 
-  const handleToggleMove = (moveId: string) => {
+  const handleToggleMove = (
+    moveId: string,
+    options?: { replaceMoveId?: string },
+  ) => {
     if (!selectedPokemon || !derived) return;
     setOvercomeError(null);
     const knownMoveIds = selectedPokemon.knownMoveIds ?? [];
     const knows = knownMoveIds.includes(moveId);
+    const replaceMoveId = options?.replaceMoveId?.trim() || undefined;
     if (knows) {
+      setMoveWarnings(null);
       updatePokemon(selectedPokemon.instanceId, (prev) => {
         const nextKnown = (prev.knownMoveIds ?? []).filter(
           (id) => id !== moveId,
@@ -1277,7 +1282,60 @@ export function useTeamTabController(data: GameData) {
       });
     } else {
       if (moveMode === 'all' && !isMasterControl) return;
-      if (knownMoveIds.length >= derived.maxKnownMoves) return;
+      if (replaceMoveId) {
+        if (!knownMoveIds.includes(replaceMoveId)) return;
+        const nextLenAfterRemoval = knownMoveIds.length - 1;
+        if (
+          nextLenAfterRemoval >= derived.maxKnownMoves &&
+          !effectiveMasterMoveOverride
+        ) {
+          return;
+        }
+        setMoveWarnings(
+          nextLenAfterRemoval >= derived.maxKnownMoves &&
+            effectiveMasterMoveOverride
+            ? [
+                `Override Master: superato il limite di ${derived.maxKnownMoves} mosse conosciute.`,
+              ]
+            : null,
+        );
+        updatePokemon(selectedPokemon.instanceId, (prev) => {
+          const currentIds = prev.knownMoveIds ?? [];
+          if (currentIds.includes(moveId)) return prev;
+          if (!currentIds.includes(replaceMoveId)) return prev;
+          const nextKnown = [
+            ...currentIds.filter((id) => id !== replaceMoveId),
+            moveId,
+          ];
+          if (prev.overcomeLimitMoveId === replaceMoveId) {
+            const nextPrev = {
+              ...prev,
+              knownMoveIds: nextKnown,
+            };
+            delete nextPrev.overcomeLimitMoveId;
+            return nextPrev;
+          }
+          return {
+            ...prev,
+            knownMoveIds: nextKnown,
+          };
+        });
+        return;
+      }
+      if (
+        knownMoveIds.length >= derived.maxKnownMoves &&
+        !effectiveMasterMoveOverride
+      ) {
+        return;
+      }
+      setMoveWarnings(
+        knownMoveIds.length >= derived.maxKnownMoves &&
+          effectiveMasterMoveOverride
+          ? [
+              `Override Master: superato il limite di ${derived.maxKnownMoves} mosse conosciute.`,
+            ]
+          : null,
+      );
       updatePokemon(selectedPokemon.instanceId, (prev) => {
         const currentIds = prev.knownMoveIds ?? [];
         if (currentIds.includes(moveId)) return prev;
@@ -1289,9 +1347,13 @@ export function useTeamTabController(data: GameData) {
     }
   };
 
-  const handleLearnOvercomeLimits = async (moveId: string, moveRank: RankId) => {
-    if (!selectedPokemon || !selectedSpecies) return;
-    if ((selectedPokemon.knownMoveIds ?? []).includes(moveId)) return;
+  const handleLearnOvercomeLimits = async (
+    moveId: string,
+    moveRank: RankId,
+    options?: { replaceMoveId?: string },
+  ): Promise<boolean> => {
+    if (!selectedPokemon || !selectedSpecies) return false;
+    if ((selectedPokemon.knownMoveIds ?? []).includes(moveId)) return false;
     let activeSpecies = selectedSpecies;
     try {
       const details = await ensureSpeciesDetails([selectedPokemon.speciesId]);
@@ -1299,24 +1361,30 @@ export function useTeamTabController(data: GameData) {
     } catch {
       // Fall back to core species if details fetch fails
     }
+    const replaceMoveId = options?.replaceMoveId?.trim() || undefined;
     const res = learnMoveOvercomeLimits(
       selectedPokemon,
       activeSpecies,
       moveId,
       moveRank,
-      { spendTp: true },
+      {
+        spendTp: true,
+        ...(replaceMoveId ? { replaceMoveId } : {}),
+      },
     );
     if (!res.ok) {
       setOvercomeError(res.reasonIt);
-      return;
+      return false;
     }
     setOvercomeError(null);
+    setMoveWarnings(null);
     replacePokemon(selectedPokemon.instanceId, res.updatedPokemon);
     setProgressionNotice(
       `${selectedPokemon.nickname} ha Superato i Limiti e imparato ${
         data.movesMap[moveId]?.nameIt ?? moveId
       } (−${res.tpSpent} PA)!`,
     );
+    return true;
   };
 
   const [rareCandyAttr, setRareCandyAttr] =

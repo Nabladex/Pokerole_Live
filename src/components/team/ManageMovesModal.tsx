@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from 'react';
 import { CheckboxField } from '../ui/CheckboxField';
-import { RotateCcw, Search, X } from 'lucide-react';
+import { ArrowLeftRight, RotateCcw, Search, X } from 'lucide-react';
 import {
   RANK_CONFIGS,
   RANK_ORDER,
@@ -24,6 +24,17 @@ import type { TeamTabCtx } from './useTeamTabController';
 interface ManageMovesModalProps {
   ctx: TeamTabCtx;
   data: GameData;
+}
+
+type PendingSwapKind = 'toggle' | 'remember' | 'tutor' | 'overcome';
+
+interface PendingSwapState {
+  pokemonId: string;
+  kind: PendingSwapKind;
+  moveId: string;
+  moveName: string;
+  rank?: RankId;
+  tpCost?: number;
 }
 
 export function ManageMovesModal({ ctx, data }: ManageMovesModalProps) {
@@ -88,6 +99,85 @@ export function ManageMovesModal({ ctx, data }: ManageMovesModalProps) {
     message: string;
   } | null>(null);
   const [detailsAttempt, setDetailsAttempt] = useState(0);
+  const [pendingSwap, setPendingSwap] = useState<PendingSwapState | null>(null);
+  const activePendingSwap =
+    movesModalOpen &&
+    selectedPokemon &&
+    pendingSwap?.pokemonId === selectedPokemon.instanceId
+      ? pendingSwap
+      : null;
+
+  const openOrTogglePendingSwap = (
+    next: Omit<PendingSwapState, 'pokemonId'>,
+  ) => {
+    if (!selectedPokemon) return;
+    setOvercomeError(null);
+    setPendingSwap((prev) =>
+      prev &&
+      prev.pokemonId === selectedPokemon.instanceId &&
+      prev.moveId === next.moveId &&
+      prev.kind === next.kind
+        ? null
+        : { ...next, pokemonId: selectedPokemon.instanceId },
+    );
+  };
+
+  const handleConfirmSwap = async (replaceMoveId: string) => {
+    if (!selectedPokemon || !selectedSpecies || !activePendingSwap) return;
+    const target = activePendingSwap;
+    if (target.kind === 'toggle') {
+      handleToggleMove(target.moveId, { replaceMoveId });
+      setPendingSwap(null);
+      return;
+    }
+    if (target.kind === 'remember') {
+      const res = rememberMoveWithTp(
+        selectedPokemon,
+        selectedSpecies,
+        target.moveId,
+        {
+          preEvolutionSpecies,
+          masterOverride: effectiveMasterMoveOverride,
+          replaceMoveId,
+        },
+      );
+      if (!res.ok) {
+        setMoveWarnings(null);
+        setOvercomeError(res.errorIt ?? null);
+      } else {
+        setOvercomeError(null);
+        setMoveWarnings(res.warningsIt ?? null);
+        updatePokemon(selectedPokemon.instanceId, res.updatedPokemon);
+        setPendingSwap(null);
+      }
+      return;
+    }
+    if (target.kind === 'tutor') {
+      const res = teachMoveViaTutor(selectedPokemon, target.moveId, {
+        tpCost: 3,
+        replaceMoveId,
+        masterOverride: effectiveMasterMoveOverride,
+      });
+      if (!res.ok) {
+        setMoveWarnings(null);
+        setOvercomeError(res.errorIt ?? null);
+      } else {
+        setOvercomeError(null);
+        setMoveWarnings(res.warningsIt ?? null);
+        updatePokemon(selectedPokemon.instanceId, res.updatedPokemon);
+        setPendingSwap(null);
+      }
+      return;
+    }
+    if (target.kind === 'overcome' && target.rank) {
+      const ok = await handleLearnOvercomeLimits(target.moveId, target.rank, {
+        replaceMoveId,
+      });
+      if (ok) {
+        setPendingSwap(null);
+      }
+    }
+  };
   const detailsError =
     detailsErrorState?.key === requiredSpeciesKey
       ? detailsErrorState.message
@@ -381,6 +471,9 @@ export function ManageMovesModal({ ctx, data }: ManageMovesModalProps) {
                       const knownMoveIds = selectedPokemon.knownMoveIds ?? [];
                       const isKnown = knownMoveIds.includes(move.id);
                       const atCap = knownMoveIds.length >= derived.maxKnownMoves;
+                      const needsSwap = atCap && !effectiveMasterMoveOverride;
+                      const isSwapOpenForRow =
+                        activePendingSwap?.moveId === move.id;
                       const learnCost =
                         moveMode === 'species'
                           ? getLearnsetMoveTpCost(
@@ -400,12 +493,13 @@ export function ManageMovesModal({ ctx, data }: ManageMovesModalProps) {
                     return (
                       <div
                         key={`${move.id}-${idx}`}
-                        className={`picker-item-deferred flex items-center justify-between gap-3 rounded-xl border p-3 ${
+                        className={`picker-item-deferred rounded-xl border p-3 ${
                           unlocked
                             ? 'border-[var(--pr-border)] bg-[var(--pr-surface-inset)]'
                             : 'border-dashed border-[var(--pr-border)] bg-[var(--pr-surface-alt)]'
                         }`}
                       >
+                        <div className="flex flex-wrap items-center justify-between gap-2 sm:flex-nowrap sm:gap-3">
                         <div className="min-w-0 space-y-1">
                           <div className="flex flex-wrap items-center gap-2">
                             <span
@@ -477,40 +571,77 @@ export function ManageMovesModal({ ctx, data }: ManageMovesModalProps) {
                                 rank,
                                 true,
                               );
+                              const isOvercomeSwapOpen =
+                                isSwapOpenForRow &&
+                                activePendingSwap?.kind === 'overcome';
                               return (
                                 <button
                                   type="button"
-                                  disabled={!oc.allowed || isKnown || atCap}
+                                  disabled={!oc.allowed || isKnown}
+                                  aria-expanded={atCap ? isOvercomeSwapOpen : undefined}
                                   title={
                                     oc.reasonIt ??
-                                    `Supera i Limiti (pag. 115): impara per ${oc.tpCost} PA`
+                                    (atCap
+                                      ? `Supera i Limiti (pag. 115): sostituisci una mossa conosciuta per ${oc.tpCost} PA`
+                                      : `Supera i Limiti (pag. 115): impara per ${oc.tpCost} PA`)
                                   }
-                                  onClick={() =>
-                                    handleLearnOvercomeLimits(move.id, rank)
-                                  }
+                                  onClick={() => {
+                                    if (atCap) {
+                                      openOrTogglePendingSwap({
+                                        kind: 'overcome',
+                                        moveId: move.id,
+                                        moveName: move.nameIt,
+                                        rank,
+                                        tpCost: oc.tpCost,
+                                      });
+                                    } else {
+                                      void handleLearnOvercomeLimits(
+                                        move.id,
+                                        rank,
+                                      );
+                                    }
+                                  }}
                                   className="shrink-0 rounded-lg border border-[var(--pr-accent-violet)]/50 bg-[var(--pr-chip-violet-bg)] px-2.5 py-1.5 text-[11px] font-semibold text-[var(--pr-accent-violet-text)] transition-colors hover:bg-[var(--pr-accent-violet)]/25 disabled:cursor-not-allowed disabled:opacity-40"
                                 >
                                   {oc.allowed
-                                    ? `Supera Limiti (${oc.tpCost} PA)`
+                                    ? atCap
+                                      ? `Supera Limiti · Sost. (${oc.tpCost} PA)`
+                                      : `Supera Limiti (${oc.tpCost} PA)`
                                     : `Rango ${(RANK_CONFIGS[rank] ?? RANK_CONFIGS.starter).nameIt}`}
                                 </button>
                               );
                             })()
                           )
                         ) : (
-                          <div className="flex shrink-0 items-center gap-1.5">
+                          <div className="flex shrink-0 flex-wrap items-center gap-1.5">
                             {!isKnown &&
-                              (!atCap || effectiveMasterMoveOverride) &&
                               moveMode === 'species' &&
                               learnCost && (
                                 <button
                                   type="button"
+                                  aria-expanded={
+                                    needsSwap
+                                      ? isSwapOpenForRow &&
+                                        activePendingSwap?.kind === 'remember'
+                                      : undefined
+                                  }
                                   title={
-                                    preEvolutionName
-                                      ? `Ricorda mossa pre-evoluzione (${preEvolutionName}) per ${learnCost.tpCost} PA (Corebook 3.0 p. 114)`
-                                      : `Ricorda Mossa del Learnset per ${learnCost.tpCost} PA (Corebook 3.0 pp. 113–114)`
+                                    needsSwap
+                                      ? `Ricorda e sostituisci una mossa conosciuta per ${learnCost.tpCost} PA (Corebook 3.0 pp. 113–114)`
+                                      : preEvolutionName
+                                        ? `Ricorda mossa pre-evoluzione (${preEvolutionName}) per ${learnCost.tpCost} PA (Corebook 3.0 p. 114)`
+                                        : `Ricorda Mossa del Learnset per ${learnCost.tpCost} PA (Corebook 3.0 pp. 113–114)`
                                   }
                                   onClick={() => {
+                                    if (needsSwap) {
+                                      openOrTogglePendingSwap({
+                                        kind: 'remember',
+                                        moveId: move.id,
+                                        moveName: move.nameIt,
+                                        tpCost: learnCost.tpCost,
+                                      });
+                                      return;
+                                    }
                                     const res = rememberMoveWithTp(
                                       selectedPokemon,
                                       selectedSpecies,
@@ -535,23 +666,50 @@ export function ManageMovesModal({ ctx, data }: ManageMovesModalProps) {
                                   }}
                                   className="rounded-lg border border-[var(--pr-accent-sky)]/45 bg-[var(--pr-chip-sky-bg)] px-2 py-1.5 text-[11px] font-semibold text-[var(--pr-accent-sky-text)] hover:bg-[var(--pr-accent-sky)]/25"
                                 >
-                                  Ricorda ({learnCost.tpCost} PA)
+                                  {needsSwap
+                                    ? `Ricorda · Sost. (${learnCost.tpCost} PA)`
+                                    : `Ricorda (${learnCost.tpCost} PA)`}
                                 </button>
                               )}
-                            {!isKnown && !atCap && moveMode === 'all' && (
+                            {!isKnown && moveMode === 'all' && (
                               <button
                                 type="button"
-                                title="Insegnamosse / Move Tutor (3 PA)"
+                                aria-expanded={
+                                  needsSwap
+                                    ? isSwapOpenForRow &&
+                                      activePendingSwap?.kind === 'tutor'
+                                    : undefined
+                                }
+                                title={
+                                  needsSwap
+                                    ? 'Insegnamosse / Move Tutor: sostituisci una mossa conosciuta (3 PA)'
+                                    : 'Insegnamosse / Move Tutor (3 PA)'
+                                }
                                 onClick={() => {
+                                  if (needsSwap) {
+                                    openOrTogglePendingSwap({
+                                      kind: 'tutor',
+                                      moveId: move.id,
+                                      moveName: move.nameIt,
+                                      tpCost: 3,
+                                    });
+                                    return;
+                                  }
                                   const res = teachMoveViaTutor(
                                     selectedPokemon,
                                     move.id,
-                                    3,
+                                    {
+                                      tpCost: 3,
+                                      masterOverride:
+                                        effectiveMasterMoveOverride,
+                                    },
                                   );
                                   if (!res.ok) {
+                                    setMoveWarnings(null);
                                     setOvercomeError(res.errorIt ?? null);
                                   } else {
                                     setOvercomeError(null);
+                                    setMoveWarnings(res.warningsIt ?? null);
                                     updatePokemon(
                                       selectedPokemon.instanceId,
                                       res.updatedPokemon,
@@ -560,7 +718,9 @@ export function ManageMovesModal({ ctx, data }: ManageMovesModalProps) {
                                 }}
                                 className="rounded-lg border border-[var(--pr-accent-gold)]/45 bg-[var(--pr-chip-gold-bg)] px-2 py-1.5 text-[11px] font-semibold text-[var(--pr-accent-gold-text)] hover:bg-[var(--pr-accent-gold)]/25"
                               >
-                                Tutor (3 PA)
+                                {needsSwap
+                                  ? 'Tutor · Sost. (3 PA)'
+                                  : 'Tutor (3 PA)'}
                               </button>
                             )}
                             {(isKnown ||
@@ -568,17 +728,106 @@ export function ManageMovesModal({ ctx, data }: ManageMovesModalProps) {
                               isMasterControl) && (
                               <button
                                 type="button"
-                                disabled={!isKnown && atCap}
-                                onClick={() => handleToggleMove(move.id)}
+                                aria-expanded={
+                                  !isKnown && needsSwap
+                                    ? isSwapOpenForRow &&
+                                      activePendingSwap?.kind === 'toggle'
+                                    : undefined
+                                }
+                                onClick={() => {
+                                  if (!isKnown && needsSwap) {
+                                    openOrTogglePendingSwap({
+                                      kind: 'toggle',
+                                      moveId: move.id,
+                                      moveName: move.nameIt,
+                                    });
+                                  } else {
+                                    handleToggleMove(move.id);
+                                  }
+                                }}
                                 className={`shrink-0 rounded-lg px-3 py-1.5 text-xs font-semibold transition-colors ${
                                   isKnown
                                     ? 'border border-[var(--pr-accent-emerald)]/50 bg-[var(--pr-chip-emerald-bg)] text-[var(--pr-accent-emerald-text)] hover:bg-[var(--pr-accent-emerald)]/25'
                                     : 'pr-btn-secondary py-1.5 text-xs'
                                 }`}
                               >
-                                {isKnown ? 'Dimentica' : 'Impara'}
+                                {isKnown
+                                  ? 'Dimentica'
+                                  : needsSwap
+                                    ? 'Sostituisci'
+                                    : 'Impara'}
                               </button>
                             )}
+                          </div>
+                        )}
+                        </div>
+
+                        {isSwapOpenForRow && activePendingSwap && (
+                          <div className="mt-2.5 space-y-2 border-t border-[var(--pr-border)] pt-2.5">
+                            <div className="flex items-center justify-between gap-2">
+                              <span className="inline-flex items-center gap-1.5 text-[11px] font-bold text-[var(--pr-text)]">
+                                <ArrowLeftRight
+                                  className="h-3.5 w-3.5 shrink-0 text-[var(--pr-accent-gold-text)]"
+                                  aria-hidden="true"
+                                />
+                                <span>
+                                  Sostituisci una mossa con {move.nameIt}
+                                  {activePendingSwap.tpCost !== undefined
+                                    ? ` (${activePendingSwap.tpCost} PA)`
+                                    : ''}
+                                </span>
+                              </span>
+                              <button
+                                type="button"
+                                onClick={() => setPendingSwap(null)}
+                                className="pr-btn-compact rounded-md px-2 py-0.5 text-[11px] font-semibold text-[var(--pr-text-muted)] hover:bg-[var(--pr-surface-hover)] hover:text-[var(--pr-text)]"
+                              >
+                                Annulla
+                              </button>
+                            </div>
+                            <div className="grid grid-cols-1 gap-1.5 sm:grid-cols-2">
+                              {knownMoveIds.map((knownId) => {
+                                const knownMv = data.movesMap[knownId];
+                                const knownName = knownMv?.nameIt ?? knownId;
+                                const isOvercomeMove =
+                                  selectedPokemon.overcomeLimitMoveId ===
+                                  knownId;
+                                return (
+                                  <button
+                                    key={knownId}
+                                    type="button"
+                                    onClick={() =>
+                                      void handleConfirmSwap(knownId)
+                                    }
+                                    className="flex min-h-8 items-center justify-between gap-2 rounded-lg border border-[var(--pr-border-strong)] bg-[var(--pr-surface)] px-2.5 py-1.5 text-left text-xs font-semibold text-[var(--pr-text)] transition-colors hover:border-[var(--pr-accent-crimson)] hover:bg-[var(--pr-surface-hover)]"
+                                  >
+                                    <span className="flex min-w-0 items-center gap-1.5">
+                                      <span className="truncate">
+                                        {knownName}
+                                      </span>
+                                      {isOvercomeMove && (
+                                        <span className="shrink-0 rounded bg-[var(--pr-chip-violet-bg)] px-1 py-0.25 text-[9px] font-bold text-[var(--pr-accent-violet-text)]">
+                                          Supera Limiti
+                                        </span>
+                                      )}
+                                    </span>
+                                    <span className="flex shrink-0 items-center gap-1">
+                                      {knownMv && (
+                                        <TypeBadge
+                                          type={knownMv.type}
+                                          typeChart={data.typeChart}
+                                          size="xs"
+                                        />
+                                      )}
+                                      <ArrowLeftRight
+                                        className="h-3 w-3 text-[var(--pr-text-muted)]"
+                                        aria-hidden="true"
+                                      />
+                                    </span>
+                                  </button>
+                                );
+                              })}
+                            </div>
                           </div>
                         )}
                       </div>
