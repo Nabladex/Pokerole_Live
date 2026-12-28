@@ -945,6 +945,219 @@ export function tickTransformationEndOfRound(
   };
 }
 
+function clearDynamaxHpFromPokemon(
+  pokemon: PokemonInstance,
+  species?: PokemonSpecies,
+  defenseMode?: DefenseRuleMode,
+): PokemonInstance {
+  const hasExtraHp = typeof pokemon.dynamaxExtraHp === 'number';
+  const maxHp =
+    species && defenseMode
+      ? calculateDerivedStats(pokemon, species, defenseMode).maxHp
+      : undefined;
+  const needsClamp = maxHp !== undefined && pokemon.currentHp > maxHp;
+  if (!hasExtraHp && !needsClamp) {
+    return pokemon;
+  }
+  const updated: PokemonInstance = { ...pokemon };
+  if (hasExtraHp) {
+    delete updated.dynamaxExtraHp;
+  }
+  if (needsClamp && maxHp !== undefined) {
+    updated.currentHp = maxHp;
+  }
+  return updated;
+}
+
+export interface ReconcileTransformationsOnSwitchParams {
+  transformsByRefId?: Record<string, ActiveTransformation | null>;
+  outgoingRefId?: string | null;
+  outgoingTransform?: ActiveTransformation | null;
+  outgoingPokemon?: PokemonInstance;
+  outgoingSpecies?: PokemonSpecies;
+  defenseMode?: DefenseRuleMode;
+  incomingRefId?: string | null;
+  explicitIncomingTransform?: ActiveTransformation | null;
+}
+
+export interface ReconcileTransformationsOnSwitchResult {
+  transformsByRefId: Record<string, ActiveTransformation | null> | undefined;
+  incomingTransform: ActiveTransformation | null;
+  updatedOutgoingPokemon?: PokemonInstance;
+  endedMaxKind?: 'dynamax' | 'gigamax';
+  eventIt: string | null;
+}
+
+/**
+ * Shared pure lifecycle helper for switching Pokémon out/in
+ * (Corebook v3.0 ITA [p. 616, 622, 624]):
+ * - Mega Evolution (with `megaBaseSnapshot`) and Terastallization persist in
+ *   `transformsByRefId` across switches and are restored when switching back in.
+ * - Dynamax and Gigamax end immediately on switch-out, clearing `dynamaxExtraHp`,
+ *   clamping `currentHp` to `derived.maxHp`, and removing Max state from
+ *   `transformsByRefId`.
+ */
+export function reconcileTransformationsOnSwitch(
+  params: ReconcileTransformationsOnSwitchParams,
+): ReconcileTransformationsOnSwitchResult {
+  const nextTransformsByRefId: Record<string, ActiveTransformation | null> = {
+    ...(params.transformsByRefId ?? {}),
+  };
+  let updatedOutgoingPokemon = params.outgoingPokemon;
+  let endedMaxKind: 'dynamax' | 'gigamax' | undefined;
+  let eventIt: string | null = null;
+
+  if (params.outgoingRefId) {
+    const resolvedOutgoing =
+      nextTransformsByRefId[params.outgoingRefId] ??
+      params.outgoingTransform ??
+      null;
+
+    if (
+      resolvedOutgoing?.kind === 'dynamax' ||
+      resolvedOutgoing?.kind === 'gigamax'
+    ) {
+      endedMaxKind = resolvedOutgoing.kind;
+      delete nextTransformsByRefId[params.outgoingRefId];
+      if (updatedOutgoingPokemon) {
+        updatedOutgoingPokemon = clearDynamaxHpFromPokemon(
+          updatedOutgoingPokemon,
+          params.outgoingSpecies,
+          params.defenseMode,
+        );
+      }
+      const label = endedMaxKind === 'gigamax' ? 'Gigamax' : 'Dynamax';
+      eventIt = `${updatedOutgoingPokemon?.nickname ?? 'Il Pokémon'} torna alle dimensioni normali al cambio (fine ${label}).`;
+    } else if (
+      resolvedOutgoing?.kind === 'mega' ||
+      resolvedOutgoing?.kind === 'terastallize'
+    ) {
+      // Preserve Mega (including megaBaseSnapshot) and Terastallization on bench
+      nextTransformsByRefId[params.outgoingRefId] = resolvedOutgoing;
+    } else {
+      if (
+        updatedOutgoingPokemon &&
+        typeof updatedOutgoingPokemon.dynamaxExtraHp === 'number'
+      ) {
+        updatedOutgoingPokemon = clearDynamaxHpFromPokemon(
+          updatedOutgoingPokemon,
+          params.outgoingSpecies,
+          params.defenseMode,
+        );
+      }
+      if (
+        resolvedOutgoing === null ||
+        (resolvedOutgoing.kind === 'none' && !resolvedOutgoing.zMoveUsed)
+      ) {
+        delete nextTransformsByRefId[params.outgoingRefId];
+      }
+    }
+  }
+
+  const normalizedMap =
+    Object.keys(nextTransformsByRefId).length > 0
+      ? nextTransformsByRefId
+      : undefined;
+
+  const incomingTransform =
+    params.explicitIncomingTransform ??
+    (params.incomingRefId
+      ? (normalizedMap?.[params.incomingRefId] ?? null)
+      : null);
+
+  return {
+    transformsByRefId: normalizedMap,
+    incomingTransform,
+    ...(updatedOutgoingPokemon ? { updatedOutgoingPokemon } : {}),
+    ...(endedMaxKind ? { endedMaxKind } : {}),
+    eventIt,
+  };
+}
+
+export interface ReconcileTransformationOnFaintResult {
+  updatedPokemon: PokemonInstance;
+  transform: ActiveTransformation | null;
+  removeFromMap: boolean;
+  changed: boolean;
+  endedMaxKind?: 'dynamax' | 'gigamax';
+  eventIt: string | null;
+}
+
+/**
+ * Shared pure lifecycle helper for fainted Pokémon (`currentHp <= 0`)
+ * (Corebook v3.0 ITA [p. 616, 622, 624]):
+ * - Dynamax and Gigamax end immediately on fainting, clearing `dynamaxExtraHp`,
+ *   clamping `currentHp` to `derived.maxHp`, and removing Max state from
+ *   `transformsByRefId`.
+ * - Mega Evolution (with `megaBaseSnapshot`) and Terastallization are retained.
+ */
+export function reconcileTransformationOnFaint(
+  pokemon: PokemonInstance,
+  species?: PokemonSpecies,
+  defenseMode?: DefenseRuleMode,
+  current?: ActiveTransformation | null,
+): ReconcileTransformationOnFaintResult {
+  if (pokemon.currentHp > 0) {
+    return {
+      updatedPokemon: pokemon,
+      transform: current ?? null,
+      removeFromMap: false,
+      changed: false,
+      eventIt: null,
+    };
+  }
+
+  if (current?.kind === 'dynamax' || current?.kind === 'gigamax') {
+    const updatedPokemon = clearDynamaxHpFromPokemon(
+      pokemon,
+      species,
+      defenseMode,
+    );
+    const label = current.kind === 'gigamax' ? 'Gigamax' : 'Dynamax';
+    return {
+      updatedPokemon,
+      transform: null,
+      removeFromMap: true,
+      changed: true,
+      endedMaxKind: current.kind,
+      eventIt: `${pokemon.nickname} torna alle dimensioni normali (svenuto, fine ${label}).`,
+    };
+  }
+
+  if (current?.kind === 'mega' || current?.kind === 'terastallize') {
+    return {
+      updatedPokemon: pokemon,
+      transform: current,
+      removeFromMap: false,
+      changed: false,
+      eventIt: null,
+    };
+  }
+
+  if (typeof pokemon.dynamaxExtraHp === 'number') {
+    const updatedPokemon = clearDynamaxHpFromPokemon(
+      pokemon,
+      species,
+      defenseMode,
+    );
+    return {
+      updatedPokemon,
+      transform: current ?? null,
+      removeFromMap: false,
+      changed: updatedPokemon !== pokemon,
+      eventIt: null,
+    };
+  }
+
+  return {
+    updatedPokemon: pokemon,
+    transform: current ?? null,
+    removeFromMap: false,
+    changed: false,
+    eventIt: null,
+  };
+}
+
 export function getDynamaxMoveNameIt(
   moveType: PokemonType,
   category: MoveCategory,

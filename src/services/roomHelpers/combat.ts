@@ -45,6 +45,7 @@ import {
 } from '../../engine/multiBattle';
 import { calculateDerivedStats } from '../../engine/ranks';
 import { processEndOfRoundStatuses } from '../../engine/statuses';
+import { reconcileTransformationsOnSwitch } from '../../engine/transformations';
 import {
   createDefaultTurnTracker,
   replaceCombatantOnSwitch,
@@ -1309,25 +1310,22 @@ function reconcileBattlefieldTransformsOnSwitch(
   nextRefId: string | null,
   explicitIncomingTransform?: ActiveTransformation | null,
 ): void {
-  let nextTransformsByRefId:
-    | Record<string, ActiveTransformation | null>
-    | undefined;
-  if (battlefield.transformsByRefId) {
-    nextTransformsByRefId = { ...battlefield.transformsByRefId };
-    delete nextTransformsByRefId[outgoingRefId];
-    if (Object.keys(nextTransformsByRefId).length > 0) {
-      battlefield.transformsByRefId = nextTransformsByRefId;
-    } else {
-      delete battlefield.transformsByRefId;
-      nextTransformsByRefId = undefined;
-    }
+  const reconciled = reconcileTransformationsOnSwitch({
+    transformsByRefId: battlefield.transformsByRefId,
+    outgoingRefId,
+    outgoingTransform: battlefield[transformKey] ?? null,
+    incomingRefId: nextRefId,
+    explicitIncomingTransform,
+  });
+
+  if (reconciled.transformsByRefId) {
+    battlefield.transformsByRefId = reconciled.transformsByRefId;
+  } else {
+    delete battlefield.transformsByRefId;
   }
 
-  const incomingTransform =
-    explicitIncomingTransform ??
-    (nextRefId ? (nextTransformsByRefId?.[nextRefId] ?? null) : null);
-  if (incomingTransform) {
-    battlefield[transformKey] = incomingTransform;
+  if (reconciled.incomingTransform) {
+    battlefield[transformKey] = reconciled.incomingTransform;
   } else {
     delete battlefield[transformKey];
   }
@@ -1400,18 +1398,21 @@ export function applyCombatantSwitchInRoomDoc(
         (p.trappedRounds ?? 0) > 0 ||
         p.chargingMove ||
         p.outOfRange ||
+        typeof p.dynamaxExtraHp === 'number' ||
         p.transformedState ||
         (p.substituteHp ?? 0) > 0 ||
         (p.perishSongRounds ?? 0) > 0;
       if (needsReset) {
+        const cleanedBase = clearSwitchResetVolatiles(p);
         const cleaned: PokemonInstance = {
-          ...clearSwitchResetVolatiles(p),
+          ...cleanedBase,
           choiceLockedMoveId: null,
           flinched: false,
           trappedRounds: 0,
           chargingMove: null,
           outOfRange: null,
         };
+        delete cleaned.dynamaxExtraHp;
         toSyncById.set(cleaned.instanceId, normalizePokemonInstance(cleaned));
       }
     }

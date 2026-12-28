@@ -1013,6 +1013,8 @@ export interface BuildReactionOptionsParams {
   itemsMap?: Record<string, ItemData>;
   isReactionMove?: boolean;
   isDelayedReactionMove?: boolean;
+  isZMove?: boolean;
+  clashUsesZMove?: boolean;
   masterOverride?: boolean;
 }
 
@@ -1034,6 +1036,8 @@ export function buildReactionOptions(params: BuildReactionOptionsParams) {
     itemsMap,
     isReactionMove,
     isDelayedReactionMove,
+    isZMove,
+    clashUsesZMove,
     masterOverride,
   } = params;
 
@@ -1074,6 +1078,8 @@ export function buildReactionOptions(params: BuildReactionOptionsParams) {
     itemsMap,
     isReactionMove,
     isDelayedReactionMove,
+    ...(isZMove !== undefined ? { isZMove } : {}),
+    ...(clashUsesZMove !== undefined ? { clashUsesZMove } : {}),
     masterOverride,
   };
 }
@@ -1081,8 +1087,13 @@ export function buildReactionOptions(params: BuildReactionOptionsParams) {
 export interface BuildDamageApplicationOptionsParams {
   attacker?: PokemonInstance | string | null;
   move?: MoveData | null;
-  damageResult?: Pick<DamageRollResult, 'applyLethalDamage' | 'breakdown'> | null;
+  damageResult?: Pick<
+    DamageRollResult,
+    'applyLethalDamage' | 'breakdown' | 'isZMove'
+  > | null;
   isLethal?: boolean;
+  isZMove?: boolean;
+  masterOverride?: boolean;
   isOhko?: boolean;
   bypassSubstitute?: boolean;
   itemsMap?: Record<string, ItemData>;
@@ -1097,6 +1108,8 @@ export function buildDamageApplicationOptions(
     move,
     damageResult,
     isLethal,
+    isZMove,
+    masterOverride,
     isOhko,
     bypassSubstitute,
     itemsMap,
@@ -1118,10 +1131,15 @@ export function buildDamageApplicationOptions(
         ? doesMoveBypassSubstitute(move, attackerObj, attackerAbility)
         : false;
 
-  const resolvedIsLethal =
+  const baseIsLethal =
     isLethal !== undefined
       ? isLethal
       : Boolean(move?.isLethal || damageResult?.applyLethalDamage);
+
+  // Corebook v3.0 ITA [p. 626]: Le Mosse Z non infliggono mai Danni Letali (salvo Override Master)
+  const effectiveIsZMove = Boolean(isZMove ?? damageResult?.isZMove);
+  const resolvedIsLethal =
+    effectiveIsZMove && !masterOverride ? false : baseIsLethal;
 
   const resolvedIsOhko =
     isOhko !== undefined ? isOhko : Boolean(damageResult?.breakdown?.isOhko);

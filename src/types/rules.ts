@@ -410,6 +410,7 @@ export interface PendingReactionPrompt {
   moveName: string;
   accuracySuccesses: number;
   isNeverMiss?: boolean;
+  isZMove?: boolean;
   status: 'pending' | 'resolved' | 'dismissed';
   resolvedChoice?: PendingReactionChoice;
   resolvedSummary?: string;

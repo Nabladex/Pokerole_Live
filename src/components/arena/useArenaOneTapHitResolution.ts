@@ -387,17 +387,16 @@ export function useArenaOneTapHitResolution({
       const batchAllowFree = Boolean(
         masterBattleOptions?.allowFreeTransformations,
       );
-      const batchZRes =
-        !isSupportMove && useZMoveNext
-          ? activateZMove(nextBf.attackerTransform, {
-              pokemon: nextAtk,
-              ...(trainer ? { trainer } : {}),
-              zMoveUsedToday: Boolean(trainer?.zMoveUsedToday),
-              battlefield: nextBf,
-              trainerId: batchZTrainerId,
-              allowFree: batchAllowFree,
-            })
-          : null;
+      const batchZRes = useZMoveNext
+        ? activateZMove(nextBf.attackerTransform, {
+            pokemon: nextAtk,
+            ...(trainer ? { trainer } : {}),
+            zMoveUsedToday: Boolean(trainer?.zMoveUsedToday),
+            battlefield: nextBf,
+            trainerId: batchZTrainerId,
+            allowFree: batchAllowFree,
+          })
+        : null;
       const batchZMoveActive = Boolean(batchZRes?.ok);
       if (batchZRes && !batchZRes.ok) {
         batchResetZMoveToggle = true;
@@ -418,6 +417,32 @@ export function useArenaOneTapHitResolution({
         };
         if (batchZRes.warningIt) {
           batchLogEntries.push(buildCombatLogEntry('info', batchZRes.warningIt));
+        }
+        if (isSupportMove) {
+          zMoveConsumed = true;
+          const nextTransform = batchZRes.transform;
+          nextBf.attackerTransform = nextTransform;
+          if (attackerRefId) {
+            nextBf.transformsByRefId = {
+              ...(nextBf.transformsByRefId ?? {}),
+              [attackerRefId]: nextTransform,
+            };
+          }
+          nextBf.zMoveUsedInBattle = true;
+          if (batchZTrainerId) {
+            nextBf.zMoveUsedByTrainerId = {
+              ...(nextBf.zMoveUsedByTrainerId ?? {}),
+              [batchZTrainerId]: true,
+            };
+          }
+          bfChanged = true;
+          batchLogEntries.push(
+            buildCombatLogEntry(
+              'info',
+              `⚡ ${nextAtk.nickname} attiva una Mossa Z di Supporto (${selectedMove.nameIt})!`,
+              '-zsup',
+            ),
+          );
         }
       }
 
@@ -839,6 +864,11 @@ export function useArenaOneTapHitResolution({
               attacker: nextAtk,
               move: selectedMove,
               damageResult: targetDmgRoll,
+              isZMove: Boolean(
+                targetDmgRoll.isZMove ||
+                  (item.isFirstActiveTarget && batchZMoveActive),
+              ),
+              masterOverride: batchAllowFree,
               itemsMap: data.itemsMap,
             }),
           );
@@ -1534,6 +1564,69 @@ export function useArenaOneTapHitResolution({
     const logEntries: CombatLogEntry[] = [];
     const notes: string[] = [];
 
+    // Support Z-Move activation in single-target one-tap flow (Corebook v3.0 ITA [p. 626])
+    if (isSupportMove && useZMoveNext) {
+      const singleZTrainerId =
+        (attackerRefId ? combatantOwnerById?.[attackerRefId] : undefined) ??
+        (isLive ? (roomPlayerId ?? undefined) : 'local-player');
+      const singleAllowFree = Boolean(
+        masterBattleOptions?.allowFreeTransformations,
+      );
+      const singleZRes = activateZMove(nextBattlefield.attackerTransform, {
+        pokemon: nextAttacker,
+        ...(trainer ? { trainer } : {}),
+        zMoveUsedToday: Boolean(trainer?.zMoveUsedToday),
+        battlefield: nextBattlefield,
+        trainerId: singleZTrainerId,
+        allowFree: singleAllowFree,
+      });
+      if (!singleZRes.ok) {
+        singleResetZMoveToggle = true;
+        logEntries.push(buildCombatLogEntry('info', singleZRes.messageIt));
+      } else {
+        if (singleZRes.pokemonWillSpent > 0 && singleZRes.updatedPokemon) {
+          nextAttacker = {
+            ...nextAttacker,
+            currentWill: singleZRes.updatedPokemon.currentWill,
+          };
+        }
+        singleZMoveTrainerPatch = {
+          zMoveUsedToday: true,
+          ...(singleZRes.trainerWillSpent > 0 &&
+          typeof singleZRes.updatedTrainer?.currentWill === 'number'
+            ? { currentWill: singleZRes.updatedTrainer.currentWill }
+            : {}),
+        };
+        if (singleZRes.warningIt) {
+          logEntries.push(buildCombatLogEntry('info', singleZRes.warningIt));
+        }
+        singleConsumedZMove = true;
+        const nextTransform = singleZRes.transform;
+        nextBattlefield.attackerTransform = nextTransform;
+        if (attackerRefId) {
+          nextBattlefield.transformsByRefId = {
+            ...(nextBattlefield.transformsByRefId ?? {}),
+            [attackerRefId]: nextTransform,
+          };
+        }
+        nextBattlefield.zMoveUsedInBattle = true;
+        if (singleZTrainerId) {
+          nextBattlefield.zMoveUsedByTrainerId = {
+            ...(nextBattlefield.zMoveUsedByTrainerId ?? {}),
+            [singleZTrainerId]: true,
+          };
+        }
+        battlefieldChanged = true;
+        logEntries.push(
+          buildCombatLogEntry(
+            'info',
+            `⚡ ${nextAttacker.nickname} attiva una Mossa Z di Supporto (${selectedMove.nameIt})!`,
+            '-zsup',
+          ),
+        );
+      }
+    }
+
     // Auto-roll damage if offensive move and damage hasn't been rolled yet
     let resolvedDamage = effectiveDamageResult;
     let rolledDamageNow = false;
@@ -1713,17 +1806,20 @@ export function useArenaOneTapHitResolution({
       resolvedDamage &&
       !(effectiveReactionResult?.succeeded ?? false)
     ) {
+      const singleDmgOpts = buildDamageApplicationOptions({
+        attacker: nextAttacker,
+        move: selectedMove,
+        damageResult: resolvedDamage,
+        isZMove: Boolean(resolvedDamage.isZMove || singleConsumedZMove),
+        masterOverride: Boolean(masterBattleOptions?.allowFreeTransformations),
+        itemsMap: data.itemsMap,
+      });
       const dmgRes = applyDamageToPokemon(
         nextDefender,
         defenderSpecies,
         resolvedDamage.finalDamage,
         activeDefenseMode,
-        buildDamageApplicationOptions({
-          attacker: nextAttacker,
-          move: selectedMove,
-          damageResult: resolvedDamage,
-          itemsMap: data.itemsMap,
-        }),
+        singleDmgOpts,
       );
       nextDefender = dmgRes.updatedPokemon;
       actualDamage = dmgRes.actualDamage;
@@ -1739,7 +1835,7 @@ export function useArenaOneTapHitResolution({
           notes.push('resiste con 1 PS grazie al Focalnastro (consumato)!');
         }
       }
-      if ((selectedMove.isLethal || resolvedDamage.applyLethalDamage) && actualDamage > 0) {
+      if (singleDmgOpts.isLethal && actualDamage > 0) {
         notes.push(`+${actualDamage} Danni Letali`);
       }
 
