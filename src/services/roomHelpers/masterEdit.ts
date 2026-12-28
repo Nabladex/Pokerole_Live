@@ -37,9 +37,12 @@ import {
   generatePatchId,
   isPlainObject,
   isSafeRecordKey,
+  isValidPlayerTrainerRank,
   makeLocalLogEntry,
   sanitizeBoundedInventory,
   sanitizeFiniteInt,
+  sanitizePlayerLastPatchId,
+  sanitizePlayerTimestamp,
   stripUndefined,
   type RoomDocument,
   type RoomPlayerEntry,
@@ -482,15 +485,14 @@ export function applyMasterUpdatePlayerTrainerInRoomDoc(
   };
 
   if (typeof trainerPatch.trainerName === 'string') {
-    const trimmedName = trainerPatch.trainerName.trim();
-    if (trimmedName.length > 0) {
+    const trimmedName = trainerPatch.trainerName
+      .trim()
+      .slice(0, PLAYER_BOUNDS.trainerNameMax);
+    if (trimmedName.length >= PLAYER_BOUNDS.trainerNameMin) {
       assign('trainerName', trimmedName);
     }
   }
-  if (
-    typeof trainerPatch.trainerRank === 'string' &&
-    trainerPatch.trainerRank.trim().length > 0
-  ) {
+  if (isValidPlayerTrainerRank(trainerPatch.trainerRank)) {
     assign('trainerRank', trainerPatch.trainerRank);
   }
   if (trainerPatch.money !== undefined) {
@@ -595,7 +597,10 @@ export function applyMasterUpdatePlayerTrainerInRoomDoc(
   }
 
   if (isPlainObject(trainerPatch.pokedex)) {
-    assign('pokedex', normalizePokedexTracker(trainerPatch.pokedex));
+    assign(
+      'pokedex',
+      normalizePokedexTracker(trainerPatch.pokedex, PLAYER_BOUNDS.pokedexSpecies),
+    );
   }
 
   if (Array.isArray(trainerPatch.eggs)) {
@@ -769,14 +774,16 @@ export function applyMasterUpdatePlayerTrainerInRoomDoc(
     return { ok: false, reason: 'Nessuna modifica da applicare.' };
   }
 
-  nextEntry.updatedAt = now;
-  nextEntry.lastPatchId = patchId;
+  const safeNow = sanitizePlayerTimestamp(now);
+  const safePatchId = sanitizePlayerLastPatchId(patchId);
+  nextEntry.updatedAt = safeNow;
+  nextEntry.lastPatchId = safePatchId;
 
   const logEntry = makeLocalLogEntry(
     normalizedDoc.arena.round,
     'info',
     `🛠️ Il Master ha aggiornato la scheda Allenatore di ${nextEntry.trainerName}.`,
-    now,
+    safeNow,
   );
   const nextCombatLog = [logEntry, ...(normalizedDoc.arena.combatLog ?? [])].slice(0, 40);
 
@@ -786,10 +793,10 @@ export function applyMasterUpdatePlayerTrainerInRoomDoc(
     logEntry,
     firestoreFields: stripUndefined({
       ...allowedFields,
-      [`players.${targetPlayerId}.updatedAt`]: now,
-      [`players.${targetPlayerId}.lastPatchId`]: patchId,
+      [`players.${targetPlayerId}.updatedAt`]: safeNow,
+      [`players.${targetPlayerId}.lastPatchId`]: safePatchId,
       'arena.combatLog': nextCombatLog,
-      updatedAt: now,
+      updatedAt: safeNow,
     }),
   };
 }

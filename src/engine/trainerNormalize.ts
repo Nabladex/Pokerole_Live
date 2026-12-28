@@ -21,6 +21,8 @@ export const MAX_TRAINER_SKILL = 5;
 export const MAX_TRAINER_BADGES = 100;
 export const MAX_TRAINER_BADGE_LIST = 100;
 export const MAX_TRAINER_RIBBONS = 100;
+export const MAX_POKEDEX_SPECIES = 1500;
+export const MAX_OPEN_POTION_UNITS = 32;
 
 export function isFiniteNumber(value: unknown): value is number {
   return typeof value === 'number' && Number.isFinite(value);
@@ -241,7 +243,8 @@ function dedupeSpeciesIds(ids: readonly string[] | undefined): string[] {
   const seen = new Set<string>();
   const out: string[] = [];
   for (const raw of ids) {
-    const clean = raw?.trim();
+    if (typeof raw !== 'string') continue;
+    const clean = raw.trim();
     if (!clean || seen.has(clean)) continue;
     seen.add(clean);
     out.push(clean);
@@ -251,12 +254,37 @@ function dedupeSpeciesIds(ids: readonly string[] | undefined): string[] {
 
 export function normalizePokedexTracker(
   tracker?: Partial<PokedexTracker> | null,
+  maxSpecies = MAX_POKEDEX_SPECIES,
 ): PokedexTracker {
-  const caughtSpeciesIds = dedupeSpeciesIds(tracker?.caughtSpeciesIds);
-  const seenSpeciesIds = dedupeSpeciesIds([
-    ...(tracker?.seenSpeciesIds ?? []),
-    ...caughtSpeciesIds,
-  ]);
+  const cap =
+    typeof maxSpecies === 'number' && Number.isFinite(maxSpecies)
+      ? Math.max(0, Math.floor(maxSpecies))
+      : MAX_POKEDEX_SPECIES;
+  const caughtSpeciesIds = dedupeSpeciesIds(tracker?.caughtSpeciesIds).slice(0, cap);
+  const caughtSet = new Set<string>(caughtSpeciesIds);
+  const rawSeen = dedupeSpeciesIds(tracker?.seenSpeciesIds);
+  const nonCaughtSlots = Math.max(0, cap - caughtSpeciesIds.length);
+  let nonCaughtUsed = 0;
+  const seenSet = new Set<string>();
+  const seenSpeciesIds: string[] = [];
+
+  for (const id of rawSeen) {
+    if (caughtSet.has(id)) {
+      seenSet.add(id);
+      seenSpeciesIds.push(id);
+    } else if (nonCaughtUsed < nonCaughtSlots) {
+      seenSet.add(id);
+      seenSpeciesIds.push(id);
+      nonCaughtUsed += 1;
+    }
+  }
+  for (const id of caughtSpeciesIds) {
+    if (!seenSet.has(id)) {
+      seenSet.add(id);
+      seenSpeciesIds.push(id);
+    }
+  }
+
   return {
     seenSpeciesIds,
     caughtSpeciesIds,
@@ -266,30 +294,33 @@ export function normalizePokedexTracker(
 export function markSpeciesSeen(
   tracker: Partial<PokedexTracker> | null | undefined,
   speciesIds: string | readonly string[],
+  maxSpecies = MAX_POKEDEX_SPECIES,
 ): PokedexTracker {
-  const current = normalizePokedexTracker(tracker);
+  const current = normalizePokedexTracker(tracker, maxSpecies);
   const list = Array.isArray(speciesIds) ? speciesIds : [speciesIds];
-  return {
-    seenSpeciesIds: dedupeSpeciesIds([...current.seenSpeciesIds, ...list]),
-    caughtSpeciesIds: [...current.caughtSpeciesIds],
-  };
+  return normalizePokedexTracker(
+    {
+      seenSpeciesIds: [...current.seenSpeciesIds, ...list],
+      caughtSpeciesIds: current.caughtSpeciesIds,
+    },
+    maxSpecies,
+  );
 }
 
 export function markSpeciesCaught(
   tracker: Partial<PokedexTracker> | null | undefined,
   speciesIds: string | readonly string[],
+  maxSpecies = MAX_POKEDEX_SPECIES,
 ): PokedexTracker {
-  const current = normalizePokedexTracker(tracker);
+  const current = normalizePokedexTracker(tracker, maxSpecies);
   const list = Array.isArray(speciesIds) ? speciesIds : [speciesIds];
-  const caughtSpeciesIds = dedupeSpeciesIds([...current.caughtSpeciesIds, ...list]);
-  const seenSpeciesIds = dedupeSpeciesIds([
-    ...current.seenSpeciesIds,
-    ...caughtSpeciesIds,
-  ]);
-  return {
-    seenSpeciesIds,
-    caughtSpeciesIds,
-  };
+  return normalizePokedexTracker(
+    {
+      seenSpeciesIds: current.seenSpeciesIds,
+      caughtSpeciesIds: [...current.caughtSpeciesIds, ...list],
+    },
+    maxSpecies,
+  );
 }
 
 export function syncPokedexFromRoster(
@@ -400,17 +431,33 @@ const DANGEROUS_OPEN_POTION_KEYS = new Set([
 
 export function sanitizeOpenPotionUnits(
   raw: unknown,
+  maxEntries = MAX_OPEN_POTION_UNITS,
 ): Record<string, number> | undefined {
   if (typeof raw !== 'object' || raw === null || Array.isArray(raw)) {
     return undefined;
   }
+  const cap =
+    typeof maxEntries === 'number' && Number.isFinite(maxEntries)
+      ? Math.max(0, Math.floor(maxEntries))
+      : MAX_OPEN_POTION_UNITS;
   const result: Record<string, number> = {};
+  let count = 0;
   for (const [itemId, value] of Object.entries(raw as Record<string, unknown>)) {
-    if (DANGEROUS_OPEN_POTION_KEYS.has(itemId) || itemId.trim().length === 0) {
+    const cleanKey = itemId.trim();
+    if (
+      cleanKey.length === 0 ||
+      DANGEROUS_OPEN_POTION_KEYS.has(cleanKey) ||
+      cleanKey in Object.prototype
+    ) {
       continue;
     }
     if (isFiniteNumber(value) && Number.isInteger(value) && value > 0) {
-      result[itemId] = value;
+      const hasOwn = Object.prototype.hasOwnProperty.call(result, cleanKey);
+      if (!hasOwn) {
+        if (count >= cap) break;
+        count += 1;
+      }
+      result[cleanKey] = value;
     }
   }
   return Object.keys(result).length > 0 ? result : undefined;

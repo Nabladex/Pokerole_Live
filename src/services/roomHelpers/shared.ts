@@ -1,4 +1,8 @@
-import { normalizeTrainer } from '../../engine/trainerNormalize';
+import {
+  MAX_OPEN_POTION_UNITS,
+  MAX_POKEDEX_SPECIES,
+  normalizeTrainer,
+} from '../../engine/trainerNormalize';
 import { compareLocalizedText } from '../../i18n/locale';
 import type {
   AccuracyRollResult,
@@ -747,6 +751,23 @@ export const VALID_CONTEST_PHASES: ReadonlySet<ContestState['phase']> = strSet(
 
 export const MAX_ROOM_PLAYER_MONEY = 999_999_999;
 export const MAX_ROOM_PLAYER_MEGA_CHARGES = 10;
+export const DEFAULT_ROOM_PLAYER_NAME = 'Allenatore';
+export const DEFAULT_ROOM_PLAYER_RANK: RankId = 'starter';
+
+export const VALID_PLAYER_TRAINER_RANKS = [
+  'starter',
+  'rookie',
+  'standard',
+  'advanced',
+  'expert',
+  'ace',
+  'master',
+  'champion',
+] as const satisfies readonly RankId[];
+
+const VALID_PLAYER_TRAINER_RANK_SET: ReadonlySet<string> = new Set(
+  VALID_PLAYER_TRAINER_RANKS,
+);
 
 export const PLAYER_BOUNDS = {
   money: MAX_ROOM_PLAYER_MONEY,
@@ -755,11 +776,60 @@ export const PLAYER_BOUNDS = {
   team: 12,
   pcBox: 300,
   inventory: 300,
+  openPotionUnits: MAX_OPEN_POTION_UNITS,
+  pokedexSpecies: MAX_POKEDEX_SPECIES,
   eggs: 60,
   ribbons: 100,
   badgeList: 100,
+  trainerSheet: 32,
+  trainerNameMin: 1,
+  trainerNameMax: 80,
+  lastPatchId: 128,
+  trainerRanks: VALID_PLAYER_TRAINER_RANKS,
   bond: 5,
 } as const;
+
+export function isValidPlayerTrainerRank(rank: unknown): rank is RankId {
+  return typeof rank === 'string' && VALID_PLAYER_TRAINER_RANK_SET.has(rank);
+}
+
+export function sanitizePlayerTrainerRank(
+  rank: unknown,
+  fallback: RankId = DEFAULT_ROOM_PLAYER_RANK,
+): RankId {
+  return isValidPlayerTrainerRank(rank) ? rank : fallback;
+}
+
+export function sanitizePlayerTrainerName(
+  name: unknown,
+  fallback = DEFAULT_ROOM_PLAYER_NAME,
+): string {
+  if (typeof name === 'string') {
+    const trimmed = name.trim().slice(0, PLAYER_BOUNDS.trainerNameMax);
+    if (trimmed.length >= PLAYER_BOUNDS.trainerNameMin) {
+      return trimmed;
+    }
+  }
+  const cleanFallback = fallback.trim().slice(0, PLAYER_BOUNDS.trainerNameMax);
+  return cleanFallback.length >= PLAYER_BOUNDS.trainerNameMin
+    ? cleanFallback
+    : DEFAULT_ROOM_PLAYER_NAME;
+}
+
+export function sanitizePlayerLastPatchId(patchId: unknown): string {
+  return typeof patchId === 'string'
+    ? patchId.slice(0, PLAYER_BOUNDS.lastPatchId)
+    : '';
+}
+
+export function sanitizePlayerTimestamp(value: unknown, fallback = 0): number {
+  if (typeof value === 'number' && Number.isFinite(value)) {
+    return Math.max(0, value);
+  }
+  return typeof fallback === 'number' && Number.isFinite(fallback)
+    ? Math.max(0, fallback)
+    : 0;
+}
 
 export const NPC_ROSTER_BOUNDS = {
   roster: 100,
@@ -795,14 +865,20 @@ export function sanitizeBoundedInventory(
   if (!isPlainObject(raw)) return out;
   let n = 0;
   for (const [k, v] of Object.entries(raw)) {
-    if (n >= PLAYER_BOUNDS.inventory) break;
-    if (isSafeRecordKey(k) && typeof v === 'number' && Number.isFinite(v)) {
-      const q = Math.max(0, Math.floor(v));
-      if (keepZero || q > 0) {
-        out[k] = q;
-        n += 1;
-      }
+    const trimmed = k.trim();
+    if (!isSafeRecordKey(trimmed) || typeof v !== 'number' || !Number.isFinite(v)) {
+      continue;
     }
+    const q = Math.max(0, Math.floor(v));
+    if (!keepZero && q <= 0) {
+      continue;
+    }
+    const hasOwn = Object.prototype.hasOwnProperty.call(out, trimmed);
+    if (!hasOwn) {
+      if (n >= PLAYER_BOUNDS.inventory) break;
+      n += 1;
+    }
+    out[trimmed] = q;
   }
   return out;
 }

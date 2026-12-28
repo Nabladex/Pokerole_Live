@@ -6495,7 +6495,7 @@ describe('Wave 1 — Blocco 1E: Normalizzatori, Snapshot, Economia, Master Edit 
     const safePlayer = normalizeRoomPlayerEntry(
       null as unknown as RoomDocument['players'][string],
     );
-    expect(safePlayer.trainerName).toBe('');
+    expect(safePlayer.trainerName).toBe('Allenatore');
     expect(safePlayer.team).toEqual([]);
 
     const safeMon = normalizePokemonInstance({
