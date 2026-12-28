@@ -1,5 +1,12 @@
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createEmptyBattlefield } from '../../engine';
+import {
+  resetEnMessagesForTests,
+  resetLanguageStoreForTests,
+  setEnMessagesForTests,
+  setLanguage,
+} from '../../i18n';
+import { enMessages } from '../../i18n/en';
 import type { ArenaState, PokemonInstance } from '../../types';
 import type { ArenaDerivedState } from './useArenaDerivedState';
 
@@ -46,6 +53,15 @@ const hookState = vi.hoisted(() => {
     useMemo<T>(factory: () => T): T {
       return factory();
     },
+    useCallback<T extends (...args: never[]) => unknown>(fn: T): T {
+      return fn;
+    },
+    useSyncExternalStore<T>(
+      _subscribe: (onStoreChange: () => void) => () => void,
+      getSnapshot: () => T,
+    ): T {
+      return getSnapshot();
+    },
     useEffect(): void {
       // No-op in unit tests calling hook directly
     },
@@ -56,6 +72,8 @@ vi.mock('react', () => ({
   useState: hookState.useState,
   useRef: hookState.useRef,
   useMemo: hookState.useMemo,
+  useCallback: hookState.useCallback,
+  useSyncExternalStore: hookState.useSyncExternalStore,
   useEffect: hookState.useEffect,
 }));
 
@@ -272,6 +290,13 @@ function makeMon(
     nickname,
     currentHp,
     currentWill: 3,
+    attributes: {
+      strength: 2,
+      dexterity: 2,
+      vitality: 2,
+      special: 2,
+      insight: 2,
+    },
   } as unknown as PokemonInstance;
 }
 
@@ -285,6 +310,7 @@ function createFieldAndSessionHarness(overrides: {
   combatantsById?: Record<string, PokemonInstance>;
   activeArena?: Partial<ArenaState>;
   activeBattlefield?: Partial<ReturnType<typeof createEmptyBattlefield>>;
+  attackerDerived?: { pain: { penalty: number } } | null;
 }) {
   const ally1 = makeMon('ally-1', 'pikachu', 'Sparky', 6);
   const ally2 = makeMon('ally-2', 'eevee', 'Vee', 6);
@@ -328,7 +354,9 @@ function createFieldAndSessionHarness(overrides: {
     swapArenaCombatants: vi.fn(),
     updateArenaBattlefield: vi.fn(),
     resetArenaEncounter: vi.fn(),
+    setArenaBattleFormation: vi.fn(),
     mutateCombatantPokemon: vi.fn(),
+    logCombatEvent: vi.fn(),
     switchRoomArenaSlots: vi.fn(async (_params: unknown) => true),
     swapRoomCombatants: vi.fn(async () => true),
     updateRoomBattlefield: vi.fn(async (_patch: unknown) => true),
@@ -346,7 +374,7 @@ function createFieldAndSessionHarness(overrides: {
     swapArenaCombatants: mocks.swapArenaCombatants,
     updateArenaBattlefield: mocks.updateArenaBattlefield,
     resetArenaEncounter: mocks.resetArenaEncounter,
-    setArenaBattleFormation: vi.fn(),
+    setArenaBattleFormation: mocks.setArenaBattleFormation,
     enqueueEntryAbilityPrompts: vi.fn(),
     applyEntryAbilityPrompt: vi.fn(),
     dismissEntryAbilityPrompt: vi.fn(),
@@ -421,9 +449,9 @@ function createFieldAndSessionHarness(overrides: {
     clashAppliedRef: { current: false },
     setClashDamageApplied: vi.fn(),
     resolvedMoveTargets: null,
-    attackerDerived: null,
+    attackerDerived: overrides.attackerDerived ?? null,
     mutateCombatantPokemon: mocks.mutateCombatantPokemon,
-    logCombatEvent: vi.fn(),
+    logCombatEvent: mocks.logCombatEvent,
     restoreIceFaceOnHail: vi.fn(),
     patchLiveBattle: vi.fn(),
     resolveCombatantByRef: vi.fn((id: string) => combatantsById[id] ?? null),
@@ -641,5 +669,87 @@ describe('handleSelectSlotAsAttacker', () => {
     expect(mutated['foe-1']).toBeDefined();
     expect('dynamaxExtraHp' in mutated['foe-1']).toBe(false);
     expect(mocks.resetArenaEncounter).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe('useArenaFieldAndSession i18n (IT & EN)', () => {
+  beforeEach(() => {
+    hookState.reset();
+    vi.clearAllMocks();
+    resetLanguageStoreForTests();
+    setEnMessagesForTests(enMessages);
+    setLanguage('it');
+  });
+
+  afterEach(() => {
+    resetLanguageStoreForTests();
+    resetEnMessagesForTests();
+  });
+
+  it('localizes format change, slot add/remove, and Will-for-pain combat logs in Italian and English', () => {
+    const allyBench = makeMon('ally-3', 'bulbasaur', 'Bulba', 8);
+    const foeBench = makeMon('foe-3', 'zubat', 'Zubat', 5);
+    const baseCombatants = {
+      'ally-1': makeMon('ally-1', 'pikachu', 'Sparky', 6),
+      'ally-2': makeMon('ally-2', 'eevee', 'Vee', 6),
+      'ally-3': allyBench,
+      'foe-1': makeMon('foe-1', 'rattata', 'Rattata 1', 6),
+      'foe-2': makeMon('foe-2', 'pidgey', 'Pidgey 2', 6),
+      'foe-3': foeBench,
+    };
+
+    // Italian
+    const itHarness = createFieldAndSessionHarness({
+      combatantsById: baseCombatants,
+      attackerDerived: { pain: { penalty: 2 } },
+    });
+    itHarness.controller.handleChangeBattleFormat('horde');
+    itHarness.controller.handleAddSlotToSide('ally', 'ally-3');
+    itHarness.controller.handleAddSlotToSide('foe', 'foe-3');
+    itHarness.controller.handleRemoveSlotFromSide('ally', 'ally-2');
+    itHarness.controller.handleSpendWillForPain();
+
+    expect(
+      itHarness.mocks.setArenaBattleFormation.mock.calls.map(
+        (call) => (call[0] as { logEntry?: { text: string } }).logEntry?.text,
+      ),
+    ).toEqual([
+      'Formato lotta impostato su Orda (2–5).',
+      'Bulba entra nello schieramento (Alleati).',
+      'Zubat entra nello schieramento (Avversari).',
+      'Vee rimosso dallo schieramento attivo.',
+    ]);
+    expect(itHarness.mocks.logCombatEvent).toHaveBeenCalledWith(
+      'status',
+      'Sparky spende 1 PV per ignorare 1 Penalità da Dolore per il resto della Scena (1/2).',
+    );
+
+    // English
+    hookState.reset();
+    setLanguage('en');
+    const enHarness = createFieldAndSessionHarness({
+      combatantsById: baseCombatants,
+      attackerDerived: { pain: { penalty: 2 } },
+    });
+    enHarness.controller.handleChangeBattleFormat('horde');
+    enHarness.controller.handleAddSlotToSide('ally', 'ally-3');
+    enHarness.controller.handleAddSlotToSide('foe', 'foe-3');
+    enHarness.controller.handleRemoveSlotFromSide('ally', 'ally-2');
+    enHarness.controller.handleSpendWillForPain();
+
+    expect(
+      enHarness.mocks.setArenaBattleFormation.mock.calls.map(
+        (call) => (call[0] as { logEntry?: { text: string } }).logEntry?.text,
+      ),
+    ).toEqual([
+      'Battle format set to Horde (2–5).',
+      'Bulba joins the formation (Allies).',
+      'Zubat joins the formation (Foes).',
+      'Vee removed from the active formation.',
+    ]);
+    expect(enHarness.mocks.logCombatEvent).toHaveBeenCalledWith(
+      'status',
+      'Sparky spends 1 Will to ignore 1 Pain Penalty for the rest of the Scene (1/2).',
+    );
   });
 });

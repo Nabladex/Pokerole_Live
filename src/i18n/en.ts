@@ -1920,6 +1920,21 @@ export const enMessages: Record<TranslationKey, string> = {
   'arena.helpers.specialFormulaPill': '📐 Special Formula: {detail}',
   'arena.helpers.dynamicBonusPill': '⚡ Dynamic Bonus: {detail}',
 
+  // Arena Battle Context & Field Session
+  'arena.ctx.drain': 'Drain / Shell Bell',
+  'arena.ctx.painSplit1':
+    'Pain Split: {name} takes {damage} neutral damage ({hp} HP left)',
+  'arena.ctx.painSplitN':
+    'Pain Split: {name} takes {damage} neutral damage ({hp} HP left)',
+  'arena.field.formatHorde': 'Horde (2–5)',
+  'arena.field.formatChangedLog': 'Battle format set to {format}.',
+  'arena.field.sideAllies': 'Allies',
+  'arena.field.sideFoes': 'Foes',
+  'arena.field.slotAddedLog': '{name} joins the formation ({side}).',
+  'arena.field.slotRemovedLog': '{name} removed from the active formation.',
+  'arena.field.spendWillForPainLog':
+    '{name} spends 1 Will to ignore 1 Pain Penalty for the rest of the Scene ({ignored}/{penalty}).',
+
   // Contest View
   'contest.srTitle': 'Pokémon Contests',
   'contest.bannerTitle': 'Pokémon Contest • Corebook 3.0',

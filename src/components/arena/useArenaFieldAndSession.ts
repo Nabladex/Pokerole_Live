@@ -33,6 +33,7 @@ import {
   type StatModifiers,
   type TurnTrackerState,
 } from '../../types';
+import { useI18n } from '../../i18n';
 import type { ArenaDerivedState } from './useArenaDerivedState';
 import type { useArenaCaptureAndEscape } from './useArenaCaptureAndEscape';
 import type { useArenaTurnTracker } from './useArenaTurnTracker';
@@ -146,6 +147,7 @@ export function useArenaFieldAndSession({
   setBallFetchMsg,
   setAddedCaughtMsg,
 }: UseArenaFieldAndSessionParams) {
+  const { t } = useI18n();
   const {
     data,
     trainer,
@@ -432,7 +434,7 @@ export function useArenaFieldAndSession({
         ? '1v1'
         : nextFormat === '2v2'
           ? '2v2'
-          : 'Orda (2–5)';
+          : t('arena.field.formatHorde');
     setManualTargetIds(undefined);
     commitBattleFormation({
       allySideIds: nextAllies,
@@ -442,7 +444,7 @@ export function useArenaFieldAndSession({
       defenderId: defenderRefId,
       logEntry: {
         kind: 'info',
-        text: `Formato lotta impostato su ${formatLabel}.`,
+        text: t('arena.field.formatChangedLog', { format: formatLabel }),
       },
     });
   };
@@ -541,9 +543,13 @@ export function useArenaFieldAndSession({
         : {}),
       logEntry: {
         kind: 'info',
-        text: `${pkmn.nickname} entra nello schieramento (${
-          side === 'ally' ? 'Alleati' : 'Avversari'
-        }).`,
+        text: t('arena.field.slotAddedLog', {
+          name: pkmn.nickname,
+          side:
+            side === 'ally'
+              ? t('arena.field.sideAllies')
+              : t('arena.field.sideFoes'),
+        }),
       },
     });
   };
@@ -572,7 +578,9 @@ export function useArenaFieldAndSession({
       defenderId: nextDefenderId,
       logEntry: {
         kind: 'info',
-        text: `${pkmn?.nickname ?? refId} rimosso dallo schieramento attivo.`,
+        text: t('arena.field.slotRemovedLog', {
+          name: pkmn?.nickname ?? refId,
+        }),
       },
     });
   };
@@ -856,7 +864,11 @@ export function useArenaFieldAndSession({
     });
     logCombatEvent(
       'status',
-      `${attacker.nickname} spende 1 PV per ignorare 1 Penalità da Dolore per il resto della Scena (${nextIgnored}/${penalty}).`,
+      t('arena.field.spendWillForPainLog', {
+        name: attacker.nickname,
+        ignored: nextIgnored,
+        penalty,
+      }),
     );
   };
 

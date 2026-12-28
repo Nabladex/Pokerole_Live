@@ -1,4 +1,11 @@
-import { describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import {
+  resetEnMessagesForTests,
+  resetLanguageStoreForTests,
+  setEnMessagesForTests,
+  setLanguage,
+} from '../../i18n';
+import { enMessages } from '../../i18n/en';
 import type { MoveData, PokemonSpecies } from '../../types/data';
 import type { PokemonInstance } from '../../types/entities';
 import {
@@ -78,6 +85,17 @@ function makeSpecies(overrides: Partial<PokemonSpecies> = {}): PokemonSpecies {
 }
 
 describe('battleContextHelpers', () => {
+  beforeEach(() => {
+    resetLanguageStoreForTests();
+    setEnMessagesForTests(enMessages);
+    setLanguage('it');
+  });
+
+  afterEach(() => {
+    resetLanguageStoreForTests();
+    resetEnMessagesForTests();
+  });
+
   describe('buildBattleContext', () => {
     it('normalizes missing terrain and weather to none', () => {
       const ctx = buildBattleContext({});
@@ -216,7 +234,7 @@ describe('battleContextHelpers', () => {
       const riposo = applyMoveHealing({
         pokemon: wounded,
         maxHp,
-        move: { id: 'riposo', nameIt: 'Riposo', healHp: 5 },
+        move: { id: 'riposo', name: 'Rest', nameIt: 'Riposo', healHp: 5 },
         context: buildBattleContext({ weather: 'none', terrain: 'none' }),
       });
       expect(riposo.appliedHealHp).toBe(5);
@@ -226,7 +244,7 @@ describe('battleContextHelpers', () => {
       const sintesiSun = applyMoveHealing({
         pokemon: wounded,
         maxHp,
-        move: { id: 'sintesi', nameIt: 'Sintesi', healHp: 3 },
+        move: { id: 'sintesi', name: 'Synthesis', nameIt: 'Sintesi', healHp: 3 },
         context: buildBattleContext({ weather: 'sunny', terrain: 'none' }),
       });
       expect(sintesiSun.appliedHealHp).toBe(5);
@@ -235,7 +253,7 @@ describe('battleContextHelpers', () => {
       const mattindoroSun = applyMoveHealing({
         pokemon: wounded,
         maxHp,
-        move: { id: 'mattindoro', nameIt: 'Mattindoro', healHp: 3 },
+        move: { id: 'mattindoro', name: 'Morning Sun', nameIt: 'Mattindoro', healHp: 3 },
         context: buildBattleContext({ weather: 'sunny', terrain: 'none' }),
       });
       expect(mattindoroSun.appliedHealHp).toBe(5);
@@ -244,7 +262,7 @@ describe('battleContextHelpers', () => {
       const lucelunareNight = applyMoveHealing({
         pokemon: wounded,
         maxHp,
-        move: { id: 'lucelunare', nameIt: 'Lucelunare' },
+        move: { id: 'lucelunare', name: 'Moonlight', nameIt: 'Lucelunare' },
         context: buildBattleContext({
           weather: 'none',
           terrain: 'none',
@@ -262,7 +280,7 @@ describe('battleContextHelpers', () => {
       const mattindoroSand = applyMoveHealing({
         pokemon: wounded,
         maxHp,
-        move: { id: 'mattindoro', nameIt: 'Mattindoro', healHp: 3 },
+        move: { id: 'mattindoro', name: 'Morning Sun', nameIt: 'Mattindoro', healHp: 3 },
         context: buildBattleContext({ weather: 'sandstorm', terrain: 'none' }),
       });
       expect(mattindoroSand.appliedHealHp).toBe(1);
@@ -270,7 +288,7 @@ describe('battleContextHelpers', () => {
       const lucelunareRainNight = applyMoveHealing({
         pokemon: wounded,
         maxHp,
-        move: { id: 'lucelunare', nameIt: 'Lucelunare' },
+        move: { id: 'lucelunare', name: 'Moonlight', nameIt: 'Lucelunare' },
         context: buildBattleContext({
           weather: 'rain',
           terrain: 'none',
@@ -315,6 +333,52 @@ describe('battleContextHelpers', () => {
       expect(overridden.updatedPokemon.currentHp).toBe(6);
       expect(overridden.softWarningIt).toMatch(/Override Master/i);
     });
+
+    it('localizes default move and post-move heal source labels in IT and EN', () => {
+      const wounded = makePokemon({ currentHp: 2, battleHpHealedThisRound: 0 });
+      const synthesisMove = {
+        id: 'sintesi',
+        name: 'Synthesis',
+        nameIt: 'Sintesi',
+        healHp: 3,
+      };
+
+      const healIt = applyMoveHealing({
+        pokemon: wounded,
+        maxHp: 10,
+        move: synthesisMove,
+        context: buildBattleContext({ weather: 'none', terrain: 'none' }),
+        lang: 'it',
+      });
+      const healEn = applyMoveHealing({
+        pokemon: wounded,
+        maxHp: 10,
+        move: synthesisMove,
+        context: buildBattleContext({ weather: 'none', terrain: 'none' }),
+        lang: 'en',
+      });
+      expect(healIt.noteIt).toContain('Sintesi');
+      expect(healEn.noteIt).toContain('Synthesis');
+      expect(healEn.noteIt).not.toContain('Sintesi');
+
+      const postIt = applyPostMoveHealing({
+        pokemon: wounded,
+        maxHp: 10,
+        requestedHealHp: 2,
+        context: buildBattleContext({ weather: 'none', terrain: 'none' }),
+        lang: 'it',
+      });
+      const postEn = applyPostMoveHealing({
+        pokemon: wounded,
+        maxHp: 10,
+        requestedHealHp: 2,
+        context: buildBattleContext({ weather: 'none', terrain: 'none' }),
+        lang: 'en',
+      });
+      expect(postIt.noteIt).toContain('Assorbimento / Conchinella');
+      expect(postEn.noteIt).toContain('Drain / Shell Bell');
+      expect(postEn.noteIt).not.toContain('Assorbimento');
+    });
   });
 
   describe('applyPainSplitNeutralDamage', () => {
@@ -323,17 +387,38 @@ describe('battleContextHelpers', () => {
       const res1 = applyPainSplitNeutralDamage(healthy, 3);
       expect(res1.appliedDamage).toBe(3);
       expect(res1.updatedDefender.currentHp).toBe(5);
-      expect(res1.noteIt).toMatch(/Malcomune/i);
+      expect(res1.noteIt).toBe(
+        'Malcomune: Snorlax subisce 3 danni neutrali (5 PS rimasti)',
+      );
 
       const lowHp = makePokemon({ nickname: 'Snorlax', currentHp: 2 });
       const res2 = applyPainSplitNeutralDamage(lowHp, 3);
       expect(res2.appliedDamage).toBe(1);
       expect(res2.updatedDefender.currentHp).toBe(1);
+      expect(res2.noteIt).toBe(
+        'Malcomune: Snorlax subisce 1 danno neutrale (1 PS rimasti)',
+      );
 
       const atOneHp = makePokemon({ nickname: 'Snorlax', currentHp: 1 });
       const res3 = applyPainSplitNeutralDamage(atOneHp, 3);
       expect(res3.appliedDamage).toBe(0);
       expect(res3.updatedDefender).toBe(atOneHp);
+    });
+
+    it('localizes Pain Split neutral damage notes in English via active or explicit language', () => {
+      const healthy = makePokemon({ nickname: 'Snorlax', currentHp: 8 });
+      const lowHp = makePokemon({ nickname: 'Snorlax', currentHp: 2 });
+
+      const explicitPlural = applyPainSplitNeutralDamage(healthy, 3, 'en');
+      expect(explicitPlural.noteIt).toBe(
+        'Pain Split: Snorlax takes 3 neutral damage (5 HP left)',
+      );
+
+      setLanguage('en');
+      const ambientSingular = applyPainSplitNeutralDamage(lowHp, 3);
+      expect(ambientSingular.noteIt).toBe(
+        'Pain Split: Snorlax takes 1 neutral damage (1 HP left)',
+      );
     });
   });
 

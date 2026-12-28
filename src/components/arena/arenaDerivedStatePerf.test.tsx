@@ -5,9 +5,10 @@ import {
   useState,
 } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
-import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { calculateDerivedStats, createEmptyBattlefield } from '../../engine';
 import type { GameData } from '../../hooks/useGameData';
+import { resetLanguageStoreForTests, setLanguage } from '../../i18n';
 import { useGameStore } from '../../store/useGameStore';
 import type {
   ArenaState,
@@ -431,6 +432,8 @@ const zeroModifiers: StatModifiers = {
 
 describe('Arena derived state stabilization and indexed lookups', () => {
   beforeEach(() => {
+    resetLanguageStoreForTests();
+    setLanguage('it');
     playerArenaViewRenderCounter.count = 0;
     const pkA = makePokemon('pk-a', 'pikachu', 'Sparky');
     const pkB = makePokemon('pk-b', 'bulbasaur', 'Sprout', { isWild: true });
@@ -457,6 +460,10 @@ describe('Arena derived state stabilization and indexed lookups', () => {
         battlefield: undefined,
       } as unknown as ArenaState,
     });
+  });
+
+  afterEach(() => {
+    resetLanguageStoreForTests();
   });
 
   it('keeps EMPTY_BATTLEFIELD frozen and preserves derived references across unrelated re-renders', () => {
