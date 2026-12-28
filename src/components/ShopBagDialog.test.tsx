@@ -1,4 +1,5 @@
-import { createElement } from 'react';
+import { act, createElement, type ReactNode } from 'react';
+import { createRoot, type Root } from 'react-dom/client';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
@@ -130,6 +131,15 @@ const ITEMS: ItemData[] = [
     price: 100,
     effectIt: 'Cura 1 PS.',
     healHp: 1,
+  },
+  {
+    id: 'mt-fulmine',
+    nameIt: 'MT Fulmine',
+    category: 'tm',
+    price: 3000,
+    effectIt: 'Insegna Fulmine a un Pokémon compatibile.',
+    teachMoveId: 'fulmine',
+    isSingleUse: false,
   },
 ];
 
@@ -536,5 +546,426 @@ describe('EditorIdentitySection searchable inventory-aware held-item picker', ()
     );
 
     expect(html).toContain('Override Master');
+  });
+});
+
+// ---------------------------------------------------------------------------
+// Interactive Bag TM Master override tests
+// ---------------------------------------------------------------------------
+
+class ShopBagMinimalNode {
+  nodeType: number;
+  nodeName: string;
+  nodeValue: string | null = null;
+  parentNode: ShopBagMinimalNode | null = null;
+  childNodes: ShopBagMinimalNode[] = [];
+  ownerDocument: ShopBagMinimalDocument | null;
+
+  constructor(
+    nodeType: number,
+    nodeName: string,
+    ownerDocument: ShopBagMinimalDocument | null,
+  ) {
+    this.nodeType = nodeType;
+    this.nodeName = nodeName;
+    this.ownerDocument = ownerDocument;
+  }
+
+  get firstChild(): ShopBagMinimalNode | null {
+    return this.childNodes[0] ?? null;
+  }
+
+  get lastChild(): ShopBagMinimalNode | null {
+    return this.childNodes[this.childNodes.length - 1] ?? null;
+  }
+
+  get nextSibling(): ShopBagMinimalNode | null {
+    if (!this.parentNode) return null;
+    const idx = this.parentNode.childNodes.indexOf(this);
+    return idx >= 0 ? (this.parentNode.childNodes[idx + 1] ?? null) : null;
+  }
+
+  get textContent(): string {
+    if (this.nodeType === 3) return this.nodeValue ?? '';
+    return this.childNodes.map((c) => c.textContent).join('');
+  }
+
+  set textContent(val: string) {
+    for (const c of this.childNodes) c.parentNode = null;
+    this.childNodes = [];
+    if (val !== '' && this.ownerDocument) {
+      this.appendChild(this.ownerDocument.createTextNode(val));
+    }
+  }
+
+  appendChild(child: ShopBagMinimalNode): ShopBagMinimalNode {
+    if (child.parentNode) child.parentNode.removeChild(child);
+    child.parentNode = this;
+    this.childNodes.push(child);
+    return child;
+  }
+
+  insertBefore(
+    child: ShopBagMinimalNode,
+    before: ShopBagMinimalNode | null,
+  ): ShopBagMinimalNode {
+    if (child.parentNode) child.parentNode.removeChild(child);
+    child.parentNode = this;
+    if (!before) {
+      this.childNodes.push(child);
+      return child;
+    }
+    const idx = this.childNodes.indexOf(before);
+    if (idx === -1) this.childNodes.push(child);
+    else this.childNodes.splice(idx, 0, child);
+    return child;
+  }
+
+  removeChild(child: ShopBagMinimalNode): ShopBagMinimalNode {
+    const idx = this.childNodes.indexOf(child);
+    if (idx !== -1) this.childNodes.splice(idx, 1);
+    child.parentNode = null;
+    return child;
+  }
+
+  addEventListener(): void {}
+  removeEventListener(): void {}
+}
+
+class ShopBagMinimalElement extends ShopBagMinimalNode {
+  tagName: string;
+  namespaceURI = 'http://www.w3.org/1999/xhtml';
+  style: Record<string, unknown> = {};
+  attributesMap = new Map<string, string>();
+  disabled = false;
+  checked = false;
+  value = '';
+  type = '';
+  open = false;
+  options: ShopBagMinimalElement[] = [];
+
+  constructor(tagName: string, ownerDocument: ShopBagMinimalDocument) {
+    super(1, tagName.toUpperCase(), ownerDocument);
+    this.tagName = tagName.toUpperCase();
+  }
+
+  setAttribute(name: string, value: string): void {
+    this.attributesMap.set(name, String(value));
+    if (name === 'disabled') this.disabled = true;
+    if (name === 'type') this.type = String(value);
+  }
+
+  removeAttribute(name: string): void {
+    this.attributesMap.delete(name);
+    if (name === 'disabled') this.disabled = false;
+  }
+
+  getAttribute(name: string): string | null {
+    return this.attributesMap.get(name) ?? null;
+  }
+
+  hasAttribute(name: string): boolean {
+    return this.attributesMap.has(name);
+  }
+
+  showModal(): void {
+    this.open = true;
+  }
+
+  close(): void {
+    this.open = false;
+  }
+
+  focus(): void {}
+}
+
+class ShopBagMinimalDocument extends ShopBagMinimalNode {
+  defaultView: Record<string, unknown> | null = null;
+  activeElement: unknown = null;
+  body: ShopBagMinimalElement;
+  documentElement: ShopBagMinimalElement;
+
+  constructor() {
+    super(9, '#document', null);
+    this.documentElement = new ShopBagMinimalElement('html', this);
+    this.body = new ShopBagMinimalElement('body', this);
+  }
+
+  createElement(tag: string): ShopBagMinimalElement {
+    return new ShopBagMinimalElement(tag, this);
+  }
+
+  createElementNS(_ns: string, tag: string): ShopBagMinimalElement {
+    return new ShopBagMinimalElement(tag, this);
+  }
+
+  createTextNode(text: string): ShopBagMinimalNode {
+    const node = new ShopBagMinimalNode(3, '#text', this);
+    node.nodeValue = text;
+    return node;
+  }
+
+  createComment(text: string): ShopBagMinimalNode {
+    const node = new ShopBagMinimalNode(8, '#comment', this);
+    node.nodeValue = text;
+    return node;
+  }
+}
+
+function createShopBagDomHarness(): {
+  container: ShopBagMinimalElement;
+  render: (node: ReactNode) => void;
+  unmount: () => void;
+} {
+  const prevWindow = globalThis.window;
+  const prevDocument = globalThis.document;
+  const prevAct = (globalThis as Record<string, unknown>)
+    .IS_REACT_ACT_ENVIRONMENT;
+
+  const doc = new ShopBagMinimalDocument();
+  const fakeWindow: Record<string, unknown> = {
+    document: doc,
+    setTimeout: globalThis.setTimeout.bind(globalThis),
+    clearTimeout: globalThis.clearTimeout.bind(globalThis),
+    addEventListener: () => {},
+    removeEventListener: () => {},
+    Node: ShopBagMinimalNode,
+    Element: ShopBagMinimalElement,
+    HTMLElement: ShopBagMinimalElement,
+    HTMLIFrameElement: class {},
+    SVGElement: ShopBagMinimalElement,
+    navigator: { userAgent: 'node' },
+    matchMedia: () => ({
+      matches: false,
+      addEventListener: () => {},
+      removeEventListener: () => {},
+    }),
+  };
+  fakeWindow.window = fakeWindow;
+  fakeWindow.self = fakeWindow;
+  doc.defaultView = fakeWindow;
+
+  (globalThis as Record<string, unknown>).window = fakeWindow;
+  (globalThis as Record<string, unknown>).document = doc;
+  (globalThis as Record<string, unknown>).IS_REACT_ACT_ENVIRONMENT = true;
+
+  const container = doc.createElement('div');
+  doc.body.appendChild(container);
+  let root: Root | null = createRoot(container as unknown as Element);
+
+  return {
+    container,
+    render(node: ReactNode) {
+      act(() => {
+        root?.render(node);
+      });
+    },
+    unmount() {
+      act(() => {
+        root?.unmount();
+      });
+      root = null;
+      (globalThis as Record<string, unknown>).window = prevWindow;
+      (globalThis as Record<string, unknown>).document = prevDocument;
+      (globalThis as Record<string, unknown>).IS_REACT_ACT_ENVIRONMENT =
+        prevAct;
+    },
+  };
+}
+
+function findShopBagElements(
+  root: ShopBagMinimalNode,
+  predicate: (el: ShopBagMinimalElement) => boolean,
+): ShopBagMinimalElement[] {
+  const out: ShopBagMinimalElement[] = [];
+  const walk = (node: ShopBagMinimalNode) => {
+    if (node instanceof ShopBagMinimalElement && predicate(node)) {
+      out.push(node);
+    }
+    for (const child of node.childNodes) walk(child);
+  };
+  walk(root);
+  return out;
+}
+
+function getShopBagReactProps(
+  el: ShopBagMinimalElement,
+): Record<string, unknown> {
+  const key = Object.keys(el).find((k) => k.startsWith('__reactProps$'));
+  return key
+    ? ((el as unknown as Record<string, Record<string, unknown>>)[key] ?? {})
+    : {};
+}
+
+describe('ShopBagDialog TM Master override', () => {
+  let dom: ReturnType<typeof createShopBagDomHarness> | null = null;
+
+  beforeEach(() => {
+    setEnMessagesForTests(enMessages);
+    setLanguage('it');
+    useGameStore.setState(initialGameState, true);
+    useRoomStore.setState({
+      status: 'disconnected',
+      roomCode: null,
+      role: null,
+      playerId: 'player-1',
+      roomDoc: null,
+      isOnline: true,
+      hasHydratedRemoteSelf: false,
+      errorMessage: null,
+    });
+    dom = createShopBagDomHarness();
+  });
+
+  afterEach(() => {
+    dom?.unmount();
+    dom = null;
+    resetEnDataOverlayForTests();
+    resetEnMessagesForTests();
+    resetLanguageStoreForTests();
+  });
+
+  it('blocks TM at cap/low PA when Master override is unchecked, and succeeds with bullet-joined warningsIt in notice and log when checked', async () => {
+    const atCapLowTp = makePokemon('pkmn-1', 'Sparky', {
+      attributes: {
+        strength: 2,
+        dexterity: 3,
+        vitality: 2,
+        special: 3,
+        insight: 1, // maxKnownMoves = 4
+      },
+      trainingPoints: 1,
+      knownMoveIds: ['m1', 'm2', 'm3', 'm4'],
+    });
+
+    useGameStore.setState({
+      team: [atCapLowTp],
+      selectedTeamId: 'pkmn-1',
+      uiRole: 'master',
+      arena: {
+        ...useGameStore.getState().arena,
+        combatLog: [],
+      },
+      trainer: {
+        ...createDefaultTrainer(),
+        inventory: { 'mt-fulmine': 1 },
+      },
+    });
+
+    dom!.render(
+      createElement(ShopBagDialog, {
+        open: true,
+        onClose: () => {},
+        data: MOCK_DATA,
+        initialTab: 'bag',
+        openToken: 1,
+      }),
+    );
+
+    const findUseBtn = () =>
+      findShopBagElements(
+        dom!.container,
+        (el) => el.tagName === 'BUTTON' && el.textContent.trim() === 'Usa',
+      )[0];
+
+    // 1) Without override checked -> blocked at move cap
+    const useBtnBefore = findUseBtn();
+    expect(useBtnBefore).toBeDefined();
+    await act(async () => {
+      const onClick = getShopBagReactProps(useBtnBefore).onClick as () =>
+        | void
+        | Promise<void>;
+      await onClick();
+    });
+    expect(useGameStore.getState().team[0].knownMoveIds).not.toContain(
+      'fulmine',
+    );
+    expect(dom!.container.textContent).toContain('Limite mosse raggiunto');
+
+    // 2) Check Master override checkbox and click Usa again -> succeeds with warningsIt
+    const overrideCheckbox = findShopBagElements(
+      dom!.container,
+      (el) => el.tagName === 'INPUT' && el.type === 'checkbox',
+    )[0];
+    expect(overrideCheckbox).toBeDefined();
+    act(() => {
+      const onChange = getShopBagReactProps(overrideCheckbox).onChange as (
+        e: unknown,
+      ) => void;
+      onChange({ target: { checked: true }, currentTarget: { checked: true } });
+    });
+
+    const useBtnAfter = findUseBtn();
+    await act(async () => {
+      const onClick = getShopBagReactProps(useBtnAfter).onClick as () =>
+        | void
+        | Promise<void>;
+      await onClick();
+    });
+
+    expect(useGameStore.getState().team[0].knownMoveIds).toContain('fulmine');
+    expect(dom!.container.textContent).toContain(' • Override Master:');
+    expect(dom!.container.textContent).toContain('limite di 4 mosse');
+    expect(dom!.container.textContent).toContain('costo di 5 PA condonato');
+
+    const latestLog = useGameStore.getState().arena.combatLog[0];
+    expect(latestLog?.text).toContain('MT Fulmine');
+    expect(latestLog?.text).toContain(' • Override Master:');
+  });
+
+  it('does not allow TM override when uiRole is player', async () => {
+    const atCapLowTp = makePokemon('pkmn-1', 'Sparky', {
+      attributes: {
+        strength: 2,
+        dexterity: 3,
+        vitality: 2,
+        special: 3,
+        insight: 1,
+      },
+      trainingPoints: 1,
+      knownMoveIds: ['m1', 'm2', 'm3', 'm4'],
+    });
+
+    useGameStore.setState({
+      team: [atCapLowTp],
+      selectedTeamId: 'pkmn-1',
+      uiRole: 'player',
+      trainer: {
+        ...createDefaultTrainer(),
+        inventory: { 'mt-fulmine': 1 },
+      },
+    });
+
+    dom!.render(
+      createElement(ShopBagDialog, {
+        open: true,
+        onClose: () => {},
+        data: MOCK_DATA,
+        initialTab: 'bag',
+        openToken: 1,
+      }),
+    );
+
+    const checkboxes = findShopBagElements(
+      dom!.container,
+      (el) => el.tagName === 'INPUT' && el.type === 'checkbox',
+    );
+    expect(checkboxes).toHaveLength(0);
+
+    const useBtn = findShopBagElements(
+      dom!.container,
+      (el) => el.tagName === 'BUTTON' && el.textContent.trim() === 'Usa',
+    )[0];
+    expect(useBtn).toBeDefined();
+    await act(async () => {
+      const onClick = getShopBagReactProps(useBtn).onClick as () =>
+        | void
+        | Promise<void>;
+      await onClick();
+    });
+
+    expect(useGameStore.getState().team[0].knownMoveIds).not.toContain(
+      'fulmine',
+    );
   });
 });

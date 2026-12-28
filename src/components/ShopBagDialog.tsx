@@ -599,8 +599,10 @@ export function ShopBagDialog({
         selectedPokemon.knownMoveIds.length >=
         Math.max(4, (selectedPokemon.attributes.insight ?? 1) + 3);
       const hasEnoughTp = selectedPokemon.trainingPoints >= 5;
-      const res = applyTmItemToPokemon(trainer, selectedPokemon, item);
-      const msg = formatTmOutcomeMessage(
+      const res = applyTmItemToPokemon(trainer, selectedPokemon, item, {
+        masterOverride: isMaster && masterConsumableOverride,
+      });
+      const baseMsg = formatTmOutcomeMessage(
         res,
         selectedPokemon.nickname,
         item,
@@ -611,6 +613,10 @@ export function ShopBagDialog({
         t,
         enOverlay,
       );
+      const msg =
+        res.ok && res.warningsIt?.length
+          ? `${baseMsg} • ${res.warningsIt.join(' • ')}`
+          : baseMsg;
       if (res.ok) {
         updateTrainer({ inventory: res.updatedTrainer.inventory });
         replacePokemon(selectedPokemon.instanceId, res.updatedPokemon);

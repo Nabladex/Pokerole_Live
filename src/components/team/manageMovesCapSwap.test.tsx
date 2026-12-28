@@ -1131,4 +1131,196 @@ describe('ManageMovesModal cap swap flows', () => {
 
     expect(ctx.handleToggleMove).toHaveBeenCalledWith('rogodenti');
   });
+
+  it('unlocks Supera Limiti when effectiveMasterMoveOverride is true despite low bond, low PA, and move cap', async () => {
+    const blockedPokemon = makePokemon({
+      knownMoveIds: ['graffio', 'braciere', 'muro-di-fumo', 'dragospiro'],
+      happiness: 1,
+      loyalty: 1,
+      trainingPoints: 0,
+    });
+
+    const { ctx: playerCtx, data } = buildModalCtx({
+      selectedPokemon: blockedPokemon,
+      isMasterControl: false,
+      masterMoveOverride: false,
+      effectiveMasterMoveOverride: false,
+    });
+    dom!.render(<ManageMovesModal ctx={playerCtx} data={data} />);
+
+    const blockedBtn = findElements(
+      dom!.container,
+      (el) => el.tagName === 'BUTTON' && el.textContent.includes('Rango'),
+    )[0];
+    expect(blockedBtn).toBeDefined();
+    expect(blockedBtn?.disabled).toBe(true);
+
+    const { ctx: masterCtx } = buildModalCtx({
+      selectedPokemon: blockedPokemon,
+      isMasterControl: true,
+      masterMoveOverride: true,
+      effectiveMasterMoveOverride: true,
+    });
+    dom!.render(<ManageMovesModal ctx={masterCtx} data={data} />);
+
+    const overcomeBtn = findElements(
+      dom!.container,
+      (el) =>
+        el.tagName === 'BUTTON' &&
+        el.textContent.includes('Supera Limiti (') &&
+        !el.textContent.includes('Sost.'),
+    )[0];
+    expect(overcomeBtn).toBeDefined();
+    expect(overcomeBtn?.disabled).toBe(false);
+
+    await clickElementAsync(overcomeBtn);
+
+    expect(masterCtx.handleLearnOvercomeLimits).toHaveBeenCalledWith(
+      'lanciafiamme',
+      'rookie',
+    );
+  });
+
+  it('allows Tutor (3 PA) above cap and with low PA when effectiveMasterMoveOverride is true and surfaces warningsIt', () => {
+    const lowTpAtCap = makePokemon({
+      knownMoveIds: ['graffio', 'braciere', 'muro-di-fumo', 'dragospiro'],
+      trainingPoints: 1,
+    });
+    const { ctx, data } = buildModalCtx({
+      selectedPokemon: lowTpAtCap,
+      isMasterControl: true,
+      masterMoveOverride: true,
+      effectiveMasterMoveOverride: true,
+      moveMode: 'all',
+      filteredMoves: [
+        {
+          move: makeMove('fulmine', 'Fulmine', { type: 'Electric', power: 3 }),
+          rank: null,
+          unlocked: true,
+          isCurrentRank: false,
+        },
+      ] as unknown as TeamTabCtx['filteredMoves'],
+    });
+
+    dom!.render(<ManageMovesModal ctx={ctx} data={data} />);
+
+    const tutorBtn = findElements(
+      dom!.container,
+      (el) =>
+        el.tagName === 'BUTTON' && el.textContent.trim() === 'Tutor (3 PA)',
+    )[0];
+    expect(tutorBtn).toBeDefined();
+    expect(tutorBtn?.disabled).toBe(false);
+
+    clickElement(tutorBtn);
+
+    expect(ctx.updatePokemon).toHaveBeenCalledWith(
+      'pkmn-1',
+      expect.objectContaining({
+        trainingPoints: 0,
+        knownMoveIds: [
+          'graffio',
+          'braciere',
+          'muro-di-fumo',
+          'dragospiro',
+          'fulmine',
+        ],
+      }),
+    );
+    expect(ctx.setMoveWarnings).toHaveBeenCalledWith(
+      expect.arrayContaining([
+        expect.stringContaining('Override Master: superato il limite'),
+        expect.stringContaining('Override Master: PA insufficienti'),
+      ]),
+    );
+  });
+});
+
+describe('useTeamTabController Master move override for Impara and Supera Limiti', () => {
+  const initialState = useGameStore.getState();
+  let dom: MountedDom | null = null;
+
+  beforeEach(() => {
+    dom = createDomHarness();
+    useGameStore.setState({
+      ...initialState,
+      uiRole: 'master',
+      team: [
+        makePokemon({
+          knownMoveIds: ['graffio', 'braciere', 'muro-di-fumo', 'dragospiro'],
+          happiness: 1,
+          loyalty: 1,
+          trainingPoints: 1,
+        }),
+      ],
+      selectedTeamId: 'pkmn-1',
+    });
+  });
+
+  afterEach(() => {
+    dom?.unmount();
+    dom = null;
+    useGameStore.setState(initialState);
+  });
+
+  it('passes masterOverride in handleLearnOvercomeLimits, surfaces moveWarnings, and clears moveWarnings on forget', async () => {
+    const data = makeGameData();
+    let latestCtx: TeamTabCtx | null = null;
+
+    function Probe() {
+      latestCtx = useTeamTabController(data);
+      return null;
+    }
+
+    dom!.render(<Probe />);
+    expect(latestCtx).not.toBeNull();
+
+    // Without override checkbox checked, Supera Limiti fails
+    let okWithoutOverride = true;
+    await act(async () => {
+      okWithoutOverride = await latestCtx!.handleLearnOvercomeLimits(
+        'lanciafiamme',
+        'rookie',
+      );
+    });
+    expect(okWithoutOverride).toBe(false);
+    expect(latestCtx!.overcomeError).toContain('Felicità + Lealtà');
+
+    // Enable Master override checkbox
+    act(() => {
+      latestCtx!.setMasterMoveOverride(true);
+    });
+
+    // Now Supera Limiti succeeds and surfaces soft warnings
+    let okWithOverride = false;
+    await act(async () => {
+      okWithOverride = await latestCtx!.handleLearnOvercomeLimits(
+        'lanciafiamme',
+        'rookie',
+      );
+    });
+    expect(okWithOverride).toBe(true);
+    expect(useGameStore.getState().team[0].knownMoveIds).toContain(
+      'lanciafiamme',
+    );
+    expect(useGameStore.getState().team[0].trainingPoints).toBe(0);
+    expect(latestCtx!.moveWarnings.length).toBeGreaterThanOrEqual(3);
+
+    // Impara above cap with override also sets soft warning, and forgetting clears it
+    act(() => {
+      latestCtx!.handleToggleMove('rogodenti');
+    });
+    expect(useGameStore.getState().team[0].knownMoveIds).toContain('rogodenti');
+    expect(latestCtx!.moveWarnings).toEqual([
+      expect.stringContaining('Override Master: superato il limite'),
+    ]);
+
+    act(() => {
+      latestCtx!.handleToggleMove('rogodenti');
+    });
+    expect(useGameStore.getState().team[0].knownMoveIds).not.toContain(
+      'rogodenti',
+    );
+    expect(latestCtx!.moveWarnings).toEqual([]);
+  });
 });
