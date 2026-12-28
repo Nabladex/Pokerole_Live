@@ -474,6 +474,58 @@ describe('i18n core', () => {
         ),
       ).toBe('🔄 Cambio Pivot pendente (Invertivolt) — Pikachu');
     });
+
+    it('translates masterArena.controls.* and masterArena.switch.* keys in IT and EN with interpolation', () => {
+      setEnMessagesForTests(enMessages);
+      const tabKeys = Object.keys(itMessages).filter(
+        (k) =>
+          k.startsWith('masterArena.controls.') ||
+          k.startsWith('masterArena.switch.'),
+      ) as Array<keyof typeof itMessages>;
+      expect(tabKeys.length).toBeGreaterThanOrEqual(50);
+      for (const key of tabKeys) {
+        expect(itMessages[key].trim().length).toBeGreaterThan(0);
+        expect(enMessages[key].trim().length).toBeGreaterThan(0);
+      }
+      expect(
+        translate(
+          'masterArena.controls.tailwindAttackerSummary',
+          { rounds: 3 },
+          'en',
+        ),
+      ).toBe('Atk Tailwind (3 Rnd)');
+      expect(
+        translate(
+          'masterArena.controls.tailwindAttackerSummary',
+          { rounds: 3 },
+          'it',
+        ),
+      ).toBe('Ventoincoda Att. (3 Rnd)');
+      expect(
+        translate(
+          'masterArena.controls.ownerOf',
+          { name: 'Brock' },
+          'en',
+        ),
+      ).toBe("Brock's");
+      expect(
+        translate(
+          'masterArena.switch.aliveCount',
+          { alive: 2, total: 3 },
+          'en',
+        ),
+      ).toBe('2/3 alive');
+      expect(
+        translate(
+          'masterArena.switch.aliveCount',
+          { alive: 2, total: 3 },
+          'it',
+        ),
+      ).toBe('2/3 vivi');
+      expect(
+        translate('masterArena.switch.addAllyAria', { name: 'Eevee' }, 'en'),
+      ).toBe('Add Eevee as Ally');
+    });
   });
 
   describe('locale helpers', () => {

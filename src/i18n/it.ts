@@ -1856,6 +1856,73 @@ export const itMessages = {
   'masterArena.reactions.disobedienceDifficulty': '(Difficoltà {difficulty})',
   'masterArena.reactions.rollObedienceButton': '🎲 Tira Obbedienza',
 
+  // Master Arena Controls Tab
+  'masterArena.controls.quickOverridesAria': 'Override rapidi Master e Reset',
+  'masterArena.controls.quickOverridesTitle': 'Override Rapidi Master',
+  'masterArena.controls.confirmResetAria': 'Conferma reset Arena',
+  'masterArena.controls.confirmResetPrompt': 'Azzerare lo scontro?',
+  'masterArena.controls.resetArena': 'Reset Arena',
+  'masterArena.controls.optFreeTransformations': 'Trasformazioni libere',
+  'masterArena.controls.optDynamaxSpot': 'Punto Dynamax attivo',
+  'masterArena.controls.optHideMoveEffectiveness': 'Nascondi efficacia mosse',
+  'masterArena.controls.optFreePokeballs': 'Poké Ball illimitate',
+  'masterArena.controls.fieldScreensHazardsTitle':
+    'Campo, Barriere & Trappole',
+  'masterArena.controls.tailwindAttackerSummary':
+    'Ventoincoda Att. ({rounds} Rnd)',
+  'masterArena.controls.tailwindDefenderSummary':
+    'Ventoincoda Dif. ({rounds} Rnd)',
+  'masterArena.controls.activeTerrainLabel': 'Campo Attivo (Terrain)',
+  'masterArena.controls.tailwindHeading': 'Ventoincoda (+2 Destrezza)',
+  'masterArena.controls.sideAttackerShort': 'Att.',
+  'masterArena.controls.sideDefenderShort': 'Dif.',
+  'masterArena.controls.decreaseTailwindAria': 'Riduci Ventoincoda {side}',
+  'masterArena.controls.increaseTailwindAria': 'Aumenta Ventoincoda {side}',
+  'masterArena.controls.defenderScreensHeading': 'Barriere sul Difensore',
+  'masterArena.controls.attackerScreensHeading': "Barriere sull'Attaccante",
+  'masterArena.controls.attackerHazardsHeading':
+    "Trappole d'Ingresso (Lato Attaccante)",
+  'masterArena.controls.applyAttackerHazards':
+    "Applica Trappole all'Ingresso dell'Attaccante",
+  'masterArena.controls.defenderHazardsHeading':
+    "Trappole d'Ingresso (Lato Difensore)",
+  'masterArena.controls.applyDefenderHazards':
+    "Applica Trappole all'Ingresso del Difensore",
+  'masterArena.controls.coverAndEnvSummary':
+    'Riparo (Cover) & Sfide Ambientali',
+  'masterArena.controls.extraTargetsSummary': '+{count} bersagli',
+  'masterArena.controls.envChallengeStandard': 'Standard',
+  'masterArena.controls.coverAndEnvHeading':
+    'Riparo (Cover) & Sfida Ambientale',
+  'masterArena.controls.defenderCoverLabel': 'Riparo Difensore',
+  'masterArena.controls.envChallengeLabel': 'Sfida Ambientale (p. 95)',
+  'masterArena.controls.ownerWild': 'Selvatico',
+  'masterArena.controls.ownerYourTeam': 'Tua Squadra',
+  'masterArena.controls.ownerOf': 'di {name}',
+
+  // Master Arena Switch Tab
+  'masterArena.switch.sectionAria': 'Cambio rapido squadre',
+  'masterArena.switch.title': 'Cambio Rapido & Squadre Schierabili',
+  'masterArena.switch.subtitle':
+    'Seleziona con 1 clic qualsiasi Pokémon di PNG, Giocatori o Selvatici come Pokémon in azione o come bersaglio.',
+  'masterArena.switch.swapButton': 'Scambia In azione ↔ Bersaglio',
+  'masterArena.switch.npcTeamsHeading':
+    '🎭 Squadre Allenatori PNG (Subentro 1-clic)',
+  'masterArena.switch.aliveCount': '{alive}/{total} vivi',
+  'masterArena.switch.hpShort': '{hp} PS',
+  'masterArena.switch.alreadyTargetTitle': 'Già selezionato come Bersaglio',
+  'masterArena.switch.actingActive': 'In azione',
+  'masterArena.switch.setActing': '🎯 In azione',
+  'masterArena.switch.alreadyActingTitle': 'Già selezionato In azione',
+  'masterArena.switch.targetActive': 'Bersaglio',
+  'masterArena.switch.deployKo': 'Schiera (KO)',
+  'masterArena.switch.setTarget': '⊕ Bersaglio',
+  'masterArena.switch.addAllyAria': 'Aggiungi {name} come Alleato',
+  'masterArena.switch.addAllyButton': '+ Alleato',
+  'masterArena.switch.addFoeAria': 'Aggiungi {name} come Avversario',
+  'masterArena.switch.addFoeButton': '+ Avversario',
+  'masterArena.switch.wildGroupHeading': '🌿 Selvatici',
+
   // Arena Combat Helpers
   'arena.helpers.trainerFallback': 'Allenatore',
   'arena.helpers.wildLabel': 'Selvatico',

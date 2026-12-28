@@ -1,7 +1,9 @@
 import type {
   AttributeOrTraitKey,
   ContestCategory,
+  CoverLevel,
   EntryHazardId,
+  EnvChallengeId,
   ItemCategory,
   MoveCategory,
   MoveTarget,
@@ -209,6 +211,148 @@ export const SCREEN_LABELS: Record<ScreenId, BilingualLabel> = {
     en: 'Light Screen (−1 Spec.)',
   },
   'aurora-veil': { it: 'Velaurora (−1 Tutti)', en: 'Aurora Veil (−1 All)' },
+};
+
+export const COVER_LABELS: Record<CoverLevel, BilingualLabel> = {
+  none: { it: 'Nessun Riparo', en: 'No Cover' },
+  quarter: { it: 'Riparo 1/4 (+1 Dif)', en: '1/4 Cover (+1 Def)' },
+  half: { it: 'Riparo 1/2 (+2 Dif)', en: '1/2 Cover (+2 Def)' },
+  threeQuarters: { it: 'Riparo 3/4 (+3 Dif)', en: '3/4 Cover (+3 Def)' },
+  full: { it: 'Riparo Completo (Blocco)', en: 'Full Cover (Block)' },
+};
+
+export const ENV_CHALLENGE_LABELS: Record<EnvChallengeId, BilingualLabel> = {
+  none: {
+    it: 'Nessuna Sfida Ambientale',
+    en: 'No Environmental Challenge',
+  },
+  'enchanted-flowers': {
+    it: 'Fiori Incantevoli',
+    en: 'Enchanted Flowers',
+  },
+  sewer: {
+    it: 'Fogna / Discarica',
+    en: 'Sewer / Junkyard',
+  },
+  'dense-jungle': {
+    it: 'Giungla Fitta',
+    en: 'Dense Jungle',
+  },
+  'elevated-platforms': {
+    it: 'Piattaforme Elevate',
+    en: 'Elevated Platforms',
+  },
+  sprinklers: {
+    it: 'Irrigatori',
+    en: 'Sprinklers',
+  },
+  'fog-darkness': {
+    it: 'Nebbia / Oscurità',
+    en: 'Fog / Darkness',
+  },
+  mud: {
+    it: 'Fango',
+    en: 'Mud',
+  },
+  underwater: {
+    it: "Sott'acqua",
+    en: 'Underwater',
+  },
+  'on-fire': {
+    it: 'Al Fuoco!',
+    en: 'On Fire!',
+  },
+  'electric-discharges': {
+    it: 'Scariche Elettriche',
+    en: 'Electric Discharges',
+  },
+  'pokemon-graveyard': {
+    it: 'Cimitero Pokémon',
+    en: 'Pokémon Graveyard',
+  },
+  minefield: {
+    it: 'Campo Minato',
+    en: 'Minefield',
+  },
+  'healing-zones': {
+    it: 'Zone di Cura',
+    en: 'Healing Zones',
+  },
+  'shattered-world': {
+    it: 'Mondo Infranto',
+    en: 'Shattered World',
+  },
+  'final-destination': {
+    it: 'Destinazione Finale',
+    en: 'Final Destination',
+  },
+};
+
+export const ENV_CHALLENGE_EFFECTS: Record<EnvChallengeId, BilingualLabel> = {
+  none: {
+    it: 'Campo standard senza pericoli ambientali.',
+    en: 'Standard field with no environmental hazards.',
+  },
+  'enchanted-flowers': {
+    it: 'Petali protettivi: blocca la Schivata (override Master) e riduce di 2 i danni subiti.',
+    en: 'Protective petals: blocks Evade (GM override) and reduces damage taken by 2.',
+  },
+  sewer: {
+    it: 'Miasmi tossici: a fine round 3 Dadi Opp. di Veleno (immuni Veleno/Acciaio).',
+    en: 'Toxic fumes: at end of round roll 3 Chance Dice for Poison (Poison/Steel immune).',
+  },
+  'dense-jungle': {
+    it: 'Fogliame fitto: +2 dadi alle prove di Furtività e Natura (nessuna penalità alle mosse a distanza).',
+    en: 'Thick foliage: +2 dice to Stealth and Nature checks (no penalty to ranged moves).',
+  },
+  'elevated-platforms': {
+    it: 'Equilibrio precario: a fine round i Pokémon non Volante fanno una prova Destrezza + Atletica (1 succ.) o subiscono 2 Danni Neutrali.',
+    en: 'Precarious footing: at end of round non-Flying Pokémon roll Dexterity + Athletic (1 success) or take 2 Neutral Damage.',
+  },
+  sprinklers: {
+    it: 'Acqua continua: tutti i Pokémon in campo sono considerati di Tipo Acqua per la Scena.',
+    en: 'Constant water: all Pokémon on the field are treated as Water-type for the Scene.',
+  },
+  'fog-darkness': {
+    it: 'Visibilità ridotta: tutte le Mosse hanno Bassa Precisione 1 (override Master disponibile).',
+    en: 'Reduced visibility: all Moves have Low Accuracy 1 (GM override available).',
+  },
+  mud: {
+    it: 'Terreno paludoso: −1 Destrezza e bloccati sul posto per tutti i Pokémon che toccano terra (override Master disponibile).',
+    en: 'Boggy ground: −1 Dexterity and rooted in place for all grounded Pokémon (GM override available).',
+  },
+  underwater: {
+    it: "Immersione: a fine round i Pokémon che non respirano sott'acqua tirano Vitalità (difficoltà +2 ogni round); chi fallisce Sviene immediatamente.",
+    en: 'Submerged: at end of round Pokémon unable to breathe underwater roll Vitality (difficulty +2 each round); failure causes immediate Fainting.',
+  },
+  'on-fire': {
+    it: 'Fiamme divampanti: a fine round 3 Dadi Opp. di Bruciatura di 2° grado a ogni Pokémon (immuni Fuoco).',
+    en: 'Raging flames: at end of round roll 3 Chance Dice for 2nd-degree Burn on every Pokémon (Fire immune).',
+  },
+  'electric-discharges': {
+    it: 'Aria elettrizzata: le Mosse di Tipo Elettro ottengono +1 Dado aggiuntivo ai danni.',
+    en: 'Charged air: Electric-type Moves gain +1 extra Die to damage.',
+  },
+  'pokemon-graveyard': {
+    it: 'Atmosfera spettrale: +2 Dadi ai tiri di Intimidire; i Pokémon non Spettro ottengono Fugafacile.',
+    en: 'Eerie atmosphere: +2 Dice to Intimidate rolls; non-Ghost Pokémon gain Run Away.',
+  },
+  minefield: {
+    it: 'Trappole esplosive: un Pokémon appena entrato in Campo subisce 1 Danno Neutrale (override Master disponibile).',
+    en: 'Explosive traps: a Pokémon entering the Field takes 1 Neutral Damage (GM override available).',
+  },
+  'healing-zones': {
+    it: "Punti rigenerativi: un Pokémon può spendere un'Azione per recuperare 2 PS o curare un Problema di Stato.",
+    en: 'Restorative spots: a Pokémon may spend an Action to recover 2 HP or cure a Status Ailment.',
+  },
+  'shattered-world': {
+    it: 'Distorsione spaziale: il bersaglio di ogni Mossa viene scelto casualmente tra tutti i Pokémon in campo (override Master disponibile).',
+    en: 'Spatial distortion: each Move target is chosen randomly among all Pokémon on the field (GM override available).',
+  },
+  'final-destination': {
+    it: 'Duello puro: non si possono usare Strumenti né le Manovre di Schivata o Scontro (override Master disponibile).',
+    en: 'Pure duel: Items and Evade or Clash Maneuvers cannot be used (GM override available).',
+  },
 };
 
 export const TRANSFORMATION_LABELS: Record<TransformationKind, BilingualLabel> =
@@ -469,6 +613,27 @@ export function getLocalizedScreenLabel(
   lang: AppLanguage = getLanguage(),
 ): string {
   return resolveLabel(SCREEN_LABELS, screen, lang);
+}
+
+export function getLocalizedCoverLabel(
+  cover: CoverLevel | string,
+  lang: AppLanguage = getLanguage(),
+): string {
+  return resolveLabel(COVER_LABELS, cover, lang);
+}
+
+export function getLocalizedEnvChallengeLabel(
+  challenge: EnvChallengeId | string,
+  lang: AppLanguage = getLanguage(),
+): string {
+  return resolveLabel(ENV_CHALLENGE_LABELS, challenge, lang);
+}
+
+export function getLocalizedEnvChallengeEffect(
+  challenge: EnvChallengeId | string,
+  lang: AppLanguage = getLanguage(),
+): string {
+  return resolveLabel(ENV_CHALLENGE_EFFECTS, challenge, lang);
 }
 
 export function getLocalizedTransformationLabel(

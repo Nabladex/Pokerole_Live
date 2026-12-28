@@ -455,8 +455,8 @@ describe('Requirement 1: Master Reset 2-step confirmation guard', () => {
   });
 
   it('guards Reset Arena with 2-step confirmation in MasterControlsTab without immediate reset', () => {
-    expect(masterControlsTabSource).toContain('Conferma Reset');
-    expect(masterControlsTabSource).toContain('Annulla');
+    expect(masterControlsTabSource).toContain("t('masterArena.confirmReset')");
+    expect(masterControlsTabSource).toContain("t('common.cancel')");
     expect(masterControlsTabSource).not.toMatch(
       /onClick=\{handleResetEncounterUnified\}/,
     );
@@ -754,7 +754,7 @@ describe('Compact mobile chrome with desktop-only stadium and single-home contro
   });
 
   it('keeps Scambia in MasterSwitchTab and removes duplicated Chiudi Round from MasterActionsTab', () => {
-    expect(masterSwitchTabSource).toContain('Scambia In azione ↔ Bersaglio');
+    expect(masterSwitchTabSource).toContain("t('masterArena.switch.swapButton')");
 
     const actionsHtml = renderToStaticMarkup(
       <MasterActionsTab

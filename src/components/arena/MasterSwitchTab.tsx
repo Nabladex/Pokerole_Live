@@ -1,9 +1,10 @@
 import { memo, useMemo } from 'react';
 import { ArrowLeftRight } from 'lucide-react';
 import {
-  RANK_CONFIGS,
-  STATUS_LABELS_IT,
-} from '../../engine';
+  getLocalizedRankLabel,
+  getLocalizedStatusLabel,
+  useI18n,
+} from '../../i18n';
 import { makeCombatantRef } from '../../services/roomHelpers';
 import {
   HpHeartIcon,
@@ -18,6 +19,7 @@ export const MasterSwitchTab = memo(function MasterSwitchTab({
 }: {
   ctx: MasterSwitchTabCtx;
 }) {
+  const { lang, t } = useI18n();
   const {
     swapArenaCombatants,
     swapRoomCombatants,
@@ -53,18 +55,17 @@ export const MasterSwitchTab = memo(function MasterSwitchTab({
     <>
       {/* TAB 2 — Cambio Rapido Squadre PNG, Giocatori & Selvatici */}
         <section
-          aria-label="Cambio rapido squadre"
+          aria-label={t('masterArena.switch.sectionAria')}
           className="pr-card space-y-4 p-4 text-xs"
         >
           <div className="flex flex-wrap items-center justify-between gap-2">
             <div>
               <h2 className="font-display flex items-center gap-1.5 text-sm font-bold text-[var(--pr-text)]">
                 <PokeballIcon size={15} className="text-[var(--pr-accent-crimson-text)]" />
-                <span>Cambio Rapido &amp; Squadre Schierabili</span>
+                <span>{t('masterArena.switch.title')}</span>
               </h2>
               <p className="text-[11px] text-[var(--pr-text-muted)]">
-                Seleziona con 1 clic qualsiasi Pokémon di PNG, Giocatori o
-                Selvatici come Pokémon in azione o come bersaglio.
+                {t('masterArena.switch.subtitle')}
               </p>
             </div>
             <button
@@ -79,14 +80,14 @@ export const MasterSwitchTab = memo(function MasterSwitchTab({
               className="inline-flex items-center gap-1.5 rounded-lg border border-[var(--pr-accent-gold)]/50 bg-[var(--pr-chip-gold-bg)] px-3 py-1.5 text-xs font-bold text-[var(--pr-accent-gold-text)] hover:bg-[var(--pr-accent-gold)]/25"
             >
               <ArrowLeftRight className="h-3.5 w-3.5" aria-hidden="true" />
-              <span>Scambia In azione ↔ Bersaglio</span>
+              <span>{t('masterArena.switch.swapButton')}</span>
             </button>
           </div>
 
           {activeNpcRoster.length > 0 && (
             <div className="space-y-2">
               <div className="text-[11px] font-bold uppercase tracking-wider text-[var(--pr-accent-violet)]">
-                🎭 Squadre Allenatori PNG (Subentro 1-clic)
+                {t('masterArena.switch.npcTeamsHeading')}
               </div>
               <div className="grid grid-cols-1 gap-2.5 md:grid-cols-2">
                 {activeNpcRoster.map((npc) => (
@@ -99,15 +100,15 @@ export const MasterSwitchTab = memo(function MasterSwitchTab({
                         {npc.name}
                       </span>
                       <span className="font-mono-num text-[10px] text-[var(--pr-text-muted)]">
-                        {
-                          npc.team.filter((p) => {
+                        {t('masterArena.switch.aliveCount', {
+                          alive: npc.team.filter((p) => {
                             const npRefId = isLive
                               ? makeCombatantRef('wild', p.instanceId)
                               : p.instanceId;
                             return (combatantsById[npRefId] ?? p).currentHp > 0;
-                          }).length
-                        }
-                        /{npc.team.length} vivi
+                          }).length,
+                          total: npc.team.length,
+                        })}
                       </span>
                     </div>
                     <div className="space-y-1.5">
@@ -123,6 +124,10 @@ export const MasterSwitchTab = memo(function MasterSwitchTab({
                           isMultiFormat &&
                           !activeFieldIds.has(npRefId) &&
                           Boolean(combatantsById[npRefId]);
+                        const displayName = formatCombatantDisplayName(
+                          liveMon,
+                          true,
+                        );
                         return (
                           <div
                             key={`switch-npc-mon-${np.instanceId}`}
@@ -130,27 +135,31 @@ export const MasterSwitchTab = memo(function MasterSwitchTab({
                           >
                             <div className="flex min-w-0 flex-wrap items-center gap-1.5">
                               <span className="font-semibold text-[var(--pr-text)]">
-                                {formatCombatantDisplayName(liveMon, true)}
+                                {displayName}
                               </span>
                               <span className="font-mono-num inline-flex items-center gap-0.5 text-[10px] text-[var(--pr-text-muted)]">
                                 <HpHeartIcon size={10} className="text-[var(--pr-accent-crimson-text)]" />
-                                {liveMon.currentHp} PS ·{' '}
-                                {RANK_CONFIGS[liveMon.rank].nameIt}
+                                {t('masterArena.switch.hpShort', {
+                                  hp: liveMon.currentHp,
+                                })}{' '}
+                                · {getLocalizedRankLabel(liveMon.rank, lang)}
                               </span>
                               {liveMon.statuses.slice(0, 2).map((st) => (
                                 <span
                                   key={st.id}
-                                  title={STATUS_LABELS_IT[st.id]}
+                                  title={getLocalizedStatusLabel(st.id, lang)}
                                   className="inline-flex items-center gap-0.5 rounded bg-[var(--pr-chip-violet-bg)] px-1 py-0.5 text-[9px] font-bold text-[var(--pr-accent-violet-text)]"
                                 >
                                   <StatusIcon status={st.id} size={10} />
-                                  {STATUS_LABELS_IT[st.id]}
+                                  {getLocalizedStatusLabel(st.id, lang)}
                                 </span>
                               ))}
                               {liveMon.statuses.length > 2 && (
                                 <span
                                   title={liveMon.statuses
-                                    .map((s) => STATUS_LABELS_IT[s.id])
+                                    .map((s) =>
+                                      getLocalizedStatusLabel(s.id, lang),
+                                    )
                                     .join(', ')}
                                   className="inline-flex items-center rounded bg-[var(--pr-chip-violet-bg)] px-1 py-0.5 text-[9px] font-bold text-[var(--pr-accent-violet-text)]"
                                 >
@@ -164,7 +173,7 @@ export const MasterSwitchTab = memo(function MasterSwitchTab({
                                 disabled={isInAction || isTarget}
                                 title={
                                   isTarget
-                                    ? 'Già selezionato come Bersaglio'
+                                    ? t('masterArena.switch.alreadyTargetTitle')
                                     : undefined
                                 }
                                 onClick={() => {
@@ -176,14 +185,16 @@ export const MasterSwitchTab = memo(function MasterSwitchTab({
                                 }}
                                 className="pr-btn-compact rounded bg-[var(--pr-chip-gold-bg)] px-2 py-0.5 text-[10px] font-bold text-[var(--pr-accent-gold-text)] hover:bg-[var(--pr-accent-gold)]/90 hover:text-[var(--pr-on-gold)] disabled:opacity-45"
                               >
-                                {isInAction ? 'In azione' : '🎯 In azione'}
+                                {isInAction
+                                  ? t('masterArena.switch.actingActive')
+                                  : t('masterArena.switch.setActing')}
                               </button>
                               <button
                                 type="button"
                                 disabled={isTarget || isInAction}
                                 title={
                                   isInAction
-                                    ? 'Già selezionato In azione'
+                                    ? t('masterArena.switch.alreadyActingTitle')
                                     : undefined
                                 }
                                 onClick={() => {
@@ -196,33 +207,37 @@ export const MasterSwitchTab = memo(function MasterSwitchTab({
                                 className="pr-btn-compact rounded bg-[var(--pr-chip-sky-bg)] px-2 py-0.5 text-[10px] font-bold text-[var(--pr-accent-sky-text)] hover:bg-[var(--pr-accent-sky)]/90 hover:text-[var(--pr-on-sky)] disabled:opacity-45"
                               >
                                 {isTarget
-                                  ? 'Bersaglio'
+                                  ? t('masterArena.switch.targetActive')
                                   : isKo
-                                    ? 'Schiera (KO)'
-                                    : '⊕ Bersaglio'}
+                                    ? t('masterArena.switch.deployKo')
+                                    : t('masterArena.switch.setTarget')}
                               </button>
                               {canQuickAddNpc && canAddAlly && (
                                 <button
                                   type="button"
-                                  aria-label={`Aggiungi ${formatCombatantDisplayName(liveMon, true)} come Alleato`}
+                                  aria-label={t('masterArena.switch.addAllyAria', {
+                                    name: displayName,
+                                  })}
                                   onClick={() =>
                                     handleAddSlotToSide('ally', npRefId)
                                   }
                                   className="pr-btn-compact rounded border border-[var(--pr-accent-emerald)]/45 bg-[var(--pr-chip-emerald-bg)] px-2 py-0.5 text-[10px] font-bold text-[var(--pr-accent-emerald-text)] hover:bg-[var(--pr-accent-emerald)] hover:text-[var(--pr-on-emerald)]"
                                 >
-                                  + Alleato
+                                  {t('masterArena.switch.addAllyButton')}
                                 </button>
                               )}
                               {canQuickAddNpc && canAddFoe && (
                                 <button
                                   type="button"
-                                  aria-label={`Aggiungi ${formatCombatantDisplayName(liveMon, true)} come Avversario`}
+                                  aria-label={t('masterArena.switch.addFoeAria', {
+                                    name: displayName,
+                                  })}
                                   onClick={() =>
                                     handleAddSlotToSide('foe', npRefId)
                                   }
                                   className="pr-btn-compact rounded border border-[var(--pr-accent-crimson)]/45 bg-[var(--pr-chip-crimson-bg)] px-2 py-0.5 text-[10px] font-bold text-[var(--pr-accent-crimson-text)] hover:bg-[var(--pr-accent-crimson)] hover:text-[var(--pr-on-crimson)]"
                                 >
-                                  + Avversario
+                                  {t('masterArena.switch.addFoeButton')}
                                 </button>
                               )}
                             </div>
@@ -246,7 +261,9 @@ export const MasterSwitchTab = memo(function MasterSwitchTab({
                 className="pr-panel-inset space-y-1.5 p-3"
               >
                 <div className="text-[11px] font-bold uppercase tracking-wider text-[var(--pr-text-muted)]">
-                  {group.key === 'wild' ? '🌿 Selvatici' : `👤 ${group.label}`}
+                  {group.key === 'wild'
+                    ? t('masterArena.switch.wildGroupHeading')
+                    : `👤 ${group.label}`}
                 </div>
                 <div className="space-y-1">
                   {group.items.map((item) => {
@@ -256,6 +273,7 @@ export const MasterSwitchTab = memo(function MasterSwitchTab({
                     const isTarget = defenderRefId === refId;
                     const canQuickAdd =
                       isMultiFormat && !activeFieldIds.has(refId);
+                    const displayName = formatCombatantDisplayName(mon);
                     return (
                       <div
                         key={`switch-item-${refId}`}
@@ -263,26 +281,28 @@ export const MasterSwitchTab = memo(function MasterSwitchTab({
                       >
                         <div className="flex min-w-0 flex-wrap items-center gap-1.5">
                           <span className="font-semibold text-[var(--pr-text)]">
-                            {formatCombatantDisplayName(mon)}
+                            {displayName}
                           </span>
                           <span className="font-mono-num inline-flex items-center gap-0.5 text-[10px] text-[var(--pr-text-muted)]">
                             <HpHeartIcon size={10} className="text-[var(--pr-accent-crimson-text)]" />
-                            {mon.currentHp} PS
+                            {t('masterArena.switch.hpShort', {
+                              hp: mon.currentHp,
+                            })}
                           </span>
                           {mon.statuses.slice(0, 2).map((st) => (
                             <span
                               key={st.id}
-                              title={STATUS_LABELS_IT[st.id]}
+                              title={getLocalizedStatusLabel(st.id, lang)}
                               className="inline-flex items-center gap-0.5 rounded bg-[var(--pr-chip-violet-bg)] px-1 py-0.5 text-[9px] font-bold text-[var(--pr-accent-violet-text)]"
                             >
                               <StatusIcon status={st.id} size={10} />
-                              {STATUS_LABELS_IT[st.id]}
+                              {getLocalizedStatusLabel(st.id, lang)}
                             </span>
                           ))}
                           {mon.statuses.length > 2 && (
                             <span
                               title={mon.statuses
-                                .map((s) => STATUS_LABELS_IT[s.id])
+                                .map((s) => getLocalizedStatusLabel(s.id, lang))
                                 .join(', ')}
                               className="inline-flex items-center rounded bg-[var(--pr-chip-violet-bg)] px-1 py-0.5 text-[9px] font-bold text-[var(--pr-accent-violet-text)]"
                             >
@@ -296,7 +316,7 @@ export const MasterSwitchTab = memo(function MasterSwitchTab({
                             disabled={isInAction || isTarget}
                             title={
                               isTarget
-                                ? 'Già selezionato come Bersaglio'
+                                ? t('masterArena.switch.alreadyTargetTitle')
                                 : undefined
                             }
                             onClick={() =>
@@ -304,14 +324,16 @@ export const MasterSwitchTab = memo(function MasterSwitchTab({
                             }
                             className="pr-btn-compact rounded bg-[var(--pr-chip-gold-bg)] px-2 py-0.5 text-[10px] font-bold text-[var(--pr-accent-gold-text)] hover:bg-[var(--pr-accent-gold)]/90 hover:text-[var(--pr-on-gold)] disabled:opacity-45"
                           >
-                            {isInAction ? 'In azione' : '🎯 In azione'}
+                            {isInAction
+                              ? t('masterArena.switch.actingActive')
+                              : t('masterArena.switch.setActing')}
                           </button>
                           <button
                             type="button"
                             disabled={isTarget || isInAction}
                             title={
                               isInAction
-                                ? 'Già selezionato In azione'
+                                ? t('masterArena.switch.alreadyActingTitle')
                                 : undefined
                             }
                             onClick={() =>
@@ -319,26 +341,32 @@ export const MasterSwitchTab = memo(function MasterSwitchTab({
                             }
                             className="pr-btn-compact rounded bg-[var(--pr-chip-sky-bg)] px-2 py-0.5 text-[10px] font-bold text-[var(--pr-accent-sky-text)] hover:bg-[var(--pr-accent-sky)]/90 hover:text-[var(--pr-on-sky)] disabled:opacity-45"
                           >
-                            {isTarget ? 'Bersaglio' : '⊕ Bersaglio'}
+                            {isTarget
+                              ? t('masterArena.switch.targetActive')
+                              : t('masterArena.switch.setTarget')}
                           </button>
                           {canQuickAdd && canAddAlly && (
                             <button
                               type="button"
-                              aria-label={`Aggiungi ${formatCombatantDisplayName(mon)} come Alleato`}
+                              aria-label={t('masterArena.switch.addAllyAria', {
+                                name: displayName,
+                              })}
                               onClick={() => handleAddSlotToSide('ally', refId)}
                               className="pr-btn-compact rounded border border-[var(--pr-accent-emerald)]/45 bg-[var(--pr-chip-emerald-bg)] px-2 py-0.5 text-[10px] font-bold text-[var(--pr-accent-emerald-text)] hover:bg-[var(--pr-accent-emerald)] hover:text-[var(--pr-on-emerald)]"
                             >
-                              + Alleato
+                              {t('masterArena.switch.addAllyButton')}
                             </button>
                           )}
                           {canQuickAdd && canAddFoe && (
                             <button
                               type="button"
-                              aria-label={`Aggiungi ${formatCombatantDisplayName(mon)} come Avversario`}
+                              aria-label={t('masterArena.switch.addFoeAria', {
+                                name: displayName,
+                              })}
                               onClick={() => handleAddSlotToSide('foe', refId)}
                               className="pr-btn-compact rounded border border-[var(--pr-accent-crimson)]/45 bg-[var(--pr-chip-crimson-bg)] px-2 py-0.5 text-[10px] font-bold text-[var(--pr-accent-crimson-text)] hover:bg-[var(--pr-accent-crimson)] hover:text-[var(--pr-on-crimson)]"
                             >
-                              + Avversario
+                              {t('masterArena.switch.addFoeButton')}
                             </button>
                           )}
                         </div>
