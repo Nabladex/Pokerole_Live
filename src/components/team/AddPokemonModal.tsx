@@ -8,6 +8,7 @@ import {
   getLocalizedSpeciesName,
   useI18n,
 } from '../../i18n';
+import { getLocalizedSubtreeLangProps } from '../../i18n/unlocalizedLang';
 import type { RankId } from '../../types';
 import { PokeballIcon } from '../icons';
 import { SpeciesPicker } from '../SpeciesPicker';
@@ -20,6 +21,7 @@ interface AddPokemonModalProps {
 
 export function AddPokemonModal({ ctx, data }: AddPokemonModalProps) {
   const { lang, t } = useI18n();
+  const localizedLangProps = getLocalizedSubtreeLangProps(lang);
   const {
     addDialogRef,
     addTitleId,
@@ -42,6 +44,7 @@ export function AddPokemonModal({ ctx, data }: AddPokemonModalProps) {
     <>
       {/* Add Pokémon Modal */}
       <dialog
+        {...localizedLangProps}
         ref={addDialogRef}
         aria-labelledby={addTitleId}
         onCancel={handleAddDialogCancel}

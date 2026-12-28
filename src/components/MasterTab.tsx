@@ -4,6 +4,7 @@ import {
   getLocalizedSceneEnvironmentLabel,
   getLocalizedTimeOfDayLabel,
   useI18n,
+  useItalianFallbackLangProps,
 } from '../i18n';
 import { useRoomStore } from '../store/useRoomStore';
 import salamenceSketchImg from '../assets/corebook/sketches/salamence.webp';
@@ -115,6 +116,7 @@ const MASTER_TAB_INACTIVE_CLASS =
 
 export function MasterTab({ data }: MasterTabProps) {
   const { lang, t } = useI18n();
+  const italianFallbackLangProps = useItalianFallbackLangProps();
   const ctrl = useMasterTabController(data);
   const {
     setAccordionRef,
@@ -265,6 +267,7 @@ export function MasterTab({ data }: MasterTabProps) {
               tabId="clock"
               activeTab={sceneSubTab}
               className="space-y-4"
+              {...italianFallbackLangProps}
             >
               <SceneClockPanel {...ctrl} />
             </TabPanel>
@@ -274,6 +277,7 @@ export function MasterTab({ data }: MasterTabProps) {
               tabId="extended"
               activeTab={sceneSubTab}
               className="space-y-4"
+              {...italianFallbackLangProps}
             >
               <SceneExtendedPanel {...ctrl} />
             </TabPanel>
@@ -283,6 +287,7 @@ export function MasterTab({ data }: MasterTabProps) {
               tabId="journal"
               activeTab={sceneSubTab}
               className="space-y-4"
+              {...italianFallbackLangProps}
             >
               <SceneJournalPanel {...ctrl} />
             </TabPanel>
@@ -383,6 +388,7 @@ export function MasterTab({ data }: MasterTabProps) {
               tabId="manual"
               activeTab={wildSubTab}
               className="space-y-4"
+              {...italianFallbackLangProps}
             >
               <WildManualPanel {...ctrl} />
             </TabPanel>
@@ -392,6 +398,7 @@ export function MasterTab({ data }: MasterTabProps) {
               tabId="habitat"
               activeTab={wildSubTab}
               className="space-y-4"
+              {...italianFallbackLangProps}
             >
               <WildHabitatPanel {...ctrl} />
             </TabPanel>
@@ -401,6 +408,7 @@ export function MasterTab({ data }: MasterTabProps) {
               tabId="saved"
               activeTab={wildSubTab}
               className="space-y-4"
+              {...italianFallbackLangProps}
             >
               <WildSavedPanel {...ctrl} />
             </TabPanel>
@@ -502,6 +510,7 @@ export function MasterTab({ data }: MasterTabProps) {
               idPrefix={`${tabIdPrefix}-npc`}
               tabId="roster"
               activeTab={npcSubTab}
+              {...italianFallbackLangProps}
             >
               <NpcRosterPanel {...ctrl} />
             </TabPanel>
@@ -510,6 +519,7 @@ export function MasterTab({ data }: MasterTabProps) {
               idPrefix={`${tabIdPrefix}-npc`}
               tabId="editor"
               activeTab={npcSubTab}
+              {...italianFallbackLangProps}
             >
               <NpcEditorPanel {...ctrl} />
             </TabPanel>
@@ -614,6 +624,7 @@ export function MasterTab({ data }: MasterTabProps) {
               tabId="requests"
               activeTab={toolkitSubTab}
               className="space-y-4"
+              {...italianFallbackLangProps}
             >
               <ToolkitRequestsPanel {...ctrl} />
             </TabPanel>
@@ -623,6 +634,7 @@ export function MasterTab({ data }: MasterTabProps) {
               tabId="generators"
               activeTab={toolkitSubTab}
               className="space-y-4"
+              {...italianFallbackLangProps}
             >
               <ToolkitGeneratorsPanel {...ctrl} />
             </TabPanel>
@@ -632,6 +644,7 @@ export function MasterTab({ data }: MasterTabProps) {
               tabId="backup"
               activeTab={toolkitSubTab}
               className="space-y-4"
+              {...italianFallbackLangProps}
             >
               <ToolkitBackupPanel {...ctrl} />
             </TabPanel>

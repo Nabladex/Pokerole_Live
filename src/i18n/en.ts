@@ -8,6 +8,11 @@ export const enMessages: Record<TranslationKey, string> = {
   'lang.italian': 'Italian',
   'lang.english': 'English',
 
+  // Theme
+  'theme.switchLabel': 'Switch between Light Mode and Dark Mode',
+  'theme.switchToLight': 'Active theme: Dark Mode (click for Light Mode)',
+  'theme.switchToDark': 'Active theme: Light Mode (click for Dark Mode)',
+
   // Common
   'common.close': 'Close',
   'common.cancel': 'Cancel',
