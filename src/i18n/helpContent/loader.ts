@@ -70,21 +70,6 @@ export function loadHelpContent(
   return requestPromise;
 }
 
-export function setHelpContentForTests(
-  lang: AppLanguage,
-  bundle: HelpContentBundle | null,
-): void {
-  loaderEpoch += 1;
-  delete inflight[lang];
-  if (bundle === null) {
-    delete cache[lang];
-  } else {
-    cache[lang] = bundle;
-  }
-  helpContentVersion += 1;
-  notifyListeners();
-}
-
 export function resetHelpContentForTests(): void {
   loaderEpoch += 1;
   delete inflight.it;

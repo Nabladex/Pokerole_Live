@@ -298,7 +298,3 @@ export function useMasterArenaDerivedState(derived: ArenaDerivedState) {
     attackerHeldWarnings,
   };
 }
-
-export type MasterArenaDerivedState = ReturnType<
-  typeof useMasterArenaDerivedState
->;

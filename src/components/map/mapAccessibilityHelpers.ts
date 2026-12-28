@@ -29,7 +29,7 @@ export type RulerPhase = 'idle' | 'dragging' | 'anchored' | 'locked';
 export const RULER_DRAG_THRESHOLD_PX = 4;
 
 export const DEFAULT_CURSOR_SCROLL_PADDING_PX = 48;
-export const CURSOR_TOP_BADGE_CLEARANCE_PX = 24;
+const CURSOR_TOP_BADGE_CLEARANCE_PX = 24;
 export const KEYBOARD_PAN_STEP_PX = 80;
 export const KEYBOARD_PAN_SHIFT_MULTIPLIER = 3;
 

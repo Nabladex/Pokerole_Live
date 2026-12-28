@@ -7,7 +7,6 @@ import type {
   CombatLogEntry,
   DetailedStatModifiers,
   EntryHazardId,
-  MasterBattleOptions,
   PendingEntryAbilityPrompt,
   PendingReactionPrompt,
   PokemonInstance,
@@ -133,16 +132,6 @@ export const CLEARABLE_NON_OWNED_COMBAT_SAFE_POKEMON_KEYS: ReadonlySet<string> =
       (k) => k !== 'currentHp' && k !== 'currentWill' && k !== 'statuses',
     ),
   );
-
-export const MASTER_BATTLE_OPTION_KEYS: ReadonlyArray<
-  keyof MasterBattleOptions
-> = [
-  'allowFreeTransformations',
-  'dynamaxSpotActive',
-  'hideMoveEffectiveness',
-  'freePokeballs',
-  'lockManualPokedexAdd',
-];
 
 export const PLAYER_ALLOWED_COMBAT_HIT_BATTLEFIELD_KEYS: ReadonlySet<
   keyof BattlefieldState
@@ -325,7 +314,7 @@ export const PLAYER_ALLOWED_LIVE_BATTLE_PATCH_KEYS: ReadonlySet<
   'useZMoveNext',
 ]);
 
-export const FORBIDDEN_LIVE_BATTLE_PATCH_KEYS: ReadonlySet<string> = new Set([
+const FORBIDDEN_LIVE_BATTLE_PATCH_KEYS: ReadonlySet<string> = new Set([
   '__proto__',
   'constructor',
   'prototype',

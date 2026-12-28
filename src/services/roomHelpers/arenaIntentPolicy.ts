@@ -14,7 +14,7 @@ export {
   isAllowedPlayerBattlefieldPatchInRoomDoc,
 };
 
-export const PLAYER_NON_OWNED_COMBAT_SAFE_KEY_SET: ReadonlySet<string> =
+const PLAYER_NON_OWNED_COMBAT_SAFE_KEY_SET: ReadonlySet<string> =
   new Set<string>(PLAYER_NON_OWNED_COMBAT_SAFE_KEYS);
 
 /**

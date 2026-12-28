@@ -51,7 +51,7 @@ export function getPendingInspectorPokemonKey(playerId: string): string | null {
     : null;
 }
 
-export function sortRoomParticipants(
+function sortRoomParticipants(
   roomPlayers: Record<string, RoomPlayerEntry> | undefined,
 ): RoomPlayerEntry[] {
   if (!roomPlayers) return [];

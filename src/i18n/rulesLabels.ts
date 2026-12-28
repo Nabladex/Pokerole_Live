@@ -424,7 +424,7 @@ export const STAT_MODIFIER_LABELS: Record<keyof StatModifiers, BilingualLabel> =
     accuracy: { it: 'Precisione', en: 'Accuracy' },
   };
 
-export const STATUS_SHORT_LABELS: Record<StatusAilmentId, BilingualLabel> = {
+const STATUS_SHORT_LABELS: Record<StatusAilmentId, BilingualLabel> = {
   burn1: { it: 'BRU', en: 'BRN' },
   burn2: { it: 'BRU 2', en: 'BRN 2' },
   burn3: { it: 'BRU 3', en: 'BRN 3' },
@@ -438,7 +438,7 @@ export const STATUS_SHORT_LABELS: Record<StatusAilmentId, BilingualLabel> = {
   disabled: { it: 'INI', en: 'DIS' },
 };
 
-export const STAT_MODIFIER_SHORT_LABELS: Record<
+const STAT_MODIFIER_SHORT_LABELS: Record<
   keyof StatModifiers,
   BilingualLabel
 > = {
@@ -450,12 +450,12 @@ export const STAT_MODIFIER_SHORT_LABELS: Record<
   accuracy: { it: 'Prec', en: 'Acc' },
 };
 
-export const DYNAMAX_BARRIER_LABEL: BilingualLabel = {
+const DYNAMAX_BARRIER_LABEL: BilingualLabel = {
   it: 'Dynabarriera',
   en: 'Max Guard',
 };
 
-export const DYNAMAX_MOVE_LABELS: Record<PokemonType, BilingualLabel> = {
+const DYNAMAX_MOVE_LABELS: Record<PokemonType, BilingualLabel> = {
   Normal: { it: 'Dynattacco', en: 'Max Strike' },
   Fire: { it: 'Dynafiammata', en: 'Max Flare' },
   Water: { it: 'Dynaflusso', en: 'Max Geyser' },

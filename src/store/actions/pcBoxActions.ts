@@ -5,7 +5,6 @@ import {
   depositPokemonToPcBox as depositPokemonToPcBoxHelper,
   removePokemonFromPcBox,
   swapTeamAndPcBoxPokemon,
-  updatePokemonInPcBox,
   withdrawPokemonFromPcBox as withdrawPokemonFromPcBoxHelper,
   type CaughtPokemonDestination,
 } from '../../services/roomHelpers/players';
@@ -79,33 +78,9 @@ export function giftLocalPokemon(
   return { destination: res.destination };
 }
 
-export function addCapturedPokemon(
-  pokemon: PokemonInstance,
-): { destination: 'team' | 'box' } {
-  const res = addCaughtOrObtainedPokemon(pokemon);
-  return {
-    destination: res.destination === 'added_to_team' ? 'team' : 'box',
-  };
-}
-
 export function removePokemonFromBox(instanceId: string): void {
   useGameStore.setState((state) => {
     const nextBox = removePokemonFromPcBox(state.box, instanceId);
-    return {
-      box: nextBox,
-      trainer: { ...state.trainer, pcBox: nextBox },
-    };
-  });
-}
-
-export function updatePokemonInBox(
-  instanceId: string,
-  updater:
-    | Partial<PokemonInstance>
-    | ((prev: PokemonInstance) => PokemonInstance),
-): void {
-  useGameStore.setState((state) => {
-    const nextBox = updatePokemonInPcBox(state.box, instanceId, updater);
     return {
       box: nextBox,
       trainer: { ...state.trainer, pcBox: nextBox },
@@ -134,12 +109,6 @@ export function depositPokemonToPcBox(
   return { ok: true };
 }
 
-export function movePokemonToBox(
-  instanceId: string,
-): { ok: boolean; reason?: string } {
-  return depositPokemonToPcBox(instanceId);
-}
-
 export function withdrawPokemonFromPcBox(
   instanceId: string,
 ): { ok: boolean; reason?: string } {
@@ -155,12 +124,6 @@ export function withdrawPokemonFromPcBox(
     selectedTeamId: instanceId,
   });
   return { ok: true };
-}
-
-export function movePokemonToTeam(
-  instanceId: string,
-): { ok: boolean; reason?: string } {
-  return withdrawPokemonFromPcBox(instanceId);
 }
 
 export function swapTeamAndPcBox(

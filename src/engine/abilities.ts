@@ -323,10 +323,6 @@ export function isFullEffectBypassAbility(source?: AbilitySource): boolean {
   return ab === 'teravolt' || ab === 'turboblaze';
 }
 
-export function isMoldBreakerAbility(source?: AbilitySource): boolean {
-  return isDamageImmunityBypassAbility(source);
-}
-
 /**
  * Returns the defender's effective ability ID after accounting for opposing
  * Gas Reagente (suppresses all abilities except Gas Reagente itself per Corebook [p. 566])
@@ -680,7 +676,7 @@ const TIMERLESS_WEATHER_ENTRY_ABILITIES = new Set([
   'flusso-delta',
 ]);
 
-export const EXTREME_WEATHER_BY_ABILITY: Readonly<Record<string, WeatherId>> = {
+const EXTREME_WEATHER_BY_ABILITY: Readonly<Record<string, WeatherId>> = {
   'terra-estrema': 'harsh-sunlight',
   'mare-primordiale': 'heavy-rain',
   'flusso-delta': 'strong-winds',
