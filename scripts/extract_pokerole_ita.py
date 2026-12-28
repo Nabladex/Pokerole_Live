@@ -1384,9 +1384,15 @@ SPECIES_DEX_OVERRIDES: dict[str, int] = {
 # Normalize known PDF header typos while preserving canonical IDs for saved records.
 SPECIES_DISPLAY_NAME_OVERRIDES: dict[str, str] = {
     "mega-dampa": "Mega-Drampa",
+    "charmeleon-tipo": "Charmeleon",
+    "kangaskhan-tipo": "Kangaskhan",
+    "chandelure-tipo": "Chandelure",
 }
 SPECIES_CANONICAL_ID_OVERRIDES: dict[str, str] = {
     "mega-drampa": "mega-dampa",
+    "charmeleon": "charmeleon-tipo",
+    "kangaskhan": "kangaskhan-tipo",
+    "chandelure": "chandelure-tipo",
 }
 
 
@@ -1474,7 +1480,7 @@ def extract_pokedex(
             stats_on_left = abil_x0 < 300.0
 
             if stats_on_left:
-                title_x_range = (10.0, 162.0)
+                title_x_range = (10.0, 158.0)
                 stats_x_range = (158.0, 300.0)
                 dot_x_range = (212.0, 300.0)
                 move_cols = [
@@ -1482,7 +1488,7 @@ def extract_pokedex(
                     {"rango_x": (440.0, 472.0), "text_x": (471.0, 598.0)},
                 ]
             else:
-                title_x_range = (302.0, 452.0)
+                title_x_range = (302.0, 448.0)
                 stats_x_range = (448.0, 598.0)
                 dot_x_range = (500.0, 595.0)
                 move_cols = [
@@ -1497,6 +1503,7 @@ def extract_pokedex(
                 and by0 <= l[1] <= by0 + 50.0
                 and l[4] >= 13.0
                 and not l[5].startswith("Pokédex")
+                and not l[5].startswith("Tipo:")
             ]
             if not header_cands:
                 # Fallback widen y slightly
@@ -1504,6 +1511,8 @@ def extract_pokedex(
                     l for l in band_lines
                     if title_x_range[0] <= l[0] < title_x_range[1]
                     and l[4] >= 14.0
+                    and not l[5].startswith("Pokédex")
+                    and not l[5].startswith("Tipo:")
                 ]
             if not header_cands:
                 continue
@@ -1513,7 +1522,11 @@ def extract_pokedex(
                 [l for l in header_cands if abs(l[1] - top_cand[1]) <= 6.0],
                 key=lambda l: l[0],
             )
-            raw_title = clean_text(" ".join(l[5] for l in same_row))
+            raw_title = re.sub(
+                r"\s*Tipo:\s*$",
+                "",
+                clean_text(" ".join(l[5] for l in same_row)),
+            ).strip()
             m_dex = re.match(r"^#(\d+)\s+(.+)$", raw_title)
             if m_dex:
                 name = clean_text(m_dex.group(2))

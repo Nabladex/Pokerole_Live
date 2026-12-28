@@ -129,6 +129,63 @@ describe('public/data/pokedex.json data and sprite integrity', () => {
     expect(sprite.needsAsyncLookup).toBe(false);
   });
 
+  it('keeps legacy -tipo IDs stable with clean display names and base sprite resolution', () => {
+    const legacyTipoCases = [
+      {
+        id: 'charmeleon-tipo',
+        cleanId: 'charmeleon',
+        expectedName: 'Charmeleon',
+        expectedDex: 5,
+      },
+      {
+        id: 'kangaskhan-tipo',
+        cleanId: 'kangaskhan',
+        expectedName: 'Kangaskhan',
+        expectedDex: 115,
+      },
+      {
+        id: 'chandelure-tipo',
+        cleanId: 'chandelure',
+        expectedName: 'Chandelure',
+        expectedDex: 609,
+      },
+    ] as const;
+
+    for (const { id, cleanId, expectedName, expectedDex } of legacyTipoCases) {
+      const species = pokedexById.get(id);
+      expect(species, `Expected "${id}" to exist in pokedex.json`).toBeDefined();
+      expect(species?.id).toBe(id);
+      expect(species?.name).toBe(expectedName);
+      expect(species?.dexNumber).toBe(expectedDex);
+      expect(pokedexById.has(cleanId)).toBe(false);
+
+      const sprite = resolvePokemonSpriteSync(species!);
+      expect(sprite.baseDexNumber).toBe(expectedDex);
+      expect(sprite.formSlug).toBeNull();
+      expect(sprite.needsAsyncLookup).toBe(false);
+    }
+  });
+
+  it('keeps all species display names free of PDF header bleed tokens and unexpected colons', () => {
+    const headerBleedPattern =
+      /Tipo:|Abilit[àa]|Categoria|Rango|Stadio|Altezza|Peso|Pok[ée]dex/i;
+    const allowedColonIds = new Set(['type-null']);
+
+    const offendingNames: string[] = [];
+    for (const sp of pokedex) {
+      if (headerBleedPattern.test(sp.name)) {
+        offendingNames.push(`${sp.id}:${sp.name}`);
+        continue;
+      }
+      if (sp.name.includes(':') && !allowedColonIds.has(sp.id)) {
+        offendingNames.push(`${sp.id}:${sp.name}`);
+      }
+    }
+
+    expect(offendingNames).toEqual([]);
+    expect(pokedexById.get('type-null')?.name).toBe('Type: Null');
+  });
+
   it('has clean zubat.descriptionIt without leading ability text bleed', () => {
     const zubat = pokedexById.get('zubat');
     expect(zubat).toBeDefined();
