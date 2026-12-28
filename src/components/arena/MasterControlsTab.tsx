@@ -7,6 +7,9 @@ import {
   resolveArenaSwitchInHazards,
 } from '../../engine';
 import {
+  getLocalizedCoverLabel,
+  getLocalizedEnvChallengeEffect,
+  getLocalizedEnvChallengeLabel,
   getLocalizedHazardLabel,
   getLocalizedScreenLabel,
   getLocalizedTerrainLabel,
@@ -30,7 +33,7 @@ export const MasterControlsTab = memo(function MasterControlsTab({
 }: {
   ctx: MasterControlsTabCtx;
 }) {
-  const { lang } = useI18n();
+  const { lang, t } = useI18n();
   const [confirmingReset, setConfirmingReset] = useState(false);
   const {
     data,
@@ -157,21 +160,21 @@ export const MasterControlsTab = memo(function MasterControlsTab({
     <>
       {/* TAB 4 — Override Rapidi Master & Controlli Meteo/Reset */}
         <section
-          aria-label="Override rapidi Master e Reset"
+          aria-label={t('masterArena.controls.quickOverridesAria')}
           className="pr-card space-y-3 p-4 text-xs"
         >
           <div className="flex flex-wrap items-center justify-between gap-2">
             <span className="font-display inline-flex items-center gap-1.5 text-[11px] font-bold uppercase tracking-wider text-[var(--pr-text-muted)]">
               <RankIcon rank="master" size={16} className="text-[var(--pr-accent-gold)]" />
-              Override Rapidi Master
+              {t('masterArena.controls.quickOverridesTitle')}
             </span>
             {confirmingReset ? (
               <fieldset
-                aria-label="Conferma reset Arena"
+                aria-label={t('masterArena.controls.confirmResetAria')}
                 className="inline-flex flex-wrap items-center gap-1.5 rounded-lg border border-[var(--pr-accent-crimson)]/55 bg-[var(--pr-accent-crimson)]/12 px-2.5 py-1"
               >
                 <span className="text-[11px] font-semibold text-[var(--pr-accent-crimson-text)]">
-                  Azzerare lo scontro?
+                  {t('masterArena.controls.confirmResetPrompt')}
                 </span>
                 <button
                   type="button"
@@ -181,14 +184,14 @@ export const MasterControlsTab = memo(function MasterControlsTab({
                   }}
                   className="pr-btn-compact rounded-md bg-[var(--pr-accent-crimson)] px-2.5 py-1 text-xs font-extrabold text-[var(--pr-on-crimson)] hover:opacity-90"
                 >
-                  Conferma Reset
+                  {t('masterArena.confirmReset')}
                 </button>
                 <button
                   type="button"
                   onClick={() => setConfirmingReset(false)}
                   className="pr-btn-compact rounded-md border border-[var(--pr-border-strong)] bg-[var(--pr-surface)] px-2.5 py-1 text-xs font-semibold text-[var(--pr-text-muted)] hover:bg-[var(--pr-surface-hover)] hover:text-[var(--pr-text)]"
                 >
-                  Annulla
+                  {t('common.cancel')}
                 </button>
               </fieldset>
             ) : (
@@ -197,7 +200,7 @@ export const MasterControlsTab = memo(function MasterControlsTab({
                 onClick={() => setConfirmingReset(true)}
                 className="pr-btn-compact rounded-lg border border-[var(--pr-accent-crimson)]/45 bg-[var(--pr-accent-crimson)]/15 px-3 py-1 text-xs font-bold text-[var(--pr-accent-crimson-text)] hover:bg-[var(--pr-accent-crimson)]/25"
               >
-                Reset Arena
+                {t('masterArena.controls.resetArena')}
               </button>
             )}
           </div>
@@ -206,25 +209,25 @@ export const MasterControlsTab = memo(function MasterControlsTab({
               [
                 {
                   key: 'allowFreeTransformations',
-                  label: 'Trasformazioni libere',
+                  label: t('masterArena.controls.optFreeTransformations'),
                   activeClass:
                     'border-[var(--pr-accent-violet)]/60 bg-[var(--pr-chip-violet-bg)] text-[var(--pr-accent-violet-text)]',
                 },
                 {
                   key: 'dynamaxSpotActive',
-                  label: 'Punto Dynamax attivo',
+                  label: t('masterArena.controls.optDynamaxSpot'),
                   activeClass:
                     'border-[var(--pr-accent-crimson)]/60 bg-[var(--pr-accent-crimson)]/20 text-[var(--pr-accent-crimson-text)]',
                 },
                 {
                   key: 'hideMoveEffectiveness',
-                  label: 'Nascondi efficacia mosse',
+                  label: t('masterArena.controls.optHideMoveEffectiveness'),
                   activeClass:
                     'border-[var(--pr-accent-gold)]/60 bg-[var(--pr-chip-gold-bg)] text-[var(--pr-accent-gold-text)]',
                 },
                 {
                   key: 'freePokeballs',
-                  label: 'Poké Ball illimitate',
+                  label: t('masterArena.controls.optFreePokeballs'),
                   activeClass:
                     'border-[var(--pr-accent-emerald)]/60 bg-[var(--pr-chip-emerald-bg)] text-[var(--pr-accent-emerald-text)]',
                 },
@@ -267,7 +270,7 @@ export const MasterControlsTab = memo(function MasterControlsTab({
       <details open className="rounded-2xl border border-[var(--pr-border)] bg-[var(--pr-surface)] px-4 py-3 text-xs">
         <summary className="flex cursor-pointer flex-wrap items-center justify-between gap-2 font-bold text-[var(--pr-text)]">
           <span>
-            Campo, Barriere &amp; Trappole
+            {t('masterArena.controls.fieldScreensHazardsTitle')}
           </span>
           <span className="text-[11px] font-normal text-[var(--pr-text-muted)]">
             {getLocalizedTerrainLabel(activeBattlefield.terrain, lang)}
@@ -275,26 +278,32 @@ export const MasterControlsTab = memo(function MasterControlsTab({
               ? ` (${terrainRoundsLeft}R)`
               : ''}
             {(activeBattlefield.attackerTailwindRounds ?? 0) > 0
-              ? ` • 🍃 Ventoincoda Att. (${activeBattlefield.attackerTailwindRounds} Rnd)`
+              ? ` • 🍃 ${t('masterArena.controls.tailwindAttackerSummary', {
+                  rounds: activeBattlefield.attackerTailwindRounds ?? 0,
+                })}`
               : ''}
             {(activeBattlefield.defenderTailwindRounds ?? 0) > 0
-              ? ` • 🍃 Ventoincoda Dif. (${activeBattlefield.defenderTailwindRounds} Rnd)`
+              ? ` • 🍃 ${t('masterArena.controls.tailwindDefenderSummary', {
+                  rounds: activeBattlefield.defenderTailwindRounds ?? 0,
+                })}`
               : ''}
             {activeBattlefield.attackerScreens.length +
               activeBattlefield.defenderScreens.length >
             0
-              ? ` • Barriere: ${
-                  activeBattlefield.attackerScreens.length +
-                  activeBattlefield.defenderScreens.length
-                }`
+              ? ` • ${t('masterArena.hud.screensChip', {
+                  count:
+                    activeBattlefield.attackerScreens.length +
+                    activeBattlefield.defenderScreens.length,
+                })}`
               : ''}
             {activeBattlefield.attackerHazards.length +
               activeBattlefield.defenderHazards.length >
             0
-              ? ` • Trappole: ${
-                  activeBattlefield.attackerHazards.length +
-                  activeBattlefield.defenderHazards.length
-                }`
+              ? ` • ${t('masterArena.hud.hazardsChip', {
+                  count:
+                    activeBattlefield.attackerHazards.length +
+                    activeBattlefield.defenderHazards.length,
+                })}`
               : ''}
           </span>
         </summary>
@@ -306,7 +315,7 @@ export const MasterControlsTab = memo(function MasterControlsTab({
               htmlFor="arena-terrain"
               className="block text-[11px] font-bold uppercase tracking-wider text-[var(--pr-text-muted)]"
             >
-              Campo Attivo (Terrain)
+              {t('masterArena.controls.activeTerrainLabel')}
               {activeBattlefield.terrain !== 'none' && terrainRoundsLeft > 0
                 ? ` • ${terrainRoundsLeft}R`
                 : ''}
@@ -320,9 +329,9 @@ export const MasterControlsTab = memo(function MasterControlsTab({
               className="w-full rounded-lg border border-[var(--pr-border-strong)] bg-[var(--pr-surface)] px-2.5 py-1.5 text-xs text-[var(--pr-text)]"
             >
               {(['none', 'grassy', 'electric', 'psychic', 'misty'] as TerrainId[]).map(
-                (t) => (
-                  <option key={t} value={t}>
-                    {getLocalizedTerrainLabel(t, lang)}
+                (terrainId) => (
+                  <option key={terrainId} value={terrainId}>
+                    {getLocalizedTerrainLabel(terrainId, lang)}
                   </option>
                 ),
               )}
@@ -330,20 +339,20 @@ export const MasterControlsTab = memo(function MasterControlsTab({
 
             <div className="pt-1">
               <div className="mb-1 text-[11px] font-bold uppercase tracking-wider text-[var(--pr-text-muted)]">
-                Ventoincoda (+2 Destrezza)
+                {t('masterArena.controls.tailwindHeading')}
               </div>
               <div className="grid grid-cols-2 gap-1.5">
                 {(
                   [
                     {
                       side: 'attacker' as const,
-                      label: 'Att.',
+                      label: t('masterArena.controls.sideAttackerShort'),
                       rounds: activeBattlefield.attackerTailwindRounds ?? 0,
                       key: 'attackerTailwindRounds' as const,
                     },
                     {
                       side: 'defender' as const,
-                      label: 'Dif.',
+                      label: t('masterArena.controls.sideDefenderShort'),
                       rounds: activeBattlefield.defenderTailwindRounds ?? 0,
                       key: 'defenderTailwindRounds' as const,
                     },
@@ -369,7 +378,9 @@ export const MasterControlsTab = memo(function MasterControlsTab({
                     <div className="flex items-center gap-0.5">
                       <button
                         type="button"
-                        aria-label={`Riduci Ventoincoda ${tw.label}`}
+                        aria-label={t('masterArena.controls.decreaseTailwindAria', {
+                          side: tw.label,
+                        })}
                         onClick={() =>
                           patchBattlefield({
                             [tw.key]: Math.max(0, tw.rounds - 1),
@@ -381,7 +392,9 @@ export const MasterControlsTab = memo(function MasterControlsTab({
                       </button>
                       <button
                         type="button"
-                        aria-label={`Aumenta Ventoincoda ${tw.label}`}
+                        aria-label={t('masterArena.controls.increaseTailwindAria', {
+                          side: tw.label,
+                        })}
                         onClick={() =>
                           patchBattlefield({
                             [tw.key]: tw.rounds + 1,
@@ -399,7 +412,7 @@ export const MasterControlsTab = memo(function MasterControlsTab({
 
             <div className="pt-1">
               <div className="mb-1 text-[11px] font-bold uppercase tracking-wider text-[var(--pr-text-muted)]">
-                Barriere sul Difensore
+                {t('masterArena.controls.defenderScreensHeading')}
               </div>
               <div className="flex flex-wrap gap-1.5">
                 {(['reflect', 'light-screen', 'aurora-veil'] as ScreenId[]).map(
@@ -445,7 +458,7 @@ export const MasterControlsTab = memo(function MasterControlsTab({
 
             <div className="pt-1">
               <div className="mb-1 text-[11px] font-bold uppercase tracking-wider text-[var(--pr-text-muted)]">
-                Barriere sull&apos;Attaccante
+                {t('masterArena.controls.attackerScreensHeading')}
               </div>
               <div className="flex flex-wrap gap-1.5">
                 {(['reflect', 'light-screen', 'aurora-veil'] as ScreenId[]).map(
@@ -494,7 +507,7 @@ export const MasterControlsTab = memo(function MasterControlsTab({
           <div className="space-y-3 rounded-xl border border-[var(--pr-border)] bg-[var(--pr-surface-inset)] p-3">
             <div className="space-y-2">
               <div className="text-[11px] font-bold uppercase tracking-wider text-[var(--pr-text-muted)]">
-                Trappole d&apos;Ingresso (Lato Attaccante)
+                {t('masterArena.controls.attackerHazardsHeading')}
               </div>
               <div className="flex flex-wrap gap-1.5">
                 {(
@@ -535,13 +548,13 @@ export const MasterControlsTab = memo(function MasterControlsTab({
                 onClick={() => handleApplySideHazards('attacker')}
                 className="w-full rounded-lg border border-[var(--pr-accent-gold)]/40 bg-[var(--pr-chip-gold-bg)] px-2.5 py-1.5 text-xs font-semibold text-[var(--pr-accent-gold-text)] hover:bg-[var(--pr-accent-gold)]/25 disabled:opacity-40"
               >
-                Applica Trappole all&apos;Ingresso dell&apos;Attaccante
+                {t('masterArena.controls.applyAttackerHazards')}
               </button>
             </div>
 
             <div className="space-y-2 border-t border-[var(--pr-border)] pt-2.5">
               <div className="text-[11px] font-bold uppercase tracking-wider text-[var(--pr-text-muted)]">
-                Trappole d&apos;Ingresso (Lato Difensore)
+                {t('masterArena.controls.defenderHazardsHeading')}
               </div>
               <div className="flex flex-wrap gap-1.5">
                 {(
@@ -582,7 +595,7 @@ export const MasterControlsTab = memo(function MasterControlsTab({
                 onClick={() => handleApplySideHazards('defender')}
                 className="w-full rounded-lg border border-[var(--pr-accent-gold)]/40 bg-[var(--pr-chip-gold-bg)] px-2.5 py-1.5 text-xs font-semibold text-[var(--pr-accent-gold-text)] hover:bg-[var(--pr-accent-gold)]/25 disabled:opacity-40"
               >
-                Applica Trappole all&apos;Ingresso del Difensore
+                {t('masterArena.controls.applyDefenderHazards')}
               </button>
             </div>
           </div>
@@ -599,18 +612,20 @@ export const MasterControlsTab = memo(function MasterControlsTab({
           <summary className="flex cursor-pointer list-none items-center justify-between gap-2 text-xs font-bold text-[var(--pr-text)]">
             <span className="inline-flex items-center gap-2">
               <Users className="h-4 w-4 text-[var(--pr-accent-sky)]" aria-hidden="true" />
-              Riparo (Cover) &amp; Sfide Ambientali
+              {t('masterArena.controls.coverAndEnvSummary')}
             </span>
             <span className="text-[11px] font-normal text-[var(--pr-text-muted)]">
               {(activeBattlefield.extraDefenderIds?.length ?? 0) > 0
-                ? `+${activeBattlefield.extraDefenderIds?.length} bersagli · `
+                ? `${t('masterArena.controls.extraTargetsSummary', {
+                    count: activeBattlefield.extraDefenderIds?.length ?? 0,
+                  })} · `
                 : ''}
               {activeBattlefield.defenderCover && activeBattlefield.defenderCover !== 'none'
-                ? `${COVER_CONFIGS[activeBattlefield.defenderCover].labelIt} · `
+                ? `${getLocalizedCoverLabel(activeBattlefield.defenderCover, lang)} · `
                 : ''}
               {activeBattlefield.envChallenge && activeBattlefield.envChallenge !== 'none'
-                ? ENV_CHALLENGE_CONFIGS[activeBattlefield.envChallenge].labelIt
-                : 'Standard'}
+                ? getLocalizedEnvChallengeLabel(activeBattlefield.envChallenge, lang)
+                : t('masterArena.controls.envChallengeStandard')}
             </span>
           </summary>
 
@@ -618,11 +633,11 @@ export const MasterControlsTab = memo(function MasterControlsTab({
             <div className="grid grid-cols-1 gap-3">
               <div className="space-y-2 rounded-xl border border-[var(--pr-border)] bg-[var(--pr-surface-inset)] p-3">
                 <div className="text-[11px] font-bold uppercase tracking-wider text-[var(--pr-text-muted)]">
-                  Riparo (Cover) &amp; Sfida Ambientale
+                  {t('masterArena.controls.coverAndEnvHeading')}
                 </div>
                 <div className="space-y-1.5">
                   <label className="block text-[11px] text-[var(--pr-text-muted)]">
-                    Riparo Difensore
+                    {t('masterArena.controls.defenderCoverLabel')}
                     <select
                       value={activeBattlefield.defenderCover ?? 'none'}
                       onChange={(e) =>
@@ -634,13 +649,13 @@ export const MasterControlsTab = memo(function MasterControlsTab({
                     >
                       {(Object.keys(COVER_CONFIGS) as CoverLevel[]).map((cid) => (
                         <option key={cid} value={cid}>
-                          {COVER_CONFIGS[cid].labelIt}
+                          {getLocalizedCoverLabel(cid, lang)}
                         </option>
                       ))}
                     </select>
                   </label>
                   <label className="block text-[11px] text-[var(--pr-text-muted)]">
-                    Sfida Ambientale (p. 95)
+                    {t('masterArena.controls.envChallengeLabel')}
                     <select
                       value={activeBattlefield.envChallenge ?? 'none'}
                       onChange={(e) =>
@@ -653,7 +668,7 @@ export const MasterControlsTab = memo(function MasterControlsTab({
                       {(Object.keys(ENV_CHALLENGE_CONFIGS) as EnvChallengeId[]).map(
                         (eid) => (
                           <option key={eid} value={eid}>
-                            {ENV_CHALLENGE_CONFIGS[eid].labelIt}
+                            {getLocalizedEnvChallengeLabel(eid, lang)}
                           </option>
                         ),
                       )}
@@ -662,7 +677,10 @@ export const MasterControlsTab = memo(function MasterControlsTab({
                   {activeBattlefield.envChallenge &&
                     activeBattlefield.envChallenge !== 'none' && (
                       <p className="text-[10px] text-[var(--pr-accent-emerald)]">
-                        {ENV_CHALLENGE_CONFIGS[activeBattlefield.envChallenge].effectIt}
+                        {getLocalizedEnvChallengeEffect(
+                          activeBattlefield.envChallenge,
+                          lang,
+                        )}
                       </p>
                     )}
                 </div>
@@ -684,10 +702,12 @@ export const MasterControlsTab = memo(function MasterControlsTab({
           ownerLabel={
             attackerCombatant
               ? attackerCombatant.ownerId === 'wild'
-                ? 'Selvatico'
+                ? t('masterArena.controls.ownerWild')
                 : attackerCombatant.isLocalOwner
-                  ? 'Tua Squadra'
-                  : `di ${attackerCombatant.ownerName}`
+                  ? t('masterArena.controls.ownerYourTeam')
+                  : t('masterArena.controls.ownerOf', {
+                      name: attackerCombatant.ownerName,
+                    })
               : null
           }
           derived={attackerDerived}
@@ -704,10 +724,12 @@ export const MasterControlsTab = memo(function MasterControlsTab({
           ownerLabel={
             defenderCombatant
               ? defenderCombatant.ownerId === 'wild'
-                ? 'Selvatico'
+                ? t('masterArena.controls.ownerWild')
                 : defenderCombatant.isLocalOwner
-                  ? 'Tua Squadra'
-                  : `di ${defenderCombatant.ownerName}`
+                  ? t('masterArena.controls.ownerYourTeam')
+                  : t('masterArena.controls.ownerOf', {
+                      name: defenderCombatant.ownerName,
+                    })
               : null
           }
           derived={defenderDerived}

@@ -1,5 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import {
+  COVER_CONFIGS,
+  ENV_CHALLENGE_CONFIGS,
   HAZARD_LABELS_IT,
   POKEROLE_NATURES_IT,
   SCENE_ENVIRONMENT_LABELS_IT,
@@ -9,6 +11,9 @@ import {
 } from '../engine';
 import { MODIFIER_LABELS_IT } from '../components/arena/helpers';
 import {
+  COVER_LABELS,
+  ENV_CHALLENGE_EFFECTS,
+  ENV_CHALLENGE_LABELS,
   HAZARD_LABELS,
   MOVE_CATEGORY_LABELS,
   MOVE_TARGET_LABELS,
@@ -24,6 +29,9 @@ import {
   TRANSFORMATION_LABELS,
   VITAMIN_TARGET_LABELS,
   WEATHER_LABELS,
+  getLocalizedCoverLabel,
+  getLocalizedEnvChallengeEffect,
+  getLocalizedEnvChallengeLabel,
   getLocalizedHazardLabel,
   getLocalizedMoveCategoryLabel,
   getLocalizedMoveTargetLabel,
@@ -95,6 +103,57 @@ describe('rulesLabels bilingual rule domains', () => {
     );
     expect(getLocalizedScreenLabel('aurora-veil', 'en')).toBe(
       'Aurora Veil (−1 All)',
+    );
+  });
+
+  it('covers COVER_LABELS in Italian and English with exact COVER_CONFIGS parity', () => {
+    const coverKeys = Object.keys(COVER_CONFIGS) as Array<
+      keyof typeof COVER_CONFIGS
+    >;
+    expect(Object.keys(COVER_LABELS)).toHaveLength(coverKeys.length);
+    for (const key of coverKeys) {
+      expect(getLocalizedCoverLabel(key, 'it')).toBe(COVER_CONFIGS[key].labelIt);
+      expect(COVER_LABELS[key].en.trim().length).toBeGreaterThan(0);
+    }
+    expect(getLocalizedCoverLabel('none', 'en')).toBe('No Cover');
+    expect(getLocalizedCoverLabel('quarter', 'en')).toBe('1/4 Cover (+1 Def)');
+    expect(getLocalizedCoverLabel('half', 'en')).toBe('1/2 Cover (+2 Def)');
+    expect(getLocalizedCoverLabel('threeQuarters', 'en')).toBe(
+      '3/4 Cover (+3 Def)',
+    );
+    expect(getLocalizedCoverLabel('full', 'en')).toBe('Full Cover (Block)');
+  });
+
+  it('covers ENV_CHALLENGE_LABELS and ENV_CHALLENGE_EFFECTS in Italian and English with exact ENV_CHALLENGE_CONFIGS parity', () => {
+    const envKeys = Object.keys(ENV_CHALLENGE_CONFIGS) as Array<
+      keyof typeof ENV_CHALLENGE_CONFIGS
+    >;
+    expect(Object.keys(ENV_CHALLENGE_LABELS)).toHaveLength(envKeys.length);
+    expect(Object.keys(ENV_CHALLENGE_EFFECTS)).toHaveLength(envKeys.length);
+    for (const key of envKeys) {
+      expect(getLocalizedEnvChallengeLabel(key, 'it')).toBe(
+        ENV_CHALLENGE_CONFIGS[key].labelIt,
+      );
+      expect(getLocalizedEnvChallengeEffect(key, 'it')).toBe(
+        ENV_CHALLENGE_CONFIGS[key].effectIt,
+      );
+      expect(ENV_CHALLENGE_LABELS[key].en.trim().length).toBeGreaterThan(0);
+      expect(ENV_CHALLENGE_EFFECTS[key].en.trim().length).toBeGreaterThan(0);
+    }
+    expect(getLocalizedEnvChallengeLabel('none', 'en')).toBe(
+      'No Environmental Challenge',
+    );
+    expect(getLocalizedEnvChallengeLabel('fog-darkness', 'en')).toBe(
+      'Fog / Darkness',
+    );
+    expect(getLocalizedEnvChallengeEffect('fog-darkness', 'en')).toBe(
+      'Reduced visibility: all Moves have Low Accuracy 1 (GM override available).',
+    );
+    expect(getLocalizedEnvChallengeLabel('pokemon-graveyard', 'en')).toBe(
+      'Pokémon Graveyard',
+    );
+    expect(getLocalizedEnvChallengeEffect('minefield', 'en')).toBe(
+      'Explosive traps: a Pokémon entering the Field takes 1 Neutral Damage (GM override available).',
     );
   });
 
@@ -235,11 +294,21 @@ describe('rulesLabels bilingual rule domains', () => {
     expect(getLocalizedTimeOfDayLabel('night')).toBe('Notte');
     expect(getLocalizedNatureLabel('Audace')).toBe('Audace');
     expect(getLocalizedHazardLabel('stealth-rock')).toBe('Levitoroccia');
+    expect(getLocalizedCoverLabel('half')).toBe('Riparo 1/2 (+2 Dif)');
+    expect(getLocalizedEnvChallengeLabel('minefield')).toBe('Campo Minato');
+    expect(getLocalizedEnvChallengeEffect('minefield')).toBe(
+      ENV_CHALLENGE_CONFIGS.minefield.effectIt,
+    );
 
     setLanguage('en');
     expect(getLocalizedTimeOfDayLabel('night')).toBe('Night');
     expect(getLocalizedNatureLabel('Audace')).toBe('Brave');
     expect(getLocalizedHazardLabel('stealth-rock')).toBe('Stealth Rock');
+    expect(getLocalizedCoverLabel('half')).toBe('1/2 Cover (+2 Def)');
+    expect(getLocalizedEnvChallengeLabel('minefield')).toBe('Minefield');
+    expect(getLocalizedEnvChallengeEffect('minefield')).toBe(
+      'Explosive traps: a Pokémon entering the Field takes 1 Neutral Damage (GM override available).',
+    );
   });
 
   it('falls back safely to raw key or empty string for unknown or empty inputs', () => {
@@ -251,6 +320,16 @@ describe('rulesLabels bilingual rule domains', () => {
     expect(getLocalizedScreenLabel('unknown-screen', 'en')).toBe(
       'unknown-screen',
     );
+    expect(getLocalizedCoverLabel('unknown-cover', 'en')).toBe('unknown-cover');
+    expect(getLocalizedEnvChallengeLabel('unknown-env', 'en')).toBe(
+      'unknown-env',
+    );
+    expect(getLocalizedEnvChallengeEffect('unknown-env', 'en')).toBe(
+      'unknown-env',
+    );
+    expect(getLocalizedCoverLabel('', 'en')).toBe('');
+    expect(getLocalizedEnvChallengeLabel('', 'en')).toBe('');
+    expect(getLocalizedEnvChallengeEffect('', 'en')).toBe('');
     expect(getLocalizedTransformationLabel('ultra-burst', 'en')).toBe(
       'ultra-burst',
     );

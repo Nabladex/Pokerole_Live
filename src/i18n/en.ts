@@ -1837,6 +1837,73 @@ export const enMessages: Record<TranslationKey, string> = {
   'masterArena.reactions.disobedienceDifficulty': '(Difficulty {difficulty})',
   'masterArena.reactions.rollObedienceButton': '🎲 Roll Obedience',
 
+  // Master Arena Controls Tab
+  'masterArena.controls.quickOverridesAria': 'Master quick overrides and Reset',
+  'masterArena.controls.quickOverridesTitle': 'Master Quick Overrides',
+  'masterArena.controls.confirmResetAria': 'Confirm Arena reset',
+  'masterArena.controls.confirmResetPrompt': 'Reset the encounter?',
+  'masterArena.controls.resetArena': 'Reset Arena',
+  'masterArena.controls.optFreeTransformations': 'Free transformations',
+  'masterArena.controls.optDynamaxSpot': 'Dynamax Spot active',
+  'masterArena.controls.optHideMoveEffectiveness': 'Hide move effectiveness',
+  'masterArena.controls.optFreePokeballs': 'Unlimited Poké Balls',
+  'masterArena.controls.fieldScreensHazardsTitle':
+    'Terrain, Screens & Hazards',
+  'masterArena.controls.tailwindAttackerSummary':
+    'Atk Tailwind ({rounds} Rnd)',
+  'masterArena.controls.tailwindDefenderSummary':
+    'Def Tailwind ({rounds} Rnd)',
+  'masterArena.controls.activeTerrainLabel': 'Active Terrain',
+  'masterArena.controls.tailwindHeading': 'Tailwind (+2 Dexterity)',
+  'masterArena.controls.sideAttackerShort': 'Atk.',
+  'masterArena.controls.sideDefenderShort': 'Def.',
+  'masterArena.controls.decreaseTailwindAria': 'Decrease Tailwind {side}',
+  'masterArena.controls.increaseTailwindAria': 'Increase Tailwind {side}',
+  'masterArena.controls.defenderScreensHeading': 'Screens on Defender',
+  'masterArena.controls.attackerScreensHeading': 'Screens on Attacker',
+  'masterArena.controls.attackerHazardsHeading':
+    'Entry Hazards (Attacker Side)',
+  'masterArena.controls.applyAttackerHazards':
+    'Apply Entry Hazards to Attacker',
+  'masterArena.controls.defenderHazardsHeading':
+    'Entry Hazards (Defender Side)',
+  'masterArena.controls.applyDefenderHazards':
+    'Apply Entry Hazards to Defender',
+  'masterArena.controls.coverAndEnvSummary':
+    'Cover & Environmental Challenges',
+  'masterArena.controls.extraTargetsSummary': '+{count} targets',
+  'masterArena.controls.envChallengeStandard': 'Standard',
+  'masterArena.controls.coverAndEnvHeading':
+    'Cover & Environmental Challenge',
+  'masterArena.controls.defenderCoverLabel': 'Defender Cover',
+  'masterArena.controls.envChallengeLabel': 'Environmental Challenge (p. 95)',
+  'masterArena.controls.ownerWild': 'Wild',
+  'masterArena.controls.ownerYourTeam': 'Your Team',
+  'masterArena.controls.ownerOf': "{name}'s",
+
+  // Master Arena Switch Tab
+  'masterArena.switch.sectionAria': 'Quick team switch',
+  'masterArena.switch.title': 'Quick Switch & Deployable Teams',
+  'masterArena.switch.subtitle':
+    'Select any NPC, Player, or Wild Pokémon in 1 click as the acting Pokémon or target.',
+  'masterArena.switch.swapButton': 'Swap Acting ↔ Target',
+  'masterArena.switch.npcTeamsHeading':
+    '🎭 NPC Trainer Teams (1-click Switch-in)',
+  'masterArena.switch.aliveCount': '{alive}/{total} alive',
+  'masterArena.switch.hpShort': '{hp} HP',
+  'masterArena.switch.alreadyTargetTitle': 'Already selected as Target',
+  'masterArena.switch.actingActive': 'Acting',
+  'masterArena.switch.setActing': '🎯 Acting',
+  'masterArena.switch.alreadyActingTitle': 'Already selected as Acting',
+  'masterArena.switch.targetActive': 'Target',
+  'masterArena.switch.deployKo': 'Deploy (KO)',
+  'masterArena.switch.setTarget': '⊕ Target',
+  'masterArena.switch.addAllyAria': 'Add {name} as Ally',
+  'masterArena.switch.addAllyButton': '+ Ally',
+  'masterArena.switch.addFoeAria': 'Add {name} as Foe',
+  'masterArena.switch.addFoeButton': '+ Foe',
+  'masterArena.switch.wildGroupHeading': '🌿 Wild Pokémon',
+
   // Arena Combat Helpers
   'arena.helpers.trainerFallback': 'Trainer',
   'arena.helpers.wildLabel': 'Wild',
