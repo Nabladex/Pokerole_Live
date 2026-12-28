@@ -8,12 +8,9 @@ import {
   Users,
 } from 'lucide-react';
 import {
-  COVER_CONFIGS,
-  ENV_CHALLENGE_CONFIGS,
   NEUTRAL_MANEUVERS,
   POKEBALL_CONFIGS,
   SCENE_ENVIRONMENT_LABELS_IT,
-  TERRAIN_LABELS_IT,
   TIME_OF_DAY_LABELS_IT,
   canUseMoveAsPriorityReaction,
   getInventoryCount,
@@ -96,7 +93,6 @@ export const MasterActionsTab = memo(function MasterActionsTab({
     effectiveCaptureResult,
     attackerIgnoredPain,
     selectedMove,
-    terrainRoundsLeft,
     resolveHitBusy,
     recruitBusy,
     setRecruitBusy,
@@ -481,30 +477,7 @@ export const MasterActionsTab = memo(function MasterActionsTab({
       <details open className="rounded-2xl border border-[var(--pr-border)] bg-[var(--pr-surface)] px-4 py-3 text-xs">
         <summary className="flex cursor-pointer flex-wrap items-center justify-between gap-2 font-bold text-[var(--pr-text)]">
           <span>
-            Combattimento Avanzato — Campo, Barriere, Trappole, Reazioni &amp; Fuga
-          </span>
-          <span className="text-[11px] font-normal text-[var(--pr-text-muted)]">
-            {TERRAIN_LABELS_IT[activeBattlefield.terrain]}
-            {activeBattlefield.terrain !== 'none' && terrainRoundsLeft > 0
-              ? ` (${terrainRoundsLeft}R)`
-              : ''}
-            {(activeBattlefield.attackerTailwindRounds ?? 0) > 0
-              ? ` • 🍃 Ventoincoda Att. (${activeBattlefield.attackerTailwindRounds} Rnd)`
-              : ''}
-            {(activeBattlefield.defenderTailwindRounds ?? 0) > 0
-              ? ` • 🍃 Ventoincoda Dif. (${activeBattlefield.defenderTailwindRounds} Rnd)`
-              : ''}
-            {activeBattlefield.attackerScreens.length +
-              activeBattlefield.defenderScreens.length >
-            0
-              ? ` • Barriere: ${
-                  activeBattlefield.attackerScreens.length +
-                  activeBattlefield.defenderScreens.length
-                }`
-              : ''}
-            {activeBattlefield.defenderHazards.length > 0
-              ? ` • Trappole: ${activeBattlefield.defenderHazards.length}`
-              : ''}
+            Azioni Speciali — Multi-Colpo, 2 Turni, Reazioni &amp; Fuga
           </span>
         </summary>
 
@@ -658,17 +631,6 @@ export const MasterActionsTab = memo(function MasterActionsTab({
             <span className="inline-flex items-center gap-2">
               <Users className="h-4 w-4 text-[var(--pr-accent-sky)]" aria-hidden="true" />
               Manovre Neutrali (Pokémon / Allenatore)
-            </span>
-            <span className="text-[11px] font-normal text-[var(--pr-text-muted)]">
-              {(activeBattlefield.extraDefenderIds?.length ?? 0) > 0
-                ? `+${activeBattlefield.extraDefenderIds?.length} bersagli · `
-                : ''}
-              {activeBattlefield.defenderCover && activeBattlefield.defenderCover !== 'none'
-                ? `${COVER_CONFIGS[activeBattlefield.defenderCover].labelIt} · `
-                : ''}
-              {activeBattlefield.envChallenge && activeBattlefield.envChallenge !== 'none'
-                ? ENV_CHALLENGE_CONFIGS[activeBattlefield.envChallenge].labelIt
-                : 'Standard'}
             </span>
           </summary>
 

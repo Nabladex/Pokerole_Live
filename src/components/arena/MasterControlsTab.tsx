@@ -64,6 +64,95 @@ export const MasterControlsTab = memo(function MasterControlsTab({
     handleResetEncounterUnified,
   } = ctx;
 
+  const handleApplyTerrain = (nextTerrain: TerrainId) => {
+    patchBattlefield({
+      terrain: nextTerrain,
+      terrainRoundsLeft: nextTerrain === 'none' ? 0 : 5,
+      grassyTerrainOwnerSide: undefined,
+    });
+    const terrainAct = applyTerrainActivationToCombatants(
+      nextTerrain,
+      [
+        ...(attacker && attackerRefId
+          ? [
+              {
+                refId: attackerRefId,
+                pokemon: attacker,
+                species: attackerSpecies,
+                activeTransform: activeBattlefield.attackerTransform,
+                fieldContext: defender ? { opponents: [defender] } : undefined,
+              },
+            ]
+          : []),
+        ...(defender && defenderRefId && defenderRefId !== attackerRefId
+          ? [
+              {
+                refId: defenderRefId,
+                pokemon: defender,
+                species: defenderSpecies,
+                activeTransform: activeBattlefield.defenderTransform,
+                fieldContext: attacker ? { opponents: [attacker] } : undefined,
+              },
+            ]
+          : []),
+      ],
+      { itemsMap: data.itemsMap },
+    );
+    for (const [refId, updatedMon] of Object.entries(terrainAct.updatedByRefId)) {
+      replaceCombatantPokemonByMode(isLive, refId, updatedMon);
+    }
+    if (terrainAct.summariesIt.length > 0) {
+      logCombatEvent('status', terrainAct.summariesIt.join(' • '));
+    }
+  };
+
+  const handleApplySideHazards = (side: 'attacker' | 'defender') => {
+    const targetMon = side === 'attacker' ? attacker : defender;
+    const targetRefId = side === 'attacker' ? attackerRefId : defenderRefId;
+    const targetSpecies = side === 'attacker' ? attackerSpecies : defenderSpecies;
+    const opponentMon = side === 'attacker' ? defender : attacker;
+    const sideHazards =
+      side === 'attacker'
+        ? activeBattlefield.attackerHazards
+        : activeBattlefield.defenderHazards;
+    const activeTransform =
+      side === 'attacker'
+        ? activeBattlefield.attackerTransform
+        : activeBattlefield.defenderTransform;
+
+    if (!targetMon || !targetRefId || !targetSpecies) return;
+    const { triggered, result: res } = resolveArenaSwitchInHazards({
+      pokemon: targetMon,
+      species: targetSpecies,
+      sideHazards,
+      typeChart: data.typeChart,
+      defenseMode: activeDefenseMode,
+      terrain: activeBattlefield.terrain,
+      envChallenge: activeBattlefield.envChallenge,
+      itemsMap: data.itemsMap,
+      activeTransform,
+      fieldContext: opponentMon ? { opponents: [opponentMon] } : undefined,
+      masterOverride: Boolean(masterBattleOptions?.allowFreeTransformations),
+    });
+    if (!triggered) return;
+    const berryRes = applyHeldBerryCheck(res.updatedPokemon, targetSpecies);
+    replaceCombatantPokemonByMode(isLive, targetRefId, berryRes.pokemon);
+    if (res.dexModifierDelta < 0) {
+      if (isLive) {
+        void applyRoomMoveStatChange(side, 'dexterity', -1);
+      } else {
+        applyArenaMoveStatChange(side, 'dexterity', -1);
+      }
+    }
+    const hzEvents = [
+      ...res.events,
+      ...(berryRes.logText ? [berryRes.logText] : []),
+    ];
+    if (hzEvents.length > 0) {
+      logCombatEvent('status', hzEvents.join(' • '));
+    }
+  };
+
   return (
     <>
       {/* TAB 4 — Override Rapidi Master & Controlli Meteo/Reset */}
@@ -178,7 +267,7 @@ export const MasterControlsTab = memo(function MasterControlsTab({
       <details open className="rounded-2xl border border-[var(--pr-border)] bg-[var(--pr-surface)] px-4 py-3 text-xs">
         <summary className="flex cursor-pointer flex-wrap items-center justify-between gap-2 font-bold text-[var(--pr-text)]">
           <span>
-            Combattimento Avanzato — Campo, Barriere, Trappole, Reazioni &amp; Fuga
+            Campo, Barriere &amp; Trappole
           </span>
           <span className="text-[11px] font-normal text-[var(--pr-text-muted)]">
             {getLocalizedTerrainLabel(activeBattlefield.terrain, lang)}
@@ -199,8 +288,13 @@ export const MasterControlsTab = memo(function MasterControlsTab({
                   activeBattlefield.defenderScreens.length
                 }`
               : ''}
-            {activeBattlefield.defenderHazards.length > 0
-              ? ` • Trappole: ${activeBattlefield.defenderHazards.length}`
+            {activeBattlefield.attackerHazards.length +
+              activeBattlefield.defenderHazards.length >
+            0
+              ? ` • Trappole: ${
+                  activeBattlefield.attackerHazards.length +
+                  activeBattlefield.defenderHazards.length
+                }`
               : ''}
           </span>
         </summary>
@@ -221,54 +315,7 @@ export const MasterControlsTab = memo(function MasterControlsTab({
               id="arena-terrain"
               value={activeBattlefield.terrain}
               onChange={(e) => {
-                const t = e.target.value as TerrainId;
-                patchBattlefield({
-                  terrain: t,
-                  terrainRoundsLeft: t === 'none' ? 0 : 5,
-                  grassyTerrainOwnerSide: undefined,
-                });
-                const terrainAct = applyTerrainActivationToCombatants(
-                  t,
-                  [
-                    ...(attacker && attackerRefId
-                      ? [
-                          {
-                            refId: attackerRefId,
-                            pokemon: attacker,
-                            species: attackerSpecies,
-                            activeTransform: activeBattlefield.attackerTransform,
-                            fieldContext: defender
-                              ? { opponents: [defender] }
-                              : undefined,
-                          },
-                        ]
-                      : []),
-                    ...(defender &&
-                    defenderRefId &&
-                    defenderRefId !== attackerRefId
-                      ? [
-                          {
-                            refId: defenderRefId,
-                            pokemon: defender,
-                            species: defenderSpecies,
-                            activeTransform: activeBattlefield.defenderTransform,
-                            fieldContext: attacker
-                              ? { opponents: [attacker] }
-                              : undefined,
-                          },
-                        ]
-                      : []),
-                  ],
-                  { itemsMap: data.itemsMap },
-                );
-                for (const [refId, updatedMon] of Object.entries(
-                  terrainAct.updatedByRefId,
-                )) {
-                  replaceCombatantPokemonByMode(isLive, refId, updatedMon);
-                }
-                if (terrainAct.summariesIt.length > 0) {
-                  logCombatEvent('status', terrainAct.summariesIt.join(' • '));
-                }
+                handleApplyTerrain(e.target.value as TerrainId);
               }}
               className="w-full rounded-lg border border-[var(--pr-border-strong)] bg-[var(--pr-surface)] px-2.5 py-1.5 text-xs text-[var(--pr-text)]"
             >
@@ -443,92 +490,101 @@ export const MasterControlsTab = memo(function MasterControlsTab({
             </div>
           </div>
 
-          {/* Entry Hazards */}
-          <div className="space-y-2 rounded-xl border border-[var(--pr-border)] bg-[var(--pr-surface-inset)] p-3">
-            <div className="text-[11px] font-bold uppercase tracking-wider text-[var(--pr-text-muted)]">
-              Trappole d&apos;Ingresso (Lato Difensore)
-            </div>
-            <div className="flex flex-wrap gap-1.5">
-              {(
-                ['stealth-rock', 'spikes', 'toxic-spikes', 'sticky-web'] as EntryHazardId[]
-              ).map((hz) => {
-                const active = activeBattlefield.defenderHazards.includes(hz);
-                return (
-                  <button
-                    key={hz}
-                    type="button"
-                    onClick={() => {
-                      const next = active
-                        ? activeBattlefield.defenderHazards.filter((x) => x !== hz)
-                        : [...activeBattlefield.defenderHazards, hz];
-                      patchBattlefield({ defenderHazards: next });
-                    }}
-                    className={`pr-btn-compact rounded-md px-2 py-1 text-[11px] font-semibold ${
-                      active
-                        ? 'border border-[var(--pr-accent-gold)] bg-[var(--pr-chip-gold-bg)] text-[var(--pr-accent-gold-text)]'
-                        : 'border border-[var(--pr-border-strong)] bg-[var(--pr-surface)] text-[var(--pr-text-muted)]'
-                    }`}
-                  >
-                    {getLocalizedHazardLabel(hz, lang)}
-                  </button>
-                );
-              })}
-            </div>
-            <button
-              type="button"
-              disabled={
-                !defender ||
-                !defenderRefId ||
-                !defenderSpecies ||
-                (activeBattlefield.defenderHazards.length === 0 &&
-                  activeBattlefield.envChallenge !== 'minefield')
-              }
-              onClick={() => {
-                if (!defender || !defenderRefId || !defenderSpecies) return;
-                const { triggered, result: res } = resolveArenaSwitchInHazards({
-                  pokemon: defender,
-                  species: defenderSpecies,
-                  sideHazards: activeBattlefield.defenderHazards,
-                  typeChart: data.typeChart,
-                  defenseMode: activeDefenseMode,
-                  terrain: activeBattlefield.terrain,
-                  envChallenge: activeBattlefield.envChallenge,
-                  itemsMap: data.itemsMap,
-                  activeTransform: activeBattlefield.defenderTransform,
-                  fieldContext: attacker ? { opponents: [attacker] } : undefined,
-                  masterOverride: Boolean(
-                    masterBattleOptions?.allowFreeTransformations,
-                  ),
-                });
-                if (!triggered) return;
-                const defBerry = applyHeldBerryCheck(
-                  res.updatedPokemon,
-                  defenderSpecies,
-                );
-                replaceCombatantPokemonByMode(
-                  isLive,
-                  defenderRefId,
-                  defBerry.pokemon,
-                );
-                if (res.dexModifierDelta < 0) {
-                  if (isLive) {
-                    void applyRoomMoveStatChange('defender', 'dexterity', -1);
-                  } else {
-                    applyArenaMoveStatChange('defender', 'dexterity', -1);
-                  }
+          {/* Entry Hazards — entrambi i lati */}
+          <div className="space-y-3 rounded-xl border border-[var(--pr-border)] bg-[var(--pr-surface-inset)] p-3">
+            <div className="space-y-2">
+              <div className="text-[11px] font-bold uppercase tracking-wider text-[var(--pr-text-muted)]">
+                Trappole d&apos;Ingresso (Lato Attaccante)
+              </div>
+              <div className="flex flex-wrap gap-1.5">
+                {(
+                  ['stealth-rock', 'spikes', 'toxic-spikes', 'sticky-web'] as EntryHazardId[]
+                ).map((hz) => {
+                  const active = activeBattlefield.attackerHazards.includes(hz);
+                  return (
+                    <button
+                      key={`atk-hz-${hz}`}
+                      type="button"
+                      aria-pressed={active}
+                      onClick={() => {
+                        const next = active
+                          ? activeBattlefield.attackerHazards.filter((x) => x !== hz)
+                          : [...activeBattlefield.attackerHazards, hz];
+                        patchBattlefield({ attackerHazards: next });
+                      }}
+                      className={`pr-btn-compact rounded-md px-2 py-1 text-[11px] font-semibold ${
+                        active
+                          ? 'border border-[var(--pr-accent-gold)] bg-[var(--pr-chip-gold-bg)] text-[var(--pr-accent-gold-text)]'
+                          : 'border border-[var(--pr-border-strong)] bg-[var(--pr-surface)] text-[var(--pr-text-muted)]'
+                      }`}
+                    >
+                      {getLocalizedHazardLabel(hz, lang)}
+                    </button>
+                  );
+                })}
+              </div>
+              <button
+                type="button"
+                disabled={
+                  !attacker ||
+                  !attackerRefId ||
+                  !attackerSpecies ||
+                  (activeBattlefield.attackerHazards.length === 0 &&
+                    activeBattlefield.envChallenge !== 'minefield')
                 }
-                const hzEvents = [
-                  ...res.events,
-                  ...(defBerry.logText ? [defBerry.logText] : []),
-                ];
-                if (hzEvents.length > 0) {
-                  logCombatEvent('status', hzEvents.join(' • '));
+                onClick={() => handleApplySideHazards('attacker')}
+                className="w-full rounded-lg border border-[var(--pr-accent-gold)]/40 bg-[var(--pr-chip-gold-bg)] px-2.5 py-1.5 text-xs font-semibold text-[var(--pr-accent-gold-text)] hover:bg-[var(--pr-accent-gold)]/25 disabled:opacity-40"
+              >
+                Applica Trappole all&apos;Ingresso dell&apos;Attaccante
+              </button>
+            </div>
+
+            <div className="space-y-2 border-t border-[var(--pr-border)] pt-2.5">
+              <div className="text-[11px] font-bold uppercase tracking-wider text-[var(--pr-text-muted)]">
+                Trappole d&apos;Ingresso (Lato Difensore)
+              </div>
+              <div className="flex flex-wrap gap-1.5">
+                {(
+                  ['stealth-rock', 'spikes', 'toxic-spikes', 'sticky-web'] as EntryHazardId[]
+                ).map((hz) => {
+                  const active = activeBattlefield.defenderHazards.includes(hz);
+                  return (
+                    <button
+                      key={`def-hz-${hz}`}
+                      type="button"
+                      aria-pressed={active}
+                      onClick={() => {
+                        const next = active
+                          ? activeBattlefield.defenderHazards.filter((x) => x !== hz)
+                          : [...activeBattlefield.defenderHazards, hz];
+                        patchBattlefield({ defenderHazards: next });
+                      }}
+                      className={`pr-btn-compact rounded-md px-2 py-1 text-[11px] font-semibold ${
+                        active
+                          ? 'border border-[var(--pr-accent-gold)] bg-[var(--pr-chip-gold-bg)] text-[var(--pr-accent-gold-text)]'
+                          : 'border border-[var(--pr-border-strong)] bg-[var(--pr-surface)] text-[var(--pr-text-muted)]'
+                      }`}
+                    >
+                      {getLocalizedHazardLabel(hz, lang)}
+                    </button>
+                  );
+                })}
+              </div>
+              <button
+                type="button"
+                disabled={
+                  !defender ||
+                  !defenderRefId ||
+                  !defenderSpecies ||
+                  (activeBattlefield.defenderHazards.length === 0 &&
+                    activeBattlefield.envChallenge !== 'minefield')
                 }
-              }}
-              className="w-full rounded-lg border border-[var(--pr-accent-gold)]/40 bg-[var(--pr-chip-gold-bg)] px-2.5 py-1.5 text-xs font-semibold text-[var(--pr-accent-gold-text)] hover:bg-[var(--pr-accent-gold)]/25 disabled:opacity-40"
-            >
-              Applica Trappole all&apos;Ingresso del Difensore
-            </button>
+                onClick={() => handleApplySideHazards('defender')}
+                className="w-full rounded-lg border border-[var(--pr-accent-gold)]/40 bg-[var(--pr-chip-gold-bg)] px-2.5 py-1.5 text-xs font-semibold text-[var(--pr-accent-gold-text)] hover:bg-[var(--pr-accent-gold)]/25 disabled:opacity-40"
+              >
+                Applica Trappole all&apos;Ingresso del Difensore
+              </button>
+            </div>
           </div>
         </div>
       </details>
