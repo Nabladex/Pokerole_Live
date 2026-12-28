@@ -15,6 +15,7 @@ import {
   type CollectionReference,
   type DocumentData,
   type DocumentReference,
+  type DocumentSnapshot,
   type Transaction,
 } from 'firebase/firestore';
 import {
@@ -809,54 +810,191 @@ interface HydratedRoomTransactionContext {
   subcollectionPlayerIds: Set<string>;
 }
 
+interface LoadRoomTransactionReadsOptions {
+  tx: Transaction;
+  code: string;
+  roomRef?: DocumentReference<DocumentData>;
+  includeMapSecrets?: boolean;
+  secretsRef?: DocumentReference<DocumentData>;
+  playerIds?: Iterable<string>;
+  hydrateAllPlayers?: boolean;
+  resolveAdditionalPlayerIds?: (rawRoomDoc: RoomDocument) => Iterable<string>;
+}
+
+type SettledSnapshot =
+  | { status: 'fulfilled'; value: DocumentSnapshot<DocumentData> }
+  | { status: 'rejected'; reason: unknown };
+
+type LoadedRoomTransactionReads =
+  | { exists: false }
+  | {
+      exists: true;
+      roomSnap: DocumentSnapshot<DocumentData>;
+      rawRoomData: RoomDocument;
+      ctx: HydratedRoomTransactionContext;
+      playerSnaps: Map<string, DocumentSnapshot<DocumentData>>;
+      secretsSnap: DocumentSnapshot<DocumentData> | null;
+      existingSecrets: RoomMapSecretsDocument | null;
+      secretsDocExisted: boolean;
+    };
+
+function settleTxGet(
+  promise: Promise<DocumentSnapshot<DocumentData>>,
+): Promise<SettledSnapshot> {
+  return promise.then(
+    (value) => ({ status: 'fulfilled' as const, value }),
+    (reason: unknown) => ({ status: 'rejected' as const, reason }),
+  );
+}
+
 /**
- * Legge tramite `tx.get` tutti i documenti `/rooms/{code}/players/{pid}` indicati
- * (rigorosamente prima di qualsiasi scrittura nella transazione) e costruisce un
- * `RoomDocument` unificato in cui la subcollection prevale sul campo radice legacy.
+ * Carica in un'unica wave parallela `tx.get` il documento stanza `/rooms/{code}`,
+ * l'eventuale `/rooms/{code}/masterPrivate/mapSecrets` (gestito con settlement per
+ * preservare la semantica di stanza mancante sotto `firestore.rules`) e tutti i
+ * documenti `/rooms/{code}/players/{pid}` noti a priori.
+ * Esegue una seconda wave condizionale solo per chiavi giocatore legacy/dinamiche
+ * non già lette nella Wave 1, rigorosamente prima di qualsiasi scrittura.
  */
-async function hydrateRoomDocInTransaction(
-  tx: Transaction,
-  code: string,
-  rawRoomDoc: RoomDocument,
-  candidatePlayerIds: Iterable<string>,
-): Promise<HydratedRoomTransactionContext> {
-  const uniqueIds = new Set<string>();
-  for (const pid of candidatePlayerIds) {
-    if (isSafeSubcollectionPlayerId(pid)) {
-      uniqueIds.add(pid);
+async function loadRoomTransactionReads(
+  options: LoadRoomTransactionReadsOptions,
+): Promise<LoadedRoomTransactionReads> {
+  const { tx, code } = options;
+  const roomRef = options.roomRef ?? getRoomDocRef(code);
+  const includeMapSecrets = Boolean(options.includeMapSecrets);
+  const secretsRef = includeMapSecrets
+    ? (options.secretsRef ?? getRoomMapSecretsDocRef(code))
+    : null;
+
+  const wave1PlayerIds: string[] = [];
+  const fetchedPlayerIds = new Set<string>();
+  if (options.playerIds) {
+    for (const pid of options.playerIds) {
+      if (isSafeSubcollectionPlayerId(pid) && !fetchedPlayerIds.has(pid)) {
+        fetchedPlayerIds.add(pid);
+        wave1PlayerIds.push(pid);
+      }
     }
   }
 
+  // Wave 1: avvia in parallelo stanza, segreti mappa opzionali e giocatori noti.
+  const roomPromise = tx.get(roomRef);
+  const secretsPromise = secretsRef ? settleTxGet(tx.get(secretsRef)) : null;
+  const wave1PlayerPromises = wave1PlayerIds.map((pid) =>
+    settleTxGet(tx.get(getRoomPlayerDocRef(code, pid))),
+  );
+
+  const [roomSnap, secretsResult, wave1PlayerResults] = await Promise.all([
+    roomPromise,
+    secretsPromise ?? Promise.resolve(null),
+    wave1PlayerPromises.length > 0
+      ? Promise.all(wave1PlayerPromises)
+      : Promise.resolve([] as SettledSnapshot[]),
+  ]);
+
+  if (!roomSnap.exists()) {
+    return { exists: false };
+  }
+
+  if (secretsResult?.status === 'rejected') {
+    throw secretsResult.reason;
+  }
+
+  for (const res of wave1PlayerResults) {
+    if (res.status === 'rejected') {
+      throw res.reason;
+    }
+  }
+
+  const secretsSnap =
+    secretsResult?.status === 'fulfilled' ? secretsResult.value : null;
+  let existingSecrets: RoomMapSecretsDocument | null = null;
+  let secretsDocExisted = false;
+  if (secretsSnap && secretsSnap.exists()) {
+    const parsed = normalizeRoomMapSecrets(secretsSnap.data());
+    if (parsed) {
+      existingSecrets = parsed;
+      secretsDocExisted = true;
+    }
+  }
+
+  const rawRoomData = roomSnap.data() as RoomDocument;
+  const rawRoomDoc = normalizeRoomDocument(rawRoomData);
   const hydratedPlayers: Record<string, RoomPlayerEntry> = {
     ...(rawRoomDoc.players ?? {}),
   };
   const subcollectionPlayerIds = new Set<string>();
+  const playerSnaps = new Map<string, DocumentSnapshot<DocumentData>>();
 
-  if (uniqueIds.size > 0) {
-    const idList = Array.from(uniqueIds);
-    const snaps = await Promise.all(
-      idList.map((pid) => tx.get(getRoomPlayerDocRef(code, pid))),
+  const mergePlayerSnapshot = (
+    pid: string,
+    playerSnap: DocumentSnapshot<DocumentData> | undefined,
+  ): void => {
+    if (!pid || !playerSnap) return;
+    playerSnaps.set(pid, playerSnap);
+    if (!playerSnap.exists()) return;
+    const subEntry = extractSubcollectionPlayerEntry(playerSnap.data(), pid);
+    if (subEntry) {
+      hydratedPlayers[pid] = subEntry;
+      subcollectionPlayerIds.add(pid);
+    }
+  };
+
+  for (let i = 0; i < wave1PlayerIds.length; i += 1) {
+    const pid = wave1PlayerIds[i];
+    const settled = wave1PlayerResults[i];
+    if (pid && settled?.status === 'fulfilled') {
+      mergePlayerSnapshot(pid, settled.value);
+    }
+  }
+
+  // Wave 2 condizionale: solo chiavi legacy o risolte dinamicamente assenti dalla Wave 1.
+  const wave2PlayerIds: string[] = [];
+  const enqueueWave2 = (ids: Iterable<string> | undefined): void => {
+    if (!ids) return;
+    for (const pid of ids) {
+      if (isSafeSubcollectionPlayerId(pid) && !fetchedPlayerIds.has(pid)) {
+        fetchedPlayerIds.add(pid);
+        wave2PlayerIds.push(pid);
+      }
+    }
+  };
+
+  if (options.resolveAdditionalPlayerIds) {
+    enqueueWave2(options.resolveAdditionalPlayerIds(rawRoomDoc));
+  }
+  if (options.hydrateAllPlayers) {
+    enqueueWave2(Object.keys(rawRoomDoc.players ?? {}));
+  }
+
+  if (wave2PlayerIds.length > 0) {
+    const wave2Snaps = await Promise.all(
+      wave2PlayerIds.map((pid) => tx.get(getRoomPlayerDocRef(code, pid))),
     );
-    for (let i = 0; i < idList.length; i += 1) {
-      const pid = idList[i];
-      const playerSnap = snaps[i];
-      if (!pid || !playerSnap?.exists()) continue;
-      const subEntry = extractSubcollectionPlayerEntry(playerSnap.data(), pid);
-      if (subEntry) {
-        hydratedPlayers[pid] = subEntry;
-        subcollectionPlayerIds.add(pid);
+    for (let i = 0; i < wave2PlayerIds.length; i += 1) {
+      const pid = wave2PlayerIds[i];
+      if (pid) {
+        mergePlayerSnapshot(pid, wave2Snaps[i]);
       }
     }
   }
 
   return {
-    code,
-    rawRoomDoc,
-    roomDoc: {
-      ...rawRoomDoc,
-      players: hydratedPlayers,
+    exists: true,
+    roomSnap,
+    rawRoomData,
+    ctx: {
+      code,
+      rawRoomDoc,
+      roomDoc: {
+        ...rawRoomDoc,
+        players: hydratedPlayers,
+      },
+      subcollectionPlayerIds,
     },
-    subcollectionPlayerIds,
+    playerSnaps,
+    secretsSnap,
+    existingSecrets,
+    secretsDocExisted,
   };
 }
 
@@ -1473,24 +1611,18 @@ export async function joinLiveRoom(params: {
   try {
     txResult = await runTransaction(getFirebaseDb(), async (tx) => {
       pendingUnboundReclaimTarget = null;
-      const snap = await tx.get(ref);
-      if (!snap.exists()) {
+      const loaded = await loadRoomTransactionReads({
+        tx,
+        code,
+        roomRef: ref,
+        playerIds: [params.playerId, uidBoundPlayerId, ...prefetchedSubPlayerIds],
+        hydrateAllPlayers: true,
+      });
+      if (!loaded.exists) {
         throw new Error('Stanza non trovata. Controlla il codice inserito.');
       }
 
-      const rawExistingDoc = normalizeRoomDocument(snap.data() as RoomDocument);
-      const candidatePlayerIds = new Set<string>([
-        params.playerId,
-        uidBoundPlayerId,
-        ...prefetchedSubPlayerIds,
-        ...Object.keys(rawExistingDoc.players ?? {}),
-      ]);
-      const hydrated = await hydrateRoomDocInTransaction(
-        tx,
-        code,
-        rawExistingDoc,
-        candidatePlayerIds,
-      );
+      const hydrated = loaded.ctx;
       const existingDoc = hydrated.roomDoc;
       const isDirectHostId = existingDoc.hostId === params.playerId;
       const directEntry =
@@ -3178,13 +3310,19 @@ export async function updateOwnPlayerEntryTransaction<T>(
     getCurrentAuthUid() ?? (await ensureFirebaseAuth()),
   );
   return runTransaction(getFirebaseDb(), async (tx) => {
-    const roomSnap = await tx.get(roomRef);
-    if (!roomSnap.exists()) return null;
-    const rawRoomDoc = normalizeRoomDocument(roomSnap.data() as RoomDocument);
-    const playerSnap = await tx.get(playerRef);
-    const subEntry = playerSnap.exists()
-      ? extractSubcollectionPlayerEntry(playerSnap.data(), playerId)
-      : null;
+    const loaded = await loadRoomTransactionReads({
+      tx,
+      code,
+      roomRef,
+      playerIds: [playerId],
+    });
+    if (!loaded.exists) return null;
+    const rawRoomDoc = loaded.ctx.rawRoomDoc;
+    const playerSnap = loaded.playerSnaps.get(playerId);
+    const subEntry =
+      playerSnap && playerSnap.exists()
+        ? extractSubcollectionPlayerEntry(playerSnap.data(), playerId)
+        : null;
     const currentPlayer = subEntry ?? rawRoomDoc.players?.[playerId] ?? null;
     if (!currentPlayer) return null;
 
@@ -3209,7 +3347,7 @@ export async function updateOwnPlayerEntryTransaction<T>(
     };
     assertRoomDocumentWithinLimit(outcome.nextPlayer);
     assertRoomImagesWithinLimit(projectedRoomDoc, mergedRoomDoc);
-    if (playerSnap.exists()) {
+    if (playerSnap?.exists()) {
       const safeUpdate = buildPlayerSyncSubcollectionFields(
         outcome.nextPlayer,
         subEntry,
@@ -3302,42 +3440,35 @@ async function runRoomTransaction<T, M = T>(
   const prefetchedPlayerIds = needsAllPlayers
     ? await fetchRoomSubcollectionPlayerIds(code)
     : [];
+  const upfrontPlayerIds: string[] = [];
+  if (hydration?.playerIds?.length) {
+    upfrontPlayerIds.push(...hydration.playerIds);
+  }
+  if (options?.playerValidation?.playerId) {
+    upfrontPlayerIds.push(options.playerValidation.playerId);
+  }
+  if (options?.txValidation?.playerIds?.length) {
+    upfrontPlayerIds.push(...options.txValidation.playerIds);
+  }
+  if (needsAllPlayers && prefetchedPlayerIds.length > 0) {
+    upfrontPlayerIds.push(...prefetchedPlayerIds);
+  }
   return runTransaction(getFirebaseDb(), async (tx) => {
     const intentStillPending = await ensurePendingIntentInTransaction(
       tx,
       options?.intentGuard,
     );
     if (!intentStillPending) return onMissing();
-    const snap = await tx.get(ref);
-    if (!snap.exists()) return onMissing();
-    const rawRoomDoc = normalizeRoomDocument(snap.data() as RoomDocument);
-    const candidateIds: string[] = [];
-    if (hydration?.playerIds?.length) {
-      candidateIds.push(...hydration.playerIds);
-    }
-    if (hydration?.resolvePlayerIds) {
-      for (const pid of hydration.resolvePlayerIds(rawRoomDoc)) {
-        candidateIds.push(pid);
-      }
-    }
-    if (options?.playerValidation?.playerId) {
-      candidateIds.push(options.playerValidation.playerId);
-    }
-    if (options?.txValidation?.playerIds?.length) {
-      candidateIds.push(...options.txValidation.playerIds);
-    }
-    if (needsAllPlayers) {
-      candidateIds.push(
-        ...prefetchedPlayerIds,
-        ...Object.keys(rawRoomDoc.players ?? {}),
-      );
-    }
-    const ctx = await hydrateRoomDocInTransaction(
+    const loaded = await loadRoomTransactionReads({
       tx,
       code,
-      rawRoomDoc,
-      candidateIds,
-    );
+      roomRef: ref,
+      playerIds: upfrontPlayerIds,
+      hydrateAllPlayers: needsAllPlayers,
+      resolveAdditionalPlayerIds: hydration?.resolvePlayerIds,
+    });
+    if (!loaded.exists) return onMissing();
+    const ctx = loaded.ctx;
     if (options?.txValidation) {
       const validation = options.txValidation.validate(ctx.roomDoc);
       if (!validation.ok) {
@@ -6271,6 +6402,13 @@ export async function mutateRoomMapStateTransaction(
   const prefetchedPlayerIds = needsAllPlayers
     ? await fetchRoomSubcollectionPlayerIds(code)
     : [];
+  const upfrontPlayerIds: string[] = [];
+  if (options?.txValidation?.playerIds?.length) {
+    upfrontPlayerIds.push(...options.txValidation.playerIds);
+  }
+  if (needsAllPlayers && prefetchedPlayerIds.length > 0) {
+    upfrontPlayerIds.push(...prefetchedPlayerIds);
+  }
 
   return runTransaction(getFirebaseDb(), async (tx) => {
     const intentStillPending = await ensurePendingIntentInTransaction(
@@ -6278,23 +6416,19 @@ export async function mutateRoomMapStateTransaction(
       options?.intentGuard,
     );
     if (!intentStillPending) return null;
-    const snap = await tx.get(ref);
-    if (!snap.exists()) return null;
+    const loaded = await loadRoomTransactionReads({
+      tx,
+      code,
+      roomRef: ref,
+      includeMapSecrets: !publicOnly,
+      secretsRef,
+      playerIds: upfrontPlayerIds,
+      hydrateAllPlayers: needsAllPlayers,
+    });
+    if (!loaded.exists) return null;
 
-    let existingSecrets: RoomMapSecretsDocument | null = null;
-    let secretsDocExisted = false;
-    if (!publicOnly) {
-      const secretsSnap = await tx.get(secretsRef);
-      if (secretsSnap.exists()) {
-        const parsed = normalizeRoomMapSecrets(secretsSnap.data());
-        if (parsed) {
-          existingSecrets = parsed;
-          secretsDocExisted = true;
-        }
-      }
-    }
-
-    const rawData = snap.data() as RoomDocument;
+    const { existingSecrets, secretsDocExisted } = loaded;
+    const rawData = loaded.rawRoomData;
     const rawMapState =
       rawData && typeof rawData === 'object' ? rawData.mapState : undefined;
     const rawHasActiveTurnTokenId =
@@ -6303,8 +6437,8 @@ export async function mutateRoomMapStateTransaction(
       !Array.isArray(rawMapState) &&
       Object.prototype.hasOwnProperty.call(rawMapState, 'activeTurnTokenId') &&
       rawMapState.activeTurnTokenId !== undefined;
-    const rawDoc = normalizeRoomDocument(rawData);
-    let doc = rawDoc;
+    const rawDoc = loaded.ctx.rawRoomDoc;
+    const doc = options?.txValidation ? loaded.ctx.roomDoc : rawDoc;
     const now = Date.now();
     const publicPrev = rawDoc.mapState
       ? normalizeRoomMapState(rawDoc.mapState)
@@ -6313,25 +6447,6 @@ export async function mutateRoomMapStateTransaction(
       ? publicPrev
       : mergeMapStateWithSecrets(publicPrev, existingSecrets);
     if (options?.txValidation) {
-      const candidateIds: string[] = [];
-      if (options.txValidation.playerIds?.length) {
-        candidateIds.push(...options.txValidation.playerIds);
-      }
-      if (needsAllPlayers) {
-        candidateIds.push(
-          ...prefetchedPlayerIds,
-          ...Object.keys(rawDoc.players ?? {}),
-        );
-      }
-      if (candidateIds.length > 0) {
-        const ctx = await hydrateRoomDocInTransaction(
-          tx,
-          code,
-          rawDoc,
-          candidateIds,
-        );
-        doc = ctx.roomDoc;
-      }
       const validation = options.txValidation.validate({
         ...doc,
         mapState: prev,
@@ -6470,6 +6585,19 @@ export async function patchRoomMapTokenWithSheetTransaction(
   const prefetchedPlayerIds = isBarePokemonRef
     ? await fetchRoomSubcollectionPlayerIds(code)
     : [];
+  const upfrontPlayerIds: string[] = [];
+  let hydrateAllPlayers = false;
+  if (sheetMutation.kind === 'pokemon') {
+    const ownerId = extractPlayerIdFromRefId(sheetMutation.refId);
+    if (ownerId) {
+      upfrontPlayerIds.push(ownerId);
+    } else if (isBarePokemonRef) {
+      upfrontPlayerIds.push(...prefetchedPlayerIds);
+      hydrateAllPlayers = true;
+    }
+  } else if (sheetMutation.kind === 'player_trainer') {
+    upfrontPlayerIds.push(sheetMutation.targetPlayerId);
+  }
 
   return runTransaction(getFirebaseDb(), async (tx) => {
     const intentStillPending = await ensurePendingIntentInTransaction(
@@ -6479,24 +6607,21 @@ export async function patchRoomMapTokenWithSheetTransaction(
     if (!intentStillPending) {
       return { ok: false, mapState: null, reason: 'Intento già elaborato.' };
     }
-    const [snap, secretsSnap] = publicOnly
-      ? [await tx.get(ref), null]
-      : await Promise.all([tx.get(ref), tx.get(secretsRef)]);
-    if (!snap.exists()) {
+    const loaded = await loadRoomTransactionReads({
+      tx,
+      code,
+      roomRef: ref,
+      includeMapSecrets: !publicOnly,
+      secretsRef,
+      playerIds: upfrontPlayerIds,
+      hydrateAllPlayers,
+    });
+    if (!loaded.exists) {
       return { ok: false, mapState: null, reason: 'Stanza non trovata.' };
     }
 
-    let existingSecrets: RoomMapSecretsDocument | null = null;
-    let secretsDocExisted = false;
-    if (secretsSnap && secretsSnap.exists()) {
-      const parsed = normalizeRoomMapSecrets(secretsSnap.data());
-      if (parsed) {
-        existingSecrets = parsed;
-        secretsDocExisted = true;
-      }
-    }
-
-    const rawData = snap.data() as RoomDocument;
+    const { existingSecrets, secretsDocExisted } = loaded;
+    const rawData = loaded.rawRoomData;
     const rawMapState =
       rawData && typeof rawData === 'object' ? rawData.mapState : undefined;
     const rawHasActiveTurnTokenId =
@@ -6505,33 +6630,8 @@ export async function patchRoomMapTokenWithSheetTransaction(
       !Array.isArray(rawMapState) &&
       Object.prototype.hasOwnProperty.call(rawMapState, 'activeTurnTokenId') &&
       rawMapState.activeTurnTokenId !== undefined;
-    const rawRoomDoc = normalizeRoomDocument(rawData);
 
-    const candidateIds: string[] = [];
-    if (sheetMutation.kind === 'pokemon') {
-      const ownerId = extractPlayerIdFromRefId(sheetMutation.refId);
-      if (ownerId) {
-        candidateIds.push(ownerId);
-      } else if (isBarePokemonRef) {
-        candidateIds.push(
-          ...prefetchedPlayerIds,
-          ...Object.keys(rawRoomDoc.players ?? {}),
-        );
-      }
-    } else if (sheetMutation.kind === 'player_trainer') {
-      candidateIds.push(sheetMutation.targetPlayerId);
-    }
-
-    const ctx =
-      candidateIds.length > 0
-        ? await hydrateRoomDocInTransaction(tx, code, rawRoomDoc, candidateIds)
-        : {
-            code,
-            rawRoomDoc,
-            roomDoc: rawRoomDoc,
-            subcollectionPlayerIds: new Set<string>(),
-          };
-
+    const ctx = loaded.ctx;
     const doc = ctx.roomDoc;
     const now = Date.now();
     const publicPrev = doc.mapState
@@ -6993,8 +7093,13 @@ export async function restoreRoomFromSnapshotTransaction(
     }
 
     const txResult = await runTransaction(getFirebaseDb(), async (tx): Promise<RestoreRoomSnapshotResult> => {
-      const snap = await tx.get(ref);
-      if (!snap.exists()) {
+      const loaded = await loadRoomTransactionReads({
+        tx,
+        code,
+        roomRef: ref,
+        playerIds: existingSubPlayerIds,
+      });
+      if (!loaded.exists) {
         return {
           ok: false,
           playersRestoredCount: 0,
@@ -7003,14 +7108,7 @@ export async function restoreRoomFromSnapshotTransaction(
           deletedIntentIds: [],
         };
       }
-      const rawCurrent = normalizeRoomDocument(snap.data() as RoomDocument);
-      const hydrated = await hydrateRoomDocInTransaction(
-        tx,
-        code,
-        rawCurrent,
-        existingSubPlayerIds,
-      );
-      const current = hydrated.roomDoc;
+      const current = loaded.ctx.roomDoc;
       const now = Date.now();
       const merged = mergeSnapshotIntoRoomDoc(current, effectiveSnapshot, now);
       restoredReferencedAssetIds =
@@ -7270,14 +7368,17 @@ export async function releaseRoomPlayerSeatTransaction(
   const code = normalizeRoomCode(roomCode);
   const ref = getRoomDocRef(code);
   return runTransaction(getFirebaseDb(), async (tx) => {
-    const snap = await tx.get(ref);
-    if (!snap.exists()) {
+    const loaded = await loadRoomTransactionReads({
+      tx,
+      code,
+      roomRef: ref,
+      playerIds: [targetPlayerId],
+    });
+    if (!loaded.exists) {
       return { ok: false, reason: 'Stanza non trovata.' };
     }
-    const rawRoomDoc = normalizeRoomDocument(snap.data() as RoomDocument);
-    const hydrated = await hydrateRoomDocInTransaction(tx, code, rawRoomDoc, [
-      targetPlayerId,
-    ]);
+    const hydrated = loaded.ctx;
+    const rawRoomDoc = hydrated.rawRoomDoc;
     const roomDoc = hydrated.roomDoc;
     const expectedMasterUid = getExpectedMasterAuthUid(roomDoc);
     if (expectedMasterUid && expectedMasterUid !== authUid) {
@@ -7369,22 +7470,18 @@ export async function bindRoomPlayerSeatTransaction(
     if (!intentStillPending) {
       return { ok: false, reason: 'Intento già elaborato.' };
     }
-    const snap = await tx.get(ref);
-    if (!snap.exists()) {
-      return { ok: false, reason: 'Stanza non trovata.' };
-    }
-    const rawRoomDoc = normalizeRoomDocument(snap.data() as RoomDocument);
-    const candidateIds = new Set<string>([
-      targetPlayerId,
-      ...prefetchedSubPlayerIds,
-      ...Object.keys(rawRoomDoc.players ?? {}),
-    ]);
-    const hydrated = await hydrateRoomDocInTransaction(
+    const loaded = await loadRoomTransactionReads({
       tx,
       code,
-      rawRoomDoc,
-      candidateIds,
-    );
+      roomRef: ref,
+      playerIds: [targetPlayerId, ...prefetchedSubPlayerIds],
+      hydrateAllPlayers: true,
+    });
+    if (!loaded.exists) {
+      return { ok: false, reason: 'Stanza non trovata.' };
+    }
+    const hydrated = loaded.ctx;
+    const rawRoomDoc = hydrated.rawRoomDoc;
     const roomDoc = hydrated.roomDoc;
     const expectedMasterUid = getExpectedMasterAuthUid(roomDoc);
     if (expectedMasterUid && expectedMasterUid !== callerAuthUid) {
