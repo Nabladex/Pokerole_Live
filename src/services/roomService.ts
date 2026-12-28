@@ -6365,7 +6365,14 @@ export async function executeRoomMapActionTransaction(
     }
 
     if (uploadedAsset) {
-      txOptions?.onAssetUploaded?.(uploadedAsset);
+      const committedAssetIds = collectReferencedMapAssetIds(result);
+      if (committedAssetIds.has(uploadedAsset.assetId)) {
+        txOptions?.onAssetUploaded?.(uploadedAsset);
+      } else {
+        await deleteRoomMapAsset(roomCode, uploadedAsset.assetId).catch(
+          () => undefined,
+        );
+      }
     }
 
     if (orphanedAssetIds.length > 0) {
