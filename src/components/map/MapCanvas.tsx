@@ -1599,7 +1599,7 @@ export const MapCanvas = memo(function MapCanvas({
               onClick={() => clearRuler(true)}
               aria-label="Cancella misurazione righello"
               title="Cancella misurazione righello"
-              className="pr-btn-compact ml-1 rounded px-1 underline hover:opacity-80 focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-white"
+              className="pr-btn-compact ml-1 rounded px-1 underline hover:bg-[#1E635B] focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-white"
             >
               ×
             </button>

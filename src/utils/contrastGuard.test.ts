@@ -201,9 +201,11 @@ const ARENA_BADGE_FILES = [
 ] as const;
 
 const TINTED_CHIP_BG_RE =
-  /(?:^|[\s'"`])(?:bg-\[var\(--pr-accent-(?:crimson|gold|emerald|teal|sky|violet)\)\]\/\d+|bg-\[var\(--pr-chip-(?:crimson|gold|emerald|teal|sky|violet)-bg\)\])/;
+  /(?:^|[\s'"`])(?:(?:hover|focus|focus-visible|active):)?(?:bg-\[var\(--pr-accent-(?:crimson|gold|emerald|teal|sky|violet)\)\]\/\d+|bg-\[var\(--pr-chip-(?:crimson|gold|emerald|teal|sky|violet)-bg\)\])/;
 const NON_TEXT_ACCENT_FG_RE =
   /(?:^|[\s'"`])text-\[var\(--pr-accent-(?:crimson|gold|emerald|teal|sky|violet)\)\]/;
+const HOVER_OPACITY_DIMMING_RE =
+  /(?:^|[\s'"`])hover:opacity-(?:[0-9]|[1-9][0-9])(?=$|[\s'"`},)])/;
 const TRANSLUCENT_ACCENT_TEXT_RE =
   /(?:^|[\s'"`])((?:[a-z0-9-]+:)*text-\[var\(--pr-accent-(?:crimson|gold|emerald|teal|sky|violet)(?:-text)?\)\]\/\d{1,3})(?=$|[\s'"`},)])/g;
 const SOLID_ACCENT_BG_RE =
@@ -244,6 +246,17 @@ function findNonTextTintedChipViolations(source: string): string[] {
   const lines = source.split('\n');
   lines.forEach((line, idx) => {
     if (TINTED_CHIP_BG_RE.test(line) && NON_TEXT_ACCENT_FG_RE.test(line)) {
+      violations.push(`L${idx + 1}: ${line.trim()}`);
+    }
+  });
+  return violations;
+}
+
+function findRawAccentHoverOpacityViolations(source: string): string[] {
+  const violations: string[] = [];
+  const lines = source.split('\n');
+  lines.forEach((line, idx) => {
+    if (NON_TEXT_ACCENT_FG_RE.test(line) && HOVER_OPACITY_DIMMING_RE.test(line)) {
       violations.push(`L${idx + 1}: ${line.trim()}`);
     }
   });
@@ -1292,11 +1305,15 @@ describe('WCAG 2.2 AA color contrast guardrails', () => {
 
   it('blocks inactiveClassName opacity dimming across all app and component TS/TSX files and non-disabled opacity dimming in migrated components', () => {
     const inactiveToggleOpacityViolations: string[] = [];
+    const rawAccentHoverOpacityViolations: string[] = [];
     const migratedOpacityDimmingViolations: string[] = [];
 
     for (const [filePath, source] of Object.entries(COMPONENT_SOURCES)) {
       for (const hit of findInactiveToggleOpacityViolations(source)) {
         inactiveToggleOpacityViolations.push(`${filePath} ${hit}`);
+      }
+      for (const hit of findRawAccentHoverOpacityViolations(source)) {
+        rawAccentHoverOpacityViolations.push(`${filePath} ${hit}`);
       }
     }
 
@@ -1313,9 +1330,16 @@ describe('WCAG 2.2 AA color contrast guardrails', () => {
       `Found inactiveClassName using opacity-* dimming instead of semantic surface/border tokens:\n${inactiveToggleOpacityViolations.join('\n')}`,
     ).toEqual([]);
     expect(
+      rawAccentHoverOpacityViolations,
+      `Found raw --pr-accent-* foreground paired with hover:opacity-* dimming:\n${rawAccentHoverOpacityViolations.join('\n')}`,
+    ).toEqual([]);
+    expect(
       migratedOpacityDimmingViolations,
       `Found non-disabled opacity-* dimming in migrated components:\n${migratedOpacityDimmingViolations.join('\n')}`,
     ).toEqual([]);
+
+    const mapCanvasSource = COMPONENT_SOURCES['../components/map/MapCanvas.tsx'];
+    expect(mapCanvasSource).not.toContain('hover:opacity-80');
 
     const mapSidebarSource = COMPONENT_SOURCES['../components/map/MapSidebar.tsx'];
     expect(mapSidebarSource).not.toContain('#D9531E');
@@ -1389,6 +1413,41 @@ describe('WCAG 2.2 AA color contrast guardrails', () => {
         '<span className="bg-[var(--pr-chip-emerald-bg)] text-[var(--pr-accent-emerald)]">Bad</span>',
       ),
     ).toHaveLength(1);
+    expect(
+      findNonTextTintedChipViolations(
+        '<button className="bg-[var(--pr-surface-inset)] text-[var(--pr-accent-gold)] hover:bg-[var(--pr-accent-gold)]/20">Bad Hover</button>',
+      ),
+    ).toHaveLength(1);
+    expect(
+      findNonTextTintedChipViolations(
+        '<button className="bg-[var(--pr-surface-inset)] text-[var(--pr-accent-sky)] focus-visible:bg-[var(--pr-accent-sky)]/25">Bad Focus</button>',
+      ),
+    ).toHaveLength(1);
+    expect(
+      findNonTextTintedChipViolations(
+        '<button className="bg-[var(--pr-surface-inset)] text-[var(--pr-accent-gold-text)] hover:bg-[var(--pr-accent-gold)]/20">Good Hover</button>',
+      ),
+    ).toHaveLength(0);
+    expect(
+      findRawAccentHoverOpacityViolations(
+        '<summary className="cursor-pointer font-bold text-[var(--pr-accent-gold)] hover:opacity-90">Bad</summary>',
+      ),
+    ).toHaveLength(1);
+    expect(
+      findRawAccentHoverOpacityViolations(
+        '<button className="font-semibold text-[var(--pr-accent-sky)] hover:opacity-80">Bad</button>',
+      ),
+    ).toHaveLength(1);
+    expect(
+      findRawAccentHoverOpacityViolations(
+        '<button className="bg-[var(--pr-accent-gold)] text-[var(--pr-on-gold)] hover:opacity-90">Good Solid</button>',
+      ),
+    ).toHaveLength(0);
+    expect(
+      findRawAccentHoverOpacityViolations(
+        '<button className="font-semibold text-[var(--pr-accent-sky-text)] transition-colors hover:underline">Good</button>',
+      ),
+    ).toHaveLength(0);
     expect(
       findTranslucentAccentTextViolations(
         '<p className="text-[11px] text-[var(--pr-accent-sky)]/85">Bad</p>',

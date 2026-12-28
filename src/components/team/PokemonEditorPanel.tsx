@@ -479,7 +479,7 @@ export function PokemonEditorPanel({ ctx, data }: PokemonEditorPanelProps) {
                 type="button"
                 onClick={() => setProgressionNotice(null)}
                 aria-label="Chiudi notifica progressione"
-                className="pr-btn-compact rounded p-0.5 text-[var(--pr-accent-violet)] hover:bg-[var(--pr-accent-violet)]/20"
+                className="pr-btn-compact rounded p-0.5 text-[var(--pr-accent-violet-text)] hover:bg-[var(--pr-accent-violet)]/20"
               >
                 <X className="h-3.5 w-3.5" aria-hidden="true" />
               </button>

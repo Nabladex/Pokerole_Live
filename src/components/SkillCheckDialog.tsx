@@ -2299,7 +2299,7 @@ export function SkillCheckDialog({
           isMasterOrLocal &&
           activeExtendedCheck?.status !== 'active' && (
             <details className="pr-panel-inset px-3.5 py-2.5 text-xs text-[var(--pr-text)]">
-              <summary className="cursor-pointer font-bold text-[var(--pr-accent-gold)] hover:opacity-90">
+              <summary className="cursor-pointer font-bold text-[var(--pr-accent-gold-text)] hover:underline">
                 <Flag className="mr-1.5 inline h-3.5 w-3.5" aria-hidden="true" />
                 {t('skillCheck.extended.startHeading')}
               </summary>
