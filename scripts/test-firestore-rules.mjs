@@ -1484,6 +1484,155 @@ test('unbound non-Master player seats require Master-mediated binding via reclai
   );
 });
 
+test('same-UID reclaim of a released plr_<uid> seat succeeds via Master-mediated intent while blocking direct updates and active-owner duplicate claims', async () => {
+  const masterDb = testEnv.authenticatedContext(MASTER_UID).firestore();
+  const sameUid = 'uid-same-reclaim-player';
+  const samePlayerId = `plr_${sameUid}`;
+  const sameDb = testEnv.authenticatedContext(sameUid).firestore();
+  const otherUid = 'uid-other-device-claimed';
+  const otherDb = testEnv.authenticatedContext(otherUid).firestore();
+
+  const sameSeatAsMaster = doc(masterDb, 'rooms', ROOM_CODE, 'players', samePlayerId);
+  const sameSeatAsPlayer = doc(sameDb, 'rooms', ROOM_CODE, 'players', samePlayerId);
+  const p1RefAsMaster = doc(masterDb, 'rooms', ROOM_CODE, 'players', 'player-1');
+
+  // 1. Original player creates their deterministic plr_<uid> seat
+  await assertSucceeds(
+    setDoc(sameSeatAsPlayer, buildPlayerDoc(samePlayerId, sameUid, 'Red')),
+  );
+
+  // Release player-1 so there is an unbound seat available in the room
+  await assertSucceeds(
+    updateDoc(p1RefAsMaster, {
+      authUid: null,
+      updatedAt: 8100,
+      lastPatchId: 'release-p1-for-active-owner-check',
+    }),
+  );
+
+  // 2. While plr_<uid> is still actively bound (authUid == sameUid), sameUid CANNOT submit reclaim_player_seat
+  await assertFails(
+    setDoc(doc(sameDb, 'rooms', ROOM_CODE, 'intents', 'intent-active-owner-blocked'), {
+      id: 'intent-active-owner-blocked',
+      kind: 'reclaim_player_seat',
+      playerId: 'player-1',
+      authUid: sameUid,
+      status: 'pending',
+      createdAt: 8101,
+      payload: { trainerName: 'Ash' },
+    }),
+  );
+
+  // 3. Master releases plr_<uid> by setting authUid to null
+  await assertSucceeds(
+    updateDoc(sameSeatAsMaster, {
+      authUid: null,
+      updatedAt: 8102,
+      lastPatchId: 'release-same-uid-seat',
+    }),
+  );
+
+  // 4. Direct updateDoc on the released plr_<uid> seat from the same UID STILL fails
+  await assertFails(
+    updateDoc(sameSeatAsPlayer, {
+      authUid: sameUid,
+      updatedAt: 8103,
+      lastPatchId: 'same-uid-direct-rebind-blocked',
+    }),
+  );
+  await assertFails(
+    updateDoc(sameSeatAsPlayer, {
+      money: 999,
+      updatedAt: 8104,
+      lastPatchId: 'same-uid-direct-update-blocked',
+    }),
+  );
+
+  // 5. Same UID CAN submit a reclaim_player_seat intent for their released plr_<uid> seat
+  await assertSucceeds(
+    setDoc(doc(sameDb, 'rooms', ROOM_CODE, 'intents', 'intent-same-uid-reclaim-ok'), {
+      id: 'intent-same-uid-reclaim-ok',
+      kind: 'reclaim_player_seat',
+      playerId: samePlayerId,
+      authUid: sameUid,
+      status: 'pending',
+      createdAt: 8105,
+      payload: { trainerName: 'Red' },
+    }),
+  );
+
+  // 6. Master approves and rebinds plr_<uid> back to sameUid
+  await assertSucceeds(
+    updateDoc(sameSeatAsMaster, {
+      authUid: sameUid,
+      updatedAt: 8106,
+      lastPatchId: 'master-rebind-same-uid-ok',
+    }),
+  );
+
+  // 7. Subsequent normal owner updates from sameUid succeed
+  await assertSucceeds(
+    updateDoc(sameSeatAsPlayer, {
+      money: 650,
+      updatedAt: 8107,
+      lastPatchId: 'post-rebind-same-uid-update-ok',
+    }),
+  );
+
+  // 8. If Master releases plr_<uid> again and another UID claims it, sameUid can reclaim a different unbound seat
+  await assertSucceeds(
+    updateDoc(sameSeatAsMaster, {
+      authUid: null,
+      updatedAt: 8108,
+      lastPatchId: 'release-same-uid-seat-again',
+    }),
+  );
+  await assertSucceeds(
+    setDoc(doc(otherDb, 'rooms', ROOM_CODE, 'intents', 'intent-other-claims-plr-uid'), {
+      id: 'intent-other-claims-plr-uid',
+      kind: 'reclaim_player_seat',
+      playerId: samePlayerId,
+      authUid: otherUid,
+      status: 'pending',
+      createdAt: 8109,
+      payload: { trainerName: 'Red' },
+    }),
+  );
+  await assertSucceeds(
+    updateDoc(sameSeatAsMaster, {
+      authUid: otherUid,
+      updatedAt: 8110,
+      lastPatchId: 'master-bind-other-uid-ok',
+    }),
+  );
+
+  // sameUid cannot reclaim plr_<uid> now that it is bound to otherUid
+  await assertFails(
+    setDoc(doc(sameDb, 'rooms', ROOM_CODE, 'intents', 'intent-reclaim-now-bound-fail'), {
+      id: 'intent-reclaim-now-bound-fail',
+      kind: 'reclaim_player_seat',
+      playerId: samePlayerId,
+      authUid: sameUid,
+      status: 'pending',
+      createdAt: 8111,
+      payload: { trainerName: 'Red' },
+    }),
+  );
+
+  // sameUid CAN submit reclaim_player_seat for a different unbound seat (player-1) because sameUid no longer owns plr_<uid>
+  await assertSucceeds(
+    setDoc(doc(sameDb, 'rooms', ROOM_CODE, 'intents', 'intent-same-uid-reclaim-other-seat-ok'), {
+      id: 'intent-same-uid-reclaim-other-seat-ok',
+      kind: 'reclaim_player_seat',
+      playerId: 'player-1',
+      authUid: sameUid,
+      status: 'pending',
+      createdAt: 8112,
+      payload: { trainerName: 'Ash' },
+    }),
+  );
+});
+
 test('enforces UID-bound player creation, blocks unbound root player claims and forged legacy self-migration, and preserves already-bound migration', async () => {
   const p3Uid = 'uid-player-3';
   const p3Id = `plr_${p3Uid}`;

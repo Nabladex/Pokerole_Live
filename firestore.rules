@@ -1164,12 +1164,17 @@ service cloud.firestore {
             : isRootPlayerUnbound(pid);
         }
 
-        function isUnboundSeatReclaimIntent() {
+        function hasActiveUidBoundPlayerSeat() {
           let uidPlayerId = 'plr_' + request.auth.uid;
+          return exists(/databases/$(database)/documents/rooms/$(roomCode)/players/$(uidPlayerId))
+            && get(/databases/$(database)/documents/rooms/$(roomCode)/players/$(uidPlayerId)).data.get('authUid', null) == request.auth.uid;
+        }
+
+        function isUnboundSeatReclaimIntent() {
           return request.resource.data.kind == 'reclaim_player_seat'
             && !isParentRoomMaster()
             && isTargetSeatUnbound(request.resource.data.playerId)
-            && !exists(/databases/$(database)/documents/rooms/$(roomCode)/players/$(uidPlayerId))
+            && !hasActiveUidBoundPlayerSeat()
             && request.resource.data.payload.keys().hasOnly(['trainerName'])
             && 'trainerName' in request.resource.data.payload
             && request.resource.data.payload.trainerName is string
