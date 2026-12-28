@@ -10,7 +10,6 @@ import {
   lockStanceForRound,
   resolveExtremeWeatherOnSwitchOut,
   resolveStanceChangeBeforeMove,
-  type ExtremeWeatherBattlefieldState,
 } from '../../engine/abilities';
 import { resolveBallFetchEndOfBattle } from '../../engine/capture';
 import {
@@ -127,6 +126,7 @@ import {
   VALID_WEATHER_IDS,
   clampNonNegativeBoundedInt,
   buildRoomCombatants,
+  collectActiveArenaCombatants,
   createClearedBattlefield,
   createEmptyLiveBattle,
   generatePatchId,
@@ -141,6 +141,91 @@ import {
   type RoomLiveBattleState,
 } from './shared';
 import { PLAYER_ALLOWED_COMBAT_LIVE_BATTLE_PATCH_KEYS } from './combatValidation';
+
+interface ExtremeWeatherLeavingCandidate {
+  pokemon?: PokemonInstance;
+  refId?: string;
+}
+
+interface ExtremeWeatherRemainingCandidate {
+  pokemon: PokemonInstance;
+  refId?: string;
+}
+
+function applyExtremeWeatherExitCleanup(params: {
+  battlefield: BattlefieldState;
+  currentWeather: WeatherId;
+  leaving: readonly ExtremeWeatherLeavingCandidate[];
+  remainingActive: readonly ExtremeWeatherRemainingCandidate[];
+  masterOverride?: boolean;
+}): {
+  battlefield: BattlefieldState;
+  nextWeather: WeatherId;
+  weatherChanged: boolean;
+  battlefieldChanged: boolean;
+  logNotes: string[];
+} {
+  let battlefield = params.battlefield;
+  let nextWeather = params.currentWeather;
+  let weatherChanged = false;
+  let battlefieldChanged = false;
+  const logNotes: string[] = [];
+
+  if (!isExtremeWeather(nextWeather) || params.leaving.length === 0) {
+    return {
+      battlefield,
+      nextWeather,
+      weatherChanged,
+      battlefieldChanged,
+      logNotes,
+    };
+  }
+
+  const remainingActivePokemons = params.remainingActive.map((entry) => ({
+    ...entry.pokemon,
+    ...(entry.refId ? { combatantRefId: entry.refId } : {}),
+  }));
+
+  for (const candidate of params.leaving) {
+    if (!isExtremeWeather(nextWeather)) break;
+    if (!candidate.pokemon && !candidate.refId) continue;
+    const ewRes = resolveExtremeWeatherOnSwitchOut({
+      leavingPokemon: candidate.pokemon,
+      leavingCombatantRefId: candidate.refId,
+      currentWeather: nextWeather,
+      extremeWeatherOwnerId: battlefield.extremeWeatherOwnerId,
+      remainingActivePokemons,
+      masterOverride: params.masterOverride,
+    });
+    if (ewRes.shouldClearWeather) {
+      nextWeather = ewRes.nextWeather;
+      weatherChanged = true;
+      battlefieldChanged = true;
+      battlefield = {
+        ...battlefield,
+        weatherRoundsLeft: 0,
+        extremeWeatherOwnerId: null,
+      };
+      if (ewRes.logText) logNotes.push(ewRes.logText);
+    } else if (
+      ewRes.nextOwnerId !== (battlefield.extremeWeatherOwnerId ?? null)
+    ) {
+      battlefieldChanged = true;
+      battlefield = {
+        ...battlefield,
+        extremeWeatherOwnerId: ewRes.nextOwnerId,
+      };
+    }
+  }
+
+  return {
+    battlefield,
+    nextWeather,
+    weatherChanged,
+    battlefieldChanged,
+    logNotes,
+  };
+}
 
 function buildLiveBattlePatchFirestoreFields(
   patch: Partial<RoomLiveBattleState> | undefined,
@@ -1119,57 +1204,53 @@ export function resolveCombatHitResolutionState(params: {
 
   // Corebook v3.0 [p. 564, 572, 593]: Extreme Weather ends when its setter faints
   if (isExtremeWeather(nextWeather)) {
-    const faintedCandidates: Array<{ mon: PokemonInstance; refId?: string }> = [];
+    const attackerRefId =
+      attackerSide === 'attacker'
+        ? (nextArena.attackerId ?? undefined)
+        : (nextArena.defenderId ?? undefined);
+    const defenderRefId =
+      defenderSide === 'attacker'
+        ? (nextArena.attackerId ?? undefined)
+        : (nextArena.defenderId ?? undefined);
+    const faintedCandidates: ExtremeWeatherLeavingCandidate[] = [];
     if (attacker && attacker.currentHp <= 0) {
-      faintedCandidates.push({
-        mon: attacker,
-        refId:
-          attackerSide === 'attacker'
-            ? (nextArena.attackerId ?? undefined)
-            : (nextArena.defenderId ?? undefined),
-      });
+      faintedCandidates.push({ pokemon: attacker, refId: attackerRefId });
     }
     if (defender && defender.currentHp <= 0) {
-      faintedCandidates.push({
-        mon: defender,
-        refId:
-          defenderSide === 'attacker'
-            ? (nextArena.attackerId ?? undefined)
-            : (nextArena.defenderId ?? undefined),
-      });
+      faintedCandidates.push({ pokemon: defender, refId: defenderRefId });
     }
-    const remainingLiving = [attacker, defender].filter(
-      (m): m is PokemonInstance => Boolean(m && m.currentHp > 0),
-    );
-    for (const fainted of faintedCandidates) {
-      if (!isExtremeWeather(nextWeather)) break;
-      const bf = ensureBattlefield(
-        nextArena.battlefield,
-      ) as ExtremeWeatherBattlefieldState;
-      const ewRes = resolveExtremeWeatherOnSwitchOut({
-        leavingPokemon: fainted.mon,
-        leavingCombatantRefId: fainted.refId,
-        currentWeather: nextWeather,
-        extremeWeatherOwnerId: bf.extremeWeatherOwnerId,
-        remainingActivePokemons: remainingLiving,
-        masterOverride: payload.masterOverride,
-      });
-      if (ewRes.shouldClearWeather) {
-        nextWeather = ewRes.nextWeather;
-        const clearedBf: ExtremeWeatherBattlefieldState = {
-          ...bf,
-          weatherRoundsLeft: 0,
-          extremeWeatherOwnerId: null,
-        };
-        nextArena = { ...nextArena, battlefield: clearedBf };
-        if (ewRes.logText) autoNotes.push(ewRes.logText);
-      } else if (ewRes.nextOwnerId !== (bf.extremeWeatherOwnerId ?? null)) {
-        const updatedBf: ExtremeWeatherBattlefieldState = {
-          ...bf,
-          extremeWeatherOwnerId: ewRes.nextOwnerId,
-        };
-        nextArena = { ...nextArena, battlefield: updatedBf };
+    const remainingLiving: ExtremeWeatherRemainingCandidate[] = [];
+    const seenRemaining = new Set<string>();
+    const addRemaining = (mon?: PokemonInstance, refId?: string) => {
+      if (!mon || mon.currentHp <= 0 || seenRemaining.has(mon.instanceId)) return;
+      seenRemaining.add(mon.instanceId);
+      remainingLiving.push({ pokemon: mon, refId });
+    };
+    addRemaining(attacker, attackerRefId);
+    addRemaining(defender, defenderRefId);
+    for (const mon of hitActivePokemon) {
+      if (
+        mon.instanceId !== attacker?.instanceId &&
+        mon.instanceId !== defender?.instanceId
+      ) {
+        addRemaining(mon);
       }
+    }
+    const ewExit = applyExtremeWeatherExitCleanup({
+      battlefield: ensureBattlefield(nextArena.battlefield),
+      currentWeather: nextWeather,
+      leaving: faintedCandidates,
+      remainingActive: remainingLiving,
+      masterOverride: payload.masterOverride,
+    });
+    if (ewExit.weatherChanged) {
+      nextWeather = ewExit.nextWeather;
+    }
+    if (ewExit.battlefieldChanged) {
+      nextArena = { ...nextArena, battlefield: ewExit.battlefield };
+    }
+    if (ewExit.logNotes.length > 0) {
+      autoNotes.push(...ewExit.logNotes);
     }
   }
 
@@ -1626,52 +1707,37 @@ export function applyCombatantSwitchInRoomDoc(
     const outgoingEntry =
       payload.updatedOutgoingPokemon ??
       resolveRoomCombatant(allCombatants, outgoingRefId)?.pokemon;
-    const remainingIds = new Set<string>([
-      ...(nextBattlefield.allySideIds ?? []),
-      ...(nextBattlefield.foeSideIds ?? []),
-      ...(payload.side === 'attacker'
-        ? [payload.nextRefId ?? '', arena.defenderId ?? '']
-        : [arena.attackerId ?? '', payload.nextRefId ?? '']),
-    ]);
-    remainingIds.delete(outgoingRefId);
-    remainingIds.delete('');
-    const remainingActivePokemons: Array<
-      PokemonInstance & { combatantRefId?: string }
-    > = [];
-    for (const rid of remainingIds) {
-      const found =
-        rid === payload.nextRefId && payload.updatedIncomingPokemon
-          ? payload.updatedIncomingPokemon
-          : resolveRoomCombatant(allCombatants, rid)?.pokemon;
-      if (found && found.currentHp > 0) {
-        remainingActivePokemons.push({ ...found, combatantRefId: rid });
-      }
-    }
-    const bfWithOwner = nextBattlefield as ExtremeWeatherBattlefieldState;
-    const ewRes = resolveExtremeWeatherOnSwitchOut({
-      leavingPokemon: outgoingEntry,
-      leavingCombatantRefId: outgoingRefId,
+    const remainingActive = collectActiveArenaCombatants(
+      {
+        attackerId:
+          payload.side === 'attacker' ? payload.nextRefId : arena.attackerId,
+        defenderId:
+          payload.side === 'defender' ? payload.nextRefId : arena.defenderId,
+        battlefield: nextBattlefield,
+      },
+      allCombatants,
+      {
+        updatedPokemons: payload.updatedIncomingPokemon
+          ? [payload.updatedIncomingPokemon]
+          : undefined,
+        excludeRefIds: new Set([outgoingRefId]),
+        livingOnly: true,
+      },
+    );
+    const ewExit = applyExtremeWeatherExitCleanup({
+      battlefield: nextBattlefield,
       currentWeather: normalizedDoc.weather,
-      extremeWeatherOwnerId: bfWithOwner.extremeWeatherOwnerId,
-      remainingActivePokemons,
+      leaving: [{ pokemon: outgoingEntry, refId: outgoingRefId }],
+      remainingActive,
     });
-    if (ewRes.shouldClearWeather) {
-      switchWeatherUpdate = ewRes.nextWeather;
-      nextBattlefield = {
-        ...bfWithOwner,
-        weatherRoundsLeft: 0,
-        extremeWeatherOwnerId: null,
-      } as BattlefieldState;
-      if (ewRes.logText) {
-        switchExtraLogs.push(
-          makeLocalLogEntry(arena.round, 'status', ewRes.logText, now),
-        );
-      }
-    } else if (ewRes.nextOwnerId !== (bfWithOwner.extremeWeatherOwnerId ?? null)) {
-      nextBattlefield = {
-        ...bfWithOwner,
-        extremeWeatherOwnerId: ewRes.nextOwnerId,
-      } as BattlefieldState;
+    if (ewExit.weatherChanged) {
+      switchWeatherUpdate = ewExit.nextWeather;
+    }
+    if (ewExit.battlefieldChanged) {
+      nextBattlefield = ewExit.battlefield;
+    }
+    for (const note of ewExit.logNotes) {
+      switchExtraLogs.push(makeLocalLogEntry(arena.round, 'status', note, now));
     }
   }
   const incomingLogs = [...switchExtraLogs, ...(payload.logEntries ?? [])];
@@ -2934,37 +3000,96 @@ export function applyMultiTargetCombatHitInRoomDoc(
   );
 
   let nextArena = res.nextArena;
-  let nextWeatherField: { weather: WeatherId } | Record<string, never> = {};
+  const activeCombatantsAfterHit = collectActiveArenaCombatants(
+    nextArena,
+    combatants,
+    { updatedPokemons: basePokemonsToSync },
+  );
+  let effectiveWeather: WeatherId = normalizedDoc.weather;
+  let emitWeather = false;
+  const weatherLogs: CombatLogEntry[] = [];
+
   if (payload.weather !== undefined && VALID_WEATHER_IDS.has(payload.weather)) {
     if (payload.weather === normalizedDoc.weather) {
-      nextWeatherField = { weather: payload.weather };
+      emitWeather = true;
     } else {
-      const multiActivePokemons = buildRoomCombatants(normalizedDoc, '').map(
-        (c) => c.pokemon,
-      );
       const weatherOverwrite = canOverwriteWeather(
         normalizedDoc.weather,
         payload.weather,
-        { masterOverride: false, activePokemon: multiActivePokemons },
+        {
+          masterOverride: false,
+          activePokemon: activeCombatantsAfterHit.map((c) => c.pokemon),
+        },
       );
       if (weatherOverwrite.allowed) {
-        nextWeatherField = { weather: payload.weather };
+        effectiveWeather = payload.weather;
+        emitWeather = true;
       } else if (weatherOverwrite.reasonIt) {
-        nextArena = {
-          ...nextArena,
-          combatLog: [
-            makeLocalLogEntry(
-              nextArena.round,
-              'status',
-              `⚠️ ${weatherOverwrite.reasonIt}`,
-              now,
-            ),
-            ...(nextArena.combatLog ?? []),
-          ].slice(0, 40),
-        };
+        weatherLogs.push(
+          makeLocalLogEntry(
+            nextArena.round,
+            'status',
+            `⚠️ ${weatherOverwrite.reasonIt}`,
+            now,
+          ),
+        );
       }
     }
   }
+
+  // Corebook v3.0 [p. 564, 572, 593]: Extreme Weather ends or transfers when its setter faints on a multi-target hit
+  if (isExtremeWeather(effectiveWeather)) {
+    const faintedCandidates: ExtremeWeatherLeavingCandidate[] = [];
+    const seenFainted = new Set<string>();
+    const addFainted = (pokemon?: PokemonInstance, refId?: string) => {
+      if (!pokemon || pokemon.currentHp > 0 || seenFainted.has(pokemon.instanceId)) {
+        return;
+      }
+      seenFainted.add(pokemon.instanceId);
+      faintedCandidates.push({ pokemon, refId });
+    };
+    for (const entry of activeCombatantsAfterHit) {
+      if (entry.pokemon.currentHp <= 0) {
+        addFainted(entry.pokemon, entry.refId);
+      }
+    }
+    if (res.updatedAttacker && res.updatedAttacker.currentHp <= 0) {
+      addFainted(res.updatedAttacker, payload.attackerRefId);
+    }
+    for (const target of payload.targetResolutions) {
+      if (target.updatedPokemon && target.updatedPokemon.currentHp <= 0) {
+        addFainted(target.updatedPokemon, target.targetRefId);
+      }
+    }
+    const ewExit = applyExtremeWeatherExitCleanup({
+      battlefield: ensureBattlefield(nextArena.battlefield),
+      currentWeather: effectiveWeather,
+      leaving: faintedCandidates,
+      remainingActive: activeCombatantsAfterHit.filter(
+        (c) => c.pokemon.currentHp > 0,
+      ),
+    });
+    if (ewExit.weatherChanged) {
+      effectiveWeather = ewExit.nextWeather;
+      emitWeather = true;
+    }
+    if (ewExit.battlefieldChanged) {
+      nextArena = { ...nextArena, battlefield: ewExit.battlefield };
+    }
+    for (const note of ewExit.logNotes) {
+      weatherLogs.push(makeLocalLogEntry(nextArena.round, 'status', note, now));
+    }
+  }
+
+  if (weatherLogs.length > 0) {
+    nextArena = {
+      ...nextArena,
+      combatLog: [...weatherLogs, ...(nextArena.combatLog ?? [])].slice(0, 40),
+    };
+  }
+
+  const nextWeatherField: { weather: WeatherId } | Record<string, never> =
+    emitWeather ? { weather: effectiveWeather } : {};
 
   return {
     nextArena,
@@ -3289,13 +3414,68 @@ export function deployMultiKoReplacementsInRoomDoc(
     }
   }
 
+  let nextArena = res.nextArena;
+  let replacementWeatherUpdate: WeatherId | undefined;
+  if (isExtremeWeather(normalizedDoc.weather) && payload.replacements.length > 0) {
+    const replacementRefIds = new Set(
+      payload.replacements.map((r) => r.replacementRefId),
+    );
+    const leavingRefIds = new Set(
+      payload.replacements
+        .map((r) => r.replacedRefId)
+        .filter((id) => !replacementRefIds.has(id)),
+    );
+    const leavingCandidates: ExtremeWeatherLeavingCandidate[] = [];
+    for (const rep of payload.replacements) {
+      if (!leavingRefIds.has(rep.replacedRefId)) continue;
+      const outgoingMon =
+        rep.outgoingPokemon ??
+        resolveRoomCombatant(combatants, rep.replacedRefId)?.pokemon ??
+        findNpcPokemonByRef(rep.replacedRefId);
+      leavingCandidates.push({ pokemon: outgoingMon, refId: rep.replacedRefId });
+    }
+    const remainingActive = collectActiveArenaCombatants(
+      nextArena,
+      combatants,
+      {
+        updatedPokemons: allUpdatedPokemons,
+        excludeRefIds: leavingRefIds,
+        livingOnly: true,
+      },
+    );
+    const ewExit = applyExtremeWeatherExitCleanup({
+      battlefield: ensureBattlefield(nextArena.battlefield),
+      currentWeather: normalizedDoc.weather,
+      leaving: leavingCandidates,
+      remainingActive,
+    });
+    if (ewExit.weatherChanged) {
+      replacementWeatherUpdate = ewExit.nextWeather;
+    }
+    if (ewExit.battlefieldChanged) {
+      nextArena = { ...nextArena, battlefield: ewExit.battlefield };
+    }
+    if (ewExit.logNotes.length > 0) {
+      const ewLogs = ewExit.logNotes.map((note) =>
+        makeLocalLogEntry(nextArena.round, 'status', note, now),
+      );
+      nextArena = {
+        ...nextArena,
+        combatLog: [...ewLogs, ...(nextArena.combatLog ?? [])].slice(0, 40),
+      };
+    }
+  }
+
   return {
-    nextArena: res.nextArena,
+    nextArena,
     updatedPokemons: allUpdatedPokemons,
     firestoreFields: stripUndefined({
       ...syncRes.firestoreFields,
       ...(wildAddedFromNpc ? { wildRoster: nextWildRoster } : {}),
-      arena: res.nextArena,
+      arena: nextArena,
+      ...(replacementWeatherUpdate !== undefined
+        ? { weather: replacementWeatherUpdate }
+        : {}),
       updatedAt: now,
     }),
   };
