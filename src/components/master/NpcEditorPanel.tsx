@@ -13,6 +13,7 @@ import {
 import { RankBadge } from '../RankBadge';
 import { SpeciesPicker } from '../SpeciesPicker';
 import { FileUploadButton } from '../ui/FileUploadButton';
+import { StatusMessage } from '../ui/StatusMessage';
 import { ARCHETYPE_OPTIONS } from './constants';
 import {
   ChevronDown,
@@ -242,11 +243,12 @@ export function NpcEditorPanel({
                         </button>
                       )}
                     </div>
-                    {avatarError && (
-                      <p className="text-[11px] font-semibold text-[var(--pr-accent-crimson-text)]">
-                        {avatarError}
-                      </p>
-                    )}
+                    <StatusMessage
+                      variant="error"
+                      className="text-[11px] font-semibold text-[var(--pr-accent-crimson-text)]"
+                    >
+                      {avatarError}
+                    </StatusMessage>
                   </div>
                 </div>
 

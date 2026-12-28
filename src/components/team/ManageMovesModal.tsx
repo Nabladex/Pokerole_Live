@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useState } from 'react';
 import { CheckboxField } from '../ui/CheckboxField';
+import { StatusMessage } from '../ui/StatusMessage';
 import { ArrowLeftRight, RotateCcw, Search, X } from 'lucide-react';
 import {
   RANK_CONFIGS,
@@ -858,11 +859,12 @@ export function ManageMovesModal({ ctx, data }: ManageMovesModalProps) {
               </div>
             )}
 
-            {overcomeError && (
-              <p className="rounded-lg border border-[var(--pr-accent-crimson)]/45 bg-[var(--pr-chip-crimson-bg)] px-3 py-2 text-xs text-[var(--pr-accent-crimson-text)]">
-                {overcomeError}
-              </p>
-            )}
+            <StatusMessage
+              variant="error"
+              className="rounded-lg border border-[var(--pr-accent-crimson)]/45 bg-[var(--pr-chip-crimson-bg)] px-3 py-2 text-xs text-[var(--pr-accent-crimson-text)]"
+            >
+              {overcomeError}
+            </StatusMessage>
 
             <div className="flex justify-end border-t border-[var(--pr-border)] pt-3">
               <button

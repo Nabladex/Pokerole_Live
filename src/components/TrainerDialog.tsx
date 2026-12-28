@@ -32,6 +32,7 @@ import {
 import { useRovingTablist } from '../hooks/useRovingTablist';
 import { FileUploadButton } from './ui/FileUploadButton';
 import { FormField } from './ui/FormField';
+import { StatusMessage } from './ui/StatusMessage';
 import { useModalDialog } from './ui/useModalDialog';
 import { useGameStore } from '../store/useGameStore';
 import { useRoomStore } from '../store/useRoomStore';
@@ -646,11 +647,12 @@ export function TrainerDialog({
                       </button>
                     )}
                   </div>
-                  {avatarError && (
-                    <p className="text-[11px] font-semibold text-[var(--pr-accent-crimson-text)]">
-                      {avatarError}
-                    </p>
-                  )}
+                  <StatusMessage
+                    variant="error"
+                    className="text-[11px] font-semibold text-[var(--pr-accent-crimson-text)]"
+                  >
+                    {avatarError}
+                  </StatusMessage>
                 </div>
               </div>
               <div className="grid grid-cols-1 gap-3.5 p-3.5 sm:grid-cols-2">

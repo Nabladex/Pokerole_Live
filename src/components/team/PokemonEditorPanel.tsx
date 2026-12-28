@@ -7,6 +7,7 @@ import { RankIcon } from '../icons';
 import { PokemonSprite } from '../PokemonSprite';
 import { RankBadge } from '../RankBadge';
 import { TypeBadge } from '../TypeBadge';
+import { StatusMessage } from '../ui/StatusMessage';
 import { normalizeEvolutionItemKey } from './helpers';
 import type { TeamTabCtx } from './useTeamTabController';
 import { EditorIdentitySection } from './EditorIdentitySection';
@@ -472,9 +473,11 @@ export function PokemonEditorPanel({ ctx, data }: PokemonEditorPanelProps) {
             </div>
           )}
 
-          {progressionNotice && (
-            <div className="flex items-center justify-between gap-2 rounded-lg border border-[var(--pr-accent-violet)]/45 bg-[var(--pr-accent-violet)]/12 px-3 py-2 text-xs text-[var(--pr-text)]">
-              <span>{progressionNotice}</span>
+          <StatusMessage
+            as="div"
+            variant="status"
+            className="flex items-center justify-between gap-2 rounded-lg border border-[var(--pr-accent-violet)]/45 bg-[var(--pr-accent-violet)]/12 px-3 py-2 text-xs text-[var(--pr-text)]"
+            action={
               <button
                 type="button"
                 onClick={() => setProgressionNotice(null)}
@@ -483,8 +486,10 @@ export function PokemonEditorPanel({ ctx, data }: PokemonEditorPanelProps) {
               >
                 <X className="h-3.5 w-3.5" aria-hidden="true" />
               </button>
-            </div>
-          )}
+            }
+          >
+            {progressionNotice}
+          </StatusMessage>
 
           <EditorIdentitySection
             ctx={ctx}

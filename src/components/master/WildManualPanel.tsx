@@ -6,6 +6,7 @@ import { RankBadge } from '../RankBadge';
 import { SpeciesPicker } from '../SpeciesPicker';
 import { TypeBadge } from '../TypeBadge';
 import { HpHeartIcon, PokeballIcon } from '../icons';
+import { StatusMessage } from '../ui/StatusMessage';
 import { ARCHETYPE_OPTIONS, PHYSICAL_ATTRS, SKILL_LABELS } from './constants';
 import { BookmarkPlus, Crown, Dices, RefreshCw, Swords } from 'lucide-react';
 import type { MasterTabCtx } from './useMasterTabController';
@@ -303,11 +304,12 @@ export function WildManualPanel({
               </div>
             </div>
 
-            {savedNotice && (
-              <p className="text-xs font-medium text-[var(--pr-accent-emerald)]">
-                {savedNotice}
-              </p>
-            )}
+            <StatusMessage
+              variant="status"
+              className="text-xs font-medium text-[var(--pr-accent-emerald)]"
+            >
+              {savedNotice}
+            </StatusMessage>
 
             <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-4">
               <div className="pr-panel-inset px-3 py-2">
