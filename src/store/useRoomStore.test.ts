@@ -5105,13 +5105,14 @@ describe('reconcileRoomDocument structural sharing and metadata-only snapshot st
           .mockResolvedValueOnce(undefined);
 
         useGameStore.getState().updateTrainer({ name: `Ash Retry ${code}` });
-        await vi.advanceTimersByTimeAsync(1500);
+        // Advance past the 250ms debounce, before the >=1000ms exponential backoff elapses
+        await vi.advanceTimersByTimeAsync(300);
 
         expect(useRoomStore.getState().status).toBe('reconnecting');
         expect(useRoomStore.getState().errorMessage).toBeTruthy();
         expect(firestoreMocks.updateDoc).toHaveBeenCalledTimes(1);
 
-        // Next non-cache remote snapshot retries the queued local sync and recovers
+        // Next non-cache remote snapshot retries the queued local sync immediately and cancels the timer
         const updatedRemote = structuredClone(baseRoom);
         updatedRemote.updatedAt = 2500;
         snapshotHandlers[0].onNext({
@@ -5124,8 +5125,218 @@ describe('reconcileRoomDocument structural sharing and metadata-only snapshot st
 
         expect(firestoreMocks.updateDoc).toHaveBeenCalledTimes(2);
         expect(useRoomStore.getState().status).toBe('connected');
+
+        // Confirm the pending retry timer was cancelled and does not fire a duplicate write
+        await vi.advanceTimersByTimeAsync(3000);
+        expect(firestoreMocks.updateDoc).toHaveBeenCalledTimes(2);
       },
     );
+
+    it.each(['unavailable', 'deadline-exceeded'] as const)(
+      'automatically retries transient %s sync errors via backoff timer in a quiet online room and restores connected status',
+      async (code) => {
+        const randomSpy = vi.spyOn(Math, 'random').mockReturnValue(0);
+        try {
+          const roomCode = 'QUIE-1001';
+          const playerId = 'player-1';
+          const baseRoom = await joinFlushTestRoom(roomCode, playerId);
+
+          snapshotHandlers[0].onNext({
+            exists: () => true,
+            metadata: { fromCache: false, hasPendingWrites: false },
+            data: () => structuredClone(baseRoom),
+          });
+          await Promise.resolve();
+          expect(useRoomStore.getState().status).toBe('connected');
+
+          firestoreMocks.updateDoc.mockReset();
+          firestoreMocks.updateDoc
+            .mockRejectedValueOnce(
+              Object.assign(new Error(`Transient ${code}`), { code }),
+            )
+            .mockResolvedValueOnce(undefined);
+
+          useGameStore.getState().updateTrainer({ name: `Ash Quiet ${code}` });
+          await vi.advanceTimersByTimeAsync(300);
+
+          expect(useRoomStore.getState().status).toBe('reconnecting');
+          expect(useRoomStore.getState().errorMessage).toBeTruthy();
+          expect(firestoreMocks.updateDoc).toHaveBeenCalledTimes(1);
+
+          // Without any incoming snapshot, new edit, or online event, the 1000ms retry timer recovers
+          await vi.advanceTimersByTimeAsync(1000);
+
+          expect(firestoreMocks.updateDoc).toHaveBeenCalledTimes(2);
+          expect(useRoomStore.getState().status).toBe('connected');
+          expect(useRoomStore.getState().errorMessage).toBeNull();
+        } finally {
+          randomSpy.mockRestore();
+        }
+      },
+    );
+
+    it('uses exponential backoff across repeated transient local sync failures before recovering', async () => {
+      const randomSpy = vi.spyOn(Math, 'random').mockReturnValue(0);
+      try {
+        const roomCode = 'BACK-1001';
+        const playerId = 'player-1';
+        const baseRoom = await joinFlushTestRoom(roomCode, playerId);
+
+        snapshotHandlers[0].onNext({
+          exists: () => true,
+          metadata: { fromCache: false, hasPendingWrites: false },
+          data: () => structuredClone(baseRoom),
+        });
+        await Promise.resolve();
+        expect(useRoomStore.getState().status).toBe('connected');
+
+        firestoreMocks.updateDoc.mockReset();
+        firestoreMocks.updateDoc
+          .mockRejectedValueOnce(
+            Object.assign(new Error('Transient 1'), { code: 'unavailable' }),
+          )
+          .mockRejectedValueOnce(
+            Object.assign(new Error('Transient 2'), {
+              code: 'deadline-exceeded',
+            }),
+          )
+          .mockResolvedValueOnce(undefined);
+
+        useGameStore.getState().updateTrainer({ name: 'Ash Backoff' });
+        await vi.advanceTimersByTimeAsync(250);
+        expect(firestoreMocks.updateDoc).toHaveBeenCalledTimes(1);
+        expect(useRoomStore.getState().status).toBe('reconnecting');
+
+        // Attempt 0 backoff = 1000ms (with random=0)
+        await vi.advanceTimersByTimeAsync(999);
+        expect(firestoreMocks.updateDoc).toHaveBeenCalledTimes(1);
+        await vi.advanceTimersByTimeAsync(1);
+        expect(firestoreMocks.updateDoc).toHaveBeenCalledTimes(2);
+        expect(useRoomStore.getState().status).toBe('reconnecting');
+
+        // Attempt 1 backoff = 2000ms (with random=0)
+        await vi.advanceTimersByTimeAsync(1999);
+        expect(firestoreMocks.updateDoc).toHaveBeenCalledTimes(2);
+        await vi.advanceTimersByTimeAsync(1);
+        expect(firestoreMocks.updateDoc).toHaveBeenCalledTimes(3);
+        expect(useRoomStore.getState().status).toBe('connected');
+        expect(useRoomStore.getState().errorMessage).toBeNull();
+      } finally {
+        randomSpy.mockRestore();
+      }
+    });
+
+    it('cancels the local sync retry timer when going offline', async () => {
+      const randomSpy = vi.spyOn(Math, 'random').mockReturnValue(0);
+      try {
+        const roomCode = 'OFFL-1001';
+        const playerId = 'player-1';
+        const baseRoom = await joinFlushTestRoom(roomCode, playerId);
+
+        snapshotHandlers[0].onNext({
+          exists: () => true,
+          metadata: { fromCache: false, hasPendingWrites: false },
+          data: () => structuredClone(baseRoom),
+        });
+        await Promise.resolve();
+
+        firestoreMocks.updateDoc.mockReset();
+        firestoreMocks.updateDoc
+          .mockRejectedValueOnce(
+            Object.assign(new Error('Transient'), { code: 'unavailable' }),
+          )
+          .mockResolvedValueOnce(undefined);
+
+        useGameStore.getState().updateTrainer({ name: 'Ash Offline Cancel' });
+        await vi.advanceTimersByTimeAsync(300);
+        expect(firestoreMocks.updateDoc).toHaveBeenCalledTimes(1);
+        expect(useRoomStore.getState().status).toBe('reconnecting');
+
+        useRoomStore.getState().setOnlineStatus(false);
+        await vi.advanceTimersByTimeAsync(10_000);
+        expect(firestoreMocks.updateDoc).toHaveBeenCalledTimes(1);
+      } finally {
+        randomSpy.mockRestore();
+      }
+    });
+
+    it('cancels the local sync retry timer on leaveRoom without scheduling further retries', async () => {
+      const randomSpy = vi.spyOn(Math, 'random').mockReturnValue(0);
+      try {
+        const roomCode = 'LEAV-1001';
+        const playerId = 'player-1';
+        const baseRoom = await joinFlushTestRoom(roomCode, playerId);
+
+        snapshotHandlers[0].onNext({
+          exists: () => true,
+          metadata: { fromCache: false, hasPendingWrites: false },
+          data: () => structuredClone(baseRoom),
+        });
+        await Promise.resolve();
+
+        firestoreMocks.updateDoc.mockReset();
+        firestoreMocks.updateDoc.mockRejectedValue(
+          Object.assign(new Error('Transient'), { code: 'unavailable' }),
+        );
+
+        useGameStore.getState().updateTrainer({ name: 'Ash Leave Cancel' });
+        await vi.advanceTimersByTimeAsync(300);
+        expect(firestoreMocks.updateDoc).toHaveBeenCalledTimes(1);
+
+        // leaveRoom attempts one final flush with allowWhileDisconnecting=true, then disconnects
+        await useRoomStore.getState().leaveRoom();
+        expect(useRoomStore.getState().status).toBe('disconnected');
+        const callsAfterLeave = firestoreMocks.updateDoc.mock.calls.length;
+
+        // No further retries should fire after leaving the room
+        await vi.advanceTimersByTimeAsync(10_000);
+        expect(firestoreMocks.updateDoc).toHaveBeenCalledTimes(callsAfterLeave);
+      } finally {
+        randomSpy.mockRestore();
+      }
+    });
+
+    it('cancels retry scheduling when a retry hits a permanent error', async () => {
+      const randomSpy = vi.spyOn(Math, 'random').mockReturnValue(0);
+      try {
+        const roomCode = 'PERR-1001';
+        const playerId = 'player-1';
+        const baseRoom = await joinFlushTestRoom(roomCode, playerId);
+
+        snapshotHandlers[0].onNext({
+          exists: () => true,
+          metadata: { fromCache: false, hasPendingWrites: false },
+          data: () => structuredClone(baseRoom),
+        });
+        await Promise.resolve();
+
+        firestoreMocks.updateDoc.mockReset();
+        firestoreMocks.updateDoc
+          .mockRejectedValueOnce(
+            Object.assign(new Error('Transient'), { code: 'unavailable' }),
+          )
+          .mockRejectedValueOnce(
+            Object.assign(new Error('Denied'), { code: 'permission-denied' }),
+          );
+
+        useGameStore.getState().updateTrainer({ name: 'Ash Permanent Stop' });
+        await vi.advanceTimersByTimeAsync(300);
+        expect(firestoreMocks.updateDoc).toHaveBeenCalledTimes(1);
+
+        // First backoff retry fires and hits permanent permission-denied error
+        await vi.advanceTimersByTimeAsync(1000);
+        expect(firestoreMocks.updateDoc).toHaveBeenCalledTimes(2);
+        expect(useRoomStore.getState().errorMessage).toContain(
+          'Permessi Firestore insufficienti',
+        );
+
+        // No further retries should fire
+        await vi.advanceTimersByTimeAsync(15_000);
+        expect(firestoreMocks.updateDoc).toHaveBeenCalledTimes(2);
+      } finally {
+        randomSpy.mockRestore();
+      }
+    });
 
     it('self-migrates once via setDoc on not-found for legacy root-only rooms and treats fallback failure as non-retryable', async () => {
       const roomCode = 'LEGC-1001';
