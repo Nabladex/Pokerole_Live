@@ -17,8 +17,10 @@ import {
   activateMegaEvolution,
   activateTerastallize,
   applyDamageToPokemon,
+  applyTerrainActivationToCombatants,
   calculateDerivedStats,
   checkOutOfRangeIntangibility,
+  checkPsychicTerrainMoveBlock,
   createEmptyTransformation,
   detectMoveMultiHit,
   detectTwoTurnMove,
@@ -438,10 +440,63 @@ export function MultiHitTwoTurnButton({
                       if (postRes.clearTerrain) {
                         bfPatch.terrain = 'none';
                         bfPatch.terrainRoundsLeft = 0;
+                        bfPatch.grassyTerrainOwnerSide = undefined;
                       }
                       if (postRes.nextTerrain) {
                         bfPatch.terrain = postRes.nextTerrain;
                         bfPatch.terrainRoundsLeft = postRes.terrainRounds;
+                        bfPatch.grassyTerrainOwnerSide =
+                          postRes.nextTerrain === 'grassy'
+                            ? 'attacker'
+                            : undefined;
+                        const terrainAct = applyTerrainActivationToCombatants(
+                          postRes.nextTerrain,
+                          [
+                            ...(attackerRefId
+                              ? [
+                                  {
+                                    refId: attackerRefId,
+                                    pokemon: nextAttacker,
+                                    species: attackerSpecies,
+                                    activeTransform:
+                                      activeBattlefield.attackerTransform,
+                                    fieldContext: { opponents: [nextDefender] },
+                                  },
+                                ]
+                              : []),
+                            ...(defenderRefId && defenderRefId !== attackerRefId
+                              ? [
+                                  {
+                                    refId: defenderRefId,
+                                    pokemon: nextDefender,
+                                    species: defenderSpecies,
+                                    activeTransform:
+                                      activeBattlefield.defenderTransform,
+                                    fieldContext: { opponents: [nextAttacker] },
+                                  },
+                                ]
+                              : []),
+                          ],
+                          { itemsMap: data.itemsMap },
+                        );
+                        if (
+                          attackerRefId &&
+                          terrainAct.updatedByRefId[attackerRefId]
+                        ) {
+                          nextAttacker =
+                            terrainAct.updatedByRefId[attackerRefId];
+                          attackerChanged = true;
+                        }
+                        if (
+                          defenderRefId &&
+                          terrainAct.updatedByRefId[defenderRefId]
+                        ) {
+                          nextDefender =
+                            terrainAct.updatedByRefId[defenderRefId];
+                        }
+                        if (terrainAct.summariesIt.length > 0) {
+                          extraNotes.push(...terrainAct.summariesIt);
+                        }
                       }
                       if (postRes.clearAllScreens) {
                         bfPatch.attackerScreens = [];
@@ -737,6 +792,28 @@ export const MasterFightTab = memo(function MasterFightTab({
           'status',
           disabledCheck.softWarningIt ??
             `⚠️ Inibizione [p. 89]: ${attacker.nickname} non può usare ${selectedMove.nameIt}.`,
+        );
+        return;
+      }
+      const psychicIceBlock = checkPsychicTerrainMoveBlock(
+        activeBattlefield.terrain,
+        attacker,
+        attackerSpecies,
+        selectedMove,
+        {
+          activeTransform: activeBattlefield.attackerTransform,
+          itemsMap: data.itemsMap,
+          fieldContext: { opponents: [targetMon] },
+          masterOverride: overrideDisabledMove,
+        },
+      );
+      if (psychicIceBlock.blocked) {
+        logCombatEvent(
+          'status',
+          `⚠️ ${
+            psychicIceBlock.blockedReason ??
+            `Campo Psichico: ${attacker.nickname} non può usare ${selectedMove.nameIt} (usa Override Master per aggirare).`
+          }`,
         );
         return;
       }

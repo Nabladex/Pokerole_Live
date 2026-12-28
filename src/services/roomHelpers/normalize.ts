@@ -796,6 +796,15 @@ export function normalizeBattlefieldState(
       delete normalized[rKey];
     }
   }
+  if (
+    normalized.terrain === 'grassy' &&
+    (raw.grassyTerrainOwnerSide === 'attacker' ||
+      raw.grassyTerrainOwnerSide === 'defender')
+  ) {
+    normalized.grassyTerrainOwnerSide = raw.grassyTerrainOwnerSide;
+  } else {
+    delete normalized.grassyTerrainOwnerSide;
+  }
   if (isPlainObject(raw.screenRoundsLeft)) {
     const sanitizeSideScreens = (
       sideRaw: unknown,

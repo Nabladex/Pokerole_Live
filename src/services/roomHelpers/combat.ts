@@ -45,6 +45,10 @@ import {
 } from '../../engine/multiBattle';
 import { calculateDerivedStats } from '../../engine/ranks';
 import { processEndOfRoundStatuses } from '../../engine/statuses';
+import {
+  applyTerrainActivationToCombatants,
+  resolveGrassyTerrainAppliesToSide,
+} from '../../engine/terrain';
 import { reconcileTransformationsOnSwitch } from '../../engine/transformations';
 import {
   createDefaultTurnTracker,
@@ -371,7 +375,12 @@ export function resolveCombatHitResolutionState(params: {
       if (bf.terrain !== 'grassy') {
         nextArena = {
           ...nextArena,
-          battlefield: { ...bf, terrain: 'grassy', terrainRoundsLeft: 4 },
+          battlefield: {
+            ...bf,
+            terrain: 'grassy',
+            terrainRoundsLeft: 4,
+            grassyTerrainOwnerSide: defenderSide,
+          },
         };
         autoNotes.push(`🌿 ${defender.nickname} (Spargisemi): attiva Campo Erboso (4R)!`);
       }
@@ -652,11 +661,13 @@ export function resolveCombatHitResolutionState(params: {
       bfDirty = true;
     }
     if (post?.clearTerrain) {
-      bf = { ...bf, terrain: 'none', terrainRoundsLeft: 0 };
+      const clearedBf: BattlefieldState = { ...bf, terrain: 'none', terrainRoundsLeft: 0 };
+      delete clearedBf.grassyTerrainOwnerSide;
+      bf = clearedBf;
       bfDirty = true;
     }
     if (effectiveNextTerrain) {
-      bf = {
+      const nextBf: BattlefieldState = {
         ...bf,
         terrain: effectiveNextTerrain,
         ...(effectiveTerrainRounds !== undefined &&
@@ -664,7 +675,68 @@ export function resolveCombatHitResolutionState(params: {
           ? { terrainRoundsLeft: Math.max(0, Math.floor(effectiveTerrainRounds)) }
           : {}),
       };
+      if (effectiveNextTerrain === 'grassy') {
+        nextBf.grassyTerrainOwnerSide = attackerSide;
+      } else {
+        delete nextBf.grassyTerrainOwnerSide;
+      }
+      bf = nextBf;
       bfDirty = true;
+
+      const terrainTargets = [
+        ...(attacker
+          ? [
+              {
+                refId: attacker.instanceId,
+                pokemon: attacker,
+                species: payload.attackerSpecies,
+                activeTransform:
+                  attackerSide === 'attacker'
+                    ? bf.attackerTransform
+                    : bf.defenderTransform,
+                fieldContext: resolvePokemonFieldContext({
+                  subject: attacker,
+                  activePokemon: hitActivePokemon,
+                  weather: nextWeather,
+                  masterOverride: payload.masterOverride,
+                }).fieldContext,
+              },
+            ]
+          : []),
+        ...(defender && defender.instanceId !== attacker?.instanceId
+          ? [
+              {
+                refId: defender.instanceId,
+                pokemon: defender,
+                species: payload.defenderSpecies,
+                activeTransform:
+                  defenderSide === 'attacker'
+                    ? bf.attackerTransform
+                    : bf.defenderTransform,
+                fieldContext: resolvePokemonFieldContext({
+                  subject: defender,
+                  activePokemon: hitActivePokemon,
+                  weather: nextWeather,
+                  masterOverride: payload.masterOverride,
+                }).fieldContext,
+              },
+            ]
+          : []),
+      ];
+      const terrainAct = applyTerrainActivationToCombatants(
+        effectiveNextTerrain,
+        terrainTargets,
+        { itemsMap: payload.itemsMap },
+      );
+      if (attacker && terrainAct.updatedByRefId[attacker.instanceId]) {
+        attacker = terrainAct.updatedByRefId[attacker.instanceId];
+      }
+      if (defender && terrainAct.updatedByRefId[defender.instanceId]) {
+        defender = terrainAct.updatedByRefId[defender.instanceId];
+      }
+      if (terrainAct.summariesIt.length > 0) {
+        autoNotes.push(...terrainAct.summariesIt);
+      }
     }
     if (post?.clearAllScreens) {
       bf = {
@@ -2212,6 +2284,10 @@ export function applyEndOfRoundTickInArena(params: {
       {
         weather: params.weather,
         terrain: nextArena.battlefield?.terrain,
+        grassyTerrainAppliesToSide: resolveGrassyTerrainAppliesToSide(
+          nextArena.battlefield,
+          'attacker',
+        ),
         rng: params.rng,
         activeTransform: params.attackerTransform,
         itemsMap: params.itemsMap,
@@ -2261,6 +2337,10 @@ export function applyEndOfRoundTickInArena(params: {
       {
         weather: params.weather,
         terrain: nextArena.battlefield?.terrain,
+        grassyTerrainAppliesToSide: resolveGrassyTerrainAppliesToSide(
+          nextArena.battlefield,
+          'defender',
+        ),
         rng: params.rng,
         activeTransform: params.defenderTransform,
         itemsMap: params.itemsMap,

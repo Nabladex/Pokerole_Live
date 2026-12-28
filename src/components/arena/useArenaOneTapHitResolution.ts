@@ -6,7 +6,9 @@ import {
   activateZMove,
   applyDamageToPokemon,
   applyPerishSongToCombatant,
+  applyTerrainActivationToCombatants,
   calculateDerivedStats,
+  checkPsychicTerrainMoveBlock,
   clearFlinchAfterAction,
   createEmptyTransformation,
   extractBatonPassPayload,
@@ -227,6 +229,29 @@ export function useArenaOneTapHitResolution({
         'status',
         disabledCheck.softWarningIt ??
           `⚠️ Inibizione [p. 89]: ${attacker.nickname} non può usare ${selectedMove.nameIt}.`,
+      );
+      return;
+    }
+
+    const psychicMoveBlock = checkPsychicTerrainMoveBlock(
+      activeBattlefield.terrain,
+      attacker,
+      attackerSpecies,
+      selectedMove,
+      {
+        activeTransform: activeBattlefield.attackerTransform,
+        itemsMap: data.itemsMap,
+        fieldContext: defender ? { opponents: [defender] } : undefined,
+        masterOverride: disabledOverrideActive,
+      },
+    );
+    if (psychicMoveBlock.blocked) {
+      logCombatEvent(
+        'status',
+        `⚠️ ${
+          psychicMoveBlock.blockedReason ??
+          `Campo Psichico: ${attacker.nickname} non può usare ${selectedMove.nameIt} (usa Override Master per aggirare).`
+        }`,
       );
       return;
     }
@@ -1187,12 +1212,49 @@ export function useArenaOneTapHitResolution({
             if (postRes.clearTerrain) {
               nextBf.terrain = 'none';
               nextBf.terrainRoundsLeft = 0;
+              delete nextBf.grassyTerrainOwnerSide;
               bfChanged = true;
             }
             if (postRes.nextTerrain) {
               nextBf.terrain = postRes.nextTerrain;
               nextBf.terrainRoundsLeft = postRes.terrainRounds;
+              if (postRes.nextTerrain === 'grassy') {
+                nextBf.grassyTerrainOwnerSide = 'attacker';
+              } else {
+                delete nextBf.grassyTerrainOwnerSide;
+              }
               bfChanged = true;
+              const multiTerrainAct = applyTerrainActivationToCombatants(
+                postRes.nextTerrain,
+                [
+                  {
+                    refId: attackerRefId,
+                    pokemon: nextAtk,
+                    species: attackerSpecies,
+                    activeTransform: nextBf.attackerTransform,
+                    fieldContext: { opponents: [nextTarget] },
+                  },
+                  {
+                    refId: item.targetRefId,
+                    pokemon: nextTarget,
+                    species: data.speciesMap[nextTarget.speciesId],
+                    activeTransform: nextBf.transformsByRefId?.[item.targetRefId],
+                    fieldContext: { opponents: [nextAtk] },
+                  },
+                ],
+                { itemsMap: data.itemsMap },
+              );
+              const updatedMultiAtk = multiTerrainAct.updatedByRefId[attackerRefId];
+              if (updatedMultiAtk) {
+                nextAtk = updatedMultiAtk;
+              }
+              const updatedMultiTarget = multiTerrainAct.updatedByRefId[item.targetRefId];
+              if (updatedMultiTarget) {
+                nextTarget = updatedMultiTarget;
+              }
+              if (multiTerrainAct.summariesIt.length > 0) {
+                targetNotes.push(...multiTerrainAct.summariesIt);
+              }
             }
             if (postRes.clearAllScreens) {
               nextBf.attackerScreens = [];
@@ -2164,12 +2226,58 @@ export function useArenaOneTapHitResolution({
       if (postRes.clearTerrain) {
         nextBattlefield.terrain = 'none';
         nextBattlefield.terrainRoundsLeft = 0;
+        delete nextBattlefield.grassyTerrainOwnerSide;
         battlefieldChanged = true;
       }
       if (postRes.nextTerrain) {
         nextBattlefield.terrain = postRes.nextTerrain;
         nextBattlefield.terrainRoundsLeft = postRes.terrainRounds;
+        if (postRes.nextTerrain === 'grassy') {
+          nextBattlefield.grassyTerrainOwnerSide = 'attacker';
+        } else {
+          delete nextBattlefield.grassyTerrainOwnerSide;
+        }
         battlefieldChanged = true;
+        const singleTerrainAct = applyTerrainActivationToCombatants(
+          postRes.nextTerrain,
+          [
+            {
+              refId: attackerRefId,
+              pokemon: nextAttacker,
+              species: attackerSpecies,
+              activeTransform: nextBattlefield.attackerTransform,
+              fieldContext: nextDefender
+                ? { opponents: [nextDefender] }
+                : undefined,
+            },
+            ...(nextDefender &&
+            defenderRefId &&
+            defenderRefId !== attackerRefId
+              ? [
+                  {
+                    refId: defenderRefId,
+                    pokemon: nextDefender,
+                    species: defenderSpecies,
+                    activeTransform: nextBattlefield.defenderTransform,
+                    fieldContext: { opponents: [nextAttacker] },
+                  },
+                ]
+              : []),
+          ],
+          { itemsMap: data.itemsMap },
+        );
+        if (singleTerrainAct.updatedByRefId[attackerRefId]) {
+          nextAttacker = singleTerrainAct.updatedByRefId[attackerRefId];
+        }
+        if (
+          defenderRefId &&
+          singleTerrainAct.updatedByRefId[defenderRefId]
+        ) {
+          nextDefender = singleTerrainAct.updatedByRefId[defenderRefId];
+        }
+        if (singleTerrainAct.summariesIt.length > 0) {
+          notes.push(...singleTerrainAct.summariesIt);
+        }
       }
       if (postRes.clearAllScreens) {
         nextBattlefield.attackerScreens = [];

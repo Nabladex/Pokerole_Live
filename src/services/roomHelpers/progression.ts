@@ -11,6 +11,7 @@ import {
   awardTrainerBadge,
   awardTrainerRibbon,
   buildHatchedPokemonFromEgg,
+  checkEnvChallengeItemUseBlock,
   closeExtendedCheck,
   createExtendedCheck,
   createPokemonEgg,
@@ -192,6 +193,24 @@ export function applyMedicineTreatmentInRoomDoc(
   const actorInventory: Record<string, number> = {
     ...(actorPlayer.inventory ?? {}),
   };
+
+  if (
+    normalizedDoc.arena.battleStatus === 'active' &&
+    Boolean(payload.consumedItemId)
+  ) {
+    const itemBlock = checkEnvChallengeItemUseBlock(
+      normalizedDoc.arena.battlefield?.envChallenge,
+      { masterOverride: Boolean(payload.allowMasterOverride) },
+    );
+    if (itemBlock.blocked) {
+      return {
+        ok: false,
+        summaryIt:
+          itemBlock.blockedReason ??
+          "Destinazione Finale: l'uso di Strumenti non è consentito in questo ambiente (usa Override Master per aggirare).",
+      };
+    }
+  }
 
   const res = applyMedicineTreatment({
     targetPokemon: pokemon,

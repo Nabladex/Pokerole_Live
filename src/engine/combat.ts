@@ -803,7 +803,7 @@ export function calculateAccuracyPool(input: AccuracyInput): AccuracyBreakdown {
   const rawLowAccuracyPenalty = move.lowAccuracy ?? 0;
   const envLowAccuracyPenalty = getEnvChallengeLowAccuracyPenalty(
     envChallenge,
-    { masterOverride: input.masterOverride },
+    { masterOverride: input.masterOverride, moveTarget: move.target },
   );
   const heldAccMod = getHeldItemAccuracyModifier({
     attacker,
@@ -4289,6 +4289,7 @@ export function resolveEntryHazardsOnSwitch(
     activeTransform?: ActiveTransformation;
     terrain?: TerrainId;
     envChallenge?: EnvChallengeId;
+    fieldContext?: AbilityFieldContext;
     masterOverride?: boolean;
   },
 ): EntryHazardSwitchResult {
@@ -4332,7 +4333,11 @@ export function resolveEntryHazardsOnSwitch(
       ? species
       : { ...species, types: effectiveTypes as PokemonSpecies['types'] };
 
-  const isAirborne = !isPokemonGrounded(pokemon, effectiveTypes);
+  const isAirborne = !isPokemonGrounded(pokemon, effectiveTypes, {
+    activeTransform: options?.activeTransform,
+    itemsMap: options?.itemsMap,
+    fieldContext: options?.fieldContext,
+  });
   const immuneToHazardDamage =
     isImmuneToIndirectDamage(pokemon) || hasAbility(pokemon, 'magidifesa');
 
@@ -4450,6 +4455,7 @@ export function resolveEntryHazardsOnSwitch(
       effectiveTypes,
       {
         itemsMap: options.itemsMap,
+        fieldContext: options.fieldContext,
         masterOverride: options.masterOverride,
       },
     );
@@ -4473,6 +4479,60 @@ export function resolveEntryHazardsOnSwitch(
     clearedToxicSpikes: false,
     events,
   };
+}
+
+/**
+ * Shared Arena switch-in hazard helper used across all Arena switch-in paths.
+ * Runs whenever `sideHazards.length > 0 || envChallenge === 'minefield'` and
+ * passes `terrain`, `envChallenge`, `itemsMap`, `activeTransform`, `fieldContext`,
+ * and `masterOverride` to `resolveEntryHazardsOnSwitch`.
+ */
+export function resolveArenaSwitchInHazards(input: {
+  pokemon: PokemonInstance;
+  species: PokemonSpecies | undefined;
+  sideHazards: EntryHazardId[];
+  typeChart: TypeChart;
+  defenseMode: DefenseRuleMode;
+  terrain?: TerrainId;
+  envChallenge?: EnvChallengeId;
+  itemsMap?: Record<string, ItemData>;
+  activeTransform?: ActiveTransformation;
+  fieldContext?: AbilityFieldContext;
+  masterOverride?: boolean;
+  rng?: () => number;
+}): { triggered: boolean; result: EntryHazardSwitchResult } {
+  const shouldRun =
+    Boolean(input.species) &&
+    (input.sideHazards.length > 0 || input.envChallenge === 'minefield');
+  if (!shouldRun || !input.species) {
+    return {
+      triggered: false,
+      result: {
+        updatedPokemon: input.pokemon,
+        totalDamage: 0,
+        dexModifierDelta: 0,
+        clearedToxicSpikes: false,
+        events: [],
+      },
+    };
+  }
+  const result = resolveEntryHazardsOnSwitch(
+    input.pokemon,
+    input.species,
+    input.sideHazards,
+    input.typeChart,
+    input.defenseMode,
+    {
+      rng: input.rng,
+      itemsMap: input.itemsMap,
+      activeTransform: input.activeTransform,
+      terrain: input.terrain,
+      envChallenge: input.envChallenge,
+      fieldContext: input.fieldContext,
+      masterOverride: input.masterOverride,
+    },
+  );
+  return { triggered: true, result };
 }
 
 export interface FleeAttemptOptions {

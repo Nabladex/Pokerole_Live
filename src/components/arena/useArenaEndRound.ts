@@ -10,6 +10,7 @@ import {
   processEndOfRoundStatuses,
   reconcileTransformationOnFaint,
   resolveExtremeWeatherOnSwitchOut,
+  resolveGrassyTerrainAppliesToSide,
   rollEnvChallengeEndOfRound,
   rollExtremeWeatherStartOfRoundHazard,
   startNextRoundInTracker,
@@ -231,6 +232,8 @@ export async function executeArenaEndRound(params: UseArenaEndRoundParams): Prom
             undefined,
             {
               activeTransform: slotTransform ?? undefined,
+              weather: activeWeather,
+              fieldContext: slotFieldContext,
             },
           );
           if (envRes.nextUnderwaterRounds !== undefined) {
@@ -378,6 +381,7 @@ export async function executeArenaEndRound(params: UseArenaEndRoundParams): Prom
         bfPatch.terrainRoundsLeft = nextT;
         if (nextT === 0 && activeBattlefield.terrain !== 'none') {
           bfPatch.terrain = 'none';
+          bfPatch.grassyTerrainOwnerSide = undefined;
           messages.push('Il Campo svanisce.');
         }
       }
@@ -802,6 +806,10 @@ export async function executeArenaEndRound(params: UseArenaEndRoundParams): Prom
           {
             weather: activeWeather,
             terrain: activeBattlefield.terrain,
+            grassyTerrainAppliesToSide: resolveGrassyTerrainAppliesToSide(
+              activeBattlefield,
+              isExtraAlly ? 'attacker' : 'defender',
+            ),
             activeTransform: extraTransform,
             itemsMap: data.itemsMap,
             activePokemon: allActivePokemons,

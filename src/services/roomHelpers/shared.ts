@@ -615,7 +615,7 @@ export function createClearedBattlefield(
     ballFetchTriggeredByRefIds: [],
   };
   const record = cleaned as unknown as Record<string, unknown>;
-  for (const k of 'attackerTransform defenderTransform transformsByRefId mustRechargeByRefId dynamaxUsedInBattle dynamaxUsedByTrainerId teraUsedInBattle teraUsedByTrainerId zMoveUsedInBattle zMoveUsedByTrainerId attackerCover defenderCover envChallenge weatherRoundsLeft terrainRoundsLeft screenRoundsLeft attackerTailwindRounds defenderTailwindRounds trickRoomActive'.split(' ')) {
+  for (const k of 'attackerTransform defenderTransform transformsByRefId mustRechargeByRefId dynamaxUsedInBattle dynamaxUsedByTrainerId teraUsedInBattle teraUsedByTrainerId zMoveUsedInBattle zMoveUsedByTrainerId attackerCover defenderCover envChallenge weatherRoundsLeft terrainRoundsLeft grassyTerrainOwnerSide screenRoundsLeft attackerTailwindRounds defenderTailwindRounds trickRoomActive'.split(' ')) {
     delete record[k];
   }
   return cleaned;

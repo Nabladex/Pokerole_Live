@@ -281,6 +281,7 @@ export interface BattlefieldState extends MasterBattleOptions {
   trickRoomActive?: boolean;
   weatherRoundsLeft?: number;
   terrainRoundsLeft?: number;
+  grassyTerrainOwnerSide?: 'attacker' | 'defender';
   screenRoundsLeft?: {
     attacker?: Partial<Record<ScreenId, number>>;
     defender?: Partial<Record<ScreenId, number>>;
