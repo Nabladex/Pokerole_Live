@@ -29,6 +29,7 @@ import {
   useI18n,
 } from '../i18n';
 import { useRovingTablist } from '../hooks/useRovingTablist';
+import { FileUploadButton } from './ui/FileUploadButton';
 import { FormField } from './ui/FormField';
 import { useModalDialog } from './ui/useModalDialog';
 import { useGameStore } from '../store/useGameStore';
@@ -199,7 +200,6 @@ export function TrainerDialog({ open, onClose: onCloseProp }: TrainerDialogProps
     handleCancel,
     handleClose,
   } = useModalDialog({ open, onClose: onCloseProp });
-  const avatarInputRef = useRef<HTMLInputElement>(null);
   const [avatarBusy, setAvatarBusy] = useState(false);
   const [avatarError, setAvatarError] = useState<string | null>(null);
   const titleId = useId();
@@ -564,15 +564,10 @@ export function TrainerDialog({ open, onClose: onCloseProp }: TrainerDialogProps
                     {t('trainer.avatarHint')}
                   </p>
                   <div className="flex flex-wrap items-center gap-1.5 pt-0.5">
-                    <input
-                      ref={avatarInputRef}
-                      type="file"
+                    <FileUploadButton
                       accept="image/*"
-                      className="hidden"
-                      onChange={async (e) => {
-                        const file = e.target.files?.[0];
-                        e.target.value = '';
-                        if (!file) return;
+                      disabled={avatarBusy}
+                      onFileSelect={async (file) => {
                         setAvatarBusy(true);
                         setAvatarError(null);
                         try {
@@ -600,11 +595,6 @@ export function TrainerDialog({ open, onClose: onCloseProp }: TrainerDialogProps
                           setAvatarBusy(false);
                         }
                       }}
-                    />
-                    <button
-                      type="button"
-                      disabled={avatarBusy}
-                      onClick={() => avatarInputRef.current?.click()}
                       className="inline-flex min-h-8 items-center gap-1.5 rounded-lg bg-[#267D73] px-2.5 text-[11px] font-bold text-white hover:opacity-95 disabled:opacity-50"
                     >
                       <Upload className="h-3.5 w-3.5" aria-hidden="true" />
@@ -613,7 +603,7 @@ export function TrainerDialog({ open, onClose: onCloseProp }: TrainerDialogProps
                           ? t('trainer.avatarCompressing')
                           : t('trainer.avatarUpload')}
                       </span>
-                    </button>
+                    </FileUploadButton>
                     {trainer.avatarUrl && (
                       <button
                         type="button"

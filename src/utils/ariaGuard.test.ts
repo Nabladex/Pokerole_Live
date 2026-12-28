@@ -83,6 +83,13 @@ interface NonDialogModalDialogViolation {
   snippet: string;
 }
 
+interface InaccessibleFileInputViolation {
+  file: string;
+  line: number;
+  rule: 'label-wrapped-hidden-file-input' | 'sr-only-file-input';
+  snippet: string;
+}
+
 const PROHIBITED_ROLE_VALUES = new Set(['', 'generic', 'none', 'presentation']);
 
 /**
@@ -1409,6 +1416,123 @@ function findUnconditionalDialogCancelPreventDefaultViolations(
 
   return violations;
 }
+
+function isFileInputTag(openTag: string): boolean {
+  const typeAttr = extractJsxAttributeValue(openTag, 'type');
+  if (!typeAttr) return false;
+  if (typeAttr.kind === 'string') {
+    return typeAttr.value.trim().toLowerCase() === 'file';
+  }
+  const resolved = extractStaticStringOrTemplate(typeAttr.value);
+  return resolved?.trim().toLowerCase() === 'file';
+}
+
+function hasClassToken(openTag: string, token: string): boolean {
+  const classAttr = extractJsxAttributeValue(openTag, 'className');
+  if (!classAttr) return false;
+  const escaped = token.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  const tokenRegex = new RegExp(`(?:^|[\\s"'\`])${escaped}(?=$|[\\s"'\`])`);
+  return tokenRegex.test(classAttr.value);
+}
+
+/**
+ * Scans JSX source text for two inaccessible file-input anti-patterns:
+ * 1. `<input type="file" className="... sr-only ..." />` (leaves an obscured 1x1px tab stop; WCAG 2.2 SC 2.4.7 / 2.4.11 / 2.4.3).
+ * 2. `<label> ... <input type="file" className="... hidden ..." /> ... </label>` (unreachable by keyboard; WCAG 2.2 SC 2.1.1).
+ */
+function findInaccessibleFileInputViolations(
+  source: string,
+  filePath: string,
+): InaccessibleFileInputViolation[] {
+  const cleaned = stripCommentsPreservingLines(source);
+  const violations: InaccessibleFileInputViolation[] = [];
+
+  // Pass 1: Reject any `sr-only` file input anywhere in JSX.
+  let i = 0;
+  while (i < cleaned.length) {
+    const ltIdx = cleaned.indexOf('<input', i);
+    if (ltIdx === -1) break;
+    const afterTag = cleaned[ltIdx + 6] ?? '';
+    if (!/[\s/>]/.test(afterTag)) {
+      i = ltIdx + 6;
+      continue;
+    }
+
+    const end = findJsxOpeningTagEnd(cleaned, ltIdx + 6);
+    if (end === -1) break;
+
+    const openTag = cleaned.slice(ltIdx, end + 1);
+    if (isFileInputTag(openTag) && hasClassToken(openTag, 'sr-only')) {
+      const line = cleaned.slice(0, ltIdx).split('\n').length;
+      violations.push({
+        file: filePath,
+        line,
+        rule: 'sr-only-file-input',
+        snippet: openTag.replace(/\s+/g, ' ').slice(0, 140),
+      });
+    }
+
+    i = end + 1;
+  }
+
+  // Pass 2: Reject any `<label>` wrapping a `hidden` (or `sr-only`) file input.
+  let l = 0;
+  while (l < cleaned.length) {
+    const ltIdx = cleaned.indexOf('<label', l);
+    if (ltIdx === -1) break;
+    const afterTag = cleaned[ltIdx + 6] ?? '';
+    if (!/[\s/>]/.test(afterTag)) {
+      l = ltIdx + 6;
+      continue;
+    }
+
+    const openEnd = findJsxOpeningTagEnd(cleaned, ltIdx + 6);
+    if (openEnd === -1) break;
+    const labelOpenTag = cleaned.slice(ltIdx, openEnd + 1);
+    if (labelOpenTag.endsWith('/>')) {
+      l = openEnd + 1;
+      continue;
+    }
+
+    const closeIdx = cleaned.indexOf('</label>', openEnd + 1);
+    if (closeIdx === -1) break;
+
+    const innerBody = cleaned.slice(openEnd + 1, closeIdx);
+    let innerPos = 0;
+    while (innerPos < innerBody.length) {
+      const inputIdx = innerBody.indexOf('<input', innerPos);
+      if (inputIdx === -1) break;
+      const afterInput = innerBody[inputIdx + 6] ?? '';
+      if (!/[\s/>]/.test(afterInput)) {
+        innerPos = inputIdx + 6;
+        continue;
+      }
+
+      const inputEnd = findJsxOpeningTagEnd(innerBody, inputIdx + 6);
+      if (inputEnd === -1) break;
+      const inputTag = innerBody.slice(inputIdx, inputEnd + 1);
+      if (
+        isFileInputTag(inputTag) &&
+        (hasClassToken(inputTag, 'hidden') || hasClassToken(inputTag, 'sr-only'))
+      ) {
+        const line = cleaned.slice(0, ltIdx).split('\n').length;
+        violations.push({
+          file: filePath,
+          line,
+          rule: 'label-wrapped-hidden-file-input',
+          snippet: `${labelOpenTag} ... ${inputTag}`.replace(/\s+/g, ' ').slice(0, 140),
+        });
+      }
+
+      innerPos = inputEnd + 1;
+    }
+
+    l = closeIdx + '</label>'.length;
+  }
+
+  return violations;
+}
+
 describe('Static JSX ARIA guardrail (WCAG 2.2 SC 4.1.2 / ARIA 1.2)', () => {
   it('flags unroled <span> and <div> elements with aria-label or aria-labelledby', () => {
     const fixture = `
@@ -2237,6 +2361,93 @@ describe('Static modal dialog unification guardrail (useModalDialog / WCAG 2.2 S
       allViolations,
       allViolations
         .map((v) => `${v.file}:${v.line} <${v.tag}> -> ${v.snippet}`)
+        .join('\n'),
+    ).toEqual([]);
+  });
+});
+
+describe('Static JSX file input accessibility guardrail (WCAG 2.2 SC 2.1.1 / SC 2.4.7 / SC 2.4.11)', () => {
+  it('flags <label>-wrapped hidden file inputs and sr-only file inputs', () => {
+    const fixture = `
+      export function BadFileInputs({ onChange }: { onChange: () => void }) {
+        return (
+          <div>
+            <label className="pr-btn-secondary cursor-pointer">
+              <span>Importa</span>
+              <input type="file" accept=".json" className="hidden" onChange={onChange} />
+            </label>
+            <input
+              type="file"
+              accept="application/json"
+              className="sr-only"
+              onChange={onChange}
+            />
+            <input
+              type={'file'}
+              className={\`sr-only pointer-events-none\`}
+              onChange={onChange}
+            />
+          </div>
+        );
+      }
+    `;
+
+    const violations = findInaccessibleFileInputViolations(
+      fixture,
+      'src/components/BadFileInputs.tsx',
+    );
+    expect(violations.map((v) => v.rule)).toEqual([
+      'sr-only-file-input',
+      'sr-only-file-input',
+      'label-wrapped-hidden-file-input',
+    ]);
+  });
+
+  it('permits FileUploadButton and hidden programmatic file inputs outside <label>', () => {
+    const fixture = `
+      export function GoodFileInputs({ onChange }: { onChange: () => void }) {
+        return (
+          <div>
+            <button type="button">Carica</button>
+            <input
+              type="file"
+              accept="image/*"
+              className="hidden"
+              tabIndex={-1}
+              aria-hidden="true"
+              onChange={onChange}
+            />
+            <label>
+              <span>File visibile</span>
+              <input type="file" onChange={onChange} />
+            </label>
+          </div>
+        );
+      }
+    `;
+
+    expect(
+      findInaccessibleFileInputViolations(
+        fixture,
+        'src/components/GoodFileInputs.tsx',
+      ),
+    ).toEqual([]);
+  });
+
+  it('ensures no production .tsx file under src/ wraps a hidden file input in <label> or uses sr-only on type="file"', () => {
+    const allViolations: InaccessibleFileInputViolation[] = [];
+    for (const [relativePath, source] of Object.entries(tsxSources)) {
+      if (relativePath.endsWith('.test.tsx')) continue;
+      const normalizedPath = relativePath.replace(/^\.\.\//, 'src/');
+      allViolations.push(
+        ...findInaccessibleFileInputViolations(source, normalizedPath),
+      );
+    }
+
+    expect(
+      allViolations,
+      allViolations
+        .map((v) => `${v.file}:${v.line} [${v.rule}] -> ${v.snippet}`)
         .join('\n'),
     ).toEqual([]);
   });

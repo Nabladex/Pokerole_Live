@@ -1,4 +1,5 @@
 import { Download, HardDrive, Upload } from 'lucide-react';
+import { FileUploadButton } from '../ui/FileUploadButton';
 import type { MasterTabCtx } from './useMasterTabController';
 
 export type ToolkitBackupPanelProps = Pick<
@@ -75,19 +76,18 @@ export function ToolkitBackupPanel({
                 </span>
               </button>
 
-              <label className="pr-btn-secondary cursor-pointer text-xs">
+              <FileUploadButton
+                accept=".json,application/json"
+                disabled={snapshotExporting || snapshotRestoring}
+                onChange={handleSelectSnapshotFile}
+                className="pr-btn-secondary text-xs disabled:opacity-50"
+              >
                 <Upload
                   className="h-4 w-4 text-[var(--pr-accent-gold)]"
                   aria-hidden="true"
                 />
                 <span>Importa / Ripristina Snapshot (.json)</span>
-                <input
-                  type="file"
-                  accept=".json,application/json"
-                  onChange={handleSelectSnapshotFile}
-                  className="hidden"
-                />
-              </label>
+              </FileUploadButton>
             </div>
 
             {snapshotStatusMsg && (

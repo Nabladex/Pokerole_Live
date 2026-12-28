@@ -1,4 +1,4 @@
-import { memo, useMemo, useRef, useState } from 'react';
+import { memo, useMemo, useState } from 'react';
 import {
   Camera,
   Copy,
@@ -29,6 +29,7 @@ import type {
   RoomMapScene,
 } from '../../types';
 import { PokemonSprite } from '../PokemonSprite';
+import { FileUploadButton } from '../ui/FileUploadButton';
 import { FormField } from '../ui/FormField';
 import { HOTSPOT_KIND_META } from './hotspotMeta';
 import { MapToggleButton } from './MapToggleButton';
@@ -159,7 +160,6 @@ export const MapSidebar = memo(function MapSidebar({
   onAddHotspot,
   onEditHotspot,
 }: MapSidebarProps) {
-  const avatarInputRef = useRef<HTMLInputElement>(null);
   const [avatarBusy, setAvatarBusy] = useState(false);
   const [avatarError, setAvatarError] = useState<{
     tokenId: string;
@@ -273,58 +273,47 @@ export const MapSidebar = memo(function MapSidebar({
                   )}
                 </div>
                 {canEditSelected && (
-                  <>
-                    <input
-                      ref={avatarInputRef}
-                      type="file"
-                      accept="image/*"
-                      className="hidden"
-                      onChange={async (e) => {
-                        const file = e.target.files?.[0];
-                        e.target.value = '';
-                        if (!file || !selectedToken) return;
-                        setAvatarBusy(true);
-                        setAvatarError(null);
-                        try {
-                          const res = await compressAvatarImageFile(file);
-                          const errMsg = await onUploadTokenAvatar(
-                            selectedToken,
-                            res.dataUrl,
-                          );
-                          if (typeof errMsg === 'string' && errMsg.trim()) {
-                            setAvatarError({
-                              tokenId: selectedToken.id,
-                              message: errMsg,
-                            });
-                          }
-                        } catch (err) {
+                  <FileUploadButton
+                    accept="image/*"
+                    disabled={avatarBusy}
+                    onFileSelect={async (file) => {
+                      if (!selectedToken) return;
+                      setAvatarBusy(true);
+                      setAvatarError(null);
+                      try {
+                        const res = await compressAvatarImageFile(file);
+                        const errMsg = await onUploadTokenAvatar(
+                          selectedToken,
+                          res.dataUrl,
+                        );
+                        if (typeof errMsg === 'string' && errMsg.trim()) {
                           setAvatarError({
                             tokenId: selectedToken.id,
-                            message:
-                              err instanceof Error
-                                ? err.message
-                                : 'Impossibile caricare la foto del token.',
+                            message: errMsg,
                           });
-                        } finally {
-                          setAvatarBusy(false);
                         }
-                      }}
-                    />
-                    <button
-                      type="button"
-                      disabled={avatarBusy}
-                      onClick={() => avatarInputRef.current?.click()}
-                      title={
-                        resolvedSelected?.linkType === 'trainer'
-                          ? 'Carica foto (sincronizza Scheda + Token)'
-                          : 'Carica foto token'
+                      } catch (err) {
+                        setAvatarError({
+                          tokenId: selectedToken.id,
+                          message:
+                            err instanceof Error
+                              ? err.message
+                              : 'Impossibile caricare la foto del token.',
+                        });
+                      } finally {
+                        setAvatarBusy(false);
                       }
-                      aria-label="Carica foto token"
-                      className="absolute -bottom-1 -right-1 flex h-6 w-6 items-center justify-center rounded-full border-2 border-white bg-[#3C3C3B] text-white shadow hover:bg-[#267D73] disabled:opacity-50"
-                    >
-                      <Camera className="h-3 w-3" aria-hidden="true" />
-                    </button>
-                  </>
+                    }}
+                    title={
+                      resolvedSelected?.linkType === 'trainer'
+                        ? 'Carica foto (sincronizza Scheda + Token)'
+                        : 'Carica foto token'
+                    }
+                    aria-label="Carica foto token"
+                    className="absolute -bottom-1 -right-1 flex h-6 w-6 items-center justify-center rounded-full border-2 border-white bg-[#3C3C3B] text-white shadow hover:bg-[#267D73] disabled:opacity-50"
+                  >
+                    <Camera className="h-3 w-3" aria-hidden="true" />
+                  </FileUploadButton>
                 )}
               </div>
 
