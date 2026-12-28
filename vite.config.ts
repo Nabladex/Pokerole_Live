@@ -248,7 +248,17 @@ export default defineConfig({
           includeDependenciesRecursively: false,
           groups: [
             {
-              name: 'vendor-firebase',
+              name: 'vendor-firebase-firestore',
+              priority: 35,
+              test: /[\\/]node_modules[\\/](?:@firebase[\\/](?:firestore|webchannel-wrapper)|firebase[\\/]firestore)[\\/]/,
+            },
+            {
+              name: 'vendor-firebase-auth',
+              priority: 35,
+              test: /[\\/]node_modules[\\/](?:@firebase[\\/]auth|firebase[\\/]auth)[\\/]/,
+            },
+            {
+              name: 'vendor-firebase-core',
               priority: 30,
               test: /[\\/]node_modules[\\/].*firebase/,
             },

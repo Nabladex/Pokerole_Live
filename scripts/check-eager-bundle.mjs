@@ -10,6 +10,7 @@ const defaultDistDir = path.join(rootDir, 'dist');
 
 export const MAX_EAGER_TOTAL_GZIP_BYTES = 200 * 1024;
 export const MAX_EAGER_CHUNK_GZIP_BYTES = 75 * 1024;
+export const MAX_ANY_JS_CHUNK_GZIP_BYTES = 100 * 1024;
 export const MAX_STARTUP_DATA_GZIP_BYTES = 150 * 1024;
 
 export const POKEDEX_DETAILS_BUCKET_COUNT = 32;
@@ -309,6 +310,7 @@ export function checkBuildIntegrity(
   {
     maxEagerTotalGzipBytes = MAX_EAGER_TOTAL_GZIP_BYTES,
     maxEagerChunkGzipBytes = MAX_EAGER_CHUNK_GZIP_BYTES,
+    maxAnyJsChunkGzipBytes = MAX_ANY_JS_CHUNK_GZIP_BYTES,
     maxStartupDataGzipBytes = MAX_STARTUP_DATA_GZIP_BYTES,
     lazyClosureRules = LAZY_CLOSURE_RULES,
   } = {},
@@ -424,6 +426,39 @@ export function checkBuildIntegrity(
     errors.push(
       '[check-eager-bundle] Eager bundle size budget exceeded:\n' +
         budgetErrors.map((err) => `  - ${err}`).join('\n'),
+    );
+  }
+
+  // Enforce maximum gzip size across all JS chunks in dist/assets/
+  const assetsDir = path.join(distDir, 'assets');
+  let largestAnyJsChunk = { file: '', gzipBytes: 0 };
+  const oversizedJsChunks = [];
+  if (fs.existsSync(assetsDir)) {
+    const allJsFiles = fs
+      .readdirSync(assetsDir)
+      .filter((file) => file.endsWith('.js'))
+      .sort();
+    for (const file of allJsFiles) {
+      const content = fs.readFileSync(path.join(assetsDir, file));
+      const gzipBytes = zlib.gzipSync(content).length;
+      if (gzipBytes > largestAnyJsChunk.gzipBytes) {
+        largestAnyJsChunk = { file, gzipBytes };
+      }
+      if (gzipBytes > maxAnyJsChunkGzipBytes) {
+        oversizedJsChunks.push({ file, gzipBytes });
+      }
+    }
+  }
+
+  if (oversizedJsChunks.length > 0) {
+    errors.push(
+      '[check-eager-bundle] JS chunk size budget exceeded in dist/assets/:\n' +
+        oversizedJsChunks
+          .map(
+            (chunk) =>
+              `  - ${chunk.file} (${formatKb(chunk.gzipBytes)}) exceeds budget ${formatKb(maxAnyJsChunkGzipBytes)}.`,
+          )
+          .join('\n'),
     );
   }
 
@@ -558,6 +593,7 @@ export function checkBuildIntegrity(
         eagerJsCount: uniqueRefs.length,
         eagerTotalGzipBytes: totalGzipBytes,
         largestChunk,
+        largestAnyJsChunk,
         startupDataGzipBytes,
         localStylesheetCount: localStylesheetHrefs.length,
         totalCssGzipBytes,
@@ -574,11 +610,15 @@ export function checkBuildIntegrity(
       ')'
     : '';
 
+  const largestAnySummary = largestAnyJsChunk.file
+    ? `, largest JS chunk: ${largestAnyJsChunk.file} ${formatKb(largestAnyJsChunk.gzipBytes)} <= ${formatKb(maxAnyJsChunkGzipBytes)}`
+    : '';
+
   const summary =
     `[check-eager-bundle] OK: ${uniqueRefs.length} eager JS tags ` +
     `(total gzip: ${formatKb(totalGzipBytes)} <= ${formatKb(maxEagerTotalGzipBytes)}, ` +
     `largest: ${largestChunk.ref} ${formatKb(largestChunk.gzipBytes)} <= ${formatKb(maxEagerChunkGzipBytes)}, ` +
-    `zero forbidden chunks), ` +
+    `zero forbidden chunks)${largestAnySummary}, ` +
     `${REQUIRED_SPLIT_DATA_FILES.length} split JSON files ` +
     `(startup gzip: ${formatKb(startupDataGzipBytes)} <= ${formatKb(maxStartupDataGzipBytes)}, ` +
     `zero raw source JSON files), ` +
@@ -593,6 +633,7 @@ export function checkBuildIntegrity(
       eagerJsCount: uniqueRefs.length,
       eagerTotalGzipBytes: totalGzipBytes,
       largestChunk,
+      largestAnyJsChunk,
       startupDataGzipBytes,
       localStylesheetCount: localStylesheetHrefs.length,
       totalCssGzipBytes,

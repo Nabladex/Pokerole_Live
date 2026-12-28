@@ -12,7 +12,7 @@ const firestoreInitMocks = vi.hoisted(() => ({
 
 const authMocks = vi.hoisted(() => ({
   authInstance: { currentUser: null as { uid: string } | null },
-  getAuth: vi.fn(),
+  initializeAuth: vi.fn(),
   signInAnonymously: vi.fn(),
 }));
 
@@ -49,15 +49,21 @@ vi.mock('firebase/firestore', async (importOriginal) => {
 
 vi.mock('firebase/auth', async (importOriginal) => {
   const actual = await importOriginal<typeof import('firebase/auth')>();
-  authMocks.getAuth.mockImplementation(() => authMocks.authInstance);
+  authMocks.initializeAuth.mockImplementation(() => authMocks.authInstance);
   return {
     ...actual,
-    getAuth: (...args: unknown[]) => authMocks.getAuth(...(args as [])),
+    initializeAuth: (...args: unknown[]) =>
+      authMocks.initializeAuth(...(args as [])),
     signInAnonymously: (...args: unknown[]) =>
       authMocks.signInAnonymously(...(args as [])),
   };
 });
 
+import {
+  browserLocalPersistence,
+  indexedDBLocalPersistence,
+  inMemoryPersistence,
+} from 'firebase/auth';
 import {
   ensureFirebaseAuth,
   getCurrentAuthUid,
@@ -67,10 +73,32 @@ import {
 } from './firebase';
 
 describe('firebase service helpers', () => {
-  it('does not call initializeApp, getFirestore, or getAuth at module evaluation time', () => {
+  it('does not call initializeApp, getFirestore, or initializeAuth at module evaluation time', () => {
     expect(appMocks.initializeApp).not.toHaveBeenCalled();
     expect(firestoreInitMocks.getFirestore).not.toHaveBeenCalled();
-    expect(authMocks.getAuth).not.toHaveBeenCalled();
+    expect(authMocks.initializeAuth).not.toHaveBeenCalled();
+  });
+
+  it('initializes Auth lazily with IndexedDB, localStorage, and in-memory persistence and no popup resolver', () => {
+    const first = getFirebaseAuth();
+    const second = getFirebaseAuth();
+
+    expect(first).toBe(authMocks.authInstance);
+    expect(second).toBe(first);
+    expect(authMocks.initializeAuth).toHaveBeenCalledTimes(1);
+    const [appArg, depsArg] = authMocks.initializeAuth.mock.calls[0] as [
+      unknown,
+      { persistence?: unknown[]; popupRedirectResolver?: unknown },
+    ];
+    expect(appArg).toBeDefined();
+    expect(depsArg).toEqual({
+      persistence: [
+        indexedDBLocalPersistence,
+        browserLocalPersistence,
+        inMemoryPersistence,
+      ],
+    });
+    expect(depsArg.popupRedirectResolver).toBeUndefined();
   });
 
   beforeEach(() => {

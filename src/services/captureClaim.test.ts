@@ -51,7 +51,7 @@ vi.mock('firebase/auth', async (importOriginal) => {
   const actual = await importOriginal<typeof import('firebase/auth')>();
   return {
     ...actual,
-    getAuth: () => authMocks.authInstance,
+    initializeAuth: () => authMocks.authInstance,
     signInAnonymously: (...args: unknown[]) =>
       authMocks.signInAnonymously(...(args as [])),
   };

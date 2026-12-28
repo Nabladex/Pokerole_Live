@@ -35,6 +35,7 @@ interface CheckBuildResult {
     eagerJsCount: number;
     eagerTotalGzipBytes: number;
     largestChunk: { ref: string; gzipBytes: number };
+    largestAnyJsChunk?: { file: string; gzipBytes: number };
     startupDataGzipBytes: number;
     localStylesheetCount: number;
     totalCssGzipBytes: number;
@@ -42,19 +43,27 @@ interface CheckBuildResult {
 }
 
 const checker = (await import(/* @vite-ignore */ checkerSpecifier)) as {
+  MAX_ANY_JS_CHUNK_GZIP_BYTES: number;
   MAX_STARTUP_DATA_GZIP_BYTES: number;
   POKEDEX_DETAILS_BUCKET_COUNT: number;
   POKEDEX_DETAILS_BUCKET_FILES: string[];
   REQUIRED_SPLIT_DATA_FILES: string[];
   STARTUP_DATA_FILES: string[];
   FORBIDDEN_RAW_DATA_FILES: string[];
+  FORBIDDEN_LIGHTWEIGHT_LAZY_CHUNKS: RegExp[];
   extractStylesheetHrefs: (html: string) => string[];
   checkBuildIntegrity: (
     distDir?: string,
     options?: {
       maxEagerTotalGzipBytes?: number;
       maxEagerChunkGzipBytes?: number;
+      maxAnyJsChunkGzipBytes?: number;
       maxStartupDataGzipBytes?: number;
+      lazyClosureRules?: Array<{
+        chunkPrefix: string;
+        maxExtraGzipBytes?: number;
+        forbiddenChunks?: RegExp[];
+      }>;
     },
   ) => CheckBuildResult;
 };
@@ -474,6 +483,123 @@ describe('scripts/check-eager-bundle.mjs build integrity checks', () => {
       expect(result.errors.join('\n')).toContain(
         'Forbidden eager domain / Firebase chunk detected in dist/index.html',
       );
+    }
+  });
+
+  it('fails when any JS chunk in dist/assets/ exceeds the 100 kB gzip budget', () => {
+    const distDir = createValidDistFixture();
+    // High-entropy base64 string compresses to roughly its raw byte count (~110 kB > 100 kB).
+    const rawBytes = crypto.randomBytes(110 * 1024);
+    let binary = '';
+    for (let i = 0; i < rawBytes.length; i += 1) {
+      binary += String.fromCharCode(rawBytes[i] ?? 0);
+    }
+    const incompressible = btoa(binary);
+    fs.writeFileSync(
+      path.join(distDir, 'assets', 'vendor-firebase-firestore-oversized.js'),
+      `export const payload = "${incompressible}";`,
+      'utf8',
+    );
+
+    const result = checker.checkBuildIntegrity(distDir, {
+      lazyClosureRules: [],
+    });
+
+    expect(result.ok).toBe(false);
+    const combined = result.errors.join('\n');
+    expect(combined).toContain('JS chunk size budget exceeded in dist/assets/');
+    expect(combined).toContain('vendor-firebase-firestore-oversized.js');
+    expect(result.metrics?.largestAnyJsChunk?.file).toBe(
+      'vendor-firebase-firestore-oversized.js',
+    );
+    expect(result.metrics?.largestAnyJsChunk?.gzipBytes).toBeGreaterThan(
+      checker.MAX_ANY_JS_CHUNK_GZIP_BYTES,
+    );
+  });
+
+  it('passes when all JS chunks in dist/assets/ are within the 100 kB gzip budget', () => {
+    const distDir = createValidDistFixture();
+    for (const chunkFile of [
+      'vendor-firebase-firestore-ok.js',
+      'vendor-firebase-auth-ok.js',
+      'vendor-firebase-core-ok.js',
+    ]) {
+      fs.writeFileSync(
+        path.join(distDir, 'assets', chunkFile),
+        `export const chunk = "${chunkFile}";`,
+        'utf8',
+      );
+    }
+
+    const result = checker.checkBuildIntegrity(distDir, {
+      lazyClosureRules: [],
+    });
+
+    expect(result.ok).toBe(true);
+    expect(result.errors).toEqual([]);
+    expect(result.metrics?.largestAnyJsChunk?.gzipBytes).toBeLessThanOrEqual(
+      checker.MAX_ANY_JS_CHUNK_GZIP_BYTES,
+    );
+    expect(result.summary).toContain('largest JS chunk:');
+  });
+
+  it('rejects split vendor-firebase-* chunks if leaked into dist/index.html or lightweight lazy closures', () => {
+    for (const chunkFile of [
+      'vendor-firebase-firestore-abc.js',
+      'vendor-firebase-auth-abc.js',
+      'vendor-firebase-core-abc.js',
+    ]) {
+      const eagerHtml = `<!doctype html>
+<html>
+  <head>
+    <script type="module" src="./assets/index-test.js"></script>
+    <link rel="modulepreload" crossorigin href="./assets/${chunkFile}" />
+    <link rel="stylesheet" href="./assets/index-test.css" />
+  </head>
+</html>`;
+      const eagerDir = createValidDistFixture({ indexHtml: eagerHtml });
+      fs.writeFileSync(
+        path.join(eagerDir, 'assets', chunkFile),
+        'console.log("firebase");',
+        'utf8',
+      );
+
+      const eagerResult = checker.checkBuildIntegrity(eagerDir, {
+        lazyClosureRules: [],
+      });
+      expect(eagerResult.ok, `expected eager ${chunkFile} to fail`).toBe(false);
+      expect(eagerResult.errors.join('\n')).toContain(
+        'Forbidden eager domain / Firebase chunk detected in dist/index.html',
+      );
+
+      const lazyDir = createValidDistFixture();
+      fs.writeFileSync(
+        path.join(lazyDir, 'assets', chunkFile),
+        'export const fb = 1;',
+        'utf8',
+      );
+      fs.writeFileSync(
+        path.join(lazyDir, 'assets', 'LiveRoomDialog-test.js'),
+        `import { fb } from "./${chunkFile}"; console.log(fb);`,
+        'utf8',
+      );
+
+      const lazyResult = checker.checkBuildIntegrity(lazyDir, {
+        lazyClosureRules: [
+          {
+            chunkPrefix: 'LiveRoomDialog',
+            maxExtraGzipBytes: 15 * 1024,
+            forbiddenChunks: checker.FORBIDDEN_LIGHTWEIGHT_LAZY_CHUNKS,
+          },
+        ],
+      });
+      expect(lazyResult.ok, `expected lazy leak of ${chunkFile} to fail`).toBe(
+        false,
+      );
+      expect(lazyResult.errors.join('\n')).toContain(
+        'statically imports forbidden lazy chunk(s)',
+      );
+      expect(lazyResult.errors.join('\n')).toContain(chunkFile);
     }
   });
 });
