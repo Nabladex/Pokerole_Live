@@ -298,6 +298,7 @@ export {
   snapPercentToGrid,
   formatCoordLabel,
   createDefaultRoomMapState,
+  normalizeToken,
   normalizeRoomMapState,
   applySetActiveMap,
   applyPatchMapScene,

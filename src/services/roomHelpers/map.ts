@@ -442,7 +442,7 @@ export function createDefaultRoomMapState(
   };
 }
 
-function normalizeToken(raw: unknown): MapToken | null {
+export function normalizeToken(raw: unknown): MapToken | null {
   if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return null;
   const obj = raw as Record<string, unknown>;
   const id = typeof obj.id === 'string' && obj.id.trim() ? obj.id.trim() : '';
@@ -1929,8 +1929,11 @@ export function normalizeRoomMapSecrets(
 export function splitMapStateForPersistence(
   fullState: RoomMapState,
   now: number = fullState.updatedAt || Date.now(),
+  options?: { alreadyNormalized?: boolean },
 ): SplitMapStatePersistenceResult {
-  const normalized = normalizeRoomMapState(fullState);
+  const normalized = options?.alreadyNormalized
+    ? fullState
+    : normalizeRoomMapState(fullState);
   const secretsScenes: Record<string, RoomMapSceneSecrets> = {};
 
   const publicMaps: RoomMapScene[] = normalized.maps.map((scene) => {
@@ -2034,9 +2037,14 @@ export function splitMapStateForPersistence(
 export function mergeMapStateWithSecrets(
   publicState: RoomMapState,
   secrets: RoomMapSecretsDocument | null | undefined,
+  options?: { alreadyNormalized?: boolean },
 ): RoomMapState {
-  const normalizedPublic = normalizeRoomMapState(publicState);
-  const normalizedSecrets = normalizeRoomMapSecrets(secrets);
+  const normalizedPublic = options?.alreadyNormalized
+    ? publicState
+    : normalizeRoomMapState(publicState);
+  const normalizedSecrets = options?.alreadyNormalized
+    ? (secrets ?? null)
+    : normalizeRoomMapSecrets(secrets);
   if (
     !normalizedSecrets ||
     Object.keys(normalizedSecrets.scenes).length === 0

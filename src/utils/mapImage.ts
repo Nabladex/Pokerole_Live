@@ -47,17 +47,16 @@ export interface RoomImageBudgetSource {
   npcRoster?: readonly { avatarUrl?: string }[] | null;
 }
 
+const dataUrlBytes = (url?: string): number =>
+  isDataUrl(url) ? estimateDataUrlBytes(url) : 0;
+
 export function estimateMapImagesBytes(maps: readonly RoomMapScene[]): number {
   let total = 0;
   for (const map of maps) {
-    if (isDataUrl(map.imageUrl)) {
-      total += estimateDataUrlBytes(map.imageUrl);
-    }
+    total += dataUrlBytes(map.imageUrl);
     if (Array.isArray(map.tokens)) {
       for (const token of map.tokens) {
-        if (isDataUrl(token.customImageUrl)) {
-          total += estimateDataUrlBytes(token.customImageUrl);
-        }
+        total += dataUrlBytes(token.customImageUrl);
       }
     }
   }
@@ -68,27 +67,20 @@ export function estimateRoomImagesBytes(
   source: RoomImageBudgetSource | null | undefined,
 ): number {
   if (!source) return 0;
-  let total = 0;
-  const maps = source.maps ?? source.mapState?.maps ?? [];
-  total += estimateMapImagesBytes(maps);
+  let total = estimateMapImagesBytes(source.maps ?? source.mapState?.maps ?? []);
 
   if (source.players) {
     const playerList = Array.isArray(source.players)
       ? source.players
       : Object.values(source.players);
     for (const player of playerList) {
-      const avatarUrl = player?.trainerSheet?.avatarUrl;
-      if (isDataUrl(avatarUrl)) {
-        total += estimateDataUrlBytes(avatarUrl);
-      }
+      total += dataUrlBytes(player?.trainerSheet?.avatarUrl);
     }
   }
 
   if (source.npcRoster) {
     for (const npc of source.npcRoster) {
-      if (isDataUrl(npc?.avatarUrl)) {
-        total += estimateDataUrlBytes(npc.avatarUrl);
-      }
+      total += dataUrlBytes(npc?.avatarUrl);
     }
   }
 
@@ -96,9 +88,12 @@ export function estimateRoomImagesBytes(
 }
 
 export function estimateSerializedDocumentBytes(doc: unknown): number {
-  const json = JSON.stringify(doc);
-  if (!json) return 0;
-  return estimateUtf8Bytes(json);
+  const json = JSON.stringify(doc, (_, v) =>
+    Array.isArray(v) && v.includes(undefined)
+      ? v.filter((x) => x !== undefined)
+      : v,
+  );
+  return json ? estimateUtf8Bytes(json) : 0;
 }
 
 export function formatRoomImageBudgetError(

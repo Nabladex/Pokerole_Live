@@ -223,6 +223,7 @@ import {
   mergeMapStateWithSecrets,
   normalizeRoomMapSecrets,
   normalizeRoomMapState,
+  normalizeToken,
   splitMapStateForPersistence,
   deployMultiKoReplacementsInRoomDoc,
   deployNpcReplacementInRoomDoc,
@@ -1158,9 +1159,7 @@ export function assertRoomDocumentWithinLimit(
   projectedDoc: unknown,
   maxBytes: number = MAX_ROOM_DOCUMENT_BYTES,
 ): number {
-  const projectedBytes = estimateSerializedDocumentBytes(
-    stripUndefined(projectedDoc),
-  );
+  const projectedBytes = estimateSerializedDocumentBytes(projectedDoc);
   if (projectedBytes > maxBytes) {
     throw new RoomDocumentSizeLimitError(projectedBytes, maxBytes);
   }
@@ -6517,12 +6516,12 @@ export async function mutateRoomMapStateTransaction(
     const rawDoc = loaded.ctx.rawRoomDoc;
     const doc = options?.txValidation ? loaded.ctx.roomDoc : rawDoc;
     const now = Date.now();
-    const publicPrev = rawDoc.mapState
-      ? normalizeRoomMapState(rawDoc.mapState)
-      : createDefaultRoomMapState(now);
+    const publicPrev = rawDoc.mapState ?? createDefaultRoomMapState(now);
     const prev = publicOnly
       ? publicPrev
-      : mergeMapStateWithSecrets(publicPrev, existingSecrets);
+      : mergeMapStateWithSecrets(publicPrev, existingSecrets, {
+          alreadyNormalized: true,
+        });
     if (options?.txValidation) {
       const validation = options.txValidation.validate({
         ...doc,
@@ -6553,20 +6552,18 @@ export async function mutateRoomMapStateTransaction(
     }
 
     if (publicOnly) {
+      const strippedFullNext = stripUndefined(fullNext);
       const projectedDoc: RoomDocument = {
         ...doc,
-        mapState: fullNext,
+        mapState: strippedFullNext,
         updatedAt: now,
       };
       assertRoomDocumentWithinLimit(projectedDoc);
       assertRoomImagesWithinLimit(projectedDoc, doc);
-      tx.update(
-        ref,
-        stripUndefined({
-          mapState: fullNext,
-          updatedAt: now,
-        }),
-      );
+      tx.update(ref, {
+        mapState: strippedFullNext,
+        updatedAt: now,
+      });
       options?.onCommit?.(tx);
       return fullNext;
     }
@@ -6574,10 +6571,14 @@ export async function mutateRoomMapStateTransaction(
     const { publicMapState, secrets, hasSecrets } = splitMapStateForPersistence(
       fullNext,
       now,
+      { alreadyNormalized: true },
     );
+    const strippedPublicMapState = stripUndefined(publicMapState);
+    const strippedSecrets =
+      hasSecrets || secretsDocExisted ? stripUndefined(secrets) : null;
     const projectedPublicDoc: RoomDocument = {
       ...doc,
-      mapState: publicMapState,
+      mapState: strippedPublicMapState,
       updatedAt: now,
     };
     const projectedFullDoc: RoomDocument = {
@@ -6586,24 +6587,19 @@ export async function mutateRoomMapStateTransaction(
       updatedAt: now,
     };
     assertRoomDocumentWithinLimit(projectedPublicDoc);
-    if (hasSecrets) {
-      const secretsBytes = estimateSerializedDocumentBytes(
-        stripUndefined(secrets),
-      );
+    if (hasSecrets && strippedSecrets) {
+      const secretsBytes = estimateSerializedDocumentBytes(strippedSecrets);
       if (secretsBytes > MAX_ROOM_DOCUMENT_BYTES) {
         throw new RoomDocumentSizeLimitError(secretsBytes);
       }
     }
     assertRoomImagesWithinLimit(projectedFullDoc, { ...doc, mapState: prev });
-    tx.update(
-      ref,
-      stripUndefined({
-        mapState: publicMapState,
-        updatedAt: now,
-      }),
-    );
-    if ((hasSecrets || secretsDocExisted) && typeof tx.set === 'function') {
-      tx.set(secretsRef, stripUndefined(secrets));
+    tx.update(ref, {
+      mapState: strippedPublicMapState,
+      updatedAt: now,
+    });
+    if (strippedSecrets && typeof tx.set === 'function') {
+      tx.set(secretsRef, strippedSecrets);
     }
     options?.onCommit?.(tx);
     return fullNext;
@@ -6711,12 +6707,12 @@ export async function patchRoomMapTokenWithSheetTransaction(
     const ctx = loaded.ctx;
     const doc = ctx.roomDoc;
     const now = Date.now();
-    const publicPrev = doc.mapState
-      ? normalizeRoomMapState(doc.mapState)
-      : createDefaultRoomMapState(now);
+    const publicPrev = doc.mapState ?? createDefaultRoomMapState(now);
     const prevMapState = publicOnly
       ? publicPrev
-      : mergeMapStateWithSecrets(publicPrev, existingSecrets);
+      : mergeMapStateWithSecrets(publicPrev, existingSecrets, {
+          alreadyNormalized: true,
+        });
 
     const patchedMapState = applyPatchMapToken(
       prevMapState,
@@ -6883,9 +6879,10 @@ export async function patchRoomMapTokenWithSheetTransaction(
     };
 
     if (publicOnly) {
+      const strippedFullNext = stripUndefined(fullNext);
       const projectedDoc: RoomDocument = {
         ...projectedBaseDoc,
-        mapState: fullNext,
+        mapState: strippedFullNext,
       };
       assertRoomDocumentWithinLimit(projectedDoc);
       assertRoomImagesWithinLimit(projectedDoc, doc);
@@ -6894,7 +6891,7 @@ export async function patchRoomMapTokenWithSheetTransaction(
         ref,
         {
           ...sheetFields,
-          mapState: fullNext,
+          mapState: strippedFullNext,
           updatedAt: now,
         },
         ctx,
@@ -6906,20 +6903,22 @@ export async function patchRoomMapTokenWithSheetTransaction(
     const { publicMapState, secrets, hasSecrets } = splitMapStateForPersistence(
       fullNext,
       now,
+      { alreadyNormalized: true },
     );
+    const strippedPublicMapState = stripUndefined(publicMapState);
+    const strippedSecrets =
+      hasSecrets || secretsDocExisted ? stripUndefined(secrets) : null;
     const projectedPublicDoc: RoomDocument = {
       ...projectedBaseDoc,
-      mapState: publicMapState,
+      mapState: strippedPublicMapState,
     };
     const projectedFullDoc: RoomDocument = {
       ...projectedBaseDoc,
       mapState: fullNext,
     };
     assertRoomDocumentWithinLimit(projectedPublicDoc);
-    if (hasSecrets) {
-      const secretsBytes = estimateSerializedDocumentBytes(
-        stripUndefined(secrets),
-      );
+    if (hasSecrets && strippedSecrets) {
+      const secretsBytes = estimateSerializedDocumentBytes(strippedSecrets);
       if (secretsBytes > MAX_ROOM_DOCUMENT_BYTES) {
         throw new RoomDocumentSizeLimitError(secretsBytes);
       }
@@ -6933,13 +6932,13 @@ export async function patchRoomMapTokenWithSheetTransaction(
       ref,
       {
         ...sheetFields,
-        mapState: publicMapState,
+        mapState: strippedPublicMapState,
         updatedAt: now,
       },
       ctx,
     );
-    if ((hasSecrets || secretsDocExisted) && typeof tx.set === 'function') {
-      tx.set(secretsRef, stripUndefined(secrets));
+    if (strippedSecrets && typeof tx.set === 'function') {
+      tx.set(secretsRef, strippedSecrets);
     }
     options?.onCommit?.(tx);
     return { ok: true, mapState: fullNext };
@@ -8626,6 +8625,15 @@ export async function validateAndApplyRoomIntent(
               guardError = 'Token non posseduto dal giocatore.';
               return null;
             }
+            const normalizedPatchedToken = normalizeToken({
+              ...applyIntentPatchWithNullClears(
+                existingToken,
+                tokenPatch,
+                CLEARABLE_MAP_TOKEN_KEYS,
+              ),
+              id: existingToken.id,
+              ownerPlayerId: existingToken.ownerPlayerId,
+            });
             const candidate: RoomMapState = {
               ...prev,
               maps: prev.maps.map((m) =>
@@ -8633,25 +8641,17 @@ export async function validateAndApplyRoomIntent(
                   ? m
                   : {
                       ...m,
-                      tokens: m.tokens.map((t) =>
-                        t.id !== tokenId
-                          ? t
-                          : {
-                              ...applyIntentPatchWithNullClears(
-                                t,
-                                tokenPatch,
-                                CLEARABLE_MAP_TOKEN_KEYS,
-                              ),
-                              id: t.id,
-                              ownerPlayerId: t.ownerPlayerId,
-                            },
-                      ),
+                      tokens: normalizedPatchedToken
+                        ? m.tokens.map((t) =>
+                            t.id !== tokenId ? t : normalizedPatchedToken,
+                          )
+                        : m.tokens.filter((t) => t.id !== tokenId),
                     },
               ),
             };
             const validated = validateAndApplyPlayerTokenMutation(
               prev,
-              normalizeRoomMapState(candidate),
+              candidate,
               mapId,
               tokenId,
               intent.playerId,
@@ -8734,8 +8734,10 @@ export async function validateAndApplyRoomIntent(
                     reason: 'Puoi collegare un token solo ai tuoi Pokémon.',
                   };
                 }
-                const currentMapState = normalizeRoomMapState(txRoomDoc.mapState);
-                const scene = currentMapState.maps.find((m) => m.id === mapId);
+                const maps = Array.isArray(txRoomDoc.mapState?.maps)
+                  ? txRoomDoc.mapState.maps
+                  : createDefaultRoomMapState(0).maps;
+                const scene = maps.find((m) => m.id === mapId);
                 if (!scene) {
                   return { ok: false, reason: 'Scena mappa non trovata.' };
                 }
@@ -8795,8 +8797,10 @@ export async function validateAndApplyRoomIntent(
             { role: 'player', playerId: intent.playerId },
             {
               ...withTxValidation((txRoomDoc) => {
-                const currentMapState = normalizeRoomMapState(txRoomDoc.mapState);
-                const scene = currentMapState.maps.find((m) => m.id === mapId);
+                const maps = Array.isArray(txRoomDoc.mapState?.maps)
+                  ? txRoomDoc.mapState.maps
+                  : createDefaultRoomMapState(0).maps;
+                const scene = maps.find((m) => m.id === mapId);
                 const existingToken = scene?.tokens.find((t) => t.id === tokenId);
                 if (!existingToken || existingToken.ownerPlayerId !== intent.playerId) {
                   return {
@@ -8869,8 +8873,10 @@ export async function validateAndApplyRoomIntent(
             ? rawPing.createdAt
             : Date.now();
         const pingTxOpts = withTxValidation((txRoomDoc) => {
-          const currentMapState = normalizeRoomMapState(txRoomDoc.mapState);
-          if (!currentMapState.maps.some((m) => m.id === mapId)) {
+          const maps = Array.isArray(txRoomDoc.mapState?.maps)
+            ? txRoomDoc.mapState.maps
+            : createDefaultRoomMapState(0).maps;
+          if (!maps.some((m) => m.id === mapId)) {
             return { ok: false, reason: 'Scena mappa non trovata per il ping.' };
           }
           return { ok: true };

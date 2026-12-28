@@ -35,19 +35,26 @@ vi.mock('firebase/auth', async (importOriginal) => {
   };
 });
 
+vi.mock('./map', { spy: true });
+
 import {
   buildFreshRoomDocument,
   executeRoomMapActionTransaction,
   mutateRoomMapStateTransaction,
+  patchRoomMapTokenWithSheetTransaction,
+  validateAndApplyRoomIntent,
 } from '../roomService';
 import {
   MapAuthorizationError,
+  applyUpsertMapToken,
   createDefaultRoomMapState,
+  splitMapStateForPersistence,
   type RoomDocument,
 } from './index';
+import { normalizeRoomMapState } from './map';
 import { patchRoomMapFogCells } from '../../store/liveRoomRuntime';
 import { useRoomStore } from '../../store/useRoomStore';
-import type { MapToken } from '../../types';
+import type { MapToken, NpcTrainer } from '../../types';
 
 function makeRoomDoc(roomCode: string, withMapState = true): RoomDocument {
   const doc = buildFreshRoomDocument({
@@ -344,6 +351,241 @@ describe('map transaction and store wrappers', () => {
       const ok = await useRoomStore.getState().advanceRoomMapTurn();
       expect(ok).toBe(false);
       expect(useRoomStore.getState().errorMessage).toBeTruthy();
+    });
+  });
+
+  describe('map write normalization budget', () => {
+    function getDocPath(ref: unknown): string {
+      if (ref && typeof ref === 'object' && 'path' in ref) {
+        return String((ref as { path: unknown }).path);
+      }
+      return '';
+    }
+
+    it('runs normalizeRoomMapState at most twice in mutateRoomMapStateTransaction with secrets', async () => {
+      const roomCode = 'NORM-1001';
+      const now = 5000;
+      const baseDoc = makeRoomDoc(roomCode, true);
+      const baseMap = applyUpsertMapToken(
+        createDefaultRoomMapState(now),
+        'map_bosco_smeraldo',
+        {
+          id: 'tok-secret',
+          kind: 'pokemon',
+          name: 'Gengar',
+          affiliation: 'enemy',
+          x: 20,
+          y: 20,
+          size: 1,
+          currentHp: 8,
+          maxHp: 8,
+          movementCells: 4,
+          initiative: 11,
+          statuses: [],
+          hiddenFromPlayers: true,
+        },
+        now,
+      );
+      const initialSplit = splitMapStateForPersistence(baseMap, now);
+      baseDoc.mapState = initialSplit.publicMapState;
+
+      const store = new Map<string, Record<string, unknown>>([
+        [`rooms/${roomCode}`, structuredClone(baseDoc) as unknown as Record<string, unknown>],
+        [
+          `rooms/${roomCode}/masterPrivate/mapSecrets`,
+          structuredClone(initialSplit.secrets) as unknown as Record<string, unknown>,
+        ],
+      ]);
+
+      firestoreMocks.runTransaction.mockImplementation(
+        async (_db: unknown, cb: (tx: unknown) => Promise<unknown>) =>
+          cb({
+            get: async (ref: unknown) => {
+              const val = store.get(getDocPath(ref));
+              return {
+                exists: () => val !== undefined,
+                data: () => (val ? structuredClone(val) : undefined),
+              };
+            },
+            update: (ref: unknown, patch: Record<string, unknown>) => {
+              const p = getDocPath(ref);
+              store.set(p, { ...(store.get(p) ?? {}), ...structuredClone(patch) });
+            },
+            set: (ref: unknown, data: Record<string, unknown>) => {
+              store.set(getDocPath(ref), structuredClone(data));
+            },
+          }),
+      );
+
+      vi.mocked(normalizeRoomMapState).mockClear();
+      const next = await mutateRoomMapStateTransaction(roomCode, (prev) => ({
+        ...prev,
+        round: prev.round + 1,
+      }));
+      expect(next).not.toBeNull();
+      expect(next!.round).toBe(2);
+      expect(vi.mocked(normalizeRoomMapState).mock.calls.length).toBeLessThanOrEqual(2);
+    });
+
+    it('runs normalizeRoomMapState at most twice in patchRoomMapTokenWithSheetTransaction', async () => {
+      const roomCode = 'NORM-1002';
+      const now = 6000;
+      const baseDoc = makeRoomDoc(roomCode, true);
+      const npc: NpcTrainer = {
+        id: 'npc-1',
+        name: 'Brock',
+        title: 'Capopalestra',
+        rank: 'starter',
+        team: [],
+      };
+      baseDoc.npcRoster = [npc];
+      const baseMap = applyUpsertMapToken(
+        createDefaultRoomMapState(now),
+        'map_bosco_smeraldo',
+        {
+          id: 'tok-npc',
+          kind: 'npc',
+          name: 'Capopalestra',
+          affiliation: 'npc',
+          linkedNpcId: 'npc-1',
+          x: 40,
+          y: 40,
+          size: 1,
+          currentHp: 6,
+          maxHp: 6,
+          movementCells: 4,
+          initiative: 9,
+          statuses: [],
+        },
+        now,
+      );
+      baseDoc.mapState = baseMap;
+
+      const store = new Map<string, Record<string, unknown>>([
+        [`rooms/${roomCode}`, structuredClone(baseDoc) as unknown as Record<string, unknown>],
+      ]);
+
+      firestoreMocks.runTransaction.mockImplementation(
+        async (_db: unknown, cb: (tx: unknown) => Promise<unknown>) =>
+          cb({
+            get: async (ref: unknown) => {
+              const val = store.get(getDocPath(ref));
+              return {
+                exists: () => val !== undefined,
+                data: () => (val ? structuredClone(val) : undefined),
+              };
+            },
+            update: (ref: unknown, patch: Record<string, unknown>) => {
+              const p = getDocPath(ref);
+              store.set(p, { ...(store.get(p) ?? {}), ...structuredClone(patch) });
+            },
+            set: (ref: unknown, data: Record<string, unknown>) => {
+              store.set(getDocPath(ref), structuredClone(data));
+            },
+          }),
+      );
+
+      vi.mocked(normalizeRoomMapState).mockClear();
+      const res = await patchRoomMapTokenWithSheetTransaction(
+        roomCode,
+        'map_bosco_smeraldo',
+        'tok-npc',
+        { x: 55, y: 60 },
+        { kind: 'npc_trainer', npc: { ...npc, name: 'Capopalestra Brock' } },
+        { role: 'master', playerId: 'master-1' },
+      );
+      expect(res.ok).toBe(true);
+      expect(vi.mocked(normalizeRoomMapState).mock.calls.length).toBeLessThanOrEqual(2);
+    });
+
+    it('runs normalizeRoomMapState at most twice for player map_token_patch intents', async () => {
+      const roomCode = 'NORM-1003';
+      const now = 7000;
+      const baseDoc = makeRoomDoc(roomCode, true);
+      baseDoc.players['player-1'] = {
+        ...baseDoc.players['master-1'],
+        playerId: 'player-1',
+        authUid: 'player-uid-1',
+        trainerName: 'Ash',
+        role: 'player',
+      };
+      baseDoc.mapState = applyUpsertMapToken(
+        createDefaultRoomMapState(now),
+        'map_bosco_smeraldo',
+        {
+          id: 'tok-p1',
+          kind: 'pokemon',
+          name: 'Pikachu',
+          affiliation: 'ally',
+          ownerPlayerId: 'player-1',
+          x: 30,
+          y: 30,
+          size: 1,
+          currentHp: 6,
+          maxHp: 6,
+          movementCells: 4,
+          initiative: 10,
+          statuses: [],
+        },
+        now,
+      );
+
+      const intentPath = `rooms/${roomCode}/intents/intent-patch-1`;
+      const store = new Map<string, Record<string, unknown>>([
+        [`rooms/${roomCode}`, structuredClone(baseDoc) as unknown as Record<string, unknown>],
+        [intentPath, { id: 'intent-patch-1', status: 'pending' }],
+      ]);
+
+      firestoreMocks.runTransaction.mockImplementation(
+        async (_db: unknown, cb: (tx: unknown) => Promise<unknown>) =>
+          cb({
+            get: async (ref: unknown) => {
+              const val = store.get(getDocPath(ref));
+              return {
+                exists: () => val !== undefined,
+                data: () => (val ? structuredClone(val) : undefined),
+              };
+            },
+            update: (ref: unknown, patch: Record<string, unknown>) => {
+              const p = getDocPath(ref);
+              store.set(p, { ...(store.get(p) ?? {}), ...structuredClone(patch) });
+            },
+            set: (ref: unknown, data: Record<string, unknown>) => {
+              store.set(getDocPath(ref), structuredClone(data));
+            },
+            delete: (ref: unknown) => {
+              store.delete(getDocPath(ref));
+            },
+          }),
+      );
+
+      vi.mocked(normalizeRoomMapState).mockClear();
+      const res = await validateAndApplyRoomIntent(
+        roomCode,
+        {
+          id: 'intent-patch-1',
+          playerId: 'player-1',
+          authUid: 'player-uid-1',
+          kind: 'map_token_patch',
+          status: 'pending',
+          payload: {
+            mapId: 'map_bosco_smeraldo',
+            tokenId: 'tok-p1',
+            tokenPatch: { x: 150, y: -20 },
+          },
+          createdAt: now + 1,
+        },
+        baseDoc,
+      );
+
+      expect(res.ok).toBe(true);
+      expect(vi.mocked(normalizeRoomMapState).mock.calls.length).toBeLessThanOrEqual(2);
+      const updatedRoom = store.get(`rooms/${roomCode}`) as unknown as RoomDocument;
+      const updatedToken = updatedRoom.mapState?.maps
+        .find((m) => m.id === 'map_bosco_smeraldo')
+        ?.tokens.find((t) => t.id === 'tok-p1');
+      expect(updatedToken?.x).toBe(100);
+      expect(updatedToken?.y).toBe(0);
     });
   });
 });
