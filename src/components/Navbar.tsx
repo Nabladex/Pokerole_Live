@@ -61,6 +61,7 @@ import type { ItemCategory } from '../types';
 import {
   normalizeCampaignJournalState,
 } from '../services/roomHelpers/normalize';
+import { buildRoomInviteUrl } from '../services/roomHelpers/shared';
 import { useGameStore, type AppTab } from '../store/useGameStore';
 import { useRoomStore } from '../store/useRoomStore';
 import {
@@ -419,14 +420,15 @@ export const Navbar = memo(function Navbar({ data, onOpenSkillCheck }: NavbarPro
     if (copyTimerRef.current !== null) {
       window.clearTimeout(copyTimerRef.current);
     }
+    const inviteUrl = buildRoomInviteUrl(roomCode);
     let copied = false;
     try {
-      await navigator.clipboard.writeText(roomCode);
+      await navigator.clipboard.writeText(inviteUrl);
       copied = true;
     } catch {
       const previousFocus = document.activeElement as HTMLElement | null;
       const field = document.createElement('textarea');
-      field.value = roomCode;
+      field.value = inviteUrl;
       field.setAttribute('readonly', '');
       field.style.cssText = 'position:fixed;inset-block-start:0;opacity:0';
       document.body.append(field);
@@ -441,7 +443,12 @@ export const Navbar = memo(function Navbar({ data, onOpenSkillCheck }: NavbarPro
 
     if (copied) {
       setNavCopied(true);
-      showToast('success', t('nav.toast.codeCopied', { roomCode }));
+      showToast(
+        'success',
+        lang === 'en'
+          ? `Invite link copied (${roomCode}).`
+          : `Link invito copiato negli appunti (${roomCode}).`,
+      );
       copyTimerRef.current = window.setTimeout(() => {
         setNavCopied(false);
         copyTimerRef.current = null;
@@ -613,6 +620,21 @@ export const Navbar = memo(function Navbar({ data, onOpenSkillCheck }: NavbarPro
                 {isRoomLive && roomCode ? roomCode : t('nav.liveShort')}
               </span>
             </button>
+            {isRoomLive && roomCode && (
+              <button
+                type="button"
+                onClick={handleCopyRoomCode}
+                aria-label={lang === 'en' ? 'Copy invite link' : 'Copia link invito'}
+                title={lang === 'en' ? 'Copy invite link' : 'Copia link invito'}
+                className="pr-target-min inline-flex min-h-7 min-w-7 items-center justify-center rounded-md border border-[#2ea164]/50 bg-[#1E6B40]/30 px-1.5 text-white transition-colors hover:bg-white/10"
+              >
+                {navCopied ? (
+                  <Check className="h-3 w-3 text-[#4ADE80]" aria-hidden="true" />
+                ) : (
+                  <Copy className="h-3 w-3" aria-hidden="true" />
+                )}
+              </button>
+            )}
             <button
               type="button"
               aria-expanded={mobileToolsOpen}
@@ -657,8 +679,8 @@ export const Navbar = memo(function Navbar({ data, onOpenSkillCheck }: NavbarPro
               <button
                 type="button"
                 onClick={handleCopyRoomCode}
-                aria-label={t('nav.copyRoomCodeAria')}
-                title={t('nav.copyRoomCodeAria')}
+                aria-label={lang === 'en' ? 'Copy invite link' : 'Copia link invito'}
+                title={lang === 'en' ? 'Copy invite link' : 'Copia link invito'}
                 className="inline-flex min-h-7 min-w-7 items-center justify-center border-l border-[#2ea164]/40 px-1.5 text-white transition-colors hover:bg-white/10"
               >
                 {navCopied ? (

@@ -6,6 +6,7 @@ import {
   Copy,
   Crown,
   KeyRound,
+  Link2,
   Loader2,
   LogOut,
   Radio,
@@ -15,6 +16,7 @@ import {
   X,
 } from 'lucide-react';
 import {
+  buildRoomInviteUrl,
   isPlaceholderTrainerName,
   normalizeRoomCode,
 } from '../services/roomHelpers/shared';
@@ -68,6 +70,10 @@ export function LiveRoomDialog({
   const trainer = useGameStore((s) => s.trainer);
   const roomDialogIntent = useGameStore((s) => s.roomDialogIntent);
   const setRoomDialogIntent = useGameStore((s) => s.setRoomDialogIntent);
+  const pendingInviteRoomCode = useGameStore((s) => s.pendingInviteRoomCode);
+  const setPendingInviteRoomCode = useGameStore(
+    (s) => s.setPendingInviteRoomCode,
+  );
 
   const status = useRoomStore((s) => s.status);
   const roomCode = useRoomStore((s) => s.roomCode);
@@ -92,12 +98,15 @@ export function LiveRoomDialog({
     ? ''
     : trainer.name.trim();
   const [masterTrainerName, setMasterTrainerName] = useState(initialCleanName);
-  const [joinCodeInput, setJoinCodeInput] = useState('');
+  const [joinCodeInput, setJoinCodeInput] = useState(
+    () => pendingInviteRoomCode ?? '',
+  );
   const [joinTrainerName, setJoinTrainerName] = useState(initialCleanName);
   const [wasOpen, setWasOpen] = useState(false);
   const [copyStatus, setCopyStatus] = useState<'idle' | 'copied' | 'failed'>(
     'idle',
   );
+  const [copyTarget, setCopyTarget] = useState<'link' | 'code' | null>(null);
   const [copyFeedbackSeq, setCopyFeedbackSeq] = useState(0);
   const [leaving, setLeaving] = useState(false);
   const [releasingPlayerId, setReleasingPlayerId] = useState<string | null>(
@@ -111,9 +120,19 @@ export function LiveRoomDialog({
       : trainer.name.trim();
     setMasterTrainerName(nextName);
     setJoinTrainerName(nextName);
+    if (pendingInviteRoomCode) {
+      setJoinCodeInput(pendingInviteRoomCode);
+    }
   } else if (!open && wasOpen) {
     setWasOpen(false);
   }
+
+  useEffect(() => {
+    if (open && pendingInviteRoomCode) {
+      setJoinCodeInput(pendingInviteRoomCode);
+      setPendingInviteRoomCode(null);
+    }
+  }, [open, pendingInviteRoomCode, setPendingInviteRoomCode]);
 
   const {
     dialogRef,
@@ -165,24 +184,35 @@ export function LiveRoomDialog({
   const cleanJoinName = joinTrainerName.trim();
   const isJoinNameInvalid = isPlaceholderTrainerName(cleanJoinName);
 
-  const handleCopyCode = async () => {
-    if (!roomCode) return;
+  const handleCopyText = async (text: string, target: 'link' | 'code') => {
     if (copyTimerRef.current !== null) {
       window.clearTimeout(copyTimerRef.current);
     }
     let ok = false;
     try {
-      await navigator.clipboard.writeText(roomCode);
+      await navigator.clipboard.writeText(text);
       ok = true;
     } catch {
-      ok = legacyCopyText(roomCode);
+      ok = legacyCopyText(text);
     }
+    setCopyTarget(target);
     setCopyStatus(ok ? 'copied' : 'failed');
     setCopyFeedbackSeq((n) => n + 1);
     copyTimerRef.current = window.setTimeout(() => {
       setCopyStatus('idle');
+      setCopyTarget(null);
       copyTimerRef.current = null;
     }, 2000);
+  };
+
+  const handleCopyInviteLink = async () => {
+    if (!roomCode) return;
+    await handleCopyText(buildRoomInviteUrl(roomCode), 'link');
+  };
+
+  const handleCopyCode = async () => {
+    if (!roomCode) return;
+    await handleCopyText(roomCode, 'code');
   };
 
   const handleCreateRoom = async (e: React.FormEvent) => {
@@ -449,14 +479,33 @@ export function LiveRoomDialog({
                     </code>
                   </div>
 
-                  <div className="relative flex items-center gap-2">
+                  <div className="relative flex flex-wrap items-center gap-2">
                     <button
                       type="button"
-                      onClick={handleCopyCode}
-                      aria-label={t('nav.copyRoomCodeAria')}
-                      className="pr-btn-secondary min-h-8 min-w-8 px-3 py-1.5 text-xs"
+                      onClick={() => void handleCopyInviteLink()}
+                      className="pr-btn-primary pr-target-min min-h-8 px-3 py-1.5 text-xs"
                     >
-                      {copyStatus === 'copied' ? (
+                      {copyStatus === 'copied' && copyTarget === 'link' ? (
+                        <Check className="h-3.5 w-3.5" aria-hidden="true" />
+                      ) : (
+                        <Link2 className="h-3.5 w-3.5" aria-hidden="true" />
+                      )}
+                      <span>
+                        {copyStatus === 'copied' && copyTarget === 'link'
+                          ? t('liveRoom.copied')
+                          : copyStatus === 'failed' && copyTarget === 'link'
+                            ? t('liveRoom.copyError')
+                            : lang === 'en'
+                              ? 'Copy invite link'
+                              : 'Copia link invito'}
+                      </span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => void handleCopyCode()}
+                      className="pr-btn-secondary pr-target-min min-h-8 min-w-8 px-3 py-1.5 text-xs"
+                    >
+                      {copyStatus === 'copied' && copyTarget === 'code' ? (
                         <Check
                           className="h-3.5 w-3.5"
                           style={{ color: 'var(--pr-accent-emerald)' }}
@@ -466,11 +515,13 @@ export function LiveRoomDialog({
                         <Copy className="h-3.5 w-3.5" aria-hidden="true" />
                       )}
                       <span>
-                        {copyStatus === 'copied'
+                        {copyStatus === 'copied' && copyTarget === 'code'
                           ? t('liveRoom.copied')
-                          : copyStatus === 'failed'
+                          : copyStatus === 'failed' && copyTarget === 'code'
                             ? t('liveRoom.copyError')
-                            : t('liveRoom.copy')}
+                            : lang === 'en'
+                              ? 'Copy code'
+                              : 'Copia codice'}
                       </span>
                     </button>
                     <span
@@ -480,7 +531,13 @@ export function LiveRoomDialog({
                       }`}
                     >
                       {copyStatus === 'copied'
-                        ? `${t('liveRoom.srCodeCopied', { roomCode })}${copyFeedbackSeq % 2 === 0 ? '' : '\u00A0'}`
+                        ? `${
+                            copyTarget === 'link'
+                              ? lang === 'en'
+                                ? `Invite link for room ${roomCode} copied`
+                                : `Link invito per stanza ${roomCode} copiato`
+                              : t('liveRoom.srCodeCopied', { roomCode })
+                          }${copyFeedbackSeq % 2 === 0 ? '' : '\u00A0'}`
                         : copyStatus === 'failed'
                           ? `${t('liveRoom.srCopyFailed')}${copyFeedbackSeq % 2 === 0 ? '' : '\u00A0'}`
                           : ''}

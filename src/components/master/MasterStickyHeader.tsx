@@ -1,7 +1,8 @@
-import { memo } from 'react';
+import { memo, useEffect, useRef, useState } from 'react';
 import { formatLocalizedNumber, useI18n } from '../../i18n';
+import { buildRoomInviteUrl } from '../../services/roomHelpers/shared';
 import { RankIcon } from '../icons';
-import { AlertCircle, BookOpen, CheckCircle2, Compass, Eye, EyeOff, Radio, Users, X } from 'lucide-react';
+import { AlertCircle, BookOpen, Check, CheckCircle2, Compass, Copy, Eye, EyeOff, Radio, Users, X } from 'lucide-react';
 import type { MasterTabCtx } from './useMasterTabController';
 
 export type MasterStickyHeaderProps = Pick<
@@ -45,6 +46,61 @@ export const MasterStickyHeader = memo(function MasterStickyHeader({
 }: MasterStickyHeaderProps) {
   const { lang, t } = useI18n();
   const participantCount = roomParticipantsCount ?? roomParticipants?.length ?? 0;
+  const [copiedInvite, setCopiedInvite] = useState(false);
+  const copyTimerRef = useRef<number | null>(null);
+
+  useEffect(() => {
+    return () => {
+      if (copyTimerRef.current !== null) {
+        window.clearTimeout(copyTimerRef.current);
+        copyTimerRef.current = null;
+      }
+    };
+  }, []);
+
+  const handleCopyInviteUrl = async () => {
+    if (!roomCode) return;
+    if (copyTimerRef.current !== null) {
+      window.clearTimeout(copyTimerRef.current);
+    }
+    const inviteUrl = buildRoomInviteUrl(roomCode);
+    let copied = false;
+    try {
+      await navigator.clipboard.writeText(inviteUrl);
+      copied = true;
+    } catch {
+      const previousFocus = document.activeElement as HTMLElement | null;
+      const field = document.createElement('textarea');
+      field.value = inviteUrl;
+      field.setAttribute('readonly', '');
+      field.style.cssText = 'position:fixed;inset-block-start:0;opacity:0';
+      document.body.append(field);
+      field.select();
+      try {
+        copied = document.execCommand('copy');
+      } catch {
+        copied = false;
+      } finally {
+        field.remove();
+        previousFocus?.focus({ preventScroll: true });
+      }
+    }
+    if (copied) {
+      setCopiedInvite(true);
+      showMasterToast(
+        lang === 'en'
+          ? `Invite link copied (${roomCode}).`
+          : `Link invito copiato (${roomCode}).`,
+        'ok',
+      );
+      copyTimerRef.current = window.setTimeout(() => {
+        setCopiedInvite(false);
+        copyTimerRef.current = null;
+      }, 2000);
+    } else {
+      showMasterToast(t('nav.toast.copyFailed'), 'error');
+    }
+  };
   return (
     <>
       {/* A. Barra in Cima al Pannello Master (Stitch REGIA NARRATORE) */}
@@ -109,24 +165,49 @@ export const MasterStickyHeader = memo(function MasterStickyHeader({
           <div className="flex flex-wrap items-center justify-between gap-2 border-t border-white/12 pt-2.5">
             <div className="flex flex-wrap items-center gap-2">
               {isLive && roomCode ? (
-                <span className="inline-flex items-center gap-1.5 rounded-lg border border-[var(--pr-accent-gold)]/45 bg-[var(--pr-surface-alt)] px-2.5 py-1 text-xs font-semibold text-[var(--pr-text)]">
-                  <Radio
-                    className="h-3.5 w-3.5 pr-pulse-once text-[var(--pr-accent-emerald)]"
-                    aria-hidden="true"
-                  />
-                  <span>{t('master.header.livePrefix')}</span>
-                  <span className="font-mono-num font-bold text-[var(--pr-accent-gold)]">
-                    {roomCode}
-                  </span>
-                  <span className="text-[var(--pr-text-subtle)]">•</span>
-                  <Users
-                    className="h-3 w-3 text-[var(--pr-text-muted)]"
-                    aria-hidden="true"
-                  />
-                  <span className="font-mono-num font-bold text-[var(--pr-text)]">
-                    {formatLocalizedNumber(participantCount, undefined, lang)}
-                  </span>
-                </span>
+                <div className="inline-flex items-center overflow-hidden rounded-lg border border-[var(--pr-accent-gold)]/45 bg-[var(--pr-surface-alt)] text-xs font-semibold text-[var(--pr-text)]">
+                  <button
+                    type="button"
+                    onClick={() => setRoomDialogOpen(true)}
+                    title={t('nav.manageLiveRoomTitle')}
+                    className="pr-target-min inline-flex min-h-8 items-center gap-1.5 px-2.5 py-1 transition-colors hover:bg-[var(--pr-surface-hover)]"
+                  >
+                    <Radio
+                      className="h-3.5 w-3.5 pr-pulse-once text-[var(--pr-accent-emerald)]"
+                      aria-hidden="true"
+                    />
+                    <span>{t('master.header.livePrefix')}</span>
+                    <span className="font-mono-num font-bold text-[var(--pr-accent-gold)]">
+                      {roomCode}
+                    </span>
+                    <span className="text-[var(--pr-text-subtle)]" aria-hidden="true">•</span>
+                    <Users
+                      className="h-3 w-3 text-[var(--pr-text-muted)]"
+                      aria-hidden="true"
+                    />
+                    <span className="font-mono-num font-bold text-[var(--pr-text)]">
+                      {formatLocalizedNumber(participantCount, undefined, lang)}
+                    </span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      void handleCopyInviteUrl();
+                    }}
+                    aria-label={lang === 'en' ? 'Copy invite link' : 'Copia link invito'}
+                    title={lang === 'en' ? 'Copy invite link' : 'Copia link invito'}
+                    className="pr-target-min inline-flex min-h-8 min-w-8 items-center justify-center border-l border-[var(--pr-accent-gold)]/35 px-2 py-1 text-[var(--pr-text-muted)] transition-colors hover:bg-[var(--pr-surface-hover)] hover:text-[var(--pr-text)]"
+                  >
+                    {copiedInvite ? (
+                      <Check
+                        className="h-3.5 w-3.5 text-[var(--pr-accent-emerald)]"
+                        aria-hidden="true"
+                      />
+                    ) : (
+                      <Copy className="h-3.5 w-3.5" aria-hidden="true" />
+                    )}
+                  </button>
+                </div>
               ) : (
                 <button
                   type="button"

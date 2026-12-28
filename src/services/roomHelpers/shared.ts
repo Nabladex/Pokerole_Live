@@ -321,6 +321,30 @@ export function isValidRoomCode(code: string): boolean {
   );
 }
 
+export function buildRoomInviteUrl(
+  roomCode: string,
+  baseLocation?: { origin: string; pathname: string },
+): string {
+  const code = normalizeRoomCode(roomCode);
+  const loc =
+    baseLocation ??
+    (typeof window !== 'undefined' && window.location
+      ? window.location
+      : null);
+  if (!loc || !loc.origin || loc.origin === 'null') {
+    return `?room=${encodeURIComponent(code)}`;
+  }
+  return `${loc.origin}${loc.pathname || '/'}?room=${encodeURIComponent(code)}`;
+}
+
+export function extractRoomInviteCode(search: string): string | null {
+  if (!search) return null;
+  const raw = new URLSearchParams(search).get('room')?.trim();
+  if (!raw || !/^[A-Za-z0-9-]+$/.test(raw)) return null;
+  const normalized = normalizeRoomCode(raw);
+  return isValidRoomCode(normalized) ? normalized : null;
+}
+
 /**
  * Recursively remove object keys with `undefined` values before writing to Firestore.
  * Firestore throws on `undefined` anywhere inside documents or arrays.
