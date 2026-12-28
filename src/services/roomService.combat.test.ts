@@ -863,7 +863,7 @@ describe('roomService combat, arena, NPC, and wild roster transactions', () => {
       };
       attackerDoc.arena.modifierChannelsByRefId = {
         'plr_alice:starter-bulbasaur': { strength: { buff: 2, debuff: 0 } },
-        'wild:wild-rattata': { defense: { buff: 0, debuff: -1 } },
+        'wild:wild-rattata': { defense: { buff: 0, debuff: 1 } },
       };
       attackerDoc.arena.battlefield = {
         terrain: 'none',
@@ -903,7 +903,7 @@ describe('roomService combat, arena, NPC, and wild roster transactions', () => {
       });
       expect(resAtt!.nextArena.modifierChannelsByRefId).toEqual({
         'plr_alice:alice-pikachu': { strength: { buff: 2, debuff: 0 } },
-        'wild:wild-rattata': { defense: { buff: 0, debuff: -1 } },
+        'wild:wild-rattata': { defense: { buff: 0, debuff: 1 } },
       });
       expect(resAtt!.nextArena.battlefield?.attackerTransform).toBeUndefined();
       expect(resAtt!.nextArena.battlefield?.defenderTransform).toEqual({

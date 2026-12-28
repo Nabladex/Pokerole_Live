@@ -1,7 +1,12 @@
 import { describe, expect, it } from 'vitest';
+import {
+  applyBatonPassPayload,
+  extractBatonPassPayload,
+} from '../../engine/moveFormulas';
 import type { WeatherId } from '../../types';
 import { makeTestPokemon, makeTestRoomDoc } from '../firestoreTestHarness';
 import {
+  applyBatonPassSwitchInArena,
   applyCombatHitResolutionInRoomDoc,
   applyCombatantSwitchInRoomDoc,
   applyMultiKoReplacementsInArena,
@@ -658,6 +663,118 @@ describe('roomHelpers/combat', () => {
       expect(res.defenderPokemon?.itemConsumedInBattle).toBe(true);
       expect(res.nextArena.defenderModifiers.strength).toBe(1);
       expect(res.nextArena.defenderModifiers.special).toBe(1);
+    });
+  });
+
+  describe('Baton Pass bounds enforcement', () => {
+    it('applyBatonPassPayload and extractBatonPassPayload reject non-finite boosts and clamp stages/channels', () => {
+      const outgoing = makeTestPokemon('bp-out', 'Ninjask');
+      const incoming = makeTestPokemon('bp-in', 'Scizor');
+
+      const extracted = extractBatonPassPayload(
+        outgoing,
+        {
+          strength: 99,
+          dexterity: Infinity,
+          special: NaN,
+          defense: 2.9,
+          spDefense: -3,
+        },
+        {
+          strength: { buff: 12, debuff: 0 },
+          accuracy: { buff: Infinity, debuff: 0 },
+        },
+      );
+      expect(extracted.statModifiers).toEqual({ strength: 3, defense: 2 });
+      expect(extracted.modifierChannels).toEqual({
+        strength: { buff: 3, debuff: 0 },
+        defense: { buff: 2, debuff: 0 },
+      });
+
+      const applied = applyBatonPassPayload(incoming, {
+        statModifiers: {
+          strength: 50,
+          dexterity: Infinity,
+          special: NaN,
+          defense: 4.8,
+        },
+        modifierChannels: {
+          accuracy: { buff: 9, debuff: 0 },
+          spDefense: { buff: NaN, debuff: 0 },
+        },
+        summaryNotesIt: ['Boost'],
+      });
+      expect(applied.nextModifiers).toEqual({
+        accuracy: 3,
+        strength: 6,
+        defense: 4,
+      });
+      expect(applied.nextModifierChannels).toEqual({
+        accuracy: { buff: 3, debuff: 0 },
+        strength: { buff: 3, debuff: 0 },
+        defense: { buff: 3, debuff: 0 },
+      });
+    });
+
+    it('applyBatonPassSwitchInArena sanitizes nextMods, nextChannels, and refId maps against non-finite and unbounded payloads', () => {
+      const outgoing = makeTestPokemon('bp-out-2', 'Ninjask');
+      const incoming = makeTestPokemon('bp-in-2', 'Metagross');
+      const arena = {
+        ...createEmptyArenaState(),
+        battleStatus: 'active' as const,
+        attackerId: 'p1:bp-out-2',
+        defenderId: 'wild:w1',
+        modifiersByRefId: {
+          'p1:bp-out-2': { strength: 99 },
+          'wild:w1': { defense: -99 },
+        },
+        modifierChannelsByRefId: {
+          'p1:bp-out-2': { strength: { buff: 9, debuff: 0 } },
+          'wild:w1': { defense: { buff: 0, debuff: 9 } },
+        },
+      };
+
+      const res = applyBatonPassSwitchInArena({
+        arena,
+        side: 'attacker',
+        outgoingPokemon: outgoing,
+        incomingPokemon: incoming,
+        incomingRefId: 'p1:bp-in-2',
+        batonPassPayload: {
+          statModifiers: {
+            strength: 99,
+            dexterity: Infinity,
+            badStat: 5,
+          } as unknown as Record<string, number>,
+          modifierChannels: {
+            special: { buff: 8, debuff: 0 },
+            defense: { buff: NaN, debuff: 0 },
+            badStat: { buff: 2, debuff: 0 },
+          } as unknown as Record<string, { buff: number; debuff: number }>,
+          summaryNotesIt: ['Boost'],
+        },
+        now: 1700000035000,
+      });
+
+      expect(res.nextArena.attackerModifiers).toEqual({
+        special: 3,
+        strength: 6,
+      });
+      expect(res.nextArena.attackerModifierChannels).toEqual({
+        special: { buff: 3, debuff: 0 },
+        strength: { buff: 3, debuff: 0 },
+      });
+      expect(res.nextArena.modifiersByRefId).toEqual({
+        'wild:w1': { defense: -6 },
+        'p1:bp-in-2': { special: 3, strength: 6 },
+      });
+      expect(res.nextArena.modifierChannelsByRefId).toEqual({
+        'wild:w1': { defense: { buff: 0, debuff: 3 } },
+        'p1:bp-in-2': {
+          special: { buff: 3, debuff: 0 },
+          strength: { buff: 3, debuff: 0 },
+        },
+      });
     });
   });
 });

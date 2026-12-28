@@ -965,6 +965,7 @@ describe('useRoomStore flush failure gates and in-flight sync races', () => {
         speciesId: 'pikachu',
         nickname: 'Pika',
         currentHp: 6,
+        statuses: [],
       } as never,
     ];
 
@@ -4258,6 +4259,63 @@ describe('reconcileRoomDocument structural sharing and metadata-only snapshot st
       expect(patch['liveBattle.selectedMoveId']).toBe('');
       expect(patch['liveBattle.hitResolved']).toBe(false);
       expect(patch['liveBattle.captureResult']).toBeNull();
+    });
+
+    it('switchRoomArenaSlots sanitizes modifierChannelsByRefId even when modifiersByRefId is undefined', async () => {
+      const doc = makeRoomDoc('ROOM-CH-ONLY', 'master-1', 'Master');
+      doc.arena.battleStatus = 'active';
+      doc.arena.attackerId = 'player:player-1:pk-1';
+      doc.arena.defenderId = 'wild:w-1';
+
+      const txUpdates: Array<Record<string, unknown>> = [];
+      firestoreMocks.runTransaction.mockImplementationOnce(
+        async (
+          _db: unknown,
+          cb: (tx: {
+            get: () => Promise<{ exists: () => boolean; data: () => typeof doc }>;
+            update: (_ref: unknown, data: Record<string, unknown>) => void;
+          }) => Promise<unknown>,
+        ) =>
+          cb({
+            get: async () => ({
+              exists: () => true,
+              data: () => structuredClone(doc),
+            }),
+            update: (_ref, data) => {
+              txUpdates.push(data);
+            },
+          }),
+      );
+
+      useRoomStore.setState({
+        status: 'connected',
+        roomCode: 'ROOM-CH-ONLY',
+        role: 'master',
+        playerId: 'master-1',
+        roomDoc: doc,
+      });
+
+      const rawChannels = JSON.parse(
+        '{"__proto__":{"strength":{"buff":3,"debuff":0}},"player:player-1:pk-2":{"strength":{"buff":9,"debuff":-2},"bogus":{"buff":2,"debuff":0}}}',
+      ) as Record<string, Record<string, { buff: number; debuff: number }>>;
+
+      const ok = await useRoomStore.getState().switchRoomArenaSlots({
+        attackerId: 'player:player-1:pk-2',
+        attackerModifiers: {},
+        attackerModifierChannels: {},
+        modifierChannelsByRefId: rawChannels,
+      });
+
+      expect(ok).toBe(true);
+      expect(txUpdates).toHaveLength(1);
+      const channels = txUpdates[0]['arena.modifierChannelsByRefId'] as Record<
+        string,
+        unknown
+      >;
+      expect(channels).toEqual({
+        'player:player-1:pk-2': { strength: { buff: 3, debuff: 0 } },
+      });
+      expect(Object.prototype.hasOwnProperty.call(channels, '__proto__')).toBe(false);
     });
 
     it('switchRoomArenaSlots enforces active-battle and ownership guards for non-master players', async () => {
