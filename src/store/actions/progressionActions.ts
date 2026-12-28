@@ -29,6 +29,7 @@ import {
   addCaughtOrObtainedPokemonToLists,
   type CaughtPokemonDestination,
 } from '../../services/roomHelpers/players';
+import { PLAYER_BOUNDS } from '../../services/roomHelpers/shared';
 import type {
   ExtendedCheckContribution,
   ExtendedCheckState,
@@ -187,23 +188,36 @@ export function evolveTeamPokemon(payload: {
     };
   }
   let nextPokemon: PokemonInstance = evo.updatedPokemon;
-  if (payload.consumeHeldItem && nextPokemon.heldItem) {
+  const consumedHeldItem = Boolean(
+    payload.consumeHeldItem && nextPokemon.heldItem,
+  );
+  if (consumedHeldItem) {
     nextPokemon = { ...nextPokemon, heldItem: undefined };
   }
   const nextInventory = { ...(prevTrainer.inventory ?? {}) };
+  let consumedInventoryItem = false;
   if (payload.consumeInventoryItemId) {
     const curCount = nextInventory[payload.consumeInventoryItemId] ?? 0;
-    if (curCount > 1) {
-      nextInventory[payload.consumeInventoryItemId] = curCount - 1;
-    } else {
-      delete nextInventory[payload.consumeInventoryItemId];
+    if (Number.isFinite(curCount) && curCount >= 1) {
+      consumedInventoryItem = true;
+      if (curCount > 1) {
+        nextInventory[payload.consumeInventoryItemId] = curCount - 1;
+      } else {
+        delete nextInventory[payload.consumeInventoryItemId];
+      }
     }
   }
-  const consumedNote = payload.consumeHeldItem
-    ? ' (strumento tenuto consumato)'
-    : payload.consumeInventoryItemId
-      ? ` (consumato ${payload.consumeInventoryItemId} dallo Zaino)`
-      : '';
+  const consumedParts: string[] = [];
+  if (consumedHeldItem) {
+    consumedParts.push('strumento tenuto consumato');
+  }
+  if (consumedInventoryItem && payload.consumeInventoryItemId) {
+    consumedParts.push(
+      `consumato ${payload.consumeInventoryItemId} dallo Zaino`,
+    );
+  }
+  const consumedNote =
+    consumedParts.length > 0 ? ` (${consumedParts.join(', ')})` : '';
   const messageIt = `${pokemon.nickname} si è evoluto in ${payload.newSpecies.name}!${consumedNote}`;
   const nextPokedex = markSpeciesCaught(
     prevTrainer.pokedex,
@@ -211,7 +225,7 @@ export function evolveTeamPokemon(payload: {
   );
   useGameStore.setState((prev) => ({
     trainer: {
-      ...(payload.consumeInventoryItemId
+      ...(consumedInventoryItem
         ? {
             ...normalizeTrainer({
               ...prevTrainer,
@@ -438,18 +452,26 @@ export function addLocalEgg(input: {
   label: string;
   totalDays?: number;
   notes?: string;
-}): PokemonEgg {
+}): PokemonEgg & { ok: boolean; reason?: string } {
   const state = useGameStore.getState();
   const egg = createPokemonEgg(input);
   const trainer = normalizeTrainer(state.trainer);
+  const currentEggs = trainer.eggs ?? [];
+  if (currentEggs.length >= PLAYER_BOUNDS.eggs) {
+    return {
+      ...egg,
+      ok: false,
+      reason: `Limite massimo di uova raggiunto (${PLAYER_BOUNDS.eggs}).`,
+    };
+  }
   useGameStore.setState({
     trainer: {
       ...trainer,
-      eggs: [...(trainer.eggs ?? []), egg],
+      eggs: [...currentEggs, egg],
       pcBox: state.box,
     },
   });
-  return egg;
+  return { ...egg, ok: true };
 }
 
 export function hatchLocalEgg(
@@ -475,6 +497,12 @@ export function hatchLocalEgg(
     state.box,
     hatched,
   );
+  if (listRes.ok === false) {
+    return {
+      ok: false,
+      reason: listRes.reason ?? 'Squadra e Box PC pieni.',
+    };
+  }
   useGameStore.setState({
     team: listRes.team,
     box: listRes.pcBox,

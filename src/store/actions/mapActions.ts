@@ -3,7 +3,12 @@ import {
   normalizeRoomMapState,
 } from '../../services/roomHelpers/map';
 import type { RoomMapState } from '../../types';
-import { useGameStore } from '../useGameStore';
+import {
+  registerRoomMapStateNormalizer,
+  useGameStore,
+} from '../useGameStore';
+
+registerRoomMapStateNormalizer(normalizeRoomMapState);
 
 export function mutateLocalMapState(
   mutator: (prev: RoomMapState) => RoomMapState,
