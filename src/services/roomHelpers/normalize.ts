@@ -1,7 +1,7 @@
-import { RANK_CONFIGS } from '../../engine/rankConfigs';
+import { findRankConfig } from '../../engine/rankConfigs';
 import {
-  TRAINER_AGE_CONFIGS,
-  TRAINER_SKILL_LABELS_IT,
+  isTrainerAgeGroup,
+  isTrainerSkillKey,
   normalizePokedexTracker,
   normalizePokemonEggs,
   sanitizeOpenPotionUnits,
@@ -44,7 +44,6 @@ import type {
   TargetRedirectionEffect,
   TargetRedirectionKind,
   TerrainId,
-  TrainerAgeGroup,
   TrainerBadge,
   TrainerExtraSkill,
   TrainerMilestone,
@@ -410,7 +409,7 @@ export function resolvePokemonMaxHpBound(
 ): number {
   if (isFiniteNumber(next.maxHp)) return Math.max(0, Math.trunc(next.maxHp));
   if (isFiniteNumber(prev.maxHp)) return Math.max(0, Math.trunc(prev.maxHp));
-  const rankCfg = RANK_CONFIGS[next.rank] ?? RANK_CONFIGS[prev.rank];
+  const rankCfg = findRankConfig(next.rank) ?? findRankConfig(prev.rank);
   const flatBonus = rankCfg?.flatStatBonus ?? 0;
   const rawVitality =
     next.transformedState?.originalAttributes?.vitality ??
@@ -441,7 +440,7 @@ export function resolvePokemonMaxWillBound(
 ): number {
   if (isFiniteNumber(next.maxWill)) return Math.max(0, Math.trunc(next.maxWill));
   if (isFiniteNumber(prev.maxWill)) return Math.max(0, Math.trunc(prev.maxWill));
-  const rankCfg = RANK_CONFIGS[next.rank] ?? RANK_CONFIGS[prev.rank];
+  const rankCfg = findRankConfig(next.rank) ?? findRankConfig(prev.rank);
   const flatBonus = rankCfg?.flatStatBonus ?? 0;
   const insight = sanitizeNonNegativeFiniteInt(
     next.attributes?.insight ?? prev.attributes?.insight ?? 0,
@@ -1154,8 +1153,8 @@ export function normalizeRoomPlayerTrainerSheet(
   if (typeof raw.concept === 'string') {
     sheet.concept = raw.concept;
   }
-  if (typeof raw.ageGroup === 'string' && raw.ageGroup in TRAINER_AGE_CONFIGS) {
-    sheet.ageGroup = raw.ageGroup as TrainerAgeGroup;
+  if (isTrainerAgeGroup(raw.ageGroup)) {
+    sheet.ageGroup = raw.ageGroup;
   }
   if (typeof raw.nature === 'string') {
     sheet.nature = raw.nature;
@@ -1198,8 +1197,8 @@ export function normalizeRoomPlayerTrainerSheet(
     const rawSkills = raw.skills as Record<string, unknown>;
     const normalizedSkills: Partial<Record<TrainerSkillKey, number>> = {};
     for (const [k, v] of Object.entries(rawSkills)) {
-      if (k in TRAINER_SKILL_LABELS_IT && isFiniteNumber(v)) {
-        normalizedSkills[k as TrainerSkillKey] = clampNonNegativeBoundedInt(v, 5);
+      if (isTrainerSkillKey(k) && isFiniteNumber(v)) {
+        normalizedSkills[k] = clampNonNegativeBoundedInt(v, 5);
       }
     }
     sheet.skills = normalizedSkills;

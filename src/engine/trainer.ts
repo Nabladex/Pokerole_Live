@@ -10,6 +10,10 @@ import {
   TRAINER_SKILL_LABELS_IT,
   awardTrainerBadge,
   awardTrainerRibbon,
+  getTrainerAgeConfig,
+  getTrainerSkillLabelIt,
+  isTrainerAgeGroup,
+  isTrainerSkillKey,
   markSpeciesCaught,
   markSpeciesSeen,
   normalizePokedexTracker,
@@ -22,6 +26,10 @@ export {
   TRAINER_SKILL_LABELS_IT,
   awardTrainerBadge,
   awardTrainerRibbon,
+  getTrainerAgeConfig,
+  getTrainerSkillLabelIt,
+  isTrainerAgeGroup,
+  isTrainerSkillKey,
   markSpeciesCaught,
   markSpeciesSeen,
   normalizePokedexTracker,
@@ -29,12 +37,13 @@ export {
   syncPokedexFromRoster,
   type TrainerAgeConfig,
 };
+import { findRankConfig } from './rankConfigs';
 import {
-  RANK_CONFIGS,
   calculateDerivedStats,
   getEffectivePhysicalAttribute,
   getNextRank,
   getPainPenalization,
+  getRankConfig,
   type PainPenalizationInfo,
 } from './ranks';
 import type {
@@ -142,8 +151,8 @@ export function calculateTrainerDerivedStats(
   defenseMode: DefenseRuleMode = 'videogame',
 ): TrainerDerivedStats {
   const trainer = normalizeTrainer(rawTrainer);
-  const rankCfg = RANK_CONFIGS[trainer.rank];
-  const ageCfg = TRAINER_AGE_CONFIGS[trainer.ageGroup];
+  const rankCfg = getRankConfig(trainer.rank);
+  const ageCfg = getTrainerAgeConfig(trainer.ageGroup);
 
   const maxHp = 4 + trainer.vitality + rankCfg.flatStatBonus;
   const maxWill = 3 + trainer.insight + rankCfg.flatStatBonus;
@@ -255,7 +264,7 @@ export function rollTrainerSkillCheck(
   rng: () => number = Math.random,
 ): SkillCheckResult {
   const trainer = normalizeTrainer(input.trainer);
-  const rankCfg = RANK_CONFIGS[trainer.rank];
+  const rankCfg = getRankConfig(trainer.rank);
   const derived = calculateTrainerDerivedStats(trainer);
 
   const isParalyzed = (trainer.statuses ?? []).some((s) => s.id === 'paralysis');
@@ -289,8 +298,12 @@ export function rollTrainerSkillCheck(
       skillValue = clampTrainerSkill(found.value, 0);
     }
   } else if (input.skill && input.skill !== 'none') {
-    skillLabel = TRAINER_SKILL_LABELS_IT[input.skill] ?? 'Nessuna';
-    skillValue = clampTrainerSkill(trainer.skills?.[input.skill], 0);
+    const resolvedSkillLabel = getTrainerSkillLabelIt(input.skill);
+    skillLabel = resolvedSkillLabel ?? 'Nessuna';
+    skillValue =
+      resolvedSkillLabel !== undefined
+        ? clampTrainerSkill(trainer.skills?.[input.skill], 0)
+        : 0;
   }
 
   const extraDice = finiteOr(input.extraDice, 0);
@@ -425,7 +438,7 @@ export function rollPokemonSkillCheck(
   rng: () => number = Math.random,
 ): SkillCheckResult {
   const { pokemon, species, defenseMode } = input;
-  const rankCfg = RANK_CONFIGS[pokemon.rank] ?? RANK_CONFIGS.rookie;
+  const rankCfg = getRankConfig(pokemon.rank);
   const derivedOptions = {
     weather: input.weather,
     terrain: input.terrain,
@@ -818,7 +831,7 @@ export function evaluateTrainerRankPromotion(
   const hasApplicableCriteria = req.minBadges > 0 || req.minSeen > 0;
   const milestoneMet = !hasApplicableCriteria || missingCriteria.length === 0;
   const masterOverride = Boolean(options?.masterOverride);
-  const nextLabel = RANK_CONFIGS[nextRank]?.nameIt ?? nextRank;
+  const nextLabel = findRankConfig(nextRank)?.nameIt ?? nextRank;
   const canPromote = milestoneMet || masterOverride;
   const reasonIt = milestoneMet
     ? `Traguardi suggeriti raggiunti per promuovere l'Allenatore a ${nextLabel} (${metCriteria.join(' · ') || 'requisiti soddisfatti'}).`

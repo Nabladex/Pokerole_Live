@@ -158,6 +158,22 @@ export const POKEBALL_CONFIGS: Record<PokeBallId, PokeBallConfig> = {
   },
 };
 
+export function isPokeBallId(ballId: unknown): ballId is PokeBallId {
+  return (
+    typeof ballId === 'string' &&
+    Object.prototype.hasOwnProperty.call(POKEBALL_CONFIGS, ballId)
+  );
+}
+
+export function getPokeBallConfig(
+  ballId: unknown,
+  fallback: PokeBallId = 'poke-ball',
+): PokeBallConfig {
+  return isPokeBallId(ballId)
+    ? POKEBALL_CONFIGS[ballId]
+    : POKEBALL_CONFIGS[fallback];
+}
+
 export interface CaptureOptions {
   inCave?: boolean;
   isNight?: boolean;
@@ -203,7 +219,8 @@ export function calculateCaptureParameters(
   ballId: PokeBallId,
   options: CaptureOptions = {},
 ): CaptureParameters {
-  const ball = POKEBALL_CONFIGS[ballId];
+  const ball = getPokeBallConfig(ballId);
+  const resolvedBallId = ball.id;
   const rankCfg = getRankConfig(wildPokemon.rank);
   const tag = wildPokemon.specialWildTag ?? 'none';
   const uncatchable = tag === 'uncatchable';
@@ -213,13 +230,13 @@ export function calculateCaptureParameters(
   const derived = calculateDerivedStats(wildPokemon, species, defenseMode);
 
   let sealDice = ball.baseDice;
-  if (ballId === 'dusk-ball') {
+  if (resolvedBallId === 'dusk-ball') {
     const caveBonus = options.inCave ? 4 : 0;
     const nightBonus = options.isNight ? 5 : 0;
     sealDice = Math.min(9, 4 + caveBonus + nightBonus);
-  } else if (ballId === 'fast-ball') {
+  } else if (resolvedBallId === 'fast-ball') {
     sealDice = clampFinite(wildPokemon.attributes?.dexterity, 1, 9, 1);
-  } else if (ballId === 'heavy-ball') {
+  } else if (resolvedBallId === 'heavy-ball') {
     const weightBonus = clampFiniteInt(
       finiteOr(species.weightKg, 0) / 25,
       0,
@@ -227,24 +244,24 @@ export function calculateCaptureParameters(
       0,
     );
     sealDice = 4 + weightBonus;
-  } else if (ballId === 'quick-ball') {
+  } else if (resolvedBallId === 'quick-ball') {
     const round = Math.max(1, finiteOr(options.round, 1));
     sealDice = Math.max(1, 9 - 2 * (round - 1));
-  } else if (ballId === 'net-ball') {
+  } else if (resolvedBallId === 'net-ball') {
     const isMatch =
       species.types.includes('Water') || species.types.includes('Bug');
     sealDice = isMatch ? 8 : 4;
-  } else if (ballId === 'dive-ball') {
+  } else if (resolvedBallId === 'dive-ball') {
     sealDice = options.inWater ? 8 : 4;
-  } else if (ballId === 'timer-ball') {
+  } else if (resolvedBallId === 'timer-ball') {
     const round = Math.max(1, finiteOr(options.round, 1));
     sealDice = Math.min(9, 4 + Math.floor((round - 1) / 2));
-  } else if (ballId === 'repeat-ball') {
+  } else if (resolvedBallId === 'repeat-ball') {
     sealDice = options.alreadyOwnedSpecies ? 8 : 4;
-  } else if (ballId === 'nest-ball') {
+  } else if (resolvedBallId === 'nest-ball') {
     sealDice =
       wildPokemon.rank === 'starter' || wildPokemon.rank === 'rookie' ? 8 : 4;
-  } else if (ballId === 'dynamax-ball') {
+  } else if (resolvedBallId === 'dynamax-ball') {
     sealDice = options.isTargetDynamax ? 8 : 4;
   }
 
@@ -521,7 +538,7 @@ export function getBallFetchPostBattleBall(rank: RankId): BallFetchPostBattleBal
   } else if (effectiveRank === 'expert' || effectiveRank === 'ace') {
     ballId = 'ultra-ball';
   }
-  const ballNameIt = POKEBALL_CONFIGS[ballId].nameIt;
+  const ballNameIt = getPokeBallConfig(ballId).nameIt;
   const rankNameIt = getRankConfig(effectiveRank).nameIt;
   return {
     ballId,
@@ -795,7 +812,7 @@ export function resolveCaptureWorkflow(
       netBallDelta += 1;
       ballFetchNote =
         ballFetch.noteIt ??
-        `🐾 Raccattapalle: recuperata 1× ${POKEBALL_CONFIGS[input.ballId].nameIt}!`;
+        `🐾 Raccattapalle: recuperata 1× ${getPokeBallConfig(input.ballId).nameIt}!`;
     }
   }
 

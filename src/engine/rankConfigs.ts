@@ -177,14 +177,22 @@ export const RANK_CONFIGS: Record<RankId, RankConfig> = {
   },
 };
 
-export function getRankConfig(rank: unknown): RankConfig {
-  if (
+export function isRankId(rank: unknown): rank is RankId {
+  return (
     typeof rank === 'string' &&
     Object.prototype.hasOwnProperty.call(RANK_CONFIGS, rank)
-  ) {
-    return RANK_CONFIGS[rank as RankId];
-  }
-  return RANK_CONFIGS.rookie;
+  );
+}
+
+export function findRankConfig(rank: unknown): RankConfig | undefined {
+  return isRankId(rank) ? RANK_CONFIGS[rank] : undefined;
+}
+
+export function getRankConfig(
+  rank: unknown,
+  fallback: RankId = 'rookie',
+): RankConfig {
+  return findRankConfig(rank) ?? RANK_CONFIGS[fallback];
 }
 
 export function getTrainerAttributeCap(rank?: RankId): number {
