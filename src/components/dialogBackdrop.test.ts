@@ -93,7 +93,7 @@ describe('Modal <dialog> backdrop click dismissal', () => {
       name: 'EvolutionModal',
       source: evolutionModalSource,
       expectedPattern:
-        /onClick=\{\(e\)\s*=>\s*\{\s*if\s*\(!evolveBusy\s*&&\s*e\.target\s*===\s*e\.currentTarget\)\s*\{\s*setEvolveModalOpen\(false\);\s*\}\s*\}\}/,
+        /onClick=\{\(e\)\s*=>\s*\{\s*if\s*\(!evolveBusy\s*&&\s*e\.target\s*===\s*e\.currentTarget\)\s*\{\s*requestCloseEvolveModal\(\);\s*\}\s*\}\}/,
     },
   ];
 
