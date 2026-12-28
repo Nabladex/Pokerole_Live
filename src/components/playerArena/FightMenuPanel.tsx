@@ -4,6 +4,7 @@ import {
   getMoveEffectivenessPreview,
   getZMoveMaxEffects,
   mapMoveToDynamaxMove,
+  type CombatDisobedienceInfo,
 } from '../../engine';
 import {
   getHeldItemBattleMetadata,
@@ -14,6 +15,17 @@ import {
   doesMoveBypassSubstitute,
   getEffectiveMoveFlags,
 } from '../../engine/moveFormulas';
+import {
+  getLanguage,
+  getLocalizedDynamaxMoveName,
+  getLocalizedMoveCategoryLabel,
+  getLocalizedMoveName,
+  getLocalizedTypeLabel,
+  translate,
+  type AppLanguage,
+  type TranslationKey,
+  type TranslationParams,
+} from '../../i18n';
 import {
   D6SuccessIcon,
 } from '../icons';
@@ -36,6 +48,56 @@ import {
 } from './helpers';
 import type { PlayerArenaCtx } from './usePlayerArenaController';
 
+type TranslatorFn = (key: TranslationKey, params?: TranslationParams) => string;
+
+function formatEffectivenessLabel(
+  eff: { tag: string; modifier: number },
+  t: TranslatorFn,
+): string {
+  if (eff.tag === 'super') {
+    return eff.modifier >= 2
+      ? t('playerArena.fight.eff.super2')
+      : t('playerArena.fight.eff.super1');
+  }
+  if (eff.tag === 'not_very') {
+    return eff.modifier <= -2
+      ? t('playerArena.fight.eff.notVery2')
+      : t('playerArena.fight.eff.notVery1');
+  }
+  return t('playerArena.fight.eff.immune');
+}
+
+function resolveTrackedMoveName(
+  data: PlayerArenaViewProps['data'],
+  ref: { moveId: string; moveNameIt: string },
+  lang: AppLanguage,
+): string {
+  const move = data.movesMap[ref.moveId];
+  if (move) {
+    return getLocalizedMoveName(move, lang);
+  }
+  return getLocalizedMoveName(
+    { id: ref.moveId, name: '', nameIt: ref.moveNameIt },
+    lang,
+  );
+}
+
+function formatDisobedienceReason(
+  info: CombatDisobedienceInfo,
+  t: TranslatorFn,
+): string {
+  if (info.rankGap > 0 && info.lowLoyalty) {
+    return t('playerArena.fight.disobedienceReasonBoth');
+  }
+  if (info.rankGap > 0) {
+    return t('playerArena.fight.disobedienceReasonRank');
+  }
+  if (info.lowLoyalty) {
+    return t('playerArena.fight.disobedienceReasonLoyalty');
+  }
+  return t('playerArena.fight.disobedienceReasonFallback');
+}
+
 export function FightMenuPanel({
   p,
   ctx,
@@ -43,6 +105,10 @@ export function FightMenuPanel({
   p: PlayerArenaViewProps;
   ctx: PlayerArenaCtx;
 }) {
+  // PlayerArenaView subscribes to useI18n(), keeping FightMenuPanel hook-free
+  // for callers/tests that invoke it directly as a plain render function.
+  const lang = getLanguage();
+  const t: TranslatorFn = (key, params) => translate(key, params, lang);
   const {
     panel,
     setMultiHitSelection,
@@ -88,15 +154,17 @@ export function FightMenuPanel({
           <div className="pr-card space-y-3 p-3">
             {p.isLive && !controlsAttacker ? (
               <p className="text-sm text-[var(--pr-text-muted)]">
-                In attesa: non controlli il Pokémon attualmente in azione.
+                {t('playerArena.fight.waitingNotControlling')}
               </p>
             ) : !p.attacker ? (
               <p className="text-sm text-[var(--pr-text-muted)]">
-                Scegli un Pokémon in campo con SQUADRA.
+                {t('playerArena.fight.noAttackerPrompt', {
+                  team: t('playerArena.menu.team'),
+                })}
               </p>
             ) : moves.length === 0 ? (
               <p className="text-sm text-[var(--pr-text-muted)]">
-                Questo Pokémon non conosce nessuna mossa.
+                {t('playerArena.fight.noMovesKnown')}
               </p>
             ) : (
               <>
@@ -128,38 +196,36 @@ export function FightMenuPanel({
                       p.masterBattleOptions.allowFreeTransformations,
                     );
                     const teraType = availTransforms.terastallize.teraType;
-                    const teraLabel =
-                      p.data.typeChart[teraType]?.nameIt ?? teraType;
+                    const teraLabel = getLocalizedTypeLabel(teraType, lang);
                     const activeTeraLabel = attackerTransform?.teraType
-                      ? (p.data.typeChart[attackerTransform.teraType]?.nameIt ??
-                        attackerTransform.teraType)
+                      ? getLocalizedTypeLabel(attackerTransform.teraType, lang)
                       : teraLabel;
 
                     return (
                       <div
                         role="group"
-                        aria-label="Trasformazioni disponibili"
+                        aria-label={t('playerArena.fight.transformsAria')}
                         className="pr-panel-inset inline-flex w-fit max-w-full flex-wrap items-center gap-1.5 border-[var(--pr-accent-violet)]/40 p-2"
                       >
                         {showMega &&
                           (isMegaActive ? (
                             <>
                               <span className="rounded-lg border border-[var(--pr-accent-violet)]/60 bg-[var(--pr-chip-violet-bg)] px-2 py-1 text-[11px] font-extrabold text-[var(--pr-accent-violet-text)]">
-                                Mega Attiva
+                                {t('playerArena.fight.megaActive')}
                               </span>
                               <button
                                 type="button"
                                 onClick={p.onMaintainMega}
                                 className="min-h-8 rounded-lg border border-[var(--pr-accent-violet)]/45 bg-[var(--pr-chip-violet-bg)] px-2 text-[11px] font-bold text-[var(--pr-accent-violet-text)] hover:bg-[var(--pr-accent-violet)]/22"
                               >
-                                Mantieni (−1)
+                                {t('playerArena.fight.megaMaintain')}
                               </button>
                               <button
                                 type="button"
                                 onClick={p.onEndTransform}
                                 className="pr-btn-secondary min-h-8 px-2 py-1 text-[11px]"
                               >
-                                Termina
+                                {t('playerArena.fight.endTransform')}
                               </button>
                             </>
                           ) : (
@@ -168,7 +234,7 @@ export function FightMenuPanel({
                               onClick={p.onActivateMega}
                               className="min-h-9 rounded-lg border border-[var(--pr-accent-violet)]/60 bg-[var(--pr-chip-violet-bg)] px-2.5 text-xs font-extrabold text-[var(--pr-accent-violet-text)] hover:bg-[var(--pr-accent-violet)]/24"
                             >
-                              Megaevolvi
+                              {t('playerArena.fight.megaEvolve')}
                               {!freeTransform && (
                                 <span className="ml-1 font-mono-num text-[10px] opacity-85">
                                   ({availTransforms.mega.chargesRemaining})
@@ -202,19 +268,22 @@ export function FightMenuPanel({
                                 : 'border-[var(--pr-accent-gold)]/55 bg-[var(--pr-chip-gold-bg)] text-[var(--pr-accent-gold-text)] hover:bg-[var(--pr-accent-gold)]/20'
                             }`}
                           >
-                            Mossa Z{' '}
                             {p.useZMoveNext
-                              ? 'ATTIVA'
-                              : `(+3d • max ${getZMoveMaxEffects(p.attacker.rank)} eff.)`}
+                              ? t('playerArena.fight.zMoveActive')
+                              : t('playerArena.fight.zMoveReady', {
+                                  max: getZMoveMaxEffects(p.attacker.rank),
+                                })}
                           </button>
                         )}
 
                         {showDyna &&
                           (isAttackerDynamax ? (
                             <span className="rounded-lg border border-[var(--pr-accent-crimson)]/60 bg-[var(--pr-chip-crimson-bg)] px-2.5 py-1 text-[11px] font-extrabold text-[var(--pr-accent-crimson-text)]">
-                              {isAttackerGigamax ? 'GIGAMAX' : 'DYNAMAX'}
+                              {isAttackerGigamax
+                                ? t('playerArena.fight.gigamaxTag')
+                                : t('playerArena.fight.dynamaxTag')}
                               {attackerTransform?.roundsRemaining
-                                ? ` • ${attackerTransform.roundsRemaining}R`
+                                ? ` • ${t('playerArena.hud.roundsShort', { rounds: attackerTransform.roundsRemaining })}`
                                 : ''}
                             </span>
                           ) : (
@@ -228,15 +297,17 @@ export function FightMenuPanel({
                               className="min-h-9 rounded-lg border border-[var(--pr-accent-crimson)]/60 bg-[var(--pr-chip-crimson-bg)] px-2.5 text-xs font-extrabold text-[var(--pr-accent-crimson-text)] hover:bg-[var(--pr-accent-crimson)]/22"
                             >
                               {availTransforms.dynamax.isGigamax
-                                ? 'Gigamax (3R)'
-                                : 'Dynamax (3R)'}
+                                ? t('playerArena.fight.gigamaxButton')
+                                : t('playerArena.fight.dynamaxButton')}
                             </button>
                           ))}
 
                         {showTera &&
                           (isTeraActive ? (
                             <span className="rounded-lg border border-[var(--pr-accent-sky)]/60 bg-[var(--pr-chip-sky-bg)] px-2.5 py-1 text-[11px] font-extrabold text-[var(--pr-accent-sky-text)]">
-                              Tera {activeTeraLabel}
+                              {t('playerArena.fight.teraActive', {
+                                type: activeTeraLabel,
+                              })}
                             </span>
                           ) : (
                             <button
@@ -244,14 +315,16 @@ export function FightMenuPanel({
                               onClick={() => p.onActivateTera(teraType)}
                               className="min-h-9 rounded-lg border border-[var(--pr-accent-sky)]/60 bg-[var(--pr-chip-sky-bg)] px-2.5 text-xs font-extrabold text-[var(--pr-accent-sky-text)] hover:bg-[var(--pr-accent-sky)]/22"
                             >
-                              Teracristal ({teraLabel})
+                              {t('playerArena.fight.teraActivate', {
+                                type: teraLabel,
+                              })}
                             </button>
                           ))}
 
                         {showMorpho && (
                           <div className="flex flex-wrap items-center gap-1.5">
                             <span className="rounded-lg border border-[var(--pr-accent-emerald)]/45 bg-[var(--pr-chip-emerald-bg)] px-2 py-1 text-[11px] font-bold text-[var(--pr-accent-emerald-text)]">
-                              Morfosintonia Lv.
+                              {t('playerArena.fight.morphoLevelPrefix')}
                               <span className="font-mono-num">
                                 {availTransforms.morphosynchro.level}
                               </span>
@@ -263,7 +336,7 @@ export function FightMenuPanel({
                                   onClick={p.onMorphosynchroCure}
                                   className="min-h-8 rounded-lg bg-[var(--pr-accent-emerald)] px-2 text-[11px] font-extrabold text-[var(--pr-on-emerald)] transition-opacity hover:opacity-90"
                                 >
-                                  Rimuovi Stato
+                                  {t('playerArena.fight.morphoCure')}
                                 </button>
                               )}
                           </div>
@@ -288,14 +361,24 @@ export function FightMenuPanel({
                     const dynaMap = isAttackerDynamax
                       ? mapMoveToDynamaxMove(mv, isAttackerGigamax)
                       : null;
-                    const moveTitle = dynaMap ? dynaMap.dynamaxNameIt : mv.nameIt;
+                    const moveTitle = dynaMap
+                      ? getLocalizedDynamaxMoveName(
+                          dynaMap.type,
+                          dynaMap.category,
+                          lang,
+                        )
+                      : getLocalizedMoveName(mv, lang);
                     const powerLabel = dynaMap
                       ? dynaMap.isBarrier
-                        ? 'BAR'
-                        : `POT ${mv.power}+2`
+                        ? t('playerArena.fight.powerBarrierShort')
+                        : t('playerArena.fight.powerDynamax', {
+                            power: mv.power,
+                          })
                       : mv.category === 'Support'
-                        ? 'SUPP'
-                        : `POT ${mv.power}`;
+                        ? t('playerArena.fight.powerSupportShort')
+                        : t('playerArena.fight.powerNormal', {
+                            power: mv.power,
+                          });
 
                     const isZCompatible = Boolean(
                       p.useZMoveNext &&
@@ -372,22 +455,23 @@ export function FightMenuPanel({
                     if (eff && eff.tag === 'super') {
                       badges.push({
                         key: 'eff-super',
-                        label: eff.labelIt,
+                        label: formatEffectivenessLabel(eff, t),
                         className:
                           'rounded border border-[var(--pr-accent-emerald)]/50 bg-[var(--pr-chip-emerald-bg)] px-1.5 py-0.5 text-[10px] font-bold text-[var(--pr-accent-emerald-text)]',
                       });
                     } else if (eff && eff.tag === 'not_very') {
                       badges.push({
                         key: 'eff-nv',
-                        label: eff.labelIt,
+                        label: formatEffectivenessLabel(eff, t),
                         className:
                           'rounded border border-[var(--pr-accent-gold)]/50 bg-[var(--pr-chip-gold-bg)] px-1.5 py-0.5 text-[10px] font-bold text-[var(--pr-accent-gold-text)]',
                       });
                     } else if (eff && eff.tag === 'immune') {
+                      const immuneLabel = formatEffectivenessLabel(eff, t);
                       badges.push({
                         key: 'eff-imm',
-                        label: eff.labelIt,
-                        title: eff.labelIt,
+                        label: immuneLabel,
+                        title: immuneLabel,
                         className:
                           'rounded border border-[var(--pr-border-strong)] bg-[var(--pr-surface-alt)] px-1.5 py-0.5 text-[10px] font-bold text-[var(--pr-text-muted)]',
                       });
@@ -395,23 +479,22 @@ export function FightMenuPanel({
                     if (oorCheck && !oorCheck.canHit) {
                       badges.push({
                         key: 'oor-miss',
-                        label: '🕳️ Fuori Tiro',
+                        label: t('playerArena.fight.oorMissBadge'),
                         className:
                           'rounded border border-[var(--pr-accent-gold)]/50 bg-[var(--pr-chip-gold-bg)] px-1.5 py-0.5 text-[10px] font-bold text-[var(--pr-accent-gold-text)]',
                       });
                     } else if (oorCheck && oorCheck.isVulnerableHit) {
                       badges.push({
                         key: 'oor-vuln',
-                        label: '⚠️ Vulnerabile (+2)',
-                        title:
-                          'Bersaglio Vulnerabile: blocca Reazioni, ignora Ripari/Schermi, +2 Danni Extra',
+                        label: t('playerArena.fight.oorVulnerableBadge'),
+                        title: t('playerArena.fight.oorVulnerableTitle'),
                         className:
                           'rounded border border-[var(--pr-accent-gold)]/55 bg-[var(--pr-chip-gold-bg)] px-1.5 py-0.5 text-[10px] font-bold text-[var(--pr-accent-gold-text)]',
                       });
                     } else if (oorCheck && oorCheck.canHit) {
                       badges.push({
                         key: 'oor-hit',
-                        label: '✅ Colpisce Fuori Tiro',
+                        label: t('playerArena.fight.oorHitBadge'),
                         className:
                           'rounded border border-[var(--pr-accent-emerald)]/50 bg-[var(--pr-chip-emerald-bg)] px-1.5 py-0.5 text-[10px] font-bold text-[var(--pr-accent-emerald-text)]',
                       });
@@ -419,7 +502,7 @@ export function FightMenuPanel({
                     if (isChoiceOther) {
                       badges.push({
                         key: 'choice',
-                        label: 'Strumento Scelta',
+                        label: t('playerArena.fight.choiceItemBadge'),
                         title: moveWarnings.join(' '),
                         className:
                           'rounded border border-[var(--pr-accent-gold)]/45 bg-[var(--pr-chip-gold-bg)] px-1.5 py-0.5 text-[10px] font-semibold text-[var(--pr-accent-gold-text)]',
@@ -428,13 +511,13 @@ export function FightMenuPanel({
                     if (isAssaultVestBlocked) {
                       badges.push({
                         key: 'av',
-                        label: 'Corpetto Assalto',
+                        label: t('playerArena.fight.assaultVestBadge'),
                         title: moveWarnings.join(' '),
                         className:
                           'rounded border border-[var(--pr-accent-gold)]/45 bg-[var(--pr-chip-gold-bg)] px-1.5 py-0.5 text-[10px] font-semibold text-[var(--pr-accent-gold-text)]',
                       });
                     }
-                    const mtBadge = getMoveMultiTargetBadge(mv);
+                    const mtBadge = getMoveMultiTargetBadge(mv, lang);
                     if (
                       mtBadge &&
                       (isMultiBattle ||
@@ -517,26 +600,41 @@ export function FightMenuPanel({
                           )
                         : null;
                     const effBadge =
-                      eff && (eff.tag === 'super' || eff.tag === 'not_very' || eff.tag === 'immune')
+                      eff &&
+                      (eff.tag === 'super' ||
+                        eff.tag === 'not_very' ||
+                        eff.tag === 'immune')
                         ? {
-                            label: eff.labelIt,
+                            label: formatEffectivenessLabel(eff, t),
                             tone: eff.tag as 'super' | 'not_very' | 'immune',
                           }
                         : null;
+                    const inspectorDisplayName = dynaMap
+                      ? getLocalizedDynamaxMoveName(
+                          dynaMap.type,
+                          dynaMap.category,
+                          lang,
+                        )
+                      : getLocalizedMoveName(p.selectedMove, lang);
+                    const inspectorPowerLabel = dynaMap
+                      ? dynaMap.isBarrier
+                        ? t('playerArena.fight.powerBarrierFull')
+                        : t('playerArena.fight.powerDynamax', {
+                            power: p.selectedMove.power,
+                          })
+                      : p.selectedMove.category === 'Support'
+                        ? getLocalizedMoveCategoryLabel('Support', lang)
+                        : t('playerArena.fight.powerNormal', {
+                            power: p.selectedMove.power,
+                          });
 
                     return (
                       <SelectedMoveInspector
                         move={p.selectedMove}
                         effectiveType={effType}
                         typeChart={p.data.typeChart}
-                        displayName={dynaMap ? dynaMap.dynamaxNameIt : undefined}
-                        powerLabel={
-                          dynaMap
-                            ? dynaMap.isBarrier
-                              ? 'Barriera'
-                              : `POT ${p.selectedMove.power}+2`
-                            : undefined
-                        }
+                        displayName={inspectorDisplayName}
+                        powerLabel={inspectorPowerLabel}
                         effectivenessBadge={effBadge}
                         formulaPills={selectedMoveFormulaPills}
                         accuracyFormula={accuracyPreview?.formulaText}
@@ -572,15 +670,21 @@ export function FightMenuPanel({
                           p.attacker?.abilityId,
                       },
                     );
+                    const oorMoveName = resolveTrackedMoveName(
+                      p.data,
+                      p.defender.outOfRange,
+                      lang,
+                    );
                     if (selectedOorCheck.isVulnerableHit) {
                       return (
                         <div
                           role="status"
                           className="rounded-xl border border-[var(--pr-accent-gold)]/55 bg-[var(--pr-chip-gold-bg)] px-3 py-2 text-xs font-bold text-[var(--pr-accent-gold-text)]"
                         >
-                          ⚠️ Bersaglio Vulnerabile! ({p.defender.nickname} —{' '}
-                          {p.defender.outOfRange.moveNameIt}): blocca Reazioni,
-                          ignora Ripari/Schermi, +2 Danni Extra
+                          {t('playerArena.fight.oorVulnerableBanner', {
+                            name: p.defender.nickname,
+                            move: oorMoveName,
+                          })}
                         </div>
                       );
                     }
@@ -589,16 +693,20 @@ export function FightMenuPanel({
                         role="status"
                         className="rounded-xl border border-[var(--pr-accent-emerald)]/50 bg-[var(--pr-chip-emerald-bg)] px-3 py-2 text-xs font-bold text-[var(--pr-accent-emerald-text)]"
                       >
-                        ✅ Colpisce anche Fuori Tiro! ({p.defender.nickname} —{' '}
-                        {p.defender.outOfRange.moveNameIt})
+                        {t('playerArena.fight.oorHitBanner', {
+                          name: p.defender.nickname,
+                          move: oorMoveName,
+                        })}
                       </div>
                     ) : (
                       <div
                         role="status"
                         className="rounded-xl border border-[var(--pr-accent-gold)]/50 bg-[var(--pr-chip-gold-bg)] px-3 py-2 text-xs font-bold text-[var(--pr-accent-gold-text)]"
                       >
-                        🕳️ {p.defender.nickname} è Fuori Tiro (
-                        {p.defender.outOfRange.moveNameIt}): andrà a vuoto
+                        {t('playerArena.fight.oorMissBanner', {
+                          name: p.defender.nickname,
+                          move: oorMoveName,
+                        })}
                       </div>
                     );
                   })()}
@@ -606,11 +714,11 @@ export function FightMenuPanel({
                 {p.selectedMove && selectedMoveMaxHits > 1 && (
                   <div className="pr-panel-inset flex flex-wrap items-center justify-between gap-2 px-3 py-2 text-xs">
                     <span className="font-semibold text-[var(--pr-text-muted)]">
-                      Ripetizioni Multi-Colpo:
+                      {t('playerArena.fight.multiHitLabel')}
                     </span>
                     <div
                       role="group"
-                      aria-label="Numero di colpi multi-colpo"
+                      aria-label={t('playerArena.fight.multiHitAria')}
                       className="flex items-center gap-1"
                     >
                       {Array.from(
@@ -643,12 +751,13 @@ export function FightMenuPanel({
                 {controlsAttacker && p.disobedienceInfo?.requiresCheck && (
                   <div
                     role="region"
-                    aria-label="Avviso rischio disobbedienza"
+                    aria-label={t('playerArena.fight.disobedienceAria')}
                     className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-[var(--pr-accent-gold)]/55 bg-[var(--pr-chip-gold-bg)] px-3 py-2 text-xs text-[var(--pr-text)]"
                   >
                     <span className="font-bold text-[var(--pr-accent-gold)]">
-                      ⚠️ Rischio Disobbedienza (
-                      {p.disobedienceInfo.reasonIt ?? 'Rango o Lealtà'})
+                      {t('playerArena.fight.disobedienceWarning', {
+                        reason: formatDisobedienceReason(p.disobedienceInfo, t),
+                      })}
                     </span>
                     {p.onRollDisobedienceCheck && (
                       <button
@@ -657,7 +766,7 @@ export function FightMenuPanel({
                         className="inline-flex min-h-9 items-center gap-1.5 rounded-lg border border-[var(--pr-accent-gold)] bg-[var(--pr-chip-gold-bg)] px-3 text-xs font-extrabold text-[var(--pr-text)] hover:bg-[var(--pr-accent-gold)]/30"
                       >
                         <D6SuccessIcon size={14} className="shrink-0" />
-                        Tira Obbedienza
+                        {t('playerArena.fight.rollDisobedience')}
                       </button>
                     )}
                   </div>
@@ -678,7 +787,7 @@ export function FightMenuPanel({
                     return (
                       <div className="flex flex-wrap items-center gap-1.5">
                         <span className="inline-flex items-center gap-1.5 rounded-md border border-[var(--pr-border)] bg-[var(--pr-surface-alt)] px-2 py-1 text-[11px] font-bold text-[var(--pr-text)]">
-                          Tipo effettivo:
+                          {t('playerArena.fight.effectiveTypeLabel')}
                           <TypeBadge
                             type={effectiveSelectedType}
                             typeChart={p.data.typeChart}
@@ -694,12 +803,12 @@ export function FightMenuPanel({
                     activeTargetIds.length >= 2 ||
                     Boolean(p.moveTargetResolution?.redirection?.redirected)) && (
                     <section
-                      aria-label="Bersagli attivi"
+                      aria-label={t('playerArena.fight.activeTargetsAria')}
                       className="pr-panel-inset space-y-1.5 p-2.5 text-[11px]"
                     >
                       <div className="flex flex-wrap items-center gap-1.5">
                         <span className="font-bold uppercase tracking-wider text-[var(--pr-text-muted)]">
-                          🎯 Bersagli (
+                          {t('playerArena.fight.targetsPrefix')}
                           <span className="font-mono-num">
                             {activeTargetIds.length}
                           </span>
@@ -707,8 +816,7 @@ export function FightMenuPanel({
                         </span>
                         {activeTargetIds.length === 0 && (
                           <span className="font-semibold text-[var(--pr-accent-gold)]">
-                            Nessun bersaglio selezionato — tocca una card sul
-                            campo.
+                            {t('playerArena.fight.noTargetsSelected')}
                           </span>
                         )}
                         {activeTargetIds.map((tId) => {
@@ -775,7 +883,7 @@ export function FightMenuPanel({
                               type="button"
                               onClick={() => p.onToggleTargetRef?.(tId)}
                               className="pr-target-min inline-flex items-center gap-1 rounded-md border border-[var(--pr-accent-crimson)]/50 bg-[var(--pr-chip-crimson-bg)] px-2 py-0.5 font-bold text-[var(--pr-accent-crimson-text)] hover:bg-[var(--pr-accent-crimson)]/22"
-                              title="Tocca per deselezionare"
+                              title={t('playerArena.fight.tapToDeselectTarget')}
                             >
                               <span>{tMon?.nickname ?? tId}</span>
                               {eff && (
@@ -800,19 +908,24 @@ export function FightMenuPanel({
                       {p.moveTargetResolution?.redirection?.redirected && (
                         <div className="flex flex-wrap items-center gap-1.5 rounded-lg border border-[var(--pr-accent-gold)]/55 bg-[var(--pr-chip-gold-bg)] px-2 py-1 font-bold text-[var(--pr-accent-gold-text)]">
                           <span>
-                            🔀 Rediretto su{' '}
-                            {combatantByRefId.get(
-                              p.moveTargetResolution.redirection.effectiveTargetId,
-                            )?.nickname ??
-                              p.moveTargetResolution.redirection.effectiveTargetId}
-                            :{' '}
-                            {p.moveTargetResolution.redirection.sourceLabel ??
-                              p.moveTargetResolution.redirection.reason}
+                            {t('playerArena.fight.redirectedTo', {
+                              target:
+                                combatantByRefId.get(
+                                  p.moveTargetResolution.redirection
+                                    .effectiveTargetId,
+                                )?.nickname ??
+                                p.moveTargetResolution.redirection
+                                  .effectiveTargetId,
+                              source:
+                                p.moveTargetResolution.redirection.sourceLabel ??
+                                p.moveTargetResolution.redirection.reason ??
+                                '',
+                            })}
                           </span>
                           {p.moveTargetResolution.redirection
                             .absorbsMoveForSpecialBoost && (
                             <span className="rounded border border-[var(--pr-accent-teal)]/50 bg-[var(--pr-chip-teal-bg)] px-1.5 py-0.5 text-[10px] font-black text-[var(--pr-accent-teal-text)]">
-                              ✨ Assorbe: 0 danni, +1 Spe
+                              {t('playerArena.fight.redirectionAbsorbs')}
                             </span>
                           )}
                         </div>
@@ -820,7 +933,7 @@ export function FightMenuPanel({
 
                       {(p.moveTargetResolution?.immuneAllyIds.length ?? 0) > 0 && (
                         <p className="inline-flex items-center gap-1 rounded-md border border-[var(--pr-accent-violet)]/45 bg-[var(--pr-chip-violet-bg)] px-2 py-0.5 font-semibold text-[var(--pr-accent-violet-text)]">
-                          🧠 Telepatia: alleati protetti
+                          {t('playerArena.fight.telepathyProtected')}
                         </p>
                       )}
 
@@ -828,7 +941,7 @@ export function FightMenuPanel({
                         <p className="rounded-md border border-[var(--pr-accent-gold)]/45 bg-[var(--pr-chip-gold-bg)] px-2 py-0.5 font-semibold text-[var(--pr-accent-gold-text)]">
                           ⚠️{' '}
                           {p.moveTargetResolution.softWarning ??
-                            'Limite bersagli per rango superato (avviso morbido).'}
+                            t('playerArena.fight.rankTargetLimitWarning')}
                         </p>
                       )}
                     </section>
@@ -836,10 +949,16 @@ export function FightMenuPanel({
 
                 {p.selectedMove &&
                   (() => {
-                    const selectedDisplayName = isAttackerDynamax
+                    const selectedDynaMap = isAttackerDynamax
                       ? mapMoveToDynamaxMove(p.selectedMove, isAttackerGigamax)
-                          .dynamaxNameIt
-                      : p.selectedMove.nameIt;
+                      : null;
+                    const selectedDisplayName = selectedDynaMap
+                      ? getLocalizedDynamaxMoveName(
+                          selectedDynaMap.type,
+                          selectedDynaMap.category,
+                          lang,
+                        )
+                      : getLocalizedMoveName(p.selectedMove, lang);
                     const isSelectedZActive = Boolean(
                       p.useZMoveNext &&
                         availTransforms?.zMove.available &&
@@ -877,11 +996,17 @@ export function FightMenuPanel({
                         !blockedByPendingTwoTurn,
                     );
                     const useMoveDisabledTitle = isAttackerKo
-                      ? 'Il Pokémon è KO'
+                      ? t('playerArena.fight.disabledKo')
                       : blockedByPendingTwoTurn
-                        ? `Carica attiva: rilascia o annulla ${attackerPendingTwoTurn!.moveNameIt}`
+                        ? t('playerArena.fight.disabledCharging', {
+                            move: resolveTrackedMoveName(
+                              p.data,
+                              attackerPendingTwoTurn!,
+                              lang,
+                            ),
+                          })
                         : selectedNeedsTarget && !hasValidTarget
-                          ? 'Seleziona un bersaglio valido'
+                          ? t('playerArena.fight.disabledNoTarget')
                           : undefined;
                     return (
                       <div className="space-y-1.5">
@@ -895,10 +1020,12 @@ export function FightMenuPanel({
                               }`}
                             >
                               {bypassesSubstitute
-                                ? '🔊 Bypassa Sostituto'
+                                ? t('playerArena.fight.bypassesSubstitute')
                                 : hideDefenderSubHp
-                                  ? '🪆 Colpisce Sostituto'
-                                  : `🪆 Colpisce Sostituto (${defenderSubHp} PS)`}
+                                  ? t('playerArena.fight.hitsSubstitute')
+                                  : t('playerArena.fight.hitsSubstituteHp', {
+                                      hp: defenderSubHp,
+                                    })}
                             </span>
                           </div>
                         )}
@@ -925,10 +1052,17 @@ export function FightMenuPanel({
                         >
                           <D6SuccessIcon size={16} className="shrink-0" />
                           {useMulti
-                            ? `Usa ${selectedDisplayName} (×${multiHitCount} colpi)`
+                            ? t('playerArena.fight.useMoveMulti', {
+                                move: selectedDisplayName,
+                                count: multiHitCount,
+                              })
                             : isSelectedZActive
-                              ? `Usa Mossa Z: ${selectedDisplayName}!`
-                              : `Usa ${selectedDisplayName}`}
+                              ? t('playerArena.fight.useZMove', {
+                                  move: selectedDisplayName,
+                                })
+                              : t('playerArena.fight.useMove', {
+                                  move: selectedDisplayName,
+                                })}
                         </button>
                       </div>
                     );
