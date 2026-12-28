@@ -987,6 +987,22 @@ describe('Combat sanitizer strict allowlists and tampering regression suite', ()
       }).ok,
     ).toBe(true);
 
+    const brecciaMove = { id: 'breccia', nameIt: 'Breccia' } as MoveData;
+    expect(
+      sanitizePlayerCombatHitPayload(ctx, {
+        move: brecciaMove,
+        postMoveEffects: { clearAllScreens: true },
+      }).ok,
+    ).toBe(true);
+
+    const azzardoMove = { id: 'azzardo', nameIt: 'Azzardo' } as MoveData;
+    expect(
+      sanitizePlayerCombatHitPayload(ctx, {
+        move: azzardoMove,
+        postMoveEffects: { attackerSelfHpCost: 8 },
+      }).ok,
+    ).toBe(true);
+
     const tailwindMove = { id: 'ventoincoda', nameIt: 'Ventoincoda' } as MoveData;
     expect(
       sanitizePlayerCombatHitPayload(ctx, {

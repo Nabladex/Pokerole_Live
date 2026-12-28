@@ -10,6 +10,7 @@ import type {
   PokemonTransformSnapshot,
   PokemonType,
   RankId,
+  ScreenId,
   StatModifiers,
   StatusAilmentId,
   TerrainId,
@@ -264,6 +265,18 @@ export function getMoveSecondaryDamageType(
   return getMoveFormulaSpec(move.id)?.secondaryDamageType;
 }
 
+export function doesMoveBypassCover(move: Pick<MoveData, 'id'>): boolean {
+  return Boolean(getMoveFormulaSpec(move.id)?.bypassesCover);
+}
+
+export function doesMoveBypassScreens(move: Pick<MoveData, 'id'>): boolean {
+  return Boolean(getMoveFormulaSpec(move.id)?.bypassesScreens);
+}
+
+export function doesMoveBypassShields(move: Pick<MoveData, 'id'>): boolean {
+  return Boolean(getMoveFormulaSpec(move.id)?.bypassesShields);
+}
+
 function sumPositiveStatModifiers(modifiers?: StatModifiers): number {
   if (!modifiers) return 0;
   let total = 0;
@@ -280,7 +293,14 @@ function sumPositiveStatModifiers(modifiers?: StatModifiers): number {
 // ---------------------------------------------------------------------------
 
 export interface SpecialFixedDamageResult {
-  kind: 'fixed' | 'fractional' | 'endeavor' | 'ohko' | 'rank-pool' | 'reaction-pool';
+  kind:
+    | 'fixed'
+    | 'fractional'
+    | 'endeavor'
+    | 'ohko'
+    | 'rank-pool'
+    | 'reaction-pool'
+    | 'ignore-defenses';
   fixedDamage?: number;
   dicePoolOverride?: number;
   maxDamageCap?: number;
@@ -338,6 +358,10 @@ export interface DynamicMoveBonusInput {
   allyFaintedRecently?: boolean;
   defenderDamagedByAttackerThisRound?: boolean;
   assistingAlliesCount?: number;
+  actionNumber?: number;
+  defenderScreens?: ScreenId[];
+  typeEffectivenessModifier?: number;
+  faintedAlliesCount?: number;
   rng?: () => number;
   masterOverride?: boolean;
 }
@@ -349,6 +373,7 @@ export interface DynamicMoveBonusResult {
   ignoreBurnPenalty: boolean;
   blockedByMaxImmunity?: boolean;
   blockedReasonIt?: string;
+  moveFailed?: boolean;
   warningIt?: string;
 }
 
@@ -398,6 +423,10 @@ export interface MoveFormulaSpec {
   useDefenderAttackStat?: boolean;
   secondaryDamageType?: PokemonType;
   isWeightMove?: boolean;
+  bypassesCover?: boolean;
+  bypassesSubstitute?: boolean;
+  bypassesScreens?: boolean;
+  bypassesShields?: boolean;
   resolveType?: (ctx: {
     move: Pick<MoveData, 'id' | 'type'>;
     weather?: WeatherId;
@@ -675,7 +704,140 @@ function resolveTargetDamageTakenBonus(
   };
 }
 
+function resolveIgnoreDefensesFormula(
+  move: MoveData,
+  detailIt = 'ignora le Difese',
+): SpecialFixedDamageResult {
+  return {
+    kind: 'ignore-defenses',
+    ignoreDefenses: true,
+    labelIt: `${move.nameIt}: ${detailIt}`,
+  };
+}
+
+function resolvePreEvoHappinessBonus(
+  input: DynamicMoveBonusInput,
+): Partial<DynamicMoveBonusResult> | null {
+  const isFinalStage = input.attackerSpecies?.evolutiveStage === 'Final';
+  if (isFinalStage && !input.masterOverride) {
+    const warningIt = `⚠️ ${input.move.nameIt} fallisce: ${input.attacker.nickname} è allo Stadio Finale di Evoluzione (attivabile con Override Master).`;
+    return {
+      bonusDice: 0,
+      notes: [warningIt],
+      warningIt,
+      moveFailed: true,
+    };
+  }
+  const bonus = Math.max(
+    0,
+    Math.min(5, Math.floor(input.attacker.happiness ?? 0)),
+  );
+  const warningIt =
+    isFinalStage && input.masterOverride
+      ? `⚠️ Override Master: ${input.move.nameIt} consentita nonostante ${input.attacker.nickname} sia allo Stadio Finale di Evoluzione.`
+      : undefined;
+  const notes: string[] = [];
+  if (bonus > 0) {
+    notes.push(`${input.move.nameIt} (+${bonus} Felicità)`);
+  }
+  if (warningIt) {
+    notes.push(warningIt);
+  }
+  if (bonus === 0 && !warningIt) {
+    return null;
+  }
+  return {
+    bonusDice: bonus,
+    notes,
+    ...(warningIt ? { warningIt } : {}),
+  };
+}
+
+function resolveDefenderStatusBonus(
+  input: DynamicMoveBonusInput,
+): Partial<DynamicMoveBonusResult> | null {
+  return hasPermanentStatusProblem(input.defender.statuses)
+    ? {
+        bonusDice: 2,
+        notes: [`${input.move.nameIt} (+2 bersaglio con Stato alterato)`],
+      }
+    : null;
+}
+
+function resolveFirstActionBonus(
+  input: DynamicMoveBonusInput,
+): Partial<DynamicMoveBonusResult> | null {
+  return input.actionNumber === 1
+    ? {
+        bonusDice: 2,
+        notes: [`${input.move.nameIt} (+2 prima Azione del Round)`],
+      }
+    : null;
+}
+
 const REGISTRY_ENTRIES: readonly MoveFormulaSpec[] = [
+  // --- Defense-ignoring & barrier-bypass moves (Corebook pp. 464, 497, 500, 510, 524, 533) ---
+  {
+    id: 'spadasolenne',
+    resolveSpecialDamage: (input) => resolveIgnoreDefensesFormula(input.move),
+  },
+  {
+    id: 'braccioteso',
+    resolveSpecialDamage: (input) => resolveIgnoreDefensesFormula(input.move),
+  },
+  {
+    id: 'insidia',
+    bypassesCover: true,
+    bypassesSubstitute: true,
+    resolveSpecialDamage: (input) =>
+      resolveIgnoreDefensesFormula(
+        input.move,
+        'ignora Difese, Ripari e Sostituto',
+      ),
+  },
+  {
+    id: 'forodimensionale',
+    bypassesScreens: true,
+    bypassesShields: true,
+    resolveSpecialDamage: (input) =>
+      resolveIgnoreDefensesFormula(
+        input.move,
+        'ignora Difese, Mosse Scudo e Schermi',
+      ),
+  },
+  {
+    id: 'oscurotuffo',
+    bypassesScreens: true,
+    bypassesShields: true,
+    resolveSpecialDamage: (input) =>
+      resolveIgnoreDefensesFormula(
+        input.move,
+        'ignora Difese, Mosse Scudo e Schermi',
+      ),
+  },
+  {
+    id: 'azzardo',
+    resolveSpecialDamage: (input) => {
+      const remainingHp = Math.max(0, input.defender.currentHp);
+      const pool = remainingHp + 4;
+      return {
+        kind: 'fractional',
+        dicePoolOverride: pool,
+        ignoreDefenses: true,
+        labelIt: `${input.move.nameIt}: ${pool} d6 (PS rimanenti bersaglio ${remainingHp} + 4, ignora Difese; l'utilizzatore sviene)`,
+      };
+    },
+    resolvePostMove: (input, result) => {
+      const selfHp = Math.max(0, input.attacker.currentHp);
+      if (selfHp > 0) {
+        result.attackerSelfHpCost = selfHp;
+      }
+      result.eventsIt.push(
+        `${input.attacker.nickname} sviene dopo aver inflitto il danno con Azzardo!`,
+      );
+    },
+  },
+
   // --- Defense-target overrides (Psyshock family, Corebook pp. 500, 526-527) ---
   { id: 'psicoshock', defenseTargetOverride: 'physical' },
   { id: 'psicobotta', defenseTargetOverride: 'physical' },
@@ -903,7 +1065,7 @@ const REGISTRY_ENTRIES: readonly MoveFormulaSpec[] = [
     },
   },
 
-  // --- HP-scaled dynamic power moves (Corebook pp. 464, 489, 498, 508) ---
+  // --- HP-scaled dynamic power moves (Corebook pp. 458, 464, 489, 498, 508) ---
   {
     id: 'eruzione',
     resolveDynamicBonus: (input, { resolvedAttackerMaxHp }) =>
@@ -911,6 +1073,11 @@ const REGISTRY_ENTRIES: readonly MoveFormulaSpec[] = [
   },
   {
     id: 'zampillo',
+    resolveDynamicBonus: (input, { resolvedAttackerMaxHp }) =>
+      resolveHpMissingScaledBonus(input, resolvedAttackerMaxHp, 'decrease'),
+  },
+  {
+    id: 'pressa-dacciaio',
     resolveDynamicBonus: (input, { resolvedAttackerMaxHp }) =>
       resolveHpMissingScaledBonus(input, resolvedAttackerMaxHp, 'decrease'),
   },
@@ -923,6 +1090,119 @@ const REGISTRY_ENTRIES: readonly MoveFormulaSpec[] = [
     id: 'contropiede',
     resolveDynamicBonus: (input, { resolvedAttackerMaxHp }) =>
       resolveHpMissingScaledBonus(input, resolvedAttackerMaxHp, 'increase'),
+  },
+
+  // --- Pre-evolution Happiness moves (Corebook pp. 478, 507) ---
+  {
+    id: 'eeveempatto',
+    resolveDynamicBonus: resolvePreEvoHappinessBonus,
+  },
+  {
+    id: 'pikasaetta',
+    resolveDynamicBonus: resolvePreEvoHappinessBonus,
+  },
+
+  // --- Defender active status bonus moves (Corebook pp. 531-532, 539) ---
+  {
+    id: 'livore',
+    resolveDynamicBonus: resolveDefenderStatusBonus,
+  },
+  {
+    id: 'mille-fielespine',
+    resolveDynamicBonus: resolveDefenderStatusBonus,
+  },
+  {
+    id: 'corteo-spettrale',
+    resolveDynamicBonus: resolveDefenderStatusBonus,
+  },
+
+  // --- Terrain conditional bonus moves (Corebook pp. 476, 487, 527) ---
+  {
+    id: 'psicolama',
+    resolveDynamicBonus: (input) =>
+      input.terrain === 'electric'
+        ? { bonusDice: 2, notes: ['Psicolama (+2 Campo Elettrico)'] }
+        : null,
+  },
+  {
+    id: 'elettroimpennata',
+    resolveDynamicBonus: (input) =>
+      input.terrain === 'electric'
+        ? { bonusDice: 3, notes: ['Elettroimpennata (+3 Campo Elettrico)'] }
+        : null,
+  },
+  {
+    id: 'nebbioscoppio',
+    resolveDynamicBonus: (input) =>
+      input.terrain === 'misty'
+        ? { bonusDice: 4, notes: ['Nebbioscoppio (+4 Campo Nebbioso)'] }
+        : null,
+  },
+
+  // --- Type weakness conditional bonus moves (Corebook pp. 477, 501) ---
+  {
+    id: 'turboschianto',
+    resolveDynamicBonus: (input) =>
+      (input.typeEffectivenessModifier ?? 0) > 0
+        ? {
+            bonusDice: 4,
+            notes: ['Turboschianto (+4 bersaglio debole a Lotta)'],
+          }
+        : null,
+  },
+  {
+    id: 'fulmiscatto',
+    resolveDynamicBonus: (input) =>
+      (input.typeEffectivenessModifier ?? 0) > 0
+        ? {
+            bonusDice: 4,
+            notes: ['Fulmiscatto (+4 bersaglio debole a Elettro)'],
+          }
+        : null,
+  },
+
+  // --- Screen-breaking move (Corebook p. 497) ---
+  {
+    id: 'breccia',
+    resolveDynamicBonus: (input) =>
+      (input.defenderScreens?.length ?? 0) > 0
+        ? {
+            bonusDice: 2,
+            notes: ['Breccia (+2 Schermo distrutto sul lato bersaglio)'],
+          }
+        : null,
+    resolvePostMove: (_input, result) => {
+      result.clearAllScreens = true;
+      result.eventsIt.push(
+        'Breccia distrugge gli Schermi attivi sul lato del bersaglio!',
+      );
+    },
+  },
+
+  // --- First action of round bonus moves (Corebook pp. 460, 475) ---
+  {
+    id: 'beccoshock',
+    resolveDynamicBonus: resolveFirstActionBonus,
+  },
+  {
+    id: 'branchiomorso',
+    resolveDynamicBonus: resolveFirstActionBonus,
+  },
+
+  // --- Fainted allies scaling move (Corebook p. 532) ---
+  {
+    id: 'omaggio-ai-ko',
+    resolveDynamicBonus: (input) => {
+      const fainted = Math.max(0, Math.floor(input.faintedAlliesCount ?? 0));
+      if (fainted <= 0) return null;
+      const bonus = Math.min(8, fainted * 2);
+      return {
+        bonusDice: bonus,
+        notes: [
+          `Omaggio ai KO (+${bonus} per ${fainted} ${fainted === 1 ? 'alleato svenuto' : 'alleati svenuti'})`,
+        ],
+      };
+    },
   },
 
   // --- Conditional, Status, Happiness, Random & Multi-battle dynamic bonuses ---
@@ -1506,6 +1786,7 @@ export function resolveDynamicMoveBonus(
   const notes: string[] = [];
   let knockOffDefenderItem = false;
   let ignoreBurnPenalty = false;
+  let moveFailed = false;
   let warningIt: string | undefined;
 
   if (spec?.isWeightMove) {
@@ -1567,6 +1848,9 @@ export function resolveDynamicMoveBonus(
       if (delta.ignoreBurnPenalty) {
         ignoreBurnPenalty = true;
       }
+      if (delta.moveFailed) {
+        moveFailed = true;
+      }
       if (delta.warningIt) {
         warningIt = warningIt ? `${warningIt} ${delta.warningIt}` : delta.warningIt;
       }
@@ -1578,6 +1862,7 @@ export function resolveDynamicMoveBonus(
     notes,
     knockOffDefenderItem,
     ignoreBurnPenalty,
+    ...(moveFailed ? { moveFailed: true } : {}),
     ...(warningIt ? { warningIt } : {}),
   };
 }
@@ -1694,6 +1979,9 @@ export function doesMoveBypassSubstitute(
   attackerAbilityId?: string,
 ): boolean {
   if (move.target === 'self' || move.target === 'battlefield') {
+    return true;
+  }
+  if (getMoveFormulaSpec(move.id)?.bypassesSubstitute) {
     return true;
   }
   if (getEffectiveMoveFlags(move).isSound) {

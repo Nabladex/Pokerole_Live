@@ -34,6 +34,9 @@ import {
 import {
   absorbDamageWithSubstitute,
   checkBatonPassSelfBoostLock,
+  doesMoveBypassCover,
+  doesMoveBypassScreens,
+  doesMoveBypassShields,
   doesMoveBypassSubstitute,
   getEffectiveMoveFlags,
   getEffectiveMoveType,
@@ -1539,6 +1542,7 @@ export interface DamageInput {
   allyFaintedRecently?: boolean;
   defenderDamagedByAttackerThisRound?: boolean;
   assistingAlliesCount?: number;
+  faintedAlliesCount?: number;
   rng?: () => number;
   activePokemon?: readonly (PokemonInstance | null | undefined)[];
   fieldContext?: AbilityFieldContext;
@@ -1993,7 +1997,11 @@ export function calculateDamagePool(
     !input.masterOverride &&
     Boolean(defender.outOfRange) &&
     checkOutOfRangeIntangibility(defender, move, { attacker }).isVulnerableHit;
-  const bypassesCover = isInfiltrator || moveFlags.isSound || isVulnerableHit;
+  const bypassesCover =
+    isInfiltrator ||
+    moveFlags.isSound ||
+    isVulnerableHit ||
+    doesMoveBypassCover(move);
   if (!ignoreAllImmunities && coverCfg.blocksAll && !bypassesCover) {
     return {
       isSupport: false,
@@ -2407,9 +2415,37 @@ export function calculateDamagePool(
     allyFaintedRecently: input.allyFaintedRecently,
     defenderDamagedByAttackerThisRound: input.defenderDamagedByAttackerThisRound,
     assistingAlliesCount: input.assistingAlliesCount,
+    actionNumber: input.actionNumber,
+    defenderScreens: input.defenderScreens,
+    typeEffectivenessModifier: typeEffectiveness.modifier,
+    faintedAlliesCount: input.faintedAlliesCount,
     rng: input.rng,
     masterOverride: input.masterOverride,
   });
+
+  if (dynamicBonus.moveFailed) {
+    return {
+      isSupport: false,
+      immune: false,
+      attackStatLabel,
+      attackStatValue: 0,
+      movePower: 0,
+      stab: 0,
+      criticalBonus: 0,
+      abilityBonus: 0,
+      extraDice: 0,
+      targetDefenseLabel,
+      targetDefenseValue,
+      rawPool: 0,
+      finalDicePool: 0,
+      damagePainPenalty: 0,
+      typeEffectiveness,
+      formulaText: `${move.nameIt} — Fallisce${dynamicBonus.warningIt ? ` (${dynamicBonus.warningIt})` : ''}`,
+      fixedDamage: 0,
+      ...(dynamicBonus.warningIt ? { warningIt: dynamicBonus.warningIt } : {}),
+      ...(dynamicBonus.notes.length > 0 ? { dynamicBonusNotes: dynamicBonus.notes } : {}),
+    };
+  }
 
   if (dynamicBonus.blockedByMaxImmunity) {
     const blockedText =
@@ -2441,6 +2477,13 @@ export function calculateDamagePool(
   }
 
   const isSpecialOverridePool = specialFormula?.dicePoolOverride !== undefined;
+  const ignoresTargetDefense = Boolean(specialFormula?.ignoreDefenses);
+  const effectiveTargetDefenseValue =
+    isSpecialOverridePool || ignoresTargetDefense ? 0 : targetDefenseValue;
+  const effectiveTargetDefenseLabel =
+    isSpecialOverridePool || ignoresTargetDefense
+      ? 'Ignorata'
+      : targetDefenseLabel;
   const rawPool = isSpecialOverridePool
     ? specialFormula.dicePoolOverride!
     : attackStatValue +
@@ -2453,7 +2496,7 @@ export function calculateDamagePool(
       heldItemBonus +
       transformDamageBonus +
       extraDice -
-      targetDefenseValue;
+      effectiveTargetDefenseValue;
 
   const finalDicePool = Math.max(1, rawPool);
 
@@ -2509,12 +2552,12 @@ export function calculateDamagePool(
   }
 
   const coverTag =
-    !bypassesCover && coverCfg.defenseBonus > 0
+    !ignoresTargetDefense && !bypassesCover && coverCfg.defenseBonus > 0
       ? ` (incl. +${coverCfg.defenseBonus} Riparo)`
       : '';
   const formulaText = isSpecialOverridePool
     ? specialFormula.labelIt
-    : `${terms.join(' + ')} - ${targetDefenseValue} ${targetDefenseLabel}${coverTag} = ${finalDicePool} d6`;
+    : `${terms.join(' + ')} - ${effectiveTargetDefenseValue} ${effectiveTargetDefenseLabel}${coverTag} = ${finalDicePool} d6`;
 
   return {
     isSupport: false,
@@ -2526,8 +2569,8 @@ export function calculateDamagePool(
     criticalBonus,
     abilityBonus,
     extraDice,
-    targetDefenseLabel: isSpecialOverridePool ? 'Ignorata' : targetDefenseLabel,
-    targetDefenseValue: isSpecialOverridePool ? 0 : targetDefenseValue,
+    targetDefenseLabel: effectiveTargetDefenseLabel,
+    targetDefenseValue: effectiveTargetDefenseValue,
     rawPool,
     finalDicePool,
     damagePainPenalty,
@@ -2717,10 +2760,13 @@ export function resolveDamageRollWithDice(
       checkOutOfRangeIntangibility(input.defender, input.move, {
         attacker: input.attacker,
       }).isVulnerableHit;
+    const moveBypassesScreens = doesMoveBypassScreens(input.move);
+    const moveBypassesShields = doesMoveBypassShields(input.move);
     screenReduction =
       !isInfiltrator &&
       !isSoundMove &&
       !isVulnerableHit &&
+      !moveBypassesScreens &&
       (screens.includes('aurora-veil') ||
         (input.move.category === 'Physical' && screens.includes('reflect')) ||
         (input.move.category === 'Special' && screens.includes('light-screen')))
@@ -2733,7 +2779,7 @@ export function resolveDamageRollWithDice(
       vulnerabilityExtraDamage = 2;
       dmg += vulnerabilityExtraDamage;
     }
-    if (input.shieldReduction && input.shieldReduction > 0) {
+    if (!moveBypassesShields && input.shieldReduction && input.shieldReduction > 0) {
       shieldReductionApplied = input.shieldReduction;
       dmg = Math.max(0, dmg - shieldReductionApplied);
     }
