@@ -1,12 +1,16 @@
 import { describe, expect, it } from 'vitest';
-import { makeTestPokemon } from '../firestoreTestHarness';
+import { makeTestPokemon, makeTestRoomDoc } from '../firestoreTestHarness';
+import { applyMasterUpdatePlayerTrainerInRoomDoc } from './masterEdit';
 import { createEmptyArenaState } from './normalize';
 import {
+  applyGroupRewardInRoomDoc,
+  applyItemTransferInRoomDoc,
   realignArenaAfterSwitchOut,
   removePokemonFromPcBox,
   swapTeamAndPcBoxPokemon,
   updatePokemonInPcBox,
 } from './players';
+import { isSafeRecordKey, sanitizeBoundedInventory } from './shared';
 
 describe('roomHelpers/players', () => {
   describe('PC Box pure list helpers', () => {
@@ -166,6 +170,186 @@ describe('roomHelpers/players', () => {
       expect(realigned.attackerId).toBeNull();
       expect(realigned.turnTracker?.entries.map((e) => e.refId)).toEqual(['wild:w-1']);
       expect(realigned.turnTracker?.activeTurnRefId).toBe('wild:w-1');
+    });
+  });
+
+  describe('inventory prototype key guards', () => {
+    const FORBIDDEN_KEYS = [
+      'toString',
+      'valueOf',
+      'constructor',
+      'hasOwnProperty',
+      '__proto__',
+      'prototype',
+      ' toString ',
+      '   ',
+      '',
+    ];
+
+    it('isSafeRecordKey rejects prototype and forbidden keys while allowing normal item IDs', () => {
+      for (const key of FORBIDDEN_KEYS) {
+        expect(isSafeRecordKey(key), `expected ${JSON.stringify(key)} to be rejected`).toBe(false);
+      }
+      expect(isSafeRecordKey('pozione')).toBe(true);
+      expect(isSafeRecordKey('superpozione')).toBe(true);
+      expect(isSafeRecordKey('fire-stone')).toBe(true);
+    });
+
+    it('sanitizeBoundedInventory drops prototype-shadowing and forbidden keys', () => {
+      const raw: Record<string, unknown> = {
+        pozione: 3,
+        toString: 5,
+        valueOf: 2,
+        constructor: 1,
+        hasOwnProperty: 4,
+        prototype: 1,
+      };
+      Object.defineProperty(raw, '__proto__', {
+        value: 9,
+        enumerable: true,
+        configurable: true,
+      });
+
+      const sanitized = sanitizeBoundedInventory(raw);
+      expect(sanitized).toEqual({ pozione: 3 });
+      expect(Object.prototype.hasOwnProperty.call(sanitized, 'toString')).toBe(false);
+      expect(Object.prototype.hasOwnProperty.call(sanitized, 'constructor')).toBe(false);
+      expect(Object.prototype.hasOwnProperty.call(sanitized, '__proto__')).toBe(false);
+    });
+
+    it('applyItemTransferInRoomDoc rejects prototype and forbidden keys without mutating inventories', () => {
+      const room = makeTestRoomDoc();
+      for (const key of FORBIDDEN_KEYS) {
+        const res = applyItemTransferInRoomDoc(room, 'plr_alice', 'plr_bob', key, 1, 'patch-1', 2000);
+        expect(res.ok, `expected transfer of ${JSON.stringify(key)} to fail`).toBe(false);
+        expect(res.qty).toBe(0);
+        expect(res.fromNextInv).toBeUndefined();
+        expect(res.toNextInv).toBeUndefined();
+        expect(res.firestoreFields).toBeUndefined();
+      }
+      expect(room.players.plr_alice.inventory).toEqual({
+        potion: 3,
+        protein: 2,
+        'fire-stone': 1,
+        'thunder-stone': 1,
+      });
+      expect(room.players.plr_bob.inventory).toEqual({ 'super-potion': 2 });
+    });
+
+    it('applyItemTransferInRoomDoc transfers normal item IDs and ignores non-finite values', () => {
+      const room = makeTestRoomDoc();
+      const res = applyItemTransferInRoomDoc(room, 'plr_alice', 'plr_bob', ' potion ', 2, 'patch-ok', 2000);
+      expect(res.ok).toBe(true);
+      expect(res.qty).toBe(2);
+      expect(res.fromNextInv?.potion).toBe(1);
+      expect(res.toNextInv?.potion).toBe(2);
+
+      // Corrupted non-finite existing quantity on sender should be treated as 0
+      const corruptedRoom = makeTestRoomDoc();
+      corruptedRoom.players.plr_alice.inventory = { potion: Number.NaN };
+      const failed = applyItemTransferInRoomDoc(
+        corruptedRoom,
+        'plr_alice',
+        'plr_bob',
+        'potion',
+        1,
+        'patch-nan',
+        2000,
+      );
+      expect(failed.ok).toBe(false);
+    });
+
+    it('applyGroupRewardInRoomDoc ignores prototype and forbidden item keys', () => {
+      const room = makeTestRoomDoc();
+      for (const key of FORBIDDEN_KEYS) {
+        const res = applyGroupRewardInRoomDoc(
+          room,
+          ['plr_alice', 'plr_bob'],
+          { itemId: key, itemQty: 2 },
+          () => 'patch-reward',
+          2000,
+        );
+        expect(res.affectedCount, `expected reward of ${JSON.stringify(key)} to affect 0`).toBe(0);
+        expect(res.updatedEntries).toEqual({});
+        expect(res.firestoreFields).toEqual({});
+      }
+
+      // Money reward still applies while forbidden itemId is ignored
+      const mixed = applyGroupRewardInRoomDoc(
+        room,
+        ['plr_alice'],
+        { moneyDelta: 250, itemId: 'toString', itemQty: 3 },
+        () => 'patch-mixed',
+        2000,
+      );
+      expect(mixed.affectedCount).toBe(1);
+      expect(mixed.updatedEntries.plr_alice.money).toBe(1750);
+      expect(mixed.firestoreFields['players.plr_alice.inventory']).toBeUndefined();
+
+      // Normal item reward continues to work
+      const valid = applyGroupRewardInRoomDoc(
+        room,
+        ['plr_bob'],
+        { itemId: 'pozione', itemQty: 2 },
+        () => 'patch-valid',
+        2000,
+      );
+      expect(valid.affectedCount).toBe(1);
+      expect(valid.updatedEntries.plr_bob.inventory).toEqual({
+        'super-potion': 2,
+        pozione: 2,
+      });
+    });
+
+    it('applyMasterUpdatePlayerTrainerInRoomDoc ignores prototype keys in inventoryDeltas and removeInventoryItemIds', () => {
+      const room = makeTestRoomDoc();
+      const deltas: Record<string, number> = {
+        toString: 2,
+        valueOf: 3,
+        constructor: 1,
+        hasOwnProperty: 4,
+        prototype: 1,
+        ' toString ': 1,
+      };
+      Object.defineProperty(deltas, '__proto__', {
+        value: 5,
+        enumerable: true,
+        configurable: true,
+      });
+
+      const noOp = applyMasterUpdatePlayerTrainerInRoomDoc(
+        room,
+        'plr_alice',
+        {
+          inventoryDeltas: deltas,
+          removeInventoryItemIds: ['toString', 'valueOf', 'constructor', 'hasOwnProperty', '__proto__'],
+        },
+        'patch-master-noop',
+        2000,
+      );
+      expect(noOp.ok).toBe(false);
+
+      // Valid delta alongside forbidden keys applies only the valid key
+      const mixed = applyMasterUpdatePlayerTrainerInRoomDoc(
+        room,
+        'plr_alice',
+        {
+          inventoryDeltas: { ...deltas, superpozione: 2 },
+          removeInventoryItemIds: ['toString', 'protein'],
+        },
+        'patch-master-ok',
+        2000,
+      );
+      expect(mixed.ok).toBe(true);
+      expect(mixed.updatedEntry?.inventory).toEqual({
+        potion: 3,
+        'fire-stone': 1,
+        'thunder-stone': 1,
+        superpozione: 2,
+      });
+      expect(
+        Object.prototype.hasOwnProperty.call(mixed.updatedEntry?.inventory ?? {}, 'toString'),
+      ).toBe(false);
     });
   });
 });

@@ -37,6 +37,7 @@ import {
   clampPokemonCombatVitals,
   normalizePokemonInstance,
 } from './roomHelpers/normalize';
+import { isSafeRecordKey } from './roomHelpers/shared';
 import { sanitizeOpenPotionUnits } from '../engine/trainerNormalize';
 import type {
   ArenaState,
@@ -9998,9 +9999,14 @@ export async function validateAndApplyRoomIntent(
         const toPlayerId =
           typeof payload.toPlayerId === 'string' ? payload.toPlayerId : '';
         const itemId =
-          typeof payload.itemId === 'string' ? payload.itemId : '';
+          typeof payload.itemId === 'string' ? payload.itemId.trim() : '';
         const qty = Number(payload.qty ?? 1);
-        if (!toPlayerId || !itemId || !Number.isFinite(qty) || qty <= 0) {
+        if (
+          !toPlayerId ||
+          !isSafeRecordKey(itemId) ||
+          !Number.isFinite(qty) ||
+          qty <= 0
+        ) {
           return reject('Parametri scambio oggetto non validi.');
         }
         const res = await transferRoomItemTransaction(
