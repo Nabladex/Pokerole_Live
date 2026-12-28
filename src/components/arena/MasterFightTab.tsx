@@ -34,6 +34,7 @@ import {
   getMoveEffectivenessPreview,
   getZMoveDamageBonusDice,
   getZMoveMaxEffects,
+  hasAbility,
   maintainMegaEvolution,
   markTeraFirstMoveUsed,
   normalizeTrainer,
@@ -126,6 +127,8 @@ export function MultiHitTwoTurnButton({
     applyHeldBerryCheck,
     incrementCombatantActions,
   } = ctx;
+  const effectiveUseSheerForce =
+    (ctx as { effectiveUseSheerForce?: boolean }).effectiveUseSheerForce ?? true;
 
   return (
     <>
@@ -235,6 +238,7 @@ export function MultiHitTwoTurnButton({
                       defenderModifiers: activeArena.defenderModifiers,
                       ignoredPainSuccesses: attackerIgnoredPain,
                       holdBackHalf: effectiveHoldBackHalf,
+                      useSheerForce: effectiveUseSheerForce,
                       shieldReduction: defenderShieldReduction,
                       weather: activeWeather,
                       terrain: activeBattlefield.terrain,
@@ -713,6 +717,8 @@ export const MasterFightTab = memo(function MasterFightTab({
     handleCompleteTurn,
     handleEndRound,
   } = ctx;
+  const effectiveUseSheerForce =
+    (ctx as { effectiveUseSheerForce?: boolean }).effectiveUseSheerForce ?? true;
 
   const resolvedNormalizedTrainer = useMemo(
     () => normalizedTrainer ?? normalizeTrainer(trainer),
@@ -850,6 +856,7 @@ export const MasterFightTab = memo(function MasterFightTab({
               actionNumber: effectiveAttackerActionNumber,
               attackerModifiers: activeArena.attackerModifiers,
               ignoredPainSuccesses: attackerIgnoredPain,
+              useSheerForce: effectiveUseSheerForce,
               weather: activeWeather,
               terrain: activeBattlefield.terrain,
               attackerTransform: activeBattlefield.attackerTransform,
@@ -1238,7 +1245,15 @@ export const MasterFightTab = memo(function MasterFightTab({
 
               {(() => {
                 const activeTags: string[] = [];
+                const attackerHasSheerForce = Boolean(
+                  attacker && hasAbility(attacker, 'forzabruta', 'sheer-force'),
+                );
                 if (effectiveHoldBackHalf) activeTags.push('½ Danni');
+                if (attackerHasSheerForce) {
+                  activeTags.push(
+                    effectiveUseSheerForce ? 'Forzabruta (+2)' : 'Forzabruta OFF',
+                  );
+                }
                 if (effectiveShieldActive) activeTags.push('Scudo −3');
                 if (skipTwoTurnCharge && selectedMove && detectTwoTurnMove(selectedMove)) {
                   activeTags.push('Salta carica');
@@ -1282,6 +1297,21 @@ export const MasterFightTab = memo(function MasterFightTab({
                       >
                         <span>Trattieni (½ Danni)</span>
                       </CheckboxField>
+
+                      {attackerHasSheerForce && (
+                        <CheckboxField
+                          inline
+                          gap="1.5"
+                          inputSize="md"
+                          checked={effectiveUseSheerForce}
+                          onChange={(e) =>
+                            patchLiveBattle({ useSheerForce: e.target.checked })
+                          }
+                          accentClassName="accent-[var(--pr-accent-gold)]"
+                        >
+                          <span>Forzabruta (+2 dadi, no effetti)</span>
+                        </CheckboxField>
+                      )}
 
                       {selectedMove && detectTwoTurnMove(selectedMove) && (
                         <CheckboxField

@@ -114,6 +114,7 @@ export interface RoomLiveBattleState {
   selectedMoveId: string;
   ballId: PokeBallId;
   holdBackHalf?: boolean;
+  useSheerForce?: boolean;
   shieldActive?: boolean;
   extraDice?: number;
   sceneIgnoredPain?: Record<string, number>;
@@ -432,6 +433,7 @@ export function createEmptyLiveBattle(now: number = Date.now()): RoomLiveBattleS
     selectedMoveId: '',
     ballId: 'poke-ball',
     holdBackHalf: false,
+    useSheerForce: true,
     shieldActive: false,
     extraDice: 0,
     sceneIgnoredPain: {},

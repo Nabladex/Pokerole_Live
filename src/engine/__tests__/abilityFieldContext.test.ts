@@ -279,9 +279,18 @@ describe('Corebook v3.0 Ability Field Context & Round Hooks', () => {
       expect(entryRes.updatedOpponentPokemon?.iceFaceBroken).toBe(true);
       expect(entryRes.updatedOpponentPokemon?.iceFaceHp).toBe(0);
 
-      // End-of-round under hail or snow restores broken Eiscue to 2 shield HP
-      const eorHail = processEndOfRoundStatuses(
+      // End-of-round on break round does NOT restore yet; completing one full round under hail or snow restores to 2 shield HP
+      const eorHailBreakRound = processEndOfRoundStatuses(
         brokenEiscue,
+        mkSpecies(['Ice']),
+        'videogame',
+        { weather: 'hail' },
+      );
+      expect(eorHailBreakRound.updatedPokemon.iceFaceBroken).toBe(true);
+      expect(eorHailBreakRound.updatedPokemon.iceFaceHailRounds).toBe(1);
+
+      const eorHail = processEndOfRoundStatuses(
+        eorHailBreakRound.updatedPokemon,
         mkSpecies(['Ice']),
         'videogame',
         { weather: 'hail' },
@@ -290,7 +299,9 @@ describe('Corebook v3.0 Ability Field Context & Round Hooks', () => {
       expect(eorHail.updatedPokemon.iceFaceHp).toBe(2);
       expect(eorHail.events.some((e) => e.includes('Gelofaccia ripristinata'))).toBe(true);
 
-      const eorSnow = advanceIceFaceEndOfRound(brokenEiscue, 'snow');
+      const eorSnowTick1 = advanceIceFaceEndOfRound(brokenEiscue, 'snow');
+      expect(eorSnowTick1.restored).toBe(false);
+      const eorSnow = advanceIceFaceEndOfRound(eorSnowTick1.updatedPokemon, 'snow');
       expect(eorSnow.restored).toBe(true);
       expect(eorSnow.updatedPokemon.iceFaceBroken).toBe(false);
       expect(eorSnow.updatedPokemon.iceFaceHp).toBe(2);

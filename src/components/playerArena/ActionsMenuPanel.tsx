@@ -1,6 +1,8 @@
+import { useState } from 'react';
 import { Sparkles } from 'lucide-react';
 import { checkEnvChallengeSwitchBlock, hasAbility } from '../../engine';
 import { getHeldItemBattleMetadata } from '../../engine/heldItems';
+import { useRoomStore } from '../../store/useRoomStore';
 import type { WeatherId } from '../../types';
 import {
   D6SuccessIcon,
@@ -274,6 +276,19 @@ export function AdvancedOptionsDisclosure({
     defenderSlotLabel,
   } = ctx;
 
+  const liveUseSheerForce = useRoomStore(
+    (s) => s.roomDoc?.liveBattle?.useSheerForce,
+  );
+  const [localUseSheerForce, setLocalUseSheerForce] = useState(true);
+  const effectiveUseSheerForce =
+    liveUseSheerForce !== undefined ? liveUseSheerForce : localUseSheerForce;
+  const attackerHasSheerForce = Boolean(
+    p.attacker && hasAbility(p.attacker, 'forzabruta', 'sheer-force'),
+  );
+  const canToggleSheerForce =
+    attackerHasSheerForce &&
+    (!isLiveNonMaster || isRefOwnedByLocalPlayer(p.attackerRefId));
+
   // Modificatori & Opzioni Avanzate: chiuso di default
   return (
     <details className="advanced-disclosure pr-card">
@@ -346,6 +361,24 @@ export function AdvancedOptionsDisclosure({
                   </label>
                 </div>
               </>
+            )}
+
+            {canToggleSheerForce && (
+              <div className="flex flex-wrap items-center gap-4 text-[var(--pr-text)]">
+                <label className="flex min-h-10 items-center gap-2">
+                  <input
+                    type="checkbox"
+                    checked={effectiveUseSheerForce}
+                    onChange={(e) => {
+                      const next = e.target.checked;
+                      setLocalUseSheerForce(next);
+                      p.onPatchBattle({ useSheerForce: next });
+                    }}
+                    className="h-4 w-4 rounded accent-[var(--pr-accent-crimson)]"
+                  />
+                  Forzabruta (+2 dadi, no effetti)
+                </label>
+              </div>
             )}
 
             {(() => {

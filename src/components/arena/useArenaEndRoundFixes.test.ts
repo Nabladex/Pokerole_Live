@@ -369,6 +369,7 @@ describe('executeArenaEndRound fixes', () => {
     const eiscue = makeMon('eiscue', 'eiscue', {
       abilityId: 'gelofaccia',
       iceFaceBroken: true,
+      iceFaceHailRounds: 1,
       stanceLockedRound: 1,
       currentHp: 10,
     });

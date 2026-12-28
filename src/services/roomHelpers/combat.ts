@@ -18,7 +18,6 @@ import {
   type PostMoveEffectsResult,
 } from '../../engine/combat';
 import type { InitiativeRollResult } from '../../engine/dice';
-import { cleanPokemonAfterBattle } from '../../engine/encounters';
 import {
   getHeldItemEffect,
   isAirBalloonActive,
@@ -98,6 +97,7 @@ import type {
 } from '../../types';
 import {
   applyStatDeltaMapWithAbilities,
+  cleanPokemonAfterBattle,
   cleanPokemonOnSwitchOut,
   clearNegativeModifiers,
   cloneModifierChannels,
@@ -276,6 +276,7 @@ export interface CombatHitResolutionPayload {
       | 'setDisguiseBroken'
       | 'setIceFaceBroken'
       | 'nextIceFaceHp'
+      | 'setThermalExchangeTriggered'
       | 'popDefenderAirBalloon'
       | 'consumeDefenderWeaknessPolicy'
       | 'defenderStatBoosts'
@@ -447,7 +448,15 @@ export function resolveCombatHitResolutionState(params: {
       };
     }
     if (dmg?.setIceFaceBroken) {
-      defender = { ...defender, iceFaceBroken: true, iceFaceHp: 0 };
+      defender = {
+        ...defender,
+        iceFaceBroken: true,
+        iceFaceHp: 0,
+        iceFaceHailRounds: 0,
+      };
+    }
+    if (dmg?.setThermalExchangeTriggered) {
+      defender = { ...defender, thermalExchangeTriggered: true };
     }
     const defenderFieldCtx = resolvePokemonFieldContext({
       subject: defender,

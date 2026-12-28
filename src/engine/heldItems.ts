@@ -203,10 +203,38 @@ export const HELD_ITEM_EFFECTS: Record<string, HeldItemEffect> = {
   baccaki: { autoBerryTrigger: 'status_ailment' },
 };
 
+const KLUTZ_EXEMPT_ID_RE =
+  /megapietra|mega-stone|-z$|dynamax|giga(?:nta)?max|teracristallo|tera-crystal|lastra|plate|^rom-|-rom$|memory|^modulo|-drive$/;
+
 export function isHeldItemActive(
-  pokemon?: Pick<PokemonInstance, 'heldItem' | 'itemKnockedOff'> | null,
+  pokemon?:
+    | (Pick<PokemonInstance, 'heldItem' | 'itemKnockedOff'> &
+        Partial<Pick<PokemonInstance, 'abilityId' | 'volatileAbilityId'>>)
+    | null,
+  itemsMap?: Record<string, ItemData>,
 ): boolean {
-  return Boolean(pokemon?.heldItem && !pokemon?.itemKnockedOff);
+  if (!pokemon?.heldItem || pokemon.itemKnockedOff) {
+    return false;
+  }
+  const ab = (pokemon.volatileAbilityId || pokemon.abilityId || '')
+    .trim()
+    .toLowerCase();
+  if (ab !== 'impaccio' && ab !== 'klutz') {
+    return true;
+  }
+  const trimmed = pokemon.heldItem.trim();
+  const id = trimmed.toLowerCase();
+  const item = itemsMap?.[trimmed] ?? itemsMap?.[id];
+  const effect = HELD_ITEM_EFFECTS[id] ?? item?.heldEffect;
+  return Boolean(
+    item?.isMegaStone ||
+      effect?.isMegaStone ||
+      item?.zCrystalType ||
+      effect?.zCrystalType ||
+      item?.isTeraCrystal ||
+      (item?.unlocksTransformation && item.unlocksTransformation !== 'none') ||
+      KLUTZ_EXEMPT_ID_RE.test(id),
+  );
 }
 
 export function isEquippableHeldItem(item: ItemData): boolean {

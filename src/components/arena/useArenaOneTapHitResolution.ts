@@ -135,6 +135,7 @@ export function useArenaOneTapHitResolution({
     useZMoveNext,
     setUseZMoveNext,
     effectiveHoldBackHalf,
+    effectiveUseSheerForce,
     effectiveShieldActive,
     effectiveAttackerInit,
     effectiveDefenderInit,
@@ -589,6 +590,7 @@ export function useArenaOneTapHitResolution({
               defenderModifiers: targetCtx.modifiers,
               ignoredPainSuccesses: attackerIgnoredPain,
               holdBackHalf: effectiveHoldBackHalf,
+              useSheerForce: effectiveUseSheerForce,
               shieldReduction: shieldRed,
               weather: activeWeather,
               terrain: nextBf.terrain,
@@ -860,6 +862,7 @@ export function useArenaOneTapHitResolution({
                 defenderModifiers: targetMods,
                 ignoredPainSuccesses: attackerIgnoredPain,
                 holdBackHalf: effectiveHoldBackHalf,
+                useSheerForce: effectiveUseSheerForce,
                 shieldReduction: shieldRed,
                 weather: activeWeather,
                 terrain: nextBf.terrain,
@@ -943,7 +946,7 @@ export function useArenaOneTapHitResolution({
                 ? { iceFaceHp: targetDmgRoll.nextIceFaceHp }
                 : {}),
               ...(targetDmgRoll.setIceFaceBroken
-                ? { iceFaceBroken: true, iceFaceHp: 0 }
+                ? { iceFaceBroken: true, iceFaceHp: 0, iceFaceHailRounds: 0 }
                 : {}),
             };
             if (targetDmgRoll.setIceFaceBroken) {
@@ -952,6 +955,10 @@ export function useArenaOneTapHitResolution({
             } else {
               targetNotes.push(`🧊 Gelofaccia (${targetDmgRoll.nextIceFaceHp} PS)`);
             }
+          }
+          if (targetDmgRoll.setThermalExchangeTriggered) {
+            nextTarget = { ...nextTarget, thermalExchangeTriggered: true };
+            targetNotes.push('🔥 Termoscambio (+1 Forza)');
           }
           if (targetDmgRoll.popDefenderAirBalloon) {
             nextTarget = { ...nextTarget, heldItem: undefined };
@@ -1790,6 +1797,7 @@ export function useArenaOneTapHitResolution({
           defenderModifiers: activeArena.defenderModifiers,
           ignoredPainSuccesses: attackerIgnoredPain,
           holdBackHalf: effectiveHoldBackHalf,
+          useSheerForce: effectiveUseSheerForce,
           shieldReduction: effectiveShieldActive
             ? getDefenderShieldReduction(nextDefender, data.movesMap)
             : 0,
@@ -2625,6 +2633,9 @@ export function useArenaOneTapHitResolution({
               setIceFaceBroken: resolvedDamage.setIceFaceBroken,
               ...(resolvedDamage.nextIceFaceHp !== undefined
                 ? { nextIceFaceHp: resolvedDamage.nextIceFaceHp }
+                : {}),
+              ...(resolvedDamage.setThermalExchangeTriggered
+                ? { setThermalExchangeTriggered: true }
                 : {}),
               popDefenderAirBalloon: resolvedDamage.popDefenderAirBalloon,
               consumeDefenderWeaknessPolicy:

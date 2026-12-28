@@ -843,6 +843,17 @@ export function detectEntryAbilityPrompt(
     input.promptId ??
     `entry-${norm}-${input.combatantRefId}-${input.pokemonId}`;
 
+  const base = {
+    id,
+    combatantRefId: input.combatantRefId,
+    pokemonId: input.pokemonId,
+    pokemonName: input.pokemonName,
+    side: input.side,
+    abilityId: norm,
+    abilityNameIt: basePrompt.nameIt,
+  };
+  const prefix = `${input.pokemonName} (${basePrompt.nameIt}): `;
+
   if (basePrompt.kind === 'weather' && basePrompt.weather) {
     if (input.currentWeather && input.currentWeather === basePrompt.weather) {
       return null;
@@ -860,16 +871,10 @@ export function detectEntryAbilityPrompt(
       norm === 'ritmo-doricalco' ? 'orichalcum-pulse' : 'weather';
     if (TIMERLESS_WEATHER_ENTRY_ABILITIES.has(norm)) {
       return {
-        id,
-        combatantRefId: input.combatantRefId,
-        pokemonId: input.pokemonId,
-        pokemonName: input.pokemonName,
-        side: input.side,
-        abilityId: norm,
-        abilityNameIt: basePrompt.nameIt,
+        ...base,
         effectKind,
         weather: basePrompt.weather,
-        summaryIt: `${input.pokemonName} (${basePrompt.nameIt}): attiva ${weatherLabel} (termina quando il Pokémon lascia il campo).`,
+        summaryIt: `${prefix}attiva ${weatherLabel} (termina quando il Pokémon lascia il campo).`,
       };
     }
     const bonusRounds = getWeatherRockBonusRounds(
@@ -880,17 +885,11 @@ export function detectEntryAbilityPrompt(
     const rockNote =
       bonusRounds > 0 ? ` (+${bonusRounds} da Roccia Meteo)` : '';
     return {
-      id,
-      combatantRefId: input.combatantRefId,
-      pokemonId: input.pokemonId,
-      pokemonName: input.pokemonName,
-      side: input.side,
-      abilityId: norm,
-      abilityNameIt: basePrompt.nameIt,
+      ...base,
       effectKind,
       weather: basePrompt.weather,
       weatherRounds,
-      summaryIt: `${input.pokemonName} (${basePrompt.nameIt}): attiva ${weatherLabel} per ${weatherRounds} round${rockNote}.`,
+      summaryIt: `${prefix}attiva ${weatherLabel} per ${weatherRounds} round${rockNote}.`,
     };
   }
 
@@ -902,17 +901,11 @@ export function detectEntryAbilityPrompt(
     const effectKind =
       norm === 'motore-adronico' ? 'hadron-engine' : 'terrain';
     return {
-      id,
-      combatantRefId: input.combatantRefId,
-      pokemonId: input.pokemonId,
-      pokemonName: input.pokemonName,
-      side: input.side,
-      abilityId: norm,
-      abilityNameIt: basePrompt.nameIt,
+      ...base,
       effectKind,
       terrain: basePrompt.terrain,
       terrainRounds: ENTRY_ABILITY_BASE_ROUNDS,
-      summaryIt: `${input.pokemonName} (${basePrompt.nameIt}): attiva ${terrainLabel} per ${ENTRY_ABILITY_BASE_ROUNDS} round.`,
+      summaryIt: `${prefix}attiva ${terrainLabel} per ${ENTRY_ABILITY_BASE_ROUNDS} round.`,
     };
   }
 
@@ -921,17 +914,11 @@ export function detectEntryAbilityPrompt(
     const allImmune =
       opponents.length > 0 && opponents.every((ab) => isImmuneToIntimidate(ab));
     return {
-      id,
-      combatantRefId: input.combatantRefId,
-      pokemonId: input.pokemonId,
-      pokemonName: input.pokemonName,
-      side: input.side,
-      abilityId: norm,
-      abilityNameIt: basePrompt.nameIt,
+      ...base,
       effectKind: 'intimidate',
       summaryIt: allImmune
-        ? `${input.pokemonName} (${basePrompt.nameIt}): gli avversari attivi sono immuni a Prepotenza.`
-        : `${input.pokemonName} (${basePrompt.nameIt}): applica −1 Forza (non cumulabile) agli avversari attivi.`,
+        ? `${prefix}gli avversari attivi sono immuni a Prepotenza.`
+        : `${prefix}applica −1 Forza (non cumulabile) agli avversari attivi.`,
     };
   }
 
@@ -944,46 +931,28 @@ export function detectEntryAbilityPrompt(
         : 'special';
     const boostLabel = boostStat === 'strength' ? 'Forza' : 'Speciale';
     return {
-      id,
-      combatantRefId: input.combatantRefId,
-      pokemonId: input.pokemonId,
-      pokemonName: input.pokemonName,
-      side: input.side,
-      abilityId: norm,
-      abilityNameIt: basePrompt.nameIt,
+      ...base,
       effectKind: 'download',
       statBoost: { [boostStat]: 1 },
-      summaryIt: `${input.pokemonName} (${basePrompt.nameIt}): aumenta +1 ${boostLabel}.`,
+      summaryIt: `${prefix}aumenta +1 ${boostLabel}.`,
     };
   }
 
   if (basePrompt.kind === 'intrepid-sword') {
     return {
-      id,
-      combatantRefId: input.combatantRefId,
-      pokemonId: input.pokemonId,
-      pokemonName: input.pokemonName,
-      side: input.side,
-      abilityId: norm,
-      abilityNameIt: basePrompt.nameIt,
+      ...base,
       effectKind: 'intrepid-sword',
       statBoost: { strength: 2 },
-      summaryIt: `${input.pokemonName} (${basePrompt.nameIt}): aumenta +2 Forza.`,
+      summaryIt: `${prefix}aumenta +2 Forza.`,
     };
   }
 
   if (basePrompt.kind === 'dauntless-shield') {
     return {
-      id,
-      combatantRefId: input.combatantRefId,
-      pokemonId: input.pokemonId,
-      pokemonName: input.pokemonName,
-      side: input.side,
-      abilityId: norm,
-      abilityNameIt: basePrompt.nameIt,
+      ...base,
       effectKind: 'dauntless-shield',
       statBoost: { defense: 2 },
-      summaryIt: `${input.pokemonName} (${basePrompt.nameIt}): aumenta +2 Difesa.`,
+      summaryIt: `${prefix}aumenta +2 Difesa.`,
     };
   }
 
@@ -993,18 +962,12 @@ export function detectEntryAbilityPrompt(
         ? Math.ceil(input.opponentCurrentWill / 2)
         : undefined;
     return {
-      id,
-      combatantRefId: input.combatantRefId,
-      pokemonId: input.pokemonId,
-      pokemonName: input.pokemonName,
-      side: input.side,
-      abilityId: norm,
-      abilityNameIt: basePrompt.nameIt,
+      ...base,
       effectKind: 'pressure',
       summaryIt:
         willCost !== undefined
-          ? `${input.pokemonName} (${basePrompt.nameIt}): l'avversario spende ${willCost} PV (metà per eccesso).`
-          : `${input.pokemonName} (${basePrompt.nameIt}): gli avversari spendono metà (arr. per eccesso) dei PV rimanenti.`,
+          ? `${prefix}l'avversario spende ${willCost} PV (metà per eccesso).`
+          : `${prefix}gli avversari spendono metà (arr. per eccesso) dei PV rimanenti.`,
     };
   }
 
@@ -1022,21 +985,15 @@ export function detectEntryAbilityPrompt(
     const canSteal = Boolean(revealedItemId) && !actorHasItem && stealCheck.canSteal;
     const summaryIt = revealedItemId
       ? canSteal
-        ? `${input.pokemonName} (${basePrompt.nameIt}): rivela lo Strumento dell'avversario: ${revealedItemId} (senza strumento tenuto: può rubarlo!).`
+        ? `${prefix}rivela lo Strumento dell'avversario: ${revealedItemId} (senza strumento tenuto: può rubarlo!).`
         : !actorHasItem && stealCheck.reasonIt
-          ? `${input.pokemonName} (${basePrompt.nameIt}): rivela lo Strumento dell'avversario: ${revealedItemId} (${stealCheck.reasonIt}).`
-          : `${input.pokemonName} (${basePrompt.nameIt}): rivela lo Strumento dell'avversario: ${revealedItemId}.`
+          ? `${prefix}rivela lo Strumento dell'avversario: ${revealedItemId} (${stealCheck.reasonIt}).`
+          : `${prefix}rivela lo Strumento dell'avversario: ${revealedItemId}.`
       : input.opponentItemKnockedOff
-        ? `${input.pokemonName} (${basePrompt.nameIt}): lo Strumento dell'avversario è già stato rimosso.`
-        : `${input.pokemonName} (${basePrompt.nameIt}): l'avversario non tiene alcuno Strumento.`;
+        ? `${prefix}lo Strumento dell'avversario è già stato rimosso.`
+        : `${prefix}l'avversario non tiene alcuno Strumento.`;
     return {
-      id,
-      combatantRefId: input.combatantRefId,
-      pokemonId: input.pokemonId,
-      pokemonName: input.pokemonName,
-      side: input.side,
-      abilityId: norm,
-      abilityNameIt: basePrompt.nameIt,
+      ...base,
       effectKind: 'frisk',
       revealedItemId,
       infoOnly: !canSteal,
@@ -1049,18 +1006,12 @@ export function detectEntryAbilityPrompt(
     const copyable = opponents.find((ab) => canCopyAbilityWithTrace(ab));
     const copiedAbilityId = copyable ? normalizeAbilityId(copyable) : undefined;
     return {
-      id,
-      combatantRefId: input.combatantRefId,
-      pokemonId: input.pokemonId,
-      pokemonName: input.pokemonName,
-      side: input.side,
-      abilityId: norm,
-      abilityNameIt: basePrompt.nameIt,
+      ...base,
       effectKind: 'trace',
       copiedAbilityId,
       summaryIt: copiedAbilityId
-        ? `${input.pokemonName} (${basePrompt.nameIt}): copia l'abilità ${copiedAbilityId}.`
-        : `${input.pokemonName} (${basePrompt.nameIt}): nessuna abilità avversaria copiabile.`,
+        ? `${prefix}copia l'abilità ${copiedAbilityId}.`
+        : `${prefix}nessuna abilità avversaria copiabile.`,
     };
   }
 
@@ -1069,16 +1020,10 @@ export function detectEntryAbilityPrompt(
       return null;
     }
     return {
-      id,
-      combatantRefId: input.combatantRefId,
-      pokemonId: input.pokemonId,
-      pokemonName: input.pokemonName,
-      side: input.side,
-      abilityId: norm,
-      abilityNameIt: basePrompt.nameIt,
+      ...base,
       effectKind: 'imposter',
       ...(input.opponentRefId ? { targetRefId: input.opponentRefId } : {}),
-      summaryIt: `${input.pokemonName} (${basePrompt.nameIt}): si trasforma copiando statistiche, mosse e modificatori dell'avversario.`,
+      summaryIt: `${prefix}si trasforma copiando statistiche, mosse e modificatori dell'avversario.`,
     };
   }
 
@@ -2183,7 +2128,7 @@ export function advanceIceFaceEndOfRound<T extends AbilityTrackedPokemon>(
     return { updatedPokemon: pokemon, restored: false };
   }
   const nextRounds = (pokemon.iceFaceHailRounds ?? 0) + 1;
-  if (nextRounds >= 1) {
+  if (nextRounds >= 2) {
     const restoredMon: T = {
       ...pokemon,
       iceFaceBroken: false,

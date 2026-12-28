@@ -104,6 +104,7 @@ export const CLEARABLE_POKEMON_KEYS: ReadonlySet<string> = new Set([
   'stanceLockedRound',
   'defiantTriggered',
   'competitiveTriggered',
+  'thermalExchangeTriggered',
   'underwaterRounds',
   'vitaminBoosts',
   'vitaminHpBonus',

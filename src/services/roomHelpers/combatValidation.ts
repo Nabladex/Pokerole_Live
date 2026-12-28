@@ -13,7 +13,6 @@ import type {
   ScreenId,
   StatModifiers,
   TerrainId,
-  WeatherId,
 } from '../../types';
 import type {
   CombatantSwitchPayload,
@@ -48,6 +47,32 @@ export const PLAYER_COMBAT_MASTER_ONLY_ERROR =
   'Azione consentita solo al Master della stanza.';
 export const PLAYER_COMBAT_OWNERSHIP_ONLY_ERROR =
   'Puoi modificare solo il tuo allenatore e la tua squadra.';
+
+const errMaster = (): { ok: false; errorMessage: string } => ({
+  ok: false,
+  errorMessage: PLAYER_COMBAT_MASTER_ONLY_ERROR,
+});
+const errOwner = (): { ok: false; errorMessage: string } => ({
+  ok: false,
+  errorMessage: PLAYER_COMBAT_OWNERSHIP_ONLY_ERROR,
+});
+
+function validatePlayerCombatContextAndPayload(
+  context: PlayerCombatValidationContext,
+  payload: unknown,
+): { ok: false; errorMessage: string } | null {
+  if (
+    !isPlainObject(payload) ||
+    hasForbiddenPrototypeKeys(payload as Record<string, unknown>) ||
+    !isBattleActiveInRoomDoc(context.roomDoc)
+  ) {
+    return errMaster();
+  }
+  if (!isPlayerActiveBattleParticipantInRoomDoc(context.roomDoc, context.playerId)) {
+    return errOwner();
+  }
+  return null;
+}
 
 export interface PlayerCombatValidationContext {
   roomDoc: RoomDocument | null;
@@ -84,6 +109,8 @@ export const PLAYER_NON_OWNED_COMBAT_SAFE_KEYS: ReadonlyArray<
   'disguiseBroken',
   'iceFaceBroken',
   'iceFaceHp',
+  'iceFaceHailRounds',
+  'thermalExchangeTriggered',
   'bladeFormeActive',
   'emergencyExitTriggered',
   'sturdyUsedThisScene',
@@ -283,6 +310,7 @@ export const PLAYER_ALLOWED_LIVE_BATTLE_PATCH_KEYS: ReadonlySet<
   'selectedMoveId',
   'ballId',
   'holdBackHalf',
+  'useSheerForce',
   'shieldActive',
   'extraDice',
   'sceneIgnoredPain',
@@ -402,6 +430,7 @@ function validateLiveBattleFieldValue(
         ? { ok: true, value }
         : { ok: false, reason: 'Tipo di Poké Ball non valido.' };
     case 'holdBackHalf':
+    case 'useSheerForce':
     case 'shieldActive':
     case 'useZMoveNext':
     case 'damageApplied':
@@ -1218,10 +1247,10 @@ function sanitizePlayerCombatLogEntries(
   | { ok: true; logEntries: CombatLogEntry[] }
   | { ok: false; errorMessage: string } {
   if (!Array.isArray(rawEntries)) {
-    return { ok: false, errorMessage: PLAYER_COMBAT_MASTER_ONLY_ERROR };
+    return errMaster();
   }
   if (rawEntries.length > MAX_PLAYER_COMBAT_LOG_ENTRIES) {
-    return { ok: false, errorMessage: PLAYER_COMBAT_MASTER_ONLY_ERROR };
+    return errMaster();
   }
   const authoritativeRound =
     typeof context.roomDoc?.arena?.round === 'number' &&
@@ -1233,15 +1262,15 @@ function sanitizePlayerCombatLogEntries(
   for (let i = 0; i < rawEntries.length; i += 1) {
     const raw = rawEntries[i];
     if (!isPlainObject(raw) || hasForbiddenPrototypeKeys(raw)) {
-      return { ok: false, errorMessage: PLAYER_COMBAT_MASTER_ONLY_ERROR };
+      return errMaster();
     }
     const rawType = raw.type;
     const rawKind = raw.kind;
     if (rawType === 'system' || rawKind === 'system') {
-      return { ok: false, errorMessage: PLAYER_COMBAT_MASTER_ONLY_ERROR };
+      return errMaster();
     }
     if (rawType !== undefined && typeof rawType !== 'string') {
-      return { ok: false, errorMessage: PLAYER_COMBAT_MASTER_ONLY_ERROR };
+      return errMaster();
     }
     let resolvedKind: CombatLogEntry['kind'] = 'info';
     if (rawKind !== undefined) {
@@ -1251,16 +1280,16 @@ function sanitizePlayerCombatLogEntries(
           rawKind as CombatLogEntry['kind'],
         )
       ) {
-        return { ok: false, errorMessage: PLAYER_COMBAT_MASTER_ONLY_ERROR };
+        return errMaster();
       }
       resolvedKind = rawKind as CombatLogEntry['kind'];
     }
     if (typeof raw.text !== 'string') {
-      return { ok: false, errorMessage: PLAYER_COMBAT_MASTER_ONLY_ERROR };
+      return errMaster();
     }
     const trimmedText = raw.text.trim();
     if (trimmedText.length === 0) {
-      return { ok: false, errorMessage: PLAYER_COMBAT_MASTER_ONLY_ERROR };
+      return errMaster();
     }
     const boundedText = trimmedText.slice(0, MAX_PLAYER_COMBAT_LOG_TEXT_LENGTH);
     const id =
@@ -1312,25 +1341,25 @@ function sanitizePlayerDamageResult(
   | { ok: true; damageResult: NonNullable<CombatHitResolutionPayload['damageResult']> }
   | { ok: false; errorMessage: string } {
   if (!isPlainObject(raw) || hasForbiddenPrototypeKeys(raw)) {
-    return { ok: false, errorMessage: PLAYER_COMBAT_MASTER_ONLY_ERROR };
+    return errMaster();
   }
   const out: NonNullable<CombatHitResolutionPayload['damageResult']> = {};
   if (raw.damagePoolRolled !== undefined) {
     const val = sanitizeNonNegativeIntInRange(raw.damagePoolRolled, 100);
     if (val === null) {
-      return { ok: false, errorMessage: PLAYER_COMBAT_MASTER_ONLY_ERROR };
+      return errMaster();
     }
     out.damagePoolRolled = val;
   }
   if (raw.knockOffDefenderItem !== undefined) {
     if (typeof raw.knockOffDefenderItem !== 'boolean') {
-      return { ok: false, errorMessage: PLAYER_COMBAT_MASTER_ONLY_ERROR };
+      return errMaster();
     }
     if (
       raw.knockOffDefenderItem &&
       (!ownsAttacker || !KNOCK_OFF_MOVE_IDS.has(activeMoveId))
     ) {
-      return { ok: false, errorMessage: PLAYER_COMBAT_MASTER_ONLY_ERROR };
+      return errMaster();
     }
     if (raw.knockOffDefenderItem) {
       out.knockOffDefenderItem = true;
@@ -1338,13 +1367,13 @@ function sanitizePlayerDamageResult(
   }
   if (raw.popDefenderAirBalloon !== undefined) {
     if (typeof raw.popDefenderAirBalloon !== 'boolean') {
-      return { ok: false, errorMessage: PLAYER_COMBAT_MASTER_ONLY_ERROR };
+      return errMaster();
     }
     if (
       raw.popDefenderAirBalloon &&
       getHeldItemEffect(defenderHeldItem)?.airBalloon !== true
     ) {
-      return { ok: false, errorMessage: PLAYER_COMBAT_MASTER_ONLY_ERROR };
+      return errMaster();
     }
     if (raw.popDefenderAirBalloon) {
       out.popDefenderAirBalloon = true;
@@ -1352,13 +1381,13 @@ function sanitizePlayerDamageResult(
   }
   if (raw.consumeDefenderWeaknessPolicy !== undefined) {
     if (typeof raw.consumeDefenderWeaknessPolicy !== 'boolean') {
-      return { ok: false, errorMessage: PLAYER_COMBAT_MASTER_ONLY_ERROR };
+      return errMaster();
     }
     if (
       raw.consumeDefenderWeaknessPolicy &&
       getHeldItemEffect(defenderHeldItem)?.weaknessPolicy !== true
     ) {
-      return { ok: false, errorMessage: PLAYER_COMBAT_MASTER_ONLY_ERROR };
+      return errMaster();
     }
     if (raw.consumeDefenderWeaknessPolicy) {
       out.consumeDefenderWeaknessPolicy = true;
@@ -1367,6 +1396,7 @@ function sanitizePlayerDamageResult(
   const boolKeys = [
     'setDisguiseBroken',
     'setIceFaceBroken',
+    'setThermalExchangeTriggered',
     'defenderStatBoostsStacking',
     'triggerDefenderPivot',
   ] as const;
@@ -1374,7 +1404,7 @@ function sanitizePlayerDamageResult(
     const val = raw[key];
     if (val !== undefined) {
       if (typeof val !== 'boolean') {
-        return { ok: false, errorMessage: PLAYER_COMBAT_MASTER_ONLY_ERROR };
+        return errMaster();
       }
       if (val) {
         out[key] = true;
@@ -1384,14 +1414,14 @@ function sanitizePlayerDamageResult(
   if (raw.nextIceFaceHp !== undefined) {
     const val = sanitizeNonNegativeIntInRange(raw.nextIceFaceHp, 100);
     if (val === null) {
-      return { ok: false, errorMessage: PLAYER_COMBAT_MASTER_ONLY_ERROR };
+      return errMaster();
     }
     out.nextIceFaceHp = val;
   }
   if (raw.defenderStatBoosts !== undefined) {
     const modsRes = sanitizePlayerStatModifiers(raw.defenderStatBoosts);
     if (!modsRes.ok) {
-      return { ok: false, errorMessage: PLAYER_COMBAT_MASTER_ONLY_ERROR };
+      return errMaster();
     }
     out.defenderStatBoosts = modsRes.modifiers;
   }
@@ -1406,86 +1436,30 @@ function sanitizePlayerPostMoveEffects(
   | { ok: true; postMoveEffects: NonNullable<CombatHitResolutionPayload['postMoveEffects']> }
   | { ok: false; errorMessage: string } {
   if (!isPlainObject(raw) || hasForbiddenPrototypeKeys(raw)) {
-    return { ok: false, errorMessage: PLAYER_COMBAT_MASTER_ONLY_ERROR };
+    return errMaster();
   }
   const out: NonNullable<CombatHitResolutionPayload['postMoveEffects']> = {};
 
-  if (raw.nextWeather !== undefined) {
-    if (raw.nextWeather === null) {
-      out.nextWeather = null;
-    } else if (
-      typeof raw.nextWeather === 'string' &&
-      VALID_WEATHER_IDS.has(raw.nextWeather as WeatherId)
-    ) {
-      out.nextWeather = raw.nextWeather as WeatherId;
-    } else {
-      return { ok: false, errorMessage: PLAYER_COMBAT_MASTER_ONLY_ERROR };
+  for (const [k, validSet] of [
+    ['nextWeather', VALID_WEATHER_IDS],
+    ['nextTerrain', VALID_TERRAIN_IDS],
+    ['addAttackerScreen', VALID_SCREEN_IDS],
+    ['addDefenderHazard', VALID_HAZARD_IDS],
+  ] as const) {
+    const v = raw[k];
+    if (v !== undefined) {
+      if (v === null || (typeof v === 'string' && (validSet as ReadonlySet<string>).has(v))) {
+        (out as Record<string, unknown>)[k] = v;
+      } else {
+        return errMaster();
+      }
     }
   }
-  if (raw.weatherRounds !== undefined) {
-    const val = sanitizeNonNegativeIntInRange(
-      raw.weatherRounds,
-      MAX_PLAYER_EFFECT_ROUNDS,
-    );
-    if (val === null) {
-      return { ok: false, errorMessage: PLAYER_COMBAT_MASTER_ONLY_ERROR };
-    }
-    out.weatherRounds = val;
-  }
-  if (raw.nextTerrain !== undefined) {
-    if (raw.nextTerrain === null) {
-      out.nextTerrain = null;
-    } else if (
-      typeof raw.nextTerrain === 'string' &&
-      VALID_TERRAIN_IDS.has(raw.nextTerrain as TerrainId)
-    ) {
-      out.nextTerrain = raw.nextTerrain as TerrainId;
-    } else {
-      return { ok: false, errorMessage: PLAYER_COMBAT_MASTER_ONLY_ERROR };
-    }
-  }
-  if (raw.terrainRounds !== undefined) {
-    const val = sanitizeNonNegativeIntInRange(
-      raw.terrainRounds,
-      MAX_PLAYER_EFFECT_ROUNDS,
-    );
-    if (val === null) {
-      return { ok: false, errorMessage: PLAYER_COMBAT_MASTER_ONLY_ERROR };
-    }
-    out.terrainRounds = val;
-  }
-  if (raw.addAttackerScreen !== undefined) {
-    if (raw.addAttackerScreen === null) {
-      out.addAttackerScreen = null;
-    } else if (
-      typeof raw.addAttackerScreen === 'string' &&
-      VALID_SCREEN_IDS.has(raw.addAttackerScreen as ScreenId)
-    ) {
-      out.addAttackerScreen = raw.addAttackerScreen as ScreenId;
-    } else {
-      return { ok: false, errorMessage: PLAYER_COMBAT_MASTER_ONLY_ERROR };
-    }
-  }
-  if (raw.screenRounds !== undefined) {
-    const val = sanitizeNonNegativeIntInRange(
-      raw.screenRounds,
-      MAX_PLAYER_EFFECT_ROUNDS,
-    );
-    if (val === null) {
-      return { ok: false, errorMessage: PLAYER_COMBAT_MASTER_ONLY_ERROR };
-    }
-    out.screenRounds = val;
-  }
-  if (raw.addDefenderHazard !== undefined) {
-    if (raw.addDefenderHazard === null) {
-      out.addDefenderHazard = null;
-    } else if (
-      typeof raw.addDefenderHazard === 'string' &&
-      VALID_HAZARD_IDS.has(raw.addDefenderHazard as EntryHazardId)
-    ) {
-      out.addDefenderHazard = raw.addDefenderHazard as EntryHazardId;
-    } else {
-      return { ok: false, errorMessage: PLAYER_COMBAT_MASTER_ONLY_ERROR };
+  for (const k of ['weatherRounds', 'terrainRounds', 'screenRounds'] as const) {
+    if (raw[k] !== undefined) {
+      const val = sanitizeNonNegativeIntInRange(raw[k], MAX_PLAYER_EFFECT_ROUNDS);
+      if (val === null) return errMaster();
+      out[k] = val;
     }
   }
 
@@ -1515,11 +1489,11 @@ function sanitizePlayerPostMoveEffects(
     const val = raw[flagKey];
     if (val !== undefined) {
       if (typeof val !== 'boolean') {
-        return { ok: false, errorMessage: PLAYER_COMBAT_MASTER_ONLY_ERROR };
+        return errMaster();
       }
       if (val) {
         if (!ownsAttacker || !allowedMoves.has(activeMoveId)) {
-          return { ok: false, errorMessage: PLAYER_COMBAT_MASTER_ONLY_ERROR };
+          return errMaster();
         }
         (out as Record<string, unknown>)[flagKey] = true;
       }
@@ -1532,11 +1506,11 @@ function sanitizePlayerPostMoveEffects(
       MAX_PLAYER_TAILWIND_ROUNDS,
     );
     if (val === null) {
-      return { ok: false, errorMessage: PLAYER_COMBAT_MASTER_ONLY_ERROR };
+      return errMaster();
     }
     if (val > 0) {
       if (!ownsAttacker || !TAILWIND_MOVE_IDS.has(activeMoveId)) {
-        return { ok: false, errorMessage: PLAYER_COMBAT_MASTER_ONLY_ERROR };
+        return errMaster();
       }
       out.setAttackerTailwindRounds = val;
     }
@@ -1544,7 +1518,7 @@ function sanitizePlayerPostMoveEffects(
 
   if (raw.blockedBySubstitute !== undefined) {
     if (typeof raw.blockedBySubstitute !== 'boolean') {
-      return { ok: false, errorMessage: PLAYER_COMBAT_MASTER_ONLY_ERROR };
+      return errMaster();
     }
     if (raw.blockedBySubstitute) {
       out.blockedBySubstitute = true;
@@ -1553,7 +1527,7 @@ function sanitizePlayerPostMoveEffects(
   if (raw.attackerSelfHpCost !== undefined) {
     const val = sanitizeNonNegativeIntInRange(raw.attackerSelfHpCost, 100);
     if (val === null) {
-      return { ok: false, errorMessage: PLAYER_COMBAT_MASTER_ONLY_ERROR };
+      return errMaster();
     }
     if (val > 0) {
       out.attackerSelfHpCost = val;
@@ -1562,14 +1536,14 @@ function sanitizePlayerPostMoveEffects(
   if (raw.attackerStatChanges !== undefined) {
     const modsRes = sanitizePlayerStatModifiers(raw.attackerStatChanges);
     if (!modsRes.ok) {
-      return { ok: false, errorMessage: PLAYER_COMBAT_MASTER_ONLY_ERROR };
+      return errMaster();
     }
     out.attackerStatChanges = modsRes.modifiers;
   }
   if (raw.defenderStatBoosts !== undefined) {
     const modsRes = sanitizePlayerStatModifiers(raw.defenderStatBoosts);
     if (!modsRes.ok) {
-      return { ok: false, errorMessage: PLAYER_COMBAT_MASTER_ONLY_ERROR };
+      return errMaster();
     }
     out.defenderStatBoosts = modsRes.modifiers;
   }
@@ -1583,20 +1557,8 @@ export function sanitizePlayerCombatHitPayload(
 ):
   | { ok: true; payload: CombatHitResolutionPayload }
   | { ok: false; errorMessage: string } {
-  if (
-    !isPlainObject(payload as unknown) ||
-    hasForbiddenPrototypeKeys(payload as unknown as Record<string, unknown>)
-  ) {
-    return { ok: false, errorMessage: PLAYER_COMBAT_MASTER_ONLY_ERROR };
-  }
-  if (!isBattleActiveInRoomDoc(context.roomDoc)) {
-    return { ok: false, errorMessage: PLAYER_COMBAT_MASTER_ONLY_ERROR };
-  }
-  if (
-    !isPlayerActiveBattleParticipantInRoomDoc(context.roomDoc, context.playerId)
-  ) {
-    return { ok: false, errorMessage: PLAYER_COMBAT_OWNERSHIP_ONLY_ERROR };
-  }
+  const ctxErr = validatePlayerCombatContextAndPayload(context, payload);
+  if (ctxErr) return ctxErr;
 
   const requestedWeathers = [
     payload.weather,
@@ -1605,7 +1567,7 @@ export function sanitizePlayerCombatHitPayload(
   for (const requestedWeather of requestedWeathers) {
     if (requestedWeather === undefined || requestedWeather === null) continue;
     if (!VALID_WEATHER_IDS.has(requestedWeather)) {
-      return { ok: false, errorMessage: PLAYER_COMBAT_MASTER_ONLY_ERROR };
+      return errMaster();
     }
     const weatherOverwrite = canOverwriteWeather(
       context.roomDoc?.weather,
@@ -1613,7 +1575,7 @@ export function sanitizePlayerCombatHitPayload(
       { masterOverride: false },
     );
     if (!weatherOverwrite.allowed) {
-      return { ok: false, errorMessage: PLAYER_COMBAT_MASTER_ONLY_ERROR };
+      return errMaster();
     }
   }
 
@@ -1634,12 +1596,12 @@ export function sanitizePlayerCombatHitPayload(
       payload.attackerSide !== 'attacker' &&
       payload.attackerSide !== 'defender'
     ) {
-      return { ok: false, errorMessage: PLAYER_COMBAT_MASTER_ONLY_ERROR };
+      return errMaster();
     }
     const ownsRequestedSide =
       payload.attackerSide === 'attacker' ? ownsAttackerSlot : ownsDefenderSlot;
     if (!ownsRequestedSide) {
-      return { ok: false, errorMessage: PLAYER_COMBAT_OWNERSHIP_ONLY_ERROR };
+      return errOwner();
     }
     sanitizedAttackerSide = payload.attackerSide;
   }
@@ -1664,11 +1626,11 @@ export function sanitizePlayerCombatHitPayload(
       payload.move.id.trim().length === 0 ||
       payload.move.id.length > 80
     ) {
-      return { ok: false, errorMessage: PLAYER_COMBAT_MASTER_ONLY_ERROR };
+      return errMaster();
     }
     const normalizedPayloadMoveId = payload.move.id.trim().toLowerCase();
     if (liveSelectedMoveId && normalizedPayloadMoveId !== liveSelectedMoveId) {
-      return { ok: false, errorMessage: PLAYER_COMBAT_MASTER_ONLY_ERROR };
+      return errMaster();
     }
     activeMoveId = normalizedPayloadMoveId;
     sanitizedMove = payload.move;
@@ -1678,7 +1640,7 @@ export function sanitizePlayerCombatHitPayload(
   if (payload.liveBattlePatch !== undefined) {
     const lbRes = sanitizePlayerLiveBattlePatch(payload.liveBattlePatch);
     if (!lbRes.ok) {
-      return { ok: false, errorMessage: PLAYER_COMBAT_MASTER_ONLY_ERROR };
+      return errMaster();
     }
     sanitizedLiveBattlePatch = lbRes.liveBattlePatch;
   }
@@ -1691,7 +1653,7 @@ export function sanitizePlayerCombatHitPayload(
         payload.arenaPatch as unknown as Record<string, unknown>,
       )
     ) {
-      return { ok: false, errorMessage: PLAYER_COMBAT_MASTER_ONLY_ERROR };
+      return errMaster();
     }
     const nextPatch: Partial<ArenaState> = {};
     for (const key of Object.getOwnPropertyNames(
@@ -1704,60 +1666,60 @@ export function sanitizePlayerCombatHitPayload(
         continue;
       }
       if (!PLAYER_ALLOWED_COMBAT_ARENA_PATCH_KEYS.has(key)) {
-        return { ok: false, errorMessage: PLAYER_COMBAT_MASTER_ONLY_ERROR };
+        return errMaster();
       }
       if (key === 'battlefield') {
         if (!isPlainObject(value as unknown)) {
-          return { ok: false, errorMessage: PLAYER_COMBAT_MASTER_ONLY_ERROR };
+          return errMaster();
         }
         const bfRes = sanitizePlayerCombatBattlefield(
           context,
           value as BattlefieldState,
         );
         if (!bfRes.ok) {
-          return { ok: false, errorMessage: PLAYER_COMBAT_MASTER_ONLY_ERROR };
+          return errMaster();
         }
         nextPatch.battlefield = bfRes.battlefield;
       } else if (key === 'attackerModifiers') {
         if (!ownsAttackerSlot) {
-          return { ok: false, errorMessage: PLAYER_COMBAT_OWNERSHIP_ONLY_ERROR };
+          return errOwner();
         }
         const modsRes = sanitizePlayerStatModifiers(value);
         if (!modsRes.ok) {
-          return { ok: false, errorMessage: PLAYER_COMBAT_MASTER_ONLY_ERROR };
+          return errMaster();
         }
         nextPatch.attackerModifiers = modsRes.modifiers;
       } else if (key === 'attackerModifierChannels') {
         if (!ownsAttackerSlot) {
-          return { ok: false, errorMessage: PLAYER_COMBAT_OWNERSHIP_ONLY_ERROR };
+          return errOwner();
         }
         const chanRes = sanitizePlayerStatModifierChannels(value);
         if (!chanRes.ok) {
-          return { ok: false, errorMessage: PLAYER_COMBAT_MASTER_ONLY_ERROR };
+          return errMaster();
         }
         nextPatch.attackerModifierChannels = chanRes.channels;
       } else if (key === 'attackerActionNumber') {
         if (!ownsAttackerSlot) {
-          return { ok: false, errorMessage: PLAYER_COMBAT_OWNERSHIP_ONLY_ERROR };
+          return errOwner();
         }
         const actionNum = sanitizeNonNegativeIntInRange(
           value,
           MAX_PLAYER_ACTION_NUMBER,
         );
         if (actionNum === null || actionNum < 1) {
-          return { ok: false, errorMessage: PLAYER_COMBAT_MASTER_ONLY_ERROR };
+          return errMaster();
         }
         nextPatch.attackerActionNumber = actionNum;
       } else if (key === 'defenderActionNumber') {
         if (!ownsDefenderSlot) {
-          return { ok: false, errorMessage: PLAYER_COMBAT_OWNERSHIP_ONLY_ERROR };
+          return errOwner();
         }
         const actionNum = sanitizeNonNegativeIntInRange(
           value,
           MAX_PLAYER_ACTION_NUMBER,
         );
         if (actionNum === null || actionNum < 1) {
-          return { ok: false, errorMessage: PLAYER_COMBAT_MASTER_ONLY_ERROR };
+          return errMaster();
         }
         nextPatch.defenderActionNumber = actionNum;
       }
@@ -1773,7 +1735,7 @@ export function sanitizePlayerCombatHitPayload(
   if (payload.attackerPokemon) {
     const res = sanitizePlayerCombatPokemon(context, payload.attackerPokemon);
     if (!res.ok) {
-      return { ok: false, errorMessage: PLAYER_COMBAT_OWNERSHIP_ONLY_ERROR };
+      return errOwner();
     }
     sanitizedAttacker = res.pokemon;
     if (
@@ -1788,7 +1750,7 @@ export function sanitizePlayerCombatHitPayload(
   if (payload.defenderPokemon) {
     const res = sanitizePlayerCombatPokemon(context, payload.defenderPokemon);
     if (!res.ok) {
-      return { ok: false, errorMessage: PLAYER_COMBAT_OWNERSHIP_ONLY_ERROR };
+      return errOwner();
     }
     sanitizedDefender = res.pokemon;
     if (
@@ -1802,13 +1764,13 @@ export function sanitizePlayerCombatHitPayload(
   let sanitizedExtra: PokemonInstance[] | undefined;
   if (payload.extraUpdatedPokemons !== undefined) {
     if (!Array.isArray(payload.extraUpdatedPokemons)) {
-      return { ok: false, errorMessage: PLAYER_COMBAT_OWNERSHIP_ONLY_ERROR };
+      return errOwner();
     }
     const nextExtra: PokemonInstance[] = [];
     for (const mon of payload.extraUpdatedPokemons) {
       const res = sanitizePlayerCombatPokemon(context, mon);
       if (!res.ok) {
-        return { ok: false, errorMessage: PLAYER_COMBAT_OWNERSHIP_ONLY_ERROR };
+        return errOwner();
       }
       nextExtra.push(res.pokemon);
       if (
@@ -1822,7 +1784,7 @@ export function sanitizePlayerCombatHitPayload(
   }
 
   if (!hasOwnedCombatant) {
-    return { ok: false, errorMessage: PLAYER_COMBAT_OWNERSHIP_ONLY_ERROR };
+    return errOwner();
   }
 
   let authoritativeDefenderHeldItem = sanitizedDefender?.heldItem;
@@ -1875,7 +1837,7 @@ export function sanitizePlayerCombatHitPayload(
   if (payload.attackerStatChanges !== undefined) {
     const modsRes = sanitizePlayerStatModifiers(payload.attackerStatChanges);
     if (!modsRes.ok) {
-      return { ok: false, errorMessage: PLAYER_COMBAT_MASTER_ONLY_ERROR };
+      return errMaster();
     }
     sanitizedAttackerStatChanges = modsRes.modifiers;
   }
@@ -1884,7 +1846,7 @@ export function sanitizePlayerCombatHitPayload(
   if (payload.defenderStatChanges !== undefined) {
     const modsRes = sanitizePlayerStatModifiers(payload.defenderStatChanges);
     if (!modsRes.ok) {
-      return { ok: false, errorMessage: PLAYER_COMBAT_MASTER_ONLY_ERROR };
+      return errMaster();
     }
     sanitizedDefenderStatChanges = modsRes.modifiers;
   }
@@ -1898,154 +1860,53 @@ export function sanitizePlayerCombatHitPayload(
     sanitizedLogEntries = logRes.logEntries;
   }
 
-  let sanitizedNextTerrain: TerrainId | undefined;
-  if (payload.nextTerrain !== undefined) {
-    if (
-      typeof payload.nextTerrain !== 'string' ||
-      !VALID_TERRAIN_IDS.has(payload.nextTerrain)
-    ) {
-      return { ok: false, errorMessage: PLAYER_COMBAT_MASTER_ONLY_ERROR };
+  const sanitizedScalarFields: Partial<CombatHitResolutionPayload> = {};
+  for (const [k, validSet] of [
+    ['nextTerrain', VALID_TERRAIN_IDS],
+    ['addAttackerScreen', VALID_SCREEN_IDS],
+    ['addDefenderHazard', VALID_HAZARD_IDS],
+  ] as const) {
+    const v = payload[k];
+    if (v !== undefined) {
+      if (typeof v !== 'string' || !(validSet as ReadonlySet<string>).has(v)) {
+        return errMaster();
+      }
+      (sanitizedScalarFields as Record<string, unknown>)[k] = v;
     }
-    sanitizedNextTerrain = payload.nextTerrain;
   }
-
-  let sanitizedTerrainRoundsLeft: number | undefined;
-  if (payload.terrainRoundsLeft !== undefined) {
-    const val = sanitizeNonNegativeIntInRange(
-      payload.terrainRoundsLeft,
-      MAX_PLAYER_EFFECT_ROUNDS,
-    );
-    if (val === null) {
-      return { ok: false, errorMessage: PLAYER_COMBAT_MASTER_ONLY_ERROR };
+  for (const [k, max] of [
+    ['terrainRoundsLeft', MAX_PLAYER_EFFECT_ROUNDS],
+    ['screenRoundsLeft', MAX_PLAYER_EFFECT_ROUNDS],
+    ['weatherRoundsLeft', MAX_PLAYER_EFFECT_ROUNDS],
+    ['netDamage', 500],
+    ['defenderHpBeforeHit', 500],
+    ['defenderMaxHp', 500],
+    ['attackerMaxHp', 500],
+  ] as const) {
+    if (payload[k] !== undefined) {
+      const val = sanitizeNonNegativeIntInRange(payload[k], max);
+      if (val === null) return errMaster();
+      sanitizedScalarFields[k] = val;
     }
-    sanitizedTerrainRoundsLeft = val;
   }
-
-  let sanitizedAddAttackerScreen: ScreenId | undefined;
-  if (payload.addAttackerScreen !== undefined) {
-    if (
-      typeof payload.addAttackerScreen !== 'string' ||
-      !VALID_SCREEN_IDS.has(payload.addAttackerScreen)
-    ) {
-      return { ok: false, errorMessage: PLAYER_COMBAT_MASTER_ONLY_ERROR };
-    }
-    sanitizedAddAttackerScreen = payload.addAttackerScreen;
-  }
-
-  let sanitizedScreenRoundsLeft: number | undefined;
-  if (payload.screenRoundsLeft !== undefined) {
-    const val = sanitizeNonNegativeIntInRange(
-      payload.screenRoundsLeft,
-      MAX_PLAYER_EFFECT_ROUNDS,
-    );
-    if (val === null) {
-      return { ok: false, errorMessage: PLAYER_COMBAT_MASTER_ONLY_ERROR };
-    }
-    sanitizedScreenRoundsLeft = val;
-  }
-
-  let sanitizedAddDefenderHazard: EntryHazardId | undefined;
-  if (payload.addDefenderHazard !== undefined) {
-    if (
-      typeof payload.addDefenderHazard !== 'string' ||
-      !VALID_HAZARD_IDS.has(payload.addDefenderHazard)
-    ) {
-      return { ok: false, errorMessage: PLAYER_COMBAT_MASTER_ONLY_ERROR };
-    }
-    sanitizedAddDefenderHazard = payload.addDefenderHazard;
-  }
-
-  let sanitizedWeatherRoundsLeft: number | undefined;
-  if (payload.weatherRoundsLeft !== undefined) {
-    const val = sanitizeNonNegativeIntInRange(
-      payload.weatherRoundsLeft,
-      MAX_PLAYER_EFFECT_ROUNDS,
-    );
-    if (val === null) {
-      return { ok: false, errorMessage: PLAYER_COMBAT_MASTER_ONLY_ERROR };
-    }
-    sanitizedWeatherRoundsLeft = val;
-  }
-
-  let sanitizedClearPendingReaction: boolean | undefined;
   if (payload.clearPendingReaction !== undefined) {
-    if (typeof payload.clearPendingReaction !== 'boolean') {
-      return { ok: false, errorMessage: PLAYER_COMBAT_MASTER_ONLY_ERROR };
-    }
-    sanitizedClearPendingReaction = payload.clearPendingReaction;
+    if (typeof payload.clearPendingReaction !== 'boolean') return errMaster();
+    sanitizedScalarFields.clearPendingReaction = payload.clearPendingReaction;
   }
-
-  let sanitizedNetDamage: number | undefined;
-  if (payload.netDamage !== undefined) {
-    const val = sanitizeNonNegativeIntInRange(payload.netDamage, 500);
-    if (val === null) {
-      return { ok: false, errorMessage: PLAYER_COMBAT_MASTER_ONLY_ERROR };
-    }
-    sanitizedNetDamage = val;
-  }
-
-  let sanitizedDefenderHpBeforeHit: number | undefined;
-  if (payload.defenderHpBeforeHit !== undefined) {
-    const val = sanitizeNonNegativeIntInRange(payload.defenderHpBeforeHit, 500);
-    if (val === null) {
-      return { ok: false, errorMessage: PLAYER_COMBAT_MASTER_ONLY_ERROR };
-    }
-    sanitizedDefenderHpBeforeHit = val;
-  }
-
-  let sanitizedDefenderMaxHp: number | undefined;
-  if (payload.defenderMaxHp !== undefined) {
-    const val = sanitizeNonNegativeIntInRange(payload.defenderMaxHp, 500);
-    if (val === null) {
-      return { ok: false, errorMessage: PLAYER_COMBAT_MASTER_ONLY_ERROR };
-    }
-    sanitizedDefenderMaxHp = val;
-  }
-
-  let sanitizedAttackerMaxHp: number | undefined;
-  if (payload.attackerMaxHp !== undefined) {
-    const val = sanitizeNonNegativeIntInRange(payload.attackerMaxHp, 500);
-    if (val === null) {
-      return { ok: false, errorMessage: PLAYER_COMBAT_MASTER_ONLY_ERROR };
-    }
-    sanitizedAttackerMaxHp = val;
-  }
-
-  let sanitizedDefenseMode: CombatHitResolutionPayload['defenseMode'];
   if (payload.defenseMode !== undefined) {
-    if (
-      payload.defenseMode !== 'videogame' &&
-      payload.defenseMode !== 'tabletop'
-    ) {
-      return { ok: false, errorMessage: PLAYER_COMBAT_MASTER_ONLY_ERROR };
+    if (payload.defenseMode !== 'videogame' && payload.defenseMode !== 'tabletop') {
+      return errMaster();
     }
-    sanitizedDefenseMode = payload.defenseMode;
+    sanitizedScalarFields.defenseMode = payload.defenseMode;
   }
-
-  let sanitizedAttackerSpecies: CombatHitResolutionPayload['attackerSpecies'];
-  if (payload.attackerSpecies !== undefined) {
-    if (
-      !isPlainObject(payload.attackerSpecies as unknown) ||
-      hasForbiddenPrototypeKeys(
-        payload.attackerSpecies as unknown as Record<string, unknown>,
-      )
-    ) {
-      return { ok: false, errorMessage: PLAYER_COMBAT_MASTER_ONLY_ERROR };
+  for (const k of ['attackerSpecies', 'defenderSpecies'] as const) {
+    const v = payload[k];
+    if (v !== undefined) {
+      if (!isPlainObject(v as unknown) || hasForbiddenPrototypeKeys(v as unknown as Record<string, unknown>)) {
+        return errMaster();
+      }
+      sanitizedScalarFields[k] = v;
     }
-    sanitizedAttackerSpecies = payload.attackerSpecies;
-  }
-
-  let sanitizedDefenderSpecies: CombatHitResolutionPayload['defenderSpecies'];
-  if (payload.defenderSpecies !== undefined) {
-    if (
-      !isPlainObject(payload.defenderSpecies as unknown) ||
-      hasForbiddenPrototypeKeys(
-        payload.defenderSpecies as unknown as Record<string, unknown>,
-      )
-    ) {
-      return { ok: false, errorMessage: PLAYER_COMBAT_MASTER_ONLY_ERROR };
-    }
-    sanitizedDefenderSpecies = payload.defenderSpecies;
   }
 
   // Strip client-supplied itemsMap on player combat hit payloads so untrusted
@@ -2053,6 +1914,7 @@ export function sanitizePlayerCombatHitPayload(
   // and berry fallbacks remain authoritative.
 
   const sanitizedPayload: CombatHitResolutionPayload = {
+    ...sanitizedScalarFields,
     ...(sanitizedAttacker !== undefined
       ? { attackerPokemon: sanitizedAttacker }
       : {}),
@@ -2065,9 +1927,6 @@ export function sanitizePlayerCombatHitPayload(
     ...(sanitizedArenaPatch !== undefined
       ? { arenaPatch: sanitizedArenaPatch }
       : {}),
-    ...(sanitizedClearPendingReaction !== undefined
-      ? { clearPendingReaction: sanitizedClearPendingReaction }
-      : {}),
     ...(sanitizedLogEntries !== undefined
       ? { logEntries: sanitizedLogEntries }
       : {}),
@@ -2076,50 +1935,11 @@ export function sanitizePlayerCombatHitPayload(
       ? { liveBattlePatch: sanitizedLiveBattlePatch }
       : {}),
     ...(sanitizedMove !== undefined ? { move: sanitizedMove } : {}),
-    ...(sanitizedNetDamage !== undefined
-      ? { netDamage: sanitizedNetDamage }
-      : {}),
-    ...(sanitizedDefenderHpBeforeHit !== undefined
-      ? { defenderHpBeforeHit: sanitizedDefenderHpBeforeHit }
-      : {}),
-    ...(sanitizedDefenderMaxHp !== undefined
-      ? { defenderMaxHp: sanitizedDefenderMaxHp }
-      : {}),
-    ...(sanitizedAttackerMaxHp !== undefined
-      ? { attackerMaxHp: sanitizedAttackerMaxHp }
-      : {}),
-    ...(sanitizedAttackerSpecies !== undefined
-      ? { attackerSpecies: sanitizedAttackerSpecies }
-      : {}),
-    ...(sanitizedDefenderSpecies !== undefined
-      ? { defenderSpecies: sanitizedDefenderSpecies }
-      : {}),
-    ...(sanitizedDefenseMode !== undefined
-      ? { defenseMode: sanitizedDefenseMode }
-      : {}),
     ...(sanitizedDamageResult !== undefined
       ? { damageResult: sanitizedDamageResult }
       : {}),
     ...(sanitizedPostMoveEffects !== undefined
       ? { postMoveEffects: sanitizedPostMoveEffects }
-      : {}),
-    ...(sanitizedNextTerrain !== undefined
-      ? { nextTerrain: sanitizedNextTerrain }
-      : {}),
-    ...(sanitizedTerrainRoundsLeft !== undefined
-      ? { terrainRoundsLeft: sanitizedTerrainRoundsLeft }
-      : {}),
-    ...(sanitizedAddAttackerScreen !== undefined
-      ? { addAttackerScreen: sanitizedAddAttackerScreen }
-      : {}),
-    ...(sanitizedScreenRoundsLeft !== undefined
-      ? { screenRoundsLeft: sanitizedScreenRoundsLeft }
-      : {}),
-    ...(sanitizedAddDefenderHazard !== undefined
-      ? { addDefenderHazard: sanitizedAddDefenderHazard }
-      : {}),
-    ...(sanitizedWeatherRoundsLeft !== undefined
-      ? { weatherRoundsLeft: sanitizedWeatherRoundsLeft }
       : {}),
     ...(sanitizedAttackerStatChanges !== undefined
       ? { attackerStatChanges: sanitizedAttackerStatChanges }
@@ -2144,22 +1964,10 @@ export function sanitizePlayerCombatantSwitchPayload(
 ):
   | { ok: true; payload: CombatantSwitchPayload }
   | { ok: false; errorMessage: string } {
-  if (
-    !isPlainObject(payload) ||
-    hasForbiddenPrototypeKeys(payload as unknown as Record<string, unknown>)
-  ) {
-    return { ok: false, errorMessage: PLAYER_COMBAT_MASTER_ONLY_ERROR };
-  }
-  if (!isBattleActiveInRoomDoc(context.roomDoc)) {
-    return { ok: false, errorMessage: PLAYER_COMBAT_MASTER_ONLY_ERROR };
-  }
-  if (
-    !isPlayerActiveBattleParticipantInRoomDoc(context.roomDoc, context.playerId)
-  ) {
-    return { ok: false, errorMessage: PLAYER_COMBAT_OWNERSHIP_ONLY_ERROR };
-  }
+  const ctxErr = validatePlayerCombatContextAndPayload(context, payload);
+  if (ctxErr) return ctxErr;
   if (payload.side !== 'attacker' && payload.side !== 'defender') {
-    return { ok: false, errorMessage: PLAYER_COMBAT_MASTER_ONLY_ERROR };
+    return errMaster();
   }
   const currentSlotRefId =
     payload.side === 'attacker'
@@ -2173,7 +1981,7 @@ export function sanitizePlayerCombatantSwitchPayload(
       currentSlotRefId,
     )
   ) {
-    return { ok: false, errorMessage: PLAYER_COMBAT_OWNERSHIP_ONLY_ERROR };
+    return errOwner();
   }
   if (payload.outgoingRefId !== undefined && payload.outgoingRefId !== null) {
     if (
@@ -2185,7 +1993,7 @@ export function sanitizePlayerCombatantSwitchPayload(
         payload.outgoingRefId,
       )
     ) {
-      return { ok: false, errorMessage: PLAYER_COMBAT_OWNERSHIP_ONLY_ERROR };
+      return errOwner();
     }
   }
   if (
@@ -2196,17 +2004,17 @@ export function sanitizePlayerCombatantSwitchPayload(
       payload.nextRefId,
     )
   ) {
-    return { ok: false, errorMessage: PLAYER_COMBAT_OWNERSHIP_ONLY_ERROR };
+    return errOwner();
   }
 
   let sanitizedBattlefieldPatch: Partial<BattlefieldState> | undefined;
   if (payload.battlefieldPatch !== undefined) {
     if (!isPlainObject(payload.battlefieldPatch)) {
-      return { ok: false, errorMessage: PLAYER_COMBAT_MASTER_ONLY_ERROR };
+      return errMaster();
     }
     const ownKeys = Object.getOwnPropertyNames(payload.battlefieldPatch);
     if (ownKeys.some((k) => FORBIDDEN_LIVE_BATTLE_PATCH_KEYS.has(k))) {
-      return { ok: false, errorMessage: PLAYER_COMBAT_MASTER_ONLY_ERROR };
+      return errMaster();
     }
     const definedKeys = ownKeys.filter(
       (k) => payload.battlefieldPatch![k as keyof BattlefieldState] !== undefined,
@@ -2218,7 +2026,7 @@ export function sanitizePlayerCombatantSwitchPayload(
         payload.battlefieldPatch,
       )
     ) {
-      return { ok: false, errorMessage: PLAYER_COMBAT_MASTER_ONLY_ERROR };
+      return errMaster();
     }
     const nextPatch: Partial<BattlefieldState> = {};
     for (const key of definedKeys) {
@@ -2251,7 +2059,7 @@ export function sanitizePlayerCombatantSwitchPayload(
       !outRes.owned ||
       outRes.pokemon.instanceId !== expectedOutgoingInstanceId
     ) {
-      return { ok: false, errorMessage: PLAYER_COMBAT_OWNERSHIP_ONLY_ERROR };
+      return errOwner();
     }
     sanitizedOutgoing = outRes.pokemon;
   }
@@ -2268,7 +2076,7 @@ export function sanitizePlayerCombatantSwitchPayload(
       !inRes.owned ||
       inRes.pokemon.instanceId !== expectedIncomingInstanceId
     ) {
-      return { ok: false, errorMessage: PLAYER_COMBAT_OWNERSHIP_ONLY_ERROR };
+      return errOwner();
     }
     sanitizedIncoming = inRes.pokemon;
   }
@@ -2277,7 +2085,7 @@ export function sanitizePlayerCombatantSwitchPayload(
   if (payload.liveBattlePatch !== undefined) {
     const lbRes = sanitizePlayerLiveBattlePatch(payload.liveBattlePatch);
     if (!lbRes.ok) {
-      return { ok: false, errorMessage: PLAYER_COMBAT_MASTER_ONLY_ERROR };
+      return errMaster();
     }
     sanitizedLiveBattlePatch = lbRes.liveBattlePatch;
   }
@@ -2292,19 +2100,19 @@ export function sanitizePlayerCombatantSwitchPayload(
   }
 
   if (payload.isPivot !== undefined && typeof payload.isPivot !== 'boolean') {
-    return { ok: false, errorMessage: PLAYER_COMBAT_MASTER_ONLY_ERROR };
+    return errMaster();
   }
   if (
     payload.passesStatBoosts !== undefined &&
     typeof payload.passesStatBoosts !== 'boolean'
   ) {
-    return { ok: false, errorMessage: PLAYER_COMBAT_MASTER_ONLY_ERROR };
+    return errMaster();
   }
   if (
     payload.clearPendingReaction !== undefined &&
     typeof payload.clearPendingReaction !== 'boolean'
   ) {
-    return { ok: false, errorMessage: PLAYER_COMBAT_MASTER_ONLY_ERROR };
+    return errMaster();
   }
 
   let sanitizedIncomingDexModifierDelta: number | undefined;
@@ -2313,7 +2121,7 @@ export function sanitizePlayerCombatantSwitchPayload(
       payload.incomingDexModifierDelta !== -1 &&
       payload.incomingDexModifierDelta !== 0
     ) {
-      return { ok: false, errorMessage: PLAYER_COMBAT_MASTER_ONLY_ERROR };
+      return errMaster();
     }
     sanitizedIncomingDexModifierDelta = payload.incomingDexModifierDelta;
   }
@@ -2325,7 +2133,7 @@ export function sanitizePlayerCombatantSwitchPayload(
       MAX_PLAYER_ACTION_NUMBER,
     );
     if (actionNum === null || actionNum < 1) {
-      return { ok: false, errorMessage: PLAYER_COMBAT_MASTER_ONLY_ERROR };
+      return errMaster();
     }
     sanitizedNextActionNumber = actionNum;
   }
@@ -2429,23 +2237,11 @@ export function sanitizePlayerMultiTargetCombatHitPayload(
 ):
   | { ok: true; payload: MultiTargetCombatHitPayload }
   | { ok: false; errorMessage: string } {
-  if (
-    !isPlainObject(payload) ||
-    hasForbiddenPrototypeKeys(payload as unknown as Record<string, unknown>)
-  ) {
-    return { ok: false, errorMessage: PLAYER_COMBAT_MASTER_ONLY_ERROR };
-  }
-  if (!isBattleActiveInRoomDoc(context.roomDoc)) {
-    return { ok: false, errorMessage: PLAYER_COMBAT_MASTER_ONLY_ERROR };
-  }
-  if (
-    !isPlayerActiveBattleParticipantInRoomDoc(context.roomDoc, context.playerId)
-  ) {
-    return { ok: false, errorMessage: PLAYER_COMBAT_OWNERSHIP_ONLY_ERROR };
-  }
+  const ctxErr = validatePlayerCombatContextAndPayload(context, payload);
+  if (ctxErr) return ctxErr;
   if (payload.weather !== undefined) {
     if (!VALID_WEATHER_IDS.has(payload.weather)) {
-      return { ok: false, errorMessage: PLAYER_COMBAT_MASTER_ONLY_ERROR };
+      return errMaster();
     }
     const weatherOverwrite = canOverwriteWeather(
       context.roomDoc?.weather,
@@ -2453,7 +2249,7 @@ export function sanitizePlayerMultiTargetCombatHitPayload(
       { masterOverride: false },
     );
     if (!weatherOverwrite.allowed) {
-      return { ok: false, errorMessage: PLAYER_COMBAT_MASTER_ONLY_ERROR };
+      return errMaster();
     }
   }
 
@@ -2461,7 +2257,7 @@ export function sanitizePlayerMultiTargetCombatHitPayload(
   if (payload.liveBattlePatch !== undefined) {
     const lbRes = sanitizePlayerLiveBattlePatch(payload.liveBattlePatch);
     if (!lbRes.ok) {
-      return { ok: false, errorMessage: PLAYER_COMBAT_MASTER_ONLY_ERROR };
+      return errMaster();
     }
     sanitizedLiveBattlePatch = lbRes.liveBattlePatch;
   }
@@ -2475,11 +2271,11 @@ export function sanitizePlayerMultiTargetCombatHitPayload(
     ) ||
     !isActiveArenaCombatantRefInRoomDoc(context.roomDoc, payload.attackerRefId)
   ) {
-    return { ok: false, errorMessage: PLAYER_COMBAT_OWNERSHIP_ONLY_ERROR };
+    return errOwner();
   }
 
   if (!Array.isArray(payload.targetResolutions)) {
-    return { ok: false, errorMessage: PLAYER_COMBAT_OWNERSHIP_ONLY_ERROR };
+    return errOwner();
   }
 
   let sanitizedBattlefieldPatch: Partial<BattlefieldState> | undefined;
@@ -2489,7 +2285,7 @@ export function sanitizePlayerMultiTargetCombatHitPayload(
       payload.battlefieldPatch,
     );
     if (!bfRes.ok) {
-      return { ok: false, errorMessage: PLAYER_COMBAT_MASTER_ONLY_ERROR };
+      return errMaster();
     }
     sanitizedBattlefieldPatch = bfRes.battlefield;
   }
@@ -2500,7 +2296,7 @@ export function sanitizePlayerMultiTargetCombatHitPayload(
     payload.attackerRefId,
   )?.pokemon;
   if (!existingAttacker) {
-    return { ok: false, errorMessage: PLAYER_COMBAT_OWNERSHIP_ONLY_ERROR };
+    return errOwner();
   }
 
   let sanitizedAttacker: PokemonInstance | undefined;
@@ -2510,7 +2306,7 @@ export function sanitizePlayerMultiTargetCombatHitPayload(
       (payload.updatedAttacker.instanceId !== undefined &&
         payload.updatedAttacker.instanceId !== existingAttacker.instanceId)
     ) {
-      return { ok: false, errorMessage: PLAYER_COMBAT_OWNERSHIP_ONLY_ERROR };
+      return errOwner();
     }
     const res = sanitizePlayerCombatPokemon(
       context,
@@ -2522,7 +2318,7 @@ export function sanitizePlayerMultiTargetCombatHitPayload(
       !res.owned ||
       res.pokemon.instanceId !== existingAttacker.instanceId
     ) {
-      return { ok: false, errorMessage: PLAYER_COMBAT_OWNERSHIP_ONLY_ERROR };
+      return errOwner();
     }
     sanitizedAttacker = res.pokemon;
   } else if (payload.attackerPatch !== undefined) {
@@ -2532,13 +2328,13 @@ export function sanitizePlayerMultiTargetCombatHitPayload(
         payload.attackerPatch as unknown as Record<string, unknown>,
       )
     ) {
-      return { ok: false, errorMessage: PLAYER_COMBAT_MASTER_ONLY_ERROR };
+      return errMaster();
     }
     if (
       'instanceId' in payload.attackerPatch &&
       payload.attackerPatch.instanceId !== existingAttacker.instanceId
     ) {
-      return { ok: false, errorMessage: PLAYER_COMBAT_OWNERSHIP_ONLY_ERROR };
+      return errOwner();
     }
     const mergedAttackerCandidate: PokemonInstance = {
       ...existingAttacker,
@@ -2555,7 +2351,7 @@ export function sanitizePlayerMultiTargetCombatHitPayload(
       !res.owned ||
       res.pokemon.instanceId !== existingAttacker.instanceId
     ) {
-      return { ok: false, errorMessage: PLAYER_COMBAT_OWNERSHIP_ONLY_ERROR };
+      return errOwner();
     }
     sanitizedAttacker = res.pokemon;
   }
@@ -2568,11 +2364,11 @@ export function sanitizePlayerMultiTargetCombatHitPayload(
   let sanitizedAttackerStatModifiers: StatModifiers | undefined;
   if (payload.attackerStatModifiers !== undefined) {
     if (!activeSelectedMoveId) {
-      return { ok: false, errorMessage: PLAYER_COMBAT_MASTER_ONLY_ERROR };
+      return errMaster();
     }
     const modsRes = sanitizePlayerStatModifiers(payload.attackerStatModifiers);
     if (!modsRes.ok) {
-      return { ok: false, errorMessage: PLAYER_COMBAT_MASTER_ONLY_ERROR };
+      return errMaster();
     }
     sanitizedAttackerStatModifiers = modsRes.modifiers;
   }
@@ -2586,7 +2382,7 @@ export function sanitizePlayerMultiTargetCombatHitPayload(
       typeof target.targetRefId !== 'string' ||
       !isPokemonRefAllowedForPlayerInRoomDoc(context, target.targetRefId)
     ) {
-      return { ok: false, errorMessage: PLAYER_COMBAT_OWNERSHIP_ONLY_ERROR };
+      return errOwner();
     }
     let sanitizedTargetPokemon: PokemonInstance | undefined;
     if (target.updatedPokemon !== undefined) {
@@ -2600,7 +2396,7 @@ export function sanitizePlayerMultiTargetCombatHitPayload(
         (target.updatedPokemon.instanceId !== undefined &&
           target.updatedPokemon.instanceId !== existingTarget.instanceId)
       ) {
-        return { ok: false, errorMessage: PLAYER_COMBAT_OWNERSHIP_ONLY_ERROR };
+        return errOwner();
       }
       const res = sanitizePlayerCombatPokemon(
         context,
@@ -2608,7 +2404,7 @@ export function sanitizePlayerMultiTargetCombatHitPayload(
         target.targetRefId,
       );
       if (!res.ok || res.pokemon.instanceId !== existingTarget.instanceId) {
-        return { ok: false, errorMessage: PLAYER_COMBAT_OWNERSHIP_ONLY_ERROR };
+        return errOwner();
       }
       sanitizedTargetPokemon = res.pokemon;
     }
@@ -2616,11 +2412,11 @@ export function sanitizePlayerMultiTargetCombatHitPayload(
     let sanitizedTargetMods: StatModifiers | undefined;
     if (target.statModifiers !== undefined) {
       if (!activeSelectedMoveId) {
-        return { ok: false, errorMessage: PLAYER_COMBAT_MASTER_ONLY_ERROR };
+        return errMaster();
       }
       const modsRes = sanitizePlayerStatModifiers(target.statModifiers);
       if (!modsRes.ok) {
-        return { ok: false, errorMessage: PLAYER_COMBAT_MASTER_ONLY_ERROR };
+        return errMaster();
       }
       sanitizedTargetMods = modsRes.modifiers;
     }
@@ -2630,13 +2426,13 @@ export function sanitizePlayerMultiTargetCombatHitPayload(
         ? 0
         : sanitizeNonNegativeIntInRange(target.damageDealt, 500);
     if (damageDealt === null) {
-      return { ok: false, errorMessage: PLAYER_COMBAT_MASTER_ONLY_ERROR };
+      return errMaster();
     }
     if (
       target.koTriggered !== undefined &&
       typeof target.koTriggered !== 'boolean'
     ) {
-      return { ok: false, errorMessage: PLAYER_COMBAT_MASTER_ONLY_ERROR };
+      return errMaster();
     }
     const koTriggered = Boolean(target.koTriggered);
     if (koTriggered) koCount += 1;
@@ -2645,25 +2441,25 @@ export function sanitizePlayerMultiTargetCombatHitPayload(
       target.dodgedOrBlocked !== undefined &&
       typeof target.dodgedOrBlocked !== 'boolean'
     ) {
-      return { ok: false, errorMessage: PLAYER_COMBAT_MASTER_ONLY_ERROR };
+      return errMaster();
     }
     if (
       target.absorbedByAbility !== undefined &&
       typeof target.absorbedByAbility !== 'boolean'
     ) {
-      return { ok: false, errorMessage: PLAYER_COMBAT_MASTER_ONLY_ERROR };
+      return errMaster();
     }
     if (
       target.targetOwnerId !== undefined &&
       typeof target.targetOwnerId !== 'string'
     ) {
-      return { ok: false, errorMessage: PLAYER_COMBAT_MASTER_ONLY_ERROR };
+      return errMaster();
     }
     if (
       target.abilityBoostSummary !== undefined &&
       typeof target.abilityBoostSummary !== 'string'
     ) {
-      return { ok: false, errorMessage: PLAYER_COMBAT_MASTER_ONLY_ERROR };
+      return errMaster();
     }
 
     sanitizedTargets.push({
@@ -2698,7 +2494,7 @@ export function sanitizePlayerMultiTargetCombatHitPayload(
       Math.min(3, koCount),
     );
     if (val === null) {
-      return { ok: false, errorMessage: PLAYER_COMBAT_MASTER_ONLY_ERROR };
+      return errMaster();
     }
     if (val > 0) {
       sanitizedMoxieStacks = val;
@@ -2712,7 +2508,7 @@ export function sanitizePlayerMultiTargetCombatHitPayload(
       1,
     );
     if (val === null) {
-      return { ok: false, errorMessage: PLAYER_COMBAT_MASTER_ONLY_ERROR };
+      return errMaster();
     }
     sanitizedIncrementActions = val;
   }
@@ -2720,7 +2516,7 @@ export function sanitizePlayerMultiTargetCombatHitPayload(
   let sanitizedClearReactionBatchId: string | undefined;
   if (payload.clearReactionBatchId !== undefined) {
     if (typeof payload.clearReactionBatchId !== 'string') {
-      return { ok: false, errorMessage: PLAYER_COMBAT_MASTER_ONLY_ERROR };
+      return errMaster();
     }
     sanitizedClearReactionBatchId = payload.clearReactionBatchId.slice(0, 120);
   }
@@ -2807,22 +2603,10 @@ export function sanitizePlayerMultiKoReplacementsPayload(
 ):
   | { ok: true; payload: MultiKoReplacementsPayload }
   | { ok: false; errorMessage: string } {
-  if (
-    !isPlainObject(payload) ||
-    hasForbiddenPrototypeKeys(payload as unknown as Record<string, unknown>)
-  ) {
-    return { ok: false, errorMessage: PLAYER_COMBAT_MASTER_ONLY_ERROR };
-  }
-  if (!isBattleActiveInRoomDoc(context.roomDoc)) {
-    return { ok: false, errorMessage: PLAYER_COMBAT_MASTER_ONLY_ERROR };
-  }
-  if (
-    !isPlayerActiveBattleParticipantInRoomDoc(context.roomDoc, context.playerId)
-  ) {
-    return { ok: false, errorMessage: PLAYER_COMBAT_OWNERSHIP_ONLY_ERROR };
-  }
+  const ctxErr = validatePlayerCombatContextAndPayload(context, payload);
+  if (ctxErr) return ctxErr;
   if (!Array.isArray(payload.replacements) || payload.replacements.length === 0) {
-    return { ok: false, errorMessage: PLAYER_COMBAT_OWNERSHIP_ONLY_ERROR };
+    return errOwner();
   }
 
   const sanitizedReplacements: MultiKoReplacementEntry[] = [];
@@ -2849,17 +2633,17 @@ export function sanitizePlayerMultiKoReplacementsPayload(
         rep.replacementRefId,
       )
     ) {
-      return { ok: false, errorMessage: PLAYER_COMBAT_OWNERSHIP_ONLY_ERROR };
+      return errOwner();
     }
     const baseInit = sanitizeNonNegativeIntInRange(
       rep.replacementBaseInitiative,
       50,
     );
     if (baseInit === null) {
-      return { ok: false, errorMessage: PLAYER_COMBAT_MASTER_ONLY_ERROR };
+      return errMaster();
     }
     if (rep.isPivot !== undefined && typeof rep.isPivot !== 'boolean') {
-      return { ok: false, errorMessage: PLAYER_COMBAT_MASTER_ONLY_ERROR };
+      return errMaster();
     }
 
     const expectedOutgoingInstanceId = rep.replacedRefId.startsWith(
@@ -2885,7 +2669,7 @@ export function sanitizePlayerMultiKoReplacementsPayload(
         !res.owned ||
         res.pokemon.instanceId !== expectedOutgoingInstanceId
       ) {
-        return { ok: false, errorMessage: PLAYER_COMBAT_OWNERSHIP_ONLY_ERROR };
+        return errOwner();
       }
       outgoingPokemon = res.pokemon;
     }
@@ -2901,7 +2685,7 @@ export function sanitizePlayerMultiKoReplacementsPayload(
         !res.owned ||
         res.pokemon.instanceId !== expectedIncomingInstanceId
       ) {
-        return { ok: false, errorMessage: PLAYER_COMBAT_OWNERSHIP_ONLY_ERROR };
+        return errOwner();
       }
       updatedReplacementPokemon = res.pokemon;
     }
@@ -2923,7 +2707,7 @@ export function sanitizePlayerMultiKoReplacementsPayload(
   let sanitizedEntryPrompts: PendingEntryAbilityPrompt[] | undefined;
   if (payload.entryAbilityPrompts !== undefined) {
     if (!Array.isArray(payload.entryAbilityPrompts)) {
-      return { ok: false, errorMessage: PLAYER_COMBAT_OWNERSHIP_ONLY_ERROR };
+      return errOwner();
     }
     if (
       payload.entryAbilityPrompts.length > 0 &&
@@ -2932,7 +2716,7 @@ export function sanitizePlayerMultiKoReplacementsPayload(
         payload.entryAbilityPrompts,
       )
     ) {
-      return { ok: false, errorMessage: PLAYER_COMBAT_OWNERSHIP_ONLY_ERROR };
+      return errOwner();
     }
     sanitizedEntryPrompts = payload.entryAbilityPrompts;
   }

@@ -171,6 +171,7 @@ export interface InflictStatusOptions {
   activeTransform?: ActiveTransformation;
   masterOverride?: boolean;
   disabledMoveId?: string;
+  fromRest?: boolean;
   isSelfInflicted?: boolean;
   fieldContext?: AbilityFieldContext;
   activePokemon?: readonly (PokemonInstance | null | undefined)[];
@@ -430,6 +431,13 @@ export function inflictStatus(
           roundsElapsed: 0,
           treatmentSuccesses: 0,
           iceBlockHp: iceStats.maxHp,
+        });
+      } else if (statusId === 'sleep' && options?.fromRest) {
+        nextStatuses.push({
+          id: 'sleep',
+          roundsElapsed: 0,
+          treatmentSuccesses: 0,
+          fromRest: true,
         });
       } else {
         nextStatuses.push({ id: statusId, roundsElapsed: 0, treatmentSuccesses: 0 });
@@ -1178,6 +1186,8 @@ export function rollStatusRecovery(
   }
 
   if (statusId === 'sleep') {
+    const isEarlyBird = hasAbility(pokemon, 'sveglialampo', 'early-bird');
+    const required = isEarlyBird && !existing.fromRest ? 2 : 5;
     const pool = pokemon.attributes.insight + rankCfg.skillRollBonusDice;
     const roll = rollDicePool(pool, rng);
     const netSuccesses = Math.max(
@@ -1185,7 +1195,7 @@ export function rollStatusRecovery(
       roll.successes - confusionPenalty - cursedPenalty,
     );
     const totalSuccesses = existing.treatmentSuccesses + netSuccesses;
-    const cured = totalSuccesses >= 5;
+    const cured = totalSuccesses >= required;
     const updatedStatuses = cured
       ? pokemon.statuses.filter((s) => s.id !== 'sleep')
       : pokemon.statuses.map((s) =>
@@ -1197,8 +1207,8 @@ export function rollStatusRecovery(
       roll,
       cured,
       messageIt: cured
-        ? `${pokemon.nickname} si è svegliato (${totalSuccesses}/5)!`
-        : `Tiro Percezione (${pool} d6): +${netSuccesses} succ. per svegliarsi (${totalSuccesses}/5).`,
+        ? `${pokemon.nickname} si è svegliato (${totalSuccesses}/${required})!`
+        : `Tiro Percezione (${pool} d6): +${netSuccesses} succ. per svegliarsi (${totalSuccesses}/${required}).`,
     };
   }
 

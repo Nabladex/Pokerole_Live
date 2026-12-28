@@ -101,6 +101,7 @@ export interface ActiveStatus {
   treatmentSuccesses: number;
   iceBlockHp?: number;
   disabledMoveId?: string;
+  fromRest?: boolean;
 }
 
 export type PokeBallId =
