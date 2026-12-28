@@ -270,6 +270,9 @@ export function useMasterTabController(data: GameData) {
   const patchRoomMasterBattleOptions = useRoomStore(
     (s) => s.patchRoomMasterBattleOptions,
   );
+  const masterUpdateRoomPlayerTrainer = useRoomStore(
+    (s) => s.masterUpdateRoomPlayerTrainer,
+  );
 
   const isLive = Boolean(
     roomCode &&
@@ -2763,6 +2766,7 @@ export function useMasterTabController(data: GameData) {
     lootRank,
     lootResult,
     masterToast,
+    masterUpdateRoomPlayerTrainer,
     newDayPanelOpen,
     newEntryBody,
     newEntryCategory,
