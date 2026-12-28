@@ -7,12 +7,18 @@ import {
   applyAddEggToPlayersInRoomDoc,
   applyAdjustEggDaysInRoomDoc,
   applyAdvanceExtendedCheckRoundInRoomDoc,
+  applyAwardBadgeInRoomDoc,
+  applyAwardBadgeToPlayersInRoomDoc,
+  applyAwardRibbonInRoomDoc,
+  applyAwardRibbonToPlayersInRoomDoc,
   applyCampaignJournalInRoomDoc,
   applyCloseExtendedCheckInRoomDoc,
   applyEvolutionInRoomDoc,
+  applyHatchEggInRoomDoc,
   applyManualNewDayTickInRoomDoc,
   applyStartExtendedCheckInRoomDoc,
 } from './progression';
+import { PLAYER_BOUNDS } from './shared';
 
 const allSpecies = pokedexData as unknown as PokemonSpecies[];
 const bulbasaur = allSpecies.find((s) => s.id === 'bulbasaur')!;
@@ -584,6 +590,229 @@ describe('roomHelpers/progression', () => {
       expect(capped.ok).toBe(true);
       expect(capped.egg?.daysRemaining).toBe(99);
       expect(capped.egg?.totalDays).toBe(99);
+    });
+  });
+
+  describe('PLAYER_BOUNDS enforcement in progression helpers', () => {
+    it('enforces 100-badge cap in applyAwardBadgeInRoomDoc and applyAwardBadgeToPlayersInRoomDoc', () => {
+      const base = makeTestRoomDoc();
+      const fullBadgeList = Array.from({ length: PLAYER_BOUNDS.badgeList }, (_, i) => ({
+        id: `badge-${i}`,
+        name: `Medaglia ${i}`,
+      }));
+      const doc = makeTestRoomDoc({
+        players: {
+          ...base.players,
+          plr_alice: {
+            ...base.players.plr_alice,
+            badges: PLAYER_BOUNDS.badges,
+            badgeList: fullBadgeList,
+          },
+          plr_bob: {
+            ...base.players.plr_bob,
+            badges: 2,
+            badgeList: [
+              { id: 'badge-0', name: 'Medaglia 0' },
+              { id: 'badge-1', name: 'Medaglia 1' },
+            ],
+          },
+        },
+      });
+
+      const singleRejected = applyAwardBadgeInRoomDoc(
+        doc,
+        'plr_alice',
+        'Medaglia Extra',
+        'patch-b-cap',
+        1700000040000,
+      );
+      expect(singleRejected.ok).toBe(false);
+      expect(singleRejected.added).toBe(false);
+      expect(singleRejected.totalBadges).toBe(PLAYER_BOUNDS.badges);
+      expect(singleRejected.reason).toBeTruthy();
+      expect(singleRejected.firestoreFields).toBeUndefined();
+
+      // Batch skips capped Alice and still awards uncapped Bob
+      const batch = applyAwardBadgeToPlayersInRoomDoc(
+        doc,
+        ['plr_alice', 'plr_bob'],
+        'Medaglia Extra',
+        'patch-b-batch',
+        1700000040001,
+      );
+      expect(batch.ok).toBe(true);
+      expect(batch.addedPlayerIds).toEqual(['plr_bob']);
+      expect(batch.firestoreFields['players.plr_alice.badges']).toBeUndefined();
+      expect(batch.firestoreFields['players.plr_alice.badgeList']).toBeUndefined();
+      expect(batch.firestoreFields['players.plr_bob.badges']).toBe(3);
+
+      // Batch targeting only capped Alice produces no Firestore writes
+      const allCappedBatch = applyAwardBadgeToPlayersInRoomDoc(
+        doc,
+        ['plr_alice'],
+        'Medaglia Extra',
+        'patch-b-allcap',
+        1700000040002,
+      );
+      expect(allCappedBatch.addedPlayerIds).toEqual([]);
+      expect(allCappedBatch.firestoreFields).toEqual({});
+    });
+
+    it('enforces 100-ribbon cap in applyAwardRibbonInRoomDoc and applyAwardRibbonToPlayersInRoomDoc', () => {
+      const base = makeTestRoomDoc();
+      const fullRibbons = Array.from(
+        { length: PLAYER_BOUNDS.ribbons },
+        (_, i) => `Fiocco ${i}`,
+      );
+      const doc = makeTestRoomDoc({
+        players: {
+          ...base.players,
+          plr_alice: {
+            ...base.players.plr_alice,
+            ribbons: fullRibbons,
+          },
+          plr_bob: {
+            ...base.players.plr_bob,
+            ribbons: ['Fiocco 0'],
+          },
+        },
+      });
+
+      const singleRejected = applyAwardRibbonInRoomDoc(
+        doc,
+        'plr_alice',
+        'Fiocco Extra',
+        'patch-r-cap',
+        1700000041000,
+      );
+      expect(singleRejected.ok).toBe(false);
+      expect(singleRejected.added).toBe(false);
+      expect(singleRejected.totalRibbons).toBe(PLAYER_BOUNDS.ribbons);
+      expect(singleRejected.reason).toBeTruthy();
+      expect(singleRejected.firestoreFields).toBeUndefined();
+
+      const batch = applyAwardRibbonToPlayersInRoomDoc(
+        doc,
+        ['plr_alice', 'plr_bob'],
+        'Fiocco Extra',
+        'patch-r-batch',
+        1700000041001,
+      );
+      expect(batch.ok).toBe(true);
+      expect(batch.addedPlayerIds).toEqual(['plr_bob']);
+      expect(batch.firestoreFields['players.plr_alice.ribbons']).toBeUndefined();
+      expect(batch.firestoreFields['players.plr_bob.ribbons']).toEqual([
+        'Fiocco 0',
+        'Fiocco Extra',
+      ]);
+    });
+
+    it('enforces 60-egg cap in applyAddEggInRoomDoc and applyAddEggToPlayersInRoomDoc', () => {
+      const base = makeTestRoomDoc();
+      const fullEggs = Array.from({ length: PLAYER_BOUNDS.eggs }, (_, i) => ({
+        id: `egg-${i}`,
+        label: `Uovo ${i}`,
+        totalDays: 5,
+        daysRemaining: 3,
+        createdAt: 1700000000000 + i,
+      }));
+      const doc = makeTestRoomDoc({
+        players: {
+          ...base.players,
+          plr_alice: {
+            ...base.players.plr_alice,
+            eggs: fullEggs,
+          },
+          plr_bob: {
+            ...base.players.plr_bob,
+            eggs: [],
+          },
+        },
+      });
+
+      const singleRejected = applyAddEggInRoomDoc(
+        doc,
+        'plr_alice',
+        { label: 'Uovo Extra', totalDays: 5 },
+        'patch-egg-cap',
+        1700000042000,
+      );
+      expect(singleRejected.ok).toBe(false);
+      expect(singleRejected.reason).toContain('60');
+      expect(singleRejected.firestoreFields).toBeUndefined();
+
+      // Batch targeting only capped player fails with cap reason and no writes
+      const allCapped = applyAddEggToPlayersInRoomDoc(
+        doc,
+        ['plr_alice'],
+        { label: 'Uovo Extra', totalDays: 5 },
+        'patch-egg-allcap',
+        1700000042001,
+      );
+      expect(allCapped.ok).toBe(false);
+      expect(allCapped.addedPlayerIds).toEqual([]);
+      expect(allCapped.cappedPlayerIds).toEqual(['plr_alice']);
+      expect(allCapped.reason).toContain('60');
+      expect(allCapped.firestoreFields).toEqual({});
+
+      // Batch with one capped and one uncapped player skips capped and adds to uncapped
+      const partial = applyAddEggToPlayersInRoomDoc(
+        doc,
+        ['plr_alice', 'plr_bob'],
+        { label: 'Uovo Extra', totalDays: 5 },
+        'patch-egg-partial',
+        1700000042002,
+      );
+      expect(partial.ok).toBe(true);
+      expect(partial.addedPlayerIds).toEqual(['plr_bob']);
+      expect(partial.cappedPlayerIds).toEqual(['plr_alice']);
+      expect(partial.firestoreFields['players.plr_alice.eggs']).toBeUndefined();
+      expect(
+        (partial.firestoreFields['players.plr_bob.eggs'] as unknown[]).length,
+      ).toBe(1);
+    });
+
+    it('rejects applyHatchEggInRoomDoc when team and PC Box are both full', () => {
+      const base = makeTestRoomDoc();
+      const fullTeam = Array.from({ length: 6 }, (_, i) =>
+        makeTestPokemon(`team-${i}`, `Team${i}`),
+      );
+      const fullPcBox = Array.from({ length: PLAYER_BOUNDS.pcBox }, (_, i) =>
+        makeTestPokemon(`pc-${i}`, `Pc${i}`),
+      );
+      const doc = makeTestRoomDoc({
+        players: {
+          ...base.players,
+          plr_alice: {
+            ...base.players.plr_alice,
+            team: fullTeam,
+            pcBox: fullPcBox,
+            eggs: [
+              {
+                id: 'egg-ready',
+                speciesId: 'bulbasaur',
+                label: 'Uovo Pronto',
+                totalDays: 5,
+                daysRemaining: 0,
+                createdAt: 1700000000000,
+              },
+            ],
+          },
+        },
+      });
+
+      const hatched = applyHatchEggInRoomDoc(
+        doc,
+        'plr_alice',
+        'egg-ready',
+        bulbasaur,
+        {},
+        'patch-hatch-cap',
+        1700000043000,
+      );
+      expect(hatched.ok).toBe(false);
+      expect(hatched.reason).toBeTruthy();
+      expect(hatched.firestoreFields).toBeUndefined();
     });
   });
 });

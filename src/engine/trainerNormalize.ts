@@ -18,6 +18,9 @@ import type {
 
 export const MIN_TRAINER_SKILL = 0;
 export const MAX_TRAINER_SKILL = 5;
+export const MAX_TRAINER_BADGES = 100;
+export const MAX_TRAINER_BADGE_LIST = 100;
+export const MAX_TRAINER_RIBBONS = 100;
 
 export function isFiniteNumber(value: unknown): value is number {
   return typeof value === 'number' && Number.isFinite(value);
@@ -301,22 +304,37 @@ export function syncPokedexFromRoster(
 export function awardTrainerBadge(
   trainerInput: Trainer,
   badgeName: string,
-): { trainer: Trainer; added: boolean; totalBadges: number } {
+  maxBadges = MAX_TRAINER_BADGES,
+  maxBadgeList = MAX_TRAINER_BADGE_LIST,
+): { trainer: Trainer; added: boolean; totalBadges: number; capped?: boolean } {
   const clean = badgeName.trim();
   const existingList = trainerInput.badgeList ?? [];
   const exists = existingList.some(
     (b) => b.name.trim().toLowerCase() === clean.toLowerCase(),
   );
   const hasValidBadges = isFiniteNumber(trainerInput.badges);
-  const currentBadges = hasValidBadges ? trainerInput.badges : 0;
+  const currentBadges = hasValidBadges ? Math.max(0, Math.floor(trainerInput.badges)) : 0;
   if (!clean || exists) {
-    const totalBadges = Math.max(currentBadges, existingList.length);
+    const totalBadges = Math.min(maxBadges, Math.max(currentBadges, existingList.length));
     return {
-      trainer: hasValidBadges
-        ? trainerInput
-        : { ...trainerInput, badges: totalBadges },
+      trainer:
+        hasValidBadges && trainerInput.badges === totalBadges
+          ? trainerInput
+          : { ...trainerInput, badges: totalBadges },
       added: false,
       totalBadges,
+    };
+  }
+  if (existingList.length >= maxBadgeList || currentBadges >= maxBadges) {
+    const totalBadges = Math.min(maxBadges, Math.max(currentBadges, existingList.length));
+    return {
+      trainer:
+        hasValidBadges && trainerInput.badges === totalBadges
+          ? trainerInput
+          : { ...trainerInput, badges: totalBadges },
+      added: false,
+      totalBadges,
+      capped: true,
     };
   }
   const nextList = [
@@ -326,7 +344,7 @@ export function awardTrainerBadge(
       name: clean,
     },
   ];
-  const totalBadges = Math.max(currentBadges + 1, nextList.length);
+  const totalBadges = Math.min(maxBadges, Math.max(currentBadges + 1, nextList.length));
   return {
     trainer: {
       ...trainerInput,
@@ -341,7 +359,8 @@ export function awardTrainerBadge(
 export function awardTrainerRibbon(
   trainerInput: Trainer,
   ribbonName: string,
-): { trainer: Trainer; added: boolean; totalRibbons: number } {
+  maxRibbons = MAX_TRAINER_RIBBONS,
+): { trainer: Trainer; added: boolean; totalRibbons: number; capped?: boolean } {
   const clean = ribbonName.trim();
   const existing = trainerInput.ribbons ?? [];
   const exists = existing.some(
@@ -352,6 +371,14 @@ export function awardTrainerRibbon(
       trainer: trainerInput,
       added: false,
       totalRibbons: existing.length,
+    };
+  }
+  if (existing.length >= maxRibbons) {
+    return {
+      trainer: trainerInput,
+      added: false,
+      totalRibbons: existing.length,
+      capped: true,
     };
   }
   const nextRibbons = [...existing, clean];

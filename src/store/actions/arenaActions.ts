@@ -718,7 +718,12 @@ export function completeBattleWithRewards(
         ...(nextTrainer.inventory ?? {}),
       };
       for (const find of ballFetchRes.finds) {
-        nextInventory[find.ballId] = (nextInventory[find.ballId] ?? 0) + 1;
+        if (
+          find.ballId in nextInventory ||
+          Object.keys(nextInventory).length < PLAYER_BOUNDS.inventory
+        ) {
+          nextInventory[find.ballId] = (nextInventory[find.ballId] ?? 0) + 1;
+        }
       }
       nextTrainer = {
         ...nextTrainer,

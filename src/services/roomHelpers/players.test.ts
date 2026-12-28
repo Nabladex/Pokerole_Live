@@ -3,14 +3,19 @@ import { makeTestPokemon, makeTestRoomDoc } from '../firestoreTestHarness';
 import { applyMasterUpdatePlayerTrainerInRoomDoc } from './masterEdit';
 import { createEmptyArenaState } from './normalize';
 import {
+  addCaughtOrObtainedPokemonToLists,
+  applyDepositPokemonInRoomDoc,
+  applyGiftPokemonInRoomDoc,
   applyGroupRewardInRoomDoc,
   applyItemTransferInRoomDoc,
+  applyMoneyTransferInRoomDoc,
+  depositPokemonToPcBox,
   realignArenaAfterSwitchOut,
   removePokemonFromPcBox,
   swapTeamAndPcBoxPokemon,
   updatePokemonInPcBox,
 } from './players';
-import { isSafeRecordKey, sanitizeBoundedInventory } from './shared';
+import { PLAYER_BOUNDS, isSafeRecordKey, sanitizeBoundedInventory } from './shared';
 
 describe('roomHelpers/players', () => {
   describe('PC Box pure list helpers', () => {
@@ -350,6 +355,224 @@ describe('roomHelpers/players', () => {
       expect(
         Object.prototype.hasOwnProperty.call(mixed.updatedEntry?.inventory ?? {}, 'toString'),
       ).toBe(false);
+    });
+  });
+
+  describe('PLAYER_BOUNDS enforcement', () => {
+    function makeFullInventory(count: number, prefix = 'item'): Record<string, number> {
+      const inv: Record<string, number> = {};
+      for (let i = 0; i < count; i += 1) {
+        inv[`${prefix}-${i}`] = 1;
+      }
+      return inv;
+    }
+
+    function makeFullPcBox(count: number) {
+      return Array.from({ length: count }, (_, i) =>
+        makeTestPokemon(`pc-${i}`, `Mon${i}`),
+      );
+    }
+
+    it('applyGroupRewardInRoomDoc clamps money at PLAYER_BOUNDS.money and enforces 300-key inventory cap', () => {
+      const base = makeTestRoomDoc();
+      const fullInv = makeFullInventory(PLAYER_BOUNDS.inventory);
+      const room = makeTestRoomDoc({
+        players: {
+          ...base.players,
+          plr_alice: {
+            ...base.players.plr_alice,
+            money: PLAYER_BOUNDS.money - 50,
+            inventory: fullInv,
+          },
+        },
+      });
+
+      // Money clamps at PLAYER_BOUNDS.money and new key is skipped when at 300 keys
+      const newKeyRes = applyGroupRewardInRoomDoc(
+        room,
+        ['plr_alice'],
+        { moneyDelta: 500, itemId: 'brand-new-item', itemQty: 3 },
+        () => 'patch-cap-1',
+        3000,
+      );
+      expect(newKeyRes.affectedCount).toBe(1);
+      expect(newKeyRes.updatedEntries.plr_alice.money).toBe(PLAYER_BOUNDS.money);
+      expect(newKeyRes.firestoreFields['players.plr_alice.money']).toBe(PLAYER_BOUNDS.money);
+      const nextInvNew = newKeyRes.updatedEntries.plr_alice.inventory ?? {};
+      expect(Object.keys(nextInvNew)).toHaveLength(PLAYER_BOUNDS.inventory);
+      expect(Object.prototype.hasOwnProperty.call(nextInvNew, 'brand-new-item')).toBe(false);
+
+      // Existing key is still incremented when already at 300 keys
+      const existingKeyRes = applyGroupRewardInRoomDoc(
+        room,
+        ['plr_alice'],
+        { itemId: 'item-0', itemQty: 4 },
+        () => 'patch-cap-2',
+        3001,
+      );
+      const nextInvExisting = existingKeyRes.updatedEntries.plr_alice.inventory ?? {};
+      expect(Object.keys(nextInvExisting)).toHaveLength(PLAYER_BOUNDS.inventory);
+      expect(nextInvExisting['item-0']).toBe(5);
+    });
+
+    it('applyMoneyTransferInRoomDoc rejects recipient overflow before debiting sender', () => {
+      const base = makeTestRoomDoc();
+      const room = makeTestRoomDoc({
+        players: {
+          ...base.players,
+          plr_alice: {
+            ...base.players.plr_alice,
+            money: 1000,
+          },
+          plr_bob: {
+            ...base.players.plr_bob,
+            money: PLAYER_BOUNDS.money - 100,
+          },
+        },
+      });
+
+      const rejected = applyMoneyTransferInRoomDoc(
+        room,
+        'plr_alice',
+        'plr_bob',
+        101,
+        'patch-money-cap',
+        4000,
+      );
+      expect(rejected.ok).toBe(false);
+      expect(rejected.amount).toBe(0);
+      expect(rejected.errorIt).toBeTruthy();
+      expect(rejected.fromNextMoney).toBeUndefined();
+      expect(rejected.toNextMoney).toBeUndefined();
+      expect(rejected.firestoreFields).toBeUndefined();
+      expect(room.players.plr_alice.money).toBe(1000);
+      expect(room.players.plr_bob.money).toBe(PLAYER_BOUNDS.money - 100);
+
+      // Exact boundary succeeds
+      const exact = applyMoneyTransferInRoomDoc(
+        room,
+        'plr_alice',
+        'plr_bob',
+        100,
+        'patch-money-exact',
+        4001,
+      );
+      expect(exact.ok).toBe(true);
+      expect(exact.amount).toBe(100);
+      expect(exact.fromNextMoney).toBe(900);
+      expect(exact.toNextMoney).toBe(PLAYER_BOUNDS.money);
+    });
+
+    it('applyItemTransferInRoomDoc rejects new key on capped recipient before debiting sender, allows existing key', () => {
+      const base = makeTestRoomDoc();
+      const fullInv = makeFullInventory(PLAYER_BOUNDS.inventory);
+      const room = makeTestRoomDoc({
+        players: {
+          ...base.players,
+          plr_alice: {
+            ...base.players.plr_alice,
+            inventory: { potion: 5, 'item-0': 3 },
+          },
+          plr_bob: {
+            ...base.players.plr_bob,
+            inventory: fullInv,
+          },
+        },
+      });
+
+      const rejected = applyItemTransferInRoomDoc(
+        room,
+        'plr_alice',
+        'plr_bob',
+        'potion',
+        2,
+        'patch-item-cap',
+        5000,
+      );
+      expect(rejected.ok).toBe(false);
+      expect(rejected.qty).toBe(0);
+      expect(rejected.errorIt).toBeTruthy();
+      expect(rejected.fromNextInv).toBeUndefined();
+      expect(rejected.toNextInv).toBeUndefined();
+      expect(rejected.firestoreFields).toBeUndefined();
+      expect(room.players.plr_alice.inventory?.potion).toBe(5);
+
+      // Existing key on capped recipient succeeds
+      const allowed = applyItemTransferInRoomDoc(
+        room,
+        'plr_alice',
+        'plr_bob',
+        'item-0',
+        2,
+        'patch-item-existing',
+        5001,
+      );
+      expect(allowed.ok).toBe(true);
+      expect(allowed.qty).toBe(2);
+      expect(allowed.fromNextInv?.['item-0']).toBe(1);
+      expect(allowed.toNextInv?.['item-0']).toBe(3);
+      expect(Object.keys(allowed.toNextInv ?? {})).toHaveLength(PLAYER_BOUNDS.inventory);
+    });
+
+    it('enforces PLAYER_BOUNDS.pcBox in depositPokemonToPcBox, addCaughtOrObtainedPokemonToLists, applyDepositPokemonInRoomDoc, and applyGiftPokemonInRoomDoc', () => {
+      const fullTeam = Array.from({ length: 6 }, (_, i) =>
+        makeTestPokemon(`team-${i}`, `TeamMon${i}`),
+      );
+      const fullPcBox = makeFullPcBox(PLAYER_BOUNDS.pcBox);
+      const incoming = makeTestPokemon('new-1', 'Eevee');
+
+      const depRes = depositPokemonToPcBox(fullTeam, fullPcBox, 'team-1');
+      expect(depRes.ok).toBe(false);
+      expect(depRes.reason).toBeTruthy();
+      expect(depRes.team).toHaveLength(6);
+      expect(depRes.pcBox).toHaveLength(PLAYER_BOUNDS.pcBox);
+
+      const addFullRes = addCaughtOrObtainedPokemonToLists(fullTeam, fullPcBox, incoming);
+      expect(addFullRes.ok).toBe(false);
+      expect(addFullRes.reason).toBeTruthy();
+      expect(addFullRes.pcBox).toHaveLength(PLAYER_BOUNDS.pcBox);
+
+      // With room in active team (< 6), adding still succeeds even if pcBox is at 300
+      const addTeamRes = addCaughtOrObtainedPokemonToLists(fullTeam.slice(0, 5), fullPcBox, incoming);
+      expect(addTeamRes.ok).toBe(true);
+      expect(addTeamRes.destination).toBe('added_to_team');
+      expect(addTeamRes.team).toHaveLength(6);
+      expect(addTeamRes.pcBox).toHaveLength(PLAYER_BOUNDS.pcBox);
+
+      const base = makeTestRoomDoc();
+      const cappedRoom = makeTestRoomDoc({
+        players: {
+          ...base.players,
+          plr_alice: {
+            ...base.players.plr_alice,
+            team: fullTeam,
+            pcBox: fullPcBox,
+          },
+        },
+      });
+
+      const roomDeposit = applyDepositPokemonInRoomDoc(
+        cappedRoom,
+        'plr_alice',
+        'team-1',
+        'patch-dep-cap',
+        6000,
+      );
+      expect(roomDeposit.ok).toBe(false);
+      expect(roomDeposit.reason).toBeTruthy();
+      expect(roomDeposit.firestoreFields).toBeUndefined();
+
+      const roomGift = applyGiftPokemonInRoomDoc(
+        cappedRoom,
+        'plr_alice',
+        incoming,
+        { sourceLabel: 'Premio' },
+        'patch-gift-cap',
+        6001,
+      );
+      expect(roomGift.ok).toBe(false);
+      expect(roomGift.reason).toBeTruthy();
+      expect(roomGift.firestoreFields).toBeUndefined();
     });
   });
 });
