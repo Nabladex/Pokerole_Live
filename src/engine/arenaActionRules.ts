@@ -258,7 +258,17 @@ export function buildTurn2ReleaseAccuracyResult(
 // sono le uniche eccezioni."
 // ---------------------------------------------------------------------------
 
-export const MAX_BATTLE_HEAL_PER_ROUND = 3;
+export {
+  MAX_BATTLE_HEAL_PER_ROUND,
+  evaluateBattleHealRoundCap,
+  evaluateNextDayHealLock,
+  resolveBattleHealWithCap,
+  type BattleHealCapInput,
+  type BattleHealCapResult,
+  type BattleHealRoundCapEvaluation,
+  type BattleHealRoundCapInput,
+  type NextDayHealLockEvaluation,
+} from './battleHealCap';
 
 export function isSintesiMove(moveId: string | undefined): boolean {
   if (!moveId) return false;
@@ -338,111 +348,6 @@ export function resolveCrescitaStatDelta(
     return delta * 2;
   }
   return delta;
-}
-
-export interface BattleHealCapInput {
-  pokemon: PokemonInstance;
-  maxHp: number;
-  requestedHealHp: number;
-  sourceLabelIt?: string;
-  isOfficialException?: boolean;
-  masterOverride?: boolean;
-}
-
-export interface BattleHealCapResult {
-  updatedPokemon: PokemonInstance;
-  requestedHealHp: number;
-  appliedHealHp: number;
-  previousHealedThisRound: number;
-  nextHealedThisRound: number;
-  wasCapped: boolean;
-  softWarningIt?: string;
-  noteIt?: string;
-}
-
-export function resolveBattleHealWithCap(
-  input: BattleHealCapInput,
-): BattleHealCapResult {
-  const {
-    pokemon,
-    maxHp,
-    requestedHealHp,
-    sourceLabelIt,
-    isOfficialException = false,
-    masterOverride = false,
-  } = input;
-
-  const safeRequested = Math.max(0, Math.floor(requestedHealHp));
-  const alreadyHealed = Math.max(
-    0,
-    Math.floor(pokemon.battleHpHealedThisRound ?? 0),
-  );
-
-  if (safeRequested <= 0 || pokemon.currentHp <= 0) {
-    return {
-      updatedPokemon: pokemon,
-      requestedHealHp: safeRequested,
-      appliedHealHp: 0,
-      previousHealedThisRound: alreadyHealed,
-      nextHealedThisRound: alreadyHealed,
-      wasCapped: false,
-    };
-  }
-
-  const remainingBudget = Math.max(
-    0,
-    MAX_BATTLE_HEAL_PER_ROUND - alreadyHealed,
-  );
-  let allowedHeal = safeRequested;
-  let wasCapped = false;
-  let softWarningIt: string | undefined;
-
-  if (!isOfficialException && safeRequested > remainingBudget) {
-    if (masterOverride) {
-      allowedHeal = safeRequested;
-      softWarningIt = `⚠️ Override Master: ${pokemon.nickname} supera il limite di cura in lotta (${MAX_BATTLE_HEAL_PER_ROUND} PS/Round; già curati ${alreadyHealed} PS, applicati +${safeRequested} PS).`;
-    } else {
-      allowedHeal = remainingBudget;
-      wasCapped = true;
-      if (remainingBudget === 0) {
-        softWarningIt = `⚠️ Limite cura in lotta (${MAX_BATTLE_HEAL_PER_ROUND} PS/Round): ${pokemon.nickname} ha già raggiunto il massimo in questo Round (cura ridotta da ${safeRequested} a 0 PS; Override Master disponibile).`;
-      } else {
-        softWarningIt = `⚠️ Limite cura in lotta (${MAX_BATTLE_HEAL_PER_ROUND} PS/Round): cura di ${pokemon.nickname} ridotta da ${safeRequested} a ${allowedHeal} PS in questo Round (Override Master disponibile).`;
-      }
-    }
-  }
-
-  const nextHp = Math.min(maxHp, pokemon.currentHp + allowedHeal);
-  const actualApplied = Math.max(0, nextHp - pokemon.currentHp);
-  const nextHealedThisRound = alreadyHealed + actualApplied;
-
-  const updatedPokemon: PokemonInstance =
-    actualApplied > 0 || nextHealedThisRound !== pokemon.battleHpHealedThisRound
-      ? {
-          ...pokemon,
-          currentHp: nextHp,
-          battleHpHealedThisRound: nextHealedThisRound,
-        }
-      : pokemon;
-
-  const labelSuffix = sourceLabelIt ? ` (${sourceLabelIt})` : '';
-  const healNote =
-    actualApplied > 0
-      ? `${pokemon.nickname} cura ${actualApplied} PS${labelSuffix} [${nextHealedThisRound}/${MAX_BATTLE_HEAL_PER_ROUND} PS nel Round]`
-      : undefined;
-
-  const noteParts = [healNote, softWarningIt].filter(Boolean);
-
-  return {
-    updatedPokemon,
-    requestedHealHp: safeRequested,
-    appliedHealHp: actualApplied,
-    previousHealedThisRound: alreadyHealed,
-    nextHealedThisRound,
-    wasCapped,
-    ...(softWarningIt ? { softWarningIt } : {}),
-    ...(noteParts.length > 0 ? { noteIt: noteParts.join(' • ') } : {}),
-  };
 }
 
 // ---------------------------------------------------------------------------

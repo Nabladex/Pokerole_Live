@@ -7,11 +7,13 @@ import {
   getMetronomeBonusDamageDice,
   getSpeciesSpecificHeldItemBonuses,
   getTrainingWeightsStatBonus,
+  isMultiHitMove,
   rollQuickClawPriority,
   syncPokemonHeldItem,
+  tryTriggerHeldBerry,
   tryTriggerReactiveSwitchItem,
 } from './heldItems';
-import type { ItemData, PokemonInstance } from '../types';
+import type { ItemData, PokemonInstance, PokemonSpecies } from '../types';
 
 function createDefaultTrainer() {
   return normalizeTrainer({});
@@ -307,19 +309,93 @@ describe('Corebook v3.0 [p. 131-133] held item formulas', () => {
     ).toBe(0);
   });
 
-  it('Metronomo grants +1 damage die on actionNumber >= 2 only (no streak escalation)', () => {
+  it('Metronomo grants +1 damage die on hit 1+ of Azione Doppia, Tripla, and Successive moves only', () => {
     const metMon = makePokemon({ heldItem: 'metronomo' });
+    const singleHit = { id: 'azione', effectIt: '' };
+    const doubleHit = { id: 'doppiasberla', effectIt: 'Azione Doppia.' };
+    const tripleHit = { id: 'triplocalcio', effectIt: 'Colpisce fino a 3 volte.' };
+    const successiveHit = { id: 'furia', effectIt: 'Azioni Successive (fino a 5 volte).' };
 
-    expect(getMetronomeBonusDamageDice(metMon, 1)).toBe(0);
-    expect(getMetronomeBonusDamageDice(metMon, 2)).toBe(1);
-    expect(getMetronomeBonusDamageDice(metMon, 3)).toBe(1);
+    expect(isMultiHitMove(singleHit)).toBe(false);
+    expect(isMultiHitMove(doubleHit)).toBe(true);
+    expect(isMultiHitMove(tripleHit)).toBe(true);
+    expect(isMultiHitMove(successiveHit)).toBe(true);
 
-    const a1 = advanceMetronomeStreak(metMon, 'furia', undefined, 1);
-    expect(a1.bonusDamageDice).toBe(0);
-    const a2 = advanceMetronomeStreak(a1.updatedPokemon, 'furia', undefined, 2);
+    expect(getMetronomeBonusDamageDice(metMon, singleHit)).toBe(0);
+    expect(getMetronomeBonusDamageDice(metMon, doubleHit)).toBe(1);
+    expect(getMetronomeBonusDamageDice(metMon, tripleHit)).toBe(1);
+    expect(getMetronomeBonusDamageDice(metMon, successiveHit)).toBe(1);
+
+    const s2 = advanceMetronomeStreak(metMon, singleHit, undefined, 2);
+    expect(s2.bonusDamageDice).toBe(0);
+    const a1 = advanceMetronomeStreak(metMon, successiveHit, undefined, 1);
+    expect(a1.bonusDamageDice).toBe(1);
+    const a2 = advanceMetronomeStreak(a1.updatedPokemon, successiveHit, undefined, 2);
     expect(a2.bonusDamageDice).toBe(1);
-    const a3 = advanceMetronomeStreak(a2.updatedPokemon, 'furia', undefined, 3);
+    const a3 = advanceMetronomeStreak(a2.updatedPokemon, 'furia', undefined, 3, successiveHit);
     expect(a3.bonusDamageDice).toBe(1);
+  });
+
+  it('tryTriggerHeldBerry respects 3 PS/Round battle cap, next-day heal lock, and Master override', () => {
+    const species: PokemonSpecies = {
+      id: 'pikachu',
+      dexNumber: 25,
+      name: 'Pikachu',
+      types: ['Electric'],
+      baseHp: 6,
+      attributes: {
+        strength: { min: 1, max: 4 },
+        dexterity: { min: 1, max: 5 },
+        vitality: { min: 1, max: 4 },
+        special: { min: 1, max: 4 },
+        insight: { min: 1, max: 4 },
+      },
+      abilities: ['statico'],
+      evolutiveStage: 'First',
+      suggestedRank: 'starter',
+      evolutionInfoIt: '',
+      heightM: 0.4,
+      weightKg: 6.0,
+      descriptionIt: '',
+      learnset: [],
+    };
+
+    const normalBerryMon = makePokemon({ currentHp: 3, heldItem: 'baccarancia' });
+    const normalRes = tryTriggerHeldBerry(normalBerryMon, species, 'videogame');
+    expect(normalRes.triggered).toBe(true);
+    expect(normalRes.updatedPokemon.currentHp).toBe(4);
+    expect(normalRes.updatedPokemon.battleHpHealedThisRound).toBe(1);
+
+    const lockedMon = makePokemon({
+      currentHp: 3,
+      heldItem: 'baccacedro',
+      healLockedUntilNextDay: true,
+    });
+    const lockedRes = tryTriggerHeldBerry(lockedMon, species, 'videogame');
+    expect(lockedRes.triggered).toBe(false);
+    expect(lockedRes.updatedPokemon.heldItem).toBe('baccacedro');
+    expect(lockedRes.logText).toContain('Override Master');
+
+    const cappedMon = makePokemon({
+      currentHp: 3,
+      heldItem: 'baccacedro',
+      battleHpHealedThisRound: 3,
+    });
+    const cappedRes = tryTriggerHeldBerry(cappedMon, species, 'videogame');
+    expect(cappedRes.triggered).toBe(false);
+    expect(cappedRes.updatedPokemon.heldItem).toBe('baccacedro');
+
+    const overriddenRes = tryTriggerHeldBerry(
+      cappedMon,
+      species,
+      'videogame',
+      undefined,
+      { masterOverride: true },
+    );
+    expect(overriddenRes.triggered).toBe(true);
+    expect(overriddenRes.updatedPokemon.currentHp).toBe(6);
+    expect(overriddenRes.updatedPokemon.battleHpHealedThisRound).toBe(6);
+    expect(overriddenRes.logText).toContain('Override Master');
   });
 
   it('Rapidartiglio grants +2 Initiative passively and deprecates rollQuickClawPriority', () => {

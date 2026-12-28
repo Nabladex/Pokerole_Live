@@ -588,19 +588,23 @@ describe('Opposing Agitazione (Unnerve) Berry Suppression & 21 Held Items Catalo
       true,
     );
 
-    // Metronome (Corebook v3.0: +1 damage die on actionNumber >= 2)
+    // Metronome (Corebook v3.0 [p. 86, 133]: +1 damage die on every hit of multi-hit moves only)
     let metMon: PokemonWithMetronomeState = makePokemon({
       heldItem: 'metronomo',
     });
-    const m1 = advanceMetronomeStreak(metMon, 'furia', undefined, 1);
-    expect(m1.bonusDamageDice).toBe(0);
+    const furiaMove = { id: 'furia', effectIt: 'Azioni Successive (fino a 5 volte).' };
+    const azioneMove = { id: 'azione', effectIt: '' };
+    const m1 = advanceMetronomeStreak(metMon, furiaMove, undefined, 1);
+    expect(m1.bonusDamageDice).toBe(1);
     metMon = m1.updatedPokemon;
-    const m2 = advanceMetronomeStreak(metMon, 'furia', undefined, 2);
+    const m2 = advanceMetronomeStreak(metMon, furiaMove, undefined, 2);
     expect(m2.bonusDamageDice).toBe(1);
     metMon = m2.updatedPokemon;
-    const m3 = advanceMetronomeStreak(metMon, 'furia', undefined, 3);
+    const m3 = advanceMetronomeStreak(metMon, furiaMove, undefined, 3);
     expect(m3.bonusDamageDice).toBe(1);
-    const mReset = advanceMetronomeStreak(m3.updatedPokemon, 'azione', undefined, 1);
+    const mSingle2 = advanceMetronomeStreak(m3.updatedPokemon, azioneMove, undefined, 2);
+    expect(mSingle2.bonusDamageDice).toBe(0);
+    const mReset = advanceMetronomeStreak(mSingle2.updatedPokemon, azioneMove, undefined, 1);
     expect(mReset.bonusDamageDice).toBe(0);
     expect(mReset.streak).toBe(1);
 

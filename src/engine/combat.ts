@@ -25,6 +25,7 @@ import {
   getHeldItemBattleMetadata,
   getHeldItemEffect,
   getMetronomeBonusDamageDice,
+  getMultiHitMoveMaxHits,
   getSpeciesSpecificHeldItemBonuses,
   getTrainingWeightsStatBonus,
   getWeatherRockBonusRounds,
@@ -2506,7 +2507,7 @@ export function calculateDamagePool(
   }
   const metronomeBonus = getMetronomeBonusDamageDice(
     attacker,
-    input.actionNumber ?? 1,
+    move,
     input.itemsMap,
   );
   if (metronomeBonus > 0) {
@@ -3033,7 +3034,9 @@ export function resolveDamageRollWithDice(
       ? 1
       : 0;
   const razorFangFlinchBonus =
-    Boolean(attackerHeld?.razorFang) && !input.attacker.itemConsumedInBattle
+    Boolean(attackerHeld?.razorFang) &&
+    !input.attacker.itemConsumedInBattle &&
+    input.move.category === 'Physical'
       ? (attackerHeld?.flinchChanceDice ?? 1)
       : 0;
   let kingsRockMergedIntoExistingFlinch = false;
@@ -3774,17 +3777,7 @@ export const SCREEN_LABELS_IT: Record<ScreenId, string> = {
 
 /** Detects Corebook p. 86 Azione Doppia (2), Tripla (3), or Azioni Successive (5). */
 export function detectMoveMultiHit(move: MoveData): 1 | 2 | 3 | 5 {
-  const txt = (move.effectIt ?? '').toLowerCase();
-  if (txt.includes('azioni successive') || txt.includes('fino a 5 volte')) {
-    return 5;
-  }
-  if (txt.includes('azione tripla') || txt.includes('fino a 3 volte')) {
-    return 3;
-  }
-  if (txt.includes('azione doppia') || txt.includes('fino a 2 volte')) {
-    return 2;
-  }
-  return 1;
+  return getMultiHitMoveMaxHits(move);
 }
 
 /** Detects Corebook pp. 80, 84 two-turn Charge / Out-of-Range / Recharge moves. */
@@ -4217,10 +4210,17 @@ export function resolveMultiHitAttack(
         baseDmgInput.defenderSpecies,
         baseDmgInput.defenseMode,
         baseDmgInput.itemsMap,
+        {
+          opposingPokemon: [currentAttacker],
+          envChallenge: baseDmgInput.envChallenge,
+          masterOverride: baseDmgInput.masterOverride,
+        },
       );
       if (berry.triggered) {
         currentDefender = berry.updatedPokemon;
         if (berry.logText) notes.push(berry.logText);
+      } else if (berry.logText) {
+        notes.push(berry.logText);
       }
     }
 

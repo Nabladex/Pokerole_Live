@@ -6,6 +6,7 @@ import {
   getEffectivePhysicalAttribute,
   inflictStatus,
   resolveContactStatusAbilities,
+  resolveMultiHitAttack,
   rollDamage,
 } from './index';
 import {
@@ -290,49 +291,93 @@ describe('combat.ts held item wiring (Corebook v3.0)', () => {
     expect(chanseySpecCrit).toBe(4);
   });
 
-  it('applies Metronomo +1 damage die on actionNumber >= 2 only', () => {
+  it('applies Metronomo +1 damage die on hit 1+ of multi-hit moves only (0 on single-hit action 2+)', () => {
     const attacker = makePokemon({ heldItem: 'metronomo' });
+    const bareAttacker = makePokemon({ heldItem: undefined });
     const defender = makePokemon({ instanceId: 'def' });
-    const move = makeMove();
+    const singleHitMove = makeMove({ id: 'azione', effectIt: '' });
+    const doubleHitMove = makeMove({
+      id: 'doppiasberla',
+      effectIt: 'Azione Doppia (colpisce fino a 2 volte).',
+    });
+    const tripleHitMove = makeMove({
+      id: 'triplocalcio',
+      effectIt: 'Azione Tripla (colpisce fino a 3 volte).',
+    });
+    const successiveMove = makeMove({
+      id: 'furia',
+      effectIt: 'Azioni Successive (colpisce fino a 5 volte).',
+    });
 
-    const act1 = calculateDamagePool(
+    const baselineSingle = calculateDamagePool(
       {
-        attacker,
+        attacker: bareAttacker,
         attackerSpecies: normalSpecies,
         defender,
         defenderSpecies: normalSpecies,
-        move,
+        move: singleHitMove,
         defenseMode: 'videogame',
         actionNumber: 1,
       },
       TYPE_CHART,
     );
-    const act2 = calculateDamagePool(
+    const singleAct1 = calculateDamagePool(
       {
         attacker,
         attackerSpecies: normalSpecies,
         defender,
         defenderSpecies: normalSpecies,
-        move,
+        move: singleHitMove,
+        defenseMode: 'videogame',
+        actionNumber: 1,
+      },
+      TYPE_CHART,
+    );
+    const singleAct2 = calculateDamagePool(
+      {
+        attacker,
+        attackerSpecies: normalSpecies,
+        defender,
+        defenderSpecies: normalSpecies,
+        move: singleHitMove,
         defenseMode: 'videogame',
         actionNumber: 2,
       },
       TYPE_CHART,
     );
-    const act3 = calculateDamagePool(
-      {
-        attacker,
-        attackerSpecies: normalSpecies,
-        defender,
-        defenderSpecies: normalSpecies,
-        move,
-        defenseMode: 'videogame',
-        actionNumber: 3,
-      },
-      TYPE_CHART,
-    );
-    expect(act2.finalDicePool - act1.finalDicePool).toBe(1);
-    expect(act3.finalDicePool - act1.finalDicePool).toBe(1);
+    expect(singleAct1.finalDicePool).toBe(baselineSingle.finalDicePool);
+    expect(singleAct2.finalDicePool).toBe(baselineSingle.finalDicePool);
+
+    for (const multiMove of [doubleHitMove, tripleHitMove, successiveMove]) {
+      const hit1 = rollDamage(
+        {
+          attacker,
+          attackerSpecies: normalSpecies,
+          defender,
+          defenderSpecies: normalSpecies,
+          move: multiMove,
+          defenseMode: 'videogame',
+          actionNumber: 1,
+        },
+        TYPE_CHART,
+        makeConstantRng(6),
+      );
+      const hit2 = rollDamage(
+        {
+          attacker,
+          attackerSpecies: normalSpecies,
+          defender,
+          defenderSpecies: normalSpecies,
+          move: multiMove,
+          defenseMode: 'videogame',
+          actionNumber: 2,
+        },
+        TYPE_CHART,
+        makeConstantRng(6),
+      );
+      expect(hit1.breakdown.finalDicePool - baselineSingle.finalDicePool).toBe(1);
+      expect(hit2.breakdown.finalDicePool - baselineSingle.finalDicePool).toBe(1);
+    }
   });
 
   it('applies Abilcintura flat +1 damage on super-effective hits only (not extra damage dice)', () => {
@@ -430,7 +475,7 @@ describe('combat.ts held item wiring (Corebook v3.0)', () => {
         attackerSpecies: normalSpecies,
         defender,
         defenderSpecies: normalSpecies,
-        move: makeMove(),
+        move: makeMove({ category: 'Physical' }),
         defenseMode: 'videogame',
       },
       TYPE_CHART,
@@ -440,6 +485,34 @@ describe('combat.ts held item wiring (Corebook v3.0)', () => {
     expect(razorFangRes.chanceResults[0]!.status).toBe('flinch');
     expect(razorFangRes.chanceResults[0]!.roll.dice).toHaveLength(1);
     expect(razorFangRes.chanceResults[0]!.roll.triggered).toBe(true);
+
+    const razorFangSpecialRes = rollDamage(
+      {
+        attacker: makePokemon({ heldItem: 'affilodente' }),
+        attackerSpecies: normalSpecies,
+        defender,
+        defenderSpecies: normalSpecies,
+        move: makeMove({ category: 'Special', damageAttributes: ['special'] }),
+        defenseMode: 'videogame',
+      },
+      TYPE_CHART,
+      makeConstantRng(6),
+    );
+    expect(razorFangSpecialRes.chanceResults).toHaveLength(0);
+
+    const razorFangSupportRes = rollDamage(
+      {
+        attacker: makePokemon({ heldItem: 'affilodente' }),
+        attackerSpecies: normalSpecies,
+        defender,
+        defenderSpecies: normalSpecies,
+        move: makeMove({ category: 'Support', power: 0 }),
+        defenseMode: 'videogame',
+      },
+      TYPE_CHART,
+      makeConstantRng(6),
+    );
+    expect(razorFangSupportRes.chanceResults).toHaveLength(0);
   });
 
   it('blocks rough-skin, iron-barbs, and rockyHelmet contact recoil when attacker holds Smorzaurti', () => {
@@ -685,5 +758,152 @@ describe('statuses.ts, combatAbilities.ts, and reactive Arena hooks', () => {
       masterOverride: true,
     });
     expect(overridden.triggered).toBe(false);
+  });
+
+  it('enforces 3 PS/Round cap and next-day heal lock on auto-consumed Baccarancia and Baccacedro with Master override', () => {
+    const tankSpecies = makeSpecies({ baseHp: 6 }); // maxHp = 6 + vitality(2) = 8
+
+    // 1. Next-day heal lock blocks Baccarancia without consuming it
+    const lockedMon = makePokemon({
+      currentHp: 3,
+      heldItem: 'baccarancia',
+      healLockedUntilNextDay: true,
+    });
+    const lockedRes = tryTriggerHeldBerry(lockedMon, tankSpecies, 'videogame');
+    expect(lockedRes.triggered).toBe(false);
+    expect(lockedRes.consumedItemId).toBeNull();
+    expect(lockedRes.blockedByHealRule).toBe('next_day_heal_lock');
+    expect(lockedRes.updatedPokemon.heldItem).toBe('baccarancia');
+    expect(lockedRes.updatedPokemon.currentHp).toBe(3);
+    expect(lockedRes.logText).toContain('non consumata');
+    expect(lockedRes.logText).toContain('Override Master');
+
+    // 2. 0 PS remaining round budget blocks Baccacedro without consuming it
+    const cappedZeroMon = makePokemon({
+      currentHp: 3,
+      heldItem: 'baccacedro',
+      lethalDamage: 1,
+      battleHpHealedThisRound: 3,
+    });
+    const cappedZeroRes = tryTriggerHeldBerry(
+      cappedZeroMon,
+      tankSpecies,
+      'videogame',
+    );
+    expect(cappedZeroRes.triggered).toBe(false);
+    expect(cappedZeroRes.consumedItemId).toBeNull();
+    expect(cappedZeroRes.blockedByHealRule).toBe('battle_heal_round_cap');
+    expect(cappedZeroRes.updatedPokemon.heldItem).toBe('baccacedro');
+    expect(cappedZeroRes.updatedPokemon.currentHp).toBe(3);
+    expect(cappedZeroRes.updatedPokemon.lethalDamage).toBe(1);
+    expect(cappedZeroRes.logText).toContain('non consumata');
+    expect(cappedZeroRes.logText).toContain('3 PS/Round');
+
+    // 3. Partial remaining round budget caps Baccacedro HP heal to 1 PS, updates tracker to 3, and still cures 1 lethal damage
+    const partialMon = makePokemon({
+      currentHp: 3,
+      heldItem: 'baccacedro',
+      lethalDamage: 1,
+      battleHpHealedThisRound: 2,
+    });
+    const partialRes = tryTriggerHeldBerry(partialMon, tankSpecies, 'videogame');
+    expect(partialRes.triggered).toBe(true);
+    expect(partialRes.consumedItemId).toBe('baccacedro');
+    expect(partialRes.updatedPokemon.heldItem).toBeUndefined();
+    expect(partialRes.updatedPokemon.currentHp).toBe(4);
+    expect(partialRes.updatedPokemon.battleHpHealedThisRound).toBe(3);
+    expect(partialRes.updatedPokemon.lethalDamage).toBe(0);
+    expect(partialRes.logText).toContain('+1 PS');
+    expect(partialRes.logText).toContain('Danno Letale');
+    expect(partialRes.logText).toContain('Limite cura in lotta');
+
+    // 4. Master override bypasses both heal lock and round cap, applying full heal + lethal cure + override notice
+    const overrideMon = makePokemon({
+      currentHp: 2,
+      heldItem: 'baccacedro',
+      lethalDamage: 1,
+      healLockedUntilNextDay: true,
+      battleHpHealedThisRound: 3,
+    });
+    const overrideRes = tryTriggerHeldBerry(
+      overrideMon,
+      tankSpecies,
+      'videogame',
+      undefined,
+      { masterOverride: true },
+    );
+    expect(overrideRes.triggered).toBe(true);
+    expect(overrideRes.consumedItemId).toBe('baccacedro');
+    expect(overrideRes.updatedPokemon.heldItem).toBeUndefined();
+    expect(overrideRes.updatedPokemon.currentHp).toBe(5);
+    expect(overrideRes.updatedPokemon.battleHpHealedThisRound).toBe(6);
+    expect(overrideRes.updatedPokemon.lethalDamage).toBe(0);
+    expect(overrideRes.logText).toContain('+3 PS');
+    expect(overrideRes.logText).toContain('Override Master');
+
+    // 5. resolveMultiHitAttack surfaces soft berry warnings and forwards masterOverride
+    const multiMove = makeMove({
+      id: 'doppiasberla',
+      effectIt: 'Azione Doppia (colpisce fino a 2 volte).',
+      power: 1,
+    });
+    const attacker = makePokemon({ instanceId: 'atk', nickname: 'Attacker' });
+    const cappedDefender = makePokemon({
+      instanceId: 'def',
+      nickname: 'Defender',
+      currentHp: 5,
+      heldItem: 'baccarancia',
+      battleHpHealedThisRound: 3,
+    });
+    const blockedLoop = resolveMultiHitAttack(
+      {
+        attacker,
+        attackerSpecies: normalSpecies,
+        defender: cappedDefender,
+        move: multiMove,
+        actionNumber: 1,
+        defenseMode: 'videogame',
+      },
+      {
+        attacker,
+        attackerSpecies: normalSpecies,
+        defender: cappedDefender,
+        defenderSpecies: tankSpecies,
+        move: multiMove,
+        defenseMode: 'videogame',
+      },
+      1,
+      TYPE_CHART,
+      makeConstantRng(5),
+    );
+    expect(blockedLoop.updatedDefender?.heldItem).toBe('baccarancia');
+    expect(blockedLoop.perHitLogs.join(' ')).toContain('non consumata');
+
+    const overrideLoop = resolveMultiHitAttack(
+      {
+        attacker,
+        attackerSpecies: normalSpecies,
+        defender: cappedDefender,
+        move: multiMove,
+        actionNumber: 1,
+        defenseMode: 'videogame',
+        masterOverride: true,
+      },
+      {
+        attacker,
+        attackerSpecies: normalSpecies,
+        defender: cappedDefender,
+        defenderSpecies: tankSpecies,
+        move: multiMove,
+        defenseMode: 'videogame',
+        masterOverride: true,
+      },
+      1,
+      TYPE_CHART,
+      makeConstantRng(5),
+    );
+    expect(overrideLoop.updatedDefender?.heldItem).toBeUndefined();
+    expect(overrideLoop.updatedDefender?.battleHpHealedThisRound).toBe(4);
+    expect(overrideLoop.perHitLogs.join(' ')).toContain('Override Master');
   });
 });

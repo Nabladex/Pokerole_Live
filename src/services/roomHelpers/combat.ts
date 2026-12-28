@@ -1155,7 +1155,7 @@ export function resolveCombatHitResolutionState(params: {
       if (br.triggered) {
         attacker = br.updatedPokemon;
         if (br.logText) autoNotes.push(br.logText);
-      } else if (br.suppressedByAbility && br.logText) {
+      } else if (br.logText) {
         autoNotes.push(br.logText);
       }
     }
@@ -1196,7 +1196,7 @@ export function resolveCombatHitResolutionState(params: {
       if (br.triggered) {
         defender = br.updatedPokemon;
         if (br.logText) autoNotes.push(br.logText);
-      } else if (br.suppressedByAbility && br.logText) {
+      } else if (br.logText) {
         autoNotes.push(br.logText);
       }
     }
