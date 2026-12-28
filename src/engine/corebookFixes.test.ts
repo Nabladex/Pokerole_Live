@@ -739,6 +739,283 @@ describe('Corebook v3.0 multi-hit, multi-target, and stat resolution fixes', () 
     expect(dynamaxBlocked.updatedTarget.flinched).toBeFalsy();
   });
 
+  it('resolveTargetSecondaryEffects centralizes Clear Amulet pre-checks and attacker reactive boosts on Mirror Armor reflection', () => {
+    const bisharpSp =
+      speciesMap.bisharp ?? speciesMap.pikachu ?? Object.values(speciesMap)[0];
+    const corviknightSp =
+      speciesMap.corviknight ??
+      speciesMap.pikachu ??
+      Object.values(speciesMap)[0];
+    const bisharpBase = createPokemonFromSpecies(
+      bisharpSp,
+      'standard',
+      movesMap,
+    );
+    const corviknightBase = createPokemonFromSpecies(
+      corviknightSp,
+      'standard',
+      movesMap,
+    );
+
+    const tailWhipMove: MoveData = movesMap.colpocoda ?? {
+      id: 'colpocoda',
+      name: 'Tail Whip',
+      nameIt: 'Colpocoda',
+      type: 'Normal',
+      category: 'Support',
+      power: 0,
+      accuracyAttributes: ['dexterity'],
+      accuracySkills: ['perform'],
+      damageAttributes: [],
+      target: 'allFoes',
+      effectIt: 'Riduce la Difesa avversaria.',
+      statChanges: [{ target: 'foe', stat: 'defense', delta: -1 }],
+    };
+
+    const corviknightMirrorArmor: PokemonInstance = {
+      ...corviknightBase,
+      instanceId: 'corviknight-1',
+      nickname: 'Corviknight',
+      abilityId: 'blindospecchio',
+    };
+
+    // 1. Bisharp with Agonismo + Ciondolochiaro vs Blindospecchio:
+    //    reflected drop is blocked by Clear Amulet BEFORE Defiant triggers.
+    const bisharpWithAmulet: PokemonInstance = {
+      ...bisharpBase,
+      instanceId: 'bisharp-amulet',
+      nickname: 'Bisharp',
+      abilityId: 'agonismo',
+      heldItem: 'ciondolochiaro',
+    };
+    const initialAtkMods = {};
+    const amuletReflectedRes = resolveTargetSecondaryEffects({
+      move: tailWhipMove,
+      attacker: bisharpWithAmulet,
+      target: corviknightMirrorArmor,
+      targetSpecies: corviknightSp,
+      attackerModifiers: initialAtkMods,
+      targetModifiers: {},
+      itemsMap,
+    });
+    expect(amuletReflectedRes.attackerModifiersChanged).toBe(false);
+    expect(amuletReflectedRes.attackerModifiers.defense ?? 0).toBe(0);
+    expect(amuletReflectedRes.attackerModifiers.strength ?? 0).toBe(0);
+    expect(amuletReflectedRes.attackerStatDeltas.defense).toBeUndefined();
+    expect(amuletReflectedRes.attackerStatDeltas.strength).toBeUndefined();
+    expect(amuletReflectedRes.updatedAttacker.defiantTriggered).toBeFalsy();
+    expect(
+      amuletReflectedRes.notes.some((n) => n.includes('Ciondolochiaro')),
+    ).toBe(true);
+    expect(amuletReflectedRes.notes.some((n) => n.includes('Agonismo'))).toBe(
+      false,
+    );
+    expect(initialAtkMods).toEqual({});
+    expect(bisharpWithAmulet.defiantTriggered).toBeFalsy();
+
+    // 2. Bisharp with Agonismo (no Clear Amulet) vs Blindospecchio:
+    //    reflected Defense -1 applies, Defiant grants +2 Strength, defiantTriggered set immutably.
+    const bisharpDefiant: PokemonInstance = {
+      ...bisharpBase,
+      instanceId: 'bisharp-defiant',
+      nickname: 'Bisharp',
+      abilityId: 'agonismo',
+      heldItem: undefined,
+    };
+    const defiantRes = resolveTargetSecondaryEffects({
+      move: tailWhipMove,
+      attacker: bisharpDefiant,
+      target: corviknightMirrorArmor,
+      targetSpecies: corviknightSp,
+      attackerModifiers: {},
+      targetModifiers: {},
+      itemsMap,
+    });
+    expect(defiantRes.attackerModifiersChanged).toBe(true);
+    expect(defiantRes.attackerModifiers.defense).toBe(-1);
+    expect(defiantRes.attackerModifiers.strength).toBe(2);
+    expect(defiantRes.attackerStatDeltas.defense).toBe(-1);
+    expect(defiantRes.attackerStatDeltas.strength).toBe(2);
+    expect(defiantRes.updatedAttacker.defiantTriggered).toBe(true);
+    expect(bisharpDefiant.defiantTriggered).toBeFalsy();
+
+    // 3. Second reflected stat drop in the same battle does NOT re-trigger Defiant
+    const spDefDropMove: MoveData = {
+      ...tailWhipMove,
+      id: 'fake-tears-test',
+      name: 'Fake Tears',
+      nameIt: 'Falselacrime',
+      statChanges: [{ target: 'foe', stat: 'spDefense', delta: -1 }],
+    };
+    const defiantSecondRes = resolveTargetSecondaryEffects({
+      move: spDefDropMove,
+      attacker: defiantRes.updatedAttacker,
+      target: corviknightMirrorArmor,
+      targetSpecies: corviknightSp,
+      attackerModifiers: {},
+      targetModifiers: {},
+      itemsMap,
+    });
+    expect(defiantSecondRes.attackerModifiers.spDefense).toBe(-1);
+    expect(defiantSecondRes.attackerModifiers.strength ?? 0).toBe(0);
+    expect(defiantSecondRes.attackerStatDeltas.strength).toBeUndefined();
+    expect(defiantSecondRes.notes.some((n) => n.includes('Agonismo'))).toBe(
+      false,
+    );
+
+    // 4. Multi-stat reflected drop in a single move threads nextAttacker so Defiant fires only once
+    const dualDropMove: MoveData = {
+      ...tailWhipMove,
+      id: 'dual-drop-test',
+      name: 'Dual Drop',
+      nameIt: 'Doppio Calo',
+      statChanges: [
+        { target: 'foe', stat: 'defense', delta: -1 },
+        { target: 'foe', stat: 'spDefense', delta: -1 },
+      ],
+    };
+    const dualDefiantRes = resolveTargetSecondaryEffects({
+      move: dualDropMove,
+      attacker: bisharpDefiant,
+      target: corviknightMirrorArmor,
+      targetSpecies: corviknightSp,
+      attackerModifiers: {},
+      targetModifiers: {},
+      itemsMap,
+    });
+    expect(dualDefiantRes.attackerModifiers.defense).toBe(-1);
+    expect(dualDefiantRes.attackerModifiers.spDefense).toBe(-1);
+    expect(dualDefiantRes.attackerModifiers.strength).toBe(2);
+    expect(dualDefiantRes.updatedAttacker.defiantTriggered).toBe(true);
+
+    // 5. Attacker with Tenacia (Competitive, no Clear Amulet) vs Blindospecchio:
+    //    applies defense: -1, special: +2, and sets competitiveTriggered once per battle.
+    const competitiveAttacker: PokemonInstance = {
+      ...bisharpBase,
+      instanceId: 'milotic-comp',
+      nickname: 'Milotic',
+      abilityId: 'tenacia',
+      heldItem: undefined,
+    };
+    const compRes = resolveTargetSecondaryEffects({
+      move: tailWhipMove,
+      attacker: competitiveAttacker,
+      target: corviknightMirrorArmor,
+      targetSpecies: corviknightSp,
+      attackerModifiers: {},
+      targetModifiers: {},
+      itemsMap,
+    });
+    expect(compRes.attackerModifiers.defense).toBe(-1);
+    expect(compRes.attackerModifiers.special).toBe(2);
+    expect(compRes.attackerStatDeltas.special).toBe(2);
+    expect(compRes.updatedAttacker.competitiveTriggered).toBe(true);
+    expect(competitiveAttacker.competitiveTriggered).toBeFalsy();
+
+    const compSecondRes = resolveTargetSecondaryEffects({
+      move: spDefDropMove,
+      attacker: compRes.updatedAttacker,
+      target: corviknightMirrorArmor,
+      targetSpecies: corviknightSp,
+      attackerModifiers: {},
+      targetModifiers: {},
+      itemsMap,
+    });
+    expect(compSecondRes.attackerModifiers.spDefense).toBe(-1);
+    expect(compSecondRes.attackerModifiers.special ?? 0).toBe(0);
+    expect(compSecondRes.notes.some((n) => n.includes('Tenacia'))).toBe(false);
+
+    // 6. Direct opponent stat drop vs defender with Clear Amulet + Defiant:
+    //    blocked before Defiant triggers (no drop and no bogus +2 Strength boost).
+    const defenderWithAmuletAndDefiant: PokemonInstance = {
+      ...bisharpBase,
+      instanceId: 'def-amulet-defiant',
+      nickname: 'BisharpDifensore',
+      abilityId: 'agonismo',
+      heldItem: 'ciondolochiaro',
+    };
+    const directAmuletRes = resolveTargetSecondaryEffects({
+      move: tailWhipMove,
+      attacker: { ...corviknightBase, instanceId: 'atk-plain', abilityId: 'pressione' },
+      target: defenderWithAmuletAndDefiant,
+      targetSpecies: bisharpSp,
+      attackerModifiers: {},
+      targetModifiers: {},
+      itemsMap,
+    });
+    expect(directAmuletRes.targetModifiersChanged).toBe(false);
+    expect(directAmuletRes.targetModifiers.defense ?? 0).toBe(0);
+    expect(directAmuletRes.targetModifiers.strength ?? 0).toBe(0);
+    expect(directAmuletRes.updatedTarget.defiantTriggered).toBeFalsy();
+    expect(
+      directAmuletRes.notes.some((n) => n.includes('Ciondolochiaro')),
+    ).toBe(true);
+    expect(directAmuletRes.notes.some((n) => n.includes('Agonismo'))).toBe(
+      false,
+    );
+
+    // 7. masterOverride bypasses Clear Amulet on both direct and reflected drops
+    const masterOverrideDirectRes = resolveTargetSecondaryEffects({
+      move: tailWhipMove,
+      attacker: { ...corviknightBase, instanceId: 'atk-plain', abilityId: 'pressione' },
+      target: defenderWithAmuletAndDefiant,
+      targetSpecies: bisharpSp,
+      attackerModifiers: {},
+      targetModifiers: {},
+      itemsMap,
+      masterOverride: true,
+    });
+    expect(masterOverrideDirectRes.targetModifiers.defense).toBe(-1);
+    expect(masterOverrideDirectRes.targetModifiers.strength).toBe(2);
+    expect(masterOverrideDirectRes.updatedTarget.defiantTriggered).toBe(true);
+
+    const masterOverrideReflectedRes = resolveTargetSecondaryEffects({
+      move: tailWhipMove,
+      attacker: bisharpWithAmulet,
+      target: corviknightMirrorArmor,
+      targetSpecies: corviknightSp,
+      attackerModifiers: {},
+      targetModifiers: {},
+      itemsMap,
+      masterOverride: true,
+    });
+    expect(masterOverrideReflectedRes.attackerModifiers.defense).toBe(-1);
+    expect(masterOverrideReflectedRes.attackerModifiers.strength).toBe(2);
+    expect(masterOverrideReflectedRes.updatedAttacker.defiantTriggered).toBe(
+      true,
+    );
+
+    // 8. Self-inflicted stat drops remain exempt from Clear Amulet protection
+    const selfDropMove: MoveData = {
+      ...tailWhipMove,
+      id: 'close-combat-drop-test',
+      name: 'Close Combat',
+      nameIt: 'Zuffa',
+      target: 'single',
+      statChanges: [{ target: 'self', stat: 'defense', delta: -1 }],
+    };
+    const selfDropAmuletRes = resolveTargetSecondaryEffects({
+      move: selfDropMove,
+      attacker: {
+        ...bisharpBase,
+        instanceId: 'atk-self-drop',
+        nickname: 'Lucario',
+        abilityId: 'forza-interiore',
+        heldItem: 'ciondolochiaro',
+      },
+      target: { ...corviknightBase, instanceId: 'def-plain', abilityId: 'pressione' },
+      targetSpecies: corviknightSp,
+      attackerModifiers: {},
+      targetModifiers: {},
+      itemsMap,
+    });
+    expect(selfDropAmuletRes.attackerModifiersChanged).toBe(true);
+    expect(selfDropAmuletRes.attackerModifiers.defense).toBe(-1);
+    expect(
+      selfDropAmuletRes.notes.some((n) => n.includes('Ciondolochiaro')),
+    ).toBe(false);
+  });
+
   it('rollDamage tracks non-stacking defenderStatBoosts while preserving stacking for Giustizia', () => {
     const sp = speciesMap.pikachu ?? Object.values(speciesMap)[0];
     const baseMon = createPokemonFromSpecies(sp, 'standard', movesMap);

@@ -21,6 +21,7 @@ import {
   applyVolatileBadges,
   type DamageRollResult,
 } from './combat';
+import { checkClearAmuletStatDropBlock } from './heldItems';
 import {
   checkBatonPassSelfBoostLock,
   doesMoveBypassSubstitute,
@@ -195,10 +196,12 @@ export interface ResolveTargetSecondaryEffectsInput {
   bypassSubstitute?: boolean;
   targetTransform?: ActiveTransformation | null;
   masterOverride?: boolean;
+  itemsMap?: Record<string, ItemData>;
   fieldContext?: AbilityFieldContext;
 }
 
 export interface ResolveTargetSecondaryEffectsResult {
+  updatedAttacker: PokemonInstance;
   updatedTarget: PokemonInstance;
   attackerModifiers: StatModifiers;
   attackerChannels: DetailedStatModifiers;
@@ -235,7 +238,6 @@ export function resolveTargetSecondaryEffects(
 ): ResolveTargetSecondaryEffectsResult {
   const {
     move,
-    attacker,
     targetSpecies,
     weather,
     terrain,
@@ -248,9 +250,11 @@ export function resolveTargetSecondaryEffects(
     bypassSubstitute,
     targetTransform,
     masterOverride = false,
+    itemsMap,
     fieldContext,
   } = input;
 
+  let nextAttacker: PokemonInstance = input.attacker;
   let nextTarget: PokemonInstance = input.target;
   let nextAtkMods: StatModifiers = { ...input.attackerModifiers };
   let nextAtkChannels: DetailedStatModifiers = {
@@ -271,7 +275,7 @@ export function resolveTargetSecondaryEffects(
   const targetProtectedBySub = isTargetProtectedBySubstitute({
     target: nextTarget,
     move,
-    attacker,
+    attacker: nextAttacker,
     bypassSubstitute,
   });
 
@@ -312,9 +316,22 @@ export function resolveTargetSecondaryEffects(
   ) => {
     if (!delta || (!applySelfEffects && !options?.ignoreSelfEffectsFlag)) return;
     const isSelfInflicted = options?.isSelfInflicted ?? true;
-    const sourcePokemon = options?.source ?? attacker;
+    const sourcePokemon = options?.source ?? nextAttacker;
+    if (delta < 0 && !isSelfInflicted) {
+      const clearAmuletCheck = checkClearAmuletStatDropBlock(nextAttacker, {
+        isSelfInflicted: false,
+        itemsMap,
+        masterOverride,
+      });
+      if (clearAmuletCheck.blocked) {
+        if (clearAmuletCheck.blockedReason) {
+          pushUnique(notes, clearAmuletCheck.blockedReason);
+        }
+        return;
+      }
+    }
     const abRes = resolveStatChangeWithAbilities({
-      target: attacker,
+      target: nextAttacker,
       source: sourcePokemon,
       stat,
       delta,
@@ -322,13 +339,13 @@ export function resolveTargetSecondaryEffects(
       fieldContext,
     });
     if (abRes.reasonIt) {
-      pushUnique(notes, `${attacker.nickname}: ${abRes.reasonIt}`);
+      pushUnique(notes, `${nextAttacker.nickname}: ${abRes.reasonIt}`);
     }
     if (abRes.blocked || abRes.effectiveDelta === 0) return;
 
     const effectiveDelta = abRes.effectiveDelta;
     if (isSelfInflicted && effectiveDelta > 0) {
-      const bpLock = checkBatonPassSelfBoostLock(attacker, {
+      const bpLock = checkBatonPassSelfBoostLock(nextAttacker, {
         isSelfInflicted: true,
         statDelta: effectiveDelta,
         masterOverride,
@@ -362,15 +379,57 @@ export function resolveTargetSecondaryEffects(
     if (res.changed) {
       atkModsChanged = true;
     } else if (res.noteIt) {
-      pushUnique(notes, `${attacker.nickname}: ${res.noteIt}`);
+      pushUnique(notes, `${nextAttacker.nickname}: ${res.noteIt}`);
+    }
+
+    if (abRes.reactiveStatBoost && abRes.reactiveStatBoost.delta !== 0) {
+      const bonusStat = abRes.reactiveStatBoost.stat;
+      const bonusDelta = abRes.reactiveStatBoost.delta;
+      nextAttacker = {
+        ...nextAttacker,
+        [abRes.reactiveStatBoost.markFlag]: true,
+      };
+      recordNonStackingDelta(
+        attackerStatDeltas,
+        attackerDeltaChannels,
+        bonusStat,
+        bonusDelta,
+      );
+      const bonusRes = applyStatChangeToChannels({
+        modifiers: nextAtkMods,
+        channels: nextAtkChannels,
+        stat: bonusStat,
+        delta: bonusDelta,
+        sourceLabelIt: move.nameIt,
+      });
+      nextAtkMods = bonusRes.modifiers;
+      nextAtkChannels = bonusRes.channels;
+      if (bonusRes.changed) {
+        atkModsChanged = true;
+      } else if (bonusRes.noteIt) {
+        pushUnique(notes, `${nextAttacker.nickname}: ${bonusRes.noteIt}`);
+      }
     }
   };
 
   const applyTargetStatDelta = (stat: keyof StatModifiers, delta: number) => {
     if (!delta) return;
+    if (delta < 0) {
+      const clearAmuletCheck = checkClearAmuletStatDropBlock(nextTarget, {
+        isSelfInflicted: false,
+        itemsMap,
+        masterOverride,
+      });
+      if (clearAmuletCheck.blocked) {
+        if (clearAmuletCheck.blockedReason) {
+          pushUnique(notes, clearAmuletCheck.blockedReason);
+        }
+        return;
+      }
+    }
     const abRes = resolveStatChangeWithAbilities({
       target: nextTarget,
-      source: attacker,
+      source: nextAttacker,
       stat,
       delta,
       isSelfInflicted: false,
@@ -501,10 +560,10 @@ export function resolveTargetSecondaryEffects(
             terrain,
             weather: weather ?? fieldContext?.weather,
             activeTransform: targetTransform ?? undefined,
-            attackerAbility: attacker,
+            attackerAbility: nextAttacker,
             masterOverride,
             fieldContext,
-            sourcePokemon: attacker,
+            sourcePokemon: nextAttacker,
           },
         );
         if (stRes.blockedReason) {
@@ -556,7 +615,7 @@ export function resolveTargetSecondaryEffects(
           nextTarget = applyVolatileBadges(
             nextTarget,
             { flinched: true },
-            { attackerAbility: attacker },
+            { attackerAbility: nextAttacker },
           );
         }
         if (nextTarget.flinched) {
@@ -573,10 +632,10 @@ export function resolveTargetSecondaryEffects(
           terrain,
           weather: weather ?? fieldContext?.weather,
           activeTransform: targetTransform ?? undefined,
-          attackerAbility: attacker,
+          attackerAbility: nextAttacker,
           masterOverride,
           fieldContext,
-          sourcePokemon: attacker,
+          sourcePokemon: nextAttacker,
         });
         if (stRes.blockedReason) {
           pushUnique(notes, stRes.blockedReason);
@@ -636,7 +695,7 @@ export function resolveTargetSecondaryEffects(
           flinched: effectivePostMoveFlinch,
           trappedRounds: postMoveTrappedRounds,
         },
-        { attackerAbility: attacker },
+        { attackerAbility: nextAttacker },
       );
       if (postMoveTrappedRounds > 0) {
         pushUnique(
@@ -651,6 +710,7 @@ export function resolveTargetSecondaryEffects(
   }
 
   return {
+    updatedAttacker: nextAttacker,
     updatedTarget: nextTarget,
     attackerModifiers: nextAtkMods,
     attackerChannels: nextAtkChannels,
