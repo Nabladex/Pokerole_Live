@@ -1,5 +1,6 @@
 import { Contrast } from 'lucide-react';
 import { useTheme } from '../hooks/useTheme';
+import { useI18n } from '../i18n';
 
 interface ThemeSwitchProps {
   className?: string;
@@ -7,6 +8,7 @@ interface ThemeSwitchProps {
 
 export function ThemeSwitch({ className = '' }: ThemeSwitchProps) {
   const { isLight, toggleTheme } = useTheme();
+  const { t } = useI18n();
   const isDark = !isLight;
 
   return (
@@ -14,12 +16,8 @@ export function ThemeSwitch({ className = '' }: ThemeSwitchProps) {
       type="button"
       role="switch"
       aria-checked={isDark}
-      aria-label="Cambia tra Light Mode e Dark Mode"
-      title={
-        isDark
-          ? 'Tema attivo: Dark Mode (clicca per Light Mode)'
-          : 'Tema attivo: Light Mode (clicca per Dark Mode)'
-      }
+      aria-label={t('theme.switchLabel')}
+      title={isDark ? t('theme.switchToLight') : t('theme.switchToDark')}
       onClick={toggleTheme}
       className={`inline-flex min-h-8 min-w-8 shrink-0 items-center justify-center gap-1.5 rounded-lg border px-2 py-1 text-xs font-semibold leading-none transition-colors sm:px-2.5 ${
         isDark

@@ -1,7 +1,7 @@
 import { Radio, WifiOff } from 'lucide-react';
 import { Suspense, lazy, useMemo } from 'react';
 import { normalizeTrainer } from '../engine';
-import { useI18n, useItalianFallbackLangProps } from '../i18n';
+import { useI18n } from '../i18n';
 import { makeCombatantRef } from '../services/roomHelpers';
 import { useGameStore } from '../store/useGameStore';
 import { useRoomStore } from '../store/useRoomStore';
@@ -24,10 +24,8 @@ const MasterArenaShell = lazy(() =>
 
 function ArenaViewFallback() {
   const { t } = useI18n();
-  const italianFallbackLangProps = useItalianFallbackLangProps();
   return (
     <output
-      {...italianFallbackLangProps}
       aria-live="polite"
       className="pr-card flex min-h-[30dvh] flex-col items-center justify-center gap-2.5 py-10 text-[var(--pr-text-muted)]"
     >
@@ -42,7 +40,6 @@ function ArenaViewFallback() {
 
 export function ArenaTab(props: ArenaTabProps) {
   const { t } = useI18n();
-  const italianFallbackLangProps = useItalianFallbackLangProps();
   const {
     pendingArenaRequest = null,
     onCompleteMasterRequest,
@@ -101,7 +98,7 @@ export function ArenaTab(props: ArenaTabProps) {
     };
 
     return (
-      <div {...italianFallbackLangProps} className="space-y-4">
+      <div className="space-y-4">
         {isLive && (
           <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-[var(--pr-border)] bg-[var(--pr-surface)] px-3.5 py-2 text-xs">
             <span className="inline-flex items-center gap-1.5 font-semibold text-[var(--pr-text)]">
@@ -144,7 +141,7 @@ export function ArenaTab(props: ArenaTabProps) {
   const isPlayerRole = uiRole === 'player' || (isLive && !isRoomMaster);
 
   return (
-    <div {...italianFallbackLangProps}>
+    <div>
       <Suspense fallback={<ArenaViewFallback />}>
         {isPlayerRole ? (
           <PlayerArenaShell {...props} />

@@ -6,6 +6,11 @@ export const itMessages = {
   'lang.italian': 'Italiano',
   'lang.english': 'English',
 
+  // Theme
+  'theme.switchLabel': 'Cambia tra Light Mode e Dark Mode',
+  'theme.switchToLight': 'Tema attivo: Dark Mode (clicca per Light Mode)',
+  'theme.switchToDark': 'Tema attivo: Light Mode (clicca per Dark Mode)',
+
   // Common
   'common.close': 'Chiudi',
   'common.cancel': 'Annulla',
