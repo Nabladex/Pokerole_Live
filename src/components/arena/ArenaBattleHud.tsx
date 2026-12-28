@@ -1,14 +1,18 @@
 import { memo, useEffect, useMemo, useState } from 'react';
 import {
+  CloudSun,
   Plus,
   SlidersHorizontal,
   Trash2,
   X,
 } from 'lucide-react';
 import {
+  COVER_CONFIGS,
+  ENV_CHALLENGE_CONFIGS,
   STATUS_LABELS_IT,
   calculateDerivedStats,
 } from '../../engine';
+import { getLocalizedTerrainLabel, useI18n } from '../../i18n';
 import {
   getTypeRedirectAbility,
   hasTelepathyAbility,
@@ -28,6 +32,10 @@ import {
 import { PokemonSprite } from '../PokemonSprite';
 import { RankBadge } from '../RankBadge';
 import { TypeBadge } from '../TypeBadge';
+import {
+  BattlefieldQuickEditSheet,
+  type BattlefieldQuickEditSection,
+} from './BattlefieldQuickEditSheet';
 import {
   CombatantQuickEditSheet,
   quickEditHelpers,
@@ -203,10 +211,43 @@ export const ArenaBattleHud = memo(function ArenaBattleHud({
     handleToggleManualTarget,
   } = ctx;
 
+  const { lang } = useI18n();
   const [showInlineAddSlots, setShowInlineAddSlots] = useState(false);
   const [quickEditRefId, setQuickEditRefId] = useState<string | null>(null);
   const [quickEditAnchorRect, setQuickEditAnchorRect] =
     useState<QuickEditAnchorRect | null>(null);
+  const [battlefieldSheetOpen, setBattlefieldSheetOpen] = useState(false);
+  const [battlefieldSheetSection, setBattlefieldSheetSection] =
+    useState<BattlefieldQuickEditSection | null>(null);
+  const [battlefieldSheetAnchorRect, setBattlefieldSheetAnchorRect] =
+    useState<QuickEditAnchorRect | null>(null);
+
+  const openBattlefieldSheet = (
+    section: BattlefieldQuickEditSection | null,
+    triggerEl?: HTMLElement | null,
+  ) => {
+    if (triggerEl && typeof triggerEl.getBoundingClientRect === 'function') {
+      const rect = triggerEl.getBoundingClientRect();
+      setBattlefieldSheetAnchorRect({
+        top: rect.top,
+        left: rect.left,
+        right: rect.right,
+        bottom: rect.bottom,
+        width: rect.width,
+        height: rect.height,
+      });
+    } else {
+      setBattlefieldSheetAnchorRect(null);
+    }
+    setBattlefieldSheetSection(section);
+    setBattlefieldSheetOpen(true);
+  };
+
+  const closeBattlefieldSheet = () => {
+    setBattlefieldSheetOpen(false);
+    setBattlefieldSheetSection(null);
+    setBattlefieldSheetAnchorRect(null);
+  };
 
   const openQuickEdit = (refId: string, triggerEl?: HTMLElement | null) => {
     if (triggerEl && typeof triggerEl.getBoundingClientRect === 'function') {
@@ -248,25 +289,57 @@ export const ArenaBattleHud = memo(function ArenaBattleHud({
   const hasTerrain = Boolean(
     activeBattlefield.terrain && activeBattlefield.terrain !== 'none',
   );
+  const terrainRounds =
+    ctx.terrainRoundsLeft ?? activeBattlefield.terrainRoundsLeft ?? 0;
   const screensCount =
     activeBattlefield.attackerScreens.length +
     activeBattlefield.defenderScreens.length;
-  const hazardsCount = activeBattlefield.defenderHazards.length;
-  const otherEffects = [
-    activeBattlefield.attackerTailwindRounds
-      ? `Ventoincoda Att. (${activeBattlefield.attackerTailwindRounds}R)`
-      : null,
-    activeBattlefield.defenderTailwindRounds
-      ? `Ventoincoda Dif. (${activeBattlefield.defenderTailwindRounds}R)`
-      : null,
-    ctx.trickRoomActive ? 'Distortozona' : null,
-  ].filter((v): v is string => Boolean(v));
+  const attackerHazardsCount = activeBattlefield.attackerHazards.length;
+  const defenderHazardsCount = activeBattlefield.defenderHazards.length;
+  const hazardsCount = attackerHazardsCount + defenderHazardsCount;
+  const activeCover =
+    activeBattlefield.defenderCover &&
+    activeBattlefield.defenderCover !== 'none'
+      ? activeBattlefield.defenderCover
+      : null;
+  const activeEnvChallenge =
+    activeBattlefield.envChallenge && activeBattlefield.envChallenge !== 'none'
+      ? activeBattlefield.envChallenge
+      : null;
+  const otherEffects: Array<{
+    key: string;
+    label: string;
+    section: BattlefieldQuickEditSection;
+  }> = [];
+  if (activeBattlefield.attackerTailwindRounds) {
+    otherEffects.push({
+      key: 'atk-tailwind',
+      label: `Ventoincoda Att. (${activeBattlefield.attackerTailwindRounds}R)`,
+      section: 'tailwind',
+    });
+  }
+  if (activeBattlefield.defenderTailwindRounds) {
+    otherEffects.push({
+      key: 'def-tailwind',
+      label: `Ventoincoda Dif. (${activeBattlefield.defenderTailwindRounds}R)`,
+      section: 'tailwind',
+    });
+  }
+  if (ctx.trickRoomActive) {
+    otherEffects.push({
+      key: 'trick-room',
+      label: 'Distortozona',
+      section: 'weather',
+    });
+  }
   const hasAnyCondition =
     activeWeatherId !== 'none' ||
     hasTerrain ||
     otherEffects.length > 0 ||
     screensCount > 0 ||
-    hazardsCount > 0;
+    hazardsCount > 0 ||
+    Boolean(activeCover) ||
+    Boolean(activeEnvChallenge);
 
   const isSingle1v1 =
     battleSides.format === '1v1' &&
@@ -594,6 +667,24 @@ export const ArenaBattleHud = memo(function ArenaBattleHud({
                 <span>Slot</span>
               </button>
             )}
+            <button
+              type="button"
+              aria-haspopup="dialog"
+              aria-expanded={battlefieldSheetOpen}
+              aria-label="Modifica condizioni del campo"
+              title="Modifica Meteo, Campo, Barriere, Trappole, Riparo e Sfida Ambientale"
+              onClick={(e) => openBattlefieldSheet(null, e.currentTarget)}
+              className={`pr-btn-compact inline-flex items-center gap-1 rounded-md border px-2 py-0.5 text-[11px] font-bold transition-colors ${
+                battlefieldSheetOpen
+                  ? 'border-[var(--pr-accent-gold)] bg-[var(--pr-accent-gold)] text-[var(--pr-on-gold)]'
+                  : hasAnyCondition
+                    ? 'border-[var(--pr-accent-gold)]/70 bg-[#232323]/80 text-[#F9EAC7] hover:bg-white/10 hover:text-white'
+                    : 'border-white/20 bg-[#232323]/60 text-[#F9EAC7] hover:bg-white/10 hover:text-white'
+              }`}
+            >
+              <CloudSun className="h-3 w-3" aria-hidden="true" />
+              <span>Campo</span>
+            </button>
           </div>
         </div>
 
@@ -653,12 +744,23 @@ export const ArenaBattleHud = memo(function ArenaBattleHud({
           </div>
         )}
 
-        {/* Contextual Condition Bar — shown only when active */}
+        {/* Contextual Condition Bar — shown only when active; each badge opens BattlefieldQuickEditSheet */}
         {hasAnyCondition && (
           <div className="flex flex-wrap items-center gap-1.5 border-b border-[var(--pr-border)] bg-[var(--pr-surface-alt)]/65 px-3 py-2 text-[11px]">
             {activeWeatherId !== 'none' && (
-              <span className="inline-flex items-center gap-1.5 rounded-lg border border-[var(--pr-border-strong)] bg-[var(--pr-surface)] px-2.5 py-1 font-bold text-[var(--pr-text)]">
-                <span>Meteo: {WEATHER_LABEL_MAP[activeWeatherId] ?? activeWeatherId}</span>
+              <button
+                type="button"
+                aria-haspopup="dialog"
+                aria-expanded={battlefieldSheetOpen}
+                title="Modifica Meteo e durata"
+                onClick={(e) =>
+                  openBattlefieldSheet('weather', e.currentTarget)
+                }
+                className="pr-btn-compact pr-focus-ring inline-flex cursor-pointer items-center gap-1.5 rounded-lg border border-[var(--pr-border-strong)] bg-[var(--pr-surface)] px-2.5 py-1 font-bold text-[var(--pr-text)] transition-colors hover:border-[var(--pr-accent-gold)]/70 hover:bg-[var(--pr-surface-hover)]"
+              >
+                <span>
+                  Meteo: {WEATHER_LABEL_MAP[activeWeatherId] ?? activeWeatherId}
+                </span>
                 {weatherRounds > 0 && (
                   <span
                     className="inline-flex items-center gap-0.5"
@@ -676,30 +778,93 @@ export const ArenaBattleHud = memo(function ArenaBattleHud({
                     ))}
                   </span>
                 )}
-              </span>
+              </button>
             )}
             {hasTerrain && (
-              <span className="rounded-lg border border-[var(--pr-accent-emerald)]/45 bg-[var(--pr-chip-emerald-bg)] px-2.5 py-1 font-bold capitalize text-[var(--pr-accent-emerald-text)]">
-                Campo: {activeBattlefield.terrain}
-              </span>
+              <button
+                type="button"
+                aria-haspopup="dialog"
+                aria-expanded={battlefieldSheetOpen}
+                title="Modifica Campo attivo"
+                onClick={(e) =>
+                  openBattlefieldSheet('terrain', e.currentTarget)
+                }
+                className="pr-btn-compact pr-focus-ring cursor-pointer rounded-lg border border-[var(--pr-accent-emerald)]/45 bg-[var(--pr-chip-emerald-bg)] px-2.5 py-1 font-bold text-[var(--pr-accent-emerald-text)] transition-colors hover:border-[var(--pr-accent-emerald)]"
+              >
+                Campo: {getLocalizedTerrainLabel(activeBattlefield.terrain, lang)}
+                {terrainRounds > 0 ? ` (${terrainRounds}R)` : ''}
+              </button>
             )}
             {otherEffects.map((eff) => (
-              <span
-                key={eff}
-                className="rounded-lg border border-[var(--pr-accent-violet)]/45 bg-[var(--pr-chip-violet-bg)] px-2.5 py-1 font-bold text-[var(--pr-accent-violet-text)]"
+              <button
+                key={eff.key}
+                type="button"
+                aria-haspopup="dialog"
+                aria-expanded={battlefieldSheetOpen}
+                title={`Modifica ${eff.label}`}
+                onClick={(e) =>
+                  openBattlefieldSheet(eff.section, e.currentTarget)
+                }
+                className="pr-btn-compact pr-focus-ring cursor-pointer rounded-lg border border-[var(--pr-accent-violet)]/45 bg-[var(--pr-chip-violet-bg)] px-2.5 py-1 font-bold text-[var(--pr-accent-violet-text)] transition-colors hover:border-[var(--pr-accent-violet)]"
               >
-                {eff}
-              </span>
+                {eff.label}
+              </button>
             ))}
             {screensCount > 0 && (
-              <span className="rounded-lg border border-[var(--pr-accent-sky)]/45 bg-[var(--pr-chip-sky-bg)] px-2.5 py-1 font-bold text-[var(--pr-accent-sky-text)]">
+              <button
+                type="button"
+                aria-haspopup="dialog"
+                aria-expanded={battlefieldSheetOpen}
+                title="Modifica Barriere attive"
+                onClick={(e) =>
+                  openBattlefieldSheet('screens', e.currentTarget)
+                }
+                className="pr-btn-compact pr-focus-ring cursor-pointer rounded-lg border border-[var(--pr-accent-sky)]/45 bg-[var(--pr-chip-sky-bg)] px-2.5 py-1 font-bold text-[var(--pr-accent-sky-text)] transition-colors hover:border-[var(--pr-accent-sky)]"
+              >
                 Barriere: {screensCount}
-              </span>
+              </button>
             )}
             {hazardsCount > 0 && (
-              <span className="rounded-lg border border-[var(--pr-accent-gold)]/50 bg-[var(--pr-chip-gold-bg)] px-2.5 py-1 font-bold text-[var(--pr-accent-gold-text)]">
+              <button
+                type="button"
+                aria-haspopup="dialog"
+                aria-expanded={battlefieldSheetOpen}
+                title={`Modifica Trappole d'ingresso (Att. ${attackerHazardsCount} / Dif. ${defenderHazardsCount})`}
+                onClick={(e) =>
+                  openBattlefieldSheet('hazards', e.currentTarget)
+                }
+                className="pr-btn-compact pr-focus-ring cursor-pointer rounded-lg border border-[var(--pr-accent-gold)]/50 bg-[var(--pr-chip-gold-bg)] px-2.5 py-1 font-bold text-[var(--pr-accent-gold-text)] transition-colors hover:border-[var(--pr-accent-gold)]"
+              >
                 Trappole: {hazardsCount}
-              </span>
+              </button>
+            )}
+            {activeCover && (
+              <button
+                type="button"
+                aria-haspopup="dialog"
+                aria-expanded={battlefieldSheetOpen}
+                title="Modifica Riparo (Cover)"
+                onClick={(e) =>
+                  openBattlefieldSheet('environment', e.currentTarget)
+                }
+                className="pr-btn-compact pr-focus-ring cursor-pointer rounded-lg border border-[var(--pr-accent-teal)]/45 bg-[var(--pr-chip-teal-bg)] px-2.5 py-1 font-bold text-[var(--pr-accent-teal-text)] transition-colors hover:border-[var(--pr-accent-teal)]"
+              >
+                Riparo: {COVER_CONFIGS[activeCover].labelIt}
+              </button>
+            )}
+            {activeEnvChallenge && (
+              <button
+                type="button"
+                aria-haspopup="dialog"
+                aria-expanded={battlefieldSheetOpen}
+                title={ENV_CHALLENGE_CONFIGS[activeEnvChallenge].effectIt}
+                onClick={(e) =>
+                  openBattlefieldSheet('environment', e.currentTarget)
+                }
+                className="pr-btn-compact pr-focus-ring cursor-pointer rounded-lg border border-[var(--pr-accent-crimson)]/45 bg-[var(--pr-chip-crimson-bg)] px-2.5 py-1 font-bold text-[var(--pr-accent-crimson-text)] transition-colors hover:border-[var(--pr-accent-crimson)]"
+              >
+                Sfida: {ENV_CHALLENGE_CONFIGS[activeEnvChallenge].labelIt}
+              </button>
             )}
           </div>
         )}
@@ -1291,6 +1456,13 @@ export const ArenaBattleHud = memo(function ArenaBattleHud({
         refId={quickEditRefId}
         anchorRect={quickEditAnchorRect}
         onClose={closeQuickEdit}
+        ctx={ctx}
+      />
+      <BattlefieldQuickEditSheet
+        open={battlefieldSheetOpen}
+        initialSection={battlefieldSheetSection}
+        anchorRect={battlefieldSheetAnchorRect}
+        onClose={closeBattlefieldSheet}
         ctx={ctx}
       />
     </>

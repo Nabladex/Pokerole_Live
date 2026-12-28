@@ -153,6 +153,7 @@ export interface MasterUiCtx {
   masterBattleOptions: MasterBattleOptions;
   activeBattlefield: BattlefieldState;
   patchBattlefield: (patch: Partial<BattlefieldState>) => void;
+  applyWeatherChangeUnified: (weather: WeatherId) => void;
   patchMasterOptionsUnified: (patch: Partial<MasterBattleOptions>) => void;
   masterArenaTab: MasterArenaTabId;
   setMasterArenaTab: Dispatch<SetStateAction<MasterArenaTabId>>;
@@ -582,6 +583,37 @@ export type ArenaCombatLogSectionCtx = Pick<
   | 'clearRoomLog'
 >;
 
+export type BattlefieldQuickEditSheetCtx = Pick<
+  MasterUiCtx,
+  | 'data'
+  | 'isLive'
+  | 'activeDefenseMode'
+  | 'activeWeather'
+  | 'activeBattlefield'
+  | 'attacker'
+  | 'defender'
+  | 'attackerRefId'
+  | 'defenderRefId'
+  | 'attackerSpecies'
+  | 'defenderSpecies'
+  | 'trickRoomActive'
+  | 'logCombatEvent'
+  | 'applyHeldBerryCheck'
+> &
+  Partial<
+    Pick<
+      MasterUiCtx,
+      | 'masterBattleOptions'
+      | 'patchBattlefield'
+      | 'applyWeatherChangeUnified'
+      | 'handleToggleTrickRoom'
+      | 'terrainRoundsLeft'
+      | 'screenRoundsLeft'
+      | 'applyArenaMoveStatChange'
+      | 'applyRoomMoveStatChange'
+    >
+  >;
+
 export type ArenaBattleHudCtx = CombatantQuickEditSheetCtx &
   Pick<
     MasterUiCtx,
@@ -609,6 +641,14 @@ export type ArenaBattleHudCtx = CombatantQuickEditSheetCtx &
   Partial<
     Pick<
       MasterUiCtx,
+      | 'masterBattleOptions'
+      | 'patchBattlefield'
+      | 'applyWeatherChangeUnified'
+      | 'handleToggleTrickRoom'
+      | 'terrainRoundsLeft'
+      | 'screenRoundsLeft'
+      | 'applyArenaMoveStatChange'
+      | 'applyRoomMoveStatChange'
       | 'showCombatLogDrawer'
       | 'setShowCombatLogDrawer'
       | 'clearCombatLog'
