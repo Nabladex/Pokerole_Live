@@ -758,6 +758,8 @@ export type MasterActionsTabCtx = MultiHitTwoTurnButtonCtx &
     | 'addRoomCaughtPokemon'
     | 'removeRoomWild'
     | 'activeSceneClock'
+    | 'activeTurnTracker'
+    | 'isTrackerAutoCounting'
     | 'masterBattleOptions'
     | 'setLastCapturedWildInfo'
     | 'effectiveAccuracyResult'

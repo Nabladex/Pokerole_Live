@@ -69,12 +69,15 @@ export const MasterActionsTab = memo(function MasterActionsTab({
     isLive,
     activeDefenseMode,
     activeSceneClock,
+    activeTurnTracker,
+    isTrackerAutoCounting,
     activeArena,
     masterBattleOptions,
     activeBattlefield,
     attacker,
     defender,
     attackerRefId,
+    defenderRefId,
     attackerSpecies,
     defenderSpecies,
     setLastCapturedWildInfo,
@@ -304,6 +307,18 @@ export const MasterActionsTab = memo(function MasterActionsTab({
                             attackerRefId,
                             res.updatedPokemon,
                           );
+                          if (isTrackerAutoCounting) {
+                            const actRef =
+                              activeTurnTracker.activeTurnRefId ??
+                              attackerRefId;
+                            const actSide =
+                              actRef === attackerRefId
+                                ? 'attacker'
+                                : actRef === defenderRefId
+                                  ? 'defender'
+                                  : null;
+                            incrementCombatantActions(actRef, actSide, 1);
+                          }
                         }
                         const logText =
                           res.ok &&
