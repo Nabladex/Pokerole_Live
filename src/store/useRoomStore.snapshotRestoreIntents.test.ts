@@ -592,4 +592,323 @@ describe('useRoomStore.restoreRoomFromSnapshot — intent cutoff and queue re-sy
       expect(drainedIntentIds).toEqual(['int-stranded-2']);
     });
   });
+
+  it('skips stale post-cleanup reconciliation when a newer /intents snapshot arrives during deleteRoomIntentDoc cleanup so post-restore intents drain without stalling', async () => {
+    const roomCode = 'SYNC-8005';
+    const roomDoc = makeRoomDoc(roomCode);
+    const mapId = roomDoc.mapState!.maps[0].id;
+    const { intentsOnNext } = await joinMasterWithListeners(roomCode, roomDoc);
+
+    // Hold an initial pre-restore intent in-flight so restore waits for it
+    let releaseFirstIntent!: () => void;
+    const firstIntentStarted = new Promise<void>((resolve) => {
+      firestoreMocks.runTransaction.mockImplementationOnce(
+        async (_db: unknown, cb: (tx: unknown) => Promise<unknown>) => {
+          resolve();
+          await new Promise<void>((r) => {
+            releaseFirstIntent = r;
+          });
+          return cb({
+            get: async () => ({
+              exists: () => true,
+              data: () => structuredClone(roomDoc),
+            }),
+            update: vi.fn(),
+            set: vi.fn(),
+            delete: vi.fn(),
+          });
+        },
+      );
+    });
+
+    intentsOnNext({
+      docs: [makePingIntentDoc('int-pre-1', mapId, 2000, 1)],
+    });
+    await firstIntentStarted;
+
+    // Only int-pre-1 is visible to fetchRoomPendingIntentIds, so int-pre-skewed survives tx
+    firestoreMocks.getDocs.mockImplementation(async (ref: unknown) => {
+      if (getRefPath(ref) === `rooms/${roomCode}/intents`) {
+        return { docs: [makePingIntentDoc('int-pre-1', mapId, 2000, 1)] };
+      }
+      return { docs: [] };
+    });
+
+    // Pause deleteRoomIntentDoc for the surviving pre-restore intent
+    let releaseStaleDelete!: () => void;
+    const staleDeleteStarted = new Promise<void>((resolve) => {
+      firestoreMocks.deleteDoc.mockImplementation(async (ref: unknown) => {
+        if (getRefPath(ref) === `rooms/${roomCode}/intents/int-pre-skewed`) {
+          resolve();
+          await new Promise<void>((r) => {
+            releaseStaleDelete = r;
+          });
+        }
+      });
+    });
+
+    // Restore transaction commits
+    firestoreMocks.runTransaction.mockImplementationOnce(
+      async (_db: unknown, cb: (tx: unknown) => Promise<unknown>) =>
+        cb({
+          get: async () => ({
+            exists: () => true,
+            data: () => structuredClone(roomDoc),
+          }),
+          set: vi.fn(),
+          update: vi.fn(),
+          delete: vi.fn(),
+        }),
+    );
+
+    const restorePromise = useRoomStore
+      .getState()
+      .restoreRoomFromSnapshot(makeSnapshotJson(roomCode, roomDoc));
+    await flushMicrotasks();
+
+    const futureSkewedTs = Date.now() + 3_600_000;
+    intentsOnNext({
+      docs: [
+        makePingIntentDoc('int-pre-1', mapId, 2000, 1),
+        makePingIntentDoc('int-pre-skewed', mapId, futureSkewedTs, 2),
+      ],
+    });
+
+    releaseFirstIntent();
+    await staleDeleteStarted;
+
+    // While deleteRoomIntentDoc is paused, emit a newer /intents snapshot containing
+    // the still-deleting stale intent plus two fresh post-restore intents.
+    // Hold the first post-restore intent in-flight so the second stays queued when cleanup finishes.
+    const appliedIntentIds: string[] = [];
+    let releasePost1!: () => void;
+    const post1Started = new Promise<void>((resolve) => {
+      firestoreMocks.runTransaction.mockImplementationOnce(
+        async (_db: unknown, cb: (tx: unknown) => Promise<unknown>) => {
+          resolve();
+          await new Promise<void>((r) => {
+            releasePost1 = r;
+          });
+          return cb({
+            get: async (ref: unknown) => {
+              const path = getRefPath(ref);
+              if (path.includes('/intents/')) {
+                return { exists: () => true, data: () => ({ status: 'pending' }) };
+              }
+              if (path.endsWith('/players/player-1')) {
+                return {
+                  exists: () => true,
+                  data: () => structuredClone(roomDoc.players['player-1']),
+                };
+              }
+              return { exists: () => true, data: () => structuredClone(roomDoc) };
+            },
+            update: vi.fn(),
+            set: vi.fn(),
+            delete: (ref: unknown) => {
+              const match = getRefPath(ref).match(/\/intents\/([^/]+)$/);
+              if (match) appliedIntentIds.push(match[1]);
+            },
+          });
+        },
+      );
+    });
+
+    firestoreMocks.runTransaction.mockImplementationOnce(
+      async (_db: unknown, cb: (tx: unknown) => Promise<unknown>) =>
+        cb({
+          get: async (ref: unknown) => {
+            const path = getRefPath(ref);
+            if (path.includes('/intents/')) {
+              return { exists: () => true, data: () => ({ status: 'pending' }) };
+            }
+            if (path.endsWith('/players/player-1')) {
+              return {
+                exists: () => true,
+                data: () => structuredClone(roomDoc.players['player-1']),
+              };
+            }
+            return { exists: () => true, data: () => structuredClone(roomDoc) };
+          },
+          update: vi.fn(),
+          set: vi.fn(),
+          delete: (ref: unknown) => {
+            const match = getRefPath(ref).match(/\/intents\/([^/]+)$/);
+            if (match) appliedIntentIds.push(match[1]);
+          },
+        }),
+    );
+
+    intentsOnNext({
+      docs: [
+        makePingIntentDoc('int-pre-skewed', mapId, futureSkewedTs, 2),
+        makePingIntentDoc('int-post-1', mapId, 6001, 3),
+        makePingIntentDoc('int-post-2', mapId, 6002, 4),
+      ],
+    });
+    await post1Started;
+
+    // Finish stale deletion cleanup; stale post-cleanup reconciliation must be skipped
+    releaseStaleDelete();
+    const res = await restorePromise;
+    expect(res.ok).toBe(true);
+
+    // Release int-post-1; int-post-2 must remain queued and drain automatically without another snapshot
+    releasePost1();
+    await vi.waitFor(() => {
+      expect(appliedIntentIds).toEqual(['int-post-1', 'int-post-2']);
+    });
+
+    // Surviving pre-restore intent was deleted and never applied
+    const deletedDocPaths = firestoreMocks.deleteDoc.mock.calls.map((call) =>
+      getRefPath(call[0]),
+    );
+    expect(deletedDocPaths).toContain(`rooms/${roomCode}/intents/int-pre-skewed`);
+    expect(appliedIntentIds).not.toContain('int-pre-skewed');
+  });
+
+  it('preserves retry timer for a retrying post-restore intent when stale pre-restore intent deletion finishes', async () => {
+    vi.useFakeTimers();
+    try {
+      const roomCode = 'SYNC-8006';
+      const roomDoc = makeRoomDoc(roomCode);
+      const mapId = roomDoc.mapState!.maps[0].id;
+      const { intentsOnNext } = await joinMasterWithListeners(roomCode, roomDoc);
+
+      // Hold an initial pre-restore intent in-flight so restore waits for it
+      let releaseFirstIntent!: () => void;
+      const firstIntentStarted = new Promise<void>((resolve) => {
+        firestoreMocks.runTransaction.mockImplementationOnce(
+          async (_db: unknown, cb: (tx: unknown) => Promise<unknown>) => {
+            resolve();
+            await new Promise<void>((r) => {
+              releaseFirstIntent = r;
+            });
+            return cb({
+              get: async () => ({
+                exists: () => true,
+                data: () => structuredClone(roomDoc),
+              }),
+              update: vi.fn(),
+              set: vi.fn(),
+              delete: vi.fn(),
+            });
+          },
+        );
+      });
+
+      intentsOnNext({
+        docs: [makePingIntentDoc('int-pre-1', mapId, 2000, 1)],
+      });
+      await firstIntentStarted;
+
+      firestoreMocks.getDocs.mockImplementation(async (ref: unknown) => {
+        if (getRefPath(ref) === `rooms/${roomCode}/intents`) {
+          return { docs: [makePingIntentDoc('int-pre-1', mapId, 2000, 1)] };
+        }
+        return { docs: [] };
+      });
+
+      let releaseStaleDelete!: () => void;
+      const staleDeleteStarted = new Promise<void>((resolve) => {
+        firestoreMocks.deleteDoc.mockImplementation(async (ref: unknown) => {
+          if (getRefPath(ref) === `rooms/${roomCode}/intents/int-pre-skewed`) {
+            resolve();
+            await new Promise<void>((r) => {
+              releaseStaleDelete = r;
+            });
+          }
+        });
+      });
+
+      // Restore transaction commits
+      firestoreMocks.runTransaction.mockImplementationOnce(
+        async (_db: unknown, cb: (tx: unknown) => Promise<unknown>) =>
+          cb({
+            get: async () => ({
+              exists: () => true,
+              data: () => structuredClone(roomDoc),
+            }),
+            set: vi.fn(),
+            update: vi.fn(),
+            delete: vi.fn(),
+          }),
+      );
+
+      const restorePromise = useRoomStore
+        .getState()
+        .restoreRoomFromSnapshot(makeSnapshotJson(roomCode, roomDoc));
+      await flushMicrotasks();
+
+      const futureSkewedTs = Date.now() + 3_600_000;
+      intentsOnNext({
+        docs: [
+          makePingIntentDoc('int-pre-1', mapId, 2000, 1),
+          makePingIntentDoc('int-pre-skewed', mapId, futureSkewedTs, 2),
+        ],
+      });
+
+      releaseFirstIntent();
+      await staleDeleteStarted;
+
+      // Fresh post-restore intent fails once with a transient error (scheduling a 500ms retry timer),
+      // then succeeds on retry.
+      const appliedIntentIds: string[] = [];
+      let firstAttemptFailed!: () => void;
+      const retryScheduled = new Promise<void>((resolve) => {
+        firstAttemptFailed = resolve;
+      });
+      firestoreMocks.runTransaction
+        .mockImplementationOnce(async () => {
+          firstAttemptFailed();
+          throw Object.assign(new Error('Service unavailable'), {
+            code: 'unavailable',
+          });
+        })
+        .mockImplementationOnce(
+          async (_db: unknown, cb: (tx: unknown) => Promise<unknown>) =>
+            cb({
+              get: async (ref: unknown) => {
+                const path = getRefPath(ref);
+                if (path.includes('/intents/')) {
+                  return { exists: () => true, data: () => ({ status: 'pending' }) };
+                }
+                if (path.endsWith('/players/player-1')) {
+                  return {
+                    exists: () => true,
+                    data: () => structuredClone(roomDoc.players['player-1']),
+                  };
+                }
+                return { exists: () => true, data: () => structuredClone(roomDoc) };
+              },
+              update: vi.fn(),
+              set: vi.fn(),
+              delete: (ref: unknown) => {
+                const match = getRefPath(ref).match(/\/intents\/([^/]+)$/);
+                if (match) appliedIntentIds.push(match[1]);
+              },
+            }),
+        );
+
+      intentsOnNext({
+        docs: [makePingIntentDoc('int-post-retry', mapId, 7001, 5)],
+      });
+      await retryScheduled;
+      await flushMicrotasks(12);
+      expect(appliedIntentIds).toEqual([]);
+
+      // Finish stale deletion cleanup; retry timer must NOT be cleared
+      releaseStaleDelete();
+      const res = await restorePromise;
+      expect(res.ok).toBe(true);
+
+      // Advance fake clock to fire the 500ms retry timer
+      await vi.advanceTimersByTimeAsync(500);
+      await flushMicrotasks(12);
+
+      expect(appliedIntentIds).toEqual(['int-post-retry']);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
 });

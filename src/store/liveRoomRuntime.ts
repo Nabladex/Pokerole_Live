@@ -8069,6 +8069,7 @@ export function createLiveRoomRuntimeActions(
                     survivingStaleIds.push(intent.id);
                   }
                 }
+                const snapshotSeqBeforeCleanup = intentSnapshotSeq;
                 if (survivingStaleIds.length > 0) {
                   await Promise.allSettled(
                     survivingStaleIds.map((id) =>
@@ -8076,7 +8077,10 @@ export function createLiveRoomRuntimeActions(
                     ),
                   );
                 }
-                if (isStillActiveMasterSession()) {
+                if (
+                  isStillActiveMasterSession() &&
+                  intentSnapshotSeq === snapshotSeqBeforeCleanup
+                ) {
                   reconcilePendingIntentsSnapshot(intentsToReconcile, {
                     excludeIds: observedPreRestoreIds,
                   });
