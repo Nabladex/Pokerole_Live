@@ -1625,7 +1625,7 @@ export function MasterArenaShell({ data }: ArenaTabProps) {
             >
               {roomIsOnline && roomStatus === 'connected' ? (
                 <Radio
-                  className="h-3 w-3 animate-pulse text-[#34D399]"
+                  className="h-3 w-3 pr-pulse-once text-[#34D399]"
                   aria-hidden="true"
                 />
               ) : (

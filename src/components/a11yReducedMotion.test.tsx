@@ -1,6 +1,7 @@
 import { renderToStaticMarkup } from 'react-dom/server';
 import { describe, expect, it } from 'vitest';
 import mapCanvasSource from './map/MapCanvas.tsx?raw';
+import masterArenaShellSource from './arena/MasterArenaShell.tsx?raw';
 import {
   FINITE_PULSE_CLASS,
   StatusDotIndicator,
@@ -22,17 +23,14 @@ const srcSources = import.meta.glob<string>('../**/*.{ts,tsx}', {
 });
 
 /**
- * Explicit allowlist for blocking preload indicators (WCAG 2.2 SC 2.2.2 Note 4)
- * and tightly bounded legacy occurrences neutralized by `@media (prefers-reduced-motion: reduce)`
- * in `src/index.css`. Values specify the exact maximum permitted occurrences per file.
+ * Explicit allowlist for blocking preload indicators (WCAG 2.2 SC 2.2.2 Note 4).
+ * Values specify the exact maximum permitted occurrences per file.
  */
 const ANIMATE_PULSE_ALLOWLIST: Record<string, number> = {
   // Blocking preload PokeballIcon indicators in ViewFallback and initial database loader
   'src/App.tsx': 2,
   // Blocking preload PokeballIcon indicator in ArenaViewFallback
   'src/components/ArenaTab.tsx': 1,
-  // Legacy live header Radio icon extracted from ArenaTab.tsx (neutralized under reduced motion in index.css)
-  'src/components/arena/MasterArenaShell.tsx': 1,
 };
 
 describe('WCAG 2.2 SC 2.2.2 & SC 2.3.3 — Bounded live indicators & reduced motion', () => {
@@ -136,5 +134,12 @@ describe('WCAG 2.2 SC 2.2.2 & SC 2.3.3 — Bounded live indicators & reduced mot
   it('MapCanvas guards animate-ping with motion-reduce:animate-none and keeps the 4.5s window', () => {
     expect(mapCanvasSource).toContain('animate-ping motion-reduce:animate-none');
     expect(mapCanvasSource).toContain('4500 - (Date.now() - ping.createdAt)');
+  });
+
+  it('MasterArenaShell uses finite pr-pulse-once instead of animate-pulse on the connected Radio icon', () => {
+    expect(masterArenaShellSource).not.toMatch(/\banimate-pulse\b/);
+    expect(masterArenaShellSource).toMatch(
+      /<Radio[\s\S]*?className="[^"]*\bpr-pulse-once\b[^"]*"[\s\S]*?aria-hidden="true"/,
+    );
   });
 });
