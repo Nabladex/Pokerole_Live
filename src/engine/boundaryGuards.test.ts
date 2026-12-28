@@ -13,6 +13,16 @@ import { probabilityAtLeastSuccesses, rollDie } from './dice';
 import { rollEnvChallengeEndOfRound } from './environment';
 import { getRankBudget, getSpentPoints } from './leveling';
 import {
+  clampFinite,
+  clampFiniteInt,
+  clampTrainerSkill,
+  finiteOr,
+  isFiniteNumber,
+  sanitizeTrainerExtraSkills,
+  sanitizeTrainerSkills,
+} from './numericGuards';
+import { runTrainingSession } from './outOfCombat';
+import {
   RANK_CONFIGS,
   RANK_ORDER,
   getRankConfig as getRankConfigFromConfigs,
@@ -22,7 +32,15 @@ import {
   getConfusionRemovedSuccesses,
   rollStatusRecovery,
 } from './statuses';
-import { awardTrainerBadge, normalizeTrainer } from './trainerNormalize';
+import {
+  calculateTrainerDerivedStats,
+  rollTrainerSkillCheck,
+} from './trainer';
+import {
+  TRAINER_SKILL_LABELS_IT,
+  awardTrainerBadge,
+  normalizeTrainer,
+} from './trainerNormalize';
 import type {
   MoveData,
   PokemonInstance,
@@ -30,6 +48,8 @@ import type {
   PokemonType,
   RankId,
   Trainer,
+  TrainerExtraSkill,
+  TrainerSkillKey,
   TypeChart,
   TypeChartEntry,
 } from '../types';
@@ -515,5 +535,348 @@ describe('unknown rank string fallback across all six affected engine modules', 
     expect(Number.isFinite(stats.pain.penalty)).toBe(true);
     expect(stats.maxHp).toBeGreaterThanOrEqual(1);
     expect(stats.maxWill).toBeGreaterThanOrEqual(1);
+  });
+});
+
+describe('shared engine numericGuards module', () => {
+  it('handles finite fallbacks, clamping, and trainer skill sanitization', () => {
+    expect(isFiniteNumber(3)).toBe(true);
+    expect(isFiniteNumber(Number.NaN)).toBe(false);
+    expect(isFiniteNumber(Number.POSITIVE_INFINITY)).toBe(false);
+    expect(isFiniteNumber('3')).toBe(false);
+
+    expect(finiteOr(4.5, 1)).toBe(4.5);
+    expect(finiteOr(Number.NaN, 1)).toBe(1);
+    expect(finiteOr(Number.NEGATIVE_INFINITY, 2)).toBe(2);
+
+    expect(clampFinite(12, 1, 9, 1)).toBe(9);
+    expect(clampFinite(-4, 1, 9, 1)).toBe(1);
+    expect(clampFinite(Number.NaN, 1, 9, 4)).toBe(4);
+
+    expect(clampFiniteInt(3.9, 0, 5, 0)).toBe(3);
+    expect(clampFiniteInt(-2, 0, 5, 2)).toBe(0);
+    expect(clampFiniteInt(Number.POSITIVE_INFINITY, 0, 5, 2)).toBe(2);
+
+    expect(clampTrainerSkill(7)).toBe(5);
+    expect(clampTrainerSkill(-3)).toBe(0);
+    expect(clampTrainerSkill(Number.NaN, 2)).toBe(2);
+
+    const skills = sanitizeTrainerSkills(
+      {
+        brawl: 4,
+        evasion: Number.NaN,
+        alert: Number.POSITIVE_INFINITY,
+        stealth: -2,
+        lore: 9,
+        unknownKey: 5,
+      },
+      3,
+    );
+    expect(skills).toEqual({
+      brawl: 4,
+      evasion: 0,
+      alert: 0,
+      stealth: 0,
+      lore: 5,
+      throw: 3,
+    });
+
+    const extra = sanitizeTrainerExtraSkills([
+      { id: 'es-1', name: 'Nuoto', value: Number.NaN },
+      { id: 'es-2', name: 'Cucina', value: -4 },
+      { id: 'es-3', name: 'Volo', value: 8 },
+      { id: 'es-4', name: 'Musica', value: 3 },
+      null,
+      { id: 123, name: 'Bad' },
+    ]);
+    expect(extra).toEqual([
+      { id: 'es-1', name: 'Nuoto', value: 0 },
+      { id: 'es-2', name: 'Cucina', value: 0 },
+      { id: 'es-3', name: 'Volo', value: 5 },
+      { id: 'es-4', name: 'Musica', value: 3 },
+    ]);
+  });
+});
+
+describe('trainerNormalize, trainer derived stats, and skill check boundary guards', () => {
+  const nonFiniteAndOutOfRange = [
+    Number.NaN,
+    Number.POSITIVE_INFINITY,
+    Number.NEGATIVE_INFINITY,
+    -5,
+    12,
+  ];
+  const allSkillKeys = Object.keys(TRAINER_SKILL_LABELS_IT) as TrainerSkillKey[];
+
+  it('sanitizes every known TrainerSkillKey and every extraSkills entry in normalizeTrainer to finite integers in [0, 5]', () => {
+    for (const bad of nonFiniteAndOutOfRange) {
+      const corruptedSkills: Partial<Record<TrainerSkillKey, number>> = {};
+      for (const key of allSkillKeys) {
+        corruptedSkills[key] = bad;
+      }
+
+      const normalized = normalizeTrainer({
+        skills: {
+          ...corruptedSkills,
+          ...({ unknownSkill: 5 } as Record<string, number>),
+        },
+        extraSkills: [
+          { id: 'extra-1', name: 'Navigazione', value: bad },
+          { id: 'extra-2', name: 'Alpinismo', value: 3 },
+        ],
+      });
+
+      for (const key of allSkillKeys) {
+        const val = normalized.skills?.[key];
+        expect(typeof val).toBe('number');
+        expect(Number.isFinite(val)).toBe(true);
+        expect(Number.isInteger(val)).toBe(true);
+        expect(val).toBeGreaterThanOrEqual(0);
+        expect(val).toBeLessThanOrEqual(5);
+      }
+      expect('unknownSkill' in (normalized.skills ?? {})).toBe(false);
+
+      expect(normalized.extraSkills).toHaveLength(2);
+      const firstExtra = normalized.extraSkills?.[0];
+      expect(Number.isFinite(firstExtra?.value)).toBe(true);
+      expect(Number.isInteger(firstExtra?.value)).toBe(true);
+      expect(firstExtra?.value).toBeGreaterThanOrEqual(0);
+      expect(firstExtra?.value).toBeLessThanOrEqual(5);
+      expect(normalized.extraSkills?.[1]?.value).toBe(3);
+    }
+  });
+
+  it('returns finite, non-negative derived stats and skill check pools for unnormalized trainer inputs', () => {
+    for (const bad of nonFiniteAndOutOfRange) {
+      const unnormalizedTrainer = {
+        ...normalizeTrainer({ dexterity: 3, insight: 2, rank: 'rookie' }),
+        skills: {
+          throw: bad,
+          evasion: bad,
+          alert: bad,
+          stealth: bad,
+        },
+        extraSkills: [
+          { id: 'es-corrupt', name: 'Sopravvivenza', value: bad } as TrainerExtraSkill,
+        ],
+      } as Trainer;
+
+      const derived = calculateTrainerDerivedStats(unnormalizedTrainer);
+      expect(Number.isFinite(derived.evasionPool)).toBe(true);
+      expect(derived.evasionPool).toBeGreaterThanOrEqual(0);
+      expect(Number.isFinite(derived.baseInitiative)).toBe(true);
+      expect(derived.baseInitiative).toBeGreaterThanOrEqual(0);
+      expect(Number.isFinite(derived.skillSpent)).toBe(true);
+      expect(derived.skillSpent).toBeGreaterThanOrEqual(0);
+
+      const stdCheck = rollTrainerSkillCheck(
+        {
+          trainer: unnormalizedTrainer,
+          attribute: 'dexterity',
+          skill: 'stealth',
+          extraDice: bad,
+          requiredSuccesses: bad,
+        },
+        FIXED_RNG_HIGH,
+      );
+      expect(Number.isFinite(stdCheck.dicePool)).toBe(true);
+      expect(stdCheck.dicePool).toBeGreaterThanOrEqual(0);
+      expect(Number.isFinite(stdCheck.requiredSuccesses)).toBe(true);
+      expect(stdCheck.requiredSuccesses).toBeGreaterThanOrEqual(1);
+      expect(stdCheck.requiredSuccesses).toBeLessThanOrEqual(10);
+      expect(stdCheck.formulaText).not.toContain('NaN');
+      expect(stdCheck.formulaText).not.toContain('Infinity');
+
+      const extraCheck = rollTrainerSkillCheck(
+        {
+          trainer: unnormalizedTrainer,
+          attribute: 'insight',
+          extraSkillId: 'es-corrupt',
+          extraDice: bad,
+          requiredSuccesses: bad,
+        },
+        FIXED_RNG_HIGH,
+      );
+      expect(Number.isFinite(extraCheck.dicePool)).toBe(true);
+      expect(extraCheck.dicePool).toBeGreaterThanOrEqual(0);
+      expect(extraCheck.skillValue).toBeGreaterThanOrEqual(0);
+      expect(extraCheck.skillValue).toBeLessThanOrEqual(5);
+      expect(extraCheck.formulaText).not.toContain('NaN');
+      expect(extraCheck.formulaText).not.toContain('Infinity');
+    }
+  });
+});
+
+describe('capture conditional Poké Ball boundary guards', () => {
+  const badValues = [
+    Number.NaN,
+    Number.POSITIVE_INFINITY,
+    Number.NEGATIVE_INFINITY,
+    -200,
+    -1,
+  ];
+
+  it('guards fast-ball, heavy-ball, quick-ball, and timer-ball against NaN, Infinity, -Infinity, and negative inputs', () => {
+    for (const bad of badValues) {
+      const wildFast = makePokemon({
+        attributes: {
+          strength: 2,
+          dexterity: bad,
+          vitality: 2,
+          special: 2,
+          insight: 2,
+        },
+      });
+      const fastParams = calculateCaptureParameters(wildFast, makeSpecies(), 'fast-ball');
+      expect(Number.isFinite(fastParams.sealDice)).toBe(true);
+      expect(fastParams.sealDice).toBeGreaterThanOrEqual(1);
+      expect(fastParams.sealDice).toBeLessThanOrEqual(9);
+      expect(Number.isFinite(fastParams.probability)).toBe(true);
+      expect(fastParams.formulaText).not.toContain('NaN');
+      expect(fastParams.formulaText).not.toContain('Infinity');
+
+      const heavyParams = calculateCaptureParameters(
+        makePokemon(),
+        makeSpecies({ weightKg: bad }),
+        'heavy-ball',
+      );
+      expect(Number.isFinite(heavyParams.sealDice)).toBe(true);
+      expect(heavyParams.sealDice).toBe(4);
+      expect(Number.isFinite(heavyParams.probability)).toBe(true);
+      expect(heavyParams.formulaText).not.toContain('NaN');
+      expect(heavyParams.formulaText).not.toContain('Infinity');
+
+      const quickParams = calculateCaptureParameters(
+        makePokemon(),
+        makeSpecies(),
+        'quick-ball',
+        { round: bad },
+      );
+      expect(Number.isFinite(quickParams.sealDice)).toBe(true);
+      expect(quickParams.sealDice).toBe(9);
+      expect(Number.isFinite(quickParams.probability)).toBe(true);
+      expect(quickParams.formulaText).not.toContain('NaN');
+      expect(quickParams.formulaText).not.toContain('Infinity');
+
+      const timerParams = calculateCaptureParameters(
+        makePokemon(),
+        makeSpecies(),
+        'timer-ball',
+        { round: bad },
+      );
+      expect(Number.isFinite(timerParams.sealDice)).toBe(true);
+      expect(timerParams.sealDice).toBe(4);
+      expect(Number.isFinite(timerParams.probability)).toBe(true);
+      expect(timerParams.formulaText).not.toContain('NaN');
+      expect(timerParams.formulaText).not.toContain('Infinity');
+    }
+
+    // Preserve exact valid outputs for all four balls
+    expect(
+      calculateCaptureParameters(
+        makePokemon({ attributes: { strength: 2, dexterity: 6, vitality: 2, special: 2, insight: 2 } }),
+        makeSpecies(),
+        'fast-ball',
+      ).sealDice,
+    ).toBe(6);
+    expect(
+      calculateCaptureParameters(
+        makePokemon(),
+        makeSpecies({ weightKg: 75 }),
+        'heavy-ball',
+      ).sealDice,
+    ).toBe(7);
+    expect(
+      calculateCaptureParameters(
+        makePokemon(),
+        makeSpecies(),
+        'quick-ball',
+        { round: 3 },
+      ).sealDice,
+    ).toBe(5);
+    expect(
+      calculateCaptureParameters(
+        makePokemon(),
+        makeSpecies(),
+        'timer-ball',
+        { round: 5 },
+      ).sealDice,
+    ).toBe(6);
+  });
+});
+
+describe('outOfCombat runTrainingSession boundary guards', () => {
+  it('returns finite, non-negative dicePool when attributes, skills, or trainingFoodBonusDice are NaN, Infinity, -Infinity, or negative', () => {
+    const badValues = [
+      Number.NaN,
+      Number.POSITIVE_INFINITY,
+      Number.NEGATIVE_INFINITY,
+      -10,
+    ];
+
+    for (const bad of badValues) {
+      const corruptedMon = makePokemon({
+        attributes: {
+          strength: bad,
+          dexterity: bad,
+          vitality: bad,
+          special: bad,
+          insight: bad,
+        },
+        socialAttributes: {
+          tough: bad,
+          cool: bad,
+          beauty: bad,
+          cute: bad,
+          clever: bad,
+        },
+        skills: {
+          brawl: bad,
+          athletic: bad,
+        },
+        trainingFoodBonusDice: bad,
+      });
+
+      const physRes = runTrainingSession(
+        corruptedMon,
+        'strength',
+        'brawl',
+        bad,
+        FIXED_RNG_HIGH,
+      );
+      expect(Number.isFinite(physRes.dicePool)).toBe(true);
+      expect(physRes.dicePool).toBeGreaterThanOrEqual(0);
+      expect(physRes.roll.diceCount).toBe(physRes.dicePool);
+      expect(physRes.summaryText).not.toContain('NaN');
+      expect(physRes.summaryText).not.toContain('Infinity');
+
+      const socialRes = runTrainingSession(
+        corruptedMon,
+        'cool',
+        'athletic',
+        2,
+        FIXED_RNG_HIGH,
+      );
+      expect(Number.isFinite(socialRes.dicePool)).toBe(true);
+      expect(socialRes.dicePool).toBeGreaterThanOrEqual(0);
+      expect(socialRes.roll.diceCount).toBe(socialRes.dicePool);
+      expect(socialRes.summaryText).not.toContain('NaN');
+      expect(socialRes.summaryText).not.toContain('Infinity');
+    }
+
+    // Preserve exact valid training dicePool math
+    const validMon = makePokemon({
+      attributes: { strength: 3, dexterity: 2, vitality: 2, special: 2, insight: 2 },
+      skills: { brawl: 2 },
+      trainingFoodBonusDice: 1,
+    });
+    const validRes = runTrainingSession(
+      validMon,
+      'strength',
+      'brawl',
+      2,
+      FIXED_RNG_HIGH,
+    );
+    expect(validRes.dicePool).toBe(6);
   });
 });

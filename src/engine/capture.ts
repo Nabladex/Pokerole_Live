@@ -5,6 +5,7 @@ import {
   type DiceRollResult,
 } from './dice';
 import { adjustInventory } from './items';
+import { clampFinite, clampFiniteInt, finiteOr } from './numericGuards';
 import { calculateDerivedStats, getRankConfig } from './ranks';
 import {
   normalizeTrainer,
@@ -217,12 +218,17 @@ export function calculateCaptureParameters(
     const nightBonus = options.isNight ? 5 : 0;
     sealDice = Math.min(9, 4 + caveBonus + nightBonus);
   } else if (ballId === 'fast-ball') {
-    sealDice = Math.min(9, Math.max(1, wildPokemon.attributes.dexterity));
+    sealDice = clampFinite(wildPokemon.attributes?.dexterity, 1, 9, 1);
   } else if (ballId === 'heavy-ball') {
-    const weightBonus = Math.min(5, Math.floor(species.weightKg / 25));
+    const weightBonus = clampFiniteInt(
+      finiteOr(species.weightKg, 0) / 25,
+      0,
+      5,
+      0,
+    );
     sealDice = 4 + weightBonus;
   } else if (ballId === 'quick-ball') {
-    const round = Math.max(1, options.round ?? 1);
+    const round = Math.max(1, finiteOr(options.round, 1));
     sealDice = Math.max(1, 9 - 2 * (round - 1));
   } else if (ballId === 'net-ball') {
     const isMatch =
@@ -231,7 +237,7 @@ export function calculateCaptureParameters(
   } else if (ballId === 'dive-ball') {
     sealDice = options.inWater ? 8 : 4;
   } else if (ballId === 'timer-ball') {
-    const round = Math.max(1, options.round ?? 1);
+    const round = Math.max(1, finiteOr(options.round, 1));
     sealDice = Math.min(9, 4 + Math.floor((round - 1) / 2));
   } else if (ballId === 'repeat-ball') {
     sealDice = options.alreadyOwnedSpecies ? 8 : 4;

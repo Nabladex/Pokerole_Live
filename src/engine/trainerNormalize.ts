@@ -11,9 +11,101 @@ import type {
   SocialAttributeKey,
   Trainer,
   TrainerAgeGroup,
+  TrainerExtraSkill,
   TrainerMilestone,
   TrainerSkillKey,
 } from '../types';
+
+export const MIN_TRAINER_SKILL = 0;
+export const MAX_TRAINER_SKILL = 5;
+
+export function isFiniteNumber(value: unknown): value is number {
+  return typeof value === 'number' && Number.isFinite(value);
+}
+
+export function finiteOr(value: unknown, fallback = 0): number {
+  return isFiniteNumber(value) ? value : fallback;
+}
+
+export function clampFinite(
+  value: unknown,
+  min: number,
+  max: number,
+  fallback: number,
+): number {
+  return Math.min(max, Math.max(min, finiteOr(value, fallback)));
+}
+
+export function clampFiniteInt(
+  value: unknown,
+  min: number,
+  max: number,
+  fallback: number,
+): number {
+  return isFiniteNumber(value)
+    ? Math.min(max, Math.max(min, Math.floor(value)))
+    : fallback;
+}
+
+export function clampTrainerSkill(value: unknown, fallback = 0): number {
+  return clampFiniteInt(value, MIN_TRAINER_SKILL, MAX_TRAINER_SKILL, fallback);
+}
+
+export function sanitizeTrainerSkills(
+  rawSkills: unknown,
+  rawThrowSkill?: unknown,
+): Partial<Record<TrainerSkillKey, number>> {
+  const result: Partial<Record<TrainerSkillKey, number>> = {};
+  const record =
+    typeof rawSkills === 'object' && rawSkills !== null && !Array.isArray(rawSkills)
+      ? (rawSkills as Record<string, unknown>)
+      : null;
+
+  if (record) {
+    for (const [key, value] of Object.entries(record)) {
+      if (
+        key === 'throw' ||
+        value === undefined ||
+        !Object.prototype.hasOwnProperty.call(TRAINER_SKILL_LABELS_IT, key)
+      ) {
+        continue;
+      }
+      result[key as TrainerSkillKey] = clampTrainerSkill(value, 0);
+    }
+  }
+
+  const rawThrow = record?.throw;
+  const throwVal = isFiniteNumber(rawThrow)
+    ? rawThrow
+    : isFiniteNumber(rawThrowSkill)
+      ? rawThrowSkill
+      : 2;
+  result.throw = clampTrainerSkill(throwVal, 2);
+
+  return result;
+}
+
+export function sanitizeTrainerExtraSkills(
+  rawExtraSkills: unknown,
+): TrainerExtraSkill[] {
+  if (!Array.isArray(rawExtraSkills)) return [];
+  const result: TrainerExtraSkill[] = [];
+  for (const item of rawExtraSkills) {
+    if (typeof item !== 'object' || item === null || Array.isArray(item)) {
+      continue;
+    }
+    const rec = item as Record<string, unknown>;
+    if (typeof rec.id !== 'string' || typeof rec.name !== 'string') {
+      continue;
+    }
+    result.push({
+      id: rec.id,
+      name: rec.name,
+      value: clampTrainerSkill(rec.value, 0),
+    });
+  }
+  return result;
+}
 
 export const MIN_EGG_TOTAL_DAYS = 1;
 export const DEFAULT_EGG_TOTAL_DAYS = 5;
@@ -27,19 +119,19 @@ export function normalizePokemonEgg(raw: unknown): PokemonEgg | null {
   const id = typeof record.id === 'string' ? record.id.trim() : '';
   if (!id) return null;
 
-  const totalDays =
-    typeof record.totalDays === 'number' && Number.isFinite(record.totalDays)
-      ? Math.min(
-          MAX_EGG_INCUBATION_DAYS,
-          Math.max(MIN_EGG_TOTAL_DAYS, Math.floor(record.totalDays)),
-        )
-      : DEFAULT_EGG_TOTAL_DAYS;
+  const totalDays = clampFiniteInt(
+    record.totalDays,
+    MIN_EGG_TOTAL_DAYS,
+    MAX_EGG_INCUBATION_DAYS,
+    DEFAULT_EGG_TOTAL_DAYS,
+  );
 
-  const daysRemaining =
-    typeof record.daysRemaining === 'number' &&
-    Number.isFinite(record.daysRemaining)
-      ? Math.min(totalDays, Math.max(0, Math.floor(record.daysRemaining)))
-      : totalDays;
+  const daysRemaining = clampFiniteInt(
+    record.daysRemaining,
+    0,
+    totalDays,
+    totalDays,
+  );
 
   const label =
     typeof record.label === 'string' && record.label.trim().length > 0
@@ -56,10 +148,7 @@ export function normalizePokemonEgg(raw: unknown): PokemonEgg | null {
       ? record.notes.trim()
       : undefined;
 
-  const createdAt =
-    typeof record.createdAt === 'number' && Number.isFinite(record.createdAt)
-      ? record.createdAt
-      : 0;
+  const createdAt = finiteOr(record.createdAt, 0);
 
   return {
     id,
@@ -218,8 +307,7 @@ export function awardTrainerBadge(
   const exists = existingList.some(
     (b) => b.name.trim().toLowerCase() === clean.toLowerCase(),
   );
-  const hasValidBadges =
-    typeof trainerInput.badges === 'number' && Number.isFinite(trainerInput.badges);
+  const hasValidBadges = isFiniteNumber(trainerInput.badges);
   const currentBadges = hasValidBadges ? trainerInput.badges : 0;
   if (!clean || exists) {
     const totalBadges = Math.max(currentBadges, existingList.length);
@@ -294,12 +382,7 @@ export function sanitizeOpenPotionUnits(
     if (DANGEROUS_OPEN_POTION_KEYS.has(itemId) || itemId.trim().length === 0) {
       continue;
     }
-    if (
-      typeof value === 'number' &&
-      Number.isFinite(value) &&
-      Number.isInteger(value) &&
-      value > 0
-    ) {
+    if (isFiniteNumber(value) && Number.isInteger(value) && value > 0) {
       result[itemId] = value;
     }
   }
@@ -315,23 +398,13 @@ export function normalizeTrainer(raw: Partial<Trainer>): Trainer {
       ? (rawAge as TrainerAgeGroup)
       : 'teen';
   const attrCap = getTrainerAttributeCap(rank);
-  const clampAttr = (val: unknown, fallback: number): number => {
-    const num = typeof val === 'number' && Number.isFinite(val) ? val : fallback;
-    return Math.min(attrCap, Math.max(1, num));
-  };
+  const clampAttr = (val: unknown, fallback: number): number =>
+    clampFinite(val, 1, attrCap, fallback);
 
   const vitality = clampAttr(raw.vitality, 2);
   const insight = clampAttr(raw.insight, 2);
   const maxHp = 4 + vitality + rankCfg.flatStatBonus;
   const maxWill = 3 + insight + rankCfg.flatStatBonus;
-
-  const existingSkills = raw.skills ?? {};
-  const throwVal =
-    typeof existingSkills.throw === 'number' && Number.isFinite(existingSkills.throw)
-      ? existingSkills.throw
-      : typeof raw.throwSkill === 'number' && Number.isFinite(raw.throwSkill)
-        ? raw.throwSkill
-        : 2;
 
   const socialAttributes: Record<SocialAttributeKey, number> = {
     tough: clampAttr(raw.socialAttributes?.tough, 1),
@@ -341,14 +414,10 @@ export function normalizeTrainer(raw: Partial<Trainer>): Trainer {
     clever: clampAttr(raw.socialAttributes?.clever, 1),
   };
 
-  const skills: Partial<Record<TrainerSkillKey, number>> = {
-    ...existingSkills,
-    throw: Math.min(5, Math.max(0, throwVal)),
-  };
+  const skills = sanitizeTrainerSkills(raw.skills, raw.throwSkill);
 
   const badgeList = raw.badgeList ?? [];
-  const rawBadges =
-    typeof raw.badges === 'number' && Number.isFinite(raw.badges) ? raw.badges : 0;
+  const rawBadges = finiteOr(raw.badges, 0);
   const badges = Math.max(rawBadges, badgeList.length);
   const openPotionUnits = sanitizeOpenPotionUnits(raw.openPotionUnits);
 
@@ -363,22 +432,13 @@ export function normalizeTrainer(raw: Partial<Trainer>): Trainer {
     vitality,
     insight,
     throwSkill: skills.throw ?? 0,
-    money:
-      typeof raw.money === 'number' && Number.isFinite(raw.money)
-        ? Math.max(0, raw.money)
-        : 2000,
+    money: Math.max(0, finiteOr(raw.money, 2000)),
     badges,
     socialAttributes,
     skills,
-    extraSkills: raw.extraSkills ?? [],
-    currentHp:
-      typeof raw.currentHp === 'number' && Number.isFinite(raw.currentHp)
-        ? Math.min(maxHp, Math.max(0, raw.currentHp))
-        : maxHp,
-    currentWill:
-      typeof raw.currentWill === 'number' && Number.isFinite(raw.currentWill)
-        ? Math.min(maxWill, Math.max(0, raw.currentWill))
-        : maxWill,
+    extraSkills: sanitizeTrainerExtraSkills(raw.extraSkills),
+    currentHp: clampFinite(raw.currentHp, 0, maxHp, maxHp),
+    currentWill: clampFinite(raw.currentWill, 0, maxWill, maxWill),
     statuses: raw.statuses ?? [],
     milestones: raw.milestones ?? DEFAULT_TRAINER_MILESTONES.map((m) => ({ ...m })),
     badgeList,
@@ -392,10 +452,7 @@ export function normalizeTrainer(raw: Partial<Trainer>): Trainer {
             antiparalisi: 1,
             'cibo-pokemon': 2,
           },
-    megaCharges:
-      typeof raw.megaCharges === 'number' && Number.isFinite(raw.megaCharges)
-        ? Math.min(10, Math.max(0, raw.megaCharges))
-        : 10,
+    megaCharges: clampFinite(raw.megaCharges, 0, 10, 10),
     ...(openPotionUnits !== undefined ? { openPotionUnits } : {}),
     ...(raw.pcBox !== undefined ? { pcBox: raw.pcBox } : {}),
     ...(raw.pokedex !== undefined ? { pokedex: normalizePokedexTracker(raw.pokedex) } : {}),
