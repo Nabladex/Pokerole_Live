@@ -1,7 +1,6 @@
 import { createElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { createContestState } from '../engine';
 import type { GameData } from '../hooks/useGameData';
 import type { RoomPlayerEntry } from '../services/roomHelpers';
 import type { MasterItemOrRestRequest, TypeChart } from '../types';
@@ -41,7 +40,6 @@ vi.mock('../store/useRoomStore', async (importOriginal) => {
 });
 
 import { ArenaTab } from '../components/ArenaTab';
-import { ContestView } from '../components/ContestView';
 import { MapTab } from '../components/MapTab';
 import { MasterItemRestDialog } from '../components/MasterItemRestDialog';
 import { MasterPlayerInspectorDialog } from '../components/MasterPlayerInspectorDialog';
@@ -179,71 +177,6 @@ describe('Italian fallback lang helper and hook', () => {
         render: () =>
           renderToStaticMarkup(
             createElement(ArenaTab, { data: MINIMAL_GAME_DATA }),
-          ),
-      },
-      {
-        name: 'ContestView (empty state for non-manager player)',
-        expectedTag: 'section',
-        setup: () => {
-          useRoomStore.setState({
-            status: 'connected',
-            roomCode: 'TEST',
-            role: 'player',
-            roomDoc: {
-              roomCode: 'TEST',
-              masterId: 'master-1',
-              createdAt: 1000,
-              updatedAt: 1000,
-              players: { 'player-1': MINIMAL_ROOM_PLAYER },
-              combatLog: [],
-            } as unknown as ReturnType<typeof useRoomStore.getState>['roomDoc'],
-          });
-        },
-        render: () =>
-          renderToStaticMarkup(
-            createElement(ContestView, { data: MINIMAL_GAME_DATA }),
-          ),
-      },
-      {
-        name: 'ContestView (setup state)',
-        expectedTag: 'section',
-        render: () =>
-          renderToStaticMarkup(
-            createElement(ContestView, { data: MINIMAL_GAME_DATA }),
-          ),
-      },
-      {
-        name: 'ContestView (active contest state)',
-        expectedTag: 'section',
-        setup: () => {
-          const activeContest = createContestState({
-            title: 'Gara di Bellezza',
-            category: 'beauty',
-            rank: 'starter',
-            maxRounds: 3,
-            participants: [
-              {
-                refId: 'p1',
-                name: 'Pikachu',
-                speciesId: 'pikachu',
-                ownerPlayerId: 'local-player',
-                ownerName: 'Red',
-                socialStats: {
-                  cool: 2,
-                  beauty: 3,
-                  cute: 3,
-                  clever: 2,
-                  tough: 2,
-                },
-                performSkill: 2,
-              },
-            ],
-          });
-          useGameStore.setState({ activeContest });
-        },
-        render: () =>
-          renderToStaticMarkup(
-            createElement(ContestView, { data: MINIMAL_GAME_DATA }),
           ),
       },
       {

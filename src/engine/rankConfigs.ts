@@ -186,3 +186,7 @@ export function getRankConfig(rank: unknown): RankConfig {
   }
   return RANK_CONFIGS.rookie;
 }
+
+export function getTrainerAttributeCap(rank?: RankId): number {
+  return 5 + getRankConfig(rank).attributeLimitBonus;
+}
