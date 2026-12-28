@@ -2002,6 +2002,125 @@ export const itMessages = {
     'Impossibile somministrare {item} a {pokemon}.',
   'shopBag.outcome.itemUsedSuccess': 'Usato {item} su {pokemon}.',
   'shopBag.outcome.itemUsedFailed': 'Impossibile usare {item} su {pokemon}.',
+
+  // Team — Pokémon Editor Panel & Identity Section
+  'team.editor.sectionAria': 'Scheda di {name}',
+  'team.editor.chassisTitle': 'Scheda Pokémon — {name}',
+  'team.editor.rankUpTitle':
+    'Passaggio di Rango completato: {previous} → {next}!',
+  'team.editor.rankUpUnlocked':
+    'Sbloccati: +{attr} Punti Attributo, +{social} Punti Sociali, +{skill} Punti Abilità (Limite Abilità {limit}).',
+  'team.editor.rankUpNewMoves': 'Nuove mosse disponibili: {moves}.',
+  'team.editor.chooseNewMoves': 'Scegli Nuove Mosse',
+  'team.editor.closeRankUpNoticeAria': 'Chiudi notifica Rank Up',
+  'team.editor.nicknameLabel': 'Soprannome ({species} #{dex})',
+  'team.editor.abilityLabel': 'Abilità',
+  'team.editor.natureLabel': 'Natura',
+  'team.editor.gigamaxTitle': 'Fattore Gigamax attivo',
+  'team.editor.gigamaxBadge': 'G-MAX',
+  'team.editor.readyToEvolve': 'Pronto ad evolversi',
+  'team.editor.spendTp': 'Scala PA ({cost})',
+  'team.editor.exceedsTrainerRankTitle':
+    "Corebook pag. 31 / 111: il Rango massimo allenabile è quello dell'Allenatore ({rank}).",
+  'team.editor.exceedsTrainerRankBadge': 'Oltre Rango Allenatore ({rank})',
+  'team.editor.masterOverride': 'Override Master',
+  'team.editor.rankUpBlockedTitle':
+    'Promozione oltre il Rango Allenatore ({rank}): richiede Override Master.',
+  'team.editor.rankUpButton': 'Sali a {rank}',
+  'team.editor.evolveButton': 'Evolvi',
+  'team.editor.retrainTitle':
+    'Riallena (pag. 116): resetta i punti spesi di Rango per {cost} PA',
+  'team.editor.retrainButton': 'Riallena ({cost} PA)',
+  'team.editor.waitMasterBattleTitle':
+    'Attendi che il Master avvii una battaglia',
+  'team.editor.sendToArena': 'Invia in Arena',
+  'team.editor.inArenaField': 'In campo in Arena',
+  'team.editor.keepOneInTeamTitle':
+    'Devi mantenere almeno 1 Pokémon in squadra',
+  'team.editor.depositBoxTitle': 'Deposita nel Box PC',
+  'team.editor.depositBoxButton': 'Deposita nel Box',
+  'team.editor.removeBlockedInArenaTitle':
+    'Impossibile rimuovere un Pokémon attualmente in campo in Arena',
+  'team.editor.removeConfirmTitle':
+    'Clicca di nuovo entro 5 secondi per confermare la rimozione',
+  'team.editor.removePokemonTitle': 'Rimuovi {name} dalla squadra',
+  'team.editor.removePokemonConfirmAria':
+    'Conferma rimozione di {name} dalla squadra',
+  'team.editor.confirmShort': 'Conferma?',
+  'team.editor.useStoneEvolve': 'Usa {stone} → Evolvi in {species}',
+  'team.editor.openEvolution': 'Apri Evoluzione',
+  'team.editor.disobedienceLabel': 'Disobbedienza (pag. 29):',
+  'team.editor.disobedienceBody':
+    "questo Pokémon ha un Rango superiore all'Allenatore ({rank}).",
+  'team.editor.closeProgressionNoticeAria': 'Chiudi notifica progressione',
+
+  'team.identity.accordionTitle':
+    '1. Identità, PS/PV, Natura & Strumento Tenuto',
+  'team.identity.abilityEffectHeading': 'Effetto Abilità — {ability}',
+  'team.identity.noAbilityDescription': 'Nessuna descrizione.',
+  'team.identity.heldItemLabel': 'Strumento Tenuto',
+  'team.identity.legacyBadge': 'Legacy',
+  'team.identity.legacyItemHint':
+    'Strumento non presente nel catalogo corrente.',
+  'team.identity.removeHeldItem': 'Rimuovi',
+  'team.identity.noHeldItemEquipped': '— Nessuno strumento equipaggiato —',
+  'team.identity.searchCatalogPlaceholder': 'Cerca nel catalogo strumenti...',
+  'team.identity.searchBagPlaceholder': 'Cerca strumenti nello Zaino...',
+  'team.identity.clearHeldSearchAria': 'Cancella ricerca strumento tenuto',
+  'team.identity.currentBadge': 'Attuale',
+  'team.identity.noSearchMatch': 'Nessuno strumento corrisponde alla ricerca.',
+  'team.identity.noEquippableCatalog':
+    'Nessuno strumento equipaggiabile trovato.',
+  'team.identity.noEquippableBag':
+    'Nessuno strumento equipaggiabile nello Zaino.',
+  'team.identity.tradeEvoSuffix': ' (Scambio)',
+  'team.identity.catalogBadge': 'Catalogo',
+  'team.identity.heldOutcome.notInBag':
+    '{item} non è disponibile nello Zaino.',
+  'team.identity.heldOutcome.alreadyEquipped': '{pokemon} tiene già {item}.',
+  'team.identity.heldOutcome.none': '{pokemon} non tiene alcuno strumento.',
+  'team.identity.heldOutcome.masterAssigned':
+    '{item} assegnato a {pokemon} (Override Master).',
+  'team.identity.heldOutcome.masterRemoved':
+    '{item} rimosso da {pokemon} (Override Master).',
+  'team.identity.heldOutcome.defaultItem': 'Strumento',
+  'team.identity.heldOutcome.unequipped':
+    '{item} rimosso da {pokemon} e riposto nello Zaino.',
+  'team.identity.heldOutcome.swapped':
+    '{item} equipaggiato su {pokemon} ({previous} riposto nello Zaino).',
+  'team.identity.heldOutcome.equipped': '{item} equipaggiato su {pokemon}.',
+  'team.identity.pokedexDataHeading': 'Dati Pokédex • PS Base {baseHp}',
+  'team.identity.hpLabel': 'Punti Salute (PS)',
+  'team.identity.vitaminHpBonusTitle':
+    'Bonus permanente PS Max da Vitamine (PS-Su)',
+  'team.identity.decreaseHpAria': 'Riduci PS di 1',
+  'team.identity.increaseHpAria': 'Aumenta PS di 1',
+  'team.identity.fullHealButton': 'Cura 100%',
+  'team.identity.willLabel': 'Volontà (PV)',
+  'team.identity.decreaseWillAria': 'Riduci PV',
+  'team.identity.increaseWillAria': 'Aumenta PV',
+  'team.identity.tpLabel': 'Punti Allenamento (PA)',
+  'team.identity.decreaseTpAria': 'Riduci PA',
+  'team.identity.increaseTpAria': 'Aumenta PA',
+  'team.identity.happinessRangeLabel': 'Felicità (0–5)',
+  'team.identity.decreaseHappinessAria': 'Riduci Felicità',
+  'team.identity.increaseHappinessAria': 'Aumenta Felicità',
+  'team.identity.happinessAria': 'Felicità',
+  'team.identity.loyaltyRangeLabel': 'Lealtà (0–5)',
+  'team.identity.decreaseLoyaltyAria': 'Riduci Lealtà',
+  'team.identity.increaseLoyaltyAria': 'Aumenta Lealtà',
+  'team.identity.loyaltyAria': 'Lealtà',
+  'team.identity.statusesHeading': 'Stati Alterati',
+  'team.identity.healthy': 'In salute',
+  'team.identity.removeStatusAria': 'Rimuovi {status}',
+  'team.identity.addStatusLabel': 'Aggiungi stato alterato',
+  'team.identity.applyStatusButton': 'Applica',
+  'team.identity.stat.baseInitiative': 'Iniziativa Base',
+  'team.identity.stat.defense': 'Difesa',
+  'team.identity.stat.spDefense': 'Dif. Speciale',
+  'team.identity.stat.evasionPool': 'Pool Schivata',
+  'team.identity.stat.clashPool': 'Pool Contrasto',
+  'team.identity.stat.moveLimit': 'Limite Mosse',
 } as const;
 
 export type TranslationKey = keyof typeof itMessages;

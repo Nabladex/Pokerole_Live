@@ -307,6 +307,39 @@ describe('i18n core', () => {
         translate('map.sidebar.auraColorAria', { color: '#267D73' }, 'en'),
       ).toBe('Aura color #267D73');
     });
+
+    it('translates team.editor.* and team.identity.* keys in IT and EN with interpolation', () => {
+      setEnMessagesForTests(enMessages);
+      const teamEditorKeys = Object.keys(itMessages).filter(
+        (k) => k.startsWith('team.editor.') || k.startsWith('team.identity.'),
+      ) as Array<keyof typeof itMessages>;
+      expect(teamEditorKeys.length).toBeGreaterThanOrEqual(70);
+      for (const key of teamEditorKeys) {
+        expect(itMessages[key].trim().length).toBeGreaterThan(0);
+        expect(enMessages[key].trim().length).toBeGreaterThan(0);
+      }
+      expect(
+        translate(
+          'team.editor.rankUpTitle',
+          { previous: 'Starter', next: 'Rookie' },
+          'en',
+        ),
+      ).toBe('Rank Up complete: Starter → Rookie!');
+      expect(
+        translate(
+          'team.editor.rankUpTitle',
+          { previous: 'Iniziale', next: 'Principiante' },
+          'it',
+        ),
+      ).toBe('Passaggio di Rango completato: Iniziale → Principiante!');
+      expect(
+        translate(
+          'team.identity.pokedexDataHeading',
+          { baseHp: 4 },
+          'en',
+        ),
+      ).toBe('Pokédex Data • Base HP 4');
+    });
   });
 
   describe('locale helpers', () => {
