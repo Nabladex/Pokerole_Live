@@ -5,6 +5,7 @@ import {
   STATUS_LABELS_IT,
   calculateDerivedStats,
   calculateTrainerDerivedStats,
+  syncPokemonHeldItem,
 } from '../../engine';
 import type { GameData } from '../../hooks/useGameData';
 import { PokeballIcon, StatusIcon } from '../icons';
@@ -38,10 +39,12 @@ export function SquadraSubTab({
     handleDepositToBox,
     handleOpenAddModal,
     handleOpenEvolveModal,
+    handleOpenMovesModal,
     handleRemoveStatus,
     isArenaIdleForLivePlayer,
     isEditMode,
     isLive,
+    isMasterControl,
     isPokedexAddLocked,
     isSelectedInArena,
     normalizedTrainer,
@@ -67,6 +70,7 @@ export function SquadraSubTab({
     team,
     uiRole,
     updatePokemon,
+    updateTrainer,
   } = ctx;
 
   const trainerDerived = calculateTrainerDerivedStats(
@@ -339,6 +343,33 @@ export function SquadraSubTab({
             skillGroups={SKILL_GROUPS}
             evolutionReadiness={selectedEvolutionReadiness}
             onOpenEvolution={handleOpenEvolveModal}
+            onOpenMoves={handleOpenMovesModal}
+            trainer={normalizedTrainer}
+            isMasterControl={Boolean(isMasterControl)}
+            onSelectHeldItem={(nextHeldItemId, options) => {
+              const res = syncPokemonHeldItem(
+                normalizedTrainer,
+                selectedPokemon,
+                nextHeldItemId,
+                {
+                  allowMasterOverride: Boolean(
+                    isMasterControl && options?.masterOverride,
+                  ),
+                  itemsMap: data.itemsMap,
+                },
+              );
+              if (res.ok) {
+                if (res.inventoryChanged) {
+                  updateTrainer?.({
+                    inventory: res.updatedTrainer.inventory,
+                  });
+                }
+                updatePokemon(selectedPokemon.instanceId, {
+                  heldItem: res.nextHeldItem,
+                });
+              }
+              return { ok: res.ok, messageIt: res.messageIt };
+            }}
             onDepositToBox={() =>
               void handleDepositToBox(
                 selectedPokemon.instanceId,

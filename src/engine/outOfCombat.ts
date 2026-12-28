@@ -773,6 +773,7 @@ export function getLearnsetMoveTpCost(
 export interface RememberMoveOptions extends LearnMoveCostOptions {
   tpCost?: number;
   masterOverride?: boolean;
+  replaceMoveId?: string;
 }
 
 export function rememberMoveWithTp(
@@ -792,6 +793,7 @@ export function rememberMoveWithTp(
       ? { tpCost: tpCostOrOptions }
       : (tpCostOrOptions ?? {});
   const masterOverride = opts.masterOverride === true;
+  const replaceMoveId = opts.replaceMoveId?.trim() || undefined;
   const warningsIt: string[] = [];
 
   const maxMoves = getMaxKnownMoves(pokemon);
@@ -802,7 +804,19 @@ export function rememberMoveWithTp(
       updatedPokemon: pokemon,
     };
   }
-  if (pokemon.knownMoveIds.length >= maxMoves) {
+  if (replaceMoveId && !pokemon.knownMoveIds.includes(replaceMoveId)) {
+    return {
+      ok: false,
+      errorIt: 'Mossa da sostituire non trovata tra le mosse conosciute.',
+      updatedPokemon: pokemon,
+    };
+  }
+
+  const baseKnown = replaceMoveId
+    ? pokemon.knownMoveIds.filter((id) => id !== replaceMoveId)
+    : [...pokemon.knownMoveIds];
+
+  if (baseKnown.length >= maxMoves) {
     if (masterOverride) {
       warningsIt.push(
         `Override Master: superato il limite di ${maxMoves} mosse conosciute.`,
@@ -865,23 +879,51 @@ export function rememberMoveWithTp(
     }
   }
 
+  const updatedPokemon: PokemonInstance = {
+    ...pokemon,
+    trainingPoints: pokemon.trainingPoints - tpSpent,
+    knownMoveIds: [...baseKnown, moveId],
+  };
+  if (replaceMoveId && updatedPokemon.overcomeLimitMoveId === replaceMoveId) {
+    delete updatedPokemon.overcomeLimitMoveId;
+  }
+
   return {
     ok: true,
     tpCost: tpSpent,
     ...(warningsIt.length > 0 ? { warningsIt } : {}),
-    updatedPokemon: {
-      ...pokemon,
-      trainingPoints: pokemon.trainingPoints - tpSpent,
-      knownMoveIds: [...pokemon.knownMoveIds, moveId],
-    },
+    updatedPokemon,
   };
+}
+
+export interface TeachMoveViaTutorOptions {
+  tpCost?: number;
+  replaceMoveId?: string;
+  masterOverride?: boolean;
 }
 
 export function teachMoveViaTutor(
   pokemon: PokemonInstance,
   moveId: string,
-  tpCost = 3,
-): { ok: boolean; errorIt?: string; updatedPokemon: PokemonInstance } {
+  tpCostOrOptions: number | TeachMoveViaTutorOptions = 3,
+): {
+  ok: boolean;
+  errorIt?: string;
+  warningsIt?: string[];
+  updatedPokemon: PokemonInstance;
+} {
+  const opts: TeachMoveViaTutorOptions =
+    typeof tpCostOrOptions === 'number'
+      ? { tpCost: tpCostOrOptions }
+      : (tpCostOrOptions ?? {});
+  const tpCost =
+    typeof opts.tpCost === 'number' && Number.isFinite(opts.tpCost)
+      ? Math.max(0, Math.floor(opts.tpCost))
+      : 3;
+  const masterOverride = opts.masterOverride === true;
+  const replaceMoveId = opts.replaceMoveId?.trim() || undefined;
+  const warningsIt: string[] = [];
+
   const maxMoves = getMaxKnownMoves(pokemon);
   if (pokemon.knownMoveIds.includes(moveId)) {
     return {
@@ -890,27 +932,61 @@ export function teachMoveViaTutor(
       updatedPokemon: pokemon,
     };
   }
-  if (pokemon.knownMoveIds.length >= maxMoves) {
+  if (replaceMoveId && !pokemon.knownMoveIds.includes(replaceMoveId)) {
     return {
       ok: false,
-      errorIt: `Limite mosse raggiunto (${maxMoves} = Percezione + 3). Dimentica prima una mossa.`,
+      errorIt: 'Mossa da sostituire non trovata tra le mosse conosciute.',
       updatedPokemon: pokemon,
     };
   }
+
+  const baseKnown = replaceMoveId
+    ? pokemon.knownMoveIds.filter((id) => id !== replaceMoveId)
+    : [...pokemon.knownMoveIds];
+
+  if (baseKnown.length >= maxMoves) {
+    if (masterOverride) {
+      warningsIt.push(
+        `Override Master: superato il limite di ${maxMoves} mosse conosciute.`,
+      );
+    } else {
+      return {
+        ok: false,
+        errorIt: `Limite mosse raggiunto (${maxMoves} = Percezione + 3). Dimentica prima una mossa.`,
+        updatedPokemon: pokemon,
+      };
+    }
+  }
+
+  let tpSpent = tpCost;
   if (pokemon.trainingPoints < tpCost) {
-    return {
-      ok: false,
-      errorIt: `PA insufficienti per l'Insegnamosse (servono ${tpCost} PA).`,
-      updatedPokemon: pokemon,
-    };
+    if (masterOverride) {
+      tpSpent = Math.min(pokemon.trainingPoints, tpCost);
+      warningsIt.push(
+        `Override Master: PA insufficienti (${pokemon.trainingPoints}/${tpCost} PA), mossa appresa comunque.`,
+      );
+    } else {
+      return {
+        ok: false,
+        errorIt: `PA insufficienti per l'Insegnamosse (servono ${tpCost} PA).`,
+        updatedPokemon: pokemon,
+      };
+    }
   }
+
+  const updatedPokemon: PokemonInstance = {
+    ...pokemon,
+    trainingPoints: pokemon.trainingPoints - tpSpent,
+    knownMoveIds: [...baseKnown, moveId],
+  };
+  if (replaceMoveId && updatedPokemon.overcomeLimitMoveId === replaceMoveId) {
+    delete updatedPokemon.overcomeLimitMoveId;
+  }
+
   return {
     ok: true,
-    updatedPokemon: {
-      ...pokemon,
-      trainingPoints: pokemon.trainingPoints - tpCost,
-      knownMoveIds: [...pokemon.knownMoveIds, moveId],
-    },
+    ...(warningsIt.length > 0 ? { warningsIt } : {}),
+    updatedPokemon,
   };
 }
 
