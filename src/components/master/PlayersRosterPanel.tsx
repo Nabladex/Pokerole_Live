@@ -3,7 +3,7 @@ import { DEFAULT_ROOM_PLAYER_MONEY, makeCombatantRef } from '../../services/room
 import { PokemonSprite } from '../PokemonSprite';
 import { RankBadge } from '../RankBadge';
 import { ContestRibbonIcon, GymBadgeIcon, HpHeartIcon, PokeballIcon, RankIcon, StatusIcon, WillShieldIcon } from '../icons';
-import { ClipboardList, Egg, Eye, EyeOff, Lock, Unlock, Users } from 'lucide-react';
+import { ClipboardList, Egg, Lock, Unlock, Users } from 'lucide-react';
 import type { MasterTabCtx } from './useMasterTabController';
 
 export type PlayersRosterPanelProps = Pick<
@@ -18,17 +18,18 @@ export type PlayersRosterPanelProps = Pick<
   | 'isLive'
   | 'livingParticipantPokemonCount'
   | 'lockManualPokedexAdd'
+  | 'masterUpdateRoomPlayerTrainer'
   | 'rewardItemId'
   | 'rewardItemQty'
-  | 'roomHideEnemyDetails'
   | 'roomParticipants'
   | 'runBusyAction'
   | 'setActiveTab'
   | 'setInspectorTarget'
+  | 'setRewardItemId'
+  | 'setRewardItemQty'
   | 'setRoomAttacker'
   | 'setRoomDefender'
   | 'setRoomDialogOpen'
-  | 'setRoomHideEnemyDetails'
   | 'showMasterToast'
   | 'updateRoomPokemon'
 >;
@@ -44,17 +45,18 @@ export function PlayersRosterPanel({
   isLive,
   livingParticipantPokemonCount,
   lockManualPokedexAdd,
+  masterUpdateRoomPlayerTrainer,
   rewardItemId,
   rewardItemQty,
-  roomHideEnemyDetails,
   roomParticipants,
   runBusyAction,
   setActiveTab,
   setInspectorTarget,
+  setRewardItemId,
+  setRewardItemQty,
   setRoomAttacker,
   setRoomDefender,
   setRoomDialogOpen,
-  setRoomHideEnemyDetails,
   showMasterToast,
   updateRoomPokemon,
 }: PlayersRosterPanelProps) {
@@ -138,6 +140,42 @@ export function PlayersRosterPanel({
             </h2>
 
             <div className="flex flex-wrap items-center gap-2">
+              <div className="flex min-w-0 flex-wrap items-center gap-1.5 rounded-lg border border-[var(--pr-border)] bg-[var(--pr-surface-inset)] px-2 py-1 text-xs">
+                <label
+                  htmlFor="roster-quick-reward-item"
+                  className="shrink-0 text-[11px] font-semibold text-[var(--pr-text-muted)]"
+                >
+                  Oggetto rapido:
+                </label>
+                <select
+                  id="roster-quick-reward-item"
+                  value={rewardItemId}
+                  onChange={(e) => setRewardItemId(e.target.value)}
+                  className="min-w-0 max-w-[11rem] rounded-md border border-[var(--pr-border-strong)] bg-[var(--pr-surface)] px-2 py-1.5 text-xs text-[var(--pr-text)]"
+                >
+                  {data.items.map((it) => (
+                    <option key={it.id} value={it.id}>
+                      {it.nameIt}
+                    </option>
+                  ))}
+                </select>
+                <input
+                  type="number"
+                  min={1}
+                  max={99}
+                  value={rewardItemQty}
+                  onChange={(e) =>
+                    setRewardItemQty(
+                      Math.max(
+                        1,
+                        Math.min(99, Math.trunc(Number(e.target.value) || 1)),
+                      ),
+                    )
+                  }
+                  aria-label="Quantità oggetto ricompensa rapida"
+                  className="font-mono-num w-14 rounded-md border border-[var(--pr-border-strong)] bg-[var(--pr-surface)] px-2 py-1.5 text-xs text-[var(--pr-text)]"
+                />
+              </div>
               {livingParticipantPokemonCount >= 2 && (
                 <button
                   type="button"
@@ -152,41 +190,6 @@ export function PlayersRosterPanel({
                   <span>Schiera 2 Alleati (2v2)</span>
                 </button>
               )}
-              <button
-                type="button"
-                disabled={isActionBusy('toggle-hide-enemy')}
-                onClick={() => {
-                  void runBusyAction('toggle-hide-enemy', async () => {
-                    const ok = await setRoomHideEnemyDetails(
-                      !roomHideEnemyDetails,
-                    );
-                    if (!ok) {
-                      showMasterToast(
-                        getLiveError(
-                          'Impossibile aggiornare la visibilità dei nemici.',
-                        ),
-                        'error',
-                      );
-                    }
-                  });
-                }}
-                className={`inline-flex items-center gap-1.5 rounded-lg border px-3 py-1.5 text-xs font-semibold transition-colors disabled:opacity-50 ${
-                  roomHideEnemyDetails
-                    ? 'border-[var(--pr-accent-violet)]/60 bg-[var(--pr-chip-violet-bg)] text-[var(--pr-accent-violet-text)]'
-                    : 'border-[var(--pr-border-strong)] bg-[var(--pr-surface-alt)] text-[var(--pr-text-muted)] hover:bg-[var(--pr-surface-hover)] hover:text-[var(--pr-text)]'
-                }`}
-              >
-                {roomHideEnemyDetails ? (
-                  <EyeOff className="h-3.5 w-3.5" aria-hidden="true" />
-                ) : (
-                  <Eye className="h-3.5 w-3.5" aria-hidden="true" />
-                )}
-                <span>
-                  {roomHideEnemyDetails
-                    ? 'PS Nemici Nascosti ai Giocatori'
-                    : 'PS Nemici Visibili ai Giocatori'}
-                </span>
-              </button>
             </div>
           </div>
 
@@ -207,6 +210,11 @@ export function PlayersRosterPanel({
                 p.pcBox ?? [],
               );
               const pEggCount = (p.eggs ?? []).length;
+              const nextPromoteRank = pRankEval.nextRank;
+              const nextPromoteRankLabel = nextPromoteRank
+                ? (RANK_CONFIGS[nextPromoteRank]?.nameIt ?? nextPromoteRank)
+                : '';
+              const promoteBusyKey = `promote-trainer:${p.playerId}`;
               return (
               <div
                 key={p.playerId}
@@ -327,18 +335,39 @@ export function PlayersRosterPanel({
                       <span>{pEggCount} Uova</span>
                     </span>
                   </span>
-                  {pRankEval.canPromote && pRankEval.nextRank && (
-                    <span
-                      title={pRankEval.reasonIt}
-                      className="inline-flex items-center gap-1.5 rounded-lg border border-[var(--pr-accent-gold)]/65 bg-[var(--pr-chip-gold-bg)] px-2 py-1 font-bold text-[var(--pr-accent-gold-text)]"
+                  {pRankEval.canPromote && nextPromoteRank && (
+                    <button
+                      type="button"
+                      disabled={isActionBusy(promoteBusyKey)}
+                      title={`${pRankEval.reasonIt} — Clicca per promuovere a ${nextPromoteRankLabel}`}
+                      onClick={() => {
+                        void runBusyAction(promoteBusyKey, async () => {
+                          const res = await masterUpdateRoomPlayerTrainer(
+                            p.playerId,
+                            { trainerRank: nextPromoteRank },
+                          );
+                          if (!res.ok) {
+                            showMasterToast(
+                              getLiveError(
+                                res.reason ??
+                                  `Impossibile promuovere ${p.trainerName} a ${nextPromoteRankLabel}.`,
+                              ),
+                              'error',
+                            );
+                            return;
+                          }
+                          showMasterToast(
+                            `${p.trainerName} promosso a ${nextPromoteRankLabel}.`,
+                          );
+                        });
+                      }}
+                      className="pr-btn-compact inline-flex items-center gap-1.5 rounded-lg border border-[var(--pr-accent-gold)]/65 bg-[var(--pr-chip-gold-bg)] px-2 py-1 font-bold text-[var(--pr-accent-gold-text)] transition-colors hover:bg-[var(--pr-accent-gold)]/25 disabled:cursor-not-allowed disabled:opacity-50"
                     >
-                      <RankIcon rank={pRankEval.nextRank} size={13} />
+                      <RankIcon rank={nextPromoteRank} size={13} />
                       <span>
-                        Promozione pronta →{' '}
-                        {RANK_CONFIGS[pRankEval.nextRank]?.nameIt ??
-                          pRankEval.nextRank}
+                        Promozione pronta → {nextPromoteRankLabel}
                       </span>
-                    </span>
+                    </button>
                   )}
                 </div>
 

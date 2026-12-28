@@ -1,3 +1,4 @@
+import { isValidElement, type ReactElement, type ReactNode } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
@@ -362,33 +363,67 @@ describe('Master panel quick wins and floating toast', () => {
     expect(rollFnMatch![0]).not.toContain("setWildSubTab('manual')");
   });
 
+function findElements(
+  node: ReactNode,
+  predicate: (el: ReactElement<Record<string, unknown>>) => boolean,
+  acc: Array<ReactElement<Record<string, unknown>>> = [],
+): Array<ReactElement<Record<string, unknown>>> {
+  if (!node || typeof node === 'boolean' || typeof node === 'string' || typeof node === 'number') {
+    return acc;
+  }
+  if (Array.isArray(node)) {
+    for (const child of node) {
+      findElements(child, predicate, acc);
+    }
+    return acc;
+  }
+  if (isValidElement(node)) {
+    const el = node as ReactElement<Record<string, unknown>>;
+    if (predicate(el)) {
+      acc.push(el);
+    }
+    if (el.props && 'children' in el.props) {
+      findElements(el.props.children as ReactNode, predicate, acc);
+    }
+  }
+  return acc;
+}
+
+function makeRosterProps(
+  overrides: Partial<PlayersRosterPanelProps> = {},
+): PlayersRosterPanelProps {
+  const player = makeParticipant('p-red', 'Red', 'player');
+  return {
+    activeDefenseMode: 'videogame',
+    data: TEST_GAME_DATA,
+    deployTwoAlliesToArena: vi.fn(async () => {}),
+    getLiveError: (fallback) => fallback,
+    grantRoomPlayerReward: vi.fn(async () => true),
+    handleToggleLockPokedex: vi.fn(async () => {}),
+    isActionBusy: () => false,
+    isLive: true,
+    livingParticipantPokemonCount: 2,
+    lockManualPokedexAdd: false,
+    masterUpdateRoomPlayerTrainer: vi.fn(async () => ({ ok: true })),
+    rewardItemId: 'super-potion',
+    rewardItemQty: 2,
+    roomParticipants: [player],
+    runBusyAction: vi.fn(async (_k, fn) => fn()),
+    setActiveTab: vi.fn(),
+    setInspectorTarget: vi.fn(),
+    setRewardItemId: vi.fn(),
+    setRewardItemQty: vi.fn(),
+    setRoomAttacker: vi.fn(async () => true),
+    setRoomDefender: vi.fn(async () => true),
+    setRoomDialogOpen: vi.fn(),
+    showMasterToast: vi.fn(),
+    updateRoomPokemon: vi.fn(async () => true),
+    ...overrides,
+  };
+}
+
   it('displays the resolved quick-gift item name with tooltip, status pills, and clickable Pokémon rows in PlayersRosterPanel', () => {
-    const player = makeParticipant('p-red', 'Red', 'player');
-    const props: PlayersRosterPanelProps = {
-      activeDefenseMode: 'videogame',
-      data: TEST_GAME_DATA,
-      deployTwoAlliesToArena: vi.fn(async () => {}),
-      getLiveError: (fallback) => fallback,
-      grantRoomPlayerReward: vi.fn(async () => true),
-      handleToggleLockPokedex: vi.fn(async () => {}),
-      isActionBusy: () => false,
-      isLive: true,
-      livingParticipantPokemonCount: 2,
-      lockManualPokedexAdd: false,
-      rewardItemId: 'super-potion',
-      rewardItemQty: 2,
-      roomHideEnemyDetails: false,
-      roomParticipants: [player],
-      runBusyAction: vi.fn(async (_k, fn) => fn()),
-      setActiveTab: vi.fn(),
-      setInspectorTarget: vi.fn(),
-      setRoomAttacker: vi.fn(async () => true),
-      setRoomDefender: vi.fn(async () => true),
-      setRoomDialogOpen: vi.fn(),
-      setRoomHideEnemyDetails: vi.fn(async () => true),
-      showMasterToast: vi.fn(),
-      updateRoomPokemon: vi.fn(async () => true),
-    };
+    const props = makeRosterProps();
 
     const html = renderToStaticMarkup(<PlayersRosterPanel {...props} />);
     expect(html).toContain('+2× Superpozione');
@@ -398,6 +433,235 @@ describe('Master panel quick wins and floating toast', () => {
     expect(html).toContain(STATUS_LABELS_IT.burn1);
     expect(html).toContain('title="Ispeziona Sparky di Red"');
     expect(html).toContain('title="Ispeziona Sprout di Red"');
+  });
+
+  it('renders the inline quick-reward bar in PlayersRosterPanel, updates item and clamped quantity, and removes the duplicate enemy visibility toggle', () => {
+    const setRewardItemId = vi.fn();
+    const setRewardItemQty = vi.fn();
+    const props = makeRosterProps({
+      rewardItemId: 'super-potion',
+      rewardItemQty: 2,
+      setRewardItemId,
+      setRewardItemQty,
+    });
+
+    const html = renderToStaticMarkup(<PlayersRosterPanel {...props} />);
+    expect(html).toContain('id="roster-quick-reward-item"');
+    expect(html).toContain('aria-label="Quantità oggetto ricompensa rapida"');
+    expect(html).toContain('Superpozione');
+    expect(html).toContain('Poké Ball');
+    expect(html).not.toContain('PS Nemici Nascosti ai Giocatori');
+    expect(html).not.toContain('PS Nemici Visibili ai Giocatori');
+
+    const tree = PlayersRosterPanel(props);
+    const selects = findElements(
+      tree,
+      (el) => el.type === 'select' && el.props.id === 'roster-quick-reward-item',
+    );
+    expect(selects).toHaveLength(1);
+    const onSelectChange = selects[0].props.onChange as (e: {
+      target: { value: string };
+    }) => void;
+    onSelectChange({ target: { value: 'poke-ball' } });
+    expect(setRewardItemId).toHaveBeenCalledWith('poke-ball');
+
+    const qtyInputs = findElements(
+      tree,
+      (el) =>
+        el.type === 'input' &&
+        el.props['aria-label'] === 'Quantità oggetto ricompensa rapida',
+    );
+    expect(qtyInputs).toHaveLength(1);
+    const onQtyChange = qtyInputs[0].props.onChange as (e: {
+      target: { value: string };
+    }) => void;
+    onQtyChange({ target: { value: '5' } });
+    onQtyChange({ target: { value: '0' } });
+    onQtyChange({ target: { value: '250' } });
+    onQtyChange({ target: { value: '' } });
+    expect(setRewardItemQty).toHaveBeenNthCalledWith(1, 5);
+    expect(setRewardItemQty).toHaveBeenNthCalledWith(2, 1);
+    expect(setRewardItemQty).toHaveBeenNthCalledWith(3, 99);
+    expect(setRewardItemQty).toHaveBeenNthCalledWith(4, 1);
+
+    const updatedHtml = renderToStaticMarkup(
+      <PlayersRosterPanel
+        {...makeRosterProps({
+          rewardItemId: 'poke-ball',
+          rewardItemQty: 5,
+        })}
+      />,
+    );
+    expect(updatedHtml).toContain('+5× Poké Ball');
+    expect(updatedHtml).toContain('title="Assegna +5× Poké Ball a Red"');
+
+    // MasterStickyHeader still retains the live enemy visibility toggle
+    const stickyHtml = renderToStaticMarkup(
+      <MasterStickyHeader
+        collapseAllAccordions={vi.fn()}
+        expandAllAccordions={vi.fn()}
+        getLiveError={(fallback) => fallback}
+        isActionBusy={() => false}
+        isLive={true}
+        masterToast={null}
+        openHelpDialog={vi.fn()}
+        roomCode="LIVE42"
+        roomHideEnemyDetails={true}
+        roomParticipants={[]}
+        runBusyAction={vi.fn(async (_k, fn) => fn())}
+        setMasterToast={vi.fn()}
+        setRoomDialogOpen={vi.fn()}
+        setRoomHideEnemyDetails={vi.fn(async () => true)}
+        showMasterToast={vi.fn()}
+      />,
+    );
+    expect(stickyHtml).toContain('aria-pressed="true"');
+  });
+
+  it('promotes an eligible trainer in one tap from PlayersRosterPanel with busy locking and toast feedback', async () => {
+    const eligiblePlayer: RoomPlayerEntry = {
+      ...makeParticipant('p-red', 'Red', 'player'),
+      trainerRank: 'starter',
+      badges: 2,
+      pokedex: {
+        seenSpeciesIds: Array.from({ length: 15 }, (_, idx) => `sp-${idx}`),
+        caughtSpeciesIds: ['pikachu', 'bulbasaur'],
+      },
+    };
+    const nextRankLabel = RANK_CONFIGS.rookie.nameIt;
+
+    // 1. Success path
+    const masterUpdateRoomPlayerTrainer = vi.fn(async () => ({ ok: true }));
+    const showMasterToast = vi.fn();
+    const runBusyActionSpy = vi.fn(
+      async (_key: string, fn: () => Promise<unknown>) => fn(),
+    );
+    const props = makeRosterProps({
+      roomParticipants: [eligiblePlayer],
+      masterUpdateRoomPlayerTrainer,
+      showMasterToast,
+      runBusyAction: runBusyActionSpy as PlayersRosterPanelProps['runBusyAction'],
+    });
+
+    const html = renderToStaticMarkup(<PlayersRosterPanel {...props} />);
+    expect(html).toContain(`Promozione pronta → ${nextRankLabel}`);
+    expect(html).toMatch(/<button[^>]*>[\s\S]*?Promozione pronta →/);
+
+    const tree = PlayersRosterPanel(props);
+    const promoteButtons = findElements(
+      tree,
+      (el) =>
+        el.type === 'button' &&
+        typeof el.props.title === 'string' &&
+        el.props.title.includes(`Clicca per promuovere a ${nextRankLabel}`),
+    );
+    expect(promoteButtons).toHaveLength(1);
+    (promoteButtons[0].props.onClick as () => void)();
+    await vi.waitFor(() => {
+      expect(masterUpdateRoomPlayerTrainer).toHaveBeenCalledWith('p-red', {
+        trainerRank: 'rookie',
+      });
+    });
+    expect(runBusyActionSpy).toHaveBeenCalledWith(
+      'promote-trainer:p-red',
+      expect.any(Function),
+    );
+    expect(showMasterToast).toHaveBeenCalledWith(
+      `Red promosso a ${nextRankLabel}.`,
+    );
+
+    // 2. Error path via getLiveError
+    const failingUpdate = vi.fn(async () => ({
+      ok: false,
+      reason: 'Permesso negato.',
+    }));
+    const errorToast = vi.fn();
+    const getLiveError = vi.fn((fallback: string) => `LIVE: ${fallback}`);
+    const failTree = PlayersRosterPanel(
+      makeRosterProps({
+        roomParticipants: [eligiblePlayer],
+        masterUpdateRoomPlayerTrainer: failingUpdate,
+        showMasterToast: errorToast,
+        getLiveError,
+      }),
+    );
+    const failButtons = findElements(
+      failTree,
+      (el) =>
+        el.type === 'button' &&
+        typeof el.props.title === 'string' &&
+        el.props.title.includes(`Clicca per promuovere a ${nextRankLabel}`),
+    );
+    (failButtons[0].props.onClick as () => void)();
+    await vi.waitFor(() => {
+      expect(errorToast).toHaveBeenCalledWith('LIVE: Permesso negato.', 'error');
+    });
+    expect(getLiveError).toHaveBeenCalledWith('Permesso negato.');
+
+    // 3. Busy locking disables the promotion button and prevents concurrent double calls
+    const busyHtml = renderToStaticMarkup(
+      <PlayersRosterPanel
+        {...makeRosterProps({
+          roomParticipants: [eligiblePlayer],
+          isActionBusy: (key) => key === 'promote-trainer:p-red',
+        })}
+      />,
+    );
+    expect(busyHtml).toMatch(
+      /<button[^>]*disabled=""[^>]*>[\s\S]*?Promozione pronta →/,
+    );
+
+    let resolveInFlight: ((value: { ok: boolean }) => void) | null = null;
+    const deferredUpdate = vi.fn(
+      () =>
+        new Promise<{ ok: boolean }>((resolve) => {
+          resolveInFlight = resolve;
+        }),
+    );
+    const inFlightKeys = new Set<string>();
+    const guardedRunBusyAction = vi.fn(
+      async (key: string, fn: () => Promise<unknown>): Promise<unknown> => {
+        if (inFlightKeys.has(key)) return undefined;
+        inFlightKeys.add(key);
+        try {
+          return await fn();
+        } finally {
+          inFlightKeys.delete(key);
+        }
+      },
+    );
+    const guardedTree = PlayersRosterPanel(
+      makeRosterProps({
+        roomParticipants: [eligiblePlayer],
+        masterUpdateRoomPlayerTrainer: deferredUpdate,
+        runBusyAction:
+          guardedRunBusyAction as PlayersRosterPanelProps['runBusyAction'],
+      }),
+    );
+    const guardedBtn = findElements(
+      guardedTree,
+      (el) =>
+        el.type === 'button' &&
+        typeof el.props.title === 'string' &&
+        el.props.title.includes(`Clicca per promuovere a ${nextRankLabel}`),
+    )[0];
+    (guardedBtn.props.onClick as () => void)();
+    (guardedBtn.props.onClick as () => void)();
+    expect(deferredUpdate).toHaveBeenCalledTimes(1);
+    resolveInFlight!({ ok: true });
+  });
+
+  it('exposes masterUpdateRoomPlayerTrainer, setRewardItemId, and setRewardItemQty from useMasterTabController', () => {
+    let ctx: MasterTabCtx | null = null;
+    function Harness() {
+      ctx = useMasterTabController(TEST_GAME_DATA);
+      return null;
+    }
+    renderToStaticMarkup(<Harness />);
+    expect(ctx).not.toBeNull();
+    expect(typeof ctx!.masterUpdateRoomPlayerTrainer).toBe('function');
+    expect(typeof ctx!.setRewardItemId).toBe('function');
+    expect(typeof ctx!.setRewardItemQty).toBe('function');
   });
 
   it('auto-expands the first team Pokémon on team tab open and honors explicit or pending initialPokemonKey in MasterPlayerInspectorDialog', () => {
