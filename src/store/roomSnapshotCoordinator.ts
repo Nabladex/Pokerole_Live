@@ -1,16 +1,16 @@
 import type { RoomMapSecretsDocument, RoomMapState } from '../types';
-import {
-  mergeMapStateWithSecrets,
-  type RoomConnectionStatus,
-  type RoomDocument,
-  type RoomPlayerEntry,
-  type RoomRole,
-} from '../services/roomHelpers';
+import { mergeMapStateWithSecrets } from '../services/roomHelpers/map';
+import type {
+  RoomConnectionStatus,
+  RoomDocument,
+  RoomPlayerEntry,
+  RoomRole,
+} from '../services/roomHelpers/shared';
 import {
   deriveAuthoritativeRoomRole,
   type RoomPlayersSnapshotEvent,
   type RoomSnapshotEvent,
-} from '../services/roomService';
+} from '../services/roomClientService';
 
 export type RoomSnapshotTrigger = 'root' | 'players';
 

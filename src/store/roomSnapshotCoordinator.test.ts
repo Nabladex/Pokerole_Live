@@ -4,9 +4,8 @@ import {
   createDefaultRoomMapState,
   mergeMapStateWithSecrets,
   normalizeRoomMapState,
-  type RoomDocument,
-  type RoomPlayerEntry,
-} from '../services/roomHelpers';
+} from '../services/roomHelpers/map';
+import type { RoomDocument, RoomPlayerEntry } from '../services/roomHelpers';
 import {
   buildFreshRoomDocument,
   type RoomPlayersSnapshotEvent,
@@ -21,7 +20,7 @@ import {
   resetMasterMapMergeCache,
 } from './roomSnapshotCoordinator';
 
-vi.mock('../services/roomHelpers', { spy: true });
+vi.mock('../services/roomHelpers/map', { spy: true });
 
 function makePlayerEntry(
   playerId: string,

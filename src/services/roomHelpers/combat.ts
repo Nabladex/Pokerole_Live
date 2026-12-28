@@ -50,9 +50,11 @@ import {
 } from '../../engine/terrain';
 import { reconcileTransformationsOnSwitch } from '../../engine/transformations';
 import {
+  canUserRespondToPendingReaction,
   createDefaultTurnTracker,
   replaceCombatantOnSwitch,
 } from '../../engine/turnTracker';
+export { canUserRespondToPendingReaction };
 import {
   BASE_WEATHER_ROUNDS,
   canOverwriteWeather,
