@@ -10,38 +10,57 @@ import type {
 import type { RoomDocument, RoomPlayerEntry } from './roomHelpers/shared';
 import firestoreRulesText from '../../firestore.rules?raw';
 
-const firestoreMocks = vi.hoisted(() => ({
-  runTransaction: vi.fn(),
-  updateDoc: vi.fn(),
-  setDoc: vi.fn(),
-  deleteDoc: vi.fn(),
-  getDoc: vi.fn(),
-  getDocs: vi.fn(),
-  onSnapshot: vi.fn(),
-  query: vi.fn((target: unknown, ...constraints: unknown[]) => ({
-    type: 'query',
-    target,
-    constraints,
-  })),
-  where: vi.fn((field: string, op: string, value: unknown) => ({
-    type: 'where',
-    field,
-    op,
-    value,
-  })),
-  limit: vi.fn((count: number) => ({
-    type: 'limit',
-    count,
-  })),
-  doc: vi.fn((...args: unknown[]) => ({
-    type: 'document',
-    path: args.filter((a) => typeof a === 'string').join('/'),
-  })),
-  collection: vi.fn((...args: unknown[]) => ({
-    type: 'collection',
-    path: args.filter((a) => typeof a === 'string').join('/'),
-  })),
-}));
+const firestoreMocks = vi.hoisted(() => {
+  const writeBatchRecords: Array<{ deletedPaths: string[]; committed: boolean }> = [];
+  const createDefaultWriteBatch = () => {
+    const deletedPaths: string[] = [];
+    const record = { deletedPaths, committed: false };
+    writeBatchRecords.push(record);
+    return {
+      delete: vi.fn((ref: { path?: string }) => {
+        deletedPaths.push(ref?.path ?? '');
+      }),
+      commit: vi.fn(async () => {
+        record.committed = true;
+      }),
+    };
+  };
+  return {
+    runTransaction: vi.fn(),
+    updateDoc: vi.fn(),
+    setDoc: vi.fn(),
+    deleteDoc: vi.fn(),
+    getDoc: vi.fn(),
+    getDocs: vi.fn(),
+    onSnapshot: vi.fn(),
+    writeBatchRecords,
+    createDefaultWriteBatch,
+    writeBatch: vi.fn(() => createDefaultWriteBatch()),
+    query: vi.fn((target: unknown, ...constraints: unknown[]) => ({
+      type: 'query',
+      target,
+      constraints,
+    })),
+    where: vi.fn((field: string, op: string, value: unknown) => ({
+      type: 'where',
+      field,
+      op,
+      value,
+    })),
+    limit: vi.fn((count: number) => ({
+      type: 'limit',
+      count,
+    })),
+    doc: vi.fn((...args: unknown[]) => ({
+      type: 'document',
+      path: args.filter((a) => typeof a === 'string').join('/'),
+    })),
+    collection: vi.fn((...args: unknown[]) => ({
+      type: 'collection',
+      path: args.filter((a) => typeof a === 'string').join('/'),
+    })),
+  };
+});
 
 const authMocks = vi.hoisted(() => ({
   authInstance: { currentUser: { uid: 'uid-player-1' } as { uid: string } | null },
@@ -61,6 +80,7 @@ vi.mock('firebase/firestore', () => ({
   setDoc: firestoreMocks.setDoc,
   updateDoc: firestoreMocks.updateDoc,
   where: firestoreMocks.where,
+  writeBatch: firestoreMocks.writeBatch,
 }));
 
 vi.mock('./firebase', () => ({
@@ -87,6 +107,7 @@ import {
   claimRoomCapturedWildTransaction,
   commitRoomCombatHitResolutionTransaction,
   createLiveRoom,
+  deleteAllRoomMapAssets,
   deleteLiveRoom,
   executeRoomMapActionTransaction,
   fetchRoomMapAsset,
@@ -5767,8 +5788,10 @@ describe('mapAssets subcollection offloading, orphan cleanup, legacy compatibili
       path: 'rooms/MAPA-1001/mapAssets/asset_old_2',
     });
 
-    // 3) deleteLiveRoom cleans up all subcollections (players, intents, mapSecrets, mapAssets) before deleting root room
+    // 3) deleteLiveRoom cleans up all subcollections (players, intents, mapSecrets, mapAssets) in writeBatch before deleting root room
     firestoreMocks.deleteDoc.mockClear();
+    firestoreMocks.writeBatch.mockClear();
+    firestoreMocks.writeBatchRecords.length = 0;
     firestoreMocks.getDocs.mockImplementation(async (ref: { path: string }) => {
       if (ref.path === 'rooms/MAPA-1001/players') {
         return { docs: [{ id: 'master-host' }] };
@@ -5782,17 +5805,19 @@ describe('mapAssets subcollection offloading, orphan cleanup, legacy compatibili
       return { docs: [] };
     });
     await deleteLiveRoom('MAPA-1001');
-    const deletedPaths = firestoreMocks.deleteDoc.mock.calls.map(
-      (call) => (call[0] as { path: string }).path,
-    );
-    expect(deletedPaths).toEqual([
+    expect(firestoreMocks.writeBatchRecords).toHaveLength(1);
+    expect(firestoreMocks.writeBatchRecords[0].committed).toBe(true);
+    expect(firestoreMocks.writeBatchRecords[0].deletedPaths).toEqual([
       'rooms/MAPA-1001/players/master-host',
       'rooms/MAPA-1001/intents/intent-1',
       'rooms/MAPA-1001/masterPrivate/mapSecrets',
       'rooms/MAPA-1001/mapAssets/asset_remaining_1',
       'rooms/MAPA-1001/mapAssets/asset_remaining_2',
-      'rooms/MAPA-1001',
     ]);
+    const deletedPaths = firestoreMocks.deleteDoc.mock.calls.map(
+      (call) => (call[0] as { path: string }).path,
+    );
+    expect(deletedPaths).toEqual(['rooms/MAPA-1001']);
   });
 
   it('preserves legacy inline data:image/ scenes, migrates them transparently on edit, fetches assets, and inlines cached assets in exportLiveRoomSnapshotJson', async () => {
@@ -5950,12 +5975,32 @@ describe('mapAssets subcollection offloading, orphan cleanup, legacy compatibili
 describe('deleteLiveRoom subcollection cleanup', () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    firestoreMocks.writeBatchRecords.length = 0;
+    firestoreMocks.writeBatch.mockImplementation(() =>
+      firestoreMocks.createDefaultWriteBatch(),
+    );
     firestoreMocks.deleteDoc.mockResolvedValue(undefined);
     firestoreMocks.getDocs.mockResolvedValue({ docs: [] });
   });
 
-  it('deletes all players, intents, masterPrivate/mapSecrets, and mapAssets before deleting the root room document', async () => {
+  it('scans players, intents, and mapAssets in parallel, deletes subcollections and mapSecrets in a writeBatch, and deletes root room only after commit', async () => {
+    const timeline: string[] = [];
+    const startedScans = new Set<string>();
+    let releaseScans: (() => void) | null = null;
+    const allScansStarted = new Promise<void>((resolve) => {
+      releaseScans = resolve;
+    });
+
     firestoreMocks.getDocs.mockImplementation(async (ref: { path: string }) => {
+      const sub = ref.path.split('/').pop() ?? '';
+      timeline.push(`scan:${sub}`);
+      startedScans.add(sub);
+      if (startedScans.size === 3) {
+        releaseScans?.();
+      }
+      // Only resolves once all 3 subcollection scans start concurrently
+      await allScansStarted;
+
       if (ref.path === 'rooms/DELR-1001/players') {
         return { docs: [{ id: 'host-1' }, { id: 'plr_uid-player-1' }] };
       }
@@ -5968,12 +6013,31 @@ describe('deleteLiveRoom subcollection cleanup', () => {
       return { docs: [] };
     });
 
+    firestoreMocks.writeBatch.mockImplementation(() => {
+      const deletedPaths: string[] = [];
+      const record = { deletedPaths, committed: false };
+      firestoreMocks.writeBatchRecords.push(record);
+      return {
+        delete: vi.fn((ref: { path?: string }) => {
+          deletedPaths.push(ref?.path ?? '');
+        }),
+        commit: vi.fn(async () => {
+          timeline.push('batch:commit');
+          record.committed = true;
+        }),
+      };
+    });
+
+    firestoreMocks.deleteDoc.mockImplementation(async (ref: { path: string }) => {
+      timeline.push(`deleteDoc:${ref.path}`);
+    });
+
     await deleteLiveRoom(' delr-1001 ');
 
-    const deletedPaths = firestoreMocks.deleteDoc.mock.calls.map(
-      (call) => (call[0] as { path: string }).path,
-    );
-    expect(deletedPaths).toEqual([
+    expect(startedScans.size).toBe(3);
+    expect(firestoreMocks.writeBatchRecords).toHaveLength(1);
+    expect(firestoreMocks.writeBatchRecords[0].committed).toBe(true);
+    expect(firestoreMocks.writeBatchRecords[0].deletedPaths).toEqual([
       'rooms/DELR-1001/players/host-1',
       'rooms/DELR-1001/players/plr_uid-player-1',
       'rooms/DELR-1001/intents/int_1',
@@ -5981,8 +6045,16 @@ describe('deleteLiveRoom subcollection cleanup', () => {
       'rooms/DELR-1001/masterPrivate/mapSecrets',
       'rooms/DELR-1001/mapAssets/asset_1',
       'rooms/DELR-1001/mapAssets/asset_2',
-      'rooms/DELR-1001',
     ]);
+    expect(firestoreMocks.deleteDoc).toHaveBeenCalledTimes(1);
+    expect(
+      firestoreMocks.deleteDoc.mock.calls.map(
+        (call) => (call[0] as { path: string }).path,
+      ),
+    ).toEqual(['rooms/DELR-1001']);
+    expect(timeline.indexOf('batch:commit')).toBeLessThan(
+      timeline.indexOf('deleteDoc:rooms/DELR-1001'),
+    );
   });
 
   it('succeeds cleanly when subcollections are empty and masterPrivate/mapSecrets does not exist', async () => {
@@ -5990,37 +6062,79 @@ describe('deleteLiveRoom subcollection cleanup', () => {
 
     await expect(deleteLiveRoom('DELR-1002')).resolves.toBeUndefined();
 
+    expect(firestoreMocks.writeBatchRecords).toHaveLength(1);
+    expect(firestoreMocks.writeBatchRecords[0].committed).toBe(true);
+    expect(firestoreMocks.writeBatchRecords[0].deletedPaths).toEqual([
+      'rooms/DELR-1002/masterPrivate/mapSecrets',
+    ]);
     const deletedPaths = firestoreMocks.deleteDoc.mock.calls.map(
       (call) => (call[0] as { path: string }).path,
     );
-    expect(deletedPaths).toEqual([
-      'rooms/DELR-1002/masterPrivate/mapSecrets',
-      'rooms/DELR-1002',
-    ]);
+    expect(deletedPaths).toEqual(['rooms/DELR-1002']);
   });
 
-  it('aborts without deleting the root room when players cleanup fails', async () => {
+  it('chunks more than 500 subcollection deletes into writeBatch commits of at most 500 operations before deleting the root room', async () => {
+    const players = Array.from({ length: 300 }, (_, i) => ({ id: `player-${i}` }));
+    const intents = Array.from({ length: 250 }, (_, i) => ({ id: `intent-${i}` }));
+    const mapAssets = Array.from({ length: 100 }, (_, i) => ({ id: `asset_${i}` }));
+
+    firestoreMocks.getDocs.mockImplementation(async (ref: { path: string }) => {
+      if (ref.path === 'rooms/DELR-CHUNK/players') return { docs: players };
+      if (ref.path === 'rooms/DELR-CHUNK/intents') return { docs: intents };
+      if (ref.path === 'rooms/DELR-CHUNK/mapAssets') return { docs: mapAssets };
+      return { docs: [] };
+    });
+
+    const timeline: string[] = [];
+    firestoreMocks.writeBatch.mockImplementation(() => {
+      const deletedPaths: string[] = [];
+      const record = { deletedPaths, committed: false };
+      const batchIndex = firestoreMocks.writeBatchRecords.length;
+      firestoreMocks.writeBatchRecords.push(record);
+      return {
+        delete: vi.fn((ref: { path?: string }) => {
+          deletedPaths.push(ref?.path ?? '');
+        }),
+        commit: vi.fn(async () => {
+          timeline.push(`batch:${batchIndex}`);
+          record.committed = true;
+        }),
+      };
+    });
+    firestoreMocks.deleteDoc.mockImplementation(async (ref: { path: string }) => {
+      timeline.push(`root:${ref.path}`);
+    });
+
+    await deleteLiveRoom('DELR-CHUNK');
+
+    // 300 + 250 + 1 (mapSecrets) + 100 = 651 subcollection deletes -> 2 batches (500 + 151)
+    expect(firestoreMocks.writeBatchRecords).toHaveLength(2);
+    expect(firestoreMocks.writeBatchRecords[0].deletedPaths).toHaveLength(500);
+    expect(firestoreMocks.writeBatchRecords[1].deletedPaths).toHaveLength(151);
+    expect(firestoreMocks.writeBatchRecords.every((b) => b.committed)).toBe(true);
+    expect(timeline).toEqual(['batch:0', 'batch:1', 'root:rooms/DELR-CHUNK']);
+  });
+
+  it('aborts without deleting the root room when a subcollection delete batch commit fails', async () => {
     firestoreMocks.getDocs.mockImplementation(async (ref: { path: string }) => {
       if (ref.path === 'rooms/DELR-1003/players') {
         return { docs: [{ id: 'p1' }] };
       }
       return { docs: [] };
     });
-    firestoreMocks.deleteDoc.mockImplementation(async (ref: { path: string }) => {
-      if (ref.path === 'rooms/DELR-1003/players/p1') {
+    firestoreMocks.writeBatch.mockImplementationOnce(() => ({
+      delete: vi.fn(),
+      commit: vi.fn(async () => {
         throw new Error('players delete denied');
-      }
-    });
+      }),
+    }));
 
     await expect(deleteLiveRoom('DELR-1003')).rejects.toThrow('players delete denied');
 
-    const deletedPaths = firestoreMocks.deleteDoc.mock.calls.map(
-      (call) => (call[0] as { path: string }).path,
-    );
-    expect(deletedPaths).not.toContain('rooms/DELR-1003');
+    expect(firestoreMocks.deleteDoc).not.toHaveBeenCalled();
   });
 
-  it('aborts without deleting the root room when intents cleanup fails', async () => {
+  it('aborts without deleting the root room when intents list fails', async () => {
     firestoreMocks.getDocs.mockImplementation(async (ref: { path: string }) => {
       if (ref.path === 'rooms/DELR-1004/intents') {
         throw new Error('intents list failed');
@@ -6030,47 +6144,89 @@ describe('deleteLiveRoom subcollection cleanup', () => {
 
     await expect(deleteLiveRoom('DELR-1004')).rejects.toThrow('intents list failed');
 
-    const deletedPaths = firestoreMocks.deleteDoc.mock.calls.map(
-      (call) => (call[0] as { path: string }).path,
-    );
-    expect(deletedPaths).not.toContain('rooms/DELR-1004');
+    expect(firestoreMocks.writeBatch).not.toHaveBeenCalled();
+    expect(firestoreMocks.deleteDoc).not.toHaveBeenCalled();
   });
 
-  it('aborts without deleting the root room when masterPrivate/mapSecrets deletion fails', async () => {
-    firestoreMocks.deleteDoc.mockImplementation(async (ref: { path: string }) => {
-      if (ref.path === 'rooms/DELR-1005/masterPrivate/mapSecrets') {
-        throw new Error('mapSecrets delete failed');
-      }
+  it('aborts without deleting the root room when masterPrivate/mapSecrets batch deletion fails', async () => {
+    firestoreMocks.writeBatch.mockImplementationOnce(() => {
+      const deletedPaths: string[] = [];
+      const record = { deletedPaths, committed: false };
+      firestoreMocks.writeBatchRecords.push(record);
+      return {
+        delete: vi.fn((ref: { path?: string }) => {
+          deletedPaths.push(ref?.path ?? '');
+        }),
+        commit: vi.fn(async () => {
+          throw new Error('mapSecrets delete failed');
+        }),
+      };
     });
 
     await expect(deleteLiveRoom('DELR-1005')).rejects.toThrow('mapSecrets delete failed');
 
-    const deletedPaths = firestoreMocks.deleteDoc.mock.calls.map(
-      (call) => (call[0] as { path: string }).path,
-    );
-    expect(deletedPaths).toEqual(['rooms/DELR-1005/masterPrivate/mapSecrets']);
-    expect(deletedPaths).not.toContain('rooms/DELR-1005');
+    expect(firestoreMocks.writeBatchRecords[0].deletedPaths).toEqual([
+      'rooms/DELR-1005/masterPrivate/mapSecrets',
+    ]);
+    expect(firestoreMocks.deleteDoc).not.toHaveBeenCalled();
   });
 
-  it('aborts without deleting the root room when mapAssets cleanup fails', async () => {
+  it('aborts without deleting the root room when a later chunked batch fails', async () => {
+    const mapAssets = Array.from({ length: 505 }, (_, i) => ({ id: `asset_fail_${i}` }));
     firestoreMocks.getDocs.mockImplementation(async (ref: { path: string }) => {
       if (ref.path === 'rooms/DELR-1006/mapAssets') {
-        return { docs: [{ id: 'asset_fail_1' }] };
+        return { docs: mapAssets };
       }
       return { docs: [] };
     });
-    firestoreMocks.deleteDoc.mockImplementation(async (ref: { path: string }) => {
-      if (ref.path === 'rooms/DELR-1006/mapAssets/asset_fail_1') {
-        throw new Error('mapAssets delete failed');
-      }
+    let batchCount = 0;
+    firestoreMocks.writeBatch.mockImplementation(() => {
+      batchCount += 1;
+      const currentBatch = batchCount;
+      const deletedPaths: string[] = [];
+      const record = { deletedPaths, committed: false };
+      firestoreMocks.writeBatchRecords.push(record);
+      return {
+        delete: vi.fn((ref: { path?: string }) => {
+          deletedPaths.push(ref?.path ?? '');
+        }),
+        commit: vi.fn(async () => {
+          if (currentBatch === 2) {
+            throw new Error('mapAssets delete failed');
+          }
+          record.committed = true;
+        }),
+      };
     });
 
     await expect(deleteLiveRoom('DELR-1006')).rejects.toThrow('mapAssets delete failed');
 
-    const deletedPaths = firestoreMocks.deleteDoc.mock.calls.map(
-      (call) => (call[0] as { path: string }).path,
-    );
-    expect(deletedPaths).not.toContain('rooms/DELR-1006');
+    expect(firestoreMocks.writeBatchRecords).toHaveLength(2);
+    expect(firestoreMocks.writeBatchRecords[0].committed).toBe(true);
+    expect(firestoreMocks.writeBatchRecords[1].committed).toBe(false);
+    expect(firestoreMocks.deleteDoc).not.toHaveBeenCalled();
+  });
+
+  it('deleteAllRoomMapAssets deletes valid map assets in <=500-op writeBatch chunks and returns the exact deleted count', async () => {
+    const validAssets = Array.from({ length: 520 }, (_, i) => ({ id: `asset_valid_${i}` }));
+    firestoreMocks.getDocs.mockResolvedValueOnce({
+      docs: [...validAssets, { id: '' }, { id: 'bad/asset' }],
+    });
+
+    const deletedCount = await deleteAllRoomMapAssets('DELR-MAP');
+
+    expect(deletedCount).toBe(520);
+    expect(firestoreMocks.writeBatchRecords).toHaveLength(2);
+    expect(firestoreMocks.writeBatchRecords[0].deletedPaths).toHaveLength(500);
+    expect(firestoreMocks.writeBatchRecords[1].deletedPaths).toHaveLength(20);
+    expect(firestoreMocks.writeBatchRecords.every((b) => b.committed)).toBe(true);
+    expect(firestoreMocks.deleteDoc).not.toHaveBeenCalled();
+
+    // Empty collection returns 0 without opening a writeBatch
+    firestoreMocks.writeBatch.mockClear();
+    firestoreMocks.getDocs.mockResolvedValueOnce({ docs: [] });
+    await expect(deleteAllRoomMapAssets('DELR-EMPTY')).resolves.toBe(0);
+    expect(firestoreMocks.writeBatch).not.toHaveBeenCalled();
   });
 });
 
