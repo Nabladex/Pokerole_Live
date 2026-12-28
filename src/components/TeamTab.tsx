@@ -14,9 +14,15 @@ import { PokemonEditorPanel } from './team/PokemonEditorPanel';
 import { SquadraSubTab } from './team/SquadraSubTab';
 import type { TeamTabProps } from './team/types';
 import { useTeamTabController } from './team/useTeamTabController';
+import type { SkillCheckPrefill } from './SkillCheckDialog';
 import { CheckboxField } from './ui/CheckboxField';
 
-export function TeamTab({ data }: TeamTabProps) {
+export function TeamTab({
+  data,
+  onOpenSkillCheck,
+}: TeamTabProps & {
+  onOpenSkillCheck?: (prefill?: SkillCheckPrefill) => void;
+}) {
   const italianFallbackLangProps = useItalianFallbackLangProps();
   const pendingOpenAddPokemon = useGameStore((s) => s.pendingOpenAddPokemon);
   const setPendingOpenAddPokemon = useGameStore(
@@ -208,14 +214,18 @@ export function TeamTab({ data }: TeamTabProps) {
           {(injuredPokemonCount > 0 || readyEggsCount > 0) && (
             <div className="flex flex-wrap items-center gap-2">
               {injuredPokemonCount > 0 && (
-                <span className="inline-flex items-center gap-1.5 rounded-lg border border-[var(--pr-accent-crimson)]/40 bg-[var(--pr-chip-crimson-bg)] px-2.5 py-1 text-xs font-medium text-[var(--pr-accent-crimson-text)]">
+                <button
+                  type="button"
+                  onClick={() => onOpenSkillCheck?.({ mode: 'medicine' })}
+                  className="pr-target-min inline-flex items-center gap-1.5 rounded-lg border border-[var(--pr-accent-crimson)]/45 bg-[var(--pr-chip-crimson-bg)] px-2.5 py-1 text-xs font-semibold text-[var(--pr-accent-crimson-text)] transition-colors hover:bg-[var(--pr-accent-crimson)]/20"
+                  title="Apri Prova Guidata Medicina"
+                >
                   <HpHeartIcon size={13} className="shrink-0" />
                   <span>
                     {injuredPokemonCount} Pokémon ferit
-                    {injuredPokemonCount === 1 ? 'o' : 'i'} — usa Centro Pokémon
-                    o Prova Medicina in Navbar
+                    {injuredPokemonCount === 1 ? 'o' : 'i'} — Apri Prova Medicina
                   </span>
-                </span>
+                </button>
               )}
               {readyEggsCount > 0 && (
                 <button
@@ -452,7 +462,11 @@ export function TeamTab({ data }: TeamTabProps) {
         aria-labelledby={`${subTabsBaseId}-tab-${effectiveSubTab}`}
         className="space-y-6"
       >
-      <SquadraSubTab ctx={ctx} data={data} />
+      <SquadraSubTab
+        ctx={ctx}
+        data={data}
+        onOpenSkillCheck={onOpenSkillCheck}
+      />
       <PcBoxSubTab ctx={ctx} data={data} />
       <EggsDaycareSubTab ctx={ctx} data={data} />
       <PokemonEditorPanel ctx={ctx} data={data} />

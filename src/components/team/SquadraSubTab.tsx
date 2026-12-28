@@ -9,6 +9,7 @@ import {
 import type { GameData } from '../../hooks/useGameData';
 import { PokeballIcon, StatusIcon } from '../icons';
 import { PlayerSummarySheet } from '../PlayerSummarySheet';
+import type { SkillCheckPrefill } from '../SkillCheckDialog';
 import { PokemonSprite } from '../PokemonSprite';
 import { RankBadge } from '../RankBadge';
 import { TypeBadge } from '../TypeBadge';
@@ -18,9 +19,14 @@ import type { TeamTabCtx } from './useTeamTabController';
 interface SquadraSubTabProps {
   ctx: TeamTabCtx;
   data: GameData;
+  onOpenSkillCheck?: (prefill?: SkillCheckPrefill) => void;
 }
 
-export function SquadraSubTab({ ctx, data }: SquadraSubTabProps) {
+export function SquadraSubTab({
+  ctx,
+  data,
+  onOpenSkillCheck,
+}: SquadraSubTabProps) {
   const {
     activeDefenseMode,
     blockedOverrideStatusId,
@@ -391,6 +397,7 @@ export function SquadraSubTab({ ctx, data }: SquadraSubTabProps) {
                 loyalty: Math.min(5, Math.max(0, nextVal)),
               })
             }
+            onOpenSkillCheck={onOpenSkillCheck}
           />
         )}
 

@@ -1,6 +1,7 @@
-import { useId, useMemo, useRef, useState } from 'react';
+import { useCallback, useId, useMemo, useRef, useState } from 'react';
 import {
   Check,
+  Dices,
   Minus,
   Plus,
   RotateCcw,
@@ -56,10 +57,12 @@ import {
   WillShieldIcon,
 } from './icons';
 import { RankBadge } from './RankBadge';
+import type { SkillCheckPrefill } from './SkillCheckDialog';
 
 interface TrainerDialogProps {
   open: boolean;
   onClose: () => void;
+  onOpenSkillCheck?: (prefill?: SkillCheckPrefill) => void;
 }
 
 type TrainerTab = 'profile' | 'skills' | 'milestones';
@@ -116,6 +119,7 @@ interface CorebookStatRowProps {
   max: number;
   icon?: React.ReactNode;
   onChange: (next: number) => void;
+  onRoll?: () => void;
 }
 
 function CorebookStatRow({
@@ -125,6 +129,7 @@ function CorebookStatRow({
   max,
   icon,
   onChange,
+  onRoll,
 }: CorebookStatRowProps) {
   const { t } = useI18n();
   return (
@@ -167,6 +172,17 @@ function CorebookStatRow({
         <span className="font-mono-num w-4 text-right text-xs font-bold text-[var(--pr-text)]">
           {value}
         </span>
+        {onRoll && (
+          <button
+            type="button"
+            onClick={onRoll}
+            aria-label={`Tira prova ${label}`}
+            title={`Tira prova: ${label}`}
+            className="pr-btn-compact ml-1 inline-flex h-6 w-6 items-center justify-center rounded-md border border-[var(--pr-accent-teal)]/50 bg-[var(--pr-surface-alt)] text-[var(--pr-accent-teal)] transition-colors hover:bg-[var(--pr-accent-teal)] hover:text-white"
+          >
+            <Dices className="h-3.5 w-3.5" aria-hidden="true" />
+          </button>
+        )}
       </div>
     </div>
   );
@@ -192,7 +208,11 @@ function clampInt(
   return Math.max(min, Math.min(max, Math.trunc(parsed)));
 }
 
-export function TrainerDialog({ open, onClose: onCloseProp }: TrainerDialogProps) {
+export function TrainerDialog({
+  open,
+  onClose: onCloseProp,
+  onOpenSkillCheck,
+}: TrainerDialogProps) {
   const { t, lang } = useI18n();
   const {
     dialogRef,
@@ -200,6 +220,17 @@ export function TrainerDialog({ open, onClose: onCloseProp }: TrainerDialogProps
     handleCancel,
     handleClose,
   } = useModalDialog({ open, onClose: onCloseProp });
+  const handleQuickRoll = useCallback(
+    (prefill: SkillCheckPrefill) => {
+      if (!onOpenSkillCheck) return;
+      onClose();
+      onOpenSkillCheck({
+        actorKind: 'trainer',
+        ...prefill,
+      });
+    },
+    [onClose, onOpenSkillCheck],
+  );
   const [avatarBusy, setAvatarBusy] = useState(false);
   const [avatarError, setAvatarError] = useState<string | null>(null);
   const titleId = useId();
@@ -1006,6 +1037,12 @@ export function TrainerDialog({ open, onClose: onCloseProp }: TrainerDialogProps
                       min={1}
                       max={attrCap}
                       onChange={(next) => updateTrainer({ [key]: next })}
+                      onRoll={
+                        onOpenSkillCheck
+                          ? () =>
+                              handleQuickRoll({ attribute: key, skill: 'none' })
+                          : undefined
+                      }
                     />
                   ))}
                 </div>
@@ -1060,6 +1097,15 @@ export function TrainerDialog({ open, onClose: onCloseProp }: TrainerDialogProps
                               [key]: next,
                             },
                           })
+                        }
+                        onRoll={
+                          onOpenSkillCheck
+                            ? () =>
+                                handleQuickRoll({
+                                  attribute: key,
+                                  skill: 'none',
+                                })
+                            : undefined
                         }
                       />
                     );
@@ -1166,6 +1212,11 @@ export function TrainerDialog({ open, onClose: onCloseProp }: TrainerDialogProps
                             ...(item.key === 'throw' ? { throwSkill: next } : {}),
                           });
                         }}
+                        onRoll={
+                          onOpenSkillCheck
+                            ? () => handleQuickRoll({ skill: item.key })
+                            : undefined
+                        }
                       />
                     );
                   })}
@@ -1199,6 +1250,12 @@ export function TrainerDialog({ open, onClose: onCloseProp }: TrainerDialogProps
                                 s.id === ex.id ? { ...s, value: next } : s,
                               ),
                             })
+                          }
+                          onRoll={
+                            onOpenSkillCheck
+                              ? () =>
+                                  handleQuickRoll({ skill: `extra:${ex.id}` })
+                              : undefined
                           }
                         />
                       </div>

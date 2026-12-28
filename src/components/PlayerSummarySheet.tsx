@@ -3,6 +3,7 @@ import {
   Archive,
   ArrowUpCircle,
   Check,
+  Dices,
   Minus,
   Pencil,
   Plus,
@@ -58,6 +59,7 @@ import {
   normalizeMoveTargetId,
 } from './icons';
 import { StatDots, ValueDotTrack } from './icons/CorebookSymbols';
+import type { SkillCheckPrefill } from './SkillCheckDialog';
 import { STATUS_LIST } from './team/helpers';
 
 type Derived = ReturnType<typeof calculateDerivedStats>;
@@ -95,6 +97,7 @@ interface PlayerSummarySheetProps {
   onDismissStatusFeedback?: () => void;
   onSetHappiness?: (value: number) => void;
   onSetLoyalty?: (value: number) => void;
+  onOpenSkillCheck?: (prefill?: SkillCheckPrefill) => void;
 }
 
 export function PlayerSummarySheet({
@@ -124,6 +127,7 @@ export function PlayerSummarySheet({
   onDismissStatusFeedback,
   onSetHappiness,
   onSetLoyalty,
+  onOpenSkillCheck,
 }: PlayerSummarySheetProps) {
   const { t, lang } = useI18n();
   const [statusPopoverPokemonId, setStatusPopoverPokemonId] = useState<
@@ -649,13 +653,17 @@ export function PlayerSummarySheet({
                   pokemon,
                 );
                 const resolvedMax = Math.max(max, min);
-                return (
-                  <div
-                    key={key}
-                    className="pr-attr-bar flex items-center justify-between gap-2 px-3 py-2 shadow-2xs"
-                  >
-                    <span className="font-display text-xs font-extrabold uppercase tracking-wider text-white">
-                      {getLocalizedAttributeLabel(key, lang)}
+                const attrLabel = getLocalizedAttributeLabel(key, lang);
+                const barContent = (
+                  <>
+                    <span className="font-display inline-flex items-center gap-1.5 text-xs font-extrabold uppercase tracking-wider text-white">
+                      <span>{attrLabel}</span>
+                      {onOpenSkillCheck && (
+                        <Dices
+                          className="h-3 w-3 shrink-0 opacity-70 transition-opacity group-hover:opacity-100"
+                          aria-hidden="true"
+                        />
+                      )}
                     </span>
                     <ValueDotTrack
                       value={value}
@@ -667,6 +675,34 @@ export function PlayerSummarySheet({
                       })}
                       tone="dark"
                     />
+                  </>
+                );
+                if (onOpenSkillCheck) {
+                  return (
+                    <button
+                      key={key}
+                      type="button"
+                      onClick={() =>
+                        onOpenSkillCheck({
+                          actorKind: 'pokemon',
+                          pokemonId: pokemon.instanceId,
+                          attribute: key,
+                          skill: 'none',
+                        })
+                      }
+                      title={`Tira prova: ${attrLabel}`}
+                      className="pr-attr-bar group flex w-full cursor-pointer items-center justify-between gap-2 px-3 py-2 text-left shadow-2xs transition-all hover:brightness-110 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#F9EAC7]"
+                    >
+                      {barContent}
+                    </button>
+                  );
+                }
+                return (
+                  <div
+                    key={key}
+                    className="pr-attr-bar flex items-center justify-between gap-2 px-3 py-2 shadow-2xs"
+                  >
+                    {barContent}
                   </div>
                 );
               })}
@@ -681,13 +717,17 @@ export function PlayerSummarySheet({
             <div className="grid grid-cols-1 gap-1 pt-0.5 text-[11px]">
               {allSkills.map(({ key }) => {
                 const val = skills[key] ?? 0;
-                return (
-                  <div
-                    key={key}
-                    className="flex items-center justify-between gap-2"
-                  >
-                    <span className="truncate font-semibold text-white/95">
-                      {getLocalizedSkillLabel(key, lang)}
+                const skillLabel = getLocalizedSkillLabel(key, lang);
+                const rowContent = (
+                  <>
+                    <span className="inline-flex min-w-0 items-center gap-1 truncate font-semibold text-white/95">
+                      <span className="truncate">{skillLabel}</span>
+                      {onOpenSkillCheck && (
+                        <Dices
+                          className="h-2.5 w-2.5 shrink-0 opacity-65 transition-opacity group-hover:opacity-100"
+                          aria-hidden="true"
+                        />
+                      )}
                     </span>
                     <ValueDotTrack
                       value={val}
@@ -699,6 +739,33 @@ export function PlayerSummarySheet({
                       })}
                       tone="dark"
                     />
+                  </>
+                );
+                if (onOpenSkillCheck) {
+                  return (
+                    <button
+                      key={key}
+                      type="button"
+                      onClick={() =>
+                        onOpenSkillCheck({
+                          actorKind: 'pokemon',
+                          pokemonId: pokemon.instanceId,
+                          skill: key,
+                        })
+                      }
+                      title={`Tira prova: ${skillLabel}`}
+                      className="group flex min-h-6 w-full cursor-pointer items-center justify-between gap-2 rounded-md px-1.5 py-0.5 text-left transition-colors hover:bg-white/15 focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-[#F9EAC7]"
+                    >
+                      {rowContent}
+                    </button>
+                  );
+                }
+                return (
+                  <div
+                    key={key}
+                    className="flex items-center justify-between gap-2"
+                  >
+                    {rowContent}
                   </div>
                 );
               })}
@@ -866,13 +933,17 @@ export function PlayerSummarySheet({
             </p>
             {socialAttrs.map(({ key }) => {
               const val = socialAttributes[key] ?? 1;
-              return (
-                <div
-                  key={key}
-                  className="pr-social-bar flex items-center justify-between gap-2 px-3 py-1.5 shadow-2xs"
-                >
-                  <span className="font-display text-[11px] font-extrabold uppercase tracking-wider text-white">
-                    {getLocalizedAttributeLabel(key, lang)}
+              const socialLabel = getLocalizedAttributeLabel(key, lang);
+              const socialContent = (
+                <>
+                  <span className="font-display inline-flex items-center gap-1.5 text-[11px] font-extrabold uppercase tracking-wider text-white">
+                    <span>{socialLabel}</span>
+                    {onOpenSkillCheck && (
+                      <Dices
+                        className="h-3 w-3 shrink-0 opacity-70 transition-opacity group-hover:opacity-100"
+                        aria-hidden="true"
+                      />
+                    )}
                   </span>
                   <ValueDotTrack
                     value={val}
@@ -884,6 +955,34 @@ export function PlayerSummarySheet({
                     })}
                     tone="dark"
                   />
+                </>
+              );
+              if (onOpenSkillCheck) {
+                return (
+                  <button
+                    key={key}
+                    type="button"
+                    onClick={() =>
+                      onOpenSkillCheck({
+                        actorKind: 'pokemon',
+                        pokemonId: pokemon.instanceId,
+                        attribute: key,
+                        skill: 'none',
+                      })
+                    }
+                    title={`Tira prova: ${socialLabel}`}
+                    className="pr-social-bar group flex w-full cursor-pointer items-center justify-between gap-2 px-3 py-1.5 text-left shadow-2xs transition-all hover:brightness-110 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#F9EAC7]"
+                  >
+                    {socialContent}
+                  </button>
+                );
+              }
+              return (
+                <div
+                  key={key}
+                  className="pr-social-bar flex items-center justify-between gap-2 px-3 py-1.5 shadow-2xs"
+                >
+                  {socialContent}
                 </div>
               );
             })}

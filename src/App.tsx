@@ -32,6 +32,7 @@ import {
 } from './components/icons/CorebookSymbols';
 import { IconButton } from './components/ui/IconButton';
 import { Navbar } from './components/Navbar';
+import type { SkillCheckPrefill } from './components/SkillCheckDialog';
 import { ThemeSwitch } from './components/ThemeSwitch';
 import { WelcomeRoleScreen } from './components/WelcomeRoleScreen';
 import { useGameData } from './hooks/useGameData';
@@ -336,10 +337,8 @@ function AppShell() {
     string | null
   >(null);
   const [manualSkillCheckOpen, setManualSkillCheckOpen] = useState(false);
-  const [manualSkillPrefill, setManualSkillPrefill] = useState<{
-    attribute?: string;
-    skill?: string;
-  } | null>(null);
+  const [manualSkillPrefill, setManualSkillPrefill] =
+    useState<SkillCheckPrefill | null>(null);
   const [skillRequestOpen, setSkillRequestOpen] = useState(false);
   const [extendedDialogOpen, setExtendedDialogOpen] = useState(false);
   const [extendedDialogToken, setExtendedDialogToken] = useState(0);
@@ -416,14 +415,17 @@ function AppShell() {
     setActiveTab,
   ]);
 
-  const handleOpenManualSkillCheck = useCallback(() => {
-    setSkillRequestOpen(false);
-    setExtendedDialogOpen(false);
-    setSkillRequestSnapshot(null);
-    setManualSkillPrefill(null);
-    setExtendedDialogToken((t) => t + 1);
-    setManualSkillCheckOpen(true);
-  }, []);
+  const handleOpenManualSkillCheck = useCallback(
+    (prefill?: SkillCheckPrefill) => {
+      setSkillRequestOpen(false);
+      setExtendedDialogOpen(false);
+      setSkillRequestSnapshot(null);
+      setManualSkillPrefill(prefill ?? null);
+      setExtendedDialogToken((t) => t + 1);
+      setManualSkillCheckOpen(true);
+    },
+    [],
+  );
 
   const openRequestUi = (req: MasterActionRequest) => {
     if (req.kind === 'skill_check') {
@@ -1235,7 +1237,12 @@ function AppShell() {
                 aria-labelledby={`tab-${activeTab}`}
               >
                 <Suspense fallback={<ViewFallback />}>
-                  {activeTab === 'team' && <TeamTab data={data} />}
+                  {activeTab === 'team' && (
+                    <TeamTab
+                      data={data}
+                      onOpenSkillCheck={handleOpenManualSkillCheck}
+                    />
+                  )}
                   {activeTab === 'arena' && (
                     <ArenaTab
                       data={data}
@@ -1306,7 +1313,11 @@ function AppShell() {
                 isEffectivePending,
             )}
             onCompleteMasterRequest={handleCompleteMasterRequest}
-            initialMode={extendedDialogOpen ? 'extended' : 'standard'}
+            initialMode={
+              extendedDialogOpen
+                ? 'extended'
+                : (manualSkillPrefill?.mode ?? 'standard')
+            }
             extendedPrefillToken={extendedDialogToken}
             prefillAttribute={
               extendedDialogOpen
@@ -1317,6 +1328,12 @@ function AppShell() {
               extendedDialogOpen
                 ? activeExtendedCheck?.suggestedSkill
                 : manualSkillPrefill?.skill
+            }
+            prefillActorKind={
+              extendedDialogOpen ? undefined : manualSkillPrefill?.actorKind
+            }
+            prefillPokemonId={
+              extendedDialogOpen ? undefined : manualSkillPrefill?.pokemonId
             }
           />
         </Suspense>

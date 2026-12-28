@@ -291,4 +291,90 @@ describe('SquadraSubTab interactive trainer card', () => {
     expect(html).toContain('Scheda');
     expect(html).not.toContain('<section aria-label="Profilo Allenatore Alex"');
   });
+
+  it('renders physical attributes, skills, and social attributes as roll buttons when onOpenSkillCheck is provided', () => {
+    const species = makeSpecies();
+    const pokemon = makePokemon();
+    const data = makeGameData(species);
+    const derived = calculateDerivedStats(pokemon, species, 'videogame');
+
+    const html = renderToStaticMarkup(
+      <PlayerSummarySheet
+        data={data}
+        pokemon={pokemon}
+        species={species}
+        derived={derived}
+        skillLimit={2}
+        physicalAttrs={PHYSICAL_ATTRS}
+        socialAttrs={SOCIAL_ATTRS}
+        skillGroups={SKILL_GROUPS}
+        onSendToArena={vi.fn()}
+        onEdit={vi.fn()}
+        onOpenSkillCheck={vi.fn()}
+      />,
+    );
+
+    // Physical attribute roll button
+    expect(html).toContain('title="Tira prova: Forza"');
+    // Skill roll button
+    expect(html).toContain('title="Tira prova: Atletica"');
+    // Social attribute roll button
+    expect(html).toContain('title="Tira prova: Grinta"');
+  });
+
+  it('forwards onOpenSkillCheck from SquadraSubTab into PlayerSummarySheet', () => {
+    const species = makeSpecies();
+    const pokemon = makePokemon();
+    const data = makeGameData(species);
+    const derived = calculateDerivedStats(pokemon, species, 'videogame');
+
+    const ctx = {
+      activeDefenseMode: 'videogame',
+      blockedOverrideStatusId: null,
+      clearDeleteConfirmTimer: vi.fn(),
+      derived,
+      effectiveSubTab: 'squadra',
+      evolutionReadinessById: {},
+      handleApplyStatus: vi.fn(),
+      handleDepositToBox: vi.fn(),
+      handleOpenAddModal: vi.fn(),
+      handleOpenEvolveModal: vi.fn(),
+      handleRemoveStatus: vi.fn(),
+      isArenaIdleForLivePlayer: false,
+      isEditMode: false,
+      isLive: false,
+      isPokedexAddLocked: false,
+      isSelectedInArena: false,
+      normalizedTrainer: useGameStore.getState().trainer,
+      pcBoxBusy: false,
+      roomPlayerId: '',
+      selectedEvolutionReadiness: null,
+      selectedPokemon: pokemon,
+      selectedSpecies: species,
+      sendPokemonToArenaAsAttacker: vi.fn(),
+      setActiveTab: vi.fn(),
+      setArmedDeleteScopeKey: vi.fn(),
+      setEvolveModalOpen: vi.fn(),
+      setIsEditMode: vi.fn(),
+      setMovesModalOpen: vi.fn(),
+      setRankUpBanner: vi.fn(),
+      setRoomAttacker: vi.fn(),
+      setRoomDialogOpen: vi.fn(),
+      setSelectedTeamId: vi.fn(),
+      setStatusFeedback: vi.fn(),
+      setTrainerDialogOpen: vi.fn(),
+      spending: { skillLimit: 2 },
+      statusFeedback: null,
+      team: [pokemon],
+      uiRole: 'player',
+      updatePokemon: vi.fn(),
+    } as unknown as TeamTabCtx;
+
+    const html = renderToStaticMarkup(
+      <SquadraSubTab ctx={ctx} data={data} onOpenSkillCheck={vi.fn()} />,
+    );
+
+    expect(html).toContain('title="Tira prova: Forza"');
+    expect(html).toContain('title="Tira prova: Grinta"');
+  });
 });

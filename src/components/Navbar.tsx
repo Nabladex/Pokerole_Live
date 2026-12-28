@@ -72,6 +72,7 @@ import {
   type HelpOpenEventDetail,
 } from './helpEvents';
 import { SHOP_OPEN_EVENT, type ShopOpenEventDetail } from './shopEvents';
+import type { SkillCheckPrefill } from './SkillCheckDialog';
 import { LanguageSwitch } from './LanguageSwitch';
 import { ThemeSwitch } from './ThemeSwitch';
 
@@ -134,7 +135,7 @@ const TABS: Array<{ id: AppTab; labelKey: TranslationKey; icon: typeof Users }> 
 
 interface NavbarProps {
   data: GameData | null;
-  onOpenSkillCheck?: () => void;
+  onOpenSkillCheck?: (prefill?: SkillCheckPrefill) => void;
 }
 
 export const Navbar = memo(function Navbar({ data, onOpenSkillCheck }: NavbarProps) {
@@ -1192,6 +1193,7 @@ export const Navbar = memo(function Navbar({ data, onOpenSkillCheck }: NavbarPro
           <TrainerDialog
             open={trainerOpen}
             onClose={() => setTrainerOpen(false)}
+            onOpenSkillCheck={onOpenSkillCheck}
           />
         </Suspense>
       )}
