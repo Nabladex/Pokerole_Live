@@ -1,7 +1,9 @@
 import { describe, expect, it } from 'vitest';
 import {
   calculateDamagePool,
+  resolveDamageRollWithDice,
   resolvePostMoveEffects,
+  resolveReaction,
   rollDamage,
 } from '../combat';
 import {
@@ -11,6 +13,10 @@ import {
   checkBatonPassSelfBoostLock,
   clearBatonPassBoostLockOnRecipientFaint,
   clearBatonPassBoostLockOnSceneEnd,
+  doesMoveBypassCover,
+  doesMoveBypassScreens,
+  doesMoveBypassShields,
+  doesMoveBypassSubstitute,
   extractBatonPassPayload,
   getEffectiveMoveType,
   resolveDynamicMoveBonus,
@@ -1006,3 +1012,576 @@ describe('Staffetta (Baton Pass) self-boost lock lifecycle', () => {
     expect('batonPassBoostLockRecipientId' in unlockedOnSceneEnd).toBe(false);
   });
 });
+
+describe('Defense-ignoring moves & barrier bypasses (Corebook v3.0 ITA)', () => {
+  const highDefSpecies = mkSpecies({
+    id: 'steelix',
+    name: 'Steelix',
+    types: ['Steel'],
+    baseHp: 6,
+  });
+  const normalDefenderSpecies = mkSpecies({
+    id: 'snorlax',
+    name: 'Snorlax',
+    types: ['Normal'],
+    baseHp: 8,
+  });
+  const psychicAttackerSpecies = mkSpecies({
+    id: 'hoopa',
+    name: 'Hoopa',
+    types: ['Psychic'],
+    baseHp: 6,
+  });
+
+  const DEFENSE_IGNORE_MOVES: MoveData[] = [
+    mkMove({ id: 'spadasolenne', nameIt: 'Spadasolenne', type: 'Fight', category: 'Physical', power: 3 }),
+    mkMove({ id: 'braccioteso', nameIt: 'Braccioteso', type: 'Dark', category: 'Physical', power: 3 }),
+    mkMove({ id: 'insidia', nameIt: 'Insidia', type: 'Normal', category: 'Physical', power: 2 }),
+    mkMove({ id: 'forodimensionale', nameIt: 'Forodimensionale', type: 'Psychic', category: 'Special', power: 3 }),
+    mkMove({ id: 'oscurotuffo', nameIt: 'Oscurotuffo', type: 'Ghost', category: 'Physical', power: 5 }),
+    mkMove({ id: 'azzardo', nameIt: 'Azzardo', type: 'Fight', category: 'Special', power: 4 }),
+  ];
+
+  it('registers all 6 defense-ignoring moves with ignoreDefenses: true and omits target defense in calculateDamagePool', () => {
+    const attacker = mkPokemon({
+      instanceId: 'atk-1',
+      attributes: { strength: 4, dexterity: 3, vitality: 3, special: 4, insight: 3 },
+      currentHp: 10,
+    });
+    const defender = mkPokemon({
+      instanceId: 'def-1',
+      attributes: { strength: 3, dexterity: 2, vitality: 5, special: 3, insight: 5 },
+      currentHp: 7,
+    });
+
+    for (const move of DEFENSE_IGNORE_MOVES) {
+      const defSpecies = move.type === 'Ghost' ? highDefSpecies : normalDefenderSpecies;
+      const special = resolveSpecialDamageFormula({
+        move,
+        attacker,
+        defender,
+        defenderSpecies: defSpecies,
+      });
+      expect(special?.ignoreDefenses).toBe(true);
+
+      const breakdown = calculateDamagePool(
+        {
+          attacker,
+          attackerSpecies: psychicAttackerSpecies,
+          defender,
+          defenderSpecies: defSpecies,
+          move,
+          defenseMode: 'videogame',
+        },
+        TYPE_CHART,
+      );
+
+      expect(breakdown.targetDefenseLabel).toBe('Ignorata');
+      expect(breakdown.targetDefenseValue).toBe(0);
+
+      if (move.id === 'azzardo') {
+        expect(special?.dicePoolOverride).toBe(defender.currentHp + 4);
+        expect(breakdown.finalDicePool).toBe(11);
+      } else {
+        const expectedStab = move.type === 'Psychic' ? 1 : 0;
+        expect(breakdown.finalDicePool).toBe(4 + move.power + expectedStab);
+        expect(breakdown.formulaText).toContain('0 Ignorata');
+      }
+    }
+  });
+
+  it('rejects Clashes against all 6 defense-ignoring moves without masterOverride and allows with masterOverride', () => {
+    const attacker = mkPokemon({ instanceId: 'atk-clash', nickname: 'Attacker' });
+    const defender = mkPokemon({
+      instanceId: 'def-clash',
+      nickname: 'Defender',
+      attributes: { strength: 4, dexterity: 3, vitality: 3, special: 4, insight: 3 },
+      skills: { brawl: 3, clash: 3, channel: 3 },
+    });
+    const clashMove = mkMove({ id: 'azione', nameIt: 'Azione', category: 'Physical', power: 2 });
+
+    for (const move of DEFENSE_IGNORE_MOVES) {
+      const blocked = resolveReaction(
+        'clash',
+        defender,
+        normalDefenderSpecies,
+        psychicAttackerSpecies,
+        2,
+        move,
+        'videogame',
+        TYPE_CHART,
+        { attacker, clashMove },
+        () => 0.9,
+      );
+      expect(blocked.allowed).toBe(false);
+      expect(blocked.blockedReason).toContain('ignorano le Difese');
+
+      const overridden = resolveReaction(
+        'clash',
+        defender,
+        normalDefenderSpecies,
+        psychicAttackerSpecies,
+        2,
+        move,
+        'videogame',
+        TYPE_CHART,
+        { attacker, clashMove, masterOverride: true },
+        () => 0.9,
+      );
+      expect(overridden.allowed).toBe(true);
+    }
+  });
+
+  it('bypasses Cover and Substitute for insidia [p. 510]', () => {
+    const insidia = mkMove({ id: 'insidia', nameIt: 'Insidia', type: 'Normal', category: 'Physical', power: 2 });
+    const regularMove = mkMove({ id: 'azione', nameIt: 'Azione', type: 'Normal', category: 'Physical', power: 2 });
+    const attacker = mkPokemon({ attributes: { strength: 3, dexterity: 3, vitality: 3, special: 3, insight: 3 } });
+    const defender = mkPokemon({ attributes: { strength: 3, dexterity: 3, vitality: 4, special: 3, insight: 3 }, substituteHp: 2 });
+
+    expect(doesMoveBypassCover(insidia)).toBe(true);
+    expect(doesMoveBypassCover(regularMove)).toBe(false);
+    expect(doesMoveBypassSubstitute(insidia, attacker)).toBe(true);
+    expect(doesMoveBypassSubstitute(regularMove, attacker)).toBe(false);
+
+    const blockedByFullCover = calculateDamagePool(
+      {
+        attacker,
+        attackerSpecies: normalDefenderSpecies,
+        defender,
+        defenderSpecies: normalDefenderSpecies,
+        move: regularMove,
+        defenseMode: 'videogame',
+        defenderCover: 'full',
+      },
+      TYPE_CHART,
+    );
+    expect(blockedByFullCover.immune).toBe(true);
+
+    const insidiaThroughFullCover = calculateDamagePool(
+      {
+        attacker,
+        attackerSpecies: normalDefenderSpecies,
+        defender,
+        defenderSpecies: normalDefenderSpecies,
+        move: insidia,
+        defenseMode: 'videogame',
+        defenderCover: 'full',
+      },
+      TYPE_CHART,
+    );
+    expect(insidiaThroughFullCover.immune).toBe(false);
+    expect(insidiaThroughFullCover.targetDefenseLabel).toBe('Ignorata');
+    expect(insidiaThroughFullCover.targetDefenseValue).toBe(0);
+    // 3 Forza + 2 Mossa + 1 STAB - 0 Ignorata = 6
+    expect(insidiaThroughFullCover.finalDicePool).toBe(6);
+  });
+
+  it('bypasses Screens and Shields in resolveDamageRollWithDice for forodimensionale [p. 524] and oscurotuffo [p. 533]', () => {
+    const attacker = mkPokemon({ attributes: { strength: 4, dexterity: 3, vitality: 3, special: 4, insight: 3 } });
+    const defender = mkPokemon({ attributes: { strength: 3, dexterity: 3, vitality: 4, special: 3, insight: 4 } });
+    const foro = mkMove({ id: 'forodimensionale', nameIt: 'Forodimensionale', type: 'Psychic', category: 'Special', power: 3 });
+    const oscuro = mkMove({ id: 'oscurotuffo', nameIt: 'Oscurotuffo', type: 'Ghost', category: 'Physical', power: 5 });
+    const normalSpecial = mkMove({ id: 'psichico', nameIt: 'Psichico', type: 'Psychic', category: 'Special', power: 3 });
+
+    expect(doesMoveBypassScreens(foro)).toBe(true);
+    expect(doesMoveBypassShields(foro)).toBe(true);
+    expect(doesMoveBypassScreens(oscuro)).toBe(true);
+    expect(doesMoveBypassShields(oscuro)).toBe(true);
+    expect(doesMoveBypassScreens(normalSpecial)).toBe(false);
+    expect(doesMoveBypassShields(normalSpecial)).toBe(false);
+
+    const fixedDice = { dice: [6, 6, 6, 6, 6], successes: 5, diceCount: 5 };
+
+    // Regular move is reduced by Light Screen (-1) and Shield (-3) => 5 - 1 - 3 = 1
+    const regBreakdown = calculateDamagePool(
+      {
+        attacker,
+        attackerSpecies: psychicAttackerSpecies,
+        defender,
+        defenderSpecies: highDefSpecies,
+        move: normalSpecial,
+        defenseMode: 'videogame',
+        defenderScreens: ['light-screen'],
+        shieldReduction: 3,
+      },
+      TYPE_CHART,
+    );
+    const regRoll = resolveDamageRollWithDice(
+      {
+        attacker,
+        attackerSpecies: psychicAttackerSpecies,
+        defender,
+        defenderSpecies: highDefSpecies,
+        move: normalSpecial,
+        defenseMode: 'videogame',
+        defenderScreens: ['light-screen'],
+        shieldReduction: 3,
+      },
+      TYPE_CHART,
+      regBreakdown,
+      fixedDice,
+    );
+    // Psychic vs Steel is -1 resistance, -1 Light Screen, -3 Shield => 0
+    expect(regRoll.finalDamage).toBe(0);
+
+    // Forodimensionale bypasses Light Screen and Shield (-1 resistance only => 5 - 1 = 4)
+    const foroInput = {
+      attacker,
+      attackerSpecies: psychicAttackerSpecies,
+      defender,
+      defenderSpecies: highDefSpecies,
+      move: foro,
+      defenseMode: 'videogame' as const,
+      defenderScreens: ['light-screen' as const, 'aurora-veil' as const],
+      shieldReduction: 3,
+    };
+    const foroBreakdown = calculateDamagePool(foroInput, TYPE_CHART);
+    const foroRoll = resolveDamageRollWithDice(foroInput, TYPE_CHART, foroBreakdown, fixedDice);
+    expect(foroRoll.finalDamage).toBe(4);
+
+    // Oscurotuffo bypasses Reflect/Aurora Veil and Shield (Ghost vs Steel is neutral => 5)
+    const oscuroInput = {
+      attacker,
+      attackerSpecies: psychicAttackerSpecies,
+      defender,
+      defenderSpecies: highDefSpecies,
+      move: oscuro,
+      defenseMode: 'videogame' as const,
+      defenderScreens: ['reflect' as const, 'aurora-veil' as const],
+      shieldReduction: 3,
+    };
+    const oscuroBreakdown = calculateDamagePool(oscuroInput, TYPE_CHART);
+    const oscuroRoll = resolveDamageRollWithDice(oscuroInput, TYPE_CHART, oscuroBreakdown, fixedDice);
+    expect(oscuroRoll.finalDamage).toBe(5);
+  });
+
+  it('azzardo [p. 497] sets dicePoolOverride = defender HP + 4 and records post-move attacker self-faint', () => {
+    const azzardo = mkMove({ id: 'azzardo', nameIt: 'Azzardo', type: 'Fight', category: 'Special', power: 4 });
+    const attacker = mkPokemon({ nickname: 'Lucario', currentHp: 9 });
+    const defender = mkPokemon({ nickname: 'Snorlax', currentHp: 6 });
+
+    const special = resolveSpecialDamageFormula({ move: azzardo, attacker, defender });
+    expect(special?.dicePoolOverride).toBe(10);
+    expect(special?.ignoreDefenses).toBe(true);
+
+    const postSpecial = resolveSpecialPostMoveEffects({ move: azzardo, attacker, defender });
+    expect(postSpecial.attackerSelfHpCost).toBe(9);
+    expect(postSpecial.eventsIt.some((e) => e.includes('sviene'))).toBe(true);
+
+    const postFull = resolvePostMoveEffects({ move: azzardo, damageDealt: 5, attacker, defender });
+    expect(postFull.attackerSelfHpCost).toBe(9);
+  });
+});
+
+describe('15 dynamic damage-dice moves across all 8 Corebook v3.0 ITA categories', () => {
+  const baseAttacker = mkPokemon({
+    instanceId: 'dyn-atk',
+    nickname: 'Eevee',
+    attributes: { strength: 3, dexterity: 3, vitality: 3, special: 3, insight: 3 },
+    currentHp: 8,
+    happiness: 4,
+  });
+  const baseDefender = mkPokemon({
+    instanceId: 'dyn-def',
+    nickname: 'Target',
+    attributes: { strength: 3, dexterity: 3, vitality: 2, special: 3, insight: 2 },
+    currentHp: 8,
+    statuses: [],
+  });
+  const firstStageSpecies = mkSpecies({ id: 'eevee', name: 'Eevee', types: ['Normal'], evolutiveStage: 'First', baseHp: 5 });
+  const finalStageSpecies = mkSpecies({ id: 'umbreon', name: 'Umbreon', types: ['Dark'], evolutiveStage: 'Final', baseHp: 6 });
+  const waterSpecies = mkSpecies({ id: 'squirtle', name: 'Squirtle', types: ['Water'], evolutiveStage: 'First', baseHp: 4 });
+  const fireSpecies = mkSpecies({ id: 'charmander', name: 'Charmander', types: ['Fire'], evolutiveStage: 'First', baseHp: 4 });
+
+  it('Missing HP: pressa-dacciaio [p. 458] removes 1 die per missing attacker HP, capped at -5', () => {
+    const move = mkMove({ id: 'pressa-dacciaio', nameIt: "Pressa d'Acciaio", type: 'Steel', category: 'Physical', power: 6 });
+    expect(
+      resolveDynamicMoveBonus({
+        move,
+        attacker: mkPokemon({ currentHp: 10 }),
+        defender: baseDefender,
+        attackerMaxHp: 10,
+        attackerDexterity: 3,
+        defenderDexterity: 3,
+      }).bonusDice,
+    ).toBe(0);
+
+    expect(
+      resolveDynamicMoveBonus({
+        move,
+        attacker: mkPokemon({ currentHp: 7 }),
+        defender: baseDefender,
+        attackerMaxHp: 10,
+        attackerDexterity: 3,
+        defenderDexterity: 3,
+      }).bonusDice,
+    ).toBe(-3);
+
+    expect(
+      resolveDynamicMoveBonus({
+        move,
+        attacker: mkPokemon({ currentHp: 1 }),
+        defender: baseDefender,
+        attackerMaxHp: 10,
+        attackerDexterity: 3,
+        defenderDexterity: 3,
+      }).bonusDice,
+    ).toBe(-5);
+  });
+
+  it('Happiness: eeveempatto [p. 507] and pikasaetta [p. 478] scale with Happiness up to 5 and soft-fail on Final stage unless masterOverride is true', () => {
+    const moves = [
+      mkMove({ id: 'eeveempatto', nameIt: 'Eeveempatto', type: 'Normal', category: 'Physical', power: 1 }),
+      mkMove({ id: 'pikasaetta', nameIt: 'Pikasaetta', type: 'Electric', category: 'Special', power: 1 }),
+    ];
+
+    for (const move of moves) {
+      // Pre-evolution: scales up to cap 5
+      expect(
+        resolveDynamicMoveBonus({
+          move,
+          attacker: mkPokemon({ happiness: 0 }),
+          defender: baseDefender,
+          attackerSpecies: firstStageSpecies,
+          attackerDexterity: 3,
+          defenderDexterity: 3,
+        }).bonusDice,
+      ).toBe(0);
+
+      expect(
+        resolveDynamicMoveBonus({
+          move,
+          attacker: mkPokemon({ happiness: 3 }),
+          defender: baseDefender,
+          attackerSpecies: firstStageSpecies,
+          attackerDexterity: 3,
+          defenderDexterity: 3,
+        }).bonusDice,
+      ).toBe(3);
+
+      expect(
+        resolveDynamicMoveBonus({
+          move,
+          attacker: mkPokemon({ happiness: 8 }),
+          defender: baseDefender,
+          attackerSpecies: firstStageSpecies,
+          attackerDexterity: 3,
+          defenderDexterity: 3,
+        }).bonusDice,
+      ).toBe(5);
+
+      // Final stage without masterOverride: soft failure warning + 0 damage in calculateDamagePool
+      const failedDyn = resolveDynamicMoveBonus({
+        move,
+        attacker: mkPokemon({ nickname: 'Umbreon', happiness: 5 }),
+        defender: baseDefender,
+        attackerSpecies: finalStageSpecies,
+        attackerDexterity: 3,
+        defenderDexterity: 3,
+      });
+      expect(failedDyn.bonusDice).toBe(0);
+      expect(failedDyn.moveFailed).toBe(true);
+      expect(failedDyn.warningIt).toContain('Stadio Finale');
+
+      const failedPool = calculateDamagePool(
+        {
+          attacker: mkPokemon({ nickname: 'Umbreon', happiness: 5 }),
+          attackerSpecies: finalStageSpecies,
+          defender: baseDefender,
+          defenderSpecies: firstStageSpecies,
+          move,
+          defenseMode: 'videogame',
+        },
+        TYPE_CHART,
+      );
+      expect(failedPool.fixedDamage).toBe(0);
+      expect(failedPool.finalDicePool).toBe(0);
+      expect(failedPool.warningIt).toContain('Stadio Finale');
+
+      // Final stage with masterOverride: succeeds with Happiness bonus + Override Master warning
+      const overriddenPool = calculateDamagePool(
+        {
+          attacker: mkPokemon({ nickname: 'Umbreon', happiness: 5 }),
+          attackerSpecies: finalStageSpecies,
+          defender: baseDefender,
+          defenderSpecies: firstStageSpecies,
+          move,
+          defenseMode: 'videogame',
+          masterOverride: true,
+        },
+        TYPE_CHART,
+      );
+      expect(overriddenPool.fixedDamage).toBeUndefined();
+      expect(overriddenPool.dynamicBonusDice).toBe(5);
+      expect(overriddenPool.warningIt).toContain('Override Master');
+    }
+  });
+
+  it('Active status: livore [p. 532], mille-fielespine [p. 539], and corteo-spettrale [p. 531] add +2 dice when defender has a permanent status', () => {
+    const statusMoves = [
+      mkMove({ id: 'livore', nameIt: 'Livore', type: 'Ghost', category: 'Special', power: 3 }),
+      mkMove({ id: 'mille-fielespine', nameIt: 'Mille Fielespine', type: 'Poison', category: 'Physical', power: 2 }),
+      mkMove({ id: 'corteo-spettrale', nameIt: 'Corteo Spettrale', type: 'Ghost', category: 'Special', power: 2 }),
+    ];
+
+    for (const move of statusMoves) {
+      expect(
+        resolveDynamicMoveBonus({
+          move,
+          attacker: baseAttacker,
+          defender: baseDefender,
+          attackerDexterity: 3,
+          defenderDexterity: 3,
+        }).bonusDice,
+      ).toBe(0);
+
+      expect(
+        resolveDynamicMoveBonus({
+          move,
+          attacker: baseAttacker,
+          defender: mkPokemon({
+            statuses: [{ id: 'poison', roundsElapsed: 0, treatmentSuccesses: 0 }],
+          }),
+          attackerDexterity: 3,
+          defenderDexterity: 3,
+        }).bonusDice,
+      ).toBe(2);
+    }
+  });
+
+  it('Terrain: psicolama (+2 Electric), elettroimpennata (+3 Electric), and nebbioscoppio (+4 Misty)', () => {
+    const psicolama = mkMove({ id: 'psicolama', nameIt: 'Psicolama', type: 'Psychic', category: 'Physical', power: 3 });
+    const elettro = mkMove({ id: 'elettroimpennata', nameIt: 'Elettroimpennata', type: 'Electric', category: 'Special', power: 3 });
+    const nebbio = mkMove({ id: 'nebbioscoppio', nameIt: 'Nebbioscoppio', type: 'Fairy', category: 'Special', power: 6 });
+
+    expect(resolveDynamicMoveBonus({ move: psicolama, attacker: baseAttacker, defender: baseDefender, attackerDexterity: 3, defenderDexterity: 3, terrain: 'electric' }).bonusDice).toBe(2);
+    expect(resolveDynamicMoveBonus({ move: psicolama, attacker: baseAttacker, defender: baseDefender, attackerDexterity: 3, defenderDexterity: 3, terrain: 'psychic' }).bonusDice).toBe(0);
+
+    expect(resolveDynamicMoveBonus({ move: elettro, attacker: baseAttacker, defender: baseDefender, attackerDexterity: 3, defenderDexterity: 3, terrain: 'electric' }).bonusDice).toBe(3);
+    expect(resolveDynamicMoveBonus({ move: elettro, attacker: baseAttacker, defender: baseDefender, attackerDexterity: 3, defenderDexterity: 3, terrain: 'none' }).bonusDice).toBe(0);
+
+    expect(resolveDynamicMoveBonus({ move: nebbio, attacker: baseAttacker, defender: baseDefender, attackerDexterity: 3, defenderDexterity: 3, terrain: 'misty' }).bonusDice).toBe(4);
+    expect(resolveDynamicMoveBonus({ move: nebbio, attacker: baseAttacker, defender: baseDefender, attackerDexterity: 3, defenderDexterity: 3, terrain: 'electric' }).bonusDice).toBe(0);
+  });
+
+  it('Type weakness: turboschianto [p. 501] and fulmiscatto [p. 477] add +4 dice when target is weak via calculateDamagePool', () => {
+    const turbo = mkMove({ id: 'turboschianto', nameIt: 'Turboschianto', type: 'Fight', category: 'Physical', power: 4 });
+    const fulmi = mkMove({ id: 'fulmiscatto', nameIt: 'Fulmiscatto', type: 'Electric', category: 'Special', power: 4 });
+
+    // Fight vs Normal (weak) => +4
+    const turboWeak = calculateDamagePool(
+      { attacker: baseAttacker, attackerSpecies: fireSpecies, defender: baseDefender, defenderSpecies: firstStageSpecies, move: turbo, defenseMode: 'videogame' },
+      TYPE_CHART,
+    );
+    expect(turboWeak.dynamicBonusDice).toBe(4);
+
+    // Fight vs Fire (neutral) => 0
+    const turboNeutral = calculateDamagePool(
+      { attacker: baseAttacker, attackerSpecies: fireSpecies, defender: baseDefender, defenderSpecies: fireSpecies, move: turbo, defenseMode: 'videogame' },
+      TYPE_CHART,
+    );
+    expect(turboNeutral.dynamicBonusDice).toBeUndefined();
+
+    // Electric vs Water (weak) => +4
+    const fulmiWeak = calculateDamagePool(
+      { attacker: baseAttacker, attackerSpecies: fireSpecies, defender: baseDefender, defenderSpecies: waterSpecies, move: fulmi, defenseMode: 'videogame' },
+      TYPE_CHART,
+    );
+    expect(fulmiWeak.dynamicBonusDice).toBe(4);
+
+    // Electric vs Fire (neutral) => 0
+    const fulmiNeutral = calculateDamagePool(
+      { attacker: baseAttacker, attackerSpecies: fireSpecies, defender: baseDefender, defenderSpecies: fireSpecies, move: fulmi, defenseMode: 'videogame' },
+      TYPE_CHART,
+    );
+    expect(fulmiNeutral.dynamicBonusDice).toBeUndefined();
+  });
+
+  it('Screen breaking: breccia [p. 497] adds +2 dice when defender has an active Screen and triggers post-move Screen removal', () => {
+    const breccia = mkMove({ id: 'breccia', nameIt: 'Breccia', type: 'Fight', category: 'Physical', power: 3 });
+
+    const withScreen = calculateDamagePool(
+      {
+        attacker: baseAttacker,
+        attackerSpecies: fireSpecies,
+        defender: baseDefender,
+        defenderSpecies: fireSpecies,
+        move: breccia,
+        defenseMode: 'videogame',
+        defenderScreens: ['reflect'],
+      },
+      TYPE_CHART,
+    );
+    expect(withScreen.dynamicBonusDice).toBe(2);
+
+    const withoutScreen = calculateDamagePool(
+      {
+        attacker: baseAttacker,
+        attackerSpecies: fireSpecies,
+        defender: baseDefender,
+        defenderSpecies: fireSpecies,
+        move: breccia,
+        defenseMode: 'videogame',
+        defenderScreens: [],
+      },
+      TYPE_CHART,
+    );
+    expect(withoutScreen.dynamicBonusDice).toBeUndefined();
+
+    const post = resolvePostMoveEffects({ move: breccia, damageDealt: 2, attacker: baseAttacker, defender: baseDefender });
+    expect(post.clearAllScreens).toBe(true);
+  });
+
+  it('First action of round: beccoshock [p. 475] and branchiomorso [p. 460] add +2 dice only when actionNumber === 1', () => {
+    const moves = [
+      mkMove({ id: 'beccoshock', nameIt: 'Beccoshock', type: 'Electric', category: 'Physical', power: 3 }),
+      mkMove({ id: 'branchiomorso', nameIt: 'Branchiomorso', type: 'Water', category: 'Physical', power: 3 }),
+    ];
+
+    for (const move of moves) {
+      const act1 = calculateDamagePool(
+        { attacker: baseAttacker, attackerSpecies: fireSpecies, defender: baseDefender, defenderSpecies: fireSpecies, move, defenseMode: 'videogame', actionNumber: 1 },
+        TYPE_CHART,
+      );
+      expect(act1.dynamicBonusDice).toBe(2);
+
+      const act2 = calculateDamagePool(
+        { attacker: baseAttacker, attackerSpecies: fireSpecies, defender: baseDefender, defenderSpecies: fireSpecies, move, defenseMode: 'videogame', actionNumber: 2 },
+        TYPE_CHART,
+      );
+      expect(act2.dynamicBonusDice).toBeUndefined();
+
+      const actOmitted = calculateDamagePool(
+        { attacker: baseAttacker, attackerSpecies: fireSpecies, defender: baseDefender, defenderSpecies: fireSpecies, move, defenseMode: 'videogame' },
+        TYPE_CHART,
+      );
+      expect(actOmitted.dynamicBonusDice).toBeUndefined();
+    }
+  });
+
+  it('Fainted allies: omaggio-ai-ko [p. 532] adds +2 dice per fainted ally, capped at +8', () => {
+    const omaggio = mkMove({ id: 'omaggio-ai-ko', nameIt: 'Omaggio ai KO', type: 'Ghost', category: 'Physical', power: 2 });
+
+    expect(
+      calculateDamagePool(
+        { attacker: baseAttacker, attackerSpecies: fireSpecies, defender: baseDefender, defenderSpecies: fireSpecies, move: omaggio, defenseMode: 'videogame', faintedAlliesCount: 0 },
+        TYPE_CHART,
+      ).dynamicBonusDice,
+    ).toBeUndefined();
+
+    expect(
+      calculateDamagePool(
+        { attacker: baseAttacker, attackerSpecies: fireSpecies, defender: baseDefender, defenderSpecies: fireSpecies, move: omaggio, defenseMode: 'videogame', faintedAlliesCount: 3 },
+        TYPE_CHART,
+      ).dynamicBonusDice,
+    ).toBe(6);
+
+    expect(
+      calculateDamagePool(
+        { attacker: baseAttacker, attackerSpecies: fireSpecies, defender: baseDefender, defenderSpecies: fireSpecies, move: omaggio, defenseMode: 'videogame', faintedAlliesCount: 6 },
+        TYPE_CHART,
+      ).dynamicBonusDice,
+    ).toBe(8);
+  });
+});
+
