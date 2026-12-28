@@ -19,6 +19,7 @@ export function EvolutionModal({ ctx, data }: EvolutionModalProps) {
     evolveBusy,
     evolveConsumeItem,
     evolveDialogRef,
+    evolveError,
     evolveFreeRetrain,
     evolveTargetId,
     evolveTitleId,
@@ -35,8 +36,8 @@ export function EvolutionModal({ ctx, data }: EvolutionModalProps) {
     selectedPokemon,
     selectedSpecies,
     setEvolveConsumeItem,
+    setEvolveError,
     setEvolveFreeRetrain,
-    setEvolveModalOpen,
     setEvolveTpCost,
     setEvolveTpCostDraft,
   } = ctx;
@@ -51,7 +52,7 @@ export function EvolutionModal({ ctx, data }: EvolutionModalProps) {
         onClose={handleEvolveDialogClose}
         onClick={(e) => {
           if (!evolveBusy && e.target === e.currentTarget) {
-            setEvolveModalOpen(false);
+            requestCloseEvolveModal();
           }
         }}
         className="pr-dialog max-h-[90dvh] w-[min(95vw,36rem)] overflow-y-auto"
@@ -329,6 +330,23 @@ export function EvolutionModal({ ctx, data }: EvolutionModalProps) {
                 <span>Riallenamento gratuito all&apos;evoluzione (pag. 116)</span>
               </label>
             </div>
+
+            {evolveError && (
+              <div
+                role="alert"
+                className="flex items-center justify-between gap-2 rounded-lg border border-[var(--pr-accent-crimson)]/45 bg-[var(--pr-chip-crimson-bg)] px-3 py-2 text-xs text-[var(--pr-accent-crimson-text)]"
+              >
+                <span>{evolveError}</span>
+                <button
+                  type="button"
+                  onClick={() => setEvolveError(null)}
+                  aria-label="Chiudi errore evoluzione"
+                  className="pr-btn-compact shrink-0 rounded p-0.5 text-[var(--pr-accent-crimson-text)] hover:bg-[var(--pr-accent-crimson)]/20"
+                >
+                  <X className="h-3.5 w-3.5" aria-hidden="true" />
+                </button>
+              </div>
+            )}
 
             <div className="flex justify-end gap-2 border-t border-[var(--pr-border)] pt-3">
               <button

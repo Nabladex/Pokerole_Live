@@ -416,6 +416,10 @@ export function useTeamTabController(data: GameData) {
     scope: string;
     text: string;
   } | null>(null);
+  const [evolveErrorState, setEvolveErrorState] = useState<{
+    scope: string;
+    text: string;
+  } | null>(null);
   const [isEditMode, setIsEditMode] = useState(false);
   const [rankUpBannerState, setRankUpBannerState] = useState<{
     scope: string;
@@ -474,6 +478,13 @@ export function useTeamTabController(data: GameData) {
       : null;
   const setOvercomeError = (text: string | null) =>
     setOvercomeErrorState(text ? { scope: selectionScopeKey, text } : null);
+
+  const evolveError =
+    evolveErrorState?.scope === selectionScopeKey
+      ? evolveErrorState.text
+      : null;
+  const setEvolveError = (text: string | null) =>
+    setEvolveErrorState(text ? { scope: selectionScopeKey, text } : null);
 
   const rankUpBanner =
     rankUpBannerState?.scope === selectionScopeKey
@@ -559,10 +570,10 @@ export function useTeamTabController(data: GameData) {
 
   const handleCloseAddModal = useCallback(() => setAddModalOpen(false), []);
   const handleCloseMovesModal = useCallback(() => setMovesModalOpen(false), []);
-  const handleCloseEvolveModal = useCallback(
-    () => setEvolveModalOpen(false),
-    [],
-  );
+  const handleCloseEvolveModal = useCallback(() => {
+    setEvolveModalOpen(false);
+    setEvolveErrorState(null);
+  }, []);
 
   const {
     dialogRef: addDialogRef,
@@ -1397,6 +1408,7 @@ export function useTeamTabController(data: GameData) {
 
   const handleSelectEvolveTarget = (nextTargetId: string) => {
     setEvolveTargetId(nextTargetId);
+    setEvolveError(null);
     if (!selectedPokemon || !selectedSpecies) return;
     const nextItemStatus = resolveTargetEvolutionItemStatus(
       selectedPokemon,
@@ -1431,6 +1443,7 @@ export function useTeamTabController(data: GameData) {
     setEvolveConsumeItem(
       Boolean(itemStatus.consumeHeldItem || itemStatus.consumeInventoryItemId),
     );
+    setEvolveError(null);
     setEvolveModalOpen(true);
   };
 
@@ -1440,6 +1453,8 @@ export function useTeamTabController(data: GameData) {
     const nextSpecies = data.speciesMap[evolveTargetId];
     if (!nextSpecies || nextSpecies.id === selectedSpecies.id) return;
     const clampedTpCost = Math.min(100, Math.max(0, Math.trunc(evolveTpCost)));
+
+    setEvolveError(null);
 
     const consumeHeldItem = Boolean(
       evolveConsumeItem && evolutionItemStatus?.consumeHeldItem,
@@ -1464,7 +1479,10 @@ export function useTeamTabController(data: GameData) {
           consumeInventoryItemId,
         });
         if (res.ok) {
+          setEvolveError(null);
           setEvolveModalOpen(false);
+        } else {
+          setEvolveError(res.messageIt);
         }
         setProgressionNotice(res.messageIt);
       } finally {
@@ -1481,7 +1499,10 @@ export function useTeamTabController(data: GameData) {
         consumeInventoryItemId,
       });
       if (res.ok) {
+        setEvolveError(null);
         setEvolveModalOpen(false);
+      } else {
+        setEvolveError(res.messageIt);
       }
       setProgressionNotice(res.messageIt);
     }
@@ -1492,13 +1513,14 @@ export function useTeamTabController(data: GameData) {
     stoneItemId: string,
   ) => {
     if (!selectedPokemon || !selectedSpecies || evolveBusy) return;
+    setEvolveError(null);
     const isHeldStone =
       normalizeEvolutionItemKey(selectedPokemon.heldItem) ===
       normalizeEvolutionItemKey(stoneItemId);
     if (!isHeldStone && getInventoryCount(normalizedTrainer, stoneItemId) <= 0) {
-      setProgressionNotice(
-        `Nessun ${data.itemsMap[stoneItemId]?.nameIt ?? stoneItemId} disponibile nello Zaino.`,
-      );
+      const message = `Nessun ${data.itemsMap[stoneItemId]?.nameIt ?? stoneItemId} disponibile nello Zaino.`;
+      setEvolveError(message);
+      setProgressionNotice(message);
       return;
     }
 
@@ -1517,7 +1539,10 @@ export function useTeamTabController(data: GameData) {
           consumeInventoryItemId: isHeldStone ? null : stoneItemId,
         });
         if (res.ok) {
+          setEvolveError(null);
           setEvolveModalOpen(false);
+        } else {
+          setEvolveError(res.messageIt);
         }
         setProgressionNotice(res.messageIt);
       } finally {
@@ -1534,7 +1559,10 @@ export function useTeamTabController(data: GameData) {
         consumeInventoryItemId: isHeldStone ? null : stoneItemId,
       });
       if (res.ok) {
+        setEvolveError(null);
         setEvolveModalOpen(false);
+      } else {
+        setEvolveError(res.messageIt);
       }
       setProgressionNotice(res.messageIt);
     }
@@ -1897,6 +1925,7 @@ export function useTeamTabController(data: GameData) {
     evolveBusy,
     evolveConsumeItem,
     evolveDialogRef,
+    evolveError,
     requestCloseEvolveModal,
     handleEvolveDialogCancel,
     handleEvolveDialogClose,
@@ -2019,6 +2048,7 @@ export function useTeamTabController(data: GameData) {
     setEggTotalDaysDraft,
     setEggsPanelOpen,
     setEvolveConsumeItem,
+    setEvolveError,
     setEvolveFreeRetrain,
     setEvolveModalOpen,
     setEvolveTpCost,
