@@ -327,6 +327,70 @@ describe('Master-only map secrets isolation', () => {
       expect(mergedFastNoTurn).toEqual(mergedDefaultNoTurn);
     });
 
+    it('preserves input scene references for unchanged scenes and returns publicState when no overrides apply under alreadyNormalized: true', () => {
+      const base = createDefaultRoomMapState(1000);
+      const scene0 = { ...structuredClone(base.maps[0]!), id: 'scene_0', name: 'Scena 0' };
+      const scene1 = { ...structuredClone(base.maps[0]!), id: 'scene_1', name: 'Scena 1' };
+      const scene2 = { ...structuredClone(base.maps[0]!), id: 'scene_2', name: 'Scena 2' };
+      const publicState = {
+        ...base,
+        activeMapId: 'scene_0',
+        maps: [scene0, scene1, scene2],
+      };
+
+      const secretsWithOverride: RoomMapSecretsDocument = {
+        version: 1,
+        updatedAt: 1001,
+        scenes: {
+          scene_1: {
+            hiddenTokens: {
+              'tok-hidden': {
+                id: 'tok-hidden',
+                name: 'Hidden',
+                kind: 'npc',
+                affiliation: 'enemy',
+                x: 20,
+                y: 20,
+                size: 1,
+                currentHp: 10,
+                maxHp: 10,
+                movementCells: 4,
+                initiative: 8,
+                statuses: [],
+                hiddenFromPlayers: true,
+              },
+            },
+          },
+          scene_2: {
+            // Empty scene secret entry produces no overrides
+            hiddenTokens: {},
+          },
+        },
+      };
+
+      const merged = mergeMapStateWithSecrets(publicState, secretsWithOverride, {
+        alreadyNormalized: true,
+      });
+      expect(merged).not.toBe(publicState);
+      expect(merged.maps[0]).toBe(scene0);
+      expect(merged.maps[1]).not.toBe(scene1);
+      expect(merged.maps[2]).toBe(scene2);
+
+      // When secrets have no effective overrides for any scene, return exact publicState
+      const noOpSecrets: RoomMapSecretsDocument = {
+        version: 1,
+        updatedAt: 1002,
+        scenes: {
+          scene_2: { hiddenTokens: {} },
+        },
+      };
+      expect(
+        mergeMapStateWithSecrets(publicState, noOpSecrets, {
+          alreadyNormalized: true,
+        }),
+      ).toBe(publicState);
+    });
+
     it('matches stripped byte counts and RoomDocumentSizeLimitError when arrays contain undefined', () => {
       const docWithUndefineds = {
         id: 'room-size-parity',

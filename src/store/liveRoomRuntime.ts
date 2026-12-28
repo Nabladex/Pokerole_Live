@@ -60,7 +60,6 @@ import {
   isPokemonOwnedByPlayerInRoomDoc,
   isPokemonRefAllowedForPlayerInRoomDoc,
   makeCombatantRef,
-  mergeMapStateWithSecrets,
   mergeWildRosterBatch,
   normalizeMasterRequest,
   normalizePcBox,
@@ -207,7 +206,9 @@ import {
   applyPlayersSnapshotToCoordinator,
   applyRootSnapshotToCoordinator,
   createInitialRoomSnapshotCoordinatorState,
+  mergeMasterMapStateMemoized,
   reconcileRoomSnapshots,
+  resetMasterMapMergeCache,
   type RemoteSelfSource,
   type RoomSnapshotCoordinatorState,
 } from './roomSnapshotCoordinator';
@@ -1139,6 +1140,7 @@ function teardownSubscriptions(
   hasReceivedServerPlayersSnapshot = false;
   latestPublicMapState = undefined;
   latestMasterMapSecrets = null;
+  resetMasterMapMergeCache();
   if (!options?.preserveHydratedRemoteSelf) {
     clearMapAssetCache(set);
   }
@@ -1414,6 +1416,7 @@ function attachRoomListeners(
         unsubscribeMasterMapSecrets = null;
       }
       latestMasterMapSecrets = null;
+      resetMasterMapMergeCache();
       clearMasterIntentListenerState();
     }
 
@@ -1504,10 +1507,13 @@ function attachRoomListeners(
           const baseMapState =
             latestPublicMapState ?? latestState.roomDoc.mapState;
           if (baseMapState === undefined) return;
-          const mergedMapState = mergeMapStateWithSecrets(
+          const mergedMapState = mergeMasterMapStateMemoized(
             baseMapState,
             latestMasterMapSecrets,
           );
+          if (Object.is(mergedMapState, latestState.roomDoc.mapState)) {
+            return;
+          }
           set({
             roomDoc: {
               ...latestState.roomDoc,

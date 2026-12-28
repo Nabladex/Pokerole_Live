@@ -1,4 +1,4 @@
-import type { RoomMapSecretsDocument } from '../types';
+import type { RoomMapSecretsDocument, RoomMapState } from '../types';
 import {
   mergeMapStateWithSecrets,
   type RoomConnectionStatus,
@@ -74,6 +74,37 @@ export type ReconcileRoomSnapshotsResult =
   | { kind: 'room_deleted' }
   | { kind: 'player_removed' }
   | ReconcileApplySnapshotResult;
+
+let lastMergedPublicMapState: RoomMapState | undefined;
+let lastMergedMasterMapSecrets: RoomMapSecretsDocument | null | undefined;
+let lastMergedMapStateResult: RoomMapState | undefined;
+
+export function resetMasterMapMergeCache(): void {
+  lastMergedPublicMapState = undefined;
+  lastMergedMasterMapSecrets = undefined;
+  lastMergedMapStateResult = undefined;
+}
+
+export function mergeMasterMapStateMemoized(
+  publicState: RoomMapState,
+  secrets: RoomMapSecretsDocument | null | undefined,
+): RoomMapState {
+  const normalizedSecrets = secrets ?? null;
+  if (
+    lastMergedMapStateResult !== undefined &&
+    Object.is(publicState, lastMergedPublicMapState) &&
+    Object.is(normalizedSecrets, lastMergedMasterMapSecrets)
+  ) {
+    return lastMergedMapStateResult;
+  }
+  const merged = mergeMapStateWithSecrets(publicState, normalizedSecrets, {
+    alreadyNormalized: true,
+  });
+  lastMergedPublicMapState = publicState;
+  lastMergedMasterMapSecrets = normalizedSecrets;
+  lastMergedMapStateResult = merged;
+  return merged;
+}
 
 export function createInitialRoomSnapshotCoordinatorState(): RoomSnapshotCoordinatorState {
   return {
@@ -181,7 +212,7 @@ export function reconcileRoomSnapshots(
 
   const effectiveMapState =
     authoritativeRole === 'master' && rawRootDoc.mapState !== undefined
-      ? mergeMapStateWithSecrets(rawRootDoc.mapState, latestMasterMapSecrets)
+      ? mergeMasterMapStateMemoized(rawRootDoc.mapState, latestMasterMapSecrets)
       : rawRootDoc.mapState;
 
   const remoteDoc: RoomDocument = {

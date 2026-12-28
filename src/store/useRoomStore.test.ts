@@ -3974,6 +3974,75 @@ describe('reconcileRoomDocument structural sharing and metadata-only snapshot st
     expect(reconciledPlayer.arena).toBe(reconciledArena.arena);
   });
 
+  it('reconciles modified player entries in a single pass per sub-field and preserves unchanged sub-fields', () => {
+    const prev = makeRoomDoc('ROOM-SINGLEPASS', 'player-1', 'Ash');
+    prev.players['player-1'].pokedex = {
+      seenSpeciesIds: ['pikachu', 'bulbasaur'],
+      caughtSpeciesIds: ['pikachu'],
+    };
+
+    const nextDoc = structuredClone(prev);
+    nextDoc.updatedAt = 2500;
+    nextDoc.players['player-1'].money = 777;
+
+    // Instrument next player's pokedex.seenSpeciesIds getter to verify at most 1 traversal pass
+    let pokedexReads = 0;
+    const clonedPokedex = nextDoc.players['player-1'].pokedex!;
+    const seenList = [...clonedPokedex.seenSpeciesIds];
+    Object.defineProperty(clonedPokedex, 'seenSpeciesIds', {
+      enumerable: true,
+      configurable: true,
+      get() {
+        pokedexReads += 1;
+        return seenList;
+      },
+    });
+
+    const reconciled = reconcileRoomDocument(prev, nextDoc)!;
+    expect(reconciled.players['player-1'].money).toBe(777);
+    expect(reconciled.players['player-1'].pokedex).toBe(prev.players['player-1'].pokedex);
+    // Single-pass equality check reads the sub-field property exactly once (not twice)
+    expect(pokedexReads).toBe(1);
+
+    // Identical cloned player entry still returns exact previous entry reference
+    const identicalClone = structuredClone(prev);
+    const reconciledIdentical = reconcileRoomDocument(prev, identicalClone)!;
+    expect(reconciledIdentical).toBe(prev);
+    expect(reconciledIdentical.players['player-1']).toBe(prev.players['player-1']);
+  });
+
+  it('reconciles mapState.maps per scene so editing one scene in a 10-map room preserves references for all 9 unchanged scenes', () => {
+    const prev = makeRoomDoc('ROOM-10MAPS', 'host-1', 'Master');
+    const baseMap = createDefaultRoomMapState(1000);
+    const templateScene = baseMap.maps[0]!;
+    prev.mapState = {
+      ...baseMap,
+      activeMapId: 'map_scene_0',
+      maps: Array.from({ length: 10 }, (_, idx) => ({
+        ...structuredClone(templateScene),
+        id: `map_scene_${idx}`,
+        name: `Mappa ${idx}`,
+      })),
+    };
+
+    const next = structuredClone(prev);
+    next.updatedAt = 2000;
+    next.mapState!.updatedAt = 2000;
+    next.mapState!.maps[3]!.fogCells = ['0_0', '1_0'];
+    next.mapState!.maps[3]!.updatedAt = 2000;
+
+    const reconciled = reconcileRoomDocument(prev, next)!;
+    expect(reconciled.mapState).not.toBe(prev.mapState);
+    expect(reconciled.mapState?.maps).not.toBe(prev.mapState.maps);
+    expect(reconciled.mapState?.maps[3]).not.toBe(prev.mapState.maps[3]);
+    expect(reconciled.mapState?.maps[3]?.fogCells).toEqual(['0_0', '1_0']);
+
+    for (let i = 0; i < 10; i += 1) {
+      if (i === 3) continue;
+      expect(reconciled.mapState?.maps[i]).toBe(prev.mapState.maps[i]);
+    }
+  });
+
   it('returns the exact previous RoomDocument reference on metadata-only snapshots and avoids store notifications', async () => {
     const initialDoc = makeRoomDoc('ROOM-META1', 'player-1', 'Ash');
     initialDoc.mapState = createDefaultRoomMapState(1000);

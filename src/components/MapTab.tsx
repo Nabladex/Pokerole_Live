@@ -250,7 +250,7 @@ export function MapTab({ data, onOpenSkillCheck }: MapTabProps) {
 
   const mapState: RoomMapState = useMemo(() => {
     if (isRoomLive && roomMapState) {
-      return normalizeRoomMapState(roomMapState);
+      return roomMapState;
     }
     return localMapState
       ? normalizeRoomMapState(localMapState)

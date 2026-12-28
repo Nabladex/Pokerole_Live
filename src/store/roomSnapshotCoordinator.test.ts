@@ -1,5 +1,12 @@
-import { describe, expect, it } from 'vitest';
-import type { RoomDocument, RoomPlayerEntry } from '../services/roomHelpers';
+import { describe, expect, it, vi } from 'vitest';
+import type { RoomMapSecretsDocument } from '../types';
+import {
+  createDefaultRoomMapState,
+  mergeMapStateWithSecrets,
+  normalizeRoomMapState,
+  type RoomDocument,
+  type RoomPlayerEntry,
+} from '../services/roomHelpers';
 import {
   buildFreshRoomDocument,
   type RoomPlayersSnapshotEvent,
@@ -11,7 +18,10 @@ import {
   createInitialRoomSnapshotCoordinatorState,
   mergePlayerMaps,
   reconcileRoomSnapshots,
+  resetMasterMapMergeCache,
 } from './roomSnapshotCoordinator';
+
+vi.mock('../services/roomHelpers', { spy: true });
 
 function makePlayerEntry(
   playerId: string,
@@ -436,5 +446,117 @@ describe('roomSnapshotCoordinator', () => {
         latestMasterMapSecrets: null,
       }),
     ).toEqual({ kind: 'room_deleted' });
+  });
+
+  it('memoizes Master map merges across unrelated player snapshots in a 10-map room without invoking mergeMapStateWithSecrets or normalizeRoomMapState', () => {
+    resetMasterMapMergeCache();
+    const baseMap = createDefaultRoomMapState(1000);
+    const templateScene = baseMap.maps[0]!;
+    const tenMaps = Array.from({ length: 10 }, (_, idx) => ({
+      ...structuredClone(templateScene),
+      id: `map_scene_${idx}`,
+      name: `Scena ${idx}`,
+    }));
+    const publicMapState = {
+      ...baseMap,
+      activeMapId: tenMaps[0]!.id,
+      maps: tenMaps,
+    };
+    const rootDoc = makeBaseRoomDoc();
+    rootDoc.mapState = publicMapState;
+
+    const secrets: RoomMapSecretsDocument = {
+      version: 1,
+      updatedAt: 1000,
+      scenes: {
+        map_scene_0: {
+          hiddenTokens: {
+            'tok-secret-1': {
+              id: 'tok-secret-1',
+              name: 'Team Rocket',
+              kind: 'npc',
+              affiliation: 'enemy',
+              x: 40,
+              y: 40,
+              size: 1,
+              currentHp: 12,
+              maxHp: 12,
+              movementCells: 4,
+              initiative: 10,
+              statuses: [],
+              hiddenFromPlayers: true,
+            },
+          },
+        },
+      },
+    };
+
+    const mergeSpy = vi.mocked(mergeMapStateWithSecrets);
+    const normalizeSpy = vi.mocked(normalizeRoomMapState);
+    mergeSpy.mockClear();
+    normalizeSpy.mockClear();
+
+    let state = createInitialRoomSnapshotCoordinatorState();
+    state = applyRootSnapshotToCoordinator(
+      state,
+      makeRootEvent(rootDoc, { fromCache: false }),
+    );
+
+    const first = reconcileRoomSnapshots({
+      coordinator: state,
+      playerId: 'host-1',
+      isOnline: true,
+      hasHydratedRemoteSelf: true,
+      latestMasterMapSecrets: secrets,
+    });
+    expect(first.kind).toBe('apply_snapshot');
+    if (first.kind !== 'apply_snapshot') return;
+    expect(mergeSpy).toHaveBeenCalledTimes(1);
+    expect(mergeSpy).toHaveBeenCalledWith(publicMapState, secrets, {
+      alreadyNormalized: true,
+    });
+    expect(normalizeSpy).not.toHaveBeenCalled();
+    expect(
+      first.remoteDoc.mapState?.maps[0]?.tokens.some((t) => t.id === 'tok-secret-1'),
+    ).toBe(true);
+
+    // Unrelated player snapshot arrives: same rootDoc.mapState and same secrets refs
+    mergeSpy.mockClear();
+    normalizeSpy.mockClear();
+    const p1 = makePlayerEntry('player-1', { trainerName: 'Ash', money: 750 });
+    state = applyPlayersSnapshotToCoordinator(
+      state,
+      makePlayersEvent({ 'player-1': p1 }, { fromCache: false }),
+    );
+
+    const second = reconcileRoomSnapshots({
+      coordinator: state,
+      playerId: 'host-1',
+      isOnline: true,
+      hasHydratedRemoteSelf: true,
+      latestMasterMapSecrets: secrets,
+    });
+    expect(second.kind).toBe('apply_snapshot');
+    if (second.kind !== 'apply_snapshot') return;
+    expect(mergeSpy).not.toHaveBeenCalled();
+    expect(normalizeSpy).not.toHaveBeenCalled();
+    expect(second.remoteDoc.mapState).toBe(first.remoteDoc.mapState);
+
+    // Changing secrets reference invalidates cache and recomputes once
+    const nextSecrets: RoomMapSecretsDocument = {
+      ...secrets,
+      updatedAt: 2000,
+    };
+    const third = reconcileRoomSnapshots({
+      coordinator: state,
+      playerId: 'host-1',
+      isOnline: true,
+      hasHydratedRemoteSelf: true,
+      latestMasterMapSecrets: nextSecrets,
+    });
+    expect(third.kind).toBe('apply_snapshot');
+    if (third.kind !== 'apply_snapshot') return;
+    expect(mergeSpy).toHaveBeenCalledTimes(1);
+    expect(normalizeSpy).not.toHaveBeenCalled();
   });
 });

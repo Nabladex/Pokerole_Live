@@ -41,6 +41,7 @@ import type {
   PokemonSpecies,
   RankId,
   RoomMapScene,
+  RoomMapState,
   SceneClock,
   StatModifiers,
   TerrainTileKind,
@@ -919,7 +920,6 @@ function reconcilePlayerEntry(
 ): RoomPlayerEntry {
   if (!prev) return next;
   if (Object.is(prev, next)) return prev;
-  if (deepEqual(prev, next)) return prev;
 
   const team = reuseIfEqual(prev.team, next.team);
   const pcBox = reuseIfEqual(prev.pcBox, next.pcBox);
@@ -933,6 +933,49 @@ function reconcilePlayerEntry(
   );
   const ribbons = reuseIfEqual(prev.ribbons, next.ribbons);
   const badgeList = reuseIfEqual(prev.badgeList, next.badgeList);
+
+  const subFieldsIdentical =
+    Object.is(team, prev.team) &&
+    Object.is(pcBox, prev.pcBox) &&
+    Object.is(eggs, prev.eggs) &&
+    Object.is(pokedex, prev.pokedex) &&
+    Object.is(trainerSheet, prev.trainerSheet) &&
+    Object.is(inventory, prev.inventory) &&
+    Object.is(openPotionUnits, prev.openPotionUnits) &&
+    Object.is(ribbons, prev.ribbons) &&
+    Object.is(badgeList, prev.badgeList);
+
+  if (subFieldsIdentical) {
+    const prevKeys = Object.keys(prev) as Array<keyof RoomPlayerEntry>;
+    const nextKeys = Object.keys(next) as Array<keyof RoomPlayerEntry>;
+    if (prevKeys.length === nextKeys.length) {
+      let allEqual = true;
+      for (const key of prevKeys) {
+        if (!Object.prototype.hasOwnProperty.call(next, key)) {
+          allEqual = false;
+          break;
+        }
+        if (
+          key === 'team' ||
+          key === 'pcBox' ||
+          key === 'eggs' ||
+          key === 'pokedex' ||
+          key === 'trainerSheet' ||
+          key === 'inventory' ||
+          key === 'openPotionUnits' ||
+          key === 'ribbons' ||
+          key === 'badgeList'
+        ) {
+          continue;
+        }
+        if (!deepEqual(prev[key], next[key])) {
+          allEqual = false;
+          break;
+        }
+      }
+      if (allEqual) return prev;
+    }
+  }
 
   if (
     team === next.team &&
@@ -958,6 +1001,48 @@ function reconcilePlayerEntry(
   if ('ribbons' in next) mergedEntry.ribbons = ribbons;
   if ('badgeList' in next) mergedEntry.badgeList = badgeList;
   return mergedEntry;
+}
+
+function reconcileRoomMapState(
+  prev: RoomMapState | undefined,
+  next: RoomMapState | undefined,
+): RoomMapState | undefined {
+  if (!prev || !next || Object.is(prev, next)) return next;
+
+  const prevMapsById = new Map<string, RoomMapScene>();
+  for (const scene of prev.maps) {
+    prevMapsById.set(scene.id, scene);
+  }
+
+  let mapsIdentical = prev.maps.length === next.maps.length;
+  const reconciledMaps = next.maps.map((nextScene, index) => {
+    const prevScene = prevMapsById.get(nextScene.id);
+    const scene = prevScene ? reuseIfEqual(prevScene, nextScene) : nextScene;
+    if (mapsIdentical && !Object.is(prev.maps[index], scene)) {
+      mapsIdentical = false;
+    }
+    return scene;
+  });
+
+  const maps = mapsIdentical ? prev.maps : reconciledMaps;
+  const ping = reuseIfEqual(prev.ping, next.ping);
+
+  if (
+    mapsIdentical &&
+    Object.is(ping, prev.ping) &&
+    Object.is(prev.activeMapId, next.activeMapId) &&
+    Object.is(prev.activeTurnTokenId, next.activeTurnTokenId) &&
+    Object.is(prev.round, next.round) &&
+    Object.is(prev.updatedAt, next.updatedAt) &&
+    Object.keys(prev).length === Object.keys(next).length &&
+    Object.keys(prev).every((key) => Object.prototype.hasOwnProperty.call(next, key))
+  ) {
+    return prev;
+  }
+
+  const merged: RoomMapState = { ...next, maps };
+  if ('ping' in next) merged.ping = ping;
+  return merged;
 }
 
 function reconcilePlayersRecord(
@@ -1019,7 +1104,7 @@ export function reconcileRoomDocument(
     prev.lastNewDayReport,
     next.lastNewDayReport,
   );
-  const mapState = reuseIfEqual(prev.mapState, next.mapState);
+  const mapState = reconcileRoomMapState(prev.mapState, next.mapState);
 
   const merged: RoomDocument = {
     ...next,
