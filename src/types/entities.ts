@@ -243,6 +243,7 @@ export interface NpcTrainer {
   rank: RankId;
   team: PokemonInstance[];
   avatarUrl?: string;
+  notes?: string;
 }
 
 export interface AppSavePayload {

@@ -12,10 +12,12 @@ export type ToolkitGeneratorsPanelProps = Pick<
   | 'data'
   | 'getLiveError'
   | 'handleExecuteGroupReward'
+  | 'handleResetNpcEditor'
   | 'isActionBusy'
   | 'isLive'
   | 'lootRank'
   | 'lootResult'
+  | 'openMasterSection'
   | 'quickNpcCat'
   | 'quickNpcResult'
   | 'runBusyAction'
@@ -25,6 +27,7 @@ export type ToolkitGeneratorsPanelProps = Pick<
   | 'setLootRank'
   | 'setLootResult'
   | 'setNpcName'
+  | 'setNpcNotes'
   | 'setNpcTitle'
   | 'setQuickNpcCat'
   | 'setQuickNpcResult'
@@ -45,10 +48,12 @@ export function ToolkitGeneratorsPanel({
   data,
   getLiveError,
   handleExecuteGroupReward,
+  handleResetNpcEditor,
   isActionBusy,
   isLive,
   lootRank,
   lootResult,
+  openMasterSection,
   quickNpcCat,
   quickNpcResult,
   runBusyAction,
@@ -58,6 +63,7 @@ export function ToolkitGeneratorsPanel({
   setLootRank,
   setLootResult,
   setNpcName,
+  setNpcNotes,
   setNpcTitle,
   setQuickNpcCat,
   setQuickNpcResult,
@@ -143,10 +149,13 @@ export function ToolkitGeneratorsPanel({
                   <button
                     type="button"
                     onClick={() => {
+                      handleResetNpcEditor();
                       setNpcName(quickNpcResult.fullName);
                       setNpcTitle(quickNpcResult.roleIt);
+                      setNpcNotes(quickNpcResult.traitIt);
+                      openMasterSection('npc-editor');
                       showMasterToast(
-                        `👤 Modulo PNG compilato: ${quickNpcResult.fullName} (${quickNpcResult.roleIt}).`,
+                        `👤 Modulo PNG aperto: ${quickNpcResult.fullName} (${quickNpcResult.roleIt}).`,
                       );
                     }}
                     className="pr-btn-compact rounded border border-[var(--pr-border-strong)] bg-[var(--pr-surface-inset)] px-2 py-1 text-[11px] font-semibold text-[var(--pr-text)] hover:bg-[var(--pr-surface-hover)]"

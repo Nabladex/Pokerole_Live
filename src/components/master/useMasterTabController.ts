@@ -1,6 +1,7 @@
 import { type GroupRewardPayload, type HabitatId, type MultiEntryCombatantInput, type NarrativeAbilityReminder, type QuickLootResult, type QuickNpcCategory, type QuickNpcProfile, RANK_CONFIGS, SCENE_ENVIRONMENT_LABELS_IT, type SecretRollEntry, TIME_OF_DAY_LABELS_IT, type TravelComplication, type TurnTrackerCombatantInput, advanceSceneClock, calculateDerivedStats, createDefaultTurnTracker, createPokemonFromSpecies, detectMultiEntryAbilities, evaluateTrainerRankPromotion, findNpcTrainerForPokemon, generateWildPokemon, getNarrativeAbilityReminders, normalizeSceneClock, normalizeTrainer, resolveBattleSides, rollTurnTrackerInitiatives, syncBattlefieldSides, upsertCombatantInTracker } from '../../engine';
 import { resolvePickupEndOfScene } from '../../engine/outOfCombat';
 import { type BattleFormationPayload, type LiveRoomCampaignSnapshot, type RoomPlayerEntry, makeCombatantRef, normalizeCampaignJournalState, normalizeMasterBattleOptions, parseLiveRoomSnapshotJson } from '../../services/roomHelpers';
+import { MAX_NPC_NOTES_LENGTH } from '../../services/roomHelpers/normalize';
 import {
   deployNpcReplacement,
   setArenaBattleFormation,
@@ -551,8 +552,10 @@ export function useMasterTabController(data: GameData) {
   const [npcAvatarUrl, setNpcAvatarUrl] = useState('');
   const [npcTitle, setNpcTitle] = useState('Capopalestra');
   const [npcRank, setNpcRank] = useState<RankId>('standard');
+  const [npcNotes, setNpcNotes] = useState('');
   const [editingNpcId, setEditingNpcId] = useState<string | null>(null);
   const [npcDraftTeam, setNpcDraftTeam] = useState<PokemonInstance[]>([]);
+  const [npcInlineAdderFocusNonce, setNpcInlineAdderFocusNonce] = useState(0);
   const [secretLabel, setSecretLabel] = useState('');
   const [secretPool, setSecretPool] = useState<number>(4);
   const [secretRolls, setSecretRolls] = useState<SecretRollEntry[]>([]);
@@ -722,6 +725,9 @@ export function useMasterTabController(data: GameData) {
     } else if (section === 'npc') {
       targetAccordion = 'npc';
       setNpcSubTab('roster');
+    } else if (section === 'npc-editor') {
+      targetAccordion = 'npc';
+      setNpcSubTab('editor');
     } else if (section === 'requests') {
       targetAccordion = 'toolkit';
       setToolkitSubTab('requests');
@@ -2581,14 +2587,21 @@ export function useMasterTabController(data: GameData) {
     }
   };
 
-  const handleStartEditNpc = (npc: NpcTrainer) => {
+  const handleStartEditNpc = (
+    npc: NpcTrainer,
+    options?: { focusAdder?: boolean },
+  ) => {
     setEditingNpcId(npc.id);
     setNpcName(npc.name);
     setNpcAvatarUrl(npc.avatarUrl ?? '');
     setNpcTitle(npc.title);
     setNpcRank(npc.rank);
+    setNpcNotes(npc.notes ?? '');
     setNpcDraftTeam(npc.team ?? []);
     setNpcSubTab('editor');
+    if (options?.focusAdder) {
+      setNpcInlineAdderFocusNonce((n) => n + 1);
+    }
   };
 
   const handleResetNpcEditor = () => {
@@ -2597,32 +2610,61 @@ export function useMasterTabController(data: GameData) {
     setNpcAvatarUrl('');
     setNpcTitle('Capopalestra');
     setNpcRank('standard');
+    setNpcNotes('');
     setNpcDraftTeam([]);
+  };
+
+  const handleAddNpcInlinePokemon = async (params: {
+    speciesId: string;
+    rank: RankId;
+    archetype: WildArchetype;
+    nickname?: string;
+  }): Promise<boolean> => {
+    if (npcDraftTeam.length >= 6) {
+      showMasterToast(
+        'La squadra PNG ha già raggiunto il limite massimo di 6 Pokémon.',
+        'error',
+      );
+      return false;
+    }
+    const coreSp = data.speciesMap[params.speciesId];
+    if (!coreSp) {
+      showMasterToast('Nessuna specie disponibile nel Pokédex.', 'error');
+      return false;
+    }
+    const added = await runBusyAction('npc-inline-add', async () => {
+      let sp = coreSp;
+      try {
+        const details = await ensureSpeciesDetails([coreSp.id]);
+        sp = resolveSpeciesWithDetails(coreSp, details);
+      } catch {
+        // Fall back to core data if details fetch fails
+      }
+      const trimmedNick = params.nickname?.trim();
+      const generated = generateWildPokemon(sp, params.rank, data.movesMap, {
+        archetype: params.archetype,
+        nickname: trimmedNick || undefined,
+        defenseMode: activeDefenseMode,
+      });
+      const member: PokemonInstance = {
+        ...generated,
+        instanceId: `npc-pkmn-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+        specialWildTag: 'uncatchable',
+      };
+      setNpcDraftTeam((prev) =>
+        prev.length >= 6 ? prev : [...prev, member],
+      );
+      return true;
+    });
+    return Boolean(added);
   };
 
   const handleSaveNpcEditor = async () => {
     const name = npcName.trim() || 'Allenatore PNG';
     const title = npcTitle.trim() || 'PNG';
-    let teamToSave: PokemonInstance[];
-    if (npcDraftTeam.length > 0) {
-      teamToSave = npcDraftTeam;
-    } else if (preview) {
-      teamToSave = [
-        {
-          ...preview,
-          instanceId: `npc-pkmn-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
-          nickname: `${preview.nickname} (${name})`,
-          specialWildTag: 'uncatchable',
-        },
-      ];
-    } else {
-      showMasterToast(
-        'Aggiungi almeno un Pokémon alla squadra PNG prima di salvare.',
-        'error',
-      );
-      return;
-    }
+    const teamToSave: PokemonInstance[] = npcDraftTeam.slice(0, 6);
     const trimmedAvatar = npcAvatarUrl.trim();
+    const trimmedNotes = npcNotes.trim().slice(0, MAX_NPC_NOTES_LENGTH);
     const npcPayload: NpcTrainer = {
       id:
         editingNpcId ??
@@ -2632,6 +2674,7 @@ export function useMasterTabController(data: GameData) {
       rank: npcRank,
       team: teamToSave,
       ...(trimmedAvatar ? { avatarUrl: trimmedAvatar } : {}),
+      ...(trimmedNotes ? { notes: trimmedNotes } : {}),
     };
     await runBusyAction('npc-save', async () => {
       if (isLive) {
@@ -2646,10 +2689,14 @@ export function useMasterTabController(data: GameData) {
       } else {
         saveNpcTrainer(npcPayload);
       }
+      const teamSummary =
+        teamToSave.length > 0
+          ? `${teamToSave.length} Pokémon`
+          : 'nessun Pokémon (PNG narrativo)';
       showMasterToast(
         editingNpcId
-          ? `👑 PNG ${title} ${name} aggiornato (${teamToSave.length} Pokémon)!`
-          : `👑 PNG ${title} ${name} creato con ${teamToSave.length} Pokémon!`,
+          ? `👑 PNG ${title} ${name} aggiornato (${teamSummary})!`
+          : `👑 PNG ${title} ${name} creato (${teamSummary})!`,
       );
       handleResetNpcEditor();
       setNpcSubTab('roster');
@@ -2712,6 +2759,7 @@ export function useMasterTabController(data: GameData) {
     groupMoneyDraft,
     groupTpDelta,
     handleAddJournalEntry,
+    handleAddNpcInlinePokemon,
     handleAddObjective,
     handleAdvanceExtendedCheckRound,
     handleAdvanceSceneAction,
@@ -2774,7 +2822,9 @@ export function useMasterTabController(data: GameData) {
     newObjectiveText,
     nickname,
     npcDraftTeam,
+    npcInlineAdderFocusNonce,
     npcName,
+    npcNotes,
     npcAvatarUrl,
     npcRank,
     npcRoster,
@@ -2782,6 +2832,7 @@ export function useMasterTabController(data: GameData) {
     npcTitle,
     openAccordions,
     openHelpDialog,
+    openMasterSection,
     parsedGroupMoneyDelta,
     parsedReqModifier,
     pendingSnapshot,
@@ -2870,6 +2921,7 @@ export function useMasterTabController(data: GameData) {
     setNickname,
     setNpcDraftTeam,
     setNpcName,
+    setNpcNotes,
     setNpcAvatarUrl,
     setNpcRank,
     setNpcSubTab,
