@@ -184,6 +184,7 @@ import {
   type RoomDocument,
   ARENA_DEPLOYED_GUARD_ERROR,
   MAX_ROOM_PLAYER_MONEY,
+  NPC_ROSTER_BOUNDS,
   isPokemonDeployedInArena,
   mergeWildRosterBatch,
 } from './roomHelpers';
@@ -219,6 +220,7 @@ import {
   syncPlayerEntry,
   markRoomPokedexTransaction,
   mutateRoomMapStateTransaction,
+  patchRoomMapTokenWithSheetTransaction,
   saveRoomNpcTrainerTransaction,
   RoomDocumentSizeLimitError,
   RoomImageBudgetLimitError,
@@ -9540,11 +9542,10 @@ describe('Pre-write RoomDocument UTF-8 size guards', () => {
     await expect(
       saveRoomNpcTrainerTransaction('PIKA-9090', {
         id: 'npc-big',
-        name: 'Big NPC',
+        name: 'N'.repeat(320_000),
         title: 'Capopalestra',
         rank: 'rookie',
         team: [],
-        avatarUrl: oversizedDataUrl,
       }),
     ).rejects.toBeInstanceOf(RoomDocumentSizeLimitError);
     expect(txUpdate).not.toHaveBeenCalled();
@@ -16024,6 +16025,320 @@ describe('Persisted BattlefieldState field timers (normalize, swap, entry abilit
           entry.text.includes('Mega Ball'),
       ),
     ).toBe(true);
+  });
+});
+
+describe('NPC trainer write normalization in transactions', () => {
+  it('saveRoomNpcTrainerTransaction aborts on blank id, normalizes incoming payload, preserves full-roster in-place edits, and caps new inserts', async () => {
+    const baseRoom = buildFreshRoomDocument({
+      roomCode: 'NPC-1234',
+      hostId: 'master-1',
+      trainerName: 'Master',
+      trainerRank: 'master',
+      defenseMode: 'videogame',
+      patchId: 'init-npc',
+      now: 1000,
+    });
+    const fullRoster: NpcTrainer[] = Array.from(
+      { length: NPC_ROSTER_BOUNDS.roster },
+      (_, idx) => ({
+        id: `npc-${idx}`,
+        name: `NPC ${idx}`,
+        title: 'Allenatore',
+        rank: 'rookie',
+        team:
+          idx === NPC_ROSTER_BOUNDS.roster - 1
+            ? [
+                {
+                  ...makeDummyPokemon('mon-existing', 'Geodude'),
+                  rank: 'starter',
+                  attributes: {
+                    strength: 2,
+                    dexterity: 2,
+                    vitality: 3,
+                    special: 1,
+                    insight: 2,
+                  },
+                  currentHp: 4,
+                  currentWill: 3,
+                },
+              ]
+            : [],
+      }),
+    );
+    let storedRoom: RoomDocument = { ...baseRoom, npcRoster: fullRoster };
+
+    const txUpdate = vi.fn((_ref: unknown, payload: Record<string, unknown>) => {
+      if (Array.isArray(payload.npcRoster)) {
+        storedRoom = {
+          ...storedRoom,
+          npcRoster: payload.npcRoster as NpcTrainer[],
+        };
+      }
+    });
+    firestoreMocks.runTransaction.mockImplementation(
+      async (
+        _db: unknown,
+        fn: (tx: {
+          get: () => Promise<{ exists: () => boolean; data: () => unknown }>;
+          update: typeof txUpdate;
+        }) => Promise<unknown>,
+      ) =>
+        fn({
+          get: async () => ({
+            exists: () => true,
+            data: () => structuredClone(storedRoom),
+          }),
+          update: txUpdate,
+        }),
+    );
+
+    // 1) Blank id aborts cleanly without tx.update
+    const blankRes = await saveRoomNpcTrainerTransaction('NPC-1234', {
+      id: '   ',
+      name: 'Invalid',
+      title: 'Allenatore',
+      rank: 'standard',
+      team: [],
+    });
+    expect(blankRes).toBe(false);
+    expect(txUpdate).not.toHaveBeenCalled();
+
+    // 2) Updating the last entry in a full roster normalizes in place without dropping it
+    const lastId = `npc-${NPC_ROSTER_BOUNDS.roster - 1}`;
+    const oversizedTeam = Array.from(
+      { length: NPC_ROSTER_BOUNDS.team + 3 },
+      (_, idx) => ({
+        ...makeDummyPokemon(
+          idx === 0 ? 'mon-existing' : `mon-extra-${idx}`,
+          `Mon ${idx}`,
+        ),
+        rank: 'starter' as const,
+        attributes: {
+          strength: 2,
+          dexterity: 2,
+          vitality: 3,
+          special: 1,
+          insight: 2,
+        },
+        currentHp: idx === 0 ? 999 : -5,
+        currentWill: idx === 0 ? Number.NaN : 99,
+      }),
+    );
+    const updateRes = await saveRoomNpcTrainerTransaction('NPC-1234', {
+      id: `  ${lastId}  `,
+      name: '  Brock Aggiornato  ',
+      title: '   ',
+      rank: 'not-a-rank' as NpcTrainer['rank'],
+      avatarUrl: 'https://evil.example/avatar.png',
+      team: oversizedTeam,
+      ...({ extraField: 'should-be-stripped', badNum: Number.POSITIVE_INFINITY } as Record<string, unknown>),
+    } as NpcTrainer);
+
+    expect(updateRes).toBe(true);
+    expect(txUpdate).toHaveBeenCalledTimes(1);
+    const updatedRoster = storedRoom.npcRoster ?? [];
+    expect(updatedRoster).toHaveLength(NPC_ROSTER_BOUNDS.roster);
+    const updatedEntry = updatedRoster[NPC_ROSTER_BOUNDS.roster - 1];
+    expect(updatedEntry.id).toBe(lastId);
+    expect(updatedEntry.name).toBe('Brock Aggiornato');
+    expect(updatedEntry.title).toBe('Allenatore');
+    expect(updatedEntry.rank).toBe('standard');
+    expect('avatarUrl' in updatedEntry).toBe(false);
+    expect('extraField' in updatedEntry).toBe(false);
+    expect('badNum' in updatedEntry).toBe(false);
+    expect(updatedEntry.team).toHaveLength(NPC_ROSTER_BOUNDS.team);
+    expect(updatedEntry.team[0].currentHp).toBe(15);
+    expect(updatedEntry.team[0].currentWill).toBe(3);
+    expect(updatedEntry.team[1].currentHp).toBe(0);
+    expect(updatedEntry.team[1].currentWill).toBe(5);
+
+    // 3) Inserting a brand-new NPC into a full roster caps length at NPC_ROSTER_BOUNDS.roster
+    const insertRes = await saveRoomNpcTrainerTransaction('NPC-1234', {
+      id: 'npc-brand-new',
+      name: 'Nuovo PNG',
+      title: 'Rivale',
+      rank: 'ace',
+      avatarUrl: `data:image/webp;base64,${'Z'.repeat(20_000)}`,
+      team: [],
+    });
+    expect(insertRes).toBe(true);
+    expect(storedRoom.npcRoster).toHaveLength(NPC_ROSTER_BOUNDS.roster);
+    expect(storedRoom.npcRoster?.[0].id).toBe('npc-brand-new');
+    expect('avatarUrl' in (storedRoom.npcRoster?.[0] ?? {})).toBe(false);
+  });
+
+  it('patchRoomMapTokenWithSheetTransaction normalizes npc_trainer mutations and rejects invalid NPCs', async () => {
+    const baseRoom = buildFreshRoomDocument({
+      roomCode: 'MAP-5678',
+      hostId: 'master-1',
+      trainerName: 'Master',
+      trainerRank: 'master',
+      defenseMode: 'videogame',
+      patchId: 'init-map-npc',
+      now: 1000,
+    });
+    const fullRoster: NpcTrainer[] = Array.from(
+      { length: NPC_ROSTER_BOUNDS.roster },
+      (_, idx) => ({
+        id: `npc-${idx}`,
+        name: `NPC ${idx}`,
+        title: 'Allenatore',
+        rank: 'rookie',
+        team: [],
+      }),
+    );
+    const mapState = createDefaultRoomMapState(1000);
+    const activeMapId = mapState.maps[0].id;
+    mapState.maps[0].tokens.push({
+      id: 'tok-npc-1',
+      kind: 'npc',
+      name: 'NPC Token',
+      affiliation: 'npc',
+      linkedNpcId: `npc-${NPC_ROSTER_BOUNDS.roster - 1}`,
+      x: 50,
+      y: 50,
+      size: 1,
+      currentHp: 5,
+      maxHp: 5,
+      movementCells: 3,
+      initiative: 2,
+      statuses: [],
+      color: '#f59e0b',
+    });
+
+    let storedRoom: RoomDocument = {
+      ...baseRoom,
+      npcRoster: fullRoster,
+      mapState,
+    };
+
+    const txUpdate = vi.fn((_ref: unknown, payload: Record<string, unknown>) => {
+      if (Array.isArray(payload.npcRoster)) {
+        storedRoom = {
+          ...storedRoom,
+          npcRoster: payload.npcRoster as NpcTrainer[],
+        };
+      }
+    });
+    firestoreMocks.runTransaction.mockImplementation(
+      async (
+        _db: unknown,
+        fn: (tx: {
+          get: () => Promise<{ exists: () => boolean; data: () => unknown }>;
+          update: typeof txUpdate;
+          set: ReturnType<typeof vi.fn>;
+        }) => Promise<unknown>,
+      ) =>
+        fn({
+          get: async () => ({
+            exists: () => true,
+            data: () => structuredClone(storedRoom),
+          }),
+          update: txUpdate,
+          set: vi.fn(),
+        }),
+    );
+
+    const masterActor = { role: 'master' as const, playerId: 'master-1' };
+
+    // 1) Invalid blank id aborts cleanly
+    const invalidRes = await patchRoomMapTokenWithSheetTransaction(
+      'MAP-5678',
+      activeMapId,
+      'tok-npc-1',
+      { name: 'Updated Token' },
+      {
+        kind: 'npc_trainer',
+        npc: {
+          id: '   ',
+          name: 'Blank',
+          title: 'Allenatore',
+          rank: 'standard',
+          team: [],
+        },
+      },
+      masterActor,
+      { publicOnly: true },
+    );
+    expect(invalidRes.ok).toBe(false);
+    expect(invalidRes.mapState).toBeNull();
+    expect(invalidRes.reason).toBeTruthy();
+    expect(txUpdate).not.toHaveBeenCalled();
+
+    // 2) Valid npc_trainer mutation normalizes payload and updates existing entry in place
+    const lastId = `npc-${NPC_ROSTER_BOUNDS.roster - 1}`;
+    const validRes = await patchRoomMapTokenWithSheetTransaction(
+      'MAP-5678',
+      activeMapId,
+      'tok-npc-1',
+      { name: 'Misty Token' },
+      {
+        kind: 'npc_trainer',
+        npc: {
+          id: ` ${lastId} `,
+          name: '  Misty  ',
+          title: '  Capopalestra  ',
+          rank: 'bogus' as NpcTrainer['rank'],
+          avatarUrl: 'https://external.example/misty.png',
+          team: [
+            {
+              ...makeDummyPokemon('starmie-1', 'Starmie'),
+              rank: 'starter',
+              attributes: {
+                strength: 2,
+                dexterity: 3,
+                vitality: 3,
+                special: 3,
+                insight: 2,
+              },
+              currentHp: 500,
+              currentWill: -4,
+            },
+          ],
+          ...({ injected: true } as Record<string, unknown>),
+        } as NpcTrainer,
+      },
+      masterActor,
+      { publicOnly: true },
+    );
+
+    expect(validRes.ok).toBe(true);
+    expect(txUpdate).toHaveBeenCalledTimes(1);
+    const updatedRoster = storedRoom.npcRoster ?? [];
+    expect(updatedRoster).toHaveLength(NPC_ROSTER_BOUNDS.roster);
+    const updatedEntry = updatedRoster[NPC_ROSTER_BOUNDS.roster - 1];
+    expect(updatedEntry.id).toBe(lastId);
+    expect(updatedEntry.name).toBe('Misty');
+    expect(updatedEntry.title).toBe('Capopalestra');
+    expect(updatedEntry.rank).toBe('standard');
+    expect('avatarUrl' in updatedEntry).toBe(false);
+    expect('injected' in updatedEntry).toBe(false);
+    expect(updatedEntry.team[0].currentHp).toBe(15);
+    expect(updatedEntry.team[0].currentWill).toBe(0);
+
+    // 3) New npc_trainer insert in full roster is capped at NPC_ROSTER_BOUNDS.roster
+    const insertRes = await patchRoomMapTokenWithSheetTransaction(
+      'MAP-5678',
+      activeMapId,
+      'tok-npc-1',
+      { name: 'New NPC Token' },
+      {
+        kind: 'npc_trainer',
+        npc: {
+          id: 'npc-map-new',
+          name: 'Giovanni',
+          title: 'Boss',
+          rank: 'master',
+          team: [],
+        },
+      },
+      masterActor,
+      { publicOnly: true },
+    );
+    expect(insertRes.ok).toBe(true);
+    expect(storedRoom.npcRoster).toHaveLength(NPC_ROSTER_BOUNDS.roster);
+    expect(storedRoom.npcRoster?.[0].id).toBe('npc-map-new');
   });
 });
 

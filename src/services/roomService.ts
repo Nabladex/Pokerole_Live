@@ -188,6 +188,7 @@ import {
   applyVitaminInRoomDoc,
   applyWithdrawPokemonInRoomDoc,
   areEntryAbilityPromptsAllowedForPlayerInRoomDoc,
+  NPC_ROSTER_BOUNDS,
   PLAYER_BOUNDS,
   clampNonNegativeBoundedInt,
   clampPercent,
@@ -229,6 +230,7 @@ import {
   normalizeBattlefieldState,
   normalizeMasterRequest,
   normalizeNpcRoster,
+  normalizeNpcTrainer,
   normalizePcBox,
   normalizePendingEntryAbilities,
   normalizePendingReaction,
@@ -6746,12 +6748,29 @@ export async function patchRoomMapTokenWithSheetTransaction(
       }
     } else if (sheetMutation.kind === 'npc_trainer') {
       const prevRoster = normalizeNpcRoster(doc.npcRoster);
-      const exists = prevRoster.some((n) => n.id === sheetMutation.npc.id);
-      const nextRoster = exists
-        ? prevRoster.map((n) =>
-            n.id === sheetMutation.npc.id ? sheetMutation.npc : n,
-          )
-        : [sheetMutation.npc, ...prevRoster];
+      const rawId =
+        typeof sheetMutation.npc?.id === 'string'
+          ? sheetMutation.npc.id.trim()
+          : '';
+      const existingNpc = rawId
+        ? prevRoster.find((n) => n.id === rawId)
+        : undefined;
+      const normalizedNpc = normalizeNpcTrainer(sheetMutation.npc, existingNpc);
+      if (!normalizedNpc) {
+        return {
+          ok: false,
+          mapState: null,
+          reason: 'PNG non valido.',
+        };
+      }
+      const exists = existingNpc !== undefined;
+      const nextRoster = (
+        exists
+          ? prevRoster.map((n) =>
+              n.id === normalizedNpc.id ? normalizedNpc : n,
+            )
+          : [normalizedNpc, ...prevRoster]
+      ).slice(0, NPC_ROSTER_BOUNDS.roster);
       sheetFields = { npcRoster: nextRoster };
       projectedNpcRoster = nextRoster;
     } else if (sheetMutation.kind === 'npc_pokemon') {
@@ -7819,10 +7838,16 @@ export async function saveRoomNpcTrainerTransaction(
     if (!snap.exists()) return false;
     const roomDoc = normalizeRoomDocument(snap.data() as RoomDocument);
     const prev = normalizeNpcRoster(roomDoc.npcRoster);
-    const exists = prev.some((n) => n.id === npc.id);
-    const next = exists
-      ? prev.map((n) => (n.id === npc.id ? npc : n))
-      : [npc, ...prev];
+    const rawId = typeof npc?.id === 'string' ? npc.id.trim() : '';
+    const existingNpc = rawId ? prev.find((n) => n.id === rawId) : undefined;
+    const normalizedNpc = normalizeNpcTrainer(npc, existingNpc);
+    if (!normalizedNpc) return false;
+    const exists = existingNpc !== undefined;
+    const next = (
+      exists
+        ? prev.map((n) => (n.id === normalizedNpc.id ? normalizedNpc : n))
+        : [normalizedNpc, ...prev]
+    ).slice(0, NPC_ROSTER_BOUNDS.roster);
     const now = Date.now();
     const projectedDoc: RoomDocument = {
       ...roomDoc,

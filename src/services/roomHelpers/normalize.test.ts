@@ -3,6 +3,7 @@ import { makeTestPokemon, makeTestRoomDoc } from '../firestoreTestHarness';
 import {
   applyContestStateInRoomDoc,
   applyMasterUpdatePlayerTrainerInRoomDoc,
+  NPC_ROSTER_BOUNDS,
   normalizeArenaState,
   normalizeCampaignJournalState,
   normalizeContestState,
@@ -19,6 +20,7 @@ import type { ContestState } from '../../types';
 import {
   MAX_NPC_NOTES_LENGTH,
   normalizeNpcRoster,
+  normalizeNpcTrainer,
   normalizePokemonInstance,
   normalizeRoomManualNewDayReport,
   normalizeStringIdArray,
@@ -1228,6 +1230,151 @@ describe('roomHelpers state normalizers', () => {
       expect(result[2].notes).toHaveLength(MAX_NPC_NOTES_LENGTH);
       expect('notes' in result[3]).toBe(false);
       expect('notes' in result[4]).toBe(false);
+    });
+  });
+
+  describe('normalizeNpcTrainer and normalizeNpcRoster hardening', () => {
+    it('returns null for non-plain objects or blank/non-string ids', () => {
+      expect(normalizeNpcTrainer(null)).toBeNull();
+      expect(normalizeNpcTrainer(undefined)).toBeNull();
+      expect(normalizeNpcTrainer('npc-1')).toBeNull();
+      expect(normalizeNpcTrainer(42)).toBeNull();
+      expect(normalizeNpcTrainer([])).toBeNull();
+      expect(normalizeNpcTrainer({ id: '' })).toBeNull();
+      expect(normalizeNpcTrainer({ id: '   ' })).toBeNull();
+      expect(normalizeNpcTrainer({ id: 123 })).toBeNull();
+    });
+
+    it('trims metadata, applies safe fallbacks, validates rank, sanitizes avatarUrl, and strips extra/non-finite fields', () => {
+      const validAvatar = 'data:image/webp;base64,UklGRh4AAABXRUJQVlA4TBEAAAAvAAAAAAfQ//73v/+BiOh/AAA=';
+      const oversizedAvatar = `data:image/webp;base64,${'A'.repeat(20_000)}`;
+
+      const normalized = normalizeNpcTrainer({
+        id: '  npc-gym-1  ',
+        name: '   ',
+        title: '   ',
+        rank: 'invalid-rank',
+        avatarUrl: 'https://example.com/brock.png',
+        notes: '  Leader di Plumbeopoli  ',
+        team: [],
+        extraInjected: 'malicious',
+        nonFiniteValue: Number.POSITIVE_INFINITY,
+      });
+
+      expect(normalized).not.toBeNull();
+      expect(normalized?.id).toBe('npc-gym-1');
+      expect(normalized?.name).toBe('PNG');
+      expect(normalized?.title).toBe('Allenatore');
+      expect(normalized?.rank).toBe('standard');
+      expect(normalized?.notes).toBe('Leader di Plumbeopoli');
+      expect('avatarUrl' in (normalized ?? {})).toBe(false);
+      expect('extraInjected' in (normalized ?? {})).toBe(false);
+      expect('nonFiniteValue' in (normalized ?? {})).toBe(false);
+
+      const protoRankNpc = normalizeNpcTrainer({
+        id: 'npc-proto-rank',
+        name: '  Sabrina  ',
+        title: '  Capopalestra  ',
+        rank: 'constructor',
+        avatarUrl: oversizedAvatar,
+        team: [],
+      });
+      expect(protoRankNpc?.name).toBe('Sabrina');
+      expect(protoRankNpc?.title).toBe('Capopalestra');
+      expect(protoRankNpc?.rank).toBe('standard');
+      expect('avatarUrl' in (protoRankNpc ?? {})).toBe(false);
+
+      const validNpc = normalizeNpcTrainer({
+        id: 'npc-valid',
+        name: '  Lance  ',
+        title: '  Campione  ',
+        rank: 'champion',
+        avatarUrl: `  ${validAvatar}  `,
+        team: [],
+      });
+      expect(validNpc?.rank).toBe('champion');
+      expect(validNpc?.avatarUrl).toBe(validAvatar);
+    });
+
+    it('normalizes and clamps team combat vitals against existingNpc and caps team size', () => {
+      const existingMember = {
+        ...makeTestPokemon('npc-mon-1', 'Onix'),
+        rank: 'starter' as const,
+        attributes: {
+          strength: 3,
+          dexterity: 2,
+          vitality: 3,
+          special: 1,
+          insight: 2,
+        },
+        currentHp: 5,
+        currentWill: 3,
+      };
+      const existingNpc = {
+        id: 'npc-brock',
+        name: 'Brock',
+        title: 'Capopalestra',
+        rank: 'standard' as const,
+        team: [existingMember],
+      };
+
+      const oversizedTeam = Array.from(
+        { length: NPC_ROSTER_BOUNDS.team + 5 },
+        (_, idx) => ({
+          ...makeTestPokemon(`npc-mon-${idx + 1}`, `Mon ${idx + 1}`),
+          rank: 'starter' as const,
+          attributes: {
+            strength: 2,
+            dexterity: 2,
+            vitality: 3,
+            special: 2,
+            insight: 2,
+          },
+          currentHp: idx === 0 ? 999 : -10,
+          currentWill: idx === 0 ? Number.NaN : 999,
+        }),
+      );
+
+      const normalized = normalizeNpcTrainer(
+        {
+          id: 'npc-brock',
+          name: 'Brock',
+          title: 'Capopalestra',
+          rank: 'standard',
+          team: [null, ...oversizedTeam],
+        },
+        existingNpc,
+      );
+
+      expect(normalized).not.toBeNull();
+      expect(normalized?.team).toHaveLength(NPC_ROSTER_BOUNDS.team);
+      // MAX_SPECIES_BASE_HP (12) + vitality (3) = 15 max HP bound; existingMember will = 3 on NaN
+      expect(normalized?.team[0].currentHp).toBe(15);
+      expect(normalized?.team[0].currentWill).toBe(3);
+      // Second member had negative HP and excessive Will
+      expect(normalized?.team[1].currentHp).toBe(0);
+      expect(normalized?.team[1].currentWill).toBe(5);
+    });
+
+    it('normalizeNpcRoster filters invalid/blank-id entries and caps roster length', () => {
+      const entries = [
+        null,
+        { id: '   ', name: 'Blank' },
+        ...Array.from({ length: NPC_ROSTER_BOUNDS.roster + 10 }, (_, idx) => ({
+          id: `npc-${idx}`,
+          name: `Trainer ${idx}`,
+          title: 'Allenatore',
+          rank: 'rookie',
+          team: [],
+        })),
+      ];
+
+      const roster = normalizeNpcRoster(entries);
+      expect(roster).toHaveLength(NPC_ROSTER_BOUNDS.roster);
+      expect(roster[0].id).toBe('npc-0');
+      expect(roster[NPC_ROSTER_BOUNDS.roster - 1].id).toBe(
+        `npc-${NPC_ROSTER_BOUNDS.roster - 1}`,
+      );
     });
   });
 
