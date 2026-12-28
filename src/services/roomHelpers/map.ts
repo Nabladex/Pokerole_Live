@@ -80,13 +80,7 @@ export function normalizeRoomMapAsset(
       ? obj.contentType
       : detectedContentType;
 
-  const actualByteSize = estimateDataUrlBytes(sanitizedDataUrl);
-  const byteSize =
-    typeof obj.byteSize === 'number' &&
-    Number.isFinite(obj.byteSize) &&
-    obj.byteSize > 0
-      ? Math.round(obj.byteSize)
-      : actualByteSize;
+  const byteSize = estimateDataUrlBytes(sanitizedDataUrl);
   const updatedAt =
     typeof obj.updatedAt === 'number' &&
     Number.isFinite(obj.updatedAt) &&
