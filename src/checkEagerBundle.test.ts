@@ -310,4 +310,62 @@ describe('scripts/check-eager-bundle.mjs build integrity checks', () => {
       'Forbidden eager domain / Firebase chunk detected in dist/index.html',
     );
   });
+
+  it('fails when an eager chunk contains non-shared engine content sentinels', () => {
+    const engineSentinels = [
+      ['ranks', 'const x = "ritmo-doricalco";'],
+      ['abilities', 'const x = "scudoprisma";'],
+      ['items', 'const x = "vitamin_same_type_stack";'],
+      ['leveling', 'const x = "Elettrorizzatore";'],
+      ['statuses', 'const x = "Stato non presente.";'],
+      ['transformations', 'const x = "terascoppio";'],
+    ] as const;
+
+    for (const [moduleName, jsContent] of engineSentinels) {
+      const distDir = createValidDistFixture({ jsContent });
+      const result = checker.checkBuildIntegrity(distDir);
+
+      expect(result.ok, `expected ${moduleName} sentinel to fail checkBuildIntegrity`).toBe(
+        false,
+      );
+      expect(result.errors.join('\n')).toContain(
+        'Forbidden content detected in eager JS assets',
+      );
+    }
+  });
+
+  it('fails when dist/index.html references a non-shared engine chunk name eagerly', () => {
+    for (const chunkFile of [
+      'ranks-abc123.js',
+      'abilities-abc123.js',
+      'items-abc123.js',
+      'leveling-abc123.js',
+      'statuses-abc123.js',
+      'transformations-abc123.js',
+    ]) {
+      const html = `<!doctype html>
+<html>
+  <head>
+    <script type="module" src="./assets/index-test.js"></script>
+    <link rel="modulepreload" crossorigin href="./assets/${chunkFile}" />
+    <link rel="stylesheet" href="./assets/index-test.css" />
+  </head>
+</html>`;
+      const distDir = createValidDistFixture({ indexHtml: html });
+      fs.writeFileSync(
+        path.join(distDir, 'assets', chunkFile),
+        'console.log("engine");',
+        'utf8',
+      );
+
+      const result = checker.checkBuildIntegrity(distDir);
+
+      expect(result.ok, `expected eager ${chunkFile} to fail checkBuildIntegrity`).toBe(
+        false,
+      );
+      expect(result.errors.join('\n')).toContain(
+        'Forbidden eager domain / Firebase chunk detected in dist/index.html',
+      );
+    }
+  });
 });

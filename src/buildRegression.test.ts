@@ -1,6 +1,10 @@
 import { describe, expect, it } from 'vitest';
 import appSrc from './App.tsx?raw';
 import itemsSrc from './engine/items.ts?raw';
+import rankConfigsSrc from './engine/rankConfigs.ts?raw';
+import sceneClockSrc from './engine/sceneClock.ts?raw';
+import trainerNormalizeSrc from './engine/trainerNormalize.ts?raw';
+import turnTrackerDefaultsSrc from './engine/turnTrackerDefaults.ts?raw';
 import navbarSrc from './components/Navbar.tsx?raw';
 import liveDialogSrc from './components/LiveRoomDialog.tsx?raw';
 import gameStoreSrc from './store/useGameStore.ts?raw';
@@ -76,6 +80,44 @@ describe('Eager bundle & direct-import regression guard', () => {
       /import\s+\{\s*STATUS_LABELS_IT\s*\}\s+from\s+['"]\.\/statuses['"]/,
     );
     expect(itemsSrc).not.toMatch(/from\s+['"]\.\/combat['"]/);
+  });
+
+  it('keeps engine-shared modules free of static imports from non-shared src/engine/ modules', () => {
+    const allowedEngineSharedSpecifiers = new Set([
+      './rankConfigs',
+      './trainerNormalize',
+      './sceneClock',
+      './turnTrackerDefaults',
+    ]);
+    const staticModuleRefRe =
+      /(?:^|\n)\s*(?:import|export)\s+(?!type\b)[^;]*?from\s+['"]([^'"]+)['"]|(?:^|\n)\s*import\s+['"]([^'"]+)['"]/g;
+
+    for (const [label, src] of [
+      ['src/engine/rankConfigs.ts', rankConfigsSrc],
+      ['src/engine/trainerNormalize.ts', trainerNormalizeSrc],
+      ['src/engine/sceneClock.ts', sceneClockSrc],
+      ['src/engine/turnTrackerDefaults.ts', turnTrackerDefaultsSrc],
+    ] as const) {
+      const staticSpecifiers = [...src.matchAll(staticModuleRefRe)]
+        .map((match) => match[1] ?? match[2])
+        .filter((specifier): specifier is string => Boolean(specifier));
+
+      for (const specifier of staticSpecifiers) {
+        const normalized = specifier.replace(/\.ts$/, '');
+        const isEngineInternal =
+          normalized === '.' ||
+          normalized.startsWith('./') ||
+          normalized === '../engine' ||
+          normalized.startsWith('../engine/');
+
+        if (isEngineInternal) {
+          expect(
+            allowedEngineSharedSpecifiers.has(normalized),
+            `${label} must not statically import non-shared engine module "${specifier}"`,
+          ).toBe(true);
+        }
+      }
+    }
   });
 
   it('verifies dist/index.html has no eager script or modulepreload for forbidden domain or Firebase chunks', () => {

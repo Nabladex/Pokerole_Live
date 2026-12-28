@@ -2,8 +2,7 @@ import {
   MAX_AVATAR_DATA_URL_BYTES,
   sanitizeImageUrl,
 } from '../utils/imageUrlSanitize';
-import { getRankConfig } from './rankConfigs';
-import { getTrainerAttributeCap } from './ranks';
+import { getRankConfig, getTrainerAttributeCap } from './rankConfigs';
 import type {
   PokedexTracker,
   PokemonEgg,

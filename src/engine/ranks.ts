@@ -26,9 +26,16 @@ import {
   RANK_CONFIGS,
   RANK_ORDER,
   getRankConfig,
+  getTrainerAttributeCap,
   type RankConfig,
 } from './rankConfigs';
-export { RANK_CONFIGS, RANK_ORDER, getRankConfig, type RankConfig };
+export {
+  RANK_CONFIGS,
+  RANK_ORDER,
+  getRankConfig,
+  getTrainerAttributeCap,
+  type RankConfig,
+};
 
 export const POKEROLE_NATURES_IT: readonly string[] = [
   'Allegra',
@@ -66,10 +73,6 @@ export function getNextRank(rank: RankId): RankId | null {
   const idx = getRankIndex(rank);
   if (idx < 0 || idx >= RANK_ORDER.length - 1) return null;
   return RANK_ORDER[idx + 1] ?? null;
-}
-
-export function getTrainerAttributeCap(rank?: RankId): number {
-  return 5 + getRankConfig(rank).attributeLimitBonus;
 }
 
 export const MAX_COMBAT_STAT = 10;
