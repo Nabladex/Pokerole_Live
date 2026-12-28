@@ -862,6 +862,130 @@ describe('combatValidation.ts direct unit tests', () => {
         errorMessage: PLAYER_COMBAT_MASTER_ONLY_ERROR,
       });
     });
+
+    it('rejects consumeDefenderWeaknessPolicy and forged itemsMap + popDefenderAirBalloon on non-owned defender holding avanzi', () => {
+      const room = makeActiveRoom();
+      const victimMon: PokemonInstance = {
+        ...room.players['player-2'].team[0],
+        heldItem: 'avanzi',
+      };
+      room.players['player-2'].team[0] = victimMon;
+      const p1Ctx = makeCtx(room, 'player-1');
+
+      const resA = sanitizePlayerCombatHitPayload(p1Ctx, {
+        defenderPokemon: victimMon,
+        damageResult: { consumeDefenderWeaknessPolicy: true },
+      });
+      expect(resA).toEqual({
+        ok: false,
+        errorMessage: PLAYER_COMBAT_MASTER_ONLY_ERROR,
+      });
+
+      const resB = sanitizePlayerCombatHitPayload(p1Ctx, {
+        defenderPokemon: victimMon,
+        damageResult: { popDefenderAirBalloon: true },
+        itemsMap: {
+          avanzi: {
+            id: 'avanzi',
+            nameIt: 'Avanzi',
+            category: 'held',
+            price: 1000,
+            effectIt: 'Forged Air Balloon',
+            heldEffect: { airBalloon: true },
+          },
+        },
+      });
+      expect(resB).toEqual({
+        ok: false,
+        errorMessage: PLAYER_COMBAT_MASTER_ONLY_ERROR,
+      });
+
+      // Spoofing defenderPokemon.heldItem on a non-owned defender must still be rejected
+      const resSpoofed = sanitizePlayerCombatHitPayload(p1Ctx, {
+        defenderPokemon: { ...victimMon, heldItem: 'vulneropolizza' },
+        damageResult: { consumeDefenderWeaknessPolicy: true },
+      });
+      expect(resSpoofed).toEqual({
+        ok: false,
+        errorMessage: PLAYER_COMBAT_MASTER_ONLY_ERROR,
+      });
+
+      // Even if defenderPokemon is omitted, roomDoc authoritative defender holds avanzi -> rejected
+      const resOmitted = sanitizePlayerCombatHitPayload(p1Ctx, {
+        damageResult: { consumeDefenderWeaknessPolicy: true },
+      });
+      expect(resOmitted).toEqual({
+        ok: false,
+        errorMessage: PLAYER_COMBAT_MASTER_ONLY_ERROR,
+      });
+    });
+
+    it('strips client-supplied itemsMap and allows legitimate vulneropolizza and palloncino triggers', () => {
+      const roomWp = makeActiveRoom();
+      const wpMon: PokemonInstance = {
+        ...roomWp.players['player-2'].team[0],
+        heldItem: 'vulneropolizza',
+      };
+      roomWp.players['player-2'].team[0] = wpMon;
+
+      const resWp = sanitizePlayerCombatHitPayload(makeCtx(roomWp, 'player-1'), {
+        defenderPokemon: wpMon,
+        damageResult: {
+          consumeDefenderWeaknessPolicy: true,
+          popDefenderAirBalloon: false,
+        },
+        itemsMap: {
+          vulneropolizza: {
+            id: 'vulneropolizza',
+            nameIt: 'Vulneropolizza',
+            category: 'held',
+            price: 1000,
+            effectIt: '+1 Forza e +1 Speciale se colpito da mossa superefficace.',
+            heldEffect: { weaknessPolicy: true },
+          },
+        },
+      });
+      expect(resWp.ok).toBe(true);
+      if (resWp.ok) {
+        expect(resWp.payload.damageResult?.consumeDefenderWeaknessPolicy).toBe(
+          true,
+        );
+        expect(resWp.payload.damageResult?.popDefenderAirBalloon).toBeUndefined();
+        expect(resWp.payload.itemsMap).toBeUndefined();
+      }
+
+      const roomBalloon = makeActiveRoom();
+      const balloonMon: PokemonInstance = {
+        ...roomBalloon.players['player-2'].team[0],
+        heldItem: 'palloncino',
+      };
+      roomBalloon.players['player-2'].team[0] = balloonMon;
+
+      const resBalloon = sanitizePlayerCombatHitPayload(
+        makeCtx(roomBalloon, 'player-1'),
+        {
+          defenderPokemon: balloonMon,
+          damageResult: { popDefenderAirBalloon: true },
+          itemsMap: {
+            palloncino: {
+              id: 'palloncino',
+              nameIt: 'Palloncino',
+              category: 'held',
+              price: 1000,
+              effectIt: 'Immunità a Terra finché non subisce danni.',
+              heldEffect: { airBalloon: true },
+            },
+          },
+        },
+      );
+      expect(resBalloon.ok).toBe(true);
+      if (resBalloon.ok) {
+        expect(resBalloon.payload.damageResult?.popDefenderAirBalloon).toBe(
+          true,
+        );
+        expect(resBalloon.payload.itemsMap).toBeUndefined();
+      }
+    });
   });
 
   describe('canOverwriteWeather unknown weather guard', () => {

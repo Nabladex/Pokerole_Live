@@ -1,3 +1,4 @@
+import { getHeldItemEffect } from '../../engine/heldItems';
 import { canOverwriteWeather } from '../../engine/weather';
 import type {
   ArenaState,
@@ -1306,6 +1307,7 @@ function sanitizePlayerDamageResult(
   raw: unknown,
   activeMoveId: string,
   ownsAttacker: boolean,
+  defenderHeldItem?: string,
 ):
   | { ok: true; damageResult: NonNullable<CombatHitResolutionPayload['damageResult']> }
   | { ok: false; errorMessage: string } {
@@ -1334,11 +1336,37 @@ function sanitizePlayerDamageResult(
       out.knockOffDefenderItem = true;
     }
   }
+  if (raw.popDefenderAirBalloon !== undefined) {
+    if (typeof raw.popDefenderAirBalloon !== 'boolean') {
+      return { ok: false, errorMessage: PLAYER_COMBAT_MASTER_ONLY_ERROR };
+    }
+    if (
+      raw.popDefenderAirBalloon &&
+      getHeldItemEffect(defenderHeldItem)?.airBalloon !== true
+    ) {
+      return { ok: false, errorMessage: PLAYER_COMBAT_MASTER_ONLY_ERROR };
+    }
+    if (raw.popDefenderAirBalloon) {
+      out.popDefenderAirBalloon = true;
+    }
+  }
+  if (raw.consumeDefenderWeaknessPolicy !== undefined) {
+    if (typeof raw.consumeDefenderWeaknessPolicy !== 'boolean') {
+      return { ok: false, errorMessage: PLAYER_COMBAT_MASTER_ONLY_ERROR };
+    }
+    if (
+      raw.consumeDefenderWeaknessPolicy &&
+      getHeldItemEffect(defenderHeldItem)?.weaknessPolicy !== true
+    ) {
+      return { ok: false, errorMessage: PLAYER_COMBAT_MASTER_ONLY_ERROR };
+    }
+    if (raw.consumeDefenderWeaknessPolicy) {
+      out.consumeDefenderWeaknessPolicy = true;
+    }
+  }
   const boolKeys = [
     'setDisguiseBroken',
     'setIceFaceBroken',
-    'popDefenderAirBalloon',
-    'consumeDefenderWeaknessPolicy',
     'defenderStatBoostsStacking',
     'triggerDefenderPivot',
   ] as const;
@@ -1797,6 +1825,21 @@ export function sanitizePlayerCombatHitPayload(
     return { ok: false, errorMessage: PLAYER_COMBAT_OWNERSHIP_ONLY_ERROR };
   }
 
+  let authoritativeDefenderHeldItem = sanitizedDefender?.heldItem;
+  if (!sanitizedDefender && context.roomDoc) {
+    const defenderSlotRefId =
+      (sanitizedAttackerSide ?? 'attacker') === 'attacker'
+        ? context.roomDoc.arena?.defenderId
+        : context.roomDoc.arena?.attackerId;
+    if (defenderSlotRefId) {
+      const combatants = buildRoomCombatants(context.roomDoc, context.playerId);
+      authoritativeDefenderHeldItem = resolveRoomCombatant(
+        combatants,
+        defenderSlotRefId,
+      )?.pokemon.heldItem;
+    }
+  }
+
   let sanitizedDamageResult:
     | CombatHitResolutionPayload['damageResult']
     | undefined;
@@ -1805,6 +1848,7 @@ export function sanitizePlayerCombatHitPayload(
       payload.damageResult,
       activeMoveId,
       effectiveOwnsActor,
+      authoritativeDefenderHeldItem,
     );
     if (!dmgRes.ok) {
       return dmgRes;
@@ -2004,18 +2048,9 @@ export function sanitizePlayerCombatHitPayload(
     sanitizedDefenderSpecies = payload.defenderSpecies;
   }
 
-  let sanitizedItemsMap: CombatHitResolutionPayload['itemsMap'];
-  if (payload.itemsMap !== undefined) {
-    if (
-      !isPlainObject(payload.itemsMap as unknown) ||
-      hasForbiddenPrototypeKeys(
-        payload.itemsMap as unknown as Record<string, unknown>,
-      )
-    ) {
-      return { ok: false, errorMessage: PLAYER_COMBAT_MASTER_ONLY_ERROR };
-    }
-    sanitizedItemsMap = payload.itemsMap;
-  }
+  // Strip client-supplied itemsMap on player combat hit payloads so untrusted
+  // clients cannot forge heldEffect definitions; built-in HELD_ITEM_EFFECTS
+  // and berry fallbacks remain authoritative.
 
   const sanitizedPayload: CombatHitResolutionPayload = {
     ...(sanitizedAttacker !== undefined
@@ -2094,9 +2129,6 @@ export function sanitizePlayerCombatHitPayload(
       : {}),
     ...(sanitizedAttackerSide !== undefined
       ? { attackerSide: sanitizedAttackerSide }
-      : {}),
-    ...(sanitizedItemsMap !== undefined
-      ? { itemsMap: sanitizedItemsMap }
       : {}),
   };
 

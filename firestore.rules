@@ -604,8 +604,7 @@ service cloud.firestore {
                   'weatherRoundsLeft',
                   'attackerStatChanges',
                   'defenderStatChanges',
-                  'attackerSide',
-                  'itemsMap'
+                  'attackerSide'
                 ])
                 && (
                   !('masterOverride' in payload.payload)
