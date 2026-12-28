@@ -523,6 +523,8 @@ function clearPendingIntentQueueState(): void {
 const INTENT_RETRY_BASE_DELAY_MS = 500;
 const INTENT_RETRY_MAX_DELAY_MS = 4000;
 let syncDebounceTimer: ReturnType<typeof setTimeout> | null = null;
+let localSyncRetryTimer: ReturnType<typeof setTimeout> | null = null;
+let localSyncRetryAttempt = 0;
 let reconnectRetryTimer: ReturnType<typeof setTimeout> | null = null;
 let reconnectRetryAttempt = 0;
 let listenerAttachedWithAuth = false;
@@ -550,6 +552,54 @@ function computeReconnectDelayMs(attempt: number): number {
   );
   const jitter = Math.floor(Math.random() * Math.min(500, exp * 0.25));
   return Math.min(RECONNECT_MAX_DELAY_MS, exp + jitter);
+}
+
+function cancelLocalSyncRetryTimer(options?: { resetAttempts?: boolean }): void {
+  if (localSyncRetryTimer !== null) {
+    clearTimeout(localSyncRetryTimer);
+    localSyncRetryTimer = null;
+  }
+  if (options?.resetAttempts) {
+    localSyncRetryAttempt = 0;
+  }
+}
+
+function scheduleLocalSyncRetry(
+  roomCode: string,
+  expectedSeq: number,
+  set: (partial: Partial<RoomStoreState>) => void,
+  get: () => RoomStoreState,
+): void {
+  cancelLocalSyncRetryTimer();
+  if (expectedSeq !== connectionSeq || isRestoringRoomSnapshot) return;
+  const cur = get();
+  if (
+    !cur.isOnline ||
+    cur.roomCode !== roomCode ||
+    !cur.hasHydratedRemoteSelf ||
+    unsubscribeRoom === null
+  ) {
+    return;
+  }
+
+  const delayMs = computeReconnectDelayMs(localSyncRetryAttempt);
+  localSyncRetryAttempt += 1;
+
+  localSyncRetryTimer = setTimeout(() => {
+    localSyncRetryTimer = null;
+    if (expectedSeq !== connectionSeq || isRestoringRoomSnapshot) return;
+    const latest = get();
+    if (
+      !latest.isOnline ||
+      latest.roomCode !== roomCode ||
+      !latest.hasHydratedRemoteSelf ||
+      unsubscribeRoom === null ||
+      (!hasPendingLocalSync && dirtyLocalFields.size === 0)
+    ) {
+      return;
+    }
+    void flushPendingLocalSync(get, set);
+  }, delayMs);
 }
 
 const dirtyLocalFields = new Set<PlayerSyncDataField>();
@@ -652,6 +702,7 @@ function getProtectedLocalFields(
 function hasPendingOrInFlightLocalSync(): boolean {
   return (
     syncDebounceTimer !== null ||
+    localSyncRetryTimer !== null ||
     hasPendingLocalSync ||
     dirtyLocalFields.size > 0 ||
     inFlightLocalFields.size > 0 ||
@@ -755,6 +806,7 @@ function cancelPendingLocalSync(options?: { clearDirty?: boolean }): void {
     clearTimeout(syncDebounceTimer);
     syncDebounceTimer = null;
   }
+  cancelLocalSyncRetryTimer({ resetAttempts: options?.clearDirty });
   if (options?.clearDirty) {
     dirtyLocalFields.clear();
     inFlightLocalFields.clear();
@@ -831,6 +883,7 @@ async function flushPendingLocalSync(
 
   const hasQueuedWork =
     syncDebounceTimer !== null ||
+    localSyncRetryTimer !== null ||
     hasPendingLocalSync ||
     dirtyLocalFields.size > 0;
   if (!hasQueuedWork) {
@@ -841,6 +894,7 @@ async function flushPendingLocalSync(
     clearTimeout(syncDebounceTimer);
     syncDebounceTimer = null;
   }
+  cancelLocalSyncRetryTimer();
 
   const roomState = get();
   const targetRoomCode = roomState.roomCode;
@@ -849,6 +903,7 @@ async function flushPendingLocalSync(
     !roomState.hasHydratedRemoteSelf ||
     roomState.roomDoc === null
   ) {
+    cancelLocalSyncRetryTimer({ resetAttempts: true });
     dirtyLocalFields.clear();
     inFlightLocalFields.clear();
     hasPendingLocalSync = false;
@@ -897,6 +952,7 @@ async function flushPendingLocalSync(
     diffBaseline,
   );
   if (Object.keys(diffFields).length === 0) {
+    cancelLocalSyncRetryTimer({ resetAttempts: true });
     return { ok: true };
   }
 
@@ -906,6 +962,7 @@ async function flushPendingLocalSync(
     inFlightLocalFields.add(field);
   }
 
+  const flushSeq = connectionSeq;
   const expectedLastPatchId =
     lastSentSelfSnapshot?.lastPatchId ?? previousRemote.lastPatchId;
   const allowLegacyRootSelfMigration =
@@ -931,6 +988,7 @@ async function flushPendingLocalSync(
         },
       );
       if (get().roomCode === targetRoomCode) {
+        cancelLocalSyncRetryTimer({ resetAttempts: true });
         if (allowLegacyRootSelfMigration) {
           latestRemoteSelfSource = 'players';
         }
@@ -983,6 +1041,27 @@ async function flushPendingLocalSync(
           }
           lastSentSelfSnapshot = nextSentBaseline;
         }
+
+        const latestRoomState = get();
+        const canRestoreConnected = Boolean(
+          !options?.silentStatusUpdate &&
+            !options?.allowWhileDisconnecting &&
+            flushSeq === connectionSeq &&
+            latestRoomState.roomCode === targetRoomCode &&
+            latestRoomState.status === 'reconnecting' &&
+            latestRoomState.isOnline &&
+            !latestRoomState.isFromCache &&
+            latestRoomState.roomDoc !== null &&
+            unsubscribeRoom !== null &&
+            listenerAttachedWithAuth &&
+            Boolean(getCurrentAuthUid()),
+        );
+        if (canRestoreConnected) {
+          set({
+            status: 'connected',
+            errorMessage: null,
+          });
+        }
       }
       return { ok: true };
     } catch (err) {
@@ -991,6 +1070,7 @@ async function flushPendingLocalSync(
       if (get().roomCode === targetRoomCode) {
         if (isNonRetryableLocalSyncError(err)) {
           cancelReconnectRetryTimer({ resetAttempts: true });
+          cancelLocalSyncRetryTimer({ resetAttempts: true });
           if (!options?.silentStatusUpdate) {
             set({ errorMessage: errorText });
           }
@@ -1004,6 +1084,9 @@ async function flushPendingLocalSync(
               status: 'reconnecting',
               errorMessage: errorText,
             });
+          }
+          if (!options?.allowWhileDisconnecting) {
+            scheduleLocalSyncRetry(targetRoomCode, flushSeq, set, get);
           }
         }
       }
@@ -1773,6 +1856,7 @@ function attachRoomListeners(
       clearTimeout(syncDebounceTimer);
       syncDebounceTimer = null;
     }
+    cancelLocalSyncRetryTimer();
 
     if (!get().isOnline || unsubscribeRoom === null) {
       return;
@@ -2253,6 +2337,7 @@ export function createLiveRoomRuntimeActions(
         const cur = get();
         if (!online) {
           cancelReconnectRetryTimer();
+          cancelLocalSyncRetryTimer();
           const nextStatus: RoomConnectionStatus =
             cur.roomCode &&
             (cur.status === 'connected' || cur.status === 'reconnecting')
@@ -2282,6 +2367,7 @@ export function createLiveRoomRuntimeActions(
 
         if (canBeConnected) {
           cancelReconnectRetryTimer({ resetAttempts: true });
+          cancelLocalSyncRetryTimer({ resetAttempts: true });
           set({ isOnline: true, status: 'connected' });
           if (
             cur.hasHydratedRemoteSelf &&
