@@ -13,6 +13,11 @@ import {
   User as UserIcon,
 } from 'lucide-react';
 import {
+  formatLocalizedNumber,
+  getLocalizedTypeLabel,
+  useI18n,
+} from '../../i18n';
+import {
   formatCoordLabel,
   getVisibleMapHotspots,
   getVisibleSortedInitiativeTokens,
@@ -31,9 +36,11 @@ import type {
 import { PokemonSprite } from '../PokemonSprite';
 import { FileUploadButton } from '../ui/FileUploadButton';
 import { FormField } from '../ui/FormField';
-import { HOTSPOT_KIND_META } from './hotspotMeta';
+import { getHotspotKindLabel, getHotspotKindMeta } from './hotspotMeta';
 import { MapToggleButton } from './MapToggleButton';
 import {
+  getLocalizedTokenStatusBadge,
+  getLocalizedTokenStatusName,
   resolveTokenSheetTarget,
   type ResolvedTokenView,
 } from './tokenSheetResolver';
@@ -163,6 +170,7 @@ export const MapSidebar = memo(function MapSidebar({
   onAddHotspot,
   onEditHotspot,
 }: MapSidebarProps) {
+  const { lang, t } = useI18n();
   const [avatarBusy, setAvatarBusy] = useState(false);
   const [avatarError, setAvatarError] = useState<{
     tokenId: string;
@@ -251,14 +259,14 @@ export const MapSidebar = memo(function MapSidebar({
 
   return (
     <aside
-      aria-label="Dettagli Token, Punti Interattivi e Iniziativa"
+      aria-label={t('map.sidebar.asideAria')}
       className="flex flex-col gap-3"
     >
       {/* TOKEN SELEZIONATO */}
       <section className="overflow-hidden rounded-[12px] border-2 border-[var(--pr-border-strong)] bg-[var(--pr-surface)] shadow-sm">
         <header className="flex items-center justify-between bg-[#267D73] px-3 py-1.5 text-white">
           <h3 className="font-display text-xs font-extrabold uppercase tracking-wider">
-            Token Selezionato
+            {t('map.sidebar.selectedTokenTitle')}
           </h3>
           {selectedToken && (
             <span className="font-mono-num rounded bg-black/25 px-1.5 py-0.5 text-[10px] font-bold">
@@ -319,7 +327,7 @@ export const MapSidebar = memo(function MapSidebar({
                           message:
                             err instanceof Error
                               ? err.message
-                              : 'Impossibile caricare la foto del token.',
+                              : t('map.sidebar.avatarUploadError'),
                         });
                       } finally {
                         setAvatarBusy(false);
@@ -327,10 +335,10 @@ export const MapSidebar = memo(function MapSidebar({
                     }}
                     title={
                       resolvedSelected?.linkType === 'trainer'
-                        ? 'Carica foto (sincronizza Scheda + Token)'
-                        : 'Carica foto token'
+                        ? t('map.sidebar.uploadAvatarTrainerTitle')
+                        : t('map.sidebar.uploadAvatarTitle')
                     }
-                    aria-label="Carica foto token"
+                    aria-label={t('map.sidebar.uploadAvatarTitle')}
                     className="absolute -bottom-1 -right-1 flex h-6 w-6 items-center justify-center rounded-full border-2 border-white bg-[#3C3C3B] text-white shadow hover:bg-[#267D73] disabled:opacity-50"
                   >
                     <Camera className="h-3 w-3" aria-hidden="true" />
@@ -345,18 +353,18 @@ export const MapSidebar = memo(function MapSidebar({
                   </p>
                   {displayPrimaryType && (
                     <span className="rounded bg-[var(--pr-accent-gold)] px-1.5 py-0.5 text-[9px] font-extrabold uppercase text-[var(--pr-on-gold)]">
-                      {displayPrimaryType}
+                      {getLocalizedTypeLabel(displayPrimaryType, lang)}
                     </span>
                   )}
                 </div>
                 <p className="text-[11px] text-[var(--pr-text-muted)]">
                   {selectedToken.affiliation === 'ally'
-                    ? 'Alleato'
+                    ? t('map.sidebar.affiliation.ally')
                     : selectedToken.affiliation === 'wild'
-                      ? 'Selvatico'
+                      ? t('map.sidebar.affiliation.wild')
                       : selectedToken.affiliation === 'enemy'
-                        ? 'Nemico'
-                        : 'PNG'}
+                        ? t('map.sidebar.affiliation.enemy')
+                        : t('map.sidebar.affiliation.npc')}
                   {resolvedSelected?.ownerName || selectedToken.ownerName
                     ? ` · ${resolvedSelected?.ownerName || selectedToken.ownerName}`
                     : ''}
@@ -375,7 +383,9 @@ export const MapSidebar = memo(function MapSidebar({
                     }`}
                   >
                     <Link2 className="h-2.5 w-2.5" aria-hidden="true" />
-                    {resolvedSelected.isLinked ? resolvedSelected.linkLabel : 'Token libero'}
+                    {resolvedSelected.isLinked
+                      ? resolvedSelected.linkLabel
+                      : t('map.token.freeLinkLabel')}
                   </span>
                 )}
               </div>
@@ -388,7 +398,7 @@ export const MapSidebar = memo(function MapSidebar({
                   htmlFor="token-sheet-link-select"
                   className="block text-[10px] font-bold uppercase tracking-wider text-[var(--pr-text-muted)]"
                 >
-                  Collega a Scheda (Roll20)
+                  {t('map.sidebar.linkSheetLabel')}
                 </label>
                 <select
                   id="token-sheet-link-select"
@@ -398,18 +408,20 @@ export const MapSidebar = memo(function MapSidebar({
                   }
                   className="pr-input py-1 text-[11px]"
                 >
-                  <option value="">— Nessun collegamento (libero) —</option>
-                  <optgroup label="Allenatori">
+                  <option value="">{t('map.sidebar.linkSheetNone')}</option>
+                  <optgroup label={t('map.sidebar.linkGroupTrainers')}>
                     {playersForLibrary.map((pl) => (
                       <option
                         key={`trainer:${pl.playerId}`}
                         value={`trainer:${pl.playerId}`}
                       >
-                        Allenatore: {pl.trainerName}
+                        {t('map.sidebar.linkOptionTrainer', {
+                          name: pl.trainerName,
+                        })}
                       </option>
                     ))}
                   </optgroup>
-                  <optgroup label="Pokémon in Squadra">
+                  <optgroup label={t('map.sidebar.linkGroupTeamPokemon')}>
                     {playersForLibrary.flatMap((pl) =>
                       pl.team.map((pkmn) => {
                         const refVal = isRoomLive
@@ -427,7 +439,7 @@ export const MapSidebar = memo(function MapSidebar({
                     )}
                   </optgroup>
                   {wildRoster.length > 0 && (
-                    <optgroup label="Selvatici">
+                    <optgroup label={t('map.sidebar.linkGroupWild')}>
                       {wildRoster.map((pkmn) => {
                         const refVal = isRoomLive
                           ? `wild:${pkmn.instanceId}`
@@ -437,23 +449,25 @@ export const MapSidebar = memo(function MapSidebar({
                             key={`pokemon:${refVal}`}
                             value={`pokemon:${refVal}`}
                           >
-                            {pkmn.nickname} (Selvatico)
+                            {t('map.sidebar.linkOptionWild', {
+                              name: pkmn.nickname,
+                            })}
                           </option>
                         );
                       })}
                     </optgroup>
                   )}
                   {npcRoster.length > 0 && (
-                    <optgroup label="PNG">
+                    <optgroup label={t('map.sidebar.linkGroupNpcs')}>
                       {npcRoster.map((npc) => (
                         <option key={`npc:${npc.id}`} value={`npc:${npc.id}`}>
-                          PNG: {npc.name}
+                          {t('map.sidebar.linkOptionNpc', { name: npc.name })}
                         </option>
                       ))}
                     </optgroup>
                   )}
                   {npcRoster.some((n) => (n.team ?? []).length > 0) && (
-                    <optgroup label="Pokémon PNG">
+                    <optgroup label={t('map.sidebar.linkGroupNpcPokemon')}>
                       {npcRoster.flatMap((npc) =>
                         (npc.team ?? []).map((pkmn) => {
                           const refVal = `npc:${npc.id}:${pkmn.instanceId}`;
@@ -476,13 +490,15 @@ export const MapSidebar = memo(function MapSidebar({
             {/* Barra 1: PS Attuali */}
             {maskSelectedDetails ? (
               <div className="rounded-lg border border-[var(--pr-border)] bg-[var(--pr-surface-alt)] px-2.5 py-2 text-[11px] font-semibold text-[var(--pr-text-muted)]">
-                PS, PV e statistiche nascosti dal Master.
+                {t('map.sidebar.maskedDetails')}
               </div>
             ) : (
               <>
                 <div className="space-y-1">
                   <div className="flex items-center justify-between text-[11px] font-bold">
-                    <span className="text-[var(--pr-text-muted)]">PS Attuali</span>
+                    <span className="text-[var(--pr-text-muted)]">
+                      {t('map.sidebar.currentHp')}
+                    </span>
                     <span className="font-mono-num text-[var(--pr-text)]">
                       {displayHp} / {displayMaxHp}
                     </span>
@@ -509,7 +525,7 @@ export const MapSidebar = memo(function MapSidebar({
                         className="inline-flex min-h-7 items-center justify-center gap-1 rounded-lg bg-[#B82525] text-[11px] font-extrabold text-white hover:bg-[#8C1818]"
                       >
                         <Minus className="h-3 w-3" aria-hidden="true" />
-                        <span>1 PS</span>
+                        <span>{t('map.sidebar.oneHp')}</span>
                       </button>
                       <button
                         type="button"
@@ -517,7 +533,7 @@ export const MapSidebar = memo(function MapSidebar({
                         className="inline-flex min-h-7 items-center justify-center gap-1 rounded-lg bg-[#1E6B40] text-[11px] font-extrabold text-white hover:opacity-90"
                       >
                         <Plus className="h-3 w-3" aria-hidden="true" />
-                        <span>1 PS</span>
+                        <span>{t('map.sidebar.oneHp')}</span>
                       </button>
                     </div>
                   )}
@@ -527,7 +543,9 @@ export const MapSidebar = memo(function MapSidebar({
                 {hasWillBar && (
                   <div className="space-y-1">
                     <div className="flex items-center justify-between text-[11px] font-bold">
-                      <span className="text-[var(--pr-text-muted)]">PV (Volontà)</span>
+                      <span className="text-[var(--pr-text-muted)]">
+                        {t('map.sidebar.currentWill')}
+                      </span>
                       <span className="font-mono-num text-[var(--pr-text)]">
                         {displayWill ?? displayMaxWill} / {displayMaxWill}
                       </span>
@@ -546,7 +564,7 @@ export const MapSidebar = memo(function MapSidebar({
                           className="inline-flex min-h-7 items-center justify-center gap-1 rounded-lg border border-[#38B6C9]/60 bg-[#38B6C9]/15 text-[11px] font-extrabold text-[var(--pr-text)] hover:bg-[#38B6C9]/25"
                         >
                           <Minus className="h-3 w-3" aria-hidden="true" />
-                          <span>1 PV</span>
+                          <span>{t('map.sidebar.oneWill')}</span>
                         </button>
                         <button
                           type="button"
@@ -554,7 +572,7 @@ export const MapSidebar = memo(function MapSidebar({
                           className="inline-flex min-h-7 items-center justify-center gap-1 rounded-lg border border-[#38B6C9]/60 bg-[#38B6C9]/15 text-[11px] font-extrabold text-[var(--pr-text)] hover:bg-[#38B6C9]/25"
                         >
                           <Plus className="h-3 w-3" aria-hidden="true" />
-                          <span>1 PV</span>
+                          <span>{t('map.sidebar.oneWill')}</span>
                         </button>
                       </div>
                     )}
@@ -586,17 +604,23 @@ export const MapSidebar = memo(function MapSidebar({
             <div className="grid grid-cols-2 gap-1.5 text-center">
               <div className="rounded-lg border border-[var(--pr-border)] bg-[var(--pr-surface-alt)] px-2 py-1">
                 <p className="text-[10px] font-semibold text-[var(--pr-text-muted)]">
-                  Movimento
+                  {t('map.sidebar.movement')}
                 </p>
                 <p className="font-mono-num text-[11px] font-extrabold text-[var(--pr-text)]">
-                  {selectedToken.movementCells} cas. (
-                  {(selectedToken.movementCells * scene.metersPerCell).toFixed(1)} m)
+                  {t('map.sidebar.movementValue', {
+                    cells: selectedToken.movementCells,
+                    meters: formatLocalizedNumber(
+                      selectedToken.movementCells * scene.metersPerCell,
+                      { minimumFractionDigits: 1, maximumFractionDigits: 1 },
+                      lang,
+                    ),
+                  })}
                 </p>
               </div>
               <div className="rounded-lg border border-[var(--pr-border)] bg-[var(--pr-surface-alt)] px-2 py-1">
                 {canEditSelected ? (
                   <FormField
-                    label="Iniziativa"
+                    label={t('map.sidebar.initiative')}
                     labelClassName="block text-[10px] font-semibold text-[var(--pr-text-muted)]"
                     noWrapper
                   >
@@ -617,7 +641,7 @@ export const MapSidebar = memo(function MapSidebar({
                 ) : (
                   <>
                     <p className="text-[10px] font-semibold text-[var(--pr-text-muted)]">
-                      Iniziativa
+                      {t('map.sidebar.initiative')}
                     </p>
                     <p className="font-mono-num text-[11px] font-extrabold text-[var(--pr-text)]">
                       {selectedToken.initiative}
@@ -631,7 +655,7 @@ export const MapSidebar = memo(function MapSidebar({
             {canEditSelected && (
               <div className="space-y-1">
                 <p className="text-[10px] font-bold uppercase tracking-wider text-[var(--pr-text-muted)]">
-                  Anelli di Stato
+                  {t('map.sidebar.statusRings')}
                 </p>
                 <div className="flex flex-wrap gap-1">
                   {STATUS_BADGES.map((st) => {
@@ -640,6 +664,7 @@ export const MapSidebar = memo(function MapSidebar({
                       <MapToggleButton
                         key={st.id}
                         pressed={active}
+                        title={getLocalizedTokenStatusName(st.id, lang)}
                         onClick={() => onToggleTokenStatus(selectedToken, st.id)}
                         className="rounded px-1.5 py-0.5 text-[10px] font-extrabold transition-colors"
                         activeClassName="border border-transparent ring-2 ring-[var(--pr-border-strong)]"
@@ -650,7 +675,7 @@ export const MapSidebar = memo(function MapSidebar({
                             : undefined
                         }
                       >
-                        {st.id}
+                        {getLocalizedTokenStatusBadge(st.id, lang)}
                       </MapToggleButton>
                     );
                   })}
@@ -659,7 +684,7 @@ export const MapSidebar = memo(function MapSidebar({
                     onClick={() => onClearTokenStatuses(selectedToken)}
                     className="pr-btn-compact rounded border border-[var(--pr-border-strong)] bg-[var(--pr-surface-alt)] px-1.5 py-0.5 text-[10px] font-bold text-[var(--pr-text)] hover:bg-[var(--pr-surface-hover)]"
                   >
-                    Pulisci
+                    {t('map.sidebar.clearStatuses')}
                   </button>
                 </div>
               </div>
@@ -674,12 +699,11 @@ export const MapSidebar = memo(function MapSidebar({
               >
                 <ExternalLink className="h-3.5 w-3.5" aria-hidden="true" />
                 <span>
-                  Apri Scheda{' '}
                   {resolvedSelected.linkType === 'trainer'
-                    ? 'Allenatore'
+                    ? t('map.sidebar.openTrainerSheet')
                     : resolvedSelected.linkType === 'npc'
-                      ? 'PNG'
-                      : 'Pokémon'}
+                      ? t('map.sidebar.openNpcSheet')
+                      : t('map.sidebar.openPokemonSheet')}
                 </span>
               </button>
             )}
@@ -689,7 +713,7 @@ export const MapSidebar = memo(function MapSidebar({
               <div className="space-y-1.5 rounded-lg border border-[var(--pr-border)] bg-[var(--pr-surface-alt)] p-2">
                 <div className="flex items-center justify-between gap-2">
                   <span className="text-[10px] font-bold uppercase tracking-wider text-[var(--pr-text-muted)]">
-                    Taglia
+                    {t('map.sidebar.size')}
                   </span>
                   <div className="flex gap-1">
                     {([1, 1.5, 2] as const).map((sz) => (
@@ -708,7 +732,7 @@ export const MapSidebar = memo(function MapSidebar({
                 </div>
                 <div className="flex items-center justify-between gap-2">
                   <span className="text-[10px] font-bold uppercase tracking-wider text-[var(--pr-text-muted)]">
-                    Aura
+                    {t('map.sidebar.aura')}
                   </span>
                   <div className="flex items-center gap-1">
                     {([0, 1, 2, 3] as const).map((rad) => (
@@ -728,7 +752,9 @@ export const MapSidebar = memo(function MapSidebar({
                         activeClassName="bg-[#267D73] text-white"
                         inactiveClassName="bg-[var(--pr-surface)] text-[var(--pr-text)]"
                       >
-                        {rad === 0 ? 'Off' : `${rad}c`}
+                        {rad === 0
+                          ? t('map.sidebar.auraOff')
+                          : t('map.sidebar.auraCells', { count: rad })}
                       </MapToggleButton>
                     ))}
                   </div>
@@ -739,7 +765,7 @@ export const MapSidebar = memo(function MapSidebar({
                       <MapToggleButton
                         key={c}
                         pressed={(selectedToken.auraColor || AURA_COLORS[0]) === c}
-                        aria-label={`Colore aura ${c}`}
+                        aria-label={t('map.sidebar.auraColorAria', { color: c })}
                         onClick={() =>
                           onPatchToken(selectedToken.id, { auraColor: c })
                         }
@@ -775,12 +801,12 @@ export const MapSidebar = memo(function MapSidebar({
                     {selectedToken.hiddenFromPlayers ? (
                       <>
                         <Eye className="h-3.5 w-3.5" aria-hidden="true" />
-                        <span>Mostra</span>
+                        <span>{t('map.sidebar.showToken')}</span>
                       </>
                     ) : (
                       <>
                         <EyeOff className="h-3.5 w-3.5" aria-hidden="true" />
-                        <span>Nascondi</span>
+                        <span>{t('map.sidebar.hideToken')}</span>
                       </>
                     )}
                   </button>
@@ -788,8 +814,8 @@ export const MapSidebar = memo(function MapSidebar({
                 {isMaster && (
                   <button
                     type="button"
-                    title="Duplica token sulla mappa"
-                    aria-label="Duplica token"
+                    title={t('map.sidebar.duplicateTokenTitle')}
+                    aria-label={t('map.sidebar.duplicateTokenAria')}
                     onClick={() => onDuplicateToken(selectedToken)}
                     className="inline-flex min-h-8 items-center justify-center gap-1 rounded-lg border border-[var(--pr-border-strong)] bg-[var(--pr-surface-alt)] px-2 text-[11px] font-bold text-[var(--pr-text)] hover:bg-[var(--pr-surface-hover)]"
                   >
@@ -802,14 +828,14 @@ export const MapSidebar = memo(function MapSidebar({
                   className="inline-flex min-h-8 items-center justify-center gap-1 rounded-lg border border-[var(--pr-accent-crimson)]/45 bg-[var(--pr-chip-crimson-bg)] px-2.5 text-[11px] font-bold text-[var(--pr-accent-crimson-text)] hover:bg-[var(--pr-accent-crimson)]/20"
                 >
                   <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
-                  <span>Rimuovi</span>
+                  <span>{t('map.sidebar.removeToken')}</span>
                 </button>
               </div>
             )}
           </div>
         ) : (
           <p className="p-3 text-center text-xs text-[var(--pr-text-muted)]">
-            Nessun token selezionato. Clicca un token sulla mappa o aggiungine uno dalla libreria.
+            {t('map.sidebar.noTokenSelected')}
           </p>
         )}
       </section>
@@ -819,13 +845,13 @@ export const MapSidebar = memo(function MapSidebar({
         <header className="flex items-center justify-between bg-[#3C3C3B] px-3 py-1.5 text-white">
           <h3 className="font-display flex items-center gap-1.5 text-xs font-extrabold uppercase tracking-wider">
             <MapPin className="h-3.5 w-3.5 text-[#F9EAC7]" aria-hidden="true" />
-            <span>Punti Interattivi</span>
+            <span>{t('map.sidebar.hotspotsTitle')}</span>
           </h3>
           {isMaster && (
             <button
               type="button"
               onClick={onAddHotspot}
-              aria-label="Aggiungi punto interattivo"
+              aria-label={t('map.sidebar.addHotspotAria')}
               className="inline-flex h-6 w-6 items-center justify-center rounded bg-white/15 text-white hover:bg-white/30"
             >
               <Plus className="h-3.5 w-3.5" aria-hidden="true" />
@@ -835,11 +861,12 @@ export const MapSidebar = memo(function MapSidebar({
         <div className="max-h-44 space-y-1 overflow-y-auto p-2">
           {visibleHotspots.length === 0 ? (
             <p className="py-1 text-center text-[11px] text-[var(--pr-text-muted)]">
-              Nessun punto interattivo su questa mappa.
+              {t('map.sidebar.noHotspots')}
             </p>
           ) : (
             visibleHotspots.map((hs) => {
-              const meta = HOTSPOT_KIND_META[hs.kind] ?? HOTSPOT_KIND_META.info;
+              const meta = getHotspotKindMeta(hs.kind);
+              const kindLabel = getHotspotKindLabel(hs.kind, lang);
               const HIcon = meta.icon;
               return (
                 <div
@@ -848,6 +875,7 @@ export const MapSidebar = memo(function MapSidebar({
                 >
                   <button
                     type="button"
+                    title={kindLabel}
                     onClick={() => onClickHotspot(hs)}
                     className="flex min-h-6 min-w-0 flex-1 items-center gap-1.5 text-left hover:underline"
                   >
@@ -873,7 +901,7 @@ export const MapSidebar = memo(function MapSidebar({
                       onClick={() => onEditHotspot(hs)}
                       className="pr-btn-compact px-1.5 text-[10px] font-bold text-[var(--pr-text-muted)] hover:text-[var(--pr-text)]"
                     >
-                      Mod.
+                      {t('map.sidebar.editHotspotShort')}
                     </button>
                   )}
                 </div>
@@ -887,14 +915,16 @@ export const MapSidebar = memo(function MapSidebar({
       <section className="overflow-hidden rounded-[12px] border-2 border-[var(--pr-border-strong)] bg-[var(--pr-surface)] shadow-sm">
         <header className="flex items-center justify-between bg-[#3C3C3B] px-3 py-1.5 text-white">
           <h3 className="font-display text-xs font-extrabold uppercase tracking-wider">
-            Ordine Iniziativa
+            {t('map.sidebar.initiativeOrderTitle')}
           </h3>
-          <span className="text-[10px] text-[#F9EAC7]">Des + Allerta</span>
+          <span className="text-[10px] text-[#F9EAC7]">
+            {t('map.sidebar.initiativeFormula')}
+          </span>
         </header>
         <div className="max-h-48 space-y-1 overflow-y-auto p-2">
           {sortedInitiative.length === 0 ? (
             <p className="py-1 text-center text-[11px] text-[var(--pr-text-muted)]">
-              Aggiungi dei token per tracciare l’ordine dei turni.
+              {t('map.sidebar.noInitiativeTokens')}
             </p>
           ) : (
             sortedInitiative.map((tok) => {
@@ -951,7 +981,9 @@ export const MapSidebar = memo(function MapSidebar({
                           className="h-3 w-3 shrink-0 text-[var(--pr-accent-gold)]"
                           aria-hidden="true"
                         />
-                        <span className="sr-only">Nascosto ai giocatori</span>
+                        <span className="sr-only">
+                          {t('map.sidebar.hiddenFromPlayers')}
+                        </span>
                       </>
                     )}
                   </span>
@@ -969,13 +1001,15 @@ export const MapSidebar = memo(function MapSidebar({
       <section className="overflow-hidden rounded-[12px] border-2 border-[var(--pr-border-strong)] bg-[var(--pr-surface)] shadow-sm">
         <header className="flex items-center justify-between bg-[#3C3C3B] px-3 py-1.5 text-white">
           <h3 className="font-display text-xs font-extrabold uppercase tracking-wider">
-            {isMaster ? 'Libreria Token (Master)' : 'I Miei Token'}
+            {isMaster
+              ? t('map.sidebar.tokenLibraryMasterTitle')
+              : t('map.sidebar.myTokensTitle')}
           </h3>
           {isMaster && (
             <button
               type="button"
               onClick={onAddGenericToken}
-              aria-label="Aggiungi token generico"
+              aria-label={t('map.sidebar.addGenericTokenAria')}
               className="inline-flex h-6 w-6 items-center justify-center rounded bg-white/15 text-white hover:bg-white/30"
             >
               <Plus className="h-3.5 w-3.5" aria-hidden="true" />
@@ -1002,7 +1036,7 @@ export const MapSidebar = memo(function MapSidebar({
               >
                 <span className="truncate">+ {pl.trainerName}</span>
                 <span className="rounded bg-[#267D73] px-1.5 py-0.5 text-[9px] font-extrabold uppercase text-white">
-                  All.
+                  {t('map.sidebar.badgeTrainerShort')}
                 </span>
               </button>
               {pl.team.map((pkmn) => (
@@ -1021,7 +1055,7 @@ export const MapSidebar = memo(function MapSidebar({
                 >
                   <span className="truncate pl-2">+ {pkmn.nickname}</span>
                   <span className="font-mono-num text-[10px] text-[var(--pr-text-muted)]">
-                    PS {pkmn.currentHp}
+                    {t('map.sidebar.tokenHpShort', { hp: pkmn.currentHp })}
                   </span>
                 </button>
               ))}
@@ -1031,20 +1065,25 @@ export const MapSidebar = memo(function MapSidebar({
           {isMaster && wildRoster.length > 0 && (
             <div className="space-y-1 border-t border-[var(--pr-border)] pt-1.5">
               <p className="text-[10px] font-bold uppercase tracking-wider text-[var(--pr-text-muted)]">
-                Selvatici
+                {t('map.sidebar.linkGroupWild')}
               </p>
               {wildRoster.map((pkmn) => (
                 <button
                   key={pkmn.instanceId}
                   type="button"
                   onClick={() =>
-                    onAddTokenFromPokemon(pkmn, 'wild', undefined, 'Selvatico')
+                    onAddTokenFromPokemon(
+                      pkmn,
+                      'wild',
+                      undefined,
+                      t('map.token.wildOwner'),
+                    )
                   }
                   className="flex min-h-6 w-full items-center justify-between rounded-lg border border-[var(--pr-border)] bg-[var(--pr-surface-alt)] px-2 py-1 text-left text-[11px] font-bold text-[var(--pr-text)] hover:bg-[var(--pr-surface-hover)]"
                 >
                   <span className="truncate">+ {pkmn.nickname}</span>
                   <span className="rounded bg-[#B82525] px-1.5 py-0.5 text-[9px] font-extrabold uppercase text-white">
-                    Selv.
+                    {t('map.sidebar.badgeWildShort')}
                   </span>
                 </button>
               ))}
@@ -1054,7 +1093,7 @@ export const MapSidebar = memo(function MapSidebar({
           {isMaster && npcRoster.length > 0 && (
             <div className="space-y-1.5 border-t border-[var(--pr-border)] pt-1.5">
               <p className="text-[10px] font-bold uppercase tracking-wider text-[var(--pr-text-muted)]">
-                PNG &amp; Allenatori
+                {t('map.sidebar.npcLibraryHeading')}
               </p>
               {npcRoster.map((npc) => (
                 <div key={npc.id} className="space-y-1">
@@ -1084,7 +1123,7 @@ export const MapSidebar = memo(function MapSidebar({
                       <span className="truncate">+ {npc.name}</span>
                     </span>
                     <span className="shrink-0 rounded bg-[var(--pr-accent-gold)] px-1.5 py-0.5 text-[9px] font-extrabold uppercase text-[var(--pr-on-gold)]">
-                      PNG
+                      {t('map.sidebar.affiliation.npc')}
                     </span>
                   </button>
                   {(npc.team ?? []).map((pkmn) => (
@@ -1103,7 +1142,7 @@ export const MapSidebar = memo(function MapSidebar({
                     >
                       <span className="truncate pl-2">+ {pkmn.nickname}</span>
                       <span className="font-mono-num shrink-0 text-[10px] text-[var(--pr-text-muted)]">
-                        PS {pkmn.currentHp}
+                        {t('map.sidebar.tokenHpShort', { hp: pkmn.currentHp })}
                       </span>
                     </button>
                   ))}

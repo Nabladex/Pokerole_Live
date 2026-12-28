@@ -278,6 +278,35 @@ describe('i18n core', () => {
         ),
       ).toBe('Promotion ready → Advanced');
     });
+
+    it('translates map.sidebar.* keys in IT and EN with interpolation', () => {
+      setEnMessagesForTests(enMessages);
+      const sidebarKeys = Object.keys(itMessages).filter((k) =>
+        k.startsWith('map.sidebar.'),
+      ) as Array<keyof typeof itMessages>;
+      expect(sidebarKeys.length).toBeGreaterThanOrEqual(50);
+      for (const key of sidebarKeys) {
+        expect(itMessages[key].trim().length).toBeGreaterThan(0);
+        expect(enMessages[key].trim().length).toBeGreaterThan(0);
+      }
+      expect(
+        translate(
+          'map.sidebar.movementValue',
+          { cells: 6, meters: '9.0' },
+          'en',
+        ),
+      ).toBe('6 cells (9.0 m)');
+      expect(
+        translate(
+          'map.sidebar.movementValue',
+          { cells: 6, meters: '9,0' },
+          'it',
+        ),
+      ).toBe('6 cas. (9,0 m)');
+      expect(
+        translate('map.sidebar.auraColorAria', { color: '#267D73' }, 'en'),
+      ).toBe('Aura color #267D73');
+    });
   });
 
   describe('locale helpers', () => {
