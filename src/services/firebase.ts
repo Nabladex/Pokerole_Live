@@ -4,7 +4,14 @@ import {
   initializeApp,
   type FirebaseApp,
 } from 'firebase/app';
-import { getAuth, signInAnonymously, type Auth } from 'firebase/auth';
+import {
+  browserLocalPersistence,
+  indexedDBLocalPersistence,
+  initializeAuth,
+  inMemoryPersistence,
+  signInAnonymously,
+  type Auth,
+} from 'firebase/auth';
 import {
   doc,
   getFirestore,
@@ -43,7 +50,13 @@ export function getFirebaseDb(): Firestore {
 
 export function getFirebaseAuth(): Auth {
   if (!cachedAuth) {
-    cachedAuth = getAuth(getFirebaseApp());
+    cachedAuth = initializeAuth(getFirebaseApp(), {
+      persistence: [
+        indexedDBLocalPersistence,
+        browserLocalPersistence,
+        inMemoryPersistence,
+      ],
+    });
   }
   return cachedAuth;
 }
