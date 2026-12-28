@@ -12,6 +12,13 @@ export const MAX_EAGER_TOTAL_GZIP_BYTES = 200 * 1024;
 export const MAX_EAGER_CHUNK_GZIP_BYTES = 75 * 1024;
 export const MAX_STARTUP_DATA_GZIP_BYTES = 150 * 1024;
 
+export const POKEDEX_DETAILS_BUCKET_COUNT = 32;
+
+export const POKEDEX_DETAILS_BUCKET_FILES = Array.from(
+  { length: POKEDEX_DETAILS_BUCKET_COUNT },
+  (_, index) => `pokedex-details/bucket-${String(index).padStart(2, '0')}.json`,
+);
+
 export const REQUIRED_SPLIT_DATA_FILES = [
   'pokedex-core.json',
   'pokedex-details.json',
@@ -21,6 +28,7 @@ export const REQUIRED_SPLIT_DATA_FILES = [
   'abilities-details.json',
   'items-core.json',
   'typeChart.json',
+  ...POKEDEX_DETAILS_BUCKET_FILES,
 ];
 
 export const STARTUP_DATA_FILES = [
@@ -250,14 +258,20 @@ export function checkLazyChunkClosures(
 
 const formatKb = (bytes) => `${(bytes / 1024).toFixed(2)} kB`;
 
+function isNonEmptyJsonObject(value) {
+  return (
+    value !== null &&
+    typeof value === 'object' &&
+    !Array.isArray(value) &&
+    Object.keys(value).length > 0
+  );
+}
+
 function isNonEmptyJsonCollection(value) {
   if (Array.isArray(value)) {
     return value.length > 0;
   }
-  if (value !== null && typeof value === 'object') {
-    return Object.keys(value).length > 0;
-  }
-  return false;
+  return isNonEmptyJsonObject(value);
 }
 
 function getHtmlAttribute(tag, attrName) {
@@ -416,6 +430,7 @@ export function checkBuildIntegrity(
   // Validate split JSON outputs in dist/data/
   const distDataDir = path.join(distDir, 'data');
   const startupFileSet = new Set(STARTUP_DATA_FILES);
+  const pokedexDetailsBucketFileSet = new Set(POKEDEX_DETAILS_BUCKET_FILES);
   const splitDataErrors = [];
   let startupDataGzipBytes = 0;
 
@@ -438,7 +453,14 @@ export function checkBuildIntegrity(
       continue;
     }
 
-    if (!isNonEmptyJsonCollection(parsed)) {
+    if (pokedexDetailsBucketFileSet.has(filename)) {
+      if (!isNonEmptyJsonObject(parsed)) {
+        splitDataErrors.push(
+          `Split JSON file data/${filename} must contain a non-empty object.`,
+        );
+        continue;
+      }
+    } else if (!isNonEmptyJsonCollection(parsed)) {
       splitDataErrors.push(
         `Split JSON file data/${filename} must contain a non-empty array or non-empty object.`,
       );

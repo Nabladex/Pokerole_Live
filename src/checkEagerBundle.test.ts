@@ -5,6 +5,7 @@ const osSpecifier: string = 'node:os';
 const pathSpecifier: string = 'node:path';
 const cryptoSpecifier: string = 'node:crypto';
 const checkerSpecifier: string = '../scripts/check-eager-bundle.mjs';
+const viteConfigSpecifier: string = '../vite.config.ts';
 
 const fs = (await import(/* @vite-ignore */ fsSpecifier)) as {
   mkdirSync: (p: string, opts?: { recursive?: boolean }) => void;
@@ -42,7 +43,10 @@ interface CheckBuildResult {
 
 const checker = (await import(/* @vite-ignore */ checkerSpecifier)) as {
   MAX_STARTUP_DATA_GZIP_BYTES: number;
+  POKEDEX_DETAILS_BUCKET_COUNT: number;
+  POKEDEX_DETAILS_BUCKET_FILES: string[];
   REQUIRED_SPLIT_DATA_FILES: string[];
+  STARTUP_DATA_FILES: string[];
   FORBIDDEN_RAW_DATA_FILES: string[];
   extractStylesheetHrefs: (html: string) => string[];
   checkBuildIntegrity: (
@@ -67,8 +71,9 @@ function createValidDistFixture(options?: {
 
   const assetsDir = path.join(dir, 'assets');
   const dataDir = path.join(dir, 'data');
+  const pokedexDetailsDir = path.join(dataDir, 'pokedex-details');
   fs.mkdirSync(assetsDir, { recursive: true });
-  fs.mkdirSync(dataDir, { recursive: true });
+  fs.mkdirSync(pokedexDetailsDir, { recursive: true });
 
   const defaultHtml = `<!doctype html>
 <html lang="it">
@@ -118,6 +123,17 @@ function createValidDistFixture(options?: {
     );
   }
 
+  for (let i = 0; i < checker.POKEDEX_DETAILS_BUCKET_COUNT; i += 1) {
+    const bucketFilename = `bucket-${String(i).padStart(2, '0')}.json`;
+    fs.writeFileSync(
+      path.join(pokedexDetailsDir, bucketFilename),
+      JSON.stringify({
+        [`species_${i}`]: { descriptionIt: `Voce ${i}`, learnset: [] },
+      }),
+      'utf8',
+    );
+  }
+
   return dir;
 }
 
@@ -131,17 +147,109 @@ afterEach(() => {
 });
 
 describe('scripts/check-eager-bundle.mjs build integrity checks', () => {
-  it('passes for a valid dist fixture with all 8 split JSON files, local CSS, and external Google Fonts link', () => {
+  it('passes for a valid dist fixture with all 40 split JSON files (including 32 Pokedex detail buckets), local CSS, and external Google Fonts link', () => {
     const distDir = createValidDistFixture();
     const result = checker.checkBuildIntegrity(distDir);
 
     expect(result.ok).toBe(true);
     expect(result.errors).toEqual([]);
-    expect(result.summary).toContain('8 split JSON files');
+    expect(result.summary).toContain('40 split JSON files');
     expect(result.summary).toContain('1 local CSS stylesheet(s)');
     expect(result.metrics?.startupDataGzipBytes).toBeGreaterThan(0);
     expect(result.metrics?.startupDataGzipBytes).toBeLessThanOrEqual(
       checker.MAX_STARTUP_DATA_GZIP_BYTES,
+    );
+  });
+
+  it('keeps POKEDEX_DETAILS_BUCKET_COUNT aligned with vite.config.ts and excludes buckets from STARTUP_DATA_FILES', async () => {
+    const { POKEDEX_DETAILS_BUCKET_COUNT: configBucketCount } = (await import(
+      /* @vite-ignore */ viteConfigSpecifier
+    )) as {
+      POKEDEX_DETAILS_BUCKET_COUNT: number;
+    };
+
+    expect(checker.POKEDEX_DETAILS_BUCKET_COUNT).toBe(configBucketCount);
+    expect(checker.POKEDEX_DETAILS_BUCKET_FILES).toHaveLength(configBucketCount);
+    expect(checker.POKEDEX_DETAILS_BUCKET_FILES[0]).toBe(
+      'pokedex-details/bucket-00.json',
+    );
+    expect(
+      checker.POKEDEX_DETAILS_BUCKET_FILES[configBucketCount - 1],
+    ).toBe(`pokedex-details/bucket-${String(configBucketCount - 1).padStart(2, '0')}.json`);
+
+    for (const bucketFile of checker.POKEDEX_DETAILS_BUCKET_FILES) {
+      expect(checker.REQUIRED_SPLIT_DATA_FILES).toContain(bucketFile);
+      expect(checker.STARTUP_DATA_FILES).not.toContain(bucketFile);
+    }
+  });
+
+  it('fails when any Pokedex detail bucket file is missing', () => {
+    const distDir = createValidDistFixture();
+    fs.unlinkSync(
+      path.join(distDir, 'data', 'pokedex-details', 'bucket-00.json'),
+    );
+    fs.unlinkSync(
+      path.join(distDir, 'data', 'pokedex-details', 'bucket-31.json'),
+    );
+
+    const result = checker.checkBuildIntegrity(distDir);
+
+    expect(result.ok).toBe(false);
+    const combined = result.errors.join('\n');
+    expect(combined).toContain(
+      'Missing required split JSON file: data/pokedex-details/bucket-00.json',
+    );
+    expect(combined).toContain(
+      'Missing required split JSON file: data/pokedex-details/bucket-31.json',
+    );
+  });
+
+  it('fails when a Pokedex detail bucket file has invalid JSON syntax', () => {
+    const distDir = createValidDistFixture();
+    fs.writeFileSync(
+      path.join(distDir, 'data', 'pokedex-details', 'bucket-07.json'),
+      '{not-valid-bucket-json',
+      'utf8',
+    );
+
+    const result = checker.checkBuildIntegrity(distDir);
+
+    expect(result.ok).toBe(false);
+    expect(result.errors.join('\n')).toContain(
+      'Invalid JSON in data/pokedex-details/bucket-07.json',
+    );
+  });
+
+  it('fails when a Pokedex detail bucket file is empty or not a JSON object', () => {
+    const distDir = createValidDistFixture();
+    fs.writeFileSync(
+      path.join(distDir, 'data', 'pokedex-details', 'bucket-01.json'),
+      '{}',
+      'utf8',
+    );
+    fs.writeFileSync(
+      path.join(distDir, 'data', 'pokedex-details', 'bucket-02.json'),
+      '[{"id":"pikachu"}]',
+      'utf8',
+    );
+    fs.writeFileSync(
+      path.join(distDir, 'data', 'pokedex-details', 'bucket-03.json'),
+      'null',
+      'utf8',
+    );
+
+    const result = checker.checkBuildIntegrity(distDir);
+
+    expect(result.ok).toBe(false);
+    const combined = result.errors.join('\n');
+    expect(combined).toContain(
+      'Split JSON file data/pokedex-details/bucket-01.json must contain a non-empty object.',
+    );
+    expect(combined).toContain(
+      'Split JSON file data/pokedex-details/bucket-02.json must contain a non-empty object.',
+    );
+    expect(combined).toContain(
+      'Split JSON file data/pokedex-details/bucket-03.json must contain a non-empty object.',
     );
   });
 
