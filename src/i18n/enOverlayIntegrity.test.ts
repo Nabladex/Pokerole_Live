@@ -56,7 +56,7 @@ const realOverlay: GameDataEnOverlay = {
 const EXPECTED_COUNTS = {
   abilities: 314,
   moves: 852,
-  items: 160,
+  items: 181,
   pokedex: 1239,
 } as const;
 
