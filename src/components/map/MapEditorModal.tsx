@@ -16,6 +16,7 @@ import {
   estimateMapImagesBytes,
   estimateRoomImagesBytes,
   formatRoomImageBudgetError,
+  isDataUrl,
   isValidExternalImageUrl,
   validateMapSceneRoomBudget,
 } from '../../utils/mapImage';
@@ -120,7 +121,7 @@ export function MapEditorModal({
     setImageUrl(editingMap?.imageUrl ?? '');
     setImageAssetId(editingMap?.imageAssetId ?? '');
     setExternalUrlDraft(
-      editingMap?.imageUrl && !editingMap.imageUrl.startsWith('data:')
+      editingMap?.imageUrl && !isDataUrl(editingMap.imageUrl)
         ? editingMap.imageUrl
         : '',
     );
@@ -149,9 +150,10 @@ export function MapEditorModal({
     }
   }, [open, editingMap, isRoomLive, ensureRoomMapAssetLoaded]);
 
-  const replacedMapBgBytes = editingMap?.imageUrl?.startsWith('data:')
-    ? estimateDataUrlBytes(editingMap.imageUrl)
-    : 0;
+  const replacedMapBgBytes =
+    editingMap?.imageUrl && isDataUrl(editingMap.imageUrl)
+      ? estimateDataUrlBytes(editingMap.imageUrl)
+      : 0;
   const baseImagesBytes = useMemo(() => {
     if (!open) return 0;
     if (isRoomLive && (roomMapState || roomPlayers || roomNpcRoster)) {
@@ -174,7 +176,7 @@ export function MapEditorModal({
     allMaps,
     replacedMapBgBytes,
   ]);
-  const currentImgBytes = imageUrl.startsWith('data:')
+  const currentImgBytes = isDataUrl(imageUrl)
     ? estimateDataUrlBytes(imageUrl)
     : 0;
   // In Live Room le immagini mappa vengono offloaded nella subcollection mapAssets
@@ -330,7 +332,7 @@ export function MapEditorModal({
           };
 
     if (isRoomLive) {
-      if (trimmedImageUrl?.startsWith('data:')) {
+      if (isDataUrl(trimmedImageUrl)) {
         const assetBytes = estimateDataUrlBytes(trimmedImageUrl);
         if (assetBytes > MAX_MAP_ASSET_DATA_URL_BYTES) {
           setSubmitError(
@@ -341,9 +343,7 @@ export function MapEditorModal({
       }
       const currentRoomDoc = useRoomStore.getState().roomDoc;
       if (currentRoomDoc) {
-        const budgetTarget: Partial<RoomMapScene> = trimmedImageUrl?.startsWith(
-          'data:',
-        )
+        const budgetTarget: Partial<RoomMapScene> = isDataUrl(trimmedImageUrl)
           ? {
               ...(nextScene ?? metadataPatch),
               imageUrl: undefined,

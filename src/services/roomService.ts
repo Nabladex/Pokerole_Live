@@ -98,6 +98,7 @@ import {
   extractDataUrlContentType,
   formatRoomDocumentLimitError,
   formatRoomImageBudgetError,
+  isDataUrl,
   sanitizeImageUrl,
   type RoomImageBudgetSource,
 } from '../utils/mapImage';
@@ -6288,8 +6289,7 @@ export async function executeRoomMapActionTransaction(
     if (
       action.kind === 'upsert_scene' &&
       action.scene.backgroundKind === 'image' &&
-      typeof action.scene.imageUrl === 'string' &&
-      action.scene.imageUrl.trim().toLowerCase().startsWith('data:')
+      isDataUrl(action.scene.imageUrl)
     ) {
       uploadedAsset = await saveRoomMapAsset(roomCode, {
         sceneId: action.scene.id,
@@ -6306,8 +6306,7 @@ export async function executeRoomMapActionTransaction(
       };
     } else if (
       action.kind === 'patch_scene' &&
-      typeof action.patch.imageUrl === 'string' &&
-      action.patch.imageUrl.trim().toLowerCase().startsWith('data:') &&
+      isDataUrl(action.patch.imageUrl) &&
       action.patch.backgroundKind !== 'preset'
     ) {
       uploadedAsset = await saveRoomMapAsset(roomCode, {
@@ -7019,8 +7018,7 @@ export async function restoreRoomFromSnapshotTransaction(
         if (!scene) continue;
         if (
           scene.backgroundKind === 'image' &&
-          typeof scene.imageUrl === 'string' &&
-          scene.imageUrl.trim().toLowerCase().startsWith('data:')
+          isDataUrl(scene.imageUrl)
         ) {
           uploadTasks.push({ index, scene, dataUrl: scene.imageUrl });
         }
