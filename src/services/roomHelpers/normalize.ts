@@ -916,6 +916,7 @@ export function normalizePendingReaction(
     moveName: typeof r.moveName === 'string' ? r.moveName : '',
     accuracySuccesses: sanitizeNonNegativeFiniteInt(r.accuracySuccesses),
     isNeverMiss: Boolean(r.isNeverMiss),
+    ...(typeof r.isZMove === 'boolean' ? { isZMove: r.isZMove } : {}),
     status:
       r.status === 'resolved' || r.status === 'dismissed'
         ? r.status

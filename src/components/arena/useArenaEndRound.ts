@@ -8,6 +8,7 @@ import {
   getTypeEffectiveness,
   isExtremeWeather,
   processEndOfRoundStatuses,
+  reconcileTransformationOnFaint,
   resolveExtremeWeatherOnSwitchOut,
   rollEnvChallengeEndOfRound,
   rollExtremeWeatherStartOfRoundHazard,
@@ -444,19 +445,39 @@ export async function executeArenaEndRound(params: UseArenaEndRoundParams): Prom
         attackerSpecies &&
         activeBattlefield.attackerTransform
       ) {
-        const tRes = tickTransformationEndOfRound(
-          finalAttacker,
-          attackerSpecies,
-          activeDefenseMode,
-          activeBattlefield.attackerTransform,
-        );
-        if (tRes.eventIt) {
-          messages.push(tRes.eventIt);
-          bfPatch.attackerTransform = tRes.transform;
-          transformsByRefIdUpdate[attackerRefId] = tRes.transform;
-          transformsByRefIdChanged = true;
-          if (tRes.updatedPokemon.currentHp !== finalAttacker.currentHp) {
-            finalAttacker = tRes.updatedPokemon;
+        if (finalAttacker.currentHp <= 0) {
+          const faintRes = reconcileTransformationOnFaint(
+            finalAttacker,
+            attackerSpecies,
+            activeDefenseMode,
+            activeBattlefield.attackerTransform,
+          );
+          if (faintRes.changed) {
+            if (faintRes.eventIt) messages.push(faintRes.eventIt);
+            if (faintRes.removeFromMap) {
+              bfPatch.attackerTransform = undefined;
+              delete transformsByRefIdUpdate[attackerRefId];
+              transformsByRefIdChanged = true;
+            }
+            if (faintRes.updatedPokemon !== finalAttacker) {
+              finalAttacker = faintRes.updatedPokemon;
+            }
+          }
+        } else {
+          const tRes = tickTransformationEndOfRound(
+            finalAttacker,
+            attackerSpecies,
+            activeDefenseMode,
+            activeBattlefield.attackerTransform,
+          );
+          if (tRes.eventIt) {
+            messages.push(tRes.eventIt);
+            bfPatch.attackerTransform = tRes.transform;
+            transformsByRefIdUpdate[attackerRefId] = tRes.transform;
+            transformsByRefIdChanged = true;
+            if (tRes.updatedPokemon !== finalAttacker) {
+              finalAttacker = tRes.updatedPokemon;
+            }
           }
         }
       }
@@ -467,19 +488,39 @@ export async function executeArenaEndRound(params: UseArenaEndRoundParams): Prom
         defenderRefId !== attackerRefId &&
         activeBattlefield.defenderTransform
       ) {
-        const tRes = tickTransformationEndOfRound(
-          finalDefender,
-          defenderSpecies,
-          activeDefenseMode,
-          activeBattlefield.defenderTransform,
-        );
-        if (tRes.eventIt) {
-          messages.push(tRes.eventIt);
-          bfPatch.defenderTransform = tRes.transform;
-          transformsByRefIdUpdate[defenderRefId] = tRes.transform;
-          transformsByRefIdChanged = true;
-          if (tRes.updatedPokemon.currentHp !== finalDefender.currentHp) {
-            finalDefender = tRes.updatedPokemon;
+        if (finalDefender.currentHp <= 0) {
+          const faintRes = reconcileTransformationOnFaint(
+            finalDefender,
+            defenderSpecies,
+            activeDefenseMode,
+            activeBattlefield.defenderTransform,
+          );
+          if (faintRes.changed) {
+            if (faintRes.eventIt) messages.push(faintRes.eventIt);
+            if (faintRes.removeFromMap) {
+              bfPatch.defenderTransform = undefined;
+              delete transformsByRefIdUpdate[defenderRefId];
+              transformsByRefIdChanged = true;
+            }
+            if (faintRes.updatedPokemon !== finalDefender) {
+              finalDefender = faintRes.updatedPokemon;
+            }
+          }
+        } else {
+          const tRes = tickTransformationEndOfRound(
+            finalDefender,
+            defenderSpecies,
+            activeDefenseMode,
+            activeBattlefield.defenderTransform,
+          );
+          if (tRes.eventIt) {
+            messages.push(tRes.eventIt);
+            bfPatch.defenderTransform = tRes.transform;
+            transformsByRefIdUpdate[defenderRefId] = tRes.transform;
+            transformsByRefIdChanged = true;
+            if (tRes.updatedPokemon !== finalDefender) {
+              finalDefender = tRes.updatedPokemon;
+            }
           }
         }
       }
@@ -719,7 +760,7 @@ export async function executeArenaEndRound(params: UseArenaEndRoundParams): Prom
       for (const refId of allSlotIds) {
         if (refId === attackerRefId || refId === defenderRefId) continue;
         const extraMon = combatantsById[refId];
-        if (!extraMon || extraMon.currentHp <= 0) continue;
+        if (!extraMon) continue;
         const extraSp = data.speciesMap[extraMon.speciesId];
         const extraTransform = resolveCombatantTransform({
           battlefield: activeBattlefield,
@@ -727,6 +768,26 @@ export async function executeArenaEndRound(params: UseArenaEndRoundParams): Prom
           attackerRefId,
           defenderRefId,
         });
+        if (extraMon.currentHp <= 0) {
+          const faintRes = reconcileTransformationOnFaint(
+            extraMon,
+            extraSp,
+            activeDefenseMode,
+            extraTransform,
+          );
+          if (faintRes.changed) {
+            if (faintRes.eventIt) messages.push(faintRes.eventIt);
+            if (faintRes.removeFromMap) {
+              delete transformsByRefIdUpdate[refId];
+              transformsByRefIdChanged = true;
+            }
+            if (faintRes.updatedPokemon !== extraMon) {
+              postRoundHpOverrides[refId] = faintRes.updatedPokemon.currentHp;
+              updatedPokemons.push(faintRes.updatedPokemon);
+            }
+          }
+          continue;
+        }
         const isExtraAlly = allySideIdSet.has(refId);
         const extraOpponents = isExtraAlly
           ? foeActivePokemons
@@ -784,18 +845,37 @@ export async function executeArenaEndRound(params: UseArenaEndRoundParams): Prom
             },
           );
           if (extraTransform) {
-            const tRes = tickTransformationEndOfRound(
-              nextExtra,
-              extraSp,
-              activeDefenseMode,
-              extraTransform,
-            );
-            if (tRes.eventIt) {
-              messages.push(tRes.eventIt);
-              transformsByRefIdUpdate[refId] = tRes.transform;
-              transformsByRefIdChanged = true;
-              if (tRes.updatedPokemon.currentHp !== nextExtra.currentHp) {
-                nextExtra = tRes.updatedPokemon;
+            if (nextExtra.currentHp <= 0) {
+              const faintRes = reconcileTransformationOnFaint(
+                nextExtra,
+                extraSp,
+                activeDefenseMode,
+                extraTransform,
+              );
+              if (faintRes.changed) {
+                if (faintRes.eventIt) messages.push(faintRes.eventIt);
+                if (faintRes.removeFromMap) {
+                  delete transformsByRefIdUpdate[refId];
+                  transformsByRefIdChanged = true;
+                }
+                if (faintRes.updatedPokemon !== nextExtra) {
+                  nextExtra = faintRes.updatedPokemon;
+                }
+              }
+            } else {
+              const tRes = tickTransformationEndOfRound(
+                nextExtra,
+                extraSp,
+                activeDefenseMode,
+                extraTransform,
+              );
+              if (tRes.eventIt) {
+                messages.push(tRes.eventIt);
+                transformsByRefIdUpdate[refId] = tRes.transform;
+                transformsByRefIdChanged = true;
+                if (tRes.updatedPokemon !== nextExtra) {
+                  nextExtra = tRes.updatedPokemon;
+                }
               }
             }
           }

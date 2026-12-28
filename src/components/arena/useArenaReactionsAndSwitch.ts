@@ -19,6 +19,7 @@ import {
   getEffectiveAbilityId,
   getNextActionNumberForEntry,
   isOverRoundSwitchLimit,
+  reconcileTransformationsOnSwitch,
   replaceCombatantOnSwitch,
   resolveEntryHazardsOnSwitch,
   resolveReaction,
@@ -51,6 +52,7 @@ import {
 } from '../../services/roomHelpers';
 import {
   type BattleSide,
+  type BattlefieldState,
   type CombatLogEntry,
   type CombatantTurnEntry,
   type MoveData,
@@ -399,6 +401,7 @@ export function useArenaReactionsAndSwitch({
             foeSideIds: battleSides.foeSideIds,
             defenderModifiers: targetMods,
             ignoredPainSuccesses: defIgnoredPain,
+            isZMove: Boolean(prompt.isZMove),
             itemsMap: data.itemsMap,
           }),
           activePokemon: activeBattlefieldPokemon,
@@ -649,6 +652,7 @@ export function useArenaReactionsAndSwitch({
             defenderModifiers: targetMods,
             ignoredPainSuccesses: defIgnoredPain,
             clashMove: resolvedClashMove,
+            isZMove: Boolean(prompt.isZMove),
             itemsMap: data.itemsMap,
           }),
           activePokemon: activeBattlefieldPokemon,
@@ -1215,8 +1219,22 @@ export function useArenaReactionsAndSwitch({
           (outgoing.substituteHp ?? 0) > 0 ||
           (outgoing.perishSongRounds ?? 0) > 0;
         if (needsReset) {
+          const outgoingSpecies = data.speciesMap[outgoing.speciesId];
+          const reconciledOutgoing =
+            reconcileTransformationsOnSwitch({
+              transformsByRefId: activeBattlefield.transformsByRefId,
+              outgoingRefId,
+              outgoingTransform:
+                side === 'attacker'
+                  ? activeBattlefield.attackerTransform
+                  : activeBattlefield.defenderTransform,
+              outgoingPokemon: outgoing,
+              outgoingSpecies,
+              defenseMode: activeDefenseMode,
+              incomingRefId: nextId,
+            }).updatedOutgoingPokemon ?? outgoing;
           updatedOutgoingPokemon = {
-            ...clearSwitchResetVolatiles(outgoing),
+            ...clearSwitchResetVolatiles(reconciledOutgoing),
             choiceLockedMoveId: null,
             flinched: false,
             trappedRounds: 0,
@@ -1418,6 +1436,25 @@ export function useArenaReactionsAndSwitch({
       return;
     }
 
+    const outgoingSpecies = outgoing
+      ? data.speciesMap[outgoing.speciesId]
+      : undefined;
+    const offlineTransformReconcile =
+      !isLive && isActuallyChanging && outgoingRefId
+        ? reconcileTransformationsOnSwitch({
+            transformsByRefId: activeBattlefield.transformsByRefId,
+            outgoingRefId,
+            outgoingTransform:
+              side === 'attacker'
+                ? activeBattlefield.attackerTransform
+                : activeBattlefield.defenderTransform,
+            outgoingPokemon: outgoing ?? undefined,
+            outgoingSpecies,
+            defenseMode: activeDefenseMode,
+            incomingRefId: nextId,
+          })
+        : null;
+
     // Reset Choice lock, 2-turn state, and volatile badges on the outgoing Pokémon
     // On normal switches (non-Staffetta), also clear Transform, Substitute, and Perish Song
     if (outgoing && outgoingRefId && isActuallyChanging) {
@@ -1428,19 +1465,33 @@ export function useArenaReactionsAndSwitch({
         outgoing.chargingMove ||
         outgoing.outOfRange ||
         typeof outgoing.dynamaxExtraHp === 'number' ||
+        Boolean(offlineTransformReconcile?.endedMaxKind) ||
         (!isBatonPassSwitch &&
           (outgoing.transformedState ||
             (outgoing.substituteHp ?? 0) > 0 ||
             (outgoing.perishSongRounds ?? 0) > 0));
       if (needsReset) {
         mutateCombatantPokemon(outgoingRefId, (p) => {
+          const hpReconciled =
+            reconcileTransformationsOnSwitch({
+              transformsByRefId: activeBattlefield.transformsByRefId,
+              outgoingRefId,
+              outgoingTransform:
+                side === 'attacker'
+                  ? activeBattlefield.attackerTransform
+                  : activeBattlefield.defenderTransform,
+              outgoingPokemon: p,
+              outgoingSpecies: data.speciesMap[p.speciesId],
+              defenseMode: activeDefenseMode,
+              incomingRefId: nextId,
+            }).updatedOutgoingPokemon ?? p;
           const base = isBatonPassSwitch
             ? (() => {
-                const copy: PokemonInstance = { ...p };
+                const copy: PokemonInstance = { ...hpReconciled };
                 delete copy.dynamaxExtraHp;
                 return copy;
               })()
-            : clearSwitchResetVolatiles(p);
+            : clearSwitchResetVolatiles(hpReconciled);
           return {
             ...base,
             choiceLockedMoveId: null,
@@ -1502,18 +1553,33 @@ export function useArenaReactionsAndSwitch({
       });
     }
 
-    // P5A-C07: Keep allySideIds / foeSideIds in sync when not already applied atomically
-    if (sidesChanged && !sidesAppliedAtomically) {
-      if (isLive) {
+    // P5A-C07: Keep allySideIds / foeSideIds and offline transforms in sync when not already applied atomically
+    if (isLive) {
+      if (sidesChanged && !sidesAppliedAtomically) {
         await updateRoomBattlefield({
           allySideIds: nextAllyIds,
           foeSideIds: nextFoeIds,
         });
-      } else {
-        updateArenaBattlefield({
-          allySideIds: nextAllyIds,
-          foeSideIds: nextFoeIds,
-        });
+      }
+    } else {
+      const offlineBfPatch: Partial<BattlefieldState> = {};
+      if (sidesChanged && !sidesAppliedAtomically) {
+        offlineBfPatch.allySideIds = nextAllyIds;
+        offlineBfPatch.foeSideIds = nextFoeIds;
+      }
+      if (offlineTransformReconcile) {
+        const transformKey =
+          side === 'attacker' ? 'attackerTransform' : 'defenderTransform';
+        offlineBfPatch.transformsByRefId =
+          offlineTransformReconcile.transformsByRefId;
+        offlineBfPatch[transformKey] =
+          offlineTransformReconcile.incomingTransform ?? undefined;
+        if (offlineTransformReconcile.eventIt) {
+          logCombatEvent('info', offlineTransformReconcile.eventIt);
+        }
+      }
+      if (Object.keys(offlineBfPatch).length > 0) {
+        updateArenaBattlefield(offlineBfPatch);
       }
     }
     setPostMoveAppliedForRoll(false);
@@ -1781,6 +1847,11 @@ export function useArenaReactionsAndSwitch({
     ) {
       return null;
     }
+    const matchingPendingZMove = Boolean(
+      activePendingReactions.find(
+        (p) => p.status === 'pending' && p.defenderRefId === defenderRefId,
+      )?.isZMove ?? activePendingReactions[0]?.isZMove,
+    );
     // Corebook v3.0 ITA [p. 58, 74]: Schivata e Contrasto sono esenti dalla tabella difficoltà Azioni Multiple
     const reaction = resolveReaction(
       kind,
@@ -1805,6 +1876,7 @@ export function useArenaReactionsAndSwitch({
           clashMove: kind === 'clash' ? clashMove : undefined,
           defenderModifiers: activeArena.defenderModifiers,
           ignoredPainSuccesses: defenderIgnoredPain,
+          isZMove: matchingPendingZMove,
           itemsMap: data.itemsMap,
           masterOverride: options?.masterOverride,
         }),

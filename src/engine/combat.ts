@@ -1057,6 +1057,8 @@ export function resolveReaction(
     itemsMap?: Record<string, ItemData>;
     isReactionMove?: boolean;
     isDelayedReactionMove?: boolean;
+    isZMove?: boolean;
+    clashUsesZMove?: boolean;
     masterOverride?: boolean;
     activePokemon?: readonly (PokemonInstance | null | undefined)[];
   },
@@ -1097,6 +1099,62 @@ export function resolveReaction(
   const maxReactionWarningIt = maxReactionImmunity.overriddenByMaster
     ? maxReactionImmunity.warningIt
     : undefined;
+
+  // Corebook v3.0 ITA [p. 626]: Una Mossa Z non può essere Schivata né Contrastata, e non può essere usata per Contrastare (salvo Override Master)
+  const zMoveWarnings: string[] = [];
+  if (options?.isZMove) {
+    if (!options.masterOverride) {
+      const blockedReason =
+        'Una Mossa Z non può essere Schivata né Contrastata [p. 626].';
+      return {
+        allowed: false,
+        blockedReason,
+        reactionType,
+        dicePool: 0,
+        diceRoll: { dice: [], successes: 0, diceCount: 0 },
+        removedSuccesses: 0,
+        netSuccesses: 0,
+        neededSuccesses: attackerNetSuccesses,
+        succeeded: false,
+        clashDamageToDefender: 0,
+        clashDamageToAttacker: 0,
+        summaryText:
+          reactionType === 'evasion'
+            ? 'Schivata non consentita (Mossa Z).'
+            : 'Contrasto non consentito (Mossa Z).',
+      };
+    }
+    zMoveWarnings.push(
+      `⚠️ Override Master: ${reactionType === 'evasion' ? 'Schivata' : 'Contrasto'} contro una Mossa Z consentita a discrezione del Narratore [p. 626].`,
+    );
+  }
+  if (reactionType === 'clash' && options?.clashUsesZMove) {
+    if (!options.masterOverride) {
+      const blockedReason =
+        'Non puoi usare una Mossa Z per Contrastare [p. 626].';
+      return {
+        allowed: false,
+        blockedReason,
+        reactionType,
+        dicePool: 0,
+        diceRoll: { dice: [], successes: 0, diceCount: 0 },
+        removedSuccesses: 0,
+        netSuccesses: 0,
+        neededSuccesses: attackerNetSuccesses,
+        succeeded: false,
+        clashDamageToDefender: 0,
+        clashDamageToAttacker: 0,
+        summaryText: 'Contrasto non consentito (Mossa Z).',
+      };
+    }
+    zMoveWarnings.push(
+      '⚠️ Override Master: Contrasto con Mossa Z consentito a discrezione del Narratore [p. 626].',
+    );
+  }
+  const combinedReactionWarningIt = [
+    ...(maxReactionWarningIt ? [maxReactionWarningIt] : []),
+    ...zMoveWarnings,
+  ].join(' ');
 
   // Corebook v3.0 ITA [p. 87]: Vulnerabilità impedisce al bersaglio di usare Reazioni (Schivata / Contrasto), salvo Override Master
   if (!options?.masterOverride && defender.outOfRange) {
@@ -1522,7 +1580,7 @@ export function resolveReaction(
 
   return {
     allowed: true,
-    ...(maxReactionWarningIt ? { warningIt: maxReactionWarningIt } : {}),
+    ...(combinedReactionWarningIt ? { warningIt: combinedReactionWarningIt } : {}),
     reactionType,
     dicePool,
     diceRoll,
@@ -1532,8 +1590,8 @@ export function resolveReaction(
     succeeded,
     clashDamageToDefender,
     clashDamageToAttacker,
-    summaryText: maxReactionWarningIt
-      ? `${summaryText} (${maxReactionWarningIt})`
+    summaryText: combinedReactionWarningIt
+      ? `${summaryText} (${combinedReactionWarningIt})`
       : summaryText,
   };
 }
@@ -1654,6 +1712,7 @@ export interface DamageRollResult {
   shellBellHealToAttacker?: number;
   shellBellNote?: string;
   applyLethalDamage?: number;
+  isZMove?: boolean;
   knockOffDefenderItem?: boolean;
   setDisguiseBroken?: boolean;
   setIceFaceBroken?: boolean;
@@ -3379,6 +3438,7 @@ export function resolveDamageRollWithDice(
     ...(breakdown.applyLethalDamage
       ? { applyLethalDamage: breakdown.applyLethalDamage }
       : {}),
+    ...(input.useZMove ? { isZMove: true } : {}),
     ...(breakdown.knockOffDefenderItem ? { knockOffDefenderItem: true } : {}),
     ...(setDisguiseBroken ? { setDisguiseBroken: true } : {}),
     ...(setIceFaceBroken ? { setIceFaceBroken: true } : {}),
@@ -3970,7 +4030,10 @@ export function resolveMultiHitAttack(
         itemsMap: baseDmgInput.itemsMap,
         rng,
         bypassSubstitute,
-        isLethal: baseDmgInput.move.isLethal || Boolean(dmg.applyLethalDamage),
+        isLethal:
+          baseDmgInput.useZMove && !baseDmgInput.masterOverride
+            ? false
+            : baseDmgInput.move.isLethal || Boolean(dmg.applyLethalDamage),
         isOhko: dmg.breakdown.isOhko,
       },
     );

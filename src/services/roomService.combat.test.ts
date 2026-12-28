@@ -911,6 +911,7 @@ describe('roomService combat, arena, NPC, and wild roster transactions', () => {
         roundsRemaining: 2,
       });
       expect(resAtt!.nextArena.battlefield?.transformsByRefId).toEqual({
+        'plr_alice:starter-bulbasaur': { kind: 'mega' },
         'wild:wild-rattata': { kind: 'dynamax', roundsRemaining: 2 },
       });
       assertNoUndefinedDeep(txAtt.getLastUpdatePayload());
@@ -969,7 +970,9 @@ describe('roomService combat, arena, NPC, and wild roster transactions', () => {
         'plr_alice:starter-bulbasaur': { special: { buff: 1, debuff: 0 } },
       });
       expect(resDef!.nextArena.battlefield?.defenderTransform).toBeUndefined();
-      expect(resDef!.nextArena.battlefield?.transformsByRefId).toBeUndefined();
+      expect(resDef!.nextArena.battlefield?.transformsByRefId).toEqual({
+        'plr_bob:bob-squirtle': { kind: 'terastallize', teraType: 'Water' },
+      });
       assertNoUndefinedDeep(txDef.getLastUpdatePayload());
     });
   });
@@ -1231,6 +1234,7 @@ describe('roomService combat, arena, NPC, and wild roster transactions', () => {
         roundsRemaining: 2,
       });
       expect(standardRes!.nextArena.battlefield?.transformsByRefId).toEqual({
+        'plr_alice:starter-bulbasaur': { kind: 'mega' },
         'wild:wild-rattata': { kind: 'dynamax', roundsRemaining: 2 },
       });
       assertNoUndefinedDeep(txStandard.getLastUpdatePayload());
@@ -1265,6 +1269,7 @@ describe('roomService combat, arena, NPC, and wild roster transactions', () => {
         teraType: 'Flying',
       });
       expect(masterRes!.nextArena.battlefield?.transformsByRefId).toEqual({
+        'plr_alice:starter-bulbasaur': { kind: 'mega' },
         'plr_alice:bench-pidgey': {
           kind: 'terastallize',
           teraType: 'Flying',

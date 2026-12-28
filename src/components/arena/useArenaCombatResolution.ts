@@ -1034,6 +1034,56 @@ export function useArenaCombatResolution({
     setLastMultiHitSummary(null);
 
     let nextDamage: DamageRollResult | null = null;
+    let rollUsedZMove = Boolean(useZMoveNext);
+    if (acc.hit && moveToUse.category === 'Support' && useZMoveNext) {
+      const zTrainerId =
+        (attackerRefId ? combatantOwnerById?.[attackerRefId] : undefined) ??
+        (isLive ? (roomPlayerId ?? undefined) : 'local-player');
+      const allowFree = Boolean(masterBattleOptions?.allowFreeTransformations);
+      const zRes = activateZMove(activeBattlefield.attackerTransform, {
+        pokemon: effectiveAttacker,
+        ...(trainer ? { trainer } : {}),
+        zMoveUsedToday: Boolean(trainer?.zMoveUsedToday),
+        battlefield: activeBattlefield,
+        trainerId: zTrainerId,
+        allowFree,
+      });
+      rollUsedZMove = zRes.ok;
+      setUseZMoveNext(false);
+      if (!zRes.ok) {
+        logCombatEvent('info', zRes.messageIt);
+      } else {
+        if (zRes.pokemonWillSpent > 0 && zRes.updatedPokemon && attackerRefId) {
+          replaceCombatantPokemon(attackerRefId, zRes.updatedPokemon);
+        }
+        if (updateTrainer) {
+          const trainerPatch: Partial<Trainer> = { zMoveUsedToday: true };
+          if (
+            zRes.trainerWillSpent > 0 &&
+            typeof zRes.updatedTrainer?.currentWill === 'number'
+          ) {
+            trainerPatch.currentWill = zRes.updatedTrainer.currentWill;
+          }
+          updateTrainer(trainerPatch);
+        }
+        if (zRes.warningIt) {
+          logCombatEvent('info', zRes.warningIt);
+        }
+        patchBattlefield(
+          buildCombatantTransformPatch({
+            battlefield: activeBattlefield,
+            slot: 'attacker',
+            refId: attackerRefId,
+            transform: zRes.transform,
+            trainerId: zTrainerId,
+          }),
+        );
+        logCombatEvent(
+          'info',
+          `⚡ ${effectiveAttacker.nickname} attiva una Mossa Z di Supporto (${moveToUse.nameIt})!`,
+        );
+      }
+    }
     if (alsoRollDamage && acc.hit && moveToUse.category !== 'Support' && defender && defenderSpecies) {
       const zTrainerId =
         (attackerRefId ? combatantOwnerById?.[attackerRefId] : undefined) ??
@@ -1050,6 +1100,9 @@ export function useArenaCombatResolution({
           })
         : null;
       const consumedZMove = Boolean(zRes?.ok);
+      if (zRes) {
+        rollUsedZMove = consumedZMove;
+      }
       if (zRes && !zRes.ok) {
         setUseZMoveNext(false);
         logCombatEvent('info', zRes.messageIt);
@@ -1232,7 +1285,10 @@ export function useArenaCombatResolution({
             };
           }),
         });
-        const targetNamesText = batch.prompts
+        const batchPrompts = rollUsedZMove
+          ? batch.prompts.map((p) => ({ ...p, isZMove: true }))
+          : batch.prompts;
+        const targetNamesText = batchPrompts
           .map((p) => p.defenderName)
           .join(', ');
         const batchLogEntry = {
@@ -1242,9 +1298,9 @@ export function useArenaCombatResolution({
           }).`,
         };
         if (isLive) {
-          void setRoomPendingReactions(batch.prompts, batchLogEntry);
+          void setRoomPendingReactions(batchPrompts, batchLogEntry);
         } else {
-          setArenaPendingReactions(batch.prompts, batchLogEntry);
+          setArenaPendingReactions(batchPrompts, batchLogEntry);
         }
       } else if (
         defender &&
@@ -1252,7 +1308,7 @@ export function useArenaCombatResolution({
         defenderRefId &&
         attackerRefId !== defenderRefId
       ) {
-        const prompt = createPendingReactionPrompt({
+        const basePrompt = createPendingReactionPrompt({
           attackerRefId,
           attackerName: effectiveAttacker.nickname,
           defenderRefId,
@@ -1265,6 +1321,9 @@ export function useArenaCombatResolution({
           accuracySuccesses: acc.netSuccesses,
           isNeverMiss: Boolean(moveToUse.neverMiss),
         });
+        const prompt = rollUsedZMove
+          ? { ...basePrompt, isZMove: true }
+          : basePrompt;
         const promptLogText = formatPendingReactionPromptLog(prompt);
         if (isLive) {
           void setRoomPendingReaction(prompt, {
@@ -1439,17 +1498,20 @@ export function useArenaCombatResolution({
     ) {
       return;
     }
+    const damageOpts = buildDamageApplicationOptions({
+      attacker,
+      move: selectedMove,
+      damageResult: effectiveDamageResult,
+      isZMove: Boolean(effectiveDamageResult.isZMove),
+      masterOverride: Boolean(masterBattleOptions?.allowFreeTransformations),
+      itemsMap: data.itemsMap,
+    });
     const res = applyDamageToPokemon(
       defender,
       defenderSpecies,
       effectiveDamageResult.finalDamage,
       activeDefenseMode,
-      buildDamageApplicationOptions({
-        attacker,
-        move: selectedMove,
-        damageResult: effectiveDamageResult,
-        itemsMap: data.itemsMap,
-      }),
+      damageOpts,
     );
 
     const extraNotes: string[] = [];
@@ -1463,7 +1525,7 @@ export function useArenaCombatResolution({
         extraNotes.push('resiste con 1 PS grazie al Focalnastro (consumato)!');
       }
     }
-    if (selectedMove?.isLethal && res.actualDamage > 0) {
+    if (damageOpts.isLethal && res.actualDamage > 0) {
       extraNotes.push(`+${res.actualDamage} Danni Letali`);
     }
 

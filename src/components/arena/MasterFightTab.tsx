@@ -29,6 +29,7 @@ import {
   getHeldItemBattleMetadata,
   getMorphosynchroInfo,
   getMoveEffectivenessPreview,
+  getZMoveDamageBonusDice,
   getZMoveMaxEffects,
   maintainMegaEvolution,
   markTeraFirstMoveUsed,
@@ -2433,7 +2434,7 @@ export const MasterFightTab = memo(function MasterFightTab({
                   <span>
                     {activeBattlefield.attackerTransform?.zMoveUsed
                       ? 'Mossa Z già usata'
-                      : `Potenzia con Mossa Z (+3 dadi, max ${getZMoveMaxEffects(attacker.rank)} eff.)`}
+                      : `Potenzia con Mossa Z (+${getZMoveDamageBonusDice(attacker)} dadi, max ${getZMoveMaxEffects(attacker.rank)} eff.)`}
                   </span>
                 </span>
               </label>
@@ -2441,7 +2442,12 @@ export const MasterFightTab = memo(function MasterFightTab({
 
             {/* Morfosintonia */}
             {(() => {
-              const synchro = getMorphosynchroInfo(attacker);
+              const synchro = getMorphosynchroInfo(attacker, {
+                trainerRank: resolvedNormalizedTrainer.rank,
+                allowMasterOverride: Boolean(
+                  masterBattleOptions.allowFreeTransformations,
+                ),
+              });
               return (
                 <div className="space-y-1.5 rounded-xl border border-[var(--pr-border)] bg-[var(--pr-surface-inset)] p-3">
                   <div className="flex items-center justify-between text-[11px] font-bold text-[var(--pr-accent-emerald)]">
@@ -2451,6 +2457,16 @@ export const MasterFightTab = memo(function MasterFightTab({
                     </span>
                   </div>
                   <p className="text-[11px] text-[var(--pr-text-muted)]">{synchro.titleIt}</p>
+                  {synchro.blockedByDisobedience && synchro.reasonIt && (
+                    <p className="text-[11px] text-[var(--pr-accent-crimson-text)]">
+                      {synchro.reasonIt}
+                    </p>
+                  )}
+                  {synchro.warningIt && (
+                    <p className="text-[11px] text-[var(--pr-accent-gold-text)]">
+                      {synchro.warningIt}
+                    </p>
+                  )}
                   {synchro.level >= 2 && attacker.statuses.length > 0 && (
                     <button
                       type="button"
