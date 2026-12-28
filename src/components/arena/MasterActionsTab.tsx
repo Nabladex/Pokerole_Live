@@ -35,10 +35,12 @@ import { getHeldItemBattleMetadata } from '../../engine/heldItems';
 import type {
   MoveData,
   PokeBallId,
+  PokemonInstance,
   PokemonType,
 } from '../../types';
 import {
   D6SuccessIcon,
+  HpHeartIcon,
   PokeballIcon,
   WillShieldIcon,
 } from '../icons';
@@ -58,10 +60,17 @@ export const MasterActionsTab = memo(function MasterActionsTab({
   ctx: MasterActionsTabCtx;
 }) {
   const [battleBagMasterOverride, setBattleBagMasterOverride] = useState(false);
+  const [bagTargetSelection, setBagTargetSelection] = useState<{
+    refId: string;
+    forAttackerRefId: string | null;
+  } | null>(null);
   const {
     data,
     trainer,
     normalizedTrainer,
+    combatantsById,
+    groupedRoomCombatants,
+    groupedLocalCombatants,
     addCaughtOrObtainedPokemon,
     removeWildPokemon,
     addRoomCaughtPokemon,
@@ -143,6 +152,82 @@ export const MasterActionsTab = memo(function MasterActionsTab({
       ),
     [data.items, normTrainer],
   );
+
+  const bagTargetGroups = useMemo(() => {
+    if (isLive) {
+      return (groupedRoomCombatants ?? [])
+        .filter((group) => group.items.length > 0)
+        .map((group) => ({
+          key: group.key,
+          label: group.label,
+          items: group.items.map((item) => ({
+            refId: item.refId,
+            pokemon: combatantsById?.[item.refId] ?? item.pokemon,
+          })),
+        }));
+    }
+    return (groupedLocalCombatants ?? [])
+      .filter((group) => group.items.length > 0)
+      .map((group) => ({
+        key: group.key,
+        label: group.label,
+        items: group.items.map((pokemon) => ({
+          refId: pokemon.instanceId,
+          pokemon: combatantsById?.[pokemon.instanceId] ?? pokemon,
+        })),
+      }));
+  }, [isLive, groupedRoomCombatants, groupedLocalCombatants, combatantsById]);
+
+  const bagTargetEntries = useMemo(
+    () => bagTargetGroups.flatMap((group) => group.items),
+    [bagTargetGroups],
+  );
+
+  const bagTargetByRefId = useMemo(() => {
+    const map = new Map<string, PokemonInstance>();
+    for (const entry of bagTargetEntries) {
+      map.set(entry.refId, entry.pokemon);
+    }
+    return map;
+  }, [bagTargetEntries]);
+
+  const effectiveBagTargetRefId = useMemo(() => {
+    if (
+      bagTargetSelection &&
+      bagTargetSelection.forAttackerRefId === attackerRefId &&
+      (bagTargetByRefId.has(bagTargetSelection.refId) ||
+        Boolean(combatantsById?.[bagTargetSelection.refId]))
+    ) {
+      return bagTargetSelection.refId;
+    }
+    if (
+      attackerRefId &&
+      (bagTargetByRefId.has(attackerRefId) ||
+        Boolean(combatantsById?.[attackerRefId]) ||
+        Boolean(attacker))
+    ) {
+      return attackerRefId;
+    }
+    return bagTargetEntries[0]?.refId ?? null;
+  }, [
+    bagTargetSelection,
+    attackerRefId,
+    bagTargetByRefId,
+    combatantsById,
+    attacker,
+    bagTargetEntries,
+  ]);
+
+  const bagTargetPokemon = effectiveBagTargetRefId
+    ? (combatantsById?.[effectiveBagTargetRefId] ??
+      bagTargetByRefId.get(effectiveBagTargetRefId) ??
+      (effectiveBagTargetRefId === attackerRefId ? attacker : null))
+    : null;
+
+  const bagTargetSpecies = bagTargetPokemon
+    ? (data.speciesMap[bagTargetPokemon.speciesId] ??
+      (bagTargetPokemon === attacker ? attackerSpecies : undefined))
+    : undefined;
 
   return (
     <>
@@ -261,7 +346,10 @@ export const MasterActionsTab = memo(function MasterActionsTab({
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <div className="text-[11px] font-bold uppercase tracking-wider text-[var(--pr-text-muted)]">
                   🎒 Borsa in Lotta (su{' '}
-                  {attacker ? formatCombatantDisplayName(attacker) : '—'})
+                  {bagTargetPokemon
+                    ? formatCombatantDisplayName(bagTargetPokemon)
+                    : '—'}
+                  )
                 </div>
                 <CheckboxField
                   checked={battleBagMasterOverride}
@@ -274,10 +362,68 @@ export const MasterActionsTab = memo(function MasterActionsTab({
                   <span>Override Master</span>
                 </CheckboxField>
               </div>
-              {!attacker || !attackerSpecies || !attackerRefId ? (
+              {bagTargetGroups.length > 0 && (
+                <div className="max-h-36 space-y-1.5 overflow-y-auto pr-1">
+                  {bagTargetGroups.map((group) => (
+                    <div key={`bag-target-grp-${group.key}`} className="space-y-1">
+                      <div className="text-[10px] font-bold uppercase tracking-wider text-[var(--pr-text-muted)]">
+                        {group.label}
+                      </div>
+                      <div className="flex flex-wrap gap-1.5">
+                        {group.items.map((entry) => {
+                          const selected =
+                            entry.refId === effectiveBagTargetRefId;
+                          const isKo = entry.pokemon.currentHp <= 0;
+                          return (
+                            <button
+                              key={`bag-target-${group.key}-${entry.refId}`}
+                              type="button"
+                              aria-pressed={selected}
+                              onClick={() =>
+                                setBagTargetSelection({
+                                  refId: entry.refId,
+                                  forAttackerRefId: attackerRefId,
+                                })
+                              }
+                              className={`pr-btn-compact inline-flex items-center gap-1 rounded-lg border px-2 py-1 text-[11px] font-semibold transition-colors ${
+                                selected
+                                  ? 'border-[var(--pr-accent-gold)] bg-[var(--pr-accent-gold)]/16 text-[var(--pr-text)]'
+                                  : 'border-[var(--pr-border)] bg-[var(--pr-surface)] text-[var(--pr-text-muted)] hover:bg-[var(--pr-surface-hover)] hover:text-[var(--pr-text)]'
+                              }`}
+                            >
+                              <HpHeartIcon
+                                size={11}
+                                className={`shrink-0 ${
+                                  isKo
+                                    ? 'text-[var(--pr-hp-low)]'
+                                    : 'text-[var(--pr-hp-high)]'
+                                }`}
+                              />
+                              <span>
+                                {formatCombatantDisplayName(entry.pokemon)}
+                              </span>
+                              <span
+                                className={`font-mono-num text-[10px] ${
+                                  isKo
+                                    ? 'text-[var(--pr-accent-crimson-text)]'
+                                    : 'text-[var(--pr-text-muted)]'
+                                }`}
+                              >
+                                ({isKo ? 'KO' : `${entry.pokemon.currentHp} PS`})
+                              </span>
+                            </button>
+                          );
+                        })}
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              )}
+              {!bagTargetPokemon ||
+              !bagTargetSpecies ||
+              !effectiveBagTargetRefId ? (
                 <p className="text-[11px] text-[var(--pr-text-muted)]">
-                  Seleziona un Pokémon in azione per usare oggetti dalla
-                  borsa.
+                  Nessun Pokémon disponibile per usare oggetti dalla borsa.
                 </p>
               ) : usableBagItems.length === 0 ? (
                 <p className="text-[11px] text-[var(--pr-text-muted)]">
@@ -293,8 +439,8 @@ export const MasterActionsTab = memo(function MasterActionsTab({
                       onClick={() => {
                         const res = applyTrainerItemToPokemon({
                           applyItem: applyItemToPokemon,
-                          pokemon: attacker,
-                          species: attackerSpecies,
+                          pokemon: bagTargetPokemon,
+                          species: bagTargetSpecies,
                           item,
                           defenseMode: activeDefenseMode,
                           inBattle: true,
@@ -304,13 +450,14 @@ export const MasterActionsTab = memo(function MasterActionsTab({
                         if (res.ok) {
                           replaceCombatantPokemonByMode(
                             isLive,
-                            attackerRefId,
+                            effectiveBagTargetRefId,
                             res.updatedPokemon,
                           );
                           if (isTrackerAutoCounting) {
                             const actRef =
                               activeTurnTracker.activeTurnRefId ??
-                              attackerRefId;
+                              attackerRefId ??
+                              effectiveBagTargetRefId;
                             const actSide =
                               actRef === attackerRefId
                                 ? 'attacker'

@@ -753,6 +753,9 @@ export type MasterActionsTabCtx = MultiHitTwoTurnButtonCtx &
     MasterUiCtx,
     | 'trainer'
     | 'normalizedTrainer'
+    | 'combatantsById'
+    | 'groupedRoomCombatants'
+    | 'groupedLocalCombatants'
     | 'addCaughtOrObtainedPokemon'
     | 'removeWildPokemon'
     | 'addRoomCaughtPokemon'
