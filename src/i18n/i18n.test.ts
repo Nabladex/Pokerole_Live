@@ -340,6 +340,47 @@ describe('i18n core', () => {
         ),
       ).toBe('Pokédex Data • Base HP 4');
     });
+
+    it('translates master.itemRest.* and master.inspector.* keys in IT and EN with interpolation', () => {
+      setEnMessagesForTests(enMessages);
+      const masterDialogKeys = Object.keys(itMessages).filter(
+        (k) =>
+          k.startsWith('master.itemRest.') || k.startsWith('master.inspector.'),
+      ) as Array<keyof typeof itMessages>;
+      expect(masterDialogKeys.length).toBeGreaterThanOrEqual(120);
+      for (const key of masterDialogKeys) {
+        expect(itMessages[key].trim().length).toBeGreaterThan(0);
+        expect(enMessages[key].trim().length).toBeGreaterThan(0);
+      }
+      expect(
+        translate(
+          'master.itemRest.useItemOnPokemon',
+          { item: 'Potion', pokemon: 'Pikachu' },
+          'en',
+        ),
+      ).toBe('Use Potion on Pikachu');
+      expect(
+        translate(
+          'master.itemRest.useItemOnPokemon',
+          { item: 'Pozione', pokemon: 'Pikachu' },
+          'it',
+        ),
+      ).toBe('Usa Pozione su Pikachu');
+      expect(
+        translate(
+          'master.inspector.feedback.moneySet',
+          { trainerName: 'Red', amount: '1,500' },
+          'en',
+        ),
+      ).toBe('Red Pokédollars set to ₽1,500.');
+      expect(
+        translate(
+          'master.inspector.feedback.moneySet',
+          { trainerName: 'Red', amount: '1.500' },
+          'it',
+        ),
+      ).toBe('Pokédollari di Red impostati a ₽1.500.');
+    });
   });
 
   describe('locale helpers', () => {

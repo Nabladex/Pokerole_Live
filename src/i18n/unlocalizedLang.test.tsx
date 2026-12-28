@@ -2,8 +2,7 @@ import { createElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { GameData } from '../hooks/useGameData';
-import type { RoomPlayerEntry } from '../services/roomHelpers';
-import type { MasterItemOrRestRequest, TypeChart } from '../types';
+import type { TypeChart } from '../types';
 import {
   getItalianFallbackLangProps,
   resetLanguageStoreForTests,
@@ -41,8 +40,6 @@ vi.mock('../store/useRoomStore', async (importOriginal) => {
 
 import { ArenaTab } from '../components/ArenaTab';
 import { MapTab } from '../components/MapTab';
-import { MasterItemRestDialog } from '../components/MasterItemRestDialog';
-import { MasterPlayerInspectorDialog } from '../components/MasterPlayerInspectorDialog';
 import { SkillCheckDialog } from '../components/SkillCheckDialog';
 import { SpeciesPicker } from '../components/SpeciesPicker';
 import { TeamTab } from '../components/TeamTab';
@@ -59,30 +56,6 @@ const MINIMAL_GAME_DATA: GameData = {
   abilitiesMap: {},
   items: [],
   itemsMap: {},
-};
-
-const MINIMAL_ROOM_PLAYER: RoomPlayerEntry = {
-  playerId: 'player-1',
-  role: 'player',
-  trainerName: 'Red',
-  trainerRank: 'starter',
-  team: [],
-  pcBox: [],
-  eggs: [],
-  joinedAt: 1000,
-  updatedAt: 1000,
-  lastPatchId: 'patch-1',
-};
-
-const MINIMAL_ITEM_REQUEST: MasterItemOrRestRequest = {
-  id: 'req-1',
-  kind: 'item_or_rest',
-  action: 'rest',
-  targetPlayerIds: ['player-1'],
-  subject: 'pokemon',
-  reason: 'Riposo al campo',
-  createdAt: 1000,
-  completedBy: [],
 };
 
 const initialGameState = useGameStore.getState();
@@ -194,37 +167,6 @@ describe('Italian fallback lang helper and hook', () => {
               open: true,
               onClose: () => {},
               data: null,
-            }),
-          ),
-      },
-      {
-        name: 'MasterItemRestDialog',
-        expectedTag: 'dialog',
-        render: () =>
-          renderToStaticMarkup(
-            createElement(MasterItemRestDialog, {
-              open: true,
-              request: MINIMAL_ITEM_REQUEST,
-              data: MINIMAL_GAME_DATA,
-              isLive: false,
-              isRoomMaster: false,
-              activeDefenseMode: 'tabletop',
-              onClose: () => {},
-              onComplete: () => {},
-            }),
-          ),
-      },
-      {
-        name: 'MasterPlayerInspectorDialog',
-        expectedTag: 'dialog',
-        render: () =>
-          renderToStaticMarkup(
-            createElement(MasterPlayerInspectorDialog, {
-              open: true,
-              onClose: () => {},
-              player: MINIMAL_ROOM_PLAYER,
-              data: MINIMAL_GAME_DATA,
-              defenseMode: 'tabletop',
             }),
           ),
       },

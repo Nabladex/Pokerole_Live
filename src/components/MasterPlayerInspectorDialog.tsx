@@ -23,7 +23,6 @@ import {
 import {
   RANK_CONFIGS,
   RANK_ORDER,
-  STATUS_LABELS_IT,
   calculateDerivedStats,
 } from '../engine';
 import { FileUploadButton } from './ui/FileUploadButton';
@@ -31,9 +30,19 @@ import { TabList } from './ui/TabList';
 import { TabPanel } from './ui/TabPanel';
 import { useModalDialog } from './ui/useModalDialog';
 import type { GameData } from '../hooks/useGameData';
-import { useItalianFallbackLangProps } from '../i18n';
 import {
-  ARENA_DEPLOYED_GUARD_ERROR,
+  compareLocalizedText,
+  formatLocalizedNumber,
+  getEnDataOverlay,
+  getLocalizedAbilityName,
+  getLocalizedItemName,
+  getLocalizedMoveName,
+  getLocalizedRankLabel,
+  getLocalizedSpeciesName,
+  getLocalizedStatusLabel,
+  useI18n,
+} from '../i18n';
+import {
   DEFAULT_ROOM_PLAYER_MONEY,
   MAX_ROOM_PLAYER_MONEY,
   type MasterPlayerPokemonLocation,
@@ -48,7 +57,6 @@ import {
   compressAvatarImageFile,
   estimateDataUrlBytes,
   estimateRoomImagesBytes,
-  formatRoomImageBudgetError,
 } from '../utils/mapImage';
 import type {
   DefenseRuleMode,
@@ -135,7 +143,11 @@ export const MasterPlayerInspectorDialog = memo(
   data,
   defenseMode,
 }: MasterPlayerInspectorDialogProps) {
-  const italianFallbackLangProps = useItalianFallbackLangProps();
+  const { lang, dataOverlayVersion, t } = useI18n();
+  const enOverlay = useMemo(() => {
+    void dataOverlayVersion;
+    return getEnDataOverlay();
+  }, [dataOverlayVersion]);
   const {
     dialogRef,
     requestClose: onClose,
@@ -293,16 +305,20 @@ export const MasterPlayerInspectorDialog = memo(
   const sortedItems = useMemo(
     () =>
       [...data.items].sort((a, b) =>
-        a.nameIt.localeCompare(b.nameIt, 'it'),
+        compareLocalizedText(
+          getLocalizedItemName(a, lang, enOverlay),
+          getLocalizedItemName(b, lang, enOverlay),
+          lang,
+        ),
       ),
-    [data.items],
+    [data.items, lang, enOverlay],
   );
 
   if (!player) {
     return (
       <dialog
         ref={dialogRef}
-        aria-label="Ispezione giocatore"
+        aria-label={t('master.inspector.emptyDialogAria')}
         onCancel={handleCancel}
         onClose={handleClose}
         onClick={(e) => {
@@ -336,9 +352,13 @@ export const MasterPlayerInspectorDialog = memo(
   const ownedInventoryEntries = Object.entries(playerInventory)
     .filter(([, qty]) => typeof qty === 'number' && Number.isFinite(qty) && qty > 0)
     .sort(([aId], [bId]) => {
-      const aName = data.itemsMap[aId]?.nameIt ?? aId;
-      const bName = data.itemsMap[bId]?.nameIt ?? bId;
-      return aName.localeCompare(bName, 'it');
+      const aName = data.itemsMap[aId]
+        ? getLocalizedItemName(data.itemsMap[aId], lang, enOverlay)
+        : aId;
+      const bName = data.itemsMap[bId]
+        ? getLocalizedItemName(data.itemsMap[bId], lang, enOverlay)
+        : bId;
+      return compareLocalizedText(aName, bName, lang);
     });
   const badgeList: TrainerBadge[] = Array.isArray(player.badgeList)
     ? player.badgeList
@@ -382,7 +402,7 @@ export const MasterPlayerInspectorDialog = memo(
       }
       setFeedback({
         kind: 'err',
-        text: res.reason ?? 'Impossibile aggiornare il Pokémon.',
+        text: res.reason ?? t('master.inspector.error.updatePokemon'),
       });
       return false;
     } finally {
@@ -410,14 +430,18 @@ export const MasterPlayerInspectorDialog = memo(
           kind: 'ok',
           text:
             direction === 'to_pc'
-              ? `${pkmn.nickname} spostato nel Box PC.`
-              : `${pkmn.nickname} spostato in Squadra.`,
+              ? t('master.inspector.feedback.movedToPc', {
+                  name: pkmn.nickname,
+                })
+              : t('master.inspector.feedback.movedToTeam', {
+                  name: pkmn.nickname,
+                }),
         });
         return true;
       }
       setFeedback({
         kind: 'err',
-        text: res.reason ?? 'Impossibile spostare il Pokémon.',
+        text: res.reason ?? t('master.inspector.error.movePokemon'),
       });
       return false;
     } finally {
@@ -444,7 +468,7 @@ export const MasterPlayerInspectorDialog = memo(
       }
       setFeedback({
         kind: 'err',
-        text: res.reason ?? 'Impossibile aggiornare la scheda Allenatore.',
+        text: res.reason ?? t('master.inspector.error.updateTrainer'),
       });
       return false;
     } finally {
@@ -460,13 +484,20 @@ export const MasterPlayerInspectorDialog = memo(
   ) => {
     const pkmnStatuses = Array.isArray(pkmn.statuses) ? pkmn.statuses : [];
     const exists = pkmnStatuses.some((s) => s.id === statusId);
+    const statusLabel = getLocalizedStatusLabel(statusId, lang);
     void handlePatchPokemon(
       pkmn,
       location,
       { atomicOps: { toggleStatusId: statusId } },
       exists
-        ? `Rimosso stato ${STATUS_LABELS_IT[statusId] ?? statusId} da ${pkmn.nickname}.`
-        : `Applicato stato ${STATUS_LABELS_IT[statusId] ?? statusId} a ${pkmn.nickname}.`,
+        ? t('master.inspector.feedback.statusRemoved', {
+            status: statusLabel,
+            name: pkmn.nickname,
+          })
+        : t('master.inspector.feedback.statusApplied', {
+            status: statusLabel,
+            name: pkmn.nickname,
+          }),
     );
   };
 
@@ -506,10 +537,21 @@ export const MasterPlayerInspectorDialog = memo(
       : null;
     const maxHp = stats?.maxHp ?? Math.max(1, pkmnCurrentHp);
     const maxWill = stats?.maxWill ?? Math.max(1, pkmnCurrentWill);
+    const speciesName = sp
+      ? getLocalizedSpeciesName(sp, lang, enOverlay)
+      : '';
     const abilityName =
-      data.abilitiesMap[pkmn.abilityId]?.nameIt ?? pkmn.abilityId ?? '—';
+      (data.abilitiesMap[pkmn.abilityId]
+        ? getLocalizedAbilityName(
+            data.abilitiesMap[pkmn.abilityId],
+            lang,
+            enOverlay,
+          )
+        : pkmn.abilityId) || '—';
     const heldItemName = pkmn.heldItem
-      ? (data.itemsMap[pkmn.heldItem]?.nameIt ?? pkmn.heldItem)
+      ? data.itemsMap[pkmn.heldItem]
+        ? getLocalizedItemName(data.itemsMap[pkmn.heldItem], lang, enOverlay)
+        : pkmn.heldItem
       : null;
     const hasLegacyHeldItem = Boolean(
       pkmn.heldItem && !sortedItems.some((it) => it.id === pkmn.heldItem),
@@ -522,10 +564,10 @@ export const MasterPlayerInspectorDialog = memo(
     const canMoveToPc =
       location === 'team' && team.length > 1 && !deployedInArena;
     const moveToPcTitle = deployedInArena
-      ? ARENA_DEPLOYED_GUARD_ERROR
+      ? t('master.inspector.arenaDeployedGuard')
       : team.length <= 1
-        ? 'Serve almeno 1 Pokémon in Squadra'
-        : 'Sposta nel Box PC';
+        ? t('master.inspector.needAtLeastOnePokemon')
+        : t('master.inspector.moveToPcTitle');
     const canMoveToTeam = location === 'pcBox' && team.length < 6;
     const heldSelectId = `${controlPrefixId}-held-${key}`;
     const notesInputId = `${controlPrefixId}-notes-${key}`;
@@ -547,7 +589,7 @@ export const MasterPlayerInspectorDialog = memo(
             <PokemonSprite
               species={sp}
               speciesId={pkmn.speciesId}
-              name={sp?.name ?? pkmn.nickname}
+              name={speciesName || pkmn.nickname}
               typeChart={data.typeChart}
               size="sm"
             />
@@ -556,9 +598,9 @@ export const MasterPlayerInspectorDialog = memo(
                 <span className="font-display truncate text-sm font-bold text-[var(--pr-text)]">
                   {pkmn.nickname}
                 </span>
-                {sp && sp.name !== pkmn.nickname && (
+                {sp && speciesName !== pkmn.nickname && (
                   <span className="text-[11px] text-[var(--pr-text-muted)]">
-                    ({sp.name})
+                    ({speciesName})
                   </span>
                 )}
                 <RankBadge rank={pkmn.rank} />
@@ -575,7 +617,7 @@ export const MasterPlayerInspectorDialog = memo(
                       color: 'var(--pr-accent-gold-text)',
                     }}
                   >
-                    In Arena
+                    {t('master.inspector.inArenaBadge')}
                   </span>
                 )}
               </div>
@@ -585,7 +627,10 @@ export const MasterPlayerInspectorDialog = memo(
                   style={{ color: 'var(--pr-accent-emerald)' }}
                 >
                   <HpHeartIcon size={11} />
-                  PS {pkmnCurrentHp}/{maxHp}
+                  {t('master.inspector.hpValue', {
+                    current: pkmnCurrentHp,
+                    max: maxHp,
+                  })}
                 </span>
                 <span className="text-[var(--pr-border-strong)]">•</span>
                 <span
@@ -593,17 +638,22 @@ export const MasterPlayerInspectorDialog = memo(
                   style={{ color: 'var(--pr-accent-sky)' }}
                 >
                   <WillShieldIcon size={11} />
-                  PV {pkmnCurrentWill}/{maxWill}
+                  {t('master.inspector.willValue', {
+                    current: pkmnCurrentWill,
+                    max: maxWill,
+                  })}
                 </span>
                 <span className="text-[var(--pr-border-strong)]">•</span>
                 <span
                   className="font-mono-num font-semibold"
                   style={{ color: 'var(--pr-accent-gold)' }}
                 >
-                  PA {pkmnTrainingPoints}
+                  {t('master.inspector.tpValue', { tp: pkmnTrainingPoints })}
                 </span>
                 <span className="text-[var(--pr-border-strong)]">•</span>
-                <span>Abilità: {abilityName}</span>
+                <span>
+                  {t('master.inspector.abilityLine', { ability: abilityName })}
+                </span>
                 {heldItemName && (
                   <>
                     <span className="text-[var(--pr-border-strong)]">•</span>
@@ -630,7 +680,7 @@ export const MasterPlayerInspectorDialog = memo(
                       }}
                     >
                       <StatusIcon status={st.id} size={11} />
-                      <span>{STATUS_LABELS_IT[st.id] ?? st.id}</span>
+                      <span>{getLocalizedStatusLabel(st.id, lang)}</span>
                     </span>
                   ))}
                 </div>
@@ -653,8 +703,12 @@ export const MasterPlayerInspectorDialog = memo(
                 title={moveToPcTitle}
                 aria-label={
                   deployedInArena
-                    ? `${pkmn.nickname} è schierato in Arena: ritiralo prima di spostarlo nel Box PC`
-                    : `Sposta ${pkmn.nickname} nel Box PC`
+                    ? t('master.inspector.moveToPcArenaAria', {
+                        name: pkmn.nickname,
+                      })
+                    : t('master.inspector.moveToPcAria', {
+                        name: pkmn.nickname,
+                      })
                 }
                 onClick={() => void handleMovePokemon(pkmn, 'to_pc')}
                 className="inline-flex min-h-8 items-center gap-1 rounded-lg border px-2.5 py-1 text-[11px] font-semibold transition-opacity hover:opacity-85 disabled:opacity-40"
@@ -665,7 +719,7 @@ export const MasterPlayerInspectorDialog = memo(
                 }}
               >
                 <ArrowLeftRight className="h-3 w-3" aria-hidden="true" />
-                <span>→ Box PC</span>
+                <span>{t('master.inspector.moveToPcButton')}</span>
               </button>
             ) : (
               <button
@@ -673,10 +727,12 @@ export const MasterPlayerInspectorDialog = memo(
                 disabled={busy || !canMoveToTeam}
                 title={
                   canMoveToTeam
-                    ? 'Sposta in Squadra'
-                    : 'Squadra già piena (6/6)'
+                    ? t('master.inspector.moveToTeamTitle')
+                    : t('master.inspector.teamFullTitle')
                 }
-                aria-label={`Sposta ${pkmn.nickname} in Squadra`}
+                aria-label={t('master.inspector.moveToTeamAria', {
+                  name: pkmn.nickname,
+                })}
                 onClick={() => void handleMovePokemon(pkmn, 'to_team')}
                 className="inline-flex min-h-8 items-center gap-1 rounded-lg border px-2.5 py-1 text-[11px] font-semibold transition-opacity hover:opacity-85 disabled:opacity-40"
                 style={{
@@ -686,7 +742,7 @@ export const MasterPlayerInspectorDialog = memo(
                 }}
               >
                 <ArrowLeftRight className="h-3 w-3" aria-hidden="true" />
-                <span>→ Squadra</span>
+                <span>{t('master.inspector.moveToTeamButton')}</span>
               </button>
             )}
           </div>
@@ -698,20 +754,40 @@ export const MasterPlayerInspectorDialog = memo(
             <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
               <div className="rounded-lg border border-[var(--pr-border)] bg-[var(--pr-surface)] p-2.5">
                 <p className="mb-1.5 text-[11px] font-bold uppercase tracking-wide text-[var(--pr-text-muted)]">
-                  Attributi Principali
+                  {t('master.inspector.mainAttributesHeading')}
                 </p>
                 <div className="grid grid-cols-5 gap-1 text-center">
                   {(
                     [
-                      ['FOR', pkmnAttributes.strength ?? 1],
-                      ['DES', pkmnAttributes.dexterity ?? 1],
-                      ['VIT', pkmnAttributes.vitality ?? 1],
-                      ['SPE', pkmnAttributes.special ?? 1],
-                      ['PER', pkmnAttributes.insight ?? 1],
+                      [
+                        'strength',
+                        t('master.inspector.attrShort.strength'),
+                        pkmnAttributes.strength ?? 1,
+                      ],
+                      [
+                        'dexterity',
+                        t('master.inspector.attrShort.dexterity'),
+                        pkmnAttributes.dexterity ?? 1,
+                      ],
+                      [
+                        'vitality',
+                        t('master.inspector.attrShort.vitality'),
+                        pkmnAttributes.vitality ?? 1,
+                      ],
+                      [
+                        'special',
+                        t('master.inspector.attrShort.special'),
+                        pkmnAttributes.special ?? 1,
+                      ],
+                      [
+                        'insight',
+                        t('master.inspector.attrShort.insight'),
+                        pkmnAttributes.insight ?? 1,
+                      ],
                     ] as const
-                  ).map(([lbl, val]) => (
+                  ).map(([attrKey, lbl, val]) => (
                     <div
-                      key={lbl}
+                      key={attrKey}
                       className="rounded border border-[var(--pr-border)] bg-[var(--pr-surface-alt)] py-1"
                     >
                       <div className="text-[10px] font-semibold text-[var(--pr-text-muted)]">
@@ -727,11 +803,13 @@ export const MasterPlayerInspectorDialog = memo(
 
               <div className="rounded-lg border border-[var(--pr-border)] bg-[var(--pr-surface)] p-2.5">
                 <p className="mb-1.5 text-[11px] font-bold uppercase tracking-wide text-[var(--pr-text-muted)]">
-                  Mosse Conosciute ({pkmnKnownMoveIds.length})
+                  {t('master.inspector.knownMovesHeading', {
+                    count: pkmnKnownMoveIds.length,
+                  })}
                 </p>
                 {pkmnKnownMoveIds.length === 0 ? (
                   <p className="text-[11px] text-[var(--pr-text-subtle)]">
-                    Nessuna mossa.
+                    {t('master.inspector.noMoves')}
                   </p>
                 ) : (
                   <div className="flex flex-wrap gap-1">
@@ -740,7 +818,13 @@ export const MasterPlayerInspectorDialog = memo(
                         key={`${mid}-${idx}`}
                         className="rounded border border-[var(--pr-border-strong)] bg-[var(--pr-surface-alt)] px-1.5 py-0.5 text-[11px] font-medium text-[var(--pr-text)]"
                       >
-                        {data.movesMap[mid]?.nameIt ?? mid}
+                        {data.movesMap[mid]
+                          ? getLocalizedMoveName(
+                              data.movesMap[mid],
+                              lang,
+                              enOverlay,
+                            )
+                          : mid}
                       </span>
                     ))}
                   </div>
@@ -757,19 +841,26 @@ export const MasterPlayerInspectorDialog = memo(
                   style={{ color: 'var(--pr-accent-emerald)' }}
                 >
                   <HpHeartIcon size={14} />
-                  PS {pkmnCurrentHp}/{maxHp}
+                  {t('master.inspector.hpValue', {
+                    current: pkmnCurrentHp,
+                    max: maxHp,
+                  })}
                 </span>
                 <div className="flex items-center gap-1">
                   <button
                     type="button"
                     disabled={busy || pkmnCurrentHp <= 0}
-                    aria-label={`Riduci 1 PS a ${pkmn.nickname}`}
+                    aria-label={t('master.inspector.decreaseHpAria', {
+                      name: pkmn.nickname,
+                    })}
                     onClick={() =>
                       void handlePatchPokemon(
                         pkmn,
                         location,
                         { atomicOps: { hpDelta: -1, maxHp } },
-                        `${pkmn.nickname}: −1 PS.`,
+                        t('master.inspector.feedback.hpMinusOne', {
+                          name: pkmn.nickname,
+                        }),
                       )
                     }
                     className="pr-btn-compact rounded border px-2 py-0.5 font-bold transition-opacity hover:opacity-85 disabled:opacity-40"
@@ -784,13 +875,17 @@ export const MasterPlayerInspectorDialog = memo(
                   <button
                     type="button"
                     disabled={busy || pkmnCurrentHp >= maxHp}
-                    aria-label={`Aumenta 1 PS a ${pkmn.nickname}`}
+                    aria-label={t('master.inspector.increaseHpAria', {
+                      name: pkmn.nickname,
+                    })}
                     onClick={() =>
                       void handlePatchPokemon(
                         pkmn,
                         location,
                         { atomicOps: { hpDelta: 1, maxHp } },
-                        `${pkmn.nickname}: +1 PS.`,
+                        t('master.inspector.feedback.hpPlusOne', {
+                          name: pkmn.nickname,
+                        }),
                       )
                     }
                     className="pr-btn-compact rounded border px-2 py-0.5 font-bold transition-opacity hover:opacity-85 disabled:opacity-40"
@@ -805,13 +900,18 @@ export const MasterPlayerInspectorDialog = memo(
                   <button
                     type="button"
                     disabled={busy || pkmnCurrentHp === maxHp}
-                    aria-label={`Full: ripristina PS al massimo per ${pkmn.nickname}`}
+                    aria-label={t('master.inspector.fullHpAria', {
+                      name: pkmn.nickname,
+                    })}
                     onClick={() =>
                       void handlePatchPokemon(
                         pkmn,
                         location,
                         { currentHp: maxHp },
-                        `${pkmn.nickname}: PS ripristinati al massimo (${maxHp}).`,
+                        t('master.inspector.feedback.hpRestored', {
+                          name: pkmn.nickname,
+                          max: maxHp,
+                        }),
                       )
                     }
                     className="pr-btn-compact rounded border px-2 py-0.5 font-bold transition-opacity hover:opacity-85 disabled:opacity-40"
@@ -821,7 +921,7 @@ export const MasterPlayerInspectorDialog = memo(
                       color: 'var(--pr-accent-emerald-text)',
                     }}
                   >
-                    Full
+                    {t('master.inspector.fullButton')}
                   </button>
                 </div>
               </div>
@@ -833,19 +933,26 @@ export const MasterPlayerInspectorDialog = memo(
                   style={{ color: 'var(--pr-accent-sky)' }}
                 >
                   <WillShieldIcon size={14} />
-                  PV {pkmnCurrentWill}/{maxWill}
+                  {t('master.inspector.willValue', {
+                    current: pkmnCurrentWill,
+                    max: maxWill,
+                  })}
                 </span>
                 <div className="flex items-center gap-1">
                   <button
                     type="button"
                     disabled={busy || pkmnCurrentWill <= 0}
-                    aria-label={`Riduci 1 PV a ${pkmn.nickname}`}
+                    aria-label={t('master.inspector.decreaseWillAria', {
+                      name: pkmn.nickname,
+                    })}
                     onClick={() =>
                       void handlePatchPokemon(
                         pkmn,
                         location,
                         { atomicOps: { willDelta: -1, maxWill } },
-                        `${pkmn.nickname}: −1 PV.`,
+                        t('master.inspector.feedback.willMinusOne', {
+                          name: pkmn.nickname,
+                        }),
                       )
                     }
                     className="pr-btn-compact rounded border px-2 py-0.5 font-bold transition-opacity hover:opacity-85 disabled:opacity-40"
@@ -860,13 +967,17 @@ export const MasterPlayerInspectorDialog = memo(
                   <button
                     type="button"
                     disabled={busy || pkmnCurrentWill >= maxWill}
-                    aria-label={`Aumenta 1 PV a ${pkmn.nickname}`}
+                    aria-label={t('master.inspector.increaseWillAria', {
+                      name: pkmn.nickname,
+                    })}
                     onClick={() =>
                       void handlePatchPokemon(
                         pkmn,
                         location,
                         { atomicOps: { willDelta: 1, maxWill } },
-                        `${pkmn.nickname}: +1 PV.`,
+                        t('master.inspector.feedback.willPlusOne', {
+                          name: pkmn.nickname,
+                        }),
                       )
                     }
                     className="pr-btn-compact rounded border px-2 py-0.5 font-bold transition-opacity hover:opacity-85 disabled:opacity-40"
@@ -881,13 +992,18 @@ export const MasterPlayerInspectorDialog = memo(
                   <button
                     type="button"
                     disabled={busy || pkmnCurrentWill === maxWill}
-                    aria-label={`Full: ripristina PV al massimo per ${pkmn.nickname}`}
+                    aria-label={t('master.inspector.fullWillAria', {
+                      name: pkmn.nickname,
+                    })}
                     onClick={() =>
                       void handlePatchPokemon(
                         pkmn,
                         location,
                         { currentWill: maxWill },
-                        `${pkmn.nickname}: PV ripristinati al massimo (${maxWill}).`,
+                        t('master.inspector.feedback.willRestored', {
+                          name: pkmn.nickname,
+                          max: maxWill,
+                        }),
                       )
                     }
                     className="pr-btn-compact rounded border px-2 py-0.5 font-bold transition-opacity hover:opacity-85 disabled:opacity-40"
@@ -897,7 +1013,7 @@ export const MasterPlayerInspectorDialog = memo(
                       color: 'var(--pr-accent-sky-text)',
                     }}
                   >
-                    Full
+                    {t('master.inspector.fullButton')}
                   </button>
                 </div>
               </div>
@@ -909,19 +1025,23 @@ export const MasterPlayerInspectorDialog = memo(
                   style={{ color: 'var(--pr-accent-gold)' }}
                 >
                   <Sparkles className="h-3.5 w-3.5" aria-hidden="true" />
-                  PA {pkmnTrainingPoints}
+                  {t('master.inspector.tpValue', { tp: pkmnTrainingPoints })}
                 </span>
                 <div className="flex items-center gap-1">
                   <button
                     type="button"
                     disabled={busy}
-                    aria-label={`Aggiungi 1 PA a ${pkmn.nickname}`}
+                    aria-label={t('master.inspector.addTp1Aria', {
+                      name: pkmn.nickname,
+                    })}
                     onClick={() =>
                       void handlePatchPokemon(
                         pkmn,
                         location,
                         { atomicOps: { tpDelta: 1 } },
-                        `${pkmn.nickname}: +1 PA.`,
+                        t('master.inspector.feedback.tpPlusOne', {
+                          name: pkmn.nickname,
+                        }),
                       )
                     }
                     className="pr-btn-compact rounded border px-2 py-0.5 font-bold transition-opacity hover:opacity-85 disabled:opacity-40"
@@ -936,13 +1056,17 @@ export const MasterPlayerInspectorDialog = memo(
                   <button
                     type="button"
                     disabled={busy}
-                    aria-label={`Aggiungi 5 PA a ${pkmn.nickname}`}
+                    aria-label={t('master.inspector.addTp5Aria', {
+                      name: pkmn.nickname,
+                    })}
                     onClick={() =>
                       void handlePatchPokemon(
                         pkmn,
                         location,
                         { atomicOps: { tpDelta: 5 } },
-                        `${pkmn.nickname}: +5 PA.`,
+                        t('master.inspector.feedback.tpPlusFive', {
+                          name: pkmn.nickname,
+                        }),
                       )
                     }
                     className="pr-btn-compact rounded border px-2 py-0.5 font-bold transition-opacity hover:opacity-85 disabled:opacity-40"
@@ -962,7 +1086,7 @@ export const MasterPlayerInspectorDialog = memo(
             <div className="space-y-1.5 rounded-lg border border-[var(--pr-border)] bg-[var(--pr-surface)] p-2.5">
               <div className="flex items-center justify-between gap-2">
                 <span className="text-[11px] font-bold uppercase tracking-wide text-[var(--pr-text-muted)]">
-                  Stati Alterati
+                  {t('master.inspector.statusesHeading')}
                 </span>
                 {pkmnStatuses.length > 0 && (
                   <button
@@ -973,13 +1097,15 @@ export const MasterPlayerInspectorDialog = memo(
                         pkmn,
                         location,
                         { atomicOps: { clearStatuses: true } },
-                        `Rimossi tutti gli stati alterati da ${pkmn.nickname}.`,
+                        t('master.inspector.feedback.statusesCleared', {
+                          name: pkmn.nickname,
+                        }),
                       )
                     }
                     className="pr-btn-compact px-1 text-[11px] font-semibold hover:underline disabled:opacity-40"
                     style={{ color: 'var(--pr-accent-emerald)' }}
                   >
-                    Cura tutti
+                    {t('master.inspector.cureAllStatuses')}
                   </button>
                 )}
               </div>
@@ -1009,7 +1135,7 @@ export const MasterPlayerInspectorDialog = memo(
                       }
                     >
                       <StatusIcon status={stId} size={12} />
-                      <span>{STATUS_LABELS_IT[stId] ?? stId}</span>
+                      <span>{getLocalizedStatusLabel(stId, lang)}</span>
                     </button>
                   );
                 })}
@@ -1023,7 +1149,7 @@ export const MasterPlayerInspectorDialog = memo(
                   htmlFor={heldSelectId}
                   className="block text-[11px] font-bold uppercase tracking-wide text-[var(--pr-text-muted)]"
                 >
-                  Strumento Tenuto
+                  {t('master.inspector.heldItemLabel')}
                 </label>
                 <select
                   id={heldSelectId}
@@ -1031,6 +1157,14 @@ export const MasterPlayerInspectorDialog = memo(
                   value={pkmn.heldItem ?? ''}
                   onChange={(e) => {
                     const nextItem = e.target.value;
+                    const nextItemName =
+                      nextItem && data.itemsMap[nextItem]
+                        ? getLocalizedItemName(
+                            data.itemsMap[nextItem],
+                            lang,
+                            enOverlay,
+                          )
+                        : nextItem;
                     const patch: MasterPlayerPokemonPatch = nextItem
                       ? { heldItem: nextItem }
                       : { atomicOps: { clearHeldItem: true } };
@@ -1039,21 +1173,28 @@ export const MasterPlayerInspectorDialog = memo(
                       location,
                       patch,
                       nextItem
-                        ? `Assegnato ${data.itemsMap[nextItem]?.nameIt ?? nextItem} a ${pkmn.nickname}.`
-                        : `Rimosso strumento tenuto da ${pkmn.nickname}.`,
+                        ? t('master.inspector.feedback.heldItemAssigned', {
+                            item: nextItemName,
+                            name: pkmn.nickname,
+                          })
+                        : t('master.inspector.feedback.heldItemRemoved', {
+                            name: pkmn.nickname,
+                          }),
                     );
                   }}
                   className="pr-input py-1.5 text-xs"
                 >
-                  <option value="">— Nessuno —</option>
+                  <option value="">{t('master.inspector.heldItemNone')}</option>
                   {hasLegacyHeldItem && pkmn.heldItem && (
                     <option value={pkmn.heldItem}>
-                      {`${data.itemsMap[pkmn.heldItem]?.nameIt ?? pkmn.heldItem} (legacy)`}
+                      {t('master.inspector.heldItemLegacy', {
+                        item: heldItemName ?? pkmn.heldItem,
+                      })}
                     </option>
                   )}
                   {sortedItems.map((it) => (
                     <option key={it.id} value={it.id}>
-                      {it.nameIt}
+                      {getLocalizedItemName(it, lang, enOverlay)}
                     </option>
                   ))}
                 </select>
@@ -1064,7 +1205,7 @@ export const MasterPlayerInspectorDialog = memo(
                   htmlFor={notesInputId}
                   className="block text-[11px] font-bold uppercase tracking-wide text-[var(--pr-text-muted)]"
                 >
-                  Note Rapide Master
+                  {t('master.inspector.quickNotesLabel')}
                 </label>
                 <div className="flex items-center gap-1.5">
                   <input
@@ -1077,7 +1218,7 @@ export const MasterPlayerInspectorDialog = memo(
                         [key]: e.target.value,
                       }))
                     }
-                    placeholder="Annotazioni rapide..."
+                    placeholder={t('master.inspector.quickNotesPlaceholder')}
                     className="pr-input min-w-0 flex-1 py-1.5 text-xs placeholder:text-[var(--pr-text-subtle)]"
                   />
                   <button
@@ -1092,7 +1233,9 @@ export const MasterPlayerInspectorDialog = memo(
                         pkmn,
                         location,
                         patch,
-                        `Note salvate per ${pkmn.nickname}.`,
+                        t('master.inspector.feedback.notesSaved', {
+                          name: pkmn.nickname,
+                        }),
                       ).then((ok) => {
                         if (ok) {
                           setNoteDrafts((prev) => {
@@ -1111,7 +1254,7 @@ export const MasterPlayerInspectorDialog = memo(
                       color: 'var(--pr-accent-gold-text)',
                     }}
                   >
-                    Salva
+                    {t('common.save')}
                   </button>
                 </div>
               </div>
@@ -1124,7 +1267,6 @@ export const MasterPlayerInspectorDialog = memo(
 
   return (
     <dialog
-      {...italianFallbackLangProps}
       ref={dialogRef}
       aria-labelledby={titleId}
       onCancel={handleCancel}
@@ -1161,7 +1303,9 @@ export const MasterPlayerInspectorDialog = memo(
               id={titleId}
               className="font-display text-base font-bold text-[var(--pr-text)]"
             >
-              Ispezione Master — {player.trainerName}
+              {t('master.inspector.title', {
+                trainerName: player.trainerName,
+              })}
             </h2>
             <RankBadge rank={safeTrainerRank} />
             <span
@@ -1172,12 +1316,12 @@ export const MasterPlayerInspectorDialog = memo(
                 color: 'var(--pr-accent-gold-text)',
               }}
             >
-              ₽{playerMoney.toLocaleString('it-IT')}
+              ₽{formatLocalizedNumber(playerMoney, undefined, lang)}
             </span>
           </div>
           <button
             type="button"
-            aria-label="Chiudi ispezione giocatore"
+            aria-label={t('master.inspector.closeAria')}
             onClick={onClose}
             className="pr-btn-ghost h-8 w-8 shrink-0 p-0"
           >
@@ -1188,7 +1332,7 @@ export const MasterPlayerInspectorDialog = memo(
         {/* Tab Bar */}
         <TabList<MasterInspectorTab>
           idPrefix={controlPrefixId}
-          ariaLabel="Sezioni ispezione giocatore"
+          ariaLabel={t('master.inspector.tabsAria')}
           activeTab={activeTab}
           onSelect={setActiveTab}
           className="flex flex-wrap items-center gap-2 border-b border-[var(--pr-border)] bg-[var(--pr-surface-inset)] px-4 py-2.5"
@@ -1210,7 +1354,10 @@ export const MasterPlayerInspectorDialog = memo(
                 <>
                   <PokeballIcon size={14} />
                   <span>
-                    Squadra &amp; Box PC ({team.length}/6 • {pcBox.length} Box)
+                    {t('master.inspector.tab.team', {
+                      teamCount: team.length,
+                      pcCount: pcBox.length,
+                    })}
                   </span>
                 </>
               ),
@@ -1220,7 +1367,7 @@ export const MasterPlayerInspectorDialog = memo(
               label: (
                 <>
                   <Backpack className="h-3.5 w-3.5" aria-hidden="true" />
-                  <span>Scheda &amp; Zaino</span>
+                  <span>{t('master.inspector.tab.trainer')}</span>
                 </>
               ),
             },
@@ -1249,7 +1396,7 @@ export const MasterPlayerInspectorDialog = memo(
             <span>{feedback.text}</span>
             <button
               type="button"
-              aria-label="Chiudi avviso"
+              aria-label={t('master.inspector.dismissFeedbackAria')}
               onClick={() => setFeedback(null)}
               className="pr-btn-compact rounded p-0.5 transition-opacity hover:opacity-75"
             >
@@ -1275,15 +1422,17 @@ export const MasterPlayerInspectorDialog = memo(
                 >
                   <span className="inline-flex items-center gap-1.5">
                     <PokeballIcon size={14} />
-                    Squadra Attiva ({team.length}/6)
+                    {t('master.inspector.activeTeamHeading', {
+                      count: team.length,
+                    })}
                   </span>
                   <span className="font-sans text-[11px] font-normal normal-case text-[var(--pr-text-muted)]">
-                    Clicca su un Pokémon per aprire i controlli rapidi Master
+                    {t('master.inspector.activeTeamHint')}
                   </span>
                 </h3>
                 {team.length === 0 ? (
                   <p className="pr-panel-inset p-4 text-xs text-[var(--pr-text-muted)]">
-                    Nessun Pokémon in squadra.
+                    {t('master.inspector.emptyTeam')}
                   </p>
                 ) : (
                   <div className="space-y-2">
@@ -1299,11 +1448,13 @@ export const MasterPlayerInspectorDialog = memo(
                   style={{ color: 'var(--pr-accent-sky)' }}
                 >
                   <PokeballIcon size={14} />
-                  Box PC ({pcBox.length})
+                  {t('master.inspector.pcBoxHeading', {
+                    count: pcBox.length,
+                  })}
                 </h3>
                 {pcBox.length === 0 ? (
                   <p className="pr-panel-inset p-4 text-xs text-[var(--pr-text-muted)]">
-                    Nessun Pokémon depositato nel Box PC.
+                    {t('master.inspector.emptyPcBox')}
                   </p>
                 ) : (
                   <div className="space-y-2">
@@ -1341,10 +1492,12 @@ export const MasterPlayerInspectorDialog = memo(
                 </div>
                 <div className="min-w-0 flex-1 space-y-1">
                   <p className="text-xs font-bold text-[var(--pr-text)]">
-                    Foto Profilo / Token Personaggio ({player.trainerName})
+                    {t('master.inspector.avatarHeading', {
+                      trainerName: player.trainerName,
+                    })}
                   </p>
                   <p className="text-[11px] text-[var(--pr-text-muted)]">
-                    Aggiornando la foto qui si aggiornano automaticamente la scheda del giocatore e tutti i suoi token collegati sulla Mappa.
+                    {t('master.inspector.avatarHint')}
                   </p>
                   <div className="flex flex-wrap items-center gap-1.5 pt-0.5">
                     <FileUploadButton
@@ -1368,14 +1521,20 @@ export const MasterPlayerInspectorDialog = memo(
                             if (projectedBytes > MAX_ROOM_IMAGES_BYTES) {
                               setFeedback({
                                 kind: 'err',
-                                text: formatRoomImageBudgetError(projectedBytes),
+                                text: t('master.inspector.avatarBudgetError', {
+                                  usedKb: Math.ceil(projectedBytes / 1024),
+                                  maxKb: Math.round(MAX_ROOM_IMAGES_BYTES / 1024),
+                                }),
                               });
                               return;
                             }
                           }
                           await handlePatchTrainer(
                             { trainerSheetPatch: { avatarUrl: res.dataUrl } },
-                            `Foto profilo/token di ${player.trainerName} aggiornata (${Math.round(res.byteSize / 1024)} KB).`,
+                            t('master.inspector.feedback.avatarUpdated', {
+                              trainerName: player.trainerName,
+                              sizeKb: Math.round(res.byteSize / 1024),
+                            }),
                           );
                         } catch (err) {
                           setFeedback({
@@ -1383,7 +1542,7 @@ export const MasterPlayerInspectorDialog = memo(
                             text:
                               err instanceof Error
                                 ? err.message
-                                : 'Impossibile caricare la foto.',
+                                : t('master.inspector.error.avatarUpload'),
                           });
                         } finally {
                           setAvatarBusy(false);
@@ -1393,7 +1552,9 @@ export const MasterPlayerInspectorDialog = memo(
                     >
                       <Upload className="h-3.5 w-3.5" aria-hidden="true" />
                       <span>
-                        {avatarBusy ? 'Compressione...' : 'Carica Foto (Master)'}
+                        {avatarBusy
+                          ? t('master.inspector.avatarCompressing')
+                          : t('master.inspector.avatarUploadButton')}
                       </span>
                     </FileUploadButton>
                     {player.trainerSheet?.avatarUrl && (
@@ -1403,13 +1564,15 @@ export const MasterPlayerInspectorDialog = memo(
                         onClick={() =>
                           void handlePatchTrainer(
                             { trainerSheetPatch: { clearAvatarUrl: true } },
-                            `Foto profilo/token di ${player.trainerName} rimossa.`,
+                            t('master.inspector.feedback.avatarRemoved', {
+                              trainerName: player.trainerName,
+                            }),
                           )
                         }
                         className="inline-flex min-h-8 items-center gap-1 rounded-lg border border-[var(--pr-accent-crimson)]/45 bg-[var(--pr-accent-crimson)]/10 px-2 text-[11px] font-bold text-[var(--pr-accent-crimson-text)] hover:bg-[var(--pr-accent-crimson)]/20 disabled:opacity-50"
                       >
                         <Trash2 className="h-3 w-3" aria-hidden="true" />
-                        <span>Rimuovi</span>
+                        <span>{t('master.inspector.removeButton')}</span>
                       </button>
                     )}
                   </div>
@@ -1424,7 +1587,7 @@ export const MasterPlayerInspectorDialog = memo(
                     htmlFor={rankSelectId}
                     className="block text-xs font-bold text-[var(--pr-text)]"
                   >
-                    Rango Allenatore
+                    {t('master.inspector.trainerRankLabel')}
                   </label>
                   <select
                     id={rankSelectId}
@@ -1432,19 +1595,20 @@ export const MasterPlayerInspectorDialog = memo(
                     value={safeTrainerRank}
                     onChange={(e) => {
                       const nextRank = e.target.value as RankId;
-                      const nextLabel = (
-                        RANK_CONFIGS[nextRank] ?? RANK_CONFIGS.starter
-                      ).nameIt;
+                      const nextLabel = getLocalizedRankLabel(nextRank, lang);
                       void handlePatchTrainer(
                         { trainerRank: nextRank },
-                        `Rango di ${player.trainerName} aggiornato a ${nextLabel}.`,
+                        t('master.inspector.feedback.rankUpdated', {
+                          trainerName: player.trainerName,
+                          rank: nextLabel,
+                        }),
                       );
                     }}
                     className="pr-input py-2 text-xs"
                   >
                     {RANK_ORDER.map((r) => (
                       <option key={r} value={r}>
-                        {(RANK_CONFIGS[r] ?? RANK_CONFIGS.starter).nameIt}
+                        {getLocalizedRankLabel(r, lang)}
                       </option>
                     ))}
                   </select>
@@ -1459,13 +1623,13 @@ export const MasterPlayerInspectorDialog = memo(
                         style={{ color: 'var(--pr-accent-gold)' }}
                         aria-hidden="true"
                       />
-                      Pokédollari
+                      {t('master.inspector.pokedollarsLabel')}
                     </span>
                     <span
                       className="font-mono-num font-bold"
                       style={{ color: 'var(--pr-accent-gold)' }}
                     >
-                      ₽{playerMoney.toLocaleString('it-IT')}
+                      ₽{formatLocalizedNumber(playerMoney, undefined, lang)}
                     </span>
                   </div>
                   <div className="flex items-center gap-1.5">
@@ -1474,7 +1638,7 @@ export const MasterPlayerInspectorDialog = memo(
                       min={0}
                       max={MAX_ROOM_PLAYER_MONEY}
                       step={1}
-                      aria-label="Imposta Pokédollari"
+                      aria-label={t('master.inspector.setMoneyAria')}
                       value={displayedMoneyInput}
                       onChange={(e) =>
                         setMoneyDraft({
@@ -1493,7 +1657,7 @@ export const MasterPlayerInspectorDialog = memo(
                         if (!Number.isFinite(parsed)) {
                           setFeedback({
                             kind: 'err',
-                            text: 'Inserisci un importo valido di Pokédollari.',
+                            text: t('master.inspector.error.invalidMoney'),
                           });
                           return;
                         }
@@ -1503,7 +1667,10 @@ export const MasterPlayerInspectorDialog = memo(
                         );
                         void handlePatchTrainer(
                           { money: val },
-                          `Pokédollari di ${player.trainerName} impostati a ₽${val.toLocaleString('it-IT')}.`,
+                          t('master.inspector.feedback.moneySet', {
+                            trainerName: player.trainerName,
+                            amount: formatLocalizedNumber(val, undefined, lang),
+                          }),
                         ).then((ok) => {
                           if (ok) {
                             setMoneyDraft(null);
@@ -1517,7 +1684,7 @@ export const MasterPlayerInspectorDialog = memo(
                         color: 'var(--pr-accent-gold-text)',
                       }}
                     >
-                      Imposta
+                      {t('master.inspector.setButton')}
                     </button>
                   </div>
                   <div className="flex flex-wrap gap-1">
@@ -1526,7 +1693,15 @@ export const MasterPlayerInspectorDialog = memo(
                         key={delta}
                         type="button"
                         disabled={busy}
-                        aria-label={`${delta > 0 ? `Aggiungi ${delta}` : `Sottrai ${Math.abs(delta)}`} Pokédollari`}
+                        aria-label={
+                          delta > 0
+                            ? t('master.inspector.addMoneyAria', {
+                                amount: delta,
+                              })
+                            : t('master.inspector.subtractMoneyAria', {
+                                amount: Math.abs(delta),
+                              })
+                        }
                         onClick={() => {
                           const preview = Math.min(
                             MAX_ROOM_PLAYER_MONEY,
@@ -1534,7 +1709,15 @@ export const MasterPlayerInspectorDialog = memo(
                           );
                           void handlePatchTrainer(
                             { moneyDelta: delta },
-                            `Pokédollari di ${player.trainerName}: ${delta > 0 ? `+${delta}` : delta}₽ (tot. ₽${preview.toLocaleString('it-IT')}).`,
+                            t('master.inspector.feedback.moneyDelta', {
+                              trainerName: player.trainerName,
+                              delta: delta > 0 ? `+${delta}` : String(delta),
+                              total: formatLocalizedNumber(
+                                preview,
+                                undefined,
+                                lang,
+                              ),
+                            }),
                           ).then((ok) => {
                             if (ok) {
                               setMoneyDraft(null);
@@ -1567,7 +1750,7 @@ export const MasterPlayerInspectorDialog = memo(
                   <div className="flex items-center justify-between text-xs font-bold text-[var(--pr-text)]">
                     <span className="inline-flex items-center gap-1.5">
                       <PokeballIcon size={13} />
-                      Cariche Pietrachiave
+                      {t('master.inspector.megaChargesLabel')}
                     </span>
                     <span
                       className="font-mono-num font-bold"
@@ -1580,11 +1763,14 @@ export const MasterPlayerInspectorDialog = memo(
                     <button
                       type="button"
                       disabled={busy || playerMegaCharges <= 0}
-                      aria-label="Riduci 1 carica Pietrachiave"
+                      aria-label={t('master.inspector.decreaseMegaAria')}
                       onClick={() =>
                         void handlePatchTrainer(
                           { megaChargesDelta: -1 },
-                          `Cariche Pietrachiave: ${Math.max(0, playerMegaCharges - 1)}/${MAX_MEGA_CHARGES}.`,
+                          t('master.inspector.feedback.megaChargesUpdated', {
+                            current: Math.max(0, playerMegaCharges - 1),
+                            max: MAX_MEGA_CHARGES,
+                          }),
                         )
                       }
                       className="pr-btn-compact rounded border px-2.5 py-1 text-xs font-bold transition-opacity hover:opacity-85 disabled:opacity-40"
@@ -1599,11 +1785,17 @@ export const MasterPlayerInspectorDialog = memo(
                     <button
                       type="button"
                       disabled={busy || playerMegaCharges >= MAX_MEGA_CHARGES}
-                      aria-label="Aumenta 1 carica Pietrachiave"
+                      aria-label={t('master.inspector.increaseMegaAria')}
                       onClick={() =>
                         void handlePatchTrainer(
                           { megaChargesDelta: 1 },
-                          `Cariche Pietrachiave: ${Math.min(MAX_MEGA_CHARGES, playerMegaCharges + 1)}/${MAX_MEGA_CHARGES}.`,
+                          t('master.inspector.feedback.megaChargesUpdated', {
+                            current: Math.min(
+                              MAX_MEGA_CHARGES,
+                              playerMegaCharges + 1,
+                            ),
+                            max: MAX_MEGA_CHARGES,
+                          }),
                         )
                       }
                       className="pr-btn-compact rounded border px-2.5 py-1 text-xs font-bold transition-opacity hover:opacity-85 disabled:opacity-40"
@@ -1618,11 +1810,13 @@ export const MasterPlayerInspectorDialog = memo(
                     <button
                       type="button"
                       disabled={busy || playerMegaCharges === MAX_MEGA_CHARGES}
-                      aria-label="Ricarica Pietrachiave al massimo"
+                      aria-label={t('master.inspector.rechargeMegaAria')}
                       onClick={() =>
                         void handlePatchTrainer(
                           { megaCharges: MAX_MEGA_CHARGES },
-                          `Pietrachiave ricaricata a ${MAX_MEGA_CHARGES}/${MAX_MEGA_CHARGES}.`,
+                          t('master.inspector.feedback.megaRecharged', {
+                            max: MAX_MEGA_CHARGES,
+                          }),
                         )
                       }
                       className="pr-btn-compact rounded border px-2.5 py-1 text-xs font-bold transition-opacity hover:opacity-85 disabled:opacity-40"
@@ -1632,7 +1826,7 @@ export const MasterPlayerInspectorDialog = memo(
                         color: 'var(--pr-accent-violet-text)',
                       }}
                     >
-                      Ricarica 10/10
+                      {t('master.inspector.rechargeMegaButton')}
                     </button>
                   </div>
                 </div>
@@ -1645,14 +1839,14 @@ export const MasterPlayerInspectorDialog = memo(
                   <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[var(--pr-border)] pb-2 text-xs">
                     <span className="inline-flex items-center gap-1.5 font-bold text-[var(--pr-text)]">
                       <PokeballIcon size={13} />
-                      Riepilogo Pokédex
+                      {t('master.inspector.pokedexSummaryHeading')}
                     </span>
                     <span className="font-mono-num text-[var(--pr-text-muted)]">
-                      Visti{' '}
+                      {t('master.inspector.pokedexSeen')}{' '}
                       <strong style={{ color: 'var(--pr-accent-sky)' }}>
                         {seenCount}
                       </strong>{' '}
-                      • Catturati{' '}
+                      • {t('master.inspector.pokedexCaught')}{' '}
                       <strong style={{ color: 'var(--pr-accent-emerald)' }}>
                         {caughtCount}
                       </strong>
@@ -1665,7 +1859,9 @@ export const MasterPlayerInspectorDialog = memo(
                         <span style={{ color: 'var(--pr-accent-gold)' }}>
                           <GymBadgeIcon size={14} />
                         </span>
-                        Medaglie ({badgeCount})
+                        {t('master.inspector.badgesHeading', {
+                          count: badgeCount,
+                        })}
                       </span>
                     </div>
                     {badgeList.length > 0 ? (
@@ -1685,11 +1881,15 @@ export const MasterPlayerInspectorDialog = memo(
                             <button
                               type="button"
                               disabled={busy}
-                              aria-label={`Rimuovi medaglia ${b.name}`}
+                              aria-label={t('master.inspector.removeBadgeAria', {
+                                name: b.name,
+                              })}
                               onClick={() => {
                                 void handlePatchTrainer(
                                   { removeBadgeId: b.id },
-                                  `Medaglia "${b.name}" rimossa.`,
+                                  t('master.inspector.feedback.badgeRemoved', {
+                                    name: b.name,
+                                  }),
                                 );
                               }}
                               className="pr-btn-compact rounded-full p-0.5 transition-opacity hover:opacity-75"
@@ -1701,16 +1901,16 @@ export const MasterPlayerInspectorDialog = memo(
                       </div>
                     ) : (
                       <p className="text-[11px] text-[var(--pr-text-subtle)]">
-                        Nessuna medaglia nominale registrata.
+                        {t('master.inspector.noBadges')}
                       </p>
                     )}
                     <div className="flex items-center gap-1.5">
                       <input
                         type="text"
-                        aria-label="Nome nuova medaglia"
+                        aria-label={t('master.inspector.newBadgeAria')}
                         value={newBadgeName}
                         onChange={(e) => setNewBadgeName(e.target.value)}
-                        placeholder="Nome medaglia (es. Medaglia Sasso)"
+                        placeholder={t('master.inspector.newBadgePlaceholder')}
                         className="pr-input min-w-0 flex-1 py-1.5 text-xs placeholder:text-[var(--pr-text-subtle)]"
                       />
                       <button
@@ -1725,7 +1925,7 @@ export const MasterPlayerInspectorDialog = memo(
                           };
                           void handlePatchTrainer(
                             { addBadge: newBadge },
-                            `Assegnata medaglia "${name}".`,
+                            t('master.inspector.feedback.badgeAdded', { name }),
                           ).then((ok) => {
                             if (ok) {
                               setNewBadgeName('');
@@ -1740,7 +1940,7 @@ export const MasterPlayerInspectorDialog = memo(
                         }}
                       >
                         <Plus className="h-3.5 w-3.5" aria-hidden="true" />
-                        <span>Aggiungi</span>
+                        <span>{t('master.inspector.addButton')}</span>
                       </button>
                     </div>
                   </div>
@@ -1754,7 +1954,11 @@ export const MasterPlayerInspectorDialog = memo(
                       <span style={{ color: 'var(--pr-accent-crimson-text)' }}>
                         <ContestRibbonIcon size={14} />
                       </span>
-                      <span>Fiocchi ({ribbons.length})</span>
+                      <span>
+                        {t('master.inspector.ribbonsHeading', {
+                          count: ribbons.length,
+                        })}
+                      </span>
                     </div>
                     {ribbons.length > 0 ? (
                       <div className="flex flex-wrap gap-1.5">
@@ -1773,11 +1977,16 @@ export const MasterPlayerInspectorDialog = memo(
                             <button
                               type="button"
                               disabled={busy}
-                              aria-label={`Rimuovi fiocco ${rib}`}
+                              aria-label={t(
+                                'master.inspector.removeRibbonAria',
+                                { name: rib },
+                              )}
                               onClick={() => {
                                 void handlePatchTrainer(
                                   { removeRibbon: { name: rib, index: idx } },
-                                  `Fiocco "${rib}" rimosso.`,
+                                  t('master.inspector.feedback.ribbonRemoved', {
+                                    name: rib,
+                                  }),
                                 );
                               }}
                               className="pr-btn-compact rounded-full p-0.5 transition-opacity hover:opacity-75"
@@ -1789,16 +1998,16 @@ export const MasterPlayerInspectorDialog = memo(
                       </div>
                     ) : (
                       <p className="text-[11px] text-[var(--pr-text-subtle)]">
-                        Nessun fiocco assegnato.
+                        {t('master.inspector.noRibbons')}
                       </p>
                     )}
                     <div className="flex items-center gap-1.5">
                       <input
                         type="text"
-                        aria-label="Nome nuovo fiocco"
+                        aria-label={t('master.inspector.newRibbonAria')}
                         value={newRibbonName}
                         onChange={(e) => setNewRibbonName(e.target.value)}
-                        placeholder="Nome fiocco (es. Fiocco Eleganza)"
+                        placeholder={t('master.inspector.newRibbonPlaceholder')}
                         className="pr-input min-w-0 flex-1 py-1.5 text-xs placeholder:text-[var(--pr-text-subtle)]"
                       />
                       <button
@@ -1809,7 +2018,9 @@ export const MasterPlayerInspectorDialog = memo(
                           if (!name) return;
                           void handlePatchTrainer(
                             { addRibbon: name },
-                            `Assegnato fiocco "${name}".`,
+                            t('master.inspector.feedback.ribbonAdded', {
+                              name,
+                            }),
                           ).then((ok) => {
                             if (ok) {
                               setNewRibbonName('');
@@ -1824,7 +2035,7 @@ export const MasterPlayerInspectorDialog = memo(
                         }}
                       >
                         <Plus className="h-3.5 w-3.5" aria-hidden="true" />
-                        <span>Aggiungi</span>
+                        <span>{t('master.inspector.addButton')}</span>
                       </button>
                     </div>
                   </div>
@@ -1837,11 +2048,15 @@ export const MasterPlayerInspectorDialog = memo(
                         style={{ color: 'var(--pr-accent-emerald)' }}
                         aria-hidden="true"
                       />
-                      <span>Uova in Incubazione ({eggs.length})</span>
+                      <span>
+                        {t('master.inspector.eggsHeading', {
+                          count: eggs.length,
+                        })}
+                      </span>
                     </div>
                     {eggs.length === 0 ? (
                       <p className="text-[11px] text-[var(--pr-text-subtle)]">
-                        Nessun uovo in incubazione.
+                        {t('master.inspector.noEggs')}
                       </p>
                     ) : (
                       <ul className="space-y-1">
@@ -1860,7 +2075,13 @@ export const MasterPlayerInspectorDialog = memo(
                                   : undefined;
                                 return eggSpecies ? (
                                   <span className="text-[var(--pr-text-muted)]">
-                                    ({eggSpecies.name})
+                                    (
+                                    {getLocalizedSpeciesName(
+                                      eggSpecies,
+                                      lang,
+                                      enOverlay,
+                                    )}
+                                    )
                                   </span>
                                 ) : null;
                               })()}
@@ -1870,16 +2091,24 @@ export const MasterPlayerInspectorDialog = memo(
                                 className="font-mono-num font-semibold"
                                 style={{ color: 'var(--pr-accent-emerald)' }}
                               >
-                                {egg.daysRemaining}/{egg.totalDays}g
+                                {t('master.inspector.eggDaysShort', {
+                                  remaining: egg.daysRemaining,
+                                  total: egg.totalDays,
+                                })}
                               </span>
                               <button
                                 type="button"
                                 disabled={busy}
-                                aria-label={`Rimuovi uovo ${egg.label}`}
+                                aria-label={t(
+                                  'master.inspector.removeEggAria',
+                                  { label: egg.label },
+                                )}
                                 onClick={() =>
                                   void handlePatchTrainer(
                                     { removeEggId: egg.id },
-                                    `Uovo "${egg.label}" rimosso.`,
+                                    t('master.inspector.feedback.eggRemoved', {
+                                      label: egg.label,
+                                    }),
                                   )
                                 }
                                 className="pr-btn-compact rounded border p-1 transition-opacity hover:opacity-80 disabled:opacity-40"
@@ -1909,8 +2138,10 @@ export const MasterPlayerInspectorDialog = memo(
                     >
                       <Backpack className="h-4 w-4" aria-hidden="true" />
                       <span>
-                        Zaino di {player.trainerName} ({ownedInventoryEntries.length}{' '}
-                        tipi di oggetti)
+                        {t('master.inspector.bagHeading', {
+                          trainerName: player.trainerName,
+                          count: ownedInventoryEntries.length,
+                        })}
                       </span>
                     </h3>
                   </div>
@@ -1918,14 +2149,14 @@ export const MasterPlayerInspectorDialog = memo(
                   {/* Aggiungi oggetto rapido */}
                   <div className="pr-panel-inset flex flex-wrap items-center gap-2 p-2.5">
                     <select
-                      aria-label="Oggetto da aggiungere allo zaino"
+                      aria-label={t('master.inspector.addItemSelectAria')}
                       value={addItemId}
                       onChange={(e) => setAddItemId(e.target.value)}
                       className="pr-input min-w-0 flex-1 py-1.5 text-xs"
                     >
                       {sortedItems.map((it) => (
                         <option key={it.id} value={it.id}>
-                          {it.nameIt}
+                          {getLocalizedItemName(it, lang, enOverlay)}
                         </option>
                       ))}
                     </select>
@@ -1934,7 +2165,7 @@ export const MasterPlayerInspectorDialog = memo(
                       min={1}
                       max={99}
                       step={1}
-                      aria-label="Quantità oggetto da aggiungere"
+                      aria-label={t('master.inspector.addItemQtyAria')}
                       value={addItemQty}
                       onChange={(e) =>
                         setAddItemQty(clampItemQuantity(Number(e.target.value)))
@@ -1946,11 +2177,20 @@ export const MasterPlayerInspectorDialog = memo(
                       disabled={busy || !addItemId}
                       onClick={() => {
                         const safeQty = clampItemQuantity(addItemQty);
-                        const itemName =
-                          data.itemsMap[addItemId]?.nameIt ?? addItemId;
+                        const itemName = data.itemsMap[addItemId]
+                          ? getLocalizedItemName(
+                              data.itemsMap[addItemId],
+                              lang,
+                              enOverlay,
+                            )
+                          : addItemId;
                         void handlePatchTrainer(
                           { inventoryDeltas: { [addItemId]: safeQty } },
-                          `Aggiunto +${safeQty}× ${itemName} allo zaino di ${player.trainerName}.`,
+                          t('master.inspector.feedback.itemAdded', {
+                            qty: safeQty,
+                            item: itemName,
+                            trainerName: player.trainerName,
+                          }),
                         ).then((ok) => {
                           if (ok) {
                             setAddItemQty(1);
@@ -1965,20 +2205,25 @@ export const MasterPlayerInspectorDialog = memo(
                       }}
                     >
                       <Plus className="h-3.5 w-3.5" aria-hidden="true" />
-                      <span>Aggiungi</span>
+                      <span>{t('master.inspector.addButton')}</span>
                     </button>
                   </div>
 
                   {/* Elenco oggetti posseduti */}
                   {ownedInventoryEntries.length === 0 ? (
                     <p className="text-xs text-[var(--pr-text-subtle)]">
-                      Lo zaino del giocatore è vuoto.
+                      {t('master.inspector.emptyBag')}
                     </p>
                   ) : (
                     <ul className="grid grid-cols-1 gap-2 sm:grid-cols-2">
                       {ownedInventoryEntries.map(([itemId, qty]) => {
-                        const itemName =
-                          data.itemsMap[itemId]?.nameIt ?? itemId;
+                        const itemName = data.itemsMap[itemId]
+                          ? getLocalizedItemName(
+                              data.itemsMap[itemId],
+                              lang,
+                              enOverlay,
+                            )
+                          : itemId;
                         const safeDisplayQty = Math.max(1, Math.trunc(qty));
                         return (
                           <li
@@ -1992,11 +2237,17 @@ export const MasterPlayerInspectorDialog = memo(
                               <button
                                 type="button"
                                 disabled={busy}
-                                aria-label={`Rimuovi 1 ${itemName}`}
+                                aria-label={t(
+                                  'master.inspector.removeOneItemAria',
+                                  { item: itemName },
+                                )}
                                 onClick={() => {
                                   void handlePatchTrainer(
                                     { inventoryDeltas: { [itemId]: -1 } },
-                                    `−1× ${itemName} nello zaino di ${player.trainerName}.`,
+                                    t('master.inspector.feedback.itemMinusOne', {
+                                      item: itemName,
+                                      trainerName: player.trainerName,
+                                    }),
                                   );
                                 }}
                                 className="pr-btn-compact rounded border px-1.5 py-0.5 text-[11px] font-bold transition-opacity hover:opacity-85 disabled:opacity-40"
@@ -2014,11 +2265,17 @@ export const MasterPlayerInspectorDialog = memo(
                               <button
                                 type="button"
                                 disabled={busy}
-                                aria-label={`Aggiungi 1 ${itemName}`}
+                                aria-label={t(
+                                  'master.inspector.addOneItemAria',
+                                  { item: itemName },
+                                )}
                                 onClick={() => {
                                   void handlePatchTrainer(
                                     { inventoryDeltas: { [itemId]: 1 } },
-                                    `+1× ${itemName} nello zaino di ${player.trainerName}.`,
+                                    t('master.inspector.feedback.itemPlusOne', {
+                                      item: itemName,
+                                      trainerName: player.trainerName,
+                                    }),
                                   );
                                 }}
                                 className="pr-btn-compact rounded border px-1.5 py-0.5 text-[11px] font-bold transition-opacity hover:opacity-85 disabled:opacity-40"
@@ -2033,11 +2290,17 @@ export const MasterPlayerInspectorDialog = memo(
                               <button
                                 type="button"
                                 disabled={busy}
-                                aria-label={`Elimina tutti ${itemName}`}
+                                aria-label={t(
+                                  'master.inspector.deleteAllItemAria',
+                                  { item: itemName },
+                                )}
                                 onClick={() => {
                                   void handlePatchTrainer(
                                     { removeInventoryItemIds: [itemId] },
-                                    `Rimosso ${itemName} dallo zaino di ${player.trainerName}.`,
+                                    t('master.inspector.feedback.itemRemoved', {
+                                      item: itemName,
+                                      trainerName: player.trainerName,
+                                    }),
                                   );
                                 }}
                                 className="pr-btn-compact rounded border p-1 transition-opacity hover:opacity-80 disabled:opacity-40"
