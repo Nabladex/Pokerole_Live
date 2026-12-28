@@ -42,7 +42,6 @@ import {
   checkClearAmuletStatDropBlock,
   checkDestinyKnotReflection,
   getHeldItemBattleMetadata,
-  isBerrySuppressedByUnnerve,
   tryTriggerHeldBerry,
   tryTriggerReactiveSwitchItem,
   tryTriggerThroatSpray,
@@ -166,6 +165,7 @@ export function useArenaOneTapHitResolution({
     species: typeof attackerSpecies,
     holderRefId: string,
     overrides?: Record<string, PokemonInstance>,
+    masterOverride?: boolean,
   ): { pokemon: PokemonInstance; logText: string | null } => {
     if (!species) return { pokemon, logText: null };
     const holderSide = getCombatantSide(holderRefId, battleSides);
@@ -174,21 +174,22 @@ export function useArenaOneTapHitResolution({
     const opposingPokemon = oppIds
       .map((id) => overrides?.[id] ?? combatantsById[id])
       .filter((m): m is PokemonInstance => Boolean(m && m.currentHp > 0));
-    const unnerve = isBerrySuppressedByUnnerve(opposingPokemon);
+    const effectiveMasterOverride =
+      masterOverride ?? Boolean(masterBattleOptions?.allowFreeTransformations);
     const berry = tryTriggerHeldBerry(
       pokemon,
       species,
       activeDefenseMode,
       data.itemsMap,
-      { opposingPokemon },
+      {
+        opposingPokemon,
+        envChallenge: activeBattlefield.envChallenge,
+        masterOverride: effectiveMasterOverride,
+      },
     );
     return {
       pokemon: berry.triggered ? berry.updatedPokemon : pokemon,
-      logText: berry.triggered
-        ? berry.logText
-        : unnerve.suppressed && berry.suppressedByAbility
-          ? berry.logText
-          : null,
+      logText: berry.logText,
     };
   };
 

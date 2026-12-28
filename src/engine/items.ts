@@ -1,6 +1,10 @@
 import { STATUS_LABELS_IT } from './statuses';
 import { getEffectiveAttributeMax } from './leveling';
 import { calculateDerivedStats } from './ranks';
+import {
+  evaluateBattleHealRoundCap,
+  evaluateNextDayHealLock,
+} from './battleHealCap';
 export { sanitizeOpenPotionUnits } from './trainerNormalize';
 import type {
   DefenseRuleMode,
@@ -271,7 +275,6 @@ export const MAX_VITAMIN_BOOST_PER_ATTRIBUTE = 1;
 const MAX_DISTINCT_VITAMINS_PER_POKEMON = 7;
 export const MAX_TOTAL_VITAMINS_PER_POKEMON = MAX_DISTINCT_VITAMINS_PER_POKEMON;
 export const MAX_RARE_CANDY_PER_POKEMON = 1;
-const MAX_BATTLE_HEAL_PER_ROUND = 3;
 const POTION_UNITS_PER_LETHAL_DAMAGE = 2;
 const HIGH_PERFORMANCE_TRAINING_BONUS_DICE = 2;
 const GOURMET_MEALS_FOR_HAPPINESS = 3;
@@ -911,9 +914,12 @@ export function applyItemToPokemon(
   let warningIt: string | undefined;
 
   // Corebook v3.0 p. 122: Next-day heal lock after Pozione Max / Ricarica Totale (includes Revitalizzante / Revitalizzante Max)
-  if (pokemon.healLockedUntilNextDay && (isHealingItem || item.revive)) {
-    const lockMsg = `${pokemon.nickname} ha già usato Pozione Max o Ricarica Totale oggi e non può ricevere altre cure fino al giorno successivo (Override Master disponibile).`;
-    if (!allowOverride) {
+  if (isHealingItem || item.revive) {
+    const lockEval = evaluateNextDayHealLock(pokemon, {
+      masterOverride: allowOverride,
+    });
+    if (lockEval.blocked) {
+      const lockMsg = lockEval.warningIt ?? '';
       return {
         ok: false,
         updatedTrainer: trainer,
@@ -923,8 +929,10 @@ export function applyItemToPokemon(
         messageIt: lockMsg,
       };
     }
-    warningCode = 'next_day_heal_lock';
-    warningIt = `Override Master: ignorato il blocco cure fino al giorno successivo su ${pokemon.nickname}.`;
+    if (lockEval.overridden && lockEval.warningIt) {
+      warningCode = 'next_day_heal_lock';
+      warningIt = lockEval.warningIt;
+    }
   }
 
   if (isFainted && !item.revive && isDrinkItem) {
@@ -976,33 +984,33 @@ export function applyItemToPokemon(
     !item.healFull &&
     effectiveHealUnits > 0
   ) {
-    const remainingRoundCap = Math.max(
-      0,
-      MAX_BATTLE_HEAL_PER_ROUND - alreadyHealedThisRound,
-    );
-    if (remainingRoundCap <= 0) {
-      const capMsg = `${pokemon.nickname} ha già raggiunto il limite di cura in lotta (${MAX_BATTLE_HEAL_PER_ROUND} PS/Round; Override Master disponibile).`;
-      if (!allowOverride) {
-        return {
-          ok: false,
-          updatedTrainer: trainer,
-          updatedPokemon: pokemon,
-          warningCode: 'battle_heal_round_cap',
-          warningIt: capMsg,
-          messageIt: capMsg,
-        };
-      }
+    const capEval = evaluateBattleHealRoundCap({
+      pokemonNickname: pokemon.nickname,
+      alreadyHealedThisRound,
+      requestedHeal: effectiveHealUnits,
+      sourceLabelIt: item.nameIt,
+      unitLabelIt: 'unità',
+      isOfficialException: false,
+      masterOverride: allowOverride,
+    });
+    if (capEval.blocked) {
+      const capMsg = capEval.warningIt ?? '';
+      return {
+        ok: false,
+        updatedTrainer: trainer,
+        updatedPokemon: pokemon,
+        warningCode: 'battle_heal_round_cap',
+        warningIt: capMsg,
+        messageIt: capMsg,
+      };
+    }
+    if (capEval.wasCapped) {
+      effectiveHealUnits = capEval.allowedHeal;
       warningCode = 'battle_heal_round_cap';
-      warningIt = `Override Master: superato il limite di ${MAX_BATTLE_HEAL_PER_ROUND} PS/Round in lotta su ${pokemon.nickname}.`;
-    } else if (effectiveHealUnits > remainingRoundCap) {
-      if (!allowOverride) {
-        effectiveHealUnits = remainingRoundCap;
-        warningCode = 'battle_heal_round_cap';
-        warningIt = `Limite cura in lotta (${MAX_BATTLE_HEAL_PER_ROUND} PS/Round): ${item.nameIt} ridotta a ${remainingRoundCap} unità in questo Round (Override Master disponibile).`;
-      } else {
-        warningCode = 'battle_heal_round_cap';
-        warningIt = `Override Master: ${item.nameIt} applicata senza il limite di ${MAX_BATTLE_HEAL_PER_ROUND} PS/Round.`;
-      }
+      warningIt = capEval.warningIt;
+    } else if (capEval.overridden) {
+      warningCode = 'battle_heal_round_cap';
+      warningIt = capEval.warningIt;
     }
   }
 

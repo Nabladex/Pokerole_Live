@@ -1337,13 +1337,14 @@ export function useArenaDerivedState(data: GameData) {
         {
           opposingPokemon: resolvedOpponents,
           envChallenge: activeBattlefield.envChallenge,
-          masterOverride: options?.masterOverride,
+          masterOverride:
+            options?.masterOverride ??
+            Boolean(masterBattleOptions?.allowFreeTransformations),
         },
       );
       return {
         pokemon: berry.triggered ? berry.updatedPokemon : pokemon,
-        logText:
-          berry.triggered || berry.suppressedByAbility ? berry.logText : null,
+        logText: berry.logText,
       };
     },
     [
@@ -1355,6 +1356,7 @@ export function useArenaDerivedState(data: GameData) {
       combatantsById,
       data.itemsMap,
       defender,
+      masterBattleOptions?.allowFreeTransformations,
     ],
   );
 

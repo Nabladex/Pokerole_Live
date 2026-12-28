@@ -1,4 +1,8 @@
 import type { ChanceRollResult } from './dice';
+import {
+  MAX_BATTLE_HEAL_PER_ROUND,
+  resolveBattleHealWithCap,
+} from './battleHealCap';
 import { adjustInventory, getInventoryCount } from './items';
 import { calculateDerivedStats } from './ranks';
 import type {
@@ -453,6 +457,7 @@ export interface HeldBerryTriggerResult {
   updatedPokemon: PokemonInstance;
   logText: string | null;
   suppressedByAbility?: string;
+  blockedByHealRule?: 'next_day_heal_lock' | 'battle_heal_round_cap';
 }
 
 function isUnnerveAbility(pokemon?: UnnerveOpponentPokemon | null): boolean {
@@ -563,8 +568,37 @@ export function tryTriggerHeldBerry(
 
     const healAmount = item?.healHp ?? fallback?.healHp ?? 0;
     const curesLethal = item?.curesLethal ?? fallback?.curesLethal ?? 0;
-    const nextHp = Math.min(derived.maxHp, pokemon.currentHp + healAmount);
-    const actualHeal = nextHp - pokemon.currentHp;
+
+    const healRes = resolveBattleHealWithCap({
+      pokemon,
+      maxHp: derived.maxHp,
+      requestedHealHp: healAmount,
+      sourceLabelIt: itemName,
+      masterOverride: options?.masterOverride,
+    });
+
+    if (healRes.blockedByNextDayHealLock) {
+      return {
+        triggered: false,
+        consumedItemId: null,
+        updatedPokemon: pokemon,
+        blockedByHealRule: 'next_day_heal_lock',
+        logText: `⚠️ ${itemName} non consumata: ${pokemon.nickname} ha già usato Pozione Max o Ricarica Totale oggi e non può ricevere altre cure fino al giorno successivo (Override Master disponibile).`,
+      };
+    }
+
+    if (healRes.blockedByRoundCap) {
+      return {
+        triggered: false,
+        consumedItemId: null,
+        updatedPokemon: pokemon,
+        blockedByHealRule: 'battle_heal_round_cap',
+        logText: `⚠️ ${itemName} non consumata: ${pokemon.nickname} ha già raggiunto il limite di cura in lotta (${MAX_BATTLE_HEAL_PER_ROUND} PS/Round; Override Master disponibile).`,
+      };
+    }
+
+    const nextHp = healRes.updatedPokemon.currentHp;
+    const actualHeal = healRes.appliedHealHp;
     const prevLethal = pokemon.lethalDamage ?? 0;
     const nextLethal = Math.max(0, prevLethal - curesLethal);
     const curedLethal = prevLethal - nextLethal;
@@ -574,7 +608,7 @@ export function tryTriggerHeldBerry(
     if (curedLethal > 0) parts.push(`−${curedLethal} Danno Letale`);
 
     const updatedPokemon: PokemonInstance = {
-      ...pokemon,
+      ...healRes.updatedPokemon,
       currentHp: nextHp,
       itemConsumedInBattle: true,
       ...(pokemon.lethalDamage !== undefined || nextLethal > 0
@@ -583,11 +617,14 @@ export function tryTriggerHeldBerry(
     };
     delete updatedPokemon.heldItem;
 
+    const baseLog = `${pokemon.nickname} consuma automaticamente ${itemName}${parts.length > 0 ? `: ${parts.join(', ')}` : ''}.`;
     return {
       triggered: true,
       consumedItemId: heldId,
       updatedPokemon,
-      logText: `${pokemon.nickname} consuma automaticamente ${itemName}${parts.length > 0 ? `: ${parts.join(', ')}` : ''}.`,
+      logText: healRes.softWarningIt
+        ? `${baseLog} ${healRes.softWarningIt}`
+        : baseLog,
     };
   }
 
@@ -1167,6 +1204,36 @@ export function getTrainingWeightsStatBonus(
   return effect.trainingWeightsBonusAmount ?? 2;
 }
 
+export type MultiHitMoveSpec = Pick<MoveData, 'effectIt'>;
+
+/**
+ * Detects Corebook v3.0 ITA [p. 86] multi-hit move max hits:
+ * Azione Doppia (2), Azione Tripla (3), or Azioni Successive (5).
+ */
+export function getMultiHitMoveMaxHits(
+  move?: MultiHitMoveSpec | null,
+): 1 | 2 | 3 | 5 {
+  const txt = (move?.effectIt ?? '').toLowerCase();
+  if (txt.includes('azioni successive') || txt.includes('fino a 5 volte')) {
+    return 5;
+  }
+  if (txt.includes('azione tripla') || txt.includes('fino a 3 volte')) {
+    return 3;
+  }
+  if (txt.includes('azione doppia') || txt.includes('fino a 2 volte')) {
+    return 2;
+  }
+  return 1;
+}
+
+/**
+ * Corebook v3.0 ITA [p. 86]: Returns true for Azione Doppia, Azione Tripla,
+ * and Azioni Successive moves.
+ */
+export function isMultiHitMove(move?: MultiHitMoveSpec | null): boolean {
+  return getMultiHitMoveMaxHits(move) > 1;
+}
+
 /**
  * Corebook v3.0 ITA [p. 133]:
  * Metronomo: «Aggiungi 1 Dado Extra alla Riserva di Danno delle Azioni Doppie,
@@ -1177,11 +1244,11 @@ export function getMetronomeBonusDamageDice(
     PokemonInstance,
     'heldItem' | 'itemKnockedOff' | 'itemConsumedInBattle'
   >,
-  actionNumber: number,
+  move?: MultiHitMoveSpec | null,
   itemsMap?: Record<string, ItemData>,
 ): number {
   if (
-    actionNumber < 2 ||
+    !isMultiHitMove(move) ||
     !isHeldItemActive(pokemon) ||
     pokemon.itemConsumedInBattle
   ) {
@@ -1195,15 +1262,17 @@ export function getMetronomeBonusDamageDice(
 }
 
 /**
- * Corebook v3.0 ITA [p. 133]:
+ * Corebook v3.0 ITA [p. 86, 133]:
  * Metronomo: «Aggiungi 1 Dado Extra alla Riserva di Danno delle Azioni Doppie,
- * Triple e Successive.» (actionNumber >= 2 → +1 dado danno, nessun accumulo per serie).
+ * Triple e Successive.» (+1 dado danno su ogni colpo, incluso il 1°, solo per
+ * mosse multi-colpo; 0 per mosse a colpo singolo).
  */
 export function advanceMetronomeStreak(
   pokemon: PokemonWithMetronomeState,
-  moveId: string,
+  moveOrId: string | Pick<MoveData, 'id' | 'effectIt'>,
   itemsMap?: Record<string, ItemData>,
   actionNumber = 1,
+  move?: MultiHitMoveSpec | null,
 ): {
   updatedPokemon: PokemonWithMetronomeState;
   bonusDamageDice: number;
@@ -1217,9 +1286,13 @@ export function advanceMetronomeStreak(
   if (!effect?.metronome) {
     return { updatedPokemon: pokemon, bonusDamageDice: 0, streak: 0, logText: null };
   }
+  const moveId = typeof moveOrId === 'string' ? moveOrId : moveOrId.id;
+  const resolvedMove: MultiHitMoveSpec | null | undefined =
+    move ?? (typeof moveOrId === 'string' ? undefined : moveOrId);
   const normalizedAction = Math.max(1, Math.floor(actionNumber));
-  const bonusDamageDice =
-    normalizedAction >= 2 ? (effect.successiveActionBonusDamageDice ?? 1) : 0;
+  const bonusDamageDice = isMultiHitMove(resolvedMove)
+    ? (effect.successiveActionBonusDamageDice ?? 1)
+    : 0;
   const updatedPokemon: PokemonWithMetronomeState = {
     ...pokemon,
     metronomeMoveId: moveId,
@@ -1231,7 +1304,7 @@ export function advanceMetronomeStreak(
     streak: normalizedAction,
     logText:
       bonusDamageDice > 0
-        ? `Metronomo (${pokemon.nickname}): +${bonusDamageDice} Dado Extra ai danni (Azione #${normalizedAction}).`
+        ? `Metronomo (${pokemon.nickname}): +${bonusDamageDice} Dado Extra ai danni (Mossa multi-colpo, Colpo #${normalizedAction}).`
         : null,
   };
 }

@@ -406,6 +406,40 @@ describe('arenaActionRules — 3. 3 HP/Round Healing Cap & Italian Move IDs (Cor
     expect(officialRes.wasCapped).toBe(false);
     expect(officialRes.softWarningIt).toBeUndefined();
   });
+
+  it('blocks healing when healLockedUntilNextDay is active unless Master override is enabled', () => {
+    const lockedMon = makePokemon({
+      currentHp: 3,
+      healLockedUntilNextDay: true,
+    });
+
+    const blocked = resolveBattleHealWithCap({
+      pokemon: lockedMon,
+      maxHp: 12,
+      requestedHealHp: 3,
+      sourceLabelIt: 'Baccacedro',
+    });
+    expect(blocked.appliedHealHp).toBe(0);
+    expect(blocked.wasCapped).toBe(true);
+    expect(blocked.blockedByNextDayHealLock).toBe(true);
+    expect(blocked.updatedPokemon.currentHp).toBe(3);
+    expect(blocked.softWarningIt).toContain('Pozione Max o Ricarica Totale');
+    expect(blocked.softWarningIt).toContain('Override Master');
+
+    const overridden = resolveBattleHealWithCap({
+      pokemon: lockedMon,
+      maxHp: 12,
+      requestedHealHp: 3,
+      sourceLabelIt: 'Baccacedro',
+      masterOverride: true,
+    });
+    expect(overridden.appliedHealHp).toBe(3);
+    expect(overridden.wasCapped).toBe(false);
+    expect(overridden.overriddenByMaster).toBe(true);
+    expect(overridden.updatedPokemon.currentHp).toBe(6);
+    expect(overridden.updatedPokemon.battleHpHealedThisRound).toBe(3);
+    expect(overridden.softWarningIt).toContain('Override Master');
+  });
 });
 
 describe('arenaActionRules — 4. Per-Pokémon Additive Recharge Counter (Corebook v3.0 p. 84)', () => {
