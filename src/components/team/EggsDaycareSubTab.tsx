@@ -888,7 +888,12 @@ export function EggsDaycareSubTab({ ctx, data }: EggsDaycareSubTabProps) {
                         14,
                         Math.max(1, Math.trunc(daycareDays) || 1),
                       );
-                      const res = runDaycareStay(selectedPokemon, safeDays);
+                      const res = runDaycareStay(
+                        selectedPokemon,
+                        safeDays,
+                        undefined,
+                        { resetAfterWithdraw: true },
+                      );
                       replacePokemon(
                         selectedPokemon.instanceId,
                         res.updatedPokemon,

@@ -292,6 +292,7 @@ const OPTIONAL_NON_NEGATIVE_POKEMON_INT_KEYS = [
   'vitaminDefenseBonus',
   'vitaminSpDefenseBonus',
   'vitaminWillBonus',
+  'daycareStayDays',
 ] as const;
 
 function sanitizeFiniteStatRecord<T extends Record<string, number>>(

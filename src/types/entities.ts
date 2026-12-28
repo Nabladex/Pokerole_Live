@@ -137,6 +137,7 @@ export interface PokemonInstance {
   trainingFoodBonusDice?: number;
   gourmetMealsStreak?: number;
   gourmetFedToday?: boolean;
+  daycareStayDays?: number;
   notes?: string;
 }
 

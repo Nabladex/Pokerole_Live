@@ -397,7 +397,15 @@ export function getTotalVitaminsUsed(pokemon: PokemonInstance): number {
   const hpCount =
     activeHpDoses > 0
       ? activeHpDoses
-      : (pokemon.vitaminHpBonus ?? 0);
+      : Math.ceil(
+          Math.max(
+            0,
+            typeof pokemon.vitaminHpBonus === 'number' &&
+              Number.isFinite(pokemon.vitaminHpBonus)
+              ? pokemon.vitaminHpBonus
+              : 0,
+          ) / VITAMIN_HP_BONUS_AMOUNT,
+        );
   const defCount = pokemon.vitaminDefenseBonus ?? 0;
   const spDefCount = pokemon.vitaminSpDefenseBonus ?? 0;
   const activeWillDoses =
