@@ -17,6 +17,8 @@ import {
 } from './index';
 import type { ContestState } from '../../types';
 import {
+  MAX_NPC_NOTES_LENGTH,
+  normalizeNpcRoster,
   normalizeRoomManualNewDayReport,
   normalizeStringIdArray,
   normalizeTurnEntry,
@@ -1165,6 +1167,61 @@ describe('roomHelpers state normalizers', () => {
       expect(addAtCapRes.updatedEntry?.badgeList).toHaveLength(100);
       expect(addAtCapRes.updatedEntry?.badges).toBe(100);
       expect(addAtCapRes.updatedEntry?.ribbons).toHaveLength(100);
+    });
+  });
+
+  describe('normalizeNpcRoster notes handling', () => {
+    it('trims, caps at MAX_NPC_NOTES_LENGTH, omits empty/invalid notes, and preserves legacy NPCs without notes', () => {
+      const longNote = `  ${'A'.repeat(MAX_NPC_NOTES_LENGTH + 40)}  `;
+      const result = normalizeNpcRoster([
+        {
+          id: 'npc-legacy',
+          name: 'Brock',
+          title: 'Capopalestra',
+          rank: 'standard',
+          team: [],
+        },
+        {
+          id: 'npc-trimmed',
+          name: 'Misty',
+          title: 'Capopalestra',
+          rank: 'standard',
+          notes: '  Ama i Pokémon di tipo Acqua  ',
+          team: [],
+        },
+        {
+          id: 'npc-capped',
+          name: 'Surge',
+          title: 'Capopalestra',
+          rank: 'advanced',
+          notes: longNote,
+          team: [],
+        },
+        {
+          id: 'npc-blank',
+          name: 'Erika',
+          title: 'Capopalestra',
+          rank: 'standard',
+          notes: '   ',
+          team: [],
+        },
+        {
+          id: 'npc-invalid-notes',
+          name: 'Koga',
+          title: 'Capopalestra',
+          rank: 'advanced',
+          notes: 12345 as unknown as string,
+          team: [],
+        },
+      ]);
+
+      expect(result).toHaveLength(5);
+      expect('notes' in result[0]).toBe(false);
+      expect(result[1].notes).toBe('Ama i Pokémon di tipo Acqua');
+      expect(result[2].notes).toBe('A'.repeat(MAX_NPC_NOTES_LENGTH));
+      expect(result[2].notes).toHaveLength(MAX_NPC_NOTES_LENGTH);
+      expect('notes' in result[3]).toBe(false);
+      expect('notes' in result[4]).toBe(false);
     });
   });
 });

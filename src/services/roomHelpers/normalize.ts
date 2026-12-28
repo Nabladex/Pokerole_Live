@@ -1067,19 +1067,26 @@ export function normalizePcBox(raw: unknown): PokemonInstance[] {
     : [];
 }
 
+export const MAX_NPC_NOTES_LENGTH = 240;
+
 export function normalizeNpcRoster(raw: unknown): NpcTrainer[] {
   if (!Array.isArray(raw)) return [];
   return raw
     .filter((npc): npc is NpcTrainer => isPlainObject(npc))
     .map((npc) => {
-      const { avatarUrl: rawAvatarUrl, ...rest } = npc;
+      const { avatarUrl: rawAvatarUrl, notes: rawNotes, ...rest } = npc;
       const sanitizedAvatarUrl = sanitizeImageUrl(rawAvatarUrl, {
         allowExternalHttps: false,
         maxDataUrlBytes: MAX_AVATAR_DATA_URL_BYTES,
       });
+      const normalizedNotes =
+        typeof rawNotes === 'string'
+          ? rawNotes.trim().slice(0, MAX_NPC_NOTES_LENGTH)
+          : '';
       return {
         ...rest,
         ...(sanitizedAvatarUrl ? { avatarUrl: sanitizedAvatarUrl } : {}),
+        ...(normalizedNotes ? { notes: normalizedNotes } : {}),
         team: Array.isArray(npc.team)
           ? npc.team
               .filter((member): member is PokemonInstance => isPlainObject(member))

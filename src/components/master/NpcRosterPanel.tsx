@@ -138,6 +138,18 @@ export function NpcRosterPanel({
                               <Pencil className="h-3 w-3" aria-hidden="true" />
                               <span>Modifica</span>
                             </button>
+                            {(npc.team ?? []).length < 6 && (
+                              <button
+                                type="button"
+                                onClick={() =>
+                                  handleStartEditNpc(npc, { focusAdder: true })
+                                }
+                                className="pr-target-min inline-flex items-center gap-1 rounded-[var(--pr-radius-btn)] border border-[var(--pr-accent-gold)]/45 bg-[var(--pr-chip-gold-bg)] px-2 py-0.5 text-[10px] font-bold text-[var(--pr-accent-gold-text)] hover:bg-[var(--pr-accent-gold)]/25"
+                              >
+                                <PokeballIcon size={11} />
+                                <span>+ Pokémon</span>
+                              </button>
+                            )}
                             {(npc.team ?? []).length < 6 && preview && (
                               <button
                                 type="button"
@@ -295,6 +307,16 @@ export function NpcRosterPanel({
                             </button>
                           </div>
                         </div>
+                        {npc.notes?.trim() && (
+                          <p className="text-[11px] italic text-[var(--pr-text-muted)]">
+                            {npc.notes.trim()}
+                          </p>
+                        )}
+                        {(npc.team ?? []).length === 0 ? (
+                          <p className="text-[11px] text-[var(--pr-text-muted)]">
+                            PNG narrativo — nessun Pokémon in squadra.
+                          </p>
+                        ) : (
                         <div className="grid grid-cols-1 gap-1.5 sm:grid-cols-2">
                           {(npc.team ?? []).map((p) => {
                             const sp = data.speciesMap[p.speciesId];
@@ -345,6 +367,7 @@ export function NpcRosterPanel({
                             );
                           })}
                         </div>
+                        )}
                       </div>
                     ))}
                   </div>

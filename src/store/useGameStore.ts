@@ -194,6 +194,8 @@ function sanitizeNpcRosterArray(raw: unknown): NpcTrainer[] {
           ? (item.rank as NpcTrainer['rank'])
           : 'rookie',
       team: sanitizePokemonArray(item.team),
+      ...(typeof item.avatarUrl === 'string' ? { avatarUrl: item.avatarUrl } : {}),
+      ...(typeof item.notes === 'string' ? { notes: item.notes } : {}),
     });
   }
   return normalizeNpcRoster(validNpcs);
