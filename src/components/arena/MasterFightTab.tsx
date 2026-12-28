@@ -393,7 +393,12 @@ export function MultiHitTwoTurnButton({
                         postMoveTrappedRounds:
                           postRes.applyTrappedRoundsToDefender,
                         targetTransform: activeBattlefield.defenderTransform,
+                        itemsMap: data.itemsMap,
                       });
+                      if (secondaryRes.updatedAttacker !== nextAttacker) {
+                        nextAttacker = secondaryRes.updatedAttacker;
+                        attackerChanged = true;
+                      }
                       if (secondaryRes.updatedTarget !== nextDefender) {
                         nextDefender = secondaryRes.updatedTarget;
                         defenderChanged = true;

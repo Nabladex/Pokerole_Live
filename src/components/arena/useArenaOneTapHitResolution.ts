@@ -39,7 +39,6 @@ import {
   resolveTargetSecondaryEffects,
 } from '../../engine/combatEffects';
 import {
-  checkClearAmuletStatDropBlock,
   checkDestinyKnotReflection,
   getHeldItemBattleMetadata,
   tryTriggerHeldBerry,
@@ -1071,8 +1070,6 @@ export function useArenaOneTapHitResolution({
             nextTarget.isInfatuated ||
               nextTarget.statuses.some((s) => s.id === 'infatuation'),
           );
-          const prevTargetMods = { ...targetMods };
-          const prevTargetChannels = { ...targetChannels };
           const secondaryRes = resolveTargetSecondaryEffects({
             move: selectedMove,
             attacker: nextAtk,
@@ -1094,58 +1091,19 @@ export function useArenaOneTapHitResolution({
               ? 0
               : postRes?.applyTrappedRoundsToDefender,
             targetTransform,
+            itemsMap: data.itemsMap,
           });
+          nextAtk = secondaryRes.updatedAttacker;
           nextTarget = secondaryRes.updatedTarget;
           nextAtkMods = secondaryRes.attackerModifiers;
           nextAtkChannels = secondaryRes.attackerChannels;
           if (secondaryRes.attackerModifiersChanged) {
             atkModsChanged = true;
           }
-          const clearAmuletCheck = checkClearAmuletStatDropBlock(nextTarget, {
-            isSelfInflicted: false,
-            itemsMap: data.itemsMap,
-          });
-          if (clearAmuletCheck.blocked && secondaryRes.targetModifiersChanged) {
-            const filteredMods: StatModifiers = { ...secondaryRes.targetModifiers };
-            const filteredChannels: DetailedStatModifiers = {
-              ...secondaryRes.targetChannels,
-            };
-            let blockedAnyDrop = false;
-            for (const statKey of Object.keys(filteredMods) as Array<
-              keyof StatModifiers
-            >) {
-              const beforeVal = prevTargetMods[statKey] ?? 0;
-              const afterVal = filteredMods[statKey] ?? 0;
-              if (afterVal < beforeVal) {
-                filteredMods[statKey] = beforeVal;
-                if (prevTargetChannels[statKey]) {
-                  filteredChannels[statKey] = prevTargetChannels[statKey];
-                } else {
-                  delete filteredChannels[statKey];
-                }
-                blockedAnyDrop = true;
-              }
-            }
-            targetMods = filteredMods;
-            targetChannels = filteredChannels;
-            if (blockedAnyDrop && clearAmuletCheck.blockedReason) {
-              batchNotes.push(clearAmuletCheck.blockedReason);
-            }
-            if (
-              Object.keys(filteredMods).some(
-                (k) =>
-                  (filteredMods[k as keyof StatModifiers] ?? 0) !==
-                  (prevTargetMods[k as keyof StatModifiers] ?? 0),
-              )
-            ) {
-              targetModsChanged = true;
-            }
-          } else {
-            targetMods = secondaryRes.targetModifiers;
-            targetChannels = secondaryRes.targetChannels;
-            if (secondaryRes.targetModifiersChanged) {
-              targetModsChanged = true;
-            }
+          targetMods = secondaryRes.targetModifiers;
+          targetChannels = secondaryRes.targetChannels;
+          if (secondaryRes.targetModifiersChanged) {
+            targetModsChanged = true;
           }
           const targetIsInfatuatedAfter = Boolean(
             nextTarget.isInfatuated ||
@@ -1185,6 +1143,7 @@ export function useArenaOneTapHitResolution({
           for (const secNote of secondaryRes.notes) {
             if (
               (secNote.includes('Sostituto') ||
+                secNote.includes('Ciondolochiaro') ||
                 secNote.includes('nessun accumulo') ||
                 secNote.includes('limite massimo')) &&
               !batchNotes.includes(secNote)
@@ -2099,7 +2058,9 @@ export function useArenaOneTapHitResolution({
           ? 0
           : postRes.applyTrappedRoundsToDefender,
         targetTransform: nextBattlefield.defenderTransform,
+        itemsMap: data.itemsMap,
       });
+      nextAttacker = singleSecondaryRes.updatedAttacker;
       nextDefender = singleSecondaryRes.updatedTarget;
       const defenderIsInfatuatedAfter = Boolean(
         nextDefender.isInfatuated ||
