@@ -407,10 +407,10 @@ export const ArenaMasterBanners = memo(function ArenaMasterBanners({
             >
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <div>
-                  <h2 className="text-sm font-bold text-[var(--pr-accent-emerald)]">
+                  <h2 className="text-sm font-bold text-[var(--pr-accent-emerald-text)]">
                     {t('masterArena.banners.victoryTitle')}
                   </h2>
-                  <p className="text-[11px] text-[var(--pr-accent-emerald)]/80">
+                  <p className="text-[11px] text-[var(--pr-accent-emerald-text)]">
                     {victoryCandidate.reasonLabel}
                     {victoryCandidate.summary.npcRank
                       ? t('masterArena.banners.npcRankSuffix', {

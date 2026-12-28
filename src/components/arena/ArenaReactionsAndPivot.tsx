@@ -110,7 +110,7 @@ export const ArenaReactionsAndPivot = memo(function ArenaReactionsAndPivot({
                     risolte)
                   </span>
                   {firstPrompt && (
-                    <span className="font-normal text-[var(--pr-accent-sky)]/85">
+                    <span className="font-normal text-[var(--pr-accent-sky-text)]">
                       — {firstPrompt.attackerName} usa {firstPrompt.moveName} (
                       {firstPrompt.isNeverMiss
                         ? 'colpo sicuro'
@@ -440,7 +440,7 @@ export const ArenaReactionsAndPivot = memo(function ArenaReactionsAndPivot({
           className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-[var(--pr-accent-sky)]/50 bg-[var(--pr-chip-sky-bg)] px-4 py-3 text-xs text-[var(--pr-accent-sky-text)]"
         >
           <div className="space-y-1">
-            <div className="flex flex-wrap items-center gap-2 font-bold text-[var(--pr-accent-sky)]">
+            <div className="flex flex-wrap items-center gap-2 font-bold text-[var(--pr-accent-sky-text)]">
               <span>
                 🔄 Cambio Pivot pendente ({pendingPivotSwitch.moveNameIt}) —{' '}
                 {pendingPivotSwitch.fromNickname}
@@ -451,7 +451,7 @@ export const ArenaReactionsAndPivot = memo(function ArenaReactionsAndPivot({
                 </span>
               )}
             </div>
-            <p className="text-[11px] text-[var(--pr-accent-sky)]/85">
+            <p className="text-[11px] text-[var(--pr-accent-sky-text)]">
               Seleziona il sostituto per mantenere Iniziativa e Azione #
               {pendingPivotSwitch.savedActionNumber}
               {pendingPivotSwitch.isBatonPass &&
@@ -567,12 +567,12 @@ export const ArenaReactionsAndPivot = memo(function ArenaReactionsAndPivot({
           className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-[var(--pr-accent-gold)]/60 bg-[var(--pr-chip-gold-bg)] px-4 py-3 text-xs text-[var(--pr-accent-gold-text)]"
         >
           <div className="space-y-0.5">
-            <div className="font-bold text-[var(--pr-accent-gold)]">
+            <div className="font-bold text-[var(--pr-accent-gold-text)]">
               🏃 Uscita d&apos;Emergenza! {pendingEmergencyPivot.fromNickname} è
               sceso ≤ 50% PS e può ritirarsi subito (Cambio Pivot gratuito)
             </div>
             {emergencyPivotCandidates.length === 0 && (
-              <p className="text-[11px] text-[var(--pr-accent-gold)]/80">
+              <p className="text-[11px] text-[var(--pr-accent-gold-text)]">
                 Nessun compagno vivo disponibile per il cambio.
               </p>
             )}

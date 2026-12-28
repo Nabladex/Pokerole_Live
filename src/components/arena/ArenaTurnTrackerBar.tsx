@@ -570,7 +570,7 @@ export const ArenaTurnTrackerBar = memo(function ArenaTurnTrackerBar({
               type="button"
               onClick={() => setSwitchLimitWarning(null)}
               aria-label="Chiudi avviso cambio"
-              className="pr-btn-compact rounded text-[var(--pr-accent-gold)] hover:text-[var(--pr-text)]"
+              className="pr-btn-compact rounded text-[var(--pr-accent-gold-text)] hover:text-[var(--pr-text)]"
             >
               <X className="h-3.5 w-3.5" aria-hidden="true" />
             </button>
@@ -622,9 +622,9 @@ export const ArenaTurnTrackerBar = memo(function ArenaTurnTrackerBar({
                       : isNext
                         ? 'border-[var(--pr-accent-sky)]/65 bg-[var(--pr-accent-sky)]/10'
                         : isKo
-                          ? 'border-[var(--pr-border)] bg-[var(--pr-bg)] opacity-60'
+                          ? 'border-dashed border-[var(--pr-border)] bg-[var(--pr-bg)]'
                           : entry.turnCompleted
-                            ? 'border-[var(--pr-border)] bg-[var(--pr-surface-inset)] opacity-80'
+                            ? 'border-dashed border-[var(--pr-border)] bg-[var(--pr-surface-inset)]'
                             : 'border-[var(--pr-border)] bg-[var(--pr-surface-inset)]'
                   }`}
                 >
@@ -658,19 +658,25 @@ export const ArenaTurnTrackerBar = memo(function ArenaTurnTrackerBar({
                       )}
                       <div className="min-w-0">
                         <div className="flex items-center gap-1">
-                          <span className="font-mono-num text-[10px] font-bold text-[var(--pr-accent-gold)]">
+                          <span className="font-mono-num text-[10px] font-bold text-[var(--pr-accent-gold-text)]">
                             #{idx + 1}
                           </span>
-                          <span className="truncate font-bold text-[var(--pr-text)]">
+                          <span
+                            className={`truncate font-bold ${
+                              isKo || entry.turnCompleted
+                                ? 'text-[var(--pr-text-muted)]'
+                                : 'text-[var(--pr-text)]'
+                            }`}
+                          >
                             {entry.displayName}
                           </span>
                         </div>
                         <div className="font-mono-num text-[10px] text-[var(--pr-text-muted)]">
-                          Iniz. <strong className="text-[var(--pr-accent-gold)]">{entry.initiativeTotal}</strong>{' '}
+                          Iniz. <strong className="text-[var(--pr-accent-gold-text)]">{entry.initiativeTotal}</strong>{' '}
                           ({entry.baseInitiative}+{entry.initiativeDie})
                         </div>
                         {isTrainerEntry && (
-                          <div className="font-mono-num text-[10px] text-[var(--pr-accent-sky)]">
+                          <div className="font-mono-num text-[10px] text-[var(--pr-accent-sky-text)]">
                             {normSelfTrainer
                               ? (() => {
                                   const tDerived = calculateTrainerDerivedStats(
@@ -755,7 +761,7 @@ export const ArenaTurnTrackerBar = memo(function ArenaTurnTrackerBar({
                     >
                       <span
                         className={`text-[11px] tracking-tight ${
-                          overLimit ? 'text-[var(--pr-accent-gold)]' : 'text-[var(--pr-accent-sky)]'
+                          overLimit ? 'text-[var(--pr-accent-gold-text)]' : 'text-[var(--pr-accent-sky-text)]'
                         }`}
                         aria-hidden="true"
                       >
@@ -767,7 +773,7 @@ export const ArenaTurnTrackerBar = memo(function ArenaTurnTrackerBar({
                       </span>
                       <span
                         className={`font-mono-num text-[10px] font-bold ${
-                          overLimit ? 'text-[var(--pr-accent-gold)]' : 'text-[var(--pr-text-muted)]'
+                          overLimit ? 'text-[var(--pr-accent-gold-text)]' : 'text-[var(--pr-text-muted)]'
                         }`}
                       >
                         {entry.actionsUsed}/{SOFT_MAX_ACTIONS_PER_ROUND}
