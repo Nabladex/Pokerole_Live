@@ -33,7 +33,10 @@ import { FileUploadButton } from '../ui/FileUploadButton';
 import { FormField } from '../ui/FormField';
 import { HOTSPOT_KIND_META } from './hotspotMeta';
 import { MapToggleButton } from './MapToggleButton';
-import type { ResolvedTokenView } from './tokenSheetResolver';
+import {
+  resolveTokenSheetTarget,
+  type ResolvedTokenView,
+} from './tokenSheetResolver';
 
 const STATUS_BADGES = [
   {
@@ -183,6 +186,21 @@ export const MapSidebar = memo(function MapSidebar({
   const resolvedSelected = selectedToken
     ? resolvedById?.[selectedToken.id] ?? null
     : null;
+
+  const hasRoomPlayer = Boolean(
+    isRoomLive &&
+      resolvedSelected?.linkedPlayerId &&
+      playersForLibrary.some(
+        (pl) => pl.playerId === resolvedSelected.linkedPlayerId,
+      ),
+  );
+
+  const selectedSheetTarget = resolveTokenSheetTarget(resolvedSelected, {
+    isRoomLive,
+    isMaster,
+    currentPlayerId,
+    hasRoomPlayer,
+  });
 
   const maskSelectedDetails = selectedToken
     ? shouldMaskMapTokenDetails(selectedToken, isMaster, hideEnemyDetails)
@@ -648,22 +666,23 @@ export const MapSidebar = memo(function MapSidebar({
             )}
 
             {/* Pulsante Apri Scheda */}
-            {resolvedSelected?.isLinked &&
-              (resolvedSelected.linkedPlayerId || !isRoomLive) && (
-                <button
-                  type="button"
-                  onClick={() => onOpenLinkedSheet(resolvedSelected)}
-                  className="inline-flex min-h-8 w-full items-center justify-center gap-1.5 rounded-lg border border-[#267D73] bg-[#267D73]/12 px-2.5 text-[11px] font-bold text-[var(--pr-text)] hover:bg-[#267D73]/22"
-                >
-                  <ExternalLink className="h-3.5 w-3.5" aria-hidden="true" />
-                  <span>
-                    Apri Scheda{' '}
-                    {resolvedSelected.linkType === 'trainer'
-                      ? 'Allenatore'
+            {resolvedSelected && selectedSheetTarget !== 'none' && (
+              <button
+                type="button"
+                onClick={() => onOpenLinkedSheet(resolvedSelected)}
+                className="inline-flex min-h-8 w-full items-center justify-center gap-1.5 rounded-lg border border-[#267D73] bg-[#267D73]/12 px-2.5 text-[11px] font-bold text-[var(--pr-text)] hover:bg-[#267D73]/22"
+              >
+                <ExternalLink className="h-3.5 w-3.5" aria-hidden="true" />
+                <span>
+                  Apri Scheda{' '}
+                  {resolvedSelected.linkType === 'trainer'
+                    ? 'Allenatore'
+                    : resolvedSelected.linkType === 'npc'
+                      ? 'PNG'
                       : 'Pokémon'}
-                  </span>
-                </button>
-              )}
+                </span>
+              </button>
+            )}
 
             {/* Taglia & Aura (Roll20) */}
             {canEditSelected && (

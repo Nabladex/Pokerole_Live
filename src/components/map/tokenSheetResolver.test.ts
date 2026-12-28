@@ -20,6 +20,7 @@ import {
   getLocalizedTokenStatusBadge,
   getLocalizedTokenStatusName,
   resolveTokenLiveSheet,
+  resolveTokenSheetTarget,
   toggleActiveStatusByTokenCode,
   type TokenSheetResolveContext,
 } from './tokenSheetResolver';
@@ -623,8 +624,17 @@ describe('buildTokenSheetResolveIndex parity and indexed lookups', () => {
       resolveTokenLiveSheet(tokens[2], indexedCtx).ownerName,
     ).toBe('Giovanni');
     expect(
+      resolveTokenLiveSheet(tokens[2], indexedCtx).linkedPlayerId,
+    ).toBeUndefined();
+    expect(
+      resolveTokenLiveSheet(tokens[5], indexedCtx).linkedPlayerId,
+    ).toBe('p1');
+    expect(
       resolveTokenLiveSheet(tokens[6], indexedCtx).ownerName,
     ).toBe('Leaf');
+    expect(
+      resolveTokenLiveSheet(tokens[6], indexedCtx).linkedPlayerId,
+    ).toBe('p2');
     expect(
       resolveTokenLiveSheet(tokens[7], indexedCtx).isLinked,
     ).toBe(false);
@@ -729,5 +739,254 @@ describe('buildTokenSheetResolveIndex parity and indexed lookups', () => {
       ctx,
     );
     expect(unlinkedResolved.species).toBe(pikachuSpecies);
+  });
+});
+
+describe('resolveTokenSheetTarget', () => {
+  const npcMon = makePokemon('npc_pk_1', { nickname: 'Persian' });
+  const npc: NpcTrainer = {
+    id: 'npc_1',
+    name: 'Giovanni',
+    title: 'Boss',
+    rank: 'master',
+    team: [npcMon],
+  };
+  const wildMon = makePokemon('wild_1', { nickname: 'Zubat' });
+  const localMon = makePokemon('local_pk_1', { nickname: 'Pikachu' });
+  const p1Mon = makePokemon('p1_pk_1', { nickname: 'Charizard' });
+  const p2Mon = makePokemon('p2_pk_1', { nickname: 'Starmie' });
+
+  const offlineCtx = makeContext({
+    isRoomLive: false,
+    localPlayerId: 'local',
+    localTrainer: makeTrainer({ name: 'Ash' }),
+    localTeam: [localMon],
+    wildRoster: [wildMon],
+    npcRoster: [npc],
+  });
+
+  const liveCtx = makeContext({
+    isRoomLive: true,
+    localPlayerId: 'p1',
+    wildRoster: [wildMon],
+    npcRoster: [npc],
+    players: {
+      p1: {
+        playerId: 'p1',
+        trainerName: 'Red',
+        trainerRank: 'ace',
+        role: 'player',
+        joinedAt: 10,
+        lastPatchId: '1',
+        team: [p1Mon],
+        trainerSheet: makeTrainer({ name: 'Red' }),
+        updatedAt: 20,
+      },
+      p2: {
+        playerId: 'p2',
+        trainerName: 'Misty',
+        trainerRank: 'ace',
+        role: 'player',
+        joinedAt: 11,
+        lastPatchId: '2',
+        team: [p2Mon],
+        trainerSheet: makeTrainer({ name: 'Misty' }),
+        updatedAt: 21,
+      },
+    },
+  });
+
+  it('returns none for null, undefined, or unlinked tokens', () => {
+    const freeView = resolveTokenLiveSheet(makeToken(), offlineCtx);
+    const viewer = {
+      isRoomLive: false,
+      isMaster: true,
+      currentPlayerId: 'local',
+      hasRoomPlayer: false,
+    };
+    expect(resolveTokenSheetTarget(null, viewer)).toBe('none');
+    expect(resolveTokenSheetTarget(undefined, viewer)).toBe('none');
+    expect(resolveTokenSheetTarget(freeView, viewer)).toBe('none');
+  });
+
+  it('omits synthetic npc:<npcId> from linkedPlayerId for NPC team Pokemon both offline and live', () => {
+    const token = makeToken({ linkedPokemonRefId: 'npc:npc_1:npc_pk_1' });
+    const offlineResolved = resolveTokenLiveSheet(token, offlineCtx);
+    const liveResolved = resolveTokenLiveSheet(token, liveCtx);
+
+    expect(offlineResolved.isLinked).toBe(true);
+    expect(offlineResolved.linkType).toBe('pokemon');
+    expect(offlineResolved.ownerName).toBe('Giovanni');
+    expect(offlineResolved.linkedPlayerId).toBeUndefined();
+
+    expect(liveResolved.isLinked).toBe(true);
+    expect(liveResolved.linkType).toBe('pokemon');
+    expect(liveResolved.ownerName).toBe('Giovanni');
+    expect(liveResolved.linkedPlayerId).toBeUndefined();
+  });
+
+  it('routes NPC, NPC team Pokemon, and wild Pokemon to master for Masters and none for players', () => {
+    const npcView = resolveTokenLiveSheet(
+      makeToken({ kind: 'npc', linkedNpcId: 'npc_1' }),
+      liveCtx,
+    );
+    const npcPkmnView = resolveTokenLiveSheet(
+      makeToken({ linkedPokemonRefId: 'npc:npc_1:npc_pk_1' }),
+      liveCtx,
+    );
+    const wildView = resolveTokenLiveSheet(
+      makeToken({ linkedPokemonRefId: 'wild:wild_1' }),
+      liveCtx,
+    );
+
+    for (const view of [npcView, npcPkmnView, wildView]) {
+      expect(
+        resolveTokenSheetTarget(view, {
+          isRoomLive: true,
+          isMaster: true,
+          currentPlayerId: 'host',
+          hasRoomPlayer: false,
+        }),
+      ).toBe('master');
+      expect(
+        resolveTokenSheetTarget(view, {
+          isRoomLive: false,
+          isMaster: true,
+          currentPlayerId: 'local',
+          hasRoomPlayer: false,
+        }),
+      ).toBe('master');
+      expect(
+        resolveTokenSheetTarget(view, {
+          isRoomLive: true,
+          isMaster: false,
+          currentPlayerId: 'p1',
+          hasRoomPlayer: false,
+        }),
+      ).toBe('none');
+      expect(
+        resolveTokenSheetTarget(view, {
+          isRoomLive: false,
+          isMaster: false,
+          currentPlayerId: 'local',
+          hasRoomPlayer: false,
+        }),
+      ).toBe('none');
+    }
+  });
+
+  it('routes Live Room player tokens to inspector for Master when connected, team for self, and none for other players', () => {
+    const p1Trainer = resolveTokenLiveSheet(
+      makeToken({ kind: 'trainer', linkedTrainerPlayerId: 'p1' }),
+      liveCtx,
+    );
+    const p1Pokemon = resolveTokenLiveSheet(
+      makeToken({ linkedPokemonRefId: 'p1:p1_pk_1' }),
+      liveCtx,
+    );
+    const p2Trainer = resolveTokenLiveSheet(
+      makeToken({ kind: 'trainer', linkedTrainerPlayerId: 'p2' }),
+      liveCtx,
+    );
+    const p2Pokemon = resolveTokenLiveSheet(
+      makeToken({ linkedPokemonRefId: 'p2:p2_pk_1' }),
+      liveCtx,
+    );
+
+    // Master with connected room player -> inspector
+    for (const view of [p1Trainer, p1Pokemon, p2Trainer, p2Pokemon]) {
+      expect(
+        resolveTokenSheetTarget(view, {
+          isRoomLive: true,
+          isMaster: true,
+          currentPlayerId: 'host',
+          hasRoomPlayer: true,
+        }),
+      ).toBe('inspector');
+      // Master when roomPlayers entry is missing -> none
+      expect(
+        resolveTokenSheetTarget(view, {
+          isRoomLive: true,
+          isMaster: true,
+          currentPlayerId: 'host',
+          hasRoomPlayer: false,
+        }),
+      ).toBe('none');
+    }
+
+    // Player p1 viewing own tokens -> team
+    expect(
+      resolveTokenSheetTarget(p1Trainer, {
+        isRoomLive: true,
+        isMaster: false,
+        currentPlayerId: 'p1',
+        hasRoomPlayer: true,
+      }),
+    ).toBe('team');
+    expect(
+      resolveTokenSheetTarget(p1Pokemon, {
+        isRoomLive: true,
+        isMaster: false,
+        currentPlayerId: 'p1',
+        hasRoomPlayer: true,
+      }),
+    ).toBe('team');
+
+    // Player p1 viewing p2 tokens -> none
+    expect(
+      resolveTokenSheetTarget(p2Trainer, {
+        isRoomLive: true,
+        isMaster: false,
+        currentPlayerId: 'p1',
+        hasRoomPlayer: true,
+      }),
+    ).toBe('none');
+    expect(
+      resolveTokenSheetTarget(p2Pokemon, {
+        isRoomLive: true,
+        isMaster: false,
+        currentPlayerId: 'p1',
+        hasRoomPlayer: true,
+      }),
+    ).toBe('none');
+  });
+
+  it('routes offline local trainer and Pokemon tokens to team for both Master and player', () => {
+    const localTrainer = resolveTokenLiveSheet(
+      makeToken({ kind: 'trainer', linkedTrainerPlayerId: 'local' }),
+      offlineCtx,
+    );
+    const localPokemon = resolveTokenLiveSheet(
+      makeToken({ linkedPokemonRefId: 'local:local_pk_1' }),
+      offlineCtx,
+    );
+
+    for (const view of [localTrainer, localPokemon]) {
+      expect(
+        resolveTokenSheetTarget(view, {
+          isRoomLive: false,
+          isMaster: false,
+          currentPlayerId: 'local',
+          hasRoomPlayer: false,
+        }),
+      ).toBe('team');
+      expect(
+        resolveTokenSheetTarget(view, {
+          isRoomLive: false,
+          isMaster: true,
+          currentPlayerId: 'local',
+          hasRoomPlayer: false,
+        }),
+      ).toBe('team');
+      // Also works when currentPlayerId is a persisted player id while offline token uses 'local'
+      expect(
+        resolveTokenSheetTarget(view, {
+          isRoomLive: false,
+          isMaster: false,
+          currentPlayerId: 'player_persisted',
+          hasRoomPlayer: false,
+        }),
+      ).toBe('team');
+    }
   });
 });

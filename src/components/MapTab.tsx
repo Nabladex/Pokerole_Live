@@ -96,6 +96,7 @@ import {
   activeStatusesToTokenCodes,
   buildTokenSheetResolveIndex,
   resolveTokenLiveSheet,
+  resolveTokenSheetTarget,
   toggleActiveStatusByTokenCode,
   type ResolvedTokenView,
   type TokenSheetResolveContext,
@@ -1538,14 +1539,26 @@ export function MapTab({ data, onOpenSkillCheck }: MapTabProps) {
   };
 
   const handleOpenLinkedSheet = (rv: ResolvedTokenView) => {
-    if (isRoomLive && isMaster && rv.linkedPlayerId && roomPlayers[rv.linkedPlayerId]) {
+    const target = resolveTokenSheetTarget(rv, {
+      isRoomLive,
+      isMaster,
+      currentPlayerId: playerId,
+      hasRoomPlayer: Boolean(rv.linkedPlayerId && roomPlayers[rv.linkedPlayerId]),
+    });
+    if (target === 'inspector' && rv.linkedPlayerId) {
       setInspectorState({
         playerId: rv.linkedPlayerId,
         tab: rv.linkType === 'trainer' ? 'trainer' : 'team',
       });
       return;
     }
-    setActiveTab('team');
+    if (target === 'team') {
+      setActiveTab('team');
+      return;
+    }
+    if (target === 'master') {
+      setActiveTab('master');
+    }
   };
 
   const handleQuickUploadMap = async (e: React.ChangeEvent<HTMLInputElement>) => {
