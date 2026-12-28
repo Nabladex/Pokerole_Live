@@ -102,6 +102,32 @@ export function sanitizeDetailedStatModifiers(
   return result;
 }
 
+function sanitizeMapByRefId<T extends object>(
+  raw: unknown,
+  sanitize: (value: unknown) => T,
+): Record<string, T> {
+  if (!isPlainObject(raw)) return {};
+  const result: Record<string, T> = {};
+  for (const key of Object.getOwnPropertyNames(raw)) {
+    if (isForbiddenKey(key) || !key.trim()) continue;
+    const entry = sanitize(raw[key]);
+    if (Object.keys(entry).length > 0) result[key] = entry;
+  }
+  return result;
+}
+
+export function sanitizeModifiersByRefId(
+  raw: unknown,
+): Record<string, StatModifiers> {
+  return sanitizeMapByRefId(raw, sanitizeStatModifiers);
+}
+
+export function sanitizeModifierChannelsByRefId(
+  raw: unknown,
+): Record<string, DetailedStatModifiers> {
+  return sanitizeMapByRefId(raw, sanitizeDetailedStatModifiers);
+}
+
 export function sanitizeSceneIgnoredPainMap(
   raw: unknown,
 ): Record<string, number> {

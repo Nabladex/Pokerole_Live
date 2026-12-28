@@ -71,7 +71,9 @@ import {
   clampStatChannelValue,
   clampStatStage,
   isFiniteNumber,
+  sanitizeDetailedStatModifiers,
   sanitizeStatModifierChannel,
+  sanitizeStatModifiers,
 } from './numericGuards';
 import type {
   ActiveTransformation,
@@ -3606,8 +3608,10 @@ export function applyBatonPassSwitchInArena(params: {
   }
   const nextBattlefield = normalizeBattlefieldState(syncedBattlefield);
 
-  const nextMods = applied.nextModifiers;
-  const nextChannels = applied.nextModifierChannels ?? {};
+  const nextMods = sanitizeStatModifiers(applied.nextModifiers);
+  const nextChannels = sanitizeDetailedStatModifiers(
+    applied.nextModifierChannels ?? {},
+  );
   const {
     modifiersByRefId: nextModifiersByRefId,
     modifierChannelsByRefId: nextModifierChannelsByRefId,

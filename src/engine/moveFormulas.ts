@@ -2111,35 +2111,65 @@ export interface BatonPassPayload {
   summaryNotesIt: string[];
 }
 
+const MAX_BATON_PASS_STAT_STAGE = 6;
+const MAX_BATON_PASS_STAT_CHANNEL = 3;
+
+function collectBatonPassBoosts(
+  modifiers: StatModifiers | undefined,
+  channels: DetailedStatModifiers | undefined,
+): { statModifiers: StatModifiers; modifierChannels: DetailedStatModifiers } {
+  const statModifiers: StatModifiers = {};
+  const modifierChannels: DetailedStatModifiers = {};
+
+  if (channels) {
+    for (const [k, ch] of Object.entries(channels) as Array<
+      [keyof StatModifiers, DetailedStatModifiers[keyof StatModifiers]]
+    >) {
+      const buff = ch?.buff;
+      if (typeof buff === 'number' && Number.isFinite(buff) && buff > 0) {
+        const clamped = Math.min(MAX_BATON_PASS_STAT_CHANNEL, Math.trunc(buff));
+        if (clamped > 0) {
+          modifierChannels[k] = { buff: clamped, debuff: 0 };
+          statModifiers[k] = clamped;
+        }
+      }
+    }
+  }
+
+  for (const [k, v] of Object.entries(modifiers ?? {}) as Array<
+    [keyof StatModifiers, number | undefined]
+  >) {
+    if (
+      typeof v === 'number' &&
+      Number.isFinite(v) &&
+      v > 0 &&
+      statModifiers[k] === undefined
+    ) {
+      const clampedStage = Math.min(MAX_BATON_PASS_STAT_STAGE, Math.trunc(v));
+      if (clampedStage > 0) {
+        statModifiers[k] = clampedStage;
+        if (channels) {
+          modifierChannels[k] = {
+            buff: Math.min(MAX_BATON_PASS_STAT_CHANNEL, clampedStage),
+            debuff: 0,
+          };
+        }
+      }
+    }
+  }
+
+  return { statModifiers, modifierChannels };
+}
+
 export function extractBatonPassPayload(
   outgoingPokemon: PokemonInstance,
   outgoingModifiers: StatModifiers = {},
   outgoingChannels?: DetailedStatModifiers,
 ): BatonPassPayload {
-  const statModifiers: StatModifiers = {};
-  const modifierChannels: DetailedStatModifiers = {};
-
-  if (outgoingChannels) {
-    for (const [k, ch] of Object.entries(outgoingChannels) as Array<
-      [keyof StatModifiers, DetailedStatModifiers[keyof StatModifiers]]
-    >) {
-      if (ch && ch.buff > 0) {
-        modifierChannels[k] = { buff: ch.buff, debuff: 0 };
-        statModifiers[k] = ch.buff;
-      }
-    }
-  }
-
-  for (const [k, v] of Object.entries(outgoingModifiers) as Array<
-    [keyof StatModifiers, number | undefined]
-  >) {
-    if (typeof v === 'number' && v > 0 && statModifiers[k] === undefined) {
-      statModifiers[k] = v;
-      if (outgoingChannels) {
-        modifierChannels[k] = { buff: v, debuff: 0 };
-      }
-    }
-  }
+  const { statModifiers, modifierChannels } = collectBatonPassBoosts(
+    outgoingModifiers,
+    outgoingChannels,
+  );
 
   const summaryNotesIt: string[] = [];
   const modEntries = Object.entries(statModifiers).filter(([, v]) => (v ?? 0) > 0);
@@ -2187,30 +2217,8 @@ export function applyBatonPassPayload(
       }
     : undefined;
 
-  const nextModifiers: StatModifiers = {};
-  const nextModifierChannels: DetailedStatModifiers = {};
-
-  if (payload.modifierChannels) {
-    for (const [k, ch] of Object.entries(payload.modifierChannels) as Array<
-      [keyof StatModifiers, DetailedStatModifiers[keyof StatModifiers]]
-    >) {
-      if (ch && ch.buff > 0) {
-        nextModifierChannels[k] = { buff: ch.buff, debuff: 0 };
-        nextModifiers[k] = ch.buff;
-      }
-    }
-  }
-
-  for (const [k, v] of Object.entries(payload.statModifiers ?? {}) as Array<
-    [keyof StatModifiers, number | undefined]
-  >) {
-    if (typeof v === 'number' && v > 0 && nextModifiers[k] === undefined) {
-      nextModifiers[k] = v;
-      if (payload.modifierChannels) {
-        nextModifierChannels[k] = { buff: v, debuff: 0 };
-      }
-    }
-  }
+  const { statModifiers: nextModifiers, modifierChannels: nextModifierChannels } =
+    collectBatonPassBoosts(payload.statModifiers, payload.modifierChannels);
 
   const logNotesIt =
     payload.summaryNotesIt.length > 0

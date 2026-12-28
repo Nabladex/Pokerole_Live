@@ -19,9 +19,11 @@ import type { ContestState } from '../../types';
 import {
   MAX_NPC_NOTES_LENGTH,
   normalizeNpcRoster,
+  normalizePokemonInstance,
   normalizeRoomManualNewDayReport,
   normalizeStringIdArray,
   normalizeTurnEntry,
+  sanitizeStatuses,
 } from './normalize';
 import { normalizeRoomDocument as normalizeRoomDocumentDirect } from './normalizeRoomDocument';
 import normalizeSource from './normalize.ts?raw';
@@ -1226,6 +1228,199 @@ describe('roomHelpers state normalizers', () => {
       expect(result[2].notes).toHaveLength(MAX_NPC_NOTES_LENGTH);
       expect('notes' in result[3]).toBe(false);
       expect('notes' in result[4]).toBe(false);
+    });
+  });
+
+  describe('hardened normalizer bounds regressions', () => {
+    it('normalizePokemonInstance sanitizes statuses and guarantees an array for null/undefined inputs', () => {
+      const base = makeTestPokemon('pika-1', 'Pikachu');
+
+      const fromNull = normalizePokemonInstance({
+        ...base,
+        statuses: null as unknown as typeof base.statuses,
+      });
+      expect(fromNull.statuses).toEqual([]);
+
+      const fromUndefined = normalizePokemonInstance({
+        ...base,
+        statuses: undefined as unknown as typeof base.statuses,
+      });
+      expect(fromUndefined.statuses).toEqual([]);
+
+      const fromMalformed = normalizePokemonInstance({
+        ...base,
+        statuses: [
+          null,
+          'burn',
+          { id: '   ', roundsElapsed: 1, treatmentSuccesses: 0 },
+          {
+            id: 'burn',
+            roundsElapsed: -5,
+            treatmentSuccesses: NaN,
+            iceBlockHp: -3,
+            fromRest: true,
+          },
+          {
+            id: 'frozen',
+            roundsElapsed: Infinity,
+            treatmentSuccesses: 2.9,
+            iceBlockHp: 4.7,
+            disabledMoveId: 'azione',
+          },
+          {
+            id: 'poison',
+            roundsElapsed: 3.8,
+            treatmentSuccesses: -2,
+            iceBlockHp: Infinity,
+            disabledMoveId: '',
+            fromRest: false,
+          },
+        ] as unknown as typeof base.statuses,
+      });
+
+      expect(fromMalformed.statuses).toEqual([
+        {
+          id: 'burn',
+          roundsElapsed: 0,
+          treatmentSuccesses: 0,
+          iceBlockHp: 0,
+          fromRest: true,
+        },
+        {
+          id: 'frozen',
+          roundsElapsed: 0,
+          treatmentSuccesses: 2,
+          iceBlockHp: 4,
+          disabledMoveId: 'azione',
+        },
+        {
+          id: 'poison',
+          roundsElapsed: 3,
+          treatmentSuccesses: 0,
+        },
+      ]);
+
+      expect(sanitizeStatuses('invalid')).toEqual([]);
+    });
+
+    it('normalizeArenaState sanitizes modifiersByRefId and modifierChannelsByRefId and drops forbidden keys', () => {
+      const rawMods = JSON.parse(
+        '{"__proto__":{"strength":6},"p1:a":{"strength":99,"defense":-99,"bogus":3}}',
+      ) as Record<string, Record<string, number>>;
+      const rawChannels = JSON.parse(
+        '{"constructor":{"strength":{"buff":3,"debuff":0}},"p1:a":{"strength":{"buff":9,"debuff":-2}}}',
+      ) as Record<string, Record<string, { buff: number; debuff: number }>>;
+
+      const normalized = normalizeArenaState({
+        modifiersByRefId: rawMods,
+        modifierChannelsByRefId: rawChannels,
+      });
+
+      expect(normalized.modifiersByRefId).toEqual({
+        'p1:a': { strength: 6, defense: -6 },
+      });
+      expect(normalized.modifierChannelsByRefId).toEqual({
+        'p1:a': { strength: { buff: 3, debuff: 0 } },
+      });
+      expect(
+        Object.prototype.hasOwnProperty.call(
+          normalized.modifiersByRefId ?? {},
+          '__proto__',
+        ),
+      ).toBe(false);
+      expect(
+        Object.prototype.hasOwnProperty.call(
+          normalized.modifierChannelsByRefId ?? {},
+          'constructor',
+        ),
+      ).toBe(false);
+    });
+
+    it('normalizeContestState upper-bounds activeTurnIndex to participants.length - 1 or 0 when empty', () => {
+      const emptyContest = normalizeContestState({
+        id: 'c-empty',
+        title: 'Gara Vuota',
+        category: 'cool',
+        phase: 'appeal',
+        participants: [],
+        activeTurnIndex: 5,
+      });
+      expect(emptyContest?.activeTurnIndex).toBe(0);
+
+      const activeContest = normalizeContestState({
+        id: 'c-active',
+        title: 'Gara Attiva',
+        category: 'beauty',
+        phase: 'appeal',
+        participants: [
+          { id: 'part-1', name: 'Pikachu' },
+          { id: 'part-2', name: 'Eevee' },
+        ] as unknown as ContestState['participants'],
+        activeTurnIndex: 99,
+      });
+      expect(activeContest?.participants).toHaveLength(2);
+      expect(activeContest?.activeTurnIndex).toBe(1);
+
+      const negativeContest = normalizeContestState({
+        id: 'c-neg',
+        title: 'Gara Neg',
+        category: 'cute',
+        phase: 'appeal',
+        participants: [
+          { id: 'part-1', name: 'Pikachu' },
+        ] as unknown as ContestState['participants'],
+        activeTurnIndex: -4,
+      });
+      expect(negativeContest?.activeTurnIndex).toBe(0);
+    });
+
+    it('normalizeLiveBattleState sanitizes captureResult rolls, normalizes caughtPokemon, and preserves validated IDs', () => {
+      const rawCaught = {
+        ...makeTestPokemon('wild-1', 'Eevee'),
+        currentHp: -10,
+        statuses: null,
+      };
+      const rawCapture = JSON.parse(
+        '{"__proto__":{"polluted":true},"outcome":"caught","totalSuccesses":99999,"ballDestroyed":false,"summaryText":"Preso!","capturedWildInstanceId":"wild-1","capturedWildRefId":"wild:wild-1","roll":{"dice":[6,0,99],"successes":5000,"diceCount":-2}}',
+      ) as Record<string, unknown>;
+      rawCapture.totalSuccesses = Infinity;
+      rawCapture.caughtPokemon = rawCaught;
+
+      const normalized = normalizeLiveBattleState({
+        captureResult: rawCapture as unknown as NonNullable<
+          RoomDocument['liveBattle']['captureResult']
+        >,
+      });
+
+      expect(normalized.captureResult).not.toBeNull();
+      expect(normalized.captureResult?.totalSuccesses).toBe(0);
+      expect(normalized.captureResult?.roll.dice).toEqual([6, 1, 6]);
+      expect(normalized.captureResult?.roll.successes).toBe(999);
+      expect(normalized.captureResult?.roll.diceCount).toBe(0);
+      expect(normalized.captureResult?.capturedWildInstanceId).toBe('wild-1');
+      expect(normalized.captureResult?.capturedWildRefId).toBe('wild:wild-1');
+      expect(normalized.captureResult?.caughtPokemon?.currentHp).toBe(0);
+      expect(normalized.captureResult?.caughtPokemon?.statuses).toEqual([]);
+      expect(
+        Object.prototype.hasOwnProperty.call(
+          normalized.captureResult ?? {},
+          '__proto__',
+        ),
+      ).toBe(false);
+
+      const withBlankIds = normalizeLiveBattleState({
+        captureResult: {
+          outcome: 'escaped',
+          totalSuccesses: 1,
+          ballDestroyed: false,
+          caughtPokemon: 'invalid',
+          capturedWildInstanceId: '   ',
+          capturedWildRefId: '',
+        } as unknown as NonNullable<RoomDocument['liveBattle']['captureResult']>,
+      });
+      expect(withBlankIds.captureResult?.caughtPokemon).toBeNull();
+      expect('capturedWildInstanceId' in (withBlankIds.captureResult ?? {})).toBe(false);
+      expect('capturedWildRefId' in (withBlankIds.captureResult ?? {})).toBe(false);
     });
   });
 });

@@ -43,6 +43,8 @@ import {
   clampStatStage,
   isFiniteNumber,
   sanitizeDetailedStatModifiers,
+  sanitizeModifierChannelsByRefId,
+  sanitizeModifiersByRefId,
   sanitizeRollResultObject,
   sanitizeSceneIgnoredPainMap,
   sanitizeStatModifierChannel,
@@ -699,5 +701,33 @@ describe('read normalizers and engine stat guards', () => {
       accuracySuccesses: NaN,
     });
     expect(prompt.accuracySuccesses).toBe(0);
+  });
+
+  it('sanitizes modifiersByRefId and modifierChannelsByRefId while rejecting forbidden keys', () => {
+    const rawMods = JSON.parse(
+      '{"__proto__":{"strength":6},"constructor":{"defense":2},"   ":{"special":1},"p1:a":{"strength":99,"defense":-99,"badStat":4},"p1:empty":{"special":null}}',
+    ) as unknown;
+    const mods = sanitizeModifiersByRefId(rawMods);
+    expect(mods).toEqual({
+      'p1:a': { strength: 6, defense: -6 },
+    });
+    expect(Object.prototype.hasOwnProperty.call(mods, '__proto__')).toBe(false);
+    expect(Object.prototype.hasOwnProperty.call(mods, 'constructor')).toBe(false);
+
+    const rawChannels = JSON.parse(
+      '{"__proto__":{"strength":{"buff":3,"debuff":0}},"prototype":{"defense":{"buff":2,"debuff":0}},"p1:a":{"strength":{"buff":10,"debuff":-5},"dexterity":{"buff":2.8,"debuff":1.2},"badStat":{"buff":2,"debuff":0}},"p1:bad":"not-an-object"}',
+    ) as unknown;
+    const channels = sanitizeModifierChannelsByRefId(rawChannels);
+    expect(channels).toEqual({
+      'p1:a': {
+        strength: { buff: 3, debuff: 0 },
+        dexterity: { buff: 2, debuff: 1 },
+      },
+    });
+    expect(Object.prototype.hasOwnProperty.call(channels, '__proto__')).toBe(false);
+    expect(Object.prototype.hasOwnProperty.call(channels, 'prototype')).toBe(false);
+
+    expect(sanitizeModifiersByRefId(null)).toEqual({});
+    expect(sanitizeModifierChannelsByRefId('invalid')).toEqual({});
   });
 });

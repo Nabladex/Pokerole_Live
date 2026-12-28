@@ -82,6 +82,7 @@ import {
   type RoomRole,
   type RoomVitaminPayload,
 } from '../services/roomHelpers';
+import { sanitizeModifierChannelsByRefId } from '../services/roomHelpers/numericGuards';
 import {
   MASTER_NAME_RESERVED_ERROR,
   PLAYER_SYNC_DATA_FIELDS,
@@ -3110,7 +3111,7 @@ export function createLiveRoomRuntimeActions(
             fields['arena.modifierChannelsByRefId'] = normalizedChByRef;
           } else if (params.modifierChannelsByRefId !== undefined) {
             fields['arena.modifierChannelsByRefId'] =
-              params.modifierChannelsByRefId;
+              sanitizeModifierChannelsByRefId(params.modifierChannelsByRefId);
           }
 
           if (params.turnTracker !== undefined) {

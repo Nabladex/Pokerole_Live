@@ -59,6 +59,8 @@ import {
   clampNonNegativeInt,
   isFiniteNumber,
   sanitizeDetailedStatModifiers,
+  sanitizeModifierChannelsByRefId,
+  sanitizeModifiersByRefId,
   sanitizeRollResultObject,
   sanitizeSceneIgnoredPainMap,
   sanitizeStatModifiers,
@@ -315,6 +317,27 @@ function omitNullFields<T extends object>(obj: T, keepSuffix: string): T {
   return obj;
 }
 
+export function sanitizeStatuses(raw: unknown): ActiveStatus[] {
+  if (!Array.isArray(raw)) return [];
+  return raw
+    .filter(
+      (s): s is ActiveStatus =>
+        isPlainObject(s) && typeof s.id === 'string' && s.id.trim().length > 0,
+    )
+    .map((s) => ({
+      id: s.id,
+      roundsElapsed: sanitizeNonNegativeFiniteInt(s.roundsElapsed),
+      treatmentSuccesses: sanitizeNonNegativeFiniteInt(s.treatmentSuccesses),
+      ...(isFiniteNumber(s.iceBlockHp)
+        ? { iceBlockHp: sanitizeNonNegativeFiniteInt(s.iceBlockHp) }
+        : {}),
+      ...(typeof s.disabledMoveId === 'string' && s.disabledMoveId.length > 0
+        ? { disabledMoveId: s.disabledMoveId }
+        : {}),
+      ...(s.fromRest === true ? { fromRest: true } : {}),
+    }));
+}
+
 export function normalizePokemonInstance(raw: PokemonInstance): PokemonInstance {
   const safeRaw: PokemonInstance = isPlainObject(raw)
     ? raw
@@ -392,6 +415,7 @@ export function normalizePokemonInstance(raw: PokemonInstance): PokemonInstance 
     if (rec) (normalized as unknown as Record<string, unknown>)[k] = rec;
   }
   omitNullFields(normalized, 'LockedMoveId');
+  normalized.statuses = sanitizeStatuses(safeRaw.statuses);
   normalized.chargingMove = chargingMove;
   normalized.outOfRange = outOfRange;
   return normalized;
@@ -1055,6 +1079,16 @@ export function normalizeArenaState(
     defenderModifierChannels: sanitizeDetailedStatModifiers(
       raw.defenderModifierChannels,
     ),
+    ...(raw.modifiersByRefId !== undefined
+      ? { modifiersByRefId: sanitizeModifiersByRefId(raw.modifiersByRefId) }
+      : {}),
+    ...(raw.modifierChannelsByRefId !== undefined
+      ? {
+          modifierChannelsByRefId: sanitizeModifierChannelsByRefId(
+            raw.modifierChannelsByRefId,
+          ),
+        }
+      : {}),
     ...(battlefield !== undefined ? { battlefield } : {}),
     combatLog: Array.isArray(raw.combatLog) ? raw.combatLog : [],
     turnTracker,
@@ -1163,20 +1197,7 @@ export function normalizeRoomPlayerTrainerSheet(
   if (isFiniteNumber(raw.currentHp)) sheet.currentHp = sanitizeNonNegativeFiniteInt(raw.currentHp);
   if (isFiniteNumber(raw.currentWill)) sheet.currentWill = sanitizeNonNegativeFiniteInt(raw.currentWill);
   if (Array.isArray(raw.statuses)) {
-    sheet.statuses = raw.statuses
-      .filter((s): s is ActiveStatus => isPlainObject(s) && typeof s.id === 'string')
-      .map((s) => ({
-        id: s.id,
-        roundsElapsed: sanitizeNonNegativeFiniteInt(s.roundsElapsed),
-        treatmentSuccesses: sanitizeNonNegativeFiniteInt(s.treatmentSuccesses),
-        ...(isFiniteNumber(s.iceBlockHp)
-          ? { iceBlockHp: sanitizeNonNegativeFiniteInt(s.iceBlockHp) }
-          : {}),
-        ...(typeof s.disabledMoveId === 'string' && s.disabledMoveId.length > 0
-          ? { disabledMoveId: s.disabledMoveId }
-          : {}),
-        ...(s.fromRest === true ? { fromRest: true } : {}),
-      }));
+    sheet.statuses = sanitizeStatuses(raw.statuses);
   }
   for (const attr of ['strength', 'dexterity', 'vitality', 'insight'] as const) {
     if (isFiniteNumber(raw[attr])) sheet[attr] = sanitizePositiveInt(raw[attr], 1);
@@ -1652,7 +1673,10 @@ export function normalizeContestState(raw: unknown): ContestState | null {
     maxRounds: normalizeFiniteInt(c.maxRounds, 3, 1),
     crowdHype: isFiniteNumber(c.crowdHype) ? c.crowdHype : 0,
     participants,
-    activeTurnIndex: normalizeFiniteInt(c.activeTurnIndex, 0, 0),
+    activeTurnIndex: Math.min(
+      Math.max(0, participants.length - 1),
+      normalizeFiniteInt(c.activeTurnIndex, 0, 0),
+    ),
     appeals,
     ...(typeof c.winnerParticipantId === 'string'
       ? { winnerParticipantId: c.winnerParticipantId }
@@ -1682,27 +1706,37 @@ export function normalizeLiveBattleState(
   let captureResult: RoomLiveBattleState['captureResult'] = null;
   if (isPlainObject(rawRecord.captureResult)) {
     const rawCapture = rawRecord.captureResult;
-    const normalizedCapture = {
-      ...(rawCapture as unknown as NonNullable<RoomLiveBattleState['captureResult']>),
-    };
-    if (
-      typeof rawCapture.capturedWildInstanceId === 'string' &&
-      rawCapture.capturedWildInstanceId.trim().length > 0
-    ) {
-      normalizedCapture.capturedWildInstanceId =
-        rawCapture.capturedWildInstanceId;
-    } else {
-      delete normalizedCapture.capturedWildInstanceId;
+    const { caughtPokemon: rawCaughtPokemon, ...restCapture } = rawCapture;
+    const normalizedCapture = sanitizeRollResultObject<
+      NonNullable<RoomLiveBattleState['captureResult']>
+    >(restCapture);
+    if (normalizedCapture) {
+      if (isPlainObject(rawCaughtPokemon)) {
+        normalizedCapture.caughtPokemon = normalizePokemonInstance(
+          rawCaughtPokemon as unknown as PokemonInstance,
+        );
+      } else if ('caughtPokemon' in rawCapture) {
+        normalizedCapture.caughtPokemon = null;
+      }
+      if (
+        typeof rawCapture.capturedWildInstanceId === 'string' &&
+        rawCapture.capturedWildInstanceId.trim().length > 0
+      ) {
+        normalizedCapture.capturedWildInstanceId =
+          rawCapture.capturedWildInstanceId;
+      } else {
+        delete normalizedCapture.capturedWildInstanceId;
+      }
+      if (
+        typeof rawCapture.capturedWildRefId === 'string' &&
+        rawCapture.capturedWildRefId.trim().length > 0
+      ) {
+        normalizedCapture.capturedWildRefId = rawCapture.capturedWildRefId;
+      } else {
+        delete normalizedCapture.capturedWildRefId;
+      }
+      captureResult = normalizedCapture;
     }
-    if (
-      typeof rawCapture.capturedWildRefId === 'string' &&
-      rawCapture.capturedWildRefId.trim().length > 0
-    ) {
-      normalizedCapture.capturedWildRefId = rawCapture.capturedWildRefId;
-    } else {
-      delete normalizedCapture.capturedWildRefId;
-    }
-    captureResult = normalizedCapture;
   }
   const extraDice = clampFiniteInt(
     rawRecord.extraDice,
