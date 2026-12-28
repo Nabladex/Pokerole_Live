@@ -1,5 +1,11 @@
 import { rollDicePool, type DiceRollResult } from './dice';
 import {
+  clampFinite,
+  clampFiniteInt,
+  clampTrainerSkill,
+  finiteOr,
+} from './numericGuards';
+import {
   TRAINER_AGE_CONFIGS,
   TRAINER_SKILL_LABELS_IT,
   awardTrainerBadge,
@@ -151,10 +157,14 @@ export function calculateTrainerDerivedStats(
     ? Math.max(0, trainer.dexterity - 2)
     : trainer.dexterity;
 
-  const evasionPool =
-    effDex + (trainer.skills?.evasion ?? 0) + rankCfg.skillRollBonusDice;
-  const baseInitiative =
-    effDex + (trainer.skills?.alert ?? 0) + rankCfg.flatStatBonus;
+  const evasionPool = Math.max(
+    0,
+    effDex + clampTrainerSkill(trainer.skills?.evasion, 0) + rankCfg.skillRollBonusDice,
+  );
+  const baseInitiative = Math.max(
+    0,
+    effDex + clampTrainerSkill(trainer.skills?.alert, 0) + rankCfg.flatStatBonus,
+  );
 
   const attributeBudget = ageCfg.attributeBonus + rankCfg.attributePoints;
   const attributeSpent =
@@ -171,11 +181,11 @@ export function calculateTrainerDerivedStats(
   );
 
   const standardSkillSpent = Object.values(trainer.skills ?? {}).reduce(
-    (sum, v) => sum + (v ?? 0),
+    (sum, v) => sum + clampTrainerSkill(v, 0),
     0,
   );
   const extraSkillSpent = (trainer.extraSkills ?? []).reduce(
-    (sum, s) => sum + Math.max(0, s.value),
+    (sum, s) => sum + clampTrainerSkill(s?.value, 0),
     0,
   );
 
@@ -276,19 +286,19 @@ export function rollTrainerSkillCheck(
     );
     if (found) {
       skillLabel = found.name;
-      skillValue = found.value;
+      skillValue = clampTrainerSkill(found.value, 0);
     }
   } else if (input.skill && input.skill !== 'none') {
-    skillLabel = TRAINER_SKILL_LABELS_IT[input.skill];
-    skillValue = trainer.skills?.[input.skill] ?? 0;
+    skillLabel = TRAINER_SKILL_LABELS_IT[input.skill] ?? 'Nessuna';
+    skillValue = clampTrainerSkill(trainer.skills?.[input.skill], 0);
   }
 
-  const extraDice = input.extraDice ?? 0;
+  const extraDice = finiteOr(input.extraDice, 0);
   const dicePool = Math.max(
     0,
     attrValue + skillValue + rankCfg.skillRollBonusDice + extraDice,
   );
-  const requiredSuccesses = Math.max(1, Math.min(10, input.requiredSuccesses ?? 1));
+  const requiredSuccesses = clampFinite(input.requiredSuccesses, 1, 10, 1);
   const painPenalty =
     input.attribute === 'vitality' ||
     input.attribute === 'will' ||
@@ -297,17 +307,7 @@ export function rollTrainerSkillCheck(
       : Math.max(
           0,
           derived.pain.penalty -
-            Math.max(
-              0,
-              Math.min(
-                3,
-                Math.floor(
-                  Number.isFinite(input.ignoredPainSuccesses)
-                    ? (input.ignoredPainSuccesses as number)
-                    : 0,
-                ),
-              ),
-            ),
+            clampFiniteInt(input.ignoredPainSuccesses, 0, 3, 0),
         );
   const confusionPenalty = (trainer.statuses ?? []).some(
     (s) => s.id === 'confusion',
@@ -460,7 +460,7 @@ export function rollPokemonSkillCheck(
       },
     );
   } else {
-    attrValue = pokemon.socialAttributes?.[input.attribute] ?? 1;
+    attrValue = Math.max(0, finiteOr(pokemon.socialAttributes?.[input.attribute], 1));
   }
 
   const skillLabel =
@@ -468,14 +468,16 @@ export function rollPokemonSkillCheck(
       ? POKEMON_SKILL_LABELS_IT[input.skill]
       : 'Nessuna';
   const skillValue =
-    input.skill && input.skill !== 'none' ? (pokemon.skills?.[input.skill] ?? 0) : 0;
+    input.skill && input.skill !== 'none'
+      ? Math.max(0, finiteOr(pokemon.skills?.[input.skill], 0))
+      : 0;
 
-  const extraDice = input.extraDice ?? 0;
+  const extraDice = finiteOr(input.extraDice, 0);
   const dicePool = Math.max(
     0,
     attrValue + skillValue + rankCfg.skillRollBonusDice + extraDice,
   );
-  const requiredSuccesses = Math.max(1, Math.min(10, input.requiredSuccesses ?? 1));
+  const requiredSuccesses = clampFinite(input.requiredSuccesses, 1, 10, 1);
   const painPenalty =
     input.attribute === 'vitality' ||
     input.attribute === 'will' ||
@@ -484,17 +486,7 @@ export function rollPokemonSkillCheck(
       : Math.max(
           0,
           derived.pain.penalty -
-            Math.max(
-              0,
-              Math.min(
-                3,
-                Math.floor(
-                  Number.isFinite(input.ignoredPainSuccesses)
-                    ? (input.ignoredPainSuccesses as number)
-                    : 0,
-                ),
-              ),
-            ),
+            clampFiniteInt(input.ignoredPainSuccesses, 0, 3, 0),
         );
   const confusionPenalty = (pokemon.statuses ?? []).some(
     (s) => s.id === 'confusion',
@@ -679,9 +671,9 @@ export function resolveOpposedSkillCheck(
   rng: () => number = Math.random,
 ): OpposedSkillCheckResult {
   const rollSide = (side: OpposedContenderInput): OpposedContenderRoll => {
-    const safePool = Math.max(0, Math.min(30, Math.floor(side.dicePool)));
-    const bonus = Math.max(0, Math.floor(side.bonusSuccesses ?? 0));
-    const penalty = Math.max(0, Math.floor(side.penaltySuccesses ?? 0));
+    const safePool = clampFiniteInt(side.dicePool, 0, 30, 0);
+    const bonus = Math.max(0, Math.floor(finiteOr(side.bonusSuccesses, 0)));
+    const penalty = Math.max(0, Math.floor(finiteOr(side.penaltySuccesses, 0)));
     const diceRoll = rollDicePool(safePool, rng);
     const netSuccesses = Math.max(0, diceRoll.successes + bonus - penalty);
     return {

@@ -11,6 +11,7 @@ import { rollDicePool, rollDie, type DiceRollResult } from './dice';
 import { adjustInventory, getInventoryCount } from './items';
 import { createPokemonFromSpecies, getLearnableMovesForRank } from './leveling';
 import { getDisobedienceStatus, type DisobedienceLevel } from './maneuvers';
+import { clampFiniteInt, finiteOr } from './numericGuards';
 import {
   RANK_CONFIGS,
   calculateDerivedStats,
@@ -132,29 +133,33 @@ export function runTrainingSession(
   rng: () => number = Math.random,
   options?: TrainingSessionOptions,
 ): TrainingSessionResult {
-  const safeDifficulty = Number.isFinite(difficulty)
-    ? Math.max(1, Math.floor(difficulty))
-    : 2;
+  const safeDifficulty = clampFiniteInt(
+    difficulty,
+    1,
+    Number.MAX_SAFE_INTEGER,
+    2,
+  );
   const rankCfg = RANK_CONFIGS[pokemon.rank] ?? RANK_CONFIGS.rookie;
   const statuses = pokemon.statuses ?? [];
   const isParalyzed = statuses.some((s) => s.id === 'paralysis');
-  const rawAttr = PHYSICAL_TRAINING_ATTRIBUTES.has(attribute)
-    ? (pokemon.attributes?.[attribute as PhysicalAttributeKey] ?? 1)
-    : (pokemon.socialAttributes?.[attribute as SocialAttributeKey] ?? 1);
-  const attrVal =
-    attribute === 'dexterity' && isParalyzed
-      ? Math.max(0, rawAttr - 2)
-      : rawAttr;
+  const rawAttr = finiteOr(
+    PHYSICAL_TRAINING_ATTRIBUTES.has(attribute)
+      ? pokemon.attributes?.[attribute as PhysicalAttributeKey]
+      : pokemon.socialAttributes?.[attribute as SocialAttributeKey],
+    1,
+  );
+  const attrVal = Math.max(
+    0,
+    attribute === 'dexterity' && isParalyzed ? rawAttr - 2 : rawAttr,
+  );
+  const skillVal = Math.max(0, finiteOr(pokemon.skills?.[skill], 0));
   const foodBonusDice = Math.max(
     0,
-    Math.floor(pokemon.trainingFoodBonusDice ?? 0),
+    Math.floor(finiteOr(pokemon.trainingFoodBonusDice, 0)),
   );
   const dicePool = Math.max(
     0,
-    attrVal +
-      (pokemon.skills?.[skill] ?? 0) +
-      rankCfg.skillRollBonusDice +
-      foodBonusDice,
+    attrVal + skillVal + rankCfg.skillRollBonusDice + foodBonusDice,
   );
   const painPenalty =
     attribute === 'vitality'
@@ -292,16 +297,8 @@ export function runTrainingSession(
     disobedienceLevel === 'low' ? Math.floor(rawTp / 2) : rawTp;
 
   // Corebook v3.0 pp. 29, 109: Happiness & Loyalty are roleplay-driven (not auto-awarded by training)
-  const rawHappinessDelta =
-    typeof options?.roleplayHappinessDelta === 'number' &&
-    Number.isFinite(options.roleplayHappinessDelta)
-      ? Math.trunc(options.roleplayHappinessDelta)
-      : 0;
-  const rawLoyaltyDelta =
-    typeof options?.roleplayLoyaltyDelta === 'number' &&
-    Number.isFinite(options.roleplayLoyaltyDelta)
-      ? Math.trunc(options.roleplayLoyaltyDelta)
-      : 0;
+  const rawHappinessDelta = Math.trunc(finiteOr(options?.roleplayHappinessDelta, 0));
+  const rawLoyaltyDelta = Math.trunc(finiteOr(options?.roleplayLoyaltyDelta, 0));
   const nextHappiness = Math.min(5, Math.max(0, pokemon.happiness + rawHappinessDelta));
   const nextLoyalty = Math.min(5, Math.max(0, pokemon.loyalty + rawLoyaltyDelta));
   const happinessDelta = nextHappiness - pokemon.happiness;
@@ -318,7 +315,9 @@ export function runTrainingSession(
         Number.isFinite(options.maxWill) &&
         options.maxWill > 0
       ? options.maxWill
-      : (pokemon.attributes?.insight ?? 1) + 3 + rankCfg.flatStatBonus;
+      : Math.max(1, finiteOr(pokemon.attributes?.insight, 1)) +
+        3 +
+        rankCfg.flatStatBonus;
   const prevPokemonWill = pokemon.currentWill ?? 0;
   let nextPokemonWill = prevPokemonWill;
   let pokemonWillRecovered = 0;
