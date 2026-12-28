@@ -1,11 +1,24 @@
 import { History } from 'lucide-react';
 import {
-  STATUS_LABELS_IT,
   getGigamaxFormsForSpecies,
   getMegaFormsForSpecies,
   hasAbility,
 } from '../../engine';
 import { isAirBalloonActive } from '../../engine/heldItems';
+import {
+  getLocalizedItemName,
+  getLocalizedMoveName,
+  getLocalizedSpeciesName,
+  getLocalizedStatModifierLabel,
+  getLocalizedStatModifierShortLabel,
+  getLocalizedStatusLabel,
+  getLocalizedStatusShortLabel,
+  getLocalizedTerrainLabel,
+  getLocalizedTypeLabel,
+  getLocalizedWeatherLabel,
+  useI18n,
+  type AppLanguage,
+} from '../../i18n';
 import {
   D6SuccessIcon,
   HpHeartIcon,
@@ -14,7 +27,7 @@ import {
   WillShieldIcon,
 } from '../icons';
 import { ValueDotTrack } from '../icons/CorebookSymbols';
-import { resolveAbilityNameIt } from '../arena/helpers';
+import { resolveAbilityName } from '../arena/helpers';
 import { PokemonSprite } from '../PokemonSprite';
 import { RankBadge } from '../RankBadge';
 import { TypeBadge } from '../TypeBadge';
@@ -24,7 +37,6 @@ import type {
 } from './types';
 import {
   MODIFIER_KEYS,
-  STATUS_SHORT,
   resolveEffectiveMaxHpForPokemon,
   hpFillVar,
   hpTextClass,
@@ -36,6 +48,21 @@ import {
   getReactionChipMeta,
 } from './helpers';
 import type { PlayerArenaCtx } from './usePlayerArenaController';
+
+function resolveTrackedMoveName(
+  data: HudCardProps['data'],
+  ref: { moveId: string; moveNameIt: string },
+  lang: AppLanguage,
+): string {
+  const move = data.movesMap[ref.moveId];
+  if (move) {
+    return getLocalizedMoveName(move, lang);
+  }
+  return getLocalizedMoveName(
+    { id: ref.moveId, name: '', nameIt: ref.moveNameIt },
+    lang,
+  );
+}
 
 function HudCard({
   ownerBadge,
@@ -52,12 +79,15 @@ function HudCard({
   hideNumbers = false,
   isActiveTurn = false,
 }: HudCardProps) {
+  const { t, lang } = useI18n();
   if (!pokemon || !species || !derived) {
     return (
       <div className="pr-panel-inset border-dashed border-[var(--pr-border-strong)] p-4 text-sm text-[var(--pr-text-muted)]">
-        {emptyLabel}: nessun Pokémon. Usa{' '}
-        <strong className="text-[var(--pr-text)]">SQUADRA</strong> per sceglierne
-        uno.
+        {t('playerArena.hud.emptySlotPrefix', { label: emptyLabel })}{' '}
+        <strong className="text-[var(--pr-text)]">
+          {t('playerArena.menu.team')}
+        </strong>{' '}
+        {t('playerArena.hud.emptySlotSuffix')}
       </div>
     );
   }
@@ -88,6 +118,11 @@ function HudCard({
   const copiedSpecies = pokemon.transformedState
     ? data.speciesMap[pokemon.transformedState.copiedSpeciesId]
     : undefined;
+  const transformedDisplayName = pokemon.transformedState
+    ? copiedSpecies
+      ? getLocalizedSpeciesName(copiedSpecies, lang)
+      : pokemon.transformedState.copiedName
+    : '';
   const displaySpecies = megaForm ?? gmaxForm ?? copiedSpecies ?? species;
   const effectiveTypes =
     pokemon.transformedState?.copiedTypes &&
@@ -110,7 +145,7 @@ function HudCard({
         <div className="flex min-w-0 flex-wrap items-center gap-1.5">
           {isActiveTurn && (
             <span className="inline-flex items-center gap-1 rounded-md bg-[var(--pr-accent-emerald)] px-1.5 py-0.5 text-[9px] font-black uppercase tracking-wide text-[var(--pr-on-emerald)]">
-              ▶ DI TURNO
+              {t('playerArena.hud.activeTurnBadge')}
             </span>
           )}
           <span
@@ -126,7 +161,9 @@ function HudCard({
         <div className="flex flex-wrap items-center gap-1">
           {pokemon.transformedState && (
             <span className="rounded-md border border-[var(--pr-accent-violet)]/50 bg-[var(--pr-chip-violet-bg)] px-1.5 py-0.5 text-[10px] font-extrabold text-[var(--pr-accent-violet-text)]">
-              🎭 Trasformato ({pokemon.transformedState.copiedName})
+              {t('playerArena.hud.transformedChip', {
+                name: transformedDisplayName,
+              })}
             </span>
           )}
           {isMega && (
@@ -137,18 +174,24 @@ function HudCard({
           {isGigamax && (
             <span className="rounded-md border border-[var(--pr-accent-crimson)]/50 bg-[var(--pr-accent-crimson)]/15 px-1.5 py-0.5 text-[10px] font-extrabold uppercase tracking-wide text-[var(--pr-accent-crimson-text)]">
               G-MAX
-              {transform?.roundsRemaining ? ` • ${transform.roundsRemaining}R` : ''}
+              {transform?.roundsRemaining
+                ? ` • ${t('playerArena.hud.roundsShort', { rounds: transform.roundsRemaining })}`
+                : ''}
             </span>
           )}
           {isDynamax && (
             <span className="rounded-md border border-[var(--pr-accent-crimson)]/50 bg-[var(--pr-accent-crimson)]/15 px-1.5 py-0.5 text-[10px] font-extrabold uppercase tracking-wide text-[var(--pr-accent-crimson-text)]">
               DYNAMAX
-              {transform?.roundsRemaining ? ` • ${transform.roundsRemaining}R` : ''}
+              {transform?.roundsRemaining
+                ? ` • ${t('playerArena.hud.roundsShort', { rounds: transform.roundsRemaining })}`
+                : ''}
             </span>
           )}
           {isTera && transform?.teraType && (
             <span className="inline-flex items-center gap-1 rounded-md border border-[var(--pr-accent-sky)]/50 bg-[var(--pr-chip-sky-bg)] px-1.5 py-0.5 text-[10px] font-extrabold text-[var(--pr-accent-sky-text)]">
-              TERA {data.typeChart[transform.teraType]?.nameIt ?? transform.teraType}
+              {t('playerArena.hud.teraTag', {
+                type: getLocalizedTypeLabel(transform.teraType, lang),
+              })}
             </span>
           )}
           <RankBadge rank={pokemon.rank} />
@@ -167,7 +210,7 @@ function HudCard({
           </h2>
           {megaForm && (
             <p className="truncate text-[11px] font-semibold text-[var(--pr-accent-violet)]">
-              {megaForm.name}
+              {getLocalizedSpeciesName(megaForm, lang)}
             </p>
           )}
           <div className="mt-1 flex flex-wrap items-center gap-1">
@@ -198,7 +241,7 @@ function HudCard({
               size={13}
               className={`shrink-0 ${hideNumbers ? 'text-[var(--pr-text-subtle)]' : hpTextClass(ratio)}`}
             />
-            PS
+            {t('playerArena.hud.hpShort')}
           </span>
           <span className="font-mono-num font-bold text-[var(--pr-text)]">
             {hideNumbers ? '???' : `${pokemon.currentHp}/${effectiveMaxHp}`}
@@ -206,7 +249,7 @@ function HudCard({
         </div>
         <div
           role="progressbar"
-          aria-label={`PS di ${cleanName}`}
+          aria-label={t('playerArena.hud.hpBarAria', { name: cleanName })}
           aria-valuemin={hideNumbers ? undefined : 0}
           aria-valuemax={hideNumbers ? undefined : effectiveMaxHp}
           aria-valuenow={
@@ -217,8 +260,8 @@ function HudCard({
           aria-valuetext={
             hideNumbers
               ? pokemon.currentHp <= 0
-                ? 'KO'
-                : 'PS nascosti'
+                ? t('playerArena.badge.ko')
+                : t('playerArena.hud.hpHidden')
               : undefined
           }
           className="pr-hp-track mt-1 !h-3"
@@ -246,7 +289,10 @@ function HudCard({
             max={derived.maxWill}
             tone="violet"
             dotsGapClassName="gap-0.5"
-            ariaLabel={`Forza di Volontà ${pokemon.currentWill} su ${derived.maxWill}`}
+            ariaLabel={t('playerArena.hud.willAria', {
+              current: pokemon.currentWill,
+              max: derived.maxWill,
+            })}
             leadingIcon={
               <WillShieldIcon
                 size={14}
@@ -256,7 +302,7 @@ function HudCard({
           />
         )}
         {(pokemon.statuses ?? []).map((st) => {
-          const statusLabel = STATUS_LABELS_IT[st.id] ?? st.id;
+          const statusLabel = getLocalizedStatusLabel(st.id, lang);
           return (
             <span
               key={st.id}
@@ -264,105 +310,116 @@ function HudCard({
               className="inline-flex items-center gap-1 rounded-md border border-[var(--pr-accent-gold)]/45 bg-[var(--pr-chip-gold-bg)] px-1.5 py-0.5 text-[11px] font-bold text-[var(--pr-accent-gold-text)]"
             >
               <StatusIcon status={st.id} size={12} className="shrink-0" />
-              {STATUS_SHORT[st.id] ?? statusLabel}
+              {getLocalizedStatusShortLabel(st.id, lang)}
             </span>
           );
         })}
         {pokemon.flinched && (
           <span className="inline-flex items-center gap-1 rounded-md border border-[var(--pr-accent-gold)]/50 bg-[var(--pr-chip-gold-bg)] px-1.5 py-0.5 text-[11px] font-bold text-[var(--pr-accent-gold-text)]">
             <StatusIcon status="flinch" size={12} className="shrink-0" />
-            Tentennamento
+            {t('playerArena.hud.flinch')}
           </span>
         )}
         {trappedRounds > 0 && (
           <span className="inline-flex items-center gap-1 rounded-md border border-[var(--pr-accent-violet)]/50 bg-[var(--pr-chip-violet-bg)] px-1.5 py-0.5 text-[11px] font-bold text-[var(--pr-accent-violet-text)]">
             <StatusIcon status="trapped" size={12} className="shrink-0" />
-            Intrappolato ({trappedRounds}R)
+            {t('playerArena.hud.trapped', { rounds: trappedRounds })}
           </span>
         )}
         {substituteHp > 0 && (
           <span
             title={
               hideNumbers
-                ? 'Sostituto attivo'
-                : `Sostituto attivo (${substituteHp} PS)`
+                ? t('playerArena.hud.substituteActive')
+                : t('playerArena.hud.substituteActiveHp', { hp: substituteHp })
             }
             className="rounded-md border border-[var(--pr-accent-sky)]/50 bg-[var(--pr-chip-sky-bg)] px-1.5 py-0.5 text-[11px] font-bold text-[var(--pr-accent-sky-text)]"
           >
-            {hideNumbers ? '🪆 Sostituto' : `🪆 Sostituto ${substituteHp} PS`}
+            {hideNumbers
+              ? t('playerArena.hud.substituteChip')
+              : t('playerArena.hud.substituteChipHp', { hp: substituteHp })}
           </span>
         )}
         {perishSongRounds > 0 && (
           <span
-            title="Cambia Pokémon prima della fine del round per azzerare!"
+            title={t('playerArena.hud.perishSongTitle')}
             className={`rounded-md border px-1.5 py-0.5 text-[11px] font-bold ${
               perishSongRounds <= 1
                 ? 'pr-pulse-once border-[var(--pr-accent-crimson)] bg-[var(--pr-accent-crimson)]/22 text-[var(--pr-accent-crimson-text)] ring-1 ring-[var(--pr-accent-crimson)]/50'
                 : 'border-[var(--pr-accent-gold)]/50 bg-[var(--pr-chip-gold-bg)] text-[var(--pr-accent-gold-text)]'
             }`}
           >
-            🎵 Ultimocanto: {perishSongRounds}
+            {t('playerArena.hud.perishSongChip', { rounds: perishSongRounds })}
           </span>
         )}
         {pokemon.chargingMove && (
           <span className="rounded-md border border-[var(--pr-accent-gold)]/50 bg-[var(--pr-chip-gold-bg)] px-1.5 py-0.5 text-[11px] font-bold text-[var(--pr-accent-gold-text)]">
-            ⚡ Carica: {pokemon.chargingMove.moveNameIt}
+            {t('playerArena.hud.chargingChip', {
+              move: resolveTrackedMoveName(data, pokemon.chargingMove, lang),
+            })}
           </span>
         )}
         {pokemon.outOfRange && (
           <span className="rounded-md border border-[var(--pr-accent-sky)]/50 bg-[var(--pr-chip-sky-bg)] px-1.5 py-0.5 text-[11px] font-bold text-[var(--pr-accent-sky-text)]">
-            🕳️ Fuori Tiro: {pokemon.outOfRange.moveNameIt}
+            {t('playerArena.hud.outOfRangeChip', {
+              move: resolveTrackedMoveName(data, pokemon.outOfRange, lang),
+            })}
           </span>
         )}
         {!hideNumbers && painActive && (
           <span className="rounded-md border border-[var(--pr-accent-crimson)]/45 bg-[var(--pr-accent-crimson)]/15 px-1.5 py-0.5 text-[11px] font-bold text-[var(--pr-accent-crimson-text)]">
-            Dolore −{Math.max(0, derived.pain.penalty - ignoredPain)}
+            {t('playerArena.hud.painChip', {
+              penalty: Math.max(0, derived.pain.penalty - ignoredPain),
+            })}
           </span>
         )}
         {!hideNumbers &&
           modifiers &&
-          MODIFIER_KEYS.map(({ key, label }) => {
+          MODIFIER_KEYS.map(({ key }) => {
             const val = modifiers[key] ?? 0;
             if (!val) return null;
             const isBuff = val > 0;
             const formatted = isBuff ? `+${val}` : `${val}`;
+            const shortLabel = getLocalizedStatModifierShortLabel(key, lang);
+            const fullLabel = getLocalizedStatModifierLabel(key, lang);
             return (
               <span
                 key={`mod-${key}`}
-                title={`${label} ${formatted}`}
+                title={`${fullLabel} ${formatted}`}
                 className={`font-mono-num rounded-md border px-1.5 py-0.5 text-[10px] font-bold ${
                   isBuff
                     ? 'border-[var(--pr-accent-emerald)]/50 bg-[var(--pr-chip-emerald-bg)] text-[var(--pr-accent-emerald-text)]'
                     : 'border-[var(--pr-accent-crimson)]/50 bg-[var(--pr-chip-crimson-bg)] text-[var(--pr-accent-crimson-text)]'
                 }`}
               >
-                {label} {formatted}
+                {shortLabel} {formatted}
               </span>
             );
           })}
         {pokemon.itemKnockedOff && (
           <span className="inline-flex items-center gap-1 rounded-md border border-[var(--pr-accent-crimson)]/45 bg-[var(--pr-accent-crimson)]/14 px-1.5 py-0.5 text-[10px] font-bold text-[var(--pr-accent-crimson-text)]">
-            <span>🚫 Strumento rimosso</span>
+            <span>{t('playerArena.hud.itemKnockedOff')}</span>
             {pokemon.heldItem && (
               <span className="line-through opacity-75">
-                {data.itemsMap[pokemon.heldItem]?.nameIt ?? pokemon.heldItem}
+                {getLocalizedItemName(data.itemsMap[pokemon.heldItem], lang) ||
+                  pokemon.heldItem}
               </span>
             )}
           </span>
         )}
         {isAirBalloonActive(pokemon, data.itemsMap) && (
           <span className="rounded-md border border-[var(--pr-accent-sky)]/45 bg-[var(--pr-chip-sky-bg)] px-1.5 py-0.5 text-[10px] font-bold text-[var(--pr-accent-sky-text)]">
-            🎈 Palloncino
+            {t('playerArena.hud.airBalloon')}
           </span>
         )}
         {pokemon.isSeeded && (
           <span className="rounded-md border border-[var(--pr-accent-emerald)]/45 bg-[var(--pr-chip-emerald-bg)] px-1.5 py-0.5 text-[10px] font-bold text-[var(--pr-accent-emerald-text)]">
-            🌱 Parassiseme
+            {t('playerArena.hud.leechSeed')}
           </span>
         )}
         {pokemon.isCursed && (
           <span className="rounded-md border border-[var(--pr-accent-violet)]/45 bg-[var(--pr-chip-violet-bg)] px-1.5 py-0.5 text-[10px] font-bold text-[var(--pr-accent-violet-text)]">
-            👻 Maledizione
+            {t('playerArena.hud.cursed')}
           </span>
         )}
         {hasAbility(pokemon, 'fantasmanto', 'disguise') && (
@@ -373,7 +430,9 @@ function HudCard({
                 : 'border-[var(--pr-accent-violet)]/45 bg-[var(--pr-chip-violet-bg)] text-[var(--pr-accent-violet-text)]'
             }`}
           >
-            🎭 Fantasmanto: {pokemon.disguiseBroken ? 'Rotto' : 'Intatto'}
+            {pokemon.disguiseBroken
+              ? t('playerArena.hud.disguiseBroken')
+              : t('playerArena.hud.disguiseIntact')}
           </span>
         )}
         {hasAbility(pokemon, 'gelofaccia', 'ice-face') && (
@@ -384,7 +443,9 @@ function HudCard({
                 : 'border-[var(--pr-accent-sky)]/45 bg-[var(--pr-chip-sky-bg)] text-[var(--pr-accent-sky-text)]'
             }`}
           >
-            🧊 Gelofaccia: {pokemon.iceFaceBroken ? 'Rotta' : 'Intatta'}
+            {pokemon.iceFaceBroken
+              ? t('playerArena.hud.iceFaceBroken')
+              : t('playerArena.hud.iceFaceIntact')}
           </span>
         )}
         {hasAbility(pokemon, 'accendilotta', 'stance-change') && (
@@ -395,12 +456,16 @@ function HudCard({
                 : 'border-[var(--pr-accent-sky)]/45 bg-[var(--pr-chip-sky-bg)] text-[var(--pr-accent-sky-text)]'
             }`}
           >
-            {pokemon.bladeFormeActive ? '⚔️ Spada' : '🛡️ Scudo'}
+            {pokemon.bladeFormeActive
+              ? t('playerArena.hud.bladeForme')
+              : t('playerArena.hud.shieldForme')}
           </span>
         )}
         {pokemon.volatileAbilityId && (
           <span className="rounded-md border border-[var(--pr-accent-teal)]/45 bg-[var(--pr-chip-teal-bg)] px-1.5 py-0.5 text-[10px] font-bold text-[var(--pr-accent-teal-text)]">
-            🧬 Traccia: {resolveAbilityNameIt(data, pokemon.volatileAbilityId)}
+            {t('playerArena.hud.tracedAbility', {
+              ability: resolveAbilityName(data, pokemon.volatileAbilityId, lang),
+            })}
           </span>
         )}
       </div>
@@ -415,6 +480,7 @@ export function BattlefieldFieldSection({
   p: PlayerArenaViewProps;
   ctx: PlayerArenaCtx;
 }) {
+  const { t, lang } = useI18n();
   const {
     allSpecies,
     isEnemyDetailsHiddenForRef,
@@ -436,50 +502,50 @@ export function BattlefieldFieldSection({
         (p.battlefield.defenderTailwindRounds ?? 0) > 0) && (
         <div
           role="group"
-          aria-label="Effetti di campo attivi"
+          aria-label={t('playerArena.field.activeEffectsAria')}
           className="flex flex-wrap items-center justify-center gap-2 rounded-xl border border-[var(--pr-accent-teal)]/40 bg-[var(--pr-chip-teal-bg)] px-3 py-1.5 text-[11px] font-bold text-[var(--pr-accent-teal-text)]"
         >
           {(p.battlefield.attackerTailwindRounds ?? 0) > 0 && (
             <span className="rounded-md border border-[var(--pr-accent-teal)]/50 bg-[var(--pr-surface)] px-2 py-0.5">
-              🍃 Ventoincoda Att. (
+              {t('playerArena.field.tailwindAttackerPrefix')}
               <span className="font-mono-num">
                 {p.battlefield.attackerTailwindRounds}
               </span>{' '}
-              Rnd)
+              {t('playerArena.field.roundsUnit')}
             </span>
           )}
           {(p.battlefield.defenderTailwindRounds ?? 0) > 0 && (
             <span className="rounded-md border border-[var(--pr-accent-teal)]/50 bg-[var(--pr-surface)] px-2 py-0.5">
-              🍃 Ventoincoda Dif. (
+              {t('playerArena.field.tailwindDefenderPrefix')}
               <span className="font-mono-num">
                 {p.battlefield.defenderTailwindRounds}
               </span>{' '}
-              Rnd)
+              {t('playerArena.field.roundsUnit')}
             </span>
           )}
         </div>
       )}
       {isMultiBattle ? (
         <section
-          aria-label="Il Campo"
+          aria-label={t('playerArena.field.sectionAria')}
           className="pr-card-editorial bg-[var(--pr-bg-elevated)]"
         >
           <div className="space-y-3 p-3">
             <div className="flex flex-wrap items-center justify-between gap-2 text-[11px]">
               <span className="font-display font-extrabold uppercase tracking-wider text-[var(--pr-text)]">
                 {p.battleSides?.format === 'horde'
-                  ? '⚔️ Campo Orda'
-                  : '⚔️ Campo 2v2'}
+                  ? t('playerArena.field.hordeTitle')
+                  : t('playerArena.field.doublesTitle')}
               </span>
               <span className="text-[var(--pr-text-muted)]">
-                Tocca un Pokémon per aggiungerlo/rimuoverlo come bersaglio
+                {t('playerArena.field.multiTargetHint')}
               </span>
             </div>
 
             {/* Fila superiore — Avversari / Orda */}
             <div className="space-y-1.5">
               <p className="text-[10px] font-bold uppercase tracking-wider text-[var(--pr-accent-crimson-text)]">
-                Avversari ({foeSlots.length})
+                {t('playerArena.field.foesHeader', { count: foeSlots.length })}
               </p>
               <div className="grid grid-cols-2 gap-2 sm:grid-cols-3 lg:grid-cols-5">
                 {foeSlots.map((slot) => {
@@ -503,6 +569,7 @@ export function BattlefieldFieldSection({
                     slot.refId,
                     slot.pokemon,
                     activeRedirections,
+                    lang,
                   );
                   const slotStatuses = slot.pokemon.statuses ?? [];
                   const isManualTarget = manualTargetIdSet.has(slot.refId);
@@ -511,12 +578,18 @@ export function BattlefieldFieldSection({
                         slot.pokemon.transformedState.copiedSpeciesId
                       ]
                     : undefined;
+                  const slotCopiedName = slot.pokemon.transformedState
+                    ? slotCopiedSpecies
+                      ? getLocalizedSpeciesName(slotCopiedSpecies, lang)
+                      : slot.pokemon.transformedState.copiedName
+                    : '';
                   const slotSubstituteHp = slot.pokemon.substituteHp ?? 0;
                   const slotPerishRounds = slot.pokemon.perishSongRounds ?? 0;
                   const slotDisplayName = formatDisplayName(slot.displayName);
                   const slotOwnerBadge = resolvePlayerViewOwnerBadge(
                     slot.refId,
                     p.groups,
+                    lang,
                   );
                   return (
                     <button
@@ -553,7 +626,7 @@ export function BattlefieldFieldSection({
                           <div className="mt-0.5 flex flex-wrap items-center gap-1">
                             {isActiveTurn && (
                               <span className="rounded bg-[var(--pr-accent-emerald)] px-1.5 py-0.5 text-[9px] font-black text-[var(--pr-on-emerald)]">
-                                ▶ DI TURNO
+                                {t('playerArena.hud.activeTurnBadge')}
                               </span>
                             )}
                             <span
@@ -570,24 +643,28 @@ export function BattlefieldFieldSection({
                               <span
                                 title={
                                   isManualTarget
-                                    ? 'Bersaglio selezionato manualmente'
-                                    : 'Bersaglio automatico'
+                                    ? t('playerArena.field.targetManualTitle')
+                                    : t('playerArena.field.targetAutoTitle')
                                 }
                                 className="rounded bg-[var(--pr-accent-crimson)] px-1.5 py-0.5 text-[9px] font-black text-[var(--pr-on-crimson)]"
                               >
-                                ⊕ Bersaglio{isManualTarget ? ' · Manuale' : ''}
+                                {isManualTarget
+                                  ? t('playerArena.field.targetChipManual')
+                                  : t('playerArena.field.targetChip')}
                               </span>
                             )}
                             {isKo && (
                               <span className="rounded bg-[var(--pr-accent-crimson)]/15 px-1.5 py-0.5 text-[9px] font-bold text-[var(--pr-accent-crimson-text)]">
-                                💀 KO
+                                {t('playerArena.field.koBadge')}
                               </span>
                             )}
                             {!isKo && slotStatuses.length > 0 && (
                               <>
                                 {slotStatuses.slice(0, 2).map((st) => {
-                                  const fullLabel =
-                                    STATUS_LABELS_IT[st.id] ?? st.id;
+                                  const fullLabel = getLocalizedStatusLabel(
+                                    st.id,
+                                    lang,
+                                  );
                                   return (
                                     <span
                                       key={st.id}
@@ -599,14 +676,16 @@ export function BattlefieldFieldSection({
                                         size={10}
                                         className="shrink-0"
                                       />
-                                      {STATUS_SHORT[st.id] ?? fullLabel}
+                                      {getLocalizedStatusShortLabel(st.id, lang)}
                                     </span>
                                   );
                                 })}
                                 {slotStatuses.length > 2 && (
                                   <span
                                     title={slotStatuses
-                                      .map((s) => STATUS_LABELS_IT[s.id] ?? s.id)
+                                      .map((s) =>
+                                        getLocalizedStatusLabel(s.id, lang),
+                                      )
                                       .join(', ')}
                                     className="rounded border border-[var(--pr-accent-gold)]/45 bg-[var(--pr-chip-gold-bg)] px-1 py-0.5 text-[9px] font-bold text-[var(--pr-accent-gold-text)]"
                                   >
@@ -617,29 +696,35 @@ export function BattlefieldFieldSection({
                             )}
                             {slot.pokemon.transformedState && !isKo && (
                               <span
-                                title={`Trasformato (${slot.pokemon.transformedState.copiedName})`}
+                                title={t('playerArena.hud.transformedTitle', {
+                                  name: slotCopiedName,
+                                })}
                                 className="rounded border border-[var(--pr-accent-violet)]/50 bg-[var(--pr-chip-violet-bg)] px-1.5 py-0.5 text-[9px] font-bold text-[var(--pr-accent-violet-text)]"
                               >
-                                🎭 {slot.pokemon.transformedState.copiedName}
+                                🎭 {slotCopiedName}
                               </span>
                             )}
                             {slotSubstituteHp > 0 && !isKo && (
                               <span className="rounded border border-[var(--pr-accent-sky)]/50 bg-[var(--pr-chip-sky-bg)] px-1.5 py-0.5 text-[9px] font-bold text-[var(--pr-accent-sky-text)]">
                                 {hideHp
-                                  ? '🪆 Sostituto'
-                                  : `🪆 Sostituto ${slotSubstituteHp} PS`}
+                                  ? t('playerArena.hud.substituteChip')
+                                  : t('playerArena.hud.substituteChipHp', {
+                                      hp: slotSubstituteHp,
+                                    })}
                               </span>
                             )}
                             {slotPerishRounds > 0 && !isKo && (
                               <span
-                                title="Cambia Pokémon prima della fine del round per azzerare!"
+                                title={t('playerArena.hud.perishSongTitle')}
                                 className={`rounded border px-1.5 py-0.5 text-[9px] font-bold ${
                                   slotPerishRounds <= 1
                                     ? 'pr-pulse-once border-[var(--pr-accent-crimson)] bg-[var(--pr-accent-crimson)]/22 text-[var(--pr-accent-crimson-text)] ring-1 ring-[var(--pr-accent-crimson)]/50'
                                     : 'border-[var(--pr-accent-gold)]/55 bg-[var(--pr-chip-gold-bg)] text-[var(--pr-accent-gold-text)]'
                                 }`}
                               >
-                                🎵 Ultimocanto: {slotPerishRounds}
+                                {t('playerArena.hud.perishSongChip', {
+                                  rounds: slotPerishRounds,
+                                })}
                               </span>
                             )}
                           </div>
@@ -652,7 +737,7 @@ export function BattlefieldFieldSection({
                               size={10}
                               className={`shrink-0 ${hideHp ? 'text-[var(--pr-text-subtle)]' : hpTextClass(hpRatio)}`}
                             />
-                            PS
+                            {t('playerArena.hud.hpShort')}
                           </span>
                           <span className="font-mono-num font-bold text-[var(--pr-text)]">
                             {hideHp ? '???' : `${slot.pokemon.currentHp}/${slot.maxHp}`}
@@ -695,7 +780,7 @@ export function BattlefieldFieldSection({
             {/* Fila inferiore — Alleati */}
             <div className="space-y-1.5">
               <p className="text-[10px] font-bold uppercase tracking-wider text-[var(--pr-accent-sky)]">
-                Alleati ({allySlots.length})
+                {t('playerArena.field.alliesHeader', { count: allySlots.length })}
               </p>
               <div className="grid grid-cols-2 gap-2 sm:grid-cols-3 lg:grid-cols-4">
                 {allySlots.map((slot) => {
@@ -720,6 +805,7 @@ export function BattlefieldFieldSection({
                     slot.refId,
                     slot.pokemon,
                     activeRedirections,
+                    lang,
                   );
                   const slotStatuses = slot.pokemon.statuses ?? [];
                   const isManualTarget = manualTargetIdSet.has(slot.refId);
@@ -728,12 +814,18 @@ export function BattlefieldFieldSection({
                         slot.pokemon.transformedState.copiedSpeciesId
                       ]
                     : undefined;
+                  const slotCopiedName = slot.pokemon.transformedState
+                    ? slotCopiedSpecies
+                      ? getLocalizedSpeciesName(slotCopiedSpecies, lang)
+                      : slot.pokemon.transformedState.copiedName
+                    : '';
                   const slotSubstituteHp = slot.pokemon.substituteHp ?? 0;
                   const slotPerishRounds = slot.pokemon.perishSongRounds ?? 0;
                   const slotDisplayName = formatDisplayName(slot.displayName);
                   const slotOwnerBadge = resolvePlayerViewOwnerBadge(
                     slot.refId,
                     p.groups,
+                    lang,
                   );
                   return (
                     <div
@@ -774,7 +866,7 @@ export function BattlefieldFieldSection({
                           <div className="mt-0.5 flex flex-wrap items-center gap-1">
                             {isActiveTurn && (
                               <span className="rounded bg-[var(--pr-accent-emerald)] px-1.5 py-0.5 text-[9px] font-black text-[var(--pr-on-emerald)]">
-                                ▶ DI TURNO
+                                {t('playerArena.hud.activeTurnBadge')}
                               </span>
                             )}
                             <span
@@ -789,36 +881,40 @@ export function BattlefieldFieldSection({
                             </span>
                             {isMine && (
                               <span className="rounded border border-[var(--pr-accent-gold)]/45 bg-[var(--pr-chip-gold-bg)] px-1.5 py-0.5 text-[9px] font-bold text-[var(--pr-accent-gold-text)]">
-                                ⭐ Tuo
+                                {t('playerArena.field.yoursBadge')}
                               </span>
                             )}
                             {isAttacker && (
                               <span className="rounded bg-[var(--pr-accent-sky)] px-1.5 py-0.5 text-[9px] font-black text-[var(--pr-on-sky)]">
-                                🎯 In azione
+                                {t('playerArena.field.activeRoleTag')}
                               </span>
                             )}
                             {isTarget && (
                               <span
                                 title={
                                   isManualTarget
-                                    ? 'Bersaglio selezionato manualmente'
-                                    : 'Bersaglio automatico'
+                                    ? t('playerArena.field.targetManualTitle')
+                                    : t('playerArena.field.targetAutoTitle')
                                 }
                                 className="rounded bg-[var(--pr-accent-emerald)] px-1.5 py-0.5 text-[9px] font-black text-[var(--pr-on-emerald)]"
                               >
-                                ⊕ Bersaglio{isManualTarget ? ' · Manuale' : ''}
+                                {isManualTarget
+                                  ? t('playerArena.field.targetChipManual')
+                                  : t('playerArena.field.targetChip')}
                               </span>
                             )}
                             {isKo && (
                               <span className="rounded bg-[var(--pr-accent-crimson)]/15 px-1.5 py-0.5 text-[9px] font-bold text-[var(--pr-accent-crimson-text)]">
-                                💀 KO
+                                {t('playerArena.field.koBadge')}
                               </span>
                             )}
                             {!isKo && slotStatuses.length > 0 && (
                               <>
                                 {slotStatuses.slice(0, 2).map((st) => {
-                                  const fullLabel =
-                                    STATUS_LABELS_IT[st.id] ?? st.id;
+                                  const fullLabel = getLocalizedStatusLabel(
+                                    st.id,
+                                    lang,
+                                  );
                                   return (
                                     <span
                                       key={st.id}
@@ -830,14 +926,16 @@ export function BattlefieldFieldSection({
                                         size={10}
                                         className="shrink-0"
                                       />
-                                      {STATUS_SHORT[st.id] ?? fullLabel}
+                                      {getLocalizedStatusShortLabel(st.id, lang)}
                                     </span>
                                   );
                                 })}
                                 {slotStatuses.length > 2 && (
                                   <span
                                     title={slotStatuses
-                                      .map((s) => STATUS_LABELS_IT[s.id] ?? s.id)
+                                      .map((s) =>
+                                        getLocalizedStatusLabel(s.id, lang),
+                                      )
                                       .join(', ')}
                                     className="rounded border border-[var(--pr-accent-gold)]/45 bg-[var(--pr-chip-gold-bg)] px-1 py-0.5 text-[9px] font-bold text-[var(--pr-accent-gold-text)]"
                                   >
@@ -848,27 +946,33 @@ export function BattlefieldFieldSection({
                             )}
                             {slot.pokemon.transformedState && !isKo && (
                               <span
-                                title={`Trasformato (${slot.pokemon.transformedState.copiedName})`}
+                                title={t('playerArena.hud.transformedTitle', {
+                                  name: slotCopiedName,
+                                })}
                                 className="rounded border border-[var(--pr-accent-violet)]/50 bg-[var(--pr-chip-violet-bg)] px-1.5 py-0.5 text-[9px] font-bold text-[var(--pr-accent-violet-text)]"
                               >
-                                🎭 {slot.pokemon.transformedState.copiedName}
+                                🎭 {slotCopiedName}
                               </span>
                             )}
                             {slotSubstituteHp > 0 && !isKo && (
                               <span className="rounded border border-[var(--pr-accent-sky)]/50 bg-[var(--pr-chip-sky-bg)] px-1.5 py-0.5 text-[9px] font-bold text-[var(--pr-accent-sky-text)]">
-                                🪆 Sostituto {slotSubstituteHp} PS
+                                {t('playerArena.hud.substituteChipHp', {
+                                  hp: slotSubstituteHp,
+                                })}
                               </span>
                             )}
                             {slotPerishRounds > 0 && !isKo && (
                               <span
-                                title="Cambia Pokémon prima della fine del round per azzerare!"
+                                title={t('playerArena.hud.perishSongTitle')}
                                 className={`rounded border px-1.5 py-0.5 text-[9px] font-bold ${
                                   slotPerishRounds <= 1
                                     ? 'pr-pulse-once border-[var(--pr-accent-crimson)] bg-[var(--pr-accent-crimson)]/22 text-[var(--pr-accent-crimson-text)] ring-1 ring-[var(--pr-accent-crimson)]/50'
                                     : 'border-[var(--pr-accent-gold)]/55 bg-[var(--pr-chip-gold-bg)] text-[var(--pr-accent-gold-text)]'
                                 }`}
                               >
-                                🎵 Ultimocanto: {slotPerishRounds}
+                                {t('playerArena.hud.perishSongChip', {
+                                  rounds: slotPerishRounds,
+                                })}
                               </span>
                             )}
                           </div>
@@ -881,7 +985,7 @@ export function BattlefieldFieldSection({
                               size={10}
                               className={`shrink-0 ${hpTextClass(hpRatio)}`}
                             />
-                            PS
+                            {t('playerArena.hud.hpShort')}
                           </span>
                           <span className="font-mono-num font-bold text-[var(--pr-text)]">
                             {slot.pokemon.currentHp}/{slot.maxHp}
@@ -915,7 +1019,7 @@ export function BattlefieldFieldSection({
                           onClick={() => p.onSelectAttackerRef?.(slot.refId)}
                           className="mt-0.5 min-h-8 w-full rounded-lg border border-[var(--pr-accent-sky)]/55 bg-[var(--pr-chip-sky-bg)] px-2 py-1 text-[11px] font-bold text-[var(--pr-accent-sky-text)] hover:bg-[var(--pr-accent-sky)]/22"
                         >
-                          ⚔️ Agisci
+                          {t('playerArena.field.actButton')}
                         </button>
                       )}
                     </div>
@@ -927,12 +1031,12 @@ export function BattlefieldFieldSection({
         </section>
       ) : (
         <section
-          aria-label="Il Campo"
+          aria-label={t('playerArena.field.sectionAria')}
           className="overflow-hidden rounded-xl border border-[var(--pr-border-strong)] bg-[var(--pr-surface)] shadow-sm"
         >
           <div className="flex items-center justify-between gap-2 bg-[#3C3C3B] px-3 py-1.5 text-white">
             <span className="font-display text-xs font-extrabold tracking-[0.08em] text-white">
-              STADIO LOTTA
+              {t('playerArena.field.stadiumTitle')}
             </span>
             <span className="font-mono-num rounded bg-[#232323]/60 px-2 py-0.5 text-[11px] font-bold text-[#F9EAC7]">
               1 vs 1
@@ -953,34 +1057,35 @@ export function BattlefieldFieldSection({
             if (!hasWeather && !hasTerrain && !trickRoomActive && !hasTailwind) {
               return null;
             }
-            const weatherLabel =
-              p.activeWeather === 'sunny'
-                ? 'Sole'
-                : p.activeWeather === 'rain'
-                  ? 'Pioggia'
-                  : p.activeWeather === 'sandstorm'
-                    ? 'Terrempesta'
-                    : 'Grandine / Neve';
+            const weatherLabel = getLocalizedWeatherLabel(p.activeWeather, lang);
+            const terrainLabel = getLocalizedTerrainLabel(
+              p.battlefield.terrain ?? 'none',
+              lang,
+            );
             return (
               <div className="flex flex-wrap items-center gap-1.5 border-b border-[var(--pr-border)] bg-[var(--pr-surface-alt)]/60 px-3 py-1.5 text-[11px]">
                 {hasWeather && (
                   <span className="rounded-md border border-[var(--pr-border-strong)] bg-[var(--pr-surface)] px-2 py-0.5 font-bold text-[var(--pr-text)]">
-                    Meteo: {weatherLabel}
+                    {t('playerArena.field.weatherChip', {
+                      weather: weatherLabel,
+                    })}
                   </span>
                 )}
                 {hasTerrain && (
-                  <span className="rounded-md border border-[var(--pr-accent-emerald)]/45 bg-[var(--pr-chip-emerald-bg)] px-2 py-0.5 font-bold capitalize text-[var(--pr-accent-emerald-text)]">
-                    Campo: {p.battlefield.terrain}
+                  <span className="rounded-md border border-[var(--pr-accent-emerald)]/45 bg-[var(--pr-chip-emerald-bg)] px-2 py-0.5 font-bold text-[var(--pr-accent-emerald-text)]">
+                    {t('playerArena.field.terrainChip', {
+                      terrain: terrainLabel,
+                    })}
                   </span>
                 )}
                 {trickRoomActive && (
                   <span className="rounded-md border border-[var(--pr-accent-violet)]/45 bg-[var(--pr-chip-violet-bg)] px-2 py-0.5 font-bold text-[var(--pr-accent-violet-text)]">
-                    Distortozona
+                    {t('playerArena.field.trickRoomChip')}
                   </span>
                 )}
                 {hasTailwind && (
                   <span className="rounded-md border border-[var(--pr-accent-teal)]/45 bg-[var(--pr-chip-teal-bg)] px-2 py-0.5 font-bold text-[var(--pr-accent-teal-text)]">
-                    Ventoincoda
+                    {t('playerArena.field.tailwindChip')}
                   </span>
                 )}
               </div>
@@ -990,8 +1095,8 @@ export function BattlefieldFieldSection({
           <div className="grid gap-2.5 p-2.5 sm:grid-cols-[1fr_auto_1fr] sm:items-stretch sm:p-3">
             <HudCard
               ownerBadge={attackerOwnerBadge}
-              roleTag="🎯 In azione"
-              emptyLabel="In azione"
+              roleTag={t('playerArena.field.activeRoleTag')}
+              emptyLabel={t('playerArena.field.emptyActiveLabel')}
               pokemon={p.attacker}
               species={p.attackerSpecies}
               allSpecies={allSpecies}
@@ -1015,7 +1120,7 @@ export function BattlefieldFieldSection({
               className="hidden flex-col items-center justify-center rounded-lg border border-[var(--pr-border)] bg-[var(--pr-surface-alt)] px-2.5 py-2 sm:flex"
             >
               <span className="mb-1.5 text-[9px] font-extrabold uppercase tracking-wider text-[var(--pr-text-muted)]">
-                Stadio
+                {t('playerArena.field.stadiumShort')}
               </span>
               <svg
                 viewBox="0 0 96 60"
@@ -1043,8 +1148,8 @@ export function BattlefieldFieldSection({
 
             <HudCard
               ownerBadge={defenderOwnerBadge}
-              roleTag="⊕ Bersaglio"
-              emptyLabel="Bersaglio"
+              roleTag={t('playerArena.field.targetChip')}
+              emptyLabel={t('playerArena.field.emptyTargetLabel')}
               pokemon={p.defender}
               species={p.defenderSpecies}
               allSpecies={allSpecies}
@@ -1075,6 +1180,7 @@ export function BattlefieldDialogueBox({
   p: PlayerArenaViewProps;
   ctx: PlayerArenaCtx;
 }) {
+  const { t, lang } = useI18n();
   const {
     setHitExceptionsOpenScope,
     isAddingCaught,
@@ -1112,7 +1218,7 @@ export function BattlefieldDialogueBox({
   // Fascia centrale: box di dialogo
   return (
     <section
-        aria-label="Dialogo"
+        aria-label={t('playerArena.dialogue.sectionAria')}
         className="pr-card-editorial border-2 border-[var(--pr-border-strong)]"
       >
         <div className="p-4">
@@ -1142,7 +1248,7 @@ export function BattlefieldDialogueBox({
                   className="inline-flex min-h-10 items-center gap-1.5 rounded-lg border border-[var(--pr-accent-sky)]/55 bg-[var(--pr-chip-sky-bg)] px-3 text-xs font-bold text-[var(--pr-accent-sky-text)] hover:bg-[var(--pr-accent-sky)]/22 disabled:cursor-not-allowed disabled:opacity-45"
                 >
                   <D6SuccessIcon size={14} className="shrink-0" />
-                  Schiva
+                  {t('playerArena.dialogue.dodgeButton')}
                 </button>
                 {p.hasClashMove && (
                   <button
@@ -1152,7 +1258,7 @@ export function BattlefieldDialogueBox({
                     className="inline-flex min-h-10 items-center gap-1.5 rounded-lg border border-[var(--pr-accent-violet)]/55 bg-[var(--pr-chip-violet-bg)] px-3 text-xs font-bold text-[var(--pr-accent-violet-text)] hover:bg-[var(--pr-accent-violet)]/22 disabled:cursor-not-allowed disabled:opacity-45"
                   >
                     <D6SuccessIcon size={14} className="shrink-0" />
-                    Contrasta
+                    {t('playerArena.dialogue.clashButton')}
                   </button>
                 )}
               </>
@@ -1160,18 +1266,18 @@ export function BattlefieldDialogueBox({
             {hasParallelReactionSummary ? (
               <div
                 role="status"
-                aria-label="Riepilogo reazioni difensori"
+                aria-label={t('playerArena.dialogue.reactionsSummaryAria')}
                 className="flex flex-wrap items-center gap-1.5 rounded-lg border border-[var(--pr-accent-gold)]/45 bg-[var(--pr-chip-gold-bg)] px-2.5 py-1.5 text-[11px] font-semibold text-[var(--pr-text)]"
               >
                 <span className="font-extrabold text-[var(--pr-accent-gold-text)]">
-                  🛡️ Reazioni difensori:{' '}
+                  {t('playerArena.dialogue.reactionsSummaryPrefix')}{' '}
                   <span className="font-mono-num">
                     {resolvedBatchReactionsCount}/{allBatchReactions.length}
                   </span>{' '}
-                  risolte
+                  {t('playerArena.dialogue.reactionsResolvedSuffix')}
                 </span>
                 {allBatchReactions.map((pr) => {
-                  const chip = getReactionChipMeta(pr);
+                  const chip = getReactionChipMeta(pr, lang);
                   return (
                     <span
                       key={`chip-${pr.id}`}
@@ -1188,10 +1294,12 @@ export function BattlefieldDialogueBox({
                   role="status"
                   className="inline-flex min-h-10 items-center rounded-lg border border-[var(--pr-accent-gold)]/45 bg-[var(--pr-chip-gold-bg)] px-3 text-xs font-semibold text-[var(--pr-accent-gold-text)]"
                 >
-                  ⏳ In attesa della reazione di{' '}
-                  {primaryWaitingReaction.permission.waitingForLabel ||
-                    'Difensore'}{' '}
-                  per {primaryWaitingReaction.prompt.defenderName}...
+                  {t('playerArena.dialogue.waitingReaction', {
+                    owner:
+                      primaryWaitingReaction.permission.waitingForLabel ||
+                      t('playerArena.shell.defenderFallback'),
+                    defender: primaryWaitingReaction.prompt.defenderName,
+                  })}
                 </span>
               )
             )}
@@ -1202,7 +1310,7 @@ export function BattlefieldDialogueBox({
                 {p.hitResolved ? (
                   <div className="inline-flex flex-wrap items-center gap-2">
                     <span className="inline-flex min-h-10 items-center gap-1.5 rounded-lg border border-[var(--pr-accent-emerald)]/55 bg-[var(--pr-chip-emerald-bg)] px-3 text-xs font-extrabold text-[var(--pr-accent-emerald-text)]">
-                      ✅ Colpo risolto
+                      {t('playerArena.dialogue.hitResolved')}
                     </span>
                     {p.onUnlockHitResolved && (
                       <button
@@ -1210,7 +1318,7 @@ export function BattlefieldDialogueBox({
                         onClick={p.onUnlockHitResolved}
                         className="min-h-9 px-1.5 text-xs font-semibold text-[var(--pr-text-muted)] underline hover:text-[var(--pr-text)]"
                       >
-                        Riapplica / Sblocca
+                        {t('playerArena.dialogue.unlockHitResolved')}
                       </button>
                     )}
                   </div>
@@ -1227,10 +1335,10 @@ export function BattlefieldDialogueBox({
                   >
                     <D6SuccessIcon size={14} className="shrink-0" />
                     {p.reactionResult?.succeeded
-                      ? 'Attacco evitato dalla Reazione'
+                      ? t('playerArena.dialogue.attackAvoidedByReaction')
                       : isSupportOrZeroPowerMove
-                        ? '✨ Risolvi Mossa'
-                        : '⚡ Risolvi Colpo'}
+                        ? t('playerArena.dialogue.resolveMove')
+                        : t('playerArena.dialogue.resolveHit')}
                   </button>
                 )}
                 {p.hitChecklist && p.onChangeHitChecklist && (
@@ -1246,7 +1354,8 @@ export function BattlefieldDialogueBox({
                     aria-expanded={showHitExceptions}
                     className="pr-btn-secondary min-h-10 px-2.5 py-1.5 text-xs"
                   >
-                    ⚙️ Eccezioni {showHitExceptions ? '▴' : '▾'}
+                    {t('playerArena.dialogue.exceptionsButton')}{' '}
+                    {showHitExceptions ? '▴' : '▾'}
                   </button>
                 )}
               </>
@@ -1258,11 +1367,11 @@ export function BattlefieldDialogueBox({
                     onClick={p.onApplyDamage}
                     className="pr-btn-primary min-h-10 px-3 py-1.5 text-xs"
                   >
-                    Applica{' '}
+                    {t('playerArena.dialogue.applyDamagePrefix')}{' '}
                     <span className="font-mono-num">
                       {p.damageResult.finalDamage}
                     </span>{' '}
-                    danni
+                    {t('playerArena.dialogue.applyDamageSuffix')}
                   </button>
                 )}
                 {canApplyEffects && (
@@ -1271,7 +1380,7 @@ export function BattlefieldDialogueBox({
                     onClick={p.onApplyEffects}
                     className="min-h-10 rounded-lg border-2 border-[var(--pr-accent-gold)] bg-[var(--pr-accent-gold)]/18 px-3 text-xs font-extrabold text-[var(--pr-text)] hover:bg-[var(--pr-accent-gold)]/28"
                   >
-                    Applica effetti
+                    {t('playerArena.dialogue.applyEffects')}
                   </button>
                 )}
               </>
@@ -1285,8 +1394,8 @@ export function BattlefieldDialogueBox({
                 >
                   <PokeballIcon size={14} className="shrink-0" />
                   {isAddingCaught
-                    ? 'Aggiunta in corso...'
-                    : 'Aggiungi alla squadra'}
+                    ? t('playerArena.dialogue.addingCaught')
+                    : t('playerArena.dialogue.addToTeam')}
                 </button>
               )}
             <button
@@ -1295,7 +1404,7 @@ export function BattlefieldDialogueBox({
               className="pr-btn-secondary ml-auto min-h-10 px-3 py-1.5 text-xs"
             >
               <History className="h-3.5 w-3.5" aria-hidden="true" />
-              Cronologia &amp; Dadi
+              {t('playerArena.history.title')}
             </button>
           </div>
 
@@ -1317,10 +1426,7 @@ export function BattlefieldDialogueBox({
                     }
                     className="h-4 w-4 rounded accent-[var(--pr-accent-crimson)]"
                   />
-                  <span>
-                    Danno netto (Vigore/Focalnastro), contraccolpo &amp;
-                    Assorbisfera
-                  </span>
+                  <span>{t('playerArena.dialogue.checklist.damageRecoil')}</span>
                 </label>
                 <label className="flex min-h-6 items-center gap-2">
                   <input
@@ -1333,10 +1439,7 @@ export function BattlefieldDialogueBox({
                     }
                     className="h-4 w-4 rounded accent-[var(--pr-accent-crimson)]"
                   />
-                  <span>
-                    Stato garantito, Dadi Opp., Tentennamento/Intrappolato/Ricarica,
-                    cure &amp; stat
-                  </span>
+                  <span>{t('playerArena.dialogue.checklist.moveEffects')}</span>
                 </label>
                 <label className="flex min-h-6 items-center gap-2">
                   <input
@@ -1350,8 +1453,7 @@ export function BattlefieldDialogueBox({
                     className="h-4 w-4 rounded accent-[var(--pr-accent-crimson)]"
                   />
                   <span>
-                    Meteo, Campo, Schermi, Trappole, Drain/Conchinella &amp;
-                    cambio Pivot
+                    {t('playerArena.dialogue.checklist.fieldDrainPivot')}
                   </span>
                 </label>
                 <label className="flex min-h-6 items-center gap-2">
@@ -1365,7 +1467,7 @@ export function BattlefieldDialogueBox({
                     }
                     className="h-4 w-4 rounded accent-[var(--pr-accent-crimson)]"
                   />
-                  <span>Spesa −1 PV per mosse con costo PV</span>
+                  <span>{t('playerArena.dialogue.checklist.spendWill')}</span>
                 </label>
                 <label className="flex min-h-6 items-center gap-2">
                   <input
@@ -1379,8 +1481,7 @@ export function BattlefieldDialogueBox({
                     className="h-4 w-4 rounded accent-[var(--pr-accent-crimson)]"
                   />
                   <span>
-                    Contatto reale (Bitorzolelmo, Cartavetro, Corpodifuoco,
-                    Statico…), Arroganza &amp; Bacche
+                    {t('playerArena.dialogue.checklist.contactBerries')}
                   </span>
                 </label>
               </div>
@@ -1393,7 +1494,7 @@ export function BattlefieldDialogueBox({
             (canApplyDamage || canApplyEffects) && (
               <details className="pr-panel-inset mt-2 px-3 py-1.5 text-xs text-[var(--pr-text-muted)]">
                 <summary className="cursor-pointer font-semibold text-[var(--pr-text-muted)] hover:text-[var(--pr-text)]">
-                  Azioni manuali singole
+                  {t('playerArena.dialogue.manualActionsTitle')}
                 </summary>
                 <div className="mt-2 flex flex-wrap items-center gap-2 pb-1">
                   {canApplyDamage && p.damageResult && (
@@ -1402,7 +1503,9 @@ export function BattlefieldDialogueBox({
                       onClick={p.onApplyDamage}
                       className="pr-btn-primary min-h-9 px-3 py-1 text-xs"
                     >
-                      Applica solo {p.damageResult.finalDamage} danni
+                      {t('playerArena.dialogue.applyOnlyDamage', {
+                        damage: p.damageResult.finalDamage,
+                      })}
                     </button>
                   )}
                   {canApplyEffects && (
@@ -1411,7 +1514,7 @@ export function BattlefieldDialogueBox({
                       onClick={p.onApplyEffects}
                       className="min-h-9 rounded-lg border border-[var(--pr-accent-gold)]/60 bg-[var(--pr-accent-gold)]/16 px-3 text-xs font-bold text-[var(--pr-text)] hover:bg-[var(--pr-accent-gold)]/24"
                     >
-                      Applica solo effetti
+                      {t('playerArena.dialogue.applyOnlyEffects')}
                     </button>
                   )}
                 </div>
