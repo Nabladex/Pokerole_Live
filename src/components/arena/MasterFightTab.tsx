@@ -34,6 +34,7 @@ import {
   markTeraFirstMoveUsed,
   normalizeTrainer,
   resolveMultiHitAttack,
+  resolvePokemonFieldContext,
   resolvePostMoveEffects,
   revertMegaEvolution,
   rollMorphosynchroStatusCure,
@@ -71,9 +72,18 @@ import type {
   MasterFightTabCtx,
   MultiHitTwoTurnButtonCtx,
 } from './masterUiTypes';
-import { replaceCombatantPokemonByMode } from './useArenaDerivedState';
+import {
+  collectActiveBattlefieldPokemon,
+  replaceCombatantPokemonByMode,
+} from './useArenaDerivedState';
 
-export function MultiHitTwoTurnButton({ ctx }: { ctx: MultiHitTwoTurnButtonCtx }) {
+export function MultiHitTwoTurnButton({
+  ctx,
+  activePokemon,
+}: {
+  ctx: MultiHitTwoTurnButtonCtx;
+  activePokemon?: readonly PokemonInstance[];
+}) {
   const {
     data,
     isLive,
@@ -119,7 +129,22 @@ export function MultiHitTwoTurnButton({ ctx }: { ctx: MultiHitTwoTurnButtonCtx }
                     );
                     return;
                   }
-                  const attackerEffectiveAbility = getEffectiveAbilityId(attacker);
+                  const resolvedActivePokemon =
+                    activePokemon && activePokemon.length > 0
+                      ? activePokemon
+                      : [attacker, defender].filter(
+                          (pokemon): pokemon is PokemonInstance =>
+                            Boolean(pokemon),
+                        );
+                  const attackerEffectiveAbility = getEffectiveAbilityId(
+                    attacker,
+                    resolvePokemonFieldContext({
+                      subject: attacker,
+                      weather: activeWeather,
+                      activePokemon: resolvedActivePokemon,
+                      itemsMap: data.itemsMap,
+                    }).fieldContext,
+                  );
                   if (defender.outOfRange) {
                     const oorCheck = checkOutOfRangeIntangibility(
                       defender,
@@ -149,21 +174,25 @@ export function MultiHitTwoTurnButton({ ctx }: { ctx: MultiHitTwoTurnButtonCtx }
                     : 0;
                   const maxHits = detectMoveMultiHit(selectedMove);
                   const res = resolveMultiHitAttack(
-                    buildAccuracyInput({
-                      attacker,
-                      attackerSpecies,
-                      move: selectedMove,
-                      defender,
-                      actionNumber: effectiveAttackerActionNumber,
-                      defenseMode: activeDefenseMode,
-                      battlefield: activeBattlefield,
-                      weather: activeWeather,
-                      attackerRefId,
-                      defenderRefId,
-                      attackerModifiers: activeArena.attackerModifiers,
-                      ignoredPainSuccesses: attackerIgnoredPain,
-                      extraDice: effectiveExtraDice,
-                    }),
+                    {
+                      ...buildAccuracyInput({
+                        attacker,
+                        attackerSpecies,
+                        move: selectedMove,
+                        defender,
+                        actionNumber: effectiveAttackerActionNumber,
+                        defenseMode: activeDefenseMode,
+                        battlefield: activeBattlefield,
+                        weather: activeWeather,
+                        attackerRefId,
+                        defenderRefId,
+                        attackerModifiers: activeArena.attackerModifiers,
+                        ignoredPainSuccesses: attackerIgnoredPain,
+                        extraDice: effectiveExtraDice,
+                      }),
+                      activePokemon: resolvedActivePokemon,
+                      itemsMap: data.itemsMap,
+                    },
                     {
                       attacker,
                       attackerSpecies,
@@ -183,6 +212,7 @@ export function MultiHitTwoTurnButton({ ctx }: { ctx: MultiHitTwoTurnButtonCtx }
                       defenderTransform: activeBattlefield.defenderTransform,
                       defenderCover: activeBattlefield.defenderCover,
                       envChallenge: activeBattlefield.envChallenge,
+                      activePokemon: resolvedActivePokemon,
                       itemsMap: data.itemsMap,
                     },
                     maxHits,
@@ -305,6 +335,7 @@ export function MultiHitTwoTurnButton({ ctx }: { ctx: MultiHitTwoTurnButtonCtx }
                       weather: activeWeather,
                       terrain: activeBattlefield.terrain,
                       chanceResults: res.chanceResults,
+                      activePokemon: resolvedActivePokemon,
                       itemsMap: data.itemsMap,
                     });
 
@@ -600,6 +631,15 @@ export const MasterFightTab = memo(function MasterFightTab({
   const resolvedNormalizedTrainer = useMemo(
     () => normalizedTrainer ?? normalizeTrainer(trainer),
     [normalizedTrainer, trainer],
+  );
+  const activeBattlefieldPokemon = useMemo(
+    () =>
+      collectActiveBattlefieldPokemon({
+        allActiveIds: battleSides.allActiveIds,
+        combatantsById,
+        fallback: [attacker, defender],
+      }),
+    [battleSides.allActiveIds, combatantsById, attacker, defender],
   );
   const nextTurnEntry = nextTurnPreview?.nextActiveRefId
     ? sortedTurnEntries.find((e) => e.refId === nextTurnPreview.nextActiveRefId) ??
@@ -1402,7 +1442,10 @@ export const MasterFightTab = memo(function MasterFightTab({
                   </button>
                 )}
 
-              <MultiHitTwoTurnButton ctx={ctx} />
+              <MultiHitTwoTurnButton
+                ctx={ctx}
+                activePokemon={activeBattlefieldPokemon}
+              />
             </div>
 
             {/* Live Results Area */}

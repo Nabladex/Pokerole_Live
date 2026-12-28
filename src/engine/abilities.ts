@@ -262,15 +262,14 @@ const UNIGNORABLE_BY_MOLD_BREAKER = new Set([
 ]);
 
 /**
- * Corebook v3.0 [p. 566]: Gas Reagente (neutralizing-gas) suppresses opposing
- * abilities while on the field, except abilities marked unignorable or Gas Reagente itself.
+ * Corebook v3.0 [p. 566]: Gas Reagente (neutralizing-gas) suppresses all opposing
+ * abilities while on the field, except Gas Reagente itself (no Mold Breaker exemption).
  */
 export function isAbilitySuppressedByNeutralizingGas(
   abilityId: string,
   fieldContext?: AbilityFieldContext,
 ): boolean {
   if (!abilityId || abilityId === 'gas-reagente') return false;
-  if (UNIGNORABLE_BY_MOLD_BREAKER.has(abilityId)) return false;
   const opponents = fieldContext?.opponents;
   if (!opponents || opponents.length === 0) return false;
   return opponents.some((opp) => getRawEffectiveAbilityId(opp) === 'gas-reagente');
@@ -328,12 +327,14 @@ export function isMoldBreakerAbility(source?: AbilitySource): boolean {
 }
 
 /**
- * Returns the defender's effective ability ID after accounting for Rompiforma /
- * Teravolt / Piroturbina and opposing Gas Reagente according to the requested bypass scope:
+ * Returns the defender's effective ability ID after accounting for opposing
+ * Gas Reagente (suppresses all abilities except Gas Reagente itself per Corebook [p. 566])
+ * and Rompiforma / Teravolt / Piroturbina according to the requested bypass scope:
  * - `'damage-immunity'`: bypassed by Rompiforma, Teravolt, and Piroturbina.
  * - `'full-effect'` (default): bypassed only by Teravolt and Piroturbina.
- * Abilities that cannot be bypassed (e.g. Metalprotezione, Fantasmanto,
- * Gelofaccia, Accendilotta, Scudoprisma, Spettroguardia) are always preserved.
+ * Abilities in `UNIGNORABLE_BY_MOLD_BREAKER` (e.g. Metalprotezione, Fantasmanto,
+ * Gelofaccia, Accendilotta, Scudoprisma, Spettroguardia) are exempt only from
+ * Mold Breaker / Teravolt / Piroturbina bypass checks.
  */
 export function getDefenderEffectiveAbilityForAttack(
   attacker?: AbilitySource,
@@ -343,14 +344,15 @@ export function getDefenderEffectiveAbilityForAttack(
 ): string {
   const rawDefAb = getRawEffectiveAbilityId(defender);
   if (!rawDefAb) return '';
-  if (UNIGNORABLE_BY_MOLD_BREAKER.has(rawDefAb)) {
-    return rawDefAb;
-  }
   if (
-    getRawEffectiveAbilityId(attacker) === 'gas-reagente' ||
-    isAbilitySuppressedByNeutralizingGas(rawDefAb, fieldContext)
+    rawDefAb !== 'gas-reagente' &&
+    (getRawEffectiveAbilityId(attacker) === 'gas-reagente' ||
+      isAbilitySuppressedByNeutralizingGas(rawDefAb, fieldContext))
   ) {
     return '';
+  }
+  if (UNIGNORABLE_BY_MOLD_BREAKER.has(rawDefAb)) {
+    return rawDefAb;
   }
   const bypasses =
     scope === 'damage-immunity'
@@ -2322,8 +2324,9 @@ export function checkEmergencyExitTrigger(
   hpBefore: number,
   hpAfter: number,
   maxHp: number,
+  fieldContext?: AbilityFieldContext,
 ): EmergencyExitResult {
-  const ab = getEffectiveAbilityId(defender);
+  const ab = getEffectiveAbilityId(defender, fieldContext);
   if (ab !== 'fuggifuggi' && ab !== 'passoindietro') {
     return { triggerDefenderPivot: false };
   }

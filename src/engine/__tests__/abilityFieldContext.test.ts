@@ -25,8 +25,16 @@ import {
   hasSleepActionPenalty,
   inflictStatus,
   processEndOfRoundStatuses,
+  resolveContactStatusAbilities,
   rollStatusRecovery,
 } from '../statuses';
+import {
+  calculateDamagePool,
+  resolveDamageRollWithDice,
+  resolvePostMoveEffects,
+} from '../combat';
+import { calculateDerivedStats } from '../ranks';
+import { BASE_WEATHER_ROUNDS } from '../weather';
 import { resolveCombatHitResolutionState } from '../../services/roomHelpers/combat';
 import {
   applyEntryAbilityPromptInArena,
@@ -342,8 +350,8 @@ describe('Corebook v3.0 Ability Field Context & Round Hooks', () => {
       });
       expect(damaged.delta).toBe(0);
 
-      // Unignorable by Rompiforma, Teravolt, Piroturbina, and Gas Reagente
-      for (const bypasser of ['rompiforma', 'teravolt', 'piroturbina', 'gas-reagente']) {
+      // Unignorable by Rompiforma, Teravolt, Piroturbina (Mold Breaker family)
+      for (const bypasser of ['rompiforma', 'teravolt', 'piroturbina']) {
         const res = resolvePostRollAbilityDamageModifiers({
           attacker: bypasser,
           defender: lunala,
@@ -355,6 +363,18 @@ describe('Corebook v3.0 Ability Field Context & Round Hooks', () => {
         });
         expect(res.delta).toBe(-2);
       }
+
+      // Suppressed by Gas Reagente (Neutralizing Gas suppresses all abilities except itself)
+      const suppressedByGas = resolvePostRollAbilityDamageModifiers({
+        attacker: 'gas-reagente',
+        defender: lunala,
+        moveCategory: 'Physical',
+        effectiveMoveType: 'Dark',
+        defenderCurrentHp: 10,
+        defenderMaxHp: 10,
+        fieldContext: { opponents: ['gas-reagente'] },
+      });
+      expect(suppressedByGas.delta).toBe(0);
     });
   });
 
@@ -710,18 +730,21 @@ describe('Corebook v3.0 Ability Field Context & Round Hooks', () => {
       expect(trackedBisharp.defiantTriggered).toBe(true);
     });
 
-    it('Gas Reagente suppresses active opposing abilities except unignorable ones', () => {
+    it('Gas Reagente suppresses active opposing abilities including Mold-Breaker-unignorable ones', () => {
       const weezing = mkMon({ nickname: 'Weezing', abilityId: 'gas-reagente' });
       const furfrou = mkMon({ nickname: 'Furfrou', abilityId: 'foltopelo' });
       const lunala = mkMon({ nickname: 'Lunala', abilityId: 'spettroguardia' });
       const fieldWithGas: AbilityFieldContext = { opponents: [weezing] };
 
       expect(getEffectiveAbilityId(furfrou, fieldWithGas)).toBe('');
-      expect(getEffectiveAbilityId(lunala, fieldWithGas)).toBe('spettroguardia');
+      expect(getEffectiveAbilityId(lunala, fieldWithGas)).toBe('');
       expect(getEffectiveAbilityId(weezing, fieldWithGas)).toBe('gas-reagente');
 
       expect(
         getDefenderEffectiveAbilityForAttack(weezing, furfrou, 'full-effect'),
+      ).toBe('');
+      expect(
+        getDefenderEffectiveAbilityForAttack(weezing, lunala, 'full-effect'),
       ).toBe('');
       expect(
         resolvePostRollAbilityDamageModifiers({
@@ -742,7 +765,7 @@ describe('Corebook v3.0 Ability Field Context & Round Hooks', () => {
       ).toBe(false);
     });
 
-    it('isAbilitySuppressedByNeutralizingGas handles standard abilities, self-exemption, unignorable abilities, and empty opponents', () => {
+    it('isAbilitySuppressedByNeutralizingGas handles standard abilities, self-exemption, Mold-Breaker-unignorable abilities, and empty opponents', () => {
       const weezing = mkMon({ nickname: 'Weezing', abilityId: 'gas-reagente' });
       const weezingEn = mkMon({
         nickname: 'WeezingEN',
@@ -785,19 +808,20 @@ describe('Corebook v3.0 Ability Field Context & Round Hooks', () => {
         isAbilitySuppressedByNeutralizingGas('', { opponents: [weezing] }),
       ).toBe(false);
 
-      // All UNIGNORABLE_BY_MOLD_BREAKER abilities are exempt from Neutralizing Gas
-      const unignorable = [
+      // Mold-Breaker-unignorable abilities ARE suppressed by Neutralizing Gas (Corebook v3.0)
+      const unignorableByMoldBreaker = [
         'metalprotezione',
         'fantasmanto',
         'gelofaccia',
         'accendilotta',
         'prism-armor',
+        'scudoprisma',
         'spettroguardia',
       ];
-      for (const ab of unignorable) {
+      for (const ab of unignorableByMoldBreaker) {
         expect(
           isAbilitySuppressedByNeutralizingGas(ab, { opponents: [weezing] }),
-        ).toBe(false);
+        ).toBe(true);
       }
 
       // Missing fieldContext, empty opponent list, or opponents without Gas Reagente do not suppress
@@ -808,6 +832,414 @@ describe('Corebook v3.0 Ability Field Context & Round Hooks', () => {
       expect(
         isAbilitySuppressedByNeutralizingGas('riparo', { opponents: [nonGas] }),
       ).toBe(false);
+    });
+
+    it('Gas Reagente in 1v1 and 3-active-Pokémon fields suppresses Prism Armor, Disguise, contact statuses, and weather/stat boosts', () => {
+      const weezing = mkMon({
+        instanceId: 'weezing-3rd',
+        nickname: 'Weezing',
+        abilityId: 'gas-reagente',
+        currentHp: 6,
+      });
+      const attacker = mkMon({
+        instanceId: 'atk-1',
+        nickname: 'Attacker',
+        abilityId: 'nessuna',
+        attributes: { strength: 4, dexterity: 3, vitality: 3, special: 4, insight: 3 },
+      });
+      const fireSpecies = mkSpecies(['Fire']);
+      const psychicSpecies = mkSpecies(['Psychic']);
+      const grassSpecies = mkSpecies(['Grass']);
+      const darkMove = mkMove({
+        id: 'morso',
+        name: 'Bite',
+        nameIt: 'Morso',
+        type: 'Dark',
+        category: 'Physical',
+        power: 3,
+      });
+      const typeChart = {
+        Psychic: {
+          nameIt: 'Psico',
+          color: '#f85888',
+          resistances: [],
+          weaknesses: ['Dark'],
+          immunities: [],
+        },
+      } as unknown as import('../../types').TypeChart;
+
+      // Prism Armor suppressed by 3rd-slot Gas Reagente in resolveDamageRollWithDice
+      const necrozma = mkMon({
+        instanceId: 'necrozma-1',
+        nickname: 'Necrozma',
+        abilityId: 'scudoprisma',
+        currentHp: 10,
+      });
+      const prismInputNormal = {
+        attacker,
+        attackerSpecies: fireSpecies,
+        defender: necrozma,
+        defenderSpecies: psychicSpecies,
+        move: darkMove,
+        defenseMode: 'tabletop' as const,
+        activePokemon: [attacker, necrozma],
+      };
+      const prismInputGas = {
+        ...prismInputNormal,
+        activePokemon: [attacker, necrozma, weezing],
+      };
+      const prismPoolNormal = calculateDamagePool(prismInputNormal, typeChart);
+      const prismPoolGas = calculateDamagePool(prismInputGas, typeChart);
+      const preRolledDice = { dice: [6, 6, 6, 6, 6], successes: 5, diceCount: 5 };
+      const rollNormal = resolveDamageRollWithDice(
+        prismInputNormal,
+        typeChart,
+        prismPoolNormal,
+        preRolledDice,
+      );
+      const rollWithGas = resolveDamageRollWithDice(
+        prismInputGas,
+        typeChart,
+        prismPoolGas,
+        preRolledDice,
+      );
+      expect(rollWithGas.finalDamage).toBeGreaterThan(rollNormal.finalDamage);
+
+      // Disguise (Fantasmanto) suppressed by 3rd-slot Gas Reagente
+      const mimikyu = mkMon({
+        instanceId: 'mimikyu-1',
+        nickname: 'Mimikyu',
+        abilityId: 'fantasmanto',
+        disguiseBroken: false,
+        currentHp: 8,
+      });
+      const disguiseInputGas = {
+        attacker,
+        attackerSpecies: fireSpecies,
+        defender: mimikyu,
+        defenderSpecies: mkSpecies(['Ghost', 'Fairy']),
+        move: darkMove,
+        defenseMode: 'tabletop' as const,
+        activePokemon: [attacker, mimikyu, weezing],
+      };
+      const disguisePool = calculateDamagePool(disguiseInputGas, typeChart);
+      const disguiseRollGas = resolveDamageRollWithDice(
+        disguiseInputGas,
+        typeChart,
+        disguisePool,
+        preRolledDice,
+      );
+      expect(disguiseRollGas.finalDamage).toBeGreaterThan(0);
+
+      // Contact status abilities (Corpodifuoco, Statico, Velentocco) suppressed by 3rd-slot Gas Reagente
+      const magcargo = mkMon({
+        instanceId: 'magcargo-1',
+        nickname: 'Magcargo',
+        abilityId: 'corpodifuoco',
+      });
+      const muk = mkMon({
+        instanceId: 'muk-1',
+        nickname: 'Muk',
+        abilityId: 'velentocco',
+      });
+      const contactNoGas = resolveContactStatusAbilities({
+        attacker: muk,
+        defender: magcargo,
+        attackerTypes: ['Poison'],
+        defenderTypes: ['Fire'],
+        move: darkMove,
+        rng: () => 0.99,
+        activePokemon: [muk, magcargo],
+      });
+      expect(contactNoGas.logs.length).toBeGreaterThan(0);
+      const contactWithGas = resolveContactStatusAbilities({
+        attacker: muk,
+        defender: magcargo,
+        attackerTypes: ['Poison'],
+        defenderTypes: ['Fire'],
+        move: darkMove,
+        rng: () => 0.99,
+        activePokemon: [muk, magcargo, weezing],
+      });
+      expect(contactWithGas.logs).toHaveLength(0);
+
+      // Weather & stat-boost abilities (Clorofilla, Solarpotere, Ritmo d'Oricalco) suppressed by Gas Reagente
+      const venusaur = mkMon({
+        instanceId: 'venu-1',
+        nickname: 'Venusaur',
+        abilityId: 'clorofilla',
+      });
+      const derivedSun = calculateDerivedStats(
+        venusaur,
+        grassSpecies,
+        'tabletop',
+        undefined,
+        { weather: 'sunny', activePokemon: [venusaur, attacker] },
+      );
+      const derivedSunGas = calculateDerivedStats(
+        venusaur,
+        grassSpecies,
+        'tabletop',
+        undefined,
+        { weather: 'sunny', activePokemon: [venusaur, weezing] },
+      );
+      expect(derivedSun.baseInitiative).toBe(derivedSunGas.baseInitiative + 2);
+
+      const charizard = mkMon({
+        instanceId: 'zard-1',
+        nickname: 'Charizard',
+        abilityId: 'solarpotere',
+        attributes: { strength: 3, dexterity: 3, vitality: 3, special: 4, insight: 3 },
+      });
+      const specialMove = mkMove({
+        id: 'lanciafiamme',
+        name: 'Flamethrower',
+        nameIt: 'Lanciafiamme',
+        type: 'Fire',
+        category: 'Special',
+        damageAttributes: ['special'],
+        power: 3,
+      });
+      const solarNoGas = calculateDamagePool(
+        {
+          attacker: charizard,
+          attackerSpecies: fireSpecies,
+          defender: attacker,
+          defenderSpecies: mkSpecies(['Normal']),
+          move: specialMove,
+          defenseMode: 'tabletop',
+          weather: 'sunny',
+          activePokemon: [charizard, attacker],
+        },
+        typeChart,
+      );
+      const solarWithGas = calculateDamagePool(
+        {
+          attacker: charizard,
+          attackerSpecies: fireSpecies,
+          defender: attacker,
+          defenderSpecies: mkSpecies(['Normal']),
+          move: specialMove,
+          defenseMode: 'tabletop',
+          weather: 'sunny',
+          activePokemon: [charizard, attacker, weezing],
+        },
+        typeChart,
+      );
+      expect(solarNoGas.finalDicePool).toBe(solarWithGas.finalDicePool + 2);
+    });
+
+    it('Sputasabbia matches Corebook v3.0 parity across combat.ts and roomHelpers/combat.ts', () => {
+      const attacker = mkMon({
+        instanceId: 'atk-sand',
+        nickname: 'Machop',
+        abilityId: 'nessuna',
+      });
+      const sandaconda = mkMon({
+        instanceId: 'def-sand',
+        nickname: 'Sandaconda',
+        abilityId: 'sputasabbia',
+        currentHp: 10,
+      });
+      const weezing = mkMon({
+        instanceId: 'weezing-sand',
+        nickname: 'Weezing',
+        abilityId: 'gas-reagente',
+        currentHp: 8,
+      });
+      const rayquaza = mkMon({
+        instanceId: 'ray-sand',
+        nickname: 'Rayquaza',
+        abilityId: 'riparo',
+        currentHp: 10,
+      });
+      const meleePhysical = mkMove({
+        id: 'colpo-karate',
+        name: 'Karate Chop',
+        nameIt: 'Colpokarate',
+        type: 'Fight',
+        category: 'Physical',
+        isRanged: false,
+        power: 2,
+      });
+      const rangedPhysical = mkMove({
+        id: 'sassata',
+        name: 'Rock Throw',
+        nameIt: 'Sassata',
+        type: 'Rock',
+        category: 'Physical',
+        isRanged: true,
+        power: 2,
+      });
+      const specialMove = mkMove({
+        id: 'pistolacqua',
+        name: 'Water Gun',
+        nameIt: 'Pistolacqua',
+        type: 'Water',
+        category: 'Special',
+        power: 2,
+      });
+      // 1. Melee Physical triggers Sandstorm for BASE_WEATHER_ROUNDS (4) in both paths
+      const engineMelee = resolvePostMoveEffects({
+        move: meleePhysical,
+        attacker,
+        defender: sandaconda,
+        attackerTypes: ['Fight'],
+        defenderTypes: ['Ground'],
+        attackerMaxHp: 10,
+        damageDealt: 2,
+        weather: 'none',
+        activePokemon: [attacker, sandaconda],
+      });
+      expect(engineMelee.nextWeather).toBe('sandstorm');
+      expect(engineMelee.weatherRounds).toBe(BASE_WEATHER_ROUNDS);
+
+      const roomMelee = resolveCombatHitResolutionState({
+        arena: mkArena(),
+        weather: 'none',
+        payload: {
+          attackerPokemon: attacker,
+          defenderPokemon: sandaconda,
+          activePokemon: [attacker, sandaconda],
+          move: meleePhysical,
+          netDamage: 2,
+          damageResult: { damagePoolRolled: 4 },
+        },
+        now: 1000,
+      });
+      expect(roomMelee.nextWeather).toBe('sandstorm');
+      expect(roomMelee.nextArena.battlefield?.weatherRoundsLeft).toBe(
+        BASE_WEATHER_ROUNDS,
+      );
+
+      // 2. Ranged Physical and Special hits do NOT trigger Sputasabbia in either path
+      for (const nonMelee of [rangedPhysical, specialMove]) {
+        const engRes = resolvePostMoveEffects({
+          move: nonMelee,
+          attacker,
+          defender: sandaconda,
+          attackerTypes: ['Fight'],
+          defenderTypes: ['Ground'],
+          attackerMaxHp: 10,
+          damageDealt: 2,
+          weather: 'none',
+          activePokemon: [attacker, sandaconda],
+        });
+        expect(engRes.nextWeather).toBeNull();
+
+        const roomRes = resolveCombatHitResolutionState({
+          arena: mkArena(),
+          weather: 'none',
+          payload: {
+            attackerPokemon: attacker,
+            defenderPokemon: sandaconda,
+            activePokemon: [attacker, sandaconda],
+            move: nonMelee,
+            netDamage: 2,
+            damageResult: { damagePoolRolled: 4 },
+          },
+          now: 1001,
+        });
+        expect(roomRes.nextWeather).toBe('none');
+      }
+
+      // 3. Active Sandstorm is NOT reset when already active
+      const engineAlreadySand = resolvePostMoveEffects({
+        move: meleePhysical,
+        attacker,
+        defender: sandaconda,
+        attackerTypes: ['Fight'],
+        defenderTypes: ['Ground'],
+        attackerMaxHp: 10,
+        damageDealt: 2,
+        weather: 'sandstorm',
+        activePokemon: [attacker, sandaconda],
+      });
+      expect(engineAlreadySand.nextWeather).toBeNull();
+
+      const roomAlreadySand = resolveCombatHitResolutionState({
+        arena: mkArena({
+          battlefield: { weatherRoundsLeft: 2 } as ArenaState['battlefield'],
+        }),
+        weather: 'sandstorm',
+        payload: {
+          attackerPokemon: attacker,
+          defenderPokemon: sandaconda,
+          activePokemon: [attacker, sandaconda],
+          move: meleePhysical,
+          netDamage: 2,
+          damageResult: { damagePoolRolled: 4 },
+        },
+        now: 1002,
+      });
+      expect(roomAlreadySand.nextWeather).toBe('sandstorm');
+      expect(roomAlreadySand.nextArena.battlefield?.weatherRoundsLeft).toBe(2);
+
+      // 4. Gas Reagente suppresses Sputasabbia in both paths
+      const engineGas = resolvePostMoveEffects({
+        move: meleePhysical,
+        attacker,
+        defender: sandaconda,
+        attackerTypes: ['Fight'],
+        defenderTypes: ['Ground'],
+        attackerMaxHp: 10,
+        damageDealt: 2,
+        weather: 'none',
+        activePokemon: [attacker, sandaconda, weezing],
+      });
+      expect(engineGas.nextWeather).toBeNull();
+
+      const roomGas = resolveCombatHitResolutionState({
+        arena: mkArena(),
+        weather: 'none',
+        payload: {
+          attackerPokemon: attacker,
+          defenderPokemon: sandaconda,
+          activePokemon: [attacker, sandaconda, weezing],
+          move: meleePhysical,
+          netDamage: 2,
+          damageResult: { damagePoolRolled: 4 },
+        },
+        now: 1003,
+      });
+      expect(roomGas.nextWeather).toBe('none');
+
+      // 5. Riparo / Extreme Weather emits soft warning and blocks overwrite
+      const engineRiparo = resolvePostMoveEffects({
+        move: meleePhysical,
+        attacker,
+        defender: sandaconda,
+        attackerTypes: ['Fight'],
+        defenderTypes: ['Ground'],
+        attackerMaxHp: 10,
+        damageDealt: 2,
+        weather: 'none',
+        activePokemon: [attacker, sandaconda, rayquaza],
+      });
+      expect(engineRiparo.nextWeather).toBeNull();
+      expect(
+        engineRiparo.eventsIt.some((ev) => ev.includes('Sputasabbia')),
+      ).toBe(true);
+
+      const roomRiparo = resolveCombatHitResolutionState({
+        arena: mkArena(),
+        weather: 'none',
+        payload: {
+          attackerPokemon: attacker,
+          defenderPokemon: sandaconda,
+          activePokemon: [attacker, sandaconda, rayquaza],
+          move: meleePhysical,
+          netDamage: 2,
+          damageResult: { damagePoolRolled: 4 },
+        },
+        now: 1004,
+      });
+      expect(roomRiparo.nextWeather).toBe('none');
+      expect(
+        roomRiparo.nextArena.combatLog.some((l) =>
+          l.text.includes('Sputasabbia'),
+        ),
+      ).toBe(true);
     });
 
     it('isImmuneToIndirectDamage honors AbilityFieldContext suppression by Gas Reagente', () => {

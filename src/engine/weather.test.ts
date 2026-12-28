@@ -19,10 +19,18 @@ import {
   isRainWeather,
   isSnowOrHailWeather,
   isSunnyWeather,
+  resolvePokemonFieldContext,
   rollExtremeWeatherStartOfRoundHazard,
   type WeatherContextPokemon,
 } from './weather';
-import type { MoveData, PokemonInstance, WeatherId } from '../types';
+import { calculateDamagePool, resolveReaction } from './combat';
+import { calculateDerivedStats } from './ranks';
+import type {
+  MoveData,
+  PokemonInstance,
+  PokemonSpecies,
+  WeatherId,
+} from '../types';
 
 function makeMove(overrides: Partial<MoveData> = {}): MoveData {
   return {
@@ -765,6 +773,399 @@ describe('weather.ts helpers', () => {
           activePokemon: [weezing],
         }).damage,
       ).toBe(0);
+    });
+  });
+
+  describe('resolvePokemonFieldContext & centralized weather negation in combat/ranks', () => {
+    const mkCombatMon = (
+      overrides: Partial<PokemonInstance> = {},
+    ): PokemonInstance => ({
+      instanceId: 'mon-a',
+      speciesId: 'test',
+      nickname: 'TestMon',
+      rank: 'standard',
+      abilityId: 'nessuna',
+      nature: 'Seria',
+      attributes: {
+        strength: 3,
+        dexterity: 3,
+        vitality: 3,
+        special: 4,
+        insight: 3,
+      },
+      socialAttributes: { tough: 1, cool: 1, beauty: 1, cute: 1, clever: 1 },
+      skills: { brawl: 2, channel: 2, clash: 2, evasion: 1, alert: 1 },
+      currentHp: 8,
+      currentWill: 4,
+      trainingPoints: 0,
+      happiness: 3,
+      loyalty: 3,
+      knownMoveIds: [],
+      statuses: [],
+      ...overrides,
+    });
+
+    const mkSpecies = (
+      types: PokemonSpecies['types'] = ['Normal'],
+    ): PokemonSpecies => ({
+      id: 'test-species',
+      dexNumber: 1,
+      name: 'TestSpecies',
+      types,
+      baseHp: 5,
+      attributes: {
+        strength: { min: 1, max: 5 },
+        dexterity: { min: 1, max: 5 },
+        vitality: { min: 1, max: 5 },
+        special: { min: 1, max: 5 },
+        insight: { min: 1, max: 5 },
+      },
+      abilities: ['nessuna'],
+      learnset: [],
+    }) as unknown as PokemonSpecies;
+
+    it('resolves effectiveWeather and excludes cloned subject by instanceId in resolvePokemonFieldContext', () => {
+      const weezing = mkCombatMon({
+        instanceId: 'weezing-1',
+        abilityId: 'gas-reagente',
+        currentHp: 6,
+      });
+      const clonedWeezing = { ...weezing };
+      const rayquaza = mkCombatMon({
+        instanceId: 'ray-1',
+        abilityId: 'riparo',
+        currentHp: 10,
+      });
+
+      // Cloned subject must not be treated as its own opponent
+      const selfResolved = resolvePokemonFieldContext({
+        subject: clonedWeezing,
+        weather: 'sunny',
+        activePokemon: [weezing],
+      });
+      expect(selfResolved.fieldContext?.opponents).toBeUndefined();
+
+      // 3rd-slot Riparo negates weather unless masterOverride is enabled
+      const subject = mkCombatMon({ instanceId: 'sub-1' });
+      const negated = resolvePokemonFieldContext({
+        subject,
+        weather: 'harsh-sunlight',
+        activePokemon: [subject, rayquaza],
+      });
+      expect(negated.effectiveWeather).toBe('none');
+
+      const overridden = resolvePokemonFieldContext({
+        subject,
+        weather: 'harsh-sunlight',
+        activePokemon: [subject, rayquaza],
+        masterOverride: true,
+      });
+      expect(overridden.effectiveWeather).toBe('harsh-sunlight');
+    });
+
+    it('suppresses extreme weather move blocks, Solarpotere, Clash Weather Ball / Strong Winds, and derived speed boosts under Riparo, Antimeteo, and Ombrello', () => {
+      const attacker = mkCombatMon({
+        instanceId: 'atk-w',
+        nickname: 'Charizard',
+        abilityId: 'solarpotere',
+        attributes: {
+          strength: 3,
+          dexterity: 3,
+          vitality: 3,
+          special: 4,
+          insight: 3,
+        },
+      });
+      const defender = mkCombatMon({
+        instanceId: 'def-w',
+        nickname: 'Pidgeot',
+        abilityId: 'nessuna',
+      });
+      const rayquaza = mkCombatMon({
+        instanceId: 'ray-3rd',
+        nickname: 'Rayquaza',
+        abilityId: 'riparo',
+        currentHp: 10,
+      });
+      const golduck = mkCombatMon({
+        instanceId: 'duck-w',
+        nickname: 'Golduck',
+        abilityId: 'antimeteo',
+        currentHp: 8,
+      });
+      const umbrellaCharizard = mkCombatMon({
+        ...attacker,
+        instanceId: 'zard-umb',
+        heldItem: 'ombrello',
+      });
+      const waterMove = makeMove({
+        id: 'surf',
+        name: 'Surf',
+        nameIt: 'Surf',
+        type: 'Water',
+        category: 'Special',
+        power: 3,
+      });
+      const fireMove = makeMove({
+        id: 'lanciafiamme',
+        name: 'Flamethrower',
+        nameIt: 'Lanciafiamme',
+        type: 'Fire',
+        category: 'Special',
+        target: 'single',
+        power: 3,
+      });
+      const weatherBall = makeMove({
+        id: 'palla-clima',
+        name: 'Weather Ball',
+        nameIt: 'Palla Clima',
+        type: 'Normal',
+        category: 'Special',
+        target: 'single',
+        power: 2,
+      });
+      const thunderbolt = makeMove({
+        id: 'fulmine',
+        name: 'Thunderbolt',
+        nameIt: 'Fulmine',
+        type: 'Electric',
+        category: 'Special',
+        target: 'single',
+        power: 3,
+      });
+      const fireSpecies = mkSpecies(['Fire']);
+      const flyingSpecies = mkSpecies(['Flying']);
+      const normalSpecies = mkSpecies(['Normal']);
+      const typeChart = {
+        Flying: {
+          nameIt: 'Volante',
+          color: '#a890f0',
+          resistances: [],
+          weaknesses: ['Electric'],
+          immunities: [],
+        },
+        Grass: {
+          nameIt: 'Erba',
+          color: '#78c850',
+          resistances: [],
+          weaknesses: ['Fire'],
+          immunities: [],
+        },
+      } as unknown as import('../types').TypeChart;
+
+      // 1. Extreme weather move block bypassed by 3rd-slot Riparo and Antimeteo
+      const blockedInHarshSun = calculateDamagePool(
+        {
+          attacker,
+          attackerSpecies: fireSpecies,
+          defender,
+          defenderSpecies: normalSpecies,
+          move: waterMove,
+          defenseMode: 'tabletop',
+          weather: 'harsh-sunlight',
+          activePokemon: [attacker, defender],
+        },
+        typeChart,
+      );
+      expect(blockedInHarshSun.immune).toBe(true);
+
+      const unblockedByRiparo = calculateDamagePool(
+        {
+          attacker,
+          attackerSpecies: fireSpecies,
+          defender,
+          defenderSpecies: normalSpecies,
+          move: waterMove,
+          defenseMode: 'tabletop',
+          weather: 'harsh-sunlight',
+          activePokemon: [attacker, defender, rayquaza],
+        },
+        typeChart,
+      );
+      expect(unblockedByRiparo.immune).toBe(false);
+
+      const unblockedByAntimeteo = calculateDamagePool(
+        {
+          attacker: golduck,
+          attackerSpecies: mkSpecies(['Water']),
+          defender,
+          defenderSpecies: normalSpecies,
+          move: waterMove,
+          defenseMode: 'tabletop',
+          weather: 'harsh-sunlight',
+          activePokemon: [golduck, defender],
+        },
+        typeChart,
+      );
+      expect(unblockedByAntimeteo.immune).toBe(false);
+
+      // 2. Solarpotere suppressed by Riparo and Ombrello in calculateDamagePool
+      const solarActive = calculateDamagePool(
+        {
+          attacker,
+          attackerSpecies: fireSpecies,
+          defender,
+          defenderSpecies: normalSpecies,
+          move: fireMove,
+          defenseMode: 'tabletop',
+          weather: 'sunny',
+          activePokemon: [attacker, defender],
+        },
+        typeChart,
+      );
+      const solarUnderRiparo = calculateDamagePool(
+        {
+          attacker,
+          attackerSpecies: fireSpecies,
+          defender,
+          defenderSpecies: normalSpecies,
+          move: fireMove,
+          defenseMode: 'tabletop',
+          weather: 'sunny',
+          activePokemon: [attacker, defender, rayquaza],
+        },
+        typeChart,
+      );
+      const solarWithUmbrella = calculateDamagePool(
+        {
+          attacker: umbrellaCharizard,
+          attackerSpecies: fireSpecies,
+          defender,
+          defenderSpecies: normalSpecies,
+          move: fireMove,
+          defenseMode: 'tabletop',
+          weather: 'sunny',
+          activePokemon: [umbrellaCharizard, defender],
+        },
+        typeChart,
+      );
+      expect(solarActive.finalDicePool).toBeGreaterThan(
+        solarUnderRiparo.finalDicePool,
+      );
+      expect(solarActive.finalDicePool).toBeGreaterThan(
+        solarWithUmbrella.finalDicePool,
+      );
+
+      // 3. Clash reaction respects Riparo for Solarpotere, Weather Ball, and Strong Winds
+      const clashWithSun = resolveReaction(
+        'clash',
+        attacker,
+        fireSpecies,
+        mkSpecies(['Grass']),
+        1,
+        fireMove,
+        'tabletop',
+        typeChart,
+        {
+          clashMove: weatherBall,
+          attacker: defender,
+          weather: 'sunny',
+          terrain: 'none',
+          activePokemon: [attacker, defender],
+        },
+        () => 0.99,
+      );
+      const clashUnderRiparo = resolveReaction(
+        'clash',
+        attacker,
+        fireSpecies,
+        mkSpecies(['Grass']),
+        1,
+        fireMove,
+        'tabletop',
+        typeChart,
+        {
+          clashMove: weatherBall,
+          attacker: defender,
+          weather: 'sunny',
+          terrain: 'none',
+          activePokemon: [attacker, defender, rayquaza],
+        },
+        () => 0.99,
+      );
+      expect(clashWithSun.dicePool).toBeGreaterThan(clashUnderRiparo.dicePool);
+      expect(clashWithSun.clashDamageToAttacker).toBeGreaterThan(
+        clashUnderRiparo.clashDamageToAttacker,
+      );
+
+      // Strong Winds removes Electric weakness on Flying defender, but Riparo restores it in Clash
+      const clashStrongWinds = resolveReaction(
+        'clash',
+        attacker,
+        fireSpecies,
+        flyingSpecies,
+        1,
+        fireMove,
+        'tabletop',
+        typeChart,
+        {
+          clashMove: thunderbolt,
+          attacker: defender,
+          weather: 'strong-winds',
+          terrain: 'none',
+          activePokemon: [attacker, defender],
+        },
+        () => 0.99,
+      );
+      const clashStrongWindsRiparo = resolveReaction(
+        'clash',
+        attacker,
+        fireSpecies,
+        flyingSpecies,
+        1,
+        fireMove,
+        'tabletop',
+        typeChart,
+        {
+          clashMove: thunderbolt,
+          attacker: defender,
+          weather: 'strong-winds',
+          terrain: 'none',
+          activePokemon: [attacker, defender, rayquaza],
+        },
+        () => 0.99,
+      );
+      expect(clashStrongWindsRiparo.clashDamageToAttacker).toBe(
+        clashStrongWinds.clashDamageToAttacker + 1,
+      );
+
+      // 4. calculateDerivedStats suppresses weather speed boosts under Riparo & Ombrello
+      const swiftSwimmer = mkCombatMon({
+        instanceId: 'swim-1',
+        abilityId: 'nuotovelox',
+      });
+      const swiftSwimmerUmbrella = mkCombatMon({
+        instanceId: 'swim-umb',
+        abilityId: 'nuotovelox',
+        heldItem: 'ombrello',
+      });
+      const rainDerived = calculateDerivedStats(
+        swiftSwimmer,
+        normalSpecies,
+        'tabletop',
+        undefined,
+        { weather: 'rain', activePokemon: [swiftSwimmer, defender] },
+      );
+      const rainRiparoDerived = calculateDerivedStats(
+        swiftSwimmer,
+        normalSpecies,
+        'tabletop',
+        undefined,
+        { weather: 'rain', activePokemon: [swiftSwimmer, defender, rayquaza] },
+      );
+      const rainUmbrellaDerived = calculateDerivedStats(
+        swiftSwimmerUmbrella,
+        normalSpecies,
+        'tabletop',
+        undefined,
+        { weather: 'rain', activePokemon: [swiftSwimmerUmbrella, defender] },
+      );
+      expect(rainDerived.baseInitiative).toBe(
+        rainRiparoDerived.baseInitiative + 2,
+      );
+      expect(rainDerived.baseInitiative).toBe(
+        rainUmbrellaDerived.baseInitiative + 2,
+      );
     });
   });
 });

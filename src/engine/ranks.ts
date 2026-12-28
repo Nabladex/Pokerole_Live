@@ -1,4 +1,4 @@
-import { hasAbility } from './abilities';
+import { getEffectiveAbilityId, type AbilityFieldContext } from './abilities';
 import {
   getHeldItemEffect,
   getSpeciesSpecificHeldItemBonuses,
@@ -10,9 +10,14 @@ import {
   resolveCombatStatCap,
   resolveTransformationCombatModifiers,
 } from './transformations';
+import {
+  resolvePokemonFieldContext,
+  type WeatherContextPokemon,
+} from './weather';
 import type {
   ActiveTransformation,
   DefenseRuleMode,
+  ItemData,
   PhysicalAttributeKey,
   PokemonInstance,
   PokemonSpecies,
@@ -163,11 +168,23 @@ export function getEffectivePhysicalAttribute(
     activeTransform?: ActiveTransformation;
     speciesId?: string;
     maxCap?: number;
+    fieldContext?: AbilityFieldContext;
+    activePokemon?: readonly (WeatherContextPokemon | null | undefined)[];
+    itemsMap?: Record<string, ItemData>;
+    masterOverride?: boolean;
   },
 ): number {
+  const { fieldContext, effectiveWeather } = resolvePokemonFieldContext({
+    subject: pokemon,
+    activePokemon: options?.activePokemon,
+    weather: options?.weather,
+    itemsMap: options?.itemsMap,
+    masterOverride: options?.masterOverride,
+    fieldContext: options?.fieldContext,
+  });
+  const effectiveAbility = getEffectiveAbilityId(pokemon, fieldContext);
   const isBladeStance =
-    hasAbility(pokemon, 'accendilotta', 'stance-change') &&
-    Boolean(pokemon.bladeFormeActive);
+    effectiveAbility === 'accendilotta' && Boolean(pokemon.bladeFormeActive);
   let effectiveAttr: PhysicalAttributeKey = attr;
   if (isBladeStance) {
     if (attr === 'strength') effectiveAttr = 'vitality';
@@ -177,9 +194,9 @@ export function getEffectivePhysicalAttribute(
   }
   const base = finiteOr(pokemon.attributes?.[effectiveAttr], 1);
   const held = isHeldItemActive(pokemon)
-    ? getHeldItemEffect(pokemon.heldItem)
+    ? getHeldItemEffect(pokemon.heldItem, options?.itemsMap)
     : undefined;
-  const weatherKey = (options?.weather as string | undefined)
+  const weatherKey = (effectiveWeather as string | undefined)
     ?.trim()
     .toLowerCase();
   const statCap =
@@ -209,15 +226,12 @@ export function getEffectivePhysicalAttribute(
       (moveMod < 0 || itemMod < 0 ? Math.min(0, moveMod, itemMod) : 0);
     let abilityDexBonus = 0;
     if (
-      hasAbility(pokemon, 'agiltecnica', 'unburden') &&
+      effectiveAbility === 'agiltecnica' &&
       (pokemon.itemKnockedOff || pokemon.itemConsumedInBattle)
     ) {
       abilityDexBonus += 2;
     }
-    if (
-      options?.terrain === 'electric' &&
-      hasAbility(pokemon, 'codasurf', 'surge-surfer')
-    ) {
+    if (options?.terrain === 'electric' && effectiveAbility === 'codasurf') {
       abilityDexBonus += 2;
     }
     if (
@@ -225,32 +239,29 @@ export function getEffectivePhysicalAttribute(
         weatherKey === 'sun' ||
         weatherKey === 'harsh-sun' ||
         weatherKey === 'harsh-sunlight') &&
-      hasAbility(pokemon, 'clorofilla', 'chlorophyll')
+      effectiveAbility === 'chlorophyll'
     ) {
       abilityDexBonus += 2;
     }
     if (
       (weatherKey === 'rain' || weatherKey === 'heavy-rain') &&
-      hasAbility(pokemon, 'nuotovelox', 'swift-swim')
+      effectiveAbility === 'swift-swim'
     ) {
       abilityDexBonus += 2;
     }
-    if (
-      weatherKey === 'sandstorm' &&
-      hasAbility(pokemon, 'remasabbia', 'sand-rush')
-    ) {
+    if (weatherKey === 'sandstorm' && effectiveAbility === 'sand-rush') {
       abilityDexBonus += 1;
     }
     if (
       (weatherKey === 'hail' || weatherKey === 'snow') &&
-      hasAbility(pokemon, 'spalaneve', 'slush-rush')
+      effectiveAbility === 'slush-rush'
     ) {
       abilityDexBonus += 2;
     }
     // ITA Corebook p. 579: Piedisvelti (Quick Feet) grants +2 Dexterity under any permanent
     // status problem and prevents the effects of Paralysis.
     const hasQuickFeetStatus =
-      hasAbility(pokemon, 'piedisvelti', 'quick-feet') &&
+      effectiveAbility === 'piedisvelti' &&
       hasPermanentStatusProblem(pokemon.statuses);
     if (hasQuickFeetStatus) {
       abilityDexBonus += 2;
@@ -284,7 +295,7 @@ export function getEffectivePhysicalAttribute(
 
   if (attr === 'strength') {
     const hasStatusAilment = hasPermanentStatusProblem(pokemon.statuses);
-    if (hasAbility(pokemon, 'guts') && hasStatusAilment) {
+    if (effectiveAbility === 'guts' && hasStatusAilment) {
       abilityBonus += 2;
     }
     if (
@@ -292,7 +303,7 @@ export function getEffectivePhysicalAttribute(
         weatherKey === 'sun' ||
         weatherKey === 'harsh-sun' ||
         weatherKey === 'harsh-sunlight') &&
-      hasAbility(pokemon, 'ritmo-doricalco', 'orichalcum-pulse')
+      effectiveAbility === 'ritmo-doricalco'
     ) {
       abilityBonus += 2;
     }
@@ -304,7 +315,7 @@ export function getEffectivePhysicalAttribute(
   } else if (attr === 'special') {
     if (
       options?.terrain === 'electric' &&
-      hasAbility(pokemon, 'motore-adronico', 'hadron-engine')
+      effectiveAbility === 'motore-adronico'
     ) {
       abilityBonus += 2;
     }
@@ -347,8 +358,21 @@ export function calculateDerivedStats(
     terrain?: TerrainId;
     ignoreDefenderAbility?: boolean;
     activeTransform?: ActiveTransformation;
+    fieldContext?: AbilityFieldContext;
+    activePokemon?: readonly (WeatherContextPokemon | null | undefined)[];
+    itemsMap?: Record<string, ItemData>;
+    masterOverride?: boolean;
   },
 ): DerivedPokemonStats {
+  const { fieldContext, effectiveWeather } = resolvePokemonFieldContext({
+    subject: pokemon,
+    activePokemon: options?.activePokemon,
+    weather: options?.weather,
+    itemsMap: options?.itemsMap,
+    masterOverride: options?.masterOverride,
+    fieldContext: options?.fieldContext,
+  });
+  const effectiveAbility = getEffectiveAbilityId(pokemon, fieldContext);
   const rankCfg = getRankConfig(pokemon.rank);
   const alphaHpBonus = pokemon.isAlpha ? 2 : 0;
   const vitaminHpBonus = finiteOr(pokemon.vitaminHpBonus);
@@ -356,7 +380,7 @@ export function calculateDerivedStats(
   const vitaminSpDefenseBonus = finiteOr(pokemon.vitaminSpDefenseBonus);
   const vitaminWillBonus = finiteOr(pokemon.vitaminWillBonus);
   const held = isHeldItemActive(pokemon)
-    ? getHeldItemEffect(pokemon.heldItem)
+    ? getHeldItemEffect(pokemon.heldItem, options?.itemsMap)
     : undefined;
   const evioliteBonus =
     held?.eviolite &&
@@ -365,8 +389,7 @@ export function calculateDerivedStats(
       : 0;
 
   const isBladeStance =
-    hasAbility(pokemon, 'accendilotta', 'stance-change') &&
-    Boolean(pokemon.bladeFormeActive);
+    effectiveAbility === 'accendilotta' && Boolean(pokemon.bladeFormeActive);
   const effectiveVitalityForDef = finiteOr(
     isBladeStance ? pokemon.attributes?.strength : pokemon.attributes?.vitality,
     1,
@@ -395,13 +418,7 @@ export function calculateDerivedStats(
     vitaminHpBonus +
     rankCfg.flatStatBonus;
 
-  const innerFocusWillBonus = hasAbility(
-    pokemon,
-    'forza-interiore',
-    'inner-focus',
-  )
-    ? 1
-    : 0;
+  const innerFocusWillBonus = effectiveAbility === 'forza-interiore' ? 1 : 0;
   const insightAttr = finiteOr(pokemon.attributes?.insight, 1);
   const maxWill =
     insightAttr +
@@ -433,7 +450,7 @@ export function calculateDerivedStats(
   const defAbility =
     !options?.ignoreDefenderAbility &&
     options?.terrain === 'grassy' &&
-    hasAbility(pokemon, 'peloderba', 'grass-pelt')
+    effectiveAbility === 'peloderba'
       ? 2
       : 0;
   // Non-stacking between moves, items, & Gigamax (Corebook p. 78-79, 616)
@@ -468,11 +485,15 @@ export function calculateDerivedStats(
   );
 
   const attrOpts = {
-    weather: options?.weather,
+    weather: effectiveWeather,
     terrain: options?.terrain,
     tailwindActive: options?.tailwindActive,
     activeTransform: options?.activeTransform,
     speciesId: species.id,
+    fieldContext,
+    activePokemon: options?.activePokemon,
+    itemsMap: options?.itemsMap,
+    masterOverride: options?.masterOverride,
   };
   const effectiveDexterity = getEffectivePhysicalAttribute(
     pokemon,

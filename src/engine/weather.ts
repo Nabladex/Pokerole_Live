@@ -76,6 +76,7 @@ export type WeatherContextPokemon = Pick<
   Partial<
     Pick<
       PokemonInstance,
+      | 'instanceId'
       | 'nickname'
       | 'currentHp'
       | 'heldItem'
@@ -91,11 +92,34 @@ export interface WeatherFieldContext {
   masterOverride?: boolean;
 }
 
+export interface ResolvePokemonFieldContextInput {
+  subject?: WeatherContextPokemon | null;
+  activePokemon?: readonly (WeatherContextPokemon | null | undefined)[];
+  weather?: WeatherId;
+  itemsMap?: Record<string, ItemData>;
+  masterOverride?: boolean;
+  fieldContext?: AbilityFieldContext;
+}
+
+export interface ResolvedPokemonFieldContext {
+  fieldContext: AbilityFieldContext | undefined;
+  effectiveWeather: WeatherId;
+  weatherContext: WeatherFieldContext;
+}
+
 function isAliveForWeatherAbility(
   pokemon?: WeatherContextPokemon | null,
 ): pokemon is WeatherContextPokemon {
   if (!pokemon) return false;
   return pokemon.currentHp === undefined || pokemon.currentHp > 0;
+}
+
+function isSameWeatherPokemon(
+  a: WeatherContextPokemon,
+  b: WeatherContextPokemon,
+): boolean {
+  if (a === b) return true;
+  return Boolean(a.instanceId && b.instanceId && a.instanceId === b.instanceId);
 }
 
 function buildWeatherAbilityFieldContext(
@@ -105,10 +129,82 @@ function buildWeatherAbilityFieldContext(
   if (!activePokemon || activePokemon.length === 0) return undefined;
   const opponents = activePokemon.filter(
     (mon): mon is WeatherContextPokemon =>
-      isAliveForWeatherAbility(mon) && mon !== subject,
+      isAliveForWeatherAbility(mon) && !isSameWeatherPokemon(mon, subject),
   );
   if (opponents.length === 0) return undefined;
   return { opponents };
+}
+
+/**
+ * Shared field-context resolver for engine and Arena callers.
+ * Returns both the subject's `AbilityFieldContext` (merging alive opposing active
+ * Pokémon with any explicit `fieldContext`) and subject-specific effective `WeatherId`
+ * via `getEffectiveWeatherForPokemon` (honoring Riparo, Antimeteo, Ombrello, and masterOverride).
+ */
+export function resolvePokemonFieldContext(
+  input: ResolvePokemonFieldContextInput,
+): ResolvedPokemonFieldContext {
+  const rawWeather = input.weather ?? input.fieldContext?.weather;
+  const masterOverride =
+    input.masterOverride ?? input.fieldContext?.masterOverride;
+  const weatherContext: WeatherFieldContext = {
+    subject: input.subject,
+    activePokemon: input.activePokemon,
+    itemsMap: input.itemsMap,
+    masterOverride,
+  };
+  const effectiveWeather = getEffectiveWeatherForPokemon(
+    rawWeather,
+    weatherContext,
+  );
+  const derivedOpponents = input.subject
+    ? buildWeatherAbilityFieldContext(input.subject, input.activePokemon)
+        ?.opponents
+    : undefined;
+  const baseContext = input.fieldContext;
+  const mergedOpponents =
+    derivedOpponents && baseContext?.opponents
+      ? [
+          ...baseContext.opponents,
+          ...derivedOpponents.filter(
+            (opp) =>
+              !baseContext.opponents!.some(
+                (existing) =>
+                  existing === opp ||
+                  (typeof existing === 'object' &&
+                    existing !== null &&
+                    typeof opp === 'object' &&
+                    opp !== null &&
+                    'instanceId' in existing &&
+                    'instanceId' in opp &&
+                    Boolean((opp as { instanceId?: string }).instanceId) &&
+                    (existing as { instanceId?: string }).instanceId ===
+                      (opp as { instanceId?: string }).instanceId),
+              ),
+          ),
+        ]
+      : (derivedOpponents ?? baseContext?.opponents);
+
+  const hasAnyFieldContext =
+    Boolean(baseContext) ||
+    Boolean(mergedOpponents && mergedOpponents.length > 0) ||
+    rawWeather !== undefined ||
+    masterOverride !== undefined;
+
+  const fieldContext: AbilityFieldContext | undefined = hasAnyFieldContext
+    ? {
+        ...(baseContext ?? {}),
+        ...(mergedOpponents ? { opponents: mergedOpponents } : {}),
+        ...(rawWeather !== undefined ? { weather: effectiveWeather } : {}),
+        ...(masterOverride !== undefined ? { masterOverride } : {}),
+      }
+    : undefined;
+
+  return {
+    fieldContext,
+    effectiveWeather,
+    weatherContext,
+  };
 }
 
 function isActivePokemonList(
