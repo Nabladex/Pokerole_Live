@@ -1939,6 +1939,21 @@ export const itMessages = {
   'arena.helpers.specialFormulaPill': '📐 Formula Speciale: {detail}',
   'arena.helpers.dynamicBonusPill': '⚡ Bonus Dinamico: {detail}',
 
+  // Arena Battle Context & Field Session
+  'arena.ctx.drain': 'Assorbimento / Conchinella',
+  'arena.ctx.painSplit1':
+    'Malcomune: {name} subisce {damage} danno neutrale ({hp} PS rimasti)',
+  'arena.ctx.painSplitN':
+    'Malcomune: {name} subisce {damage} danni neutrali ({hp} PS rimasti)',
+  'arena.field.formatHorde': 'Orda (2–5)',
+  'arena.field.formatChangedLog': 'Formato lotta impostato su {format}.',
+  'arena.field.sideAllies': 'Alleati',
+  'arena.field.sideFoes': 'Avversari',
+  'arena.field.slotAddedLog': '{name} entra nello schieramento ({side}).',
+  'arena.field.slotRemovedLog': '{name} rimosso dallo schieramento attivo.',
+  'arena.field.spendWillForPainLog':
+    '{name} spende 1 PV per ignorare 1 Penalità da Dolore per il resto della Scena ({ignored}/{penalty}).',
+
   // Contest View
   'contest.srTitle': 'Gare Pokémon',
   'contest.bannerTitle': 'Gara Pokémon • Corebook 3.0',

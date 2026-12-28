@@ -22,6 +22,11 @@ import {
   type InflictStatusOptions,
   type InflictStatusResult,
 } from '../../engine/statuses';
+import {
+  getLocalizedMoveName,
+  translate,
+  type AppLanguage,
+} from '../../i18n';
 
 export interface BattleResolutionContext {
   terrain: TerrainId;
@@ -146,10 +151,11 @@ export function resolveEffectiveMoveTypeWithContext(
 export interface ApplyMoveHealingParams {
   pokemon: PokemonInstance;
   maxHp: number;
-  move: Pick<MoveData, 'id' | 'nameIt' | 'healHp'>;
+  move: Pick<MoveData, 'id' | 'name' | 'nameIt' | 'healHp'>;
   context: Pick<BattleResolutionContext, 'weather' | 'timeOfDay' | 'masterOverride'>;
   sourceLabelIt?: string;
   isOfficialException?: boolean;
+  lang?: AppLanguage;
 }
 
 /**
@@ -162,7 +168,7 @@ export interface ApplyMoveHealingParams {
 export function applyMoveHealing(
   params: ApplyMoveHealingParams,
 ): BattleHealCapResult {
-  const { pokemon, maxHp, move, context, sourceLabelIt } = params;
+  const { pokemon, maxHp, move, context, sourceLabelIt, lang } = params;
   const requestedHealHp = resolveMoveHealAmount(move, context.weather, {
     ...(context.timeOfDay ? { timeOfDay: context.timeOfDay } : {}),
   });
@@ -175,7 +181,7 @@ export function applyMoveHealing(
     pokemon,
     maxHp,
     requestedHealHp,
-    sourceLabelIt: sourceLabelIt ?? move.nameIt,
+    sourceLabelIt: sourceLabelIt ?? getLocalizedMoveName(move, lang),
     isOfficialException,
     masterOverride: Boolean(context.masterOverride),
   });
@@ -187,6 +193,7 @@ export interface ApplyPostMoveHealingParams {
   requestedHealHp: number;
   context: Pick<BattleResolutionContext, 'masterOverride'>;
   sourceLabelIt?: string;
+  lang?: AppLanguage;
 }
 
 /**
@@ -201,7 +208,9 @@ export function applyPostMoveHealing(
     pokemon: params.pokemon,
     maxHp: params.maxHp,
     requestedHealHp: params.requestedHealHp,
-    sourceLabelIt: params.sourceLabelIt ?? 'Assorbimento / Conchinella',
+    sourceLabelIt:
+      params.sourceLabelIt ??
+      translate('arena.ctx.drain', undefined, params.lang),
     isOfficialException: false,
     masterOverride: Boolean(params.context.masterOverride),
   });
@@ -220,6 +229,7 @@ export interface ApplyPainSplitNeutralDamageResult {
 export function applyPainSplitNeutralDamage(
   defender: PokemonInstance,
   neutralDamage: number | undefined,
+  lang?: AppLanguage,
 ): ApplyPainSplitNeutralDamageResult {
   const safeDamage = Math.max(0, Math.floor(neutralDamage ?? 0));
   if (safeDamage <= 0 || defender.currentHp <= 1) {
@@ -242,8 +252,14 @@ export function applyPainSplitNeutralDamage(
       currentHp: nextHp,
     },
     appliedDamage,
-    noteIt: `Malcomune: ${defender.nickname} subisce ${appliedDamage} ${
-      appliedDamage === 1 ? 'danno neutrale' : 'danni neutrali'
-    } (${nextHp} PS rimasti)`,
+    noteIt: translate(
+      appliedDamage === 1 ? 'arena.ctx.painSplit1' : 'arena.ctx.painSplitN',
+      {
+        name: defender.nickname,
+        damage: appliedDamage,
+        hp: nextHp,
+      },
+      lang,
+    ),
   };
 }

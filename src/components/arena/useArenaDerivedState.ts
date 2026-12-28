@@ -91,11 +91,12 @@ import {
   buildNpcByPokemonIdMap,
   buildRoomCombatantByRefIdMap,
   createCombatLogEntry,
-  resolveAbilityNameIt as resolveAbilityNameItPure,
+  resolveAbilityName,
   resolveCombatantByRefPure,
   resolveTrainerEntryHpPure,
   sanitizeTwoTurnState,
 } from './helpers';
+import { compareLocalizedText, useI18n } from '../../i18n';
 import {
   computeAllyBenchCandidates,
   computeFoeBenchCandidates,
@@ -148,6 +149,7 @@ export function replaceCombatantPokemonByMode(
 }
 
 export function useArenaDerivedState(data: GameData) {
+  const { lang, dataOverlayVersion } = useI18n();
   const uiRole = useGameStore((s) => s.uiRole);
   const team = useGameStore((s) => s.team);
   const wildRoster = useGameStore((s) => s.wildRoster);
@@ -414,8 +416,15 @@ export function useArenaDerivedState(data: GameData) {
         roomCombatants,
         activeNpcRoster,
         activeNpcTrainerId: activeArena.activeNpcTrainerId,
+        lang,
       }),
-    [isLive, roomCombatants, activeNpcRoster, activeArena.activeNpcTrainerId],
+    [
+      isLive,
+      roomCombatants,
+      activeNpcRoster,
+      activeArena.activeNpcTrainerId,
+      lang,
+    ],
   );
 
   const allLocalCombatants = useMemo(() => {
@@ -445,8 +454,9 @@ export function useArenaDerivedState(data: GameData) {
         wildRoster,
         activeNpcRoster,
         trainerName: trainer.name,
+        lang,
       }),
-    [team, wildRoster, activeNpcRoster, trainer.name],
+    [team, wildRoster, activeNpcRoster, trainer.name, lang],
   );
 
   const attackerCombatant = useMemo(() => {
@@ -585,10 +595,10 @@ export function useArenaDerivedState(data: GameData) {
     () =>
       isLive && roomPlayers
         ? Object.values(roomPlayers).sort((a, b) =>
-            a.trainerName.localeCompare(b.trainerName, 'it'),
+            compareLocalizedText(a.trainerName, b.trainerName, lang),
           )
         : [],
-    [isLive, roomPlayers],
+    [isLive, roomPlayers, lang],
   );
 
   const victoryCandidate = useMemo(
@@ -607,6 +617,7 @@ export function useArenaDerivedState(data: GameData) {
         localDefender,
         localAttacker,
         lastCapturedWildInfo,
+        lang,
       }),
     [
       activeTurnTracker.entries,
@@ -622,6 +633,7 @@ export function useArenaDerivedState(data: GameData) {
       localDefender,
       localAttacker,
       lastCapturedWildInfo,
+      lang,
     ],
   );
 
@@ -1025,8 +1037,9 @@ export function useArenaDerivedState(data: GameData) {
         isLive,
         roomCombatants,
         team,
+        lang,
       }),
-    [battleSides.allActiveIds, isLive, roomCombatants, team],
+    [battleSides.allActiveIds, isLive, roomCombatants, team, lang],
   );
 
   const foeBenchCandidates = useMemo(
@@ -1038,6 +1051,7 @@ export function useArenaDerivedState(data: GameData) {
         wildRoster,
         activeNpcRoster,
         activeNpcTrainerId: activeArena.activeNpcTrainerId,
+        lang,
       }),
     [
       battleSides.allActiveIds,
@@ -1046,6 +1060,7 @@ export function useArenaDerivedState(data: GameData) {
       wildRoster,
       activeNpcRoster,
       activeArena.activeNpcTrainerId,
+      lang,
     ],
   );
 
@@ -1063,8 +1078,11 @@ export function useArenaDerivedState(data: GameData) {
   );
 
   const resolveAbilityNameIt = useCallback(
-    (abilityId: string): string => resolveAbilityNameItPure(data, abilityId),
-    [data],
+    (abilityId: string): string => {
+      void dataOverlayVersion;
+      return resolveAbilityName(data, abilityId, lang);
+    },
+    [data, lang, dataOverlayVersion],
   );
 
   const attackerDerived = useMemo(() => {
@@ -1126,7 +1144,8 @@ export function useArenaDerivedState(data: GameData) {
     kind: CombatLogEntry['kind'],
     text: string,
     suffix = '',
-  ): CombatLogEntry => createCombatLogEntry(activeArena.round, kind, text, suffix);
+  ): CombatLogEntry =>
+    createCombatLogEntry(activeArena.round, kind, text, suffix, lang);
 
   const commitHitResolutionUnified = async (
     payload: CombatHitResolutionPayload,
