@@ -280,6 +280,7 @@ export interface BattlefieldState extends MasterBattleOptions {
   zMoveUsedByTrainerId?: Record<string, boolean>;
   trickRoomActive?: boolean;
   weatherRoundsLeft?: number;
+  extremeWeatherOwnerId?: string | null;
   terrainRoundsLeft?: number;
   grassyTerrainOwnerSide?: 'attacker' | 'defender';
   screenRoundsLeft?: {

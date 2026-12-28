@@ -1,9 +1,10 @@
 import { describe, expect, it } from 'vitest';
 import { normalizeTrainer } from '../../engine';
-import type { BattlefieldState } from '../../types';
+import type { BattlefieldState, PokemonInstance } from '../../types';
 import {
   buildRoomInviteUrl,
   buildUniquePokemonInstanceId,
+  collectActiveArenaCombatants,
   createClearedBattlefield,
   extractRoomInviteCode,
   extractTrainerSheetFromTrainer,
@@ -11,6 +12,7 @@ import {
   makeLocalLogEntry,
   sanitizeFiniteInt,
   sanitizePositiveInt,
+  type RoomCombatant,
 } from './shared';
 
 describe('roomHelpers/shared', () => {
@@ -153,6 +155,7 @@ describe('roomHelpers/shared', () => {
         zMoveUsedInBattle: true,
         zMoveUsedByTrainerId: { 'player-1': true },
         weatherRoundsLeft: 3,
+        extremeWeatherOwnerId: 'p1:groudon-1',
         terrainRoundsLeft: 4,
         screenRoundsLeft: { attacker: { reflect: 2 } },
         attackerTailwindRounds: 2,
@@ -172,12 +175,100 @@ describe('roomHelpers/shared', () => {
       expect('zMoveUsedInBattle' in cleared).toBe(false);
       expect('zMoveUsedByTrainerId' in cleared).toBe(false);
       expect('weatherRoundsLeft' in cleared).toBe(false);
+      expect('extremeWeatherOwnerId' in cleared).toBe(false);
       expect('terrainRoundsLeft' in cleared).toBe(false);
       expect('screenRoundsLeft' in cleared).toBe(false);
       expect('trickRoomActive' in cleared).toBe(false);
       expect(cleared.terrain).toBe('none');
       expect(cleared.attackerMustRecharge).toBe(false);
       expect(cleared.defenderMustRecharge).toBe(false);
+    });
+  });
+
+  describe('collectActiveArenaCombatants', () => {
+    const makeMon = (instanceId: string, currentHp = 5): PokemonInstance =>
+      ({
+        instanceId,
+        speciesId: 'pikachu',
+        nickname: instanceId,
+        currentHp,
+      }) as PokemonInstance;
+
+    const makeCombatant = (
+      ownerId: string,
+      mon: PokemonInstance,
+    ): RoomCombatant => ({
+      refId: `${ownerId}:${mon.instanceId}`,
+      ownerId,
+      ownerName: ownerId,
+      isLocalOwner: false,
+      pokemon: mon,
+    });
+
+    it('collects only active arena slots across primary, side, and extra arrays while excluding bench and inactive wild entries', () => {
+      const atk = makeMon('atk-1', 5);
+      const def = makeMon('def-1', 5);
+      const ally2 = makeMon('ally-2', 5);
+      const foe2 = makeMon('foe-2', 0);
+      const extraAtk = makeMon('extra-atk', 4);
+      const extraDef = makeMon('extra-def', 3);
+      const benched = makeMon('bench-1', 6);
+      const inactiveWild = makeMon('wild-inactive', 6);
+
+      const combatants: RoomCombatant[] = [
+        makeCombatant('p1', atk),
+        makeCombatant('p1', ally2),
+        makeCombatant('p1', extraAtk),
+        makeCombatant('p1', benched),
+        makeCombatant('wild', def),
+        makeCombatant('wild', foe2),
+        makeCombatant('wild', extraDef),
+        makeCombatant('wild', inactiveWild),
+      ];
+
+      const arena = {
+        attackerId: 'p1:atk-1',
+        defenderId: 'wild:def-1',
+        battlefield: {
+          terrain: 'none' as const,
+          attackerHazards: [],
+          defenderHazards: [],
+          attackerScreens: [],
+          defenderScreens: [],
+          allySideIds: ['p1:atk-1', 'p1:ally-2'],
+          foeSideIds: ['wild:def-1', 'wild:foe-2'],
+          extraAttackerIds: ['p1:extra-atk'],
+          extraDefenderIds: ['wild:extra-def'],
+        },
+      };
+
+      const allActive = collectActiveArenaCombatants(arena, combatants);
+      expect(allActive.map((c) => c.refId)).toEqual([
+        'p1:atk-1',
+        'wild:def-1',
+        'p1:ally-2',
+        'wild:foe-2',
+        'p1:extra-atk',
+        'wild:extra-def',
+      ]);
+
+      const livingWithOverrides = collectActiveArenaCombatants(arena, combatants, {
+        updatedPokemons: [
+          { ...atk, currentHp: 0 },
+          { ...foe2, currentHp: 2 },
+        ],
+        excludeRefIds: new Set(['p1:extra-atk']),
+        livingOnly: true,
+      });
+      expect(livingWithOverrides.map((c) => c.refId)).toEqual([
+        'wild:def-1',
+        'p1:ally-2',
+        'wild:foe-2',
+        'wild:extra-def',
+      ]);
+      expect(
+        livingWithOverrides.find((c) => c.refId === 'wild:foe-2')?.pokemon.currentHp,
+      ).toBe(2);
     });
   });
 

@@ -502,6 +502,53 @@ export function resolveRoomCombatant(
   return combatants.find((c) => c.pokemon.instanceId === refId) ?? null;
 }
 
+export interface ActiveArenaCombatantEntry {
+  refId: string;
+  pokemon: PokemonInstance;
+}
+
+export function collectActiveArenaCombatants(
+  arena: Pick<ArenaState, 'attackerId' | 'defenderId' | 'battlefield'>,
+  combatants: RoomCombatant[],
+  options?: {
+    updatedPokemons?: readonly PokemonInstance[];
+    excludeRefIds?: ReadonlySet<string>;
+    livingOnly?: boolean;
+  },
+): ActiveArenaCombatantEntry[] {
+  const bf = arena.battlefield;
+  const ids = new Set<string>();
+  const add = (id?: string | null) => {
+    if (id && !options?.excludeRefIds?.has(id)) ids.add(id);
+  };
+  add(arena.attackerId);
+  add(arena.defenderId);
+  for (const list of [
+    bf?.allySideIds,
+    bf?.foeSideIds,
+    bf?.extraAttackerIds,
+    bf?.extraDefenderIds,
+  ]) {
+    if (list) for (const id of list) add(id);
+  }
+  const byId = new Map<string, PokemonInstance>();
+  if (options?.updatedPokemons) {
+    for (const p of options.updatedPokemons) byId.set(p.instanceId, p);
+  }
+  const out: ActiveArenaCombatantEntry[] = [];
+  const seen = new Set<string>();
+  for (const refId of ids) {
+    const base = resolveRoomCombatant(combatants, refId)?.pokemon;
+    const instId = base?.instanceId ?? parseCombatantRef(refId)?.instanceId ?? refId;
+    const mon = byId.get(instId) ?? base;
+    if (!mon || seen.has(mon.instanceId)) continue;
+    if (options?.livingOnly && mon.currentHp <= 0) continue;
+    seen.add(mon.instanceId);
+    out.push({ refId, pokemon: mon });
+  }
+  return out;
+}
+
 export const DEFAULT_MASTER_BATTLE_OPTIONS: Required<MasterBattleOptions> = {
   allowFreeTransformations: false,
   dynamaxSpotActive: false,
@@ -615,7 +662,7 @@ export function createClearedBattlefield(
     ballFetchTriggeredByRefIds: [],
   };
   const record = cleaned as unknown as Record<string, unknown>;
-  for (const k of 'attackerTransform defenderTransform transformsByRefId mustRechargeByRefId dynamaxUsedInBattle dynamaxUsedByTrainerId teraUsedInBattle teraUsedByTrainerId zMoveUsedInBattle zMoveUsedByTrainerId attackerCover defenderCover envChallenge weatherRoundsLeft terrainRoundsLeft grassyTerrainOwnerSide screenRoundsLeft attackerTailwindRounds defenderTailwindRounds trickRoomActive'.split(' ')) {
+  for (const k of 'attackerTransform defenderTransform transformsByRefId mustRechargeByRefId dynamaxUsedInBattle dynamaxUsedByTrainerId teraUsedInBattle teraUsedByTrainerId zMoveUsedInBattle zMoveUsedByTrainerId attackerCover defenderCover envChallenge weatherRoundsLeft extremeWeatherOwnerId terrainRoundsLeft grassyTerrainOwnerSide screenRoundsLeft attackerTailwindRounds defenderTailwindRounds trickRoomActive'.split(' ')) {
     delete record[k];
   }
   return cleaned;

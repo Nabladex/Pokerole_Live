@@ -14582,6 +14582,369 @@ describe('Fold liveBattlePatch and multi-target weather into combat hit transact
     ).toBe(false);
   });
 
+  it('applyMultiTargetCombatHitInRoomDoc ignores benched Air Lock and benched Neutralizing Gas when checking weather overwrites', () => {
+    const atk = makeDummyPokemon('atk-w-1', 'Politoed', 6);
+    const benchedAirLock: PokemonInstance = {
+      ...makeDummyPokemon('bench-ray', 'Rayquaza', 8),
+      abilityId: 'riparo',
+    };
+    const activeFoe = makeDummyPokemon('wild-w-1', 'Zubat', 5);
+    const doc = buildFreshRoomDocument({
+      roomCode: 'WISO',
+      hostId: 'host-1',
+      trainerName: 'Master',
+      trainerRank: 'master',
+      defenseMode: 'videogame',
+      patchId: 'init-wiso',
+      now: 1000,
+    });
+    doc.weather = 'none';
+    doc.players['host-1'].team = [atk, benchedAirLock];
+    doc.wildRoster = [activeFoe];
+    doc.arena = {
+      ...doc.arena,
+      attackerId: 'host-1:atk-w-1',
+      defenderId: 'wild:wild-w-1',
+      battleStatus: 'active',
+      battlefield: {
+        ...doc.arena.battlefield!,
+        allySideIds: ['host-1:atk-w-1'],
+        foeSideIds: ['wild:wild-w-1'],
+      },
+    };
+
+    // Benched Air Lock must NOT block setting rain
+    const allowedRes = applyMultiTargetCombatHitInRoomDoc(
+      doc,
+      {
+        attackerRefId: 'host-1:atk-w-1',
+        updatedAttacker: atk,
+        targetResolutions: [
+          {
+            targetRefId: 'wild:wild-w-1',
+            updatedPokemon: { ...activeFoe, currentHp: 3 },
+            damageDealt: 2,
+            koTriggered: false,
+          },
+        ],
+        logEntries: [],
+        weather: 'rain',
+      },
+      'patch_wiso_1',
+      9201,
+    );
+    expect(allowedRes.firestoreFields.weather).toBe('rain');
+    expect(hasUndefinedDeep(allowedRes.firestoreFields)).toBe(false);
+
+    // Active Air Lock MUST block setting rain even when Neutralizing Gas is on the bench
+    const activeAirLock: PokemonInstance = {
+      ...makeDummyPokemon('wild-ray', 'Rayquaza', 8),
+      abilityId: 'riparo',
+    };
+    const benchedGas: PokemonInstance = {
+      ...makeDummyPokemon('bench-gas', 'Weezing', 6),
+      abilityId: 'gas-reagente',
+    };
+    const doc2 = buildFreshRoomDocument({
+      roomCode: 'WIS2',
+      hostId: 'host-1',
+      trainerName: 'Master',
+      trainerRank: 'master',
+      defenseMode: 'videogame',
+      patchId: 'init-wis2',
+      now: 1000,
+    });
+    doc2.weather = 'none';
+    doc2.players['host-1'].team = [atk, benchedGas];
+    doc2.wildRoster = [activeAirLock];
+    doc2.arena = {
+      ...doc2.arena,
+      attackerId: 'host-1:atk-w-1',
+      defenderId: 'wild:wild-ray',
+      battleStatus: 'active',
+      battlefield: {
+        ...doc2.arena.battlefield!,
+        allySideIds: ['host-1:atk-w-1'],
+        foeSideIds: ['wild:wild-ray'],
+      },
+    };
+
+    const blockedRes = applyMultiTargetCombatHitInRoomDoc(
+      doc2,
+      {
+        attackerRefId: 'host-1:atk-w-1',
+        updatedAttacker: atk,
+        targetResolutions: [
+          {
+            targetRefId: 'wild:wild-ray',
+            updatedPokemon: { ...activeAirLock, currentHp: 5 },
+            damageDealt: 3,
+            koTriggered: false,
+          },
+        ],
+        logEntries: [],
+        weather: 'rain',
+      },
+      'patch_wiso_2',
+      9202,
+    );
+    expect('weather' in blockedRes.firestoreFields).toBe(false);
+    expect(
+      blockedRes.nextArena.combatLog.some(
+        (entry) => entry.kind === 'status' && entry.text.includes('Riparo'),
+      ),
+    ).toBe(true);
+  });
+
+  it('applyMultiTargetCombatHitInRoomDoc clears extreme weather when setter faints and transfers ownership when another active living setter remains', () => {
+    const atk = makeDummyPokemon('atk-ew-1', 'Garchomp', 8);
+    const groudon1: PokemonInstance = {
+      ...makeDummyPokemon('groudon-1', 'Groudon', 8),
+      abilityId: 'terra-estrema',
+    };
+    const groudon2: PokemonInstance = {
+      ...makeDummyPokemon('groudon-2', 'Groudon', 8),
+      abilityId: 'terra-estrema',
+    };
+    const benchedGroudon: PokemonInstance = {
+      ...makeDummyPokemon('groudon-bench', 'Groudon', 8),
+      abilityId: 'terra-estrema',
+    };
+
+    // Case 1: Only active setter faints; benched setter must NOT keep extreme weather active
+    const clearDoc = buildFreshRoomDocument({
+      roomCode: 'EW01',
+      hostId: 'host-1',
+      trainerName: 'Master',
+      trainerRank: 'master',
+      defenseMode: 'videogame',
+      patchId: 'init-ew-1',
+      now: 1000,
+    });
+    clearDoc.weather = 'harsh-sunlight';
+    clearDoc.players['host-1'].team = [atk, benchedGroudon];
+    clearDoc.wildRoster = [groudon1];
+    clearDoc.arena = {
+      ...clearDoc.arena,
+      attackerId: 'host-1:atk-ew-1',
+      defenderId: 'wild:groudon-1',
+      battleStatus: 'active',
+      battlefield: {
+        ...clearDoc.arena.battlefield!,
+        allySideIds: ['host-1:atk-ew-1'],
+        foeSideIds: ['wild:groudon-1'],
+        weatherRoundsLeft: 4,
+        extremeWeatherOwnerId: 'wild:groudon-1',
+      },
+    };
+
+    const cleared = applyMultiTargetCombatHitInRoomDoc(
+      clearDoc,
+      {
+        attackerRefId: 'host-1:atk-ew-1',
+        updatedAttacker: atk,
+        targetResolutions: [
+          {
+            targetRefId: 'wild:groudon-1',
+            updatedPokemon: { ...groudon1, currentHp: 0 },
+            damageDealt: 8,
+            koTriggered: true,
+          },
+        ],
+        logEntries: [],
+      },
+      'patch_ew_1',
+      9301,
+    );
+    expect(hasUndefinedDeep(cleared.firestoreFields)).toBe(false);
+    expect(cleared.firestoreFields.weather).toBe('none');
+    expect(cleared.nextArena.battlefield?.extremeWeatherOwnerId).toBeNull();
+    expect(cleared.nextArena.battlefield?.weatherRoundsLeft).toBe(0);
+    expect(
+      cleared.nextArena.combatLog.some(
+        (entry) => entry.kind === 'status' && entry.text.includes('Groudon'),
+      ),
+    ).toBe(true);
+
+    // Case 2: Active living co-setter remains on the field -> transfers ownership
+    const transferDoc = buildFreshRoomDocument({
+      roomCode: 'EW02',
+      hostId: 'host-1',
+      trainerName: 'Master',
+      trainerRank: 'master',
+      defenseMode: 'videogame',
+      patchId: 'init-ew-2',
+      now: 1000,
+    });
+    transferDoc.weather = 'harsh-sunlight';
+    transferDoc.players['host-1'].team = [atk];
+    transferDoc.wildRoster = [groudon1, groudon2];
+    transferDoc.arena = {
+      ...transferDoc.arena,
+      attackerId: 'host-1:atk-ew-1',
+      defenderId: 'wild:groudon-1',
+      battleStatus: 'active',
+      battlefield: {
+        ...transferDoc.arena.battlefield!,
+        battleFormat: '2v2',
+        allySideIds: ['host-1:atk-ew-1'],
+        foeSideIds: ['wild:groudon-1', 'wild:groudon-2'],
+        weatherRoundsLeft: 4,
+        extremeWeatherOwnerId: 'wild:groudon-1',
+      },
+    };
+
+    const transferred = applyMultiTargetCombatHitInRoomDoc(
+      transferDoc,
+      {
+        attackerRefId: 'host-1:atk-ew-1',
+        updatedAttacker: atk,
+        targetResolutions: [
+          {
+            targetRefId: 'wild:groudon-1',
+            updatedPokemon: { ...groudon1, currentHp: 0 },
+            damageDealt: 8,
+            koTriggered: true,
+          },
+          {
+            targetRefId: 'wild:groudon-2',
+            updatedPokemon: { ...groudon2, currentHp: 4 },
+            damageDealt: 4,
+            koTriggered: false,
+          },
+        ],
+        logEntries: [],
+      },
+      'patch_ew_2',
+      9302,
+    );
+    expect(hasUndefinedDeep(transferred.firestoreFields)).toBe(false);
+    expect('weather' in transferred.firestoreFields).toBe(false);
+    expect(transferred.nextArena.battlefield?.extremeWeatherOwnerId).toBe(
+      'wild:groudon-2',
+    );
+  });
+
+  it('deployMultiKoReplacementsInRoomDoc clears extreme weather when setter leaves and transfers ownership when another active living setter remains', () => {
+    const atk = makeDummyPokemon('atk-mko-ew', 'Pikachu', 6);
+    const kyogre: PokemonInstance = {
+      ...makeDummyPokemon('kyogre-1', 'Kyogre', 0),
+      abilityId: 'mare-primordiale',
+    };
+    const replacementZubat = makeDummyPokemon('zubat-rep', 'Zubat', 5);
+
+    // Case 1: Setter replaced by non-setter -> clears extreme weather and logs status
+    const clearDoc = buildFreshRoomDocument({
+      roomCode: 'MKE1',
+      hostId: 'host-1',
+      trainerName: 'Master',
+      trainerRank: 'master',
+      defenseMode: 'videogame',
+      patchId: 'init-mke-1',
+      now: 1000,
+    });
+    clearDoc.weather = 'heavy-rain';
+    clearDoc.players['host-1'].team = [atk];
+    clearDoc.wildRoster = [kyogre, replacementZubat];
+    clearDoc.arena = {
+      ...clearDoc.arena,
+      attackerId: 'host-1:atk-mko-ew',
+      defenderId: 'wild:kyogre-1',
+      battleStatus: 'active',
+      battlefield: {
+        ...clearDoc.arena.battlefield!,
+        allySideIds: ['host-1:atk-mko-ew'],
+        foeSideIds: ['wild:kyogre-1'],
+        weatherRoundsLeft: 4,
+        extremeWeatherOwnerId: 'wild:kyogre-1',
+      },
+    };
+
+    const cleared = deployMultiKoReplacementsInRoomDoc(
+      clearDoc,
+      {
+        replacements: [
+          {
+            side: 'foe',
+            replacedRefId: 'wild:kyogre-1',
+            replacementRefId: 'wild:zubat-rep',
+            replacementDisplayName: 'Zubat',
+            replacementBaseInitiative: 4,
+          },
+        ],
+      },
+      'patch_mke_1',
+      9401,
+    );
+    expect(hasUndefinedDeep(cleared.firestoreFields)).toBe(false);
+    expect(cleared.firestoreFields.weather).toBe('none');
+    expect(cleared.nextArena.battlefield?.extremeWeatherOwnerId).toBeNull();
+    expect(cleared.nextArena.battlefield?.weatherRoundsLeft).toBe(0);
+    expect(
+      cleared.nextArena.combatLog.some(
+        (entry) => entry.kind === 'status' && entry.text.includes('Kyogre'),
+      ),
+    ).toBe(true);
+
+    // Case 2: Another active living setter remains on the field -> transfers ownership
+    const ray1: PokemonInstance = {
+      ...makeDummyPokemon('ray-1', 'Rayquaza', 0),
+      abilityId: 'flusso-delta',
+    };
+    const ray2: PokemonInstance = {
+      ...makeDummyPokemon('ray-2', 'Rayquaza', 6),
+      abilityId: 'flusso-delta',
+    };
+    const transferDoc = buildFreshRoomDocument({
+      roomCode: 'MKE2',
+      hostId: 'host-1',
+      trainerName: 'Master',
+      trainerRank: 'master',
+      defenseMode: 'videogame',
+      patchId: 'init-mke-2',
+      now: 1000,
+    });
+    transferDoc.weather = 'strong-winds';
+    transferDoc.players['host-1'].team = [atk];
+    transferDoc.wildRoster = [ray1, ray2, replacementZubat];
+    transferDoc.arena = {
+      ...transferDoc.arena,
+      attackerId: 'host-1:atk-mko-ew',
+      defenderId: 'wild:ray-1',
+      battleStatus: 'active',
+      battlefield: {
+        ...transferDoc.arena.battlefield!,
+        battleFormat: '2v2',
+        allySideIds: ['host-1:atk-mko-ew'],
+        foeSideIds: ['wild:ray-1', 'wild:ray-2'],
+        weatherRoundsLeft: 4,
+        extremeWeatherOwnerId: 'wild:ray-1',
+      },
+    };
+
+    const transferred = deployMultiKoReplacementsInRoomDoc(
+      transferDoc,
+      {
+        replacements: [
+          {
+            side: 'foe',
+            replacedRefId: 'wild:ray-1',
+            replacementRefId: 'wild:zubat-rep',
+            replacementDisplayName: 'Zubat',
+            replacementBaseInitiative: 4,
+          },
+        ],
+      },
+      'patch_mke_2',
+      9402,
+    );
+    expect(hasUndefinedDeep(transferred.firestoreFields)).toBe(false);
+    expect('weather' in transferred.firestoreFields).toBe(false);
+    expect(transferred.nextArena.battlefield?.extremeWeatherOwnerId).toBe(
+      'wild:ray-2',
+    );
+  });
+
   it('commitRoomCombatHitResolution and commitRoomMultiTargetCombatHit default lastActorName and complete in a single transaction without updateDoc', async () => {
     const originalRoomState = useRoomStore.getState();
     const originalGameState = useGameStore.getState();
