@@ -1,6 +1,58 @@
+import {
+  formatLocalizedNumber,
+  getLocalizedItemName,
+  useI18n,
+  type AppLanguage,
+  type TranslationKey,
+  type TranslationParams,
+} from '../../i18n';
 import { DEFAULT_ROOM_PLAYER_MONEY } from '../../services/roomHelpers';
 import { RefreshCw } from 'lucide-react';
 import type { MasterTabCtx } from './useMasterTabController';
+
+function localizeTradeError(
+  errorIt: string | undefined,
+  fallback: string,
+  lang: AppLanguage,
+  t: (key: TranslationKey, params?: TranslationParams) => string,
+): string {
+  if (!errorIt) return fallback;
+  if (lang === 'it') return errorIt;
+  if (errorIt === 'Stanza non trovata.') {
+    return t('master.players.trade.errRoomNotFound');
+  }
+  if (errorIt === 'Seleziona due partecipanti diversi.') {
+    return t('master.players.trade.errSameParticipants');
+  }
+  if (errorIt === 'Inserisci un importo valido maggiore di ₽0.') {
+    return t('master.players.trade.errInvalidMoney');
+  }
+  if (errorIt === 'Inserisci una quantità valida (almeno 1).') {
+    return t('master.players.trade.errInvalidQty');
+  }
+  if (errorIt === 'ID oggetto non valido.') {
+    return t('master.players.trade.errInvalidItemId');
+  }
+  const fundsMatch = errorIt.match(
+    /^(.+) non ha abbastanza Pokédollari \(disp\.: ₽(\d+)\)\.$/,
+  );
+  if (fundsMatch?.[1] && fundsMatch[2]) {
+    return t('master.players.trade.errInsufficientFunds', {
+      trainer: fundsMatch[1],
+      available: formatLocalizedNumber(Number(fundsMatch[2]), undefined, lang),
+    });
+  }
+  const itemsMatch = errorIt.match(
+    /^(.+) non possiede abbastanza unità \(disp\.: (\d+)\)\.$/,
+  );
+  if (itemsMatch?.[1] && itemsMatch[2]) {
+    return t('master.players.trade.errInsufficientItems', {
+      trainer: itemsMatch[1],
+      available: formatLocalizedNumber(Number(itemsMatch[2]), undefined, lang),
+    });
+  }
+  return errorIt;
+}
 
 export type LiveTradeSectionProps = Pick<
   MasterTabCtx,
@@ -56,6 +108,8 @@ export function LiveTradeSection({
   tradeRoomPokemon,
   tradeToId,
 }: LiveTradeSectionProps) {
+  const { t, lang } = useI18n();
+
   return (
     <>
       {/* Scambio Pokédollari, Oggetti & Pokémon nella Stanza Live */}
@@ -63,7 +117,7 @@ export function LiveTradeSection({
         <section className="space-y-3 rounded-2xl border border-[var(--pr-border)] bg-[var(--pr-surface)] p-4">
           <h2 className="font-display flex items-center gap-2 text-sm font-bold text-[var(--pr-text)]">
             <RefreshCw className="h-4 w-4 text-[var(--pr-accent-sky)]" aria-hidden="true" />
-            Trasferimenti Rapidi (₽ &amp; Oggetti) e Scambio Pokémon nella Stanza Live
+            {t('master.players.trade.title')}
           </h2>
 
           {(() => {
@@ -90,34 +144,40 @@ export function LiveTradeSection({
                 {/* Selettore condiviso Da -> A */}
                 <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
                   <select
-                    aria-label="Da Giocatore"
+                    aria-label={t('master.players.trade.fromPlayerAria')}
                     value={pA.playerId}
                     onChange={(e) => setTradeFromId(e.target.value)}
                     className="rounded-lg border border-[var(--pr-border-strong)] bg-[var(--pr-surface-inset)] px-2.5 py-1.5 text-xs text-[var(--pr-text)]"
                   >
                     {players.map((p) => (
                       <option key={p.playerId} value={p.playerId}>
-                        Da: {p.trainerName} (₽
-                        {(p.money ?? DEFAULT_ROOM_PLAYER_MONEY).toLocaleString(
-                          'it-IT',
-                        )}
-                        )
+                        {t('master.players.trade.fromOption', {
+                          trainer: p.trainerName,
+                          money: formatLocalizedNumber(
+                            p.money ?? DEFAULT_ROOM_PLAYER_MONEY,
+                            undefined,
+                            lang,
+                          ),
+                        })}
                       </option>
                     ))}
                   </select>
                   <select
-                    aria-label="A Giocatore"
+                    aria-label={t('master.players.trade.toPlayerAria')}
                     value={pB.playerId}
                     onChange={(e) => setTradeToId(e.target.value)}
                     className="rounded-lg border border-[var(--pr-border-strong)] bg-[var(--pr-surface-inset)] px-2.5 py-1.5 text-xs text-[var(--pr-text)]"
                   >
                     {players.map((p) => (
                       <option key={p.playerId} value={p.playerId}>
-                        A: {p.trainerName} (₽
-                        {(p.money ?? DEFAULT_ROOM_PLAYER_MONEY).toLocaleString(
-                          'it-IT',
-                        )}
-                        )
+                        {t('master.players.trade.toOption', {
+                          trainer: p.trainerName,
+                          money: formatLocalizedNumber(
+                            p.money ?? DEFAULT_ROOM_PLAYER_MONEY,
+                            undefined,
+                            lang,
+                          ),
+                        })}
                       </option>
                     ))}
                   </select>
@@ -128,7 +188,7 @@ export function LiveTradeSection({
                     role="alert"
                     className="rounded-lg border border-[var(--pr-accent-gold)]/45 bg-[var(--pr-chip-gold-bg)] px-3 py-1.5 text-xs font-semibold text-[var(--pr-accent-gold-text)]"
                   >
-                    Seleziona due giocatori diversi per effettuare un trasferimento o uno scambio.
+                    {t('master.players.trade.samePlayerAlert')}
                   </p>
                 )}
 
@@ -136,9 +196,10 @@ export function LiveTradeSection({
                   {/* Trasferisci Pokédollari */}
                   <div className="space-y-2 rounded-xl border border-[var(--pr-border)] bg-[var(--pr-surface-inset)] p-3">
                     <div className="flex items-center justify-between text-[11px] font-bold uppercase tracking-wider text-[var(--pr-text-muted)]">
-                      <span>Trasferisci ₽</span>
+                      <span>{t('master.players.trade.transferMoneyTitle')}</span>
                       <span className="font-mono-num text-[var(--pr-accent-gold)]">
-                        ₽{pAMoney} → ₽{pBMoney}
+                        ₽{formatLocalizedNumber(pAMoney, undefined, lang)} → ₽
+                        {formatLocalizedNumber(pBMoney, undefined, lang)}
                       </span>
                     </div>
                     <div className="flex gap-1.5">
@@ -152,7 +213,7 @@ export function LiveTradeSection({
                             Math.max(1, Math.trunc(Number(e.target.value) || 1)),
                           )
                         }
-                        aria-label="Importo Pokédollari da trasferire"
+                        aria-label={t('master.players.trade.moneyAmountAria')}
                         className="font-mono-num min-w-0 flex-1 rounded-lg border border-[var(--pr-border-strong)] bg-[var(--pr-surface)] px-2 py-1 text-xs text-[var(--pr-text)]"
                       />
                       <button
@@ -169,13 +230,28 @@ export function LiveTradeSection({
                               tradeMoneyAmount,
                             );
                             if (res.ok) {
-                              const msg = `💸 Trasferimento: ${pA.trainerName} invia ₽${tradeMoneyAmount.toLocaleString('it-IT')} a ${pB.trainerName}.`;
+                              const msg = t(
+                                'master.players.trade.moneySuccessLog',
+                                {
+                                  from: pA.trainerName,
+                                  amount: formatLocalizedNumber(
+                                    tradeMoneyAmount,
+                                    undefined,
+                                    lang,
+                                  ),
+                                  to: pB.trainerName,
+                                },
+                              );
                               showMasterToast(msg);
                               void appendRoomLog('info', msg);
                             } else {
                               showMasterToast(
-                                res.errorIt ??
-                                  'Trasferimento Pokédollari fallito.',
+                                localizeTradeError(
+                                  res.errorIt,
+                                  t('master.players.trade.moneyFailed'),
+                                  lang,
+                                  t,
+                                ),
                                 'error',
                               );
                             }
@@ -183,7 +259,7 @@ export function LiveTradeSection({
                         }}
                         className="pr-btn-compact rounded-lg bg-[var(--pr-chip-gold-bg)] px-3 py-1 text-xs font-bold text-[var(--pr-accent-gold-text)] hover:bg-[var(--pr-accent-gold)]/25 disabled:cursor-not-allowed disabled:opacity-40"
                       >
-                        Invia ₽
+                        {t('master.players.trade.sendMoneyBtn')}
                       </button>
                     </div>
                   </div>
@@ -191,18 +267,21 @@ export function LiveTradeSection({
                   {/* Trasferisci Oggetti con quantità */}
                   <div className="space-y-2 rounded-xl border border-[var(--pr-border)] bg-[var(--pr-surface-inset)] p-3">
                     <div className="text-[11px] font-bold uppercase tracking-wider text-[var(--pr-text-muted)]">
-                      Trasferisci Oggetti (qty)
+                      {t('master.players.trade.transferItemsTitle')}
                     </div>
                     <div className="flex gap-1.5">
                       <select
-                        aria-label="Oggetto da scambiare"
+                        aria-label={t('master.players.trade.itemSelectAria')}
                         value={tradeItemId}
                         onChange={(e) => setTradeItemId(e.target.value)}
                         className="min-h-6 min-w-0 flex-1 rounded-lg border border-[var(--pr-border-strong)] bg-[var(--pr-surface)] px-2 py-1 text-xs text-[var(--pr-text)]"
                       >
                         {data.items.map((it) => (
                           <option key={it.id} value={it.id}>
-                            {it.nameIt} (disp.: {pA.inventory?.[it.id] ?? 0})
+                            {t('master.players.trade.itemOption', {
+                              item: getLocalizedItemName(it, lang),
+                              available: pA.inventory?.[it.id] ?? 0,
+                            })}
                           </option>
                         ))}
                       </select>
@@ -219,7 +298,7 @@ export function LiveTradeSection({
                             ),
                           )
                         }
-                        aria-label="Quantità oggetto da trasferire"
+                        aria-label={t('master.players.trade.itemQtyAria')}
                         className="font-mono-num w-14 rounded-lg border border-[var(--pr-border-strong)] bg-[var(--pr-surface)] px-2 py-1 text-xs text-[var(--pr-text)]"
                       />
                       <button
@@ -238,14 +317,29 @@ export function LiveTradeSection({
                             );
                             if (res.ok) {
                               const itemName =
-                                data.itemsMap[tradeItemId]?.nameIt ??
-                                tradeItemId;
-                              const msg = `🎒 Scambio: ${pA.trainerName} passa ${tradeItemQty}× ${itemName} a ${pB.trainerName}.`;
+                                getLocalizedItemName(
+                                  data.itemsMap[tradeItemId],
+                                  lang,
+                                ) || tradeItemId;
+                              const msg = t(
+                                'master.players.trade.itemSuccessLog',
+                                {
+                                  from: pA.trainerName,
+                                  qty: tradeItemQty,
+                                  item: itemName,
+                                  to: pB.trainerName,
+                                },
+                              );
                               showMasterToast(msg);
                               void appendRoomLog('info', msg);
                             } else {
                               showMasterToast(
-                                res.errorIt ?? 'Scambio fallito.',
+                                localizeTradeError(
+                                  res.errorIt,
+                                  t('master.players.trade.itemFailed'),
+                                  lang,
+                                  t,
+                                ),
                                 'error',
                               );
                             }
@@ -261,18 +355,18 @@ export function LiveTradeSection({
                   {/* Scambio Pokémon */}
                   <div className="space-y-2 rounded-xl border border-[var(--pr-border)] bg-[var(--pr-surface-inset)] p-3">
                     <div className="text-[11px] font-bold uppercase tracking-wider text-[var(--pr-text-muted)]">
-                      Scambia Pokémon (con check Evoluzione da Scambio)
+                      {t('master.players.trade.tradePokemonTitle')}
                     </div>
                   <div className="grid grid-cols-2 gap-1.5">
                     <select
-                      aria-label="Pokémon Giocatore A"
+                      aria-label={t('master.players.trade.pokemonAAria')}
                       value={pkmnA?.instanceId ?? ''}
                       onChange={(e) => setTradePkmnAId(e.target.value)}
                       className="min-h-6 rounded-lg border border-[var(--pr-border-strong)] bg-[var(--pr-surface)] px-2 py-1 text-xs text-[var(--pr-text)]"
                     >
                       {pATeam.length === 0 ? (
                         <option value="" disabled>
-                          — Nessun Pokémon in squadra —
+                          {t('master.players.trade.noPokemonOption')}
                         </option>
                       ) : (
                         pATeam.map((pk) => (
@@ -283,14 +377,14 @@ export function LiveTradeSection({
                       )}
                     </select>
                     <select
-                      aria-label="Pokémon Giocatore B"
+                      aria-label={t('master.players.trade.pokemonBAria')}
                       value={pkmnB?.instanceId ?? ''}
                       onChange={(e) => setTradePkmnBId(e.target.value)}
                       className="min-h-6 rounded-lg border border-[var(--pr-border-strong)] bg-[var(--pr-surface)] px-2 py-1 text-xs text-[var(--pr-text)]"
                     >
                       {pBTeam.length === 0 ? (
                         <option value="" disabled>
-                          — Nessun Pokémon in squadra —
+                          {t('master.players.trade.noPokemonOption')}
                         </option>
                       ) : (
                         pBTeam.map((pk) => (
@@ -322,14 +416,30 @@ export function LiveTradeSection({
                         if (res.ok) {
                           const evoNote =
                             res.tradeEvoNames && res.tradeEvoNames.length > 0
-                              ? ` ✨ EVOLUZIONE DA SCAMBIO SBLOCCATA per: ${res.tradeEvoNames.join(', ')}!`
+                              ? t('master.players.trade.tradeEvoNote', {
+                                  names: res.tradeEvoNames.join(', '),
+                                })
                               : '';
-                          const msg = `🔄 Scambio Pokémon: ${pA.trainerName} (${pkmnA.nickname}) ⇄ ${pB.trainerName} (${pkmnB.nickname}).${evoNote}`;
+                          const msg = t(
+                            'master.players.trade.pokemonSuccessLog',
+                            {
+                              from: pA.trainerName,
+                              pokemonA: pkmnA.nickname,
+                              to: pB.trainerName,
+                              pokemonB: pkmnB.nickname,
+                              evoNote,
+                            },
+                          );
                           showMasterToast(msg);
                           void appendRoomLog('info', msg);
                         } else {
                           showMasterToast(
-                            res.errorIt ?? 'Scambio Pokémon fallito.',
+                            localizeTradeError(
+                              res.errorIt,
+                              t('master.players.trade.pokemonFailed'),
+                              lang,
+                              t,
+                            ),
                             'error',
                           );
                         }
@@ -337,7 +447,7 @@ export function LiveTradeSection({
                     }}
                     className="w-full rounded-lg bg-[var(--pr-chip-sky-bg)] px-3 py-1.5 text-xs font-bold text-[var(--pr-accent-sky-text)] hover:bg-[var(--pr-accent-sky)]/25 disabled:cursor-not-allowed disabled:opacity-40"
                   >
-                    Esegui Scambio Pokémon
+                    {t('master.players.trade.executePokemonTradeBtn')}
                   </button>
                   </div>
                 </div>

@@ -765,6 +765,191 @@ export const itMessages = {
   'master.accordion.players.tabGift': 'Regala Pokémon',
   'master.accordion.players.tabRewards': 'Ricompense, Medaglie, Uova & Scambi',
 
+  // Master Players Roster, Rewards, Gift & Live Trade Sub-Panels
+  'master.players.role.master': 'Master',
+  'master.players.role.player': 'Giocatore',
+  'master.players.promoReady': 'Promozione pronta → {rank}',
+
+  'master.players.roster.lockPokedexTitle':
+    'Blocca "Aggiungi dal Pokédex" per i Giocatori',
+  'master.players.roster.lockPokedexDesc':
+    'Quando attivo, i Giocatori non possono aggiungere Pokémon liberamente dal Pokédex: potranno ottenerli solo tramite Cattura in Arena o tramite "Regala Pokémon" del Master.',
+  'master.players.roster.lockPokedexLocked':
+    'Bloccato (Solo Cattura / Regalo)',
+  'master.players.roster.lockPokedexUnlocked': 'Libero (Clicca per bloccare)',
+  'master.players.roster.sectionAria': 'Partecipanti nella Stanza',
+  'master.players.roster.liveControlsTitle':
+    'Controlli Live Partecipanti ({count})',
+  'master.players.roster.quickItemLabel': 'Oggetto rapido:',
+  'master.players.roster.quickItemQtyAria':
+    'Quantità oggetto ricompensa rapida',
+  'master.players.roster.deployTwoAllies': 'Schiera 2 Alleati (2v2)',
+  'master.players.roster.rewardMoneyError':
+    'Impossibile assegnare +₽500 a {trainer}.',
+  'master.players.roster.rewardMoneySuccess':
+    '+₽500 assegnati a {trainer}.',
+  'master.players.roster.rewardItemTitle':
+    'Assegna +{qty}× {item} a {trainer}',
+  'master.players.roster.rewardItemError':
+    'Impossibile assegnare oggetti a {trainer}.',
+  'master.players.roster.rewardItemSuccess':
+    '+{qty}× {item} assegnato a {trainer}.',
+  'master.players.roster.badgesCount': '{count} Medaglie',
+  'master.players.roster.ribbonsCount': '{count} Fiocchi',
+  'master.players.roster.eggsCount': '{count} Uova',
+  'master.players.roster.promoteTitle':
+    '{reason} — Clicca per promuovere a {rank}',
+  'master.players.roster.promoteError':
+    'Impossibile promuovere {trainer} a {rank}.',
+  'master.players.roster.promoteSuccess': '{trainer} promosso a {rank}.',
+  'master.players.roster.teamAndPcBox': 'Squadra & Box PC',
+  'master.players.roster.boxWord': 'Box',
+  'master.players.roster.sheetAndBag': 'Scheda & Zaino',
+  'master.players.roster.noActivePokemon': 'Nessun Pokémon attivo.',
+  'master.players.roster.inspectPokemonTitle':
+    'Ispeziona {pokemon} di {trainer}',
+  'master.players.roster.tpBadge': 'PA {tp}',
+  'master.players.roster.addTpError': 'Impossibile aggiungere PA.',
+  'master.players.roster.addTpBtn': '+1 PA',
+  'master.players.roster.hpError': 'Impossibile aggiornare i PS.',
+  'master.players.roster.minusHpBtn': '−1 PS',
+  'master.players.roster.healMissingSpeciesTitle':
+    'Specie mancante nel Pokédex: impossibile calcolare i PS massimi.',
+  'master.players.roster.healTitle':
+    'Ripristina i PS al massimo e rimuove gli stati alterati',
+  'master.players.roster.healError': 'Impossibile curare il Pokémon.',
+  'master.players.roster.healBtn': 'Cura',
+  'master.players.roster.setAttackerError':
+    'Impossibile impostare l’Attaccante.',
+  'master.players.roster.attackerShort': 'Att.',
+  'master.players.roster.setDefenderError':
+    'Impossibile impostare il Difensore.',
+  'master.players.roster.defenderShort': 'Dif.',
+  'master.players.roster.offlineTitle': 'Modalità Offline (Sessione Locale)',
+  'master.players.roster.offlineDesc':
+    'Crea o entra in una Stanza Live per ispezionare e modificare in tempo reale Squadre, Box PC, Schede e Zaini dei tuoi Giocatori.',
+  'master.players.roster.createLiveRoom': 'Crea Stanza Live',
+
+  'master.players.rewards.sectionAria': 'Ricompense e Spese di Gruppo',
+  'master.players.rewards.title': 'Ricompense / Spese di Gruppo',
+  'master.players.rewards.subtitleLive':
+    'Assegna o scala Pokédollari (₽), +PA alla squadra attiva e quantità N di oggetti in un clic ai giocatori selezionati.',
+  'master.players.rewards.subtitleLocal':
+    'Assegna o scala Pokédollari (₽), +PA alla squadra attiva e quantità N di oggetti in un clic in sessione locale.',
+  'master.players.rewards.recipientsCount':
+    'Destinatari ({selected}/{total}):',
+  'master.players.rewards.playersOnly': 'Solo Giocatori',
+  'master.players.rewards.wholeRoom': 'Tutta la Stanza',
+  'master.players.rewards.moneyLabel': 'Pokédollari (+Premio / −Spesa)',
+  'master.players.rewards.moneyInputAria':
+    'Importo Pokédollari premio o spesa',
+  'master.players.rewards.chargeMoneyBtn': 'Addebita ₽',
+  'master.players.rewards.grantMoneyBtn': 'Assegna ₽',
+  'master.players.rewards.tpLabel': 'Punti Allenamento (+PA Squadra)',
+  'master.players.rewards.tpPreset': '+{tp} PA',
+  'master.players.rewards.tpInputAria':
+    'Punti Allenamento da assegnare alla squadra',
+  'master.players.rewards.tpTeamBtn': '+{tp} PA Squadra',
+  'master.players.rewards.moneyAndTpTitle':
+    'Assegna sia i Pokédollari che i PA impostati in un solo clic',
+  'master.players.rewards.moneyAndTpBtn': '₽ + PA',
+  'master.players.rewards.itemLabel': 'Oggetto dallo Zaino / Catalogo (N×)',
+  'master.players.rewards.itemQtyAria': 'Quantità oggetto da assegnare',
+  'master.players.rewards.awardsTitle': 'Medaglie, Fiocchi & Uova (1-clic)',
+  'master.players.rewards.recipientLabel': 'Destinatario:',
+  'master.players.rewards.recipientAria':
+    'Destinatario Medaglie, Fiocchi e Uova',
+  'master.players.rewards.allPlayers': 'Tutti i giocatori',
+  'master.players.rewards.closeEgg': 'Chiudi Uovo',
+  'master.players.rewards.openEgg': '🥚 Consegna Uovo',
+  'master.players.rewards.badgePlaceholder':
+    'Medaglia Palestra (es. Medaglia Sasso)',
+  'master.players.rewards.badgeAria': 'Nome Medaglia di Palestra',
+  'master.players.rewards.awardBadgeBtn': '+ Consegna Medaglia',
+  'master.players.rewards.ribbonPlaceholder':
+    'Fiocco Gara (es. Fiocco Bellezza)',
+  'master.players.rewards.ribbonAria': 'Nome Fiocco Gara',
+  'master.players.rewards.awardRibbonBtn': '+ Consegna Fiocco',
+  'master.players.rewards.eggLabelPlaceholder':
+    'Etichetta Uovo (es. Uovo Misterioso)',
+  'master.players.rewards.eggLabelAria': 'Etichetta Uovo Pokémon',
+  'master.players.rewards.eggDaysLabel': 'Giorni schiusa:',
+  'master.players.rewards.eggDaysAria': "Giorni alla schiusa dell'Uovo",
+  'master.players.rewards.awardEggBtn': '+ Consegna Uovo',
+  'master.players.rewards.eggSpeciesOptional': 'Specie opzionale:',
+  'master.players.rewards.eggSecretSpecies':
+    'Specie segreta (nessuna selezionata)',
+  'master.players.rewards.setSecretSpeciesBtn': 'Imposta specie segreta',
+  'master.players.rewards.eggSpeciesPickerLabel':
+    'Specie Uovo (opzionale — lascia vuoto per specie segreta)',
+
+  'master.players.gift.sectionAria': 'Regala Pokémon a un Giocatore',
+  'master.players.gift.title': 'Regala Pokémon (Starter, Premio o Evento)',
+  'master.players.gift.subtitle':
+    'Genera un Pokémon pulito dal Pokédex e invialo direttamente al giocatore scelto (registra automaticamente la cattura nel suo Pokédex).',
+  'master.players.gift.destPcBox':
+    'Destinazione: Box PC (Squadra piena {count}/6)',
+  'master.players.gift.destTeam': 'Destinazione: In Squadra ({count}/6)',
+  'master.players.gift.speciesPickerLabel': 'Specie da Regalare',
+  'master.players.gift.recipientLabel': 'Destinatario',
+  'master.players.gift.recipientOption':
+    '{trainer} ({role} • Squadra {count}/6)',
+  'master.players.gift.localRecipient':
+    'Sessione Locale ({trainer} • Squadra {count}/6)',
+  'master.players.gift.initialRankLabel': 'Rango Iniziale',
+  'master.players.gift.nicknameLabel': 'Soprannome (opzionale)',
+  'master.players.gift.speciesNameFallback': 'nome specie',
+  'master.players.gift.nicknamePlaceholder': 'Lascia vuoto per "{species}"',
+  'master.players.gift.sourceLabel': 'Origine / Motivazione (opzionale)',
+  'master.players.gift.sourcePlaceholder': 'Es. Regalo del Prof. Oak',
+  'master.players.gift.sending': 'Invio in corso...',
+  'master.players.gift.submitBtn': '🎁 Genera e Invia Pokémon',
+
+  'master.players.trade.title':
+    'Trasferimenti Rapidi (₽ & Oggetti) e Scambio Pokémon nella Stanza Live',
+  'master.players.trade.fromPlayerAria': 'Da Giocatore',
+  'master.players.trade.fromOption': 'Da: {trainer} (₽{money})',
+  'master.players.trade.toPlayerAria': 'A Giocatore',
+  'master.players.trade.toOption': 'A: {trainer} (₽{money})',
+  'master.players.trade.samePlayerAlert':
+    'Seleziona due giocatori diversi per effettuare un trasferimento o uno scambio.',
+  'master.players.trade.transferMoneyTitle': 'Trasferisci ₽',
+  'master.players.trade.moneyAmountAria': 'Importo Pokédollari da trasferire',
+  'master.players.trade.moneySuccessLog':
+    '💸 Trasferimento: {from} invia ₽{amount} a {to}.',
+  'master.players.trade.moneyFailed': 'Trasferimento Pokédollari fallito.',
+  'master.players.trade.sendMoneyBtn': 'Invia ₽',
+  'master.players.trade.transferItemsTitle': 'Trasferisci Oggetti (qty)',
+  'master.players.trade.itemSelectAria': 'Oggetto da scambiare',
+  'master.players.trade.itemOption': '{item} (disp.: {available})',
+  'master.players.trade.itemQtyAria': 'Quantità oggetto da trasferire',
+  'master.players.trade.itemSuccessLog':
+    '🎒 Scambio: {from} passa {qty}× {item} a {to}.',
+  'master.players.trade.itemFailed': 'Scambio fallito.',
+  'master.players.trade.tradePokemonTitle':
+    'Scambia Pokémon (con check Evoluzione da Scambio)',
+  'master.players.trade.pokemonAAria': 'Pokémon Giocatore A',
+  'master.players.trade.pokemonBAria': 'Pokémon Giocatore B',
+  'master.players.trade.noPokemonOption': '— Nessun Pokémon in squadra —',
+  'master.players.trade.tradeEvoNote':
+    ' ✨ EVOLUZIONE DA SCAMBIO SBLOCCATA per: {names}!',
+  'master.players.trade.pokemonSuccessLog':
+    '🔄 Scambio Pokémon: {from} ({pokemonA}) ⇄ {to} ({pokemonB}).{evoNote}',
+  'master.players.trade.pokemonFailed': 'Scambio Pokémon fallito.',
+  'master.players.trade.executePokemonTradeBtn': 'Esegui Scambio Pokémon',
+  'master.players.trade.errRoomNotFound': 'Stanza non trovata.',
+  'master.players.trade.errSameParticipants':
+    'Seleziona due partecipanti diversi.',
+  'master.players.trade.errInvalidMoney':
+    'Inserisci un importo valido maggiore di ₽0.',
+  'master.players.trade.errInvalidQty':
+    'Inserisci una quantità valida (almeno 1).',
+  'master.players.trade.errInvalidItemId': 'ID oggetto non valido.',
+  'master.players.trade.errInsufficientFunds':
+    '{trainer} non ha abbastanza Pokédollari (disp.: ₽{available}).',
+  'master.players.trade.errInsufficientItems':
+    '{trainer} non possiede abbastanza unità (disp.: {available}).',
+
   // Player Arena (Slice 1: Shell, Controller & Helpers)
   'playerArena.title': 'Arena di Battaglia',
   'playerArena.liveBannerPrefix': 'Stanza Live',

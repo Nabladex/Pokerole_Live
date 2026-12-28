@@ -245,6 +245,39 @@ describe('i18n core', () => {
       expect(translate('common.confirm', undefined, 'en')).toBe('Conferma');
       expect(translate('common.save', undefined, 'en')).toBe('Salva');
     });
+
+    it('translates master.players.* keys in IT and EN with interpolation', () => {
+      setEnMessagesForTests(enMessages);
+      const masterPlayerKeys = Object.keys(itMessages).filter((k) =>
+        k.startsWith('master.players.'),
+      ) as Array<keyof typeof itMessages>;
+      expect(masterPlayerKeys.length).toBeGreaterThan(50);
+      for (const key of masterPlayerKeys) {
+        expect(itMessages[key].trim().length).toBeGreaterThan(0);
+        expect(enMessages[key].trim().length).toBeGreaterThan(0);
+      }
+      expect(
+        translate(
+          'master.players.trade.moneySuccessLog',
+          { from: 'Ash', amount: '1,500', to: 'Misty' },
+          'en',
+        ),
+      ).toBe('💸 Transfer: Ash sends ₽1,500 to Misty.');
+      expect(
+        translate(
+          'master.players.trade.moneySuccessLog',
+          { from: 'Ash', amount: '1.500', to: 'Misty' },
+          'it',
+        ),
+      ).toBe('💸 Trasferimento: Ash invia ₽1.500 a Misty.');
+      expect(
+        translate(
+          'master.players.promoReady',
+          { rank: 'Advanced' },
+          'en',
+        ),
+      ).toBe('Promotion ready → Advanced');
+    });
   });
 
   describe('locale helpers', () => {

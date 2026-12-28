@@ -1,7 +1,17 @@
 import { memo } from 'react';
-import { RANK_CONFIGS } from '../../engine';
+import {
+  formatLocalizedNumber,
+  getLocalizedItemName,
+  getLocalizedRankLabel,
+  getLocalizedSpeciesName,
+  useI18n,
+  type AppLanguage,
+  type TranslationKey,
+  type TranslationParams,
+} from '../../i18n';
 import { DEFAULT_ROOM_PLAYER_MONEY } from '../../services/roomHelpers';
 import { useRoomStore } from '../../store/useRoomStore';
+import type { RankId } from '../../types';
 import { SpeciesPicker } from '../SpeciesPicker';
 import { ContestRibbonIcon, GymBadgeIcon, RankIcon } from '../icons';
 import { Coins, Egg, Gift } from 'lucide-react';
@@ -9,6 +19,87 @@ import {
   useMasterParticipantDerivations,
   type MasterTabCtx,
 } from './useMasterTabController';
+
+const PROMO_THRESHOLDS: Partial<
+  Record<RankId, { minBadges: number; minSeen: number; altMinCaught?: number }>
+> = {
+  rookie: { minBadges: 0, minSeen: 0 },
+  standard: { minBadges: 1, minSeen: 0, altMinCaught: 6 },
+  advanced: { minBadges: 4, minSeen: 30 },
+  expert: { minBadges: 8, minSeen: 50 },
+  ace: { minBadges: 0, minSeen: 80 },
+  master: { minBadges: 0, minSeen: 150 },
+  champion: { minBadges: 0, minSeen: 0 },
+};
+
+function formatPromoReason(
+  promo: MasterTabCtx['localRankEval'],
+  lang: AppLanguage,
+  t: (key: TranslationKey, params?: TranslationParams) => string,
+): string {
+  if (!promo.nextRank) {
+    return t('trainer.promo.maxRank');
+  }
+  const nextRankLabel = getLocalizedRankLabel(promo.nextRank, lang);
+  const req = PROMO_THRESHOLDS[promo.nextRank] ?? { minBadges: 0, minSeen: 0 };
+  const metParts: string[] = [];
+  const missingParts: string[] = [];
+  if (req.minBadges > 0) {
+    if (promo.badgeCount >= req.minBadges) {
+      metParts.push(
+        t('trainer.promo.metBadges', {
+          current: promo.badgeCount,
+          required: req.minBadges,
+        }),
+      );
+    } else if (
+      (req.altMinCaught ?? 0) > 0 &&
+      promo.caughtCount >= (req.altMinCaught ?? 0)
+    ) {
+      metParts.push(
+        t('trainer.promo.metCaughtAlt', {
+          current: promo.caughtCount,
+          required: req.altMinCaught ?? 0,
+        }),
+      );
+    } else {
+      missingParts.push(
+        t('trainer.promo.missingBadges', {
+          required: req.minBadges,
+          current: promo.badgeCount,
+        }),
+      );
+    }
+  }
+  if (req.minSeen > 0) {
+    const seenCount = promo.seenCount ?? 0;
+    if (seenCount >= req.minSeen) {
+      metParts.push(
+        t('trainer.promo.metSeen', {
+          current: seenCount,
+          required: req.minSeen,
+        }),
+      );
+    } else {
+      missingParts.push(
+        t('trainer.promo.missingSeen', {
+          required: req.minSeen,
+          current: seenCount,
+        }),
+      );
+    }
+  }
+  if (promo.canPromote) {
+    return t('trainer.promo.met', {
+      rank: nextRankLabel,
+      criteria: metParts.join(' · ') || t('trainer.promo.metDefault'),
+    });
+  }
+  return t('trainer.promo.missing', {
+    rank: nextRankLabel,
+    criteria: missingParts.join(t('trainer.promo.andJoin')),
+  });
+}
 
 export type PlayersRewardsPanelProps = Pick<
   MasterTabCtx,
@@ -95,6 +186,7 @@ export const PlayersRewardsPanel = memo(function PlayersRewardsPanel({
   team,
   toggleRewardTarget,
 }: PlayersRewardsPanelProps) {
+  const { t, lang } = useI18n();
   const roomPlayers = useRoomStore((s) => s.roomDoc?.players);
   const liveDerived = useMasterParticipantDerivations({
     roomPlayers: isLive ? roomPlayers : undefined,
@@ -115,11 +207,12 @@ export const PlayersRewardsPanel = memo(function PlayersRewardsPanel({
   const effectiveAwardTargetId = hasLivePlayers
     ? liveDerived.effectiveAwardTargetId
     : propEffectiveAwardTargetId;
+  const localPromoReason = formatPromoReason(localRankEval, lang, t);
   return (
     <>
       {/* Blocco 2 (alpha-1.1.S): Ricompense / Spese di Gruppo (Live & Locale) */}
       <section
-        aria-label="Ricompense e Spese di Gruppo"
+        aria-label={t('master.players.rewards.sectionAria')}
         className="pr-card space-y-3 p-4 sm:p-5"
       >
         <div className="flex flex-wrap items-center justify-between gap-2">
@@ -129,11 +222,12 @@ export const PlayersRewardsPanel = memo(function PlayersRewardsPanel({
                 className="h-4 w-4 text-[var(--pr-accent-gold)]"
                 aria-hidden="true"
               />
-              <span>Ricompense / Spese di Gruppo</span>
+              <span>{t('master.players.rewards.title')}</span>
             </h2>
             <p className="text-xs text-[var(--pr-text-muted)]">
-              Assegna o scala Pokédollari (₽), +PA alla squadra attiva e quantità
-              N di oggetti in un clic{isLive ? ' ai giocatori selezionati' : ' in sessione locale'}.
+              {isLive
+                ? t('master.players.rewards.subtitleLive')
+                : t('master.players.rewards.subtitleLocal')}
             </p>
           </div>
           {!isLive && (
@@ -142,8 +236,8 @@ export const PlayersRewardsPanel = memo(function PlayersRewardsPanel({
                 <Coins className="h-3.5 w-3.5" aria-hidden="true" />
                 <span>
                   {localTrainer.name}: ₽
-                  {localTrainer.money.toLocaleString('it-IT')} • {team.length}{' '}
-                  Pokémon
+                  {formatLocalizedNumber(localTrainer.money, undefined, lang)} •{' '}
+                  {team.length} Pokémon
                 </span>
               </span>
               <span className="font-mono-num inline-flex items-center gap-1.5 rounded-lg border border-[var(--pr-border)] bg-[var(--pr-surface-inset)] px-2 py-1 text-[11px] font-semibold text-[var(--pr-text)]">
@@ -173,14 +267,14 @@ export const PlayersRewardsPanel = memo(function PlayersRewardsPanel({
               </span>
               {localRankEval.canPromote && localRankEval.nextRank && (
                 <span
-                  title={localRankEval.reasonIt}
+                  title={localPromoReason}
                   className="inline-flex items-center gap-1.5 rounded-lg border border-[var(--pr-accent-gold)]/65 bg-[var(--pr-chip-gold-bg)] px-2 py-1 text-[11px] font-bold text-[var(--pr-accent-gold-text)]"
                 >
                   <RankIcon rank={localRankEval.nextRank} size={13} />
                   <span>
-                    Promozione pronta →{' '}
-                    {RANK_CONFIGS[localRankEval.nextRank]?.nameIt ??
-                      localRankEval.nextRank}
+                    {t('master.players.promoReady', {
+                      rank: getLocalizedRankLabel(localRankEval.nextRank, lang),
+                    })}
                   </span>
                 </span>
               )}
@@ -192,8 +286,10 @@ export const PlayersRewardsPanel = memo(function PlayersRewardsPanel({
           <div className="space-y-2 rounded-xl border border-[var(--pr-border)] bg-[var(--pr-surface-inset)] p-3 text-xs">
             <div className="flex flex-wrap items-center justify-between gap-2">
               <span className="font-semibold text-[var(--pr-text-muted)]">
-                Destinatari ({effectiveRewardTargetIds.length}/
-                {roomParticipants.length}):
+                {t('master.players.rewards.recipientsCount', {
+                  selected: effectiveRewardTargetIds.length,
+                  total: roomParticipants.length,
+                })}
               </span>
               <div className="flex flex-wrap items-center gap-1.5">
                 <button
@@ -207,7 +303,7 @@ export const PlayersRewardsPanel = memo(function PlayersRewardsPanel({
                   }
                   className="pr-btn-compact rounded border border-[var(--pr-border-strong)] bg-[var(--pr-surface)] px-2 py-0.5 text-[11px] font-semibold text-[var(--pr-text)] hover:bg-[var(--pr-surface-hover)]"
                 >
-                  Solo Giocatori
+                  {t('master.players.rewards.playersOnly')}
                 </button>
                 <button
                   type="button"
@@ -218,14 +314,14 @@ export const PlayersRewardsPanel = memo(function PlayersRewardsPanel({
                   }
                   className="pr-btn-compact rounded border border-[var(--pr-border-strong)] bg-[var(--pr-surface)] px-2 py-0.5 text-[11px] font-semibold text-[var(--pr-text)] hover:bg-[var(--pr-surface-hover)]"
                 >
-                  Tutta la Stanza
+                  {t('master.players.rewards.wholeRoom')}
                 </button>
                 <button
                   type="button"
                   onClick={() => setSelectedRewardPlayerIds([])}
                   className="pr-btn-compact rounded border border-[var(--pr-border-strong)] bg-[var(--pr-surface)] px-2 py-0.5 text-[11px] font-semibold text-[var(--pr-text-muted)] hover:bg-[var(--pr-surface-hover)]"
                 >
-                  Nessuno
+                  {t('common.none')}
                 </button>
               </div>
             </div>
@@ -248,7 +344,7 @@ export const PlayersRewardsPanel = memo(function PlayersRewardsPanel({
                     <span>{checked ? '✓' : '○'}</span>
                     <span>{p.trainerName}</span>
                     <span className="font-mono-num text-[11px] opacity-80">
-                      (₽{pMoney.toLocaleString('it-IT')})
+                      (₽{formatLocalizedNumber(pMoney, undefined, lang)})
                     </span>
                   </button>
                 );
@@ -261,7 +357,7 @@ export const PlayersRewardsPanel = memo(function PlayersRewardsPanel({
           {/* Pokédollari (+ premio / - spesa) */}
           <div className="space-y-2 rounded-xl border border-[var(--pr-border)] bg-[var(--pr-surface-inset)] p-3 text-xs">
             <div className="flex items-center justify-between font-semibold text-[var(--pr-text)]">
-              <span>Pokédollari (+Premio / −Spesa)</span>
+              <span>{t('master.players.rewards.moneyLabel')}</span>
               <div className="flex gap-1">
                 {[1000, 500, -200, -500].map((preset) => (
                   <button
@@ -282,7 +378,7 @@ export const PlayersRewardsPanel = memo(function PlayersRewardsPanel({
                 value={groupMoneyDraft}
                 onChange={(e) => setGroupMoneyDraft(e.target.value)}
                 onBlur={() => setGroupMoneyDraft(String(parsedGroupMoneyDelta))}
-                aria-label="Importo Pokédollari premio o spesa"
+                aria-label={t('master.players.rewards.moneyInputAria')}
                 className="font-mono-num min-w-0 flex-1 rounded-lg border border-[var(--pr-border-strong)] bg-[var(--pr-surface)] px-2.5 py-1.5 text-xs text-[var(--pr-text)]"
               />
               <button
@@ -301,7 +397,9 @@ export const PlayersRewardsPanel = memo(function PlayersRewardsPanel({
                     : 'bg-[var(--pr-accent-gold)] text-[var(--pr-on-gold)] hover:opacity-90'
                 }`}
               >
-                {parsedGroupMoneyDelta < 0 ? 'Addebita ₽' : 'Assegna ₽'}
+                {parsedGroupMoneyDelta < 0
+                  ? t('master.players.rewards.chargeMoneyBtn')
+                  : t('master.players.rewards.grantMoneyBtn')}
               </button>
             </div>
           </div>
@@ -309,7 +407,7 @@ export const PlayersRewardsPanel = memo(function PlayersRewardsPanel({
           {/* +PA Squadra Attiva */}
           <div className="space-y-2 rounded-xl border border-[var(--pr-border)] bg-[var(--pr-surface-inset)] p-3 text-xs">
             <div className="flex items-center justify-between font-semibold text-[var(--pr-text)]">
-              <span>Punti Allenamento (+PA Squadra)</span>
+              <span>{t('master.players.rewards.tpLabel')}</span>
               <div className="flex gap-1">
                 {[1, 2, 3].map((tp) => (
                   <button
@@ -318,7 +416,7 @@ export const PlayersRewardsPanel = memo(function PlayersRewardsPanel({
                     onClick={() => setGroupTpDelta(tp)}
                     className="pr-btn-compact font-mono-num rounded border border-[var(--pr-border-strong)] bg-[var(--pr-surface)] px-1.5 py-0.5 text-[10px] text-[var(--pr-text-muted)] hover:bg-[var(--pr-surface-hover)]"
                   >
-                    +{tp} PA
+                    {t('master.players.rewards.tpPreset', { tp })}
                   </button>
                 ))}
               </div>
@@ -334,7 +432,7 @@ export const PlayersRewardsPanel = memo(function PlayersRewardsPanel({
                     Math.max(1, Math.min(30, Math.trunc(Number(e.target.value) || 1))),
                   )
                 }
-                aria-label="Punti Allenamento da assegnare alla squadra"
+                aria-label={t('master.players.rewards.tpInputAria')}
                 className="font-mono-num w-20 rounded-lg border border-[var(--pr-border-strong)] bg-[var(--pr-surface)] px-2.5 py-1.5 text-xs text-[var(--pr-text)]"
               />
               <button
@@ -345,12 +443,12 @@ export const PlayersRewardsPanel = memo(function PlayersRewardsPanel({
                 }
                 className="flex-1 rounded-lg bg-[var(--pr-chip-sky-bg)] px-3 py-1.5 text-xs font-bold text-[var(--pr-accent-sky-text)] hover:bg-[var(--pr-accent-sky)]/25 disabled:opacity-40"
               >
-                +{groupTpDelta} PA Squadra
+                {t('master.players.rewards.tpTeamBtn', { tp: groupTpDelta })}
               </button>
               <button
                 type="button"
                 disabled={isActionBusy('group-reward')}
-                title="Assegna sia i Pokédollari che i PA impostati in un solo clic"
+                title={t('master.players.rewards.moneyAndTpTitle')}
                 onClick={() =>
                   void handleExecuteGroupReward({
                     moneyDelta: parsedGroupMoneyDelta,
@@ -359,7 +457,7 @@ export const PlayersRewardsPanel = memo(function PlayersRewardsPanel({
                 }
                 className="rounded-lg border border-[var(--pr-accent-gold)]/40 bg-[var(--pr-chip-gold-bg)] px-2.5 py-1.5 text-xs font-bold text-[var(--pr-accent-gold-text)] hover:bg-[var(--pr-accent-gold)]/25 disabled:opacity-40"
               >
-                ₽ + PA
+                {t('master.players.rewards.moneyAndTpBtn')}
               </button>
             </div>
           </div>
@@ -370,7 +468,7 @@ export const PlayersRewardsPanel = memo(function PlayersRewardsPanel({
               htmlFor="master-reward-item"
               className="block font-semibold text-[var(--pr-text)]"
             >
-              Oggetto dallo Zaino / Catalogo (N×)
+              {t('master.players.rewards.itemLabel')}
             </label>
             <div className="flex gap-1.5">
               <select
@@ -381,7 +479,7 @@ export const PlayersRewardsPanel = memo(function PlayersRewardsPanel({
               >
                 {data.items.map((it) => (
                   <option key={it.id} value={it.id}>
-                    {it.nameIt}
+                    {getLocalizedItemName(it, lang)}
                   </option>
                 ))}
               </select>
@@ -395,7 +493,7 @@ export const PlayersRewardsPanel = memo(function PlayersRewardsPanel({
                     Math.max(1, Math.min(99, Math.trunc(Number(e.target.value) || 1))),
                   )
                 }
-                aria-label="Quantità oggetto da assegnare"
+                aria-label={t('master.players.rewards.itemQtyAria')}
                 className="font-mono-num w-14 rounded-lg border border-[var(--pr-border-strong)] bg-[var(--pr-surface)] px-2 py-1.5 text-xs text-[var(--pr-text)]"
               />
               <button
@@ -427,19 +525,21 @@ export const PlayersRewardsPanel = memo(function PlayersRewardsPanel({
                 size={15}
                 className="text-[var(--pr-accent-violet)]"
               />
-              <span>Medaglie, Fiocchi &amp; Uova (1-clic)</span>
+              <span>{t('master.players.rewards.awardsTitle')}</span>
             </span>
             <div className="flex flex-wrap items-center gap-2">
               {isLive ? (
                 <label className="inline-flex items-center gap-1.5 text-[11px] text-[var(--pr-text-muted)]">
-                  <span>Destinatario:</span>
+                  <span>{t('master.players.rewards.recipientLabel')}</span>
                   <select
-                    aria-label="Destinatario Medaglie, Fiocchi e Uova"
+                    aria-label={t('master.players.rewards.recipientAria')}
                     value={effectiveAwardTargetId}
                     onChange={(e) => setAwardTargetId(e.target.value)}
                     className="min-h-6 rounded-lg border border-[var(--pr-border-strong)] bg-[var(--pr-surface)] px-2 py-1 text-xs text-[var(--pr-text)]"
                   >
-                    <option value="all">Tutti i giocatori</option>
+                    <option value="all">
+                      {t('master.players.rewards.allPlayers')}
+                    </option>
                     {roomParticipants.map((p) => (
                       <option key={`award-tgt-${p.playerId}`} value={p.playerId}>
                         {p.trainerName}
@@ -449,7 +549,10 @@ export const PlayersRewardsPanel = memo(function PlayersRewardsPanel({
                 </label>
               ) : (
                 <span className="text-[11px] text-[var(--pr-text-muted)]">
-                  Destinatario: <strong className="text-[var(--pr-text)]">{localTrainer.name}</strong>
+                  {t('master.players.rewards.recipientLabel')}{' '}
+                  <strong className="text-[var(--pr-text)]">
+                    {localTrainer.name}
+                  </strong>
                 </span>
               )}
               <button
@@ -463,7 +566,11 @@ export const PlayersRewardsPanel = memo(function PlayersRewardsPanel({
                 }`}
               >
                 <Egg className="h-3.5 w-3.5" aria-hidden="true" />
-                <span>{eggPanelOpen ? 'Chiudi Uovo' : '🥚 Consegna Uovo'}</span>
+                <span>
+                  {eggPanelOpen
+                    ? t('master.players.rewards.closeEgg')
+                    : t('master.players.rewards.openEgg')}
+                </span>
               </button>
             </div>
           </div>
@@ -481,8 +588,8 @@ export const PlayersRewardsPanel = memo(function PlayersRewardsPanel({
                     void handleAwardBadge();
                   }
                 }}
-                placeholder="Medaglia Palestra (es. Medaglia Sasso)"
-                aria-label="Nome Medaglia di Palestra"
+                placeholder={t('master.players.rewards.badgePlaceholder')}
+                aria-label={t('master.players.rewards.badgeAria')}
                 className="min-w-0 flex-1 rounded-lg border border-[var(--pr-border-strong)] bg-[var(--pr-surface)] px-2.5 py-1.5 text-xs text-[var(--pr-text)] placeholder:text-[var(--pr-text-subtle)]"
               />
               <button
@@ -491,7 +598,7 @@ export const PlayersRewardsPanel = memo(function PlayersRewardsPanel({
                 onClick={() => void handleAwardBadge()}
                 className="shrink-0 rounded-lg bg-[var(--pr-accent-gold)] px-3 py-1.5 text-xs font-bold text-[var(--pr-on-gold)] hover:opacity-90 disabled:opacity-50"
               >
-                + Consegna Medaglia
+                {t('master.players.rewards.awardBadgeBtn')}
               </button>
             </div>
 
@@ -507,8 +614,8 @@ export const PlayersRewardsPanel = memo(function PlayersRewardsPanel({
                     void handleAwardRibbon();
                   }
                 }}
-                placeholder="Fiocco Gara (es. Fiocco Bellezza)"
-                aria-label="Nome Fiocco Gara"
+                placeholder={t('master.players.rewards.ribbonPlaceholder')}
+                aria-label={t('master.players.rewards.ribbonAria')}
                 className="min-w-0 flex-1 rounded-lg border border-[var(--pr-border-strong)] bg-[var(--pr-surface)] px-2.5 py-1.5 text-xs text-[var(--pr-text)] placeholder:text-[var(--pr-text-subtle)]"
               />
               <button
@@ -517,7 +624,7 @@ export const PlayersRewardsPanel = memo(function PlayersRewardsPanel({
                 onClick={() => void handleAwardRibbon()}
                 className="shrink-0 rounded-lg bg-[var(--pr-chip-crimson-bg)] px-3 py-1.5 text-xs font-bold text-[var(--pr-accent-crimson-text)] hover:bg-[var(--pr-accent-crimson)]/25 disabled:opacity-50"
               >
-                + Consegna Fiocco
+                {t('master.players.rewards.awardRibbonBtn')}
               </button>
             </div>
           </div>
@@ -530,12 +637,12 @@ export const PlayersRewardsPanel = memo(function PlayersRewardsPanel({
                   type="text"
                   value={eggLabelInput}
                   onChange={(e) => setEggLabelInput(e.target.value)}
-                  placeholder="Etichetta Uovo (es. Uovo Misterioso)"
-                  aria-label="Etichetta Uovo Pokémon"
+                  placeholder={t('master.players.rewards.eggLabelPlaceholder')}
+                  aria-label={t('master.players.rewards.eggLabelAria')}
                   className="min-w-0 rounded-lg border border-[var(--pr-border-strong)] bg-[var(--pr-surface-inset)] px-2.5 py-1.5 text-xs text-[var(--pr-text)] placeholder:text-[var(--pr-text-subtle)]"
                 />
                 <label className="inline-flex items-center gap-1.5 text-[11px] text-[var(--pr-text-muted)]">
-                  <span>Giorni schiusa:</span>
+                  <span>{t('master.players.rewards.eggDaysLabel')}</span>
                   <input
                     type="number"
                     min={1}
@@ -546,7 +653,7 @@ export const PlayersRewardsPanel = memo(function PlayersRewardsPanel({
                         Math.max(1, Math.min(99, Math.trunc(Number(e.target.value) || 5))),
                       )
                     }
-                    aria-label="Giorni alla schiusa dell'Uovo"
+                    aria-label={t('master.players.rewards.eggDaysAria')}
                     className="font-mono-num w-16 rounded-lg border border-[var(--pr-border-strong)] bg-[var(--pr-surface-inset)] px-2 py-1.5 text-xs text-[var(--pr-text)]"
                   />
                 </label>
@@ -556,18 +663,21 @@ export const PlayersRewardsPanel = memo(function PlayersRewardsPanel({
                   onClick={() => void handleAwardEgg()}
                   className="rounded-lg bg-[var(--pr-accent-emerald)] px-3 py-1.5 text-xs font-extrabold text-[var(--pr-on-emerald)] hover:opacity-90 disabled:opacity-50"
                 >
-                  + Consegna Uovo
+                  {t('master.players.rewards.awardEggBtn')}
                 </button>
               </div>
 
               <div className="space-y-1.5">
                 <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] text-[var(--pr-text-muted)]">
                   <span>
-                    Specie opzionale:{' '}
+                    {t('master.players.rewards.eggSpeciesOptional')}{' '}
                     <strong className="text-[var(--pr-text)]">
                       {eggSpeciesId
-                        ? (data.speciesMap[eggSpeciesId]?.name ?? eggSpeciesId)
-                        : 'Specie segreta (nessuna selezionata)'}
+                        ? getLocalizedSpeciesName(
+                            data.speciesMap[eggSpeciesId],
+                            lang,
+                          ) || eggSpeciesId
+                        : t('master.players.rewards.eggSecretSpecies')}
                     </strong>
                   </span>
                   {eggSpeciesId && (
@@ -576,7 +686,7 @@ export const PlayersRewardsPanel = memo(function PlayersRewardsPanel({
                       onClick={() => setEggSpeciesId('')}
                       className="pr-btn-compact rounded border border-[var(--pr-border-strong)] bg-[var(--pr-surface-inset)] px-2 py-0.5 text-[10px] font-semibold text-[var(--pr-text-muted)] hover:bg-[var(--pr-surface-hover)]"
                     >
-                      Imposta specie segreta
+                      {t('master.players.rewards.setSecretSpeciesBtn')}
                     </button>
                   )}
                 </div>
@@ -586,7 +696,7 @@ export const PlayersRewardsPanel = memo(function PlayersRewardsPanel({
                   selectedSpeciesId={eggSpeciesId}
                   onSelect={(sp) => setEggSpeciesId(sp.id)}
                   idPrefix="master-egg-species"
-                  label="Specie Uovo (opzionale — lascia vuoto per specie segreta)"
+                  label={t('master.players.rewards.eggSpeciesPickerLabel')}
                 />
               </div>
             </div>
