@@ -260,7 +260,7 @@ export default defineConfig({
             {
               name: 'vendor-firebase-core',
               priority: 30,
-              test: /[\\/]node_modules[\\/].*firebase/,
+              test: /[\\/]node_modules[\\/](?:.*firebase|re2js[\\/])/,
             },
             {
               name: 'vendor-icons',
@@ -296,6 +296,11 @@ export default defineConfig({
               name: 'room-players',
               priority: 10,
               test: /[\\/]src[\\/]services[\\/]roomHelpers[\\/]players\.ts$/,
+            },
+            {
+              name: 'room-combat',
+              priority: 10,
+              test: /[\\/]src[\\/]services[\\/]roomHelpers[\\/](?:combat|combatAbilities|combatReactions|combatValidation)\.ts$/,
             },
           ],
         },

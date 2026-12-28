@@ -9,6 +9,9 @@ import navbarSrc from './components/Navbar.tsx?raw';
 import liveDialogSrc from './components/LiveRoomDialog.tsx?raw';
 import gameStoreSrc from './store/useGameStore.ts?raw';
 import roomStoreSrc from './store/useRoomStore.ts?raw';
+import liveRoomRuntimeSrc from './store/liveRoomRuntime.ts?raw';
+import roomSnapshotCoordinatorSrc from './store/roomSnapshotCoordinator.ts?raw';
+import roomClientServiceSrc from './services/roomClientService.ts?raw';
 
 const distIndexFiles = import.meta.glob<string>('../dist/index.html', {
   query: '?raw',
@@ -82,6 +85,45 @@ describe('Eager bundle & direct-import regression guard', () => {
     expect(itemsSrc).not.toMatch(/from\s+['"]\.\/combat['"]/);
   });
 
+  it('keeps Player live-room runtime and roomClientService free of static roomMasterService, roomService, engine barrel, and roomHelpers barrel imports', () => {
+    for (const [label, src] of [
+      ['src/services/roomClientService.ts', roomClientServiceSrc],
+      ['src/store/liveRoomRuntime.ts', liveRoomRuntimeSrc],
+      ['src/store/roomSnapshotCoordinator.ts', roomSnapshotCoordinatorSrc],
+    ] as const) {
+      expect(
+        src,
+        `${label} must not statically import roomMasterService`,
+      ).not.toMatch(
+        /import\s+(?!type\b)[^;]*?from\s+['"][^'"]*roomMasterService['"]/,
+      );
+      expect(
+        src,
+        `${label} must not statically import roomService facade`,
+      ).not.toMatch(
+        /import\s+(?!type\b)[^;]*?from\s+['"][^'"]*roomService['"]/,
+      );
+      expect(
+        src,
+        `${label} must not use barrel import from engine`,
+      ).not.toMatch(/from\s+['"]\.\.?\/engine['"]/);
+      expect(
+        src,
+        `${label} must not use barrel import from roomHelpers`,
+      ).not.toMatch(
+        /from\s+['"](?:\.\.?\/services\/roomHelpers|\.\/roomHelpers)['"]/,
+      );
+    }
+
+    // roomClientService must never depend on roomMasterService
+    expect(roomClientServiceSrc).not.toMatch(/roomMasterService/);
+
+    // liveRoomRuntime must lazy-load roomMasterService on demand
+    expect(liveRoomRuntimeSrc).toMatch(
+      /import\(['"]\.\.\/services\/roomMasterService['"]\)/,
+    );
+  });
+
   it('keeps engine-shared modules free of static imports from non-shared src/engine/ modules', () => {
     const allowedEngineSharedSpecifiers = new Set([
       './rankConfigs',
@@ -138,6 +180,8 @@ describe('Eager bundle & direct-import regression guard', () => {
     const forbidden = [
       /vendor-firebase/i,
       /roomService/i,
+      /roomClientService/i,
+      /roomMasterService/i,
       /liveRoomRuntime/i,
       /LiveRoomDialog/i,
       /MasterItemRestDialog/i,

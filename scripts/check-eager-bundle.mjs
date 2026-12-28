@@ -50,6 +50,8 @@ export const FORBIDDEN_RAW_DATA_FILES = [
 export const FORBIDDEN_EAGER_PATTERNS = [
   /vendor-firebase/i,
   /roomService/i,
+  /roomClientService/i,
+  /roomMasterService/i,
   /liveRoomRuntime/i,
   /LiveRoomDialog/i,
   /MasterItemRestDialog/i,
@@ -130,6 +132,23 @@ export const LAZY_CLOSURE_RULES = [
     maxExtraGzipBytes: 175 * 1024,
     forbiddenChunks: [/MasterPlayerInspectorDialog/i, /vendor-firebase/i],
   },
+  {
+    chunkPrefix: 'liveRoomRuntime',
+    maxExtraGzipBytes: 35 * 1024,
+    excludeFromBudgetPatterns: [/vendor-firebase/i],
+    forbiddenChunks: [
+      /roomMasterService/i,
+      /roomService/i,
+      /engine-combat/i,
+      /engine-out-of-combat/i,
+      /encounters/i,
+      /combat/i,
+      /contests/i,
+      /room-players/i,
+      /multiBattle/i,
+      /outOfCombat/i,
+    ],
+  },
 ];
 
 const STATIC_JS_IMPORT_RE =
@@ -207,7 +226,14 @@ export function checkLazyChunkClosures(
     const extraDeps = [...closure].filter(
       (dep) => dep !== chunkFile && !eagerFileNames.has(dep),
     );
-    const extraGzipBytes = extraDeps.reduce(
+    const excludeFromBudgetPatterns = rule.excludeFromBudgetPatterns ?? [];
+    const budgetedExtraDeps =
+      excludeFromBudgetPatterns.length > 0
+        ? extraDeps.filter(
+            (dep) => !excludeFromBudgetPatterns.some((p) => p.test(dep)),
+          )
+        : extraDeps;
+    const extraGzipBytes = budgetedExtraDeps.reduce(
       (sum, dep) => sum + (gzipSizes.get(dep) ?? 0),
       0,
     );

@@ -6,14 +6,14 @@ import { buildFreshRoomDocument } from '../services/roomService';
 import {
   createDefaultRoomMapState,
   normalizeRoomMapState,
-} from '../services/roomHelpers';
+} from '../services/roomHelpers/map';
 import { useGameStore } from '../store/useGameStore';
 import { reconcileRoomDocument, useRoomStore } from '../store/useRoomStore';
 import type { GameData } from '../hooks/useGameData';
 import type { MapHotspot, MapToken, TypeChart } from '../types';
 import type { ResolvedTokenView } from './map/tokenSheetResolver';
 
-vi.mock('../services/roomHelpers', { spy: true });
+vi.mock('../services/roomHelpers/map', { spy: true });
 
 const MINIMAL_GAME_DATA: GameData = {
   pokedex: [],

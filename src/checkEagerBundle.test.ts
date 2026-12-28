@@ -51,6 +51,12 @@ const checker = (await import(/* @vite-ignore */ checkerSpecifier)) as {
   STARTUP_DATA_FILES: string[];
   FORBIDDEN_RAW_DATA_FILES: string[];
   FORBIDDEN_LIGHTWEIGHT_LAZY_CHUNKS: RegExp[];
+  LAZY_CLOSURE_RULES: Array<{
+    chunkPrefix: string;
+    maxExtraGzipBytes?: number;
+    excludeFromBudgetPatterns?: RegExp[];
+    forbiddenChunks?: RegExp[];
+  }>;
   extractStylesheetHrefs: (html: string) => string[];
   checkBuildIntegrity: (
     distDir?: string,
@@ -62,6 +68,7 @@ const checker = (await import(/* @vite-ignore */ checkerSpecifier)) as {
       lazyClosureRules?: Array<{
         chunkPrefix: string;
         maxExtraGzipBytes?: number;
+        excludeFromBudgetPatterns?: RegExp[];
         forbiddenChunks?: RegExp[];
       }>;
     },
@@ -601,5 +608,58 @@ describe('scripts/check-eager-bundle.mjs build integrity checks', () => {
       );
       expect(lazyResult.errors.join('\n')).toContain(chunkFile);
     }
+  });
+
+  it('rejects liveRoomRuntime statically importing roomMasterService or combat chunks while excluding vendor-firebase from its app-code budget', () => {
+    const liveRule = checker.LAZY_CLOSURE_RULES.find(
+      (rule) => rule.chunkPrefix === 'liveRoomRuntime',
+    );
+    expect(liveRule).toBeDefined();
+
+    // Passing case: liveRoomRuntime imports roomClientService + vendor-firebase (excluded from app budget)
+    const okDir = createValidDistFixture();
+    const incompressibleFirebasePayload = Array.from(
+      crypto.randomBytes(40 * 1024),
+      (byte) => byte.toString(16).padStart(2, '0'),
+    ).join('');
+    fs.writeFileSync(
+      path.join(okDir, 'assets', 'vendor-firebase-firestore-abc.js'),
+      `export const fb = "${incompressibleFirebasePayload}";`,
+      'utf8',
+    );
+    fs.writeFileSync(
+      path.join(okDir, 'assets', 'roomClientService-abc.js'),
+      'import { fb } from "./vendor-firebase-firestore-abc.js"; export const client = fb;',
+      'utf8',
+    );
+    fs.writeFileSync(
+      path.join(okDir, 'assets', 'liveRoomRuntime-abc.js'),
+      'import { client } from "./roomClientService-abc.js"; console.log(client);',
+      'utf8',
+    );
+
+    const okResult = checker.checkBuildIntegrity(okDir, {
+      lazyClosureRules: liveRule ? [liveRule] : [],
+    });
+    expect(okResult.ok).toBe(true);
+
+    // Failing case: liveRoomRuntime statically imports roomMasterService
+    const badDir = createValidDistFixture();
+    fs.writeFileSync(
+      path.join(badDir, 'assets', 'roomMasterService-abc.js'),
+      'export const master = 1;',
+      'utf8',
+    );
+    fs.writeFileSync(
+      path.join(badDir, 'assets', 'liveRoomRuntime-abc.js'),
+      'import { master } from "./roomMasterService-abc.js"; console.log(master);',
+      'utf8',
+    );
+
+    const badResult = checker.checkBuildIntegrity(badDir, {
+      lazyClosureRules: liveRule ? [liveRule] : [],
+    });
+    expect(badResult.ok).toBe(false);
+    expect(badResult.errors.join('\n')).toContain('roomMasterService-abc.js');
   });
 });

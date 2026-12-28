@@ -14,9 +14,11 @@ import {
   Trees,
   Upload,
 } from 'lucide-react';
-import { calculateDerivedStats, calculateTrainerDerivedStats, normalizeTrainer } from '../engine';
+import { calculateDerivedStats } from '../engine/ranks';
+import { calculateTrainerDerivedStats, normalizeTrainer } from '../engine/trainer';
 import type { GameData } from '../hooks/useGameData';
 import { useItalianFallbackLangProps } from '../i18n';
+import { buildSyntheticTrainerFromRoomPlayer } from '../services/roomHelpers/shared';
 import {
   applyAdvanceMapTurn,
   applyMapPing,
@@ -35,7 +37,6 @@ import {
   applyUpsertMapHotspot,
   applyUpsertMapScene,
   applyUpsertMapToken,
-  buildSyntheticTrainerFromRoomPlayer,
   cellKey,
   clampPercent,
   createDefaultRoomMapState,
@@ -46,9 +47,8 @@ import {
   resolveActiveTurnDisplay,
   type MapSceneMetadataPatch,
   type MapTokenPatch,
-} from '../services/roomHelpers';
+} from '../services/roomHelpers/map';
 import { mutateLocalMapState } from '../store/actions/mapActions';
-import { applyLocalPokemonCenterHeal } from '../store/actions/progressionActions';
 import { useGameStore } from '../store/useGameStore';
 import { useRoomStore } from '../store/useRoomStore';
 import type {
@@ -1680,6 +1680,9 @@ export function MapTab({ data, onOpenSkillCheck }: MapTabProps) {
         showNotice('Chiedi al Master di confermare la cura al Centro Pokémon.');
       }
     } else {
+      const { applyLocalPokemonCenterHeal } = await import(
+        '../store/actions/progressionActions'
+      );
       const res = applyLocalPokemonCenterHeal({
         speciesMap: data.speciesMap,
         includePcBox: false,
