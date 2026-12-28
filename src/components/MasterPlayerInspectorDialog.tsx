@@ -26,6 +26,7 @@ import {
   STATUS_LABELS_IT,
   calculateDerivedStats,
 } from '../engine';
+import { FileUploadButton } from './ui/FileUploadButton';
 import { TabList } from './ui/TabList';
 import { TabPanel } from './ui/TabPanel';
 import { useModalDialog } from './ui/useModalDialog';
@@ -222,7 +223,6 @@ export const MasterPlayerInspectorDialog = memo(
   );
   const [noteDrafts, setNoteDrafts] = useState<Record<string, string>>({});
   const [busy, setBusy] = useState(false);
-  const avatarInputRef = useRef<HTMLInputElement>(null);
   const [avatarBusy, setAvatarBusy] = useState(false);
   const [feedback, setFeedback] = useState<{
     kind: 'ok' | 'err';
@@ -1347,15 +1347,10 @@ export const MasterPlayerInspectorDialog = memo(
                     Aggiornando la foto qui si aggiornano automaticamente la scheda del giocatore e tutti i suoi token collegati sulla Mappa.
                   </p>
                   <div className="flex flex-wrap items-center gap-1.5 pt-0.5">
-                    <input
-                      ref={avatarInputRef}
-                      type="file"
+                    <FileUploadButton
                       accept="image/*"
-                      className="hidden"
-                      onChange={async (e) => {
-                        const file = e.target.files?.[0];
-                        e.target.value = '';
-                        if (!file) return;
+                      disabled={busy || avatarBusy}
+                      onFileSelect={async (file) => {
                         setAvatarBusy(true);
                         try {
                           const res = await compressAvatarImageFile(file);
@@ -1394,18 +1389,13 @@ export const MasterPlayerInspectorDialog = memo(
                           setAvatarBusy(false);
                         }
                       }}
-                    />
-                    <button
-                      type="button"
-                      disabled={busy || avatarBusy}
-                      onClick={() => avatarInputRef.current?.click()}
                       className="inline-flex min-h-8 items-center gap-1.5 rounded-lg bg-[#267D73] px-2.5 text-[11px] font-bold text-white hover:opacity-95 disabled:opacity-50"
                     >
                       <Upload className="h-3.5 w-3.5" aria-hidden="true" />
                       <span>
                         {avatarBusy ? 'Compressione...' : 'Carica Foto (Master)'}
                       </span>
-                    </button>
+                    </FileUploadButton>
                     {player.trainerSheet?.avatarUrl && (
                       <button
                         type="button"

@@ -68,6 +68,7 @@ import {
   validateMapSceneRoomBudget,
   validateMapTokenAvatarRoomBudget,
 } from '../utils/mapImage';
+import { FileUploadButton } from './ui/FileUploadButton';
 import { FormField } from './ui/FormField';
 import { IconButton } from './ui/IconButton';
 import type { MasterInspectorTab } from './MasterPlayerInspectorDialog';
@@ -184,7 +185,6 @@ function isResolvedTokenViewEqual(
 
 export function MapTab({ data, onOpenSkillCheck }: MapTabProps) {
   const italianFallbackLangProps = useItalianFallbackLangProps();
-  const quickMapUploadRef = useRef<HTMLInputElement>(null);
 
   const uiRole = useGameStore((s) => s.uiRole);
   const localMapState = useGameStore((s) => s.mapState);
@@ -2094,19 +2094,13 @@ export function MapTab({ data, onOpenSkillCheck }: MapTabProps) {
                 <span>Nebbia: {activeScene.fogEnabled ? 'On' : 'Off'}</span>
               </MapToggleButton>
 
-              <input
-                ref={quickMapUploadRef}
-                type="file"
+              <FileUploadButton
                 accept="image/*"
-                className="hidden"
                 onChange={handleQuickUploadMap}
-              />
-              <IconButton
                 label="Carica Mappa"
                 labelMode="responsive"
                 labelBreakpoint="xl"
                 icon={<Upload className="h-3.5 w-3.5 text-[#267D73]" />}
-                onClick={() => quickMapUploadRef.current?.click()}
                 title="Carica subito una nuova immagine mappa dal dispositivo"
                 className="inline-flex min-h-8 items-center gap-1.5 rounded-lg border border-[#267D73] bg-[#267D73]/12 px-2.5 text-xs font-bold text-[var(--pr-text)] hover:bg-[#267D73]/22"
               />

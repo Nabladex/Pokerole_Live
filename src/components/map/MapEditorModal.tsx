@@ -1,4 +1,4 @@
-import { useEffect, useId, useMemo, useRef, useState } from 'react';
+import { useEffect, useId, useMemo, useState } from 'react';
 import { Image as ImageIcon, Map as MapIcon, Trash2, Upload, X } from 'lucide-react';
 import { useI18n, type TranslationKey } from '../../i18n';
 import {
@@ -26,6 +26,7 @@ import type {
   RoomMapScene,
 } from '../../types';
 import { CheckboxField } from '../ui/CheckboxField';
+import { FileUploadButton } from '../ui/FileUploadButton';
 import { FormField } from '../ui/FormField';
 import { useModalDialog } from '../ui/useModalDialog';
 import { MapToggleButton } from './MapToggleButton';
@@ -70,7 +71,6 @@ export function MapEditorModal({
     handleCancel,
     handleClose,
   } = useModalDialog({ open, onClose: onCloseProp });
-  const fileInputRef = useRef<HTMLInputElement>(null);
   const titleId = useId();
   const { t } = useI18n();
   const roomMapState = useRoomStore((s) =>
@@ -503,17 +503,10 @@ export function MapEditorModal({
           ) : (
             <div className="space-y-2">
               <div className="flex flex-wrap items-center gap-2">
-                <input
-                  ref={fileInputRef}
-                  type="file"
+                <FileUploadButton
                   accept="image/*"
-                  onChange={handleFileChange}
-                  className="hidden"
-                />
-                <button
-                  type="button"
                   disabled={uploading}
-                  onClick={() => fileInputRef.current?.click()}
+                  onChange={handleFileChange}
                   className="inline-flex min-h-9 items-center gap-1.5 rounded-lg bg-[#267D73] px-3 text-xs font-bold text-white hover:opacity-95 disabled:opacity-50"
                 >
                   <Upload className="h-3.5 w-3.5" aria-hidden="true" />
@@ -522,7 +515,7 @@ export function MapEditorModal({
                       ? t('map.editor.compressing')
                       : t('map.editor.uploadImage')}
                   </span>
-                </button>
+                </FileUploadButton>
                 <span className="font-mono-num text-[11px] text-[var(--pr-text-muted)]">
                   {isRoomLive
                     ? t('map.editor.roomBudget', {

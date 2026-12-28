@@ -1070,8 +1070,9 @@ export const Navbar = memo(function Navbar({ data, onOpenSkillCheck }: NavbarPro
               accept="application/json,.json"
               disabled={isRoomLive}
               onChange={handleFileChange}
-              className="sr-only"
-              aria-label={t('nav.importFileAria')}
+              className="hidden"
+              tabIndex={-1}
+              aria-hidden="true"
             />
           </div>
         </div>

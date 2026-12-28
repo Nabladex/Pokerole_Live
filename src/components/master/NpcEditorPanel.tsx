@@ -1,4 +1,4 @@
-import { useRef, useState } from 'react';
+import { useState } from 'react';
 import { RANK_CONFIGS, RANK_ORDER } from '../../engine';
 import { useRoomStore } from '../../store/useRoomStore';
 import type { RankId } from '../../types';
@@ -10,6 +10,7 @@ import {
   formatRoomImageBudgetError,
 } from '../../utils/mapImage';
 import { RankBadge } from '../RankBadge';
+import { FileUploadButton } from '../ui/FileUploadButton';
 import { Crown, Plus, Save, Trash2, Upload, UserRound } from 'lucide-react';
 import type { MasterTabCtx } from './useMasterTabController';
 
@@ -49,7 +50,6 @@ export function NpcEditorPanel({
   setNpcRank,
   setNpcTitle,
 }: NpcEditorPanelProps) {
-  const avatarInputRef = useRef<HTMLInputElement>(null);
   const [avatarBusy, setAvatarBusy] = useState(false);
   const [avatarError, setAvatarError] = useState<string | null>(null);
   const roomCode = useRoomStore((s) => s.roomCode);
@@ -104,15 +104,10 @@ export function NpcEditorPanel({
                       Usata automaticamente nel Roster PNG e sui token collegati in Mappa (~10 KB WebP).
                     </p>
                     <div className="flex flex-wrap items-center gap-1.5">
-                      <input
-                        ref={avatarInputRef}
-                        type="file"
+                      <FileUploadButton
                         accept="image/*"
-                        className="hidden"
-                        onChange={async (e) => {
-                          const file = e.target.files?.[0];
-                          e.target.value = '';
-                          if (!file) return;
+                        disabled={avatarBusy}
+                        onFileSelect={async (file) => {
                           setAvatarBusy(true);
                           setAvatarError(null);
                           try {
@@ -151,16 +146,11 @@ export function NpcEditorPanel({
                             setAvatarBusy(false);
                           }
                         }}
-                      />
-                      <button
-                        type="button"
-                        disabled={avatarBusy}
-                        onClick={() => avatarInputRef.current?.click()}
                         className="inline-flex min-h-8 items-center gap-1.5 rounded-lg bg-[#267D73] px-2.5 text-[11px] font-bold text-white hover:opacity-95 disabled:opacity-50"
                       >
                         <Upload className="h-3.5 w-3.5" aria-hidden="true" />
                         <span>{avatarBusy ? 'Compressione...' : 'Carica Foto'}</span>
-                      </button>
+                      </FileUploadButton>
                       {npcAvatarUrl && (
                         <button
                           type="button"

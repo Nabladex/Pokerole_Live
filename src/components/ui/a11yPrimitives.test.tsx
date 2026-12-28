@@ -6,16 +6,21 @@ import contestViewSource from '../ContestView.tsx?raw';
 import eggsDaycareSource from '../team/EggsDaycareSubTab.tsx?raw';
 import hotspotEditorSource from '../map/HotspotEditorModal.tsx?raw';
 import mapEditorSource from '../map/MapEditorModal.tsx?raw';
+import mapSidebarSource from '../map/MapSidebar.tsx?raw';
 import mapTabSource from '../MapTab.tsx?raw';
 import masterInspectorSource from '../MasterPlayerInspectorDialog.tsx?raw';
 import masterTabSource from '../MasterTab.tsx?raw';
+import npcEditorSource from '../master/NpcEditorPanel.tsx?raw';
+import toolkitBackupSource from '../master/ToolkitBackupPanel.tsx?raw';
 import navbarSource from '../Navbar.tsx?raw';
 import trainerDialogSource from '../TrainerDialog.tsx?raw';
 import { HotspotEditorModal } from '../map/HotspotEditorModal';
 import { MapCanvas } from '../map/MapCanvas';
 import { MapEditorModal } from '../map/MapEditorModal';
 import { MapSidebar } from '../map/MapSidebar';
+import { ToolkitBackupPanel } from '../master/ToolkitBackupPanel';
 import { CheckboxField } from './CheckboxField';
+import { FileUploadButton } from './FileUploadButton';
 import { FormField } from './FormField';
 import { IconButton } from './IconButton';
 import { TabList } from './TabList';
@@ -614,5 +619,109 @@ describe('Updated components accessibility verification', () => {
     expect(masterTabSource).not.toContain('role="tabpanel"');
     expect(mapTabSource).toContain('<span className="sr-only">Turno nascosto ai giocatori</span>');
     expect(mapTabSource).not.toContain('aria-label="Turno nascosto ai giocatori"');
+  });
+});
+
+describe('FileUploadButton accessible primitive', () => {
+  it('renders a native button trigger paired with a non-focusable aria-hidden file input', () => {
+    const html = renderToStaticMarkup(
+      <FileUploadButton
+        accept=".json,application/json"
+        multiple
+        disabled={false}
+        onChange={vi.fn()}
+        className="pr-btn-secondary text-xs"
+      >
+        <span>Importa / Ripristina Snapshot (.json)</span>
+      </FileUploadButton>,
+    );
+
+    expect(html).not.toContain('<label');
+    expect(html).toContain('<button');
+    expect(html).toContain('type="button"');
+    expect(html).toContain('pr-target-min pr-btn-secondary text-xs');
+    expect(html).toContain('<span>Importa / Ripristina Snapshot (.json)</span>');
+    expect(html).toContain('type="file"');
+    expect(html).toContain('accept=".json,application/json"');
+    expect(html).toContain('multiple=""');
+    expect(html).toContain('class="hidden"');
+    expect(html).toContain('tabindex="-1"');
+    expect(html).toContain('aria-hidden="true"');
+  });
+
+  it('supports IconButton mode and forwards disabled to both button and file input', () => {
+    const html = renderToStaticMarkup(
+      <FileUploadButton
+        accept="image/*"
+        disabled
+        label="Carica Mappa"
+        labelMode="responsive"
+        labelBreakpoint="xl"
+        icon={<svg data-testid="upload-icon" />}
+        title="Carica subito una nuova immagine mappa dal dispositivo"
+        className="inline-flex min-h-8 items-center gap-1.5"
+      />,
+    );
+
+    expect(html).toContain('type="button"');
+    expect(html).toContain('class="sr-only xl:not-sr-only"');
+    expect(html).toContain('>Carica Mappa</span>');
+    expect(html).toContain('type="file"');
+    expect(html).toContain('accept="image/*"');
+    expect(html).toContain('class="hidden"');
+    expect(html).toContain('tabindex="-1"');
+    expect(html).toContain('aria-hidden="true"');
+    expect(html.match(/disabled=""/g)?.length).toBe(2);
+  });
+
+  it('renders ToolkitBackupPanel snapshot import as a focusable button disabled during export or restore', () => {
+    const baseProps = {
+      handleConfirmRestoreSnapshot: vi.fn(),
+      handleExportRoomSnapshot: vi.fn(),
+      handleSelectSnapshotFile: vi.fn(),
+      isLive: true,
+      pendingSnapshot: null,
+      roomCode: 'AB12CD',
+      setPendingSnapshot: vi.fn(),
+      snapshotExporting: false,
+      snapshotRestoring: false,
+      snapshotStatusMsg: null,
+    };
+
+    const idleHtml = renderToStaticMarkup(<ToolkitBackupPanel {...baseProps} />);
+    expect(idleHtml).not.toContain('<label');
+    expect(idleHtml).toContain('Importa / Ripristina Snapshot (.json)');
+    expect(idleHtml).toContain('type="file"');
+    expect(idleHtml).toContain('accept=".json,application/json"');
+    expect(idleHtml).toContain('class="hidden"');
+    expect(idleHtml).toContain('tabindex="-1"');
+    expect(idleHtml).toContain('aria-hidden="true"');
+    expect(idleHtml).not.toContain('disabled=""');
+
+    const busyHtml = renderToStaticMarkup(
+      <ToolkitBackupPanel {...baseProps} snapshotRestoring={true} />,
+    );
+    expect(busyHtml.match(/disabled=""/g)?.length).toBeGreaterThanOrEqual(3);
+  });
+
+  it('adopts FileUploadButton across all 7 standalone upload sites and removes sr-only file input from Navbar', () => {
+    for (const source of [
+      toolkitBackupSource,
+      npcEditorSource,
+      mapEditorSource,
+      mapSidebarSource,
+      masterInspectorSource,
+      trainerDialogSource,
+      mapTabSource,
+    ]) {
+      expect(source).toContain('<FileUploadButton');
+      expect(source).not.toContain('type="file"');
+    }
+
+    expect(navbarSource).toContain('type="file"');
+    expect(navbarSource).toContain('className="hidden"');
+    expect(navbarSource).toContain('tabIndex={-1}');
+    expect(navbarSource).toContain('aria-hidden="true"');
+    expect(navbarSource).not.toMatch(/type="file"[\s\S]{0,200}className="sr-only"/);
   });
 });
