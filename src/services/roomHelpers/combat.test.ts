@@ -494,4 +494,170 @@ describe('roomHelpers/combat', () => {
       expect(nonFinite.firestoreFields['players.plr_alice.money']).toBeUndefined();
     });
   });
+
+  describe('resolveCombatHitResolutionState reactive held-item validation', () => {
+    it('does not delete non-Weakness-Policy heldItem (avanzi) when consumeDefenderWeaknessPolicy is set', () => {
+      const attacker = makeTestPokemon('atk-1', 'Pikachu');
+      const defender = makeTestPokemon('def-1', 'Snorlax', {
+        heldItem: 'avanzi',
+        currentHp: 8,
+      });
+      const roomDoc = makeTestRoomDoc();
+      roomDoc.players.plr_alice.team = [attacker];
+      roomDoc.wildRoster = [defender];
+      roomDoc.arena = {
+        ...createEmptyArenaState(),
+        battleStatus: 'active',
+        attackerId: 'plr_alice:atk-1',
+        defenderId: 'wild:def-1',
+      };
+
+      const res = applyCombatHitResolutionInRoomDoc(
+        roomDoc,
+        {
+          attackerPokemon: attacker,
+          defenderPokemon: defender,
+          netDamage: 2,
+          damageResult: { consumeDefenderWeaknessPolicy: true },
+        },
+        'patch-no-wp-delete',
+        1700000030000,
+      );
+
+      const persistedDef = (res.firestoreFields.wildRoster as typeof roomDoc.wildRoster)[0];
+      expect(persistedDef.heldItem).toBe('avanzi');
+      expect(persistedDef.itemConsumedInBattle).toBeFalsy();
+      expect(res.nextArena.defenderModifiers.strength).toBeUndefined();
+      expect(res.nextArena.defenderModifiers.special).toBeUndefined();
+    });
+
+    it('consumes legitimate vulneropolizza, palloncino, herbs, and berries without payload.itemsMap', () => {
+      const attacker = makeTestPokemon('atk-1', 'Pikachu', {
+        heldItem: 'erbachiara',
+        currentHp: 6,
+      });
+      const defenderWp = makeTestPokemon('def-wp', 'Tyranitar', {
+        heldItem: 'vulneropolizza',
+        currentHp: 8,
+      });
+
+      const wpRes = resolveCombatHitResolutionState({
+        arena: createEmptyArenaState(),
+        weather: 'none',
+        payload: {
+          attackerPokemon: attacker,
+          defenderPokemon: defenderWp,
+          attackerStatChanges: { defense: -1 },
+          damageResult: { consumeDefenderWeaknessPolicy: true },
+        },
+        now: 1700000031000,
+      });
+      expect(wpRes.defenderPokemon?.heldItem).toBeUndefined();
+      expect(wpRes.defenderPokemon?.itemConsumedInBattle).toBe(true);
+      expect(wpRes.nextArena.defenderModifiers.strength).toBe(1);
+      expect(wpRes.nextArena.defenderModifiers.special).toBe(1);
+      // White Herb on attacker also triggers via built-in HELD_ITEM_EFFECTS
+      expect(wpRes.attackerPokemon?.heldItem).toBeUndefined();
+      expect(wpRes.attackerPokemon?.itemConsumedInBattle).toBe(true);
+      expect(wpRes.nextArena.attackerModifiers.defense ?? 0).toBe(0);
+
+      const defenderBalloon = makeTestPokemon('def-bal', 'Heatran', {
+        heldItem: 'palloncino',
+        currentHp: 8,
+      });
+      const balRes = resolveCombatHitResolutionState({
+        arena: createEmptyArenaState(),
+        weather: 'none',
+        payload: {
+          attackerPokemon: makeTestPokemon('atk-2', 'Pikachu'),
+          defenderPokemon: defenderBalloon,
+          damageResult: { popDefenderAirBalloon: true },
+        },
+        now: 1700000032000,
+      });
+      expect(balRes.defenderPokemon?.heldItem).toBeUndefined();
+      expect(balRes.defenderPokemon?.itemConsumedInBattle).toBe(true);
+
+      // Mental Herb & Sitrus Berry trigger via built-in fallbacks when itemsMap is omitted
+      const mentalAtk = makeTestPokemon('atk-mh', 'Alakazam', {
+        heldItem: 'mentalerba',
+        tauntedRounds: 2,
+        currentHp: 6,
+      });
+      const berryDef = makeTestPokemon('def-br', 'Snorlax', {
+        heldItem: 'baccacedro',
+        currentHp: 2,
+      });
+      const herbBerryRes = resolveCombatHitResolutionState({
+        arena: createEmptyArenaState(),
+        weather: 'none',
+        payload: {
+          attackerPokemon: mentalAtk,
+          defenderPokemon: berryDef,
+          defenderSpecies: {
+            id: 'snorlax',
+            name: 'Snorlax',
+            nameIt: 'Snorlax',
+            dexNumber: 143,
+            baseHp: 6,
+            types: ['Normal'],
+            attributes: {
+              strength: { base: 3, max: 6 },
+              dexterity: { base: 1, max: 3 },
+              vitality: { base: 3, max: 6 },
+              special: { base: 2, max: 5 },
+              insight: { base: 3, max: 6 },
+            },
+            abilities: ['immunità'],
+            movesByRank: {
+              starter: [],
+              rookie: [],
+              standard: [],
+              advanced: [],
+              expert: [],
+              ace: [],
+              master: [],
+            },
+          } as unknown as NonNullable<
+            Parameters<typeof resolveCombatHitResolutionState>[0]['payload']['defenderSpecies']
+          >,
+        },
+        now: 1700000033000,
+      });
+      expect(herbBerryRes.attackerPokemon?.heldItem).toBeUndefined();
+      expect(herbBerryRes.attackerPokemon?.tauntedRounds).toBe(0);
+      expect(herbBerryRes.defenderPokemon?.heldItem).toBeUndefined();
+      expect(herbBerryRes.defenderPokemon?.currentHp).toBeGreaterThan(2);
+    });
+
+    it('still honors Master-supplied custom weaknessPolicy items in payload.itemsMap', () => {
+      const defender = makeTestPokemon('def-custom', 'Metagross', {
+        heldItem: 'custom-wp',
+        currentHp: 8,
+      });
+      const res = resolveCombatHitResolutionState({
+        arena: createEmptyArenaState(),
+        weather: 'none',
+        payload: {
+          defenderPokemon: defender,
+          damageResult: { consumeDefenderWeaknessPolicy: true },
+          itemsMap: {
+            'custom-wp': {
+              id: 'custom-wp',
+              nameIt: 'Polizza Homebrew',
+              category: 'held',
+              price: 1000,
+              effectIt: 'Polizza personalizzata del Master.',
+              heldEffect: { weaknessPolicy: true },
+            },
+          },
+        },
+        now: 1700000034000,
+      });
+      expect(res.defenderPokemon?.heldItem).toBeUndefined();
+      expect(res.defenderPokemon?.itemConsumedInBattle).toBe(true);
+      expect(res.nextArena.defenderModifiers.strength).toBe(1);
+      expect(res.nextArena.defenderModifiers.special).toBe(1);
+    });
+  });
 });

@@ -21,6 +21,7 @@ import {
 import type { InitiativeRollResult } from '../../engine/dice';
 import { cleanPokemonAfterBattle } from '../../engine/encounters';
 import {
+  getHeldItemEffect,
   isAirBalloonActive,
   tryTriggerHeldBerry,
   tryTriggerMentalHerb,
@@ -504,7 +505,9 @@ export function resolveCombatHitResolutionState(params: {
       dmg?.consumeDefenderWeaknessPolicy &&
       defender.heldItem &&
       !defender.itemKnockedOff &&
-      !defender.itemConsumedInBattle
+      !defender.itemConsumedInBattle &&
+      getHeldItemEffect(defender.heldItem, payload.itemsMap)?.weaknessPolicy ===
+        true
     ) {
       nextArena = applyStatDeltaMapWithAbilities({
         arena: nextArena,
