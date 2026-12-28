@@ -55,12 +55,25 @@ export const FORBIDDEN_EAGER_PATTERNS = [
   /pcBoxActions/i,
   /multiBattle/i,
   /outOfCombat/i,
+  /\branks-/i,
+  /\babilities-/i,
+  /\bitems-/i,
+  /\bleveling-/i,
+  /\bstatuses-/i,
+  /\btransformations-/i,
 ];
 
 export const FORBIDDEN_EAGER_CONTENT_PATTERNS = [
   /data:image\/webp;base64,/i,
   /exportLiveRoomSnapshotJson/,
   /pokerole-live-room-snapshot/,
+  // Non-shared src/engine/ module sentinels (ranks, abilities, items, leveling, statuses, transformations)
+  /ritmo-doricalco/,
+  /scudoprisma/,
+  /vitamin_same_type_stack/,
+  /Elettrorizzatore/,
+  /Stato non presente\./,
+  /terascoppio/,
 ];
 
 export const FORBIDDEN_ENTRY_CONTENT_PATTERNS = [
