@@ -1,3 +1,4 @@
+import { useRef } from 'react';
 import {
   STATUS_LABELS_IT,
   activateZMove,
@@ -34,10 +35,8 @@ import {
   type PostMoveEffectsResult,
 } from '../../engine';
 import {
-  authorizeDisabledMoveOverrideOnce,
   buildTurn2ReleaseAccuracyResult,
   checkDisabledMoveRestriction,
-  consumeDisabledMoveOverride,
   doesReactionSummaryNegateAdditionalEffects,
   resolveCrescitaStatDelta,
   resolveTwoTurnTurn1Accuracy,
@@ -83,7 +82,10 @@ import {
   type ArenaDerivedState,
 } from './useArenaDerivedState';
 import type { useArenaTurnTracker } from './useArenaTurnTracker';
-import { useArenaOneTapHitResolution } from './useArenaOneTapHitResolution';
+import {
+  useArenaOneTapHitResolution,
+  type DisabledMoveOverrideAuthorization,
+} from './useArenaOneTapHitResolution';
 
 export interface UseArenaCombatResolutionParams {
   derived: ArenaDerivedState;
@@ -179,6 +181,9 @@ export function useArenaCombatResolution({
     ((targetRefOrId: string, nextPokemon: PokemonInstance) =>
       replaceCombatantPokemonByMode(isLive, targetRefOrId, nextPokemon));
 
+  const authorizedDisabledMoveOverrideRef =
+    useRef<DisabledMoveOverrideAuthorization | null>(null);
+
   const {
     resolveHitBusy,
     resolveHitError,
@@ -186,6 +191,7 @@ export function useArenaCombatResolution({
     handleResolveHitOneTap,
   } = useArenaOneTapHitResolution({
     derived,
+    authorizedDisabledMoveOverrideRef,
   });
 
   const preparePostMoveEffectsForLiveCommit = (
@@ -773,6 +779,7 @@ export function useArenaCombatResolution({
       overrideDisabledMove?: boolean;
     },
   ) => {
+    authorizedDisabledMoveOverrideRef.current = null;
     const moveToUse = opts?.moveOverride ?? selectedMove;
     const baseAttacker = opts?.attackerOverride ?? attacker;
     if (!baseAttacker || !attackerSpecies || !moveToUse) {
@@ -780,10 +787,7 @@ export function useArenaCombatResolution({
     }
 
     // Corebook v3.0 ITA [p. 89]: Inibizione blocca la mossa indicata da disabledMoveId (salvo Override Master)
-    const disabledOverrideActive = Boolean(
-      opts?.overrideDisabledMove ||
-        consumeDisabledMoveOverride(baseAttacker.instanceId, moveToUse.id),
-    );
+    const disabledOverrideActive = Boolean(opts?.overrideDisabledMove);
     const disabledCheck = checkDisabledMoveRestriction({
       pokemon: baseAttacker,
       move: moveToUse,
@@ -798,7 +802,6 @@ export function useArenaCombatResolution({
       return;
     }
     if (disabledCheck.overriddenByMaster && disabledCheck.softWarningIt) {
-      authorizeDisabledMoveOverrideOnce(baseAttacker.instanceId, moveToUse.id);
       logCombatEvent('status', disabledCheck.softWarningIt);
     }
 
@@ -1325,6 +1328,14 @@ export function useArenaCombatResolution({
           damageNotes.length > 0 ? ` • ${damageNotes.join(' • ')}` : ''
         }`,
       );
+    }
+
+    if (acc.hit && disabledOverrideActive) {
+      authorizedDisabledMoveOverrideRef.current = {
+        pokemonId: effectiveAttacker.instanceId,
+        moveId: moveToUse.id.trim().toLowerCase(),
+        round: activeArena.round,
+      };
     }
 
     setPostMoveAppliedForRoll(false);

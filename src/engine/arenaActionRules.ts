@@ -895,28 +895,3 @@ export function doesReactionSummaryNegateAdditionalEffects(
     lower.includes('nega gli effetti aggiuntivi')
   );
 }
-
-const authorizedDisabledMoveOverrides = new Set<string>();
-
-/**
- * Authorizes a one-shot Master override for a Disabled move (`[p. 89]`) so UI
- * controls can forward Master confirmation into accuracy/hit resolution without
- * altering shared context interfaces.
- */
-export function authorizeDisabledMoveOverrideOnce(
-  pokemonId: string,
-  moveId: string,
-): void {
-  authorizedDisabledMoveOverrides.add(`${pokemonId}:${moveId.trim().toLowerCase()}`);
-}
-
-export function consumeDisabledMoveOverride(
-  pokemonId: string,
-  moveId: string,
-): boolean {
-  const key = `${pokemonId}:${moveId.trim().toLowerCase()}`;
-  if (!authorizedDisabledMoveOverrides.has(key)) return false;
-  authorizedDisabledMoveOverrides.delete(key);
-  return true;
-}
-

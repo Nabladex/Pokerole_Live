@@ -1,10 +1,11 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { createEmptyBattlefield, type DamageRollResult } from '../../engine';
-import type {
-  ArenaState,
-  MoveData,
-  PokemonInstance,
-  PokemonSpecies,
+import {
+  DEFAULT_ONE_TAP_HIT_CHECKLIST,
+  type ArenaState,
+  type MoveData,
+  type PokemonInstance,
+  type PokemonSpecies,
 } from '../../types';
 import {
   makeTestPokemon,
@@ -779,4 +780,202 @@ describe('useArenaCombatResolution atomic live transactions', () => {
       }),
     );
   });
+
+  it('does not leak Disabled move override across early returns (missing target / Out-of-Range) or misses', async () => {
+    const attacker = makeTestPokemon('starter-bulbasaur', 'Bulba Alice', {
+      currentHp: 10,
+      statuses: [
+        {
+          id: 'disabled',
+          disabledMoveId: 'tackle',
+          roundsElapsed: 0,
+          treatmentSuccesses: 0,
+        },
+      ],
+    });
+    const outOfRangeDefender = makeTestPokemon('wild-rattata', 'Rattata Selvatico', {
+      currentHp: 10,
+      outOfRange: {
+        moveId: 'dig',
+        moveNameIt: 'Fossa',
+        zone: 'underground',
+        startedRound: 1,
+      },
+    });
+    const normalDefender = makeTestPokemon('wild-rattata', 'Rattata Selvatico', {
+      currentHp: 10,
+    });
+    const tackleMove = {
+      id: 'tackle',
+      name: 'Tackle',
+      nameIt: 'Azione',
+      type: 'Normal',
+      category: 'Physical',
+      power: 2,
+      accuracyAttributes: ['dexterity'],
+      accuracySkills: ['brawl'],
+      damageAttributes: ['strength'],
+      target: 'foe',
+      effect: '',
+    } as unknown as MoveData;
+
+    // 1. Early return on Out-of-Range with overrideDisabledMove: true must not authorize a subsequent un-overridden roll
+    hookState.beginRender();
+    const oorFixture = buildDerivedFixture({
+      isLive: false,
+      attacker,
+      defender: outOfRangeDefender,
+      move: tackleMove,
+    });
+    const oorHook = invokeArenaCombatResolution({
+      derived: oorFixture.derived,
+      incrementCombatantActions: vi.fn(),
+    });
+    await oorHook.handleRollAccuracy(false, { overrideDisabledMove: true });
+    expect(oorFixture.spies.patchLiveBattle).toHaveBeenCalledWith(
+      expect.objectContaining({ accuracyResult: null }),
+    );
+
+    hookState.beginRender();
+    const nextFixture = buildDerivedFixture({
+      isLive: false,
+      attacker,
+      defender: normalDefender,
+      move: tackleMove,
+    });
+    const nextHook = invokeArenaCombatResolution({
+      derived: nextFixture.derived,
+      incrementCombatantActions: vi.fn(),
+    });
+    await nextHook.handleRollAccuracy(false);
+    expect(nextFixture.spies.patchLiveBattle).not.toHaveBeenCalled();
+    expect(nextFixture.spies.logCombatEvent).toHaveBeenCalledWith(
+      'status',
+      expect.stringContaining('Inibizione'),
+    );
+
+    // 2. Missed accuracy roll with overrideDisabledMove: true clears override so subsequent un-overridden calls are blocked
+    const randomSpy = vi.spyOn(Math, 'random').mockReturnValue(0.0);
+    try {
+      hookState.beginRender();
+      const missFixture = buildDerivedFixture({
+        isLive: false,
+        attacker,
+        defender: normalDefender,
+        move: tackleMove,
+      });
+      const missHook = invokeArenaCombatResolution({
+        derived: missFixture.derived,
+        incrementCombatantActions: vi.fn(),
+      });
+      await missHook.handleRollAccuracy(false, { overrideDisabledMove: true });
+      expect(missFixture.spies.patchLiveBattle).toHaveBeenCalledWith(
+        expect.objectContaining({
+          accuracyResult: expect.objectContaining({ hit: false }),
+        }),
+      );
+
+      // Follow-up un-overridden roll must still be blocked
+      missFixture.spies.patchLiveBattle.mockClear();
+      missFixture.spies.logCombatEvent.mockClear();
+      await missHook.handleRollAccuracy(false);
+      expect(missFixture.spies.patchLiveBattle).not.toHaveBeenCalled();
+      expect(missFixture.spies.logCombatEvent).toHaveBeenCalledWith(
+        'status',
+        expect.stringContaining('Inibizione'),
+      );
+    } finally {
+      randomSpy.mockRestore();
+    }
+  });
+
+  it('propagates explicit Disabled move override from a successful accuracy roll to handleResolveHitOneTap and clears it after completion', async () => {
+    const attacker = makeTestPokemon('starter-bulbasaur', 'Bulba Alice', {
+      currentHp: 10,
+      statuses: [
+        {
+          id: 'disabled',
+          disabledMoveId: 'swift',
+          roundsElapsed: 0,
+          treatmentSuccesses: 0,
+        },
+      ],
+    });
+    const defender = makeTestPokemon('wild-rattata', 'Rattata Selvatico', {
+      currentHp: 10,
+    });
+    const swiftMove = {
+      id: 'swift',
+      name: 'Swift',
+      nameIt: 'Comete',
+      type: 'Normal',
+      category: 'Special',
+      power: 2,
+      accuracyAttributes: ['dexterity'],
+      accuracySkills: ['channel'],
+      damageAttributes: ['special'],
+      target: 'foe',
+      neverMiss: true,
+      effect: '',
+    } as unknown as MoveData;
+
+    const randomSpy = vi.spyOn(Math, 'random').mockReturnValue(0.95);
+    try {
+      hookState.beginRender();
+      const { derived, spies } = buildDerivedFixture({
+        isLive: false,
+        attacker,
+        defender,
+        move: swiftMove,
+      });
+      derived.commitHitResolutionUnified = vi.fn(async () => ({ ok: true }));
+
+      const hook = invokeArenaCombatResolution({
+        derived,
+        incrementCombatantActions: vi.fn(),
+      });
+
+      // Authorized accuracy roll hits
+      await hook.handleRollAccuracy(false, { overrideDisabledMove: true });
+      expect(spies.patchLiveBattle).toHaveBeenCalledWith(
+        expect.objectContaining({
+          accuracyResult: expect.objectContaining({ hit: true }),
+        }),
+      );
+      const rolledAccuracy = spies.patchLiveBattle.mock.calls[0]?.[0]
+        ?.accuracyResult;
+      expect(rolledAccuracy?.hit).toBe(true);
+
+      // Re-render hook with the accuracy result written by patchLiveBattle
+      derived.effectiveAccuracyResult = rolledAccuracy;
+      derived.activePendingReactions = [];
+      derived.hitChecklist = DEFAULT_ONE_TAP_HIT_CHECKLIST;
+      derived.setPendingEmergencyPivot = vi.fn();
+      derived.battleSides = {
+        ...derived.battleSides,
+        format: '1v1',
+      };
+      hookState.beginRender();
+      const postRollHook = invokeArenaCombatResolution({
+        derived,
+        incrementCombatantActions: vi.fn(),
+      });
+
+      // One-tap hit resolution consumes the explicit override bound to this roll
+      await postRollHook.handleResolveHitOneTap();
+      expect(derived.commitHitResolutionUnified).toHaveBeenCalledTimes(1);
+
+      // Subsequent un-overridden one-tap hit resolution is blocked because the override was cleared
+      spies.logCombatEvent.mockClear();
+      await postRollHook.handleResolveHitOneTap();
+      expect(derived.commitHitResolutionUnified).toHaveBeenCalledTimes(1);
+      expect(spies.logCombatEvent).toHaveBeenCalledWith(
+        'status',
+        expect.stringContaining('Inibizione'),
+      );
+    } finally {
+      randomSpy.mockRestore();
+    }
+  });
 });
+

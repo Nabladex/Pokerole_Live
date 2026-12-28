@@ -9,6 +9,10 @@ import type { PokemonInstance } from '../types/entities';
  */
 export const MAX_BATTLE_HEAL_PER_ROUND = 3;
 
+function clampFiniteInt(value: number): number {
+  return Number.isFinite(value) ? Math.max(0, Math.floor(value)) : 0;
+}
+
 export interface NextDayHealLockEvaluation {
   locked: boolean;
   blocked: boolean;
@@ -62,8 +66,8 @@ export interface BattleHealRoundCapEvaluation {
 export function evaluateBattleHealRoundCap(
   input: BattleHealRoundCapInput,
 ): BattleHealRoundCapEvaluation {
-  const alreadyHealed = Math.max(0, Math.floor(input.alreadyHealedThisRound));
-  const safeRequested = Math.max(0, Math.floor(input.requestedHeal));
+  const alreadyHealed = clampFiniteInt(input.alreadyHealedThisRound);
+  const safeRequested = clampFiniteInt(input.requestedHeal);
   const remainingBudget = Math.max(0, MAX_BATTLE_HEAL_PER_ROUND - alreadyHealed);
 
   if (input.isOfficialException || safeRequested <= remainingBudget) {
@@ -162,13 +166,12 @@ export function resolveBattleHealWithCap(
     masterOverride = false,
   } = input;
 
-  const safeRequested = Math.max(0, Math.floor(requestedHealHp));
-  const alreadyHealed = Math.max(
-    0,
-    Math.floor(pokemon.battleHpHealedThisRound ?? 0),
-  );
+  const safeRequested = clampFiniteInt(requestedHealHp);
+  const alreadyHealed = clampFiniteInt(pokemon.battleHpHealedThisRound ?? 0);
+  const safeMaxHp = clampFiniteInt(maxHp);
+  const safeCurrentHp = clampFiniteInt(pokemon.currentHp);
 
-  if (safeRequested <= 0 || pokemon.currentHp <= 0) {
+  if (safeRequested <= 0 || safeCurrentHp <= 0) {
     return {
       updatedPokemon: pokemon,
       requestedHealHp: safeRequested,
@@ -221,8 +224,11 @@ export function resolveBattleHealWithCap(
     warnings.push(capEval.warningIt);
   }
 
-  const nextHp = Math.min(maxHp, pokemon.currentHp + capEval.allowedHeal);
-  const actualApplied = Math.max(0, nextHp - pokemon.currentHp);
+  const nextHp = Math.max(
+    safeCurrentHp,
+    Math.min(safeMaxHp, safeCurrentHp + capEval.allowedHeal),
+  );
+  const actualApplied = Math.max(0, nextHp - safeCurrentHp);
   const nextHealedThisRound = alreadyHealed + actualApplied;
 
   const updatedPokemon: PokemonInstance =

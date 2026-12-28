@@ -2,6 +2,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { createEmptyBattlefield } from '../../engine';
 import masterFightTabSource from './MasterFightTab.tsx?raw';
 import playerArenaShellSource from './PlayerArenaShell.tsx?raw';
+import arenaActionRulesSource from '../../engine/arenaActionRules.ts?raw';
 import type {
   ArenaState,
   MoveData,
@@ -956,5 +957,84 @@ describe('useArenaOneTapHitResolution — offline mode fallback', () => {
     expect(overrideUpdateTrainer).toHaveBeenCalledWith({
       zMoveUsedToday: true,
     });
+  });
+
+  it('accepts explicit authorizedDisabledMoveOverrideRef for matching attacker/move/round, clears it after completion, and rejects mismatched or missing overrides', async () => {
+    const disabledAttacker = makePokemon('atk-1', 'Pikachu', {
+      statuses: [
+        {
+          id: 'disabled',
+          disabledMoveId: 'thunderbolt',
+          roundsElapsed: 0,
+          treatmentSuccesses: 0,
+        },
+      ],
+    });
+
+    // 1. Matching explicit authorization allows hit resolution once and clears the ref
+    const authRef = {
+      current: { pokemonId: 'atk-1', moveId: 'thunderbolt', round: 1 } as {
+        pokemonId: string;
+        moveId: string;
+        round: number;
+      } | null,
+    };
+    const logCombatEvent = vi.fn();
+    const { derived, spies } = buildDerivedMock({
+      isLive: false,
+      attacker: disabledAttacker,
+      logCombatEvent,
+    });
+    spies.commitHitResolutionUnified.mockResolvedValue({ ok: true });
+
+    hookState.reset();
+    hookState.beginRender();
+    const hook = invokeOneTapHitResolution({
+      derived,
+      authorizedDisabledMoveOverrideRef: authRef,
+    });
+    await hook.handleResolveHitOneTap();
+    expect(spies.commitHitResolutionUnified).toHaveBeenCalledTimes(1);
+    expect(authRef.current).toBeNull();
+
+    // 2. Second call without re-authorizing is blocked
+    await hook.handleResolveHitOneTap();
+    expect(spies.commitHitResolutionUnified).toHaveBeenCalledTimes(1);
+    expect(logCombatEvent).toHaveBeenCalledWith(
+      'status',
+      expect.stringContaining('Inibizione'),
+    );
+
+    // 3. Mismatched round/move authorization is rejected and cleared
+    const staleRef = {
+      current: { pokemonId: 'atk-1', moveId: 'thunderbolt', round: 2 } as {
+        pokemonId: string;
+        moveId: string;
+        round: number;
+      } | null,
+    };
+    const staleLogCombatEvent = vi.fn();
+    const staleMock = buildDerivedMock({
+      isLive: false,
+      attacker: disabledAttacker,
+      logCombatEvent: staleLogCombatEvent,
+    });
+    hookState.reset();
+    hookState.beginRender();
+    const staleHook = invokeOneTapHitResolution({
+      derived: staleMock.derived,
+      authorizedDisabledMoveOverrideRef: staleRef,
+    });
+    await staleHook.handleResolveHitOneTap();
+    expect(staleMock.spies.commitHitResolutionUnified).not.toHaveBeenCalled();
+    expect(staleRef.current).toBeNull();
+
+    // 4. Contract guard: no module-global Disabled override Set remains and MasterFightTab passes overrideDisabledMove explicitly
+    expect(arenaActionRulesSource).not.toContain('authorizedDisabledMoveOverrides');
+    expect(arenaActionRulesSource).not.toContain('authorizeDisabledMoveOverrideOnce');
+    expect(arenaActionRulesSource).not.toContain('consumeDisabledMoveOverride');
+    expect(masterFightTabSource).not.toContain('authorizeDisabledMoveOverrideOnce');
+    expect(masterFightTabSource).toContain('handleRollAccuracy(true, { overrideDisabledMove })');
+    expect(masterFightTabSource).toContain('handleRollAccuracy(false, { overrideDisabledMove })');
   });
 });
