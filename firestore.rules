@@ -394,6 +394,7 @@ service cloud.firestore {
           && bf.keys().hasOnly([
             'terrain',
             'terrainRoundsLeft',
+            'grassyTerrainOwnerSide',
             'weatherRoundsLeft',
             'attackerScreens',
             'defenderScreens',
@@ -407,7 +408,13 @@ service cloud.firestore {
             'trickRoomActive',
             'attackerTransform',
             'transformsByRefId',
-            'mustRechargeByRefId'
+            'mustRechargeByRefId',
+            'dynamaxUsedInBattle',
+            'dynamaxUsedByTrainerId',
+            'teraUsedInBattle',
+            'teraUsedByTrainerId',
+            'zMoveUsedInBattle',
+            'zMoveUsedByTrainerId'
           ]);
       }
 
@@ -624,6 +631,7 @@ service cloud.firestore {
                       'setDisguiseBroken',
                       'setIceFaceBroken',
                       'nextIceFaceHp',
+                      'setThermalExchangeTriggered',
                       'popDefenderAirBalloon',
                       'consumeDefenderWeaknessPolicy',
                       'defenderStatBoosts',

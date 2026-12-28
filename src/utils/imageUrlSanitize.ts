@@ -5,7 +5,7 @@ export const MAX_AVATAR_DATA_URL_BYTES = DEFAULT_MAX_AVATAR_BYTES;
 const DATA_URL_PREFIX_RE = /^data:/i;
 
 const SAFE_RASTER_DATA_URL_RE =
-  /^data:image\/(webp|jpeg|png|gif);base64,[A-Za-z0-9+/]+={0,2}$/i;
+  /^data:image\/(webp|jpeg|png|gif);base64,([A-Za-z0-9+/]+={0,2})$/i;
 
 const utf8Encoder = new TextEncoder();
 
@@ -215,14 +215,16 @@ export function sanitizeImageUrl(
   if (!trimmed) return undefined;
 
   if (isDataUrl(trimmed)) {
-    if (!SAFE_RASTER_DATA_URL_RE.test(trimmed)) return undefined;
+    const match = SAFE_RASTER_DATA_URL_RE.exec(trimmed);
+    if (!match?.[1] || !match[2]) return undefined;
+    const canonical = `data:image/${match[1].toLowerCase()};base64,${match[2]}`;
     const maxDataUrlBytes =
       options?.maxDataUrlBytes ?? DEFAULT_MAX_AVATAR_BYTES;
     if (!Number.isFinite(maxDataUrlBytes) || maxDataUrlBytes <= 0) {
       return undefined;
     }
-    if (estimateDataUrlBytes(trimmed) > maxDataUrlBytes) return undefined;
-    return trimmed;
+    if (estimateDataUrlBytes(canonical) > maxDataUrlBytes) return undefined;
+    return canonical;
   }
 
   if (options?.allowExternalHttps === true && isValidExternalImageUrl(trimmed)) {

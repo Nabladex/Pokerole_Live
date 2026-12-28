@@ -161,6 +161,22 @@ export const PLAYER_ALLOWED_COMBAT_HIT_BATTLEFIELD_KEYS: ReadonlySet<
   'zMoveUsedByTrainerId',
 ]);
 
+export const PLAYER_ALLOWED_COMBAT_HIT_DAMAGE_RESULT_KEYS: ReadonlySet<
+  keyof NonNullable<CombatHitResolutionPayload['damageResult']>
+> = new Set([
+  'damagePoolRolled',
+  'knockOffDefenderItem',
+  'setDisguiseBroken',
+  'setIceFaceBroken',
+  'nextIceFaceHp',
+  'setThermalExchangeTriggered',
+  'popDefenderAirBalloon',
+  'consumeDefenderWeaknessPolicy',
+  'defenderStatBoosts',
+  'defenderStatBoostsStacking',
+  'triggerDefenderPivot',
+]);
+
 export const PLAYER_ALLOWED_COMBAT_ARENA_PATCH_KEYS: ReadonlySet<
   keyof ArenaState
 > = new Set([
@@ -1332,6 +1348,16 @@ function sanitizePlayerDamageResult(
   | { ok: false; errorMessage: string } {
   if (!isPlainObject(raw) || hasForbiddenPrototypeKeys(raw)) {
     return errMaster();
+  }
+  for (const key of Object.keys(raw)) {
+    if (
+      raw[key] !== undefined &&
+      !PLAYER_ALLOWED_COMBAT_HIT_DAMAGE_RESULT_KEYS.has(
+        key as keyof NonNullable<CombatHitResolutionPayload['damageResult']>,
+      )
+    ) {
+      return errMaster();
+    }
   }
   const out: NonNullable<CombatHitResolutionPayload['damageResult']> = {};
   if (raw.damagePoolRolled !== undefined) {
