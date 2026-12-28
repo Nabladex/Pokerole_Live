@@ -30,7 +30,16 @@ import {
   getMoveContestCategory,
 } from '../engine';
 import type { GameData } from '../hooks/useGameData';
-import { useItalianFallbackLangProps } from '../i18n';
+import {
+  getLocalizedContestCategoryDescription,
+  getLocalizedContestCategoryLabel,
+  getLocalizedMoveName,
+  getLocalizedPokemonDisplayName,
+  getLocalizedRankLabel,
+  getLocalizedSpeciesName,
+  useI18n,
+  type AppLanguage,
+} from '../i18n';
 import {
   awardLocalContestRibbon,
   rollLocalContestAppeal,
@@ -70,6 +79,14 @@ import {
   type ScopedAppealFormState,
   type ScopedIntroBonusState,
 } from './contestFormState';
+import {
+  formatAppealFeedback,
+  formatContestOrdinal,
+  formatLocalizedAppealNote,
+  formatLocalizedContestRibbonName,
+  localizeContestErrorMessage,
+  matchesContestMoveSearch,
+} from './contestI18nHelpers';
 
 const CATEGORY_ORDER: ContestCategory[] = [
   'cool',
@@ -238,15 +255,20 @@ function reconcileContestRoundAfterAppeal(
   return updatedContest;
 }
 
-function getParticipantDisplayName(pokemon: PokemonInstance, speciesMap: Record<string, PokemonSpecies>): string {
-  const trimmed = pokemon.nickname?.trim();
-  if (trimmed) return trimmed;
-  const sp = speciesMap[pokemon.speciesId];
-  return sp?.name || pokemon.speciesId;
+function getParticipantDisplayName(
+  pokemon: PokemonInstance,
+  speciesMap: Record<string, PokemonSpecies>,
+  lang: AppLanguage,
+): string {
+  return getLocalizedPokemonDisplayName(
+    pokemon,
+    speciesMap[pokemon.speciesId],
+    lang,
+  );
 }
 
 export function ContestView({ data }: { data: GameData | null }) {
-  const italianFallbackLangProps = useItalianFallbackLangProps();
+  const { lang, t } = useI18n();
   const trainer = useGameStore((s) => s.trainer);
   const localTeam = useGameStore((s) => s.team);
   const wildRoster = useGameStore((s) => s.wildRoster);
@@ -307,7 +329,8 @@ export function ContestView({ data }: { data: GameData | null }) {
   const typeChart = data?.typeChart;
 
   // --- Setup State ---
-  const [title, setTitle] = useState('Coppa Smeraldo');
+  const [titleInput, setTitleInput] = useState<string | null>(null);
+  const title = titleInput ?? t('contest.setup.defaultTitle');
   const [category, setCategory] = useState<ContestCategory>('beauty');
   const [rank, setRank] = useState<RankId>('rookie');
   const [maxRounds, setMaxRounds] = useState<number>(3);
@@ -327,7 +350,9 @@ export function ContestView({ data }: { data: GameData | null }) {
   };
   const [rivalSpeciesId, setRivalSpeciesId] = useState<string>('');
   const [rivalName, setRivalName] = useState('');
-  const [rivalOwnerName, setRivalOwnerName] = useState('Rivale PNG');
+  const [rivalOwnerInput, setRivalOwnerInput] = useState<string | null>(null);
+  const rivalOwnerName =
+    rivalOwnerInput ?? t('contest.rival.defaultOwnerName');
   const [rivalSocialStats, setRivalSocialStats] = useState<Record<ContestCategory, number>>(() =>
     getDefaultSocialForRank('rookie'),
   );
@@ -428,11 +453,14 @@ export function ContestView({ data }: { data: GameData | null }) {
             refId: pokemon.instanceId,
             pokemon,
             ownerPlayerId: player.playerId,
-            ownerName: player.trainerName || 'Allenatore',
+            ownerName: player.trainerName || t('contest.pool.trainerFallback'),
             performSkill:
               pokemon.skills?.perform ??
               (player.playerId === myPlayerId ? (trainer.skills?.perform ?? 0) : 0),
-            sourceLabel: player.role === 'master' ? 'Master' : 'Giocatore',
+            sourceLabel:
+              player.role === 'master'
+                ? t('contest.pool.masterLabel')
+                : t('contest.pool.playerLabel'),
           })),
         );
     }
@@ -441,11 +469,11 @@ export function ContestView({ data }: { data: GameData | null }) {
       refId: pokemon.instanceId,
       pokemon,
       ownerPlayerId: 'local-player',
-      ownerName: trainer.name || 'Allenatore',
+      ownerName: trainer.name || t('contest.pool.trainerFallback'),
       performSkill: pokemon.skills?.perform ?? trainer.skills?.perform ?? 0,
-      sourceLabel: 'Squadra',
+      sourceLabel: t('contest.pool.teamLabel'),
     }));
-  }, [isLive, roomPlayers, myPlayerId, localTeam, trainer.name, trainer.skills?.perform]);
+  }, [isLive, roomPlayers, myPlayerId, localTeam, trainer.name, trainer.skills?.perform, t]);
 
   const rosterNpcPool = useMemo(() => {
     const sourceWild = isLive ? (roomWildRoster ?? []) : wildRoster;
@@ -454,22 +482,22 @@ export function ContestView({ data }: { data: GameData | null }) {
       key: `wild-${pokemon.instanceId}`,
       refId: pokemon.instanceId,
       pokemon,
-      ownerName: 'Selvatico / PNG',
+      ownerName: t('contest.pool.wildNpcOwner'),
       performSkill: pokemon.skills?.perform ?? 0,
-      sourceLabel: 'Roster Selvatici',
+      sourceLabel: t('contest.pool.wildRosterLabel'),
     }));
     const fromNpc = sourceNpc.flatMap((npc) =>
       (npc.team ?? []).map((pokemon) => ({
         key: `npc-${npc.id}-${pokemon.instanceId}`,
         refId: pokemon.instanceId,
         pokemon,
-        ownerName: npc.name || 'Allenatore PNG',
+        ownerName: npc.name || t('contest.pool.npcTrainerFallback'),
         performSkill: pokemon.skills?.perform ?? 1,
-        sourceLabel: npc.title || 'PNG',
+        sourceLabel: npc.title || t('contest.pool.npcLabel'),
       })),
     );
     return [...fromNpc, ...fromWild];
-  }, [isLive, roomWildRoster, roomNpcRoster, wildRoster, npcRoster]);
+  }, [isLive, roomWildRoster, roomNpcRoster, wildRoster, npcRoster, t]);
 
   const myOwnLiveTeam = useMemo(() => {
     if (isLive && roomPlayers?.[myPlayerId]?.team) {
@@ -561,7 +589,7 @@ export function ContestView({ data }: { data: GameData | null }) {
     if (!canManage) return;
     const sp = rivalSpeciesId ? speciesMap[rivalSpeciesId] : null;
     if (!sp) {
-      setFeedback({ kind: 'error', text: 'Seleziona una specie per il rivale PNG.' });
+      setFeedback({ kind: 'error', text: t('contest.feedback.selectRivalSpecies') });
       return;
     }
     const committedSocial: Record<ContestCategory, number> = {
@@ -583,26 +611,30 @@ export function ContestView({ data }: { data: GameData | null }) {
     setRivalPerformDraft(null);
 
     const nowId = `rival-${Date.now()}-${Math.floor(Math.random() * 1000)}`;
-    const displayName = rivalName.trim() || sp.name;
+    const displayName = rivalName.trim() || getLocalizedSpeciesName(sp, lang);
+    const defaultOwnerName = t('contest.rival.defaultOwnerName');
     const candidate: DraftParticipant = {
       key: nowId,
       refId: nowId,
       name: displayName,
       speciesId: sp.id,
-      ownerName: rivalOwnerName.trim() || 'Rivale PNG',
+      ownerName: rivalOwnerName.trim() || defaultOwnerName,
       socialStats: normalizeSocialStats(committedSocial),
       performSkill: committedPerform,
-      sourceLabel: 'Rivale PNG',
+      sourceLabel: defaultOwnerName,
     };
     updateDraftParticipants((prev) => [...prev, candidate]);
     setRivalName('');
-    setFeedback({ kind: 'info', text: `${displayName} aggiunto ai partecipanti.` });
+    setFeedback({
+      kind: 'info',
+      text: t('contest.feedback.rivalAdded', { name: displayName }),
+    });
   };
 
   const handleStartContest = async () => {
     if (!canManage) return;
     if (draftParticipants.length === 0) {
-      setFeedback({ kind: 'error', text: 'Aggiungi almeno 1 partecipante per avviare la Gara.' });
+      setFeedback({ kind: 'error', text: t('contest.feedback.minOneParticipant') });
       return;
     }
     await runBusyAction(async () => {
@@ -622,7 +654,7 @@ export function ContestView({ data }: { data: GameData | null }) {
         ),
       }));
       const created = createContestState({
-        title: title.trim() || 'Coppa Smeraldo',
+        title: title.trim() || t('contest.setup.defaultTitle'),
         category,
         rank,
         maxRounds,
@@ -646,7 +678,12 @@ export function ContestView({ data }: { data: GameData | null }) {
       if (!saved) {
         setFeedback({
           kind: 'error',
-          text: errorText || 'Impossibile avviare la Gara. Riprova.',
+          text: localizeContestErrorMessage(
+            errorText,
+            'contest.feedback.startFailed',
+            lang,
+            t,
+          ),
         });
         return;
       }
@@ -658,7 +695,7 @@ export function ContestView({ data }: { data: GameData | null }) {
       resetAppealForm();
       setFeedback({
         kind: 'success',
-        text: `Gara "${saved.title}" avviata! Fase Introduzione aperta.`,
+        text: t('contest.feedback.started', { title: saved.title }),
       });
     });
   };
@@ -671,7 +708,12 @@ export function ContestView({ data }: { data: GameData | null }) {
         if (!res.ok) {
           setFeedback({
             kind: 'error',
-            text: res.errorIt || 'Impossibile chiudere la Gara. Riprova.',
+            text: localizeContestErrorMessage(
+              res.errorIt,
+              'contest.feedback.closeFailed',
+              lang,
+              t,
+            ),
           });
           return;
         }
@@ -683,7 +725,7 @@ export function ContestView({ data }: { data: GameData | null }) {
       setLocalNpcAwardState({ contestId: '', allowed: false });
       resetIntroBonusState();
       resetAppealForm();
-      setFeedback({ kind: 'info', text: 'Gara chiusa.' });
+      setFeedback({ kind: 'info', text: t('contest.feedback.closed') });
     });
   };
 
@@ -724,7 +766,12 @@ export function ContestView({ data }: { data: GameData | null }) {
       if (!updated) {
         setFeedback({
           kind: 'error',
-          text: errorText || 'Errore nel tiro di Introduzione.',
+          text: localizeContestErrorMessage(
+            errorText,
+            'contest.feedback.introError',
+            lang,
+            t,
+          ),
         });
         return;
       }
@@ -732,12 +779,18 @@ export function ContestView({ data }: { data: GameData | null }) {
       if (updated.phase === 'appeal') {
         setFeedback({
           kind: 'success',
-          text: `Introduzione di ${participant.name}: ${rolled?.introScore ?? 0} pt! Tutte le introduzioni completate → Fase Esibizione!`,
+          text: t('contest.feedback.introRolledAllDone', {
+            name: participant.name,
+            score: rolled?.introScore ?? 0,
+          }),
         });
       } else {
         setFeedback({
           kind: 'success',
-          text: `Introduzione di ${participant.name}: ${rolled?.introScore ?? 0} pt.`,
+          text: t('contest.feedback.introRolled', {
+            name: participant.name,
+            score: rolled?.introScore ?? 0,
+          }),
         });
       }
     });
@@ -746,7 +799,7 @@ export function ContestView({ data }: { data: GameData | null }) {
   const handleAdvanceToAppeal = async () => {
     if (!activeContest || !canManage) return;
     if (activeContest.participants.length === 0) {
-      setFeedback({ kind: 'error', text: 'Nessun partecipante registrato nella Gara.' });
+      setFeedback({ kind: 'error', text: t('contest.feedback.noParticipants') });
       return;
     }
     await runBusyAction(async () => {
@@ -765,18 +818,23 @@ export function ContestView({ data }: { data: GameData | null }) {
         if (!res.ok) {
           setFeedback({
             kind: 'error',
-            text: res.errorIt || 'Impossibile avviare la Fase Esibizione.',
+            text: localizeContestErrorMessage(
+              res.errorIt,
+              'contest.feedback.advanceFailed',
+              lang,
+              t,
+            ),
           });
           return;
         }
       } else {
         const saved = setLocalActiveContest(nextContest);
         if (!saved) {
-          setFeedback({ kind: 'error', text: 'Impossibile avviare la Fase Esibizione.' });
+          setFeedback({ kind: 'error', text: t('contest.feedback.advanceFailed') });
           return;
         }
       }
-      setFeedback({ kind: 'success', text: 'Fase Esibizione avviata manualmente!' });
+      setFeedback({ kind: 'success', text: t('contest.feedback.advanceSuccess') });
     });
   };
 
@@ -792,7 +850,7 @@ export function ContestView({ data }: { data: GameData | null }) {
     if (performedIdsInCurrentRound.has(target.id)) {
       setFeedback({
         kind: 'error',
-        text: `${target.name} si è già esibito nel round corrente.`,
+        text: t('contest.feedback.alreadyPerformed', { name: target.name }),
       });
       return;
     }
@@ -807,14 +865,19 @@ export function ContestView({ data }: { data: GameData | null }) {
         if (!res.ok) {
           setFeedback({
             kind: 'error',
-            text: res.errorIt || 'Impossibile cambiare turno attivo.',
+            text: localizeContestErrorMessage(
+              res.errorIt,
+              'contest.feedback.changeTurnFailed',
+              lang,
+              t,
+            ),
           });
           return;
         }
       } else {
         const saved = setLocalActiveContest(nextContest);
         if (!saved) {
-          setFeedback({ kind: 'error', text: 'Impossibile cambiare turno attivo.' });
+          setFeedback({ kind: 'error', text: t('contest.feedback.changeTurnFailed') });
           return;
         }
       }
@@ -829,7 +892,7 @@ export function ContestView({ data }: { data: GameData | null }) {
     if (performedIdsInCurrentRound.has(actor.id)) {
       setFeedback({
         kind: 'error',
-        text: `${actor.name} si è già esibito nel round corrente.`,
+        text: t('contest.feedback.alreadyPerformed', { name: actor.name }),
       });
       return;
     }
@@ -871,14 +934,19 @@ export function ContestView({ data }: { data: GameData | null }) {
           const reconciled = reconcileContestRoundAfterAppeal(prevContest, localUpdated);
           updated = reconciled !== localUpdated ? setLocalActiveContest(reconciled) : localUpdated;
         } else {
-          errorText = 'Non è il turno di questo partecipante o la Gara è conclusa.';
+          errorText = t('contest.feedback.notTurnOrEnded');
         }
       }
 
       if (!updated) {
         setFeedback({
           kind: 'error',
-          text: errorText || 'Errore durante l’esibizione.',
+          text: localizeContestErrorMessage(
+            errorText,
+            'contest.feedback.appealError',
+            lang,
+            t,
+          ),
         });
         return;
       }
@@ -886,12 +954,20 @@ export function ContestView({ data }: { data: GameData | null }) {
       resetAppealForm();
 
       if (lastEntry) {
-        const prefix = updated.phase === 'results' ? 'Gara conclusa! ' : '';
+        const localizedMoveName = getLocalizedMoveName(
+          movesMap[lastEntry.moveId] ?? move,
+          lang,
+        );
         setFeedback({
           kind: 'success',
-          text: `${prefix}${actor.name} usa ${lastEntry.moveName}: ${lastEntry.successes} succ.${
-            lastEntry.crowdBonus > 0 ? ` + ${lastEntry.crowdBonus} Applauso!` : ''
-          } (${lastEntry.totalPoints} pt totali). ${lastEntry.noteIt}`,
+          text: formatAppealFeedback(
+            actor.name,
+            lastEntry,
+            updated,
+            localizedMoveName || lastEntry.moveName,
+            lang,
+            t,
+          ),
         });
       }
     });
@@ -905,14 +981,14 @@ export function ContestView({ data }: { data: GameData | null }) {
     if (isLive && isNpcWin && !targetPlayerId) {
       setFeedback({
         kind: 'error',
-        text: 'Vincitore PNG: seleziona esplicitamente un giocatore destinatario prima di consegnare il Fiocco.',
+        text: t('contest.feedback.npcAwardLiveRequired'),
       });
       return;
     }
     if (!isLive && isNpcWin && !localNpcAwardAllowed) {
       setFeedback({
         kind: 'error',
-        text: 'Vincitore PNG: conferma esplicitamente l’assegnazione al tuo Allenatore per procedere.',
+        text: t('contest.feedback.npcAwardLocalRequired'),
       });
       return;
     }
@@ -926,15 +1002,30 @@ export function ContestView({ data }: { data: GameData | null }) {
         const errText = 'errorIt' in res && typeof res.errorIt === 'string' ? res.errorIt : undefined;
         setFeedback({
           kind: 'error',
-          text: errText || 'Impossibile consegnare il Fiocco al momento.',
+          text: localizeContestErrorMessage(
+            errText,
+            'contest.feedback.awardFailed',
+            lang,
+            t,
+          ),
         });
         return;
       }
       setAwardTargetState({ contestId: '', playerId: '' });
       setLocalNpcAwardState({ contestId: '', allowed: false });
+      const displayRibbon = formatLocalizedContestRibbonName(
+        activeContest.title,
+        activeContest.category,
+        activeContest.rank,
+        lang,
+        t,
+        res.ribbonName || activeContest.awardedRibbonName,
+      );
       setFeedback({
         kind: 'success',
-        text: `Fiocco consegnato: ${res.ribbonName || activeContest.awardedRibbonName || 'Fiocco Gara'}!`,
+        text: t('contest.feedback.awarded', {
+          ribbon: displayRibbon || t('contest.ribbon.fallbackName'),
+        }),
       });
     });
   };
@@ -951,21 +1042,15 @@ export function ContestView({ data }: { data: GameData | null }) {
   }, [activePokemonInstance, movesMap]);
 
   const filteredAllMoves = useMemo(() => {
-    const q = moveSearch.trim().toLowerCase();
     return allMoves
       .filter((m) => {
         if (moveCategoryFilter !== 'all' && getMoveContestCategory(m) !== moveCategoryFilter) {
           return false;
         }
-        if (!q) return true;
-        return (
-          (m.nameIt ?? '').toLowerCase().includes(q) ||
-          (m.name ?? '').toLowerCase().includes(q) ||
-          m.id.toLowerCase().includes(q)
-        );
+        return matchesContestMoveSearch(m, moveSearch, lang);
       })
       .slice(0, 24);
-  }, [allMoves, moveSearch, moveCategoryFilter]);
+  }, [allMoves, moveSearch, moveCategoryFilter, lang]);
 
   const selectedMove: MoveData | null = selectedMoveId ? (movesMap[selectedMoveId] ?? null) : null;
 
@@ -973,11 +1058,8 @@ export function ContestView({ data }: { data: GameData | null }) {
   if (!activeContest || activeContest.phase === 'setup') {
     if (!canManage) {
       return (
-        <section
-          {...italianFallbackLangProps}
-          className="mx-auto max-w-4xl space-y-5 px-3 py-5 sm:px-6"
-        >
-          <h1 className="sr-only">Gare Pokémon</h1>
+        <section className="mx-auto max-w-4xl space-y-5 px-3 py-5 sm:px-6">
+          <h1 className="sr-only">{t('contest.srTitle')}</h1>
           <div className="pr-card-editorial">
             <div className="p-6 text-center">
               <div
@@ -991,11 +1073,10 @@ export function ContestView({ data }: { data: GameData | null }) {
                 <ContestRibbonIcon size={26} />
               </div>
               <h2 className="font-display text-lg font-bold text-[var(--pr-text)] sm:text-xl">
-                Nessuna Gara Pokémon in corso
+                {t('contest.empty.title')}
               </h2>
               <p className="mx-auto mt-2 max-w-md text-sm text-[var(--pr-text-muted)]">
-                Quando il Master avvierà una Gara la vedrai qui in tempo reale! Nel frattempo,
-                controlla gli Attributi Sociali della tua squadra per prepararti.
+                {t('contest.empty.description')}
               </p>
             </div>
           </div>
@@ -1007,12 +1088,12 @@ export function ContestView({ data }: { data: GameData | null }) {
                 style={{ color: 'var(--pr-accent-gold)' }}
                 aria-hidden="true"
               />
-              Attributi Sociali della tua squadra
+              {t('contest.empty.teamSocialHeading')}
             </h3>
             {myOwnLiveTeam.length === 0 ? (
               <div className="pr-panel-inset flex flex-col items-start gap-3 p-4">
                 <p className="text-xs text-[var(--pr-text-muted)]">
-                  Nessun Pokémon nella tua squadra.
+                  {t('contest.empty.noPokemon')}
                 </p>
                 <button
                   type="button"
@@ -1020,13 +1101,14 @@ export function ContestView({ data }: { data: GameData | null }) {
                   className="pr-btn-secondary inline-flex min-h-9 items-center gap-1.5 px-3.5 py-1.5 text-xs font-semibold"
                 >
                   <Users className="h-3.5 w-3.5" aria-hidden="true" />
-                  <span>Vai alla Squadra</span>
+                  <span>{t('contest.empty.goToTeam')}</span>
                 </button>
               </div>
             ) : (
               <div className="grid gap-3 sm:grid-cols-2">
                 {myOwnLiveTeam.map((poke) => {
                   const sp = speciesMap[poke.speciesId];
+                  const displayName = getParticipantDisplayName(poke, speciesMap, lang);
                   const social = normalizeSocialStats(poke.socialAttributes);
                   return (
                     <div
@@ -1036,13 +1118,13 @@ export function ContestView({ data }: { data: GameData | null }) {
                       <PokemonSprite
                         species={sp}
                         speciesId={poke.speciesId}
-                        name={getParticipantDisplayName(poke, speciesMap)}
+                        name={displayName}
                         typeChart={typeChart}
                         size="sm"
                       />
                       <div className="min-w-0 flex-1">
                         <div className="font-display truncate text-sm font-semibold text-[var(--pr-text)]">
-                          {getParticipantDisplayName(poke, speciesMap)}
+                          {displayName}
                         </div>
                         <div className="mt-1.5 flex flex-wrap gap-1.5">
                           {CATEGORY_ORDER.map((cat) => {
@@ -1055,7 +1137,9 @@ export function ContestView({ data }: { data: GameData | null }) {
                                 <span style={{ color: meta.textColorVar }}>
                                   <ContestCategoryIcon category={cat} size={12} />
                                 </span>
-                                <span style={{ color: meta.textColorVar }}>{meta.labelIt}</span>
+                                <span style={{ color: meta.textColorVar }}>
+                                  {getLocalizedContestCategoryLabel(cat, lang)}
+                                </span>
                                 <span className="font-mono-num font-bold text-[var(--pr-text)]">
                                   {social[cat]}
                                 </span>
@@ -1075,13 +1159,11 @@ export function ContestView({ data }: { data: GameData | null }) {
     }
 
     const setupCatMeta = getCategoryMeta(category);
+    const setupCategoryLabel = getLocalizedContestCategoryLabel(category, lang);
 
     return (
-      <section
-        {...italianFallbackLangProps}
-        className="mx-auto max-w-5xl space-y-5 px-3 py-5 sm:px-6"
-      >
-        <h1 className="sr-only">Gare Pokémon</h1>
+      <section className="mx-auto max-w-5xl space-y-5 px-3 py-5 sm:px-6">
+        <h1 className="sr-only">{t('contest.srTitle')}</h1>
         <div className="pr-card-editorial">
           <div className="p-4 sm:p-6">
             <div className="flex flex-wrap items-center justify-between gap-3">
@@ -1090,11 +1172,10 @@ export function ContestView({ data }: { data: GameData | null }) {
                   <span style={{ color: 'var(--pr-accent-gold)' }}>
                     <ContestRibbonIcon size={22} />
                   </span>
-                  <span>Configura Nuova Gara</span>
+                  <span>{t('contest.setup.title')}</span>
                 </h2>
                 <p className="mt-1 text-xs text-[var(--pr-text-muted)]">
-                  Corebook Pokérole 3.0 — Fase Introduzione, Esibizione con Emozione del Pubblico e
-                  premiazione con Fiocco in Bacheca.
+                  {t('contest.setup.subtitle')}
                 </p>
               </div>
               <div className="flex items-center gap-2">
@@ -1107,7 +1188,7 @@ export function ContestView({ data }: { data: GameData | null }) {
                   }}
                 >
                   <ContestCategoryIcon category={category} size={14} />
-                  {setupCatMeta.labelIt}
+                  {setupCategoryLabel}
                 </span>
                 <RankBadge rank={rank} />
               </div>
@@ -1140,7 +1221,7 @@ export function ContestView({ data }: { data: GameData | null }) {
                 <span>{feedback.text}</span>
                 <button
                   type="button"
-                  aria-label="Chiudi avviso"
+                  aria-label={t('contest.closeNoticeAria')}
                   onClick={() => setFeedback(null)}
                   className="pr-btn-compact rounded p-0.5 transition-opacity hover:opacity-75"
                 >
@@ -1153,30 +1234,30 @@ export function ContestView({ data }: { data: GameData | null }) {
             <div className="mt-5 grid gap-4 sm:grid-cols-3">
               <label className="block sm:col-span-1">
                 <span className="mb-1 block text-xs font-semibold text-[var(--pr-text-muted)]">
-                  Titolo Gara
+                  {t('contest.setup.titleLabel')}
                 </span>
                 <input
                   type="text"
                   value={title}
-                  onChange={(e) => setTitle(e.target.value)}
-                  placeholder="Coppa Smeraldo"
+                  onChange={(e) => setTitleInput(e.target.value)}
+                  placeholder={t('contest.setup.defaultTitle')}
                   className="pr-input placeholder:text-[var(--pr-text-subtle)]"
                 />
               </label>
 
               <label className="block">
                 <span className="mb-1 block text-xs font-semibold text-[var(--pr-text-muted)]">
-                  Rango Gara
+                  {t('contest.setup.rankLabel')}
                 </span>
                 <select
                   value={rank}
                   onChange={(e) => handleRankChange(e.target.value as RankId)}
-                  aria-label="Rango Gara"
+                  aria-label={t('contest.setup.rankLabel')}
                   className="pr-input"
                 >
                   {RANK_ORDER.map((r) => (
                     <option key={r} value={r}>
-                      {getRankConfig(r).nameIt}
+                      {getLocalizedRankLabel(r, lang)}
                     </option>
                   ))}
                 </select>
@@ -1184,7 +1265,7 @@ export function ContestView({ data }: { data: GameData | null }) {
 
               <div>
                 <span className="mb-1 block text-xs font-semibold text-[var(--pr-text-muted)]">
-                  Round di Esibizione
+                  {t('contest.setup.roundsLabel')}
                 </span>
                 <div className="flex gap-1.5">
                   {ROUND_OPTIONS.map((r) => (
@@ -1192,7 +1273,7 @@ export function ContestView({ data }: { data: GameData | null }) {
                       key={r}
                       type="button"
                       aria-pressed={maxRounds === r}
-                      aria-label={`Imposta ${r} round di esibizione`}
+                      aria-label={t('contest.setup.roundsAria', { rounds: r })}
                       onClick={() => setMaxRounds(r)}
                       className="font-mono-num min-h-9 flex-1 rounded-xl border px-2 py-2 text-xs font-bold transition-colors"
                       style={
@@ -1219,18 +1300,21 @@ export function ContestView({ data }: { data: GameData | null }) {
             {/* Category Picker */}
             <div className="mt-5">
               <span className="mb-2 block text-xs font-semibold text-[var(--pr-text-muted)]">
-                Categoria Sociale
+                {t('contest.setup.categoryLabel')}
               </span>
               <div className="grid grid-cols-2 gap-2 sm:grid-cols-5">
                 {CATEGORY_ORDER.map((cat) => {
                   const meta = getCategoryMeta(cat);
+                  const catLabel = getLocalizedContestCategoryLabel(cat, lang);
                   const selected = category === cat;
                   return (
                     <button
                       key={cat}
                       type="button"
                       aria-pressed={selected}
-                      aria-label={`Seleziona categoria ${meta.labelIt}`}
+                      aria-label={t('contest.setup.selectCategoryAria', {
+                        category: catLabel,
+                      })}
                       onClick={() => setCategory(cat)}
                       style={{
                         borderColor: selected ? meta.color : 'var(--pr-border)',
@@ -1240,13 +1324,13 @@ export function ContestView({ data }: { data: GameData | null }) {
                       className="flex min-h-16 flex-col items-center justify-center gap-1.5 rounded-xl border px-3 py-2.5 text-center transition-colors"
                     >
                       <ContestCategoryIcon category={cat} size={22} />
-                      <span className="font-display text-xs font-bold">{meta.labelIt}</span>
+                      <span className="font-display text-xs font-bold">{catLabel}</span>
                     </button>
                   );
                 })}
               </div>
               <p className="mt-2 text-[11px] text-[var(--pr-text-muted)]">
-                {setupCatMeta.descriptionIt}
+                {getLocalizedContestCategoryDescription(category, lang)}
               </p>
             </div>
           </div>
@@ -1263,15 +1347,19 @@ export function ContestView({ data }: { data: GameData | null }) {
                   style={{ color: 'var(--pr-accent-sky)' }}
                   aria-hidden="true"
                 />
-                {isLive ? 'Pokémon dei Giocatori in Stanza' : 'Pokémon della Squadra Locale'}
+                {isLive
+                  ? t('contest.setup.roomPoolHeading')
+                  : t('contest.setup.localPoolHeading')}
               </h3>
               {playerPokemonPool.length === 0 ? (
-                <p className="text-xs text-[var(--pr-text-muted)]">Nessun Pokémon disponibile.</p>
+                <p className="text-xs text-[var(--pr-text-muted)]">
+                  {t('contest.setup.noPokemonAvailable')}
+                </p>
               ) : (
                 <div className="space-y-2">
                   {playerPokemonPool.map((item) => {
                     const sp = speciesMap[item.pokemon.speciesId];
-                    const name = getParticipantDisplayName(item.pokemon, speciesMap);
+                    const name = getParticipantDisplayName(item.pokemon, speciesMap, lang);
                     const social = normalizeSocialStats(item.pokemon.socialAttributes);
                     const isAdded = draftParticipants.some((p) => p.key === item.key);
                     const draftItem: DraftParticipant = {
@@ -1339,7 +1427,7 @@ export function ContestView({ data }: { data: GameData | null }) {
                                 </span>
                               ))}
                               <span className="font-mono-num rounded bg-[var(--pr-surface-alt)] px-1 py-0.5 text-[var(--pr-text)]">
-                                Esib. {item.performSkill}
+                                {t('contest.setup.performShort')} {item.performSkill}
                               </span>
                             </div>
                           </div>
@@ -1349,8 +1437,8 @@ export function ContestView({ data }: { data: GameData | null }) {
                           aria-pressed={isAdded}
                           aria-label={
                             isAdded
-                              ? `Aggiunto: rimuovi ${name} dalla Gara`
-                              : `Aggiungi ${name} alla Gara`
+                              ? t('contest.setup.removeAddedParticipantAria', { name })
+                              : t('contest.setup.addParticipantAria', { name })
                           }
                           onClick={() => toggleDraftCandidate(draftItem)}
                           className="pr-btn-secondary min-h-8 shrink-0 px-2.5 py-1.5 text-xs"
@@ -1367,12 +1455,12 @@ export function ContestView({ data }: { data: GameData | null }) {
                           {isAdded ? (
                             <>
                               <Check className="h-3.5 w-3.5" aria-hidden="true" />
-                              Aggiunto
+                              {t('contest.setup.added')}
                             </>
                           ) : (
                             <>
                               <Plus className="h-3.5 w-3.5" aria-hidden="true" />
-                              Aggiungi
+                              {t('contest.setup.add')}
                             </>
                           )}
                         </button>
@@ -1391,18 +1479,18 @@ export function ContestView({ data }: { data: GameData | null }) {
                   style={{ color: 'var(--pr-accent-gold)' }}
                   aria-hidden="true"
                 />
-                Aggiungi Concorrente PNG / Rivale
+                {t('contest.setup.addNpcHeading')}
               </h3>
 
               {rosterNpcPool.length > 0 && (
                 <div className="mb-4">
                   <div className="mb-1.5 text-[11px] font-semibold text-[var(--pr-text-muted)]">
-                    Da Roster Selvatici / PNG
+                    {t('contest.setup.fromRosterLabel')}
                   </div>
                   <div className="max-h-40 space-y-1.5 overflow-y-auto pr-1">
                     {rosterNpcPool.map((item) => {
                       const sp = speciesMap[item.pokemon.speciesId];
-                      const name = getParticipantDisplayName(item.pokemon, speciesMap);
+                      const name = getParticipantDisplayName(item.pokemon, speciesMap, lang);
                       const social = normalizeSocialStats(item.pokemon.socialAttributes);
                       const isAdded = draftParticipants.some((p) => p.key === item.key);
                       const draftItem: DraftParticipant = {
@@ -1433,7 +1521,7 @@ export function ContestView({ data }: { data: GameData | null }) {
                                 {name}
                               </div>
                               <div className="truncate text-[10px] text-[var(--pr-text-muted)]">
-                                {item.ownerName} • {setupCatMeta.labelIt}:{' '}
+                                {item.ownerName} • {setupCategoryLabel}:{' '}
                                 <span className="font-mono-num font-bold text-[var(--pr-text)]">
                                   {social[category]}
                                 </span>
@@ -1445,8 +1533,10 @@ export function ContestView({ data }: { data: GameData | null }) {
                             aria-pressed={isAdded}
                             aria-label={
                               isAdded
-                                ? `Rimuovi ${name} dalla Gara`
-                                : `Aggiungi ${name} alla Gara`
+                                ? t('contest.setup.removeParticipantFromContestAria', {
+                                    name,
+                                  })
+                                : t('contest.setup.addParticipantAria', { name })
                             }
                             onClick={() => toggleDraftCandidate(draftItem)}
                             className="pr-btn-compact shrink-0 rounded-md border px-2 py-1 text-[11px] font-semibold transition-colors"
@@ -1464,7 +1554,7 @@ export function ContestView({ data }: { data: GameData | null }) {
                                   }
                             }
                           >
-                            {isAdded ? '✓' : '+ Aggiungi'}
+                            {isAdded ? '✓' : t('contest.setup.addCompact')}
                           </button>
                         </div>
                       );
@@ -1476,7 +1566,7 @@ export function ContestView({ data }: { data: GameData | null }) {
               {/* Quick rival creator */}
               <div className="pr-panel-inset space-y-3 p-3">
                 <div className="text-xs font-semibold text-[var(--pr-text)]">
-                  Crea Rivale Rapido
+                  {t('contest.setup.quickRivalHeading')}
                 </div>
                 {data ? (
                   <SpeciesPicker
@@ -1485,10 +1575,12 @@ export function ContestView({ data }: { data: GameData | null }) {
                     selectedSpeciesId={rivalSpeciesId}
                     onSelect={(sp) => setRivalSpeciesId(sp.id)}
                     idPrefix="contest-rival"
-                    label="Specie Pokémon"
+                    label={t('contest.setup.speciesLabel')}
                   />
                 ) : (
-                  <p className="text-xs text-[var(--pr-text-muted)]">Caricamento Pokédex...</p>
+                  <p className="text-xs text-[var(--pr-text-muted)]">
+                    {t('contest.setup.loadingPokedex')}
+                  </p>
                 )}
 
                 <div className="grid gap-2 sm:grid-cols-2">
@@ -1496,16 +1588,16 @@ export function ContestView({ data }: { data: GameData | null }) {
                     type="text"
                     value={rivalName}
                     onChange={(e) => setRivalName(e.target.value)}
-                    placeholder="Soprannome rivale (opz.)"
-                    aria-label="Soprannome rivale"
+                    placeholder={t('contest.setup.rivalNicknamePlaceholder')}
+                    aria-label={t('contest.setup.rivalNicknameAria')}
                     className="pr-input py-1.5 text-xs placeholder:text-[var(--pr-text-subtle)]"
                   />
                   <input
                     type="text"
                     value={rivalOwnerName}
-                    onChange={(e) => setRivalOwnerName(e.target.value)}
-                    placeholder="Nome Allenatore PNG"
-                    aria-label="Nome Allenatore PNG"
+                    onChange={(e) => setRivalOwnerInput(e.target.value)}
+                    placeholder={t('contest.setup.rivalOwnerPlaceholder')}
+                    aria-label={t('contest.setup.rivalOwnerAria')}
                     className="pr-input py-1.5 text-xs placeholder:text-[var(--pr-text-subtle)]"
                   />
                 </div>
@@ -1513,19 +1605,22 @@ export function ContestView({ data }: { data: GameData | null }) {
                 <div className="grid grid-cols-3 gap-1.5 sm:grid-cols-6">
                   {CATEGORY_ORDER.map((cat) => {
                     const catInfo = getCategoryMeta(cat);
+                    const catLabel = getLocalizedContestCategoryLabel(cat, lang);
                     return (
                       <label key={cat} className="block min-w-0">
                         <span className="inline-flex max-w-full items-center gap-0.5 truncate text-[10px] text-[var(--pr-text-muted)]">
                           <span style={{ color: catInfo.textColorVar }}>
                             <ContestCategoryIcon category={cat} size={10} />
                           </span>
-                          <span className="truncate">{catInfo.labelIt}</span>
+                          <span className="truncate">{catLabel}</span>
                         </span>
                         <input
                           type="number"
                           min={1}
                           max={5}
-                          aria-label={`${catInfo.labelIt} rivale PNG`}
+                          aria-label={t('contest.setup.rivalSocialAria', {
+                            category: catLabel,
+                          })}
                           value={rivalSocialDrafts[cat] ?? String(rivalSocialStats[cat])}
                           onChange={(e) =>
                             setRivalSocialDrafts((prev) => ({
@@ -1558,13 +1653,13 @@ export function ContestView({ data }: { data: GameData | null }) {
                   <label className="block min-w-0">
                     <span className="inline-flex max-w-full items-center gap-0.5 truncate text-[10px] text-[var(--pr-text-muted)]">
                       <Sparkles className="h-2.5 w-2.5 shrink-0" aria-hidden="true" />
-                      <span>Esibire</span>
+                      <span>{t('contest.setup.performLabel')}</span>
                     </span>
                     <input
                       type="number"
                       min={0}
                       max={5}
-                      aria-label="Abilità Esibire rivale PNG"
+                      aria-label={t('contest.setup.rivalPerformAria')}
                       value={rivalPerformDraft ?? String(rivalPerform)}
                       onChange={(e) => setRivalPerformDraft(e.target.value)}
                       onBlur={() => {
@@ -1593,7 +1688,7 @@ export function ContestView({ data }: { data: GameData | null }) {
                   }}
                 >
                   <Plus className="h-3.5 w-3.5" aria-hidden="true" />
-                  Aggiungi Rivale alla Gara
+                  {t('contest.setup.addRivalButton')}
                 </button>
               </div>
             </div>
@@ -1609,14 +1704,18 @@ export function ContestView({ data }: { data: GameData | null }) {
                     style={{ color: 'var(--pr-accent-gold)' }}
                     aria-hidden="true"
                   />
-                  Partecipanti ({draftParticipants.length})
+                  {t('contest.setup.participantsHeading', {
+                    count: draftParticipants.length,
+                  })}
                 </h3>
-                <span className="text-[11px] text-[var(--pr-text-muted)]">Consigliati 2–6</span>
+                <span className="text-[11px] text-[var(--pr-text-muted)]">
+                  {t('contest.setup.recommendedCount')}
+                </span>
               </div>
 
               {draftParticipants.length === 0 ? (
                 <div className="pr-panel-inset border-dashed border-[var(--pr-border-strong)] p-6 text-center text-xs text-[var(--pr-text-muted)]">
-                  Nessun concorrente selezionato. Aggiungi almeno un Pokémon dalla colonna accanto.
+                  {t('contest.setup.noParticipantsSelected')}
                 </div>
               ) : (
                 <div className="space-y-2">
@@ -1640,7 +1739,7 @@ export function ContestView({ data }: { data: GameData | null }) {
                               {p.name}
                             </div>
                             <div className="truncate text-[10px] text-[var(--pr-text-muted)]">
-                              {p.ownerName} • {setupCatMeta.labelIt}:{' '}
+                              {p.ownerName} • {setupCategoryLabel}:{' '}
                               <span
                                 className="font-mono-num font-bold"
                                 style={{ color: 'var(--pr-accent-gold)' }}
@@ -1652,12 +1751,14 @@ export function ContestView({ data }: { data: GameData | null }) {
                         </div>
                         <div className="flex items-center gap-2">
                           <label className="flex items-center gap-1 text-[10px] text-[var(--pr-text-muted)]">
-                            <span>Esib.</span>
+                            <span>{t('contest.setup.performShort')}</span>
                             <input
                               type="number"
                               min={0}
                               max={5}
-                              aria-label={`Abilità Esibire per ${p.name}`}
+                              aria-label={t('contest.setup.participantPerformAria', {
+                                name: p.name,
+                              })}
                               value={draftPerformDrafts[p.key] ?? String(p.performSkill)}
                               onChange={(e) =>
                                 setDraftPerformDrafts((prev) => ({
@@ -1684,7 +1785,9 @@ export function ContestView({ data }: { data: GameData | null }) {
                           </label>
                           <button
                             type="button"
-                            aria-label={`Rimuovi ${p.name}`}
+                            aria-label={t('contest.setup.removeParticipantAria', {
+                              name: p.name,
+                            })}
                             onClick={() => {
                               updateDraftParticipants((prev) =>
                                 prev.filter((item) => item.key !== p.key),
@@ -1713,9 +1816,9 @@ export function ContestView({ data }: { data: GameData | null }) {
                   <ContestRibbonIcon size={15} />
                 </span>
                 <span>
-                  Fiocco in palio:{' '}
+                  {t('contest.setup.prizeRibbonLabel')}{' '}
                   <strong style={{ color: 'var(--pr-accent-gold)' }}>
-                    {buildContestRibbonName(title, category, rank)}
+                    {formatLocalizedContestRibbonName(title, category, rank, lang, t)}
                   </strong>
                 </span>
               </div>
@@ -1726,7 +1829,7 @@ export function ContestView({ data }: { data: GameData | null }) {
                 className="pr-btn-primary w-full min-w-0 flex-wrap py-3 text-center text-sm font-bold whitespace-normal"
               >
                 <Sparkles className="h-4 w-4 shrink-0" aria-hidden="true" />
-                <span>Avvia Gara (Fase Introduzione)</span>
+                <span>{t('contest.setup.startButton')}</span>
               </button>
             </div>
           </div>
@@ -1737,19 +1840,28 @@ export function ContestView({ data }: { data: GameData | null }) {
 
   // --- Active Contest (introduction / appeal / results) ---
   const catMeta = getCategoryMeta(activeContest.category);
+  const activeCategoryLabel = getLocalizedContestCategoryLabel(
+    activeContest.category,
+    lang,
+  );
   const phases: Array<{ id: 'introduction' | 'appeal' | 'results'; label: string }> = [
-    { id: 'introduction', label: '1. Introduzione' },
-    { id: 'appeal', label: '2. Esibizione' },
-    { id: 'results', label: '3. Premiazione' },
+    { id: 'introduction', label: t('contest.phase.introduction') },
+    { id: 'appeal', label: t('contest.phase.appeal') },
+    { id: 'results', label: t('contest.phase.results') },
   ];
   const allIntroDone =
     activeContest.participants.length > 0 &&
     activeContest.participants.every((p) => Boolean(p.introCompleted));
   const winnerParticipant =
     standings.find((p) => p.id === activeContest.winnerParticipantId) ?? standings[0] ?? null;
-  const ribbonName =
-    activeContest.awardedRibbonName ||
-    buildContestRibbonName(activeContest.title, activeContest.category, activeContest.rank);
+  const ribbonName = formatLocalizedContestRibbonName(
+    activeContest.title,
+    activeContest.category,
+    activeContest.rank,
+    lang,
+    t,
+    activeContest.awardedRibbonName,
+  );
 
   const livePlayersList = isLive && roomPlayers ? Object.values(roomPlayers) : [];
   const winnerOwnerPlayerId = isLive
@@ -1768,19 +1880,16 @@ export function ContestView({ data }: { data: GameData | null }) {
     : winnerOwnerPlayerId;
 
   return (
-    <section
-      {...italianFallbackLangProps}
-      className="mx-auto max-w-6xl space-y-5 px-3 py-4 sm:px-6 sm:py-5"
-    >
-      <h1 className="sr-only">Gare Pokémon</h1>
+    <section className="mx-auto max-w-6xl space-y-5 px-3 py-4 sm:px-6 sm:py-5">
+      <h1 className="sr-only">{t('contest.srTitle')}</h1>
       {/* Persistent Contest Status Bar */}
       <div className="pr-card-editorial pr-paper-surface overflow-hidden">
         <div className="flex items-center justify-between gap-2 bg-[#3C3C3B] px-4 py-1.5 text-white">
           <span className="text-[10px] font-bold uppercase tracking-[0.14em] text-[#F9EAC7]">
-            Gara Pokémon • Corebook 3.0
+            {t('contest.bannerTitle')}
           </span>
           <span className="text-[10px] font-semibold text-[#D3D3CE]">
-            {catMeta.labelIt}
+            {activeCategoryLabel}
           </span>
         </div>
         <div className="p-4">
@@ -1802,7 +1911,7 @@ export function ContestView({ data }: { data: GameData | null }) {
                   }}
                 >
                   <ContestCategoryIcon category={activeContest.category} size={13} />
-                  {catMeta.labelIt}
+                  {activeCategoryLabel}
                 </span>
                 <RankBadge rank={activeContest.rank} />
               </div>
@@ -1860,7 +1969,7 @@ export function ContestView({ data }: { data: GameData | null }) {
                       onClick={handleCloseContest}
                       className="pr-btn-primary px-3 py-1.5 text-xs"
                     >
-                      Conferma chiusura
+                      {t('contest.header.confirmClose')}
                     </button>
                     <button
                       type="button"
@@ -1868,19 +1977,19 @@ export function ContestView({ data }: { data: GameData | null }) {
                       onClick={() => setConfirmClose(false)}
                       className="pr-btn-secondary px-2.5 py-1.5 text-xs"
                     >
-                      Annulla
+                      {t('contest.header.cancel')}
                     </button>
                   </>
                 ) : (
                   <button
                     type="button"
                     disabled={busyAction}
-                    aria-label="Chiudi o annulla Gara"
+                    aria-label={t('contest.header.closeContestAria')}
                     onClick={() => setConfirmClose(true)}
                     className="pr-btn-secondary px-3 py-1.5 text-xs hover:text-[var(--pr-accent-crimson-text)]"
                   >
                     <X className="h-3.5 w-3.5" aria-hidden="true" />
-                    Chiudi / Annulla Gara
+                    {t('contest.header.closeContestButton')}
                   </button>
                 )}
               </div>
@@ -1891,7 +2000,7 @@ export function ContestView({ data }: { data: GameData | null }) {
           {activeContest.phase === 'appeal' && (
             <div className="pr-panel-inset mt-4 flex flex-wrap items-center justify-between gap-3 px-3.5 py-2.5">
               <div className="font-display text-xs font-bold text-[var(--pr-text)]">
-                Round{' '}
+                {t('contest.header.roundLabel')}{' '}
                 <span className="font-mono-num" style={{ color: 'var(--pr-accent-gold)' }}>
                   {activeContest.currentRound} / {activeContest.maxRounds}
                 </span>
@@ -1899,7 +2008,7 @@ export function ContestView({ data }: { data: GameData | null }) {
 
               <div
                 className="flex flex-wrap items-center gap-2"
-                title="A 5/5 scatta l'Applauso del Pubblico (+2 punti) e l'emozione si azzera!"
+                title={t('contest.header.crowdHypeTitle')}
               >
                 <span className="flex items-center gap-1 text-xs font-semibold text-[var(--pr-text-muted)]">
                   <Flame
@@ -1907,7 +2016,7 @@ export function ContestView({ data }: { data: GameData | null }) {
                     style={{ color: 'var(--pr-accent-crimson-text)' }}
                     aria-hidden="true"
                   />
-                  Emozione del Pubblico:
+                  {t('contest.header.crowdHypeLabel')}
                 </span>
                 <div className="flex items-center gap-1">
                   {[1, 2, 3, 4, 5].map((level) => {
@@ -1932,7 +2041,7 @@ export function ContestView({ data }: { data: GameData | null }) {
                   </span>
                 </div>
                 <span className="hidden text-[10px] text-[var(--pr-text-muted)] md:inline">
-                  (A 5/5: Applauso del Pubblico +2 pt!)
+                  {t('contest.header.crowdHypeHint')}
                 </span>
               </div>
             </div>
@@ -1965,7 +2074,7 @@ export function ContestView({ data }: { data: GameData | null }) {
               <span>{feedback.text}</span>
               <button
                 type="button"
-                aria-label="Chiudi avviso"
+                aria-label={t('contest.closeNoticeAria')}
                 onClick={() => setFeedback(null)}
                 className="pr-btn-compact rounded p-0.5 transition-opacity hover:opacity-75"
               >
@@ -1983,12 +2092,13 @@ export function ContestView({ data }: { data: GameData | null }) {
             <span className="inline-flex flex-wrap items-center gap-1.5">
               <D6SuccessIcon size={14} />
               <span>
-                Ogni concorrente tira{' '}
+                {t('contest.intro.rulePrefix')}{' '}
                 <strong className="text-[var(--pr-text)]">
-                  {catMeta.labelIt} + Esibire (+ bonus dadi)
+                  {t('contest.intro.ruleFormula', {
+                    category: activeCategoryLabel,
+                  })}
                 </strong>
-                . Al completamento di tutte le introduzioni si passa automaticamente alla fase
-                Esibizione.
+                {t('contest.intro.ruleSuffix')}
               </span>
             </span>
             {canManage && (
@@ -2011,7 +2121,7 @@ export function ContestView({ data }: { data: GameData | null }) {
                       }
                 }
               >
-                Passa a Esibizione →
+                {t('contest.intro.advanceButton')}
               </button>
             )}
           </div>
@@ -2053,13 +2163,13 @@ export function ContestView({ data }: { data: GameData | null }) {
                           <span style={{ color: catMeta.textColorVar }}>
                             <ContestCategoryIcon category={activeContest.category} size={11} />
                           </span>
-                          {catMeta.labelIt}:{' '}
+                          {activeCategoryLabel}:{' '}
                           <strong className="font-mono-num text-[var(--pr-text)]">
                             {p.socialStats?.[activeContest.category] ?? 1}
                           </strong>
                         </span>
                         <span className="pr-panel-inset px-1.5 py-0.5 text-[var(--pr-text-muted)]">
-                          Esibire:{' '}
+                          {t('contest.setup.performLabel')}:{' '}
                           <strong className="font-mono-num text-[var(--pr-text)]">
                             {p.performSkill}
                           </strong>
@@ -2080,13 +2190,15 @@ export function ContestView({ data }: { data: GameData | null }) {
                       >
                         <CheckCircle2 className="h-4 w-4" aria-hidden="true" />
                         <span>
-                          Intro completata (<span className="font-mono-num">{p.introScore}</span> pt)
+                          {t('contest.intro.completedBadge', {
+                            score: p.introScore,
+                          })}
                         </span>
                       </div>
                     ) : canRollThis ? (
                       <div className="flex items-center gap-2">
                         <label className="pr-panel-inset flex items-center gap-1 px-2 py-1.5 text-[11px] text-[var(--pr-text-muted)]">
-                          <span>Bonus</span>
+                          <span>{t('contest.intro.bonusLabel')}</span>
                           <input
                             type="number"
                             min={-4}
@@ -2120,7 +2232,9 @@ export function ContestView({ data }: { data: GameData | null }) {
                                 };
                               });
                             }}
-                            aria-label={`Bonus dadi per ${p.name}`}
+                            aria-label={t('contest.intro.bonusAria', {
+                              name: p.name,
+                            })}
                             className="pr-focus-ring font-mono-num w-10 rounded-sm bg-transparent text-center font-bold text-[var(--pr-text)]"
                           />
                         </label>
@@ -2131,13 +2245,13 @@ export function ContestView({ data }: { data: GameData | null }) {
                           className="pr-btn-primary min-h-9 flex-1 px-3 py-2 text-xs font-bold"
                         >
                           <D6SuccessIcon size={14} />
-                          <span>Tira Introduzione</span>
+                          <span>{t('contest.intro.rollButton')}</span>
                         </button>
                       </div>
                     ) : (
                       <div className="pr-panel-inset flex items-center justify-center gap-1.5 py-2 text-xs text-[var(--pr-text-muted)]">
                         <Clock className="h-3.5 w-3.5" aria-hidden="true" />
-                        In attesa...
+                        {t('contest.intro.waiting')}
                       </div>
                     )}
                   </div>
@@ -2151,7 +2265,7 @@ export function ContestView({ data }: { data: GameData | null }) {
       {/* PHASE 2: APPEAL */}
       {activeContest.phase === 'appeal' && !activeParticipant && (
         <div className="pr-card p-6 text-center text-sm text-[var(--pr-text-muted)]">
-          Nessun partecipante disponibile nella fase Esibizione.
+          {t('contest.appeal.noActiveParticipant')}
         </div>
       )}
       {activeContest.phase === 'appeal' && activeParticipant && (
@@ -2177,18 +2291,20 @@ export function ContestView({ data }: { data: GameData | null }) {
                         className="text-[11px] font-bold uppercase tracking-wider"
                         style={{ color: 'var(--pr-accent-gold)' }}
                       >
-                        Turno Attivo
+                        {t('contest.appeal.activeTurn')}
                       </div>
                       <div className="font-display text-lg font-bold text-[var(--pr-text)]">
                         {activeParticipant.name}
                       </div>
                       <div className="text-xs text-[var(--pr-text-muted)]">
-                        {activeParticipant.ownerName} • Totale:{' '}
+                        {activeParticipant.ownerName} • {t('contest.appeal.totalLabel')}{' '}
                         <strong
                           className="font-mono-num"
                           style={{ color: 'var(--pr-accent-gold)' }}
                         >
-                          {activeParticipant.totalScore} pt
+                          {t('contest.appeal.pointsValue', {
+                            points: activeParticipant.totalScore,
+                          })}
                         </strong>
                       </div>
                     </div>
@@ -2196,11 +2312,11 @@ export function ContestView({ data }: { data: GameData | null }) {
 
                   {canManage && (
                     <label className="block text-[11px] text-[var(--pr-text-muted)]">
-                      <span className="mb-1 block">Cambia turno (Master)</span>
+                      <span className="mb-1 block">{t('contest.appeal.changeTurnLabel')}</span>
                       <select
                         value={safeTurnIndex >= 0 ? safeTurnIndex : ''}
                         disabled={busyAction || activeContest.participants.length === 0}
-                        aria-label="Cambia turno attivo della Gara"
+                        aria-label={t('contest.appeal.changeTurnAria')}
                         onChange={(e) => handleChangeActiveTurn(Number(e.target.value))}
                         className="pr-input py-1.5 text-xs font-semibold disabled:opacity-50"
                       >
@@ -2209,7 +2325,9 @@ export function ContestView({ data }: { data: GameData | null }) {
                           return (
                             <option key={p.id} value={idx} disabled={alreadyDone}>
                               {idx + 1}. {p.name} ({p.ownerName})
-                              {alreadyDone ? ' — Già esibito' : ''}
+                              {alreadyDone
+                                ? t('contest.appeal.alreadyPerformedOption')
+                                : ''}
                             </option>
                           );
                         })}
@@ -2228,7 +2346,7 @@ export function ContestView({ data }: { data: GameData | null }) {
                     }}
                   >
                     <Zap className="h-4 w-4 shrink-0" aria-hidden="true" />
-                    Intralciato! (−1 dado a questa esibizione)
+                    {t('contest.appeal.jammedWarning')}
                   </div>
                 )}
               </div>
@@ -2239,7 +2357,7 @@ export function ContestView({ data }: { data: GameData | null }) {
               <div className="pr-card space-y-4 p-4">
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <h3 className="font-display text-sm font-bold text-[var(--pr-text)]">
-                    Scegli Mossa per l’Esibizione
+                    {t('contest.appeal.chooseMoveHeading')}
                   </h3>
                   {activeKnownMoves.length > 0 && (
                     <button
@@ -2254,7 +2372,9 @@ export function ContestView({ data }: { data: GameData | null }) {
                       className="pr-btn-secondary min-h-8 px-2.5 py-1 text-[11px]"
                     >
                       <Search className="h-3 w-3" aria-hidden="true" />
-                      {showAllMovesSearch ? 'Mostra solo moveset' : 'Cerca altra mossa'}
+                      {showAllMovesSearch
+                        ? t('contest.appeal.showMovesetOnly')
+                        : t('contest.appeal.searchOtherMove')}
                     </button>
                   )}
                 </div>
@@ -2265,6 +2385,10 @@ export function ContestView({ data }: { data: GameData | null }) {
                     {activeKnownMoves.map((move) => {
                       const detectedCat = getMoveContestCategory(move);
                       const detectedMeta = getCategoryMeta(detectedCat);
+                      const detectedCatLabel = getLocalizedContestCategoryLabel(
+                        detectedCat,
+                        lang,
+                      );
                       const matchesContest = detectedCat === activeContest.category;
                       const isRepeated = move.id === activeParticipant.lastMoveId;
                       const isSelected = selectedMoveId === move.id;
@@ -2298,7 +2422,9 @@ export function ContestView({ data }: { data: GameData | null }) {
                               <span className="shrink-0 text-[var(--pr-text-muted)]">
                                 <MoveCategoryIcon category={move.category} size={13} />
                               </span>
-                              <span className="truncate">{move.nameIt || move.name}</span>
+                              <span className="truncate">
+                                {getLocalizedMoveName(move, lang)}
+                              </span>
                             </span>
                             <TypeBadge type={move.type} typeChart={typeChart} size="sm" />
                           </div>
@@ -2311,7 +2437,7 @@ export function ContestView({ data }: { data: GameData | null }) {
                               }}
                             >
                               <ContestCategoryIcon category={detectedCat} size={11} />
-                              {detectedMeta.labelIt}
+                              {detectedCatLabel}
                             </span>
                             {matchesContest && (
                               <span
@@ -2322,7 +2448,7 @@ export function ContestView({ data }: { data: GameData | null }) {
                                 }}
                               >
                                 <Star className="h-2.5 w-2.5 fill-current" aria-hidden="true" />
-                                In Categoria
+                                {t('contest.appeal.inCategory')}
                               </span>
                             )}
                             {isRepeated && (
@@ -2334,7 +2460,7 @@ export function ContestView({ data }: { data: GameData | null }) {
                                 }}
                               >
                                 <AlertTriangle className="h-3 w-3" aria-hidden="true" />
-                                Ripetuta (−2 dadi)
+                                {t('contest.appeal.repeatedPenalty')}
                               </span>
                             )}
                           </div>
@@ -2362,8 +2488,8 @@ export function ContestView({ data }: { data: GameData | null }) {
                               moveSearch: e.target.value,
                             }))
                           }
-                          placeholder="Cerca mossa per nome..."
-                          aria-label="Cerca mossa per nome"
+                          placeholder={t('contest.appeal.searchMovePlaceholder')}
+                          aria-label={t('contest.appeal.searchMoveAria')}
                           className="pr-input py-2 pl-8 pr-3 text-xs placeholder:text-[var(--pr-text-subtle)]"
                         />
                       </div>
@@ -2375,13 +2501,13 @@ export function ContestView({ data }: { data: GameData | null }) {
                             moveCategoryFilter: e.target.value as ContestCategory | 'all',
                           }))
                         }
-                        aria-label="Filtra mosse per categoria"
+                        aria-label={t('contest.appeal.filterCategoryAria')}
                         className="pr-input w-auto py-2 text-xs"
                       >
-                        <option value="all">Tutte le categorie</option>
+                        <option value="all">{t('contest.appeal.allCategories')}</option>
                         {CATEGORY_ORDER.map((cat) => (
                           <option key={cat} value={cat}>
-                            {getCategoryMeta(cat).labelIt}
+                            {getLocalizedContestCategoryLabel(cat, lang)}
                           </option>
                         ))}
                       </select>
@@ -2390,6 +2516,10 @@ export function ContestView({ data }: { data: GameData | null }) {
                       {filteredAllMoves.map((move) => {
                         const detectedCat = getMoveContestCategory(move);
                         const detectedMeta = getCategoryMeta(detectedCat);
+                        const detectedCatLabel = getLocalizedContestCategoryLabel(
+                          detectedCat,
+                          lang,
+                        );
                         const isSelected = selectedMoveId === move.id;
                         const matchesContest = detectedCat === activeContest.category;
                         const isRepeated = move.id === activeParticipant.lastMoveId;
@@ -2423,7 +2553,9 @@ export function ContestView({ data }: { data: GameData | null }) {
                                 <span className="shrink-0 text-[var(--pr-text-muted)]">
                                   <MoveCategoryIcon category={move.category} size={12} />
                                 </span>
-                                <span className="truncate">{move.nameIt || move.name}</span>
+                                <span className="truncate">
+                                  {getLocalizedMoveName(move, lang)}
+                                </span>
                               </span>
                               <TypeBadge type={move.type} typeChart={typeChart} size="sm" />
                             </div>
@@ -2433,14 +2565,14 @@ export function ContestView({ data }: { data: GameData | null }) {
                                 style={{ color: detectedMeta.textColorVar }}
                               >
                                 <ContestCategoryIcon category={detectedCat} size={10} />
-                                {detectedMeta.labelIt}
+                                {detectedCatLabel}
                               </span>
                               {matchesContest && (
                                 <span
                                   className="font-bold"
                                   style={{ color: 'var(--pr-accent-emerald)' }}
                                 >
-                                  In Cat.
+                                  {t('contest.appeal.inCategoryShort')}
                                 </span>
                               )}
                               {isRepeated && (
@@ -2449,7 +2581,7 @@ export function ContestView({ data }: { data: GameData | null }) {
                                   style={{ color: 'var(--pr-accent-crimson-text)' }}
                                 >
                                   <AlertTriangle className="h-2.5 w-2.5" aria-hidden="true" />
-                                  Ripetuta
+                                  {t('contest.appeal.repeatedShort')}
                                 </span>
                               )}
                             </div>
@@ -2464,11 +2596,11 @@ export function ContestView({ data }: { data: GameData | null }) {
                 <div className="pr-panel-inset grid gap-3 p-3 sm:grid-cols-3">
                   <label className="block">
                     <span className="mb-1 block text-[11px] font-semibold text-[var(--pr-text-muted)]">
-                      Override Categoria
+                      {t('contest.appeal.overrideCategoryLabel')}
                     </span>
                     <select
                       value={overrideCategory}
-                      aria-label="Override categoria mossa"
+                      aria-label={t('contest.appeal.overrideCategoryAria')}
                       onChange={(e) =>
                         updateAppealForm((prev) => ({
                           ...prev,
@@ -2478,15 +2610,18 @@ export function ContestView({ data }: { data: GameData | null }) {
                       className="pr-input py-1.5 text-xs"
                     >
                       <option value="">
-                        Auto (
-                        {selectedMove
-                          ? getCategoryMeta(getMoveContestCategory(selectedMove)).labelIt
-                          : 'Rilevata'}
-                        )
+                        {t('contest.appeal.autoCategory', {
+                          category: selectedMove
+                            ? getLocalizedContestCategoryLabel(
+                                getMoveContestCategory(selectedMove),
+                                lang,
+                              )
+                            : t('contest.appeal.detectedCategory'),
+                        })}
                       </option>
                       {CATEGORY_ORDER.map((cat) => (
                         <option key={cat} value={cat}>
-                          {getCategoryMeta(cat).labelIt}
+                          {getLocalizedContestCategoryLabel(cat, lang)}
                         </option>
                       ))}
                     </select>
@@ -2494,11 +2629,11 @@ export function ContestView({ data }: { data: GameData | null }) {
 
                   <label className="block">
                     <span className="mb-1 block text-[11px] font-semibold text-[var(--pr-text-muted)]">
-                      Intralcia Rivale (Jam)
+                      {t('contest.appeal.jamRivalLabel')}
                     </span>
                     <select
                       value={jamTargetId}
-                      aria-label="Seleziona rivale da intralciare"
+                      aria-label={t('contest.appeal.jamRivalAria')}
                       onChange={(e) =>
                         updateAppealForm((prev) => ({
                           ...prev,
@@ -2507,7 +2642,7 @@ export function ContestView({ data }: { data: GameData | null }) {
                       }
                       className="pr-input py-1.5 text-xs"
                     >
-                      <option value="">Nessuno</option>
+                      <option value="">{t('contest.appeal.jamNone')}</option>
                       {activeContest.participants
                         .filter((p) => p.id !== activeParticipant.id)
                         .map((p) => (
@@ -2520,13 +2655,13 @@ export function ContestView({ data }: { data: GameData | null }) {
 
                   <label className="block">
                     <span className="mb-1 block text-[11px] font-semibold text-[var(--pr-text-muted)]">
-                      Bonus / Malus Dadi
+                      {t('contest.appeal.bonusDiceLabel')}
                     </span>
                     <input
                       type="number"
                       min={-2}
                       max={4}
-                      aria-label="Bonus o malus dadi esibizione"
+                      aria-label={t('contest.appeal.bonusDiceAria')}
                       value={appealBonusDraft ?? String(appealBonusDice)}
                       onChange={(e) =>
                         updateAppealForm((prev) => ({
@@ -2565,17 +2700,23 @@ export function ContestView({ data }: { data: GameData | null }) {
                   <D6SuccessIcon size={16} />
                   <span>
                     {performedIdsInCurrentRound.has(activeParticipant.id)
-                      ? `${activeParticipant.name} si è già esibito in questo round`
+                      ? t('contest.appeal.alreadyPerformedCta', {
+                          name: activeParticipant.name,
+                        })
                       : selectedMove
-                        ? `Esegui Esibizione con ${selectedMove.nameIt || selectedMove.name}!`
-                        : 'Seleziona una mossa per esibirti'}
+                        ? t('contest.appeal.executeMoveCta', {
+                            move: getLocalizedMoveName(selectedMove, lang),
+                          })
+                        : t('contest.appeal.selectMoveCta')}
                   </span>
                 </button>
               </div>
             ) : (
               <div className="pr-card p-6 text-center text-sm text-[var(--pr-text-muted)]">
-                In attesa che <strong className="text-[var(--pr-text)]">{activeParticipant.ownerName}</strong> si esibisca con{' '}
-                <strong className="text-[var(--pr-text)]">{activeParticipant.name}</strong>...
+                {t('contest.appeal.waitingForOwner', {
+                  owner: activeParticipant.ownerName,
+                  name: activeParticipant.name,
+                })}
               </div>
             )}
           </div>
@@ -2589,7 +2730,7 @@ export function ContestView({ data }: { data: GameData | null }) {
                   style={{ color: 'var(--pr-accent-gold)' }}
                   aria-hidden="true"
                 />
-                Classifica Giudici Live
+                {t('contest.standings.liveHeading')}
               </h3>
               <div className="space-y-2">
                 {standings.map((p, idx) => {
@@ -2615,7 +2756,7 @@ export function ContestView({ data }: { data: GameData | null }) {
                           className="font-mono-num w-5 text-center text-xs font-black"
                           style={{ color: 'var(--pr-accent-gold-text)' }}
                         >
-                          {idx + 1}°
+                          {formatContestOrdinal(idx + 1, lang)}
                         </span>
                         <PokemonSprite
                           species={speciesMap[p.speciesId]}
@@ -2635,12 +2776,15 @@ export function ContestView({ data }: { data: GameData | null }) {
                                   color: 'var(--pr-on-emerald)',
                                 }}
                               >
-                                Già esibito
+                                {t('contest.standings.alreadyPerformedBadge')}
                               </span>
                             )}
                           </div>
                           <div className="font-mono-num text-[10px] text-[var(--pr-text-muted)]">
-                            Intro {p.introScore} + Esib. {p.appealScore}
+                            {t('contest.standings.scoreBreakdownShort', {
+                              intro: p.introScore,
+                              appeal: p.appealScore,
+                            })}
                           </div>
                         </div>
                       </div>
@@ -2648,7 +2792,9 @@ export function ContestView({ data }: { data: GameData | null }) {
                         <div className="font-mono-num text-sm font-black text-[var(--pr-text)]">
                           {p.totalScore}
                         </div>
-                        <div className="text-[9px] uppercase text-[var(--pr-text-subtle)]">pt</div>
+                        <div className="text-[9px] uppercase text-[var(--pr-text-subtle)]">
+                          {t('contest.standings.pointsUnit')}
+                        </div>
                       </div>
                     </div>
                   );
@@ -2658,11 +2804,11 @@ export function ContestView({ data }: { data: GameData | null }) {
 
             <div className="pr-card p-4">
               <h3 className="font-display mb-3 text-sm font-bold text-[var(--pr-text)]">
-                Registro Esibizioni
+                {t('contest.log.heading')}
               </h3>
               {activeContest.appeals.length === 0 ? (
                 <p className="text-xs text-[var(--pr-text-muted)]">
-                  Nessuna esibizione ancora registrata.
+                  {t('contest.log.empty')}
                 </p>
               ) : (
                 <div className="max-h-72 space-y-2 overflow-y-auto pr-1">
@@ -2671,6 +2817,16 @@ export function ContestView({ data }: { data: GameData | null }) {
                       (p) => p.id === entry.participantId,
                     );
                     const mMeta = getCategoryMeta(entry.moveCategory);
+                    const entryMove = movesMap[entry.moveId];
+                    const entryMoveName = entryMove
+                      ? getLocalizedMoveName(entryMove, lang)
+                      : entry.moveName;
+                    const entryNote = formatLocalizedAppealNote(
+                      entry,
+                      activeContest,
+                      lang,
+                      t,
+                    );
                     return (
                       <div
                         key={entry.id}
@@ -2678,13 +2834,15 @@ export function ContestView({ data }: { data: GameData | null }) {
                       >
                         <div className="flex items-center justify-between gap-2">
                           <span className="font-display font-bold text-[var(--pr-text)]">
-                            R{entry.round} • {actor?.name ?? 'Concorrente'}
+                            R{entry.round} • {actor?.name ?? t('contest.log.contestantFallback')}
                           </span>
                           <span
                             className="font-mono-num font-black"
                             style={{ color: 'var(--pr-accent-emerald)' }}
                           >
-                            +{entry.totalPoints} pt
+                            {t('contest.log.pointsGain', {
+                              points: entry.totalPoints,
+                            })}
                           </span>
                         </div>
                         <div className="mt-1 flex flex-wrap items-center gap-1.5 text-[11px] text-[var(--pr-text-muted)]">
@@ -2693,19 +2851,24 @@ export function ContestView({ data }: { data: GameData | null }) {
                             style={{ color: mMeta.textColorVar }}
                           >
                             <ContestCategoryIcon category={entry.moveCategory} size={11} />
-                            {entry.moveName}
+                            {entryMoveName}
                           </span>
                           <span className="text-[var(--pr-border-strong)]">•</span>
                           <span className="font-mono-num inline-flex items-center gap-1">
                             <D6SuccessIcon size={11} />
-                            {entry.successes} succ.
+                            {t('contest.log.successesShort', {
+                              count: entry.successes,
+                            })}
                           </span>
                           {entry.hypeAfter !== entry.hypeBefore && (
                             <span
                               className="font-mono-num font-semibold"
                               style={{ color: 'var(--pr-accent-gold)' }}
                             >
-                              Emozione {entry.hypeBefore}→{entry.hypeAfter}
+                              {t('contest.log.hypeChange', {
+                                before: entry.hypeBefore,
+                                after: entry.hypeAfter,
+                              })}
                             </span>
                           )}
                           {entry.crowdBonus > 0 && (
@@ -2716,13 +2879,15 @@ export function ContestView({ data }: { data: GameData | null }) {
                                 color: 'var(--pr-accent-gold-text)',
                               }}
                             >
-                              Applauso +{entry.crowdBonus}!
+                              {t('contest.log.applauseBadge', {
+                                bonus: entry.crowdBonus,
+                              })}
                             </span>
                           )}
                         </div>
-                        {entry.noteIt && (
+                        {entryNote && (
                           <div className="mt-1 text-[10px] text-[var(--pr-text-muted)]">
-                            {entry.noteIt}
+                            {entryNote}
                           </div>
                         )}
                       </div>
@@ -2766,13 +2931,17 @@ export function ContestView({ data }: { data: GameData | null }) {
                     className="text-xs font-bold uppercase tracking-wider"
                     style={{ color: 'var(--pr-accent-gold-text)' }}
                   >
-                    Premiazione Finale
+                    {t('contest.results.finalAwardsHeading')}
                   </div>
                   <h3 className="font-display text-xl font-black text-[var(--pr-text)]">
-                    {winnerParticipant ? `Vince ${winnerParticipant.name}!` : 'Gara conclusa!'}
+                    {winnerParticipant
+                      ? t('contest.results.winnerHeadline', {
+                          name: winnerParticipant.name,
+                        })
+                      : t('contest.results.contestEnded')}
                   </h3>
                   <p className="mt-0.5 text-sm text-[var(--pr-text-muted)]">
-                    Fiocco in palio:{' '}
+                    {t('contest.setup.prizeRibbonLabel')}{' '}
                     <strong style={{ color: 'var(--pr-accent-gold-text)' }}>{ribbonName}</strong>
                   </p>
                 </div>
@@ -2798,7 +2967,7 @@ export function ContestView({ data }: { data: GameData | null }) {
                     }}
                   >
                     <ContestRibbonIcon size={18} />
-                    <span>Fiocco consegnato e salvato in Bacheca!</span>
+                    <span>{t('contest.results.ribbonAwardedBanner')}</span>
                   </div>
                 ) : canManage ? (
                   <div className="space-y-3">
@@ -2818,19 +2987,21 @@ export function ContestView({ data }: { data: GameData | null }) {
                           />
                           <span>
                             {isLive
-                              ? 'Vincitore PNG senza giocatore proprietario: consegna automatica bloccata per evitare di assegnare il Fiocco al giocatore sbagliato. Se vuoi assegnarlo comunque, seleziona un giocatore:'
-                              : 'Ha vinto un concorrente PNG: la consegna automatica al tuo Allenatore è bloccata.'}
+                              ? t('contest.results.npcLiveWarning')
+                              : t('contest.results.npcLocalWarning')}
                           </span>
                         </div>
                         {isLive ? (
                           <select
                             value={awardTargetPlayerId}
                             disabled={busyAction}
-                            aria-label="Seleziona giocatore destinatario del Fiocco"
+                            aria-label={t('contest.results.selectRecipientAria')}
                             onChange={(e) => setAwardTargetPlayerId(e.target.value)}
                             className="pr-input w-auto py-1 text-xs disabled:opacity-50"
                           >
-                            <option value="">Seleziona giocatore...</option>
+                            <option value="">
+                              {t('contest.results.selectRecipientPlaceholder')}
+                            </option>
                             {livePlayersList.map((pl) => (
                               <option key={pl.playerId} value={pl.playerId}>
                                 {pl.trainerName}
@@ -2851,7 +3022,7 @@ export function ContestView({ data }: { data: GameData | null }) {
                             }
                             className="text-xs font-semibold text-[var(--pr-text)]"
                           >
-                            <span>Assegna comunque il Fiocco al mio Allenatore</span>
+                            <span>{t('contest.results.assignLocalNpcCheckbox')}</span>
                           </CheckboxField>
                         )}
                       </div>
@@ -2874,13 +3045,13 @@ export function ContestView({ data }: { data: GameData | null }) {
                       }}
                     >
                       <Gift className="h-4 w-4" aria-hidden="true" />
-                      <span>Consegna Fiocco al Vincitore</span>
+                      <span>{t('contest.results.awardRibbonButton')}</span>
                       <ContestRibbonIcon size={16} />
                     </button>
                   </div>
                 ) : (
                   <div className="pr-panel-inset px-4 py-2.5 text-center text-xs text-[var(--pr-text-muted)]">
-                    In attesa che il Master consegni il Fiocco al vincitore.
+                    {t('contest.results.waitingForMaster')}
                   </div>
                 )}
               </div>
@@ -2895,7 +3066,7 @@ export function ContestView({ data }: { data: GameData | null }) {
                 style={{ color: 'var(--pr-accent-gold)' }}
                 aria-hidden="true"
               />
-              Classifica Finale Giudici
+              {t('contest.results.finalStandingsHeading')}
             </h3>
             <div className="space-y-2.5">
               {standings.map((p, idx) => {
@@ -2941,7 +3112,7 @@ export function ContestView({ data }: { data: GameData | null }) {
                                   }
                         }
                       >
-                        {idx + 1}°
+                        {formatContestOrdinal(idx + 1, lang)}
                       </span>
                       <PokemonSprite
                         species={speciesMap[p.speciesId]}
@@ -2965,11 +3136,13 @@ export function ContestView({ data }: { data: GameData | null }) {
 
                     <div className="font-mono-num flex flex-wrap items-center gap-2 text-xs sm:gap-3">
                       <span className="text-[var(--pr-text-muted)]">
-                        Intro <strong className="text-[var(--pr-text)]">{p.introScore}</strong>
+                        {t('contest.results.introShort')}{' '}
+                        <strong className="text-[var(--pr-text)]">{p.introScore}</strong>
                       </span>
                       <span className="text-[var(--pr-text-subtle)]">+</span>
                       <span className="text-[var(--pr-text-muted)]">
-                        Esibizione <strong className="text-[var(--pr-text)]">{p.appealScore}</strong>
+                        {t('contest.results.appealLabel')}{' '}
+                        <strong className="text-[var(--pr-text)]">{p.appealScore}</strong>
                       </span>
                       <span className="text-[var(--pr-text-subtle)]">=</span>
                       <span
@@ -2980,7 +3153,9 @@ export function ContestView({ data }: { data: GameData | null }) {
                           color: 'var(--pr-accent-gold-text)',
                         }}
                       >
-                        {p.totalScore} pt
+                        {t('contest.appeal.pointsValue', {
+                          points: p.totalScore,
+                        })}
                       </span>
                     </div>
                   </div>
@@ -2997,7 +3172,7 @@ export function ContestView({ data }: { data: GameData | null }) {
                   className="pr-btn-secondary w-full py-2.5 text-sm font-bold"
                 >
                   <RotateCcw className="h-4 w-4" aria-hidden="true" />
-                  Termina &amp; Nuova Gara
+                  {t('contest.results.endAndNewButton')}
                 </button>
               </div>
             )}

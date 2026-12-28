@@ -608,7 +608,7 @@ describe('Updated components accessibility verification', () => {
   });
 
   it('adopts TabList/TabPanel and WCAG 2.5.3 / 4.1.2 fixes in MasterTab, MasterPlayerInspectorDialog, ContestView, and MapTab', () => {
-    expect(contestViewSource).toContain('`Aggiunto: rimuovi ${name} dalla Gara`');
+    expect(contestViewSource).toContain("t('contest.setup.removeAddedParticipantAria', { name })");
     expect(masterInspectorSource).toContain('`Full: ripristina PS al massimo per ${pkmn.nickname}`');
     expect(masterInspectorSource).toContain('`Full: ripristina PV al massimo per ${pkmn.nickname}`');
     expect(masterInspectorSource).toContain('<TabList<MasterInspectorTab>');
