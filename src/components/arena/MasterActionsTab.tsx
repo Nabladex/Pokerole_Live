@@ -3,7 +3,6 @@ import { CheckboxField } from '../ui/CheckboxField';
 import {
   AlertTriangle,
   Heart,
-  RefreshCw,
   Target,
   UserPlus,
   Users,
@@ -111,7 +110,6 @@ export const MasterActionsTab = memo(function MasterActionsTab({
     handleReaction,
     handleUseDefenderReactionMove,
     incrementCombatantActions,
-    handleEndRound,
     isNight,
     inCave,
     inWater,
@@ -231,10 +229,10 @@ export const MasterActionsTab = memo(function MasterActionsTab({
 
   return (
     <>
-      {/* TAB 3 — Reazioni Rapide, Spesa PV, Borsa in Lotta & Fine Round */}
+      {/* TAB 3 — Reazioni Rapide, Spesa PV & Borsa in Lotta */}
         <section
           id="arena-bag-section"
-          aria-label="Azioni rapide, PV, Borsa e Fine Round"
+          aria-label="Azioni rapide, PV e Borsa"
           className="pr-card space-y-3 p-4 text-xs"
         >
           <div className="flex flex-wrap items-center justify-between gap-2">
@@ -244,18 +242,10 @@ export const MasterActionsTab = memo(function MasterActionsTab({
                 <span>Azioni, Reazioni, PV &amp; Borsa in Lotta</span>
               </h2>
               <p className="text-[11px] text-[var(--pr-text-muted)]">
-                Reazioni difensive, spesa Punti Volontà, oggetti curativi dalla
-                borsa e chiusura del round.
+                Reazioni difensive, spesa Punti Volontà e oggetti curativi dalla
+                borsa.
               </p>
             </div>
-            <button
-              type="button"
-              onClick={handleEndRound}
-              className="inline-flex items-center gap-1.5 rounded-lg bg-[var(--pr-accent-gold)] px-3.5 py-1.5 text-xs font-bold text-[var(--pr-on-gold)] hover:bg-[var(--pr-accent-gold)]/90"
-            >
-              <RefreshCw className="h-3.5 w-3.5" aria-hidden="true" />
-              <span>Chiudi Round / Fine Round (R{activeArena.round})</span>
-            </button>
           </div>
 
           <div className="grid grid-cols-1 gap-3 md:grid-cols-2">

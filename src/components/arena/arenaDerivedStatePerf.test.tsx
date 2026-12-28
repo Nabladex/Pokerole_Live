@@ -972,6 +972,7 @@ describe('Arena derived state stabilization and indexed lookups', () => {
           ctx: battleHudCtx,
           hideCombatLog: true,
         }),
+        createElement('div', { role: 'tabpanel', 'data-active-tab': masterArenaTab }),
         createElement(ArenaCombatLogSection, { ctx: combatLogCtx }),
       );
     }

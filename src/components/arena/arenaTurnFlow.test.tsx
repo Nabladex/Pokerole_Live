@@ -24,10 +24,18 @@ import {
 import type { PlayerArenaViewProps } from '../playerArena/types';
 import type { PlayerArenaCtx } from '../playerArena/usePlayerArenaController';
 import { ArenaIdleScreen } from './ArenaIdleScreen';
+import { ArenaTurnTrackerBar } from './ArenaTurnTrackerBar';
+import { MasterActionsTab } from './MasterActionsTab';
 import { MasterControlsTab } from './MasterControlsTab';
+import arenaBattleHudSource from './ArenaBattleHud.tsx?raw';
 import masterArenaShellSource from './MasterArenaShell.tsx?raw';
 import masterControlsTabSource from './MasterControlsTab.tsx?raw';
-import type { MasterUiCtx } from './masterUiTypes';
+import masterSwitchTabSource from './MasterSwitchTab.tsx?raw';
+import type {
+  ArenaTurnTrackerBarCtx,
+  MasterActionsTabCtx,
+  MasterUiCtx,
+} from './masterUiTypes';
 
 const AUTO_ROLL_INITIATIVE_KEY = Symbol.for(
   'pokerole.pendingAutoRollInitiative',
@@ -431,11 +439,16 @@ afterEach(() => {
 });
 
 describe('Requirement 1: Master Reset 2-step confirmation guard', () => {
-  it('separates Reset from Fine Round and requires confirmation in MasterArenaShell', () => {
-    expect(masterArenaShellSource).toContain('data-reset-guard="master-header"');
-    expect(masterArenaShellSource).toContain('border-l border-white/20');
-    expect(masterArenaShellSource).toContain('Conferma Reset');
-    expect(masterArenaShellSource).toContain('Annulla');
+  it('removes duplicated Swap, End Round, and Reset controls from MasterArenaShell top header', () => {
+    expect(masterArenaShellSource).not.toContain(
+      'data-reset-guard="master-header"',
+    );
+    expect(masterArenaShellSource).not.toContain("t('masterArena.swap')");
+    expect(masterArenaShellSource).not.toContain("t('masterArena.endRound')");
+    expect(masterArenaShellSource).not.toContain("t('masterArena.reset')");
+    expect(masterArenaShellSource).not.toContain(
+      "t('masterArena.confirmReset')",
+    );
     expect(masterArenaShellSource).not.toMatch(
       /onClick=\{handleResetEncounterUnified\}/,
     );
@@ -713,5 +726,270 @@ describe('Requirement 5: Voluntary attacker switch closes SQUADRA drawer', () =>
 
     expect(p.onSelectCombatant).toHaveBeenCalledWith('defender', 'pk-2');
     expect(ctx.setPanel).not.toHaveBeenCalled();
+  });
+});
+
+describe('Compact mobile chrome with desktop-only stadium and single-home controls', () => {
+  it('hides stitch-stadium-pitch below lg breakpoint in ArenaBattleHud while keeping it on desktop', () => {
+    const stadiumIdx = arenaBattleHudSource.indexOf(
+      'key="stitch-stadium-pitch"',
+    );
+    expect(stadiumIdx).toBeGreaterThan(-1);
+    const stadiumBlock = arenaBattleHudSource.slice(stadiumIdx, stadiumIdx + 220);
+    expect(stadiumBlock).toContain('hidden lg:flex');
+  });
+
+  it('tightens mobile stack spacing and places ArenaCombatLogSection below the active tab panel in MasterArenaShell', () => {
+    expect(masterArenaShellSource).toContain(
+      'space-y-3 rounded-2xl p-1 sm:space-y-5 sm:p-2',
+    );
+    const panelIdx = masterArenaShellSource.indexOf(
+      'masterTablist.getPanelProps(masterArenaTab)',
+    );
+    const logIdx = masterArenaShellSource.indexOf(
+      '<ArenaCombatLogSection ctx={combatLogCtx} />',
+    );
+    expect(panelIdx).toBeGreaterThan(-1);
+    expect(logIdx).toBeGreaterThan(panelIdx);
+  });
+
+  it('keeps Scambia in MasterSwitchTab and removes duplicated Chiudi Round from MasterActionsTab', () => {
+    expect(masterSwitchTabSource).toContain('Scambia In azione ↔ Bersaglio');
+
+    const actionsHtml = renderToStaticMarkup(
+      <MasterActionsTab
+        ctx={
+          {
+            data: mockData,
+            trainer: {
+              name: 'Ash',
+              rank: 'starter',
+              money: 1500,
+              badges: 0,
+              inventory: {},
+              megaCharges: 0,
+            },
+            normalizedTrainer: null,
+            combatantsById: {},
+            groupedRoomCombatants: [],
+            groupedLocalCombatants: [],
+            addCaughtOrObtainedPokemon: vi.fn(),
+            removeWildPokemon: vi.fn(),
+            addRoomCaughtPokemon: vi.fn(),
+            removeRoomWild: vi.fn(),
+            isLive: false,
+            activeDefenseMode: 'dodge',
+            activeSceneClock: null,
+            activeTurnTracker: {
+              active: false,
+              round: 1,
+              entries: [],
+              activeTurnRefId: null,
+              freeplayPaused: false,
+            },
+            isTrackerAutoCounting: false,
+            activeArena: makeBaseArena(),
+            masterBattleOptions: {},
+            activeBattlefield: makeBaseBattlefield(),
+            attacker: null,
+            defender: null,
+            attackerRefId: null,
+            defenderRefId: null,
+            attackerSpecies: null,
+            defenderSpecies: null,
+            setLastCapturedWildInfo: vi.fn(),
+            effectiveAccuracyResult: null,
+            effectiveReactionResult: null,
+            effectiveBallId: 'pokeball',
+            effectiveThrowRollResult: null,
+            effectiveCaptureResult: null,
+            attackerIgnoredPain: 0,
+            selectedMove: null,
+            terrainRoundsLeft: 0,
+            resolveHitBusy: false,
+            recruitBusy: false,
+            setRecruitBusy: vi.fn(),
+            recruitInFlightRef: { current: false },
+            attackerDerived: null,
+            defenderDerived: null,
+            mutateCombatantPokemon: vi.fn(),
+            logCombatEvent: vi.fn(),
+            patchLiveBattle: vi.fn(),
+            handleCompleteBattleWithRewards: vi.fn(),
+            handleReaction: vi.fn(),
+            handleUseDefenderReactionMove: vi.fn(),
+            incrementCombatantActions: vi.fn(),
+            handleEndRound: vi.fn(),
+            isNight: false,
+            inCave: false,
+            inWater: false,
+            hasCaptureEnvOverride: false,
+            setIsNightOverride: vi.fn(),
+            setInCaveOverride: vi.fn(),
+            setInWaterOverride: vi.fn(),
+            consumeBallFromBag: true,
+            setConsumeBallFromBag: vi.fn(),
+            addedCaughtMsg: null,
+            setAddedCaughtMsg: vi.fn(),
+            addCaughtBusy: false,
+            ballFetchMsg: null,
+            captureParams: null,
+            escapeMasterOverride: false,
+            setEscapeMasterOverride: vi.fn(),
+            lastWildEscapeResult: null,
+            handleRollTrainerThrow: vi.fn(),
+            handleAttemptCapture: vi.fn(),
+            handleAddCaughtToTeam: vi.fn(),
+            handleAttemptWildEscape: vi.fn(),
+            effectiveSceneIgnoredPain: {},
+          } as unknown as MasterActionsTabCtx
+        }
+      />,
+    );
+
+    expect(actionsHtml).not.toContain('Chiudi Round / Fine Round');
+    expect(actionsHtml).not.toContain('Chiudi Round');
+  });
+
+  it('exposes manual Chiudi Round inside Strumenti turno for inactive and paused tracker states and compacts secondary chips on mobile', () => {
+    const makeTurnTrackerCtx = (
+      overrides: Partial<ArenaTurnTrackerBarCtx> = {},
+    ): ArenaTurnTrackerBarCtx =>
+      ({
+        data: mockData,
+        trainer: {
+          name: 'Ash',
+          rank: 'starter',
+          money: 1500,
+          badges: 0,
+          inventory: {},
+          megaCharges: 0,
+        },
+        normalizedTrainer: null,
+        roomPlayerId: null,
+        isLive: false,
+        activeDefenseMode: 'dodge',
+        activeArena: { ...makeBaseArena(), round: 2 },
+        activeBattlefield: makeBaseBattlefield(),
+        activeNpcRoster: [],
+        roomCombatants: [],
+        allLocalCombatants: [],
+        attacker: null,
+        defender: null,
+        attackerRefId: null,
+        defenderRefId: null,
+        attackerSpecies: null,
+        defenderSpecies: null,
+        activeTurnTracker: {
+          active: false,
+          round: 2,
+          entries: [],
+          activeTurnRefId: null,
+          freeplayPaused: false,
+        },
+        isTrackerAutoCounting: false,
+        sortedTurnEntries: [],
+        activeTurnEntry: null,
+        attackerTurnEntry: null,
+        activeNpcTrainer: null,
+        roomPlayersList: [],
+        canAdvanceCurrentTurn: false,
+        scheduleBannerScroll: vi.fn(),
+        resolveTrainerEntryHp: vi.fn(() => null),
+        resolveCombatantByRef: vi.fn(() => null),
+        handleStartBattleRollInitiatives: vi.fn(),
+        addCombatantRefId: '',
+        setAddCombatantRefId: vi.fn(),
+        switchLimitWarning: null,
+        setSwitchLimitWarning: vi.fn(),
+        hpByRefId: {},
+        nextTurnPreview: null,
+        handleToggleTrickRoom: vi.fn(),
+        handleToggleFreeplayPause: vi.fn(),
+        handleAddCombatantToTracker: vi.fn(),
+        handleRemoveCombatantFromTracker: vi.fn(),
+        handleAdjustTrackerActions: vi.fn(),
+        handleDelayActiveTurn: vi.fn(),
+        handleJumpToTurn: vi.fn(),
+        handleCompleteTurn: vi.fn(),
+        handleConsumeBlockingStatusAndAdvance: vi.fn(),
+        handleEndRound: vi.fn(),
+        handleResolveHitOneTap: vi.fn(),
+        handleSelectSlotAsAttacker: vi.fn(),
+        setMasterArenaTab: vi.fn(),
+        resolveMasterOwnerLabel: vi.fn(() => null),
+        selectedMove: null,
+        resolveHitBusy: false,
+        masterTurnBanner: {
+          phase: 'initiative_needed',
+          tone: 'info',
+          actionRequiredByMe: false,
+          masterCanOverride: true,
+          headlineIt: 'Iniziativa non ancora tirata',
+          subtextIt: 'Avvia il tracker per ordinare i turni.',
+          actorRefId: null,
+          actorName: null,
+          ownerLabel: 'Tua Squadra',
+          actionsUsed: 0,
+          maxActions: 5,
+          actionPenaltyDice: 0,
+          nextActionRequiredSuccesses: 1,
+          needsAttackerSync: false,
+          isMyControlledActor: false,
+          primaryReactionPromptId: null,
+        },
+        masterBannerTone: {
+          container: '',
+          dot: '',
+          badge: '',
+        },
+        trickRoomActive: false,
+        ...overrides,
+      }) as unknown as ArenaTurnTrackerBarCtx;
+
+    const inactiveHtml = renderToStaticMarkup(
+      <ArenaTurnTrackerBar ctx={makeTurnTrackerCtx()} />,
+    );
+    expect(inactiveHtml).toContain('Strumenti turno');
+    expect(inactiveHtml).toContain('Chiudi Round (R2)');
+    expect(inactiveHtml).toContain('Tira Iniziativa e Avvia');
+
+    const pausedHtml = renderToStaticMarkup(
+      <ArenaTurnTrackerBar
+        ctx={makeTurnTrackerCtx({
+          activeTurnTracker: {
+            active: true,
+            round: 2,
+            entries: [],
+            activeTurnRefId: 'pk-1',
+            freeplayPaused: true,
+          },
+          masterTurnBanner: {
+            phase: 'paused',
+            tone: 'warning',
+            actionRequiredByMe: false,
+            masterCanOverride: true,
+            headlineIt: 'Tracker in pausa — Pikachu',
+            subtextIt: 'Modalità libera attiva',
+            actorRefId: 'pk-1',
+            actorName: 'Pikachu',
+            ownerLabel: 'Tua Squadra',
+            actionsUsed: 2,
+            maxActions: 5,
+            actionPenaltyDice: 1,
+            nextActionRequiredSuccesses: 2,
+            needsAttackerSync: false,
+            isMyControlledActor: true,
+            primaryReactionPromptId: null,
+          },
+        })}
+      />,
+    );
+    expect(pausedHtml).toContain('Riprendi Turni');
+    expect(pausedHtml).toContain('Chiudi Round (R2)');
+    expect(pausedHtml).toContain('Azioni 2/5');
+    expect(pausedHtml).toContain('Dopo:');
+    expect(pausedHtml).toContain('hidden rounded-md border px-2 py-0.5 font-bold sm:inline-flex');
+    expect(pausedHtml).toContain('hidden sm:inline');
   });
 });

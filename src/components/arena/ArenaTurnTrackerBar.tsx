@@ -5,6 +5,7 @@ import {
   Pause,
   Play,
   Plus,
+  RefreshCw,
   SkipForward,
   X,
 } from 'lucide-react';
@@ -97,34 +98,34 @@ export const ArenaTurnTrackerBar = memo(function ArenaTurnTrackerBar({
         role="status"
         className={`rounded-2xl border shadow-sm transition-colors ${masterBannerTone.container}`}
       >
-        <div className="space-y-2.5 p-3 sm:p-3.5">
-          <div className="flex flex-wrap items-center justify-between gap-2.5">
+        <div className="space-y-2 p-2.5 sm:space-y-2.5 sm:p-3.5">
+          <div className="flex flex-col gap-2 sm:flex-row sm:flex-wrap sm:items-center sm:justify-between sm:gap-2.5">
             {/* Sinistra: Stato turno attuale + Dopo */}
             <div className="min-w-0 flex-1 space-y-1">
-              <div className="flex flex-wrap items-center gap-1.5 text-[11px]">
+              <div className="flex flex-wrap items-center gap-1 text-[10px] sm:gap-1.5 sm:text-[11px]">
                 <span
                   className={`h-2.5 w-2.5 shrink-0 rounded-full ${masterBannerTone.dot}`}
                   aria-hidden="true"
                 />
-                <span className="font-display font-bold uppercase tracking-wider text-[var(--pr-text-muted)]">
+                <span className="font-display hidden font-bold uppercase tracking-wider text-[var(--pr-text-muted)] sm:inline">
                   Regia Turno
                 </span>
                 {masterTurnBanner.ownerLabel && (
                   <span
-                    className={`rounded-md border px-2 py-0.5 font-bold ${masterBannerTone.badge}`}
+                    className={`hidden rounded-md border px-2 py-0.5 font-bold sm:inline-flex ${masterBannerTone.badge}`}
                   >
                     {masterTurnBanner.ownerLabel}
                   </span>
                 )}
                 {activeTurnTracker.active && masterTurnBanner.actorName && (
-                  <span className="font-mono-num rounded-md border border-[var(--pr-border-strong)] bg-[var(--pr-surface)] px-2 py-0.5 font-semibold text-[var(--pr-text)]">
+                  <span className="font-mono-num rounded-md border border-[var(--pr-border-strong)] bg-[var(--pr-surface)] px-1.5 py-0.5 font-semibold text-[var(--pr-text)] sm:px-2">
                     Azioni {masterTurnBanner.actionsUsed}/
                     {masterTurnBanner.maxActions}
                   </span>
                 )}
                 {activeTurnTracker.active &&
                   masterTurnBanner.nextActionRequiredSuccesses > 1 && (
-                    <span className="font-mono-num rounded-md border border-[var(--pr-accent-gold)]/50 bg-[var(--pr-chip-gold-bg)] px-2 py-0.5 font-bold text-[var(--pr-accent-gold-text)]">
+                    <span className="font-mono-num hidden rounded-md border border-[var(--pr-accent-gold)]/50 bg-[var(--pr-chip-gold-bg)] px-2 py-0.5 font-bold text-[var(--pr-accent-gold-text)] sm:inline-flex">
                       Diff. azione {masterTurnBanner.nextActionRequiredSuccesses}{' '}
                       successi
                     </span>
@@ -148,7 +149,9 @@ export const ArenaTurnTrackerBar = memo(function ArenaTurnTrackerBar({
               {(masterTurnBanner.subtextIt || activeTurnTracker.active) && (
                 <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-xs text-[var(--pr-text-muted)]">
                   {masterTurnBanner.subtextIt && (
-                    <span>{masterTurnBanner.subtextIt}</span>
+                    <span className="hidden sm:inline">
+                      {masterTurnBanner.subtextIt}
+                    </span>
                   )}
                   {activeTurnTracker.active && (
                     <span className="inline-flex items-center gap-1 rounded bg-[var(--pr-surface)]/80 px-1.5 py-0.5 text-[11px] font-semibold text-[var(--pr-text)]">
@@ -337,6 +340,15 @@ export const ArenaTurnTrackerBar = memo(function ArenaTurnTrackerBar({
                       </button>
                     </>
                   )}
+
+                  <button
+                    type="button"
+                    onClick={handleEndRound}
+                    className="pr-target-min inline-flex items-center gap-1 rounded-md border border-[var(--pr-accent-gold)]/55 bg-[var(--pr-chip-gold-bg)] px-2 py-1 text-[11px] font-bold text-[var(--pr-accent-gold-text)] hover:bg-[var(--pr-accent-gold)]/20"
+                  >
+                    <RefreshCw className="h-3 w-3" aria-hidden="true" />
+                    <span>Chiudi Round (R{activeArena.round})</span>
+                  </button>
 
                   {/* Aggiungi Combattente (rinforzi & Allenatori) */}
                   {(() => {

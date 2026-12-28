@@ -475,12 +475,14 @@ describe('ArenaTab role routing, lazy shell isolation, and Master hook gating', 
     const shellHtml = renderToStaticMarkup(<MasterArenaShell data={data} />);
     expect(shellHtml).toContain('Master Arena');
     expect(shellHtml).toContain('Weather:');
-    expect(shellHtml).toContain('Swap');
-    expect(shellHtml).toContain('End Round');
+    expect(shellHtml).not.toContain('data-reset-guard="master-header"');
     expect(shellHtml).toContain('⚔️ Fight');
     expect(shellHtml).toContain('🔄 Switch');
     expect(shellHtml).toContain('🛡️ Actions &amp; Capture');
     expect(shellHtml).toContain('⚙️ Field &amp; Rules');
+    expect(shellHtml.indexOf('aria-label="Ultimo evento e cronologia lotta"')).toBeGreaterThan(
+      shellHtml.indexOf('role="tabpanel"'),
+    );
   });
 
   it('renders ArenaMasterBanners in English with localized ability, rank, and reward labels', () => {
