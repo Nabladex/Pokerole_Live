@@ -39,6 +39,7 @@ import {
   normalizePokemonInstance,
 } from './roomHelpers/normalize';
 import { isSafeRecordKey } from './roomHelpers/shared';
+import { resolveBattleSides } from '../engine/multiBattle';
 import { sanitizeOpenPotionUnits } from '../engine/trainerNormalize';
 import type {
   ArenaState,
@@ -565,6 +566,143 @@ function extractPlayerIdFromRefId(refId: string | null | undefined): string | nu
   const owner = refId.slice(0, colonIndex);
   if (owner === 'wild' || owner === 'npc' || owner === 'trainer') return null;
   return isSafeSubcollectionPlayerId(owner) ? owner : null;
+}
+
+function isBareUnprefixedRefId(refId: string | null | undefined): boolean {
+  return typeof refId === 'string' && refId.length > 0 && refId.indexOf(':') <= 0;
+}
+
+function addPlayerIdIfValid(
+  target: Set<string>,
+  playerId: string | null | undefined,
+): void {
+  if (
+    typeof playerId === 'string' &&
+    playerId !== 'wild' &&
+    playerId !== 'npc' &&
+    playerId !== 'trainer' &&
+    isSafeSubcollectionPlayerId(playerId)
+  ) {
+    target.add(playerId);
+  }
+}
+
+function addPlayerIdFromRef(
+  target: Set<string>,
+  refId: string | null | undefined,
+): void {
+  const pid = extractPlayerIdFromRefId(refId);
+  if (pid) target.add(pid);
+}
+
+function collectBattlefieldPlayerIds(
+  target: Set<string>,
+  battlefield: Partial<BattlefieldState> | null | undefined,
+): void {
+  if (!battlefield) return;
+  for (const list of [
+    battlefield.allySideIds,
+    battlefield.foeSideIds,
+    battlefield.extraAttackerIds,
+    battlefield.extraDefenderIds,
+  ]) {
+    if (!Array.isArray(list)) continue;
+    for (const refId of list) {
+      addPlayerIdFromRef(target, refId);
+    }
+  }
+}
+
+function collectTurnTrackerPlayerIds(
+  target: Set<string>,
+  turnTracker: TurnTrackerState | null | undefined,
+): void {
+  if (!turnTracker) return;
+  addPlayerIdFromRef(target, turnTracker.activeTurnRefId);
+  if (Array.isArray(turnTracker.entries)) {
+    for (const entry of turnTracker.entries) {
+      addPlayerIdFromRef(target, entry?.refId);
+      addPlayerIdIfValid(target, entry?.ownerId);
+    }
+  }
+}
+
+function collectEntryAbilityPromptPlayerIds(
+  target: Set<string>,
+  prompts: readonly PendingEntryAbilityPrompt[] | null | undefined,
+): void {
+  if (!Array.isArray(prompts)) return;
+  for (const prompt of prompts) {
+    addPlayerIdFromRef(target, prompt?.combatantRefId);
+    addPlayerIdFromRef(target, prompt?.targetRefId);
+    if (Array.isArray(prompt?.targetRefIds)) {
+      for (const refId of prompt.targetRefIds) {
+        addPlayerIdFromRef(target, refId);
+      }
+    }
+  }
+}
+
+function collectReactionPromptPlayerIds(
+  target: Set<string>,
+  prompt: PendingReactionPrompt | null | undefined,
+): void {
+  if (!prompt) return;
+  addPlayerIdFromRef(target, prompt.attackerRefId);
+  addPlayerIdFromRef(target, prompt.defenderRefId);
+  addPlayerIdFromRef(target, prompt.redirectedFromRefId);
+  addPlayerIdIfValid(target, prompt.defenderOwnerId);
+}
+
+function collectArenaPlayerIds(
+  target: Set<string>,
+  arena: Partial<ArenaState> | null | undefined,
+): void {
+  if (!arena) return;
+  addPlayerIdFromRef(target, arena.attackerId);
+  addPlayerIdFromRef(target, arena.defenderId);
+
+  const sides = resolveBattleSides({
+    attackerId: arena.attackerId ?? null,
+    defenderId: arena.defenderId ?? null,
+    battlefield: arena.battlefield,
+  });
+  for (const refId of sides.allActiveIds) {
+    addPlayerIdFromRef(target, refId);
+  }
+  collectBattlefieldPlayerIds(target, arena.battlefield);
+  collectTurnTrackerPlayerIds(target, arena.turnTracker);
+  collectEntryAbilityPromptPlayerIds(target, arena.pendingEntryAbilities);
+  collectReactionPromptPlayerIds(target, arena.pendingReaction);
+  if (Array.isArray(arena.pendingReactions)) {
+    for (const prompt of arena.pendingReactions) {
+      collectReactionPromptPlayerIds(target, prompt);
+    }
+  }
+  if (arena.modifiersByRefId && typeof arena.modifiersByRefId === 'object') {
+    for (const refId of Object.keys(arena.modifiersByRefId)) {
+      addPlayerIdFromRef(target, refId);
+    }
+  }
+  if (
+    arena.modifierChannelsByRefId &&
+    typeof arena.modifierChannelsByRefId === 'object'
+  ) {
+    for (const refId of Object.keys(arena.modifierChannelsByRefId)) {
+      addPlayerIdFromRef(target, refId);
+    }
+  }
+}
+
+function extractActiveCombatPlayerIds(rawRoomDoc: RoomDocument): string[] {
+  const ids = new Set<string>();
+  collectArenaPlayerIds(ids, rawRoomDoc.arena);
+  if (Array.isArray(rawRoomDoc.initiativeOrder)) {
+    for (const entry of rawRoomDoc.initiativeOrder) {
+      addPlayerIdFromRef(ids, entry?.refId);
+    }
+  }
+  return Array.from(ids);
 }
 
 function isMockedFunction(fn: unknown): boolean {
@@ -3140,6 +3278,7 @@ async function ensurePendingIntentInTransaction(
 interface RoomTransactionHydrationConfig {
   playerIds?: readonly string[];
   allPlayers?: boolean;
+  resolvePlayerIds?: (rawRoomDoc: RoomDocument) => Iterable<string>;
 }
 
 async function runRoomTransaction<T, M = T>(
@@ -3175,6 +3314,14 @@ async function runRoomTransaction<T, M = T>(
     const candidateIds: string[] = [];
     if (hydration?.playerIds?.length) {
       candidateIds.push(...hydration.playerIds);
+    }
+    if (hydration?.resolvePlayerIds) {
+      for (const pid of hydration.resolvePlayerIds(rawRoomDoc)) {
+        candidateIds.push(pid);
+      }
+    }
+    if (options?.playerValidation?.playerId) {
+      candidateIds.push(options.playerValidation.playerId);
     }
     if (options?.txValidation?.playerIds?.length) {
       candidateIds.push(...options.txValidation.playerIds);
@@ -3306,6 +3453,7 @@ export async function patchRoomPokemonTransaction(
   txOptions?: RoomTransactionOptions,
 ): Promise<void> {
   const ownerId = extractPlayerIdFromRefId(refId);
+  const isBareRef = isBareUnprefixedRefId(refId);
   await runRoomTransaction(
     roomCode,
     () => undefined,
@@ -3340,7 +3488,7 @@ export async function patchRoomPokemonTransaction(
     txOptions,
     {
       ...(ownerId ? { playerIds: [ownerId] } : {}),
-      allPlayers: true,
+      ...(isBareRef ? { allPlayers: true } : {}),
     },
   );
 }
@@ -4320,6 +4468,14 @@ export async function commitRoomCombatHitResolutionTransaction(
   nextWeather: WeatherId;
   defenderEmergencyPivotPokemonId?: string;
 } | null> {
+  const payloadPlayerIds = new Set<string>();
+  collectArenaPlayerIds(payloadPlayerIds, payload.arenaPatch);
+  if (Array.isArray(payload.liveBattlePatch?.manualTargetIds)) {
+    for (const refId of payload.liveBattlePatch.manualTargetIds) {
+      addPlayerIdFromRef(payloadPlayerIds, refId);
+    }
+  }
+  const staticPlayerIds = Array.from(payloadPlayerIds);
   return runRoomTransaction(
     roomCode,
     () => null,
@@ -4357,7 +4513,10 @@ export async function commitRoomCombatHitResolutionTransaction(
       };
     },
     txOptions,
-    { allPlayers: true },
+    {
+      ...(staticPlayerIds.length > 0 ? { playerIds: staticPlayerIds } : {}),
+      resolvePlayerIds: extractActiveCombatPlayerIds,
+    },
   );
 }
 
@@ -4377,6 +4536,12 @@ export async function commitRoomCombatantSwitchTransaction(
 ): Promise<{
   nextArena: ArenaState;
 } | null> {
+  const payloadPlayerIds = new Set<string>();
+  addPlayerIdFromRef(payloadPlayerIds, payload.nextRefId);
+  addPlayerIdFromRef(payloadPlayerIds, payload.outgoingRefId);
+  collectTurnTrackerPlayerIds(payloadPlayerIds, payload.nextTurnTracker);
+  collectBattlefieldPlayerIds(payloadPlayerIds, payload.battlefieldPatch);
+  const staticPlayerIds = Array.from(payloadPlayerIds);
   return runRoomTransaction(
     roomCode,
     () => null,
@@ -4434,7 +4599,10 @@ export async function commitRoomCombatantSwitchTransaction(
       };
     },
     txOptions,
-    { allPlayers: true },
+    {
+      ...(staticPlayerIds.length > 0 ? { playerIds: staticPlayerIds } : {}),
+      resolvePlayerIds: extractActiveCombatPlayerIds,
+    },
   );
 }
 
@@ -4446,6 +4614,12 @@ export async function commitRoomEndRoundTransaction(
   nextArena: ArenaState;
   nextWeather: WeatherId;
 } | null> {
+  const payloadPlayerIds = new Set<string>();
+  addPlayerIdFromRef(payloadPlayerIds, payload.attackerId);
+  addPlayerIdFromRef(payloadPlayerIds, payload.defenderId);
+  collectTurnTrackerPlayerIds(payloadPlayerIds, payload.turnTracker);
+  collectBattlefieldPlayerIds(payloadPlayerIds, payload.battlefieldPatch);
+  const staticPlayerIds = Array.from(payloadPlayerIds);
   return runRoomTransaction(
     roomCode,
     () => null,
@@ -4463,7 +4637,10 @@ export async function commitRoomEndRoundTransaction(
       };
     },
     undefined,
-    { allPlayers: true },
+    {
+      ...(staticPlayerIds.length > 0 ? { playerIds: staticPlayerIds } : {}),
+      resolvePlayerIds: extractActiveCombatPlayerIds,
+    },
   );
 }
 
@@ -4520,6 +4697,24 @@ export async function applyRoomEntryAbilityPromptTransaction(
   updatedActorPokemon?: PokemonInstance;
   updatedOpponentPokemon?: PokemonInstance;
 } | null> {
+  const payloadPlayerIds = new Set<string>();
+  for (const record of [
+    options?.opponentPokemonsByRef,
+    options?.activePokemonsByRef,
+    options?.targetAbilityIdsByRef,
+  ]) {
+    if (record && typeof record === 'object') {
+      for (const refId of Object.keys(record)) {
+        addPlayerIdFromRef(payloadPlayerIds, refId);
+      }
+    }
+  }
+  if (Array.isArray(options?.immuneTargetRefIds)) {
+    for (const refId of options.immuneTargetRefIds) {
+      addPlayerIdFromRef(payloadPlayerIds, refId);
+    }
+  }
+  const staticPlayerIds = Array.from(payloadPlayerIds);
   return runRoomTransaction(
     roomCode,
     () => null,
@@ -4549,7 +4744,10 @@ export async function applyRoomEntryAbilityPromptTransaction(
       };
     },
     undefined,
-    { allPlayers: true },
+    {
+      ...(staticPlayerIds.length > 0 ? { playerIds: staticPlayerIds } : {}),
+      resolvePlayerIds: extractActiveCombatPlayerIds,
+    },
   );
 }
 
@@ -5001,6 +5199,17 @@ export async function commitRoomMultiTargetCombatHitTransaction(
   updatedAttacker?: PokemonInstance;
   updatedTargets: PokemonInstance[];
 } | null> {
+  const payloadPlayerIds = new Set<string>();
+  addPlayerIdFromRef(payloadPlayerIds, payload.attackerRefId);
+  addPlayerIdIfValid(payloadPlayerIds, payload.attackerOwnerId);
+  if (Array.isArray(payload.targetResolutions)) {
+    for (const target of payload.targetResolutions) {
+      addPlayerIdFromRef(payloadPlayerIds, target?.targetRefId);
+      addPlayerIdIfValid(payloadPlayerIds, target?.targetOwnerId);
+    }
+  }
+  collectBattlefieldPlayerIds(payloadPlayerIds, payload.battlefieldPatch);
+  const staticPlayerIds = Array.from(payloadPlayerIds);
   return runRoomTransaction(
     roomCode,
     () => null,
@@ -5036,7 +5245,10 @@ export async function commitRoomMultiTargetCombatHitTransaction(
       };
     },
     txOptions,
-    { allPlayers: true },
+    {
+      ...(staticPlayerIds.length > 0 ? { playerIds: staticPlayerIds } : {}),
+      resolvePlayerIds: extractActiveCombatPlayerIds,
+    },
   );
 }
 
@@ -5049,6 +5261,19 @@ export async function deployRoomMultiKoReplacementsTransaction(
   nextArena: ArenaState;
   updatedPokemons: PokemonInstance[];
 } | null> {
+  const payloadPlayerIds = new Set<string>();
+  if (Array.isArray(payload.replacements)) {
+    for (const rep of payload.replacements) {
+      addPlayerIdFromRef(payloadPlayerIds, rep?.replacedRefId);
+      addPlayerIdFromRef(payloadPlayerIds, rep?.replacementRefId);
+      addPlayerIdIfValid(payloadPlayerIds, rep?.replacementOwnerId);
+    }
+  }
+  collectEntryAbilityPromptPlayerIds(
+    payloadPlayerIds,
+    payload.entryAbilityPrompts,
+  );
+  const staticPlayerIds = Array.from(payloadPlayerIds);
   return runRoomTransaction(
     roomCode,
     () => null,
@@ -5106,7 +5331,10 @@ export async function deployRoomMultiKoReplacementsTransaction(
       };
     },
     txOptions,
-    { allPlayers: true },
+    {
+      ...(staticPlayerIds.length > 0 ? { playerIds: staticPlayerIds } : {}),
+      resolvePlayerIds: extractActiveCombatPlayerIds,
+    },
   );
 }
 
@@ -5183,7 +5411,7 @@ export async function applyRoomBatonPassSwitchTransaction(
     txOptions,
     {
       ...(incomingOwnerId ? { playerIds: [incomingOwnerId] } : {}),
-      allPlayers: true,
+      resolvePlayerIds: extractActiveCombatPlayerIds,
     },
   );
 }
@@ -6236,10 +6464,12 @@ export async function patchRoomMapTokenWithSheetTransaction(
   const secretsRef = getRoomMapSecretsDocRef(code);
   const publicOnly = Boolean(options?.publicOnly);
 
-  const prefetchedPlayerIds =
-    sheetMutation.kind === 'pokemon'
-      ? await fetchRoomSubcollectionPlayerIds(code)
-      : [];
+  const isBarePokemonRef =
+    sheetMutation.kind === 'pokemon' &&
+    isBareUnprefixedRefId(sheetMutation.refId);
+  const prefetchedPlayerIds = isBarePokemonRef
+    ? await fetchRoomSubcollectionPlayerIds(code)
+    : [];
 
   return runTransaction(getFirebaseDb(), async (tx) => {
     const intentStillPending = await ensurePendingIntentInTransaction(
@@ -6249,21 +6479,20 @@ export async function patchRoomMapTokenWithSheetTransaction(
     if (!intentStillPending) {
       return { ok: false, mapState: null, reason: 'Intento già elaborato.' };
     }
-    const snap = await tx.get(ref);
+    const [snap, secretsSnap] = publicOnly
+      ? [await tx.get(ref), null]
+      : await Promise.all([tx.get(ref), tx.get(secretsRef)]);
     if (!snap.exists()) {
       return { ok: false, mapState: null, reason: 'Stanza non trovata.' };
     }
 
     let existingSecrets: RoomMapSecretsDocument | null = null;
     let secretsDocExisted = false;
-    if (!publicOnly) {
-      const secretsSnap = await tx.get(secretsRef);
-      if (secretsSnap.exists()) {
-        const parsed = normalizeRoomMapSecrets(secretsSnap.data());
-        if (parsed) {
-          existingSecrets = parsed;
-          secretsDocExisted = true;
-        }
+    if (secretsSnap && secretsSnap.exists()) {
+      const parsed = normalizeRoomMapSecrets(secretsSnap.data());
+      if (parsed) {
+        existingSecrets = parsed;
+        secretsDocExisted = true;
       }
     }
 
@@ -6283,11 +6512,12 @@ export async function patchRoomMapTokenWithSheetTransaction(
       const ownerId = extractPlayerIdFromRefId(sheetMutation.refId);
       if (ownerId) {
         candidateIds.push(ownerId);
+      } else if (isBarePokemonRef) {
+        candidateIds.push(
+          ...prefetchedPlayerIds,
+          ...Object.keys(rawRoomDoc.players ?? {}),
+        );
       }
-      candidateIds.push(
-        ...prefetchedPlayerIds,
-        ...Object.keys(rawRoomDoc.players ?? {}),
-      );
     } else if (sheetMutation.kind === 'player_trainer') {
       candidateIds.push(sheetMutation.targetPlayerId);
     }
