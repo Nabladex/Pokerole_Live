@@ -38,6 +38,8 @@ vi.mock('firebase/auth', async (importOriginal) => {
 });
 
 import {
+  RoomDocumentSizeLimitError,
+  assertRoomDocumentWithinLimit,
   buildFreshRoomDocument,
   executeRoomMapActionTransaction,
   mutateRoomMapStateTransaction,
@@ -55,8 +57,10 @@ import {
   normalizeRoomMapSecrets,
   parseLiveRoomSnapshotJson,
   splitMapStateForPersistence,
+  stripUndefined,
   type RoomDocument,
 } from './index';
+import { estimateSerializedDocumentBytes } from '../../utils/mapImage';
 import { useRoomStore } from '../../store/useRoomStore';
 import type { MapHotspot, MapToken, RoomMapSecretsDocument } from '../../types';
 
@@ -230,6 +234,130 @@ describe('Master-only map secrets isolation', () => {
       // Legacy room without secrets preserves publicState as-is
       expect(mergeMapStateWithSecrets(publicMapState, null)).toEqual(publicMapState);
       expect(normalizeRoomMapSecrets(makeRoomDoc('LEG-1'))).toBeNull();
+    });
+
+    it('keeps alreadyNormalized: true identical to default normalization, including activeTurnTokenId omission', () => {
+      const now = 3000;
+      const base = createDefaultRoomMapState(now);
+      const mapId = base.activeMapId;
+      let full = applyUpsertMapHotspot(
+        base,
+        mapId,
+        {
+          id: 'hs-pub',
+          label: 'Shrine',
+          kind: 'info',
+          x: 65,
+          y: 65,
+          gmNotes: GM_NOTE_MARKER,
+        },
+        now + 1,
+      );
+      full = applyUpsertMapToken(
+        full,
+        mapId,
+        {
+          id: 'tok-hid',
+          kind: 'pokemon',
+          name: HIDDEN_TOKEN_MARKER,
+          affiliation: 'enemy',
+          x: 40,
+          y: 40,
+          size: 1,
+          currentHp: 10,
+          maxHp: 10,
+          movementCells: 4,
+          initiative: 12,
+          statuses: [],
+          hiddenFromPlayers: true,
+        },
+        now + 2,
+      );
+      full = applySetFogCells(full, mapId, ['0_0'], true, now + 3);
+
+      const defaultSplit = splitMapStateForPersistence(full, now + 3);
+      const fastSplit = splitMapStateForPersistence(full, now + 3, {
+        alreadyNormalized: true,
+      });
+      expect(fastSplit).toEqual(defaultSplit);
+
+      const defaultMerged = mergeMapStateWithSecrets(
+        defaultSplit.publicMapState,
+        defaultSplit.secrets,
+      );
+      const fastMerged = mergeMapStateWithSecrets(
+        fastSplit.publicMapState,
+        fastSplit.secrets,
+        { alreadyNormalized: true },
+      );
+      expect(fastMerged).toEqual(defaultMerged);
+      expect(
+        mergeMapStateWithSecrets(defaultSplit.publicMapState, null, {
+          alreadyNormalized: true,
+        }),
+      ).toEqual(defaultSplit.publicMapState);
+
+      // Verify identical omission when activeTurnTokenId is absent on the input
+      const fullWithoutActiveTurn = { ...full };
+      delete fullWithoutActiveTurn.activeTurnTokenId;
+      const splitDefaultNoTurn = splitMapStateForPersistence(
+        fullWithoutActiveTurn,
+        now + 4,
+      );
+      const splitFastNoTurn = splitMapStateForPersistence(
+        fullWithoutActiveTurn,
+        now + 4,
+        { alreadyNormalized: true },
+      );
+      expect('activeTurnTokenId' in splitDefaultNoTurn.publicMapState).toBe(false);
+      expect('activeTurnTokenId' in splitFastNoTurn.publicMapState).toBe(false);
+      expect(splitFastNoTurn).toEqual(splitDefaultNoTurn);
+
+      const mergedDefaultNoTurn = mergeMapStateWithSecrets(
+        splitDefaultNoTurn.publicMapState,
+        splitDefaultNoTurn.secrets,
+      );
+      const mergedFastNoTurn = mergeMapStateWithSecrets(
+        splitFastNoTurn.publicMapState,
+        splitFastNoTurn.secrets,
+        { alreadyNormalized: true },
+      );
+      expect('activeTurnTokenId' in mergedDefaultNoTurn).toBe(false);
+      expect('activeTurnTokenId' in mergedFastNoTurn).toBe(false);
+      expect(mergedFastNoTurn).toEqual(mergedDefaultNoTurn);
+    });
+
+    it('matches stripped byte counts and RoomDocumentSizeLimitError when arrays contain undefined', () => {
+      const docWithUndefineds = {
+        id: 'room-size-parity',
+        optionalMissing: undefined,
+        items: ['alpha', undefined, 'beta', [1, undefined, 2]],
+        nested: {
+          keep: 'ok',
+          drop: undefined,
+          list: [undefined, { a: 1, b: undefined }, undefined],
+        },
+      };
+
+      const strippedBytes = estimateSerializedDocumentBytes(
+        stripUndefined(docWithUndefineds),
+      );
+      const directBytes = estimateSerializedDocumentBytes(docWithUndefineds);
+      expect(directBytes).toBe(strippedBytes);
+      expect(assertRoomDocumentWithinLimit(docWithUndefineds, strippedBytes)).toBe(
+        strippedBytes,
+      );
+
+      let caught: unknown = null;
+      try {
+        assertRoomDocumentWithinLimit(docWithUndefineds, strippedBytes - 1);
+      } catch (err) {
+        caught = err;
+      }
+      expect(caught).toBeInstanceOf(RoomDocumentSizeLimitError);
+      expect((caught as RoomDocumentSizeLimitError).projectedBytes).toBe(
+        strippedBytes,
+      );
     });
   });
 
