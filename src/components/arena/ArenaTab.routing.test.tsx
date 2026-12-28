@@ -480,7 +480,7 @@ describe('ArenaTab role routing, lazy shell isolation, and Master hook gating', 
     expect(shellHtml).toContain('🔄 Switch');
     expect(shellHtml).toContain('🛡️ Actions &amp; Capture');
     expect(shellHtml).toContain('⚙️ Field &amp; Rules');
-    expect(shellHtml.indexOf('aria-label="Ultimo evento e cronologia lotta"')).toBeGreaterThan(
+    expect(shellHtml.indexOf('aria-label="Latest event and combat log"')).toBeGreaterThan(
       shellHtml.indexOf('role="tabpanel"'),
     );
   });

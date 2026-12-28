@@ -4,6 +4,7 @@ import { renderToStaticMarkup } from 'react-dom/server';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { calculateDerivedStats, createEmptyBattlefield } from '../../engine';
 import type { GameData } from '../../hooks/useGameData';
+import { resetLanguageStoreForTests, setLanguage } from '../../i18n';
 import type {
   ArenaState,
   BattleFormat,
@@ -478,6 +479,7 @@ describe('ArenaBattleHud formation controls & MasterSwitchTab deduplication', ()
     .IS_REACT_ACT_ENVIRONMENT;
 
   beforeAll(() => {
+    setLanguage('it');
     const doc = new MiniDocument();
     const win = {
       document: doc,
@@ -499,6 +501,7 @@ describe('ArenaBattleHud formation controls & MasterSwitchTab deduplication', ()
   });
 
   afterAll(() => {
+    resetLanguageStoreForTests();
     (globalThis as unknown as Record<string, unknown>).window = prevWindow;
     (globalThis as unknown as Record<string, unknown>).document = prevDocument;
     (globalThis as unknown as Record<string, unknown>).HTMLIFrameElement =
