@@ -1176,6 +1176,82 @@ describe('roomHelpers state normalizers', () => {
       expect(addAtCapRes.updatedEntry?.badges).toBe(100);
       expect(addAtCapRes.updatedEntry?.ribbons).toHaveLength(100);
     });
+
+    it('applyMasterUpdatePlayerTrainerInRoomDoc bounds trainerName (80), ignores invalid trainerRank, and caps pokedex (1500)', () => {
+      const base = makeTestRoomDoc();
+      const longName = `  ${'X'.repeat(100)}  `;
+      const oversizedPokedex = {
+        seenSpeciesIds: Array.from({ length: 1600 }, (_, i) => `seen-${i}`),
+        caughtSpeciesIds: Array.from({ length: 1550 }, (_, i) => `caught-${i}`),
+      };
+
+      const res = applyMasterUpdatePlayerTrainerInRoomDoc(
+        base,
+        'plr_alice',
+        {
+          trainerName: longName,
+          trainerRank: 'god-tier' as unknown as 'master',
+          pokedex: oversizedPokedex,
+        },
+        'p'.repeat(200),
+        -50,
+      );
+
+      expect(res.ok).toBe(true);
+      expect(res.updatedEntry?.trainerName).toBe('X'.repeat(80));
+      expect(res.updatedEntry?.trainerRank).toBe(base.players.plr_alice.trainerRank);
+      expect(res.updatedEntry?.pokedex?.caughtSpeciesIds).toHaveLength(1500);
+      expect(res.updatedEntry?.pokedex?.seenSpeciesIds).toHaveLength(1500);
+      expect(res.updatedEntry?.updatedAt).toBe(0);
+      expect(res.updatedEntry?.lastPatchId).toHaveLength(128);
+      expect(res.firestoreFields?.['players.plr_alice.trainerRank']).toBeUndefined();
+
+      const invalidRankOnly = applyMasterUpdatePlayerTrainerInRoomDoc(
+        base,
+        'plr_alice',
+        { trainerRank: 'not-a-rank' as unknown as 'master' },
+        'patch-invalid-rank',
+        1700000012000,
+      );
+      expect(invalidRankOnly.ok).toBe(false);
+    });
+
+    it('normalizeRoomDocument bounds player trainerName, trainerRank, timestamps, lastPatchId, pokedex, and openPotionUnits', () => {
+      const rawDoc = makeTestRoomDoc({
+        players: {
+          plr_bad: {
+            playerId: 'plr_bad',
+            trainerName: '   ',
+            trainerRank: 'legendary' as unknown as 'starter',
+            role: 'player',
+            team: [],
+            pcBox: [],
+            pokedex: {
+              seenSpeciesIds: Array.from({ length: 1600 }, (_, i) => `s-${i}`),
+              caughtSpeciesIds: Array.from({ length: 1520 }, (_, i) => `c-${i}`),
+            },
+            openPotionUnits: Object.fromEntries(
+              Array.from({ length: 40 }, (_, i) => [`  pot-${i}  `, 2]),
+            ),
+            joinedAt: -100,
+            updatedAt: Number.NaN,
+            lastPatchId: 'z'.repeat(200),
+          },
+        },
+      });
+
+      const normalized = normalizeRoomDocument(rawDoc);
+      const player = normalized.players.plr_bad;
+      expect(player.trainerName).toBe('Allenatore');
+      expect(player.trainerRank).toBe('starter');
+      expect(player.joinedAt).toBe(0);
+      expect(player.updatedAt).toBe(0);
+      expect(player.lastPatchId).toHaveLength(128);
+      expect(player.pokedex?.caughtSpeciesIds).toHaveLength(1500);
+      expect(player.pokedex?.seenSpeciesIds).toHaveLength(1500);
+      expect(Object.keys(player.openPotionUnits ?? {})).toHaveLength(32);
+      expect(Object.keys(player.openPotionUnits ?? {})[0]).toBe('pot-0');
+    });
   });
 
   describe('normalizeNpcRoster notes handling', () => {

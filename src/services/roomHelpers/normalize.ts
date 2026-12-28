@@ -85,6 +85,10 @@ import {
   isPlainObject,
   parseCombatantRef,
   sanitizeBoundedInventory,
+  sanitizePlayerLastPatchId,
+  sanitizePlayerTimestamp,
+  sanitizePlayerTrainerName,
+  sanitizePlayerTrainerRank,
   sanitizePositiveInt,
   stripUndefined,
   type PendingReactionExtendedChoice,
@@ -1328,7 +1332,7 @@ export function normalizeRoomPlayerTrainerSheet(
 
 export function normalizeRoomPlayerEntry(entry: Partial<RoomPlayerEntry>): RoomPlayerEntry {
   const safeEntry: Partial<RoomPlayerEntry> = isPlainObject(entry) ? entry : {};
-  const pokedex = normalizePokedexTracker(safeEntry.pokedex);
+  const pokedex = normalizePokedexTracker(safeEntry.pokedex, PLAYER_BOUNDS.pokedexSpecies);
   const eggs = normalizePokemonEggs(safeEntry.eggs).slice(0, PLAYER_BOUNDS.eggs);
   const ribbons = Array.isArray(safeEntry.ribbons)
     ? safeEntry.ribbons
@@ -1353,7 +1357,10 @@ export function normalizeRoomPlayerEntry(entry: Partial<RoomPlayerEntry>): RoomP
   const inventory = isPlainObject(safeEntry.inventory)
     ? sanitizeBoundedInventory(safeEntry.inventory, true)
     : undefined;
-  const openPotionUnits = sanitizeOpenPotionUnits(safeEntry.openPotionUnits);
+  const openPotionUnits = sanitizeOpenPotionUnits(
+    safeEntry.openPotionUnits,
+    PLAYER_BOUNDS.openPotionUnits,
+  );
   const megaCharges = isFiniteNumber(safeEntry.megaCharges)
     ? clampNonNegativeBoundedInt(safeEntry.megaCharges, PLAYER_BOUNDS.megaCharges)
     : undefined;
@@ -1364,11 +1371,8 @@ export function normalizeRoomPlayerEntry(entry: Partial<RoomPlayerEntry>): RoomP
     ...(typeof safeEntry.authUid === 'string' && safeEntry.authUid.length > 0
       ? { authUid: safeEntry.authUid }
       : {}),
-    trainerName: typeof safeEntry.trainerName === 'string' ? safeEntry.trainerName : '',
-    trainerRank:
-      typeof safeEntry.trainerRank === 'string'
-        ? (safeEntry.trainerRank as RankId)
-        : 'starter',
+    trainerName: sanitizePlayerTrainerName(safeEntry.trainerName),
+    trainerRank: sanitizePlayerTrainerRank(safeEntry.trainerRank),
     role,
     team: Array.isArray(safeEntry.team)
       ? safeEntry.team
@@ -1387,15 +1391,9 @@ export function normalizeRoomPlayerEntry(entry: Partial<RoomPlayerEntry>): RoomP
     badges,
     badgeList,
     ...(trainerSheet !== undefined ? { trainerSheet } : {}),
-    joinedAt:
-      typeof safeEntry.joinedAt === 'number' && Number.isFinite(safeEntry.joinedAt)
-        ? safeEntry.joinedAt
-        : 0,
-    updatedAt:
-      typeof safeEntry.updatedAt === 'number' && Number.isFinite(safeEntry.updatedAt)
-        ? safeEntry.updatedAt
-        : 0,
-    lastPatchId: typeof safeEntry.lastPatchId === 'string' ? safeEntry.lastPatchId : '',
+    joinedAt: sanitizePlayerTimestamp(safeEntry.joinedAt),
+    updatedAt: sanitizePlayerTimestamp(safeEntry.updatedAt),
+    lastPatchId: sanitizePlayerLastPatchId(safeEntry.lastPatchId),
   };
 }
 

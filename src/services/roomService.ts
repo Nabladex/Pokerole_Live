@@ -39,9 +39,18 @@ import {
   clampPokemonCombatVitals,
   normalizePokemonInstance,
 } from './roomHelpers/normalize';
-import { isSafeRecordKey } from './roomHelpers/shared';
+import {
+  isSafeRecordKey,
+  sanitizePlayerLastPatchId,
+  sanitizePlayerTimestamp,
+  sanitizePlayerTrainerName,
+  sanitizePlayerTrainerRank,
+} from './roomHelpers/shared';
 import { resolveBattleSides } from '../engine/multiBattle';
-import { sanitizeOpenPotionUnits } from '../engine/trainerNormalize';
+import {
+  normalizePokedexTracker,
+  sanitizeOpenPotionUnits,
+} from '../engine/trainerNormalize';
 import type {
   ArenaState,
   BattlefieldState,
@@ -2182,9 +2191,22 @@ function sanitizePlayerFieldsForSync<T extends Partial<RoomPlayerEntry>>(
   ) {
     out.inventory = sanitizeInventoryForPlayerSync(source.inventory);
   }
+  if (source.trainerName !== undefined) {
+    out.trainerName = sanitizePlayerTrainerName(source.trainerName);
+  }
+  if (source.trainerRank !== undefined) {
+    out.trainerRank = sanitizePlayerTrainerRank(source.trainerRank);
+  }
+  if (source.pokedex !== undefined) {
+    out.pokedex = normalizePokedexTracker(
+      source.pokedex,
+      PLAYER_BOUNDS.pokedexSpecies,
+    );
+  }
   if (source.openPotionUnits !== undefined) {
     const sanitizedOpenPotions = sanitizeOpenPotionUnits(
       source.openPotionUnits,
+      PLAYER_BOUNDS.openPotionUnits,
     );
     if (sanitizedOpenPotions !== undefined) {
       out.openPotionUnits = sanitizedOpenPotions;
@@ -2192,11 +2214,14 @@ function sanitizePlayerFieldsForSync<T extends Partial<RoomPlayerEntry>>(
       delete out.openPotionUnits;
     }
   }
+  if (source.joinedAt !== undefined) {
+    out.joinedAt = sanitizePlayerTimestamp(source.joinedAt);
+  }
   if (source.updatedAt !== undefined) {
-    out.updatedAt =
-      typeof source.updatedAt === 'number' && Number.isFinite(source.updatedAt)
-        ? source.updatedAt
-        : 0;
+    out.updatedAt = sanitizePlayerTimestamp(source.updatedAt);
+  }
+  if (source.lastPatchId !== undefined) {
+    out.lastPatchId = sanitizePlayerLastPatchId(source.lastPatchId);
   }
   return out as T;
 }
@@ -2745,9 +2770,9 @@ function mergeOpenPotionUnitsThreeWay(
   local: Record<string, number> | undefined,
   remote: Record<string, number> | undefined,
 ): Record<string, number> | undefined {
-  const baseMap = sanitizeOpenPotionUnits(base) ?? {};
-  const localMap = sanitizeOpenPotionUnits(local) ?? {};
-  const remoteMap = sanitizeOpenPotionUnits(remote) ?? {};
+  const baseMap = sanitizeOpenPotionUnits(base, PLAYER_BOUNDS.openPotionUnits) ?? {};
+  const localMap = sanitizeOpenPotionUnits(local, PLAYER_BOUNDS.openPotionUnits) ?? {};
+  const remoteMap = sanitizeOpenPotionUnits(remote, PLAYER_BOUNDS.openPotionUnits) ?? {};
   const keys = new Set<string>([
     ...Object.keys(baseMap),
     ...Object.keys(localMap),
@@ -2780,7 +2805,7 @@ function mergeOpenPotionUnitsThreeWay(
     }
   }
 
-  return Object.keys(result).length > 0 ? result : undefined;
+  return sanitizeOpenPotionUnits(result, PLAYER_BOUNDS.openPotionUnits);
 }
 
 function mergeStringSetThreeWay(
@@ -2814,18 +2839,21 @@ function mergePokedexThreeWay(
   local: PokedexTracker,
   remote: PokedexTracker | undefined,
 ): PokedexTracker {
-  return {
-    seenSpeciesIds: mergeStringSetThreeWay(
-      base?.seenSpeciesIds,
-      local.seenSpeciesIds ?? [],
-      remote?.seenSpeciesIds,
-    ),
-    caughtSpeciesIds: mergeStringSetThreeWay(
-      base?.caughtSpeciesIds,
-      local.caughtSpeciesIds ?? [],
-      remote?.caughtSpeciesIds,
-    ),
-  };
+  return normalizePokedexTracker(
+    {
+      seenSpeciesIds: mergeStringSetThreeWay(
+        base?.seenSpeciesIds,
+        local.seenSpeciesIds ?? [],
+        remote?.seenSpeciesIds,
+      ),
+      caughtSpeciesIds: mergeStringSetThreeWay(
+        base?.caughtSpeciesIds,
+        local.caughtSpeciesIds ?? [],
+        remote?.caughtSpeciesIds,
+      ),
+    },
+    PLAYER_BOUNDS.pokedexSpecies,
+  );
 }
 
 function mergeKeyedObjectArrayThreeWay<T extends { id: string }>(
@@ -2969,14 +2997,13 @@ export function mergePlayerEntryThreeWay(
   local: RoomPlayerEntry,
   remote: RoomPlayerEntry,
 ): RoomPlayerEntry {
-  const localUpdatedAt = Number.isFinite(local.updatedAt) ? local.updatedAt : 0;
-  const remoteUpdatedAt = Number.isFinite(remote.updatedAt)
-    ? remote.updatedAt
-    : 0;
+  const localUpdatedAt = sanitizePlayerTimestamp(local.updatedAt);
+  const remoteUpdatedAt = sanitizePlayerTimestamp(remote.updatedAt);
   const merged: RoomPlayerEntry = {
     ...remote,
+    joinedAt: sanitizePlayerTimestamp(remote.joinedAt),
     updatedAt: Math.max(localUpdatedAt, remoteUpdatedAt + 1),
-    lastPatchId: local.lastPatchId,
+    lastPatchId: sanitizePlayerLastPatchId(local.lastPatchId),
   };
 
   for (const field of PLAYER_SYNC_DATA_FIELDS) {
@@ -3121,8 +3148,49 @@ export function mergePlayerEntryThreeWay(
       local.pcBox !== undefined ||
       remote.pcBox !== undefined
     ) {
-      merged.pcBox = reconciledLists.pcBox;
+      merged.pcBox = reconciledLists.pcBox.slice(0, PLAYER_BOUNDS.pcBox);
     }
+  }
+
+  merged.trainerName = sanitizePlayerTrainerName(
+    merged.trainerName,
+    sanitizePlayerTrainerName(remote.trainerName),
+  );
+  merged.trainerRank = sanitizePlayerTrainerRank(
+    merged.trainerRank,
+    sanitizePlayerTrainerRank(remote.trainerRank),
+  );
+  if (merged.pokedex !== undefined) {
+    merged.pokedex = normalizePokedexTracker(
+      merged.pokedex,
+      PLAYER_BOUNDS.pokedexSpecies,
+    );
+  }
+  if (merged.openPotionUnits !== undefined) {
+    const sanitizedPotions = sanitizeOpenPotionUnits(
+      merged.openPotionUnits,
+      PLAYER_BOUNDS.openPotionUnits,
+    );
+    if (sanitizedPotions !== undefined) {
+      merged.openPotionUnits = sanitizedPotions;
+    } else {
+      delete merged.openPotionUnits;
+    }
+  }
+  if (Array.isArray(merged.team)) {
+    merged.team = merged.team.slice(0, PLAYER_BOUNDS.team);
+  }
+  if (Array.isArray(merged.pcBox)) {
+    merged.pcBox = merged.pcBox.slice(0, PLAYER_BOUNDS.pcBox);
+  }
+  if (Array.isArray(merged.eggs)) {
+    merged.eggs = merged.eggs.slice(0, PLAYER_BOUNDS.eggs);
+  }
+  if (Array.isArray(merged.ribbons)) {
+    merged.ribbons = merged.ribbons.slice(0, PLAYER_BOUNDS.ribbons);
+  }
+  if (Array.isArray(merged.badgeList)) {
+    merged.badgeList = merged.badgeList.slice(0, PLAYER_BOUNDS.badgeList);
   }
 
   return merged;

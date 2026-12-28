@@ -1372,4 +1372,86 @@ describe('Transactional field-aware merge in syncPlayerEntry and liveRoomRuntime
     expect(mergedOverCap.badges).toBe(100);
     expect(Object.keys(mergedOverCap.inventory ?? {}).length).toBe(300);
   });
+
+  it('enforces Firestore bounds for openPotionUnits, pokedex, trainerName, trainerRank, timestamps, and lastPatchId in mergePlayerEntryThreeWay and sync payloads', () => {
+    const base = makeAliceEntry({
+      trainerName: 'Alice',
+      trainerRank: 'standard',
+      openPotionUnits: { pozione: 1 },
+      pokedex: { seenSpeciesIds: ['pikachu'], caughtSpeciesIds: ['pikachu'] },
+      joinedAt: 1000,
+      updatedAt: 1000,
+      lastPatchId: 'patch-base',
+    });
+
+    const remote: RoomPlayerEntry = {
+      ...structuredClone(base),
+      openPotionUnits: Object.fromEntries(
+        Array.from({ length: 20 }, (_, i) => [`remote-pot-${i}`, 2]),
+      ),
+      pokedex: {
+        seenSpeciesIds: Array.from({ length: 900 }, (_, i) => `remote-seen-${i}`),
+        caughtSpeciesIds: Array.from({ length: 800 }, (_, i) => `remote-caught-${i}`),
+      },
+      joinedAt: -50,
+      updatedAt: -10,
+      lastPatchId: 'patch-remote',
+    };
+
+    const local: RoomPlayerEntry = {
+      ...structuredClone(base),
+      trainerName: `  ${'N'.repeat(110)}  `,
+      trainerRank: 'invalid-rank' as unknown as 'starter',
+      openPotionUnits: Object.fromEntries(
+        Array.from({ length: 25 }, (_, i) => [`  local-pot-${i}  `, 3]),
+      ),
+      pokedex: {
+        seenSpeciesIds: Array.from({ length: 900 }, (_, i) => `local-seen-${i}`),
+        caughtSpeciesIds: Array.from({ length: 900 }, (_, i) => `local-caught-${i}`),
+      },
+      joinedAt: -999,
+      updatedAt: -20,
+      lastPatchId: 'l'.repeat(200),
+    };
+
+    const merged = mergePlayerEntryThreeWay(base, local, remote);
+    expect(merged.trainerName).toBe('N'.repeat(80));
+    expect(merged.trainerRank).toBe('standard');
+    expect(Object.keys(merged.openPotionUnits ?? {}).length).toBeLessThanOrEqual(32);
+    expect(Object.keys(merged.openPotionUnits ?? {}).every((k) => k === k.trim())).toBe(true);
+    expect(merged.pokedex?.caughtSpeciesIds).toHaveLength(1500);
+    expect(merged.pokedex?.seenSpeciesIds).toHaveLength(1500);
+    const mergedSeenSet = new Set(merged.pokedex?.seenSpeciesIds ?? []);
+    for (const caughtId of merged.pokedex?.caughtSpeciesIds ?? []) {
+      expect(mergedSeenSet.has(caughtId)).toBe(true);
+    }
+    expect(merged.joinedAt).toBe(0);
+    expect(merged.updatedAt).toBeGreaterThanOrEqual(0);
+    expect(merged.lastPatchId).toHaveLength(128);
+
+    // Sync payload sanitization also bounds malformed fields directly
+    const syncFields = buildPlayerSyncSubcollectionFields(
+      {
+        ...local,
+        trainerName: '   ',
+        trainerRank: 'not-real' as unknown as 'starter',
+      },
+      null,
+    );
+    expect(syncFields.trainerName).toBe('Allenatore');
+    expect(syncFields.trainerRank).toBe('starter');
+    expect(syncFields.updatedAt).toBe(0);
+    expect((syncFields.lastPatchId as string).length).toBe(128);
+    expect(
+      Object.keys((syncFields.openPotionUnits as Record<string, number>) ?? {}).length,
+    ).toBeLessThanOrEqual(32);
+    expect(
+      (syncFields.pokedex as { seenSpeciesIds: string[]; caughtSpeciesIds: string[] })
+        .seenSpeciesIds.length,
+    ).toBeLessThanOrEqual(1500);
+    expect(
+      (syncFields.pokedex as { seenSpeciesIds: string[]; caughtSpeciesIds: string[] })
+        .caughtSpeciesIds.length,
+    ).toBeLessThanOrEqual(1500);
+  });
 });
