@@ -99,6 +99,8 @@ import {
   ALLOWED_STAT_MODIFIER_KEYS,
   PLAYER_AUTH_MISMATCH_ERROR,
   SEAT_RECLAIM_DUPLICATE_SEAT_ERROR,
+  applyRoomBatonPassSwitchTransaction,
+  applyRoomEntryAbilityPromptTransaction,
   bindRoomPlayerSeatTransaction,
   buildFreshRoomDocument,
   buildPlayerSyncFirestoreFields,
@@ -106,9 +108,13 @@ import {
   buildUidBoundPlayerId,
   claimRoomCapturedWildTransaction,
   commitRoomCombatHitResolutionTransaction,
+  commitRoomCombatantSwitchTransaction,
+  commitRoomEndRoundTransaction,
+  commitRoomMultiTargetCombatHitTransaction,
   createLiveRoom,
   deleteAllRoomMapAssets,
   deleteLiveRoom,
+  deployRoomMultiKoReplacementsTransaction,
   executeRoomMapActionTransaction,
   fetchRoomMapAsset,
   grantRoomGroupRewardTransaction,
@@ -118,6 +124,8 @@ import {
   mergePlayerEntryThreeWay,
   migrateLegacyRoomPlayersToSubcollection,
   mutateRoomMapStateTransaction,
+  patchRoomMapTokenWithSheetTransaction,
+  patchRoomPokemonTransaction,
   PLAYER_ALLOWED_LIVE_BATTLE_PATCH_KEYS,
   releaseRoomPlayerSeatTransaction,
   restoreRoomFromSnapshotTransaction,
@@ -6699,6 +6707,557 @@ describe('validateAndApplyRoomIntent — arena reaction, log, and action intent 
     expect(firestoreRulesText).toContain('payload.resolution is map');
     expect(firestoreRulesText).toContain("kind != 'arena_append_log'");
     expect(firestoreRulesText).toContain('payload.text.size() <= 240');
+  });
+});
+
+describe('targeted player-ID hydration across hot-path transactions (6-player room)', () => {
+  const ROOM_CODE = 'PERF-6001';
+
+  function createSixPlayerSubcollectionHarness(options?: {
+    roomMutator?: (room: RoomDocument) => void;
+    secretsDoc?: Record<string, unknown> | null;
+    delayRootAndSecrets?: boolean;
+  }) {
+    const room = buildFreshRoomDocument({
+      roomCode: ROOM_CODE,
+      hostId: 'master-host',
+      masterUid: 'uid-master',
+      trainerName: 'Prof. Oak',
+      trainerRank: 'master',
+      defenseMode: 'videogame',
+      patchId: 'init-perf-6',
+      now: 1000,
+    });
+
+    const subcollectionPlayers: Record<string, RoomPlayerEntry> = {};
+    for (let i = 1; i <= 6; i += 1) {
+      const pid = `p${i}`;
+      subcollectionPlayers[pid] = {
+        playerId: pid,
+        authUid: `uid-${pid}`,
+        trainerName: `Trainer ${i}`,
+        trainerRank: 'rookie',
+        role: 'player',
+        team: [
+          makePokemon(`${pid}-mon-a`, `MonA-${i}`),
+          makePokemon(`${pid}-mon-b`, `MonB-${i}`),
+        ],
+        pcBox: [],
+        inventory: { potion: 2 },
+        money: 500,
+        joinedAt: 1000 + i,
+        updatedAt: 1000 + i,
+        lastPatchId: `${pid}-init`,
+      };
+    }
+
+    room.players = {};
+    room.wildRoster = [makePokemon('wild-1', 'Rattata Selvatico')];
+    room.npcRoster = [
+      {
+        id: 'npc-1',
+        name: 'Bullo',
+        title: 'Allenatore',
+        rank: 'rookie',
+        team: [makePokemon('npc-mon-1', 'Zubat PNG')],
+      },
+    ];
+    room.arena.attackerId = 'p1:p1-mon-a';
+    room.arena.defenderId = 'p2:p2-mon-a';
+
+    options?.roomMutator?.(room);
+
+    const readPaths: string[] = [];
+    const txUpdateCalls: Array<{ path: string; fields: Record<string, unknown> }> = [];
+    const txSetCalls: Array<{ path: string; data: unknown }> = [];
+
+    firestoreMocks.getDocs.mockResolvedValue({
+      docs: Object.entries(subcollectionPlayers).map(([id, entry]) => ({
+        id,
+        data: () => structuredClone(entry),
+      })),
+    });
+
+    let concurrentInFlight = 0;
+    let maxConcurrentRootSecrets = 0;
+
+    firestoreMocks.runTransaction.mockImplementation(
+      async (_db: unknown, cb: (tx: unknown) => Promise<unknown>) => {
+        const tx = {
+          get: vi.fn(async (ref: { path?: string }) => {
+            const path = ref?.path ?? '';
+            readPaths.push(path);
+
+            if (
+              options?.delayRootAndSecrets &&
+              (path === `rooms/${ROOM_CODE}` ||
+                path === `rooms/${ROOM_CODE}/masterPrivate/mapSecrets`)
+            ) {
+              concurrentInFlight += 1;
+              maxConcurrentRootSecrets = Math.max(
+                maxConcurrentRootSecrets,
+                concurrentInFlight,
+              );
+              await new Promise((resolve) => setTimeout(resolve, 10));
+              concurrentInFlight -= 1;
+            }
+
+            if (path === `rooms/${ROOM_CODE}`) {
+              return { exists: () => true, data: () => structuredClone(room) };
+            }
+            if (path === `rooms/${ROOM_CODE}/masterPrivate/mapSecrets`) {
+              if (options?.secretsDoc) {
+                return {
+                  exists: () => true,
+                  data: () => structuredClone(options.secretsDoc),
+                };
+              }
+              return { exists: () => false, data: () => undefined };
+            }
+            const prefix = `rooms/${ROOM_CODE}/players/`;
+            if (path.startsWith(prefix)) {
+              const pid = path.slice(prefix.length);
+              const entry = subcollectionPlayers[pid];
+              return entry
+                ? { exists: () => true, data: () => structuredClone(entry) }
+                : { exists: () => false, data: () => undefined };
+            }
+            return { exists: () => false, data: () => undefined };
+          }),
+          update: vi.fn((ref: { path?: string }, fields: Record<string, unknown>) => {
+            txUpdateCalls.push({ path: ref?.path ?? '', fields });
+          }),
+          set: vi.fn((ref: { path?: string }, data: unknown) => {
+            txSetCalls.push({ path: ref?.path ?? '', data });
+          }),
+        };
+        return cb(tx);
+      },
+    );
+
+    return {
+      room,
+      subcollectionPlayers,
+      readPaths,
+      txUpdateCalls,
+      txSetCalls,
+      getMaxConcurrentRootSecrets: () => maxConcurrentRootSecrets,
+    };
+  }
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+  });
+
+  it('patchRoomPokemonTransaction reads 1 player for player ref, 0 for wild/npc, and falls back only for bare unprefixed ref', async () => {
+    // 1. Player ref: 0 getDocs, 1 + 1 = 2 tx.get
+    const hPlayer = createSixPlayerSubcollectionHarness();
+    await patchRoomPokemonTransaction(
+      ROOM_CODE,
+      'p1:p1-mon-a',
+      (p) => ({ ...p, currentHp: 6 }),
+      'patch-p1',
+    );
+    expect(firestoreMocks.getDocs).not.toHaveBeenCalled();
+    expect(hPlayer.readPaths).toEqual([
+      `rooms/${ROOM_CODE}`,
+      `rooms/${ROOM_CODE}/players/p1`,
+    ]);
+    expect(
+      hPlayer.txUpdateCalls.some(
+        (c) => c.path === `rooms/${ROOM_CODE}/players/p1`,
+      ),
+    ).toBe(true);
+
+    // 2. Wild ref: 0 getDocs, 1 + 0 = 1 tx.get
+    vi.clearAllMocks();
+    const hWild = createSixPlayerSubcollectionHarness();
+    await patchRoomPokemonTransaction(
+      ROOM_CODE,
+      'wild:wild-1',
+      (p) => ({ ...p, currentHp: 5 }),
+      'patch-wild',
+    );
+    expect(firestoreMocks.getDocs).not.toHaveBeenCalled();
+    expect(hWild.readPaths).toEqual([`rooms/${ROOM_CODE}`]);
+
+    // 3. NPC ref: 0 getDocs, 1 + 0 = 1 tx.get
+    vi.clearAllMocks();
+    const hNpc = createSixPlayerSubcollectionHarness();
+    await patchRoomPokemonTransaction(
+      ROOM_CODE,
+      'npc:npc-mon-1',
+      (p) => ({ ...p, currentHp: 4 }),
+      'patch-npc',
+    );
+    expect(firestoreMocks.getDocs).not.toHaveBeenCalled();
+    expect(hNpc.readPaths).toEqual([`rooms/${ROOM_CODE}`]);
+
+    // 4. Bare unprefixed legacy ref: falls back to getDocs and updates matching player
+    vi.clearAllMocks();
+    const hBare = createSixPlayerSubcollectionHarness();
+    await patchRoomPokemonTransaction(
+      ROOM_CODE,
+      'p4-mon-a',
+      (p) => ({ ...p, currentHp: 3 }),
+      'patch-bare',
+    );
+    expect(firestoreMocks.getDocs).toHaveBeenCalledTimes(1);
+    expect(
+      hBare.txUpdateCalls.some(
+        (c) => c.path === `rooms/${ROOM_CODE}/players/p4`,
+      ),
+    ).toBe(true);
+  });
+
+  it('patchRoomMapTokenWithSheetTransaction reads ref and secretsRef in parallel, skips getDocs for prefixed refs, and reads 1 or 0 player docs', async () => {
+    const makeMapRoom = (room: RoomDocument) => {
+      const tokenPlayer: MapToken = {
+        id: 'tok-p1',
+        kind: 'pokemon',
+        name: 'MonA-1',
+        affiliation: 'ally',
+        ownerPlayerId: 'p1',
+        x: 2,
+        y: 2,
+        size: 1,
+        currentHp: 10,
+        maxHp: 10,
+        movementCells: 4,
+        initiative: 8,
+        statuses: [],
+      };
+      const tokenWild: MapToken = {
+        id: 'tok-wild',
+        kind: 'pokemon',
+        name: 'Rattata',
+        affiliation: 'enemy',
+        x: 4,
+        y: 4,
+        size: 1,
+        currentHp: 10,
+        maxHp: 10,
+        movementCells: 4,
+        initiative: 6,
+        statuses: [],
+      };
+      const scene: RoomMapScene = {
+        id: 'scene-1',
+        name: 'Arena',
+        mode: 'tactical',
+        backgroundKind: 'preset',
+        presetId: 'blank-grid',
+        aspectRatio: 1.5,
+        showGrid: true,
+        snapToGrid: true,
+        gridCols: 10,
+        gridRows: 10,
+        metersPerCell: 1.5,
+        terrain: {},
+        fogEnabled: false,
+        fogCells: [],
+        tokens: [tokenPlayer, tokenWild],
+        hotspots: [],
+        updatedAt: 1000,
+      };
+      room.mapState = normalizeRoomMapState({
+        activeMapId: 'scene-1',
+        maps: [scene],
+        pings: [],
+        round: 1,
+        updatedAt: 1000,
+      });
+    };
+
+    const masterActor = { role: 'master' as const, uid: 'uid-master' };
+
+    // 1. Player Pokemon token (publicOnly: false): 0 getDocs, 2 + 1 = 3 tx.get, parallel ref + secretsRef
+    const hPlayer = createSixPlayerSubcollectionHarness({
+      roomMutator: makeMapRoom,
+      secretsDoc: { version: 1, scenes: {}, updatedAt: 1000 },
+      delayRootAndSecrets: true,
+    });
+    const resPlayer = await patchRoomMapTokenWithSheetTransaction(
+      ROOM_CODE,
+      'scene-1',
+      'tok-p1',
+      { currentHp: 7 },
+      { kind: 'pokemon', refId: 'p1:p1-mon-a', patch: { currentHp: 7 } },
+      masterActor,
+    );
+    expect(resPlayer.ok).toBe(true);
+    expect(firestoreMocks.getDocs).not.toHaveBeenCalled();
+    expect(hPlayer.getMaxConcurrentRootSecrets()).toBe(2);
+    expect(hPlayer.readPaths).toEqual([
+      `rooms/${ROOM_CODE}`,
+      `rooms/${ROOM_CODE}/masterPrivate/mapSecrets`,
+      `rooms/${ROOM_CODE}/players/p1`,
+    ]);
+
+    // 2. Wild Pokemon token (publicOnly: false): 0 getDocs, 2 + 0 = 2 tx.get
+    vi.clearAllMocks();
+    const hWild = createSixPlayerSubcollectionHarness({
+      roomMutator: makeMapRoom,
+      secretsDoc: { version: 1, scenes: {}, updatedAt: 1000 },
+    });
+    const resWild = await patchRoomMapTokenWithSheetTransaction(
+      ROOM_CODE,
+      'scene-1',
+      'tok-wild',
+      { currentHp: 6 },
+      { kind: 'pokemon', refId: 'wild:wild-1', patch: { currentHp: 6 } },
+      masterActor,
+    );
+    expect(resWild.ok).toBe(true);
+    expect(firestoreMocks.getDocs).not.toHaveBeenCalled();
+    expect(hWild.readPaths).toEqual([
+      `rooms/${ROOM_CODE}`,
+      `rooms/${ROOM_CODE}/masterPrivate/mapSecrets`,
+    ]);
+
+    // 3. Player Pokemon token (publicOnly: true): 0 getDocs, 1 + 1 = 2 tx.get
+    vi.clearAllMocks();
+    const hPublic = createSixPlayerSubcollectionHarness({
+      roomMutator: makeMapRoom,
+    });
+    const resPublic = await patchRoomMapTokenWithSheetTransaction(
+      ROOM_CODE,
+      'scene-1',
+      'tok-p1',
+      { currentHp: 5 },
+      { kind: 'pokemon', refId: 'p1:p1-mon-a', patch: { currentHp: 5 } },
+      masterActor,
+      { publicOnly: true },
+    );
+    expect(resPublic.ok).toBe(true);
+    expect(firestoreMocks.getDocs).not.toHaveBeenCalled();
+    expect(hPublic.readPaths).toEqual([
+      `rooms/${ROOM_CODE}`,
+      `rooms/${ROOM_CODE}/players/p1`,
+    ]);
+
+    // 4. Bare unprefixed refId fallback: calls getDocs and updates matching player
+    vi.clearAllMocks();
+    const hBare = createSixPlayerSubcollectionHarness({
+      roomMutator: makeMapRoom,
+    });
+    const resBare = await patchRoomMapTokenWithSheetTransaction(
+      ROOM_CODE,
+      'scene-1',
+      'tok-p1',
+      { currentHp: 4 },
+      { kind: 'pokemon', refId: 'p4-mon-a', patch: { currentHp: 4 } },
+      masterActor,
+    );
+    expect(resBare.ok).toBe(true);
+    expect(firestoreMocks.getDocs).toHaveBeenCalledTimes(1);
+    expect(
+      hBare.txUpdateCalls.some(
+        (c) => c.path === `rooms/${ROOM_CODE}/players/p4`,
+      ),
+    ).toBe(true);
+  });
+
+  it('all 7 combat transactions make 0 getDocs calls and read only active/payload/validating players (1 + K) in a 6-player room', async () => {
+    // 1. commitRoomCombatHitResolutionTransaction (p1 vs p2 active -> 1 + 2 = 3 reads)
+    const hHit = createSixPlayerSubcollectionHarness();
+    const hitRes = await commitRoomCombatHitResolutionTransaction(
+      ROOM_CODE,
+      {
+        attackerPokemon: {
+          ...hHit.subcollectionPlayers.p1.team[0],
+          currentHp: 9,
+        },
+        defenderPokemon: {
+          ...hHit.subcollectionPlayers.p2.team[0],
+          currentHp: 6,
+        },
+      },
+      'hit-perf',
+    );
+    expect(hitRes).not.toBeNull();
+    expect(firestoreMocks.getDocs).not.toHaveBeenCalled();
+    expect(hHit.readPaths).toHaveLength(3);
+    expect(hHit.readPaths).toEqual(
+      expect.arrayContaining([
+        `rooms/${ROOM_CODE}`,
+        `rooms/${ROOM_CODE}/players/p1`,
+        `rooms/${ROOM_CODE}/players/p2`,
+      ]),
+    );
+
+    // 2. commitRoomCombatantSwitchTransaction (p1 switches to p1-mon-b -> 1 + 2 = 3 reads)
+    vi.clearAllMocks();
+    const hSwitch = createSixPlayerSubcollectionHarness();
+    const switchRes = await commitRoomCombatantSwitchTransaction(
+      ROOM_CODE,
+      {
+        side: 'attacker',
+        nextRefId: 'p1:p1-mon-b',
+      },
+      'switch-perf',
+    );
+    expect(switchRes).not.toBeNull();
+    expect(firestoreMocks.getDocs).not.toHaveBeenCalled();
+    expect(hSwitch.readPaths).toHaveLength(3);
+    expect(hSwitch.readPaths).toEqual(
+      expect.arrayContaining([
+        `rooms/${ROOM_CODE}`,
+        `rooms/${ROOM_CODE}/players/p1`,
+        `rooms/${ROOM_CODE}/players/p2`,
+      ]),
+    );
+
+    // 3. commitRoomEndRoundTransaction (p1 vs p2 active -> 1 + 2 = 3 reads)
+    vi.clearAllMocks();
+    const hEndRound = createSixPlayerSubcollectionHarness();
+    const endRoundRes = await commitRoomEndRoundTransaction(
+      ROOM_CODE,
+      {
+        nextRound: 2,
+        updatedPokemons: [
+          { ...hEndRound.subcollectionPlayers.p1.team[0], currentHp: 8 },
+        ],
+      },
+      'end-round-perf',
+    );
+    expect(endRoundRes).not.toBeNull();
+    expect(firestoreMocks.getDocs).not.toHaveBeenCalled();
+    expect(hEndRound.readPaths).toHaveLength(3);
+    expect(hEndRound.readPaths).toEqual(
+      expect.arrayContaining([
+        `rooms/${ROOM_CODE}`,
+        `rooms/${ROOM_CODE}/players/p1`,
+        `rooms/${ROOM_CODE}/players/p2`,
+      ]),
+    );
+
+    // 4. applyRoomEntryAbilityPromptTransaction (p1 intimidate vs p2 -> 1 + 2 = 3 reads)
+    vi.clearAllMocks();
+    const hEntry = createSixPlayerSubcollectionHarness({
+      roomMutator: (r) => {
+        r.arena.pendingEntryAbilities = [
+          {
+            id: 'entry-p1',
+            combatantRefId: 'p1:p1-mon-a',
+            pokemonId: 'p1-mon-a',
+            pokemonName: 'MonA-1',
+            side: 'attacker',
+            abilityId: 'intimidate',
+            abilityNameIt: 'Prepotenza',
+            effectKind: 'intimidate',
+            summaryIt: 'Riduce la Forza del bersaglio di -1.',
+            targetRefId: 'p2:p2-mon-a',
+          },
+        ];
+      },
+    });
+    const entryRes = await applyRoomEntryAbilityPromptTransaction(
+      ROOM_CODE,
+      'entry-p1',
+    );
+    expect(entryRes?.applied).toBe(true);
+    expect(firestoreMocks.getDocs).not.toHaveBeenCalled();
+    expect(hEntry.readPaths).toHaveLength(3);
+    expect(hEntry.readPaths).toEqual(
+      expect.arrayContaining([
+        `rooms/${ROOM_CODE}`,
+        `rooms/${ROOM_CODE}/players/p1`,
+        `rooms/${ROOM_CODE}/players/p2`,
+      ]),
+    );
+
+    // 5. commitRoomMultiTargetCombatHitTransaction (p1 hits p2 + wild -> 1 + 2 = 3 reads)
+    vi.clearAllMocks();
+    const hMultiHit = createSixPlayerSubcollectionHarness();
+    const multiHitRes = await commitRoomMultiTargetCombatHitTransaction(
+      ROOM_CODE,
+      {
+        attackerRefId: 'p1:p1-mon-a',
+        logEntries: [],
+        targetResolutions: [
+          {
+            targetRefId: 'p2:p2-mon-a',
+            damageDealt: 3,
+            koTriggered: false,
+            updatedPokemon: {
+              ...hMultiHit.subcollectionPlayers.p2.team[0],
+              currentHp: 7,
+            },
+          },
+          {
+            targetRefId: 'wild:wild-1',
+            damageDealt: 2,
+            koTriggered: false,
+          },
+        ],
+      },
+      'multi-hit-perf',
+    );
+    expect(multiHitRes).not.toBeNull();
+    expect(firestoreMocks.getDocs).not.toHaveBeenCalled();
+    expect(hMultiHit.readPaths).toHaveLength(3);
+    expect(hMultiHit.readPaths).toEqual(
+      expect.arrayContaining([
+        `rooms/${ROOM_CODE}`,
+        `rooms/${ROOM_CODE}/players/p1`,
+        `rooms/${ROOM_CODE}/players/p2`,
+      ]),
+    );
+
+    // 6. deployRoomMultiKoReplacementsTransaction (p2 replaced by p2-mon-b -> 1 + 2 = 3 reads)
+    vi.clearAllMocks();
+    const hMultiKo = createSixPlayerSubcollectionHarness();
+    const multiKoRes = await deployRoomMultiKoReplacementsTransaction(
+      ROOM_CODE,
+      {
+        replacements: [
+          {
+            side: 'foe',
+            replacedRefId: 'p2:p2-mon-a',
+            replacementRefId: 'p2:p2-mon-b',
+            replacementDisplayName: 'MonB-2',
+            replacementBaseInitiative: 4,
+          },
+        ],
+      },
+      'multi-ko-perf',
+    );
+    expect(multiKoRes).not.toBeNull();
+    expect(firestoreMocks.getDocs).not.toHaveBeenCalled();
+    expect(hMultiKo.readPaths).toHaveLength(3);
+    expect(hMultiKo.readPaths).toEqual(
+      expect.arrayContaining([
+        `rooms/${ROOM_CODE}`,
+        `rooms/${ROOM_CODE}/players/p1`,
+        `rooms/${ROOM_CODE}/players/p2`,
+      ]),
+    );
+
+    // 7. applyRoomBatonPassSwitchTransaction (p1 vs wild:wild-1 -> 1 + 1 = 2 reads)
+    vi.clearAllMocks();
+    const hBaton = createSixPlayerSubcollectionHarness({
+      roomMutator: (r) => {
+        r.arena.attackerId = 'p1:p1-mon-a';
+        r.arena.defenderId = 'wild:wild-1';
+      },
+    });
+    const batonRes = await applyRoomBatonPassSwitchTransaction(
+      ROOM_CODE,
+      {
+        side: 'attacker',
+        outgoingPokemonId: 'p1-mon-a',
+        incomingPokemonId: 'p1-mon-b',
+        incomingRefId: 'p1:p1-mon-b',
+      },
+      'baton-perf',
+    );
+    expect(batonRes).not.toBeNull();
+    expect(firestoreMocks.getDocs).not.toHaveBeenCalled();
+    expect(hBaton.readPaths).toEqual([
+      `rooms/${ROOM_CODE}`,
+      `rooms/${ROOM_CODE}/players/p1`,
+    ]);
   });
 });
 

@@ -1949,4 +1949,81 @@ describe('roomService combat, arena, NPC, and wild roster transactions', () => {
       expect(txBobMulti.txUpdate).toHaveBeenCalledTimes(1);
     });
   });
+
+  describe('targeted combat hydration (no unrelated player reads)', () => {
+    it('hydrates only active combatants and validating player in commitRoomCombatHitResolutionTransaction', async () => {
+      const roomDoc = makeTestRoomDoc();
+      roomDoc.arena.attackerId = 'plr_alice:starter-bulbasaur';
+      roomDoc.arena.defenderId = 'wild:wild-rattata';
+      roomDoc.players = {};
+
+      const alicePlayer = {
+        playerId: 'plr_alice',
+        authUid: 'alice-uid',
+        trainerName: 'Alice',
+        trainerRank: 'rookie' as const,
+        role: 'player' as const,
+        team: [makeTestPokemon('starter-bulbasaur', 'Bulba Alice')],
+        pcBox: [],
+        inventory: {},
+        money: 100,
+        joinedAt: 1000,
+        updatedAt: 1000,
+        lastPatchId: 'init',
+      };
+      const bobPlayer = {
+        ...alicePlayer,
+        playerId: 'plr_bob',
+        authUid: 'bob-uid',
+        trainerName: 'Bob',
+        team: [makeTestPokemon('bob-squirtle', 'Squirtle Bob')],
+      };
+
+      const readPaths: string[] = [];
+      firestoreMocks.runTransaction.mockImplementationOnce(
+        async (_db: unknown, cb: (tx: unknown) => Promise<unknown>) => {
+          const tx = {
+            get: vi.fn(async (ref: { path?: string }) => {
+              const path = ref?.path ?? '';
+              readPaths.push(path);
+              if (path === 'rooms/PIKA-4821') {
+                return { exists: () => true, data: () => structuredClone(roomDoc) };
+              }
+              if (path === 'rooms/PIKA-4821/players/plr_alice') {
+                return { exists: () => true, data: () => structuredClone(alicePlayer) };
+              }
+              if (path === 'rooms/PIKA-4821/players/plr_bob') {
+                return { exists: () => true, data: () => structuredClone(bobPlayer) };
+              }
+              return { exists: () => false, data: () => undefined };
+            }),
+            update: vi.fn(),
+            set: vi.fn(),
+          };
+          return cb(tx);
+        },
+      );
+
+      const res = await commitRoomCombatHitResolutionTransaction(
+        'PIKA-4821',
+        {
+          attackerPokemon: { ...alicePlayer.team[0], currentHp: 8 },
+          defenderPokemon: { ...roomDoc.wildRoster[0], currentHp: 3 },
+        },
+        'targeted-hit-1',
+        {
+          playerValidation: {
+            playerId: 'plr_alice',
+          },
+        },
+      );
+
+      expect(res).not.toBeNull();
+      expect(readPaths).toEqual([
+        'rooms/PIKA-4821',
+        'rooms/PIKA-4821/players/plr_alice',
+      ]);
+      expect(readPaths).not.toContain('rooms/PIKA-4821/players/plr_bob');
+    });
+  });
 });
