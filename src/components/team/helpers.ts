@@ -1,4 +1,5 @@
 import type {
+  AttributeOrTraitKey,
   ItemData,
   PokemonInstance,
   PokemonSpecies,
@@ -8,84 +9,147 @@ import type {
   StatusAilmentId,
 } from '../../types';
 import { resolveEvolutionItemConsumption } from '../../engine';
+import {
+  getLanguage,
+  getLocalizedAttributeLabel,
+  getLocalizedItemName,
+  getLocalizedSkillLabel,
+  translate,
+  type AppLanguage,
+  type TranslationKey,
+} from '../../i18n';
 
-export const PHYSICAL_ATTRS: Array<{ key: PhysicalAttributeKey; label: string }> = [
-  { key: 'strength', label: 'Forza' },
-  { key: 'dexterity', label: 'Destrezza' },
-  { key: 'vitality', label: 'Vitalità' },
-  { key: 'special', label: 'Speciale' },
-  { key: 'insight', label: 'Percezione' },
+export const PHYSICAL_ATTR_KEYS: readonly PhysicalAttributeKey[] = [
+  'strength',
+  'dexterity',
+  'vitality',
+  'special',
+  'insight',
 ];
 
-export const SOCIAL_ATTRS: Array<{ key: SocialAttributeKey; label: string }> = [
-  { key: 'tough', label: 'Grinta' },
-  { key: 'cool', label: 'Classe' },
-  { key: 'beauty', label: 'Bellezza' },
-  { key: 'cute', label: 'Grazia' },
-  { key: 'clever', label: 'Acume' },
+export const SOCIAL_ATTR_KEYS: readonly SocialAttributeKey[] = [
+  'tough',
+  'cool',
+  'beauty',
+  'cute',
+  'clever',
 ];
+
+export const POKEMON_SKILL_GROUP_DEFS: ReadonlyArray<{
+  titleKey: TranslationKey;
+  keys: readonly PokemonSkillKey[];
+}> = [
+  {
+    titleKey: 'team.skills.group.combat',
+    keys: ['brawl', 'channel', 'clash', 'evasion'],
+  },
+  {
+    titleKey: 'team.skills.group.survival',
+    keys: ['alert', 'athletic', 'nature', 'stealth'],
+  },
+  {
+    titleKey: 'team.skills.group.social',
+    keys: ['charm', 'etiquette', 'intimidate', 'perform'],
+  },
+];
+
+const TEAM_ATTRIBUTE_KEYS: readonly AttributeOrTraitKey[] = [
+  ...PHYSICAL_ATTR_KEYS,
+  ...SOCIAL_ATTR_KEYS,
+  'will',
+];
+
+const POKEMON_SKILL_KEYS: readonly PokemonSkillKey[] =
+  POKEMON_SKILL_GROUP_DEFS.flatMap((group) => group.keys);
+
+export function getLocalizedPhysicalAttrs(
+  lang: AppLanguage = getLanguage(),
+): Array<{ key: PhysicalAttributeKey; label: string }> {
+  return PHYSICAL_ATTR_KEYS.map((key) => ({
+    key,
+    label: getLocalizedAttributeLabel(key, lang),
+  }));
+}
+
+export function getLocalizedSocialAttrs(
+  lang: AppLanguage = getLanguage(),
+): Array<{ key: SocialAttributeKey; label: string }> {
+  return SOCIAL_ATTR_KEYS.map((key) => ({
+    key,
+    label: getLocalizedAttributeLabel(key, lang),
+  }));
+}
+
+export function getLocalizedSkillGroups(
+  lang: AppLanguage = getLanguage(),
+): Array<{
+  title: string;
+  items: Array<{ key: PokemonSkillKey; label: string }>;
+}> {
+  return POKEMON_SKILL_GROUP_DEFS.map((group) => ({
+    title: translate(group.titleKey, undefined, lang),
+    items: group.keys.map((key) => ({
+      key,
+      label: getLocalizedSkillLabel(key, lang),
+    })),
+  }));
+}
+
+export function getLocalizedTeamAttributeLabel(
+  attr: AttributeOrTraitKey | string,
+  lang: AppLanguage = getLanguage(),
+): string {
+  return getLocalizedAttributeLabel(attr, lang);
+}
+
+export function getLocalizedTeamAttributeLabels(
+  lang: AppLanguage = getLanguage(),
+): Record<string, string> {
+  return Object.fromEntries(
+    TEAM_ATTRIBUTE_KEYS.map((key) => [
+      key,
+      getLocalizedAttributeLabel(key, lang),
+    ]),
+  );
+}
+
+export function getLocalizedTeamSkillLabel(
+  skill: PokemonSkillKey | string,
+  lang: AppLanguage = getLanguage(),
+): string {
+  return getLocalizedSkillLabel(skill, lang);
+}
+
+export function getLocalizedTeamSkillLabels(
+  lang: AppLanguage = getLanguage(),
+): Record<string, string> {
+  return Object.fromEntries(
+    POKEMON_SKILL_KEYS.map((key) => [key, getLocalizedSkillLabel(key, lang)]),
+  );
+}
+
+// Backward-compatible Italian exports for unmigrated Team sub-tabs and editor sections.
+// Later PRs should switch directly to the language-aware getters above.
+export const PHYSICAL_ATTRS: Array<{
+  key: PhysicalAttributeKey;
+  label: string;
+}> = getLocalizedPhysicalAttrs('it');
+
+export const SOCIAL_ATTRS: Array<{ key: SocialAttributeKey; label: string }> =
+  getLocalizedSocialAttrs('it');
 
 export const SKILL_GROUPS: Array<{
   title: string;
   items: Array<{ key: PokemonSkillKey; label: string }>;
-}> = [
-  {
-    title: 'Combattimento',
-    items: [
-      { key: 'brawl', label: 'Rissa' },
-      { key: 'channel', label: 'Incanalare' },
-      { key: 'clash', label: 'Contrasto' },
-      { key: 'evasion', label: 'Evasione' },
-    ],
-  },
-  {
-    title: 'Sopravvivenza',
-    items: [
-      { key: 'alert', label: 'Allerta' },
-      { key: 'athletic', label: 'Atletica' },
-      { key: 'nature', label: 'Natura' },
-      { key: 'stealth', label: 'Furtività' },
-    ],
-  },
-  {
-    title: 'Sociali',
-    items: [
-      { key: 'charm', label: 'Fascino' },
-      { key: 'etiquette', label: 'Etichetta' },
-      { key: 'intimidate', label: 'Intimidire' },
-      { key: 'perform', label: 'Esibire' },
-    ],
-  },
-];
+}> = getLocalizedSkillGroups('it');
 
-export const ATTR_SHORT_IT: Record<string, string> = {
-  strength: 'Forza',
-  dexterity: 'Destrezza',
-  vitality: 'Vitalità',
-  special: 'Speciale',
-  insight: 'Percezione',
-  tough: 'Grinta',
-  cool: 'Classe',
-  beauty: 'Bellezza',
-  cute: 'Grazia',
-  clever: 'Acume',
-  will: 'Volontà',
-};
+/** @deprecated Use getLocalizedAttributeLabel / getLocalizedTeamAttributeLabel instead. */
+export const ATTR_SHORT_IT: Record<string, string> =
+  getLocalizedTeamAttributeLabels('it');
 
-export const SKILL_SHORT_IT: Record<string, string> = {
-  brawl: 'Rissa',
-  channel: 'Incanalare',
-  clash: 'Contrasto',
-  evasion: 'Evasione',
-  alert: 'Allerta',
-  athletic: 'Atletica',
-  nature: 'Natura',
-  stealth: 'Furtività',
-  charm: 'Fascino',
-  etiquette: 'Etichetta',
-  intimidate: 'Intimidire',
-  perform: 'Esibire',
-};
+/** @deprecated Use getLocalizedSkillLabel / getLocalizedTeamSkillLabel instead. */
+export const SKILL_SHORT_IT: Record<string, string> =
+  getLocalizedTeamSkillLabels('it');
 
 export const STATUS_LIST: StatusAilmentId[] = [
   'burn1',
@@ -152,6 +216,7 @@ export function resolveTargetEvolutionItemStatus(
   targetSpeciesId: string,
   inventory: Record<string, number> | undefined,
   itemsMap: Record<string, ItemData>,
+  lang: AppLanguage = getLanguage(),
 ) {
   const base = resolveEvolutionItemConsumption(
     pokemon,
@@ -173,8 +238,10 @@ export function resolveTargetEvolutionItemStatus(
   const effectiveAccepted =
     filteredAccepted.length > 0 ? filteredAccepted : branchItems;
 
-  const getLabel = (itemId: string): string =>
-    itemsMap[itemId]?.nameIt ?? itemId;
+  const getLabel = (itemId: string): string => {
+    const item = itemsMap[itemId];
+    return item ? getLocalizedItemName(item, lang) : itemId;
+  };
   const requiredItemId = effectiveAccepted[0];
   const requiredItemNameIt = requiredItemId
     ? getLabel(requiredItemId)
@@ -239,6 +306,10 @@ export function resolveTargetEvolutionItemStatus(
     consumeInventoryItemId: null,
     matchedItemId: null,
     matchedItemNameIt: null,
-    warning: `${expectedNames} non trovato su ${pokemon.nickname} né nello Zaino: evoluzione comunque consentita come scelta narrativa / del Master.`,
+    warning: translate(
+      'team.helpers.evolutionItemMissingWarning',
+      { items: expectedNames, pokemon: pokemon.nickname },
+      lang,
+    ),
   };
 }

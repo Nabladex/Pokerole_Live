@@ -2342,6 +2342,127 @@ export const itMessages = {
   'master.inspector.deleteAllItemAria': 'Elimina tutti {item}',
   'master.inspector.feedback.itemRemoved':
     'Rimosso {item} dallo zaino di {trainerName}.',
+
+  // Team — Shared Helpers & Skill Groups
+  'team.skills.group.combat': 'Combattimento',
+  'team.skills.group.survival': 'Sopravvivenza',
+  'team.skills.group.social': 'Sociali',
+  'team.helpers.evolutionItemMissingWarning':
+    '{items} non trovato su {pokemon} né nello Zaino: evoluzione comunque consentita come scelta narrativa / del Master.',
+
+  // Team — Shell (TeamTab.tsx)
+  'team.shell.title': 'Squadra & Schede Pokémon',
+  'team.shell.subtitle':
+    'Gestisci la tua squadra (max 6), distribuisci i punti nel rispetto dei limiti di specie e sali di Rango in un clic.',
+  'team.shell.pokemonCenterTitle':
+    'Cura al 100% PS, PV, stati alterati e Danni Letali',
+  'team.shell.pokemonCenterHealing': 'Cura in corso...',
+  'team.shell.pokemonCenterButton': 'Centro Pokémon',
+  'team.shell.pokemonCenterOptionsAria': 'Opzioni Centro Pokémon',
+  'team.shell.pokemonCenterOptionsTitle':
+    'Opzioni Centro Pokémon (Box PC e Pietrachiave)',
+  'team.shell.pokedexAddLockedTitle':
+    'Aggiunta manuale dal Pokédex bloccata dal Master in questa Stanza Live',
+  'team.shell.pokedexLockedButton': '🔒 Pokédex bloccato ({count}/6)',
+  'team.shell.addFromPokedexButton': 'Aggiungi dal Pokédex ({count}/6)',
+  'team.shell.pokedexLockedBanner':
+    '🔒 Aggiunta manuale dal Pokédex bloccata dal Master in questa Stanza Live — ottieni nuovi Pokémon tramite Cattura o Regalo del Master.',
+  'team.shell.centerIncludePcBox': 'Includi Box PC ({count})',
+  'team.shell.centerRechargeKeyStone': 'Ricarica Pietrachiave 10/10',
+  'team.shell.centerMasterOverride':
+    'Override Master (ignora blocco cure giornaliero)',
+  'team.shell.centerHealNowButton': 'Cura ora (1-clic)',
+  'team.shell.openMedicineCheckTitle': 'Apri Prova Guidata Medicina',
+  'team.shell.injuredPokemonOne':
+    '{count} Pokémon ferito — Apri Prova Medicina',
+  'team.shell.injuredPokemonMany':
+    '{count} Pokémon feriti — Apri Prova Medicina',
+  'team.shell.readyEggOne': '{count} Uovo pronto!',
+  'team.shell.readyEggMany': '{count} Uova pronte!',
+  'team.shell.closeCenterNoticeAria': 'Chiudi avviso Centro Pokémon',
+  'team.shell.subTabsAria': 'Sezioni Squadra Pokémon',
+  'team.shell.tabSquad': 'Squadra',
+  'team.shell.tabPcBox': 'Box PC',
+  'team.shell.tabEggsDaycare': 'Uova & Pensione',
+  'team.shell.readyEggsBadge': '{count} pronte',
+  'team.shell.tabLiveCompanions': 'Compagni Live',
+  'team.shell.openPcBoxButton': 'Apri Box PC',
+  'team.shell.closePcBoxNoticeAria': 'Chiudi avviso Box PC',
+
+  // Team — Controller Feedback & Notices (useTeamTabController.ts)
+  'team.controller.teamFull': 'Squadra al completo.',
+  'team.controller.centerSuffixPcBox': ' · incluso Box PC',
+  'team.controller.centerSuffixKeyStone': ' · Pietrachiave 10/10',
+  'team.controller.centerSuffixMasterOverride': ' · Override Master',
+  'team.controller.centerLiveSuccess':
+    '🏥 Centro Pokémon: {count} Pokémon curati al 100% (PS, PV, stati e Danni Letali azzerati){suffixes}.',
+  'team.controller.centerHealFailed':
+    'Impossibile completare la cura al Centro Pokémon.',
+  'team.controller.eggManualAddLocked':
+    '🔒 Aggiunta manuale di uova bloccata dal Master in questa Stanza Live.',
+  'team.controller.eggDefaultSpeciesLabel': 'Uovo di {species}',
+  'team.controller.eggMysteryLabel': 'Uovo Misterioso',
+  'team.controller.eggAdded': '🥚 "{label}" aggiunto ({days}g alla schiusa).',
+  'team.controller.eggAddLiveFailed':
+    'Impossibile aggiungere l’uovo nella Stanza Live.',
+  'team.controller.eggDaysMasterOnly':
+    'Solo il Master può modificare manualmente i giorni di incubazione in Stanza Live.',
+  'team.controller.eggDaysLiveFailed':
+    'Impossibile aggiornare i giorni dell’uovo nella Stanza Live.',
+  'team.controller.campRestFoodOne':
+    ' · consumata {count} razione di Cibo Pokémon',
+  'team.controller.campRestFoodMany':
+    ' · consumate {count} razioni di Cibo Pokémon',
+  'team.controller.campRestLiveSuccess':
+    '🏕️ Riposo al Campo (8h) completato in Stanza Live: squadra recuperata (+1 PS naturali){food}.',
+  'team.controller.campRestLiveFailed':
+    'Impossibile completare il Riposo al Campo nella Stanza Live.',
+  'team.controller.eggRemoved': 'Uovo "{label}" rimosso.',
+  'team.controller.eggRemoveLiveFailed':
+    'Impossibile rimuovere l’uovo nella Stanza Live.',
+  'team.controller.eggNotReady':
+    'L’uovo non è ancora pronto alla schiusa (attendi 0 giorni rimanenti).',
+  'team.controller.eggSpeciesMasterRequired':
+    '🔒 La specie di questo uovo deve essere assegnata dal Master prima della schiusa.',
+  'team.controller.eggSpeciesMismatch':
+    'La specie scelta non corrisponde alla specie assegnata all’uovo.',
+  'team.controller.eggDestPcBox': 'Box PC (squadra piena)',
+  'team.controller.eggDestTeam': 'Squadra',
+  'team.controller.eggHatched':
+    '🐣 {label} si è schiuso! È nato {species} → aggiunto in {destination} e registrato nel Pokédex.',
+  'team.controller.eggHatchFailed': 'Impossibile schiudere l’uovo.',
+  'team.controller.rankUpBlockedByTrainer':
+    "Promozione bloccata: il Rango del Pokémon non può superare quello dell'Allenatore ({rank}).",
+  'team.controller.masterMoveCapOverrideWarning':
+    'Override Master: superato il limite di {max} mosse conosciute.',
+  'team.controller.overcomeLimitsSuccess':
+    '{pokemon} ha Superato i Limiti e imparato {move} (−{tp} PA)!',
+  'team.controller.stoneNotInBag':
+    'Nessun {item} disponibile nello Zaino.',
+  'team.controller.pcBoxKeepOne': 'Devi mantenere almeno 1 Pokémon in squadra.',
+  'team.controller.pcBoxDepositBlockedInArena':
+    '{pokemon} è attualmente in campo in Arena e non può essere depositato.',
+  'team.controller.pcBoxDepositFailed': 'Impossibile depositare nel Box PC.',
+  'team.controller.pcBoxDepositSuccess': '{pokemon} depositato nel Box PC.',
+  'team.controller.pcBoxWithdrawFailed': 'Impossibile ritirare il Pokémon.',
+  'team.controller.pcBoxWithdrawSuccess': '{pokemon} ritirato in squadra!',
+  'team.controller.pcBoxSwapBlockedInArena':
+    '{pokemon} è in campo in Arena e non può essere scambiato.',
+  'team.controller.pcBoxSwapFailed': 'Scambio non riuscito.',
+  'team.controller.pcBoxSwapSuccess':
+    '{incoming} entra in squadra al posto di {outgoing}.',
+  'team.controller.pcBoxReleaseLiveFailed':
+    'Impossibile rilasciare {pokemon} dal Box PC nella Stanza Live.',
+  'team.controller.pcBoxReleaseSuccess': '{pokemon} rilasciato dal Box PC.',
+  'team.controller.retrainCostTp': ' (−{tp} PA)',
+  'team.controller.retrainCostFree': ' (gratuito)',
+  'team.controller.retrainExcessMoves':
+    ' Attenzione: dimentica {count} mosse in eccesso (limite {limit}).',
+  'team.controller.retrainSuccess':
+    '{pokemon} riallenato{cost}: ora puoi ridistribuire tutti i punti di Rango!{excess}',
+  'team.controller.statusMasterOverrideSuffix': ' (Override Master)',
+  'team.controller.statusImmediateDamageSuffix': ' (−{damage} PS immediati)',
+  'team.controller.statusApplied': 'Applicato {status}{override}{damage}.',
 } as const;
 
 export type TranslationKey = keyof typeof itMessages;
