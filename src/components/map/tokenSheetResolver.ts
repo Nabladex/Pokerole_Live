@@ -563,7 +563,9 @@ export function resolveTokenLiveSheet(
           },
         ],
         linkedPlayerId:
-          found.ownerPlayerId && found.ownerPlayerId !== 'wild'
+          found.ownerPlayerId &&
+          found.ownerPlayerId !== 'wild' &&
+          !found.ownerPlayerId.startsWith('npc:')
             ? found.ownerPlayerId
             : undefined,
         linkedPokemonRef: token.linkedPokemonRefId,
@@ -638,4 +640,49 @@ export function resolveTokenLiveSheet(
     statuses: token.statuses,
     statsSummary: [],
   };
+}
+
+export type TokenSheetTarget = 'inspector' | 'team' | 'master' | 'none';
+
+export interface TokenSheetViewerContext {
+  isRoomLive: boolean;
+  isMaster: boolean;
+  currentPlayerId: string;
+  hasRoomPlayer: boolean;
+}
+
+export function resolveTokenSheetTarget(
+  resolved: ResolvedTokenView | null | undefined,
+  viewer: TokenSheetViewerContext,
+): TokenSheetTarget {
+  if (!resolved || !resolved.isLinked || resolved.linkType === 'none') {
+    return 'none';
+  }
+
+  // NPC tokens and non-player-owned Pokémon (NPC team / wild) belong to the Master roster.
+  if (resolved.linkType === 'npc' || !resolved.linkedPlayerId) {
+    return viewer.isMaster ? 'master' : 'none';
+  }
+
+  // Player-linked trainer or Pokémon token.
+  if (viewer.isRoomLive) {
+    if (viewer.isMaster) {
+      return viewer.hasRoomPlayer ? 'inspector' : 'none';
+    }
+    return viewer.currentPlayerId &&
+      resolved.linkedPlayerId === viewer.currentPlayerId
+      ? 'team'
+      : 'none';
+  }
+
+  // Offline mode: local trainer/team tokens open the Team tab.
+  if (
+    resolved.linkedPlayerId === 'local' ||
+    (viewer.currentPlayerId &&
+      resolved.linkedPlayerId === viewer.currentPlayerId)
+  ) {
+    return 'team';
+  }
+
+  return 'none';
 }
