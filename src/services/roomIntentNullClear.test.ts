@@ -78,12 +78,14 @@ import {
   CLEARABLE_BATTLEFIELD_KEYS,
   CLEARABLE_MAP_TOKEN_KEYS,
   applyIntentPatchWithNullClears,
+  applyPokemonPatchInRoomDoc,
   createDefaultRoomMapState,
   encodeIntentPatchClears,
   isAllowedPlayerBattlefieldPatchInRoomDoc,
   normalizeBattlefieldState,
   normalizePokemonInstance,
 } from './roomHelpers';
+import { clampPokemonCombatVitals } from './roomHelpers/normalize';
 import {
   buildFreshRoomDocument,
   validateAndApplyRoomIntent,
@@ -858,6 +860,225 @@ describe('Room intent null-sentinel field clearing', () => {
       expect(target.currentWill).toBe(4);
       expect(target.statuses).toEqual([]);
       expect(target.nickname).toBe('Staryu');
+    });
+
+    it('rejects arena_patch_pokemon with spoofed instanceId on an owned Pokémon with zero writes to other players, wilds, or NPCs', async () => {
+      const room = makeActiveRoom();
+      room.wildRoster = [makePokemon('wild-zubat', 'Zubat')];
+      room.npcRoster = [
+        {
+          id: 'npc-1',
+          name: 'Giovanni',
+          title: 'Boss',
+          rank: 'master',
+          team: [makePokemon('npc-persian', 'Persian')],
+        },
+      ];
+      const capture = setupTxCapture(room);
+
+      for (const [idx, spoofedId] of [
+        'p2-mon-a',
+        'wild-zubat',
+        'npc-persian',
+        '',
+        null,
+      ].entries()) {
+        const res = await validateAndApplyRoomIntent(
+          room.roomCode,
+          {
+            id: `pkmn-spoof-${idx}`,
+            kind: 'arena_patch_pokemon',
+            playerId: 'player-1',
+            authUid: 'uid-player-1',
+            status: 'pending',
+            createdAt: 4100 + idx,
+            payload: {
+              refId: 'player-1:p1-mon-a',
+              patch: {
+                instanceId: spoofedId,
+                nickname: 'Hacked',
+                currentHp: 0,
+              },
+            },
+          },
+          structuredClone(room),
+        );
+        expect(res.ok).toBe(false);
+      }
+
+      expect(capture.updates).toHaveLength(0);
+    });
+
+    it('accepts arena_patch_pokemon on an owned Pokémon when instanceId is omitted or unchanged, preserving instanceId and null clears', async () => {
+      const room = makeActiveRoom();
+      const capture = setupTxCapture(room);
+
+      const res = await validateAndApplyRoomIntent(
+        room.roomCode,
+        {
+          id: 'pkmn-owned-unchanged-id',
+          kind: 'arena_patch_pokemon',
+          playerId: 'player-1',
+          authUid: 'uid-player-1',
+          status: 'pending',
+          createdAt: 4200,
+          payload: {
+            refId: 'player-1:p1-mon-a',
+            patch: {
+              instanceId: 'p1-mon-a',
+              nickname: 'Sparky',
+              heldItem: null,
+            },
+          },
+        },
+        structuredClone(room),
+      );
+      expect(res.ok).toBe(true);
+
+      const p1Update = capture.updates.find(
+        (u) => 'players.player-1.team' in u || 'team' in u,
+      );
+      expect(p1Update).toBeDefined();
+      const updatedTeam = (p1Update!['players.player-1.team'] ??
+        p1Update!.team) as PokemonInstance[];
+      const patched = updatedTeam.find((m) => m.instanceId === 'p1-mon-a')!;
+      expect(patched).toBeDefined();
+      expect(patched.instanceId).toBe('p1-mon-a');
+      expect(patched.nickname).toBe('Sparky');
+      expect('heldItem' in patched).toBe(false);
+      // Other player's team was never touched
+      expect(
+        capture.updates.some((u) => 'players.player-2.team' in u),
+      ).toBe(false);
+    });
+
+    it('omits instanceId from computedPatch when updateRoomPokemon uses a function updater on a non-owned active target', async () => {
+      const room = makeActiveRoom();
+
+      let writtenIntent: RoomIntentDocument | null = null;
+      firestoreMocks.setDoc.mockImplementation(
+        async (_ref: unknown, data: unknown) => {
+          writtenIntent = structuredClone(data) as RoomIntentDocument;
+        },
+      );
+
+      useRoomStore.setState({
+        status: 'connected',
+        roomCode: room.roomCode,
+        role: 'player',
+        playerId: 'player-1',
+        roomDoc: structuredClone(room),
+      });
+
+      const ok = await useRoomStore
+        .getState()
+        .updateRoomPokemon('player-2:p2-mon-a', (p) => ({
+          ...p,
+          currentHp: 6,
+          substituteHp: undefined,
+        }));
+      expect(ok).toBe(true);
+      expect(writtenIntent).not.toBeNull();
+      const submittedPatch = writtenIntent!.payload.patch as Record<
+        string,
+        unknown
+      >;
+      expect('instanceId' in submittedPatch).toBe(false);
+      expect(submittedPatch.currentHp).toBe(6);
+      expect(submittedPatch.substituteHp).toBeNull();
+    });
+
+    it('pins prev.instanceId in applyPokemonPatchInRoomDoc across player, wild, NPC, and bare-ID branches, and in clampPokemonCombatVitals', () => {
+      const room = makeActiveRoom();
+      room.wildRoster = [makePokemon('wild-zubat', 'Zubat')];
+      room.npcRoster = [
+        {
+          id: 'npc-1',
+          name: 'Giovanni',
+          title: 'Boss',
+          rank: 'master',
+          team: [makePokemon('npc-persian', 'Persian')],
+        },
+      ];
+
+      const maliciousUpdater = (p: PokemonInstance): PokemonInstance => ({
+        ...p,
+        instanceId: 'p2-mon-a',
+        currentHp: 3,
+      });
+
+      // 1. Player team branch (owner:id)
+      const playerRes = applyPokemonPatchInRoomDoc(
+        room,
+        'player-1:p1-mon-a',
+        maliciousUpdater,
+        'patch-pin-1',
+        5000,
+      );
+      expect(playerRes?.updatedPokemon.instanceId).toBe('p1-mon-a');
+      expect(playerRes?.updatedPokemon.currentHp).toBe(3);
+
+      // 2. Wild roster branch (wild:id)
+      const wildRes = applyPokemonPatchInRoomDoc(
+        room,
+        'wild:wild-zubat',
+        maliciousUpdater,
+        'patch-pin-2',
+        5001,
+      );
+      expect(wildRes?.updatedPokemon.instanceId).toBe('wild-zubat');
+      expect(wildRes?.updatedPokemon.currentHp).toBe(3);
+
+      // 3. NPC roster branch under wild:id
+      const npcViaWildRes = applyPokemonPatchInRoomDoc(
+        room,
+        'wild:npc-persian',
+        maliciousUpdater,
+        'patch-pin-3',
+        5002,
+      );
+      expect(npcViaWildRes?.updatedPokemon.instanceId).toBe('npc-persian');
+      expect(npcViaWildRes?.updatedPokemon.currentHp).toBe(3);
+
+      // 4. Bare ID fallback: player team
+      const barePlayerRes = applyPokemonPatchInRoomDoc(
+        room,
+        'p1-mon-b',
+        maliciousUpdater,
+        'patch-pin-4',
+        5003,
+      );
+      expect(barePlayerRes?.updatedPokemon.instanceId).toBe('p1-mon-b');
+
+      // 5. Bare ID fallback: wild roster
+      const bareWildRes = applyPokemonPatchInRoomDoc(
+        room,
+        'wild-zubat',
+        maliciousUpdater,
+        'patch-pin-5',
+        5004,
+      );
+      expect(bareWildRes?.updatedPokemon.instanceId).toBe('wild-zubat');
+
+      // 6. Bare ID fallback: legacy NPC roster
+      const bareNpcRes = applyPokemonPatchInRoomDoc(
+        room,
+        'npc-persian',
+        maliciousUpdater,
+        'patch-pin-6',
+        5005,
+      );
+      expect(bareNpcRes?.updatedPokemon.instanceId).toBe('npc-persian');
+
+      // 7. clampPokemonCombatVitals pins prev.instanceId
+      const prev = makePokemon('p1-mon-a', 'Pikachu');
+      const clamped = clampPokemonCombatVitals(prev, {
+        ...prev,
+        instanceId: 'p2-mon-a',
+        currentHp: 5,
+      });
+      expect(clamped.instanceId).toBe('p1-mon-a');
+      expect(clamped.currentHp).toBe(5);
     });
   });
 });

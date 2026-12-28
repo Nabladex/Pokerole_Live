@@ -1123,7 +1123,7 @@ test('enforces defense-in-depth payload validation for arena_apply_move_stat_cha
     }),
   );
 
-  // 3. arena_patch_pokemon: valid succeeds, empty refId or non-map patch fails
+  // 3. arena_patch_pokemon: valid succeeds, empty refId, non-map patch, or mismatched instanceId fails
   await assertSucceeds(
     setDoc(doc(p1Db, 'rooms', ROOM_CODE, 'intents', 'intent-patch-ok'), {
       intentId: 'intent-patch-ok',
@@ -1139,6 +1139,61 @@ test('enforces defense-in-depth payload validation for arena_apply_move_stat_cha
       },
     }),
   );
+  // Cached client compatibility: unchanged instanceId matching trailing refId segment succeeds
+  for (const [suffix, refId, instanceId] of [
+    ['player-match', 'player-1:p1-mon-a', 'p1-mon-a'],
+    ['wild-match', 'wild:zubat-1', 'zubat-1'],
+    ['npc-match', 'npc:npc-1:inst-1', 'inst-1'],
+    ['bare-match', 'p1-mon-a', 'p1-mon-a'],
+  ]) {
+    await assertSucceeds(
+      setDoc(
+        doc(p1Db, 'rooms', ROOM_CODE, 'intents', `intent-patch-id-${suffix}`),
+        {
+          intentId: `intent-patch-id-${suffix}`,
+          kind: 'arena_patch_pokemon',
+          playerId: 'player-1',
+          authUid: PLAYER1_UID,
+          status: 'pending',
+          createdAt: 7020,
+          payload: {
+            refId,
+            patch: { instanceId, currentHp: 8 },
+            patchId: `patch-${suffix}`,
+          },
+        },
+      ),
+    );
+  }
+  // Tampered or invalid instanceId fails
+  for (const [suffix, refId, badInstanceId] of [
+    ['cross-player', 'player-1:p1-mon-a', 'p2-mon-a'],
+    ['wild-spoof', 'player-1:p1-mon-a', 'wild-1'],
+    ['npc-spoof', 'npc:npc-1:inst-1', 'inst-2'],
+    ['bare-mismatch', 'p1-mon-a', 'p2-mon-a'],
+    ['empty-id', 'player-1:p1-mon-a', ''],
+    ['null-id', 'player-1:p1-mon-a', null],
+    ['number-id', 'player-1:p1-mon-a', 12345],
+    ['trailing-colon', 'player-1:', ''],
+  ]) {
+    await assertFails(
+      setDoc(
+        doc(p1Db, 'rooms', ROOM_CODE, 'intents', `intent-patch-bad-id-${suffix}`),
+        {
+          intentId: `intent-patch-bad-id-${suffix}`,
+          kind: 'arena_patch_pokemon',
+          playerId: 'player-1',
+          authUid: PLAYER1_UID,
+          status: 'pending',
+          createdAt: 7021,
+          payload: {
+            refId,
+            patch: { instanceId: badInstanceId, currentHp: 0 },
+          },
+        },
+      ),
+    );
+  }
   await assertFails(
     setDoc(doc(p1Db, 'rooms', ROOM_CODE, 'intents', 'intent-patch-bad'), {
       intentId: 'intent-patch-bad',

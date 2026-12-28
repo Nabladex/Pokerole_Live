@@ -509,6 +509,17 @@ service cloud.firestore {
         ];
       }
 
+      function validArenaPatchPokemonInstanceId(refId, patch) {
+        let parts = refId.split(':');
+        let targetId = parts[parts.size() - 1];
+        return !('instanceId' in patch)
+          || (
+            patch.instanceId is string
+            && targetId.size() > 0
+            && patch.instanceId == targetId
+          );
+      }
+
       function validPlayerArenaIntent() {
         let kind = request.resource.data.kind;
         let hasPayload = 'payload' in request.resource.data
@@ -809,6 +820,7 @@ service cloud.firestore {
                 && payload.refId.size() > 0
                 && 'patch' in payload
                 && payload.patch is map
+                && validArenaPatchPokemonInstanceId(payload.refId, payload.patch)
               )
             )
             && (

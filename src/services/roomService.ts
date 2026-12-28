@@ -4312,6 +4312,14 @@ export async function commitRoomCombatHitResolutionTransaction(
   );
 }
 
+function extractTrailingRefInstanceId(
+  refId: string | null | undefined,
+): string {
+  if (typeof refId !== 'string' || !refId) return '';
+  const colonIdx = refId.lastIndexOf(':');
+  return colonIdx >= 0 ? refId.slice(colonIdx + 1) : refId;
+}
+
 export async function commitRoomCombatantSwitchTransaction(
   roomCode: string,
   payload: CombatantSwitchPayload,
@@ -4326,6 +4334,30 @@ export async function commitRoomCombatantSwitchTransaction(
     (_tx, _ref, roomDoc, commitIntent, applyUpdate) => {
       let effectivePayload = payload;
       if (txOptions?.playerValidation) {
+        const currentSlotRefId =
+          payload.side === 'attacker'
+            ? roomDoc.arena?.attackerId
+            : roomDoc.arena?.defenderId;
+        const expectedOutgoingId =
+          extractTrailingRefInstanceId(currentSlotRefId);
+        const expectedIncomingId = extractTrailingRefInstanceId(
+          payload.nextRefId,
+        );
+        if (
+          (payload.updatedOutgoingPokemon !== undefined &&
+            (!expectedOutgoingId ||
+              payload.updatedOutgoingPokemon?.instanceId !==
+                expectedOutgoingId)) ||
+          (payload.updatedIncomingPokemon !== undefined &&
+            (!expectedIncomingId ||
+              payload.updatedIncomingPokemon?.instanceId !==
+                expectedIncomingId))
+        ) {
+          txOptions.playerValidation.onRejected?.(
+            'Identità Pokémon non valida nel cambio combattente.',
+          );
+          return null;
+        }
         const sanitized = sanitizePlayerCombatantSwitchPayload(
           {
             roomDoc,
@@ -4974,6 +5006,29 @@ export async function deployRoomMultiKoReplacementsTransaction(
     (_tx, _ref, roomDoc, commitIntent, applyUpdate) => {
       let effectivePayload = payload;
       if (txOptions?.playerValidation) {
+        if (Array.isArray(payload.replacements)) {
+          for (const rep of payload.replacements) {
+            const expectedOutId = extractTrailingRefInstanceId(
+              rep?.replacedRefId,
+            );
+            const expectedInId = extractTrailingRefInstanceId(
+              rep?.replacementRefId,
+            );
+            if (
+              (rep?.outgoingPokemon !== undefined &&
+                (!expectedOutId ||
+                  rep.outgoingPokemon?.instanceId !== expectedOutId)) ||
+              (rep?.updatedReplacementPokemon !== undefined &&
+                (!expectedInId ||
+                  rep.updatedReplacementPokemon?.instanceId !== expectedInId))
+            ) {
+              txOptions.playerValidation.onRejected?.(
+                'Identità Pokémon non valida nella sostituzione KO.',
+              );
+              return null;
+            }
+          }
+        }
         const sanitized = sanitizePlayerMultiKoReplacementsPayload(
           {
             roomDoc,
@@ -9482,6 +9537,13 @@ export async function validateAndApplyRoomIntent(
         if (!refId || !patch) {
           return reject('Patch Pokémon non valida.');
         }
+        const targetInstanceId = extractTrailingRefInstanceId(refId);
+        if (
+          Object.prototype.hasOwnProperty.call(patch, 'instanceId') &&
+          (!targetInstanceId || patch.instanceId !== targetInstanceId)
+        ) {
+          return reject('Identità Pokémon non modificabile nella patch.');
+        }
         let resolvedSafePatch: Record<string, unknown> = {};
         let resolvedClearableKeys: ReadonlySet<string> =
           CLEARABLE_NON_OWNED_COMBAT_SAFE_POKEMON_KEYS;
@@ -9531,7 +9593,9 @@ export async function validateAndApplyRoomIntent(
                 reason: 'Nessun campo consentito nella patch Pokémon.',
               };
             }
-            resolvedSafePatch = safePatch as Record<string, unknown>;
+            const { instanceId: _ignoredInstanceId, ...patchWithoutInstanceId } =
+              safePatch as Record<string, unknown>;
+            resolvedSafePatch = patchWithoutInstanceId;
             resolvedClearableKeys = isOwned
               ? CLEARABLE_POKEMON_KEYS
               : CLEARABLE_NON_OWNED_COMBAT_SAFE_POKEMON_KEYS;
