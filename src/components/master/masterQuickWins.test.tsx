@@ -422,6 +422,16 @@ function makeRosterProps(
   };
 }
 
+function renderRosterTree(props: PlayersRosterPanelProps): ReactNode {
+  let tree: ReactNode = null;
+  function Harness() {
+    tree = PlayersRosterPanel(props);
+    return null;
+  }
+  renderToStaticMarkup(<Harness />);
+  return tree;
+}
+
   it('displays the resolved quick-gift item name with tooltip, status pills, and clickable Pokémon rows in PlayersRosterPanel', () => {
     const props = makeRosterProps();
 
@@ -453,7 +463,7 @@ function makeRosterProps(
     expect(html).not.toContain('PS Nemici Nascosti ai Giocatori');
     expect(html).not.toContain('PS Nemici Visibili ai Giocatori');
 
-    const tree = PlayersRosterPanel(props);
+    const tree = renderRosterTree(props);
     const selects = findElements(
       tree,
       (el) => el.type === 'select' && el.props.id === 'roster-quick-reward-item',
@@ -547,7 +557,7 @@ function makeRosterProps(
     expect(html).toContain(`Promozione pronta → ${nextRankLabel}`);
     expect(html).toMatch(/<button[^>]*>[\s\S]*?Promozione pronta →/);
 
-    const tree = PlayersRosterPanel(props);
+    const tree = renderRosterTree(props);
     const promoteButtons = findElements(
       tree,
       (el) =>
@@ -577,7 +587,7 @@ function makeRosterProps(
     }));
     const errorToast = vi.fn();
     const getLiveError = vi.fn((fallback: string) => `LIVE: ${fallback}`);
-    const failTree = PlayersRosterPanel(
+    const failTree = renderRosterTree(
       makeRosterProps({
         roomParticipants: [eligiblePlayer],
         masterUpdateRoomPlayerTrainer: failingUpdate,
@@ -630,7 +640,7 @@ function makeRosterProps(
         }
       },
     );
-    const guardedTree = PlayersRosterPanel(
+    const guardedTree = renderRosterTree(
       makeRosterProps({
         roomParticipants: [eligiblePlayer],
         masterUpdateRoomPlayerTrainer: deferredUpdate,

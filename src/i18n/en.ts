@@ -765,6 +765,182 @@ export const enMessages: Record<TranslationKey, string> = {
   'master.accordion.players.tabGift': 'Gift Pokémon',
   'master.accordion.players.tabRewards': 'Rewards, Badges, Eggs & Trades',
 
+  // Master Players Roster, Rewards, Gift & Live Trade Sub-Panels
+  'master.players.role.master': 'Master',
+  'master.players.role.player': 'Player',
+  'master.players.promoReady': 'Promotion ready → {rank}',
+
+  'master.players.roster.lockPokedexTitle':
+    'Lock "Add from Pokédex" for Players',
+  'master.players.roster.lockPokedexDesc':
+    'When active, Players cannot freely add Pokémon from the Pokédex: they can only obtain them via Arena Capture or the Master\'s "Gift Pokémon" panel.',
+  'master.players.roster.lockPokedexLocked': 'Locked (Capture / Gift Only)',
+  'master.players.roster.lockPokedexUnlocked': 'Unlocked (Click to lock)',
+  'master.players.roster.sectionAria': 'Room Participants',
+  'master.players.roster.liveControlsTitle':
+    'Live Participant Controls ({count})',
+  'master.players.roster.quickItemLabel': 'Quick item:',
+  'master.players.roster.quickItemQtyAria': 'Quick reward item quantity',
+  'master.players.roster.deployTwoAllies': 'Deploy 2 Allies (2v2)',
+  'master.players.roster.rewardMoneyError':
+    'Unable to grant +₽500 to {trainer}.',
+  'master.players.roster.rewardMoneySuccess': '+₽500 granted to {trainer}.',
+  'master.players.roster.rewardItemTitle':
+    'Grant +{qty}× {item} to {trainer}',
+  'master.players.roster.rewardItemError':
+    'Unable to grant items to {trainer}.',
+  'master.players.roster.rewardItemSuccess':
+    '+{qty}× {item} granted to {trainer}.',
+  'master.players.roster.badgesCount': '{count} Badges',
+  'master.players.roster.ribbonsCount': '{count} Ribbons',
+  'master.players.roster.eggsCount': '{count} Eggs',
+  'master.players.roster.promoteTitle': '{reason} — Click to promote to {rank}',
+  'master.players.roster.promoteError':
+    'Unable to promote {trainer} to {rank}.',
+  'master.players.roster.promoteSuccess': '{trainer} promoted to {rank}.',
+  'master.players.roster.teamAndPcBox': 'Team & PC Box',
+  'master.players.roster.boxWord': 'Box',
+  'master.players.roster.sheetAndBag': 'Sheet & Bag',
+  'master.players.roster.noActivePokemon': 'No active Pokémon.',
+  'master.players.roster.inspectPokemonTitle':
+    "Inspect {trainer}'s {pokemon}",
+  'master.players.roster.tpBadge': 'TP {tp}',
+  'master.players.roster.addTpError': 'Unable to add TP.',
+  'master.players.roster.addTpBtn': '+1 TP',
+  'master.players.roster.hpError': 'Unable to update HP.',
+  'master.players.roster.minusHpBtn': '−1 HP',
+  'master.players.roster.healMissingSpeciesTitle':
+    'Species missing from Pokédex: unable to calculate max HP.',
+  'master.players.roster.healTitle':
+    'Restores HP to max and removes status ailments',
+  'master.players.roster.healError': 'Unable to heal Pokémon.',
+  'master.players.roster.healBtn': 'Heal',
+  'master.players.roster.setAttackerError': 'Unable to set Attacker.',
+  'master.players.roster.attackerShort': 'Atk.',
+  'master.players.roster.setDefenderError': 'Unable to set Defender.',
+  'master.players.roster.defenderShort': 'Def.',
+  'master.players.roster.offlineTitle': 'Offline Mode (Local Session)',
+  'master.players.roster.offlineDesc':
+    'Create or join a Live Room to inspect and edit your Players\' Teams, PC Boxes, Sheets, and Bags in real time.',
+  'master.players.roster.createLiveRoom': 'Create Live Room',
+
+  'master.players.rewards.sectionAria': 'Group Rewards and Expenses',
+  'master.players.rewards.title': 'Group Rewards / Expenses',
+  'master.players.rewards.subtitleLive':
+    'Grant or deduct Pokédollars (₽), +TP for the active team, and N× items in one click for selected players.',
+  'master.players.rewards.subtitleLocal':
+    'Grant or deduct Pokédollars (₽), +TP for the active team, and N× items in one click in local session.',
+  'master.players.rewards.recipientsCount':
+    'Recipients ({selected}/{total}):',
+  'master.players.rewards.playersOnly': 'Players Only',
+  'master.players.rewards.wholeRoom': 'Whole Room',
+  'master.players.rewards.moneyLabel': 'Pokédollars (+Reward / −Expense)',
+  'master.players.rewards.moneyInputAria':
+    'Pokédollars reward or expense amount',
+  'master.players.rewards.chargeMoneyBtn': 'Charge ₽',
+  'master.players.rewards.grantMoneyBtn': 'Grant ₽',
+  'master.players.rewards.tpLabel': 'Training Points (+Team TP)',
+  'master.players.rewards.tpPreset': '+{tp} TP',
+  'master.players.rewards.tpInputAria': 'Training Points to grant to the team',
+  'master.players.rewards.tpTeamBtn': '+{tp} Team TP',
+  'master.players.rewards.moneyAndTpTitle':
+    'Grant both the configured Pokédollars and TP in one click',
+  'master.players.rewards.moneyAndTpBtn': '₽ + TP',
+  'master.players.rewards.itemLabel': 'Bag / Catalog Item (N×)',
+  'master.players.rewards.itemQtyAria': 'Item quantity to grant',
+  'master.players.rewards.awardsTitle': 'Badges, Ribbons & Eggs (1-click)',
+  'master.players.rewards.recipientLabel': 'Recipient:',
+  'master.players.rewards.recipientAria':
+    'Recipient for Badges, Ribbons, and Eggs',
+  'master.players.rewards.allPlayers': 'All players',
+  'master.players.rewards.closeEgg': 'Close Egg',
+  'master.players.rewards.openEgg': '🥚 Give Egg',
+  'master.players.rewards.badgePlaceholder':
+    'Gym Badge (e.g. Boulder Badge)',
+  'master.players.rewards.badgeAria': 'Gym Badge Name',
+  'master.players.rewards.awardBadgeBtn': '+ Award Badge',
+  'master.players.rewards.ribbonPlaceholder':
+    'Contest Ribbon (e.g. Beauty Ribbon)',
+  'master.players.rewards.ribbonAria': 'Contest Ribbon Name',
+  'master.players.rewards.awardRibbonBtn': '+ Award Ribbon',
+  'master.players.rewards.eggLabelPlaceholder':
+    'Egg Label (e.g. Mystery Egg)',
+  'master.players.rewards.eggLabelAria': 'Pokémon Egg Label',
+  'master.players.rewards.eggDaysLabel': 'Hatch days:',
+  'master.players.rewards.eggDaysAria': 'Days until Egg hatches',
+  'master.players.rewards.awardEggBtn': '+ Give Egg',
+  'master.players.rewards.eggSpeciesOptional': 'Optional species:',
+  'master.players.rewards.eggSecretSpecies': 'Secret species (none selected)',
+  'master.players.rewards.setSecretSpeciesBtn': 'Set secret species',
+  'master.players.rewards.eggSpeciesPickerLabel':
+    'Egg Species (optional — leave empty for secret species)',
+
+  'master.players.gift.sectionAria': 'Gift Pokémon to a Player',
+  'master.players.gift.title': 'Gift Pokémon (Starter, Reward, or Event)',
+  'master.players.gift.subtitle':
+    'Generate a clean Pokémon from the Pokédex and send it directly to the chosen player (automatically registers the catch in their Pokédex).',
+  'master.players.gift.destPcBox':
+    'Destination: PC Box (Team full {count}/6)',
+  'master.players.gift.destTeam': 'Destination: In Team ({count}/6)',
+  'master.players.gift.speciesPickerLabel': 'Species to Gift',
+  'master.players.gift.recipientLabel': 'Recipient',
+  'master.players.gift.recipientOption': '{trainer} ({role} • Team {count}/6)',
+  'master.players.gift.localRecipient':
+    'Local Session ({trainer} • Team {count}/6)',
+  'master.players.gift.initialRankLabel': 'Starting Rank',
+  'master.players.gift.nicknameLabel': 'Nickname (optional)',
+  'master.players.gift.speciesNameFallback': 'species name',
+  'master.players.gift.nicknamePlaceholder': 'Leave empty for "{species}"',
+  'master.players.gift.sourceLabel': 'Origin / Reason (optional)',
+  'master.players.gift.sourcePlaceholder': 'E.g. Gift from Prof. Oak',
+  'master.players.gift.sending': 'Sending...',
+  'master.players.gift.submitBtn': '🎁 Generate & Send Pokémon',
+
+  'master.players.trade.title':
+    'Quick Transfers (₽ & Items) and Live Room Pokémon Trade',
+  'master.players.trade.fromPlayerAria': 'From Player',
+  'master.players.trade.fromOption': 'From: {trainer} (₽{money})',
+  'master.players.trade.toPlayerAria': 'To Player',
+  'master.players.trade.toOption': 'To: {trainer} (₽{money})',
+  'master.players.trade.samePlayerAlert':
+    'Select two different players to perform a transfer or trade.',
+  'master.players.trade.transferMoneyTitle': 'Transfer ₽',
+  'master.players.trade.moneyAmountAria': 'Pokédollars amount to transfer',
+  'master.players.trade.moneySuccessLog':
+    '💸 Transfer: {from} sends ₽{amount} to {to}.',
+  'master.players.trade.moneyFailed': 'Pokédollar transfer failed.',
+  'master.players.trade.sendMoneyBtn': 'Send ₽',
+  'master.players.trade.transferItemsTitle': 'Transfer Items (qty)',
+  'master.players.trade.itemSelectAria': 'Item to trade',
+  'master.players.trade.itemOption': '{item} (avail.: {available})',
+  'master.players.trade.itemQtyAria': 'Item quantity to transfer',
+  'master.players.trade.itemSuccessLog':
+    '🎒 Trade: {from} passes {qty}× {item} to {to}.',
+  'master.players.trade.itemFailed': 'Trade failed.',
+  'master.players.trade.tradePokemonTitle':
+    'Trade Pokémon (with Trade Evolution check)',
+  'master.players.trade.pokemonAAria': 'Player A Pokémon',
+  'master.players.trade.pokemonBAria': 'Player B Pokémon',
+  'master.players.trade.noPokemonOption': '— No Pokémon in team —',
+  'master.players.trade.tradeEvoNote':
+    ' ✨ TRADE EVOLUTION UNLOCKED for: {names}!',
+  'master.players.trade.pokemonSuccessLog':
+    '🔄 Pokémon Trade: {from} ({pokemonA}) ⇄ {to} ({pokemonB}).{evoNote}',
+  'master.players.trade.pokemonFailed': 'Pokémon trade failed.',
+  'master.players.trade.executePokemonTradeBtn': 'Execute Pokémon Trade',
+  'master.players.trade.errRoomNotFound': 'Room not found.',
+  'master.players.trade.errSameParticipants':
+    'Select two different participants.',
+  'master.players.trade.errInvalidMoney':
+    'Enter a valid amount greater than ₽0.',
+  'master.players.trade.errInvalidQty':
+    'Enter a valid quantity (at least 1).',
+  'master.players.trade.errInvalidItemId': 'Invalid item ID.',
+  'master.players.trade.errInsufficientFunds':
+    '{trainer} does not have enough Pokédollars (avail.: ₽{available}).',
+  'master.players.trade.errInsufficientItems':
+    '{trainer} does not have enough units (avail.: {available}).',
+
   // Player Arena (Slice 1: Shell, Controller & Helpers)
   'playerArena.title': 'Battle Arena',
   'playerArena.liveBannerPrefix': 'Live Room',

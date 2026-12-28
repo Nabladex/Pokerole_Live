@@ -1,4 +1,9 @@
-import { RANK_CONFIGS, RANK_ORDER } from '../../engine';
+import { RANK_ORDER } from '../../engine';
+import {
+  getLocalizedRankLabel,
+  getLocalizedSpeciesName,
+  useI18n,
+} from '../../i18n';
 import type { RankId } from '../../types';
 import { PokemonSprite } from '../PokemonSprite';
 import { RankBadge } from '../RankBadge';
@@ -52,9 +57,15 @@ export function PlayersGiftPanel({
   setGiftTargetPlayerId,
   team,
 }: PlayersGiftPanelProps) {
+  const { t, lang } = useI18n();
+  const selectedSpecies = data.speciesMap[giftSpeciesId];
+  const selectedSpeciesName = selectedSpecies
+    ? getLocalizedSpeciesName(selectedSpecies, lang)
+    : '';
+
   return (
     <section
-      aria-label="Regala Pokémon a un Giocatore"
+      aria-label={t('master.players.gift.sectionAria')}
       className="pr-card space-y-4 border-[var(--pr-accent-emerald)]/40 p-4 sm:p-5"
     >
                 <div className="flex flex-wrap items-center justify-between gap-2">
@@ -64,12 +75,10 @@ export function PlayersGiftPanel({
                         size={17}
                         className="text-[var(--pr-accent-emerald)]"
                       />
-                      <span>Regala Pokémon (Starter, Premio o Evento)</span>
+                      <span>{t('master.players.gift.title')}</span>
                     </h2>
                     <p className="text-xs text-[var(--pr-text-muted)]">
-                      Genera un Pokémon pulito dal Pokédex e invialo direttamente
-                      al giocatore scelto (registra automaticamente la cattura
-                      nel suo Pokédex).
+                      {t('master.players.gift.subtitle')}
                     </p>
                   </div>
                   <span
@@ -82,8 +91,12 @@ export function PlayersGiftPanel({
                     <PokeballIcon size={13} />
                     <span>
                       {giftWillGoToPc
-                        ? `Destinazione: Box PC (Squadra piena ${giftTargetTeamLength}/6)`
-                        : `Destinazione: In Squadra (${giftTargetTeamLength}/6)`}
+                        ? t('master.players.gift.destPcBox', {
+                            count: giftTargetTeamLength,
+                          })
+                        : t('master.players.gift.destTeam', {
+                            count: giftTargetTeamLength,
+                          })}
                     </span>
                   </span>
                 </div>
@@ -96,7 +109,7 @@ export function PlayersGiftPanel({
                       selectedSpeciesId={giftSpeciesId}
                       onSelect={(sp) => setGiftSpeciesId(sp.id)}
                       idPrefix="master-gift-species"
-                      label="Specie da Regalare"
+                      label={t('master.players.gift.speciesPickerLabel')}
                     />
                   </div>
 
@@ -106,7 +119,7 @@ export function PlayersGiftPanel({
                         htmlFor="gift-target-player"
                         className="mb-1 block text-xs font-bold text-[var(--pr-text)]"
                       >
-                        Destinatario
+                        {t('master.players.gift.recipientLabel')}
                       </label>
                       {isLive ? (
                         <select
@@ -117,14 +130,23 @@ export function PlayersGiftPanel({
                         >
                           {liveGiftCandidates.map((p) => (
                             <option key={p.playerId} value={p.playerId}>
-                              {p.trainerName} ({p.role === 'master' ? 'Master' : 'Giocatore'} • Squadra {(p.team ?? []).length}/6)
+                              {t('master.players.gift.recipientOption', {
+                                trainer: p.trainerName,
+                                role:
+                                  p.role === 'master'
+                                    ? t('master.players.role.master')
+                                    : t('master.players.role.player'),
+                                count: (p.team ?? []).length,
+                              })}
                             </option>
                           ))}
                         </select>
                       ) : (
                         <div className="rounded-lg border border-[var(--pr-border-strong)] bg-[var(--pr-surface)] px-3 py-2 text-xs font-semibold text-[var(--pr-text)]">
-                          Sessione Locale ({localTrainer.name} • Squadra 
-                          {team.length}/6)
+                          {t('master.players.gift.localRecipient', {
+                            trainer: localTrainer.name,
+                            count: team.length,
+                          })}
                         </div>
                       )}
                     </div>
@@ -134,7 +156,7 @@ export function PlayersGiftPanel({
                         htmlFor="gift-rank"
                         className="mb-1 block text-xs font-bold text-[var(--pr-text)]"
                       >
-                        Rango Iniziale
+                        {t('master.players.gift.initialRankLabel')}
                       </label>
                       <select
                         id="gift-rank"
@@ -144,7 +166,7 @@ export function PlayersGiftPanel({
                       >
                         {RANK_ORDER.map((r) => (
                           <option key={r} value={r}>
-                            {(RANK_CONFIGS[r] ?? RANK_CONFIGS.starter).nameIt}
+                            {getLocalizedRankLabel(r, lang)}
                           </option>
                         ))}
                       </select>
@@ -155,14 +177,18 @@ export function PlayersGiftPanel({
                         htmlFor="gift-nickname"
                         className="mb-1 block text-xs font-bold text-[var(--pr-text)]"
                       >
-                        Soprannome (opzionale)
+                        {t('master.players.gift.nicknameLabel')}
                       </label>
                       <input
                         id="gift-nickname"
                         type="text"
                         value={giftNickname}
                         onChange={(e) => setGiftNickname(e.target.value)}
-                        placeholder={`Lascia vuoto per "${data.speciesMap[giftSpeciesId]?.name ?? 'nome specie'}"`}
+                        placeholder={t('master.players.gift.nicknamePlaceholder', {
+                          species:
+                            selectedSpeciesName ||
+                            t('master.players.gift.speciesNameFallback'),
+                        })}
                         className="w-full rounded-lg border border-[var(--pr-border-strong)] bg-[var(--pr-surface)] px-3 py-2 text-xs text-[var(--pr-text)]"
                       />
                     </div>
@@ -172,38 +198,37 @@ export function PlayersGiftPanel({
                         htmlFor="gift-source-label"
                         className="mb-1 block text-xs font-bold text-[var(--pr-text)]"
                       >
-                        Origine / Motivazione (opzionale)
+                        {t('master.players.gift.sourceLabel')}
                       </label>
                       <input
                         id="gift-source-label"
                         type="text"
                         value={giftSourceLabel}
                         onChange={(e) => setGiftSourceLabel(e.target.value)}
-                        placeholder="Es. Regalo del Prof. Oak"
+                        placeholder={t('master.players.gift.sourcePlaceholder')}
                         className="w-full rounded-lg border border-[var(--pr-border-strong)] bg-[var(--pr-surface)] px-3 py-2 text-xs text-[var(--pr-text)]"
                       />
                     </div>
 
-                    {data.speciesMap[giftSpeciesId] && (
+                    {selectedSpecies && (
                       <div className="flex items-center gap-3 rounded-lg border border-[var(--pr-border)] bg-[var(--pr-surface)] p-2.5">
                         <PokemonSprite
-                          species={data.speciesMap[giftSpeciesId]}
+                          species={selectedSpecies}
                           speciesId={giftSpeciesId}
-                          name={data.speciesMap[giftSpeciesId].name}
+                          name={selectedSpeciesName}
                           typeChart={data.typeChart}
                           size="sm"
                         />
                         <div className="min-w-0 text-xs">
                           <div className="font-bold text-[var(--pr-text)]">
-                            {giftNickname.trim() ||
-                              data.speciesMap[giftSpeciesId].name}
+                            {giftNickname.trim() || selectedSpeciesName}
                           </div>
                           <div className="mt-0.5 flex flex-wrap items-center gap-1">
                             <RankBadge rank={giftRank} />
-                            {data.speciesMap[giftSpeciesId].types.map((t) => (
+                            {selectedSpecies.types.map((typeId) => (
                               <TypeBadge
-                                key={t}
-                                type={t}
+                                key={typeId}
+                                type={typeId}
                                 typeChart={data.typeChart}
                               />
                             ))}
@@ -216,7 +241,7 @@ export function PlayersGiftPanel({
                       type="button"
                       disabled={
                         giftBusy ||
-                        !data.speciesMap[giftSpeciesId] ||
+                        !selectedSpecies ||
                         (isLive && !resolvedGiftTargetPlayer)
                       }
                       onClick={() => void handleGiftPokemon()}
@@ -225,8 +250,8 @@ export function PlayersGiftPanel({
                       <Gift className="h-4 w-4" aria-hidden="true" />
                       <span>
                         {giftBusy
-                          ? 'Invio in corso...'
-                          : '🎁 Genera e Invia Pokémon'}
+                          ? t('master.players.gift.sending')
+                          : t('master.players.gift.submitBtn')}
                       </span>
                     </button>
                   </div>

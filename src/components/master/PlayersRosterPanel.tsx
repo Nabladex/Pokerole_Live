@@ -1,10 +1,107 @@
-import { RANK_CONFIGS, STATUS_LABELS_IT, calculateDerivedStats, evaluateTrainerRankPromotion, normalizeTrainer } from '../../engine';
+import {
+  calculateDerivedStats,
+  evaluateTrainerRankPromotion,
+  normalizeTrainer,
+} from '../../engine';
+import {
+  formatLocalizedNumber,
+  getLocalizedItemName,
+  getLocalizedRankLabel,
+  getLocalizedSpeciesName,
+  getLocalizedStatusLabel,
+  useI18n,
+  type AppLanguage,
+  type TranslationKey,
+  type TranslationParams,
+} from '../../i18n';
 import { DEFAULT_ROOM_PLAYER_MONEY, makeCombatantRef } from '../../services/roomHelpers';
+import type { RankId } from '../../types';
 import { PokemonSprite } from '../PokemonSprite';
 import { RankBadge } from '../RankBadge';
 import { ContestRibbonIcon, GymBadgeIcon, HpHeartIcon, PokeballIcon, RankIcon, StatusIcon, WillShieldIcon } from '../icons';
 import { ClipboardList, Egg, Lock, Unlock, Users } from 'lucide-react';
 import type { MasterTabCtx } from './useMasterTabController';
+
+const PROMO_THRESHOLDS: Partial<
+  Record<RankId, { minBadges: number; minSeen: number; altMinCaught?: number }>
+> = {
+  rookie: { minBadges: 0, minSeen: 0 },
+  standard: { minBadges: 1, minSeen: 0, altMinCaught: 6 },
+  advanced: { minBadges: 4, minSeen: 30 },
+  expert: { minBadges: 8, minSeen: 50 },
+  ace: { minBadges: 0, minSeen: 80 },
+  master: { minBadges: 0, minSeen: 150 },
+  champion: { minBadges: 0, minSeen: 0 },
+};
+
+function formatPromoReason(
+  promo: ReturnType<typeof evaluateTrainerRankPromotion>,
+  lang: AppLanguage,
+  t: (key: TranslationKey, params?: TranslationParams) => string,
+): string {
+  if (!promo.nextRank) {
+    return t('trainer.promo.maxRank');
+  }
+  const nextRankLabel = getLocalizedRankLabel(promo.nextRank, lang);
+  const req = PROMO_THRESHOLDS[promo.nextRank] ?? { minBadges: 0, minSeen: 0 };
+  const metParts: string[] = [];
+  const missingParts: string[] = [];
+  if (req.minBadges > 0) {
+    if (promo.badgeCount >= req.minBadges) {
+      metParts.push(
+        t('trainer.promo.metBadges', {
+          current: promo.badgeCount,
+          required: req.minBadges,
+        }),
+      );
+    } else if (
+      (req.altMinCaught ?? 0) > 0 &&
+      promo.caughtCount >= (req.altMinCaught ?? 0)
+    ) {
+      metParts.push(
+        t('trainer.promo.metCaughtAlt', {
+          current: promo.caughtCount,
+          required: req.altMinCaught ?? 0,
+        }),
+      );
+    } else {
+      missingParts.push(
+        t('trainer.promo.missingBadges', {
+          required: req.minBadges,
+          current: promo.badgeCount,
+        }),
+      );
+    }
+  }
+  if (req.minSeen > 0) {
+    const seenCount = promo.seenCount ?? 0;
+    if (seenCount >= req.minSeen) {
+      metParts.push(
+        t('trainer.promo.metSeen', {
+          current: seenCount,
+          required: req.minSeen,
+        }),
+      );
+    } else {
+      missingParts.push(
+        t('trainer.promo.missingSeen', {
+          required: req.minSeen,
+          current: seenCount,
+        }),
+      );
+    }
+  }
+  if (promo.canPromote) {
+    return t('trainer.promo.met', {
+      rank: nextRankLabel,
+      criteria: metParts.join(' · ') || t('trainer.promo.metDefault'),
+    });
+  }
+  return t('trainer.promo.missing', {
+    rank: nextRankLabel,
+    criteria: missingParts.join(t('trainer.promo.andJoin')),
+  });
+}
 
 export type PlayersRosterPanelProps = Pick<
   MasterTabCtx,
@@ -60,7 +157,9 @@ export function PlayersRosterPanel({
   showMasterToast,
   updateRoomPokemon,
 }: PlayersRosterPanelProps) {
-  const rewardItemName = data.itemsMap[rewardItemId]?.nameIt ?? rewardItemId;
+  const { t, lang } = useI18n();
+  const rewardItemName =
+    getLocalizedItemName(data.itemsMap[rewardItemId], lang) || rewardItemId;
 
   return (
     <>
@@ -83,15 +182,10 @@ export function PlayersRosterPanel({
                           aria-hidden="true"
                         />
                       )}
-                      <span>
-                        Blocca &quot;Aggiungi dal Pokédex&quot; per i Giocatori
-                      </span>
+                      <span>{t('master.players.roster.lockPokedexTitle')}</span>
                     </div>
                     <p className="text-xs text-[var(--pr-text-muted)]">
-                      Quando attivo, i Giocatori non possono aggiungere Pokémon
-                      liberamente dal Pokédex: potranno ottenerli solo tramite
-                      Cattura in Arena o tramite &quot;Regala Pokémon&quot; del
-                      Master.
+                      {t('master.players.roster.lockPokedexDesc')}
                     </p>
                   </div>
                   <button
@@ -109,12 +203,14 @@ export function PlayersRosterPanel({
                     {lockManualPokedexAdd ? (
                       <>
                         <Lock className="h-3.5 w-3.5" aria-hidden="true" />
-                        <span>Bloccato (Solo Cattura / Regalo)</span>
+                        <span>{t('master.players.roster.lockPokedexLocked')}</span>
                       </>
                     ) : (
                       <>
                         <Unlock className="h-3.5 w-3.5" aria-hidden="true" />
-                        <span>Libero (Clicca per bloccare)</span>
+                        <span>
+                          {t('master.players.roster.lockPokedexUnlocked')}
+                        </span>
                       </>
                     )}
                   </button>
@@ -125,7 +221,7 @@ export function PlayersRosterPanel({
       {/* Live Room Participants Overview & Controls for Master */}
       {isLive && (
         <section
-          aria-label="Partecipanti nella Stanza"
+          aria-label={t('master.players.roster.sectionAria')}
           className="pr-card space-y-3 p-4 sm:p-5"
         >
           <div className="flex flex-wrap items-center justify-between gap-2">
@@ -135,7 +231,9 @@ export function PlayersRosterPanel({
                 aria-hidden="true"
               />
               <span>
-                Controlli Live Partecipanti ({roomParticipants.length})
+                {t('master.players.roster.liveControlsTitle', {
+                  count: roomParticipants.length,
+                })}
               </span>
             </h2>
 
@@ -145,7 +243,7 @@ export function PlayersRosterPanel({
                   htmlFor="roster-quick-reward-item"
                   className="shrink-0 text-[11px] font-semibold text-[var(--pr-text-muted)]"
                 >
-                  Oggetto rapido:
+                  {t('master.players.roster.quickItemLabel')}
                 </label>
                 <select
                   id="roster-quick-reward-item"
@@ -155,7 +253,7 @@ export function PlayersRosterPanel({
                 >
                   {data.items.map((it) => (
                     <option key={it.id} value={it.id}>
-                      {it.nameIt}
+                      {getLocalizedItemName(it, lang)}
                     </option>
                   ))}
                 </select>
@@ -172,7 +270,7 @@ export function PlayersRosterPanel({
                       ),
                     )
                   }
-                  aria-label="Quantità oggetto ricompensa rapida"
+                  aria-label={t('master.players.roster.quickItemQtyAria')}
                   className="font-mono-num w-14 rounded-md border border-[var(--pr-border-strong)] bg-[var(--pr-surface)] px-2 py-1.5 text-xs text-[var(--pr-text)]"
                 />
               </div>
@@ -187,7 +285,7 @@ export function PlayersRosterPanel({
                     size={13}
                     className="text-[var(--pr-accent-sky)]"
                   />
-                  <span>Schiera 2 Alleati (2v2)</span>
+                  <span>{t('master.players.roster.deployTwoAllies')}</span>
                 </button>
               )}
             </div>
@@ -212,8 +310,9 @@ export function PlayersRosterPanel({
               const pEggCount = (p.eggs ?? []).length;
               const nextPromoteRank = pRankEval.nextRank;
               const nextPromoteRankLabel = nextPromoteRank
-                ? (RANK_CONFIGS[nextPromoteRank]?.nameIt ?? nextPromoteRank)
+                ? getLocalizedRankLabel(nextPromoteRank, lang)
                 : '';
+              const promoReasonText = formatPromoReason(pRankEval, lang, t);
               const promoteBusyKey = `promote-trainer:${p.playerId}`;
               return (
               <div
@@ -232,11 +331,18 @@ export function PlayersRosterPanel({
                           : 'bg-[var(--pr-surface-alt)] text-[var(--pr-text-muted)]'
                       }`}
                     >
-                      {p.role === 'master' ? 'Master' : 'Giocatore'}
+                      {p.role === 'master'
+                        ? t('master.players.role.master')
+                        : t('master.players.role.player')}
                     </span>
                     <RankBadge rank={p.trainerRank} />
                     <span className="font-mono-num rounded bg-[var(--pr-chip-gold-bg)] px-1.5 py-0.5 text-[11px] font-bold text-[var(--pr-accent-gold-text)]">
-                      ₽{(p.money ?? DEFAULT_ROOM_PLAYER_MONEY).toLocaleString('it-IT')}
+                      ₽
+                      {formatLocalizedNumber(
+                        p.money ?? DEFAULT_ROOM_PLAYER_MONEY,
+                        undefined,
+                        lang,
+                      )}
                     </span>
                   </div>
                   <div className="flex items-center gap-1">
@@ -253,14 +359,18 @@ export function PlayersRosterPanel({
                             if (!ok) {
                               showMasterToast(
                                 getLiveError(
-                                  `Impossibile assegnare +₽500 a ${p.trainerName}.`,
+                                  t('master.players.roster.rewardMoneyError', {
+                                    trainer: p.trainerName,
+                                  }),
                                 ),
                                 'error',
                               );
                               return;
                             }
                             showMasterToast(
-                              `+₽500 assegnati a ${p.trainerName}.`,
+                              t('master.players.roster.rewardMoneySuccess', {
+                                trainer: p.trainerName,
+                              }),
                             );
                           },
                         );
@@ -272,7 +382,11 @@ export function PlayersRosterPanel({
                     <button
                       type="button"
                       disabled={isActionBusy(`reward-item:${p.playerId}`)}
-                      title={`Assegna +${rewardItemQty}× ${rewardItemName} a ${p.trainerName}`}
+                      title={t('master.players.roster.rewardItemTitle', {
+                        qty: rewardItemQty,
+                        item: rewardItemName,
+                        trainer: p.trainerName,
+                      })}
                       onClick={() => {
                         void runBusyAction(
                           `reward-item:${p.playerId}`,
@@ -284,14 +398,20 @@ export function PlayersRosterPanel({
                             if (!ok) {
                               showMasterToast(
                                 getLiveError(
-                                  `Impossibile assegnare oggetti a ${p.trainerName}.`,
+                                  t('master.players.roster.rewardItemError', {
+                                    trainer: p.trainerName,
+                                  }),
                                 ),
                                 'error',
                               );
                               return;
                             }
                             showMasterToast(
-                              `+${rewardItemQty}× ${rewardItemName} assegnato a ${p.trainerName}.`,
+                              t('master.players.roster.rewardItemSuccess', {
+                                qty: rewardItemQty,
+                                item: rewardItemName,
+                                trainer: p.trainerName,
+                              }),
                             );
                           },
                         );
@@ -308,7 +428,7 @@ export function PlayersRosterPanel({
                 {/* Mini-riepilogo Medaglie / Fiocchi / Uova & Promozione Rango */}
                 <div className="flex flex-wrap items-center gap-1.5 text-[11px]">
                   <span
-                    title={pRankEval.reasonIt}
+                    title={promoReasonText}
                     className="font-mono-num inline-flex flex-wrap items-center gap-2 rounded-lg border border-[var(--pr-border)] bg-[var(--pr-surface)] px-2.5 py-1 text-[var(--pr-text)]"
                   >
                     <span className="inline-flex items-center gap-1">
@@ -316,7 +436,11 @@ export function PlayersRosterPanel({
                         size={12}
                         className="text-[var(--pr-accent-gold)]"
                       />
-                      <span>{pRankEval.badgeCount} Medaglie</span>
+                      <span>
+                        {t('master.players.roster.badgesCount', {
+                          count: pRankEval.badgeCount,
+                        })}
+                      </span>
                     </span>
                     <span className="text-[var(--pr-text-subtle)]">•</span>
                     <span className="inline-flex items-center gap-1">
@@ -324,7 +448,11 @@ export function PlayersRosterPanel({
                         size={12}
                         className="text-[var(--pr-accent-violet)]"
                       />
-                      <span>{pRankEval.ribbonCount} Fiocchi</span>
+                      <span>
+                        {t('master.players.roster.ribbonsCount', {
+                          count: pRankEval.ribbonCount,
+                        })}
+                      </span>
                     </span>
                     <span className="text-[var(--pr-text-subtle)]">•</span>
                     <span className="inline-flex items-center gap-1">
@@ -332,14 +460,21 @@ export function PlayersRosterPanel({
                         className="h-3 w-3 text-[var(--pr-accent-emerald)]"
                         aria-hidden="true"
                       />
-                      <span>{pEggCount} Uova</span>
+                      <span>
+                        {t('master.players.roster.eggsCount', {
+                          count: pEggCount,
+                        })}
+                      </span>
                     </span>
                   </span>
                   {pRankEval.canPromote && nextPromoteRank && (
                     <button
                       type="button"
                       disabled={isActionBusy(promoteBusyKey)}
-                      title={`${pRankEval.reasonIt} — Clicca per promuovere a ${nextPromoteRankLabel}`}
+                      title={t('master.players.roster.promoteTitle', {
+                        reason: promoReasonText,
+                        rank: nextPromoteRankLabel,
+                      })}
                       onClick={() => {
                         void runBusyAction(promoteBusyKey, async () => {
                           const res = await masterUpdateRoomPlayerTrainer(
@@ -350,14 +485,20 @@ export function PlayersRosterPanel({
                             showMasterToast(
                               getLiveError(
                                 res.reason ??
-                                  `Impossibile promuovere ${p.trainerName} a ${nextPromoteRankLabel}.`,
+                                  t('master.players.roster.promoteError', {
+                                    trainer: p.trainerName,
+                                    rank: nextPromoteRankLabel,
+                                  }),
                               ),
                               'error',
                             );
                             return;
                           }
                           showMasterToast(
-                            `${p.trainerName} promosso a ${nextPromoteRankLabel}.`,
+                            t('master.players.roster.promoteSuccess', {
+                              trainer: p.trainerName,
+                              rank: nextPromoteRankLabel,
+                            }),
                           );
                         });
                       }}
@@ -365,7 +506,9 @@ export function PlayersRosterPanel({
                     >
                       <RankIcon rank={nextPromoteRank} size={13} />
                       <span>
-                        Promozione pronta → {nextPromoteRankLabel}
+                        {t('master.players.promoReady', {
+                          rank: nextPromoteRankLabel,
+                        })}
                       </span>
                     </button>
                   )}
@@ -388,9 +531,10 @@ export function PlayersRosterPanel({
                       className="text-[var(--pr-accent-sky)]"
                     />
                     <span>
-                      Squadra &amp; Box PC (
+                      {t('master.players.roster.teamAndPcBox')} (
                       <span className="font-mono-num">
-                        {(p.team ?? []).length}/6 • {(p.pcBox ?? []).length} Box
+                        {(p.team ?? []).length}/6 • {(p.pcBox ?? []).length}{' '}
+                        {t('master.players.roster.boxWord')}
                       </span>
                       )
                     </span>
@@ -409,13 +553,13 @@ export function PlayersRosterPanel({
                       className="h-3.5 w-3.5 text-[var(--pr-accent-gold)]"
                       aria-hidden="true"
                     />
-                    <span>Scheda &amp; Zaino</span>
+                    <span>{t('master.players.roster.sheetAndBag')}</span>
                   </button>
                 </div>
 
                 {(p.team ?? []).length === 0 ? (
                   <p className="text-xs text-[var(--pr-text-subtle)]">
-                    Nessun Pokémon attivo.
+                    {t('master.players.roster.noActivePokemon')}
                   </p>
                 ) : (
                   <ul className="space-y-1.5">
@@ -446,13 +590,19 @@ export function PlayersRosterPanel({
                                 initialPokemonKey: `team:${pkmn.instanceId}`,
                               })
                             }
-                            title={`Ispeziona ${pkmn.nickname} di ${p.trainerName}`}
+                            title={t('master.players.roster.inspectPokemonTitle', {
+                              pokemon: pkmn.nickname,
+                              trainer: p.trainerName,
+                            })}
                             className="pr-target-min flex min-w-0 flex-1 flex-wrap items-center gap-2 rounded-md px-1 py-0.5 text-left transition-colors hover:bg-[var(--pr-surface-hover)]"
                           >
                             <PokemonSprite
                               species={sp}
                               speciesId={pkmn.speciesId}
-                              name={sp?.name ?? pkmn.nickname}
+                              name={
+                                getLocalizedSpeciesName(sp, lang) ||
+                                pkmn.nickname
+                              }
                               typeChart={data.typeChart}
                               size="xs"
                             />
@@ -481,7 +631,11 @@ export function PlayersRosterPanel({
                               <span className="text-[var(--pr-text-subtle)]">
                                 •
                               </span>
-                              <span>PA {pkmn.trainingPoints}</span>
+                              <span>
+                                {t('master.players.roster.tpBadge', {
+                                  tp: pkmn.trainingPoints,
+                                })}
+                              </span>
                             </span>
                             {statuses.length > 0 && (
                               <span className="flex flex-wrap items-center gap-1">
@@ -499,7 +653,7 @@ export function PlayersRosterPanel({
                                   >
                                     <StatusIcon status={st.id} size={11} />
                                     <span>
-                                      {STATUS_LABELS_IT[st.id] ?? st.id}
+                                      {getLocalizedStatusLabel(st.id, lang)}
                                     </span>
                                   </span>
                                 ))}
@@ -521,7 +675,9 @@ export function PlayersRosterPanel({
                                   );
                                   if (!ok) {
                                     showMasterToast(
-                                      getLiveError('Impossibile aggiungere PA.'),
+                                      getLiveError(
+                                        t('master.players.roster.addTpError'),
+                                      ),
                                       'error',
                                     );
                                   }
@@ -529,7 +685,7 @@ export function PlayersRosterPanel({
                               }}
                               className="pr-btn-compact rounded border border-[var(--pr-accent-gold)]/35 bg-[var(--pr-chip-gold-bg)] px-1.5 py-0.5 text-[10px] font-semibold text-[var(--pr-accent-gold-text)] hover:bg-[var(--pr-accent-gold)]/25 disabled:opacity-50"
                             >
-                              +1 PA
+                              {t('master.players.roster.addTpBtn')}
                             </button>
                             <button
                               type="button"
@@ -545,7 +701,9 @@ export function PlayersRosterPanel({
                                   );
                                   if (!ok) {
                                     showMasterToast(
-                                      getLiveError('Impossibile aggiornare i PS.'),
+                                      getLiveError(
+                                        t('master.players.roster.hpError'),
+                                      ),
                                       'error',
                                     );
                                   }
@@ -553,7 +711,7 @@ export function PlayersRosterPanel({
                               }}
                               className="pr-btn-compact rounded border border-[var(--pr-accent-crimson)]/35 bg-[var(--pr-chip-crimson-bg)] px-1.5 py-0.5 text-[10px] font-semibold text-[var(--pr-accent-crimson-text)] hover:bg-[var(--pr-accent-crimson)]/25 disabled:opacity-50"
                             >
-                              −1 PS
+                              {t('master.players.roster.minusHpBtn')}
                             </button>
                             <button
                               type="button"
@@ -562,8 +720,10 @@ export function PlayersRosterPanel({
                               }
                               title={
                                 !stats
-                                  ? 'Specie mancante nel Pokédex: impossibile calcolare i PS massimi.'
-                                  : 'Ripristina i PS al massimo e rimuove gli stati alterati'
+                                  ? t(
+                                      'master.players.roster.healMissingSpeciesTitle',
+                                    )
+                                  : t('master.players.roster.healTitle')
                               }
                               onClick={() => {
                                 if (!stats) return;
@@ -581,7 +741,7 @@ export function PlayersRosterPanel({
                                     if (!ok) {
                                       showMasterToast(
                                         getLiveError(
-                                          'Impossibile curare il Pokémon.',
+                                          t('master.players.roster.healError'),
                                         ),
                                         'error',
                                       );
@@ -591,7 +751,7 @@ export function PlayersRosterPanel({
                               }}
                               className="pr-btn-compact rounded border border-[var(--pr-accent-emerald)]/35 bg-[var(--pr-chip-emerald-bg)] px-1.5 py-0.5 text-[10px] font-semibold text-[var(--pr-accent-emerald-text)] hover:bg-[var(--pr-accent-emerald)]/25 disabled:cursor-not-allowed disabled:opacity-40"
                             >
-                              Cura
+                              {t('master.players.roster.healBtn')}
                             </button>
                             <button
                               type="button"
@@ -604,7 +764,9 @@ export function PlayersRosterPanel({
                                     if (!ok) {
                                       showMasterToast(
                                         getLiveError(
-                                          'Impossibile impostare l’Attaccante.',
+                                          t(
+                                            'master.players.roster.setAttackerError',
+                                          ),
                                         ),
                                         'error',
                                       );
@@ -616,7 +778,7 @@ export function PlayersRosterPanel({
                               }}
                               className="pr-btn-compact rounded border border-[var(--pr-border-strong)] bg-[var(--pr-surface-alt)] px-2 py-0.5 text-[10px] font-semibold text-[var(--pr-text)] hover:bg-[var(--pr-surface-hover)] disabled:opacity-50"
                             >
-                              Att.
+                              {t('master.players.roster.attackerShort')}
                             </button>
                             <button
                               type="button"
@@ -629,7 +791,9 @@ export function PlayersRosterPanel({
                                     if (!ok) {
                                       showMasterToast(
                                         getLiveError(
-                                          'Impossibile impostare il Difensore.',
+                                          t(
+                                            'master.players.roster.setDefenderError',
+                                          ),
                                         ),
                                         'error',
                                       );
@@ -641,7 +805,7 @@ export function PlayersRosterPanel({
                               }}
                               className="pr-btn-compact rounded border border-[var(--pr-border-strong)] bg-[var(--pr-surface-alt)] px-2 py-0.5 text-[10px] font-semibold text-[var(--pr-text)] hover:bg-[var(--pr-surface-hover)] disabled:opacity-50"
                             >
-                              Dif.
+                              {t('master.players.roster.defenderShort')}
                             </button>
                           </div>
                         </li>
@@ -660,12 +824,10 @@ export function PlayersRosterPanel({
                   <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-[var(--pr-border)] bg-[var(--pr-surface)] p-4 text-xs text-[var(--pr-text-muted)]">
                     <div>
                       <p className="font-bold text-[var(--pr-text)]">
-                        Modalità Offline (Sessione Locale)
+                        {t('master.players.roster.offlineTitle')}
                       </p>
                       <p className="mt-0.5 text-[var(--pr-text-muted)]">
-                        Crea o entra in una Stanza Live per ispezionare e
-                        modificare in tempo reale Squadre, Box PC, Schede e
-                        Zaini dei tuoi Giocatori.
+                        {t('master.players.roster.offlineDesc')}
                       </p>
                     </div>
                     <button
@@ -673,7 +835,7 @@ export function PlayersRosterPanel({
                       onClick={() => setRoomDialogOpen(true)}
                       className="rounded-lg border border-[var(--pr-accent-gold)]/50 bg-[var(--pr-chip-gold-bg)] px-3 py-2 text-xs font-bold text-[var(--pr-accent-gold-text)] hover:bg-[var(--pr-accent-gold)]/25"
                     >
-                      Crea Stanza Live
+                      {t('master.players.roster.createLiveRoom')}
                     </button>
                   </div>
                 )}
