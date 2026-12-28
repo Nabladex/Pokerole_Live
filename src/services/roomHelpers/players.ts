@@ -59,6 +59,7 @@ import {
   buildUniquePokemonInstanceId,
   extractTrainerSheetFromTrainer,
   generatePatchId,
+  isSafeRecordKey,
   makeCombatantRef,
   makeLocalLogEntry,
   parseCombatantRef,
@@ -1498,7 +1499,8 @@ export function applyGroupRewardInRoomDoc(
   const itemQty = sanitizeFiniteInt(reward.itemQty);
   const hasMoney = moneyDelta !== 0;
   const hasTp = tpDelta !== 0;
-  const hasItem = Boolean(reward.itemId && itemQty !== 0);
+  const cleanItemId = typeof reward.itemId === 'string' ? reward.itemId.trim() : '';
+  const hasItem = Boolean(cleanItemId && isSafeRecordKey(cleanItemId) && itemQty !== 0);
 
   const uniqueIds = Array.from(new Set(targetPlayerIds));
   const updatedEntries: Record<string, RoomPlayerEntry> = {};
@@ -1526,14 +1528,17 @@ export function applyGroupRewardInRoomDoc(
     const nextMoney = hasMoney ? Math.max(0, curMoney + moneyDelta) : entry.money;
 
     let nextInventory = entry.inventory;
-    if (hasItem && reward.itemId) {
+    if (hasItem) {
       const inv = { ...(entry.inventory ?? {}) };
-      const curItemQty = sanitizeFiniteInt(inv[reward.itemId]);
+      const rawCurQty = Object.prototype.hasOwnProperty.call(inv, cleanItemId)
+        ? inv[cleanItemId]
+        : 0;
+      const curItemQty = sanitizeFiniteInt(rawCurQty);
       const nextQty = Math.max(0, curItemQty + itemQty);
       if (nextQty <= 0) {
-        delete inv[reward.itemId];
+        delete inv[cleanItemId];
       } else {
-        inv[reward.itemId] = nextQty;
+        inv[cleanItemId] = nextQty;
       }
       nextInventory = inv;
     }
@@ -1687,8 +1692,20 @@ export function applyItemTransferInRoomDoc(
       qty: 0,
     };
   }
+  const cleanItemId = typeof itemId === 'string' ? itemId.trim() : '';
+  if (!isSafeRecordKey(cleanItemId)) {
+    return {
+      ok: false,
+      errorIt: 'ID oggetto non valido.',
+      qty: 0,
+    };
+  }
   const fromInv = { ...(fromP.inventory ?? {}) };
-  const owned = fromInv[itemId] ?? 0;
+  const rawOwned = Object.prototype.hasOwnProperty.call(fromInv, cleanItemId)
+    ? fromInv[cleanItemId]
+    : 0;
+  const owned =
+    typeof rawOwned === 'number' && Number.isFinite(rawOwned) ? rawOwned : 0;
   if (owned < safeQty) {
     return {
       ok: false,
@@ -1697,12 +1714,17 @@ export function applyItemTransferInRoomDoc(
     };
   }
 
-  fromInv[itemId] = owned - safeQty;
-  if (fromInv[itemId] <= 0) {
-    delete fromInv[itemId];
+  fromInv[cleanItemId] = owned - safeQty;
+  if (fromInv[cleanItemId] <= 0) {
+    delete fromInv[cleanItemId];
   }
   const toInv = { ...(toP.inventory ?? {}) };
-  toInv[itemId] = (toInv[itemId] ?? 0) + safeQty;
+  const rawToOwned = Object.prototype.hasOwnProperty.call(toInv, cleanItemId)
+    ? toInv[cleanItemId]
+    : 0;
+  const toOwned =
+    typeof rawToOwned === 'number' && Number.isFinite(rawToOwned) ? rawToOwned : 0;
+  toInv[cleanItemId] = toOwned + safeQty;
 
   return {
     ok: true,

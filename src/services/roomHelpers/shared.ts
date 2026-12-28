@@ -690,6 +690,15 @@ export const PLAYER_BOUNDS = {
 
 export const FORBIDDEN_RECORD_KEYS = strSet('__proto__ constructor prototype');
 
+export function isSafeRecordKey(key: string): boolean {
+  if (typeof key !== 'string') return false;
+  const trimmed = key.trim();
+  if (!trimmed) return false;
+  if (FORBIDDEN_RECORD_KEYS.has(trimmed)) return false;
+  if (trimmed in Object.prototype) return false;
+  return true;
+}
+
 export function clampNonNegativeBoundedInt(
   value: unknown,
   max = Infinity,
@@ -709,7 +718,7 @@ export function sanitizeBoundedInventory(
   let n = 0;
   for (const [k, v] of Object.entries(raw)) {
     if (n >= PLAYER_BOUNDS.inventory) break;
-    if (!FORBIDDEN_RECORD_KEYS.has(k) && k.trim() && typeof v === 'number' && Number.isFinite(v)) {
+    if (isSafeRecordKey(k) && typeof v === 'number' && Number.isFinite(v)) {
       const q = Math.max(0, Math.floor(v));
       if (keepZero || q > 0) {
         out[k] = q;

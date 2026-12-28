@@ -36,6 +36,7 @@ import {
   clampNonNegativeBoundedInt,
   generatePatchId,
   isPlainObject,
+  isSafeRecordKey,
   makeLocalLogEntry,
   sanitizeBoundedInventory,
   sanitizeFiniteInt,
@@ -524,20 +525,27 @@ export function applyMasterUpdatePlayerTrainerInRoomDoc(
     if (isPlainObject(trainerPatch.inventoryDeltas)) {
       for (const [itemId, rawDelta] of Object.entries(trainerPatch.inventoryDeltas)) {
         const cleanId = itemId.trim();
-        if (!cleanId || typeof rawDelta !== 'number' || !Number.isFinite(rawDelta)) {
+        if (
+          !isSafeRecordKey(cleanId) ||
+          typeof rawDelta !== 'number' ||
+          !Number.isFinite(rawDelta)
+        ) {
           continue;
         }
         const delta = Math.trunc(rawDelta);
         if (delta === 0) continue;
-        const prevQty = cleanInv[cleanId] ?? 0;
+        const hasOwn = Object.prototype.hasOwnProperty.call(cleanInv, cleanId);
+        const rawPrev = hasOwn ? cleanInv[cleanId] : 0;
+        const prevQty =
+          typeof rawPrev === 'number' && Number.isFinite(rawPrev) ? rawPrev : 0;
         const nextQty = prevQty + delta;
         if (nextQty <= 0) {
-          if (cleanId in cleanInv) {
+          if (hasOwn) {
             delete cleanInv[cleanId];
             invChanged = true;
           }
         } else if (
-          cleanId in cleanInv ||
+          hasOwn ||
           Object.keys(cleanInv).length < PLAYER_BOUNDS.inventory
         ) {
           cleanInv[cleanId] = nextQty;
@@ -549,7 +557,10 @@ export function applyMasterUpdatePlayerTrainerInRoomDoc(
       for (const rawId of trainerPatch.removeInventoryItemIds) {
         if (typeof rawId !== 'string') continue;
         const cleanId = rawId.trim();
-        if (cleanId && cleanId in cleanInv) {
+        if (
+          isSafeRecordKey(cleanId) &&
+          Object.prototype.hasOwnProperty.call(cleanInv, cleanId)
+        ) {
           delete cleanInv[cleanId];
           invChanged = true;
         }

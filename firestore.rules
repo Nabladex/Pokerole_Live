@@ -1007,6 +1007,23 @@ service cloud.firestore {
             && 'itemId' in payload
             && payload.itemId is string
             && payload.itemId.size() > 0
+            && payload.itemId.size() <= 128
+            && payload.itemId.trim().size() > 0
+            && !(payload.itemId.trim() in [
+              '__proto__',
+              'constructor',
+              'prototype',
+              'toString',
+              'toLocaleString',
+              'valueOf',
+              'hasOwnProperty',
+              'isPrototypeOf',
+              'propertyIsEnumerable',
+              '__defineGetter__',
+              '__defineSetter__',
+              '__lookupGetter__',
+              '__lookupSetter__'
+            ])
             && 'qty' in payload
             && payload.qty is number
             && payload.qty > 0
