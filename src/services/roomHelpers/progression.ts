@@ -52,6 +52,7 @@ import {
 } from './players';
 import {
   DEFAULT_ROOM_PLAYER_MONEY,
+  PLAYER_BOUNDS,
   buildSyntheticTrainerFromRoomPlayer,
   extractTrainerSheetFromTrainer,
   generatePatchId,
@@ -700,38 +701,55 @@ export function applyAwardBadgeInRoomDoc(
   ok: boolean;
   added: boolean;
   totalBadges: number;
+  reason?: string;
   firestoreFields?: Record<string, unknown>;
 } {
   const normalized = normalizeRoomDocument(roomDoc);
   const entry = normalized.players[targetPlayerId];
   if (!entry) return { ok: false, added: false, totalBadges: 0 };
 
-  const res = awardTrainerBadge(buildSyntheticTrainerFromRoomPlayer(entry), badgeName);
-  const logEntry = res.added
-    ? makeLocalLogEntry(
-        normalized.arena.round,
-        'info',
-        `🏅 ${entry.trainerName} ottiene la Medaglia: ${badgeName.trim()}!`,
-        now,
-      )
-    : undefined;
-  const nextArena = logEntry
-    ? {
-        ...normalized.arena,
-        combatLog: [logEntry, ...(normalized.arena.combatLog ?? [])].slice(0, 40),
-      }
-    : normalized.arena;
+  const res = awardTrainerBadge(
+    buildSyntheticTrainerFromRoomPlayer(entry),
+    badgeName,
+    PLAYER_BOUNDS.badges,
+    PLAYER_BOUNDS.badgeList,
+  );
+  if (res.capped) {
+    return {
+      ok: false,
+      added: false,
+      totalBadges: res.totalBadges,
+      reason: `Limite massimo di medaglie raggiunto (${PLAYER_BOUNDS.badges}).`,
+    };
+  }
+  if (!res.added) {
+    return {
+      ok: true,
+      added: false,
+      totalBadges: res.totalBadges,
+    };
+  }
+  const logEntry = makeLocalLogEntry(
+    normalized.arena.round,
+    'info',
+    `🏅 ${entry.trainerName} ottiene la Medaglia: ${badgeName.trim()}!`,
+    now,
+  );
+  const nextArena = {
+    ...normalized.arena,
+    combatLog: [logEntry, ...(normalized.arena.combatLog ?? [])].slice(0, 40),
+  };
 
   return {
     ok: true,
-    added: res.added,
+    added: true,
     totalBadges: res.totalBadges,
     firestoreFields: stripUndefined({
       [`players.${targetPlayerId}.badges`]: res.totalBadges,
       [`players.${targetPlayerId}.badgeList`]: res.trainer.badgeList ?? [],
       [`players.${targetPlayerId}.updatedAt`]: now,
       [`players.${targetPlayerId}.lastPatchId`]: patchId,
-      ...(logEntry ? { arena: nextArena } : {}),
+      arena: nextArena,
       updatedAt: now,
     }),
   };
@@ -769,6 +787,8 @@ export function applyAwardBadgeToPlayersInRoomDoc(
     const res = awardTrainerBadge(
       buildSyntheticTrainerFromRoomPlayer(entry),
       badgeName,
+      PLAYER_BOUNDS.badges,
+      PLAYER_BOUNDS.badgeList,
     );
     if (!res.added) continue;
 
@@ -819,37 +839,53 @@ export function applyAwardRibbonInRoomDoc(
   ok: boolean;
   added: boolean;
   totalRibbons: number;
+  reason?: string;
   firestoreFields?: Record<string, unknown>;
 } {
   const normalized = normalizeRoomDocument(roomDoc);
   const entry = normalized.players[targetPlayerId];
   if (!entry) return { ok: false, added: false, totalRibbons: 0 };
 
-  const res = awardTrainerRibbon(buildSyntheticTrainerFromRoomPlayer(entry), ribbonName);
-  const logEntry = res.added
-    ? makeLocalLogEntry(
-        normalized.arena.round,
-        'info',
-        `🎀 ${entry.trainerName} conquista il Fiocco: ${ribbonName.trim()}!`,
-        now,
-      )
-    : undefined;
-  const nextArena = logEntry
-    ? {
-        ...normalized.arena,
-        combatLog: [logEntry, ...(normalized.arena.combatLog ?? [])].slice(0, 40),
-      }
-    : normalized.arena;
+  const res = awardTrainerRibbon(
+    buildSyntheticTrainerFromRoomPlayer(entry),
+    ribbonName,
+    PLAYER_BOUNDS.ribbons,
+  );
+  if (res.capped) {
+    return {
+      ok: false,
+      added: false,
+      totalRibbons: res.totalRibbons,
+      reason: `Limite massimo di fiocchi raggiunto (${PLAYER_BOUNDS.ribbons}).`,
+    };
+  }
+  if (!res.added) {
+    return {
+      ok: true,
+      added: false,
+      totalRibbons: res.totalRibbons,
+    };
+  }
+  const logEntry = makeLocalLogEntry(
+    normalized.arena.round,
+    'info',
+    `🎀 ${entry.trainerName} conquista il Fiocco: ${ribbonName.trim()}!`,
+    now,
+  );
+  const nextArena = {
+    ...normalized.arena,
+    combatLog: [logEntry, ...(normalized.arena.combatLog ?? [])].slice(0, 40),
+  };
 
   return {
     ok: true,
-    added: res.added,
+    added: true,
     totalRibbons: res.totalRibbons,
     firestoreFields: stripUndefined({
       [`players.${targetPlayerId}.ribbons`]: res.trainer.ribbons ?? [],
       [`players.${targetPlayerId}.updatedAt`]: now,
       [`players.${targetPlayerId}.lastPatchId`]: patchId,
-      ...(logEntry ? { arena: nextArena } : {}),
+      arena: nextArena,
       updatedAt: now,
     }),
   };
@@ -887,6 +923,7 @@ export function applyAwardRibbonToPlayersInRoomDoc(
     const res = awardTrainerRibbon(
       buildSyntheticTrainerFromRoomPlayer(entry),
       ribbonName,
+      PLAYER_BOUNDS.ribbons,
     );
     if (!res.added) continue;
 
@@ -1296,8 +1333,15 @@ export function applyAddEggInRoomDoc(
   }
   const entry = normalized.players[targetPlayerId];
   if (!entry) return { ok: false, reason: 'Giocatore non trovato nella stanza.' };
+  const currentEggs = entry.eggs ?? [];
+  if (currentEggs.length >= PLAYER_BOUNDS.eggs) {
+    return {
+      ok: false,
+      reason: `Limite massimo di uova raggiunto (${PLAYER_BOUNDS.eggs}).`,
+    };
+  }
   const egg = createPokemonEgg({ ...input, now });
-  const nextEggs = [...(entry.eggs ?? []), egg];
+  const nextEggs = [...currentEggs, egg];
   return {
     ok: true,
     egg,
@@ -1322,6 +1366,7 @@ export function applyAddEggToPlayersInRoomDoc(
   addedEggsByPlayerId: Record<string, PokemonEgg>;
   addedPlayerIds: string[];
   missingPlayerIds: string[];
+  cappedPlayerIds?: string[];
   reason?: string;
   firestoreFields: Record<string, unknown>;
 } {
@@ -1342,12 +1387,18 @@ export function applyAddEggToPlayersInRoomDoc(
   const addedEggsByPlayerId: Record<string, PokemonEgg> = {};
   const addedPlayerIds: string[] = [];
   const missingPlayerIds: string[] = [];
+  const cappedPlayerIds: string[] = [];
   const firestoreFields: Record<string, unknown> = {};
 
   for (const pid of uniqueTargetPlayerIds) {
     const entry = normalized.players[pid];
     if (!entry) {
       missingPlayerIds.push(pid);
+      continue;
+    }
+    const currentEggs = entry.eggs ?? [];
+    if (currentEggs.length >= PLAYER_BOUNDS.eggs) {
+      cappedPlayerIds.push(pid);
       continue;
     }
     const egg = createPokemonEgg({
@@ -1357,7 +1408,7 @@ export function applyAddEggToPlayersInRoomDoc(
     });
     addedEggsByPlayerId[pid] = egg;
     addedPlayerIds.push(pid);
-    const nextEggs = [...(entry.eggs ?? []), egg];
+    const nextEggs = [...currentEggs, egg];
     const playerPatchId =
       patchId && patchId !== entry.lastPatchId ? patchId : generatePatchId();
     firestoreFields[`players.${pid}.eggs`] = nextEggs;
@@ -1371,7 +1422,11 @@ export function applyAddEggToPlayersInRoomDoc(
       addedEggsByPlayerId: {},
       addedPlayerIds: [],
       missingPlayerIds,
-      reason: 'Giocatore non trovato nella stanza.',
+      ...(cappedPlayerIds.length > 0 ? { cappedPlayerIds } : {}),
+      reason:
+        cappedPlayerIds.length > 0
+          ? `Limite massimo di uova raggiunto (${PLAYER_BOUNDS.eggs}) per i giocatori selezionati.`
+          : 'Giocatore non trovato nella stanza.',
       firestoreFields: {},
     };
   }
@@ -1399,6 +1454,7 @@ export function applyAddEggToPlayersInRoomDoc(
     addedEggsByPlayerId,
     addedPlayerIds,
     missingPlayerIds,
+    ...(cappedPlayerIds.length > 0 ? { cappedPlayerIds } : {}),
     firestoreFields: stripUndefined(firestoreFields),
   };
 }
@@ -1551,6 +1607,9 @@ export function applyHatchEggInRoomDoc(
     entry.pcBox ?? [],
     hatched,
   );
+  if (!listRes.ok) {
+    return { ok: false, reason: listRes.reason };
+  }
   const nextEggs = (entry.eggs ?? []).filter((e) => e.id !== eggId);
   const nextPokedex = markSpeciesCaught(entry.pokedex, species.id);
   const logEntry = makeLocalLogEntry(

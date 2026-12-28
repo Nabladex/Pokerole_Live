@@ -54,9 +54,11 @@ import {
   ARENA_DEPLOYED_GUARD_ERROR,
   DEFAULT_ROOM_PLAYER_MONEY,
   MAX_ACTIVE_TEAM_SIZE,
+  PLAYER_BOUNDS,
   buildRoomCombatants,
   buildSyntheticTrainerFromRoomPlayer,
   buildUniquePokemonInstanceId,
+  clampNonNegativeBoundedInt,
   extractTrainerSheetFromTrainer,
   generatePatchId,
   isSafeRecordKey,
@@ -76,18 +78,31 @@ export function addCaughtOrObtainedPokemonToLists(
   pcBox: PokemonInstance[],
   pokemon: PokemonInstance,
 ): {
+  ok: boolean;
+  reason?: string;
   destination: CaughtPokemonDestination;
   team: PokemonInstance[];
   pcBox: PokemonInstance[];
 } {
   if (team.length < MAX_ACTIVE_TEAM_SIZE) {
     return {
+      ok: true,
       destination: 'added_to_team',
       team: [...team, pokemon],
       pcBox,
     };
   }
+  if (pcBox.length >= PLAYER_BOUNDS.pcBox) {
+    return {
+      ok: false,
+      reason: `Box PC pieno (limite: ${PLAYER_BOUNDS.pcBox} Pokémon).`,
+      destination: 'sent_to_pc',
+      team,
+      pcBox,
+    };
+  }
   return {
+    ok: true,
     destination: 'sent_to_pc',
     team,
     pcBox: [pokemon, ...pcBox],
@@ -109,6 +124,14 @@ export function depositPokemonToPcBox(
       ok: false,
       reason:
         'Non puoi depositare l’ultimo Pokémon della squadra (almeno 1 deve restare attivo).',
+      team,
+      pcBox,
+    };
+  }
+  if (pcBox.length >= PLAYER_BOUNDS.pcBox) {
+    return {
+      ok: false,
+      reason: `Box PC pieno (limite: ${PLAYER_BOUNDS.pcBox} Pokémon).`,
       team,
       pcBox,
     };
@@ -416,6 +439,9 @@ export function applyCaughtPokemonInRoomDoc(
     isWild: false,
   });
   const res = addCaughtOrObtainedPokemonToLists(team, pcBox, normalizedPokemon);
+  if (!res.ok) {
+    return { ok: false, reason: res.reason };
+  }
   const nextPokedex = markSpeciesCaught(entry.pokedex, normalizedPokemon.speciesId);
   const updatedEntry: RoomPlayerEntry = {
     ...entry,
@@ -670,6 +696,9 @@ export function applyClaimCapturedWildInRoomDoc(
     pcBox,
     normalizedPokemon,
   );
+  if (!listRes.ok) {
+    return { ok: false, reason: listRes.reason };
+  }
   const nextPokedex = markSpeciesCaught(
     entry.pokedex,
     normalizedPokemon.speciesId,
@@ -1521,23 +1550,25 @@ export function applyGroupRewardInRoomDoc(
     if (!entry) continue;
 
     const patchId = patchIdFactory();
-    const curMoney =
-      typeof entry.money === 'number' && Number.isFinite(entry.money)
-        ? entry.money
-        : DEFAULT_ROOM_PLAYER_MONEY;
-    const nextMoney = hasMoney ? Math.max(0, curMoney + moneyDelta) : entry.money;
+    const curMoney = clampNonNegativeBoundedInt(
+      entry.money ?? DEFAULT_ROOM_PLAYER_MONEY,
+      PLAYER_BOUNDS.money,
+      DEFAULT_ROOM_PLAYER_MONEY,
+    );
+    const nextMoney = hasMoney
+      ? clampNonNegativeBoundedInt(curMoney + moneyDelta, PLAYER_BOUNDS.money)
+      : entry.money;
 
     let nextInventory = entry.inventory;
     if (hasItem) {
       const inv = { ...(entry.inventory ?? {}) };
-      const rawCurQty = Object.prototype.hasOwnProperty.call(inv, cleanItemId)
-        ? inv[cleanItemId]
-        : 0;
+      const hasExistingKey = Object.prototype.hasOwnProperty.call(inv, cleanItemId);
+      const rawCurQty = hasExistingKey ? inv[cleanItemId] : 0;
       const curItemQty = sanitizeFiniteInt(rawCurQty);
       const nextQty = Math.max(0, curItemQty + itemQty);
       if (nextQty <= 0) {
         delete inv[cleanItemId];
-      } else {
+      } else if (hasExistingKey || Object.keys(inv).length < PLAYER_BOUNDS.inventory) {
         inv[cleanItemId] = nextQty;
       }
       nextInventory = inv;
@@ -1624,12 +1655,25 @@ export function applyMoneyTransferInRoomDoc(
       amount: 0,
     };
   }
-  const fromCur = fromP.money ?? DEFAULT_ROOM_PLAYER_MONEY;
-  const toCur = toP.money ?? DEFAULT_ROOM_PLAYER_MONEY;
+  const fromCur =
+    typeof fromP.money === 'number' && Number.isFinite(fromP.money)
+      ? Math.max(0, Math.floor(fromP.money))
+      : DEFAULT_ROOM_PLAYER_MONEY;
+  const toCur =
+    typeof toP.money === 'number' && Number.isFinite(toP.money)
+      ? Math.max(0, Math.floor(toP.money))
+      : DEFAULT_ROOM_PLAYER_MONEY;
   if (fromCur < safeAmount) {
     return {
       ok: false,
       errorIt: `${fromP.trainerName} non ha abbastanza Pokédollari (disp.: ₽${fromCur}).`,
+      amount: 0,
+    };
+  }
+  if (toCur + safeAmount > PLAYER_BOUNDS.money) {
+    return {
+      ok: false,
+      errorIt: `${toP.trainerName} supererebbe il limite massimo di Pokédollari (₽${PLAYER_BOUNDS.money}).`,
       amount: 0,
     };
   }
@@ -1714,14 +1758,21 @@ export function applyItemTransferInRoomDoc(
     };
   }
 
+  const toInv = { ...(toP.inventory ?? {}) };
+  const toHasKey = Object.prototype.hasOwnProperty.call(toInv, cleanItemId);
+  if (!toHasKey && Object.keys(toInv).length >= PLAYER_BOUNDS.inventory) {
+    return {
+      ok: false,
+      errorIt: `Lo zaino di ${toP.trainerName} è pieno (limite: ${PLAYER_BOUNDS.inventory} tipi di oggetti).`,
+      qty: 0,
+    };
+  }
+
   fromInv[cleanItemId] = owned - safeQty;
   if (fromInv[cleanItemId] <= 0) {
     delete fromInv[cleanItemId];
   }
-  const toInv = { ...(toP.inventory ?? {}) };
-  const rawToOwned = Object.prototype.hasOwnProperty.call(toInv, cleanItemId)
-    ? toInv[cleanItemId]
-    : 0;
+  const rawToOwned = toHasKey ? toInv[cleanItemId] : 0;
   const toOwned =
     typeof rawToOwned === 'number' && Number.isFinite(rawToOwned) ? rawToOwned : 0;
   toInv[cleanItemId] = toOwned + safeQty;
@@ -1965,6 +2016,9 @@ export function applyGiftPokemonInRoomDoc(
     isWild: false,
   });
   const res = addCaughtOrObtainedPokemonToLists(team, pcBox, normalizedPkmn);
+  if (!res.ok) {
+    return { ok: false, reason: res.reason };
+  }
   const destination: GiftPokemonDestination = res.destination;
   const nextPokedex = markSpeciesCaught(entry.pokedex, normalizedPkmn.speciesId);
 
