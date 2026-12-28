@@ -13,9 +13,20 @@ import { useGameStore } from '../useGameStore';
 
 export function addCaughtOrObtainedPokemon(
   pokemon: PokemonInstance,
-): { destination: CaughtPokemonDestination } {
+): {
+  ok: boolean;
+  reason?: string;
+  destination: CaughtPokemonDestination;
+} {
   const state = useGameStore.getState();
   const res = addCaughtOrObtainedPokemonToLists(state.team, state.box, pokemon);
+  if (res.ok === false) {
+    return {
+      ok: false,
+      reason: res.reason,
+      destination: res.destination,
+    };
+  }
   useGameStore.setState({
     team: res.team,
     box: res.pcBox,
@@ -28,13 +39,17 @@ export function addCaughtOrObtainedPokemon(
       ? { selectedTeamId: pokemon.instanceId }
       : {}),
   });
-  return { destination: res.destination };
+  return { ok: true, destination: res.destination };
 }
 
 export function giftLocalPokemon(
   pokemon: PokemonInstance,
   sourceLabel?: string,
-): { destination: CaughtPokemonDestination } {
+): {
+  ok: boolean;
+  reason?: string;
+  destination: CaughtPokemonDestination;
+} {
   const state = useGameStore.getState();
   const giftedPokemon: PokemonInstance = { ...pokemon, isWild: false };
   const res = addCaughtOrObtainedPokemonToLists(
@@ -42,6 +57,13 @@ export function giftLocalPokemon(
     state.box,
     giftedPokemon,
   );
+  if (res.ok === false) {
+    return {
+      ok: false,
+      reason: res.reason,
+      destination: res.destination,
+    };
+  }
   const destLabel =
     res.destination === 'added_to_team' ? 'in Squadra' : 'nel Box PC';
   const sourceSuffix = sourceLabel?.trim() ? ` (${sourceLabel.trim()})` : '';
@@ -75,7 +97,7 @@ export function giftLocalPokemon(
       ? { selectedTeamId: giftedPokemon.instanceId }
       : {}),
   });
-  return { destination: res.destination };
+  return { ok: true, destination: res.destination };
 }
 
 export function removePokemonFromBox(instanceId: string): void {

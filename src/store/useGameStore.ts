@@ -82,6 +82,7 @@ import {
 } from '../services/roomHelpers/requests';
 import {
   DEFAULT_ROOM_PLAYER_MONEY,
+  PLAYER_BOUNDS,
   createClearedBattlefield,
   isPlaceholderTrainerName,
   type RoomPlayerTrainerSheet,
@@ -547,6 +548,40 @@ function createUninitializedMapState(): RoomMapState {
     activeTurnTokenId: null,
     ping: null,
     updatedAt: 0,
+  };
+}
+
+let registeredRoomMapStateNormalizer: ((raw: unknown) => RoomMapState) | null =
+  null;
+
+export function registerRoomMapStateNormalizer(
+  normalizer: (raw: unknown) => RoomMapState,
+): void {
+  registeredRoomMapStateNormalizer = normalizer;
+}
+
+function sanitizeImportedMapStateFallback(raw: unknown): RoomMapState {
+  if (!isPlainRecord(raw)) {
+    return createUninitializedMapState();
+  }
+  const rawRound = raw.round;
+  const round =
+    typeof rawRound === 'number' && Number.isFinite(rawRound)
+      ? Math.max(1, Math.trunc(rawRound))
+      : 1;
+  const rawUpdatedAt = raw.updatedAt;
+  const updatedAt =
+    typeof rawUpdatedAt === 'number' && Number.isFinite(rawUpdatedAt)
+      ? Math.max(0, Math.trunc(rawUpdatedAt))
+      : 0;
+  return {
+    activeMapId: typeof raw.activeMapId === 'string' ? raw.activeMapId : '',
+    maps: Array.isArray(raw.maps) ? (raw.maps as RoomMapState['maps']) : [],
+    round,
+    activeTurnTokenId:
+      typeof raw.activeTurnTokenId === 'string' ? raw.activeTurnTokenId : null,
+    ping: isPlainRecord(raw.ping) ? (raw.ping as unknown as RoomMapState['ping']) : null,
+    updatedAt,
   };
 }
 
@@ -1066,6 +1101,9 @@ export const useGameStore = create<GameStoreState>()(
 
       addPokemonToBox: (pokemon) =>
         set((state) => {
+          if (state.box.length >= PLAYER_BOUNDS.pcBox) {
+            return state;
+          }
           const nextBox = [pokemon, ...state.box];
           return {
             box: nextBox,
@@ -1344,25 +1382,29 @@ export const useGameStore = create<GameStoreState>()(
           };
         }),
 
-      setArenaActionNumber: (side, actionNum) =>
+      setArenaActionNumber: (side, actionNum) => {
+        if (!Number.isFinite(actionNum)) return;
+        const clamped = Math.min(5, Math.max(1, Math.trunc(actionNum)));
         set((state) => ({
           arena: {
             ...state.arena,
             [side === 'attacker'
               ? 'attackerActionNumber'
-              : 'defenderActionNumber']: Math.min(5, Math.max(1, actionNum)),
+              : 'defenderActionNumber']: clamped,
           },
-        })),
+        }));
+      },
 
       setArenaModifier: (side, key, value) =>
         set((state) => {
+          if (!Number.isFinite(value)) return state;
           const modKey =
             side === 'attacker' ? 'attackerModifiers' : 'defenderModifiers';
           const chanKey =
             side === 'attacker'
               ? 'attackerModifierChannels'
               : 'defenderModifierChannels';
-          const clamped = Math.min(3, Math.max(-3, value));
+          const clamped = Math.min(3, Math.max(-3, Math.trunc(value)));
           const nextChannels: DetailedStatModifiers = {
             ...(state.arena[chanKey] ?? {}),
             [key]: {
@@ -1721,6 +1763,13 @@ export const useGameStore = create<GameStoreState>()(
               ? normalizeWeatherValue(parsed.weather)
               : 'none';
 
+          const importedMapState =
+            parsed.mapState !== undefined
+              ? registeredRoomMapStateNormalizer
+                ? registeredRoomMapStateNormalizer(parsed.mapState)
+                : sanitizeImportedMapStateFallback(parsed.mapState)
+              : undefined;
+
           set((state) => ({
             defenseMode:
               parsed.defenseMode === 'tabletop' ? 'tabletop' : 'videogame',
@@ -1744,8 +1793,8 @@ export const useGameStore = create<GameStoreState>()(
             campaignJournal: normalizeCampaignJournalState(parsed.campaignJournal),
             activeContest: normalizeContestState(parsed.activeContest),
             lastNewDayReport: normalizeManualNewDayReport(parsed.lastNewDayReport),
-            ...(parsed.mapState !== undefined
-              ? { mapState: parsed.mapState }
+            ...(importedMapState !== undefined
+              ? { mapState: importedMapState }
               : {}),
             arena: normalizeArenaState({
               ...state.arena,
@@ -1765,6 +1814,26 @@ export const useGameStore = create<GameStoreState>()(
               pendingEntryAbilities: [],
             }),
           }));
+
+          if (
+            parsed.mapState !== undefined &&
+            !registeredRoomMapStateNormalizer
+          ) {
+            const rawImportedMapState = parsed.mapState;
+            const sentinelMapState = importedMapState;
+            void import('../services/roomHelpers/map')
+              .then(({ normalizeRoomMapState }) => {
+                registerRoomMapStateNormalizer(normalizeRoomMapState);
+                set((state) =>
+                  state.mapState === sentinelMapState
+                    ? { mapState: normalizeRoomMapState(rawImportedMapState) }
+                    : state,
+                );
+              })
+              .catch(() => {
+                // Keep synchronously sanitized fallback mapState if lazy import fails.
+              });
+          }
 
           return { ok: true, count: importedTeam.length };
         } catch (err) {

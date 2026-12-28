@@ -722,7 +722,11 @@ export function completeBattleWithRewards(
           find.ballId in nextInventory ||
           Object.keys(nextInventory).length < PLAYER_BOUNDS.inventory
         ) {
-          nextInventory[find.ballId] = (nextInventory[find.ballId] ?? 0) + 1;
+          const currentCount = Math.max(
+            0,
+            sanitizeFiniteInt(nextInventory[find.ballId]),
+          );
+          nextInventory[find.ballId] = currentCount + 1;
         }
       }
       nextTrainer = {
