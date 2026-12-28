@@ -235,7 +235,7 @@ export function CombatantCard({
                     }))
                   }
                   aria-label="Libera da Intrappolamento"
-                  className="pr-btn-compact rounded text-[var(--pr-accent-violet)] hover:text-[var(--pr-text)]"
+                  className="pr-btn-compact rounded text-[var(--pr-accent-violet-text)] hover:text-[var(--pr-text)]"
                 >
                   ×
                 </button>
@@ -253,7 +253,7 @@ export function CombatantCard({
                     }))
                   }
                   aria-label="Annulla carica"
-                  className="pr-btn-compact rounded text-[var(--pr-accent-gold)] hover:text-[var(--pr-text)]"
+                  className="pr-btn-compact rounded text-[var(--pr-accent-gold-text)] hover:text-[var(--pr-text)]"
                 >
                   ×
                 </button>
@@ -271,7 +271,7 @@ export function CombatantCard({
                     }))
                   }
                   aria-label="Rimuovi Fuori Tiro"
-                  className="pr-btn-compact rounded text-[var(--pr-accent-sky)] hover:text-[var(--pr-text)]"
+                  className="pr-btn-compact rounded text-[var(--pr-accent-sky-text)] hover:text-[var(--pr-text)]"
                 >
                   ×
                 </button>
@@ -287,10 +287,10 @@ export function CombatantCard({
               </span>
             )}
             {pkmn?.itemKnockedOff && (
-              <span className="inline-flex items-center gap-1 rounded border border-[var(--pr-accent-crimson)]/45 bg-[var(--pr-accent-crimson)]/15 px-1.5 py-0.5 text-[10px] font-bold text-[var(--pr-accent-crimson-text)]">
+              <span className="inline-flex items-center gap-1 rounded border border-[var(--pr-accent-crimson)]/45 bg-[var(--pr-chip-crimson-bg)] px-1.5 py-0.5 text-[10px] font-bold text-[var(--pr-accent-crimson-text)]">
                 <span>🚫 Strumento rimosso</span>
                 {pkmn.heldItem && (
-                  <span className="line-through opacity-70">
+                  <span className="line-through">
                     {data.itemsMap[pkmn.heldItem]?.nameIt ?? pkmn.heldItem}
                   </span>
                 )}
@@ -313,7 +313,7 @@ export function CombatantCard({
                     }))
                   }
                   aria-label="Rimuovi Parassiseme"
-                  className="pr-btn-compact rounded text-[var(--pr-accent-emerald)] hover:text-[var(--pr-text)]"
+                  className="pr-btn-compact rounded text-[var(--pr-accent-emerald-text)] hover:text-[var(--pr-text)]"
                 >
                   ×
                 </button>
@@ -331,7 +331,7 @@ export function CombatantCard({
                     }))
                   }
                   aria-label="Rimuovi Maledizione"
-                  className="pr-btn-compact rounded text-[var(--pr-accent-violet)] hover:text-[var(--pr-text)]"
+                  className="pr-btn-compact rounded text-[var(--pr-accent-violet-text)] hover:text-[var(--pr-text)]"
                 >
                   ×
                 </button>
@@ -410,7 +410,7 @@ export function CombatantCard({
                     }))
                   }
                   aria-label="Rimuovi Abilità Tracciata"
-                  className="pr-btn-compact rounded text-[var(--pr-accent-teal)] hover:text-[var(--pr-text)]"
+                  className="pr-btn-compact rounded text-[var(--pr-accent-teal-text)] hover:text-[var(--pr-text)]"
                 >
                   ×
                 </button>
@@ -433,7 +433,7 @@ export function CombatantCard({
                   }}
                   aria-label="Rompi Sostituto"
                   title="Rompi / azzera Sostituto (override Master)"
-                  className="pr-btn-compact rounded text-[var(--pr-accent-violet)] hover:text-[var(--pr-text)]"
+                  className="pr-btn-compact rounded text-[var(--pr-accent-violet-text)] hover:text-[var(--pr-text)]"
                 >
                   ×
                 </button>
@@ -463,7 +463,7 @@ export function CombatantCard({
                   }}
                   aria-label="Azzera Ultimocanto"
                   title="Azzera Ultimocanto (override Master)"
-                  className="pr-btn-compact rounded opacity-80 hover:text-[var(--pr-text)] hover:opacity-100"
+                  className="pr-btn-compact rounded hover:text-[var(--pr-text)]"
                 >
                   ×
                 </button>
@@ -987,7 +987,7 @@ export function CombatantCard({
                             }))
                           }
                           aria-label={`Rimuovi ${STATUS_LABELS_IT[st.id]}`}
-                          className="pr-btn-compact ml-0.5 rounded text-[var(--pr-accent-gold)] hover:text-[var(--pr-text)]"
+                          className="pr-btn-compact ml-0.5 rounded text-[var(--pr-accent-gold-text)] hover:text-[var(--pr-text)]"
                         >
                           ×
                         </button>

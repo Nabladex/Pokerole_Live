@@ -169,6 +169,19 @@ const MIGRATED_NO_OPACITY_DIMMING_FILES = [
   '../components/team/ManageMovesModal.tsx',
   '../components/map/MapSidebar.tsx',
   '../components/master/SceneClockPanel.tsx',
+  '../components/arena/ArenaReactionsAndPivot.tsx',
+  '../components/arena/ArenaMasterBanners.tsx',
+  '../components/arena/ArenaTurnTrackerBar.tsx',
+  '../components/playerArena/TurnBannerAndAlerts.tsx',
+  '../components/arena/CombatantCard.tsx',
+] as const;
+
+const MIGRATED_NESTED_TINTED_CHIP_FILES = [
+  '../components/arena/ArenaReactionsAndPivot.tsx',
+  '../components/arena/ArenaMasterBanners.tsx',
+  '../components/arena/ArenaTurnTrackerBar.tsx',
+  '../components/playerArena/TurnBannerAndAlerts.tsx',
+  '../components/arena/CombatantCard.tsx',
 ] as const;
 
 const COMPONENT_SOURCES = import.meta.glob<string>(
@@ -191,6 +204,10 @@ const TINTED_CHIP_BG_RE =
   /(?:^|[\s'"`])(?:bg-\[var\(--pr-accent-(?:crimson|gold|emerald|teal|sky|violet)\)\]\/\d+|bg-\[var\(--pr-chip-(?:crimson|gold|emerald|teal|sky|violet)-bg\)\])/;
 const NON_TEXT_ACCENT_FG_RE =
   /(?:^|[\s'"`])text-\[var\(--pr-accent-(?:crimson|gold|emerald|teal|sky|violet)\)\]/;
+const TRANSLUCENT_ACCENT_TEXT_RE =
+  /(?:^|[\s'"`])((?:[a-z0-9-]+:)*text-\[var\(--pr-accent-(?:crimson|gold|emerald|teal|sky|violet)(?:-text)?\)\]\/\d{1,3})(?=$|[\s'"`},)])/g;
+const SOLID_ACCENT_BG_RE =
+  /(?:^|[\s'"`])(?:[a-z0-9-]+:)*bg-\[var\(--pr-accent-(?:crimson|gold|emerald|teal|sky|violet)\)\](?!\/)(?=$|[\s'"`},)])/;
 const INLINE_COLOR_MIX_TINTED_BG_RE =
   /\bbackground(?:Color)?\s*:\s*[^,}]*(?:color-mix\([^)]*--pr-accent-(?:crimson|gold|emerald|teal|sky|violet)[^)]*\)|var\(--pr-chip-(?:crimson|gold|emerald|teal|sky|violet)-bg\))/;
 const INLINE_RAW_ACCENT_COLOR_RE =
@@ -230,6 +247,159 @@ function findNonTextTintedChipViolations(source: string): string[] {
       violations.push(`L${idx + 1}: ${line.trim()}`);
     }
   });
+  return violations;
+}
+
+function findTranslucentAccentTextViolations(source: string): string[] {
+  const violations: string[] = [];
+  const lines = source.split('\n');
+  lines.forEach((line, idx) => {
+    TRANSLUCENT_ACCENT_TEXT_RE.lastIndex = 0;
+    const hits: string[] = [];
+    let match = TRANSLUCENT_ACCENT_TEXT_RE.exec(line);
+    while (match !== null) {
+      hits.push(match[1]);
+      match = TRANSLUCENT_ACCENT_TEXT_RE.exec(line);
+    }
+    if (hits.length > 0) {
+      violations.push(`L${idx + 1}: [${hits.join(', ')}] ${line.trim()}`);
+    }
+  });
+  return violations;
+}
+
+function findNestedNonTextTintedChipViolations(source: string): string[] {
+  const violations: string[] = [];
+  const stack: Array<{ tagName: string; tintedLine: number | null }> = [];
+  let line = 1;
+  let i = 0;
+
+  while (i < source.length) {
+    const ch = source[i];
+    if (ch === '\n') {
+      line++;
+      i++;
+      continue;
+    }
+
+    if (ch === '<') {
+      if (source[i + 1] === '/') {
+        const closeMatch = /^<\/([A-Za-z][A-Za-z0-9._-]*)\s*>/.exec(
+          source.slice(i),
+        );
+        if (closeMatch) {
+          const closeTagName = closeMatch[1];
+          for (let s = stack.length - 1; s >= 0; s--) {
+            if (stack[s].tagName === closeTagName) {
+              stack.length = s;
+              break;
+            }
+          }
+          i += closeMatch[0].length;
+          continue;
+        }
+      }
+
+      const prevChar = i > 0 ? source[i - 1] : '';
+      const isGenericPrefix = /[A-Za-z0-9_$]/.test(prevChar);
+      if (!isGenericPrefix) {
+        const openMatch = /^<([A-Za-z][A-Za-z0-9._-]*)(?=[\s/>])/.exec(
+          source.slice(i),
+        );
+        if (openMatch) {
+          const tagName = openMatch[1];
+          const startLine = line;
+          const tagStart = i;
+          i += openMatch[0].length;
+
+          let braceDepth = 0;
+          let quote: "'" | '"' | '`' | null = null;
+          let closed = false;
+
+          while (i < source.length) {
+            const c = source[i];
+            if (c === '\n') {
+              line++;
+              i++;
+              continue;
+            }
+            if (quote !== null) {
+              if (c === '\\') {
+                i += 2;
+                continue;
+              }
+              if (c === quote) {
+                quote = null;
+              }
+              i++;
+              continue;
+            }
+            if (c === "'" || c === '"' || c === '`') {
+              quote = c;
+              i++;
+              continue;
+            }
+            if (c === '{') {
+              braceDepth++;
+              i++;
+              continue;
+            }
+            if (c === '}' && braceDepth > 0) {
+              braceDepth--;
+              i++;
+              continue;
+            }
+            if (c === '>' && braceDepth === 0) {
+              i++;
+              closed = true;
+              break;
+            }
+            i++;
+          }
+
+          if (closed) {
+            const tagSource = source.slice(tagStart, i);
+            const selfClosing = /\/\s*>$/.test(tagSource);
+            const classNameVal =
+              extractNamedJsxAttributeValue(tagSource, 'className') ?? '';
+            const ownTinted = TINTED_CHIP_BG_RE.test(classNameVal);
+            const resetsBg =
+              SEMANTIC_SURFACE_BG_RE.test(classNameVal) ||
+              SOLID_ACCENT_BG_RE.test(classNameVal);
+            const parentTinted =
+              stack.length > 0 ? stack[stack.length - 1].tintedLine : null;
+            const effectiveTinted = ownTinted
+              ? startLine
+              : resetsBg
+                ? null
+                : parentTinted;
+            const isDecorativeIcon =
+              /\baria-hidden\s*=\s*(?:"true"|'true'|\{\s*true\s*\})/.test(
+                tagSource,
+              );
+
+            if (
+              effectiveTinted !== null &&
+              NON_TEXT_ACCENT_FG_RE.test(classNameVal) &&
+              !isDecorativeIcon
+            ) {
+              violations.push(
+                `L${startLine} (<${tagName}> inside tinted chip L${effectiveTinted}): ${classNameVal.replace(/\s+/g, ' ').trim()}`,
+              );
+            }
+
+            if (!selfClosing) {
+              stack.push({ tagName, tintedLine: effectiveTinted });
+            }
+            continue;
+          }
+        }
+      }
+    }
+
+    i++;
+  }
+
   return violations;
 }
 
@@ -1024,9 +1194,11 @@ describe('WCAG 2.2 AA color contrast guardrails', () => {
     ).toEqual([]);
   });
 
-  it('blocks non-text accent foregrounds on tinted chip backgrounds and translucent white labels across all app and component TS/TSX files', () => {
+  it('blocks non-text accent foregrounds on tinted chip backgrounds, translucent accent text, and translucent white labels across all app and component TS/TSX files', () => {
     const chipViolations: string[] = [];
     const inlineColorMixViolations: string[] = [];
+    const translucentAccentViolations: string[] = [];
+    const nestedTintedChipViolations: string[] = [];
 
     for (const [filePath, source] of Object.entries(COMPONENT_SOURCES)) {
       for (const hit of findNonTextTintedChipViolations(source)) {
@@ -1034,6 +1206,17 @@ describe('WCAG 2.2 AA color contrast guardrails', () => {
       }
       for (const hit of findInlineColorMixTintedChipViolations(source)) {
         inlineColorMixViolations.push(`${filePath} ${hit}`);
+      }
+      for (const hit of findTranslucentAccentTextViolations(source)) {
+        translucentAccentViolations.push(`${filePath} ${hit}`);
+      }
+    }
+
+    for (const filePath of MIGRATED_NESTED_TINTED_CHIP_FILES) {
+      const source = COMPONENT_SOURCES[filePath];
+      expect(source, `Expected TSX source for ${filePath}`).toBeDefined();
+      for (const hit of findNestedNonTextTintedChipViolations(source)) {
+        nestedTintedChipViolations.push(`${filePath} ${hit}`);
       }
     }
 
@@ -1044,6 +1227,14 @@ describe('WCAG 2.2 AA color contrast guardrails', () => {
     expect(
       inlineColorMixViolations,
       `Found inline color-mix or tinted chip background paired with raw --pr-accent-* foreground:\n${inlineColorMixViolations.join('\n')}`,
+    ).toEqual([]);
+    expect(
+      translucentAccentViolations,
+      `Found translucent --pr-accent-* text (use opaque --pr-accent-*-text instead):\n${translucentAccentViolations.join('\n')}`,
+    ).toEqual([]);
+    expect(
+      nestedTintedChipViolations,
+      `Found raw --pr-accent-* foreground on child element inside tinted chip container:\n${nestedTintedChipViolations.join('\n')}`,
     ).toEqual([]);
     expect(COMPONENT_SOURCES['../components/SkillCheckDialog.tsx']).not.toContain('text-white/85');
     expect(COMPONENT_SOURCES['../components/map/HotspotPopover.tsx']).not.toContain('text-white/85');
@@ -1198,6 +1389,38 @@ describe('WCAG 2.2 AA color contrast guardrails', () => {
         '<span className="bg-[var(--pr-chip-emerald-bg)] text-[var(--pr-accent-emerald)]">Bad</span>',
       ),
     ).toHaveLength(1);
+    expect(
+      findTranslucentAccentTextViolations(
+        '<p className="text-[11px] text-[var(--pr-accent-sky)]/85">Bad</p>',
+      ),
+    ).toHaveLength(1);
+    expect(
+      findTranslucentAccentTextViolations(
+        '<p className="text-[11px] text-[var(--pr-accent-emerald-text)]/80">Bad</p>',
+      ),
+    ).toHaveLength(1);
+    expect(
+      findTranslucentAccentTextViolations(
+        '<p className="text-[11px] text-[var(--pr-accent-sky-text)]">Good</p>',
+      ),
+    ).toHaveLength(0);
+    expect(
+      findNestedNonTextTintedChipViolations(
+        `<section className="bg-[var(--pr-chip-emerald-bg)] text-[var(--pr-accent-emerald-text)]">
+          <h2 className="font-bold text-[var(--pr-accent-emerald)]">Bad Heading</h2>
+          <p className="text-[11px] text-[var(--pr-accent-emerald)]/80">Bad Subtitle</p>
+        </section>`,
+      ),
+    ).toHaveLength(2);
+    expect(
+      findNestedNonTextTintedChipViolations(
+        `<section className="bg-[var(--pr-chip-sky-bg)] text-[var(--pr-accent-sky-text)]">
+          <Shield className="h-4 w-4 text-[var(--pr-accent-sky)]" aria-hidden="true" />
+          <div className="font-bold text-[var(--pr-accent-sky-text)]">Good Heading</div>
+          <button className="bg-[var(--pr-surface-inset)] text-[var(--pr-accent-sky)]">Reset Surface</button>
+        </section>`,
+      ),
+    ).toHaveLength(0);
     expect(
       findInlineColorMixTintedChipViolations(
         `<span style={{ backgroundColor: 'color-mix(in oklab, var(--pr-accent-gold) 18%, transparent)', color: 'var(--pr-accent-gold)' }}>Bad</span>`,

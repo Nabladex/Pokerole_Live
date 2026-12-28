@@ -644,9 +644,9 @@ export function TurnBannerTopSection({
                     isCurrent
                       ? 'border-2 border-[var(--pr-accent-emerald)] bg-[var(--pr-accent-emerald)]/12'
                       : isKo
-                        ? 'border-[var(--pr-border)] bg-[var(--pr-surface-inset)] opacity-55'
+                        ? 'border-dashed border-[var(--pr-border)] bg-[var(--pr-bg)]'
                         : entry.turnCompleted
-                          ? 'border-[var(--pr-border)] bg-[var(--pr-surface-inset)] opacity-75'
+                          ? 'border-dashed border-[var(--pr-border)] bg-[var(--pr-surface-inset)]'
                           : 'border-[var(--pr-border)] bg-[var(--pr-surface-alt)]'
                   }`}
                 >
@@ -668,7 +668,13 @@ export function TurnBannerTopSection({
                   )}
                   <div className="min-w-0 flex-1">
                     <div className="flex items-center gap-1">
-                      <span className="font-display truncate text-xs font-bold text-[var(--pr-text)]">
+                      <span
+                        className={`font-display truncate text-xs font-bold ${
+                          isKo || entry.turnCompleted
+                            ? 'text-[var(--pr-text-muted)]'
+                            : 'text-[var(--pr-text)]'
+                        }`}
+                      >
                         {entryDisplayName}
                       </span>
                     </div>
@@ -691,8 +697,8 @@ export function TurnBannerTopSection({
                         title={`Azioni nel Round: ${entry.actionsUsed}/${SOFT_MAX_ACTIONS_PER_ROUND}`}
                         className={`text-[10px] leading-none tracking-tight ${
                           overLimit
-                            ? 'text-[var(--pr-accent-gold)]'
-                            : 'text-[var(--pr-accent-teal)]'
+                            ? 'text-[var(--pr-accent-gold-text)]'
+                            : 'text-[var(--pr-accent-teal-text)]'
                         }`}
                         aria-hidden="true"
                       >
@@ -705,7 +711,7 @@ export function TurnBannerTopSection({
                       <span
                         className={`font-mono-num text-[10px] font-bold ${
                           overLimit
-                            ? 'text-[var(--pr-accent-gold)]'
+                            ? 'text-[var(--pr-accent-gold-text)]'
                             : 'text-[var(--pr-text-muted)]'
                         }`}
                       >
@@ -1229,7 +1235,7 @@ export function ReactionAndTurnAlertsSection({
                         Schiva
                       </span>
                       {prompt.isNeverMiss && (
-                        <span className="text-[10px] font-bold opacity-90">
+                        <span className="text-[10px] font-bold">
                           Infallibile
                         </span>
                       )}
@@ -1268,7 +1274,7 @@ export function ReactionAndTurnAlertsSection({
                         }
                         className={`flex min-h-12 flex-col items-center justify-center rounded-xl border-2 px-3.5 py-2 text-xs font-extrabold transition-colors ${
                           entry.targetImmune
-                            ? 'cursor-not-allowed border-[var(--pr-border)] bg-[var(--pr-surface-inset)] text-[var(--pr-text-muted)] opacity-65'
+                            ? 'cursor-not-allowed border-[var(--pr-border)] bg-[var(--pr-surface-inset)] text-[var(--pr-text-muted)] disabled:opacity-65'
                             : 'border-[var(--pr-accent-teal)]/70 bg-[var(--pr-chip-teal-bg)] text-[var(--pr-accent-teal-text)] hover:bg-[var(--pr-accent-teal)]/22'
                         }`}
                       >
