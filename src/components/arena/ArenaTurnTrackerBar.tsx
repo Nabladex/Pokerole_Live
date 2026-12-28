@@ -472,7 +472,7 @@ export const ArenaTurnTrackerBar = memo(function ArenaTurnTrackerBar({
                   onClick={() => {
                     scheduleBannerScroll('arena-capture-section');
                   }}
-                  className="pr-btn-compact rounded-lg border border-[var(--pr-accent-sky)]/45 bg-[var(--pr-surface-inset)] px-2.5 py-1 text-[11px] font-semibold text-[var(--pr-accent-sky)] hover:bg-[var(--pr-accent-sky)]/25 disabled:cursor-not-allowed disabled:opacity-45"
+                  className="pr-btn-compact rounded-lg border border-[var(--pr-accent-sky)]/45 bg-[var(--pr-surface-inset)] px-2.5 py-1 text-[11px] font-semibold text-[var(--pr-accent-sky-text)] hover:bg-[var(--pr-surface-hover)] disabled:cursor-not-allowed disabled:opacity-45"
                 >
                   🔴 Cattura
                 </button>
@@ -481,7 +481,7 @@ export const ArenaTurnTrackerBar = memo(function ArenaTurnTrackerBar({
                   onClick={() => {
                     scheduleBannerScroll('arena-maneuvers-section');
                   }}
-                  className="pr-btn-compact rounded-lg border border-[var(--pr-accent-sky)]/45 bg-[var(--pr-surface-inset)] px-2.5 py-1 text-[11px] font-semibold text-[var(--pr-accent-sky)] hover:bg-[var(--pr-accent-sky)]/25"
+                  className="pr-btn-compact rounded-lg border border-[var(--pr-accent-sky)]/45 bg-[var(--pr-surface-inset)] px-2.5 py-1 text-[11px] font-semibold text-[var(--pr-accent-sky-text)] hover:bg-[var(--pr-surface-hover)]"
                 >
                   🎲 Manovra / Prova
                 </button>
@@ -490,7 +490,7 @@ export const ArenaTurnTrackerBar = memo(function ArenaTurnTrackerBar({
                   onClick={() => {
                     scheduleBannerScroll('arena-bag-section');
                   }}
-                  className="pr-btn-compact rounded-lg border border-[var(--pr-accent-sky)]/45 bg-[var(--pr-surface-inset)] px-2.5 py-1 text-[11px] font-semibold text-[var(--pr-accent-sky)] hover:bg-[var(--pr-accent-sky)]/25"
+                  className="pr-btn-compact rounded-lg border border-[var(--pr-accent-sky)]/45 bg-[var(--pr-surface-inset)] px-2.5 py-1 text-[11px] font-semibold text-[var(--pr-accent-sky-text)] hover:bg-[var(--pr-surface-hover)]"
                 >
                   🎒 Borsa
                 </button>

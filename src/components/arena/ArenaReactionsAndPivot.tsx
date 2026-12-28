@@ -128,7 +128,7 @@ export const ArenaReactionsAndPivot = memo(function ArenaReactionsAndPivot({
                   <button
                     type="button"
                     onClick={handleClearParallelReactions}
-                    className="pr-btn-compact rounded-lg border border-[var(--pr-accent-sky)]/40 bg-[var(--pr-surface-inset)] px-2.5 py-1 text-[11px] font-semibold text-[var(--pr-accent-sky)] hover:bg-[var(--pr-accent-sky)]/20"
+                    className="pr-btn-compact rounded-lg border border-[var(--pr-accent-sky)]/40 bg-[var(--pr-surface-inset)] px-2.5 py-1 text-[11px] font-semibold text-[var(--pr-accent-sky-text)] hover:bg-[var(--pr-accent-sky)]/20"
                   >
                     Pulisci reazioni
                   </button>
@@ -551,7 +551,7 @@ export const ArenaReactionsAndPivot = memo(function ArenaReactionsAndPivot({
             <button
               type="button"
               onClick={() => setPendingPivotSwitch(null)}
-              className="rounded-lg border border-[var(--pr-accent-sky)]/40 bg-[var(--pr-surface-inset)] px-2.5 py-1.5 text-[11px] font-semibold text-[var(--pr-accent-sky)] hover:bg-[var(--pr-accent-sky)]/20"
+              className="rounded-lg border border-[var(--pr-accent-sky)]/40 bg-[var(--pr-surface-inset)] px-2.5 py-1.5 text-[11px] font-semibold text-[var(--pr-accent-sky-text)] hover:bg-[var(--pr-accent-sky)]/20"
             >
               Salta
             </button>
@@ -591,7 +591,7 @@ export const ArenaReactionsAndPivot = memo(function ArenaReactionsAndPivot({
             <button
               type="button"
               onClick={() => setPendingEmergencyPivot(null)}
-              className="rounded-lg border border-[var(--pr-accent-gold)]/45 bg-[var(--pr-surface-inset)] px-2.5 py-1.5 text-xs font-semibold text-[var(--pr-accent-gold)] hover:bg-[var(--pr-accent-gold)]/20"
+              className="rounded-lg border border-[var(--pr-accent-gold)]/45 bg-[var(--pr-surface-inset)] px-2.5 py-1.5 text-xs font-semibold text-[var(--pr-accent-gold-text)] hover:bg-[var(--pr-accent-gold)]/20"
             >
               Ignora / Resta in campo
             </button>

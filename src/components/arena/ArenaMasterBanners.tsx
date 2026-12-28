@@ -163,7 +163,7 @@ export const ArenaMasterBanners = memo(function ArenaMasterBanners({
                   <button
                     type="button"
                     onClick={() => handleDismissPendingEntryAbility(prompt.id)}
-                    className="pr-btn-compact rounded-lg border border-[var(--pr-accent-gold)]/40 bg-[var(--pr-surface-inset)] px-2.5 py-1 text-xs font-semibold text-[var(--pr-accent-gold)] transition-colors hover:bg-[var(--pr-accent-gold)]/20"
+                    className="pr-btn-compact rounded-lg border border-[var(--pr-accent-gold)]/40 bg-[var(--pr-surface-inset)] px-2.5 py-1 text-xs font-semibold text-[var(--pr-accent-gold-text)] transition-colors hover:bg-[var(--pr-accent-gold)]/20"
                   >
                     {t('masterArena.banners.dismiss')}
                   </button>
@@ -342,7 +342,7 @@ export const ArenaMasterBanners = memo(function ArenaMasterBanners({
                       <span className="font-bold">{member.nickname}</span>
                       <RankBadge rank={member.rank} />
                     </div>
-                    <span className="font-mono-num text-[11px] text-[var(--pr-accent-emerald)]">
+                    <span className="font-mono-num text-[11px] text-[var(--pr-accent-emerald-text)]">
                       {t('masterArena.banners.hpRatio', {
                         current: member.currentHp,
                         max: maxHp,
