@@ -2121,6 +2121,227 @@ export const itMessages = {
   'team.identity.stat.evasionPool': 'Pool Schivata',
   'team.identity.stat.clashPool': 'Pool Contrasto',
   'team.identity.stat.moveLimit': 'Limite Mosse',
+
+  // Master Item / Rest Request Dialog
+  'master.itemRest.title.rest': 'Riposo richiesto dal Master',
+  'master.itemRest.title.heal': 'Cura richiesta dal Master',
+  'master.itemRest.title.item': 'Uso Oggetto richiesto dal Master',
+  'master.itemRest.closeAria': 'Chiudi richiesta oggetto o riposo',
+  'master.itemRest.masterNoteLabel': 'Nota del Master:',
+  'master.itemRest.restMode.camp': 'Riposo al Campo',
+  'master.itemRest.restMode.pokecenter': 'Centro Pokémon',
+  'master.itemRest.consumeFoodLabel':
+    'Consuma razioni dallo Zaino (se disponibili)',
+  'master.itemRest.masterRestOverride':
+    'Override Master (ignora blocco cure giornaliero)',
+  'master.itemRest.masterConsumableOverride':
+    'Override Master (ignora limiti consumabili)',
+  'master.itemRest.syncing': 'Sincronizzazione...',
+  'master.itemRest.runCampRest': 'Esegui Riposo al Campo',
+  'master.itemRest.runPokecenterHeal': 'Esegui Cura al Centro Pokémon',
+  'master.itemRest.targetPokemonLabel': 'Pokémon bersaglio',
+  'master.itemRest.hpShort': 'PS {hp}',
+  'master.itemRest.itemOrHealLabel': 'Oggetto / Cura',
+  'master.itemRest.stock.closedAndOpen': '×{closed} • {open}/{capacity}u',
+  'master.itemRest.stock.openOnly': '{open}/{capacity}u aperta',
+  'master.itemRest.stock.closedOnly': '×{closed}',
+  'master.itemRest.stockInBag': '({stock} nello Zaino)',
+  'master.itemRest.stockNotInBag': '(non in Zaino)',
+  'master.itemRest.noHealingItems':
+    'Nessun oggetto curativo disponibile nello Zaino. Puoi confermare senza consumare oggetti.',
+  'master.itemRest.stockSummary.closedAndOpen':
+    '×{closed} chiuse + {open}/{capacity} unità aperte',
+  'master.itemRest.stockSummary.openOnly':
+    '{open}/{capacity} unità nella boccetta aperta',
+  'master.itemRest.autoConsumeFromBag':
+    'Consumo automatico dallo Zaino (disponibili: {stock}).',
+  'master.itemRest.consumeFromBagLabel':
+    'Scala dallo Zaino (disponibili: {stock})',
+  'master.itemRest.useItemOnPokemon': 'Usa {item} su {pokemon}',
+  'master.itemRest.defaultItem': 'Oggetto',
+  'master.itemRest.defaultPokemon': 'Pokémon',
+  'master.itemRest.noPokemonInTeam':
+    'Nessun Pokémon in squadra su cui applicare un oggetto.',
+  'master.itemRest.confirmWithoutItem': 'Conferma senza consumare oggetti',
+  'master.itemRest.error.notInBag':
+    'Non possiedi questo oggetto nello Zaino: seleziona un oggetto disponibile oppure conferma senza consumare oggetti.',
+  'master.itemRest.error.syncFailed':
+    'Errore di sincronizzazione con la Stanza Live. Riprova tra un istante.',
+  'master.itemRest.outcome.itemUsedSuccess': '{item} usato su {pokemon}.',
+  'master.itemRest.outcome.itemUsedFailed':
+    'Impossibile usare {item} su {pokemon}.',
+  'master.itemRest.outcome.restCamp': 'Riposo al Campo completato.',
+  'master.itemRest.outcome.restCampWithFood':
+    'Riposo al Campo completato (razioni consumate: {count}).',
+  'master.itemRest.outcome.restPokecenter':
+    'Cura al Centro Pokémon completata.',
+  'master.itemRest.outcome.restPokecenterWarning':
+    'Alcuni Pokémon hanno già raggiunto il limite giornaliero di cure al Centro Pokémon.',
+  'master.itemRest.outcome.healConfirmed': 'Cura confermata',
+  'master.itemRest.outcome.healConfirmedWithItem': 'Cura confermata ({item})',
+  'master.itemRest.outcome.itemConfirmed': 'Oggetto confermata',
+  'master.itemRest.outcome.itemConfirmedWithItem':
+    'Oggetto confermata ({item})',
+
+  // Master Player Inspector Dialog
+  'master.inspector.emptyDialogAria': 'Ispezione giocatore',
+  'master.inspector.title': 'Ispezione Master — {trainerName}',
+  'master.inspector.closeAria': 'Chiudi ispezione giocatore',
+  'master.inspector.tabsAria': 'Sezioni ispezione giocatore',
+  'master.inspector.tab.team':
+    'Squadra & Box PC ({teamCount}/6 • {pcCount} Box)',
+  'master.inspector.tab.trainer': 'Scheda & Zaino',
+  'master.inspector.dismissFeedbackAria': 'Chiudi avviso',
+  'master.inspector.error.updatePokemon': 'Impossibile aggiornare il Pokémon.',
+  'master.inspector.error.movePokemon': 'Impossibile spostare il Pokémon.',
+  'master.inspector.error.updateTrainer':
+    'Impossibile aggiornare la scheda Allenatore.',
+  'master.inspector.feedback.movedToPc': '{name} spostato nel Box PC.',
+  'master.inspector.feedback.movedToTeam': '{name} spostato in Squadra.',
+  'master.inspector.feedback.statusRemoved':
+    'Rimosso stato {status} da {name}.',
+  'master.inspector.feedback.statusApplied':
+    'Applicato stato {status} a {name}.',
+  'master.inspector.arenaDeployedGuard':
+    'Ritira prima il Pokémon dall’Arena attiva prima di depositarlo o scambiarlo.',
+  'master.inspector.needAtLeastOnePokemon':
+    'Serve almeno 1 Pokémon in Squadra',
+  'master.inspector.moveToPcTitle': 'Sposta nel Box PC',
+  'master.inspector.moveToPcArenaAria':
+    '{name} è schierato in Arena: ritiralo prima di spostarlo nel Box PC',
+  'master.inspector.moveToPcAria': 'Sposta {name} nel Box PC',
+  'master.inspector.moveToPcButton': '→ Box PC',
+  'master.inspector.moveToTeamTitle': 'Sposta in Squadra',
+  'master.inspector.teamFullTitle': 'Squadra già piena (6/6)',
+  'master.inspector.moveToTeamAria': 'Sposta {name} in Squadra',
+  'master.inspector.moveToTeamButton': '→ Squadra',
+  'master.inspector.inArenaBadge': 'In Arena',
+  'master.inspector.hpValue': 'PS {current}/{max}',
+  'master.inspector.willValue': 'PV {current}/{max}',
+  'master.inspector.tpValue': 'PA {tp}',
+  'master.inspector.abilityLine': 'Abilità: {ability}',
+  'master.inspector.mainAttributesHeading': 'Attributi Principali',
+  'master.inspector.attrShort.strength': 'FOR',
+  'master.inspector.attrShort.dexterity': 'DES',
+  'master.inspector.attrShort.vitality': 'VIT',
+  'master.inspector.attrShort.special': 'SPE',
+  'master.inspector.attrShort.insight': 'PER',
+  'master.inspector.knownMovesHeading': 'Mosse Conosciute ({count})',
+  'master.inspector.noMoves': 'Nessuna mossa.',
+  'master.inspector.decreaseHpAria': 'Riduci 1 PS a {name}',
+  'master.inspector.increaseHpAria': 'Aumenta 1 PS a {name}',
+  'master.inspector.fullHpAria': 'Full: ripristina PS al massimo per {name}',
+  'master.inspector.fullButton': 'Full',
+  'master.inspector.feedback.hpMinusOne': '{name}: −1 PS.',
+  'master.inspector.feedback.hpPlusOne': '{name}: +1 PS.',
+  'master.inspector.feedback.hpRestored':
+    '{name}: PS ripristinati al massimo ({max}).',
+  'master.inspector.decreaseWillAria': 'Riduci 1 PV a {name}',
+  'master.inspector.increaseWillAria': 'Aumenta 1 PV a {name}',
+  'master.inspector.fullWillAria': 'Full: ripristina PV al massimo per {name}',
+  'master.inspector.feedback.willMinusOne': '{name}: −1 PV.',
+  'master.inspector.feedback.willPlusOne': '{name}: +1 PV.',
+  'master.inspector.feedback.willRestored':
+    '{name}: PV ripristinati al massimo ({max}).',
+  'master.inspector.addTp1Aria': 'Aggiungi 1 PA a {name}',
+  'master.inspector.addTp5Aria': 'Aggiungi 5 PA a {name}',
+  'master.inspector.feedback.tpPlusOne': '{name}: +1 PA.',
+  'master.inspector.feedback.tpPlusFive': '{name}: +5 PA.',
+  'master.inspector.statusesHeading': 'Stati Alterati',
+  'master.inspector.cureAllStatuses': 'Cura tutti',
+  'master.inspector.feedback.statusesCleared':
+    'Rimossi tutti gli stati alterati da {name}.',
+  'master.inspector.heldItemLabel': 'Strumento Tenuto',
+  'master.inspector.heldItemNone': '— Nessuno —',
+  'master.inspector.heldItemLegacy': '{item} (legacy)',
+  'master.inspector.feedback.heldItemAssigned': 'Assegnato {item} a {name}.',
+  'master.inspector.feedback.heldItemRemoved':
+    'Rimosso strumento tenuto da {name}.',
+  'master.inspector.quickNotesLabel': 'Note Rapide Master',
+  'master.inspector.quickNotesPlaceholder': 'Annotazioni rapide...',
+  'master.inspector.feedback.notesSaved': 'Note salvate per {name}.',
+  'master.inspector.activeTeamHeading': 'Squadra Attiva ({count}/6)',
+  'master.inspector.activeTeamHint':
+    'Clicca su un Pokémon per aprire i controlli rapidi Master',
+  'master.inspector.emptyTeam': 'Nessun Pokémon in squadra.',
+  'master.inspector.pcBoxHeading': 'Box PC ({count})',
+  'master.inspector.emptyPcBox': 'Nessun Pokémon depositato nel Box PC.',
+  'master.inspector.avatarHeading':
+    'Foto Profilo / Token Personaggio ({trainerName})',
+  'master.inspector.avatarHint':
+    'Aggiornando la foto qui si aggiornano automaticamente la scheda del giocatore e tutti i suoi token collegati sulla Mappa.',
+  'master.inspector.avatarBudgetError':
+    'Spazio immagini stanza insufficiente ({usedKb} / {maxKb} KB). Usa un URL esterno o rimuovi un’immagine/avatar.',
+  'master.inspector.feedback.avatarUpdated':
+    'Foto profilo/token di {trainerName} aggiornata ({sizeKb} KB).',
+  'master.inspector.error.avatarUpload': 'Impossibile caricare la foto.',
+  'master.inspector.avatarCompressing': 'Compressione...',
+  'master.inspector.avatarUploadButton': 'Carica Foto (Master)',
+  'master.inspector.feedback.avatarRemoved':
+    'Foto profilo/token di {trainerName} rimossa.',
+  'master.inspector.removeButton': 'Rimuovi',
+  'master.inspector.trainerRankLabel': 'Rango Allenatore',
+  'master.inspector.feedback.rankUpdated':
+    'Rango di {trainerName} aggiornato a {rank}.',
+  'master.inspector.pokedollarsLabel': 'Pokédollari',
+  'master.inspector.setMoneyAria': 'Imposta Pokédollari',
+  'master.inspector.error.invalidMoney':
+    'Inserisci un importo valido di Pokédollari.',
+  'master.inspector.feedback.moneySet':
+    'Pokédollari di {trainerName} impostati a ₽{amount}.',
+  'master.inspector.setButton': 'Imposta',
+  'master.inspector.addMoneyAria': 'Aggiungi {amount} Pokédollari',
+  'master.inspector.subtractMoneyAria': 'Sottrai {amount} Pokédollari',
+  'master.inspector.feedback.moneyDelta':
+    'Pokédollari di {trainerName}: {delta}₽ (tot. ₽{total}).',
+  'master.inspector.megaChargesLabel': 'Cariche Pietrachiave',
+  'master.inspector.decreaseMegaAria': 'Riduci 1 carica Pietrachiave',
+  'master.inspector.increaseMegaAria': 'Aumenta 1 carica Pietrachiave',
+  'master.inspector.rechargeMegaAria': 'Ricarica Pietrachiave al massimo',
+  'master.inspector.rechargeMegaButton': 'Ricarica 10/10',
+  'master.inspector.feedback.megaChargesUpdated':
+    'Cariche Pietrachiave: {current}/{max}.',
+  'master.inspector.feedback.megaRecharged':
+    'Pietrachiave ricaricata a {max}/{max}.',
+  'master.inspector.pokedexSummaryHeading': 'Riepilogo Pokédex',
+  'master.inspector.pokedexSeen': 'Visti',
+  'master.inspector.pokedexCaught': 'Catturati',
+  'master.inspector.badgesHeading': 'Medaglie ({count})',
+  'master.inspector.removeBadgeAria': 'Rimuovi medaglia {name}',
+  'master.inspector.feedback.badgeRemoved': 'Medaglia "{name}" rimossa.',
+  'master.inspector.noBadges': 'Nessuna medaglia nominale registrata.',
+  'master.inspector.newBadgeAria': 'Nome nuova medaglia',
+  'master.inspector.newBadgePlaceholder': 'Nome medaglia (es. Medaglia Sasso)',
+  'master.inspector.feedback.badgeAdded': 'Assegnata medaglia "{name}".',
+  'master.inspector.addButton': 'Aggiungi',
+  'master.inspector.ribbonsHeading': 'Fiocchi ({count})',
+  'master.inspector.removeRibbonAria': 'Rimuovi fiocco {name}',
+  'master.inspector.feedback.ribbonRemoved': 'Fiocco "{name}" rimosso.',
+  'master.inspector.noRibbons': 'Nessun fiocco assegnato.',
+  'master.inspector.newRibbonAria': 'Nome nuovo fiocco',
+  'master.inspector.newRibbonPlaceholder': 'Nome fiocco (es. Fiocco Eleganza)',
+  'master.inspector.feedback.ribbonAdded': 'Assegnato fiocco "{name}".',
+  'master.inspector.eggsHeading': 'Uova in Incubazione ({count})',
+  'master.inspector.noEggs': 'Nessun uovo in incubazione.',
+  'master.inspector.eggDaysShort': '{remaining}/{total}g',
+  'master.inspector.removeEggAria': 'Rimuovi uovo {label}',
+  'master.inspector.feedback.eggRemoved': 'Uovo "{label}" rimosso.',
+  'master.inspector.bagHeading':
+    'Zaino di {trainerName} ({count} tipi di oggetti)',
+  'master.inspector.addItemSelectAria': 'Oggetto da aggiungere allo zaino',
+  'master.inspector.addItemQtyAria': 'Quantità oggetto da aggiungere',
+  'master.inspector.feedback.itemAdded':
+    'Aggiunto +{qty}× {item} allo zaino di {trainerName}.',
+  'master.inspector.emptyBag': 'Lo zaino del giocatore è vuoto.',
+  'master.inspector.removeOneItemAria': 'Rimuovi 1 {item}',
+  'master.inspector.feedback.itemMinusOne':
+    '−1× {item} nello zaino di {trainerName}.',
+  'master.inspector.addOneItemAria': 'Aggiungi 1 {item}',
+  'master.inspector.feedback.itemPlusOne':
+    '+1× {item} nello zaino di {trainerName}.',
+  'master.inspector.deleteAllItemAria': 'Elimina tutti {item}',
+  'master.inspector.feedback.itemRemoved':
+    'Rimosso {item} dallo zaino di {trainerName}.',
 } as const;
 
 export type TranslationKey = keyof typeof itMessages;
