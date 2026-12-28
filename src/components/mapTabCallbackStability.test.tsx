@@ -3,12 +3,17 @@ import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import mapSidebarSource from './map/MapSidebar.tsx?raw';
 import { buildFreshRoomDocument } from '../services/roomService';
-import { createDefaultRoomMapState } from '../services/roomHelpers';
+import {
+  createDefaultRoomMapState,
+  normalizeRoomMapState,
+} from '../services/roomHelpers';
 import { useGameStore } from '../store/useGameStore';
 import { reconcileRoomDocument, useRoomStore } from '../store/useRoomStore';
 import type { GameData } from '../hooks/useGameData';
 import type { MapHotspot, MapToken, TypeChart } from '../types';
 import type { ResolvedTokenView } from './map/tokenSheetResolver';
+
+vi.mock('../services/roomHelpers', { spy: true });
 
 const MINIMAL_GAME_DATA: GameData = {
   pokedex: [],
@@ -1103,5 +1108,50 @@ describe('MapTab callback stability, resolvedById preservation, and MapSidebar m
     });
 
     expect(findButtonByText(dom.container, 'Pennello Nebbia')).toBeNull();
+  });
+
+  it('does not call normalizeRoomMapState when rendering live roomMapState updates, while still normalizing localMapState offline', async () => {
+    const { doc } = makeLiveMapRoomDoc();
+    const normalizeSpy = vi.mocked(normalizeRoomMapState);
+
+    useRoomStore.setState({
+      status: 'connected',
+      roomCode: doc.roomCode,
+      role: 'master',
+      playerId: 'host-1',
+      roomDoc: doc,
+      isOnline: true,
+    });
+
+    normalizeSpy.mockClear();
+    await act(async () => {
+      root = createRoot(dom.container as unknown as HTMLElement);
+      root.render(<MapTab data={MINIMAL_GAME_DATA} />);
+    });
+    expect(normalizeSpy).not.toHaveBeenCalled();
+
+    // Update live roomMapState -> still 0 calls to normalizeRoomMapState
+    const nextRaw = structuredClone(doc);
+    nextRaw.updatedAt = doc.updatedAt + 1000;
+    nextRaw.mapState!.updatedAt = doc.updatedAt + 1000;
+    nextRaw.mapState!.maps[0]!.fogCells = ['0_0'];
+    const reconciled = reconcileRoomDocument(doc, nextRaw)!;
+
+    await act(async () => {
+      useRoomStore.setState({ roomDoc: reconciled });
+    });
+    expect(normalizeSpy).not.toHaveBeenCalled();
+
+    // Switch to offline localMapState -> normalizeRoomMapState IS called
+    await act(async () => {
+      useGameStore.setState({ mapState: createDefaultRoomMapState(3000) });
+      useRoomStore.setState({
+        status: 'disconnected',
+        roomCode: null,
+        role: null,
+        roomDoc: null,
+      });
+    });
+    expect(normalizeSpy).toHaveBeenCalled();
   });
 });

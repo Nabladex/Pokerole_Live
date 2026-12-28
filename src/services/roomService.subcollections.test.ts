@@ -654,6 +654,114 @@ describe('Player subcollection isolation & mediated room intents', () => {
     expect(received[0]['player-1'].trainerName).toBe('Ash');
   });
 
+  it('subscribeToRoomPlayers incrementally updates via docChanges(), normalizing only changed docs and preserving unchanged references', () => {
+    const baseRoom = makeRoom();
+    const makePlayerData = (idx: number, money: number): RoomPlayerEntry => ({
+      ...structuredClone(baseRoom.players['player-1']),
+      playerId: `player-${idx}`,
+      authUid: `uid-player-${idx}`,
+      trainerName: `Trainer ${idx}`,
+      money,
+      updatedAt: 1000 + idx,
+      lastPatchId: `patch-${idx}-${money}`,
+    });
+
+    const dataCallCounts: Record<string, number> = {};
+    const makeDocSnap = (id: string, entry: RoomPlayerEntry) => ({
+      id,
+      data: () => {
+        dataCallCounts[id] = (dataCallCounts[id] ?? 0) + 1;
+        return entry;
+      },
+    });
+
+    let emitSnapshot: ((snap: unknown) => void) | null = null;
+    firestoreMocks.onSnapshot.mockImplementationOnce(
+      (_ref: unknown, opts: unknown, onNext: (snap: unknown) => void) => {
+        expect(opts).toEqual({ includeMetadataChanges: true });
+        emitSnapshot = onNext;
+        return vi.fn();
+      },
+    );
+
+    const events: Array<{
+      players: Record<string, RoomPlayerEntry>;
+      playerIds: string[];
+      fromCache: boolean;
+      hasPendingWrites: boolean;
+    }> = [];
+
+    subscribeToRoomPlayers(
+      'SUBC-1001',
+      (evt) => events.push(evt),
+      vi.fn(),
+    );
+
+    expect(emitSnapshot).not.toBeNull();
+
+    // 1. Initial 6-player snapshot
+    const initialDocs = Array.from({ length: 6 }, (_, i) =>
+      makeDocSnap(`player-${i + 1}`, makePlayerData(i + 1, 100 * (i + 1))),
+    );
+    emitSnapshot!({
+      docs: initialDocs,
+      docChanges: () => initialDocs.map((doc) => ({ type: 'added', doc })),
+      metadata: { fromCache: false, hasPendingWrites: false },
+    });
+
+    expect(events).toHaveLength(1);
+    expect(events[0]!.playerIds).toHaveLength(6);
+    for (let i = 1; i <= 6; i += 1) {
+      expect(dataCallCounts[`player-${i}`]).toBe(1);
+    }
+
+    // 2. Modify only player-3: only player-3's doc.data() is read & re-normalized
+    const updatedP3Doc = makeDocSnap('player-3', makePlayerData(3, 999));
+    emitSnapshot!({
+      docs: initialDocs.map((d) => (d.id === 'player-3' ? updatedP3Doc : d)),
+      docChanges: () => [{ type: 'modified', doc: updatedP3Doc }],
+      metadata: { fromCache: false, hasPendingWrites: true },
+    });
+
+    expect(events).toHaveLength(2);
+    expect(events[1]!.hasPendingWrites).toBe(true);
+    expect(events[1]!.players['player-3']!.money).toBe(999);
+    expect(events[1]!.players['player-3']).not.toBe(events[0]!.players['player-3']);
+    for (const unchangedId of ['player-1', 'player-2', 'player-4', 'player-5', 'player-6']) {
+      expect(events[1]!.players[unchangedId]).toBe(events[0]!.players[unchangedId]);
+      expect(dataCallCounts[unchangedId]).toBe(1);
+    }
+    expect(dataCallCounts['player-3']).toBe(2);
+
+    // 3. Metadata-only server ack echo (empty docChanges): zero doc reads, exact refs preserved
+    emitSnapshot!({
+      docs: initialDocs.map((d) => (d.id === 'player-3' ? updatedP3Doc : d)),
+      docChanges: () => [],
+      metadata: { fromCache: false, hasPendingWrites: false },
+    });
+
+    expect(events).toHaveLength(3);
+    expect(events[2]!.hasPendingWrites).toBe(false);
+    expect(events[2]!.fromCache).toBe(false);
+    expect(events[2]!.players).toBe(events[1]!.players);
+    expect(events[2]!.playerIds).toBe(events[1]!.playerIds);
+    expect(dataCallCounts['player-3']).toBe(2);
+
+    // 4. Remove player-6: only player-6 is deleted, remaining 5 keep exact references
+    emitSnapshot!({
+      docs: initialDocs.slice(0, 5),
+      docChanges: () => [{ type: 'removed', doc: initialDocs[5] }],
+      metadata: { fromCache: false, hasPendingWrites: false },
+    });
+
+    expect(events).toHaveLength(4);
+    expect(events[3]!.playerIds).toHaveLength(5);
+    expect(events[3]!.players['player-6']).toBeUndefined();
+    for (const keptId of ['player-1', 'player-2', 'player-3', 'player-4', 'player-5']) {
+      expect(events[3]!.players[keptId]).toBe(events[1]!.players[keptId]);
+    }
+  });
+
   it('migrateLegacyRoomPlayersToSubcollection migrates only missing players without overwriting existing subcollection docs', async () => {
     const room = makeRoom();
     const writtenPaths: string[] = [];

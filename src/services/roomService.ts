@@ -1936,25 +1936,62 @@ export function subscribeToRoomPlayers(
   onError: (err: unknown) => void,
 ): () => void {
   const colRef = getRoomPlayersCollectionRef(roomCode);
+  const cachedPlayers = new Map<string, RoomPlayerEntry>();
+  let cachedRecord: Record<string, RoomPlayerEntry> = {};
+  let cachedPlayerIds: string[] = [];
   return onSnapshot(
     colRef,
     { includeMetadataChanges: true },
     (querySnap) => {
-      const players: Record<string, RoomPlayerEntry> = {};
-      const playerIds: string[] = [];
-      for (const docSnap of querySnap.docs) {
-        const entry = extractSubcollectionPlayerEntry(
-          docSnap.data(),
-          docSnap.id,
-        );
-        if (entry) {
-          players[docSnap.id] = entry;
-          playerIds.push(docSnap.id);
+      let mutated = false;
+      if (typeof querySnap.docChanges === 'function') {
+        for (const change of querySnap.docChanges()) {
+          const docId = change.doc.id;
+          if (change.type === 'removed') {
+            if (cachedPlayers.delete(docId)) {
+              mutated = true;
+            }
+          } else {
+            const entry = extractSubcollectionPlayerEntry(
+              change.doc.data(),
+              docId,
+            );
+            if (entry) {
+              cachedPlayers.set(docId, entry);
+              mutated = true;
+            } else if (cachedPlayers.delete(docId)) {
+              mutated = true;
+            }
+          }
         }
+      } else {
+        cachedPlayers.clear();
+        for (const docSnap of querySnap.docs) {
+          const entry = extractSubcollectionPlayerEntry(
+            docSnap.data(),
+            docSnap.id,
+          );
+          if (entry) {
+            cachedPlayers.set(docSnap.id, entry);
+          }
+        }
+        mutated = true;
       }
+
+      if (mutated) {
+        const players: Record<string, RoomPlayerEntry> = {};
+        const playerIds: string[] = [];
+        for (const [docId, entry] of cachedPlayers.entries()) {
+          players[docId] = entry;
+          playerIds.push(docId);
+        }
+        cachedRecord = players;
+        cachedPlayerIds = playerIds;
+      }
+
       onData({
-        players,
-        playerIds,
+        players: cachedRecord,
+        playerIds: cachedPlayerIds,
         fromCache: querySnap.metadata.fromCache,
         hasPendingWrites: querySnap.metadata.hasPendingWrites,
       });

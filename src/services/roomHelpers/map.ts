@@ -2008,13 +2008,7 @@ export function splitMapStateForPersistence(
     ...normalized,
     maps: publicMaps,
   };
-  if (
-    !Object.prototype.hasOwnProperty.call(fullState, 'activeTurnTokenId') &&
-    'activeTurnTokenId' in publicMapState &&
-    publicMapState.activeTurnTokenId == null
-  ) {
-    delete publicMapState.activeTurnTokenId;
-  }
+  stripOmittedActiveTurn(fullState, publicMapState);
 
   const secrets: RoomMapSecretsDocument = {
     version: 1,
@@ -2027,6 +2021,18 @@ export function splitMapStateForPersistence(
     secrets,
     hasSecrets: Object.keys(secretsScenes).length > 0,
   };
+}
+
+function stripOmittedActiveTurn(
+  source: RoomMapState,
+  target: RoomMapState,
+): void {
+  if (
+    !Object.prototype.hasOwnProperty.call(source, 'activeTurnTokenId') &&
+    target.activeTurnTokenId == null
+  ) {
+    delete target.activeTurnTokenId;
+  }
 }
 
 /**
@@ -2045,67 +2051,50 @@ export function mergeMapStateWithSecrets(
   const normalizedSecrets = options?.alreadyNormalized
     ? (secrets ?? null)
     : normalizeRoomMapSecrets(secrets);
-  if (
-    !normalizedSecrets ||
-    Object.keys(normalizedSecrets.scenes).length === 0
-  ) {
+  if (!normalizedSecrets) {
     return normalizedPublic;
   }
 
+  let anySceneChanged = false;
   const mergedMaps: RoomMapScene[] = normalizedPublic.maps.map((scene) => {
-    const sceneSecrets = normalizedSecrets.scenes[scene.id];
-    if (!sceneSecrets) return scene;
+    const s = normalizedSecrets.scenes[scene.id];
+    if (!s) return scene;
 
-    const tokenIds = new Set<string>();
-    const mergedTokens: MapToken[] = [];
-    for (const token of scene.tokens) {
-      tokenIds.add(token.id);
-      mergedTokens.push(token);
-    }
-    if (sceneSecrets.hiddenTokens) {
-      for (const secretToken of Object.values(sceneSecrets.hiddenTokens)) {
-        if (!tokenIds.has(secretToken.id)) {
-          tokenIds.add(secretToken.id);
-          mergedTokens.push(secretToken);
-        }
+    let changed = false;
+    const tokenIds = new Set(scene.tokens.map((t) => t.id));
+    const tokens = [...scene.tokens];
+    for (const t of Object.values(s.hiddenTokens ?? {})) {
+      if (!tokenIds.has(t.id)) {
+        tokenIds.add(t.id);
+        tokens.push(t);
+        changed = true;
       }
     }
 
     const hotspotIds = new Set<string>();
-    const mergedHotspots: MapHotspot[] = [];
-    for (const hotspot of scene.hotspots) {
-      hotspotIds.add(hotspot.id);
-      const gmNotes = sceneSecrets.hotspotGmNotes?.[hotspot.id];
-      mergedHotspots.push(
-        gmNotes && !hotspot.gmNotes ? { ...hotspot, gmNotes } : hotspot,
-      );
-    }
-    if (sceneSecrets.hiddenHotspots) {
-      for (const secretHotspot of Object.values(sceneSecrets.hiddenHotspots)) {
-        if (!hotspotIds.has(secretHotspot.id)) {
-          hotspotIds.add(secretHotspot.id);
-          mergedHotspots.push(secretHotspot);
-        }
+    const hotspots: MapHotspot[] = scene.hotspots.map((h) => {
+      hotspotIds.add(h.id);
+      const gmNotes = s.hotspotGmNotes?.[h.id];
+      if (!gmNotes || h.gmNotes) return h;
+      changed = true;
+      return { ...h, gmNotes };
+    });
+    for (const h of Object.values(s.hiddenHotspots ?? {})) {
+      if (!hotspotIds.has(h.id)) {
+        hotspotIds.add(h.id);
+        hotspots.push(h);
+        changed = true;
       }
     }
 
-    return {
-      ...scene,
-      tokens: mergedTokens,
-      hotspots: mergedHotspots,
-    };
+    if (!changed) return scene;
+    anySceneChanged = true;
+    return { ...scene, tokens, hotspots };
   });
 
-  const merged: RoomMapState = {
-    ...normalizedPublic,
-    maps: mergedMaps,
-  };
-  if (
-    !Object.prototype.hasOwnProperty.call(publicState, 'activeTurnTokenId') &&
-    'activeTurnTokenId' in merged &&
-    merged.activeTurnTokenId == null
-  ) {
-    delete merged.activeTurnTokenId;
-  }
+  if (!anySceneChanged) return normalizedPublic;
+
+  const merged: RoomMapState = { ...normalizedPublic, maps: mergedMaps };
+  stripOmittedActiveTurn(publicState, merged);
   return merged;
 }
