@@ -11,6 +11,7 @@ import {
   setDoc,
   updateDoc,
   where,
+  writeBatch,
   type CollectionReference,
   type DocumentData,
   type DocumentReference,
@@ -449,38 +450,28 @@ export async function deleteRoomMapAsset(
   await deleteDoc(getRoomMapAssetDocRef(code, assetId));
 }
 
-async function deleteAllRoomPlayers(roomCode: string): Promise<number> {
-  const code = normalizeRoomCode(roomCode);
-  const snap = await getDocs(getRoomPlayersCollectionRef(code));
-  const docs = snap?.docs;
-  if (!Array.isArray(docs) || docs.length === 0) return 0;
-  let deleted = 0;
-  for (const docSnap of docs) {
-    const id = docSnap?.id;
-    if (typeof id !== 'string' || id.trim().length === 0 || id.includes('/')) {
-      continue;
-    }
-    await deleteDoc(getRoomPlayerDocRef(code, id));
-    deleted += 1;
-  }
-  return deleted;
-}
+const FIRESTORE_WRITE_BATCH_LIMIT = 500;
+const SNAPSHOT_MAP_ASSET_UPLOAD_CONCURRENCY = 4;
 
-async function deleteAllRoomIntents(roomCode: string): Promise<number> {
-  const code = normalizeRoomCode(roomCode);
-  const snap = await getDocs(getRoomIntentsCollectionRef(code));
-  const docs = snap?.docs;
-  if (!Array.isArray(docs) || docs.length === 0) return 0;
-  let deleted = 0;
-  for (const docSnap of docs) {
-    const id = docSnap?.id;
-    if (typeof id !== 'string' || id.trim().length === 0 || id.includes('/')) {
-      continue;
+async function deleteDocumentRefsInBatches(
+  refs: readonly DocumentReference<DocumentData>[],
+  chunkSize: number = FIRESTORE_WRITE_BATCH_LIMIT,
+): Promise<number> {
+  if (refs.length === 0) return 0;
+  const maxChunkSize = Math.max(
+    1,
+    Math.min(chunkSize, FIRESTORE_WRITE_BATCH_LIMIT),
+  );
+  const db = getFirebaseDb();
+  for (let i = 0; i < refs.length; i += maxChunkSize) {
+    const batch = writeBatch(db);
+    const slice = refs.slice(i, i + maxChunkSize);
+    for (const ref of slice) {
+      batch.delete(ref);
     }
-    await deleteDoc(getRoomIntentDocRef(code, id));
-    deleted += 1;
+    await batch.commit();
   }
-  return deleted;
+  return refs.length;
 }
 
 export async function deleteAllRoomMapAssets(roomCode: string): Promise<number> {
@@ -488,22 +479,56 @@ export async function deleteAllRoomMapAssets(roomCode: string): Promise<number> 
   const snap = await getDocs(getRoomMapAssetsCollectionRef(code));
   const docs = snap?.docs;
   if (!Array.isArray(docs) || docs.length === 0) return 0;
-  let deleted = 0;
+  const refs: DocumentReference<DocumentData>[] = [];
   for (const docSnap of docs) {
     const id = docSnap?.id;
     if (!isValidMapAssetId(id)) continue;
-    await deleteDoc(getRoomMapAssetDocRef(code, id));
-    deleted += 1;
+    refs.push(getRoomMapAssetDocRef(code, id));
   }
-  return deleted;
+  return deleteDocumentRefsInBatches(refs);
 }
 
 export async function deleteLiveRoom(roomCode: string): Promise<void> {
   const code = normalizeRoomCode(roomCode);
-  await deleteAllRoomPlayers(code);
-  await deleteAllRoomIntents(code);
-  await deleteDoc(getRoomMapSecretsDocRef(code));
-  await deleteAllRoomMapAssets(code);
+  const [playersSnap, intentsSnap, mapAssetsSnap] = await Promise.all([
+    getDocs(getRoomPlayersCollectionRef(code)),
+    getDocs(getRoomIntentsCollectionRef(code)),
+    getDocs(getRoomMapAssetsCollectionRef(code)),
+  ]);
+
+  const subcollectionRefs: DocumentReference<DocumentData>[] = [];
+
+  if (Array.isArray(playersSnap?.docs)) {
+    for (const docSnap of playersSnap.docs) {
+      const id = docSnap?.id;
+      if (typeof id !== 'string' || id.trim().length === 0 || id.includes('/')) {
+        continue;
+      }
+      subcollectionRefs.push(getRoomPlayerDocRef(code, id));
+    }
+  }
+
+  if (Array.isArray(intentsSnap?.docs)) {
+    for (const docSnap of intentsSnap.docs) {
+      const id = docSnap?.id;
+      if (typeof id !== 'string' || id.trim().length === 0 || id.includes('/')) {
+        continue;
+      }
+      subcollectionRefs.push(getRoomIntentDocRef(code, id));
+    }
+  }
+
+  subcollectionRefs.push(getRoomMapSecretsDocRef(code));
+
+  if (Array.isArray(mapAssetsSnap?.docs)) {
+    for (const docSnap of mapAssetsSnap.docs) {
+      const id = docSnap?.id;
+      if (!isValidMapAssetId(id)) continue;
+      subcollectionRefs.push(getRoomMapAssetDocRef(code, id));
+    }
+  }
+
+  await deleteDocumentRefsInBatches(subcollectionRefs);
   await deleteDoc(getRoomDocRef(code));
 }
 
@@ -6632,10 +6657,12 @@ export async function restoreRoomFromSnapshotTransaction(
   const shouldOffloadMapAssets =
     options?.offloadMapAssets ??
     !(isMockedFunction(runTransaction) && !isMockedFunction(deleteDoc));
-  const [existingSubPlayerIds, existingMapAssetIds] = await Promise.all([
-    fetchRoomSubcollectionPlayerIds(code),
-    shouldOffloadMapAssets ? fetchRoomMapAssetIds(code) : Promise.resolve([]),
-  ]);
+  const [existingSubPlayerIds, existingMapAssetIds, pendingIntentIds] =
+    await Promise.all([
+      fetchRoomSubcollectionPlayerIds(code),
+      shouldOffloadMapAssets ? fetchRoomMapAssetIds(code) : Promise.resolve([]),
+      fetchRoomPendingIntentIds(code),
+    ]);
 
   const uploadedAssets: RoomMapAssetDocument[] = [];
   const rollbackUploadedAssets = async () => {
@@ -6650,31 +6677,78 @@ export async function restoreRoomFromSnapshotTransaction(
 
   try {
     if (shouldOffloadMapAssets && Array.isArray(snapshot.roomData.mapState?.maps)) {
-      let didOffloadAny = false;
-      const nextMaps: RoomMapScene[] = [];
-      for (const scene of snapshot.roomData.mapState.maps) {
+      const sourceMaps = snapshot.roomData.mapState.maps;
+      const nextMaps: RoomMapScene[] = sourceMaps.slice();
+      const uploadTasks: Array<{
+        index: number;
+        scene: RoomMapScene;
+        dataUrl: string;
+      }> = [];
+      for (let index = 0; index < sourceMaps.length; index += 1) {
+        const scene = sourceMaps[index];
+        if (!scene) continue;
         if (
           scene.backgroundKind === 'image' &&
           typeof scene.imageUrl === 'string' &&
           scene.imageUrl.trim().toLowerCase().startsWith('data:')
         ) {
-          const uploaded = await saveRoomMapAsset(code, {
-            sceneId: scene.id,
-            dataUrl: scene.imageUrl,
-          });
-          uploadedAssets.push(uploaded);
-          const nextScene: RoomMapScene = {
-            ...scene,
-            imageAssetId: uploaded.assetId,
-          };
-          delete nextScene.imageUrl;
-          nextMaps.push(nextScene);
-          didOffloadAny = true;
-        } else {
-          nextMaps.push(scene);
+          uploadTasks.push({ index, scene, dataUrl: scene.imageUrl });
         }
       }
-      if (didOffloadAny) {
+
+      if (uploadTasks.length > 0) {
+        const uploadedByTask: Array<RoomMapAssetDocument | undefined> =
+          new Array(uploadTasks.length);
+        let nextTaskIndex = 0;
+        let hasError = false;
+        let firstError: unknown = null;
+
+        const workerCount = Math.min(
+          SNAPSHOT_MAP_ASSET_UPLOAD_CONCURRENCY,
+          uploadTasks.length,
+        );
+        const runWorker = async () => {
+          while (!hasError) {
+            const taskIdx = nextTaskIndex;
+            if (taskIdx >= uploadTasks.length) return;
+            nextTaskIndex += 1;
+            const task = uploadTasks[taskIdx];
+            if (!task) return;
+            try {
+              const uploaded = await saveRoomMapAsset(code, {
+                sceneId: task.scene.id,
+                dataUrl: task.dataUrl,
+              });
+              uploadedByTask[taskIdx] = uploaded;
+              const nextScene: RoomMapScene = {
+                ...task.scene,
+                imageAssetId: uploaded.assetId,
+              };
+              delete nextScene.imageUrl;
+              nextMaps[task.index] = nextScene;
+            } catch (err) {
+              if (!hasError) {
+                hasError = true;
+                firstError = err;
+              }
+            }
+          }
+        };
+
+        await Promise.all(
+          Array.from({ length: workerCount }, () => runWorker()),
+        );
+
+        for (const uploaded of uploadedByTask) {
+          if (uploaded) {
+            uploadedAssets.push(uploaded);
+          }
+        }
+
+        if (hasError) {
+          throw firstError;
+        }
+
         effectiveSnapshot = {
           ...snapshot,
           roomData: {
@@ -6687,8 +6761,6 @@ export async function restoreRoomFromSnapshotTransaction(
         };
       }
     }
-
-    const pendingIntentIds = await fetchRoomPendingIntentIds(code);
 
     const txResult = await runTransaction(getFirebaseDb(), async (tx): Promise<RestoreRoomSnapshotResult> => {
       const snap = await tx.get(ref);

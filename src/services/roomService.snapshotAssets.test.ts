@@ -32,6 +32,7 @@ vi.mock('firebase/firestore', () => ({
   setDoc: firestoreMocks.setDoc,
   updateDoc: vi.fn(),
   where: vi.fn(),
+  writeBatch: vi.fn(),
 }));
 
 vi.mock('./firebase', () => ({
@@ -336,7 +337,7 @@ describe('restoreRoomFromSnapshotTransaction — map asset offloading & cleanup'
     expect(storedMapAssets.size).toBe(0);
   });
 
-  it('defers fetchRoomPendingIntentIds until after map asset uploads finish and returns commit metadata with deleted intent IDs', async () => {
+  it('fetches players, mapAssets, and pending intents in parallel before map asset uploads and returns commit metadata with deleted intent IDs', async () => {
     const pendingIntents = new Map<string, Record<string, unknown>>([
       [
         'int-before-upload',
@@ -352,6 +353,11 @@ describe('restoreRoomFromSnapshotTransaction — map asset offloading & cleanup'
     ]);
     const timeline: string[] = [];
     const deletedPaths: string[] = [];
+    const startedPreReads = new Set<string>();
+    let releasePreReads: (() => void) | null = null;
+    const allPreReadsStarted = new Promise<void>((resolve) => {
+      releasePreReads = resolve;
+    });
 
     firestoreMocks.setDoc.mockImplementation(
       async (ref: unknown, data: RoomMapAssetDocument) => {
@@ -360,23 +366,29 @@ describe('restoreRoomFromSnapshotTransaction — map asset offloading & cleanup'
         if (match) {
           timeline.push(`upload:${data.sceneId}`);
           storedMapAssets.set(match[1], structuredClone(data));
-          // Simulate a player submitting a new intent while map assets are uploading
-          pendingIntents.set('int-during-upload', {
-            id: 'int-during-upload',
-            kind: 'map_ping',
-            playerId: 'player-1',
-            authUid: 'uid-p1',
-            status: 'pending',
-            createdAt: 2000,
-          });
         }
       },
     );
 
     firestoreMocks.getDocs.mockImplementation(async (ref: unknown) => {
       const path = getDocPath(ref);
+      const bucket = path.endsWith('/players')
+        ? 'players'
+        : path.endsWith('/mapAssets')
+          ? 'mapAssets'
+          : path.endsWith('/intents')
+            ? 'intents'
+            : null;
+      if (bucket) {
+        timeline.push(`fetch-start:${bucket}`);
+        startedPreReads.add(bucket);
+        if (startedPreReads.size === 3) {
+          releasePreReads?.();
+        }
+        // Only resolves once all 3 pre-reads have been initiated concurrently
+        await allPreReadsStarted;
+      }
       if (path === `rooms/${roomCode}/mapAssets`) {
-        timeline.push('fetch:mapAssets');
         return {
           docs: Array.from(storedMapAssets.entries()).map(([id, data]) => ({
             id,
@@ -385,7 +397,6 @@ describe('restoreRoomFromSnapshotTransaction — map asset offloading & cleanup'
         };
       }
       if (path === `rooms/${roomCode}/intents`) {
-        timeline.push('fetch:intents');
         return {
           docs: Array.from(pendingIntents.entries()).map(([id, data]) => ({
             id,
@@ -431,22 +442,153 @@ describe('restoreRoomFromSnapshotTransaction — map asset offloading & cleanup'
 
     expect(res.ok).toBe(true);
     expect(res.committed).toBe(true);
-    expect(res.deletedIntentIds).toEqual([
-      'int-before-upload',
-      'int-during-upload',
-    ]);
-    expect(onTransactionCommitted).toHaveBeenCalledWith([
-      'int-before-upload',
-      'int-during-upload',
-    ]);
+    expect(res.deletedIntentIds).toEqual(['int-before-upload']);
+    expect(onTransactionCommitted).toHaveBeenCalledWith(['int-before-upload']);
     expect(deletedPaths).toContain(`rooms/${roomCode}/intents/int-before-upload`);
-    expect(deletedPaths).toContain(`rooms/${roomCode}/intents/int-during-upload`);
-    expect(timeline.indexOf('upload:scene-upload')).toBeLessThan(
-      timeline.indexOf('fetch:intents'),
+    expect(startedPreReads.size).toBe(3);
+    const uploadIdx = timeline.indexOf('upload:scene-upload');
+    expect(timeline.indexOf('fetch-start:players')).toBeLessThan(uploadIdx);
+    expect(timeline.indexOf('fetch-start:mapAssets')).toBeLessThan(uploadIdx);
+    expect(timeline.indexOf('fetch-start:intents')).toBeLessThan(uploadIdx);
+    expect(uploadIdx).toBeLessThan(timeline.indexOf('runTransaction'));
+  });
+
+  it('uploads multiple inline map images concurrently up to limit 4 while preserving deterministic scene and asset order', async () => {
+    const sceneCount = 10;
+    const dataUrls = Array.from(
+      { length: sceneCount },
+      (_, idx) => `data:image/png;base64,${String.fromCharCode(65 + idx).repeat(16)}`,
     );
-    expect(timeline.indexOf('fetch:intents')).toBeLessThan(
-      timeline.indexOf('runTransaction'),
+    const scenes: RoomMapScene[] = [];
+    for (let idx = 0; idx < sceneCount; idx += 1) {
+      scenes.push(makeImageScene(`scene-${idx}`, `Scena ${idx}`, dataUrls[idx]));
+      if (idx === 4) {
+        // Interleave a non-inline scene to verify index alignment
+        scenes.push(makeImageScene('scene-existing-ref', 'Existing', undefined, 'asset-keep-ref'));
+      }
+    }
+
+    let inFlight = 0;
+    let maxInFlight = 0;
+    let waves = 0;
+    const pendingWaveResolvers: Array<{ sceneIdx: number; resolve: () => void }> = [];
+
+    const flushWaveWhenReady = (expectedBatchSize: number) => {
+      if (pendingWaveResolvers.length < expectedBatchSize) return;
+      waves += 1;
+      const batch = pendingWaveResolvers.splice(0, expectedBatchSize);
+      // Resolve in reverse order to prove deterministic output ordering does not depend on completion order
+      for (const item of batch.reverse()) {
+        item.resolve();
+      }
+    };
+
+    let startedUploads = 0;
+    firestoreMocks.setDoc.mockImplementation(
+      async (ref: unknown, data: RoomMapAssetDocument) => {
+        const path = getDocPath(ref);
+        const match = path.match(/^rooms\/[^/]+\/mapAssets\/([^/]+)$/);
+        if (!match) return;
+        const sceneIdx = Number(data.sceneId.replace('scene-', ''));
+        inFlight += 1;
+        maxInFlight = Math.max(maxInFlight, inFlight);
+        startedUploads += 1;
+        const remainingBeforeWave = sceneCount - (startedUploads - pendingWaveResolvers.length - 1);
+        const expectedWaveSize = Math.min(4, remainingBeforeWave);
+
+        await new Promise<void>((resolve) => {
+          pendingWaveResolvers.push({ sceneIdx, resolve });
+          flushWaveWhenReady(expectedWaveSize);
+        });
+
+        storedMapAssets.set(match[1], structuredClone(data));
+        inFlight -= 1;
+      },
     );
+
+    const onAssetsUploaded = vi.fn();
+    const snapshot = makeSnapshot(baseDoc, scenes);
+    const res = await restoreRoomFromSnapshotTransaction(roomCode, snapshot, {
+      onAssetsUploaded,
+    });
+
+    expect(res.ok).toBe(true);
+    expect(maxInFlight).toBe(4);
+    expect(waves).toBe(3); // ceil(10 / 4) = 3 waves instead of 10 serial round-trips
+    expect(onAssetsUploaded).toHaveBeenCalledTimes(1);
+
+    const uploadedAssets = onAssetsUploaded.mock.calls[0][0] as RoomMapAssetDocument[];
+    expect(uploadedAssets).toHaveLength(sceneCount);
+    expect(uploadedAssets.map((a) => a.sceneId)).toEqual(
+      Array.from({ length: sceneCount }, (_, idx) => `scene-${idx}`),
+    );
+    expect(uploadedAssets.map((a) => a.dataUrl)).toEqual(dataUrls);
+
+    expect(writtenRootDoc).not.toBeNull();
+    if (!writtenRootDoc) return;
+    const writtenMaps = (writtenRootDoc.mapState as { maps: RoomMapScene[] }).maps;
+    expect(writtenMaps.map((m) => m.id)).toEqual(scenes.map((s) => s.id));
+    expect(writtenMaps[5].id).toBe('scene-existing-ref');
+    expect(writtenMaps[5].imageAssetId).toBe('asset-keep-ref');
+    for (let idx = 0; idx < sceneCount; idx += 1) {
+      const targetMapIdx = idx <= 4 ? idx : idx + 1;
+      expect(writtenMaps[targetMapIdx].imageAssetId).toBe(uploadedAssets[idx].assetId);
+      expect(writtenMaps[targetMapIdx].imageUrl).toBeUndefined();
+    }
+  });
+
+  it('waits for in-flight sibling uploads and rolls back all completed uploads when one concurrent upload fails', async () => {
+    const scenes = Array.from({ length: 6 }, (_, idx) =>
+      makeImageScene(
+        `scene-fail-${idx}`,
+        `Scena ${idx}`,
+        `data:image/png;base64,${String.fromCharCode(65 + idx).repeat(16)}`,
+      ),
+    );
+
+    const startedSceneIds: string[] = [];
+    const pendingSuccessResolvers: Array<() => void> = [];
+
+    firestoreMocks.setDoc.mockImplementation(
+      async (ref: unknown, data: RoomMapAssetDocument) => {
+        const path = getDocPath(ref);
+        const match = path.match(/^rooms\/[^/]+\/mapAssets\/([^/]+)$/);
+        if (!match) return;
+        startedSceneIds.push(data.sceneId);
+        if (data.sceneId === 'scene-fail-1') {
+          // Reject immediately while sibling uploads 0, 2, 3 are still in flight
+          queueMicrotask(() => {
+            while (pendingSuccessResolvers.length > 0) {
+              pendingSuccessResolvers.shift()?.();
+            }
+          });
+          throw new Error('Concurrent asset upload failed');
+        }
+        await new Promise<void>((resolve) => {
+          pendingSuccessResolvers.push(resolve);
+          if (startedSceneIds.includes('scene-fail-1')) {
+            queueMicrotask(() => {
+              while (pendingSuccessResolvers.length > 0) {
+                pendingSuccessResolvers.shift()?.();
+              }
+            });
+          }
+        });
+        storedMapAssets.set(match[1], structuredClone(data));
+      },
+    );
+
+    const snapshot = makeSnapshot(baseDoc, scenes);
+    await expect(
+      restoreRoomFromSnapshotTransaction(roomCode, snapshot),
+    ).rejects.toThrow('Concurrent asset upload failed');
+
+    expect(firestoreMocks.runTransaction).not.toHaveBeenCalled();
+    // All 3 sibling uploads that completed in the first wave must have been rolled back
+    expect(storedMapAssets.size).toBe(0);
+    expect(firestoreMocks.deleteDoc).toHaveBeenCalledTimes(3);
+    // Remaining queued scenes beyond the first wave should not start after failure
+    expect(startedSceneIds.length).toBeLessThanOrEqual(4);
   });
 
   it('returns committed: false and empty deletedIntentIds when transaction aborts', async () => {
