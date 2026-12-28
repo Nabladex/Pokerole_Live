@@ -1015,7 +1015,7 @@ export function PlayerSummarySheet({
                         })
                       }
                       title={`Tira prova: ${attrLabel}`}
-                      className="pr-attr-bar group flex w-full cursor-pointer items-center justify-between gap-2 px-3 py-2 text-left shadow-2xs transition-all hover:brightness-110 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#F9EAC7]"
+                      className="pr-attr-bar group flex w-full cursor-pointer items-center justify-between gap-2 px-3 py-2 text-left shadow-2xs transition-all focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#F9EAC7]"
                     >
                       {barContent}
                     </button>
@@ -1295,7 +1295,7 @@ export function PlayerSummarySheet({
                       })
                     }
                     title={`Tira prova: ${socialLabel}`}
-                    className="pr-social-bar group flex w-full cursor-pointer items-center justify-between gap-2 px-3 py-1.5 text-left shadow-2xs transition-all hover:brightness-110 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#F9EAC7]"
+                    className="pr-social-bar group flex w-full cursor-pointer items-center justify-between gap-2 px-3 py-1.5 text-left shadow-2xs transition-all hover:brightness-110"
                   >
                     {socialContent}
                   </button>

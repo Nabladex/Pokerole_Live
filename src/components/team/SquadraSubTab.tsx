@@ -137,7 +137,7 @@ export function SquadraSubTab({
               type="button"
               onClick={() => setTrainerDialogOpen(true)}
               title={`Apri scheda Allenatore ${trainerName}`}
-              className="group flex w-full cursor-pointer items-center gap-3 rounded-xl border border-[var(--pr-border-strong)] bg-[var(--pr-surface)] px-3.5 py-2.5 text-left shadow-xs transition-all hover:border-[#B82525]/60 hover:bg-[var(--pr-surface-hover)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#B82525]"
+              className="group flex w-full cursor-pointer items-center gap-3 rounded-xl border border-[var(--pr-border-strong)] bg-[var(--pr-surface)] px-3.5 py-2.5 text-left shadow-xs transition-all hover:border-[#B82525]/60 hover:bg-[var(--pr-surface-hover)]"
             >
               <div
                 className="relative flex h-14 w-14 shrink-0 items-center justify-center rounded-xl border-2 border-[#3C3C3B] bg-[var(--pr-surface-alt)] text-[var(--pr-text-muted)] shadow-inner"
