@@ -256,7 +256,8 @@
     ],
     "target": "self",
     "effectIt": "Su Sé Stesso. Cura di 1 PS l'Utilizzatore alla fine di ogni Round. Consuma 1 Punto Volontà. Dura per l'Intera Scena.",
-    "flavorIt": "Il Pokémon si ricopre di acqua dolce."
+    "flavorIt": "Il Pokémon si ricopre di acqua dolce.",
+    "costsWillPoint": true
   },
   {
     "id": "acquapatto",
@@ -681,7 +682,8 @@
     "lowAccuracy": 1,
     "isRanged": true,
     "effectIt": "Bersaglio Singolo. Bassa Precisione 1. Questa Mossa è sempre considerata Brutto Colpo e ottiene il Bonus da esso.",
-    "flavorIt": "Il Pokémon individua le parti più esposte dell'avversario e vi scaglia contro un soffio gelido. L'improvviso brivido attraversa la schiena dell'avversario."
+    "flavorIt": "Il Pokémon individua le parti più esposte dell'avversario e vi scaglia contro un soffio gelido. L'improvviso brivido attraversa la schiena dell'avversario.",
+    "alwaysCritical": true
   },
   {
     "id": "alleggerimento",
@@ -714,7 +716,7 @@
         "delta": 2
       }
     ],
-    "effectIt": "Su Sé Stesso. Infliggi 2 Danni all'Utilizzatore. Forza Aumenta di 2 la Forza, Destrezza e Speciale dell'Utilizzatore.",
+    "effectIt": "Su Sé Stesso. Infliggi 2 Danni all'Utilizzatore. Aumenta di 2 la Forza, Destrezza e Speciale dell'Utilizzatore.",
     "flavorIt": "Il Pokémon rifila il proprio corpo per affilarne gli spigoli e conferirgli una forma più idrodinamica."
   },
   {
@@ -885,7 +887,7 @@
       "nature"
     ],
     "target": "battlefield",
-    "effectIt": "Bersaglia il Campo di Lotta. Aumenta di 1 la Forza e lo Speciale Speciale di Tutti i Pokémon di Tipo Erba.",
+    "effectIt": "Bersaglia il Campo di Lotta. Aumenta di 1 la Forza e lo Speciale di Tutti i Pokémon di Tipo Erba.",
     "flavorIt": "Il Pokémon scava il terreno sul campo di battaglia per ammorbidirlo e renderlo ideale per il raccolto."
   },
   {
@@ -1584,7 +1586,19 @@
     ],
     "target": "self",
     "effectIt": "Su Sé Stesso. Aumenta di 1 la Difese e la Difesa Speciale dell'Utilizzatore. Rimuove 1 Successo da tutti i Tiri di Precisione dell'Avversario che bersagliano l'Utilizzatore.",
-    "flavorIt": "L'Utilizzatore usa una parte robusta del proprio corpo come riparo. Per gli avversari è difficile trovare un varco."
+    "flavorIt": "L'Utilizzatore usa una parte robusta del proprio corpo come riparo. Per gli avversari è difficile trovare un varco.",
+    "statChanges": [
+      {
+        "target": "self",
+        "stat": "spDefense",
+        "delta": 1
+      },
+      {
+        "target": "self",
+        "stat": "defense",
+        "delta": 1
+      }
+    ]
   },
   {
     "id": "barriera",
@@ -2587,8 +2601,8 @@
       "nature"
     ],
     "target": "battlefield",
-    "effectIt": "Bersaglia il Campo di Lotta. Tutti i Problemi e Condizioni di Stato Stato sono curati e non possono più essere inflitte. Le Mosse di Tipo Drago Fisiche e Speciali hanno Potenza 0. Durata 4 Round. Duration 4 Rounds.",
-    "flavorIt": "The battlefield is shrouded by a pink mist that feels protective and soothing. This mist is able to render even the fiercest beasts into calm."
+    "effectIt": "Bersaglia il Campo di Lotta. Tutti i Problemi e Condizioni di Stato sono curati e non possono più essere inflitte. Le Mosse di Tipo Drago Fisiche e Speciali hanno Potenza 0. Durata 4 Round.",
+    "flavorIt": "Il campo di battaglia è avvolto da una nebbia rosa protettiva e rasserenante, capace di calmare persino le bestie più feroci."
   },
   {
     "id": "campo-psichico",
@@ -2604,7 +2618,7 @@
       "nature"
     ],
     "target": "battlefield",
-    "effectIt": "Bersaglia il Campo di Lotta. Aggiungi 1 Dado Extra di Danno a tutte le Reazione Reazione Mosse Fisiche & Speciali di Tipo Psico. I Pokémon senza immunità alla Terra non possono utilizzare Mosse con Reazione o Rezione Tardiva. Durata 4 Round.Reaction. Duration 4 Rounds. L'intero campo di battaglia è investito da fluttuazioni psichiche. La testa di ognuno ronza, i pensieri diventano lenti e ogni mossa richiede uno sforzo maggiore del necessario."
+    "effectIt": "Bersaglia il Campo di Lotta. Aggiungi 1 Dado Extra di Danno a tutte le Mosse Fisiche & Speciali di Tipo Psico. I Pokémon senza immunità alla Terra non possono utilizzare Mosse con Reazione o Rezione Tardiva. Durata 4 Round. L'intero campo di battaglia è investito da fluttuazioni psichiche. La testa di ognuno ronza, i pensieri diventano lenti e ogni mossa richiede uno sforzo maggiore del necessario."
   },
   {
     "id": "campopulsar",
@@ -3860,7 +3874,14 @@
     ],
     "target": "area",
     "isRanged": true,
-    "effectIt": "Mossa ad Area. Riduce di 2 lo Speciale dell'Utilizzatore. Alla fine della Lotta, l'Utilizzatore e l'Allenatore di ogni Pokémon colpito dalla Mossa ricevono Denaro a seconda del proprio Rango: Iniziale o Principiante - 100 Standard - 250 Avanzato o Esperto - 500 Asso o più - 1000 Il Pokémon evoca una pioggia d'oro dal cielo. Tutti i Pokémon avidi che si gettano sulle monete finiscono nel raggio d'azione di un'esplosione di luce dorata. Ne è valsa la pena!"
+    "effectIt": "Mossa ad Area. Riduce di 2 lo Speciale dell'Utilizzatore. Alla fine della Lotta, l'Utilizzatore e l'Allenatore di ogni Pokémon colpito dalla Mossa ricevono Denaro a seconda del proprio Rango: Iniziale o Principiante - 100 Standard - 250 Avanzato o Esperto - 500 Asso o più - 1000 Il Pokémon evoca una pioggia d'oro dal cielo. Tutti i Pokémon avidi che si gettano sulle monete finiscono nel raggio d'azione di un'esplosione di luce dorata. Ne è valsa la pena!",
+    "statChanges": [
+      {
+        "target": "self",
+        "stat": "special",
+        "delta": -2
+      }
+    ]
   },
   {
     "id": "corteo-spettrale",
@@ -4915,7 +4936,7 @@
         "delta": 1
       }
     ],
-    "effectIt": "Su Sé Stesso. L'Utilizzatore infligge Dadi Offensivi a se Speciale stesso pari a Metà dei propri PS Totali, arrotondati per difetto. Aumenta di 1 la Forza, Destrezza, Speciale, Difesa e Difesa Speciale dell'Utilizzatore. Il Pokémon scuote le proprie scaglie per affilarle, fare la muta e riordinarle. È un processo un po' brusco, ma alla fine il Pokémon si sente più concentrato per la battaglia.",
+    "effectIt": "Su Sé Stesso. L'Utilizzatore infligge Dadi Offensivi a se stesso pari a Metà dei propri PS Totali, arrotondati per difetto. Aumenta di 1 la Forza, Destrezza, Speciale, Difesa e Difesa Speciale dell'Utilizzatore. Il Pokémon scuote le proprie scaglie per affilarle, fare la muta e riordinarle. È un processo un po' brusco, ma alla fine il Pokémon si sente più concentrato per la battaglia.",
     "isSound": true
   },
   {
@@ -5281,7 +5302,7 @@
         "status": "paralysis"
       }
     ],
-    "effectIt": "Bersaglio Singolo. Bassa Precisione 1. Mossa Caricata. A Distanza. Danno Letale. Mossa Esclusiva. Tira 3 Dadi Opportunità per Paralizzare il Bersaglio.the Target. L'Utilizzatore si ricopre di ghiaccio, per poi liberarsene con un'esplosione devastante. Schegge di ghiaccio e fiammate si disperdono su tutto il campo di battaglia."
+    "effectIt": "Bersaglio Singolo. Bassa Precisione 1. Mossa Caricata. A Distanza. Danno Letale. Mossa Esclusiva. Tira 3 Dadi Opportunità per Paralizzare il Bersaglio. L'Utilizzatore si ricopre di ghiaccio, per poi liberarsene con un'esplosione devastante. Schegge di ghiaccio e fiammate si disperdono su tutto il campo di battaglia."
   },
   {
     "id": "elettroimpennata",
@@ -5370,7 +5391,14 @@
     "isRanged": true,
     "isLethal": true,
     "effectIt": "Bersaglio Singolo. Danno Letale. Mossa Caricata. Se il Meteo Pioggia è attivo, puoi saltare l'azione di Carica di questa Mossa. Aumenta di 1 lo Speciale dell'Utilizzatore.",
-    "flavorIt": "L'Utilizzatore si erge il più possibile, in attesa che un fulmine lo colpisca. Poi reindirizza la scarica direttamente contro il nemico, ricaricandosi allo stesso tempo."
+    "flavorIt": "L'Utilizzatore si erge il più possibile, in attesa che un fulmine lo colpisca. Poi reindirizza la scarica direttamente contro il nemico, ricaricandosi allo stesso tempo.",
+    "statChanges": [
+      {
+        "target": "self",
+        "stat": "special",
+        "delta": 1
+      }
+    ]
   },
   {
     "id": "elettrotela",
@@ -5527,7 +5555,14 @@
     "target": "area",
     "isRanged": true,
     "effectIt": "Mossa ad Area. Riduce di 1 la Destrezza dei bersagli colpiti. Questo Effetto Bersaglia il Campo di Lotta: Trappole all'Entrata in Campo. Riduce di 1 la Destrezza dei Bersagli che entrano nel Campo di Lotta. I Pokémon con Immunità al Tipo Terra non sono afflitti.",
-    "flavorIt": "Intonando un canto per richiamare la forza della natura, il Pokémon vede esaudita la sua richiesta: il suolo si sgretola e una fitta vegetazione intrappola chiunque si trovi sul campo."
+    "flavorIt": "Intonando un canto per richiamare la forza della natura, il Pokémon vede esaudita la sua richiesta: il suolo si sgretola e una fitta vegetazione intrappola chiunque si trovi sul campo.",
+    "statChanges": [
+      {
+        "target": "foe",
+        "stat": "dexterity",
+        "delta": -1
+      }
+    ]
   },
   {
     "id": "erboscivolata",
@@ -6241,7 +6276,7 @@
       "nature"
     ],
     "target": "battlefield",
-    "effectIt": "Bersaglia il Campo di Lotta. Aumenta di 1 la Difesa di tutti i Pokémon di Tipo Erba. Mossa Erba",
+    "effectIt": "Bersaglia il Campo di Lotta. Aumenta di 1 la Difesa di tutti i Pokémon di Tipo Erba.",
     "flavorIt": "L'intero campo è pieno di fiori, che continuano a crescere sopra tutti i Pokémon di tipo Erba presenti, offrendo riparo e protezione dai danni."
   },
   {
@@ -7594,7 +7629,7 @@
         "delta": -1
       }
     ],
-    "effectIt": "Bersaglio Singolo. Mossa Esclusiva. Difesa Riduce di 1 la Destrezza, la Difesa e la 1 Difesa Speciale dell'Utilizzatore.",
+    "effectIt": "Bersaglio Singolo. Mossa Esclusiva. Riduce di 1 la Destrezza, la Difesa e la Difesa Speciale dell'Utilizzatore.",
     "flavorIt": "L'Utilizzatore travolge l'avversario con una fiamma a forma di V sulla fronte. Tuttavia, dopo l'impatto, si scatena una terribile esplosione che lascia l'Utilizzatore esposto."
   },
   {
@@ -7651,7 +7686,7 @@
         "delta": 2
       }
     ],
-    "effectIt": "Su Sé Stesso. Mossa Caricata. Mossa Esclusiva. Destrezza Aumenta di 2 la Destrezza, lo Speciale e la Difesa Speciale dell'Utilizzatore.",
+    "effectIt": "Su Sé Stesso. Mossa Caricata. Mossa Esclusiva. Aumenta di 2 la Destrezza, lo Speciale e la Difesa Speciale dell'Utilizzatore.",
     "flavorIt": "Attraverso un legame mistico, questo Pokémon assorbe la forza vitale della terra stessa per accrescere il proprio potere."
   },
   {
@@ -8090,7 +8125,7 @@
     ],
     "target": "allies",
     "highCritical": true,
-    "effectIt": "Bersaglia gli Alleati a Portata. Tutte le Mosse Fisiche * Forza e Speciali degli Alleati ora possiedono 1 l'Effetto Aggiuntivo “Critico Elevato”. *Se un Alleato è di Tipo Drago, Aumenta di 1 i suoi Forza e Speciale.",
+    "effectIt": "Bersaglia gli Alleati a Portata. Tutte le Mosse Fisiche e Speciali degli Alleati ora possiedono l'Effetto Aggiuntivo “Critico Elevato”. *Se un Alleato è di Tipo Drago, Aumenta di 1 i suoi Forza e Speciale.",
     "flavorIt": "Con un possente ruggito, il Pokémon infiamma lo spirito combattivo dei suoi compagni guidandoli verso la vittoria."
   },
   {
@@ -8326,7 +8361,8 @@
     ],
     "target": "single",
     "effectIt": "Bersaglio Singolo. Azioni Successive. Mossa Esclusiva. Questa Mossa è sempre considerata Brutto Colpo e ottiene il Bonus da esso.",
-    "flavorIt": "La tecnica suprema della famosa “Arte dell'Acqua”. L'Utilizzatore fluisce armonioso per poi colpire con la forza di un'onda che si infrange sulla scogliera."
+    "flavorIt": "La tecnica suprema della famosa “Arte dell'Acqua”. L'Utilizzatore fluisce armonioso per poi colpire con la forza di un'onda che si infrange sulla scogliera.",
+    "alwaysCritical": true
   },
   {
     "id": "idrotaglio",
@@ -12205,7 +12241,8 @@
     "target": "single",
     "neverMiss": true,
     "effectIt": "Bersaglio Singolo. Inevitabile. Questa Mossa è sempre considerata Brutto Colpo e ottiene il Bonus da esso.",
-    "flavorIt": "L'Utilizzatore lancia un mazzo di fiori al bersaglio, che lo tiene stretto credendo che sia un regalo, per poi scoprire che sono fiori esplosivi."
+    "flavorIt": "L'Utilizzatore lancia un mazzo di fiori al bersaglio, che lo tiene stretto credendo che sia un regalo, per poi scoprire che sono fiori esplosivi.",
+    "alwaysCritical": true
   },
   {
     "id": "preveggenza",
@@ -12807,7 +12844,8 @@
     "isLethal": true,
     "effectIt": "Bersaglio Singolo. Danno Letale. Tipo Pugno. Se il Tiro Precisione ha successo, questa Mossa è Brutto Colpo.",
     "flavorIt": "Lo “Stile Buio” è noto come una delle tecniche di combattimento più letali e spietate. L'Utilizzatore, dopo averlo padroneggiato, sferra pugni terribilmente potenti.",
-    "isPunch": true
+    "isPunch": true,
+    "alwaysCritical": true
   },
   {
     "id": "pulifumo",
@@ -12842,7 +12880,19 @@
       "brawl"
     ],
     "target": "battlefield",
-    "effectIt": "Bersaglia il Campo di Lotta. Rimuove i Sostituti e Tagliacoda diversivi e le Trappole all'Entrata in Campo. (es. Rete Vischiosa, Punte, Fielepunte, ecc.). Aumenta di 1 la Forza e la Destrezza dell'Utilizzatore. L'Utilizzatore organizza una pulizia rapida ed efficiente della stanza. Niente oggetti sparsi, niente disordine, tutto torna al suo posto. Perfetto per quando arrivano ospiti."
+    "effectIt": "Bersaglia il Campo di Lotta. Rimuove i Sostituti e Tagliacoda diversivi e le Trappole all'Entrata in Campo. (es. Rete Vischiosa, Punte, Fielepunte, ecc.). Aumenta di 1 la Forza e la Destrezza dell'Utilizzatore. L'Utilizzatore organizza una pulizia rapida ed efficiente della stanza. Niente oggetti sparsi, niente disordine, tutto torna al suo posto. Perfetto per quando arrivano ospiti.",
+    "statChanges": [
+      {
+        "target": "self",
+        "stat": "strength",
+        "delta": 1
+      },
+      {
+        "target": "self",
+        "stat": "dexterity",
+        "delta": 1
+      }
+    ]
   },
   {
     "id": "pulviscoppio",
@@ -13157,7 +13207,14 @@
     "target": "single",
     "isRanged": true,
     "effectIt": "Bersaglio Singolo. Mossa Caricata. Aumenta di 1 lo Speciale dell'Utilizzatore quando inizia a Caricarsi.",
-    "flavorIt": "Il Pokémon si carica di energia cosmica e invoca un meteorite che si scaglia contro il nemico. Secondo alcune teorie, sarebbe anche la mossa che estinse i Pokémon preistorici."
+    "flavorIt": "Il Pokémon si carica di energia cosmica e invoca un meteorite che si scaglia contro il nemico. Secondo alcune teorie, sarebbe anche la mossa che estinse i Pokémon preistorici.",
+    "statChanges": [
+      {
+        "target": "self",
+        "stat": "special",
+        "delta": 1
+      }
+    ]
   },
   {
     "id": "raggioscossa",
@@ -15925,8 +15982,10 @@
       "strength"
     ],
     "target": "single",
-    "effectIt": "Single Target. Ranged. Successive Actions. Projectile Move.",
-    "flavorIt": "Il Pokémon scaglia una dopo l'altra centinaia di minuscole punte."
+    "effectIt": "Bersaglio Singolo. A Distanza. Azioni Successive. Tipo Proiettile.",
+    "flavorIt": "Il Pokémon scaglia una dopo l'altra centinaia di minuscole punte.",
+    "isRanged": true,
+    "isBullet": true
   },
   {
     "id": "spazzasberla",
@@ -16109,7 +16168,8 @@
     ],
     "target": "single",
     "reaction": 2,
-    "effectIt": "Bersaglio Singolo. Reazione 2. Questa Mossa è sempre considerata Brutto Colpo e ottiene i bonus da esso. Se l'Utilizzatore di questa Mossa è allo Stadio Finale di Evoluzione, questa Mossa fallisce. L'Utilizzatore sfreccia da un punto all'altro per colpire l'avversario, muovendosi così rapidamente che sembra teletrasportarsi, lasciando pochissimo tempo per reagire."
+    "effectIt": "Bersaglio Singolo. Reazione 2. Questa Mossa è sempre considerata Brutto Colpo e ottiene i bonus da esso. Se l'Utilizzatore di questa Mossa è allo Stadio Finale di Evoluzione, questa Mossa fallisce. L'Utilizzatore sfreccia da un punto all'altro per colpire l'avversario, muovendosi così rapidamente che sembra teletrasportarsi, lasciando pochissimo tempo per reagire.",
+    "alwaysCritical": true
   },
   {
     "id": "sprizzalampo",
@@ -16183,7 +16243,7 @@
     "target": "single",
     "lowAccuracy": 1,
     "isRanged": true,
-    "effectIt": "Bersaglio Singolo. Bassa Precisione 1. A Distanza. Azioni Destrezza Successive. *Se Tutte 5 le azioni colpiscono con successo, Aumenta di 1 la Destrezza dell'Utilizzatore e Riduce di 1 la Difesa dell'Utilizzatore.",
+    "effectIt": "Bersaglio Singolo. Bassa Precisione 1. A Distanza. Azioni Successive. *Se Tutte 5 le azioni colpiscono con successo, Aumenta di 1 la Destrezza dell'Utilizzatore e Riduce di 1 la Difesa dell'Utilizzatore.",
     "flavorIt": "Le scaglie del Pokémon esplodono tutt'intorno come fossero schegge generate da una granata."
   },
   {
@@ -16962,7 +17022,8 @@
     ],
     "target": "single",
     "effectIt": "Bersaglio Singolo. Questa Mossa è sempre considerata un Brutto Colpo e ottiene il rispettivo Bonus.",
-    "flavorIt": "L'Utilizzatore scaglia l'avversario con una tecnica speciale, facendolo cadere proprio sul suo punto debole."
+    "flavorIt": "L'Utilizzatore scaglia l'avversario con una tecnica speciale, facendolo cadere proprio sul suo punto debole.",
+    "alwaysCritical": true
   },
   {
     "id": "tenaglia",
@@ -17815,7 +17876,7 @@
     "target": "single",
     "isRanged": true,
     "isLethal": true,
-    "effectIt": "Bersaglio Singolo. Danno Letale. Dopo aver inflitto i danni, l'Utilizzatore perde il proprio Tipo Fuoco. Se il suo unico Tipo era Mossa Fuoco, ora è Tipo Neutrale. Le Mosse di Tipo Fuoco Fuoco dell'Utilizzatore sia Fisiche che Speciali hanno Potenza 0. Per Tutta la Durata della Scena. Questo Effetto non termina sostituendo il Pokémon in campo. L'Utilizzatore libera tutta la sua potenza attraverso una violenta fiammata furiosa. Sebbene il danno sia devastante, il Pokémon non riesce a produrre altre fiamme per un po'."
+    "effectIt": "Bersaglio Singolo. Danno Letale. Dopo aver inflitto i danni, l'Utilizzatore perde il proprio Tipo Fuoco. Se il suo unico Tipo era Fuoco, ora è Tipo Neutrale. Le Mosse di Tipo Fuoco dell'Utilizzatore sia Fisiche che Speciali hanno Potenza 0. Per Tutta la Durata della Scena. Questo Effetto non termina sostituendo il Pokémon in campo. L'Utilizzatore libera tutta la sua potenza attraverso una violenta fiammata furiosa. Sebbene il danno sia devastante, il Pokémon non riesce a produrre altre fiamme per un po'."
   },
   {
     "id": "ultimascelta",

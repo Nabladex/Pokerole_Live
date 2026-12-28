@@ -683,13 +683,16 @@ def parse_stat_change_phrase(phrase: str, target_hint: str | None = None) -> lis
         return changes
 
     if m_acc_penalty and not (is_up or is_down):
+        # Skip incoming-attack evasion/cover clauses targeting the user (e.g. Barricata)
+        if re.search(r"che\s+bersagliano\s+(?:l['’])?utilizzatore", s):
+            return []
         amt = max(1, min(3, int(m_acc_penalty.group(1))))
         if target_hint:
             target = target_hint
-        elif re.search(r"utilizzatore|se stesso|propri[ao]|sua\b|suo\b", s):
-            target = "self"
         elif re.search(r"bersagli|avversari|nemico|nemici|colpiti", s):
             target = "foe"
+        elif re.search(r"utilizzatore|se stesso|propri[ao]|sua\b|suo\b", s):
+            target = "self"
         else:
             target = "foe"
         return [{"target": target, "stat": "accuracy", "delta": -amt}]
@@ -721,7 +724,7 @@ def parse_stat_change_phrase(phrase: str, target_hint: str | None = None) -> lis
     else:
         s_masked = s
 
-    if re.search(r"\bdifesa\b", s_masked):
+    if re.search(r"\bdifes[ae]\b", s_masked):
         found_stats.append("defense")
     if re.search(r"\bforza\b", s_masked):
         found_stats.append("strength")
@@ -809,6 +812,8 @@ def parse_move_mechanics(
     # Critical / Never Miss / Flags
     if re.search(r"critico elevato|alto critico", eff_low):
         mech["highCritical"] = True
+    if re.search(r"\bbrutto\s+colpo\b", eff_low):
+        mech["alwaysCritical"] = True
     if low_acc == 0 and any(
         re.fullmatch(r"(?:inevitabile|non sbaglia mai|infallibile)[.!;]?", strip_accents_lower(sent))
         for sent in sentences
@@ -823,6 +828,8 @@ def parse_move_mechanics(
         mech["isCutter"] = True
     if re.search(r"tipo sonor|mossa sonor", eff_low):
         mech["isSound"] = True
+    if re.search(r"tipo\s+proiettil|mossa\s+proiettil", eff_low):
+        mech["isBullet"] = True
     if re.search(r"tipo polver|mossa polver", eff_low):
         mech["isPowder"] = True
     if re.search(r"tipo vento|mossa vento", eff_low):
@@ -865,7 +872,10 @@ def parse_move_mechanics(
             if val >= 2:
                 mech["healHp"] = val
 
-    if re.search(r"spend[ei]\s+1\s+punto volonta|costa\s+1\s+(?:punto volonta|pv)", eff_low):
+    if re.search(
+        r"spend[ei]\s+1\s+punto\s+volonta|consuma\s+1\s+punto\s+volonta|costa\s+1\s+(?:punto\s+volonta|pv)",
+        eff_low,
+    ):
         mech["costsWillPoint"] = True
 
     # Chance effects ("Tira N Dadi/Dado Opportunità per ...")
@@ -908,7 +918,10 @@ def parse_move_mechanics(
 
     for sent in unconditional_sentences:
         slow = strip_accents_lower(sent)
-        if any(neg in slow for neg in ("non ", "se ", "ogni ", "quando ", "fino a ", "massimo")):
+        has_conditional = bool(
+            re.search(r"\b(?:non|se|ogni|quando|fino\s+a|massimo)\b", slow)
+        )
+        if has_conditional and not re.search(r"\bquando\s+inizia\s+a\s+caricarsi\b", slow):
             # Avoid misparsing conditional / explanatory clauses like "se il bersaglio..." unless it's guaranteed status
             if not re.search(r"^(?:paralizza|addormenta|confonde|avvelena|intossica|infligge)", slow):
                 continue
@@ -926,7 +939,14 @@ def parse_move_mechanics(
                     guaranteed_status = st
 
         # Unconditional stat changes
-        if target in ("self", "single", "allFoes", "ally", "allies"):
+        if target in ("self", "single", "allFoes", "ally", "allies", "area", "battlefield"):
+            # Skip type-conditional battlefield buffs (e.g. Aracampo, Fiordifesa),
+            # entry-hazard triggers (e.g. Rete Vischiosa), and side-wide auras (e.g. Ventoincoda)
+            if target in ("area", "battlefield") and re.search(
+                r"\bdi\s+tipo\b|che\s+entrano\s+nel\s+campo|\blato\s+dell['’]?utilizzatore\b",
+                slow,
+            ):
+                continue
             for sc in parse_stat_change_phrase(sent):
                 # Avoid duplicates on same stat
                 if not any(x["stat"] == sc["stat"] and x["target"] == sc["target"] for x in stat_changes):
@@ -1170,16 +1190,37 @@ def extract_moves(doc: pymupdf.Document) -> tuple[list[dict[str, Any]], dict[str
                 spans = [s for s in line["spans"] if s["text"].strip()]
                 if not spans:
                     continue
-                txt = join_spans(spans)
-                if not txt:
-                    continue
-                x0, y0, x1, y1 = line["bbox"]
-                max_sz = max(s["size"] for s in spans)
-                all_lines.append((x0, y0, max_sz, txt))
+                y0 = line["bbox"][1]
                 if y0 < 75:
-                    for k, v in TYPE_IT_TO_EN.items():
-                        if strip_accents_lower(txt) == k:
-                            page_type = v
+                    header_txt = join_spans(spans)
+                    if header_txt:
+                        for k, v in TYPE_IT_TO_EN.items():
+                            if strip_accents_lower(header_txt) == k:
+                                page_type = v
+                # Split spans per column and left/right icon boundary (col_x0 + 180)
+                # before join_spans so right-column icon tokens never splice into effectIt.
+                buckets: list[list[dict[str, Any]]] = [[], [], [], []]
+                for s in spans:
+                    sx0 = s["bbox"][0]
+                    if sx0 < col_bounds[0][1]:
+                        if sx0 < col_bounds[0][0] + 180:
+                            buckets[0].append(s)
+                        else:
+                            buckets[1].append(s)
+                    else:
+                        if sx0 < col_bounds[1][0] + 180:
+                            buckets[2].append(s)
+                        else:
+                            buckets[3].append(s)
+                for bucket in buckets:
+                    if not bucket:
+                        continue
+                    txt = join_spans(bucket)
+                    if not txt:
+                        continue
+                    bx0 = min(s["bbox"][0] for s in bucket)
+                    max_sz = max(s["size"] for s in bucket)
+                    all_lines.append((bx0, y0, max_sz, txt))
 
         if pno == 545:
             # p.545 has two special stacked entries at top left (Scontro, Stabilizzare un Alleato)

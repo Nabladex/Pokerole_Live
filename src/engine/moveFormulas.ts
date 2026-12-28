@@ -129,6 +129,7 @@ export const BULLET_FALLBACK_IDS: ReadonlySet<string> = new Set([
   'sferapolline',
   'sferapulsar',
   'sparafuoco',
+  'sparalance',
   'spruzzate',
   'uovobomba',
   'vortexpalla',

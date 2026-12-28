@@ -58,6 +58,7 @@ export interface MoveData {
   target: MoveTarget;
   lowAccuracy?: number;
   highCritical?: boolean;
+  alwaysCritical?: boolean;
   neverMiss?: boolean;
   isRanged?: boolean;
   isBite?: boolean;
