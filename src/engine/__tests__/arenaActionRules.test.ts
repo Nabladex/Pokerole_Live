@@ -6,7 +6,11 @@ import {
   SHIELD_CONSECUTIVE_LOW_ACCURACY_STEP,
   advanceShieldStreakAtEndOfRound,
   buildTurn2ReleaseAccuracyResult,
+  checkDisabledMoveRestriction,
   consumeRechargeAction,
+  doesReactionSummaryNegateAdditionalEffects,
+  doesShieldMoveNegateAdditionalEffects,
+  getDisabledMoveId,
   getPendingRechargeActions,
   isCrescitaMove,
   isSintesiMove,
@@ -666,5 +670,174 @@ describe('arenaActionRules — 5. Shield Reaction Accuracy & Cumulative Bassa Pr
     });
     expect(round5.consecutivePenalty).toBe(0);
     expect(round5.accuracyResult?.breakdown.lowAccuracyPenalty).toBe(0);
+  });
+
+  it('blocks Shield reaction when defender is flinched [p. 89, p. 91] unless masterOverride is enabled', () => {
+    const flinchedDefender = makePokemon({ flinched: true, currentWill: 5 });
+
+    const blocked = resolveShieldReaction({
+      defender: flinchedDefender,
+      defenderSpecies: species,
+      shieldMove: protectMove,
+      actionNumber: 1,
+      defenseMode: 'videogame',
+      rng: ALWAYS_SUCCESS_RNG,
+    });
+    expect(blocked.allowed).toBe(false);
+    expect(blocked.shieldActive).toBe(false);
+    expect(blocked.negatesAdditionalEffects).toBe(false);
+    expect(blocked.softWarningIt).toContain('[p. 89, p. 91]');
+
+    const overridden = resolveShieldReaction({
+      defender: flinchedDefender,
+      defenderSpecies: species,
+      shieldMove: protectMove,
+      actionNumber: 1,
+      defenseMode: 'videogame',
+      masterOverride: true,
+      rng: ALWAYS_SUCCESS_RNG,
+    });
+    expect(overridden.allowed).toBe(true);
+    expect(overridden.succeeded).toBe(true);
+    expect(overridden.negatesAdditionalEffects).toBe(true);
+    expect(overridden.softWarningIt).toContain('Override Master');
+  });
+
+  it('negates additional effects for protect, individua, bodyguard, truccodifesa, and reaction-scoped anticipo', () => {
+    const normalIncoming = makeMove({ id: 'fulmine', nameIt: 'Fulmine' });
+    const reactionIncoming = makeMove({
+      id: 'attacco-rapido',
+      nameIt: 'Attacco Rapido',
+      reaction: 1,
+    });
+    const delayedReactionIncoming = makeMove({
+      id: 'contrattacco',
+      nameIt: 'Contrattacco',
+      lateReaction: 1,
+    });
+
+    expect(doesShieldMoveNegateAdditionalEffects('protect', normalIncoming)).toBe(true);
+    expect(doesShieldMoveNegateAdditionalEffects('individua', normalIncoming)).toBe(true);
+    expect(doesShieldMoveNegateAdditionalEffects('bodyguard', normalIncoming)).toBe(true);
+    expect(doesShieldMoveNegateAdditionalEffects('truccodifesa', normalIncoming)).toBe(true);
+    expect(doesShieldMoveNegateAdditionalEffects('anticipo', normalIncoming)).toBe(false);
+    expect(doesShieldMoveNegateAdditionalEffects('anticipo', reactionIncoming)).toBe(true);
+    expect(doesShieldMoveNegateAdditionalEffects('anticipo', delayedReactionIncoming)).toBe(true);
+    expect(doesShieldMoveNegateAdditionalEffects('scudo-reale', normalIncoming)).toBe(false);
+
+    const truccodifesaMove = makeMove({
+      id: 'truccodifesa',
+      name: 'Crafty Shield',
+      nameIt: 'Truccodifesa',
+      isShield: true,
+      shieldReduction: undefined,
+    });
+    const truccoRes = resolveShieldReaction({
+      defender: makePokemon(),
+      defenderSpecies: species,
+      shieldMove: truccodifesaMove,
+      incomingMove: normalIncoming,
+      actionNumber: 1,
+      defenseMode: 'videogame',
+      rng: ALWAYS_SUCCESS_RNG,
+    });
+    expect(truccoRes.succeeded).toBe(true);
+    expect(truccoRes.damageReduction).toBe(0);
+    expect(truccoRes.negatesAdditionalEffects).toBe(true);
+
+    const anticipoMove = makeMove({
+      id: 'anticipo',
+      name: 'Quick Guard',
+      nameIt: 'Anticipo',
+      isShield: true,
+      shieldReduction: 3,
+    });
+    const anticipoVsNormal = resolveShieldReaction({
+      defender: makePokemon(),
+      defenderSpecies: species,
+      shieldMove: anticipoMove,
+      incomingMove: normalIncoming,
+      actionNumber: 1,
+      defenseMode: 'videogame',
+      rng: ALWAYS_SUCCESS_RNG,
+    });
+    expect(anticipoVsNormal.succeeded).toBe(true);
+    expect(anticipoVsNormal.negatesAdditionalEffects).toBe(false);
+
+    const anticipoVsReaction = resolveShieldReaction({
+      defender: makePokemon(),
+      defenderSpecies: species,
+      shieldMove: anticipoMove,
+      incomingMove: reactionIncoming,
+      actionNumber: 1,
+      defenseMode: 'videogame',
+      rng: ALWAYS_SUCCESS_RNG,
+    });
+    expect(anticipoVsReaction.succeeded).toBe(true);
+    expect(anticipoVsReaction.negatesAdditionalEffects).toBe(true);
+
+    expect(
+      doesReactionSummaryNegateAdditionalEffects('Bodyguard (−3 danni) • Nega effetti agg.'),
+    ).toBe(true);
+    expect(
+      doesReactionSummaryNegateAdditionalEffects('Scudo Reale (−3 danni)'),
+    ).toBe(false);
+  });
+});
+
+describe('6. Disabled Move Check (Corebook v3.0 ITA [p. 89])', () => {
+  const thunderbolt = makeMove({ id: 'fulmine', nameIt: 'Fulmine' });
+  const quickAttack = makeMove({ id: 'attacco-rapido', nameIt: 'Attacco Rapido' });
+
+  it('blocks a move matching disabledMoveId unless masterOverride is enabled, while keeping legacy disabled entries safe', () => {
+    const disabledMon = makePokemon({
+      statuses: [
+        {
+          id: 'disabled',
+          roundsElapsed: 0,
+          treatmentSuccesses: 0,
+          disabledMoveId: 'fulmine',
+        },
+      ],
+    });
+    expect(getDisabledMoveId(disabledMon)).toBe('fulmine');
+
+    const blocked = checkDisabledMoveRestriction({
+      pokemon: disabledMon,
+      move: thunderbolt,
+    });
+    expect(blocked.isDisabled).toBe(true);
+    expect(blocked.allowed).toBe(false);
+    expect(blocked.overriddenByMaster).toBe(false);
+    expect(blocked.softWarningIt).toContain('[p. 89]');
+
+    const otherMove = checkDisabledMoveRestriction({
+      pokemon: disabledMon,
+      move: quickAttack,
+    });
+    expect(otherMove.isDisabled).toBe(false);
+    expect(otherMove.allowed).toBe(true);
+
+    const overridden = checkDisabledMoveRestriction({
+      pokemon: disabledMon,
+      move: thunderbolt,
+      masterOverride: true,
+    });
+    expect(overridden.isDisabled).toBe(true);
+    expect(overridden.allowed).toBe(true);
+    expect(overridden.overriddenByMaster).toBe(true);
+    expect(overridden.softWarningIt).toContain('Override Master');
+
+    // Backward compatibility: legacy disabled status without disabledMoveId does not lock moves
+    const legacyDisabledMon = makePokemon({
+      statuses: [{ id: 'disabled', roundsElapsed: 1, treatmentSuccesses: 0 }],
+    });
+    expect(getDisabledMoveId(legacyDisabledMon)).toBeNull();
+    const legacyRes = checkDisabledMoveRestriction({
+      pokemon: legacyDisabledMon,
+      move: thunderbolt,
+    });
+    expect(legacyRes.isDisabled).toBe(false);
+    expect(legacyRes.allowed).toBe(true);
   });
 });

@@ -35,6 +35,7 @@ import {
   isSunnyWeather,
   resolvePokemonFieldContext,
   type WeatherContextPokemon,
+  type WeatherFieldContext,
 } from './weather';
 import type {
   ActiveStatus,
@@ -978,8 +979,12 @@ export interface FreezeIceBlockDamageInput {
   moveType?: PokemonType;
   /** Flag esplicito per mosse che scongelano / rompono il ghiaccio all'istante. */
   breaksIce?: boolean;
-  /** Meteo attivo: sotto 'snow' (Neve) il blocco ha 7 PS e Difesa 3. */
+  /** Meteo attivo: sotto 'snow' (Neve) il blocco ha 7 PS e Difesa 3 (salvo Riparo/Antimeteo). */
   weather?: WeatherId;
+  /** Contesto meteo/campo opzionale (es. Riparo / Antimeteo) per la valutazione di Neve. */
+  weatherContext?: WeatherFieldContext;
+  /** Pokémon attivi in campo per rilevare Riparo / Antimeteo se weatherContext non è fornito. */
+  activePokemon?: readonly (PokemonInstance | null | undefined)[];
 }
 
 export interface FreezeIceBlockDamageResult {
@@ -1015,7 +1020,14 @@ export function resolveFreezeIceBlockDamage(
     };
   }
 
-  const iceStats = getFreezeIceBlockStats(input.weather);
+  const weatherCtx: WeatherFieldContext = {
+    ...input.weatherContext,
+    subject: input.weatherContext?.subject ?? pokemon,
+    ...(input.activePokemon && !input.weatherContext?.activePokemon
+      ? { activePokemon: input.activePokemon }
+      : {}),
+  };
+  const iceStats = getFreezeIceBlockStats(input.weather, weatherCtx);
   const currentIceHp = Math.max(
     1,
     frozenStatus.iceBlockHp ?? iceStats.maxHp,

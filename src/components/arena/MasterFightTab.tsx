@@ -1,4 +1,4 @@
-import { memo, useCallback, useMemo } from 'react';
+import { memo, useCallback, useMemo, useState } from 'react';
 import { CheckboxField } from '../ui/CheckboxField';
 import {
   AlertTriangle,
@@ -26,6 +26,7 @@ import {
   getDefenderShieldReduction,
   getEffectiveAbilityId,
   getEffectiveTypesWithEnvironment,
+  getFreezeIceBlockStats,
   getHeldItemBattleMetadata,
   getMorphosynchroInfo,
   getMoveEffectivenessPreview,
@@ -34,13 +35,19 @@ import {
   maintainMegaEvolution,
   markTeraFirstMoveUsed,
   normalizeTrainer,
+  resolveFreezeIceBlockDamage,
   resolveMultiHitAttack,
   resolvePokemonFieldContext,
   resolvePostMoveEffects,
   revertMegaEvolution,
+  rollDamage,
   rollMorphosynchroStatusCure,
   shouldConsumeTeraFirstMove,
 } from '../../engine';
+import {
+  authorizeDisabledMoveOverrideOnce,
+  checkDisabledMoveRestriction,
+} from '../../engine/arenaActionRules';
 import { resolveTargetSecondaryEffects } from '../../engine/combatEffects';
 import { getCombatantSide } from '../../engine/multiBattle';
 import { getLocalizedTransformationLabel, useI18n } from '../../i18n';
@@ -81,9 +88,11 @@ import {
 export function MultiHitTwoTurnButton({
   ctx,
   activePokemon,
+  overrideDisabledMove = false,
 }: {
   ctx: MultiHitTwoTurnButtonCtx;
   activePokemon?: readonly PokemonInstance[];
+  overrideDisabledMove?: boolean;
 }) {
   const {
     data,
@@ -129,6 +138,25 @@ export function MultiHitTwoTurnButton({
                       `Multi-Colpo ${selectedMove.nameIt} annullato dalla reazione riuscita di ${defender.nickname}!`,
                     );
                     return;
+                  }
+                  const disabledMultiCheck = checkDisabledMoveRestriction({
+                    pokemon: attacker,
+                    move: selectedMove,
+                    masterOverride: overrideDisabledMove,
+                  });
+                  if (!disabledMultiCheck.allowed) {
+                    logCombatEvent(
+                      'status',
+                      disabledMultiCheck.softWarningIt ??
+                        `⚠️ Inibizione [p. 89]: ${attacker.nickname} non può usare ${selectedMove.nameIt}.`,
+                    );
+                    return;
+                  }
+                  if (
+                    disabledMultiCheck.overriddenByMaster &&
+                    disabledMultiCheck.softWarningIt
+                  ) {
+                    logCombatEvent('status', disabledMultiCheck.softWarningIt);
                   }
                   const resolvedActivePokemon =
                     activePokemon && activePokemon.length > 0
@@ -563,6 +591,7 @@ export const MasterFightTab = memo(function MasterFightTab({
     attackerSpecies,
     defenderSpecies,
     combatDisobedienceInfo,
+    effectiveAttackerActionNumber,
     effectiveHoldBackHalf,
     effectiveShieldActive,
     effectiveExtraDice,
@@ -609,6 +638,7 @@ export const MasterFightTab = memo(function MasterFightTab({
     attackerHeldWarnings,
     mutateCombatantPokemon,
     logCombatEvent,
+    incrementCombatantActions,
     patchLiveBattle,
     clearActivePendingReaction,
     handleToggleManualTarget,
@@ -659,12 +689,15 @@ export const MasterFightTab = memo(function MasterFightTab({
     [attacker?.knownMoveIds, data.movesMap],
   );
 
+  const [overrideDisabledMove, setOverrideDisabledMove] = useState(false);
+
   const handleSelectMove = useCallback(
     (moveId: string) => {
       clearActivePendingReaction();
       setHitResolved(false);
       setWillSpentForRoll(false);
       setOverrideOutOfRange(false);
+      setOverrideDisabledMove(false);
       setManualTargetIds(undefined);
       setLastMultiHitSummary(null);
       patchLiveBattle({
@@ -685,6 +718,111 @@ export const MasterFightTab = memo(function MasterFightTab({
       setManualTargetIds,
       setOverrideOutOfRange,
       setWillSpentForRoll,
+    ],
+  );
+
+  const handleAttackIceBlock = useCallback(
+    (frozenRefId: string) => {
+      const targetMon = combatantsById[frozenRefId];
+      if (!targetMon || !attacker || !attackerSpecies || !selectedMove) return;
+      if (!targetMon.statuses.some((s) => s.id === 'frozen')) return;
+
+      const disabledCheck = checkDisabledMoveRestriction({
+        pokemon: attacker,
+        move: selectedMove,
+        masterOverride: overrideDisabledMove,
+      });
+      if (!disabledCheck.allowed) {
+        logCombatEvent(
+          'status',
+          disabledCheck.softWarningIt ??
+            `⚠️ Inibizione [p. 89]: ${attacker.nickname} non può usare ${selectedMove.nameIt}.`,
+        );
+        return;
+      }
+
+      const effectiveMoveType = resolveEffectiveMoveTypeWithContext(
+        selectedMove,
+        buildBattleContext({
+          weather: activeWeather,
+          terrain: activeBattlefield.terrain,
+        }),
+      );
+      const breaksIce = /(scongel|sciogl|rompe il ghiaccio|frantuma)/i.test(
+        selectedMove.effectIt ?? '',
+      );
+      const isInstantShatter =
+        breaksIce ||
+        effectiveMoveType === 'Fire' ||
+        effectiveMoveType === 'Fight' ||
+        effectiveMoveType === 'Rock' ||
+        effectiveMoveType === 'Steel';
+
+      let incomingDamage = 0;
+      if (!isInstantShatter && selectedMove.category !== 'Support') {
+        const targetSp = data.speciesMap[targetMon.speciesId];
+        if (targetSp) {
+          const dmgRoll = rollDamage(
+            {
+              attacker,
+              attackerSpecies,
+              defender: targetMon,
+              defenderSpecies: targetSp,
+              move: selectedMove,
+              defenseMode: activeDefenseMode,
+              actionNumber: effectiveAttackerActionNumber,
+              attackerModifiers: activeArena.attackerModifiers,
+              ignoredPainSuccesses: attackerIgnoredPain,
+              weather: activeWeather,
+              terrain: activeBattlefield.terrain,
+              attackerTransform: activeBattlefield.attackerTransform,
+              envChallenge: activeBattlefield.envChallenge,
+              itemsMap: data.itemsMap,
+              activePokemon: activeBattlefieldPokemon,
+            },
+            data.typeChart,
+          );
+          incomingDamage = Math.max(1, dmgRoll.rolledSuccesses);
+        }
+      }
+
+      const iceRes = resolveFreezeIceBlockDamage(targetMon, {
+        incomingDamage,
+        moveType: effectiveMoveType,
+        breaksIce,
+        weather: activeWeather,
+        activePokemon: activeBattlefieldPokemon,
+      });
+
+      replaceCombatantPokemonByMode(isLive, frozenRefId, iceRes.updatedPokemon);
+      logCombatEvent(
+        'status',
+        `🧊 ${attacker.nickname} attacca il Blocco di Ghiaccio di ${targetMon.nickname} con ${selectedMove.nameIt}: ${iceRes.messageIt}`,
+      );
+      incrementCombatantActions(attackerRefId, 'attacker', 1);
+    },
+    [
+      activeArena.attackerModifiers,
+      activeBattlefield.attackerTransform,
+      activeBattlefield.envChallenge,
+      activeBattlefield.terrain,
+      activeBattlefieldPokemon,
+      activeDefenseMode,
+      activeWeather,
+      attacker,
+      attackerIgnoredPain,
+      attackerRefId,
+      attackerSpecies,
+      combatantsById,
+      data.itemsMap,
+      data.speciesMap,
+      data.typeChart,
+      effectiveAttackerActionNumber,
+      incrementCombatantActions,
+      isLive,
+      logCombatEvent,
+      overrideDisabledMove,
+      selectedMove,
     ],
   );
 
@@ -876,7 +1014,19 @@ export const MasterFightTab = memo(function MasterFightTab({
                         )
                       : null;
                   const multiHitCount = detectMoveMultiHit(m);
+                  const disabledMoveInfo = checkDisabledMoveRestriction({
+                    pokemon: attacker,
+                    move: m,
+                  });
                   const badges: MoveBadgeItem[] = [];
+                  if (disabledMoveInfo.isDisabled) {
+                    badges.push({
+                      key: 'disabled-move',
+                      label: '🚫 Inibita',
+                      className:
+                        'rounded border border-[var(--pr-accent-crimson)]/60 bg-[var(--pr-chip-crimson-bg)] px-1.5 py-0.5 text-[10px] font-bold text-[var(--pr-accent-crimson-text)]',
+                    });
+                  }
                   if (eff && (eff.immune || eff.modifier !== 0)) {
                     badges.push({
                       key: 'eff',
@@ -1128,6 +1278,130 @@ export const MasterFightTab = memo(function MasterFightTab({
                 </div>
               </div>
             )}
+
+            {/* Disabled Move Soft Warning Banner (Corebook v3.0 ITA [p. 89]) */}
+            {selectedMove && (() => {
+              const disabledInfo = checkDisabledMoveRestriction({
+                pokemon: attacker,
+                move: selectedMove,
+                masterOverride: overrideDisabledMove,
+              });
+              if (!disabledInfo.isDisabled) return null;
+              return (
+                <div
+                  role="alert"
+                  className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-[var(--pr-accent-crimson)]/55 bg-[var(--pr-chip-crimson-bg)] px-3 py-2 text-xs text-[var(--pr-accent-crimson-text)]"
+                >
+                  <span>
+                    🚫 {disabledInfo.softWarningIt}
+                  </span>
+                  <CheckboxField
+                    inline
+                    gap="1.5"
+                    checked={overrideDisabledMove}
+                    onChange={(e) => setOverrideDisabledMove(e.target.checked)}
+                    accentClassName="accent-[var(--pr-accent-gold)]"
+                    className="font-semibold text-[var(--pr-accent-gold)]"
+                  >
+                    <span>Override Master: usa comunque</span>
+                  </CheckboxField>
+                </div>
+              );
+            })()}
+
+            {/* Frozen Ice Block Attack Panel (Corebook v3.0 ITA [p. 89, p. 90]) */}
+            {(() => {
+              const candidateRefIds = Array.from(
+                new Set(
+                  [
+                    attackerRefId,
+                    ...battleSides.allActiveIds,
+                    defenderRefId,
+                  ].filter((id): id is string => Boolean(id)),
+                ),
+              );
+              const frozenTargets = candidateRefIds
+                .map((refId) => {
+                  const mon = combatantsById[refId];
+                  const frozenStatus = mon?.statuses.find(
+                    (s) => s.id === 'frozen',
+                  );
+                  if (!mon || !frozenStatus) return null;
+                  const iceStats = getFreezeIceBlockStats(activeWeather, {
+                    subject: mon,
+                    activePokemon: activeBattlefieldPokemon,
+                  });
+                  const currentIceHp = Math.max(
+                    1,
+                    frozenStatus.iceBlockHp ?? iceStats.maxHp,
+                  );
+                  return {
+                    refId,
+                    mon,
+                    currentIceHp,
+                    maxIceHp: iceStats.maxHp,
+                    defense: iceStats.defense,
+                  };
+                })
+                .filter(
+                  (
+                    entry,
+                  ): entry is {
+                    refId: string;
+                    mon: PokemonInstance;
+                    currentIceHp: number;
+                    maxIceHp: number;
+                    defense: number;
+                  } => Boolean(entry),
+                );
+              if (frozenTargets.length === 0) return null;
+              const selectedEffType = selectedMove
+                ? resolveEffectiveMoveTypeWithContext(
+                    selectedMove,
+                    buildBattleContext({
+                      weather: activeWeather,
+                      terrain: activeBattlefield.terrain,
+                    }),
+                  )
+                : null;
+              const willInstantShatter = Boolean(
+                selectedEffType === 'Fire' ||
+                  selectedEffType === 'Fight' ||
+                  selectedEffType === 'Rock' ||
+                  selectedEffType === 'Steel' ||
+                  (selectedMove &&
+                    /(scongel|sciogl|rompe il ghiaccio|frantuma)/i.test(
+                      selectedMove.effectIt ?? '',
+                    )),
+              );
+              return (
+                <section
+                  aria-label="Blocco di Ghiaccio"
+                  className="space-y-2 rounded-xl border border-[var(--pr-accent-sky)]/50 bg-[var(--pr-chip-sky-bg)] px-3 py-2.5 text-xs text-[var(--pr-accent-sky-text)]"
+                >
+                  <div className="font-semibold">
+                    🧊 Blocco di Ghiaccio attivo [p. 89, p. 90] — Il Pokémon Congelato o un Alleato può attaccare il ghiaccio per liberarsi
+                  </div>
+                  <div className="flex flex-wrap items-center gap-2">
+                    {frozenTargets.map((ft) => (
+                      <button
+                        key={`ice-block-${ft.refId}`}
+                        type="button"
+                        disabled={!selectedMove}
+                        onClick={() => handleAttackIceBlock(ft.refId)}
+                        className="inline-flex min-h-7 items-center gap-1.5 rounded-lg border border-[var(--pr-accent-sky)]/60 bg-[var(--pr-surface)] px-2.5 py-1 text-xs font-bold text-[var(--pr-accent-sky-text)] hover:bg-[var(--pr-surface-hover)] disabled:opacity-50"
+                      >
+                        <span>
+                          ❄️ Colpisci ghiaccio di {ft.mon.nickname} (
+                          {ft.currentIceHp}/{ft.maxIceHp} PS, Dif {ft.defense})
+                          {willInstantShatter ? ' • Frantuma subito!' : ''}
+                        </span>
+                      </button>
+                    ))}
+                  </div>
+                </section>
+              );
+            })()}
 
             {/* Out-of-Range Intangibility Banner on Defender */}
             {defender.outOfRange && selectedMove && (() => {
@@ -1414,7 +1688,15 @@ export const MasterFightTab = memo(function MasterFightTab({
               <button
                 type="button"
                 disabled={!selectedMove}
-                onClick={() => handleRollAccuracy(true)}
+                onClick={() => {
+                  if (overrideDisabledMove && attacker && selectedMove) {
+                    authorizeDisabledMoveOverrideOnce(
+                      attacker.instanceId,
+                      selectedMove.id,
+                    );
+                  }
+                  void handleRollAccuracy(true);
+                }}
                 className="pr-btn-primary text-sm"
               >
                 <D6SuccessIcon size={16} />
@@ -1424,7 +1706,15 @@ export const MasterFightTab = memo(function MasterFightTab({
               <button
                 type="button"
                 disabled={!selectedMove}
-                onClick={() => handleRollAccuracy(false)}
+                onClick={() => {
+                  if (overrideDisabledMove && attacker && selectedMove) {
+                    authorizeDisabledMoveOverrideOnce(
+                      attacker.instanceId,
+                      selectedMove.id,
+                    );
+                  }
+                  void handleRollAccuracy(false);
+                }}
                 className="pr-btn-secondary px-3.5 py-2 text-xs"
               >
                 <D6SuccessIcon size={14} />
@@ -1446,6 +1736,7 @@ export const MasterFightTab = memo(function MasterFightTab({
               <MultiHitTwoTurnButton
                 ctx={ctx}
                 activePokemon={activeBattlefieldPokemon}
+                overrideDisabledMove={overrideDisabledMove}
               />
             </div>
 

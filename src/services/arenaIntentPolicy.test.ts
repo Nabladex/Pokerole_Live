@@ -437,6 +437,7 @@ describe('Shared arena intent validation policy & Master retry queue', () => {
         batonPassBoostLockRecipientId: 'player-2:p2-mon-b',
         healLockedUntilNextDay: true,
         battleHpHealedThisRound: 2,
+        flinchedThisRound: true,
         // Disallowed non-combat fields that MUST be stripped:
         nickname: 'HackedName',
         speciesId: 'mewtwo',
@@ -444,8 +445,8 @@ describe('Shared arena intent validation policy & Master retry queue', () => {
         loyalty: 5,
       };
 
-      // Verify our test covers all 33 keys in PLAYER_NON_OWNED_COMBAT_SAFE_KEYS
-      expect(PLAYER_NON_OWNED_COMBAT_SAFE_KEYS).toHaveLength(33);
+      // Verify our test covers all 34 keys in PLAYER_NON_OWNED_COMBAT_SAFE_KEYS
+      expect(PLAYER_NON_OWNED_COMBAT_SAFE_KEYS).toHaveLength(34);
       const filtered = filterBattleSafePokemonPatch(fullCombatPatch);
       for (const key of PLAYER_NON_OWNED_COMBAT_SAFE_KEYS) {
         expect(key in filtered).toBe(true);

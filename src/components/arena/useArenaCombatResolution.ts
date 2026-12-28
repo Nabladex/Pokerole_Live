@@ -21,16 +21,22 @@ import {
   getNextActionNumberForEntry,
   markTeraFirstMoveUsed,
   recordCombatantAction,
+  resolveFreezeIceBlockDamage,
   resolveMoveRecoilDamage,
   resolvePostMoveEffects,
   rollAccuracy,
   rollDamage,
   shouldConsumeTeraFirstMove,
   type DamageRollResult,
+  type FreezeIceBlockDamageResult,
   type PostMoveEffectsResult,
 } from '../../engine';
 import {
+  authorizeDisabledMoveOverrideOnce,
   buildTurn2ReleaseAccuracyResult,
+  checkDisabledMoveRestriction,
+  consumeDisabledMoveOverride,
+  doesReactionSummaryNegateAdditionalEffects,
   resolveCrescitaStatDelta,
   resolveTwoTurnTurn1Accuracy,
   resolveWillPointOnAccuracy,
@@ -153,6 +159,7 @@ export function useArenaCombatResolution({
     clashAppliedRef,
     setClashDamageApplied,
     activeRedirections,
+    activePendingReactions,
     attackerDerived,
     buildCombatLogEntry,
     commitHitResolutionUnified,
@@ -713,12 +720,36 @@ export function useArenaCombatResolution({
       forceReleaseTwoTurn?: boolean;
       moveOverride?: MoveData;
       attackerOverride?: PokemonInstance;
+      overrideDisabledMove?: boolean;
     },
   ) => {
     const moveToUse = opts?.moveOverride ?? selectedMove;
     const baseAttacker = opts?.attackerOverride ?? attacker;
     if (!baseAttacker || !attackerSpecies || !moveToUse) {
       return;
+    }
+
+    // Corebook v3.0 ITA [p. 89]: Inibizione blocca la mossa indicata da disabledMoveId (salvo Override Master)
+    const disabledOverrideActive = Boolean(
+      opts?.overrideDisabledMove ||
+        consumeDisabledMoveOverride(baseAttacker.instanceId, moveToUse.id),
+    );
+    const disabledCheck = checkDisabledMoveRestriction({
+      pokemon: baseAttacker,
+      move: moveToUse,
+      masterOverride: disabledOverrideActive,
+    });
+    if (!disabledCheck.allowed) {
+      logCombatEvent(
+        'status',
+        disabledCheck.softWarningIt ??
+          `⚠️ Inibizione [p. 89]: ${baseAttacker.nickname} non può usare ${moveToUse.nameIt}.`,
+      );
+      return;
+    }
+    if (disabledCheck.overriddenByMaster && disabledCheck.softWarningIt) {
+      authorizeDisabledMoveOverrideOnce(baseAttacker.instanceId, moveToUse.id);
+      logCombatEvent('status', disabledCheck.softWarningIt);
     }
 
     const targetsEnemy =
@@ -1809,6 +1840,22 @@ export function useArenaCombatResolution({
     };
 
     const attackDodged = Boolean(effectiveReactionResult?.succeeded);
+    const shieldNegatedEffects =
+      !attackDodged &&
+      (activePendingReactions ?? []).some(
+        (r) =>
+          r.defenderRefId === defenderRefId &&
+          r.status === 'resolved' &&
+          doesReactionSummaryNegateAdditionalEffects(
+            r.reactionSummary ?? r.resolvedSummary,
+          ),
+      );
+    const defenderBlockedByShieldEffects = attackDodged || shieldNegatedEffects;
+    if (shieldNegatedEffects) {
+      appliedNotes.push(
+        `🛡️ Lo Scudo di ${defender.nickname} nega gli effetti aggiuntivi di ${selectedMove.nameIt}!`,
+      );
+    }
     const bypassSubstituteForMove = selectedMove
       ? doesMoveBypassSubstitute(
           selectedMove,
@@ -1823,8 +1870,11 @@ export function useArenaCombatResolution({
     if (selectedMove.statChanges) {
       for (const sc of selectedMove.statChanges) {
         const side = sc.target === 'self' ? 'attacker' : 'defender';
-        if (side === 'defender' && (attackDodged || defenderProtectedBySub)) {
-          if (defenderProtectedBySub && !attackDodged) {
+        if (
+          side === 'defender' &&
+          (defenderBlockedByShieldEffects || defenderProtectedBySub)
+        ) {
+          if (defenderProtectedBySub && !defenderBlockedByShieldEffects) {
             appliedNotes.push(
               `Il Sostituto di ${defender.nickname} blocca la variazione di statistica.`,
             );
@@ -1861,7 +1911,7 @@ export function useArenaCombatResolution({
     }
 
     // Guaranteed status
-    if (selectedMove.guaranteedStatus && !attackDodged) {
+    if (selectedMove.guaranteedStatus && !defenderBlockedByShieldEffects) {
       if (defenderProtectedBySub) {
         appliedNotes.push(`Il Sostituto di ${defender.nickname} blocca lo stato.`);
       } else {
@@ -1908,16 +1958,18 @@ export function useArenaCombatResolution({
       for (const ch of effectiveDamageResult.chanceResults) {
         if (!ch.roll.triggered) continue;
         const isSelfTarget = ch.statChange?.target === 'self';
-        if (!isSelfTarget && defenderProtectedBySub) continue;
+        if (!isSelfTarget && (shieldNegatedEffects || defenderProtectedBySub)) {
+          continue;
+        }
         if (ch.status === 'flinch') {
-          if (!currentDefender.flinched) {
+          if (!currentDefender.flinched && !currentDefender.flinchedThisRound) {
             currentDefender = applyVolatileBadges(currentDefender, {
               flinched: true,
             });
             defenderChanged = true;
-          }
-          if (!postMoveAppliedForRoll) {
-            appliedNotes.push(`${defender.nickname} tentenna!`);
+            if (!postMoveAppliedForRoll) {
+              appliedNotes.push(`${defender.nickname} tentenna!`);
+            }
           }
         } else if (ch.status) {
           const res = applyStatusEffect(
@@ -2144,6 +2196,106 @@ export function useArenaCombatResolution({
 
 
 
+  // Corebook v3.0 ITA [p. 89, p. 90]: Attacco al Blocco di Ghiaccio (Pokémon Congelato o Alleato)
+  const handleAttackFreezeIceBlock = (
+    targetRefId: string,
+    opts?: {
+      moveOverride?: MoveData;
+      rawDamageOverride?: number;
+      overrideDisabledMove?: boolean;
+    },
+  ): FreezeIceBlockDamageResult | null => {
+    const targetMon = combatantsById[targetRefId];
+    const moveToUse = opts?.moveOverride ?? selectedMove;
+    if (!targetMon || !attacker || !attackerSpecies || !moveToUse) {
+      return null;
+    }
+    if (!targetMon.statuses.some((s) => s.id === 'frozen')) {
+      return null;
+    }
+
+    const disabledCheck = checkDisabledMoveRestriction({
+      pokemon: attacker,
+      move: moveToUse,
+      masterOverride: Boolean(opts?.overrideDisabledMove),
+    });
+    if (!disabledCheck.allowed) {
+      logCombatEvent(
+        'status',
+        disabledCheck.softWarningIt ??
+          `⚠️ Inibizione [p. 89]: ${attacker.nickname} non può usare ${moveToUse.nameIt}.`,
+      );
+      return null;
+    }
+
+    const effectiveMoveType = resolveEffectiveMoveTypeWithContext(
+      moveToUse,
+      buildBattleContext({
+        weather: activeWeather,
+        terrain: activeBattlefield.terrain,
+      }),
+    );
+    const breaksIce = /(scongel|sciogl|rompe il ghiaccio|frantuma)/i.test(
+      moveToUse.effectIt ?? '',
+    );
+    const isInstantShatter =
+      breaksIce ||
+      effectiveMoveType === 'Fire' ||
+      effectiveMoveType === 'Fight' ||
+      effectiveMoveType === 'Rock' ||
+      effectiveMoveType === 'Steel';
+
+    const activeFieldPokemon = collectActiveBattlefieldPokemon({
+      allActiveIds: battleSides.allActiveIds,
+      combatantsById,
+      fallback: [attacker, targetMon],
+    });
+
+    let incomingDamage = opts?.rawDamageOverride ?? 0;
+    if (!isInstantShatter && opts?.rawDamageOverride === undefined) {
+      const targetSp = data.speciesMap[targetMon.speciesId];
+      if (moveToUse.category !== 'Support' && targetSp) {
+        const dmgRoll = rollDamage(
+          {
+            attacker,
+            attackerSpecies,
+            defender: targetMon,
+            defenderSpecies: targetSp,
+            move: moveToUse,
+            defenseMode: activeDefenseMode,
+            actionNumber: effectiveAttackerActionNumber,
+            attackerModifiers: activeArena.attackerModifiers,
+            ignoredPainSuccesses: attackerIgnoredPain,
+            weather: activeWeather,
+            terrain: activeBattlefield.terrain,
+            attackerTransform: activeBattlefield.attackerTransform,
+            envChallenge: activeBattlefield.envChallenge,
+            itemsMap: data.itemsMap,
+            activePokemon: activeFieldPokemon,
+          },
+          data.typeChart,
+        );
+        incomingDamage = Math.max(1, dmgRoll.rolledSuccesses);
+      }
+    }
+
+    const iceRes = resolveFreezeIceBlockDamage(targetMon, {
+      incomingDamage,
+      moveType: effectiveMoveType,
+      breaksIce,
+      weather: activeWeather,
+      activePokemon: activeFieldPokemon,
+    });
+
+    replaceCombatantPokemon(targetRefId, iceRes.updatedPokemon);
+    logCombatEvent(
+      'status',
+      `🧊 ${attacker.nickname} attacca il Blocco di Ghiaccio di ${targetMon.nickname} con ${moveToUse.nameIt}: ${iceRes.messageIt}`,
+    );
+    incrementCombatantActions(attackerRefId, 'attacker', 1);
+    return iceRes;
+  };
+
   return {
     resolveHitBusy,
     resolveHitError,
@@ -2154,5 +2306,6 @@ export function useArenaCombatResolution({
     handleRollDamageOnly,
     handleApplyDamage,
     handleApplyMoveEffects,
+    handleAttackFreezeIceBlock,
   };
 }

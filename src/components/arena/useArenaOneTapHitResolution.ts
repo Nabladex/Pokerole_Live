@@ -25,6 +25,9 @@ import {
   type DamageRollResult,
 } from '../../engine';
 import {
+  checkDisabledMoveRestriction,
+  consumeDisabledMoveOverride,
+  doesReactionSummaryNegateAdditionalEffects,
   recordRechargeAction,
   resolveWillPointOnAccuracy,
 } from '../../engine/arenaActionRules';
@@ -152,6 +155,7 @@ export function useArenaOneTapHitResolution({
     defenderDerived,
     buildCombatLogEntry,
     commitHitResolutionUnified,
+    logCombatEvent,
     patchLiveBattle,
   } = derived;
 
@@ -205,6 +209,25 @@ export function useArenaOneTapHitResolution({
       !selectedMove ||
       !effectiveAccuracyResult?.hit
     ) {
+      return;
+    }
+
+    // Corebook v3.0 ITA [p. 89]: Inibizione blocca la mossa indicata da disabledMoveId (salvo Override Master)
+    const disabledOverrideActive = Boolean(
+      masterBattleOptions?.allowFreeTransformations ||
+        consumeDisabledMoveOverride(attacker.instanceId, selectedMove.id),
+    );
+    const disabledCheck = checkDisabledMoveRestriction({
+      pokemon: attacker,
+      move: selectedMove,
+      masterOverride: disabledOverrideActive,
+    });
+    if (!disabledCheck.allowed) {
+      logCombatEvent(
+        'status',
+        disabledCheck.softWarningIt ??
+          `⚠️ Inibizione [p. 89]: ${attacker.nickname} non può usare ${selectedMove.nameIt}.`,
+      );
       return;
     }
 
@@ -999,6 +1022,18 @@ export function useArenaOneTapHitResolution({
 
         // Secondary statuses, chance effects & move stat changes (shared Substitute + non-stacking pipeline)
         if (hitChecklist.applyMoveEffectsAndChance && tSp) {
+          const targetReactionPrompt = pendingReactionsByTargetRefId[item.targetRefId];
+          const targetShieldNegatesEffects = Boolean(
+            targetReactionPrompt &&
+              targetReactionPrompt.status === 'resolved' &&
+              doesReactionSummaryNegateAdditionalEffects(
+                targetReactionPrompt.reactionSummary ??
+                  targetReactionPrompt.resolvedSummary,
+              ),
+          );
+          if (targetShieldNegatesEffects) {
+            targetNotes.push('🛡️ Scudo nega gli effetti aggiuntivi');
+          }
           const targetWasInfatuatedBefore = Boolean(
             nextTarget.isInfatuated ||
               nextTarget.statuses.some((s) => s.id === 'infatuation'),
@@ -1012,15 +1047,19 @@ export function useArenaOneTapHitResolution({
             targetSpecies: tSp,
             weather: activeWeather,
             terrain: nextBf.terrain,
-            attackDodged: false,
+            attackDodged: targetShieldNegatesEffects,
             applySelfEffects: item.isFirstActiveTarget,
             attackerModifiers: nextAtkMods,
             attackerChannels: nextAtkChannels,
             targetModifiers: targetMods,
             targetChannels,
             chanceResults: targetDmgRoll?.chanceResults,
-            postMoveFlinch: postRes?.applyFlinchToDefender,
-            postMoveTrappedRounds: postRes?.applyTrappedRoundsToDefender,
+            postMoveFlinch: targetShieldNegatesEffects
+              ? false
+              : postRes?.applyFlinchToDefender,
+            postMoveTrappedRounds: targetShieldNegatesEffects
+              ? 0
+              : postRes?.applyTrappedRoundsToDefender,
             targetTransform,
           });
           nextTarget = secondaryRes.updatedTarget;
@@ -1947,6 +1986,21 @@ export function useArenaOneTapHitResolution({
         nextDefender.isInfatuated ||
           nextDefender.statuses.some((s) => s.id === 'infatuation'),
       );
+      const defenderShieldNegatesEffects =
+        !attackDodged &&
+        activePendingReactions.some(
+          (r) =>
+            r.defenderRefId === defenderRefId &&
+            r.status === 'resolved' &&
+            doesReactionSummaryNegateAdditionalEffects(
+              r.reactionSummary ?? r.resolvedSummary,
+            ),
+        );
+      if (defenderShieldNegatesEffects) {
+        notes.push(
+          `🛡️ Lo Scudo di ${nextDefender.nickname} nega gli effetti aggiuntivi di ${selectedMove.nameIt}!`,
+        );
+      }
       const singleSecondaryRes = resolveTargetSecondaryEffects({
         move: selectedMove,
         attacker: nextAttacker,
@@ -1954,7 +2008,7 @@ export function useArenaOneTapHitResolution({
         targetSpecies: defenderSpecies,
         weather: activeWeather,
         terrain: nextBattlefield.terrain,
-        attackDodged,
+        attackDodged: attackDodged || defenderShieldNegatesEffects,
         applySelfEffects: true,
         skipAttackerStatKeys,
         attackerModifiers: nextAttackerMods,
@@ -1967,8 +2021,12 @@ export function useArenaOneTapHitResolution({
           defenderRefId,
         }),
         chanceResults: resolvedDamage?.chanceResults,
-        postMoveFlinch: postRes.applyFlinchToDefender,
-        postMoveTrappedRounds: postRes.applyTrappedRoundsToDefender,
+        postMoveFlinch: defenderShieldNegatesEffects
+          ? false
+          : postRes.applyFlinchToDefender,
+        postMoveTrappedRounds: defenderShieldNegatesEffects
+          ? 0
+          : postRes.applyTrappedRoundsToDefender,
         targetTransform: nextBattlefield.defenderTransform,
       });
       nextDefender = singleSecondaryRes.updatedTarget;

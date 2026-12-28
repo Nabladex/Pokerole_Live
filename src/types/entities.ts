@@ -66,6 +66,7 @@ export interface PokemonInstance {
   dynamaxExtraHp?: number;
   teraType?: PokemonType;
   flinched?: boolean;
+  flinchedThisRound?: boolean;
   trappedRounds?: number;
   choiceLockedMoveId?: string | null;
   chargingMove?: {

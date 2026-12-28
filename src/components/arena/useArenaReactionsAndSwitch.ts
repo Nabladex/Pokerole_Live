@@ -31,6 +31,8 @@ import {
   type ReactionResult,
 } from '../../engine';
 import {
+  SHIELD_NEGATES_EFFECTS_SUMMARY_MARKER,
+  doesShieldMoveNegateAdditionalEffects,
   resolveShieldReaction,
   resolveWillPointOnAccuracy,
 } from '../../engine/arenaActionRules';
@@ -477,6 +479,7 @@ export function useArenaReactionsAndSwitch({
           defender: targetMon,
           defenderSpecies: targetSp,
           shieldMove,
+          incomingMove: moveObj ?? undefined,
           attacker: promptAtkMon ?? undefined,
           actionNumber: targetActionNumber,
           defenseMode: activeDefenseMode,
@@ -504,9 +507,15 @@ export function useArenaReactionsAndSwitch({
           return;
         }
         replaceCombatantPokemon(prompt.defenderRefId, shieldRes.updatedDefender);
-        if (isSingle1v1Reaction && shieldRes.succeeded) {
+        if (isSingle1v1Reaction && shieldRes.succeeded && shieldRes.damageReduction > 0) {
           liveBattleSyncPatch = { shieldActive: true };
         }
+        const negatesSummarySuffix = shieldRes.negatesAdditionalEffects
+          ? ` • ${SHIELD_NEGATES_EFFECTS_SUMMARY_MARKER}`
+          : '';
+        const negatesLogSuffix = shieldRes.negatesAdditionalEffects
+          ? ' • Nota: nega gli effetti aggiuntivi della mossa (Corebook v3.0).'
+          : '';
         payload = {
           promptId: prompt.id,
           batchId: prompt.batchId,
@@ -517,12 +526,14 @@ export function useArenaReactionsAndSwitch({
           reactionNegatedHit: false,
           reactionDamageReduction: shieldRes.damageReduction,
           summary: shieldRes.succeeded
-            ? `Scudo (−${shieldRes.damageReduction} danni)`
+            ? shieldRes.damageReduction > 0
+              ? `Scudo (−${shieldRes.damageReduction} danni)${negatesSummarySuffix}`
+              : `${shieldMove.nameIt} (${SHIELD_NEGATES_EFFECTS_SUMMARY_MARKER})`
             : 'Scudo fallito (0 danni rid.)',
           incrementActionOnReaction: true,
           logEntry: {
             kind: 'reaction',
-            text: shieldRes.summaryText,
+            text: `${shieldRes.summaryText}${negatesLogSuffix}`,
           },
         };
       } else {
@@ -754,8 +765,10 @@ export function useArenaReactionsAndSwitch({
         },
       };
     } else if (choice === 'reaction_move' && reactionMove) {
-      const negatesAdditionalEffects =
-        reactionMove.id === 'protect' || reactionMove.id === 'individua';
+      const negatesAdditionalEffects = doesShieldMoveNegateAdditionalEffects(
+        reactionMove,
+        moveObj,
+      );
       const additionalEffectsNote = negatesAdditionalEffects
         ? ' • Nota: nega gli effetti aggiuntivi della mossa (Corebook v3.0).'
         : '';
@@ -778,6 +791,7 @@ export function useArenaReactionsAndSwitch({
           defender: targetMon,
           defenderSpecies: targetSp,
           shieldMove: reactionMove,
+          incomingMove: moveObj ?? undefined,
           attacker: atkMon ?? undefined,
           actionNumber: targetActionNumber,
           defenseMode: activeDefenseMode,
@@ -805,9 +819,16 @@ export function useArenaReactionsAndSwitch({
           return;
         }
         replaceCombatantPokemon(prompt.defenderRefId, shieldRes.updatedDefender);
-        if (isSingle1v1Reaction && shieldRes.succeeded) {
+        if (
+          isSingle1v1Reaction &&
+          shieldRes.succeeded &&
+          shieldRes.damageReduction > 0
+        ) {
           liveBattleSyncPatch = { shieldActive: true };
         }
+        const negatesSummarySuffix = shieldRes.negatesAdditionalEffects
+          ? ` • ${SHIELD_NEGATES_EFFECTS_SUMMARY_MARKER}`
+          : '';
         payload = {
           promptId: prompt.id,
           batchId: prompt.batchId,
@@ -818,17 +839,26 @@ export function useArenaReactionsAndSwitch({
           reactionNegatedHit: false,
           reactionDamageReduction: shieldRes.damageReduction,
           summary: shieldRes.succeeded
-            ? `${reactionMove.nameIt} (−${shieldRes.damageReduction} danni)`
+            ? shieldRes.damageReduction > 0
+              ? `${reactionMove.nameIt} (−${shieldRes.damageReduction} danni)${negatesSummarySuffix}`
+              : `${reactionMove.nameIt} (${SHIELD_NEGATES_EFFECTS_SUMMARY_MARKER})`
             : `${reactionMove.nameIt} fallito (0 rid.)`,
           incrementActionOnReaction: true,
           logEntry: {
             kind: 'reaction',
             text: `${shieldRes.summaryText}${
-              shieldRes.succeeded ? additionalEffectsNote : ''
+              shieldRes.negatesAdditionalEffects ? additionalEffectsNote : ''
             }`,
           },
         };
       } else {
+        if (targetMon?.flinched) {
+          logCombatEvent(
+            'reaction',
+            `⚠️ ${targetMon.nickname} sta tentennando e non può usare ${reactionMove.nameIt} (Mossa di Reazione bloccata da Tentennamento [p. 89, p. 91]; Override Master disponibile).`,
+          );
+          return;
+        }
         const willNotes: string[] = [];
         let accSummary = '';
         if (reactionMove.costsWillPoint && targetMon && targetSp) {
@@ -856,12 +886,20 @@ export function useArenaReactionsAndSwitch({
           }
           if (willRes.noteIt) willNotes.push(willRes.noteIt);
         }
+        const isEffectOnlyShield =
+          reactionMove.id.trim().toLowerCase() === 'truccodifesa' ||
+          reactionMove.id.trim().toLowerCase() === 'crafty-shield';
         const reduction = reactionMove.isShield
-          ? (reactionMove.shieldReduction ?? 3)
+          ? isEffectOnlyShield
+            ? (reactionMove.shieldReduction ?? 0)
+            : (reactionMove.shieldReduction ?? 3)
           : 0;
         if (isSingle1v1Reaction && reduction > 0) {
           liveBattleSyncPatch = { shieldActive: true };
         }
+        const negatesSummarySuffix = negatesAdditionalEffects
+          ? ` • ${SHIELD_NEGATES_EFFECTS_SUMMARY_MARKER}`
+          : '';
         payload = {
           promptId: prompt.id,
           batchId: prompt.batchId,
@@ -872,8 +910,10 @@ export function useArenaReactionsAndSwitch({
           reactionDamageReduction: reduction,
           summary:
             reduction > 0
-              ? `${reactionMove.nameIt} (−${reduction} danni)`
-              : `Reazione: ${reactionMove.nameIt}`,
+              ? `${reactionMove.nameIt} (−${reduction} danni)${negatesSummarySuffix}`
+              : negatesAdditionalEffects
+                ? `${reactionMove.nameIt} (${SHIELD_NEGATES_EFFECTS_SUMMARY_MARKER})`
+                : `Reazione: ${reactionMove.nameIt}`,
           incrementActionOnReaction: true,
           logEntry: {
             kind: 'reaction',
@@ -974,6 +1014,7 @@ export function useArenaReactionsAndSwitch({
           ...clearSwitchResetVolatiles(p),
           choiceLockedMoveId: null,
           flinched: false,
+          flinchedThisRound: false,
           trappedRounds: 0,
           chargingMove: null,
           outOfRange: null,
@@ -1141,6 +1182,7 @@ export function useArenaReactionsAndSwitch({
         if (
           outgoing.choiceLockedMoveId ||
           outgoing.flinched ||
+          outgoing.flinchedThisRound ||
           (outgoing.trappedRounds ?? 0) > 0 ||
           outgoing.chargingMove ||
           outgoing.outOfRange ||
@@ -1152,6 +1194,7 @@ export function useArenaReactionsAndSwitch({
             ...clearSwitchResetVolatiles(p),
             choiceLockedMoveId: null,
             flinched: false,
+            flinchedThisRound: false,
             trappedRounds: 0,
             chargingMove: null,
             outOfRange: null,
@@ -1211,6 +1254,7 @@ export function useArenaReactionsAndSwitch({
         const needsReset =
           outgoing.choiceLockedMoveId ||
           outgoing.flinched ||
+          outgoing.flinchedThisRound ||
           (outgoing.trappedRounds ?? 0) > 0 ||
           outgoing.chargingMove ||
           outgoing.outOfRange ||
@@ -1237,6 +1281,7 @@ export function useArenaReactionsAndSwitch({
             ...clearSwitchResetVolatiles(reconciledOutgoing),
             choiceLockedMoveId: null,
             flinched: false,
+            flinchedThisRound: false,
             trappedRounds: 0,
             chargingMove: null,
             outOfRange: null,
@@ -1461,6 +1506,7 @@ export function useArenaReactionsAndSwitch({
       const needsReset =
         outgoing.choiceLockedMoveId ||
         outgoing.flinched ||
+        outgoing.flinchedThisRound ||
         (outgoing.trappedRounds ?? 0) > 0 ||
         outgoing.chargingMove ||
         outgoing.outOfRange ||
@@ -1496,6 +1542,7 @@ export function useArenaReactionsAndSwitch({
             ...base,
             choiceLockedMoveId: null,
             flinched: false,
+            flinchedThisRound: false,
             trappedRounds: 0,
             chargingMove: null,
             outOfRange: null,
@@ -1940,16 +1987,20 @@ export function useArenaReactionsAndSwitch({
       requiredSuccesses > 1
         ? ` [Azione ${effectiveDefenderActionNumber}, diff. ${requiredSuccesses} successi]`
         : '';
-    const additionalEffectsNote =
-      rm.id === 'protect' || rm.id === 'individua'
-        ? ' • Nota: nega gli effetti aggiuntivi della mossa (Corebook v3.0).'
-        : '';
+    const negatesAdditionalEffects = doesShieldMoveNegateAdditionalEffects(
+      rm,
+      selectedMove,
+    );
+    const additionalEffectsNote = negatesAdditionalEffects
+      ? ' • Nota: nega gli effetti aggiuntivi della mossa (Corebook v3.0).'
+      : '';
 
     if (rm.isShield && defenderSpecies) {
       const shieldRes = resolveShieldReaction({
         defender,
         defenderSpecies,
         shieldMove: rm,
+        incomingMove: selectedMove ?? undefined,
         attacker: attacker ?? undefined,
         actionNumber: effectiveDefenderActionNumber,
         defenseMode: activeDefenseMode,
@@ -1968,11 +2019,14 @@ export function useArenaReactionsAndSwitch({
         return warnText;
       }
       replaceCombatantPokemon(defenderRefId, shieldRes.updatedDefender);
-      if (shieldRes.succeeded) {
+      if (shieldRes.succeeded && shieldRes.damageReduction > 0) {
         patchLiveBattle({ shieldActive: true });
       }
+      const negatesSummarySuffix = shieldRes.negatesAdditionalEffects
+        ? ` • ${SHIELD_NEGATES_EFFECTS_SUMMARY_MARKER}`
+        : '';
       const text = `${shieldRes.summaryText} (${reactionLabel})${actionNote}${immuneNote}${
-        shieldRes.succeeded ? additionalEffectsNote : ''
+        shieldRes.negatesAdditionalEffects ? additionalEffectsNote : ''
       }`;
       logCombatEvent('reaction', text);
       incrementCombatantActions(defenderRefId, 'defender', 1);
@@ -1980,10 +2034,18 @@ export function useArenaReactionsAndSwitch({
         status: 'resolved',
         choice: 'shield',
         summary: shieldRes.succeeded
-          ? `${rm.nameIt} (−${shieldRes.damageReduction} danni)`
+          ? shieldRes.damageReduction > 0
+            ? `${rm.nameIt} (−${shieldRes.damageReduction} danni)${negatesSummarySuffix}`
+            : `${rm.nameIt} (${SHIELD_NEGATES_EFFECTS_SUMMARY_MARKER})`
           : `${rm.nameIt} fallito`,
       });
       return text;
+    }
+
+    if (defender.flinched && !options?.masterOverride) {
+      const warnText = `⚠️ ${defender.nickname} sta tentennando e non può usare ${rm.nameIt} (Mossa di Reazione bloccata da Tentennamento [p. 89, p. 91]; Override Master disponibile).`;
+      logCombatEvent('reaction', warnText);
+      return warnText;
     }
 
     const willNotes: string[] = [];

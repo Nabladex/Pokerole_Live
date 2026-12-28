@@ -641,4 +641,213 @@ describe('useArenaReactionsAndSwitch atomic live combatant switch', () => {
     expect(setSwitchLimitWarning).not.toHaveBeenCalled();
     expect(spies.enqueueDetectedEntryAbilities).not.toHaveBeenCalled();
   });
+
+  it('propagates shield additional-effect negation for bodyguard, truccodifesa, and reaction-scoped anticipo, and blocks flinched defenders', () => {
+    const attacker = makeTestPokemon('starter-bulbasaur', 'Bulba Alice', {
+      speciesId: 'bulbasaur',
+    });
+    const incoming = makeTestPokemon('bench-charmander', 'Charmander', {
+      speciesId: 'charmander',
+    });
+    const defender = makeTestPokemon('wild-rattata', 'Rattata', {
+      speciesId: 'rattata',
+      currentHp: 10,
+      attributes: {
+        strength: 3,
+        dexterity: 4,
+        vitality: 3,
+        special: 3,
+        insight: 5,
+      },
+      skills: { alert: 4, evasion: 3 },
+    });
+
+    const normalIncomingMove = {
+      id: 'fulmine',
+      name: 'Thunderbolt',
+      nameIt: 'Fulmine',
+      type: 'Electric' as const,
+      category: 'Special' as const,
+      power: 3,
+      accuracyAttributes: ['dexterity' as const],
+      accuracySkills: ['channel' as const],
+      target: 'single' as const,
+      effectIt: '1 Dado Opportunità di Paralisi.',
+      flavorIt: '',
+    };
+    const reactionIncomingMove = {
+      ...normalIncomingMove,
+      id: 'attacco-rapido',
+      name: 'Quick Attack',
+      nameIt: 'Attacco Rapido',
+      reaction: 1,
+    };
+    const bodyguardMove = {
+      id: 'bodyguard',
+      name: 'Wide Guard',
+      nameIt: 'Bodyguard',
+      type: 'Rock' as const,
+      category: 'Support' as const,
+      power: 0,
+      accuracyAttributes: ['insight' as const],
+      accuracySkills: ['alert' as const],
+      target: 'allies' as const,
+      isShield: true,
+      shieldReduction: 3,
+      reaction: 3,
+      effectIt: 'Tipo Scudo. Nega gli Effetti Aggiuntivi.',
+      flavorIt: '',
+    };
+    const truccodifesaMove = {
+      ...bodyguardMove,
+      id: 'truccodifesa',
+      name: 'Crafty Shield',
+      nameIt: 'Truccodifesa',
+      type: 'Fairy' as const,
+      shieldReduction: undefined,
+    };
+    const anticipoMove = {
+      ...bodyguardMove,
+      id: 'anticipo',
+      name: 'Quick Guard',
+      nameIt: 'Anticipo',
+      type: 'Fight' as const,
+    };
+
+    const randomSpy = vi.spyOn(Math, 'random').mockReturnValue(0.95);
+    try {
+      hookState.beginRender();
+      const { derived } = buildSwitchFixture({
+        isLive: false,
+        outgoing: attacker,
+        incoming,
+        defender,
+      });
+      derived.data.movesMap = {
+        ...derived.data.movesMap,
+        fulmine: normalIncomingMove,
+        'attacco-rapido': reactionIncomingMove,
+        bodyguard: bodyguardMove,
+        truccodifesa: truccodifesaMove,
+        anticipo: anticipoMove,
+      };
+      const resolveArenaPendingReactionById = vi.fn();
+      const logCombatEvent = vi.fn();
+      derived.resolveArenaPendingReactionById = resolveArenaPendingReactionById;
+      derived.logCombatEvent = logCombatEvent;
+
+      const { handlePlayerResolvePendingReactionById } =
+        invokeArenaReactionsAndSwitch({
+          derived,
+          setSwitchLimitWarning: vi.fn(),
+          buildTurnCombatantInput: () => ({
+            refId: derived.defenderRefId ?? 'wild:wild-rattata',
+            displayName: 'Rattata',
+            side: 'foes',
+            baseInitiative: 4,
+          }),
+          syncTurnTrackerUpdate: vi.fn(),
+          incrementCombatantActions: vi.fn(),
+          enqueueDetectedEntryAbilities: vi.fn(),
+        });
+
+      const basePrompt = {
+        id: 'prompt-1',
+        attackerRefId: derived.attackerRefId ?? 'player:plr_alice:starter-bulbasaur',
+        attackerName: 'Bulba Alice',
+        defenderRefId: derived.defenderRefId ?? 'wild:wild-rattata',
+        defenderName: 'Rattata',
+        moveId: 'fulmine',
+        moveName: 'Fulmine',
+        accuracySuccesses: 2,
+        status: 'pending' as const,
+        createdAt: Date.now(),
+      };
+
+      // Bodyguard negates additional effects on normal incoming move
+      handlePlayerResolvePendingReactionById(
+        basePrompt,
+        'reaction_move',
+        bodyguardMove,
+      );
+      expect(resolveArenaPendingReactionById).toHaveBeenLastCalledWith(
+        expect.objectContaining({
+          choice: 'shield',
+          reactionDamageReduction: 3,
+          summary: expect.stringContaining('Nega effetti agg.'),
+        }),
+      );
+
+      // Truccodifesa negates additional effects with 0 damage reduction
+      handlePlayerResolvePendingReactionById(
+        basePrompt,
+        'reaction_move',
+        truccodifesaMove,
+      );
+      expect(resolveArenaPendingReactionById).toHaveBeenLastCalledWith(
+        expect.objectContaining({
+          choice: 'shield',
+          reactionDamageReduction: 0,
+          summary: expect.stringContaining('Nega effetti agg.'),
+        }),
+      );
+
+      // Anticipo against normal move does NOT negate additional effects
+      handlePlayerResolvePendingReactionById(
+        basePrompt,
+        'reaction_move',
+        anticipoMove,
+      );
+      expect(resolveArenaPendingReactionById).toHaveBeenLastCalledWith(
+        expect.objectContaining({
+          choice: 'shield',
+          summary: expect.not.stringContaining('Nega effetti agg.'),
+        }),
+      );
+
+      // Anticipo against reaction move DOES negate additional effects
+      handlePlayerResolvePendingReactionById(
+        {
+          ...basePrompt,
+          moveId: 'attacco-rapido',
+          moveName: 'Attacco Rapido',
+        },
+        'reaction_move',
+        anticipoMove,
+      );
+      expect(resolveArenaPendingReactionById).toHaveBeenLastCalledWith(
+        expect.objectContaining({
+          choice: 'shield',
+          summary: expect.stringContaining('Nega effetti agg.'),
+        }),
+      );
+
+      // Flinched defender is blocked from using reaction moves unless masterOverride is set
+      hookState.beginRender();
+      derived.defender = { ...defender, flinched: true, flinchedThisRound: true };
+      const { handleUseDefenderReactionMove: handleFlinchedReactionMove } =
+        invokeArenaReactionsAndSwitch({
+          derived,
+          setSwitchLimitWarning: vi.fn(),
+          buildTurnCombatantInput: () => ({
+            refId: derived.defenderRefId ?? 'wild:wild-rattata',
+            displayName: 'Rattata',
+            side: 'foes',
+            baseInitiative: 4,
+          }),
+          syncTurnTrackerUpdate: vi.fn(),
+          incrementCombatantActions: vi.fn(),
+          enqueueDetectedEntryAbilities: vi.fn(),
+        });
+      const blockedMsg = handleFlinchedReactionMove(bodyguardMove);
+      expect(blockedMsg).toContain('[p. 89, p. 91]');
+
+      const overriddenMsg = handleFlinchedReactionMove(bodyguardMove, {
+        masterOverride: true,
+      });
+      expect(overriddenMsg).toContain('Override Master');
+    } finally {
+      randomSpy.mockRestore();
+    }
+  });
 });

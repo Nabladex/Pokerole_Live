@@ -2022,6 +2022,7 @@ const SERVER_PRIORITY_POKEMON_COMBAT_FIELDS = new Set<string>([
   'lethalDamage',
   'lethalDamageStabilized',
   'flinched',
+  'flinchedThisRound',
   'trappedRounds',
   'choiceLockedMoveId',
   'chargingMove',
