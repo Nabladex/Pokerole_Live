@@ -30,12 +30,12 @@ import type {
   PokemonInstance,
   PokemonSpecies,
 } from '../types';
+import { SkillCheckDialog } from './SkillCheckDialog';
 import {
-  SkillCheckDialog,
   computeOpposedSidePoolPreview,
   computePrefillTokenUpdate,
   resolvePrefillSelection,
-} from './SkillCheckDialog';
+} from './skillCheckHelpers';
 
 function getSelectedOptionValue(html: string, selectId: string): string | null {
   const selectRe = new RegExp(

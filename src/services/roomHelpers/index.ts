@@ -1,44 +1,10 @@
 // Public API barrel for roomHelpers.
 export {
-  MIN_STAT_STAGE,
-  MAX_STAT_STAGE,
-  MIN_STAT_CHANNEL,
-  MAX_STAT_CHANNEL,
-  MIN_LIVE_BATTLE_EXTRA_DICE,
-  MAX_LIVE_BATTLE_EXTRA_DICE,
-  MAX_IGNORED_PAIN_PER_COMBATANT,
-  MAX_COMBAT_DAMAGE,
-  MAX_ICE_FACE_HP,
-  MAX_TAILWIND_ROUNDS,
-  MAX_MOXIE_STACKS,
-  MIN_INITIATIVE_VALUE,
-  MAX_INITIATIVE_VALUE,
-  MAX_DICE_POOL_RESULT,
-  MIN_ROLL_NUMBER,
-  MAX_ROLL_NUMBER,
-  isFiniteNumber,
-  clampFiniteInt,
-  clampNonNegativeInt,
-  clampStatStage,
-  clampStatChannelValue,
-  sanitizeStatModifiers,
-  sanitizeStatModifierChannel,
-  sanitizeDetailedStatModifiers,
-  sanitizeSceneIgnoredPainMap,
-  validateSceneIgnoredPainMap,
-  validateRollResultObject,
-  sanitizeRollResultObject,
-} from './numericGuards';
-export {
   DEFAULT_MASTER_BATTLE_OPTIONS,
   ARENA_DEPLOYED_GUARD_ERROR,
   DEFAULT_ROOM_PLAYER_MONEY,
   MAX_ROOM_PLAYER_MONEY,
-  MAX_ROOM_PLAYER_MEGA_CHARGES,
   NPC_ROSTER_BOUNDS,
-  PLAYER_BOUNDS,
-  clampNonNegativeBoundedInt,
-  sanitizeBoundedInventory,
   generatePlayerId,
   generatePatchId,
   generateRoomCode,
@@ -52,21 +18,17 @@ export {
   createEmptyLiveBattle,
   buildRoomCombatants,
   resolveRoomCombatant,
-  extractTrainerSheetFromTrainer,
   buildSyntheticTrainerFromRoomPlayer,
   isPlaceholderTrainerName,
   findRoomNameConflict,
 } from './shared';
 export type {
   RoomRole,
-  RoomConnectionStatus,
-  RoomPlayerTrainerSheet,
   RoomPlayerEntry,
   RoomThrowRollResult,
   RoomLiveBattleState,
   RoomDocument,
   RoomCombatant,
-  RoomNameConflict,
 } from './shared';
 export {
   normalizeMasterBattleOptions,
@@ -110,10 +72,6 @@ export {
 } from './requests';
 export {
   addCaughtOrObtainedPokemonToLists,
-  depositPokemonToPcBox,
-  withdrawPokemonFromPcBox,
-  swapTeamAndPcBoxPokemon,
-  removePokemonFromPcBox,
   updatePokemonInPcBox,
   isPokemonDeployedInArena,
   applyCaughtPokemonInRoomDoc,
@@ -132,7 +90,6 @@ export {
   applyGiftPokemonInRoomDoc,
 } from './players';
 export type {
-  ApplyAttemptWildCaptureResult,
   AttemptWildCaptureInput,
   AttemptWildCaptureOptions,
   CaughtPokemonDestination,
@@ -180,25 +137,18 @@ export type {
   MasterPlayerTrainerPatch,
 } from './masterEdit';
 export {
-  enqueueEntryAbilityPrompts,
-  dismissEntryAbilityPromptInList,
   cleanPokemonOnSwitchOut,
   applyEntryAbilityPromptInArena,
   applyEnqueueEntryAbilityPromptsInRoomDoc,
   applyDismissEntryAbilityPromptInRoomDoc,
   applyEntryAbilityPromptInRoomDoc,
 } from './combatAbilities';
-export type {
-  ApplyEntryAbilityOptions,
-  CombatStatChangeOutcome,
-} from './combatAbilities';
+export type { ApplyEntryAbilityOptions } from './combatAbilities';
 export {
   createPendingReactionBatch,
-  applySetPendingReactionsInArena,
   applySetPendingReactionsInRoomDoc,
   resolvePendingReactionByIdInArena,
   applyResolvePendingReactionByIdInRoomDoc,
-  clearPendingReactionBatchInArena,
   applyClearPendingReactionBatchInRoomDoc,
 } from './combatReactions';
 export type {
@@ -211,7 +161,6 @@ export {
   deployNpcReplacementInRoomDoc,
   completeBattleWithRewardsInRoomDoc,
   applyEndOfRoundTickInArena,
-  resolveEndRoundCommitState,
   applyEndRoundCommitInRoomDoc,
   applyMultiTargetCombatHitInArena,
   applyMultiTargetCombatHitInRoomDoc,
@@ -234,27 +183,21 @@ export type {
 export {
   PLAYER_COMBAT_MASTER_ONLY_ERROR,
   PLAYER_NON_OWNED_COMBAT_SAFE_KEYS,
-  PLAYER_ALLOWED_COMBAT_LIVE_BATTLE_PATCH_KEYS,
   PLAYER_ALLOWED_LIVE_BATTLE_PATCH_KEYS,
   isBattleActiveInRoomDoc,
   isPlayerActiveBattleParticipantInRoomDoc,
   isPokemonOwnedByPlayerInRoomDoc,
   isActiveArenaCombatantRefInRoomDoc,
-  isPokemonRefAllowedForPlayerInRoomDoc,
   isPendingReactionPromptAllowedForPlayerInRoomDoc,
   isMoveStatChangeAllowedForPlayerInRoomDoc,
   isBallFetchAllowedForPlayerInRoomDoc,
   validatePlayerLiveBattlePatchIntent,
-  restrictToBattleSafePokemonFields,
-  sanitizePlayerCombatPokemon,
-  sanitizePlayerCombatBattlefield,
   sanitizePlayerCombatHitPayload,
   sanitizePlayerCombatantSwitchPayload,
   sanitizePlayerMultiTargetCombatHitPayload,
   areEntryAbilityPromptsAllowedForPlayerInRoomDoc,
   sanitizePlayerMultiKoReplacementsPayload,
 } from './combatValidation';
-export type { PlayerCombatValidationContext } from './combatValidation';
 export {
   CLEARABLE_MAP_TOKEN_KEYS,
   CLEARABLE_BATTLEFIELD_KEYS,
@@ -269,7 +212,6 @@ export {
 } from './arenaIntentPolicy';
 export {
   mergeWildRosterBatch,
-  applyBattleFormationInArena,
   applyBattleFormationInRoomDoc,
   exportLiveRoomSnapshotJson,
   parseLiveRoomSnapshotJson,
@@ -288,7 +230,6 @@ export {
 export {
   isValidMapAssetId,
   generateMapAssetId,
-  normalizeRoomMapAsset,
   generateMapEntityId,
   clampPercent,
   clampGridCols,
@@ -339,6 +280,5 @@ export type {
   MapSceneMetadataPatch,
   MapTokenPatch,
   MapMutationActor,
-  SplitMapStatePersistenceResult,
 } from './map';
 

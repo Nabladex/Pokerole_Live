@@ -8,7 +8,6 @@ import {
   type ExtremeWeatherBattlefieldState,
 } from '../../engine/abilities';
 import { applyNonStackingStatChange } from '../../engine/combat';
-import { cleanPokemonAfterBattle as cleanEncounterPokemonAfterBattle } from '../../engine/encounters';
 import { checkClearAmuletStatDropBlock } from '../../engine/heldItems';
 import {
   applyTransformToPokemon,
@@ -117,17 +116,7 @@ export function cleanPokemonOnSwitchOut(
   return cleaned;
 }
 
-/**
- * Cleans all transient in-battle flags on a Pokémon after combat ends,
- * including battle-long flags such as `thermalExchangeTriggered`.
- */
-export function cleanPokemonAfterBattle(
-  pokemon: PokemonInstance,
-): PokemonInstance {
-  const cleaned = cleanEncounterPokemonAfterBattle(pokemon);
-  delete cleaned.thermalExchangeTriggered;
-  return cleaned;
-}
+export { cleanPokemonAfterBattle } from '../../engine/encounters';
 
 export function cloneModifierChannels(
   channels?: DetailedStatModifiers,

@@ -2,13 +2,13 @@ import { renderToStaticMarkup } from 'react-dom/server';
 import { describe, expect, it, vi } from 'vitest';
 import liveRoomDialogSource from '../LiveRoomDialog.tsx?raw';
 import { LiveRoomDialog } from '../LiveRoomDialog';
+import { ConfirmAlertDialog } from './ConfirmAlertDialog';
 import {
-  ConfirmAlertDialog,
   handleAlertDialogCancelEvent,
   syncAlertDialogOpenState,
   type AlertDialogLike,
   type FocusableActionLike,
-} from './ConfirmAlertDialog';
+} from './confirmAlertDialogHelpers';
 
 describe('ConfirmAlertDialog accessible primitive', () => {
   it('renders a native <dialog role="alertdialog"> with aria-modal, aria-labelledby, and aria-describedby', () => {

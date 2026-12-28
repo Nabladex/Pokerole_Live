@@ -75,7 +75,7 @@ export const BALL_IDS: PokeBallId[] = [
   'master-ball',
 ];
 
-export const STAT_MODIFIER_ORDER: readonly (keyof StatModifiers)[] = [
+const STAT_MODIFIER_ORDER: readonly (keyof StatModifiers)[] = [
   'strength',
   'special',
   'dexterity',

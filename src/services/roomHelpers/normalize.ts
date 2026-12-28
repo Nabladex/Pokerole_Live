@@ -1473,7 +1473,7 @@ function normalizeExpiredVitamins(
     }));
 }
 
-export function normalizeManualNewDayTrainerOutcome(
+function normalizeManualNewDayTrainerOutcome(
   raw: unknown,
 ): ManualNewDayTrainerOutcome {
   const o = isPlainObject(raw) ? raw : {};

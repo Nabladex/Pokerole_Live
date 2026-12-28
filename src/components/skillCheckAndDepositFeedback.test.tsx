@@ -16,12 +16,12 @@ import type {
   Trainer,
 } from '../types';
 import { PlayerSummarySheet } from './PlayerSummarySheet';
+import { SkillCheckDialog } from './SkillCheckDialog';
 import {
   POKEMON_PRESETS,
-  SkillCheckDialog,
   computeStandardPoolPreview,
   getPokemonAttributeRating,
-} from './SkillCheckDialog';
+} from './skillCheckHelpers';
 import { PcBoxSubTab } from './team/PcBoxSubTab';
 import { PHYSICAL_ATTRS, SKILL_GROUPS, SOCIAL_ATTRS } from './team/helpers';
 import type { TeamTabCtx } from './team/useTeamTabController';

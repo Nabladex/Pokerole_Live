@@ -34,7 +34,7 @@ import { TypeBadge } from '../TypeBadge';
 import {
   QUICK_EDIT_HP_STEPS,
   quickEditHelpers,
-} from './CombatantQuickEditSheet';
+} from './combatantQuickEditHelpers';
 import {
   MODIFIER_KEYS,
   STATUS_OPTIONS,

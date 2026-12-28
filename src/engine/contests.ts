@@ -1,5 +1,6 @@
 import { rollDicePool, type DiceRollResult } from './dice';
 import { RANK_CONFIGS } from './ranks';
+import { clampFiniteInt } from './trainerNormalize';
 import type {
   ContestAppealEntry,
   ContestCategory,
@@ -150,24 +151,12 @@ export interface CreateContestStateInput {
 export const MIN_CONTEST_BONUS_DICE = -10;
 export const MAX_CONTEST_BONUS_DICE = 10;
 
-function clampFiniteInt(
-  value: number | undefined,
-  fallback: number,
-  min: number,
-  max: number,
-): number {
-  if (typeof value !== 'number' || !Number.isFinite(value)) {
-    return fallback;
-  }
-  return Math.max(min, Math.min(max, Math.floor(value)));
-}
-
 export function createContestState(input: CreateContestStateInput): ContestState {
   const now =
     typeof input.now === 'number' && Number.isFinite(input.now)
       ? Math.floor(input.now)
       : Date.now();
-  const maxRounds = clampFiniteInt(input.maxRounds, 3, 1, 10);
+  const maxRounds = clampFiniteInt(input.maxRounds, 1, 10, 3);
   const participants: ContestParticipant[] = input.participants.map((p, idx) => ({
     id: p.id?.trim() || `cp-${idx + 1}-${p.refId}`,
     refId: p.refId,
@@ -176,13 +165,13 @@ export function createContestState(input: CreateContestStateInput): ContestState
     ...(p.ownerPlayerId ? { ownerPlayerId: p.ownerPlayerId } : {}),
     ownerName: p.ownerName.trim() || 'Partecipante',
     socialStats: {
-      tough: clampFiniteInt(p.socialStats?.tough, 1, 1, 5),
-      cool: clampFiniteInt(p.socialStats?.cool, 1, 1, 5),
-      beauty: clampFiniteInt(p.socialStats?.beauty, 1, 1, 5),
-      cute: clampFiniteInt(p.socialStats?.cute, 1, 1, 5),
-      clever: clampFiniteInt(p.socialStats?.clever, 1, 1, 5),
+      tough: clampFiniteInt(p.socialStats?.tough, 1, 5, 1),
+      cool: clampFiniteInt(p.socialStats?.cool, 1, 5, 1),
+      beauty: clampFiniteInt(p.socialStats?.beauty, 1, 5, 1),
+      cute: clampFiniteInt(p.socialStats?.cute, 1, 5, 1),
+      clever: clampFiniteInt(p.socialStats?.clever, 1, 5, 1),
     },
-    performSkill: clampFiniteInt(p.performSkill, 0, 0, 5),
+    performSkill: clampFiniteInt(p.performSkill, 0, 5, 0),
     introScore: 0,
     appealScore: 0,
     totalScore: 0,
@@ -234,13 +223,13 @@ export function rollContestIntroduction(
   if (!target) {
     throw new Error(`Partecipante non trovato: ${participantId}`);
   }
-  const socialStat = clampFiniteInt(target.socialStats[contest.category], 1, 1, 5);
-  const performSkill = clampFiniteInt(target.performSkill, 0, 0, 5);
+  const socialStat = clampFiniteInt(target.socialStats[contest.category], 1, 5, 1);
+  const performSkill = clampFiniteInt(target.performSkill, 0, 5, 0);
   const bonusDice = clampFiniteInt(
     options.bonusDice,
-    0,
     MIN_CONTEST_BONUS_DICE,
     MAX_CONTEST_BONUS_DICE,
+    0,
   );
   const dicePool = Math.max(1, socialStat + performSkill + bonusDice);
   const roll = rollDicePool(dicePool, rng);
@@ -323,7 +312,7 @@ export function rollContestAppeal(
       : Date.now();
   const moveCategory = input.overrideCategory ?? getMoveContestCategory(input.move);
   const moveName = input.move.nameIt || input.move.name || input.move.id;
-  const hypeBefore = clampFiniteInt(contest.crowdHype, 0, 0, 5);
+  const hypeBefore = clampFiniteInt(contest.crowdHype, 0, 5, 0);
 
   const buildBlockedResult = (
     errorIt: string,
@@ -392,16 +381,16 @@ export function rollContestAppeal(
   const repeatPenalty = Boolean(actor.lastMoveId && actor.lastMoveId === input.move.id);
   const wasJammed = Boolean(actor.isJammed);
 
-  const baseSocial = clampFiniteInt(actor.socialStats[moveCategory], 1, 1, 5);
-  const performSkill = clampFiniteInt(actor.performSkill, 0, 0, 5);
+  const baseSocial = clampFiniteInt(actor.socialStats[moveCategory], 1, 5, 1);
+  const performSkill = clampFiniteInt(actor.performSkill, 0, 5, 0);
   const affinityBonus = categoryMatches ? 1 : 0;
   const repeatDiceMod = repeatPenalty ? -2 : 0;
   const jamDiceMod = wasJammed ? -1 : 0;
   const extraDice = clampFiniteInt(
     input.bonusDice,
-    0,
     MIN_CONTEST_BONUS_DICE,
     MAX_CONTEST_BONUS_DICE,
+    0,
   );
   const dicePool = Math.max(
     1,

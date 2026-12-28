@@ -1,3 +1,7 @@
+import {
+  clampFiniteInt as clampFiniteIntEngine,
+  isFiniteNumber,
+} from '../../engine/trainerNormalize';
 import type {
   DetailedStatModifiers,
   StatModifierChannels,
@@ -9,10 +13,10 @@ import {
   isPlainObject,
 } from './shared';
 
-export const MIN_STAT_STAGE = -6;
-export const MAX_STAT_STAGE = 6;
-export const MIN_STAT_CHANNEL = 0;
-export const MAX_STAT_CHANNEL = 3;
+const MIN_STAT_STAGE = -6;
+const MAX_STAT_STAGE = 6;
+const MIN_STAT_CHANNEL = 0;
+const MAX_STAT_CHANNEL = 3;
 
 export const MIN_LIVE_BATTLE_EXTRA_DICE = -20;
 export const MAX_LIVE_BATTLE_EXTRA_DICE = 20;
@@ -27,8 +31,8 @@ export const MIN_INITIATIVE_VALUE = -99;
 export const MAX_INITIATIVE_VALUE = 999;
 
 export const MAX_DICE_POOL_RESULT = 50;
-export const MIN_ROLL_NUMBER = -999;
-export const MAX_ROLL_NUMBER = 999;
+const MIN_ROLL_NUMBER = -999;
+const MAX_ROLL_NUMBER = 999;
 
 const STAT_KEYS: ReadonlySet<string> = new Set(
   'strength dexterity special defense spDefense accuracy'.split(' '),
@@ -42,9 +46,7 @@ const NON_NEG_ROLL_KEYS: ReadonlySet<string> = new Set(
 
 const isForbiddenKey = (key: string): boolean => FORBIDDEN_RECORD_KEYS.has(key);
 
-export function isFiniteNumber(value: unknown): value is number {
-  return typeof value === 'number' && Number.isFinite(value);
-}
+export { isFiniteNumber };
 
 export function clampFiniteInt(
   value: unknown,
@@ -52,9 +54,7 @@ export function clampFiniteInt(
   max: number,
   fallback: number,
 ): number {
-  return isFiniteNumber(value)
-    ? Math.max(min, Math.min(max, Math.trunc(value)))
-    : fallback;
+  return clampFiniteIntEngine(value, min, max, fallback, 'trunc');
 }
 
 export const clampNonNegativeInt = clampNonNegativeBoundedInt;

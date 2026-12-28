@@ -35,7 +35,7 @@ export const SOCIAL_ATTR_KEYS: readonly SocialAttributeKey[] = [
   'clever',
 ];
 
-export const POKEMON_SKILL_GROUP_DEFS: ReadonlyArray<{
+const POKEMON_SKILL_GROUP_DEFS: ReadonlyArray<{
   titleKey: TranslationKey;
   keys: readonly PokemonSkillKey[];
 }> = [

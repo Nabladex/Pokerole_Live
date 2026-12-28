@@ -24,6 +24,7 @@ import {
   extractDataUrlContentType,
   sanitizeImageUrl,
 } from '../../utils/mapImage';
+import { isSafeRecordKey } from './shared';
 
 const SAFE_MAP_ASSET_ID_RE = /^[A-Za-z0-9_-]{1,128}$/;
 const DANGEROUS_ASSET_KEYS = new Set(['__proto__', 'constructor', 'prototype']);
@@ -1804,16 +1805,6 @@ export interface SplitMapStatePersistenceResult {
   publicMapState: RoomMapState;
   secrets: RoomMapSecretsDocument;
   hasSecrets: boolean;
-}
-
-function isSafeRecordKey(key: string): boolean {
-  return (
-    typeof key === 'string' &&
-    key.trim().length > 0 &&
-    key !== '__proto__' &&
-    key !== 'constructor' &&
-    key !== 'prototype'
-  );
 }
 
 export function normalizeRoomMapSecrets(

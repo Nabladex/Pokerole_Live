@@ -1,6 +1,6 @@
 import type { TurnTrackerState } from '../types/rules';
 
-function normalizeRound(round?: number): number {
+export function normalizeRound(round?: number): number {
   if (typeof round !== 'number' || !Number.isFinite(round)) return 1;
   return Math.max(1, Math.floor(round));
 }
