@@ -215,6 +215,12 @@ const INACTIVE_TOGGLE_OPACITY_RE =
   /\binactiveClassName\s*=\s*(["'`])(?:(?:(?!\1).)*\s)?opacity-(?:[0-9]|[1-9][0-9])(?=$|[\s"'`}])/;
 const NON_DISABLED_OPACITY_DIMMING_RE =
   /(?:^|[\s'"`])(opacity-(?:[0-9]|[1-9][0-9]))(?=$|[\s'"`},)])/g;
+const HARDCODED_HEX_BG_WITH_OPTIONAL_ALPHA_RE =
+  /(?:^|[\s'"`])(?:[a-z0-9-]+:)*bg-\[(#[0-9a-fA-F]{3,6})\](?:\/(\d{1,3}))?(?=$|[\s'"`},)])/g;
+const ADAPTIVE_TEXT_TOKEN_RE =
+  /(?:^|[\s'"`])(?:[a-z0-9-]+:)*text-\[var\(--pr-(?:text(?:-[a-z0-9-]+)?|accent-[a-z0-9-]+-text)\)\](?:\/\d{1,3})?(?=$|[\s'"`},)])/;
+const SEMANTIC_SURFACE_BG_RE =
+  /(?:^|[\s'"`])(?:[a-z0-9-]+:)*bg-\[var\(--pr-(?:bg|bg-elevated|surface|surface-alt|surface-hover|surface-inset|container|container-high)\)\](?:\/\d{1,3})?(?=$|[\s'"`},)])/;
 
 function findNonTextTintedChipViolations(source: string): string[] {
   const violations: string[] = [];
@@ -355,6 +361,256 @@ function findNonDisabledOpacityDimmingViolations(source: string): string[] {
       violations.push(`L${idx + 1}: [${hits.join(', ')}] ${line.trim()}`);
     }
   });
+  return violations;
+}
+
+interface LightHexBgMatch {
+  hex: string;
+  alphaSuffix: string;
+  ratio: number;
+  line: number;
+}
+
+function extractHardcodedLightHexBg(
+  tagSource: string,
+  line: number,
+): LightHexBgMatch | null {
+  const darkSurface = DARK_TOKENS['--pr-surface'];
+  const darkText = DARK_TOKENS['--pr-text'];
+  HARDCODED_HEX_BG_WITH_OPTIONAL_ALPHA_RE.lastIndex = 0;
+  let match = HARDCODED_HEX_BG_WITH_OPTIONAL_ALPHA_RE.exec(tagSource);
+  while (match !== null) {
+    const hex = match[1];
+    const alphaRaw = match[2];
+    const alpha =
+      alphaRaw !== undefined
+        ? Math.min(100, Number.parseInt(alphaRaw, 10)) / 100
+        : 1;
+    const effectiveBg = blendHexOverBg(hex, darkSurface, alpha);
+    const ratio = contrastRatio(darkText, effectiveBg);
+    if (ratio < 4.5) {
+      return {
+        hex,
+        alphaSuffix: alphaRaw !== undefined ? `/${alphaRaw}` : '',
+        ratio,
+        line,
+      };
+    }
+    match = HARDCODED_HEX_BG_WITH_OPTIONAL_ALPHA_RE.exec(tagSource);
+  }
+  return null;
+}
+
+function extractNamedJsxAttributeValue(
+  tagSource: string,
+  attrName: string,
+): string | null {
+  const attrRe = new RegExp(`\\b${attrName}\\s*=\\s*`);
+  const match = attrRe.exec(tagSource);
+  if (!match) return null;
+
+  let pos = match.index + match[0].length;
+  const open = tagSource[pos];
+  if (open === '"' || open === "'") {
+    const start = pos + 1;
+    pos++;
+    while (pos < tagSource.length) {
+      if (tagSource[pos] === '\\') {
+        pos += 2;
+        continue;
+      }
+      if (tagSource[pos] === open) {
+        return tagSource.slice(start, pos);
+      }
+      pos++;
+    }
+    return null;
+  }
+
+  if (open === '{') {
+    const start = pos + 1;
+    let depth = 1;
+    let quote: "'" | '"' | '`' | null = null;
+    pos++;
+    while (pos < tagSource.length && depth > 0) {
+      const c = tagSource[pos];
+      if (quote !== null) {
+        if (c === '\\') {
+          pos += 2;
+          continue;
+        }
+        if (c === quote) quote = null;
+        pos++;
+        continue;
+      }
+      if (c === "'" || c === '"' || c === '`') {
+        quote = c;
+        pos++;
+        continue;
+      }
+      if (c === '{') depth++;
+      else if (c === '}') {
+        depth--;
+        if (depth === 0) {
+          return tagSource.slice(start, pos);
+        }
+      }
+      pos++;
+    }
+  }
+
+  return null;
+}
+
+function findHardcodedLightHexWithAdaptiveTextViolations(
+  source: string,
+): string[] {
+  const violations: string[] = [];
+  const stack: Array<{ tagName: string; lightHexBg: LightHexBgMatch | null }> =
+    [];
+  let line = 1;
+  let i = 0;
+
+  while (i < source.length) {
+    const ch = source[i];
+    if (ch === '\n') {
+      line++;
+      i++;
+      continue;
+    }
+
+    if (ch === '<') {
+      // Closing JSX tag: </TagName>
+      if (source[i + 1] === '/') {
+        const closeMatch = /^<\/([A-Za-z][A-Za-z0-9._-]*)\s*>/.exec(
+          source.slice(i),
+        );
+        if (closeMatch) {
+          const closeTagName = closeMatch[1];
+          for (let s = stack.length - 1; s >= 0; s--) {
+            if (stack[s].tagName === closeTagName) {
+              stack.length = s;
+              break;
+            }
+          }
+          i += closeMatch[0].length;
+          continue;
+        }
+      }
+
+      // Opening JSX tag: <TagName ...> (avoid TS generics like fn<Type> or comparisons)
+      const prevChar = i > 0 ? source[i - 1] : '';
+      const isGenericPrefix = /[A-Za-z0-9_$]/.test(prevChar);
+      if (!isGenericPrefix) {
+        const openMatch = /^<([A-Za-z][A-Za-z0-9._-]*)(?=[\s/>])/.exec(
+          source.slice(i),
+        );
+        if (openMatch) {
+          const tagName = openMatch[1];
+          const startLine = line;
+          const tagStart = i;
+          i += openMatch[0].length;
+
+          let braceDepth = 0;
+          let quote: "'" | '"' | '`' | null = null;
+          let closed = false;
+
+          while (i < source.length) {
+            const c = source[i];
+            if (c === '\n') {
+              line++;
+              i++;
+              continue;
+            }
+            if (quote !== null) {
+              if (c === '\\') {
+                i += 2;
+                continue;
+              }
+              if (c === quote) {
+                quote = null;
+              }
+              i++;
+              continue;
+            }
+            if (c === "'" || c === '"' || c === '`') {
+              quote = c;
+              i++;
+              continue;
+            }
+            if (c === '{') {
+              braceDepth++;
+              i++;
+              continue;
+            }
+            if (c === '}' && braceDepth > 0) {
+              braceDepth--;
+              i++;
+              continue;
+            }
+            if (c === '>' && braceDepth === 0) {
+              i++;
+              closed = true;
+              break;
+            }
+            i++;
+          }
+
+          if (closed) {
+            const tagSource = source.slice(tagStart, i);
+            const selfClosing = /\/\s*>$/.test(tagSource);
+            const classNameVal =
+              extractNamedJsxAttributeValue(tagSource, 'className') ?? '';
+            const ownLightHexBg = extractHardcodedLightHexBg(
+              classNameVal,
+              startLine,
+            );
+            const resetsSurface = SEMANTIC_SURFACE_BG_RE.test(classNameVal);
+            const hasAdaptiveText = ADAPTIVE_TEXT_TOKEN_RE.test(classNameVal);
+            const parentLightHexBg =
+              stack.length > 0 ? stack[stack.length - 1].lightHexBg : null;
+            const effectiveLightHexBg =
+              ownLightHexBg ?? (resetsSurface ? null : parentLightHexBg);
+
+            if (effectiveLightHexBg !== null && hasAdaptiveText) {
+              violations.push(
+                `L${startLine}: bg-[${effectiveLightHexBg.hex}${effectiveLightHexBg.alphaSuffix}] (L${effectiveLightHexBg.line}, dark --pr-text ${effectiveLightHexBg.ratio.toFixed(2)}:1) + adaptive text token`,
+              );
+            }
+
+            // Check mutually exclusive state class props independently
+            for (const stateProp of [
+              'activeClassName',
+              'inactiveClassName',
+            ] as const) {
+              const propVal = extractNamedJsxAttributeValue(
+                tagSource,
+                stateProp,
+              );
+              if (!propVal) continue;
+              const propLightHexBg = extractHardcodedLightHexBg(
+                propVal,
+                startLine,
+              );
+              if (propLightHexBg !== null && ADAPTIVE_TEXT_TOKEN_RE.test(propVal)) {
+                violations.push(
+                  `L${startLine}: ${stateProp} bg-[${propLightHexBg.hex}${propLightHexBg.alphaSuffix}] (dark --pr-text ${propLightHexBg.ratio.toFixed(2)}:1) + adaptive text token`,
+                );
+              }
+            }
+
+            if (!selfClosing) {
+              stack.push({ tagName, lightHexBg: effectiveLightHexBg });
+            }
+            continue;
+          }
+        }
+      }
+    }
+
+    i++;
+  }
+
   return violations;
 }
 
@@ -883,6 +1139,54 @@ describe('WCAG 2.2 AA color contrast guardrails', () => {
     );
   });
 
+  it('blocks hardcoded light hex backgrounds paired with theme-adaptive text tokens and ensures MapCanvas overlays pass WCAG 2.2 AA in light and dark themes', () => {
+    const mixedThemeOverlayViolations: string[] = [];
+
+    for (const [filePath, source] of Object.entries(COMPONENT_SOURCES)) {
+      for (const hit of findHardcodedLightHexWithAdaptiveTextViolations(source)) {
+        mixedThemeOverlayViolations.push(`${filePath} ${hit}`);
+      }
+    }
+
+    expect(
+      mixedThemeOverlayViolations,
+      `Found hardcoded light hex background paired with theme-adaptive text token:\n${mixedThemeOverlayViolations.join('\n')}`,
+    ).toEqual([]);
+
+    const mapCanvasSource = COMPONENT_SOURCES['../components/map/MapCanvas.tsx'];
+    expect(mapCanvasSource).toContain('bg-[var(--pr-surface)]/95');
+    expect(mapCanvasSource).toContain('bg-[var(--pr-surface)]/90');
+    expect(mapCanvasSource).toContain('text-[var(--pr-accent-teal-text)]');
+    expect(mapCanvasSource).not.toContain('bg-[#EAE7DC]/95');
+    expect(mapCanvasSource).not.toContain('bg-[#EAE7DC]/90');
+    expect(mapCanvasSource).not.toContain('text-[#267D73]');
+
+    for (const [themeName, tokens] of [
+      ['light', LIGHT_TOKENS],
+      ['dark', DARK_TOKENS],
+    ] as const) {
+      const errorOverlayBg = blendHexOverBg(tokens['--pr-surface'], '#EAE7DC', 0.95);
+      const loadingOverlayBg = blendHexOverBg(tokens['--pr-surface'], '#EAE7DC', 0.9);
+
+      expect(
+        contrastRatio(tokens['--pr-text'], errorOverlayBg),
+        `${themeName} error overlay text contrast`,
+      ).toBeGreaterThanOrEqual(4.5);
+      expect(
+        contrastRatio(tokens['--pr-accent-crimson-text'], errorOverlayBg),
+        `${themeName} error overlay icon contrast`,
+      ).toBeGreaterThanOrEqual(3.0);
+      expect(
+        contrastRatio(tokens['--pr-text-muted'], loadingOverlayBg),
+        `${themeName} loading overlay text contrast`,
+      ).toBeGreaterThanOrEqual(4.5);
+      expect(
+        contrastRatio(tokens['--pr-accent-teal-text'], loadingOverlayBg),
+        `${themeName} loading overlay spinner contrast`,
+      ).toBeGreaterThanOrEqual(3.0);
+    }
+  });
+
   it('catches deliberate regressions in static TSX contrast scanners', () => {
     expect(
       findNonTextTintedChipViolations(
@@ -1047,6 +1351,45 @@ describe('WCAG 2.2 AA color contrast guardrails', () => {
     expect(
       findNonDisabledOpacityDimmingViolations(
         '<button className="disabled:opacity-40 hover:opacity-90 opacity-100 transition-opacity">Ok</button>',
+      ),
+    ).toHaveLength(0);
+    expect(
+      findHardcodedLightHexWithAdaptiveTextViolations(
+        `<div className="absolute inset-0 bg-[#EAE7DC]/95">
+          <AlertTriangle className="text-[var(--pr-accent-crimson-text)]" />
+          <p className="text-[var(--pr-text)]">Errore</p>
+        </div>`,
+      ),
+    ).toHaveLength(2);
+    expect(
+      findHardcodedLightHexWithAdaptiveTextViolations(
+        `<div className="bg-[#EAE7DC]/90 text-[var(--pr-text-muted)]">Caricamento…</div>`,
+      ),
+    ).toHaveLength(1);
+    expect(
+      findHardcodedLightHexWithAdaptiveTextViolations(
+        `<div className="absolute inset-0 bg-[#EAE7DC]/90">
+          <p className="text-[var(--pr-text-muted)]">Caricamento…</p>
+        </div>`,
+      ),
+    ).toHaveLength(1);
+    expect(
+      findHardcodedLightHexWithAdaptiveTextViolations(
+        `<div className="bg-[#EAE7DC]">
+          <div className="bg-[var(--pr-surface)]/95">
+            <p className="text-[var(--pr-text)]">Good overlay</p>
+          </div>
+        </div>`,
+      ),
+    ).toHaveLength(0);
+    expect(
+      findHardcodedLightHexWithAdaptiveTextViolations(
+        `<button className="bg-[#38B6C9]/15 text-[var(--pr-text)]">Low-alpha tint</button>`,
+      ),
+    ).toHaveLength(0);
+    expect(
+      findHardcodedLightHexWithAdaptiveTextViolations(
+        `<MapToggleButton activeClassName="bg-[#267D73] text-white" inactiveClassName="bg-[var(--pr-surface)] text-[var(--pr-text)]">Toggle</MapToggleButton>`,
       ),
     ).toHaveLength(0);
   });

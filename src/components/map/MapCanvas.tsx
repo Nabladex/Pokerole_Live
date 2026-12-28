@@ -1724,7 +1724,7 @@ export const MapCanvas = memo(function MapCanvas({
                 resolvedImageStatus === 'error' ? (
                 <div
                   role="alert"
-                  className="absolute inset-0 z-30 flex flex-col items-center justify-center gap-3 bg-[#EAE7DC]/95 p-4 text-center"
+                  className="absolute inset-0 z-30 flex flex-col items-center justify-center gap-3 bg-[var(--pr-surface)]/95 p-4 text-center"
                 >
                   <AlertTriangle
                     className="h-7 w-7 text-[var(--pr-accent-crimson-text)]"
@@ -1754,10 +1754,10 @@ export const MapCanvas = memo(function MapCanvas({
                 <div
                   role="status"
                   aria-live="polite"
-                  className="pointer-events-none absolute inset-0 z-20 flex flex-col items-center justify-center gap-2 bg-[#EAE7DC]/90 p-4 text-center"
+                  className="pointer-events-none absolute inset-0 z-20 flex flex-col items-center justify-center gap-2 bg-[var(--pr-surface)]/90 p-4 text-center"
                 >
                   <Loader2
-                    className="h-6 w-6 animate-spin text-[#267D73]"
+                    className="h-6 w-6 animate-spin text-[var(--pr-accent-teal-text)]"
                     aria-hidden="true"
                   />
                   <p className="text-xs font-bold text-[var(--pr-text-muted)]">
