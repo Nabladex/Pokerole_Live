@@ -33,6 +33,8 @@ import {
   isRainWeather,
   isSnowOrHailWeather,
   isSunnyWeather,
+  resolvePokemonFieldContext,
+  type WeatherContextPokemon,
 } from './weather';
 import type {
   ActiveStatus,
@@ -1259,6 +1261,10 @@ export interface ResolveContactStatusAbilitiesInput {
   isContact?: boolean;
   rng?: () => number;
   itemsMap?: Record<string, ItemData>;
+  fieldContext?: AbilityFieldContext;
+  activePokemon?: readonly (WeatherContextPokemon | null | undefined)[];
+  weather?: WeatherId;
+  masterOverride?: boolean;
 }
 
 export interface ResolveContactStatusAbilitiesResult {
@@ -1300,8 +1306,25 @@ export function resolveContactStatusAbilities(
   }
 
   const rng = input.rng ?? Math.random;
-  const attackerAb = getEffectiveAbilityId(input.attacker);
-  const defenderAb = getEffectiveAbilityId(input.defender);
+  const allActive = input.activePokemon ?? [input.attacker, input.defender];
+  const attackerFieldCtx = resolvePokemonFieldContext({
+    subject: input.attacker,
+    activePokemon: allActive,
+    weather: input.weather,
+    itemsMap: input.itemsMap,
+    masterOverride: input.masterOverride,
+    fieldContext: input.fieldContext,
+  }).fieldContext;
+  const defenderFieldCtx = resolvePokemonFieldContext({
+    subject: input.defender,
+    activePokemon: allActive,
+    weather: input.weather,
+    itemsMap: input.itemsMap,
+    masterOverride: input.masterOverride,
+    fieldContext: input.fieldContext,
+  }).fieldContext;
+  const attackerAb = getEffectiveAbilityId(input.attacker, attackerFieldCtx);
+  const defenderAb = getEffectiveAbilityId(input.defender, defenderFieldCtx);
   const logs: string[] = [];
 
   let attackerStatus: StatusAilmentId | null = null;
@@ -1347,7 +1370,9 @@ export function resolveContactStatusAbilities(
     if (defenderAb === 'flame-body') {
       const roll = rollChanceDice(3, rng);
       if (roll.triggered) {
-        const abImm = checkStatusImmunityByAbility(input.attacker, 'burn2');
+        const abImm = checkStatusImmunityByAbility(input.attacker, 'burn2', {
+          fieldContext: attackerFieldCtx,
+        });
         if (!isTargetImmuneToStatusByType(input.attackerTypes, 'burn2') && !abImm.immune) {
           attackerStatus = 'burn2';
           defenderAbilityTriggered = 'Corpodifuoco';
@@ -1363,7 +1388,9 @@ export function resolveContactStatusAbilities(
     } else if (defenderAb === 'poison-point') {
       const roll = rollChanceDice(3, rng);
       if (roll.triggered) {
-        const abImm = checkStatusImmunityByAbility(input.attacker, 'poison');
+        const abImm = checkStatusImmunityByAbility(input.attacker, 'poison', {
+          fieldContext: attackerFieldCtx,
+        });
         if (!isTargetImmuneToStatusByType(input.attackerTypes, 'poison') && !abImm.immune) {
           attackerStatus = 'poison';
           defenderAbilityTriggered = 'Velenopunto';
@@ -1379,7 +1406,9 @@ export function resolveContactStatusAbilities(
     } else if (defenderAb === 'static') {
       const roll = rollChanceDice(3, rng);
       if (roll.triggered) {
-        const abImm = checkStatusImmunityByAbility(input.attacker, 'paralysis');
+        const abImm = checkStatusImmunityByAbility(input.attacker, 'paralysis', {
+          fieldContext: attackerFieldCtx,
+        });
         if (!isTargetImmuneToStatusByType(input.attackerTypes, 'paralysis') && !abImm.immune) {
           attackerStatus = 'paralysis';
           defenderAbilityTriggered = 'Statico';
@@ -1408,7 +1437,9 @@ export function resolveContactStatusAbilities(
             Math.min(choices.length - 1, Math.floor(safeRoll * choices.length)),
           );
           const picked: StatusAilmentId = choices[idx] ?? 'paralysis';
-          const abImm = checkStatusImmunityByAbility(input.attacker, picked);
+          const abImm = checkStatusImmunityByAbility(input.attacker, picked, {
+            fieldContext: attackerFieldCtx,
+          });
           if (!isTargetImmuneToStatusByType(input.attackerTypes, picked) && !abImm.immune) {
             attackerStatus = picked;
             defenderAbilityTriggered = 'Spargispora';
@@ -1425,7 +1456,9 @@ export function resolveContactStatusAbilities(
     } else if (hasAbility(defenderAb, 'incantevole', 'cute-charm')) {
       const roll = rollChanceDice(3, rng);
       if (roll.triggered) {
-        const abImm = checkStatusImmunityByAbility(input.attacker, 'infatuation');
+        const abImm = checkStatusImmunityByAbility(input.attacker, 'infatuation', {
+          fieldContext: attackerFieldCtx,
+        });
         if (!abImm.immune) {
           attackerStatus = 'infatuation';
           defenderAbilityTriggered = 'Incantevole';
@@ -1441,6 +1474,7 @@ export function resolveContactStatusAbilities(
             const defImm = checkStatusImmunityByAbility(
               input.defender,
               'infatuation',
+              { fieldContext: defenderFieldCtx },
             );
             if (!defImm.immune) {
               defenderStatus = 'infatuation';
@@ -1489,6 +1523,7 @@ export function resolveContactStatusAbilities(
     if (roll.triggered) {
       const abImm = checkStatusImmunityByAbility(input.defender, 'poison', {
         attackerAbility: input.attacker,
+        fieldContext: defenderFieldCtx,
       });
       if (!isTargetImmuneToStatusByType(input.defenderTypes, 'poison') && !abImm.immune) {
         defenderStatus = 'poison';

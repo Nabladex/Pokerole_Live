@@ -49,7 +49,12 @@ import {
   createDefaultTurnTracker,
   replaceCombatantOnSwitch,
 } from '../../engine/turnTracker';
-import { canOverwriteWeather, isExtremeWeather } from '../../engine/weather';
+import {
+  BASE_WEATHER_ROUNDS,
+  canOverwriteWeather,
+  isExtremeWeather,
+  resolvePokemonFieldContext,
+} from '../../engine/weather';
 import {
   MAX_COMBAT_DAMAGE,
   MAX_ICE_FACE_HP,
@@ -197,6 +202,7 @@ export interface CombatHitResolutionPayload {
   attackerStatChanges?: Partial<StatModifiers>;
   defenderStatChanges?: Partial<StatModifiers>;
   attackerSide?: 'attacker' | 'defender';
+  activePokemon?: readonly (PokemonInstance | null | undefined)[];
   itemsMap?: Record<string, ItemData>;
   masterOverride?: boolean;
 }
@@ -239,9 +245,10 @@ export function resolveCombatHitResolutionState(params: {
   const requestedWeatherRounds =
     payload.weatherRoundsLeft ?? payload.postMoveEffects?.weatherRounds;
   let weatherApplied = false;
-  const hitActivePokemon = [attacker, defender].filter(
-    (m): m is PokemonInstance => Boolean(m),
-  );
+  const hitActivePokemon =
+    payload.activePokemon && payload.activePokemon.length > 0
+      ? payload.activePokemon.filter((m): m is PokemonInstance => Boolean(m))
+      : [attacker, defender].filter((m): m is PokemonInstance => Boolean(m));
   if (requestedWeather !== undefined && requestedWeather !== params.weather) {
     const weatherOverwrite = canOverwriteWeather(
       params.weather,
@@ -351,7 +358,13 @@ export function resolveCombatHitResolutionState(params: {
     if (dmg?.setIceFaceBroken) {
       defender = { ...defender, iceFaceBroken: true, iceFaceHp: 0 };
     }
-    const defAb = getEffectiveAbilityId(defender);
+    const defenderFieldCtx = resolvePokemonFieldContext({
+      subject: defender,
+      activePokemon: hitActivePokemon,
+      weather: nextWeather,
+      masterOverride: payload.masterOverride,
+    }).fieldContext;
+    const defAb = getEffectiveAbilityId(defender, defenderFieldCtx);
     if (dmg && netDamage > 0 && defAb === 'spargisemi') {
       const bf = ensureBattlefield(nextArena.battlefield);
       if (bf.terrain !== 'grassy') {
@@ -362,7 +375,12 @@ export function resolveCombatHitResolutionState(params: {
         autoNotes.push(`🌿 ${defender.nickname} (Spargisemi): attiva Campo Erboso (4R)!`);
       }
     }
-    if (dmg && netDamage > 0 && defAb === 'sputasabbia') {
+    const isMeleePhysicalMove = Boolean(
+      payload.move &&
+        payload.move.category === 'Physical' &&
+        !payload.move.isRanged,
+    );
+    if (dmg && netDamage > 0 && isMeleePhysicalMove && defAb === 'sputasabbia') {
       if (nextWeather !== 'sandstorm') {
         const sandOverwrite = canOverwriteWeather(nextWeather, 'sandstorm', {
           masterOverride: payload.masterOverride,
@@ -377,9 +395,11 @@ export function resolveCombatHitResolutionState(params: {
           const bf = ensureBattlefield(nextArena.battlefield);
           nextArena = {
             ...nextArena,
-            battlefield: { ...bf, weatherRoundsLeft: 5 },
+            battlefield: { ...bf, weatherRoundsLeft: BASE_WEATHER_ROUNDS },
           };
-          autoNotes.push(`🏜️ ${defender.nickname} (Sputasabbia): attiva Tempesta di Sabbia (5R)!`);
+          autoNotes.push(
+            `🏜️ ${defender.nickname} (Sputasabbia): attiva Tempesta di Sabbia (${BASE_WEATHER_ROUNDS}R)!`,
+          );
         }
       }
     }

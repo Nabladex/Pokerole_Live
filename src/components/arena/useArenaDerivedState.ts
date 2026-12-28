@@ -934,6 +934,16 @@ export function useArenaDerivedState(data: GameData) {
     [activeArena],
   );
 
+  const activeBattlefieldPokemon = useMemo(
+    () =>
+      collectActiveBattlefieldPokemon({
+        allActiveIds: battleSides.allActiveIds,
+        combatantsById,
+        fallback: [attacker, defender],
+      }),
+    [battleSides.allActiveIds, combatantsById, attacker, defender],
+  );
+
   // v3.0-D: Auto-registrazione Pokédex Visti all'ingresso in Arena (zero spam Firestore)
   const clashAppliedRef = useRef(false);
   const recruitInFlightRef = useRef(false);
@@ -1064,6 +1074,8 @@ export function useArenaDerivedState(data: GameData) {
         weather: activeWeather,
         terrain: activeBattlefield.terrain,
         tailwindActive: (activeBattlefield.attackerTailwindRounds ?? 0) > 0,
+        activePokemon: activeBattlefieldPokemon,
+        itemsMap: data.itemsMap,
       },
     );
   }, [
@@ -1074,6 +1086,8 @@ export function useArenaDerivedState(data: GameData) {
     activeWeather,
     activeBattlefield.terrain,
     activeBattlefield.attackerTailwindRounds,
+    activeBattlefieldPokemon,
+    data.itemsMap,
   ]);
 
   const defenderDerived = useMemo(() => {
@@ -1087,6 +1101,8 @@ export function useArenaDerivedState(data: GameData) {
         weather: activeWeather,
         terrain: activeBattlefield.terrain,
         tailwindActive: (activeBattlefield.defenderTailwindRounds ?? 0) > 0,
+        activePokemon: activeBattlefieldPokemon,
+        itemsMap: data.itemsMap,
       },
     );
   }, [
@@ -1097,6 +1113,8 @@ export function useArenaDerivedState(data: GameData) {
     activeWeather,
     activeBattlefield.terrain,
     activeBattlefield.defenderTailwindRounds,
+    activeBattlefieldPokemon,
+    data.itemsMap,
   ]);
 
   // Unified mutation dispatchers (Firestore Live Room vs Local Store)
@@ -1679,6 +1697,7 @@ export function useArenaDerivedState(data: GameData) {
     combatantsById,
     combatantOwnerById,
     battleSides,
+    activeBattlefieldPokemon,
     clashAppliedRef,
     recruitInFlightRef,
     bannerScrollTimerRef,
@@ -1878,6 +1897,40 @@ export function runResolveActivePendingReaction(params: {
     if (hasBatch) setArenaPendingReactions([]);
     appendCombatLog('reaction', logText);
   }
+}
+
+export function collectActiveBattlefieldPokemon(params: {
+  allActiveIds?: readonly string[];
+  combatantsById?: Record<string, PokemonInstance | undefined>;
+  fallback?: readonly (PokemonInstance | null | undefined)[];
+}): PokemonInstance[] {
+  const overridesByInstanceId = new Map<string, PokemonInstance>();
+  const ordered: PokemonInstance[] = [];
+  const seenInstanceIds = new Set<string>();
+
+  for (const mon of params.fallback ?? []) {
+    if (mon?.instanceId) {
+      overridesByInstanceId.set(mon.instanceId, mon);
+    }
+  }
+
+  for (const refId of params.allActiveIds ?? []) {
+    const mon = params.combatantsById?.[refId];
+    if (!mon) continue;
+    const latest = overridesByInstanceId.get(mon.instanceId) ?? mon;
+    if (seenInstanceIds.has(latest.instanceId)) continue;
+    seenInstanceIds.add(latest.instanceId);
+    ordered.push(latest);
+  }
+
+  for (const mon of params.fallback ?? []) {
+    if (!mon) continue;
+    if (mon.instanceId && seenInstanceIds.has(mon.instanceId)) continue;
+    if (mon.instanceId) seenInstanceIds.add(mon.instanceId);
+    ordered.push(mon);
+  }
+
+  return ordered;
 }
 
 export type ArenaDerivedState = ReturnType<typeof useArenaDerivedState>;

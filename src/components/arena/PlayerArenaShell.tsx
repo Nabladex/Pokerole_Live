@@ -148,6 +148,7 @@ export function PlayerArenaShell({
     combatantsById,
     combatantOwnerById,
     battleSides,
+    activeBattlefieldPokemon,
     activeRedirections,
     resolvedMoveTargets,
     activePendingReactions,
@@ -382,21 +383,25 @@ export function PlayerArenaShell({
       }
       const clampedHits = Math.max(1, Math.min(5, Math.floor(hits)));
       const res = resolveMultiHitAttack(
-        buildAccuracyInput({
-          attacker,
-          attackerSpecies,
-          move: selectedMove,
-          defender,
-          actionNumber: effectiveAttackerActionNumber,
-          defenseMode: activeDefenseMode,
-          battlefield: activeBattlefield,
-          weather: activeWeather,
-          attackerRefId,
-          defenderRefId,
-          attackerModifiers: activeArena.attackerModifiers,
-          ignoredPainSuccesses: attackerIgnoredPain,
-          extraDice: effectiveExtraDice,
-        }),
+        {
+          ...buildAccuracyInput({
+            attacker,
+            attackerSpecies,
+            move: selectedMove,
+            defender,
+            actionNumber: effectiveAttackerActionNumber,
+            defenseMode: activeDefenseMode,
+            battlefield: activeBattlefield,
+            weather: activeWeather,
+            attackerRefId,
+            defenderRefId,
+            attackerModifiers: activeArena.attackerModifiers,
+            ignoredPainSuccesses: attackerIgnoredPain,
+            extraDice: effectiveExtraDice,
+          }),
+          activePokemon: activeBattlefieldPokemon,
+          itemsMap: data.itemsMap,
+        },
         {
           attacker,
           attackerSpecies,
@@ -419,6 +424,7 @@ export function PlayerArenaShell({
           defenderCover: activeBattlefield.defenderCover,
           envChallenge: activeBattlefield.envChallenge,
           itemsMap: data.itemsMap,
+          activePokemon: activeBattlefieldPokemon,
         },
         clampedHits,
         data.typeChart,
@@ -539,6 +545,7 @@ export function PlayerArenaShell({
           terrain: activeBattlefield.terrain,
           chanceResults: res.chanceResults,
           itemsMap: data.itemsMap,
+          activePokemon: activeBattlefieldPokemon,
         });
 
         const secondaryRes = resolveTargetSecondaryEffects({

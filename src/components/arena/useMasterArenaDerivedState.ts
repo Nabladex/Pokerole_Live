@@ -45,6 +45,7 @@ export function useMasterArenaDerivedState(derived: ArenaDerivedState) {
     useZMoveNext,
     multiKoQueue,
     multiKoSelections,
+    activeBattlefieldPokemon,
     attackerDerived,
     defenderDerived,
   } = derived;
@@ -178,8 +179,8 @@ export function useMasterArenaDerivedState(derived: ArenaDerivedState) {
 
   const accuracyPreview = useMemo(() => {
     if (!attacker || !attackerSpecies || !selectedMove) return null;
-    return calculateAccuracyPool(
-      buildAccuracyInput({
+    return calculateAccuracyPool({
+      ...buildAccuracyInput({
         attacker,
         attackerSpecies,
         move: selectedMove,
@@ -194,7 +195,9 @@ export function useMasterArenaDerivedState(derived: ArenaDerivedState) {
         ignoredPainSuccesses: attackerIgnoredPain,
         extraDice: effectiveExtraDice,
       }),
-    );
+      activePokemon: activeBattlefieldPokemon,
+      itemsMap: data.itemsMap,
+    });
   }, [
     attacker,
     attackerSpecies,
@@ -209,6 +212,8 @@ export function useMasterArenaDerivedState(derived: ArenaDerivedState) {
     activeArena.attackerModifiers,
     attackerIgnoredPain,
     effectiveExtraDice,
+    activeBattlefieldPokemon,
+    data.itemsMap,
   ]);
 
   const damagePreview = useMemo(() => {
@@ -246,6 +251,7 @@ export function useMasterArenaDerivedState(derived: ArenaDerivedState) {
         defenderCover: activeBattlefield.defenderCover,
         envChallenge: activeBattlefield.envChallenge,
         itemsMap: data.itemsMap,
+        activePokemon: activeBattlefieldPokemon,
       },
       data.typeChart,
     );
@@ -270,6 +276,7 @@ export function useMasterArenaDerivedState(derived: ArenaDerivedState) {
     activeBattlefield.defenderCover,
     activeBattlefield.envChallenge,
     useZMoveNext,
+    activeBattlefieldPokemon,
     data.itemsMap,
     data.movesMap,
     data.typeChart,

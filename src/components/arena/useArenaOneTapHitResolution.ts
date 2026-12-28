@@ -84,7 +84,10 @@ import {
   resolveTargetCombatContext,
   sanitizeTwoTurnState,
 } from './helpers';
-import type { ArenaDerivedState } from './useArenaDerivedState';
+import {
+  collectActiveBattlefieldPokemon,
+  type ArenaDerivedState,
+} from './useArenaDerivedState';
 
 export interface UseArenaOneTapHitResolutionParams {
   derived: ArenaDerivedState;
@@ -793,6 +796,11 @@ export function useArenaOneTapHitResolution({
                 defenderCover: nextBf.defenderCover,
                 envChallenge: nextBf.envChallenge,
                 itemsMap: data.itemsMap,
+                activePokemon: collectActiveBattlefieldPokemon({
+                  allActiveIds: battleSides.allActiveIds,
+                  combatantsById,
+                  fallback: [nextAtk, nextTarget],
+                }),
               },
               data.typeChart,
             );
@@ -951,6 +959,11 @@ export function useArenaOneTapHitResolution({
               terrain: nextBf.terrain,
               chanceResults: targetDmgRoll?.chanceResults,
               itemsMap: data.itemsMap,
+              activePokemon: collectActiveBattlefieldPokemon({
+                allActiveIds: battleSides.allActiveIds,
+                combatantsById,
+                fallback: [nextAtk, nextTarget],
+              }),
             })
           : null;
 
@@ -1177,6 +1190,12 @@ export function useArenaOneTapHitResolution({
               attackerTypes: attackerSpecies.types,
               defenderTypes: tSp.types,
               itemsMap: data.itemsMap,
+              weather: activeWeather,
+              activePokemon: collectActiveBattlefieldPokemon({
+                allActiveIds: battleSides.allActiveIds,
+                combatantsById,
+                fallback: [nextAtk, nextTarget],
+              }),
             });
             if (contactRes.isContact) {
               if (contactRes.updatedAttacker) {
@@ -1588,6 +1607,11 @@ export function useArenaOneTapHitResolution({
           defenderCover: nextBattlefield.defenderCover,
           envChallenge: nextBattlefield.envChallenge,
           itemsMap: data.itemsMap,
+          activePokemon: collectActiveBattlefieldPokemon({
+            allActiveIds: battleSides.allActiveIds,
+            combatantsById,
+            fallback: [nextAttacker, nextDefender],
+          }),
         },
         data.typeChart,
       );
@@ -1773,6 +1797,11 @@ export function useArenaOneTapHitResolution({
       terrain: nextBattlefield.terrain,
       chanceResults: attackDodged ? [] : resolvedDamage?.chanceResults,
       itemsMap: data.itemsMap,
+      activePokemon: collectActiveBattlefieldPokemon({
+        allActiveIds: battleSides.allActiveIds,
+        combatantsById,
+        fallback: [nextAttacker, nextDefender],
+      }),
     });
 
     // 2. Guaranteed Status, Chance Effects, Volatile Badges, Direct Heal & Atomic Stat Changes
@@ -2128,6 +2157,12 @@ export function useArenaOneTapHitResolution({
           defenderTypes: defenderSpecies.types,
           move: selectedMove,
           itemsMap: data.itemsMap,
+          weather: activeWeather,
+          activePokemon: collectActiveBattlefieldPokemon({
+            allActiveIds: battleSides.allActiveIds,
+            combatantsById,
+            fallback: [nextAttacker, nextDefender],
+          }),
         });
         if (contactStatusRes.updatedAttacker) {
           nextAttacker = contactStatusRes.updatedAttacker;

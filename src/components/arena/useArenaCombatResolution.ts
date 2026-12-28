@@ -70,6 +70,7 @@ import {
   buildDamageApplicationOptions,
 } from './helpers';
 import {
+  collectActiveBattlefieldPokemon,
   replaceCombatantPokemonByMode,
   type ArenaDerivedState,
 } from './useArenaDerivedState';
@@ -219,6 +220,11 @@ export function useArenaCombatResolution({
       terrain: activeBattlefield.terrain,
       chanceResults,
       itemsMap: data.itemsMap,
+      activePokemon: collectActiveBattlefieldPokemon({
+        allActiveIds: battleSides.allActiveIds,
+        combatantsById,
+        fallback: [curAttacker, curDefender],
+      }),
     });
 
     let nextAttacker = curAttacker;
@@ -387,6 +393,11 @@ export function useArenaCombatResolution({
       terrain: activeBattlefield.terrain,
       chanceResults,
       itemsMap: data.itemsMap,
+      activePokemon: collectActiveBattlefieldPokemon({
+        allActiveIds: battleSides.allActiveIds,
+        combatantsById,
+        fallback: [curAttacker, curDefender],
+      }),
     });
 
     let nextAttacker = curAttacker;
@@ -840,21 +851,29 @@ export function useArenaCombatResolution({
         }
       } else {
         const turn1Res = resolveTwoTurnTurn1Accuracy({
-          accuracyInput: buildAccuracyInput({
-            attacker: effectiveAttacker,
-            attackerSpecies,
-            move: moveToUse,
-            defender,
-            actionNumber: effectiveAttackerActionNumber,
-            defenseMode: activeDefenseMode,
-            battlefield: activeBattlefield,
-            weather: activeWeather,
-            attackerRefId,
-            defenderRefId,
-            attackerModifiers: effectiveAttackerModifiers,
-            ignoredPainSuccesses: attackerIgnoredPain,
-            extraDice: effectiveExtraDice,
-          }),
+          accuracyInput: {
+            ...buildAccuracyInput({
+              attacker: effectiveAttacker,
+              attackerSpecies,
+              move: moveToUse,
+              defender,
+              actionNumber: effectiveAttackerActionNumber,
+              defenseMode: activeDefenseMode,
+              battlefield: activeBattlefield,
+              weather: activeWeather,
+              attackerRefId,
+              defenderRefId,
+              attackerModifiers: effectiveAttackerModifiers,
+              ignoredPainSuccesses: attackerIgnoredPain,
+              extraDice: effectiveExtraDice,
+            }),
+            activePokemon: collectActiveBattlefieldPokemon({
+              allActiveIds: battleSides.allActiveIds,
+              combatantsById,
+              fallback: [effectiveAttacker, defender],
+            }),
+            itemsMap: data.itemsMap,
+          },
           twoTurnKind: twoTurnClass.kind,
           zone: twoTurnClass.kind === 'out_of_range' ? twoTurnClass.zone : undefined,
           round: activeArena.round,
@@ -961,10 +980,15 @@ export function useArenaCombatResolution({
       ? buildTurn2ReleaseAccuracyResult(storedTurn1TwoTurn, moveToUse)
       : null;
 
+    const rollActivePokemon = collectActiveBattlefieldPokemon({
+      allActiveIds: battleSides.allActiveIds,
+      combatantsById,
+      fallback: [effectiveAttacker, defender],
+    });
     const acc =
       storedTurn2Accuracy ??
-      rollAccuracy(
-        buildAccuracyInput({
+      rollAccuracy({
+        ...buildAccuracyInput({
           attacker: effectiveAttacker,
           attackerSpecies,
           move: moveToUse,
@@ -979,7 +1003,9 @@ export function useArenaCombatResolution({
           ignoredPainSuccesses: attackerIgnoredPain,
           extraDice: effectiveExtraDice,
         }),
-      );
+        activePokemon: rollActivePokemon,
+        itemsMap: data.itemsMap,
+      });
 
     // Corebook v3.0 ITA [p. 82]: A missed Accuracy Roll never deducts a Will Point.
     if (!acc.hit && moveToUse.costsWillPoint && attackerRefId) {
@@ -1079,6 +1105,11 @@ export function useArenaCombatResolution({
           defenderCover: activeBattlefield.defenderCover,
           envChallenge: activeBattlefield.envChallenge,
           itemsMap: data.itemsMap,
+          activePokemon: collectActiveBattlefieldPokemon({
+            allActiveIds: battleSides.allActiveIds,
+            combatantsById,
+            fallback: [attackerForDamage, defender],
+          }),
         },
         data.typeChart,
       );
@@ -1326,6 +1357,11 @@ export function useArenaCombatResolution({
         defenderCover: activeBattlefield.defenderCover,
         envChallenge: activeBattlefield.envChallenge,
         itemsMap: data.itemsMap,
+        activePokemon: collectActiveBattlefieldPokemon({
+          allActiveIds: battleSides.allActiveIds,
+          combatantsById,
+          fallback: [attackerForDamage, defender],
+        }),
       },
       data.typeChart,
     );
