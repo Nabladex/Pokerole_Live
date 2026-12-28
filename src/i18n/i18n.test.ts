@@ -425,6 +425,55 @@ describe('i18n core', () => {
         ),
       ).toBe('Applicato Paralisi (Override Master).');
     });
+
+    it('translates masterArena.hud.*, masterArena.turnTracker.*, and masterArena.reactions.* keys in IT and EN with interpolation', () => {
+      setEnMessagesForTests(enMessages);
+      const arenaHudKeys = Object.keys(itMessages).filter(
+        (k) =>
+          k.startsWith('masterArena.hud.') ||
+          k.startsWith('masterArena.turnTracker.') ||
+          k.startsWith('masterArena.reactions.'),
+      ) as Array<keyof typeof itMessages>;
+      expect(arenaHudKeys.length).toBeGreaterThanOrEqual(80);
+      for (const key of arenaHudKeys) {
+        expect(itMessages[key].trim().length).toBeGreaterThan(0);
+        expect(enMessages[key].trim().length).toBeGreaterThan(0);
+      }
+      expect(
+        translate('masterArena.hud.stageTitle', undefined, 'en'),
+      ).toBe('BATTLEFIELD');
+      expect(
+        translate('masterArena.hud.stageTitle', undefined, 'it'),
+      ).toBe('CAMPO DI LOTTA');
+      expect(
+        translate(
+          'masterArena.turnTracker.closeRoundShort',
+          { round: 2 },
+          'en',
+        ),
+      ).toBe('Close Round (R2)');
+      expect(
+        translate(
+          'masterArena.turnTracker.closeRoundShort',
+          { round: 2 },
+          'it',
+        ),
+      ).toBe('Chiudi Round (R2)');
+      expect(
+        translate(
+          'masterArena.reactions.pivotTitle',
+          { move: 'Volt Switch', name: 'Pikachu' },
+          'en',
+        ),
+      ).toBe('🔄 Pending Pivot Switch (Volt Switch) — Pikachu');
+      expect(
+        translate(
+          'masterArena.reactions.pivotTitle',
+          { move: 'Invertivolt', name: 'Pikachu' },
+          'it',
+        ),
+      ).toBe('🔄 Cambio Pivot pendente (Invertivolt) — Pikachu');
+    });
   });
 
   describe('locale helpers', () => {

@@ -7,6 +7,11 @@ import {
   canUseMoveAsPriorityReaction,
   canUserRespondToPendingReaction,
 } from '../../engine';
+import {
+  getItalianFallbackLangProps,
+  getLocalizedMoveName,
+  useI18n,
+} from '../../i18n';
 import type {
   MoveData,
   PendingReactionPrompt,
@@ -55,6 +60,30 @@ export const ArenaReactionsAndPivot = memo(function ArenaReactionsAndPivot({
     resolveMasterOwnerLabel,
   } = ctx;
 
+  const { lang, t } = useI18n();
+  const italianFallbackLangProps = getItalianFallbackLangProps(lang);
+
+  const resolvePromptMoveName = (
+    moveId: string,
+    fallbackName: string,
+  ): string => {
+    const move = data.movesMap[moveId];
+    return move ? getLocalizedMoveName(move, lang) : fallbackName;
+  };
+
+  const resolvePivotMoveName = (moveNameIt: string): string => {
+    if (
+      selectedMove &&
+      (selectedMove.nameIt === moveNameIt || selectedMove.name === moveNameIt)
+    ) {
+      return getLocalizedMoveName(selectedMove, lang);
+    }
+    const matchedMove = Object.values(data.movesMap).find(
+      (m) => m.nameIt === moveNameIt || m.name === moveNameIt,
+    );
+    return matchedMove ? getLocalizedMoveName(matchedMove, lang) : moveNameIt;
+  };
+
   return (
     <>
       {/* Pannello Master Reazioni Parallele (Blocco 2.4-C) */}
@@ -69,33 +98,78 @@ export const ArenaReactionsAndPivot = memo(function ArenaReactionsAndPivot({
           const pendingCount = totalCount - resolvedCount;
           const firstPrompt = activePendingReactions[0];
 
-          const formatReactionOutcome = (r: PendingReactionPrompt): string => {
-            if (r.status === 'pending') return '⏳ In attesa';
+          const renderReactionOutcome = (r: PendingReactionPrompt) => {
+            if (r.status === 'pending') {
+              return t('masterArena.reactions.outcomePending');
+            }
             if (r.reactionChoice === 'clash') {
-              return r.reactionNegatedHit
-                ? `⚔️ ${r.reactionSummary ?? 'Contrasto riuscito'}`
-                : `⚔️ ${r.reactionSummary ?? 'Contrasto fallito'}`;
+              if (r.reactionSummary) {
+                return (
+                  <>
+                    ⚔️{' '}
+                    <span {...italianFallbackLangProps}>
+                      {r.reactionSummary}
+                    </span>
+                  </>
+                );
+              }
+              return `⚔️ ${
+                r.reactionNegatedHit
+                  ? t('masterArena.reactions.outcomeClashSuccess')
+                  : t('masterArena.reactions.outcomeClashFail')
+              }`;
             }
             if (
               r.reactionChoice === 'shield' ||
               (r.reactionDamageReduction ?? 0) > 0
             ) {
-              return `🛡️ Scudo (−${r.reactionDamageReduction ?? 3})`;
+              return t('masterArena.reactions.outcomeShield', {
+                reduction: r.reactionDamageReduction ?? 3,
+              });
             }
             if (r.reactionChoice === 'reaction_move') {
-              return `⚡ ${r.reactionSummary ?? 'Mossa Reazione'}`;
+              if (r.reactionSummary) {
+                return (
+                  <>
+                    ⚡{' '}
+                    <span {...italianFallbackLangProps}>
+                      {r.reactionSummary}
+                    </span>
+                  </>
+                );
+              }
+              return `⚡ ${t('masterArena.reactions.outcomeReactionMove')}`;
             }
             if (r.reactionChoice === 'dodge' || r.reactionNegatedHit) {
-              return r.reactionNegatedHit
-                ? '💨 Schivato (0 danni)'
-                : `💨 ${r.reactionSummary ?? 'Schivata fallita'}`;
+              if (r.reactionNegatedHit) {
+                return t('masterArena.reactions.outcomeDodged');
+              }
+              if (r.reactionSummary) {
+                return (
+                  <>
+                    💨{' '}
+                    <span {...italianFallbackLangProps}>
+                      {r.reactionSummary}
+                    </span>
+                  </>
+                );
+              }
+              return `💨 ${t('masterArena.reactions.outcomeDodgeFail')}`;
             }
-            return `💥 ${r.reactionSummary ?? 'Incassa'}`;
+            if (r.reactionSummary) {
+              return (
+                <>
+                  💥{' '}
+                  <span {...italianFallbackLangProps}>{r.reactionSummary}</span>
+                </>
+              );
+            }
+            return `💥 ${t('masterArena.reactions.outcomeTakeHit')}`;
           };
 
           return (
             <section
-              aria-label="Reazioni in Parallelo"
+              aria-label={t('masterArena.reactions.parallelAria')}
               role="status"
               className="space-y-2.5 rounded-2xl border border-[var(--pr-accent-sky)]/60 bg-[var(--pr-chip-sky-bg)] px-4 py-3 text-xs text-[var(--pr-accent-sky-text)] shadow-sm"
             >
@@ -106,23 +180,34 @@ export const ArenaReactionsAndPivot = memo(function ArenaReactionsAndPivot({
                     aria-hidden="true"
                   />
                   <span>
-                    🛡️ Reazioni in Parallelo ({resolvedCount}/{totalCount}{' '}
-                    risolte)
+                    {t('masterArena.reactions.parallelTitle', {
+                      resolved: resolvedCount,
+                      total: totalCount,
+                    })}
                   </span>
                   {firstPrompt && (
                     <span className="font-normal text-[var(--pr-accent-sky-text)]">
-                      — {firstPrompt.attackerName} usa {firstPrompt.moveName} (
-                      {firstPrompt.isNeverMiss
-                        ? 'colpo sicuro'
-                        : `${firstPrompt.accuracySuccesses} succ.`}
-                      )
+                      {t('masterArena.reactions.parallelUsesMove', {
+                        attacker: firstPrompt.attackerName,
+                        move: resolvePromptMoveName(
+                          firstPrompt.moveId,
+                          firstPrompt.moveName,
+                        ),
+                        hit: firstPrompt.isNeverMiss
+                          ? t('masterArena.reactions.neverMiss')
+                          : t('masterArena.reactions.accuracySuccesses', {
+                              count: firstPrompt.accuracySuccesses,
+                            }),
+                      })}
                     </span>
                   )}
                 </div>
                 <div className="flex flex-wrap items-center gap-2">
                   {pendingCount > 0 && (
                     <span className="inline-flex items-center gap-1 rounded-full border border-[var(--pr-accent-gold)]/45 bg-[var(--pr-chip-gold-bg)] px-2.5 py-0.5 text-[11px] font-semibold text-[var(--pr-accent-gold-text)]">
-                      ⏳ {pendingCount} in attesa (puoi comunque risolvere)
+                      {t('masterArena.reactions.pendingWaitingNote', {
+                        count: pendingCount,
+                      })}
                     </span>
                   )}
                   <button
@@ -130,7 +215,7 @@ export const ArenaReactionsAndPivot = memo(function ArenaReactionsAndPivot({
                     onClick={handleClearParallelReactions}
                     className="pr-btn-compact rounded-lg border border-[var(--pr-accent-sky)]/40 bg-[var(--pr-surface-inset)] px-2.5 py-1 text-[11px] font-semibold text-[var(--pr-accent-sky-text)] hover:bg-[var(--pr-accent-sky)]/20"
                   >
-                    Pulisci reazioni
+                    {t('masterArena.reactions.clearReactions')}
                   </button>
                 </div>
               </div>
@@ -160,7 +245,7 @@ export const ArenaReactionsAndPivot = memo(function ArenaReactionsAndPivot({
                         }
                         className="pr-btn-compact rounded-lg bg-[var(--pr-accent-sky)] px-2.5 py-1 text-[11px] font-bold text-[var(--pr-on-sky)] hover:opacity-90 disabled:opacity-40"
                       >
-                        Schiva
+                        {t('masterArena.reactions.btnDodge')}
                       </button>
                       <button
                         type="button"
@@ -169,7 +254,7 @@ export const ArenaReactionsAndPivot = memo(function ArenaReactionsAndPivot({
                         }
                         className="pr-btn-compact rounded-lg border border-[var(--pr-accent-violet)]/50 bg-[var(--pr-chip-violet-bg)] px-2.5 py-1 text-[11px] font-bold text-[var(--pr-accent-violet-text)] hover:bg-[var(--pr-accent-violet)]/20"
                       >
-                        Scudo
+                        {t('masterArena.reactions.btnShield')}
                       </button>
                       <button
                         type="button"
@@ -178,7 +263,7 @@ export const ArenaReactionsAndPivot = memo(function ArenaReactionsAndPivot({
                         }
                         className="pr-btn-compact rounded-lg border border-[var(--pr-border-strong)] bg-[var(--pr-surface)] px-2.5 py-1 text-[11px] font-semibold text-[var(--pr-text)] hover:bg-[var(--pr-surface-hover)]"
                       >
-                        Incassa
+                        {t('masterArena.reactions.btnTakeHit')}
                       </button>
                     </div>
                   );
@@ -195,15 +280,16 @@ export const ArenaReactionsAndPivot = memo(function ArenaReactionsAndPivot({
                       <div className="flex flex-wrap items-center gap-2">
                         {isPending && perm.isPrimaryResponder ? (
                           <span className="font-bold text-[var(--pr-accent-crimson-text)]">
-                            🛡️ TOCCA A TE (Master)! Reagisci per{' '}
+                            {t('masterArena.reactions.yourTurnMaster')}{' '}
                             <span className="text-[var(--pr-text)]">
                               {pr.defenderName}
                             </span>
                           </span>
                         ) : isPending && perm.isMasterOverride ? (
                           <span className="font-medium text-[var(--pr-text)]">
-                            ⏳ In attesa della reazione di{' '}
-                            <strong>{perm.waitingForLabel}</strong> per{' '}
+                            {t('masterArena.reactions.waitingForPlayerBefore')}{' '}
+                            <strong>{perm.waitingForLabel}</strong>{' '}
+                            {t('masterArena.reactions.waitingForPlayerFor')}{' '}
                             <strong>{pr.defenderName}</strong>...
                           </span>
                         ) : (
@@ -220,7 +306,7 @@ export const ArenaReactionsAndPivot = memo(function ArenaReactionsAndPivot({
                                     : 'bg-[var(--pr-chip-sky-bg)] text-[var(--pr-accent-sky-text)]'
                               }`}
                             >
-                              {formatReactionOutcome(pr)}
+                              {renderReactionOutcome(pr)}
                             </span>
                           </>
                         )}
@@ -231,7 +317,7 @@ export const ArenaReactionsAndPivot = memo(function ArenaReactionsAndPivot({
                       ) : isPending && perm.isMasterOverride ? (
                         <details className="text-[11px]">
                           <summary className="cursor-pointer select-none rounded-lg border border-[var(--pr-border-strong)] bg-[var(--pr-surface)] px-2.5 py-1 font-semibold text-[var(--pr-text-muted)] hover:text-[var(--pr-text)]">
-                            ⚙️ Override Master ▾
+                            {t('masterArena.reactions.masterOverrideSummary')}
                           </summary>
                           <div className="mt-1.5">{actionButtons}</div>
                         </details>
@@ -250,6 +336,10 @@ export const ArenaReactionsAndPivot = memo(function ArenaReactionsAndPivot({
         activeArena.pendingReaction?.status === 'pending' &&
         (() => {
           const pending = activeArena.pendingReaction;
+          const pendingMoveLabel = resolvePromptMoveName(
+            pending.moveId,
+            pending.moveName,
+          );
           const perm = canUserRespondToPendingReaction({
             prompt: pending,
             isLive,
@@ -304,7 +394,7 @@ export const ArenaReactionsAndPivot = memo(function ArenaReactionsAndPivot({
                 onClick={() => handleReaction('evasion')}
                 className="inline-flex items-center gap-1 rounded-lg bg-[var(--pr-accent-sky)] px-3 py-1.5 text-xs font-bold text-[var(--pr-on-sky)] hover:opacity-90 disabled:opacity-40"
               >
-                <span>Schiva</span>
+                <span>{t('masterArena.reactions.btnDodge')}</span>
               </button>
               <button
                 type="button"
@@ -319,7 +409,7 @@ export const ArenaReactionsAndPivot = memo(function ArenaReactionsAndPivot({
                 onClick={() => handleReaction('clash')}
                 className="inline-flex items-center gap-1 rounded-lg border border-[var(--pr-accent-sky)]/50 bg-[var(--pr-surface)] px-3 py-1.5 text-xs font-bold text-[var(--pr-accent-sky)] hover:bg-[var(--pr-surface-hover)] disabled:opacity-40"
               >
-                <span>Contrasta</span>
+                <span>{t('masterArena.reactions.btnClash')}</span>
               </button>
               {defenderReactionEntries.map(({ move: rm, pr }) => {
                 const hasNativeReaction = Boolean(
@@ -327,9 +417,9 @@ export const ArenaReactionsAndPivot = memo(function ArenaReactionsAndPivot({
                 );
                 const priorityTag =
                   !hasNativeReaction && pr.abilityId === 'burla'
-                    ? '[Burla]'
+                    ? t('masterArena.reactions.abilityPranksterTag')
                     : !hasNativeReaction && pr.abilityId === 'aliraffica'
-                      ? '[Aliraffica]'
+                      ? t('masterArena.reactions.abilityGaleWingsTag')
                       : null;
                 return (
                   <button
@@ -343,9 +433,11 @@ export const ArenaReactionsAndPivot = memo(function ArenaReactionsAndPivot({
                         : 'border-[var(--pr-accent-violet)]/50 bg-[var(--pr-chip-violet-bg)] text-[var(--pr-accent-violet-text)] hover:bg-[var(--pr-accent-violet)]/20'
                     }`}
                   >
-                    {rm.nameIt}
+                    {getLocalizedMoveName(rm, lang)}
                     {priorityTag ? ` ${priorityTag}` : ''}
-                    {pr.targetImmune ? ' ⚠️ Buio immune' : ''}
+                    {pr.targetImmune
+                      ? ` ${t('masterArena.reactions.darkImmuneTag')}`
+                      : ''}
                   </button>
                 );
               })}
@@ -356,22 +448,22 @@ export const ArenaReactionsAndPivot = memo(function ArenaReactionsAndPivot({
                     status: 'resolved',
                     choice: 'take_hit',
                     summary: perm.isMasterOverride
-                      ? 'Procede senza reazione'
-                      : 'Incassa il colpo',
+                      ? t('masterArena.reactions.summaryProceedNoReaction')
+                      : t('masterArena.reactions.summaryTakeHit'),
                   })
                 }
                 className="rounded-lg border border-[var(--pr-border-strong)] bg-[var(--pr-surface-inset)] px-3 py-1.5 text-xs font-semibold text-[var(--pr-text)] hover:bg-[var(--pr-surface-hover)]"
               >
                 {perm.isMasterOverride
-                  ? 'Procedi senza reazione (Incassa)'
-                  : 'Incassa'}
+                  ? t('masterArena.reactions.btnProceedNoReaction')
+                  : t('masterArena.reactions.btnTakeHit')}
               </button>
             </div>
           );
 
           return (
             <section
-              aria-label="Finestra di Reazione Automatica"
+              aria-label={t('masterArena.reactions.autoWindowAria')}
               role="status"
               className={`flex flex-wrap items-center justify-between gap-3 rounded-2xl border px-4 py-3 text-xs shadow-sm ${
                 perm.isPrimaryResponder
@@ -388,14 +480,17 @@ export const ArenaReactionsAndPivot = memo(function ArenaReactionsAndPivot({
                     />
                     <span>
                       <strong className="text-[var(--pr-accent-crimson-text)]">
-                        🛡️ TOCCA A TE (Master)! Reagisci per{' '}
+                        {t('masterArena.reactions.yourTurnMaster')}{' '}
                         {pending.defenderName}
                       </strong>{' '}
-                      — <strong>{pending.attackerName}</strong> usa{' '}
-                      <strong>{pending.moveName}</strong> (
+                      — <strong>{pending.attackerName}</strong>{' '}
+                      {t('masterArena.reactions.usesVerb')}{' '}
+                      <strong>{pendingMoveLabel}</strong> (
                       {pending.isNeverMiss
-                        ? 'colpo sicuro'
-                        : `${pending.accuracySuccesses} succ.`}
+                        ? t('masterArena.reactions.neverMiss')
+                        : t('masterArena.reactions.accuracySuccesses', {
+                            count: pending.accuracySuccesses,
+                          })}
                       )
                     </span>
                   </div>
@@ -409,20 +504,24 @@ export const ArenaReactionsAndPivot = memo(function ArenaReactionsAndPivot({
                       aria-hidden="true"
                     />
                     <span>
-                      ⏳ In attesa della reazione di{' '}
-                      <strong>{perm.waitingForLabel}</strong> per{' '}
-                      <strong>{pending.defenderName}</strong> su{' '}
-                      <strong>{pending.moveName}</strong> (
+                      {t('masterArena.reactions.waitingForPlayerBefore')}{' '}
+                      <strong>{perm.waitingForLabel}</strong>{' '}
+                      {t('masterArena.reactions.waitingForPlayerFor')}{' '}
+                      <strong>{pending.defenderName}</strong>{' '}
+                      {t('masterArena.reactions.waitingForPlayerOnMove')}{' '}
+                      <strong>{pendingMoveLabel}</strong> (
                       {pending.isNeverMiss
-                        ? 'colpo sicuro'
-                        : `${pending.accuracySuccesses} succ.`}
+                        ? t('masterArena.reactions.neverMiss')
+                        : t('masterArena.reactions.accuracySuccesses', {
+                            count: pending.accuracySuccesses,
+                          })}
                       )...
                     </span>
                   </div>
                   {perm.isMasterOverride && (
                     <details className="text-xs">
                       <summary className="cursor-pointer select-none rounded-lg border border-[var(--pr-border-strong)] bg-[var(--pr-surface)] px-3 py-1.5 font-semibold text-[var(--pr-text-muted)] hover:text-[var(--pr-text)]">
-                        ⚙️ Override Master ▾
+                        {t('masterArena.reactions.masterOverrideSummary')}
                       </summary>
                       <div className="mt-2">{reactionActionControls}</div>
                     </details>
@@ -434,146 +533,177 @@ export const ArenaReactionsAndPivot = memo(function ArenaReactionsAndPivot({
         })()}
 
       {/* Banner Cambio Pivot Pendente (Retromarcia / Invertivolt / Virata / Staffetta) */}
-      {pendingPivotSwitch && (
-        <section
-          aria-label="Cambio Pivot pendente"
-          className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-[var(--pr-accent-sky)]/50 bg-[var(--pr-chip-sky-bg)] px-4 py-3 text-xs text-[var(--pr-accent-sky-text)]"
-        >
-          <div className="space-y-1">
-            <div className="flex flex-wrap items-center gap-2 font-bold text-[var(--pr-accent-sky-text)]">
-              <span>
-                🔄 Cambio Pivot pendente ({pendingPivotSwitch.moveNameIt}) —{' '}
-                {pendingPivotSwitch.fromNickname}
-              </span>
-              {pendingPivotSwitch.isBatonPass && (
-                <span className="inline-flex items-center rounded-md border border-[var(--pr-accent-violet)]/60 bg-[var(--pr-chip-violet-bg)] px-2 py-0.5 text-[10px] font-bold text-[var(--pr-accent-violet-text)]">
-                  🔄 Staffetta: trasferisce modificatori / Sostituto / Parassiseme al subentrante
-                </span>
-              )}
-            </div>
-            <p className="text-[11px] text-[var(--pr-accent-sky-text)]">
-              Seleziona il sostituto per mantenere Iniziativa e Azione #
-              {pendingPivotSwitch.savedActionNumber}
-              {pendingPivotSwitch.isBatonPass &&
-              pendingPivotSwitch.batonPassPayload?.summaryNotesIt.length
-                ? ` — ${pendingPivotSwitch.batonPassPayload.summaryNotesIt.join('; ')}.`
-                : pendingPivotSwitch.passesStatBoosts
-                  ? ' e trasferire i Modificatori di Statistica!'
-                  : '.'}
-            </p>
-          </div>
-          <div className="flex flex-wrap items-center gap-2">
-            <select
-              aria-label="Scegli sostituto Pivot"
-              value=""
-              onChange={(e) => {
-                const nextId = e.target.value;
-                if (!nextId) return;
-                handleSwitchCombatant('attacker', nextId, {
-                  isPivot: true,
-                  passesStatBoosts: pendingPivotSwitch.passesStatBoosts,
-                  savedActionNumber: pendingPivotSwitch.savedActionNumber,
-                  savedModifiers: pendingPivotSwitch.savedModifiers,
-                  savedInit: pendingPivotSwitch.savedInit,
-                  pivotMoveNameIt: pendingPivotSwitch.moveNameIt,
-                  isBatonPass: pendingPivotSwitch.isBatonPass,
-                  batonPassPayload: pendingPivotSwitch.batonPassPayload,
-                  outgoingPokemonId: pendingPivotSwitch.outgoingPokemonId,
-                });
-              }}
-              className="rounded-lg border border-[var(--pr-accent-sky)]/50 bg-[var(--pr-surface-inset)] px-2.5 py-1.5 text-xs font-medium text-[var(--pr-text)]"
+      {pendingPivotSwitch &&
+        (() => {
+          const pivotMoveLabel = resolvePivotMoveName(
+            pendingPivotSwitch.moveNameIt,
+          );
+          return (
+            <section
+              aria-label={t('masterArena.reactions.pivotAria')}
+              className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-[var(--pr-accent-sky)]/50 bg-[var(--pr-chip-sky-bg)] px-4 py-3 text-xs text-[var(--pr-accent-sky-text)]"
             >
-              <option value="">— Scegli sostituto —</option>
-              {isLive
-                ? (() => {
-                    const fromGroup = groupedRoomCombatants.find((g) =>
-                      g.items.some(
-                        (c) => c.refId === pendingPivotSwitch.fromRefId,
-                      ),
-                    );
-                    const fromIsNpcOrWild = fromGroup
-                      ? fromGroup.key === 'wild' ||
-                        fromGroup.key.startsWith('npc:')
-                      : pendingPivotSwitch.fromRefId.startsWith('wild:');
-                    return groupedRoomCombatants
-                      .filter((g) =>
-                        fromIsNpcOrWild
-                          ? g.key === fromGroup?.key
-                          : g.key !== 'wild' && !g.key.startsWith('npc:'),
-                      )
-                      .map((group) => {
-                        const candidates = group.items.filter(
-                          (c) =>
-                            c.refId !== pendingPivotSwitch.fromRefId &&
-                            c.pokemon.currentHp > 0,
+              <div className="space-y-1">
+                <div className="flex flex-wrap items-center gap-2 font-bold text-[var(--pr-accent-sky-text)]">
+                  <span>
+                    {t('masterArena.reactions.pivotTitle', {
+                      move: pivotMoveLabel,
+                      name: pendingPivotSwitch.fromNickname,
+                    })}
+                  </span>
+                  {pendingPivotSwitch.isBatonPass && (
+                    <span className="inline-flex items-center rounded-md border border-[var(--pr-accent-violet)]/60 bg-[var(--pr-chip-violet-bg)] px-2 py-0.5 text-[10px] font-bold text-[var(--pr-accent-violet-text)]">
+                      {t('masterArena.reactions.batonPassBadge')}
+                    </span>
+                  )}
+                </div>
+                <p className="text-[11px] text-[var(--pr-accent-sky-text)]">
+                  {t('masterArena.reactions.pivotInstructionsBase', {
+                    action: pendingPivotSwitch.savedActionNumber,
+                  })}
+                  {pendingPivotSwitch.isBatonPass &&
+                  pendingPivotSwitch.batonPassPayload?.summaryNotesIt.length ? (
+                    <>
+                      {' — '}
+                      <span {...italianFallbackLangProps}>
+                        {pendingPivotSwitch.batonPassPayload.summaryNotesIt.join(
+                          '; ',
+                        )}
+                      </span>
+                      .
+                    </>
+                  ) : pendingPivotSwitch.passesStatBoosts ? (
+                    ` ${t('masterArena.reactions.pivotInstructionsStatBoosts')}`
+                  ) : (
+                    '.'
+                  )}
+                </p>
+              </div>
+              <div className="flex flex-wrap items-center gap-2">
+                <select
+                  aria-label={t('masterArena.reactions.pivotSelectAria')}
+                  value=""
+                  onChange={(e) => {
+                    const nextId = e.target.value;
+                    if (!nextId) return;
+                    handleSwitchCombatant('attacker', nextId, {
+                      isPivot: true,
+                      passesStatBoosts: pendingPivotSwitch.passesStatBoosts,
+                      savedActionNumber: pendingPivotSwitch.savedActionNumber,
+                      savedModifiers: pendingPivotSwitch.savedModifiers,
+                      savedInit: pendingPivotSwitch.savedInit,
+                      pivotMoveNameIt: pendingPivotSwitch.moveNameIt,
+                      isBatonPass: pendingPivotSwitch.isBatonPass,
+                      batonPassPayload: pendingPivotSwitch.batonPassPayload,
+                      outgoingPokemonId: pendingPivotSwitch.outgoingPokemonId,
+                    });
+                  }}
+                  className="rounded-lg border border-[var(--pr-accent-sky)]/50 bg-[var(--pr-surface-inset)] px-2.5 py-1.5 text-xs font-medium text-[var(--pr-text)]"
+                >
+                  <option value="">
+                    {t('masterArena.reactions.pivotSelectPlaceholder')}
+                  </option>
+                  {isLive
+                    ? (() => {
+                        const fromGroup = groupedRoomCombatants.find((g) =>
+                          g.items.some(
+                            (c) => c.refId === pendingPivotSwitch.fromRefId,
+                          ),
                         );
-                        if (candidates.length === 0) return null;
-                        return (
-                          <optgroup key={group.key} label={group.label}>
-                            {candidates.map((c) => (
-                              <option key={c.refId} value={c.refId}>
-                                {c.pokemon.nickname} ({c.pokemon.currentHp} PS)
-                              </option>
-                            ))}
-                          </optgroup>
+                        const fromIsNpcOrWild = fromGroup
+                          ? fromGroup.key === 'wild' ||
+                            fromGroup.key.startsWith('npc:')
+                          : pendingPivotSwitch.fromRefId.startsWith('wild:');
+                        return groupedRoomCombatants
+                          .filter((g) =>
+                            fromIsNpcOrWild
+                              ? g.key === fromGroup?.key
+                              : g.key !== 'wild' && !g.key.startsWith('npc:'),
+                          )
+                          .map((group) => {
+                            const candidates = group.items.filter(
+                              (c) =>
+                                c.refId !== pendingPivotSwitch.fromRefId &&
+                                c.pokemon.currentHp > 0,
+                            );
+                            if (candidates.length === 0) return null;
+                            return (
+                              <optgroup key={group.key} label={group.label}>
+                                {candidates.map((c) => (
+                                  <option key={c.refId} value={c.refId}>
+                                    {t(
+                                      'masterArena.reactions.pivotCandidateHp',
+                                      {
+                                        name: c.pokemon.nickname,
+                                        hp: c.pokemon.currentHp,
+                                      },
+                                    )}
+                                  </option>
+                                ))}
+                              </optgroup>
+                            );
+                          });
+                      })()
+                    : (() => {
+                        const fromGroup = groupedLocalCombatants.find((g) =>
+                          g.items.some(
+                            (p) => p.instanceId === pendingPivotSwitch.fromRefId,
+                          ),
                         );
-                      });
-                  })()
-                : (() => {
-                    const fromGroup = groupedLocalCombatants.find((g) =>
-                      g.items.some(
-                        (p) => p.instanceId === pendingPivotSwitch.fromRefId,
-                      ),
-                    );
-                    const fromIsNpcOrWild = fromGroup
-                      ? fromGroup.key === 'wild' ||
-                        fromGroup.key.startsWith('npc:')
-                      : false;
-                    return groupedLocalCombatants
-                      .filter((g) =>
-                        fromIsNpcOrWild
-                          ? g.key === fromGroup?.key
-                          : g.key !== 'wild' && !g.key.startsWith('npc:'),
-                      )
-                      .flatMap((g) => g.items)
-                      .filter(
-                        (p) =>
-                          p.instanceId !== pendingPivotSwitch.fromRefId &&
-                          p.currentHp > 0,
-                      )
-                      .map((p) => (
-                        <option key={p.instanceId} value={p.instanceId}>
-                          {p.nickname} ({p.currentHp} PS)
-                        </option>
-                      ));
-                  })()}
-            </select>
-            <button
-              type="button"
-              onClick={() => setPendingPivotSwitch(null)}
-              className="rounded-lg border border-[var(--pr-accent-sky)]/40 bg-[var(--pr-surface-inset)] px-2.5 py-1.5 text-[11px] font-semibold text-[var(--pr-accent-sky-text)] hover:bg-[var(--pr-accent-sky)]/20"
-            >
-              Salta
-            </button>
-          </div>
-        </section>
-      )}
+                        const fromIsNpcOrWild = fromGroup
+                          ? fromGroup.key === 'wild' ||
+                            fromGroup.key.startsWith('npc:')
+                          : false;
+                        return groupedLocalCombatants
+                          .filter((g) =>
+                            fromIsNpcOrWild
+                              ? g.key === fromGroup?.key
+                              : g.key !== 'wild' && !g.key.startsWith('npc:'),
+                          )
+                          .flatMap((g) => g.items)
+                          .filter(
+                            (p) =>
+                              p.instanceId !== pendingPivotSwitch.fromRefId &&
+                              p.currentHp > 0,
+                          )
+                          .map((p) => (
+                            <option key={p.instanceId} value={p.instanceId}>
+                              {t('masterArena.reactions.pivotCandidateHp', {
+                                name: p.nickname,
+                                hp: p.currentHp,
+                              })}
+                            </option>
+                          ));
+                      })()}
+                </select>
+                <button
+                  type="button"
+                  onClick={() => setPendingPivotSwitch(null)}
+                  className="rounded-lg border border-[var(--pr-accent-sky)]/40 bg-[var(--pr-surface-inset)] px-2.5 py-1.5 text-[11px] font-semibold text-[var(--pr-accent-sky-text)] hover:bg-[var(--pr-accent-sky)]/20"
+                >
+                  {t('masterArena.reactions.skipButton')}
+                </button>
+              </div>
+            </section>
+          );
+        })()}
 
       {/* Banner Uscita d'Emergenza (Fuggifuggi / Passoindietro) */}
       {pendingEmergencyPivot && (
         <section
-          aria-label="Uscita d'Emergenza"
+          aria-label={t('masterArena.reactions.emergencyPivotAria')}
           role="status"
           className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-[var(--pr-accent-gold)]/60 bg-[var(--pr-chip-gold-bg)] px-4 py-3 text-xs text-[var(--pr-accent-gold-text)]"
         >
           <div className="space-y-0.5">
             <div className="font-bold text-[var(--pr-accent-gold-text)]">
-              🏃 Uscita d&apos;Emergenza! {pendingEmergencyPivot.fromNickname} è
-              sceso ≤ 50% PS e può ritirarsi subito (Cambio Pivot gratuito)
+              {t('masterArena.reactions.emergencyPivotTitle', {
+                name: pendingEmergencyPivot.fromNickname,
+              })}
             </div>
             {emergencyPivotCandidates.length === 0 && (
               <p className="text-[11px] text-[var(--pr-accent-gold-text)]">
-                Nessun compagno vivo disponibile per il cambio.
+                {t('masterArena.reactions.emergencyPivotNoCandidates')}
               </p>
             )}
           </div>
@@ -585,7 +715,10 @@ export const ArenaReactionsAndPivot = memo(function ArenaReactionsAndPivot({
                 onClick={() => handleCompleteEmergencyPivot(cand.refId)}
                 className="rounded-lg border border-[var(--pr-accent-gold)]/60 bg-[var(--pr-accent-gold)] px-2.5 py-1.5 text-xs font-bold text-[var(--pr-on-gold)] hover:bg-[var(--pr-accent-gold)]/90"
               >
-                Manda {cand.pokemon.nickname} ({cand.pokemon.currentHp} PS)
+                {t('masterArena.reactions.emergencyPivotSend', {
+                  name: cand.pokemon.nickname,
+                  hp: cand.pokemon.currentHp,
+                })}
               </button>
             ))}
             <button
@@ -593,7 +726,7 @@ export const ArenaReactionsAndPivot = memo(function ArenaReactionsAndPivot({
               onClick={() => setPendingEmergencyPivot(null)}
               className="rounded-lg border border-[var(--pr-accent-gold)]/45 bg-[var(--pr-surface-inset)] px-2.5 py-1.5 text-xs font-semibold text-[var(--pr-accent-gold-text)] hover:bg-[var(--pr-accent-gold)]/20"
             >
-              Ignora / Resta in campo
+              {t('masterArena.reactions.emergencyPivotIgnore')}
             </button>
           </div>
         </section>
@@ -602,21 +735,27 @@ export const ArenaReactionsAndPivot = memo(function ArenaReactionsAndPivot({
       {/* Disobbedienza non bloccante (visibile in alto quando rilevante) */}
       {combatDisobedienceInfo?.requiresCheck && (
         <section
-          aria-label="Avviso Disobbedienza"
+          aria-label={t('masterArena.reactions.disobedienceAria')}
           role="status"
           className="flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-[var(--pr-accent-gold)]/45 bg-[var(--pr-chip-gold-bg)] px-4 py-2.5 text-xs text-[var(--pr-accent-gold-text)]"
         >
           <div>
-            <span className="font-bold">⚠️ Rischio Disobbedienza:</span>{' '}
-            {combatDisobedienceInfo.reasonIt} (Difficoltà{' '}
-            {combatDisobedienceInfo.difficulty})
+            <span className="font-bold">
+              {t('masterArena.reactions.disobedienceHeading')}
+            </span>{' '}
+            <span {...italianFallbackLangProps}>
+              {combatDisobedienceInfo.reasonIt}
+            </span>{' '}
+            {t('masterArena.reactions.disobedienceDifficulty', {
+              difficulty: combatDisobedienceInfo.difficulty,
+            })}
           </div>
           <button
             type="button"
             onClick={handleRollCombatDisobedience}
             className="pr-btn-compact rounded-lg bg-[var(--pr-chip-gold-bg)] px-3 py-1 text-xs font-bold text-[var(--pr-accent-gold-text)] hover:bg-[var(--pr-accent-gold)]/20"
           >
-            🎲 Tira Obbedienza
+            {t('masterArena.reactions.rollObedienceButton')}
           </button>
         </section>
       )}

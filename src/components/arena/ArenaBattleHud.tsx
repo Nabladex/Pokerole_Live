@@ -9,10 +9,17 @@ import {
 import {
   COVER_CONFIGS,
   ENV_CHALLENGE_CONFIGS,
-  STATUS_LABELS_IT,
   calculateDerivedStats,
 } from '../../engine';
-import { getLocalizedTerrainLabel, useI18n } from '../../i18n';
+import {
+  getItalianFallbackLangProps,
+  getLocalizedStatModifierLabel,
+  getLocalizedStatModifierShortLabel,
+  getLocalizedStatusLabel,
+  getLocalizedTerrainLabel,
+  getLocalizedWeatherLabel,
+  useI18n,
+} from '../../i18n';
 import {
   getTypeRedirectAbility,
   hasTelepathyAbility,
@@ -50,14 +57,6 @@ import type {
   ArenaCombatLogSectionCtx,
 } from './masterUiTypes';
 
-const WEATHER_LABEL_MAP: Readonly<Record<string, string>> = {
-  none: 'Sereno / Normale',
-  sunny: 'Sole',
-  rain: 'Pioggia',
-  sandstorm: 'Terrempesta',
-  hail: 'Grandine / Neve',
-};
-
 export const ArenaCombatLogSection = memo(function ArenaCombatLogSection({
   ctx,
 }: {
@@ -71,10 +70,11 @@ export const ArenaCombatLogSection = memo(function ArenaCombatLogSection({
     clearCombatLog,
     clearRoomLog,
   } = ctx;
+  const { t } = useI18n();
 
   return (
     <section
-      aria-label="Ultimo evento e cronologia lotta"
+      aria-label={t('masterArena.hud.logAria')}
       className="pr-card px-4 py-3 text-xs"
     >
       <div className="flex flex-wrap items-center justify-between gap-2">
@@ -84,9 +84,11 @@ export const ArenaCombatLogSection = memo(function ArenaCombatLogSection({
             if (!latestLog) {
               return (
                 <p className="text-[var(--pr-text-muted)]">
-                  Pronto alla lotta: seleziona una mossa in{' '}
-                  <strong className="text-[var(--pr-text)]">⚔️ Lotta</strong> oppure
-                  tocca un Pokémon sul campo per farlo agire.
+                  {t('masterArena.hud.logEmptyBefore')}{' '}
+                  <strong className="text-[var(--pr-text)]">
+                    {t('masterArena.hud.logEmptyFightTab')}
+                  </strong>{' '}
+                  {t('masterArena.hud.logEmptyAfter')}
                 </p>
               );
             }
@@ -113,7 +115,9 @@ export const ArenaCombatLogSection = memo(function ArenaCombatLogSection({
           >
             <D6SuccessIcon size={14} />
             <span>
-              Cronologia &amp; Dadi ({activeArena.combatLog.length})
+              {t('masterArena.hud.logToggle', {
+                count: activeArena.combatLog.length,
+              })}
             </span>
           </button>
         </div>
@@ -123,7 +127,7 @@ export const ArenaCombatLogSection = memo(function ArenaCombatLogSection({
         <div className="mt-3 space-y-2 border-t border-[var(--pr-border)] pt-3">
           <div className="flex items-center justify-between">
             <span className="font-display text-[11px] font-bold uppercase tracking-wider text-[var(--pr-text-muted)]">
-              Registro di Lotta completo
+              {t('masterArena.hud.logFullHeading')}
             </span>
             <button
               type="button"
@@ -134,12 +138,12 @@ export const ArenaCombatLogSection = memo(function ArenaCombatLogSection({
               className="pr-target-min inline-flex items-center gap-1 rounded-md border border-[var(--pr-border-strong)] bg-[var(--pr-surface-alt)] px-2.5 py-1 text-[11px] text-[var(--pr-text-muted)] hover:bg-[var(--pr-surface-hover)]"
             >
               <Trash2 className="h-3 w-3" aria-hidden="true" />
-              <span>Pulisci</span>
+              <span>{t('masterArena.hud.logClear')}</span>
             </button>
           </div>
           {activeArena.combatLog.length === 0 ? (
             <p className="text-xs text-[var(--pr-text-muted)]">
-              Nessuna azione registrata in questo incontro.
+              {t('masterArena.hud.logEmptyDrawer')}
             </p>
           ) : (
             <ul className="max-h-56 space-y-1.5 overflow-y-auto pr-1 text-xs">
@@ -211,7 +215,8 @@ export const ArenaBattleHud = memo(function ArenaBattleHud({
     handleToggleManualTarget,
   } = ctx;
 
-  const { lang } = useI18n();
+  const { lang, t } = useI18n();
+  const italianFallbackLangProps = getItalianFallbackLangProps(lang);
   const [showInlineAddSlots, setShowInlineAddSlots] = useState(false);
   const [quickEditRefId, setQuickEditRefId] = useState<string | null>(null);
   const [quickEditAnchorRect, setQuickEditAnchorRect] =
@@ -314,21 +319,25 @@ export const ArenaBattleHud = memo(function ArenaBattleHud({
   if (activeBattlefield.attackerTailwindRounds) {
     otherEffects.push({
       key: 'atk-tailwind',
-      label: `Ventoincoda Att. (${activeBattlefield.attackerTailwindRounds}R)`,
+      label: t('masterArena.hud.tailwindAtk', {
+        rounds: activeBattlefield.attackerTailwindRounds,
+      }),
       section: 'tailwind',
     });
   }
   if (activeBattlefield.defenderTailwindRounds) {
     otherEffects.push({
       key: 'def-tailwind',
-      label: `Ventoincoda Dif. (${activeBattlefield.defenderTailwindRounds}R)`,
+      label: t('masterArena.hud.tailwindDef', {
+        rounds: activeBattlefield.defenderTailwindRounds,
+      }),
       section: 'tailwind',
     });
   }
   if (ctx.trickRoomActive) {
     otherEffects.push({
       key: 'trick-room',
-      label: 'Distortozona',
+      label: t('masterArena.hud.trickRoom'),
       section: 'weather',
     });
   }
@@ -351,7 +360,8 @@ export const ArenaBattleHud = memo(function ArenaBattleHud({
   const showAddSlotBar =
     (canAddAlly || canAddFoe) && (!isSingle1v1 || showInlineAddSlots);
 
-  const localTrainerName = trainer.name.trim() || 'Allenatore';
+  const localTrainerName =
+    trainer.name.trim() || t('masterArena.hud.trainerFallback');
 
   const single1v1Slots = useMemo(() => {
     if (!isSingle1v1) return [];
@@ -560,7 +570,7 @@ export const ArenaBattleHud = memo(function ArenaBattleHud({
     return [
       {
         side: 'ally' as BattleSide,
-        title: 'Lato Alleati',
+        title: t('masterArena.hud.allySideTitle'),
         idsCount: battleSides.allySideIds.length,
         slots: buildColumnSlots(battleSides.allySideIds),
         borderClass: 'border-[var(--pr-accent-sky)]/30',
@@ -568,7 +578,7 @@ export const ArenaBattleHud = memo(function ArenaBattleHud({
       },
       {
         side: 'foe' as BattleSide,
-        title: 'Lato Avversari / Orda',
+        title: t('masterArena.hud.foeSideTitle'),
         idsCount: battleSides.foeSideIds.length,
         slots: buildColumnSlots(battleSides.foeSideIds),
         borderClass: 'border-[var(--pr-accent-crimson)]/30',
@@ -595,36 +605,39 @@ export const ArenaBattleHud = memo(function ArenaBattleHud({
     roomCombatantByRefId,
     activeTurnTracker.active,
     activeTurnEntry,
+    t,
   ]);
 
   return (
     <>
       {/* SCHEDA GESTIONE LOTTA — Stitch Corebook 3.0 Battle Stage */}
       <section
-        aria-label="Il Campo di Battaglia"
+        aria-label={t('masterArena.hud.stageAria')}
         className="overflow-hidden rounded-2xl border-2 border-[var(--pr-border-strong)] bg-[var(--pr-surface)] shadow-sm"
       >
         {/* Sleek Charcoal Header Bar with Interactive Formation Controls */}
         <div className="flex flex-wrap items-center justify-between gap-2 bg-[#3C3C3B] px-3 py-1.5 text-white sm:px-4">
           <div className="flex items-center gap-2">
             <span className="font-display text-xs font-extrabold tracking-[0.08em] text-white">
-              CAMPO DI LOTTA
+              {t('masterArena.hud.stageTitle')}
             </span>
             <span className="font-mono-num rounded bg-[#232323]/60 px-1.5 py-0.5 text-[11px] font-extrabold text-[#F9EAC7]">
-              {battleSides.allySideIds.length || 1} vs{' '}
-              {battleSides.foeSideIds.length || 1}
+              {t('masterArena.hud.vsRatio', {
+                allies: battleSides.allySideIds.length || 1,
+                foes: battleSides.foeSideIds.length || 1,
+              })}
             </span>
           </div>
           <div className="flex flex-wrap items-center gap-1.5">
             <fieldset
-              aria-label="Formato lotta"
+              aria-label={t('masterArena.hud.formatGroupAria')}
               className="m-0 inline-flex items-center rounded-lg border border-white/15 bg-[#232323]/60 p-0.5"
             >
               {(
                 [
                   { id: '1v1', label: '1v1' },
                   { id: '2v2', label: '2v2' },
-                  { id: 'horde', label: 'Orda' },
+                  { id: 'horde', label: t('masterArena.hud.formatHorde') },
                 ] as Array<{ id: BattleFormat; label: string }>
               ).map((fmt) => {
                 const active = battleSides.format === fmt.id;
@@ -654,8 +667,8 @@ export const ArenaBattleHud = memo(function ArenaBattleHud({
               <button
                 type="button"
                 aria-expanded={showInlineAddSlots}
-                aria-label="Aggiungi Slot allo schieramento"
-                title="Aggiungi Alleato o Avversario allo schieramento"
+                aria-label={t('masterArena.hud.addSlotAria')}
+                title={t('masterArena.hud.addSlotTitle')}
                 onClick={() => setShowInlineAddSlots((v) => !v)}
                 className={`pr-btn-compact inline-flex items-center gap-0.5 rounded-md border px-2 py-0.5 text-[11px] font-bold transition-colors ${
                   showInlineAddSlots
@@ -664,15 +677,15 @@ export const ArenaBattleHud = memo(function ArenaBattleHud({
                 }`}
               >
                 <Plus className="h-3 w-3" aria-hidden="true" />
-                <span>Slot</span>
+                <span>{t('masterArena.hud.addSlotButton')}</span>
               </button>
             )}
             <button
               type="button"
               aria-haspopup="dialog"
               aria-expanded={battlefieldSheetOpen}
-              aria-label="Modifica condizioni del campo"
-              title="Modifica Meteo, Campo, Barriere, Trappole, Riparo e Sfida Ambientale"
+              aria-label={t('masterArena.hud.editFieldAria')}
+              title={t('masterArena.hud.editFieldTitle')}
               onClick={(e) => openBattlefieldSheet(null, e.currentTarget)}
               className={`pr-btn-compact inline-flex items-center gap-1 rounded-md border px-2 py-0.5 text-[11px] font-bold transition-colors ${
                 battlefieldSheetOpen
@@ -683,7 +696,7 @@ export const ArenaBattleHud = memo(function ArenaBattleHud({
               }`}
             >
               <CloudSun className="h-3 w-3" aria-hidden="true" />
-              <span>Campo</span>
+              <span>{t('masterArena.hud.fieldButton')}</span>
             </button>
           </div>
         </div>
@@ -694,7 +707,7 @@ export const ArenaBattleHud = memo(function ArenaBattleHud({
             <div className="flex flex-wrap items-center gap-1.5">
               {canAddAlly && (
                 <select
-                  aria-label="Aggiungi Alleato allo schieramento"
+                  aria-label={t('masterArena.hud.addAllyAria')}
                   value={addAllyRefId}
                   onChange={(e) => {
                     const val = e.target.value;
@@ -705,7 +718,9 @@ export const ArenaBattleHud = memo(function ArenaBattleHud({
                   className="min-h-7 rounded-lg border border-[var(--pr-accent-sky)]/40 bg-[var(--pr-surface)] px-2 py-1 text-[11px] font-semibold text-[var(--pr-accent-sky-text)] disabled:opacity-45"
                 >
                   <option value="">
-                    + Alleato ({battleSides.allySideIds.length}/4)
+                    {t('masterArena.hud.addAllyOption', {
+                      count: battleSides.allySideIds.length,
+                    })}
                   </option>
                   {allyBenchCandidates.map((cand) => (
                     <option key={cand.refId} value={cand.refId}>
@@ -716,7 +731,7 @@ export const ArenaBattleHud = memo(function ArenaBattleHud({
               )}
               {canAddFoe && (
                 <select
-                  aria-label="Aggiungi Avversario o Orda allo schieramento"
+                  aria-label={t('masterArena.hud.addFoeAria')}
                   value={addFoeRefId}
                   onChange={(e) => {
                     const val = e.target.value;
@@ -727,7 +742,9 @@ export const ArenaBattleHud = memo(function ArenaBattleHud({
                   className="min-h-7 rounded-lg border border-[var(--pr-accent-crimson)]/40 bg-[var(--pr-surface)] px-2 py-1 text-[11px] font-semibold text-[var(--pr-accent-crimson-text)] disabled:opacity-45"
                 >
                   <option value="">
-                    + Avversario / Orda ({battleSides.foeSideIds.length}/5)
+                    {t('masterArena.hud.addFoeOption', {
+                      count: battleSides.foeSideIds.length,
+                    })}
                   </option>
                   {foeBenchCandidates.map((cand) => (
                     <option key={cand.refId} value={cand.refId}>
@@ -738,8 +755,10 @@ export const ArenaBattleHud = memo(function ArenaBattleHud({
               )}
             </div>
             <span className="font-mono-num text-[10px] font-semibold text-[var(--pr-text-muted)]">
-              {battleSides.allySideIds.length} Alleati vs{' '}
-              {battleSides.foeSideIds.length} Avversari
+              {t('masterArena.hud.sidesSummary', {
+                allies: battleSides.allySideIds.length,
+                foes: battleSides.foeSideIds.length,
+              })}
             </span>
           </div>
         )}
@@ -752,19 +771,23 @@ export const ArenaBattleHud = memo(function ArenaBattleHud({
                 type="button"
                 aria-haspopup="dialog"
                 aria-expanded={battlefieldSheetOpen}
-                title="Modifica Meteo e durata"
+                title={t('masterArena.hud.weatherTitle')}
                 onClick={(e) =>
                   openBattlefieldSheet('weather', e.currentTarget)
                 }
                 className="pr-btn-compact pr-focus-ring inline-flex cursor-pointer items-center gap-1.5 rounded-lg border border-[var(--pr-border-strong)] bg-[var(--pr-surface)] px-2.5 py-1 font-bold text-[var(--pr-text)] transition-colors hover:border-[var(--pr-accent-gold)]/70 hover:bg-[var(--pr-surface-hover)]"
               >
                 <span>
-                  Meteo: {WEATHER_LABEL_MAP[activeWeatherId] ?? activeWeatherId}
+                  {t('masterArena.hud.weatherChip', {
+                    weather: getLocalizedWeatherLabel(activeWeatherId, lang),
+                  })}
                 </span>
                 {weatherRounds > 0 && (
                   <span
                     className="inline-flex items-center gap-0.5"
-                    title={`${weatherRounds} round rimanenti`}
+                    title={t('masterArena.hud.weatherRoundsTitle', {
+                      rounds: weatherRounds,
+                    })}
                   >
                     {Array.from({ length: 4 }, (_, i) => (
                       <span
@@ -785,14 +808,26 @@ export const ArenaBattleHud = memo(function ArenaBattleHud({
                 type="button"
                 aria-haspopup="dialog"
                 aria-expanded={battlefieldSheetOpen}
-                title="Modifica Campo attivo"
+                title={t('masterArena.hud.terrainTitle')}
                 onClick={(e) =>
                   openBattlefieldSheet('terrain', e.currentTarget)
                 }
                 className="pr-btn-compact pr-focus-ring cursor-pointer rounded-lg border border-[var(--pr-accent-emerald)]/45 bg-[var(--pr-chip-emerald-bg)] px-2.5 py-1 font-bold text-[var(--pr-accent-emerald-text)] transition-colors hover:border-[var(--pr-accent-emerald)]"
               >
-                Campo: {getLocalizedTerrainLabel(activeBattlefield.terrain, lang)}
-                {terrainRounds > 0 ? ` (${terrainRounds}R)` : ''}
+                {terrainRounds > 0
+                  ? t('masterArena.hud.terrainChipRounds', {
+                      terrain: getLocalizedTerrainLabel(
+                        activeBattlefield.terrain,
+                        lang,
+                      ),
+                      rounds: terrainRounds,
+                    })
+                  : t('masterArena.hud.terrainChip', {
+                      terrain: getLocalizedTerrainLabel(
+                        activeBattlefield.terrain,
+                        lang,
+                      ),
+                    })}
               </button>
             )}
             {otherEffects.map((eff) => (
@@ -801,7 +836,9 @@ export const ArenaBattleHud = memo(function ArenaBattleHud({
                 type="button"
                 aria-haspopup="dialog"
                 aria-expanded={battlefieldSheetOpen}
-                title={`Modifica ${eff.label}`}
+                title={t('masterArena.hud.editConditionTitle', {
+                  label: eff.label,
+                })}
                 onClick={(e) =>
                   openBattlefieldSheet(eff.section, e.currentTarget)
                 }
@@ -815,13 +852,13 @@ export const ArenaBattleHud = memo(function ArenaBattleHud({
                 type="button"
                 aria-haspopup="dialog"
                 aria-expanded={battlefieldSheetOpen}
-                title="Modifica Barriere attive"
+                title={t('masterArena.hud.screensTitle')}
                 onClick={(e) =>
                   openBattlefieldSheet('screens', e.currentTarget)
                 }
                 className="pr-btn-compact pr-focus-ring cursor-pointer rounded-lg border border-[var(--pr-accent-sky)]/45 bg-[var(--pr-chip-sky-bg)] px-2.5 py-1 font-bold text-[var(--pr-accent-sky-text)] transition-colors hover:border-[var(--pr-accent-sky)]"
               >
-                Barriere: {screensCount}
+                {t('masterArena.hud.screensChip', { count: screensCount })}
               </button>
             )}
             {hazardsCount > 0 && (
@@ -829,13 +866,16 @@ export const ArenaBattleHud = memo(function ArenaBattleHud({
                 type="button"
                 aria-haspopup="dialog"
                 aria-expanded={battlefieldSheetOpen}
-                title={`Modifica Trappole d'ingresso (Att. ${attackerHazardsCount} / Dif. ${defenderHazardsCount})`}
+                title={t('masterArena.hud.hazardsTitle', {
+                  attacker: attackerHazardsCount,
+                  defender: defenderHazardsCount,
+                })}
                 onClick={(e) =>
                   openBattlefieldSheet('hazards', e.currentTarget)
                 }
                 className="pr-btn-compact pr-focus-ring cursor-pointer rounded-lg border border-[var(--pr-accent-gold)]/50 bg-[var(--pr-chip-gold-bg)] px-2.5 py-1 font-bold text-[var(--pr-accent-gold-text)] transition-colors hover:border-[var(--pr-accent-gold)]"
               >
-                Trappole: {hazardsCount}
+                {t('masterArena.hud.hazardsChip', { count: hazardsCount })}
               </button>
             )}
             {activeCover && (
@@ -843,13 +883,16 @@ export const ArenaBattleHud = memo(function ArenaBattleHud({
                 type="button"
                 aria-haspopup="dialog"
                 aria-expanded={battlefieldSheetOpen}
-                title="Modifica Riparo (Cover)"
+                title={t('masterArena.hud.coverTitle')}
                 onClick={(e) =>
                   openBattlefieldSheet('environment', e.currentTarget)
                 }
                 className="pr-btn-compact pr-focus-ring cursor-pointer rounded-lg border border-[var(--pr-accent-teal)]/45 bg-[var(--pr-chip-teal-bg)] px-2.5 py-1 font-bold text-[var(--pr-accent-teal-text)] transition-colors hover:border-[var(--pr-accent-teal)]"
               >
-                Riparo: {COVER_CONFIGS[activeCover].labelIt}
+                {t('masterArena.hud.coverChipPrefix')}{' '}
+                <span {...italianFallbackLangProps}>
+                  {COVER_CONFIGS[activeCover].labelIt}
+                </span>
               </button>
             )}
             {activeEnvChallenge && (
@@ -863,7 +906,10 @@ export const ArenaBattleHud = memo(function ArenaBattleHud({
                 }
                 className="pr-btn-compact pr-focus-ring cursor-pointer rounded-lg border border-[var(--pr-accent-crimson)]/45 bg-[var(--pr-chip-crimson-bg)] px-2.5 py-1 font-bold text-[var(--pr-accent-crimson-text)] transition-colors hover:border-[var(--pr-accent-crimson)]"
               >
-                Sfida: {ENV_CHALLENGE_CONFIGS[activeEnvChallenge].labelIt}
+                {t('masterArena.hud.envChallengeChipPrefix')}{' '}
+                <span {...italianFallbackLangProps}>
+                  {ENV_CHALLENGE_CONFIGS[activeEnvChallenge].labelIt}
+                </span>
               </button>
             )}
           </div>
@@ -936,28 +982,28 @@ export const ArenaBattleHud = memo(function ArenaBattleHud({
                         {ownerBadge.kind === 'npc'
                           ? `🎭 ${ownerBadge.label}`
                           : ownerBadge.kind === 'wild'
-                            ? '🌿 Selvatico'
+                            ? t('masterArena.hud.wildBadge')
                             : `👤 ${ownerBadge.label}`}
                       </span>
                       <div className="flex flex-wrap items-center gap-1.5">
                         {isTurnActive ? (
                           <span className="rounded-full bg-[var(--pr-accent-emerald)] px-2 py-0.5 text-[10px] font-bold text-[var(--pr-on-emerald)]">
-                            ▶ DI TURNO
+                            {t('masterArena.hud.onTurnBadge')}
                           </span>
                         ) : isOutOfTurnActing ? (
                           <span
-                            title="Stai facendo agire questo Pokémon fuori dall'ordine di iniziativa"
+                            title={t('masterArena.hud.outOfTurnTitle')}
                             className="rounded-full border border-[var(--pr-accent-gold)]/60 bg-[var(--pr-chip-gold-bg)] px-2 py-0.5 text-[10px] font-bold text-[var(--pr-accent-gold-text)]"
                           >
-                            ⚠️ Fuori turno
+                            {t('masterArena.hud.outOfTurnBadge')}
                           </span>
                         ) : isActing ? (
                           <span className="rounded-full bg-[var(--pr-accent-gold)] px-2 py-0.5 text-[10px] font-bold text-[var(--pr-on-gold)]">
-                            🎯 In azione
+                            {t('masterArena.hud.actingBadge')}
                           </span>
                         ) : (
                           <span className="rounded-full border border-[var(--pr-accent-teal)]/50 bg-[var(--pr-chip-teal-bg)] px-2 py-0.5 text-[10px] font-bold text-[var(--pr-accent-teal-text)]">
-                            ⊕ Bersaglio
+                            {t('masterArena.hud.targetBadge')}
                           </span>
                         )}
                       </div>
@@ -972,8 +1018,8 @@ export const ArenaBattleHud = memo(function ArenaBattleHud({
                         }}
                         title={
                           isTurnActive
-                            ? 'Riporta in azione il Pokémon di turno'
-                            : "Fai agire fuori turno senza cambiare l'ordine di iniziativa"
+                            ? t('masterArena.hud.returnToTurnTitle')
+                            : t('masterArena.hud.actOutOfTurnTitle')
                         }
                         className={`pr-btn-compact shrink-0 rounded-md border px-2 py-0.5 text-[10px] font-bold transition-colors ${
                           isTurnActive
@@ -981,7 +1027,9 @@ export const ArenaBattleHud = memo(function ArenaBattleHud({
                             : 'border-[var(--pr-border-strong)] bg-[var(--pr-surface-alt)] text-[var(--pr-text-muted)] hover:bg-[var(--pr-surface-hover)] hover:text-[var(--pr-text)]'
                         }`}
                       >
-                        {isTurnActive ? 'Torna di turno' : 'Agisci'}
+                        {isTurnActive
+                          ? t('masterArena.hud.returnToTurnButton')
+                          : t('masterArena.hud.actButton')}
                       </button>
                     )}
                     {slot.pkmn && slot.refId && (
@@ -990,8 +1038,12 @@ export const ArenaBattleHud = memo(function ArenaBattleHud({
                         onClick={(e) =>
                           openQuickEdit(slot.refId!, e.currentTarget)
                         }
-                        title={`Modifica rapida ${displayName} (PS, PV, Stati, Stadi)`}
-                        aria-label={`Modifica rapida ${displayName}`}
+                        title={t('masterArena.hud.quickEditTitle', {
+                          name: displayName,
+                        })}
+                        aria-label={t('masterArena.hud.quickEditAria', {
+                          name: displayName,
+                        })}
                         aria-haspopup="dialog"
                         aria-expanded={quickEditRefId === slot.refId}
                         className="pr-btn-compact inline-flex shrink-0 items-center gap-1 rounded-md border border-[var(--pr-border-strong)] bg-[var(--pr-surface-alt)] px-2 py-0.5 text-[10px] font-bold text-[var(--pr-text)] transition-colors hover:border-[var(--pr-accent-gold)]/60 hover:bg-[var(--pr-surface-hover)]"
@@ -1000,7 +1052,9 @@ export const ArenaBattleHud = memo(function ArenaBattleHud({
                           className="h-3 w-3"
                           aria-hidden="true"
                         />
-                        <span className="hidden sm:inline">Modifica</span>
+                        <span className="hidden sm:inline">
+                          {t('masterArena.hud.editButton')}
+                        </span>
                       </button>
                     )}
                   </div>
@@ -1025,15 +1079,15 @@ export const ArenaBattleHud = memo(function ArenaBattleHud({
                               {displayName}
                               {isKo && (
                                 <span className="ml-1.5 rounded bg-[var(--pr-accent-crimson)]/25 px-1.5 py-0.5 text-[10px] font-bold text-[var(--pr-accent-crimson-text)]">
-                                  KO
+                                  {t('masterArena.hud.koBadge')}
                                 </span>
                               )}
                             </div>
                             <div className="mt-0.5 flex flex-wrap items-center gap-1">
-                              {hudTypes.map((t) => (
+                              {hudTypes.map((tType) => (
                                 <TypeBadge
-                                  key={`${slot.side}-hud-t-${t}`}
-                                  type={t}
+                                  key={`${slot.side}-hud-t-${tType}`}
+                                  type={tType}
                                   typeChart={data.typeChart}
                                   size="sm"
                                 />
@@ -1047,14 +1101,19 @@ export const ArenaBattleHud = memo(function ArenaBattleHud({
                           <div className="font-mono-num inline-flex items-center justify-end gap-1 text-xs font-bold text-[var(--pr-text)]">
                             <HpHeartIcon size={13} className="text-[var(--pr-accent-crimson-text)]" />
                             <span>
-                              {hp}/{maxHp} PS
+                              {t('masterArena.hud.hpRatio', {
+                                current: hp,
+                                max: maxHp,
+                              })}
                             </span>
                           </div>
                           <div className="font-mono-num flex items-center justify-end gap-1 text-[11px] font-semibold text-[var(--pr-accent-violet)]">
                             <WillShieldIcon size={12} className="text-[var(--pr-accent-violet)]" />
                             <span>
-                              {slot.pkmn.currentWill}/{slot.derived?.maxWill ?? 0}{' '}
-                              PV
+                              {t('masterArena.hud.willRatio', {
+                                current: slot.pkmn.currentWill,
+                                max: slot.derived?.maxWill ?? 0,
+                              })}
                             </span>
                           </div>
                         </div>
@@ -1086,42 +1145,60 @@ export const ArenaBattleHud = memo(function ArenaBattleHud({
                                 className="inline-flex items-center gap-1 rounded bg-[var(--pr-chip-violet-bg)] px-1.5 py-0.5 text-[10px] font-bold text-[var(--pr-accent-violet-text)]"
                               >
                                 <StatusIcon status={st.id} size={11} />
-                                <span>{STATUS_LABELS_IT[st.id]}</span>
+                                <span>{getLocalizedStatusLabel(st.id, lang)}</span>
                               </span>
                             ))}
                             {slot.pkmn.flinched && (
                               <span className="inline-flex items-center gap-1 rounded bg-[var(--pr-accent-crimson)]/20 px-1.5 py-0.5 text-[10px] font-bold text-[var(--pr-accent-crimson-text)]">
                                 <StatusIcon status="flinch" size={11} />
-                                <span>Tentennamento</span>
+                                <span>{t('masterArena.hud.flinchBadge')}</span>
                               </span>
                             )}
                             {(slot.pkmn.substituteHp ?? 0) > 0 && (
                               <span className="rounded bg-[var(--pr-chip-sky-bg)] px-1.5 py-0.5 text-[10px] font-bold text-[var(--pr-accent-sky-text)]">
-                                🧸 Sostituto ({slot.pkmn.substituteHp} PS)
+                                {t('masterArena.hud.substituteBadge', {
+                                  hp: slot.pkmn.substituteHp ?? 0,
+                                })}
                               </span>
                             )}
-                            {slotStageChips.map((chip) => (
-                              <span
-                                key={`${slot.side}-stage-${chip.key}`}
-                                title={`${chip.fullLabel}: ${chip.value > 0 ? `+${chip.value}` : chip.value}`}
-                                className={`font-mono-num inline-flex items-center rounded border px-1.5 py-0.5 text-[10px] font-bold ${
-                                  chip.value > 0
-                                    ? 'border-[var(--pr-accent-emerald)]/45 bg-[var(--pr-chip-emerald-bg)] text-[var(--pr-accent-emerald-text)]'
-                                    : 'border-[var(--pr-accent-crimson)]/45 bg-[var(--pr-accent-crimson)]/15 text-[var(--pr-accent-crimson-text)]'
-                                }`}
-                              >
-                                {chip.shortLabel}{' '}
-                                {chip.value > 0 ? `+${chip.value}` : chip.value}
-                              </span>
-                            ))}
+                            {slotStageChips.map((chip) => {
+                              const stageShortLabel =
+                                lang === 'en'
+                                  ? getLocalizedStatModifierShortLabel(
+                                      chip.key,
+                                      lang,
+                                    ).toUpperCase()
+                                  : chip.shortLabel;
+                              const stageFullLabel =
+                                lang === 'en'
+                                  ? getLocalizedStatModifierLabel(
+                                      chip.key,
+                                      lang,
+                                    )
+                                  : chip.fullLabel;
+                              return (
+                                <span
+                                  key={`${slot.side}-stage-${chip.key}`}
+                                  title={`${stageFullLabel}: ${chip.value > 0 ? `+${chip.value}` : chip.value}`}
+                                  className={`font-mono-num inline-flex items-center rounded border px-1.5 py-0.5 text-[10px] font-bold ${
+                                    chip.value > 0
+                                      ? 'border-[var(--pr-accent-emerald)]/45 bg-[var(--pr-chip-emerald-bg)] text-[var(--pr-accent-emerald-text)]'
+                                      : 'border-[var(--pr-accent-crimson)]/45 bg-[var(--pr-accent-crimson)]/15 text-[var(--pr-accent-crimson-text)]'
+                                  }`}
+                                >
+                                  {stageShortLabel}{' '}
+                                  {chip.value > 0 ? `+${chip.value}` : chip.value}
+                                </span>
+                              );
+                            })}
                           </div>
                         )}
                       </div>
                     </>
                   ) : (
                     <p className="py-3 text-xs text-[var(--pr-text-muted)]">
-                      Nessun Pokémon schierato. Vai su{' '}
-                      <strong>🔄 Cambio &amp; Schieramento</strong>.
+                      {t('masterArena.hud.emptySlotBefore')}{' '}
+                      <strong>{t('masterArena.hud.emptySlotTab')}</strong>.
                     </p>
                   )}
                 </div>,
@@ -1132,7 +1209,7 @@ export const ArenaBattleHud = memo(function ArenaBattleHud({
                     className="hidden lg:flex flex-col items-center justify-center rounded-2xl border-2 border-[var(--pr-border-strong)] bg-[var(--pr-surface-alt)] px-3 py-3 shadow-inner"
                   >
                     <span className="font-display mb-2 text-[10px] font-extrabold uppercase tracking-[0.14em] text-[var(--pr-text-muted)]">
-                      Stadio Lotta
+                      {t('masterArena.hud.stadiumPitchTitle')}
                     </span>
                     <svg
                       viewBox="0 0 160 100"
@@ -1155,7 +1232,7 @@ export const ArenaBattleHud = memo(function ArenaBattleHud({
                       <circle cx="80" cy="50" r="6" fill="#ECECE8" stroke="#3C3C3B" strokeWidth="2" />
                     </svg>
                     <p className="mt-2 text-[9px] font-bold uppercase tracking-wider text-[var(--pr-text-muted)]">
-                      Numero di Bersagli
+                      {t('masterArena.hud.targetCountLabel')}
                     </p>
                     <div className="mt-1 flex items-center gap-2 font-mono-num text-[11px] font-extrabold">
                       <span className="min-w-9 rounded-md border border-[var(--pr-accent-emerald)]/50 bg-[var(--pr-chip-emerald-bg)] px-2 py-0.5 text-center text-[var(--pr-accent-emerald-text)]">
@@ -1181,11 +1258,15 @@ export const ArenaBattleHud = memo(function ArenaBattleHud({
                   className={`flex items-center justify-between text-[11px] font-bold uppercase tracking-wider ${column.headerClass}`}
                 >
                   <span>{column.title}</span>
-                  <span>{column.idsCount} in campo</span>
+                  <span>
+                    {t('masterArena.hud.onFieldCount', {
+                      count: column.idsCount,
+                    })}
+                  </span>
                 </div>
                 {column.idsCount === 0 ? (
                   <p className="text-[11px] text-[var(--pr-text-muted)]">
-                    Nessun combattente schierato su questo lato.
+                    {t('masterArena.hud.emptySide')}
                   </p>
                 ) : (
                   <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
@@ -1233,20 +1314,24 @@ export const ArenaBattleHud = memo(function ArenaBattleHud({
                                 {slotOwnerBadge.kind === 'npc'
                                   ? `🎭 ${slotOwnerBadge.label}`
                                   : slotOwnerBadge.kind === 'wild'
-                                    ? '🌿 Selvatico'
+                                    ? t('masterArena.hud.wildBadge')
                                     : `👤 ${slotOwnerBadge.label}`}
                               </span>
                               {isTurnActive && (
                                 <span className="shrink-0 rounded-full border border-[var(--pr-accent-emerald)]/60 bg-[var(--pr-chip-emerald-bg)] px-1.5 py-0.5 text-[10px] font-bold text-[var(--pr-accent-emerald-text)]">
-                                  ▶ DI TURNO
+                                  {t('masterArena.hud.onTurnBadge')}
                                 </span>
                               )}
                             </div>
                             <div className="flex shrink-0 items-center gap-0.5">
                               <button
                                 type="button"
-                                title={`Modifica rapida ${slotDisplayName} (PS, PV, Stati, Stadi)`}
-                                aria-label={`Modifica rapida ${slotDisplayName}`}
+                                title={t('masterArena.hud.quickEditTitle', {
+                                  name: slotDisplayName,
+                                })}
+                                aria-label={t('masterArena.hud.quickEditAria', {
+                                  name: slotDisplayName,
+                                })}
                                 aria-haspopup="dialog"
                                 aria-expanded={quickEditRefId === slotRefId}
                                 onClick={(e) =>
@@ -1261,8 +1346,10 @@ export const ArenaBattleHud = memo(function ArenaBattleHud({
                               </button>
                               <button
                                 type="button"
-                                title="Rimuovi dallo schieramento"
-                                aria-label={`Rimuovi ${slotDisplayName} dallo schieramento`}
+                                title={t('masterArena.hud.removeSlotTitle')}
+                                aria-label={t('masterArena.hud.removeSlotAria', {
+                                  name: slotDisplayName,
+                                })}
                                 onClick={() =>
                                   handleRemoveSlotFromSide(column.side, slotRefId)
                                 }
@@ -1293,48 +1380,71 @@ export const ArenaBattleHud = memo(function ArenaBattleHud({
                               <div className="flex flex-wrap items-center gap-1.5 text-[10px] text-[var(--pr-text-muted)]">
                                 <span className="font-mono-num inline-flex items-center gap-0.5">
                                   <HpHeartIcon size={10} className="text-[var(--pr-accent-crimson-text)]" />
-                                  {mon.currentHp}/{maxHp} PS
+                                  {t('masterArena.hud.hpRatio', {
+                                    current: mon.currentHp,
+                                    max: maxHp,
+                                  })}
                                 </span>
                                 <span className="font-mono-num inline-flex items-center gap-0.5 text-[var(--pr-accent-violet)]">
                                   <WillShieldIcon size={10} className="text-[var(--pr-accent-violet)]" />
-                                  {mon.currentWill} PV
+                                  {t('masterArena.hud.willShort', {
+                                    current: mon.currentWill,
+                                  })}
                                 </span>
                                 {mon.statuses.slice(0, 2).map((st) => (
                                   <span
                                     key={st.id}
-                                    title={STATUS_LABELS_IT[st.id]}
+                                    title={getLocalizedStatusLabel(st.id, lang)}
                                     className="inline-flex items-center gap-0.5 rounded bg-[var(--pr-chip-violet-bg)] px-1 py-0.5 text-[9px] font-bold text-[var(--pr-accent-violet-text)]"
                                   >
                                     <StatusIcon status={st.id} size={10} />
-                                    {STATUS_LABELS_IT[st.id]}
+                                    {getLocalizedStatusLabel(st.id, lang)}
                                   </span>
                                 ))}
                                 {mon.statuses.length > 2 && (
                                   <span
                                     title={mon.statuses
-                                      .map((s) => STATUS_LABELS_IT[s.id])
+                                      .map((s) =>
+                                        getLocalizedStatusLabel(s.id, lang),
+                                      )
                                       .join(', ')}
                                     className="inline-flex items-center rounded bg-[var(--pr-chip-violet-bg)] px-1 py-0.5 text-[9px] font-bold text-[var(--pr-accent-violet-text)]"
                                   >
                                     +{mon.statuses.length - 2}
                                   </span>
                                 )}
-                                {slotStageChips.map((chip) => (
-                                  <span
-                                    key={`hud-multi-stage-${slotRefId}-${chip.key}`}
-                                    title={`${chip.fullLabel}: ${chip.value > 0 ? `+${chip.value}` : chip.value}`}
-                                    className={`font-mono-num inline-flex items-center rounded border px-1 py-0.5 text-[9px] font-bold ${
-                                      chip.value > 0
-                                        ? 'border-[var(--pr-accent-emerald)]/45 bg-[var(--pr-chip-emerald-bg)] text-[var(--pr-accent-emerald-text)]'
-                                        : 'border-[var(--pr-accent-crimson)]/45 bg-[var(--pr-accent-crimson)]/15 text-[var(--pr-accent-crimson-text)]'
-                                    }`}
-                                  >
-                                    {chip.shortLabel}{' '}
-                                    {chip.value > 0
-                                      ? `+${chip.value}`
-                                      : chip.value}
-                                  </span>
-                                ))}
+                                {slotStageChips.map((chip) => {
+                                  const stageShortLabel =
+                                    lang === 'en'
+                                      ? getLocalizedStatModifierShortLabel(
+                                          chip.key,
+                                          lang,
+                                        ).toUpperCase()
+                                      : chip.shortLabel;
+                                  const stageFullLabel =
+                                    lang === 'en'
+                                      ? getLocalizedStatModifierLabel(
+                                          chip.key,
+                                          lang,
+                                        )
+                                      : chip.fullLabel;
+                                  return (
+                                    <span
+                                      key={`hud-multi-stage-${slotRefId}-${chip.key}`}
+                                      title={`${stageFullLabel}: ${chip.value > 0 ? `+${chip.value}` : chip.value}`}
+                                      className={`font-mono-num inline-flex items-center rounded border px-1 py-0.5 text-[9px] font-bold ${
+                                        chip.value > 0
+                                          ? 'border-[var(--pr-accent-emerald)]/45 bg-[var(--pr-chip-emerald-bg)] text-[var(--pr-accent-emerald-text)]'
+                                          : 'border-[var(--pr-accent-crimson)]/45 bg-[var(--pr-accent-crimson)]/15 text-[var(--pr-accent-crimson-text)]'
+                                      }`}
+                                    >
+                                      {stageShortLabel}{' '}
+                                      {chip.value > 0
+                                        ? `+${chip.value}`
+                                        : chip.value}
+                                    </span>
+                                  );
+                                })}
                               </div>
                             </div>
                           </div>
@@ -1361,7 +1471,7 @@ export const ArenaBattleHud = memo(function ArenaBattleHud({
                             <div className="flex flex-wrap gap-1">
                               {isKo && (
                                 <span className="rounded bg-[var(--pr-accent-crimson)]/25 px-1.5 py-0.5 text-[10px] font-bold text-[var(--pr-accent-crimson-text)]">
-                                  💀 KO
+                                  {t('masterArena.hud.koBadgeSkull')}
                                 </span>
                               )}
                               {slotRedirs.map((r) => (
@@ -1370,25 +1480,25 @@ export const ArenaBattleHud = memo(function ArenaBattleHud({
                                   className="rounded bg-[var(--pr-chip-gold-bg)] px-1.5 py-0.5 text-[10px] font-bold text-[var(--pr-accent-gold-text)]"
                                 >
                                   {r.kind === 'follow_me'
-                                    ? '📣 Sonoqui'
+                                    ? t('masterArena.hud.followMeBadge')
                                     : r.kind === 'rage_powder'
-                                      ? '🍄 Polverabbia'
-                                      : '🛡️ Fai da Scudo'}
+                                      ? t('masterArena.hud.ragePowderBadge')
+                                      : t('masterArena.hud.shieldAllyBadge')}
                                 </span>
                               ))}
                               {telepathy && (
                                 <span className="rounded bg-[var(--pr-chip-violet-bg)] px-1.5 py-0.5 text-[10px] font-semibold text-[var(--pr-accent-violet-text)]">
-                                  🧠 Telepatia
+                                  {t('masterArena.hud.telepathyBadge')}
                                 </span>
                               )}
                               {redirectAbility === 'lightning-rod' && (
                                 <span className="rounded bg-[var(--pr-chip-gold-bg)] px-1.5 py-0.5 text-[10px] font-semibold text-[var(--pr-accent-gold-text)]">
-                                  ⚡ Parafulmine
+                                  {t('masterArena.hud.lightningRodBadge')}
                                 </span>
                               )}
                               {redirectAbility === 'storm-drain' && (
                                 <span className="rounded bg-[var(--pr-chip-sky-bg)] px-1.5 py-0.5 text-[10px] font-semibold text-[var(--pr-accent-sky-text)]">
-                                  💧 Acquascolo
+                                  {t('masterArena.hud.stormDrainBadge')}
                                 </span>
                               )}
                             </div>
@@ -1407,8 +1517,8 @@ export const ArenaBattleHud = memo(function ArenaBattleHud({
                               }`}
                             >
                               {isCurrentAttacker
-                                ? '🎯 In azione'
-                                : '🎯 Metti in azione'}
+                                ? t('masterArena.hud.actingBadge')
+                                : t('masterArena.hud.setActingButton')}
                             </button>
                             <button
                               type="button"
@@ -1421,7 +1531,7 @@ export const ArenaBattleHud = memo(function ArenaBattleHud({
                                   : 'border-[var(--pr-border-strong)] bg-[var(--pr-surface-inset)] text-[var(--pr-text)] hover:bg-[var(--pr-surface-hover)]'
                               }`}
                             >
-                              ⊕ Bersaglio
+                              {t('masterArena.hud.targetBadge')}
                             </button>
                           </div>
                         </div>

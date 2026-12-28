@@ -15,6 +15,11 @@ import {
   isOverRoundActionLimit,
   normalizeTrainer,
 } from '../../engine';
+import {
+  getItalianFallbackLangProps,
+  getLocalizedMoveName,
+  useI18n,
+} from '../../i18n';
 import { D6SuccessIcon } from '../icons';
 import { AccessibleIconBadge } from '../icons/CorebookSymbols';
 import { PokemonSprite } from '../PokemonSprite';
@@ -82,6 +87,9 @@ export const ArenaTurnTrackerBar = memo(function ArenaTurnTrackerBar({
     trickRoomActive,
   } = ctx;
 
+  const { lang, t } = useI18n();
+  const italianFallbackLangProps = getItalianFallbackLangProps(lang);
+
   const nextTurnEntry = nextTurnPreview?.nextActiveRefId
     ? sortedTurnEntries.find((e) => e.refId === nextTurnPreview.nextActiveRefId) ??
       null
@@ -94,7 +102,7 @@ export const ArenaTurnTrackerBar = memo(function ArenaTurnTrackerBar({
     <>
       {/* Regia Turno & Ordine di Iniziativa unificati */}
       <section
-        aria-label="Regia Turno e Iniziativa"
+        aria-label={t('masterArena.turnTracker.sectionAria')}
         role="status"
         className={`rounded-2xl border shadow-sm transition-colors ${masterBannerTone.container}`}
       >
@@ -108,7 +116,7 @@ export const ArenaTurnTrackerBar = memo(function ArenaTurnTrackerBar({
                   aria-hidden="true"
                 />
                 <span className="font-display hidden font-bold uppercase tracking-wider text-[var(--pr-text-muted)] sm:inline">
-                  Regia Turno
+                  {t('masterArena.turnTracker.title')}
                 </span>
                 {masterTurnBanner.ownerLabel && (
                   <span
@@ -119,45 +127,58 @@ export const ArenaTurnTrackerBar = memo(function ArenaTurnTrackerBar({
                 )}
                 {activeTurnTracker.active && masterTurnBanner.actorName && (
                   <span className="font-mono-num rounded-md border border-[var(--pr-border-strong)] bg-[var(--pr-surface)] px-1.5 py-0.5 font-semibold text-[var(--pr-text)] sm:px-2">
-                    Azioni {masterTurnBanner.actionsUsed}/
-                    {masterTurnBanner.maxActions}
+                    {t('masterArena.turnTracker.actionsCount', {
+                      used: masterTurnBanner.actionsUsed,
+                      max: masterTurnBanner.maxActions,
+                    })}
                   </span>
                 )}
                 {activeTurnTracker.active &&
                   masterTurnBanner.nextActionRequiredSuccesses > 1 && (
                     <span className="font-mono-num hidden rounded-md border border-[var(--pr-accent-gold)]/50 bg-[var(--pr-chip-gold-bg)] px-2 py-0.5 font-bold text-[var(--pr-accent-gold-text)] sm:inline-flex">
-                      Diff. azione {masterTurnBanner.nextActionRequiredSuccesses}{' '}
-                      successi
+                      {t('masterArena.turnTracker.actionDifficulty', {
+                        successes: masterTurnBanner.nextActionRequiredSuccesses,
+                      })}
                     </span>
                   )}
                 {trickRoomActive && (
                   <span className="rounded border border-[var(--pr-accent-violet)]/60 bg-[var(--pr-chip-violet-bg)] px-1.5 py-0.5 text-[10px] font-bold text-[var(--pr-accent-violet-text)]">
-                    Distortozona ⇅
+                    {t('masterArena.turnTracker.trickRoomBadge')}
                   </span>
                 )}
                 {activeTurnTracker.freeplayPaused && (
                   <span className="rounded border border-[var(--pr-accent-gold)]/60 bg-[var(--pr-chip-gold-bg)] px-1.5 py-0.5 text-[10px] font-bold text-[var(--pr-accent-gold-text)]">
-                    Pausa Roleplay
+                    {t('masterArena.turnTracker.freeplayPauseBadge')}
                   </span>
                 )}
               </div>
 
-              <div className="font-display text-sm font-extrabold text-[var(--pr-text)]">
+              <div
+                {...italianFallbackLangProps}
+                className="font-display text-sm font-extrabold text-[var(--pr-text)]"
+              >
                 {masterTurnBanner.headlineIt}
               </div>
 
               {(masterTurnBanner.subtextIt || activeTurnTracker.active) && (
                 <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-xs text-[var(--pr-text-muted)]">
                   {masterTurnBanner.subtextIt && (
-                    <span className="hidden sm:inline">
+                    <span
+                      {...italianFallbackLangProps}
+                      className="hidden sm:inline"
+                    >
                       {masterTurnBanner.subtextIt}
                     </span>
                   )}
                   {activeTurnTracker.active && (
                     <span className="inline-flex items-center gap-1 rounded bg-[var(--pr-surface)]/80 px-1.5 py-0.5 text-[11px] font-semibold text-[var(--pr-text)]">
-                      <span className="text-[var(--pr-text-muted)]">Dopo:</span>
+                      <span className="text-[var(--pr-text-muted)]">
+                        {t('masterArena.turnTracker.nextLabel')}
+                      </span>
                       {nextTurnPreview?.shouldEndRound
-                        ? `Fine Round ${activeArena.round}`
+                        ? t('masterArena.turnTracker.endRoundLabel', {
+                            round: activeArena.round,
+                          })
                         : nextTurnEntry
                           ? `${nextTurnEntry.displayName}${nextTurnOwnerLabel ? ` (${nextTurnOwnerLabel})` : ''}`
                           : '—'}
@@ -176,7 +197,9 @@ export const ArenaTurnTrackerBar = memo(function ArenaTurnTrackerBar({
                   className="pr-btn-primary text-xs"
                 >
                   <D6SuccessIcon size={14} />
-                  <span>Tira Iniziativa e Avvia</span>
+                  <span>
+                    {t('masterArena.turnTracker.rollInitiativeAndStart')}
+                  </span>
                 </button>
               )}
 
@@ -195,8 +218,8 @@ export const ArenaTurnTrackerBar = memo(function ArenaTurnTrackerBar({
                 >
                   <span>
                     {selectedMove?.category === 'Support'
-                      ? '✨ Risolvi Mossa'
-                      : '⚡ Risolvi Colpo'}
+                      ? t('masterArena.turnTracker.resolveSupportMove')
+                      : t('masterArena.turnTracker.resolveHit')}
                   </span>
                 </button>
               )}
@@ -208,7 +231,9 @@ export const ArenaTurnTrackerBar = memo(function ArenaTurnTrackerBar({
                   onClick={handleConsumeBlockingStatusAndAdvance}
                   className="inline-flex items-center gap-1.5 rounded-lg bg-[var(--pr-accent-crimson)] px-3.5 py-2 text-xs font-bold text-[var(--pr-on-crimson)] transition-opacity hover:opacity-90 disabled:opacity-45"
                 >
-                  <span>⚡ Consuma stato e passa turno</span>
+                  <span>
+                    {t('masterArena.turnTracker.consumeBlockingAndAdvance')}
+                  </span>
                 </button>
               )}
 
@@ -218,7 +243,11 @@ export const ArenaTurnTrackerBar = memo(function ArenaTurnTrackerBar({
                   onClick={handleEndRound}
                   className="inline-flex items-center gap-1.5 rounded-lg bg-[var(--pr-accent-emerald)] px-3.5 py-2 text-xs font-bold text-[var(--pr-on-emerald)] transition-opacity hover:opacity-90"
                 >
-                  <span>🏁 Chiudi Round → Round {activeArena.round + 1}</span>
+                  <span>
+                    {t('masterArena.turnTracker.closeRoundNext', {
+                      round: activeArena.round + 1,
+                    })}
+                  </span>
                 </button>
               )}
 
@@ -236,7 +265,11 @@ export const ArenaTurnTrackerBar = memo(function ArenaTurnTrackerBar({
                     className="pr-btn-primary text-xs"
                   >
                     <span>
-                      🎯 Torna a {masterTurnBanner.actorName ?? 'combattente'}
+                      {t('masterArena.turnTracker.returnToActor', {
+                        name:
+                          masterTurnBanner.actorName ??
+                          t('masterArena.turnTracker.combatantFallback'),
+                      })}
                     </span>
                   </button>
                 ) : (
@@ -253,10 +286,14 @@ export const ArenaTurnTrackerBar = memo(function ArenaTurnTrackerBar({
                     <SkipForward className="h-3.5 w-3.5" aria-hidden="true" />
                     <span>
                       {nextTurnPreview?.shouldEndRound
-                        ? `Chiudi Round ${activeArena.round} →`
+                        ? t('masterArena.turnTracker.closeRoundArrow', {
+                            round: activeArena.round,
+                          })
                         : nextTurnEntry
-                          ? `Passa a ${nextTurnEntry.displayName} →`
-                          : 'Concludi Turno →'}
+                          ? t('masterArena.turnTracker.passToNextArrow', {
+                              name: nextTurnEntry.displayName,
+                            })
+                          : t('masterArena.turnTracker.endTurnArrow')}
                     </span>
                   </button>
                 ))}
@@ -268,13 +305,13 @@ export const ArenaTurnTrackerBar = memo(function ArenaTurnTrackerBar({
                   className="inline-flex items-center gap-1.5 rounded-lg border border-[var(--pr-accent-gold)]/60 bg-[var(--pr-chip-gold-bg)] px-3 py-1.5 text-xs font-bold text-[var(--pr-accent-gold-text)] hover:bg-[var(--pr-accent-gold)]/20"
                 >
                   <Play className="h-3.5 w-3.5" aria-hidden="true" />
-                  <span>Riprendi Turni</span>
+                  <span>{t('masterArena.turnTracker.resumeTurns')}</span>
                 </button>
               )}
 
               <details className="relative max-w-full min-w-0">
                 <summary className="cursor-pointer list-none rounded-lg border border-[var(--pr-border-strong)] bg-[var(--pr-surface)] px-2.5 py-2 text-xs font-semibold text-[var(--pr-text)] hover:bg-[var(--pr-surface-hover)] [&::-webkit-details-marker]:hidden">
-                  Strumenti turno ▾
+                  {t('masterArena.turnTracker.toolsSummary')}
                 </summary>
                 <div className="mt-1.5 flex max-w-full min-w-0 flex-wrap items-center gap-1.5 rounded-xl border border-[var(--pr-border-strong)] bg-[var(--pr-surface)] p-2 shadow-md sm:absolute sm:right-0 sm:z-20 sm:min-w-[300px]">
                   {activeTurnTracker.active && (
@@ -284,7 +321,9 @@ export const ArenaTurnTrackerBar = memo(function ArenaTurnTrackerBar({
                       className="pr-target-min inline-flex items-center gap-1 rounded-md border border-[var(--pr-accent-gold)]/55 bg-[var(--pr-accent-gold)]/15 px-2 py-1 text-[11px] font-bold text-[var(--pr-text)] hover:bg-[var(--pr-accent-gold)]/25"
                     >
                       <D6SuccessIcon size={12} />
-                      <span>Ritira Iniziative</span>
+                      <span>
+                        {t('masterArena.turnTracker.rerollInitiatives')}
+                      </span>
                     </button>
                   )}
 
@@ -292,14 +331,14 @@ export const ArenaTurnTrackerBar = memo(function ArenaTurnTrackerBar({
                     type="button"
                     onClick={handleToggleTrickRoom}
                     aria-pressed={trickRoomActive}
-                    title="Inverti ordine di Iniziativa (Distortozona)"
+                    title={t('masterArena.turnTracker.trickRoomTitle')}
                     className={`pr-target-min inline-flex items-center gap-1 rounded-md border px-2 py-1 text-[11px] font-bold transition-colors ${
                       trickRoomActive
                         ? 'border-[var(--pr-accent-violet)]/70 bg-[var(--pr-chip-violet-bg)] text-[var(--pr-accent-violet-text)]'
                         : 'border-[var(--pr-border-strong)] bg-[var(--pr-surface-inset)] text-[var(--pr-text-muted)] hover:text-[var(--pr-text)]'
                     }`}
                   >
-                    <span>Distortozona ⇅</span>
+                    <span>{t('masterArena.turnTracker.trickRoomBadge')}</span>
                   </button>
 
                   {activeTurnTracker.active && (
@@ -314,7 +353,7 @@ export const ArenaTurnTrackerBar = memo(function ArenaTurnTrackerBar({
                           className="h-3 w-3 text-[var(--pr-accent-gold)]"
                           aria-hidden="true"
                         />
-                        <span>Ritarda Turno</span>
+                        <span>{t('masterArena.turnTracker.delayTurn')}</span>
                       </button>
 
                       <button
@@ -334,8 +373,8 @@ export const ArenaTurnTrackerBar = memo(function ArenaTurnTrackerBar({
                         )}
                         <span>
                           {activeTurnTracker.freeplayPaused
-                            ? 'Riprendi Tracker'
-                            : 'Pausa Roleplay'}
+                            ? t('masterArena.turnTracker.resumeTracker')
+                            : t('masterArena.turnTracker.freeplayPauseBadge')}
                         </span>
                       </button>
                     </>
@@ -347,7 +386,11 @@ export const ArenaTurnTrackerBar = memo(function ArenaTurnTrackerBar({
                     className="pr-target-min inline-flex items-center gap-1 rounded-md border border-[var(--pr-accent-gold)]/55 bg-[var(--pr-chip-gold-bg)] px-2 py-1 text-[11px] font-bold text-[var(--pr-accent-gold-text)] hover:bg-[var(--pr-accent-gold)]/20"
                   >
                     <RefreshCw className="h-3 w-3" aria-hidden="true" />
-                    <span>Chiudi Round (R{activeArena.round})</span>
+                    <span>
+                      {t('masterArena.turnTracker.closeRoundShort', {
+                        round: activeArena.round,
+                      })}
+                    </span>
                   </button>
 
                   {/* Aggiungi Combattente (rinforzi & Allenatori) */}
@@ -360,13 +403,13 @@ export const ArenaTurnTrackerBar = memo(function ArenaTurnTrackerBar({
                           .filter((c) => !trackedIds.has(c.refId))
                           .map((c) => ({
                             refId: c.refId,
-                            label: `${c.pokemon.nickname} (${c.ownerName || (c.ownerId === 'wild' ? 'Selv.' : '')})`,
+                            label: `${c.pokemon.nickname} (${c.ownerName || (c.ownerId === 'wild' ? t('masterArena.turnTracker.wildShort') : '')})`,
                           }))
                       : allLocalCombatants
                           .filter((p) => !trackedIds.has(p.instanceId))
                           .map((p) => ({
                             refId: p.instanceId,
-                            label: `${p.nickname} (${p.isWild ? 'Selv.' : 'Squadra'})`,
+                            label: `${p.nickname} (${p.isWild ? t('masterArena.turnTracker.wildShort') : t('masterArena.turnTracker.teamShort')})`,
                           }));
 
                     const availableTrainerOptions: Array<{
@@ -379,7 +422,7 @@ export const ArenaTurnTrackerBar = memo(function ArenaTurnTrackerBar({
                         if (!trackedIds.has(refId)) {
                           availableTrainerOptions.push({
                             refId,
-                            label: `🧑 ${p.trainerName}${p.playerId === roomPlayerId ? ' (Tu)' : ''}`,
+                            label: `🧑 ${p.trainerName}${p.playerId === roomPlayerId ? t('masterArena.turnTracker.youSuffix') : ''}`,
                           });
                         }
                       }
@@ -388,7 +431,7 @@ export const ArenaTurnTrackerBar = memo(function ArenaTurnTrackerBar({
                       if (!trackedIds.has(refId)) {
                         availableTrainerOptions.push({
                           refId,
-                          label: `🧑 ${trainer.name.trim() || 'Allenatore'} (Locale)`,
+                          label: `🧑 ${trainer.name.trim() || t('masterArena.turnTracker.trainerFallback')} (${t('masterArena.turnTracker.localSuffix')})`,
                         });
                       }
                     }
@@ -397,7 +440,7 @@ export const ArenaTurnTrackerBar = memo(function ArenaTurnTrackerBar({
                       if (!trackedIds.has(refId)) {
                         availableTrainerOptions.push({
                           refId,
-                          label: `🧑 ${npc.name} (PNG${activeNpcTrainer?.id === npc.id ? ' attivo' : ''})`,
+                          label: `🧑 ${npc.name} (${activeNpcTrainer?.id === npc.id ? t('masterArena.turnTracker.npcActiveSuffix') : t('masterArena.turnTracker.npcSuffix')})`,
                         });
                       }
                     }
@@ -411,14 +454,18 @@ export const ArenaTurnTrackerBar = memo(function ArenaTurnTrackerBar({
                     return (
                       <div className="flex w-full min-w-0 flex-wrap items-center gap-1 pt-1">
                         <select
-                          aria-label="Aggiungi combattente alla barra turni"
+                          aria-label={t('masterArena.turnTracker.addCombatantAria')}
                           value={addCombatantRefId}
                           onChange={(e) => setAddCombatantRefId(e.target.value)}
                           className="min-h-6 min-w-0 max-w-full flex-1 rounded-lg border border-[var(--pr-border-strong)] bg-[var(--pr-surface-inset)] px-2 py-1 text-xs text-[var(--pr-text)]"
                         >
-                          <option value="">+ Combattente…</option>
+                          <option value="">
+                            {t('masterArena.turnTracker.addCombatantPlaceholder')}
+                          </option>
                           {availablePokemonOptions.length > 0 && (
-                            <optgroup label="Pokémon">
+                            <optgroup
+                              label={t('masterArena.turnTracker.optgroupPokemon')}
+                            >
                               {availablePokemonOptions.map((opt) => (
                                 <option key={opt.refId} value={opt.refId}>
                                   {opt.label}
@@ -427,7 +474,11 @@ export const ArenaTurnTrackerBar = memo(function ArenaTurnTrackerBar({
                             </optgroup>
                           )}
                           {availableTrainerOptions.length > 0 && (
-                            <optgroup label="Allenatori (Scena d'Azione)">
+                            <optgroup
+                              label={t(
+                                'masterArena.turnTracker.optgroupTrainers',
+                              )}
+                            >
                               {availableTrainerOptions.map((opt) => (
                                 <option key={opt.refId} value={opt.refId}>
                                   {opt.label}
@@ -443,10 +494,10 @@ export const ArenaTurnTrackerBar = memo(function ArenaTurnTrackerBar({
                             handleAddCombatantToTracker(addCombatantRefId)
                           }
                           className="pr-target-min inline-flex shrink-0 items-center gap-1 rounded-lg border border-[var(--pr-accent-sky)]/60 bg-[var(--pr-accent-sky)]/15 px-2 py-1 text-xs font-bold text-[var(--pr-text)] hover:bg-[var(--pr-accent-sky)]/25 disabled:cursor-not-allowed disabled:border-[var(--pr-border-strong)] disabled:bg-[var(--pr-surface-inset)] disabled:text-[var(--pr-text-muted)] disabled:opacity-75"
-                          title="Aggiungi combattente selezionato"
+                          title={t('masterArena.turnTracker.addCombatantTitle')}
                         >
                           <Plus className="h-3.5 w-3.5" aria-hidden="true" />
-                          <span>Aggiungi</span>
+                          <span>{t('masterArena.turnTracker.addButton')}</span>
                         </button>
                       </div>
                     );
@@ -468,8 +519,12 @@ export const ArenaTurnTrackerBar = memo(function ArenaTurnTrackerBar({
                   🧑
                 </span>
                 <span>
-                  <strong>Turno Allenatore: {activeTurnEntry.displayName}</strong>{' '}
-                  — Gli slot Pokémon in campo restano invariati.
+                  <strong>
+                    {t('masterArena.turnTracker.trainerTurnStrong', {
+                      name: activeTurnEntry.displayName,
+                    })}
+                  </strong>{' '}
+                  {t('masterArena.turnTracker.trainerTurnNote')}
                 </span>
               </div>
               <div className="flex flex-wrap items-center gap-1.5">
@@ -478,7 +533,7 @@ export const ArenaTurnTrackerBar = memo(function ArenaTurnTrackerBar({
                   disabled={!attacker || !defender || !attackerSpecies || !defenderSpecies}
                   title={
                     !attacker || !defender || !attackerSpecies || !defenderSpecies
-                      ? 'Seleziona Attaccante e Bersaglio per aprire la sezione Cattura'
+                      ? t('masterArena.turnTracker.captureDisabledTitle')
                       : undefined
                   }
                   onClick={() => {
@@ -486,7 +541,7 @@ export const ArenaTurnTrackerBar = memo(function ArenaTurnTrackerBar({
                   }}
                   className="pr-btn-compact rounded-lg border border-[var(--pr-accent-sky)]/45 bg-[var(--pr-surface-inset)] px-2.5 py-1 text-[11px] font-semibold text-[var(--pr-accent-sky-text)] hover:bg-[var(--pr-surface-hover)] disabled:cursor-not-allowed disabled:opacity-45"
                 >
-                  🔴 Cattura
+                  {t('masterArena.turnTracker.captureButton')}
                 </button>
                 <button
                   type="button"
@@ -495,7 +550,7 @@ export const ArenaTurnTrackerBar = memo(function ArenaTurnTrackerBar({
                   }}
                   className="pr-btn-compact rounded-lg border border-[var(--pr-accent-sky)]/45 bg-[var(--pr-surface-inset)] px-2.5 py-1 text-[11px] font-semibold text-[var(--pr-accent-sky-text)] hover:bg-[var(--pr-surface-hover)]"
                 >
-                  🎲 Manovra / Prova
+                  {t('masterArena.turnTracker.maneuverButton')}
                 </button>
                 <button
                   type="button"
@@ -504,7 +559,7 @@ export const ArenaTurnTrackerBar = memo(function ArenaTurnTrackerBar({
                   }}
                   className="pr-btn-compact rounded-lg border border-[var(--pr-accent-sky)]/45 bg-[var(--pr-surface-inset)] px-2.5 py-1 text-[11px] font-semibold text-[var(--pr-accent-sky-text)] hover:bg-[var(--pr-surface-hover)]"
                 >
-                  🎒 Borsa
+                  {t('masterArena.turnTracker.bagButton')}
                 </button>
               </div>
             </div>
@@ -524,11 +579,11 @@ export const ArenaTurnTrackerBar = memo(function ArenaTurnTrackerBar({
                 Boolean(activeBattlefield.defenderMustRecharge));
             if (!isFlinched && !isRecharging) return null;
             const statusText = [
-              isFlinched ? 'Tentennato' : null,
-              isRecharging ? 'In Ricarica' : null,
+              isFlinched ? t('masterArena.blocking.flinched') : null,
+              isRecharging ? t('masterArena.blocking.recharging') : null,
             ]
               .filter(Boolean)
-              .join(' e ');
+              .join(t('masterArena.blocking.joinAnd'));
             return (
               <div
                 role="status"
@@ -540,8 +595,10 @@ export const ArenaTurnTrackerBar = memo(function ArenaTurnTrackerBar({
                     aria-hidden="true"
                   />
                   <span>
-                    <strong>{activeTurnEntry.displayName}</strong> è{' '}
-                    <strong>{statusText}</strong> in questo turno.
+                    <strong>{activeTurnEntry.displayName}</strong>{' '}
+                    {t('masterArena.turnTracker.blockingStatusIs')}{' '}
+                    <strong>{statusText}</strong>{' '}
+                    {t('masterArena.turnTracker.blockingStatusThisTurn')}
                   </span>
                 </div>
                 <button
@@ -550,7 +607,9 @@ export const ArenaTurnTrackerBar = memo(function ArenaTurnTrackerBar({
                   disabled={!canAdvanceCurrentTurn}
                   className="pr-target-min inline-flex items-center gap-1 rounded-lg bg-[var(--pr-accent-crimson)] px-3 py-1 text-xs font-bold text-[var(--pr-on-crimson)] hover:bg-[var(--pr-accent-crimson-hover)] disabled:opacity-45"
                 >
-                  <span>Consuma stato e passa turno →</span>
+                  <span>
+                    {t('masterArena.turnTracker.consumeBlockingArrow')}
+                  </span>
                 </button>
               </div>
             );
@@ -566,9 +625,11 @@ export const ArenaTurnTrackerBar = memo(function ArenaTurnTrackerBar({
             >
               <AlertTriangle className="h-3.5 w-3.5 shrink-0 text-[var(--pr-accent-gold)]" aria-hidden="true" />
               <span>
-                <strong>{attackerTurnEntry.displayName}</strong> ha già eseguito{' '}
-                {attackerTurnEntry.actionsUsed}/{SOFT_MAX_ACTIONS_PER_ROUND} azioni in
-                questo Round (limite morbido Pokerole — puoi comunque proseguire).
+                <strong>{attackerTurnEntry.displayName}</strong>{' '}
+                {t('masterArena.turnTracker.overActionLimitAfter', {
+                  used: attackerTurnEntry.actionsUsed,
+                  max: SOFT_MAX_ACTIONS_PER_ROUND,
+                })}
               </span>
             </div>
           )}
@@ -577,11 +638,11 @@ export const ArenaTurnTrackerBar = memo(function ArenaTurnTrackerBar({
             role="status"
             className="flex items-center justify-between gap-2 rounded-xl border border-[var(--pr-accent-gold)]/45 bg-[var(--pr-chip-gold-bg)] px-3 py-1.5 text-xs text-[var(--pr-accent-gold-text)]"
           >
-            <span>{switchLimitWarning}</span>
+            <span {...italianFallbackLangProps}>{switchLimitWarning}</span>
             <button
               type="button"
               onClick={() => setSwitchLimitWarning(null)}
-              aria-label="Chiudi avviso cambio"
+              aria-label={t('masterArena.turnTracker.dismissSwitchWarningAria')}
               className="pr-btn-compact rounded text-[var(--pr-accent-gold-text)] hover:text-[var(--pr-text)]"
             >
               <X className="h-3.5 w-3.5" aria-hidden="true" />
@@ -607,7 +668,7 @@ export const ArenaTurnTrackerBar = memo(function ArenaTurnTrackerBar({
               const isNext =
                 !isCurrent && !isKo && nextTurnEntry?.refId === entry.refId;
               const entryOwnerLabel = isTrainerEntry
-                ? 'Allenatore'
+                ? t('masterArena.turnTracker.trainerLabel')
                 : resolveMasterOwnerLabel(entry.ownerId, entry.refId);
               const isFlinched = Boolean(pkmn?.flinched);
               const isRecharging =
@@ -623,6 +684,18 @@ export const ArenaTurnTrackerBar = memo(function ArenaTurnTrackerBar({
                   (isLive && roomPlayerId && entry.ownerId === roomPlayerId));
               const normSelfTrainer = isSelfTrainerEntry
                 ? (normalizedTrainer ?? normalizeTrainer(trainer))
+                : null;
+              const chargingMoveLabel = pkmn?.chargingMove
+                ? getLocalizedMoveName(
+                    data.movesMap[pkmn.chargingMove.moveId],
+                    lang,
+                  ) || pkmn.chargingMove.moveNameIt
+                : null;
+              const outOfRangeMoveLabel = pkmn?.outOfRange
+                ? getLocalizedMoveName(
+                    data.movesMap[pkmn.outOfRange.moveId],
+                    lang,
+                  ) || pkmn.outOfRange.moveNameIt
                 : null;
 
               return (
@@ -646,14 +719,14 @@ export const ArenaTurnTrackerBar = memo(function ArenaTurnTrackerBar({
                       onClick={() => handleJumpToTurn(entry.refId)}
                       title={
                         isTrainerEntry
-                          ? 'Porta subito il turno su questo Allenatore'
-                          : 'Porta subito il turno su questo combattente (imposta come Attaccante)'
+                          ? t('masterArena.turnTracker.jumpTrainerTitle')
+                          : t('masterArena.turnTracker.jumpCombatantTitle')
                       }
                       className="pr-target-min flex min-w-0 flex-1 items-center gap-2 text-left hover:opacity-90"
                     >
                       {isTrainerEntry ? (
                         <AccessibleIconBadge
-                          label="Allenatore"
+                          label={t('masterArena.turnTracker.trainerLabel')}
                           icon="🧑"
                           className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg border border-[var(--pr-accent-sky)]/40 bg-[var(--pr-accent-sky)]/20 text-base"
                         />
@@ -684,7 +757,10 @@ export const ArenaTurnTrackerBar = memo(function ArenaTurnTrackerBar({
                           </span>
                         </div>
                         <div className="font-mono-num text-[10px] text-[var(--pr-text-muted)]">
-                          Iniz. <strong className="text-[var(--pr-accent-gold-text)]">{entry.initiativeTotal}</strong>{' '}
+                          {t('masterArena.turnTracker.initShort')}{' '}
+                          <strong className="text-[var(--pr-accent-gold-text)]">
+                            {entry.initiativeTotal}
+                          </strong>{' '}
                           ({entry.baseInitiative}+{entry.initiativeDie})
                         </div>
                         {isTrainerEntry && (
@@ -695,9 +771,21 @@ export const ArenaTurnTrackerBar = memo(function ArenaTurnTrackerBar({
                                     normSelfTrainer,
                                     activeDefenseMode,
                                   );
-                                  return `PS ${normSelfTrainer.currentHp ?? tDerived.maxHp}/${tDerived.maxHp} • PV ${normSelfTrainer.currentWill ?? tDerived.maxWill}/${tDerived.maxWill}`;
+                                  return t(
+                                    'masterArena.turnTracker.trainerHpWill',
+                                    {
+                                      hp:
+                                        normSelfTrainer.currentHp ??
+                                        tDerived.maxHp,
+                                      maxHp: tDerived.maxHp,
+                                      will:
+                                        normSelfTrainer.currentWill ??
+                                        tDerived.maxWill,
+                                      maxWill: tDerived.maxWill,
+                                    },
+                                  );
                                 })()
-                              : 'Allenatore'}
+                              : t('masterArena.turnTracker.trainerLabel')}
                           </div>
                         )}
                       </div>
@@ -706,8 +794,11 @@ export const ArenaTurnTrackerBar = memo(function ArenaTurnTrackerBar({
                     <button
                       type="button"
                       onClick={() => handleRemoveCombatantFromTracker(entry.refId)}
-                      aria-label={`Rimuovi ${entry.displayName} dalla barra turni`}
-                      title="Rimuovi dalla barra turni"
+                      aria-label={t(
+                        'masterArena.turnTracker.removeFromTrackerAria',
+                        { name: entry.displayName },
+                      )}
+                      title={t('masterArena.turnTracker.removeFromTrackerTitle')}
                       className="pr-btn-compact rounded p-0.5 text-[var(--pr-text-subtle)] hover:bg-[var(--pr-surface-hover)] hover:text-[var(--pr-accent-crimson-text)]"
                     >
                       <X className="h-3.5 w-3.5" aria-hidden="true" />
@@ -718,11 +809,11 @@ export const ArenaTurnTrackerBar = memo(function ArenaTurnTrackerBar({
                   <div className="flex flex-wrap items-center gap-1">
                     {isCurrent ? (
                       <span className="rounded bg-[var(--pr-accent-emerald)] px-1.5 py-0.5 text-[10px] font-bold text-[var(--pr-on-emerald)]">
-                        ▶ ORA
+                        {t('masterArena.turnTracker.badgeNow')}
                       </span>
                     ) : isNext ? (
                       <span className="rounded bg-[var(--pr-chip-sky-bg)] px-1.5 py-0.5 text-[10px] font-bold text-[var(--pr-accent-sky-text)]">
-                        ⏭ PROSSIMO
+                        {t('masterArena.turnTracker.badgeNext')}
                       </span>
                     ) : isKo ? (
                       <span className="rounded bg-[var(--pr-accent-crimson)] px-1.5 py-0.5 text-[10px] font-bold text-[var(--pr-on-crimson)]">
@@ -730,7 +821,7 @@ export const ArenaTurnTrackerBar = memo(function ArenaTurnTrackerBar({
                       </span>
                     ) : entry.turnCompleted ? (
                       <span className="rounded bg-[var(--pr-surface-alt)] px-1.5 py-0.5 text-[10px] font-semibold text-[var(--pr-text-muted)]">
-                        ✓ Fatto
+                        {t('masterArena.turnTracker.badgeDone')}
                       </span>
                     ) : null}
                     {entryOwnerLabel && (
@@ -740,27 +831,31 @@ export const ArenaTurnTrackerBar = memo(function ArenaTurnTrackerBar({
                     )}
                     {!isKo && !entry.turnCompleted && entry.delayed && (
                       <span className="rounded bg-[var(--pr-chip-gold-bg)] px-1.5 py-0.5 text-[10px] font-semibold text-[var(--pr-accent-gold-text)]">
-                        Ritardato
+                        {t('masterArena.turnTracker.badgeDelayed')}
                       </span>
                     )}
                     {isFlinched && (
                       <span className="rounded bg-[var(--pr-accent-crimson)]/25 px-1.5 py-0.5 text-[10px] font-semibold text-[var(--pr-accent-crimson-text)]">
-                        Tentennato
+                        {t('masterArena.turnTracker.badgeFlinched')}
                       </span>
                     )}
                     {isRecharging && (
                       <span className="rounded bg-[var(--pr-chip-violet-bg)] px-1.5 py-0.5 text-[10px] font-semibold text-[var(--pr-accent-violet-text)]">
-                        Ricarica
+                        {t('masterArena.turnTracker.badgeRecharging')}
                       </span>
                     )}
-                    {pkmn?.chargingMove && (
+                    {chargingMoveLabel && (
                       <span className="rounded bg-[var(--pr-chip-gold-bg)] px-1.5 py-0.5 text-[10px] font-semibold text-[var(--pr-accent-gold-text)]">
-                        ⚡ Carica: {pkmn.chargingMove.moveNameIt}
+                        {t('masterArena.turnTracker.badgeCharging', {
+                          move: chargingMoveLabel,
+                        })}
                       </span>
                     )}
-                    {pkmn?.outOfRange && (
+                    {outOfRangeMoveLabel && (
                       <span className="rounded bg-[var(--pr-chip-sky-bg)] px-1.5 py-0.5 text-[10px] font-semibold text-[var(--pr-accent-sky-text)]">
-                        🕳️ Fuori Tiro: {pkmn.outOfRange.moveNameIt}
+                        {t('masterArena.turnTracker.badgeOutOfRange', {
+                          move: outOfRangeMoveLabel,
+                        })}
                       </span>
                     )}
                   </div>
@@ -769,7 +864,10 @@ export const ArenaTurnTrackerBar = memo(function ArenaTurnTrackerBar({
                   <div className="flex items-center justify-between gap-1 border-t border-[var(--pr-border)] pt-1.5">
                     <div
                       className="flex items-center gap-1"
-                      title={`Azioni usate nel Round: ${entry.actionsUsed}/${SOFT_MAX_ACTIONS_PER_ROUND}`}
+                      title={t('masterArena.turnTracker.actionsUsedTitle', {
+                        used: entry.actionsUsed,
+                        max: SOFT_MAX_ACTIONS_PER_ROUND,
+                      })}
                     >
                       <span
                         className={`text-[11px] tracking-tight ${
@@ -796,7 +894,10 @@ export const ArenaTurnTrackerBar = memo(function ArenaTurnTrackerBar({
                         type="button"
                         onClick={() => handleAdjustTrackerActions(entry.refId, -1)}
                         disabled={entry.actionsUsed <= 0}
-                        aria-label={`Riduci azioni di ${entry.displayName}`}
+                        aria-label={t(
+                          'masterArena.turnTracker.decreaseActionsAria',
+                          { name: entry.displayName },
+                        )}
                         className="pr-btn-compact font-mono-num rounded border border-[var(--pr-border-strong)] bg-[var(--pr-surface)] px-1.5 py-0.5 text-[10px] font-bold text-[var(--pr-text-muted)] hover:bg-[var(--pr-surface-hover)] disabled:opacity-35"
                       >
                         -1
@@ -804,7 +905,10 @@ export const ArenaTurnTrackerBar = memo(function ArenaTurnTrackerBar({
                       <button
                         type="button"
                         onClick={() => handleAdjustTrackerActions(entry.refId, 1)}
-                        aria-label={`Aumenta azioni di ${entry.displayName}`}
+                        aria-label={t(
+                          'masterArena.turnTracker.increaseActionsAria',
+                          { name: entry.displayName },
+                        )}
                         className="pr-btn-compact font-mono-num rounded border border-[var(--pr-border-strong)] bg-[var(--pr-surface)] px-1.5 py-0.5 text-[10px] font-bold text-[var(--pr-text-muted)] hover:bg-[var(--pr-surface-hover)]"
                       >
                         +1
