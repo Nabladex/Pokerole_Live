@@ -837,7 +837,7 @@ export const ArenaBattleHud = memo(function ArenaBattleHud({
                   <div
                     key="stitch-stadium-pitch"
                     aria-hidden="true"
-                    className="flex flex-col items-center justify-center rounded-2xl border-2 border-[var(--pr-border-strong)] bg-[var(--pr-surface-alt)] px-3 py-3 shadow-inner"
+                    className="hidden lg:flex flex-col items-center justify-center rounded-2xl border-2 border-[var(--pr-border-strong)] bg-[var(--pr-surface-alt)] px-3 py-3 shadow-inner"
                   >
                     <span className="font-display mb-2 text-[10px] font-extrabold uppercase tracking-[0.14em] text-[var(--pr-text-muted)]">
                       Stadio Lotta

@@ -1,13 +1,11 @@
 import {
   AlertTriangle,
-  ArrowLeftRight,
   Radio,
-  RefreshCw,
   Users,
   WifiOff,
   X,
 } from 'lucide-react';
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef } from 'react';
 import battleSketchImg from '../../assets/corebook/sketches/battle.webp';
 import { resolveArenaTurnBannerState } from '../../engine';
 import { useRovingTablist } from '../../hooks/useRovingTablist';
@@ -598,7 +596,6 @@ export function MasterArenaShell({ data }: ArenaTabProps) {
   );
 
   const isMasterViewAdmin = isLive ? isRoomMaster : true;
-  const [confirmingReset, setConfirmingReset] = useState(false);
   const autoInitHandledRef = useRef(false);
 
   useEffect(() => {
@@ -1600,7 +1597,7 @@ export function MasterArenaShell({ data }: ArenaTabProps) {
   );
 
   return (
-    <div className="space-y-5 rounded-2xl p-1 sm:p-2">
+    <div className="space-y-3 rounded-2xl p-1 sm:space-y-5 sm:p-2">
       <img
         src={battleSketchImg}
         alt=""
@@ -1693,70 +1690,6 @@ export function MasterArenaShell({ data }: ArenaTabProps) {
               </span>
             )}
           </div>
-
-          <button
-            type="button"
-            onClick={() => {
-              setHitResolved(false);
-              setWillSpentForRoll(false);
-              setOverrideOutOfRange(false);
-              if (isLive) void swapRoomCombatants();
-              else swapArenaCombatants();
-            }}
-            className="pr-btn-secondary px-2.5 py-1 text-xs"
-            title={t('masterArena.swapTitle')}
-          >
-            <ArrowLeftRight className="h-3.5 w-3.5" aria-hidden="true" />
-            <span>{t('masterArena.swap')}</span>
-          </button>
-
-          <button
-            type="button"
-            onClick={handleEndRound}
-            className="pr-target-min inline-flex items-center gap-1 rounded-lg bg-[var(--pr-accent-gold)] px-2.5 py-1 text-xs font-bold text-[var(--pr-on-gold)] hover:bg-[var(--pr-accent-gold)]/90"
-          >
-            <RefreshCw className="h-3.5 w-3.5" aria-hidden="true" />
-            <span>{t('masterArena.endRound')}</span>
-          </button>
-
-          <div
-            className="ml-2 flex items-center gap-1.5 border-l border-white/20 pl-2.5"
-            data-reset-guard="master-header"
-          >
-            {/* 2-step reset confirmation guard (Conferma Reset / Annulla) */}
-            {confirmingReset ? (
-              <fieldset
-                aria-label={t('masterArena.confirmResetGroupAria')}
-                className="inline-flex items-center gap-1.5 rounded-lg border border-[var(--pr-accent-crimson)]/60 bg-[var(--pr-accent-crimson)]/20 px-2 py-0.5"
-              >
-                <button
-                  type="button"
-                  onClick={() => {
-                    setConfirmingReset(false);
-                    handleResetEncounterUnified();
-                  }}
-                  className="pr-target-min inline-flex items-center rounded-md bg-[var(--pr-accent-crimson)] px-2.5 py-1 text-xs font-extrabold text-[var(--pr-on-crimson)] hover:opacity-90"
-                >
-                  {t('masterArena.confirmReset')}
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setConfirmingReset(false)}
-                  className="pr-btn-secondary px-2 py-1 text-xs"
-                >
-                  {t('common.cancel')}
-                </button>
-              </fieldset>
-            ) : (
-              <button
-                type="button"
-                onClick={() => setConfirmingReset(true)}
-                className="pr-btn-secondary border-[var(--pr-accent-crimson)]/40 px-2.5 py-1 text-xs text-[var(--pr-accent-crimson-text)] hover:border-[var(--pr-accent-crimson)]/70"
-              >
-                {t('masterArena.reset')}
-              </button>
-            )}
-          </div>
         </div>
       </div>
 
@@ -1790,8 +1723,6 @@ export function MasterArenaShell({ data }: ArenaTabProps) {
       <ArenaReactionsAndPivot ctx={reactionsCtx} />
 
       <ArenaBattleHud ctx={battleHudCtx} hideCombatLog />
-
-      <ArenaCombatLogSection ctx={combatLogCtx} />
 
       {/* PLANCIA AZIONI MASTER — 4 TAB ORIZZONTALI */}
       <nav aria-label={t('masterArena.consoleNavAria')}>
@@ -1827,6 +1758,8 @@ export function MasterArenaShell({ data }: ArenaTabProps) {
         {masterArenaTab === 'actions' && <MasterActionsTab ctx={actionsTabCtx} />}
         {masterArenaTab === 'controls' && <MasterControlsTab ctx={controlsTabCtx} />}
       </div>
+
+      <ArenaCombatLogSection ctx={combatLogCtx} />
     </div>
   );
 }
