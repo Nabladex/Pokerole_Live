@@ -1235,15 +1235,23 @@ def classify_rank_ball(drawings_in_box: list[dict[str, Any]]) -> str:
     if not colors:
         return "starter"
 
-    teal = sum(1 for r, g, b in colors if g > 0.55 and b > 0.55 and r < 0.35)
+    teal = sum(
+        1
+        for r, g, b in colors
+        if g > 0.55 and b > 0.55 and r < 0.35 and (b - g) < 0.12
+    )
     purple = sum(1 for r, g, b in colors if r > 0.45 and b > 0.45 and g < 0.45)
     orange = sum(1 for r, g, b in colors if r > 0.72 and 0.25 <= g <= 0.58 and b < 0.25)
     green = sum(1 for r, g, b in colors if g > 0.55 and r < 0.60 and b < 0.68)
     yellow = sum(1 for r, g, b in colors if r > 0.78 and g > 0.62 and b < 0.32)
-    blue = sum(1 for r, g, b in colors if b > 0.60 and r < 0.35 and g >= 0.38)
+    blue = sum(
+        1
+        for r, g, b in colors
+        if b > 0.60 and r < 0.35 and g >= 0.38 and (g <= 0.55 or (b - g) >= 0.12)
+    )
     red = sum(1 for r, g, b in colors if r > 0.70 and g < 0.32 and b < 0.32)
 
-    if teal >= 1:
+    if teal >= 1 and red == 0 and blue == 0:
         return "champion"
     if purple >= 1:
         return "master"
@@ -1251,10 +1259,8 @@ def classify_rank_ball(drawings_in_box: list[dict[str, Any]]) -> str:
         return "expert"
     if yellow >= 1:
         return "advanced"
-    if blue >= 1 and red == 0:
-        return "standard"
-    if blue >= 1 and red >= 1:
-        # Ace Pokéball vs Great Ball? Wait: standard uses blue+red stripes!
+    if blue >= 1 or (teal >= 1 and red >= 1):
+        # Great Ball (Standard) uses blue/cyan-blue fills, typically with red stripes.
         return "standard"
     if red >= 3:
         return "ace"
@@ -1860,6 +1866,7 @@ def validate_datasets(
         if not m["accuracyAttributes"] or not m["accuracySkills"]:
             errors.append(f"Move {m['id']} missing accuracy attrs/skills")
 
+    standard_learnset_count = 0
     for sp in pokedex:
         if not sp["types"] or not all(t in valid_types for t in sp["types"]):
             errors.append(f"Species {sp['id']} invalid types {sp['types']}")
@@ -1878,6 +1885,16 @@ def validate_datasets(
                 errors.append(f"Species {sp['id']} invalid learnset rank {lr['rank']}")
             if lr["moveId"] not in mv_set:
                 errors.append(f"Species {sp['id']} references unknown move {lr['moveId']}")
+            if lr["rank"] == "standard":
+                standard_learnset_count += 1
+            elif lr["rank"] == "champion" and sp["suggestedRank"] != "champion":
+                errors.append(
+                    f"Non-Champion species {sp['id']} (suggestedRank={sp['suggestedRank']}) "
+                    f"has champion learnset move {lr['moveId']}"
+                )
+
+    if standard_learnset_count == 0:
+        errors.append("No 'standard' learnset entries found across Pokédex")
 
     # Golden checks on MVP starters
     sp_map = {s["id"]: s for s in pokedex}
