@@ -183,7 +183,6 @@ import {
   transferRoomMoneyTransaction,
   updateOwnPlayerEntryTransaction,
   updateRoomBattlefieldTransaction,
-  updateRoomFields,
   updateRoomFieldsTransaction,
   updateRoomFieldsWithBattlefieldTransaction,
   updateRoomPcBoxPokemonTransaction,
@@ -3993,7 +3992,7 @@ export function createLiveRoomRuntimeActions(
         if (!state.roomCode) return;
         if (!requireMasterRole(state, set)) return;
         await runRoomMutation(get, set, async (roomCode) => {
-          await updateRoomFields(roomCode, { weather });
+          await updateRoomFieldsTransaction(roomCode, { weather });
         });
       },
 
@@ -4050,7 +4049,7 @@ export function createLiveRoomRuntimeActions(
         if (!state.roomCode) return;
         if (!requireMasterRole(state, set)) return;
         await runRoomMutation(get, set, async (roomCode) => {
-          await updateRoomFields(roomCode, { defenseMode });
+          await updateRoomFieldsTransaction(roomCode, { defenseMode });
         });
       },
 
@@ -4904,7 +4903,7 @@ export function createLiveRoomRuntimeActions(
         if (!state.roomCode) return;
         if (!requireMasterRole(state, set)) return;
         await runRoomMutation(get, set, async (roomCode) => {
-          await updateRoomFields(roomCode, {
+          await updateRoomFieldsTransaction(roomCode, {
             initiativeOrder: order,
             activeTurnIndex,
           });
@@ -4916,7 +4915,9 @@ export function createLiveRoomRuntimeActions(
         if (!state.roomCode) return false;
         if (!requireMasterRole(state, set)) return false;
         return runRoomMutation(get, set, async (roomCode) => {
-          await updateRoomFields(roomCode, { hideEnemyDetails: hidden });
+          await updateRoomFieldsTransaction(roomCode, {
+            hideEnemyDetails: hidden,
+          });
         });
       },
 
