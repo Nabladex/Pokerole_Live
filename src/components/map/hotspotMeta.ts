@@ -16,16 +16,16 @@ import {
 import type { MapHotspotActionKind } from '../../types';
 import { getContrastTextForHex } from '../icons/iconTypes';
 
-export const HOTSPOT_KIND_META: Record<
-  MapHotspotActionKind,
-  {
-    label: string;
-    labelKey: TranslationKey;
-    color: string;
-    inkColor: '#FFFFFF' | '#111110';
-    icon: typeof Info;
-  }
-> = {
+export interface HotspotKindMeta {
+  /** @deprecated Use `getHotspotKindLabel(kind, lang)` or `t(meta.labelKey)` instead. */
+  label: string;
+  labelKey: TranslationKey;
+  color: string;
+  inkColor: '#FFFFFF' | '#111110';
+  icon: typeof Info;
+}
+
+export const HOTSPOT_KIND_META: Record<MapHotspotActionKind, HotspotKindMeta> = {
   shop: {
     label: 'Shop / Market',
     labelKey: 'map.hotspot.kind.shop',
@@ -77,10 +77,16 @@ export const HOTSPOT_KIND_META: Record<
   },
 };
 
+export function getHotspotKindMeta(
+  kind: MapHotspotActionKind,
+): HotspotKindMeta {
+  return HOTSPOT_KIND_META[kind] ?? HOTSPOT_KIND_META.info;
+}
+
 export function getHotspotKindLabel(
   kind: MapHotspotActionKind,
   lang: AppLanguage = getLanguage(),
 ): string {
-  const meta = HOTSPOT_KIND_META[kind] ?? HOTSPOT_KIND_META.info;
+  const meta = getHotspotKindMeta(kind);
   return translate(meta.labelKey, undefined, lang);
 }
