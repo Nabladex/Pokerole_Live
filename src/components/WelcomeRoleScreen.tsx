@@ -5,6 +5,7 @@ import squirtleSketchImg from '../assets/corebook/sketches/squirtle.webp';
 import { isPlaceholderTrainerName } from '../services/roomHelpers/shared';
 import { useI18n } from '../i18n';
 import { useGameStore } from '../store/useGameStore';
+import { useRoomStore } from '../store/useRoomStore';
 import { LanguageSwitch } from './LanguageSwitch';
 import {
   D6SuccessIcon,
@@ -14,14 +15,18 @@ import {
 import { RankIcon } from './icons/RankIcon';
 
 export function WelcomeRoleScreen() {
-  const { t } = useI18n();
+  const { lang, t } = useI18n();
   const nameInputId = useId();
   const trainerName = useGameStore((s) => s.trainer.name);
+  const pendingInviteRoomCode = useGameStore((s) => s.pendingInviteRoomCode);
   const updateTrainer = useGameStore((s) => s.updateTrainer);
   const setUiRole = useGameStore((s) => s.setUiRole);
   const setActiveTab = useGameStore((s) => s.setActiveTab);
   const setRoomDialogOpen = useGameStore((s) => s.setRoomDialogOpen);
   const setRoomDialogIntent = useGameStore((s) => s.setRoomDialogIntent);
+  const setPendingInviteRoomCode = useGameStore(
+    (s) => s.setPendingInviteRoomCode,
+  );
   const setPendingOpenAddPokemon = useGameStore(
     (s) => s.setPendingOpenAddPokemon,
   );
@@ -43,8 +48,13 @@ export function WelcomeRoleScreen() {
     if (openRoom) {
       setRoomDialogIntent(role === 'master' ? 'create' : 'join');
       setRoomDialogOpen(true);
+      if (role === 'master') {
+        setPendingInviteRoomCode(null);
+        void useRoomStore.getState().createRoom(cleanName);
+      }
     } else {
       setRoomDialogIntent(null);
+      setPendingInviteRoomCode(null);
     }
   };
 
@@ -97,6 +107,32 @@ export function WelcomeRoleScreen() {
           </p>
         </div>
       </div>
+
+      {/* Pending Invite Banner */}
+      {pendingInviteRoomCode && (
+        <output
+          aria-live="polite"
+          className="mt-3 block rounded-2xl border px-3.5 py-2.5 text-xs text-[var(--pr-text)] sm:mt-4 sm:px-5 sm:py-3"
+          style={{
+            borderColor:
+              'color-mix(in oklab, var(--pr-accent-teal) 55%, var(--pr-border))',
+            backgroundColor:
+              'color-mix(in oklab, var(--pr-accent-teal) 12%, var(--pr-surface))',
+          }}
+        >
+          <p className="font-bold">
+            {lang === 'en' ? 'Live Room Invite:' : 'Invito alla Stanza Live:'}{' '}
+            <code className="font-mono-num rounded bg-[var(--pr-surface-inset)] px-1.5 py-0.5 font-extrabold">
+              {pendingInviteRoomCode}
+            </code>
+          </p>
+          <p className="mt-0.5 text-[var(--pr-text-muted)]">
+            {lang === 'en'
+              ? 'Enter your trainer name below, then tap "Join Live Room" to enter with the code prefilled.'
+              : 'Inserisci il tuo nome allenatore qui sotto, poi premi "Entra in Stanza Live" per trovare il codice già compilato.'}
+          </p>
+        </output>
+      )}
 
       {/* Trainer Name Input Card */}
       <div

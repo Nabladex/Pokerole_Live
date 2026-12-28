@@ -44,6 +44,10 @@ import {
   type TranslationParams,
 } from './i18n';
 import { isMasterRequestPendingFor } from './services/roomHelpers/requests';
+import {
+  extractRoomInviteCode,
+  normalizeRoomCode,
+} from './services/roomHelpers/shared';
 import { useGameStore } from './store/useGameStore';
 import { useRoomStore } from './store/useRoomStore';
 import {
@@ -354,6 +358,9 @@ function AppShell() {
     string | null
   >(null);
   const [extBusy, setExtBusy] = useState(false);
+  const [inviteConflictCode, setInviteConflictCode] = useState<string | null>(
+    null,
+  );
   const completingRequestIdRef = useRef<string | null>(null);
 
   const isEffectivePending =
@@ -362,6 +369,37 @@ function AppShell() {
     locallyCompletedRequestId !== activeMasterRequest.id;
 
   useEffect(() => {
+    if (typeof window !== 'undefined' && window.location?.search) {
+      const inviteCode = extractRoomInviteCode(window.location.search);
+      if (inviteCode) {
+        try {
+          const url = new URL(window.location.href);
+          url.searchParams.delete('room');
+          window.history.replaceState(
+            window.history.state,
+            '',
+            `${url.pathname}${url.search}${url.hash}`,
+          );
+        } catch {
+          // Ignore restricted history origins
+        }
+        const roomState = useRoomStore.getState();
+        const activeCode = roomState.roomCode ?? roomState.savedRoomCode;
+        if (activeCode) {
+          if (normalizeRoomCode(activeCode) !== inviteCode) {
+            setInviteConflictCode(inviteCode);
+          }
+        } else {
+          const gameState = useGameStore.getState();
+          gameState.setPendingInviteRoomCode(inviteCode);
+          if (gameState.uiRole !== null) {
+            gameState.setRoomDialogIntent('join');
+            gameState.setRoomDialogOpen(true);
+          }
+        }
+      }
+    }
+
     void useRoomStore.getState().reconnectSavedRoom();
 
     const handleOnline = () => {
@@ -620,6 +658,52 @@ function AppShell() {
             <ThemeSwitch />
           </div>
         </header>
+      )}
+
+      {inviteConflictCode && (
+        <output
+          aria-live="polite"
+          className="block border-b px-3 py-2 text-xs text-[var(--pr-text)]"
+          style={{
+            borderColor:
+              'color-mix(in oklab, var(--pr-accent-gold) 48%, var(--pr-border))',
+            backgroundColor:
+              'color-mix(in oklab, var(--pr-accent-gold) 14%, var(--pr-surface))',
+          }}
+        >
+          <div className="mx-auto flex max-w-7xl flex-wrap items-center justify-between gap-2">
+            <div className="flex min-w-0 items-center gap-2">
+              <AlertTriangle
+                className="h-4 w-4 shrink-0 text-[var(--pr-accent-gold)]"
+                aria-hidden="true"
+              />
+              <span className="font-medium">
+                {lang === 'en'
+                  ? `You are already in room ${roomCode ?? ''}. Leave it first to join ${inviteConflictCode}.`
+                  : `Sei già nella stanza ${roomCode ?? ''}. Esci prima dalla stanza attiva per unirti a ${inviteConflictCode}.`}
+              </span>
+            </div>
+            <div className="flex shrink-0 items-center gap-1.5">
+              <button
+                type="button"
+                onClick={() => {
+                  useGameStore.getState().setRoomDialogOpen(true);
+                }}
+                className="min-h-8 rounded-lg border border-[var(--pr-border-strong)] bg-[var(--pr-surface-alt)] px-2.5 py-1 text-xs font-bold text-[var(--pr-text)] hover:bg-[var(--pr-surface-hover)]"
+              >
+                {t('nav.liveRoom')}
+              </button>
+              <button
+                type="button"
+                onClick={() => setInviteConflictCode(null)}
+                aria-label={t('common.close')}
+                className="pr-btn-ghost h-8 w-8 shrink-0 p-0"
+              >
+                <X className="h-3.5 w-3.5" aria-hidden="true" />
+              </button>
+            </div>
+          </div>
+        </output>
       )}
 
       {storageWarning.active && !storageWarning.dismissed && storageWarning.reason && (

@@ -2,8 +2,10 @@ import { describe, expect, it } from 'vitest';
 import { normalizeTrainer } from '../../engine';
 import type { BattlefieldState } from '../../types';
 import {
+  buildRoomInviteUrl,
   buildUniquePokemonInstanceId,
   createClearedBattlefield,
+  extractRoomInviteCode,
   extractTrainerSheetFromTrainer,
   isPlainObject,
   makeLocalLogEntry,
@@ -176,6 +178,60 @@ describe('roomHelpers/shared', () => {
       expect(cleared.terrain).toBe('none');
       expect(cleared.attackerMustRecharge).toBe(false);
       expect(cleared.defenderMustRecharge).toBe(false);
+    });
+  });
+
+  describe('buildRoomInviteUrl', () => {
+    it('builds an invite URL from origin, pathname, and normalized room code', () => {
+      expect(
+        buildRoomInviteUrl('pika-7k9m-2x4q-8n3v', {
+          origin: 'https://pokerole.example.com',
+          pathname: '/Pokerole_Live/',
+        }),
+      ).toBe('https://pokerole.example.com/Pokerole_Live/?room=PIKA-7K9M-2X4Q-8N3V');
+
+      expect(
+        buildRoomInviteUrl('  AB12-CD34  ', {
+          origin: 'https://pokerole.example.com',
+          pathname: '',
+        }),
+      ).toBe('https://pokerole.example.com/?room=AB12-CD34');
+    });
+
+    it('falls back to relative query string when location origin is unavailable', () => {
+      expect(
+        buildRoomInviteUrl('PIKA-7K9M-2X4Q-8N3V', {
+          origin: 'null',
+          pathname: '/',
+        }),
+      ).toBe('?room=PIKA-7K9M-2X4Q-8N3V');
+    });
+  });
+
+  describe('extractRoomInviteCode', () => {
+    it('extracts and normalizes valid room codes from query strings', () => {
+      expect(extractRoomInviteCode('?room=PIKA-7K9M-2X4Q-8N3V')).toBe(
+        'PIKA-7K9M-2X4Q-8N3V',
+      );
+      expect(extractRoomInviteCode('?foo=1&room=pika-7k9m-2x4q-8n3v&bar=2')).toBe(
+        'PIKA-7K9M-2X4Q-8N3V',
+      );
+      expect(extractRoomInviteCode('room=AB12CD')).toBe('AB12CD');
+    });
+
+    it('returns null for missing, too short, too long, or malformed room params', () => {
+      expect(extractRoomInviteCode('')).toBeNull();
+      expect(extractRoomInviteCode('?foo=bar')).toBeNull();
+      expect(extractRoomInviteCode('?room=')).toBeNull();
+      expect(extractRoomInviteCode('?room=AB')).toBeNull();
+      expect(extractRoomInviteCode('?room=---')).toBeNull();
+      expect(extractRoomInviteCode('?room=PIKA--7K9M')).toBeNull();
+      expect(
+        extractRoomInviteCode('?room=ABCDEFGHIJKLMNOPQRSTUVWXYZ123'),
+      ).toBeNull();
+      expect(
+        extractRoomInviteCode('?room=%3Cscript%3Ealert(1)%3C%2Fscript%3E'),
+      ).toBeNull();
     });
   });
 });

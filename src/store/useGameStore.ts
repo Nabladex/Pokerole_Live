@@ -388,6 +388,8 @@ interface GameStoreState {
   roomDialogOpen: boolean;
   /** Intento effimero di apertura LiveRoomDialog (non persistito). */
   roomDialogIntent: RoomDialogIntent;
+  /** Codice stanza da link invito ?room= (effimero, non persistito). */
+  pendingInviteRoomCode: string | null;
   trainerDialogOpen: boolean;
   /** Flag effimero per aprire AddPokemonModal al primo ingresso con squadra vuota (non persistito). */
   pendingOpenAddPokemon: boolean;
@@ -411,6 +413,7 @@ interface GameStoreState {
   setUiRole: (role: UiRole) => void;
   setRoomDialogOpen: (open: boolean) => void;
   setRoomDialogIntent: (intent: RoomDialogIntent) => void;
+  setPendingInviteRoomCode: (code: string | null) => void;
   setTrainerDialogOpen: (open: boolean) => void;
   setPendingOpenAddPokemon: (pending: boolean) => void;
   setPendingMasterSection: (section: string | null) => void;
@@ -740,6 +743,7 @@ export const useGameStore = create<GameStoreState>()(
       uiRole: null,
       roomDialogOpen: false,
       roomDialogIntent: null,
+      pendingInviteRoomCode: null,
       trainerDialogOpen: false,
       pendingOpenAddPokemon: false,
       pendingMasterSection: null,
@@ -791,6 +795,7 @@ export const useGameStore = create<GameStoreState>()(
           roomDialogIntent: open ? state.roomDialogIntent : null,
         })),
       setRoomDialogIntent: (intent) => set({ roomDialogIntent: intent }),
+      setPendingInviteRoomCode: (code) => set({ pendingInviteRoomCode: code }),
       setTrainerDialogOpen: (open) => set({ trainerDialogOpen: open }),
       setPendingOpenAddPokemon: (pending) =>
         set({ pendingOpenAddPokemon: pending }),
@@ -1779,6 +1784,7 @@ export const useGameStore = create<GameStoreState>()(
           uiRole: null,
           roomDialogOpen: false,
           roomDialogIntent: null,
+          pendingInviteRoomCode: null,
           trainerDialogOpen: false,
           pendingOpenAddPokemon: false,
           pendingMasterSection: null,
