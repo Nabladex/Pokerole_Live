@@ -5,6 +5,7 @@ import {
   EyeOff,
   MapPin,
   MousePointer2,
+  Paintbrush,
   Plus,
   Radio,
   Ruler,
@@ -2093,6 +2094,19 @@ export function MapTab({ data, onOpenSkillCheck }: MapTabProps) {
                 )}
                 <span>Nebbia: {activeScene.fogEnabled ? 'On' : 'Off'}</span>
               </MapToggleButton>
+
+              {activeScene.fogEnabled && (
+                <MapToggleButton
+                  pressed={activeTool === 'fog'}
+                  onClick={() => setActiveTool('fog')}
+                  className="inline-flex min-h-8 items-center gap-1.5 rounded-lg border px-2.5 text-xs font-bold transition-colors"
+                  activeClassName="border-[#267D73] bg-[#267D73] text-white"
+                  inactiveClassName="border-[var(--pr-border-strong)] bg-[var(--pr-surface-alt)] text-[var(--pr-text)] hover:bg-[var(--pr-surface-hover)]"
+                >
+                  <Paintbrush className="h-3.5 w-3.5" aria-hidden="true" />
+                  <span>Pennello Nebbia</span>
+                </MapToggleButton>
+              )}
 
               <FileUploadButton
                 accept="image/*"

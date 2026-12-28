@@ -314,6 +314,7 @@ class FakeDocument extends FakeNode {
 
 function installFakeDom(): {
   container: FakeElement;
+  dispatchWindowKeyDown: (key: string) => void;
   cleanup: () => void;
 } {
   const prevWindow = globalThis.window;
@@ -324,10 +325,29 @@ function installFakeDom(): {
   const prevActEnv = (globalThis as Record<string, unknown>)
     .IS_REACT_ACT_ENVIRONMENT;
 
+  const windowListeners = new Map<string, Set<(event: unknown) => void>>();
+
   const fakeWindow: Record<string, unknown> = {
-    addEventListener: () => {},
-    removeEventListener: () => {},
-    dispatchEvent: () => true,
+    addEventListener: (type: string, listener: (event: unknown) => void) => {
+      let set = windowListeners.get(type);
+      if (!set) {
+        set = new Set();
+        windowListeners.set(type, set);
+      }
+      set.add(listener);
+    },
+    removeEventListener: (type: string, listener: (event: unknown) => void) => {
+      windowListeners.get(type)?.delete(listener);
+    },
+    dispatchEvent: (event: { type: string }) => {
+      const listeners = windowListeners.get(event.type);
+      if (listeners) {
+        for (const listener of [...listeners]) {
+          listener(event);
+        }
+      }
+      return true;
+    },
     setTimeout: (...args: Parameters<typeof setTimeout>) => setTimeout(...args),
     clearTimeout: (id: ReturnType<typeof setTimeout>) => clearTimeout(id),
     Node: FakeNode,
@@ -374,6 +394,16 @@ function installFakeDom(): {
 
   return {
     container,
+    dispatchWindowKeyDown: (key: string) => {
+      const dispatch = fakeWindow.dispatchEvent as (event: unknown) => boolean;
+      dispatch({
+        type: 'keydown',
+        key,
+        target: fakeDoc.body,
+        defaultPrevented: false,
+        preventDefault: () => {},
+      });
+    },
     cleanup: () => {
       Object.defineProperty(globalThis, 'window', {
         value: prevWindow,
@@ -534,10 +564,67 @@ function makeLiveMapRoomDoc() {
   return { doc, linkedToken, unlinkedToken, hotspot };
 }
 
+function walkElements(
+  rootEl: FakeElement,
+  visitor: (el: FakeElement) => void,
+): void {
+  visitor(rootEl);
+  for (const child of rootEl.children) {
+    walkElements(child, visitor);
+  }
+}
+
+function findButtonByText(
+  rootEl: FakeElement,
+  exactText: string,
+): FakeElement | null {
+  let match: FakeElement | null = null;
+  walkElements(rootEl, (el) => {
+    if (!match && el.tagName === 'BUTTON' && el.textContent.trim() === exactText) {
+      match = el;
+    }
+  });
+  return match;
+}
+
+function findToolbarByLabel(
+  rootEl: FakeElement,
+  ariaLabel: string,
+): FakeElement | null {
+  let match: FakeElement | null = null;
+  walkElements(rootEl, (el) => {
+    if (
+      !match &&
+      el.getAttribute('role') === 'toolbar' &&
+      el.getAttribute('aria-label') === ariaLabel
+    ) {
+      match = el;
+    }
+  });
+  return match;
+}
+
+function clickFakeElement(el: FakeElement): void {
+  const reactPropsKey = Object.keys(el).find((k) =>
+    k.startsWith('__reactProps$'),
+  );
+  if (!reactPropsKey) {
+    throw new Error(`No React props found on <${el.tagName}>`);
+  }
+  const props = (el as unknown as Record<string, { onClick?: () => void }>)[
+    reactPropsKey
+  ];
+  if (typeof props?.onClick !== 'function') {
+    throw new Error(`No onClick handler found on <${el.tagName}>`);
+  }
+  props.onClick();
+}
+
 describe('MapTab callback stability, resolvedById preservation, and MapSidebar memoization', () => {
   let dom: ReturnType<typeof installFakeDom>;
   let root: Root | null = null;
   const origMoveRoomMapToken = useRoomStore.getState().moveRoomMapToken;
+  const origSetRoomMapFogEnabled = useRoomStore.getState().setRoomMapFogEnabled;
 
   beforeEach(() => {
     vi.clearAllMocks();
@@ -562,6 +649,7 @@ describe('MapTab callback stability, resolvedById preservation, and MapSidebar m
       hasHydratedRemoteSelf: false,
       errorMessage: null,
       moveRoomMapToken: origMoveRoomMapToken,
+      setRoomMapFogEnabled: origSetRoomMapFogEnabled,
     });
 
     dom = installFakeDom();
@@ -575,7 +663,10 @@ describe('MapTab callback stability, resolvedById preservation, and MapSidebar m
       root = null;
     }
     vi.useRealTimers();
-    useRoomStore.setState({ moveRoomMapToken: origMoveRoomMapToken });
+    useRoomStore.setState({
+      moveRoomMapToken: origMoveRoomMapToken,
+      setRoomMapFogEnabled: origSetRoomMapFogEnabled,
+    });
     dom.cleanup();
   });
 
@@ -838,5 +929,179 @@ describe('MapTab callback stability, resolvedById preservation, and MapSidebar m
     expect(mapSidebarSource).toMatch(
       /const\s+visibleHotspots\s*=\s*useMemo\(\s*\(\)\s*=>\s*getVisibleMapHotspots\(\s*scene,\s*isMaster,\s*fogSet\s*\),\s*\[\s*scene,\s*isMaster,\s*fogSet\s*\],?\s*\)/,
     );
+  });
+
+  it('allows a Master to reselect the fog brush after switching tools or pressing Escape without calling setRoomMapFogEnabled with false', async () => {
+    const { doc } = makeLiveMapRoomDoc();
+    let currentDoc = doc;
+    const setFogEnabledSpy = vi.fn(async (mapId: string, enabled: boolean) => {
+      const nextRaw = structuredClone(currentDoc);
+      nextRaw.updatedAt = currentDoc.updatedAt + 1000;
+      const target = nextRaw.mapState!.maps.find((m) => m.id === mapId);
+      if (target) {
+        target.fogEnabled = enabled;
+      }
+      currentDoc = reconcileRoomDocument(currentDoc, nextRaw)!;
+      useRoomStore.setState({ roomDoc: currentDoc });
+      return true;
+    });
+
+    useRoomStore.setState({
+      status: 'connected',
+      roomCode: doc.roomCode,
+      role: 'master',
+      playerId: 'host-1',
+      roomDoc: currentDoc,
+      isOnline: true,
+      setRoomMapFogEnabled: setFogEnabledSpy,
+    });
+
+    await act(async () => {
+      root = createRoot(dom.container as unknown as HTMLElement);
+      root.render(<MapTab data={MINIMAL_GAME_DATA} />);
+    });
+
+    // Initially fog is disabled: fog brush button and sub-toolbar are hidden
+    expect(findButtonByText(dom.container, 'Pennello Nebbia')).toBeNull();
+    expect(findToolbarByLabel(dom.container, 'Pennello Nebbia')).toBeNull();
+
+    // Enable fog via Nebbia: Off
+    const fogToggleOff = findButtonByText(dom.container, 'Nebbia: Off');
+    expect(fogToggleOff).not.toBeNull();
+    await act(async () => {
+      clickFakeElement(fogToggleOff!);
+      await Promise.resolve();
+    });
+
+    expect(setFogEnabledSpy).toHaveBeenCalledTimes(1);
+    expect(setFogEnabledSpy).toHaveBeenCalledWith('map-1', true);
+    expect(captured.lastCanvasProps?.activeTool).toBe('fog');
+
+    const fogBrushBtnAfterEnable = findButtonByText(
+      dom.container,
+      'Pennello Nebbia',
+    );
+    expect(fogBrushBtnAfterEnable).not.toBeNull();
+    expect(fogBrushBtnAfterEnable?.getAttribute('aria-pressed')).toBe('true');
+    expect(findToolbarByLabel(dom.container, 'Pennello Nebbia')).not.toBeNull();
+
+    // Switch to another tool (Righello)
+    const rulerBtn = findButtonByText(dom.container, 'Righello');
+    expect(rulerBtn).not.toBeNull();
+    await act(async () => {
+      clickFakeElement(rulerBtn!);
+    });
+
+    expect(captured.lastCanvasProps?.activeTool).toBe('ruler');
+    expect(findToolbarByLabel(dom.container, 'Pennello Nebbia')).toBeNull();
+    const fogBrushBtnAfterSwitch = findButtonByText(
+      dom.container,
+      'Pennello Nebbia',
+    );
+    expect(fogBrushBtnAfterSwitch).not.toBeNull();
+    expect(fogBrushBtnAfterSwitch?.getAttribute('aria-pressed')).toBe('false');
+
+    // Reselect fog brush without touching Nebbia: On/Off
+    await act(async () => {
+      clickFakeElement(fogBrushBtnAfterSwitch!);
+    });
+
+    expect(captured.lastCanvasProps?.activeTool).toBe('fog');
+    expect(
+      findButtonByText(dom.container, 'Pennello Nebbia')?.getAttribute(
+        'aria-pressed',
+      ),
+    ).toBe('true');
+    expect(findToolbarByLabel(dom.container, 'Pennello Nebbia')).not.toBeNull();
+    expect(setFogEnabledSpy).toHaveBeenCalledTimes(1);
+    expect(setFogEnabledSpy).not.toHaveBeenCalledWith('map-1', false);
+
+    // Press Escape to reset activeTool to 'select'
+    await act(async () => {
+      dom.dispatchWindowKeyDown('Escape');
+    });
+
+    expect(captured.lastCanvasProps?.activeTool).toBe('select');
+    expect(findToolbarByLabel(dom.container, 'Pennello Nebbia')).toBeNull();
+    const fogBrushBtnAfterEscape = findButtonByText(
+      dom.container,
+      'Pennello Nebbia',
+    );
+    expect(fogBrushBtnAfterEscape).not.toBeNull();
+    expect(fogBrushBtnAfterEscape?.getAttribute('aria-pressed')).toBe('false');
+
+    // Reselect fog brush again after Escape
+    await act(async () => {
+      clickFakeElement(fogBrushBtnAfterEscape!);
+    });
+
+    expect(captured.lastCanvasProps?.activeTool).toBe('fog');
+    expect(
+      findButtonByText(dom.container, 'Pennello Nebbia')?.getAttribute(
+        'aria-pressed',
+      ),
+    ).toBe('true');
+    expect(findToolbarByLabel(dom.container, 'Pennello Nebbia')).not.toBeNull();
+    expect(setFogEnabledSpy).toHaveBeenCalledTimes(1);
+    expect(setFogEnabledSpy).not.toHaveBeenCalledWith('map-1', false);
+
+    // Disabling fog resets activeTool to 'select' and hides both controls
+    const fogToggleOn = findButtonByText(dom.container, 'Nebbia: On');
+    expect(fogToggleOn).not.toBeNull();
+    await act(async () => {
+      clickFakeElement(fogToggleOn!);
+      await Promise.resolve();
+    });
+
+    expect(setFogEnabledSpy).toHaveBeenCalledTimes(2);
+    expect(setFogEnabledSpy).toHaveBeenLastCalledWith('map-1', false);
+    expect(captured.lastCanvasProps?.activeTool).toBe('select');
+    expect(findButtonByText(dom.container, 'Pennello Nebbia')).toBeNull();
+    expect(findToolbarByLabel(dom.container, 'Pennello Nebbia')).toBeNull();
+  });
+
+  it('keeps the fog brush button hidden for non-Master users and when activeScene.fogEnabled is false', async () => {
+    const { doc } = makeLiveMapRoomDoc();
+    doc.mapState!.maps[0].fogEnabled = true;
+    doc.mapState!.maps[1].fogEnabled = false;
+
+    // 1. Non-Master player in a Live Room with fog enabled on the active scene
+    useRoomStore.setState({
+      status: 'connected',
+      roomCode: doc.roomCode,
+      role: 'player',
+      playerId: 'player-1',
+      roomDoc: doc,
+      isOnline: true,
+    });
+
+    await act(async () => {
+      root = createRoot(dom.container as unknown as HTMLElement);
+      root.render(<MapTab data={MINIMAL_GAME_DATA} />);
+    });
+
+    expect(findButtonByText(dom.container, 'Pennello Nebbia')).toBeNull();
+    expect(findButtonByText(dom.container, 'Nebbia: On')).toBeNull();
+
+    // 2. Master on a fog-enabled scene sees the button, then switching to a fog-disabled scene hides it
+    await act(async () => {
+      useRoomStore.setState({
+        role: 'master',
+        playerId: 'host-1',
+      });
+    });
+
+    expect(findButtonByText(dom.container, 'Pennello Nebbia')).not.toBeNull();
+
+    const nextRaw = structuredClone(doc);
+    nextRaw.updatedAt = doc.updatedAt + 1000;
+    nextRaw.mapState!.activeMapId = 'map-2';
+    const reconciled = reconcileRoomDocument(doc, nextRaw)!;
+
+    await act(async () => {
+      useRoomStore.setState({ roomDoc: reconciled });
+    });
+
+    expect(findButtonByText(dom.container, 'Pennello Nebbia')).toBeNull();
   });
 });
