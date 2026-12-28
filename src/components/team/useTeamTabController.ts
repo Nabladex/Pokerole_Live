@@ -1369,15 +1369,17 @@ export function useTeamTabController(data: GameData) {
       moveRank,
       {
         spendTp: true,
+        masterOverride: effectiveMasterMoveOverride,
         ...(replaceMoveId ? { replaceMoveId } : {}),
       },
     );
     if (!res.ok) {
+      setMoveWarnings(null);
       setOvercomeError(res.reasonIt);
       return false;
     }
     setOvercomeError(null);
-    setMoveWarnings(null);
+    setMoveWarnings(res.warningsIt ?? null);
     replacePokemon(selectedPokemon.instanceId, res.updatedPokemon);
     setProgressionNotice(
       `${selectedPokemon.nickname} ha Superato i Limiti e imparato ${

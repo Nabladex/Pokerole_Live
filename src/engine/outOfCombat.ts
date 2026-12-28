@@ -906,6 +906,7 @@ export function teachMoveViaTutor(
   pokemon: PokemonInstance,
   moveId: string,
   tpCostOrOptions: number | TeachMoveViaTutorOptions = 3,
+  options?: TeachMoveViaTutorOptions,
 ): {
   ok: boolean;
   errorIt?: string;
@@ -914,8 +915,8 @@ export function teachMoveViaTutor(
 } {
   const opts: TeachMoveViaTutorOptions =
     typeof tpCostOrOptions === 'number'
-      ? { tpCost: tpCostOrOptions }
-      : (tpCostOrOptions ?? {});
+      ? { ...options, tpCost: tpCostOrOptions }
+      : { ...tpCostOrOptions, ...options };
   const tpCost =
     typeof opts.tpCost === 'number' && Number.isFinite(opts.tpCost)
       ? Math.max(0, Math.floor(opts.tpCost))
@@ -961,7 +962,7 @@ export function teachMoveViaTutor(
   let tpSpent = tpCost;
   if (pokemon.trainingPoints < tpCost) {
     if (masterOverride) {
-      tpSpent = Math.min(pokemon.trainingPoints, tpCost);
+      tpSpent = Math.min(Math.max(0, pokemon.trainingPoints), tpCost);
       warningsIt.push(
         `Override Master: PA insufficienti (${pokemon.trainingPoints}/${tpCost} PA), mossa appresa comunque.`,
       );

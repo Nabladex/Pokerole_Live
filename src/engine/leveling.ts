@@ -1161,8 +1161,19 @@ export function learnMoveOvercomeLimits(
   species: PokemonSpecies,
   moveId: string,
   moveRank: RankId,
-  options: { spendTp?: boolean; replaceMoveId?: string } = {},
-): { ok: true; updatedPokemon: PokemonInstance; tpSpent: number } | { ok: false; reasonIt: string } {
+  options: {
+    spendTp?: boolean;
+    replaceMoveId?: string;
+    masterOverride?: boolean;
+  } = {},
+):
+  | {
+      ok: true;
+      updatedPokemon: PokemonInstance;
+      tpSpent: number;
+      warningsIt?: string[];
+    }
+  | { ok: false; reasonIt: string } {
   if (pokemon.knownMoveIds.includes(moveId)) {
     return {
       ok: false,
@@ -1171,10 +1182,9 @@ export function learnMoveOvercomeLimits(
   }
 
   const spendTp = options.spendTp ?? true;
+  const masterOverride = options.masterOverride === true;
+  const warningsIt: string[] = [];
   const check = canOvercomeLimits(pokemon, species, moveRank, spendTp);
-  if (!check.allowed) {
-    return { ok: false, reasonIt: check.reasonIt ?? 'Requisiti non soddisfatti.' };
-  }
   if (!Number.isFinite(check.tpCost) || check.tpCost <= 0) {
     return {
       ok: false,
@@ -1182,16 +1192,37 @@ export function learnMoveOvercomeLimits(
         'Questa mossa è già accessibile al Rango attuale del Pokémon (non richiede Supera i Limiti).',
     };
   }
+  if (!check.hasEnoughBond) {
+    if (masterOverride) {
+      warningsIt.push(
+        `Override Master: legame insufficiente per Superare i Limiti (Felicità + Lealtà = ${check.bondTotal}/7), mossa appresa comunque.`,
+      );
+    } else {
+      return {
+        ok: false,
+        reasonIt:
+          check.reasonIt ??
+          `Serve Felicità + Lealtà ≥ 7 per Superare i Limiti (attuale: ${check.bondTotal}).`,
+      };
+    }
+  }
 
   const availableTp = Number.isFinite(pokemon.trainingPoints)
     ? Math.max(0, pokemon.trainingPoints)
     : 0;
-  const tpSpent = spendTp ? check.tpCost : 0;
+  let tpSpent = spendTp ? check.tpCost : 0;
   if (spendTp && availableTp < tpSpent) {
-    return {
-      ok: false,
-      reasonIt: `Servono ${tpSpent} PA per Superare i Limiti (attuali: ${availableTp}).`,
-    };
+    if (masterOverride) {
+      tpSpent = Math.min(availableTp, check.tpCost);
+      warningsIt.push(
+        `Override Master: PA insufficienti per Superare i Limiti (${availableTp}/${check.tpCost} PA), mossa appresa comunque.`,
+      );
+    } else {
+      return {
+        ok: false,
+        reasonIt: `Servono ${tpSpent} PA per Superare i Limiti (attuali: ${availableTp}).`,
+      };
+    }
   }
 
   const maxMoves = pokemon.attributes.insight + 3;
@@ -1215,10 +1246,16 @@ export function learnMoveOvercomeLimits(
 
   if (!nextKnown.includes(moveId)) {
     if (nextKnown.length >= maxMoves) {
-      return {
-        ok: false,
-        reasonIt: `Limite di ${maxMoves} mosse raggiunto: dimentica prima una mossa.`,
-      };
+      if (masterOverride) {
+        warningsIt.push(
+          `Override Master: superato il limite di ${maxMoves} mosse conosciute.`,
+        );
+      } else {
+        return {
+          ok: false,
+          reasonIt: `Limite di ${maxMoves} mosse raggiunto: dimentica prima una mossa.`,
+        };
+      }
     }
     nextKnown.push(moveId);
   }
@@ -1226,6 +1263,7 @@ export function learnMoveOvercomeLimits(
   return {
     ok: true,
     tpSpent,
+    ...(warningsIt.length > 0 ? { warningsIt } : {}),
     updatedPokemon: {
       ...pokemon,
       knownMoveIds: nextKnown,

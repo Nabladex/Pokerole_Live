@@ -572,22 +572,28 @@ export function ManageMovesModal({ ctx, data }: ManageMovesModalProps) {
                                 rank,
                                 true,
                               );
+                              const canUseOvercome =
+                                oc.allowed || effectiveMasterMoveOverride;
                               const isOvercomeSwapOpen =
                                 isSwapOpenForRow &&
                                 activePendingSwap?.kind === 'overcome';
                               return (
                                 <button
                                   type="button"
-                                  disabled={!oc.allowed || isKnown}
-                                  aria-expanded={atCap ? isOvercomeSwapOpen : undefined}
+                                  disabled={!canUseOvercome || isKnown}
+                                  aria-expanded={
+                                    needsSwap ? isOvercomeSwapOpen : undefined
+                                  }
                                   title={
-                                    oc.reasonIt ??
-                                    (atCap
-                                      ? `Supera i Limiti (pag. 115): sostituisci una mossa conosciuta per ${oc.tpCost} PA`
-                                      : `Supera i Limiti (pag. 115): impara per ${oc.tpCost} PA`)
+                                    !oc.allowed && effectiveMasterMoveOverride
+                                      ? `${oc.reasonIt ?? 'Requisiti non soddisfatti.'} — Override Master attivo: impara comunque (${oc.tpCost} PA)`
+                                      : oc.reasonIt ??
+                                        (needsSwap
+                                          ? `Supera i Limiti (pag. 115): sostituisci una mossa conosciuta per ${oc.tpCost} PA`
+                                          : `Supera i Limiti (pag. 115): impara per ${oc.tpCost} PA`)
                                   }
                                   onClick={() => {
-                                    if (atCap) {
+                                    if (needsSwap) {
                                       openOrTogglePendingSwap({
                                         kind: 'overcome',
                                         moveId: move.id,
@@ -604,8 +610,8 @@ export function ManageMovesModal({ ctx, data }: ManageMovesModalProps) {
                                   }}
                                   className="shrink-0 rounded-lg border border-[var(--pr-accent-violet)]/50 bg-[var(--pr-chip-violet-bg)] px-2.5 py-1.5 text-[11px] font-semibold text-[var(--pr-accent-violet-text)] transition-colors hover:bg-[var(--pr-accent-violet)]/25 disabled:cursor-not-allowed disabled:opacity-40"
                                 >
-                                  {oc.allowed
-                                    ? atCap
+                                  {canUseOvercome
+                                    ? needsSwap
                                       ? `Supera Limiti · Sost. (${oc.tpCost} PA)`
                                       : `Supera Limiti (${oc.tpCost} PA)`
                                     : `Rango ${(RANK_CONFIGS[rank] ?? RANK_CONFIGS.starter).nameIt}`}
