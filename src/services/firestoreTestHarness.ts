@@ -91,7 +91,19 @@ export function setupTransactionDoc(
     txGet,
     txSet,
     txUpdate,
-    getLastRef: () => capturedRefs[capturedRefs.length - 1],
+    getLastRef: () => {
+      for (let i = capturedRefs.length - 1; i >= 0; i -= 1) {
+        const ref = capturedRefs[i];
+        if (
+          typeof ref?.path !== 'string' ||
+          (!ref.path.includes('/players/') &&
+            !ref.path.includes('/masterPrivate/'))
+        ) {
+          return ref;
+        }
+      }
+      return capturedRefs[capturedRefs.length - 1];
+    },
     getLastUpdatePayload: () =>
       txUpdate.mock.calls[txUpdate.mock.calls.length - 1]?.[1] as
         | Record<string, unknown>
