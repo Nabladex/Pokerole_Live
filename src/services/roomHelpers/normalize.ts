@@ -1,4 +1,4 @@
-import { findRankConfig } from '../../engine/rankConfigs';
+import { RANK_CONFIGS, findRankConfig } from '../../engine/rankConfigs';
 import {
   isTrainerAgeGroup,
   isTrainerSkillKey,
@@ -69,6 +69,7 @@ import {
   DEFAULT_MASTER_BATTLE_OPTIONS,
   FORBIDDEN_RECORD_KEYS as DANGEROUS_INVENTORY_KEYS,
   MASTER_REQUEST_KIND_LABEL,
+  NPC_ROSTER_BOUNDS,
   PLAYER_BOUNDS,
   VALID_BATTLE_FORMATS,
   VALID_EXTENDED_REACTION_CHOICES,
@@ -1112,32 +1113,89 @@ export function normalizePcBox(raw: unknown): PokemonInstance[] {
 }
 
 export const MAX_NPC_NOTES_LENGTH = 240;
+const DEFAULT_NPC_NAME = 'PNG';
+const DEFAULT_NPC_TITLE = 'Allenatore';
+
+export function normalizeNpcTrainer(
+  raw: unknown,
+  existingNpc?: NpcTrainer | null,
+): NpcTrainer | null {
+  if (!isPlainObject(raw)) return null;
+
+  const id = typeof raw.id === 'string' ? raw.id.trim() : '';
+  if (!id) return null;
+
+  const rawName = typeof raw.name === 'string' ? raw.name.trim() : '';
+  const name = rawName || DEFAULT_NPC_NAME;
+
+  const rawTitle = typeof raw.title === 'string' ? raw.title.trim() : '';
+  const title = rawTitle || DEFAULT_NPC_TITLE;
+
+  const rank: RankId =
+    typeof raw.rank === 'string' &&
+    Object.prototype.hasOwnProperty.call(RANK_CONFIGS, raw.rank)
+      ? (raw.rank as RankId)
+      : 'standard';
+
+  const sanitizedAvatarUrl = sanitizeImageUrl(raw.avatarUrl, {
+    allowExternalHttps: false,
+    maxDataUrlBytes: MAX_AVATAR_DATA_URL_BYTES,
+  });
+
+  const normalizedNotes =
+    typeof raw.notes === 'string'
+      ? raw.notes.trim().slice(0, MAX_NPC_NOTES_LENGTH)
+      : '';
+
+  const existingTeamById = new Map<string, PokemonInstance>();
+  if (Array.isArray(existingNpc?.team)) {
+    for (const member of existingNpc.team) {
+      if (isPlainObject(member) && typeof member.instanceId === 'string') {
+        existingTeamById.set(member.instanceId, member);
+      }
+    }
+  }
+
+  const team = Array.isArray(raw.team)
+    ? raw.team
+        .filter((member): member is PokemonInstance => isPlainObject(member))
+        .slice(0, NPC_ROSTER_BOUNDS.team)
+        .map((member) => {
+          const existingMember =
+            typeof member.instanceId === 'string'
+              ? existingTeamById.get(member.instanceId)
+              : undefined;
+          if (existingMember) {
+            return clampPokemonCombatVitals(existingMember, member);
+          }
+          const normalizedMember = normalizePokemonInstance(member);
+          return clampPokemonCombatVitals(
+            { ...normalizedMember, currentHp: 0 },
+            normalizedMember,
+          );
+        })
+    : [];
+
+  return {
+    id,
+    name,
+    title,
+    rank,
+    team,
+    ...(sanitizedAvatarUrl ? { avatarUrl: sanitizedAvatarUrl } : {}),
+    ...(normalizedNotes ? { notes: normalizedNotes } : {}),
+  };
+}
 
 export function normalizeNpcRoster(raw: unknown): NpcTrainer[] {
   if (!Array.isArray(raw)) return [];
-  return raw
-    .filter((npc): npc is NpcTrainer => isPlainObject(npc))
-    .map((npc) => {
-      const { avatarUrl: rawAvatarUrl, notes: rawNotes, ...rest } = npc;
-      const sanitizedAvatarUrl = sanitizeImageUrl(rawAvatarUrl, {
-        allowExternalHttps: false,
-        maxDataUrlBytes: MAX_AVATAR_DATA_URL_BYTES,
-      });
-      const normalizedNotes =
-        typeof rawNotes === 'string'
-          ? rawNotes.trim().slice(0, MAX_NPC_NOTES_LENGTH)
-          : '';
-      return {
-        ...rest,
-        ...(sanitizedAvatarUrl ? { avatarUrl: sanitizedAvatarUrl } : {}),
-        ...(normalizedNotes ? { notes: normalizedNotes } : {}),
-        team: Array.isArray(npc.team)
-          ? npc.team
-              .filter((member): member is PokemonInstance => isPlainObject(member))
-              .map(normalizePokemonInstance)
-          : [],
-      };
-    });
+  const normalized: NpcTrainer[] = [];
+  for (const entry of raw) {
+    if (normalized.length >= NPC_ROSTER_BOUNDS.roster) break;
+    const npc = normalizeNpcTrainer(entry);
+    if (npc) normalized.push(npc);
+  }
+  return normalized;
 }
 
 export function createEmptyCampaignJournal(now: number = 0): CampaignJournalState {

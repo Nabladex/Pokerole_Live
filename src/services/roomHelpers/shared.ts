@@ -761,6 +761,11 @@ export const PLAYER_BOUNDS = {
   bond: 5,
 } as const;
 
+export const NPC_ROSTER_BOUNDS = {
+  roster: 100,
+  team: 12,
+} as const;
+
 export const FORBIDDEN_RECORD_KEYS = strSet('__proto__ constructor prototype');
 
 export function isSafeRecordKey(key: string): boolean {

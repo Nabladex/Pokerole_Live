@@ -695,9 +695,9 @@ describe('Atomic combined map + linked sheet transaction', () => {
       expect(db.roomDoc.players['player-1'].team[0].currentHp).toBe(6);
 
       // 2) Document size-limit error leaves both mapState and linked sheet unchanged
-      db.roomDoc.npcRoster = Array.from({ length: 1200 }, (_, i) =>
-        makeNpcTrainer(`npc-pad-${i}`, `Pad NPC ${i}`, [
-          makePokemon(`pad-pk-${i}`, 'X'.repeat(400)),
+      db.roomDoc.npcRoster = Array.from({ length: 10 }, (_, i) =>
+        makeNpcTrainer(`npc-pad-${i}`, `Pad NPC ${i} ${'X'.repeat(110_000)}`, [
+          makePokemon(`pad-pk-${i}`, `Pad Mon ${i}`),
         ]),
       );
       await expect(
@@ -720,11 +720,13 @@ describe('Atomic combined map + linked sheet transaction', () => {
 
       // 3) Image budget limit error leaves both mapState and linked sheet unchanged
       const { roomDoc: freshDoc, mapId: freshMapId } = makeRoomWithLinkedTokens();
-      const hugeDataUrl = `data:image/webp;base64,${'A'.repeat(MAX_ROOM_IMAGES_BYTES + 1024)}`;
+      freshDoc.mapState!.maps[0].backgroundKind = 'image';
+      freshDoc.mapState!.maps[0].imageUrl = `data:image/webp;base64,${'A'.repeat(MAX_ROOM_IMAGES_BYTES - 10_000)}`;
+      const extraAvatar15k = `data:image/webp;base64,${'C'.repeat(15_000)}`;
       const freshDb = createInMemoryRoomDb(freshDoc);
       const oversizedNpc: NpcTrainer = {
         ...freshDoc.npcRoster![0],
-        avatarUrl: hugeDataUrl,
+        avatarUrl: extraAvatar15k,
       };
       await expect(
         patchRoomMapTokenWithSheetTransaction(
