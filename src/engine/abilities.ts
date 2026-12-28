@@ -252,7 +252,7 @@ function getRawEffectiveAbilityId(source?: AbilitySource): string {
   return normalizeAbilityId(source.volatileAbilityId || source.abilityId);
 }
 
-const UNIGNORABLE_BY_MOLD_BREAKER = new Set([
+export const UNIGNORABLE_BY_MOLD_BREAKER = new Set([
   'metalprotezione',
   'fantasmanto',
   'gelofaccia',
@@ -269,7 +269,8 @@ export function isAbilitySuppressedByNeutralizingGas(
   abilityId: string,
   fieldContext?: AbilityFieldContext,
 ): boolean {
-  if (!abilityId || abilityId === 'gas-reagente') return false;
+  const normalized = normalizeAbilityId(abilityId);
+  if (!normalized || normalized === 'gas-reagente') return false;
   const opponents = fieldContext?.opponents;
   if (!opponents || opponents.length === 0) return false;
   return opponents.some((opp) => getRawEffectiveAbilityId(opp) === 'gas-reagente');

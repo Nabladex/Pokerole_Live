@@ -4900,31 +4900,49 @@ const PIVOT_MOVE_IDS = new Set([
 
 const GUARANTEED_FLINCH_MOVE_IDS = new Set(['bruciapelo', 'fake-out']);
 
-const TRAPPING_4_ROUND_MOVE_IDS = new Set([
+export const TRAPPING_4_ROUND_CANONICAL_MOVE_IDS = new Set([
   'turbofuoco',
-  'fire-spin',
   'mulinello',
-  'whirlpool',
   'avvolgibotta',
-  'wrap',
   'legatutto',
-  'bind',
   'sabbiotomba',
-  'sand-tomb',
   'magmaclisma',
-  'magma-storm',
   'tenaglia',
-  'clamp',
-  'infestazione',
-  'infestation',
+  'assillo',
+  'elettrogabbia',
 ]);
 
-const TRAPPING_SCENE_MOVE_IDS = new Set([
+/**
+ * Legacy and English aliases for 4-round trapping moves preserved for backward
+ * compatibility with older saved rooms and unit tests. Canonical dataset IDs
+ * live in `TRAPPING_4_ROUND_CANONICAL_MOVE_IDS`.
+ */
+export const TRAPPING_4_ROUND_LEGACY_ALIASES = new Set([
+  'fire-spin',
+  'whirlpool',
+  'wrap',
+  'bind',
+  'sand-tomb',
+  'magma-storm',
+  'clamp',
+  'infestation',
+  'thunder-cage',
+]);
+
+export const TRAPPING_SCENE_CANONICAL_MOVE_IDS = new Set([
   'malosguardo',
-  'mean-look',
   'blocco',
-  'block',
   'ragnatela',
+]);
+
+/**
+ * Legacy and English aliases for scene-duration trapping moves preserved for
+ * backward compatibility with older saved rooms and unit tests. Canonical
+ * dataset IDs live in `TRAPPING_SCENE_CANONICAL_MOVE_IDS`.
+ */
+export const TRAPPING_SCENE_LEGACY_ALIASES = new Set([
+  'mean-look',
+  'block',
   'spider-web',
 ]);
 
@@ -4993,10 +5011,20 @@ export interface PostMoveEffectsResult {
   eventsIt: string[];
 }
 
-function detectTrappedRoundsFromMove(move: MoveData): number {
+export function detectTrappedRoundsFromMove(move: MoveData): number {
   const id = move.id.trim().toLowerCase();
-  if (TRAPPING_4_ROUND_MOVE_IDS.has(id)) return 4;
-  if (TRAPPING_SCENE_MOVE_IDS.has(id)) return 99;
+  if (
+    TRAPPING_4_ROUND_CANONICAL_MOVE_IDS.has(id) ||
+    TRAPPING_4_ROUND_LEGACY_ALIASES.has(id)
+  ) {
+    return 4;
+  }
+  if (
+    TRAPPING_SCENE_CANONICAL_MOVE_IDS.has(id) ||
+    TRAPPING_SCENE_LEGACY_ALIASES.has(id)
+  ) {
+    return 99;
+  }
   const txt = (move.effectIt ?? '').toLowerCase();
   if (/\bblocca\b/.test(txt)) {
     const match = txt.match(/durata\s+(\d+)\s+round/);
