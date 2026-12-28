@@ -13,9 +13,9 @@ import { createPokemonFromSpecies, getLearnableMovesForRank } from './leveling';
 import { getDisobedienceStatus, type DisobedienceLevel } from './maneuvers';
 import { clampFiniteInt, finiteOr } from './numericGuards';
 import {
-  RANK_CONFIGS,
   calculateDerivedStats,
   getPainPenalization,
+  getRankConfig,
   getRankIndex,
 } from './ranks';
 import { MAX_MEGA_KEYSTONE_CHARGES } from './transformations';
@@ -139,7 +139,7 @@ export function runTrainingSession(
     Number.MAX_SAFE_INTEGER,
     2,
   );
-  const rankCfg = RANK_CONFIGS[pokemon.rank] ?? RANK_CONFIGS.rookie;
+  const rankCfg = getRankConfig(pokemon.rank);
   const statuses = pokemon.statuses ?? [];
   const isParalyzed = statuses.some((s) => s.id === 'paralysis');
   const rawAttr = finiteOr(
@@ -2468,7 +2468,7 @@ export function evaluateMedicineCheck(input: {
   summaryIt: string;
 } {
   const trainer = normalizeTrainer(input.trainer);
-  const rankCfg = RANK_CONFIGS[trainer.rank] ?? RANK_CONFIGS.starter;
+  const rankCfg = getRankConfig(trainer.rank, 'starter');
   const derived = calculateTrainerDerivedStats(
     trainer,
     input.defenseMode ?? 'videogame',

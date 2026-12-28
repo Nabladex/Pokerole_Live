@@ -1,5 +1,5 @@
 import { rollChanceDice, type ChanceRollResult } from './dice';
-import { MAX_COMBAT_STAT, RANK_CONFIGS, calculateDerivedStats } from './ranks';
+import { MAX_COMBAT_STAT, calculateDerivedStats, getRankConfig } from './ranks';
 import type {
   ActiveTransformation,
   BattlefieldState,
@@ -82,7 +82,7 @@ function resolveBattleWideFlag(
  * Trainer Willpower = Insight + 3 (+3 flatStatBonus for Master & Champion).
  */
 export function getTrainerFallbackWill(trainer: Trainer): number {
-  const rankBonus = RANK_CONFIGS[trainer.rank]?.flatStatBonus ?? 0;
+  const rankBonus = getRankConfig(trainer.rank).flatStatBonus;
   return trainer.insight + 3 + rankBonus;
 }
 
@@ -360,13 +360,16 @@ export function getMorphosynchroInfo(
   const selectedChoices = options.synchroChoices ?? {};
 
   // Corebook v3.0 ITA [p. 614]: "I Pokémon disobbedienti non possono usare la Morfosintonia."
+  const pokemonRankCfg = getRankConfig(pokemon.rank);
+  const trainerRankCfg = options.trainerRank
+    ? getRankConfig(options.trainerRank)
+    : undefined;
   const isDisobedient = Boolean(
-    options.trainerRank &&
-      RANK_CONFIGS[pokemon.rank].tier > RANK_CONFIGS[options.trainerRank].tier,
+    trainerRankCfg && pokemonRankCfg.tier > trainerRankCfg.tier,
   );
   if (isDisobedient && !options.allowMasterOverride) {
-    const pokemonRankLabel = RANK_CONFIGS[pokemon.rank].nameIt;
-    const trainerRankLabel = RANK_CONFIGS[options.trainerRank!].nameIt;
+    const pokemonRankLabel = pokemonRankCfg.nameIt;
+    const trainerRankLabel = trainerRankCfg!.nameIt;
     const reasonIt = `Pokémon disobbediente (Rango ${pokemonRankLabel} > Rango Allenatore ${trainerRankLabel}): i Pokémon disobbedienti non possono usare la Morfosintonia [p. 614].`;
     return {
       level: 0,
@@ -384,7 +387,7 @@ export function getMorphosynchroInfo(
 
   const disobedienceWarningIt =
     isDisobedient && options.allowMasterOverride
-      ? `⚠️ Override Master: ${pokemon.nickname} è disobbediente (Rango ${RANK_CONFIGS[pokemon.rank].nameIt} > Rango Allenatore ${RANK_CONFIGS[options.trainerRank!].nameIt}); Morfosintonia consentita a discrezione del Narratore [p. 614].`
+      ? `⚠️ Override Master: ${pokemon.nickname} è disobbediente (Rango ${pokemonRankCfg.nameIt} > Rango Allenatore ${trainerRankCfg!.nameIt}); Morfosintonia consentita a discrezione del Narratore [p. 614].`
       : undefined;
 
   // Preserves existing Happiness/Loyalty dot thresholds (Corebook p. 615 dots are graphic-only)
@@ -607,7 +610,7 @@ export function activateMegaEvolution(
           options.defenseMode ?? 'videogame',
         )
       : undefined;
-    const rankBonus = RANK_CONFIGS[basePokemon.rank]?.flatStatBonus ?? 0;
+    const rankBonus = getRankConfig(basePokemon.rank).flatStatBonus;
     const restoredMaxWill =
       derived?.maxWill ?? basePokemon.attributes.insight + 3 + rankBonus;
     const restoredMaxHp =
@@ -1611,7 +1614,7 @@ export function resolveCombatStatCap(
   const baseCap = options.baseCap ?? MAX_COMBAT_STAT;
   const rankBonus =
     options.attributeLimitBonus ??
-    (options.rank ? (RANK_CONFIGS[options.rank]?.attributeLimitBonus ?? 0) : 0);
+    (options.rank ? getRankConfig(options.rank).attributeLimitBonus : 0);
   return baseCap + rankBonus;
 }
 

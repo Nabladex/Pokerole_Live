@@ -1,6 +1,6 @@
+import { findRankConfig } from './rankConfigs';
 import {
   POKEROLE_NATURES_IT,
-  RANK_CONFIGS,
   RANK_ORDER,
   calculateDerivedStats,
   getNextRank,
@@ -244,7 +244,7 @@ export function rankUpPokemon(
     !options.allowMasterOverride &&
     getRankIndex(nextRank) > getRankIndex(options.trainerRank)
   ) {
-    const trainerCfg = RANK_CONFIGS[options.trainerRank] ?? RANK_CONFIGS.starter;
+    const trainerCfg = getRankConfig(options.trainerRank, 'starter');
     return {
       ok: false,
       errorIt: `Non puoi allenare ${pokemon.nickname} oltre il Rango del suo Allenatore (${trainerCfg.nameIt}): promozione a ${nextCfg.nameIt} bloccata (Corebook pag. 31 / 111; usa Override Master per forzare).`,
@@ -2066,9 +2066,9 @@ export function getEvolutionReadiness(
   }
 
   const pokemonRankLabel =
-    RANK_CONFIGS[pokemon.rank]?.nameIt ?? String(pokemon.rank);
+    findRankConfig(pokemon.rank)?.nameIt ?? String(pokemon.rank);
   const legacyRequiredRankLabel =
-    RANK_CONFIGS[legacyRequiredRank]?.nameIt ?? String(legacyRequiredRank);
+    findRankConfig(legacyRequiredRank)?.nameIt ?? String(legacyRequiredRank);
 
   const reasonIt = meetsTp
     ? `PA sufficienti (${pokemon.trainingPoints}/${requiredTp} PA).`

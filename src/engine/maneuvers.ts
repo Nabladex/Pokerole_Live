@@ -1,5 +1,5 @@
 import { rollChanceDice, rollDicePool, type DiceRollResult } from './dice';
-import { RANK_CONFIGS, calculateDerivedStats } from './ranks';
+import { calculateDerivedStats, getRankConfig } from './ranks';
 import { calculateTrainerDerivedStats, normalizeTrainer } from './trainer';
 import type {
   AttributeOrTraitKey,
@@ -195,7 +195,7 @@ export function rollPokemonManeuver(
 ): ManeuverRollResult {
   const maneuver = NEUTRAL_MANEUVERS[maneuverId];
   const derived = calculateDerivedStats(pokemon, species, defenseMode);
-  const rankCfg = RANK_CONFIGS[pokemon.rank] ?? RANK_CONFIGS.rookie;
+  const rankCfg = getRankConfig(pokemon.rank);
   const safeActionNumber = Math.max(1, Math.floor(options?.actionNumber ?? 1));
   const effectiveRequiredSuccesses = Math.min(
     5,
@@ -342,7 +342,7 @@ export function rollTrainerManeuver(
   const trainer = normalizeTrainer(trainerInput);
   const derived = calculateTrainerDerivedStats(trainer);
   const maneuver = NEUTRAL_MANEUVERS[maneuverId];
-  const rankCfg = RANK_CONFIGS[trainer.rank] ?? RANK_CONFIGS.rookie;
+  const rankCfg = getRankConfig(trainer.rank);
   const safeActionNumber = Math.max(1, Math.floor(options?.actionNumber ?? 1));
   const effectiveRequiredSuccesses = Math.min(
     5,
@@ -485,8 +485,8 @@ export function getDisobedienceStatus(
   pokemon: PokemonInstance,
   trainerRank: RankId,
 ): DisobedienceStatus {
-  const pokemonTier = (RANK_CONFIGS[pokemon.rank] ?? RANK_CONFIGS.rookie).tier;
-  const trainerTier = (RANK_CONFIGS[trainerRank] ?? RANK_CONFIGS.rookie).tier;
+  const pokemonTier = getRankConfig(pokemon.rank).tier;
+  const trainerTier = getRankConfig(trainerRank).tier;
   const rankDiff = pokemonTier - trainerTier;
 
   if (rankDiff <= 0) {

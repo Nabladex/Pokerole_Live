@@ -69,7 +69,7 @@ export function sanitizeTrainerSkills(
       if (
         key === 'throw' ||
         value === undefined ||
-        !Object.prototype.hasOwnProperty.call(TRAINER_SKILL_LABELS_IT, key)
+        !isTrainerSkillKey(key)
       ) {
         continue;
       }
@@ -416,14 +416,40 @@ export function sanitizeOpenPotionUnits(
   return Object.keys(result).length > 0 ? result : undefined;
 }
 
+export function isTrainerAgeGroup(
+  ageGroup: unknown,
+): ageGroup is TrainerAgeGroup {
+  return (
+    typeof ageGroup === 'string' &&
+    Object.prototype.hasOwnProperty.call(TRAINER_AGE_CONFIGS, ageGroup)
+  );
+}
+
+export function getTrainerAgeConfig(
+  ageGroup: unknown,
+  fallback: TrainerAgeGroup = 'teen',
+): TrainerAgeConfig {
+  return isTrainerAgeGroup(ageGroup)
+    ? TRAINER_AGE_CONFIGS[ageGroup]
+    : TRAINER_AGE_CONFIGS[fallback];
+}
+
+export function isTrainerSkillKey(skill: unknown): skill is TrainerSkillKey {
+  return (
+    typeof skill === 'string' &&
+    Object.prototype.hasOwnProperty.call(TRAINER_SKILL_LABELS_IT, skill)
+  );
+}
+
+export function getTrainerSkillLabelIt(skill: unknown): string | undefined {
+  return isTrainerSkillKey(skill) ? TRAINER_SKILL_LABELS_IT[skill] : undefined;
+}
+
 export function normalizeTrainer(raw: Partial<Trainer>): Trainer {
   const rankCfg = getRankConfig(raw.rank);
   const rank: RankId = rankCfg.id;
   const rawAge = raw.ageGroup;
-  const ageGroup: TrainerAgeGroup =
-    typeof rawAge === 'string' && rawAge in TRAINER_AGE_CONFIGS
-      ? (rawAge as TrainerAgeGroup)
-      : 'teen';
+  const ageGroup: TrainerAgeGroup = isTrainerAgeGroup(rawAge) ? rawAge : 'teen';
   const attrCap = getTrainerAttributeCap(rank);
   const clampAttr = (val: unknown, fallback: number): number =>
     clampFinite(val, 1, attrCap, fallback);
