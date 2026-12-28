@@ -190,91 +190,76 @@ export function applyPokemonPatchInRoomDoc(
     };
   };
 
+  const pin = (prev: PokemonInstance): PokemonInstance => ({
+    ...updater(prev),
+    instanceId: prev.instanceId,
+  });
+
+  const patchList = (
+    list: PokemonInstance[],
+    targetId: string,
+  ): { next: PokemonInstance[]; updated: PokemonInstance } | null => {
+    let updated: PokemonInstance | null = null;
+    const next = list.map((p) => {
+      if (p.instanceId !== targetId) return p;
+      updated = pin(p);
+      return updated;
+    });
+    return updated ? { next, updated } : null;
+  };
+
   const safeWildRoster = Array.isArray(roomDoc.wildRoster)
     ? roomDoc.wildRoster
     : [];
+  const safeNpcRoster = Array.isArray(roomDoc.npcRoster)
+    ? roomDoc.npcRoster
+    : [];
+
+  const patchNpcFallback = (targetId: string) => {
+    for (const npc of safeNpcRoster) {
+      const npcMatch = (Array.isArray(npc.team) ? npc.team : []).find(
+        (m) => m.instanceId === targetId,
+      );
+      if (npcMatch) {
+        const patched = pin(npcMatch);
+        return buildWildPatchResult([...safeWildRoster, patched], patched);
+      }
+    }
+    return null;
+  };
 
   const parsed = parseCombatantRef(refId);
   if (parsed && parsed.ownerId !== 'wild') {
     const entry = roomDoc.players?.[parsed.ownerId];
     if (!entry) return null;
     const team = Array.isArray(entry.team) ? entry.team : [];
-    let updatedPokemon: PokemonInstance | null = null;
-    const nextTeam = team.map((p) => {
-      if (p.instanceId !== parsed.instanceId) return p;
-      updatedPokemon = updater(p);
-      return updatedPokemon;
-    });
-    if (!updatedPokemon) return null;
-    return buildPlayerPatchResult(entry, nextTeam, updatedPokemon);
+    const hit = patchList(team, parsed.instanceId);
+    return hit ? buildPlayerPatchResult(entry, hit.next, hit.updated) : null;
   }
 
   if (parsed && parsed.ownerId === 'wild') {
-    let updatedPokemon: PokemonInstance | null = null;
-    const nextWild = safeWildRoster.map((w) => {
-      if (w.instanceId !== parsed.instanceId) return w;
-      updatedPokemon = updater(w);
-      return updatedPokemon;
-    });
-    if (!updatedPokemon) {
-      for (const npc of Array.isArray(roomDoc.npcRoster) ? roomDoc.npcRoster : []) {
-        const npcTeam = Array.isArray(npc.team) ? npc.team : [];
-        const npcMatch = npcTeam.find(
-          (m) => m.instanceId === parsed.instanceId,
-        );
-        if (npcMatch) {
-          const patched = updater(npcMatch);
-          return buildWildPatchResult([...safeWildRoster, patched], patched);
-        }
-      }
-      return null;
-    }
-    return buildWildPatchResult(nextWild, updatedPokemon);
+    const hit = patchList(safeWildRoster, parsed.instanceId);
+    return hit
+      ? buildWildPatchResult(hit.next, hit.updated)
+      : patchNpcFallback(parsed.instanceId);
   }
 
   // Fallback bare instanceId lookup if needed
   for (const entry of Object.values(roomDoc.players ?? {})) {
     const team = Array.isArray(entry.team) ? entry.team : [];
-    const match = team.find((p) => p.instanceId === refId);
-    if (match) {
-      let updatedPokemon: PokemonInstance | null = null;
-      const nextTeam = team.map((p) => {
-        if (p.instanceId !== refId) return p;
-        updatedPokemon = updater(p);
-        return updatedPokemon;
-      });
-      if (!updatedPokemon) return null;
-      return buildPlayerPatchResult(entry, nextTeam, updatedPokemon);
+    const hit = patchList(team, refId);
+    if (hit) {
+      return buildPlayerPatchResult(entry, hit.next, hit.updated);
     }
   }
 
-  const wildMatch = safeWildRoster.find((w) => w.instanceId === refId);
-  if (wildMatch) {
-    let updatedPokemon: PokemonInstance | null = null;
-    const nextWild = safeWildRoster.map((w) => {
-      if (w.instanceId !== refId) return w;
-      updatedPokemon = updater(w);
-      return updatedPokemon;
-    });
-    if (!updatedPokemon) return null;
-    return buildWildPatchResult(nextWild, updatedPokemon);
+  const wildHit = patchList(safeWildRoster, refId);
+  if (wildHit) {
+    return buildWildPatchResult(wildHit.next, wildHit.updated);
   }
 
   // Fallback NPC roster lookup for legacy rooms where a deployed NPC Pokémon is missing from wildRoster
-  const npcTargetId = parsed?.instanceId ?? refId;
-  for (const npc of Array.isArray(roomDoc.npcRoster) ? roomDoc.npcRoster : []) {
-    const npcTeam = Array.isArray(npc.team) ? npc.team : [];
-    const npcMatch = npcTeam.find((m) => m.instanceId === npcTargetId);
-    if (npcMatch) {
-      const updatedPokemon = updater(npcMatch);
-      return buildWildPatchResult(
-        [...safeWildRoster, updatedPokemon],
-        updatedPokemon,
-      );
-    }
-  }
-
-  return null;
+  return patchNpcFallback(parsed?.instanceId ?? refId);
 }
 
 export function normalizeMasterBattleOptions(
@@ -506,6 +491,7 @@ export function clampPokemonCombatVitals(
 
   return normalizePokemonInstance({
     ...next,
+    instanceId: prev.instanceId,
     currentHp: clampedHp,
     currentWill: clampedWill,
   });

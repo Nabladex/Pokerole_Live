@@ -2746,6 +2746,7 @@ export function createLiveRoomRuntimeActions(
                 computedPatch = {
                   ...(nextTarget as unknown as Record<string, unknown>),
                 };
+                delete computedPatch.instanceId;
                 const prevRec = currentTarget as unknown as Record<
                   string,
                   unknown
@@ -2772,6 +2773,7 @@ export function createLiveRoomRuntimeActions(
                 updater as Record<string, unknown>,
                 CLEARABLE_NON_OWNED_COMBAT_SAFE_POKEMON_KEYS,
               );
+              delete computedPatch.instanceId;
             }
             const res = await submitRoomIntent(roomCode, {
               kind: 'arena_patch_pokemon',
