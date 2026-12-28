@@ -39,6 +39,7 @@ import {
   clampPokemonCombatVitals,
   normalizePokemonInstance,
 } from './roomHelpers/normalize';
+import { formatLocalizedTime } from '../i18n/locale';
 import {
   isSafeRecordKey,
   sanitizePlayerLastPatchId,
@@ -3788,7 +3789,7 @@ function buildLogEntry(
 ): CombatLogEntry {
   return {
     id: `log-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
-    timestamp: new Date().toLocaleTimeString('it-IT', {
+    timestamp: formatLocalizedTime(new Date(), {
       hour: '2-digit',
       minute: '2-digit',
       second: '2-digit',

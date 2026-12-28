@@ -563,6 +563,7 @@ export function PlayerArenaShell({
       let defenderChanged = Boolean(res.hitsLanded > 0 && res.updatedDefender);
 
       if (selectedMove.costsWillPoint) {
+        const localizedMoveName = getLocalizedMoveName(selectedMove, lang);
         if (nextAttacker.currentWill > 0) {
           nextAttacker = {
             ...nextAttacker,
@@ -571,11 +572,17 @@ export function PlayerArenaShell({
           attackerChanged = true;
           setWillSpentForRoll(true);
           extraNotes.push(
-            `${nextAttacker.nickname} −1 PV (${selectedMove.nameIt})`,
+            t('playerArena.shell.moveWillSpentNote', {
+              pokemon: nextAttacker.nickname,
+              move: localizedMoveName,
+            }),
           );
         } else {
           extraNotes.push(
-            `⚠️ ${nextAttacker.nickname} ha 0 PV per ${selectedMove.nameIt}`,
+            t('playerArena.shell.moveNoWillNote', {
+              pokemon: nextAttacker.nickname,
+              move: localizedMoveName,
+            }),
           );
         }
       }

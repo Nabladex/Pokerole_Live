@@ -1118,6 +1118,8 @@ export const enMessages: Record<TranslationKey, string> = {
     '🏃 Escape succeeded: Arena cleared and Turn Tracker closed.',
   'playerArena.shell.victoryLog':
     '🏆 Victory! {reason} (+₽{money}, +{tp} TP).',
+  'playerArena.shell.moveWillSpentNote': '{pokemon} −1 Will ({move})',
+  'playerArena.shell.moveNoWillNote': '⚠️ {pokemon} has 0 Will for {move}',
 
   // Player Arena (PR 1: BattlefieldHud & FightMenuPanel)
   'playerArena.hud.emptySlotPrefix': '{label}: no Pokémon. Use',
@@ -1449,6 +1451,40 @@ export const enMessages: Record<TranslationKey, string> = {
   'skillCheck.medicine.applyButton': 'Apply Treatment',
   'skillCheck.medicine.resultTitle': 'Medicine Result ({pool} d6)',
   'skillCheck.medicine.diceLabel': 'Medicine Dice',
+  'skillCheck.medicine.rollPenaltyPain': 'Pain -{count}',
+  'skillCheck.medicine.rollPenaltyConfusion': 'Confusion -{count}',
+  'skillCheck.medicine.rollSummarySuccess':
+    'Medicine ({pool} d6 vs diff. {difficulty}{penalties} → {successes} succ.): treatment succeeded!',
+  'skillCheck.medicine.rollSummaryFail':
+    'Medicine ({pool} d6 vs diff. {difficulty}{penalties} → {successes} succ.): no effect without extra support.',
+  'skillCheck.medicine.lethalStabilizedSuffix':
+    ' (remaining wounds stabilized)',
+  'skillCheck.medicine.overrideHealLockSuffix':
+    ' (Master Override: bypassed heal lock until next day)',
+  'skillCheck.medicine.appliedLethal':
+    '{name}: healed {healed} Lethal Damage via Medicine{stabilized}{override}.',
+  'skillCheck.medicine.appliedStatus':
+    '{name}: status ailment cured via Medicine.',
+  'skillCheck.medicine.appliedHp':
+    '{name}: restored +{hp} HP via Medicine{override}.',
+  'skillCheck.medicine.errorMissingItem':
+    'Item {item} is missing from the inventory.',
+  'skillCheck.medicine.errorInsufficientSuccesses':
+    'Not enough successes to complete the medical treatment.',
+  'skillCheck.medicine.errorNoLethal':
+    '{name} has no Lethal Damage to heal.',
+  'skillCheck.medicine.errorHealLockedLethal':
+    '{name} already used Max Potion or Full Restore today and cannot receive further healing until the next day (Master Override available).',
+  'skillCheck.medicine.errorNoStatus':
+    '{name} has no status ailments to cure.',
+  'skillCheck.medicine.errorNeedsRevive':
+    '{name} is fainted: a Revive is required to revive it.',
+  'skillCheck.medicine.errorHealLockedHp':
+    '{name} already used Max Potion or Full Restore today and cannot recover more HP until the next day (Master Override available).',
+  'skillCheck.medicine.errorAlreadyFullHp':
+    '{name} is already at full HP.',
+  'skillCheck.medicine.errorTreatmentFailed':
+    'Unable to complete medical treatment on {name}.',
 
   // Species Picker
   'speciesPicker.defaultLabel': 'Pokémon Species',

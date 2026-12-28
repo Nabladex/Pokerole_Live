@@ -1,4 +1,5 @@
 import { checkEnvChallengeItemUseBlock } from '../../engine/environment';
+import { formatLocalizedTime } from '../../i18n/locale';
 import {
   applyRewardToTrainerAndTeam,
   applyVitaminToPokemon,
@@ -125,7 +126,7 @@ export function applyVitaminOnPokemon(payload: {
           round: prev.arena.round,
           kind: 'info' as const,
           text: `💊 ${res.messageIt}`,
-          timestamp: new Date().toLocaleTimeString('it-IT', {
+          timestamp: formatLocalizedTime(new Date(), {
             hour: '2-digit',
             minute: '2-digit',
             second: '2-digit',
@@ -232,7 +233,7 @@ export function evolveTeamPokemon(payload: {
           round: prev.arena.round,
           kind: 'info' as const,
           text: `✨ ${messageIt}`,
-          timestamp: new Date().toLocaleTimeString('it-IT', {
+          timestamp: formatLocalizedTime(new Date(), {
             hour: '2-digit',
             minute: '2-digit',
             second: '2-digit',

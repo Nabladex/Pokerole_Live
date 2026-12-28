@@ -69,6 +69,10 @@ import {
   WillShieldIcon,
 } from './icons';
 import { DiceTray } from './DiceTray';
+import {
+  formatMedicineRollSummary,
+  formatMedicineTreatmentFeedback,
+} from './skillCheckMedicineFormat';
 
 export interface SkillCheckPrefill {
   mode?: 'standard' | 'medicine';
@@ -1309,12 +1313,13 @@ export function SkillCheckDialog({
       bonusDice: medicineBonusDice,
       difficulty: medicineDifficulty,
     });
+    const localizedSummary = formatMedicineRollSummary(res, t);
     setMedicineRoll(res);
     setMedicineResultMsg(null);
     if (isLive) {
-      void appendRoomLog('check', res.summaryIt);
+      void appendRoomLog('check', localizedSummary);
     } else {
-      appendCombatLog('check', res.summaryIt);
+      appendCombatLog('check', localizedSummary);
     }
   };
 
@@ -1329,9 +1334,20 @@ export function SkillCheckDialog({
     }
     const successes = medicineRoll?.successes ?? 0;
     const consumedItemId = medicineItemId || undefined;
+    const consumedItemMeta = consumedItemId
+      ? data?.itemsMap[consumedItemId]
+      : undefined;
+    const consumedItemLabel = consumedItemId
+      ? consumedItemMeta
+        ? getLocalizedItemName(consumedItemMeta, lang)
+        : consumedItemId
+      : undefined;
+    const inventoryQty = consumedItemId
+      ? (trainer.inventory?.[consumedItemId] ?? 0)
+      : undefined;
     const allowOverride = isMasterOrLocal && medicineOverride;
     const isReviveItem = consumedItemId
-      ? Boolean(data?.itemsMap[consumedItemId]?.revive)
+      ? Boolean(consumedItemMeta?.revive)
       : undefined;
 
     medicineBusyRef.current = true;
@@ -1347,9 +1363,24 @@ export function SkillCheckDialog({
           allowMasterOverride: allowOverride,
           ...(isReviveItem !== undefined ? { isReviveItem } : {}),
         });
-        setMedicineResultMsg({ ok: res.ok, text: res.summaryIt });
+        const feedbackText = formatMedicineTreatmentFeedback(
+          {
+            ok: res.ok,
+            mode: medicineMode,
+            target: activeMedicineTarget.pokemon,
+            targetMaxHp: activeMedicineTarget.maxHp,
+            successes,
+            consumedItemId,
+            consumedItemLabel,
+            inventoryQty,
+            allowMasterOverride: allowOverride,
+            isReviveItem,
+          },
+          t,
+        );
+        setMedicineResultMsg({ ok: res.ok, text: feedbackText });
         if (res.ok) {
-          appendCombatLog('info', res.summaryIt);
+          appendCombatLog('info', feedbackText);
         }
         return;
       }
@@ -1365,7 +1396,22 @@ export function SkillCheckDialog({
         allowMasterOverride: allowOverride,
         ...(isReviveItem !== undefined ? { isReviveItem } : {}),
       });
-      setMedicineResultMsg({ ok: res.ok, text: res.summaryIt });
+      const feedbackText = formatMedicineTreatmentFeedback(
+        {
+          ok: res.ok,
+          mode: medicineMode,
+          target: activeMedicineTarget.pokemon,
+          targetMaxHp: activeMedicineTarget.maxHp,
+          successes,
+          consumedItemId,
+          consumedItemLabel,
+          inventoryQty,
+          allowMasterOverride: allowOverride,
+          isReviveItem,
+        },
+        t,
+      );
+      setMedicineResultMsg({ ok: res.ok, text: feedbackText });
     } finally {
       medicineBusyRef.current = false;
       setMedicineBusy(false);
@@ -3419,7 +3465,7 @@ export function SkillCheckDialog({
                       label={t('skillCheck.medicine.diceLabel')}
                     />
                     <p className="text-[var(--pr-text-muted)]">
-                      {medicineRoll.summaryIt}
+                      {formatMedicineRollSummary(medicineRoll, t)}
                     </p>
                   </div>
                 )}

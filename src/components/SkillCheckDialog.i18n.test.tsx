@@ -50,6 +50,11 @@ import type {
 } from '../types';
 import { SkillCheckDialog } from './SkillCheckDialog';
 import skillCheckDialogSource from './SkillCheckDialog.tsx?raw';
+import {
+  formatMedicineRollSummary,
+  formatMedicineTreatmentFeedback,
+} from './skillCheckMedicineFormat';
+import { translate } from '../i18n/translate';
 
 function makeSpecies(): PokemonSpecies {
   return {
@@ -213,6 +218,7 @@ describe('SkillCheckDialog i18n (IT + EN)', () => {
     expect(skillCheckDialogSource).not.toContain('TRAINER_ATTR_LABELS_IT');
     expect(skillCheckDialogSource).not.toMatch(/\.localeCompare\([^)]*['"]it/);
     expect(skillCheckDialogSource).not.toContain('meta?.nameIt');
+    expect(skillCheckDialogSource).not.toContain('.summaryIt');
   });
 
   it('renders Standard Trainer mode in Italian and English with localized presets, attributes, skills, and Will controls', () => {
@@ -425,5 +431,169 @@ describe('SkillCheckDialog i18n (IT + EN)', () => {
     expect(idxAntidote).toBeGreaterThan(-1);
     expect(idxPecha).toBeGreaterThan(idxAntidote);
     expect(idxPotion).toBeGreaterThan(idxPecha);
+  });
+
+  it('formats medicine roll summaries and treatment feedback in IT and EN from structured fields without Italian leaks', () => {
+    const tIt = (
+      key: TranslationKey,
+      params?: Record<string, string | number>,
+    ) => translate(key, params, 'it');
+    const tEn = (
+      key: TranslationKey,
+      params?: Record<string, string | number>,
+    ) => translate(key, params, 'en');
+
+    const successRoll = {
+      dicePool: 6,
+      successes: 3,
+      difficulty: 2,
+      succeeded: true,
+      painPenalty: 1,
+      confusionPenalty: 1,
+    };
+    const itRollText = formatMedicineRollSummary(successRoll, tIt);
+    const enRollText = formatMedicineRollSummary(successRoll, tEn);
+    expect(itRollText).toBe(
+      'Medicina (6 d6 vs diff. 2 [Dolore -1, Confusione -1] → 3 succ.): trattamento riuscito!',
+    );
+    expect(enRollText).toBe(
+      'Medicine (6 d6 vs diff. 2 [Pain -1, Confusion -1] → 3 succ.): treatment succeeded!',
+    );
+
+    const failRoll = {
+      dicePool: 4,
+      successes: 0,
+      difficulty: 2,
+      succeeded: false,
+    };
+    expect(formatMedicineRollSummary(failRoll, tEn)).toBe(
+      'Medicine (4 d6 vs diff. 2 → 0 succ.): no effect without extra support.',
+    );
+
+    const injuredPkmn = makePokemon({
+      nickname: 'Sparky',
+      currentHp: 2,
+      lethalDamage: 3,
+      statuses: [{ id: 'burn1', roundsElapsed: 0, treatmentSuccesses: 0 }],
+      healLockedUntilNextDay: true,
+    });
+
+    // Applied HP with Master Override
+    expect(
+      formatMedicineTreatmentFeedback(
+        {
+          ok: true,
+          mode: 'hp',
+          target: injuredPkmn,
+          targetMaxHp: 6,
+          successes: 2,
+          allowMasterOverride: true,
+        },
+        tEn,
+      ),
+    ).toBe(
+      'Sparky: restored +4 HP via Medicine (Master Override: bypassed heal lock until next day).',
+    );
+
+    // Applied Lethal with remaining wounds stabilized
+    expect(
+      formatMedicineTreatmentFeedback(
+        {
+          ok: true,
+          mode: 'lethal',
+          target: injuredPkmn,
+          targetMaxHp: 6,
+          successes: 2,
+          allowMasterOverride: true,
+        },
+        tEn,
+      ),
+    ).toBe(
+      'Sparky: healed 2 Lethal Damage via Medicine (remaining wounds stabilized) (Master Override: bypassed heal lock until next day).',
+    );
+
+    // Applied Status
+    expect(
+      formatMedicineTreatmentFeedback(
+        {
+          ok: true,
+          mode: 'status',
+          target: injuredPkmn,
+          targetMaxHp: 6,
+          successes: 1,
+        },
+        tEn,
+      ),
+    ).toBe('Sparky: status ailment cured via Medicine.');
+
+    // Error paths in EN (no Italian leaks)
+    expect(
+      formatMedicineTreatmentFeedback(
+        {
+          ok: false,
+          mode: 'hp',
+          target: injuredPkmn,
+          targetMaxHp: 6,
+          successes: 0,
+        },
+        tEn,
+      ),
+    ).toBe('Not enough successes to complete the medical treatment.');
+
+    expect(
+      formatMedicineTreatmentFeedback(
+        {
+          ok: false,
+          mode: 'hp',
+          target: injuredPkmn,
+          targetMaxHp: 6,
+          successes: 2,
+          consumedItemId: 'pozione',
+          consumedItemLabel: 'Potion',
+          inventoryQty: 0,
+        },
+        tEn,
+      ),
+    ).toBe('Item Potion is missing from the inventory.');
+
+    expect(
+      formatMedicineTreatmentFeedback(
+        {
+          ok: false,
+          mode: 'hp',
+          target: { ...injuredPkmn, currentHp: 0, healLockedUntilNextDay: false },
+          targetMaxHp: 6,
+          successes: 2,
+        },
+        tEn,
+      ),
+    ).toBe('Sparky is fainted: a Revive is required to revive it.');
+
+    expect(
+      formatMedicineTreatmentFeedback(
+        {
+          ok: false,
+          mode: 'hp',
+          target: injuredPkmn,
+          targetMaxHp: 6,
+          successes: 2,
+        },
+        tEn,
+      ),
+    ).toContain('cannot recover more HP until the next day');
+
+    // Italian parity check
+    expect(
+      formatMedicineTreatmentFeedback(
+        {
+          ok: true,
+          mode: 'hp',
+          target: { ...injuredPkmn, healLockedUntilNextDay: false },
+          targetMaxHp: 6,
+          successes: 2,
+        },
+        tIt,
+      ),
+    ).toBe('Sparky: recuperati +4 PS tramite Medicina.');
   });
 });
