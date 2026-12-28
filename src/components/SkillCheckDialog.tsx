@@ -70,6 +70,14 @@ import {
 } from './icons';
 import { DiceTray } from './DiceTray';
 
+export interface SkillCheckPrefill {
+  mode?: 'standard' | 'medicine';
+  actorKind?: 'trainer' | 'pokemon';
+  pokemonId?: string;
+  attribute?: string;
+  skill?: string;
+}
+
 interface SkillCheckDialogProps {
   open: boolean;
   onClose: () => void;
@@ -81,6 +89,8 @@ interface SkillCheckDialogProps {
   extendedPrefillToken?: number;
   prefillAttribute?: string;
   prefillSkill?: string;
+  prefillActorKind?: 'trainer' | 'pokemon';
+  prefillPokemonId?: string;
 }
 
 function clampInt(
@@ -376,6 +386,50 @@ export function computeStandardPoolPreview(params: {
   );
 }
 
+export function computeOpposedSidePoolPreview(params: {
+  side: Pick<
+    OpposedSideState,
+    | 'source'
+    | 'trainerAttr'
+    | 'trainerSkill'
+    | 'pokemonAttr'
+    | 'pokemonSkill'
+    | 'extraDice'
+    | 'customPool'
+  >;
+  trainer: Trainer;
+  trainerDerived: ReturnType<typeof calculateTrainerDerivedStats>;
+  pokemon: PokemonInstance | null;
+  pokemonDerived: ReturnType<typeof calculateDerivedStats> | null;
+  pokemonSpeciesId?: string;
+}): number {
+  const {
+    side,
+    trainer,
+    trainerDerived,
+    pokemon,
+    pokemonDerived,
+    pokemonSpeciesId,
+  } = params;
+  if (side.source === 'custom') {
+    if (!Number.isFinite(side.customPool)) return 0;
+    return Math.max(0, Math.min(30, Math.trunc(side.customPool)));
+  }
+  return computeStandardPoolPreview({
+    actorKind: side.source,
+    trainer,
+    trainerDerived,
+    trainerAttr: side.trainerAttr,
+    trainerSkill: side.trainerSkill,
+    pokemon,
+    pokemonDerived,
+    pokemonSpeciesId,
+    pokemonAttr: side.pokemonAttr,
+    pokemonSkill: side.pokemonSkill,
+    extraDice: side.extraDice,
+  });
+}
+
 const MASTER_SKILL_CHECK_PRESETS: Record<
   string,
   { attribute: AttributeOrTraitKey; skill?: SkillKey }
@@ -413,9 +467,11 @@ export interface PrefillTokenUpdate {
   attachToExtended: boolean;
   clearExtendedFeedback: boolean;
   selection: PrefillSelection | null;
+  actorKind?: 'trainer' | 'pokemon';
+  pokemonId?: string;
 }
 
-export function resolvePrefillTrainerAttr(raw?: string): TrainerAttrKey {
+function resolvePrefillTrainerAttr(raw?: string): TrainerAttrKey {
   if (!raw) return 'insight';
   const normalized = raw.trim().toLowerCase();
   return TRAINER_ATTR_LIST.includes(normalized as TrainerAttrKey)
@@ -423,7 +479,7 @@ export function resolvePrefillTrainerAttr(raw?: string): TrainerAttrKey {
     : 'insight';
 }
 
-export function resolvePrefillPokemonAttr(raw?: string): AttributeOrTraitKey {
+function resolvePrefillPokemonAttr(raw?: string): AttributeOrTraitKey {
   if (!raw) return 'vitality';
   const normalized = raw.trim().toLowerCase();
   return POKEMON_ATTR_LIST.some((a) => a.key === normalized)
@@ -431,17 +487,24 @@ export function resolvePrefillPokemonAttr(raw?: string): AttributeOrTraitKey {
     : 'vitality';
 }
 
-export function resolvePrefillTrainerSkill(raw?: string): string {
+function resolvePrefillTrainerSkill(raw?: string): string {
   if (!raw) return 'alert';
-  const normalized = raw.trim().toLowerCase();
+  const trimmed = raw.trim();
+  const normalized = trimmed.toLowerCase();
+  if (normalized === 'none') return 'none';
+  if (normalized.startsWith('extra:')) {
+    const extraId = trimmed.slice(6).trim();
+    return extraId ? `extra:${extraId}` : 'alert';
+  }
   return TRAINER_SKILL_SET.has(normalized) ? normalized : 'alert';
 }
 
-export function resolvePrefillPokemonSkill(
+function resolvePrefillPokemonSkill(
   raw?: string,
 ): PokemonSkillKey | 'none' {
   if (!raw) return 'athletic';
   const normalized = raw.trim().toLowerCase();
+  if (normalized === 'none') return 'none';
   return POKEMON_SKILL_SET.has(normalized)
     ? (normalized as PokemonSkillKey)
     : 'athletic';
@@ -464,11 +527,14 @@ export function computePrefillTokenUpdate(params: {
   hasMasterRequest: boolean;
   prefillAttribute?: string;
   prefillSkill?: string;
+  prefillActorKind?: 'trainer' | 'pokemon';
+  prefillPokemonId?: string;
 }): PrefillTokenUpdate {
   const isExtended = params.initialMode === 'extended';
   const shouldApplyPrefill =
     !params.hasMasterRequest &&
     (isExtended || params.initialMode === 'standard');
+  const trimmedPokemonId = params.prefillPokemonId?.trim();
   return {
     dialogView: params.initialMode === 'medicine' ? 'medicine' : 'skill',
     checkMode: 'standard',
@@ -477,6 +543,12 @@ export function computePrefillTokenUpdate(params: {
     selection: shouldApplyPrefill
       ? resolvePrefillSelection(params.prefillAttribute, params.prefillSkill)
       : null,
+    ...(!params.hasMasterRequest && params.prefillActorKind
+      ? { actorKind: params.prefillActorKind }
+      : {}),
+    ...(!params.hasMasterRequest && trimmedPokemonId
+      ? { pokemonId: trimmedPokemonId }
+      : {}),
   };
 }
 
@@ -491,6 +563,8 @@ export function SkillCheckDialog({
   extendedPrefillToken = 0,
   prefillAttribute,
   prefillSkill,
+  prefillActorKind,
+  prefillPokemonId,
 }: SkillCheckDialogProps) {
   const { lang, dataOverlayVersion, t } = useI18n();
   const italianFallbackLangProps = useItalianFallbackLangProps();
@@ -577,10 +651,15 @@ export function SkillCheckDialog({
     initialMode === 'medicine' ? 'medicine' : 'skill',
   );
   const [checkMode, setCheckMode] = useState<'standard' | 'opposed'>('standard');
-  const [actorKind, setActorKind] = useState<'trainer' | 'pokemon'>('trainer');
-  const [selectedPokemonId, setSelectedPokemonId] = useState<string>(
-    team[0]?.instanceId ?? '',
+  const [actorKind, setActorKind] = useState<'trainer' | 'pokemon'>(() =>
+    prefillActorKind === 'pokemon' && team.length > 0 ? 'pokemon' : 'trainer',
   );
+  const [selectedPokemonId, setSelectedPokemonId] = useState<string>(() => {
+    if (prefillPokemonId && team.some((p) => p.instanceId === prefillPokemonId)) {
+      return prefillPokemonId;
+    }
+    return team[0]?.instanceId ?? '';
+  });
   const [trainerAttr, setTrainerAttr] = useState<TrainerAttrKey>(() =>
     resolvePrefillTrainerAttr(prefillAttribute),
   );
@@ -622,6 +701,8 @@ export function SkillCheckDialog({
   const [newExtAttr, setNewExtAttr] = useState<string>('');
   const [newExtSkill, setNewExtSkill] = useState<string>('');
   const [prevExtToken, setPrevExtToken] = useState<number>(extendedPrefillToken);
+  // Medicine guided mode state
+  const [medicineTargetKey, setMedicineTargetKey] = useState<string>('');
 
   if (extendedPrefillToken !== prevExtToken) {
     setPrevExtToken(extendedPrefillToken);
@@ -630,12 +711,25 @@ export function SkillCheckDialog({
       hasMasterRequest: Boolean(masterRequest),
       prefillAttribute,
       prefillSkill,
+      prefillActorKind,
+      prefillPokemonId,
     });
     setDialogView(next.dialogView);
     setCheckMode(next.checkMode);
     setAttachToExtended(next.attachToExtended);
     if (next.clearExtendedFeedback) {
       setExtendedFeedback(null);
+    }
+    if (next.actorKind) {
+      setActorKind(
+        next.actorKind === 'pokemon' && team.length > 0 ? 'pokemon' : 'trainer',
+      );
+    }
+    if (next.pokemonId && team.some((p) => p.instanceId === next.pokemonId)) {
+      setSelectedPokemonId(next.pokemonId);
+    }
+    if (next.dialogView === 'medicine') {
+      setMedicineTargetKey('');
     }
     if (next.selection) {
       setTrainerAttr(next.selection.trainerAttr);
@@ -645,8 +739,6 @@ export function SkillCheckDialog({
     }
   }
 
-  // Medicine guided mode state
-  const [medicineTargetKey, setMedicineTargetKey] = useState<string>('');
   const [medicineMode, setMedicineMode] = useState<'lethal' | 'status' | 'hp'>(
     'hp',
   );
@@ -1127,13 +1219,23 @@ export function SkillCheckDialog({
     });
   }, [isLive, roomPlayers, roomWildRoster, roomPlayerId, isMasterOrLocal, team, data, activeDefenseMode, trainer.name, t]);
 
-  const activeMedicineTarget = useMemo(
-    () =>
-      medicineTargetOptions.find((t) => t.key === medicineTargetKey) ??
-      medicineTargetOptions[0] ??
-      null,
-    [medicineTargetOptions, medicineTargetKey],
-  );
+  const activeMedicineTarget = useMemo(() => {
+    const byKey = medicineTargetOptions.find((t) => t.key === medicineTargetKey);
+    if (byKey) return byKey;
+    if (prefillPokemonId) {
+      const byPrefill = medicineTargetOptions.find(
+        (t) => t.pokemon.instanceId === prefillPokemonId,
+      );
+      if (byPrefill) return byPrefill;
+    }
+    const firstInjured = medicineTargetOptions.find(
+      (t) =>
+        (t.pokemon.lethalDamage ?? 0) > 0 ||
+        (t.pokemon.statuses ?? []).length > 0 ||
+        t.pokemon.currentHp < t.maxHp,
+    );
+    return firstInjured ?? medicineTargetOptions[0] ?? null;
+  }, [medicineTargetOptions, medicineTargetKey, prefillPokemonId]);
 
   const medicineInventoryOptions = useMemo(() => {
     void dataOverlayVersion;
@@ -1541,16 +1643,41 @@ export function SkillCheckDialog({
     }
   };
 
+  const getOpposedSideContext = (side: OpposedSideState) => {
+    const activeOpt =
+      opposedPokemonOptions.find((o) => o.key === side.pokemonKey) ??
+      opposedPokemonOptions[0] ??
+      null;
+    const activeSpecies =
+      activeOpt && data ? data.speciesMap[activeOpt.pokemon.speciesId] : undefined;
+    const activeDerived =
+      activeOpt && activeSpecies
+        ? calculateDerivedStats(activeOpt.pokemon, activeSpecies, activeDefenseMode)
+        : null;
+    const poolPreview = computeOpposedSidePoolPreview({
+      side,
+      trainer,
+      trainerDerived,
+      pokemon: activeOpt?.pokemon ?? null,
+      pokemonDerived: activeDerived,
+      pokemonSpeciesId: activeOpt
+        ? (activeSpecies?.id ?? activeOpt.pokemon.speciesId)
+        : undefined,
+    });
+    return { activeOpt, activeDerived, poolPreview };
+  };
+
+  const sideAContext = getOpposedSideContext(sideA);
+  const sideBContext = getOpposedSideContext(sideB);
+
   const renderOpposedSideCard = (
     title: string,
     prefixId: string,
     side: OpposedSideState,
     setSide: React.Dispatch<React.SetStateAction<OpposedSideState>>,
+    sideCtx: ReturnType<typeof getOpposedSideContext>,
   ) => {
-    const activeOpt =
-      opposedPokemonOptions.find((o) => o.key === side.pokemonKey) ??
-      opposedPokemonOptions[0] ??
-      null;
+    const { activeOpt, activeDerived, poolPreview } = sideCtx;
 
     const isSocialSideAttr =
       side.source === 'trainer'
@@ -1562,9 +1689,14 @@ export function SkillCheckDialog({
     return (
       <div className="pr-panel-inset space-y-2.5 p-3 text-xs">
         <div className="flex flex-wrap items-center justify-between gap-2">
-          <span className="font-display font-bold text-[var(--pr-text)]">
-            {title}
-          </span>
+          <div className="flex items-center gap-1.5">
+            <span className="font-display font-bold text-[var(--pr-text)]">
+              {title}
+            </span>
+            <span className="font-mono-num inline-flex items-center rounded-md border border-[var(--pr-accent-teal)]/40 bg-[var(--pr-surface)] px-1.5 py-0.5 text-[11px] font-bold text-[var(--pr-accent-teal)]">
+              {poolPreview} d6
+            </span>
+          </div>
           <div className="inline-flex rounded-lg border border-[var(--pr-border-strong)] bg-[var(--pr-surface)] p-0.5">
             {(
               [
@@ -1736,11 +1868,18 @@ export function SkillCheckDialog({
                   }
                   className="pr-input px-2 py-1.5 text-xs"
                 >
-                  {POKEMON_ATTR_LIST.map((item) => (
-                    <option key={item.key} value={item.key}>
-                      {getLocalizedAttributeLabel(item.key, lang)}
-                    </option>
-                  ))}
+                  {POKEMON_ATTR_LIST.map((item) => {
+                    const val = getPokemonAttributeRating(
+                      activeOpt?.pokemon ?? null,
+                      item.key,
+                      activeDerived,
+                    );
+                    return (
+                      <option key={item.key} value={item.key}>
+                        {getLocalizedAttributeLabel(item.key, lang)} ({val})
+                      </option>
+                    );
+                  })}
                 </select>
               </div>
               <div>
@@ -2811,12 +2950,14 @@ export function SkillCheckDialog({
                 'opp-a',
                 sideA,
                 setSideA,
+                sideAContext,
               )}
               {renderOpposedSideCard(
                 t('skillCheck.opposed.sideB'),
                 'opp-b',
                 sideB,
                 setSideB,
+                sideBContext,
               )}
             </div>
 
@@ -2851,6 +2992,11 @@ export function SkillCheckDialog({
                     ? t('skillCheck.opposed.rollButtonLive')
                     : t('skillCheck.opposed.rollButton')}
               </span>
+              {!submitting && (
+                <span className="font-mono-num rounded-md border border-white/30 bg-black/25 px-1.5 py-0.5 text-[11px] font-bold text-white">
+                  {sideAContext.poolPreview} d6 vs {sideBContext.poolPreview} d6
+                </span>
+              )}
             </button>
 
             {latestOpposed && (
