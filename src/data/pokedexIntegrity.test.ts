@@ -42,6 +42,52 @@ const REQUIRED_NATIONAL_DEX_NUMBERS: readonly number[] = [
  */
 const ALLOWED_UNREFERENCED_ABILITY_IDS: readonly string[] = ['ondascudo'];
 
+const GOLDEN_STANDARD_MOVES: Readonly<Record<string, readonly string[]>> = {
+  bulbasaur: [
+    'poison-powder',
+    'semebomba',
+    'profumino',
+    'razor-leaf',
+    'sleep-powder',
+    'riduttore',
+  ],
+  charmander: [
+    'dragospiro',
+    'fire-fang',
+    'ferrartigli',
+    'pirolancio',
+    'ira-di-drago',
+    'bite',
+  ],
+  squirtle: [
+    'bubble',
+    'water-pulse',
+    'idrondata',
+    'bite',
+    'protect',
+    'pioggiadanza',
+  ],
+  pikachu: [
+    'doppioteam',
+    'elettrococcola',
+    'fintoattacco',
+    'agilita',
+    'energisfera',
+    'spark',
+    'schianto',
+    'schermoluce',
+  ],
+  eevee: [
+    'altruismo',
+    'bite',
+    'copione',
+    'occhioni-teneri',
+    'comete',
+    'supplica',
+  ],
+  'mega-magearna': ['ferroscudo', 'sonicboom', 'marciainpiu', 'psicoraggio'],
+};
+
 describe('public/data/pokedex.json data and sprite integrity', () => {
   it('assigns authoritative National Dex numbers to all 14 previously collided/headerless species', () => {
     for (const [speciesId, expectedDex] of Object.entries(
@@ -133,5 +179,70 @@ describe('public/data/pokedex.json data and sprite integrity', () => {
     expect(unreferencedAbilities).toEqual(
       [...ALLOWED_UNREFERENCED_ABILITY_IDS].toSorted(),
     );
+  });
+
+  it('includes Standard-rank learnset entries and keeps Champion moves restricted to Champion-suggested species', () => {
+    let standardEntryCount = 0;
+    let speciesWithStandardCount = 0;
+    let championEntryCount = 0;
+    const championSuggestedWithChampionMoves: string[] = [];
+    const invalidChampionAssignments: string[] = [];
+
+    for (const sp of pokedex) {
+      let hasStandard = false;
+      let hasChampion = false;
+      for (const entry of sp.learnset) {
+        if (entry.rank === 'standard') {
+          standardEntryCount += 1;
+          hasStandard = true;
+        } else if (entry.rank === 'champion') {
+          championEntryCount += 1;
+          hasChampion = true;
+          if (sp.suggestedRank !== 'champion') {
+            invalidChampionAssignments.push(`${sp.id}:${entry.moveId}`);
+          }
+        }
+      }
+      if (hasStandard) {
+        speciesWithStandardCount += 1;
+      }
+      if (sp.suggestedRank === 'champion' && hasChampion) {
+        championSuggestedWithChampionMoves.push(sp.id);
+      }
+    }
+
+    expect(standardEntryCount).toBe(5205);
+    expect(speciesWithStandardCount).toBe(1094);
+    expect(invalidChampionAssignments).toEqual([]);
+    expect(championEntryCount).toBe(279);
+    expect(championSuggestedWithChampionMoves).toHaveLength(11);
+  });
+
+  it('assigns expected golden Standard moves and zero Champion moves on key non-Champion species', () => {
+    for (const [speciesId, expectedMoves] of Object.entries(
+      GOLDEN_STANDARD_MOVES,
+    )) {
+      const species = pokedexById.get(speciesId);
+      expect(
+        species,
+        `Expected species "${speciesId}" to exist in pokedex.json`,
+      ).toBeDefined();
+
+      const standardMoves = species!.learnset
+        .filter((entry) => entry.rank === 'standard')
+        .map((entry) => entry.moveId);
+      const championMoves = species!.learnset
+        .filter((entry) => entry.rank === 'champion')
+        .map((entry) => entry.moveId);
+
+      expect(
+        standardMoves,
+        `Expected "${speciesId}" Standard learnset moves to match`,
+      ).toEqual([...expectedMoves]);
+      expect(
+        championMoves,
+        `Expected "${speciesId}" to have no Champion learnset moves`,
+      ).toEqual([]);
+    }
   });
 });
