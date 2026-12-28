@@ -18608,6 +18608,127 @@ describe('Corebook 3.0 Out-of-Combat & Evolution Alignment', () => {
     expect(lowLoyal.loyaltyDelta).toBe(-2);
   });
 
+  it('runDaycareStay & executeManualNewDayTick: tracks cumulative Daycare stay days, resets on exit/withdraw, and guards invalid days', () => {
+    const trainer = normalizeTrainer({ name: 'Misty', inventory: {} });
+    const baseMon = createPokemonFromSpecies(speciesMap.pikachu, 'rookie', movesMap, {
+      nickname: 'DaycarePika',
+    });
+    const startMon: PokemonInstance = {
+      ...baseMon,
+      happiness: 2,
+      loyalty: 4,
+    };
+
+    // Invalid days (0, negative, NaN) return the input Pokemon unchanged
+    for (const badDays of [0, -3, Number.NaN]) {
+      const invalidRes = runDaycareStay(startMon, badDays, () => 0.5);
+      expect(invalidRes.days).toBe(0);
+      expect(invalidRes.updatedPokemon).toBe(startMon);
+    }
+
+    const baseTickOptions = {
+      days: 1,
+      applyLongRest: false,
+      healLethalDamage: false,
+      advanceEggs: false,
+      triggerPickup: false,
+      triggerHoneyGather: false,
+      advanceDaycare: true,
+      consumeRations: false,
+      rechargeKeyStone: false,
+      triggerRegenerator: false,
+    };
+
+    // 5 consecutive 1-day advances: total -1 Loyalty and +1 Happiness
+    let currentTeam: PokemonInstance[] = [startMon];
+    let currentTrainer = trainer;
+    for (let day = 1; day <= 5; day++) {
+      const res = executeManualNewDayTick({
+        trainer: currentTrainer,
+        team: currentTeam,
+        pcBox: [],
+        speciesMap,
+        daycareIds: [startMon.instanceId],
+        options: baseTickOptions,
+        rng: () => 0.5,
+      });
+      currentTrainer = res.trainer;
+      currentTeam = res.team;
+      expect(currentTeam[0].daycareStayDays).toBe(day);
+      expect(currentTeam[0].happiness).toBe(3); // +1 once on day 1 only
+      expect(currentTeam[0].loyalty).toBe(day < 5 ? 4 : 3);
+    }
+
+    // 5 more consecutive 1-day advances (10 cumulative days): total -2 Loyalty, still +1 Happiness
+    for (let day = 6; day <= 10; day++) {
+      const res = executeManualNewDayTick({
+        trainer: currentTrainer,
+        team: currentTeam,
+        pcBox: [],
+        speciesMap,
+        daycareIds: [startMon.instanceId],
+        options: baseTickOptions,
+        rng: () => 0.5,
+      });
+      currentTrainer = res.trainer;
+      currentTeam = res.team;
+      expect(currentTeam[0].daycareStayDays).toBe(day);
+      expect(currentTeam[0].happiness).toBe(3);
+      expect(currentTeam[0].loyalty).toBe(day < 10 ? 3 : 2);
+    }
+
+    // advanceDaycare: false preserves daycareStayDays untouched
+    const pausedRes = executeManualNewDayTick({
+      trainer: currentTrainer,
+      team: currentTeam,
+      pcBox: [],
+      speciesMap,
+      daycareIds: [],
+      options: { ...baseTickOptions, advanceDaycare: false },
+      rng: () => 0.5,
+    });
+    expect(pausedRes.team[0].daycareStayDays).toBe(10);
+
+    // Daycare exit reset: when outside daycareIds and advanceDaycare is true, daycareStayDays is deleted (never undefined)
+    const exitRes = executeManualNewDayTick({
+      trainer: currentTrainer,
+      team: currentTeam,
+      pcBox: [],
+      speciesMap,
+      daycareIds: [],
+      options: baseTickOptions,
+      rng: () => 0.5,
+    });
+    expect('daycareStayDays' in exitRes.team[0]).toBe(false);
+    expect(exitRes.team[0].daycareStayDays).toBeUndefined();
+
+    // Withdrawal reset via runDaycareStay({ resetAfterWithdraw: true }) deletes daycareStayDays so next stay starts at 0
+    const stayed3 = runDaycareStay(
+      { ...startMon, happiness: 2, loyalty: 4 },
+      3,
+      () => 0.5,
+    );
+    expect(stayed3.updatedPokemon.daycareStayDays).toBe(3);
+    expect(stayed3.happinessDelta).toBe(1);
+    expect(stayed3.loyaltyDelta).toBe(0);
+
+    const withdrawn = runDaycareStay(
+      stayed3.updatedPokemon,
+      2,
+      () => 0.5,
+      { resetAfterWithdraw: true },
+    );
+    expect(withdrawn.loyaltyDelta).toBe(-1); // 3 + 2 = 5 cumulative days
+    expect(withdrawn.happinessDelta).toBe(0);
+    expect('daycareStayDays' in withdrawn.updatedPokemon).toBe(false);
+
+    // Future stay starts fresh at 0 days (+1 Happiness again, 0 Loyalty loss for 1 day)
+    const freshStay = runDaycareStay(withdrawn.updatedPokemon, 1, () => 0.5);
+    expect(freshStay.updatedPokemon.daycareStayDays).toBe(1);
+    expect(freshStay.happinessDelta).toBe(1);
+    expect(freshStay.loyaltyDelta).toBe(0);
+  });
+
   it('runCampRest & executeManualNewDayTick: 1 HP/8h, stabilized Lethal 1/16h, unstabilized warning, multi-day WP, 0 Happiness from cibo-pokemon', () => {
     const trainer = normalizeTrainer({
       name: 'Brock',
@@ -21826,7 +21947,27 @@ describe('Direct Coverage for Externally Called Engine Exports', () => {
       vitaminHpBonus: 2,
       vitaminWillBonus: 1,
     };
-    expect(getTotalVitaminsUsed(boosted)).toBe(8);
+    expect(getTotalVitaminsUsed(boosted)).toBe(7);
+
+    // Legacy vitaminHpBonus values divide by VITAMIN_HP_BONUS_AMOUNT (2) with Math.ceil and guard non-finite/negative values
+    expect(getTotalVitaminsUsed({ ...mon, vitaminHpBonus: 0 })).toBe(0);
+    expect(getTotalVitaminsUsed({ ...mon, vitaminHpBonus: 1 })).toBe(1);
+    expect(getTotalVitaminsUsed({ ...mon, vitaminHpBonus: 2 })).toBe(1);
+    expect(getTotalVitaminsUsed({ ...mon, vitaminHpBonus: 3 })).toBe(2);
+    expect(getTotalVitaminsUsed({ ...mon, vitaminHpBonus: 4 })).toBe(2);
+    expect(getTotalVitaminsUsed({ ...mon, vitaminHpBonus: -2 })).toBe(0);
+    expect(getTotalVitaminsUsed({ ...mon, vitaminHpBonus: Number.NaN })).toBe(0);
+
+    // activeVitamins takes precedence over legacy vitaminHpBonus
+    expect(
+      getTotalVitaminsUsed({
+        ...mon,
+        vitaminHpBonus: 4,
+        activeVitamins: [
+          { itemId: 'ps-su', target: 'hp', amount: 2, daysRemaining: 15 },
+        ],
+      }),
+    ).toBe(1);
   });
 
   it('covers parseEvolutionInfo for speed, happiness, item, trade, and final stage', () => {

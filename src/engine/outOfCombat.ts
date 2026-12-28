@@ -609,10 +609,15 @@ export interface DaycareStayResult {
   summaryText: string;
 }
 
+export interface DaycareStayOptions {
+  resetAfterWithdraw?: boolean;
+}
+
 export function runDaycareStay(
   pokemon: PokemonInstance,
   days: number,
   rng: () => number = Math.random,
+  options?: DaycareStayOptions,
 ): DaycareStayResult {
   if (!Number.isFinite(days) || Math.floor(days) <= 0) {
     return {
@@ -626,6 +631,12 @@ export function runDaycareStay(
     };
   }
   const safeDays = Math.min(30, Math.floor(days));
+  const prevDays =
+    typeof pokemon.daycareStayDays === 'number' &&
+    Number.isFinite(pokemon.daycareStayDays)
+      ? Math.max(0, Math.floor(pokemon.daycareStayDays))
+      : 0;
+  const nextDays = prevDays + safeDays;
   const dailyRolls: number[] = [];
   let tpGained = 0;
   for (let i = 0; i < safeDays; i++) {
@@ -633,8 +644,8 @@ export function runDaycareStay(
     dailyRolls.push(d6);
     tpGained += d6;
   }
-  const rawHappinessDelta = 1;
-  const loyaltyLoss = Math.floor(safeDays / 5);
+  const rawHappinessDelta = prevDays === 0 ? 1 : 0;
+  const loyaltyLoss = Math.floor(nextDays / 5) - Math.floor(prevDays / 5);
   const rawLoyaltyDelta = loyaltyLoss > 0 ? -loyaltyLoss : 0;
   const nextHappiness = Math.min(5, Math.max(0, pokemon.happiness + rawHappinessDelta));
   const nextLoyalty = Math.min(5, Math.max(0, pokemon.loyalty + rawLoyaltyDelta));
@@ -647,6 +658,11 @@ export function runDaycareStay(
     happiness: nextHappiness,
     loyalty: nextLoyalty,
   };
+  if (options?.resetAfterWithdraw) {
+    delete updatedPokemon.daycareStayDays;
+  } else {
+    updatedPokemon.daycareStayDays = nextDays;
+  }
 
   return {
     days: safeDays,
@@ -2270,10 +2286,15 @@ export function executeManualNewDayTick(input: {
     }
   }
 
-  if (opts.advanceDaycare && safeDays > 0 && input.daycareIds && input.daycareIds.length > 0) {
-    const daycareSet = new Set(input.daycareIds);
+  if (opts.advanceDaycare && safeDays > 0) {
+    const daycareSet = new Set(input.daycareIds ?? []);
     const applyStay = (p: PokemonInstance): PokemonInstance => {
-      if (!daycareSet.has(p.instanceId)) return p;
+      if (!daycareSet.has(p.instanceId)) {
+        if (!('daycareStayDays' in p)) return p;
+        const nextPokemon: PokemonInstance = { ...p };
+        delete nextPokemon.daycareStayDays;
+        return nextPokemon;
+      }
       const stay = runDaycareStay(p, safeDays, rng);
       daycarePaByPokemonId[p.instanceId] = stay.tpGained;
       summaryLinesIt.push(stay.summaryText);
