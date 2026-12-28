@@ -7447,6 +7447,12 @@ export async function bindRoomPlayerSeatTransaction(
   ok: boolean;
   reason?: string;
 }> {
+  const normalizedTargetPlayerId =
+    typeof targetPlayerId === 'string' ? targetPlayerId.trim() : '';
+  if (!isSafeSubcollectionPlayerId(normalizedTargetPlayerId)) {
+    return { ok: false, reason: 'ID giocatore non valido.' };
+  }
+
   const callerAuthUid = normalizeAuthUid(
     getCurrentAuthUid() ?? (await ensureFirebaseAuth()),
   );
@@ -7474,7 +7480,7 @@ export async function bindRoomPlayerSeatTransaction(
       tx,
       code,
       roomRef: ref,
-      playerIds: [targetPlayerId, ...prefetchedSubPlayerIds],
+      playerIds: [normalizedTargetPlayerId, ...prefetchedSubPlayerIds],
       hydrateAllPlayers: true,
     });
     if (!loaded.exists) {
@@ -7484,20 +7490,25 @@ export async function bindRoomPlayerSeatTransaction(
     const rawRoomDoc = hydrated.rawRoomDoc;
     const roomDoc = hydrated.roomDoc;
     const expectedMasterUid = getExpectedMasterAuthUid(roomDoc);
-    if (expectedMasterUid && expectedMasterUid !== callerAuthUid) {
+    if (!expectedMasterUid || expectedMasterUid !== callerAuthUid) {
       return {
         ok: false,
         reason: 'Azione consentita solo al Master della stanza.',
       };
     }
-    if (expectedMasterUid && normalizedTargetUid === expectedMasterUid) {
+    if (normalizedTargetUid === expectedMasterUid) {
       return {
         ok: false,
         reason: 'Il Master non può associare il proprio UID a un posto giocatore.',
       };
     }
 
-    const target = roomDoc.players?.[targetPlayerId];
+    const playersMap = roomDoc.players;
+    const target =
+      playersMap &&
+      Object.prototype.hasOwnProperty.call(playersMap, normalizedTargetPlayerId)
+        ? playersMap[normalizedTargetPlayerId]
+        : undefined;
     if (!target) {
       return { ok: false, reason: 'Giocatore non trovato nella stanza.' };
     }
@@ -7522,7 +7533,7 @@ export async function bindRoomPlayerSeatTransaction(
 
     const existingSeatForUid = Object.values(roomDoc.players ?? {}).find(
       (entry) =>
-        entry.playerId !== targetPlayerId &&
+        entry.playerId !== normalizedTargetPlayerId &&
         normalizeAuthUid(entry.authUid) === normalizedTargetUid,
     );
     if (existingSeatForUid) {
@@ -7531,20 +7542,20 @@ export async function bindRoomPlayerSeatTransaction(
 
     const now = Date.now();
     const patchId = generatePatchId();
-    const playerRef = getRoomPlayerDocRef(code, targetPlayerId);
+    const playerRef = getRoomPlayerDocRef(code, normalizedTargetPlayerId);
     const existsInRoot = Object.prototype.hasOwnProperty.call(
       rawRoomDoc.players ?? {},
-      targetPlayerId,
+      normalizedTargetPlayerId,
     );
     if (existsInRoot) {
       tx.update(ref, {
-        [`players.${targetPlayerId}.authUid`]: normalizedTargetUid,
-        [`players.${targetPlayerId}.updatedAt`]: now,
-        [`players.${targetPlayerId}.lastPatchId`]: patchId,
+        [`players.${normalizedTargetPlayerId}.authUid`]: normalizedTargetUid,
+        [`players.${normalizedTargetPlayerId}.updatedAt`]: now,
+        [`players.${normalizedTargetPlayerId}.lastPatchId`]: patchId,
         updatedAt: now,
       });
     }
-    if (hydrated.subcollectionPlayerIds.has(targetPlayerId)) {
+    if (hydrated.subcollectionPlayerIds.has(normalizedTargetPlayerId)) {
       tx.update(
         playerRef,
         stripUndefined({
@@ -7915,15 +7926,33 @@ export interface RoomIntentApplyResult {
   alreadySettled?: boolean;
 }
 
+function normalizeSafeRoomIntentId(value: unknown): string | null {
+  if (typeof value !== 'string') return null;
+  const trimmed = value.trim();
+  if (
+    trimmed.length === 0 ||
+    trimmed === '.' ||
+    trimmed === '..' ||
+    trimmed.includes('/')
+  ) {
+    return null;
+  }
+  return trimmed;
+}
+
 export async function deleteRoomIntentDoc(
   roomCode: string,
   intentId: string,
 ): Promise<void> {
+  const safeIntentId = normalizeSafeRoomIntentId(intentId);
+  if (!safeIntentId) {
+    return;
+  }
   if (isMockedFunction(runTransaction) && !isMockedFunction(deleteDoc)) {
     return;
   }
   try {
-    await deleteDoc(getRoomIntentDocRef(roomCode, intentId));
+    await deleteDoc(getRoomIntentDocRef(roomCode, safeIntentId));
   } catch {
     // Ignore cleanup errors if intent was already removed
   }
@@ -7971,8 +8000,8 @@ function parsePendingRoomIntentsFromDocs(
 ): RoomIntentDocument[] {
   const pending: RoomIntentDocument[] = [];
   for (const docSnap of docs) {
-    const id = docSnap?.id;
-    if (typeof id !== 'string' || id.trim().length === 0 || id.includes('/')) {
+    const id = normalizeSafeRoomIntentId(docSnap?.id);
+    if (!id) {
       continue;
     }
     const raw =
@@ -7986,11 +8015,17 @@ function parsePendingRoomIntentsFromDocs(
       typeof raw.playerId === 'string' &&
       typeof raw.authUid === 'string'
     ) {
+      const kind = raw.kind.trim();
+      const playerId = raw.playerId.trim();
+      const authUid = raw.authUid.trim();
+      if (!kind || !playerId || !authUid) {
+        continue;
+      }
       pending.push({
         id,
-        kind: raw.kind as RoomIntentKind,
-        playerId: raw.playerId,
-        authUid: raw.authUid,
+        kind: kind as RoomIntentKind,
+        playerId,
+        authUid,
         status: 'pending',
         payload:
           raw.payload &&
@@ -8381,7 +8416,7 @@ export async function validateAndApplyRoomIntent(
     try {
       const bindRes = await bindRoomPlayerSeatTransaction(
         roomCode,
-        intent.playerId,
+        intentPlayerId,
         intentUid,
         {
           expectedTrainerName: requestedTrainerName,
