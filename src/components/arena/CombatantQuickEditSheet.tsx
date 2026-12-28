@@ -31,7 +31,7 @@ import { replaceCombatantPokemonByMode } from './useArenaDerivedState';
 
 export const QUICK_EDIT_HP_STEPS = [-5, -3, -1, 1, 3, 5] as const;
 
-export const QUICK_EDIT_STAT_KEYS: ReadonlyArray<{
+const QUICK_EDIT_STAT_KEYS: ReadonlyArray<{
   key: keyof StatModifiers;
   shortLabel: string;
   fullLabel: string;
@@ -44,7 +44,7 @@ export const QUICK_EDIT_STAT_KEYS: ReadonlyArray<{
   { key: 'accuracy', shortLabel: 'PREC', fullLabel: 'Precisione' },
 ];
 
-export const QUICK_EDIT_STATUS_OPTIONS: ReadonlyArray<StatusAilmentId> = [
+const QUICK_EDIT_STATUS_OPTIONS: ReadonlyArray<StatusAilmentId> = [
   'burn1',
   'burn2',
   'burn3',

@@ -9,13 +9,9 @@ import {
   setArenaDefender,
 } from '../store/actions/arenaActions';
 import {
-  addCapturedPokemon,
   addCaughtOrObtainedPokemon,
   depositPokemonToPcBox,
-  movePokemonToBox,
-  movePokemonToTeam,
   swapTeamAndPcBox,
-  updatePokemonInBox,
   withdrawPokemonFromPcBox,
 } from '../store/actions/pcBoxActions';
 import {
@@ -76,6 +72,7 @@ import {
   DEFAULT_MASTER_BATTLE_OPTIONS,
   DEFAULT_ROOM_PLAYER_MONEY,
   addCaughtOrObtainedPokemonToLists,
+  updatePokemonInPcBox,
   applyAddEggInRoomDoc,
   applyAddEggToPlayersInRoomDoc,
   applyAdjustEggDaysInRoomDoc,
@@ -640,15 +637,15 @@ describe('Live Room Helpers & Conflict-Free Sync', () => {
 
     // 7th captured Pokémon goes to Box automatically
     const seventh = makeDummyPokemon('caught-7', 'Eevee');
-    const res = addCapturedPokemon(seventh);
-    expect(res.destination).toBe('box');
+    const res = addCaughtOrObtainedPokemon(seventh);
+    expect(res.destination).toBe('sent_to_pc');
     expect(useGameStore.getState().box.some((p) => p.instanceId === 'caught-7')).toBe(true);
 
     // Deposit one from team, withdraw 7th from Box
     const firstId = useGameStore.getState().team[0].instanceId;
-    movePokemonToBox(firstId);
+    depositPokemonToPcBox(firstId);
     expect(useGameStore.getState().team.length).toBe(5);
-    const withdrawn = movePokemonToTeam('caught-7');
+    const withdrawn = withdrawPokemonFromPcBox('caught-7');
     expect(withdrawn.ok).toBe(true);
     expect(useGameStore.getState().team.some((p) => p.instanceId === 'caught-7')).toBe(true);
 
@@ -1141,7 +1138,15 @@ describe('PC Box & MasterBattleOptions (Blocco 2.0-C)', () => {
     ]);
 
     // Update & remove in Box
-    updatePokemonInBox(firstId, { nickname: 'Bulba Box' });
+    useGameStore.setState((state) => {
+      const nextBox = updatePokemonInPcBox(state.box, firstId, {
+        nickname: 'Bulba Box',
+      });
+      return {
+        box: nextBox,
+        trainer: { ...state.trainer, pcBox: nextBox },
+      };
+    });
     expect(useGameStore.getState().box[0].nickname).toBe('Bulba Box');
 
     // Withdraw back to team

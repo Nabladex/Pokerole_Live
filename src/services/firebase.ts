@@ -95,7 +95,7 @@ export async function ensureFirebaseAuth(): Promise<string | null> {
   return pendingAuthPromise;
 }
 
-export const ROOMS_COLLECTION = 'rooms';
+const ROOMS_COLLECTION = 'rooms';
 
 export function getRoomDocRef(roomCode: string): DocumentReference<DocumentData> {
   return doc(getFirebaseDb(), ROOMS_COLLECTION, roomCode);

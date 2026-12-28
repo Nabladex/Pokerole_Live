@@ -374,7 +374,7 @@ function getRoomMapSecretsDocRef(
   );
 }
 
-export function getRoomMapAssetsCollectionRef(
+function getRoomMapAssetsCollectionRef(
   roomCode: string,
 ): CollectionReference<DocumentData> {
   return collection(
@@ -385,7 +385,7 @@ export function getRoomMapAssetsCollectionRef(
   );
 }
 
-export function getRoomMapAssetDocRef(
+function getRoomMapAssetDocRef(
   roomCode: string,
   assetId: string,
 ): DocumentReference<DocumentData> {
@@ -1319,7 +1319,7 @@ export const MASTER_AUTH_MISMATCH_ERROR =
 export const PLAYER_AUTH_MISMATCH_ERROR =
   'Accesso negato: questo profilo allenatore è già associato a un altro dispositivo. Scegli un altro nome oppure chiedi al Master di liberare il posto del giocatore dalla finestra Stanza Live.';
 
-export const SEAT_RECLAIM_PENDING_MASTER_ERROR =
+const SEAT_RECLAIM_PENDING_MASTER_ERROR =
   'Richiesta di recupero del posto inviata al Master. Attendi che il Master sia connesso alla stanza per confermare l’associazione del dispositivo, poi riprova a collegarti.';
 
 export const SEAT_RECLAIM_DUPLICATE_SEAT_ERROR =
@@ -1536,7 +1536,7 @@ export type JoinLiveRoomResult =
       nameConflict: RoomNameConflict;
     };
 
-export const UID_BOUND_PLAYER_ID_PREFIX = 'plr_';
+const UID_BOUND_PLAYER_ID_PREFIX = 'plr_';
 
 export function buildUidBoundPlayerId(authUid: string): string {
   return `${UID_BOUND_PLAYER_ID_PREFIX}${authUid.trim()}`;
