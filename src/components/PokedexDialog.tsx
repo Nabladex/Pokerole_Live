@@ -77,6 +77,120 @@ const POKEMON_TYPES: PokemonType[] = [
   'Fairy',
 ];
 
+export interface PokedexLearnsetCardProps {
+  learnset: PokemonSpecies['learnset'];
+  movesMap: GameData['movesMap'];
+  typeChart: GameData['typeChart'];
+  primaryTypeColor: string;
+  headerInk: string;
+  detailsLoading: boolean;
+  detailsError: string | null;
+  onRetryDetails: () => void;
+}
+
+export function PokedexLearnsetCard({
+  learnset,
+  movesMap,
+  typeChart,
+  primaryTypeColor,
+  headerInk,
+  detailsLoading,
+  detailsError,
+  onRetryDetails,
+}: PokedexLearnsetCardProps) {
+  const { t, lang } = useI18n();
+
+  return (
+    <div className="flex flex-col overflow-hidden rounded-xl border border-[var(--pr-border-strong)] bg-[var(--pr-surface)]">
+      <div
+        className="flex flex-wrap items-center justify-between gap-x-2 gap-y-0.5 px-2.5 py-1.5 text-[10px] font-extrabold uppercase tracking-wider sm:hidden"
+        style={{
+          backgroundColor: primaryTypeColor,
+          color: headerInk,
+        }}
+      >
+        <span>{t('pokedex.learnset.moveName')}</span>
+        <span className="shrink-0">
+          {t('pokedex.learnset.rank')} · {t('pokedex.learnset.type')}
+        </span>
+      </div>
+      <div
+        className="hidden items-center gap-1.5 px-2.5 py-1.5 text-[10px] font-extrabold uppercase tracking-wider sm:grid sm:grid-cols-[112px_74px_1fr]"
+        style={{
+          backgroundColor: primaryTypeColor,
+          color: headerInk,
+        }}
+      >
+        <span>{t('pokedex.learnset.rank')}</span>
+        <span>{t('pokedex.learnset.type')}</span>
+        <span>{t('pokedex.learnset.moveName')}</span>
+      </div>
+      {learnset.length === 0 ? (
+        <div className="p-4 text-center text-xs text-[var(--pr-text-muted)]">
+          {detailsLoading ? (
+            <p>{t('pokedex.learnset.loading')}</p>
+          ) : detailsError ? (
+            <div className="space-y-2">
+              <p>{detailsError}</p>
+              <button
+                type="button"
+                onClick={onRetryDetails}
+                className="pr-btn-secondary px-2.5 py-1 text-[11px]"
+              >
+                {t('shell.retry')}
+              </button>
+            </div>
+          ) : (
+            <p>{t('pokedex.learnset.empty')}</p>
+          )}
+        </div>
+      ) : (
+        <div className="max-h-72 divide-y divide-[var(--pr-border)] overflow-y-auto">
+          {learnset.map((entry, idx) => {
+            const move = movesMap[entry.moveId];
+            return (
+              <div
+                key={`${entry.moveId}-${idx}`}
+                className="flex flex-col gap-1 px-2.5 py-1.5 text-[11px] odd:bg-[var(--pr-surface)] even:bg-[var(--pr-surface-alt)]/55 sm:grid sm:grid-cols-[112px_74px_1fr] sm:items-center sm:gap-1.5"
+              >
+                <div className="order-1 flex min-w-0 items-center gap-1.5 sm:order-3">
+                  {move && (
+                    <MoveCategoryIcon
+                      category={move.category}
+                      size={12}
+                      className="shrink-0"
+                    />
+                  )}
+                  <span className="min-w-0 break-words font-semibold text-[var(--pr-text)] sm:truncate">
+                    {move ? getLocalizedMoveName(move, lang) : entry.moveId}
+                  </span>
+                </div>
+                <div className="order-2 flex flex-wrap items-center gap-1.5 sm:contents">
+                  <div className="min-w-0 sm:order-1">
+                    <RankBadge rank={entry.rank} size="sm" />
+                  </div>
+                  <div className="min-w-0 sm:order-2">
+                    {move ? (
+                      <TypeBadge
+                        type={move.type}
+                        typeChart={typeChart}
+                        size="xs"
+                        showIcon={false}
+                      />
+                    ) : (
+                      <span className="text-[10px] text-[var(--pr-text-subtle)]">—</span>
+                    )}
+                  </div>
+                </div>
+              </div>
+            );
+          })}
+        </div>
+      )}
+    </div>
+  );
+}
+
 interface PokedexDialogProps {
   open: boolean;
   onClose: () => void;
@@ -720,77 +834,19 @@ export function PokedexDialog({
               </div>
 
               {/* Col 3 — Compact Striped Learnset Table */}
-              <div className="flex flex-col overflow-hidden rounded-xl border border-[var(--pr-border-strong)] bg-[var(--pr-surface)]">
-                <div
-                  className="grid grid-cols-[112px_74px_1fr] items-center gap-1.5 px-2.5 py-1.5 text-[10px] font-extrabold uppercase tracking-wider"
-                  style={{
-                    backgroundColor: primaryTypeColor,
-                    color: headerInk,
-                  }}
-                >
-                  <span>{t('pokedex.learnset.rank')}</span>
-                  <span>{t('pokedex.learnset.type')}</span>
-                  <span>{t('pokedex.learnset.moveName')}</span>
-                </div>
-                {activeSpecies.learnset.length === 0 ? (
-                  <div className="p-4 text-center text-xs text-[var(--pr-text-muted)]">
-                    {detailsLoading ? (
-                      <p>{t('pokedex.learnset.loading')}</p>
-                    ) : detailsError ? (
-                      <div className="space-y-2">
-                        <p>{detailsError}</p>
-                        <button
-                          type="button"
-                          onClick={() => {
-                            setDetailsErrorState(null);
-                            setDetailsAttempt((n) => n + 1);
-                          }}
-                          className="pr-btn-secondary px-2.5 py-1 text-[11px]"
-                        >
-                          {t('shell.retry')}
-                        </button>
-                      </div>
-                    ) : (
-                      <p>{t('pokedex.learnset.empty')}</p>
-                    )}
-                  </div>
-                ) : (
-                  <div className="max-h-72 divide-y divide-[var(--pr-border)] overflow-y-auto">
-                    {activeSpecies.learnset.map((entry, idx) => {
-                      const move = data.movesMap[entry.moveId];
-                      return (
-                        <div
-                          key={`${entry.moveId}-${idx}`}
-                          className="grid grid-cols-[112px_74px_1fr] items-center gap-1.5 px-2.5 py-1.5 text-[11px] odd:bg-[var(--pr-surface)] even:bg-[var(--pr-surface-alt)]/55"
-                        >
-                          <div className="min-w-0">
-                            <RankBadge rank={entry.rank} size="sm" />
-                          </div>
-                          <div className="min-w-0">
-                            {move ? (
-                              <TypeBadge type={move.type} typeChart={data.typeChart} size="xs" showIcon={false} />
-                            ) : (
-                              <span className="text-[10px] text-[var(--pr-text-subtle)]">—</span>
-                            )}
-                          </div>
-                          <div className="flex min-w-0 items-center gap-1.5">
-                            {move && (
-                              <MoveCategoryIcon
-                                category={move.category}
-                                size={12}
-                                className="shrink-0"
-                              />
-                            )}
-                            <span className="truncate font-semibold text-[var(--pr-text)]">
-                              {move ? getLocalizedMoveName(move, lang) : entry.moveId}
-                            </span>
-                          </div>
-                        </div>
-                      );
-                    })}
-                  </div>
-                )}
-              </div>
+              <PokedexLearnsetCard
+                learnset={activeSpecies.learnset}
+                movesMap={data.movesMap}
+                typeChart={data.typeChart}
+                primaryTypeColor={primaryTypeColor}
+                headerInk={headerInk}
+                detailsLoading={detailsLoading}
+                detailsError={detailsError}
+                onRetryDetails={() => {
+                  setDetailsErrorState(null);
+                  setDetailsAttempt((n) => n + 1);
+                }}
+              />
             </div>
           </div>
           );
