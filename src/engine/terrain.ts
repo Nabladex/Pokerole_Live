@@ -22,15 +22,28 @@ export const TERRAIN_LABELS_IT: Record<TerrainId, string> = {
 
 export const BASE_TERRAIN_ROUNDS = 4;
 
-export const TERRAIN_MOVE_MAP: Record<string, TerrainId> = {
+export const TERRAIN_CANONICAL_MOVE_MAP: Record<string, TerrainId> = {
   'campo-erboso': 'grassy',
-  'grassy-terrain': 'grassy',
   'campo-elettrico': 'electric',
-  'electric-terrain': 'electric',
   'campo-psichico': 'psychic',
-  'psychic-terrain': 'psychic',
   'campo-nebbioso': 'misty',
+};
+
+/**
+ * Legacy and English aliases for terrain-setting moves preserved for backward
+ * compatibility with older saved rooms and unit tests. Canonical dataset IDs
+ * live in `TERRAIN_CANONICAL_MOVE_MAP`.
+ */
+export const TERRAIN_MOVE_LEGACY_ALIASES: Record<string, TerrainId> = {
+  'grassy-terrain': 'grassy',
+  'electric-terrain': 'electric',
+  'psychic-terrain': 'psychic',
   'misty-terrain': 'misty',
+};
+
+export const TERRAIN_MOVE_MAP: Record<string, TerrainId> = {
+  ...TERRAIN_CANONICAL_MOVE_MAP,
+  ...TERRAIN_MOVE_LEGACY_ALIASES,
 };
 
 /**

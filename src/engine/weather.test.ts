@@ -102,6 +102,9 @@ describe('weather.ts helpers', () => {
 
   describe('detectWeatherFromMove', () => {
     it('detects snow weather from all mapped snow move IDs (case and whitespace insensitive)', () => {
+      expect(detectWeatherFromMove(makeMove({ id: 'vista-innevata' }))).toBe(
+        'snow',
+      );
       expect(detectWeatherFromMove(makeMove({ id: 'nevicata' }))).toBe('snow');
       expect(detectWeatherFromMove(makeMove({ id: 'snowscape' }))).toBe('snow');
       expect(detectWeatherFromMove(makeMove({ id: 'freddura' }))).toBe('snow');
@@ -166,6 +169,14 @@ describe('weather.ts helpers', () => {
           makeMove({
             id: 'custom-snow',
             effectIt: 'Attiva il Meteo Neve per 4 Round.',
+          }),
+        ),
+      ).toBe('snow');
+      expect(
+        detectWeatherFromMove(
+          makeMove({
+            id: 'custom-snow-no-article',
+            effectIt: 'Bersaglia il Campo di Lotta. Attiva Meteo Neve. Durata 4 Round.',
           }),
         ),
       ).toBe('snow');

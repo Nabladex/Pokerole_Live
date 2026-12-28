@@ -798,9 +798,19 @@ describe('Corebook v3.0 Ability Field Context & Round Hooks', () => {
         ).toBe(true);
       }
 
-      // Self-exemption and empty ability ID
+      // Self-exemption (including English alias and whitespace/case variants) and empty ability ID
       expect(
         isAbilitySuppressedByNeutralizingGas('gas-reagente', {
+          opponents: [weezing],
+        }),
+      ).toBe(false);
+      expect(
+        isAbilitySuppressedByNeutralizingGas('neutralizing-gas', {
+          opponents: [weezing],
+        }),
+      ).toBe(false);
+      expect(
+        isAbilitySuppressedByNeutralizingGas('  GAS-REAGENTE  ', {
           opponents: [weezing],
         }),
       ).toBe(false);

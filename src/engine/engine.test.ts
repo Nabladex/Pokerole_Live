@@ -27683,6 +27683,91 @@ describe('Corebook v3.0 ITA: Flinch, Freeze Ice Block WeatherContext, and Multi-
   });
 });
 
+describe('Canonical vs legacy slug alignment (weather, trapping, abilities)', () => {
+  it('infestazione (Population Bomb) does not trap, while assillo and elettrogabbia trap for 4 rounds', () => {
+    const populationBomb = movesMap['infestazione'];
+    const infestation = movesMap['assillo'];
+    const thunderCage = movesMap['elettrogabbia'];
+    expect(populationBomb).toBeDefined();
+    expect(infestation).toBeDefined();
+    expect(thunderCage).toBeDefined();
+
+    expect(combatModule.detectTrappedRoundsFromMove(populationBomb)).toBe(0);
+    expect(combatModule.detectTrappedRoundsFromMove(infestation)).toBe(4);
+    expect(combatModule.detectTrappedRoundsFromMove(thunderCage)).toBe(4);
+
+    // Legacy English aliases remain supported
+    expect(
+      combatModule.detectTrappedRoundsFromMove({
+        ...infestation,
+        id: 'infestation',
+        effectIt: '',
+      }),
+    ).toBe(4);
+    expect(
+      combatModule.detectTrappedRoundsFromMove({
+        ...thunderCage,
+        id: 'thunder-cage',
+        effectIt: '',
+      }),
+    ).toBe(4);
+
+    const attacker = createPokemonFromSpecies(
+      speciesMap.pikachu,
+      'starter',
+      movesMap,
+    );
+    const defender = createPokemonFromSpecies(
+      speciesMap.onix,
+      'starter',
+      movesMap,
+    );
+
+    const popBombRes = resolvePostMoveEffects({
+      move: populationBomb,
+      damageDealt: 2,
+      attacker,
+      defender,
+    });
+    expect(popBombRes.applyTrappedRoundsToDefender).toBe(0);
+
+    const assilloRes = resolvePostMoveEffects({
+      move: infestation,
+      damageDealt: 2,
+      attacker,
+      defender,
+    });
+    expect(assilloRes.applyTrappedRoundsToDefender).toBe(4);
+
+    const elettrogabbiaRes = resolvePostMoveEffects({
+      move: thunderCage,
+      damageDealt: 2,
+      attacker,
+      defender,
+    });
+    expect(elettrogabbiaRes.applyTrappedRoundsToDefender).toBe(4);
+  });
+
+  it('vista-innevata (Snowscape) activates Snow weather in resolvePostMoveEffects', () => {
+    const snowscape = movesMap['vista-innevata'];
+    expect(snowscape).toBeDefined();
+    expect(weatherModule.detectWeatherFromMove(snowscape)).toBe('snow');
+
+    const attacker = createPokemonFromSpecies(
+      speciesMap.pikachu,
+      'starter',
+      movesMap,
+    );
+    const res = resolvePostMoveEffects({
+      move: snowscape,
+      damageDealt: 0,
+      attacker,
+    });
+    expect(res.nextWeather).toBe('snow');
+    expect(res.weatherRounds).toBe(4);
+  });
+});
+
 
 
 

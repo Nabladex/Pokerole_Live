@@ -1,12 +1,22 @@
 import { describe, expect, it } from 'vitest';
+import abilitiesJson from '../../public/data/abilities.json';
 import itemsJson from '../../public/data/items.json';
 import movesJson from '../../public/data/moves.json';
-import type { ItemData, MoveData } from '../types';
+import type { AbilityData, ItemData, MoveData } from '../types';
 import {
   SAFETY_GOGGLES_LEGACY_ALIASES,
   SAFETY_GOGGLES_SLUGS,
+  UNIGNORABLE_BY_MOLD_BREAKER,
   isImmuneToPowderMove,
+  normalizeAbilityId,
 } from './abilities';
+import {
+  TRAPPING_4_ROUND_CANONICAL_MOVE_IDS,
+  TRAPPING_4_ROUND_LEGACY_ALIASES,
+  TRAPPING_SCENE_CANONICAL_MOVE_IDS,
+  TRAPPING_SCENE_LEGACY_ALIASES,
+  detectTrappedRoundsFromMove,
+} from './combat';
 import {
   CHOICE_ITEM_IDS,
   CHOICE_ITEM_LEGACY_ALIASES,
@@ -30,12 +40,27 @@ import {
   getEffectiveMoveFlags,
   getMoveFormulaSpec,
 } from './moveFormulas';
+import {
+  TERRAIN_CANONICAL_MOVE_MAP,
+  TERRAIN_MOVE_LEGACY_ALIASES,
+  TERRAIN_MOVE_MAP,
+} from './terrain';
+import {
+  WEATHER_CANONICAL_MOVE_MAP,
+  WEATHER_MOVE_LEGACY_ALIASES,
+  WEATHER_MOVE_MAP,
+  detectWeatherFromMove,
+} from './weather';
 
+const canonicalAbilities = abilitiesJson as AbilityData[];
 const canonicalMoves = movesJson as MoveData[];
 const canonicalItems = itemsJson as ItemData[];
 
 const moveIdSet = new Set(canonicalMoves.map((move) => move.id));
 const itemIdSet = new Set(canonicalItems.map((item) => item.id));
+const normalizedAbilityIdSet = new Set(
+  canonicalAbilities.map((ability) => normalizeAbilityId(ability.id)),
+);
 
 /**
  * Exhaustive key registry for `ItemData` (`src/types/data.ts`).
@@ -89,12 +114,79 @@ function findMissingIds(
 }
 
 describe('Dataset integrity — engine canonical slugs vs public/data/*.json', () => {
-  it('resolves every canonical move slug in fallback and formula sets against public/data/moves.json', () => {
+  it('resolves every canonical move slug in fallback, formula, weather, terrain, and trapping sets against public/data/moves.json', () => {
     expect(findMissingIds(SOUND_FALLBACK_IDS, moveIdSet)).toEqual([]);
     expect(findMissingIds(PUNCH_FALLBACK_IDS, moveIdSet)).toEqual([]);
     expect(findMissingIds(BULLET_FALLBACK_IDS, moveIdSet)).toEqual([]);
     expect(findMissingIds(WIND_FALLBACK_IDS, moveIdSet)).toEqual([]);
     expect(findMissingIds(MOVE_FORMULA_CANONICAL_IDS, moveIdSet)).toEqual([]);
+    expect(
+      findMissingIds(new Set(Object.keys(WEATHER_CANONICAL_MOVE_MAP)), moveIdSet),
+    ).toEqual([]);
+    expect(
+      findMissingIds(new Set(Object.keys(TERRAIN_CANONICAL_MOVE_MAP)), moveIdSet),
+    ).toEqual([]);
+    expect(findMissingIds(TRAPPING_4_ROUND_CANONICAL_MOVE_IDS, moveIdSet)).toEqual(
+      [],
+    );
+    expect(findMissingIds(TRAPPING_SCENE_CANONICAL_MOVE_IDS, moveIdSet)).toEqual(
+      [],
+    );
+  });
+
+  it('resolves every entry in UNIGNORABLE_BY_MOLD_BREAKER against public/data/abilities.json (via normalizeAbilityId)', () => {
+    expect(
+      findMissingIds(UNIGNORABLE_BY_MOLD_BREAKER, normalizedAbilityIdSet),
+    ).toEqual([]);
+  });
+
+  it('covers all 6 weather moves from public/data/moves.json in WEATHER_CANONICAL_MOVE_MAP', () => {
+    const datasetWeatherMoves = canonicalMoves.filter((move) =>
+      /attiva (?:il )?meteo/i.test(move.effectIt ?? ''),
+    );
+    const datasetWeatherIds = datasetWeatherMoves.map((move) => move.id).sort();
+
+    expect(datasetWeatherIds.length).toBe(6);
+    expect(Object.keys(WEATHER_CANONICAL_MOVE_MAP).sort()).toEqual(
+      datasetWeatherIds,
+    );
+
+    for (const move of datasetWeatherMoves) {
+      expect(
+        detectWeatherFromMove(move),
+        `detectWeatherFromMove(${move.id})`,
+      ).toBe(WEATHER_CANONICAL_MOVE_MAP[move.id]);
+    }
+  });
+
+  it('covers all 9 4-round trapping moves from public/data/moves.json and excludes infestazione (Population Bomb)', () => {
+    const dataset4RoundTrappingMoves = canonicalMoves.filter((move) => {
+      const txt = (move.effectIt ?? '').toLowerCase();
+      return /\bblocca\b/.test(txt) && txt.includes('durata 4 round');
+    });
+    const dataset4RoundTrappingIds = dataset4RoundTrappingMoves
+      .map((move) => move.id)
+      .sort();
+
+    expect(dataset4RoundTrappingIds.length).toBe(9);
+    expect([...TRAPPING_4_ROUND_CANONICAL_MOVE_IDS].sort()).toEqual(
+      dataset4RoundTrappingIds,
+    );
+
+    for (const move of dataset4RoundTrappingMoves) {
+      expect(
+        detectTrappedRoundsFromMove(move),
+        `detectTrappedRoundsFromMove(${move.id})`,
+      ).toBe(4);
+    }
+
+    const populationBomb = canonicalMoves.find(
+      (move) => move.id === 'infestazione',
+    );
+    expect(populationBomb).toBeDefined();
+    expect(TRAPPING_4_ROUND_CANONICAL_MOVE_IDS.has('infestazione')).toBe(false);
+    expect(TRAPPING_4_ROUND_LEGACY_ALIASES.has('infestazione')).toBe(false);
+    expect(detectTrappedRoundsFromMove(populationBomb!)).toBe(0);
   });
 
   it('covers all 33 isSound moves from public/data/moves.json in SOUND_FALLBACK_IDS', () => {
@@ -175,7 +267,62 @@ describe('Dataset integrity — engine canonical slugs vs public/data/*.json', (
       [...HELD_ITEM_LEGACY_ALIASES].filter((id) => itemIdSet.has(id)),
     ).toEqual([]);
 
+    // Disjointness of weather, terrain, and trapping legacy aliases from both
+    // their canonical tables and unrelated canonical move IDs in moves.json
+    const weatherLegacyKeys = Object.keys(WEATHER_MOVE_LEGACY_ALIASES);
+    expect(
+      weatherLegacyKeys.filter((id) => id in WEATHER_CANONICAL_MOVE_MAP),
+    ).toEqual([]);
+    expect(weatherLegacyKeys.filter((id) => moveIdSet.has(id))).toEqual([]);
+
+    const terrainLegacyKeys = Object.keys(TERRAIN_MOVE_LEGACY_ALIASES);
+    expect(
+      terrainLegacyKeys.filter((id) => id in TERRAIN_CANONICAL_MOVE_MAP),
+    ).toEqual([]);
+    expect(terrainLegacyKeys.filter((id) => moveIdSet.has(id))).toEqual([]);
+
+    expect(
+      [...TRAPPING_4_ROUND_LEGACY_ALIASES].filter((id) =>
+        TRAPPING_4_ROUND_CANONICAL_MOVE_IDS.has(id),
+      ),
+    ).toEqual([]);
+    expect(
+      [...TRAPPING_4_ROUND_LEGACY_ALIASES].filter((id) => moveIdSet.has(id)),
+    ).toEqual([]);
+
+    expect(
+      [...TRAPPING_SCENE_LEGACY_ALIASES].filter((id) =>
+        TRAPPING_SCENE_CANONICAL_MOVE_IDS.has(id),
+      ),
+    ).toEqual([]);
+    expect(
+      [...TRAPPING_SCENE_LEGACY_ALIASES].filter((id) => moveIdSet.has(id)),
+    ).toEqual([]);
+
     // Backward-compatible runtime matching
+    for (const [alias, expectedWeather] of Object.entries(
+      WEATHER_MOVE_LEGACY_ALIASES,
+    )) {
+      expect(WEATHER_MOVE_MAP[alias]).toBe(expectedWeather);
+      expect(
+        detectWeatherFromMove({ id: alias, effectIt: '' } as MoveData),
+      ).toBe(expectedWeather);
+    }
+    for (const [alias, expectedTerrain] of Object.entries(
+      TERRAIN_MOVE_LEGACY_ALIASES,
+    )) {
+      expect(TERRAIN_MOVE_MAP[alias]).toBe(expectedTerrain);
+    }
+    for (const alias of TRAPPING_4_ROUND_LEGACY_ALIASES) {
+      expect(
+        detectTrappedRoundsFromMove({ id: alias, effectIt: '' } as MoveData),
+      ).toBe(4);
+    }
+    for (const alias of TRAPPING_SCENE_LEGACY_ALIASES) {
+      expect(
+        detectTrappedRoundsFromMove({ id: alias, effectIt: '' } as MoveData),
+      ).toBe(99);
+    }
     for (const alias of HELD_ITEM_LEGACY_ALIASES) {
       expect(HELD_ITEM_EFFECTS[alias], `missing legacy alias ${alias}`).toBeDefined();
       expect(getHeldItemEffect(alias), `getHeldItemEffect(${alias})`).toBeDefined();

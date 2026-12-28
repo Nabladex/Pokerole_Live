@@ -34,19 +34,33 @@ export const FREEZE_ICE_BLOCK_DEFENSE = 2;
 export const SNOW_FREEZE_ICE_BLOCK_MAX_HP = 7;
 export const SNOW_FREEZE_ICE_BLOCK_DEFENSE = 3;
 
-export const WEATHER_MOVE_MAP: Record<string, WeatherId> = {
+export const WEATHER_CANONICAL_MOVE_MAP: Record<string, WeatherId> = {
   pioggiadanza: 'rain',
-  'rain-dance': 'rain',
   giornodisole: 'sunny',
-  'sunny-day': 'sunny',
   terrempesta: 'sandstorm',
-  sandstorm: 'sandstorm',
   grandine: 'hail',
+  'vista-innevata': 'snow',
+  freddura: 'snow',
+};
+
+/**
+ * Legacy and English aliases for weather-setting moves preserved for backward
+ * compatibility with older saved rooms and unit tests. Canonical dataset IDs
+ * live in `WEATHER_CANONICAL_MOVE_MAP`.
+ */
+export const WEATHER_MOVE_LEGACY_ALIASES: Record<string, WeatherId> = {
+  'rain-dance': 'rain',
+  'sunny-day': 'sunny',
+  sandstorm: 'sandstorm',
   hail: 'hail',
   nevicata: 'snow',
   snowscape: 'snow',
-  freddura: 'snow',
   'chilly-reception': 'snow',
+};
+
+export const WEATHER_MOVE_MAP: Record<string, WeatherId> = {
+  ...WEATHER_CANONICAL_MOVE_MAP,
+  ...WEATHER_MOVE_LEGACY_ALIASES,
 };
 
 export function isSunnyWeather(weather?: WeatherId): boolean {
@@ -308,7 +322,7 @@ export function detectWeatherFromMove(move: MoveData): WeatherId | null {
   if (txt.includes('attiva il meteo pioggia')) return 'rain';
   if (txt.includes('attiva il meteo sole')) return 'sunny';
   if (txt.includes('attiva il meteo tempesta di sabbia')) return 'sandstorm';
-  if (txt.includes('attiva il meteo neve')) return 'snow';
+  if (txt.includes('attiva il meteo neve') || txt.includes('attiva meteo neve')) return 'snow';
   if (txt.includes('attiva il meteo bufera')) return 'hail';
   return null;
 }
