@@ -381,6 +381,50 @@ describe('i18n core', () => {
         ),
       ).toBe('Pokédollari di Red impostati a ₽1.500.');
     });
+
+    it('translates team.shell.*, team.controller.*, team.skills.group.*, and team.helpers.* keys in IT and EN with interpolation', () => {
+      setEnMessagesForTests(enMessages);
+      const teamShellKeys = Object.keys(itMessages).filter(
+        (k) =>
+          k.startsWith('team.shell.') ||
+          k.startsWith('team.controller.') ||
+          k.startsWith('team.skills.group.') ||
+          k.startsWith('team.helpers.'),
+      ) as Array<keyof typeof itMessages>;
+      expect(teamShellKeys.length).toBeGreaterThanOrEqual(65);
+      for (const key of teamShellKeys) {
+        expect(itMessages[key].trim().length).toBeGreaterThan(0);
+        expect(enMessages[key].trim().length).toBeGreaterThan(0);
+      }
+      expect(
+        translate('team.shell.addFromPokedexButton', { count: 3 }, 'en'),
+      ).toBe('Add from Pokédex (3/6)');
+      expect(
+        translate('team.shell.addFromPokedexButton', { count: 3 }, 'it'),
+      ).toBe('Aggiungi dal Pokédex (3/6)');
+      expect(
+        translate(
+          'team.controller.statusApplied',
+          {
+            status: 'Paralysis',
+            override: ' (Master Override)',
+            damage: '',
+          },
+          'en',
+        ),
+      ).toBe('Applied Paralysis (Master Override).');
+      expect(
+        translate(
+          'team.controller.statusApplied',
+          {
+            status: 'Paralisi',
+            override: ' (Override Master)',
+            damage: '',
+          },
+          'it',
+        ),
+      ).toBe('Applicato Paralisi (Override Master).');
+    });
   });
 
   describe('locale helpers', () => {

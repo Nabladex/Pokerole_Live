@@ -121,14 +121,6 @@ describe('Italian fallback lang helper and hook', () => {
       render: () => string;
     }> = [
       {
-        name: 'TeamTab',
-        expectedTag: 'div',
-        render: () =>
-          renderToStaticMarkup(
-            createElement(TeamTab, { data: MINIMAL_GAME_DATA }),
-          ),
-      },
-      {
         name: 'ArenaTab (idle branch)',
         expectedTag: 'div',
         render: () =>
@@ -203,6 +195,22 @@ describe('Italian fallback lang helper and hook', () => {
         expect(itRoot).not.toMatch(/\blang=/);
       });
     }
+
+    it('TeamTab omits lang on its localized root and scopes lang="it" to unmigrated sub-tabs in "en"', () => {
+      setLanguage('en');
+      const enHtml = renderToStaticMarkup(
+        createElement(TeamTab, { data: MINIMAL_GAME_DATA }),
+      );
+      expect(extractRootOpenTag(enHtml)).not.toMatch(/\blang=/);
+      expect(enHtml).toContain('<div lang="it" class="space-y-6">');
+
+      setLanguage('it');
+      const itHtml = renderToStaticMarkup(
+        createElement(TeamTab, { data: MINIMAL_GAME_DATA }),
+      );
+      expect(extractRootOpenTag(itHtml)).not.toMatch(/\blang=/);
+      expect(itHtml).not.toContain('lang="it"');
+    });
 
     it('ArenaTab loading Suspense fallback <output> emits lang="it" in "en" and omits lang in "it"', () => {
       useGameStore.setState({

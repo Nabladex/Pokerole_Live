@@ -4,6 +4,7 @@ import { renderToStaticMarkup } from 'react-dom/server';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { normalizeTrainer } from '../../engine';
 import type { GameData } from '../../hooks/useGameData';
+import { resetLanguageStoreForTests, setLanguage } from '../../i18n';
 import { useGameStore } from '../../store/useGameStore';
 import { useRoomStore } from '../../store/useRoomStore';
 import type {
@@ -460,6 +461,7 @@ describe('useTeamTabController evolveError lifecycle', () => {
   let harness: ReturnType<typeof mountControllerHarness> | null = null;
 
   beforeEach(() => {
+    setLanguage('it');
     useGameStore.setState({
       ...initialGameState,
       team: [
@@ -485,6 +487,7 @@ describe('useTeamTabController evolveError lifecycle', () => {
   afterEach(() => {
     harness?.unmount();
     harness = null;
+    resetLanguageStoreForTests();
     useGameStore.setState(initialGameState);
     useRoomStore.setState(initialRoomState);
   });

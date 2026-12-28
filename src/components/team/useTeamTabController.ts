@@ -10,7 +10,6 @@ import {
 import { useModalDialog } from '../ui/useModalDialog';
 import {
   RANK_CONFIGS,
-  STATUS_LABELS_IT,
   calculateDerivedStats,
   createPokemonFromSpecies,
   findEvolutionCandidates,
@@ -44,6 +43,17 @@ import {
   useSpeciesDetailsVersion,
   type GameData,
 } from '../../hooks/useGameData';
+import {
+  compareLocalizedText,
+  getEnDataOverlay,
+  getLocalizedItemName,
+  getLocalizedMoveName,
+  getLocalizedRankLabel,
+  getLocalizedSpeciesName,
+  getLocalizedStatusLabel,
+  getLocalizedTypeLabel,
+  useI18n,
+} from '../../i18n';
 import { parseCombatantRef } from '../../services/roomHelpers';
 import {
   depositPokemonToPcBox,
@@ -83,6 +93,11 @@ import {
 } from './moveFilterHelpers';
 
 export function useTeamTabController(data: GameData) {
+  const { lang, dataOverlayVersion, t } = useI18n();
+  const enOverlay = useMemo(() => {
+    void dataOverlayVersion;
+    return getEnDataOverlay();
+  }, [dataOverlayVersion]);
   const team = useGameStore((s) => s.team);
   const box = useGameStore((s) => s.box);
   const arena = useGameStore((s) => s.arena);
@@ -731,7 +746,7 @@ export function useTeamTabController(data: GameData) {
     });
     const res = addPokemonToTeam(created);
     if (!res.ok) {
-      setStatusFeedback(res.reason ?? 'Squadra al completo.');
+      setStatusFeedback(res.reason ?? t('team.controller.teamFull'));
     } else {
       setRankUpBanner(null);
       setAddModalOpen(false);
@@ -742,6 +757,13 @@ export function useTeamTabController(data: GameData) {
     if (centerBusy) return;
     const effectiveCenterMasterOverride =
       isMasterControl && centerMasterOverride;
+    const centerSuffixes = [
+      centerIncludePcBox ? t('team.controller.centerSuffixPcBox') : '',
+      centerRechargeKeyStone ? t('team.controller.centerSuffixKeyStone') : '',
+      effectiveCenterMasterOverride
+        ? t('team.controller.centerSuffixMasterOverride')
+        : '',
+    ].join('');
     if (isLive) {
       if (!roomPlayerId) return;
       setCenterBusy(true);
@@ -755,7 +777,10 @@ export function useTeamTabController(data: GameData) {
         if (res) {
           const warnings = res.warningsIt ?? [];
           const hasWarnings = warnings.length > 0;
-          const msg = `🏥 Centro Pokémon: ${res.totalHealedCount} Pokémon curati al 100% (PS, PV, stati e Danni Letali azzerati)${centerIncludePcBox ? ' · incluso Box PC' : ''}${centerRechargeKeyStone ? ' · Pietrachiave 10/10' : ''}${effectiveCenterMasterOverride ? ' · Override Master' : ''}.`;
+          const msg = t('team.controller.centerLiveSuccess', {
+            count: res.totalHealedCount,
+            suffixes: centerSuffixes,
+          });
           setCenterNotice({
             ok: true,
             tone: hasWarnings ? 'warning' : 'ok',
@@ -769,7 +794,7 @@ export function useTeamTabController(data: GameData) {
           setCenterNotice({
             ok: false,
             tone: 'error',
-            text: 'Impossibile completare la cura al Centro Pokémon.',
+            text: t('team.controller.centerHealFailed'),
           });
         }
       } finally {
@@ -784,7 +809,13 @@ export function useTeamTabController(data: GameData) {
       });
       const warnings = res.warningsIt ?? [];
       const hasWarnings = warnings.length > 0;
-      const msg = `🏥 ${res.summaryIt}`;
+      const msg =
+        lang === 'en'
+          ? t('team.controller.centerLiveSuccess', {
+              count: res.healedCount,
+              suffixes: centerSuffixes,
+            })
+          : `🏥 ${res.summaryIt}`;
       setCenterNotice({
         ok: true,
         tone: hasWarnings ? 'warning' : 'ok',
@@ -807,7 +838,7 @@ export function useTeamTabController(data: GameData) {
     if (isPokedexAddLocked) {
       setEggNotice({
         ok: false,
-        text: '🔒 Aggiunta manuale di uova bloccata dal Master in questa Stanza Live.',
+        text: t('team.controller.eggManualAddLocked'),
       });
       return;
     }
@@ -817,7 +848,11 @@ export function useTeamTabController(data: GameData) {
       : undefined;
     const label =
       eggLabel.trim() ||
-      (linkedSpecies ? `Uovo di ${linkedSpecies.name}` : 'Uovo Misterioso');
+      (linkedSpecies
+        ? t('team.controller.eggDefaultSpeciesLabel', {
+            species: getLocalizedSpeciesName(linkedSpecies, lang, enOverlay),
+          })
+        : t('team.controller.eggMysteryLabel'));
     const totalDays = Math.min(60, Math.max(1, Math.trunc(eggTotalDays) || 5));
     const notes = eggNotes.trim() || undefined;
 
@@ -834,7 +869,10 @@ export function useTeamTabController(data: GameData) {
         if (created) {
           setEggNotice({
             ok: true,
-            text: `🥚 "${created.label}" aggiunto (${created.daysRemaining}g alla schiusa).`,
+            text: t('team.controller.eggAdded', {
+              label: created.label,
+              days: created.daysRemaining,
+            }),
           });
           setEggLabel('');
           setEggSpeciesId('');
@@ -849,7 +887,7 @@ export function useTeamTabController(data: GameData) {
             ok: false,
             text:
               useRoomStore.getState().errorMessage ??
-              'Impossibile aggiungere l’uovo nella Stanza Live.',
+              t('team.controller.eggAddLiveFailed'),
           });
         }
       } finally {
@@ -864,7 +902,10 @@ export function useTeamTabController(data: GameData) {
       });
       setEggNotice({
         ok: true,
-        text: `🥚 "${created.label}" aggiunto (${created.daysRemaining}g alla schiusa).`,
+        text: t('team.controller.eggAdded', {
+          label: created.label,
+          days: created.daysRemaining,
+        }),
       });
       setEggLabel('');
       setEggSpeciesId('');
@@ -882,7 +923,7 @@ export function useTeamTabController(data: GameData) {
     if (isLiveNonMaster) {
       setEggNotice({
         ok: false,
-        text: 'Solo il Master può modificare manualmente i giorni di incubazione in Stanza Live.',
+        text: t('team.controller.eggDaysMasterOnly'),
       });
       return;
     }
@@ -894,9 +935,7 @@ export function useTeamTabController(data: GameData) {
         if (!res.ok) {
           setEggNotice({
             ok: false,
-            text:
-              res.reason ??
-              'Impossibile aggiornare i giorni dell’uovo nella Stanza Live.',
+            text: res.reason ?? t('team.controller.eggDaysLiveFailed'),
           });
         }
       } finally {
@@ -931,15 +970,21 @@ export function useTeamTabController(data: GameData) {
         if (res.affectedCount > 0) {
           const foodText =
             res.totalFoodConsumed > 0
-              ? ` · consumat${res.totalFoodConsumed === 1 ? 'a' : 'e'} ${res.totalFoodConsumed} razion${res.totalFoodConsumed === 1 ? 'e' : 'i'} di Cibo Pokémon`
+              ? res.totalFoodConsumed === 1
+                ? t('team.controller.campRestFoodOne', {
+                    count: res.totalFoodConsumed,
+                  })
+                : t('team.controller.campRestFoodMany', {
+                    count: res.totalFoodConsumed,
+                  })
               : '';
-          const msg = `🏕️ Riposo al Campo (8h) completato in Stanza Live: squadra recuperata (+1 PS naturali)${foodText}.`;
+          const msg = t('team.controller.campRestLiveSuccess', {
+            food: foodText,
+          });
           setOutOfCombatNotice(msg);
           void appendRoomLog('info', msg);
         } else {
-          setOutOfCombatNotice(
-            'Impossibile completare il Riposo al Campo nella Stanza Live.',
-          );
+          setOutOfCombatNotice(t('team.controller.campRestLiveFailed'));
         }
       } finally {
         setCampRestBusy(false);
@@ -972,12 +1017,12 @@ export function useTeamTabController(data: GameData) {
           if (hatchingEggId === egg.id) setHatchingEggId(null);
           setEggNotice({
             ok: true,
-            text: `Uovo "${egg.label}" rimosso.`,
+            text: t('team.controller.eggRemoved', { label: egg.label }),
           });
         } else {
           setEggNotice({
             ok: false,
-            text: 'Impossibile rimuovere l’uovo nella Stanza Live.',
+            text: t('team.controller.eggRemoveLiveFailed'),
           });
         }
       } finally {
@@ -988,7 +1033,7 @@ export function useTeamTabController(data: GameData) {
       if (hatchingEggId === egg.id) setHatchingEggId(null);
       setEggNotice({
         ok: true,
-        text: `Uovo "${egg.label}" rimosso.`,
+        text: t('team.controller.eggRemoved', { label: egg.label }),
       });
     }
   };
@@ -1002,21 +1047,21 @@ export function useTeamTabController(data: GameData) {
       if (egg.daysRemaining > 0) {
         setEggNotice({
           ok: false,
-          text: 'L’uovo non è ancora pronto alla schiusa (attendi 0 giorni rimanenti).',
+          text: t('team.controller.eggNotReady'),
         });
         return;
       }
       if (!egg.speciesId && isPokedexAddLocked) {
         setEggNotice({
           ok: false,
-          text: '🔒 La specie di questo uovo deve essere assegnata dal Master prima della schiusa.',
+          text: t('team.controller.eggSpeciesMasterRequired'),
         });
         return;
       }
       if (egg.speciesId && egg.speciesId !== species.id) {
         setEggNotice({
           ok: false,
-          text: 'La specie scelta non corrisponde alla specie assegnata all’uovo.',
+          text: t('team.controller.eggSpeciesMismatch'),
         });
         return;
       }
@@ -1028,6 +1073,11 @@ export function useTeamTabController(data: GameData) {
     } catch {
       // Fall back to core data if details fetch fails
     }
+    const localizedHatchedSpeciesName = getLocalizedSpeciesName(
+      hydratedSpecies,
+      lang,
+      enOverlay,
+    );
     if (isLive) {
       if (!roomPlayerId) return;
       setEggBusy(true);
@@ -1041,15 +1091,19 @@ export function useTeamTabController(data: GameData) {
         if (res.ok) {
           const destLabel =
             res.destination === 'sent_to_pc'
-              ? 'Box PC (squadra piena)'
-              : 'Squadra';
-          const msg = `🐣 ${egg.label} si è schiuso! È nato ${hydratedSpecies.name} → aggiunto in ${destLabel} e registrato nel Pokédex.`;
+              ? t('team.controller.eggDestPcBox')
+              : t('team.controller.eggDestTeam');
+          const msg = t('team.controller.eggHatched', {
+            label: egg.label,
+            species: localizedHatchedSpeciesName,
+            destination: destLabel,
+          });
           setEggNotice({ ok: true, text: msg });
           setHatchingEggId(null);
         } else {
           setEggNotice({
             ok: false,
-            text: res.reason ?? 'Impossibile schiudere l’uovo.',
+            text: res.reason ?? t('team.controller.eggHatchFailed'),
           });
         }
       } finally {
@@ -1060,16 +1114,20 @@ export function useTeamTabController(data: GameData) {
       if (res.ok) {
         const destLabel =
           res.destination === 'sent_to_pc'
-            ? 'Box PC (squadra piena)'
-            : 'Squadra';
-        const msg = `🐣 ${egg.label} si è schiuso! È nato ${hydratedSpecies.name} → aggiunto in ${destLabel} e registrato nel Pokédex.`;
+            ? t('team.controller.eggDestPcBox')
+            : t('team.controller.eggDestTeam');
+        const msg = t('team.controller.eggHatched', {
+          label: egg.label,
+          species: localizedHatchedSpeciesName,
+          destination: destLabel,
+        });
         setEggNotice({ ok: true, text: msg });
         setHatchingEggId(null);
         appendCombatLog('info', msg);
       } else {
         setEggNotice({
           ok: false,
-          text: res.reason ?? 'Impossibile schiudere l’uovo.',
+          text: res.reason ?? t('team.controller.eggHatchFailed'),
         });
       }
     }
@@ -1079,7 +1137,7 @@ export function useTeamTabController(data: GameData) {
     if (isLiveNonMaster && egg.daysRemaining > 0) {
       setEggNotice({
         ok: false,
-        text: 'L’uovo non è ancora pronto alla schiusa (attendi 0 giorni rimanenti).',
+        text: t('team.controller.eggNotReady'),
       });
       return;
     }
@@ -1093,7 +1151,7 @@ export function useTeamTabController(data: GameData) {
     if (isLiveNonMaster && isPokedexAddLocked) {
       setEggNotice({
         ok: false,
-        text: '🔒 La specie di questo uovo deve essere assegnata dal Master prima della schiusa.',
+        text: t('team.controller.eggSpeciesMasterRequired'),
       });
       return;
     }
@@ -1241,9 +1299,11 @@ export function useTeamTabController(data: GameData) {
       },
     );
     if (result.ok === false) {
+      const fallbackMessage = t('team.controller.rankUpBlockedByTrainer', {
+        rank: getLocalizedRankLabel(trainer.rank ?? 'starter', lang),
+      });
       setProgressionNotice(
-        result.errorIt ??
-          `Promozione bloccata: il Rango del Pokémon non può superare quello dell'Allenatore (${(RANK_CONFIGS[trainer.rank] ?? RANK_CONFIGS.starter).nameIt}).`,
+        lang === 'en' ? fallbackMessage : (result.errorIt ?? fallbackMessage),
       );
       return;
     }
@@ -1295,7 +1355,9 @@ export function useTeamTabController(data: GameData) {
           nextLenAfterRemoval >= derived.maxKnownMoves &&
             effectiveMasterMoveOverride
             ? [
-                `Override Master: superato il limite di ${derived.maxKnownMoves} mosse conosciute.`,
+                t('team.controller.masterMoveCapOverrideWarning', {
+                  max: derived.maxKnownMoves,
+                }),
               ]
             : null,
         );
@@ -1332,7 +1394,9 @@ export function useTeamTabController(data: GameData) {
         knownMoveIds.length >= derived.maxKnownMoves &&
           effectiveMasterMoveOverride
           ? [
-              `Override Master: superato il limite di ${derived.maxKnownMoves} mosse conosciute.`,
+              t('team.controller.masterMoveCapOverrideWarning', {
+                max: derived.maxKnownMoves,
+              }),
             ]
           : null,
       );
@@ -1381,10 +1445,15 @@ export function useTeamTabController(data: GameData) {
     setOvercomeError(null);
     setMoveWarnings(res.warningsIt ?? null);
     replacePokemon(selectedPokemon.instanceId, res.updatedPokemon);
+    const learnedMove = data.movesMap[moveId];
     setProgressionNotice(
-      `${selectedPokemon.nickname} ha Superato i Limiti e imparato ${
-        data.movesMap[moveId]?.nameIt ?? moveId
-      } (−${res.tpSpent} PA)!`,
+      t('team.controller.overcomeLimitsSuccess', {
+        pokemon: selectedPokemon.nickname,
+        move: learnedMove
+          ? getLocalizedMoveName(learnedMove, lang, enOverlay)
+          : moveId,
+        tp: res.tpSpent,
+      }),
     );
     return true;
   };
@@ -1465,6 +1534,7 @@ export function useTeamTabController(data: GameData) {
             evolveTargetId,
             normalizedTrainer.inventory,
             data.itemsMap,
+            lang,
           )
         : null,
     [
@@ -1473,6 +1543,7 @@ export function useTeamTabController(data: GameData) {
       evolveTargetId,
       normalizedTrainer.inventory,
       data.itemsMap,
+      lang,
     ],
   );
 
@@ -1486,6 +1557,7 @@ export function useTeamTabController(data: GameData) {
       nextTargetId,
       normalizedTrainer.inventory,
       data.itemsMap,
+      lang,
     );
     setEvolveConsumeItem(
       Boolean(
@@ -1504,6 +1576,7 @@ export function useTeamTabController(data: GameData) {
       firstCand.id,
       normalizedTrainer.inventory,
       data.itemsMap,
+      lang,
     );
     const suggestedCost = Math.min(100, Math.max(0, Math.trunc(info.suggestedTpCost)));
     setEvolveTargetId(firstCand.id);
@@ -1588,7 +1661,12 @@ export function useTeamTabController(data: GameData) {
       normalizeEvolutionItemKey(selectedPokemon.heldItem) ===
       normalizeEvolutionItemKey(stoneItemId);
     if (!isHeldStone && getInventoryCount(normalizedTrainer, stoneItemId) <= 0) {
-      const message = `Nessun ${data.itemsMap[stoneItemId]?.nameIt ?? stoneItemId} disponibile nello Zaino.`;
+      const stoneItem = data.itemsMap[stoneItemId];
+      const message = t('team.controller.stoneNotInBag', {
+        item: stoneItem
+          ? getLocalizedItemName(stoneItem, lang, enOverlay)
+          : stoneItemId,
+      });
       setEvolveError(message);
       setProgressionNotice(message);
       return;
@@ -1643,14 +1721,16 @@ export function useTeamTabController(data: GameData) {
     if (team.length <= 1) {
       setPcBoxNotice({
         ok: false,
-        text: 'Devi mantenere almeno 1 Pokémon in squadra.',
+        text: t('team.controller.pcBoxKeepOne'),
       });
       return;
     }
     if (activeArenaInstanceIds.has(instanceId)) {
       setPcBoxNotice({
         ok: false,
-        text: `${nickname} è attualmente in campo in Arena e non può essere depositato.`,
+        text: t('team.controller.pcBoxDepositBlockedInArena', {
+          pokemon: nickname,
+        }),
       });
       return;
     }
@@ -1662,12 +1742,14 @@ export function useTeamTabController(data: GameData) {
       if (!res.ok) {
         setPcBoxNotice({
           ok: false,
-          text: res.reason ?? 'Impossibile depositare nel Box PC.',
+          text: res.reason ?? t('team.controller.pcBoxDepositFailed'),
         });
       } else {
         setPcBoxNotice({
           ok: true,
-          text: `${nickname} depositato nel Box PC.`,
+          text: t('team.controller.pcBoxDepositSuccess', {
+            pokemon: nickname,
+          }),
         });
       }
     } finally {
@@ -1688,12 +1770,14 @@ export function useTeamTabController(data: GameData) {
       if (!res.ok) {
         setPcBoxNotice({
           ok: false,
-          text: res.reason ?? 'Impossibile ritirare il Pokémon.',
+          text: res.reason ?? t('team.controller.pcBoxWithdrawFailed'),
         });
       } else {
         setPcBoxNotice({
           ok: true,
-          text: `${nickname} ritirato in squadra!`,
+          text: t('team.controller.pcBoxWithdrawSuccess', {
+            pokemon: nickname,
+          }),
         });
       }
     } finally {
@@ -1711,7 +1795,9 @@ export function useTeamTabController(data: GameData) {
     if (activeArenaInstanceIds.has(teamInstanceId)) {
       setPcBoxNotice({
         ok: false,
-        text: `${teamNickname} è in campo in Arena e non può essere scambiato.`,
+        text: t('team.controller.pcBoxSwapBlockedInArena', {
+          pokemon: teamNickname,
+        }),
       });
       return;
     }
@@ -1723,13 +1809,16 @@ export function useTeamTabController(data: GameData) {
       if (!res.ok) {
         setPcBoxNotice({
           ok: false,
-          text: res.reason ?? 'Scambio non riuscito.',
+          text: res.reason ?? t('team.controller.pcBoxSwapFailed'),
         });
       } else {
         setSwapTargetBoxId(null);
         setPcBoxNotice({
           ok: true,
-          text: `${boxNickname} entra in squadra al posto di ${teamNickname}.`,
+          text: t('team.controller.pcBoxSwapSuccess', {
+            incoming: boxNickname,
+            outgoing: teamNickname,
+          }),
         });
       }
     } finally {
@@ -1751,7 +1840,9 @@ export function useTeamTabController(data: GameData) {
             ok: false,
             text:
               res.reason ??
-              `Impossibile rilasciare ${nickname} dal Box PC nella Stanza Live.`,
+              t('team.controller.pcBoxReleaseLiveFailed', {
+                pokemon: nickname,
+              }),
           });
           return;
         }
@@ -1761,7 +1852,9 @@ export function useTeamTabController(data: GameData) {
       setConfirmReleaseBoxId(null);
       setPcBoxNotice({
         ok: true,
-        text: `${nickname} rilasciato dal Box PC.`,
+        text: t('team.controller.pcBoxReleaseSuccess', {
+          pokemon: nickname,
+        }),
       });
     } finally {
       setPcBoxBusy(false);
@@ -1781,14 +1874,23 @@ export function useTeamTabController(data: GameData) {
       },
     );
     replacePokemon(selectedPokemon.instanceId, res.updatedPokemon);
+    const costText =
+      res.tpSpent > 0
+        ? t('team.controller.retrainCostTp', { tp: res.tpSpent })
+        : t('team.controller.retrainCostFree');
+    const excessText =
+      res.excessMovesCount > 0
+        ? t('team.controller.retrainExcessMoves', {
+            count: res.excessMovesCount,
+            limit: res.newMaxMoves,
+          })
+        : '';
     setProgressionNotice(
-      `${selectedPokemon.nickname} riallenato${
-        res.tpSpent > 0 ? ` (−${res.tpSpent} PA)` : ' (gratuito)'
-      }: ora puoi ridistribuire tutti i punti di Rango!${
-        res.excessMovesCount > 0
-          ? ` Attenzione: dimentica ${res.excessMovesCount} mosse in eccesso (limite ${res.newMaxMoves}).`
-          : ''
-      }`,
+      t('team.controller.retrainSuccess', {
+        pokemon: selectedPokemon.nickname,
+        cost: costText,
+        excess: excessText,
+      }),
     );
   };
 
@@ -1818,13 +1920,23 @@ export function useTeamTabController(data: GameData) {
       return { applied: false, canMasterOverride };
     }
     replacePokemon(selectedPokemon.instanceId, res.updatedPokemon);
-    const appliedLabel = STATUS_LABELS_IT[res.appliedId!] ?? res.appliedId!;
-    const overrideSuffix = options?.masterOverride ? ' (Override Master)' : '';
+    const appliedLabel = getLocalizedStatusLabel(res.appliedId!, lang);
+    const overrideSuffix = options?.masterOverride
+      ? t('team.controller.statusMasterOverrideSuffix')
+      : '';
     const damageSuffix =
       res.immediateDamage > 0
-        ? ` (−${res.immediateDamage} PS immediati)`
+        ? t('team.controller.statusImmediateDamageSuffix', {
+            damage: res.immediateDamage,
+          })
         : '';
-    setStatusFeedback(`Applicato ${appliedLabel}${overrideSuffix}${damageSuffix}.`);
+    setStatusFeedback(
+      t('team.controller.statusApplied', {
+        status: appliedLabel,
+        override: overrideSuffix,
+        damage: damageSuffix,
+      }),
+    );
     return { applied: true, canMasterOverride: false };
   };
 
@@ -1854,12 +1966,13 @@ export function useTeamTabController(data: GameData) {
 
   const moveTypeOptions = useMemo(() => {
     return (Object.keys(data.typeChart) as PokemonType[]).sort((a, b) =>
-      (data.typeChart[a]?.nameIt ?? a).localeCompare(
-        data.typeChart[b]?.nameIt ?? b,
-        'it',
+      compareLocalizedText(
+        getLocalizedTypeLabel(a, lang),
+        getLocalizedTypeLabel(b, lang),
+        lang,
       ),
     );
-  }, [data.typeChart]);
+  }, [data.typeChart, lang]);
 
   const speciesLearnsetRankMap = useMemo(() => {
     const map: Record<string, RankId> = {};

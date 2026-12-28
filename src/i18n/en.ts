@@ -2309,4 +2309,124 @@ export const enMessages: Record<TranslationKey, string> = {
   'master.inspector.deleteAllItemAria': 'Remove all {item}',
   'master.inspector.feedback.itemRemoved':
     "Removed {item} from {trainerName}'s bag.",
+
+  // Team — Shared Helpers & Skill Groups
+  'team.skills.group.combat': 'Combat',
+  'team.skills.group.survival': 'Survival',
+  'team.skills.group.social': 'Social',
+  'team.helpers.evolutionItemMissingWarning':
+    '{items} not found on {pokemon} or in your Bag: evolution is still allowed as a narrative / Master choice.',
+
+  // Team — Shell (TeamTab.tsx)
+  'team.shell.title': 'Team & Pokémon Sheets',
+  'team.shell.subtitle':
+    'Manage your team (max 6), distribute points within species limits, and Rank Up in one click.',
+  'team.shell.pokemonCenterTitle':
+    'Restore 100% HP, Will, status conditions, and Lethal Damage',
+  'team.shell.pokemonCenterHealing': 'Healing...',
+  'team.shell.pokemonCenterButton': 'Pokémon Center',
+  'team.shell.pokemonCenterOptionsAria': 'Pokémon Center options',
+  'team.shell.pokemonCenterOptionsTitle':
+    'Pokémon Center options (PC Box and Key Stone)',
+  'team.shell.pokedexAddLockedTitle':
+    'Manual Pokédex additions are locked by the Master in this Live Room',
+  'team.shell.pokedexLockedButton': '🔒 Pokédex locked ({count}/6)',
+  'team.shell.addFromPokedexButton': 'Add from Pokédex ({count}/6)',
+  'team.shell.pokedexLockedBanner':
+    '🔒 Manual Pokédex additions are locked by the Master in this Live Room — obtain new Pokémon via Capture or Master Gift.',
+  'team.shell.centerIncludePcBox': 'Include PC Box ({count})',
+  'team.shell.centerRechargeKeyStone': 'Recharge Key Stone 10/10',
+  'team.shell.centerMasterOverride':
+    'Master Override (ignore daily healing lock)',
+  'team.shell.centerHealNowButton': 'Heal now (1-click)',
+  'team.shell.openMedicineCheckTitle': 'Open Guided Medicine Check',
+  'team.shell.injuredPokemonOne':
+    '{count} injured Pokémon — Open Medicine Check',
+  'team.shell.injuredPokemonMany':
+    '{count} injured Pokémon — Open Medicine Check',
+  'team.shell.readyEggOne': '{count} Egg ready!',
+  'team.shell.readyEggMany': '{count} Eggs ready!',
+  'team.shell.closeCenterNoticeAria': 'Close Pokémon Center notice',
+  'team.shell.subTabsAria': 'Pokémon Team sections',
+  'team.shell.tabSquad': 'Team',
+  'team.shell.tabPcBox': 'PC Box',
+  'team.shell.tabEggsDaycare': 'Eggs & Daycare',
+  'team.shell.readyEggsBadge': '{count} ready',
+  'team.shell.tabLiveCompanions': 'Live Companions',
+  'team.shell.openPcBoxButton': 'Open PC Box',
+  'team.shell.closePcBoxNoticeAria': 'Close PC Box notice',
+
+  // Team — Controller Feedback & Notices (useTeamTabController.ts)
+  'team.controller.teamFull': 'Team is full.',
+  'team.controller.centerSuffixPcBox': ' · including PC Box',
+  'team.controller.centerSuffixKeyStone': ' · Key Stone 10/10',
+  'team.controller.centerSuffixMasterOverride': ' · Master Override',
+  'team.controller.centerLiveSuccess':
+    '🏥 Pokémon Center: {count} Pokémon healed to 100% (HP, WP, status conditions, and Lethal Damage cleared){suffixes}.',
+  'team.controller.centerHealFailed':
+    'Unable to complete Pokémon Center healing.',
+  'team.controller.eggManualAddLocked':
+    '🔒 Manual egg additions are locked by the Master in this Live Room.',
+  'team.controller.eggDefaultSpeciesLabel': '{species} Egg',
+  'team.controller.eggMysteryLabel': 'Mystery Egg',
+  'team.controller.eggAdded': '🥚 "{label}" added ({days}d until hatching).',
+  'team.controller.eggAddLiveFailed':
+    'Unable to add the egg in the Live Room.',
+  'team.controller.eggDaysMasterOnly':
+    'Only the Master can manually adjust incubation days in a Live Room.',
+  'team.controller.eggDaysLiveFailed':
+    'Unable to update egg incubation days in the Live Room.',
+  'team.controller.campRestFoodOne':
+    ' · consumed {count} Pokémon Food ration',
+  'team.controller.campRestFoodMany':
+    ' · consumed {count} Pokémon Food rations',
+  'team.controller.campRestLiveSuccess':
+    '🏕️ Camp Rest (8h) completed in Live Room: team recovered (+1 natural HP){food}.',
+  'team.controller.campRestLiveFailed':
+    'Unable to complete Camp Rest in the Live Room.',
+  'team.controller.eggRemoved': 'Egg "{label}" removed.',
+  'team.controller.eggRemoveLiveFailed':
+    'Unable to remove the egg in the Live Room.',
+  'team.controller.eggNotReady':
+    'This egg is not ready to hatch yet (wait until 0 days remaining).',
+  'team.controller.eggSpeciesMasterRequired':
+    '🔒 The species of this egg must be assigned by the Master before hatching.',
+  'team.controller.eggSpeciesMismatch':
+    'The selected species does not match the species assigned to this egg.',
+  'team.controller.eggDestPcBox': 'PC Box (team full)',
+  'team.controller.eggDestTeam': 'Team',
+  'team.controller.eggHatched':
+    '🐣 {label} hatched! {species} was born → added to {destination} and registered in the Pokédex.',
+  'team.controller.eggHatchFailed': 'Unable to hatch the egg.',
+  'team.controller.rankUpBlockedByTrainer':
+    "Promotion blocked: a Pokémon's Rank cannot exceed the Trainer's Rank ({rank}).",
+  'team.controller.masterMoveCapOverrideWarning':
+    'Master Override: exceeded the limit of {max} known moves.',
+  'team.controller.overcomeLimitsSuccess':
+    '{pokemon} Overcame its Limits and learned {move} (−{tp} TP)!',
+  'team.controller.stoneNotInBag': 'No {item} available in your Bag.',
+  'team.controller.pcBoxKeepOne': 'You must keep at least 1 Pokémon on your team.',
+  'team.controller.pcBoxDepositBlockedInArena':
+    '{pokemon} is currently active in the Arena and cannot be deposited.',
+  'team.controller.pcBoxDepositFailed': 'Unable to deposit to PC Box.',
+  'team.controller.pcBoxDepositSuccess': '{pokemon} deposited to PC Box.',
+  'team.controller.pcBoxWithdrawFailed': 'Unable to withdraw the Pokémon.',
+  'team.controller.pcBoxWithdrawSuccess': '{pokemon} withdrawn to team!',
+  'team.controller.pcBoxSwapBlockedInArena':
+    '{pokemon} is active in the Arena and cannot be swapped.',
+  'team.controller.pcBoxSwapFailed': 'Swap failed.',
+  'team.controller.pcBoxSwapSuccess':
+    '{incoming} joined the team in place of {outgoing}.',
+  'team.controller.pcBoxReleaseLiveFailed':
+    'Unable to release {pokemon} from PC Box in the Live Room.',
+  'team.controller.pcBoxReleaseSuccess': '{pokemon} released from PC Box.',
+  'team.controller.retrainCostTp': ' (−{tp} TP)',
+  'team.controller.retrainCostFree': ' (free)',
+  'team.controller.retrainExcessMoves':
+    ' Warning: forget {count} excess moves (limit {limit}).',
+  'team.controller.retrainSuccess':
+    '{pokemon} retrained{cost}: you can now redistribute all Rank points!{excess}',
+  'team.controller.statusMasterOverrideSuffix': ' (Master Override)',
+  'team.controller.statusImmediateDamageSuffix': ' (−{damage} immediate HP)',
+  'team.controller.statusApplied': 'Applied {status}{override}{damage}.',
 };
