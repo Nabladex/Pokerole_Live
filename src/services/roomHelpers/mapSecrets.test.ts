@@ -42,6 +42,8 @@ import {
   assertRoomDocumentWithinLimit,
   buildFreshRoomDocument,
   executeRoomMapActionTransaction,
+  extractSubcollectionPlayerEntry,
+  isSafeSubcollectionPlayerId,
   mutateRoomMapStateTransaction,
   restoreRoomFromSnapshotTransaction,
   subscribeToRoom,
@@ -54,13 +56,18 @@ import {
   createDefaultRoomMapState,
   exportLiveRoomSnapshotJson,
   mergeMapStateWithSecrets,
+  normalizeRoomDocument,
   normalizeRoomMapSecrets,
   parseLiveRoomSnapshotJson,
   splitMapStateForPersistence,
   stripUndefined,
   type RoomDocument,
 } from './index';
-import { estimateSerializedDocumentBytes } from '../../utils/mapImage';
+import {
+  estimateSerializedDocumentBytes,
+  validateMapTokenAvatarRoomBudget,
+  validateTrainerAvatarRoomBudget,
+} from '../../utils/mapImage';
 import { useRoomStore } from '../../store/useRoomStore';
 import type { MapHotspot, MapToken, RoomMapSecretsDocument } from '../../types';
 
@@ -1366,6 +1373,228 @@ describe('Master-only map secrets isolation', () => {
       expect(
         writtenSecrets.scenes[activeMapId]?.hiddenTokens?.['tok-snap-fog']?.name,
       ).toBe(FOG_TOKEN_MARKER);
+    });
+  });
+
+  describe('prototype-key isolation across map secrets, room normalization, subcollection players, and avatar budgets', () => {
+    const PROTOTYPE_KEYS = ['__proto__', 'constructor', 'prototype', 'toString'] as const;
+
+    it('rejects prototype keys in normalizeRoomMapSecrets, splitMapStateForPersistence, and never leaks Object.prototype functions in mergeMapStateWithSecrets', () => {
+      const now = 9000;
+      const base = createDefaultRoomMapState(now);
+      const validSceneId = base.activeMapId;
+
+      for (const bad of PROTOTYPE_KEYS) {
+        // 1. normalizeRoomMapSecrets rejects prototype keys both as map keys and as inner entity IDs
+        const rawSecrets = JSON.parse(
+          JSON.stringify({
+            version: 1,
+            updatedAt: now,
+            scenes: {
+              [validSceneId]: {
+                hiddenTokens: {
+                  'safe-tok-key': {
+                    id: bad,
+                    kind: 'pokemon',
+                    name: 'Bad Token',
+                    affiliation: 'enemy',
+                    x: 10,
+                    y: 10,
+                    size: 1,
+                    currentHp: 5,
+                    maxHp: 5,
+                    movementCells: 4,
+                    initiative: 5,
+                    statuses: [],
+                    hiddenFromPlayers: true,
+                  },
+                },
+                hiddenHotspots: {
+                  'safe-hs-key': {
+                    id: bad,
+                    label: 'Bad Hotspot',
+                    kind: 'info',
+                    x: 20,
+                    y: 20,
+                    hiddenFromPlayers: true,
+                  },
+                },
+                hotspotGmNotes: {
+                  [bad]: 'should-be-dropped',
+                },
+              },
+            },
+          }),
+        );
+        const normalized = normalizeRoomMapSecrets(rawSecrets);
+        expect(normalized).not.toBeNull();
+        expect(Object.hasOwn(normalized!.scenes, validSceneId)).toBe(false);
+
+        // 2. splitMapStateForPersistence drops prototype scene/token/hotspot secret keys
+        const badScene = {
+          ...structuredClone(base.maps[0]!),
+          id: bad,
+          tokens: [
+            {
+              id: bad,
+              kind: 'pokemon' as const,
+              name: 'Secret Token',
+              affiliation: 'enemy' as const,
+              x: 25,
+              y: 25,
+              size: 1,
+              currentHp: 6,
+              maxHp: 6,
+              movementCells: 4,
+              initiative: 8,
+              statuses: [],
+              hiddenFromPlayers: true,
+            },
+          ],
+          hotspots: [
+            {
+              id: bad,
+              label: 'Public Hotspot With Bad ID',
+              kind: 'info' as const,
+              x: 30,
+              y: 30,
+              gmNotes: GM_NOTE_MARKER,
+            },
+          ],
+        };
+        const splitRes = splitMapStateForPersistence(
+          {
+            ...base,
+            activeMapId: validSceneId,
+            maps: [
+              {
+                ...structuredClone(base.maps[0]!),
+                hotspots: [
+                  {
+                    id: bad,
+                    label: 'Hotspot In Valid Scene',
+                    kind: 'info',
+                    x: 35,
+                    y: 35,
+                    gmNotes: GM_NOTE_MARKER,
+                  },
+                ],
+              },
+              badScene,
+            ],
+          },
+          now + 1,
+          { alreadyNormalized: true },
+        );
+        expect(Object.hasOwn(splitRes.secrets.scenes, bad)).toBe(false);
+        expect(Object.hasOwn(splitRes.secrets.scenes, validSceneId)).toBe(false);
+        expect(splitRes.hasSecrets).toBe(false);
+
+        // 3. mergeMapStateWithSecrets never leaks Object.prototype.toString/constructor into hotspot.gmNotes
+        const publicWithBadHotspot = {
+          ...base,
+          maps: [
+            {
+              ...structuredClone(base.maps[0]!),
+              hotspots: [
+                {
+                  id: bad,
+                  label: 'Crafted Hotspot',
+                  kind: 'info' as const,
+                  x: 40,
+                  y: 40,
+                },
+              ],
+            },
+            {
+              ...structuredClone(base.maps[0]!),
+              id: bad,
+              hotspots: [
+                {
+                  id: 'hs-normal',
+                  label: 'Normal Hotspot',
+                  kind: 'info' as const,
+                  x: 45,
+                  y: 45,
+                },
+              ],
+            },
+          ],
+        };
+        const validSecrets: RoomMapSecretsDocument = {
+          version: 1,
+          updatedAt: now + 2,
+          scenes: {
+            [validSceneId]: {
+              hotspotGmNotes: { 'hs-other': 'safe note' },
+            },
+          },
+        };
+        const merged = mergeMapStateWithSecrets(publicWithBadHotspot, validSecrets, {
+          alreadyNormalized: true,
+        });
+        const mergedHotspot = merged.maps[0]!.hotspots[0]!;
+        expect(mergedHotspot.gmNotes).toBeUndefined();
+        expect(typeof mergedHotspot.gmNotes).not.toBe('function');
+        expect(merged.maps[1]!.hotspots[0]!.gmNotes).toBeUndefined();
+      }
+    });
+
+    it('drops prototype player keys in normalizeRoomDocument and rejects them in extractSubcollectionPlayerEntry and avatar budget checks', () => {
+      const now = 9500;
+      const roomDoc = makeRoomDoc('PROTO-1', now);
+      const craftedPlayers = JSON.parse(
+        JSON.stringify({
+          __proto__: { playerId: '__proto__', trainerName: 'BadProto', role: 'player', team: [] },
+          constructor: { playerId: 'constructor', trainerName: 'BadCtor', role: 'player', team: [] },
+          prototype: { playerId: 'prototype', trainerName: 'BadPrototype', role: 'player', team: [] },
+          toString: { playerId: 'toString', trainerName: 'BadToString', role: 'player', team: [] },
+          'player-ok': { playerId: 'player-ok', trainerName: 'Ash', role: 'player', team: [] },
+        }),
+      );
+
+      const normalizedRoom = normalizeRoomDocument({
+        ...roomDoc,
+        players: craftedPlayers,
+      });
+
+      expect(Object.hasOwn(normalizedRoom.players, 'player-ok')).toBe(true);
+      for (const bad of PROTOTYPE_KEYS) {
+        expect(Object.hasOwn(normalizedRoom.players, bad)).toBe(false);
+        expect(isSafeSubcollectionPlayerId(bad)).toBe(false);
+        expect(
+          extractSubcollectionPlayerEntry(
+            {
+              playerId: bad,
+              trainerName: 'Crafted',
+              trainerRank: 'starter',
+              role: 'player',
+              team: [],
+              joinedAt: now,
+              updatedAt: now,
+              lastPatchId: 'p1',
+            },
+            bad,
+          ),
+        ).toBeNull();
+
+        expect(
+          validateTrainerAvatarRoomBudget(
+            normalizedRoom,
+            bad,
+            'data:image/png;base64,iVBORw0KGgo=',
+          ),
+        ).toBeNull();
+
+        expect(
+          validateMapTokenAvatarRoomBudget(normalizedRoom, {
+            sceneId: normalizedRoom.mapState!.activeMapId,
+            tokenId: 'tok-1',
+            nextDataUrl: 'data:image/png;base64,iVBORw0KGgo=',
+            linkedPlayerId: bad,
+          }),
+        ).toBeNull();
+      }
     });
   });
 });

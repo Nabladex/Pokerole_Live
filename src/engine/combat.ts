@@ -1,3 +1,4 @@
+import { getOwnRecordValue } from '../utils/recordGuards';
 import {
   checkEmergencyExitTrigger,
   checkStatusImmunityByAbility,
@@ -4999,7 +5000,7 @@ export function resolvePostMoveEffects(
   }
 
   // 4. Campi (Terrain)
-  const nextTerrain = TERRAIN_MOVE_MAP[moveId] ?? null;
+  const nextTerrain = getOwnRecordValue(TERRAIN_MOVE_MAP, moveId) ?? null;
   const terrainRounds = nextTerrain ? BASE_TERRAIN_ROUNDS : 0;
   if (nextTerrain) {
     eventsIt.push(
@@ -5008,7 +5009,7 @@ export function resolvePostMoveEffects(
   }
 
   // 5. Schermi (Screens) + Creta Luce (+3 Round)
-  const rawScreen = SCREEN_MOVE_MAP[moveId] ?? null;
+  const rawScreen = getOwnRecordValue(SCREEN_MOVE_MAP, moveId) ?? null;
   const lightClayBonusRounds = attackerHeldMeta.lightClay ? 3 : 0;
   let addAttackerScreen: ScreenId | null = null;
   let screenRounds = 0;
@@ -5038,7 +5039,7 @@ export function resolvePostMoveEffects(
   }
 
   // 6. Trappole d'ingresso (Entry Hazards)
-  const addDefenderHazard = HAZARD_MOVE_MAP[moveId] ?? null;
+  const addDefenderHazard = getOwnRecordValue(HAZARD_MOVE_MAP, moveId) ?? null;
   if (addDefenderHazard) {
     eventsIt.push(
       `${move.nameIt} posiziona ${HAZARD_LABELS_IT[addDefenderHazard]} sul lato avversario!`,
@@ -5874,7 +5875,9 @@ export function detectTwoTurnMove(
   const idKey = normalizeMoveKey(move);
   const nameKey = normalizeMoveNameKey(move);
 
-  const zone = OUT_OF_RANGE_BY_ID[idKey] ?? OUT_OF_RANGE_BY_ID[nameKey];
+  const zone =
+    getOwnRecordValue(OUT_OF_RANGE_BY_ID, idKey) ??
+    getOwnRecordValue(OUT_OF_RANGE_BY_ID, nameKey);
   if (zone) {
     return { kind: 'out_of_range', zone };
   }

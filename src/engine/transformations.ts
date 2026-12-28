@@ -1,3 +1,4 @@
+import { getOwnRecordValue } from '../utils/recordGuards';
 import { rollChanceDice, type ChanceRollResult } from './dice';
 import { MAX_COMBAT_STAT, calculateDerivedStats, getRankConfig } from './ranks';
 import type {
@@ -1844,11 +1845,11 @@ export function getZCrystalType(
   itemsMap?: Record<string, ItemData>,
 ): PokemonType | null {
   if (!heldItemId) return null;
-  const item = itemsMap?.[heldItemId];
+  const item = getOwnRecordValue(itemsMap, heldItemId);
   return (
     item?.zCrystalType ??
     item?.heldEffect?.zCrystalType ??
-    Z_CRYSTAL_TYPE_MAP[heldItemId] ??
+    getOwnRecordValue(Z_CRYSTAL_TYPE_MAP, heldItemId) ??
     null
   );
 }
@@ -1858,7 +1859,7 @@ function isMegaStoneItem(
   itemsMap?: Record<string, ItemData>,
 ): boolean {
   if (!heldItemId) return false;
-  const item = itemsMap?.[heldItemId];
+  const item = getOwnRecordValue(itemsMap, heldItemId);
   if (item?.isMegaStone || item?.heldEffect?.isMegaStone) return true;
   return heldItemId === 'megapietra' || heldItemId.endsWith('-ite');
 }
@@ -1868,7 +1869,7 @@ function isTeraCrystalItem(
   itemsMap?: Record<string, ItemData>,
 ): boolean {
   if (!heldItemId) return false;
-  const item = itemsMap?.[heldItemId];
+  const item = getOwnRecordValue(itemsMap, heldItemId);
   if (item?.isTeraCrystal || item?.heldEffect?.isTeraCrystal) return true;
   const normalized = heldItemId.trim().toLowerCase();
   return normalized === 'teracristallo' || normalized.includes('teracristallo');

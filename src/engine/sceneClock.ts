@@ -1,3 +1,4 @@
+import { getOwnRecordValue } from '../utils/recordGuards';
 import type {
   PokemonInstance,
   SceneClock,
@@ -129,7 +130,7 @@ export function getNarrativeAbilityReminders(
   const reminders: NarrativeAbilityReminder[] = [];
   for (const entry of roster) {
     const rawId = (entry.pokemon.abilityId ?? '').trim().toLowerCase();
-    const meta = NARRATIVE_ABILITY_REMINDERS[rawId];
+    const meta = getOwnRecordValue(NARRATIVE_ABILITY_REMINDERS, rawId);
     if (!meta) continue;
     if (event === 'scene' && meta.trigger !== 'scene') continue;
     reminders.push({

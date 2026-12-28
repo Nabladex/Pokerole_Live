@@ -24,6 +24,7 @@ import {
   extractDataUrlContentType,
   sanitizeImageUrl,
 } from '../../utils/mapImage';
+import { getOwnRecordValue } from '../../utils/recordGuards';
 import { isSafeRecordKey } from './shared';
 
 const SAFE_MAP_ASSET_ID_RE = /^[A-Za-z0-9_-]{1,128}$/;
@@ -1844,7 +1845,7 @@ export function normalizeRoomMapSecrets(
       )) {
         if (!isSafeRecordKey(tokenId)) continue;
         const token = normalizeToken(rawToken);
-        if (token) {
+        if (token && isSafeRecordKey(token.id)) {
           hiddenTokens[token.id] = token;
         }
       }
@@ -1864,7 +1865,7 @@ export function normalizeRoomMapSecrets(
       )) {
         if (!isSafeRecordKey(hotspotId)) continue;
         const hotspot = normalizeHotspot(rawHotspot);
-        if (hotspot) {
+        if (hotspot && isSafeRecordKey(hotspot.id)) {
           hiddenHotspots[hotspot.id] = hotspot;
         }
       }
@@ -1941,7 +1942,9 @@ export function splitMapStateForPersistence(
         Boolean(token.hiddenFromPlayers) ||
         isPointCoveredByFog(token.x, token.y, scene, fogSet);
       if (isPrivate) {
-        hiddenTokens[token.id] = token;
+        if (isSafeRecordKey(token.id)) {
+          hiddenTokens[token.id] = token;
+        }
       } else {
         const publicToken: MapToken = { ...token };
         delete publicToken.hiddenFromPlayers;
@@ -1958,9 +1961,15 @@ export function splitMapStateForPersistence(
         Boolean(hotspot.hiddenFromPlayers) ||
         isPointCoveredByFog(hotspot.x, hotspot.y, scene, fogSet);
       if (isPrivate) {
-        hiddenHotspots[hotspot.id] = hotspot;
+        if (isSafeRecordKey(hotspot.id)) {
+          hiddenHotspots[hotspot.id] = hotspot;
+        }
       } else {
-        if (typeof hotspot.gmNotes === 'string' && hotspot.gmNotes.length > 0) {
+        if (
+          typeof hotspot.gmNotes === 'string' &&
+          hotspot.gmNotes.length > 0 &&
+          isSafeRecordKey(hotspot.id)
+        ) {
           hotspotGmNotes[hotspot.id] = hotspot.gmNotes;
         }
         const publicHotspot: MapHotspot = { ...hotspot };
@@ -1981,9 +1990,10 @@ export function splitMapStateForPersistence(
       sceneSecrets.hotspotGmNotes = hotspotGmNotes;
     }
     if (
-      sceneSecrets.hiddenTokens ||
-      sceneSecrets.hiddenHotspots ||
-      sceneSecrets.hotspotGmNotes
+      isSafeRecordKey(scene.id) &&
+      (sceneSecrets.hiddenTokens ||
+        sceneSecrets.hiddenHotspots ||
+        sceneSecrets.hotspotGmNotes)
     ) {
       secretsScenes[scene.id] = sceneSecrets;
     }
@@ -2048,7 +2058,7 @@ export function mergeMapStateWithSecrets(
 
   let anySceneChanged = false;
   const mergedMaps: RoomMapScene[] = normalizedPublic.maps.map((scene) => {
-    const s = normalizedSecrets.scenes[scene.id];
+    const s = getOwnRecordValue(normalizedSecrets.scenes, scene.id);
     if (!s) return scene;
 
     let changed = false;
@@ -2065,7 +2075,7 @@ export function mergeMapStateWithSecrets(
     const hotspotIds = new Set<string>();
     const hotspots: MapHotspot[] = scene.hotspots.map((h) => {
       hotspotIds.add(h.id);
-      const gmNotes = s.hotspotGmNotes?.[h.id];
+      const gmNotes = getOwnRecordValue(s.hotspotGmNotes, h.id);
       if (!gmNotes || h.gmNotes) return h;
       changed = true;
       return { ...h, gmNotes };

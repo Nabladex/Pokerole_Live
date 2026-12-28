@@ -64,6 +64,7 @@ import {
   getRoomDocRef,
 } from './firebase';
 import { HOST_AUTH_MISMATCH_WARNING } from './roomConstants';
+import { getOwnRecordValue, isSafeRecordKey } from '../utils/recordGuards';
 import {
   MAX_ROOM_DOCUMENT_BYTES,
   MAX_ROOM_IMAGES_BYTES,
@@ -196,6 +197,7 @@ export function extractSubcollectionPlayerEntry(
   raw: unknown,
   expectedPlayerId: string,
 ): RoomPlayerEntry | null {
+  if (!isSafeSubcollectionPlayerId(expectedPlayerId)) return null;
   if (!raw || typeof raw !== 'object') return null;
   const obj = raw as Record<string, unknown>;
   // Ignore mocked root room documents in legacy unit tests that return RoomDocument for any tx.get
@@ -209,10 +211,7 @@ export function extractSubcollectionPlayerEntry(
 export function isSafeSubcollectionPlayerId(value: unknown): value is string {
   return (
     typeof value === 'string' &&
-    value.length > 0 &&
-    value !== '__proto__' &&
-    value !== 'constructor' &&
-    value !== 'prototype' &&
+    isSafeRecordKey(value) &&
     !value.includes('.') &&
     !value.includes('/')
   );
@@ -697,7 +696,7 @@ export function getExpectedMasterAuthUid(
 ): string | null {
   const fromDoc = normalizeAuthUid(doc.masterUid);
   if (fromDoc) return fromDoc;
-  const entry = hostEntry ?? doc.players?.[doc.hostId] ?? null;
+  const entry = hostEntry ?? getOwnRecordValue(doc.players, doc.hostId) ?? null;
   return normalizeAuthUid(entry?.authUid);
 }
 
@@ -726,7 +725,7 @@ export function findExistingPlayerEntry(
   },
 ): RoomPlayerEntry | null {
   const players = doc.players ?? {};
-  const directEntry = players[playerId] ?? null;
+  const directEntry = getOwnRecordValue(players, playerId) ?? null;
   const callerAuthUid = normalizeAuthUid(options?.authUid);
   const enforceCallerUid = options !== undefined && 'authUid' in options;
 
@@ -912,8 +911,10 @@ export async function joinLiveRoom(params: {
       const existingDoc = hydrated.roomDoc;
       const isDirectHostId = existingDoc.hostId === params.playerId;
       const directEntry =
-        existingDoc.players?.[params.playerId] ??
-        (!isDirectHostId ? (existingDoc.players?.[uidBoundPlayerId] ?? null) : null);
+        getOwnRecordValue(existingDoc.players, params.playerId) ??
+        (!isDirectHostId
+          ? (getOwnRecordValue(existingDoc.players, uidBoundPlayerId) ?? null)
+          : null);
       const isDirectHost =
         isDirectHostId ||
         (directEntry !== null && isMasterParticipant(existingDoc, directEntry));
@@ -967,7 +968,10 @@ export async function joinLiveRoom(params: {
           params.playerId,
         );
         if (conflict) {
-          const conflictEntry = existingDoc.players?.[conflict.existingPlayerId];
+          const conflictEntry = getOwnRecordValue(
+            existingDoc.players,
+            conflict.existingPlayerId,
+          );
           const conflictAuthUid = normalizeAuthUid(conflictEntry?.authUid);
           if (conflictAuthUid && conflictAuthUid !== authUid) {
             throw new Error(PLAYER_AUTH_MISMATCH_ERROR);
@@ -1012,7 +1016,7 @@ export async function joinLiveRoom(params: {
       }
 
       const targetSeatEntry =
-        existingEntry ?? existingDoc.players?.[effectiveId] ?? null;
+        existingEntry ?? getOwnRecordValue(existingDoc.players, effectiveId) ?? null;
       if (targetSeatEntry) {
         const existingAuthUid = normalizeAuthUid(targetSeatEntry.authUid);
         if (existingAuthUid && existingAuthUid !== authUid) {
@@ -2632,7 +2636,8 @@ export async function updateOwnPlayerEntryTransaction<T>(
       playerSnap && playerSnap.exists()
         ? extractSubcollectionPlayerEntry(playerSnap.data(), playerId)
         : null;
-    const currentPlayer = subEntry ?? rawRoomDoc.players?.[playerId] ?? null;
+    const currentPlayer =
+      subEntry ?? getOwnRecordValue(rawRoomDoc.players, playerId) ?? null;
     if (!currentPlayer) return null;
 
     const mergedRoomDoc: RoomDocument = {

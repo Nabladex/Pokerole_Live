@@ -14,6 +14,7 @@ import type {
   TerrainId,
   WeatherId,
 } from '../types';
+import { getOwnRecordValue } from '../utils/recordGuards';
 import { getWeatherRockBonusRounds } from './heldItems';
 import { RANK_CONFIGS } from './ranks';
 import { canOverwriteWeather } from './weather';
@@ -241,7 +242,7 @@ export type ExtremeWeatherBattlefieldState = BattlefieldState &
 export function normalizeAbilityId(abilityId?: string): string {
   if (!abilityId) return '';
   const cleaned = abilityId.trim().toLowerCase();
-  return ABILITY_ID_ALIASES[cleaned] ?? cleaned;
+  return getOwnRecordValue(ABILITY_ID_ALIASES, cleaned) ?? cleaned;
 }
 
 function getRawEffectiveAbilityId(source?: AbilitySource): string {
@@ -802,7 +803,7 @@ export function canStealItemWithFrisk(
     };
   }
   const id = heldItemId.trim().toLowerCase();
-  const item = itemsMap?.[heldItemId];
+  const item = getOwnRecordValue(itemsMap, heldItemId);
   if (
     item?.isMegaStone ||
     item?.isTeraCrystal ||
@@ -832,7 +833,7 @@ export function detectEntryAbilityPrompt(
   });
   if (!norm || !DETECTABLE_ENTRY_ABILITIES.has(norm)) return null;
 
-  const basePrompt = ENTRY_ABILITY_PROMPTS[norm];
+  const basePrompt = getOwnRecordValue(ENTRY_ABILITY_PROMPTS, norm);
   if (!basePrompt) return null;
 
   const id =

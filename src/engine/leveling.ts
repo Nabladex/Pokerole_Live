@@ -1,3 +1,4 @@
+import { getOwnRecordValue } from '../utils/recordGuards';
 import { findRankConfig } from './rankConfigs';
 import {
   POKEROLE_NATURES_IT,
@@ -1546,7 +1547,7 @@ function getEvolutionTargetCandidates(
   }
 
   let resolved: PokemonSpecies[] | null = null;
-  const crossIds = CROSS_GEN_EVOLUTION_IDS[species.id];
+  const crossIds = getOwnRecordValue(CROSS_GEN_EVOLUTION_IDS, species.id);
   if (crossIds) {
     const mapped = crossIds
       .map((id) => index.byId.get(id))
@@ -1626,7 +1627,7 @@ function findDirectPreEvolutions(
     }
 
     // 1. Canonical cross-gen evolution mapping
-    const crossIds = CROSS_GEN_EVOLUTION_IDS[sp.id];
+    const crossIds = getOwnRecordValue(CROSS_GEN_EVOLUTION_IDS, sp.id);
     if (crossIds) {
       if (crossIds.includes(target.id)) {
         direct.push(sp);
@@ -1773,7 +1774,9 @@ export function getEvolutionReadiness(
   const hasEvolutionItem = (itemId: string): boolean =>
     isItemHeldByPokemon(itemId) || hasItemInBag(itemId);
   const getStoneLabel = (itemId: string): string =>
-    options?.itemsMap?.[itemId]?.nameIt ?? STONE_LABEL_BY_ID[itemId] ?? itemId;
+    getOwnRecordValue(options?.itemsMap, itemId)?.nameIt ??
+    getOwnRecordValue(STONE_LABEL_BY_ID, itemId) ??
+    itemId;
 
   const availableStoneId =
     acceptedStoneItemIds.find((id) => hasEvolutionItem(id)) ?? null;
@@ -1834,7 +1837,7 @@ export function getEvolutionReadiness(
   // Special multi-branch case: Eevee
   if (isEeveeLike) {
     const allOptions: EvolutionReadinessOption[] = candidates.map((target) => {
-      const stoneId = EEVEE_STONE_TARGETS[target.id];
+      const stoneId = getOwnRecordValue(EEVEE_STONE_TARGETS, target.id);
       if (stoneId) {
         const hasStone = hasEvolutionItem(stoneId);
         return {
@@ -2180,7 +2183,7 @@ export function parseEvolutionRequirement(
   const txt = (species.evolutionInfoIt ?? '').toLowerCase();
   const speciesIdLower = species.id.toLowerCase();
   const isFeebas = speciesIdLower === 'feebas';
-  const canonical = TRADE_EVOLUTION_SPECS[speciesIdLower];
+  const canonical = getOwnRecordValue(TRADE_EVOLUTION_SPECS, speciesIdLower);
   const isTradeEvolution = isFeebas
     ? false
     : Boolean(canonical?.isTradeEvolution || txt.includes('scambio'));
@@ -2205,9 +2208,9 @@ export function parseEvolutionRequirement(
   const acceptedItemIds = [...acceptedSet];
   const requiredItemId = acceptedItemIds[0];
   const requiredItemNameIt = requiredItemId
-    ? (itemsMap?.[requiredItemId]?.nameIt ??
-      TRADE_EVOLUTION_ITEM_LABELS_IT[requiredItemId] ??
-      STONE_LABEL_BY_ID[requiredItemId] ??
+    ? (getOwnRecordValue(itemsMap, requiredItemId)?.nameIt ??
+      getOwnRecordValue(TRADE_EVOLUTION_ITEM_LABELS_IT, requiredItemId) ??
+      getOwnRecordValue(STONE_LABEL_BY_ID, requiredItemId) ??
       requiredItemId)
     : undefined;
 
@@ -2255,9 +2258,9 @@ export function resolveEvolutionItemConsumption(
   }
 
   const getLabel = (itemId: string): string =>
-    itemsMap?.[itemId]?.nameIt ??
-    TRADE_EVOLUTION_ITEM_LABELS_IT[itemId] ??
-    STONE_LABEL_BY_ID[itemId] ??
+    getOwnRecordValue(itemsMap, itemId)?.nameIt ??
+    getOwnRecordValue(TRADE_EVOLUTION_ITEM_LABELS_IT, itemId) ??
+    getOwnRecordValue(STONE_LABEL_BY_ID, itemId) ??
     itemId;
 
   const normalizeItemKey = (raw?: string | null): string => {

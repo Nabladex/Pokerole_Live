@@ -1,3 +1,4 @@
+import { getOwnRecordValue } from '../utils/recordGuards';
 import {
   getEffectiveAbilityId,
   isImmuneToIndirectDamage,
@@ -317,7 +318,8 @@ export function getEffectiveWeatherForPokemon(
 
 export function detectWeatherFromMove(move: MoveData): WeatherId | null {
   const id = move.id.trim().toLowerCase();
-  if (WEATHER_MOVE_MAP[id]) return WEATHER_MOVE_MAP[id];
+  const mappedWeather = getOwnRecordValue(WEATHER_MOVE_MAP, id);
+  if (mappedWeather) return mappedWeather;
   const txt = (move.effectIt ?? '').toLowerCase();
   if (txt.includes('attiva il meteo pioggia')) return 'rain';
   if (txt.includes('attiva il meteo sole')) return 'sunny';
