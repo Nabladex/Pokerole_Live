@@ -78,6 +78,8 @@ vi.mock('./firebase', () => ({
 import {
   ALLOWED_STAT_MODIFIER_KEYS,
   PLAYER_AUTH_MISMATCH_ERROR,
+  SEAT_RECLAIM_DUPLICATE_SEAT_ERROR,
+  bindRoomPlayerSeatTransaction,
   buildFreshRoomDocument,
   buildPlayerSyncFirestoreFields,
   buildPlayerSyncSubcollectionFields,
@@ -4601,12 +4603,48 @@ describe('Player subcollection isolation & mediated room intents', () => {
       expect(h.setsByPath).toHaveLength(0);
 
       // 5. New device can now reclaim player-1 with confirmReclaimExistingName: true
-      //    using tx.update (only authUid, updatedAt, lastPatchId) while preserving saved progress
+      //    via Master-mediated reclaim_player_seat intent (no direct non-Master tx.update on unbound seat)
+      //    while preserving saved progress
       const subP1BeforeReclaim = h.subPlayers.get('player-1')!;
       subP1BeforeReclaim.money = 1250;
       subP1BeforeReclaim.badges = 3;
       subP1BeforeReclaim.pcBox = [makePokemon('p1-box-saved', 'Eevee')];
       h.resetTracking();
+
+      const submittedIntents: Array<{ path: string; data: Record<string, unknown> }> = [];
+      firestoreMocks.setDoc.mockImplementation(
+        async (ref: { path: string }, data: Record<string, unknown>) => {
+          submittedIntents.push({ path: ref.path, data: structuredClone(data) });
+        },
+      );
+      firestoreMocks.onSnapshot.mockImplementation(
+        (
+          ref: { path: string },
+          onNext: (snap: { exists: () => boolean; data: () => unknown }) => void,
+        ) => {
+          queueMicrotask(async () => {
+            const latestIntent = submittedIntents[submittedIntents.length - 1]?.data as
+              | unknown as RoomIntentDocument | undefined;
+            if (latestIntent && ref.path === 'rooms/SUBC-1001/players/player-1') {
+              const prevUid = authMocks.authInstance.currentUser;
+              authMocks.authInstance.currentUser = { uid: 'uid-master' };
+              const applyRes = await validateAndApplyRoomIntent(
+                'SUBC-1001',
+                latestIntent,
+                h.rootDoc,
+              );
+              authMocks.authInstance.currentUser = prevUid;
+              expect(applyRes.ok).toBe(true);
+              const bound = h.subPlayers.get('player-1');
+              onNext({
+                exists: () => bound !== undefined,
+                data: () => (bound ? structuredClone(bound) : undefined),
+              });
+            }
+          });
+          return () => {};
+        },
+      );
 
       const reclaimRes = await joinLiveRoom({
         roomCode: 'SUBC-1001',
@@ -4622,15 +4660,18 @@ describe('Player subcollection isolation & mediated room intents', () => {
         expect(reclaimRes.roomDoc.players['player-1']?.money).toBe(1250);
         expect(reclaimRes.roomDoc.players['player-1']?.badges).toBe(3);
       }
+      expect(submittedIntents).toHaveLength(1);
+      expect(submittedIntents[0].data.kind).toBe('reclaim_player_seat');
+      expect(submittedIntents[0].data.playerId).toBe('player-1');
+      expect(submittedIntents[0].data.authUid).toBe('uid-new-device');
+      expect(submittedIntents[0].data.payload).toEqual({ trainerName: 'Ash' });
       expect(h.setsByPath).toHaveLength(0);
-      expect(h.updatesByPath).toHaveLength(1);
-      expect(h.updatesByPath[0].path).toBe('rooms/SUBC-1001/players/player-1');
-      expect(Object.keys(h.updatesByPath[0].fields).sort()).toEqual([
-        'authUid',
-        'lastPatchId',
-        'updatedAt',
+      expect(h.updatesByPath.map((u) => u.path)).toEqual([
+        'rooms/SUBC-1001/players/player-1',
+        'rooms/SUBC-1001/players/player-1',
       ]);
       expect(h.updatesByPath[0].fields.authUid).toBe('uid-new-device');
+      expect(h.updatesByPath[1].fields.authUid).toBeUndefined();
       expect(h.subPlayers.get('player-1')?.authUid).toBe('uid-new-device');
       expect(h.subPlayers.get('player-1')?.money).toBe(1250);
       expect(h.subPlayers.get('player-1')?.badges).toBe(3);
@@ -4641,6 +4682,157 @@ describe('Player subcollection isolation & mediated room intents', () => {
         'p1-box-saved',
       ]);
       expect(h.rootDoc.players['player-1']).toBeUndefined();
+    });
+
+    it('supports same-UID reclaim of a released plr_<uid> seat, cross-seat reclaim when another UID owns plr_<uid>, and blocks duplicate claims', async () => {
+      const h = createSubcollectionOnlyRoomHarness();
+      const modernUid = 'uid-player-modern';
+      const modernPlayerId = buildUidBoundPlayerId(modernUid);
+
+      // Seed a modern UID-bound player seat in /players/plr_<uid> with saved progress
+      h.subPlayers.set(modernPlayerId, {
+        playerId: modernPlayerId,
+        authUid: modernUid,
+        trainerName: 'Red',
+        trainerRank: 'rookie',
+        role: 'player',
+        team: [makePokemon('red-mon-1', 'Charmander')],
+        pcBox: [makePokemon('red-box-1', 'Bulbasaur')],
+        inventory: { potion: 4 },
+        money: 900,
+        badges: 2,
+        joinedAt: 1010,
+        updatedAt: 1010,
+        lastPatchId: 'red-init',
+      });
+
+      // 1. Master releases plr_<uid> -> authUid becomes null while subcollection doc stays intact
+      authMocks.authInstance.currentUser = { uid: 'uid-master' };
+      const releaseRes = await releaseRoomPlayerSeatTransaction(
+        'SUBC-1001',
+        modernPlayerId,
+      );
+      expect(releaseRes.ok).toBe(true);
+      expect(h.subPlayers.get(modernPlayerId)?.authUid).toBeNull();
+
+      // 2. Same UID rejoins released plr_<uid>: routes to reclaim_player_seat intent + Master bindRoomPlayerSeatTransaction
+      h.resetTracking();
+      const submittedIntents: Array<{ path: string; data: Record<string, unknown> }> = [];
+      firestoreMocks.setDoc.mockImplementation(
+        async (ref: { path: string }, data: Record<string, unknown>) => {
+          submittedIntents.push({ path: ref.path, data: structuredClone(data) });
+        },
+      );
+      firestoreMocks.onSnapshot.mockImplementation(
+        (
+          ref: { path: string },
+          onNext: (snap: { exists: () => boolean; data: () => unknown }) => void,
+        ) => {
+          queueMicrotask(async () => {
+            const latestIntent = submittedIntents[submittedIntents.length - 1]?.data as
+              | unknown as RoomIntentDocument | undefined;
+            if (
+              latestIntent &&
+              ref.path === `rooms/SUBC-1001/players/${latestIntent.playerId}`
+            ) {
+              const prevUid = authMocks.authInstance.currentUser;
+              authMocks.authInstance.currentUser = { uid: 'uid-master' };
+              const bindRes = await bindRoomPlayerSeatTransaction(
+                'SUBC-1001',
+                latestIntent.playerId,
+                latestIntent.authUid,
+                {
+                  expectedTrainerName:
+                    typeof latestIntent.payload?.trainerName === 'string'
+                      ? latestIntent.payload.trainerName
+                      : undefined,
+                },
+              );
+              authMocks.authInstance.currentUser = prevUid;
+              expect(bindRes.ok).toBe(true);
+              const bound = h.subPlayers.get(latestIntent.playerId);
+              onNext({
+                exists: () => bound !== undefined,
+                data: () => (bound ? structuredClone(bound) : undefined),
+              });
+            }
+          });
+          return () => {};
+        },
+      );
+
+      authMocks.authInstance.currentUser = { uid: modernUid };
+      const sameUidRejoin = await joinLiveRoom({
+        roomCode: 'SUBC-1001',
+        playerId: modernPlayerId,
+        trainerName: 'Red',
+        trainerRank: 'rookie',
+      });
+      expect(sameUidRejoin.ok).toBe(true);
+      if (sameUidRejoin.ok) {
+        expect(sameUidRejoin.playerId).toBe(modernPlayerId);
+        expect(sameUidRejoin.role).toBe('player');
+        expect(sameUidRejoin.roomDoc.players[modernPlayerId]?.authUid).toBe(modernUid);
+        expect(sameUidRejoin.roomDoc.players[modernPlayerId]?.money).toBe(900);
+        expect(sameUidRejoin.roomDoc.players[modernPlayerId]?.badges).toBe(2);
+      }
+      expect(submittedIntents).toHaveLength(1);
+      expect(submittedIntents[0].data.kind).toBe('reclaim_player_seat');
+      expect(submittedIntents[0].data.playerId).toBe(modernPlayerId);
+      expect(submittedIntents[0].data.authUid).toBe(modernUid);
+      expect(submittedIntents[0].data.payload).toEqual({ trainerName: 'Red' });
+      expect(h.subPlayers.get(modernPlayerId)?.authUid).toBe(modernUid);
+      expect(h.subPlayers.get(modernPlayerId)?.team.map((m) => m.instanceId)).toEqual([
+        'red-mon-1',
+      ]);
+      expect(h.subPlayers.get(modernPlayerId)?.pcBox?.map((m) => m.instanceId)).toEqual([
+        'red-box-1',
+      ]);
+
+      // 3. Active owner of plr_<uid> trying to reclaim another unbound seat is rejected before submitting any intent
+      authMocks.authInstance.currentUser = { uid: 'uid-master' };
+      const releaseP1 = await releaseRoomPlayerSeatTransaction('SUBC-1001', 'player-1');
+      expect(releaseP1.ok).toBe(true);
+      submittedIntents.length = 0;
+
+      authMocks.authInstance.currentUser = { uid: modernUid };
+      await expect(
+        joinLiveRoom({
+          roomCode: 'SUBC-1001',
+          playerId: modernPlayerId,
+          trainerName: 'Ash',
+          trainerRank: 'rookie',
+          confirmReclaimExistingName: true,
+        }),
+      ).rejects.toThrow(SEAT_RECLAIM_DUPLICATE_SEAT_ERROR);
+      expect(submittedIntents).toHaveLength(0);
+
+      // 4. If another UID claims plr_<uid>, original UID can still explicitly reclaim another unbound seat by name
+      h.subPlayers.get(modernPlayerId)!.authUid = 'uid-other-device';
+      submittedIntents.length = 0;
+
+      const crossSeatReclaim = await joinLiveRoom({
+        roomCode: 'SUBC-1001',
+        playerId: modernPlayerId,
+        trainerName: 'Ash',
+        trainerRank: 'rookie',
+        confirmReclaimExistingName: true,
+      });
+      expect(crossSeatReclaim.ok).toBe(true);
+      if (crossSeatReclaim.ok) {
+        expect(crossSeatReclaim.playerId).toBe('player-1');
+        expect(crossSeatReclaim.role).toBe('player');
+        expect(crossSeatReclaim.roomDoc.players['player-1']?.authUid).toBe(modernUid);
+      }
+      expect(submittedIntents).toHaveLength(1);
+      expect(submittedIntents[0].data.kind).toBe('reclaim_player_seat');
+      expect(submittedIntents[0].data.playerId).toBe('player-1');
+      expect(submittedIntents[0].data.authUid).toBe(modernUid);
+      expect(h.subPlayers.get(modernPlayerId)?.authUid).toBe('uid-other-device');
+
+      // 5. Static check on firestore.rules: isUnboundSeatReclaimIntent checks active ownership rather than !exists
+      expect(firestoreRulesText).toContain('function hasActiveUidBoundPlayerSeat()');
+      expect(firestoreRulesText).toContain('&& !hasActiveUidBoundPlayerSeat()');
     });
 
     it('releaseRoomPlayerSeatTransaction preserves fresher subcollection data for legacy dual-stored players and migrates root-only legacy players via tx.set', async () => {

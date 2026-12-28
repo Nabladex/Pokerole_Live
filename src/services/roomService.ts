@@ -1259,8 +1259,55 @@ export async function joinLiveRoom(params: {
     trainerName: string;
   } | null = null;
 
+  const requestMasterSeatReclaim = async (reclaimTarget: {
+    playerId: string;
+    trainerName: string;
+  }): Promise<JoinLiveRoomResult> => {
+    const intentRes = await submitRoomIntent(code, {
+      kind: 'reclaim_player_seat',
+      playerId: reclaimTarget.playerId,
+      payload: {
+        trainerName: reclaimTarget.trainerName.trim() || cleanName,
+      },
+    });
+    if (!intentRes.ok) {
+      throw new PendingSeatReclaimError({
+        roomCode: code,
+        targetPlayerId: reclaimTarget.playerId,
+        trainerName: reclaimTarget.trainerName,
+        message: intentRes.reason ?? SEAT_RECLAIM_PENDING_MASTER_ERROR,
+      });
+    }
+    const outcome = await waitForMasterSeatReclaimBinding(
+      code,
+      reclaimTarget.playerId,
+      authUid,
+    );
+    if (outcome === 'taken') {
+      throw new Error(PLAYER_AUTH_MISMATCH_ERROR);
+    }
+    if (outcome === 'timeout') {
+      throw new PendingSeatReclaimError({
+        roomCode: code,
+        targetPlayerId: reclaimTarget.playerId,
+        trainerName: reclaimTarget.trainerName,
+        intentId: intentRes.intentId,
+      });
+    }
+    return joinLiveRoom({
+      roomCode: code,
+      playerId: reclaimTarget.playerId,
+      trainerName: reclaimTarget.trainerName,
+      trainerRank: params.trainerRank,
+      confirmReclaimExistingName: false,
+    });
+  };
+
+  let txResult:
+    | JoinLiveRoomResult
+    | { pendingReclaimTarget: { playerId: string; trainerName: string } };
   try {
-    return await runTransaction(getFirebaseDb(), async (tx) => {
+    txResult = await runTransaction(getFirebaseDb(), async (tx) => {
       pendingUnboundReclaimTarget = null;
       const snap = await tx.get(ref);
       if (!snap.exists()) {
@@ -1301,7 +1348,12 @@ export async function joinLiveRoom(params: {
       }
 
       // Verifica proprietà authUid sulla voce diretta (se già associata a un altro dispositivo)
-      if (directEntry) {
+      const skipDirectUidSeatMismatchForNameReclaim =
+        confirmReclaim &&
+        !isDirectHost &&
+        directEntry !== null &&
+        directEntry.playerId === uidBoundPlayerId;
+      if (directEntry && !skipDirectUidSeatMismatchForNameReclaim) {
         const directAuthUid = normalizeAuthUid(directEntry.authUid);
         if (directAuthUid && directAuthUid !== authUid) {
           throw new Error(
@@ -1377,8 +1429,10 @@ export async function joinLiveRoom(params: {
         }
       }
 
-      if (existingEntry) {
-        const existingAuthUid = normalizeAuthUid(existingEntry.authUid);
+      const targetSeatEntry =
+        existingEntry ?? existingDoc.players?.[effectiveId] ?? null;
+      if (targetSeatEntry) {
+        const existingAuthUid = normalizeAuthUid(targetSeatEntry.authUid);
         if (existingAuthUid && existingAuthUid !== authUid) {
           throw new Error(
             isHostEntry ? MASTER_AUTH_MISMATCH_ERROR : PLAYER_AUTH_MISMATCH_ERROR,
@@ -1410,10 +1464,14 @@ export async function joinLiveRoom(params: {
           if (alreadyOwnedSeat) {
             throw new Error(SEAT_RECLAIM_DUPLICATE_SEAT_ERROR);
           }
-          pendingUnboundReclaimTarget = {
+          const reclaimTarget = {
             playerId: effectiveId,
             trainerName: existingEntry.trainerName,
           };
+          pendingUnboundReclaimTarget = reclaimTarget;
+          if (hydrated.subcollectionPlayerIds.has(effectiveId)) {
+            return { pendingReclaimTarget: reclaimTarget };
+          }
         }
         const merged: RoomPlayerEntry = {
           ...existingEntry,
@@ -1510,49 +1568,13 @@ export async function joinLiveRoom(params: {
     if (!pendingUnboundReclaimTarget || !isPermissionDeniedError(err)) {
       throw err;
     }
-    const reclaimTarget = pendingUnboundReclaimTarget as {
-      playerId: string;
-      trainerName: string;
-    };
-    const intentRes = await submitRoomIntent(code, {
-      kind: 'reclaim_player_seat',
-      playerId: reclaimTarget.playerId,
-      payload: {
-        trainerName: reclaimTarget.trainerName.trim() || cleanName,
-      },
-    });
-    if (!intentRes.ok) {
-      throw new PendingSeatReclaimError({
-        roomCode: code,
-        targetPlayerId: reclaimTarget.playerId,
-        trainerName: reclaimTarget.trainerName,
-        message: intentRes.reason ?? SEAT_RECLAIM_PENDING_MASTER_ERROR,
-      });
-    }
-    const outcome = await waitForMasterSeatReclaimBinding(
-      code,
-      reclaimTarget.playerId,
-      authUid,
-    );
-    if (outcome === 'taken') {
-      throw new Error(PLAYER_AUTH_MISMATCH_ERROR);
-    }
-    if (outcome === 'timeout') {
-      throw new PendingSeatReclaimError({
-        roomCode: code,
-        targetPlayerId: reclaimTarget.playerId,
-        trainerName: reclaimTarget.trainerName,
-        intentId: intentRes.intentId,
-      });
-    }
-    return joinLiveRoom({
-      roomCode: code,
-      playerId: reclaimTarget.playerId,
-      trainerName: reclaimTarget.trainerName,
-      trainerRank: params.trainerRank,
-      confirmReclaimExistingName: false,
-    });
+    return requestMasterSeatReclaim(pendingUnboundReclaimTarget);
   }
+
+  if ('pendingReclaimTarget' in txResult) {
+    return requestMasterSeatReclaim(txResult.pendingReclaimTarget);
+  }
+  return txResult;
 }
 
 export function subscribeToRoom(
