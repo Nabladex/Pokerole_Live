@@ -2107,8 +2107,115 @@ test('mapAssets subcollection allows signed-in reads and Master-only bounded wri
     }),
   );
 
+  // Master can create a map asset with a canonicalized lowercase PNG data URL (matching sanitizeImageUrl output)
+  const canonicalPngDataUrl = 'data:image/png;base64,iVBORw0KGgo=';
+  await assertSucceeds(
+    setDoc(doc(masterDb, 'rooms', ROOM_CODE, 'mapAssets', 'asset_png_canonical'), {
+      assetId: 'asset_png_canonical',
+      sceneId: 'map-1',
+      dataUrl: canonicalPngDataUrl,
+      contentType: 'image/png',
+      byteSize: canonicalPngDataUrl.length,
+      updatedAt: 10003,
+    }),
+  );
+
+  // Uncanonicalized uppercase data URL prefix is still rejected by validMapAssetDocument
+  const uppercasePngDataUrl = 'DATA:IMAGE/PNG;BASE64,iVBORw0KGgo=';
+  await assertFails(
+    setDoc(doc(masterDb, 'rooms', ROOM_CODE, 'mapAssets', 'asset_png_upper'), {
+      assetId: 'asset_png_upper',
+      sceneId: 'map-1',
+      dataUrl: uppercasePngDataUrl,
+      contentType: 'image/png',
+      byteSize: uppercasePngDataUrl.length,
+      updatedAt: 10004,
+    }),
+  );
+
   // Master can delete mapAssets
   await assertSucceeds(deleteDoc(doc(masterDb, 'rooms', ROOM_CODE, 'mapAssets', validAssetId)));
+});
+
+test('arena_commit_combat_hit allows synced battlefield keys and setThermalExchangeTriggered while rejecting unknown keys', async () => {
+  const p1Db = testEnv.authenticatedContext(PLAYER1_UID).firestore();
+
+  // All 7 newly synced battlefield keys + setThermalExchangeTriggered succeed for non-master combat hit
+  await assertSucceeds(
+    setDoc(doc(p1Db, 'rooms', ROOM_CODE, 'intents', 'intent-hit-synced-keys-ok'), {
+      intentId: 'intent-hit-synced-keys-ok',
+      kind: 'arena_commit_combat_hit',
+      playerId: 'player-1',
+      authUid: PLAYER1_UID,
+      status: 'pending',
+      createdAt: 10500,
+      payload: {
+        patchId: 'patch-synced-keys',
+        payload: {
+          arenaPatch: {
+            battlefield: {
+              terrain: 'grassy',
+              terrainRoundsLeft: 5,
+              grassyTerrainOwnerSide: 'attacker',
+              dynamaxUsedInBattle: true,
+              dynamaxUsedByTrainerId: { 'player-1': true },
+              teraUsedInBattle: true,
+              teraUsedByTrainerId: { 'player-1': true },
+              zMoveUsedInBattle: true,
+              zMoveUsedByTrainerId: { 'player-1': true },
+            },
+          },
+          damageResult: {
+            damagePoolRolled: 5,
+            setThermalExchangeTriggered: true,
+          },
+        },
+      },
+    }),
+  );
+
+  // Unknown battlefield key is still rejected
+  await assertFails(
+    setDoc(doc(p1Db, 'rooms', ROOM_CODE, 'intents', 'intent-hit-bf-unknown'), {
+      intentId: 'intent-hit-bf-unknown',
+      kind: 'arena_commit_combat_hit',
+      playerId: 'player-1',
+      authUid: PLAYER1_UID,
+      status: 'pending',
+      createdAt: 10501,
+      payload: {
+        patchId: 'patch-bf-unknown',
+        payload: {
+          arenaPatch: {
+            battlefield: {
+              unknownBattlefieldKey: true,
+            },
+          },
+        },
+      },
+    }),
+  );
+
+  // Unknown damageResult key is still rejected
+  await assertFails(
+    setDoc(doc(p1Db, 'rooms', ROOM_CODE, 'intents', 'intent-hit-dmg-unknown'), {
+      intentId: 'intent-hit-dmg-unknown',
+      kind: 'arena_commit_combat_hit',
+      playerId: 'player-1',
+      authUid: PLAYER1_UID,
+      status: 'pending',
+      createdAt: 10502,
+      payload: {
+        patchId: 'patch-dmg-unknown',
+        payload: {
+          damageResult: {
+            setThermalExchangeTriggered: true,
+            forgedDamageKey: true,
+          },
+        },
+      },
+    }),
+  );
 });
 
 test('enforces global intent kind allowlist, top-level key restrictions, payload bounds, arena_switch_combatant, and non-map/non-arena payload guards', async () => {

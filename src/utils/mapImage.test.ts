@@ -1437,19 +1437,21 @@ describe('upload dialog projected room document and image budget validators', ()
     expect(estimateDataUrlBytes('HTTPS://example.com/map.webp')).toBe(0);
   });
 
-  it('sanitizeImageUrl preserves valid uppercase/mixed-case data URLs verbatim and rejects oversized ones across caps and normalizers', () => {
-    const validUpper = 'DATA:IMAGE/PNG;base64,AAAA';
-    const validMixed = 'DaTa:Image/WebP;base64,UklGRh4AAABXRUJQVlA4TBEAAAAvAAAAAAfQ//73v/+BiOh/AAA=';
+  it('sanitizeImageUrl canonicalizes valid uppercase/mixed-case data URL headers while preserving payload casing and rejects oversized ones across caps and normalizers', () => {
+    const validUpper = 'DATA:IMAGE/PNG;BASE64,iVBORw0KGgo=';
+    const expectedUpper = 'data:image/png;base64,iVBORw0KGgo=';
+    const validMixed = 'DaTa:Image/WebP;Base64,UklGRh4AAABXRUJQVlA4TBEAAAAvAAAAAAfQ//73v/+BiOh/AAA=';
+    const expectedMixed = 'data:image/webp;base64,UklGRh4AAABXRUJQVlA4TBEAAAAvAAAAAAfQ//73v/+BiOh/AAA=';
     const oversizedUpperAvatar = `DATA:IMAGE/PNG;base64,${'A'.repeat(MAX_AVATAR_DATA_URL_BYTES + 100)}`;
     const oversizedMixedAvatar = `DaTa:Image/WebP;base64,${'A'.repeat(MAX_AVATAR_DATA_URL_BYTES + 100)}`;
     const oversizedPaddedAvatar = `  DATA:IMAGE/JPEG;base64,${'A'.repeat(MAX_AVATAR_DATA_URL_BYTES + 100)}  `;
     const oversizedUpperMap = `DATA:IMAGE/PNG;base64,${'A'.repeat(MAX_MAP_IMAGE_DATA_URL_BYTES + 100)}`;
     const oversizedMixedMap = `DaTa:Image/WebP;base64,${'A'.repeat(MAX_MAP_IMAGE_DATA_URL_BYTES + 100)}`;
 
-    // Preserves original casing of valid uppercase and mixed-case data URLs
-    expect(sanitizeImageUrl(validUpper)).toBe(validUpper);
-    expect(sanitizeImageUrl(`  ${validUpper}  `)).toBe(validUpper);
-    expect(sanitizeImageUrl(validMixed)).toBe(validMixed);
+    // Canonicalizes valid uppercase and mixed-case headers while preserving base64 payload casing
+    expect(sanitizeImageUrl(validUpper)).toBe(expectedUpper);
+    expect(sanitizeImageUrl(`  ${validUpper}  `)).toBe(expectedUpper);
+    expect(sanitizeImageUrl(validMixed)).toBe(expectedMixed);
 
     // Rejects oversized uppercase, mixed-case, and whitespace-padded data URLs
     expect(
@@ -1484,7 +1486,7 @@ describe('upload dialog projected room document and image budget validators', ()
     ).toBeUndefined();
     expect(
       normalizeTrainer({ avatarUrl: validUpper }).avatarUrl,
-    ).toBe(validUpper);
+    ).toBe(expectedUpper);
     expect(
       normalizeRoomPlayerTrainerSheet({ avatarUrl: oversizedMixedAvatar })
         ?.avatarUrl,
