@@ -59,14 +59,10 @@ export interface CanUserAdvanceTurnParams {
 export const SOFT_MAX_ACTIONS_PER_ROUND = 5;
 export const FREE_SWITCHES_PER_ROUND = 2;
 
-function normalizeRound(round: number | undefined): number {
-  if (typeof round !== 'number' || !Number.isFinite(round)) {
-    return 1;
-  }
-  return Math.max(1, Math.floor(round));
-}
-
-import { createDefaultTurnTracker } from './turnTrackerDefaults';
+import {
+  createDefaultTurnTracker,
+  normalizeRound,
+} from './turnTrackerDefaults';
 export { createDefaultTurnTracker };
 
 const DEFAULT_INITIATIVE_TIE_BREAK_MAX_ROUNDS = 10;

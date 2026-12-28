@@ -29,10 +29,8 @@ import { useGameStore } from '../../store/useGameStore';
 import { useRoomStore } from '../../store/useRoomStore';
 import { ArenaBattleHud } from './ArenaBattleHud';
 import { CombatantCard } from './CombatantCard';
-import {
-  CombatantQuickEditSheet,
-  quickEditHelpers,
-} from './CombatantQuickEditSheet';
+import { CombatantQuickEditSheet } from './CombatantQuickEditSheet';
+import { quickEditHelpers } from './combatantQuickEditHelpers';
 import type { MasterUiCtx } from './masterUiTypes';
 
 function makeSpecies(

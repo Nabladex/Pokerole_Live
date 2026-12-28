@@ -46,10 +46,11 @@ export function clampFiniteInt(
   min: number,
   max: number,
   fallback: number,
+  rounding: 'floor' | 'trunc' = 'floor',
 ): number {
-  return isFiniteNumber(value)
-    ? Math.min(max, Math.max(min, Math.floor(value)))
-    : fallback;
+  if (!isFiniteNumber(value)) return fallback;
+  const intValue = rounding === 'trunc' ? Math.trunc(value) : Math.floor(value);
+  return Math.min(max, Math.max(min, intValue));
 }
 
 export function clampTrainerSkill(value: unknown, fallback = 0): number {

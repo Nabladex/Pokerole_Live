@@ -750,11 +750,11 @@ export const VALID_CONTEST_PHASES: ReadonlySet<ContestState['phase']> = strSet(
 );
 
 export const MAX_ROOM_PLAYER_MONEY = 999_999_999;
-export const MAX_ROOM_PLAYER_MEGA_CHARGES = 10;
+const MAX_ROOM_PLAYER_MEGA_CHARGES = 10;
 export const DEFAULT_ROOM_PLAYER_NAME = 'Allenatore';
 export const DEFAULT_ROOM_PLAYER_RANK: RankId = 'starter';
 
-export const VALID_PLAYER_TRAINER_RANKS = [
+const VALID_PLAYER_TRAINER_RANKS = [
   'starter',
   'rookie',
   'standard',

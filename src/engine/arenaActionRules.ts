@@ -853,7 +853,7 @@ export function checkDisabledMoveRestriction(
 //   Reazione o Reazione Tardiva.
 // ---------------------------------------------------------------------------
 
-export const EFFECT_NEGATING_SHIELD_MOVE_IDS: ReadonlySet<string> = new Set([
+const EFFECT_NEGATING_SHIELD_MOVE_IDS: ReadonlySet<string> = new Set([
   'protect',
   'individua',
   'detect',

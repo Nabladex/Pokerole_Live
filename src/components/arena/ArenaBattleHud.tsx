@@ -43,11 +43,11 @@ import {
   BattlefieldQuickEditSheet,
   type BattlefieldQuickEditSection,
 } from './BattlefieldQuickEditSheet';
+import { CombatantQuickEditSheet } from './CombatantQuickEditSheet';
 import {
-  CombatantQuickEditSheet,
   quickEditHelpers,
   type QuickEditAnchorRect,
-} from './CombatantQuickEditSheet';
+} from './combatantQuickEditHelpers';
 import {
   formatCombatantDisplayName,
   resolveCombatantOwnerBadge,

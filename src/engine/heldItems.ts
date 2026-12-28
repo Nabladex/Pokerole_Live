@@ -20,8 +20,6 @@ import type {
   WeatherId,
 } from '../types';
 
-export type ExtendedHeldItemEffect = HeldItemEffect;
-
 export const HELD_ITEM_LEGACY_ALIASES: ReadonlySet<string> = new Set([
   'occhialiscelta',
   'grandelente',

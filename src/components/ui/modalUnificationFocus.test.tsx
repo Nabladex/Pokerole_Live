@@ -15,7 +15,7 @@ import {
   syncAlertDialogOpenState,
   type AlertDialogLike,
   type FocusableActionLike,
-} from './ConfirmAlertDialog';
+} from './confirmAlertDialogHelpers';
 import type { DocumentLike, FocusableTriggerLike } from './useModalDialog';
 import { calculateDerivedStats } from '../../engine';
 import type { GameData } from '../../hooks/useGameData';
