@@ -7,8 +7,15 @@ import {
   setLanguage,
   translate,
 } from '../../i18n';
-import type { MapHotspot, MapToken, RoomMapScene } from '../../types';
+import type {
+  MapHotspot,
+  MapToken,
+  PokemonSpecies,
+  RoomMapScene,
+} from '../../types';
+import { PokemonSprite } from '../PokemonSprite';
 import { getHotspotKindLabel } from './hotspotMeta';
+import type { ResolvedTokenView } from './tokenSheetResolver';
 import { HotspotEditorModal } from './HotspotEditorModal';
 import { HotspotPopover } from './HotspotPopover';
 import {
@@ -687,5 +694,101 @@ describe('Map accessibility components markup', () => {
     } finally {
       resetEnMessagesForTests();
     }
+  });
+
+  it('renders resolved species sprites zoomed with fill in MapCanvas and MapSidebar, and avoids Bulbasaur fallback when dex is missing', () => {
+    const pikachuSpecies = {
+      id: 'pikachu',
+      name: 'Pikachu',
+      dexNumber: 25,
+      types: ['Electric'],
+    } as PokemonSpecies;
+    const token = makeToken({ speciesId: 'pikachu' });
+    const scene = makeScene({ tokens: [token] });
+    const resolvedView: ResolvedTokenView = {
+      token,
+      isLinked: true,
+      linkType: 'pokemon',
+      linkLabel: 'Collegato a Pikachu',
+      name: 'Pikachu',
+      speciesId: 'pikachu',
+      species: pikachuSpecies,
+      types: ['Electric'],
+      currentHp: 5,
+      maxHp: 6,
+      currentWill: 3,
+      maxWill: 4,
+      initiative: 12,
+      movementCells: 4,
+      statuses: ['PAR'],
+      statsSummary: [],
+    };
+    const resolvedById = { [token.id]: resolvedView };
+
+    const canvasHtml = renderToStaticMarkup(
+      <MapCanvas
+        scene={scene}
+        resolvedById={resolvedById}
+        isMaster={true}
+        isRoomLive={false}
+        currentPlayerId="player_1"
+        activeTool="select"
+        activeTerrainBrush="tree"
+        fogBrushMode="cover"
+        selectedTokenId={token.id}
+        onSelectToken={vi.fn()}
+        onMoveToken={vi.fn()}
+        onClickHotspot={vi.fn()}
+        onCreateHotspotAt={vi.fn()}
+        onToggleTerrainCell={vi.fn()}
+        onToggleFogCell={vi.fn()}
+        onSendPing={vi.fn()}
+        onToggleGrid={vi.fn()}
+      />,
+    );
+    expect(canvasHtml).toContain('/sprites/pokemon/25.png');
+    expect(canvasHtml).not.toContain('/sprites/pokemon/1.png');
+    expect(canvasHtml).toContain('scale-[1.45]');
+
+    const sidebarHtml = renderToStaticMarkup(
+      <MapSidebar
+        scene={scene}
+        resolvedById={resolvedById}
+        isMaster={true}
+        isRoomLive={false}
+        currentPlayerId="player_1"
+        selectedToken={token}
+        playersForLibrary={[]}
+        wildRoster={[]}
+        npcRoster={[]}
+        onSelectToken={vi.fn()}
+        onPatchToken={vi.fn()}
+        onDuplicateToken={vi.fn()}
+        onAdjustTokenHp={vi.fn()}
+        onAdjustTokenWill={vi.fn()}
+        onToggleTokenStatus={vi.fn()}
+        onClearTokenStatuses={vi.fn()}
+        onUploadTokenAvatar={vi.fn()}
+        onLinkTokenToSheet={vi.fn()}
+        onOpenLinkedSheet={vi.fn()}
+        onDeleteToken={vi.fn()}
+        onAddTokenFromPokemon={vi.fn()}
+        onAddTokenFromTrainer={vi.fn()}
+        onAddGenericToken={vi.fn()}
+        onClickHotspot={vi.fn()}
+        onAddHotspot={vi.fn()}
+        onEditHotspot={vi.fn()}
+      />,
+    );
+    expect(sidebarHtml).toContain('/sprites/pokemon/25.png');
+    expect(sidebarHtml).not.toContain('/sprites/pokemon/1.png');
+    expect(sidebarHtml).toContain('scale-[1.45]');
+
+    const unresolvedHtml = renderToStaticMarkup(
+      <PokemonSprite speciesId="pikachu" alt="Pikachu" size="sm" />,
+    );
+    expect(unresolvedHtml).not.toContain('/sprites/pokemon/1.png');
+    expect(unresolvedHtml).not.toContain('/other/home/1.png');
+    expect(unresolvedHtml).toContain('role="img"');
   });
 });

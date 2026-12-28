@@ -659,4 +659,75 @@ describe('buildTokenSheetResolveIndex parity and indexed lookups', () => {
       );
     }
   });
+
+  it('populates species (including transformedState.copiedSpeciesId) for linked and unlinked tokens', () => {
+    const pikachuSpecies = {
+      id: 'pikachu',
+      name: 'Pikachu',
+      dexNumber: 25,
+      types: ['Electric'],
+      baseHp: 3,
+      strength: { min: 1, max: 3 },
+      dexterity: { min: 2, max: 5 },
+      vitality: { min: 1, max: 3 },
+      special: { min: 1, max: 4 },
+      insight: { min: 1, max: 4 },
+    } as unknown as TokenSheetResolveContext['speciesMap'][string];
+    const gengarSpecies = {
+      ...pikachuSpecies,
+      id: 'gengar',
+      name: 'Gengar',
+      dexNumber: 94,
+      types: ['Ghost', 'Poison'],
+    } as unknown as TokenSheetResolveContext['speciesMap'][string];
+
+    const linkedMon = makePokemon('pk_pika', { speciesId: 'pikachu' });
+    const transformedMon = makePokemon('pk_ditto', {
+      speciesId: 'pikachu',
+      transformedState: {
+        copiedSpeciesId: 'gengar',
+        copiedName: 'Gengar',
+        copiedTypes: ['Ghost', 'Poison'],
+        copiedAbilityId: 'cursed-body',
+        originalSpeciesId: 'pikachu',
+        originalAbilityId: 'static',
+        originalMoves: [],
+        originalAttributes: {
+          strength: 2,
+          dexterity: 3,
+          vitality: 2,
+          special: 3,
+          insight: 2,
+        },
+      },
+    });
+
+    const ctx = makeContext({
+      isRoomLive: false,
+      localPlayerId: 'local',
+      localTeam: [linkedMon, transformedMon],
+      speciesMap: {
+        pikachu: pikachuSpecies,
+        gengar: gengarSpecies,
+      },
+    });
+
+    const linkedResolved = resolveTokenLiveSheet(
+      makeToken({ id: 't_linked', linkedPokemonRefId: 'pk_pika', speciesId: 'pikachu' }),
+      ctx,
+    );
+    expect(linkedResolved.species).toBe(pikachuSpecies);
+
+    const transformedResolved = resolveTokenLiveSheet(
+      makeToken({ id: 't_transformed', linkedPokemonRefId: 'pk_ditto', speciesId: 'pikachu' }),
+      ctx,
+    );
+    expect(transformedResolved.species).toBe(gengarSpecies);
+
+    const unlinkedResolved = resolveTokenLiveSheet(
+      makeToken({ id: 't_unlinked', speciesId: 'pikachu' }),
+      ctx,
+    );
+    expect(unlinkedResolved.species).toBe(pikachuSpecies);
+  });
 });

@@ -245,6 +245,7 @@ export interface ResolvedTokenView {
   name: string;
   avatarUrl?: string;
   speciesId?: string;
+  species?: PokemonSpecies;
   types: string[];
   ownerName?: string;
   currentHp: number;
@@ -488,6 +489,9 @@ export function resolveTokenLiveSheet(
     if (found) {
       const pkmn = found.pokemon;
       const sp = ctx.speciesMap[pkmn.speciesId];
+      const displaySpecies = pkmn.transformedState?.copiedSpeciesId
+        ? (ctx.speciesMap[pkmn.transformedState.copiedSpeciesId] ?? sp)
+        : sp;
       const stats = sp
         ? calculateDerivedStats(pkmn, sp, ctx.defenseMode)
         : null;
@@ -520,6 +524,7 @@ export function resolveTokenLiveSheet(
         name: pkmn.nickname || token.name,
         avatarUrl: token.customImageUrl,
         speciesId: pkmn.speciesId,
+        species: displaySpecies,
         types: sp?.types ?? (token.typePrimary ? [token.typePrimary] : []),
         ownerName: found.ownerName ?? token.ownerName,
         currentHp,
@@ -610,6 +615,9 @@ export function resolveTokenLiveSheet(
   }
 
   // 4) Fallback: token libero
+  const fallbackSpecies = token.speciesId
+    ? ctx.speciesMap[token.speciesId]
+    : undefined;
   return {
     token,
     isLinked: false,
@@ -618,6 +626,7 @@ export function resolveTokenLiveSheet(
     name: token.name,
     avatarUrl: token.customImageUrl,
     speciesId: token.speciesId,
+    species: fallbackSpecies,
     types: token.typePrimary ? [token.typePrimary] : [],
     ownerName: token.ownerName,
     currentHp: token.currentHp,

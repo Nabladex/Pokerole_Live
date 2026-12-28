@@ -1877,6 +1877,7 @@ export const MapCanvas = memo(function MapCanvas({
                   const displayMaxWill = rv?.maxWill ?? token.maxWill;
                   const displayAvatarUrl = rv?.avatarUrl ?? token.customImageUrl;
                   const displaySpeciesId = rv?.speciesId ?? token.speciesId;
+                  const displaySpecies = rv?.species;
                   const displayStatuses = rv?.statuses ?? token.statuses;
                   const isLinked = Boolean(rv?.isLinked);
                   const maskDetails = shouldMaskMapTokenDetails(
@@ -2050,10 +2051,12 @@ export const MapCanvas = memo(function MapCanvas({
                             />
                           ) : displaySpeciesId ? (
                             <PokemonSprite
-                              speciesId={displaySpeciesId}
+                              species={displaySpecies}
+                              speciesId={displaySpecies?.id ?? displaySpeciesId}
                               alt={displayName}
                               size="sm"
-                              className="h-full w-full object-contain p-0.5"
+                              fill
+                              imgClassName="h-full w-full object-contain scale-[1.45]"
                             />
                           ) : token.kind === 'trainer' || token.kind === 'npc' ? (
                             <span className="flex h-full w-full items-center justify-center bg-[#F5F5F2] text-xs font-extrabold text-[#232323]">

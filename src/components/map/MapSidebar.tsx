@@ -213,6 +213,7 @@ export const MapSidebar = memo(function MapSidebar({
     resolvedSelected?.avatarUrl ?? selectedToken?.customImageUrl;
   const displaySpeciesId =
     resolvedSelected?.speciesId ?? selectedToken?.speciesId;
+  const displaySpecies = resolvedSelected?.species;
   const displayPrimaryType =
     resolvedSelected?.types[0] ?? selectedToken?.typePrimary;
 
@@ -263,10 +264,12 @@ export const MapSidebar = memo(function MapSidebar({
                     />
                   ) : displaySpeciesId ? (
                     <PokemonSprite
-                      speciesId={displaySpeciesId}
+                      species={displaySpecies}
+                      speciesId={displaySpecies?.id ?? displaySpeciesId}
                       alt={displayName}
                       size="sm"
-                      className="h-full w-full object-contain p-0.5"
+                      fill
+                      imgClassName="h-full w-full object-contain scale-[1.45]"
                     />
                   ) : (
                     <UserIcon className="h-6 w-6 text-[#3C3C3B]" aria-hidden="true" />
@@ -883,6 +886,7 @@ export const MapSidebar = memo(function MapSidebar({
                 isMaster && !isMapTokenVisibleToViewer(tok, scene, false, fogSet);
               const av = rv?.avatarUrl ?? tok.customImageUrl;
               const spId = rv?.speciesId ?? tok.speciesId;
+              const sp = rv?.species;
               const nm = rv?.name ?? tok.name;
               return (
                 <button
@@ -908,10 +912,12 @@ export const MapSidebar = memo(function MapSidebar({
                         />
                       ) : spId ? (
                         <PokemonSprite
-                          speciesId={spId}
+                          species={sp}
+                          speciesId={sp?.id ?? spId}
                           alt={nm}
-                          size="sm"
-                          className="h-full w-full object-contain"
+                          size="xs"
+                          fill
+                          imgClassName="h-full w-full object-contain scale-[1.45]"
                         />
                       ) : (
                         <UserIcon className="h-3.5 w-3.5 text-[#3C3C3B]" aria-hidden="true" />

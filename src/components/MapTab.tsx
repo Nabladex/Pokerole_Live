@@ -167,6 +167,7 @@ function isResolvedTokenViewEqual(
     a.name === b.name &&
     a.avatarUrl === b.avatarUrl &&
     a.speciesId === b.speciesId &&
+    a.species === b.species &&
     a.ownerName === b.ownerName &&
     a.currentHp === b.currentHp &&
     a.maxHp === b.maxHp &&

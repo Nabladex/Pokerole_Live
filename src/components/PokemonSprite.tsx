@@ -1,6 +1,8 @@
 import { useEffect, useMemo, useState } from 'react';
 import type { PokemonSpecies, PokemonType, TypeChart } from '../types';
 import {
+  POKEAPI_HOME_SPRITE_BASE,
+  POKEAPI_PIXEL_SPRITE_BASE,
   fetchPokemonFormSprite,
   getPokemonFallbackInitials,
   resolvePokemonSpriteSync,
@@ -30,9 +32,11 @@ export interface PokemonSpriteProps {
   primaryType?: PokemonType;
   typeChart?: TypeChart;
   size?: PokemonSpriteSize;
+  fill?: boolean;
   priority?: 'high';
   alt?: string;
   className?: string;
+  imgClassName?: string;
 }
 
 export function PokemonSprite({
@@ -44,9 +48,11 @@ export function PokemonSprite({
   primaryType,
   typeChart,
   size = 'md',
+  fill = false,
   priority,
   alt,
   className = '',
+  imgClassName = 'h-full w-full object-contain p-0.5',
 }: PokemonSpriteProps) {
   const effectiveDex = dexNumber ?? species?.dexNumber ?? 0;
   const effectiveId =
@@ -99,6 +105,14 @@ export function PokemonSprite({
     };
   }, [syncResolution?.needsAsyncLookup, syncResolution?.formSlug]);
 
+  const isBulbasaur =
+    effectiveId?.trim().toLowerCase() === 'bulbasaur' ||
+    explicitName?.trim().toLowerCase() === 'bulbasaur';
+  const hasTrustedBaseDex =
+    effectiveDex > 0 ||
+    (syncResolution !== null && syncResolution.baseDexNumber !== 1) ||
+    isBulbasaur;
+
   const candidateUrls = useMemo(() => {
     if (!syncResolution) return [];
     const dynamicUrl =
@@ -108,15 +122,20 @@ export function PokemonSprite({
         ? asyncLookup.url
         : null;
 
-    if (!dynamicUrl) {
-      return syncResolution.urls;
+    const merged = dynamicUrl
+      ? [dynamicUrl, ...syncResolution.urls.filter((u) => u !== dynamicUrl)]
+      : syncResolution.urls;
+
+    if (hasTrustedBaseDex) {
+      return merged;
     }
 
-    return [
-      dynamicUrl,
-      ...syncResolution.urls.filter((u) => u !== dynamicUrl),
-    ];
-  }, [syncResolution, asyncLookup]);
+    const bulbasaurPixelUrl = `${POKEAPI_PIXEL_SPRITE_BASE}/1.png`;
+    const bulbasaurHomeUrl = `${POKEAPI_HOME_SPRITE_BASE}/1.png`;
+    return merged.filter(
+      (u) => u !== bulbasaurPixelUrl && u !== bulbasaurHomeUrl,
+    );
+  }, [syncResolution, asyncLookup, hasTrustedBaseDex]);
 
   const candidateKey = candidateUrls.join('|');
   const [errorProgress, setErrorProgress] = useState<{
@@ -139,10 +158,16 @@ export function PokemonSprite({
 
   return (
     <div
-      className={`relative flex shrink-0 items-center justify-center overflow-hidden border border-[var(--pr-border)] bg-[var(--pr-surface-inset)] select-none ${sizeCfg.boxClass} ${className}`}
+      className={`relative flex shrink-0 items-center justify-center overflow-hidden bg-[var(--pr-surface-inset)] select-none ${
+        fill ? 'h-full w-full' : `border border-[var(--pr-border)] ${sizeCfg.boxClass}`
+      } ${className}`}
       style={{
         backgroundColor: `color-mix(in oklab, ${typeColor} 12%, var(--pr-surface-inset))`,
-        borderColor: `color-mix(in oklab, ${typeColor} 32%, var(--pr-border))`,
+        ...(fill
+          ? {}
+          : {
+              borderColor: `color-mix(in oklab, ${typeColor} 32%, var(--pr-border))`,
+            }),
       }}
     >
       {activeUrl ? (
@@ -163,7 +188,7 @@ export function PokemonSprite({
             }))
           }
           style={{ imageRendering: 'pixelated' }}
-          className="h-full w-full object-contain p-0.5"
+          className={imgClassName}
         />
       ) : (
         <span
