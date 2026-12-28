@@ -63,6 +63,7 @@ export const PLAYER_NON_OWNED_COMBAT_SAFE_KEYS: ReadonlyArray<
   'lethalDamageStabilized',
   'statuses',
   'flinched',
+  'flinchedThisRound',
   'trappedRounds',
   'choiceLockedMoveId',
   'chargingMove',

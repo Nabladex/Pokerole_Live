@@ -27451,6 +27451,228 @@ describe('Corebook v3.0 ITA Transformation Rules Alignment (Area 3)', () => {
   });
 });
 
+describe('Corebook v3.0 ITA: Flinch, Freeze Ice Block WeatherContext, and Multi-Hit Stat Channels', () => {
+  const makePokemon = (
+    speciesId: string,
+    overrides: Partial<PokemonInstance> = {},
+  ): PokemonInstance => ({
+    ...createPokemonFromSpecies(speciesMap[speciesId], 'starter', movesMap),
+    ...overrides,
+  });
+
+  it('blocks Evasion and Clash reactions when defender is flinched [p. 89, p. 91], and allows with masterOverride', () => {
+    const flinchedDefender = makePokemon('pikachu', {
+      nickname: 'Pika',
+      flinched: true,
+    });
+    const attacker = makePokemon('charmander', { nickname: 'Char' });
+    const incomingMove = movesMap.tackle;
+
+    const blockedEvade = resolveReaction(
+      'evasion',
+      flinchedDefender,
+      speciesMap.pikachu,
+      speciesMap.charmander,
+      2,
+      incomingMove,
+      'videogame',
+      typeChart,
+      { attacker },
+      () => 0.9,
+    );
+    expect(blockedEvade.allowed).toBe(false);
+    expect(blockedEvade.blockedReason).toContain('[p. 89, p. 91]');
+
+    const blockedClash = resolveReaction(
+      'clash',
+      flinchedDefender,
+      speciesMap.pikachu,
+      speciesMap.charmander,
+      2,
+      incomingMove,
+      'videogame',
+      typeChart,
+      { attacker, clashMove: movesMap.tackle },
+      () => 0.9,
+    );
+    expect(blockedClash.allowed).toBe(false);
+    expect(blockedClash.blockedReason).toContain('[p. 89, p. 91]');
+
+    const overriddenEvade = resolveReaction(
+      'evasion',
+      flinchedDefender,
+      speciesMap.pikachu,
+      speciesMap.charmander,
+      1,
+      incomingMove,
+      'videogame',
+      typeChart,
+      { attacker, masterOverride: true },
+      () => 0.9,
+    );
+    expect(overriddenEvade.allowed).toBe(true);
+    expect(overriddenEvade.warningIt).toContain('Override Master');
+    expect(overriddenEvade.warningIt).toContain('[p. 89, p. 91]');
+  });
+
+  it('enforces the once-per-round Flinch cap across clearFlinchAfterAction and resets in tickVolatileBadgesEndOfRound', () => {
+    const base = makePokemon('pikachu', { nickname: 'Pika' });
+
+    const firstFlinch = applyVolatileBadges(base, { flinched: true });
+    expect(firstFlinch.flinched).toBe(true);
+    expect(firstFlinch.flinchedThisRound).toBe(true);
+
+    // After taking action, flinched clears but flinchedThisRound remains true
+    const afterAction = clearFlinchAfterAction(firstFlinch);
+    expect(afterAction.flinched).toBe(false);
+    expect(afterAction.flinchedThisRound).toBe(true);
+
+    // Second flinch in same round is blocked
+    const secondAttempt = applyVolatileBadges(afterAction, { flinched: true });
+    expect(secondAttempt.flinched).toBe(false);
+    expect(secondAttempt.flinchedThisRound).toBe(true);
+
+    // Master override bypasses the per-round cap
+    const masterSecond = applyVolatileBadges(
+      afterAction,
+      { flinched: true },
+      { masterOverride: true },
+    );
+    expect(masterSecond.flinched).toBe(true);
+    expect(masterSecond.flinchedThisRound).toBe(true);
+
+    // End of round clears both flinched and flinchedThisRound
+    const endOfRound = tickVolatileBadgesEndOfRound(secondAttempt);
+    expect(endOfRound.updatedPokemon.flinched).toBe(false);
+    expect(endOfRound.updatedPokemon.flinchedThisRound).toBe(false);
+
+    // Next round can flinch again
+    const nextRoundFlinch = applyVolatileBadges(endOfRound.updatedPokemon, {
+      flinched: true,
+    });
+    expect(nextRoundFlinch.flinched).toBe(true);
+    expect(nextRoundFlinch.flinchedThisRound).toBe(true);
+  });
+
+  it('respects WeatherFieldContext in resolveFreezeIceBlockDamage so Riparo and Antimeteo revert Snow Ice Blocks to 5 HP / 2 Def', () => {
+    // Legacy frozen entry without iceBlockHp under Snow
+    const frozenMon = makePokemon('pikachu', {
+      nickname: 'Pika',
+      statuses: [{ id: 'frozen', roundsElapsed: 0, treatmentSuccesses: 0 }],
+    });
+
+    // Under active Snow without negation: 7 HP / 3 Def -> incomingDamage 5 deals max(1, 5 - 3) = 2 -> 5/7 HP left
+    const snowRes = resolveFreezeIceBlockDamage(frozenMon, {
+      incomingDamage: 5,
+      moveType: 'Normal',
+      weather: 'snow',
+    });
+    expect(snowRes.damageToIceBlock).toBe(2);
+    expect(snowRes.remainingIceBlockHp).toBe(5);
+    expect(snowRes.shattered).toBe(false);
+
+    // With Riparo (air-lock) active on field: reverts to 5 HP / 2 Def -> incomingDamage 5 deals 5 - 2 = 3 -> 2/5 HP left
+    const rayquaza = makePokemon('rayquaza', {
+      nickname: 'Ray',
+      abilityId: 'riparo',
+    });
+    const riparoRes = resolveFreezeIceBlockDamage(frozenMon, {
+      incomingDamage: 5,
+      moveType: 'Normal',
+      weather: 'snow',
+      activePokemon: [frozenMon, rayquaza],
+    });
+    expect(riparoRes.damageToIceBlock).toBe(3);
+    expect(riparoRes.remainingIceBlockHp).toBe(2);
+    expect(riparoRes.shattered).toBe(false);
+
+    // With Antimeteo (cloud-nine) on the frozen Pokémon itself: reverts to 5 HP / 2 Def
+    const cloudNineFrozen = makePokemon('psyduck', {
+      nickname: 'Psyduck',
+      abilityId: 'antimeteo',
+      statuses: [{ id: 'frozen', roundsElapsed: 0, treatmentSuccesses: 0 }],
+    });
+    const cloudNineRes = resolveFreezeIceBlockDamage(cloudNineFrozen, {
+      incomingDamage: 5,
+      moveType: 'Normal',
+      weather: 'snow',
+      weatherContext: { subject: cloudNineFrozen },
+    });
+    expect(cloudNineRes.damageToIceBlock).toBe(3);
+    expect(cloudNineRes.remainingIceBlockHp).toBe(2);
+
+    // Super-effective move against Ice shatters immediately
+    const shatterRes = resolveFreezeIceBlockDamage(frozenMon, {
+      moveType: 'Fire',
+      weather: 'snow',
+    });
+    expect(shatterRes.shattered).toBe(true);
+    expect(shatterRes.remainingIceBlockHp).toBe(0);
+    expect(shatterRes.updatedPokemon.statuses.some((s) => s.id === 'frozen')).toBe(false);
+  });
+
+  it('preserves separate positive and negative defender stat channels across hits in resolveMultiHitAttack [p. 78]', () => {
+    const attacker = makePokemon('pikachu', {
+      nickname: 'Pika',
+      attributes: { strength: 3, dexterity: 5, vitality: 3, special: 3, insight: 3 },
+      skills: { brawl: 3, channel: 3 },
+    });
+    // Defender with Giustizia (justified): each Dark-type hit grants +1 Strength (stacking)
+    // Starting with -2 Strength debuff, 3 Dark hits should accumulate +3 Strength in the positive channel
+    // while keeping the -2 negative channel intact (net +1, accumulated boost +3).
+    const defender = makePokemon('onix', {
+      nickname: 'Onix',
+      abilityId: 'giustizia',
+      currentHp: 30,
+      attributes: { strength: 3, dexterity: 2, vitality: 5, special: 1, insight: 2 },
+    });
+    const darkMultiHitMove: MoveData = {
+      ...movesMap.tackle,
+      id: 'morso-multiplo-test',
+      name: 'Dark Multi Test',
+      nameIt: 'Morso Multiplo Test',
+      type: 'Dark',
+      category: 'Physical',
+      power: 1,
+      effectIt: 'Azioni Successive (fino a 5 volte).',
+    };
+
+    const res = resolveMultiHitAttack(
+      {
+        attacker,
+        attackerSpecies: speciesMap.pikachu,
+        move: darkMultiHitMove,
+        defender,
+        actionNumber: 1,
+        defenseMode: 'videogame',
+      },
+      {
+        attacker,
+        attackerSpecies: speciesMap.pikachu,
+        defender,
+        defenderSpecies: speciesMap.onix,
+        move: darkMultiHitMove,
+        defenseMode: 'videogame',
+        defenderModifiers: {
+          strength: -2,
+          dexterity: 0,
+          special: 0,
+          defense: 0,
+          spDefense: 0,
+          accuracy: 0,
+        },
+      },
+      3,
+      typeChart,
+      () => 0.9,
+    );
+
+    expect(res.hitsLanded).toBe(3);
+    expect(res.defenderStatBoosts?.strength).toBe(3);
+    expect(res.defenderStatBoostsStacking).toBe(true);
+  });
+});
+
 
 
 

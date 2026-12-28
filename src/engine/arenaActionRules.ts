@@ -600,6 +600,7 @@ export interface ShieldReactionInput {
   defender: PokemonInstance;
   defenderSpecies: PokemonSpecies;
   shieldMove: MoveData;
+  incomingMove?: Pick<MoveData, 'reaction' | 'lateReaction'>;
   attacker?: PokemonInstance;
   actionNumber: number;
   defenseMode: DefenseRuleMode;
@@ -619,6 +620,7 @@ export interface ShieldReactionResult {
   allowed: boolean;
   succeeded: boolean;
   shieldActive: boolean;
+  negatesAdditionalEffects: boolean;
   damageReduction: number;
   consecutivePenalty: number;
   accuracyResult: AccuracyRollResult | null;
@@ -636,6 +638,7 @@ export function resolveShieldReaction(
     defender,
     defenderSpecies,
     shieldMove,
+    incomingMove,
     attacker,
     actionNumber,
     defenseMode,
@@ -658,12 +661,36 @@ export function resolveShieldReaction(
   );
   const consecutivePenalty = prevStreak * SHIELD_CONSECUTIVE_LOW_ACCURACY_STEP;
 
+  // Corebook v3.0 ITA [p. 89, p. 91]: un Pokémon che sta Tentennando non può usare Reazioni (salvo Override Master)
+  if (defender.flinched && !masterOverride) {
+    const warning = `⚠️ ${defender.nickname} sta tentennando e non può usare ${shieldMove.nameIt} (Mossa di Reazione bloccata da Tentennamento [p. 89, p. 91]; Override Master disponibile).`;
+    return {
+      allowed: false,
+      succeeded: false,
+      shieldActive: false,
+      negatesAdditionalEffects: false,
+      damageReduction: 0,
+      consecutivePenalty,
+      accuracyResult: null,
+      willSpent: false,
+      updatedDefender: defender,
+      softWarningIt: warning,
+      summaryText: warning,
+    };
+  }
+
+  const overrideFlinchWarning =
+    defender.flinched && masterOverride
+      ? `⚠️ Override Master: ${defender.nickname} usa ${shieldMove.nameIt} nonostante Tentennamento [p. 89, p. 91].`
+      : undefined;
+
   if (alreadyUsedThisRound && !masterOverride) {
     const warning = `⚠️ ${defender.nickname} ha già usato una Mossa Scudo in questo Round (Corebook v3.0: massimo 1 Mossa Scudo per Round; Override Master disponibile).`;
     return {
       allowed: false,
       succeeded: false,
       shieldActive: false,
+      negatesAdditionalEffects: false,
       damageReduction: 0,
       consecutivePenalty,
       accuracyResult: null,
@@ -734,10 +761,19 @@ export function resolveShieldReaction(
       ? ` [Bassa Precisione ${consecutivePenalty} per Scudi consecutivi]`
       : '';
 
-  const reduction = shieldMove.shieldReduction ?? 3;
+  const normalizedShieldId = shieldMove.id.trim().toLowerCase();
+  const isEffectOnlyShield =
+    normalizedShieldId === 'truccodifesa' ||
+    normalizedShieldId === 'crafty-shield';
+  const reduction = isEffectOnlyShield
+    ? (shieldMove.shieldReduction ?? 0)
+    : (shieldMove.shieldReduction ?? 3);
   const succeeded = acc.hit && willRes.ok;
+  const negatesAdditionalEffects =
+    succeeded && doesShieldMoveNegateAdditionalEffects(shieldMove, incomingMove);
 
   const warningParts = [
+    overrideFlinchWarning,
     overrideDuplicateWarning,
     willRes.softWarningIt,
   ].filter(Boolean);
@@ -748,12 +784,19 @@ export function resolveShieldReaction(
     `${defender.nickname} usa ${shieldMove.nameIt}${penaltyTag}: ${acc.summaryText}`,
   ];
   if (succeeded) {
-    summaryParts.push(`Scudo −${reduction} danni attivo!`);
+    if (reduction > 0) {
+      summaryParts.push(`Scudo −${reduction} danni attivo!`);
+    } else if (negatesAdditionalEffects) {
+      summaryParts.push('Scudo anti-effetti attivo!');
+    }
   } else if (!acc.hit) {
     summaryParts.push('Scudo fallito (0 riduzione danni).');
   }
   if (willRes.noteIt) {
     summaryParts.push(willRes.noteIt);
+  }
+  if (overrideFlinchWarning) {
+    summaryParts.push(overrideFlinchWarning);
   }
   if (overrideDuplicateWarning) {
     summaryParts.push(overrideDuplicateWarning);
@@ -763,6 +806,7 @@ export function resolveShieldReaction(
     allowed: true,
     succeeded,
     shieldActive: succeeded,
+    negatesAdditionalEffects,
     damageReduction: succeeded ? reduction : 0,
     consecutivePenalty,
     accuracyResult: acc,
@@ -817,3 +861,157 @@ export function resetRoundActionTrackers(
   void _droppedHeal;
   return advanceShieldStreakAtEndOfRound(withoutHeal);
 }
+
+// ---------------------------------------------------------------------------
+// 6. Disabled Move Check — Pokérole Corebook v3.0 ITA [p. 89]
+// "Inibizione: una Mossa del Pokémon bersaglio è bloccata e non può essere
+// usata finché lo stato è attivo."
+// Legacy `disabled` entries without `disabledMoveId` remain non-blocking.
+// ---------------------------------------------------------------------------
+
+export interface DisabledMoveCheckInput {
+  pokemon: Pick<PokemonInstance, 'nickname' | 'statuses'> | null | undefined;
+  move: Pick<MoveData, 'id' | 'nameIt'> | null | undefined;
+  masterOverride?: boolean;
+}
+
+export interface DisabledMoveCheckResult {
+  isDisabled: boolean;
+  allowed: boolean;
+  overriddenByMaster: boolean;
+  disabledMoveId: string | null;
+  softWarningIt?: string;
+}
+
+export function getDisabledMoveId(
+  pokemon: Pick<PokemonInstance, 'statuses'> | null | undefined,
+): string | null {
+  if (!pokemon?.statuses || pokemon.statuses.length === 0) return null;
+  const disabledEntry = pokemon.statuses.find(
+    (s) =>
+      s.id === 'disabled' &&
+      typeof s.disabledMoveId === 'string' &&
+      s.disabledMoveId.trim().length > 0,
+  );
+  return disabledEntry?.disabledMoveId?.trim() ?? null;
+}
+
+export function checkDisabledMoveRestriction(
+  input: DisabledMoveCheckInput,
+): DisabledMoveCheckResult {
+  const { pokemon, move, masterOverride = false } = input;
+  const disabledMoveId = getDisabledMoveId(pokemon);
+  if (!pokemon || !move || !disabledMoveId) {
+    return {
+      isDisabled: false,
+      allowed: true,
+      overriddenByMaster: false,
+      disabledMoveId,
+    };
+  }
+
+  const matches =
+    disabledMoveId.trim().toLowerCase() === move.id.trim().toLowerCase();
+  if (!matches) {
+    return {
+      isDisabled: false,
+      allowed: true,
+      overriddenByMaster: false,
+      disabledMoveId,
+    };
+  }
+
+  if (masterOverride) {
+    return {
+      isDisabled: true,
+      allowed: true,
+      overriddenByMaster: true,
+      disabledMoveId,
+      softWarningIt: `⚠️ Override Master: ${pokemon.nickname} usa ${move.nameIt} nonostante Inibizione [p. 89].`,
+    };
+  }
+
+  return {
+    isDisabled: true,
+    allowed: false,
+    overriddenByMaster: false,
+    disabledMoveId,
+    softWarningIt: `⚠️ Inibizione [p. 89]: ${pokemon.nickname} non può usare ${move.nameIt} finché lo stato è attivo (Override Master disponibile).`,
+  };
+}
+
+// ---------------------------------------------------------------------------
+// 7. Shield Additional Effect Negation — Corebook v3.0 ITA [p. 488, 496, 529]
+// - Protezione (`protect`), Individua (`individua`), Bodyguard (`bodyguard`),
+//   Truccodifesa (`truccodifesa`): negano gli Effetti Aggiuntivi delle mosse.
+// - Anticipo (`anticipo`): nega gli Effetti Aggiuntivi delle Mosse con
+//   Reazione o Reazione Tardiva.
+// ---------------------------------------------------------------------------
+
+export const EFFECT_NEGATING_SHIELD_MOVE_IDS: ReadonlySet<string> = new Set([
+  'protect',
+  'individua',
+  'detect',
+  'bodyguard',
+  'wide-guard',
+  'truccodifesa',
+  'crafty-shield',
+]);
+
+export const SHIELD_NEGATES_EFFECTS_SUMMARY_MARKER = 'Nega effetti agg.';
+
+export function doesShieldMoveNegateAdditionalEffects(
+  shieldMove: Pick<MoveData, 'id'> | string | null | undefined,
+  incomingMove?: Pick<MoveData, 'reaction' | 'lateReaction'> | null,
+): boolean {
+  const rawId = typeof shieldMove === 'string' ? shieldMove : shieldMove?.id;
+  if (!rawId) return false;
+  const normalized = rawId.trim().toLowerCase();
+  if (EFFECT_NEGATING_SHIELD_MOVE_IDS.has(normalized)) {
+    return true;
+  }
+  if (normalized === 'anticipo' || normalized === 'quick-guard') {
+    return Boolean(
+      incomingMove &&
+        ((incomingMove.reaction ?? 0) > 0 ||
+          (incomingMove.lateReaction ?? 0) > 0),
+    );
+  }
+  return false;
+}
+
+export function doesReactionSummaryNegateAdditionalEffects(
+  summary: string | null | undefined,
+): boolean {
+  if (!summary) return false;
+  const lower = summary.toLowerCase();
+  return (
+    lower.includes('nega effetti agg') ||
+    lower.includes('nega gli effetti aggiuntivi')
+  );
+}
+
+const authorizedDisabledMoveOverrides = new Set<string>();
+
+/**
+ * Authorizes a one-shot Master override for a Disabled move (`[p. 89]`) so UI
+ * controls can forward Master confirmation into accuracy/hit resolution without
+ * altering shared context interfaces.
+ */
+export function authorizeDisabledMoveOverrideOnce(
+  pokemonId: string,
+  moveId: string,
+): void {
+  authorizedDisabledMoveOverrides.add(`${pokemonId}:${moveId.trim().toLowerCase()}`);
+}
+
+export function consumeDisabledMoveOverride(
+  pokemonId: string,
+  moveId: string,
+): boolean {
+  const key = `${pokemonId}:${moveId.trim().toLowerCase()}`;
+  if (!authorizedDisabledMoveOverrides.has(key)) return false;
+  authorizedDisabledMoveOverrides.delete(key);
+  return true;
+}
+

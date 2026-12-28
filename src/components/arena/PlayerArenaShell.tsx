@@ -1,4 +1,4 @@
-import { memo, useMemo, useRef, type ComponentProps } from 'react';
+import { memo, useMemo, useRef, useState, type ComponentProps } from 'react';
 import {
   activateDynamax,
   activateMegaEvolution,
@@ -9,6 +9,7 @@ import {
   createEmptyTransformation,
   getDefenderShieldReduction,
   getEffectiveTypesWithEnvironment,
+  getFreezeIceBlockStats,
   getHeldItemBattleMetadata,
   maintainMegaEvolution,
   markTeraFirstMoveUsed,
@@ -19,6 +20,7 @@ import {
   rollMorphosynchroStatusCure,
   shouldConsumeTeraFirstMove,
 } from '../../engine';
+import { checkDisabledMoveRestriction } from '../../engine/arenaActionRules';
 import { resolveTargetSecondaryEffects } from '../../engine/combatEffects';
 import type {
   PokemonInstance,
@@ -213,11 +215,14 @@ export function PlayerArenaShell({
       handleRollAccuracy,
       handleApplyDamage,
       handleApplyMoveEffects,
+      handleAttackFreezeIceBlock,
     },
   } = useArenaActionControllers({
     derived,
     enableMasterPreviews: false,
   });
+
+  const [overrideDisabledMove, setOverrideDisabledMove] = useState(false);
 
   const normPlayerTrainer = normalizedTrainer;
   const playerOwnTeam = useMemo<
@@ -353,9 +358,25 @@ export function PlayerArenaShell({
   const currentCallbacks = {
     onCompleteEmergencyPivot: handleCompleteEmergencyPivot,
     onDismissEmergencyPivot: () => setPendingEmergencyPivot(null),
-    onSelectMove: (id: string) => patchLiveBattle({ selectedMoveId: id }),
+    onSelectMove: (id: string) => {
+      setOverrideDisabledMove(false);
+      patchLiveBattle({ selectedMoveId: id });
+    },
     onUseMove: () => {
-      handleRollAccuracy(true);
+      const disabledCheck = checkDisabledMoveRestriction({
+        pokemon: attacker,
+        move: selectedMove,
+        masterOverride: overrideDisabledMove,
+      });
+      if (!disabledCheck.allowed) {
+        logCombatEvent(
+          'status',
+          disabledCheck.softWarningIt ??
+            `⚠️ Inibizione [p. 89]: mossa bloccata.`,
+        );
+        return;
+      }
+      void handleRollAccuracy(true, { overrideDisabledMove });
       if (
         pendingArenaRequest?.kind === 'arena_reaction' &&
         (pendingArenaRequest.reaction === 'arena_action' ||
@@ -380,6 +401,25 @@ export function PlayerArenaShell({
         !defenderRefId
       ) {
         return;
+      }
+      const disabledMultiCheck = checkDisabledMoveRestriction({
+        pokemon: attacker,
+        move: selectedMove,
+        masterOverride: overrideDisabledMove,
+      });
+      if (!disabledMultiCheck.allowed) {
+        logCombatEvent(
+          'status',
+          disabledMultiCheck.softWarningIt ??
+            `⚠️ Inibizione [p. 89]: ${attacker.nickname} non può usare ${selectedMove.nameIt}.`,
+        );
+        return;
+      }
+      if (
+        disabledMultiCheck.overriddenByMaster &&
+        disabledMultiCheck.softWarningIt
+      ) {
+        logCombatEvent('status', disabledMultiCheck.softWarningIt);
       }
       const clampedHits = Math.max(1, Math.min(5, Math.floor(hits)));
       const res = resolveMultiHitAttack(
@@ -1467,8 +1507,115 @@ export function PlayerArenaShell({
   );
   const handleSelectSlotAsAttacker = stableCallbacks.onSelectAttackerRef;
 
+  const selectedDisabledMoveInfo = useMemo(
+    () =>
+      checkDisabledMoveRestriction({
+        pokemon: attacker,
+        move: selectedMove,
+        masterOverride: overrideDisabledMove,
+      }),
+    [attacker, selectedMove, overrideDisabledMove],
+  );
+
+  const playerFrozenIceTargets = useMemo(() => {
+    const candidateIds = Array.from(
+      new Set(
+        [
+          attackerRefId,
+          ...battleSides.allySideIds,
+          ...battleSides.foeSideIds,
+        ].filter((id): id is string => Boolean(id)),
+      ),
+    );
+    return candidateIds
+      .map((refId) => {
+        const mon = combatantsById[refId];
+        const frozenStatus = mon?.statuses.find((s) => s.id === 'frozen');
+        if (!mon || !frozenStatus) return null;
+        const iceStats = getFreezeIceBlockStats(activeWeather, {
+          subject: mon,
+          activePokemon: activeBattlefieldPokemon,
+        });
+        return {
+          refId,
+          mon,
+          currentIceHp: Math.max(1, frozenStatus.iceBlockHp ?? iceStats.maxHp),
+          maxIceHp: iceStats.maxHp,
+          defense: iceStats.defense,
+        };
+      })
+      .filter(
+        (
+          entry,
+        ): entry is {
+          refId: string;
+          mon: PokemonInstance;
+          currentIceHp: number;
+          maxIceHp: number;
+          defense: number;
+        } => Boolean(entry),
+      );
+  }, [
+    attackerRefId,
+    battleSides.allySideIds,
+    battleSides.foeSideIds,
+    combatantsById,
+    activeWeather,
+    activeBattlefieldPokemon,
+  ]);
+
   return (
-    <MemoPlayerArenaView
+    <>
+      {selectedDisabledMoveInfo.isDisabled && (
+        <div
+          role="alert"
+          className="mb-3 flex flex-wrap items-center justify-between gap-2 rounded-xl border border-[var(--pr-accent-crimson)]/55 bg-[var(--pr-chip-crimson-bg)] px-3.5 py-2 text-xs text-[var(--pr-accent-crimson-text)]"
+        >
+          <span>🚫 {selectedDisabledMoveInfo.softWarningIt}</span>
+          {(!isLive || isRoomMaster) && (
+            <label className="inline-flex min-h-7 cursor-pointer items-center gap-1.5 font-semibold text-[var(--pr-accent-gold)]">
+              <input
+                type="checkbox"
+                checked={overrideDisabledMove}
+                onChange={(e) => setOverrideDisabledMove(e.target.checked)}
+                className="accent-[var(--pr-accent-gold)]"
+              />
+              <span>Override Master: usa comunque</span>
+            </label>
+          )}
+        </div>
+      )}
+      {playerFrozenIceTargets.length > 0 && attacker && (
+        <section
+          aria-label="Blocco di Ghiaccio"
+          className="mb-3 flex flex-wrap items-center justify-between gap-2 rounded-xl border border-[var(--pr-accent-sky)]/50 bg-[var(--pr-chip-sky-bg)] px-3.5 py-2 text-xs text-[var(--pr-accent-sky-text)]"
+        >
+          <span className="font-semibold">
+            🧊 Blocco di Ghiaccio attivo [p. 89, p. 90]
+          </span>
+          <div className="flex flex-wrap items-center gap-2">
+            {playerFrozenIceTargets.map((ft) => (
+              <button
+                key={`player-ice-block-${ft.refId}`}
+                type="button"
+                disabled={!selectedMove}
+                onClick={() =>
+                  handleAttackFreezeIceBlock(ft.refId, {
+                    overrideDisabledMove,
+                  })
+                }
+                className="inline-flex min-h-7 items-center gap-1.5 rounded-lg border border-[var(--pr-accent-sky)]/60 bg-[var(--pr-surface)] px-2.5 py-1 text-xs font-bold text-[var(--pr-accent-sky-text)] hover:bg-[var(--pr-surface-hover)] disabled:opacity-50"
+              >
+                <span>
+                  ❄️ Attacca ghiaccio di {ft.mon.nickname} ({ft.currentIceHp}/
+                  {ft.maxIceHp} PS, Dif {ft.defense})
+                </span>
+              </button>
+            ))}
+          </div>
+        </section>
+      )}
+      <MemoPlayerArenaView
       data={data}
       isLive={isLive}
       roomCode={roomCode}
@@ -1607,6 +1754,7 @@ export function PlayerArenaShell({
       onResolvePendingReactionById={stableCallbacks.onResolvePendingReactionById}
       onDeployMultiKoReplacements={stableCallbacks.onDeployMultiKoReplacements}
     />
+    </>
   );
 }
 

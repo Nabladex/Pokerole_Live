@@ -1151,9 +1151,34 @@ export function resolveReaction(
       '⚠️ Override Master: Contrasto con Mossa Z consentito a discrezione del Narratore [p. 626].',
     );
   }
+  // Corebook v3.0 ITA [p. 89, p. 91]: Un Pokémon che sta Tentennando non può usare Reazioni (Schivata / Contrasto), salvo Override Master
+  let flinchReactionWarningIt: string | undefined;
+  if (defender.flinched) {
+    const actionLabel = reactionType === 'evasion' ? 'Schivata' : 'Contrasto';
+    if (!options?.masterOverride) {
+      const blockedReason = `${defender.nickname} sta tentennando e non può usare ${actionLabel} finché il Tentennamento è attivo [p. 89, p. 91] (Override Master disponibile).`;
+      return {
+        allowed: false,
+        blockedReason,
+        reactionType,
+        dicePool: 0,
+        diceRoll: { dice: [], successes: 0, diceCount: 0 },
+        removedSuccesses: 0,
+        netSuccesses: 0,
+        neededSuccesses: attackerNetSuccesses,
+        succeeded: false,
+        clashDamageToDefender: 0,
+        clashDamageToAttacker: 0,
+        summaryText: blockedReason,
+      };
+    }
+    flinchReactionWarningIt = `⚠️ Override Master: ${defender.nickname} usa ${actionLabel} nonostante Tentennamento [p. 89, p. 91].`;
+  }
+
   const combinedReactionWarningIt = [
     ...(maxReactionWarningIt ? [maxReactionWarningIt] : []),
     ...zMoveWarnings,
+    ...(flinchReactionWarningIt ? [flinchReactionWarningIt] : []),
   ].join(' ');
 
   // Corebook v3.0 ITA [p. 87]: Vulnerabilità impedisce al bersaglio di usare Reazioni (Schivata / Contrasto), salvo Override Master
@@ -3914,6 +3939,7 @@ export function resolveMultiHitAttack(
   let currentDefenderModifiers: StatModifiers = {
     ...(baseDmgInput.defenderModifiers ?? {}),
   };
+  let currentDefenderModifierChannels: DetailedStatModifiers = {};
   const accumulatedDefenderStatBoosts: Partial<StatModifiers> = {};
   const accumulatedDefenderBoostChannels: DetailedStatModifiers = {};
   let anyDefenderStatBoostStacking = false;
@@ -4005,12 +4031,13 @@ export function resolveMultiHitAttack(
           delete accumulatedDefenderStatBoosts[statKey];
         }
         const statRes = applyNonStackingStatChange(
-          undefined,
+          currentDefenderModifierChannels,
           statKey,
           delta,
           currentDefenderModifiers[statKey] ?? 0,
           isStacking ? { stacking: true } : undefined,
         );
+        currentDefenderModifierChannels = statRes.next;
         if (statRes.changed) {
           currentDefenderModifiers = {
             ...currentDefenderModifiers,
@@ -5513,14 +5540,17 @@ export function applyVolatileBadges(
     attackerAbility?:
       | string
       | Pick<PokemonInstance, 'abilityId' | 'volatileAbilityId'>;
+    masterOverride?: boolean;
   },
 ): PokemonInstance {
   let next = pokemon;
+  // Corebook v3.0 ITA [p. 89, p. 91]: un Pokémon può Tentennare al massimo 1 volta per Round (salvo Override Master)
   if (
     badges.flinched &&
+    (!pokemon.flinchedThisRound || options?.masterOverride) &&
     !checkStatusImmunityByAbility(pokemon, 'flinched', options).immune
   ) {
-    next = { ...next, flinched: true };
+    next = { ...next, flinched: true, flinchedThisRound: true };
   }
   if (badges.trappedRounds && badges.trappedRounds > 0) {
     const nextTrapped = Math.max(
@@ -5532,7 +5562,7 @@ export function applyVolatileBadges(
   return next;
 }
 
-/** Clears Tentennamento (flinched) at the end of a Pokémon's action/turn. */
+/** Clears Tentennamento (flinched) at the end of a Pokémon's action/turn (preserves flinchedThisRound). */
 export function clearFlinchAfterAction(
   pokemon: PokemonInstance,
 ): PokemonInstance {
@@ -5542,7 +5572,7 @@ export function clearFlinchAfterAction(
 
 /**
  * Cleans up volatile badges at end of round:
- * - Clears flinched
+ * - Clears flinched and flinchedThisRound
  * - Decrements trappedRounds (if < 99) and frees the Pokémon at 0
  */
 export function tickVolatileBadgesEndOfRound(pokemon: PokemonInstance): {
@@ -5552,8 +5582,8 @@ export function tickVolatileBadgesEndOfRound(pokemon: PokemonInstance): {
   const events: string[] = [];
   let updated: PokemonInstance = pokemon;
 
-  if (updated.flinched) {
-    updated = { ...updated, flinched: false };
+  if (updated.flinched || updated.flinchedThisRound) {
+    updated = { ...updated, flinched: false, flinchedThisRound: false };
   }
 
   if (updated.trappedRounds && updated.trappedRounds > 0) {
