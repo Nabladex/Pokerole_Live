@@ -1,5 +1,6 @@
 import { getHeldItemEffect } from '../../engine/heldItems';
 import { canOverwriteWeather } from '../../engine/weather';
+import { formatLocalizedTime } from '../../i18n/locale';
 import type {
   ArenaState,
   BattlefieldState,
@@ -1299,7 +1300,7 @@ function sanitizePlayerCombatLogEntries(
     const timestamp =
       typeof raw.timestamp === 'string' && raw.timestamp.trim().length > 0
         ? raw.timestamp.trim().slice(0, 40)
-        : new Date().toLocaleTimeString('it-IT', {
+        : formatLocalizedTime(new Date(), {
             hour: '2-digit',
             minute: '2-digit',
           });

@@ -1128,6 +1128,8 @@ export const itMessages = {
     '🏃 Fuga riuscita: Arena pulita e Turn Tracker chiuso.',
   'playerArena.shell.victoryLog':
     '🏆 Vittoria! {reason} (+₽{money}, +{tp} PA).',
+  'playerArena.shell.moveWillSpentNote': '{pokemon} −1 PV ({move})',
+  'playerArena.shell.moveNoWillNote': '⚠️ {pokemon} ha 0 PV per {move}',
 
   // Player Arena (PR 1: BattlefieldHud & FightMenuPanel)
   'playerArena.hud.emptySlotPrefix': '{label}: nessun Pokémon. Usa',
@@ -1459,6 +1461,40 @@ export const itMessages = {
   'skillCheck.medicine.applyButton': 'Applica Cura',
   'skillCheck.medicine.resultTitle': 'Risultato Medicina ({pool} d6)',
   'skillCheck.medicine.diceLabel': 'Dadi Medicina',
+  'skillCheck.medicine.rollPenaltyPain': 'Dolore -{count}',
+  'skillCheck.medicine.rollPenaltyConfusion': 'Confusione -{count}',
+  'skillCheck.medicine.rollSummarySuccess':
+    'Medicina ({pool} d6 vs diff. {difficulty}{penalties} → {successes} succ.): trattamento riuscito!',
+  'skillCheck.medicine.rollSummaryFail':
+    'Medicina ({pool} d6 vs diff. {difficulty}{penalties} → {successes} succ.): nessun effetto senza supporto extra.',
+  'skillCheck.medicine.lethalStabilizedSuffix':
+    ' (ferite residue stabilizzate)',
+  'skillCheck.medicine.overrideHealLockSuffix':
+    ' (Override Master: ignorato blocco cure fino al giorno successivo)',
+  'skillCheck.medicine.appliedLethal':
+    '{name}: curati {healed} Danni Letali tramite Medicina{stabilized}{override}.',
+  'skillCheck.medicine.appliedStatus':
+    '{name}: stato alterato rimosso tramite Medicina.',
+  'skillCheck.medicine.appliedHp':
+    '{name}: recuperati +{hp} PS tramite Medicina{override}.',
+  'skillCheck.medicine.errorMissingItem':
+    "Oggetto {item} mancante nell'inventario.",
+  'skillCheck.medicine.errorInsufficientSuccesses':
+    'Successi insufficienti per completare il trattamento medico.',
+  'skillCheck.medicine.errorNoLethal':
+    '{name} non ha Danni Letali da curare.',
+  'skillCheck.medicine.errorHealLockedLethal':
+    '{name} ha già usato Pozione Max o Ricarica Totale oggi e non può ricevere altre cure fino al giorno successivo (Override Master disponibile).',
+  'skillCheck.medicine.errorNoStatus':
+    '{name} non ha stati alterati da rimuovere.',
+  'skillCheck.medicine.errorNeedsRevive':
+    '{name} è KO: serve un Revitalizzante per rianimarlo.',
+  'skillCheck.medicine.errorHealLockedHp':
+    '{name} ha già usato Pozione Max o Ricarica Totale oggi e non può recuperare altri PS fino al giorno successivo (Override Master disponibile).',
+  'skillCheck.medicine.errorAlreadyFullHp':
+    '{name} è già al massimo dei PS.',
+  'skillCheck.medicine.errorTreatmentFailed':
+    'Impossibile completare il trattamento medico su {name}.',
 
   // Species Picker
   'speciesPicker.defaultLabel': 'Specie Pokémon',
