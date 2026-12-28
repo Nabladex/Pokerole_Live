@@ -1,5 +1,6 @@
 import { memo, useEffect, useMemo, useState } from 'react';
 import {
+  Plus,
   SlidersHorizontal,
   Trash2,
   X,
@@ -13,6 +14,7 @@ import {
   hasTelepathyAbility,
 } from '../../engine/abilities';
 import type {
+  BattleFormat,
   BattleSide,
   PokemonType,
   TargetRedirectionEffect,
@@ -188,11 +190,20 @@ export const ArenaBattleHud = memo(function ArenaBattleHud({
     resolvedMoveTargets,
     attackerDerived,
     defenderDerived,
+    addAllyRefId = '',
+    setAddAllyRefId,
+    addFoeRefId = '',
+    setAddFoeRefId,
+    allyBenchCandidates = [],
+    foeBenchCandidates = [],
+    handleChangeBattleFormat,
+    handleAddSlotToSide,
     handleRemoveSlotFromSide,
     handleSelectSlotAsAttacker,
     handleToggleManualTarget,
   } = ctx;
 
+  const [showInlineAddSlots, setShowInlineAddSlots] = useState(false);
   const [quickEditRefId, setQuickEditRefId] = useState<string | null>(null);
   const [quickEditAnchorRect, setQuickEditAnchorRect] =
     useState<QuickEditAnchorRect | null>(null);
@@ -261,6 +272,11 @@ export const ArenaBattleHud = memo(function ArenaBattleHud({
     battleSides.format === '1v1' &&
     battleSides.allySideIds.length <= 1 &&
     battleSides.foeSideIds.length <= 1;
+
+  const canAddAlly = battleSides.allySideIds.length < 4;
+  const canAddFoe = battleSides.foeSideIds.length < 5;
+  const showAddSlotBar =
+    (canAddAlly || canAddFoe) && (!isSingle1v1 || showInlineAddSlots);
 
   const localTrainerName = trainer.name.trim() || 'Allenatore';
 
@@ -515,16 +531,127 @@ export const ArenaBattleHud = memo(function ArenaBattleHud({
         aria-label="Il Campo di Battaglia"
         className="overflow-hidden rounded-2xl border-2 border-[var(--pr-border-strong)] bg-[var(--pr-surface)] shadow-sm"
       >
-        {/* Sleek Charcoal Header Bar */}
-        <div className="flex items-center justify-between gap-2 bg-[#3C3C3B] px-4 py-1.5 text-white">
-          <span className="font-display text-xs font-extrabold tracking-[0.08em] text-white">
-            CAMPO DI LOTTA
-          </span>
-          <span className="font-mono-num rounded bg-[#232323]/60 px-2 py-0.5 text-[11px] font-extrabold text-[#F9EAC7]">
-            {battleSides.allySideIds.length || 1} vs{' '}
-            {battleSides.foeSideIds.length || 1}
-          </span>
+        {/* Sleek Charcoal Header Bar with Interactive Formation Controls */}
+        <div className="flex flex-wrap items-center justify-between gap-2 bg-[#3C3C3B] px-3 py-1.5 text-white sm:px-4">
+          <div className="flex items-center gap-2">
+            <span className="font-display text-xs font-extrabold tracking-[0.08em] text-white">
+              CAMPO DI LOTTA
+            </span>
+            <span className="font-mono-num rounded bg-[#232323]/60 px-1.5 py-0.5 text-[11px] font-extrabold text-[#F9EAC7]">
+              {battleSides.allySideIds.length || 1} vs{' '}
+              {battleSides.foeSideIds.length || 1}
+            </span>
+          </div>
+          <div className="flex flex-wrap items-center gap-1.5">
+            <fieldset
+              aria-label="Formato lotta"
+              className="m-0 inline-flex items-center rounded-lg border border-white/15 bg-[#232323]/60 p-0.5"
+            >
+              {(
+                [
+                  { id: '1v1', label: '1v1' },
+                  { id: '2v2', label: '2v2' },
+                  { id: 'horde', label: 'Orda' },
+                ] as Array<{ id: BattleFormat; label: string }>
+              ).map((fmt) => {
+                const active = battleSides.format === fmt.id;
+                return (
+                  <button
+                    key={fmt.id}
+                    type="button"
+                    aria-pressed={active}
+                    onClick={() => {
+                      if (fmt.id === '1v1') {
+                        setShowInlineAddSlots(false);
+                      }
+                      handleChangeBattleFormat?.(fmt.id);
+                    }}
+                    className={`pr-btn-compact rounded-md px-2 py-0.5 text-[11px] font-bold transition-colors ${
+                      active
+                        ? 'bg-[var(--pr-accent-sky)] text-[var(--pr-on-sky)]'
+                        : 'text-[#F9EAC7] hover:bg-white/10 hover:text-white'
+                    }`}
+                  >
+                    {fmt.label}
+                  </button>
+                );
+              })}
+            </fieldset>
+            {isSingle1v1 && (canAddAlly || canAddFoe) && (
+              <button
+                type="button"
+                aria-expanded={showInlineAddSlots}
+                aria-label="Aggiungi Slot allo schieramento"
+                title="Aggiungi Alleato o Avversario allo schieramento"
+                onClick={() => setShowInlineAddSlots((v) => !v)}
+                className={`pr-btn-compact inline-flex items-center gap-0.5 rounded-md border px-2 py-0.5 text-[11px] font-bold transition-colors ${
+                  showInlineAddSlots
+                    ? 'border-[var(--pr-accent-sky)] bg-[var(--pr-accent-sky)] text-[var(--pr-on-sky)]'
+                    : 'border-white/20 bg-[#232323]/60 text-[#F9EAC7] hover:bg-white/10 hover:text-white'
+                }`}
+              >
+                <Plus className="h-3 w-3" aria-hidden="true" />
+                <span>Slot</span>
+              </button>
+            )}
+          </div>
         </div>
+
+        {/* Compact Add-Slot Bar — open automatically for 2v2 / Orda or via inline + Slot toggle */}
+        {showAddSlotBar && (
+          <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[var(--pr-border)] bg-[var(--pr-surface-alt)]/65 px-3 py-2 text-[11px]">
+            <div className="flex flex-wrap items-center gap-1.5">
+              {canAddAlly && (
+                <select
+                  aria-label="Aggiungi Alleato allo schieramento"
+                  value={addAllyRefId}
+                  onChange={(e) => {
+                    const val = e.target.value;
+                    if (val) handleAddSlotToSide?.('ally', val);
+                    else setAddAllyRefId?.('');
+                  }}
+                  disabled={allyBenchCandidates.length === 0}
+                  className="min-h-7 rounded-lg border border-[var(--pr-accent-sky)]/40 bg-[var(--pr-surface)] px-2 py-1 text-[11px] font-semibold text-[var(--pr-accent-sky-text)] disabled:opacity-45"
+                >
+                  <option value="">
+                    + Alleato ({battleSides.allySideIds.length}/4)
+                  </option>
+                  {allyBenchCandidates.map((cand) => (
+                    <option key={cand.refId} value={cand.refId}>
+                      {cand.label}
+                    </option>
+                  ))}
+                </select>
+              )}
+              {canAddFoe && (
+                <select
+                  aria-label="Aggiungi Avversario o Orda allo schieramento"
+                  value={addFoeRefId}
+                  onChange={(e) => {
+                    const val = e.target.value;
+                    if (val) handleAddSlotToSide?.('foe', val);
+                    else setAddFoeRefId?.('');
+                  }}
+                  disabled={foeBenchCandidates.length === 0}
+                  className="min-h-7 rounded-lg border border-[var(--pr-accent-crimson)]/40 bg-[var(--pr-surface)] px-2 py-1 text-[11px] font-semibold text-[var(--pr-accent-crimson-text)] disabled:opacity-45"
+                >
+                  <option value="">
+                    + Avversario / Orda ({battleSides.foeSideIds.length}/5)
+                  </option>
+                  {foeBenchCandidates.map((cand) => (
+                    <option key={cand.refId} value={cand.refId}>
+                      {cand.label}
+                    </option>
+                  ))}
+                </select>
+              )}
+            </div>
+            <span className="font-mono-num text-[10px] font-semibold text-[var(--pr-text-muted)]">
+              {battleSides.allySideIds.length} Alleati vs{' '}
+              {battleSides.foeSideIds.length} Avversari
+            </span>
+          </div>
+        )}
 
         {/* Contextual Condition Bar — shown only when active */}
         {hasAnyCondition && (
