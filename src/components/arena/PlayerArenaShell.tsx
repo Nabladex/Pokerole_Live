@@ -4,8 +4,10 @@ import {
   activateMegaEvolution,
   activateTerastallize,
   applyDamageToPokemon,
+  applyTerrainActivationToCombatants,
   calculateDerivedStats,
   canUseMoveAsPriorityReaction,
+  checkPsychicTerrainMoveBlock,
   createEmptyTransformation,
   getDefenderShieldReduction,
   getEffectiveTypesWithEnvironment,
@@ -376,6 +378,30 @@ export function PlayerArenaShell({
         );
         return;
       }
+      if (attacker && attackerSpecies && selectedMove) {
+        const psychicMoveBlock = checkPsychicTerrainMoveBlock(
+          activeBattlefield.terrain,
+          attacker,
+          attackerSpecies,
+          selectedMove,
+          {
+            activeTransform: activeBattlefield.attackerTransform,
+            itemsMap: data.itemsMap,
+            fieldContext: defender ? { opponents: [defender] } : undefined,
+            masterOverride: overrideDisabledMove,
+          },
+        );
+        if (psychicMoveBlock.blocked) {
+          logCombatEvent(
+            'status',
+            `⚠️ ${
+              psychicMoveBlock.blockedReason ??
+              `Campo Psichico: ${attacker.nickname} non può usare ${selectedMove.nameIt} (usa Override Master per aggirare).`
+            }`,
+          );
+          return;
+        }
+      }
       void handleRollAccuracy(true, { overrideDisabledMove });
       if (
         pendingArenaRequest?.kind === 'arena_reaction' &&
@@ -420,6 +446,28 @@ export function PlayerArenaShell({
         disabledMultiCheck.softWarningIt
       ) {
         logCombatEvent('status', disabledMultiCheck.softWarningIt);
+      }
+      const psychicMultiBlock = checkPsychicTerrainMoveBlock(
+        activeBattlefield.terrain,
+        attacker,
+        attackerSpecies,
+        selectedMove,
+        {
+          activeTransform: activeBattlefield.attackerTransform,
+          itemsMap: data.itemsMap,
+          fieldContext: { opponents: [defender] },
+          masterOverride: overrideDisabledMove,
+        },
+      );
+      if (psychicMultiBlock.blocked) {
+        logCombatEvent(
+          'status',
+          `⚠️ ${
+            psychicMultiBlock.blockedReason ??
+            `Campo Psichico: ${attacker.nickname} non può usare ${selectedMove.nameIt} (usa Override Master per aggirare).`
+          }`,
+        );
+        return;
       }
       const clampedHits = Math.max(1, Math.min(5, Math.floor(hits)));
       const res = resolveMultiHitAttack(
@@ -654,10 +702,51 @@ export function PlayerArenaShell({
         if (postRes.clearTerrain) {
           bfPatch.terrain = 'none';
           bfPatch.terrainRoundsLeft = 0;
+          bfPatch.grassyTerrainOwnerSide = undefined;
         }
         if (postRes.nextTerrain) {
           bfPatch.terrain = postRes.nextTerrain;
           bfPatch.terrainRoundsLeft = postRes.terrainRounds;
+          bfPatch.grassyTerrainOwnerSide =
+            postRes.nextTerrain === 'grassy' ? 'attacker' : undefined;
+          const terrainAct = applyTerrainActivationToCombatants(
+            postRes.nextTerrain,
+            [
+              ...(attackerRefId
+                ? [
+                    {
+                      refId: attackerRefId,
+                      pokemon: nextAttacker,
+                      species: attackerSpecies,
+                      activeTransform: activeBattlefield.attackerTransform,
+                      fieldContext: { opponents: [nextDefender] },
+                    },
+                  ]
+                : []),
+              ...(defenderRefId && defenderRefId !== attackerRefId
+                ? [
+                    {
+                      refId: defenderRefId,
+                      pokemon: nextDefender,
+                      species: defenderSpecies,
+                      activeTransform: activeBattlefield.defenderTransform,
+                      fieldContext: { opponents: [nextAttacker] },
+                    },
+                  ]
+                : []),
+            ],
+            { itemsMap: data.itemsMap },
+          );
+          if (attackerRefId && terrainAct.updatedByRefId[attackerRefId]) {
+            nextAttacker = terrainAct.updatedByRefId[attackerRefId];
+            attackerChanged = true;
+          }
+          if (defenderRefId && terrainAct.updatedByRefId[defenderRefId]) {
+            nextDefender = terrainAct.updatedByRefId[defenderRefId];
+          }
+          if (terrainAct.summariesIt.length > 0) {
+            extraNotes.push(...terrainAct.summariesIt);
+          }
         }
         if (postRes.clearAllScreens) {
           bfPatch.attackerScreens = [];

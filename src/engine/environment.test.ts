@@ -205,18 +205,18 @@ describe('environment.ts helpers', () => {
         ).triggered,
       ).toBe(false);
 
-      expect(
-        rollEnvChallengeEndOfRound(
-          makePokemon({
-            statuses: [
-              { id: 'poison', roundsElapsed: 0, treatmentSuccesses: 0 },
-            ],
-          }),
-          makeSpecies(['Normal']),
-          'sewer',
-          alwaysSix,
-        ).triggered,
-      ).toBe(false);
+      const escalated = rollEnvChallengeEndOfRound(
+        makePokemon({
+          statuses: [
+            { id: 'poison', roundsElapsed: 0, treatmentSuccesses: 0 },
+          ],
+        }),
+        makeSpecies(['Normal']),
+        'sewer',
+        alwaysSix,
+      );
+      expect(escalated.triggered).toBe(true);
+      expect(escalated.statusToApply).toBe('badlyPoisoned');
 
       expect(
         rollEnvChallengeEndOfRound(

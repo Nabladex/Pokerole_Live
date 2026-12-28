@@ -1,5 +1,5 @@
 import { Sparkles } from 'lucide-react';
-import { hasAbility } from '../../engine';
+import { checkEnvChallengeSwitchBlock, hasAbility } from '../../engine';
 import { getHeldItemBattleMetadata } from '../../engine/heldItems';
 import type { WeatherId } from '../../types';
 import {
@@ -157,6 +157,27 @@ export function ActionsMenuPanel({
                 );
                 const trappedRounds = p.attacker?.trappedRounds ?? 0;
                 const isTrappedBlocked = trappedRounds > 0 && !hasRunAway;
+                const attackerTypes =
+                  p.arena.battlefield?.attackerTransform?.kind === 'terastallize' &&
+                  p.arena.battlefield.attackerTransform.teraType
+                    ? [p.arena.battlefield.attackerTransform.teraType]
+                    : (p.attackerSpecies?.types ?? []);
+                const mudSwitchBlock = p.attacker
+                  ? checkEnvChallengeSwitchBlock(
+                      p.arena.battlefield?.envChallenge,
+                      attackerTypes,
+                      {
+                        pokemon: p.attacker,
+                        itemsMap: p.data.itemsMap,
+                        fieldContext: p.defender
+                          ? { opponents: [p.defender] }
+                          : undefined,
+                        masterOverride:
+                          !isLiveNonMaster &&
+                          Boolean(p.arena.battlefield?.allowFreeTransformations),
+                      },
+                    )
+                  : { blocked: false };
 
                 return (
                   <div className="pr-panel-inset space-y-2 p-3 text-xs">
@@ -166,7 +187,7 @@ export function ActionsMenuPanel({
                       </div>
                     ) : (
                       <>
-                        {(hasRunAway || (hasSmokeBall && !isTrappedBlocked)) && (
+                        {(hasRunAway || (hasSmokeBall && !isTrappedBlocked && !mudSwitchBlock.blocked)) && (
                           <div className="rounded-lg border border-[var(--pr-accent-emerald)]/45 bg-[var(--pr-chip-emerald-bg)] px-2.5 py-1 text-[11px] font-bold text-[var(--pr-accent-emerald-text)]">
                             ✨ Fuga automatica attiva (
                             {hasRunAway ? 'Fugafacile' : 'Palla Fumo'})
@@ -181,6 +202,11 @@ export function ActionsMenuPanel({
                               : ': la fuga fallirà senza Fugafacile.'}
                           </div>
                         )}
+                        {mudSwitchBlock.blocked && mudSwitchBlock.blockedReason && (
+                          <div className="rounded-lg border border-[var(--pr-accent-gold)]/45 bg-[var(--pr-chip-gold-bg)] px-2.5 py-1 text-[11px] font-semibold text-[var(--pr-accent-gold-text)]">
+                            ⚠️ {mudSwitchBlock.blockedReason}
+                          </div>
+                        )}
                       </>
                     )}
 
@@ -191,7 +217,8 @@ export function ActionsMenuPanel({
                         Boolean(p.isNpcBattle) ||
                         !p.attacker ||
                         !p.defender ||
-                        isTrappedBlocked
+                        isTrappedBlocked ||
+                        mudSwitchBlock.blocked
                       }
                       onClick={p.onAttemptWildEscape}
                       className="pr-btn-secondary min-h-11 w-full px-3 text-sm font-bold"

@@ -12092,6 +12092,16 @@ describe('Wave 2 — Blocco 2F: Allenatore, TurnTracker, Manovre & Fuori Combatt
 
     const poisonedMon = createPokemonFromSpecies(speciesMap.pikachu, 'rookie', movesMap);
     poisonedMon.statuses = [{ id: 'poison', roundsElapsed: 0, treatmentSuccesses: 0 }];
+    const sewerEsc = rollEnvChallengeEndOfRound(
+      poisonedMon,
+      speciesMap.pikachu,
+      'sewer',
+      makeRngSeq([6, 6]),
+    );
+    expect(sewerEsc.triggered).toBe(true);
+    expect(sewerEsc.statusToApply).toBe('badlyPoisoned');
+
+    poisonedMon.statuses = [{ id: 'badlyPoisoned', roundsElapsed: 0, treatmentSuccesses: 0 }];
     expect(
       rollEnvChallengeEndOfRound(
         poisonedMon,

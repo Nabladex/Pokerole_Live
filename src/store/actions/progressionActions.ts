@@ -1,3 +1,4 @@
+import { checkEnvChallengeItemUseBlock } from '../../engine/environment';
 import {
   applyRewardToTrainerAndTeam,
   applyVitaminToPokemon,
@@ -367,6 +368,20 @@ export function applyLocalMedicineTreatment(input: {
   const target = state.team.find((p) => p.instanceId === input.pokemonId);
   if (!target) {
     return { ok: false, summaryIt: 'Pokémon non trovato in squadra.' };
+  }
+  if (state.arena.battleStatus === 'active' && Boolean(input.consumedItemId)) {
+    const itemBlock = checkEnvChallengeItemUseBlock(
+      state.arena.battlefield?.envChallenge,
+      { masterOverride: Boolean(input.allowMasterOverride) },
+    );
+    if (itemBlock.blocked) {
+      return {
+        ok: false,
+        summaryIt:
+          itemBlock.blockedReason ??
+          "Destinazione Finale: l'uso di Strumenti non è consentito in questo ambiente (usa Override Master per aggirare).",
+      };
+    }
   }
   const trainer = normalizeTrainer(state.trainer);
   const res = applyMedicineTreatment({

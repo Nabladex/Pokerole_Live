@@ -76,6 +76,7 @@ export const CLEARABLE_BATTLEFIELD_KEYS: ReadonlySet<string> = new Set([
   'trickRoomActive',
   'weatherRoundsLeft',
   'terrainRoundsLeft',
+  'grassyTerrainOwnerSide',
   'screenRoundsLeft',
 ]);
 

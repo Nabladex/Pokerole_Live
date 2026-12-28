@@ -3,7 +3,8 @@ import { memo, useState } from 'react';
 import {
   COVER_CONFIGS,
   ENV_CHALLENGE_CONFIGS,
-  resolveEntryHazardsOnSwitch,
+  applyTerrainActivationToCombatants,
+  resolveArenaSwitchInHazards,
 } from '../../engine';
 import {
   getLocalizedHazardLabel,
@@ -224,7 +225,50 @@ export const MasterControlsTab = memo(function MasterControlsTab({
                 patchBattlefield({
                   terrain: t,
                   terrainRoundsLeft: t === 'none' ? 0 : 5,
+                  grassyTerrainOwnerSide: undefined,
                 });
+                const terrainAct = applyTerrainActivationToCombatants(
+                  t,
+                  [
+                    ...(attacker && attackerRefId
+                      ? [
+                          {
+                            refId: attackerRefId,
+                            pokemon: attacker,
+                            species: attackerSpecies,
+                            activeTransform: activeBattlefield.attackerTransform,
+                            fieldContext: defender
+                              ? { opponents: [defender] }
+                              : undefined,
+                          },
+                        ]
+                      : []),
+                    ...(defender &&
+                    defenderRefId &&
+                    defenderRefId !== attackerRefId
+                      ? [
+                          {
+                            refId: defenderRefId,
+                            pokemon: defender,
+                            species: defenderSpecies,
+                            activeTransform: activeBattlefield.defenderTransform,
+                            fieldContext: attacker
+                              ? { opponents: [attacker] }
+                              : undefined,
+                          },
+                        ]
+                      : []),
+                  ],
+                  { itemsMap: data.itemsMap },
+                );
+                for (const [refId, updatedMon] of Object.entries(
+                  terrainAct.updatedByRefId,
+                )) {
+                  replaceCombatantPokemonByMode(isLive, refId, updatedMon);
+                }
+                if (terrainAct.summariesIt.length > 0) {
+                  logCombatEvent('status', terrainAct.summariesIt.join(' • '));
+                }
               }}
               className="w-full rounded-lg border border-[var(--pr-border-strong)] bg-[var(--pr-surface)] px-2.5 py-1.5 text-xs text-[var(--pr-text)]"
             >
@@ -436,18 +480,27 @@ export const MasterControlsTab = memo(function MasterControlsTab({
                 !defender ||
                 !defenderRefId ||
                 !defenderSpecies ||
-                activeBattlefield.defenderHazards.length === 0
+                (activeBattlefield.defenderHazards.length === 0 &&
+                  activeBattlefield.envChallenge !== 'minefield')
               }
               onClick={() => {
                 if (!defender || !defenderRefId || !defenderSpecies) return;
-                const res = resolveEntryHazardsOnSwitch(
-                  defender,
-                  defenderSpecies,
-                  activeBattlefield.defenderHazards,
-                  data.typeChart,
-                  activeDefenseMode,
-                  { terrain: activeBattlefield.terrain },
-                );
+                const { triggered, result: res } = resolveArenaSwitchInHazards({
+                  pokemon: defender,
+                  species: defenderSpecies,
+                  sideHazards: activeBattlefield.defenderHazards,
+                  typeChart: data.typeChart,
+                  defenseMode: activeDefenseMode,
+                  terrain: activeBattlefield.terrain,
+                  envChallenge: activeBattlefield.envChallenge,
+                  itemsMap: data.itemsMap,
+                  activeTransform: activeBattlefield.defenderTransform,
+                  fieldContext: attacker ? { opponents: [attacker] } : undefined,
+                  masterOverride: Boolean(
+                    masterBattleOptions?.allowFreeTransformations,
+                  ),
+                });
+                if (!triggered) return;
                 const defBerry = applyHeldBerryCheck(
                   res.updatedPokemon,
                   defenderSpecies,

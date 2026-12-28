@@ -15,6 +15,10 @@ import {
 } from '../../engine/moveFormulas';
 import { resolveBattleSides } from '../../engine/multiBattle';
 import { isTemporaryStatus } from '../../engine/statuses';
+import {
+  applyTerrainActivationToCombatants,
+  type TerrainActivationCombatantInput,
+} from '../../engine/terrain';
 import { canOverwriteWeather } from '../../engine/weather';
 import type {
   ArenaState,
@@ -485,6 +489,7 @@ export interface ApplyEntryAbilityOptions {
   opponentSpecies?: PokemonSpecies;
   speciesMap?: Record<string, PokemonSpecies>;
   opponentPokemonsByRef?: Record<string, PokemonInstance>;
+  activePokemonsByRef?: Record<string, PokemonInstance>;
   targetAbilityIdsByRef?: Record<string, string[]>;
   immuneTargetRefIds?: string[];
   masterOverride?: boolean;
@@ -505,6 +510,7 @@ export function applyEntryAbilityPromptInArena(params: {
   nextWeather: WeatherId;
   updatedActorPokemon?: PokemonInstance;
   updatedOpponentPokemon?: PokemonInstance;
+  updatedTerrainPokemons?: PokemonInstance[];
   affectedTargetRefIds?: string[];
   immuneTargetRefIds?: string[];
   logEntry?: CombatLogEntry;
@@ -574,6 +580,7 @@ export function applyEntryAbilityPromptInArena(params: {
 
   let affectedTargetRefIds: string[] | undefined;
   let immuneTargetRefIds: string[] | undefined;
+  let updatedTerrainPokemons: PokemonInstance[] | undefined;
   const extraLogs: string[] = [];
   let logText = `✨ ${prompt.pokemonName} (${prompt.abilityNameIt}): ${resolved.logText || prompt.summaryIt || 'abilità d’ingresso applicata.'}`;
 
@@ -619,14 +626,82 @@ export function applyEntryAbilityPromptInArena(params: {
     resolved.terrain
   ) {
     const prevField = ensureBattlefield(nextArena.battlefield);
+    const nextField: BattlefieldState = {
+      ...prevField,
+      terrain: resolved.terrain,
+      terrainRoundsLeft: resolved.terrainRounds ?? 0,
+    };
+    if (resolved.terrain === 'grassy') {
+      nextField.grassyTerrainOwnerSide = actorSide;
+    } else {
+      delete nextField.grassyTerrainOwnerSide;
+    }
     nextArena = {
       ...nextArena,
-      battlefield: {
-        ...prevField,
-        terrain: resolved.terrain,
-        terrainRoundsLeft: resolved.terrainRounds ?? 0,
-      },
+      battlefield: nextField,
     };
+
+    const speciesMap = params.options?.speciesMap;
+    const terrainInputs: TerrainActivationCombatantInput[] = [];
+    const seenIds = new Set<string>();
+    const pushInput = (refId: string, mon: PokemonInstance | undefined) => {
+      if (!mon || seenIds.has(mon.instanceId)) return;
+      seenIds.add(mon.instanceId);
+      const sp =
+        speciesMap?.[mon.speciesId] ??
+        (mon.instanceId === updatedOpponentPokemon?.instanceId
+          ? params.options?.opponentSpecies
+          : undefined);
+      const transform =
+        nextField.transformsByRefId?.[refId] ??
+        (refId === nextArena.attackerId
+          ? nextField.attackerTransform
+          : refId === nextArena.defenderId
+            ? nextField.defenderTransform
+            : undefined);
+      terrainInputs.push({
+        refId,
+        pokemon: mon,
+        species: sp,
+        activeTransform: transform,
+        fieldContext: {
+          opponents: entryActivePokemons.filter((m) => m.instanceId !== mon.instanceId),
+          weather: nextWeather,
+          masterOverride: params.options?.masterOverride,
+        },
+      });
+    };
+    pushInput(prompt.combatantRefId || (actorSide === 'attacker' ? nextArena.attackerId ?? 'actor' : nextArena.defenderId ?? 'actor'), updatedActorPokemon);
+    pushInput(promptTargetRef || (targetSide === 'attacker' ? nextArena.attackerId ?? 'opponent' : nextArena.defenderId ?? 'opponent'), updatedOpponentPokemon);
+    for (const [refId, mon] of Object.entries(params.options?.activePokemonsByRef ?? {})) {
+      pushInput(refId, mon);
+    }
+    for (const [refId, mon] of Object.entries(params.options?.opponentPokemonsByRef ?? {})) {
+      pushInput(refId, mon);
+    }
+
+    const terrainAct = applyTerrainActivationToCombatants(
+      resolved.terrain,
+      terrainInputs,
+      { itemsMap: params.options?.itemsMap },
+    );
+    if (terrainAct.updatedList.length > 0) {
+      updatedTerrainPokemons = terrainAct.updatedList;
+      if (updatedActorPokemon) {
+        const updatedActor = terrainAct.updatedList.find(
+          (m) => m.instanceId === updatedActorPokemon!.instanceId,
+        );
+        if (updatedActor) updatedActorPokemon = updatedActor;
+      }
+      if (updatedOpponentPokemon) {
+        const updatedOpp = terrainAct.updatedList.find(
+          (m) => m.instanceId === updatedOpponentPokemon!.instanceId,
+        );
+        if (updatedOpp) updatedOpponentPokemon = updatedOpp;
+      }
+      extraLogs.push(...terrainAct.summariesIt);
+    }
+
     const roundsTxt = resolved.terrainRounds ? ` (${resolved.terrainRounds} round)` : '';
     logText = `🌿 ${prompt.pokemonName} (${prompt.abilityNameIt}): campo impostato su ${resolved.terrain}${roundsTxt}.`;
   } else if (prompt.effectKind === 'intimidate') {
@@ -976,6 +1051,7 @@ export function applyEntryAbilityPromptInArena(params: {
     nextWeather,
     updatedActorPokemon,
     updatedOpponentPokemon,
+    ...(updatedTerrainPokemons !== undefined ? { updatedTerrainPokemons } : {}),
     ...(affectedTargetRefIds !== undefined ? { affectedTargetRefIds } : {}),
     ...(immuneTargetRefIds !== undefined ? { immuneTargetRefIds } : {}),
     logEntry,
@@ -1092,6 +1168,24 @@ export function applyEntryAbilityPromptInRoomDoc(
       resolvedOptions.opponentSpecies =
         resolvedOptions.speciesMap[resolvedOptions.opponentPokemon.speciesId];
     }
+    if (
+      prompt.effectKind === 'terrain' ||
+      prompt.effectKind === 'hadron-engine'
+    ) {
+      const activePokemonsByRef: Record<string, PokemonInstance> = {
+        ...(resolvedOptions.activePokemonsByRef ?? {}),
+      };
+      for (const refId of sides.allActiveIds) {
+        if (!activePokemonsByRef[refId]) {
+          const found = resolveRoomCombatant(combatants, refId);
+          if (found) activePokemonsByRef[refId] = found.pokemon;
+        }
+      }
+      resolvedOptions = {
+        ...resolvedOptions,
+        activePokemonsByRef,
+      };
+    }
     if (prompt.effectKind === 'intimidate' && multiTargets.length >= 2) {
       const opponentPokemonsByRef: Record<string, PokemonInstance> = {
         ...(resolvedOptions.opponentPokemonsByRef ?? {}),
@@ -1146,17 +1240,26 @@ export function applyEntryAbilityPromptInRoomDoc(
   }
 
   const updatedList: PokemonInstance[] = [];
+  const seenUpdatedIds = new Set<string>();
+  const pushUpdated = (mon: PokemonInstance | undefined) => {
+    if (!mon || seenUpdatedIds.has(mon.instanceId)) return;
+    seenUpdatedIds.add(mon.instanceId);
+    updatedList.push(mon);
+  };
   if (
     res.updatedActorPokemon &&
     res.updatedActorPokemon !== resolvedOptions.actorPokemon
   ) {
-    updatedList.push(res.updatedActorPokemon);
+    pushUpdated(res.updatedActorPokemon);
   }
   if (
     res.updatedOpponentPokemon &&
     res.updatedOpponentPokemon !== resolvedOptions.opponentPokemon
   ) {
-    updatedList.push(res.updatedOpponentPokemon);
+    pushUpdated(res.updatedOpponentPokemon);
+  }
+  for (const mon of res.updatedTerrainPokemons ?? []) {
+    pushUpdated(mon);
   }
   const syncRes =
     updatedList.length > 0

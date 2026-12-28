@@ -1,25 +1,27 @@
 import {
   checkStatusImmunityByAbility,
-  getEffectiveAbilityId,
   isImmuneToIndirectDamage,
+  type AbilityFieldContext,
 } from './abilities';
 import { rollChanceDice, rollDicePool } from './dice';
-import { isAirBalloonActive } from './heldItems';
 import {
   calculateDerivedStats,
   getEffectivePhysicalAttribute,
   getRankConfig,
 } from './ranks';
+import { isPokemonGrounded } from './terrain';
 import type {
   ActiveTransformation,
   DefenseRuleMode,
   EnvChallengeId,
   ItemData,
+  MoveData,
   PokemonInstance,
   PokemonSpecies,
   PokemonType,
   SkillKey,
   StatusAilmentId,
+  WeatherId,
 } from '../types';
 
 // ---------------------------------------------------------------------------
@@ -143,21 +145,22 @@ export const ENV_CHALLENGE_CONFIGS: Record<
   },
 };
 
-function isPokemonGroundedForEnv(
+export function isPokemonGroundedForEnv(
   effectiveTypes: readonly PokemonType[],
   pokemon?: Pick<
     PokemonInstance,
-    'abilityId' | 'volatileAbilityId' | 'heldItem' | 'itemKnockedOff'
+    'abilityId' | 'volatileAbilityId' | 'heldItem' | 'itemKnockedOff' | 'itemConsumedInBattle'
   >,
   itemsMap?: Record<string, ItemData>,
+  fieldContext?: AbilityFieldContext,
 ): boolean {
-  if (effectiveTypes.includes('Flying')) return false;
   if (pokemon) {
-    const ab = getEffectiveAbilityId(pokemon);
-    if (ab === 'levitate' || ab === 'levitazione') return false;
-    if (isAirBalloonActive(pokemon, itemsMap)) return false;
+    return isPokemonGrounded(pokemon, effectiveTypes, {
+      itemsMap,
+      fieldContext,
+    });
   }
-  return true;
+  return !effectiveTypes.includes('Flying');
 }
 
 /**
@@ -181,16 +184,30 @@ export function getEnvChallengeSkillBonus(
   return 0;
 }
 
+const FOG_DARKNESS_AFFECTED_TARGETS: ReadonlySet<MoveData['target']> = new Set([
+  'single',
+  'allFoes',
+  'area',
+]);
+
 /**
  * Corebook v3.0 ITA [p. 94]:
- * Nebbia / Oscurità applica Bassa Precisione 1 a tutte le Mosse (salvo Override Master).
+ * Nebbia / Oscurità applica Bassa Precisione 1 solo alle Mosse dirette contro
+ * gli avversari ('single', 'allFoes', 'area'), esentando 'self', 'ally', 'allies'
+ * e 'battlefield' (salvo Override Master).
  */
 export function getEnvChallengeLowAccuracyPenalty(
   envChallenge: ExtendedEnvChallengeId | undefined,
-  options?: { masterOverride?: boolean },
+  options?: { masterOverride?: boolean; moveTarget?: MoveData['target'] },
 ): number {
-  if (options?.masterOverride) return 0;
-  return envChallenge === 'fog-darkness' ? 1 : 0;
+  if (options?.masterOverride || envChallenge !== 'fog-darkness') return 0;
+  if (
+    options?.moveTarget !== undefined &&
+    !FOG_DARKNESS_AFFECTED_TARGETS.has(options.moveTarget)
+  ) {
+    return 0;
+  }
+  return 1;
 }
 
 /**
@@ -219,16 +236,22 @@ export function getEnvChallengeDexterityPenalty(
     isGrounded?: boolean;
     pokemon?: Pick<
       PokemonInstance,
-      'abilityId' | 'volatileAbilityId' | 'heldItem' | 'itemKnockedOff'
+      'abilityId' | 'volatileAbilityId' | 'heldItem' | 'itemKnockedOff' | 'itemConsumedInBattle'
     >;
     itemsMap?: Record<string, ItemData>;
+    fieldContext?: AbilityFieldContext;
     masterOverride?: boolean;
   },
 ): number {
   if (options?.masterOverride || envChallenge !== 'mud') return 0;
   const grounded =
     options?.isGrounded ??
-    isPokemonGroundedForEnv(effectiveTypes, options?.pokemon, options?.itemsMap);
+    isPokemonGroundedForEnv(
+      effectiveTypes,
+      options?.pokemon,
+      options?.itemsMap,
+      options?.fieldContext,
+    );
   return grounded ? 1 : 0;
 }
 
@@ -243,9 +266,10 @@ export function checkEnvChallengeSwitchBlock(
     isGrounded?: boolean;
     pokemon?: Pick<
       PokemonInstance,
-      'abilityId' | 'volatileAbilityId' | 'heldItem' | 'itemKnockedOff'
+      'abilityId' | 'volatileAbilityId' | 'heldItem' | 'itemKnockedOff' | 'itemConsumedInBattle'
     >;
     itemsMap?: Record<string, ItemData>;
+    fieldContext?: AbilityFieldContext;
     masterOverride?: boolean;
   },
 ): { blocked: boolean; blockedReason?: string } {
@@ -254,7 +278,12 @@ export function checkEnvChallengeSwitchBlock(
   }
   const grounded =
     options?.isGrounded ??
-    isPokemonGroundedForEnv(effectiveTypes, options?.pokemon, options?.itemsMap);
+    isPokemonGroundedForEnv(
+      effectiveTypes,
+      options?.pokemon,
+      options?.itemsMap,
+      options?.fieldContext,
+    );
   if (!grounded) {
     return { blocked: false };
   }
@@ -352,12 +381,13 @@ export function getEnvChallengeEntryDamage(
   envChallenge: ExtendedEnvChallengeId | undefined,
   pokemon: Pick<
     PokemonInstance,
-    'nickname' | 'currentHp' | 'abilityId' | 'volatileAbilityId' | 'heldItem' | 'itemKnockedOff'
+    'nickname' | 'currentHp' | 'abilityId' | 'volatileAbilityId' | 'heldItem' | 'itemKnockedOff' | 'itemConsumedInBattle'
   >,
   effectiveTypes: readonly PokemonType[],
   options?: {
     isGrounded?: boolean;
     itemsMap?: Record<string, ItemData>;
+    fieldContext?: AbilityFieldContext;
     masterOverride?: boolean;
   },
 ): { damage: number; eventIt?: string } {
@@ -371,7 +401,12 @@ export function getEnvChallengeEntryDamage(
   }
   const grounded =
     options?.isGrounded ??
-    isPokemonGroundedForEnv(effectiveTypes, pokemon, options?.itemsMap);
+    isPokemonGroundedForEnv(
+      effectiveTypes,
+      pokemon,
+      options?.itemsMap,
+      options?.fieldContext,
+    );
   if (!grounded) {
     return { damage: 0 };
   }
@@ -555,6 +590,8 @@ export function rollEnvChallengeEndOfRound(
   options?: {
     activeTransform?: ActiveTransformation;
     canBreatheUnderwater?: boolean;
+    weather?: WeatherId;
+    fieldContext?: AbilityFieldContext;
     masterOverride?: boolean;
   },
 ): EnvChallengeEndOfRoundResult {
@@ -642,15 +679,25 @@ export function rollEnvChallengeEndOfRound(
   }
   const targetStatus = cfg.endOfRoundStatus;
   const existingStatuses = pokemon.statuses ?? [];
-  const alreadyHasStatus = existingStatuses.some(
-    (s) =>
-      s.id === targetStatus ||
-      (targetStatus === 'poison' && s.id === 'badlyPoisoned') ||
-      (targetStatus === 'burn2' && s.id === 'burn3'),
-  );
-  if (alreadyHasStatus) {
+  const alreadyAtMaxTier =
+    (targetStatus === 'poison' &&
+      existingStatuses.some((s) => s.id === 'badlyPoisoned')) ||
+    (targetStatus === 'burn2' &&
+      existingStatuses.some((s) => s.id === 'burn3')) ||
+    (targetStatus !== 'poison' &&
+      targetStatus !== 'burn2' &&
+      existingStatuses.some((s) => s.id === targetStatus));
+  if (alreadyAtMaxTier) {
     return { triggered: false, statusToApply: null, summaryIt: null };
   }
+  const effectiveStatusToApply: StatusAilmentId =
+    targetStatus === 'poison' &&
+    existingStatuses.some((s) => s.id === 'poison')
+      ? 'badlyPoisoned'
+      : targetStatus === 'burn2' &&
+          existingStatuses.some((s) => s.id === 'burn2')
+        ? 'burn3'
+        : targetStatus;
   if (
     envChallenge === 'sewer' &&
     (effectiveTypes.includes('Poison') || effectiveTypes.includes('Steel'))
@@ -660,7 +707,12 @@ export function rollEnvChallengeEndOfRound(
   if (envChallenge === 'on-fire' && effectiveTypes.includes('Fire')) {
     return { triggered: false, statusToApply: null, summaryIt: null };
   }
-  if (checkStatusImmunityByAbility(pokemon, targetStatus).immune) {
+  if (
+    checkStatusImmunityByAbility(pokemon, effectiveStatusToApply, {
+      weather: options?.weather,
+      fieldContext: options?.fieldContext,
+    }).immune
+  ) {
     return { triggered: false, statusToApply: null, summaryIt: null };
   }
   const roll = rollChanceDice(cfg.endOfRoundChanceDice, rng);
@@ -668,15 +720,23 @@ export function rollEnvChallengeEndOfRound(
     return { triggered: false, statusToApply: null, summaryIt: null };
   }
   if (envChallenge === 'on-fire') {
+    const label =
+      effectiveStatusToApply === 'burn3'
+        ? 'Bruciatura di 3° Grado (aggravata)'
+        : 'Bruciatura di 2° Grado';
     return {
       triggered: true,
-      statusToApply: targetStatus,
-      summaryIt: `🔥 ${cfg.labelIt}: ${pokemon.nickname} subisce Bruciatura di 2° Grado (Dadi Opp.: ${roll.dice.join(', ')})!`,
+      statusToApply: effectiveStatusToApply,
+      summaryIt: `🔥 ${cfg.labelIt}: ${pokemon.nickname} subisce ${label} (Dadi Opp.: ${roll.dice.join(', ')})!`,
     };
   }
+  const poisonLabel =
+    effectiveStatusToApply === 'badlyPoisoned'
+      ? 'Veleno Grave (aggravato)'
+      : 'Veleno';
   return {
     triggered: true,
-    statusToApply: targetStatus,
-    summaryIt: `🌿 ${cfg.labelIt}: ${pokemon.nickname} subisce Veleno (Dadi Opp.: ${roll.dice.join(', ')})!`,
+    statusToApply: effectiveStatusToApply,
+    summaryIt: `🌿 ${cfg.labelIt}: ${pokemon.nickname} subisce ${poisonLabel} (Dadi Opp.: ${roll.dice.join(', ')})!`,
   };
 }

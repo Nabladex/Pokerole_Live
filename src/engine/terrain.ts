@@ -1,7 +1,8 @@
-import { hasAbility } from './abilities';
+import { getEffectiveAbilityId, type AbilityFieldContext } from './abilities';
 import { getHeldItemEffect, isAirBalloonActive, isHeldItemActive } from './heldItems';
 import type {
   ActiveTransformation,
+  BattlefieldState,
   ItemData,
   MoveData,
   PokemonInstance,
@@ -33,9 +34,24 @@ export const TERRAIN_MOVE_MAP: Record<string, TerrainId> = {
 };
 
 /**
+ * Resolves whether Grassy Terrain end-of-round healing applies to a given side.
+ * Corebook v3.0 ITA [p. 481]: Campo Erboso heals only the caster's side.
+ * Legacy states that omit `grassyTerrainOwnerSide` default to healing both sides.
+ */
+export function resolveGrassyTerrainAppliesToSide(
+  battlefield: Pick<BattlefieldState, 'terrain' | 'grassyTerrainOwnerSide'> | undefined,
+  side: 'attacker' | 'defender',
+): boolean {
+  if (!battlefield || battlefield.terrain !== 'grassy') return false;
+  if (!battlefield.grassyTerrainOwnerSide) return true;
+  return battlefield.grassyTerrainOwnerSide === side;
+}
+
+/**
  * Determines whether a Pokémon is grounded (on the ground).
  * Airborne Pokémon (Flying type, Levitate, or active Air Balloon / Palloncino)
  * are exempt from ground-based Terrain and Hazard effects.
+ * Honors Iron Ball (removeGroundImmunity) and Gas Reagente (fieldContext).
  */
 export function isPokemonGrounded(
   pokemon: Pick<
@@ -46,6 +62,7 @@ export function isPokemonGrounded(
   options?: {
     activeTransform?: ActiveTransformation;
     itemsMap?: Record<string, ItemData>;
+    fieldContext?: AbilityFieldContext;
   },
 ): boolean {
   const effectiveTypes: readonly PokemonType[] =
@@ -65,9 +82,10 @@ export function isPokemonGrounded(
     return true;
   }
 
+  const effectiveAbility = getEffectiveAbilityId(pokemon, options?.fieldContext);
   const isAirborne =
     effectiveTypes.includes('Flying') ||
-    hasAbility(pokemon, 'levitate') ||
+    effectiveAbility === 'levitate' ||
     (itemActive && isAirBalloonActive(pokemon, options?.itemsMap));
 
   return !isAirborne;
@@ -124,6 +142,8 @@ export function checkTerrainStatusImmunity(
   statusId: StatusAilmentId,
   options?: {
     activeTransform?: ActiveTransformation;
+    itemsMap?: Record<string, ItemData>;
+    fieldContext?: AbilityFieldContext;
     masterOverride?: boolean;
   },
 ): { blocked: boolean; blockedReason?: string } {
@@ -164,7 +184,11 @@ export function applyTerrainActivationEffects(
   terrain: TerrainId,
   pokemon: PokemonInstance,
   species: Pick<PokemonSpecies, 'types'>,
-  options?: { activeTransform?: ActiveTransformation },
+  options?: {
+    activeTransform?: ActiveTransformation;
+    itemsMap?: Record<string, ItemData>;
+    fieldContext?: AbilityFieldContext;
+  },
 ): TerrainActivationResult {
   if (pokemon.statuses.length === 0) {
     return {
@@ -220,6 +244,71 @@ export function applyTerrainActivationEffects(
   };
 }
 
+export interface TerrainActivationCombatantInput {
+  refId: string;
+  pokemon: PokemonInstance;
+  species?: Pick<PokemonSpecies, 'types'>;
+  activeTransform?: ActiveTransformation | null;
+  fieldContext?: AbilityFieldContext;
+}
+
+export interface TerrainActivationBatchResult {
+  updatedByRefId: Record<string, PokemonInstance>;
+  updatedList: PokemonInstance[];
+  summariesIt: string[];
+}
+
+/**
+ * Shared Arena helper: applies `applyTerrainActivationEffects` across all active combatants
+ * whenever terrain changes via moves, entry abilities, or Master Controls.
+ */
+export function applyTerrainActivationToCombatants(
+  terrain: TerrainId,
+  combatants: readonly TerrainActivationCombatantInput[],
+  options?: {
+    itemsMap?: Record<string, ItemData>;
+  },
+): TerrainActivationBatchResult {
+  const updatedByRefId: Record<string, PokemonInstance> = {};
+  const updatedList: PokemonInstance[] = [];
+  const summariesIt: string[] = [];
+
+  if (terrain !== 'misty' && terrain !== 'electric') {
+    return { updatedByRefId, updatedList, summariesIt };
+  }
+
+  const seenInstanceIds = new Set<string>();
+  for (const entry of combatants) {
+    if (!entry.pokemon || !entry.species || entry.pokemon.currentHp <= 0) {
+      continue;
+    }
+    if (seenInstanceIds.has(entry.pokemon.instanceId)) {
+      continue;
+    }
+    seenInstanceIds.add(entry.pokemon.instanceId);
+
+    const res = applyTerrainActivationEffects(
+      terrain,
+      entry.pokemon,
+      entry.species,
+      {
+        activeTransform: entry.activeTransform ?? undefined,
+        itemsMap: options?.itemsMap,
+        fieldContext: entry.fieldContext,
+      },
+    );
+    if (res.curedStatuses.length > 0) {
+      updatedByRefId[entry.refId] = res.updatedPokemon;
+      updatedList.push(res.updatedPokemon);
+      if (res.summaryIt) {
+        summariesIt.push(res.summaryIt);
+      }
+    }
+  }
+
+  return { updatedByRefId, updatedList, summariesIt };
+}
+
 /**
  * Corebook v3.0 ITA [p. 523]:
  * Campo Psichico: impedisce ai Pokémon a terra di usare Mosse di Reazione e Reazione Ritardata,
@@ -235,6 +324,8 @@ export function checkPsychicTerrainMoveBlock(
   move?: Pick<MoveData, 'reaction' | 'lateReaction'>,
   options?: {
     activeTransform?: ActiveTransformation;
+    itemsMap?: Record<string, ItemData>;
+    fieldContext?: AbilityFieldContext;
     isReactionMove?: boolean;
     isDelayedReactionMove?: boolean;
     masterOverride?: boolean;
@@ -246,6 +337,8 @@ export function checkPsychicTerrainMoveBlock(
   if (
     !isPokemonGrounded(actor, actorSpecies, {
       activeTransform: options?.activeTransform,
+      itemsMap: options?.itemsMap,
+      fieldContext: options?.fieldContext,
     })
   ) {
     return { blocked: false };
@@ -283,6 +376,8 @@ export function checkPsychicTerrainReactionBlock(
   options?: {
     clashMove?: Pick<MoveData, 'reaction' | 'lateReaction'>;
     defenderTransform?: ActiveTransformation;
+    itemsMap?: Record<string, ItemData>;
+    fieldContext?: AbilityFieldContext;
     isReactionMove?: boolean;
     isDelayedReactionMove?: boolean;
     masterOverride?: boolean;
@@ -295,6 +390,8 @@ export function checkPsychicTerrainReactionBlock(
     options?.clashMove,
     {
       activeTransform: options?.defenderTransform,
+      itemsMap: options?.itemsMap,
+      fieldContext: options?.fieldContext,
       isReactionMove: options?.isReactionMove,
       isDelayedReactionMove: options?.isDelayedReactionMove,
       masterOverride: options?.masterOverride,

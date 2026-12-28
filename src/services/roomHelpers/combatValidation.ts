@@ -120,6 +120,7 @@ export const PLAYER_ALLOWED_COMBAT_HIT_BATTLEFIELD_KEYS: ReadonlySet<
 > = new Set([
   'terrain',
   'terrainRoundsLeft',
+  'grassyTerrainOwnerSide',
   'weatherRoundsLeft',
   'attackerScreens',
   'defenderScreens',
@@ -970,6 +971,13 @@ export function sanitizePlayerCombatBattlefield<
       !PLAYER_ALLOWED_COMBAT_HIT_BATTLEFIELD_KEYS.has(
         key as keyof BattlefieldState,
       )
+    ) {
+      return { ok: false };
+    }
+    if (
+      key === 'grassyTerrainOwnerSide' &&
+      value !== 'attacker' &&
+      value !== 'defender'
     ) {
       return { ok: false };
     }

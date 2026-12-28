@@ -9,6 +9,8 @@ import {
   applyDamageToPokemon,
   calculateDerivedStats,
   canUseMoveAsPriorityReaction,
+  checkEnvChallengeSwitchBlock,
+  checkPsychicTerrainMoveBlock,
   cleanPokemonAfterBattle,
   clearSwitchResetVolatiles,
   detectEntryAbilityPrompt,
@@ -21,7 +23,7 @@ import {
   isOverRoundSwitchLimit,
   reconcileTransformationsOnSwitch,
   replaceCombatantOnSwitch,
-  resolveEntryHazardsOnSwitch,
+  resolveArenaSwitchInHazards,
   resolveReaction,
   rollAccuracy,
   rollInitiative,
@@ -201,15 +203,22 @@ export function useArenaReactionsAndSwitch({
         ? activeBattlefield.attackerHazards
         : activeBattlefield.defenderHazards;
 
-    if (nextSpecies && sideHazards.length > 0) {
-      const hazRes = resolveEntryHazardsOnSwitch(
-        preparedPokemon,
-        nextSpecies,
+    const npcOpponents = side === 'attacker' ? (defender ? [defender] : []) : (attacker ? [attacker] : []);
+    const { triggered: npcHazTriggered, result: hazRes } =
+      resolveArenaSwitchInHazards({
+        pokemon: preparedPokemon,
+        species: nextSpecies,
         sideHazards,
-        data.typeChart,
-        activeDefenseMode,
-        { terrain: activeBattlefield.terrain },
-      );
+        typeChart: data.typeChart,
+        defenseMode: activeDefenseMode,
+        terrain: activeBattlefield.terrain,
+        envChallenge: activeBattlefield.envChallenge,
+        itemsMap: data.itemsMap,
+        fieldContext:
+          npcOpponents.length > 0 ? { opponents: npcOpponents } : undefined,
+        masterOverride: Boolean(activeBattlefield.allowFreeTransformations),
+      });
+    if (npcHazTriggered) {
       preparedPokemon = hazRes.updatedPokemon;
       if (hazRes.dexModifierDelta < 0) stickyWebDrop = true;
       eventTexts.push(...hazRes.events);
@@ -987,15 +996,30 @@ export function useArenaReactionsAndSwitch({
         item.side === 'ally'
           ? activeBattlefield.attackerHazards
           : activeBattlefield.defenderHazards;
-      if (sp && sideHazards.length > 0) {
-        const hazRes = resolveEntryHazardsOnSwitch(
-          prepared,
-          sp,
+      const multiKoOpponents = (
+        item.side === 'ally' ? nextFoes : nextAllies
+      )
+        .map((id) => updatedMap[id])
+        .filter((m): m is PokemonInstance => Boolean(m && m.currentHp > 0));
+      const { triggered: multiKoHazTriggered, result: hazRes } =
+        resolveArenaSwitchInHazards({
+          pokemon: prepared,
+          species: sp,
           sideHazards,
-          data.typeChart,
-          activeDefenseMode,
-          { terrain: activeBattlefield.terrain },
-        );
+          typeChart: data.typeChart,
+          defenseMode: activeDefenseMode,
+          terrain: activeBattlefield.terrain,
+          envChallenge: activeBattlefield.envChallenge,
+          itemsMap: data.itemsMap,
+          fieldContext:
+            multiKoOpponents.length > 0
+              ? { opponents: multiKoOpponents }
+              : undefined,
+          masterOverride: Boolean(
+            activeBattlefield.allowFreeTransformations,
+          ),
+        });
+      if (multiKoHazTriggered) {
         prepared = hazRes.updatedPokemon;
         notes.push(...hazRes.events);
         if (hazRes.dexModifierDelta < 0) {
@@ -1156,11 +1180,64 @@ export function useArenaReactionsAndSwitch({
       isBatonPass?: boolean;
       batonPassPayload?: BatonPassPayload;
       outgoingPokemonId?: string;
+      masterOverride?: boolean;
     },
   ) => {
     const outgoing = side === 'attacker' ? attacker : defender;
     const outgoingRefId = side === 'attacker' ? attackerRefId : defenderRefId;
     const isActuallyChanging = Boolean(outgoingRefId && nextId !== outgoingRefId);
+
+    // Corebook v3.0 ITA [p. 94]: Fango blocca il cambio dei Pokémon a terra (salvo KO, Pivot o Override Master)
+    if (
+      isActuallyChanging &&
+      outgoing &&
+      outgoing.currentHp > 0 &&
+      !options?.isPivot
+    ) {
+      const outgoingSpecies = data.speciesMap[outgoing.speciesId];
+      const outgoingTransform =
+        side === 'attacker'
+          ? activeBattlefield.attackerTransform
+          : activeBattlefield.defenderTransform;
+      const outgoingTypes: PokemonType[] =
+        outgoingTransform?.kind === 'terastallize' && outgoingTransform.teraType
+          ? [outgoingTransform.teraType]
+          : (outgoingSpecies?.types ?? []);
+      const switchOpponents =
+        side === 'attacker'
+          ? defender
+            ? [defender]
+            : []
+          : attacker
+            ? [attacker]
+            : [];
+      const mudBlock = checkEnvChallengeSwitchBlock(
+        activeBattlefield.envChallenge,
+        outgoingTypes,
+        {
+          pokemon: outgoing,
+          itemsMap: data.itemsMap,
+          fieldContext:
+            switchOpponents.length > 0
+              ? { opponents: switchOpponents }
+              : undefined,
+          masterOverride: Boolean(
+            options?.masterOverride ||
+              activeBattlefield.allowFreeTransformations,
+          ),
+        },
+      );
+      if (mudBlock.blocked) {
+        logCombatEvent(
+          'status',
+          `⚠️ ${
+            mudBlock.blockedReason ??
+            `Fango: ${outgoing.nickname} è bloccato sul posto e non può essere sostituito normalmente (usa Override Master per aggirare).`
+          }`,
+        );
+        return;
+      }
+    }
     if (side === 'attacker' && isActuallyChanging) {
       setManualTargetIds(undefined);
       setLastMultiHitSummary(null);
@@ -1380,15 +1457,34 @@ export function useArenaReactionsAndSwitch({
           side === 'attacker'
             ? activeBattlefield.attackerHazards
             : activeBattlefield.defenderHazards;
-        if (sideHazards.length > 0) {
-          const hazRes = resolveEntryHazardsOnSwitch(
-            incomingCandidate,
-            incomingSpecies,
+        const liveSwitchOpponents =
+          side === 'attacker'
+            ? defender
+              ? [defender]
+              : []
+            : attacker
+              ? [attacker]
+              : [];
+        const { triggered: liveHazTriggered, result: hazRes } =
+          resolveArenaSwitchInHazards({
+            pokemon: incomingCandidate,
+            species: incomingSpecies,
             sideHazards,
-            data.typeChart,
-            activeDefenseMode,
-            { terrain: activeBattlefield.terrain },
-          );
+            typeChart: data.typeChart,
+            defenseMode: activeDefenseMode,
+            terrain: activeBattlefield.terrain,
+            envChallenge: activeBattlefield.envChallenge,
+            itemsMap: data.itemsMap,
+            fieldContext:
+              liveSwitchOpponents.length > 0
+                ? { opponents: liveSwitchOpponents }
+                : undefined,
+            masterOverride: Boolean(
+              options?.masterOverride ||
+                activeBattlefield.allowFreeTransformations,
+            ),
+          });
+        if (liveHazTriggered) {
           const berryCheck = applyHeldBerryCheck(
             hazRes.updatedPokemon,
             incomingSpecies,
@@ -1742,15 +1838,34 @@ export function useArenaReactionsAndSwitch({
         side === 'attacker'
           ? activeBattlefield.attackerHazards
           : activeBattlefield.defenderHazards;
-      if (sideHazards.length > 0) {
-        const hazRes = resolveEntryHazardsOnSwitch(
-          incoming,
-          incomingSpecies,
+      const offlineSwitchOpponents =
+        side === 'attacker'
+          ? defender
+            ? [defender]
+            : []
+          : attacker
+            ? [attacker]
+            : [];
+      const { triggered: offlineHazTriggered, result: hazRes } =
+        resolveArenaSwitchInHazards({
+          pokemon: incoming,
+          species: incomingSpecies,
           sideHazards,
-          data.typeChart,
-          activeDefenseMode,
-          { terrain: activeBattlefield.terrain },
-        );
+          typeChart: data.typeChart,
+          defenseMode: activeDefenseMode,
+          terrain: activeBattlefield.terrain,
+          envChallenge: activeBattlefield.envChallenge,
+          itemsMap: data.itemsMap,
+          fieldContext:
+            offlineSwitchOpponents.length > 0
+              ? { opponents: offlineSwitchOpponents }
+              : undefined,
+          masterOverride: Boolean(
+            options?.masterOverride ||
+              activeBattlefield.allowFreeTransformations,
+          ),
+        });
+      if (offlineHazTriggered) {
         const berryCheck = applyHeldBerryCheck(
           hazRes.updatedPokemon,
           incomingSpecies,
@@ -1967,6 +2082,33 @@ export function useArenaReactionsAndSwitch({
       rm,
       attackerEffectiveTypes,
     );
+    if (defenderSpecies) {
+      const psychicBlock = checkPsychicTerrainMoveBlock(
+        activeBattlefield.terrain,
+        defender,
+        defenderSpecies,
+        rm,
+        {
+          activeTransform: activeBattlefield.defenderTransform,
+          itemsMap: data.itemsMap,
+          fieldContext: attacker ? { opponents: [attacker] } : undefined,
+          isReactionMove: (rm.reaction ?? 0) > 0 || priorityCheck.canReact,
+          isDelayedReactionMove: (rm.lateReaction ?? 0) > 0,
+          masterOverride: Boolean(
+            options?.masterOverride ||
+              activeBattlefield.allowFreeTransformations,
+          ),
+        },
+      );
+      if (psychicBlock.blocked) {
+        const warnText = `⚠️ ${
+          psychicBlock.blockedReason ??
+          `Campo Psichico: ${defender.nickname} non può usare ${rm.nameIt} (usa Override Master per aggirare).`
+        }`;
+        logCombatEvent('reaction', warnText);
+        return warnText;
+      }
+    }
     const reactionLabel = rm.reaction
       ? `Reazione ${rm.reaction}`
       : rm.lateReaction

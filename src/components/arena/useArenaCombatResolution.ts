@@ -4,9 +4,11 @@ import {
   applyDamageToPokemon,
   applyNonStackingStatChange,
   applyPerishSongToCombatant,
+  applyTerrainActivationToCombatants,
   applyTransformToPokemon,
   applyVolatileBadges,
   checkOutOfRangeIntangibility,
+  checkPsychicTerrainMoveBlock,
   clearFlinchAfterAction,
   createEmptyTransformation,
   createSubstituteForPokemon,
@@ -470,10 +472,57 @@ export function useArenaCombatResolution({
     if (postRes.clearTerrain) {
       bfPatch.terrain = 'none';
       bfPatch.terrainRoundsLeft = 0;
+      bfPatch.grassyTerrainOwnerSide = undefined;
     }
     if (postRes.nextTerrain) {
       bfPatch.terrain = postRes.nextTerrain;
       bfPatch.terrainRoundsLeft = postRes.terrainRounds;
+      bfPatch.grassyTerrainOwnerSide =
+        postRes.nextTerrain === 'grassy' ? 'attacker' : undefined;
+      const terrainAct = applyTerrainActivationToCombatants(
+        postRes.nextTerrain,
+        [
+          ...(attackerRefId
+            ? [
+                {
+                  refId: attackerRefId,
+                  pokemon: nextAttacker,
+                  species: attackerSpecies,
+                  activeTransform: activeBattlefield.attackerTransform,
+                  fieldContext: defender
+                    ? { opponents: [defender] }
+                    : undefined,
+                },
+              ]
+            : []),
+          ...(defender &&
+          defenderRefId &&
+          defenderRefId !== attackerRefId
+            ? [
+                {
+                  refId: defenderRefId,
+                  pokemon: defender,
+                  species: defenderSpecies,
+                  activeTransform: activeBattlefield.defenderTransform,
+                  fieldContext: { opponents: [nextAttacker] },
+                },
+              ]
+            : []),
+        ],
+        { itemsMap: data.itemsMap },
+      );
+      if (attackerRefId && terrainAct.updatedByRefId[attackerRefId]) {
+        nextAttacker = terrainAct.updatedByRefId[attackerRefId];
+      }
+      if (defenderRefId && terrainAct.updatedByRefId[defenderRefId]) {
+        replaceCombatantPokemon(
+          defenderRefId,
+          terrainAct.updatedByRefId[defenderRefId],
+        );
+      }
+      if (terrainAct.summariesIt.length > 0) {
+        logCombatEvent('status', terrainAct.summariesIt.join(' • '));
+      }
     }
     if (postRes.clearAllHazards) {
       bfPatch.attackerHazards = [];
@@ -750,6 +799,29 @@ export function useArenaCombatResolution({
     if (disabledCheck.overriddenByMaster && disabledCheck.softWarningIt) {
       authorizeDisabledMoveOverrideOnce(baseAttacker.instanceId, moveToUse.id);
       logCombatEvent('status', disabledCheck.softWarningIt);
+    }
+
+    const psychicMoveBlock = checkPsychicTerrainMoveBlock(
+      activeBattlefield.terrain,
+      baseAttacker,
+      attackerSpecies,
+      moveToUse,
+      {
+        activeTransform: activeBattlefield.attackerTransform,
+        itemsMap: data.itemsMap,
+        fieldContext: defender ? { opponents: [defender] } : undefined,
+        masterOverride: disabledOverrideActive,
+      },
+    );
+    if (psychicMoveBlock.blocked) {
+      logCombatEvent(
+        'status',
+        `⚠️ ${
+          psychicMoveBlock.blockedReason ??
+          `Campo Psichico: ${baseAttacker.nickname} non può usare ${moveToUse.nameIt} (usa Override Master per aggirare).`
+        }`,
+      );
+      return;
     }
 
     const targetsEnemy =
