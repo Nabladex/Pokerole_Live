@@ -801,7 +801,8 @@ export function calculateAccuracyPool(input: AccuracyInput): AccuracyBreakdown {
     },
   );
 
-  const rawLowAccuracyPenalty = move.lowAccuracy ?? 0;
+  const isKeenEye = attackerAb === 'keen-eye';
+  const rawLowAccuracyPenalty = isKeenEye ? 0 : (move.lowAccuracy ?? 0);
   const envLowAccuracyPenalty = getEnvChallengeLowAccuracyPenalty(
     envChallenge,
     { masterOverride: input.masterOverride, moveTarget: move.target },
@@ -816,10 +817,13 @@ export function calculateAccuracyPool(input: AccuracyInput): AccuracyBreakdown {
   const lowAccuracyPenalty =
     Math.max(0, rawLowAccuracyPenalty - zoomLensReduction) +
     envLowAccuracyPenalty;
-  const brightPowderPenalty = heldAccMod.foeAccuracyPenalty;
+  const brightPowderPenalty = isKeenEye ? 0 : heldAccMod.foeAccuracyPenalty;
   const hustlePenalty =
-    attackerAb === 'hustle' && move.category === 'Physical' ? 1 : 0;
+    !isKeenEye && attackerAb === 'hustle' && move.category === 'Physical'
+      ? 1
+      : 0;
   const tangledFeetPenalty =
+    !isKeenEye &&
     defender &&
     defenderAb === 'tangled-feet' &&
     defender.statuses.some((s) => s.id === 'confusion')
@@ -837,10 +841,9 @@ export function calculateAccuracyPool(input: AccuracyInput): AccuracyBreakdown {
     : Math.max(0, derived.pain.penalty - Math.max(0, ignoredPainSuccesses));
   const confusionPenalty = getConfusionPenaltyIfActive(attacker);
   const cursedPenalty = attacker.isCursed ? 1 : 0;
-  const accuracyDebuffPenalty =
-    attackerAb === 'keen-eye'
-      ? 0
-      : Math.max(0, -(attackerModifiers?.accuracy ?? 0));
+  const accuracyDebuffPenalty = isKeenEye
+    ? 0
+    : Math.max(0, -(attackerModifiers?.accuracy ?? 0));
 
   const removedSuccesses =
     lowAccuracyPenalty +
@@ -1078,24 +1081,29 @@ export function resolveReaction(
       targetName: defender.nickname,
     },
   );
+  const blockedReaction = (
+    blockedReason: string | undefined,
+    summaryText: string = blockedReason ?? '',
+  ): ReactionResult => ({
+    allowed: false,
+    blockedReason,
+    reactionType,
+    dicePool: 0,
+    diceRoll: { dice: [], successes: 0, diceCount: 0 },
+    removedSuccesses: 0,
+    netSuccesses: 0,
+    neededSuccesses: attackerNetSuccesses,
+    succeeded: false,
+    clashDamageToDefender: 0,
+    clashDamageToAttacker: 0,
+    summaryText,
+  });
+
   if (maxReactionImmunity.blocked) {
     const blockedReason =
       maxReactionImmunity.reasonIt ??
       `${defender.nickname} in forma Max non può usare ${reactionType === 'evasion' ? 'Schivata' : 'Contrasto'}.`;
-    return {
-      allowed: false,
-      blockedReason,
-      reactionType,
-      dicePool: 0,
-      diceRoll: { dice: [], successes: 0, diceCount: 0 },
-      removedSuccesses: 0,
-      netSuccesses: 0,
-      neededSuccesses: attackerNetSuccesses,
-      succeeded: false,
-      clashDamageToDefender: 0,
-      clashDamageToAttacker: 0,
-      summaryText: blockedReason,
-    };
+    return blockedReaction(blockedReason);
   }
   const maxReactionWarningIt = maxReactionImmunity.overriddenByMaster
     ? maxReactionImmunity.warningIt
@@ -1105,25 +1113,12 @@ export function resolveReaction(
   const zMoveWarnings: string[] = [];
   if (options?.isZMove) {
     if (!options.masterOverride) {
-      const blockedReason =
-        'Una Mossa Z non può essere Schivata né Contrastata [p. 626].';
-      return {
-        allowed: false,
-        blockedReason,
-        reactionType,
-        dicePool: 0,
-        diceRoll: { dice: [], successes: 0, diceCount: 0 },
-        removedSuccesses: 0,
-        netSuccesses: 0,
-        neededSuccesses: attackerNetSuccesses,
-        succeeded: false,
-        clashDamageToDefender: 0,
-        clashDamageToAttacker: 0,
-        summaryText:
-          reactionType === 'evasion'
-            ? 'Schivata non consentita (Mossa Z).'
-            : 'Contrasto non consentito (Mossa Z).',
-      };
+      return blockedReaction(
+        'Una Mossa Z non può essere Schivata né Contrastata [p. 626].',
+        reactionType === 'evasion'
+          ? 'Schivata non consentita (Mossa Z).'
+          : 'Contrasto non consentito (Mossa Z).',
+      );
     }
     zMoveWarnings.push(
       `⚠️ Override Master: ${reactionType === 'evasion' ? 'Schivata' : 'Contrasto'} contro una Mossa Z consentita a discrezione del Narratore [p. 626].`,
@@ -1131,22 +1126,10 @@ export function resolveReaction(
   }
   if (reactionType === 'clash' && options?.clashUsesZMove) {
     if (!options.masterOverride) {
-      const blockedReason =
-        'Non puoi usare una Mossa Z per Contrastare [p. 626].';
-      return {
-        allowed: false,
-        blockedReason,
-        reactionType,
-        dicePool: 0,
-        diceRoll: { dice: [], successes: 0, diceCount: 0 },
-        removedSuccesses: 0,
-        netSuccesses: 0,
-        neededSuccesses: attackerNetSuccesses,
-        succeeded: false,
-        clashDamageToDefender: 0,
-        clashDamageToAttacker: 0,
-        summaryText: 'Contrasto non consentito (Mossa Z).',
-      };
+      return blockedReaction(
+        'Non puoi usare una Mossa Z per Contrastare [p. 626].',
+        'Contrasto non consentito (Mossa Z).',
+      );
     }
     zMoveWarnings.push(
       '⚠️ Override Master: Contrasto con Mossa Z consentito a discrezione del Narratore [p. 626].',
@@ -1157,21 +1140,9 @@ export function resolveReaction(
   if (defender.flinched) {
     const actionLabel = reactionType === 'evasion' ? 'Schivata' : 'Contrasto';
     if (!options?.masterOverride) {
-      const blockedReason = `${defender.nickname} sta tentennando e non può usare ${actionLabel} finché il Tentennamento è attivo [p. 89, p. 91] (Override Master disponibile).`;
-      return {
-        allowed: false,
-        blockedReason,
-        reactionType,
-        dicePool: 0,
-        diceRoll: { dice: [], successes: 0, diceCount: 0 },
-        removedSuccesses: 0,
-        netSuccesses: 0,
-        neededSuccesses: attackerNetSuccesses,
-        succeeded: false,
-        clashDamageToDefender: 0,
-        clashDamageToAttacker: 0,
-        summaryText: blockedReason,
-      };
+      return blockedReaction(
+        `${defender.nickname} sta tentennando e non può usare ${actionLabel} finché il Tentennamento è attivo [p. 89, p. 91] (Override Master disponibile).`,
+      );
     }
     flinchReactionWarningIt = `⚠️ Override Master: ${defender.nickname} usa ${actionLabel} nonostante Tentennamento [p. 89, p. 91].`;
   }
@@ -1189,21 +1160,9 @@ export function resolveReaction(
     });
     if (oorCheck.isVulnerableHit) {
       const actionLabel = reactionType === 'evasion' ? 'Schivata' : 'Contrasto';
-      const blockedReason = `${defender.nickname} è Vulnerabile (${incomingMove.nameIt} contro ${defender.outOfRange.moveNameIt}): ${actionLabel} bloccata da Vulnerabilità.`;
-      return {
-        allowed: false,
-        blockedReason,
-        reactionType,
-        dicePool: 0,
-        diceRoll: { dice: [], successes: 0, diceCount: 0 },
-        removedSuccesses: 0,
-        netSuccesses: 0,
-        neededSuccesses: attackerNetSuccesses,
-        succeeded: false,
-        clashDamageToDefender: 0,
-        clashDamageToAttacker: 0,
-        summaryText: blockedReason,
-      };
+      return blockedReaction(
+        `${defender.nickname} è Vulnerabile (${incomingMove.nameIt} contro ${defender.outOfRange.moveNameIt}): ${actionLabel} bloccata da Vulnerabilità.`,
+      );
     }
   }
 
@@ -1222,20 +1181,10 @@ export function resolveReaction(
     },
   );
   if (psychicBlock.blocked) {
-    return {
-      allowed: false,
-      blockedReason: psychicBlock.blockedReason,
-      reactionType,
-      dicePool: 0,
-      diceRoll: { dice: [], successes: 0, diceCount: 0 },
-      removedSuccesses: 0,
-      netSuccesses: 0,
-      neededSuccesses: attackerNetSuccesses,
-      succeeded: false,
-      clashDamageToDefender: 0,
-      clashDamageToAttacker: 0,
-      summaryText: psychicBlock.blockedReason ?? 'Reazione bloccata da Campo Psichico.',
-    };
+    return blockedReaction(
+      psychicBlock.blockedReason,
+      psychicBlock.blockedReason ?? 'Reazione bloccata da Campo Psichico.',
+    );
   }
 
   // Corebook v3.0 ITA [p. 95]: Fiori Incantevoli blocca la Schivata (salvo Override Master)
@@ -1245,55 +1194,24 @@ export function resolveReaction(
     { masterOverride: options?.masterOverride },
   );
   if (envBlock.blocked) {
-    return {
-      allowed: false,
-      blockedReason: envBlock.blockedReason,
-      reactionType,
-      dicePool: 0,
-      diceRoll: { dice: [], successes: 0, diceCount: 0 },
-      removedSuccesses: 0,
-      netSuccesses: 0,
-      neededSuccesses: attackerNetSuccesses,
-      succeeded: false,
-      clashDamageToDefender: 0,
-      clashDamageToAttacker: 0,
-      summaryText: envBlock.blockedReason ?? 'Reazione bloccata dalla Sfida Ambientale.',
-    };
+    return blockedReaction(
+      envBlock.blockedReason,
+      envBlock.blockedReason ?? 'Reazione bloccata dalla Sfida Ambientale.',
+    );
   }
 
   if (reactionType === 'evasion') {
     if (incomingMove.neverMiss) {
-      return {
-        allowed: false,
-        blockedReason:
-          'Questa mossa è Inevitabile (Non Sbaglia Mai): non può essere Schivata.',
-        reactionType,
-        dicePool: 0,
-        diceRoll: { dice: [], successes: 0, diceCount: 0 },
-        removedSuccesses: 0,
-        netSuccesses: 0,
-        neededSuccesses: attackerNetSuccesses,
-        succeeded: false,
-        clashDamageToDefender: 0,
-        clashDamageToAttacker: 0,
-        summaryText: 'Schivata non consentita (Mossa Inevitabile).',
-      };
+      return blockedReaction(
+        'Questa mossa è Inevitabile (Non Sbaglia Mai): non può essere Schivata.',
+        'Schivata non consentita (Mossa Inevitabile).',
+      );
     }
     if (incomingMove.target === 'battlefield' || usesSocial) {
-      return {
-        allowed: false,
-        blockedReason: 'Le mosse Sociali o di Campo non possono essere Schivate.',
-        reactionType,
-        dicePool: 0,
-        diceRoll: { dice: [], successes: 0, diceCount: 0 },
-        removedSuccesses: 0,
-        netSuccesses: 0,
-        neededSuccesses: attackerNetSuccesses,
-        succeeded: false,
-        clashDamageToDefender: 0,
-        clashDamageToAttacker: 0,
-        summaryText: 'Schivata non consentita.',
-      };
+      return blockedReaction(
+        'Le mosse Sociali o di Campo non possono essere Schivate.',
+        'Schivata non consentita.',
+      );
     }
   } else {
     if (
@@ -1301,21 +1219,10 @@ export function resolveReaction(
       incomingMove.target === 'battlefield' ||
       usesSocial
     ) {
-      return {
-        allowed: false,
-        blockedReason:
-          'Mosse di Supporto, Sociali o di Campo non possono essere Contrastate.',
-        reactionType,
-        dicePool: 0,
-        diceRoll: { dice: [], successes: 0, diceCount: 0 },
-        removedSuccesses: 0,
-        netSuccesses: 0,
-        neededSuccesses: attackerNetSuccesses,
-        succeeded: false,
-        clashDamageToDefender: 0,
-        clashDamageToAttacker: 0,
-        summaryText: 'Contrasto non consentito.',
-      };
+      return blockedReaction(
+        'Mosse di Supporto, Sociali o di Campo non possono essere Contrastate.',
+        'Contrasto non consentito.',
+      );
     }
 
     if (!options?.masterOverride) {
@@ -1332,41 +1239,18 @@ export function resolveReaction(
         (specialIncomingFormula.fixedDamage !== undefined ||
           specialIncomingFormula.ignoreDefenses)
       ) {
-        return {
-          allowed: false,
-          blockedReason:
-            'Le mosse a danno fisso o che ignorano le Difese non possono essere Contrastate.',
-          reactionType,
-          dicePool: 0,
-          diceRoll: { dice: [], successes: 0, diceCount: 0 },
-          removedSuccesses: 0,
-          netSuccesses: 0,
-          neededSuccesses: attackerNetSuccesses,
-          succeeded: false,
-          clashDamageToDefender: 0,
-          clashDamageToAttacker: 0,
-          summaryText:
-            'Contrasto non consentito (mossa a danno fisso o che ignora le Difese).',
-        };
+        return blockedReaction(
+          'Le mosse a danno fisso o che ignorano le Difese non possono essere Contrastate.',
+          'Contrasto non consentito (mossa a danno fisso o che ignora le Difese).',
+        );
       }
 
       // Corebook v3.0 ITA [p. 74]: per Contrastare serve una mossa Fisica o Speciale, non di Supporto
       if (options?.clashMove?.category === 'Support') {
-        return {
-          allowed: false,
-          blockedReason:
-            'Non puoi Contrastare usando una mossa di Supporto: scegli una mossa Fisica o Speciale.',
-          reactionType,
-          dicePool: 0,
-          diceRoll: { dice: [], successes: 0, diceCount: 0 },
-          removedSuccesses: 0,
-          netSuccesses: 0,
-          neededSuccesses: attackerNetSuccesses,
-          succeeded: false,
-          clashDamageToDefender: 0,
-          clashDamageToAttacker: 0,
-          summaryText: 'Contrasto non consentito (mossa di Supporto).',
-        };
+        return blockedReaction(
+          'Non puoi Contrastare usando una mossa di Supporto: scegli una mossa Fisica o Speciale.',
+          'Contrasto non consentito (mossa di Supporto).',
+        );
       }
 
       // Corebook v3.0 ITA [p. 74]: una mossa ad Area può essere Contrastata solo con una mossa ad Area
@@ -1374,21 +1258,10 @@ export function resolveReaction(
         incomingMove.target === 'area' &&
         options?.clashMove?.target !== 'area'
       ) {
-        return {
-          allowed: false,
-          blockedReason:
-            'Una mossa ad Area può essere Contrastata solo con un’altra mossa ad Area.',
-          reactionType,
-          dicePool: 0,
-          diceRoll: { dice: [], successes: 0, diceCount: 0 },
-          removedSuccesses: 0,
-          netSuccesses: 0,
-          neededSuccesses: attackerNetSuccesses,
-          succeeded: false,
-          clashDamageToDefender: 0,
-          clashDamageToAttacker: 0,
-          summaryText: 'Contrasto non consentito (richiesta una mossa ad Area).',
-        };
+        return blockedReaction(
+          'Una mossa ad Area può essere Contrastata solo con un’altra mossa ad Area.',
+          'Contrasto non consentito (richiesta una mossa ad Area).',
+        );
       }
     }
   }
@@ -1653,6 +1526,7 @@ export interface DamageInput {
   holdBackHalf?: boolean;
   holdBackCritical?: boolean;
   forfeitAddedEffects?: boolean;
+  useSheerForce?: boolean;
   bypassInfatuationHoldBack?: boolean;
   shieldReduction?: number;
   extraDice?: number;
@@ -1743,6 +1617,7 @@ export interface DamageRollResult {
   setDisguiseBroken?: boolean;
   setIceFaceBroken?: boolean;
   nextIceFaceHp?: number;
+  setThermalExchangeTriggered?: boolean;
   triggerDefenderPivot?: boolean;
   defenderStatBoosts?: Partial<StatModifiers>;
   defenderStatBoostsStacking?: boolean;
@@ -1756,6 +1631,48 @@ function isPokemonInfatuated(pokemon: PokemonInstance): boolean {
     Boolean(pokemon.isInfatuated) ||
     (pokemon.statuses ?? []).some((s) => s.id === 'infatuation')
   );
+}
+
+const SHEER_FORCE_EXCLUDED_CLAUSE =
+  /^(bersagli[oa]|un nemico|tutti i nemici|tutti gli avversari|su s[ée] stesso|bassa precisione|a distanza|tipo\s+\w+|nessun effetto|nessuno|-)/i;
+
+function hasSheerForceEligibleAddedEffect(
+  move: MoveData,
+  attacker: PokemonInstance,
+  itemsMap?: Record<string, ItemData>,
+): boolean {
+  if (move.category !== 'Physical' && move.category !== 'Special') return false;
+  if (
+    move.chanceEffects?.length ||
+    move.guaranteedStatus ||
+    move.statChanges?.length ||
+    move.highCritical ||
+    move.alwaysCritical ||
+    move.neverMiss ||
+    move.isLethal ||
+    (move.healHp ?? 0) > 0
+  ) {
+    return true;
+  }
+  const held =
+    isHeldItemActive(attacker, itemsMap) && !attacker.itemConsumedInBattle
+      ? getHeldItemEffect(attacker.heldItem, itemsMap)
+      : undefined;
+  if (
+    (held?.kingsRock && move.category === 'Special') ||
+    (held?.razorFang && move.category === 'Physical')
+  ) {
+    return true;
+  }
+  const raw = (move.effectIt ?? '').trim();
+  return raw
+    ? raw
+        .split(/[.;]+/)
+        .some((c) => {
+          const t = c.trim();
+          return Boolean(t) && !SHEER_FORCE_EXCLUDED_CLAUSE.test(t);
+        })
+    : false;
 }
 
 export function calculateDamagePool(
@@ -1959,27 +1876,38 @@ export function calculateDamagePool(
     effectiveMoveType,
     weatherCtxAttacker,
   );
+  const emptyDamageBreakdown = (
+    overrides: Partial<DamageBreakdown> &
+      Pick<DamageBreakdown, 'typeEffectiveness' | 'formulaText'>,
+  ): DamageBreakdown => ({
+    isSupport: false,
+    immune: true,
+    attackStatLabel: '-',
+    attackStatValue: 0,
+    movePower: 0,
+    stab: 0,
+    criticalBonus: 0,
+    abilityBonus: 0,
+    extraDice: 0,
+    targetDefenseLabel: '-',
+    targetDefenseValue: 0,
+    rawPool: 0,
+    finalDicePool: 0,
+    damagePainPenalty: 0,
+    ...overrides,
+  });
+
   if (!ignoreAllImmunities && extremeWeatherBlock.blocked) {
-    return {
+    return emptyDamageBreakdown({
       isSupport: move.category === 'Support',
-      immune: true,
       attackStatLabel:
         move.category === 'Support'
           ? '-'
           : move.category === 'Special'
             ? 'Speciale'
             : 'Forza',
-      attackStatValue: 0,
       movePower: move.category === 'Support' ? 0 : move.power,
-      stab: 0,
-      criticalBonus: 0,
-      abilityBonus: 0,
-      extraDice: 0,
       targetDefenseLabel: WEATHER_LABELS_IT[weather ?? 'none'],
-      targetDefenseValue: 0,
-      rawPool: 0,
-      finalDicePool: 0,
-      damagePainPenalty: 0,
       typeEffectiveness: {
         modifier: 0,
         immune: true,
@@ -1988,7 +1916,7 @@ export function calculateDamagePool(
       formulaText: `${extremeWeatherBlock.blockedReason ?? 'Meteo Estremo'} → ${
         move.category === 'Support' ? 'Mossa di Supporto bloccata' : '0 Danni'
       }`,
-    };
+    });
   }
 
   if (move.category === 'Support') {
@@ -1997,46 +1925,23 @@ export function calculateDamagePool(
       move.target !== 'battlefield' &&
       fullEffectDefenderAbility === 'corpo-aureo';
     if (blockedByGoodAsGold) {
-      return {
+      return emptyDamageBreakdown({
         isSupport: true,
-        immune: true,
         blockedByGoodAsGold: true,
-        attackStatLabel: '-',
-        attackStatValue: 0,
-        movePower: 0,
-        stab: 0,
-        criticalBonus: 0,
-        abilityBonus: 0,
-        extraDice: 0,
         targetDefenseLabel: 'Corpo Aureo',
-        targetDefenseValue: 0,
-        rawPool: 0,
-        finalDicePool: 0,
-        damagePainPenalty: 0,
         typeEffectiveness: {
           modifier: 0,
           immune: true,
           labelIt: 'Immune (Corpo Aureo)',
         },
         formulaText: 'Corpo Aureo → Mossa di Supporto bloccata',
-      };
+      });
     }
     if (specialFormula?.fixedDamage !== undefined) {
-      return {
-        isSupport: false,
+      return emptyDamageBreakdown({
         immune: false,
-        attackStatLabel: '-',
-        attackStatValue: 0,
-        movePower: 0,
-        stab: 0,
-        criticalBonus: 0,
-        abilityBonus: 0,
-        extraDice: 0,
         targetDefenseLabel: 'Ignorata',
-        targetDefenseValue: 0,
         rawPool: specialFormula.fixedDamage,
-        finalDicePool: 0,
-        damagePainPenalty: 0,
         typeEffectiveness,
         formulaText: specialFormula.labelIt,
         fixedDamage: specialFormula.fixedDamage,
@@ -2045,26 +1950,14 @@ export function calculateDamagePool(
           : {}),
         ...(specialFormula.warningIt ? { warningIt: specialFormula.warningIt } : {}),
         ...(ignoreAllImmunities ? { ignoreAllImmunities: true } : {}),
-      };
+      });
     }
-    return {
+    return emptyDamageBreakdown({
       isSupport: true,
       immune: false,
-      attackStatLabel: '-',
-      attackStatValue: 0,
-      movePower: 0,
-      stab: 0,
-      criticalBonus: 0,
-      abilityBonus: 0,
-      extraDice: 0,
-      targetDefenseLabel: '-',
-      targetDefenseValue: 0,
-      rawPool: 0,
-      finalDicePool: 0,
-      damagePainPenalty: 0,
       typeEffectiveness,
       formulaText: 'Mossa di Supporto (nessun tiro Danni)',
-    };
+    });
   }
 
   // Magidifesa (Wonder Guard): blocks all non-Super-Effective direct damaging moves (skipped if ignoreAllImmunities)
@@ -2074,28 +1967,17 @@ export function calculateDamagePool(
     !typeEffectiveness.immune &&
     typeEffectiveness.modifier <= 0
   ) {
-    return {
-      isSupport: false,
-      immune: true,
+    return emptyDamageBreakdown({
       attackStatLabel: move.category === 'Special' ? 'Speciale' : 'Forza',
-      attackStatValue: 0,
       movePower: move.power,
-      stab: 0,
-      criticalBonus: 0,
-      abilityBonus: 0,
-      extraDice: 0,
       targetDefenseLabel: 'Magidifesa',
-      targetDefenseValue: 0,
-      rawPool: 0,
-      finalDicePool: 0,
-      damagePainPenalty: 0,
       typeEffectiveness: {
         modifier: typeEffectiveness.modifier,
         immune: true,
         labelIt: 'Bloccato da Magidifesa (non Super Efficace)',
       },
       formulaText: 'Magidifesa → 0 Danni (richiede mossa Super Efficace)',
-    };
+    });
   }
 
   // Vento Propizio (Wind Rider): immune to opponent Wind moves (skipped if ignoreAllImmunities)
@@ -2104,29 +1986,18 @@ export function calculateDamagePool(
     damageImmunityDefenderAbility === 'vento-propizio' &&
     moveFlags.isWind
   ) {
-    return {
-      isSupport: false,
-      immune: true,
+    return emptyDamageBreakdown({
       blockedByWindRider: true,
       attackStatLabel: move.category === 'Special' ? 'Speciale' : 'Forza',
-      attackStatValue: 0,
       movePower: move.power,
-      stab: 0,
-      criticalBonus: 0,
-      abilityBonus: 0,
-      extraDice: 0,
       targetDefenseLabel: 'Vento Propizio',
-      targetDefenseValue: 0,
-      rawPool: 0,
-      finalDicePool: 0,
-      damagePainPenalty: 0,
       typeEffectiveness: {
         modifier: 0,
         immune: true,
         labelIt: 'Immune (Vento Propizio)',
       },
       formulaText: 'Vento Propizio → 0 Danni (+1 Forza)',
-    };
+    });
   }
 
   // Cover Completo (Corebook p. 76, p. 86) blocks all damage unless Infiltrator, Sound move, Vulnerabilità, or ignoreAllImmunities
@@ -2141,28 +2012,17 @@ export function calculateDamagePool(
     isVulnerableHit ||
     doesMoveBypassCover(move);
   if (!ignoreAllImmunities && coverCfg.blocksAll && !bypassesCover) {
-    return {
-      isSupport: false,
-      immune: true,
+    return emptyDamageBreakdown({
       attackStatLabel: move.category === 'Special' ? 'Speciale' : 'Forza',
-      attackStatValue: 0,
       movePower: move.power,
-      stab: 0,
-      criticalBonus: 0,
-      abilityBonus: 0,
-      extraDice: 0,
       targetDefenseLabel: 'Riparo Completo',
-      targetDefenseValue: 0,
-      rawPool: 0,
-      finalDicePool: 0,
-      damagePainPenalty: 0,
       typeEffectiveness: {
         modifier: 0,
         immune: true,
         labelIt: 'Bloccato da Riparo Completo',
       },
       formulaText: 'Riparo Completo → 0 Danni (ostacolo assorbe il colpo)',
-    };
+    });
   }
 
   const defenderDerived = calculateDerivedStats(
@@ -2250,42 +2110,20 @@ export function calculateDamagePool(
       : isSoundImmune
         ? { modifier: 0 as const, immune: true, labelIt: 'Immune (Antisuono)' }
         : typeEffectiveness;
-    return {
-      isSupport: false,
-      immune: true,
+    return emptyDamageBreakdown({
       attackStatLabel: isSpecial ? 'Speciale' : 'Forza',
-      attackStatValue: 0,
       movePower: move.power,
-      stab: 0,
-      criticalBonus: 0,
-      abilityBonus: 0,
-      extraDice: 0,
       targetDefenseLabel,
       targetDefenseValue,
-      rawPool: 0,
-      finalDicePool: 0,
-      damagePainPenalty: 0,
       typeEffectiveness: effResult,
       formulaText: `${effResult.labelIt} → 0 Danni`,
-    };
+    });
   }
 
   if (specialFormula?.blockedByMaxImmunity) {
-    return {
-      isSupport: false,
-      immune: true,
+    return emptyDamageBreakdown({
       attackStatLabel: isSpecial ? 'Speciale' : 'Forza',
-      attackStatValue: 0,
-      movePower: 0,
-      stab: 0,
-      criticalBonus: 0,
-      abilityBonus: 0,
-      extraDice: 0,
       targetDefenseLabel: 'Ignorata',
-      targetDefenseValue: 0,
-      rawPool: 0,
-      finalDicePool: 0,
-      damagePainPenalty: 0,
       typeEffectiveness: {
         modifier: 0,
         immune: true,
@@ -2293,25 +2131,15 @@ export function calculateDamagePool(
       },
       formulaText: specialFormula.labelIt,
       fixedDamage: 0,
-    };
+    });
   }
 
   if (specialFormula?.fixedDamage !== undefined) {
-    return {
-      isSupport: false,
+    return emptyDamageBreakdown({
       immune: false,
       attackStatLabel: isSpecial ? 'Speciale' : 'Forza',
-      attackStatValue: 0,
-      movePower: 0,
-      stab: 0,
-      criticalBonus: 0,
-      abilityBonus: 0,
-      extraDice: 0,
       targetDefenseLabel: 'Ignorata',
-      targetDefenseValue: 0,
       rawPool: specialFormula.fixedDamage,
-      finalDicePool: 0,
-      damagePainPenalty: 0,
       typeEffectiveness,
       formulaText: specialFormula.labelIt,
       fixedDamage: specialFormula.fixedDamage,
@@ -2321,7 +2149,7 @@ export function calculateDamagePool(
       ...(specialFormula.applyLethalDamage
         ? { applyLethalDamage: specialFormula.applyLethalDamage }
         : {}),
-    };
+    });
   }
 
   const candidateDamageAttrs: PhysicalAttributeKey[] =
@@ -2449,8 +2277,8 @@ export function calculateDamagePool(
   }
   if (
     attackerAb === 'sheer-force' &&
-    move.chanceEffects &&
-    move.chanceEffects.length > 0
+    input.useSheerForce !== false &&
+    hasSheerForceEligibleAddedEffect(move, attacker, input.itemsMap)
   ) {
     abilityBonus += 2;
   }
@@ -2532,18 +2360,26 @@ export function calculateDamagePool(
       masterOverride: input.masterOverride,
     },
   );
+  const effectiveAttackerModifiersForDynamic = isDefenderUnaware
+    ? undefined
+    : attackerModifiers;
   const attackerDex = Math.max(
     0,
-    getEffectivePhysicalAttribute(attacker, 'dexterity', attackerModifiers, {
-      weather: effectiveWeatherAttacker,
-      terrain: input.terrain,
-      activeTransform: input.attackerTransform,
-      speciesId: attackerSpecies.id,
-      fieldContext: attackerFieldCtx,
-      activePokemon: allActive,
-      itemsMap: input.itemsMap,
-      masterOverride: input.masterOverride,
-    }) - attackerMudDexPenalty,
+    getEffectivePhysicalAttribute(
+      attacker,
+      'dexterity',
+      effectiveAttackerModifiersForDynamic,
+      {
+        weather: effectiveWeatherAttacker,
+        terrain: input.terrain,
+        activeTransform: input.attackerTransform,
+        speciesId: attackerSpecies.id,
+        fieldContext: attackerFieldCtx,
+        activePokemon: allActive,
+        itemsMap: input.itemsMap,
+        masterOverride: input.masterOverride,
+      },
+    ) - attackerMudDexPenalty,
   );
   const dynamicBonus = resolveDynamicMoveBonus({
     move,
@@ -2559,7 +2395,7 @@ export function calculateDamagePool(
       0,
       defenderDerived.effectiveDexterity - defenderMudDexPenalty,
     ),
-    attackerModifiers,
+    attackerModifiers: effectiveAttackerModifiersForDynamic,
     defenderModifiers: isAttackerUnaware ? undefined : defenderModifiers,
     weather: effectiveWeatherAttacker,
     terrain: input.terrain,
@@ -2579,48 +2415,28 @@ export function calculateDamagePool(
   });
 
   if (dynamicBonus.moveFailed) {
-    return {
-      isSupport: false,
+    return emptyDamageBreakdown({
       immune: false,
       attackStatLabel,
-      attackStatValue: 0,
-      movePower: 0,
-      stab: 0,
-      criticalBonus: 0,
-      abilityBonus: 0,
-      extraDice: 0,
       targetDefenseLabel,
       targetDefenseValue,
-      rawPool: 0,
-      finalDicePool: 0,
-      damagePainPenalty: 0,
       typeEffectiveness,
       formulaText: `${move.nameIt} — Fallisce${dynamicBonus.warningIt ? ` (${dynamicBonus.warningIt})` : ''}`,
       fixedDamage: 0,
       ...(dynamicBonus.warningIt ? { warningIt: dynamicBonus.warningIt } : {}),
       ...(dynamicBonus.notes.length > 0 ? { dynamicBonusNotes: dynamicBonus.notes } : {}),
-    };
+    });
   }
 
   if (dynamicBonus.blockedByMaxImmunity) {
     const blockedText =
       dynamicBonus.blockedReasonIt ??
       `${defender.nickname} in forma Max è immune alle mosse basate sul peso (${move.nameIt}).`;
-    return {
-      isSupport: false,
-      immune: true,
+    return emptyDamageBreakdown({
       attackStatLabel,
-      attackStatValue: 0,
       movePower: effectiveMovePower,
-      stab: 0,
-      criticalBonus: 0,
-      abilityBonus: 0,
-      extraDice: 0,
       targetDefenseLabel,
       targetDefenseValue,
-      rawPool: 0,
-      finalDicePool: 0,
-      damagePainPenalty: 0,
       typeEffectiveness: {
         modifier: 0,
         immune: true,
@@ -2628,7 +2444,7 @@ export function calculateDamagePool(
       },
       formulaText: `${blockedText} → 0 Danni`,
       dynamicBonusNotes: dynamicBonus.notes,
-    };
+    });
   }
 
   const isSpecialOverridePool = specialFormula?.dicePoolOverride !== undefined;
@@ -3010,14 +2826,16 @@ export function resolveDamageRollWithDice(
     }
   }
 
-  const attackerHeld = isHeldItemActive(input.attacker)
+  const attackerHeld = isHeldItemActive(input.attacker, input.itemsMap)
     ? getHeldItemEffect(input.attacker.heldItem, input.itemsMap)
     : undefined;
   const chanceResults: ChanceEffectRoll[] = [];
+  const sheerForceActive =
+    attackerAb === 'sheer-force' &&
+    input.useSheerForce !== false &&
+    hasSheerForceEligibleAddedEffect(input.move, input.attacker, input.itemsMap);
   const suppressSecondary =
-    isFixedDamage ||
-    effectiveForfeitAddedEffects ||
-    attackerAb === 'sheer-force';
+    isFixedDamage || effectiveForfeitAddedEffects || sheerForceActive;
   const sereneGraceBonus = attackerAb === 'serene-grace' ? 2 : 0;
   const loadedDiceBonus =
     attackerHeld?.loadedDice && !input.attacker.itemConsumedInBattle
@@ -3262,6 +3080,7 @@ export function resolveDamageRollWithDice(
   const defenderStatBoosts: Partial<StatModifiers> = {};
   const defenderBoostChannels: DetailedStatModifiers = {};
   let defenderStatBoostsStacking = false;
+  let setThermalExchangeTriggered: boolean | undefined;
   let popDefenderAirBalloon: boolean | undefined;
   let consumeDefenderWeaknessPolicy: boolean | undefined;
 
@@ -3298,6 +3117,17 @@ export function resolveDamageRollWithDice(
     if (dmg > 0 && effectiveMoveType === 'Dark' && defAb === 'giustizia') {
       recordDefenderStatBoost('strength', 1, true);
       contactNotes.push(`Giustizia (${input.defender.nickname}): +1 Forza!`);
+    }
+    if (
+      effectiveMoveType === 'Fire' &&
+      defAb === 'termoscambio' &&
+      !input.defender.thermalExchangeTriggered
+    ) {
+      recordDefenderStatBoost('strength', 1);
+      setThermalExchangeTriggered = true;
+      contactNotes.push(
+        `Termoscambio (${input.defender.nickname}): +1 Forza al primo colpo Fuoco!`,
+      );
     }
     const threshold = Math.floor(defenderMaxHp / 2);
     const crossedHalf =
@@ -3471,6 +3301,7 @@ export function resolveDamageRollWithDice(
     ...(setDisguiseBroken ? { setDisguiseBroken: true } : {}),
     ...(setIceFaceBroken ? { setIceFaceBroken: true } : {}),
     ...(nextIceFaceHp !== undefined ? { nextIceFaceHp } : {}),
+    ...(setThermalExchangeTriggered ? { setThermalExchangeTriggered: true } : {}),
     ...(emergencyExit.triggerDefenderPivot
       ? { triggerDefenderPivot: true }
       : {}),
@@ -3982,8 +3813,13 @@ export function resolveMultiHitAttack(
       currentDefender = {
         ...currentDefender,
         ...(dmg.nextIceFaceHp !== undefined ? { iceFaceHp: dmg.nextIceFaceHp } : {}),
-        ...(dmg.setIceFaceBroken ? { iceFaceBroken: true, iceFaceHp: 0 } : {}),
+        ...(dmg.setIceFaceBroken
+          ? { iceFaceBroken: true, iceFaceHp: 0, iceFaceHailRounds: 0 }
+          : {}),
       };
+    }
+    if (dmg.setThermalExchangeTriggered) {
+      currentDefender = { ...currentDefender, thermalExchangeTriggered: true };
     }
     if (dmg.popDefenderAirBalloon) {
       const popped: PokemonInstance = {

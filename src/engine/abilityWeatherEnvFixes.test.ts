@@ -659,12 +659,22 @@ describe('Corebook v3.0 ability, weather & environment fixes', () => {
       const eiscue = makeMon('eiscue', {
         abilityId: 'gelofaccia',
         iceFaceBroken: true,
+        iceFaceHailRounds: 0,
       });
-      const hailRestored = advanceIceFaceEndOfRound(eiscue, 'hail');
+      // Break round end-of-round tick does NOT restore immediately
+      const hailTick1 = advanceIceFaceEndOfRound(eiscue, 'hail');
+      expect(hailTick1.restored).toBe(false);
+      expect(hailTick1.updatedPokemon.iceFaceBroken).toBe(true);
+      expect(hailTick1.updatedPokemon.iceFaceHailRounds).toBe(1);
+
+      // Next full round under hail restores Ice Face
+      const hailRestored = advanceIceFaceEndOfRound(hailTick1.updatedPokemon, 'hail');
       expect(hailRestored.restored).toBe(true);
       expect(hailRestored.updatedPokemon.iceFaceBroken).toBe(false);
 
-      const snowRestored = advanceIceFaceEndOfRound(eiscue, 'snow');
+      const snowTick1 = advanceIceFaceEndOfRound(eiscue, 'snow');
+      expect(snowTick1.restored).toBe(false);
+      const snowRestored = advanceIceFaceEndOfRound(snowTick1.updatedPokemon, 'snow');
       expect(snowRestored.restored).toBe(true);
       expect(snowRestored.updatedPokemon.iceFaceBroken).toBe(false);
     });

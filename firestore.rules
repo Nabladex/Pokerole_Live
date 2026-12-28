@@ -877,11 +877,12 @@ service cloud.firestore {
             hasPayload
             && 'patch' in payload
             && payload.patch is map
-            && payload.patch.keys().size() <= 15
+            && payload.patch.keys().size() <= 16
             && payload.patch.keys().hasOnly([
               'selectedMoveId',
               'ballId',
               'holdBackHalf',
+              'useSheerForce',
               'shieldActive',
               'extraDice',
               'sceneIgnoredPain',

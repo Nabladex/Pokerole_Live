@@ -429,6 +429,8 @@ describe('Shared arena intent validation policy & Master retry queue', () => {
         disguiseBroken: true,
         iceFaceBroken: true,
         iceFaceHp: 3,
+        iceFaceHailRounds: 1,
+        thermalExchangeTriggered: true,
         bladeFormeActive: true,
         emergencyExitTriggered: true,
         sturdyUsedThisScene: true,
@@ -445,8 +447,8 @@ describe('Shared arena intent validation policy & Master retry queue', () => {
         loyalty: 5,
       };
 
-      // Verify our test covers all 34 keys in PLAYER_NON_OWNED_COMBAT_SAFE_KEYS
-      expect(PLAYER_NON_OWNED_COMBAT_SAFE_KEYS).toHaveLength(34);
+      // Verify our test covers all 36 keys in PLAYER_NON_OWNED_COMBAT_SAFE_KEYS
+      expect(PLAYER_NON_OWNED_COMBAT_SAFE_KEYS).toHaveLength(36);
       const filtered = filterBattleSafePokemonPatch(fullCombatPatch);
       for (const key of PLAYER_NON_OWNED_COMBAT_SAFE_KEYS) {
         expect(key in filtered).toBe(true);

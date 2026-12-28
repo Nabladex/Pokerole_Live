@@ -477,6 +477,7 @@ describe('roomHelpers state normalizers', () => {
         selectedMoveId: 123 as unknown as string,
         ballId: '   ' as unknown as 'poke-ball',
         holdBackHalf: 'yes' as unknown as boolean,
+        useSheerForce: 'nope' as unknown as boolean,
         shieldActive: 1 as unknown as boolean,
         extraDice: NaN,
         sceneIgnoredPain: 'bad' as unknown as Record<string, number>,
@@ -496,6 +497,7 @@ describe('roomHelpers state normalizers', () => {
       expect(normalized.selectedMoveId).toBe('');
       expect(normalized.ballId).toBe('poke-ball');
       expect(normalized.holdBackHalf).toBe(false);
+      expect(normalized.useSheerForce).toBe(true);
       expect(normalized.shieldActive).toBe(false);
       expect(normalized.extraDice).toBe(0);
       expect(normalized.sceneIgnoredPain).toEqual({});
@@ -517,6 +519,7 @@ describe('roomHelpers state normalizers', () => {
         selectedMoveId: 'tackle',
         ballId: 'ultra-ball',
         holdBackHalf: true,
+        useSheerForce: false,
         shieldActive: true,
         extraDice: 2.9,
         sceneIgnoredPain: { 'p1:a': 1, bad: NaN },
@@ -530,6 +533,7 @@ describe('roomHelpers state normalizers', () => {
       expect(normalized.selectedMoveId).toBe('tackle');
       expect(normalized.ballId).toBe('ultra-ball');
       expect(normalized.holdBackHalf).toBe(true);
+      expect(normalized.useSheerForce).toBe(false);
       expect(normalized.shieldActive).toBe(true);
       expect(normalized.extraDice).toBe(2);
       expect(normalized.sceneIgnoredPain).toEqual({ 'p1:a': 1 });

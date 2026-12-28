@@ -142,6 +142,7 @@ export function useArenaCombatResolution({
     useZMoveNext,
     setUseZMoveNext,
     effectiveHoldBackHalf,
+    effectiveUseSheerForce,
     effectiveShieldActive,
     effectiveExtraDice,
     effectiveAttackerInit,
@@ -1249,6 +1250,7 @@ export function useArenaCombatResolution({
           defenderModifiers: activeArena.defenderModifiers,
           ignoredPainSuccesses: attackerIgnoredPain,
           holdBackHalf: effectiveHoldBackHalf,
+          useSheerForce: effectiveUseSheerForce,
           shieldReduction: effectiveShieldActive
             ? getDefenderShieldReduction(defender, data.movesMap)
             : 0,
@@ -1507,6 +1509,7 @@ export function useArenaCombatResolution({
         defenderModifiers: activeArena.defenderModifiers,
         ignoredPainSuccesses: attackerIgnoredPain,
         holdBackHalf: effectiveHoldBackHalf,
+        useSheerForce: effectiveUseSheerForce,
         shieldReduction: effectiveShieldActive
           ? getDefenderShieldReduction(defender, data.movesMap)
           : 0,
@@ -1994,6 +1997,9 @@ export function useArenaCombatResolution({
             `${defender.nickname} (Tipo Erba) è immune alle mosse Polvere.`,
           );
         } else {
+          const isRestMove =
+            selectedMove.id.trim().toLowerCase() === 'riposo' ||
+            selectedMove.nameIt.trim().toLowerCase() === 'riposo';
           const res = applyStatusEffect(
             currentDefender,
             defenderSpecies,
@@ -2005,6 +2011,9 @@ export function useArenaCombatResolution({
               attackerAbility: currentAttacker,
               itemsMap: data.itemsMap,
               sourcePokemon: currentAttacker,
+              ...(isRestMove && selectedMove.guaranteedStatus === 'sleep'
+                ? { fromRest: true }
+                : {}),
             }),
           );
           if (res.blockedReason) {

@@ -111,6 +111,7 @@ export interface PokemonInstance {
   stanceLockedRound?: number;
   defiantTriggered?: boolean;
   competitiveTriggered?: boolean;
+  thermalExchangeTriggered?: boolean;
   underwaterRounds?: number;
   emergencyExitTriggered?: boolean;
   sturdyUsedThisScene?: boolean;

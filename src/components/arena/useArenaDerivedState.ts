@@ -686,6 +686,7 @@ export function useArenaDerivedState(data: GameData) {
   // Local offline battle UI state (ignored when isLive reads directly from roomDoc.liveBattle)
   const [selectedMoveId, setSelectedMoveId] = useState<string>('');
   const [holdBackHalf, setHoldBackHalf] = useState(false);
+  const [useSheerForce, setUseSheerForce] = useState(true);
   const [sceneIgnoredPain, setSceneIgnoredPain] = useState<Record<string, number>>(
     {},
   );
@@ -780,6 +781,9 @@ export function useArenaDerivedState(data: GameData) {
   const effectiveHoldBackHalf = liveBattle
     ? Boolean(liveBattle.holdBackHalf)
     : holdBackHalf;
+  const effectiveUseSheerForce = liveBattle
+    ? liveBattle.useSheerForce !== false
+    : useSheerForce;
   const effectiveShieldActive = liveBattle
     ? Boolean(liveBattle.shieldActive)
     : shieldActive;
@@ -1262,6 +1266,9 @@ export function useArenaDerivedState(data: GameData) {
       if ('holdBackHalf' in patch && patch.holdBackHalf !== undefined) {
         setHoldBackHalf(Boolean(patch.holdBackHalf));
       }
+      if ('useSheerForce' in patch && patch.useSheerForce !== undefined) {
+        setUseSheerForce(Boolean(patch.useSheerForce));
+      }
       if ('shieldActive' in patch && patch.shieldActive !== undefined) {
         setShieldActive(Boolean(patch.shieldActive));
       }
@@ -1606,6 +1613,8 @@ export function useArenaDerivedState(data: GameData) {
     setSelectedMoveId,
     holdBackHalf,
     setHoldBackHalf,
+    useSheerForce,
+    setUseSheerForce,
     sceneIgnoredPain,
     setSceneIgnoredPain,
     shieldActive,
@@ -1663,6 +1672,7 @@ export function useArenaDerivedState(data: GameData) {
     setInflictTargetSide,
     effectiveSelectedMoveId,
     effectiveHoldBackHalf,
+    effectiveUseSheerForce,
     effectiveShieldActive,
     effectiveExtraDice,
     effectiveSceneIgnoredPain,

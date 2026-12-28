@@ -1175,6 +1175,7 @@ export function normalizeRoomPlayerTrainerSheet(
         ...(typeof s.disabledMoveId === 'string' && s.disabledMoveId.length > 0
           ? { disabledMoveId: s.disabledMoveId }
           : {}),
+        ...(s.fromRest === true ? { fromRest: true } : {}),
       }));
   }
   for (const attr of ['strength', 'dexterity', 'vitality', 'insight'] as const) {
@@ -1722,6 +1723,10 @@ export function normalizeLiveBattleState(
       typeof rawRecord.holdBackHalf === 'boolean'
         ? rawRecord.holdBackHalf
         : false,
+    useSheerForce:
+      typeof rawRecord.useSheerForce === 'boolean'
+        ? rawRecord.useSheerForce
+        : true,
     shieldActive:
       typeof rawRecord.shieldActive === 'boolean'
         ? rawRecord.shieldActive
