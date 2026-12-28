@@ -1731,6 +1731,339 @@
     }
   },
   {
+    "id": "abilcintura",
+    "nameIt": "Abilcintura",
+    "category": "held",
+    "price": null,
+    "rarity": "Non comune",
+    "descriptionIt": "Cintura nera molto usurata che premia i colpi mirati ai punti deboli.",
+    "effectIt": "Aumenta di +1 il danno fisso inflitto dalle mosse Super Efficaci del portatore.",
+    "inBattleUsable": false,
+    "isHeldUsable": true,
+    "heldEffect": {
+      "expertBelt": true,
+      "superEffectiveFlatBonusDamage": 1
+    }
+  },
+  {
+    "id": "affilartiglio",
+    "nameIt": "Affilartiglio",
+    "category": "held",
+    "price": null,
+    "rarity": "Rara",
+    "descriptionIt": "Artiglio affilatissimo dalla punta ricurva, molto ambito per la sua letalità.",
+    "effectIt": "Conferisce Critico Elevato alle mosse del portatore. Strumento evolutivo: permette l’evoluzione di Sneasel in Weavile.",
+    "inBattleUsable": false,
+    "isHeldUsable": true,
+    "tradeEvolutionItem": true,
+    "heldEffect": {
+      "razorClaw": true,
+      "highCritical": true,
+      "tradeEvolutionItem": true
+    }
+  },
+  {
+    "id": "affilodente",
+    "nameIt": "Affilodente",
+    "category": "held",
+    "price": null,
+    "rarity": "Rara",
+    "descriptionIt": "Zanna aguzza e ricurva capace di far indietreggiare il bersaglio all’impatto.",
+    "effectIt": "Aggiunge 1 Dado Chance di Tentennamento agli attacchi del portatore. Strumento evolutivo: permette l’evoluzione di Gligar in Gliscor.",
+    "inBattleUsable": false,
+    "isHeldUsable": true,
+    "tradeEvolutionItem": true,
+    "heldEffect": {
+      "razorFang": true,
+      "flinchChanceDice": 1,
+      "tradeEvolutionItem": true
+    }
+  },
+  {
+    "id": "cartelrosso",
+    "nameIt": "Cartelrosso",
+    "category": "held",
+    "price": null,
+    "rarity": "Non comune",
+    "descriptionIt": "Cartellino rosso brillante dotato di un potere misterioso che costringe al cambio.",
+    "effectIt": "Dopo che il portatore subisce danno, costringe l’attaccante alla sostituzione (1 volta per Round).",
+    "inBattleUsable": false,
+    "isHeldUsable": true,
+    "heldEffect": {
+      "redCard": true
+    }
+  },
+  {
+    "id": "ciondolochiaro",
+    "nameIt": "Ciondolochiaro",
+    "category": "held",
+    "price": null,
+    "rarity": "Rara",
+    "descriptionIt": "Amuleto cristallino e trasparente che scherma il portatore dalle interferenze.",
+    "effectIt": "Impedisce che Tratti e Attributi del portatore vengano diminuiti da altri Pokémon.",
+    "inBattleUsable": false,
+    "isHeldUsable": true,
+    "heldEffect": {
+      "clearAmulet": true
+    }
+  },
+  {
+    "id": "dado-truccato",
+    "nameIt": "Dado Truccato",
+    "category": "held",
+    "price": null,
+    "rarity": "Rara",
+    "descriptionIt": "Dado opportunamente bilanciato che sembra cadere sempre sul risultato migliore.",
+    "effectIt": "Aggiunge +2 Dadi Chance ai tiri di probabilità e agli effetti casuali delle mosse del portatore.",
+    "inBattleUsable": false,
+    "isHeldUsable": true,
+    "heldEffect": {
+      "loadedDice": true,
+      "bonusChanceDice": 2
+    }
+  },
+  {
+    "id": "destincomune",
+    "nameIt": "Destincomune",
+    "category": "held",
+    "price": null,
+    "rarity": "Non comune",
+    "descriptionIt": "Filo rosso annodato che lega indissolubilmente il destino di due Pokémon.",
+    "effectIt": "Se il portatore viene Infatuato, riflette automaticamente l’Infatuazione sull’avversario.",
+    "inBattleUsable": false,
+    "isHeldUsable": true,
+    "heldEffect": {
+      "destinyKnot": true
+    }
+  },
+  {
+    "id": "elettropalla",
+    "nameIt": "Elettropalla",
+    "category": "held",
+    "price": null,
+    "rarity": "Rara",
+    "descriptionIt": "Sfera misteriosa crepitante di energia elettrica che risuona solo con Pikachu.",
+    "effectIt": "Solo per Pikachu: aumenta Forza di +1 e Speciale di +1.",
+    "inBattleUsable": false,
+    "isHeldUsable": true,
+    "heldEffect": {
+      "lightBall": true,
+      "speciesRestrictedTo": [
+        "pikachu"
+      ],
+      "bonusStrength": 1,
+      "bonusSpecial": 1
+    }
+  },
+  {
+    "id": "fortunpugno",
+    "nameIt": "Fortunpugno",
+    "category": "held",
+    "price": null,
+    "rarity": "Rara",
+    "descriptionIt": "Guanto imbottito portafortuna pensato appositamente per Chansey.",
+    "effectIt": "Solo per Chansey: aumenta Forza di +2 e conferisce Critico Elevato alle mosse Fisiche.",
+    "inBattleUsable": false,
+    "isHeldUsable": true,
+    "heldEffect": {
+      "luckyPunch": true,
+      "speciesRestrictedTo": [
+        "chansey"
+      ],
+      "bonusStrength": 2,
+      "highCritical": true,
+      "highCriticalPhysicalOnly": true
+    }
+  },
+  {
+    "id": "gambo",
+    "nameIt": "Gambo",
+    "category": "held",
+    "price": null,
+    "rarity": "Non comune",
+    "descriptionIt": "Gambo di porro eccezionalmente lungo e robusto, impugnato come arma da Farfetch’d e Sirfetch’d.",
+    "effectIt": "Solo per Farfetch’d (anche Forma Galar) e Sirfetch’d: conferisce Critico Elevato alle mosse.",
+    "inBattleUsable": false,
+    "isHeldUsable": true,
+    "heldEffect": {
+      "leek": true,
+      "speciesRestrictedTo": [
+        "farfetchd",
+        "farfetchd-galar",
+        "sirfetchd"
+      ],
+      "highCritical": true
+    }
+  },
+  {
+    "id": "luminpolvere",
+    "nameIt": "Luminpolvere",
+    "category": "held",
+    "price": null,
+    "rarity": "Non comune",
+    "descriptionIt": "Polvere scintillante che riflette la luce abbagliando gli avversari.",
+    "effectIt": "Riduce di −1 i successi di Precisione degli attacchi avversari diretti al portatore.",
+    "inBattleUsable": false,
+    "isHeldUsable": true,
+    "heldEffect": {
+      "brightPowder": true,
+      "foeAccuracyPenalty": 1
+    }
+  },
+  {
+    "id": "metronomo",
+    "nameIt": "Metronomo",
+    "category": "held",
+    "price": null,
+    "rarity": "Non comune",
+    "descriptionIt": "Piccolo strumento ritmico che amplifica l’impeto delle azioni ripetute.",
+    "effectIt": "Aggiunge +1 Dado Extra alla Riserva di Danno delle Azioni Doppie, Triple e Successive.",
+    "inBattleUsable": false,
+    "isHeldUsable": true,
+    "heldEffect": {
+      "metronome": true,
+      "successiveActionBonusDamageDice": 1
+    }
+  },
+  {
+    "id": "ombrello",
+    "nameIt": "Ombrello",
+    "category": "held",
+    "price": null,
+    "rarity": "Non comune",
+    "descriptionIt": "Ombrello multiuso resistente che ripara il portatore dagli agenti atmosferici.",
+    "effectIt": "Protegge il portatore dagli effetti del Sole Intenso e della Pioggia.",
+    "inBattleUsable": false,
+    "isHeldUsable": true,
+    "heldEffect": {
+      "utilityUmbrella": true
+    }
+  },
+  {
+    "id": "ossospesso",
+    "nameIt": "Ossospesso",
+    "category": "held",
+    "price": null,
+    "rarity": "Rara",
+    "descriptionIt": "Osso robusto e pesante impugnato con maestria da Cubone e Marowak.",
+    "effectIt": "Solo per Cubone e Marowak (anche Forma Alola): aumenta Forza di +2.",
+    "inBattleUsable": false,
+    "isHeldUsable": true,
+    "heldEffect": {
+      "thickClub": true,
+      "speciesRestrictedTo": [
+        "cubone",
+        "marowak",
+        "marowak-alola"
+      ],
+      "bonusStrength": 2
+    }
+  },
+  {
+    "id": "pesi-da-allenamento",
+    "nameIt": "Pesi da Allenamento",
+    "category": "held",
+    "price": null,
+    "rarity": "Non comune",
+    "descriptionIt": "Fasce zavorrate da polso e caviglia usate per potenziare l’allenamento.",
+    "effectIt": "Riduce Destrezza di −1 e aumenta un altro Tratto o Attributo a scelta di +2.",
+    "inBattleUsable": false,
+    "isHeldUsable": true,
+    "heldEffect": {
+      "trainingWeights": true,
+      "bonusDexterity": -1,
+      "trainingWeightsBonusAmount": 2
+    }
+  },
+  {
+    "id": "pulsantefuga",
+    "nameIt": "Pulsantefuga",
+    "category": "held",
+    "price": null,
+    "rarity": "Non comune",
+    "descriptionIt": "Pulsante d’emergenza che richiama all’istante il Pokémon in caso di colpo subito.",
+    "effectIt": "Dopo che il portatore subisce danno, permette di sostituirlo immediatamente (1 volta per Round).",
+    "inBattleUsable": false,
+    "isHeldUsable": true,
+    "heldEffect": {
+      "ejectButton": true
+    }
+  },
+  {
+    "id": "rapidartiglio",
+    "nameIt": "Rapidartiglio",
+    "category": "held",
+    "price": null,
+    "rarity": "Non comune",
+    "descriptionIt": "Artiglio leggero e aerodinamico che velocizza i riflessi del portatore.",
+    "effectIt": "Aumenta passivamente l’Iniziativa del portatore di +2.",
+    "inBattleUsable": false,
+    "isHeldUsable": true,
+    "heldEffect": {
+      "quickClaw": true,
+      "bonusInitiative": 2
+    }
+  },
+  {
+    "id": "smorzaurti",
+    "nameIt": "Smorzaurti",
+    "category": "held",
+    "price": null,
+    "rarity": "Non comune",
+    "descriptionIt": "Imbottiture protettive che isolano il Pokémon dai pericoli del contatto diretto.",
+    "effectIt": "Protegge il portatore dagli effetti collaterali delle mosse da contatto diretto.",
+    "inBattleUsable": false,
+    "isHeldUsable": true,
+    "heldEffect": {
+      "protectivePads": true
+    }
+  },
+  {
+    "id": "spray-gola",
+    "nameIt": "Spray Gola",
+    "category": "held",
+    "price": null,
+    "rarity": "Non comune",
+    "descriptionIt": "Spray lenitivo monouso che schiarisce la voce e amplifica le mosse sonore.",
+    "effectIt": "Uso singolo: dopo aver usato una Mossa Sonora, aumenta Speciale di +1 e si consuma.",
+    "inBattleUsable": false,
+    "isHeldUsable": true,
+    "isSingleUse": true,
+    "heldEffect": {
+      "throatSpray": true,
+      "singleUse": true
+    }
+  },
+  {
+    "id": "vischiopunta",
+    "nameIt": "Vischiopunta",
+    "category": "held",
+    "price": null,
+    "rarity": "Non comune",
+    "descriptionIt": "Spina appiccicosa e pungente che si aggancia tenacemente a chi la tocca.",
+    "effectIt": "Infligge 1 danno a fine Round al portatore e si trasferisce sull’avversario su contatto fisico diretto (se privo di strumento).",
+    "inBattleUsable": false,
+    "isHeldUsable": true,
+    "heldEffect": {
+      "stickyBarb": true
+    }
+  },
+  {
+    "id": "zoomlente",
+    "nameIt": "Zoomlente",
+    "category": "held",
+    "price": null,
+    "rarity": "Non comune",
+    "descriptionIt": "Lente telescopica di precisione che facilita la mira sui colpi più difficili.",
+    "effectIt": "Riduce fino a 2 punti la penalità di Bassa Precisione delle mosse del portatore (minimo 0).",
+    "inBattleUsable": false,
+    "isHeldUsable": true,
+    "heldEffect": {
+      "zoomLens": true,
+      "lowAccuracyReduction": 2
+    }
+  },
+  {
     "id": "ps-su",
     "nameIt": "PS-Su",
     "category": "vitamin",

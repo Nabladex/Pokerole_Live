@@ -10,7 +10,10 @@ import {
 import {
   CHOICE_ITEM_IDS,
   CHOICE_ITEM_LEGACY_ALIASES,
+  HELD_ITEM_EFFECTS,
+  HELD_ITEM_LEGACY_ALIASES,
   getHeldItemBattleMetadata,
+  getHeldItemEffect,
 } from './heldItems';
 import {
   BATTLE_HEAL_CAP_EXEMPT_IDS,
@@ -133,6 +136,21 @@ describe('Dataset integrity — engine canonical slugs vs public/data/*.json', (
     expect(findMissingIds(BATTLE_HEAL_CAP_EXEMPT_IDS, itemIdSet)).toEqual([]);
     expect(findMissingIds(NEXT_DAY_HEAL_LOCK_IDS, itemIdSet)).toEqual([]);
     expect(findMissingIds(SAFETY_GOGGLES_SLUGS, itemIdSet)).toEqual([]);
+
+    const canonicalHeldItemIds = new Set(
+      Object.keys(HELD_ITEM_EFFECTS).filter(
+        (id) => !HELD_ITEM_LEGACY_ALIASES.has(id),
+      ),
+    );
+    expect(findMissingIds(canonicalHeldItemIds, itemIdSet)).toEqual([]);
+
+    const itemsById = new Map(canonicalItems.map((item) => [item.id, item]));
+    for (const id of canonicalHeldItemIds) {
+      expect(
+        itemsById.get(id)?.heldEffect,
+        `heldEffect mismatch for ${id}`,
+      ).toEqual(HELD_ITEM_EFFECTS[id]);
+    }
   });
 
   it('keeps legacy and English alias sets isolated from canonical sets while preserving backward compatibility', () => {
@@ -153,8 +171,15 @@ describe('Dataset integrity — engine canonical slugs vs public/data/*.json', (
         SAFETY_GOGGLES_SLUGS.has(id),
       ),
     ).toEqual([]);
+    expect(
+      [...HELD_ITEM_LEGACY_ALIASES].filter((id) => itemIdSet.has(id)),
+    ).toEqual([]);
 
     // Backward-compatible runtime matching
+    for (const alias of HELD_ITEM_LEGACY_ALIASES) {
+      expect(HELD_ITEM_EFFECTS[alias], `missing legacy alias ${alias}`).toBeDefined();
+      expect(getHeldItemEffect(alias), `getHeldItemEffect(${alias})`).toBeDefined();
+    }
     for (const alias of WIND_FALLBACK_ALIAS_IDS) {
       expect(getEffectiveMoveFlags({ id: alias }).isWind).toBe(true);
     }

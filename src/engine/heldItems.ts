@@ -16,48 +16,25 @@ import type {
   WeatherId,
 } from '../types';
 
-export interface ExtendedHeldItemEffect extends HeldItemEffect {
-  // Corebook v3.0 [p. 131-133] additional held item mechanics
-  expertBelt?: boolean;
-  superEffectiveFlatBonusDamage?: number;
-  razorClaw?: boolean;
-  razorFang?: boolean;
-  highCritical?: boolean;
-  highCriticalPhysicalOnly?: boolean;
-  flinchChanceDice?: number;
-  redCard?: boolean;
-  clearAmulet?: boolean;
-  loadedDice?: boolean;
-  bonusChanceDice?: number;
-  destinyKnot?: boolean;
-  lightBall?: boolean;
-  luckyPunch?: boolean;
-  leek?: boolean;
-  brightPowder?: boolean;
-  foeAccuracyPenalty?: number;
-  metronome?: boolean;
-  successiveActionBonusDamageDice?: number;
-  utilityUmbrella?: boolean;
-  thickClub?: boolean;
-  trainingWeights?: boolean;
-  trainingWeightsBonusAmount?: number;
-  ejectButton?: boolean;
-  quickClaw?: boolean;
-  protectivePads?: boolean;
-  throatSpray?: boolean;
-  stickyBarb?: boolean;
-  zoomLens?: boolean;
-  lowAccuracyReduction?: number;
-  speciesRestrictedTo?: readonly string[];
-  singleUse?: boolean;
-}
+export type ExtendedHeldItemEffect = HeldItemEffect;
+
+export const HELD_ITEM_LEGACY_ALIASES: ReadonlySet<string> = new Set([
+  'occhialiscelta',
+  'grandelente',
+  'visierafiltrante',
+  'porro',
+  'gambo-porro',
+  'utility-umbrella',
+  'protective-pads',
+  'sticky-barb',
+]);
 
 export type PokemonWithMetronomeState = PokemonInstance & {
   metronomeMoveId?: string;
   metronomeStreak?: number;
 };
 
-export const HELD_ITEM_EFFECTS: Record<string, ExtendedHeldItemEffect> = {
+export const HELD_ITEM_EFFECTS: Record<string, HeldItemEffect> = {
   // Potenziatori di Tipo (tutti i 18 Tipi)
   'acqua-magica': { boostType: 'Water', bonusDamageDice: 1 },
   carbonella: { boostType: 'Fire', bonusDamageDice: 1 },
@@ -366,11 +343,11 @@ export function syncPokemonHeldItem(
 export function getHeldItemEffect(
   heldItemId?: string,
   itemsMap?: Record<string, ItemData>,
-): ExtendedHeldItemEffect | undefined {
+): HeldItemEffect | undefined {
   if (!heldItemId) return undefined;
   const normalizedId = heldItemId.trim().toLowerCase();
   return (
-    (itemsMap?.[heldItemId]?.heldEffect as ExtendedHeldItemEffect | undefined) ??
+    itemsMap?.[heldItemId]?.heldEffect ??
     HELD_ITEM_EFFECTS[heldItemId] ??
     HELD_ITEM_EFFECTS[normalizedId]
   );

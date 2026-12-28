@@ -167,6 +167,39 @@ export interface HeldItemEffect {
   wideLens?: boolean;
   vitaminAttribute?: VitaminTarget;
   tradeEvolutionItem?: boolean;
+  // Corebook v3.0 [p. 131-133] additional held item mechanics
+  expertBelt?: boolean;
+  superEffectiveFlatBonusDamage?: number;
+  razorClaw?: boolean;
+  razorFang?: boolean;
+  highCritical?: boolean;
+  highCriticalPhysicalOnly?: boolean;
+  flinchChanceDice?: number;
+  redCard?: boolean;
+  clearAmulet?: boolean;
+  loadedDice?: boolean;
+  bonusChanceDice?: number;
+  destinyKnot?: boolean;
+  lightBall?: boolean;
+  luckyPunch?: boolean;
+  leek?: boolean;
+  brightPowder?: boolean;
+  foeAccuracyPenalty?: number;
+  metronome?: boolean;
+  successiveActionBonusDamageDice?: number;
+  utilityUmbrella?: boolean;
+  thickClub?: boolean;
+  trainingWeights?: boolean;
+  trainingWeightsBonusAmount?: number;
+  ejectButton?: boolean;
+  quickClaw?: boolean;
+  protectivePads?: boolean;
+  throatSpray?: boolean;
+  stickyBarb?: boolean;
+  zoomLens?: boolean;
+  lowAccuracyReduction?: number;
+  speciesRestrictedTo?: readonly string[];
+  singleUse?: boolean;
 }
 
 export type VitaminTarget =
