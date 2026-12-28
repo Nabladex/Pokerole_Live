@@ -4,6 +4,7 @@ import {
   estimateDataUrlBytes,
   estimateUtf8Bytes,
   extractDataUrlContentType,
+  isDataUrl,
   isValidExternalImageUrl,
   sanitizeImageUrl,
   type SanitizeImageUrlOptions,
@@ -13,6 +14,7 @@ export {
   MAX_AVATAR_DATA_URL_BYTES,
   estimateDataUrlBytes,
   extractDataUrlContentType,
+  isDataUrl,
   isValidExternalImageUrl,
   sanitizeImageUrl,
   type SanitizeImageUrlOptions,
@@ -48,12 +50,12 @@ export interface RoomImageBudgetSource {
 export function estimateMapImagesBytes(maps: readonly RoomMapScene[]): number {
   let total = 0;
   for (const map of maps) {
-    if (map.imageUrl && map.imageUrl.startsWith('data:')) {
+    if (isDataUrl(map.imageUrl)) {
       total += estimateDataUrlBytes(map.imageUrl);
     }
     if (Array.isArray(map.tokens)) {
       for (const token of map.tokens) {
-        if (token.customImageUrl && token.customImageUrl.startsWith('data:')) {
+        if (isDataUrl(token.customImageUrl)) {
           total += estimateDataUrlBytes(token.customImageUrl);
         }
       }
@@ -76,7 +78,7 @@ export function estimateRoomImagesBytes(
       : Object.values(source.players);
     for (const player of playerList) {
       const avatarUrl = player?.trainerSheet?.avatarUrl;
-      if (avatarUrl && avatarUrl.startsWith('data:')) {
+      if (isDataUrl(avatarUrl)) {
         total += estimateDataUrlBytes(avatarUrl);
       }
     }
@@ -84,7 +86,7 @@ export function estimateRoomImagesBytes(
 
   if (source.npcRoster) {
     for (const npc of source.npcRoster) {
-      if (npc?.avatarUrl && npc.avatarUrl.startsWith('data:')) {
+      if (isDataUrl(npc?.avatarUrl)) {
         total += estimateDataUrlBytes(npc.avatarUrl);
       }
     }
@@ -262,8 +264,7 @@ export function validateMapSceneRoomBudget(
   const projectedImagesBytes = estimateRoomImagesBytes(projectedDoc);
   const submitsDataImage =
     nextScenePatch.backgroundKind === 'image' &&
-    typeof nextScenePatch.imageUrl === 'string' &&
-    nextScenePatch.imageUrl.startsWith('data:');
+    isDataUrl(nextScenePatch.imageUrl);
   if (
     projectedImagesBytes > MAX_ROOM_IMAGES_BYTES &&
     (projectedImagesBytes > currentImagesBytes || submitsDataImage)

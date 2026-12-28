@@ -2,6 +2,8 @@ const DEFAULT_MAX_AVATAR_BYTES = 16_000;
 
 export const MAX_AVATAR_DATA_URL_BYTES = DEFAULT_MAX_AVATAR_BYTES;
 
+const DATA_URL_PREFIX_RE = /^data:/i;
+
 const SAFE_RASTER_DATA_URL_RE =
   /^data:image\/(webp|jpeg|png|gif);base64,[A-Za-z0-9+/]+={0,2}$/i;
 
@@ -179,9 +181,15 @@ export function estimateUtf8Bytes(text: string): number {
   return utf8Encoder.encode(text).byteLength;
 }
 
+export function isDataUrl(value: unknown): value is string {
+  return typeof value === 'string' && DATA_URL_PREFIX_RE.test(value.trim());
+}
+
 export function estimateDataUrlBytes(dataUrl: string): number {
-  if (!dataUrl || !dataUrl.startsWith('data:')) return 0;
-  return estimateUtf8Bytes(dataUrl);
+  if (typeof dataUrl !== 'string') return 0;
+  const trimmed = dataUrl.trim();
+  if (!isDataUrl(trimmed)) return 0;
+  return estimateUtf8Bytes(trimmed);
 }
 
 export function isValidExternalImageUrl(url: string): boolean {
@@ -206,7 +214,7 @@ export function sanitizeImageUrl(
   const trimmed = raw.trim();
   if (!trimmed) return undefined;
 
-  if (trimmed.toLowerCase().startsWith('data:')) {
+  if (isDataUrl(trimmed)) {
     if (!SAFE_RASTER_DATA_URL_RE.test(trimmed)) return undefined;
     const maxDataUrlBytes =
       options?.maxDataUrlBytes ?? DEFAULT_MAX_AVATAR_BYTES;

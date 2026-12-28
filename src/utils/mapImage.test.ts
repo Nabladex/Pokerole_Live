@@ -13,7 +13,11 @@ import {
   normalizeNpcRoster,
   normalizeRoomPlayerTrainerSheet,
 } from '../services/roomHelpers/normalize';
-import { buildFreshRoomDocument } from '../services/roomService';
+import {
+  RoomImageBudgetLimitError,
+  buildFreshRoomDocument,
+  saveRoomMapAsset,
+} from '../services/roomService';
 import type { MapToken, NpcTrainer, RoomMapScene, Trainer } from '../types';
 import * as imageUrlSanitizeModule from './imageUrlSanitize';
 import * as mapImageModule from './mapImage';
@@ -32,6 +36,7 @@ import {
   extractDataUrlContentType,
   formatRoomDocumentLimitError,
   formatRoomImageBudgetError,
+  isDataUrl,
   isValidExternalImageUrl,
   sanitizeImageUrl,
   validateMapSceneRoomBudget,
@@ -1389,9 +1394,237 @@ describe('upload dialog projected room document and image budget validators', ()
     expect(mapImageModule.extractDataUrlContentType).toBe(
       imageUrlSanitizeModule.extractDataUrlContentType,
     );
+    expect(mapImageModule.isDataUrl).toBe(
+      imageUrlSanitizeModule.isDataUrl,
+    );
     expect(mapImageModule.estimateDataUrlBytes).toBe(
       imageUrlSanitizeModule.estimateDataUrlBytes,
     );
+  });
+
+  it('isDataUrl and estimateDataUrlBytes handle uppercase, mixed-case, and whitespace-padded data URLs', () => {
+    const lowerPng = 'data:image/png;base64,AAAA';
+    const upperPng = 'DATA:IMAGE/PNG;base64,AAAA';
+    const mixedWebp = 'DaTa:Image/WebP;base64,UklGRh4AAABXRUJQVlA4TBEAAAAvAAAAAAfQ//73v/+BiOh/AAA=';
+    const paddedUpper = `  \t${upperPng}\n  `;
+    const paddedLower = `  ${lowerPng}  `;
+    const utf8UpperSvg = '  DATA:image/svg+xml,<svg>★</svg>  ';
+
+    expect(isDataUrl(lowerPng)).toBe(true);
+    expect(isDataUrl(upperPng)).toBe(true);
+    expect(isDataUrl(mixedWebp)).toBe(true);
+    expect(isDataUrl(paddedUpper)).toBe(true);
+    expect(isDataUrl(paddedLower)).toBe(true);
+    expect(isDataUrl('https://example.com/map.webp')).toBe(false);
+    expect(isDataUrl('')).toBe(false);
+    expect(isDataUrl('   ')).toBe(false);
+    expect(isDataUrl(null)).toBe(false);
+    expect(isDataUrl(undefined)).toBe(false);
+    expect(isDataUrl(42)).toBe(false);
+
+    const exactUpperBytes = new TextEncoder().encode(upperPng).byteLength;
+    const exactMixedBytes = new TextEncoder().encode(mixedWebp).byteLength;
+    const exactUtf8SvgBytes = new TextEncoder().encode(utf8UpperSvg.trim()).byteLength;
+
+    expect(estimateDataUrlBytes(upperPng)).toBe(exactUpperBytes);
+    expect(estimateDataUrlBytes(mixedWebp)).toBe(exactMixedBytes);
+    expect(estimateDataUrlBytes(paddedUpper)).toBe(exactUpperBytes);
+    expect(estimateDataUrlBytes(paddedLower)).toBe(
+      new TextEncoder().encode(lowerPng).byteLength,
+    );
+    expect(estimateDataUrlBytes(utf8UpperSvg)).toBe(exactUtf8SvgBytes);
+    expect(estimateDataUrlBytes('   ')).toBe(0);
+    expect(estimateDataUrlBytes('HTTPS://example.com/map.webp')).toBe(0);
+  });
+
+  it('sanitizeImageUrl preserves valid uppercase/mixed-case data URLs verbatim and rejects oversized ones across caps and normalizers', () => {
+    const validUpper = 'DATA:IMAGE/PNG;base64,AAAA';
+    const validMixed = 'DaTa:Image/WebP;base64,UklGRh4AAABXRUJQVlA4TBEAAAAvAAAAAAfQ//73v/+BiOh/AAA=';
+    const oversizedUpperAvatar = `DATA:IMAGE/PNG;base64,${'A'.repeat(MAX_AVATAR_DATA_URL_BYTES + 100)}`;
+    const oversizedMixedAvatar = `DaTa:Image/WebP;base64,${'A'.repeat(MAX_AVATAR_DATA_URL_BYTES + 100)}`;
+    const oversizedPaddedAvatar = `  DATA:IMAGE/JPEG;base64,${'A'.repeat(MAX_AVATAR_DATA_URL_BYTES + 100)}  `;
+    const oversizedUpperMap = `DATA:IMAGE/PNG;base64,${'A'.repeat(MAX_MAP_IMAGE_DATA_URL_BYTES + 100)}`;
+    const oversizedMixedMap = `DaTa:Image/WebP;base64,${'A'.repeat(MAX_MAP_IMAGE_DATA_URL_BYTES + 100)}`;
+
+    // Preserves original casing of valid uppercase and mixed-case data URLs
+    expect(sanitizeImageUrl(validUpper)).toBe(validUpper);
+    expect(sanitizeImageUrl(`  ${validUpper}  `)).toBe(validUpper);
+    expect(sanitizeImageUrl(validMixed)).toBe(validMixed);
+
+    // Rejects oversized uppercase, mixed-case, and whitespace-padded data URLs
+    expect(
+      sanitizeImageUrl(oversizedUpperAvatar, {
+        maxDataUrlBytes: MAX_AVATAR_DATA_URL_BYTES,
+      }),
+    ).toBeUndefined();
+    expect(
+      sanitizeImageUrl(oversizedMixedAvatar, {
+        maxDataUrlBytes: MAX_AVATAR_DATA_URL_BYTES,
+      }),
+    ).toBeUndefined();
+    expect(
+      sanitizeImageUrl(oversizedPaddedAvatar, {
+        maxDataUrlBytes: MAX_AVATAR_DATA_URL_BYTES,
+      }),
+    ).toBeUndefined();
+    expect(
+      sanitizeImageUrl(oversizedUpperMap, {
+        maxDataUrlBytes: MAX_MAP_IMAGE_DATA_URL_BYTES,
+      }),
+    ).toBeUndefined();
+    expect(
+      sanitizeImageUrl(oversizedMixedMap, {
+        maxDataUrlBytes: MAX_MAP_IMAGE_DATA_URL_BYTES,
+      }),
+    ).toBeUndefined();
+
+    // Engine and room normalizers enforce limits on uppercase/mixed-case data URLs
+    expect(
+      normalizeTrainer({ avatarUrl: oversizedUpperAvatar }).avatarUrl,
+    ).toBeUndefined();
+    expect(
+      normalizeTrainer({ avatarUrl: validUpper }).avatarUrl,
+    ).toBe(validUpper);
+    expect(
+      normalizeRoomPlayerTrainerSheet({ avatarUrl: oversizedMixedAvatar })
+        ?.avatarUrl,
+    ).toBeUndefined();
+    expect(
+      normalizeNpcRoster([
+        { id: 'npc-1', name: 'Brock', avatarUrl: oversizedUpperAvatar } as NpcTrainer,
+      ])[0]?.avatarUrl,
+    ).toBeUndefined();
+
+    const roomState = normalizeRoomMapState({
+      activeMapId: 'm-upper',
+      round: 1,
+      updatedAt: 1000,
+      maps: [
+        makeScene('m-upper', oversizedUpperMap, [
+          makeToken('tok-upper', { customImageUrl: oversizedMixedAvatar }),
+        ]),
+      ],
+    });
+    expect(roomState.maps[0]?.imageUrl).toBeUndefined();
+    expect(roomState.maps[0]?.tokens[0]?.customImageUrl).toBeUndefined();
+  });
+
+  it('room image budget estimators and validators count uppercase and mixed-case data URLs toward MAX_ROOM_IMAGES_BYTES', () => {
+    const upperMapBg = `DATA:IMAGE/PNG;base64,${'A'.repeat(250_000)}`;
+    const mixedTokenImg = `DaTa:Image/WebP;base64,${'B'.repeat(12_000)}`;
+    const upperPlayerAvatar = `DATA:IMAGE/JPEG;base64,${'C'.repeat(14_000)}`;
+    const paddedNpcAvatar = `  DaTa:Image/Png;base64,${'D'.repeat(14_000)}  `;
+
+    const scenes = [
+      makeScene('m-upper', upperMapBg, [
+        makeToken('t-mixed', { customImageUrl: mixedTokenImg }),
+      ]),
+    ];
+
+    expect(estimateMapImagesBytes(scenes)).toBe(
+      estimateDataUrlBytes(upperMapBg) + estimateDataUrlBytes(mixedTokenImg),
+    );
+
+    const roomDoc = {
+      mapState: { maps: scenes },
+      players: {
+        p1: { trainerSheet: { avatarUrl: upperPlayerAvatar } },
+      },
+      npcRoster: [{ id: 'npc-1', avatarUrl: paddedNpcAvatar }],
+    };
+
+    expect(estimateRoomImagesBytes(roomDoc)).toBe(
+      estimateDataUrlBytes(upperMapBg) +
+        estimateDataUrlBytes(mixedTokenImg) +
+        estimateDataUrlBytes(upperPlayerAvatar) +
+        estimateDataUrlBytes(paddedNpcAvatar),
+    );
+
+    // Room near 550 KB budget using uppercase map data URLs
+    const nearCapDoc = {
+      mapState: {
+        maps: [
+          makeScene('m1', `DATA:IMAGE/PNG;base64,${'A'.repeat(270_000)}`),
+          makeScene('m2', `DaTa:Image/WebP;base64,${'B'.repeat(270_000)}`),
+        ],
+      },
+      players: {
+        p1: { trainerSheet: {} },
+      },
+      npcRoster: [{ id: 'npc-1' }],
+    };
+
+    const avatar15kUpper = `DATA:IMAGE/PNG;base64,${'E'.repeat(15_000)}`;
+    const trainerBudgetErr = validateTrainerAvatarRoomBudget(
+      nearCapDoc,
+      'p1',
+      avatar15kUpper,
+    );
+    expect(trainerBudgetErr).not.toBeNull();
+    expect(trainerBudgetErr).toContain('Spazio immagini stanza insufficiente');
+
+    const tokenDoc = {
+      ...nearCapDoc,
+      mapState: {
+        maps: [
+          ...nearCapDoc.mapState.maps,
+          makeScene('m3', undefined, [makeToken('t1')]),
+        ],
+      },
+    };
+    const tokenBudgetErr = validateMapTokenAvatarRoomBudget(tokenDoc, {
+      sceneId: 'm3',
+      tokenId: 't1',
+      nextDataUrl: avatar15kUpper,
+    });
+    expect(tokenBudgetErr).not.toBeNull();
+    expect(tokenBudgetErr).toContain('Spazio immagini stanza insufficiente');
+
+    // validateMapSceneRoomBudget counts uppercase data URLs in both existing and submitted patches
+    const sceneBudgetErr = validateMapSceneRoomBudget(
+      nearCapDoc,
+      makeScene('m-new', `DATA:IMAGE/PNG;base64,${'F'.repeat(20_000)}`),
+    );
+    expect(sceneBudgetErr).not.toBeNull();
+    expect(sceneBudgetErr).toContain('Spazio immagini stanza insufficiente');
+
+    // Even when existing room is already over budget, submitting an uppercase data image still triggers budget error
+    const overCapDoc = {
+      mapState: {
+        maps: [
+          makeScene('m1', `DATA:IMAGE/PNG;base64,${'A'.repeat(560_000)}`),
+        ],
+      },
+    };
+    const overCapSubmitErr = validateMapSceneRoomBudget(
+      overCapDoc,
+      {
+        backgroundKind: 'image',
+        imageUrl: `DATA:IMAGE/PNG;base64,${'B'.repeat(555_000)}`,
+      },
+      'm1',
+    );
+    expect(overCapSubmitErr).not.toBeNull();
+    expect(overCapSubmitErr).toContain('Spazio immagini stanza insufficiente');
+  });
+
+  it('saveRoomMapAsset throws RoomImageBudgetLimitError for oversized uppercase and leading-whitespace data URLs', async () => {
+    const oversizedUpper = `DATA:IMAGE/PNG;base64,${'A'.repeat(MAX_MAP_ASSET_DATA_URL_BYTES + 100)}`;
+    const oversizedPadded = `   data:image/webp;base64,${'B'.repeat(MAX_MAP_ASSET_DATA_URL_BYTES + 100)}   `;
+
+    await expect(
+      saveRoomMapAsset('ROOM01', {
+        sceneId: 'scene-upper',
+        dataUrl: oversizedUpper,
+      }),
+    ).rejects.toBeInstanceOf(RoomImageBudgetLimitError);
+
+    await expect(
+      saveRoomMapAsset('ROOM01', {
+        sceneId: 'scene-padded',
+        dataUrl: oversizedPadded,
+      }),
+    ).rejects.toBeInstanceOf(RoomImageBudgetLimitError);
   });
 });
 

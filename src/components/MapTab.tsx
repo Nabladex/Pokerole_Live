@@ -66,6 +66,7 @@ import {
   estimateDataUrlBytes,
   estimateRoomImagesBytes,
   formatRoomImageBudgetError,
+  isDataUrl,
   validateMapSceneRoomBudget,
   validateMapTokenAvatarRoomBudget,
 } from '../utils/mapImage';
@@ -1444,7 +1445,7 @@ export function MapTab({ data, onOpenSkillCheck }: MapTabProps) {
   const handleDuplicateToken = async (token: MapToken) => {
     if (isRoomLive && !isMaster) return;
     const customImageBytes =
-      token.customImageUrl && token.customImageUrl.startsWith('data:')
+      token.customImageUrl && isDataUrl(token.customImageUrl)
         ? estimateDataUrlBytes(token.customImageUrl)
         : 0;
     const currentRoomDoc = isRoomLive ? useRoomStore.getState().roomDoc : null;
