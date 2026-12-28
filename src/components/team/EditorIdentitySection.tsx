@@ -13,8 +13,19 @@ import {
   Search,
   X,
 } from 'lucide-react';
-import { STATUS_LABELS_IT, getInventoryCount } from '../../engine';
+import { getInventoryCount } from '../../engine';
 import type { GameData } from '../../hooks/useGameData';
+import {
+  compareLocalizedText,
+  getEnDataOverlay,
+  getLocalizedAbilityEffect,
+  getLocalizedAbilityName,
+  getLocalizedItemEffect,
+  getLocalizedItemName,
+  getLocalizedSpeciesEvolutionInfo,
+  getLocalizedStatusLabel,
+  useI18n,
+} from '../../i18n';
 import type { StatusAilmentId } from '../../types';
 import { HpHeartIcon, StatDots, StatusIcon, WillShieldIcon } from '../icons';
 import { CheckboxField } from '../ui/CheckboxField';
@@ -31,6 +42,12 @@ interface EditorIdentitySectionProps {
 }
 
 export function EditorIdentitySection({ ctx, data, selectedPokemon, selectedSpecies, derived }: EditorIdentitySectionProps) {
+  const { lang, dataOverlayVersion, t } = useI18n();
+  const enOverlay = useMemo(() => {
+    void dataOverlayVersion;
+    return getEnDataOverlay();
+  }, [dataOverlayVersion]);
+
   const {
     editAccordions,
     handleInflictStatus,
@@ -74,8 +91,12 @@ export function EditorIdentitySection({ ctx, data, selectedPokemon, selectedSpec
     const filtered = normalizedHeldQuery
       ? base.filter(
           (it) =>
-            it.nameIt.toLowerCase().includes(normalizedHeldQuery) ||
-            it.effectIt.toLowerCase().includes(normalizedHeldQuery),
+            getLocalizedItemName(it, lang, enOverlay)
+              .toLowerCase()
+              .includes(normalizedHeldQuery) ||
+            getLocalizedItemEffect(it, lang, enOverlay)
+              .toLowerCase()
+              .includes(normalizedHeldQuery),
         )
       : base;
     if (!effectiveMasterHeldOverride) return filtered;
@@ -83,11 +104,17 @@ export function EditorIdentitySection({ ctx, data, selectedPokemon, selectedSpec
       const aOwned = getInventoryCount(normalizedTrainer, a.id) > 0 ? 1 : 0;
       const bOwned = getInventoryCount(normalizedTrainer, b.id) > 0 ? 1 : 0;
       if (aOwned !== bOwned) return bOwned - aOwned;
-      return a.nameIt.localeCompare(b.nameIt, 'it');
+      return compareLocalizedText(
+        getLocalizedItemName(a, lang, enOverlay),
+        getLocalizedItemName(b, lang, enOverlay),
+        lang,
+      );
     });
   }, [
     allEquippableItems,
     effectiveMasterHeldOverride,
+    enOverlay,
+    lang,
     normalizedHeldQuery,
     normalizedTrainer,
   ]);
@@ -96,14 +123,34 @@ export function EditorIdentitySection({ ctx, data, selectedPokemon, selectedSpec
   const currentHeldItemData = currentHeldItemId
     ? data.itemsMap[currentHeldItemId]
     : undefined;
+  const currentHeldItemLabel = currentHeldItemId
+    ? currentHeldItemData
+      ? getLocalizedItemName(currentHeldItemData, lang, enOverlay)
+      : currentHeldItemId
+    : '';
   const showPreservedCurrentOption = Boolean(
     currentHeldItemId &&
       !visibleEquippableItems.some((it) => it.id === currentHeldItemId) &&
       (!normalizedHeldQuery ||
-        (currentHeldItemData?.nameIt ?? currentHeldItemId)
-          .toLowerCase()
-          .includes(normalizedHeldQuery)),
+        currentHeldItemLabel.toLowerCase().includes(normalizedHeldQuery)),
   );
+
+  const selectedAbility = data.abilitiesMap[selectedPokemon.abilityId];
+  const selectedAbilityName = selectedAbility
+    ? getLocalizedAbilityName(selectedAbility, lang, enOverlay)
+    : selectedPokemon.abilityId;
+  const selectedAbilityEffect = selectedAbility
+    ? getLocalizedAbilityEffect(selectedAbility, lang, enOverlay) ||
+      t('team.identity.noAbilityDescription')
+    : t('team.identity.noAbilityDescription');
+
+  const localizedPainLabel = derived.pain.fainted
+    ? t('trainer.pain.fainted')
+    : derived.pain.penalty === 3
+      ? t('trainer.pain.oneHp')
+      : derived.pain.penalty === 1
+        ? t('trainer.pain.halfHp')
+        : t('trainer.pain.none');
 
   const handleSelectHeldItem = (nextHeldItemId: string | undefined) => {
     const res = syncPokemonHeldItem(
@@ -123,10 +170,64 @@ export function EditorIdentitySection({ ctx, data, selectedPokemon, selectedSpec
         heldItem: res.nextHeldItem,
       });
     }
+    const labelOf = (id: string) => {
+      const item = data.itemsMap[id];
+      return item ? getLocalizedItemName(item, lang, enOverlay) : id;
+    };
+    const nextTrimmed = nextHeldItemId?.trim() || undefined;
+    let noticeText: string;
+    if (lang === 'it') {
+      noticeText = res.messageIt;
+    } else if (!res.ok) {
+      noticeText = t('team.identity.heldOutcome.notInBag', {
+        item: nextTrimmed ? labelOf(nextTrimmed) : '',
+      });
+    } else if (res.previousHeldItem === res.nextHeldItem) {
+      noticeText = res.nextHeldItem
+        ? t('team.identity.heldOutcome.alreadyEquipped', {
+            pokemon: selectedPokemon.nickname,
+            item: labelOf(res.nextHeldItem),
+          })
+        : t('team.identity.heldOutcome.none', {
+            pokemon: selectedPokemon.nickname,
+          });
+    } else if (effectiveMasterHeldOverride) {
+      noticeText = res.nextHeldItem
+        ? t('team.identity.heldOutcome.masterAssigned', {
+            item: labelOf(res.nextHeldItem),
+            pokemon: selectedPokemon.nickname,
+          })
+        : t('team.identity.heldOutcome.masterRemoved', {
+            item: res.previousHeldItem
+              ? labelOf(res.previousHeldItem)
+              : t('team.identity.heldOutcome.defaultItem'),
+            pokemon: selectedPokemon.nickname,
+          });
+    } else if (!res.nextHeldItem) {
+      noticeText = res.previousHeldItem
+        ? t('team.identity.heldOutcome.unequipped', {
+            item: labelOf(res.previousHeldItem),
+            pokemon: selectedPokemon.nickname,
+          })
+        : t('team.identity.heldOutcome.none', {
+            pokemon: selectedPokemon.nickname,
+          });
+    } else if (res.previousHeldItem) {
+      noticeText = t('team.identity.heldOutcome.swapped', {
+        item: labelOf(res.nextHeldItem),
+        pokemon: selectedPokemon.nickname,
+        previous: labelOf(res.previousHeldItem),
+      });
+    } else {
+      noticeText = t('team.identity.heldOutcome.equipped', {
+        item: labelOf(res.nextHeldItem),
+        pokemon: selectedPokemon.nickname,
+      });
+    }
     setHeldItemNoticeState({
       pokemonId: selectedPokemon.instanceId,
       ok: res.ok,
-      text: res.messageIt,
+      text: noticeText,
     });
   };
 
@@ -141,7 +242,7 @@ export function EditorIdentitySection({ ctx, data, selectedPokemon, selectedSpec
               className="flex min-h-12 w-full items-center justify-between gap-2 px-4 py-3 text-left transition-colors hover:bg-[var(--pr-surface-hover)]"
             >
               <span className="flex min-w-0 flex-wrap items-center gap-2 text-sm font-bold text-[var(--pr-text)]">
-                <span>1. Identità, PS/PV, Natura &amp; Strumento Tenuto</span>
+                <span>{t('team.identity.accordionTitle')}</span>
                 <span className="font-mono-num inline-flex items-center gap-2 rounded-md border border-[var(--pr-border)] bg-[var(--pr-surface)] px-2 py-0.5 text-[11px] font-semibold text-[var(--pr-text-muted)]">
                   <span className="inline-flex items-center gap-1">
                     <HpHeartIcon size={11} className="text-[var(--pr-accent-crimson-text)]" />
@@ -167,13 +268,12 @@ export function EditorIdentitySection({ ctx, data, selectedPokemon, selectedSpec
           <div className="grid grid-cols-1 gap-3 md:grid-cols-3">
             <div className="rounded-xl border border-[var(--pr-border)] bg-[var(--pr-surface)] p-3.5">
               <div className="text-xs font-semibold uppercase tracking-wider text-[var(--pr-text-muted)]">
-                Effetto Abilità —{' '}
-                {data.abilitiesMap[selectedPokemon.abilityId]?.nameIt ??
-                  selectedPokemon.abilityId}
+                {t('team.identity.abilityEffectHeading', {
+                  ability: selectedAbilityName,
+                })}
               </div>
               <p className="mt-1 text-sm text-[var(--pr-text)]">
-                {data.abilitiesMap[selectedPokemon.abilityId]?.effectIt ??
-                  'Nessuna descrizione.'}
+                {selectedAbilityEffect}
               </p>
             </div>
             <div className="space-y-2 rounded-xl border border-[var(--pr-border)] bg-[var(--pr-surface)] p-3.5">
@@ -182,7 +282,7 @@ export function EditorIdentitySection({ ctx, data, selectedPokemon, selectedSpec
                   htmlFor="pkmn-held-item"
                   className="block text-xs font-semibold uppercase tracking-wider text-[var(--pr-text-muted)]"
                 >
-                  Strumento Tenuto
+                  {t('team.identity.heldItemLabel')}
                 </label>
                 {isMasterControl && (
                   <CheckboxField
@@ -193,7 +293,7 @@ export function EditorIdentitySection({ ctx, data, selectedPokemon, selectedSpec
                     accentClassName="accent-[var(--pr-accent-gold)]"
                     className="text-[11px] font-semibold text-[var(--pr-accent-gold)]"
                   >
-                    <span>Override Master</span>
+                    <span>{t('team.editor.masterOverride')}</span>
                   </CheckboxField>
                 )}
               </div>
@@ -202,22 +302,24 @@ export function EditorIdentitySection({ ctx, data, selectedPokemon, selectedSpec
                 <div className="flex items-start justify-between gap-2 rounded-lg border border-[var(--pr-accent-emerald)]/40 bg-[var(--pr-surface-inset)] px-2.5 py-1.5">
                   <div className="min-w-0">
                     <div className="flex flex-wrap items-center gap-1.5 text-xs font-bold text-[var(--pr-text)]">
-                      <span className="truncate">
-                        {currentHeldItemData?.nameIt ?? currentHeldItemId}
-                      </span>
+                      <span className="truncate">{currentHeldItemLabel}</span>
                       {!currentHeldItemData && (
                         <span className="rounded border border-[var(--pr-border-strong)] px-1 py-0.5 text-[10px] font-semibold text-[var(--pr-text-muted)]">
-                          Legacy
+                          {t('team.identity.legacyBadge')}
                         </span>
                       )}
                     </div>
                     {currentHeldItemData ? (
                       <p className="mt-0.5 text-[11px] text-[var(--pr-accent-emerald)]">
-                        {currentHeldItemData.effectIt}
+                        {getLocalizedItemEffect(
+                          currentHeldItemData,
+                          lang,
+                          enOverlay,
+                        )}
                       </p>
                     ) : (
                       <p className="mt-0.5 text-[11px] text-[var(--pr-text-muted)]">
-                        Strumento non presente nel catalogo corrente.
+                        {t('team.identity.legacyItemHint')}
                       </p>
                     )}
                   </div>
@@ -226,12 +328,12 @@ export function EditorIdentitySection({ ctx, data, selectedPokemon, selectedSpec
                     onClick={() => handleSelectHeldItem(undefined)}
                     className="pr-btn-compact shrink-0 rounded-md border border-[var(--pr-accent-crimson)]/45 bg-[var(--pr-chip-crimson-bg)] px-2 py-0.5 text-[11px] font-bold text-[var(--pr-accent-crimson-text)] transition-colors hover:bg-[var(--pr-accent-crimson)]/20"
                   >
-                    Rimuovi
+                    {t('team.identity.removeHeldItem')}
                   </button>
                 </div>
               ) : (
                 <p className="text-xs text-[var(--pr-text-muted)]">
-                  — Nessuno strumento equipaggiato —
+                  {t('team.identity.noHeldItemEquipped')}
                 </p>
               )}
 
@@ -247,8 +349,8 @@ export function EditorIdentitySection({ ctx, data, selectedPokemon, selectedSpec
                   onChange={(e) => setHeldItemQuery(e.target.value)}
                   placeholder={
                     effectiveMasterHeldOverride
-                      ? 'Cerca nel catalogo strumenti...'
-                      : 'Cerca strumenti nello Zaino...'
+                      ? t('team.identity.searchCatalogPlaceholder')
+                      : t('team.identity.searchBagPlaceholder')
                   }
                   className="pr-input w-full py-1.5 pl-8 pr-7 text-xs"
                 />
@@ -256,7 +358,7 @@ export function EditorIdentitySection({ ctx, data, selectedPokemon, selectedSpec
                   <button
                     type="button"
                     onClick={() => setHeldItemQuery('')}
-                    aria-label="Cancella ricerca strumento tenuto"
+                    aria-label={t('team.identity.clearHeldSearchAria')}
                     className="pr-btn-compact absolute right-1 top-1/2 -translate-y-1/2 rounded text-[var(--pr-text-muted)] hover:text-[var(--pr-text)]"
                   >
                     <X className="h-3.5 w-3.5" aria-hidden="true" />
@@ -271,11 +373,11 @@ export function EditorIdentitySection({ ctx, data, selectedPokemon, selectedSpec
                     disabled
                     className="flex min-h-7 w-full items-center justify-between gap-2 rounded-md border border-[var(--pr-accent-emerald)]/45 bg-[var(--pr-surface)] px-2 py-1 text-left text-xs font-semibold text-[var(--pr-text)]"
                   >
-                    <span className="truncate">
-                      {currentHeldItemData?.nameIt ?? currentHeldItemId}
-                    </span>
+                    <span className="truncate">{currentHeldItemLabel}</span>
                     <span className="shrink-0 text-[10px] font-bold text-[var(--pr-accent-emerald)]">
-                      {currentHeldItemData ? 'Attuale' : 'Legacy'}
+                      {currentHeldItemData
+                        ? t('team.identity.currentBadge')
+                        : t('team.identity.legacyBadge')}
                     </span>
                   </button>
                 )}
@@ -283,10 +385,10 @@ export function EditorIdentitySection({ ctx, data, selectedPokemon, selectedSpec
                   !showPreservedCurrentOption && (
                     <p className="px-2 py-2 text-center text-[11px] text-[var(--pr-text-muted)]">
                       {normalizedHeldQuery
-                        ? 'Nessuno strumento corrisponde alla ricerca.'
+                        ? t('team.identity.noSearchMatch')
                         : effectiveMasterHeldOverride
-                          ? 'Nessuno strumento equipaggiabile trovato.'
-                          : 'Nessuno strumento equipaggiabile nello Zaino.'}
+                          ? t('team.identity.noEquippableCatalog')
+                          : t('team.identity.noEquippableBag')}
                     </p>
                   )
                 ) : (
@@ -305,8 +407,10 @@ export function EditorIdentitySection({ ctx, data, selectedPokemon, selectedSpec
                         }`}
                       >
                         <span className="min-w-0 truncate">
-                          {it.nameIt}
-                          {it.tradeEvolutionItem ? ' (Scambio)' : ''}
+                          {getLocalizedItemName(it, lang, enOverlay)}
+                          {it.tradeEvolutionItem
+                            ? t('team.identity.tradeEvoSuffix')
+                            : ''}
                         </span>
                         <span className="font-mono-num flex shrink-0 items-center gap-1 text-[11px]">
                           {qty > 0 ? (
@@ -315,7 +419,7 @@ export function EditorIdentitySection({ ctx, data, selectedPokemon, selectedSpec
                             </span>
                           ) : (
                             <span className="text-[10px] text-[var(--pr-text-muted)]">
-                              Catalogo
+                              {t('team.identity.catalogBadge')}
                             </span>
                           )}
                           {isCurrent && (
@@ -343,11 +447,17 @@ export function EditorIdentitySection({ ctx, data, selectedPokemon, selectedSpec
             </div>
             <div className="rounded-xl border border-[var(--pr-border)] bg-[var(--pr-surface)] p-3.5">
               <div className="text-xs font-semibold uppercase tracking-wider text-[var(--pr-text-muted)]">
-                Dati Pokédex • PS Base {selectedSpecies.baseHp}
+                {t('team.identity.pokedexDataHeading', {
+                  baseHp: selectedSpecies.baseHp,
+                })}
               </div>
               <p className="mt-1 text-sm text-[var(--pr-text)]">
-                {selectedSpecies.evolutionInfoIt} ({selectedSpecies.heightM}m •{' '}
-                {selectedSpecies.weightKg}kg)
+                {getLocalizedSpeciesEvolutionInfo(
+                  selectedSpecies,
+                  lang,
+                  enOverlay,
+                )}{' '}
+                ({selectedSpecies.heightM}m • {selectedSpecies.weightKg}kg)
               </p>
             </div>
           </div>
@@ -359,12 +469,12 @@ export function EditorIdentitySection({ ctx, data, selectedPokemon, selectedSpec
               <div className="flex items-center justify-between gap-2">
                 <span className="flex items-center gap-1.5 text-xs font-semibold text-[var(--pr-text-muted)]">
                   <HpHeartIcon size={14} className="shrink-0 text-[var(--pr-accent-crimson-text)]" />
-                  <span>Punti Salute (PS)</span>
+                  <span>{t('team.identity.hpLabel')}</span>
                 </span>
                 <span className="flex items-center gap-1.5">
                   {(selectedPokemon.vitaminHpBonus ?? 0) > 0 && (
                     <span
-                      title="Bonus permanente PS Max da Vitamine (PS-Su)"
+                      title={t('team.identity.vitaminHpBonusTitle')}
                       className="rounded-full border border-[var(--pr-accent-emerald)]/45 bg-[var(--pr-chip-emerald-bg)] px-1.5 py-0.5 text-[10px] font-bold text-[var(--pr-accent-emerald-text)]"
                     >
                       💊 +{selectedPokemon.vitaminHpBonus}
@@ -397,7 +507,7 @@ export function EditorIdentitySection({ ctx, data, selectedPokemon, selectedSpec
                       currentHp: Math.max(0, p.currentHp - 1),
                     }))
                   }
-                  aria-label="Riduci PS di 1"
+                  aria-label={t('team.identity.decreaseHpAria')}
                   className="pr-btn-secondary h-8 w-8 p-0"
                 >
                   <Minus className="h-3.5 w-3.5" aria-hidden="true" />
@@ -410,7 +520,7 @@ export function EditorIdentitySection({ ctx, data, selectedPokemon, selectedSpec
                       currentHp: Math.min(derived.maxHp, p.currentHp + 1),
                     }))
                   }
-                  aria-label="Aumenta PS di 1"
+                  aria-label={t('team.identity.increaseHpAria')}
                   className="pr-btn-secondary h-8 w-8 p-0"
                 >
                   <Plus className="h-3.5 w-3.5" aria-hidden="true" />
@@ -428,19 +538,19 @@ export function EditorIdentitySection({ ctx, data, selectedPokemon, selectedSpec
                   className="ml-auto inline-flex items-center gap-1 rounded-md border border-[var(--pr-accent-emerald)]/45 bg-[var(--pr-chip-emerald-bg)] px-2.5 py-1.5 text-xs font-semibold text-[var(--pr-accent-emerald-text)] hover:bg-[var(--pr-accent-emerald)]/25"
                 >
                   <HpHeartIcon size={12} className="shrink-0" />
-                  <span>Cura 100%</span>
+                  <span>{t('team.identity.fullHealButton')}</span>
                 </button>
               </div>
               <div className="mt-2 flex items-center gap-1.5 text-xs">
                 {derived.pain.fainted || derived.pain.penalty > 0 ? (
                   <span className="inline-flex items-center gap-1 text-[var(--pr-accent-gold)]">
                     <AlertTriangle className="h-3.5 w-3.5" aria-hidden="true" />
-                    <span>{derived.pain.labelIt}</span>
+                    <span>{localizedPainLabel}</span>
                   </span>
                 ) : (
                   <span className="inline-flex items-center gap-1 text-[var(--pr-accent-emerald)]">
                     <Check className="h-3.5 w-3.5" aria-hidden="true" />
-                    <span>{derived.pain.labelIt}</span>
+                    <span>{localizedPainLabel}</span>
                   </span>
                 )}
               </div>
@@ -451,7 +561,7 @@ export function EditorIdentitySection({ ctx, data, selectedPokemon, selectedSpec
               <div className="flex items-center justify-between">
                 <span className="flex items-center gap-1.5 text-xs font-semibold text-[var(--pr-text-muted)]">
                   <WillShieldIcon size={14} className="shrink-0 text-[var(--pr-accent-sky)]" />
-                  <span>Volontà (PV)</span>
+                  <span>{t('team.identity.willLabel')}</span>
                 </span>
                 <div className="flex items-center gap-1.5">
                   <button
@@ -462,7 +572,7 @@ export function EditorIdentitySection({ ctx, data, selectedPokemon, selectedSpec
                         currentWill: Math.max(0, p.currentWill - 1),
                       }))
                     }
-                    aria-label="Riduci PV"
+                    aria-label={t('team.identity.decreaseWillAria')}
                     className="pr-btn-secondary h-7 w-7 p-0"
                   >
                     <Minus className="h-3 w-3" aria-hidden="true" />
@@ -478,7 +588,7 @@ export function EditorIdentitySection({ ctx, data, selectedPokemon, selectedSpec
                         currentWill: Math.min(derived.maxWill, p.currentWill + 1),
                       }))
                     }
-                    aria-label="Aumenta PV"
+                    aria-label={t('team.identity.increaseWillAria')}
                     className="pr-btn-secondary h-7 w-7 p-0"
                   >
                     <Plus className="h-3 w-3" aria-hidden="true" />
@@ -488,7 +598,7 @@ export function EditorIdentitySection({ ctx, data, selectedPokemon, selectedSpec
 
               <div className="flex items-center justify-between border-t border-[var(--pr-border)] pt-2">
                 <span className="text-xs font-semibold text-[var(--pr-text-muted)]">
-                  Punti Allenamento (PA)
+                  {t('team.identity.tpLabel')}
                 </span>
                 <div className="flex items-center gap-1.5">
                   <button
@@ -499,7 +609,7 @@ export function EditorIdentitySection({ ctx, data, selectedPokemon, selectedSpec
                         trainingPoints: Math.max(0, p.trainingPoints - 1),
                       }))
                     }
-                    aria-label="Riduci PA"
+                    aria-label={t('team.identity.decreaseTpAria')}
                     className="pr-btn-secondary h-7 w-7 p-0"
                   >
                     <Minus className="h-3 w-3" aria-hidden="true" />
@@ -515,7 +625,7 @@ export function EditorIdentitySection({ ctx, data, selectedPokemon, selectedSpec
                         trainingPoints: p.trainingPoints + 1,
                       }))
                     }
-                    aria-label="Aumenta PA"
+                    aria-label={t('team.identity.increaseTpAria')}
                     className="pr-btn-secondary h-7 w-7 p-0"
                   >
                     <Plus className="h-3 w-3" aria-hidden="true" />
@@ -529,7 +639,7 @@ export function EditorIdentitySection({ ctx, data, selectedPokemon, selectedSpec
               <div className="space-y-1">
                 <div className="flex items-center justify-between">
                   <span className="text-xs font-semibold text-[var(--pr-text-muted)]">
-                    Felicità (0–5)
+                    {t('team.identity.happinessRangeLabel')}
                   </span>
                   <div className="flex items-center gap-1.5">
                     <button
@@ -540,7 +650,7 @@ export function EditorIdentitySection({ ctx, data, selectedPokemon, selectedSpec
                           happiness: Math.max(0, p.happiness - 1),
                         }))
                       }
-                      aria-label="Riduci Felicità"
+                      aria-label={t('team.identity.decreaseHappinessAria')}
                       className="pr-btn-secondary h-7 w-7 p-0"
                     >
                       <Minus className="h-3 w-3" aria-hidden="true" />
@@ -556,7 +666,7 @@ export function EditorIdentitySection({ ctx, data, selectedPokemon, selectedSpec
                           happiness: Math.min(5, p.happiness + 1),
                         }))
                       }
-                      aria-label="Aumenta Felicità"
+                      aria-label={t('team.identity.increaseHappinessAria')}
                       className="pr-btn-secondary h-7 w-7 p-0"
                     >
                       <Plus className="h-3 w-3" aria-hidden="true" />
@@ -573,14 +683,14 @@ export function EditorIdentitySection({ ctx, data, selectedPokemon, selectedSpec
                       happiness: Math.min(5, Math.max(0, nextVal)),
                     })
                   }
-                  ariaLabel="Felicità"
+                  ariaLabel={t('team.identity.happinessAria')}
                 />
               </div>
 
               <div className="space-y-1 border-t border-[var(--pr-border)] pt-2">
                 <div className="flex items-center justify-between">
                   <span className="text-xs font-semibold text-[var(--pr-text-muted)]">
-                    Lealtà (0–5)
+                    {t('team.identity.loyaltyRangeLabel')}
                   </span>
                   <div className="flex items-center gap-1.5">
                     <button
@@ -591,7 +701,7 @@ export function EditorIdentitySection({ ctx, data, selectedPokemon, selectedSpec
                           loyalty: Math.max(0, p.loyalty - 1),
                         }))
                       }
-                      aria-label="Riduci Lealtà"
+                      aria-label={t('team.identity.decreaseLoyaltyAria')}
                       className="pr-btn-secondary h-7 w-7 p-0"
                     >
                       <Minus className="h-3 w-3" aria-hidden="true" />
@@ -607,7 +717,7 @@ export function EditorIdentitySection({ ctx, data, selectedPokemon, selectedSpec
                           loyalty: Math.min(5, p.loyalty + 1),
                         }))
                       }
-                      aria-label="Aumenta Lealtà"
+                      aria-label={t('team.identity.increaseLoyaltyAria')}
                       className="pr-btn-secondary h-7 w-7 p-0"
                     >
                       <Plus className="h-3 w-3" aria-hidden="true" />
@@ -624,7 +734,7 @@ export function EditorIdentitySection({ ctx, data, selectedPokemon, selectedSpec
                       loyalty: Math.min(5, Math.max(0, nextVal)),
                     })
                   }
-                  ariaLabel="Lealtà"
+                  ariaLabel={t('team.identity.loyaltyAria')}
                 />
               </div>
             </div>
@@ -632,43 +742,48 @@ export function EditorIdentitySection({ ctx, data, selectedPokemon, selectedSpec
             {/* Stati Alterati */}
             <div className="space-y-2 rounded-xl border border-[var(--pr-border)] bg-[var(--pr-surface)] p-3.5">
               <div className="text-xs font-semibold text-[var(--pr-text-muted)]">
-                Stati Alterati
+                {t('team.identity.statusesHeading')}
               </div>
               <div className="flex flex-wrap gap-1.5">
                 {(selectedPokemon.statuses ?? []).length === 0 ? (
                   <span className="text-xs font-medium text-[var(--pr-accent-emerald)]">
-                    In salute
+                    {t('team.identity.healthy')}
                   </span>
                 ) : (
-                  (selectedPokemon.statuses ?? []).map((st, idx) => (
-                    <span
-                      key={`${st.id}-${idx}`}
-                      className="inline-flex items-center gap-1 rounded-md border border-[var(--pr-accent-gold)]/45 bg-[var(--pr-chip-gold-bg)] px-2 py-0.5 text-xs font-medium text-[var(--pr-accent-gold-text)]"
-                    >
-                      <StatusIcon status={st.id} size={13} className="shrink-0" />
-                      <span>{STATUS_LABELS_IT[st.id] ?? st.id}</span>
-                      <button
-                        type="button"
-                        onClick={() =>
-                          updatePokemon(selectedPokemon.instanceId, (p) => ({
-                            ...p,
-                            statuses: (p.statuses ?? []).filter(
-                              (s) => s.id !== st.id,
-                            ),
-                          }))
-                        }
-                        aria-label={`Rimuovi ${STATUS_LABELS_IT[st.id] ?? st.id}`}
-                        className="pr-btn-compact rounded hover:text-[var(--pr-text)]"
+                  (selectedPokemon.statuses ?? []).map((st, idx) => {
+                    const statusLabel = getLocalizedStatusLabel(st.id, lang);
+                    return (
+                      <span
+                        key={`${st.id}-${idx}`}
+                        className="inline-flex items-center gap-1 rounded-md border border-[var(--pr-accent-gold)]/45 bg-[var(--pr-chip-gold-bg)] px-2 py-0.5 text-xs font-medium text-[var(--pr-accent-gold-text)]"
                       >
-                        <X className="h-3 w-3" aria-hidden="true" />
-                      </button>
-                    </span>
-                  ))
+                        <StatusIcon status={st.id} size={13} className="shrink-0" />
+                        <span>{statusLabel}</span>
+                        <button
+                          type="button"
+                          onClick={() =>
+                            updatePokemon(selectedPokemon.instanceId, (p) => ({
+                              ...p,
+                              statuses: (p.statuses ?? []).filter(
+                                (s) => s.id !== st.id,
+                              ),
+                            }))
+                          }
+                          aria-label={t('team.identity.removeStatusAria', {
+                            status: statusLabel,
+                          })}
+                          className="pr-btn-compact rounded hover:text-[var(--pr-text)]"
+                        >
+                          <X className="h-3 w-3" aria-hidden="true" />
+                        </button>
+                      </span>
+                    );
+                  })
                 )}
               </div>
               <div className="flex items-center gap-1.5 pt-1">
                 <label htmlFor="sheet-status-select" className="sr-only">
-                  Aggiungi stato alterato
+                  {t('team.identity.addStatusLabel')}
                 </label>
                 <select
                   id="sheet-status-select"
@@ -680,7 +795,7 @@ export function EditorIdentitySection({ ctx, data, selectedPokemon, selectedSpec
                 >
                   {STATUS_LIST.map((s) => (
                     <option key={s} value={s}>
-                      {STATUS_LABELS_IT[s]}
+                      {getLocalizedStatusLabel(s, lang)}
                     </option>
                   ))}
                 </select>
@@ -689,7 +804,7 @@ export function EditorIdentitySection({ ctx, data, selectedPokemon, selectedSpec
                   onClick={handleInflictStatus}
                   className="pr-btn-secondary px-2.5 py-1 text-xs"
                 >
-                  Applica
+                  {t('team.identity.applyStatusButton')}
                 </button>
               </div>
               <StatusMessage
@@ -704,21 +819,39 @@ export function EditorIdentitySection({ ctx, data, selectedPokemon, selectedSpec
           {/* Derived Combat Stats Strip */}
           <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-3 lg:grid-cols-6">
             {[
-              { label: 'Iniziativa Base', value: derived.baseInitiative },
-              { label: 'Difesa', value: derived.baseDefense },
-              { label: 'Dif. Speciale', value: derived.baseSpDefense },
-              { label: 'Pool Schivata', value: `${derived.evasionPool} d6` },
               {
-                label: 'Pool Contrasto',
+                key: 'baseInitiative',
+                label: t('team.identity.stat.baseInitiative'),
+                value: derived.baseInitiative,
+              },
+              {
+                key: 'defense',
+                label: t('team.identity.stat.defense'),
+                value: derived.baseDefense,
+              },
+              {
+                key: 'spDefense',
+                label: t('team.identity.stat.spDefense'),
+                value: derived.baseSpDefense,
+              },
+              {
+                key: 'evasionPool',
+                label: t('team.identity.stat.evasionPool'),
+                value: `${derived.evasionPool} d6`,
+              },
+              {
+                key: 'clashPool',
+                label: t('team.identity.stat.clashPool'),
                 value: `${derived.clashPhysicalPool}/${derived.clashSpecialPool} d6`,
               },
               {
-                label: 'Limite Mosse',
+                key: 'moveLimit',
+                label: t('team.identity.stat.moveLimit'),
                 value: `${(selectedPokemon.knownMoveIds ?? []).length}/${derived.maxKnownMoves}`,
               },
             ].map((stat) => (
               <div
-                key={stat.label}
+                key={stat.key}
                 className="rounded-lg border border-[var(--pr-border)] bg-[var(--pr-surface)] px-3 py-2"
               >
                 <div className="text-[11px] text-[var(--pr-text-muted)]">{stat.label}</div>

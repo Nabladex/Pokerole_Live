@@ -1,8 +1,19 @@
+import { useMemo } from 'react';
 import { makeCombatantRef } from '../../services/roomHelpers';
 import { AlertTriangle, Archive, RotateCcw, Sparkles, Swords, Trash2, X } from 'lucide-react';
-import { POKEROLE_NATURES_IT, RANK_CONFIGS, getInventoryCount, getRetrainTpCost } from '../../engine';
+import { POKEROLE_NATURES_IT, getInventoryCount, getRetrainTpCost } from '../../engine';
 import type { GameData } from '../../hooks/useGameData';
-import { getLocalizedNatureLabel, useI18n } from '../../i18n';
+import {
+  getEnDataOverlay,
+  getItalianFallbackLangProps,
+  getLocalizedAbilityName,
+  getLocalizedItemName,
+  getLocalizedMoveName,
+  getLocalizedNatureLabel,
+  getLocalizedRankLabel,
+  getLocalizedSpeciesName,
+  useI18n,
+} from '../../i18n';
 import { RankIcon } from '../icons';
 import { PokemonSprite } from '../PokemonSprite';
 import { RankBadge } from '../RankBadge';
@@ -21,7 +32,12 @@ interface PokemonEditorPanelProps {
 }
 
 export function PokemonEditorPanel({ ctx, data }: PokemonEditorPanelProps) {
-  const { lang } = useI18n();
+  const { lang, dataOverlayVersion, t } = useI18n();
+  const enOverlay = useMemo(() => {
+    void dataOverlayVersion;
+    return getEnDataOverlay();
+  }, [dataOverlayVersion]);
+  const italianFallbackProps = getItalianFallbackLangProps(lang);
   const {
     derived,
     effectiveMasterRankCeilingOverride,
@@ -66,6 +82,11 @@ export function PokemonEditorPanel({ ctx, data }: PokemonEditorPanelProps) {
     wouldExceedTrainerRank,
   } = ctx;
 
+  const trainerRankLabel = getLocalizedRankLabel(trainer.rank ?? 'starter', lang);
+  const retrainTpCost = selectedPokemon
+    ? getRetrainTpCost(selectedPokemon.rank)
+    : 0;
+
   return (
     <>
       {/* Detailed Sheet */}
@@ -76,7 +97,9 @@ export function PokemonEditorPanel({ ctx, data }: PokemonEditorPanelProps) {
         derived &&
         spending && (
         <section
-          aria-label={`Scheda di ${selectedPokemon.nickname}`}
+          aria-label={t('team.editor.sectionAria', {
+            name: selectedPokemon.nickname,
+          })}
           className="pr-pokedex-chassis overflow-hidden"
         >
           <div className="flex flex-wrap items-center justify-between gap-2 px-4 py-2.5">
@@ -87,7 +110,9 @@ export function PokemonEditorPanel({ ctx, data }: PokemonEditorPanelProps) {
               <span className="h-2.5 w-2.5 rounded-full border border-black/25 bg-[#4ADE80]" />
             </div>
             <span className="font-display text-[11px] font-extrabold uppercase tracking-[0.14em] text-[#F9EAC7]">
-              Scheda Pokémon — {selectedPokemon.nickname}
+              {t('team.editor.chassisTitle', {
+                name: selectedPokemon.nickname,
+              })}
             </span>
           </div>
           <div className="m-1.5 mt-0 space-y-5 rounded-xl border border-[var(--pr-border-strong)] bg-[var(--pr-surface)] p-4 text-[var(--pr-text)] sm:m-2 sm:mt-0 sm:p-5">
@@ -100,20 +125,39 @@ export function PokemonEditorPanel({ ctx, data }: PokemonEditorPanelProps) {
                 <div className="flex items-center gap-2 font-semibold text-[var(--pr-accent-emerald-text)]">
                   <RankIcon rank={rankUpBanner.newRank} size={18} />
                   <span>
-                    Passaggio di Rango completato:{' '}
-                    {(RANK_CONFIGS[rankUpBanner.previousRank] ?? RANK_CONFIGS.starter).nameIt} →{' '}
-                    {(RANK_CONFIGS[rankUpBanner.newRank] ?? RANK_CONFIGS.starter).nameIt}!
+                    {t('team.editor.rankUpTitle', {
+                      previous: getLocalizedRankLabel(
+                        rankUpBanner.previousRank ?? 'starter',
+                        lang,
+                      ),
+                      next: getLocalizedRankLabel(
+                        rankUpBanner.newRank ?? 'starter',
+                        lang,
+                      ),
+                    })}
                   </span>
                 </div>
                 <p className="text-xs text-[var(--pr-text-muted)]">
-                  Sbloccati: +{rankUpBanner.gainedAttributePoints} Punti
-                  Attributo, +{rankUpBanner.gainedSocialPoints} Punti Sociali, +
-                  {rankUpBanner.gainedSkillPoints} Punti Abilità (Limite Abilità{' '}
-                  {rankUpBanner.newSkillLimit}).
+                  {t('team.editor.rankUpUnlocked', {
+                    attr: rankUpBanner.gainedAttributePoints,
+                    social: rankUpBanner.gainedSocialPoints,
+                    skill: rankUpBanner.gainedSkillPoints,
+                    limit: rankUpBanner.newSkillLimit,
+                  })}
                   {rankUpBanner.newlyUnlockedMoveIds.length > 0 &&
-                    ` Nuove mosse disponibili: ${rankUpBanner.newlyUnlockedMoveIds
-                      .map((id) => data.movesMap[id]?.nameIt ?? id)
-                      .join(', ')}.`}
+                    ` ${t('team.editor.rankUpNewMoves', {
+                      moves: rankUpBanner.newlyUnlockedMoveIds
+                        .map((id) =>
+                          data.movesMap[id]
+                            ? getLocalizedMoveName(
+                                data.movesMap[id],
+                                lang,
+                                enOverlay,
+                              )
+                            : id,
+                        )
+                        .join(', '),
+                    })}`}
                 </p>
               </div>
               <div className="flex items-center gap-2">
@@ -123,13 +167,13 @@ export function PokemonEditorPanel({ ctx, data }: PokemonEditorPanelProps) {
                     onClick={handleOpenMovesModal}
                     className="rounded-lg border border-[var(--pr-accent-emerald)]/50 bg-[var(--pr-chip-emerald-bg)] px-3 py-1.5 text-xs font-semibold text-[var(--pr-accent-emerald-text)] hover:bg-[var(--pr-accent-emerald)]/25"
                   >
-                    Scegli Nuove Mosse
+                    {t('team.editor.chooseNewMoves')}
                   </button>
                 )}
                 <button
                   type="button"
                   onClick={() => setRankUpBanner(null)}
-                  aria-label="Chiudi notifica Rank Up"
+                  aria-label={t('team.editor.closeRankUpNoticeAria')}
                   className="pr-btn-compact rounded-md p-1 text-[var(--pr-text-muted)] hover:bg-[var(--pr-accent-emerald)]/15"
                 >
                   <X className="h-4 w-4" aria-hidden="true" />
@@ -152,8 +196,14 @@ export function PokemonEditorPanel({ ctx, data }: PokemonEditorPanelProps) {
                     htmlFor="pkmn-nickname"
                     className="mb-1 block text-xs font-medium text-[var(--pr-text-muted)]"
                   >
-                    Soprannome ({selectedSpecies.name} #
-                    {String(selectedSpecies.dexNumber).padStart(3, '0')})
+                    {t('team.editor.nicknameLabel', {
+                      species: getLocalizedSpeciesName(
+                        selectedSpecies,
+                        lang,
+                        enOverlay,
+                      ),
+                      dex: String(selectedSpecies.dexNumber).padStart(3, '0'),
+                    })}
                   </label>
                   <input
                     id="pkmn-nickname"
@@ -173,7 +223,7 @@ export function PokemonEditorPanel({ ctx, data }: PokemonEditorPanelProps) {
                   htmlFor="pkmn-ability"
                   className="mb-1 block text-xs font-medium text-[var(--pr-text-muted)]"
                 >
-                  Abilità
+                  {t('team.editor.abilityLabel')}
                 </label>
                 <select
                   id="pkmn-ability"
@@ -187,7 +237,13 @@ export function PokemonEditorPanel({ ctx, data }: PokemonEditorPanelProps) {
                 >
                   {selectedSpecies.abilities.map((abId) => (
                     <option key={abId} value={abId}>
-                      {data.abilitiesMap[abId]?.nameIt ?? abId}
+                      {data.abilitiesMap[abId]
+                        ? getLocalizedAbilityName(
+                            data.abilitiesMap[abId],
+                            lang,
+                            enOverlay,
+                          )
+                        : abId}
                     </option>
                   ))}
                 </select>
@@ -198,7 +254,7 @@ export function PokemonEditorPanel({ ctx, data }: PokemonEditorPanelProps) {
                   htmlFor="pkmn-nature"
                   className="mb-1 block text-xs font-medium text-[var(--pr-text-muted)]"
                 >
-                  Natura
+                  {t('team.editor.natureLabel')}
                 </label>
                 <select
                   id="pkmn-nature"
@@ -219,22 +275,26 @@ export function PokemonEditorPanel({ ctx, data }: PokemonEditorPanelProps) {
               </div>
 
               <div className="flex flex-wrap items-center gap-2 self-end pb-1">
-                {selectedSpecies.types.map((t) => (
-                  <TypeBadge key={t} type={t} typeChart={data.typeChart} />
+                {selectedSpecies.types.map((typeKey) => (
+                  <TypeBadge
+                    key={typeKey}
+                    type={typeKey}
+                    typeChart={data.typeChart}
+                  />
                 ))}
                 <RankBadge rank={selectedPokemon.rank} showTier />
                 {selectedPokemon.canGigamax && (
                   <span
-                    title="Fattore Gigamax attivo"
+                    title={t('team.editor.gigamaxTitle')}
                     className="inline-flex items-center rounded-md border border-[var(--pr-accent-crimson)]/50 bg-[var(--pr-accent-crimson)]/15 px-2 py-0.5 text-xs font-extrabold tracking-wider text-[var(--pr-accent-crimson-text)]"
                   >
-                    G-MAX
+                    {t('team.editor.gigamaxBadge')}
                   </span>
                 )}
                 {selectedEvolutionReadiness?.isReady && (
                   <span className="inline-flex items-center gap-1 rounded-md border border-[var(--pr-accent-violet)]/50 bg-[var(--pr-chip-violet-bg)] px-2 py-0.5 text-xs font-bold text-[var(--pr-accent-violet-text)]">
                     <Sparkles className="h-3 w-3" aria-hidden="true" />
-                    Pronto ad evolversi
+                    {t('team.editor.readyToEvolve')}
                   </span>
                 )}
               </div>
@@ -251,17 +311,24 @@ export function PokemonEditorPanel({ ctx, data }: PokemonEditorPanelProps) {
                       onChange={(e) => setSpendTpOnRankUp(e.target.checked)}
                       className="h-4 w-4 rounded accent-[var(--pr-accent-gold)]"
                     />
-                    <span>Scala PA ({nextRankConfig.rankUpTpCost})</span>
+                    <span>
+                      {t('team.editor.spendTp', {
+                        cost: nextRankConfig.rankUpTpCost,
+                      })}
+                    </span>
                   </label>
                   {wouldExceedTrainerRank && (
                     <span
-                      title={`Corebook pag. 31 / 111: il Rango massimo allenabile è quello dell'Allenatore (${(RANK_CONFIGS[trainer.rank] ?? RANK_CONFIGS.starter).nameIt}).`}
+                      title={t('team.editor.exceedsTrainerRankTitle', {
+                        rank: trainerRankLabel,
+                      })}
                       className="inline-flex items-center gap-1 rounded-md border border-[var(--pr-accent-gold)]/50 bg-[var(--pr-chip-gold-bg)] px-2 py-1 text-[11px] font-semibold text-[var(--pr-accent-gold-text)]"
                     >
                       <AlertTriangle className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
                       <span>
-                        Oltre Rango Allenatore (
-                        {(RANK_CONFIGS[trainer.rank] ?? RANK_CONFIGS.starter).nameIt})
+                        {t('team.editor.exceedsTrainerRankBadge', {
+                          rank: trainerRankLabel,
+                        })}
                       </span>
                     </span>
                   )}
@@ -275,7 +342,7 @@ export function PokemonEditorPanel({ ctx, data }: PokemonEditorPanelProps) {
                         }
                         className="h-4 w-4 rounded accent-[var(--pr-accent-gold)]"
                       />
-                      <span>Override Master</span>
+                      <span>{t('team.editor.masterOverride')}</span>
                     </label>
                   )}
                   <button
@@ -288,13 +355,19 @@ export function PokemonEditorPanel({ ctx, data }: PokemonEditorPanelProps) {
                     }
                     title={
                       wouldExceedTrainerRank && !effectiveMasterRankCeilingOverride
-                        ? `Promozione oltre il Rango Allenatore (${(RANK_CONFIGS[trainer.rank] ?? RANK_CONFIGS.starter).nameIt}): richiede Override Master.`
+                        ? t('team.editor.rankUpBlockedTitle', {
+                            rank: trainerRankLabel,
+                          })
                         : undefined
                     }
                     className="inline-flex items-center gap-1.5 rounded-lg bg-[var(--pr-accent-gold)] px-3.5 py-2 text-xs font-bold text-[var(--pr-on-gold)] transition-opacity hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-45"
                   >
                     <RankIcon rank={nextRankConfig.id} size={15} />
-                    <span>Sali a {nextRankConfig.nameIt}</span>
+                    <span>
+                      {t('team.editor.rankUpButton', {
+                        rank: getLocalizedRankLabel(nextRankConfig.id, lang),
+                      })}
+                    </span>
                   </button>
                 </div>
               )}
@@ -305,22 +378,19 @@ export function PokemonEditorPanel({ ctx, data }: PokemonEditorPanelProps) {
                 className="inline-flex items-center gap-1.5 rounded-lg border border-[var(--pr-accent-violet)]/50 bg-[var(--pr-accent-violet)]/15 px-3 py-2 text-xs font-semibold text-[var(--pr-accent-violet-text)] transition-colors hover:bg-[var(--pr-accent-violet)]/25"
               >
                 <Sparkles className="h-3.5 w-3.5" aria-hidden="true" />
-                <span>Evolvi</span>
+                <span>{t('team.editor.evolveButton')}</span>
               </button>
 
               <button
                 type="button"
                 onClick={() => handleRetrain(true)}
-                disabled={
-                  selectedPokemon.trainingPoints <
-                  getRetrainTpCost(selectedPokemon.rank)
-                }
-                title={`Riallena (pag. 116): resetta i punti spesi di Rango per ${getRetrainTpCost(selectedPokemon.rank)} PA`}
+                disabled={selectedPokemon.trainingPoints < retrainTpCost}
+                title={t('team.editor.retrainTitle', { cost: retrainTpCost })}
                 className="inline-flex items-center gap-1.5 rounded-lg border border-[var(--pr-accent-sky)]/45 bg-[var(--pr-chip-sky-bg)] px-3 py-2 text-xs font-semibold text-[var(--pr-accent-sky-text)] transition-colors hover:bg-[var(--pr-accent-sky)]/22 disabled:cursor-not-allowed disabled:opacity-40"
               >
                 <RotateCcw className="h-3.5 w-3.5" aria-hidden="true" />
                 <span>
-                  Riallena ({getRetrainTpCost(selectedPokemon.rank)} PA)
+                  {t('team.editor.retrainButton', { cost: retrainTpCost })}
                 </span>
               </button>
 
@@ -329,7 +399,7 @@ export function PokemonEditorPanel({ ctx, data }: PokemonEditorPanelProps) {
                 disabled={isArenaIdleForLivePlayer}
                 title={
                   isArenaIdleForLivePlayer
-                    ? 'Attendi che il Master avvii una battaglia'
+                    ? t('team.editor.waitMasterBattleTitle')
                     : undefined
                 }
                 onClick={() => {
@@ -345,7 +415,7 @@ export function PokemonEditorPanel({ ctx, data }: PokemonEditorPanelProps) {
                 className="pr-btn-secondary px-3.5 py-2 text-xs disabled:cursor-not-allowed disabled:opacity-45"
               >
                 <Swords className="h-4 w-4 text-[var(--pr-accent-crimson-text)]" aria-hidden="true" />
-                <span>Invia in Arena</span>
+                <span>{t('team.editor.sendToArena')}</span>
               </button>
 
               <div className="flex flex-col items-start gap-0.5">
@@ -354,10 +424,10 @@ export function PokemonEditorPanel({ ctx, data }: PokemonEditorPanelProps) {
                   disabled={team.length <= 1 || isSelectedInArena || pcBoxBusy}
                   title={
                     isSelectedInArena
-                      ? 'In campo in Arena'
+                      ? t('team.editor.inArenaField')
                       : team.length <= 1
-                        ? 'Devi mantenere almeno 1 Pokémon in squadra'
-                        : 'Deposita nel Box PC'
+                        ? t('team.editor.keepOneInTeamTitle')
+                        : t('team.editor.depositBoxTitle')
                   }
                   onClick={() =>
                     void handleDepositToBox(
@@ -368,11 +438,11 @@ export function PokemonEditorPanel({ ctx, data }: PokemonEditorPanelProps) {
                   className="pr-btn-secondary px-2.5 py-2 text-xs"
                 >
                   <Archive className="h-3.5 w-3.5 text-[var(--pr-text-muted)]" aria-hidden="true" />
-                  <span>Deposita nel Box</span>
+                  <span>{t('team.editor.depositBoxButton')}</span>
                 </button>
                 {isSelectedInArena && (
                   <span className="text-[10px] font-semibold text-[var(--pr-accent-gold)]">
-                    In campo in Arena
+                    {t('team.editor.inArenaField')}
                   </span>
                 )}
               </div>
@@ -383,15 +453,21 @@ export function PokemonEditorPanel({ ctx, data }: PokemonEditorPanelProps) {
                 onClick={handleDeleteSelectedPokemon}
                 title={
                   isSelectedInArena
-                    ? 'Impossibile rimuovere un Pokémon attualmente in campo in Arena'
+                    ? t('team.editor.removeBlockedInArenaTitle')
                     : isDeleteArmed
-                      ? 'Clicca di nuovo entro 5 secondi per confermare la rimozione'
-                      : `Rimuovi ${selectedPokemon.nickname} dalla squadra`
+                      ? t('team.editor.removeConfirmTitle')
+                      : t('team.editor.removePokemonTitle', {
+                          name: selectedPokemon.nickname,
+                        })
                 }
                 aria-label={
                   isDeleteArmed
-                    ? `Conferma rimozione di ${selectedPokemon.nickname} dalla squadra`
-                    : `Rimuovi ${selectedPokemon.nickname} dalla squadra`
+                    ? t('team.editor.removePokemonConfirmAria', {
+                        name: selectedPokemon.nickname,
+                      })
+                    : t('team.editor.removePokemonTitle', {
+                        name: selectedPokemon.nickname,
+                      })
                 }
                 className={
                   isDeleteArmed
@@ -400,7 +476,7 @@ export function PokemonEditorPanel({ ctx, data }: PokemonEditorPanelProps) {
                 }
               >
                 <Trash2 className="h-4 w-4" aria-hidden="true" />
-                {isDeleteArmed && <span>Conferma?</span>}
+                {isDeleteArmed && <span>{t('team.editor.confirmShort')}</span>}
               </button>
             </div>
           </div>
@@ -410,9 +486,12 @@ export function PokemonEditorPanel({ ctx, data }: PokemonEditorPanelProps) {
               <div className="space-y-0.5">
                 <div className="flex items-center gap-1.5 font-bold text-[var(--pr-accent-violet-text)]">
                   <Sparkles className="h-3.5 w-3.5" aria-hidden="true" />
-                  <span>Pronto ad evolversi</span>
+                  <span>{t('team.editor.readyToEvolve')}</span>
                 </div>
-                <p className="text-[var(--pr-text-muted)]">
+                <p
+                  {...italianFallbackProps}
+                  className="text-[var(--pr-text-muted)]"
+                >
                   {selectedEvolutionReadiness.summaryIt}
                 </p>
               </div>
@@ -430,8 +509,13 @@ export function PokemonEditorPanel({ ctx, data }: PokemonEditorPanelProps) {
                   )
                   .map((opt) => {
                     const stoneId = opt.requiredStoneItemId!;
-                    const stoneName =
-                      data.itemsMap[stoneId]?.nameIt ?? stoneId;
+                    const stoneName = data.itemsMap[stoneId]
+                      ? getLocalizedItemName(
+                          data.itemsMap[stoneId],
+                          lang,
+                          enOverlay,
+                        )
+                      : stoneId;
                     return (
                       <button
                         key={`${opt.targetSpecies.id}-${stoneId}`}
@@ -447,7 +531,14 @@ export function PokemonEditorPanel({ ctx, data }: PokemonEditorPanelProps) {
                       >
                         <Sparkles className="h-3.5 w-3.5" aria-hidden="true" />
                         <span>
-                          Usa {stoneName} → Evolvi in {opt.targetSpecies.name}
+                          {t('team.editor.useStoneEvolve', {
+                            stone: stoneName,
+                            species: getLocalizedSpeciesName(
+                              opt.targetSpecies,
+                              lang,
+                              enOverlay,
+                            ),
+                          })}
                         </span>
                       </button>
                     );
@@ -457,7 +548,7 @@ export function PokemonEditorPanel({ ctx, data }: PokemonEditorPanelProps) {
                   onClick={handleOpenEvolveModal}
                   className="inline-flex min-h-9 items-center gap-1 rounded-lg border border-[var(--pr-accent-violet)]/50 bg-[var(--pr-chip-violet-bg)] px-3 py-1.5 text-xs font-semibold text-[var(--pr-accent-violet-text)] hover:bg-[var(--pr-accent-violet)]/25"
                 >
-                  Apri Evoluzione
+                  {t('team.editor.openEvolution')}
                 </button>
               </div>
             </div>
@@ -467,8 +558,8 @@ export function PokemonEditorPanel({ ctx, data }: PokemonEditorPanelProps) {
             <div className="flex items-center gap-2 rounded-lg border border-[var(--pr-accent-gold)]/45 bg-[var(--pr-chip-gold-bg)] px-3 py-2 text-xs text-[var(--pr-accent-gold-text)]">
               <AlertTriangle className="h-4 w-4 shrink-0" aria-hidden="true" />
               <span>
-                <strong>Disobbedienza (pag. 29):</strong> questo Pokémon ha un
-                Rango superiore all&apos;Allenatore ({(RANK_CONFIGS[trainer.rank] ?? RANK_CONFIGS.starter).nameIt}).
+                <strong>{t('team.editor.disobedienceLabel')}</strong>{' '}
+                {t('team.editor.disobedienceBody', { rank: trainerRankLabel })}
               </span>
             </div>
           )}
@@ -481,7 +572,7 @@ export function PokemonEditorPanel({ ctx, data }: PokemonEditorPanelProps) {
               <button
                 type="button"
                 onClick={() => setProgressionNotice(null)}
-                aria-label="Chiudi notifica progressione"
+                aria-label={t('team.editor.closeProgressionNoticeAria')}
                 className="pr-btn-compact rounded p-0.5 text-[var(--pr-accent-violet-text)] hover:bg-[var(--pr-accent-violet)]/20"
               >
                 <X className="h-3.5 w-3.5" aria-hidden="true" />
