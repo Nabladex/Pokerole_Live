@@ -7270,6 +7270,27 @@ export function createLiveRoomRuntimeActions(
             reason: MASTER_ONLY_ERROR,
           };
         }
+        if (isRestoringRoomSnapshot) {
+          return { ok: false };
+        }
+        const roomCode = state.roomCode;
+        const expectedSeq = connectionSeq;
+        const expectedEpoch = masterRoomWriteEpoch;
+
+        const isStillValidSession = (): boolean => {
+          if (
+            isRestoringRoomSnapshot ||
+            connectionSeq !== expectedSeq ||
+            masterRoomWriteEpoch !== expectedEpoch
+          ) {
+            return false;
+          }
+          const latestState = get();
+          return (
+            latestState.roomCode === roomCode && latestState.role === 'master'
+          );
+        };
+
         const flushRes = await flushPendingLocalSync(get, set);
         if (!flushRes.ok) {
           return {
@@ -7277,31 +7298,44 @@ export function createLiveRoomRuntimeActions(
             reason: flushRes.errorMessage ?? LOCAL_SYNC_FLUSH_ERROR,
           };
         }
-        try {
-          const res = await patchRoomMapTokenWithSheetTransaction(
-            state.roomCode,
-            mapId,
-            tokenId,
-            tokenPatch,
-            sheetMutation,
-            { role: 'master', playerId: state.playerId },
-          );
-          if (res.ok) {
-            if (get().errorMessage) set({ errorMessage: null });
-            return { ok: true };
-          }
-          const reason =
-            res.reason ?? 'Impossibile aggiornare token e scheda collegata.';
-          set({ errorMessage: reason });
-          return { ok: false, reason };
-        } catch (err) {
-          const msg =
-            err instanceof MapAuthorizationError
-              ? err.message
-              : formatFirestoreError(err);
-          set({ errorMessage: msg });
-          return { ok: false, reason: msg };
+        if (!isStillValidSession()) {
+          return { ok: false };
         }
+
+        return enqueueMasterRoomWrite(
+          async () => {
+            if (!isStillValidSession()) return { ok: false };
+            const currentState = get();
+            try {
+              const res = await patchRoomMapTokenWithSheetTransaction(
+                roomCode,
+                mapId,
+                tokenId,
+                tokenPatch,
+                sheetMutation,
+                { role: 'master', playerId: currentState.playerId },
+              );
+              if (!isStillValidSession()) return { ok: false };
+              if (res.ok) {
+                if (get().errorMessage) set({ errorMessage: null });
+                return { ok: true };
+              }
+              const reason =
+                res.reason ?? 'Impossibile aggiornare token e scheda collegata.';
+              set({ errorMessage: reason });
+              return { ok: false, reason };
+            } catch (err) {
+              if (!isStillValidSession()) return { ok: false };
+              const msg =
+                err instanceof MapAuthorizationError
+                  ? err.message
+                  : formatFirestoreError(err);
+              set({ errorMessage: msg });
+              return { ok: false, reason: msg };
+            }
+          },
+          () => ({ ok: false }),
+        );
       },
 
       upsertRoomMapToken: async (mapId, token) => {

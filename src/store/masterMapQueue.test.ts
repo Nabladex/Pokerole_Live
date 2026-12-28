@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import type { RoomMapAssetDocument, RoomMapScene } from '../types';
+import type { MapToken, RoomMapAssetDocument, RoomMapScene } from '../types';
 import type { RoomDocument } from '../services/roomHelpers/shared';
 
 const firestoreMocks = vi.hoisted(() => ({
@@ -157,6 +157,28 @@ function makeScene(id: string, name: string, imageUrl?: string): RoomMapScene {
     tokens: [],
     hotspots: [],
     updatedAt: 2000,
+  };
+}
+
+function makeLinkedTrainerToken(tokenId: string, playerId: string): MapToken {
+  return {
+    id: tokenId,
+    kind: 'trainer',
+    name: 'Ash',
+    affiliation: 'ally',
+    ownerPlayerId: playerId,
+    ownerName: 'Ash',
+    linkedTrainerPlayerId: playerId,
+    x: 25,
+    y: 25,
+    size: 1,
+    currentHp: 5,
+    maxHp: 5,
+    currentWill: 3,
+    maxWill: 3,
+    movementCells: 6,
+    initiative: 3,
+    statuses: [],
   };
 }
 
@@ -832,5 +854,345 @@ describe('liveRoomRuntime — Master map FIFO write queue', () => {
     expect(
       nextSim.getRoomDoc().mapState!.maps.find((m) => m.id === nextMapId)!.terrain['4_4'],
     ).toBe('water');
+  });
+
+  it('serializes overlapping patchRoomMapTokenWithSheet calls in strict FIFO order with 0 retries and persists token and linked sheet state', async () => {
+    const mapId = baseDoc.mapState!.maps[0].id;
+    const tokenId = 'tok-ash-1';
+    baseDoc.mapState!.maps[0].tokens.push(
+      makeLinkedTrainerToken(tokenId, 'player-1'),
+    );
+    useRoomStore.setState({ roomDoc: structuredClone(baseDoc) });
+
+    const executionOrder: number[] = [];
+    const sim = installOptimisticFirestoreSimulator(roomCode, baseDoc, {
+      txDelayMs: 5,
+      onTxStart: (attemptIndex) => {
+        executionOrder.push(attemptIndex);
+      },
+    });
+
+    const store = useRoomStore.getState();
+    const hpSequence = [4, 3, 2, 1];
+    const results = await Promise.all(
+      hpSequence.map((hp) =>
+        store.patchRoomMapTokenWithSheet(
+          mapId,
+          tokenId,
+          { currentHp: hp, maxHp: 5 },
+          {
+            kind: 'player_trainer',
+            targetPlayerId: 'player-1',
+            trainerPatch: { trainerSheetPatch: { currentHp: hp } },
+          },
+        ),
+      ),
+    );
+
+    expect(results).toEqual([
+      { ok: true },
+      { ok: true },
+      { ok: true },
+      { ok: true },
+    ]);
+    expect(executionOrder).toEqual([1, 2, 3, 4]);
+
+    const stats = sim.getStats();
+    expect(stats.maxConcurrent).toBe(1);
+    expect(stats.attempts).toBe(4);
+    expect(stats.retries).toBe(0);
+
+    const finalDoc = sim.getRoomDoc();
+    const finalToken = finalDoc
+      .mapState!.maps.find((m) => m.id === mapId)!
+      .tokens.find((t) => t.id === tokenId)!;
+    expect(finalToken.currentHp).toBe(1);
+    expect(finalDoc.players['player-1'].trainerSheet?.currentHp).toBe(1);
+    expect(useRoomStore.getState().errorMessage).toBeNull();
+  });
+
+  it('serializes patchRoomMapTokenWithSheet interleaved with other Master map actions in FIFO order with 0 retries', async () => {
+    const mapId = baseDoc.mapState!.maps[0].id;
+    const tokenId = 'tok-ash-interleave';
+    baseDoc.mapState!.maps[0].tokens.push(
+      makeLinkedTrainerToken(tokenId, 'player-1'),
+    );
+    useRoomStore.setState({ roomDoc: structuredClone(baseDoc) });
+
+    const startOrder: string[] = [];
+    const sim = installOptimisticFirestoreSimulator(roomCode, baseDoc, {
+      txDelayMs: 5,
+    });
+    const origRunTx = firestoreMocks.runTransaction.getMockImplementation()!;
+    const labels = [
+      'toggle_terrain_1',
+      'linked_token_patch_1',
+      'patch_fog_cells',
+      'linked_token_patch_2',
+      'toggle_terrain_2',
+    ];
+    let txCounter = 0;
+    firestoreMocks.runTransaction.mockImplementation(
+      async (db: unknown, cb: (tx: unknown) => Promise<unknown>) => {
+        startOrder.push(labels[txCounter++] ?? `extra-${txCounter}`);
+        return origRunTx(db, cb);
+      },
+    );
+
+    const store = useRoomStore.getState();
+    const [t1, p1, f1, p2, t2] = await Promise.all([
+      store.toggleRoomMapTerrainCell(mapId, 1, 1, 'rock'),
+      store.patchRoomMapTokenWithSheet(
+        mapId,
+        tokenId,
+        { currentHp: 3, maxHp: 5 },
+        {
+          kind: 'player_trainer',
+          targetPlayerId: 'player-1',
+          trainerPatch: { trainerSheetPatch: { currentHp: 3 } },
+        },
+      ),
+      patchRoomMapFogCells(mapId, ['0_0'], [], true),
+      store.patchRoomMapTokenWithSheet(
+        mapId,
+        tokenId,
+        { currentHp: 2, maxHp: 5, statuses: ['burn'] },
+        {
+          kind: 'player_trainer',
+          targetPlayerId: 'player-1',
+          trainerPatch: { trainerSheetPatch: { currentHp: 2 } },
+        },
+      ),
+      store.toggleRoomMapTerrainCell(mapId, 2, 1, 'water'),
+    ]);
+
+    expect(t1).toBe(true);
+    expect(p1).toEqual({ ok: true });
+    expect(f1).toBe(true);
+    expect(p2).toEqual({ ok: true });
+    expect(t2).toBe(true);
+    expect(startOrder).toEqual(labels);
+
+    const stats = sim.getStats();
+    expect(stats.maxConcurrent).toBe(1);
+    expect(stats.attempts).toBe(5);
+    expect(stats.retries).toBe(0);
+
+    const finalDoc = sim.getRoomDoc();
+    const finalScene = finalDoc.mapState!.maps.find((m) => m.id === mapId)!;
+    const finalToken = finalScene.tokens.find((t) => t.id === tokenId)!;
+    expect(finalScene.terrain['1_1']).toBe('rock');
+    expect(finalScene.terrain['2_1']).toBe('water');
+    expect(finalScene.fogEnabled).toBe(true);
+    expect(finalScene.fogCells).toContain('0_0');
+    expect(finalToken.currentHp).toBe(2);
+    expect(finalToken.statuses).toEqual(['burn']);
+    expect(finalDoc.players['player-1'].trainerSheet?.currentHp).toBe(2);
+  });
+
+  it('blocks new patchRoomMapTokenWithSheet calls, cancels queued calls, and waits for in-flight linked token writes before restoreRoomFromSnapshotTransaction runs', async () => {
+    const mapId = baseDoc.mapState!.maps[0].id;
+    const tokenId = 'tok-ash-restore';
+    baseDoc.mapState!.maps[0].tokens.push(
+      makeLinkedTrainerToken(tokenId, 'player-1'),
+    );
+    useRoomStore.setState({ roomDoc: structuredClone(baseDoc) });
+
+    const events: string[] = [];
+    const firstTxStarted = createDeferred<void>();
+    const releaseFirstTx = createDeferred<void>();
+
+    let txCount = 0;
+    firestoreMocks.runTransaction.mockImplementation(
+      async (_db: unknown, cb: (tx: unknown) => Promise<unknown>) => {
+        txCount += 1;
+        const currentTx = txCount;
+        if (currentTx === 1) {
+          events.push('linked_tx_1:start');
+          firstTxStarted.resolve();
+          await releaseFirstTx.promise;
+          const result = await cb({
+            get: async (ref: unknown) => {
+              const path = getDocPath(ref);
+              if (path === `rooms/${roomCode}`) {
+                return { exists: () => true, data: () => structuredClone(baseDoc) };
+              }
+              return { exists: () => false, data: () => undefined };
+            },
+            update: vi.fn(),
+            set: vi.fn(),
+            delete: vi.fn(),
+          });
+          events.push('linked_tx_1:end');
+          return result;
+        }
+
+        events.push('restore_tx:start');
+        const result = await cb({
+          get: async (ref: unknown) => {
+            const path = getDocPath(ref);
+            if (path === `rooms/${roomCode}`) {
+              return { exists: () => true, data: () => structuredClone(baseDoc) };
+            }
+            return { exists: () => false, data: () => undefined };
+          },
+          update: vi.fn(),
+          set: vi.fn(),
+          delete: vi.fn(),
+        });
+        events.push('restore_tx:end');
+        return result;
+      },
+    );
+
+    const store = useRoomStore.getState();
+    const makeMutation = (hp: number) =>
+      store.patchRoomMapTokenWithSheet(
+        mapId,
+        tokenId,
+        { currentHp: hp, maxHp: 5 },
+        {
+          kind: 'player_trainer',
+          targetPlayerId: 'player-1',
+          trainerPatch: { trainerSheetPatch: { currentHp: hp } },
+        },
+      );
+
+    const inFlightPromise = makeMutation(4);
+    const queuedPromise1 = makeMutation(3);
+    const queuedPromise2 = makeMutation(2);
+
+    await firstTxStarted.promise;
+
+    const snapshotJson = exportLiveRoomSnapshotJson(baseDoc);
+    const restorePromise = store.restoreRoomFromSnapshot(snapshotJson);
+
+    // Queued linked token writes must be canceled immediately without errorMessage
+    expect(await queuedPromise1).toEqual({ ok: false });
+    expect(await queuedPromise2).toEqual({ ok: false });
+
+    // New linked token writes during restore must be rejected immediately
+    const duringRestoreRes = await makeMutation(1);
+    expect(duringRestoreRes).toEqual({ ok: false });
+
+    // Restore transaction must NOT start while linked_tx_1 is still in flight
+    await Promise.resolve();
+    await Promise.resolve();
+    expect(events).toEqual(['linked_tx_1:start']);
+
+    // Release in-flight linked token write; restore then runs
+    releaseFirstTx.resolve();
+    const [inFlightRes, restoreRes] = await Promise.all([
+      inFlightPromise,
+      restorePromise,
+    ]);
+
+    expect(inFlightRes).toEqual({ ok: false });
+    expect(restoreRes.ok).toBe(true);
+    expect(events).toEqual([
+      'linked_tx_1:start',
+      'linked_tx_1:end',
+      'restore_tx:start',
+      'restore_tx:end',
+    ]);
+    expect(txCount).toBe(2);
+    expect(useRoomStore.getState().errorMessage).toBeNull();
+  });
+
+  it('clears queued patchRoomMapTokenWithSheet calls on room disconnect and prevents stale in-flight errors from mutating the next session', async () => {
+    const mapId = baseDoc.mapState!.maps[0].id;
+    const tokenId = 'tok-ash-disconnect';
+    baseDoc.mapState!.maps[0].tokens.push(
+      makeLinkedTrainerToken(tokenId, 'player-1'),
+    );
+    useRoomStore.setState({ roomDoc: structuredClone(baseDoc) });
+
+    const firstTxStarted = createDeferred<void>();
+    const releaseFirstTx = createDeferred<void>();
+    let txCalls = 0;
+
+    firestoreMocks.runTransaction.mockImplementation(async () => {
+      txCalls += 1;
+      firstTxStarted.resolve();
+      await releaseFirstTx.promise;
+      throw Object.assign(new Error('Stale linked token permission denied'), {
+        code: 'permission-denied',
+      });
+    });
+
+    const store = useRoomStore.getState();
+    const makeMutation = (hp: number) =>
+      store.patchRoomMapTokenWithSheet(
+        mapId,
+        tokenId,
+        { currentHp: hp, maxHp: 5 },
+        {
+          kind: 'player_trainer',
+          targetPlayerId: 'player-1',
+          trainerPatch: { trainerSheetPatch: { currentHp: hp } },
+        },
+      );
+
+    const inFlightPromise = makeMutation(4);
+    const queued1 = makeMutation(3);
+    const queued2 = makeMutation(2);
+
+    await firstTxStarted.promise;
+
+    await store.leaveRoom();
+
+    expect(await Promise.all([queued1, queued2])).toEqual([
+      { ok: false },
+      { ok: false },
+    ]);
+    expect(txCalls).toBe(1);
+
+    // Connect to next room session before stale in-flight transaction rejects
+    const nextRoomCode = 'MAPQ-3003';
+    const nextDoc = makeMasterRoomDoc(nextRoomCode);
+    const nextMapId = nextDoc.mapState!.maps[0].id;
+    nextDoc.mapState!.maps[0].tokens.push(
+      makeLinkedTrainerToken(tokenId, 'player-1'),
+    );
+    useRoomStore.setState({
+      status: 'connected',
+      roomCode: nextRoomCode,
+      role: 'master',
+      playerId: 'master-1',
+      isOnline: true,
+      roomDoc: structuredClone(nextDoc),
+      hasHydratedRemoteSelf: true,
+      errorMessage: null,
+    });
+
+    // Reject stale in-flight transaction — must resolve { ok: false } and NOT pollute errorMessage
+    releaseFirstTx.resolve();
+    expect(await inFlightPromise).toEqual({ ok: false });
+    expect(useRoomStore.getState().errorMessage).toBeNull();
+
+    // Next session's linked token write works normally
+    const nextSim = installOptimisticFirestoreSimulator(nextRoomCode, nextDoc);
+    const nextRes = await useRoomStore
+      .getState()
+      .patchRoomMapTokenWithSheet(
+        nextMapId,
+        tokenId,
+        { currentHp: 3, maxHp: 5 },
+        {
+          kind: 'player_trainer',
+          targetPlayerId: 'player-1',
+          trainerPatch: { trainerSheetPatch: { currentHp: 3 } },
+        },
+      );
+    expect(nextRes).toEqual({ ok: true });
+    expect(
+      nextSim
+        .getRoomDoc()
+        .mapState!.maps.find((m) => m.id === nextMapId)!
+        .tokens.find((t) => t.id === tokenId)!.currentHp,
+    ).toBe(3);
+    expect(
+      nextSim.getRoomDoc().players['player-1'].trainerSheet?.currentHp,
+    ).toBe(3);
   });
 });
