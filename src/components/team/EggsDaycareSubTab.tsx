@@ -19,6 +19,7 @@ import { PokemonSprite } from '../PokemonSprite';
 import { SpeciesPicker } from '../SpeciesPicker';
 import { CheckboxField } from '../ui/CheckboxField';
 import { FormField } from '../ui/FormField';
+import { StatusMessage } from '../ui/StatusMessage';
 import { PHYSICAL_ATTRS, SKILL_GROUPS, clampInt } from './helpers';
 import type { TeamTabCtx } from './useTeamTabController';
 
@@ -635,11 +636,12 @@ export function EggsDaycareSubTab({ ctx, data }: EggsDaycareSubTabProps) {
         </summary>
 
         <div className="space-y-3 p-4">
-          {outOfCombatNotice && (
-            <p className="rounded-xl border border-[var(--pr-accent-emerald)]/45 bg-[var(--pr-chip-emerald-bg)] px-3 py-2 text-xs text-[var(--pr-text)]">
-              {outOfCombatNotice}
-            </p>
-          )}
+          <StatusMessage
+            variant="status"
+            className="rounded-xl border border-[var(--pr-accent-emerald)]/45 bg-[var(--pr-chip-emerald-bg)] px-3 py-2 text-xs text-[var(--pr-text)]"
+          >
+            {outOfCombatNotice}
+          </StatusMessage>
 
           <div className="grid grid-cols-1 gap-3 md:grid-cols-2 xl:grid-cols-4">
             {/* Centro Pokémon 1-clic */}

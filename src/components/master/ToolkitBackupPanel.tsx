@@ -1,5 +1,6 @@
 import { Download, HardDrive, Upload } from 'lucide-react';
 import { FileUploadButton } from '../ui/FileUploadButton';
+import { StatusMessage } from '../ui/StatusMessage';
 import type { MasterTabCtx } from './useMasterTabController';
 
 export type ToolkitBackupPanelProps = Pick<
@@ -90,19 +91,23 @@ export function ToolkitBackupPanel({
               </FileUploadButton>
             </div>
 
-            {snapshotStatusMsg && (
-              <div
-                className={`rounded-lg border px-3 py-2 text-xs font-semibold ${
-                  snapshotStatusMsg.kind === 'ok'
-                    ? 'border-[var(--pr-accent-emerald)]/45 bg-[var(--pr-chip-emerald-bg)] text-[var(--pr-accent-emerald-text)]'
-                    : snapshotStatusMsg.kind === 'warn'
-                      ? 'border-[var(--pr-accent-gold)]/60 bg-[var(--pr-chip-gold-bg)] text-[var(--pr-accent-gold-text)]'
-                      : 'border-[var(--pr-accent-crimson)]/45 bg-[var(--pr-chip-crimson-bg)] text-[var(--pr-accent-crimson-text)]'
-                }`}
-              >
-                {snapshotStatusMsg.text}
-              </div>
-            )}
+            <StatusMessage
+              as="div"
+              variant={snapshotStatusMsg?.kind === 'error' ? 'error' : 'status'}
+              className={
+                snapshotStatusMsg
+                  ? `rounded-lg border px-3 py-2 text-xs font-semibold ${
+                      snapshotStatusMsg.kind === 'ok'
+                        ? 'border-[var(--pr-accent-emerald)]/45 bg-[var(--pr-chip-emerald-bg)] text-[var(--pr-accent-emerald-text)]'
+                        : snapshotStatusMsg.kind === 'warn'
+                          ? 'border-[var(--pr-accent-gold)]/60 bg-[var(--pr-chip-gold-bg)] text-[var(--pr-accent-gold-text)]'
+                          : 'border-[var(--pr-accent-crimson)]/45 bg-[var(--pr-chip-crimson-bg)] text-[var(--pr-accent-crimson-text)]'
+                    }`
+                  : undefined
+              }
+            >
+              {snapshotStatusMsg?.text}
+            </StatusMessage>
 
             {/* Anteprima & Conferma Esplicita Ripristino Snapshot */}
             {pendingSnapshot && (() => {

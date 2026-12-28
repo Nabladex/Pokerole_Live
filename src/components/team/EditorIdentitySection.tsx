@@ -18,6 +18,7 @@ import type { GameData } from '../../hooks/useGameData';
 import type { StatusAilmentId } from '../../types';
 import { HpHeartIcon, StatDots, StatusIcon, WillShieldIcon } from '../icons';
 import { CheckboxField } from '../ui/CheckboxField';
+import { StatusMessage } from '../ui/StatusMessage';
 import { STATUS_LIST, hpFillColor } from './helpers';
 import type { TeamTabCtx } from './useTeamTabController';
 
@@ -691,11 +692,12 @@ export function EditorIdentitySection({ ctx, data, selectedPokemon, selectedSpec
                   Applica
                 </button>
               </div>
-              {statusFeedback && (
-                <p className="text-[11px] text-[var(--pr-accent-gold)]">
-                  {statusFeedback}
-                </p>
-              )}
+              <StatusMessage
+                variant="status"
+                className="text-[11px] text-[var(--pr-accent-gold)]"
+              >
+                {statusFeedback}
+              </StatusMessage>
             </div>
           </div>
 

@@ -4,16 +4,23 @@ import type { MapHotspot, MapToken, NpcTrainer, RoomMapScene } from '../../types
 import appSource from '../../App.tsx?raw';
 import contestViewSource from '../ContestView.tsx?raw';
 import eggsDaycareSource from '../team/EggsDaycareSubTab.tsx?raw';
+import editorIdentitySource from '../team/EditorIdentitySection.tsx?raw';
 import hotspotEditorSource from '../map/HotspotEditorModal.tsx?raw';
+import manageMovesSource from '../team/ManageMovesModal.tsx?raw';
 import mapEditorSource from '../map/MapEditorModal.tsx?raw';
 import mapSidebarSource from '../map/MapSidebar.tsx?raw';
 import mapTabSource from '../MapTab.tsx?raw';
+import masterArenaShellSource from '../arena/MasterArenaShell.tsx?raw';
 import masterInspectorSource from '../MasterPlayerInspectorDialog.tsx?raw';
 import masterTabSource from '../MasterTab.tsx?raw';
 import npcEditorSource from '../master/NpcEditorPanel.tsx?raw';
+import pokemonEditorSource from '../team/PokemonEditorPanel.tsx?raw';
+import skillCheckSource from '../SkillCheckDialog.tsx?raw';
 import toolkitBackupSource from '../master/ToolkitBackupPanel.tsx?raw';
 import navbarSource from '../Navbar.tsx?raw';
 import trainerDialogSource from '../TrainerDialog.tsx?raw';
+import wildHabitatSource from '../master/WildHabitatPanel.tsx?raw';
+import wildManualSource from '../master/WildManualPanel.tsx?raw';
 import { HotspotEditorModal } from '../map/HotspotEditorModal';
 import { MapCanvas } from '../map/MapCanvas';
 import { MapEditorModal } from '../map/MapEditorModal';
@@ -23,6 +30,7 @@ import { CheckboxField } from './CheckboxField';
 import { FileUploadButton } from './FileUploadButton';
 import { FormField } from './FormField';
 import { IconButton } from './IconButton';
+import { StatusMessage } from './StatusMessage';
 import { TabList } from './TabList';
 import { TabPanel } from './TabPanel';
 
@@ -723,5 +731,230 @@ describe('FileUploadButton accessible primitive', () => {
     expect(navbarSource).toContain('tabIndex={-1}');
     expect(navbarSource).toContain('aria-hidden="true"');
     expect(navbarSource).not.toMatch(/type="file"[\s\S]{0,200}className="sr-only"/);
+  });
+});
+
+describe('StatusMessage accessible primitive', () => {
+  it('maps error to role="alert" + aria-live="assertive" and non-error variants to role="status" + aria-live="polite" with aria-atomic="true"', () => {
+    const errorHtml = renderToStaticMarkup(
+      <StatusMessage variant="error" className="text-red-500">
+        Errore caricamento
+      </StatusMessage>,
+    );
+    expect(errorHtml).toBe(
+      '<p role="alert" aria-live="assertive" aria-atomic="true" class="text-red-500">Errore caricamento</p>',
+    );
+
+    for (const variant of ['status', 'success', 'warning', 'info'] as const) {
+      const html = renderToStaticMarkup(
+        <StatusMessage variant={variant} as="span" className="text-xs">
+          Operazione completata
+        </StatusMessage>,
+      );
+      expect(html).toBe(
+        '<span role="status" aria-live="polite" aria-atomic="true" class="text-xs">Operazione completata</span>',
+      );
+    }
+  });
+
+  it('keeps an empty sr-only live region mounted by default and supports keepMounted={false}', () => {
+    const keptHtml = renderToStaticMarkup(
+      <StatusMessage variant="error" className="border p-2">
+        {null}
+      </StatusMessage>,
+    );
+    expect(keptHtml).toBe(
+      '<p role="alert" aria-live="assertive" aria-atomic="true" class="sr-only"></p>',
+    );
+
+    const unmountedHtml = renderToStaticMarkup(
+      <StatusMessage variant="status" keepMounted={false}>
+        {null}
+      </StatusMessage>,
+    );
+    expect(unmountedHtml).toBe('');
+  });
+
+  it('renders action controls outside the aria-atomic="true" live-region span and omits actions when empty', () => {
+    const dismissButton = (
+      <button type="button" aria-label="Chiudi notifica">
+        Chiudi
+      </button>
+    );
+
+    const activeHtml = renderToStaticMarkup(
+      <StatusMessage
+        as="div"
+        variant="status"
+        className="flex items-center justify-between"
+        action={dismissButton}
+      >
+        Rango aggiornato
+      </StatusMessage>,
+    );
+    expect(activeHtml).toBe(
+      '<div class="flex items-center justify-between"><span role="status" aria-live="polite" aria-atomic="true">Rango aggiornato</span><button type="button" aria-label="Chiudi notifica">Chiudi</button></div>',
+    );
+
+    const emptyHtml = renderToStaticMarkup(
+      <StatusMessage
+        as="div"
+        variant="status"
+        className="flex items-center justify-between"
+        action={dismissButton}
+      >
+        {null}
+      </StatusMessage>,
+    );
+    expect(emptyHtml).toBe(
+      '<div class="sr-only"><span role="status" aria-live="polite" aria-atomic="true"></span></div>',
+    );
+    expect(emptyHtml).not.toContain('<button');
+  });
+
+  it('ToolkitBackupPanel exposes role="alert" for error and role="status" for ok/warn snapshot status messages', () => {
+    const baseProps = {
+      handleConfirmRestoreSnapshot: vi.fn(),
+      handleExportRoomSnapshot: vi.fn(),
+      handleSelectSnapshotFile: vi.fn(),
+      isLive: true,
+      pendingSnapshot: null,
+      roomCode: 'AB12CD',
+      setPendingSnapshot: vi.fn(),
+      snapshotExporting: false,
+      snapshotRestoring: false,
+    };
+
+    const okHtml = renderToStaticMarkup(
+      <ToolkitBackupPanel
+        {...baseProps}
+        snapshotStatusMsg={{ kind: 'ok', text: 'Snapshot esportato' }}
+      />,
+    );
+    expect(okHtml).toContain(
+      'role="status" aria-live="polite" aria-atomic="true"',
+    );
+    expect(okHtml).toContain('Snapshot esportato');
+
+    const warnHtml = renderToStaticMarkup(
+      <ToolkitBackupPanel
+        {...baseProps}
+        snapshotStatusMsg={{ kind: 'warn', text: 'Attenzione versione' }}
+      />,
+    );
+    expect(warnHtml).toContain(
+      'role="status" aria-live="polite" aria-atomic="true"',
+    );
+    expect(warnHtml).toContain('Attenzione versione');
+
+    const errHtml = renderToStaticMarkup(
+      <ToolkitBackupPanel
+        {...baseProps}
+        snapshotStatusMsg={{ kind: 'error', text: 'File JSON non valido' }}
+      />,
+    );
+    expect(errHtml).toContain(
+      'role="alert" aria-live="assertive" aria-atomic="true"',
+    );
+    expect(errHtml).toContain('File JSON non valido');
+
+    const emptyHtml = renderToStaticMarkup(
+      <ToolkitBackupPanel {...baseProps} snapshotStatusMsg={null} />,
+    );
+    expect(emptyHtml).toContain(
+      '<div role="status" aria-live="polite" aria-atomic="true" class="sr-only"></div>',
+    );
+  });
+
+  it('adopts StatusMessage across all 12 audited dynamic feedback sites without plain fallback elements', () => {
+    const auditedSites: Array<{
+      name: string;
+      source: string;
+      expectedSnippet: RegExp;
+      forbiddenPlainElement: RegExp;
+    }> = [
+      {
+        name: 'TrainerDialog (avatarError)',
+        source: trainerDialogSource,
+        expectedSnippet: /<StatusMessage[\s\S]{0,200}variant="error"[\s\S]{0,200}\{avatarError\}/,
+        forbiddenPlainElement: /\{avatarError && \(\s*<p\b/,
+      },
+      {
+        name: 'MapEditorModal (uploadError)',
+        source: mapEditorSource,
+        expectedSnippet: /<StatusMessage[\s\S]{0,250}variant="error"[\s\S]{0,250}\{uploadError\}/,
+        forbiddenPlainElement: /\{uploadError && \(\s*<p\b/,
+      },
+      {
+        name: 'NpcEditorPanel (avatarError)',
+        source: npcEditorSource,
+        expectedSnippet: /<StatusMessage[\s\S]{0,200}variant="error"[\s\S]{0,200}\{avatarError\}/,
+        forbiddenPlainElement: /\{avatarError && \(\s*<p\b/,
+      },
+      {
+        name: 'ManageMovesModal (overcomeError)',
+        source: manageMovesSource,
+        expectedSnippet: /<StatusMessage[\s\S]{0,250}variant="error"[\s\S]{0,250}\{overcomeError\}/,
+        forbiddenPlainElement: /\{overcomeError && \(\s*<p\b/,
+      },
+      {
+        name: 'MasterArenaShell (roomErrorMessage)',
+        source: masterArenaShellSource,
+        expectedSnippet: /<StatusMessage[\s\S]{0,160}as="span"[\s\S]{0,120}variant="error"[\s\S]{0,160}roomErrorMessage/,
+        forbiddenPlainElement: /\{roomErrorMessage && \(\s*<span\b/,
+      },
+      {
+        name: 'ToolkitBackupPanel (snapshotStatusMsg)',
+        source: toolkitBackupSource,
+        expectedSnippet: /<StatusMessage[\s\S]{0,160}as="div"[\s\S]{0,160}snapshotStatusMsg\?\.kind === 'error' \? 'error' : 'status'/,
+        forbiddenPlainElement: /\{snapshotStatusMsg && \(\s*<div\b/,
+      },
+      {
+        name: 'SkillCheckDialog (extendedFeedback)',
+        source: skillCheckSource,
+        expectedSnippet: /<StatusMessage[\s\S]{0,160}as="span"[\s\S]{0,120}variant="status"[\s\S]{0,160}\{extendedFeedback\}/,
+        forbiddenPlainElement: /\{extendedFeedback && \(\s*<span\b/,
+      },
+      {
+        name: 'WildHabitatPanel (savedNotice)',
+        source: wildHabitatSource,
+        expectedSnippet: /<StatusMessage[\s\S]{0,200}variant="status"[\s\S]{0,200}\{savedNotice\}/,
+        forbiddenPlainElement: /\{savedNotice && \(\s*<p\b/,
+      },
+      {
+        name: 'WildManualPanel (savedNotice)',
+        source: wildManualSource,
+        expectedSnippet: /<StatusMessage[\s\S]{0,200}variant="status"[\s\S]{0,200}\{savedNotice\}/,
+        forbiddenPlainElement: /\{savedNotice && \(\s*<p\b/,
+      },
+      {
+        name: 'EditorIdentitySection (statusFeedback)',
+        source: editorIdentitySource,
+        expectedSnippet: /<StatusMessage[\s\S]{0,200}variant="status"[\s\S]{0,200}\{statusFeedback\}/,
+        forbiddenPlainElement: /\{statusFeedback && \(\s*<p\b/,
+      },
+      {
+        name: 'EggsDaycareSubTab (outOfCombatNotice)',
+        source: eggsDaycareSource,
+        expectedSnippet: /<StatusMessage[\s\S]{0,250}variant="status"[\s\S]{0,250}\{outOfCombatNotice\}/,
+        forbiddenPlainElement: /\{outOfCombatNotice && \(\s*<p\b/,
+      },
+      {
+        name: 'PokemonEditorPanel (progressionNotice)',
+        source: pokemonEditorSource,
+        expectedSnippet: /<StatusMessage[\s\S]{0,200}as="div"[\s\S]{0,120}variant="status"[\s\S]{0,550}action=\{[\s\S]{0,550}\{progressionNotice\}/,
+        forbiddenPlainElement: /\{progressionNotice && \(\s*<div\b/,
+      },
+    ];
+
+    for (const site of auditedSites) {
+      expect(site.source, `${site.name} should use StatusMessage`).toMatch(
+        site.expectedSnippet,
+      );
+      expect(
+        site.source,
+        `${site.name} should not render a plain unroled fallback element`,
+      ).not.toMatch(site.forbiddenPlainElement);
+    }
   });
 });

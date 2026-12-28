@@ -16,6 +16,7 @@ import { PokemonSprite } from '../PokemonSprite';
 import { RankBadge } from '../RankBadge';
 import { TypeBadge } from '../TypeBadge';
 import { HpHeartIcon, PokeballIcon, WillShieldIcon } from '../icons';
+import { StatusMessage } from '../ui/StatusMessage';
 import { BookmarkPlus, RefreshCw, SlidersHorizontal, Swords } from 'lucide-react';
 import type { MasterTabCtx } from './useMasterTabController';
 
@@ -270,11 +271,12 @@ export function WildHabitatPanel({
                 </div>
               </div>
 
-              {savedNotice && (
-                <p className="text-[11px] font-medium text-[var(--pr-accent-emerald)]">
-                  {savedNotice}
-                </p>
-              )}
+              <StatusMessage
+                variant="status"
+                className="text-[11px] font-medium text-[var(--pr-accent-emerald)]"
+              >
+                {savedNotice}
+              </StatusMessage>
             </section>
           )}
 

@@ -28,6 +28,7 @@ import type {
 import { CheckboxField } from '../ui/CheckboxField';
 import { FileUploadButton } from '../ui/FileUploadButton';
 import { FormField } from '../ui/FormField';
+import { StatusMessage } from '../ui/StatusMessage';
 import { useModalDialog } from '../ui/useModalDialog';
 import { MapToggleButton } from './MapToggleButton';
 
@@ -567,11 +568,12 @@ export function MapEditorModal({
                 </div>
               )}
 
-              {uploadError && (
-                <p className="rounded-lg border border-[var(--pr-accent-crimson)]/40 bg-[var(--pr-accent-crimson)]/10 px-2.5 py-1.5 text-[11px] font-semibold text-[var(--pr-accent-crimson-text)]">
-                  {uploadError}
-                </p>
-              )}
+              <StatusMessage
+                variant="error"
+                className="rounded-lg border border-[var(--pr-accent-crimson)]/40 bg-[var(--pr-accent-crimson)]/10 px-2.5 py-1.5 text-[11px] font-semibold text-[var(--pr-accent-crimson-text)]"
+              >
+                {uploadError}
+              </StatusMessage>
             </div>
           )}
         </div>

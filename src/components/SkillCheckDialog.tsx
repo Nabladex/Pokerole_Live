@@ -1,5 +1,6 @@
 import { useId, useMemo, useRef, useState } from 'react';
 import { CheckboxField } from './ui/CheckboxField';
+import { StatusMessage } from './ui/StatusMessage';
 import { useModalDialog } from './ui/useModalDialog';
 import {
   AlertTriangle,
@@ -2914,11 +2915,13 @@ export function SkillCheckDialog({
                         </span>
                       </button>
                     )}
-                    {extendedFeedback && (
-                      <span className="text-[11px] font-semibold text-[var(--pr-accent-emerald)]">
-                        {extendedFeedback}
-                      </span>
-                    )}
+                    <StatusMessage
+                      as="span"
+                      variant="status"
+                      className="text-[11px] font-semibold text-[var(--pr-accent-emerald)]"
+                    >
+                      {extendedFeedback}
+                    </StatusMessage>
                   </div>
                 )}
               </div>

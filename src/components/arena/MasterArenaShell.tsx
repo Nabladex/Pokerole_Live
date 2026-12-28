@@ -13,6 +13,7 @@ import { resolveArenaTurnBannerState } from '../../engine';
 import { useRovingTablist } from '../../hooks/useRovingTablist';
 import { useI18n, type TranslationKey } from '../../i18n';
 import type { PendingReactionPrompt, WeatherId } from '../../types';
+import { StatusMessage } from '../ui/StatusMessage';
 import { ArenaBattleHud, ArenaCombatLogSection } from './ArenaBattleHud';
 import { ArenaMasterBanners } from './ArenaMasterBanners';
 import { ArenaReactionsAndPivot } from './ArenaReactionsAndPivot';
@@ -1645,11 +1646,13 @@ export function MasterArenaShell({ data }: ArenaTabProps) {
                 <Users className="h-3 w-3" aria-hidden="true" />
                 {Object.keys(roomPlayers ?? {}).length}
               </span>
-              {roomErrorMessage && (
-                <span className="font-bold text-[#FCA5A5]">
-                  • {roomErrorMessage}
-                </span>
-              )}
+              <StatusMessage
+                as="span"
+                variant="error"
+                className="font-bold text-[#FCA5A5]"
+              >
+                {roomErrorMessage ? `• ${roomErrorMessage}` : null}
+              </StatusMessage>
             </span>
           )}
         </div>
