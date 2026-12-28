@@ -870,16 +870,6 @@ export const Navbar = memo(function Navbar({ data, onOpenSkillCheck }: NavbarPro
                 </option>
               </select>
             </div>
-
-            {/* Mobile Live Room trigger */}
-            <button
-              type="button"
-              onClick={() => setRoomOpen(true)}
-              className="inline-flex min-h-7 items-center gap-1 rounded-md border border-white/12 bg-[#3C3C3B] px-2 py-0.5 text-[11px] font-semibold text-[#F1F1F3] sm:hidden"
-            >
-              <Radio className="h-3 w-3 shrink-0 text-[#4ADE80]" aria-hidden="true" />
-              <span>{isRoomLive && roomCode ? roomCode : t('nav.liveShort')}</span>
-            </button>
           </div>
 
           <div className="flex flex-wrap items-center gap-1.5">
