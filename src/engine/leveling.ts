@@ -755,6 +755,7 @@ interface PokedexEvolutionIndex {
   nonMegaNameEntries: PokedexNameEntry[];
   candidatesBySpecies: WeakMap<PokemonSpecies, PokemonSpecies[]>;
   targetsBySpecies: WeakMap<PokemonSpecies, PokemonSpecies[]>;
+  directPreEvolutionsByTargetId: Map<string, PokemonSpecies[]> | null;
 }
 
 const pokedexEvolutionIndexCache = new WeakMap<
@@ -802,6 +803,7 @@ function getPokedexEvolutionIndex(
     nonMegaNameEntries,
     candidatesBySpecies: new WeakMap(),
     targetsBySpecies: new WeakMap(),
+    directPreEvolutionsByTargetId: null,
   };
   pokedexEvolutionIndexCache.set(pokedex, index);
   return index;
@@ -1673,6 +1675,92 @@ function getRegionalFormSuffix(speciesId: string): string | null {
   return null;
 }
 
+function getDirectPreEvolutionsIndex(
+  pokedex: PokemonSpecies[],
+  index: PokedexEvolutionIndex,
+): Map<string, PokemonSpecies[]> {
+  if (index.directPreEvolutionsByTargetId) {
+    return index.directPreEvolutionsByTargetId;
+  }
+
+  const reverseIndex = new Map<string, PokemonSpecies[]>();
+  const seenSpIds = new Set<string>();
+
+  for (const sp of pokedex) {
+    if (seenSpIds.has(sp.id) || isMegaFormSpecies(sp)) continue;
+    seenSpIds.add(sp.id);
+
+    if (sp.evolutiveStage === 'Final' || sp.evolutiveStage === 'Unknown') {
+      continue;
+    }
+
+    const spStageIdx = STAGE_ORDER[sp.evolutiveStage] ?? 0;
+    const spRegion = getRegionalFormSuffix(sp.id);
+
+    const crossIds = getOwnRecordValue(CROSS_GEN_EVOLUTION_IDS, sp.id);
+    let targets: PokemonSpecies[];
+    if (crossIds) {
+      targets = [];
+      for (const targetId of crossIds) {
+        const resolvedTarget = index.byId.get(targetId);
+        if (resolvedTarget) {
+          targets.push(resolvedTarget);
+        }
+      }
+    } else {
+      targets = getEvolutionTargetCandidates(sp, pokedex);
+    }
+
+    for (const target of targets) {
+      if (
+        target.id === sp.id ||
+        isMegaFormSpecies(target) ||
+        target.evolutiveStage === 'First' ||
+        target.evolutiveStage === 'Unknown'
+      ) {
+        continue;
+      }
+
+      const targetStageIdx = STAGE_ORDER[target.evolutiveStage] ?? 0;
+      if (spStageIdx >= targetStageIdx) continue;
+
+      // Avoid cross-region leakage: base forms only look at base pre-evolutions,
+      // regional forms only look at same-region or base pre-evolutions.
+      const targetRegion = getRegionalFormSuffix(target.id);
+      if (targetRegion === null && spRegion !== null) continue;
+      if (
+        targetRegion !== null &&
+        spRegion !== null &&
+        spRegion !== targetRegion
+      ) {
+        continue;
+      }
+
+      const bucket = reverseIndex.get(target.id);
+      if (!bucket) {
+        reverseIndex.set(target.id, [sp]);
+      } else if (bucket[bucket.length - 1]?.id !== sp.id) {
+        bucket.push(sp);
+      }
+    }
+  }
+
+  for (const [targetId, bucket] of reverseIndex) {
+    const targetRegion = getRegionalFormSuffix(targetId);
+    if (targetRegion !== null) {
+      const sameRegion = bucket.filter(
+        (sp) => getRegionalFormSuffix(sp.id) === targetRegion,
+      );
+      if (sameRegion.length > 0) {
+        reverseIndex.set(targetId, sameRegion);
+      }
+    }
+  }
+
+  index.directPreEvolutionsByTargetId = reverseIndex;
+  return reverseIndex;
+}
+
 function findDirectPreEvolutions(
   target: PokemonSpecies,
   pokedex: PokemonSpecies[],
@@ -1684,63 +1772,11 @@ function findDirectPreEvolutions(
   ) {
     return [];
   }
-  const targetStageIdx = STAGE_ORDER[target.evolutiveStage] ?? 0;
-  const targetRegion = getRegionalFormSuffix(target.id);
-  const targetNameLower = target.name.toLowerCase();
-  const direct: PokemonSpecies[] = [];
-  const seen = new Set<string>([target.id]);
 
-  for (const sp of pokedex) {
-    if (seen.has(sp.id) || isMegaFormSpecies(sp)) continue;
-    const spStageIdx = STAGE_ORDER[sp.evolutiveStage] ?? 0;
-    if (spStageIdx >= targetStageIdx) continue;
-
-    // Avoid cross-region leakage: base forms only look at base pre-evolutions,
-    // regional forms only look at same-region or base pre-evolutions.
-    const spRegion = getRegionalFormSuffix(sp.id);
-    if (targetRegion === null && spRegion !== null) continue;
-    if (
-      targetRegion !== null &&
-      spRegion !== null &&
-      spRegion !== targetRegion
-    ) {
-      continue;
-    }
-
-    // 1. Canonical cross-gen evolution mapping
-    const crossIds = getOwnRecordValue(CROSS_GEN_EVOLUTION_IDS, sp.id);
-    if (crossIds) {
-      if (crossIds.includes(target.id)) {
-        direct.push(sp);
-        seen.add(sp.id);
-      }
-      continue;
-    }
-
-    // 2. Plausible candidate via evolutionInfoIt name match or nearby dex number
-    const infoLower = (sp.evolutionInfoIt ?? '').toLowerCase();
-    const mentionsTarget =
-      targetNameLower.length >= 3 && infoLower.includes(targetNameLower);
-    const isNearbyLowerDex =
-      sp.dexNumber < target.dexNumber && sp.dexNumber >= target.dexNumber - 3;
-
-    if (!mentionsTarget && !isNearbyLowerDex) continue;
-
-    const evoTargets = getEvolutionTargetCandidates(sp, pokedex);
-    if (evoTargets.some((cand) => cand.id === target.id)) {
-      direct.push(sp);
-      seen.add(sp.id);
-    }
-  }
-
-  if (targetRegion !== null) {
-    const sameRegion = direct.filter(
-      (sp) => getRegionalFormSuffix(sp.id) === targetRegion,
-    );
-    if (sameRegion.length > 0) return sameRegion;
-  }
-
-  return direct;
+  const index = getPokedexEvolutionIndex(pokedex);
+  const reverseIndex = getDirectPreEvolutionsIndex(pokedex, index);
+  const direct = reverseIndex.get(target.id);
+  return direct ? direct.slice() : [];
 }
 
 /**
