@@ -2,6 +2,7 @@ import { useCallback, useEffect, useId, useMemo, useRef, useState } from 'react'
 import {
   Archive,
   ArrowUpCircle,
+  Backpack,
   Check,
   ChevronDown,
   Dices,
@@ -67,6 +68,7 @@ import {
 } from './icons';
 import { StatDots, ValueDotTrack } from './icons/CorebookSymbols';
 import type { SkillCheckPrefill } from './SkillCheckDialog';
+import { SHOP_OPEN_EVENT, type ShopOpenEventDetail } from './shopEvents';
 import { CheckboxField } from './ui/CheckboxField';
 import { STATUS_LIST } from './team/helpers';
 
@@ -113,6 +115,7 @@ interface PlayerSummarySheetProps {
   onSetHappiness?: (value: number) => void;
   onSetLoyalty?: (value: number) => void;
   onOpenSkillCheck?: (prefill?: SkillCheckPrefill) => void;
+  onOpenBag?: (detail: ShopOpenEventDetail) => void;
 }
 
 export function PlayerSummarySheet({
@@ -147,6 +150,7 @@ export function PlayerSummarySheet({
   onSetHappiness,
   onSetLoyalty,
   onOpenSkillCheck,
+  onOpenBag,
 }: PlayerSummarySheetProps) {
   const { t, lang } = useI18n();
   const [statusPopoverPokemonId, setStatusPopoverPokemonId] = useState<
@@ -890,28 +894,56 @@ export function PlayerSummarySheet({
               disabled={sendToArenaDisabled}
               title={sendToArenaTitle}
               onClick={onSendToArena}
-              className="inline-flex min-h-9 flex-1 items-center justify-center gap-1.5 rounded-lg bg-[#232323] px-3 py-1.5 text-xs font-bold text-white transition-colors hover:bg-[#3C3C3B] disabled:cursor-not-allowed disabled:opacity-50"
+              className="inline-flex min-h-9 min-w-[132px] flex-1 items-center justify-center gap-1.5 rounded-lg bg-[#232323] px-3 py-1.5 text-xs font-bold text-white transition-colors hover:bg-[#3C3C3B] disabled:cursor-not-allowed disabled:opacity-50"
             >
-              <Swords className="h-3.5 w-3.5" aria-hidden="true" />
+              <Swords className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
               <span>
                 {isInArena ? t('summary.goToArena') : t('summary.sendToArena')}
               </span>
             </button>
             <button
               type="button"
-              onClick={onEdit}
-              className="inline-flex min-h-9 items-center justify-center gap-1 rounded-lg border border-white/30 bg-white/95 px-2.5 py-1.5 text-xs font-bold text-[#232323] transition-colors hover:bg-white"
+              onClick={() => {
+                const category: ShopOpenEventDetail['category'] =
+                  pokemon.currentHp < derived.maxHp
+                    ? 'healing'
+                    : (pokemon.statuses ?? []).length > 0
+                      ? 'status'
+                      : 'all';
+                const detail: ShopOpenEventDetail = {
+                  tab: 'bag',
+                  category,
+                  contextTitle: null,
+                };
+                if (onOpenBag) {
+                  onOpenBag(detail);
+                } else if (typeof window !== 'undefined') {
+                  window.dispatchEvent(
+                    new CustomEvent(SHOP_OPEN_EVENT, { detail }),
+                  );
+                }
+              }}
+              title={t('summary.bagTitle')}
+              className="inline-flex min-h-9 min-w-[96px] flex-1 items-center justify-center gap-1.5 rounded-lg border border-[var(--pr-accent-teal)]/45 bg-[var(--pr-chip-teal-bg)] px-2.5 py-1.5 text-xs font-bold text-[var(--pr-accent-teal-text)] transition-colors hover:bg-[var(--pr-surface)]"
             >
-              <Pencil className="h-3.5 w-3.5" aria-hidden="true" />
+              <Backpack className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+              <span>{t('summary.bag')}</span>
+            </button>
+            <button
+              type="button"
+              onClick={onEdit}
+              className="inline-flex min-h-9 min-w-[96px] flex-1 items-center justify-center gap-1 rounded-lg border border-white/30 bg-white/95 px-2.5 py-1.5 text-xs font-bold text-[#232323] transition-colors hover:bg-white"
+            >
+              <Pencil className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
               <span>{t('summary.edit')}</span>
             </button>
             {evolutionReadiness?.isReady && onOpenEvolution && (
               <button
                 type="button"
                 onClick={onOpenEvolution}
-                className="inline-flex min-h-9 items-center justify-center gap-1 rounded-lg bg-[#D99B26] px-2.5 py-1.5 text-xs font-extrabold text-[#1C1C1B] hover:bg-[#E8B13E]"
+                className="inline-flex min-h-9 min-w-[96px] flex-1 items-center justify-center gap-1 rounded-lg bg-[#D99B26] px-2.5 py-1.5 text-xs font-extrabold text-[#1C1C1B] hover:bg-[#E8B13E]"
               >
-                <Sparkles className="h-3.5 w-3.5" aria-hidden="true" />
+                <Sparkles className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
                 <span>{t('summary.evolve')}</span>
               </button>
             )}
@@ -922,7 +954,7 @@ export function PlayerSummarySheet({
                 onClick={onDepositToBox}
                 title={t('summary.depositTitle')}
                 aria-label={t('summary.depositTitle')}
-                className="inline-flex min-h-9 items-center justify-center gap-1 rounded-lg border border-white/30 bg-black/20 px-2.5 py-1.5 text-xs font-bold text-white transition-colors hover:bg-black/35 disabled:cursor-not-allowed disabled:opacity-45"
+                className="inline-flex min-h-9 min-w-[96px] flex-1 items-center justify-center gap-1 rounded-lg border border-white/30 bg-black/20 px-2.5 py-1.5 text-xs font-bold text-white transition-colors hover:bg-black/35 disabled:cursor-not-allowed disabled:opacity-45"
               >
                 <Archive className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
                 <span>{t('summary.deposit')}</span>

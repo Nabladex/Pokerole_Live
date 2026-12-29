@@ -12,6 +12,7 @@ import { getLocalizedStatusLabel, useI18n } from '../../i18n';
 import { PokeballIcon, StatusIcon } from '../icons';
 import { PlayerSummarySheet } from '../PlayerSummarySheet';
 import type { SkillCheckPrefill } from '../SkillCheckDialog';
+import type { ShopOpenEventDetail } from '../shopEvents';
 import { PokemonSprite } from '../PokemonSprite';
 import { RankBadge } from '../RankBadge';
 import { TypeBadge } from '../TypeBadge';
@@ -27,12 +28,14 @@ interface SquadraSubTabProps {
   ctx: TeamTabCtx;
   data: GameData;
   onOpenSkillCheck?: (prefill?: SkillCheckPrefill) => void;
+  onOpenBag?: (detail: ShopOpenEventDetail) => void;
 }
 
 export function SquadraSubTab({
   ctx,
   data,
   onOpenSkillCheck,
+  onOpenBag,
 }: SquadraSubTabProps) {
   const {
     activeDefenseMode,
@@ -464,6 +467,7 @@ export function SquadraSubTab({
               })
             }
             onOpenSkillCheck={onOpenSkillCheck}
+            onOpenBag={onOpenBag}
           />
         )}
 
