@@ -668,10 +668,48 @@ def extract_power_from_damage_pool(dmg_raw: str) -> int | None:
     return None
 
 
+FLAT_DAMAGE_REDUCTION_RE = re.compile(
+    r"\briduc(?:e|ono|ere)\s+(?:(?:di\s+)?\d+\s+(?:i\s+)?dann[oi]|(?:i\s+|il\s+)dann[oi]\s+(?:di\s+\d+|ricevut[oi]|subit[oi]|inflitt[oi]))\b",
+)
+
+MOVE_CATEGORY_SPECIAL_RE = re.compile(
+    r"\b(?:(?:moss[ae]|attacc(?:o|hi))\s+(?:di\s+tipo\s+[a-z]+\s+)?(?:(?:fisic[aeoi]|di\s+danno)\s+(?:o|e|&)\s+)?special[ei]|fisic[aeoi]\s+(?:o|e|&)\s+special[ei])\b",
+)
+
+EFFETTO_LINE_RE = re.compile(
+    r"^(?:ef+et+[oi]\s+ag+iuntiv[oi]|added\s+effect)\b",
+    re.IGNORECASE,
+)
+
+EFFETTO_EXTRACT_RE = re.compile(
+    r"(?:ef+et+[oi]\s+ag+iuntiv[oi]|added\s+effect)\s*:?\s*(.*)$",
+    re.IGNORECASE,
+)
+
+
+def extract_effect_text(name_it: str, joined: str) -> str:
+    """Extract Effetto Aggiuntivo text, failing loudly instead of substituting a stub."""
+    m_eff = EFFETTO_EXTRACT_RE.search(joined)
+    if m_eff:
+        effect_it = clean_text(m_eff.group(1))
+        if effect_it:
+            return effect_it
+    msg = (
+        f"Missing or malformed 'Effetto Aggiuntivo' header for move "
+        f"'{name_it}': {joined!r}"
+    )
+    print(f"ERROR: {msg}", file=sys.stderr)
+    raise ValueError(msg)
+
+
 def parse_stat_change_phrase(phrase: str, target_hint: str | None = None) -> list[dict[str, Any]]:
     """Parse Italian stat change sentence like 'Aumenta di 1 la Forza e la Difesa dell'Utilizzatore'."""
     s = strip_accents_lower(phrase)
     changes: list[dict[str, Any]] = []
+
+    # Ignore flat damage-reduction clauses (e.g. Shield moves: "Riduce 3 Danni ... da una Mossa Fisica o Speciale")
+    if FLAT_DAMAGE_REDUCTION_RE.search(s):
+        return changes
 
     is_up = bool(re.search(r"\b(aumenta|aumentano|aumentare|incrementa|incrementare)\b", s))
     is_down = bool(re.search(r"\b(riduce|riducono|ridurre|diminuisce|diminuiscono|diminuire|abbassa|abbassare|cala|calare)\b", s))
@@ -717,12 +755,16 @@ def parse_stat_change_phrase(phrase: str, target_hint: str | None = None) -> lis
 
     # Match ordered stat names (difesa speciale / dif. sp before difesa)
     found_stats: list[str] = []
-    # Mask out "dif. sp." / "difesa speciale" before matching "difesa"
+    # Mask out "dif. sp." / "difesa speciale" before matching "difesa" or "speciale"
     if re.search(r"dif(?:esa)?\.?\s*sp(?:eciale)?\.?", s):
         found_stats.append("spDefense")
         s_masked = re.sub(r"dif(?:esa)?\.?\s*sp(?:eciale)?\.?", " __MASK__ ", s)
     else:
         s_masked = s
+
+    # Mask out move-category phrases (e.g. "Mossa Fisica o Speciale", "Mossa Speciale")
+    # before matching standalone "speciale" as a stat name
+    s_masked = MOVE_CATEGORY_SPECIAL_RE.sub(" __CAT__ ", s_masked)
 
     if re.search(r"\bdifes[ae]\b", s_masked):
         found_stats.append("defense")
@@ -826,7 +868,7 @@ def parse_move_mechanics(
             mech["isBite"] = True
     if re.search(r"tipo taglio|mossa taglio", eff_low):
         mech["isCutter"] = True
-    if re.search(r"tipo sonor|mossa sonor", eff_low):
+    if re.search(r"(?:tipo|mossa)\s+(?:sonor|suon)", eff_low):
         mech["isSound"] = True
     if re.search(r"tipo\s+proiettil|mossa\s+proiettil", eff_low):
         mech["isBullet"] = True
@@ -1021,7 +1063,8 @@ def extract_moves(doc: pymupdf.Document) -> tuple[list[dict[str, Any]], dict[str
             l for l in cell_lines
             if l[0] < col_x0 + 205
             and l[3] not in ("POTENZA", "POWER", "Name", "Move Description")
-            and not l[3].startswith(("Tipo:", "Precisione:", "PRECISONE:", "TIRO AZIONE:", "Riserva di", "Effetto Aggiuntivo", "Effeto Aggiuntivo"))
+            and not l[3].startswith(("Tipo:", "Precisione:", "PRECISONE:", "TIRO AZIONE:", "Riserva di"))
+            and not EFFETTO_LINE_RE.match(l[3])
             and not re.fullmatch(r"[-*\d]+", l[3])
             and l[2] >= 13.5
         ]
@@ -1058,7 +1101,7 @@ def extract_moves(doc: pymupdf.Document) -> tuple[list[dict[str, Any]], dict[str
                 continue
             if ltxt in ("POTENZA", "POWER"):
                 continue
-            if ltxt.startswith("Effetto Aggiuntivo") or ltxt.startswith("Effeto Aggiuntivo"):
+            if EFFETTO_LINE_RE.match(ltxt):
                 saw_effetto = True
             # After Effetto starts, a Move Description anchor, large vertical gap (> 16pt), or bottom band begins flavor
             if saw_effetto and prev_y is not None and (
@@ -1112,16 +1155,15 @@ def extract_moves(doc: pymupdf.Document) -> tuple[list[dict[str, Any]], dict[str
 
         # Parse Riserva di Danno
         m_dmg = re.search(
-            r"Riserva\s+d[iI]\s+Dann[oi]\s*:\s*(.*?)(?=\s*Effet+o\s+Aggiuntivo\s*:)",
+            r"Riserva\s+d[iI]\s+Dann[oi]\s*:\s*(.*?)(?=\s*(?:ef+et+[oi]\s+ag+iuntiv[oi]|added\s+effect)\s*:?)",
             joined,
             re.IGNORECASE,
         )
         dmg_raw = m_dmg.group(1).strip() if m_dmg else "-"
         dmg_attrs = parse_damage_attributes(dmg_raw, category)
 
-        # Parse Effetto Aggiuntivo
-        m_eff = re.search(r"Effet+o\s+Aggiuntivo\s*:\s*(.*)$", joined, re.IGNORECASE)
-        effect_it = clean_text(m_eff.group(1)) if m_eff else "Bersaglio Singolo."
+        # Parse Effetto Aggiuntivo (fail loudly rather than silently substituting a stub)
+        effect_it = extract_effect_text(name_it, joined)
 
         # Parse Power from POTENZA box (right side above Tipo) OR Riserva di Danno + N
         power = 0

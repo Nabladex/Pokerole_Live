@@ -137,6 +137,19 @@ interface ExtractorTestResult {
   lowAccuracy?: number;
   neverMiss?: boolean;
   target?: string;
+  isShield?: boolean;
+  shieldReduction?: number;
+  reaction?: number;
+  isSound?: boolean;
+  isRanged?: boolean;
+  healHp?: number;
+  costsWillPoint?: boolean;
+  statChanges?: Array<{ target: string; stat: string; delta: number }>;
+  chanceEffects?: Array<{
+    dice: number;
+    descriptionIt: string;
+    status?: string;
+  }>;
 }
 
 function runParseMoveMechanics(
@@ -167,6 +180,120 @@ function runParseMoveMechanics(
   );
   return JSON.parse(stdout) as ExtractorTestResult[];
 }
+
+function runParseStatChangePhrase(
+  phrases: readonly string[],
+): Array<Array<{ target: string; stat: string; delta: number }>> {
+  const scriptDir = urlModule.fileURLToPath(
+    new URL('../../scripts', import.meta.url),
+  );
+  const pythonScript = [
+    'import json, sys',
+    'sys.path.insert(0, sys.argv[1])',
+    'import extract_pokerole_ita as ext',
+    'phrases = json.loads(sys.argv[2])',
+    'results = [ext.parse_stat_change_phrase(p) for p in phrases]',
+    'print(json.dumps(results))',
+  ].join('\n');
+
+  const stdout = childProcessModule.execFileSync(
+    'python3',
+    ['-c', pythonScript, scriptDir, JSON.stringify(phrases)],
+    { encoding: 'utf8' },
+  );
+  return JSON.parse(stdout) as Array<
+    Array<{ target: string; stat: string; delta: number }>
+  >;
+}
+
+function runExtractEffectText(
+  cases: ReadonlyArray<{ nameIt: string; joined: string }>,
+): Array<{ ok: boolean; value?: string; error?: string }> {
+  const scriptDir = urlModule.fileURLToPath(
+    new URL('../../scripts', import.meta.url),
+  );
+  const pythonScript = [
+    'import io, json, sys, contextlib',
+    'sys.path.insert(0, sys.argv[1])',
+    'import extract_pokerole_ita as ext',
+    'cases = json.loads(sys.argv[2])',
+    'out = []',
+    'for c in cases:',
+    '    err_buf = io.StringIO()',
+    '    try:',
+    '        with contextlib.redirect_stderr(err_buf):',
+    '            val = ext.extract_effect_text(c["nameIt"], c["joined"])',
+    '        out.append({"ok": True, "value": val})',
+    '    except ValueError as exc:',
+    '        out.append({"ok": False, "error": str(exc)})',
+    'print(json.dumps(out))',
+  ].join('\n');
+
+  const stdout = childProcessModule.execFileSync(
+    'python3',
+    ['-c', pythonScript, scriptDir, JSON.stringify(cases)],
+    { encoding: 'utf8' },
+  );
+  return JSON.parse(stdout) as Array<{
+    ok: boolean;
+    value?: string;
+    error?: string;
+  }>;
+}
+
+describe('moves.json repaired Corebook v3.0 ITA entries and stub guard', () => {
+  it('restores cantoantico, granfisico, and lucelunare with full Italian rules, flavor, and mechanics', () => {
+    const cantoantico = movesById.get('cantoantico');
+    expect(cantoantico).toBeDefined();
+    expect(cantoantico?.target).toBe('allFoes');
+    expect(cantoantico?.isSound).toBe(true);
+    expect(cantoantico?.isRanged).toBe(true);
+    expect(cantoantico?.effectIt).not.toBe('Bersaglio Singolo.');
+    expect(cantoantico?.flavorIt).toBeTruthy();
+    expect(cantoantico?.chanceEffects).toEqual([
+      {
+        dice: 1,
+        descriptionIt: '1 Dado Opp.: Addormentare il bersaglio',
+        status: 'sleep',
+      },
+    ]);
+
+    const granfisico = movesById.get('granfisico');
+    expect(granfisico).toBeDefined();
+    expect(granfisico?.target).toBe('self');
+    expect(granfisico?.effectIt).not.toBe('Bersaglio Singolo.');
+    expect(granfisico?.flavorIt).toBeTruthy();
+    expect(granfisico?.statChanges).toEqual(
+      expect.arrayContaining([
+        { target: 'self', stat: 'strength', delta: 1 },
+        { target: 'self', stat: 'defense', delta: 1 },
+      ]),
+    );
+    expect(granfisico?.statChanges).toHaveLength(2);
+
+    const lucelunare = movesById.get('lucelunare');
+    expect(lucelunare).toBeDefined();
+    expect(lucelunare?.target).toBe('self');
+    expect(lucelunare?.healHp).toBe(3);
+    expect(lucelunare?.costsWillPoint).toBe(true);
+    expect(lucelunare?.effectIt).not.toBe('Bersaglio Singolo.');
+    expect(lucelunare?.flavorIt).toBeTruthy();
+  });
+
+  it('flags any move that collapses to a "Bersaglio Singolo." stub without flavorIt or with Support category', () => {
+    const collapsedStubs = allMoves
+      .filter((move) => move.effectIt.trim() === 'Bersaglio Singolo.')
+      .filter(
+        (move) =>
+          !move.flavorIt ||
+          move.flavorIt.trim().length === 0 ||
+          move.category === 'Support',
+      )
+      .map((move) => move.id);
+
+    expect(collapsedStubs).toEqual([]);
+  });
+});
 
 describe('scripts/extract_pokerole_ita.py parse_move_mechanics regression tests', () => {
   it('ignores Precisione icon_lines fallback and skips weather-conditional Inevitabile clauses', () => {
@@ -233,5 +360,147 @@ describe('scripts/extract_pokerole_ita.py parse_move_mechanics regression tests'
     // Standalone unconditional "Inevitabile." sentence still emits neverMiss: true
     expect(aerialAceRes.lowAccuracy).toBeUndefined();
     expect(aerialAceRes.neverMiss).toBe(true);
+  });
+
+  it('produces zero statChanges for all 5 Shield damage-reduction moves while preserving Shield metadata', () => {
+    const shieldIds = [
+      'anticipo',
+      'bodyguard',
+      'individua',
+      'protect',
+      'ribaltappeto',
+    ] as const;
+
+    const inputs: ExtractorTestInput[] = shieldIds.map((id) => {
+      const move = movesById.get(id);
+      expect(move, `Expected move ${id} to exist`).toBeDefined();
+      return {
+        nameIt: move!.nameIt,
+        moveType: move!.type,
+        category: move!.category,
+        effectIt: move!.effectIt,
+        iconLines: [],
+      };
+    });
+
+    const results = runParseMoveMechanics(inputs);
+
+    for (let i = 0; i < shieldIds.length; i++) {
+      const id = shieldIds[i];
+      const res = results[i];
+      expect(res.isShield, `${id} should parse isShield: true`).toBe(true);
+      expect(res.shieldReduction, `${id} should parse shieldReduction: 3`).toBe(
+        3,
+      );
+      expect(
+        res.statChanges,
+        `${id} must not emit statChanges from damage-reduction text`,
+      ).toBeUndefined();
+    }
+  });
+
+  it('ignores flat damage-reduction and move-category phrases in parse_stat_change_phrase while keeping real Special debuffs', () => {
+    const results = runParseStatChangePhrase([
+      "Riduce 3 Danni che l'Utilizzatore riceverebbe da una Mossa Fisica o Speciale.",
+      "Riduce i Danni di 3 da una Mossa Speciale dell'Avversario.",
+      "Riduce di 2 lo Speciale dell'Utilizzatore.",
+    ]);
+
+    expect(results[0]).toEqual([]);
+    expect(results[1]).toEqual([]);
+    expect(results[2]).toEqual([
+      { target: 'self', stat: 'special', delta: -2 },
+    ]);
+  });
+
+  it('reproduces structured mechanics from restored effectIt of cantoantico, granfisico, and lucelunare', () => {
+    const cantoantico = movesById.get('cantoantico')!;
+    const granfisico = movesById.get('granfisico')!;
+    const lucelunare = movesById.get('lucelunare')!;
+
+    const [cantoRes, granRes, luceRes] = runParseMoveMechanics([
+      {
+        nameIt: cantoantico.nameIt,
+        moveType: cantoantico.type,
+        category: cantoantico.category,
+        effectIt: cantoantico.effectIt,
+        iconLines: [],
+      },
+      {
+        nameIt: granfisico.nameIt,
+        moveType: granfisico.type,
+        category: granfisico.category,
+        effectIt: granfisico.effectIt,
+        iconLines: [],
+      },
+      {
+        nameIt: lucelunare.nameIt,
+        moveType: lucelunare.type,
+        category: lucelunare.category,
+        effectIt: lucelunare.effectIt,
+        iconLines: [],
+      },
+    ]);
+
+    expect(cantoRes.target).toBe('allFoes');
+    expect(cantoRes.isSound).toBe(true);
+    expect(cantoRes.isRanged).toBe(true);
+    expect(cantoRes.chanceEffects).toEqual([
+      {
+        dice: 1,
+        descriptionIt: '1 Dado Opp.: Addormentare il bersaglio',
+        status: 'sleep',
+      },
+    ]);
+
+    expect(granRes.target).toBe('self');
+    expect(granRes.statChanges).toEqual(
+      expect.arrayContaining([
+        { target: 'self', stat: 'strength', delta: 1 },
+        { target: 'self', stat: 'defense', delta: 1 },
+      ]),
+    );
+    expect(granRes.statChanges).toHaveLength(2);
+
+    expect(luceRes.target).toBe('self');
+    expect(luceRes.healHp).toBe(3);
+    expect(luceRes.costsWillPoint).toBe(true);
+  });
+
+  it('fails loudly in extract_effect_text instead of silently substituting "Bersaglio Singolo."', () => {
+    const [okStandard, okTypo, okPlural, missingHeader] = runExtractEffectText([
+      {
+        nameIt: 'Granfisico',
+        joined:
+          "Tipo: Lotta Categoria: Supporto Effetto Aggiuntivo: Su Sé Stesso. Aumenta di 1 la Forza e la Difesa dell'Utilizzatore.",
+      },
+      {
+        nameIt: 'Granfisico',
+        joined:
+          "Tipo: Lotta Categoria: Supporto Effeto Aggiuntivo: Su Sé Stesso.",
+      },
+      {
+        nameIt: 'Lucelunare',
+        joined:
+          "Tipo: Folletto Categoria: Supporto Effetti Aggiuntivi: Su Sé Stesso. Cura Semplice.",
+      },
+      {
+        nameIt: 'Cantoantico',
+        joined: 'Tipo: Normale Categoria: Speciale Riserva di Danno: Speciale + 2',
+      },
+    ]);
+
+    expect(okStandard).toEqual({
+      ok: true,
+      value:
+        "Su Sé Stesso. Aumenta di 1 la Forza e la Difesa dell'Utilizzatore.",
+    });
+    expect(okTypo).toEqual({ ok: true, value: 'Su Sé Stesso.' });
+    expect(okPlural).toEqual({
+      ok: true,
+      value: 'Su Sé Stesso. Cura Semplice.',
+    });
+    expect(missingHeader.ok).toBe(false);
+    expect(missingHeader.error).toContain('Cantoantico');
   });
 });
