@@ -17,6 +17,7 @@ import {
   ZoomIn,
   ZoomOut,
 } from 'lucide-react';
+import { useI18n, type TranslationKey } from '../../i18n';
 import {
   cellKey,
   clampPercent,
@@ -36,7 +37,7 @@ import type {
 } from '../../types';
 import { PokemonSprite } from '../PokemonSprite';
 import { IconButton } from '../ui/IconButton';
-import { HOTSPOT_KIND_META } from './hotspotMeta';
+import { getHotspotKindLabel, getHotspotKindMeta } from './hotspotMeta';
 import {
   addFogStrokeCell,
   createFogStroke,
@@ -81,7 +82,10 @@ import {
   type PendingPositionsMap,
 } from './optimisticPositionHelpers';
 import type { MapAssetLoadStatus } from '../../store/useRoomStore';
-import type { ResolvedTokenView } from './tokenSheetResolver';
+import {
+  getLocalizedTokenStatusBadge,
+  type ResolvedTokenView,
+} from './tokenSheetResolver';
 
 export type MapToolId =
   | 'select'
@@ -123,29 +127,45 @@ interface MapCanvasProps {
   onToggleGrid: () => void;
 }
 
-const TOOL_HINTS: Record<MapToolId, string> = {
-  select: 'Trascina un token o cliccalo e poi clicca la destinazione',
-  ruler: 'Trascina o clicca inizio e fine per misurare la distanza (Esc per cancellare)',
-  aoe: 'Muovi o clicca per evidenziare un’area 3×3 caselle',
-  ping: 'Clicca un punto per inviare un Ping visibile a tutti',
-  hotspot: 'Clicca sulla mappa per aggiungere un punto interattivo',
-  terrain: 'Clicca una casella per posizionare o rimuovere il terreno',
-  fog: 'Clicca o trascina sulle caselle per coprire/rivelare la nebbia',
+const TOOL_HINT_KEYS: Record<MapToolId, TranslationKey> = {
+  select: 'map.canvas.hint.select',
+  ruler: 'map.canvas.hint.ruler',
+  aoe: 'map.canvas.hint.aoe',
+  ping: 'map.canvas.hint.ping',
+  hotspot: 'map.canvas.hint.hotspot',
+  terrain: 'map.canvas.hint.terrain',
+  fog: 'map.canvas.hint.fog',
 };
 
 const TERRAIN_META: Record<
   TerrainTileKind,
-  { label: string; bg: string; icon: typeof Trees }
+  { labelKey: TranslationKey; bg: string; icon: typeof Trees }
 > = {
-  tree: { label: 'Alberi', bg: 'rgba(100, 158, 54, 0.42)', icon: Trees },
-  rock: { label: 'Rocce', bg: 'rgba(168, 141, 78, 0.48)', icon: Mountain },
-  water: { label: 'Acqua', bg: 'rgba(49, 110, 176, 0.45)', icon: Waves },
+  tree: {
+    labelKey: 'map.canvas.terrain.tree',
+    bg: 'rgba(100, 158, 54, 0.42)',
+    icon: Trees,
+  },
+  rock: {
+    labelKey: 'map.canvas.terrain.rock',
+    bg: 'rgba(168, 141, 78, 0.48)',
+    icon: Mountain,
+  },
+  water: {
+    labelKey: 'map.canvas.terrain.water',
+    bg: 'rgba(49, 110, 176, 0.45)',
+    icon: Waves,
+  },
   'tall-grass': {
-    label: 'Erba Alta',
+    labelKey: 'map.canvas.terrain.tallGrass',
     bg: 'rgba(116, 155, 30, 0.36)',
     icon: Sprout,
   },
-  wall: { label: 'Muro', bg: 'rgba(65, 64, 66, 0.58)', icon: BrickWall },
+  wall: {
+    labelKey: 'map.canvas.terrain.wall',
+    bg: 'rgba(65, 64, 66, 0.58)',
+    icon: BrickWall,
+  },
 };
 
 const AFFILIATION_BORDER: Record<MapToken['affiliation'], string> = {
@@ -195,6 +215,7 @@ export const MapCanvas = memo(function MapCanvas({
   onSendPing,
   onToggleGrid,
 }: MapCanvasProps) {
+  const { lang, t } = useI18n();
   const boardRef = useRef<HTMLDivElement>(null);
   const viewportRef = useRef<HTMLDivElement>(null);
   const boardRectRef = useRef<DOMRect | null>(null);
@@ -318,10 +339,10 @@ export const MapCanvas = memo(function MapCanvas({
       setRuler(null);
       setRulerPhase('idle');
       if (withAnnouncement) {
-        announce('Misurazione righello cancellata');
+        announce(t('map.canvas.announce.rulerCleared'));
       }
     },
-    [announce, cancelRulerRaf],
+    [announce, cancelRulerRaf, t],
   );
 
   const activePing =
@@ -755,7 +776,7 @@ export const MapCanvas = memo(function MapCanvas({
         setRuler(finalized);
         setRulerPhase('locked');
         rulerPointerRef.current = null;
-        announce(formatRulerAnnouncement(finalized, scene));
+        announce(formatRulerAnnouncement(finalized, scene, lang));
         return;
       }
       try {
@@ -933,11 +954,13 @@ export const MapCanvas = memo(function MapCanvas({
         const finalized: RulerCoords = { ...ruler, x2: pos.x, y2: pos.y };
         setRuler(finalized);
         setRulerPhase('locked');
-        announce(formatRulerAnnouncement(finalized, scene));
+        announce(formatRulerAnnouncement(finalized, scene, lang));
       } else if (ruler) {
         setRulerPhase('anchored');
         announce(
-          `Punto iniziale righello fissato in ${formatCoordLabel(ruler.x1, ruler.y1, scene)}. Sposta il puntatore e clicca la destinazione.`,
+          t('map.canvas.announce.rulerStartPointer', {
+            coord: formatCoordLabel(ruler.x1, ruler.y1, scene),
+          }),
         );
       }
     }
@@ -981,7 +1004,9 @@ export const MapCanvas = memo(function MapCanvas({
       setAoeCenter({ col: initial.col, row: initial.row });
     }
     announce(
-      `Plancia mappa attiva in ${formatCoordLabel(initial.x, initial.y, scene)}`,
+      t('map.canvas.announce.boardActive', {
+        coord: formatCoordLabel(initial.x, initial.y, scene),
+      }),
       120,
     );
   };
@@ -1007,14 +1032,14 @@ export const MapCanvas = memo(function MapCanvas({
         e.stopPropagation();
         cancelAoeRaf();
         setAoeCenter(null);
-        announce('Area 3×3 rimossa');
+        announce(t('map.canvas.announce.aoeCleared'));
         return;
       }
       if (selectedTokenId) {
         e.preventDefault();
         e.stopPropagation();
         onSelectToken(null);
-        announce('Selezione token rimossa');
+        announce(t('map.canvas.announce.selectionCleared'));
       }
       return;
     }
@@ -1040,13 +1065,16 @@ export const MapCanvas = memo(function MapCanvas({
           }
           const directionLabel =
             e.key === 'ArrowLeft'
-              ? 'sinistra'
+              ? t('map.canvas.dir.left')
               : e.key === 'ArrowRight'
-                ? 'destra'
+                ? t('map.canvas.dir.right')
                 : e.key === 'ArrowUp'
-                  ? 'alto'
-                  : 'basso';
-          announce(`Mappa spostata verso ${directionLabel}`, 120);
+                  ? t('map.canvas.dir.up')
+                  : t('map.canvas.dir.down');
+          announce(
+            t('map.canvas.announce.panned', { direction: directionLabel }),
+            120,
+          );
         }
         return;
       }
@@ -1076,12 +1104,16 @@ export const MapCanvas = memo(function MapCanvas({
         const stats = computeRulerStats(preview, scene);
         announce(
           stats
-            ? `Cursore in ${coordLabel}, distanza ${stats.cells} caselle (${stats.meters} m)`
-            : `Cursore in ${coordLabel}`,
+            ? t('map.canvas.announce.cursorWithDistance', {
+                coord: coordLabel,
+                cells: stats.cells,
+                meters: stats.meters,
+              })
+            : t('map.canvas.announce.cursorAt', { coord: coordLabel }),
           120,
         );
       } else {
-        announce(`Cursore in ${coordLabel}`, 120);
+        announce(t('map.canvas.announce.cursorAt', { coord: coordLabel }), 120);
       }
       return;
     }
@@ -1093,17 +1125,22 @@ export const MapCanvas = memo(function MapCanvas({
 
       if (activeTool === 'select') {
         if (!selectedTokenId) {
-          announce('Nessun token selezionato. Seleziona un token per spostarlo.');
+          announce(t('map.canvas.announce.noTokenSelected'));
           return;
         }
         const sel = visibleTokens.find((t) => t.id === selectedTokenId);
         if (!sel || !canMoveToken(sel)) {
-          announce('Non puoi spostare questo token.');
+          announce(t('map.canvas.announce.cannotMoveToken'));
           return;
         }
         commitOptimisticMove(sel.id, boardCursor.x, boardCursor.y);
         const displayName = resolvedById?.[sel.id]?.name ?? sel.name;
-        announce(`${displayName} spostato in ${coordLabel}`);
+        announce(
+          t('map.canvas.announce.tokenMoved', {
+            name: displayName,
+            coord: coordLabel,
+          }),
+        );
         return;
       }
 
@@ -1117,7 +1154,7 @@ export const MapCanvas = memo(function MapCanvas({
           };
           setRuler(finalized);
           setRulerPhase('locked');
-          announce(formatRulerAnnouncement(finalized, scene));
+          announce(formatRulerAnnouncement(finalized, scene, lang));
         } else {
           setRuler({
             x1: boardCursor.x,
@@ -1127,7 +1164,7 @@ export const MapCanvas = memo(function MapCanvas({
           });
           setRulerPhase('anchored');
           announce(
-            `Punto iniziale righello impostato in ${coordLabel}. Sposta il cursore e premi Invio per misurare.`,
+            t('map.canvas.announce.rulerStartKeyboard', { coord: coordLabel }),
           );
         }
         return;
@@ -1136,28 +1173,35 @@ export const MapCanvas = memo(function MapCanvas({
       if (activeTool === 'aoe') {
         cancelAoeRaf();
         setAoeCenter({ col: boardCursor.col, row: boardCursor.row });
-        announce(`Area 3×3 centrata in ${coordLabel}`);
+        announce(t('map.canvas.announce.aoeCentered', { coord: coordLabel }));
         return;
       }
 
       if (activeTool === 'ping') {
         onSendPing(boardCursor.x, boardCursor.y);
-        announce(`Ping inviato in ${coordLabel}`);
+        announce(t('map.canvas.announce.pingSent', { coord: coordLabel }));
         return;
       }
 
       if (activeTool === 'hotspot' && isMaster) {
         onCreateHotspotAt(boardCursor.x, boardCursor.y);
-        announce(`Nuovo punto interattivo in ${coordLabel}`);
+        announce(
+          t('map.canvas.announce.hotspotCreated', { coord: coordLabel }),
+        );
         return;
       }
 
       if (activeTool === 'terrain' && isMaster) {
         onToggleTerrainCell(boardCursor.col, boardCursor.row);
         const brushLabel = activeTerrainBrush
-          ? TERRAIN_META[activeTerrainBrush].label
-          : 'terreno';
-        announce(`Terreno ${brushLabel} aggiornato in ${coordLabel}`);
+          ? t(TERRAIN_META[activeTerrainBrush].labelKey)
+          : t('map.canvas.terrain.generic');
+        announce(
+          t('map.canvas.announce.terrainUpdated', {
+            terrain: brushLabel,
+            coord: coordLabel,
+          }),
+        );
         return;
       }
 
@@ -1176,7 +1220,12 @@ export const MapCanvas = memo(function MapCanvas({
           }
         }
         announce(
-          `Nebbia ${fogBrushMode === 'cover' ? 'coperta' : 'rivelata'} in ${coordLabel}`,
+          t(
+            fogBrushMode === 'cover'
+              ? 'map.canvas.announce.fogCovered'
+              : 'map.canvas.announce.fogRevealed',
+            { coord: coordLabel },
+          ),
         );
       }
     }
@@ -1333,7 +1382,10 @@ export const MapCanvas = memo(function MapCanvas({
     pointerSelectedTokenIdRef.current = null;
     onSelectToken(token.id);
     announce(
-      `${displayName} selezionato in ${formatCoordLabel(posX, posY, scene)}`,
+      t('map.canvas.announce.tokenSelected', {
+        name: displayName,
+        coord: formatCoordLabel(posX, posY, scene),
+      }),
     );
   };
 
@@ -1348,7 +1400,7 @@ export const MapCanvas = memo(function MapCanvas({
       e.preventDefault();
       e.stopPropagation();
       onSelectToken(null);
-      announce('Selezione token rimossa');
+      announce(t('map.canvas.announce.selectionCleared'));
       return;
     }
 
@@ -1370,7 +1422,10 @@ export const MapCanvas = memo(function MapCanvas({
     setBoardCursor(next);
     scrollCursorIntoView(next, e.repeat);
     announce(
-      `${displayName} spostato in ${formatCoordLabel(next.x, next.y, scene)}`,
+      t('map.canvas.announce.tokenMoved', {
+        name: displayName,
+        coord: formatCoordLabel(next.x, next.y, scene),
+      }),
     );
   };
 
@@ -1472,7 +1527,7 @@ export const MapCanvas = memo(function MapCanvas({
 
   return (
     <section
-      aria-label="Plancia Mappa Interattiva"
+      aria-label={t('map.canvas.sectionAria')}
       className="flex flex-col overflow-hidden rounded-[12px] border-2 border-[var(--pr-border-strong)] bg-[var(--pr-surface)] shadow-sm"
     >
       {/* Header scuro stile Stitch */}
@@ -1491,43 +1546,45 @@ export const MapCanvas = memo(function MapCanvas({
                   : 'rgba(38, 125, 115, 0.9)',
             }}
           >
-            {scene.mode === 'tactical' ? 'Tattica' : 'Esplorazione'}
+            {scene.mode === 'tactical'
+              ? t('map.canvas.modeTactical')
+              : t('map.canvas.modeExploration')}
           </span>
           {scene.showGrid && (
             <span className="font-mono-num hidden text-[11px] text-[#F9EAC7] sm:inline">
-              1 cas. = {scene.metersPerCell} m
+              {t('map.canvas.cellScale', { meters: scene.metersPerCell })}
             </span>
           )}
         </div>
 
         <div className="flex items-center gap-1.5">
           <span className="hidden text-[11px] text-[#F9EAC7]/90 xl:inline">
-            {TOOL_HINTS[activeTool]}
+            {t(TOOL_HINT_KEYS[activeTool])}
             {activeTool === 'terrain' && activeTerrainBrush
-              ? ` (${TERRAIN_META[activeTerrainBrush].label})`
+              ? ` (${t(TERRAIN_META[activeTerrainBrush].labelKey)})`
               : ''}
             {activeTool === 'fog'
-              ? ` (${fogBrushMode === 'cover' ? 'Copri' : 'Rivela'})`
+              ? ` (${t(fogBrushMode === 'cover' ? 'map.canvas.fogCover' : 'map.canvas.fogReveal')})`
               : ''}
           </span>
           <span id={toolHintId} className="sr-only">
-            {TOOL_HINTS[activeTool]}
+            {t(TOOL_HINT_KEYS[activeTool])}
             {activeTool === 'terrain' && activeTerrainBrush
-              ? ` (${TERRAIN_META[activeTerrainBrush].label})`
+              ? ` (${t(TERRAIN_META[activeTerrainBrush].labelKey)})`
               : ''}
             {activeTool === 'fog'
-              ? ` (${fogBrushMode === 'cover' ? 'Copri' : 'Rivela'})`
+              ? ` (${t(fogBrushMode === 'cover' ? 'map.canvas.fogCover' : 'map.canvas.fogReveal')})`
               : ''}
-            . Usa i tasti freccia per spostare il cursore, Maiusc più frecce per 5 caselle, Invio o Spazio per applicare lo strumento, Esc per annullare.
+            {`. ${t('map.canvas.keyboardHint')}`}
           </span>
           <IconButton
-            label="Griglia"
+            label={t('map.canvas.gridLabel')}
             labelMode="responsive"
             labelBreakpoint="sm"
             icon={<Grid3x3 className="h-3.5 w-3.5" />}
             aria-pressed={scene.showGrid}
             onClick={onToggleGrid}
-            title="Mostra / nascondi griglia"
+            title={t('map.canvas.gridTitle')}
             className={`inline-flex h-7 items-center gap-1 rounded border px-2 text-[11px] font-bold transition-colors ${
               scene.showGrid
                 ? 'border-[#38B6C9] bg-[#38B6C9]/25 text-white'
@@ -1537,8 +1594,8 @@ export const MapCanvas = memo(function MapCanvas({
           <MapToggleButton
             pressed={panMode}
             onClick={() => setPanMode((p) => !p)}
-            title="Sposta mappa (oppure tieni premuto Spazio, tasto centrale o destro)"
-            aria-label="Mano (sposta mappa)"
+            title={t('map.canvas.panTitle')}
+            aria-label={t('map.canvas.panAria')}
             className={`inline-flex h-7 items-center gap-1 rounded border px-2 text-[11px] font-bold transition-colors ${
               isPanActive
                 ? 'border-[var(--pr-accent-gold)] bg-[var(--pr-accent-gold)] text-[var(--pr-on-gold)]'
@@ -1546,12 +1603,12 @@ export const MapCanvas = memo(function MapCanvas({
             }`}
           >
             <Hand className="h-3.5 w-3.5" aria-hidden="true" />
-            <span className="hidden sm:inline">Mano</span>
+            <span className="hidden sm:inline">{t('map.canvas.panLabel')}</span>
           </MapToggleButton>
           <button
             type="button"
             onClick={() => setZoom((z) => Math.max(0.75, Number((z - 0.25).toFixed(2))))}
-            aria-label="Riduci zoom"
+            aria-label={t('map.canvas.zoomOutAria')}
             className="inline-flex h-7 w-7 items-center justify-center rounded border border-white/20 bg-white/10 text-white hover:bg-white/20"
           >
             <ZoomOut className="h-3.5 w-3.5" aria-hidden="true" />
@@ -1565,7 +1622,7 @@ export const MapCanvas = memo(function MapCanvas({
                 viewportRef.current.scrollTop = 0;
               }
             }}
-            title="Ripristina zoom al 100%"
+            title={t('map.canvas.zoomResetTitle')}
             className="pr-btn-compact font-mono-num min-w-[40px] rounded px-1 text-center text-[11px] font-bold text-[#F9EAC7] hover:bg-white/10"
           >
             {Math.round(zoom * 100)}%
@@ -1573,7 +1630,7 @@ export const MapCanvas = memo(function MapCanvas({
           <button
             type="button"
             onClick={() => setZoom((z) => Math.min(2.5, Number((z + 0.25).toFixed(2))))}
-            aria-label="Aumenta zoom"
+            aria-label={t('map.canvas.zoomInAria')}
             className="inline-flex h-7 w-7 items-center justify-center rounded border border-white/20 bg-white/10 text-white hover:bg-white/20"
           >
             <ZoomIn className="h-3.5 w-3.5" aria-hidden="true" />
@@ -1592,29 +1649,29 @@ export const MapCanvas = memo(function MapCanvas({
                     className="inline-block h-2.5 w-2.5 rounded-sm border border-[var(--pr-border-strong)]"
                     style={{ backgroundColor: TERRAIN_META[k].bg }}
                   />
-                  {TERRAIN_META[k].label}
+                  {t(TERRAIN_META[k].labelKey)}
                 </span>
               ))}
               <span className="inline-flex items-center gap-1">
                 <span className="inline-block h-2.5 w-2.5 rounded-full bg-[#267D73]" />
-                Alleati
+                {t('map.canvas.legendAllies')}
               </span>
               <span className="inline-flex items-center gap-1">
                 <span className="inline-block h-2.5 w-2.5 rounded-full bg-[#B82525]" />
-                Selvatici / Nemici
+                {t('map.canvas.legendWildEnemies')}
               </span>
             </>
           ) : (
             <>
               {(['shop', 'map_link', 'arena', 'skill_check'] as const).map((k) => {
-                const meta = HOTSPOT_KIND_META[k];
+                const meta = getHotspotKindMeta(k);
                 return (
                   <span key={k} className="inline-flex items-center gap-1">
                     <span
                       className="inline-block h-2.5 w-2.5 rounded-full"
                       style={{ backgroundColor: meta.color }}
                     />
-                    {meta.label}
+                    {getHotspotKindLabel(k, lang)}
                   </span>
                 );
               })}
@@ -1624,12 +1681,15 @@ export const MapCanvas = memo(function MapCanvas({
 
         {rulerStats && (
           <div className="font-mono-num inline-flex items-center gap-1 rounded bg-[#267D73] px-2 py-0.5 text-[11px] font-bold text-white">
-            Righello: {rulerStats.cells} cas. ({rulerStats.meters} m)
+            {t('map.canvas.rulerBanner', {
+              cells: rulerStats.cells,
+              meters: rulerStats.meters,
+            })}
             <button
               type="button"
               onClick={() => clearRuler(true)}
-              aria-label="Cancella misurazione righello"
-              title="Cancella misurazione righello"
+              aria-label={t('map.canvas.clearRulerAria')}
+              title={t('map.canvas.clearRulerAria')}
               className="pr-btn-compact ml-1 rounded px-1 underline hover:bg-[#1E635B] focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-white"
             >
               ×
@@ -1652,7 +1712,7 @@ export const MapCanvas = memo(function MapCanvas({
         ref={viewportRef}
         tabIndex={0}
         role="region"
-        aria-label={`Area scorrevole mappa ${scene.name}`}
+        aria-label={t('map.canvas.viewportAria', { name: scene.name })}
         onPointerMove={handleViewportPointerMove}
         onPointerUp={stopViewportPan}
         onPointerCancel={stopViewportPan}
@@ -1714,8 +1774,8 @@ export const MapCanvas = memo(function MapCanvas({
               ref={boardRef}
               tabIndex={0}
               role="application"
-              aria-roledescription="plancia mappa"
-              aria-label={`Plancia mappa ${scene.name}`}
+              aria-roledescription={t('map.canvas.boardRoleDesc')}
+              aria-label={t('map.canvas.boardAria', { name: scene.name })}
               aria-describedby={toolHintId}
               onFocus={handleBoardFocus}
               onBlur={handleBoardBlur}
@@ -1765,7 +1825,7 @@ export const MapCanvas = memo(function MapCanvas({
                     aria-hidden="true"
                   />
                   <p className="max-w-xs text-sm font-bold text-[var(--pr-text)]">
-                    Impossibile caricare l&apos;immagine della mappa.
+                    {t('map.canvas.imageError')}
                   </p>
                   {onRetryImageLoad && (
                     <button
@@ -1778,7 +1838,7 @@ export const MapCanvas = memo(function MapCanvas({
                       className="pr-btn-primary inline-flex min-h-9 items-center gap-1.5 rounded-lg px-3.5 text-xs font-bold"
                     >
                       <RefreshCw className="h-3.5 w-3.5" aria-hidden="true" />
-                      <span>Riprova</span>
+                      <span>{t('map.canvas.retry')}</span>
                     </button>
                   )}
                 </div>
@@ -1795,7 +1855,7 @@ export const MapCanvas = memo(function MapCanvas({
                     aria-hidden="true"
                   />
                   <p className="text-xs font-bold text-[var(--pr-text-muted)]">
-                    Caricamento immagine mappa in corso…
+                    {t('map.canvas.imageLoading')}
                   </p>
                 </div>
               ) : (
@@ -1824,7 +1884,7 @@ export const MapCanvas = memo(function MapCanvas({
               {/* Layer Hotspot interattivi */}
               <div className="pointer-events-none absolute inset-0 z-10">
                 {visibleHotspots.map((hs) => {
-                  const meta = HOTSPOT_KIND_META[hs.kind] ?? HOTSPOT_KIND_META.info;
+                  const meta = getHotspotKindMeta(hs.kind);
                   const HIcon = meta.icon;
                   return (
                     <button
@@ -2002,6 +2062,7 @@ export const MapCanvas = memo(function MapCanvas({
                           isLinked,
                           isActiveTurn,
                           maskDetails,
+                          lang,
                         })}
                         onPointerDown={(e) => handleTokenPointerDown(e, token)}
                         onPointerMove={handleTokenPointerMove}
@@ -2016,7 +2077,7 @@ export const MapCanvas = memo(function MapCanvas({
                         title={
                           maskDetails
                             ? displayName
-                            : `${displayName} (${displayHp}/${displayMaxHp} PS${hasWillBar ? ` · ${displayWill ?? displayMaxWill}/${displayMaxWill} PV` : ''}${isLinked ? ' · Collegato a Scheda' : ''})`
+                            : `${displayName} (${displayHp}/${displayMaxHp} ${t('map.canvas.tokenHpUnit')}${hasWillBar ? ` · ${displayWill ?? displayMaxWill}/${displayMaxWill} ${t('map.canvas.tokenWillUnit')}` : ''}${isLinked ? ` · ${t('map.canvas.tokenLinkedSuffix')}` : ''})`
                         }
                         className={`pr-target-min absolute -translate-x-1/2 -translate-y-1/2 flex flex-col items-center focus:z-40 ${
                           entitiesCapturePointer
@@ -2119,7 +2180,7 @@ export const MapCanvas = memo(function MapCanvas({
                       <span className="mt-0.5 flex flex-wrap justify-center gap-0.5">
                         {isActiveTurn && (
                           <span className="rounded bg-[var(--pr-accent-gold)] px-1 text-[9px] font-extrabold uppercase text-[var(--pr-on-gold)] shadow">
-                            TURNO
+                            {t('map.canvas.turnBadge')}
                           </span>
                         )}
                         {displayStatuses.slice(0, 2).map((st) => (
@@ -2127,7 +2188,7 @@ export const MapCanvas = memo(function MapCanvas({
                             key={st}
                             className="rounded bg-[#B82525] px-1 text-[9px] font-bold uppercase text-white shadow"
                           >
-                            {st}
+                            {getLocalizedTokenStatusBadge(st, lang)}
                           </span>
                         ))}
                       </span>
