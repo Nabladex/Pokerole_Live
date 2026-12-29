@@ -1679,7 +1679,7 @@ export function PlayerArenaShell({
         >
           <span>🚫 {selectedDisabledMoveInfo.softWarningIt}</span>
           {(!isLive || isRoomMaster) && (
-            <label className="inline-flex min-h-7 cursor-pointer items-center gap-1.5 font-semibold text-[var(--pr-accent-gold)]">
+            <label className="inline-flex min-h-7 cursor-pointer items-center gap-1.5 font-semibold text-[var(--pr-accent-gold-text)]">
               <input
                 type="checkbox"
                 checked={overrideDisabledMove}

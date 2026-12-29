@@ -129,7 +129,7 @@ export function ToolkitBackupPanel({
                   <div className="grid grid-cols-1 gap-1.5 text-[11px] text-[var(--pr-text)] sm:grid-cols-2 lg:grid-cols-3">
                     <div>
                       Stanza origine:{' '}
-                      <strong className="font-mono-num text-[var(--pr-accent-gold)]">
+                      <strong className="font-mono-num text-[var(--pr-accent-gold-text)]">
                         {snap.sourceRoomCode || 'N/D'}
                       </strong>
                     </div>
@@ -153,7 +153,7 @@ export function ToolkitBackupPanel({
                       <strong>{hasContest ? 'Attiva nello snapshot' : 'Nessuna'}</strong>
                     </div>
                   </div>
-                  <p className="text-[11px] text-[var(--pr-accent-gold)]">
+                  <p className="text-[11px] text-[var(--pr-accent-gold-text)]">
                     Il ripristino sostituirà tutti i dati della stanza corrente mantenendo il codice stanza attuale (<strong>{roomCode}</strong>).
                   </p>
                   <div className="flex flex-wrap gap-2">

@@ -428,7 +428,7 @@ export const MasterActionsTab = memo(function MasterActionsTab({
                                 className={`font-mono-num text-[10px] ${
                                   isKo
                                     ? 'text-[var(--pr-accent-crimson-text)]'
-                                    : 'text-[var(--pr-text-muted)]'
+                                    : ''
                                 }`}
                               >
                                 ({isKo ? 'KO' : `${entry.pokemon.currentHp} PS`})
@@ -784,7 +784,7 @@ export const MasterActionsTab = memo(function MasterActionsTab({
                         {selected ? (
                           <PokeballIcon
                             size={13}
-                            className="shrink-0 text-[var(--pr-accent-gold)]"
+                            className="shrink-0 text-[var(--pr-accent-gold-text)]"
                           />
                         ) : (
                           <HpHeartIcon
@@ -801,7 +801,7 @@ export const MasterActionsTab = memo(function MasterActionsTab({
                           className={`font-mono-num text-[11px] ${
                             isKo
                               ? 'text-[var(--pr-accent-crimson-text)]'
-                              : 'text-[var(--pr-text-muted)]'
+                              : ''
                           }`}
                         >
                           ({isKo ? 'KO' : `${entry.pokemon.currentHp}/${entryMaxHp} PS`})
@@ -813,14 +813,14 @@ export const MasterActionsTab = memo(function MasterActionsTab({
                                 key={st.id}
                                 status={st.id}
                                 size={12}
-                                className="shrink-0 text-[var(--pr-accent-gold)]"
+                                className="shrink-0 text-[var(--pr-accent-gold-text)]"
                                 title={STATUS_LABELS_IT[st.id] ?? st.id}
                               />
                             ))}
                           </span>
                         )}
                         {isUncatchable && (
-                          <span className="rounded bg-[var(--pr-accent-crimson)]/15 px-1 py-0.5 text-[10px] font-bold text-[var(--pr-accent-crimson-text)]">
+                          <span className="rounded bg-[var(--pr-chip-crimson-bg)] px-1 py-0.5 text-[10px] font-bold text-[var(--pr-accent-crimson-text)]">
                             Bloccato
                           </span>
                         )}

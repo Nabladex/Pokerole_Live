@@ -1482,7 +1482,7 @@ export function TrainerDialog({
                     >
                       <GymBadgeIcon
                         size={14}
-                        className="text-[var(--pr-accent-gold)]"
+                        className="text-[var(--pr-accent-gold-text)]"
                       />
                       <span>
                         {b.name}
@@ -1558,7 +1558,7 @@ export function TrainerDialog({
                     >
                       <ContestRibbonIcon
                         size={14}
-                        className="text-[var(--pr-accent-violet)]"
+                        className="text-[var(--pr-accent-violet-text)]"
                       />
                       <span>{ribbon}</span>
                       <button

@@ -348,7 +348,7 @@ export const WildSavedPanel = memo(function WildSavedPanel({
                 >
                   <div className="min-w-0 space-y-0.5">
                     <div className="flex flex-wrap items-center gap-1.5">
-                      <span className="font-mono-num font-bold text-[var(--pr-accent-gold)]">
+                      <span className="font-mono-num font-bold text-[var(--pr-accent-gold-text)]">
                         #{idx + 1}
                       </span>
                       <span className="truncate font-bold">
@@ -374,7 +374,7 @@ export const WildSavedPanel = memo(function WildSavedPanel({
                       <span>
                         {entry.side === 'foes' ? 'Nemico / Selvatico' : 'Squadra'}
                       </span>
-                      <span className="font-mono-num text-[var(--pr-accent-sky)]">
+                      <span className="font-mono-num text-[var(--pr-accent-sky-text)]">
                         Azioni {entry.actionsUsed}/{SOFT_MAX_ACTIONS_PER_ROUND}
                       </span>
                     </div>

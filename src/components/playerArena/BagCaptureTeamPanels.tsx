@@ -88,7 +88,7 @@ export function BagMenuPanel({
                           className={`font-mono-num text-[11px] ${
                             isKo
                               ? 'text-[var(--pr-accent-crimson-text)]'
-                              : 'text-[var(--pr-text-muted)]'
+                              : ''
                           }`}
                         >
                           ({isKo ? 'KO' : `${it.pokemon.currentHp} PS`})
@@ -339,7 +339,7 @@ export function CaptureMenuPanel({
                             ) : isSelected ? (
                               <PokeballIcon
                                 size={14}
-                                className="shrink-0 text-[var(--pr-accent-sky)]"
+                                className="shrink-0 text-[var(--pr-accent-sky-text)]"
                               />
                             ) : null}
                             <span>{displayName}</span>
@@ -347,9 +347,7 @@ export function CaptureMenuPanel({
                               className={`font-mono-num text-[11px] ${
                                 isKo
                                   ? 'text-[var(--pr-accent-crimson-text)]'
-                                  : isSelected && !isUncatchable
-                                    ? 'text-[var(--pr-text)]'
-                                    : 'text-[var(--pr-text-muted)]'
+                                  : ''
                               }`}
                             >
                               ({hpLabel})
@@ -361,7 +359,7 @@ export function CaptureMenuPanel({
                                     key={st.id}
                                     status={st.id}
                                     size={12}
-                                    className="shrink-0 text-[var(--pr-accent-gold)]"
+                                    className="shrink-0 text-[var(--pr-accent-gold-text)]"
                                     title={STATUS_LABELS_IT[st.id] ?? st.id}
                                   />
                                 ))}
@@ -373,7 +371,7 @@ export function CaptureMenuPanel({
                               </span>
                             )}
                             {isUncatchable && (
-                              <span className="rounded bg-[var(--pr-accent-crimson)]/15 px-1.5 py-0.5 text-[10px] font-bold text-[var(--pr-accent-crimson-text)]">
+                              <span className="rounded bg-[var(--pr-chip-crimson-bg)] px-1.5 py-0.5 text-[10px] font-bold text-[var(--pr-accent-crimson-text)]">
                                 Non catturabile
                               </span>
                             )}
@@ -469,7 +467,7 @@ export function CaptureMenuPanel({
                             size={14}
                             className={`shrink-0 ${
                               isSelectedBall
-                                ? 'text-[var(--pr-accent-sky)]'
+                                ? 'text-[var(--pr-accent-sky-text)]'
                                 : 'text-[var(--pr-text-subtle)]'
                             }`}
                           />
@@ -720,15 +718,15 @@ export function TeamMenuPanel({
                 <div className="min-w-0 flex-1 space-y-0.5">
                   {p.pendingPivotSwitch.isBatonPass ? (
                     <>
-                      <p className="flex flex-wrap items-center gap-1.5 font-extrabold text-[var(--pr-accent-violet)]">
-                        <span className="rounded border border-[var(--pr-accent-violet)]/45 bg-[var(--pr-accent-violet)]/16 px-1.5 py-0.5 text-[10px] uppercase tracking-wide">
+                      <p className="flex flex-wrap items-center gap-1.5 font-extrabold text-[var(--pr-accent-violet-text)]">
+                        <span className="rounded border border-[var(--pr-accent-violet)]/45 bg-[var(--pr-chip-violet-bg)] px-1.5 py-0.5 text-[10px] uppercase tracking-wide">
                           🔄 Staffetta pronta!
                         </span>
                         <span className="text-[var(--pr-text)]">
                           Chi mandi in campo?
                         </span>
                       </p>
-                      <p className="text-[11px] text-[var(--pr-text-muted)]">
+                      <p className="text-[11px] text-[var(--pr-text)]">
                         Mantiene Iniziativa e Azione #
                         <span className="font-mono-num">
                           {p.pendingPivotSwitch.savedActionNumber}
@@ -741,11 +739,11 @@ export function TeamMenuPanel({
                     </>
                   ) : (
                     <>
-                      <p className="font-extrabold text-[var(--pr-accent-sky)]">
+                      <p className="font-extrabold text-[var(--pr-accent-sky-text)]">
                         Cambio Pivot ({p.pendingPivotSwitch.moveNameIt}) — Chi
                         mandi in campo?
                       </p>
-                      <p className="text-[11px] text-[var(--pr-text-muted)]">
+                      <p className="text-[11px] text-[var(--pr-text)]">
                         Mantiene Iniziativa e Azione #
                         <span className="font-mono-num">
                           {p.pendingPivotSwitch.savedActionNumber}
@@ -775,7 +773,7 @@ export function TeamMenuPanel({
                 <p className="font-display font-extrabold text-[var(--pr-accent-crimson-text)]">
                   Chi mandi in campo?
                 </p>
-                <p className="text-[11px] text-[var(--pr-text-muted)]">
+                <p className="text-[11px] text-[var(--pr-text)]">
                   {formatDisplayName(p.attacker.nickname)} è sceso a 0 PS (KO).
                   Tocca un sostituto per schierarlo subito.
                 </p>
@@ -984,7 +982,7 @@ export function TeamMenuPanel({
                                                         key={st.id}
                                                         status={st.id}
                                                         size={12}
-                                                        className="text-[var(--pr-accent-gold)]"
+                                                        className="text-[var(--pr-accent-gold-text)]"
                                                         title={
                                                           STATUS_LABELS_IT[
                                                             st.id
@@ -1022,7 +1020,7 @@ export function TeamMenuPanel({
                                                 className={
                                                   isKo
                                                     ? 'text-[var(--pr-accent-crimson-text)]'
-                                                    : 'text-[var(--pr-text-muted)]'
+                                                    : 'text-[var(--pr-text)]'
                                                 }
                                               >
                                                 {isKo
@@ -1050,7 +1048,7 @@ export function TeamMenuPanel({
                                               }}
                                             />
                                           </div>
-                                          <span className="shrink-0 text-[9px] font-semibold text-[var(--pr-text-muted)]">
+                                          <span className="shrink-0 text-[9px] font-semibold text-[var(--pr-text)]">
                                             {(
                                               RANK_CONFIGS[it.pokemon.rank] ??
                                               RANK_CONFIGS.starter

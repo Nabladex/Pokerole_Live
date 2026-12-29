@@ -87,7 +87,7 @@ export function ActionsMenuPanel({
                     )}
                   </span>
                   {entry.targetImmune ? (
-                    <span className="block truncate text-[10px] font-normal text-[var(--pr-accent-gold)]">
+                    <span className="block truncate text-[10px] font-normal text-[var(--pr-accent-gold-text)]">
                       Buio immune a Burla
                     </span>
                   ) : (

@@ -1422,7 +1422,7 @@ export const MasterFightTab = memo(function MasterFightTab({
                     checked={overrideDisabledMove}
                     onChange={(e) => setOverrideDisabledMove(e.target.checked)}
                     accentClassName="accent-[var(--pr-accent-gold)]"
-                    className="font-semibold text-[var(--pr-accent-gold)]"
+                    className="font-semibold text-[var(--pr-accent-gold-text)]"
                   >
                     <span>Override Master: usa comunque</span>
                   </CheckboxField>
@@ -1549,7 +1549,7 @@ export const MasterFightTab = memo(function MasterFightTab({
                       checked={overrideOutOfRange}
                       onChange={(e) => setOverrideOutOfRange(e.target.checked)}
                       accentClassName="accent-[var(--pr-accent-gold)]"
-                      className="font-semibold text-[var(--pr-accent-gold)]"
+                      className="font-semibold text-[var(--pr-accent-gold-text)]"
                     >
                       <span>Override Master: colpisci comunque</span>
                     </CheckboxField>

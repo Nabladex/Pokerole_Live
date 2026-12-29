@@ -778,7 +778,7 @@ export function FightMenuPanel({
                     aria-label={t('playerArena.fight.disobedienceAria')}
                     className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-[var(--pr-accent-gold)]/55 bg-[var(--pr-chip-gold-bg)] px-3 py-2 text-xs text-[var(--pr-text)]"
                   >
-                    <span className="font-bold text-[var(--pr-accent-gold)]">
+                    <span className="font-bold text-[var(--pr-accent-gold-text)]">
                       {t('playerArena.fight.disobedienceWarning', {
                         reason: formatDisobedienceReason(p.disobedienceInfo, t),
                       })}
