@@ -604,7 +604,7 @@ test('enforces Master battle option locks on root arena and mediated arena inten
     }),
   );
 
-  // Non-master arena_append_log requires bounded text (1..240) and player-safe kind
+  // Non-master arena_append_log requires bounded text (1..600) and player-allowed kind
   await assertFails(
     setDoc(doc(p1Db, 'rooms', ROOM_CODE, 'intents', 'intent-log-oversized'), {
       intentId: 'intent-log-oversized',
@@ -613,29 +613,66 @@ test('enforces Master battle option locks on root arena and mediated arena inten
       authUid: PLAYER1_UID,
       status: 'pending',
       createdAt: 40083,
-      payload: { kind: 'info', text: 'A'.repeat(241) },
+      payload: { kind: 'info', text: 'A'.repeat(601) },
     }),
   );
-  await assertFails(
-    setDoc(doc(p1Db, 'rooms', ROOM_CODE, 'intents', 'intent-log-privileged'), {
-      intentId: 'intent-log-privileged',
+  for (const forbiddenLogKind of ['round', 'ko']) {
+    await assertFails(
+      setDoc(
+        doc(p1Db, 'rooms', ROOM_CODE, 'intents', `intent-log-privileged-${forbiddenLogKind}`),
+        {
+          intentId: `intent-log-privileged-${forbiddenLogKind}`,
+          kind: 'arena_append_log',
+          playerId: 'player-1',
+          authUid: PLAYER1_UID,
+          status: 'pending',
+          createdAt: 40084,
+          payload: { kind: forbiddenLogKind, text: `Forged ${forbiddenLogKind} log` },
+        },
+      ),
+    );
+  }
+  for (const allowedLogKind of [
+    'info',
+    'check',
+    'reaction',
+    'attack',
+    'damage',
+    'status',
+    'capture',
+  ]) {
+    await assertSucceeds(
+      setDoc(doc(p1Db, 'rooms', ROOM_CODE, 'intents', `intent-log-ok-${allowedLogKind}`), {
+        intentId: `intent-log-ok-${allowedLogKind}`,
+        kind: 'arena_append_log',
+        playerId: 'player-1',
+        authUid: PLAYER1_UID,
+        status: 'pending',
+        createdAt: 40085,
+        payload: { kind: allowedLogKind, text: `Ash log (${allowedLogKind})` },
+      }),
+    );
+  }
+  await assertSucceeds(
+    setDoc(doc(p1Db, 'rooms', ROOM_CODE, 'intents', 'intent-log-combat-max-ascii'), {
+      intentId: 'intent-log-combat-max-ascii',
       kind: 'arena_append_log',
       playerId: 'player-1',
       authUid: PLAYER1_UID,
       status: 'pending',
-      createdAt: 40084,
-      payload: { kind: 'capture', text: 'Forged capture log' },
+      createdAt: 400851,
+      payload: { kind: 'capture', text: 'A'.repeat(600) },
     }),
   );
   await assertSucceeds(
-    setDoc(doc(p1Db, 'rooms', ROOM_CODE, 'intents', 'intent-log-ok'), {
-      intentId: 'intent-log-ok',
+    setDoc(doc(p1Db, 'rooms', ROOM_CODE, 'intents', 'intent-log-combat-max-utf8'), {
+      intentId: 'intent-log-combat-max-utf8',
       kind: 'arena_append_log',
       playerId: 'player-1',
       authUid: PLAYER1_UID,
       status: 'pending',
-      createdAt: 40085,
-      payload: { kind: 'info', text: 'Ash usa Pozione' },
+      createdAt: 400852,
+      payload: { kind: 'attack', text: 'é'.repeat(300) }, // 600 UTF-8 bytes <= 600
     }),
   );
 

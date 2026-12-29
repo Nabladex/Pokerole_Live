@@ -6640,7 +6640,7 @@ describe('validateAndApplyRoomIntent — arena reaction, log, and action intent 
     expect(persistedLog[0]?.text).toBe('Ash: Attesa reazione su Tuonoshock');
   });
 
-  it('rejects privileged arena_append_log kinds and sanitizes, caps, and attributes safe idle logs', async () => {
+  it('rejects privileged arena_append_log kinds while idle, allows combat kinds only in active battles, and sanitizes, caps at 600 bytes, and attributes logs', async () => {
     const idleRoom = makeBattleRoom('idle');
     const getLastFields = setupMockRoomTx(idleRoom);
 
@@ -6661,7 +6661,7 @@ describe('validateAndApplyRoomIntent — arena reaction, log, and action intent 
       expect(res.ok).toBe(false);
     }
 
-    // Safe kind while idle: strips control chars, caps at 240, attributes to Ash
+    // Safe kind while idle: strips control chars, caps at 600 UTF-8 bytes, attributes to Ash
     const okRes = await validateAndApplyRoomIntent(
       'SUBC-1001',
       {
@@ -6673,7 +6673,7 @@ describe('validateAndApplyRoomIntent — arena reaction, log, and action intent 
         createdAt: 1700000003001,
         payload: {
           kind: 'info',
-          text: `Usa\n\tPozione\u0000 ${'B'.repeat(500)}`,
+          text: `Usa\n\tPozione\u0000 ${'B'.repeat(700)}`,
         },
       },
       idleRoom,
@@ -6685,7 +6685,8 @@ describe('validateAndApplyRoomIntent — arena reaction, log, and action intent 
     const log1 = log1Entries?.[0];
     expect(log1?.kind).toBe('info');
     expect(log1?.text.startsWith('Ash: ')).toBe(true);
-    expect(log1?.text.length).toBeLessThanOrEqual(240);
+    expect(log1?.text.length).toBeGreaterThan(240);
+    expect(new TextEncoder().encode(log1?.text ?? '').length).toBeLessThanOrEqual(600);
     expect(log1?.text).not.toMatch(/[\n\t\r\0]/);
 
     // Already-attributed text is not double-prefixed
@@ -6712,6 +6713,59 @@ describe('validateAndApplyRoomIntent — arena reaction, log, and action intent 
     const log2 = log2Entries?.[0];
     expect(log2?.kind).toBe('check');
     expect(log2?.text).toBe('Ash: Prova Atletica riuscita (3 successi)');
+
+    // Active battle: allows attack, damage, status, capture (including >240-byte Italian text)
+    const activeRoom = makeBattleRoom('active');
+    const getLastActiveFields = setupMockRoomTx(activeRoom);
+    const multiByteItalianBody =
+      'Pikachu usa Fulmine • Colpo critico! Efficacia: Super efficace → più danni e paralisi confermata, così l’avversario è già in difficoltà per il turno successivo. '.repeat(
+        2,
+      );
+    expect(new TextEncoder().encode(multiByteItalianBody).length).toBeGreaterThan(240);
+    expect(new TextEncoder().encode(multiByteItalianBody).length).toBeLessThan(550);
+
+    for (const activeKind of ['attack', 'damage', 'status', 'capture'] as const) {
+      const res = await validateAndApplyRoomIntent(
+        'SUBC-1001',
+        {
+          id: `intent_log_active_${activeKind}`,
+          kind: 'arena_append_log',
+          playerId: 'player-1',
+          authUid: 'uid-player-1',
+          status: 'pending',
+          createdAt: 1700000003010,
+          payload: { kind: activeKind, text: multiByteItalianBody },
+        },
+        activeRoom,
+      );
+      expect(res.ok).toBe(true);
+      const entries = getLastActiveFields()?.['arena.combatLog'] as
+        | Array<{ kind: string; text: string }>
+        | undefined;
+      expect(entries?.[0]?.kind).toBe(activeKind);
+      expect(entries?.[0]?.text.startsWith('Ash: ')).toBe(true);
+      expect(
+        new TextEncoder().encode(entries?.[0]?.text ?? '').length,
+      ).toBeLessThanOrEqual(600);
+    }
+
+    // Active battle still rejects Master-only round and ko kinds
+    for (const forbiddenKind of ['round', 'ko']) {
+      const res = await validateAndApplyRoomIntent(
+        'SUBC-1001',
+        {
+          id: `intent_log_active_bad_${forbiddenKind}`,
+          kind: 'arena_append_log',
+          playerId: 'player-1',
+          authUid: 'uid-player-1',
+          status: 'pending',
+          createdAt: 1700000003020,
+          payload: { kind: forbiddenKind, text: 'Forged master log' },
+        },
+        activeRoom,
+      );
+      expect(res.ok).toBe(false);
+    }
   });
 
   it('guards arena_adjust_combatant_actions against idle battle, non-object options, negative delta, and unbounded increments', async () => {
@@ -6814,7 +6868,10 @@ describe('validateAndApplyRoomIntent — arena reaction, log, and action intent 
     expect(firestoreRulesText).toContain("kind != 'arena_resolve_pending_reaction_by_id'");
     expect(firestoreRulesText).toContain('payload.resolution is map');
     expect(firestoreRulesText).toContain("kind != 'arena_append_log'");
-    expect(firestoreRulesText).toContain('payload.text.size() <= 240');
+    expect(firestoreRulesText).toContain('payload.text.size() <= 600');
+    expect(firestoreRulesText).toContain(
+      "payload.kind in ['info', 'check', 'reaction', 'attack', 'damage', 'status', 'capture']",
+    );
   });
 });
 
