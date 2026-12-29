@@ -39,6 +39,7 @@ import { useGameData } from './hooks/useGameData';
 import {
   getLocalizedAttributeLabel,
   getLocalizedSkillLabel,
+  loadWithI18n,
   useI18n,
   type TranslationKey,
   type TranslationParams,
@@ -66,34 +67,50 @@ import type {
 } from './types';
 
 const ArenaTab = lazy(() =>
-  import('./components/ArenaTab').then((m) => ({ default: m.ArenaTab })),
+  loadWithI18n(['arena', 'shared'], () =>
+    import('./components/ArenaTab').then((m) => ({ default: m.ArenaTab })),
+  ),
 );
 const MapTab = lazy(() =>
-  import('./components/MapTab').then((m) => ({ default: m.MapTab })),
+  loadWithI18n(['map', 'master', 'shared'], () =>
+    import('./components/MapTab').then((m) => ({ default: m.MapTab })),
+  ),
 );
 const ContestView = lazy(() =>
-  import('./components/ContestView').then((m) => ({ default: m.ContestView })),
+  loadWithI18n(['contest', 'shared'], () =>
+    import('./components/ContestView').then((m) => ({ default: m.ContestView })),
+  ),
 );
 const MasterTab = lazy(() =>
-  import('./components/MasterTab').then((m) => ({ default: m.MasterTab })),
+  loadWithI18n(['master', 'trainer', 'shared'], () =>
+    import('./components/MasterTab').then((m) => ({ default: m.MasterTab })),
+  ),
 );
 const TeamTab = lazy(() =>
-  import('./components/TeamTab').then((m) => ({ default: m.TeamTab })),
+  loadWithI18n(['team', 'trainer', 'shared'], () =>
+    import('./components/TeamTab').then((m) => ({ default: m.TeamTab })),
+  ),
 );
 const SkillCheckDialog = lazy(() =>
-  import('./components/SkillCheckDialog').then((m) => ({
-    default: m.SkillCheckDialog,
-  })),
+  loadWithI18n(['skillCheck', 'shared'], () =>
+    import('./components/SkillCheckDialog').then((m) => ({
+      default: m.SkillCheckDialog,
+    })),
+  ),
 );
 const MasterItemRestDialog = lazy(() =>
-  import('./components/MasterItemRestDialog').then((m) => ({
-    default: m.MasterItemRestDialog,
-  })),
+  loadWithI18n(['master'], () =>
+    import('./components/MasterItemRestDialog').then((m) => ({
+      default: m.MasterItemRestDialog,
+    })),
+  ),
 );
 const PrivacyDialog = lazy(() =>
-  import('./components/PrivacyDialog').then((m) => ({
-    default: m.PrivacyDialog,
-  })),
+  loadWithI18n(['privacy'], () =>
+    import('./components/PrivacyDialog').then((m) => ({
+      default: m.PrivacyDialog,
+    })),
+  ),
 );
 
 function ViewFallback() {

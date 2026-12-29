@@ -1,5 +1,19 @@
 export { itMessages, type TranslationKey } from './it';
 export {
+  ensureActiveEnNamespacesLoaded,
+  ensureI18nNamespacesLoaded,
+  getCatalogVersion,
+  getRequestedNamespaces,
+  resetCatalogRegistryForTests,
+  setNamespaceLoaderForTests,
+  subscribeCatalog,
+  type I18nNamespace,
+  type LazyI18nNamespace,
+  type MessagesDict,
+  type NamespaceLoader,
+} from './catalogRegistry';
+export { lazyWithI18n, loadWithI18n } from './lazyWithI18n';
+export {
   ensureEnMessagesLoaded,
   getEnMessagesVersion,
   getLoadedEnMessages,

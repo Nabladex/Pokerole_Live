@@ -46,6 +46,7 @@ import {
   getLocalizedAbilityName,
   getLocalizedSceneEnvironmentLabel,
   getLocalizedTimeOfDayLabel,
+  loadWithI18n,
   useI18n,
   type TranslationKey,
 } from '../i18n';
@@ -78,26 +79,38 @@ import { LanguageSwitch } from './LanguageSwitch';
 import { ThemeSwitch } from './ThemeSwitch';
 
 const TrainerDialog = lazy(() =>
-  import('./TrainerDialog').then((m) => ({ default: m.TrainerDialog })),
+  loadWithI18n(['trainer', 'shared'], () =>
+    import('./TrainerDialog').then((m) => ({ default: m.TrainerDialog })),
+  ),
 );
 const PokedexDialog = lazy(() =>
-  import('./PokedexDialog').then((m) => ({ default: m.PokedexDialog })),
+  loadWithI18n(['pokedex', 'shared'], () =>
+    import('./PokedexDialog').then((m) => ({ default: m.PokedexDialog })),
+  ),
 );
 const CampaignJournalDialog = lazy(() =>
-  import('./CampaignJournalDialog').then((m) => ({
-    default: m.CampaignJournalDialog,
-  })),
+  loadWithI18n(['journal'], () =>
+    import('./CampaignJournalDialog').then((m) => ({
+      default: m.CampaignJournalDialog,
+    })),
+  ),
 );
 const ShopBagDialog = lazy(() =>
-  import('./ShopBagDialog').then((m) => ({ default: m.ShopBagDialog })),
+  loadWithI18n(['shopBag'], () =>
+    import('./ShopBagDialog').then((m) => ({ default: m.ShopBagDialog })),
+  ),
 );
 const LiveRoomDialog = lazy(() =>
-  import('./LiveRoomDialog').then((m) => ({ default: m.LiveRoomDialog })),
+  loadWithI18n(['shell'], () =>
+    import('./LiveRoomDialog').then((m) => ({ default: m.LiveRoomDialog })),
+  ),
 );
 const HelpReferenceDialog = lazy(() =>
-  import('./HelpReferenceDialog').then((m) => ({
-    default: m.HelpReferenceDialog,
-  })),
+  loadWithI18n(['help'], () =>
+    import('./HelpReferenceDialog').then((m) => ({
+      default: m.HelpReferenceDialog,
+    })),
+  ),
 );
 
 const NARRATIVE_ABILITY_NOTE_KEYS: Record<string, TranslationKey> = {

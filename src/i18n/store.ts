@@ -1,4 +1,4 @@
-import { ensureEnMessagesLoaded } from './enLoader';
+import { ensureActiveEnNamespacesLoaded } from './catalogRegistry';
 
 export type AppLanguage = 'it' | 'en';
 
@@ -79,7 +79,7 @@ export function setLanguage(lang: AppLanguage): void {
   }
 
   if (lang === 'en') {
-    void ensureEnMessagesLoaded();
+    void ensureActiveEnNamespacesLoaded();
   }
 
   syncDocumentLanguage(lang);
@@ -104,7 +104,7 @@ export function subscribeLanguage(listener: () => void): () => void {
       if (currentLanguage === next) return;
       currentLanguage = next;
       if (next === 'en') {
-        void ensureEnMessagesLoaded();
+        void ensureActiveEnNamespacesLoaded();
       }
       syncDocumentLanguage(next);
       notifyListeners();
@@ -129,7 +129,7 @@ export function initLanguage(): AppLanguage {
   const initial = getInitialLanguage();
   currentLanguage = initial;
   if (initial === 'en') {
-    void ensureEnMessagesLoaded();
+    void ensureActiveEnNamespacesLoaded();
   }
   syncDocumentLanguage(initial);
   return initial;
