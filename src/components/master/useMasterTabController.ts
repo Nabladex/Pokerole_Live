@@ -2336,6 +2336,51 @@ export function useMasterTabController(data: GameData) {
     });
   };
 
+  const handleUpdateJournalEntry = async (
+    entryId: string,
+    draft: {
+      title: string;
+      body: string;
+      category: CampaignJournalEntry['category'];
+    },
+  ): Promise<boolean> => {
+    const title = draft.title.trim();
+    const body = draft.body.trim();
+    if (!title && !body) {
+      showMasterToast(
+        'Inserisci almeno un titolo o un testo per la voce.',
+        'error',
+      );
+      return false;
+    }
+    const exists = activeCampaignJournal.entries.some((e) => e.id === entryId);
+    if (!exists) {
+      return false;
+    }
+    const saved = await runBusyAction(`journal-entry-edit:${entryId}`, async () => {
+      const nextTitle = title || 'Nota di sessione';
+      const nextEntries = activeCampaignJournal.entries.map((entry) =>
+        entry.id === entryId
+          ? {
+              ...entry,
+              title: nextTitle,
+              body,
+              category: draft.category,
+              updatedAt: Date.now(),
+            }
+          : entry,
+      );
+      return persistCampaignJournal(
+        {
+          ...activeCampaignJournal,
+          entries: nextEntries,
+        },
+        `📖 Voce "${nextTitle}" aggiornata nel Diario.`,
+      );
+    });
+    return Boolean(saved);
+  };
+
   const handleRemoveJournalEntry = async (entryId: string) => {
     await runBusyAction(`journal-entry-del:${entryId}`, async () => {
       const nextEntries = activeCampaignJournal.entries.filter(
@@ -2794,6 +2839,7 @@ export function useMasterTabController(data: GameData) {
     handleTabListKeyDown,
     handleToggleLockPokedex,
     handleToggleObjective,
+    handleUpdateJournalEntry,
     handleUpdateSceneClock,
     highlightedAccordion,
     hordeCount,
