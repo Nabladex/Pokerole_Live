@@ -7,6 +7,7 @@ const firestoreMocks = vi.hoisted(() => ({
   deleteDoc: vi.fn(async (..._args: unknown[]) => undefined),
   getDocs: vi.fn(async (..._args: unknown[]) => ({ docs: [] as unknown[] })),
   onSnapshot: vi.fn(),
+  writeBatch: vi.fn(),
 }));
 
 const authMocks = vi.hoisted(() => ({
@@ -29,6 +30,7 @@ vi.mock('firebase/firestore', async (importOriginal) => {
     deleteDoc: firestoreMocks.deleteDoc,
     getDocs: firestoreMocks.getDocs,
     onSnapshot: firestoreMocks.onSnapshot,
+    writeBatch: firestoreMocks.writeBatch,
   };
 });
 
@@ -152,13 +154,30 @@ async function flushMicrotasks(ticks = 6): Promise<void> {
 }
 
 describe('useRoomStore.restoreRoomFromSnapshot — intent cutoff and queue re-sync', () => {
+  let batchDeletedPaths: string[];
+  let committedBatchSizes: number[];
+
   beforeEach(async () => {
     vi.clearAllMocks();
+    batchDeletedPaths = [];
+    committedBatchSizes = [];
     authMocks.authInstance.currentUser = { uid: 'host-uid' };
     firestoreMocks.getDocs.mockResolvedValue({ docs: [] });
     firestoreMocks.deleteDoc.mockResolvedValue(undefined);
     firestoreMocks.setDoc.mockResolvedValue(undefined);
     firestoreMocks.updateDoc.mockResolvedValue(undefined);
+    firestoreMocks.writeBatch.mockImplementation(() => {
+      const queuedPaths: string[] = [];
+      return {
+        delete: vi.fn((ref: unknown) => {
+          queuedPaths.push(getRefPath(ref));
+        }),
+        commit: vi.fn(async () => {
+          committedBatchSizes.push(queuedPaths.length);
+          batchDeletedPaths.push(...queuedPaths);
+        }),
+      };
+    });
     await useRoomStore.getState().leaveRoom();
   });
 
@@ -304,13 +323,11 @@ describe('useRoomStore.restoreRoomFromSnapshot — intent cutoff and queue re-sy
     // int-pre-1 was deleted atomically inside runTransaction
     expect(txDeletedPaths).toContain(`rooms/${roomCode}/intents/int-pre-1`);
 
-    // int-pre-skewed survived the transaction, so runtime must delete it via deleteRoomIntentDoc
-    const deletedDocPaths = firestoreMocks.deleteDoc.mock.calls.map((call) =>
-      getRefPath(call[0]),
-    );
-    expect(deletedDocPaths).toContain(`rooms/${roomCode}/intents/int-pre-skewed`);
-    // int-pre-1 was already deleted by tx, so no redundant deleteDoc needed
-    expect(deletedDocPaths).not.toContain(`rooms/${roomCode}/intents/int-pre-1`);
+    // int-pre-skewed survived the transaction, so runtime must delete it via batched writes
+    expect(batchDeletedPaths).toContain(`rooms/${roomCode}/intents/int-pre-skewed`);
+    // int-pre-1 was already deleted by tx, so no redundant batch delete needed
+    expect(batchDeletedPaths).not.toContain(`rooms/${roomCode}/intents/int-pre-1`);
+    expect(firestoreMocks.deleteDoc).not.toHaveBeenCalled();
 
     // Neither pre-restore intent replayed on restored state (only join + int-pre-1 + restore = 3)
     expect(firestoreMocks.runTransaction).toHaveBeenCalledTimes(3);
@@ -499,6 +516,7 @@ describe('useRoomStore.restoreRoomFromSnapshot — intent cutoff and queue re-sy
 
     // Neither intent was deleted as stale; both were recovered and drained automatically
     expect(firestoreMocks.deleteDoc).not.toHaveBeenCalled();
+    expect(batchDeletedPaths).toEqual([]);
     await vi.waitFor(() => {
       expect(drainedIntentIds).toEqual(['int-recover-1', 'int-recover-2']);
     });
@@ -634,16 +652,26 @@ describe('useRoomStore.restoreRoomFromSnapshot — intent cutoff and queue re-sy
       return { docs: [] };
     });
 
-    // Pause deleteRoomIntentDoc for the surviving pre-restore intent
+    // Pause batched stale intent cleanup for the surviving pre-restore intent
     let releaseStaleDelete!: () => void;
     const staleDeleteStarted = new Promise<void>((resolve) => {
-      firestoreMocks.deleteDoc.mockImplementation(async (ref: unknown) => {
-        if (getRefPath(ref) === `rooms/${roomCode}/intents/int-pre-skewed`) {
-          resolve();
-          await new Promise<void>((r) => {
-            releaseStaleDelete = r;
-          });
-        }
+      firestoreMocks.writeBatch.mockImplementation(() => {
+        const queuedPaths: string[] = [];
+        return {
+          delete: vi.fn((ref: unknown) => {
+            queuedPaths.push(getRefPath(ref));
+          }),
+          commit: vi.fn(async () => {
+            if (queuedPaths.includes(`rooms/${roomCode}/intents/int-pre-skewed`)) {
+              resolve();
+              await new Promise<void>((r) => {
+                releaseStaleDelete = r;
+              });
+            }
+            committedBatchSizes.push(queuedPaths.length);
+            batchDeletedPaths.push(...queuedPaths);
+          }),
+        };
       });
     });
 
@@ -759,11 +787,8 @@ describe('useRoomStore.restoreRoomFromSnapshot — intent cutoff and queue re-sy
       expect(appliedIntentIds).toEqual(['int-post-1', 'int-post-2']);
     });
 
-    // Surviving pre-restore intent was deleted and never applied
-    const deletedDocPaths = firestoreMocks.deleteDoc.mock.calls.map((call) =>
-      getRefPath(call[0]),
-    );
-    expect(deletedDocPaths).toContain(`rooms/${roomCode}/intents/int-pre-skewed`);
+    // Surviving pre-restore intent was deleted in a batch and never applied
+    expect(batchDeletedPaths).toContain(`rooms/${roomCode}/intents/int-pre-skewed`);
     expect(appliedIntentIds).not.toContain('int-pre-skewed');
   });
 
@@ -811,13 +836,23 @@ describe('useRoomStore.restoreRoomFromSnapshot — intent cutoff and queue re-sy
 
       let releaseStaleDelete!: () => void;
       const staleDeleteStarted = new Promise<void>((resolve) => {
-        firestoreMocks.deleteDoc.mockImplementation(async (ref: unknown) => {
-          if (getRefPath(ref) === `rooms/${roomCode}/intents/int-pre-skewed`) {
-            resolve();
-            await new Promise<void>((r) => {
-              releaseStaleDelete = r;
-            });
-          }
+        firestoreMocks.writeBatch.mockImplementation(() => {
+          const queuedPaths: string[] = [];
+          return {
+            delete: vi.fn((ref: unknown) => {
+              queuedPaths.push(getRefPath(ref));
+            }),
+            commit: vi.fn(async () => {
+              if (queuedPaths.includes(`rooms/${roomCode}/intents/int-pre-skewed`)) {
+                resolve();
+                await new Promise<void>((r) => {
+                  releaseStaleDelete = r;
+                });
+              }
+              committedBatchSizes.push(queuedPaths.length);
+              batchDeletedPaths.push(...queuedPaths);
+            }),
+          };
         });
       });
 
@@ -910,5 +945,169 @@ describe('useRoomStore.restoreRoomFromSnapshot — intent cutoff and queue re-sy
     } finally {
       vi.useRealTimers();
     }
+  });
+
+  it('marks overflow pre-restore intents (>500) in discardedPreRestoreIntentIds so they never replay on the restored room state', async () => {
+    const roomCode = 'SYNC-8007';
+    const roomDoc = makeRoomDoc(roomCode);
+    const mapId = roomDoc.mapState!.maps[0].id;
+    const { intentsOnNext } = await joinMasterWithListeners(roomCode, roomDoc);
+
+    const totalIntents = 540;
+    const backlogDocs = Array.from({ length: totalIntents }, (_, idx) =>
+      makePingIntentDoc(`int-overflow-${idx}`, mapId, 2000 + idx, 1),
+    );
+    const overflowIntentId = 'int-overflow-539';
+
+    firestoreMocks.getDocs.mockImplementation(async (ref: unknown) => {
+      if (getRefPath(ref) === `rooms/${roomCode}/intents`) {
+        return { docs: backlogDocs };
+      }
+      return { docs: [] };
+    });
+
+    const txDeletedPaths: string[] = [];
+    firestoreMocks.runTransaction.mockImplementationOnce(
+      async (_db: unknown, cb: (tx: unknown) => Promise<unknown>) =>
+        cb({
+          get: async () => ({
+            exists: () => true,
+            data: () => structuredClone(roomDoc),
+          }),
+          set: vi.fn(),
+          update: vi.fn(),
+          delete: (ref: unknown) => {
+            txDeletedPaths.push(getRefPath(ref));
+          },
+        }),
+    );
+
+    // Pause overflow batch deletion so an intents snapshot containing an overflow intent arrives while cleanup is still running
+    let releaseOverflowBatch!: () => void;
+    const overflowBatchStarted = new Promise<void>((resolve) => {
+      firestoreMocks.writeBatch.mockImplementation(() => {
+        const queuedPaths: string[] = [];
+        return {
+          delete: vi.fn((ref: unknown) => {
+            queuedPaths.push(getRefPath(ref));
+          }),
+          commit: vi.fn(async () => {
+            if (queuedPaths.includes(`rooms/${roomCode}/intents/${overflowIntentId}`)) {
+              resolve();
+              await new Promise<void>((r) => {
+                releaseOverflowBatch = r;
+              });
+            }
+            committedBatchSizes.push(queuedPaths.length);
+            batchDeletedPaths.push(...queuedPaths);
+          }),
+        };
+      });
+    });
+
+    const restorePromise = useRoomStore
+      .getState()
+      .restoreRoomFromSnapshot(makeSnapshotJson(roomCode, roomDoc));
+    await overflowBatchStarted;
+
+    // Emit a snapshot with an overflow pre-restore intent while overflow batch delete is still in flight
+    intentsOnNext({
+      docs: [makePingIntentDoc(overflowIntentId, mapId, 2539, 1)],
+    });
+    await flushMicrotasks();
+
+    releaseOverflowBatch();
+    const res = await restorePromise;
+    expect(res.ok).toBe(true);
+    await flushMicrotasks();
+
+    // Overflow intent was NOT deleted inside runTransaction (capped at 500 writes), but WAS deleted via writeBatch
+    expect(txDeletedPaths).not.toContain(
+      `rooms/${roomCode}/intents/${overflowIntentId}`,
+    );
+    expect(batchDeletedPaths).toContain(
+      `rooms/${roomCode}/intents/${overflowIntentId}`,
+    );
+
+    // Only join (1) + restore (1) = 2 transactions; overflow intent never replayed
+    expect(firestoreMocks.runTransaction).toHaveBeenCalledTimes(2);
+
+    // Even if Firestore re-emits the overflow intent after restore completes, discardedPreRestoreIntentIds blocks replay
+    intentsOnNext({
+      docs: [makePingIntentDoc(overflowIntentId, mapId, 2539, 1)],
+    });
+    await flushMicrotasks();
+    expect(firestoreMocks.runTransaction).toHaveBeenCalledTimes(2);
+  });
+
+  it('batches post-restore cleanup of >500 survivingStaleIds into 500-operation write batches instead of single-doc deleteDoc calls', async () => {
+    const roomCode = 'SYNC-8008';
+    const roomDoc = makeRoomDoc(roomCode);
+    const mapId = roomDoc.mapState!.maps[0].id;
+    const { intentsOnNext } = await joinMasterWithListeners(roomCode, roomDoc);
+
+    // Hold an initial intent in-flight so restore waits for it
+    let releaseFirstIntent!: () => void;
+    const firstIntentStarted = new Promise<void>((resolve) => {
+      firestoreMocks.runTransaction.mockImplementationOnce(
+        async (_db: unknown, cb: (tx: unknown) => Promise<unknown>) => {
+          resolve();
+          await new Promise<void>((r) => {
+            releaseFirstIntent = r;
+          });
+          return cb({
+            get: async () => ({
+              exists: () => true,
+              data: () => structuredClone(roomDoc),
+            }),
+            update: vi.fn(),
+            set: vi.fn(),
+            delete: vi.fn(),
+          });
+        },
+      );
+    });
+
+    intentsOnNext({
+      docs: [makePingIntentDoc('int-inflight-0', mapId, 1999, 1)],
+    });
+    await firstIntentStarted;
+
+    // Restore transaction commits (getDocs returns empty so all 520 observed intents survive tx)
+    firestoreMocks.runTransaction.mockImplementationOnce(
+      async (_db: unknown, cb: (tx: unknown) => Promise<unknown>) =>
+        cb({
+          get: async () => ({
+            exists: () => true,
+            data: () => structuredClone(roomDoc),
+          }),
+          set: vi.fn(),
+          update: vi.fn(),
+          delete: vi.fn(),
+        }),
+    );
+
+    const restorePromise = useRoomStore
+      .getState()
+      .restoreRoomFromSnapshot(makeSnapshotJson(roomCode, roomDoc));
+    await flushMicrotasks();
+
+    // Deliver 520 surviving pre-restore intents before restore commits
+    const survivingDocs = Array.from({ length: 520 }, (_, idx) =>
+      makePingIntentDoc(`int-surviving-${idx}`, mapId, 3000 + idx, 2),
+    );
+    intentsOnNext({ docs: survivingDocs });
+
+    releaseFirstIntent();
+    const res = await restorePromise;
+    expect(res.ok).toBe(true);
+    await flushMicrotasks();
+
+    // Cleaned up in 2 writeBatch commits (500 + 20) and zero single-doc deleteDoc calls
+    expect(firestoreMocks.deleteDoc).not.toHaveBeenCalled();
+    expect(committedBatchSizes).toEqual([500, 20]);
+    expect(batchDeletedPaths).toHaveLength(520);
+    // None of the 520 surviving pre-restore intents replayed (only join + int-inflight-0 + restore = 3)
+    expect(firestoreMocks.runTransaction).toHaveBeenCalledTimes(3);
   });
 });
