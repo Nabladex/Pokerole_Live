@@ -1037,4 +1037,117 @@ describe('useArenaOneTapHitResolution — offline mode fallback', () => {
     expect(masterFightTabSource).toContain('handleRollAccuracy(true, { overrideDisabledMove })');
     expect(masterFightTabSource).toContain('handleRollAccuracy(false, { overrideDisabledMove })');
   });
+
+  it('randomizes move target across active non-KO combatants under shattered-world in one-tap hit resolution and honors Master Override', async () => {
+    const attacker = makePokemon('atk-1', 'Pikachu', { currentHp: 10 });
+    const defender = makePokemon('def-1', 'Rattata', { currentHp: 10 });
+    const ally = makePokemon('ally-1', 'Eevee', { currentHp: 10 });
+    const koFoe = makePokemon('ko-1', 'Zubat', { currentHp: 0 });
+
+    const randomSpy = vi.spyOn(Math, 'random').mockReturnValue(0.8);
+    try {
+      const { derived, spies } = buildDerivedMock({
+        isLive: false,
+        attacker,
+        defender,
+      });
+      derived.activeBattlefield = {
+        ...createEmptyBattlefield(),
+        envChallenge: 'shattered-world',
+      };
+      derived.battleSides = {
+        format: '2v2',
+        allySideIds: ['atk-1', 'ally-1'],
+        foeSideIds: ['def-1', 'ko-1'],
+        allActiveIds: ['atk-1', 'def-1', 'ally-1', 'ko-1'],
+      };
+      derived.combatantsById = {
+        'atk-1': attacker,
+        'def-1': defender,
+        'ally-1': ally,
+        'ko-1': koFoe,
+      };
+      derived.combatantOwnerById = {
+        'atk-1': 'local',
+        'def-1': 'wild',
+        'ally-1': 'local',
+        'ko-1': 'wild',
+      };
+      derived.masterBattleOptions = {
+        ...derived.masterBattleOptions,
+        allowFreeTransformations: false,
+      };
+
+      hookState.reset();
+      hookState.beginRender();
+      const hook = invokeOneTapHitResolution({ derived });
+      await hook.handleResolveHitOneTap();
+
+      expect(spies.commitMultiTargetCombatHit).toHaveBeenCalledTimes(1);
+      const multiCall = spies.commitMultiTargetCombatHit.mock.calls[0]?.[0] as {
+        targetResolutions: Array<{ targetRefId: string }>;
+        logEntries: Array<{ text: string }>;
+      };
+      expect(multiCall.targetResolutions.map((r) => r.targetRefId)).toEqual([
+        'ally-1',
+      ]);
+      expect(
+        multiCall.logEntries.some(
+          (e) => e.text.includes('Mondo Infranto') && e.text.includes('Eevee'),
+        ),
+      ).toBe(true);
+
+      // With Master Override enabled, manual target def-1 is kept via single-target path
+      const overrideMock = buildDerivedMock({
+        isLive: false,
+        attacker,
+        defender,
+      });
+      overrideMock.derived.activeBattlefield = {
+        ...createEmptyBattlefield(),
+        envChallenge: 'shattered-world',
+      };
+      overrideMock.derived.battleSides = {
+        format: '2v2',
+        allySideIds: ['atk-1', 'ally-1'],
+        foeSideIds: ['def-1', 'ko-1'],
+        allActiveIds: ['atk-1', 'def-1', 'ally-1', 'ko-1'],
+      };
+      overrideMock.derived.combatantsById = {
+        'atk-1': attacker,
+        'def-1': defender,
+        'ally-1': ally,
+        'ko-1': koFoe,
+      };
+      overrideMock.derived.masterBattleOptions = {
+        ...overrideMock.derived.masterBattleOptions,
+        allowFreeTransformations: true,
+      };
+      overrideMock.spies.commitHitResolutionUnified.mockResolvedValue({
+        ok: true,
+      });
+
+      hookState.reset();
+      hookState.beginRender();
+      const overrideHook = invokeOneTapHitResolution({
+        derived: overrideMock.derived,
+      });
+      await overrideHook.handleResolveHitOneTap();
+
+      expect(
+        overrideMock.spies.commitHitResolutionUnified,
+      ).toHaveBeenCalledTimes(1);
+      const singleCall = overrideMock.spies.commitHitResolutionUnified.mock
+        .calls[0]?.[0] as {
+        logEntries?: Array<{ text: string }>;
+      };
+      expect(
+        (singleCall.logEntries ?? []).some((e) =>
+          e.text.includes('Override Master'),
+        ),
+      ).toBe(true);
+    } finally {
+      randomSpy.mockRestore();
+    }
+  });
 });

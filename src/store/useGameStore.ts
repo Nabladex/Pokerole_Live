@@ -8,6 +8,7 @@ import type {
   applyItemToPokemon,
   UseItemResult,
 } from '../engine/items';
+import type { checkEnvChallengeItemUseBlock } from '../engine/environment';
 import {
   DEFAULT_SCENE_CLOCK,
   normalizeSceneClock,
@@ -922,31 +923,34 @@ export const useGameStore = create<GameStoreState>()(
             box: normalizedBox,
             selectedTeamId: team[0]?.instanceId ?? null,
             activeMasterRequest: null,
-            trainer: normalizeTrainer({
-              ...cleanTrainer,
-              ...(normalizedSheet ?? {}),
-              skills: mergedSkills,
-              name: trainerName,
-              rank: trainerRank,
-              pcBox: normalizedBox,
-              money: money !== undefined ? money : DEFAULT_ROOM_PLAYER_MONEY,
-              inventory: inventory !== undefined ? { ...inventory } : {},
-              ...(openPotionUnits !== undefined
-                ? { openPotionUnits: { ...openPotionUnits } }
-                : {}),
-              megaCharges:
-                megaCharges !== undefined
-                  ? megaCharges
-                  : cleanTrainer.megaCharges,
-              pokedex:
-                pokedex !== undefined
-                  ? normalizePokedexTracker(pokedex)
-                  : { seenSpeciesIds: [], caughtSpeciesIds: [] },
-              eggs: eggs !== undefined ? [...eggs] : [],
-              ribbons: ribbons !== undefined ? [...ribbons] : [],
-              badges: nextBadges,
-              badgeList: nextBadgeList,
-            }),
+            trainer: {
+              ...normalizeTrainer({
+                ...cleanTrainer,
+                ...(normalizedSheet ?? {}),
+                skills: mergedSkills,
+                name: trainerName,
+                rank: trainerRank,
+                pcBox: normalizedBox,
+                money: money !== undefined ? money : DEFAULT_ROOM_PLAYER_MONEY,
+                inventory: inventory !== undefined ? { ...inventory } : {},
+                ...(openPotionUnits !== undefined
+                  ? { openPotionUnits: { ...openPotionUnits } }
+                  : {}),
+                megaCharges:
+                  megaCharges !== undefined
+                    ? megaCharges
+                    : cleanTrainer.megaCharges,
+                pokedex:
+                  pokedex !== undefined
+                    ? normalizePokedexTracker(pokedex)
+                    : { seenSpeciesIds: [], caughtSpeciesIds: [] },
+                eggs: eggs !== undefined ? [...eggs] : [],
+                ribbons: ribbons !== undefined ? [...ribbons] : [],
+                badges: nextBadges,
+                badgeList: nextBadgeList,
+              }),
+              zMoveUsedToday: Boolean(trainerSheet?.zMoveUsedToday),
+            },
             ...(isFirstEntry
               ? {
                   weather: 'none' as WeatherId,
@@ -2012,6 +2016,15 @@ export const useGameStore = create<GameStoreState>()(
                 ...current.trainer,
                 ...(p.trainer as Partial<Trainer>),
               }),
+              ...((p.trainer as Partial<Trainer>).zMoveUsedToday !== undefined
+                ? {
+                    zMoveUsedToday: Boolean(
+                      (p.trainer as Partial<Trainer>).zMoveUsedToday,
+                    ),
+                  }
+                : current.trainer.zMoveUsedToday !== undefined
+                  ? { zMoveUsedToday: Boolean(current.trainer.zMoveUsedToday) }
+                  : {}),
               pcBox: mergedBox,
             }
           : {
@@ -2048,6 +2061,7 @@ export const useGameStore = create<GameStoreState>()(
 
 export function applyTrainerItemToPokemon({
   applyItem,
+  checkItemUseBlock,
   pokemon,
   species,
   item,
@@ -2060,6 +2074,7 @@ export function applyTrainerItemToPokemon({
   commitPokemon = false,
 }: {
   applyItem: typeof applyItemToPokemon;
+  checkItemUseBlock?: typeof checkEnvChallengeItemUseBlock;
   pokemon: PokemonInstance;
   species: PokemonSpecies;
   item: ItemData;
@@ -2073,6 +2088,34 @@ export function applyTrainerItemToPokemon({
 }): UseItemResult {
   const state = useGameStore.getState();
   const currentTrainer = normalizeTrainer(state.trainer);
+  const activeEnvChallenge = state.arena.battlefield?.envChallenge;
+  const isActiveBattleItemUse =
+    state.arena.battleStatus === 'active' && inBattle !== false;
+  if (isActiveBattleItemUse) {
+    const itemBlock = checkItemUseBlock
+      ? checkItemUseBlock(activeEnvChallenge, {
+          masterOverride: Boolean(allowMasterOverride),
+        })
+      : activeEnvChallenge === 'final-destination' && !allowMasterOverride
+        ? {
+            blocked: true,
+            blockedReason:
+              "Destinazione Finale: l'uso di Strumenti non è consentito in questo ambiente (usa Override Master per aggirare).",
+          }
+        : { blocked: false };
+    if (itemBlock.blocked) {
+      const reason =
+        itemBlock.blockedReason ??
+        "Destinazione Finale: l'uso di Strumenti non è consentito in questo ambiente (usa Override Master per aggirare).";
+      return {
+        ok: false,
+        updatedTrainer: currentTrainer,
+        updatedPokemon: pokemon,
+        messageIt: reason,
+        warningIt: reason,
+      };
+    }
+  }
   const res = applyItem(
     currentTrainer,
     pokemon,
@@ -2096,6 +2139,21 @@ export function applyTrainerItemToPokemon({
     }
     if (commitPokemon) {
       useGameStore.getState().replacePokemon(pokemon.instanceId, res.updatedPokemon);
+    }
+    if (
+      isActiveBattleItemUse &&
+      activeEnvChallenge === 'final-destination' &&
+      Boolean(allowMasterOverride)
+    ) {
+      const overrideWarning =
+        '⚠️ Override Master (Destinazione Finale): strumento usato nonostante il divieto ambientale [p. 95].';
+      const mergedWarning =
+        [res.warningIt, overrideWarning].filter(Boolean).join(' • ') ||
+        overrideWarning;
+      return {
+        ...res,
+        warningIt: mergedWarning,
+      };
     }
   }
   return res;

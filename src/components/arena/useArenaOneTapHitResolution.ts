@@ -25,6 +25,7 @@ import {
   resolveMoveRecoilDamage,
   resolveMoxieOnKo,
   resolvePostMoveEffects,
+  resolveShatteredWorldRandomTarget,
   rollDamage,
   shouldConsumeTeraFirstMove,
   type DamageRollResult,
@@ -408,17 +409,57 @@ export function useArenaOneTapHitResolution({
     }
 
     // --- Blocco 2.4-C: Risoluzione Atomica 1-Tocco Multi-Bersaglio / 2v2 / Assorbimento ---
-    const batchTargetIds =
+    const baseBatchTargetIds =
       resolvedMoveTargets?.targetRefIds && resolvedMoveTargets.targetRefIds.length > 0
         ? resolvedMoveTargets.targetRefIds
         : defenderRefId
           ? [defenderRefId]
           : [];
+    let batchTargetIds = baseBatchTargetIds;
+    let shatteredWorldLogText: string | null = null;
+    let shatteredRandomizedTargetId: string | null = null;
+    if (activeBattlefield.envChallenge === 'shattered-world') {
+      const shatteredCandidates = Array.from(
+        new Set([
+          ...battleSides.allActiveIds,
+          ...(attackerRefId ? [attackerRefId] : []),
+          ...(defenderRefId ? [defenderRefId] : []),
+        ]),
+      ).filter((refId) => {
+        const mon = combatantsById[refId];
+        return Boolean(mon && mon.currentHp > 0);
+      });
+      const shatteredRes = resolveShatteredWorldRandomTarget(
+        activeBattlefield.envChallenge,
+        shatteredCandidates,
+        Math.random,
+        {
+          masterOverride: Boolean(masterBattleOptions?.allowFreeTransformations),
+          manualTarget: baseBatchTargetIds[0] ?? defenderRefId ?? undefined,
+        },
+      );
+      if (shatteredRes.randomized && shatteredRes.target) {
+        shatteredRandomizedTargetId = shatteredRes.target;
+        batchTargetIds = [shatteredRes.target];
+        const chosenName =
+          combatantsById[shatteredRes.target]?.nickname ?? shatteredRes.target;
+        shatteredWorldLogText = `🌀 ${
+          shatteredRes.warningIt ??
+          'Mondo Infranto: bersaglio scelto casualmente.'
+        } → ${chosenName}`;
+      } else if (shatteredRes.warningIt) {
+        shatteredWorldLogText = `🌀 ${shatteredRes.warningIt}`;
+      }
+    }
     const activeBatchId = activePendingReactions[0]?.batchId;
     const shouldUseMultiTargetBatch =
       batchTargetIds.length >= 2 ||
       activePendingReactions.length >= 2 ||
-      Boolean(resolvedMoveTargets?.redirection?.absorbsMoveForSpecialBoost);
+      Boolean(resolvedMoveTargets?.redirection?.absorbsMoveForSpecialBoost) ||
+      Boolean(
+        shatteredRandomizedTargetId &&
+          shatteredRandomizedTargetId !== defenderRefId,
+      );
 
     if (shouldUseMultiTargetBatch && batchTargetIds.length > 0) {
       let nextAtk: PokemonInstance = {
@@ -455,6 +496,11 @@ export function useArenaOneTapHitResolution({
       let batchResetZMoveToggle = false;
       let batchZMoveTrainerPatch: Partial<Trainer> | null = null;
       const batchLogEntries: CombatLogEntry[] = [];
+      if (shatteredWorldLogText) {
+        batchLogEntries.push(
+          buildCombatLogEntry('info', shatteredWorldLogText, '-shattered'),
+        );
+      }
       const batchNotes: string[] = [];
 
       const batchZTrainerId =
@@ -1767,6 +1813,11 @@ export function useArenaOneTapHitResolution({
     let deferredReactiveSwitch: Parameters<typeof setPendingEmergencyPivot>[0] = null;
 
     const logEntries: CombatLogEntry[] = [];
+    if (shatteredWorldLogText) {
+      logEntries.push(
+        buildCombatLogEntry('info', shatteredWorldLogText, '-shattered'),
+      );
+    }
     const notes: string[] = [];
 
     // Support Z-Move activation in single-target one-tap flow (Corebook v3.0 ITA [p. 626])

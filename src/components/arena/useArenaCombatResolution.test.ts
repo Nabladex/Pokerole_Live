@@ -1083,5 +1083,163 @@ describe('useArenaCombatResolution atomic live transactions', () => {
       randomSpy.mockRestore();
     }
   });
+
+  it('randomizes move targets across all active non-KO combatants under shattered-world unless Master Override is active', async () => {
+    const attacker = makeTestPokemon('p1-atk', 'Pikachu', { currentHp: 10 });
+    const defender = makeTestPokemon('foe-1', 'Rattata', { currentHp: 10 });
+    const ally = makeTestPokemon('p1-ally', 'Eevee', { currentHp: 10 });
+    const koFoe = makeTestPokemon('foe-ko', 'Zubat', { currentHp: 0 });
+    const move: MoveData = {
+      id: 'tackle',
+      name: 'Tackle',
+      nameIt: 'Azione',
+      type: 'Normal',
+      category: 'Physical',
+      power: 2,
+      accuracyAttributes: ['dexterity'],
+      accuracySkills: ['brawl'],
+      damageAttributes: ['strength'],
+      target: 'single',
+      priority: 0,
+      descriptionIt: '',
+      effectIt: '',
+      effectTags: [],
+      addedEffectChanceDice: 0,
+      costsWillPoint: false,
+      neverMiss: true,
+    } as unknown as MoveData;
+
+    // Random selects index 2 ('p1-ally') among non-KO active combatants ['p1-atk', 'foe-1', 'p1-ally']
+    const randomSpy = vi.spyOn(Math, 'random').mockReturnValue(0.8);
+    try {
+      hookState.reset();
+      hookState.beginRender();
+      const fixture = buildDerivedFixture({
+        isLive: false,
+        attacker,
+        defender,
+        move,
+      });
+      fixture.derived.activeBattlefield = {
+        ...createEmptyBattlefield(),
+        envChallenge: 'shattered-world',
+      };
+      const attackerRefId = fixture.derived.attackerRefId!;
+      const defenderRefId = fixture.derived.defenderRefId!;
+      fixture.derived.battleSides = {
+        format: '2v2',
+        allySideIds: [attackerRefId, 'p1-ally'],
+        foeSideIds: [defenderRefId, 'foe-ko'],
+        allActiveIds: [attackerRefId, defenderRefId, 'p1-ally', 'foe-ko'],
+      };
+      fixture.derived.combatantsById = {
+        [attackerRefId]: attacker,
+        [defenderRefId]: defender,
+        'p1-ally': ally,
+        'foe-ko': koFoe,
+      };
+      fixture.derived.combatantOwnerById = {
+        [attackerRefId]: 'player-1',
+        [defenderRefId]: 'wild',
+        'p1-ally': 'player-1',
+        'foe-ko': 'wild',
+      };
+      fixture.derived.masterBattleOptions = {
+        ...fixture.derived.masterBattleOptions,
+        allowFreeTransformations: false,
+      };
+
+      const hook = invokeArenaCombatResolution({
+        derived: fixture.derived,
+        incrementCombatantActions: vi.fn(),
+      });
+      await hook.handleRollAccuracy(false);
+
+      expect(fixture.derived.logCombatEvent).toHaveBeenCalledWith(
+        'info',
+        expect.stringContaining('Mondo Infranto'),
+      );
+      expect(fixture.derived.logCombatEvent).toHaveBeenCalledWith(
+        'info',
+        expect.stringContaining('Eevee'),
+      );
+      expect(fixture.derived.setArenaPendingReactions).toHaveBeenCalledWith(
+        [
+          expect.objectContaining({
+            defenderRefId: 'p1-ally',
+            defenderName: 'Eevee',
+          }),
+        ],
+        expect.anything(),
+      );
+
+      // With Master Override (allowFreeTransformations: true), manual target defenderRefId is preserved
+      hookState.reset();
+      hookState.beginRender();
+      const overrideFixture = buildDerivedFixture({
+        isLive: false,
+        attacker,
+        defender,
+        move,
+      });
+      const overrideAttackerRefId = overrideFixture.derived.attackerRefId!;
+      const overrideDefenderRefId = overrideFixture.derived.defenderRefId!;
+      overrideFixture.derived.activeBattlefield = {
+        ...createEmptyBattlefield(),
+        envChallenge: 'shattered-world',
+      };
+      overrideFixture.derived.battleSides = {
+        format: '2v2',
+        allySideIds: [overrideAttackerRefId, 'p1-ally'],
+        foeSideIds: [overrideDefenderRefId, 'foe-ko'],
+        allActiveIds: [
+          overrideAttackerRefId,
+          overrideDefenderRefId,
+          'p1-ally',
+          'foe-ko',
+        ],
+      };
+      overrideFixture.derived.combatantsById = {
+        [overrideAttackerRefId]: attacker,
+        [overrideDefenderRefId]: defender,
+        'p1-ally': ally,
+        'foe-ko': koFoe,
+      };
+      overrideFixture.derived.combatantOwnerById = {
+        [overrideAttackerRefId]: 'player-1',
+        [overrideDefenderRefId]: 'wild',
+        'p1-ally': 'player-1',
+        'foe-ko': 'wild',
+      };
+      overrideFixture.derived.masterBattleOptions = {
+        ...overrideFixture.derived.masterBattleOptions,
+        allowFreeTransformations: true,
+      };
+
+      const overrideHook = invokeArenaCombatResolution({
+        derived: overrideFixture.derived,
+        incrementCombatantActions: vi.fn(),
+      });
+      await overrideHook.handleRollAccuracy(false);
+
+      expect(overrideFixture.derived.logCombatEvent).toHaveBeenCalledWith(
+        'info',
+        expect.stringContaining('Override Master'),
+      );
+      expect(
+        overrideFixture.derived.setArenaPendingReactions,
+      ).toHaveBeenCalledWith(
+        [
+          expect.objectContaining({
+            defenderRefId: overrideDefenderRefId,
+            defenderName: 'Rattata',
+          }),
+        ],
+        expect.anything(),
+      );
+    } finally {
+      randomSpy.mockRestore();
+    }
+  });
 });
 

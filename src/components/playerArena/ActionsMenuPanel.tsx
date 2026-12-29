@@ -1,15 +1,24 @@
 import { useState } from 'react';
 import { Sparkles } from 'lucide-react';
-import { checkEnvChallengeSwitchBlock, hasAbility } from '../../engine';
+import {
+  STATUS_LABELS_IT,
+  calculateDerivedStats,
+  checkEnvChallengeSwitchBlock,
+  hasAbility,
+  resolveHealingZoneAction,
+} from '../../engine';
 import { getHeldItemBattleMetadata } from '../../engine/heldItems';
 import { useItalianFallbackLangProps } from '../../i18n';
+import { useGameStore } from '../../store/useGameStore';
 import { useRoomStore } from '../../store/useRoomStore';
-import type { WeatherId } from '../../types';
+import type { StatusAilmentId, WeatherId } from '../../types';
 import {
   D6SuccessIcon,
+  HpHeartIcon,
   MoveCategoryIcon,
   WillShieldIcon,
 } from '../icons';
+import { replaceCombatantPokemonByMode } from '../arena/useArenaDerivedState';
 import type { PlayerArenaViewProps } from './types';
 import { MODIFIER_KEYS } from './helpers';
 import type { PlayerArenaCtx } from './usePlayerArenaController';
@@ -22,6 +31,11 @@ export function ActionsMenuPanel({
   ctx: PlayerArenaCtx;
 }) {
   const italianFallbackLangProps = useItalianFallbackLangProps();
+  const [healingZoneCustomHp, setHealingZoneCustomHp] = useState<string>('');
+  const [healingZoneStatusId, setHealingZoneStatusId] = useState<string>('');
+  const [healingZoneFeedback, setHealingZoneFeedback] = useState<string | null>(
+    null,
+  );
   const {
     panel,
     isLiveNonMaster,
@@ -32,6 +46,76 @@ export function ActionsMenuPanel({
     canReact,
     hasParallelPendingReactionsToResolve,
   } = ctx;
+
+  const activeEnvChallenge =
+    p.battlefield?.envChallenge ?? p.arena.battlefield?.envChallenge;
+  const isHealingZonesActive = activeEnvChallenge === 'healing-zones';
+  const attackerStatuses = p.attacker?.statuses ?? [];
+  const selectedHealingStatusId: StatusAilmentId | undefined =
+    (attackerStatuses.find((s) => s.id === healingZoneStatusId)?.id ??
+      attackerStatuses[0]?.id) as StatusAilmentId | undefined;
+
+  const handleUseHealingZone = (mode: 'heal_hp' | 'cure_status') => {
+    if (!p.attacker || !p.attackerRefId || !p.attackerSpecies) return;
+    const defenseMode = p.isLive
+      ? (useRoomStore.getState().roomDoc?.defenseMode ??
+        useGameStore.getState().defenseMode)
+      : useGameStore.getState().defenseMode;
+    const res = resolveHealingZoneAction(
+      activeEnvChallenge,
+      p.attacker,
+      p.attackerSpecies,
+      mode,
+      {
+        defenseMode,
+        statusIdToCure:
+          mode === 'cure_status' ? selectedHealingStatusId : undefined,
+        masterOverride: !isLiveNonMaster,
+      },
+    );
+    if (!res.ok) {
+      setHealingZoneFeedback(res.messageIt);
+      return;
+    }
+
+    let nextPokemon = res.updatedPokemon;
+    let finalMessage = res.messageIt;
+    if (mode === 'heal_hp' && !isLiveNonMaster) {
+      const trimmed = healingZoneCustomHp.trim();
+      if (trimmed.length > 0) {
+        const parsed = Math.trunc(Number(trimmed));
+        if (Number.isFinite(parsed) && parsed > 0 && parsed !== 2) {
+          const maxHp =
+            p.attackerDerived?.maxHp ??
+            calculateDerivedStats(p.attacker, p.attackerSpecies, defenseMode)
+              .maxHp;
+          const customNextHp = Math.min(maxHp, p.attacker.currentHp + parsed);
+          const customHealed = Math.max(0, customNextHp - p.attacker.currentHp);
+          nextPokemon = {
+            ...p.attacker,
+            currentHp: customNextHp,
+          };
+          finalMessage = `💚 Zone di Cura (Override Master +${parsed} PS): ${p.attacker.nickname} recupera ${customHealed} PS (${customNextHp}/${maxHp}).`;
+        }
+      }
+    }
+
+    const deactivationReminder =
+      "Ricorda: questa Zona di Cura si disattiva dopo l'uso (Corebook v3.0 ITA, p. 95).";
+    const fullLogMessage = `${finalMessage} • ${deactivationReminder}`;
+
+    replaceCombatantPokemonByMode(p.isLive, p.attackerRefId, nextPokemon);
+    p.onActionNumber(
+      'attacker',
+      Math.min(5, (p.arena.attackerActionNumber ?? 1) + 1),
+    );
+    if (p.isLive) {
+      void useRoomStore.getState().appendRoomLog('info', fullLogMessage);
+    } else {
+      useGameStore.getState().appendCombatLog('info', fullLogMessage);
+    }
+    setHealingZoneFeedback(fullLogMessage);
+  };
 
   return (
     <>
@@ -147,6 +231,86 @@ export function ActionsMenuPanel({
                 </button>
               )}
             </div>
+
+            {isHealingZonesActive && (
+              <div className="pr-panel-inset space-y-2 border border-[var(--pr-accent-emerald)]/40 p-3 text-xs">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div className="inline-flex items-center gap-1.5 text-[11px] font-bold uppercase tracking-wider text-[var(--pr-accent-emerald-text)]">
+                    <HpHeartIcon size={13} className="shrink-0" />
+                    <span>Zone di Cura (1 Azione)</span>
+                  </div>
+                  {!isLiveNonMaster && (
+                    <label className="inline-flex items-center gap-1.5 text-[11px] font-semibold text-[var(--pr-accent-gold-text)]">
+                      <span>Override PS</span>
+                      <input
+                        type="number"
+                        min={1}
+                        max={20}
+                        placeholder="2"
+                        value={healingZoneCustomHp}
+                        onChange={(e) => setHealingZoneCustomHp(e.target.value)}
+                        className="pr-input font-mono-num min-h-9 !w-16 py-1.5 text-xs"
+                      />
+                    </label>
+                  )}
+                </div>
+                <p className="text-[11px] text-[var(--pr-text-muted)]">
+                  Spendi 1 Azione per recuperare 2 PS o curare un Problema di
+                  Stato; la Zona di Cura usata si disattiva (p. 95).
+                </p>
+                {attackerStatuses.length > 1 && (
+                  <label className="flex items-center justify-between gap-2 text-[11px] text-[var(--pr-text-muted)]">
+                    <span>Stato da curare</span>
+                    <select
+                      value={selectedHealingStatusId ?? ''}
+                      onChange={(e) => setHealingZoneStatusId(e.target.value)}
+                      className="pr-input min-h-9 !w-auto min-w-[140px] py-1.5 text-xs"
+                    >
+                      {attackerStatuses.map((st) => (
+                        <option key={st.id} value={st.id}>
+                          {STATUS_LABELS_IT[st.id] ?? st.id}
+                        </option>
+                      ))}
+                    </select>
+                  </label>
+                )}
+                <div className="grid grid-cols-2 gap-2">
+                  <button
+                    type="button"
+                    disabled={
+                      !controlsAttacker ||
+                      !p.attacker ||
+                      !p.attackerSpecies ||
+                      p.attacker.currentHp <= 0
+                    }
+                    onClick={() => handleUseHealingZone('heal_hp')}
+                    className="inline-flex min-h-10 items-center justify-center gap-1.5 rounded-xl border-2 border-[var(--pr-accent-emerald)]/55 bg-[var(--pr-chip-emerald-bg)] px-2 text-xs font-bold text-[var(--pr-accent-emerald-text)] transition-colors hover:bg-[var(--pr-accent-emerald)]/20 disabled:cursor-not-allowed disabled:opacity-40"
+                  >
+                    <HpHeartIcon size={14} className="shrink-0" />
+                    <span>Zona di Cura (+PS)</span>
+                  </button>
+                  <button
+                    type="button"
+                    disabled={
+                      !controlsAttacker ||
+                      !p.attacker ||
+                      !p.attackerSpecies ||
+                      p.attacker.currentHp <= 0 ||
+                      attackerStatuses.length === 0
+                    }
+                    onClick={() => handleUseHealingZone('cure_status')}
+                    className="inline-flex min-h-10 items-center justify-center gap-1.5 rounded-xl border-2 border-[var(--pr-accent-teal)]/55 bg-[var(--pr-chip-teal-bg)] px-2 text-xs font-bold text-[var(--pr-accent-teal-text)] transition-colors hover:bg-[var(--pr-accent-teal)]/20 disabled:cursor-not-allowed disabled:opacity-40"
+                  >
+                    <span>Cura Stato</span>
+                  </button>
+                </div>
+                {healingZoneFeedback && (
+                  <output className="block rounded-lg border border-[var(--pr-accent-emerald)]/40 bg-[var(--pr-chip-emerald-bg)] px-2.5 py-1.5 text-[11px] font-semibold text-[var(--pr-accent-emerald-text)]">
+                    {healingZoneFeedback}
+                  </output>
+                )}
+              </div>
+            )}
 
             {p.onAttemptWildEscape &&
               (() => {

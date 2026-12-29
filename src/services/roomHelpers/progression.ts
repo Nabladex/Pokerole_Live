@@ -429,6 +429,25 @@ export function applyBagItemInRoomDoc(
     };
   }
 
+  const activeEnvChallenge = normalizedDoc.arena.battlefield?.envChallenge;
+  const isActiveBattleBagUse =
+    normalizedDoc.arena.battleStatus === 'active' && payload.inBattle !== false;
+  if (isActiveBattleBagUse) {
+    const itemBlock = checkEnvChallengeItemUseBlock(activeEnvChallenge, {
+      masterOverride: Boolean(payload.allowMasterOverride),
+    });
+    if (itemBlock.blocked) {
+      const reason =
+        itemBlock.blockedReason ??
+        "Destinazione Finale: l'uso di Strumenti non è consentito in questo ambiente (usa Override Master per aggirare).";
+      return {
+        ok: false,
+        messageIt: reason,
+        warningIt: reason,
+      };
+    }
+  }
+
   const fakeTrainer: Trainer = normalizeTrainer({
     name: actorPlayer.trainerName,
     ageGroup: 'adult',
@@ -469,6 +488,15 @@ export function applyBagItemInRoomDoc(
     };
   }
 
+  const envOverrideWarning =
+    isActiveBattleBagUse &&
+    activeEnvChallenge === 'final-destination' &&
+    Boolean(payload.allowMasterOverride)
+      ? '⚠️ Override Master (Destinazione Finale): strumento usato nonostante il divieto ambientale [p. 95].'
+      : undefined;
+  const combinedWarningIt =
+    [res.warningIt, envOverrideWarning].filter(Boolean).join(' • ') || undefined;
+
   const nextInventory: Record<string, number> = {
     ...(res.updatedTrainer.inventory ?? {}),
   };
@@ -480,8 +508,8 @@ export function applyBagItemInRoomDoc(
     nextOpenPotionUnits !== undefined &&
     Object.keys(nextOpenPotionUnits).length > 0;
   const logMessage =
-    res.warningIt && !res.messageIt.includes(res.warningIt)
-      ? `${res.messageIt} • ${res.warningIt}`
+    combinedWarningIt && !res.messageIt.includes(combinedWarningIt)
+      ? `${res.messageIt} • ${combinedWarningIt}`
       : res.messageIt;
   const logEntry = makeLocalLogEntry(
     normalizedDoc.arena.round,
@@ -542,7 +570,7 @@ export function applyBagItemInRoomDoc(
   return {
     ok: true,
     messageIt: res.messageIt,
-    ...(res.warningIt ? { warningIt: res.warningIt } : {}),
+    ...(combinedWarningIt ? { warningIt: combinedWarningIt } : {}),
     updatedPokemon: res.updatedPokemon,
     updatedInventory: nextInventory,
     firestoreFields: stripUndefined(fields),
@@ -1321,7 +1349,19 @@ export function applyManualNewDayTickInRoomDoc(
   for (const pid of uniqueTargetPlayerIds) {
     const entry = normalized.players[pid];
     if (!entry) continue;
-    const prevTrainer = buildSyntheticTrainerFromRoomPlayer(entry);
+    const rawZMoveUsedToday = Boolean(
+      roomDoc.players?.[pid]?.trainerSheet?.zMoveUsedToday,
+    );
+    const entryWithZMove = rawZMoveUsedToday
+      ? {
+          ...entry,
+          trainerSheet: {
+            ...(entry.trainerSheet ?? {}),
+            zMoveUsedToday: true,
+          },
+        }
+      : entry;
+    const prevTrainer = buildSyntheticTrainerFromRoomPlayer(entryWithZMove);
     const tick = executeManualNewDayTick({
       trainer: prevTrainer,
       team: entry.team,
@@ -1336,6 +1376,8 @@ export function applyManualNewDayTickInRoomDoc(
     const trainerStateChanged =
       tick.trainer.currentHp !== prevTrainer.currentHp ||
       tick.trainer.currentWill !== prevTrainer.currentWill ||
+      Boolean(tick.trainer.zMoveUsedToday) !==
+        Boolean(prevTrainer.zMoveUsedToday) ||
       JSON.stringify(tick.trainer.statuses ?? []) !==
         JSON.stringify(prevTrainer.statuses ?? []);
     const boundedMoney = clampNonNegativeBoundedInt(
@@ -1795,8 +1837,20 @@ export function applyPokemonCenterHealInRoomDoc(
   for (const pid of uniqueTargetPlayerIds) {
     const entry = normalized.players[pid];
     if (!entry) continue;
+    const rawZMoveUsedToday = Boolean(
+      roomDoc.players?.[pid]?.trainerSheet?.zMoveUsedToday,
+    );
+    const entryWithZMove = rawZMoveUsedToday
+      ? {
+          ...entry,
+          trainerSheet: {
+            ...(entry.trainerSheet ?? {}),
+            zMoveUsedToday: true,
+          },
+        }
+      : entry;
     const res = applyPokemonCenterHeal({
-      trainer: buildSyntheticTrainerFromRoomPlayer(entry),
+      trainer: buildSyntheticTrainerFromRoomPlayer(entryWithZMove),
       team: entry.team,
       pcBox: entry.pcBox ?? [],
       speciesMap: options.speciesMap,
@@ -1815,6 +1869,9 @@ export function applyPokemonCenterHealInRoomDoc(
     firestoreFields[`players.${pid}.team`] = res.team;
     firestoreFields[`players.${pid}.pcBox`] = res.pcBox;
     firestoreFields[`players.${pid}.megaCharges`] = res.trainer.megaCharges ?? 10;
+    firestoreFields[`players.${pid}.trainerSheet`] = stripUndefined(
+      extractTrainerSheetFromTrainer(res.trainer),
+    );
     firestoreFields[`players.${pid}.updatedAt`] = now;
     firestoreFields[`players.${pid}.lastPatchId`] = playerPatchId;
   }
