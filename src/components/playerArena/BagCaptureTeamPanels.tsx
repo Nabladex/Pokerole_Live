@@ -1,17 +1,25 @@
 import {
   POKEBALL_CONFIGS,
-  RANK_CONFIGS,
-  SCENE_ENVIRONMENT_LABELS_IT,
-  STATUS_LABELS_IT,
-  TIME_OF_DAY_LABELS_IT,
   getInventoryCount,
 } from '../../engine';
 import { formatItemStockLabel } from '../../engine/items';
 import {
   getItalianFallbackLangProps,
   getLanguage,
-  useItalianFallbackLangProps,
+  getLocalizedItemEffect,
+  getLocalizedItemName,
+  getLocalizedMoveName,
+  getLocalizedRankLabel,
+  getLocalizedSceneEnvironmentLabel,
+  getLocalizedStatusLabel,
+  getLocalizedTimeOfDayLabel,
+  translate,
+  useI18n,
+  type AppLanguage,
+  type TranslationKey,
+  type TranslationParams,
 } from '../../i18n';
+import type { PokeBallId } from '../../types';
 import {
   D6SuccessIcon,
   HpHeartIcon,
@@ -34,6 +42,37 @@ import {
 } from './helpers';
 import type { PlayerArenaCtx } from './usePlayerArenaController';
 
+type TranslatorFn = (key: TranslationKey, params?: TranslationParams) => string;
+
+function resolvePokeBallLabel(
+  id: PokeBallId,
+  itemsMap: PlayerArenaViewProps['data']['itemsMap'],
+  lang: AppLanguage,
+): string {
+  const item = itemsMap[id];
+  if (item) {
+    return getLocalizedItemName(item, lang);
+  }
+  return getLocalizedItemName(
+    { id, nameIt: POKEBALL_CONFIGS[id]?.nameIt ?? id },
+    lang,
+  );
+}
+
+function resolvePivotMoveName(
+  data: PlayerArenaViewProps['data'],
+  moveNameIt: string,
+  lang: AppLanguage,
+): string {
+  if (lang === 'en') {
+    const matched = data.moves.find((m) => m.nameIt === moveNameIt);
+    if (matched) {
+      return getLocalizedMoveName(matched, lang);
+    }
+  }
+  return moveNameIt;
+}
+
 export function BagMenuPanel({
   p,
   ctx,
@@ -41,7 +80,8 @@ export function BagMenuPanel({
   p: PlayerArenaViewProps;
   ctx: PlayerArenaCtx;
 }) {
-  const italianFallbackLangProps = useItalianFallbackLangProps();
+  const { t, lang } = useI18n();
+  const italianFallbackLangProps = getItalianFallbackLangProps(lang);
   const {
     panel,
     setBagTargetRefId,
@@ -61,11 +101,11 @@ export function BagMenuPanel({
           >
             <div className="space-y-1.5">
               <p className="text-[11px] font-bold uppercase tracking-wider text-[var(--pr-text-muted)]">
-                Scegli bersaglio nella tua squadra
+                {t('playerArena.bag.chooseTarget')}
               </p>
               {p.ownTeam.length === 0 ? (
                 <p className="text-xs text-[var(--pr-text-muted)]">
-                  Nessun Pokémon nella tua squadra.
+                  {t('playerArena.bag.emptyTeam')}
                 </p>
               ) : (
                 <div className="flex flex-wrap gap-1.5">
@@ -102,7 +142,9 @@ export function BagMenuPanel({
                                 : ''
                           }`}
                         >
-                          ({isKo ? 'KO' : `${it.pokemon.currentHp} PS`})
+                          ({isKo
+                            ? t('playerArena.badge.ko')
+                            : `${it.pokemon.currentHp} ${t('playerArena.hud.hpShort')}`})
                         </span>
                       </button>
                     );
@@ -126,8 +168,7 @@ export function BagMenuPanel({
 
             {usableBagItems.length === 0 ? (
               <p className="text-sm text-[var(--pr-text-muted)]">
-                Nessun oggetto utilizzabile in lotta disponibile nello Zaino
-                (Pozioni, Cure Stato, Revitalizzanti, Bacche).
+                {t('playerArena.bag.emptyItems')}
               </p>
             ) : (
               <ul className="grid max-h-72 grid-cols-1 gap-2 overflow-y-auto pr-1 sm:grid-cols-2">
@@ -170,10 +211,10 @@ export function BagMenuPanel({
                           )}
                           <div className="min-w-0">
                             <p className="font-display truncate text-sm font-bold text-[var(--pr-text)]">
-                              {item.nameIt}
+                              {getLocalizedItemName(item, lang)}
                             </p>
                             <p className="truncate text-[11px] text-[var(--pr-text-muted)]">
-                              {item.effectIt}
+                              {getLocalizedItemEffect(item, lang)}
                             </p>
                           </div>
                         </div>
@@ -199,7 +240,8 @@ export function CaptureMenuPanel({
   p: PlayerArenaViewProps;
   ctx: PlayerArenaCtx;
 }) {
-  const italianFallbackLangProps = useItalianFallbackLangProps();
+  const { t, lang } = useI18n();
+  const italianFallbackLangProps = getItalianFallbackLangProps(lang);
   const {
     panel,
   } = ctx;
@@ -279,13 +321,18 @@ export function CaptureMenuPanel({
                 {p.sceneClock && (
                   <div className="pr-panel-inset flex flex-wrap items-center justify-between gap-2 px-2.5 py-1.5 text-xs text-[var(--pr-text-muted)]">
                     <span>
-                      Scena:{' '}
+                      {t('playerArena.capture.sceneLabel')}{' '}
                       <strong className="text-[var(--pr-text)]">
                         <span className="font-mono-num">
-                          G{p.sceneClock.day}
+                          {t('playerArena.capture.dayShort', {
+                            day: p.sceneClock.day,
+                          })}
                         </span>{' '}
-                        • {TIME_OF_DAY_LABELS_IT[p.sceneClock.timeOfDay]} •{' '}
-                        {SCENE_ENVIRONMENT_LABELS_IT[p.sceneClock.environment]}
+                        • {getLocalizedTimeOfDayLabel(p.sceneClock.timeOfDay, lang)} •{' '}
+                        {getLocalizedSceneEnvironmentLabel(
+                          p.sceneClock.environment,
+                          lang,
+                        )}
                       </strong>
                     </span>
                     {p.hasCaptureEnvOverride && p.onResetCaptureFlags && (
@@ -294,18 +341,18 @@ export function CaptureMenuPanel({
                         onClick={p.onResetCaptureFlags}
                         className="pr-btn-compact rounded border border-[var(--pr-accent-gold)]/50 bg-[var(--pr-chip-gold-bg)] px-2 py-0.5 text-[11px] font-semibold text-[var(--pr-accent-gold-text)] hover:bg-[var(--pr-accent-gold)]/22"
                       >
-                        Ripristina da Scena
+                        {t('playerArena.capture.resetFromScene')}
                       </button>
                     )}
                   </div>
                 )}
                 {!p.isNpcBattle && wildCaptureTargets.length >= 2 && (
                   <fieldset
-                    aria-label="Bersaglio cattura"
+                    aria-label={t('playerArena.capture.targetLabel')}
                     className="m-0 space-y-1.5 border-0 p-0"
                   >
                     <legend className="text-xs font-bold text-[var(--pr-text)]">
-                      Bersaglio cattura
+                      {t('playerArena.capture.targetLabel')}
                     </legend>
                     <div className="flex items-center gap-2 overflow-x-auto pb-0.5">
                       {wildCaptureTargets.map((entry) => {
@@ -322,10 +369,10 @@ export function CaptureMenuPanel({
                           entry.pokemon.nickname,
                         );
                         const hpLabel = isKo
-                          ? 'KO'
+                          ? t('playerArena.badge.ko')
                           : hideHp
                             ? '???'
-                            : `${entry.pokemon.currentHp}/${entry.maxHp} PS`;
+                            : `${entry.pokemon.currentHp}/${entry.maxHp} ${t('playerArena.hud.hpShort')}`;
                         const statuses = entry.pokemon.statuses ?? [];
                         return (
                           <button
@@ -335,7 +382,7 @@ export function CaptureMenuPanel({
                             disabled={isUncatchable}
                             title={
                               isUncatchable
-                                ? 'Non catturabile (flag del Master)'
+                                ? t('playerArena.capture.uncatchableTitle')
                                 : undefined
                             }
                             onClick={() => {
@@ -375,7 +422,7 @@ export function CaptureMenuPanel({
                                     status={st.id}
                                     size={12}
                                     className="shrink-0 text-[var(--pr-accent-gold-text)]"
-                                    title={STATUS_LABELS_IT[st.id] ?? st.id}
+                                    title={getLocalizedStatusLabel(st.id, lang)}
                                   />
                                 ))}
                                 {statuses.length > 2 && (
@@ -387,7 +434,7 @@ export function CaptureMenuPanel({
                             )}
                             {isUncatchable && (
                               <span className="rounded bg-[var(--pr-chip-crimson-bg)] px-1.5 py-0.5 text-[10px] font-bold text-[var(--pr-accent-crimson-text)]">
-                                Non catturabile
+                                {t('playerArena.capture.uncatchableBadge')}
                               </span>
                             )}
                           </button>
@@ -409,15 +456,15 @@ export function CaptureMenuPanel({
                       entry.pokemon,
                     );
                     const hpLabel = isKo
-                      ? 'KO'
+                      ? t('playerArena.badge.ko')
                       : hideHp
                         ? '???'
-                        : `${entry.pokemon.currentHp}/${entry.maxHp} PS`;
+                        : `${entry.pokemon.currentHp}/${entry.maxHp} ${t('playerArena.hud.hpShort')}`;
                     const statuses = entry.pokemon.statuses ?? [];
                     return (
                       <div className="pr-panel-inset flex flex-wrap items-center justify-between gap-2 px-2.5 py-1.5 text-xs">
                         <span className="text-[var(--pr-text-muted)]">
-                          Bersaglio cattura:
+                          {t('playerArena.capture.targetLabel')}:
                         </span>
                         <span className="inline-flex flex-wrap items-center gap-1.5 font-semibold text-[var(--pr-text)]">
                           <span>
@@ -440,7 +487,7 @@ export function CaptureMenuPanel({
                                   status={st.id}
                                   size={12}
                                   className="shrink-0 text-[var(--pr-accent-gold)]"
-                                  title={STATUS_LABELS_IT[st.id] ?? st.id}
+                                  title={getLocalizedStatusLabel(st.id, lang)}
                                 />
                               ))}
                               {statuses.length > 2 && (
@@ -452,7 +499,7 @@ export function CaptureMenuPanel({
                           )}
                           {isUncatchable && (
                             <span className="rounded bg-[var(--pr-accent-crimson)]/15 px-1.5 py-0.5 text-[10px] font-bold text-[var(--pr-accent-crimson-text)]">
-                              🚫 Non catturabile
+                              🚫 {t('playerArena.capture.uncatchableBadge')}
                             </span>
                           )}
                         </span>
@@ -487,7 +534,7 @@ export function CaptureMenuPanel({
                             }`}
                           />
                           <span className="truncate">
-                            {POKEBALL_CONFIGS[id]?.nameIt ?? id}
+                            {resolvePokeBallLabel(id, p.data.itemsMap, lang)}
                           </span>
                         </span>
                         <span
@@ -518,7 +565,7 @@ export function CaptureMenuPanel({
                               className="h-4 w-4 rounded accent-[var(--pr-accent-sky)]"
                             />
                             <span>
-                              Caverna (
+                              {getLocalizedSceneEnvironmentLabel('cave', lang)} (
                               <span className="font-mono-num">+4</span>)
                             </span>
                           </label>
@@ -532,7 +579,7 @@ export function CaptureMenuPanel({
                               className="h-4 w-4 rounded accent-[var(--pr-accent-sky)]"
                             />
                             <span>
-                              Notte (
+                              {getLocalizedTimeOfDayLabel('night', lang)} (
                               <span className="font-mono-num">+5</span>)
                             </span>
                           </label>
@@ -549,8 +596,9 @@ export function CaptureMenuPanel({
                             className="h-4 w-4 rounded accent-[var(--pr-accent-sky)]"
                           />
                           <span>
-                            In Acqua (
-                            <span className="font-mono-num">+4</span> dadi)
+                            {t('playerArena.capture.flagInWaterPrefix')}
+                            <span className="font-mono-num">+4</span>
+                            {t('playerArena.capture.flagInWaterSuffix')}
                           </span>
                         </label>
                       )}
@@ -590,25 +638,37 @@ export function CaptureMenuPanel({
                     !hasPendingCatch &&
                     !isOffTurnForPlayer;
                   const catchDisabledReason = p.isNpcBattle
-                    ? 'Non puoi catturare il Pokémon di un Allenatore PNG.'
+                    ? t('playerArena.capture.disabledNpc')
                     : !resolvedCaptureTarget
-                      ? 'Seleziona un Pokémon selvatico come bersaglio per lanciare una Poké Ball.'
+                      ? t('playerArena.capture.disabledNoTarget')
                       : !resolvedCaptureTarget.isWild
-                        ? 'Puoi lanciare una Poké Ball solo contro un Pokémon selvatico.'
+                        ? t('playerArena.capture.disabledNotWild')
                         : isUncatchableTarget
-                          ? 'Questo Pokémon selvatico non è catturabile (flag del Master).'
+                          ? t('playerArena.capture.disabledUncatchable')
                           : hasPendingCatch
-                            ? "C'è già un Pokémon selvatico catturato in attesa di essere riscattato."
+                            ? t('playerArena.capture.disabledPendingCatch')
                             : isOffTurnForPlayer
                               ? ctx.activeTurnEntry
-                                ? `Non è il tuo turno (turno attivo: ${ctx.activeTurnEntry.displayName}). Attendi il tuo turno per lanciare una Poké Ball.`
-                                : 'Non è il tuo turno. Attendi il tuo turno per lanciare una Poké Ball.'
+                                ? t('playerArena.capture.disabledOffTurnNamed', {
+                                    name: ctx.activeTurnEntry.displayName,
+                                  })
+                                : t('playerArena.capture.disabledOffTurn')
                               : null;
-                  const selectedBallLabel =
-                    POKEBALL_CONFIGS[p.ballId]?.nameIt ?? p.ballId;
+                  const selectedBallLabel = resolvePokeBallLabel(
+                    p.ballId,
+                    p.data.itemsMap,
+                    lang,
+                  );
                   const throwAriaLabel = resolvedCaptureTarget
-                    ? `Lancia ${selectedBallLabel} su ${formatDisplayName(resolvedCaptureTarget.nickname)}`
-                    : `Lancia ${selectedBallLabel}`;
+                    ? t('playerArena.capture.throwBallAtAria', {
+                        ball: selectedBallLabel,
+                        target: formatDisplayName(
+                          resolvedCaptureTarget.nickname,
+                        ),
+                      })
+                    : t('playerArena.capture.throwBallAria', {
+                        ball: selectedBallLabel,
+                      });
                   return (
                     <>
                       {catchDisabledReason && (
@@ -627,7 +687,7 @@ export function CaptureMenuPanel({
                           className="pr-btn-secondary min-h-11 flex-1 px-3 text-sm disabled:cursor-not-allowed disabled:opacity-45"
                         >
                           <D6SuccessIcon size={16} className="shrink-0" />
-                          Tira il lancio
+                          {t('playerArena.capture.rollThrow')}
                         </button>
                         <button
                           type="button"
@@ -637,13 +697,16 @@ export function CaptureMenuPanel({
                           className="font-display inline-flex min-h-11 flex-1 items-center justify-center gap-1.5 rounded-lg bg-[var(--pr-accent-sky)] px-3 text-sm font-extrabold text-[var(--pr-on-sky)] transition-opacity hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-45"
                         >
                           <PokeballIcon size={16} className="shrink-0" />
-                          Lancia {selectedBallLabel}!
+                          {t('playerArena.capture.throwBallButton', {
+                            ball: selectedBallLabel,
+                          })}
                         </button>
                       </div>
                       {canAttemptCaptureNow && !canThrowSelected && (
                         <p className="text-[11px] font-semibold text-[var(--pr-accent-gold)]">
-                          Nessuna {selectedBallLabel} nello Zaino. Seleziona
-                          un&apos;altra Ball disponibile.
+                          {t('playerArena.capture.noBallInBag', {
+                            ball: selectedBallLabel,
+                          })}
                         </p>
                       )}
                     </>
@@ -651,7 +714,7 @@ export function CaptureMenuPanel({
                 })()}
                 {p.throwResult && (
                   <p className="text-xs text-[var(--pr-text-muted)]">
-                    Lancio di{' '}
+                    {t('playerArena.capture.throwResultPrefix')}{' '}
                     <strong className="text-[var(--pr-text)]">
                       {p.throwResult.throwerName}
                     </strong>
@@ -659,7 +722,7 @@ export function CaptureMenuPanel({
                     <span className="font-mono-num font-bold text-[var(--pr-text)]">
                       {p.throwResult.pool} d6 → {p.throwResult.successes}
                     </span>{' '}
-                    successi
+                    {t('playerArena.capture.throwResultSuccesses')}
                   </p>
                 )}
                 {p.ballFetchMsg && (
@@ -696,7 +759,11 @@ export function TeamMenuPanel({
   p: PlayerArenaViewProps;
   ctx: PlayerArenaCtx;
 }) {
-  const italianFallbackLangProps = getItalianFallbackLangProps(getLanguage());
+  // PlayerArenaView subscribes to useI18n(), keeping TeamMenuPanel hook-free
+  // for callers/tests that invoke it directly as a plain render function.
+  const lang = getLanguage();
+  const t: TranslatorFn = (key, params) => translate(key, params, lang);
+  const italianFallbackLangProps = getItalianFallbackLangProps(lang);
   const {
     panel,
     setPanel,
@@ -725,8 +792,8 @@ export function TeamMenuPanel({
                 role="region"
                 aria-label={
                   p.pendingPivotSwitch.isBatonPass
-                    ? 'Staffetta pronta'
-                    : 'Cambio Pivot'
+                    ? t('playerArena.team.batonPassReadyAria')
+                    : t('playerArena.team.pivotSwitchAria')
                 }
                 className={`flex flex-wrap items-center justify-between gap-2 rounded-xl border-2 px-3 py-2 text-xs text-[var(--pr-text)] ${
                   p.pendingPivotSwitch.isBatonPass
@@ -739,36 +806,46 @@ export function TeamMenuPanel({
                     <>
                       <p className="flex flex-wrap items-center gap-1.5 font-extrabold text-[var(--pr-accent-violet-text)]">
                         <span className="rounded border border-[var(--pr-accent-violet)]/45 bg-[var(--pr-chip-violet-bg)] px-1.5 py-0.5 text-[10px] uppercase tracking-wide">
-                          🔄 Staffetta pronta!
+                          {t('playerArena.team.batonPassReadyBadge')}
                         </span>
                         <span className="text-[var(--pr-text)]">
-                          Chi mandi in campo?
+                          {t('playerArena.team.whoToSendOut')}
                         </span>
                       </p>
                       <p className="text-[11px] text-[var(--pr-text)]">
-                        Mantiene Iniziativa e Azione #
+                        {t('playerArena.team.keepsInitiativeActionPrefix')}
                         <span className="font-mono-num">
                           {p.pendingPivotSwitch.savedActionNumber}
                         </span>
                         {p.pendingPivotSwitch.batonPassSummaryNotes &&
                         p.pendingPivotSwitch.batonPassSummaryNotes.length > 0
-                          ? ` — Trasferisce: ${p.pendingPivotSwitch.batonPassSummaryNotes.join(' • ')}`
-                          : ' e trasferisce modificatori e stati compatibili!'}
+                          ? t('playerArena.team.batonPassTransfersList', {
+                              notes:
+                                p.pendingPivotSwitch.batonPassSummaryNotes.join(
+                                  ' • ',
+                                ),
+                            })
+                          : t('playerArena.team.batonPassTransfersDefault')}
                       </p>
                     </>
                   ) : (
                     <>
                       <p className="font-extrabold text-[var(--pr-accent-sky-text)]">
-                        Cambio Pivot ({p.pendingPivotSwitch.moveNameIt}) — Chi
-                        mandi in campo?
+                        {t('playerArena.team.pivotHeader', {
+                          move: resolvePivotMoveName(
+                            p.data,
+                            p.pendingPivotSwitch.moveNameIt,
+                            lang,
+                          ),
+                        })}
                       </p>
                       <p className="text-[11px] text-[var(--pr-text)]">
-                        Mantiene Iniziativa e Azione #
+                        {t('playerArena.team.keepsInitiativeActionPrefix')}
                         <span className="font-mono-num">
                           {p.pendingPivotSwitch.savedActionNumber}
                         </span>
                         {p.pendingPivotSwitch.passesStatBoosts
-                          ? ' e trasferisce i Modificatori!'
+                          ? t('playerArena.team.pivotTransfersModifiers')
                           : '.'}
                       </p>
                     </>
@@ -779,22 +856,23 @@ export function TeamMenuPanel({
                   onClick={p.onSkipPivotSwitch}
                   className="pr-btn-secondary min-h-8 px-2.5 py-1 text-[11px]"
                 >
-                  Salta
+                  {t('playerArena.team.skipPivot')}
                 </button>
               </div>
             )}
             {!hasPivot && isAttackerKo && p.attacker && (
               <div
                 role="region"
-                aria-label="Cambio su KO"
+                aria-label={t('playerArena.team.koSwitchAria')}
                 className="rounded-xl border-2 border-[var(--pr-accent-crimson)]/55 bg-[var(--pr-accent-crimson)]/12 px-3 py-2 text-xs text-[var(--pr-text)]"
               >
                 <p className="font-display font-extrabold text-[var(--pr-accent-crimson-text)]">
-                  Chi mandi in campo?
+                  {t('playerArena.team.whoToSendOut')}
                 </p>
                 <p className="text-[11px] text-[var(--pr-text)]">
-                  {formatDisplayName(p.attacker.nickname)} è sceso a 0 PS (KO).
-                  Tocca un sostituto per schierarlo subito.
+                  {t('playerArena.team.koSwitchPrompt', {
+                    name: formatDisplayName(p.attacker.nickname),
+                  })}
                 </p>
               </div>
             )}
@@ -808,7 +886,9 @@ export function TeamMenuPanel({
                   ? [
                       {
                         key: 'own-team',
-                        label: p.trainer.name?.trim() || 'La tua squadra',
+                        label:
+                          p.trainer.name?.trim() ||
+                          t('playerArena.team.yourTeamFallback'),
                         items: p.ownTeam,
                       },
                     ]
@@ -820,7 +900,7 @@ export function TeamMenuPanel({
                   {!isLiveNonMaster && (
                     <div
                       role="group"
-                      aria-label="Slot da cambiare"
+                      aria-label={t('playerArena.team.slotToSwitchAria')}
                       className="pr-panel-inset grid grid-cols-2 gap-1 p-1"
                     >
                       {(['attacker', 'defender'] as const).map((s) => (
@@ -845,7 +925,7 @@ export function TeamMenuPanel({
                   <div className="max-h-72 space-y-3 overflow-y-auto pr-1">
                     {visibleTeamGroups.length === 0 && (
                       <p className="text-sm text-[var(--pr-text-muted)]">
-                        Nessun Pokémon disponibile.
+                        {t('playerArena.team.noPokemonAvailable')}
                       </p>
                     )}
                     {(() => {
@@ -941,11 +1021,11 @@ export function TeamMenuPanel({
                                   isKoBlocked ||
                                   isForeignGroupBlocked;
                                 const disabledSwitchTitle = isPivotSelf
-                                  ? 'Già in campo'
+                                  ? t('playerArena.team.disabledAlreadyActive')
                                   : isKoBlocked
-                                    ? 'Pokémon KO non selezionabile'
+                                    ? t('playerArena.team.disabledKo')
                                     : isForeignGroupBlocked
-                                      ? 'Gruppo altrui non selezionabile durante il cambio forzato'
+                                      ? t('playerArena.team.disabledForeignGroup')
                                       : undefined;
                                 return (
                                   <li key={it.refId}>
@@ -1002,21 +1082,20 @@ export function TeamMenuPanel({
                                                         status={st.id}
                                                         size={12}
                                                         className="text-[var(--pr-accent-gold-text)]"
-                                                        title={
-                                                          STATUS_LABELS_IT[
-                                                            st.id
-                                                          ] ?? st.id
-                                                        }
+                                                        title={getLocalizedStatusLabel(
+                                                          st.id,
+                                                          lang,
+                                                        )}
                                                       />
                                                     ))}
                                                   {itemStatuses.length > 2 && (
                                                     <span
                                                       title={itemStatuses
-                                                        .map(
-                                                          (s) =>
-                                                            STATUS_LABELS_IT[
-                                                              s.id
-                                                            ] ?? s.id,
+                                                        .map((s) =>
+                                                          getLocalizedStatusLabel(
+                                                            s.id,
+                                                            lang,
+                                                          ),
                                                         )
                                                         .join(', ')}
                                                       className="rounded border border-[var(--pr-accent-gold)]/45 bg-[var(--pr-chip-gold-bg)] px-1 text-[9px] font-bold text-[var(--pr-accent-gold-text)]"
@@ -1043,10 +1122,10 @@ export function TeamMenuPanel({
                                                 }
                                               >
                                                 {isKo
-                                                  ? 'KO'
+                                                  ? t('playerArena.badge.ko')
                                                   : hideItemHp
                                                     ? '???'
-                                                    : `${it.pokemon.currentHp} PS`}
+                                                    : `${it.pokemon.currentHp} ${t('playerArena.hud.hpShort')}`}
                                               </span>
                                             </span>
                                           </span>
@@ -1068,10 +1147,10 @@ export function TeamMenuPanel({
                                             />
                                           </div>
                                           <span className="shrink-0 text-[9px] font-semibold text-[var(--pr-text)]">
-                                            {(
-                                              RANK_CONFIGS[it.pokemon.rank] ??
-                                              RANK_CONFIGS.starter
-                                            ).nameIt}
+                                            {getLocalizedRankLabel(
+                                              it.pokemon.rank || 'starter',
+                                              lang,
+                                            )}
                                           </span>
                                         </div>
                                       </div>
@@ -1092,8 +1171,11 @@ export function TeamMenuPanel({
                       className="pr-btn-secondary min-h-10 w-full truncate px-2 text-sm"
                     >
                       {attackerShortName && defenderShortName
-                        ? `Scambia ${attackerShortName} ↔ ${defenderShortName}`
-                        : 'Scambia slot in campo'}
+                        ? t('playerArena.team.swapNamed', {
+                            attacker: attackerShortName,
+                            defender: defenderShortName,
+                          })
+                        : t('playerArena.team.swapSlots')}
                     </button>
                   )}
                 </>

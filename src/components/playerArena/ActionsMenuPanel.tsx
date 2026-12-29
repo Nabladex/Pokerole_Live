@@ -1,14 +1,20 @@
 import { useState } from 'react';
 import { Sparkles } from 'lucide-react';
 import {
-  STATUS_LABELS_IT,
   calculateDerivedStats,
   checkEnvChallengeSwitchBlock,
   hasAbility,
   resolveHealingZoneAction,
 } from '../../engine';
 import { getHeldItemBattleMetadata } from '../../engine/heldItems';
-import { useItalianFallbackLangProps } from '../../i18n';
+import {
+  getItalianFallbackLangProps,
+  getLocalizedMoveName,
+  getLocalizedStatModifierShortLabel,
+  getLocalizedStatusLabel,
+  getLocalizedWeatherLabel,
+  useI18n,
+} from '../../i18n';
 import { useGameStore } from '../../store/useGameStore';
 import { useRoomStore } from '../../store/useRoomStore';
 import type { StatusAilmentId, WeatherId } from '../../types';
@@ -23,6 +29,14 @@ import type { PlayerArenaViewProps } from './types';
 import { MODIFIER_KEYS } from './helpers';
 import type { PlayerArenaCtx } from './usePlayerArenaController';
 
+const WEATHER_OPTIONS: readonly WeatherId[] = [
+  'none',
+  'sunny',
+  'rain',
+  'sandstorm',
+  'hail',
+];
+
 export function ActionsMenuPanel({
   p,
   ctx,
@@ -30,7 +44,8 @@ export function ActionsMenuPanel({
   p: PlayerArenaViewProps;
   ctx: PlayerArenaCtx;
 }) {
-  const italianFallbackLangProps = useItalianFallbackLangProps();
+  const { t, lang } = useI18n();
+  const italianFallbackLangProps = getItalianFallbackLangProps(lang);
   const [healingZoneCustomHp, setHealingZoneCustomHp] = useState<string>('');
   const [healingZoneStatusId, setHealingZoneStatusId] = useState<string>('');
   const [healingZoneFeedback, setHealingZoneFeedback] = useState<string | null>(
@@ -95,13 +110,20 @@ export function ActionsMenuPanel({
             ...p.attacker,
             currentHp: customNextHp,
           };
-          finalMessage = `💚 Zone di Cura (Override Master +${parsed} PS): ${p.attacker.nickname} recupera ${customHealed} PS (${customNextHp}/${maxHp}).`;
+          finalMessage = t('playerArena.actions.healingZoneOverrideLog', {
+            parsed,
+            name: p.attacker.nickname,
+            healed: customHealed,
+            current: customNextHp,
+            max: maxHp,
+          });
         }
       }
     }
 
-    const deactivationReminder =
-      "Ricorda: questa Zona di Cura si disattiva dopo l'uso (Corebook v3.0 ITA, p. 95).";
+    const deactivationReminder = t(
+      'playerArena.actions.healingZoneDeactivationReminder',
+    );
     const fullLogMessage = `${finalMessage} • ${deactivationReminder}`;
 
     replaceCombatantPokemonByMode(p.isLive, p.attackerRefId, nextPokemon);
@@ -134,7 +156,7 @@ export function ActionsMenuPanel({
                     className="inline-flex min-h-12 items-center justify-center gap-1.5 rounded-xl border-2 border-[var(--pr-accent-sky)]/55 bg-[var(--pr-chip-sky-bg)] px-2 text-sm font-bold text-[var(--pr-accent-sky-text)] transition-colors hover:bg-[var(--pr-accent-sky)]/20 disabled:cursor-not-allowed disabled:opacity-40"
                   >
                     <D6SuccessIcon size={15} className="shrink-0" />
-                    Schiva
+                    {t('playerArena.dialogue.dodgeButton')}
                   </button>
                   <button
                     type="button"
@@ -145,7 +167,7 @@ export function ActionsMenuPanel({
                     className="inline-flex min-h-12 items-center justify-center gap-1.5 rounded-xl border-2 border-[var(--pr-accent-violet)]/55 bg-[var(--pr-chip-violet-bg)] px-2 text-sm font-bold text-[var(--pr-accent-violet-text)] transition-colors hover:bg-[var(--pr-accent-violet)]/20 disabled:cursor-not-allowed disabled:opacity-40"
                   >
                     <D6SuccessIcon size={15} className="shrink-0" />
-                    Contrasta
+                    {t('playerArena.dialogue.clashButton')}
                   </button>
                 </>
               )}
@@ -168,7 +190,11 @@ export function ActionsMenuPanel({
                       size={13}
                       className="shrink-0"
                     />
-                    <span>Reazione: {entry.move.nameIt}</span>
+                    <span>
+                      {t('playerArena.actions.reactionMoveLabel', {
+                        move: getLocalizedMoveName(entry.move, lang),
+                      })}
+                    </span>
                     {entry.priorityTag && (
                       <span className="rounded border border-[var(--pr-accent-violet)]/45 bg-[var(--pr-chip-violet-bg)] px-1 py-0.5 text-[9px] font-bold text-[var(--pr-accent-violet-text)]">
                         [{entry.priorityTag}]
@@ -177,7 +203,7 @@ export function ActionsMenuPanel({
                   </span>
                   {entry.targetImmune ? (
                     <span className="block truncate text-[10px] font-normal text-[var(--pr-accent-gold-text)]">
-                      Buio immune a Burla
+                      {t('playerArena.actions.darkImmunePrankster')}
                     </span>
                   ) : (
                     p.attacker &&
@@ -202,7 +228,7 @@ export function ActionsMenuPanel({
                 className="inline-flex min-h-12 items-center justify-center gap-1.5 rounded-xl border-2 border-[var(--pr-accent-violet)]/55 bg-[var(--pr-chip-violet-bg)] px-2 text-sm font-bold text-[var(--pr-accent-violet-text)] transition-colors hover:bg-[var(--pr-accent-violet)]/20 disabled:cursor-not-allowed disabled:opacity-40"
               >
                 <WillShieldIcon size={15} className="shrink-0" />
-                Resisti al Dolore (PV)
+                {t('playerArena.actions.endurePainWill')}
               </button>
               <button
                 type="button"
@@ -211,7 +237,7 @@ export function ActionsMenuPanel({
                 className="inline-flex min-h-12 items-center justify-center gap-1.5 rounded-xl border-2 border-[var(--pr-accent-gold)]/55 bg-[var(--pr-chip-gold-bg)] px-2 text-sm font-bold text-[var(--pr-accent-gold-text)] transition-colors hover:bg-[var(--pr-accent-gold)]/20 disabled:cursor-not-allowed disabled:opacity-40"
               >
                 <D6SuccessIcon size={15} className="shrink-0" />
-                Tira Iniziativa
+                {t('playerArena.actions.rollInitiative')}
                 {p.attackerInit ? (
                   <span className="font-mono-num">
                     ({p.attackerInit.total})
@@ -226,7 +252,7 @@ export function ActionsMenuPanel({
                   onClick={p.onEndRound}
                   className="pr-btn-secondary font-display col-span-2 min-h-12 text-sm font-extrabold"
                 >
-                  Fine Round{' '}
+                  {t('playerArena.actions.endRoundPrefix')}{' '}
                   <span className="font-mono-num">{p.arena.round}</span>
                 </button>
               )}
@@ -237,11 +263,11 @@ export function ActionsMenuPanel({
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <div className="inline-flex items-center gap-1.5 text-[11px] font-bold uppercase tracking-wider text-[var(--pr-accent-emerald-text)]">
                     <HpHeartIcon size={13} className="shrink-0" />
-                    <span>Zone di Cura (1 Azione)</span>
+                    <span>{t('playerArena.actions.healingZonesTitle')}</span>
                   </div>
                   {!isLiveNonMaster && (
                     <label className="inline-flex items-center gap-1.5 text-[11px] font-semibold text-[var(--pr-accent-gold-text)]">
-                      <span>Override PS</span>
+                      <span>{t('playerArena.actions.healingZoneOverrideHp')}</span>
                       <input
                         type="number"
                         min={1}
@@ -255,12 +281,11 @@ export function ActionsMenuPanel({
                   )}
                 </div>
                 <p className="text-[11px] text-[var(--pr-text-muted)]">
-                  Spendi 1 Azione per recuperare 2 PS o curare un Problema di
-                  Stato; la Zona di Cura usata si disattiva (p. 95).
+                  {t('playerArena.actions.healingZonesHelp')}
                 </p>
                 {attackerStatuses.length > 1 && (
                   <label className="flex items-center justify-between gap-2 text-[11px] text-[var(--pr-text-muted)]">
-                    <span>Stato da curare</span>
+                    <span>{t('playerArena.actions.statusToCure')}</span>
                     <select
                       value={selectedHealingStatusId ?? ''}
                       onChange={(e) => setHealingZoneStatusId(e.target.value)}
@@ -268,7 +293,7 @@ export function ActionsMenuPanel({
                     >
                       {attackerStatuses.map((st) => (
                         <option key={st.id} value={st.id}>
-                          {STATUS_LABELS_IT[st.id] ?? st.id}
+                          {getLocalizedStatusLabel(st.id, lang)}
                         </option>
                       ))}
                     </select>
@@ -287,7 +312,7 @@ export function ActionsMenuPanel({
                     className="inline-flex min-h-10 items-center justify-center gap-1.5 rounded-xl border-2 border-[var(--pr-accent-emerald)]/55 bg-[var(--pr-chip-emerald-bg)] px-2 text-xs font-bold text-[var(--pr-accent-emerald-text)] transition-colors hover:bg-[var(--pr-accent-emerald)]/20 disabled:cursor-not-allowed disabled:opacity-40"
                   >
                     <HpHeartIcon size={14} className="shrink-0" />
-                    <span>Zona di Cura (+PS)</span>
+                    <span>{t('playerArena.actions.healingZoneHealHp')}</span>
                   </button>
                   <button
                     type="button"
@@ -301,7 +326,7 @@ export function ActionsMenuPanel({
                     onClick={() => handleUseHealingZone('cure_status')}
                     className="inline-flex min-h-10 items-center justify-center gap-1.5 rounded-xl border-2 border-[var(--pr-accent-teal)]/55 bg-[var(--pr-chip-teal-bg)] px-2 text-xs font-bold text-[var(--pr-accent-teal-text)] transition-colors hover:bg-[var(--pr-accent-teal)]/20 disabled:cursor-not-allowed disabled:opacity-40"
                   >
-                    <span>Cura Stato</span>
+                    <span>{t('playerArena.actions.healingZoneCureStatus')}</span>
                   </button>
                 </div>
                 {healingZoneFeedback && (
@@ -354,23 +379,34 @@ export function ActionsMenuPanel({
                   <div className="pr-panel-inset space-y-2 p-3 text-xs">
                     {p.isNpcBattle ? (
                       <div className="rounded-lg border border-[var(--pr-accent-crimson)]/45 bg-[var(--pr-accent-crimson)]/12 px-2.5 py-1.5 text-[11px] font-semibold text-[var(--pr-accent-crimson-text)]">
-                        🚫 Fuga non disponibile nelle sfide contro un Allenatore
+                        🚫 {t('playerArena.actions.escapeDisabledNpc')}
                       </div>
                     ) : (
                       <>
                         {(hasRunAway || (hasSmokeBall && !isTrappedBlocked && !mudSwitchBlock.blocked)) && (
                           <div className="rounded-lg border border-[var(--pr-accent-emerald)]/45 bg-[var(--pr-chip-emerald-bg)] px-2.5 py-1 text-[11px] font-bold text-[var(--pr-accent-emerald-text)]">
-                            ✨ Fuga automatica attiva (
-                            {hasRunAway ? 'Fugafacile' : 'Palla Fumo'})
+                            ✨{' '}
+                            {t('playerArena.actions.autoEscapeActive', {
+                              source: hasRunAway
+                                ? t('playerArena.actions.runAwayAbility')
+                                : t('playerArena.actions.smokeBallItem'),
+                            })}
                           </div>
                         )}
                         {trappedRounds > 0 && (
                           <div className="rounded-lg border border-[var(--pr-accent-gold)]/45 bg-[var(--pr-chip-gold-bg)] px-2.5 py-1 text-[11px] font-semibold text-[var(--pr-accent-gold-text)]">
-                            ⚠️ {p.attacker?.nickname ?? 'Il Pokémon'} è
-                            Intrappolato ({trappedRounds}R)
-                            {hasRunAway
-                              ? ' — Fugafacile ignora l’intrappolamento.'
-                              : ': la fuga fallirà senza Fugafacile.'}
+                            ⚠️{' '}
+                            {t(
+                              hasRunAway
+                                ? 'playerArena.actions.trappedRunAway'
+                                : 'playerArena.actions.trappedBlocked',
+                              {
+                                name:
+                                  p.attacker?.nickname ??
+                                  t('playerArena.actions.pokemonFallback'),
+                                rounds: trappedRounds,
+                              },
+                            )}
                           </div>
                         )}
                         {mudSwitchBlock.blocked && mudSwitchBlock.blockedReason && (
@@ -395,13 +431,13 @@ export function ActionsMenuPanel({
                       className="pr-btn-secondary min-h-11 w-full px-3 text-sm font-bold"
                     >
                       <D6SuccessIcon size={15} className="shrink-0" />
-                      🏃 Tenta Fuga
+                      🏃 {t('playerArena.actions.attemptEscape')}
                     </button>
 
                     {p.lastWildEscapeResult && !p.isNpcBattle && (
                       <div
                         role="region"
-                        aria-label="Esito tentativo di fuga"
+                        aria-label={t('playerArena.actions.escapeResultAria')}
                         className={`space-y-2 rounded-lg border px-2.5 py-2 text-[11px] font-semibold ${
                           p.lastWildEscapeResult.escaped
                             ? 'border-[var(--pr-accent-emerald)]/50 bg-[var(--pr-chip-emerald-bg)] text-[var(--pr-accent-emerald-text)]'
@@ -417,7 +453,7 @@ export function ActionsMenuPanel({
                               onClick={p.onCleanArenaAfterEscape}
                               className="min-h-9 w-full rounded-lg bg-[var(--pr-accent-emerald)] px-3 text-xs font-extrabold text-[var(--pr-on-emerald)] transition-opacity hover:opacity-90"
                             >
-                              🧹 Pulisci Arena dopo Fuga
+                              🧹 {t('playerArena.actions.cleanArenaAfterEscape')}
                             </button>
                           )}
                       </div>
@@ -438,7 +474,8 @@ export function AdvancedOptionsDisclosure({
   p: PlayerArenaViewProps;
   ctx: PlayerArenaCtx;
 }) {
-  const italianFallbackLangProps = useItalianFallbackLangProps();
+  const { t, lang } = useI18n();
+  const italianFallbackLangProps = getItalianFallbackLangProps(lang);
   const {
     isLiveNonMaster,
     isRefOwnedByLocalPlayer,
@@ -470,25 +507,25 @@ export function AdvancedOptionsDisclosure({
               className="h-4 w-4 text-[var(--pr-accent-gold)]"
               aria-hidden="true"
             />
-            Modificatori &amp; Opzioni Avanzate
+            {t('playerArena.advanced.title')}
           </summary>
           <div className="space-y-4 border-t border-[var(--pr-border)] p-4 text-xs">
             {!isLiveNonMaster && (
               <>
                 <label className="flex items-center justify-between gap-3 text-[var(--pr-text-muted)]">
                   <span className="font-semibold text-[var(--pr-text)]">
-                    Meteo
+                    {t('playerArena.advanced.weatherLabel')}
                   </span>
                   <select
                     value={p.activeWeather}
                     onChange={(e) => p.onWeather(e.target.value as WeatherId)}
                     className="pr-input min-h-10 !w-auto min-w-[140px]"
                   >
-                    <option value="none">Normale</option>
-                    <option value="sunny">Sole</option>
-                    <option value="rain">Pioggia</option>
-                    <option value="sandstorm">Terrempesta</option>
-                    <option value="hail">Grandine</option>
+                    {WEATHER_OPTIONS.map((weatherId) => (
+                      <option key={weatherId} value={weatherId}>
+                        {getLocalizedWeatherLabel(weatherId, lang)}
+                      </option>
+                    ))}
                   </select>
                 </label>
 
@@ -502,7 +539,7 @@ export function AdvancedOptionsDisclosure({
                       }
                       className="h-4 w-4 rounded accent-[var(--pr-accent-crimson)]"
                     />
-                    Trattieni i colpi
+                    {t('playerArena.advanced.holdBack')}
                   </label>
                   <label className="flex min-h-10 items-center gap-2">
                     <input
@@ -513,10 +550,10 @@ export function AdvancedOptionsDisclosure({
                       }
                       className="h-4 w-4 rounded accent-[var(--pr-accent-crimson)]"
                     />
-                    Protezione attiva
+                    {t('playerArena.advanced.shieldActive')}
                   </label>
                   <label className="flex items-center gap-2">
-                    Dadi extra
+                    {t('playerArena.advanced.extraDice')}
                     <input
                       type="number"
                       min={0}
@@ -549,7 +586,7 @@ export function AdvancedOptionsDisclosure({
                     }}
                     className="h-4 w-4 rounded accent-[var(--pr-accent-crimson)]"
                   />
-                  Forzabruta (+2 dadi, no effetti)
+                  {t('playerArena.advanced.sheerForceToggle')}
                 </label>
               </div>
             )}
@@ -565,8 +602,7 @@ export function AdvancedOptionsDisclosure({
               if (editableSides.length === 0) {
                 return (
                   <p className="text-[var(--pr-text-muted)]">
-                    Nessun modificatore modificabile per i tuoi Pokémon
-                    attualmente in campo.
+                    {t('playerArena.advanced.noEditableModifiers')}
                   </p>
                 );
               }
@@ -592,12 +628,12 @@ export function AdvancedOptionsDisclosure({
                         onClick={() => p.onResetModifiers(side)}
                         className="min-h-8 px-2 text-[var(--pr-text-muted)] underline hover:text-[var(--pr-text)]"
                       >
-                        Azzera
+                        {t('playerArena.advanced.resetModifiers')}
                       </button>
                     </div>
                     <div className="flex flex-wrap items-center gap-1">
                       <span className="mr-1 text-[var(--pr-text-muted)]">
-                        Azione:
+                        {t('playerArena.advanced.actionLabel')}
                       </span>
                       {[1, 2, 3, 4, 5].map((n) => (
                         <button
@@ -611,12 +647,16 @@ export function AdvancedOptionsDisclosure({
                               : 'border-[var(--pr-border-strong)] bg-[var(--pr-surface-alt)] text-[var(--pr-text)] hover:bg-[var(--pr-surface-hover)]'
                           }`}
                         >
-                          {n}ª
+                          {t('playerArena.advanced.actionOrdinal', { n })}
                         </button>
                       ))}
                     </div>
                     <div className="grid grid-cols-2 gap-1.5 sm:grid-cols-3">
-                      {MODIFIER_KEYS.map(({ key, label }) => {
+                      {MODIFIER_KEYS.map(({ key }) => {
+                        const statLabel = getLocalizedStatModifierShortLabel(
+                          key,
+                          lang,
+                        );
                         const val = mods[key] ?? 0;
                         return (
                           <div
@@ -624,13 +664,16 @@ export function AdvancedOptionsDisclosure({
                             className="pr-panel-inset flex min-w-0 flex-col items-center py-1"
                           >
                             <span className="text-[10px] font-semibold text-[var(--pr-text-muted)]">
-                              {label}
+                              {statLabel}
                             </span>
                             <div className="flex items-center gap-1">
                               <button
                                 type="button"
                                 disabled={val <= -6}
-                                aria-label={`Riduci ${label} di ${sideLabel}`}
+                                aria-label={t(
+                                  'playerArena.advanced.decreaseModifierAria',
+                                  { stat: statLabel, side: sideLabel },
+                                )}
                                 onClick={() =>
                                   p.onModifier(
                                     side,
@@ -648,7 +691,10 @@ export function AdvancedOptionsDisclosure({
                               <button
                                 type="button"
                                 disabled={val >= 6}
-                                aria-label={`Aumenta ${label} di ${sideLabel}`}
+                                aria-label={t(
+                                  'playerArena.advanced.increaseModifierAria',
+                                  { stat: statLabel, side: sideLabel },
+                                )}
                                 onClick={() =>
                                   p.onModifier(
                                     side,
