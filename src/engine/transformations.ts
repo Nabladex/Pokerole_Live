@@ -1,6 +1,7 @@
 import { getOwnRecordValue } from '../utils/recordGuards';
+import { calculateBaseStats } from './baseStats';
 import { rollChanceDice, type ChanceRollResult } from './dice';
-import { MAX_COMBAT_STAT, calculateDerivedStats, getRankConfig } from './ranks';
+import { MAX_COMBAT_STAT, getRankConfig } from './rankConfigs';
 import type {
   ActiveTransformation,
   BattlefieldState,
@@ -608,7 +609,7 @@ export function activateMegaEvolution(
     };
 
     const derived = options.species
-      ? calculateDerivedStats(
+      ? calculateBaseStats(
           basePokemon,
           options.species,
           options.defenseMode ?? 'videogame',
@@ -921,7 +922,7 @@ export function tickTransformationEndOfRound(
   }
   const nextRounds = (current.roundsRemaining ?? 1) - 1;
   if (nextRounds <= 0) {
-    const derived = calculateDerivedStats(pokemon, species, defenseMode);
+    const derived = calculateBaseStats(pokemon, species, defenseMode);
     const updatedPokemon: PokemonInstance = { ...pokemon };
     if (typeof pokemon.dynamaxExtraHp === 'number') {
       delete updatedPokemon.dynamaxExtraHp;
@@ -966,7 +967,7 @@ function clearDynamaxHpFromPokemon(
   const hasExtraHp = typeof pokemon.dynamaxExtraHp === 'number';
   const maxHp =
     species && defenseMode
-      ? calculateDerivedStats(pokemon, species, defenseMode).maxHp
+      ? calculateBaseStats(pokemon, species, defenseMode).maxHp
       : undefined;
   const needsClamp = maxHp !== undefined && pokemon.currentHp > maxHp;
   if (!hasExtraHp && !needsClamp) {

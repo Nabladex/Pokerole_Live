@@ -1,13 +1,13 @@
 import { getOwnRecordValue } from '../utils/recordGuards';
-import { findRankConfig } from './rankConfigs';
+import { calculateBaseStats } from './baseStats';
 import {
   POKEROLE_NATURES_IT,
   RANK_ORDER,
-  calculateDerivedStats,
+  findRankConfig,
   getNextRank,
   getRankConfig,
   getRankIndex,
-} from './ranks';
+} from './rankConfigs';
 import type {
   DefenseRuleMode,
   ItemData,
@@ -234,7 +234,7 @@ export function rankUpPokemon(
   const prevCfg = getRankConfig(previousRank);
   const nextCfg = getRankConfig(nextRank);
 
-  const oldStats = calculateDerivedStats(pokemon, species, defenseMode);
+  const oldStats = calculateBaseStats(pokemon, species, defenseMode);
   const availableTp = Number.isFinite(pokemon.trainingPoints)
     ? Math.max(0, pokemon.trainingPoints)
     : 0;
@@ -287,7 +287,7 @@ export function rankUpPokemon(
     trainingPoints: availableTp - tpSpent,
   };
 
-  const newStats = calculateDerivedStats(updatedPokemon, species, defenseMode);
+  const newStats = calculateBaseStats(updatedPokemon, species, defenseMode);
   const hpDelta = Math.max(0, newStats.maxHp - oldStats.maxHp);
   const willDelta = Math.max(0, newStats.maxWill - oldStats.maxWill);
 
@@ -378,7 +378,7 @@ export function createPokemonFromSpecies(
     statuses: [],
   };
 
-  const derived = calculateDerivedStats(instance, species, defenseMode);
+  const derived = calculateBaseStats(instance, species, defenseMode);
   instance.currentHp = derived.maxHp;
   instance.currentWill = derived.maxWill;
 
@@ -584,7 +584,7 @@ export function generateWildPokemon(
     statuses: [],
   };
 
-  const derived = calculateDerivedStats(wildPokemon, species, defenseMode);
+  const derived = calculateBaseStats(wildPokemon, species, defenseMode);
   wildPokemon.currentHp = derived.maxHp;
   wildPokemon.currentWill = derived.maxWill;
 
@@ -1016,7 +1016,7 @@ export function evolvePokemon(
     keepNickname?: boolean;
   } = {},
 ): EvolvePokemonResult {
-  const oldDerived = calculateDerivedStats(pokemon, oldSpecies, defenseMode);
+  const oldDerived = calculateBaseStats(pokemon, oldSpecies, defenseMode);
   const rawTpCost = options.tpCost ?? 0;
   if (!Number.isFinite(rawTpCost) || rawTpCost < 0) {
     return {
@@ -1132,7 +1132,7 @@ export function evolvePokemon(
     delete updatedPokemon.rareCandyUsedCount;
   }
 
-  const newDerived = calculateDerivedStats(
+  const newDerived = calculateBaseStats(
     updatedPokemon,
     newSpecies,
     defenseMode,
@@ -1385,7 +1385,7 @@ export function retrainPokemon(
     : 0;
 
   if (spendTp && availableTp < tpSpent) {
-    const oldDerived = calculateDerivedStats(pokemon, species, defenseMode);
+    const oldDerived = calculateBaseStats(pokemon, species, defenseMode);
     return {
       ok: false,
       errorIt: `Punti Allenamento insufficienti per il riallenamento (richiesti: ${tpSpent} PA, disponibili: ${availableTp} PA).`,
@@ -1445,7 +1445,7 @@ export function retrainPokemon(
     delete updatedPokemon.rareCandyUsedCount;
   }
 
-  const derived = calculateDerivedStats(updatedPokemon, species, defenseMode);
+  const derived = calculateBaseStats(updatedPokemon, species, defenseMode);
   updatedPokemon.currentHp = Math.min(pokemon.currentHp, derived.maxHp);
   updatedPokemon.currentWill = Math.min(pokemon.currentWill, derived.maxWill);
 

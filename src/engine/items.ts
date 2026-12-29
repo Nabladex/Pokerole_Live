@@ -1,10 +1,12 @@
 import { STATUS_LABELS_IT } from './statuses';
+import { calculateBaseStats } from './baseStats';
+import { adjustInventory, getInventoryCount } from './inventory';
 import { getEffectiveAttributeMax } from './leveling';
-import { calculateDerivedStats } from './ranks';
 import {
   evaluateBattleHealRoundCap,
   evaluateNextDayHealLock,
 } from './battleHealCap';
+export { adjustInventory, getInventoryCount };
 export { sanitizeOpenPotionUnits } from './trainerNormalize';
 import type {
   DefenseRuleMode,
@@ -21,14 +23,6 @@ import type {
 export function getSellPrice(item: ItemData): number {
   if (item.price === null || !Number.isFinite(item.price) || item.price <= 0) return 0;
   return Math.floor(item.price / 2);
-}
-
-export function getInventoryCount(
-  trainer: Trainer,
-  itemId: string,
-): number {
-  const raw = trainer.inventory?.[itemId];
-  return typeof raw === 'number' && Number.isFinite(raw) ? Math.max(0, raw) : 0;
 }
 
 export function getOpenPotionUnits(
@@ -64,29 +58,6 @@ export function formatItemStockLabel(
     return `${open}/${capacity}u aperta`;
   }
   return `×${closed}`;
-}
-
-export function adjustInventory(
-  trainer: Trainer,
-  itemId: string,
-  delta: number,
-): Trainer {
-  if (!Number.isFinite(delta)) return trainer;
-  const prev = trainer.inventory ?? {};
-  const currentRaw = prev[itemId];
-  const currentQty =
-    typeof currentRaw === 'number' && Number.isFinite(currentRaw) ? currentRaw : 0;
-  const nextQty = Math.max(0, currentQty + Math.trunc(delta));
-  const nextInv: Record<string, number> = { ...prev };
-  if (nextQty <= 0) {
-    delete nextInv[itemId];
-  } else {
-    nextInv[itemId] = nextQty;
-  }
-  return {
-    ...trainer,
-    inventory: nextInv,
-  };
 }
 
 export interface TradeResult {
@@ -461,7 +432,7 @@ export function applyVitaminToPokemon(
         (v) => typeof v === 'number' && Number.isFinite(v) && v > 0,
       );
 
-    const prevDerived = calculateDerivedStats(pokemon, species, defenseMode);
+    const prevDerived = calculateBaseStats(pokemon, species, defenseMode);
     const nextAttributes: Record<PhysicalAttributeKey, number> = {
       ...pokemon.attributes,
     };
@@ -523,7 +494,7 @@ export function applyVitaminToPokemon(
       rareCandyUsedCount: nextUsedCount,
       rareCandyBoosts: nextRareCandyBoosts,
     };
-    const nextDerived = calculateDerivedStats(updatedPokemon, species, defenseMode);
+    const nextDerived = calculateBaseStats(updatedPokemon, species, defenseMode);
     if (nextDerived.maxHp !== prevDerived.maxHp) {
       if (nextDerived.maxHp > prevDerived.maxHp && pokemon.currentHp > 0) {
         const hpDelta = nextDerived.maxHp - prevDerived.maxHp;
@@ -617,7 +588,7 @@ export function applyVitaminToPokemon(
         messageIt: warningIt,
       };
     }
-    const prevDerived = calculateDerivedStats(pokemon, species, defenseMode);
+    const prevDerived = calculateBaseStats(pokemon, species, defenseMode);
     const nextBonus = (pokemon.vitaminHpBonus ?? 0) + VITAMIN_HP_BONUS_AMOUNT;
     const updatedPokemon: PokemonInstance = {
       ...pokemon,
@@ -628,7 +599,7 @@ export function applyVitaminToPokemon(
         pokemon.currentHp + VITAMIN_HP_BONUS_AMOUNT,
       ),
     };
-    const nextDerived = calculateDerivedStats(updatedPokemon, species, defenseMode);
+    const nextDerived = calculateBaseStats(updatedPokemon, species, defenseMode);
     const updatedTrainer = consume ? adjustInventory(trainer, item.id, -1) : trainer;
     const overrideWarning = alreadyActive
       ? `Override Master: accumulato un secondo ${item.nameIt} su ${pokemon.nickname}.`
@@ -665,7 +636,7 @@ export function applyVitaminToPokemon(
       vitaminDefenseBonus: (pokemon.vitaminDefenseBonus ?? 0) + 1,
       activeVitamins: appendTimer(1),
     };
-    const nextDerived = calculateDerivedStats(updatedPokemon, species, defenseMode);
+    const nextDerived = calculateBaseStats(updatedPokemon, species, defenseMode);
     const updatedTrainer = consume ? adjustInventory(trainer, item.id, -1) : trainer;
     const overrideWarning = alreadyActive
       ? `Override Master: accumulato un secondo ${item.nameIt} su ${pokemon.nickname}.`
@@ -702,7 +673,7 @@ export function applyVitaminToPokemon(
       vitaminSpDefenseBonus: (pokemon.vitaminSpDefenseBonus ?? 0) + 1,
       activeVitamins: appendTimer(1),
     };
-    const nextDerived = calculateDerivedStats(updatedPokemon, species, defenseMode);
+    const nextDerived = calculateBaseStats(updatedPokemon, species, defenseMode);
     const updatedTrainer = consume ? adjustInventory(trainer, item.id, -1) : trainer;
     const overrideWarning = alreadyActive
       ? `Override Master: accumulato un secondo ${item.nameIt} su ${pokemon.nickname}.`
@@ -734,7 +705,7 @@ export function applyVitaminToPokemon(
         messageIt: warningIt,
       };
     }
-    const prevDerived = calculateDerivedStats(pokemon, species, defenseMode);
+    const prevDerived = calculateBaseStats(pokemon, species, defenseMode);
     const updatedPokemon: PokemonInstance = {
       ...pokemon,
       vitaminWillBonus: (pokemon.vitaminWillBonus ?? 0) + VITAMIN_WILL_BONUS_AMOUNT,
@@ -744,7 +715,7 @@ export function applyVitaminToPokemon(
         pokemon.currentWill + VITAMIN_WILL_BONUS_AMOUNT,
       ),
     };
-    const nextDerived = calculateDerivedStats(updatedPokemon, species, defenseMode);
+    const nextDerived = calculateBaseStats(updatedPokemon, species, defenseMode);
     const updatedTrainer = consume ? adjustInventory(trainer, item.id, -1) : trainer;
     const overrideWarning = alreadyActive
       ? `Override Master: accumulato un secondo ${item.nameIt} su ${pokemon.nickname}.`
@@ -881,7 +852,7 @@ export function applyItemToPokemon(
     });
   }
 
-  const derived = calculateDerivedStats(pokemon, species, defenseMode);
+  const derived = calculateBaseStats(pokemon, species, defenseMode);
   const isFainted = pokemon.currentHp <= 0;
   const isDrinkItem = item.category === 'drink';
   const isHealingItem = Boolean(

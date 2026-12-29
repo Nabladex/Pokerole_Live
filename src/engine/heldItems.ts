@@ -1,11 +1,12 @@
 import { getOwnRecordValue } from '../utils/recordGuards';
 import type { ChanceRollResult } from './dice';
+import { WEATHER_ROCK_BONUS_ROUNDS } from './abilityWeatherCore';
+import { calculateBaseStats } from './baseStats';
 import {
   MAX_BATTLE_HEAL_PER_ROUND,
   resolveBattleHealWithCap,
 } from './battleHealCap';
-import { adjustInventory, getInventoryCount } from './items';
-import { calculateDerivedStats } from './ranks';
+import { adjustInventory, getInventoryCount } from './inventory';
 import type {
   BerryAutoTriggerCondition,
   DefenseRuleMode,
@@ -583,7 +584,7 @@ export function tryTriggerHeldBerry(
   }
 
   if (trigger === 'hp_below_50') {
-    const derived = calculateDerivedStats(pokemon, species, defenseMode);
+    const derived = calculateBaseStats(pokemon, species, defenseMode);
     const threshold = Math.floor(derived.maxHp / 2);
     if (pokemon.currentHp > threshold) {
       return {
@@ -988,7 +989,9 @@ export function getHeldItemBattleMetadata(
   const effect = getHeldItemEffect(heldItemId, itemsMap);
   const weatherRock = item?.weatherRock ?? effect?.weatherRock ?? null;
   const weatherBonusRounds = weatherRock
-    ? (item?.weatherRockBonusRounds ?? effect?.weatherBonusRounds ?? 3)
+    ? (item?.weatherRockBonusRounds ??
+      effect?.weatherBonusRounds ??
+      WEATHER_ROCK_BONUS_ROUNDS)
     : 0;
 
   return {
