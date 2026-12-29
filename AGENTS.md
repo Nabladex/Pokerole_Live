@@ -10,7 +10,7 @@ Install dependencies using `npm ci` to match CI and avoid unintended edits to `p
 
 ## Verification Commands
 
-Run the exact four verification commands executed by `.github/workflows/ci.yml` before pushing changes:
+Run the exact four verification commands executed by `.github/workflows/ci.yml` (which gates pull requests targeting `main` and supports manual `workflow_dispatch` runs) before pushing changes:
 
 1. **Typecheck**
    ```bash
@@ -47,7 +47,7 @@ Run the exact four verification commands executed by `.github/workflows/ci.yml` 
 ## Additional Workflows
 
 - `.github/workflows/firestore-rules.yml` runs Firestore Security Rules emulator tests (`scripts/test-firestore-rules.mjs`) when `firestore.rules` or related files change.
-- `.github/workflows/deploy.yml` runs `npm run lint:ci`, builds, tests, and deploys `main` to GitHub Pages.
+- `.github/workflows/deploy.yml` is the single `push` pipeline for `main`, running `npm run lint:ci`, `npm run build` (including `tsc -b` and eager bundle budget checks), and `npm test` before deploying to GitHub Pages.
 - `.github/workflows/release.yml` triggers on tag pushes (`v*`, `beta-*`, `alpha-*`) to run tests, build the bundle, attest build provenance, and publish a GitHub Release.
 
 ## Project Guardrails
