@@ -1,5 +1,8 @@
+import { useState, type FormEvent } from 'react';
 import { D6SuccessIcon } from '../icons';
 import type { MasterTabCtx } from './useMasterTabController';
+
+const QUICK_CONTRIBUTION_DELTAS = [1, 2, 3] as const;
 
 export type SceneExtendedPanelProps = Pick<
   MasterTabCtx,
@@ -11,6 +14,7 @@ export type SceneExtendedPanelProps = Pick<
   | 'extSuggestedSkill'
   | 'extTargetSuccesses'
   | 'extTitle'
+  | 'handleAddExtendedCheckContribution'
   | 'handleAdvanceExtendedCheckRound'
   | 'handleClearExtendedCheck'
   | 'handleCloseExtendedCheck'
@@ -35,6 +39,7 @@ export function SceneExtendedPanel({
   extSuggestedSkill,
   extTargetSuccesses,
   extTitle,
+  handleAddExtendedCheckContribution,
   handleAdvanceExtendedCheckRound,
   handleClearExtendedCheck,
   handleCloseExtendedCheck,
@@ -49,6 +54,49 @@ export function SceneExtendedPanel({
   setExtTargetSuccesses,
   setExtTitle,
 }: SceneExtendedPanelProps) {
+  const [contribActor, setContribActor] = useState<string>('');
+  const [contribSuccesses, setContribSuccesses] = useState<string>('1');
+  const [contribDice, setContribDice] = useState<string>('');
+  const [contribNote, setContribNote] = useState<string>('');
+
+  const handleQuickContribution = async (delta: number) => {
+    const ok = await handleAddExtendedCheckContribution({
+      actorName: contribActor.trim() || 'Master',
+      successes: delta,
+      diceRolled: 0,
+      ...(contribNote.trim() ? { note: contribNote.trim() } : {}),
+    });
+    if (ok && contribNote.trim()) {
+      setContribNote('');
+    }
+  };
+
+  const handleCustomContributionSubmit = async (
+    event: FormEvent<HTMLFormElement>,
+  ) => {
+    event.preventDefault();
+    const parsedSuccesses = Number.parseInt(contribSuccesses.trim(), 10);
+    const successes = Number.isFinite(parsedSuccesses)
+      ? Math.max(1, Math.min(30, parsedSuccesses))
+      : 1;
+    const trimmedDice = contribDice.trim();
+    const parsedDice = trimmedDice ? Number.parseInt(trimmedDice, 10) : 0;
+    const diceRolled =
+      Number.isFinite(parsedDice) && parsedDice > 0
+        ? Math.min(30, parsedDice)
+        : 0;
+    const ok = await handleAddExtendedCheckContribution({
+      actorName: contribActor.trim() || 'Master',
+      successes,
+      diceRolled,
+      ...(contribNote.trim() ? { note: contribNote.trim() } : {}),
+    });
+    if (ok) {
+      setContribDice('');
+      setContribNote('');
+    }
+  };
+
   return (
     <>
       {/* Blocco 3.0-J (C): Controllo Prove Estese di Gruppo Live */}
@@ -245,6 +293,128 @@ export function SceneExtendedPanel({
                   />
                 </div>
 
+                {/* Contributo rapido Master (solo quando la prova è attiva) */}
+                {activeExtendedCheck.status === 'active' && (() => {
+                  const contribDisabled =
+                    activeExtendedCheck.status !== 'active' ||
+                    isActionBusy('ext-contrib');
+                  return (
+                    <form
+                      onSubmit={(e) => void handleCustomContributionSubmit(e)}
+                      className="space-y-2 rounded-lg border border-[var(--pr-border)] bg-[var(--pr-surface)] p-2.5"
+                    >
+                      <div className="text-[11px] font-bold uppercase tracking-wide text-[var(--pr-text-muted)]">
+                        Contributo rapido Master
+                      </div>
+                      <div className="flex flex-wrap items-end gap-2">
+                        <div className="flex shrink-0 items-center gap-1.5">
+                          {QUICK_CONTRIBUTION_DELTAS.map((delta) => (
+                            <button
+                              key={delta}
+                              type="button"
+                              disabled={contribDisabled}
+                              aria-label={`Aggiungi +${delta} success${delta === 1 ? 'o' : 'i'}`}
+                              onClick={() => void handleQuickContribution(delta)}
+                              className="min-h-7 rounded-md bg-[var(--pr-accent-emerald)] px-2.5 py-1.5 text-xs font-extrabold text-[var(--pr-on-emerald)] hover:opacity-90 disabled:opacity-40"
+                            >
+                              +{delta}
+                            </button>
+                          ))}
+                        </div>
+                        <div className="flex flex-1 flex-wrap items-end gap-2">
+                          <label className="flex min-w-[150px] flex-1 flex-col gap-0.5">
+                            <span className="text-[10px] font-semibold text-[var(--pr-text-muted)]">
+                              Attore / PNG
+                            </span>
+                            <input
+                              type="text"
+                              value={contribActor}
+                              onChange={(e) => setContribActor(e.target.value)}
+                              placeholder="Master"
+                              disabled={contribDisabled}
+                              className="rounded-md border border-[var(--pr-border-strong)] bg-[var(--pr-surface-inset)] px-2.5 py-1 text-xs text-[var(--pr-text)] placeholder:text-[var(--pr-text-subtle)] disabled:opacity-50"
+                            />
+                          </label>
+                          <label className="flex w-16 flex-col gap-0.5">
+                            <span className="text-[10px] font-semibold text-[var(--pr-text-muted)]">
+                              Successi
+                            </span>
+                            <input
+                              type="number"
+                              min={1}
+                              max={30}
+                              value={contribSuccesses}
+                              onChange={(e) => setContribSuccesses(e.target.value)}
+                              onBlur={() => {
+                                const n = Number.parseInt(
+                                  contribSuccesses.trim(),
+                                  10,
+                                );
+                                setContribSuccesses(
+                                  String(
+                                    Number.isFinite(n)
+                                      ? Math.max(1, Math.min(30, n))
+                                      : 1,
+                                  ),
+                                );
+                              }}
+                              disabled={contribDisabled}
+                              className="font-mono-num rounded-md border border-[var(--pr-border-strong)] bg-[var(--pr-surface-inset)] px-2 py-1 text-xs text-[var(--pr-text)] disabled:opacity-50"
+                            />
+                          </label>
+                          <label className="flex w-20 flex-col gap-0.5">
+                            <span className="text-[10px] font-semibold text-[var(--pr-text-muted)]">
+                              Dadi (opz.)
+                            </span>
+                            <input
+                              type="number"
+                              min={0}
+                              max={30}
+                              value={contribDice}
+                              onChange={(e) => setContribDice(e.target.value)}
+                              onBlur={() => {
+                                const trimmed = contribDice.trim();
+                                if (!trimmed) return;
+                                const n = Number.parseInt(trimmed, 10);
+                                if (!Number.isFinite(n) || n <= 0) {
+                                  setContribDice('');
+                                } else {
+                                  setContribDice(
+                                    String(Math.max(0, Math.min(30, n))),
+                                  );
+                                }
+                              }}
+                              placeholder="0"
+                              disabled={contribDisabled}
+                              className="font-mono-num rounded-md border border-[var(--pr-border-strong)] bg-[var(--pr-surface-inset)] px-2 py-1 text-xs text-[var(--pr-text)] placeholder:text-[var(--pr-text-subtle)] disabled:opacity-50"
+                            />
+                          </label>
+                          <label className="flex min-w-[160px] flex-1 flex-col gap-0.5">
+                            <span className="text-[10px] font-semibold text-[var(--pr-text-muted)]">
+                              Nota (opz.)
+                            </span>
+                            <input
+                              type="text"
+                              value={contribNote}
+                              onChange={(e) => setContribNote(e.target.value)}
+                              placeholder="Dadi fisici o azione PNG"
+                              disabled={contribDisabled}
+                              className="rounded-md border border-[var(--pr-border-strong)] bg-[var(--pr-surface-inset)] px-2.5 py-1 text-xs text-[var(--pr-text)] placeholder:text-[var(--pr-text-subtle)] disabled:opacity-50"
+                            />
+                          </label>
+                          <button
+                            type="submit"
+                            disabled={contribDisabled}
+                            className="min-h-7 whitespace-nowrap rounded-md bg-[var(--pr-accent-sky)] px-3 py-1.5 text-xs font-extrabold text-[var(--pr-on-sky)] hover:opacity-90 disabled:opacity-40"
+                          >
+                            Registra contributo
+                          </button>
+                        </div>
+                      </div>
+                    </form>
+                  );
+                })()}
+
                 {/* Pulsanti Master */}
                 <div className="flex flex-wrap gap-2">
                   <button
@@ -308,7 +478,7 @@ export function SceneExtendedPanel({
                             {c.note ? ` — ${c.note}` : ''}
                           </span>
                           <span className="font-mono-num font-bold text-[var(--pr-accent-emerald)]">
-                            +{c.successes} succ. ({c.diceRolled}d6 • R{c.round})
+                            +{c.successes} succ. ({c.diceRolled > 0 ? `${c.diceRolled}d6` : 'Manuale'} • R{c.round})
                           </span>
                         </li>
                       ))}
