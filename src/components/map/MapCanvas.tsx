@@ -38,14 +38,16 @@ import { PokemonSprite } from '../PokemonSprite';
 import { IconButton } from '../ui/IconButton';
 import { HOTSPOT_KIND_META } from './hotspotMeta';
 import {
-  appendFogStrokeCell,
-  applyFogPreviewToSet,
+  addFogStrokeCell,
+  createFogStroke,
   finalizeFogStrokePatch,
   shouldResetFogStrokeOnToolOrRoleChange,
-  startFogStroke,
-  type FogPreviewState,
   type FogStrokeState,
 } from './fogStrokeHelpers';
+import {
+  FogCanvasOverlay,
+  type FogCanvasOverlayHandle,
+} from './FogCanvasOverlay';
 import {
   DEFAULT_CURSOR_SCROLL_PADDING_PX,
   buildTokenAriaLabel,
@@ -234,6 +236,10 @@ export const MapCanvas = memo(function MapCanvas({
   const dragRafRef = useRef<number | null>(null);
   const rulerRafRef = useRef<number | null>(null);
   const pendingRulerCoordsRef = useRef<{ x2: number; y2: number } | null>(null);
+  const fogRafRef = useRef<number | null>(null);
+  const aoeRafRef = useRef<number | null>(null);
+  const pendingAoeCellRef = useRef<{ col: number; row: number } | null>(null);
+  const fogOverlayHandleRef = useRef<FogCanvasOverlayHandle | null>(null);
   const [zoom, setZoom] = useState(1);
   const [panMode, setPanMode] = useState(false);
   const [isPanning, setIsPanning] = useState(false);
@@ -250,9 +256,7 @@ export const MapCanvas = memo(function MapCanvas({
   const [aoeCenter, setAoeCenter] = useState<{ col: number; row: number } | null>(
     null,
   );
-  const [fogPainting, setFogPainting] = useState(false);
   const fogStrokeRef = useRef<FogStrokeState | null>(null);
-  const [fogPreview, setFogPreview] = useState<FogPreviewState | null>(null);
   const [expiredPingId, setExpiredPingId] = useState<string | null>(null);
   const [isBoardFocused, setIsBoardFocused] = useState(false);
   const [boardCursor, setBoardCursor] = useState<BoardCursor>(() =>
@@ -282,6 +286,29 @@ export const MapCanvas = memo(function MapCanvas({
       rulerRafRef.current = null;
     }
     pendingRulerCoordsRef.current = null;
+  }, []);
+
+  const cancelFogRaf = useCallback(() => {
+    if (fogRafRef.current !== null) {
+      window.cancelAnimationFrame(fogRafRef.current);
+      fogRafRef.current = null;
+    }
+  }, []);
+
+  const scheduleFogRedraw = useCallback(() => {
+    if (fogRafRef.current !== null) return;
+    fogRafRef.current = window.requestAnimationFrame(() => {
+      fogRafRef.current = null;
+      fogOverlayHandleRef.current?.redraw(fogStrokeRef.current);
+    });
+  }, []);
+
+  const cancelAoeRaf = useCallback(() => {
+    if (aoeRafRef.current !== null) {
+      window.cancelAnimationFrame(aoeRafRef.current);
+      aoeRafRef.current = null;
+    }
+    pendingAoeCellRef.current = null;
   }, []);
 
   const clearRuler = useCallback(
@@ -317,25 +344,35 @@ export const MapCanvas = memo(function MapCanvas({
       dragRafRef.current = null;
     }
     cancelRulerRaf();
+    cancelFogRaf();
+    cancelAoeRaf();
     dragRef.current = null;
     boardRectRef.current = null;
     rulerPointerRef.current = null;
     fogStrokeRef.current = null;
-    setFogPainting(false);
-    setFogPreview(null);
+    fogOverlayHandleRef.current?.redraw(null);
     setDraggingTokenId(null);
     setSnapPreview(null);
     setRuler(null);
     setRulerPhase('idle');
+    setAoeCenter(null);
     setPendingPositions(clearPendingPositionsOnSceneChange);
-  }, [scene.id, cancelRulerRaf]);
+  }, [scene.id, cancelRulerRaf, cancelFogRaf, cancelAoeRaf]);
 
-  // Cancella eventuali frame del righello in coda al cambio strumento
+  // Cancella eventuali frame del righello o dell'AoE in coda al cambio strumento
   useEffect(() => {
     if (activeTool !== 'ruler') {
       cancelRulerRaf();
     }
-  }, [activeTool, cancelRulerRaf]);
+    if (activeTool !== 'aoe') {
+      cancelAoeRaf();
+    }
+  }, [activeTool, cancelRulerRaf, cancelAoeRaf]);
+
+  // Cancella eventuali frame AoE in coda al cambio ruolo
+  useEffect(() => {
+    cancelAoeRaf();
+  }, [isMaster, cancelAoeRaf]);
 
   // Pulisce eventuali pennellate di nebbia in corso al cambio strumento, perdita ruolo Master o disattivazione nebbia
   useEffect(() => {
@@ -348,11 +385,11 @@ export const MapCanvas = memo(function MapCanvas({
     ) {
       return;
     }
+    cancelFogRaf();
     if (!fogStrokeRef.current) return;
     fogStrokeRef.current = null;
-    setFogPainting(false);
-    setFogPreview(null);
-  }, [activeTool, isMaster, scene.fogEnabled]);
+    fogOverlayHandleRef.current?.redraw(null);
+  }, [activeTool, isMaster, scene.fogEnabled, cancelFogRaf]);
 
   const activeRuler = activeTool === 'ruler' ? ruler : null;
   const activeRulerPhase: RulerPhase = activeTool === 'ruler' ? rulerPhase : 'idle';
@@ -479,11 +516,13 @@ export const MapCanvas = memo(function MapCanvas({
         window.cancelAnimationFrame(dragRafRef.current);
       }
       cancelRulerRaf();
+      cancelFogRaf();
+      cancelAoeRaf();
       if (announceTimerRef.current !== null) {
         window.clearTimeout(announceTimerRef.current);
       }
     };
-  }, [cancelRulerRaf]);
+  }, [cancelRulerRaf, cancelFogRaf, cancelAoeRaf]);
 
   const isPanActive = panMode || spacePressed;
 
@@ -604,11 +643,6 @@ export const MapCanvas = memo(function MapCanvas({
 
   const fogSet = useMemo(() => new Set(scene.fogCells), [scene.fogCells]);
 
-  const effectiveFogSet = useMemo(
-    () => applyFogPreviewToSet(fogSet, fogPreview),
-    [fogSet, fogPreview],
-  );
-
   const visibleTokens = useMemo(
     () => getVisibleMapTokens(scene, isMaster, fogSet),
     [scene, isMaster, fogSet],
@@ -670,12 +704,17 @@ export const MapCanvas = memo(function MapCanvas({
     const stroke = fogStrokeRef.current;
     if (!stroke) return;
     if (pointerId !== undefined && stroke.pointerId !== pointerId) return;
+    cancelFogRaf();
     fogStrokeRef.current = null;
-    setFogPainting(false);
-    setFogPreview(null);
-    if (!scene.fogEnabled || !isMaster || activeTool !== 'fog') return;
+    if (!scene.fogEnabled || !isMaster || activeTool !== 'fog') {
+      fogOverlayHandleRef.current?.redraw(null);
+      return;
+    }
     const patch = finalizeFogStrokePatch(stroke, fogSet, scene.fogEnabled);
-    if (!patch) return;
+    if (!patch) {
+      fogOverlayHandleRef.current?.redraw(null);
+      return;
+    }
     if (onPatchFogCells) {
       onPatchFogCells(patch.addKeys, patch.removeKeys, patch.fogEnabled);
       return;
@@ -741,12 +780,11 @@ export const MapCanvas = memo(function MapCanvas({
       } catch {
         // Ignore if pointer capture isn't supported for this synthetic event
       }
+      cancelFogRaf();
       const cell = snapPercentToGrid(pos.x, pos.y, scene.gridCols, scene.gridRows);
       const key = cellKey(cell.col, cell.row);
-      const started = startFogStroke(e.pointerId, fogBrushMode, key);
-      fogStrokeRef.current = started.stroke;
-      setFogPainting(true);
-      setFogPreview(started.preview);
+      fogStrokeRef.current = createFogStroke(e.pointerId, fogBrushMode, key);
+      fogOverlayHandleRef.current?.redraw(fogStrokeRef.current);
       return;
     }
 
@@ -767,6 +805,7 @@ export const MapCanvas = memo(function MapCanvas({
     }
 
     if (activeTool === 'aoe') {
+      cancelAoeRaf();
       const cell = snapPercentToGrid(pos.x, pos.y, scene.gridCols, scene.gridRows);
       setAoeCenter((prev) =>
         prev && prev.col === cell.col && prev.row === cell.row
@@ -812,7 +851,7 @@ export const MapCanvas = memo(function MapCanvas({
     const pos = getPercentCoords(
       e.clientX,
       e.clientY,
-      Boolean(dragRef.current || isActivelyDraggingRuler || fogPainting),
+      Boolean(dragRef.current || isActivelyDraggingRuler || isTrackingFog),
     );
     if (shouldTrackRuler) {
       if (
@@ -848,19 +887,25 @@ export const MapCanvas = memo(function MapCanvas({
     if (isTrackingFog && activeFogStroke) {
       const cell = snapPercentToGrid(pos.x, pos.y, scene.gridCols, scene.gridRows);
       const key = cellKey(cell.col, cell.row);
-      const next = appendFogStrokeCell(activeFogStroke, e.pointerId, key);
-      if (next.added && next.preview) {
-        setFogPreview(next.preview);
+      if (addFogStrokeCell(activeFogStroke, e.pointerId, key)) {
+        scheduleFogRedraw();
       }
       return;
     }
     if (isTrackingAoe) {
       const cell = snapPercentToGrid(pos.x, pos.y, scene.gridCols, scene.gridRows);
-      setAoeCenter((prev) =>
-        prev && prev.col === cell.col && prev.row === cell.row
-          ? prev
-          : { col: cell.col, row: cell.row },
-      );
+      pendingAoeCellRef.current = { col: cell.col, row: cell.row };
+      if (aoeRafRef.current === null) {
+        aoeRafRef.current = window.requestAnimationFrame(() => {
+          aoeRafRef.current = null;
+          const next = pendingAoeCellRef.current;
+          pendingAoeCellRef.current = null;
+          if (!next) return;
+          setAoeCenter((prev) =>
+            prev && prev.col === next.col && prev.row === next.row ? prev : next,
+          );
+        });
+      }
     }
   };
 
@@ -899,6 +944,7 @@ export const MapCanvas = memo(function MapCanvas({
     if (!dragRef.current) {
       boardRectRef.current = null;
     }
+    cancelAoeRaf();
     flushFogStroke(e.pointerId);
   };
 
@@ -914,6 +960,7 @@ export const MapCanvas = memo(function MapCanvas({
     if (!dragRef.current) {
       boardRectRef.current = null;
     }
+    cancelAoeRaf();
     flushFogStroke(e.pointerId);
   };
 
@@ -958,6 +1005,7 @@ export const MapCanvas = memo(function MapCanvas({
       if (aoeCenter) {
         e.preventDefault();
         e.stopPropagation();
+        cancelAoeRaf();
         setAoeCenter(null);
         announce('Area 3×3 rimossa');
         return;
@@ -1018,6 +1066,7 @@ export const MapCanvas = memo(function MapCanvas({
       scrollCursorIntoView(moved, e.repeat);
       const coordLabel = formatCoordLabel(moved.x, moved.y, scene);
       if (activeTool === 'aoe') {
+        cancelAoeRaf();
         setAoeCenter({ col: moved.col, row: moved.row });
       }
       if (activeTool === 'ruler' && activeRulerPhase === 'anchored' && activeRuler) {
@@ -1085,6 +1134,7 @@ export const MapCanvas = memo(function MapCanvas({
       }
 
       if (activeTool === 'aoe') {
+        cancelAoeRaf();
         setAoeCenter({ col: boardCursor.col, row: boardCursor.row });
         announce(`Area 3×3 centrata in ${coordLabel}`);
         return;
@@ -1347,16 +1397,15 @@ export const MapCanvas = memo(function MapCanvas({
     if (!scene.showGrid) return null;
     return (
       <div
-        className="pointer-events-none absolute inset-0 grid"
+        data-testid="map-grid-overlay"
+        aria-hidden="true"
+        className="pointer-events-none absolute inset-0"
         style={{
-          gridTemplateColumns: `repeat(${scene.gridCols}, minmax(0, 1fr))`,
-          gridTemplateRows: `repeat(${scene.gridRows}, minmax(0, 1fr))`,
+          backgroundImage:
+            'linear-gradient(to right, rgba(65, 64, 66, 0.35) 0.5px, transparent 0.5px), linear-gradient(to bottom, rgba(65, 64, 66, 0.35) 0.5px, transparent 0.5px), linear-gradient(to left, rgba(65, 64, 66, 0.35) 0.5px, transparent 0.5px), linear-gradient(to top, rgba(65, 64, 66, 0.35) 0.5px, transparent 0.5px)',
+          backgroundSize: `${100 / scene.gridCols}% ${100 / scene.gridRows}%`,
         }}
-      >
-        {Array.from({ length: scene.gridCols * scene.gridRows }).map((_, i) => (
-          <div key={i} className="border-[0.5px] border-[#414042]/35" />
-        ))}
-      </div>
+      />
     );
   }, [scene.showGrid, scene.gridCols, scene.gridRows]);
 
@@ -1403,51 +1452,23 @@ export const MapCanvas = memo(function MapCanvas({
     );
   }, [terrainEntries, scene.gridCols, scene.gridRows]);
 
-  const showFogLayer =
-    (scene.fogEnabled ||
-      (fogPreview !== null && fogPreview.mode === 'cover')) &&
-    effectiveFogSet.size > 0;
+  const showFogLayer = scene.fogEnabled;
 
   const fogLayer = useMemo(() => {
     if (!showFogLayer) return null;
     return (
-      <div className="pointer-events-none absolute inset-0 z-30">
-        {Array.from(effectiveFogSet).map((key) => {
-          const [colStr, rowStr] = key.split('_');
-          const col = Number(colStr);
-          const row = Number(rowStr);
-          if (
-            !Number.isFinite(col) ||
-            !Number.isFinite(row) ||
-            col < 0 ||
-            row < 0 ||
-            col >= scene.gridCols ||
-            row >= scene.gridRows
-          ) {
-            return null;
-          }
-          return (
-            <div
-              key={key}
-              className="absolute"
-              style={{
-                left: `${(col / scene.gridCols) * 100}%`,
-                top: `${(row / scene.gridRows) * 100}%`,
-                width: `${100 / scene.gridCols}%`,
-                height: `${100 / scene.gridRows}%`,
-                backgroundColor: isMaster
-                  ? 'rgba(35, 35, 35, 0.42)'
-                  : '#1C1C1B',
-                border: isMaster
-                  ? '1px dashed rgba(249, 234, 199, 0.35)'
-                  : 'none',
-              }}
-            />
-          );
-        })}
-      </div>
+      <FogCanvasOverlay
+        boardRef={boardRef}
+        baseFogSet={fogSet}
+        fogEnabled={scene.fogEnabled}
+        gridCols={scene.gridCols}
+        gridRows={scene.gridRows}
+        isMaster={isMaster}
+        strokeRef={fogStrokeRef}
+        handleRef={fogOverlayHandleRef}
+      />
     );
-  }, [showFogLayer, effectiveFogSet, scene.gridCols, scene.gridRows, isMaster]);
+  }, [showFogLayer, fogSet, scene.fogEnabled, scene.gridCols, scene.gridRows, isMaster]);
 
   return (
     <section
@@ -1704,7 +1725,10 @@ export const MapCanvas = memo(function MapCanvas({
               onPointerUp={handleBoardPointerUp}
               onPointerCancel={handleBoardPointerCancel}
               onPointerLeave={() => {
-                if (activeTool === 'aoe' && !isBoardFocused) setAoeCenter(null);
+                if (activeTool === 'aoe' && !isBoardFocused) {
+                  cancelAoeRaf();
+                  setAoeCenter(null);
+                }
               }}
               className={`pr-focus-ring relative flex-1 overflow-hidden rounded-sm border-2 border-[var(--pr-border-strong)] bg-[#EAE7DC] ${
                 isPanning
