@@ -1,5 +1,13 @@
-import { RANK_CONFIGS, RANK_ORDER, calculateDerivedStats, getEffectiveAttributeMax } from '../../engine';
-import type { PokemonInstance, PokemonSkillKey, RankId, WildArchetype } from '../../types';
+import { useId, useMemo, useState } from 'react';
+import {
+  RANK_CONFIGS,
+  RANK_ORDER,
+  calculateDerivedStats,
+  getEffectiveAttributeMax,
+  getRankIndex,
+  rerollWildMoves,
+} from '../../engine';
+import type { MoveData, PokemonInstance, PokemonSkillKey, RankId, WildArchetype } from '../../types';
 import { DotTrack } from '../DotTrack';
 import { PokemonSprite } from '../PokemonSprite';
 import { RankBadge } from '../RankBadge';
@@ -8,7 +16,7 @@ import { TypeBadge } from '../TypeBadge';
 import { HpHeartIcon, PokeballIcon } from '../icons';
 import { StatusMessage } from '../ui/StatusMessage';
 import { ARCHETYPE_OPTIONS, PHYSICAL_ATTRS, SKILL_LABELS } from './constants';
-import { BookmarkPlus, Crown, Dices, RefreshCw, Swords } from 'lucide-react';
+import { BookmarkPlus, Crown, Dices, Plus, RefreshCw, Search, Swords, X } from 'lucide-react';
 import type { MasterTabCtx } from './useMasterTabController';
 
 export type WildManualPanelProps = Pick<
@@ -36,13 +44,16 @@ export type WildManualPanelProps = Pick<
   | 'setSpeciesId'
   | 'specialWildTag'
   | 'speciesId'
->;
+> & {
+  handleRerollPreviewMoves?: MasterTabCtx['handleRerollPreviewMoves'];
+};
 
 export function WildManualPanel({
   activeDefenseMode,
   archetype,
   data,
   handleGenerate,
+  handleRerollPreviewMoves,
   handleSaveWild,
   handleSendWildToArena,
   isActionBusy,
@@ -63,6 +74,100 @@ export function WildManualPanel({
   specialWildTag,
   speciesId,
 }: WildManualPanelProps) {
+  const [movePickerOpen, setMovePickerOpen] = useState(false);
+  const [movePickerMode, setMovePickerMode] = useState<'species' | 'all'>('species');
+  const [moveSearchQuery, setMoveSearchQuery] = useState('');
+  const [moveVisibleLimit, setMoveVisibleLimit] = useState(40);
+  const moveSearchInputId = useId();
+  const movePickerPanelId = useId();
+
+  const knownMoveIds = useMemo(
+    () => preview?.knownMoveIds ?? [],
+    [preview?.knownMoveIds],
+  );
+  const knownMoveSet = useMemo(() => new Set(knownMoveIds), [knownMoveIds]);
+
+  const speciesMoves = useMemo(() => {
+    if (!previewSpecies) return [] as Array<{ move: MoveData; learnRank: RankId }>;
+    const seen = new Set<string>();
+    const entries: Array<{ move: MoveData; learnRank: RankId }> = [];
+    for (const entry of previewSpecies.learnset ?? []) {
+      if (seen.has(entry.moveId)) continue;
+      const move = data.movesMap[entry.moveId];
+      if (!move) continue;
+      seen.add(entry.moveId);
+      entries.push({ move, learnRank: entry.rank });
+    }
+    return entries.sort((a, b) => {
+      const rankDiff = getRankIndex(a.learnRank) - getRankIndex(b.learnRank);
+      if (rankDiff !== 0) return rankDiff;
+      return a.move.nameIt.localeCompare(b.move.nameIt, 'it');
+    });
+  }, [previewSpecies, data.movesMap]);
+
+  const allMovesSorted = useMemo(
+    () =>
+      [...data.moves].sort((a, b) => a.nameIt.localeCompare(b.nameIt, 'it')),
+    [data.moves],
+  );
+
+  const filteredPickerMoves = useMemo(() => {
+    const query = moveSearchQuery.trim().toLowerCase();
+    const source: Array<{ move: MoveData; learnRank?: RankId }> =
+      movePickerMode === 'species'
+        ? speciesMoves
+        : allMovesSorted.map((move) => ({ move }));
+    if (!query) return source;
+    return source.filter(({ move }) => {
+      const nameIt = move.nameIt.toLowerCase();
+      const nameEn = move.name.toLowerCase();
+      const id = move.id.toLowerCase();
+      return (
+        nameIt.includes(query) || nameEn.includes(query) || id.includes(query)
+      );
+    });
+  }, [allMovesSorted, movePickerMode, moveSearchQuery, speciesMoves]);
+
+  const handleRemoveMove = (moveId: string) => {
+    setPreview((prev) =>
+      prev
+        ? {
+            ...prev,
+            knownMoveIds: (prev.knownMoveIds ?? []).filter(
+              (id) => id !== moveId,
+            ),
+          }
+        : null,
+    );
+  };
+
+  const handleAddMove = (moveId: string) => {
+    setPreview((prev) => {
+      if (!prev) return null;
+      const current = prev.knownMoveIds ?? [];
+      if (current.includes(moveId)) return prev;
+      return {
+        ...prev,
+        knownMoveIds: [...current, moveId],
+      };
+    });
+  };
+
+  const handleRerollMoves = () => {
+    if (handleRerollPreviewMoves) {
+      void handleRerollPreviewMoves();
+      return;
+    }
+    if (!preview || !previewSpecies) return;
+    const nextMoveIds = rerollWildMoves(preview, previewSpecies, data.movesMap);
+    setPreview((prev) =>
+      prev ? { ...prev, knownMoveIds: nextMoveIds } : null,
+    );
+  };
+
+  const maxKnownMoves = previewDerived?.maxKnownMoves ?? 4;
+  const isOverMoveCap = knownMoveIds.length > maxKnownMoves;
+
   return (
     <>
       <div className="grid grid-cols-1 gap-6 lg:grid-cols-12">
@@ -513,38 +618,224 @@ export function WildManualPanel({
                   </div>
                 </div>
 
-                <div>
-                  <h3 className="mb-1.5 text-xs font-semibold uppercase tracking-wider text-[var(--pr-text-muted)]">
-                    Mosse ({(preview.knownMoveIds ?? []).length})
-                  </h3>
-                  <div className="space-y-1.5">
-                    {(preview.knownMoveIds ?? []).map((mId) => {
-                      const m = data.movesMap[mId];
-                      if (!m) return null;
-                      return (
-                        <div
-                          key={m.id}
-                          className="flex items-center justify-between gap-2 rounded-lg border border-[var(--pr-border)] bg-[var(--pr-surface-inset)] px-3 py-1.5 text-xs"
-                        >
-                          <span className="font-semibold text-[var(--pr-text)]">
-                            {m.nameIt}
-                          </span>
-                          <div className="flex items-center gap-1.5">
-                            <TypeBadge
-                              type={m.type}
-                              typeChart={data.typeChart}
-                              size="sm"
-                            />
-                            {m.power > 0 && (
-                              <span className="font-mono-num text-[var(--pr-text-muted)]">
-                                Pot {m.power}
-                              </span>
-                            )}
-                          </div>
-                        </div>
-                      );
-                    })}
+                <div className="space-y-2.5">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <div className="flex flex-wrap items-center gap-2">
+                      <h3 className="text-xs font-semibold uppercase tracking-wider text-[var(--pr-text-muted)]">
+                        Mosse
+                      </h3>
+                      <span
+                        className={`font-mono-num rounded-full px-2 py-0.5 text-[11px] font-semibold ${
+                          isOverMoveCap
+                            ? 'border border-[var(--pr-accent-gold)]/50 bg-[var(--pr-chip-gold-bg)] text-[var(--pr-accent-gold-text)]'
+                            : 'border border-[var(--pr-border)] bg-[var(--pr-surface-inset)] text-[var(--pr-text-muted)]'
+                        }`}
+                      >
+                        {knownMoveIds.length} / {maxKnownMoves}
+                        {isOverMoveCap ? ' (Override Master)' : ''}
+                      </span>
+                    </div>
+
+                    <div className="flex flex-wrap items-center gap-1.5">
+                      <button
+                        type="button"
+                        onClick={handleRerollMoves}
+                        title="Genera un nuovo set di mosse dal learnset della specie"
+                        className="inline-flex min-h-6 items-center gap-1 rounded-lg border border-[var(--pr-border-strong)] bg-[var(--pr-surface-alt)] px-2.5 py-1 text-[11px] font-semibold text-[var(--pr-text)] transition-colors hover:bg-[var(--pr-surface-hover)]"
+                      >
+                        <RefreshCw className="h-3 w-3" aria-hidden="true" />
+                        <span>Cambia Mosse</span>
+                      </button>
+                      <button
+                        type="button"
+                        aria-expanded={movePickerOpen}
+                        aria-controls={movePickerOpen ? movePickerPanelId : undefined}
+                        onClick={() => setMovePickerOpen((open) => !open)}
+                        className={`inline-flex min-h-6 items-center gap-1 rounded-lg px-2.5 py-1 text-[11px] font-semibold transition-colors ${
+                          movePickerOpen
+                            ? 'border border-[var(--pr-accent-crimson)] bg-[var(--pr-accent-crimson)] text-[var(--pr-on-crimson)] hover:bg-[var(--pr-accent-crimson-hover)]'
+                            : 'bg-[var(--pr-accent-crimson)] text-[var(--pr-on-crimson)] hover:bg-[var(--pr-accent-crimson-hover)]'
+                        }`}
+                      >
+                        <Plus className="h-3 w-3" aria-hidden="true" />
+                        <span>Aggiungi Mossa</span>
+                      </button>
+                    </div>
                   </div>
+
+                  {knownMoveIds.length === 0 ? (
+                    <p className="rounded-lg border border-dashed border-[var(--pr-border-strong)] bg-[var(--pr-surface-inset)] px-3 py-2 text-xs text-[var(--pr-text-muted)]">
+                      Nessuna mossa selezionata. Usa &quot;+ Aggiungi Mossa&quot; o &quot;Cambia Mosse&quot;.
+                    </p>
+                  ) : (
+                    <div className="space-y-1.5">
+                      {knownMoveIds.map((mId) => {
+                        const m = data.movesMap[mId];
+                        if (!m) return null;
+                        return (
+                          <div
+                            key={m.id}
+                            className="flex items-center justify-between gap-2 rounded-lg border border-[var(--pr-border)] bg-[var(--pr-surface-inset)] px-3 py-1.5 text-xs"
+                          >
+                            <div className="flex min-w-0 items-center gap-1.5">
+                              <span className="truncate font-semibold text-[var(--pr-text)]">
+                                {m.nameIt}
+                              </span>
+                              <TypeBadge
+                                type={m.type}
+                                typeChart={data.typeChart}
+                                size="sm"
+                              />
+                            </div>
+                            <div className="flex shrink-0 items-center gap-2">
+                              <span className="font-mono-num text-[var(--pr-text-muted)]">
+                                {m.power > 0 ? `Pot ${m.power}` : 'Pot -'}
+                              </span>
+                              <button
+                                type="button"
+                                onClick={() => handleRemoveMove(m.id)}
+                                aria-label={`Rimuovi ${m.nameIt}`}
+                                title="Rimuovi mossa"
+                                className="inline-flex h-6 w-6 items-center justify-center rounded text-[var(--pr-text-muted)] transition-colors hover:bg-[var(--pr-chip-crimson-bg)] hover:text-[var(--pr-accent-crimson-text)]"
+                              >
+                                <X className="h-3.5 w-3.5" aria-hidden="true" />
+                              </button>
+                            </div>
+                          </div>
+                        );
+                      })}
+                    </div>
+                  )}
+
+                  {movePickerOpen && (
+                    <div
+                      id={movePickerPanelId}
+                      className="pr-panel-inset space-y-2.5 rounded-xl p-3"
+                    >
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <fieldset
+                          aria-label="Modalità elenco mosse"
+                          className="inline-flex rounded-lg border border-[var(--pr-border-strong)] bg-[var(--pr-surface)] p-0.5"
+                        >
+                          <button
+                            type="button"
+                            aria-pressed={movePickerMode === 'species'}
+                            onClick={() => {
+                              setMovePickerMode('species');
+                              setMoveVisibleLimit(40);
+                            }}
+                            className={`min-h-6 rounded-md px-2.5 py-1 text-[11px] font-semibold transition-colors ${
+                              movePickerMode === 'species'
+                                ? 'bg-[var(--pr-accent-crimson)] text-[var(--pr-on-crimson)]'
+                                : 'text-[var(--pr-text-muted)] hover:text-[var(--pr-text)]'
+                            }`}
+                          >
+                            Lista Specie ({speciesMoves.length})
+                          </button>
+                          <button
+                            type="button"
+                            aria-pressed={movePickerMode === 'all'}
+                            onClick={() => {
+                              setMovePickerMode('all');
+                              setMoveVisibleLimit(40);
+                            }}
+                            className={`min-h-6 rounded-md px-2.5 py-1 text-[11px] font-semibold transition-colors ${
+                              movePickerMode === 'all'
+                                ? 'bg-[var(--pr-accent-crimson)] text-[var(--pr-on-crimson)]'
+                                : 'text-[var(--pr-text-muted)] hover:text-[var(--pr-text)]'
+                            }`}
+                          >
+                            Tutte le Mosse ({data.moves.length})
+                          </button>
+                        </fieldset>
+
+                        <div className="relative min-w-[150px] flex-1">
+                          <label htmlFor={moveSearchInputId} className="sr-only">
+                            Cerca mossa per nome italiano o inglese
+                          </label>
+                          <Search
+                            className="pointer-events-none absolute left-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-[var(--pr-text-muted)]"
+                            aria-hidden="true"
+                          />
+                          <input
+                            id={moveSearchInputId}
+                            type="search"
+                            value={moveSearchQuery}
+                            onChange={(e) => {
+                              setMoveSearchQuery(e.target.value);
+                              setMoveVisibleLimit(40);
+                            }}
+                            placeholder="Cerca mossa (IT / EN)..."
+                            className="w-full rounded-lg border border-[var(--pr-border-strong)] bg-[var(--pr-surface)] py-1 pl-8 pr-2.5 text-xs text-[var(--pr-text)] placeholder:text-[var(--pr-text-subtle)]"
+                          />
+                        </div>
+                      </div>
+
+                      {filteredPickerMoves.length === 0 ? (
+                        <p className="py-2 text-center text-xs text-[var(--pr-text-muted)]">
+                          {movePickerMode === 'species' && speciesMoves.length === 0
+                            ? 'Nessuna mossa nel learnset della specie. Passa a "Tutte le Mosse".'
+                            : 'Nessuna mossa trovata per questa ricerca.'}
+                        </p>
+                      ) : (
+                        <div className="max-h-56 space-y-1.5 overflow-y-auto pr-0.5">
+                          {filteredPickerMoves
+                            .slice(0, moveVisibleLimit)
+                            .map(({ move }) => {
+                              const isAdded = knownMoveSet.has(move.id);
+                              return (
+                                <div
+                                  key={move.id}
+                                  className="flex items-center justify-between gap-2 rounded-lg border border-[var(--pr-border)] bg-[var(--pr-surface)] px-2.5 py-1.5 text-xs"
+                                >
+                                  <div className="flex min-w-0 flex-wrap items-center gap-1.5">
+                                    <span className="truncate font-medium text-[var(--pr-text)]">
+                                      {move.nameIt}
+                                    </span>
+                                    <TypeBadge
+                                      type={move.type}
+                                      typeChart={data.typeChart}
+                                      size="sm"
+                                    />
+                                    <span className="font-mono-num text-[11px] text-[var(--pr-text-muted)]">
+                                      {move.power > 0 ? `Pot ${move.power}` : 'Pot -'}
+                                    </span>
+                                  </div>
+                                  {isAdded ? (
+                                    <button
+                                      type="button"
+                                      onClick={() => handleRemoveMove(move.id)}
+                                      aria-label={`Aggiunta: rimuovi ${move.nameIt}`}
+                                      title="Clicca per rimuovere"
+                                      className="min-h-6 shrink-0 rounded-md border border-[var(--pr-border)] bg-[var(--pr-surface-inset)] px-2 py-0.5 text-[11px] font-semibold text-[var(--pr-text-muted)] transition-colors hover:border-[var(--pr-accent-crimson)]/45 hover:bg-[var(--pr-chip-crimson-bg)] hover:text-[var(--pr-accent-crimson-text)]"
+                                    >
+                                      Aggiunta
+                                    </button>
+                                  ) : (
+                                    <button
+                                      type="button"
+                                      onClick={() => handleAddMove(move.id)}
+                                      className="min-h-6 shrink-0 rounded-md bg-[var(--pr-accent-crimson)] px-2 py-0.5 text-[11px] font-semibold text-[var(--pr-on-crimson)] transition-colors hover:bg-[var(--pr-accent-crimson-hover)]"
+                                    >
+                                      + Aggiungi
+                                    </button>
+                                  )}
+                                </div>
+                              );
+                            })}
+                          {filteredPickerMoves.length > moveVisibleLimit && (
+                            <button
+                              type="button"
+                              onClick={() => setMoveVisibleLimit((n) => n + 40)}
+                              className="min-h-6 w-full rounded-lg border border-[var(--pr-border-strong)] bg-[var(--pr-surface)] py-1.5 text-[11px] font-semibold text-[var(--pr-text-muted)] hover:bg-[var(--pr-surface-hover)] hover:text-[var(--pr-text)]"
+                            >
+                              Mostra altre ({filteredPickerMoves.length - moveVisibleLimit} rimanenti)
+                            </button>
+                          )}
+                        </div>
+                      )}
+                    </div>
+                  )}
                 </div>
               </div>
             </div>

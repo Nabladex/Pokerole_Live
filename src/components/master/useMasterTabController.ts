@@ -1,4 +1,4 @@
-import { type GroupRewardPayload, type HabitatId, type MultiEntryCombatantInput, type NarrativeAbilityReminder, type QuickLootResult, type QuickNpcCategory, type QuickNpcProfile, RANK_CONFIGS, SCENE_ENVIRONMENT_LABELS_IT, type SecretRollEntry, TIME_OF_DAY_LABELS_IT, type TravelComplication, type TurnTrackerCombatantInput, advanceSceneClock, calculateDerivedStats, createDefaultTurnTracker, createPokemonFromSpecies, detectMultiEntryAbilities, evaluateTrainerRankPromotion, findNpcTrainerForPokemon, generateWildPokemon, getNarrativeAbilityReminders, normalizeSceneClock, normalizeTrainer, resolveBattleSides, rollTurnTrackerInitiatives, syncBattlefieldSides, upsertCombatantInTracker } from '../../engine';
+import { type GroupRewardPayload, type HabitatId, type MultiEntryCombatantInput, type NarrativeAbilityReminder, type QuickLootResult, type QuickNpcCategory, type QuickNpcProfile, RANK_CONFIGS, SCENE_ENVIRONMENT_LABELS_IT, type SecretRollEntry, TIME_OF_DAY_LABELS_IT, type TravelComplication, type TurnTrackerCombatantInput, advanceSceneClock, calculateDerivedStats, createDefaultTurnTracker, createPokemonFromSpecies, detectMultiEntryAbilities, evaluateTrainerRankPromotion, findNpcTrainerForPokemon, generateWildPokemon, getNarrativeAbilityReminders, normalizeSceneClock, normalizeTrainer, rerollWildMoves, resolveBattleSides, rollTurnTrackerInitiatives, syncBattlefieldSides, upsertCombatantInTracker } from '../../engine';
 import { resolvePickupEndOfScene } from '../../engine/outOfCombat';
 import { type BattleFormationPayload, type LiveRoomCampaignSnapshot, type RoomPlayerEntry, makeCombatantRef, normalizeCampaignJournalState, normalizeMasterBattleOptions, parseLiveRoomSnapshotJson } from '../../services/roomHelpers';
 import { MAX_NPC_NOTES_LENGTH } from '../../services/roomHelpers/normalize';
@@ -25,8 +25,10 @@ import type { MasterInspectorTab } from '../MasterPlayerInspectorDialog';
 import type { MasterAccordionId, NpcSubTab, PlayersSubTab, SceneSubTab, ToolkitSubTab, WildSubTab } from './types';
 import { useCallback, useEffect, useId, useMemo, useRef, useState } from 'react';
 import {
+  areSpeciesDetailsLoaded,
   ensureSpeciesDetails,
   resolveSpeciesWithDetails,
+  useSpeciesDetails,
   type GameData,
 } from '../../hooks/useGameData';
 
@@ -941,9 +943,56 @@ export function useMasterTabController(data: GameData) {
     });
   };
 
-  const previewSpecies = preview
-    ? data.speciesMap[preview.speciesId]
-    : undefined;
+  const previewSpeciesId = preview?.speciesId ?? null;
+  const previewSpeciesDetails = useSpeciesDetails(previewSpeciesId);
+
+  useEffect(() => {
+    if (!previewSpeciesId) return;
+    if (areSpeciesDetailsLoaded([previewSpeciesId])) return;
+    let active = true;
+    void ensureSpeciesDetails([previewSpeciesId]).catch(() => {
+      if (!active) return;
+      // Keep core species fallback if details fetch fails
+    });
+    return () => {
+      active = false;
+    };
+  }, [previewSpeciesId]);
+
+  const previewSpecies = useMemo(() => {
+    if (!preview) return undefined;
+    const coreSp = data.speciesMap[preview.speciesId];
+    if (!coreSp) return undefined;
+    return previewSpeciesDetails
+      ? resolveSpeciesWithDetails(coreSp, {
+          [coreSp.id]: previewSpeciesDetails,
+        })
+      : resolveSpeciesWithDetails(coreSp);
+  }, [preview, data.speciesMap, previewSpeciesDetails]);
+
+  const handleRerollPreviewMoves = async () => {
+    if (!preview) return;
+    const coreSp = data.speciesMap[preview.speciesId];
+    if (!coreSp) return;
+    let sp = resolveSpeciesWithDetails(coreSp);
+    if (sp.learnset.length === 0 && !areSpeciesDetailsLoaded([coreSp.id])) {
+      try {
+        const details = await ensureSpeciesDetails([coreSp.id]);
+        sp = resolveSpeciesWithDetails(coreSp, details);
+      } catch {
+        // Fall back to core species if details fetch fails
+      }
+    }
+    const nextMoveIds = rerollWildMoves(preview, sp, data.movesMap);
+    const targetInstanceId = preview.instanceId;
+    setPreview((prev) =>
+      prev && prev.instanceId === targetInstanceId
+        ? { ...prev, knownMoveIds: nextMoveIds }
+        : prev,
+    );
+    setSavedNotice(null);
+  };
+
   const previewDerived =
     preview && previewSpecies
       ? calculateDerivedStats(preview, previewSpecies, activeDefenseMode)
@@ -2823,6 +2872,7 @@ export function useMasterTabController(data: GameData) {
     handleGiftPokemon,
     handleRemoveJournalEntry,
     handleRemoveObjective,
+    handleRerollPreviewMoves,
     handleResetNpcEditor,
     handleRunManualNewDayTick,
     handleRunPokemonCenterGroupHeal,
