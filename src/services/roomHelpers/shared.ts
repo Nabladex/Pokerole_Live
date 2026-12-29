@@ -389,13 +389,23 @@ export function sanitizeFiniteInt(value: unknown): number {
     : 0;
 }
 
-export function sanitizePositiveInt(value: unknown, fallback = 1): number {
+export function sanitizePositiveInt(
+  value: unknown,
+  fallback = 1,
+  max?: number,
+): number {
+  const safeMax =
+    typeof max === 'number' && Number.isFinite(max)
+      ? Math.max(1, Math.floor(max))
+      : undefined;
+  const clampUpper = (n: number): number =>
+    safeMax !== undefined ? Math.min(safeMax, n) : n;
   const safeFallback =
     typeof fallback === 'number' && Number.isFinite(fallback)
-      ? Math.max(1, Math.floor(fallback))
+      ? clampUpper(Math.max(1, Math.floor(fallback)))
       : 1;
   return typeof value === 'number' && Number.isFinite(value)
-    ? Math.max(1, Math.floor(value))
+    ? clampUpper(Math.max(1, Math.floor(value)))
     : safeFallback;
 }
 

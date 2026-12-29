@@ -39,6 +39,10 @@ import {
 import {
   clampPokemonCombatVitals,
 } from './roomHelpers/normalize';
+import {
+  MAX_COMBAT_ACTIONS,
+  MAX_COMBAT_ROUND,
+} from './roomHelpers/numericGuards';
 import { formatLocalizedTime } from '../i18n/locale';
 import {
   areStringArraysEqual,
@@ -1283,7 +1287,7 @@ function buildLogEntry(
       minute: '2-digit',
       second: '2-digit',
     }),
-    round: sanitizePositiveInt(roomDoc.arena?.round, 1),
+    round: sanitizePositiveInt(roomDoc.arena?.round, 1, MAX_COMBAT_ROUND),
     kind,
     text,
   };
@@ -2046,8 +2050,12 @@ export async function updateRoomTurnTrackerTransaction(
     (tx, ref, roomDoc) => {
       const nextRound =
         params.round !== undefined
-          ? sanitizePositiveInt(params.round, roomDoc.arena.round)
-          : roomDoc.arena.round;
+          ? sanitizePositiveInt(
+              params.round,
+              roomDoc.arena.round,
+              MAX_COMBAT_ROUND,
+            )
+          : sanitizePositiveInt(roomDoc.arena.round, 1, MAX_COMBAT_ROUND);
       const normalizedTracker = normalizeTurnTracker(params.tracker, nextRound);
       const now = Date.now();
 
@@ -2070,12 +2078,14 @@ export async function updateRoomTurnTrackerTransaction(
         fields['arena.attackerActionNumber'] = sanitizePositiveInt(
           params.attackerActionNumber,
           1,
+          MAX_COMBAT_ACTIONS,
         );
       }
       if (params.defenderActionNumber !== undefined) {
         fields['arena.defenderActionNumber'] = sanitizePositiveInt(
           params.defenderActionNumber,
           1,
+          MAX_COMBAT_ACTIONS,
         );
       }
       if (params.pendingReaction !== undefined) {
