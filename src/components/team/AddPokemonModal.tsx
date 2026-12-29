@@ -12,6 +12,7 @@ import { getLocalizedSubtreeLangProps } from '../../i18n/unlocalizedLang';
 import type { RankId } from '../../types';
 import { PokeballIcon } from '../icons';
 import { SpeciesPicker } from '../SpeciesPicker';
+import { useModalDialog } from '../ui/useModalDialog';
 import type { TeamTabCtx } from './useTeamTabController';
 
 interface AddPokemonModalProps {
@@ -23,22 +24,30 @@ export function AddPokemonModal({ ctx, data }: AddPokemonModalProps) {
   const { lang, t } = useI18n();
   const localizedLangProps = getLocalizedSubtreeLangProps(lang);
   const {
-    addDialogRef,
+    addModalOpen,
     addTitleId,
-    handleAddDialogCancel,
-    handleAddDialogClose,
+    handleCloseAddModal,
     handleCreatePokemon,
     newAbilityId,
     newNickname,
     newRank,
     newSpeciesId,
-    requestCloseAddModal,
     setAddModalOpen,
     setNewAbilityId,
     setNewNickname,
     setNewRank,
     setNewSpeciesId,
   } = ctx;
+
+  const {
+    dialogRef: addDialogRef,
+    requestClose: requestCloseAddModal,
+    handleCancel: handleAddDialogCancel,
+    handleClose: handleAddDialogClose,
+  } = useModalDialog({
+    open: addModalOpen ?? true,
+    onClose: handleCloseAddModal ?? (() => setAddModalOpen?.(false)),
+  });
 
   return (
     <>

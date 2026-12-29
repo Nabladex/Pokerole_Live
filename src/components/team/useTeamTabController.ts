@@ -7,7 +7,6 @@ import {
   useRef,
   useState,
 } from 'react';
-import { useModalDialog } from '../ui/useModalDialog';
 import {
   RANK_CONFIGS,
   calculateDerivedStats,
@@ -589,37 +588,6 @@ export function useTeamTabController(data: GameData) {
     setEvolveModalOpen(false);
     setEvolveErrorState(null);
   }, []);
-
-  const {
-    dialogRef: addDialogRef,
-    requestClose: requestCloseAddModal,
-    handleCancel: handleAddDialogCancel,
-    handleClose: handleAddDialogClose,
-  } = useModalDialog({
-    open: addModalOpen,
-    onClose: handleCloseAddModal,
-  });
-
-  const {
-    dialogRef: movesDialogRef,
-    requestClose: requestCloseMovesModal,
-    handleCancel: handleMovesDialogCancel,
-    handleClose: handleMovesDialogClose,
-  } = useModalDialog({
-    open: isMovesDialogOpen,
-    onClose: handleCloseMovesModal,
-  });
-
-  const {
-    dialogRef: evolveDialogRef,
-    requestClose: requestCloseEvolveModal,
-    handleCancel: handleEvolveDialogCancel,
-    handleClose: handleEvolveDialogClose,
-  } = useModalDialog({
-    open: isEvolveDialogOpen,
-    onClose: handleCloseEvolveModal,
-    busy: evolveBusy,
-  });
 
   useEffect(() => {
     if (
@@ -2065,10 +2033,8 @@ export function useTeamTabController(data: GameData) {
     setSubTabRef,
     activeArenaInstanceIds,
     activeDefenseMode,
-    addDialogRef,
-    requestCloseAddModal,
-    handleAddDialogCancel,
-    handleAddDialogClose,
+    addModalOpen,
+    handleCloseAddModal,
     addEggFormOpen,
     addTitleId,
     appendCombatLog,
@@ -2107,11 +2073,9 @@ export function useTeamTabController(data: GameData) {
     evolutionReadinessById,
     evolveBusy,
     evolveConsumeItem,
-    evolveDialogRef,
     evolveError,
-    requestCloseEvolveModal,
-    handleEvolveDialogCancel,
-    handleEvolveDialogClose,
+    isEvolveDialogOpen,
+    handleCloseEvolveModal,
     evolveFreeRetrain,
     evolveTargetId,
     evolveTitleId,
@@ -2174,10 +2138,8 @@ export function useTeamTabController(data: GameData) {
     moveTypeOptions,
     moveVisibleCount,
     moveWarnings,
-    movesDialogRef,
-    requestCloseMovesModal,
-    handleMovesDialogCancel,
-    handleMovesDialogClose,
+    isMovesDialogOpen,
+    handleCloseMovesModal,
     movesModalOpen,
     movesTitleId,
     newAbilityId,

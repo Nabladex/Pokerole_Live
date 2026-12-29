@@ -140,11 +140,12 @@ describe('Modal unification onto useModalDialog (WCAG 2.2 SC 2.4.3)', () => {
   });
 
   it('migrates AddPokemonModal, ManageMovesModal, and EvolutionModal onto useModalDialog with evolveBusy guard', () => {
-    expect(teamControllerSource).toContain('useModalDialog');
-    expect(teamControllerSource).toContain('busy: evolveBusy');
+    expect(teamControllerSource).not.toContain('useModalDialog');
+    expect(addPokemonModalSource).toContain('useModalDialog');
     expect(addPokemonModalSource).toContain('onCancel={handleAddDialogCancel}');
     expect(addPokemonModalSource).toContain('onClose={handleAddDialogClose}');
     expect(addPokemonModalSource).toContain('requestCloseAddModal');
+    expect(manageMovesModalSource).toContain('useModalDialog');
     expect(manageMovesModalSource).toContain(
       'onCancel={handleMovesDialogCancel}',
     );
@@ -152,6 +153,8 @@ describe('Modal unification onto useModalDialog (WCAG 2.2 SC 2.4.3)', () => {
       'onClose={handleMovesDialogClose}',
     );
     expect(manageMovesModalSource).toContain('requestCloseMovesModal');
+    expect(evolutionModalSource).toContain('useModalDialog');
+    expect(evolutionModalSource).toContain('busy: evolveBusy');
     expect(evolutionModalSource).toContain(
       'onCancel={handleEvolveDialogCancel}',
     );

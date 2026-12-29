@@ -81,11 +81,25 @@ const MasterPlayerInspectorDialog = lazy(() =>
   })),
 );
 import { SHOP_OPEN_EVENT, type ShopOpenEventDetail } from './shopEvents';
-import { HotspotEditorModal } from './map/HotspotEditorModal';
 import { HotspotPopover } from './map/HotspotPopover';
 import { MapCanvas, type MapToolId } from './map/MapCanvas';
-import { MapEditorModal } from './map/MapEditorModal';
 import { MapSidebar, type RoomTokenSourcePlayer } from './map/MapSidebar';
+
+const loadHotspotEditorModal = () => import('./map/HotspotEditorModal');
+const HotspotEditorModal = lazy(() =>
+  loadHotspotEditorModal().then((m) => ({ default: m.HotspotEditorModal })),
+);
+const loadMapEditorModal = () => import('./map/MapEditorModal');
+const MapEditorModal = lazy(() =>
+  loadMapEditorModal().then((m) => ({ default: m.MapEditorModal })),
+);
+
+const prefetchHotspotEditorModal = () => {
+  void loadHotspotEditorModal();
+};
+const prefetchMapEditorModal = () => {
+  void loadMapEditorModal();
+};
 import { MapToggleButton } from './map/MapToggleButton';
 import { shouldHandleGlobalMapShortcut } from './map/mapAccessibilityHelpers';
 import { sanitizeActiveMapTool } from './map/mapInputHelpers';
@@ -2071,6 +2085,8 @@ export function MapTab({ data, onOpenSkillCheck }: MapTabProps) {
                 icon={<MapPin className="h-3.5 w-3.5" />}
                 aria-pressed={effectiveActiveTool === 'hotspot'}
                 onClick={() => setActiveTool('hotspot')}
+                onMouseEnter={prefetchHotspotEditorModal}
+                onFocus={prefetchHotspotEditorModal}
                 className={`inline-flex min-h-8 items-center gap-1.5 rounded-lg border px-2.5 text-xs font-bold transition-colors ${
                   effectiveActiveTool === 'hotspot'
                     ? 'border-[#B82525] bg-[#B82525] text-white'
@@ -2198,6 +2214,8 @@ export function MapTab({ data, onOpenSkillCheck }: MapTabProps) {
                   setEditingMap(null);
                   setMapEditorOpen(true);
                 }}
+                onMouseEnter={prefetchMapEditorModal}
+                onFocus={prefetchMapEditorModal}
                 title="Crea nuova mappa"
                 className="inline-flex h-8 w-8 items-center justify-center rounded-lg border border-[var(--pr-border-strong)] bg-[var(--pr-surface-alt)] text-[var(--pr-text)] hover:bg-[var(--pr-surface-hover)]"
               />
@@ -2209,6 +2227,8 @@ export function MapTab({ data, onOpenSkillCheck }: MapTabProps) {
                   setEditingMap(activeScene);
                   setMapEditorOpen(true);
                 }}
+                onMouseEnter={prefetchMapEditorModal}
+                onFocus={prefetchMapEditorModal}
                 title="Impostazioni mappa corrente"
                 className="inline-flex h-8 w-8 items-center justify-center rounded-lg border border-[var(--pr-border-strong)] bg-[var(--pr-surface-alt)] text-[var(--pr-text)] hover:bg-[var(--pr-surface-hover)]"
               />
@@ -2474,72 +2494,78 @@ export function MapTab({ data, onOpenSkillCheck }: MapTabProps) {
         }}
       />
 
-      {mapEditorOpen && (
-        <MapEditorModal
-          open={mapEditorOpen}
-          editingMap={editingMap}
-          allMaps={mapState.maps}
-          isRoomLive={isRoomLive}
-          onClose={() => setMapEditorOpen(false)}
-          onSave={async (scene, setActive) => {
-            const ok = await upsertSceneAction(scene, { setActive });
-            if (!ok) {
-              showErrorNotice(`Impossibile creare la mappa "${scene.name}".`);
-              return false;
-            }
-            if (setActive) setLocalViewMapId(null);
-            showNotice(`Mappa "${scene.name}" creata.`);
-            return true;
-          }}
-          onPatch={async (mapId: string, patch: MapSceneMetadataPatch) => {
-            const ok = await patchSceneAction(mapId, patch);
-            if (!ok) {
-              showErrorNotice('Impossibile aggiornare le impostazioni della mappa.');
-              return false;
-            }
-            showNotice(`Mappa "${patch.name ?? editingMap?.name ?? ''}" aggiornata.`);
-            return true;
-          }}
-          onDelete={async (mapId) => {
-            const ok = await removeSceneAction(mapId);
-            if (!ok) {
-              showErrorNotice('Impossibile eliminare la mappa.');
-              return false;
-            }
-            setLocalViewMapId(null);
-            showNotice('Mappa eliminata.');
-            return true;
-          }}
-        />
-      )}
+      <Suspense fallback={null}>
+        {mapEditorOpen && (
+          <MapEditorModal
+            open={mapEditorOpen}
+            editingMap={editingMap}
+            allMaps={mapState.maps}
+            isRoomLive={isRoomLive}
+            onClose={() => setMapEditorOpen(false)}
+            onSave={async (scene, setActive) => {
+              const ok = await upsertSceneAction(scene, { setActive });
+              if (!ok) {
+                showErrorNotice(`Impossibile creare la mappa "${scene.name}".`);
+                return false;
+              }
+              if (setActive) setLocalViewMapId(null);
+              showNotice(`Mappa "${scene.name}" creata.`);
+              return true;
+            }}
+            onPatch={async (mapId: string, patch: MapSceneMetadataPatch) => {
+              const ok = await patchSceneAction(mapId, patch);
+              if (!ok) {
+                showErrorNotice('Impossibile aggiornare le impostazioni della mappa.');
+                return false;
+              }
+              showNotice(`Mappa "${patch.name ?? editingMap?.name ?? ''}" aggiornata.`);
+              return true;
+            }}
+            onDelete={async (mapId) => {
+              const ok = await removeSceneAction(mapId);
+              if (!ok) {
+                showErrorNotice('Impossibile eliminare la mappa.');
+                return false;
+              }
+              setLocalViewMapId(null);
+              showNotice('Mappa eliminata.');
+              return true;
+            }}
+          />
+        )}
+      </Suspense>
 
-      <HotspotEditorModal
-        open={hotspotEditorOpen}
-        hotspot={editingHotspot}
-        initialCoords={newHotspotCoords}
-        maps={mapState.maps}
-        currentMapId={activeScene.id}
-        npcRoster={npcRoster}
-        onClose={() => setHotspotEditorOpen(false)}
-        onSave={async (hs) => {
-          const ok = await upsertHotspotAction(activeScene.id, hs);
-          if (!ok) {
-            showErrorNotice(`Impossibile salvare il punto "${hs.label}".`);
-            return false;
-          }
-          showNotice(`Punto "${hs.label}" salvato.`);
-          return true;
-        }}
-        onDelete={async (hsId) => {
-          const ok = await removeHotspotAction(activeScene.id, hsId);
-          if (!ok) {
-            showErrorNotice('Impossibile rimuovere il punto interattivo.');
-            return false;
-          }
-          showNotice('Punto interattivo rimosso.');
-          return true;
-        }}
-      />
+      <Suspense fallback={null}>
+        {hotspotEditorOpen && (
+          <HotspotEditorModal
+            open={hotspotEditorOpen}
+            hotspot={editingHotspot}
+            initialCoords={newHotspotCoords}
+            maps={mapState.maps}
+            currentMapId={activeScene.id}
+            npcRoster={npcRoster}
+            onClose={() => setHotspotEditorOpen(false)}
+            onSave={async (hs) => {
+              const ok = await upsertHotspotAction(activeScene.id, hs);
+              if (!ok) {
+                showErrorNotice(`Impossibile salvare il punto "${hs.label}".`);
+                return false;
+              }
+              showNotice(`Punto "${hs.label}" salvato.`);
+              return true;
+            }}
+            onDelete={async (hsId) => {
+              const ok = await removeHotspotAction(activeScene.id, hsId);
+              if (!ok) {
+                showErrorNotice('Impossibile rimuovere il punto interattivo.');
+                return false;
+              }
+              showNotice('Punto interattivo rimosso.');
+              return true;
+            }}
+          />
+        )}
+      </Suspense>
 
       {data && inspectedPlayer && (
         <Suspense fallback={null}>

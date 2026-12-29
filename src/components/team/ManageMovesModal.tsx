@@ -2,6 +2,7 @@ import { useEffect, useMemo, useState } from 'react';
 import { useItalianFallbackLangProps } from '../../i18n';
 import { CheckboxField } from '../ui/CheckboxField';
 import { StatusMessage } from '../ui/StatusMessage';
+import { useModalDialog } from '../ui/useModalDialog';
 import { ArrowLeftRight, RotateCcw, Search, X } from 'lucide-react';
 import {
   RANK_CONFIGS,
@@ -45,11 +46,11 @@ export function ManageMovesModal({ ctx, data }: ManageMovesModalProps) {
     derived,
     effectiveMasterMoveOverride,
     filteredMoves,
+    handleCloseMovesModal,
     handleLearnOvercomeLimits,
-    handleMovesDialogCancel,
-    handleMovesDialogClose,
     handleToggleMove,
     isMasterControl,
+    isMovesDialogOpen,
     masterMoveOverride,
     moveCategoryFilter,
     moveCategoryId,
@@ -63,12 +64,10 @@ export function ManageMovesModal({ ctx, data }: ManageMovesModalProps) {
     moveTypeOptions,
     moveVisibleCount,
     moveWarnings,
-    movesDialogRef,
     movesModalOpen,
     movesTitleId,
     overcomeError,
     preEvolutionSpecies,
-    requestCloseMovesModal,
     selectedPokemon,
     selectedSpecies,
     setMasterMoveOverride,
@@ -84,6 +83,16 @@ export function ManageMovesModal({ ctx, data }: ManageMovesModalProps) {
     speciesMoveCount,
     updatePokemon,
   } = ctx;
+
+  const {
+    dialogRef: movesDialogRef,
+    requestClose: requestCloseMovesModal,
+    handleCancel: handleMovesDialogCancel,
+    handleClose: handleMovesDialogClose,
+  } = useModalDialog({
+    open: isMovesDialogOpen ?? Boolean(movesModalOpen && selectedPokemon),
+    onClose: handleCloseMovesModal ?? (() => setMovesModalOpen?.(false)),
+  });
 
   const requiredSpeciesIds = useMemo(() => {
     const ids: string[] = [];

@@ -1,4 +1,4 @@
-import { memo } from 'react';
+import { Suspense, lazy, memo } from 'react';
 import {
   formatLocalizedNumber,
   getLocalizedSceneEnvironmentLabel,
@@ -8,24 +8,8 @@ import {
 } from '../i18n';
 import { useRoomStore } from '../store/useRoomStore';
 import salamenceSketchImg from '../assets/corebook/sketches/salamence.webp';
-import { MasterPlayerInspectorDialog } from './MasterPlayerInspectorDialog';
 import { D6SuccessIcon, GymBadgeIcon, PokeballIcon, RankIcon } from './icons';
 import { BellRing, ChevronDown } from 'lucide-react';
-import { SceneClockPanel } from './master/SceneClockPanel';
-import { SceneExtendedPanel } from './master/SceneExtendedPanel';
-import { SceneJournalPanel } from './master/SceneJournalPanel';
-import { WildManualPanel } from './master/WildManualPanel';
-import { WildHabitatPanel } from './master/WildHabitatPanel';
-import { WildSavedPanel } from './master/WildSavedPanel';
-import { NpcRosterPanel } from './master/NpcRosterPanel';
-import { NpcEditorPanel } from './master/NpcEditorPanel';
-import { ToolkitRequestsPanel } from './master/ToolkitRequestsPanel';
-import { ToolkitGeneratorsPanel } from './master/ToolkitGeneratorsPanel';
-import { ToolkitBackupPanel } from './master/ToolkitBackupPanel';
-import { PlayersRosterPanel } from './master/PlayersRosterPanel';
-import { PlayersGiftPanel } from './master/PlayersGiftPanel';
-import { PlayersRewardsPanel } from './master/PlayersRewardsPanel';
-import { LiveTradeSection } from './master/LiveTradeSection';
 import { MasterStickyHeader } from './master/MasterStickyHeader';
 import {
   useMasterParticipantDerivations,
@@ -35,6 +19,146 @@ import {
 import type { MasterTabProps } from './master/types';
 import { TabList } from './ui/TabList';
 import { TabPanel } from './ui/TabPanel';
+
+const loadMasterPlayerInspectorDialog = () =>
+  import('./MasterPlayerInspectorDialog');
+const MasterPlayerInspectorDialog = lazy(() =>
+  loadMasterPlayerInspectorDialog().then((m) => ({
+    default: m.MasterPlayerInspectorDialog,
+  })),
+);
+
+const loadSceneClockPanel = () => import('./master/SceneClockPanel');
+const SceneClockPanel = lazy(() =>
+  loadSceneClockPanel().then((m) => ({ default: m.SceneClockPanel })),
+);
+const loadSceneExtendedPanel = () => import('./master/SceneExtendedPanel');
+const SceneExtendedPanel = lazy(() =>
+  loadSceneExtendedPanel().then((m) => ({ default: m.SceneExtendedPanel })),
+);
+const loadSceneJournalPanel = () => import('./master/SceneJournalPanel');
+const SceneJournalPanel = lazy(() =>
+  loadSceneJournalPanel().then((m) => ({ default: m.SceneJournalPanel })),
+);
+
+const loadWildManualPanel = () => import('./master/WildManualPanel');
+const WildManualPanel = lazy(() =>
+  loadWildManualPanel().then((m) => ({ default: m.WildManualPanel })),
+);
+const loadWildHabitatPanel = () => import('./master/WildHabitatPanel');
+const WildHabitatPanel = lazy(() =>
+  loadWildHabitatPanel().then((m) => ({ default: m.WildHabitatPanel })),
+);
+const loadWildSavedPanel = () => import('./master/WildSavedPanel');
+const WildSavedPanel = lazy(() =>
+  loadWildSavedPanel().then((m) => ({ default: m.WildSavedPanel })),
+);
+
+const loadNpcRosterPanel = () => import('./master/NpcRosterPanel');
+const NpcRosterPanel = lazy(() =>
+  loadNpcRosterPanel().then((m) => ({ default: m.NpcRosterPanel })),
+);
+const loadNpcEditorPanel = () => import('./master/NpcEditorPanel');
+const NpcEditorPanel = lazy(() =>
+  loadNpcEditorPanel().then((m) => ({ default: m.NpcEditorPanel })),
+);
+
+const loadToolkitRequestsPanel = () => import('./master/ToolkitRequestsPanel');
+const ToolkitRequestsPanel = lazy(() =>
+  loadToolkitRequestsPanel().then((m) => ({ default: m.ToolkitRequestsPanel })),
+);
+const loadToolkitGeneratorsPanel = () =>
+  import('./master/ToolkitGeneratorsPanel');
+const ToolkitGeneratorsPanel = lazy(() =>
+  loadToolkitGeneratorsPanel().then((m) => ({
+    default: m.ToolkitGeneratorsPanel,
+  })),
+);
+const loadToolkitBackupPanel = () => import('./master/ToolkitBackupPanel');
+const ToolkitBackupPanel = lazy(() =>
+  loadToolkitBackupPanel().then((m) => ({ default: m.ToolkitBackupPanel })),
+);
+
+const loadPlayersRosterPanel = () => import('./master/PlayersRosterPanel');
+const PlayersRosterPanel = lazy(() =>
+  loadPlayersRosterPanel().then((m) => ({ default: m.PlayersRosterPanel })),
+);
+const loadPlayersGiftPanel = () => import('./master/PlayersGiftPanel');
+const PlayersGiftPanel = lazy(() =>
+  loadPlayersGiftPanel().then((m) => ({ default: m.PlayersGiftPanel })),
+);
+const loadPlayersRewardsPanel = () => import('./master/PlayersRewardsPanel');
+const PlayersRewardsPanel = lazy(() =>
+  loadPlayersRewardsPanel().then((m) => ({ default: m.PlayersRewardsPanel })),
+);
+const loadLiveTradeSection = () => import('./master/LiveTradeSection');
+const LiveTradeSection = lazy(() =>
+  loadLiveTradeSection().then((m) => ({ default: m.LiveTradeSection })),
+);
+
+function prefetchSceneSubTab(tab: MasterTabCtx['sceneSubTab']) {
+  if (tab === 'clock') void loadSceneClockPanel();
+  else if (tab === 'extended') void loadSceneExtendedPanel();
+  else void loadSceneJournalPanel();
+}
+
+function prefetchSceneTabs() {
+  void loadSceneClockPanel();
+  void loadSceneExtendedPanel();
+  void loadSceneJournalPanel();
+}
+
+function prefetchWildSubTab(tab: MasterTabCtx['wildSubTab']) {
+  if (tab === 'manual') void loadWildManualPanel();
+  else if (tab === 'habitat') void loadWildHabitatPanel();
+  else void loadWildSavedPanel();
+}
+
+function prefetchWildTabs() {
+  void loadWildManualPanel();
+  void loadWildHabitatPanel();
+  void loadWildSavedPanel();
+}
+
+function prefetchNpcSubTab(tab: MasterTabCtx['npcSubTab']) {
+  if (tab === 'roster') void loadNpcRosterPanel();
+  else void loadNpcEditorPanel();
+}
+
+function prefetchNpcTabs() {
+  void loadNpcRosterPanel();
+  void loadNpcEditorPanel();
+}
+
+function prefetchToolkitSubTab(tab: MasterTabCtx['toolkitSubTab']) {
+  if (tab === 'requests') void loadToolkitRequestsPanel();
+  else if (tab === 'generators') void loadToolkitGeneratorsPanel();
+  else void loadToolkitBackupPanel();
+}
+
+function prefetchToolkitTabs() {
+  void loadToolkitRequestsPanel();
+  void loadToolkitGeneratorsPanel();
+  void loadToolkitBackupPanel();
+}
+
+function prefetchPlayersSubTab(tab: MasterTabCtx['playersSubTab']) {
+  void loadMasterPlayerInspectorDialog();
+  if (tab === 'roster') void loadPlayersRosterPanel();
+  else if (tab === 'gift') void loadPlayersGiftPanel();
+  else {
+    void loadPlayersRewardsPanel();
+    void loadLiveTradeSection();
+  }
+}
+
+function prefetchPlayersTabs() {
+  void loadMasterPlayerInspectorDialog();
+  void loadPlayersRosterPanel();
+  void loadPlayersGiftPanel();
+  void loadPlayersRewardsPanel();
+  void loadLiveTradeSection();
+}
 
 const LivePlayersRosterPanel = memo(function LivePlayersRosterPanel({
   ctrl,
@@ -149,6 +273,12 @@ export function MasterTab({ data }: MasterTabProps) {
     wildSubTab,
   } = ctrl;
 
+  const panelFallback = (
+    <output className="block rounded-xl border border-[var(--pr-border)] bg-[var(--pr-surface)] px-4 py-6 text-center text-xs text-[var(--pr-text-muted)]">
+      {t('common.loading')}
+    </output>
+  );
+
   return (
     <div className="space-y-4 rounded-2xl p-1 sm:p-2">
       <img
@@ -177,6 +307,8 @@ export function MasterTab({ data }: MasterTabProps) {
           type="button"
           aria-expanded={openAccordions.scene}
           onClick={() => toggleAccordion('scene')}
+          onMouseEnter={() => prefetchSceneSubTab(sceneSubTab)}
+          onFocus={() => prefetchSceneSubTab(sceneSubTab)}
           className="pr-sheet-header w-full flex-wrap px-4 py-3.5 text-left transition-colors hover:bg-[var(--pr-surface-hover)]"
         >
           <div className="flex min-w-0 flex-wrap items-center gap-2.5">
@@ -240,27 +372,29 @@ export function MasterTab({ data }: MasterTabProps) {
 
         {openAccordions.scene && (
           <div className="space-y-4 bg-[var(--pr-surface-inset)]/45 p-3.5 sm:p-4">
-            <TabList
-              idPrefix={`${tabIdPrefix}-scene`}
-              ariaLabel={t('master.accordion.scene.tabsAria')}
-              activeTab={sceneSubTab}
-              onSelect={setSceneSubTab}
-              className="flex flex-wrap gap-2"
-              tabClassName={MASTER_TAB_BASE_CLASS}
-              activeTabClassName="border-[var(--pr-accent-gold)] bg-[var(--pr-chip-gold-bg)] text-[var(--pr-accent-gold-text)]"
-              inactiveTabClassName={MASTER_TAB_INACTIVE_CLASS}
-              tabs={[
-                { id: 'clock', label: t('master.accordion.scene.tabClock') },
-                {
-                  id: 'extended',
-                  label: t('master.accordion.scene.tabExtended'),
-                },
-                {
-                  id: 'journal',
-                  label: t('master.accordion.scene.tabJournal'),
-                },
-              ]}
-            />
+            <div onMouseEnter={prefetchSceneTabs} onFocus={prefetchSceneTabs}>
+              <TabList
+                idPrefix={`${tabIdPrefix}-scene`}
+                ariaLabel={t('master.accordion.scene.tabsAria')}
+                activeTab={sceneSubTab}
+                onSelect={setSceneSubTab}
+                className="flex flex-wrap gap-2"
+                tabClassName={MASTER_TAB_BASE_CLASS}
+                activeTabClassName="border-[var(--pr-accent-gold)] bg-[var(--pr-chip-gold-bg)] text-[var(--pr-accent-gold-text)]"
+                inactiveTabClassName={MASTER_TAB_INACTIVE_CLASS}
+                tabs={[
+                  { id: 'clock', label: t('master.accordion.scene.tabClock') },
+                  {
+                    id: 'extended',
+                    label: t('master.accordion.scene.tabExtended'),
+                  },
+                  {
+                    id: 'journal',
+                    label: t('master.accordion.scene.tabJournal'),
+                  },
+                ]}
+              />
+            </div>
 
             <TabPanel
               idPrefix={`${tabIdPrefix}-scene`}
@@ -268,7 +402,9 @@ export function MasterTab({ data }: MasterTabProps) {
               activeTab={sceneSubTab}
               className="space-y-4"
             >
-              <SceneClockPanel {...ctrl} />
+              <Suspense fallback={panelFallback}>
+                <SceneClockPanel {...ctrl} />
+              </Suspense>
             </TabPanel>
 
             <TabPanel
@@ -277,7 +413,9 @@ export function MasterTab({ data }: MasterTabProps) {
               activeTab={sceneSubTab}
               className="space-y-4"
             >
-              <SceneExtendedPanel {...ctrl} />
+              <Suspense fallback={panelFallback}>
+                <SceneExtendedPanel {...ctrl} />
+              </Suspense>
             </TabPanel>
 
             <TabPanel
@@ -286,7 +424,9 @@ export function MasterTab({ data }: MasterTabProps) {
               activeTab={sceneSubTab}
               className="space-y-4"
             >
-              <SceneJournalPanel {...ctrl} />
+              <Suspense fallback={panelFallback}>
+                <SceneJournalPanel {...ctrl} />
+              </Suspense>
             </TabPanel>
           </div>
         )}
@@ -309,6 +449,8 @@ export function MasterTab({ data }: MasterTabProps) {
           type="button"
           aria-expanded={openAccordions.wild}
           onClick={() => toggleAccordion('wild')}
+          onMouseEnter={() => prefetchWildSubTab(wildSubTab)}
+          onFocus={() => prefetchWildSubTab(wildSubTab)}
           className="pr-sheet-header w-full flex-wrap px-4 py-3.5 text-left transition-colors hover:bg-[var(--pr-surface-hover)]"
         >
           <div className="flex min-w-0 flex-wrap items-center gap-2.5">
@@ -355,30 +497,32 @@ export function MasterTab({ data }: MasterTabProps) {
 
         {openAccordions.wild && (
           <div className="space-y-4 bg-[var(--pr-surface-inset)]/45 p-3.5 sm:p-4">
-            <TabList
-              idPrefix={`${tabIdPrefix}-wild`}
-              ariaLabel={t('master.accordion.wild.tabsAria')}
-              activeTab={wildSubTab}
-              onSelect={setWildSubTab}
-              className="flex flex-wrap gap-2"
-              tabClassName={MASTER_TAB_BASE_CLASS}
-              activeTabClassName="border-[var(--pr-accent-emerald)] bg-[var(--pr-chip-emerald-bg)] text-[var(--pr-accent-emerald-text)]"
-              inactiveTabClassName={MASTER_TAB_INACTIVE_CLASS}
-              tabs={[
-                { id: 'manual', label: t('master.accordion.wild.tabManual') },
-                { id: 'habitat', label: t('master.accordion.wild.tabHabitat') },
-                {
-                  id: 'saved',
-                  label: t('master.accordion.wild.tabSaved', {
-                    count: formatLocalizedNumber(
-                      activeWildRoster.length,
-                      undefined,
-                      lang,
-                    ),
-                  }),
-                },
-              ]}
-            />
+            <div onMouseEnter={prefetchWildTabs} onFocus={prefetchWildTabs}>
+              <TabList
+                idPrefix={`${tabIdPrefix}-wild`}
+                ariaLabel={t('master.accordion.wild.tabsAria')}
+                activeTab={wildSubTab}
+                onSelect={setWildSubTab}
+                className="flex flex-wrap gap-2"
+                tabClassName={MASTER_TAB_BASE_CLASS}
+                activeTabClassName="border-[var(--pr-accent-emerald)] bg-[var(--pr-chip-emerald-bg)] text-[var(--pr-accent-emerald-text)]"
+                inactiveTabClassName={MASTER_TAB_INACTIVE_CLASS}
+                tabs={[
+                  { id: 'manual', label: t('master.accordion.wild.tabManual') },
+                  { id: 'habitat', label: t('master.accordion.wild.tabHabitat') },
+                  {
+                    id: 'saved',
+                    label: t('master.accordion.wild.tabSaved', {
+                      count: formatLocalizedNumber(
+                        activeWildRoster.length,
+                        undefined,
+                        lang,
+                      ),
+                    }),
+                  },
+                ]}
+              />
+            </div>
 
             <TabPanel
               idPrefix={`${tabIdPrefix}-wild`}
@@ -387,7 +531,9 @@ export function MasterTab({ data }: MasterTabProps) {
               className="space-y-4"
               {...italianFallbackLangProps}
             >
-              <WildManualPanel {...ctrl} />
+              <Suspense fallback={panelFallback}>
+                <WildManualPanel {...ctrl} />
+              </Suspense>
             </TabPanel>
 
             <TabPanel
@@ -397,7 +543,9 @@ export function MasterTab({ data }: MasterTabProps) {
               className="space-y-4"
               {...italianFallbackLangProps}
             >
-              <WildHabitatPanel {...ctrl} />
+              <Suspense fallback={panelFallback}>
+                <WildHabitatPanel {...ctrl} />
+              </Suspense>
             </TabPanel>
 
             <TabPanel
@@ -407,7 +555,9 @@ export function MasterTab({ data }: MasterTabProps) {
               className="space-y-4"
               {...italianFallbackLangProps}
             >
-              <WildSavedPanel {...ctrl} />
+              <Suspense fallback={panelFallback}>
+                <WildSavedPanel {...ctrl} />
+              </Suspense>
             </TabPanel>
           </div>
         )}
@@ -430,6 +580,8 @@ export function MasterTab({ data }: MasterTabProps) {
           type="button"
           aria-expanded={openAccordions.npc}
           onClick={() => toggleAccordion('npc')}
+          onMouseEnter={() => prefetchNpcSubTab(npcSubTab)}
+          onFocus={() => prefetchNpcSubTab(npcSubTab)}
           className="pr-sheet-header w-full flex-wrap px-4 py-3.5 text-left transition-colors hover:bg-[var(--pr-surface-hover)]"
         >
           <div className="flex min-w-0 flex-wrap items-center gap-2.5">
@@ -474,34 +626,36 @@ export function MasterTab({ data }: MasterTabProps) {
 
         {openAccordions.npc && (
           <div className="space-y-4 bg-[var(--pr-surface-inset)]/45 p-3.5 sm:p-4">
-            <TabList
-              idPrefix={`${tabIdPrefix}-npc`}
-              ariaLabel={t('master.accordion.npc.tabsAria')}
-              activeTab={npcSubTab}
-              onSelect={setNpcSubTab}
-              className="flex flex-wrap gap-2"
-              tabClassName={MASTER_TAB_BASE_CLASS}
-              activeTabClassName="border-[var(--pr-accent-gold)] bg-[var(--pr-chip-gold-bg)] text-[var(--pr-accent-gold-text)]"
-              inactiveTabClassName={MASTER_TAB_INACTIVE_CLASS}
-              tabs={[
-                {
-                  id: 'roster',
-                  label: t('master.accordion.npc.tabRoster', {
-                    count: formatLocalizedNumber(
-                      activeNpcRoster.length,
-                      undefined,
-                      lang,
-                    ),
-                  }),
-                },
-                {
-                  id: 'editor',
-                  label: editingNpcId
-                    ? t('master.accordion.npc.tabEditSelected')
-                    : t('master.accordion.npc.tabCreateOrEdit'),
-                },
-              ]}
-            />
+            <div onMouseEnter={prefetchNpcTabs} onFocus={prefetchNpcTabs}>
+              <TabList
+                idPrefix={`${tabIdPrefix}-npc`}
+                ariaLabel={t('master.accordion.npc.tabsAria')}
+                activeTab={npcSubTab}
+                onSelect={setNpcSubTab}
+                className="flex flex-wrap gap-2"
+                tabClassName={MASTER_TAB_BASE_CLASS}
+                activeTabClassName="border-[var(--pr-accent-gold)] bg-[var(--pr-chip-gold-bg)] text-[var(--pr-accent-gold-text)]"
+                inactiveTabClassName={MASTER_TAB_INACTIVE_CLASS}
+                tabs={[
+                  {
+                    id: 'roster',
+                    label: t('master.accordion.npc.tabRoster', {
+                      count: formatLocalizedNumber(
+                        activeNpcRoster.length,
+                        undefined,
+                        lang,
+                      ),
+                    }),
+                  },
+                  {
+                    id: 'editor',
+                    label: editingNpcId
+                      ? t('master.accordion.npc.tabEditSelected')
+                      : t('master.accordion.npc.tabCreateOrEdit'),
+                  },
+                ]}
+              />
+            </div>
 
             <TabPanel
               idPrefix={`${tabIdPrefix}-npc`}
@@ -509,7 +663,9 @@ export function MasterTab({ data }: MasterTabProps) {
               activeTab={npcSubTab}
               {...italianFallbackLangProps}
             >
-              <NpcRosterPanel {...ctrl} />
+              <Suspense fallback={panelFallback}>
+                <NpcRosterPanel {...ctrl} />
+              </Suspense>
             </TabPanel>
 
             <TabPanel
@@ -518,7 +674,9 @@ export function MasterTab({ data }: MasterTabProps) {
               activeTab={npcSubTab}
               {...italianFallbackLangProps}
             >
-              <NpcEditorPanel {...ctrl} />
+              <Suspense fallback={panelFallback}>
+                <NpcEditorPanel {...ctrl} />
+              </Suspense>
             </TabPanel>
           </div>
         )}
@@ -541,6 +699,8 @@ export function MasterTab({ data }: MasterTabProps) {
           type="button"
           aria-expanded={openAccordions.toolkit}
           onClick={() => toggleAccordion('toolkit')}
+          onMouseEnter={() => prefetchToolkitSubTab(toolkitSubTab)}
+          onFocus={() => prefetchToolkitSubTab(toolkitSubTab)}
           className="pr-sheet-header w-full flex-wrap px-4 py-3.5 text-left transition-colors hover:bg-[var(--pr-surface-hover)]"
         >
           <div className="flex min-w-0 flex-wrap items-center gap-2.5">
@@ -591,30 +751,32 @@ export function MasterTab({ data }: MasterTabProps) {
 
         {openAccordions.toolkit && (
           <div className="space-y-4 bg-[var(--pr-surface-inset)]/45 p-3.5 sm:p-4">
-            <TabList
-              idPrefix={`${tabIdPrefix}-toolkit`}
-              ariaLabel={t('master.accordion.toolkit.tabsAria')}
-              activeTab={toolkitSubTab}
-              onSelect={setToolkitSubTab}
-              className="flex flex-wrap gap-2"
-              tabClassName={MASTER_TAB_BASE_CLASS}
-              activeTabClassName="border-[var(--pr-accent-violet)] bg-[var(--pr-chip-violet-bg)] text-[var(--pr-accent-violet-text)]"
-              inactiveTabClassName={MASTER_TAB_INACTIVE_CLASS}
-              tabs={[
-                {
-                  id: 'requests',
-                  label: t('master.accordion.toolkit.tabRequests'),
-                },
-                {
-                  id: 'generators',
-                  label: t('master.accordion.toolkit.tabGenerators'),
-                },
-                {
-                  id: 'backup',
-                  label: t('master.accordion.toolkit.tabBackup'),
-                },
-              ]}
-            />
+            <div onMouseEnter={prefetchToolkitTabs} onFocus={prefetchToolkitTabs}>
+              <TabList
+                idPrefix={`${tabIdPrefix}-toolkit`}
+                ariaLabel={t('master.accordion.toolkit.tabsAria')}
+                activeTab={toolkitSubTab}
+                onSelect={setToolkitSubTab}
+                className="flex flex-wrap gap-2"
+                tabClassName={MASTER_TAB_BASE_CLASS}
+                activeTabClassName="border-[var(--pr-accent-violet)] bg-[var(--pr-chip-violet-bg)] text-[var(--pr-accent-violet-text)]"
+                inactiveTabClassName={MASTER_TAB_INACTIVE_CLASS}
+                tabs={[
+                  {
+                    id: 'requests',
+                    label: t('master.accordion.toolkit.tabRequests'),
+                  },
+                  {
+                    id: 'generators',
+                    label: t('master.accordion.toolkit.tabGenerators'),
+                  },
+                  {
+                    id: 'backup',
+                    label: t('master.accordion.toolkit.tabBackup'),
+                  },
+                ]}
+              />
+            </div>
 
             <TabPanel
               idPrefix={`${tabIdPrefix}-toolkit`}
@@ -622,7 +784,9 @@ export function MasterTab({ data }: MasterTabProps) {
               activeTab={toolkitSubTab}
               className="space-y-4"
             >
-              <ToolkitRequestsPanel {...ctrl} />
+              <Suspense fallback={panelFallback}>
+                <ToolkitRequestsPanel {...ctrl} />
+              </Suspense>
             </TabPanel>
 
             <TabPanel
@@ -631,7 +795,9 @@ export function MasterTab({ data }: MasterTabProps) {
               activeTab={toolkitSubTab}
               className="space-y-4"
             >
-              <ToolkitGeneratorsPanel {...ctrl} />
+              <Suspense fallback={panelFallback}>
+                <ToolkitGeneratorsPanel {...ctrl} />
+              </Suspense>
             </TabPanel>
 
             <TabPanel
@@ -640,7 +806,9 @@ export function MasterTab({ data }: MasterTabProps) {
               activeTab={toolkitSubTab}
               className="space-y-4"
             >
-              <ToolkitBackupPanel {...ctrl} />
+              <Suspense fallback={panelFallback}>
+                <ToolkitBackupPanel {...ctrl} />
+              </Suspense>
             </TabPanel>
           </div>
         )}
@@ -663,6 +831,8 @@ export function MasterTab({ data }: MasterTabProps) {
           type="button"
           aria-expanded={openAccordions.players}
           onClick={() => toggleAccordion('players')}
+          onMouseEnter={() => prefetchPlayersSubTab(playersSubTab)}
+          onFocus={() => prefetchPlayersSubTab(playersSubTab)}
           className="pr-sheet-header w-full flex-wrap px-4 py-3.5 text-left transition-colors hover:bg-[var(--pr-surface-hover)]"
         >
           <div className="flex min-w-0 flex-wrap items-center gap-2.5">
@@ -717,27 +887,29 @@ export function MasterTab({ data }: MasterTabProps) {
 
         {openAccordions.players && (
           <div className="space-y-4 bg-[var(--pr-surface-inset)]/45 p-3.5 sm:p-4">
-            <TabList
-              idPrefix={`${tabIdPrefix}-players`}
-              ariaLabel={t('master.accordion.players.tabsAria')}
-              activeTab={playersSubTab}
-              onSelect={setPlayersSubTab}
-              className="flex flex-wrap gap-2"
-              tabClassName={MASTER_TAB_BASE_CLASS}
-              activeTabClassName="border-[var(--pr-accent-sky)] bg-[var(--pr-chip-sky-bg)] text-[var(--pr-accent-sky-text)]"
-              inactiveTabClassName={MASTER_TAB_INACTIVE_CLASS}
-              tabs={[
-                {
-                  id: 'roster',
-                  label: t('master.accordion.players.tabRoster'),
-                },
-                { id: 'gift', label: t('master.accordion.players.tabGift') },
-                {
-                  id: 'rewards',
-                  label: t('master.accordion.players.tabRewards'),
-                },
-              ]}
-            />
+            <div onMouseEnter={prefetchPlayersTabs} onFocus={prefetchPlayersTabs}>
+              <TabList
+                idPrefix={`${tabIdPrefix}-players`}
+                ariaLabel={t('master.accordion.players.tabsAria')}
+                activeTab={playersSubTab}
+                onSelect={setPlayersSubTab}
+                className="flex flex-wrap gap-2"
+                tabClassName={MASTER_TAB_BASE_CLASS}
+                activeTabClassName="border-[var(--pr-accent-sky)] bg-[var(--pr-chip-sky-bg)] text-[var(--pr-accent-sky-text)]"
+                inactiveTabClassName={MASTER_TAB_INACTIVE_CLASS}
+                tabs={[
+                  {
+                    id: 'roster',
+                    label: t('master.accordion.players.tabRoster'),
+                  },
+                  { id: 'gift', label: t('master.accordion.players.tabGift') },
+                  {
+                    id: 'rewards',
+                    label: t('master.accordion.players.tabRewards'),
+                  },
+                ]}
+              />
+            </div>
 
             <TabPanel
               idPrefix={`${tabIdPrefix}-players`}
@@ -745,7 +917,9 @@ export function MasterTab({ data }: MasterTabProps) {
               activeTab={playersSubTab}
               className="space-y-4"
             >
-              <LivePlayersRosterPanel ctrl={ctrl} />
+              <Suspense fallback={panelFallback}>
+                <LivePlayersRosterPanel ctrl={ctrl} />
+              </Suspense>
             </TabPanel>
 
             <TabPanel
@@ -753,7 +927,9 @@ export function MasterTab({ data }: MasterTabProps) {
               tabId="gift"
               activeTab={playersSubTab}
             >
-              <LivePlayersGiftPanel ctrl={ctrl} />
+              <Suspense fallback={panelFallback}>
+                <LivePlayersGiftPanel ctrl={ctrl} />
+              </Suspense>
             </TabPanel>
 
             <TabPanel
@@ -762,24 +938,28 @@ export function MasterTab({ data }: MasterTabProps) {
               activeTab={playersSubTab}
               className="space-y-4"
             >
-              <PlayersRewardsPanel {...ctrl} />
-              <LiveTradeSectionBridge ctrl={ctrl} />
+              <Suspense fallback={panelFallback}>
+                <PlayersRewardsPanel {...ctrl} />
+                <LiveTradeSectionBridge ctrl={ctrl} />
+              </Suspense>
             </TabPanel>
           </div>
         )}
       </div>
 
       {/* Modale Ispezione / Modifica Master di Giocatore Live */}
-      {Boolean(inspectorTarget && inspectedPlayer) && (
-        <MasterPlayerInspectorDialog
-          open
-          onClose={() => setInspectorTarget(null)}
-          player={inspectedPlayer}
-          initialTab={inspectorTarget?.initialTab ?? 'team'}
-          data={data}
-          defenseMode={activeDefenseMode}
-        />
-      )}
+      <Suspense fallback={null}>
+        {Boolean(inspectorTarget && inspectedPlayer) && (
+          <MasterPlayerInspectorDialog
+            open
+            onClose={() => setInspectorTarget(null)}
+            player={inspectedPlayer}
+            initialTab={inspectorTarget?.initialTab ?? 'team'}
+            data={data}
+            defenseMode={activeDefenseMode}
+          />
+        )}
+      </Suspense>
     </div>
   );
 }

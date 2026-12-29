@@ -680,20 +680,14 @@ describe('i18n language boundary helpers and component contracts', () => {
       expect(itRoot).not.toMatch(/\blang=/);
     });
 
-    it('TeamTab omits lang on its localized root, emits lang="en" on AddPokemonModal, and emits lang="it" only on unlocalized ManageMovesModal and EvolutionModal in "en"', () => {
+    it('TeamTab omits lang on its localized root and does not mount closed modal dialogs on initial render', () => {
       setLanguage('en');
       const enHtml = renderToStaticMarkup(
         createElement(TeamTab, { data: MINIMAL_GAME_DATA }),
       );
       expect(extractRootOpenTag(enHtml)).not.toMatch(/\blang=/);
       const enDialogs = enHtml.match(/<dialog\b[^>]*>/g) ?? [];
-      expect(enDialogs).toHaveLength(3);
-      expect(enDialogs.filter((tag) => tag.includes('lang="en"'))).toHaveLength(
-        1,
-      );
-      expect(enDialogs.filter((tag) => tag.includes('lang="it"'))).toHaveLength(
-        2,
-      );
+      expect(enDialogs).toHaveLength(0);
 
       setLanguage('it');
       const itHtml = renderToStaticMarkup(
