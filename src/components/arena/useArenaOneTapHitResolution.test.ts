@@ -1150,4 +1150,56 @@ describe('useArenaOneTapHitResolution — offline mode fallback', () => {
       randomSpy.mockRestore();
     }
   });
+
+  it('runs shared Accendilotta, Erbachiara, Mentalerba, and Cartelrosso pipeline in Local Arena 1v1 resolution', async () => {
+    const randomSpy = vi.spyOn(Math, 'random').mockReturnValue(0.9);
+    try {
+      const mock = buildDerivedMock({ isLive: false });
+      mock.derived.attacker = {
+        ...mock.derived.attacker!,
+        nickname: 'Aegislash',
+        abilityId: 'accendilotta',
+        bladeFormeActive: false,
+        heldItem: 'erbachiara',
+      };
+      mock.derived.defender = {
+        ...mock.derived.defender!,
+        nickname: 'Skarmory',
+        heldItem: 'mentalerba',
+        tauntedRounds: 2,
+        currentHp: 10,
+      };
+      mock.derived.activeArena = {
+        ...mock.derived.activeArena,
+        round: 3,
+        attackerModifiers: { strength: -1 },
+        attackerModifierChannels: { strength: { buff: 0, debuff: 1 } },
+      };
+      mock.derived.combatantsById = {
+        'atk-1': mock.derived.attacker,
+        'def-1': mock.derived.defender,
+      };
+      mock.spies.commitHitResolutionUnified.mockResolvedValueOnce({ ok: true });
+
+      hookState.reset();
+      hookState.beginRender();
+      const hook = invokeOneTapHitResolution({ derived: mock.derived });
+      await hook.handleResolveHitOneTap();
+
+      expect(mock.spies.commitHitResolutionUnified).toHaveBeenCalledTimes(1);
+      const sent = mock.spies.commitHitResolutionUnified.mock.calls[0]?.[0] as {
+        attackerPokemon?: PokemonInstance;
+        defenderPokemon?: PokemonInstance;
+        arenaPatch?: Partial<ArenaState>;
+      };
+      expect(sent.attackerPokemon?.bladeFormeActive).toBe(true);
+      expect(sent.attackerPokemon?.stanceLockedRound).toBe(3);
+      expect(sent.attackerPokemon?.itemConsumedInBattle).toBe(true);
+      expect(sent.arenaPatch?.attackerModifiers?.strength).toBe(0);
+      expect(sent.defenderPokemon?.tauntedRounds).toBe(0);
+      expect(sent.defenderPokemon?.itemConsumedInBattle).toBe(true);
+    } finally {
+      randomSpy.mockRestore();
+    }
+  });
 });

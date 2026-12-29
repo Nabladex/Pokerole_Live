@@ -42,11 +42,12 @@ import {
   resolveTargetSecondaryEffects,
 } from '../../engine/combatEffects';
 import {
-  checkDestinyKnotReflection,
+  resolvePostHitHeldItemPipeline,
+  resolvePreMoveStancePipeline,
+} from '../../engine/combatItemStancePipeline';
+import {
   getHeldItemBattleMetadata,
   tryTriggerHeldBerry,
-  tryTriggerReactiveSwitchItem,
-  tryTriggerThroatSpray,
 } from '../../engine/heldItems';
 import {
   aggregateMultiTargetOutcome,
@@ -730,6 +731,18 @@ export function useArenaOneTapHitResolution({
         if (willRes.noteIt) batchNotes.push(willRes.noteIt);
       }
 
+      // Accendilotta (Stance Change) pre-mossa condivisa — Corebook v3.0 ITA [p. 552]
+      const multiStanceRes = resolvePreMoveStancePipeline({
+        attacker: nextAtk,
+        move: selectedMove,
+        currentRound: activeArena.round,
+        masterOverride: Boolean(masterBattleOptions?.allowFreeTransformations),
+      });
+      nextAtk = multiStanceRes.updatedAttacker;
+      if (multiStanceRes.notes.length > 0) {
+        batchNotes.push(...multiStanceRes.notes);
+      }
+
       // Choice item lock & per-Pokemon additive Recharge once for the attacker
       if (hitChecklist.applyMoveEffectsAndChance) {
         const atkHeldMeta = getHeldItemBattleMetadata(
@@ -1201,37 +1214,27 @@ export function useArenaOneTapHitResolution({
           if (secondaryRes.targetModifiersChanged) {
             targetModsChanged = true;
           }
-          const targetIsInfatuatedAfter = Boolean(
-            nextTarget.isInfatuated ||
-              nextTarget.statuses.some((s) => s.id === 'infatuation'),
-          );
-          if (!targetWasInfatuatedBefore && targetIsInfatuatedAfter) {
-            const dkRes = checkDestinyKnotReflection(
-              nextTarget,
-              nextAtk,
-              data.itemsMap,
-            );
-            if (dkRes.reflected) {
-              const reflectInf = applyStatusEffect(
-                nextAtk,
-                attackerSpecies,
-                'infatuation',
-                buildBattleContext({
-                  terrain: nextBf.terrain,
-                  weather: activeWeather,
-                  activeTransform: nextBf.attackerTransform,
-                  attackerAbility: nextTarget,
-                  sourcePokemon: nextTarget,
-                  itemsMap: data.itemsMap,
-                }),
-              );
-              if (reflectInf.applied) {
-                nextAtk = reflectInf.updatedPokemon;
-              }
-              if (dkRes.logText) {
-                batchNotes.push(dkRes.logText);
-              }
-            }
+          const multiTargetDestinyRes = resolvePostHitHeldItemPipeline({
+            attacker: nextAtk,
+            defender: nextTarget,
+            attackerSpecies,
+            currentRound: activeArena.round,
+            defenderWasInfatuatedBefore: targetWasInfatuatedBefore,
+            weather: activeWeather,
+            terrain: nextBf.terrain,
+            attackerTransform: nextBf.attackerTransform,
+            itemsMap: data.itemsMap,
+            runDestinyKnot: true,
+            runThroatSpray: false,
+            runReactiveSwitch: false,
+            runAttackerHerbs: false,
+            runDefenderHerbs: false,
+          });
+          if (multiTargetDestinyRes.updatedAttacker) {
+            nextAtk = multiTargetDestinyRes.updatedAttacker;
+          }
+          if (multiTargetDestinyRes.notes.length > 0) {
+            batchNotes.push(...multiTargetDestinyRes.notes);
           }
           if (secondaryRes.compactTargetNotes.length > 0) {
             targetNotes.push(...secondaryRes.compactTargetNotes);
@@ -1410,8 +1413,34 @@ export function useArenaOneTapHitResolution({
           }
         }
 
-        // Held berry, reactive switch items & contact abilities per target
+        // Shared post-hit held-item pipeline (Cartelrosso/Pulsantefuga, Erbachiara, Mentalerba), held berry & contact abilities per target
         if (hitChecklist.applyContactAndBerries && tSp) {
+          const perTargetItemRes = resolvePostHitHeldItemPipeline({
+            defender: nextTarget,
+            damageTaken: actualDmg,
+            currentRound: activeArena.round,
+            defenderModifiers: targetMods,
+            defenderChannels: targetChannels,
+            itemsMap: data.itemsMap,
+            runDestinyKnot: false,
+            runThroatSpray: false,
+            runReactiveSwitch: actualDmg > 0,
+            runAttackerHerbs: false,
+            runDefenderHerbs: true,
+          });
+          if (perTargetItemRes.updatedDefender) {
+            nextTarget = perTargetItemRes.updatedDefender;
+          }
+          if (perTargetItemRes.defenderModifiersChanged) {
+            targetMods = perTargetItemRes.defenderModifiers;
+            targetChannels = perTargetItemRes.defenderChannels;
+            targetModsChanged = true;
+          }
+          if (perTargetItemRes.notes.length > 0) {
+            batchNotes.push(...perTargetItemRes.notes);
+            targetNotes.push(...perTargetItemRes.notes);
+          }
+
           const berryCheck = applyHeldBerryWithUnnerve(
             nextTarget,
             tSp,
@@ -1422,22 +1451,6 @@ export function useArenaOneTapHitResolution({
           if (berryCheck.logText) targetNotes.push(berryCheck.logText);
 
           if (actualDmg > 0) {
-            const reactiveSwitchRes = tryTriggerReactiveSwitchItem(
-              nextTarget,
-              actualDmg,
-              {
-                itemsMap: data.itemsMap,
-                round: activeArena.round,
-              },
-            );
-            if (reactiveSwitchRes.triggered) {
-              nextTarget = reactiveSwitchRes.updatedDefender;
-              if (reactiveSwitchRes.logText) {
-                batchNotes.push(reactiveSwitchRes.logText);
-                targetNotes.push(reactiveSwitchRes.logText);
-              }
-            }
-
             const contactRes = resolveContactStatusAbilities({
               move: selectedMove,
               attacker: nextAtk,
@@ -1652,30 +1665,29 @@ export function useArenaOneTapHitResolution({
         }
       }
 
-      if (hitChecklist.applyMoveEffectsAndChance) {
-        const sprayRes = tryTriggerThroatSpray(
-          nextAtk,
-          selectedMove,
-          nextAtkMods,
-          data.itemsMap,
-        );
-        if (sprayRes.triggered) {
-          nextAtk = sprayRes.updatedPokemon;
-          const sprayStatRes = applyStatChangeToChannels({
-            modifiers: nextAtkMods,
-            channels: nextAtkChannels,
-            stat: 'special',
-            delta: 1,
-          });
-          nextAtkMods = sprayStatRes.modifiers;
-          nextAtkChannels = sprayStatRes.channels;
-          if (sprayStatRes.changed) {
-            atkModsChanged = true;
-          }
-          if (sprayRes.logText) {
-            batchNotes.push(sprayRes.logText);
-          }
-        }
+      const multiAttackerItemRes = resolvePostHitHeldItemPipeline({
+        attacker: nextAtk,
+        move: selectedMove,
+        currentRound: activeArena.round,
+        attackerModifiers: nextAtkMods,
+        attackerChannels: nextAtkChannels,
+        itemsMap: data.itemsMap,
+        runDestinyKnot: false,
+        runThroatSpray: hitChecklist.applyMoveEffectsAndChance,
+        runReactiveSwitch: false,
+        runAttackerHerbs: true,
+        runDefenderHerbs: false,
+      });
+      if (multiAttackerItemRes.updatedAttacker) {
+        nextAtk = multiAttackerItemRes.updatedAttacker;
+      }
+      if (multiAttackerItemRes.attackerModifiersChanged) {
+        nextAtkMods = multiAttackerItemRes.attackerModifiers;
+        nextAtkChannels = multiAttackerItemRes.attackerChannels;
+        atkModsChanged = true;
+      }
+      if (multiAttackerItemRes.notes.length > 0) {
+        batchNotes.push(...multiAttackerItemRes.notes);
       }
 
       const headlineText = `${nextAtk.nickname} risolve ${selectedMove.nameIt} su ${plan.items.length} bersagli: ${agg.logLines.join(' | ')}${
@@ -1761,10 +1773,19 @@ export function useArenaOneTapHitResolution({
       ...defender,
       statuses: [...defender.statuses],
     };
+    const initialDefenderInfatuated = Boolean(
+      defender.isInfatuated ||
+        defender.statuses.some((s) => s.id === 'infatuation'),
+    );
     let nextAttackerMods: StatModifiers = { ...activeArena.attackerModifiers };
     let nextAttackerChannels: DetailedStatModifiers = {
       ...(activeArena.attackerModifierChannels ?? {}),
     };
+    let nextDefenderMods: StatModifiers = { ...activeArena.defenderModifiers };
+    let nextDefenderChannels: DetailedStatModifiers = {
+      ...(activeArena.defenderModifierChannels ?? {}),
+    };
+    let defenderModifiersChanged = false;
     const pendingAttackerStatChanges: Partial<StatModifiers> = {};
     const pendingDefenderStatChanges: Partial<StatModifiers> = {};
     const pendingAttackerStatChannels: DetailedStatModifiers = {};
@@ -1819,6 +1840,18 @@ export function useArenaOneTapHitResolution({
       );
     }
     const notes: string[] = [];
+
+    // Accendilotta (Stance Change) pre-mossa condivisa — Corebook v3.0 ITA [p. 552]
+    const singleStanceRes = resolvePreMoveStancePipeline({
+      attacker: nextAttacker,
+      move: selectedMove,
+      currentRound: activeArena.round,
+      masterOverride: Boolean(masterBattleOptions?.allowFreeTransformations),
+    });
+    nextAttacker = singleStanceRes.updatedAttacker;
+    if (singleStanceRes.notes.length > 0) {
+      notes.push(...singleStanceRes.notes);
+    }
 
     // Support Z-Move activation in single-target one-tap flow (Corebook v3.0 ITA [p. 626])
     if (isSupportMove && useZMoveNext) {
@@ -2265,10 +2298,6 @@ export function useArenaOneTapHitResolution({
         }
       }
 
-      const defenderWasInfatuatedBefore = Boolean(
-        nextDefender.isInfatuated ||
-          nextDefender.statuses.some((s) => s.id === 'infatuation'),
-      );
       const defenderShieldNegatesEffects =
         !attackDodged &&
         activePendingReactions.some(
@@ -2315,51 +2344,33 @@ export function useArenaOneTapHitResolution({
       });
       nextAttacker = singleSecondaryRes.updatedAttacker;
       nextDefender = singleSecondaryRes.updatedTarget;
-      const defenderIsInfatuatedAfter = Boolean(
-        nextDefender.isInfatuated ||
-          nextDefender.statuses.some((s) => s.id === 'infatuation'),
-      );
-      if (!defenderWasInfatuatedBefore && defenderIsInfatuatedAfter) {
-        const dkRes = checkDestinyKnotReflection(
-          nextDefender,
-          nextAttacker,
-          data.itemsMap,
-        );
-        if (dkRes.reflected) {
-          const reflectInf = applyStatusEffect(
-            nextAttacker,
-            attackerSpecies,
-            'infatuation',
-            buildBattleContext({
-              terrain: nextBattlefield.terrain,
-              weather: activeWeather,
-              activeTransform: nextBattlefield.attackerTransform,
-              attackerAbility: nextDefender,
-              sourcePokemon: nextDefender,
-              itemsMap: data.itemsMap,
-            }),
-          );
-          if (reflectInf.applied) {
-            nextAttacker = reflectInf.updatedPokemon;
-          }
-          if (dkRes.logText) {
-            notes.push(dkRes.logText);
-          }
-        }
+      const preBatonItemRes = resolvePostHitHeldItemPipeline({
+        attacker: nextAttacker,
+        defender: nextDefender,
+        attackerSpecies,
+        move: selectedMove,
+        currentRound: activeArena.round,
+        defenderWasInfatuatedBefore: initialDefenderInfatuated,
+        attackerModifiers: nextAttackerMods,
+        attackerChannels: nextAttackerChannels,
+        weather: activeWeather,
+        terrain: nextBattlefield.terrain,
+        attackerTransform: nextBattlefield.attackerTransform,
+        itemsMap: data.itemsMap,
+        runDestinyKnot: true,
+        runThroatSpray: true,
+        runReactiveSwitch: false,
+        runAttackerHerbs: false,
+        runDefenderHerbs: false,
+      });
+      if (preBatonItemRes.updatedAttacker) {
+        nextAttacker = preBatonItemRes.updatedAttacker;
       }
-
-      const sprayRes = tryTriggerThroatSpray(
-        nextAttacker,
-        selectedMove,
-        nextAttackerMods,
-        data.itemsMap,
-      );
-      if (sprayRes.triggered) {
-        nextAttacker = sprayRes.updatedPokemon;
+      if (preBatonItemRes.throatSprayTriggered) {
         queueStatChange('attacker', 'special', 1);
-        if (sprayRes.logText) {
-          notes.push(sprayRes.logText);
-        }
+      }
+      if (preBatonItemRes.notes.length > 0) {
+        notes.push(...preBatonItemRes.notes);
       }
       for (const [k, v] of Object.entries(
         singleSecondaryRes.attackerStatDeltas,
@@ -2639,42 +2650,6 @@ export function useArenaOneTapHitResolution({
       }
 
       if (!(effectiveReactionResult?.succeeded ?? false)) {
-        if (actualDamage > 0 && nextDefender.currentHp > 0) {
-          const reactiveSwitchRes = tryTriggerReactiveSwitchItem(
-            nextDefender,
-            actualDamage,
-            {
-              itemsMap: data.itemsMap,
-              round: activeArena.round,
-            },
-          );
-          if (reactiveSwitchRes.triggered) {
-            nextDefender = reactiveSwitchRes.updatedDefender;
-            if (reactiveSwitchRes.logText) {
-              notes.push(reactiveSwitchRes.logText);
-            }
-            if (reactiveSwitchRes.switchTarget === 'defender') {
-              deferredReactiveSwitch = {
-                side: 'defender',
-                fromRefId: defenderRefId,
-                pokemonId: nextDefender.instanceId,
-                fromNickname: nextDefender.nickname,
-                savedActionNumber: activeArena.defenderActionNumber,
-                savedInit: effectiveDefenderInit,
-              };
-            } else if (reactiveSwitchRes.switchTarget === 'attacker') {
-              deferredReactiveSwitch = {
-                side: 'attacker',
-                fromRefId: attackerRefId,
-                pokemonId: nextAttacker.instanceId,
-                fromNickname: nextAttacker.nickname,
-                savedActionNumber: activeArena.attackerActionNumber,
-                savedInit: effectiveAttackerInit,
-              };
-            }
-          }
-        }
-
         const contactStatusRes = resolveContactStatusAbilities({
           attacker: nextAttacker,
           defender: nextDefender,
@@ -2786,6 +2761,86 @@ export function useArenaOneTapHitResolution({
       }
     }
 
+    // Shared post-hit held-item pipeline tail (Cartelrosso/Pulsantefuga, Erbachiara, Mentalerba)
+    const singleHeldItemPipelineRes = resolvePostHitHeldItemPipeline({
+      attacker: nextAttacker,
+      defender: nextDefender,
+      attackerSpecies,
+      move: selectedMove,
+      damageTaken: actualDamage,
+      attackNegated: Boolean(effectiveReactionResult?.succeeded),
+      currentRound: activeArena.round,
+      defenderWasInfatuatedBefore: initialDefenderInfatuated,
+      attackerModifiers: nextAttackerMods,
+      attackerChannels: nextAttackerChannels,
+      defenderModifiers: nextDefenderMods,
+      defenderChannels: nextDefenderChannels,
+      weather: activeWeather,
+      terrain: nextBattlefield.terrain,
+      attackerTransform: nextBattlefield.attackerTransform,
+      itemsMap: data.itemsMap,
+      runDestinyKnot: false,
+      runThroatSpray: false,
+      runReactiveSwitch:
+        hitChecklist.applyContactAndBerries &&
+        actualDamage > 0 &&
+        nextDefender.currentHp > 0,
+      runAttackerHerbs: true,
+      runDefenderHerbs: true,
+    });
+    if (singleHeldItemPipelineRes.updatedAttacker) {
+      nextAttacker = singleHeldItemPipelineRes.updatedAttacker;
+    }
+    if (singleHeldItemPipelineRes.updatedDefender) {
+      nextDefender = singleHeldItemPipelineRes.updatedDefender;
+    }
+    if (singleHeldItemPipelineRes.attackerModifiersChanged) {
+      nextAttackerMods = singleHeldItemPipelineRes.attackerModifiers;
+      nextAttackerChannels = singleHeldItemPipelineRes.attackerChannels;
+      modifiersChanged = true;
+      for (const clearedKey of singleHeldItemPipelineRes.attackerWhiteHerbClearedChannels) {
+        if ((pendingAttackerStatChanges[clearedKey] ?? 0) < 0) {
+          delete pendingAttackerStatChanges[clearedKey];
+        }
+      }
+    }
+    if (singleHeldItemPipelineRes.defenderModifiersChanged) {
+      nextDefenderMods = singleHeldItemPipelineRes.defenderModifiers;
+      nextDefenderChannels = singleHeldItemPipelineRes.defenderChannels;
+      defenderModifiersChanged = true;
+      for (const clearedKey of singleHeldItemPipelineRes.defenderWhiteHerbClearedChannels) {
+        if ((pendingDefenderStatChanges[clearedKey] ?? 0) < 0) {
+          delete pendingDefenderStatChanges[clearedKey];
+        }
+      }
+    }
+    if (singleHeldItemPipelineRes.notes.length > 0) {
+      notes.push(...singleHeldItemPipelineRes.notes);
+    }
+    if (singleHeldItemPipelineRes.reactiveSwitch?.triggered) {
+      if (singleHeldItemPipelineRes.reactiveSwitch.switchTarget === 'defender') {
+        deferredReactiveSwitch = {
+          side: 'defender',
+          fromRefId: defenderRefId,
+          pokemonId: nextDefender.instanceId,
+          fromNickname: nextDefender.nickname,
+          savedActionNumber: activeArena.defenderActionNumber,
+          savedInit: effectiveDefenderInit,
+        };
+      } else if (
+        singleHeldItemPipelineRes.reactiveSwitch.switchTarget === 'attacker'
+      ) {
+        deferredReactiveSwitch = {
+          side: 'attacker',
+          fromRefId: attackerRefId,
+          pokemonId: nextAttacker.instanceId,
+          fromNickname: nextAttacker.nickname,
+          savedActionNumber: activeArena.attackerActionNumber,
+          savedInit: effectiveAttackerInit,
+        };
+      }
+    }
+
     // Final cleanup: clear flinch on attacker and sanitize 2-turn state on KO / sleep / freeze / flinch
     nextAttacker = sanitizeTwoTurnState(clearFlinchAfterAction(nextAttacker));
     nextDefender = sanitizeTwoTurnState(nextDefender);
@@ -2794,6 +2849,10 @@ export function useArenaOneTapHitResolution({
     if (modifiersChanged) {
       arenaPatch.attackerModifiers = nextAttackerMods;
       arenaPatch.attackerModifierChannels = nextAttackerChannels;
+    }
+    if (defenderModifiersChanged) {
+      arenaPatch.defenderModifiers = nextDefenderMods;
+      arenaPatch.defenderModifierChannels = nextDefenderChannels;
     }
     if (battlefieldChanged) {
       arenaPatch.battlefield = nextBattlefield;
@@ -2920,6 +2979,7 @@ export function useArenaOneTapHitResolution({
         : {}),
       attackerSide: 'attacker',
       itemsMap: data.itemsMap,
+      defenderWasInfatuatedBefore: initialDefenderInfatuated,
     });
 
     if (!commitRes.ok) {

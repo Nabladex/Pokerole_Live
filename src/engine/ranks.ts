@@ -229,7 +229,11 @@ export function getEffectivePhysicalAttribute(
   const speciesBonuses = held?.speciesRestrictedTo?.length
     ? getSpeciesSpecificHeldItemBonuses(pokemonForSpeciesCheck)
     : undefined;
-  const trainingWeightsBonus = getTrainingWeightsStatBonus(pokemon, attr);
+  const trainingWeightsBonus = getTrainingWeightsStatBonus(
+    pokemon,
+    attr,
+    options?.itemsMap,
+  );
 
   if (attr === 'strength') {
     const hasStatusAilment = hasPermanentStatusProblem(pokemon.statuses);
@@ -339,8 +343,35 @@ export function calculateDerivedStats(
       })
     : undefined;
 
+  const trainingWeightsDefBonus = getTrainingWeightsStatBonus(
+    pokemon,
+    'defense',
+    options?.itemsMap,
+  );
+  const trainingWeightsSpDefBonus = getTrainingWeightsStatBonus(
+    pokemon,
+    'spDefense',
+    options?.itemsMap,
+  );
+  const trainingWeightsWillBonus = getTrainingWeightsStatBonus(
+    pokemon,
+    'will',
+    options?.itemsMap,
+  );
+  const trainingWeightsInitBonus = getTrainingWeightsStatBonus(
+    pokemon,
+    'initiative',
+    options?.itemsMap,
+  );
+  const trainingWeightsEvasionBonus = getTrainingWeightsStatBonus(
+    pokemon,
+    'evasion',
+    options?.itemsMap,
+  );
+
   const defMove = modifiers?.defense ?? 0;
-  const defItem = (held?.bonusDefense ?? 0) + evioliteBonus;
+  const defItem =
+    (held?.bonusDefense ?? 0) + evioliteBonus + trainingWeightsDefBonus;
   const defTransform = defenderTransformMods?.defenderDefenseBonus ?? 0;
   const defAbility =
     !options?.ignoreDefenderAbility &&
@@ -356,7 +387,8 @@ export function calculateDerivedStats(
     (defMove < 0 || defItem < 0 ? Math.min(0, defMove, defItem) : 0);
 
   const spDefMove = modifiers?.spDefense ?? 0;
-  const spDefItem = (held?.bonusSpDefense ?? 0) + evioliteBonus;
+  const spDefItem =
+    (held?.bonusSpDefense ?? 0) + evioliteBonus + trainingWeightsSpDefBonus;
   const spDefTransform = defenderTransformMods?.defenderSpDefenseBonus ?? 0;
   const spDefMod =
     (spDefMove > 0 || spDefItem > 0 || spDefTransform > 0
@@ -425,12 +457,14 @@ export function calculateDerivedStats(
     effectiveDexterity +
     finiteOr(pokemon.skills?.alert) +
     rankCfg.flatStatBonus +
-    (held?.bonusInitiative ?? 0);
+    (held?.bonusInitiative ?? 0) +
+    trainingWeightsInitBonus;
 
   const evasionPool =
     effectiveDexterity +
     finiteOr(pokemon.skills?.evasion) +
-    rankCfg.skillRollBonusDice;
+    rankCfg.skillRollBonusDice +
+    trainingWeightsEvasionBonus;
 
   const clashSkill = finiteOr(pokemon.skills?.clash);
   const clashPhysicalPool =
@@ -445,7 +479,7 @@ export function calculateDerivedStats(
 
   return {
     maxHp,
-    maxWill,
+    maxWill: maxWill + trainingWeightsWillBonus,
     baseDefense,
     baseSpDefense,
     effectiveDefense,

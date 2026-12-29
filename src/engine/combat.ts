@@ -20,6 +20,10 @@ import {
   type BattleResolutionContextInput,
 } from './abilities';
 import {
+  evaluateBattleHealRoundCap,
+  evaluateNextDayHealLock,
+} from './battleHealCap';
+import {
   rollChanceDice,
   rollDicePool,
   type ChanceRollResult,
@@ -867,12 +871,18 @@ export function calculateAccuracyPool(input: AccuracyInput): AccuracyBreakdown {
   const envSkillBonus = chosenSkill
     ? getEnvChallengeSkillBonus(envChallenge, chosenSkill)
     : 0;
+  const trainingWeightsAccuracyBonus = getTrainingWeightsStatBonus(
+    attacker,
+    'accuracy',
+    input.itemsMap,
+  );
   const totalExtra =
     extraDice +
     accuracyPositiveBuff +
     compoundEyesBonus +
     wideLensBonus +
     envSkillBonus +
+    trainingWeightsAccuracyBonus +
     transformMods.accuracyBonusDice;
 
   const dicePool = Math.max(
@@ -5447,6 +5457,44 @@ export function resolvePostMoveEffects(
   const postMoveActivePokemon =
     input.activePokemon ?? [attacker, ...(defender ? [defender] : [])];
 
+  const resolveGatedPostMoveHeal = (
+    rawDrain: number,
+    rawShellBell: number,
+  ): { drainHealHp: number; shellBellHealHp: number } => {
+    const rawCombined = rawDrain + rawShellBell;
+    if (rawCombined <= 0) {
+      return { drainHealHp: 0, shellBellHealHp: 0 };
+    }
+    const lockEval = evaluateNextDayHealLock(attacker, {
+      masterOverride: input.masterOverride,
+    });
+    if (lockEval.blocked) {
+      if (lockEval.warningIt) {
+        eventsIt.push(`⚠️ ${lockEval.warningIt}`);
+      }
+      return { drainHealHp: 0, shellBellHealHp: 0 };
+    }
+    if (lockEval.overridden && lockEval.warningIt) {
+      eventsIt.push(`⚠️ ${lockEval.warningIt}`);
+    }
+    const capEval = evaluateBattleHealRoundCap({
+      pokemonNickname: attacker.nickname,
+      alreadyHealedThisRound: attacker.battleHpHealedThisRound ?? 0,
+      requestedHeal: rawCombined,
+      unitLabelIt: 'PS',
+      masterOverride: input.masterOverride,
+    });
+    if (capEval.warningIt) {
+      eventsIt.push(capEval.warningIt);
+    }
+    const drainHealHp = Math.min(rawDrain, capEval.allowedHeal);
+    const shellBellHealHp = Math.min(
+      rawShellBell,
+      Math.max(0, capEval.allowedHeal - drainHealHp),
+    );
+    return { drainHealHp, shellBellHealHp };
+  };
+
   // Corebook v3.0 ITA [p. 616-619]: Dynamax/Gigamax Max Moves suppress base move
   // secondary effects and execute the registered Max Move effect (or Dynabarriera
   // Shield / Reaction 5 for Support moves), while preserving held-item triggers.
@@ -5456,34 +5504,11 @@ export function resolvePostMoveEffects(
       input.attackerTransform?.kind === 'gigamax',
     );
     const maxEffect = maxMapping.effect;
-    const MAX_BATTLE_HEAL_PER_ROUND = 3;
     const rawShellBellHealHp =
       !maxMapping.isBarrier && safeDamage > 0
         ? attackerHeldMeta.shellBellHealHp
         : 0;
-    const alreadyHealedThisRound = Math.max(
-      0,
-      Math.floor(attacker.battleHpHealedThisRound ?? 0),
-    );
-    const remainingRoundBudget = Math.max(
-      0,
-      MAX_BATTLE_HEAL_PER_ROUND - alreadyHealedThisRound,
-    );
-    let shellBellHealHp = rawShellBellHealHp;
-    if (rawShellBellHealHp > remainingRoundBudget) {
-      if (input.masterOverride) {
-        eventsIt.push(
-          `⚠️ Override Master: ${attacker.nickname} supera il limite di cura in lotta (${MAX_BATTLE_HEAL_PER_ROUND} PS/Round; già curati ${alreadyHealedThisRound} PS, cura applicata +${rawShellBellHealHp} PS).`,
-        );
-      } else {
-        shellBellHealHp = Math.min(rawShellBellHealHp, remainingRoundBudget);
-        eventsIt.push(
-          remainingRoundBudget === 0
-            ? `⚠️ Limite cura in lotta (${MAX_BATTLE_HEAL_PER_ROUND} PS/Round): ${attacker.nickname} ha già raggiunto il massimo in questo Round (cura ridotta da ${rawShellBellHealHp} a 0 PS; Override Master disponibile).`
-            : `⚠️ Limite cura in lotta (${MAX_BATTLE_HEAL_PER_ROUND} PS/Round): cura di ${attacker.nickname} ridotta da ${rawShellBellHealHp} a ${shellBellHealHp} PS in questo Round (Override Master disponibile).`,
-        );
-      }
-    }
+    const { shellBellHealHp } = resolveGatedPostMoveHeal(0, rawShellBellHealHp);
     if (shellBellHealHp > 0) {
       eventsIt.push(
         `${attacker.nickname} recupera ${shellBellHealHp} PS grazie a Conchinella!`,
@@ -5658,8 +5683,7 @@ export function resolvePostMoveEffects(
   }
 
   // 1. Drain / Assorbimento PS & 2. Conchinella (Shell Bell)
-  // Corebook v3.0 ITA [p. 77, 82]: in-battle recovery is capped at 3 HP/Round unless Master override is enabled.
-  const MAX_BATTLE_HEAL_PER_ROUND = 3;
+  // Corebook v3.0 ITA [p. 77, 82, 122]: in-battle recovery is capped at 3 HP/Round and honors healLockedUntilNextDay unless Master override is enabled.
   const isDrainMove =
     DRAIN_MOVE_IDS.has(moveId) ||
     /met[àa]\s+del\s+danno\s+inflitto/i.test(effectText);
@@ -5669,42 +5693,10 @@ export function resolvePostMoveEffects(
   const rawShellBellHealHp =
     safeDamage > 0 ? attackerHeldMeta.shellBellHealHp : 0;
 
-  const alreadyHealedThisRound = Math.max(
-    0,
-    Math.floor(attacker.battleHpHealedThisRound ?? 0),
+  const { drainHealHp, shellBellHealHp } = resolveGatedPostMoveHeal(
+    rawDrainHealHp,
+    rawShellBellHealHp,
   );
-  const remainingRoundBudget = Math.max(
-    0,
-    MAX_BATTLE_HEAL_PER_ROUND - alreadyHealedThisRound,
-  );
-  const rawCombinedHealHp = rawDrainHealHp + rawShellBellHealHp;
-
-  let drainHealHp = rawDrainHealHp;
-  let shellBellHealHp = rawShellBellHealHp;
-
-  if (rawCombinedHealHp > remainingRoundBudget) {
-    if (input.masterOverride) {
-      eventsIt.push(
-        `⚠️ Override Master: ${attacker.nickname} supera il limite di cura in lotta (${MAX_BATTLE_HEAL_PER_ROUND} PS/Round; già curati ${alreadyHealedThisRound} PS, cura applicata +${rawCombinedHealHp} PS).`,
-      );
-    } else {
-      drainHealHp = Math.min(rawDrainHealHp, remainingRoundBudget);
-      shellBellHealHp = Math.min(
-        rawShellBellHealHp,
-        Math.max(0, remainingRoundBudget - drainHealHp),
-      );
-      const cappedCombinedHealHp = drainHealHp + shellBellHealHp;
-      if (remainingRoundBudget === 0) {
-        eventsIt.push(
-          `⚠️ Limite cura in lotta (${MAX_BATTLE_HEAL_PER_ROUND} PS/Round): ${attacker.nickname} ha già raggiunto il massimo in questo Round (cura ridotta da ${rawCombinedHealHp} a 0 PS; Override Master disponibile).`,
-        );
-      } else {
-        eventsIt.push(
-          `⚠️ Limite cura in lotta (${MAX_BATTLE_HEAL_PER_ROUND} PS/Round): cura di ${attacker.nickname} ridotta da ${rawCombinedHealHp} a ${cappedCombinedHealHp} PS in questo Round (Override Master disponibile).`,
-        );
-      }
-    }
-  }
 
   if (drainHealHp > 0) {
     eventsIt.push(

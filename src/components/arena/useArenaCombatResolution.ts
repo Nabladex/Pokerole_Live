@@ -48,6 +48,10 @@ import {
 } from '../../engine/arenaActionRules';
 import { normalizeChanceStatChanges } from '../../engine/combatEffects';
 import {
+  resolvePostHitHeldItemPipeline,
+  resolvePreMoveStancePipeline,
+} from '../../engine/combatItemStancePipeline';
+import {
   getHeldItemBattleMetadata,
   isHeldItemActive,
 } from '../../engine/heldItems';
@@ -857,6 +861,22 @@ export function useArenaCombatResolution({
         }`,
       );
       return;
+    }
+
+    // Corebook v3.0 ITA [p. 552]: Accendilotta (Stance Change) pre-mossa condivisa
+    const rollStanceRes = resolvePreMoveStancePipeline({
+      attacker: baseAttacker,
+      move: moveToUse,
+      currentRound: activeArena.round,
+      masterOverride:
+        disabledOverrideActive ||
+        Boolean(masterBattleOptions?.allowFreeTransformations),
+    });
+    if (rollStanceRes.changed && attackerRefId && !isLive) {
+      replaceCombatantPokemon(attackerRefId, rollStanceRes.updatedAttacker);
+    }
+    for (const stanceNote of rollStanceRes.notes) {
+      logCombatEvent('status', stanceNote);
     }
 
     // Corebook v3.0 ITA [p. 617]: 1 Mossa Max per Round (avviso morbido + Override Master)
@@ -1890,7 +1910,58 @@ export function useArenaCombatResolution({
 
       if (nextAttacker) {
         nextAttacker = clearFlinchAfterAction(nextAttacker);
-        if (!isLive && nextAttacker !== attacker) {
+      }
+
+      // Shared post-hit held-item pipeline in local manual damage resolution
+      if (!isLive) {
+        const manualDmgItemRes = resolvePostHitHeldItemPipeline({
+          attacker: nextAttacker ?? undefined,
+          defender: nextDefender,
+          attackerSpecies,
+          move: selectedMove,
+          damageTaken: res.actualDamage,
+          currentRound: activeArena.round,
+          attackerModifiers: activeArena.attackerModifiers,
+          attackerChannels: activeArena.attackerModifierChannels,
+          defenderModifiers: activeArena.defenderModifiers,
+          defenderChannels: activeArena.defenderModifierChannels,
+          weather: activeWeather,
+          terrain: activeBattlefield.terrain,
+          attackerTransform: activeBattlefield.attackerTransform,
+          itemsMap: data.itemsMap,
+          runDestinyKnot: false,
+          runThroatSpray: true,
+          runReactiveSwitch: res.actualDamage > 0 && nextDefender.currentHp > 0,
+          runAttackerHerbs: true,
+          runDefenderHerbs: true,
+        });
+        if (manualDmgItemRes.updatedAttacker) {
+          nextAttacker = manualDmgItemRes.updatedAttacker;
+        }
+        if (manualDmgItemRes.updatedDefender) {
+          nextDefender = manualDmgItemRes.updatedDefender;
+        }
+        if (manualDmgItemRes.throatSprayTriggered) {
+          applyArenaMoveStatChange('attacker', 'special', 1);
+        }
+        for (const key of manualDmgItemRes.attackerWhiteHerbClearedChannels) {
+          setArenaModifier(
+            'attacker',
+            key,
+            manualDmgItemRes.attackerModifiers[key] ?? 0,
+          );
+        }
+        for (const key of manualDmgItemRes.defenderWhiteHerbClearedChannels) {
+          setArenaModifier(
+            'defender',
+            key,
+            manualDmgItemRes.defenderModifiers[key] ?? 0,
+          );
+        }
+        if (manualDmgItemRes.notes.length > 0) {
+          extraNotes.push(...manualDmgItemRes.notes);
+        }
+        if (nextAttacker && nextAttacker !== attacker) {
           replaceCombatantPokemon(attackerRefId, nextAttacker);
         }
       }
@@ -1976,6 +2047,25 @@ export function useArenaCombatResolution({
     let currentDefender = defender;
     let attackerChanged = false;
     let defenderChanged = false;
+    const initialDefenderInfatuatedForFx = Boolean(
+      defender.isInfatuated ||
+        defender.statuses.some((s) => s.id === 'infatuation'),
+    );
+
+    // Corebook v3.0 ITA [p. 552]: Accendilotta (Stance Change) pre-mossa condivisa
+    const fxStanceRes = resolvePreMoveStancePipeline({
+      attacker: currentAttacker,
+      move: selectedMove,
+      currentRound: activeArena.round,
+      masterOverride: Boolean(masterBattleOptions?.allowFreeTransformations),
+    });
+    if (fxStanceRes.changed) {
+      currentAttacker = fxStanceRes.updatedAttacker;
+      attackerChanged = true;
+    }
+    if (fxStanceRes.notes.length > 0) {
+      appliedNotes.push(...fxStanceRes.notes);
+    }
 
     if (selectedMove.costsWillPoint && !willSpentForRoll) {
       const willRes = resolveWillPointOnAccuracy({
@@ -2435,6 +2525,7 @@ export function useArenaCombatResolution({
         defenseMode: activeDefenseMode,
         attackerSide: 'attacker',
         itemsMap: data.itemsMap,
+        defenderWasInfatuatedBefore: initialDefenderInfatuatedForFx,
       });
       if (!commitRes.ok) {
         return;
@@ -2446,6 +2537,50 @@ export function useArenaCombatResolution({
         setPostMoveAppliedForRoll(true);
       }
       return;
+    }
+
+    // Shared post-hit held-item pipeline in local manual effects resolution
+    const fxItemRes = resolvePostHitHeldItemPipeline({
+      attacker: currentAttacker,
+      defender: currentDefender,
+      attackerSpecies,
+      move: selectedMove,
+      damageTaken: 0,
+      currentRound: activeArena.round,
+      defenderWasInfatuatedBefore: initialDefenderInfatuatedForFx,
+      attackerModifiers: activeArena.attackerModifiers,
+      attackerChannels: activeArena.attackerModifierChannels,
+      defenderModifiers: activeArena.defenderModifiers,
+      defenderChannels: activeArena.defenderModifierChannels,
+      weather: activeWeather,
+      terrain: activeBattlefield.terrain,
+      attackerTransform: activeBattlefield.attackerTransform,
+      itemsMap: data.itemsMap,
+      runDestinyKnot: true,
+      runThroatSpray: true,
+      runReactiveSwitch: false,
+      runAttackerHerbs: true,
+      runDefenderHerbs: true,
+    });
+    if (fxItemRes.attackerChanged && fxItemRes.updatedAttacker) {
+      currentAttacker = fxItemRes.updatedAttacker;
+      attackerChanged = true;
+    }
+    if (fxItemRes.defenderChanged && fxItemRes.updatedDefender) {
+      currentDefender = fxItemRes.updatedDefender;
+      defenderChanged = true;
+    }
+    if (fxItemRes.throatSprayTriggered) {
+      applyArenaMoveStatChange('attacker', 'special', 1);
+    }
+    for (const key of fxItemRes.attackerWhiteHerbClearedChannels) {
+      setArenaModifier('attacker', key, fxItemRes.attackerModifiers[key] ?? 0);
+    }
+    for (const key of fxItemRes.defenderWhiteHerbClearedChannels) {
+      setArenaModifier('defender', key, fxItemRes.defenderModifiers[key] ?? 0);
+    }
+    if (fxItemRes.notes.length > 0) {
+      appliedNotes.push(...fxItemRes.notes);
     }
 
     if (attackerChanged) {
