@@ -579,8 +579,16 @@
     border-radius: 8px;
   }
 
+  button.pr-attr-bar:hover {
+    background-color: #1f6860;
+  }
+
   :root[data-theme="dark"] .pr-attr-bar {
     background-color: #1f6860;
+  }
+
+  :root[data-theme="dark"] button.pr-attr-bar:hover {
+    background-color: #18544e;
   }
 
   .pr-social-bar {

@@ -240,6 +240,16 @@ const ADAPTIVE_TEXT_TOKEN_RE =
   /(?:^|[\s'"`])(?:[a-z0-9-]+:)*text-\[var\(--pr-(?:text(?:-[a-z0-9-]+)?|accent-[a-z0-9-]+-text)\)\](?:\/\d{1,3})?(?=$|[\s'"`},)])/;
 const SEMANTIC_SURFACE_BG_RE =
   /(?:^|[\s'"`])(?:[a-z0-9-]+:)*bg-\[var\(--pr-(?:bg|bg-elevated|surface|surface-alt|surface-hover|surface-inset|container|container-high)\)\](?:\/\d{1,3})?(?=$|[\s'"`},)])/;
+const HARDCODED_FOCUS_OUTLINE_HEX_RE =
+  /(?:^|[\s'"`])(focus-visible:outline-\[#[0-9a-fA-F]{3,8}\](?:\/\d{1,3})?)(?=$|[\s'"`},)])/g;
+const FIXED_DARK_CRIMSON_PANEL_RE =
+  /(?:^|[\s'"`])(?:pr-pokedex-chassis|pr-skill-panel)(?=$|[\s'"`},)])/;
+const THEME_SURFACE_RESET_RE =
+  /(?:^|[\s'"`])(?:pr-paper-surface|pr-pokedex-screen)(?=$|[\s'"`},)])/;
+const PR_ATTR_BAR_CLASS_RE =
+  /(?:^|[\s'"`])pr-attr-bar(?=$|[\s'"`},)])/;
+const HOVER_BRIGHTNESS_110_RE =
+  /(?:^|[\s'"`])hover:brightness-110(?=$|[\s'"`},)])/;
 
 function findNonTextTintedChipViolations(source: string): string[] {
   const violations: string[] = [];
@@ -794,6 +804,165 @@ function findHardcodedLightHexWithAdaptiveTextViolations(
     i++;
   }
 
+  return violations;
+}
+
+function extractCssProperty(block: string, propertyName: string): string {
+  const propRe = new RegExp(
+    `(?:^|[;\\s])${propertyName}\\s*:\\s*([^;]+);`,
+    'i',
+  );
+  const match = propRe.exec(block);
+  if (!match) {
+    throw new Error(
+      `Could not find CSS property ${propertyName} in block: ${block.trim()}`,
+    );
+  }
+  return match[1].trim();
+}
+
+function findHardcodedFocusOutlineViolations(source: string): string[] {
+  const violations: string[] = [];
+  const stack: Array<{ tagName: string; inFixedCrimsonPanel: boolean }> = [];
+  let line = 1;
+  let i = 0;
+
+  while (i < source.length) {
+    const ch = source[i];
+    if (ch === '\n') {
+      line++;
+      i++;
+      continue;
+    }
+
+    if (ch === '<') {
+      if (source[i + 1] === '/') {
+        const closeMatch = /^<\/([A-Za-z][A-Za-z0-9._-]*)\s*>/.exec(
+          source.slice(i),
+        );
+        if (closeMatch) {
+          const closeTagName = closeMatch[1];
+          for (let s = stack.length - 1; s >= 0; s--) {
+            if (stack[s].tagName === closeTagName) {
+              stack.length = s;
+              break;
+            }
+          }
+          i += closeMatch[0].length;
+          continue;
+        }
+      }
+
+      const prevChar = i > 0 ? source[i - 1] : '';
+      const isGenericPrefix = /[A-Za-z0-9_$]/.test(prevChar);
+      if (!isGenericPrefix) {
+        const openMatch = /^<([A-Za-z][A-Za-z0-9._-]*)(?=[\s/>])/.exec(
+          source.slice(i),
+        );
+        if (openMatch) {
+          const tagName = openMatch[1];
+          const startLine = line;
+          const tagStart = i;
+          i += openMatch[0].length;
+
+          let braceDepth = 0;
+          let quote: "'" | '"' | '`' | null = null;
+          let closed = false;
+
+          while (i < source.length) {
+            const c = source[i];
+            if (c === '\n') {
+              line++;
+              i++;
+              continue;
+            }
+            if (quote !== null) {
+              if (c === '\\') {
+                i += 2;
+                continue;
+              }
+              if (c === quote) quote = null;
+              i++;
+              continue;
+            }
+            if (c === "'" || c === '"' || c === '`') {
+              quote = c;
+              i++;
+              continue;
+            }
+            if (c === '{') {
+              braceDepth++;
+              i++;
+              continue;
+            }
+            if (c === '}' && braceDepth > 0) {
+              braceDepth--;
+              i++;
+              continue;
+            }
+            if (c === '>' && braceDepth === 0) {
+              i++;
+              closed = true;
+              break;
+            }
+            i++;
+          }
+
+          if (closed) {
+            const tagSource = source.slice(tagStart, i);
+            const selfClosing = /\/\s*>$/.test(tagSource);
+            const classNameVal =
+              extractNamedJsxAttributeValue(tagSource, 'className') ?? '';
+            const parentInCrimson =
+              stack.length > 0
+                ? stack[stack.length - 1].inFixedCrimsonPanel
+                : false;
+            const startsCrimsonPanel =
+              FIXED_DARK_CRIMSON_PANEL_RE.test(classNameVal);
+            const resetsToThemeSurface =
+              SEMANTIC_SURFACE_BG_RE.test(classNameVal) ||
+              THEME_SURFACE_RESET_RE.test(classNameVal);
+            const effectiveInCrimson = startsCrimsonPanel
+              ? true
+              : resetsToThemeSurface
+                ? false
+                : parentInCrimson;
+
+            if (!effectiveInCrimson && classNameVal) {
+              const matches = [
+                ...classNameVal.matchAll(HARDCODED_FOCUS_OUTLINE_HEX_RE),
+              ];
+              for (const match of matches) {
+                violations.push(`L${startLine}: ${match[1]}`);
+              }
+            }
+
+            if (!selfClosing) {
+              stack.push({ tagName, inFixedCrimsonPanel: effectiveInCrimson });
+            }
+            continue;
+          }
+        }
+      }
+    }
+
+    i++;
+  }
+
+  return violations;
+}
+
+function findAttrBarBrightnessHoverViolations(source: string): string[] {
+  const violations: string[] = [];
+  const lines = source.split('\n');
+  lines.forEach((lineText, idx) => {
+    if (
+      PR_ATTR_BAR_CLASS_RE.test(lineText) &&
+      HOVER_BRIGHTNESS_110_RE.test(lineText)
+    ) {
+      violations.push(`L${idx + 1}: ${lineText.trim()}`);
+    }
+  });
   return violations;
 }
 
@@ -1402,6 +1571,71 @@ describe('WCAG 2.2 AA color contrast guardrails', () => {
     }
   });
 
+  it('blocks hardcoded focus-visible:outline-[#...] on theme-surface components and hover:brightness-110 on .pr-attr-bar while verifying button.pr-attr-bar:hover contrast in both themes', () => {
+    const focusOutlineViolations: string[] = [];
+    const attrBarHoverViolations: string[] = [];
+
+    for (const [filePath, source] of Object.entries(COMPONENT_SOURCES)) {
+      for (const hit of findHardcodedFocusOutlineViolations(source)) {
+        focusOutlineViolations.push(`${filePath} ${hit}`);
+      }
+      for (const hit of findAttrBarBrightnessHoverViolations(source)) {
+        attrBarHoverViolations.push(`${filePath} ${hit}`);
+      }
+    }
+
+    expect(
+      focusOutlineViolations,
+      `Found hardcoded focus-visible:outline-[#...] on theme-surface component (inherit global --pr-focus-ring instead):\n${focusOutlineViolations.join('\n')}`,
+    ).toEqual([]);
+    expect(
+      attrBarHoverViolations,
+      `Found hover:brightness-110 on .pr-attr-bar (use darkened button.pr-attr-bar:hover background in src/index.css instead):\n${attrBarHoverViolations.join('\n')}`,
+    ).toEqual([]);
+
+    const lightAttrHoverBlock = extractCssBlock(
+      indexCss,
+      /(?:^|\n)\s*button\.pr-attr-bar:hover\s*\{/,
+    );
+    const darkAttrHoverBlock = extractCssBlock(
+      indexCss,
+      /:root\[data-theme=["']?dark["']?\]\s+button\.pr-attr-bar:hover\s*\{/,
+    );
+    const lightAttrHoverBg = extractCssProperty(
+      lightAttrHoverBlock,
+      'background-color',
+    );
+    const darkAttrHoverBg = extractCssProperty(
+      darkAttrHoverBlock,
+      'background-color',
+    );
+
+    expect(
+      contrastRatio('#ffffff', lightAttrHoverBg),
+      `light button.pr-attr-bar:hover (${lightAttrHoverBg}) white text contrast`,
+    ).toBeGreaterThanOrEqual(4.5);
+    expect(
+      contrastRatio('#ffffff', darkAttrHoverBg),
+      `dark button.pr-attr-bar:hover (${darkAttrHoverBg}) white text contrast`,
+    ).toBeGreaterThanOrEqual(4.5);
+
+    for (const [themeName, tokens] of [
+      ['light', LIGHT_TOKENS],
+      ['dark', DARK_TOKENS],
+    ] as const) {
+      expect(
+        contrastRatio(tokens['--pr-focus-ring'], tokens['--pr-surface']),
+        `${themeName} --pr-focus-ring on --pr-surface`,
+      ).toBeGreaterThanOrEqual(3.0);
+      expect(
+        contrastRatio(tokens['--pr-focus-ring'], tokens['--pr-bg']),
+        `${themeName} --pr-focus-ring on --pr-bg`,
+      ).toBeGreaterThanOrEqual(3.0);
+    }
+
+    expect(indexCss).toContain('@media (forced-colors: active)');
+  });
+
   it('catches deliberate regressions in static TSX contrast scanners', () => {
     expect(
       findNonTextTintedChipViolations(
@@ -1672,6 +1906,41 @@ describe('WCAG 2.2 AA color contrast guardrails', () => {
     expect(
       findHardcodedLightHexWithAdaptiveTextViolations(
         `<MapToggleButton activeClassName="bg-[#267D73] text-white" inactiveClassName="bg-[var(--pr-surface)] text-[var(--pr-text)]">Toggle</MapToggleButton>`,
+      ),
+    ).toHaveLength(0);
+    expect(
+      findHardcodedFocusOutlineViolations(
+        `<div className="pr-paper-surface bg-[var(--pr-surface)]"><button className="pr-social-bar focus-visible:outline-2 focus-visible:outline-[#F9EAC7]">Social</button></div>`,
+      ),
+    ).toHaveLength(1);
+    expect(
+      findHardcodedFocusOutlineViolations(
+        `<button className="bg-[var(--pr-surface)] focus-visible:outline-2 focus-visible:outline-[#B82525]">Trainer</button>`,
+      ),
+    ).toHaveLength(1);
+    expect(
+      findHardcodedFocusOutlineViolations(
+        `<div className="pr-pokedex-chassis"><button className="pr-attr-bar focus-visible:outline-2 focus-visible:outline-[#F9EAC7]">Forza</button></div>`,
+      ),
+    ).toHaveLength(0);
+    expect(
+      findHardcodedFocusOutlineViolations(
+        `<div className="pr-skill-panel"><button className="hover:bg-white/15 focus-visible:outline-2 focus-visible:outline-[#F9EAC7]">Lotta</button></div>`,
+      ),
+    ).toHaveLength(0);
+    expect(
+      findHardcodedFocusOutlineViolations(
+        `<div className="pr-pokedex-chassis"><div className="pr-pokedex-screen"><button className="focus-visible:outline-[#F9EAC7]">Screen</button></div></div>`,
+      ),
+    ).toHaveLength(1);
+    expect(
+      findAttrBarBrightnessHoverViolations(
+        `<button className="pr-attr-bar hover:brightness-110">Forza</button>`,
+      ),
+    ).toHaveLength(1);
+    expect(
+      findAttrBarBrightnessHoverViolations(
+        `<button className="pr-attr-bar">Forza</button>`,
       ),
     ).toHaveLength(0);
   });
