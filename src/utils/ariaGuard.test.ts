@@ -873,6 +873,246 @@ function findButtonLabelInNameViolations(
   return violations;
 }
 
+function extractFormLabelInNameTokens(text: string): string[] {
+  return (
+    text
+      .toLowerCase()
+      .match(
+        /(?:[+\-−]?\p{Nd}+\p{L}[\p{L}\p{Nd}]*|\p{L}[\p{L}\p{Nd}]*\p{Nd}[\p{L}\p{Nd}]*|\p{L}{2,}|\p{Nd}+)/gu,
+      ) ?? []
+  );
+}
+
+function normalizeJsxIdAttrValue(
+  attr: { kind: 'string'; value: string } | { kind: 'expr'; value: string } | null,
+): string | null {
+  if (!attr) return null;
+  if (attr.kind === 'string') {
+    const trimmed = attr.value.trim();
+    return trimmed.length > 0 ? `string:${trimmed}` : null;
+  }
+  const stripped = stripOuterParens(attr.value);
+  if (
+    (stripped.startsWith('"') && stripped.endsWith('"')) ||
+    (stripped.startsWith("'") && stripped.endsWith("'"))
+  ) {
+    const literal = extractStaticStringOrTemplate(stripped);
+    if (literal && literal.length > 0) {
+      return `string:${literal}`;
+    }
+  }
+  const normalized = stripped.replace(/\s+/g, '');
+  return normalized.length > 0 ? `expr:${normalized}` : null;
+}
+
+/**
+ * Removes `<input>`, `<select>...</select>`, and `<textarea>...</textarea>` subtrees
+ * from a wrapping `<label>`'s inner JSX so nested `<option>` text is not mistaken for
+ * the `<label>`'s own visible text.
+ */
+function stripFormControlElements(innerJsx: string): string {
+  let out = '';
+  let i = 0;
+
+  while (i < innerJsx.length) {
+    const ltIdx = innerJsx.indexOf('<', i);
+    if (ltIdx === -1) {
+      out += innerJsx.slice(i);
+      break;
+    }
+
+    const match = /^<(input|select|textarea)(?=[\s/>])/.exec(innerJsx.slice(ltIdx));
+    if (!match) {
+      out += innerJsx.slice(i, ltIdx + 1);
+      i = ltIdx + 1;
+      continue;
+    }
+
+    out += innerJsx.slice(i, ltIdx);
+    const tag = match[1];
+    const openEnd = findJsxOpeningTagEnd(innerJsx, ltIdx + 1 + tag.length);
+    if (openEnd === -1) {
+      break;
+    }
+
+    const openTag = innerJsx.slice(ltIdx, openEnd + 1);
+    if (openTag.endsWith('/>')) {
+      out += ' ';
+      i = openEnd + 1;
+      continue;
+    }
+
+    const closeTag = `</${tag}>`;
+    const closeIdx = innerJsx.indexOf(closeTag, openEnd + 1);
+    out += ' ';
+    i = closeIdx === -1 ? openEnd + 1 : closeIdx + closeTag.length;
+  }
+
+  return out;
+}
+
+interface ParsedFormLabel {
+  startIdx: number;
+  openEnd: number;
+  closeIdx: number;
+  htmlForKey: string | null;
+  innerWithoutControls: string;
+}
+
+/**
+ * Scans `<input>`, `<select>`, and `<textarea>` elements paired with either a wrapping
+ * `<label>` or a matching `<label htmlFor="...">` and flags any `aria-label` that omits
+ * or reorders visible `<label>` tokens (WCAG 2.2 SC 2.5.3 Label in Name).
+ */
+function findFormControlLabelInNameViolations(
+  source: string,
+  filePath: string,
+): LabelInNameViolation[] {
+  const cleaned = stripCommentsPreservingLines(source);
+  const violations: LabelInNameViolation[] = [];
+
+  const parsedLabels: ParsedFormLabel[] = [];
+  const labelsByForKey = new Map<string, ParsedFormLabel[]>();
+
+  let i = 0;
+  while (i < cleaned.length) {
+    const ltIdx = cleaned.indexOf('<label', i);
+    if (ltIdx === -1) break;
+    const afterTag = cleaned[ltIdx + 6] ?? '';
+    if (!/[\s/>]/.test(afterTag)) {
+      i = ltIdx + 6;
+      continue;
+    }
+
+    const openEnd = findJsxOpeningTagEnd(cleaned, ltIdx + 6);
+    if (openEnd === -1) break;
+
+    const openTag = cleaned.slice(ltIdx, openEnd + 1);
+    if (openTag.endsWith('/>')) {
+      i = openEnd + 1;
+      continue;
+    }
+
+    const closeIdx = cleaned.indexOf('</label>', openEnd + 1);
+    if (closeIdx === -1) {
+      i = openEnd + 1;
+      continue;
+    }
+
+    const htmlForKey = normalizeJsxIdAttrValue(
+      extractJsxAttributeValue(openTag, 'htmlFor'),
+    );
+    const innerJsx = cleaned.slice(openEnd + 1, closeIdx);
+    const parsed: ParsedFormLabel = {
+      startIdx: ltIdx,
+      openEnd,
+      closeIdx,
+      htmlForKey,
+      innerWithoutControls: stripFormControlElements(innerJsx),
+    };
+    parsedLabels.push(parsed);
+    if (htmlForKey) {
+      const existing = labelsByForKey.get(htmlForKey);
+      if (existing) {
+        existing.push(parsed);
+      } else {
+        labelsByForKey.set(htmlForKey, [parsed]);
+      }
+    }
+
+    i = closeIdx + '</label>'.length;
+  }
+
+  let cursor = 0;
+  while (cursor < cleaned.length) {
+    const ltIdx = cleaned.indexOf('<', cursor);
+    if (ltIdx === -1) break;
+
+    const match = /^<(input|select|textarea)(?=[\s/>])/.exec(cleaned.slice(ltIdx));
+    if (!match) {
+      cursor = ltIdx + 1;
+      continue;
+    }
+
+    const tag = match[1];
+    const openEnd = findJsxOpeningTagEnd(cleaned, ltIdx + 1 + tag.length);
+    if (openEnd === -1) break;
+
+    const openTag = cleaned.slice(ltIdx, openEnd + 1);
+    const ariaLabelBranches = extractAriaLabelBranches(openTag);
+
+    if (ariaLabelBranches.length > 0) {
+      const associatedLabels = new Map<number, ParsedFormLabel>();
+
+      for (const label of parsedLabels) {
+        if (label.openEnd < ltIdx && ltIdx < label.closeIdx) {
+          associatedLabels.set(label.startIdx, label);
+        }
+      }
+
+      const idKey = normalizeJsxIdAttrValue(extractJsxAttributeValue(openTag, 'id'));
+      if (idKey) {
+        const linkedLabels = labelsByForKey.get(idKey) ?? [];
+        for (const label of linkedLabels) {
+          associatedLabels.set(label.startIdx, label);
+        }
+      }
+
+      if (associatedLabels.size > 0) {
+        const line = cleaned.slice(0, ltIdx).split('\n').length;
+
+        for (const label of associatedLabels.values()) {
+          for (const labelBranch of ariaLabelBranches) {
+            const visibleVariants = extractStaticVisibleTextVariants(
+              label.innerWithoutControls,
+              labelBranch.condition,
+              labelBranch.branch,
+            );
+            const normalizedLabelTokens = extractFormLabelInNameTokens(
+              labelBranch.text,
+            ).map(normalizeLabelToken);
+            const paddedLabelPhrase = ` ${normalizedLabelTokens.join(' ')} `;
+
+            for (const visibleText of visibleVariants) {
+              const visibleTokens = extractFormLabelInNameTokens(visibleText);
+              if (visibleTokens.length === 0) continue;
+
+              const missingWords = visibleTokens.filter(
+                (token) =>
+                  !paddedLabelPhrase.includes(` ${normalizeLabelToken(token)} `),
+              );
+              const normalizedVisiblePhrase = visibleTokens
+                .map(normalizeLabelToken)
+                .join(' ');
+              const hasContiguousMatch = paddedLabelPhrase.includes(
+                ` ${normalizedVisiblePhrase} `,
+              );
+
+              if (missingWords.length > 0 || !hasContiguousMatch) {
+                violations.push({
+                  file: filePath,
+                  line,
+                  tag,
+                  ariaLabel: labelBranch.text,
+                  visibleText,
+                  missingWords:
+                    missingWords.length > 0
+                      ? missingWords
+                      : [normalizedVisiblePhrase],
+                });
+              }
+            }
+          }
+        }
+      }
+    }
+
+    cursor = openEnd + 1;
+  }
+
+  return violations;
+}
+
 /**
  * Scans JSX source files for `role="radiogroup"` containers that lack roving keyboard
  * navigation hooks (`useRovingRadioGroup` / `getRadioProps`) or an explicit `onKeyDown` handler
@@ -1965,6 +2205,105 @@ describe('Static JSX Label in Name guardrail (WCAG 2.2 SC 2.5.3)', () => {
       if (relativePath.endsWith('.test.tsx')) continue;
       const normalizedPath = relativePath.replace(/^\.\.\//, 'src/');
       allViolations.push(...findButtonLabelInNameViolations(source, normalizedPath));
+    }
+
+    expect(
+      allViolations,
+      allViolations
+        .map(
+          (v) =>
+            `${v.file}:${v.line} <${v.tag}> aria-label="${v.ariaLabel}" omits [${v.missingWords.join(', ')}] from "${v.visibleText}"`,
+        )
+        .join('\n'),
+    ).toEqual([]);
+  });
+
+  it('flags wrapped <label> and htmlFor Label-in-Name mismatches on <input>, <select>, and <textarea>', () => {
+    const fixture = `
+      export function BadFormControls() {
+        return (
+          <form>
+            <label>
+              Sfida Ambientale (p. 95)
+              <select aria-label="Sfida Ambientale">
+                <option value="none">Nessuna</option>
+              </select>
+            </label>
+            <label htmlFor="npc-nickname">Soprannome (opzionale)</label>
+            <input id="npc-nickname" type="text" aria-label="Soprannome Pokémon PNG" />
+            <label>
+              <span>Mod:</span>
+              <input type="number" aria-label="Modificatore dadi prova" />
+            </label>
+            <label htmlFor="scene-notes">Note della scena</label>
+            <textarea id="scene-notes" aria-label="Scena: note principali" />
+            <label htmlFor="reorder-notes">Note scena</label>
+            <textarea id="reorder-notes" aria-label="Scena note principali" />
+          </form>
+        );
+      }
+    `;
+
+    const violations = findFormControlLabelInNameViolations(
+      fixture,
+      'BadFormControls.tsx',
+    );
+    expect(violations).toHaveLength(5);
+    expect(violations.map((v) => v.tag)).toEqual([
+      'select',
+      'input',
+      'input',
+      'textarea',
+      'textarea',
+    ]);
+    expect(violations[0].missingWords).toEqual(['95']);
+    expect(violations[1].missingWords).toEqual(['opzionale']);
+    expect(violations[2].missingWords).toEqual(['mod']);
+    expect(violations[3].missingWords).toEqual(['della']);
+    expect(violations[4].missingWords).toEqual(['note scena']);
+  });
+
+  it('allows form controls without overriding aria-label, compliant G208 names, and unlabeled controls', () => {
+    const fixture = `
+      export function GoodFormControls() {
+        return (
+          <form>
+            <label>
+              Sfida Ambientale (p. 95)
+              <select>
+                <option value="none">Nessuna</option>
+              </select>
+            </label>
+            <label htmlFor="npc-rank">Rango</label>
+            <select id="npc-rank" aria-label="Rango Pokémon PNG">
+              <option value="starter">Starter</option>
+            </select>
+            <label>
+              <span>Mod:</span>
+              <input type="number" aria-describedby="mod-hint" />
+            </label>
+            <span id="mod-hint" className="sr-only">Modificatore dadi prova</span>
+            <label htmlFor="scene-notes">Note scena</label>
+            <textarea id="scene-notes" aria-label="Note scena (Master)" />
+            <input type="search" aria-label="Cerca Pokémon" />
+          </form>
+        );
+      }
+    `;
+
+    expect(
+      findFormControlLabelInNameViolations(fixture, 'GoodFormControls.tsx'),
+    ).toEqual([]);
+  });
+
+  it('ensures no production .tsx file under src/ has a form-control label-in-name mismatch', () => {
+    const allViolations: LabelInNameViolation[] = [];
+    for (const [relativePath, source] of Object.entries(tsxSources)) {
+      if (relativePath.endsWith('.test.tsx')) continue;
+      const normalizedPath = relativePath.replace(/^\.\.\//, 'src/');
+      allViolations.push(
+        ...findFormControlLabelInNameViolations(source, normalizedPath),
+      );
     }
 
     expect(

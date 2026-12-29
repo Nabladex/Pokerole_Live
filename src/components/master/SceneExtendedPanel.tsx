@@ -117,7 +117,6 @@ export function SceneExtendedPanel({
                         Math.max(1, Math.min(99, Math.trunc(Number(e.target.value) || 6))),
                       )
                     }
-                    aria-label="Target successi Prova Estesa"
                     className="font-mono-num w-16 rounded-lg border border-[var(--pr-border-strong)] bg-[var(--pr-surface)] px-2 py-1.5 text-xs text-[var(--pr-text)]"
                   />
                 </label>
@@ -140,7 +139,6 @@ export function SceneExtendedPanel({
                       }
                     }}
                     placeholder="Opz."
-                    aria-label="Limite round Prova Estesa"
                     className="font-mono-num w-16 rounded-lg border border-[var(--pr-border-strong)] bg-[var(--pr-surface)] px-2 py-1.5 text-xs text-[var(--pr-text)] placeholder:text-[var(--pr-text-subtle)]"
                   />
                 </label>

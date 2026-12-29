@@ -342,10 +342,13 @@ export const ToolkitRequestsPanel = memo(function ToolkitRequestsPanel({
                 value={reqModifierDraft}
                 onChange={(e) => setReqModifierDraft(e.target.value)}
                 onBlur={() => setReqModifierDraft(String(parsedReqModifier))}
-                aria-label="Modificatore dadi prova"
+                aria-describedby="toolkit-req-modifier-hint"
                 className="font-mono-num w-14 rounded-lg border border-[var(--pr-border-strong)] bg-[var(--pr-surface)] px-2 py-1 text-xs text-[var(--pr-text)]"
               />
             </label>
+            <span id="toolkit-req-modifier-hint" className="sr-only">
+              Modificatore dadi prova
+            </span>
 
             <label className="inline-flex min-h-6 cursor-pointer items-center gap-1.5 text-[11px] text-[var(--pr-text)]">
               <input
