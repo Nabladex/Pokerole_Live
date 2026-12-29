@@ -15,6 +15,7 @@ import {
 } from './arenaIntentPolicy';
 import {
   CLEAR_ALL_SCREENS_MOVE_IDS,
+  CLEAR_DEFENDER_SCREENS_MOVE_IDS,
   PLAYER_COMBAT_MASTER_ONLY_ERROR,
   PLAYER_COMBAT_OWNERSHIP_ONLY_ERROR,
   areEntryAbilityPromptsAllowedForPlayerInRoomDoc,
@@ -39,6 +40,10 @@ import {
   validatePlayerLiveBattlePatchIntent,
   type PlayerCombatValidationContext,
 } from './combatValidation';
+import {
+  applyCombatHitResolutionInRoomDoc,
+  resolveCombatHitResolutionState,
+} from './combat';
 import {
   createEmptyLiveBattle,
   type RoomDocument,
@@ -1319,6 +1324,113 @@ describe('combatValidation.ts direct unit tests', () => {
         ok: false,
         errorMessage: PLAYER_COMBAT_OWNERSHIP_ONLY_ERROR,
       });
+    });
+
+    it('authorizes clearDefenderScreens, pulizie, glitturbine, ferrorullo, vortighiaccio, and fintoattacco and clears only defender screens on clearDefenderScreens', () => {
+      for (const moveId of ['breccia', 'psicozanna', 'brick-break', 'psychic-fangs']) {
+        expect(CLEAR_DEFENDER_SCREENS_MOVE_IDS.has(moveId)).toBe(true);
+        const room = makeActiveRoom();
+        room.liveBattle.selectedMoveId = moveId;
+        const res = sanitizePlayerCombatHitPayload(makeCtx(room, 'player-1'), {
+          postMoveEffects: { clearDefenderScreens: true },
+        });
+        expect(res.ok, `${moveId} clearDefenderScreens`).toBe(true);
+        if (res.ok) {
+          expect(res.payload.postMoveEffects?.clearDefenderScreens).toBe(true);
+        }
+      }
+
+      const rejectedRoom = makeActiveRoom();
+      rejectedRoom.liveBattle.selectedMoveId = 'azione';
+      expect(
+        sanitizePlayerCombatHitPayload(makeCtx(rejectedRoom, 'player-1'), {
+          postMoveEffects: { clearDefenderScreens: true },
+        }),
+      ).toEqual({ ok: false, errorMessage: PLAYER_COMBAT_MASTER_ONLY_ERROR });
+
+      const moveFlagChecks: Array<{
+        moveId: string;
+        postMoveEffects: Record<string, boolean>;
+      }> = [
+        {
+          moveId: 'glitturbine',
+          postMoveEffects: {
+            clearAttackerHazards: true,
+            clearTerrain: true,
+            clearAttackerTrapped: true,
+            clearAttackerLeechSeed: true,
+          },
+        },
+        {
+          moveId: 'pulizie',
+          postMoveEffects: {
+            clearAllHazards: true,
+            clearAllSubstitutes: true,
+          },
+        },
+        {
+          moveId: 'ferrorullo',
+          postMoveEffects: { clearTerrain: true },
+        },
+        {
+          moveId: 'vortighiaccio',
+          postMoveEffects: {
+            clearTerrain: true,
+            clearAllHazards: true,
+            clearAllScreens: true,
+          },
+        },
+        {
+          moveId: 'fintoattacco',
+          postMoveEffects: { clearDefenderShield: true },
+        },
+      ];
+
+      for (const item of moveFlagChecks) {
+        const room = makeActiveRoom();
+        room.liveBattle.selectedMoveId = item.moveId;
+        const res = sanitizePlayerCombatHitPayload(makeCtx(room, 'player-1'), {
+          postMoveEffects: item.postMoveEffects,
+        });
+        expect(res.ok, `${item.moveId} postMoveEffects`).toBe(true);
+      }
+
+      const room = makeActiveRoom();
+      const baseBattlefield = {
+        ...room.arena.battlefield!,
+        attackerScreens: ['reflect' as const],
+        defenderScreens: ['light-screen' as const],
+        screenRoundsLeft: {
+          attacker: { reflect: 3 },
+          defender: { 'light-screen': 4 },
+        },
+      };
+      const resolved = resolveCombatHitResolutionState({
+        arena: { ...room.arena, battlefield: baseBattlefield },
+        weather: 'none',
+        payload: {
+          attackerSide: 'attacker',
+          postMoveEffects: { clearDefenderScreens: true },
+        },
+      });
+      expect(resolved.nextArena.battlefield?.attackerScreens).toEqual(['reflect']);
+      expect(resolved.nextArena.battlefield?.defenderScreens).toEqual([]);
+      expect(resolved.nextArena.battlefield?.screenRoundsLeft?.attacker).toEqual({
+        reflect: 3,
+      });
+      expect(resolved.nextArena.battlefield?.screenRoundsLeft?.defender).toEqual({});
+
+      const roomWithShield = makeActiveRoom();
+      roomWithShield.liveBattle.shieldActive = true;
+      const feintRoomRes = applyCombatHitResolutionInRoomDoc(
+        roomWithShield,
+        {
+          postMoveEffects: { clearDefenderShield: true },
+        },
+        'patch-feint-1',
+        123456,
+      );
+      expect(feintRoomRes.firestoreFields['liveBattle.shieldActive']).toBe(false);
     });
   });
 });

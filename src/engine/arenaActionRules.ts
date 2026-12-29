@@ -11,6 +11,7 @@ import type {
   WeatherId,
 } from '../types/rules';
 import {
+  checkOutOfRangeIntangibility,
   detectMoveTwoTurn,
   rollAccuracy,
   spendMoveWillPoint,
@@ -505,7 +506,9 @@ export interface ShieldReactionInput {
   defender: PokemonInstance;
   defenderSpecies: PokemonSpecies;
   shieldMove: MoveData;
-  incomingMove?: Pick<MoveData, 'reaction' | 'lateReaction'>;
+  incomingMove?: Partial<
+    Pick<MoveData, 'id' | 'nameIt' | 'neverMiss' | 'reaction' | 'lateReaction'>
+  >;
   attacker?: PokemonInstance;
   actionNumber: number;
   defenseMode: DefenseRuleMode;
@@ -534,6 +537,71 @@ export interface ShieldReactionResult {
   softWarningIt?: string;
   willNoteIt?: string;
   summaryText: string;
+}
+
+export interface VulnerabilityReactionGuardInput {
+  defender: Pick<PokemonInstance, 'nickname' | 'outOfRange'> &
+    Partial<Pick<PokemonInstance, 'abilityId' | 'volatileAbilityId'>>;
+  incomingMove?: Partial<Pick<MoveData, 'id' | 'nameIt' | 'neverMiss'>> | null;
+  attacker?: Pick<PokemonInstance, 'abilityId' | 'volatileAbilityId'> | null;
+  reactionLabelIt: string;
+  masterOverride?: boolean;
+}
+
+export interface VulnerabilityReactionGuardResult {
+  allowed: boolean;
+  isVulnerableHit: boolean;
+  softWarningIt?: string;
+}
+
+/**
+ * Corebook v3.0 ITA [p. 87]:
+ * Shared Vulnerability reaction guard for shield and non-shield reaction moves.
+ * Blocks reactions when `checkOutOfRangeIntangibility` returns `isVulnerableHit: true`,
+ * unless `masterOverride` is enabled (in which case it emits a soft override warning).
+ */
+export function checkVulnerabilityReactionGuard(
+  input: VulnerabilityReactionGuardInput,
+): VulnerabilityReactionGuardResult {
+  const {
+    defender,
+    incomingMove,
+    attacker,
+    reactionLabelIt,
+    masterOverride = false,
+  } = input;
+
+  if (!defender.outOfRange || !incomingMove || (!incomingMove.id && !incomingMove.nameIt)) {
+    return { allowed: true, isVulnerableHit: false };
+  }
+
+  const normalizedMove: Pick<MoveData, 'id' | 'nameIt' | 'neverMiss'> = {
+    id: incomingMove.id ?? '',
+    nameIt: incomingMove.nameIt ?? incomingMove.id ?? '',
+    neverMiss: incomingMove.neverMiss,
+  };
+
+  const oorCheck = checkOutOfRangeIntangibility(defender, normalizedMove, {
+    attacker: attacker ?? undefined,
+  });
+
+  if (!oorCheck.isVulnerableHit) {
+    return { allowed: true, isVulnerableHit: false };
+  }
+
+  if (!masterOverride) {
+    return {
+      allowed: false,
+      isVulnerableHit: true,
+      softWarningIt: `⚠️ ${defender.nickname} è Vulnerabile (${normalizedMove.nameIt} contro ${defender.outOfRange.moveNameIt}): ${reactionLabelIt} bloccata da Vulnerabilità [p. 87] (Override Master disponibile).`,
+    };
+  }
+
+  return {
+    allowed: true,
+    isVulnerableHit: true,
+    softWarningIt: `⚠️ Override Master: ${defender.nickname} usa ${reactionLabelIt} nonostante Vulnerabilità [p. 87].`,
+  };
 }
 
 export function resolveShieldReaction(
@@ -565,6 +633,34 @@ export function resolveShieldReaction(
     Math.floor(defender.consecutiveShieldRounds ?? 0),
   );
   const consecutivePenalty = prevStreak * SHIELD_CONSECUTIVE_LOW_ACCURACY_STEP;
+
+  // Corebook v3.0 ITA [p. 87]: un Pokémon Vulnerabile non può usare Mosse Scudo / Reazioni (salvo Override Master)
+  const vulnGuard = checkVulnerabilityReactionGuard({
+    defender,
+    incomingMove,
+    attacker,
+    reactionLabelIt: shieldMove.nameIt,
+    masterOverride,
+  });
+  if (!vulnGuard.allowed) {
+    const warning =
+      vulnGuard.softWarningIt ??
+      `⚠️ ${defender.nickname} è Vulnerabile e non può usare ${shieldMove.nameIt} [p. 87].`;
+    return {
+      allowed: false,
+      succeeded: false,
+      shieldActive: false,
+      negatesAdditionalEffects: false,
+      damageReduction: 0,
+      consecutivePenalty,
+      accuracyResult: null,
+      willSpent: false,
+      updatedDefender: defender,
+      softWarningIt: warning,
+      summaryText: warning,
+    };
+  }
+  const overrideVulnerabilityWarning = vulnGuard.softWarningIt;
 
   // Corebook v3.0 ITA [p. 89, p. 91]: un Pokémon che sta Tentennando non può usare Reazioni (salvo Override Master)
   if (defender.flinched && !masterOverride) {
@@ -678,6 +774,7 @@ export function resolveShieldReaction(
     succeeded && doesShieldMoveNegateAdditionalEffects(shieldMove, incomingMove);
 
   const warningParts = [
+    overrideVulnerabilityWarning,
     overrideFlinchWarning,
     overrideDuplicateWarning,
     willRes.softWarningIt,

@@ -1529,7 +1529,8 @@ describe('15 dynamic damage-dice moves across all 8 Corebook v3.0 ITA categories
     expect(withoutScreen.dynamicBonusDice).toBeUndefined();
 
     const post = resolvePostMoveEffects({ move: breccia, damageDealt: 2, attacker: baseAttacker, defender: baseDefender });
-    expect(post.clearAllScreens).toBe(true);
+    expect(post.clearDefenderScreens).toBe(true);
+    expect(post.clearAllScreens).toBeUndefined();
   });
 
   it('First action of round: beccoshock [p. 475] and branchiomorso [p. 460] add +2 dice only when actionNumber === 1', () => {
@@ -1582,6 +1583,100 @@ describe('15 dynamic damage-dice moves across all 8 Corebook v3.0 ITA categories
         TYPE_CHART,
       ).dynamicBonusDice,
     ).toBe(8);
+  });
+
+  it('registers all 9 barrier-bypass moves with exact shield/screen/cover/substitute flags', () => {
+    const cases: Array<{
+      id: string;
+      shields: boolean;
+      screens: boolean;
+      cover: boolean;
+      substitute: boolean;
+    }> = [
+      { id: 'urtodimensionale', shields: true, screens: true, cover: false, substitute: false },
+      { id: 'spettrotuffo', shields: true, screens: true, cover: true, substitute: false },
+      { id: 'taglio-poderoso', shields: true, screens: true, cover: false, substitute: false },
+      { id: 'ipertrapano', shields: true, screens: false, cover: false, substitute: false },
+      { id: 'astrocarica', shields: true, screens: true, cover: false, substitute: false },
+      { id: 'raggio-dombra', shields: true, screens: true, cover: false, substitute: false },
+      { id: 'raggio-d-ombra', shields: true, screens: true, cover: false, substitute: false },
+      { id: 'desiderio-fatale', shields: true, screens: true, cover: true, substitute: true },
+      { id: 'divinazione', shields: true, screens: true, cover: true, substitute: true },
+      { id: 'fintoattacco', shields: true, screens: false, cover: false, substitute: false },
+    ];
+
+    for (const c of cases) {
+      const m = mkMove({ id: c.id, nameIt: c.id, type: 'Normal', category: 'Physical', power: 3 });
+      expect(doesMoveBypassShields(m), `${c.id} shields`).toBe(c.shields);
+      expect(doesMoveBypassScreens(m), `${c.id} screens`).toBe(c.screens);
+      expect(doesMoveBypassCover(m), `${c.id} cover`).toBe(c.cover);
+      expect(doesMoveBypassSubstitute(m), `${c.id} substitute`).toBe(c.substitute);
+    }
+
+    const feintPost = resolvePostMoveEffects({
+      move: mkMove({ id: 'fintoattacco', nameIt: 'Fintoattacco', type: 'Normal', category: 'Physical', power: 1 }),
+      damageDealt: 1,
+      attacker: baseAttacker,
+      defender: baseDefender,
+    });
+    expect(feintPost.clearDefenderShield).toBe(true);
+  });
+
+  it('clears only defender screens for breccia and psicozanna while scacciabruma clears both sides', () => {
+    const psicozanna = mkMove({ id: 'psicozanna', nameIt: 'Psicozanna', type: 'Psychic', category: 'Physical', power: 3 });
+    const scacciabruma = mkMove({ id: 'scacciabruma', nameIt: 'Scacciabruma', type: 'Flying', category: 'Support', power: 0, target: 'battlefield' });
+
+    const psicoPost = resolvePostMoveEffects({ move: psicozanna, damageDealt: 2, attacker: baseAttacker, defender: baseDefender });
+    expect(psicoPost.clearDefenderScreens).toBe(true);
+    expect(psicoPost.clearAllScreens).toBeUndefined();
+
+    const defogPost = resolvePostMoveEffects({ move: scacciabruma, damageDealt: 0, attacker: baseAttacker, defender: baseDefender });
+    expect(defogPost.clearAllScreens).toBe(true);
+    expect(defogPost.clearAllHazards).toBe(true);
+    expect(defogPost.clearTerrain).toBe(true);
+  });
+
+  it('executes Corebook v3.0 ITA post-move clear effects for glitturbine, pulizie, ferrorullo, and vortighiaccio', () => {
+    const glitturbine = mkMove({ id: 'glitturbine', nameIt: 'Glitturbine', type: 'Poison', category: 'Physical', power: 2 });
+    const glitPost = resolvePostMoveEffects({ move: glitturbine, damageDealt: 2, attacker: baseAttacker, defender: baseDefender });
+    expect(glitPost.clearAttackerHazards).toBe(true);
+    expect(glitPost.clearTerrain).toBe(true);
+    expect(glitPost.clearAttackerTrapped).toBe(true);
+    expect(glitPost.clearAttackerLeechSeed).toBe(true);
+
+    const pulizie = mkMove({ id: 'pulizie', nameIt: 'Pulizie', type: 'Normal', category: 'Support', power: 0, target: 'battlefield' });
+    const puliziePost = resolvePostMoveEffects({ move: pulizie, damageDealt: 0, attacker: baseAttacker, defender: baseDefender });
+    expect(puliziePost.clearAllHazards).toBe(true);
+    expect(puliziePost.clearAllSubstitutes).toBe(true);
+
+    const ferrorullo = mkMove({ id: 'ferrorullo', nameIt: 'Ferrorullo', type: 'Steel', category: 'Physical', power: 5 });
+    const noTerrainPool = calculateDamagePool(
+      { attacker: baseAttacker, attackerSpecies: fireSpecies, defender: baseDefender, defenderSpecies: fireSpecies, move: ferrorullo, defenseMode: 'videogame', terrain: 'none' },
+      TYPE_CHART,
+    );
+    expect(noTerrainPool.fixedDamage).toBe(0);
+    expect(noTerrainPool.warningIt).toContain('[p. 457]');
+    const noTerrainPost = resolvePostMoveEffects({ move: ferrorullo, damageDealt: 0, attacker: baseAttacker, defender: baseDefender, terrain: 'none' });
+    expect(noTerrainPost.clearTerrain).toBeUndefined();
+    expect(noTerrainPost.warningIt).toContain('[p. 457]');
+
+    const overridePool = calculateDamagePool(
+      { attacker: baseAttacker, attackerSpecies: fireSpecies, defender: baseDefender, defenderSpecies: fireSpecies, move: ferrorullo, defenseMode: 'videogame', terrain: 'none', masterOverride: true },
+      TYPE_CHART,
+    );
+    expect(overridePool.fixedDamage).toBeUndefined();
+    expect(overridePool.warningIt).toContain('Override Master');
+    const overridePost = resolvePostMoveEffects({ move: ferrorullo, damageDealt: 2, attacker: baseAttacker, defender: baseDefender, terrain: 'none', masterOverride: true });
+    expect(overridePost.clearTerrain).toBe(true);
+
+    const activeTerrainPost = resolvePostMoveEffects({ move: ferrorullo, damageDealt: 2, attacker: baseAttacker, defender: baseDefender, terrain: 'grassy' });
+    expect(activeTerrainPost.clearTerrain).toBe(true);
+
+    const vortighiaccio = mkMove({ id: 'vortighiaccio', nameIt: 'Vortighiaccio', type: 'Ice', category: 'Physical', power: 3 });
+    const vortiPost = resolvePostMoveEffects({ move: vortighiaccio, damageDealt: 2, attacker: baseAttacker, defender: baseDefender, terrain: 'electric' });
+    expect(vortiPost.clearTerrain).toBe(true);
+    expect(vortiPost.clearAllHazards).toBe(true);
+    expect(vortiPost.clearAllScreens).toBe(true);
   });
 });
 

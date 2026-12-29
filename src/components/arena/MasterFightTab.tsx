@@ -41,7 +41,6 @@ import {
   normalizeTrainer,
   resolveFreezeIceBlockDamage,
   resolveMultiHitAttack,
-  resolvePokemonFieldContext,
   resolvePostMoveEffects,
   revertMegaEvolution,
   rollDamage,
@@ -168,39 +167,6 @@ export function MultiHitTwoTurnButton({
                           (pokemon): pokemon is PokemonInstance =>
                             Boolean(pokemon),
                         );
-                  const attackerEffectiveAbility = getEffectiveAbilityId(
-                    attacker,
-                    resolvePokemonFieldContext({
-                      subject: attacker,
-                      weather: activeWeather,
-                      activePokemon: resolvedActivePokemon,
-                      itemsMap: data.itemsMap,
-                    }).fieldContext,
-                  );
-                  if (defender.outOfRange) {
-                    const oorCheck = checkOutOfRangeIntangibility(
-                      defender,
-                      selectedMove,
-                      { attackerAbilityId: attackerEffectiveAbility },
-                    );
-                    if (!oorCheck.canHit && !overrideOutOfRange) {
-                      logCombatEvent(
-                        'attack',
-                        `🕳️ ${
-                          oorCheck.reasonIt ??
-                          `${defender.nickname} è Fuori Tiro (${defender.outOfRange.moveNameIt}): Multi-Colpo ${selectedMove.nameIt} manca il bersaglio!`
-                        }`,
-                      );
-                      incrementCombatantActions(attackerRefId, 'attacker', 1);
-                      return;
-                    }
-                    if (oorCheck.isVulnerableHit) {
-                      logCombatEvent(
-                        'attack',
-                        `⚠️ Vulnerabilità! ${defender.nickname} (${defender.outOfRange.moveNameIt}) è vulnerabile a ${selectedMove.nameIt}: nessuna Reazione, ignora Ripari e Schermi, +2 Danni Extra.`,
-                      );
-                    }
-                  }
                   const defenderShieldReduction = effectiveShieldActive
                     ? getDefenderShieldReduction(defender, data.movesMap)
                     : 0;
@@ -224,6 +190,7 @@ export function MultiHitTwoTurnButton({
                       }),
                       activePokemon: resolvedActivePokemon,
                       itemsMap: data.itemsMap,
+                      masterOverride: overrideOutOfRange,
                     },
                     {
                       attacker,
@@ -247,10 +214,32 @@ export function MultiHitTwoTurnButton({
                       envChallenge: activeBattlefield.envChallenge,
                       activePokemon: resolvedActivePokemon,
                       itemsMap: data.itemsMap,
+                      masterOverride: overrideOutOfRange,
                     },
                     maxHits,
                     data.typeChart,
                   );
+                  if (res.blockedByOutOfRange) {
+                    logCombatEvent(
+                      'attack',
+                      `🕳️ ${
+                        res.outOfRangeReasonIt ??
+                        `${defender.nickname} è Fuori Tiro: Multi-Colpo ${selectedMove.nameIt} manca il bersaglio!`
+                      }`,
+                    );
+                    incrementCombatantActions(
+                      attackerRefId,
+                      'attacker',
+                      res.hitsAttempted,
+                    );
+                    return;
+                  }
+                  if (res.isVulnerableHit && defender.outOfRange) {
+                    logCombatEvent(
+                      'attack',
+                      `⚠️ Vulnerabilità! ${defender.nickname} (${defender.outOfRange.moveNameIt}) è vulnerabile a ${selectedMove.nameIt}: nessuna Reazione, ignora Scudi, Ripari e Schermi, +2 Danni Extra [p. 87].`,
+                    );
+                  }
                   if (
                     res.hitsLanded > 0 &&
                     shouldConsumeTeraFirstMove({
@@ -300,19 +289,16 @@ export function MultiHitTwoTurnButton({
                   );
 
                   if (selectedMove.costsWillPoint) {
-                    if (nextAttacker.currentWill > 0) {
-                      nextAttacker = {
-                        ...nextAttacker,
-                        currentWill: nextAttacker.currentWill - 1,
-                      };
+                    if (res.willSpent) {
                       attackerChanged = true;
                       extraNotes.push(
-                        `${nextAttacker.nickname} −1 PV (${selectedMove.nameIt})`,
+                        res.willNoteIt ??
+                          `${nextAttacker.nickname} −1 PV (${selectedMove.nameIt})`,
                       );
-                    } else {
-                      extraNotes.push(
-                        `⚠️ ${nextAttacker.nickname} ha 0 PV per ${selectedMove.nameIt}`,
-                      );
+                    } else if (res.willWarningIt) {
+                      extraNotes.push(res.willWarningIt);
+                    } else if (res.willNoteIt) {
+                      extraNotes.push(res.willNoteIt);
                     }
                   }
 
@@ -510,6 +496,37 @@ export function MultiHitTwoTurnButton({
                         bfPatch.attackerScreens = [];
                         bfPatch.defenderScreens = [];
                         bfPatch.screenRoundsLeft = { attacker: {}, defender: {} };
+                      } else if (postRes.clearDefenderScreens) {
+                        bfPatch.defenderScreens = [];
+                        bfPatch.screenRoundsLeft = {
+                          attacker: {
+                            ...(activeBattlefield.screenRoundsLeft?.attacker ?? {}),
+                          },
+                          defender: {},
+                        };
+                      }
+                      if (postRes.clearAllSubstitutes) {
+                        if ((nextAttacker.substituteHp ?? 0) > 0) {
+                          const clearedAtk: PokemonInstance = { ...nextAttacker };
+                          delete clearedAtk.substituteHp;
+                          nextAttacker = clearedAtk;
+                          attackerChanged = true;
+                        }
+                        if ((nextDefender.substituteHp ?? 0) > 0) {
+                          const clearedDef: PokemonInstance = { ...nextDefender };
+                          delete clearedDef.substituteHp;
+                          nextDefender = clearedDef;
+                          defenderChanged = true;
+                        }
+                      }
+                      if (postRes.clearDefenderShield) {
+                        (
+                          ctx as {
+                            patchLiveBattle?: (patch: {
+                              shieldActive?: boolean;
+                            }) => void;
+                          }
+                        ).patchLiveBattle?.({ shieldActive: false });
                       }
                       if (
                         postRes.addAttackerScreen &&

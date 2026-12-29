@@ -34,6 +34,7 @@ import {
 } from '../../engine';
 import {
   SHIELD_NEGATES_EFFECTS_SUMMARY_MARKER,
+  checkVulnerabilityReactionGuard,
   doesShieldMoveNegateAdditionalEffects,
   resolveShieldReaction,
   resolveWillPointOnAccuracy,
@@ -1069,6 +1070,27 @@ export function useArenaReactionsAndSwitch({
           },
         };
       } else {
+        let vulnerabilityOverrideNote = '';
+        if (targetMon) {
+          const vulnGuard = checkVulnerabilityReactionGuard({
+            defender: targetMon,
+            incomingMove: moveObj ?? undefined,
+            attacker: atkMon ?? undefined,
+            reactionLabelIt: reactionMoveName,
+            masterOverride: options?.masterOverride,
+          });
+          if (!vulnGuard.allowed) {
+            logCombatEvent(
+              'reaction',
+              vulnGuard.softWarningIt ??
+                `⚠️ ${targetMon.nickname} è Vulnerabile e non può usare ${reactionMoveName} [p. 87].`,
+            );
+            return;
+          }
+          if (vulnGuard.softWarningIt) {
+            vulnerabilityOverrideNote = ` • ${vulnGuard.softWarningIt}`;
+          }
+        }
         let flinchOverrideNote = '';
         if (targetMon?.flinched) {
           if (!options?.masterOverride) {
@@ -1139,7 +1161,7 @@ export function useArenaReactionsAndSwitch({
           reduction > 0
             ? t('arena.reactions.damageReductionParen', { reduction })
             : ''
-        }${immuneNote}${flinchOverrideNote}${
+        }${immuneNote}${vulnerabilityOverrideNote}${flinchOverrideNote}${
           willNotes.length > 0 ? ` • ${willNotes.join(' • ')}` : ''
         }`;
         payload = {
@@ -2478,6 +2500,24 @@ export function useArenaReactionsAndSwitch({
       return text;
     }
 
+    const vulnGuard = checkVulnerabilityReactionGuard({
+      defender,
+      incomingMove: selectedMove ?? undefined,
+      attacker: attacker ?? undefined,
+      reactionLabelIt: rmLocalizedName,
+      masterOverride: options?.masterOverride,
+    });
+    if (!vulnGuard.allowed) {
+      const warnText =
+        vulnGuard.softWarningIt ??
+        `⚠️ ${defender.nickname} è Vulnerabile e non può usare ${rmLocalizedName} [p. 87].`;
+      logCombatEvent('reaction', warnText);
+      return warnText;
+    }
+    const vulnerabilityOverrideNote = vulnGuard.softWarningIt
+      ? ` • ${vulnGuard.softWarningIt}`
+      : '';
+
     if (defender.flinched && !options?.masterOverride) {
       const warnText = t('arena.reactions.flinchBlockedMove', {
         name: defender.nickname,
@@ -2552,7 +2592,7 @@ export function useArenaReactionsAndSwitch({
             reduction: rm.shieldReduction ?? 3,
           })
         : ''
-    }${immuneNote}${willNotes.length > 0 ? ` • ${willNotes.join(' • ')}` : ''}`;
+    }${immuneNote}${vulnerabilityOverrideNote}${willNotes.length > 0 ? ` • ${willNotes.join(' • ')}` : ''}`;
     const text = `${t('arena.reactions.defenderUsesReactionLog', {
       name: defender.nickname,
       move: rmLocalizedName,

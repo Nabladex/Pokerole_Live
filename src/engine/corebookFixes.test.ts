@@ -7,6 +7,7 @@ import {
   applyItemToPokemon,
   applyPokemonCenterHeal,
   calculateDerivedStats,
+  checkOutOfRangeIntangibility,
   compareSkillCheckResults,
   createPokemonFromSpecies,
   executeManualNewDayTick,
@@ -20,6 +21,10 @@ import {
   runTrainingSession,
   skillCheckResultToOpposedContender,
 } from './index';
+import {
+  checkVulnerabilityReactionGuard,
+  resolveShieldReaction,
+} from './arenaActionRules';
 import { resolveTargetSecondaryEffects } from './combatEffects';
 import { evaluateMultiTargetBatchPlan } from './multiBattle';
 import type {
@@ -1189,6 +1194,274 @@ describe('Corebook v3.0 multi-hit, multi-target, and stat resolution fixes', () 
       summary.updatedAttacker!.statuses.some((s) => s.id === 'paralysis'),
     ).toBe(true);
     expect((summary.contactStatusLogs ?? []).length).toBeGreaterThan(0);
+  });
+
+  it('ignores shieldReduction on Vulnerable hits in rollDamage and blocks shield/non-shield reactions unless masterOverride is active [p. 87]', () => {
+    const atkSp = speciesMap.charizard ?? Object.values(speciesMap)[0];
+    const defSp = speciesMap.blastoise ?? Object.values(speciesMap)[1] ?? atkSp;
+    const earthquake: MoveData = movesMap['terremoto'] ?? {
+      id: 'terremoto',
+      name: 'Earthquake',
+      nameIt: 'Terremoto',
+      type: 'Ground',
+      category: 'Physical',
+      power: 4,
+      accuracyAttributes: ['dexterity'],
+      accuracySkills: ['brawl'],
+      damageAttributes: ['strength'],
+      target: 'allFoes',
+      effectIt: '',
+      flavorIt: '',
+    };
+    const protect: MoveData = movesMap['protezione'] ?? {
+      id: 'protezione',
+      name: 'Protect',
+      nameIt: 'Protezione',
+      type: 'Normal',
+      category: 'Support',
+      power: 0,
+      accuracyAttributes: ['vitality'],
+      accuracySkills: ['evasion'],
+      target: 'self',
+      isShield: true,
+      shieldReduction: 3,
+      effectIt: '',
+      flavorIt: '',
+    };
+
+    const baseAtk = createPokemonFromSpecies(atkSp, 'standard', movesMap);
+    const baseDef = createPokemonFromSpecies(defSp, 'standard', movesMap);
+    const attacker: PokemonInstance = {
+      ...baseAtk,
+      instanceId: 'atk-vuln',
+      attributes: { ...baseAtk.attributes, strength: 4, dexterity: 4 },
+    };
+    const undergroundDefender: PokemonInstance = {
+      ...baseDef,
+      instanceId: 'def-vuln',
+      attributes: { ...baseDef.attributes, vitality: 2, insight: 2 },
+      outOfRange: {
+        zone: 'underground',
+        moveId: 'fossa',
+        moveNameIt: 'Fossa',
+        startedRound: 1,
+      },
+    };
+
+    const alwaysSuccessRng = () => 0.99;
+    const vulnDmg = rollDamage(
+      {
+        attacker,
+        attackerSpecies: atkSp,
+        defender: undergroundDefender,
+        defenderSpecies: defSp,
+        move: earthquake,
+        defenseMode: 'videogame',
+        shieldReduction: 3,
+      },
+      realTypeChart,
+      alwaysSuccessRng,
+    );
+    const overrideDmg = rollDamage(
+      {
+        attacker,
+        attackerSpecies: atkSp,
+        defender: undergroundDefender,
+        defenderSpecies: defSp,
+        move: earthquake,
+        defenseMode: 'videogame',
+        shieldReduction: 3,
+        masterOverride: true,
+      },
+      realTypeChart,
+      alwaysSuccessRng,
+    );
+    // Without masterOverride: +2 Vulnerability extra damage and 0 shieldReduction;
+    // with masterOverride: no +2 extra damage and -3 shieldReduction => 5 damage difference.
+    expect(vulnDmg.finalDamage).toBe(overrideDmg.finalDamage + 5);
+
+    const blockedShield = resolveShieldReaction({
+      defender: undergroundDefender,
+      defenderSpecies: defSp,
+      shieldMove: protect,
+      incomingMove: earthquake,
+      attacker,
+      actionNumber: 1,
+      defenseMode: 'videogame',
+      rng: alwaysSuccessRng,
+    });
+    expect(blockedShield.allowed).toBe(false);
+    expect(blockedShield.softWarningIt).toContain('[p. 87]');
+
+    const overriddenShield = resolveShieldReaction({
+      defender: undergroundDefender,
+      defenderSpecies: defSp,
+      shieldMove: protect,
+      incomingMove: earthquake,
+      attacker,
+      actionNumber: 1,
+      defenseMode: 'videogame',
+      masterOverride: true,
+      rng: alwaysSuccessRng,
+    });
+    expect(overriddenShield.allowed).toBe(true);
+    expect(overriddenShield.softWarningIt).toContain('Override Master');
+
+    const blockedNonShield = checkVulnerabilityReactionGuard({
+      defender: undergroundDefender,
+      incomingMove: earthquake,
+      attacker,
+      reactionLabelIt: 'Attacco Rapido',
+    });
+    expect(blockedNonShield.allowed).toBe(false);
+    expect(blockedNonShield.isVulnerableHit).toBe(true);
+    expect(blockedNonShield.softWarningIt).toContain('[p. 87]');
+
+    const allowedNonShieldOverride = checkVulnerabilityReactionGuard({
+      defender: undergroundDefender,
+      incomingMove: earthquake,
+      attacker,
+      reactionLabelIt: 'Attacco Rapido',
+      masterOverride: true,
+    });
+    expect(allowedNonShieldOverride.allowed).toBe(true);
+    expect(allowedNonShieldOverride.softWarningIt).toContain('Override Master');
+  });
+
+  it('enforces Fuori Tiro before rolling and deducts Will Point only when hitsLanded > 0 in resolveMultiHitAttack [p. 82, 84]', () => {
+    const atkSp = speciesMap.charizard ?? Object.values(speciesMap)[0];
+    const defSp = speciesMap.blastoise ?? Object.values(speciesMap)[1] ?? atkSp;
+    const multiWillMove: MoveData = {
+      id: 'test-multi-will',
+      name: 'Multi Will',
+      nameIt: 'Multi Volontà',
+      type: 'Normal',
+      category: 'Physical',
+      power: 2,
+      accuracyAttributes: ['dexterity'],
+      accuracySkills: ['brawl'],
+      damageAttributes: ['strength'],
+      target: 'single',
+      costsWillPoint: true,
+      lowAccuracy: 0,
+      effectIt: 'Azione Multipla.',
+      flavorIt: '',
+    };
+    const baseAtk = createPokemonFromSpecies(atkSp, 'standard', movesMap);
+    const baseDef = createPokemonFromSpecies(defSp, 'standard', movesMap);
+    const attacker: PokemonInstance = {
+      ...baseAtk,
+      instanceId: 'atk-multi',
+      currentWill: 3,
+      attributes: { ...baseAtk.attributes, strength: 4, dexterity: 4 },
+      skills: { ...baseAtk.skills, brawl: 2 },
+    };
+    const skyDefender: PokemonInstance = {
+      ...baseDef,
+      instanceId: 'def-sky',
+      outOfRange: { zone: 'sky', moveId: 'volo', moveNameIt: 'Volo', startedRound: 1 },
+    };
+    const normalDefender: PokemonInstance = {
+      ...baseDef,
+      instanceId: 'def-ground',
+    };
+
+    const blocked = resolveMultiHitAttack(
+      {
+        attacker,
+        attackerSpecies: atkSp,
+        defender: skyDefender,
+        move: multiWillMove,
+        actionNumber: 1,
+        defenseMode: 'videogame',
+      },
+      {
+        attacker,
+        attackerSpecies: atkSp,
+        defender: skyDefender,
+        defenderSpecies: defSp,
+        move: multiWillMove,
+        defenseMode: 'videogame',
+      },
+      3,
+      realTypeChart,
+      () => 0.99,
+    );
+    expect(blocked.blockedByOutOfRange).toBe(true);
+    expect(blocked.hitsLanded).toBe(0);
+    expect(blocked.willSpent).toBe(false);
+    expect(blocked.updatedAttacker?.currentWill).toBe(3);
+
+    const allMiss = resolveMultiHitAttack(
+      {
+        attacker,
+        attackerSpecies: atkSp,
+        defender: normalDefender,
+        move: multiWillMove,
+        actionNumber: 1,
+        defenseMode: 'videogame',
+      },
+      {
+        attacker,
+        attackerSpecies: atkSp,
+        defender: normalDefender,
+        defenderSpecies: defSp,
+        move: multiWillMove,
+        defenseMode: 'videogame',
+      },
+      3,
+      realTypeChart,
+      () => 0.01,
+    );
+    expect(allMiss.hitsLanded).toBe(0);
+    expect(allMiss.willSpent).toBe(false);
+    expect(allMiss.updatedAttacker?.currentWill).toBe(3);
+
+    const landed = resolveMultiHitAttack(
+      {
+        attacker,
+        attackerSpecies: atkSp,
+        defender: normalDefender,
+        move: multiWillMove,
+        actionNumber: 1,
+        defenseMode: 'videogame',
+      },
+      {
+        attacker,
+        attackerSpecies: atkSp,
+        defender: normalDefender,
+        defenderSpecies: defSp,
+        move: multiWillMove,
+        defenseMode: 'videogame',
+      },
+      3,
+      realTypeChart,
+      () => 0.99,
+    );
+    expect(landed.hitsLanded).toBeGreaterThan(0);
+    expect(landed.willSpent).toBe(true);
+    expect(landed.updatedAttacker?.currentWill).toBe(2);
+  });
+
+  it('allows primopulsar [p. 463] and spade-telluriche [p. 537] to hit Fuori Tiro targets without Vulnerability', () => {
+    const defSp = speciesMap.blastoise ?? Object.values(speciesMap)[0];
+    const baseDef = createPokemonFromSpecies(defSp, 'standard', movesMap);
+    const skyDefender: PokemonInstance = {
+      ...baseDef,
+      instanceId: 'def-oor',
+      outOfRange: { zone: 'sky', moveId: 'volo', moveNameIt: 'Volo', startedRound: 1 },
+    };
+
+    for (const move of [
+      movesMap['primopulsar'],
+      movesMap['spade-telluriche'],
+      { id: 'origin-pulse', nameIt: 'Primopulsar' },
+      { id: 'precipice-blades', nameIt: 'Spade Telluriche' },
+    ]) {
+      const check = checkOutOfRangeIntangibility(skyDefender, move);
+      expect(check.canHit, `${move.id} canHit`).toBe(true);
+      expect(check.isVulnerableHit, `${move.id} isVulnerableHit`).toBe(false);
+    }
   });
 });
 
