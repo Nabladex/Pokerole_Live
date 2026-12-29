@@ -26,12 +26,36 @@ const MULTI_FOE_EFFECT_RE =
   /tutti\s+i\s+nemici|bersagli[ao]?\s+tutti\s+gli\s+avversari/i;
 const ALLY_GROUP_EFFECT_RE =
   /tutti\s+gli\s+alleati|bersagli[ao]\s+(?:l['’]utilizzatore\s+e\s+)?(?:tutti\s+)?gli\s+alleati/i;
+const SINGLE_TARGET_PREFIX_RE =
+  /^(?:bersaglio\s+singolo|bersaglia\s+avversario\s+casuale)\b/i;
+
+const REPAIRED_SINGLE_TARGET_IDS = [
+  'tuono',
+  'tifone',
+  'solarraggio',
+  'lama-solare',
+  'palla-clima',
+  'idrovapore',
+  'slavina',
+  'elettroraggio',
+  'astrocarica',
+  'auraswoosh',
+  'ferrorullo',
+  'fragortempo',
+  'raggio-dombra',
+  'vortighiaccio',
+  'zona-buiabuia',
+  'baraonda',
+  'coro',
+  'nemesi',
+  'sferapolline',
+] as const;
 
 export interface MoveTargetMismatch {
   id: string;
   nameIt: string;
   actualTarget: MoveTarget;
-  expectedTarget: 'allFoes' | 'allies';
+  expectedTarget: 'single' | 'allFoes' | 'allies';
   effectPrefix: string;
 }
 
@@ -61,6 +85,16 @@ export function findMoveTargetMismatches(
           effectPrefix: effect.slice(0, 80),
         });
       }
+    } else if (SINGLE_TARGET_PREFIX_RE.test(effect.trim())) {
+      if (move.target !== 'single') {
+        mismatches.push({
+          id: move.id,
+          nameIt: move.nameIt,
+          actualTarget: move.target,
+          expectedTarget: 'single',
+          effectPrefix: effect.slice(0, 80),
+        });
+      }
     }
   }
   return mismatches;
@@ -77,9 +111,19 @@ describe('Move dataset target integrity guard (public/data/moves.json)', () => {
     }
   });
 
-  it('aligns every explicit Italian multi-foe and ally-group effectIt prefix with allFoes or allies', () => {
+  it('aligns every explicit Italian single-target, multi-foe, and ally-group effectIt prefix with its MoveTarget', () => {
     const mismatches = findMoveTargetMismatches(allMoves);
     expect(mismatches).toEqual([]);
+  });
+
+  it('pins all 19 repaired single-target attacks to target "single"', () => {
+    const byId = new Map(allMoves.map((move) => [move.id, move]));
+
+    for (const id of REPAIRED_SINGLE_TARGET_IDS) {
+      const move = byId.get(id);
+      expect(move, `Expected move ${id} to exist`).toBeDefined();
+      expect(move?.target, `${id} must target single`).toBe('single');
+    }
   });
 
   it('preserves expected allFoes and allies counts and key regression moves', () => {
@@ -113,7 +157,7 @@ describe('Move dataset target integrity guard (public/data/moves.json)', () => {
     }
   });
 
-  it('detects regressions if multi-foe or ally-group moves are reverted to single, self, ally, or battlefield', () => {
+  it('detects regressions if single-target, multi-foe, or ally-group moves are misclassified', () => {
     const sampleMoves: Pick<
       MoveData,
       'id' | 'nameIt' | 'target' | 'effectIt'
@@ -148,10 +192,31 @@ describe('Move dataset target integrity guard (public/data/moves.json)', () => {
         target: 'ally',
         effectIt: 'Bersaglia gli Alleati a Portata.',
       },
+      {
+        id: 'tuono',
+        nameIt: 'Tuono',
+        target: 'battlefield',
+        effectIt:
+          'Bersaglio Singolo. Bassa Precisione 2. Il Meteo Pioggia rende questa Mossa Inevitabile.',
+      },
+      {
+        id: 'baraonda',
+        nameIt: 'Baraonda',
+        target: 'battlefield',
+        effectIt:
+          'Bersaglia Avversario Casuale. Tipo Suono. Questo Effetto Bersaglia il Campo di Lotta.',
+      },
+      {
+        id: 'coro',
+        nameIt: 'Coro',
+        target: 'ally',
+        effectIt:
+          "Bersaglio Singolo. Tipo Suono. *Se l'Utilizzatore e un Alleato usano Coro.",
+      },
     ];
 
     const mismatches = findMoveTargetMismatches(sampleMoves);
-    expect(mismatches).toHaveLength(5);
+    expect(mismatches).toHaveLength(8);
     expect(
       mismatches.map((m) => [m.id, m.actualTarget, m.expectedTarget]),
     ).toEqual([
@@ -160,6 +225,9 @@ describe('Move dataset target integrity guard (public/data/moves.json)', () => {
       ['bruciatutto', 'single', 'allFoes'],
       ['aromaterapia', 'self', 'allies'],
       ['grido-del-drago', 'ally', 'allies'],
+      ['tuono', 'battlefield', 'single'],
+      ['baraonda', 'battlefield', 'single'],
+      ['coro', 'ally', 'single'],
     ]);
   });
 });
