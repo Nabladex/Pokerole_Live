@@ -14,8 +14,11 @@ import type {
   PokemonSpecies,
   PokemonType,
   RankId,
+  StatModifiers,
+  TerrainId,
   Trainer,
   TransformationKind,
+  WeatherId,
 } from '../types';
 
 export const TRANSFORMATION_LABELS_IT: Record<TransformationKind, string> = {
@@ -936,15 +939,21 @@ export function tickTransformationEndOfRound(
     };
     delete nextTransform.roundsRemaining;
     delete nextTransform.dynamaxHpBonus;
+    delete nextTransform.maxMoveUsedThisRound;
     return {
       updatedPokemon,
       transform: nextTransform,
       eventIt: `${pokemon.nickname} torna alle dimensioni normali (fine ${current.kind === 'gigamax' ? 'Gigamax' : 'Dynamax'}).`,
     };
   }
+  const nextTransform: ActiveTransformation = {
+    ...current,
+    roundsRemaining: nextRounds,
+  };
+  delete nextTransform.maxMoveUsedThisRound;
   return {
     updatedPokemon: pokemon,
-    transform: { ...current, roundsRemaining: nextRounds },
+    transform: nextTransform,
     eventIt: `${pokemon.nickname}: ${current.kind === 'gigamax' ? 'Gigamax' : 'Dynamax'} ancora attivo (${nextRounds} Round rimasti).`,
   };
 }
@@ -1943,16 +1952,287 @@ export function getGigamaxFormsForSpecies(
   return bucket ? [...bucket] : [];
 }
 
+export const DYNABARRIERA_REACTION_PRIORITY = 5;
+
+export interface MaxMoveEffectSpec {
+  nameIt: string;
+  type: PokemonType;
+  isBarrier: boolean;
+  isShield?: boolean;
+  reactionPriority?: number;
+  weather?: WeatherId;
+  terrain?: TerrainId;
+  allyStatChanges?: Partial<StatModifiers>;
+  targetStatChanges?: Partial<StatModifiers>;
+  requiresMasterRuling?: boolean;
+  masterRulingPromptIt?: string;
+  summaryIt: string;
+}
+
+/**
+ * Official Italian Pokérole Corebook v3.0 [p. 616]:
+ * All Support moves become Dynabarriera (Shield, Reaction 5), protecting the
+ * user from incoming attacks (including other Max Moves).
+ */
+export const DYNABARRIERA_EFFECT: Readonly<MaxMoveEffectSpec> = {
+  nameIt: 'Dynabarriera',
+  type: 'Normal',
+  isBarrier: true,
+  isShield: true,
+  reactionPriority: DYNABARRIERA_REACTION_PRIORITY,
+  summaryIt:
+    'Scudo, Reazione 5 [p. 616]: protegge l’utilizzatore dagli attacchi (anche da altre Mosse Max).',
+};
+
+/**
+ * Official Italian Pokérole Corebook v3.0 [p. 617-619] declarative Max Move
+ * secondary effect registry.
+ * Note: Dynatenebre [p. 619] is intentionally excluded from automated stat
+ * drops because the Corebook prose states Special -1 while the side icon states
+ * Sp. Defense -1; it emits a soft Master ruling prompt instead.
+ */
+export const MAX_MOVE_EFFECT_REGISTRY: Readonly<
+  Record<PokemonType, Readonly<MaxMoveEffectSpec>>
+> = {
+  Normal: {
+    nameIt: 'Dynattacco',
+    type: 'Normal',
+    isBarrier: false,
+    targetStatChanges: { dexterity: -1 },
+    summaryIt: 'Riduce di 1 la Destrezza del bersaglio [p. 617].',
+  },
+  Fire: {
+    nameIt: 'Dynafiammata',
+    type: 'Fire',
+    isBarrier: false,
+    weather: 'sunny',
+    summaryIt: 'Attiva il Meteo Soleggiato [p. 617].',
+  },
+  Water: {
+    nameIt: 'Dynaflusso',
+    type: 'Water',
+    isBarrier: false,
+    weather: 'rain',
+    summaryIt: 'Attiva il Meteo Pioggia [p. 617].',
+  },
+  Grass: {
+    nameIt: 'Dynaflora',
+    type: 'Grass',
+    isBarrier: false,
+    terrain: 'grassy',
+    summaryIt: 'Attiva Campo Erboso [p. 617].',
+  },
+  Electric: {
+    nameIt: 'Dynasaetta',
+    type: 'Electric',
+    isBarrier: false,
+    terrain: 'electric',
+    summaryIt: 'Attiva Campo Elettrico [p. 618].',
+  },
+  Ice: {
+    nameIt: 'Dynagelo',
+    type: 'Ice',
+    isBarrier: false,
+    weather: 'hail',
+    summaryIt: 'Attiva il Meteo Bufera [p. 618].',
+  },
+  Fight: {
+    nameIt: 'Dynapugno',
+    type: 'Fight',
+    isBarrier: false,
+    allyStatChanges: { strength: 1 },
+    summaryIt: 'Aumenta di 1 la Forza dell’utilizzatore e degli alleati [p. 618].',
+  },
+  Poison: {
+    nameIt: 'Dynacorrosione',
+    type: 'Poison',
+    isBarrier: false,
+    allyStatChanges: { special: 1 },
+    summaryIt:
+      'Aumenta di 1 lo Speciale dell’utilizzatore e degli alleati [p. 618].',
+  },
+  Ground: {
+    nameIt: 'Dynasisma',
+    type: 'Ground',
+    isBarrier: false,
+    allyStatChanges: { spDefense: 1 },
+    summaryIt:
+      'Aumenta di 1 la Difesa Speciale dell’utilizzatore e degli alleati [p. 618].',
+  },
+  Flying: {
+    nameIt: 'Dynajet',
+    type: 'Flying',
+    isBarrier: false,
+    allyStatChanges: { dexterity: 1 },
+    summaryIt:
+      'Aumenta di 1 la Destrezza dell’utilizzatore e degli alleati [p. 618].',
+  },
+  Psychic: {
+    nameIt: 'Dynapsiche',
+    type: 'Psychic',
+    isBarrier: false,
+    terrain: 'psychic',
+    summaryIt: 'Attiva Campo Psichico [p. 618].',
+  },
+  Bug: {
+    nameIt: 'Dynainsetto',
+    type: 'Bug',
+    isBarrier: false,
+    targetStatChanges: { special: -1 },
+    summaryIt: 'Riduce di 1 lo Speciale del bersaglio [p. 618].',
+  },
+  Rock: {
+    nameIt: 'Dynamacigno',
+    type: 'Rock',
+    isBarrier: false,
+    weather: 'sandstorm',
+    summaryIt: 'Attiva il Meteo Tempesta di Sabbia [p. 619].',
+  },
+  Ghost: {
+    nameIt: 'Dynavuoto',
+    type: 'Ghost',
+    isBarrier: false,
+    targetStatChanges: { defense: -1 },
+    summaryIt: 'Riduce di 1 la Difesa del bersaglio [p. 619].',
+  },
+  Dragon: {
+    nameIt: 'Dynadragone',
+    type: 'Dragon',
+    isBarrier: false,
+    targetStatChanges: { strength: -1 },
+    summaryIt: 'Riduce di 1 la Forza del bersaglio [p. 619].',
+  },
+  Dark: {
+    nameIt: 'Dynatenebre',
+    type: 'Dark',
+    isBarrier: false,
+    requiresMasterRuling: true,
+    masterRulingPromptIt:
+      '⚠️ Dynatenebre [p. 619]: il Corebook indica Speciale -1 nel testo ma Dif. Sp. -1 nell’icona laterale. Nessun malus applicato automaticamente: il Master applica manualmente il ruling scelto al tavolo.',
+    summaryIt:
+      'Richiede ruling del Master [p. 619] (testo: -1 Speciale vs icona: -1 Dif. Sp.).',
+  },
+  Steel: {
+    nameIt: 'Dynametallo',
+    type: 'Steel',
+    isBarrier: false,
+    allyStatChanges: { defense: 1 },
+    summaryIt:
+      'Aumenta di 1 la Difesa dell’utilizzatore e degli alleati [p. 619].',
+  },
+  Fairy: {
+    nameIt: 'Dynafata',
+    type: 'Fairy',
+    isBarrier: false,
+    terrain: 'misty',
+    summaryIt: 'Attiva Campo Nebbioso [p. 619].',
+  },
+};
+
+export function getMaxMoveEffectSpec(
+  moveType: PokemonType,
+  category: MoveCategory,
+): Readonly<MaxMoveEffectSpec> {
+  if (category === 'Support') {
+    return DYNABARRIERA_EFFECT;
+  }
+  return (
+    getOwnRecordValue(MAX_MOVE_EFFECT_REGISTRY, moveType) ?? {
+      nameIt: getDynamaxMoveNameIt(moveType, category),
+      type: moveType,
+      isBarrier: false,
+      summaryIt: 'Mossa Max.',
+    }
+  );
+}
+
+export interface MaxMoveRoundLimitResult {
+  isMax: boolean;
+  alreadyUsedThisRound: boolean;
+  overriddenByMaster: boolean;
+  warningIt?: string;
+}
+
+/**
+ * Official Italian Pokérole Corebook v3.0 [p. 617]:
+ * A Dynamax/Gigamax Pokémon can use only 1 Max Move per Round.
+ * Emits a soft warning (never a rigid block) with Master override acknowledgment.
+ */
+export function checkMaxMoveRoundLimit(
+  transform: ActiveTransformation | undefined | null,
+  options?: {
+    masterOverride?: boolean;
+    pokemonName?: string;
+    moveName?: string;
+  },
+): MaxMoveRoundLimitResult {
+  if (!isMaxTransformation(transform)) {
+    return {
+      isMax: false,
+      alreadyUsedThisRound: false,
+      overriddenByMaster: false,
+    };
+  }
+  if (!transform?.maxMoveUsedThisRound) {
+    return {
+      isMax: true,
+      alreadyUsedThisRound: false,
+      overriddenByMaster: false,
+    };
+  }
+  const label = options?.pokemonName?.trim() || 'Il Pokémon';
+  const moveSuffix = options?.moveName ? ` (${options.moveName})` : '';
+  if (options?.masterOverride) {
+    return {
+      isMax: true,
+      alreadyUsedThisRound: true,
+      overriddenByMaster: true,
+      warningIt: `⚠️ Override Master: ${label} usa una seconda Mossa Max${moveSuffix} in questo Round [p. 617].`,
+    };
+  }
+  return {
+    isMax: true,
+    alreadyUsedThisRound: true,
+    overriddenByMaster: false,
+    warningIt: `⚠️ Limite Mossa Max [p. 617]: ${label} ha già usato una Mossa Max in questo Round${moveSuffix} (max 1 per Round; attiva Override Master se voluto per roleplay).`,
+  };
+}
+
+export function markMaxMoveUsedThisRound(
+  transform?: ActiveTransformation,
+): ActiveTransformation {
+  if (!transform || !isMaxTransformation(transform)) {
+    return transform ?? createEmptyTransformation();
+  }
+  return {
+    ...transform,
+    maxMoveUsedThisRound: true,
+  };
+}
+
+export function clearMaxMoveUsedThisRound(
+  transform?: ActiveTransformation,
+): ActiveTransformation {
+  if (!transform) return createEmptyTransformation();
+  if (!transform.maxMoveUsedThisRound) return transform;
+  const next: ActiveTransformation = { ...transform };
+  delete next.maxMoveUsedThisRound;
+  return next;
+}
+
 export interface DynamaxMoveMapping {
   moveId: string;
   originalNameIt: string;
   dynamaxNameIt: string;
   isBarrier: boolean;
+  isShield: boolean;
+  reactionPriority?: number;
   isGigamax: boolean;
   type: PokemonType;
   category: MoveCategory;
   bonusAccuracyDice: number;
   bonusDamageDice: number;
+  effect: Readonly<MaxMoveEffectSpec>;
 }
 
 export function mapMoveToDynamaxMove(
@@ -1960,16 +2240,22 @@ export function mapMoveToDynamaxMove(
   isGigamax = false,
 ): DynamaxMoveMapping {
   const isBarrier = move.category === 'Support';
+  const effect = getMaxMoveEffectSpec(move.type, move.category);
   return {
     moveId: move.id,
     originalNameIt: move.nameIt,
-    dynamaxNameIt: getDynamaxMoveNameIt(move.type, move.category),
+    dynamaxNameIt: effect.nameIt,
     isBarrier,
+    isShield: Boolean(effect.isShield),
+    ...(effect.reactionPriority !== undefined
+      ? { reactionPriority: effect.reactionPriority }
+      : {}),
     isGigamax,
     type: move.type,
     category: move.category,
     bonusAccuracyDice: isBarrier ? 0 : DYNAMAX_ACCURACY_BONUS_DICE,
     bonusDamageDice: isBarrier ? 0 : DYNAMAX_DAMAGE_BONUS_DICE,
+    effect,
   };
 }
 
