@@ -98,6 +98,8 @@ describe('roomService — map asset, secrets, error, and intent helpers', () => 
   let baseDoc: RoomDocument;
   let storedMapAssets: Map<string, RoomMapAssetDocument>;
   let storedRoomDoc: RoomDocument;
+  let txSetSpy: ReturnType<typeof vi.fn<(ref: unknown, data: Record<string, unknown>) => void>>;
+  let txDeleteSpy: ReturnType<typeof vi.fn<(ref: unknown) => void>>;
 
   beforeEach(() => {
     vi.clearAllMocks();
@@ -113,12 +115,14 @@ describe('roomService — map asset, secrets, error, and intent helpers', () => 
     });
     storedRoomDoc = structuredClone(baseDoc);
     storedMapAssets = new Map();
+    txSetSpy = vi.fn<(ref: unknown, data: Record<string, unknown>) => void>();
+    txDeleteSpy = vi.fn<(ref: unknown) => void>();
 
     firestoreMocks.setDoc.mockImplementation(
       async (ref: unknown, data: RoomMapAssetDocument) => {
         const path = getDocPath(ref);
         const match = path.match(/^rooms\/[^/]+\/mapAssets\/([^/]+)$/);
-        if (match) {
+        if (match && match[1]) {
           storedMapAssets.set(match[1], structuredClone(data));
         }
       },
@@ -127,7 +131,7 @@ describe('roomService — map asset, secrets, error, and intent helpers', () => 
     firestoreMocks.deleteDoc.mockImplementation(async (ref: unknown) => {
       const path = getDocPath(ref);
       const match = path.match(/^rooms\/[^/]+\/mapAssets\/([^/]+)$/);
-      if (match) {
+      if (match && match[1]) {
         storedMapAssets.delete(match[1]);
       }
     });
@@ -159,8 +163,18 @@ describe('roomService — map asset, secrets, error, and intent helpers', () => 
             return { exists: () => false, data: () => undefined };
           },
           set: (ref: unknown, data: Record<string, unknown>) => {
-            if (getDocPath(ref) === `rooms/${roomCode}`) {
+            txSetSpy(ref, data);
+            const path = getDocPath(ref);
+            if (path === `rooms/${roomCode}`) {
               storedRoomDoc = structuredClone(data) as unknown as RoomDocument;
+              return;
+            }
+            const assetMatch = path.match(/^rooms\/[^/]+\/mapAssets\/([^/]+)$/);
+            if (assetMatch && assetMatch[1]) {
+              storedMapAssets.set(
+                assetMatch[1],
+                structuredClone(data) as unknown as RoomMapAssetDocument,
+              );
             }
           },
           update: (ref: unknown, patch: Record<string, unknown>) => {
@@ -171,7 +185,14 @@ describe('roomService — map asset, secrets, error, and intent helpers', () => 
               } as RoomDocument;
             }
           },
-          delete: vi.fn(),
+          delete: (ref: unknown) => {
+            txDeleteSpy(ref);
+            const path = getDocPath(ref);
+            const assetMatch = path.match(/^rooms\/[^/]+\/mapAssets\/([^/]+)$/);
+            if (assetMatch && assetMatch[1]) {
+              storedMapAssets.delete(assetMatch[1]);
+            }
+          },
         }),
     );
   });
@@ -404,7 +425,7 @@ describe('roomService — map asset, secrets, error, and intent helpers', () => 
     const masterActor = { role: 'master' as const, playerId: 'host-1' };
     const sampleDataUrl = 'data:image/png;base64,AAAA';
 
-    it('deletes staged asset and skips onAssetUploaded/onAssetsDeleted on no-op patch_scene (missing target scene)', async () => {
+    it('writes zero /mapAssets docs and skips callbacks on no-op patch_scene (missing target scene)', async () => {
       const onAssetUploaded = vi.fn();
       const onAssetsDeleted = vi.fn();
 
@@ -426,14 +447,18 @@ describe('roomService — map asset, secrets, error, and intent helpers', () => 
       );
 
       expect(result).not.toBeNull();
-      expect(firestoreMocks.setDoc).toHaveBeenCalledTimes(1);
-      expect(firestoreMocks.deleteDoc).toHaveBeenCalledTimes(1);
+      expect(firestoreMocks.setDoc).not.toHaveBeenCalled();
+      expect(firestoreMocks.deleteDoc).not.toHaveBeenCalled();
+      expect(
+        txSetSpy.mock.calls.filter(([ref]) => getDocPath(ref).includes('/mapAssets/')),
+      ).toHaveLength(0);
+      expect(txDeleteSpy).not.toHaveBeenCalled();
       expect(storedMapAssets.size).toBe(0);
       expect(onAssetUploaded).not.toHaveBeenCalled();
       expect(onAssetsDeleted).not.toHaveBeenCalled();
     });
 
-    it('deletes staged asset and skips onAssetUploaded/onAssetsDeleted on no-op upsert_scene (rejected by normalizeScene)', async () => {
+    it('writes zero /mapAssets docs and skips callbacks on no-op upsert_scene (rejected by normalizeScene)', async () => {
       const onAssetUploaded = vi.fn();
       const onAssetsDeleted = vi.fn();
 
@@ -451,17 +476,168 @@ describe('roomService — map asset, secrets, error, and intent helpers', () => 
       );
 
       expect(result).not.toBeNull();
-      expect(firestoreMocks.setDoc).toHaveBeenCalledTimes(1);
-      expect(firestoreMocks.deleteDoc).toHaveBeenCalledTimes(1);
+      expect(firestoreMocks.setDoc).not.toHaveBeenCalled();
+      expect(firestoreMocks.deleteDoc).not.toHaveBeenCalled();
+      expect(
+        txSetSpy.mock.calls.filter(([ref]) => getDocPath(ref).includes('/mapAssets/')),
+      ).toHaveLength(0);
+      expect(txDeleteSpy).not.toHaveBeenCalled();
       expect(storedMapAssets.size).toBe(0);
       expect(onAssetUploaded).not.toHaveBeenCalled();
       expect(onAssetsDeleted).not.toHaveBeenCalled();
     });
 
-    it('keeps cleanup delete failures non-fatal on no-op commits', async () => {
-      firestoreMocks.deleteDoc.mockRejectedValueOnce(
-        new Error('Transient Firestore delete error'),
+    it('writes zero /mapAssets docs and skips callbacks when runTransaction fails', async () => {
+      firestoreMocks.runTransaction.mockRejectedValueOnce(
+        new Error('Firestore transaction aborted'),
       );
+      const onAssetUploaded = vi.fn();
+      const onAssetsDeleted = vi.fn();
+
+      await expect(
+        executeRoomMapActionTransaction(
+          roomCode,
+          {
+            kind: 'upsert_scene',
+            scene: makeImageScene('scene_tx_fail', 'Monte Luna', sampleDataUrl),
+          },
+          masterActor,
+          {
+            onAssetUploaded,
+            onAssetsDeleted,
+          },
+        ),
+      ).rejects.toThrow('Firestore transaction aborted');
+
+      expect(firestoreMocks.setDoc).not.toHaveBeenCalled();
+      expect(firestoreMocks.deleteDoc).not.toHaveBeenCalled();
+      expect(storedMapAssets.size).toBe(0);
+      expect(onAssetUploaded).not.toHaveBeenCalled();
+      expect(onAssetsDeleted).not.toHaveBeenCalled();
+    });
+
+    it('rejects oversized or invalid map data URLs before opening runTransaction', async () => {
+      const oversizedDataUrl = `data:image/png;base64,${'A'.repeat(560_000)}`;
+
+      await expect(
+        executeRoomMapActionTransaction(
+          roomCode,
+          {
+            kind: 'upsert_scene',
+            scene: makeImageScene('scene_oversized', 'Troppo Grande', oversizedDataUrl),
+          },
+          masterActor,
+        ),
+      ).rejects.toBeInstanceOf(RoomImageBudgetLimitError);
+
+      await expect(
+        executeRoomMapActionTransaction(
+          roomCode,
+          {
+            kind: 'upsert_scene',
+            scene: makeImageScene(
+              'scene_bad_mime',
+              'SVG Non Valido',
+              'data:image/svg+xml;base64,PHN2Zz48L3N2Zz4=',
+            ),
+          },
+          masterActor,
+        ),
+      ).rejects.toThrow('Immagine mappa non valida');
+
+      expect(firestoreMocks.runTransaction).not.toHaveBeenCalled();
+      expect(firestoreMocks.setDoc).not.toHaveBeenCalled();
+      expect(storedMapAssets.size).toBe(0);
+    });
+
+    it('recomputes orphaned assets on transaction retry when an asset is re-referenced by another scene', async () => {
+      const mapState = storedRoomDoc.mapState;
+      expect(mapState).toBeDefined();
+      if (!mapState) return;
+      const firstScene = mapState.maps[0];
+      expect(firstScene).toBeDefined();
+      if (!firstScene) return;
+
+      const sharedAssetId = 'asset_shared_retry_1';
+      mapState.maps[0] = {
+        ...firstScene,
+        backgroundKind: 'image',
+        imageAssetId: sharedAssetId,
+      };
+      storedMapAssets.set(sharedAssetId, {
+        assetId: sharedAssetId,
+        sceneId: firstScene.id,
+        dataUrl: 'data:image/png;base64,BBBB',
+        contentType: 'image/png',
+        byteSize: 3,
+        updatedAt: 500,
+      });
+
+      const attemptDeletes: string[][] = [];
+      let attempt = 0;
+
+      firestoreMocks.runTransaction.mockImplementationOnce(
+        async (_db: unknown, cb: (tx: unknown) => Promise<unknown>) => {
+          let lastResult: unknown;
+          for (let i = 0; i < 2; i += 1) {
+            attempt += 1;
+            const deletesThisAttempt: string[] = [];
+            const stagedAssets = new Map(storedMapAssets);
+            const docForAttempt = structuredClone(storedRoomDoc);
+            if (attempt === 2 && docForAttempt.mapState) {
+              // Concurrent update added a second scene referencing sharedAssetId before retry
+              docForAttempt.mapState.maps.push(
+                makeImageScene('scene_concurrent', 'Concorrente', undefined, sharedAssetId),
+              );
+            }
+            let updatedRoomDoc = docForAttempt;
+            lastResult = await cb({
+              get: async (ref: unknown) => {
+                if (getDocPath(ref) === `rooms/${roomCode}`) {
+                  return {
+                    exists: () => true,
+                    data: () => structuredClone(docForAttempt),
+                  };
+                }
+                return { exists: () => false, data: () => undefined };
+              },
+              set: (ref: unknown, data: Record<string, unknown>) => {
+                const path = getDocPath(ref);
+                const assetMatch = path.match(/^rooms\/[^/]+\/mapAssets\/([^/]+)$/);
+                if (assetMatch && assetMatch[1]) {
+                  stagedAssets.set(
+                    assetMatch[1],
+                    structuredClone(data) as unknown as RoomMapAssetDocument,
+                  );
+                }
+              },
+              update: (ref: unknown, patch: Record<string, unknown>) => {
+                if (getDocPath(ref) === `rooms/${roomCode}`) {
+                  updatedRoomDoc = {
+                    ...updatedRoomDoc,
+                    ...structuredClone(patch),
+                  } as RoomDocument;
+                }
+              },
+              delete: (ref: unknown) => {
+                const path = getDocPath(ref);
+                deletesThisAttempt.push(path);
+                const assetMatch = path.match(/^rooms\/[^/]+\/mapAssets\/([^/]+)$/);
+                if (assetMatch && assetMatch[1]) {
+                  stagedAssets.delete(assetMatch[1]);
+                }
+              },
+            });
+            attemptDeletes.push(deletesThisAttempt);
+            if (attempt === 2) {
+              storedRoomDoc = updatedRoomDoc;
+              storedMapAssets = stagedAssets;
+            }
+          }
+          return lastResult;
+        },
+      );
+
       const onAssetUploaded = vi.fn();
       const onAssetsDeleted = vi.fn();
 
@@ -469,7 +645,7 @@ describe('roomService — map asset, secrets, error, and intent helpers', () => 
         roomCode,
         {
           kind: 'patch_scene',
-          mapId: 'scene_missing_nonfatal',
+          mapId: firstScene.id,
           patch: {
             backgroundKind: 'image',
             imageUrl: sampleDataUrl,
@@ -483,19 +659,26 @@ describe('roomService — map asset, secrets, error, and intent helpers', () => 
       );
 
       expect(result).not.toBeNull();
-      expect(firestoreMocks.deleteDoc).toHaveBeenCalledTimes(1);
-      expect(onAssetUploaded).not.toHaveBeenCalled();
+      expect(attempt).toBe(2);
+      // Attempt 1 staged a delete for sharedAssetId, but attempt 2 saw the concurrent reference and kept it
+      expect(attemptDeletes[0]).toEqual([`rooms/${roomCode}/mapAssets/${sharedAssetId}`]);
+      expect(attemptDeletes[1]).toEqual([]);
+      expect(storedMapAssets.has(sharedAssetId)).toBe(true);
+      expect(onAssetUploaded).toHaveBeenCalledTimes(1);
       expect(onAssetsDeleted).not.toHaveBeenCalled();
     });
 
-    it('keeps uploaded asset, fires onAssetUploaded, and deletes replaced asset via onAssetsDeleted on valid patch_scene', async () => {
+    it('commits new asset and deletes replaced asset inside runTransaction, firing callbacks only post-commit', async () => {
       const mapState = storedRoomDoc.mapState;
       expect(mapState).toBeDefined();
       if (!mapState) return;
-      const targetSceneId = mapState.maps[0].id;
+      const firstScene = mapState.maps[0];
+      expect(firstScene).toBeDefined();
+      if (!firstScene) return;
+      const targetSceneId = firstScene.id;
       const previousAssetId = 'asset_old_bg_1';
       mapState.maps[0] = {
-        ...mapState.maps[0],
+        ...firstScene,
         backgroundKind: 'image',
         imageAssetId: previousAssetId,
       };
@@ -508,8 +691,16 @@ describe('roomService — map asset, secrets, error, and intent helpers', () => 
         updatedAt: 500,
       });
 
-      const onAssetUploaded = vi.fn();
-      const onAssetsDeleted = vi.fn();
+      const events: string[] = [];
+      const onCommit = vi.fn(() => {
+        events.push('tx:onCommit');
+      });
+      const onAssetUploaded = vi.fn((_asset: RoomMapAssetDocument) => {
+        events.push('post:onAssetUploaded');
+      });
+      const onAssetsDeleted = vi.fn((_assetIds: string[]) => {
+        events.push('post:onAssetsDeleted');
+      });
 
       const result = await executeRoomMapActionTransaction(
         roomCode,
@@ -523,22 +714,37 @@ describe('roomService — map asset, secrets, error, and intent helpers', () => 
         },
         masterActor,
         {
+          onCommit,
           onAssetUploaded,
           onAssetsDeleted,
         },
       );
 
       expect(result).not.toBeNull();
+      expect(firestoreMocks.setDoc).not.toHaveBeenCalled();
+      expect(firestoreMocks.deleteDoc).not.toHaveBeenCalled();
+      expect(onCommit).toHaveBeenCalledTimes(1);
       expect(onAssetUploaded).toHaveBeenCalledTimes(1);
-      const uploaded = onAssetUploaded.mock.calls[0][0] as RoomMapAssetDocument;
+      const uploaded = onAssetUploaded.mock.calls[0]?.[0] as RoomMapAssetDocument;
       expect(uploaded.dataUrl).toBe(sampleDataUrl);
-      expect(result?.maps[0].imageAssetId).toBe(uploaded.assetId);
+      expect(result?.maps[0]?.imageAssetId).toBe(uploaded.assetId);
+      expect(
+        txSetSpy.mock.calls.some(
+          ([ref]) => getDocPath(ref) === `rooms/${roomCode}/mapAssets/${uploaded.assetId}`,
+        ),
+      ).toBe(true);
+      expect(
+        txDeleteSpy.mock.calls.some(
+          ([ref]) => getDocPath(ref) === `rooms/${roomCode}/mapAssets/${previousAssetId}`,
+        ),
+      ).toBe(true);
       expect(storedMapAssets.has(uploaded.assetId)).toBe(true);
       expect(storedMapAssets.has(previousAssetId)).toBe(false);
       expect(onAssetsDeleted).toHaveBeenCalledWith([previousAssetId]);
+      expect(events).toEqual(['tx:onCommit', 'post:onAssetUploaded', 'post:onAssetsDeleted']);
     });
 
-    it('keeps uploaded asset and fires onAssetUploaded on valid upsert_scene with data URL', async () => {
+    it('commits uploaded asset inside runTransaction and fires onAssetUploaded on valid upsert_scene with data URL', async () => {
       const onAssetUploaded = vi.fn();
       const onAssetsDeleted = vi.fn();
 
@@ -557,11 +763,19 @@ describe('roomService — map asset, secrets, error, and intent helpers', () => 
       );
 
       expect(result).not.toBeNull();
+      expect(firestoreMocks.setDoc).not.toHaveBeenCalled();
+      expect(firestoreMocks.deleteDoc).not.toHaveBeenCalled();
       expect(onAssetUploaded).toHaveBeenCalledTimes(1);
-      const uploaded = onAssetUploaded.mock.calls[0][0] as RoomMapAssetDocument;
+      const uploaded = onAssetUploaded.mock.calls[0]?.[0] as RoomMapAssetDocument;
       const inserted = result?.maps.find((m) => m.id === 'scene_valid_new');
       expect(inserted?.imageAssetId).toBe(uploaded.assetId);
       expect(inserted?.imageUrl).toBeUndefined();
+      expect(
+        txSetSpy.mock.calls.some(
+          ([ref]) => getDocPath(ref) === `rooms/${roomCode}/mapAssets/${uploaded.assetId}`,
+        ),
+      ).toBe(true);
+      expect(txDeleteSpy).not.toHaveBeenCalled();
       expect(storedMapAssets.has(uploaded.assetId)).toBe(true);
       expect(onAssetsDeleted).not.toHaveBeenCalled();
     });
