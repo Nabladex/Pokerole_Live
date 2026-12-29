@@ -36,6 +36,7 @@ import type {
 import { PokemonSprite } from '../PokemonSprite';
 import { FileUploadButton } from '../ui/FileUploadButton';
 import { FormField } from '../ui/FormField';
+import { StatusMessage } from '../ui/StatusMessage';
 import { getHotspotKindLabel, getHotspotKindMeta } from './hotspotMeta';
 import { MapToggleButton } from './MapToggleButton';
 import {
@@ -369,11 +370,14 @@ export const MapSidebar = memo(function MapSidebar({
                     ? ` · ${resolvedSelected?.ownerName || selectedToken.ownerName}`
                     : ''}
                 </p>
-                {avatarError && avatarError.tokenId === selectedToken.id && (
-                  <p className="mt-1 text-[11px] font-semibold text-[var(--pr-accent-crimson-text)]">
-                    {avatarError.message}
-                  </p>
-                )}
+                <StatusMessage
+                  variant="error"
+                  className="mt-1 text-[11px] font-semibold text-[var(--pr-accent-crimson-text)]"
+                >
+                  {avatarError && avatarError.tokenId === selectedToken.id
+                    ? avatarError.message
+                    : null}
+                </StatusMessage>
                 {resolvedSelected && (
                   <span
                     className={`mt-0.5 inline-flex items-center gap-1 rounded px-1.5 py-0.5 text-[9px] font-bold ${

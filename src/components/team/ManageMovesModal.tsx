@@ -260,12 +260,11 @@ export function ManageMovesModal({ ctx, data }: ManageMovesModalProps) {
                 Caricamento learnset della specie...
               </p>
             )}
-            {detailsError && (
-              <div
-                role="alert"
-                className="flex items-center justify-between gap-2 rounded-lg border border-[var(--pr-accent-crimson)]/45 bg-[var(--pr-chip-crimson-bg)] px-3 py-2 text-xs text-[var(--pr-accent-crimson-text)]"
-              >
-                <span>{detailsError}</span>
+            <StatusMessage
+              as="div"
+              variant="error"
+              className="flex items-center justify-between gap-2 rounded-lg border border-[var(--pr-accent-crimson)]/45 bg-[var(--pr-chip-crimson-bg)] px-3 py-2 text-xs text-[var(--pr-accent-crimson-text)]"
+              action={
                 <button
                   type="button"
                   onClick={() => {
@@ -276,8 +275,10 @@ export function ManageMovesModal({ ctx, data }: ManageMovesModalProps) {
                 >
                   Riprova
                 </button>
-              </div>
-            )}
+              }
+            >
+              {detailsError}
+            </StatusMessage>
             {/* Mode Toggle & Search Toolbar */}
             <div className="pr-panel-inset space-y-2.5 p-3">
               <div className="flex flex-wrap items-center justify-between gap-2">
@@ -879,16 +880,15 @@ export function ManageMovesModal({ ctx, data }: ManageMovesModalProps) {
               )}
             </div>
 
-            {moveWarnings.length > 0 && (
-              <div
-                role="status"
-                className="rounded-lg border border-[var(--pr-accent-gold)]/45 bg-[var(--pr-chip-gold-bg)] px-3 py-2 text-xs text-[var(--pr-accent-gold-text)]"
-              >
-                {moveWarnings.map((w, i) => (
-                  <p key={i}>⚠️ {w}</p>
-                ))}
-              </div>
-            )}
+            <StatusMessage
+              as="div"
+              variant="warning"
+              className="rounded-lg border border-[var(--pr-accent-gold)]/45 bg-[var(--pr-chip-gold-bg)] px-3 py-2 text-xs text-[var(--pr-accent-gold-text)]"
+            >
+              {moveWarnings.length > 0
+                ? moveWarnings.map((w, i) => <p key={i}>⚠️ {w}</p>)
+                : null}
+            </StatusMessage>
 
             <StatusMessage
               variant="error"

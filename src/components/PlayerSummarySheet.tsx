@@ -43,6 +43,7 @@ import {
   ensureAbilityDetails,
   type GameData,
 } from '../hooks/useGameData';
+import { StatusMessage } from './ui/StatusMessage';
 import type {
   PhysicalAttributeKey,
   PokemonInstance,
@@ -600,13 +601,13 @@ export function PlayerSummarySheet({
               </div>
             )}
 
-            {statusFeedback && (
-              <output
-                aria-live="polite"
-                className="mt-2 flex flex-col gap-1.5 rounded-md border border-[var(--pr-accent-gold)]/45 bg-[var(--pr-accent-gold)]/12 px-2 py-1.5 text-[10px] text-[var(--pr-text)]"
-              >
-                <div className="flex items-start justify-between gap-1.5">
-                  <span className="leading-snug font-medium">{statusFeedback}</span>
+            <StatusMessage
+              as="div"
+              variant="warning"
+              className="mt-2 flex flex-wrap items-start justify-between gap-1.5 rounded-md border border-[var(--pr-accent-gold)]/45 bg-[var(--pr-accent-gold)]/12 px-2 py-1.5 text-[10px] text-[var(--pr-text)]"
+              contentClassName="min-w-0 flex-1 leading-snug font-medium"
+              action={
+                <>
                   {onDismissStatusFeedback && (
                     <button
                       type="button"
@@ -617,26 +618,30 @@ export function PlayerSummarySheet({
                       <X className="h-3 w-3" aria-hidden="true" />
                     </button>
                   )}
-                </div>
-                {blockedOverrideStatusId && onApplyStatus && (
-                  <button
-                    type="button"
-                    onClick={() => {
-                      const res = onApplyStatus(blockedOverrideStatusId, {
-                        masterOverride: true,
-                      });
-                      if (res?.applied) {
-                        closeStatusPopover(true);
-                      }
-                    }}
-                    className="pr-btn-compact inline-flex min-h-7 w-fit items-center gap-1 rounded-md border border-[#B82525]/50 bg-[#B82525]/12 px-2 py-1 text-[10px] font-bold text-[var(--pr-accent-crimson-text)] transition-colors hover:bg-[#B82525]/20"
-                  >
-                    <ShieldAlert className="h-3 w-3 shrink-0" aria-hidden="true" />
-                    <span>{t('summary.forceMasterOverride')}</span>
-                  </button>
-                )}
-              </output>
-            )}
+                  {blockedOverrideStatusId && onApplyStatus && (
+                    <div className="w-full">
+                      <button
+                        type="button"
+                        onClick={() => {
+                          const res = onApplyStatus(blockedOverrideStatusId, {
+                            masterOverride: true,
+                          });
+                          if (res?.applied) {
+                            closeStatusPopover(true);
+                          }
+                        }}
+                        className="pr-btn-compact inline-flex min-h-7 w-fit items-center gap-1 rounded-md border border-[#B82525]/50 bg-[#B82525]/12 px-2 py-1 text-[10px] font-bold text-[var(--pr-accent-crimson-text)] transition-colors hover:bg-[#B82525]/20"
+                      >
+                        <ShieldAlert className="h-3 w-3 shrink-0" aria-hidden="true" />
+                        <span>{t('summary.forceMasterOverride')}</span>
+                      </button>
+                    </div>
+                  )}
+                </>
+              }
+            >
+              {statusFeedback}
+            </StatusMessage>
           </div>
 
           {/* 5 Compact Info Pills */}
@@ -827,16 +832,16 @@ export function PlayerSummarySheet({
                 </div>
               )}
 
-              {heldItemFeedback && (
-                <output
-                  aria-live="polite"
-                  className={`mt-1.5 flex items-start justify-between gap-1.5 rounded-md border px-2 py-1 text-[10px] font-medium ${
-                    heldItemFeedback.ok
-                      ? 'border-[var(--pr-accent-emerald)]/40 bg-[var(--pr-chip-emerald-bg)] text-[var(--pr-accent-emerald-text)]'
-                      : 'border-[#B82525]/45 bg-[#B82525]/10 text-[var(--pr-accent-crimson-text)]'
-                  }`}
-                >
-                  <span className="leading-snug">{heldItemFeedback.text}</span>
+              <StatusMessage
+                as="div"
+                variant={heldItemFeedback?.ok ? 'success' : 'error'}
+                className={`mt-1.5 flex items-start justify-between gap-1.5 rounded-md border px-2 py-1 text-[10px] font-medium ${
+                  heldItemFeedback?.ok
+                    ? 'border-[var(--pr-accent-emerald)]/40 bg-[var(--pr-chip-emerald-bg)] text-[var(--pr-accent-emerald-text)]'
+                    : 'border-[#B82525]/45 bg-[#B82525]/10 text-[var(--pr-accent-crimson-text)]'
+                }`}
+                contentClassName="leading-snug"
+                action={
                   <button
                     type="button"
                     onClick={() => setHeldItemFeedbackState(null)}
@@ -845,8 +850,10 @@ export function PlayerSummarySheet({
                   >
                     <X className="h-3 w-3" aria-hidden="true" />
                   </button>
-                </output>
-              )}
+                }
+              >
+                {heldItemFeedback?.text}
+              </StatusMessage>
             </div>
             <div className="flex items-center justify-between gap-1 rounded-lg bg-[var(--pr-surface)] px-2.5 py-1.5 text-[var(--pr-text)]">
               <span className="text-[9px] font-bold uppercase text-[var(--pr-text-muted)]">

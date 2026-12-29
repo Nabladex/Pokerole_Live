@@ -4,6 +4,7 @@ import type { GameData } from '../../hooks/useGameData';
 import { RankIcon } from '../icons';
 import { SpeciesPicker } from '../SpeciesPicker';
 import { CheckboxField } from '../ui/CheckboxField';
+import { StatusMessage } from '../ui/StatusMessage';
 import { clampInt, normalizeEvolutionItemKey } from './helpers';
 import type { TeamTabCtx } from './useTeamTabController';
 
@@ -331,12 +332,11 @@ export function EvolutionModal({ ctx, data }: EvolutionModalProps) {
               </label>
             </div>
 
-            {evolveError && (
-              <div
-                role="alert"
-                className="flex items-center justify-between gap-2 rounded-lg border border-[var(--pr-accent-crimson)]/45 bg-[var(--pr-chip-crimson-bg)] px-3 py-2 text-xs text-[var(--pr-accent-crimson-text)]"
-              >
-                <span>{evolveError}</span>
+            <StatusMessage
+              as="div"
+              variant="error"
+              className="flex items-center justify-between gap-2 rounded-lg border border-[var(--pr-accent-crimson)]/45 bg-[var(--pr-chip-crimson-bg)] px-3 py-2 text-xs text-[var(--pr-accent-crimson-text)]"
+              action={
                 <button
                   type="button"
                   onClick={() => setEvolveError(null)}
@@ -345,8 +345,10 @@ export function EvolutionModal({ ctx, data }: EvolutionModalProps) {
                 >
                   <X className="h-3.5 w-3.5" aria-hidden="true" />
                 </button>
-              </div>
-            )}
+              }
+            >
+              {evolveError}
+            </StatusMessage>
 
             <div className="flex justify-end gap-2 border-t border-[var(--pr-border)] pt-3">
               <button

@@ -26,6 +26,7 @@ import {
   calculateDerivedStats,
 } from '../engine';
 import { FileUploadButton } from './ui/FileUploadButton';
+import { StatusMessage } from './ui/StatusMessage';
 import { TabList } from './ui/TabList';
 import { TabPanel } from './ui/TabPanel';
 import { useModalDialog } from './ui/useModalDialog';
@@ -1375,25 +1376,24 @@ export const MasterPlayerInspectorDialog = memo(
         />
 
         {/* Feedback banner */}
-        {feedback && (
-          <div
-            role="status"
-            className="flex items-center justify-between gap-2 border-b px-4 py-2 text-xs font-semibold"
-            style={
-              feedback.kind === 'ok'
-                ? {
-                    borderColor: 'color-mix(in oklab, var(--pr-accent-emerald) 35%, transparent)',
-                    backgroundColor: 'var(--pr-chip-emerald-bg)',
-                    color: 'var(--pr-accent-emerald-text)',
-                  }
-                : {
-                    borderColor: 'color-mix(in oklab, var(--pr-accent-crimson) 35%, transparent)',
-                    backgroundColor: 'var(--pr-chip-crimson-bg)',
-                    color: 'var(--pr-accent-crimson-text)',
-                  }
-            }
-          >
-            <span>{feedback.text}</span>
+        <StatusMessage
+          as="div"
+          variant={feedback?.kind === 'ok' ? 'success' : 'error'}
+          className="flex items-center justify-between gap-2 border-b px-4 py-2 text-xs font-semibold"
+          style={
+            feedback?.kind === 'ok'
+              ? {
+                  borderColor: 'color-mix(in oklab, var(--pr-accent-emerald) 35%, transparent)',
+                  backgroundColor: 'var(--pr-chip-emerald-bg)',
+                  color: 'var(--pr-accent-emerald-text)',
+                }
+              : {
+                  borderColor: 'color-mix(in oklab, var(--pr-accent-crimson) 35%, transparent)',
+                  backgroundColor: 'var(--pr-chip-crimson-bg)',
+                  color: 'var(--pr-accent-crimson-text)',
+                }
+          }
+          action={
             <button
               type="button"
               aria-label={t('master.inspector.dismissFeedbackAria')}
@@ -1402,8 +1402,10 @@ export const MasterPlayerInspectorDialog = memo(
             >
               <X className="h-3.5 w-3.5" aria-hidden="true" />
             </button>
-          </div>
-        )}
+          }
+        >
+          {feedback?.text}
+        </StatusMessage>
 
         {/* Body */}
         <TabPanel<MasterInspectorTab>
