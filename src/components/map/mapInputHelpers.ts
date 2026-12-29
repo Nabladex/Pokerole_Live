@@ -123,3 +123,20 @@ export function shouldUpdateRulerOnPointerMove(params: {
   }
   return false;
 }
+
+export function isMasterOnlyMapTool(tool: MapToolId): boolean {
+  return tool === 'terrain' || tool === 'fog' || tool === 'hotspot';
+}
+
+export function sanitizeActiveMapTool(
+  tool: MapToolId,
+  options: { isMaster: boolean; fogEnabled: boolean },
+): MapToolId {
+  if (!options.isMaster && isMasterOnlyMapTool(tool)) {
+    return 'select';
+  }
+  if (tool === 'fog' && !options.fogEnabled) {
+    return 'select';
+  }
+  return tool;
+}

@@ -117,6 +117,7 @@ export function finalizeFogStrokePatch(
 export function shouldResetFogStrokeOnToolOrRoleChange(
   activeTool: string,
   isMaster: boolean,
+  fogEnabled = true,
 ): boolean {
-  return activeTool !== 'fog' || !isMaster;
+  return activeTool !== 'fog' || !isMaster || !fogEnabled;
 }

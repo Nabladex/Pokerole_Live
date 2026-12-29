@@ -88,6 +88,7 @@ import { MapEditorModal } from './map/MapEditorModal';
 import { MapSidebar, type RoomTokenSourcePlayer } from './map/MapSidebar';
 import { MapToggleButton } from './map/MapToggleButton';
 import { shouldHandleGlobalMapShortcut } from './map/mapAccessibilityHelpers';
+import { sanitizeActiveMapTool } from './map/mapInputHelpers';
 import {
   createPingThrottleState,
   runThrottledPing,
@@ -285,6 +286,13 @@ export function MapTab({ data, onOpenSkillCheck }: MapTabProps) {
     };
 
   const [activeTool, setActiveTool] = useState<MapToolId>('select');
+  const effectiveActiveTool = sanitizeActiveMapTool(activeTool, {
+    isMaster,
+    fogEnabled: activeScene.fogEnabled,
+  });
+  if (effectiveActiveTool !== activeTool) {
+    setActiveTool('select');
+  }
   const [terrainBrush, setTerrainBrush] = useState<TerrainTileKind>('tree');
   const [fogBrushMode, setFogBrushMode] = useState<'cover' | 'reveal'>('cover');
   const [selectedTokenId, setSelectedTokenId] = useState<string | null>(null);
@@ -1730,7 +1738,7 @@ export function MapTab({ data, onOpenSkillCheck }: MapTabProps) {
       if (
         !shouldHandleGlobalMapShortcut({
           target,
-          activeTool,
+          activeTool: effectiveActiveTool,
           key: e.key,
           defaultPrevented: e.defaultPrevented,
         })
@@ -2010,7 +2018,7 @@ export function MapTab({ data, onOpenSkillCheck }: MapTabProps) {
       >
         <div className="flex flex-wrap items-center gap-1.5">
           <MapToggleButton
-            pressed={activeTool === 'select'}
+            pressed={effectiveActiveTool === 'select'}
             onClick={() => setActiveTool('select')}
             className="inline-flex min-h-8 items-center gap-1.5 rounded-lg border px-2.5 text-xs font-bold transition-colors"
             activeClassName="border-[#267D73] bg-[#267D73] text-white"
@@ -2021,7 +2029,7 @@ export function MapTab({ data, onOpenSkillCheck }: MapTabProps) {
           </MapToggleButton>
 
           <MapToggleButton
-            pressed={activeTool === 'ruler'}
+            pressed={effectiveActiveTool === 'ruler'}
             onClick={() => setActiveTool('ruler')}
             className="inline-flex min-h-8 items-center gap-1.5 rounded-lg border px-2.5 text-xs font-bold transition-colors"
             activeClassName="border-[#267D73] bg-[#267D73] text-white"
@@ -2032,7 +2040,7 @@ export function MapTab({ data, onOpenSkillCheck }: MapTabProps) {
           </MapToggleButton>
 
           <MapToggleButton
-            pressed={activeTool === 'aoe'}
+            pressed={effectiveActiveTool === 'aoe'}
             onClick={() => setActiveTool('aoe')}
             className="inline-flex min-h-8 items-center gap-1.5 rounded-lg border px-2.5 text-xs font-bold transition-colors"
             activeClassName="border-[var(--pr-accent-gold)] bg-[var(--pr-accent-gold)] text-[var(--pr-on-gold)]"
@@ -2044,7 +2052,7 @@ export function MapTab({ data, onOpenSkillCheck }: MapTabProps) {
           </MapToggleButton>
 
           <MapToggleButton
-            pressed={activeTool === 'ping'}
+            pressed={effectiveActiveTool === 'ping'}
             onClick={() => setActiveTool('ping')}
             className="inline-flex min-h-8 items-center gap-1.5 rounded-lg border px-2.5 text-xs font-bold transition-colors"
             activeClassName="border-[var(--pr-accent-gold)] bg-[var(--pr-accent-gold)] text-[var(--pr-on-gold)]"
@@ -2061,10 +2069,10 @@ export function MapTab({ data, onOpenSkillCheck }: MapTabProps) {
                 labelMode="responsive"
                 labelBreakpoint="sm"
                 icon={<MapPin className="h-3.5 w-3.5" />}
-                aria-pressed={activeTool === 'hotspot'}
+                aria-pressed={effectiveActiveTool === 'hotspot'}
                 onClick={() => setActiveTool('hotspot')}
                 className={`inline-flex min-h-8 items-center gap-1.5 rounded-lg border px-2.5 text-xs font-bold transition-colors ${
-                  activeTool === 'hotspot'
+                  effectiveActiveTool === 'hotspot'
                     ? 'border-[#B82525] bg-[#B82525] text-white'
                     : 'border-[var(--pr-border-strong)] bg-[var(--pr-surface-alt)] text-[var(--pr-text)] hover:bg-[var(--pr-surface-hover)]'
                 }`}
@@ -2075,10 +2083,10 @@ export function MapTab({ data, onOpenSkillCheck }: MapTabProps) {
                 labelMode="responsive"
                 labelBreakpoint="sm"
                 icon={<Trees className="h-3.5 w-3.5" />}
-                aria-pressed={activeTool === 'terrain'}
+                aria-pressed={effectiveActiveTool === 'terrain'}
                 onClick={() => setActiveTool('terrain')}
                 className={`inline-flex min-h-8 items-center gap-1.5 rounded-lg border px-2.5 text-xs font-bold transition-colors ${
-                  activeTool === 'terrain'
+                  effectiveActiveTool === 'terrain'
                     ? 'border-[var(--pr-accent-emerald)] bg-[var(--pr-accent-emerald)] text-[var(--pr-on-emerald)]'
                     : 'border-[var(--pr-border-strong)] bg-[var(--pr-surface-alt)] text-[var(--pr-text)] hover:bg-[var(--pr-surface-hover)]'
                 }`}
@@ -2098,7 +2106,7 @@ export function MapTab({ data, onOpenSkillCheck }: MapTabProps) {
                       return;
                     }
                     if (nextEnabled) setActiveTool('fog');
-                    else if (activeTool === 'fog') setActiveTool('select');
+                    else if (effectiveActiveTool === 'fog') setActiveTool('select');
                   })();
                 }}
                 className="inline-flex min-h-8 items-center gap-1.5 rounded-lg border px-2.5 text-xs font-bold transition-colors"
@@ -2115,7 +2123,7 @@ export function MapTab({ data, onOpenSkillCheck }: MapTabProps) {
 
               {activeScene.fogEnabled && (
                 <MapToggleButton
-                  pressed={activeTool === 'fog'}
+                  pressed={effectiveActiveTool === 'fog'}
                   onClick={() => setActiveTool('fog')}
                   className="inline-flex min-h-8 items-center gap-1.5 rounded-lg border px-2.5 text-xs font-bold transition-colors"
                   activeClassName="border-[#267D73] bg-[#267D73] text-white"
@@ -2245,7 +2253,7 @@ export function MapTab({ data, onOpenSkillCheck }: MapTabProps) {
       </div>
 
       {/* Sotto-barra pennelli contestuali */}
-      {isMaster && activeTool === 'terrain' && (
+      {isMaster && effectiveActiveTool === 'terrain' && (
         <div
           role="toolbar"
           aria-label="Pennello Terreno"
@@ -2267,7 +2275,7 @@ export function MapTab({ data, onOpenSkillCheck }: MapTabProps) {
         </div>
       )}
 
-      {isMaster && activeTool === 'fog' && (
+      {isMaster && effectiveActiveTool === 'fog' && (
         <div
           role="toolbar"
           aria-label="Pennello Nebbia"
@@ -2385,7 +2393,7 @@ export function MapTab({ data, onOpenSkillCheck }: MapTabProps) {
             isRoomLive={isRoomLive}
             hideEnemyDetails={hideEnemyDetails}
             currentPlayerId={playerId}
-            activeTool={activeTool}
+            activeTool={effectiveActiveTool}
             activeTerrainBrush={terrainBrush}
             fogBrushMode={fogBrushMode}
             selectedTokenId={selectedToken?.id ?? null}

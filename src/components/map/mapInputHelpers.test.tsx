@@ -8,6 +8,8 @@ import {
   MAP_ZOOM_MIN,
   computeNextZoom,
   isElementFocusVisible,
+  isMasterOnlyMapTool,
+  sanitizeActiveMapTool,
   shouldActivateSpacePan,
   shouldMapEntityCapturePointer,
   shouldPreventViewportContextMenu,
@@ -376,6 +378,50 @@ describe('mapInputHelpers', () => {
         }),
       ).toBe(false);
     }
+  });
+
+  it('identifies master-only map tools and sanitizes stale tools on role or fog state changes', () => {
+    expect(isMasterOnlyMapTool('terrain')).toBe(true);
+    expect(isMasterOnlyMapTool('fog')).toBe(true);
+    expect(isMasterOnlyMapTool('hotspot')).toBe(true);
+
+    const sharedTools: MapToolId[] = ['select', 'ruler', 'aoe', 'ping'];
+    for (const tool of sharedTools) {
+      expect(isMasterOnlyMapTool(tool)).toBe(false);
+      expect(
+        sanitizeActiveMapTool(tool, { isMaster: false, fogEnabled: false }),
+      ).toBe(tool);
+      expect(
+        sanitizeActiveMapTool(tool, { isMaster: true, fogEnabled: false }),
+      ).toBe(tool);
+    }
+
+    // Master-only tools reset to 'select' when isMaster is false
+    expect(
+      sanitizeActiveMapTool('terrain', { isMaster: false, fogEnabled: true }),
+    ).toBe('select');
+    expect(
+      sanitizeActiveMapTool('hotspot', { isMaster: false, fogEnabled: true }),
+    ).toBe('select');
+    expect(
+      sanitizeActiveMapTool('fog', { isMaster: false, fogEnabled: true }),
+    ).toBe('select');
+
+    // Fog tool resets to 'select' when fogEnabled is false even for Master
+    expect(
+      sanitizeActiveMapTool('fog', { isMaster: true, fogEnabled: false }),
+    ).toBe('select');
+
+    // Master retains master-only tools when valid
+    expect(
+      sanitizeActiveMapTool('fog', { isMaster: true, fogEnabled: true }),
+    ).toBe('fog');
+    expect(
+      sanitizeActiveMapTool('terrain', { isMaster: true, fogEnabled: false }),
+    ).toBe('terrain');
+    expect(
+      sanitizeActiveMapTool('hotspot', { isMaster: true, fogEnabled: false }),
+    ).toBe('hotspot');
   });
 });
 
@@ -1065,6 +1111,96 @@ describe('MapCanvas pointermove gating, rAF ruler throttling, and layer memoizat
       expect(after.fogEl).toBe(before.fogEl);
     } finally {
       h.unmount();
+    }
+  });
+
+  it('blocks pointer and keyboard fog strokes when scene.fogEnabled is false and aborts mid-drag strokes if fog turns off', async () => {
+    const onPatchFogCells = vi.fn();
+    const onToggleFogCell = vi.fn();
+    const unfoggedProps = makeDefaultCanvasProps({
+      scene: makeScene({
+        gridCols: 12,
+        gridRows: 8,
+        fogEnabled: false,
+        fogCells: [],
+      }),
+      isMaster: true,
+      activeTool: 'fog',
+      fogBrushMode: 'cover',
+      onPatchFogCells,
+      onToggleFogCell,
+    });
+
+    // 1. Pointer and keyboard fog interactions on an unfogged scene are no-ops
+    {
+      const h = await mountMapCanvasHarness(unfoggedProps);
+      try {
+        h.dispatchPointer('onPointerDown', { clientX: 40, clientY: 40 });
+        h.dispatchPointer('onPointerMove', { clientX: 80, clientY: 40 });
+        h.dispatchPointer('onPointerUp', { clientX: 80, clientY: 40 });
+
+        const board = h.getBoard();
+        const onKeyDown = board.props.onKeyDown as (e: unknown) => void;
+        onKeyDown({
+          key: 'Enter',
+          shiftKey: false,
+          preventDefault: vi.fn(),
+          stopPropagation: vi.fn(),
+        });
+
+        expect(onPatchFogCells).not.toHaveBeenCalled();
+        expect(onToggleFogCell).not.toHaveBeenCalled();
+      } finally {
+        h.unmount();
+      }
+    }
+
+    // 2. Starting a fog stroke while fogEnabled=true then disabling fog mid-drag discards the stroke
+    {
+      const foggedScene = makeScene({
+        gridCols: 12,
+        gridRows: 8,
+        fogEnabled: true,
+        fogCells: [],
+      });
+      const foggedProps = makeDefaultCanvasProps({
+        scene: foggedScene,
+        isMaster: true,
+        activeTool: 'fog',
+        fogBrushMode: 'cover',
+        onPatchFogCells,
+        onToggleFogCell,
+      });
+      const h = await mountMapCanvasHarness(foggedProps);
+      try {
+        h.dispatchPointer('onPointerDown', {
+          clientX: 40,
+          clientY: 40,
+          pointerId: 11,
+        });
+        h.dispatchPointer('onPointerMove', {
+          clientX: 80,
+          clientY: 40,
+          pointerId: 11,
+        });
+
+        // Live update disables fog mid-drag
+        h.rerender({
+          ...foggedProps,
+          scene: { ...foggedScene, fogEnabled: false },
+        });
+
+        h.dispatchPointer('onPointerUp', {
+          clientX: 80,
+          clientY: 40,
+          pointerId: 11,
+        });
+
+        expect(onPatchFogCells).not.toHaveBeenCalled();
+        expect(onToggleFogCell).not.toHaveBeenCalled();
+      } finally {
+        h.unmount();
+      }
     }
   });
 });

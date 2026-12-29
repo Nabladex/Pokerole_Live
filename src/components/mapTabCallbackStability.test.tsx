@@ -1154,4 +1154,135 @@ describe('MapTab callback stability, resolvedById preservation, and MapSidebar m
     });
     expect(normalizeSpy).toHaveBeenCalled();
   });
+
+  it('resets activeTool from fog to select when switching to a fog-disabled scene and does not resurrect fog when returning', async () => {
+    const { doc } = makeLiveMapRoomDoc();
+    doc.mapState!.maps[0].fogEnabled = true;
+    doc.mapState!.maps[1].fogEnabled = false;
+
+    useRoomStore.setState({
+      status: 'connected',
+      roomCode: doc.roomCode,
+      role: 'master',
+      playerId: 'host-1',
+      roomDoc: doc,
+      isOnline: true,
+    });
+
+    await act(async () => {
+      root = createRoot(dom.container as unknown as HTMLElement);
+      root.render(<MapTab data={MINIMAL_GAME_DATA} />);
+    });
+
+    // Activate Pennello Nebbia on fog-enabled scene (map-1)
+    const fogBrushBtn = findButtonByText(dom.container, 'Pennello Nebbia');
+    expect(fogBrushBtn).not.toBeNull();
+    await act(async () => {
+      clickFakeElement(fogBrushBtn!);
+    });
+    expect(captured.lastCanvasProps?.activeTool).toBe('fog');
+    expect(findToolbarByLabel(dom.container, 'Pennello Nebbia')).not.toBeNull();
+
+    // Switch to fog-disabled scene (map-2)
+    const toUnfoggedRaw = structuredClone(doc);
+    toUnfoggedRaw.updatedAt = doc.updatedAt + 1000;
+    toUnfoggedRaw.mapState!.activeMapId = 'map-2';
+    const docOnUnfogged = reconcileRoomDocument(doc, toUnfoggedRaw)!;
+
+    await act(async () => {
+      useRoomStore.setState({ roomDoc: docOnUnfogged });
+    });
+
+    expect(captured.lastCanvasProps?.activeTool).toBe('select');
+    expect(findButtonByText(dom.container, 'Pennello Nebbia')).toBeNull();
+    expect(findToolbarByLabel(dom.container, 'Pennello Nebbia')).toBeNull();
+
+    // Switch back to fog-enabled scene (map-1): stale fog tool must not resurrect
+    const backToFoggedRaw = structuredClone(docOnUnfogged);
+    backToFoggedRaw.updatedAt = docOnUnfogged.updatedAt + 1000;
+    backToFoggedRaw.mapState!.activeMapId = 'map-1';
+    const docBackOnFogged = reconcileRoomDocument(docOnUnfogged, backToFoggedRaw)!;
+
+    await act(async () => {
+      useRoomStore.setState({ roomDoc: docBackOnFogged });
+    });
+
+    expect(captured.lastCanvasProps?.activeTool).toBe('select');
+    expect(findToolbarByLabel(dom.container, 'Pennello Nebbia')).toBeNull();
+    expect(
+      findButtonByText(dom.container, 'Pennello Nebbia')?.getAttribute(
+        'aria-pressed',
+      ),
+    ).toBe('false');
+  });
+
+  it('resets Master-only tools to select when switching from Master to Player while preserving shared tools', async () => {
+    const { doc } = makeLiveMapRoomDoc();
+    doc.mapState!.maps[0].fogEnabled = true;
+
+    useRoomStore.setState({
+      status: 'connected',
+      roomCode: doc.roomCode,
+      role: 'master',
+      playerId: 'host-1',
+      roomDoc: doc,
+      isOnline: true,
+    });
+
+    await act(async () => {
+      root = createRoot(dom.container as unknown as HTMLElement);
+      root.render(<MapTab data={MINIMAL_GAME_DATA} />);
+    });
+
+    // 1. Activate Master-only 'terrain' tool, then switch to Player
+    const terrainHandler = captured.iconButtonHandlers.get('Terreno');
+    expect(terrainHandler).toBeTypeOf('function');
+    await act(async () => {
+      terrainHandler!();
+    });
+    expect(captured.lastCanvasProps?.activeTool).toBe('terrain');
+    expect(findToolbarByLabel(dom.container, 'Pennello Terreno')).not.toBeNull();
+
+    await act(async () => {
+      useRoomStore.setState({ role: 'player', playerId: 'player-1' });
+    });
+    expect(captured.lastCanvasProps?.activeTool).toBe('select');
+    expect(findToolbarByLabel(dom.container, 'Pennello Terreno')).toBeNull();
+
+    // Switching back to Master must not restore stale 'terrain' tool
+    await act(async () => {
+      useRoomStore.setState({ role: 'master', playerId: 'host-1' });
+    });
+    expect(captured.lastCanvasProps?.activeTool).toBe('select');
+    expect(findToolbarByLabel(dom.container, 'Pennello Terreno')).toBeNull();
+
+    // 2. Activate Master-only 'hotspot' tool, then switch to Player
+    const hotspotHandler = captured.iconButtonHandlers.get('+ Punto');
+    expect(hotspotHandler).toBeTypeOf('function');
+    await act(async () => {
+      hotspotHandler!();
+    });
+    expect(captured.lastCanvasProps?.activeTool).toBe('hotspot');
+
+    await act(async () => {
+      useRoomStore.setState({ role: 'player', playerId: 'player-1' });
+    });
+    expect(captured.lastCanvasProps?.activeTool).toBe('select');
+
+    // 3. Shared tool ('ruler') is preserved across Master -> Player switch
+    await act(async () => {
+      useRoomStore.setState({ role: 'master', playerId: 'host-1' });
+    });
+    const rulerBtn = findButtonByText(dom.container, 'Righello');
+    expect(rulerBtn).not.toBeNull();
+    await act(async () => {
+      clickFakeElement(rulerBtn!);
+    });
+    expect(captured.lastCanvasProps?.activeTool).toBe('ruler');
+
+    await act(async () => {
+      useRoomStore.setState({ role: 'player', playerId: 'player-1' });
+    });
+    expect(captured.lastCanvasProps?.activeTool).toBe('ruler');
+  });
 });
