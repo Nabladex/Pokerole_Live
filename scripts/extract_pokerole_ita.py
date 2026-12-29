@@ -399,7 +399,7 @@ EXTRA_ABILITIES: list[dict[str, Any]] = [
         "name": "Aura Guard",
         "nameIt": "Aura Guard",
         "descriptionIt": "Abilità speciale di Mega-Lucario Z: padroneggia l'aura per schermarsi e occultare la propria presenza in lotta.",
-        "effectIt": "Abilità esclusiva riportata sulla scheda Pokédex di Mega-Lucario Z (pag. 277).",
+        "effectIt": "Riduci di 2 il Danno inflitto a questo Pokémon da Tutte le Mosse Fisiche da Mischia.",
     }
 ]
 
@@ -489,6 +489,166 @@ def find_pdf_path() -> Path:
 # 1. ABILITYDEX EXTRACTION (pp. 552 - 596)
 # ---------------------------------------------------------------------------
 
+ABILITY_STRAY_PREFIX_RE = re.compile(r"^Quando colpisce\s+(?=Il Pokémon\b)")
+ABILITY_TYPO_PATTERNS: tuple[tuple[re.Pattern[str], str], ...] = (
+    (re.compile(r"\bVenotincoda\b"), "Venotincoda"),
+    (re.compile(r"\bno possono\b", re.IGNORECASE), "no possono"),
+)
+ABILITY_PLACEHOLDER_EFFECT_RE = re.compile(
+    r"scheda Pokédex.*pag\.\s*\d+",
+    re.IGNORECASE,
+)
+ABILITY_ENGLISH_PROSE_RE = re.compile(
+    r"\b(?:This Pokémon|The Pokémon|At the end of the Round|Roll \d+ Chance Dice|"
+    r"Anyone emitting|Status Ailment|Damage Pool|Non-Ranged Physical Moves)\b",
+    re.IGNORECASE,
+)
+ABILITY_EFFECT_STARTER_RE = re.compile(
+    r"^(?:"
+    r"Solo [A-ZÀ-Ü]|"
+    r"La Penalità da Dolore\b|"
+    r"Riduc[ei] di \d+|"
+    r"Aumenta di \d+|"
+    r"Ogni volta che\b|"
+    r"Questo Pokémon (?:riceve|ruba|è immune|può|ottiene|non può|non subisce|infligge|ignora)\b|"
+    r"Se (?:un|una|il|la|lo|l'|questo|quest[ie])\b|"
+    r"Mentre (?:il|la|è)\b|"
+    r"Una volta per\b|"
+    r"La prima volta che\b|"
+    r"All(?:a Fine|['’]Inizio) del Round\b|"
+    r"Quando questo Pokémon\b|"
+    r"Gli avversari\b|"
+    r"Inverti\b|"
+    r"Ignora\b|"
+    r"Nega\b|"
+    r"Tira \d+ Dadi\b"
+    r")"
+)
+ABILITY_SENTENCE_SPLIT_RE = re.compile(r"(?<=[.!?])\s+(?=[A-ZÀ-Ü“\"(])")
+
+
+def _is_italic_spans(spans: list[dict[str, Any]]) -> bool:
+    """Return True when the majority of non-whitespace characters in spans are italic."""
+    italic_chars = 0
+    total_chars = 0
+    for span in spans:
+        txt = (span.get("text") or "").strip()
+        if not txt:
+            continue
+        weight = len(txt)
+        total_chars += weight
+        font_lower = str(span.get("font") or "").lower()
+        flags = int(span.get("flags") or 0)
+        if "italic" in font_lower or "oblique" in font_lower or bool(flags & 2):
+            italic_chars += weight
+    return total_chars > 0 and (italic_chars * 2) >= total_chars
+
+
+def _split_single_paragraph_ability_text(text: str) -> tuple[str, str]:
+    """Split a single-block ability text into (descriptionIt, effectIt) on sentence boundaries."""
+    cleaned = clean_text(text)
+    if not cleaned:
+        return "", ""
+
+    sentences = [s.strip() for s in ABILITY_SENTENCE_SPLIT_RE.split(cleaned) if s.strip()]
+    if len(sentences) < 2:
+        return cleaned, cleaned
+
+    # Prefer the first sentence (after sentence 0) that begins with a mechanical rule starter
+    for idx in range(1, len(sentences)):
+        if ABILITY_EFFECT_STARTER_RE.match(sentences[idx]):
+            return clean_text(" ".join(sentences[:idx])), clean_text(" ".join(sentences[idx:]))
+
+    # Fallback: keep first sentence as flavor description and remaining sentences as effect
+    return clean_text(sentences[0]), clean_text(" ".join(sentences[1:]))
+
+
+def split_ability_body_lines(
+    body_lines: list[tuple[float, str, float, str, bool]],
+    name_it: str,
+) -> tuple[str, str]:
+    """Separate ability flavor description from mechanical effect using font style, gaps, and sentence fallback."""
+    if not body_lines:
+        fallback = f"Abilità {name_it}."
+        return fallback, fallback
+
+    # 1. Prefer italic-to-regular style transition (Corebook flavor text is italic, rules are regular)
+    if body_lines[0][4]:
+        first_regular_idx = next(
+            (i for i, line in enumerate(body_lines) if not line[4]),
+            None,
+        )
+        if first_regular_idx is not None and first_regular_idx > 0:
+            desc_it = clean_text(" ".join(line[1] for line in body_lines[:first_regular_idx]))
+            eff_it = clean_text(" ".join(line[1] for line in body_lines[first_regular_idx:]))
+            if desc_it and eff_it:
+                return desc_it, eff_it
+
+    # 2. Fall back to vertical gap grouping (> 18pt)
+    paragraphs: list[list[str]] = []
+    prev_y: float | None = None
+    for ly, ltxt, _lsz, _font, _is_italic in body_lines:
+        if prev_y is None or (ly - prev_y) > 18.0:
+            paragraphs.append([ltxt])
+        else:
+            paragraphs[-1].append(ltxt)
+        prev_y = ly
+
+    para_texts = [clean_text(" ".join(p)) for p in paragraphs if clean_text(" ".join(p))]
+    if len(para_texts) >= 2:
+        return para_texts[0], clean_text(" ".join(para_texts[1:]))
+    if len(para_texts) == 1:
+        return _split_single_paragraph_ability_text(para_texts[0])
+
+    fallback = f"Abilità {name_it}."
+    return fallback, fallback
+
+
+def validate_abilities(abilities: list[dict[str, Any]]) -> list[str]:
+    """Validate extracted abilities for unsplit text, duplicate descriptions, typos, placeholders, and English leakage."""
+    errors: list[str] = []
+    seen_descriptions: dict[str, str] = {}
+
+    for ab in abilities:
+        ab_id = ab.get("id", "<unknown>")
+        desc = clean_text(ab.get("descriptionIt", ""))
+        eff = clean_text(ab.get("effectIt", ""))
+
+        if not desc:
+            errors.append(f"Ability {ab_id} has empty descriptionIt")
+        if not eff:
+            errors.append(f"Ability {ab_id} has empty effectIt")
+        if desc and eff and desc == eff:
+            errors.append(f"Ability {ab_id} has identical descriptionIt and effectIt (unsplit text)")
+
+        desc_key = norm_key(desc)
+        if desc_key:
+            prev_id = seen_descriptions.get(desc_key)
+            if prev_id is not None and prev_id != ab_id:
+                errors.append(
+                    f"Ability {ab_id} duplicates descriptionIt of {prev_id}"
+                )
+            else:
+                seen_descriptions[desc_key] = ab_id
+
+        if ABILITY_STRAY_PREFIX_RE.search(desc):
+            errors.append(f"Ability {ab_id} descriptionIt contains stray PDF prefix: {desc[:60]!r}")
+
+        if ABILITY_PLACEHOLDER_EFFECT_RE.search(eff):
+            errors.append(f"Ability {ab_id} effectIt contains page-reference placeholder: {eff!r}")
+
+        for field_name, value in (("descriptionIt", desc), ("effectIt", eff)):
+            for typo_re, typo_label in ABILITY_TYPO_PATTERNS:
+                if typo_re.search(value):
+                    errors.append(f"Ability {ab_id} {field_name} contains typo {typo_label!r}")
+            if ABILITY_ENGLISH_PROSE_RE.search(value):
+                errors.append(
+                    f"Ability {ab_id} {field_name} contains untranslated English text: {value[:80]!r}"
+                )
+
+    return errors
+
+
 def extract_abilities(doc: pymupdf.Document) -> tuple[list[dict[str, Any]], dict[str, dict[str, Any]]]:
     abilities: list[dict[str, Any]] = []
     used_ids: set[str] = set()
@@ -499,7 +659,7 @@ def extract_abilities(doc: pymupdf.Document) -> tuple[list[dict[str, Any]], dict
         td = page.get_text("dict")
 
         title_items: list[tuple[float, str]] = []
-        span_lines: list[tuple[float, str, float, str]] = []  # (y0, text, sz, font)
+        span_lines: list[tuple[float, str, float, str, bool]] = []  # (y0, text, sz, font, is_italic)
 
         for block in td["blocks"]:
             if block["type"] != 0:
@@ -519,6 +679,7 @@ def extract_abilities(doc: pymupdf.Document) -> tuple[list[dict[str, Any]], dict
                 x0 = min(s["bbox"][0] for s in left_spans)
                 y0 = line["bbox"][1]
                 font = left_spans[0]["font"]
+                is_italic = _is_italic_spans(left_spans)
 
                 if txt.isdigit() or txt in ("Abilità", "Pokémon", "Abilità Pokémon"):
                     continue
@@ -528,7 +689,7 @@ def extract_abilities(doc: pymupdf.Document) -> tuple[list[dict[str, Any]], dict
                 if max_sz >= 17.5 and x0 < 380 and y0 > 55:
                     title_items.append((y0, txt))
                 else:
-                    span_lines.append((y0, txt, max_sz, font))
+                    span_lines.append((y0, txt, max_sz, font, is_italic))
 
         title_items.sort(key=lambda t: t[0])
         span_lines.sort(key=lambda l: l[0])
@@ -540,27 +701,7 @@ def extract_abilities(doc: pymupdf.Document) -> tuple[list[dict[str, Any]], dict
                 if (ty + 14.0) <= l[0] < (next_ty - 6.0)
             ]
 
-            # Group lines into paragraphs separated by vertical gap > 18pt or clear gap > 16pt
-            paragraphs: list[list[str]] = []
-            prev_y: float | None = None
-            for ly, ltxt, lsz, _ in body_lines:
-                if prev_y is None or (ly - prev_y) > 18.0:
-                    paragraphs.append([ltxt])
-                else:
-                    paragraphs[-1].append(ltxt)
-                prev_y = ly
-
-            para_texts = [clean_text(" ".join(p)) for p in paragraphs if clean_text(" ".join(p))]
-            if len(para_texts) >= 2:
-                desc_it = para_texts[0]
-                eff_it = " ".join(para_texts[1:])
-            elif len(para_texts) == 1:
-                # Some short abilities only have mechanical text (or combined); split on sentence if helpful
-                desc_it = para_texts[0]
-                eff_it = para_texts[0]
-            else:
-                desc_it = f"Abilità {name_it}."
-                eff_it = desc_it
+            desc_it, eff_it = split_ability_body_lines(body_lines, name_it)
 
             key = norm_key(name_it)
             if key in MVP_ABILITIES:
@@ -2414,6 +2555,8 @@ def validate_datasets(
     for a_id, _ in MVP_ABILITIES.values():
         if a_id not in ab_set:
             errors.append(f"Missing MVP ability ID: {a_id}")
+
+    errors.extend(validate_abilities(abilities))
 
     for m in moves:
         if m["type"] not in valid_types:
