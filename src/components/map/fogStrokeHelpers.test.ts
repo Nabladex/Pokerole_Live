@@ -1,8 +1,11 @@
 import { describe, expect, it } from 'vitest';
 import {
+  addFogStrokeCell,
   appendFogStrokeCell,
   applyFogPreviewToSet,
+  createFogStroke,
   finalizeFogStrokePatch,
+  forEachEffectiveFogCell,
   shouldResetFogStrokeOnToolOrRoleChange,
   startFogStroke,
 } from './fogStrokeHelpers';
@@ -140,5 +143,40 @@ describe('fogStrokeHelpers', () => {
     expect(shouldResetFogStrokeOnToolOrRoleChange('ping', true)).toBe(true);
     expect(shouldResetFogStrokeOnToolOrRoleChange('fog', false)).toBe(true);
     expect(shouldResetFogStrokeOnToolOrRoleChange('fog', false, true)).toBe(true);
+  });
+
+  it('accumulates fog stroke cells incrementally without cloning baseFogSet', () => {
+    const stroke = createFogStroke(5, 'cover', '0_0');
+    expect(stroke.pointerId).toBe(5);
+    expect(stroke.mode).toBe('cover');
+    expect(Array.from(stroke.keys)).toEqual(['0_0']);
+
+    // Ignores duplicates and wrong pointerId
+    expect(addFogStrokeCell(stroke, 5, '0_0')).toBe(false);
+    expect(addFogStrokeCell(stroke, 9, '1_0')).toBe(false);
+    expect(addFogStrokeCell(null, 5, '1_0')).toBe(false);
+
+    // Adds unique keys in-place
+    expect(addFogStrokeCell(stroke, 5, '1_0')).toBe(true);
+    expect(addFogStrokeCell(stroke, 5, '2_0')).toBe(true);
+    expect(Array.from(stroke.keys)).toEqual(['0_0', '1_0', '2_0']);
+
+    // Iterates effective fog cells for cover without double-visiting base cells
+    const base = new Set(['0_0', '3_3']);
+    const coveredVisited: string[] = [];
+    forEachEffectiveFogCell(base, stroke, (key) => coveredVisited.push(key));
+    expect(coveredVisited).toEqual(['0_0', '3_3', '1_0', '2_0']);
+
+    // Iterates effective fog cells for reveal skipping revealed base cells
+    const revealStroke = createFogStroke(6, 'reveal', '0_0');
+    addFogStrokeCell(revealStroke, 6, '9_9');
+    const revealedVisited: string[] = [];
+    forEachEffectiveFogCell(base, revealStroke, (key) => revealedVisited.push(key));
+    expect(revealedVisited).toEqual(['3_3']);
+
+    // Null stroke visits base set directly
+    const baseVisited: string[] = [];
+    forEachEffectiveFogCell(base, null, (key) => baseVisited.push(key));
+    expect(baseVisited).toEqual(['0_0', '3_3']);
   });
 });
