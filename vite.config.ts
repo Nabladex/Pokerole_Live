@@ -13,6 +13,13 @@ const SPLIT_SOURCE_DATA_FILES = [
   'items.json',
 ] as const;
 
+const EN_SPLIT_SOURCE_DATA_FILES = [
+  'en/pokedex.json',
+  'en/moves.json',
+  'en/abilities.json',
+  'en/items.json',
+] as const;
+
 export const POKEDEX_DETAILS_BUCKET_COUNT = 32;
 
 export function getPokedexDetailsBucketIndex(dexNumber: number): number {
@@ -28,6 +35,10 @@ export function getPokedexDetailsBucketIndex(dexNumber: number): number {
 
 export function getPokedexDetailsBucketFilename(bucketIndex: number): string {
   return `pokedex-details/bucket-${String(bucketIndex).padStart(2, '0')}.json`;
+}
+
+export function getEnPokedexDetailsBucketFilename(bucketIndex: number): string {
+  return `en/pokedex-details/bucket-${String(bucketIndex).padStart(2, '0')}.json`;
 }
 
 interface RawSpeciesRecord {
@@ -56,6 +67,21 @@ interface RawItemRecord {
   [key: string]: unknown;
 }
 
+interface RawEnSpeciesRecord {
+  name?: string;
+  category?: string;
+  dexEntry?: string;
+  evolutionInfo?: string;
+  [key: string]: unknown;
+}
+
+interface RawEnTextRecord {
+  name?: string;
+  effect?: string;
+  description?: string;
+  [key: string]: unknown;
+}
+
 export function buildSplitDataPayloads(
   publicDataDir: string,
 ): Record<string, string> {
@@ -81,6 +107,8 @@ export function buildSplitDataPayloads(
     Record<string, { descriptionIt: string; learnset: unknown[] }>
   > = Array.from({ length: POKEDEX_DETAILS_BUCKET_COUNT }, () => ({}));
 
+  const dexNumberBySpeciesId = new Map<string, number>();
+
   for (const species of speciesList) {
     const { descriptionIt = '', learnset = [], ...coreSpecies } = species;
     coreList.push(coreSpecies);
@@ -89,7 +117,9 @@ export function buildSplitDataPayloads(
       learnset,
     };
     detailsMap[species.id] = details;
-    const bucketIndex = getPokedexDetailsBucketIndex(Number(species.dexNumber));
+    const dexNum = Number(species.dexNumber);
+    dexNumberBySpeciesId.set(species.id, dexNum);
+    const bucketIndex = getPokedexDetailsBucketIndex(dexNum);
     detailsBuckets[bucketIndex][species.id] = details;
   }
 
@@ -151,14 +181,134 @@ export function buildSplitDataPayloads(
 
   payloads['items-core.json'] = JSON.stringify(itemsCoreList);
 
+  const enPokedexPath = path.join(publicDataDir, 'en', 'pokedex.json');
+  if (fs.existsSync(enPokedexPath)) {
+    const rawEnPokedex = fs.readFileSync(enPokedexPath, 'utf8');
+    const enPokedexMap = JSON.parse(rawEnPokedex) as Record<
+      string,
+      RawEnSpeciesRecord
+    >;
+    const enPokedexCore: Record<string, Omit<RawEnSpeciesRecord, 'dexEntry'>> =
+      {};
+    const enPokedexDetails: Record<string, string> = {};
+    const enDetailsBuckets: Array<Record<string, string>> = Array.from(
+      { length: POKEDEX_DETAILS_BUCKET_COUNT },
+      () => ({}),
+    );
+
+    for (const [speciesId, entry] of Object.entries(enPokedexMap)) {
+      const { dexEntry, ...coreEntry } = entry;
+      if (Object.keys(coreEntry).length > 0) {
+        enPokedexCore[speciesId] = coreEntry;
+      }
+      if (typeof dexEntry === 'string') {
+        enPokedexDetails[speciesId] = dexEntry;
+        const dexNum = dexNumberBySpeciesId.get(speciesId) ?? 1;
+        const bucketIndex = getPokedexDetailsBucketIndex(dexNum);
+        const bucket = enDetailsBuckets[bucketIndex];
+        if (bucket) {
+          bucket[speciesId] = dexEntry;
+        }
+      }
+    }
+
+    payloads['en/pokedex-core.json'] = JSON.stringify(enPokedexCore);
+    payloads['en/pokedex-details.json'] = JSON.stringify(enPokedexDetails);
+    for (let i = 0; i < POKEDEX_DETAILS_BUCKET_COUNT; i += 1) {
+      payloads[getEnPokedexDetailsBucketFilename(i)] = JSON.stringify(
+        enDetailsBuckets[i],
+      );
+    }
+  }
+
+  const enMovesPath = path.join(publicDataDir, 'en', 'moves.json');
+  if (fs.existsSync(enMovesPath)) {
+    const rawEnMoves = fs.readFileSync(enMovesPath, 'utf8');
+    const enMovesMap = JSON.parse(rawEnMoves) as Record<
+      string,
+      RawEnTextRecord
+    >;
+    const enMovesCore: Record<string, Omit<RawEnTextRecord, 'description'>> =
+      {};
+    const enMovesDetails: Record<string, string> = {};
+
+    for (const [moveId, entry] of Object.entries(enMovesMap)) {
+      const { description, ...coreEntry } = entry;
+      if (Object.keys(coreEntry).length > 0) {
+        enMovesCore[moveId] = coreEntry;
+      }
+      if (typeof description === 'string') {
+        enMovesDetails[moveId] = description;
+      }
+    }
+
+    payloads['en/moves-core.json'] = JSON.stringify(enMovesCore);
+    payloads['en/moves-details.json'] = JSON.stringify(enMovesDetails);
+  }
+
+  const enAbilitiesPath = path.join(publicDataDir, 'en', 'abilities.json');
+  if (fs.existsSync(enAbilitiesPath)) {
+    const rawEnAbilities = fs.readFileSync(enAbilitiesPath, 'utf8');
+    const enAbilitiesMap = JSON.parse(rawEnAbilities) as Record<
+      string,
+      RawEnTextRecord
+    >;
+    const enAbilitiesCore: Record<
+      string,
+      Omit<RawEnTextRecord, 'description'>
+    > = {};
+    const enAbilitiesDetails: Record<string, string> = {};
+
+    for (const [abilityId, entry] of Object.entries(enAbilitiesMap)) {
+      const { description, ...coreEntry } = entry;
+      if (Object.keys(coreEntry).length > 0) {
+        enAbilitiesCore[abilityId] = coreEntry;
+      }
+      if (typeof description === 'string') {
+        enAbilitiesDetails[abilityId] = description;
+      }
+    }
+
+    payloads['en/abilities-core.json'] = JSON.stringify(enAbilitiesCore);
+    payloads['en/abilities-details.json'] = JSON.stringify(enAbilitiesDetails);
+  }
+
+  const enItemsPath = path.join(publicDataDir, 'en', 'items.json');
+  if (fs.existsSync(enItemsPath)) {
+    const rawEnItems = fs.readFileSync(enItemsPath, 'utf8');
+    const enItemsMap = JSON.parse(rawEnItems) as Record<
+      string,
+      RawEnTextRecord
+    >;
+    const enItemsCore: Record<string, Omit<RawEnTextRecord, 'description'>> =
+      {};
+
+    for (const [itemId, entry] of Object.entries(enItemsMap)) {
+      const { description: _description, ...coreEntry } = entry;
+      if (Object.keys(coreEntry).length > 0) {
+        enItemsCore[itemId] = coreEntry;
+      }
+    }
+
+    payloads['en/items-core.json'] = JSON.stringify(enItemsCore);
+  }
+
   return payloads;
 }
 
 function getSourceDataMtimeSignature(publicDataDir: string): string {
-  const files = [...PASSTHROUGH_DATA_FILES, ...SPLIT_SOURCE_DATA_FILES];
+  const files = [
+    ...PASSTHROUGH_DATA_FILES,
+    ...SPLIT_SOURCE_DATA_FILES,
+    ...EN_SPLIT_SOURCE_DATA_FILES,
+  ];
   return files
     .map((file) => {
-      const stat = fs.statSync(path.join(publicDataDir, file));
+      const fullPath = path.join(publicDataDir, file);
+      if (!fs.existsSync(fullPath)) {
+        return `${file}:missing`;
+      }
+      const stat = fs.statSync(fullPath);
       return `${file}:${stat.mtimeMs}:${stat.size}`;
     })
     .join('|');
@@ -228,7 +378,10 @@ function pokeroleDataSplitPlugin(): Plugin {
         fs.mkdirSync(path.dirname(targetPath), { recursive: true });
         fs.writeFileSync(targetPath, content, 'utf8');
       }
-      for (const unsplitFile of SPLIT_SOURCE_DATA_FILES) {
+      for (const unsplitFile of [
+        ...SPLIT_SOURCE_DATA_FILES,
+        ...EN_SPLIT_SOURCE_DATA_FILES,
+      ]) {
         const unsplitDistPath = path.join(distDataDir, unsplitFile);
         if (fs.existsSync(unsplitDistPath)) {
           fs.unlinkSync(unsplitDistPath);

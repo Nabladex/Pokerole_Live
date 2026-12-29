@@ -1,5 +1,11 @@
 import { useCallback, useEffect, useState, useSyncExternalStore } from 'react';
-import { ensureEnDataOverlayLoaded } from '../i18n/dataOverlay';
+import {
+  ensureEnAbilityDetailsLoaded,
+  ensureEnDataOverlayLoaded,
+  ensureEnMoveDetailsLoaded,
+  ensureEnPokedexDetailsLoaded,
+  ensureEnSpeciesDetailsBucketsLoaded,
+} from '../i18n/dataOverlay';
 import { getLanguage, subscribeLanguage, type AppLanguage } from '../i18n/store';
 import type {
   AbilityData,
@@ -341,6 +347,9 @@ async function loadSpeciesDetailsBucket(
 
       speciesDetailsStoreRevision += 1;
       notifySpeciesDetailListeners(affectedIds);
+      if (getLanguage() === 'en') {
+        void ensureEnSpeciesDetailsBucketsLoaded([bucketIndex]);
+      }
       return bucketMap;
     })
     .finally(() => {
@@ -367,25 +376,34 @@ export async function ensureSpeciesDetails(
     return {};
   }
 
+  const targetBuckets = new Set<number>();
   const bucketsToLoad = new Set<number>();
-  if (!detailsLoaded) {
-    for (const id of uniqueIds) {
-      if (speciesDetailsCache.has(id)) continue;
-      const species = baseData.speciesMap[id];
-      if (!species) continue;
-      const bucketIndex = getPokedexDetailsBucketIndex(species.dexNumber);
-      if (!loadedDetailBuckets.has(bucketIndex)) {
-        bucketsToLoad.add(bucketIndex);
-      }
+  for (const id of uniqueIds) {
+    const species = baseData.speciesMap[id];
+    if (!species) continue;
+    const bucketIndex = getPokedexDetailsBucketIndex(species.dexNumber);
+    targetBuckets.add(bucketIndex);
+    if (
+      !detailsLoaded &&
+      !speciesDetailsCache.has(id) &&
+      !loadedDetailBuckets.has(bucketIndex)
+    ) {
+      bucketsToLoad.add(bucketIndex);
     }
   }
 
-  if (bucketsToLoad.size > 0) {
-    await Promise.all(
-      Array.from(bucketsToLoad, (bucketIndex) =>
+  const enBucketsPromise =
+    getLanguage() === 'en' && targetBuckets.size > 0
+      ? ensureEnSpeciesDetailsBucketsLoaded(Array.from(targetBuckets))
+      : null;
+
+  if (bucketsToLoad.size > 0 || enBucketsPromise) {
+    await Promise.all([
+      ...Array.from(bucketsToLoad, (bucketIndex) =>
         loadSpeciesDetailsBucket(bucketIndex, requestEpoch),
       ),
-    );
+      ...(enBucketsPromise ? [enBucketsPromise] : []),
+    ]);
   }
 
   if (cacheEpoch !== requestEpoch) {
@@ -411,18 +429,38 @@ export async function ensureSpeciesDetails(
 }
 
 export async function ensurePokedexDetails(): Promise<GameData> {
-  if (cachedData && detailsLoaded) return cachedData;
-  if (detailsInflightPromise) return detailsInflightPromise;
+  if (cachedData && detailsLoaded) {
+    if (getLanguage() === 'en') {
+      await ensureEnPokedexDetailsLoaded();
+    }
+    return cachedData;
+  }
+  if (detailsInflightPromise) {
+    if (getLanguage() === 'en') {
+      const [data] = await Promise.all([
+        detailsInflightPromise,
+        ensureEnPokedexDetailsLoaded(),
+      ]);
+      return data;
+    }
+    return detailsInflightPromise;
+  }
 
   const requestEpoch = cacheEpoch;
   const requestPromise = (async () => {
     const baseData = cachedData ?? (await loadGameData());
     if (cacheEpoch !== requestEpoch) return baseData;
-    if (detailsLoaded && cachedData) return cachedData;
+    if (detailsLoaded && cachedData) {
+      if (getLanguage() === 'en') {
+        await ensureEnPokedexDetailsLoaded();
+      }
+      return cachedData;
+    }
 
-    const detailsMap = await fetchJson<PokedexDetailsMap>(
-      'data/pokedex-details.json',
-    );
+    const [detailsMap] = await Promise.all([
+      fetchJson<PokedexDetailsMap>('data/pokedex-details.json'),
+      getLanguage() === 'en' ? ensureEnPokedexDetailsLoaded() : Promise.resolve(),
+    ]);
     if (cacheEpoch !== requestEpoch) return baseData;
 
     const latestData = cachedData ?? baseData;
@@ -458,6 +496,9 @@ export async function ensurePokedexDetails(): Promise<GameData> {
     speciesDetailsStoreRevision += 1;
     notifyDataListeners();
     notifyAllSpeciesDetailListeners();
+    if (getLanguage() === 'en') {
+      void ensureEnPokedexDetailsLoaded();
+    }
     return cachedData;
   })().finally(() => {
     if (detailsInflightPromise === requestPromise) {
@@ -470,18 +511,38 @@ export async function ensurePokedexDetails(): Promise<GameData> {
 }
 
 export async function ensureMoveDetails(): Promise<GameData> {
-  if (cachedData && moveDetailsLoaded) return cachedData;
-  if (moveDetailsInflightPromise) return moveDetailsInflightPromise;
+  if (cachedData && moveDetailsLoaded) {
+    if (getLanguage() === 'en') {
+      await ensureEnMoveDetailsLoaded();
+    }
+    return cachedData;
+  }
+  if (moveDetailsInflightPromise) {
+    if (getLanguage() === 'en') {
+      const [data] = await Promise.all([
+        moveDetailsInflightPromise,
+        ensureEnMoveDetailsLoaded(),
+      ]);
+      return data;
+    }
+    return moveDetailsInflightPromise;
+  }
 
   const requestEpoch = cacheEpoch;
   const requestPromise = (async () => {
     const baseData = cachedData ?? (await loadGameData());
     if (cacheEpoch !== requestEpoch) return baseData;
-    if (moveDetailsLoaded && cachedData) return cachedData;
+    if (moveDetailsLoaded && cachedData) {
+      if (getLanguage() === 'en') {
+        await ensureEnMoveDetailsLoaded();
+      }
+      return cachedData;
+    }
 
-    const detailsMap = await fetchJson<MoveDetailsMap>(
-      'data/moves-details.json',
-    );
+    const [detailsMap] = await Promise.all([
+      fetchJson<MoveDetailsMap>('data/moves-details.json'),
+      getLanguage() === 'en' ? ensureEnMoveDetailsLoaded() : Promise.resolve(),
+    ]);
     if (cacheEpoch !== requestEpoch) return baseData;
 
     const latestData = cachedData ?? baseData;
@@ -503,6 +564,9 @@ export async function ensureMoveDetails(): Promise<GameData> {
     cachedData = nextData;
     moveDetailsLoaded = true;
     notifyDataListeners();
+    if (getLanguage() === 'en') {
+      void ensureEnMoveDetailsLoaded();
+    }
     return cachedData;
   })().finally(() => {
     if (moveDetailsInflightPromise === requestPromise) {
@@ -515,18 +579,38 @@ export async function ensureMoveDetails(): Promise<GameData> {
 }
 
 export async function ensureAbilityDetails(): Promise<GameData> {
-  if (cachedData && abilityDetailsLoaded) return cachedData;
-  if (abilityDetailsInflightPromise) return abilityDetailsInflightPromise;
+  if (cachedData && abilityDetailsLoaded) {
+    if (getLanguage() === 'en') {
+      await ensureEnAbilityDetailsLoaded();
+    }
+    return cachedData;
+  }
+  if (abilityDetailsInflightPromise) {
+    if (getLanguage() === 'en') {
+      const [data] = await Promise.all([
+        abilityDetailsInflightPromise,
+        ensureEnAbilityDetailsLoaded(),
+      ]);
+      return data;
+    }
+    return abilityDetailsInflightPromise;
+  }
 
   const requestEpoch = cacheEpoch;
   const requestPromise = (async () => {
     const baseData = cachedData ?? (await loadGameData());
     if (cacheEpoch !== requestEpoch) return baseData;
-    if (abilityDetailsLoaded && cachedData) return cachedData;
+    if (abilityDetailsLoaded && cachedData) {
+      if (getLanguage() === 'en') {
+        await ensureEnAbilityDetailsLoaded();
+      }
+      return cachedData;
+    }
 
-    const detailsMap = await fetchJson<AbilityDetailsMap>(
-      'data/abilities-details.json',
-    );
+    const [detailsMap] = await Promise.all([
+      fetchJson<AbilityDetailsMap>('data/abilities-details.json'),
+      getLanguage() === 'en' ? ensureEnAbilityDetailsLoaded() : Promise.resolve(),
+    ]);
     if (cacheEpoch !== requestEpoch) return baseData;
 
     const latestData = cachedData ?? baseData;
@@ -550,6 +634,9 @@ export async function ensureAbilityDetails(): Promise<GameData> {
     cachedData = nextData;
     abilityDetailsLoaded = true;
     notifyDataListeners();
+    if (getLanguage() === 'en') {
+      void ensureEnAbilityDetailsLoaded();
+    }
     return cachedData;
   })().finally(() => {
     if (abilityDetailsInflightPromise === requestPromise) {
@@ -624,10 +711,20 @@ export function useGameData(enabled = true): {
   }, []);
 
   useEffect(() => {
-    if (lang === 'en') {
-      void ensureEnDataOverlayLoaded();
+    if (!enabled || lang !== 'en') return;
+    void ensureEnDataOverlayLoaded();
+    if (detailsLoaded) {
+      void ensureEnPokedexDetailsLoaded();
+    } else if (loadedDetailBuckets.size > 0) {
+      void ensureEnSpeciesDetailsBucketsLoaded(Array.from(loadedDetailBuckets));
     }
-  }, [lang]);
+    if (moveDetailsLoaded) {
+      void ensureEnMoveDetailsLoaded();
+    }
+    if (abilityDetailsLoaded) {
+      void ensureEnAbilityDetailsLoaded();
+    }
+  }, [enabled, lang]);
 
   useEffect(() => {
     if (!enabled) return;

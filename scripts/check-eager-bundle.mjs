@@ -12,12 +12,19 @@ export const MAX_EAGER_TOTAL_GZIP_BYTES = 200 * 1024;
 export const MAX_EAGER_CHUNK_GZIP_BYTES = 75 * 1024;
 export const MAX_ANY_JS_CHUNK_GZIP_BYTES = 100 * 1024;
 export const MAX_STARTUP_DATA_GZIP_BYTES = 150 * 1024;
+export const MAX_EN_STARTUP_DATA_GZIP_BYTES = 80 * 1024;
 
 export const POKEDEX_DETAILS_BUCKET_COUNT = 32;
 
 export const POKEDEX_DETAILS_BUCKET_FILES = Array.from(
   { length: POKEDEX_DETAILS_BUCKET_COUNT },
   (_, index) => `pokedex-details/bucket-${String(index).padStart(2, '0')}.json`,
+);
+
+export const EN_POKEDEX_DETAILS_BUCKET_FILES = Array.from(
+  { length: POKEDEX_DETAILS_BUCKET_COUNT },
+  (_, index) =>
+    `en/pokedex-details/bucket-${String(index).padStart(2, '0')}.json`,
 );
 
 export const REQUIRED_SPLIT_DATA_FILES = [
@@ -32,6 +39,17 @@ export const REQUIRED_SPLIT_DATA_FILES = [
   ...POKEDEX_DETAILS_BUCKET_FILES,
 ];
 
+export const REQUIRED_EN_SPLIT_DATA_FILES = [
+  'en/pokedex-core.json',
+  'en/pokedex-details.json',
+  'en/moves-core.json',
+  'en/moves-details.json',
+  'en/abilities-core.json',
+  'en/abilities-details.json',
+  'en/items-core.json',
+  ...EN_POKEDEX_DETAILS_BUCKET_FILES,
+];
+
 export const STARTUP_DATA_FILES = [
   'pokedex-core.json',
   'moves-core.json',
@@ -40,11 +58,25 @@ export const STARTUP_DATA_FILES = [
   'typeChart.json',
 ];
 
+export const STARTUP_EN_DATA_FILES = [
+  'en/pokedex-core.json',
+  'en/moves-core.json',
+  'en/abilities-core.json',
+  'en/items-core.json',
+];
+
 export const FORBIDDEN_RAW_DATA_FILES = [
   'pokedex.json',
   'moves.json',
   'abilities.json',
   'items.json',
+];
+
+export const FORBIDDEN_RAW_EN_DATA_FILES = [
+  'en/pokedex.json',
+  'en/moves.json',
+  'en/abilities.json',
+  'en/items.json',
 ];
 
 export const FORBIDDEN_EAGER_PATTERNS = [
@@ -338,6 +370,8 @@ export function checkBuildIntegrity(
     maxEagerChunkGzipBytes = MAX_EAGER_CHUNK_GZIP_BYTES,
     maxAnyJsChunkGzipBytes = MAX_ANY_JS_CHUNK_GZIP_BYTES,
     maxStartupDataGzipBytes = MAX_STARTUP_DATA_GZIP_BYTES,
+    maxEnStartupDataGzipBytes = MAX_EN_STARTUP_DATA_GZIP_BYTES,
+    requireEnOverlay,
     lazyClosureRules = LAZY_CLOSURE_RULES,
   } = {},
 ) {
@@ -558,6 +592,82 @@ export function checkBuildIntegrity(
     );
   }
 
+  // Validate split English overlay JSON outputs in dist/data/en/
+  const distEnDataDir = path.join(distDataDir, 'en');
+  const shouldCheckEnSplit =
+    requireEnOverlay === true ||
+    fs.existsSync(distEnDataDir) ||
+    path.resolve(distDir) === path.resolve(defaultDistDir);
+  let enStartupDataGzipBytes = 0;
+
+  if (shouldCheckEnSplit) {
+    const enStartupFileSet = new Set(STARTUP_EN_DATA_FILES);
+    const enBucketFileSet = new Set(EN_POKEDEX_DETAILS_BUCKET_FILES);
+    const enSplitDataErrors = [];
+
+    for (const filename of REQUIRED_EN_SPLIT_DATA_FILES) {
+      const filePath = path.join(distDataDir, filename);
+      if (!fs.existsSync(filePath)) {
+        enSplitDataErrors.push(
+          `Missing required split English JSON file: data/${filename}`,
+        );
+        continue;
+      }
+
+      const buffer = fs.readFileSync(filePath);
+      let parsed;
+      try {
+        parsed = JSON.parse(buffer.toString('utf8'));
+      } catch (err) {
+        const message = err instanceof Error ? err.message : String(err);
+        enSplitDataErrors.push(`Invalid JSON in data/${filename}: ${message}`);
+        continue;
+      }
+
+      if (enBucketFileSet.has(filename)) {
+        if (!isNonEmptyJsonObject(parsed)) {
+          enSplitDataErrors.push(
+            `Split English JSON file data/${filename} must contain a non-empty object.`,
+          );
+          continue;
+        }
+      } else if (!isNonEmptyJsonCollection(parsed)) {
+        enSplitDataErrors.push(
+          `Split English JSON file data/${filename} must contain a non-empty array or non-empty object.`,
+        );
+        continue;
+      }
+
+      if (enStartupFileSet.has(filename)) {
+        enStartupDataGzipBytes += zlib.gzipSync(buffer).length;
+      }
+    }
+
+    if (enSplitDataErrors.length > 0) {
+      errors.push(
+        '[check-eager-bundle] Split English JSON integrity check failed:\n' +
+          enSplitDataErrors.map((err) => `  - ${err}`).join('\n'),
+      );
+    }
+
+    if (enStartupDataGzipBytes > maxEnStartupDataGzipBytes) {
+      errors.push(
+        '[check-eager-bundle] English startup JSON gzip budget exceeded:\n' +
+          `  - Total English core JSON gzip size ${formatKb(enStartupDataGzipBytes)} exceeds budget ${formatKb(maxEnStartupDataGzipBytes)}.`,
+      );
+    }
+
+    const leftoverRawEnFiles = FORBIDDEN_RAW_EN_DATA_FILES.filter((filename) =>
+      fs.existsSync(path.join(distDataDir, filename)),
+    );
+    if (leftoverRawEnFiles.length > 0) {
+      errors.push(
+        '[check-eager-bundle] Unexpected unsplit raw English JSON files in dist/data/en/:\n' +
+          leftoverRawEnFiles.map((file) => `  - data/${file}`).join('\n'),
+      );
+    }
+  }
+
   // Verify local CSS stylesheet assets in dist/index.html
   const allStylesheetHrefs = extractStylesheetHrefs(html);
   const localStylesheetHrefs = allStylesheetHrefs.filter(
@@ -621,6 +731,7 @@ export function checkBuildIntegrity(
         largestChunk,
         largestAnyJsChunk,
         startupDataGzipBytes,
+        enStartupDataGzipBytes,
         localStylesheetCount: localStylesheetHrefs.length,
         totalCssGzipBytes,
         lazyClosures: lazyCheck.results,
@@ -640,6 +751,12 @@ export function checkBuildIntegrity(
     ? `, largest JS chunk: ${largestAnyJsChunk.file} ${formatKb(largestAnyJsChunk.gzipBytes)} <= ${formatKb(maxAnyJsChunkGzipBytes)}`
     : '';
 
+  const enSplitSummary = shouldCheckEnSplit
+    ? `, ${REQUIRED_EN_SPLIT_DATA_FILES.length} split EN JSON files ` +
+      `(EN core gzip: ${formatKb(enStartupDataGzipBytes)} <= ${formatKb(maxEnStartupDataGzipBytes)}, ` +
+      `zero raw EN JSON files)`
+    : '';
+
   const summary =
     `[check-eager-bundle] OK: ${uniqueRefs.length} eager JS tags ` +
     `(total gzip: ${formatKb(totalGzipBytes)} <= ${formatKb(maxEagerTotalGzipBytes)}, ` +
@@ -647,7 +764,7 @@ export function checkBuildIntegrity(
     `zero forbidden chunks)${largestAnySummary}, ` +
     `${REQUIRED_SPLIT_DATA_FILES.length} split JSON files ` +
     `(startup gzip: ${formatKb(startupDataGzipBytes)} <= ${formatKb(maxStartupDataGzipBytes)}, ` +
-    `zero raw source JSON files), ` +
+    `zero raw source JSON files)${enSplitSummary}, ` +
     `${localStylesheetHrefs.length} local CSS stylesheet(s) ` +
     `(gzip: ${formatKb(totalCssGzipBytes)})${lazySummary}.`;
 
@@ -661,6 +778,7 @@ export function checkBuildIntegrity(
       largestChunk,
       largestAnyJsChunk,
       startupDataGzipBytes,
+      enStartupDataGzipBytes,
       localStylesheetCount: localStylesheetHrefs.length,
       totalCssGzipBytes,
       lazyClosures: lazyCheck.results,
