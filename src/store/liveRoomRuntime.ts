@@ -627,6 +627,9 @@ function scheduleLocalSyncRetry(
 const dirtyLocalFields = new Set<PlayerSyncDataField>();
 const inFlightLocalFields = new Set<PlayerSyncDataField>();
 let hasPendingLocalSync = false;
+type LocalSyncErrorKind = 'transient' | 'non_retryable' | null;
+let activeLocalSyncErrorKind: LocalSyncErrorKind = null;
+let activeLocalSyncErrorMessage: string | null = null;
 let activeLocalSyncFlushPromise: Promise<{
   ok: boolean;
   errorMessage?: string;
@@ -634,6 +637,58 @@ let activeLocalSyncFlushPromise: Promise<{
 let lastSentSelfSnapshot: Partial<RoomPlayerEntry> | null = null;
 const LOCAL_SYNC_FLUSH_ERROR =
   'Impossibile completare la sincronizzazione locale. Riprova.';
+
+function setActiveLocalSyncError(
+  kind: Exclude<LocalSyncErrorKind, null>,
+  message: string,
+): void {
+  activeLocalSyncErrorKind = kind;
+  activeLocalSyncErrorMessage = message;
+}
+
+function clearActiveLocalSyncError(): void {
+  activeLocalSyncErrorKind = null;
+  activeLocalSyncErrorMessage = null;
+}
+
+function hasActiveLocalSyncError(roomState: RoomStoreState): boolean {
+  if (activeLocalSyncErrorKind === null) {
+    return false;
+  }
+  if (
+    roomState.errorMessage === null ||
+    (activeLocalSyncErrorMessage !== null &&
+      roomState.errorMessage !== activeLocalSyncErrorMessage)
+  ) {
+    clearActiveLocalSyncError();
+    return false;
+  }
+  return true;
+}
+
+function canRestoreConnected(
+  roomState: RoomStoreState,
+  targetRoomCode: string,
+  flushSeq: number,
+  options?: {
+    allowWhileDisconnecting?: boolean;
+    silentStatusUpdate?: boolean;
+  },
+): boolean {
+  return Boolean(
+    !options?.silentStatusUpdate &&
+      !options?.allowWhileDisconnecting &&
+      flushSeq === connectionSeq &&
+      roomState.roomCode === targetRoomCode &&
+      roomState.status === 'reconnecting' &&
+      roomState.isOnline &&
+      !roomState.isFromCache &&
+      roomState.roomDoc !== null &&
+      unsubscribeRoom !== null &&
+      listenerAttachedWithAuth &&
+      Boolean(getCurrentAuthUid()),
+  );
+}
 
 function applyPlayerFirestoreFieldsToEntry(
   player: RoomPlayerEntry,
@@ -838,6 +893,7 @@ function cancelPendingLocalSync(options?: { clearDirty?: boolean }): void {
     dirtyLocalFields.clear();
     inFlightLocalFields.clear();
     hasPendingLocalSync = false;
+    clearActiveLocalSyncError();
   }
 }
 
@@ -934,6 +990,7 @@ async function flushPendingLocalSync(
     dirtyLocalFields.clear();
     inFlightLocalFields.clear();
     hasPendingLocalSync = false;
+    clearActiveLocalSyncError();
     return { ok: true };
   }
 
@@ -941,6 +998,7 @@ async function flushPendingLocalSync(
   if (!previousRemote) {
     hasPendingLocalSync = true;
     if (!options?.silentStatusUpdate) {
+      setActiveLocalSyncError('transient', LOCAL_SYNC_FLUSH_ERROR);
       set({ errorMessage: LOCAL_SYNC_FLUSH_ERROR });
     }
     return { ok: false, errorMessage: LOCAL_SYNC_FLUSH_ERROR };
@@ -973,6 +1031,7 @@ async function flushPendingLocalSync(
     diffBaselineSource,
     flushingFields,
   );
+  const flushSeq = connectionSeq;
   const diffFields = buildPlayerSyncFirestoreFields(
     nextEntry,
     now,
@@ -980,6 +1039,23 @@ async function flushPendingLocalSync(
   );
   if (Object.keys(diffFields).length === 0) {
     cancelLocalSyncRetryTimer({ resetAttempts: true });
+    const latestRoomState = get();
+    const hadActiveLocalSyncError = hasActiveLocalSyncError(latestRoomState);
+    clearActiveLocalSyncError();
+    if (canRestoreConnected(latestRoomState, targetRoomCode, flushSeq, options)) {
+      set({
+        status: 'connected',
+        errorMessage: null,
+      });
+    } else if (
+      hadActiveLocalSyncError &&
+      !options?.silentStatusUpdate &&
+      !options?.allowWhileDisconnecting &&
+      flushSeq === connectionSeq &&
+      latestRoomState.roomCode === targetRoomCode
+    ) {
+      set({ errorMessage: null });
+    }
     return { ok: true };
   }
 
@@ -989,7 +1065,6 @@ async function flushPendingLocalSync(
     inFlightLocalFields.add(field);
   }
 
-  const flushSeq = connectionSeq;
   const expectedLastPatchId =
     lastSentSelfSnapshot?.lastPatchId ?? previousRemote.lastPatchId;
   const allowLegacyRootSelfMigration =
@@ -1070,24 +1145,23 @@ async function flushPendingLocalSync(
         }
 
         const latestRoomState = get();
-        const canRestoreConnected = Boolean(
-          !options?.silentStatusUpdate &&
-            !options?.allowWhileDisconnecting &&
-            flushSeq === connectionSeq &&
-            latestRoomState.roomCode === targetRoomCode &&
-            latestRoomState.status === 'reconnecting' &&
-            latestRoomState.isOnline &&
-            !latestRoomState.isFromCache &&
-            latestRoomState.roomDoc !== null &&
-            unsubscribeRoom !== null &&
-            listenerAttachedWithAuth &&
-            Boolean(getCurrentAuthUid()),
-        );
-        if (canRestoreConnected) {
+        const hadActiveLocalSyncError = hasActiveLocalSyncError(latestRoomState);
+        clearActiveLocalSyncError();
+        if (
+          canRestoreConnected(latestRoomState, targetRoomCode, flushSeq, options)
+        ) {
           set({
             status: 'connected',
             errorMessage: null,
           });
+        } else if (
+          hadActiveLocalSyncError &&
+          !options?.silentStatusUpdate &&
+          !options?.allowWhileDisconnecting &&
+          flushSeq === connectionSeq &&
+          latestRoomState.roomCode === targetRoomCode
+        ) {
+          set({ errorMessage: null });
         }
       }
       return { ok: true };
@@ -1099,6 +1173,7 @@ async function flushPendingLocalSync(
           cancelReconnectRetryTimer({ resetAttempts: true });
           cancelLocalSyncRetryTimer({ resetAttempts: true });
           if (!options?.silentStatusUpdate) {
+            setActiveLocalSyncError('non_retryable', errorText);
             set({ errorMessage: errorText });
           }
         } else {
@@ -1107,6 +1182,7 @@ async function flushPendingLocalSync(
           }
           hasPendingLocalSync = true;
           if (!options?.silentStatusUpdate) {
+            setActiveLocalSyncError('transient', errorText);
             set({
               status: 'reconnecting',
               errorMessage: errorText,
@@ -1316,6 +1392,7 @@ function attachRoomListeners(
       keepLocalStoreSubscription: true,
       preserveReconnectAttempts: true,
     });
+    clearActiveLocalSyncError();
     set({
       status: 'reconnecting',
       errorMessage: errorText,
@@ -1358,12 +1435,19 @@ function attachRoomListeners(
   const reconcileCurrentSnapshots = () => {
     if (listenerSeq !== connectionSeq) return;
     const currentState = get();
+    const hasLocalSyncError = hasActiveLocalSyncError(currentState);
+    const hasLocalSyncRetry =
+      localSyncRetryTimer !== null ||
+      (activeLocalSyncFlushPromise !== null &&
+        activeLocalSyncErrorKind === 'transient');
     const reconciled = reconcileRoomSnapshots({
       coordinator: roomSnapshotCoordinatorState,
       playerId: currentState.playerId,
       isOnline: currentState.isOnline,
       hasHydratedRemoteSelf: currentState.hasHydratedRemoteSelf,
       latestMasterMapSecrets,
+      hasActiveLocalSyncRetry: hasLocalSyncRetry,
+      hasActiveLocalSyncError: hasLocalSyncError,
     });
 
     if (reconciled.kind === 'wait_for_root') {
@@ -1517,7 +1601,7 @@ function attachRoomListeners(
       hasHydratedRemoteSelf: nextHasHydratedRemoteSelf,
       hostAuthMismatch,
       status: reconciled.nextStatus,
-      errorMessage: null,
+      ...(reconciled.shouldClearErrorMessage ? { errorMessage: null } : {}),
     });
 
     if (

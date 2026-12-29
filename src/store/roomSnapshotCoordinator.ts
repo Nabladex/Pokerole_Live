@@ -37,6 +37,8 @@ export interface ReconcileRoomSnapshotsInput {
   isOnline: boolean;
   hasHydratedRemoteSelf: boolean;
   latestMasterMapSecrets: RoomMapSecretsDocument | null;
+  hasActiveLocalSyncRetry?: boolean;
+  hasActiveLocalSyncError?: boolean;
 }
 
 export interface ReconcileApplySnapshotResult {
@@ -60,6 +62,7 @@ export interface ReconcileApplySnapshotResult {
     hasPendingWrites: boolean;
   };
   shouldCancelReconnectRetry: boolean;
+  shouldClearErrorMessage: boolean;
   shouldClearPendingPatches: boolean;
   shouldFlushPendingLocalSync: boolean;
   hasReceivedSubcollectionPlayers: boolean;
@@ -181,6 +184,8 @@ export function reconcileRoomSnapshots(
     isOnline,
     hasHydratedRemoteSelf,
     latestMasterMapSecrets,
+    hasActiveLocalSyncRetry = false,
+    hasActiveLocalSyncError = false,
   } = input;
 
   const { rawRootEvent, rawPlayersEvent } = coordinator;
@@ -290,8 +295,19 @@ export function reconcileRoomSnapshots(
     nextHasHydratedRemoteSelf = true;
   }
 
+  const isLocalSyncRetryActive = Boolean(hasActiveLocalSyncRetry);
+  const isLocalSyncErrorActive = Boolean(hasActiveLocalSyncError);
+
   const nextStatus: RoomConnectionStatus =
-    !isOnline || rawRootEvent.fromCache ? 'reconnecting' : 'connected';
+    !isOnline || rawRootEvent.fromCache || isLocalSyncRetryActive
+      ? 'reconnecting'
+      : 'connected';
+
+  const shouldClearErrorMessage = Boolean(
+    !triggerMetadata.fromCache &&
+      !isLocalSyncErrorActive &&
+      !isLocalSyncRetryActive,
+  );
 
   const shouldClearPendingPatches = Boolean(
     remoteSelf &&
@@ -304,7 +320,8 @@ export function reconcileRoomSnapshots(
     !triggerMetadata.fromCache &&
       isOnline &&
       nextHasHydratedRemoteSelf &&
-      remoteSelf,
+      remoteSelf &&
+      !isLocalSyncRetryActive,
   );
 
   const hasReceivedSubcollectionPlayers = Boolean(
@@ -333,6 +350,7 @@ export function reconcileRoomSnapshots(
     triggerMetadata,
     selfEventMetadata,
     shouldCancelReconnectRetry: !triggerMetadata.fromCache,
+    shouldClearErrorMessage,
     shouldClearPendingPatches,
     shouldFlushPendingLocalSync,
     hasReceivedSubcollectionPlayers,

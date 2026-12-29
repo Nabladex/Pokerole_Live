@@ -558,4 +558,123 @@ describe('roomSnapshotCoordinator', () => {
     expect(mergeSpy).toHaveBeenCalledTimes(1);
     expect(normalizeSpy).not.toHaveBeenCalled();
   });
+
+  it('keeps reconnecting status, preserves errorMessage, and suppresses snapshot flush while local sync retry backoff is active', () => {
+    let state = createInitialRoomSnapshotCoordinatorState();
+    const p1 = makePlayerEntry('player-1', { trainerName: 'Ash' });
+    const p2 = makePlayerEntry('player-2', { trainerName: 'Brock', money: 200 });
+
+    state = applyRootSnapshotToCoordinator(
+      state,
+      makeRootEvent(makeBaseRoomDoc(), { fromCache: false }),
+    );
+    state = applyPlayersSnapshotToCoordinator(
+      state,
+      makePlayersEvent({ 'player-1': p1, 'player-2': p2 }, { fromCache: false }),
+    );
+
+    const duringBackoff = reconcileRoomSnapshots({
+      coordinator: state,
+      playerId: 'player-1',
+      isOnline: true,
+      hasHydratedRemoteSelf: true,
+      latestMasterMapSecrets: null,
+      hasActiveLocalSyncRetry: true,
+      hasActiveLocalSyncError: true,
+    });
+    expect(duringBackoff.kind).toBe('apply_snapshot');
+    if (duringBackoff.kind !== 'apply_snapshot') return;
+    expect(duringBackoff.nextStatus).toBe('reconnecting');
+    expect(duringBackoff.shouldClearErrorMessage).toBe(false);
+    expect(duringBackoff.shouldFlushPendingLocalSync).toBe(false);
+  });
+
+  it('preserves non-retryable local sync errorMessage across server snapshots while keeping connected status', () => {
+    let state = createInitialRoomSnapshotCoordinatorState();
+    const p1 = makePlayerEntry('player-1', { trainerName: 'Ash' });
+
+    state = applyRootSnapshotToCoordinator(
+      state,
+      makeRootEvent(makeBaseRoomDoc(), { fromCache: false }),
+    );
+    state = applyPlayersSnapshotToCoordinator(
+      state,
+      makePlayersEvent({ 'player-1': p1 }, { fromCache: false }),
+    );
+
+    const withPermanentError = reconcileRoomSnapshots({
+      coordinator: state,
+      playerId: 'player-1',
+      isOnline: true,
+      hasHydratedRemoteSelf: true,
+      latestMasterMapSecrets: null,
+      hasActiveLocalSyncRetry: false,
+      hasActiveLocalSyncError: true,
+    });
+    expect(withPermanentError.kind).toBe('apply_snapshot');
+    if (withPermanentError.kind !== 'apply_snapshot') return;
+    expect(withPermanentError.nextStatus).toBe('connected');
+    expect(withPermanentError.shouldClearErrorMessage).toBe(false);
+    expect(withPermanentError.shouldFlushPendingLocalSync).toBe(true);
+  });
+
+  it('clears listener-originated errors on server snapshots but not cached snapshots, and flushes offline-queued edits when no retry timer is active', () => {
+    let state = createInitialRoomSnapshotCoordinatorState();
+    const p1 = makePlayerEntry('player-1', { trainerName: 'Ash' });
+
+    // Cached root snapshot must not clear listener error or flush pending edits
+    state = applyRootSnapshotToCoordinator(
+      state,
+      makeRootEvent(makeBaseRoomDoc({ 'player-1': p1 }), { fromCache: true }),
+    );
+    const cached = reconcileRoomSnapshots({
+      coordinator: state,
+      playerId: 'player-1',
+      isOnline: true,
+      hasHydratedRemoteSelf: true,
+      latestMasterMapSecrets: null,
+      hasActiveLocalSyncRetry: false,
+      hasActiveLocalSyncError: false,
+    });
+    expect(cached.kind).toBe('apply_snapshot');
+    if (cached.kind !== 'apply_snapshot') return;
+    expect(cached.nextStatus).toBe('reconnecting');
+    expect(cached.shouldClearErrorMessage).toBe(false);
+    expect(cached.shouldFlushPendingLocalSync).toBe(false);
+
+    // Offline server snapshot must not flush pending edits
+    state = applyRootSnapshotToCoordinator(
+      state,
+      makeRootEvent(makeBaseRoomDoc({ 'player-1': p1 }), { fromCache: false }),
+    );
+    const offline = reconcileRoomSnapshots({
+      coordinator: state,
+      playerId: 'player-1',
+      isOnline: false,
+      hasHydratedRemoteSelf: true,
+      latestMasterMapSecrets: null,
+      hasActiveLocalSyncRetry: false,
+      hasActiveLocalSyncError: false,
+    });
+    expect(offline.kind).toBe('apply_snapshot');
+    if (offline.kind !== 'apply_snapshot') return;
+    expect(offline.nextStatus).toBe('reconnecting');
+    expect(offline.shouldFlushPendingLocalSync).toBe(false);
+
+    // Back online with server snapshot and no active local sync retry/error -> clears listener error & flushes immediately
+    const recovered = reconcileRoomSnapshots({
+      coordinator: state,
+      playerId: 'player-1',
+      isOnline: true,
+      hasHydratedRemoteSelf: true,
+      latestMasterMapSecrets: null,
+      hasActiveLocalSyncRetry: false,
+      hasActiveLocalSyncError: false,
+    });
+    expect(recovered.kind).toBe('apply_snapshot');
+    if (recovered.kind !== 'apply_snapshot') return;
+    expect(recovered.nextStatus).toBe('connected');
+    expect(recovered.shouldClearErrorMessage).toBe(true);
+    expect(recovered.shouldFlushPendingLocalSync).toBe(true);
+  });
 });

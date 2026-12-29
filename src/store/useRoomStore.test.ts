@@ -5210,9 +5210,162 @@ describe('reconcileRoomDocument structural sharing and metadata-only snapshot st
     });
 
     it.each(['unavailable', 'deadline-exceeded'] as const)(
-      'keeps retrying transient %s sync errors on subsequent snapshots',
+      'respects exponential backoff on transient %s sync errors across unrelated remote snapshots without status flicker',
       async (code) => {
-        const roomCode = 'TRAN-1001';
+        const randomSpy = vi.spyOn(Math, 'random').mockReturnValue(0);
+        const observedStatuses: string[] = [];
+        const unsubStatus = useRoomStore.subscribe((state, prevState) => {
+          if (state.status !== prevState.status) {
+            observedStatuses.push(state.status);
+          }
+        });
+        try {
+          const roomCode = 'TRAN-1001';
+          const playerId = 'player-1';
+          const baseRoom = await joinFlushTestRoom(roomCode, playerId);
+
+          snapshotHandlers[0].onNext({
+            exists: () => true,
+            metadata: { fromCache: false, hasPendingWrites: false },
+            data: () => structuredClone(baseRoom),
+          });
+          await Promise.resolve();
+          expect(useRoomStore.getState().status).toBe('connected');
+
+          firestoreMocks.updateDoc.mockReset();
+          firestoreMocks.updateDoc
+            .mockRejectedValueOnce(
+              Object.assign(new Error(`Transient ${code}`), { code }),
+            )
+            .mockResolvedValueOnce(undefined);
+
+          useGameStore.getState().updateTrainer({ name: `Ash Retry ${code}` });
+          // Advance past the 250ms debounce, before the >=1000ms exponential backoff elapses
+          await vi.advanceTimersByTimeAsync(300);
+
+          expect(useRoomStore.getState().status).toBe('reconnecting');
+          const transientError = useRoomStore.getState().errorMessage;
+          expect(transientError).toBeTruthy();
+          expect(firestoreMocks.updateDoc).toHaveBeenCalledTimes(1);
+
+          observedStatuses.length = 0;
+
+          // Unrelated non-cache remote snapshots during backoff must NOT bypass the retry timer,
+          // must NOT flicker status to 'connected', and must preserve errorMessage
+          const updatedRemote = structuredClone(baseRoom);
+          updatedRemote.updatedAt = 2500;
+          snapshotHandlers[0].onNext({
+            exists: () => true,
+            metadata: { fromCache: false, hasPendingWrites: false },
+            data: () => structuredClone(updatedRemote),
+          });
+          await Promise.resolve();
+          await Promise.resolve();
+
+          expect(firestoreMocks.updateDoc).toHaveBeenCalledTimes(1);
+          expect(useRoomStore.getState().status).toBe('reconnecting');
+          expect(useRoomStore.getState().errorMessage).toBe(transientError);
+          expect(observedStatuses).toEqual([]);
+
+          // Scheduled 1000ms backoff timer fires (300ms already elapsed since debounce -> 950ms left)
+          await vi.advanceTimersByTimeAsync(950);
+
+          expect(firestoreMocks.updateDoc).toHaveBeenCalledTimes(2);
+          expect(useRoomStore.getState().status).toBe('connected');
+          expect(useRoomStore.getState().errorMessage).toBeNull();
+          expect(observedStatuses).toEqual(['connected']);
+
+          // Confirm no duplicate write fires after recovery
+          await vi.advanceTimersByTimeAsync(3000);
+          expect(firestoreMocks.updateDoc).toHaveBeenCalledTimes(2);
+        } finally {
+          unsubStatus();
+          randomSpy.mockRestore();
+        }
+      },
+    );
+
+    it('preserves non-retryable local sync error banners across unrelated remote snapshots until cleared or a later sync succeeds', async () => {
+      const roomCode = 'NRET-1001';
+      const playerId = 'player-1';
+      const baseRoom = await joinFlushTestRoom(roomCode, playerId);
+
+      snapshotHandlers[0].onNext({
+        exists: () => true,
+        metadata: { fromCache: false, hasPendingWrites: false },
+        data: () => structuredClone(baseRoom),
+      });
+      await Promise.resolve();
+      expect(useRoomStore.getState().status).toBe('connected');
+
+      firestoreMocks.updateDoc.mockReset();
+      firestoreMocks.updateDoc
+        .mockRejectedValueOnce(
+          Object.assign(new Error('Denied'), { code: 'permission-denied' }),
+        )
+        .mockResolvedValueOnce(undefined);
+
+      useGameStore.getState().updateTrainer({ name: 'Ash Denied' });
+      await vi.advanceTimersByTimeAsync(300);
+
+      expect(firestoreMocks.updateDoc).toHaveBeenCalledTimes(1);
+      expect(useRoomStore.getState().status).toBe('connected');
+      const permError = useRoomStore.getState().errorMessage;
+      expect(permError).toContain('Permessi Firestore insufficienti');
+
+      // Unrelated remote snapshot must NOT clear the non-retryable local sync error banner
+      const updatedRemote = structuredClone(baseRoom);
+      updatedRemote.updatedAt = 3000;
+      snapshotHandlers[0].onNext({
+        exists: () => true,
+        metadata: { fromCache: false, hasPendingWrites: false },
+        data: () => structuredClone(updatedRemote),
+      });
+      await Promise.resolve();
+      await Promise.resolve();
+
+      expect(useRoomStore.getState().status).toBe('connected');
+      expect(useRoomStore.getState().errorMessage).toBe(permError);
+      expect(firestoreMocks.updateDoc).toHaveBeenCalledTimes(1);
+
+      // Explicit clearError() dismisses the banner and keeps it cleared across later snapshots
+      useRoomStore.getState().clearError();
+      expect(useRoomStore.getState().errorMessage).toBeNull();
+
+      // Trigger another non-retryable error, then verify a later successful sync clears it
+      firestoreMocks.updateDoc.mockReset();
+      firestoreMocks.updateDoc
+        .mockRejectedValueOnce(
+          Object.assign(new Error('Invalid'), { code: 'invalid-argument' }),
+        )
+        .mockResolvedValueOnce(undefined);
+
+      useGameStore.getState().updateTrainer({ name: 'Ash Invalid' });
+      await vi.advanceTimersByTimeAsync(300);
+      expect(useRoomStore.getState().errorMessage).toBeTruthy();
+
+      // Unrelated snapshot still preserves the new non-retryable error
+      updatedRemote.updatedAt = 3500;
+      snapshotHandlers[0].onNext({
+        exists: () => true,
+        metadata: { fromCache: false, hasPendingWrites: false },
+        data: () => structuredClone(updatedRemote),
+      });
+      await Promise.resolve();
+      expect(useRoomStore.getState().errorMessage).toBeTruthy();
+
+      // Subsequent successful local sync clears the error banner
+      useGameStore.getState().updateTrainer({ name: 'Ash Fixed' });
+      await vi.advanceTimersByTimeAsync(300);
+      expect(firestoreMocks.updateDoc).toHaveBeenCalledTimes(2);
+      expect(useRoomStore.getState().status).toBe('connected');
+      expect(useRoomStore.getState().errorMessage).toBeNull();
+    });
+
+    it('restores connected status and clears transient sync error when reverting a failed local edit back to baseline in a quiet room', async () => {
+      const randomSpy = vi.spyOn(Math, 'random').mockReturnValue(0);
+      try {
+        const roomCode = 'REVT-1001';
         const playerId = 'player-1';
         const baseRoom = await joinFlushTestRoom(roomCode, playerId);
 
@@ -5225,39 +5378,36 @@ describe('reconcileRoomDocument structural sharing and metadata-only snapshot st
         expect(useRoomStore.getState().status).toBe('connected');
 
         firestoreMocks.updateDoc.mockReset();
-        firestoreMocks.updateDoc
-          .mockRejectedValueOnce(
-            Object.assign(new Error(`Transient ${code}`), { code }),
-          )
-          .mockResolvedValueOnce(undefined);
+        firestoreMocks.updateDoc.mockRejectedValueOnce(
+          Object.assign(new Error('Transient unavailable'), {
+            code: 'unavailable',
+          }),
+        );
 
-        useGameStore.getState().updateTrainer({ name: `Ash Retry ${code}` });
-        // Advance past the 250ms debounce, before the >=1000ms exponential backoff elapses
+        const baselineName = baseRoom.players[playerId]!.trainerName;
+        useGameStore.getState().updateTrainer({ name: 'Ash Failed Edit' });
         await vi.advanceTimersByTimeAsync(300);
 
+        expect(firestoreMocks.updateDoc).toHaveBeenCalledTimes(1);
         expect(useRoomStore.getState().status).toBe('reconnecting');
         expect(useRoomStore.getState().errorMessage).toBeTruthy();
+
+        // Revert the local edit back to baseline before the retry backoff fires
+        useGameStore.getState().updateTrainer({ name: baselineName });
+        await vi.advanceTimersByTimeAsync(300);
+
+        // Empty diff cancels retry backoff, restores connected status, clears error, and issues no extra write
         expect(firestoreMocks.updateDoc).toHaveBeenCalledTimes(1);
-
-        // Next non-cache remote snapshot retries the queued local sync immediately and cancels the timer
-        const updatedRemote = structuredClone(baseRoom);
-        updatedRemote.updatedAt = 2500;
-        snapshotHandlers[0].onNext({
-          exists: () => true,
-          metadata: { fromCache: false, hasPendingWrites: false },
-          data: () => structuredClone(updatedRemote),
-        });
-        await Promise.resolve();
-        await Promise.resolve();
-
-        expect(firestoreMocks.updateDoc).toHaveBeenCalledTimes(2);
         expect(useRoomStore.getState().status).toBe('connected');
+        expect(useRoomStore.getState().errorMessage).toBeNull();
 
-        // Confirm the pending retry timer was cancelled and does not fire a duplicate write
+        // Confirm no delayed retry fires later
         await vi.advanceTimersByTimeAsync(3000);
-        expect(firestoreMocks.updateDoc).toHaveBeenCalledTimes(2);
-      },
-    );
+        expect(firestoreMocks.updateDoc).toHaveBeenCalledTimes(1);
+      } finally {
+        randomSpy.mockRestore();
+      }
+    });
 
     it.each(['unavailable', 'deadline-exceeded'] as const)(
       'automatically retries transient %s sync errors via backoff timer in a quiet online room and restores connected status',
