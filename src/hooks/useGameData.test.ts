@@ -180,6 +180,15 @@ vi.mock('react', async (importOriginal) => {
 });
 
 import {
+  getEnDataOverlay,
+  getEnPokedexDetailsBucketPath,
+  resetEnDataOverlayForTests,
+} from '../i18n/dataOverlay';
+import {
+  resetLanguageStoreForTests,
+  setLanguage,
+} from '../i18n/store';
+import {
   POKEDEX_DETAILS_BUCKET_COUNT,
   areAbilityDetailsLoaded,
   areMoveDetailsLoaded,
@@ -1505,6 +1514,408 @@ describe('useGameData split loading and lazy detail loaders', () => {
     for (const item of canonicalItems) {
       expect(typeof item.descriptionIt).toBe('string');
       expect((item.descriptionIt ?? '').length).toBeGreaterThan(0);
+    }
+  });
+
+  it('gates EN overlay loading on enabled=false and fetches only 4 data/en/*-core.json files when enabled=true in EN mode', async () => {
+    resetEnDataOverlayForTests();
+    setLanguage('en');
+
+    const {
+      pokedexCore,
+      movesCore,
+      abilitiesCore,
+      itemsCore,
+    } = buildSplitFixtures();
+    const requestedUrls: string[] = [];
+
+    globalThis.fetch = vi.fn(async (input: RequestInfo | URL) => {
+      const url = typeof input === 'string' ? input : input.toString();
+      requestedUrls.push(url);
+      if (url.endsWith('data/pokedex-core.json')) return jsonResponse(pokedexCore);
+      if (url.endsWith('data/moves-core.json')) return jsonResponse(movesCore);
+      if (url.endsWith('data/typeChart.json')) return jsonResponse(typeChartJson);
+      if (url.endsWith('data/abilities-core.json')) return jsonResponse(abilitiesCore);
+      if (url.endsWith('data/items-core.json')) return jsonResponse(itemsCore);
+      if (url.endsWith('data/en/pokedex-core.json')) {
+        return jsonResponse({
+          bulbasaur: {
+            name: 'Bulbasaur',
+            evolutionInfo: 'Evolutive Stage: First.',
+          },
+        });
+      }
+      if (url.endsWith('data/en/moves-core.json')) {
+        return jsonResponse({
+          abbagliante: { name: 'Luster Purge', effect: 'Single Target.' },
+        });
+      }
+      if (url.endsWith('data/en/abilities-core.json')) {
+        return jsonResponse({
+          acceleratore: { name: 'Speed Boost', effect: 'Raises Dexterity.' },
+        });
+      }
+      if (url.endsWith('data/en/items-core.json')) {
+        return jsonResponse({
+          'poke-ball': { name: 'Poké Ball', effect: '4 dice seal.' },
+        });
+      }
+      return new Response('Not found', { status: 404 });
+    }) as typeof fetch;
+
+    try {
+      // 1. WelcomeRoleScreen: enabled=false with lang='en' must trigger zero data/en/ requests
+      const welcomeHarness = createUseGameDataHarness(false);
+      welcomeHarness.mount();
+      await flushMicrotasks();
+      expect(requestedUrls.filter((u) => u.includes('data/en/'))).toEqual([]);
+      welcomeHarness.unmount();
+
+      // 2. Active session: enabled=true with lang='en' fetches only the 4 data/en/*-core.json files
+      const activeHarness = createUseGameDataHarness(true);
+      activeHarness.mount();
+      await vi.waitFor(() => {
+        expect(activeHarness.current.loading).toBe(false);
+      });
+      await flushMicrotasks();
+
+      const enUrls = requestedUrls.filter((u) => u.includes('data/en/'));
+      expect(enUrls.length).toBe(4);
+      expect(enUrls.some((u) => u.endsWith('data/en/pokedex-core.json'))).toBe(true);
+      expect(enUrls.some((u) => u.endsWith('data/en/moves-core.json'))).toBe(true);
+      expect(enUrls.some((u) => u.endsWith('data/en/abilities-core.json'))).toBe(true);
+      expect(enUrls.some((u) => u.endsWith('data/en/items-core.json'))).toBe(true);
+      expect(enUrls.some((u) => u.includes('details'))).toBe(false);
+      expect(getEnDataOverlay().species.bulbasaur?.evolutionInfo).toBe(
+        'Evolutive Stage: First.',
+      );
+      expect(getEnDataOverlay().species.bulbasaur?.dexEntry).toBeUndefined();
+      activeHarness.unmount();
+    } finally {
+      resetEnDataOverlayForTests();
+      resetLanguageStoreForTests();
+    }
+  });
+
+  it('fetches matching EN bucket, move, and ability details in parallel in EN mode and backfills already-loaded IT detail domains when switching IT -> EN', async () => {
+    resetEnDataOverlayForTests();
+    setLanguage('it');
+
+    const {
+      pokedexCore,
+      movesCore,
+      movesDetails,
+      abilitiesCore,
+      abilitiesDetails,
+      itemsCore,
+    } = buildSplitFixtures();
+
+    const bulbasaur = canonicalPokedex.find((s) => s.dexNumber === 1)!;
+    const bucketIdx = getPokedexDetailsBucketIndex(bulbasaur.dexNumber);
+    const itBucketPath = getPokedexDetailsBucketPath(bucketIdx);
+    const enBucketPath = getEnPokedexDetailsBucketPath(bucketIdx);
+    const requestedUrls: string[] = [];
+
+    globalThis.fetch = vi.fn(async (input: RequestInfo | URL) => {
+      const url = typeof input === 'string' ? input : input.toString();
+      requestedUrls.push(url);
+      if (url.endsWith('data/pokedex-core.json')) return jsonResponse(pokedexCore);
+      if (url.endsWith('data/moves-core.json')) return jsonResponse(movesCore);
+      if (url.endsWith('data/moves-details.json')) return jsonResponse(movesDetails);
+      if (url.endsWith('data/typeChart.json')) return jsonResponse(typeChartJson);
+      if (url.endsWith('data/abilities-core.json')) return jsonResponse(abilitiesCore);
+      if (url.endsWith('data/abilities-details.json')) return jsonResponse(abilitiesDetails);
+      if (url.endsWith('data/items-core.json')) return jsonResponse(itemsCore);
+      if (url.endsWith(itBucketPath)) {
+        return jsonResponse({
+          [bulbasaur.id]: {
+            descriptionIt: bulbasaur.descriptionIt,
+            learnset: bulbasaur.learnset,
+          },
+        });
+      }
+      if (url.endsWith('data/en/pokedex-core.json')) {
+        return jsonResponse({
+          [bulbasaur.id]: {
+            name: 'Bulbasaur',
+            evolutionInfo: 'Evolutive Stage: First.',
+          },
+        });
+      }
+      if (url.endsWith('data/en/moves-core.json')) {
+        return jsonResponse({
+          abbagliante: { name: 'Luster Purge', effect: 'Single Target.' },
+        });
+      }
+      if (url.endsWith('data/en/abilities-core.json')) {
+        return jsonResponse({
+          acceleratore: { name: 'Speed Boost', effect: 'Raises Dexterity.' },
+        });
+      }
+      if (url.endsWith('data/en/items-core.json')) {
+        return jsonResponse({
+          'poke-ball': { name: 'Poké Ball', effect: '4 dice seal.' },
+        });
+      }
+      if (url.endsWith(enBucketPath)) {
+        return jsonResponse({
+          [bulbasaur.id]: 'It carries a seed on its back.',
+        });
+      }
+      if (url.endsWith('data/en/moves-details.json')) {
+        return jsonResponse({
+          abbagliante: 'Blinding light beam.',
+        });
+      }
+      if (url.endsWith('data/en/abilities-details.json')) {
+        return jsonResponse({
+          acceleratore: 'Gets faster every round.',
+        });
+      }
+      return new Response('Not found', { status: 404 });
+    }) as typeof fetch;
+
+    try {
+      // 1. Mount in IT mode and load species bucket, move details, and ability details
+      const harness = createUseGameDataHarness(true);
+      harness.mount();
+      await vi.waitFor(() => {
+        expect(harness.current.loading).toBe(false);
+      });
+
+      await ensureSpeciesDetails([bulbasaur.id]);
+      await ensureMoveDetails();
+      await ensureAbilityDetails();
+
+      // Zero EN requests while in IT mode
+      expect(requestedUrls.filter((u) => u.includes('data/en/'))).toEqual([]);
+
+      // 2. Switch from IT to EN mid-session -> automatically hydrates core + already-loaded detail domains
+      setLanguage('en');
+      await vi.waitFor(() => {
+        expect(getEnDataOverlay().species[bulbasaur.id]?.dexEntry).toBe(
+          'It carries a seed on its back.',
+        );
+        expect(getEnDataOverlay().moves.abbagliante?.description).toBe(
+          'Blinding light beam.',
+        );
+        expect(getEnDataOverlay().abilities.acceleratore?.description).toBe(
+          'Gets faster every round.',
+        );
+      });
+
+      expect(
+        requestedUrls.filter((u) => u.endsWith(enBucketPath)).length,
+      ).toBe(1);
+      expect(
+        requestedUrls.filter((u) => u.endsWith('data/en/moves-details.json'))
+          .length,
+      ).toBe(1);
+      expect(
+        requestedUrls.filter((u) =>
+          u.endsWith('data/en/abilities-details.json'),
+        ).length,
+      ).toBe(1);
+      expect(
+        requestedUrls.some((u) => u.endsWith('data/en/pokedex-details.json')),
+      ).toBe(false);
+
+      // 3. Direct calls in EN mode from a fresh cache load EN detail files in parallel and deduplicate
+      harness.unmount();
+      resetGameDataCache();
+      resetEnDataOverlayForTests();
+      requestedUrls.length = 0;
+
+      await loadGameData();
+      await Promise.all([
+        ensureSpeciesDetails([bulbasaur.id]),
+        ensureSpeciesDetails([bulbasaur.id]),
+      ]);
+      await Promise.all([ensureMoveDetails(), ensureMoveDetails()]);
+      await Promise.all([ensureAbilityDetails(), ensureAbilityDetails()]);
+
+      expect(
+        requestedUrls.filter((u) => u.endsWith(enBucketPath)).length,
+      ).toBe(1);
+      expect(
+        requestedUrls.filter((u) => u.endsWith('data/en/moves-details.json'))
+          .length,
+      ).toBe(1);
+      expect(
+        requestedUrls.filter((u) =>
+          u.endsWith('data/en/abilities-details.json'),
+        ).length,
+      ).toBe(1);
+      expect(getEnDataOverlay().species[bulbasaur.id]?.dexEntry).toBe(
+        'It carries a seed on its back.',
+      );
+      expect(getEnDataOverlay().moves.abbagliante?.description).toBe(
+        'Blinding light beam.',
+      );
+      expect(getEnDataOverlay().abilities.acceleratore?.description).toBe(
+        'Gets faster every round.',
+      );
+    } finally {
+      resetEnDataOverlayForTests();
+      resetLanguageStoreForTests();
+    }
+  });
+
+  it('splits public/data/en/*.json in buildSplitDataPayloads() into compact core, details, and 32 buckets and validates them in check-eager-bundle.mjs', async () => {
+    const fsSpecifier: string = 'node:fs';
+    const osSpecifier: string = 'node:os';
+    const pathSpecifier: string = 'node:path';
+    const urlSpecifier: string = 'node:url';
+    const zlibSpecifier: string = 'node:zlib';
+    const viteConfigSpecifier: string = '../../vite.config.ts';
+    const checkerSpecifier: string = '../../scripts/check-eager-bundle.mjs';
+
+    const fs = (await import(/* @vite-ignore */ fsSpecifier)) as {
+      mkdirSync: (p: string, opts?: { recursive?: boolean }) => void;
+      mkdtempSync: (prefix: string) => string;
+      rmSync: (p: string, opts?: { recursive?: boolean; force?: boolean }) => void;
+      unlinkSync: (p: string) => void;
+      writeFileSync: (p: string, data: string, encoding?: 'utf8') => void;
+    };
+    const os = (await import(/* @vite-ignore */ osSpecifier)) as {
+      tmpdir: () => string;
+    };
+    const path = (await import(/* @vite-ignore */ pathSpecifier)) as {
+      dirname: (p: string) => string;
+      join: (...paths: string[]) => string;
+    };
+    const { fileURLToPath } = (await import(/* @vite-ignore */ urlSpecifier)) as {
+      fileURLToPath: (url: URL) => string;
+    };
+    const { gzipSync } = (await import(/* @vite-ignore */ zlibSpecifier)) as {
+      gzipSync: (buf: string) => Uint8Array;
+    };
+    const {
+      buildSplitDataPayloads,
+      getEnPokedexDetailsBucketFilename,
+    } = (await import(/* @vite-ignore */ viteConfigSpecifier)) as {
+      buildSplitDataPayloads: (publicDataDir: string) => Record<string, string>;
+      getEnPokedexDetailsBucketFilename: (bucketIndex: number) => string;
+    };
+    const checker = (await import(/* @vite-ignore */ checkerSpecifier)) as {
+      REQUIRED_EN_SPLIT_DATA_FILES: string[];
+      FORBIDDEN_RAW_EN_DATA_FILES: string[];
+      checkBuildIntegrity: (
+        distDir: string,
+        options?: { requireEnOverlay?: boolean },
+      ) => { ok: boolean; errors: string[]; summary: string };
+    };
+
+    const publicDataDir = fileURLToPath(
+      new URL('../../public/data', import.meta.url),
+    );
+    const payloads = buildSplitDataPayloads(publicDataDir);
+
+    // Raw EN source files must not be emitted; items-details.json is intentionally omitted
+    expect(payloads['en/pokedex.json']).toBeUndefined();
+    expect(payloads['en/moves.json']).toBeUndefined();
+    expect(payloads['en/abilities.json']).toBeUndefined();
+    expect(payloads['en/items.json']).toBeUndefined();
+    expect(payloads['en/items-details.json']).toBeUndefined();
+
+    // Verify core EN payloads strip lazy narrative fields while keeping startup fields
+    const enPokedexCore = JSON.parse(payloads['en/pokedex-core.json'] ?? '{}') as Record<
+      string,
+      Record<string, unknown>
+    >;
+    const enMovesCore = JSON.parse(payloads['en/moves-core.json'] ?? '{}') as Record<
+      string,
+      Record<string, unknown>
+    >;
+    const enAbilitiesCore = JSON.parse(
+      payloads['en/abilities-core.json'] ?? '{}',
+    ) as Record<string, Record<string, unknown>>;
+    const enItemsCore = JSON.parse(payloads['en/items-core.json'] ?? '{}') as Record<
+      string,
+      Record<string, unknown>
+    >;
+
+    expect(Object.keys(enPokedexCore).length).toBeGreaterThan(0);
+    for (const entry of Object.values(enPokedexCore)) {
+      expect('dexEntry' in entry).toBe(false);
+    }
+    expect(enPokedexCore.bulbasaur?.evolutionInfo).toBeTruthy();
+
+    for (const entry of Object.values(enMovesCore)) {
+      expect('description' in entry).toBe(false);
+    }
+    for (const entry of Object.values(enAbilitiesCore)) {
+      expect('description' in entry).toBe(false);
+    }
+    for (const entry of Object.values(enItemsCore)) {
+      expect('description' in entry).toBe(false);
+    }
+
+    // Verify all 32 EN buckets are non-empty and compact
+    let maxEnBucketGzip = 0;
+    for (let i = 0; i < POKEDEX_DETAILS_BUCKET_COUNT; i += 1) {
+      const raw = payloads[getEnPokedexDetailsBucketFilename(i)];
+      expect(typeof raw).toBe('string');
+      const parsed = JSON.parse(raw ?? '{}') as Record<string, string>;
+      expect(Object.keys(parsed).length).toBeGreaterThan(0);
+      const gz = gzipSync(raw ?? '').length;
+      if (gz > maxEnBucketGzip) maxEnBucketGzip = gz;
+    }
+    expect(maxEnBucketGzip).toBeLessThanOrEqual(6 * 1024);
+
+    // Verify check-eager-bundle.mjs passes with split EN outputs and fails on leftover raw EN files
+    const tempDist = fs.mkdtempSync(path.join(os.tmpdir(), 'pokerole-en-split-'));
+    try {
+      const assetsDir = path.join(tempDist, 'assets');
+      const dataDir = path.join(tempDist, 'data');
+      fs.mkdirSync(assetsDir, { recursive: true });
+      fs.mkdirSync(dataDir, { recursive: true });
+      fs.writeFileSync(
+        path.join(tempDist, 'index.html'),
+        '<!doctype html><html><head><script type="module" src="./assets/index-test.js"></script><link rel="stylesheet" href="./assets/index-test.css" /></head></html>',
+        'utf8',
+      );
+      fs.writeFileSync(path.join(assetsDir, 'index-test.js'), 'console.log(1);', 'utf8');
+      fs.writeFileSync(path.join(assetsDir, 'index-test.css'), 'body{}', 'utf8');
+
+      for (const [relFile, content] of Object.entries(payloads)) {
+        const target = path.join(dataDir, relFile);
+        fs.mkdirSync(path.dirname(target), { recursive: true });
+        fs.writeFileSync(target, content, 'utf8');
+      }
+
+      const okRes = checker.checkBuildIntegrity(tempDist, {
+        requireEnOverlay: true,
+      });
+      expect(okRes.ok).toBe(true);
+      expect(okRes.summary).toContain(
+        `${checker.REQUIRED_EN_SPLIT_DATA_FILES.length} split EN JSON files`,
+      );
+
+      // Leftover raw dist/data/en/pokedex.json must fail checkBuildIntegrity
+      fs.writeFileSync(
+        path.join(dataDir, 'en', 'pokedex.json'),
+        '{"bulbasaur":{"dexEntry":"raw"}}',
+        'utf8',
+      );
+      const rawFail = checker.checkBuildIntegrity(tempDist, {
+        requireEnOverlay: true,
+      });
+      expect(rawFail.ok).toBe(false);
+      expect(rawFail.errors.join('\n')).toContain('data/en/pokedex.json');
+      fs.unlinkSync(path.join(dataDir, 'en', 'pokedex.json'));
+
+      // Missing split EN bucket must fail checkBuildIntegrity
+      fs.unlinkSync(path.join(dataDir, 'en', 'pokedex-details', 'bucket-00.json'));
+      const missingFail = checker.checkBuildIntegrity(tempDist, {
+        requireEnOverlay: true,
+      });
+      expect(missingFail.ok).toBe(false);
+      expect(missingFail.errors.join('\n')).toContain(
+        'data/en/pokedex-details/bucket-00.json',
+      );
+    } finally {
+      fs.rmSync(tempDist, { recursive: true, force: true });
     }
   });
 });
