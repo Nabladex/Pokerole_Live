@@ -782,10 +782,12 @@ describe('Lazy store domain actions', () => {
       expect(rollLocalContestIntro('p-1')).toBeNull();
 
       const contest = makeContest();
-      useGameStore.getState().setLocalActiveContest(contest);
+      const savedContest = useGameStore
+        .getState()
+        .setLocalActiveContest(contest);
 
       expect(rollLocalContestIntro('unknown-id')).toBeNull();
-      expect(useGameStore.getState().activeContest).toEqual(contest);
+      expect(useGameStore.getState().activeContest).toEqual(savedContest);
 
       const rolled = rollLocalContestIntro('p-1', 0, false);
       expect(rolled).not.toBeNull();
