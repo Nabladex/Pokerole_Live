@@ -245,6 +245,26 @@ export function isHeldItemActive(
   );
 }
 
+/**
+ * Corebook v3.0 ITA [p. 133, 568]:
+ * Checks whether a Pokémon physically occupies its held-item slot in battle
+ * regardless of ability suppression such as Impaccio (Klutz).
+ */
+export function hasPhysicalHeldItem(
+  pokemon?:
+    | Pick<
+        PokemonInstance,
+        'heldItem' | 'itemKnockedOff' | 'itemConsumedInBattle'
+      >
+    | null,
+): boolean {
+  return Boolean(
+    pokemon?.heldItem?.trim() &&
+      !pokemon.itemKnockedOff &&
+      !pokemon.itemConsumedInBattle,
+  );
+}
+
 export function isEquippableHeldItem(item: ItemData): boolean {
   return Boolean(
     item.category === 'held' ||

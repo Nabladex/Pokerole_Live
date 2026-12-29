@@ -31,6 +31,7 @@ import {
   type AbilityFieldContext,
   type AbilitySource,
 } from './abilityWeatherCore';
+import { isHeldItemActive } from './heldItems';
 import { RANK_CONFIGS } from './rankConfigs';
 import {
   canOverwriteWeather,
@@ -1439,10 +1440,9 @@ export function canUseMoveAsPriorityReaction(
   fieldContext?: AbilityFieldContext,
 ): PriorityReactionCheckResult {
   if (
-    pokemon.heldItem &&
-    !pokemon.itemKnockedOff &&
+    isHeldItemActive(pokemon) &&
     !pokemon.itemConsumedInBattle &&
-    pokemon.heldItem.trim().toLowerCase() === 'stolascelta' &&
+    pokemon.heldItem?.trim().toLowerCase() === 'stolascelta' &&
     pokemon.choiceLockedMoveId &&
     move.id &&
     move.id === pokemon.choiceLockedMoveId
@@ -2272,9 +2272,9 @@ export function isImmuneToPowderMove(
   }
   if (
     !bypassesAllPowderImmunities &&
-    pokemon?.heldItem &&
-    !pokemon.itemKnockedOff &&
-    !pokemon.itemConsumedInBattle
+    isHeldItemActive(pokemon) &&
+    !pokemon?.itemConsumedInBattle &&
+    pokemon?.heldItem
   ) {
     const itemSlug = pokemon.heldItem.trim().toLowerCase();
     if (

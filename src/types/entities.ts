@@ -37,6 +37,19 @@ export interface PokemonTransformSnapshot {
   originalBaseHp?: number;
 }
 
+export type TrainingWeightsTraitKey =
+  | 'defense'
+  | 'spDefense'
+  | 'will'
+  | 'evasion'
+  | 'initiative'
+  | 'accuracy';
+
+export type TrainingWeightsBonusStatKey =
+  | PhysicalAttributeKey
+  | SocialAttributeKey
+  | TrainingWeightsTraitKey;
+
 export interface PokemonInstance {
   instanceId: string;
   speciesId: string;
@@ -91,7 +104,7 @@ export interface PokemonInstance {
   consecutiveShieldRounds?: number;
   itemKnockedOff?: boolean;
   itemConsumedInBattle?: boolean;
-  trainingWeightsBonusStat?: PhysicalAttributeKey | SocialAttributeKey;
+  trainingWeightsBonusStat?: TrainingWeightsBonusStatKey;
   reactiveSwitchItemUsedRound?: number;
   leftoversHealedTotal?: number;
   isSeeded?: boolean;

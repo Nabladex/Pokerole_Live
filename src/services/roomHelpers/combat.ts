@@ -7,9 +7,7 @@ import {
   checkEmergencyExitTrigger,
   getEffectiveAbilityId,
   hasAbility,
-  lockStanceForRound,
   resolveExtremeWeatherOnSwitchOut,
-  resolveStanceChangeBeforeMove,
 } from '../../engine/abilities';
 import { resolveBallFetchEndOfBattle } from '../../engine/capture';
 import {
@@ -17,13 +15,16 @@ import {
   type DamageRollResult,
   type PostMoveEffectsResult,
 } from '../../engine/combat';
+import {
+  resolvePostHitHeldItemPipeline,
+  resolvePreMoveStancePipeline,
+  type ReactiveSwitchPipelineInfo,
+} from '../../engine/combatItemStancePipeline';
 import type { InitiativeRollResult } from '../../engine/dice';
 import {
   getHeldItemEffect,
   isAirBalloonActive,
   tryTriggerHeldBerry,
-  tryTriggerMentalHerb,
-  tryTriggerWhiteHerb,
 } from '../../engine/heldItems';
 import {
   applyBatonPassPayload,
@@ -103,7 +104,7 @@ import {
   applyStatDeltaMapWithAbilities,
   cleanPokemonAfterBattle,
   cleanPokemonOnSwitchOut,
-  clearNegativeModifiers,
+  // Note: clearNegativeModifiers handled by resolvePostHitHeldItemPipeline
   cloneModifierChannels,
   enqueueEntryAbilityPrompts,
   ensureBattlefield,
@@ -301,6 +302,7 @@ export interface CombatHitResolutionPayload {
   activePokemon?: readonly (PokemonInstance | null | undefined)[];
   itemsMap?: Record<string, ItemData>;
   masterOverride?: boolean;
+  defenderWasInfatuatedBefore?: boolean;
 }
 
 /**
@@ -319,6 +321,7 @@ export function resolveCombatHitResolutionState(params: {
   nextWeather: WeatherId;
   statChangeOutcomes: CombatStatChangeOutcome[];
   defenderEmergencyPivotPokemonId?: string;
+  reactiveSwitch?: ReactiveSwitchPipelineInfo;
 } {
   const now = params.now ?? Date.now();
   const payload = params.payload;
@@ -408,35 +411,15 @@ export function resolveCombatHitResolutionState(params: {
   // 1. Accendilotta (Stance Change) pre-mossa — Corebook v3.0 [p. 552]:
   // forma bloccata a inizio round, avviso morbido + override Master in caso di mismatch
   if (attacker && payload.move) {
-    if (
-      hasAbility(attacker, 'accendilotta', 'stance-change') &&
-      attacker.stanceLockedRound !== nextArena.round
-    ) {
-      const locked = lockStanceForRound(
-        attacker,
-        payload.move.category !== 'Support',
-        nextArena.round,
-      );
-      attacker = locked.updatedPokemon;
-      if (locked.logText) {
-        autoNotes.push(locked.logText);
-      }
-    } else {
-      const stance = resolveStanceChangeBeforeMove(attacker, payload.move, {
-        currentRound: nextArena.round,
-        masterOverride: payload.masterOverride,
-      });
-      if (stance.changed) {
-        attacker = {
-          ...attacker,
-          bladeFormeActive: stance.nextBladeFormeActive,
-        };
-      }
-      if (stance.warningIt) {
-        autoNotes.push(stance.warningIt);
-      } else if (stance.logText) {
-        autoNotes.push(stance.logText);
-      }
+    const stanceRes = resolvePreMoveStancePipeline({
+      attacker,
+      move: payload.move,
+      currentRound: nextArena.round,
+      masterOverride: payload.masterOverride,
+    });
+    attacker = stanceRes.updatedAttacker;
+    if (stanceRes.notes.length > 0) {
+      autoNotes.push(...stanceRes.notes);
     }
   }
 
@@ -1153,91 +1136,114 @@ export function resolveCombatHitResolutionState(params: {
     }
   }
 
-  // Trigger Erbachiara, Mentalerba e Bacche tenute su entrambi (post-modificatori/effetti/Uscita d'Emergenza!)
+  // Trigger condiviso Strumenti Tenuti post-colpo (Destincomune, Spray Gola, Cartelrosso/Pulsantefuga, Erbachiara, Mentalerba) + Bacche
   const atkModKey =
     attackerSide === 'attacker' ? 'attackerModifiers' : 'defenderModifiers';
   const defModKey =
     defenderSide === 'attacker' ? 'attackerModifiers' : 'defenderModifiers';
+  const atkChanKey =
+    attackerSide === 'attacker'
+      ? 'attackerModifierChannels'
+      : 'defenderModifierChannels';
+  const defChanKey =
+    defenderSide === 'attacker'
+      ? 'attackerModifierChannels'
+      : 'defenderModifierChannels';
 
-  if (attacker) {
-    const wh = tryTriggerWhiteHerb(
+  const attackerFieldCtxForItems = attacker
+    ? resolvePokemonFieldContext({
+        subject: attacker,
+        activePokemon: hitActivePokemon,
+        weather: nextWeather,
+        itemsMap: payload.itemsMap,
+        masterOverride: payload.masterOverride,
+      }).fieldContext
+    : undefined;
+
+  const heldItemPipelineRes = resolvePostHitHeldItemPipeline({
+    attacker,
+    defender,
+    attackerSpecies: payload.attackerSpecies,
+    move: payload.move,
+    damageTaken: netDamage,
+    currentRound: nextArena.round,
+    defenderWasInfatuatedBefore: payload.defenderWasInfatuatedBefore,
+    attackerModifiers: nextArena[atkModKey] ?? {},
+    attackerChannels: nextArena[atkChanKey] ?? {},
+    defenderModifiers: nextArena[defModKey] ?? {},
+    defenderChannels: nextArena[defChanKey] ?? {},
+    weather: nextWeather,
+    terrain: nextArena.battlefield?.terrain,
+    attackerTransform:
+      attackerSide === 'attacker'
+        ? nextArena.battlefield?.attackerTransform
+        : nextArena.battlefield?.defenderTransform,
+    attackerFieldContext: attackerFieldCtxForItems,
+    itemsMap: payload.itemsMap,
+    masterOverride: payload.masterOverride,
+  });
+  if (heldItemPipelineRes.updatedAttacker) {
+    attacker = heldItemPipelineRes.updatedAttacker;
+  }
+  if (heldItemPipelineRes.updatedDefender) {
+    defender = heldItemPipelineRes.updatedDefender;
+  }
+  if (heldItemPipelineRes.attackerModifiersChanged) {
+    nextArena = {
+      ...nextArena,
+      [atkModKey]: heldItemPipelineRes.attackerModifiers,
+      [atkChanKey]: heldItemPipelineRes.attackerChannels,
+    };
+  }
+  if (heldItemPipelineRes.defenderModifiersChanged) {
+    nextArena = {
+      ...nextArena,
+      [defModKey]: heldItemPipelineRes.defenderModifiers,
+      [defChanKey]: heldItemPipelineRes.defenderChannels,
+    };
+  }
+  if (heldItemPipelineRes.notes.length > 0) {
+    autoNotes.push(...heldItemPipelineRes.notes);
+  }
+  const reactiveSwitch = heldItemPipelineRes.reactiveSwitch ?? undefined;
+
+  if (attacker && payload.attackerSpecies) {
+    const br = tryTriggerHeldBerry(
       attacker,
-      nextArena[atkModKey] ?? {},
+      payload.attackerSpecies,
+      payload.defenseMode ?? 'videogame',
       payload.itemsMap,
+      {
+        opposingPokemon: defender ? [defender] : [],
+        envChallenge: nextArena.battlefield?.envChallenge,
+        masterOverride: payload.masterOverride,
+      },
     );
-    if (wh.triggered) {
-      attacker = wh.updatedPokemon;
-      nextArena = clearNegativeModifiers(
-        nextArena,
-        attackerSide,
-        wh.clearedChannels,
-      );
-      if (wh.logText) autoNotes.push(wh.logText);
-    }
-    const mh = tryTriggerMentalHerb(attacker, payload.itemsMap);
-    if (mh.triggered) {
-      attacker = mh.updatedPokemon;
-      if (mh.logText) autoNotes.push(mh.logText);
-    }
-    if (payload.attackerSpecies) {
-      const br = tryTriggerHeldBerry(
-        attacker,
-        payload.attackerSpecies,
-        payload.defenseMode ?? 'videogame',
-        payload.itemsMap,
-        {
-          opposingPokemon: defender ? [defender] : [],
-          envChallenge: nextArena.battlefield?.envChallenge,
-          masterOverride: payload.masterOverride,
-        },
-      );
-      if (br.triggered) {
-        attacker = br.updatedPokemon;
-        if (br.logText) autoNotes.push(br.logText);
-      } else if (br.logText) {
-        autoNotes.push(br.logText);
-      }
+    if (br.triggered) {
+      attacker = br.updatedPokemon;
+      if (br.logText) autoNotes.push(br.logText);
+    } else if (br.logText) {
+      autoNotes.push(br.logText);
     }
   }
 
-  if (defender) {
-    const wh = tryTriggerWhiteHerb(
+  if (defender && payload.defenderSpecies) {
+    const br = tryTriggerHeldBerry(
       defender,
-      nextArena[defModKey] ?? {},
+      payload.defenderSpecies,
+      payload.defenseMode ?? 'videogame',
       payload.itemsMap,
+      {
+        opposingPokemon: attacker ? [attacker] : [],
+        envChallenge: nextArena.battlefield?.envChallenge,
+        masterOverride: payload.masterOverride,
+      },
     );
-    if (wh.triggered) {
-      defender = wh.updatedPokemon;
-      nextArena = clearNegativeModifiers(
-        nextArena,
-        defenderSide,
-        wh.clearedChannels,
-      );
-      if (wh.logText) autoNotes.push(wh.logText);
-    }
-    const mh = tryTriggerMentalHerb(defender, payload.itemsMap);
-    if (mh.triggered) {
-      defender = mh.updatedPokemon;
-      if (mh.logText) autoNotes.push(mh.logText);
-    }
-    if (payload.defenderSpecies) {
-      const br = tryTriggerHeldBerry(
-        defender,
-        payload.defenderSpecies,
-        payload.defenseMode ?? 'videogame',
-        payload.itemsMap,
-        {
-          opposingPokemon: attacker ? [attacker] : [],
-          envChallenge: nextArena.battlefield?.envChallenge,
-          masterOverride: payload.masterOverride,
-        },
-      );
-      if (br.triggered) {
-        defender = br.updatedPokemon;
-        if (br.logText) autoNotes.push(br.logText);
-      } else if (br.logText) {
-        autoNotes.push(br.logText);
-      }
+    if (br.triggered) {
+      defender = br.updatedPokemon;
+      if (br.logText) autoNotes.push(br.logText);
+    } else if (br.logText) {
+      autoNotes.push(br.logText);
     }
   }
 
@@ -1338,6 +1344,7 @@ export function resolveCombatHitResolutionState(params: {
     ...(defenderEmergencyPivotPokemonId
       ? { defenderEmergencyPivotPokemonId }
       : {}),
+    ...(reactiveSwitch ? { reactiveSwitch } : {}),
   };
 }
 
@@ -2325,6 +2332,7 @@ export function applyEndOfRoundTickInArena(params: {
   attackerOpponents?: readonly (PokemonInstance | null | undefined)[];
   defenderOpponents?: readonly (PokemonInstance | null | undefined)[];
   advanceRound?: boolean;
+  masterOverride?: boolean;
   rng?: () => number;
   now?: number;
 }): EndOfRoundTickResult {
@@ -2406,6 +2414,7 @@ export function applyEndOfRoundTickInArena(params: {
         cover: nextArena.battlefield?.attackerCover,
         activePokemon: eorActivePokemon,
         opposingPokemon: attackerOpponents,
+        masterOverride: params.masterOverride,
       },
     );
     const nextAtk: PokemonInstance = { ...res.updatedPokemon };
@@ -2459,6 +2468,7 @@ export function applyEndOfRoundTickInArena(params: {
         cover: nextArena.battlefield?.defenderCover,
         activePokemon: eorActivePokemon,
         opposingPokemon: defenderOpponents,
+        masterOverride: params.masterOverride,
       },
     );
     const nextDef: PokemonInstance = { ...res.updatedPokemon };

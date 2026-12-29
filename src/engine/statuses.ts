@@ -11,10 +11,12 @@ import {
   type AbilityFieldContext,
   type BattleResolutionContext,
 } from './abilities';
+import { resolveBattleHealWithCap } from './battleHealCap';
 import { rollChanceDice, rollDicePool, type DiceRollResult } from './dice';
 import {
   checkDestinyKnotReflection,
   getHeldItemEffect,
+  hasPhysicalHeldItem,
   isHeldItemActive,
 } from './heldItems';
 import {
@@ -541,6 +543,7 @@ export function processEndOfRoundStatuses(
     cover?: CoverLevel;
     activePokemon?: readonly (PokemonInstance | null | undefined)[];
     opposingPokemon?: readonly (PokemonInstance | null | undefined)[];
+    masterOverride?: boolean;
   },
 ): {
   updatedPokemon: PokemonInstance;
@@ -802,28 +805,54 @@ export function processEndOfRoundStatuses(
     ? calculateDerivedStats(nextPokemon, species, defenseMode).maxHp
     : Math.max(pokemon.currentHp, nextHp + poisonHealTicks);
 
+  const applyEndOfRoundHeal = (
+    requestedHealHp: number,
+    sourceLabelIt: string,
+    formatSuccessEvent: (appliedHealHp: number) => string,
+  ): number => {
+    const healRes = resolveBattleHealWithCap({
+      pokemon: nextPokemon,
+      maxHp,
+      requestedHealHp,
+      sourceLabelIt,
+      masterOverride: Boolean(options?.masterOverride),
+    });
+    nextPokemon = healRes.updatedPokemon;
+    nextHp = nextPokemon.currentHp;
+    if (healRes.appliedHealHp > 0) {
+      events.push(formatSuccessEvent(healRes.appliedHealHp));
+    }
+    if (healRes.softWarningIt) {
+      events.push(healRes.softWarningIt);
+    }
+    return healRes.appliedHealHp;
+  };
+
   // Velencura (Poison Heal): logga la cura solo quando recupera effettivamente PS
   if (poisonHealTicks > 0 && nextHp > 0 && nextHp < maxHp) {
-    const healed = Math.min(maxHp - nextHp, poisonHealTicks);
-    nextHp += healed;
-    nextPokemon = { ...nextPokemon, currentHp: nextHp };
-    events.push(
-      `${pokemon.nickname} recupera ${healed} PS grazie a Velencura.`,
+    applyEndOfRoundHeal(
+      poisonHealTicks,
+      'Velencura',
+      (healed) => `${pokemon.nickname} recupera ${healed} PS grazie a Velencura.`,
     );
   }
 
   // Copripioggia (Rain Dish): heals 1 HP under Rain / Heavy Rain
   if (isRainWeather(effectiveWeather) && hasRainDish && nextHp > 0 && nextHp < maxHp) {
-    nextHp = Math.min(maxHp, nextHp + 1);
-    nextPokemon = { ...nextPokemon, currentHp: nextHp };
-    events.push(`${pokemon.nickname} recupera 1 PS (Copripioggia sotto Pioggia).`);
+    applyEndOfRoundHeal(
+      1,
+      'Copripioggia',
+      (healed) => `${pokemon.nickname} recupera ${healed} PS (Copripioggia sotto Pioggia).`,
+    );
   }
 
   // Corpogelo (Ice Body): heals 1 HP under Hail / Snow
   if (isSnowOrHailWeather(effectiveWeather) && hasIceBody && nextHp > 0 && nextHp < maxHp) {
-    nextHp = Math.min(maxHp, nextHp + 1);
-    nextPokemon = { ...nextPokemon, currentHp: nextHp };
-    events.push(`${pokemon.nickname} recupera 1 PS (Corpogelo sotto Neve/Bufera).`);
+    applyEndOfRoundHeal(
+      1,
+      'Corpogelo',
+      (healed) => `${pokemon.nickname} recupera ${healed} PS (Corpogelo sotto Neve/Bufera).`,
+    );
   }
 
   // Grassy Terrain end-of-round healing (Corebook 3.0 — P1-D08: cura tutti sul lato attivo)
@@ -834,9 +863,11 @@ export function processEndOfRoundStatuses(
     species &&
     nextHp < maxHp
   ) {
-    nextHp = Math.min(maxHp, nextHp + 1);
-    nextPokemon = { ...nextPokemon, currentHp: nextHp };
-    events.push(`${pokemon.nickname} recupera 1 PS (Campo Erboso).`);
+    applyEndOfRoundHeal(
+      1,
+      'Campo Erboso',
+      (healed) => `${pokemon.nickname} recupera ${healed} PS (Campo Erboso).`,
+    );
   }
 
   // Acceleratore (Speed Boost) — Corebook v3.0 p. 552: +1 Dexterity at end of Round (stacking up to +3)
@@ -850,37 +881,51 @@ export function processEndOfRoundStatuses(
       ? getHeldItemEffect(pokemon.heldItem, options?.itemsMap)
       : undefined;
   if (held?.leftovers && nextHp > 0 && species && nextHp < maxHp) {
-    nextHp = Math.min(maxHp, nextHp + 1);
-    const nextHealedTotal = (nextPokemon.leftoversHealedTotal ?? 0) + 1;
-    if (nextHealedTotal >= 3) {
-      const consumed: PokemonInstance = {
-        ...nextPokemon,
-        currentHp: nextHp,
-        itemConsumedInBattle: true,
-      };
-      delete consumed.heldItem;
-      delete consumed.leftoversHealedTotal;
-      nextPokemon = consumed;
-      events.push(
-        `${pokemon.nickname} recupera 1 PS (Avanzi: 3/3 PS curati, strumento consumato!).`,
-      );
-    } else {
-      nextPokemon = {
-        ...nextPokemon,
-        currentHp: nextHp,
-        leftoversHealedTotal: nextHealedTotal,
-      };
-      events.push(
-        `${pokemon.nickname} recupera 1 PS (Avanzi: ${nextHealedTotal}/3 PS).`,
-      );
+    const healRes = resolveBattleHealWithCap({
+      pokemon: nextPokemon,
+      maxHp,
+      requestedHealHp: 1,
+      sourceLabelIt: 'Avanzi',
+      masterOverride: Boolean(options?.masterOverride),
+    });
+    nextPokemon = healRes.updatedPokemon;
+    nextHp = nextPokemon.currentHp;
+    if (healRes.appliedHealHp > 0) {
+      const nextHealedTotal =
+        (nextPokemon.leftoversHealedTotal ?? 0) + healRes.appliedHealHp;
+      if (nextHealedTotal >= 3) {
+        const consumed: PokemonInstance = {
+          ...nextPokemon,
+          itemConsumedInBattle: true,
+        };
+        delete consumed.heldItem;
+        delete consumed.leftoversHealedTotal;
+        nextPokemon = consumed;
+        events.push(
+          `${pokemon.nickname} recupera ${healRes.appliedHealHp} PS (Avanzi: 3/3 PS curati, strumento consumato!).`,
+        );
+      } else {
+        nextPokemon = {
+          ...nextPokemon,
+          leftoversHealedTotal: nextHealedTotal,
+        };
+        events.push(
+          `${pokemon.nickname} recupera ${healRes.appliedHealHp} PS (Avanzi: ${nextHealedTotal}/3 PS).`,
+        );
+      }
+    }
+    if (healRes.softWarningIt) {
+      events.push(healRes.softWarningIt);
     }
   }
   if (held?.blackSludge && nextHp > 0 && species) {
     if (effectiveTypes.includes('Poison')) {
       if (nextHp < maxHp) {
-        nextHp = Math.min(maxHp, nextHp + 1);
-        nextPokemon = { ...nextPokemon, currentHp: nextHp };
-        events.push(`${pokemon.nickname} recupera 1 PS (Fangopece).`);
+        applyEndOfRoundHeal(
+          1,
+          'Fangopece',
+          (healed) => `${pokemon.nickname} recupera ${healed} PS (Fangopece).`,
+        );
       }
     } else if (magicGuard) {
       events.push(
@@ -1549,9 +1594,9 @@ export function resolveContactStatusAbilities(
       }
     }
 
-    // Vischiopunta (Sticky Barb) — Corebook v3.0 ITA [p. 133]:
-    // Se colpito da una Mossa Fisica da Mischia, si trasferisce all'attaccante (se non tiene già uno strumento).
-    if (defenderHasStickyBarb && !isHeldItemActive(input.attacker)) {
+    // Vischiopunta (Sticky Barb) — Corebook v3.0 ITA [p. 133, 568]:
+    // Se colpito da una Mossa Fisica da Mischia, si trasferisce all'attaccante (se non tiene già fisicamente uno strumento).
+    if (defenderHasStickyBarb && !hasPhysicalHeldItem(input.attacker)) {
       const barbId = input.defender.heldItem!;
       const nextAttacker: PokemonInstance = {
         ...input.attacker,
