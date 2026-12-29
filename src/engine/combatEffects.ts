@@ -4,6 +4,7 @@ import type {
   DetailedStatModifiers,
   ItemData,
   MoveData,
+  MoveStatChange,
   PokemonInstance,
   PokemonSpecies,
   StatModifiers,
@@ -43,6 +44,32 @@ export const STAT_MODIFIER_LABELS_IT: Record<keyof StatModifiers, string> = {
   spDefense: 'Dif. Sp.',
   accuracy: 'Precisione',
 };
+
+/**
+ * Normalizes singular `statChange` and plural `statChanges` on a chance effect
+ * into one ordered list without duplicates.
+ */
+export function normalizeChanceStatChanges(effect: {
+  statChange?: MoveStatChange;
+  statChanges?: readonly MoveStatChange[];
+}): MoveStatChange[] {
+  const result: MoveStatChange[] = [];
+  const seen = new Set<string>();
+  const addEntry = (sc?: MoveStatChange) => {
+    if (!sc) return;
+    const key = `${sc.target}:${sc.stat}:${sc.delta}`;
+    if (seen.has(key)) return;
+    seen.add(key);
+    result.push(sc);
+  };
+  addEntry(effect.statChange);
+  if (Array.isArray(effect.statChanges)) {
+    for (const sc of effect.statChanges) {
+      addEntry(sc);
+    }
+  }
+  return result;
+}
 
 export interface ResolveCombatantModifierChannelsParams {
   arena: Pick<
@@ -590,79 +617,97 @@ export function resolveTargetSecondaryEffects(
   if (chanceResults && !attackDodged) {
     for (const ch of chanceResults) {
       if (!ch.roll.triggered) continue;
-      const isSelfTarget = ch.statChange?.target === 'self';
-      if (!isSelfTarget && targetProtectedBySub) {
-        blockedBySubstitute.chanceEffects = true;
-        pushUnique(
-          notes,
-          `Il Sostituto di ${nextTarget.nickname} blocca l'effetto secondario.`,
-        );
-        pushUnique(compactTargetNotes, 'Sostituto blocca effetto');
-        continue;
-      }
       if (ch.status === 'flinch') {
-        const maxFlinchCheck = checkMaxImmunity(targetTransform, 'flinch', {
-          targetName: nextTarget.nickname,
-          moveName: move.nameIt,
-          masterOverride,
-        });
-        if (maxFlinchCheck.blocked) {
-          if (maxFlinchCheck.reasonIt) {
-            pushUnique(notes, maxFlinchCheck.reasonIt);
-          }
-          continue;
-        }
-        if (maxFlinchCheck.warningIt) {
-          pushUnique(notes, maxFlinchCheck.warningIt);
-        }
-        const wasFlinched = Boolean(nextTarget.flinched);
-        if (!wasFlinched) {
-          nextTarget = applyVolatileBadges(
-            nextTarget,
-            { flinched: true },
-            { attackerAbility: nextAttacker },
-          );
-        }
-        if (nextTarget.flinched) {
-          pushUnique(notes, `${nextTarget.nickname} tentenna!`);
-          pushUnique(compactTargetNotes, 'Tentenna');
-        } else {
+        if (targetProtectedBySub) {
+          blockedBySubstitute.chanceEffects = true;
           pushUnique(
             notes,
-            `${nextTarget.nickname} è immune al Tentennamento!`,
+            `Il Sostituto di ${nextTarget.nickname} blocca l'effetto secondario.`,
           );
+          pushUnique(compactTargetNotes, 'Sostituto blocca effetto');
+        } else {
+          const maxFlinchCheck = checkMaxImmunity(targetTransform, 'flinch', {
+            targetName: nextTarget.nickname,
+            moveName: move.nameIt,
+            masterOverride,
+          });
+          if (maxFlinchCheck.blocked) {
+            if (maxFlinchCheck.reasonIt) {
+              pushUnique(notes, maxFlinchCheck.reasonIt);
+            }
+          } else {
+            if (maxFlinchCheck.warningIt) {
+              pushUnique(notes, maxFlinchCheck.warningIt);
+            }
+            const wasFlinched = Boolean(nextTarget.flinched);
+            if (!wasFlinched) {
+              nextTarget = applyVolatileBadges(
+                nextTarget,
+                { flinched: true },
+                { attackerAbility: nextAttacker },
+              );
+            }
+            if (nextTarget.flinched) {
+              pushUnique(notes, `${nextTarget.nickname} tentenna!`);
+              pushUnique(compactTargetNotes, 'Tentenna');
+            } else {
+              pushUnique(
+                notes,
+                `${nextTarget.nickname} è immune al Tentennamento!`,
+              );
+            }
+          }
         }
       } else if (ch.status) {
-        const stRes = inflictStatus(nextTarget, targetSpecies, ch.status, {
-          terrain,
-          weather: weather ?? fieldContext?.weather,
-          activeTransform: targetTransform ?? undefined,
-          attackerAbility: nextAttacker,
-          masterOverride,
-          fieldContext,
-          sourcePokemon: nextAttacker,
-        });
-        if (stRes.blockedReason) {
-          pushUnique(notes, stRes.blockedReason);
-        } else if (stRes.appliedId) {
-          nextTarget = stRes.updatedPokemon;
-          const label = STATUS_LABELS_IT[stRes.appliedId];
+        if (targetProtectedBySub) {
+          blockedBySubstitute.chanceEffects = true;
           pushUnique(
             notes,
-            `${nextTarget.nickname} subisce ${label}${
-              stRes.immediateDamage > 0 ? ` (−${stRes.immediateDamage} PS)` : ''
-            }`,
+            `Il Sostituto di ${nextTarget.nickname} blocca l'effetto secondario.`,
           );
-          pushUnique(compactTargetNotes, label);
-          if (stRes.warningIt) {
-            pushUnique(notes, stRes.warningIt);
+          pushUnique(compactTargetNotes, 'Sostituto blocca effetto');
+        } else {
+          const stRes = inflictStatus(nextTarget, targetSpecies, ch.status, {
+            terrain,
+            weather: weather ?? fieldContext?.weather,
+            activeTransform: targetTransform ?? undefined,
+            attackerAbility: nextAttacker,
+            masterOverride,
+            fieldContext,
+            sourcePokemon: nextAttacker,
+          });
+          if (stRes.blockedReason) {
+            pushUnique(notes, stRes.blockedReason);
+          } else if (stRes.appliedId) {
+            nextTarget = stRes.updatedPokemon;
+            const label = STATUS_LABELS_IT[stRes.appliedId];
+            pushUnique(
+              notes,
+              `${nextTarget.nickname} subisce ${label}${
+                stRes.immediateDamage > 0 ? ` (−${stRes.immediateDamage} PS)` : ''
+              }`,
+            );
+            pushUnique(compactTargetNotes, label);
+            if (stRes.warningIt) {
+              pushUnique(notes, stRes.warningIt);
+            }
           }
         }
-      } else if (ch.statChange) {
-        if (isSelfTarget) {
-          applySelfStatDelta(ch.statChange.stat, ch.statChange.delta);
+      }
+
+      const chanceStatChanges = normalizeChanceStatChanges(ch);
+      for (const sc of chanceStatChanges) {
+        if (sc.target === 'self') {
+          applySelfStatDelta(sc.stat, sc.delta);
+        } else if (targetProtectedBySub) {
+          blockedBySubstitute.chanceEffects = true;
+          pushUnique(
+            notes,
+            `Il Sostituto di ${nextTarget.nickname} blocca l'effetto secondario.`,
+          );
+          pushUnique(compactTargetNotes, 'Sostituto blocca effetto');
         } else {
-          applyTargetStatDelta(ch.statChange.stat, ch.statChange.delta);
+          applyTargetStatDelta(sc.stat, sc.delta);
         }
       }
     }

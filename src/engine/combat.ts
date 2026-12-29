@@ -46,12 +46,15 @@ import {
   getEffectiveMoveFlags,
   getEffectiveMoveType,
   getMoveDefenseTargetOverride,
+  getMoveImmunityBypass,
   getMoveSecondaryDamageType,
+  getMoveTypeEffectivenessOverrides,
   isBatonPassMove,
   isPerishSongMove,
   isSubstituteMove,
   isTransformMove,
   resolveDynamicMoveBonus,
+  resolveMoveWeatherAccuracy,
   resolveSpecialDamageFormula,
   resolveSpecialPostMoveEffects,
   usesDefenderAttackStat,
@@ -316,6 +319,11 @@ export interface TypeEffectivenessResult {
   labelIt: string;
 }
 
+export interface TypeEffectivenessMoveContext {
+  move?: Pick<MoveData, 'id'>;
+  defenderGroundImmunityRemoved?: boolean;
+}
+
 export function getTypeEffectiveness(
   moveType: PokemonType,
   defenderTypes: PokemonType[],
@@ -325,14 +333,31 @@ export function getTypeEffectiveness(
   weather?: WeatherId,
   ignoreTypeImmunities?: boolean,
   weatherContext?: WeatherFieldContext,
+  moveContext?: TypeEffectivenessMoveContext,
 ): TypeEffectivenessResult {
   const held = getHeldItemEffect(defenderHeldItem);
-  const bypassImmunity =
+  const moveBypass = moveContext?.move
+    ? getMoveImmunityBypass(moveContext.move)
+    : undefined;
+  const moveTypeOverrides = moveContext?.move
+    ? getMoveTypeEffectivenessOverrides(moveContext.move)
+    : undefined;
+  const bypassAllImmunities =
     Boolean(ignoreTypeImmunities) ||
     Boolean(held?.removeImmunities) ||
-    (Boolean(held?.removeGroundImmunity) && moveType === 'Ground');
+    Boolean(moveBypass?.ignoreTypeImmunities);
+  const bypassGroundImmunity =
+    bypassAllImmunities ||
+    (moveType === 'Ground' &&
+      (Boolean(held?.removeGroundImmunity) ||
+        Boolean(moveBypass?.ignoreGroundImmunities) ||
+        Boolean(moveContext?.defenderGroundImmunityRemoved)));
+  const bypassWaterImmunity =
+    bypassAllImmunities ||
+    (moveType === 'Water' && Boolean(moveBypass?.ignoreWaterImmunities));
+  const bypassDefensiveAbility = Boolean(moveBypass?.ignoreDefensiveAbilities);
 
-  if (!bypassImmunity && defenderAbilityId) {
+  if (!bypassAllImmunities && !bypassDefensiveAbility && defenderAbilityId) {
     const ab = normalizeAbilityId(defenderAbilityId);
     if (
       (ab === 'lightning-rod' || ab === 'volt-absorb' || ab === 'motor-drive') &&
@@ -340,13 +365,14 @@ export function getTypeEffectiveness(
     ) {
       return { modifier: 0, immune: true, labelIt: 'Immune (Abilità Elettro)' };
     }
-    if (ab === 'levitate' && moveType === 'Ground') {
+    if (!bypassGroundImmunity && ab === 'levitate' && moveType === 'Ground') {
       return { modifier: 0, immune: true, labelIt: 'Immune (Levitazione)' };
     }
     if (ab === 'flash-fire' && moveType === 'Fire') {
       return { modifier: 0, immune: true, labelIt: 'Immune (Fuocardore)' };
     }
     if (
+      !bypassWaterImmunity &&
       (ab === 'water-absorb' || ab === 'storm-drain' || ab === 'dry-skin') &&
       moveType === 'Water'
     ) {
@@ -357,20 +383,44 @@ export function getTypeEffectiveness(
     }
   }
 
-  if (!bypassImmunity && held?.airBalloon && moveType === 'Ground') {
+  if (!bypassGroundImmunity && held?.airBalloon && moveType === 'Ground') {
     return { modifier: 0, immune: true, labelIt: 'Immune (Palloncino)' };
   }
+
+  const bypassTypeImmunityForMove =
+    bypassAllImmunities ||
+    (moveType === 'Ground' && bypassGroundImmunity) ||
+    (moveType === 'Water' && bypassWaterImmunity);
 
   let total = 0;
   for (const defType of defenderTypes) {
     const entry = typeChart[defType];
     if (!entry) continue;
-    if (!bypassImmunity && entry.immunities.includes(moveType)) {
+    if (!bypassTypeImmunityForMove && entry.immunities.includes(moveType)) {
       return {
         modifier: 0,
         immune: true,
         labelIt: 'Immune (0 danni)',
       };
+    }
+    const override = moveTypeOverrides?.[defType];
+    if (override === 'weakness') {
+      if (
+        !(
+          defType === 'Flying' &&
+          doesWeatherRemoveFlyingWeaknesses(weather, weatherContext)
+        )
+      ) {
+        total += 1;
+      }
+      continue;
+    }
+    if (override === 'resistance') {
+      total -= 1;
+      continue;
+    }
+    if (override === 'neutral') {
+      continue;
     }
     if (
       entry.weaknesses.includes(moveType) &&
@@ -774,8 +824,14 @@ export function calculateAccuracyPool(input: AccuracyInput): AccuracyBreakdown {
     attackerTransform,
     defenderTransform,
   });
+  const effectiveMoveAccuracy = resolveMoveWeatherAccuracy(
+    move,
+    effectiveWeatherForAttacker,
+  );
   const compoundEyesBonus =
-    attackerAb === 'compound-eyes' && (move.lowAccuracy ?? 0) > 0 ? 2 : 0;
+    attackerAb === 'compound-eyes' && effectiveMoveAccuracy.lowAccuracy > 0
+      ? 2
+      : 0;
   const wideLensBonus =
     isHeldItemActive(attacker) &&
     getHeldItemEffect(attacker.heldItem)?.wideLens
@@ -815,7 +871,7 @@ export function calculateAccuracyPool(input: AccuracyInput): AccuracyBreakdown {
   );
 
   const isKeenEye = attackerAb === 'keen-eye';
-  const rawLowAccuracyPenalty = isKeenEye ? 0 : (move.lowAccuracy ?? 0);
+  const rawLowAccuracyPenalty = isKeenEye ? 0 : effectiveMoveAccuracy.lowAccuracy;
   const envLowAccuracyPenalty = getEnvChallengeLowAccuracyPenalty(
     envChallenge,
     { masterOverride: input.masterOverride, moveTarget: move.target },
@@ -868,12 +924,15 @@ export function calculateAccuracyPool(input: AccuracyInput): AccuracyBreakdown {
     cursedPenalty +
     accuracyDebuffPenalty;
 
+  const moveImmunityBypassForAccuracy = getMoveImmunityBypass(move);
   const extremeWeatherBlock = checkExtremeWeatherMoveBlock(
     weather,
     effectiveMoveType,
     weatherCtxForAttacker,
   );
-  const blockedByExtremeWeather = extremeWeatherBlock.blocked;
+  const blockedByExtremeWeather =
+    !moveImmunityBypassForAccuracy?.ignoreWeatherBlocks &&
+    extremeWeatherBlock.blocked;
 
   const blockedByGoodAsGold = Boolean(
     defender &&
@@ -1265,12 +1324,30 @@ export function resolveReaction(
     );
   }
 
+  let weatherNeverMissWarningIt: string | undefined;
+  const incomingWeatherForAccuracy =
+    attackerReactionResolved?.effectiveWeather ??
+    defenderReactionResolved.effectiveWeather;
+  const incomingMoveAccuracy = resolveMoveWeatherAccuracy(
+    incomingMove,
+    incomingWeatherForAccuracy,
+  );
+
   if (reactionType === 'evasion') {
-    if (incomingMove.neverMiss) {
-      return blockedReaction(
-        'Questa mossa è Inevitabile (Non Sbaglia Mai): non può essere Schivata.',
-        'Schivata non consentita (Mossa Inevitabile).',
-      );
+    if (incomingMoveAccuracy.neverMiss) {
+      if (incomingMoveAccuracy.neverMissFromWeather && options?.masterOverride) {
+        weatherNeverMissWarningIt = `⚠️ Override Master: ${defender.nickname} usa Schivata nonostante ${incomingMove.nameIt} sia Inevitabile con questo Meteo [p. 493].`;
+      } else if (incomingMoveAccuracy.neverMissFromWeather) {
+        return blockedReaction(
+          `${incomingMove.nameIt} è Inevitabile con questo Meteo (Non Sbaglia Mai): non può essere Schivata.`,
+          'Schivata non consentita (Mossa Inevitabile per Meteo).',
+        );
+      } else {
+        return blockedReaction(
+          'Questa mossa è Inevitabile (Non Sbaglia Mai): non può essere Schivata.',
+          'Schivata non consentita (Mossa Inevitabile).',
+        );
+      }
     }
     if (incomingMove.target === 'battlefield' || usesSocial) {
       return blockedReaction(
@@ -1477,6 +1554,10 @@ export function resolveReaction(
         attackerReactionResolved?.fieldContext,
       ),
       defenderReactionResolved.weatherContext,
+      {
+        move: incomingMove,
+        defenderGroundImmunityRemoved: Boolean(defender.groundImmunityRemoved),
+      },
     );
     clashDamageToDefender = incomingEff.immune
       ? 0
@@ -1515,6 +1596,12 @@ export function resolveReaction(
         ),
         attackerReactionResolved?.weatherContext ??
           defenderReactionResolved.weatherContext,
+        {
+          move: clashMove,
+          defenderGroundImmunityRemoved: Boolean(
+            options?.attacker?.groundImmunityRemoved,
+          ),
+        },
       );
       clashDamageToAttacker = outgoingEff.immune
         ? 0
@@ -1535,9 +1622,14 @@ export function resolveReaction(
             : 'Contrasto fallito!'
         }`;
 
+  const finalReactionWarningIt = [
+    ...(combinedReactionWarningIt ? [combinedReactionWarningIt] : []),
+    ...(weatherNeverMissWarningIt ? [weatherNeverMissWarningIt] : []),
+  ].join(' ');
+
   return {
     allowed: true,
-    ...(combinedReactionWarningIt ? { warningIt: combinedReactionWarningIt } : {}),
+    ...(finalReactionWarningIt ? { warningIt: finalReactionWarningIt } : {}),
     reactionType,
     dicePool,
     diceRoll,
@@ -1547,8 +1639,8 @@ export function resolveReaction(
     succeeded,
     clashDamageToDefender,
     clashDamageToAttacker,
-    summaryText: combinedReactionWarningIt
-      ? `${summaryText} (${combinedReactionWarningIt})`
+    summaryText: finalReactionWarningIt
+      ? `${summaryText} (${finalReactionWarningIt})`
       : summaryText,
   };
 }
@@ -1650,6 +1742,7 @@ export interface ChanceEffectRoll {
   descriptionIt: string;
   status?: StatusAilmentId | 'flinch';
   statChange?: MoveStatChange;
+  statChanges?: MoveStatChange[];
   roll: ChanceRollResult;
 }
 
@@ -1783,21 +1876,32 @@ export function calculateDamagePool(
   const effectiveWeatherAttacker = attackerResolved.effectiveWeather;
   const effectiveWeatherDefender = defenderResolved.effectiveWeather;
 
+  const moveImmunityBypass = getMoveImmunityBypass(move);
+  const ignoreDefenderAbilitiesByMove = Boolean(
+    moveImmunityBypass?.ignoreDefensiveAbilities,
+  );
+  const ignoreWeatherBlocksByMove = Boolean(
+    moveImmunityBypass?.ignoreWeatherBlocks,
+  );
   const attackerAb = getEffectiveAbilityId(attacker, attackerFieldCtx);
-  const damageImmunityDefenderAbility = getDefenderEffectiveAbilityForAttack(
-    attacker,
-    defender,
-    'damage-immunity',
-    defenderFieldCtx,
-    attackerFieldCtx,
-  );
-  const fullEffectDefenderAbility = getDefenderEffectiveAbilityForAttack(
-    attacker,
-    defender,
-    'full-effect',
-    defenderFieldCtx,
-    attackerFieldCtx,
-  );
+  const damageImmunityDefenderAbility = ignoreDefenderAbilitiesByMove
+    ? ''
+    : getDefenderEffectiveAbilityForAttack(
+        attacker,
+        defender,
+        'damage-immunity',
+        defenderFieldCtx,
+        attackerFieldCtx,
+      );
+  const fullEffectDefenderAbility = ignoreDefenderAbilitiesByMove
+    ? ''
+    : getDefenderEffectiveAbilityForAttack(
+        attacker,
+        defender,
+        'full-effect',
+        defenderFieldCtx,
+        attackerFieldCtx,
+      );
   const isInfiltrator = attackerAb === 'infiltrator';
   const isAttackerUnaware = attackerAb === 'unaware';
   const isDefenderUnaware = fullEffectDefenderAbility === 'unaware';
@@ -1873,6 +1977,11 @@ export function calculateDamagePool(
   });
   const ignoreAllImmunities = Boolean(specialFormula?.ignoreAllImmunities);
 
+  const typeEffMoveContext: TypeEffectivenessMoveContext = {
+    move,
+    defenderGroundImmunityRemoved: Boolean(defender.groundImmunityRemoved),
+  };
+
   const primaryTypeEffectiveness = ignoreAllImmunities
     ? { modifier: 0 as const, immune: false, labelIt: 'Neutro (ignora immunità)' }
     : getTypeEffectiveness(
@@ -1884,6 +1993,7 @@ export function calculateDamagePool(
         effectiveWeatherDefender,
         isDamageImmunityBypassAbility(attacker, attackerFieldCtx),
         weatherCtxDefender,
+        typeEffMoveContext,
       );
 
   let rawTypeEffectiveness: TypeEffectivenessResult = primaryTypeEffectiveness;
@@ -1897,6 +2007,7 @@ export function calculateDamagePool(
       effectiveWeatherDefender,
       isDamageImmunityBypassAbility(attacker, attackerFieldCtx),
       weatherCtxDefender,
+      typeEffMoveContext,
     );
     if (primaryTypeEffectiveness.immune || secondaryEff.immune) {
       rawTypeEffectiveness = primaryTypeEffectiveness.immune
@@ -1960,7 +2071,11 @@ export function calculateDamagePool(
     ...overrides,
   });
 
-  if (!ignoreAllImmunities && extremeWeatherBlock.blocked) {
+  if (
+    !ignoreAllImmunities &&
+    !ignoreWeatherBlocksByMove &&
+    extremeWeatherBlock.blocked
+  ) {
     return emptyDamageBreakdown({
       isSupport: move.category === 'Support',
       attackStatLabel:
@@ -2096,10 +2211,9 @@ export function calculateDamagePool(
     {
       weather: effectiveWeatherDefender,
       terrain: input.terrain,
-      ignoreDefenderAbility: isFullEffectBypassAbility(
-        attacker,
-        attackerFieldCtx,
-      ),
+      ignoreDefenderAbility:
+        isFullEffectBypassAbility(attacker, attackerFieldCtx) ||
+        ignoreDefenderAbilitiesByMove,
       activeTransform: input.defenderTransform,
       fieldContext: defenderFieldCtx,
       activePokemon: allActive,
@@ -2713,13 +2827,22 @@ export function resolveDamageRollWithDice(
     input.defender,
     rollDefenderResolved.fieldContext,
   );
-  const defAb = getDefenderEffectiveAbilityForAttack(
-    input.attacker,
-    input.defender,
-    'full-effect',
-    rollDefenderResolved.fieldContext,
-    rollAttackerResolved.fieldContext,
+  const moveImmunityBypassForRoll = getMoveImmunityBypass(input.move);
+  const ignoreDefenderAbilitiesForRoll = Boolean(
+    moveImmunityBypassForRoll?.ignoreDefensiveAbilities,
   );
+  const ignoreWeatherBlocksForRoll = Boolean(
+    moveImmunityBypassForRoll?.ignoreWeatherBlocks,
+  );
+  const defAb = ignoreDefenderAbilitiesForRoll
+    ? ''
+    : getDefenderEffectiveAbilityForAttack(
+        input.attacker,
+        input.defender,
+        'full-effect',
+        rollDefenderResolved.fieldContext,
+        rollAttackerResolved.fieldContext,
+      );
   const pureTypeModifier = breakdown.typeEffectiveness.modifier;
   const defenderMaxHp = calculateDerivedStats(
     input.defender,
@@ -2801,15 +2924,17 @@ export function resolveDamageRollWithDice(
       input.terrain,
       input.attackerTransform,
     );
-    const postRollAbilityMods = resolvePostRollAbilityDamageModifiers({
-      attacker: input.attacker,
-      defender: input.defender,
-      moveCategory: input.move.category,
-      effectiveMoveType: effectiveMoveTypeForRoll,
-      defenderCurrentHp: input.defender.currentHp,
-      defenderMaxHp,
-      fieldContext: rollDefenderResolved.fieldContext,
-    });
+    const postRollAbilityMods = ignoreDefenderAbilitiesForRoll
+      ? { delta: 0, tags: [] as string[] }
+      : resolvePostRollAbilityDamageModifiers({
+          attacker: input.attacker,
+          defender: input.defender,
+          moveCategory: input.move.category,
+          effectiveMoveType: effectiveMoveTypeForRoll,
+          defenderCurrentHp: input.defender.currentHp,
+          defenderMaxHp,
+          fieldContext: rollDefenderResolved.fieldContext,
+        });
     if (postRollAbilityMods.tags.length > 0) {
       postRollAbilityTags = postRollAbilityMods.tags;
     }
@@ -2861,11 +2986,13 @@ export function resolveDamageRollWithDice(
     }
 
     // Corebook v3.0 ITA [p. 92]: Sole Cocente riduce di 1 il Danno totale Acqua; Pioggia riduce di 1 il Danno totale Fuoco.
-    weatherFinalReduction = getWeatherFinalDamageReduction(
-      input.weather,
-      effectiveMoveTypeForRoll,
-      rollWeatherCtx,
-    );
+    weatherFinalReduction = ignoreWeatherBlocksForRoll
+      ? 0
+      : getWeatherFinalDamageReduction(
+          input.weather,
+          effectiveMoveTypeForRoll,
+          rollWeatherCtx,
+        );
     if (weatherFinalReduction > 0) {
       dmg = Math.max(0, dmg - weatherFinalReduction);
     }
@@ -2956,6 +3083,7 @@ export function resolveDamageRollWithDice(
         descriptionIt: effect.descriptionIt,
         status: effect.status,
         statChange: effect.statChange,
+        ...(effect.statChanges ? { statChanges: effect.statChanges } : {}),
         roll: rollChanceDice(
           effect.dice +
             sereneGraceBonus +
@@ -5085,6 +5213,7 @@ export interface PostMoveEffectsResult {
   applyLeechSeedToDefender?: boolean;
   applyCurseToDefender?: boolean;
   markDefenderHitByCatastrofe?: boolean;
+  removeDefenderGroundImmunity?: boolean;
   attackerSelfHpCost?: number;
   attackerStatChanges?: Partial<StatModifiers>;
   defenderStatBoosts?: Partial<StatModifiers>;
@@ -5910,6 +6039,9 @@ export function resolvePostMoveEffects(
     ...(effectiveCurse ? { applyCurseToDefender: true } : {}),
     ...(specialPost.markDefenderHitByCatastrofe
       ? { markDefenderHitByCatastrofe: true }
+      : {}),
+    ...(specialPost.removeDefenderGroundImmunity
+      ? { removeDefenderGroundImmunity: true }
       : {}),
     ...(effectiveAttackerSelfHpCost > 0
       ? { attackerSelfHpCost: effectiveAttackerSelfHpCost }

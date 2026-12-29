@@ -116,6 +116,7 @@ export interface PokemonInstance {
   emergencyExitTriggered?: boolean;
   sturdyUsedThisScene?: boolean;
   hitByCatastrofeThisBattle?: boolean;
+  groundImmunityRemoved?: boolean;
   lastDamageTakenThisRound?: {
     amount: number;
     category: 'physical' | 'special';

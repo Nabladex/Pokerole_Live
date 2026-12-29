@@ -977,5 +977,111 @@ describe('useArenaCombatResolution atomic live transactions', () => {
       randomSpy.mockRestore();
     }
   });
+
+  it('sets isNeverMiss: true on pending reaction prompt for Bora in Hail/Snow and false in clear or negated weather', async () => {
+    const boraMove = {
+      id: 'bora',
+      name: 'Bora',
+      nameIt: 'Bora',
+      type: 'Ice',
+      category: 'Special',
+      power: 5,
+      lowAccuracy: 2,
+      accuracyAttributes: ['dexterity'],
+      accuracySkills: ['channel'],
+      damageAttributes: ['special'],
+      target: 'allFoes',
+      effectIt: '',
+    } as unknown as MoveData;
+
+    const randomSpy = vi.spyOn(Math, 'random').mockReturnValue(0.99);
+    try {
+      // Hail -> isNeverMiss: true
+      const attacker = makeTestPokemon('starter-bulbasaur', 'Articuno', {
+        currentHp: 10,
+      });
+      const defender = makeTestPokemon('wild-rattata', 'Pidgeot', {
+        currentHp: 10,
+      });
+      hookState.beginRender();
+      const hailFixture = buildDerivedFixture({
+        isLive: false,
+        attacker,
+        defender,
+        move: boraMove,
+      });
+      hailFixture.derived.activeWeather = 'hail';
+      const hailHook = invokeArenaCombatResolution({
+        derived: hailFixture.derived,
+        incrementCombatantActions: vi.fn(),
+      });
+      await hailHook.handleRollAccuracy(false);
+      expect(hailFixture.derived.setArenaPendingReactions).toHaveBeenCalledWith(
+        [
+          expect.objectContaining({
+            moveId: 'bora',
+            isNeverMiss: true,
+          }),
+        ],
+        expect.anything(),
+      );
+
+      // Clear weather -> isNeverMiss: false
+      hookState.beginRender();
+      const clearFixture = buildDerivedFixture({
+        isLive: false,
+        attacker,
+        defender,
+        move: boraMove,
+      });
+      clearFixture.derived.activeWeather = 'none';
+      const clearHook = invokeArenaCombatResolution({
+        derived: clearFixture.derived,
+        incrementCombatantActions: vi.fn(),
+      });
+      await clearHook.handleRollAccuracy(false);
+      expect(clearFixture.derived.setArenaPendingReactions).toHaveBeenCalledWith(
+        [
+          expect.objectContaining({
+            moveId: 'bora',
+            isNeverMiss: false,
+          }),
+        ],
+        expect.anything(),
+      );
+
+      // Weather negated by Air Lock -> isNeverMiss: false
+      const airLockDef = makeTestPokemon('wild-rattata', 'Rayquaza', {
+        currentHp: 10,
+        abilityId: 'air-lock',
+      });
+      hookState.beginRender();
+      const negatedFixture = buildDerivedFixture({
+        isLive: false,
+        attacker,
+        defender: airLockDef,
+        move: boraMove,
+      });
+      negatedFixture.derived.activeWeather = 'snow';
+      const negatedHook = invokeArenaCombatResolution({
+        derived: negatedFixture.derived,
+        incrementCombatantActions: vi.fn(),
+      });
+      await negatedHook.handleRollAccuracy(false);
+      expect(
+        negatedFixture.derived.setArenaPendingReactions,
+      ).toHaveBeenCalledWith(
+        [
+          expect.objectContaining({
+            moveId: 'bora',
+            isNeverMiss: false,
+          }),
+        ],
+        expect.anything(),
+      );
+    } finally {
+      randomSpy.mockRestore();
+    }
+  });
 });
 
