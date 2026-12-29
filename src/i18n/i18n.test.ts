@@ -7,6 +7,7 @@ import {
   ensureEnMessagesLoaded,
   formatLocalizedDate,
   formatLocalizedNumber,
+  formatLocalizedTime,
   getEnMessagesVersion,
   getInitialLanguage,
   getIntlLocale,
@@ -15,6 +16,7 @@ import {
   itMessages,
   resetEnMessagesForTests,
   resetLanguageStoreForTests,
+  resetLocaleCachesForTests,
   setEnMessagesForTests,
   setLanguage,
   subscribeEnMessages,
@@ -90,11 +92,13 @@ describe('i18n core', () => {
   beforeEach(() => {
     resetLanguageStoreForTests();
     resetEnMessagesForTests();
+    resetLocaleCachesForTests();
   });
 
   afterEach(() => {
     resetLanguageStoreForTests();
     resetEnMessagesForTests();
+    resetLocaleCachesForTests();
     vi.unstubAllGlobals();
     vi.restoreAllMocks();
   });
@@ -563,6 +567,258 @@ describe('i18n core', () => {
       expect(compareLocalizedText('alpha', 'ALPHA', 'it')).toBe(0);
       expect(compareLocalizedText('Bulbasaur', 'Charmander', 'en')).toBeLessThan(0);
       expect(compareLocalizedText('Squirtle', 'Bulbasaur', 'it')).toBeGreaterThan(0);
+    });
+
+    it('matches uncached Intl output across locales, custom options, and reordered keys', () => {
+      const date = new Date(Date.UTC(2026, 11, 26, 15, 45, 0));
+
+      const numOptsA: Intl.NumberFormatOptions = {
+        minimumFractionDigits: 1,
+        maximumFractionDigits: 1,
+      };
+      const numOptsB: Intl.NumberFormatOptions = {
+        maximumFractionDigits: 1,
+        minimumFractionDigits: 1,
+        useGrouping: undefined,
+      };
+
+      for (const lang of ['it', 'en'] as const) {
+        const locale = getIntlLocale(lang);
+        expect(formatLocalizedNumber(1234.56, numOptsA, lang)).toBe(
+          new Intl.NumberFormat(locale, numOptsA).format(1234.56),
+        );
+        expect(formatLocalizedNumber(1234.56, numOptsB, lang)).toBe(
+          new Intl.NumberFormat(locale, numOptsA).format(1234.56),
+        );
+
+        const dateOptsA: Intl.DateTimeFormatOptions = {
+          timeZone: 'UTC',
+          day: '2-digit',
+          month: 'short',
+          year: 'numeric',
+        };
+        const dateOptsB: Intl.DateTimeFormatOptions = {
+          year: 'numeric',
+          month: 'short',
+          day: '2-digit',
+          timeZone: 'UTC',
+          weekday: undefined,
+        };
+        expect(formatLocalizedDate(date, dateOptsA, lang)).toBe(
+          new Intl.DateTimeFormat(locale, dateOptsA).format(date),
+        );
+        expect(formatLocalizedDate(date, dateOptsB, lang)).toBe(
+          new Intl.DateTimeFormat(locale, dateOptsA).format(date),
+        );
+
+        const defaultTimeOpts: Intl.DateTimeFormatOptions = {
+          hour: '2-digit',
+          minute: '2-digit',
+        };
+        expect(formatLocalizedTime(date, undefined, lang)).toBe(
+          new Intl.DateTimeFormat(locale, defaultTimeOpts).format(date),
+        );
+
+        const customTimeOpts: Intl.DateTimeFormatOptions = {
+          timeZone: 'UTC',
+          hour: '2-digit',
+          minute: '2-digit',
+          second: '2-digit',
+        };
+        expect(formatLocalizedTime(date, customTimeOpts, lang)).toBe(
+          new Intl.DateTimeFormat(locale, customTimeOpts).format(date),
+        );
+
+        const samples = ['Pozione', 'pozione', 'Éclair', 'Eclair', 'Super Ball', 'Poké Ball'];
+        for (const a of samples) {
+          for (const b of samples) {
+            expect(Math.sign(compareLocalizedText(a, b, lang))).toBe(
+              Math.sign(a.localeCompare(b, locale, { sensitivity: 'base' })),
+            );
+          }
+        }
+      }
+    });
+
+    it('reuses cached Intl.NumberFormat, Intl.DateTimeFormat, and Intl.Collator instances per key', () => {
+      const numberFormatSpy = vi.spyOn(Intl, 'NumberFormat');
+      const dateTimeFormatSpy = vi.spyOn(Intl, 'DateTimeFormat');
+      const collatorSpy = vi.spyOn(Intl, 'Collator');
+
+      formatLocalizedNumber(100, undefined, 'it');
+      formatLocalizedNumber(200, {}, 'it');
+      formatLocalizedNumber(300, { minimumFractionDigits: undefined }, 'it');
+      expect(numberFormatSpy).toHaveBeenCalledTimes(1);
+
+      formatLocalizedNumber(
+        1.5,
+        { minimumFractionDigits: 1, maximumFractionDigits: 1 },
+        'it',
+      );
+      formatLocalizedNumber(
+        2.5,
+        {
+          maximumFractionDigits: 1,
+          minimumFractionDigits: 1,
+          useGrouping: undefined,
+        },
+        'it',
+      );
+      expect(numberFormatSpy).toHaveBeenCalledTimes(2);
+
+      formatLocalizedNumber(100, undefined, 'en');
+      expect(numberFormatSpy).toHaveBeenCalledTimes(3);
+
+      const date = new Date(Date.UTC(2026, 11, 26, 12, 30, 0));
+      formatLocalizedDate(
+        date,
+        { timeZone: 'UTC', year: 'numeric', month: '2-digit', day: '2-digit' },
+        'it',
+      );
+      formatLocalizedDate(
+        date,
+        { day: '2-digit', month: '2-digit', year: 'numeric', timeZone: 'UTC' },
+        'it',
+      );
+      expect(dateTimeFormatSpy).toHaveBeenCalledTimes(1);
+
+      formatLocalizedTime(date, undefined, 'it');
+      formatLocalizedTime(date, undefined, 'it');
+      formatLocalizedDate(date, { minute: '2-digit', hour: '2-digit' }, 'it');
+      expect(dateTimeFormatSpy).toHaveBeenCalledTimes(2);
+
+      compareLocalizedText('Bulbasaur', 'Charmander', 'it');
+      compareLocalizedText('Squirtle', 'Pikachu', 'it');
+      expect(collatorSpy).toHaveBeenCalledTimes(1);
+
+      compareLocalizedText('Bulbasaur', 'Charmander', 'en');
+      compareLocalizedText('Squirtle', 'Pikachu', 'en');
+      expect(collatorSpy).toHaveBeenCalledTimes(2);
+    });
+
+    it('evicts the oldest formatter cache entry when exceeding 64 distinct keys', () => {
+      const numberFormatSpy = vi.spyOn(Intl, 'NumberFormat');
+      const dateTimeFormatSpy = vi.spyOn(Intl, 'DateTimeFormat');
+
+      const buildNumberOpts = (i: number): Intl.NumberFormatOptions => ({
+        minimumIntegerDigits: (i % 20) + 1,
+        minimumFractionDigits: Math.floor(i / 20),
+        maximumFractionDigits: 20,
+      });
+
+      for (let i = 0; i < 65; i++) {
+        formatLocalizedNumber(i, buildNumberOpts(i), 'it');
+      }
+      expect(numberFormatSpy).toHaveBeenCalledTimes(65);
+
+      // Recent key (i = 64) should still be cached
+      formatLocalizedNumber(64, buildNumberOpts(64), 'it');
+      expect(numberFormatSpy).toHaveBeenCalledTimes(65);
+
+      // Oldest key (i = 0) was evicted and must be re-instantiated
+      formatLocalizedNumber(0, buildNumberOpts(0), 'it');
+      expect(numberFormatSpy).toHaveBeenCalledTimes(66);
+
+      const years = ['numeric', '2-digit'] as const;
+      const months = ['numeric', '2-digit', 'long', 'short', 'narrow'] as const;
+      const days = ['numeric', '2-digit'] as const;
+      const weekdays = [undefined, 'long', 'short', 'narrow'] as const;
+      const dateOptionsList: Intl.DateTimeFormatOptions[] = [];
+      for (const year of years) {
+        for (const month of months) {
+          for (const day of days) {
+            for (const weekday of weekdays) {
+              dateOptionsList.push({
+                timeZone: 'UTC',
+                year,
+                month,
+                day,
+                weekday,
+              });
+            }
+          }
+        }
+      }
+
+      const date = new Date(Date.UTC(2026, 11, 26, 12, 0, 0));
+      for (let i = 0; i < 65; i++) {
+        formatLocalizedDate(date, dateOptionsList[i], 'it');
+      }
+      expect(dateTimeFormatSpy).toHaveBeenCalledTimes(65);
+
+      // Recent key (i = 64) should still be cached
+      formatLocalizedDate(date, dateOptionsList[64], 'it');
+      expect(dateTimeFormatSpy).toHaveBeenCalledTimes(65);
+
+      // Oldest key (i = 0) was evicted and must be re-instantiated
+      formatLocalizedDate(date, dateOptionsList[0], 'it');
+      expect(dateTimeFormatSpy).toHaveBeenCalledTimes(66);
+    });
+
+    it('throws RangeError on invalid Intl options or invalid dates without polluting caches', () => {
+      const numberFormatSpy = vi.spyOn(Intl, 'NumberFormat');
+      const dateTimeFormatSpy = vi.spyOn(Intl, 'DateTimeFormat');
+
+      expect(() =>
+        formatLocalizedNumber(
+          10,
+          { minimumFractionDigits: 5, maximumFractionDigits: 2 },
+          'it',
+        ),
+      ).toThrow(RangeError);
+      expect(() =>
+        formatLocalizedNumber(
+          10,
+          { minimumFractionDigits: 5, maximumFractionDigits: 2 },
+          'it',
+        ),
+      ).toThrow(RangeError);
+      expect(numberFormatSpy).toHaveBeenCalledTimes(2);
+
+      expect(() =>
+        formatLocalizedDate(
+          'not-a-valid-date',
+          { timeZone: 'UTC', year: 'numeric' },
+          'it',
+        ),
+      ).toThrow(RangeError);
+      expect(dateTimeFormatSpy).toHaveBeenCalledTimes(0);
+
+      expect(() =>
+        formatLocalizedDate(
+          new Date(Date.UTC(2026, 11, 26)),
+          { timeZone: 'Invalid/Timezone' },
+          'it',
+        ),
+      ).toThrow(RangeError);
+    });
+
+    it('reflects runtime language switches immediately when lang is omitted', () => {
+      setLanguage('it');
+      expect(formatLocalizedNumber(1234.5)).toBe(
+        new Intl.NumberFormat('it-IT').format(1234.5),
+      );
+
+      setLanguage('en');
+      expect(formatLocalizedNumber(1234.5)).toBe(
+        new Intl.NumberFormat('en-US').format(1234.5),
+      );
+
+      const date = new Date(Date.UTC(2026, 11, 26, 12, 0, 0));
+      const opts: Intl.DateTimeFormatOptions = {
+        timeZone: 'UTC',
+        year: 'numeric',
+        month: '2-digit',
+        day: '2-digit',
+      };
+      expect(formatLocalizedDate(date, opts)).toBe(
+        new Intl.DateTimeFormat('en-US', opts).format(date),
+      );
+
+      setLanguage('it');
+      expect(formatLocalizedDate(date, opts)).toBe(
+        new Intl.DateTimeFormat('it-IT', opts).format(date),
+      );
     });
   });
 });
