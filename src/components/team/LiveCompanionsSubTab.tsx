@@ -1,8 +1,13 @@
 import { memo, useMemo } from 'react';
 import { makeCombatantRef } from '../../services/roomHelpers';
 import { Crown, Radio, Users } from 'lucide-react';
-import { STATUS_LABELS_IT, calculateDerivedStats } from '../../engine';
+import { calculateDerivedStats } from '../../engine';
 import type { GameData } from '../../hooks/useGameData';
+import {
+  compareLocalizedText,
+  getLocalizedStatusLabel,
+  useI18n,
+} from '../../i18n';
 import { useRoomStore } from '../../store/useRoomStore';
 import { HpHeartIcon, StatusIcon } from '../icons';
 import { PokemonSprite } from '../PokemonSprite';
@@ -20,6 +25,7 @@ export const LiveCompanionsSubTab = memo(function LiveCompanionsSubTab({
   ctx,
   data,
 }: LiveCompanionsSubTabProps) {
+  const { t, lang } = useI18n();
   const {
     activeDefenseMode,
     effectiveSubTab,
@@ -39,16 +45,16 @@ export const LiveCompanionsSubTab = memo(function LiveCompanionsSubTab({
       .sort((a, b) => {
         if (a.role === 'master' && b.role !== 'master') return -1;
         if (b.role === 'master' && a.role !== 'master') return 1;
-        return a.trainerName.localeCompare(b.trainerName, 'it');
+        return compareLocalizedText(a.trainerName, b.trainerName, lang);
       });
-  }, [isLive, roomPlayers, roomPlayerId]);
+  }, [isLive, roomPlayers, roomPlayerId, lang]);
 
   return (
     <>
       {/* Live Room Participants Teams */}
       {effectiveSubTab === 'compagni' && isLive && (
         <section
-          aria-label="Squadre dei partecipanti nella Stanza Live"
+          aria-label={t('team.companions.sectionAria')}
           className="pr-card-editorial"
         >
           <div className="pr-sheet-header">
@@ -58,19 +64,20 @@ export const LiveCompanionsSubTab = memo(function LiveCompanionsSubTab({
                 aria-hidden="true"
               />
               <h2 className="font-display text-base font-bold text-[var(--pr-text)]">
-                Squadre nella Stanza Live ({roomCode})
+                {t('team.companions.header', { roomCode: roomCode ?? '' })}
               </h2>
             </div>
             <span className="inline-flex items-center gap-1 text-xs font-normal text-[var(--pr-text-muted)]">
               <Users className="h-3.5 w-3.5" aria-hidden="true" />
               <span>
                 {otherParticipants.length === 0
-                  ? 'Nessun altro giocatore ancora connesso'
-                  : `${otherParticipants.length} ${
+                  ? t('team.companions.noOtherPlayers')
+                  : t(
                       otherParticipants.length === 1
-                        ? 'altro partecipante'
-                        : 'altri partecipanti'
-                    }`}
+                        ? 'team.companions.participantOne'
+                        : 'team.companions.participantMany',
+                      { count: otherParticipants.length },
+                    )}
               </span>
             </span>
           </div>
@@ -78,10 +85,9 @@ export const LiveCompanionsSubTab = memo(function LiveCompanionsSubTab({
           <div className="space-y-4 p-4 sm:p-5">
           {otherParticipants.length === 0 ? (
             <p className="text-xs text-[var(--pr-text-muted)]">
-              Quando altri giocatori entreranno con il codice{' '}
+              {t('team.companions.emptyBeforeCode')}
               <code className="font-mono-num font-semibold text-[var(--pr-accent-emerald)]">{roomCode}</code>
-              , le loro squadre appariranno qui in tempo reale e saranno
-              selezionabili in Arena.
+              {t('team.companions.emptyAfterCode')}
             </p>
           ) : (
             <div className="space-y-4">
@@ -107,18 +113,22 @@ export const LiveCompanionsSubTab = memo(function LiveCompanionsSubTab({
                           {participant.role === 'master' && (
                             <Crown className="h-3 w-3" aria-hidden="true" />
                           )}
-                          {participant.role === 'master' ? 'Master' : 'Giocatore'}
+                          {participant.role === 'master'
+                            ? t('team.companions.roleMaster')
+                            : t('team.companions.rolePlayer')}
                         </span>
                         <RankBadge rank={participant.trainerRank} />
                       </div>
                       <span className="font-mono-num text-xs text-[var(--pr-text-muted)]">
-                        {(participant.team ?? []).length} Pokémon
+                        {t('team.companions.pokemonCount', {
+                          count: (participant.team ?? []).length,
+                        })}
                       </span>
                     </div>
 
                     {(participant.team ?? []).length === 0 ? (
                       <p className="text-xs text-[var(--pr-text-subtle)]">
-                        Nessun Pokémon in squadra al momento.
+                        {t('team.companions.emptyTeam')}
                       </p>
                     ) : (
                       <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2 lg:grid-cols-3">
@@ -182,7 +192,10 @@ export const LiveCompanionsSubTab = memo(function LiveCompanionsSubTab({
                                 <div className="flex items-center justify-between text-[11px]">
                                   <span className="font-mono-num inline-flex items-center gap-1 text-[var(--pr-text-muted)]">
                                     <HpHeartIcon size={11} className="shrink-0 text-[var(--pr-accent-crimson-text)]" />
-                                    PS {pkmn.currentHp}/{maxHp}
+                                    {t('team.squad.hpShort', {
+                                      current: pkmn.currentHp,
+                                      max: maxHp,
+                                    })}
                                   </span>
                                   {(pkmn.statuses ?? []).length > 0 && (
                                     <span className="inline-flex items-center gap-1 text-[var(--pr-accent-gold)]">
@@ -193,7 +206,10 @@ export const LiveCompanionsSubTab = memo(function LiveCompanionsSubTab({
                                             key={`${st.id}-${idx}`}
                                             status={st.id}
                                             size={12}
-                                            title={STATUS_LABELS_IT[st.id] ?? st.id}
+                                            title={getLocalizedStatusLabel(
+                                              st.id,
+                                              lang,
+                                            )}
                                           />
                                         ))}
                                     </span>
@@ -219,7 +235,7 @@ export const LiveCompanionsSubTab = memo(function LiveCompanionsSubTab({
                                       }}
                                       className="pr-btn-secondary flex-1 px-2 py-1 text-[11px]"
                                     >
-                                      Attaccante
+                                      {t('team.companions.attackerButton')}
                                     </button>
                                     <button
                                       type="button"
@@ -229,7 +245,7 @@ export const LiveCompanionsSubTab = memo(function LiveCompanionsSubTab({
                                       }}
                                       className="pr-btn-secondary flex-1 px-2 py-1 text-[11px]"
                                     >
-                                      Difensore
+                                      {t('team.companions.defenderButton')}
                                     </button>
                                   </div>
                                 )}

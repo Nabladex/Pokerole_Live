@@ -1,20 +1,26 @@
+import { useMemo } from 'react';
 import { makeCombatantRef } from '../../services/roomHelpers';
 import teamOneSketchImg from '../../assets/corebook/sketches/team-1.webp';
 import { Pencil, Plus, Radio, Sparkles, UserRound } from 'lucide-react';
 import {
-  STATUS_LABELS_IT,
   calculateDerivedStats,
   calculateTrainerDerivedStats,
   syncPokemonHeldItem,
 } from '../../engine';
 import type { GameData } from '../../hooks/useGameData';
+import { getLocalizedStatusLabel, useI18n } from '../../i18n';
 import { PokeballIcon, StatusIcon } from '../icons';
 import { PlayerSummarySheet } from '../PlayerSummarySheet';
 import type { SkillCheckPrefill } from '../SkillCheckDialog';
 import { PokemonSprite } from '../PokemonSprite';
 import { RankBadge } from '../RankBadge';
 import { TypeBadge } from '../TypeBadge';
-import { PHYSICAL_ATTRS, SOCIAL_ATTRS, SKILL_GROUPS, hpFillColor } from './helpers';
+import {
+  getLocalizedPhysicalAttrs,
+  getLocalizedSkillGroups,
+  getLocalizedSocialAttrs,
+  hpFillColor,
+} from './helpers';
 import type { TeamTabCtx } from './useTeamTabController';
 
 interface SquadraSubTabProps {
@@ -73,20 +79,35 @@ export function SquadraSubTab({
     updateTrainer,
   } = ctx;
 
+  const { t, lang } = useI18n();
+  const physicalAttrs = useMemo(
+    () => getLocalizedPhysicalAttrs(lang),
+    [lang],
+  );
+  const socialAttrs = useMemo(
+    () => getLocalizedSocialAttrs(lang),
+    [lang],
+  );
+  const skillGroups = useMemo(
+    () => getLocalizedSkillGroups(lang),
+    [lang],
+  );
+
   const trainerDerived = calculateTrainerDerivedStats(
     normalizedTrainer,
     activeDefenseMode,
   );
   const trainerHp = normalizedTrainer.currentHp ?? trainerDerived.maxHp;
   const trainerWill = normalizedTrainer.currentWill ?? trainerDerived.maxWill;
-  const trainerName = normalizedTrainer.name.trim() || 'Allenatore';
+  const trainerName =
+    normalizedTrainer.name.trim() || t('team.squad.defaultTrainerName');
   const badgeCount = Math.max(0, normalizedTrainer.badges ?? 0);
 
   return (
     <>
       {/* Team Roster Strip */}
       {effectiveSubTab === 'squadra' && (
-      <section aria-label="Elenco squadra attiva">
+      <section aria-label={t('team.squad.activeRosterAria')}>
         {team.length === 0 ? (
           <div className="pr-card pr-sketch-container pr-paper-surface border-dashed border-[var(--pr-border-strong)] p-8 text-center">
             <img
@@ -101,8 +122,8 @@ export function SquadraSubTab({
             />
             <p className="text-sm text-[var(--pr-text-muted)]">
               {isPokedexAddLocked
-                ? 'Nessun Pokémon in squadra. 🔒 Aggiunta manuale dal Pokédex bloccata dal Master in questa Stanza Live — ottieni nuovi Pokémon tramite Cattura o Regalo del Master.'
-                : "Nessun Pokémon in squadra. Aggiungi un compagno dal Pokédex o catturane uno nell'Arena."}
+                ? t('team.squad.emptyLocked')
+                : t('team.squad.empty')}
             </p>
             <div className="mt-4 flex flex-wrap items-center justify-center gap-2.5">
               <button
@@ -114,8 +135,8 @@ export function SquadraSubTab({
                 <Plus className="h-4 w-4" aria-hidden="true" />
                 <span>
                   {isPokedexAddLocked
-                    ? '🔒 Aggiunta Pokédex bloccata'
-                    : 'Scegli Primo Pokémon'}
+                    ? t('team.squad.pokedexLockedButton')
+                    : t('team.squad.chooseFirstPokemon')}
                 </span>
               </button>
               {uiRole === 'player' && !isLive && (
@@ -125,7 +146,7 @@ export function SquadraSubTab({
                   className="pr-btn-secondary min-h-11 text-sm"
                 >
                   <Radio className="h-4 w-4 text-[var(--pr-accent-emerald)]" aria-hidden="true" />
-                  <span>Entra in una Stanza Live</span>
+                  <span>{t('team.squad.joinLiveRoom')}</span>
                 </button>
               )}
             </div>
@@ -136,7 +157,7 @@ export function SquadraSubTab({
             <button
               type="button"
               onClick={() => setTrainerDialogOpen(true)}
-              title={`Apri scheda Allenatore ${trainerName}`}
+              title={t('team.squad.openTrainerSheetTitle', { name: trainerName })}
               className="group flex w-full cursor-pointer items-center gap-3 rounded-xl border border-[var(--pr-border-strong)] bg-[var(--pr-surface)] px-3.5 py-2.5 text-left shadow-xs transition-all hover:border-[#B82525]/60 hover:bg-[var(--pr-surface-hover)]"
             >
               <div
@@ -168,19 +189,30 @@ export function SquadraSubTab({
                     <RankBadge rank={normalizedTrainer.rank} size="sm" />
                     <span className="inline-flex items-center gap-1 rounded-md border border-[var(--pr-border)] bg-[var(--pr-surface-alt)] px-1.5 py-0.5 text-[10px] font-bold text-[var(--pr-text-muted)] transition-colors group-hover:border-[#B82525]/50 group-hover:text-[var(--pr-text)]">
                       <Pencil className="h-2.5 w-2.5" aria-hidden="true" />
-                      <span>Scheda</span>
+                      <span>{t('team.squad.sheetBadge')}</span>
                     </span>
                   </div>
                 </div>
                 <div className="flex flex-wrap items-center gap-1.5 text-[10px]">
                   <span className="font-mono-num rounded-md bg-[#3C3C3B] px-1.5 py-0.5 font-extrabold text-white">
-                    PS {trainerHp}/{trainerDerived.maxHp}
+                    {t('team.squad.hpShort', {
+                      current: trainerHp,
+                      max: trainerDerived.maxHp,
+                    })}
                   </span>
                   <span className="font-mono-num rounded-md bg-[#267D73] px-1.5 py-0.5 font-extrabold text-white">
-                    PV {trainerWill}/{trainerDerived.maxWill}
+                    {t('team.squad.wpShort', {
+                      current: trainerWill,
+                      max: trainerDerived.maxWill,
+                    })}
                   </span>
                   <span className="font-medium text-[var(--pr-text-muted)]">
-                    {badgeCount} {badgeCount === 1 ? 'Medaglia' : 'Medaglie'}
+                    {t(
+                      badgeCount === 1
+                        ? 'team.squad.badgeOne'
+                        : 'team.squad.badgeMany',
+                      { count: badgeCount },
+                    )}
                   </span>
                 </div>
               </div>
@@ -258,7 +290,10 @@ export function SquadraSubTab({
                           isSelected ? 'text-white/90' : 'text-[var(--pr-text-muted)]'
                         }`}
                       >
-                        PS {pkmn.currentHp}/{stats.maxHp}
+                        {t('team.squad.hpShort', {
+                          current: pkmn.currentHp,
+                          max: stats.maxHp,
+                        })}
                       </span>
                     </div>
                   </div>
@@ -278,7 +313,7 @@ export function SquadraSubTab({
                             status={st.id}
                             size={11}
                             className={isSelected ? 'text-[#F9EAC7]' : 'text-[var(--pr-accent-gold)]'}
-                            title={STATUS_LABELS_IT[st.id] ?? st.id}
+                            title={getLocalizedStatusLabel(st.id, lang)}
                           />
                         ))}
                       </div>
@@ -313,7 +348,7 @@ export function SquadraSubTab({
                 >
                   <PokeballIcon size={18} className="opacity-55" />
                   <span className="font-display text-[11px] font-bold">
-                    Slot {slotNum}
+                    {t('team.squad.emptySlot', { slot: slotNum })}
                   </span>
                 </button>
               );
@@ -338,9 +373,9 @@ export function SquadraSubTab({
             species={selectedSpecies}
             derived={derived}
             skillLimit={spending.skillLimit}
-            physicalAttrs={PHYSICAL_ATTRS}
-            socialAttrs={SOCIAL_ATTRS}
-            skillGroups={SKILL_GROUPS}
+            physicalAttrs={physicalAttrs}
+            socialAttrs={socialAttrs}
+            skillGroups={skillGroups}
             evolutionReadiness={selectedEvolutionReadiness}
             onOpenEvolution={handleOpenEvolveModal}
             onOpenMoves={handleOpenMovesModal}
@@ -381,7 +416,7 @@ export function SquadraSubTab({
             sendToArenaDisabled={isArenaIdleForLivePlayer}
             sendToArenaTitle={
               isArenaIdleForLivePlayer
-                ? 'Attendi che il Master avvii una battaglia'
+                ? t('team.editor.waitMasterBattleTitle')
                 : undefined
             }
             onSendToArena={() => {
@@ -438,14 +473,14 @@ export function SquadraSubTab({
         selectedPokemon && (
         <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-[var(--pr-accent-gold)]/50 bg-[var(--pr-accent-gold)]/12 px-4 py-3">
           <span className="font-display text-sm font-semibold text-[var(--pr-text)]">
-            Modalità Modifica: {selectedPokemon.nickname}
+            {t('team.squad.editModeTitle', { name: selectedPokemon.nickname })}
           </span>
           <button
             type="button"
             onClick={() => setIsEditMode(false)}
             className="min-h-11 rounded-lg bg-[var(--pr-accent-gold)] px-4 text-sm font-bold text-[var(--pr-on-gold)] transition-opacity hover:opacity-90"
           >
-            Fine Modifica
+            {t('team.squad.doneEditing')}
           </button>
         </div>
       )}

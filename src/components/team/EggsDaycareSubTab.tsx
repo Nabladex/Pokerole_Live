@@ -1,13 +1,17 @@
+import { useMemo } from 'react';
 import { ChevronDown, Plus, Sparkles, X } from 'lucide-react';
 import {
-  TRAINER_ATTR_LABELS_IT,
-  TRAINER_SKILL_GROUPS,
   getInventoryCount,
   runDaycareStay,
   runTrainingSession,
   type TrainerTrainingAttributeKey,
 } from '../../engine';
 import type { GameData } from '../../hooks/useGameData';
+import {
+  getLocalizedAttributeLabel,
+  getLocalizedSkillLabel,
+  useI18n,
+} from '../../i18n';
 import { useGameStore } from '../../store/useGameStore';
 import type {
   PhysicalAttributeKey,
@@ -20,7 +24,11 @@ import { SpeciesPicker } from '../SpeciesPicker';
 import { CheckboxField } from '../ui/CheckboxField';
 import { FormField } from '../ui/FormField';
 import { StatusMessage } from '../ui/StatusMessage';
-import { PHYSICAL_ATTRS, SKILL_GROUPS, clampInt } from './helpers';
+import {
+  clampInt,
+  getLocalizedPhysicalAttrs,
+  getLocalizedSkillGroups,
+} from './helpers';
 import type { TeamTabCtx } from './useTeamTabController';
 
 const TRAINER_TRAINING_ATTR_KEYS: readonly TrainerTrainingAttributeKey[] = [
@@ -33,6 +41,25 @@ const TRAINER_TRAINING_ATTR_KEYS: readonly TrainerTrainingAttributeKey[] = [
   'strength',
   'dexterity',
   'vitality',
+];
+
+const TRAINER_TRAINING_SKILL_KEYS: readonly TrainerSkillKey[] = [
+  'brawl',
+  'throw',
+  'weapons',
+  'evasion',
+  'alert',
+  'athletic',
+  'nature',
+  'stealth',
+  'empathy',
+  'etiquette',
+  'intimidate',
+  'perform',
+  'crafts',
+  'lore',
+  'medicine',
+  'science',
 ];
 
 const TRAINING_DIFFICULTIES = [1, 2, 3, 4, 5] as const;
@@ -115,6 +142,15 @@ export function EggsDaycareSubTab({ ctx, data }: EggsDaycareSubTabProps) {
     trainTrainerSkill,
     updateTrainer,
   } = ctx;
+  const { t, lang } = useI18n();
+  const physicalAttrs = useMemo(
+    () => getLocalizedPhysicalAttrs(lang),
+    [lang],
+  );
+  const skillGroups = useMemo(
+    () => getLocalizedSkillGroups(lang),
+    [lang],
+  );
   const replacePokemon = useGameStore((s) => s.replacePokemon);
 
   return (
@@ -123,7 +159,7 @@ export function EggsDaycareSubTab({ ctx, data }: EggsDaycareSubTabProps) {
       {effectiveSubTab === 'uova' && (
       <section
         ref={eggsSectionRef}
-        aria-label="Uova Pokémon"
+        aria-label={t('team.eggs.sectionAria')}
         className="pr-card-editorial"
       >
         <div className="pr-sheet-header min-h-11 flex-wrap">
@@ -134,16 +170,20 @@ export function EggsDaycareSubTab({ ctx, data }: EggsDaycareSubTabProps) {
             className="pr-target-min flex min-w-0 flex-1 flex-wrap items-center gap-2 text-left text-sm font-bold text-[var(--pr-text)] hover:text-[var(--pr-accent-gold)]"
           >
             <span aria-hidden="true">🥚</span>
-            <span>Uova Pokémon ({eggs.length})</span>
+            <span>{t('team.eggs.header', { count: eggs.length })}</span>
             {readyEggsCount > 0 && (
               <span className="rounded-md border border-[var(--pr-accent-gold)]/50 bg-[var(--pr-chip-gold-bg)] px-1.5 py-0.5 text-[10px] font-bold text-[var(--pr-accent-gold-text)]">
-                ✨ {readyEggsCount}{' '}
-                {readyEggsCount === 1 ? 'pronto' : 'pronti'}
+                {t(
+                  readyEggsCount === 1
+                    ? 'team.eggs.readyOne'
+                    : 'team.eggs.readyMany',
+                  { count: readyEggsCount },
+                )}
               </span>
             )}
             {eggs.length === 0 && !isEggsPanelOpen && (
               <span className="text-[11px] font-normal text-[var(--pr-text-muted)]">
-                Opzionale
+                {t('team.eggs.optional')}
               </span>
             )}
           </button>
@@ -154,7 +194,7 @@ export function EggsDaycareSubTab({ ctx, data }: EggsDaycareSubTabProps) {
               disabled={isPokedexAddLocked}
               title={
                 isPokedexAddLocked
-                  ? 'Aggiunta manuale di uova bloccata dal Master in questa Stanza Live'
+                  ? t('team.eggs.addLockedTitle')
                   : undefined
               }
               onClick={() => {
@@ -166,17 +206,21 @@ export function EggsDaycareSubTab({ ctx, data }: EggsDaycareSubTabProps) {
             >
               <Plus className="h-3.5 w-3.5" aria-hidden="true" />
               <span>
-                {isPokedexAddLocked ? '🔒 Aggiungi Uovo' : 'Aggiungi Uovo'}
+                {t(
+                  isPokedexAddLocked
+                    ? 'team.eggs.addLockedButton'
+                    : 'team.eggs.addButton',
+                )}
               </span>
             </button>
             <button
               type="button"
               onClick={() => setEggsPanelOpen(!isEggsPanelOpen)}
-              aria-label={
+              aria-label={t(
                 isEggsPanelOpen
-                  ? 'Comprimi pannello Uova Pokémon'
-                  : 'Espandi pannello Uova Pokémon'
-              }
+                  ? 'team.eggs.collapseAria'
+                  : 'team.eggs.expandAria',
+              )}
               className="pr-btn-compact rounded p-1 text-[var(--pr-text-muted)] hover:text-[var(--pr-text)]"
             >
               <ChevronDown
@@ -194,9 +238,7 @@ export function EggsDaycareSubTab({ ctx, data }: EggsDaycareSubTabProps) {
                 role="status"
                 className="rounded-lg border border-[var(--pr-accent-gold)]/45 bg-[var(--pr-chip-gold-bg)] px-3 py-2 text-xs text-[var(--pr-text)]"
               >
-                🔒 Aggiunta manuale di uova bloccata dal Master in questa Stanza
-                Live — le uova vengono assegnate dal Master e si schiudono a 0
-                giorni rimanenti.
+                {t('team.eggs.addLockedBanner')}
               </div>
             )}
 
@@ -213,7 +255,7 @@ export function EggsDaycareSubTab({ ctx, data }: EggsDaycareSubTabProps) {
                 <button
                   type="button"
                   onClick={() => setEggNotice(null)}
-                  aria-label="Chiudi avviso Uova Pokémon"
+                  aria-label={t('team.eggs.closeNoticeAria')}
                   className="pr-btn-compact rounded p-0.5 opacity-75 hover:opacity-100"
                 >
                   <X className="h-3.5 w-3.5" aria-hidden="true" />
@@ -228,7 +270,7 @@ export function EggsDaycareSubTab({ ctx, data }: EggsDaycareSubTabProps) {
               >
                 <div className="flex items-center justify-between gap-2">
                   <span className="text-xs font-bold uppercase tracking-wider text-[var(--pr-accent-gold)]">
-                    Nuovo Uovo Pokémon
+                    {t('team.eggs.newEggTitle')}
                   </span>
                   <button
                     type="button"
@@ -237,7 +279,7 @@ export function EggsDaycareSubTab({ ctx, data }: EggsDaycareSubTabProps) {
                       setEggSpeciesPickerOpen(false);
                     }}
                     className="pr-btn-compact rounded p-1 text-[var(--pr-text-muted)] hover:text-[var(--pr-text)]"
-                    aria-label="Chiudi form nuovo uovo"
+                    aria-label={t('team.eggs.closeNewFormAria')}
                   >
                     <X className="h-3.5 w-3.5" aria-hidden="true" />
                   </button>
@@ -245,17 +287,17 @@ export function EggsDaycareSubTab({ ctx, data }: EggsDaycareSubTabProps) {
 
                 <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-3">
                   <label className="space-y-1 text-xs text-[var(--pr-text-muted)] sm:col-span-2">
-                    <span>Etichetta</span>
+                    <span>{t('team.eggs.labelField')}</span>
                     <input
                       type="text"
                       value={eggLabel}
                       onChange={(e) => setEggLabel(e.target.value)}
-                      placeholder="Es. Uovo Misterioso, Uovo di Togepi..."
+                      placeholder={t('team.eggs.labelPlaceholder')}
                       className="pr-input py-1.5 text-xs placeholder:text-[var(--pr-text-subtle)]"
                     />
                   </label>
                   <label className="space-y-1 text-xs text-[var(--pr-text-muted)]">
-                    <span>Giorni alla schiusa</span>
+                    <span>{t('team.eggs.daysToHatchField')}</span>
                     <input
                       type="number"
                       min={1}
@@ -281,11 +323,11 @@ export function EggsDaycareSubTab({ ctx, data }: EggsDaycareSubTabProps) {
                 <div className="space-y-2">
                   <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
                     <span className="text-[var(--pr-text-muted)]">
-                      Specie (opzionale):{' '}
+                      {t('team.eggs.speciesOptionalLabel')}{' '}
                       <strong className="text-[var(--pr-text)]">
                         {eggSpeciesId && data.speciesMap[eggSpeciesId]
                           ? data.speciesMap[eggSpeciesId].name
-                          : '🥚 Misteriosa (scegli alla schiusa)'}
+                          : t('team.eggs.mysteryChooseAtHatch')}
                       </strong>
                     </span>
                     <div className="flex items-center gap-1.5">
@@ -296,9 +338,11 @@ export function EggsDaycareSubTab({ ctx, data }: EggsDaycareSubTabProps) {
                         }
                         className="pr-btn-secondary px-2.5 py-1 text-[11px]"
                       >
-                        {eggSpeciesPickerOpen
-                          ? 'Chiudi selettore'
-                          : 'Scegli specie'}
+                        {t(
+                          eggSpeciesPickerOpen
+                            ? 'team.eggs.closePicker'
+                            : 'team.eggs.chooseSpecies',
+                        )}
                       </button>
                       {eggSpeciesId && (
                         <button
@@ -306,7 +350,7 @@ export function EggsDaycareSubTab({ ctx, data }: EggsDaycareSubTabProps) {
                           onClick={() => setEggSpeciesId('')}
                           className="pr-btn-secondary px-2 py-1 text-[11px] text-[var(--pr-text-muted)]"
                         >
-                          Rendi misteriosa
+                          {t('team.eggs.makeMystery')}
                         </button>
                       )}
                     </div>
@@ -324,19 +368,19 @@ export function EggsDaycareSubTab({ ctx, data }: EggsDaycareSubTabProps) {
                           setEggSpeciesPickerOpen(false);
                         }}
                         idPrefix="new-egg-species"
-                        label="Specie dell'Uovo (opzionale)"
+                        label={t('team.eggs.speciesPickerLabel')}
                       />
                     </div>
                   )}
                 </div>
 
                 <label className="block space-y-1 text-xs text-[var(--pr-text-muted)]">
-                  <span>Note (opzionali)</span>
+                  <span>{t('team.eggs.notesField')}</span>
                   <input
                     type="text"
                     value={eggNotes}
                     onChange={(e) => setEggNotes(e.target.value)}
-                    placeholder="Es. Trovato vicino al vulcano, guscio a macchie blu..."
+                    placeholder={t('team.eggs.notesPlaceholder')}
                     className="pr-input py-1.5 text-xs placeholder:text-[var(--pr-text-subtle)]"
                   />
                 </label>
@@ -350,14 +394,14 @@ export function EggsDaycareSubTab({ ctx, data }: EggsDaycareSubTabProps) {
                     }}
                     className="pr-btn-secondary px-3 py-1.5 text-xs"
                   >
-                    Annulla
+                    {t('common.cancel')}
                   </button>
                   <button
                     type="submit"
                     disabled={eggBusy}
                     className="rounded-lg bg-[var(--pr-accent-gold)] px-3.5 py-1.5 text-xs font-bold text-[var(--pr-on-gold)] transition-opacity hover:opacity-90 disabled:opacity-50"
                   >
-                    {eggBusy ? 'Salvataggio...' : 'Salva Uovo'}
+                    {t(eggBusy ? 'team.eggs.savingEgg' : 'team.eggs.saveEgg')}
                   </button>
                 </div>
               </form>
@@ -366,15 +410,12 @@ export function EggsDaycareSubTab({ ctx, data }: EggsDaycareSubTabProps) {
             {eggs.length === 0 ? (
               <p className="pr-panel-inset border-dashed border-[var(--pr-border-strong)] p-4 text-center text-xs text-[var(--pr-text-muted)]">
                 {isPokedexAddLocked ? (
-                  <>
-                    Nessun uovo in incubazione. Quando il Master ti assegna un
-                    uovo, comparirà qui con il conteggio dei giorni alla schiusa.
-                  </>
+                  t('team.eggs.emptyLocked')
                 ) : (
                   <>
-                    Nessun uovo in incubazione. Usa <strong>+ Aggiungi Uovo</strong>{' '}
-                    per tracciare i giorni alla schiusa e far nascere il Pokémon in
-                    1 clic.
+                    {t('team.eggs.emptyBeforeAdd')}
+                    <strong>{t('team.eggs.addButtonInline')}</strong>
+                    {t('team.eggs.emptyAfterAdd')}
                   </>
                 )}
               </p>
@@ -434,7 +475,7 @@ export function EggsDaycareSubTab({ ctx, data }: EggsDaycareSubTabProps) {
                                   </span>
                                 ) : (
                                   <span className="rounded border border-[var(--pr-accent-violet)]/40 bg-[var(--pr-chip-violet-bg)] px-1.5 py-0.5 text-[10px] font-semibold text-[var(--pr-accent-violet-text)]">
-                                    🥚 Specie misteriosa
+                                    {t('team.eggs.mysterySpeciesBadge')}
                                   </span>
                                 )}
                               </div>
@@ -444,8 +485,10 @@ export function EggsDaycareSubTab({ ctx, data }: EggsDaycareSubTabProps) {
                             type="button"
                             disabled={eggBusy}
                             onClick={() => void handleRemoveEgg(egg)}
-                            aria-label={`Rimuovi ${egg.label}`}
-                            title="Rimuovi uovo"
+                            aria-label={t('team.eggs.removeEggAria', {
+                              label: egg.label,
+                            })}
+                            title={t('team.eggs.removeEggTitle')}
                             className="pr-btn-compact rounded p-1 text-[var(--pr-text-muted)] hover:bg-[var(--pr-accent-crimson)]/15 hover:text-[var(--pr-accent-crimson-text)] disabled:opacity-40"
                           >
                             <X className="h-3.5 w-3.5" aria-hidden="true" />
@@ -468,15 +511,19 @@ export function EggsDaycareSubTab({ ctx, data }: EggsDaycareSubTabProps) {
                               }
                             >
                               {isReady
-                                ? '✨ Pronto alla schiusa!'
-                                : `⏳ ${egg.daysRemaining} ${
+                                ? t('team.eggs.readyToHatch')
+                                : t(
                                     egg.daysRemaining === 1
-                                      ? 'giorno'
-                                      : 'giorni'
-                                  } alla schiusa`}
+                                      ? 'team.eggs.daysRemainingOne'
+                                      : 'team.eggs.daysRemainingMany',
+                                    { count: egg.daysRemaining },
+                                  )}
                             </span>
                             <span className="font-mono-num text-[var(--pr-text-muted)]">
-                              {elapsed}/{safeTotal}g
+                              {t('team.eggs.daysProgressShort', {
+                                elapsed,
+                                total: safeTotal,
+                              })}
                             </span>
                           </div>
                           <div className="pr-hp-track h-1.5">
@@ -503,10 +550,10 @@ export function EggsDaycareSubTab({ ctx, data }: EggsDaycareSubTabProps) {
                                 onClick={() =>
                                   void handleAdjustEggDays(egg.id, -1)
                                 }
-                                title="Riduci di 1 giorno"
+                                title={t('team.eggs.decreaseDayTitle')}
                                 className="pr-btn-secondary font-mono-num min-h-8 px-2 py-1 text-xs"
                               >
-                                -1g
+                                {t('team.eggs.minusOneDay')}
                               </button>
                               <button
                                 type="button"
@@ -514,10 +561,10 @@ export function EggsDaycareSubTab({ ctx, data }: EggsDaycareSubTabProps) {
                                 onClick={() =>
                                   void handleAdjustEggDays(egg.id, 1)
                                 }
-                                title="Aggiungi 1 giorno"
+                                title={t('team.eggs.increaseDayTitle')}
                                 className="pr-btn-secondary font-mono-num min-h-8 px-2 py-1 text-xs"
                               >
-                                +1g
+                                {t('team.eggs.plusOneDay')}
                               </button>
                             </>
                           )}
@@ -532,28 +579,28 @@ export function EggsDaycareSubTab({ ctx, data }: EggsDaycareSubTabProps) {
                             }`}
                             title={
                               isMysteryBlocked
-                                ? 'Specie misteriosa: il Master deve assegnare la specie prima della schiusa'
+                                ? t('team.eggs.hatchMysteryBlockedTitle')
                                 : isLiveNonMaster && !isReady
-                                  ? 'L’uovo sarà pronto alla schiusa quando raggiungerà 0 giorni rimanenti'
+                                  ? t('team.eggs.hatchNotReadyTitle')
                                   : isReady
-                                    ? 'Schiudi l’uovo in Squadra o Box PC'
-                                    : 'Override narrativo: schiudi subito l’uovo'
+                                    ? t('team.eggs.hatchReadyTitle')
+                                    : t('team.eggs.hatchOverrideTitle')
                             }
                           >
                             <span aria-hidden="true">🐣</span>
-                            <span>Schiudi!</span>
+                            <span>{t('team.eggs.hatchButton')}</span>
                           </button>
                         </div>
 
                         {isPickingHatchSpecies && (
                           <div className="pr-card space-y-2 border-[var(--pr-accent-gold)]/50 p-2.5">
                             <div className="flex items-center justify-between text-[11px] font-semibold text-[var(--pr-accent-gold)]">
-                              <span>Scegli la specie che nasce:</span>
+                              <span>{t('team.eggs.chooseHatchSpecies')}</span>
                               <button
                                 type="button"
                                 onClick={() => setHatchingEggId(null)}
                                 className="pr-btn-compact rounded p-0.5 text-[var(--pr-text-muted)] hover:text-[var(--pr-text)]"
-                                aria-label="Annulla scelta specie schiusa"
+                                aria-label={t('team.eggs.cancelHatchChoiceAria')}
                               >
                                 <X className="h-3.5 w-3.5" aria-hidden="true" />
                               </button>
@@ -566,7 +613,7 @@ export function EggsDaycareSubTab({ ctx, data }: EggsDaycareSubTabProps) {
                               }
                               onSelect={(sp) => setHatchSpeciesId(sp.id)}
                               idPrefix={`hatch-egg-${egg.id}`}
-                              label="Specie del cucciolo"
+                              label={t('team.eggs.hatchlingSpeciesLabel')}
                             />
                             <div className="flex justify-end gap-1.5">
                               <button
@@ -574,7 +621,7 @@ export function EggsDaycareSubTab({ ctx, data }: EggsDaycareSubTabProps) {
                                 onClick={() => setHatchingEggId(null)}
                                 className="pr-btn-secondary px-2.5 py-1 text-xs"
                               >
-                                Annulla
+                                {t('common.cancel')}
                               </button>
                               <button
                                 type="button"
@@ -589,7 +636,7 @@ export function EggsDaycareSubTab({ ctx, data }: EggsDaycareSubTabProps) {
                                 }}
                                 className="pr-btn-compact rounded-lg bg-[var(--pr-accent-gold)] px-3 py-1 text-xs font-bold text-[var(--pr-on-gold)] hover:opacity-90 disabled:opacity-50"
                               >
-                                🐣 Conferma Schiusa
+                                {t('team.eggs.confirmHatch')}
                               </button>
                             </div>
                           </div>
@@ -611,26 +658,34 @@ export function EggsDaycareSubTab({ ctx, data }: EggsDaycareSubTabProps) {
         <summary className="pr-sheet-header flex-wrap cursor-pointer list-none transition-colors hover:bg-[var(--pr-surface-hover)] [&::-webkit-details-marker]:hidden">
           <span className="inline-flex items-center gap-2 text-sm font-bold text-[var(--pr-text)]">
             <Sparkles className="h-4 w-4 text-[var(--pr-accent-emerald)]" aria-hidden="true" />
-            Attività Fuori-Lotta (Centro Pokémon, Allenamento, Riposo /
-            Accampamento &amp; Pensione)
+            {t('team.ooc.summaryTitle')}
           </span>
           <span className="flex flex-wrap items-center gap-2 text-[11px] font-normal text-[var(--pr-text-muted)]">
             {injuredPokemonCount > 0 && (
               <span className="inline-flex items-center gap-1 rounded border border-[var(--pr-accent-crimson)]/40 bg-[var(--pr-chip-crimson-bg)] px-1.5 py-0.5 font-semibold text-[var(--pr-accent-crimson-text)]">
                 <HpHeartIcon size={11} className="shrink-0" />
-                {injuredPokemonCount} ferit
-                {injuredPokemonCount === 1 ? 'o' : 'i'}
+                {t(
+                  injuredPokemonCount === 1
+                    ? 'team.ooc.injuredOne'
+                    : 'team.ooc.injuredMany',
+                  { count: injuredPokemonCount },
+                )}
               </span>
             )}
             {readyEggsCount > 0 && (
               <span className="rounded border border-[var(--pr-accent-gold)]/50 bg-[var(--pr-chip-gold-bg)] px-1.5 py-0.5 font-semibold text-[var(--pr-accent-gold-text)]">
-                🐣 {readyEggsCount}{' '}
-                {readyEggsCount === 1 ? 'Uovo pronto' : 'Uova pronte'}
+                {t(
+                  readyEggsCount === 1
+                    ? 'team.ooc.readyEggOne'
+                    : 'team.ooc.readyEggMany',
+                  { count: readyEggsCount },
+                )}
               </span>
             )}
             <span className="font-mono-num">
-              Razioni Cibo:{' '}
-              {getInventoryCount(normalizedTrainer, 'cibo-pokemon')}
+              {t('team.ooc.foodRations', {
+                count: getInventoryCount(normalizedTrainer, 'cibo-pokemon'),
+              })}
             </span>
           </span>
         </summary>
@@ -648,7 +703,7 @@ export function EggsDaycareSubTab({ ctx, data }: EggsDaycareSubTabProps) {
             <div className="pr-panel-inset space-y-2 border-[var(--pr-accent-emerald)]/35 p-3">
               <div className="flex items-center gap-1.5 text-[11px] font-bold uppercase tracking-wider text-[var(--pr-accent-emerald)]">
                 <HpHeartIcon size={13} className="shrink-0" />
-                <span>Centro Pokémon (1-clic)</span>
+                <span>{t('team.ooc.centerTitle')}</span>
               </div>
               <div className="space-y-1.5 text-xs text-[var(--pr-text-muted)]">
                 <CheckboxField
@@ -656,7 +711,9 @@ export function EggsDaycareSubTab({ ctx, data }: EggsDaycareSubTabProps) {
                   onChange={(e) => setCenterIncludePcBox(e.target.checked)}
                   accentClassName="accent-[var(--pr-accent-emerald)]"
                 >
-                  <span>Includi Box PC ({box.length})</span>
+                  <span>
+                    {t('team.shell.centerIncludePcBox', { count: box.length })}
+                  </span>
                 </CheckboxField>
                 <CheckboxField
                   checked={centerRechargeKeyStone}
@@ -665,7 +722,7 @@ export function EggsDaycareSubTab({ ctx, data }: EggsDaycareSubTabProps) {
                   }
                   accentClassName="accent-[var(--pr-accent-emerald)]"
                 >
-                  <span>Ricarica Pietrachiave 10/10</span>
+                  <span>{t('team.shell.centerRechargeKeyStone')}</span>
                 </CheckboxField>
               </div>
               <button
@@ -678,9 +735,11 @@ export function EggsDaycareSubTab({ ctx, data }: EggsDaycareSubTabProps) {
                 onClick={() => void handlePokemonCenterHeal()}
                 className="w-full rounded-lg border border-[var(--pr-accent-emerald)]/45 bg-[var(--pr-chip-emerald-bg)] px-3 py-1.5 text-xs font-bold text-[var(--pr-accent-emerald-text)] transition-colors hover:bg-[var(--pr-accent-emerald)]/25 disabled:opacity-50"
               >
-                {centerBusy
-                  ? 'Cura in corso...'
-                  : 'Cura al 100% (PS, PV, Stati, Letali)'}
+                {t(
+                  centerBusy
+                    ? 'team.shell.pokemonCenterHealing'
+                    : 'team.ooc.centerHealButton',
+                )}
               </button>
             </div>
 
@@ -688,34 +747,34 @@ export function EggsDaycareSubTab({ ctx, data }: EggsDaycareSubTabProps) {
             <div className="pr-panel-inset space-y-2 p-3">
               <div className="flex items-center gap-1.5 text-[11px] font-bold uppercase tracking-wider text-[var(--pr-accent-gold)]">
                 <D6SuccessIcon size={14} className="shrink-0" />
-                <span>Sessione di Allenamento (p. 109)</span>
+                <span>{t('team.ooc.trainingTitle')}</span>
               </div>
               {selectedPokemon ? (
                 <>
                   <div className="grid grid-cols-2 gap-1.5">
                     <select
-                      aria-label="Attributo Allenamento"
+                      aria-label={t('team.ooc.trainingAttrAria')}
                       value={trainAttr}
                       onChange={(e) =>
                         setTrainAttr(e.target.value as PhysicalAttributeKey)
                       }
                       className="pr-input px-2 py-1 text-xs"
                     >
-                      {PHYSICAL_ATTRS.map((a) => (
+                      {physicalAttrs.map((a) => (
                         <option key={a.key} value={a.key}>
                           {a.label}
                         </option>
                       ))}
                     </select>
                     <select
-                      aria-label="Abilità Allenamento"
+                      aria-label={t('team.ooc.trainingSkillAria')}
                       value={trainSkill}
                       onChange={(e) =>
                         setTrainSkill(e.target.value as PokemonSkillKey)
                       }
                       className="pr-input px-2 py-1 text-xs"
                     >
-                      {SKILL_GROUPS.flatMap((g) => g.items).map((sk) => (
+                      {skillGroups.flatMap((g) => g.items).map((sk) => (
                         <option key={sk.key} value={sk.key}>
                           {sk.label}
                         </option>
@@ -724,7 +783,7 @@ export function EggsDaycareSubTab({ ctx, data }: EggsDaycareSubTabProps) {
                   </div>
                   <div className="grid grid-cols-2 gap-1.5">
                     <select
-                      aria-label="Attributo Allenatore"
+                      aria-label={t('team.ooc.trainerAttrAria')}
                       value={trainTrainerAttr}
                       onChange={(e) =>
                         setTrainTrainerAttr(
@@ -735,12 +794,14 @@ export function EggsDaycareSubTab({ ctx, data }: EggsDaycareSubTabProps) {
                     >
                       {TRAINER_TRAINING_ATTR_KEYS.map((key) => (
                         <option key={key} value={key}>
-                          All.: {TRAINER_ATTR_LABELS_IT[key]}
+                          {t('team.ooc.trainerPrefix', {
+                            label: getLocalizedAttributeLabel(key, lang),
+                          })}
                         </option>
                       ))}
                     </select>
                     <select
-                      aria-label="Abilità Allenatore"
+                      aria-label={t('team.ooc.trainerSkillAria')}
                       value={trainTrainerSkill}
                       onChange={(e) =>
                         setTrainTrainerSkill(
@@ -749,18 +810,20 @@ export function EggsDaycareSubTab({ ctx, data }: EggsDaycareSubTabProps) {
                       }
                       className="pr-input px-2 py-1 text-xs"
                     >
-                      <option value="none">All.: Nessuna</option>
-                      {TRAINER_SKILL_GROUPS.flatMap((g) => g.items).map(
-                        (sk) => (
-                          <option key={sk.key} value={sk.key}>
-                            All.: {sk.label}
-                          </option>
-                        ),
-                      )}
+                      <option value="none">
+                        {t('team.ooc.trainerSkillNone')}
+                      </option>
+                      {TRAINER_TRAINING_SKILL_KEYS.map((key) => (
+                        <option key={key} value={key}>
+                          {t('team.ooc.trainerPrefix', {
+                            label: getLocalizedSkillLabel(key, lang),
+                          })}
+                        </option>
+                      ))}
                     </select>
                   </div>
                   <select
-                    aria-label="Difficoltà Allenamento"
+                    aria-label={t('team.ooc.trainingDifficultyAria')}
                     value={trainDifficulty}
                     onChange={(e) =>
                       setTrainDifficulty(
@@ -771,7 +834,7 @@ export function EggsDaycareSubTab({ ctx, data }: EggsDaycareSubTabProps) {
                   >
                     {TRAINING_DIFFICULTIES.map((diff) => (
                       <option key={diff} value={diff}>
-                        Difficoltà {diff} (+{diff} succ. bonus PA)
+                        {t('team.ooc.trainingDifficultyOption', { diff })}
                       </option>
                     ))}
                   </select>
@@ -811,12 +874,16 @@ export function EggsDaycareSubTab({ ctx, data }: EggsDaycareSubTabProps) {
                     className="inline-flex w-full items-center justify-center gap-1.5 rounded-lg border border-[var(--pr-accent-gold)]/45 bg-[var(--pr-chip-gold-bg)] px-3 py-1.5 text-xs font-bold text-[var(--pr-accent-gold-text)] transition-colors hover:bg-[var(--pr-accent-gold)]/25"
                   >
                     <D6SuccessIcon size={13} className="shrink-0" />
-                    <span>Allena {selectedPokemon.nickname} (+PA / Legame)</span>
+                    <span>
+                      {t('team.ooc.trainButton', {
+                        name: selectedPokemon.nickname,
+                      })}
+                    </span>
                   </button>
                 </>
               ) : (
                 <p className="text-xs text-[var(--pr-text-subtle)]">
-                  Seleziona un Pokémon della squadra.
+                  {t('team.ooc.selectPokemonPrompt')}
                 </p>
               )}
             </div>
@@ -824,7 +891,7 @@ export function EggsDaycareSubTab({ ctx, data }: EggsDaycareSubTabProps) {
             {/* Riposo / Accampamento */}
             <div className="pr-panel-inset space-y-2 p-3">
               <div className="text-[11px] font-bold uppercase tracking-wider text-[var(--pr-accent-emerald)]">
-                Riposo / Accampamento (pp. 110–112)
+                {t('team.ooc.campTitle')}
               </div>
               <CheckboxField
                 checked={consumeCampFood}
@@ -833,9 +900,9 @@ export function EggsDaycareSubTab({ ctx, data }: EggsDaycareSubTabProps) {
                 className="text-xs text-[var(--pr-text-muted)]"
               >
                 <span>
-                  Consuma Cibo Pokémon (
-                  {getInventoryCount(normalizedTrainer, 'cibo-pokemon')}{' '}
-                  disp.)
+                  {t('team.ooc.consumeCampFood', {
+                    count: getInventoryCount(normalizedTrainer, 'cibo-pokemon'),
+                  })}
                 </span>
               </CheckboxField>
               <button
@@ -844,20 +911,26 @@ export function EggsDaycareSubTab({ ctx, data }: EggsDaycareSubTabProps) {
                 onClick={() => void handleCampRest()}
                 className="w-full rounded-lg border border-[var(--pr-accent-emerald)]/45 bg-[var(--pr-chip-emerald-bg)] px-3 py-1.5 text-xs font-bold text-[var(--pr-accent-emerald-text)] transition-colors hover:bg-[var(--pr-accent-emerald)]/25 disabled:cursor-not-allowed disabled:opacity-50"
               >
-                {campRestBusy
-                  ? 'Riposo in corso...'
-                  : 'Riposa & Recupera PS / PV / Mega (10/10)'}
+                {t(
+                  campRestBusy
+                    ? 'team.ooc.campRestBusy'
+                    : 'team.ooc.campRestButton',
+                )}
               </button>
             </div>
 
             {/* Pensione Pokémon */}
             <div className="pr-panel-inset space-y-2 p-3">
               <div className="text-[11px] font-bold uppercase tracking-wider text-[var(--pr-accent-sky)]">
-                Pensione Pokémon (p. 117 · 1d6 PA/giorno)
+                {t('team.ooc.daycareTitle')}
               </div>
               {selectedPokemon ? (
                 <div className="flex items-center gap-2">
-                  <FormField label="Giorni in pensione" labelMode="sr-only" noWrapper>
+                  <FormField
+                    label={t('team.ooc.daycareDaysLabel')}
+                    labelMode="sr-only"
+                    noWrapper
+                  >
                     {({ id }) => (
                       <input
                         id={id}
@@ -904,12 +977,14 @@ export function EggsDaycareSubTab({ ctx, data }: EggsDaycareSubTabProps) {
                     }}
                     className="flex-1 rounded-lg border border-[var(--pr-accent-sky)]/45 bg-[var(--pr-chip-sky-bg)] px-3 py-1.5 text-xs font-bold text-[var(--pr-accent-sky-text)] transition-colors hover:bg-[var(--pr-accent-sky)]/25"
                   >
-                    Ritira dopo {daycareDays}g
+                    {t('team.ooc.daycareWithdrawButton', {
+                      days: daycareDays,
+                    })}
                   </button>
                 </div>
               ) : (
                 <p className="text-xs text-[var(--pr-text-subtle)]">
-                  Seleziona un Pokémon della squadra.
+                  {t('team.ooc.selectPokemonPrompt')}
                 </p>
               )}
             </div>

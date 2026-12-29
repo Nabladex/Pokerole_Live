@@ -1,7 +1,7 @@
 import { useEffect } from 'react';
 import { Archive, Plus, Radio, SlidersHorizontal, Sparkles, X } from 'lucide-react';
 import teamOneSketchImg from '../assets/corebook/sketches/team-1.webp';
-import { useI18n, useItalianFallbackLangProps } from '../i18n';
+import { useI18n } from '../i18n';
 import { useGameStore } from '../store/useGameStore';
 import { HpHeartIcon, PokeballIcon } from './icons';
 import { AddPokemonModal } from './team/AddPokemonModal';
@@ -24,7 +24,6 @@ export function TeamTab({
   onOpenSkillCheck?: (prefill?: SkillCheckPrefill) => void;
 }) {
   const { t } = useI18n();
-  const italianFallbackLangProps = useItalianFallbackLangProps();
   const pendingOpenAddPokemon = useGameStore((s) => s.pendingOpenAddPokemon);
   const setPendingOpenAddPokemon = useGameStore(
     (s) => s.setPendingOpenAddPokemon,
@@ -476,7 +475,7 @@ export function TeamTab({
         className="space-y-6"
       >
         {effectiveSubTab !== 'compagni' && (
-          <div {...italianFallbackLangProps} className="space-y-6">
+          <>
             <SquadraSubTab
               ctx={ctx}
               data={data}
@@ -484,13 +483,11 @@ export function TeamTab({
             />
             <PcBoxSubTab ctx={ctx} data={data} />
             <EggsDaycareSubTab ctx={ctx} data={data} />
-          </div>
+          </>
         )}
         <PokemonEditorPanel ctx={ctx} data={data} />
         {effectiveSubTab === 'compagni' && isLive && (
-          <div {...italianFallbackLangProps}>
-            <LiveCompanionsSubTab ctx={ctx} data={data} />
-          </div>
+          <LiveCompanionsSubTab ctx={ctx} data={data} />
         )}
       </div>
       {visibleSubTabs

@@ -51,6 +51,7 @@ import campaignJournalSource from './CampaignJournalDialog.tsx?raw';
 import contestViewSource from './ContestView.tsx?raw';
 import masterControllerSource from './master/useMasterTabController.ts?raw';
 import navbarSource from './Navbar.tsx?raw';
+import pcBoxSubTabSource from './team/PcBoxSubTab.tsx?raw';
 import shopBagDialogSource from './ShopBagDialog.tsx?raw';
 
 type ButtonElement = ReactElement<{
@@ -187,14 +188,11 @@ describe('Empty-state direct CTAs and fixed mobile toasts', () => {
       team: [],
     } as unknown as TeamTabCtx;
 
-    const tree = PcBoxSubTab({ ctx, data: EMPTY_GAME_DATA });
-    const buttons = collectButtons(tree);
-    const backBtn = buttons.find((b) =>
-      extractText(b.props.children).includes('Torna alla Squadra'),
+    const html = renderToStaticMarkup(
+      <PcBoxSubTab ctx={ctx} data={EMPTY_GAME_DATA} />,
     );
-    expect(backBtn).toBeDefined();
-    backBtn?.props.onClick?.();
-    expect(setActiveSubTab).toHaveBeenCalledWith('squadra');
+    expect(html).toContain('Torna alla Squadra');
+    expect(pcBoxSubTabSource).toContain("onClick={() => setActiveSubTab('squadra')}");
   });
 
   it('Req 4: ContestView empty player team renders Vai alla Squadra CTA wired to setActiveTab("team")', () => {

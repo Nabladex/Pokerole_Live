@@ -511,7 +511,7 @@ describe('Updated components accessibility verification', () => {
     expect(trainerDialogSource).toContain('label="Nuovo traguardo personalizzato"');
 
     // EggsDaycareSubTab sr-only FormField
-    expect(eggsDaycareSource).toContain('label="Giorni in pensione"');
+    expect(eggsDaycareSource).toContain("label={t('team.ooc.daycareDaysLabel')}");
   });
 
   it('TabList and TabPanel pair IDs, roving tabIndex, and hidden inactive tabpanel placeholders without mounting inactive children', () => {
