@@ -357,13 +357,13 @@ describe('i18n language boundary helpers and component contracts', () => {
       expect(itRoot).not.toMatch(/\blang=/);
     });
 
-    it('TeamTab omits lang on its localized root and scopes lang="it" to unmigrated sub-tabs in "en"', () => {
+    it('TeamTab omits lang on its localized root and emits no lang="it" fallback wrappers in "en" or "it"', () => {
       setLanguage('en');
       const enHtml = renderToStaticMarkup(
         createElement(TeamTab, { data: MINIMAL_GAME_DATA }),
       );
       expect(extractRootOpenTag(enHtml)).not.toMatch(/\blang=/);
-      expect(enHtml).toContain('<div lang="it" class="space-y-6">');
+      expect(enHtml).not.toContain('lang="it"');
 
       setLanguage('it');
       const itHtml = renderToStaticMarkup(
@@ -417,7 +417,6 @@ describe('i18n language boundary helpers and component contracts', () => {
   describe('static-audit guardrail for mixed useI18n + useItalianFallbackLangProps', () => {
     const MIXED_SHELL_ALLOWLIST = new Set([
       '../components/MasterTab.tsx',
-      '../components/TeamTab.tsx',
     ]);
 
     it('fails if any non-allowlisted component calls both useI18n() and useItalianFallbackLangProps()', () => {

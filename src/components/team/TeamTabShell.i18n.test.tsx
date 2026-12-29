@@ -555,10 +555,10 @@ describe('Team tab shell, helpers, and controller i18n (PR 1/2)', () => {
       expect(enHtml).toContain('Eggs &amp; Daycare');
       expect(enHtml).toContain('1 ready');
       expect(enHtml).toContain('aria-label="Pokémon Team sections"');
-      // Scoped lang="it" on unmigrated sub-tabs only, NOT on root
+      // All four team sub-tabs are migrated: no lang="it" fallback wrapper on root or sub-tabs
       const withoutPreloads = enHtml.replace(/^(?:<link\b[^>]*\/?>)+/i, '');
       expect(withoutPreloads.startsWith('<div class=')).toBe(true);
-      expect(enHtml).toContain('<div lang="it" class="space-y-6">');
+      expect(enHtml).not.toContain('lang="it"');
 
       setLanguage('it');
       const itHtml = renderToStaticMarkup(

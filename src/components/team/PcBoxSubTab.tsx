@@ -2,6 +2,7 @@ import { ArrowLeftRight, Trash2 } from 'lucide-react';
 import teamTwoSketchImg from '../../assets/corebook/sketches/team-2.webp';
 import { calculateDerivedStats } from '../../engine';
 import type { GameData } from '../../hooks/useGameData';
+import { useI18n } from '../../i18n';
 import { HpHeartIcon, PokeballIcon } from '../icons';
 import { PokemonSprite } from '../PokemonSprite';
 import { RankBadge } from '../RankBadge';
@@ -14,6 +15,7 @@ interface PcBoxSubTabProps {
 }
 
 export function PcBoxSubTab({ ctx, data }: PcBoxSubTabProps) {
+  const { t } = useI18n();
   const {
     activeArenaInstanceIds,
     activeDefenseMode,
@@ -36,16 +38,16 @@ export function PcBoxSubTab({ ctx, data }: PcBoxSubTabProps) {
       {/* Box PC (N) */}
       {effectiveSubTab === 'box' && (
       <section
-        aria-label="Box PC Pokémon"
+        aria-label={t('team.pcBox.sectionAria')}
         className="pr-card-editorial pr-sketch-container"
       >
         <div className="pr-sheet-header min-h-11">
           <span className="flex items-center gap-2 text-sm font-bold text-[var(--pr-text)]">
             <PokeballIcon size={16} className="shrink-0 text-[var(--pr-accent-sky)]" />
-            <span>Box PC ({box.length})</span>
+            <span>{t('team.pcBox.header', { count: box.length })}</span>
             {team.length >= 6 && (
               <span className="rounded-md border border-[var(--pr-accent-gold)]/45 bg-[var(--pr-chip-gold-bg)] px-1.5 py-0.5 text-[10px] font-semibold text-[var(--pr-accent-gold-text)]">
-                Squadra piena (6/6)
+                {t('team.pcBox.teamFullBadge')}
               </span>
             )}
           </span>
@@ -62,8 +64,7 @@ export function PcBoxSubTab({ ctx, data }: PcBoxSubTabProps) {
                 className="pr-sketch-watermark pr-sketch-subtle right-2 top-1/2 w-52 -translate-y-1/2 object-contain"
               />
               <p className="relative z-10 text-xs text-[var(--pr-text-muted)]">
-                Nessun Pokémon nel Box PC. Puoi depositare un Pokémon dalla sua
-                scheda per fare spazio in squadra.
+                {t('team.pcBox.empty')}
               </p>
               <button
                 type="button"
@@ -71,7 +72,7 @@ export function PcBoxSubTab({ ctx, data }: PcBoxSubTabProps) {
                 className="pr-btn-secondary relative z-10 mt-3 inline-flex min-h-9 items-center gap-1.5 px-3.5 py-1.5 text-xs font-semibold"
               >
                 <PokeballIcon size={14} className="shrink-0" />
-                <span>Torna alla Squadra</span>
+                <span>{t('team.pcBox.backToTeam')}</span>
               </button>
             </div>
           ) : (
@@ -139,18 +140,18 @@ export function PcBoxSubTab({ ctx, data }: PcBoxSubTabProps) {
                     {isSwapping ? (
                       <div className="space-y-1.5 rounded-lg border border-[var(--pr-accent-sky)]/40 bg-[var(--pr-surface)] p-2">
                         <div className="flex items-center justify-between text-[11px] font-semibold text-[var(--pr-accent-sky)]">
-                          <span>Scambia con:</span>
+                          <span>{t('team.pcBox.swapWithLabel')}</span>
                           <button
                             type="button"
                             onClick={() => setSwapTargetBoxId(null)}
                             className="pr-btn-compact text-[var(--pr-text-muted)] hover:text-[var(--pr-text)]"
                           >
-                            Annulla
+                            {t('common.cancel')}
                           </button>
                         </div>
                         {swappableTeam.length === 0 ? (
                           <p className="text-[11px] text-[var(--pr-accent-gold)]">
-                            Tutti i Pokémon in squadra sono in campo in Arena.
+                            {t('team.pcBox.allInArena')}
                           </p>
                         ) : (
                           <div className="flex flex-wrap gap-1">
@@ -178,7 +179,9 @@ export function PcBoxSubTab({ ctx, data }: PcBoxSubTabProps) {
                     ) : isConfirmingRelease ? (
                       <div className="flex flex-wrap items-center justify-between gap-1.5 rounded-lg border border-[var(--pr-accent-crimson)]/45 bg-[var(--pr-accent-crimson)]/12 px-2.5 py-1.5">
                         <span className="text-[11px] font-semibold text-[var(--pr-accent-crimson-text)]">
-                          Rilasciare {pkmn.nickname}?
+                          {t('team.pcBox.confirmReleasePrompt', {
+                            name: pkmn.nickname,
+                          })}
                         </span>
                         <div className="flex items-center gap-1.5">
                           <button
@@ -192,14 +195,14 @@ export function PcBoxSubTab({ ctx, data }: PcBoxSubTabProps) {
                             }
                             className="pr-btn-primary min-h-8 px-2.5 py-1 text-xs"
                           >
-                            Conferma
+                            {t('common.confirm')}
                           </button>
                           <button
                             type="button"
                             onClick={() => setConfirmReleaseBoxId(null)}
                             className="pr-btn-secondary min-h-8 px-2 py-1 text-xs"
                           >
-                            Annulla
+                            {t('common.cancel')}
                           </button>
                         </div>
                       </div>
@@ -217,7 +220,7 @@ export function PcBoxSubTab({ ctx, data }: PcBoxSubTabProps) {
                             }
                             className="min-h-10 flex-1 rounded-lg border border-[var(--pr-accent-emerald)]/45 bg-[var(--pr-chip-emerald-bg)] px-2.5 text-xs font-semibold text-[var(--pr-accent-emerald-text)] transition-colors hover:bg-[var(--pr-accent-emerald)]/25 disabled:cursor-not-allowed disabled:opacity-40"
                           >
-                            Ritira in Squadra
+                            {t('team.pcBox.withdrawButton')}
                           </button>
                         ) : (
                           <button
@@ -233,7 +236,7 @@ export function PcBoxSubTab({ ctx, data }: PcBoxSubTabProps) {
                               className="h-3.5 w-3.5"
                               aria-hidden="true"
                             />
-                            <span>Scambia con...</span>
+                            <span>{t('team.pcBox.swapButton')}</span>
                           </button>
                         )}
                         <button
@@ -243,11 +246,13 @@ export function PcBoxSubTab({ ctx, data }: PcBoxSubTabProps) {
                             setSwapTargetBoxId(null);
                             setConfirmReleaseBoxId(pkmn.instanceId);
                           }}
-                          aria-label={`Rilascia ${pkmn.nickname} dal Box`}
+                          aria-label={t('team.pcBox.releaseAria', {
+                            name: pkmn.nickname,
+                          })}
                           className="pr-btn-secondary min-h-10 px-2.5 py-1.5 text-xs hover:border-[var(--pr-accent-crimson)]/60 hover:text-[var(--pr-accent-crimson-text)]"
                         >
                           <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
-                          <span>Rilascia</span>
+                          <span>{t('team.pcBox.releaseButton')}</span>
                         </button>
                       </div>
                     )}
