@@ -914,7 +914,6 @@ export function BattlefieldQuickEditSheet({
               <label className="block text-[11px] text-[var(--pr-text-muted)]">
                 Riparo Difensore
                 <select
-                  aria-label="Riparo Difensore"
                   value={activeBattlefield.defenderCover ?? 'none'}
                   onChange={(e) =>
                     patchBattlefield?.({
@@ -934,7 +933,6 @@ export function BattlefieldQuickEditSheet({
               <label className="block text-[11px] text-[var(--pr-text-muted)]">
                 Sfida Ambientale (p. 95)
                 <select
-                  aria-label="Sfida Ambientale"
                   value={activeBattlefield.envChallenge ?? 'none'}
                   onChange={(e) =>
                     patchBattlefield?.({

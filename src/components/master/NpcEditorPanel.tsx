@@ -440,7 +440,7 @@ export function NpcEditorPanel({
                           <input
                             id="npc-inline-nickname"
                             type="text"
-                            aria-label="Soprannome Pokémon PNG"
+                            aria-describedby="npc-inline-nickname-hint"
                             value={inlineNickname}
                             onChange={(e) => setInlineNickname(e.target.value)}
                             placeholder={
@@ -449,6 +449,9 @@ export function NpcEditorPanel({
                             }
                             className="w-full rounded-lg border border-[var(--pr-border-strong)] bg-[var(--pr-surface-inset)] px-2.5 py-1.5 text-xs text-[var(--pr-text)]"
                           />
+                          <span id="npc-inline-nickname-hint" className="sr-only">
+                            Pokémon PNG
+                          </span>
                         </div>
                       </div>
 
