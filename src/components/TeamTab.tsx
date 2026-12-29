@@ -1,5 +1,5 @@
-import { useEffect } from 'react';
-import { Archive, Plus, Radio, SlidersHorizontal, Sparkles, X } from 'lucide-react';
+import { useCallback, useEffect } from 'react';
+import { Archive, Backpack, Plus, Radio, SlidersHorizontal, Sparkles, X } from 'lucide-react';
 import teamOneSketchImg from '../assets/corebook/sketches/team-1.webp';
 import { useI18n } from '../i18n';
 import { useGameStore } from '../store/useGameStore';
@@ -15,6 +15,7 @@ import { SquadraSubTab } from './team/SquadraSubTab';
 import type { TeamTabProps } from './team/types';
 import { useTeamTabController } from './team/useTeamTabController';
 import type { SkillCheckPrefill } from './SkillCheckDialog';
+import { SHOP_OPEN_EVENT, type ShopOpenEventDetail } from './shopEvents';
 import { CheckboxField } from './ui/CheckboxField';
 
 export function TeamTab({
@@ -62,6 +63,11 @@ export function TeamTab({
     visibleSubTabs,
     team,
   } = ctx;
+
+  const handleOpenBag = useCallback((detail: ShopOpenEventDetail) => {
+    if (typeof window === 'undefined') return;
+    window.dispatchEvent(new CustomEvent(SHOP_OPEN_EVENT, { detail }));
+  }, []);
 
   useEffect(() => {
     if (!pendingOpenAddPokemon) return;
@@ -218,23 +224,40 @@ export function TeamTab({
           {(injuredPokemonCount > 0 || readyEggsCount > 0) && (
             <div className="flex flex-wrap items-center gap-2">
               {injuredPokemonCount > 0 && (
-                <button
-                  type="button"
-                  onClick={() => onOpenSkillCheck?.({ mode: 'medicine' })}
-                  className="pr-target-min inline-flex items-center gap-1.5 rounded-lg border border-[var(--pr-accent-crimson)]/45 bg-[var(--pr-chip-crimson-bg)] px-2.5 py-1 text-xs font-semibold text-[var(--pr-accent-crimson-text)] transition-colors hover:bg-[var(--pr-accent-crimson)]/20"
-                  title={t('team.shell.openMedicineCheckTitle')}
-                >
-                  <HpHeartIcon size={13} className="shrink-0" />
-                  <span>
-                    {injuredPokemonCount === 1
-                      ? t('team.shell.injuredPokemonOne', {
-                          count: injuredPokemonCount,
-                        })
-                      : t('team.shell.injuredPokemonMany', {
-                          count: injuredPokemonCount,
-                        })}
-                  </span>
-                </button>
+                <>
+                  <button
+                    type="button"
+                    onClick={() => onOpenSkillCheck?.({ mode: 'medicine' })}
+                    className="pr-target-min inline-flex items-center gap-1.5 rounded-lg border border-[var(--pr-accent-crimson)]/45 bg-[var(--pr-chip-crimson-bg)] px-2.5 py-1 text-xs font-semibold text-[var(--pr-accent-crimson-text)] transition-colors hover:bg-[var(--pr-accent-crimson)]/20"
+                    title={t('team.shell.openMedicineCheckTitle')}
+                  >
+                    <HpHeartIcon size={13} className="shrink-0" />
+                    <span>
+                      {injuredPokemonCount === 1
+                        ? t('team.shell.injuredPokemonOne', {
+                            count: injuredPokemonCount,
+                          })
+                        : t('team.shell.injuredPokemonMany', {
+                            count: injuredPokemonCount,
+                          })}
+                    </span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() =>
+                      handleOpenBag({
+                        tab: 'bag',
+                        category: 'healing',
+                        contextTitle: null,
+                      })
+                    }
+                    className="pr-target-min inline-flex items-center gap-1.5 rounded-lg border border-[var(--pr-accent-teal)]/45 bg-[var(--pr-chip-teal-bg)] px-2.5 py-1 text-xs font-semibold text-[var(--pr-accent-teal-text)] transition-colors hover:bg-[var(--pr-accent-teal)]/20"
+                    title={t('team.shell.openBagHealingTitle')}
+                  >
+                    <Backpack className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+                    <span>{t('team.shell.openBagHealing')}</span>
+                  </button>
+                </>
               )}
               {readyEggsCount > 0 && (
                 <button
@@ -480,6 +503,7 @@ export function TeamTab({
               ctx={ctx}
               data={data}
               onOpenSkillCheck={onOpenSkillCheck}
+              onOpenBag={handleOpenBag}
             />
             <PcBoxSubTab ctx={ctx} data={data} />
             <EggsDaycareSubTab ctx={ctx} data={data} />

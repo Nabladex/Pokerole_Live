@@ -1,10 +1,15 @@
+import { act, type ReactNode } from 'react';
+import { createRoot, type Root } from 'react-dom/client';
 import { renderToStaticMarkup } from 'react-dom/server';
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { calculateDerivedStats, inflictStatus } from '../engine';
 import type { GameData } from '../hooks/useGameData';
+import { resetLanguageStoreForTests, setLanguage } from '../i18n';
 import { useGameStore } from '../store/useGameStore';
 import type { PokemonInstance, PokemonSpecies } from '../types';
 import { PlayerSummarySheet } from './PlayerSummarySheet';
+import { SHOP_OPEN_EVENT, type ShopOpenEventDetail } from './shopEvents';
+import { TeamTab } from './TeamTab';
 import { PHYSICAL_ATTRS, SKILL_GROUPS, SOCIAL_ATTRS } from './team/helpers';
 import { SquadraSubTab } from './team/SquadraSubTab';
 import type { TeamTabCtx } from './team/useTeamTabController';
@@ -376,5 +381,530 @@ describe('SquadraSubTab interactive trainer card', () => {
 
     expect(html).toContain('title="Tira prova: Forza"');
     expect(html).toContain('title="Tira prova: Grinta"');
+  });
+});
+
+class MinimalNode {
+  nodeType: number;
+  nodeName: string;
+  nodeValue: string | null = null;
+  parentNode: MinimalNode | null = null;
+  childNodes: MinimalNode[] = [];
+  ownerDocument: MinimalDocument | null;
+
+  constructor(
+    nodeType: number,
+    nodeName: string,
+    ownerDocument: MinimalDocument | null,
+  ) {
+    this.nodeType = nodeType;
+    this.nodeName = nodeName;
+    this.ownerDocument = ownerDocument;
+  }
+
+  get firstChild(): MinimalNode | null {
+    return this.childNodes[0] ?? null;
+  }
+
+  get nextSibling(): MinimalNode | null {
+    if (!this.parentNode) return null;
+    const idx = this.parentNode.childNodes.indexOf(this);
+    return idx >= 0 ? (this.parentNode.childNodes[idx + 1] ?? null) : null;
+  }
+
+  get textContent(): string {
+    if (this.nodeType === 3) return this.nodeValue ?? '';
+    return this.childNodes.map((c) => c.textContent).join('');
+  }
+
+  set textContent(val: string) {
+    for (const c of this.childNodes) c.parentNode = null;
+    this.childNodes = [];
+    if (val !== '' && this.ownerDocument) {
+      this.appendChild(this.ownerDocument.createTextNode(val));
+    }
+  }
+
+  appendChild(child: MinimalNode): MinimalNode {
+    if (child.parentNode) child.parentNode.removeChild(child);
+    child.parentNode = this;
+    this.childNodes.push(child);
+    return child;
+  }
+
+  insertBefore(child: MinimalNode, before: MinimalNode | null): MinimalNode {
+    if (child.parentNode) child.parentNode.removeChild(child);
+    child.parentNode = this;
+    if (!before) {
+      this.childNodes.push(child);
+      return child;
+    }
+    const idx = this.childNodes.indexOf(before);
+    if (idx === -1) this.childNodes.push(child);
+    else this.childNodes.splice(idx, 0, child);
+    return child;
+  }
+
+  removeChild(child: MinimalNode): MinimalNode {
+    const idx = this.childNodes.indexOf(child);
+    if (idx !== -1) this.childNodes.splice(idx, 1);
+    child.parentNode = null;
+    return child;
+  }
+
+  addEventListener(): void {}
+  removeEventListener(): void {}
+}
+
+class MinimalElement extends MinimalNode {
+  tagName: string;
+  namespaceURI = 'http://www.w3.org/1999/xhtml';
+  style: Record<string, unknown> = {};
+  attributesMap = new Map<string, string>();
+  disabled = false;
+  checked = false;
+  value = '';
+  type = '';
+  open = false;
+  options: MinimalElement[] = [];
+
+  constructor(tagName: string, ownerDocument: MinimalDocument) {
+    super(1, tagName.toUpperCase(), ownerDocument);
+    this.tagName = tagName.toUpperCase();
+  }
+
+  setAttribute(name: string, value: string): void {
+    this.attributesMap.set(name, String(value));
+    if (name === 'disabled') this.disabled = true;
+    if (name === 'type') this.type = String(value);
+  }
+
+  removeAttribute(name: string): void {
+    this.attributesMap.delete(name);
+    if (name === 'disabled') this.disabled = false;
+  }
+
+  getAttribute(name: string): string | null {
+    return this.attributesMap.get(name) ?? null;
+  }
+
+  hasAttribute(name: string): boolean {
+    return this.attributesMap.has(name);
+  }
+
+  showModal(): void {
+    this.open = true;
+  }
+
+  close(): void {
+    this.open = false;
+  }
+
+  focus(): void {}
+}
+
+class MinimalDocument extends MinimalNode {
+  defaultView: Record<string, unknown> | null = null;
+  activeElement: unknown = null;
+  body: MinimalElement;
+  documentElement: MinimalElement;
+
+  constructor() {
+    super(9, '#document', null);
+    this.documentElement = new MinimalElement('html', this);
+    this.body = new MinimalElement('body', this);
+  }
+
+  createElement(tag: string): MinimalElement {
+    return new MinimalElement(tag, this);
+  }
+
+  createElementNS(_ns: string, tag: string): MinimalElement {
+    return new MinimalElement(tag, this);
+  }
+
+  createTextNode(text: string): MinimalNode {
+    const node = new MinimalNode(3, '#text', this);
+    node.nodeValue = text;
+    return node;
+  }
+
+  createComment(text: string): MinimalNode {
+    const node = new MinimalNode(8, '#comment', this);
+    node.nodeValue = text;
+    return node;
+  }
+}
+
+function createDomHarness() {
+  const prevWindow = globalThis.window;
+  const prevDocument = globalThis.document;
+  const prevAct = (globalThis as Record<string, unknown>)
+    .IS_REACT_ACT_ENVIRONMENT;
+
+  const dispatchedEvents: Array<{ type: string; detail: unknown }> = [];
+  const doc = new MinimalDocument();
+  const fakeWindow: Record<string, unknown> = {
+    document: doc,
+    setTimeout: globalThis.setTimeout.bind(globalThis),
+    clearTimeout: globalThis.clearTimeout.bind(globalThis),
+    addEventListener: () => {},
+    removeEventListener: () => {},
+    dispatchEvent: (event: Event) => {
+      dispatchedEvents.push({
+        type: event.type,
+        detail: (event as CustomEvent).detail,
+      });
+      return true;
+    },
+    Node: MinimalNode,
+    Element: MinimalElement,
+    HTMLElement: MinimalElement,
+    HTMLIFrameElement: class {},
+    SVGElement: MinimalElement,
+    navigator: { userAgent: 'node' },
+    matchMedia: () => ({
+      matches: false,
+      addEventListener: () => {},
+      removeEventListener: () => {},
+    }),
+  };
+  fakeWindow.window = fakeWindow;
+  fakeWindow.self = fakeWindow;
+  doc.defaultView = fakeWindow;
+
+  (globalThis as Record<string, unknown>).window = fakeWindow;
+  (globalThis as Record<string, unknown>).document = doc;
+  (globalThis as Record<string, unknown>).IS_REACT_ACT_ENVIRONMENT = true;
+
+  const container = doc.createElement('div');
+  doc.body.appendChild(container);
+  let root: Root | null = createRoot(container as unknown as Element);
+
+  return {
+    container,
+    dispatchedEvents,
+    render(node: ReactNode) {
+      act(() => {
+        root?.render(node);
+      });
+    },
+    unmount() {
+      act(() => {
+        root?.unmount();
+      });
+      root = null;
+      (globalThis as Record<string, unknown>).window = prevWindow;
+      (globalThis as Record<string, unknown>).document = prevDocument;
+      (globalThis as Record<string, unknown>).IS_REACT_ACT_ENVIRONMENT =
+        prevAct;
+    },
+  };
+}
+
+function findElements(
+  root: MinimalNode,
+  predicate: (el: MinimalElement) => boolean,
+): MinimalElement[] {
+  const out: MinimalElement[] = [];
+  const walk = (node: MinimalNode) => {
+    if (node instanceof MinimalElement && predicate(node)) {
+      out.push(node);
+    }
+    for (const child of node.childNodes) walk(child);
+  };
+  walk(root);
+  return out;
+}
+
+function getReactProps(el: MinimalElement): Record<string, unknown> {
+  const key = Object.keys(el).find((k) => k.startsWith('__reactProps$'));
+  return key
+    ? ((el as unknown as Record<string, Record<string, unknown>>)[key] ?? {})
+    : {};
+}
+
+describe('Bag shortcuts in PlayerSummarySheet and TeamTab', () => {
+  let dom: ReturnType<typeof createDomHarness> | null = null;
+
+  beforeEach(() => {
+    setLanguage('it');
+    useGameStore.getState().resetLocalSession();
+    dom = createDomHarness();
+  });
+
+  afterEach(() => {
+    dom?.unmount();
+    dom = null;
+    resetLanguageStoreForTests();
+  });
+
+  it('dispatches SHOP_OPEN_EVENT with category "healing" when the selected Pokémon is injured', () => {
+    const species = makeSpecies();
+    const pokemon = makePokemon({ currentHp: 2, statuses: [] });
+    const data = makeGameData(species);
+    const derived = calculateDerivedStats(pokemon, species, 'videogame');
+
+    expect(pokemon.currentHp).toBeLessThan(derived.maxHp);
+
+    dom?.render(
+      <PlayerSummarySheet
+        data={data}
+        pokemon={pokemon}
+        species={species}
+        derived={derived}
+        skillLimit={2}
+        physicalAttrs={PHYSICAL_ATTRS}
+        socialAttrs={SOCIAL_ATTRS}
+        skillGroups={SKILL_GROUPS}
+        onSendToArena={vi.fn()}
+        onEdit={vi.fn()}
+      />,
+    );
+
+    const bagButtons = findElements(
+      dom!.container,
+      (el) => el.tagName === 'BUTTON' && el.textContent.trim() === 'Zaino',
+    );
+    expect(bagButtons).toHaveLength(1);
+
+    const onClick = getReactProps(bagButtons[0]!).onClick as
+      | (() => void)
+      | undefined;
+    expect(typeof onClick).toBe('function');
+
+    act(() => {
+      onClick?.();
+    });
+
+    expect(dom?.dispatchedEvents).toEqual([
+      {
+        type: SHOP_OPEN_EVENT,
+        detail: {
+          tab: 'bag',
+          category: 'healing',
+          contextTitle: null,
+        } satisfies ShopOpenEventDetail,
+      },
+    ]);
+  });
+
+  it('dispatches SHOP_OPEN_EVENT with category "status" when afflicted at full HP', () => {
+    const species = makeSpecies();
+    const basePokemon = makePokemon();
+    const derived = calculateDerivedStats(basePokemon, species, 'videogame');
+    const afflictedPokemon = makePokemon({
+      currentHp: derived.maxHp,
+      statuses: [{ id: 'paralysis', roundsElapsed: 0, treatmentSuccesses: 0 }],
+    });
+    const data = makeGameData(species);
+
+    dom?.render(
+      <PlayerSummarySheet
+        data={data}
+        pokemon={afflictedPokemon}
+        species={species}
+        derived={derived}
+        skillLimit={2}
+        physicalAttrs={PHYSICAL_ATTRS}
+        socialAttrs={SOCIAL_ATTRS}
+        skillGroups={SKILL_GROUPS}
+        onSendToArena={vi.fn()}
+        onEdit={vi.fn()}
+      />,
+    );
+
+    const bagButton = findElements(
+      dom!.container,
+      (el) => el.tagName === 'BUTTON' && el.textContent.trim() === 'Zaino',
+    )[0];
+    expect(bagButton).toBeDefined();
+
+    act(() => {
+      (getReactProps(bagButton!).onClick as (() => void) | undefined)?.();
+    });
+
+    expect(dom?.dispatchedEvents).toEqual([
+      {
+        type: SHOP_OPEN_EVENT,
+        detail: {
+          tab: 'bag',
+          category: 'status',
+          contextTitle: null,
+        } satisfies ShopOpenEventDetail,
+      },
+    ]);
+  });
+
+  it('dispatches SHOP_OPEN_EVENT with category "all" when healthy at full HP', () => {
+    const species = makeSpecies();
+    const basePokemon = makePokemon();
+    const derived = calculateDerivedStats(basePokemon, species, 'videogame');
+    const healthyPokemon = makePokemon({
+      currentHp: derived.maxHp,
+      statuses: [],
+    });
+    const data = makeGameData(species);
+
+    dom?.render(
+      <PlayerSummarySheet
+        data={data}
+        pokemon={healthyPokemon}
+        species={species}
+        derived={derived}
+        skillLimit={2}
+        physicalAttrs={PHYSICAL_ATTRS}
+        socialAttrs={SOCIAL_ATTRS}
+        skillGroups={SKILL_GROUPS}
+        onSendToArena={vi.fn()}
+        onEdit={vi.fn()}
+      />,
+    );
+
+    const bagButton = findElements(
+      dom!.container,
+      (el) => el.tagName === 'BUTTON' && el.textContent.trim() === 'Zaino',
+    )[0];
+    expect(bagButton).toBeDefined();
+
+    act(() => {
+      (getReactProps(bagButton!).onClick as (() => void) | undefined)?.();
+    });
+
+    expect(dom?.dispatchedEvents).toEqual([
+      {
+        type: SHOP_OPEN_EVENT,
+        detail: {
+          tab: 'bag',
+          category: 'all',
+          contextTitle: null,
+        } satisfies ShopOpenEventDetail,
+      },
+    ]);
+  });
+
+  it('invokes onOpenBag callback when provided instead of dispatching directly', () => {
+    const species = makeSpecies();
+    const pokemon = makePokemon({ currentHp: 1 });
+    const data = makeGameData(species);
+    const derived = calculateDerivedStats(pokemon, species, 'videogame');
+    const onOpenBag = vi.fn();
+
+    dom?.render(
+      <PlayerSummarySheet
+        data={data}
+        pokemon={pokemon}
+        species={species}
+        derived={derived}
+        skillLimit={2}
+        physicalAttrs={PHYSICAL_ATTRS}
+        socialAttrs={SOCIAL_ATTRS}
+        skillGroups={SKILL_GROUPS}
+        onSendToArena={vi.fn()}
+        onEdit={vi.fn()}
+        onOpenBag={onOpenBag}
+      />,
+    );
+
+    const bagButton = findElements(
+      dom!.container,
+      (el) => el.tagName === 'BUTTON' && el.textContent.trim() === 'Zaino',
+    )[0];
+    expect(bagButton).toBeDefined();
+
+    act(() => {
+      (getReactProps(bagButton!).onClick as (() => void) | undefined)?.();
+    });
+
+    expect(onOpenBag).toHaveBeenCalledWith({
+      tab: 'bag',
+      category: 'healing',
+      contextTitle: null,
+    });
+    expect(dom?.dispatchedEvents).toEqual([]);
+  });
+
+  it('renders and triggers the companion Bag chip in TeamTab when injuredPokemonCount > 0 without changing selectedTeamId', () => {
+    const species = makeSpecies();
+    const baseDerived = calculateDerivedStats(
+      makePokemon(),
+      species,
+      'videogame',
+    );
+    const healthySelected = makePokemon({
+      instanceId: 'pkmn-healthy',
+      nickname: 'Sano',
+      currentHp: baseDerived.maxHp,
+      statuses: [],
+    });
+    const injuredTeammate = makePokemon({
+      instanceId: 'pkmn-injured',
+      nickname: 'Ferito',
+      currentHp: 1,
+      lethalDamage: 1,
+      statuses: [],
+    });
+    const data = makeGameData(species);
+
+    useGameStore.setState({
+      team: [healthySelected, injuredTeammate],
+      selectedTeamId: healthySelected.instanceId,
+      uiRole: 'player',
+    });
+
+    dom?.render(<TeamTab data={data} onOpenSkillCheck={vi.fn()} />);
+
+    const openBagButtons = findElements(
+      dom!.container,
+      (el) => el.tagName === 'BUTTON' && el.textContent.trim() === 'Apri Zaino',
+    );
+    expect(openBagButtons).toHaveLength(1);
+
+    act(() => {
+      (getReactProps(openBagButtons[0]!).onClick as (() => void) | undefined)?.();
+    });
+
+    expect(dom?.dispatchedEvents).toEqual([
+      {
+        type: SHOP_OPEN_EVENT,
+        detail: {
+          tab: 'bag',
+          category: 'healing',
+          contextTitle: null,
+        } satisfies ShopOpenEventDetail,
+      },
+    ]);
+    expect(useGameStore.getState().selectedTeamId).toBe(
+      healthySelected.instanceId,
+    );
+  });
+
+  it('omits the companion Bag chip in TeamTab when no Pokémon are injured', () => {
+    const species = makeSpecies();
+    const baseDerived = calculateDerivedStats(
+      makePokemon(),
+      species,
+      'videogame',
+    );
+    const healthyPokemon = makePokemon({
+      instanceId: 'pkmn-healthy',
+      currentHp: baseDerived.maxHp,
+      statuses: [],
+    });
+    const data = makeGameData(species);
+
+    useGameStore.setState({
+      team: [healthyPokemon],
+      selectedTeamId: healthyPokemon.instanceId,
+      uiRole: 'player',
+    });
+
+    dom?.render(<TeamTab data={data} onOpenSkillCheck={vi.fn()} />);
+
+    const openBagButtons = findElements(
+      dom!.container,
+      (el) => el.tagName === 'BUTTON' && el.textContent.trim() === 'Apri Zaino',
+    );
+    expect(openBagButtons).toHaveLength(0);
   });
 });
