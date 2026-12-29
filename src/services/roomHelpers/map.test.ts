@@ -827,7 +827,7 @@ describe('roomHelpers/map', () => {
     );
     expect(hiddenRes.ok).toBe(false);
 
-    // 4) Deleting another player's token is rejected; deleting own token succeeds
+    // 4) Deleting another player's token is rejected; deleting own hidden token is rejected; deleting own visible token succeeds
     const removeOther = applyRemoveMapToken(prev, mapId, 'tok_other');
     expect(
       validateAndApplyPlayerTokenMutation(
@@ -838,6 +838,25 @@ describe('roomHelpers/map', () => {
         'player-1',
       ).ok,
     ).toBe(false);
+
+    const prevWithHiddenOwn = applyUpsertMapToken(prev, mapId, {
+      ...ownToken,
+      id: 'tok_own_hidden',
+      hiddenFromPlayers: true,
+    });
+    const removeOwnHidden = applyRemoveMapToken(
+      prevWithHiddenOwn,
+      mapId,
+      'tok_own_hidden',
+    );
+    const removeOwnHiddenRes = validateAndApplyPlayerTokenMutation(
+      prevWithHiddenOwn,
+      removeOwnHidden,
+      mapId,
+      'tok_own_hidden',
+      'player-1',
+    );
+    expect(removeOwnHiddenRes.ok).toBe(false);
 
     const removeOwn = applyRemoveMapToken(prev, mapId, 'tok_own');
     const removeOwnRes = validateAndApplyPlayerTokenMutation(

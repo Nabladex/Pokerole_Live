@@ -1737,6 +1737,12 @@ export function validateAndApplyPlayerTokenMutation(
     if (existingToken.ownerPlayerId !== playerId) {
       return { ok: false, reason: 'Puoi rimuovere solo i tuoi token sulla mappa.' };
     }
+    if (existingToken.hiddenFromPlayers) {
+      return {
+        ok: false,
+        reason: 'Solo il Master può rimuovere un token nascosto ai giocatori.',
+      };
+    }
   } else if (!existingToken && nextToken) {
     if (nextToken.ownerPlayerId !== playerId) {
       return { ok: false, reason: 'Puoi aggiungere solo i tuoi token sulla mappa.' };

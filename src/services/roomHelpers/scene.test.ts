@@ -502,4 +502,98 @@ describe('roomHelpers/scene', () => {
       }
     });
   });
+
+  describe('combatLog snapshot parsing and restore normalization', () => {
+    it('drops malformed combatLog entries, strips extra keys, and caps at 40 entries', () => {
+      const validEntries = Array.from({ length: 45 }, (_, idx) => ({
+        id: ` log-${idx + 1} `,
+        timestamp: ` 12:${String(idx).padStart(2, '0')} `,
+        round: idx + 1.9,
+        kind: idx % 2 === 0 ? 'attack' : 'info',
+        text: ` Azione ${idx + 1} `,
+        extraField: 'drop-me',
+      }));
+      const rawJson = JSON.stringify({
+        format: 'pokerole-live-room-snapshot',
+        version: '3.0',
+        exportedAt: 1700000000000,
+        sourceRoomCode: 'ABC123',
+        roomData: {
+          players: {},
+          wildRoster: [],
+          combatLog: [
+            null,
+            'not-an-object',
+            { id: '', timestamp: '12:00', round: 1, kind: 'info', text: 'missing id' },
+            { id: 'bad-ts', timestamp: '   ', round: 1, kind: 'info', text: 'blank ts' },
+            { id: 'bad-round', timestamp: '12:00', round: '1', kind: 'info', text: 'str round' },
+            { id: 'bad-kind', timestamp: '12:00', round: 1, kind: 'unknown', text: 'bad kind' },
+            { id: 'bad-text', timestamp: '12:00', round: 1, kind: 'info', text: '   ' },
+            ...validEntries,
+          ],
+        },
+      });
+
+      const parsed = parseLiveRoomSnapshotJson(rawJson);
+      expect(parsed.ok).toBe(true);
+      if (parsed.ok) {
+        expect(parsed.snapshot.roomData.combatLog).toHaveLength(40);
+        expect(parsed.snapshot.roomData.combatLog[0]).toEqual({
+          id: 'log-1',
+          timestamp: '12:00',
+          round: 1,
+          kind: 'attack',
+          text: 'Azione 1',
+        });
+        expect('extraField' in parsed.snapshot.roomData.combatLog[0]!).toBe(false);
+        expect(parsed.snapshot.roomData.combatLog[39]?.id).toBe('log-40');
+      }
+    });
+
+    it('normalizes and caps programmatic combatLog entries in mergeSnapshotIntoRoomDoc', () => {
+      const current = makeTestRoomDoc();
+      const restored = mergeSnapshotIntoRoomDoc(
+        current,
+        {
+          format: 'pokerole-live-room-snapshot',
+          version: '3.0',
+          exportedAt: 1700000000000,
+          sourceRoomCode: 'OLD999',
+          roomData: {
+            players: {},
+            wildRoster: [],
+            campaignJournal: {
+              pinnedSummary: '',
+              objectives: [],
+              entries: [],
+              updatedAt: 0,
+            },
+            extendedCheck: null,
+            activeContest: null,
+            combatLog: [
+              { id: 'bad', timestamp: '12:00', round: Number.NaN, kind: 'info', text: 'bad' },
+              {
+                id: 'good-1',
+                timestamp: '12:01',
+                round: -3,
+                kind: 'damage',
+                text: 'Colpo riuscito',
+              },
+            ],
+          },
+        },
+        1700000005000,
+      );
+
+      expect(restored.arena.combatLog).toEqual([
+        {
+          id: 'good-1',
+          timestamp: '12:01',
+          round: 0,
+          kind: 'damage',
+          text: 'Colpo riuscito',
+        },
+      ]);
+    });
+  });
 });

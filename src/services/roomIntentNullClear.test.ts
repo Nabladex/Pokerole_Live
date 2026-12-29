@@ -507,6 +507,57 @@ describe('Room intent null-sentinel field clearing', () => {
       expect(hiddenRes.ok).toBe(false);
       expect(hiddenCapture.updates).toHaveLength(0);
     });
+
+    it('rejects empty or whitespace-only token names on map_token_patch without deleting visible or hidden tokens', async () => {
+      for (const blankName of ['', '   ', '\t\n']) {
+        const visibleRoom = makeActiveRoom();
+        const visibleCapture = setupTxCapture(visibleRoom);
+        const visibleRes = await validateAndApplyRoomIntent(
+          visibleRoom.roomCode,
+          {
+            id: `tok-blank-visible-${blankName.length}`,
+            kind: 'map_token_patch',
+            playerId: 'player-1',
+            authUid: 'uid-player-1',
+            status: 'pending',
+            createdAt: 2010,
+            payload: {
+              mapId: 'map-1',
+              tokenId: 'tok-p1',
+              tokenPatch: { name: blankName },
+            },
+          },
+          structuredClone(visibleRoom),
+        );
+        expect(visibleRes.ok).toBe(false);
+        expect(visibleCapture.updates).toHaveLength(0);
+        expect(visibleRoom.mapState!.maps[0]!.tokens).toHaveLength(1);
+
+        const hiddenRoom = makeActiveRoom();
+        hiddenRoom.mapState!.maps[0]!.tokens[0]!.hiddenFromPlayers = true;
+        const hiddenCapture = setupTxCapture(hiddenRoom);
+        const hiddenRes = await validateAndApplyRoomIntent(
+          hiddenRoom.roomCode,
+          {
+            id: `tok-blank-hidden-${blankName.length}`,
+            kind: 'map_token_patch',
+            playerId: 'player-1',
+            authUid: 'uid-player-1',
+            status: 'pending',
+            createdAt: 2011,
+            payload: {
+              mapId: 'map-1',
+              tokenId: 'tok-p1',
+              tokenPatch: { name: blankName },
+            },
+          },
+          structuredClone(hiddenRoom),
+        );
+        expect(hiddenRes.ok).toBe(false);
+        expect(hiddenCapture.updates).toHaveLength(0);
+        expect(hiddenRoom.mapState!.maps[0]!.tokens).toHaveLength(1);
+      }
+    });
   });
 
   describe('arena_update_battlefield transform clearing and policy guardrails', () => {
