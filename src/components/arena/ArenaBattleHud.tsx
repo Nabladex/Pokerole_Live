@@ -1081,7 +1081,7 @@ export const ArenaBattleHud = memo(function ArenaBattleHud({
                             <div className="font-display truncate text-base font-bold text-[var(--pr-text)]">
                               {displayName}
                               {isKo && (
-                                <span className="ml-1.5 rounded bg-[var(--pr-accent-crimson)]/25 px-1.5 py-0.5 text-[10px] font-bold text-[var(--pr-accent-crimson-text)]">
+                                <span className="ml-1.5 rounded bg-[var(--pr-chip-crimson-bg)] px-1.5 py-0.5 text-[10px] font-bold text-[var(--pr-accent-crimson-text)]">
                                   {t('masterArena.hud.koBadge')}
                                 </span>
                               )}
@@ -1110,8 +1110,8 @@ export const ArenaBattleHud = memo(function ArenaBattleHud({
                               })}
                             </span>
                           </div>
-                          <div className="font-mono-num flex items-center justify-end gap-1 text-[11px] font-semibold text-[var(--pr-accent-violet)]">
-                            <WillShieldIcon size={12} className="text-[var(--pr-accent-violet)]" />
+                          <div className="font-mono-num flex items-center justify-end gap-1 text-[11px] font-semibold text-[var(--pr-accent-violet-text)]">
+                            <WillShieldIcon size={12} className="text-[var(--pr-accent-violet-text)]" />
                             <span>
                               {t('masterArena.hud.willRatio', {
                                 current: slot.pkmn.currentWill,
@@ -1152,7 +1152,7 @@ export const ArenaBattleHud = memo(function ArenaBattleHud({
                               </span>
                             ))}
                             {slot.pkmn.flinched && (
-                              <span className="inline-flex items-center gap-1 rounded bg-[var(--pr-accent-crimson)]/20 px-1.5 py-0.5 text-[10px] font-bold text-[var(--pr-accent-crimson-text)]">
+                              <span className="inline-flex items-center gap-1 rounded bg-[var(--pr-chip-crimson-bg)] px-1.5 py-0.5 text-[10px] font-bold text-[var(--pr-accent-crimson-text)]">
                                 <StatusIcon status="flinch" size={11} />
                                 <span>{t('masterArena.hud.flinchBadge')}</span>
                               </span>
@@ -1186,7 +1186,7 @@ export const ArenaBattleHud = memo(function ArenaBattleHud({
                                   className={`font-mono-num inline-flex items-center rounded border px-1.5 py-0.5 text-[10px] font-bold ${
                                     chip.value > 0
                                       ? 'border-[var(--pr-accent-emerald)]/45 bg-[var(--pr-chip-emerald-bg)] text-[var(--pr-accent-emerald-text)]'
-                                      : 'border-[var(--pr-accent-crimson)]/45 bg-[var(--pr-accent-crimson)]/15 text-[var(--pr-accent-crimson-text)]'
+                                      : 'border-[var(--pr-accent-crimson)]/45 bg-[var(--pr-chip-crimson-bg)] text-[var(--pr-accent-crimson-text)]'
                                   }`}
                                 >
                                   {stageShortLabel}{' '}
@@ -1199,7 +1199,7 @@ export const ArenaBattleHud = memo(function ArenaBattleHud({
                       </div>
                     </>
                   ) : (
-                    <p className="py-3 text-xs text-[var(--pr-text-muted)]">
+                    <p className="py-3 text-xs text-[var(--pr-text)]">
                       {t('masterArena.hud.emptySlotBefore')}{' '}
                       <strong>{t('masterArena.hud.emptySlotTab')}</strong>.
                     </p>
@@ -1379,7 +1379,7 @@ export const ArenaBattleHud = memo(function ArenaBattleHud({
                               <div className="font-display truncate text-xs font-bold text-[var(--pr-text)]">
                                 {slotDisplayName}
                               </div>
-                              <div className="flex flex-wrap items-center gap-1.5 text-[10px] text-[var(--pr-text-muted)]">
+                              <div className="flex flex-wrap items-center gap-1.5 text-[10px] text-[var(--pr-text)]">
                                 <span className="font-mono-num inline-flex items-center gap-0.5">
                                   <HpHeartIcon size={10} className="text-[var(--pr-accent-crimson-text)]" />
                                   {t('masterArena.hud.hpRatio', {
@@ -1387,8 +1387,8 @@ export const ArenaBattleHud = memo(function ArenaBattleHud({
                                     max: maxHp,
                                   })}
                                 </span>
-                                <span className="font-mono-num inline-flex items-center gap-0.5 text-[var(--pr-accent-violet)]">
-                                  <WillShieldIcon size={10} className="text-[var(--pr-accent-violet)]" />
+                                <span className="font-mono-num inline-flex items-center gap-0.5 text-[var(--pr-accent-violet-text)]">
+                                  <WillShieldIcon size={10} className="text-[var(--pr-accent-violet-text)]" />
                                   {t('masterArena.hud.willShort', {
                                     current: mon.currentWill,
                                   })}
@@ -1437,7 +1437,7 @@ export const ArenaBattleHud = memo(function ArenaBattleHud({
                                       className={`font-mono-num inline-flex items-center rounded border px-1 py-0.5 text-[9px] font-bold ${
                                         chip.value > 0
                                           ? 'border-[var(--pr-accent-emerald)]/45 bg-[var(--pr-chip-emerald-bg)] text-[var(--pr-accent-emerald-text)]'
-                                          : 'border-[var(--pr-accent-crimson)]/45 bg-[var(--pr-accent-crimson)]/15 text-[var(--pr-accent-crimson-text)]'
+                                          : 'border-[var(--pr-accent-crimson)]/45 bg-[var(--pr-chip-crimson-bg)] text-[var(--pr-accent-crimson-text)]'
                                       }`}
                                     >
                                       {stageShortLabel}{' '}
@@ -1472,7 +1472,7 @@ export const ArenaBattleHud = memo(function ArenaBattleHud({
                             redirectAbility) && (
                             <div className="flex flex-wrap gap-1">
                               {isKo && (
-                                <span className="rounded bg-[var(--pr-accent-crimson)]/25 px-1.5 py-0.5 text-[10px] font-bold text-[var(--pr-accent-crimson-text)]">
+                                <span className="rounded bg-[var(--pr-chip-crimson-bg)] px-1.5 py-0.5 text-[10px] font-bold text-[var(--pr-accent-crimson-text)]">
                                   {t('masterArena.hud.koBadgeSkull')}
                                 </span>
                               )}

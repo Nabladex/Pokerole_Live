@@ -176,13 +176,21 @@ const MIGRATED_NO_OPACITY_DIMMING_FILES = [
   '../components/arena/CombatantCard.tsx',
 ] as const;
 
-const MIGRATED_NESTED_TINTED_CHIP_FILES = [
-  '../components/arena/ArenaReactionsAndPivot.tsx',
-  '../components/arena/ArenaMasterBanners.tsx',
+const LEGACY_NESTED_MUTED_IN_TINTED_FILES = new Set<string>([
+  '../components/PokedexDialog.tsx',
   '../components/arena/ArenaTurnTrackerBar.tsx',
+  '../components/playerArena/BattlefieldHud.tsx',
   '../components/playerArena/TurnBannerAndAlerts.tsx',
+  '../components/team/EditorMovesSection.tsx',
+]);
+
+const LEGACY_STACKED_TRANSLUCENT_CHIP_FILES = new Set<string>([
+  '../components/arena/ArenaTurnTrackerBar.tsx',
   '../components/arena/CombatantCard.tsx',
-] as const;
+  '../components/playerArena/BattlefieldHud.tsx',
+  '../components/playerArena/TurnBannerAndAlerts.tsx',
+  '../components/team/EditorMovesSection.tsx',
+]);
 
 const COMPONENT_SOURCES = import.meta.glob<string>(
   [
@@ -202,6 +210,14 @@ const ARENA_BADGE_FILES = [
 
 const TINTED_CHIP_BG_RE =
   /(?:^|[\s'"`])(?:(?:hover|focus|focus-visible|active):)?(?:bg-\[var\(--pr-accent-(?:crimson|gold|emerald|teal|sky|violet)\)\]\/\d+|bg-\[var\(--pr-chip-(?:crimson|gold|emerald|teal|sky|violet)-bg\)\])/;
+const TRANSLUCENT_TINTED_BG_RE =
+  /(?:^|[\s'"`])bg-\[var\(--pr-accent-(?:crimson|gold|emerald|teal|sky|violet)\)\]\/\d+/;
+const OPAQUE_CHIP_BG_RE =
+  /(?:^|[\s'"`])bg-\[var\(--pr-chip-(?:crimson|gold|emerald|teal|sky|violet)-bg\)\]/;
+const STATIC_TINTED_CONTAINER_BG_RE =
+  /(?:^|[\s'"`])(?:bg-\[var\(--pr-accent-(?:crimson|gold|emerald|teal|sky|violet)\)\]\/\d+|bg-\[var\(--pr-chip-(?:crimson|gold|emerald|teal|sky|violet)-bg\)\])/;
+const TEXT_MUTED_FG_RE =
+  /(?:^|[\s'"`])text-\[var\(--pr-text-muted\)\]/;
 const NON_TEXT_ACCENT_FG_RE =
   /(?:^|[\s'"`])text-\[var\(--pr-accent-(?:crimson|gold|emerald|teal|sky|violet)\)\]/;
 const HOVER_OPACITY_DIMMING_RE =
@@ -408,6 +424,269 @@ function findNestedNonTextTintedChipViolations(source: string): string[] {
             ) {
               violations.push(
                 `L${startLine} (<${tagName}> inside tinted chip L${effectiveTinted}): ${classNameVal.replace(/\s+/g, ' ').trim()}`,
+              );
+            }
+
+            if (!selfClosing) {
+              stack.push({ tagName, tintedLine: effectiveTinted });
+            }
+            continue;
+          }
+        }
+      }
+    }
+
+    i++;
+  }
+
+  return violations;
+}
+
+function findNestedMutedTextInTintedContainerViolations(
+  source: string,
+): string[] {
+  const violations: string[] = [];
+  const stack: Array<{ tagName: string; tintedLine: number | null }> = [];
+  let line = 1;
+  let i = 0;
+
+  while (i < source.length) {
+    const ch = source[i];
+    if (ch === '\n') {
+      line++;
+      i++;
+      continue;
+    }
+
+    if (ch === '<') {
+      if (source[i + 1] === '/') {
+        const closeMatch = /^<\/([A-Za-z][A-Za-z0-9._-]*)\s*>/.exec(
+          source.slice(i),
+        );
+        if (closeMatch) {
+          const closeTagName = closeMatch[1];
+          for (let s = stack.length - 1; s >= 0; s--) {
+            if (stack[s].tagName === closeTagName) {
+              stack.length = s;
+              break;
+            }
+          }
+          i += closeMatch[0].length;
+          continue;
+        }
+      }
+
+      const prevChar = i > 0 ? source[i - 1] : '';
+      const isGenericPrefix = /[A-Za-z0-9_$]/.test(prevChar);
+      if (!isGenericPrefix) {
+        const openMatch = /^<([A-Za-z][A-Za-z0-9._-]*)(?=[\s/>])/.exec(
+          source.slice(i),
+        );
+        if (openMatch) {
+          const tagName = openMatch[1];
+          const startLine = line;
+          const tagStart = i;
+          i += openMatch[0].length;
+
+          let braceDepth = 0;
+          let quote: "'" | '"' | '`' | null = null;
+          let closed = false;
+
+          while (i < source.length) {
+            const c = source[i];
+            if (c === '\n') {
+              line++;
+              i++;
+              continue;
+            }
+            if (quote !== null) {
+              if (c === '\\') {
+                i += 2;
+                continue;
+              }
+              if (c === quote) quote = null;
+              i++;
+              continue;
+            }
+            if (c === "'" || c === '"' || c === '`') {
+              quote = c;
+              i++;
+              continue;
+            }
+            if (c === '{') {
+              braceDepth++;
+              i++;
+              continue;
+            }
+            if (c === '}' && braceDepth > 0) {
+              braceDepth--;
+              i++;
+              continue;
+            }
+            if (c === '>' && braceDepth === 0) {
+              i++;
+              closed = true;
+              break;
+            }
+            i++;
+          }
+
+          if (closed) {
+            const tagSource = source.slice(tagStart, i);
+            const selfClosing = /\/\s*>$/.test(tagSource);
+            const classNameVal =
+              extractNamedJsxAttributeValue(tagSource, 'className') ?? '';
+            const ownTranslucentTint = TRANSLUCENT_TINTED_BG_RE.test(classNameVal);
+            const resetsBg =
+              SEMANTIC_SURFACE_BG_RE.test(classNameVal) ||
+              SOLID_ACCENT_BG_RE.test(classNameVal) ||
+              OPAQUE_CHIP_BG_RE.test(classNameVal);
+            const parentTinted =
+              stack.length > 0 ? stack[stack.length - 1].tintedLine : null;
+            const effectiveTinted = ownTranslucentTint
+              ? startLine
+              : resetsBg
+                ? null
+                : parentTinted;
+            const isDecorativeIcon =
+              /\baria-hidden\s*=\s*(?:"true"|'true'|\{\s*true\s*\})/.test(
+                tagSource,
+              );
+
+            if (
+              parentTinted !== null &&
+              !resetsBg &&
+              TEXT_MUTED_FG_RE.test(classNameVal) &&
+              !isDecorativeIcon
+            ) {
+              violations.push(
+                `L${startLine} (<${tagName}> inside tinted container L${parentTinted}): ${classNameVal.replace(/\s+/g, ' ').trim()}`,
+              );
+            }
+
+            if (!selfClosing) {
+              stack.push({ tagName, tintedLine: effectiveTinted });
+            }
+            continue;
+          }
+        }
+      }
+    }
+
+    i++;
+  }
+
+  return violations;
+}
+
+function findStackedTranslucentTintedChipViolations(source: string): string[] {
+  const violations: string[] = [];
+  const stack: Array<{ tagName: string; tintedLine: number | null }> = [];
+  let line = 1;
+  let i = 0;
+
+  while (i < source.length) {
+    const ch = source[i];
+    if (ch === '\n') {
+      line++;
+      i++;
+      continue;
+    }
+
+    if (ch === '<') {
+      if (source[i + 1] === '/') {
+        const closeMatch = /^<\/([A-Za-z][A-Za-z0-9._-]*)\s*>/.exec(
+          source.slice(i),
+        );
+        if (closeMatch) {
+          const closeTagName = closeMatch[1];
+          for (let s = stack.length - 1; s >= 0; s--) {
+            if (stack[s].tagName === closeTagName) {
+              stack.length = s;
+              break;
+            }
+          }
+          i += closeMatch[0].length;
+          continue;
+        }
+      }
+
+      const prevChar = i > 0 ? source[i - 1] : '';
+      const isGenericPrefix = /[A-Za-z0-9_$]/.test(prevChar);
+      if (!isGenericPrefix) {
+        const openMatch = /^<([A-Za-z][A-Za-z0-9._-]*)(?=[\s/>])/.exec(
+          source.slice(i),
+        );
+        if (openMatch) {
+          const tagName = openMatch[1];
+          const startLine = line;
+          const tagStart = i;
+          i += openMatch[0].length;
+
+          let braceDepth = 0;
+          let quote: "'" | '"' | '`' | null = null;
+          let closed = false;
+
+          while (i < source.length) {
+            const c = source[i];
+            if (c === '\n') {
+              line++;
+              i++;
+              continue;
+            }
+            if (quote !== null) {
+              if (c === '\\') {
+                i += 2;
+                continue;
+              }
+              if (c === quote) quote = null;
+              i++;
+              continue;
+            }
+            if (c === "'" || c === '"' || c === '`') {
+              quote = c;
+              i++;
+              continue;
+            }
+            if (c === '{') {
+              braceDepth++;
+              i++;
+              continue;
+            }
+            if (c === '}' && braceDepth > 0) {
+              braceDepth--;
+              i++;
+              continue;
+            }
+            if (c === '>' && braceDepth === 0) {
+              i++;
+              closed = true;
+              break;
+            }
+            i++;
+          }
+
+          if (closed) {
+            const tagSource = source.slice(tagStart, i);
+            const selfClosing = /\/\s*>$/.test(tagSource);
+            const classNameVal =
+              extractNamedJsxAttributeValue(tagSource, 'className') ?? '';
+            const ownTranslucentTint = TRANSLUCENT_TINTED_BG_RE.test(classNameVal);
+            const ownAnyTint = STATIC_TINTED_CONTAINER_BG_RE.test(classNameVal);
+            const resetsBg =
+              SEMANTIC_SURFACE_BG_RE.test(classNameVal) ||
+              SOLID_ACCENT_BG_RE.test(classNameVal);
+            const parentTinted =
+              stack.length > 0 ? stack[stack.length - 1].tintedLine : null;
+            const effectiveTinted = ownAnyTint
+              ? startLine
+              : resetsBg
+                ? null
+                : parentTinted;
+
+            if (parentTinted !== null && ownTranslucentTint && !resetsBg) {
+              violations.push(
+                `L${startLine} (<${tagName}> translucent tint stacked inside L${parentTinted}): ${classNameVal.replace(/\s+/g, ' ').trim()}`,
               );
             }
 
@@ -1151,20 +1430,50 @@ describe('WCAG 2.2 AA color contrast guardrails', () => {
         ).toBeGreaterThanOrEqual(3.0);
       });
 
-      it('meets WCAG 2.2 SC 1.4.3 (>= 4.5:1) for composited --pr-chip-*-bg and --pr-accent-*-text pairs over --pr-surface, --pr-surface-alt, and --pr-surface-inset', () => {
-        for (const [chipBgToken, textToken] of CHIP_PAIRS) {
+      it('meets WCAG 2.2 SC 1.4.3 (>= 4.5:1) for opaque --pr-chip-*-bg tokens paired with --pr-accent-*-text, --pr-text, and --pr-text-muted, and for --pr-text over tinted surfaces', () => {
+        const textHex = tokens['--pr-text'];
+        const textMutedHex = tokens['--pr-text-muted'];
+        for (const [chipBgToken, accentTextToken] of CHIP_PAIRS) {
           const chipBg = tokens[chipBgToken];
-          const textHex = tokens[textToken];
+          const accentTextHex = tokens[accentTextToken];
           expect(chipBg, `Missing ${chipBgToken} in ${themeName}`).toBeDefined();
-          expect(textHex, `Missing ${textToken} in ${themeName}`).toBeDefined();
+          expect(
+            chipBg,
+            `${themeName} ${chipBgToken} (${chipBg}) must be an opaque hex color to prevent stacked translucency contrast loss`,
+          ).toMatch(/^#[0-9a-f]{6}$/i);
+          expect(accentTextHex, `Missing ${accentTextToken} in ${themeName}`).toBeDefined();
 
           for (const surfaceToken of ['--pr-surface', '--pr-surface-alt', '--pr-surface-inset'] as const) {
             const surfaceHex = tokens[surfaceToken];
             const composited = compositeCssColorOverBg(chipBg, surfaceHex);
-            const ratio = contrastRatio(textHex, composited);
+            const ratio = contrastRatio(accentTextHex, composited);
             expect(
               ratio,
-              `${themeName} ${textToken} (${textHex}) on ${chipBgToken} over ${surfaceToken} (${composited}) = ${ratio.toFixed(2)}:1`,
+              `${themeName} ${accentTextToken} (${accentTextHex}) on ${chipBgToken} over ${surfaceToken} (${composited}) = ${ratio.toFixed(2)}:1`,
+            ).toBeGreaterThanOrEqual(4.5);
+          }
+
+          const primaryRatio = contrastRatio(textHex, chipBg);
+          expect(
+            primaryRatio,
+            `${themeName} --pr-text (${textHex}) on ${chipBgToken} (${chipBg}) = ${primaryRatio.toFixed(2)}:1`,
+          ).toBeGreaterThanOrEqual(4.5);
+
+          const mutedRatio = contrastRatio(textMutedHex, chipBg);
+          expect(
+            mutedRatio,
+            `${themeName} --pr-text-muted (${textMutedHex}) on ${chipBgToken} (${chipBg}) = ${mutedRatio.toFixed(2)}:1`,
+          ).toBeGreaterThanOrEqual(4.5);
+        }
+
+        for (const [accentToken] of ACCENT_PAIRS) {
+          const accentHex = tokens[accentToken];
+          for (const chipSurface of ['--pr-surface', '--pr-surface-inset'] as const) {
+            const tintedBg = blendHexOverBg(accentHex, tokens[chipSurface], 0.18);
+            const textOnTintRatio = contrastRatio(textHex, tintedBg);
+            expect(
+              textOnTintRatio,
+              `${themeName} --pr-text (${textHex}) on 18% ${accentToken} tint over ${chipSurface} (${tintedBg}) = ${textOnTintRatio.toFixed(2)}:1`,
             ).toBeGreaterThanOrEqual(4.5);
           }
         }
@@ -1376,11 +1685,13 @@ describe('WCAG 2.2 AA color contrast guardrails', () => {
     ).toEqual([]);
   });
 
-  it('blocks non-text accent foregrounds on tinted chip backgrounds, translucent accent text, and translucent white labels across all app and component TS/TSX files', () => {
+  it('blocks non-text accent foregrounds on tinted chip backgrounds, translucent accent text, nested muted text on tinted containers, stacked translucent chips, and translucent white labels across all app and component TS/TSX files', () => {
     const chipViolations: string[] = [];
     const inlineColorMixViolations: string[] = [];
     const translucentAccentViolations: string[] = [];
     const nestedTintedChipViolations: string[] = [];
+    const nestedMutedInTintedViolations: string[] = [];
+    const stackedTranslucentChipViolations: string[] = [];
 
     for (const [filePath, source] of Object.entries(COMPONENT_SOURCES)) {
       for (const hit of findNonTextTintedChipViolations(source)) {
@@ -1392,13 +1703,18 @@ describe('WCAG 2.2 AA color contrast guardrails', () => {
       for (const hit of findTranslucentAccentTextViolations(source)) {
         translucentAccentViolations.push(`${filePath} ${hit}`);
       }
-    }
-
-    for (const filePath of MIGRATED_NESTED_TINTED_CHIP_FILES) {
-      const source = COMPONENT_SOURCES[filePath];
-      expect(source, `Expected TSX source for ${filePath}`).toBeDefined();
       for (const hit of findNestedNonTextTintedChipViolations(source)) {
         nestedTintedChipViolations.push(`${filePath} ${hit}`);
+      }
+      if (!LEGACY_NESTED_MUTED_IN_TINTED_FILES.has(filePath)) {
+        for (const hit of findNestedMutedTextInTintedContainerViolations(source)) {
+          nestedMutedInTintedViolations.push(`${filePath} ${hit}`);
+        }
+      }
+      if (!LEGACY_STACKED_TRANSLUCENT_CHIP_FILES.has(filePath)) {
+        for (const hit of findStackedTranslucentTintedChipViolations(source)) {
+          stackedTranslucentChipViolations.push(`${filePath} ${hit}`);
+        }
       }
     }
 
@@ -1417,6 +1733,14 @@ describe('WCAG 2.2 AA color contrast guardrails', () => {
     expect(
       nestedTintedChipViolations,
       `Found raw --pr-accent-* foreground on child element inside tinted chip container:\n${nestedTintedChipViolations.join('\n')}`,
+    ).toEqual([]);
+    expect(
+      nestedMutedInTintedViolations,
+      `Found --pr-text-muted nested inside translucent tinted container (use --pr-text or --pr-accent-*-text instead):\n${nestedMutedInTintedViolations.join('\n')}`,
+    ).toEqual([]);
+    expect(
+      stackedTranslucentChipViolations,
+      `Found translucent tinted chip stacked inside tinted container (use opaque --pr-chip-*-bg or --pr-surface instead):\n${stackedTranslucentChipViolations.join('\n')}`,
     ).toEqual([]);
     expect(COMPONENT_SOURCES['../components/SkillCheckDialog.tsx']).not.toContain('text-white/85');
     expect(COMPONENT_SOURCES['../components/map/HotspotPopover.tsx']).not.toContain('text-white/85');
@@ -1712,6 +2036,36 @@ describe('WCAG 2.2 AA color contrast guardrails', () => {
           <div className="font-bold text-[var(--pr-accent-sky-text)]">Good Heading</div>
           <button className="bg-[var(--pr-surface-inset)] text-[var(--pr-accent-sky)]">Reset Surface</button>
         </section>`,
+      ),
+    ).toHaveLength(0);
+    expect(
+      findNestedMutedTextInTintedContainerViolations(
+        `<button className="bg-[var(--pr-accent-gold)]/16 text-[var(--pr-text)]">
+          <span className="text-[var(--pr-text-muted)]">(12 PS)</span>
+        </button>`,
+      ),
+    ).toHaveLength(1);
+    expect(
+      findNestedMutedTextInTintedContainerViolations(
+        `<button className="bg-[var(--pr-accent-gold)]/16 text-[var(--pr-text)]">
+          <span>(12 PS)</span>
+          <span className="bg-[var(--pr-surface)] text-[var(--pr-text-muted)]">Reset</span>
+        </button>`,
+      ),
+    ).toHaveLength(0);
+    expect(
+      findStackedTranslucentTintedChipViolations(
+        `<div className="bg-[var(--pr-accent-gold)]/10">
+          <span className="bg-[var(--pr-accent-crimson)]/20 text-[var(--pr-accent-crimson-text)]">KO</span>
+        </div>`,
+      ),
+    ).toHaveLength(1);
+    expect(
+      findStackedTranslucentTintedChipViolations(
+        `<div className="bg-[var(--pr-accent-gold)]/10">
+          <span className="bg-[var(--pr-chip-sky-bg)] text-[var(--pr-accent-sky-text)]">Player</span>
+          <button className="bg-[var(--pr-surface)] text-[var(--pr-accent-gold-text)]">Roll</button>
+        </div>`,
       ),
     ).toHaveLength(0);
     expect(

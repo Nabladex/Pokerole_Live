@@ -120,14 +120,14 @@ export function EvolutionModal({ ctx, data }: EvolutionModalProps) {
                     )}
                     {evolutionItemStatus.consumeHeldItem &&
                       evolutionItemStatus.matchedItemNameIt && (
-                        <span className="font-semibold text-[var(--pr-accent-emerald)]">
+                        <span className="font-semibold text-[var(--pr-accent-emerald-text)]">
                           ✅ Equipaggiato: {evolutionItemStatus.matchedItemNameIt}
                         </span>
                       )}
                     {!evolutionItemStatus.consumeHeldItem &&
                       evolutionItemStatus.consumeInventoryItemId &&
                       evolutionItemStatus.matchedItemNameIt && (
-                        <span className="font-semibold text-[var(--pr-accent-sky)]">
+                        <span className="font-semibold text-[var(--pr-accent-sky-text)]">
                           🎒 Nello Zaino: {evolutionItemStatus.matchedItemNameIt}{' '}
                           (×
                           {getInventoryCount(
@@ -167,7 +167,7 @@ export function EvolutionModal({ ctx, data }: EvolutionModalProps) {
                     )}
 
                   {evolutionItemStatus.warning && (
-                    <p className="text-[var(--pr-accent-gold)]">
+                    <p className="text-[var(--pr-accent-gold-text)]">
                       ⚠️{' '}
                       {evolutionItemStatus.requirement.requiredItemNameIt
                         ? `${evolutionItemStatus.requirement.requiredItemNameIt} non trovato su Pokémon o Zaino — puoi comunque evolvere per scelta narrativa / scambio Master`
@@ -186,7 +186,7 @@ export function EvolutionModal({ ctx, data }: EvolutionModalProps) {
                 }`}
               >
                 <div className="flex items-center justify-between gap-2">
-                  <span className={`font-bold ${selectedEvolutionReadiness.isReady ? 'text-[var(--pr-accent-violet)]' : 'text-[var(--pr-text)]'}`}>
+                  <span className={`font-bold ${selectedEvolutionReadiness.isReady ? 'text-[var(--pr-accent-violet-text)]' : 'text-[var(--pr-text)]'}`}>
                     {selectedEvolutionReadiness.isReady
                       ? '✨ Pronto ad evolversi'
                       : 'Stato Evoluzione'}

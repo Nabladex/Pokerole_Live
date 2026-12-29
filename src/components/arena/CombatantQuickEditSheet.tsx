@@ -646,7 +646,7 @@ export function CombatantQuickEditSheet({
                             logCombatEvent('status', rec.messageIt);
                           }}
                           title="Tira per curare/superare lo stato"
-                          className="pr-btn-compact ml-0.5 rounded bg-[var(--pr-accent-gold)]/30 px-1.5 py-0.5 text-[10px] font-bold hover:bg-[var(--pr-accent-gold)]/45"
+                          className="pr-btn-compact ml-0.5 rounded border border-[var(--pr-accent-gold)]/55 bg-[var(--pr-surface)] px-1.5 py-0.5 text-[10px] font-bold text-[var(--pr-accent-gold-text)] hover:bg-[var(--pr-surface-hover)]"
                         >
                           Tira
                         </button>
@@ -664,7 +664,7 @@ export function CombatantQuickEditSheet({
                           );
                         }}
                         aria-label={`Rimuovi ${STATUS_LABELS_IT[st.id]}`}
-                        className="pr-btn-compact ml-0.5 rounded px-0.5 text-[var(--pr-accent-gold)] hover:text-[var(--pr-text)]"
+                        className="pr-btn-compact ml-0.5 rounded px-0.5 text-[var(--pr-accent-gold-text)] hover:text-[var(--pr-text)]"
                       >
                         ×
                       </button>

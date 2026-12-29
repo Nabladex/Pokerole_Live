@@ -66,13 +66,13 @@
   --pr-accent-sky-text: #0a4d59;
   --pr-accent-violet-text: #612b6e;
 
-  /* Semantic Tinted Chip Surfaces (WCAG 2.2 AA+ with paired --pr-accent-*-text over --pr-surface & --pr-surface-inset) */
-  --pr-chip-crimson-bg: rgba(168, 29, 29, 0.12);
-  --pr-chip-gold-bg: rgba(122, 79, 0, 0.12);
-  --pr-chip-emerald-bg: rgba(24, 96, 56, 0.12);
-  --pr-chip-teal-bg: rgba(24, 97, 89, 0.12);
-  --pr-chip-sky-bg: rgba(14, 98, 112, 0.12);
-  --pr-chip-violet-bg: rgba(122, 57, 138, 0.12);
+  /* Semantic Tinted Chip Surfaces (opaque blends over --pr-surface; prevents stacked translucency contrast loss) */
+  --pr-chip-crimson-bg: #f5e4e4;
+  --pr-chip-gold-bg: #efeae0;
+  --pr-chip-emerald-bg: #e3ece7;
+  --pr-chip-teal-bg: #e3eceb;
+  --pr-chip-sky-bg: #e2ecee;
+  --pr-chip-violet-bg: #efe7f1;
 
   /* Theme-Aware Contest Category Foreground Text Tokens (WCAG 2.2 AA+ on light surfaces & tinted chips) */
   --pr-contest-cool-text: #8a2c0c;
@@ -233,13 +233,13 @@
   --pr-accent-sky-text: #74d9eb;
   --pr-accent-violet-text: #dfb8f2;
 
-  /* Semantic Tinted Chip Surfaces (WCAG 2.2 AA+ with paired --pr-accent-*-text over --pr-surface & --pr-surface-inset) */
-  --pr-chip-crimson-bg: rgba(201, 50, 50, 0.16);
-  --pr-chip-gold-bg: rgba(232, 177, 62, 0.16);
-  --pr-chip-emerald-bg: rgba(74, 208, 134, 0.16);
-  --pr-chip-teal-bg: rgba(71, 199, 186, 0.16);
-  --pr-chip-sky-bg: rgba(76, 203, 224, 0.16);
-  --pr-chip-violet-bg: rgba(206, 158, 230, 0.16);
+  /* Semantic Tinted Chip Surfaces (opaque blends over --pr-surface; prevents stacked translucency contrast loss) */
+  --pr-chip-crimson-bg: #402827;
+  --pr-chip-gold-bg: #453c29;
+  --pr-chip-emerald-bg: #2c4135;
+  --pr-chip-teal-bg: #2b403d;
+  --pr-chip-sky-bg: #2c4043;
+  --pr-chip-violet-bg: #413944;
 
   /* Theme-Aware Contest Category Foreground Text Tokens (WCAG 2.2 AA+ on dark surfaces & tinted chips) */
   --pr-contest-cool-text: #fdba74;

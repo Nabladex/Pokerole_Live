@@ -594,7 +594,7 @@ export function EggsDaycareSubTab({ ctx, data }: EggsDaycareSubTabProps) {
 
                         {isPickingHatchSpecies && (
                           <div className="pr-card space-y-2 border-[var(--pr-accent-gold)]/50 p-2.5">
-                            <div className="flex items-center justify-between text-[11px] font-semibold text-[var(--pr-accent-gold)]">
+                            <div className="flex items-center justify-between text-[11px] font-semibold text-[var(--pr-accent-gold-text)]">
                               <span>{t('team.eggs.chooseHatchSpecies')}</span>
                               <button
                                 type="button"
