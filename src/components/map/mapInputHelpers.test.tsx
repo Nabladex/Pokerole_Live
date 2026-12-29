@@ -625,6 +625,10 @@ async function mountMapCanvasHarness(
       const slot = effectIdx++;
       pendingEffects.push({ slot, fn, deps });
     },
+    useSyncExternalStore: <T,>(
+      _subscribe: (onStoreChange: () => void) => () => void,
+      getSnapshot: () => T,
+    ) => getSnapshot(),
   }));
 
   const { MapCanvas: MockedMapCanvas } = await import('./MapCanvas');
