@@ -464,6 +464,29 @@ export function resolvePokemonMaxHpBound(
   return Math.max(derivedUpperBound, sanitizeNonNegativeFiniteInt(prev.currentHp));
 }
 
+export const INNER_FOCUS_CANONICAL_ABILITY_IDS: ReadonlySet<string> = new Set([
+  'forza-interiore',
+]);
+
+/**
+ * Legacy and English aliases for Inner Focus (Forza Interiore) preserved for
+ * backward compatibility with older saved rooms and unit tests. Canonical
+ * dataset IDs live in `INNER_FOCUS_CANONICAL_ABILITY_IDS`.
+ * Kept local to `normalize.ts` so the eager bundle does not pull in
+ * `src/engine/abilities.ts` (`ABILITY_ID_ALIASES`); parity with
+ * `normalizeAbilityId` is enforced by `src/engine/datasetIntegrity.test.ts`.
+ */
+export const INNER_FOCUS_LEGACY_ALIASES: ReadonlySet<string> = new Set([
+  'forzainteriore',
+  'inner-focus',
+  'fuocodentro',
+]);
+
+export const INNER_FOCUS_ABILITY_IDS: ReadonlySet<string> = new Set([
+  ...INNER_FOCUS_CANONICAL_ABILITY_IDS,
+  ...INNER_FOCUS_LEGACY_ALIASES,
+]);
+
 export function resolvePokemonMaxWillBound(
   prev: PokemonWithOptionalCachedMaxVitals,
   next: PokemonWithOptionalCachedMaxVitals,
@@ -478,13 +501,10 @@ export function resolvePokemonMaxWillBound(
   const vitaminWillBonus = isFiniteNumber(next.vitaminWillBonus)
     ? Math.trunc(next.vitaminWillBonus)
     : 0;
-  const abilityId = (next.volatileAbilityId ?? next.abilityId ?? '').toLowerCase();
-  const innerFocusWillBonus =
-    abilityId === 'forza-interiore' ||
-    abilityId === 'inner-focus' ||
-    abilityId === 'fuocodentro'
-      ? 1
-      : 0;
+  const abilityId = (next.volatileAbilityId || next.abilityId || '')
+    .trim()
+    .toLowerCase();
+  const innerFocusWillBonus = INNER_FOCUS_ABILITY_IDS.has(abilityId) ? 1 : 0;
   return Math.max(
     0,
     insight + 3 + flatBonus + vitaminWillBonus + innerFocusWillBonus,

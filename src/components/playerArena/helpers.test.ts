@@ -36,6 +36,7 @@ import type {
 } from '../../types';
 import { PlayerArenaView } from '../PlayerArenaView';
 import {
+  ENEMY_HIDDEN_DYNAMIC_MOVE_IDS,
   getArenaReactionLabel,
   getMoveMultiTargetBadge,
   getReactionChipMeta,
@@ -235,11 +236,29 @@ describe('playerArena canonical helpers', () => {
       );
       expect(bodyguard?.label).toContain('Scudo Alleato');
 
+      const anticipo = getMoveMultiTargetBadge(
+        makeMove({ id: 'anticipo', nameIt: 'Anticipo' }),
+        'it',
+      );
+      expect(anticipo?.label).toContain('Scudo Alleato');
+
+      for (const legacyAlias of ['fai-da-scudo', 'wide-guard', 'quick-guard']) {
+        expect(
+          getMoveMultiTargetBadge(makeMove({ id: legacyAlias }), 'it')?.label,
+          `legacy ally-shield alias ${legacyAlias}`,
+        ).toContain('Scudo Alleato');
+      }
+
       const fakeNamedMove = getMoveMultiTargetBadge(
         makeMove({ id: 'custom-move', nameIt: 'Sonoqui finto' }),
         'it',
       );
       expect(fakeNamedMove).toBeNull();
+    });
+
+    it('keeps ENEMY_HIDDEN_DYNAMIC_MOVE_IDS matching canonical energisfera and legacy elettrobolla', () => {
+      expect(ENEMY_HIDDEN_DYNAMIC_MOVE_IDS.has('energisfera')).toBe(true);
+      expect(ENEMY_HIDDEN_DYNAMIC_MOVE_IDS.has('elettrobolla')).toBe(true);
     });
 
     it('renders localized English badges when lang is en', () => {
