@@ -522,9 +522,9 @@ export function BattlefieldQuickEditSheet({
             className={sectionCardClass('weather')}
           >
             <div className="flex flex-wrap items-center justify-between gap-2">
-              <span className="text-[11px] font-bold uppercase tracking-wider text-[var(--pr-text-muted)]">
+              <h3 className="text-[11px] font-bold uppercase tracking-wider text-[var(--pr-text-muted)]">
                 Meteo &amp; Distortozona
-              </span>
+              </h3>
               {activeWeatherId !== 'none' && (
                 <div className="flex items-center gap-1">
                   <span className="font-mono-num text-[10px] font-bold text-[var(--pr-text-muted)]">
@@ -607,9 +607,9 @@ export function BattlefieldQuickEditSheet({
             className={sectionCardClass('terrain')}
           >
             <div className="flex flex-wrap items-center justify-between gap-2">
-              <span className="text-[11px] font-bold uppercase tracking-wider text-[var(--pr-text-muted)]">
+              <h3 className="text-[11px] font-bold uppercase tracking-wider text-[var(--pr-text-muted)]">
                 Campo Attivo (Terrain)
-              </span>
+              </h3>
               {activeBattlefield.terrain !== 'none' && (
                 <div className="flex items-center gap-1">
                   <span className="font-mono-num text-[10px] font-bold text-[var(--pr-accent-emerald-text)]">
@@ -673,9 +673,9 @@ export function BattlefieldQuickEditSheet({
             data-section="tailwind"
             className={sectionCardClass('tailwind')}
           >
-            <div className="text-[11px] font-bold uppercase tracking-wider text-[var(--pr-text-muted)]">
+            <h3 className="text-[11px] font-bold uppercase tracking-wider text-[var(--pr-text-muted)]">
               Ventoincoda (+2 Destrezza)
-            </div>
+            </h3>
             <div className="grid grid-cols-2 gap-1.5">
               {(
                 [
@@ -750,14 +750,14 @@ export function BattlefieldQuickEditSheet({
             data-section="screens"
             className={sectionCardClass('screens')}
           >
-            <div className="text-[11px] font-bold uppercase tracking-wider text-[var(--pr-text-muted)]">
+            <h3 className="text-[11px] font-bold uppercase tracking-wider text-[var(--pr-text-muted)]">
               Barriere (Screens)
-            </div>
-            <div className="space-y-2">
-              <div>
-                <div className="mb-1 text-[10px] font-bold uppercase tracking-wider text-[var(--pr-text-muted)]">
+            </h3>
+            <div className="flex flex-col gap-2">
+              <fieldset className="m-0 min-w-0 border-0 p-0">
+                <legend className="mb-1 p-0 text-[10px] font-bold uppercase tracking-wider text-[var(--pr-text-muted)]">
                   Sul Difensore
-                </div>
+                </legend>
                 <div className="flex flex-wrap gap-1.5">
                   {SCREEN_OPTIONS.map((sc) => {
                     const active = activeBattlefield.defenderScreens.includes(sc);
@@ -780,12 +780,12 @@ export function BattlefieldQuickEditSheet({
                     );
                   })}
                 </div>
-              </div>
+              </fieldset>
 
-              <div>
-                <div className="mb-1 text-[10px] font-bold uppercase tracking-wider text-[var(--pr-text-muted)]">
+              <fieldset className="m-0 min-w-0 border-0 p-0">
+                <legend className="mb-1 p-0 text-[10px] font-bold uppercase tracking-wider text-[var(--pr-text-muted)]">
                   Sull&apos;Attaccante
-                </div>
+                </legend>
                 <div className="flex flex-wrap gap-1.5">
                   {SCREEN_OPTIONS.map((sc) => {
                     const active = activeBattlefield.attackerScreens.includes(sc);
@@ -808,7 +808,7 @@ export function BattlefieldQuickEditSheet({
                     );
                   })}
                 </div>
-              </div>
+              </fieldset>
             </div>
           </div>
 
@@ -820,16 +820,16 @@ export function BattlefieldQuickEditSheet({
             data-section="hazards"
             className={sectionCardClass('hazards')}
           >
-            <div className="text-[11px] font-bold uppercase tracking-wider text-[var(--pr-text-muted)]">
+            <h3 className="text-[11px] font-bold uppercase tracking-wider text-[var(--pr-text-muted)]">
               Trappole d&apos;Ingresso (Hazards)
-            </div>
+            </h3>
 
-            <div className="space-y-2.5">
+            <div className="flex flex-col gap-2.5">
               {/* Lato Attaccante */}
-              <div className="space-y-1.5">
-                <div className="text-[10px] font-bold uppercase tracking-wider text-[var(--pr-text-muted)]">
+              <fieldset className="m-0 min-w-0 space-y-1.5 border-0 p-0">
+                <legend className="p-0 text-[10px] font-bold uppercase tracking-wider text-[var(--pr-text-muted)]">
                   Lato Attaccante
-                </div>
+                </legend>
                 <div className="flex flex-wrap gap-1.5">
                   {HAZARD_OPTIONS.map((hz) => {
                     const active = activeBattlefield.attackerHazards.includes(hz);
@@ -858,41 +858,43 @@ export function BattlefieldQuickEditSheet({
                 >
                   Applica Trappole all&apos;Ingresso dell&apos;Attaccante
                 </button>
-              </div>
+              </fieldset>
 
               {/* Lato Difensore */}
-              <div className="space-y-1.5 border-t border-[var(--pr-border)] pt-2">
-                <div className="text-[10px] font-bold uppercase tracking-wider text-[var(--pr-text-muted)]">
-                  Lato Difensore
-                </div>
-                <div className="flex flex-wrap gap-1.5">
-                  {HAZARD_OPTIONS.map((hz) => {
-                    const active = activeBattlefield.defenderHazards.includes(hz);
-                    return (
-                      <button
-                        key={`sheet-def-hz-${hz}`}
-                        type="button"
-                        aria-pressed={active}
-                        onClick={() => toggleHazard('defender', hz)}
-                        className={`pr-btn-compact rounded-md border px-2 py-1 text-[11px] font-semibold transition-colors ${
-                          active
-                            ? 'border-[var(--pr-accent-gold)] bg-[var(--pr-chip-gold-bg)] text-[var(--pr-accent-gold-text)]'
-                            : 'border-[var(--pr-border-strong)] bg-[var(--pr-surface)] text-[var(--pr-text-muted)] hover:bg-[var(--pr-surface-hover)] hover:text-[var(--pr-text)]'
-                        }`}
-                      >
-                        {getLocalizedHazardLabel(hz, lang)}
-                      </button>
-                    );
-                  })}
-                </div>
-                <button
-                  type="button"
-                  disabled={!canApplyDefenderHazards}
-                  onClick={() => applySideEntryHazards(ctx, 'defender')}
-                  className="w-full rounded-lg border border-[var(--pr-accent-gold)]/45 bg-[var(--pr-chip-gold-bg)] px-2.5 py-1.5 text-[11px] font-semibold text-[var(--pr-accent-gold-text)] hover:bg-[var(--pr-accent-gold)]/25 disabled:opacity-40"
-                >
-                  Applica Trappole all&apos;Ingresso del Difensore
-                </button>
+              <div className="border-t border-[var(--pr-border)] pt-2">
+                <fieldset className="m-0 min-w-0 space-y-1.5 border-0 p-0">
+                  <legend className="p-0 text-[10px] font-bold uppercase tracking-wider text-[var(--pr-text-muted)]">
+                    Lato Difensore
+                  </legend>
+                  <div className="flex flex-wrap gap-1.5">
+                    {HAZARD_OPTIONS.map((hz) => {
+                      const active = activeBattlefield.defenderHazards.includes(hz);
+                      return (
+                        <button
+                          key={`sheet-def-hz-${hz}`}
+                          type="button"
+                          aria-pressed={active}
+                          onClick={() => toggleHazard('defender', hz)}
+                          className={`pr-btn-compact rounded-md border px-2 py-1 text-[11px] font-semibold transition-colors ${
+                            active
+                              ? 'border-[var(--pr-accent-gold)] bg-[var(--pr-chip-gold-bg)] text-[var(--pr-accent-gold-text)]'
+                              : 'border-[var(--pr-border-strong)] bg-[var(--pr-surface)] text-[var(--pr-text-muted)] hover:bg-[var(--pr-surface-hover)] hover:text-[var(--pr-text)]'
+                          }`}
+                        >
+                          {getLocalizedHazardLabel(hz, lang)}
+                        </button>
+                      );
+                    })}
+                  </div>
+                  <button
+                    type="button"
+                    disabled={!canApplyDefenderHazards}
+                    onClick={() => applySideEntryHazards(ctx, 'defender')}
+                    className="w-full rounded-lg border border-[var(--pr-accent-gold)]/45 bg-[var(--pr-chip-gold-bg)] px-2.5 py-1.5 text-[11px] font-semibold text-[var(--pr-accent-gold-text)] hover:bg-[var(--pr-accent-gold)]/25 disabled:opacity-40"
+                  >
+                    Applica Trappole all&apos;Ingresso del Difensore
+                  </button>
+                </fieldset>
               </div>
             </div>
           </div>
@@ -905,9 +907,9 @@ export function BattlefieldQuickEditSheet({
             data-section="environment"
             className={sectionCardClass('environment')}
           >
-            <div className="text-[11px] font-bold uppercase tracking-wider text-[var(--pr-text-muted)]">
+            <h3 className="text-[11px] font-bold uppercase tracking-wider text-[var(--pr-text-muted)]">
               Riparo (Cover) &amp; Sfida Ambientale
-            </div>
+            </h3>
             <div className="space-y-2">
               <label className="block text-[11px] text-[var(--pr-text-muted)]">
                 Riparo Difensore

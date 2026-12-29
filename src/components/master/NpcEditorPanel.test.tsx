@@ -1,4 +1,10 @@
-import { isValidElement, type ReactElement, type ReactNode } from 'react';
+import {
+  act,
+  isValidElement,
+  type ReactElement,
+  type ReactNode,
+} from 'react';
+import { createRoot, type Root } from 'react-dom/client';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
@@ -234,6 +240,257 @@ describe('NpcEditorPanel inline Pokémon picker & notes', () => {
     );
 
     expect(html).toContain('Aggiungi Anteprima Corrente (Pikachu Selvatico)');
+  });
+
+  it('pairs aria-expanded with conditional aria-controls matching the inline Pokemon picker id only while open', () => {
+    class MiniNode {
+      nodeType: number;
+      nodeName: string;
+      parentNode: MiniNode | null = null;
+      childNodes: MiniNode[] = [];
+      ownerDocument: MiniDocument;
+      constructor(nodeType: number, nodeName: string, ownerDocument: MiniDocument) {
+        this.nodeType = nodeType;
+        this.nodeName = nodeName;
+        this.ownerDocument = ownerDocument;
+      }
+      get firstChild(): MiniNode | null {
+        return this.childNodes[0] ?? null;
+      }
+      get lastChild(): MiniNode | null {
+        return this.childNodes[this.childNodes.length - 1] ?? null;
+      }
+      get nextSibling(): MiniNode | null {
+        if (!this.parentNode) return null;
+        const idx = this.parentNode.childNodes.indexOf(this);
+        return idx >= 0 ? (this.parentNode.childNodes[idx + 1] ?? null) : null;
+      }
+      appendChild(child: MiniNode): MiniNode {
+        if (child.parentNode) child.parentNode.removeChild(child);
+        child.parentNode = this;
+        this.childNodes.push(child);
+        return child;
+      }
+      insertBefore(child: MiniNode, before: MiniNode | null): MiniNode {
+        if (!before) return this.appendChild(child);
+        if (child.parentNode) child.parentNode.removeChild(child);
+        const idx = this.childNodes.indexOf(before);
+        child.parentNode = this;
+        if (idx < 0) this.childNodes.push(child);
+        else this.childNodes.splice(idx, 0, child);
+        return child;
+      }
+      removeChild(child: MiniNode): MiniNode {
+        const idx = this.childNodes.indexOf(child);
+        if (idx >= 0) this.childNodes.splice(idx, 1);
+        child.parentNode = null;
+        return child;
+      }
+    }
+    class MiniText extends MiniNode {
+      nodeValue: string;
+      constructor(text: string, ownerDocument: MiniDocument) {
+        super(3, '#text', ownerDocument);
+        this.nodeValue = text;
+      }
+    }
+    class MiniComment extends MiniNode {
+      nodeValue: string;
+      constructor(text: string, ownerDocument: MiniDocument) {
+        super(8, '#comment', ownerDocument);
+        this.nodeValue = text;
+      }
+    }
+    class MiniElement extends MiniNode {
+      tagName: string;
+      namespaceURI = 'http://www.w3.org/1999/xhtml';
+      style: Record<string, string> = {};
+      attributes = new Map<string, string>();
+      value = '';
+      checked = false;
+      disabled = false;
+      type = '';
+      options: MiniElement[] = [];
+      constructor(tagName: string, ownerDocument: MiniDocument) {
+        super(1, tagName.toUpperCase(), ownerDocument);
+        this.tagName = tagName.toUpperCase();
+      }
+      setAttribute(name: string, value: string): void {
+        this.attributes.set(name, String(value));
+      }
+      setAttributeNS(_ns: string | null, name: string, value: string): void {
+        this.attributes.set(name, String(value));
+      }
+      removeAttribute(name: string): void {
+        this.attributes.delete(name);
+      }
+      getAttribute(name: string): string | null {
+        return this.attributes.get(name) ?? null;
+      }
+      addEventListener(): void {}
+      removeEventListener(): void {}
+      focus(): void {}
+      blur(): void {}
+      scrollIntoView(): void {}
+      set textContent(val: string) {
+        this.childNodes = val
+          ? [new MiniText(String(val), this.ownerDocument)]
+          : [];
+      }
+      get textContent(): string {
+        return this.childNodes
+          .map((c) =>
+            c instanceof MiniText
+              ? c.nodeValue
+              : c instanceof MiniElement
+                ? c.textContent
+                : '',
+          )
+          .join('');
+      }
+    }
+    class MiniIFrameElement extends MiniElement {}
+    class MiniDocument extends MiniNode {
+      body: MiniElement;
+      documentElement: MiniElement;
+      defaultView: unknown = null;
+      activeElement: MiniElement | null = null;
+      constructor() {
+        super(9, '#document', null as unknown as MiniDocument);
+        this.ownerDocument = this;
+        this.documentElement = new MiniElement('html', this);
+        this.body = new MiniElement('body', this);
+        this.documentElement.appendChild(this.body);
+      }
+      createElement(tag: string): MiniElement {
+        return new MiniElement(tag, this);
+      }
+      createElementNS(_ns: string, tag: string): MiniElement {
+        return new MiniElement(tag, this);
+      }
+      createTextNode(text: string): MiniText {
+        return new MiniText(text, this);
+      }
+      createComment(text: string): MiniComment {
+        return new MiniComment(text, this);
+      }
+      addEventListener(): void {}
+      removeEventListener(): void {}
+    }
+
+    const g = globalThis as Record<string, unknown>;
+    const prev = {
+      window: g.window,
+      document: g.document,
+      Node: g.Node,
+      Element: g.Element,
+      HTMLElement: g.HTMLElement,
+      HTMLIFrameElement: g.HTMLIFrameElement,
+      IS_REACT_ACT_ENVIRONMENT: g.IS_REACT_ACT_ENVIRONMENT,
+    };
+    const doc = new MiniDocument();
+    const win = {
+      document: doc,
+      addEventListener: () => {},
+      removeEventListener: () => {},
+      navigator: { userAgent: 'vitest' },
+      HTMLIFrameElement: MiniIFrameElement,
+    };
+    doc.defaultView = win;
+    g.window = win;
+    g.document = doc;
+    g.Node = MiniNode;
+    g.Element = MiniElement;
+    g.HTMLElement = MiniElement;
+    g.HTMLIFrameElement = MiniIFrameElement;
+    g.IS_REACT_ACT_ENVIRONMENT = true;
+
+    const findElements = (
+      root: MiniNode,
+      predicate: (el: MiniElement) => boolean,
+    ): MiniElement[] => {
+      const out: MiniElement[] = [];
+      const visit = (node: MiniNode) => {
+        if (node instanceof MiniElement && predicate(node)) out.push(node);
+        for (const child of node.childNodes) visit(child);
+      };
+      visit(root);
+      return out;
+    };
+
+    const container = doc.createElement('div');
+    doc.body.appendChild(container);
+    let root: Root | null = null;
+    try {
+      act(() => {
+        root = createRoot(container as unknown as Element);
+        root.render(<NpcEditorPanel {...makeEditorProps()} />);
+      });
+
+      const toggleBtn = findElements(
+        container,
+        (el) =>
+          el.tagName === 'BUTTON' && el.getAttribute('aria-expanded') !== null,
+      )[0];
+      expect(toggleBtn).toBeDefined();
+      expect(toggleBtn!.getAttribute('aria-expanded')).toBe('true');
+      expect(toggleBtn!.getAttribute('aria-controls')).toBe(
+        'npc-inline-pokemon-adder',
+      );
+      expect(
+        findElements(
+          container,
+          (el) => el.getAttribute('id') === 'npc-inline-pokemon-adder',
+        ),
+      ).toHaveLength(1);
+
+      const propsKey = Object.keys(toggleBtn!).find((k) =>
+        k.startsWith('__reactProps$'),
+      );
+      const getOnClick = () =>
+        ((toggleBtn as unknown as Record<string, Record<string, unknown>>)[
+          propsKey!
+        ]?.onClick as (() => void) | undefined);
+
+      // Collapse: aria-controls must be removed so no dangling ID remains
+      act(() => {
+        getOnClick()?.();
+      });
+      expect(toggleBtn!.getAttribute('aria-expanded')).toBe('false');
+      expect(toggleBtn!.getAttribute('aria-controls')).toBeNull();
+      expect(
+        findElements(
+          container,
+          (el) => el.getAttribute('id') === 'npc-inline-pokemon-adder',
+        ),
+      ).toHaveLength(0);
+
+      // Re-open: aria-controls matches the mounted picker container again
+      act(() => {
+        getOnClick()?.();
+      });
+      expect(toggleBtn!.getAttribute('aria-expanded')).toBe('true');
+      expect(toggleBtn!.getAttribute('aria-controls')).toBe(
+        'npc-inline-pokemon-adder',
+      );
+      expect(
+        findElements(
+          container,
+          (el) => el.getAttribute('id') === 'npc-inline-pokemon-adder',
+        ),
+      ).toHaveLength(1);
+    } finally {
+      act(() => {
+        root?.unmount();
+      });
+      g.window = prev.window;
+      g.document = prev.document;
+      g.Node = prev.Node;
+      g.Element = prev.Element;
+      g.HTMLElement = prev.HTMLElement;
+      g.HTMLIFrameElement = prev.HTMLIFrameElement;
+      g.IS_REACT_ACT_ENVIRONMENT = prev.IS_REACT_ACT_ENVIRONMENT;
+    }
   });
 
   it('generates Corebook v3.0 ITA Pokémon via generateWildPokemon with uncatchable tag and derived HP', () => {

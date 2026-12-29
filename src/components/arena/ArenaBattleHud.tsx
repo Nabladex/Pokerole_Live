@@ -107,6 +107,9 @@ export const ArenaCombatLogSection = memo(function ArenaCombatLogSection({
             type="button"
             onClick={() => setShowCombatLogDrawer((v) => !v)}
             aria-expanded={showCombatLogDrawer}
+            aria-controls={
+              showCombatLogDrawer ? 'arena-combat-log-drawer' : undefined
+            }
             className={`pr-target-min inline-flex items-center gap-1.5 rounded-lg border px-2.5 py-1 text-[11px] font-semibold transition-colors ${
               showCombatLogDrawer
                 ? 'border-[var(--pr-accent-sky)]/60 bg-[var(--pr-chip-sky-bg)] text-[var(--pr-accent-sky-text)]'
@@ -124,7 +127,10 @@ export const ArenaCombatLogSection = memo(function ArenaCombatLogSection({
       </div>
 
       {showCombatLogDrawer && (
-        <div className="mt-3 space-y-2 border-t border-[var(--pr-border)] pt-3">
+        <div
+          id="arena-combat-log-drawer"
+          className="mt-3 space-y-2 border-t border-[var(--pr-border)] pt-3"
+        >
           <div className="flex items-center justify-between">
             <span className="font-display text-[11px] font-bold uppercase tracking-wider text-[var(--pr-text-muted)]">
               {t('masterArena.hud.logFullHeading')}
@@ -667,6 +673,9 @@ export const ArenaBattleHud = memo(function ArenaBattleHud({
               <button
                 type="button"
                 aria-expanded={showInlineAddSlots}
+                aria-controls={
+                  showAddSlotBar ? 'arena-add-slot-bar' : undefined
+                }
                 aria-label={t('masterArena.hud.addSlotAria')}
                 title={t('masterArena.hud.addSlotTitle')}
                 onClick={() => setShowInlineAddSlots((v) => !v)}
@@ -683,7 +692,6 @@ export const ArenaBattleHud = memo(function ArenaBattleHud({
             <button
               type="button"
               aria-haspopup="dialog"
-              aria-expanded={battlefieldSheetOpen}
               aria-label={t('masterArena.hud.editFieldAria')}
               title={t('masterArena.hud.editFieldTitle')}
               onClick={(e) => openBattlefieldSheet(null, e.currentTarget)}
@@ -703,7 +711,10 @@ export const ArenaBattleHud = memo(function ArenaBattleHud({
 
         {/* Compact Add-Slot Bar — open automatically for 2v2 / Orda or via inline + Slot toggle */}
         {showAddSlotBar && (
-          <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[var(--pr-border)] bg-[var(--pr-surface-alt)]/65 px-3 py-2 text-[11px]">
+          <div
+            id="arena-add-slot-bar"
+            className="flex flex-wrap items-center justify-between gap-2 border-b border-[var(--pr-border)] bg-[var(--pr-surface-alt)]/65 px-3 py-2 text-[11px]"
+          >
             <div className="flex flex-wrap items-center gap-1.5">
               {canAddAlly && (
                 <select
@@ -770,7 +781,6 @@ export const ArenaBattleHud = memo(function ArenaBattleHud({
               <button
                 type="button"
                 aria-haspopup="dialog"
-                aria-expanded={battlefieldSheetOpen}
                 title={t('masterArena.hud.weatherTitle')}
                 onClick={(e) =>
                   openBattlefieldSheet('weather', e.currentTarget)
@@ -807,7 +817,6 @@ export const ArenaBattleHud = memo(function ArenaBattleHud({
               <button
                 type="button"
                 aria-haspopup="dialog"
-                aria-expanded={battlefieldSheetOpen}
                 title={t('masterArena.hud.terrainTitle')}
                 onClick={(e) =>
                   openBattlefieldSheet('terrain', e.currentTarget)
@@ -835,7 +844,6 @@ export const ArenaBattleHud = memo(function ArenaBattleHud({
                 key={eff.key}
                 type="button"
                 aria-haspopup="dialog"
-                aria-expanded={battlefieldSheetOpen}
                 title={t('masterArena.hud.editConditionTitle', {
                   label: eff.label,
                 })}
@@ -851,7 +859,6 @@ export const ArenaBattleHud = memo(function ArenaBattleHud({
               <button
                 type="button"
                 aria-haspopup="dialog"
-                aria-expanded={battlefieldSheetOpen}
                 title={t('masterArena.hud.screensTitle')}
                 onClick={(e) =>
                   openBattlefieldSheet('screens', e.currentTarget)
@@ -865,7 +872,6 @@ export const ArenaBattleHud = memo(function ArenaBattleHud({
               <button
                 type="button"
                 aria-haspopup="dialog"
-                aria-expanded={battlefieldSheetOpen}
                 title={t('masterArena.hud.hazardsTitle', {
                   attacker: attackerHazardsCount,
                   defender: defenderHazardsCount,
@@ -882,7 +888,6 @@ export const ArenaBattleHud = memo(function ArenaBattleHud({
               <button
                 type="button"
                 aria-haspopup="dialog"
-                aria-expanded={battlefieldSheetOpen}
                 title={t('masterArena.hud.coverTitle')}
                 onClick={(e) =>
                   openBattlefieldSheet('environment', e.currentTarget)
@@ -899,7 +904,6 @@ export const ArenaBattleHud = memo(function ArenaBattleHud({
               <button
                 type="button"
                 aria-haspopup="dialog"
-                aria-expanded={battlefieldSheetOpen}
                 title={ENV_CHALLENGE_CONFIGS[activeEnvChallenge].effectIt}
                 onClick={(e) =>
                   openBattlefieldSheet('environment', e.currentTarget)
@@ -1045,7 +1049,6 @@ export const ArenaBattleHud = memo(function ArenaBattleHud({
                           name: displayName,
                         })}
                         aria-haspopup="dialog"
-                        aria-expanded={quickEditRefId === slot.refId}
                         className="pr-btn-compact inline-flex shrink-0 items-center gap-1 rounded-md border border-[var(--pr-border-strong)] bg-[var(--pr-surface-alt)] px-2 py-0.5 text-[10px] font-bold text-[var(--pr-text)] transition-colors hover:border-[var(--pr-accent-gold)]/60 hover:bg-[var(--pr-surface-hover)]"
                       >
                         <SlidersHorizontal
@@ -1333,7 +1336,6 @@ export const ArenaBattleHud = memo(function ArenaBattleHud({
                                   name: slotDisplayName,
                                 })}
                                 aria-haspopup="dialog"
-                                aria-expanded={quickEditRefId === slotRefId}
                                 onClick={(e) =>
                                   openQuickEdit(slotRefId, e.currentTarget)
                                 }

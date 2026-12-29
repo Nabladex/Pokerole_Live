@@ -598,6 +598,59 @@ describe('BattlefieldQuickEditSheet', () => {
     expect(html).toContain('Riparo (Cover) &amp; Sfida Ambientale');
   });
 
+  it('exposes six <h3> section headings under <h2> and labels all four mirrored Defender/Attacker toggle groups', () => {
+    const ctx = makeHudCtx();
+    const { container, unmount } = mountMini(
+      createElement(BattlefieldQuickEditSheet, {
+        open: true,
+        onClose: vi.fn(),
+        ctx,
+      }),
+    );
+
+    const h2s = findElements(container, (el) => el.tagName === 'H2');
+    expect(h2s).toHaveLength(1);
+    expect(h2s[0]?.getAttribute('id')).toBe('battlefield-quick-edit-title');
+
+    const h3s = findElements(container, (el) => el.tagName === 'H3');
+    expect(h3s.map((h) => h.textContent.trim())).toEqual([
+      'Meteo & Distortozona',
+      'Campo Attivo (Terrain)',
+      'Ventoincoda (+2 Destrezza)',
+      'Barriere (Screens)',
+      "Trappole d'Ingresso (Hazards)",
+      'Riparo (Cover) & Sfida Ambientale',
+    ]);
+
+    const fieldsets = findElements(
+      container,
+      (el) => el.tagName === 'FIELDSET',
+    );
+    expect(fieldsets).toHaveLength(4);
+    const legends = fieldsets.map(
+      (fs) =>
+        findElements(fs, (el) => el.tagName === 'LEGEND')[0]?.textContent.trim() ??
+        '',
+    );
+    expect(legends).toEqual([
+      'Sul Difensore',
+      "Sull'Attaccante",
+      'Lato Attaccante',
+      'Lato Difensore',
+    ]);
+
+    for (const fs of fieldsets) {
+      const toggleButtons = findElements(
+        fs,
+        (el) =>
+          el.tagName === 'BUTTON' && el.getAttribute('aria-pressed') !== null,
+      );
+      expect(toggleButtons.length).toBeGreaterThanOrEqual(3);
+    }
+
+    unmount();
+  });
+
   it('invokes applyWeatherChangeUnified, handleToggleTrickRoom, and patchBattlefield for Terrain, Tailwind, Screens, Hazards, Cover, and EnvChallenge', () => {
     const patchBattlefield = vi.fn();
     const applyWeatherChangeUnified = vi.fn();
@@ -859,6 +912,87 @@ describe('ArenaBattleHud interactive condition bar', () => {
     )[0];
     expect(hazardsSection).toBeDefined();
     expect(hazardsSection.getAttribute('class') ?? '').toContain('ring-2');
+
+    unmount();
+  });
+
+  it('exposes aria-haspopup="dialog" without aria-expanded on all eight battlefield dialog triggers and wires conditional aria-controls on + Slot', () => {
+    const ctx = makeHudCtx({
+      battlefield: {
+        terrain: 'electric',
+        terrainRoundsLeft: 4,
+        attackerHazards: ['stealth-rock'],
+        defenderHazards: ['spikes'],
+        attackerScreens: ['reflect'],
+        defenderCover: 'half',
+        envChallenge: 'minefield',
+      },
+      ctx: {
+        activeWeather: 'rain',
+        trickRoomActive: true,
+      },
+    });
+
+    const { container, unmount } = mountMini(
+      createElement(ArenaBattleHud, { ctx, hideCombatLog: true }),
+    );
+
+    const buttons = findElements(container, (el) => el.tagName === 'BUTTON');
+    const battlefieldTriggers = [
+      buttons.find(
+        (b) => b.getAttribute('aria-label') === 'Modifica condizioni del campo',
+      ),
+      buttons.find((b) => b.textContent.includes('Meteo: Pioggia')),
+      buttons.find((b) => b.textContent.includes('Campo: Campo Elettrico')),
+      buttons.find((b) => b.textContent.includes('Distortozona')),
+      buttons.find((b) => b.textContent.includes('Barriere: 1')),
+      buttons.find((b) => b.textContent.includes('Trappole: 2')),
+      buttons.find((b) => b.textContent.includes('Riparo:')),
+      buttons.find((b) => b.textContent.includes('Sfida:')),
+    ];
+    expect(battlefieldTriggers).toHaveLength(8);
+    for (const btn of battlefieldTriggers) {
+      expect(btn).toBeDefined();
+      expect(btn!.getAttribute('aria-haspopup')).toBe('dialog');
+      expect(btn!.getAttribute('aria-expanded')).toBeNull();
+    }
+
+    // Opening the sheet must not add aria-expanded to any dialog trigger
+    act(() => clickElement(battlefieldTriggers[0]!));
+    const allDialogTriggersAfterOpen = findElements(
+      container,
+      (el) =>
+        el.tagName === 'BUTTON' && el.getAttribute('aria-haspopup') === 'dialog',
+    );
+    expect(allDialogTriggersAfterOpen.length).toBeGreaterThanOrEqual(8);
+    for (const btn of allDialogTriggersAfterOpen) {
+      expect(btn.getAttribute('aria-expanded')).toBeNull();
+    }
+
+    // Inline + Slot disclosure omits aria-controls when collapsed and matches panel id when open
+    const addSlotBtn = buttons.find(
+      (b) => b.getAttribute('aria-label') === 'Aggiungi Slot allo schieramento',
+    );
+    expect(addSlotBtn).toBeDefined();
+    expect(addSlotBtn!.getAttribute('aria-expanded')).toBe('false');
+    expect(addSlotBtn!.getAttribute('aria-controls')).toBeNull();
+    expect(
+      findElements(container, (el) => el.getAttribute('id') === 'arena-add-slot-bar'),
+    ).toHaveLength(0);
+
+    act(() => clickElement(addSlotBtn!));
+    expect(addSlotBtn!.getAttribute('aria-expanded')).toBe('true');
+    expect(addSlotBtn!.getAttribute('aria-controls')).toBe('arena-add-slot-bar');
+    expect(
+      findElements(container, (el) => el.getAttribute('id') === 'arena-add-slot-bar'),
+    ).toHaveLength(1);
+
+    act(() => clickElement(addSlotBtn!));
+    expect(addSlotBtn!.getAttribute('aria-expanded')).toBe('false');
+    expect(addSlotBtn!.getAttribute('aria-controls')).toBeNull();
+    expect(
+      findElements(container, (el) => el.getAttribute('id') === 'arena-add-slot-bar'),
+    ).toHaveLength(0);
 
     unmount();
   });

@@ -90,6 +90,19 @@ interface InaccessibleFileInputViolation {
   snippet: string;
 }
 
+interface DialogTriggerExpandedViolation {
+  file: string;
+  line: number;
+  tag: string;
+  snippet: string;
+}
+
+interface DisclosureMissingControlsViolation {
+  file: string;
+  line: number;
+  snippet: string;
+}
+
 const PROHIBITED_ROLE_VALUES = new Set(['', 'generic', 'none', 'presentation']);
 
 /**
@@ -1533,6 +1546,132 @@ function findInaccessibleFileInputViolations(
   return violations;
 }
 
+/**
+ * Scans JSX source text for modal dialog triggers that combine `aria-haspopup="dialog"`
+ * with `aria-expanded` (WCAG 2.2 SC 4.1.2 / G108). Modal dialog triggers open a separate
+ * modal layer rather than expanding an inline region, so `aria-expanded` causes inaccurate
+ * screen reader state announcements.
+ */
+function findDialogTriggerWithExpandedViolations(
+  source: string,
+  filePath: string,
+): DialogTriggerExpandedViolation[] {
+  const cleaned = stripCommentsPreservingLines(source);
+  const violations: DialogTriggerExpandedViolation[] = [];
+  const tagStartRe = /<([A-Za-z][A-Za-z0-9._-]*)(?=[\s/>])/g;
+
+  let match: RegExpExecArray | null;
+  while ((match = tagStartRe.exec(cleaned)) !== null) {
+    const tag = match[1] ?? '';
+    const startIdx = match.index;
+    const endIdx = findJsxOpeningTagEnd(cleaned, startIdx + tag.length + 1);
+    if (endIdx === -1) break;
+
+    const openTag = cleaned.slice(startIdx, endIdx + 1);
+    const hasPopup = extractJsxAttributeValue(openTag, 'aria-haspopup');
+    const hasExpanded = extractJsxAttributeValue(openTag, 'aria-expanded');
+    if (
+      hasPopup &&
+      hasPopup.value.trim().replace(/^['"`]|['"`]$/g, '') === 'dialog' &&
+      hasExpanded
+    ) {
+      const line = cleaned.slice(0, startIdx).split('\n').length;
+      violations.push({
+        file: filePath,
+        line,
+        tag,
+        snippet: openTag.replace(/\s+/g, ' ').slice(0, 140),
+      });
+    }
+
+    tagStartRe.lastIndex = endIdx + 1;
+  }
+
+  return violations;
+}
+
+const POPUP_TRIGGER_HASPOPUP_VALUES = new Set([
+  'dialog',
+  'menu',
+  'listbox',
+  'tree',
+  'grid',
+]);
+
+/**
+ * Scans JSX source text for `<button>` inline disclosure triggers that set `aria-expanded`
+ * without a corresponding `aria-controls` attribute (WCAG 2.2 SC 4.1.2).
+ * Popup triggers (`aria-haspopup="menu"|"listbox"|"tree"|"grid"|"dialog"`) are excluded
+ * here (`aria-haspopup="dialog"` + `aria-expanded` is enforced separately).
+ */
+function findDisclosureMissingAriaControlsViolations(
+  source: string,
+  filePath: string,
+): DisclosureMissingControlsViolation[] {
+  const cleaned = stripCommentsPreservingLines(source);
+  const violations: DisclosureMissingControlsViolation[] = [];
+
+  let i = 0;
+  while (i < cleaned.length) {
+    const ltIdx = cleaned.indexOf('<button', i);
+    if (ltIdx === -1) break;
+    const afterTag = cleaned[ltIdx + 7] ?? '';
+    if (!/[\s/>]/.test(afterTag)) {
+      i = ltIdx + 7;
+      continue;
+    }
+
+    const endIdx = findJsxOpeningTagEnd(cleaned, ltIdx + 7);
+    if (endIdx === -1) break;
+
+    const openTag = cleaned.slice(ltIdx, endIdx + 1);
+    const hasExpanded = extractJsxAttributeValue(openTag, 'aria-expanded');
+    if (hasExpanded) {
+      const hasPopup = extractJsxAttributeValue(openTag, 'aria-haspopup');
+      const popupKind = hasPopup
+        ? hasPopup.value.trim().replace(/^['"`]|['"`]$/g, '')
+        : '';
+      const hasControls = extractJsxAttributeValue(openTag, 'aria-controls');
+      if (!POPUP_TRIGGER_HASPOPUP_VALUES.has(popupKind) && !hasControls) {
+        const line = cleaned.slice(0, ltIdx).split('\n').length;
+        violations.push({
+          file: filePath,
+          line,
+          snippet: openTag.replace(/\s+/g, ' ').slice(0, 140),
+        });
+      }
+    }
+
+    i = endIdx + 1;
+  }
+
+  return violations;
+}
+
+/**
+ * Per-file ratchet for pre-existing inline disclosures outside the current batch that
+ * have not yet wired `aria-controls`. Any file not listed here (including all newly
+ * added or remediated components) must have 0 violations.
+ */
+const LEGACY_DISCLOSURE_MISSING_CONTROLS_CAP: Readonly<Record<string, number>> =
+  {
+    'src/components/MasterPlayerInspectorDialog.tsx': 1,
+    'src/components/MasterTab.tsx': 5,
+    'src/components/PlayerArenaView.tsx': 5,
+    'src/components/ShopBagDialog.tsx': 2,
+    'src/components/TeamTab.tsx': 1,
+    'src/components/arena/MasterFightTab.tsx': 1,
+    'src/components/master/PlayersRewardsPanel.tsx': 1,
+    'src/components/master/SceneClockPanel.tsx': 1,
+    'src/components/master/SceneExtendedPanel.tsx': 1,
+    'src/components/playerArena/BattlefieldHud.tsx': 1,
+    'src/components/team/EditorIdentitySection.tsx': 1,
+    'src/components/team/EditorMovesSection.tsx': 1,
+    'src/components/team/EditorProgressionSection.tsx': 1,
+    'src/components/team/EditorStatsSection.tsx': 1,
+    'src/components/team/EggsDaycareSubTab.tsx': 1,
+  };
+
 describe('Static JSX ARIA guardrail (WCAG 2.2 SC 4.1.2 / ARIA 1.2)', () => {
   it('flags unroled <span> and <div> elements with aria-label or aria-labelledby', () => {
     const fixture = `
@@ -2448,6 +2587,149 @@ describe('Static JSX file input accessibility guardrail (WCAG 2.2 SC 2.1.1 / SC 
       allViolations,
       allViolations
         .map((v) => `${v.file}:${v.line} [${v.rule}] -> ${v.snippet}`)
+        .join('\n'),
+    ).toEqual([]);
+  });
+});
+
+describe('Static JSX modal dialog trigger & inline disclosure guardrail (WCAG 2.2 SC 4.1.2)', () => {
+  it('flags modal triggers that combine aria-haspopup="dialog" with aria-expanded', () => {
+    const fixture = `
+      export function BadDialogTriggers({ open }: { open: boolean }) {
+        return (
+          <div>
+            <button type="button" aria-haspopup="dialog" aria-expanded={open}>
+              Modifica campo
+            </button>
+            <button type="button" aria-haspopup={'dialog'} aria-expanded={false}>
+              Altro dialog
+            </button>
+          </div>
+        );
+      }
+    `;
+
+    const violations = findDialogTriggerWithExpandedViolations(
+      fixture,
+      'src/components/BadDialogTriggers.tsx',
+    );
+    expect(violations).toHaveLength(2);
+    expect(violations[0]?.tag).toBe('button');
+  });
+
+  it('permits modal triggers with aria-haspopup="dialog" and without aria-expanded', () => {
+    const fixture = `
+      export function GoodDialogTriggers({ menuOpen }: { menuOpen: boolean }) {
+        return (
+          <div>
+            <button type="button" aria-haspopup="dialog">
+              Modifica campo
+            </button>
+            <button type="button" aria-haspopup="menu" aria-expanded={menuOpen}>
+              Menu
+            </button>
+          </div>
+        );
+      }
+    `;
+
+    expect(
+      findDialogTriggerWithExpandedViolations(
+        fixture,
+        'src/components/GoodDialogTriggers.tsx',
+      ),
+    ).toEqual([]);
+  });
+
+  it('ensures no production .tsx file under src/ combines aria-haspopup="dialog" with aria-expanded', () => {
+    const allViolations: DialogTriggerExpandedViolation[] = [];
+    for (const [relativePath, source] of Object.entries(tsxSources)) {
+      if (relativePath.endsWith('.test.tsx')) continue;
+      const normalizedPath = relativePath.replace(/^\.\.\//, 'src/');
+      allViolations.push(
+        ...findDialogTriggerWithExpandedViolations(source, normalizedPath),
+      );
+    }
+
+    expect(
+      allViolations,
+      allViolations
+        .map((v) => `${v.file}:${v.line} <${v.tag}> -> ${v.snippet}`)
+        .join('\n'),
+    ).toEqual([]);
+  });
+
+  it('flags inline disclosure buttons that set aria-expanded without aria-controls', () => {
+    const fixture = `
+      export function BadDisclosures({ open }: { open: boolean }) {
+        return (
+          <div>
+            <button type="button" aria-expanded={open}>
+              Mostra dettagli
+            </button>
+            <button type="button" aria-expanded={open ? true : false}>
+              Sostituisci mossa
+            </button>
+          </div>
+        );
+      }
+    `;
+
+    const violations = findDisclosureMissingAriaControlsViolations(
+      fixture,
+      'src/components/BadDisclosures.tsx',
+    );
+    expect(violations).toHaveLength(2);
+  });
+
+  it('permits inline disclosure buttons that pair aria-expanded with conditional aria-controls', () => {
+    const fixture = `
+      export function GoodDisclosures({ open }: { open: boolean }) {
+        return (
+          <div>
+            <button
+              type="button"
+              aria-expanded={open}
+              aria-controls={open ? 'details-panel' : undefined}
+            >
+              Mostra dettagli
+            </button>
+            <button type="button" aria-haspopup="menu" aria-expanded={open}>
+              Azioni
+            </button>
+          </div>
+        );
+      }
+    `;
+
+    expect(
+      findDisclosureMissingAriaControlsViolations(
+        fixture,
+        'src/components/GoodDisclosures.tsx',
+      ),
+    ).toEqual([]);
+  });
+
+  it('ensures no new or remediated production .tsx file under src/ sets aria-expanded on an inline disclosure without aria-controls', () => {
+    const unallowedViolations: DisclosureMissingControlsViolation[] = [];
+    for (const [relativePath, source] of Object.entries(tsxSources)) {
+      if (relativePath.endsWith('.test.tsx')) continue;
+      const normalizedPath = relativePath.replace(/^\.\.\//, 'src/');
+      const violations = findDisclosureMissingAriaControlsViolations(
+        source,
+        normalizedPath,
+      );
+      const allowedCap =
+        LEGACY_DISCLOSURE_MISSING_CONTROLS_CAP[normalizedPath] ?? 0;
+      if (violations.length > allowedCap) {
+        unallowedViolations.push(...violations.slice(allowedCap));
+      }
+    }
+
+    expect(
+      unallowedViolations,
+      unallowedViolations
+        .map((v) => `${v.file}:${v.line} -> ${v.snippet}`)
         .join('\n'),
     ).toEqual([]);
   });
