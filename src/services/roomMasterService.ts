@@ -41,7 +41,10 @@ import {
 } from './roomHelpers/normalize';
 import { formatLocalizedTime } from '../i18n/locale';
 import {
+  areStringArraysEqual,
   isSafeRecordKey,
+  mergeRoomPlayerIds,
+  sanitizeRoomPlayerIds,
 } from './roomHelpers/shared';
 import { resolveBattleSides } from '../engine/multiBattle';
 import type {
@@ -280,7 +283,6 @@ import {
   assertRoomDocumentWithinLimit,
   assertRoomImagesWithinLimit,
   extractSubcollectionPlayerEntry,
-  fetchRoomSubcollectionPlayerIds,
   formatFirestoreError,
   getExpectedMasterAuthUid,
   getRoomIntentDocRef,
@@ -296,6 +298,7 @@ import {
   loadRoomTransactionReads,
   normalizeAuthUid,
   normalizeSafeRoomIntentId,
+  prefetchRoomSubcollectionPlayerIds,
   type HydratedRoomTransactionContext,
   type RoomIntentApplyResult,
   type RoomIntentDocument,
@@ -673,10 +676,12 @@ const PLAYER_FIELD_KEY_RE = /^players\.([^.]+)(?:\.(.+))?$/;
  * Partiziona una mappa di aggiornamenti Firestore prodotta dai `roomHelpers`:
  * - i campi `players.<pid>.*` per giocatori presenti in `/players/{pid}` vengono
  *   instradati sul documento subcollection `/rooms/{code}/players/{pid}`;
- * - tutti i campi non-giocatore (e i giocatori legacy presenti solo sul root)
- *   vengono applicati al documento radice `/rooms/{code}`.
+ * - i campi `players.<pid>.*` vengono applicati al documento radice `/rooms/{code}`
+ *   SOLO se `pid` esiste già in `ctx.rawRoomDoc.players` (giocatori legacy o host);
+ * - se `pid` non è stato idratato né esiste sul root, fallisce immediatamente per
+ *   impedire la scrittura accidentale di giocatori subcollection sul documento radice.
  */
-function applyRoomTransactionUpdate(
+export function applyRoomTransactionUpdate(
   tx: Transaction,
   roomRef: DocumentReference<DocumentData>,
   fields: Record<string, unknown>,
@@ -705,6 +710,15 @@ function applyRoomTransactionUpdate(
           subcollectionSets.set(pid, value as Record<string, unknown>);
         }
         continue;
+      }
+      const existsInRootPlayers = Object.prototype.hasOwnProperty.call(
+        ctx.rawRoomDoc.players ?? {},
+        pid,
+      );
+      if (!existsInRootPlayers) {
+        throw new Error(
+          `Impossibile scrivere il campo "${key}": il giocatore "${pid}" non è stato idratato nella transazione stanza.`,
+        );
       }
     }
     rootFields[key] = value;
@@ -758,16 +772,19 @@ export async function createLiveRoom(params: {
       }
       const now = Date.now();
       const patchId = generatePatchId();
-      const freshDoc = buildFreshRoomDocument({
-        roomCode: candidate,
-        hostId: params.hostId,
-        ...(authUid ? { masterUid: authUid } : {}),
-        trainerName: cleanName,
-        trainerRank: params.trainerRank,
-        defenseMode: params.defenseMode,
-        patchId,
-        now,
-      });
+      const freshDoc: RoomDocument = {
+        ...buildFreshRoomDocument({
+          roomCode: candidate,
+          hostId: params.hostId,
+          ...(authUid ? { masterUid: authUid } : {}),
+          trainerName: cleanName,
+          trainerRank: params.trainerRank,
+          defenseMode: params.defenseMode,
+          patchId,
+          now,
+        }),
+        playerIds: sanitizeRoomPlayerIds([params.hostId]),
+      };
       const hostPlayerRef = getRoomPlayerDocRef(candidate, params.hostId);
       const hostEntry = freshDoc.players[params.hostId];
       tx.set(ref, stripUndefined(freshDoc));
@@ -909,7 +926,31 @@ export async function migrateLegacyRoomPlayersToSubcollection(
   );
   await Promise.all(Array.from({ length: workerCount }, () => worker()));
 
-  return results.filter((id): id is string => id !== null);
+  const migratedIds = results.filter((id): id is string => id !== null);
+  if (migratedIds.length > 0) {
+    const roomRef = getRoomDocRef(code);
+    await runTransaction(getFirebaseDb(), async (tx) => {
+      const roomSnap = await tx.get(roomRef);
+      if (!roomSnap.exists()) return;
+      const rawData = roomSnap.data() as RoomDocument | undefined;
+      const currentIds = sanitizeRoomPlayerIds(rawData?.playerIds);
+      const nextIds = mergeRoomPlayerIds(currentIds, [
+        ...existingSubcollectionIds,
+        ...migratedIds,
+      ]);
+      if (
+        !Array.isArray(rawData?.playerIds) ||
+        !areStringArraysEqual(currentIds, nextIds)
+      ) {
+        tx.update(roomRef, {
+          playerIds: nextIds,
+          updatedAt: Date.now(),
+        });
+      }
+    });
+  }
+
+  return migratedIds;
 }
 
 
@@ -960,9 +1001,9 @@ async function runRoomTransaction<T, M = T>(
   const needsAllPlayers = Boolean(
     hydration?.allPlayers || options?.txValidation?.allPlayers,
   );
-  const prefetchedPlayerIds = needsAllPlayers
-    ? await fetchRoomSubcollectionPlayerIds(code)
-    : [];
+  const prefetchedPlayers = needsAllPlayers
+    ? await prefetchRoomSubcollectionPlayerIds(code)
+    : { playerIds: [] as string[], error: null as unknown | null };
   const upfrontPlayerIds: string[] = [];
   if (hydration?.playerIds?.length) {
     upfrontPlayerIds.push(...hydration.playerIds);
@@ -973,8 +1014,8 @@ async function runRoomTransaction<T, M = T>(
   if (options?.txValidation?.playerIds?.length) {
     upfrontPlayerIds.push(...options.txValidation.playerIds);
   }
-  if (needsAllPlayers && prefetchedPlayerIds.length > 0) {
-    upfrontPlayerIds.push(...prefetchedPlayerIds);
+  if (needsAllPlayers && prefetchedPlayers.playerIds.length > 0) {
+    upfrontPlayerIds.push(...prefetchedPlayers.playerIds);
   }
   return runTransaction(getFirebaseDb(), async (tx) => {
     const loaded = await loadRoomTransactionReads({
@@ -984,6 +1025,7 @@ async function runRoomTransaction<T, M = T>(
       intentGuard: options?.intentGuard,
       playerIds: upfrontPlayerIds,
       hydrateAllPlayers: needsAllPlayers,
+      prefetchError: prefetchedPlayers.error,
       resolveAdditionalPlayerIds: hydration?.resolvePlayerIds,
     });
     if (!loaded.exists) return onMissing();
@@ -1466,6 +1508,9 @@ export async function grantRoomGroupRewardTransaction(
   targetPlayerIds: string[],
   reward: GroupRewardPayload,
 ): Promise<{ affectedCount: number; affectedNames: string[] }> {
+  const safeTargetPlayerIds = targetPlayerIds.filter((pid) =>
+    isSafeSubcollectionPlayerId(pid),
+  );
   return runRoomTransaction(
     roomCode,
     () => ({ affectedCount: 0, affectedNames: [] }),
@@ -1473,7 +1518,7 @@ export async function grantRoomGroupRewardTransaction(
       const now = Date.now();
       const res = applyGroupRewardInRoomDoc(
         roomDoc,
-        targetPlayerIds,
+        safeTargetPlayerIds,
         reward,
         generatePatchId,
         now,
@@ -1491,7 +1536,7 @@ export async function grantRoomGroupRewardTransaction(
       };
     },
     undefined,
-    { playerIds: targetPlayerIds },
+    { playerIds: safeTargetPlayerIds },
   );
 }
 
@@ -3919,15 +3964,15 @@ export async function mutateRoomMapStateTransaction(
   const secretsRef = getRoomMapSecretsDocRef(code);
   const publicOnly = Boolean(options?.publicOnly);
   const needsAllPlayers = Boolean(options?.txValidation?.allPlayers);
-  const prefetchedPlayerIds = needsAllPlayers
-    ? await fetchRoomSubcollectionPlayerIds(code)
-    : [];
+  const prefetchedPlayers = needsAllPlayers
+    ? await prefetchRoomSubcollectionPlayerIds(code)
+    : { playerIds: [] as string[], error: null as unknown | null };
   const upfrontPlayerIds: string[] = [];
   if (options?.txValidation?.playerIds?.length) {
     upfrontPlayerIds.push(...options.txValidation.playerIds);
   }
-  if (needsAllPlayers && prefetchedPlayerIds.length > 0) {
-    upfrontPlayerIds.push(...prefetchedPlayerIds);
+  if (needsAllPlayers && prefetchedPlayers.playerIds.length > 0) {
+    upfrontPlayerIds.push(...prefetchedPlayers.playerIds);
   }
 
   return runTransaction(getFirebaseDb(), async (tx) => {
@@ -3940,6 +3985,7 @@ export async function mutateRoomMapStateTransaction(
       secretsRef,
       playerIds: upfrontPlayerIds,
       hydrateAllPlayers: needsAllPlayers,
+      prefetchError: prefetchedPlayers.error,
     });
     if (!loaded.exists) return null;
 
@@ -4095,9 +4141,9 @@ export async function patchRoomMapTokenWithSheetTransaction(
   const isBarePokemonRef =
     sheetMutation.kind === 'pokemon' &&
     isBareUnprefixedRefId(sheetMutation.refId);
-  const prefetchedPlayerIds = isBarePokemonRef
-    ? await fetchRoomSubcollectionPlayerIds(code)
-    : [];
+  const prefetchedPlayers = isBarePokemonRef
+    ? await prefetchRoomSubcollectionPlayerIds(code)
+    : { playerIds: [] as string[], error: null as unknown | null };
   const upfrontPlayerIds: string[] = [];
   let hydrateAllPlayers = false;
   if (sheetMutation.kind === 'pokemon') {
@@ -4105,7 +4151,7 @@ export async function patchRoomMapTokenWithSheetTransaction(
     if (ownerId) {
       upfrontPlayerIds.push(ownerId);
     } else if (isBarePokemonRef) {
-      upfrontPlayerIds.push(...prefetchedPlayerIds);
+      upfrontPlayerIds.push(...prefetchedPlayers.playerIds);
       hydrateAllPlayers = true;
     }
   } else if (sheetMutation.kind === 'player_trainer') {
@@ -4122,6 +4168,7 @@ export async function patchRoomMapTokenWithSheetTransaction(
       secretsRef,
       playerIds: upfrontPlayerIds,
       hydrateAllPlayers,
+      prefetchError: prefetchedPlayers.error,
     });
     if (!loaded.exists) {
       return {
@@ -4628,10 +4675,11 @@ export async function restoreRoomFromSnapshotTransaction(
       }
     }
 
-    const [existingSubPlayerIds, pendingIntentIds] = await Promise.all([
-      fetchRoomSubcollectionPlayerIds(code),
+    const [prefetchedSubPlayers, pendingIntentIds] = await Promise.all([
+      prefetchRoomSubcollectionPlayerIds(code),
       fetchRoomPendingIntentIds(code),
     ]);
+    const existingSubPlayerIds = prefetchedSubPlayers.playerIds;
 
     const txInternal = await runTransaction(
       getFirebaseDb(),
@@ -4647,6 +4695,8 @@ export async function restoreRoomFromSnapshotTransaction(
           code,
           roomRef: ref,
           playerIds: existingSubPlayerIds,
+          hydrateAllPlayers: true,
+          prefetchError: prefetchedSubPlayers.error,
         });
         if (!loaded.exists) {
           return {
@@ -4671,9 +4721,32 @@ export async function restoreRoomFromSnapshotTransaction(
           merged.mapState !== undefined
             ? splitMapStateForPersistence(merged.mapState, now)
             : null;
+        const subPlayerEntriesToWrite: Array<[string, RoomPlayerEntry]> = [];
+        const writtenSubPlayerIds = new Set<string>();
+        for (const [pid, restoredEntry] of Object.entries(merged.players)) {
+          if (!isSafeSubcollectionPlayerId(pid)) continue;
+          const isHost = pid === merged.hostId;
+          const hasLiveAuthUid =
+            typeof restoredEntry.authUid === 'string' &&
+            restoredEntry.authUid.trim().length > 0;
+          if (!isHost && !hasLiveAuthUid) {
+            // Snapshot-only / unbound player: rimane solo sul documento radice finché non effettua joinRoom
+            continue;
+          }
+          writtenSubPlayerIds.add(pid);
+          subPlayerEntriesToWrite.push([pid, restoredEntry]);
+        }
+        const restoredPlayerIds = sanitizeRoomPlayerIds(writtenSubPlayerIds);
         const publicMerged: RoomDocument = splitResult
-          ? { ...merged, mapState: splitResult.publicMapState }
-          : merged;
+          ? {
+              ...merged,
+              playerIds: restoredPlayerIds,
+              mapState: splitResult.publicMapState,
+            }
+          : {
+              ...merged,
+              playerIds: restoredPlayerIds,
+            };
         const strippedMerged = stripUndefined(publicMerged);
         const projectedBytes = estimateSerializedDocumentBytes(strippedMerged);
         if (projectedBytes > MAX_ROOM_DOCUMENT_BYTES) {
@@ -4724,19 +4797,8 @@ export async function restoreRoomFromSnapshotTransaction(
           tx.set(secretsRef, stripUndefined(splitResult.secrets));
           transactionWriteCount += 1;
         }
-        const writtenSubPlayerIds = new Set<string>();
         if (typeof tx.set === 'function') {
-          for (const [pid, restoredEntry] of Object.entries(merged.players)) {
-            if (!isSafeSubcollectionPlayerId(pid)) continue;
-            const isHost = pid === merged.hostId;
-            const hasLiveAuthUid =
-              typeof restoredEntry.authUid === 'string' &&
-              restoredEntry.authUid.trim().length > 0;
-            if (!isHost && !hasLiveAuthUid) {
-              // Snapshot-only / unbound player: rimane solo sul documento radice finché non effettua joinRoom
-              continue;
-            }
-            writtenSubPlayerIds.add(pid);
+          for (const [pid, restoredEntry] of subPlayerEntriesToWrite) {
             tx.set(getRoomPlayerDocRef(code, pid), stripUndefined(restoredEntry));
             transactionWriteCount += 1;
           }
@@ -4744,7 +4806,12 @@ export async function restoreRoomFromSnapshotTransaction(
         const deletedIntentIds: string[] = [];
         const overflowIntentIds: string[] = [];
         if (typeof tx.delete === 'function') {
-          for (const existingPid of new Set(existingSubPlayerIds)) {
+          const staleSubPlayerCandidates = new Set<string>([
+            ...existingSubPlayerIds,
+            ...loaded.ctx.subcollectionPlayerIds,
+            ...sanitizeRoomPlayerIds(loaded.ctx.rawRoomDoc.playerIds),
+          ]);
+          for (const existingPid of staleSubPlayerCandidates) {
             if (!writtenSubPlayerIds.has(existingPid)) {
               tx.delete(getRoomPlayerDocRef(code, existingPid));
               transactionWriteCount += 1;
@@ -5107,7 +5174,8 @@ export async function bindRoomPlayerSeatTransaction(
 
   const code = normalizeRoomCode(roomCode);
   const ref = getRoomDocRef(code);
-  const prefetchedSubPlayerIds = await fetchRoomSubcollectionPlayerIds(code);
+  const prefetchedSubPlayers = await prefetchRoomSubcollectionPlayerIds(code);
+  const prefetchedSubPlayerIds = prefetchedSubPlayers.playerIds;
 
   return runTransaction(getFirebaseDb(), async (tx) => {
     const loaded = await loadRoomTransactionReads({
@@ -5117,6 +5185,7 @@ export async function bindRoomPlayerSeatTransaction(
       intentGuard: options?.txOptions?.intentGuard,
       playerIds: [normalizedTargetPlayerId, ...prefetchedSubPlayerIds],
       hydrateAllPlayers: true,
+      prefetchError: prefetchedSubPlayers.error,
     });
     if (!loaded.exists) {
       return {
@@ -5187,13 +5256,29 @@ export async function bindRoomPlayerSeatTransaction(
       rawRoomDoc.players ?? {},
       normalizedTargetPlayerId,
     );
-    if (existsInRoot) {
-      tx.update(ref, {
-        [`players.${normalizedTargetPlayerId}.authUid`]: normalizedTargetUid,
-        [`players.${normalizedTargetPlayerId}.updatedAt`]: now,
-        [`players.${normalizedTargetPlayerId}.lastPatchId`]: patchId,
-        updatedAt: now,
-      });
+    const currentPlayerIds = sanitizeRoomPlayerIds(rawRoomDoc.playerIds);
+    const nextPlayerIds = mergeRoomPlayerIds(currentPlayerIds, [
+      ...hydrated.subcollectionPlayerIds,
+      normalizedTargetPlayerId,
+    ]);
+    const needsPlayerIdsUpdate =
+      !Array.isArray(rawRoomDoc.playerIds) ||
+      !areStringArraysEqual(currentPlayerIds, nextPlayerIds);
+    if (existsInRoot || needsPlayerIdsUpdate) {
+      tx.update(
+        ref,
+        stripUndefined({
+          ...(existsInRoot
+            ? {
+                [`players.${normalizedTargetPlayerId}.authUid`]: normalizedTargetUid,
+                [`players.${normalizedTargetPlayerId}.updatedAt`]: now,
+                [`players.${normalizedTargetPlayerId}.lastPatchId`]: patchId,
+              }
+            : {}),
+          ...(needsPlayerIdsUpdate ? { playerIds: nextPlayerIds } : {}),
+          updatedAt: now,
+        }),
+      );
     }
     if (hydrated.subcollectionPlayerIds.has(normalizedTargetPlayerId)) {
       tx.update(

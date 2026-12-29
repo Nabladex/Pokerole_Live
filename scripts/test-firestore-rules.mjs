@@ -19,6 +19,7 @@ import {
   doc,
   getDoc,
   getDocs,
+  runTransaction,
   setDoc,
   updateDoc,
 } from 'firebase/firestore';
@@ -2557,6 +2558,152 @@ test('Master player subcollection create/update enforces validPlayerSchemaBounds
     updateDoc(doc(p1Db, 'rooms', ROOM_CODE, 'players', 'player-1'), {
       trainerName: 'Ash Post-Master-Cap',
       updatedAt: 5000,
+    }),
+  );
+});
+
+test('non-master can atomically append ONLY their own valid playerId to root playerIds alongside updatedAt, and cannot delete, replace, duplicate, exceed cap, or mutate other root fields', async () => {
+  const masterDb = testEnv.authenticatedContext(MASTER_UID).firestore();
+  const masterRoomRef = doc(masterDb, 'rooms', ROOM_CODE);
+
+  // Seed initial playerIds index as Master
+  await assertSucceeds(
+    updateDoc(masterRoomRef, {
+      playerIds: ['master-host', 'player-1', 'player-2'],
+      updatedAt: 2000,
+    }),
+  );
+
+  // 1. New player atomically creates /players/plr_{uid} AND appends plr_{uid} to root playerIds
+  const p3Uid = 'uid-player-3';
+  const p3Id = `plr_${p3Uid}`;
+  const p3Db = testEnv.authenticatedContext(p3Uid).firestore();
+  await assertSucceeds(
+    runTransaction(p3Db, async (tx) => {
+      const roomRef = doc(p3Db, 'rooms', ROOM_CODE);
+      const snap = await tx.get(roomRef);
+      const currentIds = snap.data().playerIds ?? [];
+      tx.set(
+        doc(p3Db, 'rooms', ROOM_CODE, 'players', p3Id),
+        buildPlayerDoc(p3Id, p3Uid, 'Brock'),
+      );
+      tx.update(roomRef, {
+        playerIds: [...currentIds, p3Id],
+        updatedAt: 2100,
+      });
+    }),
+  );
+
+  // 2. Non-master CANNOT append another player's ID or a nonexistent ID
+  const p1Db = testEnv.authenticatedContext(PLAYER1_UID).firestore();
+  const p1RoomRef = doc(p1Db, 'rooms', ROOM_CODE);
+  await assertFails(
+    updateDoc(p1RoomRef, {
+      playerIds: ['master-host', 'player-1', 'player-2', p3Id, 'plr_nonexistent'],
+      updatedAt: 2200,
+    }),
+  );
+
+  const p4Uid = 'uid-player-4';
+  const p4Id = `plr_${p4Uid}`;
+  await testEnv.withSecurityRulesDisabled(async (ctx) => {
+    await setDoc(
+      doc(ctx.firestore(), 'rooms', ROOM_CODE, 'players', p4Id),
+      buildPlayerDoc(p4Id, p4Uid, 'Gary'),
+    );
+  });
+  // player-1 cannot register player-4's ID even though player-4's doc exists
+  await assertFails(
+    updateDoc(p1RoomRef, {
+      playerIds: ['master-host', 'player-1', 'player-2', p3Id, p4Id],
+      updatedAt: 2201,
+    }),
+  );
+
+  // 3. Non-master CANNOT duplicate their own already-registered ID
+  await assertFails(
+    updateDoc(p1RoomRef, {
+      playerIds: ['master-host', 'player-1', 'player-2', p3Id, 'player-1'],
+      updatedAt: 2202,
+    }),
+  );
+
+  // 4. Non-master CANNOT delete or reorder existing entries in playerIds
+  const p4Db = testEnv.authenticatedContext(p4Uid).firestore();
+  const p4RoomRef = doc(p4Db, 'rooms', ROOM_CODE);
+  await assertFails(
+    updateDoc(p4RoomRef, {
+      playerIds: ['master-host', 'player-1', p3Id, p4Id],
+      updatedAt: 2203,
+    }),
+  );
+  await assertFails(
+    updateDoc(p4RoomRef, {
+      playerIds: ['player-1', 'master-host', 'player-2', p3Id, p4Id],
+      updatedAt: 2204,
+    }),
+  );
+  await assertFails(
+    updateDoc(p4RoomRef, {
+      playerIds: ['master-host', 'player-1'],
+      updatedAt: 2205,
+    }),
+  );
+
+  // 5. Non-master CANNOT mutate any other root field alongside playerIds
+  await assertFails(
+    updateDoc(p4RoomRef, {
+      playerIds: ['master-host', 'player-1', 'player-2', p3Id, p4Id],
+      updatedAt: 2206,
+      weather: 'sunny',
+    }),
+  );
+  await assertFails(
+    updateDoc(p4RoomRef, {
+      playerIds: ['master-host', 'player-1', 'player-2', p3Id, p4Id],
+      updatedAt: 2207,
+      'players.master-host.trainerName': 'Tampered',
+    }),
+  );
+
+  // 6. Non-master CANNOT exceed the 20-player room cap
+  const full20Ids = Array.from({ length: 20 }, (_, i) => `plr_full_${i}`);
+  await assertSucceeds(
+    updateDoc(masterRoomRef, {
+      playerIds: full20Ids,
+      updatedAt: 2300,
+    }),
+  );
+  await assertFails(
+    updateDoc(p4RoomRef, {
+      playerIds: [...full20Ids, p4Id],
+      updatedAt: 2301,
+    }),
+  );
+  // Master also cannot exceed the 20-player cap on playerIds
+  await assertFails(
+    updateDoc(masterRoomRef, {
+      playerIds: [...full20Ids, p4Id],
+      updatedAt: 2302,
+    }),
+  );
+
+  // 7. Legacy room without playerIds field allows non-master self-registration of [ownId]
+  await testEnv.withSecurityRulesDisabled(async (ctx) => {
+    await setDoc(doc(ctx.firestore(), 'rooms', ROOM_CODE), buildSeedRoom());
+  });
+  await assertSucceeds(
+    runTransaction(p3Db, async (tx) => {
+      const roomRef = doc(p3Db, 'rooms', ROOM_CODE);
+      await tx.get(roomRef);
+      tx.set(
+        doc(p3Db, 'rooms', ROOM_CODE, 'players', p3Id),
+        buildPlayerDoc(p3Id, p3Uid, 'Brock'),
+      );
+      tx.update(roomRef, {
+        playerIds: [p3Id],
+        updatedAt: 2400,
+      });
     }),
   );
 });

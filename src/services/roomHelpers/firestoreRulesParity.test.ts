@@ -10,7 +10,11 @@ import {
   sanitizeAndClampPlayerArenaLogText,
   sanitizePlayerCombatHitPayload,
 } from './combatValidation';
-import { createEmptyLiveBattle } from './shared';
+import {
+  MAX_ROOM_PLAYER_ID_LENGTH,
+  MAX_ROOM_PLAYER_IDS,
+  createEmptyLiveBattle,
+} from './shared';
 import {
   estimateDataUrlBytes,
   sanitizeImageUrl,
@@ -419,5 +423,35 @@ describe('firestore.rules <-> client combat & map asset parity', () => {
       expect(written.dataUrl.length).toBeGreaterThanOrEqual(24);
       expect(written.dataUrl.length).toBeLessThanOrEqual(550_000);
     }
+  });
+
+  it('keeps root playerIds cap and non-Master self-registration rules aligned with shared constants', () => {
+    const validListBody = extractFunctionBody(
+      firestoreRulesSource,
+      'function validPlayerIdsList(ids)',
+    );
+    expect(validListBody).toContain(`ids.size() <= ${MAX_ROOM_PLAYER_IDS}`);
+
+    const selfRegisterBody = extractFunctionBody(
+      firestoreRulesSource,
+      'function isPlayerSelfRegisteringPlayerId()',
+    );
+    expect(selfRegisterBody).toContain(
+      "affectedKeys().hasOnly(['playerIds', 'updatedAt'])",
+    );
+    expect(selfRegisterBody).toContain('nextIds.size() == prevSize + 1');
+    expect(selfRegisterBody).toContain('nextIds[0:prevSize] == prevIds');
+    expect(selfRegisterBody).toContain(`addedId.size() <= ${MAX_ROOM_PLAYER_ID_LENGTH}`);
+    expect(selfRegisterBody).toContain('!(addedId in prevIds)');
+    expect(selfRegisterBody).toContain('playerAfterOwnedByCaller(addedId)');
+
+    const afterOwnedBody = extractFunctionBody(
+      firestoreRulesSource,
+      'function playerAfterOwnedByCaller(pid)',
+    );
+    expect(afterOwnedBody).toContain('existsAfter(');
+    expect(afterOwnedBody).toContain('getAfter(');
+    expect(afterOwnedBody).toContain("get('role', null) == 'player'");
+    expect(afterOwnedBody).toContain("get('authUid', null) == request.auth.uid");
   });
 });

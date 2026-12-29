@@ -149,6 +149,47 @@ service cloud.firestore {
           && parentRoomData().players[parentRoomData().hostId].authUid == request.auth.uid;
       }
 
+      function validPlayerIdsList(ids) {
+        return ids is list && ids.size() <= 20;
+      }
+
+      function playerAfterOwnedByCaller(pid) {
+        return existsAfter(/databases/$(database)/documents/rooms/$(roomCode)/players/$(pid))
+          && getAfter(/databases/$(database)/documents/rooms/$(roomCode)/players/$(pid)).data is map
+          && getAfter(/databases/$(database)/documents/rooms/$(roomCode)/players/$(pid)).data.get('playerId', null) == pid
+          && getAfter(/databases/$(database)/documents/rooms/$(roomCode)/players/$(pid)).data.get('role', null) == 'player'
+          && getAfter(/databases/$(database)/documents/rooms/$(roomCode)/players/$(pid)).data.get('authUid', null) == request.auth.uid;
+      }
+
+      function isPlayerSelfRegisteringPlayerId() {
+        let prevIds = ('playerIds' in resource.data && resource.data.playerIds is list)
+          ? resource.data.playerIds
+          : [];
+        let nextIds = ('playerIds' in request.resource.data && request.resource.data.playerIds is list)
+          ? request.resource.data.playerIds
+          : [];
+        let prevSize = prevIds.size();
+        let addedId = (nextIds.size() == prevSize + 1) ? nextIds[prevSize] : '';
+        return isSignedIn()
+          && !isLegacyUnboundRoom()
+          && (!('playerIds' in resource.data) || resource.data.playerIds is list)
+          && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['playerIds', 'updatedAt'])
+          && 'playerIds' in request.resource.data
+          && validPlayerIdsList(request.resource.data.playerIds)
+          && nextIds.size() == prevSize + 1
+          && (prevSize == 0 || nextIds[0:prevSize] == prevIds)
+          && 'updatedAt' in request.resource.data
+          && request.resource.data.updatedAt is number
+          && request.resource.data.updatedAt >= 0
+          && addedId is string
+          && addedId.size() >= 1
+          && addedId.size() <= 128
+          && !addedId.matches('.*[./].*')
+          && !(addedId in prevIds)
+          && (!(resource.data.hostId is string) || addedId != resource.data.hostId)
+          && playerAfterOwnedByCaller(addedId);
+      }
+
       // Lettura puntuale del singolo documento stanza (nessuna query list su rooms)
       allow get: if isSignedIn();
       allow list: if false;
@@ -157,18 +198,23 @@ service cloud.firestore {
       allow create: if isSignedIn()
         && 'masterUid' in request.resource.data
         && request.resource.data.masterUid is string
-        && request.resource.data.masterUid == request.auth.uid;
+        && request.resource.data.masterUid == request.auth.uid
+        && (!('playerIds' in request.resource.data) || validPlayerIdsList(request.resource.data.playerIds));
 
       // Eliminazione riservata esclusivamente al Master della stanza
       allow delete: if isRoomMaster();
 
-      // Aggiornamento del documento radice riservato esclusivamente al Master.
-      // I giocatori non-Master scrivono solo nel proprio documento /players/{playerId}
-      // e inviano richieste mediate su /intents/{intentId}.
-      allow update: if isRoomMaster()
-        && masterUidUnchanged()
-        && request.resource.data.hostId == resource.data.hostId
-        && nonHostRolesValid();
+      // Aggiornamento del documento radice riservato al Master, eccetto la
+      // registrazione atomica del proprio playerId nell'indice `playerIds`
+      // (verificata con existsAfter/getAfter su /players/{playerId}).
+      allow update: if (
+          isRoomMaster()
+          && masterUidUnchanged()
+          && request.resource.data.hostId == resource.data.hostId
+          && nonHostRolesValid()
+          && (!('playerIds' in request.resource.data) || validPlayerIdsList(request.resource.data.playerIds))
+        )
+        || isPlayerSelfRegisteringPlayerId();
 
       // Subcollection giocatori isolata per UID
       match /players/{playerId} {
