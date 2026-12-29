@@ -399,6 +399,11 @@ export interface MasterUiCtx {
   setAddedCaughtMsg: CaptureAndEscapeHook['setAddedCaughtMsg'];
   addCaughtBusy: CaptureAndEscapeHook['addCaughtBusy'];
   ballFetchMsg: CaptureAndEscapeHook['ballFetchMsg'];
+  captureWildTargets: CaptureAndEscapeHook['captureWildTargets'];
+  captureTargetRefId: CaptureAndEscapeHook['captureTargetRefId'];
+  captureTarget: CaptureAndEscapeHook['captureTarget'];
+  captureTargetSpecies: CaptureAndEscapeHook['captureTargetSpecies'];
+  setCaptureTargetRefId: CaptureAndEscapeHook['setCaptureTargetRefId'];
   captureParams: CaptureAndEscapeHook['captureParams'];
   escapeMasterOverride: CaptureAndEscapeHook['escapeMasterOverride'];
   setEscapeMasterOverride: CaptureAndEscapeHook['setEscapeMasterOverride'];
@@ -827,6 +832,16 @@ export type MasterActionsTabCtx = MultiHitTwoTurnButtonCtx &
     | 'handleAddCaughtToTeam'
     | 'handleAttemptWildEscape'
     | 'effectiveSceneIgnoredPain'
+  > &
+  Partial<
+    Pick<
+      MasterUiCtx,
+      | 'captureWildTargets'
+      | 'captureTargetRefId'
+      | 'captureTarget'
+      | 'captureTargetSpecies'
+      | 'setCaptureTargetRefId'
+    >
   >;
 
 export type CombatantCardCtx = Pick<

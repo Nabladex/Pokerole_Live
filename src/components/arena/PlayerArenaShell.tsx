@@ -187,6 +187,8 @@ export function PlayerArenaShell({
       hasCaptureEnvOverride,
       addedCaughtMsg,
       addedCaughtDestination,
+      captureTargetRefId,
+      setCaptureTargetRefId,
       handleAttemptWildEscape,
       handleRollCombatDisobedience,
       handleRollTrainerThrow,
@@ -1311,6 +1313,7 @@ export function PlayerArenaShell({
     },
     onSelectBall: ((b) =>
       patchLiveBattle({ ballId: b })) as PlayerArenaViewProps['onSelectBall'],
+    onSelectCaptureTarget: setCaptureTargetRefId,
     onSetCaptureFlag: ((flag, value) => {
       if (flag === 'inCave') setInCaveOverride(value);
       else if (flag === 'isNight') setIsNightOverride(value);
@@ -1522,6 +1525,8 @@ export function PlayerArenaShell({
         latestCallbacksRef.current.onSelectBall(
           b,
         )) as PlayerArenaViewProps['onSelectBall'],
+      onSelectCaptureTarget: (refId: string) =>
+        latestCallbacksRef.current.onSelectCaptureTarget(refId),
       onSetCaptureFlag: ((flag, value) =>
         latestCallbacksRef.current.onSetCaptureFlag?.(
           flag,
@@ -1797,6 +1802,8 @@ export function PlayerArenaShell({
       onSelectCombatant={stableCallbacks.onSelectCombatant}
       onSwap={stableCallbacks.onSwap}
       onSelectBall={stableCallbacks.onSelectBall}
+      captureTargetRefId={captureTargetRefId}
+      onSelectCaptureTarget={stableCallbacks.onSelectCaptureTarget}
       onSetCaptureFlag={stableCallbacks.onSetCaptureFlag}
       onResetCaptureFlags={stableCallbacks.onResetCaptureFlags}
       onRollThrow={stableCallbacks.onRollThrow}
