@@ -2,6 +2,7 @@ import {
   advanceIceFaceEndOfRound,
   checkStatusImmunityByAbility,
   createBattleResolutionContext,
+  getDefenderEffectiveAbilityForAttack,
   getEffectiveAbilityId,
   hasAbility,
   isComatoseAbilityActive,
@@ -460,15 +461,27 @@ export function inflictStatus(
   }
 
   const effectiveAb = getEffectiveAbilityId(pokemon, resolvedFieldCtx);
+  const defenderBurnAb = options?.attackerAbility
+    ? getDefenderEffectiveAbilityForAttack(
+        options.attackerAbility,
+        pokemon,
+        'full-effect',
+        resolvedFieldCtx,
+      )
+    : effectiveAb;
   const magicGuard = isImmuneToIndirectDamage(pokemon, resolvedFieldCtx);
   const poisonHealImmune =
     effectiveAb === 'velencura' &&
     (targetId === 'poison' || targetId === 'badlyPoisoned');
   const hasHeatproof = effectiveAb === 'antifuoco';
+  const hasWaterBubble = defenderBurnAb === 'bolladacqua';
 
   let immediateDamage = 0;
   if (!magicGuard && !poisonHealImmune) {
-    if (hasHeatproof && (targetId === 'burn1' || targetId === 'burn2')) {
+    if (
+      (hasHeatproof || hasWaterBubble) &&
+      (targetId === 'burn1' || targetId === 'burn2')
+    ) {
       immediateDamage = 0;
     } else if (hasHeatproof && targetId === 'burn3') {
       immediateDamage = 3;
@@ -578,6 +591,7 @@ export function processEndOfRoundStatuses(
   const magicGuard = isImmuneToIndirectDamage(pokemon, eorFieldContext);
   const effectiveAb = getEffectiveAbilityId(pokemon, eorFieldContext);
   const hasHeatproof = effectiveAb === 'antifuoco';
+  const hasWaterBubble = effectiveAb === 'bolladacqua';
   const hasPoisonHeal = effectiveAb === 'velencura';
   const hasIceBody = effectiveAb === 'corpogelo';
   const hasDrySkin = effectiveAb === 'dry-skin';
@@ -594,10 +608,10 @@ export function processEndOfRoundStatuses(
     let tickDamage = 0;
     switch (status.id) {
       case 'burn1':
-        tickDamage = hasHeatproof ? 0 : 1;
+        tickDamage = hasHeatproof || hasWaterBubble ? 0 : 1;
         break;
       case 'burn2':
-        tickDamage = hasHeatproof ? 0 : 2;
+        tickDamage = hasHeatproof || hasWaterBubble ? 0 : 2;
         break;
       case 'burn3':
         tickDamage = 3 + status.roundsElapsed;

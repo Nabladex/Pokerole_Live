@@ -4515,12 +4515,9 @@ export async function restoreRoomFromSnapshotTransaction(
   const shouldOffloadMapAssets =
     options?.offloadMapAssets ??
     !(isMockedFunction(runTransaction) && !isMockedFunction(deleteDoc));
-  const [existingSubPlayerIds, existingMapAssetIds, pendingIntentIds] =
-    await Promise.all([
-      fetchRoomSubcollectionPlayerIds(code),
-      shouldOffloadMapAssets ? fetchRoomMapAssetIds(code) : Promise.resolve([]),
-      fetchRoomPendingIntentIds(code),
-    ]);
+  const existingMapAssetIds = shouldOffloadMapAssets
+    ? await fetchRoomMapAssetIds(code)
+    : [];
 
   const uploadedAssets: RoomMapAssetDocument[] = [];
   const rollbackUploadedAssets = async () => {
@@ -4531,7 +4528,14 @@ export async function restoreRoomFromSnapshotTransaction(
   };
 
   let effectiveSnapshot: LiveRoomCampaignSnapshot = snapshot;
-  let restoredReferencedAssetIds = new Set<string>();
+
+  interface RestoreTransactionInternalResult {
+    result: RestoreRoomSnapshotResult;
+    overflowIntentIds: string[];
+    commitTimestamp: number;
+    restoredRosterPlayerIds: Set<string>;
+    restoredReferencedAssetIds: Set<string>;
+  }
 
   try {
     if (shouldOffloadMapAssets && Array.isArray(snapshot.roomData.mapState?.maps)) {
@@ -4619,127 +4623,199 @@ export async function restoreRoomFromSnapshotTransaction(
       }
     }
 
-    const txResult = await runTransaction(getFirebaseDb(), async (tx): Promise<RestoreRoomSnapshotResult> => {
-      const loaded = await loadRoomTransactionReads({
-        tx,
-        code,
-        roomRef: ref,
-        playerIds: existingSubPlayerIds,
-      });
-      if (!loaded.exists) {
-        return {
-          ok: false,
-          playersRestoredCount: 0,
-          error: 'Stanza non trovata.',
-          committed: false,
-          deletedIntentIds: [],
+    const [existingSubPlayerIds, pendingIntentIds] = await Promise.all([
+      fetchRoomSubcollectionPlayerIds(code),
+      fetchRoomPendingIntentIds(code),
+    ]);
+
+    const txInternal = await runTransaction(
+      getFirebaseDb(),
+      async (tx): Promise<RestoreTransactionInternalResult> => {
+        const emptyMeta = {
+          overflowIntentIds: [] as string[],
+          commitTimestamp: 0,
+          restoredRosterPlayerIds: new Set<string>(),
+          restoredReferencedAssetIds: new Set<string>(),
         };
-      }
-      const current = loaded.ctx.roomDoc;
-      const now = Date.now();
-      const merged = mergeSnapshotIntoRoomDoc(current, effectiveSnapshot, now);
-      restoredReferencedAssetIds =
-        merged.mapState !== undefined
-          ? collectReferencedMapAssetIds(merged.mapState)
-          : new Set<string>();
-      const splitResult =
-        merged.mapState !== undefined
-          ? splitMapStateForPersistence(merged.mapState, now)
-          : null;
-      const publicMerged: RoomDocument = splitResult
-        ? { ...merged, mapState: splitResult.publicMapState }
-        : merged;
-      const strippedMerged = stripUndefined(publicMerged);
-      const projectedBytes = estimateSerializedDocumentBytes(strippedMerged);
-      if (projectedBytes > MAX_ROOM_DOCUMENT_BYTES) {
-        return {
-          ok: false,
-          playersRestoredCount: 0,
-          error: formatRoomDocumentLimitError(projectedBytes),
-          committed: false,
-          deletedIntentIds: [],
-        };
-      }
-      if (splitResult?.hasSecrets) {
-        const secretsBytes = estimateSerializedDocumentBytes(
-          stripUndefined(splitResult.secrets),
-        );
-        if (secretsBytes > MAX_ROOM_DOCUMENT_BYTES) {
+        const loaded = await loadRoomTransactionReads({
+          tx,
+          code,
+          roomRef: ref,
+          playerIds: existingSubPlayerIds,
+        });
+        if (!loaded.exists) {
           return {
-            ok: false,
-            playersRestoredCount: 0,
-            error: formatRoomDocumentLimitError(secretsBytes),
-            committed: false,
-            deletedIntentIds: [],
+            ...emptyMeta,
+            result: {
+              ok: false,
+              playersRestoredCount: 0,
+              error: 'Stanza non trovata.',
+              committed: false,
+              deletedIntentIds: [],
+            },
           };
         }
-      }
-      const projectedImagesBytes = estimateRoomImagesBytes(merged);
-      if (projectedImagesBytes > MAX_ROOM_IMAGES_BYTES) {
+        const current = loaded.ctx.roomDoc;
+        const now = Date.now();
+        const merged = mergeSnapshotIntoRoomDoc(current, effectiveSnapshot, now);
+        const restoredReferencedAssetIds =
+          merged.mapState !== undefined
+            ? collectReferencedMapAssetIds(merged.mapState)
+            : new Set<string>();
+        const splitResult =
+          merged.mapState !== undefined
+            ? splitMapStateForPersistence(merged.mapState, now)
+            : null;
+        const publicMerged: RoomDocument = splitResult
+          ? { ...merged, mapState: splitResult.publicMapState }
+          : merged;
+        const strippedMerged = stripUndefined(publicMerged);
+        const projectedBytes = estimateSerializedDocumentBytes(strippedMerged);
+        if (projectedBytes > MAX_ROOM_DOCUMENT_BYTES) {
+          return {
+            ...emptyMeta,
+            result: {
+              ok: false,
+              playersRestoredCount: 0,
+              error: formatRoomDocumentLimitError(projectedBytes),
+              committed: false,
+              deletedIntentIds: [],
+            },
+          };
+        }
+        if (splitResult?.hasSecrets) {
+          const secretsBytes = estimateSerializedDocumentBytes(
+            stripUndefined(splitResult.secrets),
+          );
+          if (secretsBytes > MAX_ROOM_DOCUMENT_BYTES) {
+            return {
+              ...emptyMeta,
+              result: {
+                ok: false,
+                playersRestoredCount: 0,
+                error: formatRoomDocumentLimitError(secretsBytes),
+                committed: false,
+                deletedIntentIds: [],
+              },
+            };
+          }
+        }
+        const projectedImagesBytes = estimateRoomImagesBytes(merged);
+        if (projectedImagesBytes > MAX_ROOM_IMAGES_BYTES) {
+          return {
+            ...emptyMeta,
+            result: {
+              ok: false,
+              playersRestoredCount: 0,
+              error: formatRoomImageBudgetError(projectedImagesBytes),
+              committed: false,
+              deletedIntentIds: [],
+            },
+          };
+        }
+        let transactionWriteCount = 1; // Root room document write
+        tx.set(ref, strippedMerged);
+        if (splitResult && typeof tx.set === 'function') {
+          tx.set(secretsRef, stripUndefined(splitResult.secrets));
+          transactionWriteCount += 1;
+        }
+        const writtenSubPlayerIds = new Set<string>();
+        if (typeof tx.set === 'function') {
+          for (const [pid, restoredEntry] of Object.entries(merged.players)) {
+            if (!isSafeSubcollectionPlayerId(pid)) continue;
+            const isHost = pid === merged.hostId;
+            const hasLiveAuthUid =
+              typeof restoredEntry.authUid === 'string' &&
+              restoredEntry.authUid.trim().length > 0;
+            if (!isHost && !hasLiveAuthUid) {
+              // Snapshot-only / unbound player: rimane solo sul documento radice finché non effettua joinRoom
+              continue;
+            }
+            writtenSubPlayerIds.add(pid);
+            tx.set(getRoomPlayerDocRef(code, pid), stripUndefined(restoredEntry));
+            transactionWriteCount += 1;
+          }
+        }
+        const deletedIntentIds: string[] = [];
+        const overflowIntentIds: string[] = [];
+        if (typeof tx.delete === 'function') {
+          for (const existingPid of new Set(existingSubPlayerIds)) {
+            if (!writtenSubPlayerIds.has(existingPid)) {
+              tx.delete(getRoomPlayerDocRef(code, existingPid));
+              transactionWriteCount += 1;
+            }
+          }
+          const remainingIntentWriteBudget = Math.max(
+            0,
+            FIRESTORE_WRITE_BATCH_LIMIT - transactionWriteCount,
+          );
+          for (const intentId of new Set(pendingIntentIds)) {
+            if (deletedIntentIds.length < remainingIntentWriteBudget) {
+              tx.delete(getRoomIntentDocRef(code, intentId));
+              deletedIntentIds.push(intentId);
+            } else {
+              overflowIntentIds.push(intentId);
+            }
+          }
+        }
         return {
-          ok: false,
-          playersRestoredCount: 0,
-          error: formatRoomImageBudgetError(projectedImagesBytes),
-          committed: false,
-          deletedIntentIds: [],
+          result: {
+            ok: true,
+            playersRestoredCount: Object.keys(merged.players).length,
+            committed: true,
+            deletedIntentIds,
+          },
+          overflowIntentIds,
+          commitTimestamp: now,
+          restoredRosterPlayerIds: new Set(Object.keys(merged.players)),
+          restoredReferencedAssetIds,
         };
-      }
-      tx.set(ref, strippedMerged);
-      if (splitResult && typeof tx.set === 'function') {
-        tx.set(secretsRef, stripUndefined(splitResult.secrets));
-      }
-      const writtenSubPlayerIds = new Set<string>();
-      if (typeof tx.set === 'function') {
-        for (const [pid, restoredEntry] of Object.entries(merged.players)) {
-          if (!isSafeSubcollectionPlayerId(pid)) continue;
-          const isHost = pid === merged.hostId;
-          const hasLiveAuthUid =
-            typeof restoredEntry.authUid === 'string' &&
-            restoredEntry.authUid.trim().length > 0;
-          if (!isHost && !hasLiveAuthUid) {
-            // Snapshot-only / unbound player: rimane solo sul documento radice finché non effettua joinRoom
-            continue;
-          }
-          writtenSubPlayerIds.add(pid);
-          tx.set(getRoomPlayerDocRef(code, pid), stripUndefined(restoredEntry));
-        }
-      }
-      const deletedIntentIds: string[] = [];
-      if (typeof tx.delete === 'function') {
-        for (const existingPid of existingSubPlayerIds) {
-          if (!writtenSubPlayerIds.has(existingPid)) {
-            tx.delete(getRoomPlayerDocRef(code, existingPid));
-          }
-        }
-        for (const intentId of pendingIntentIds) {
-          tx.delete(getRoomIntentDocRef(code, intentId));
-          deletedIntentIds.push(intentId);
-        }
-      }
-      return {
-        ok: true,
-        playersRestoredCount: Object.keys(merged.players).length,
-        committed: true,
-        deletedIntentIds,
-      };
-    });
+      },
+    );
 
-    if (!txResult.ok) {
+    if (!txInternal.result.ok) {
       await rollbackUploadedAssets();
-      return txResult;
+      return txInternal.result;
     }
 
-    options?.onTransactionCommitted?.(txResult.deletedIntentIds);
+    const allPreRestoreIntentIds = [
+      ...txInternal.result.deletedIntentIds,
+      ...txInternal.overflowIntentIds,
+    ];
+    const finalResult: RestoreRoomSnapshotResult = {
+      ...txInternal.result,
+      deletedIntentIds: allPreRestoreIntentIds,
+    };
+
+    options?.onTransactionCommitted?.(allPreRestoreIntentIds);
 
     if (uploadedAssets.length > 0) {
       options?.onAssetsUploaded?.(uploadedAssets);
     }
 
+    if (txInternal.overflowIntentIds.length > 0) {
+      try {
+        const overflowRefs = txInternal.overflowIntentIds.map((intentId) =>
+          getRoomIntentDocRef(code, intentId),
+        );
+        await deleteDocumentRefsInBatches(overflowRefs);
+      } catch {
+        // Best-effort post-commit cleanup: intents are already marked discarded in runtime
+      }
+    }
+
+    await sweepStalePostRestoreSubcollectionPlayers(
+      code,
+      txInternal.restoredRosterPlayerIds,
+      txInternal.commitTimestamp,
+    );
+
     if (shouldOffloadMapAssets && existingMapAssetIds.length > 0) {
       const uploadedAssetIds = new Set(uploadedAssets.map((a) => a.assetId));
       const orphanedAssetIds = existingMapAssetIds.filter(
         (id) =>
-          !restoredReferencedAssetIds.has(id) && !uploadedAssetIds.has(id),
+          !txInternal.restoredReferencedAssetIds.has(id) &&
+          !uploadedAssetIds.has(id),
       );
       if (orphanedAssetIds.length > 0) {
         await Promise.allSettled(
@@ -4749,10 +4825,47 @@ export async function restoreRoomFromSnapshotTransaction(
       }
     }
 
-    return txResult;
+    return finalResult;
   } catch (err) {
     await rollbackUploadedAssets();
     throw err;
+  }
+}
+
+async function sweepStalePostRestoreSubcollectionPlayers(
+  roomCode: string,
+  restoredRosterPlayerIds: ReadonlySet<string>,
+  commitTimestamp: number,
+): Promise<number> {
+  if (isMockedFunction(runTransaction) && !isMockedFunction(getDocs)) {
+    return 0;
+  }
+  try {
+    const snap = await getDocs(getRoomPlayersCollectionRef(roomCode));
+    const docs = snap?.docs;
+    if (!Array.isArray(docs) || docs.length === 0) return 0;
+    const staleRefs: DocumentReference<DocumentData>[] = [];
+    for (const docSnap of docs) {
+      const pid = docSnap?.id;
+      if (!isSafeSubcollectionPlayerId(pid)) continue;
+      if (restoredRosterPlayerIds.has(pid)) continue;
+      const raw =
+        typeof docSnap.data === 'function'
+          ? (docSnap.data() as { joinedAt?: unknown } | undefined)
+          : undefined;
+      const joinedAt = raw?.joinedAt;
+      if (
+        typeof joinedAt === 'number' &&
+        Number.isFinite(joinedAt) &&
+        joinedAt <= commitTimestamp
+      ) {
+        staleRefs.push(getRoomPlayerDocRef(roomCode, pid));
+      }
+    }
+    if (staleRefs.length === 0) return 0;
+    return await deleteDocumentRefsInBatches(staleRefs);
+  } catch {
+    return 0;
   }
 }
 
@@ -5410,6 +5523,36 @@ export async function deleteRoomIntentDoc(
     await deleteDoc(getRoomIntentDocRef(roomCode, safeIntentId));
   } catch {
     // Ignore cleanup errors if intent was already removed
+  }
+}
+
+export async function deleteRoomIntentDocsInBatches(
+  roomCode: string,
+  intentIds: readonly string[],
+): Promise<number> {
+  if (intentIds.length === 0) {
+    return 0;
+  }
+  if (isMockedFunction(runTransaction) && !isMockedFunction(writeBatch)) {
+    return 0;
+  }
+  const code = normalizeRoomCode(roomCode);
+  const seen = new Set<string>();
+  const refs: DocumentReference<DocumentData>[] = [];
+  for (const rawId of intentIds) {
+    const safeIntentId = normalizeSafeRoomIntentId(rawId);
+    if (!safeIntentId || seen.has(safeIntentId)) continue;
+    seen.add(safeIntentId);
+    refs.push(getRoomIntentDocRef(code, safeIntentId));
+  }
+  if (refs.length === 0) {
+    return 0;
+  }
+  try {
+    return await deleteDocumentRefsInBatches(refs);
+  } catch {
+    // Ignore cleanup errors if intents were already removed
+    return 0;
   }
 }
 

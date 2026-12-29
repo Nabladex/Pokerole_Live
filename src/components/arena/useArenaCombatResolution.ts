@@ -1776,6 +1776,11 @@ export function useArenaCombatResolution({
         move: selectedMove,
         damageResult: effectiveDamageResult,
         attacker: nextAttacker ?? attacker,
+        activePokemon: collectActiveBattlefieldPokemon({
+          allActiveIds: battleSides.allActiveIds,
+          combatantsById,
+          fallback: [nextAttacker ?? attacker, nextDefender],
+        }),
       });
       if (moveRecoil.recoilDamage > 0) {
         attackerRecoil += moveRecoil.recoilDamage;
