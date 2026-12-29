@@ -326,6 +326,18 @@ export interface MasterUiCtx {
   handleQuickResolveParallelReaction: (
     prompt: PendingReactionPrompt,
     action: 'evasion' | 'take_hit' | 'shield',
+    options?: {
+      masterOverride?: boolean;
+    },
+  ) => void;
+  handlePlayerResolvePendingReactionById: (
+    prompt: PendingReactionPrompt,
+    choice: 'dodge' | 'clash' | 'reaction_move' | 'take_hit',
+    reactionMove?: MoveData,
+    options?: {
+      masterOverride?: boolean;
+      summary?: string;
+    },
   ) => void;
   handleClearParallelReactions: () => void;
   handleDeployAllMultiKoReplacements: () => Promise<void>;
@@ -538,8 +550,10 @@ export type ArenaReactionsAndPivotCtx = Pick<
   | 'activePendingReactions'
   | 'defenderDerived'
   | 'emergencyPivotCandidates'
+  | 'resolveCombatantByRef'
   | 'resolveActivePendingReaction'
   | 'handleQuickResolveParallelReaction'
+  | 'handlePlayerResolvePendingReactionById'
   | 'handleClearParallelReactions'
   | 'handleSwitchCombatant'
   | 'handleCompleteEmergencyPivot'
