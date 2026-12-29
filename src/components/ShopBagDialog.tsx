@@ -36,7 +36,6 @@ import {
   adjustInventory,
   applyTmItemToPokemon,
   buyItem,
-  calculateDerivedStats,
   canCraftRecipe,
   executeCraftingRecipe,
   getEffectiveAttributeMax,
@@ -49,6 +48,7 @@ import {
   spendFreeMoney,
   type RareCandyTargetAttribute,
 } from '../engine';
+import { calculateBaseStats } from '../engine/baseStats';
 import {
   MULTI_DOSE_POTION_UNITS,
   applyItemToPokemon,
@@ -864,11 +864,10 @@ export function ShopBagDialog({
     for (const pkmn of team) {
       const sp = data.speciesMap[pkmn.speciesId];
       if (!sp) continue;
-      map[pkmn.instanceId] = calculateDerivedStats(
+      map[pkmn.instanceId] = calculateBaseStats(
         pkmn,
         sp,
         activeDefenseMode,
-        data.itemsMap,
       ).maxHp;
     }
     return map;

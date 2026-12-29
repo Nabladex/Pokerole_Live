@@ -14,7 +14,7 @@ import {
   Trees,
   Upload,
 } from 'lucide-react';
-import { calculateDerivedStats } from '../engine/ranks';
+import { calculateBaseStats } from '../engine/baseStats';
 import { calculateTrainerDerivedStats, normalizeTrainer } from '../engine/trainer';
 import type { GameData } from '../hooks/useGameData';
 import { useItalianFallbackLangProps } from '../i18n';
@@ -694,7 +694,7 @@ export function MapTab({ data, onOpenSkillCheck }: MapTabProps) {
   const getPokemonStats = (pkmn: PokemonInstance) => {
     const sp = data?.speciesMap[pkmn.speciesId];
     if (sp) {
-      const st = calculateDerivedStats(pkmn, sp, activeDefenseMode);
+      const st = calculateBaseStats(pkmn, sp, activeDefenseMode);
       return { maxHp: Math.max(1, st.maxHp), maxWill: Math.max(1, st.maxWill) };
     }
     return { maxHp: Math.max(1, pkmn.currentHp || 6), maxWill: 4 };

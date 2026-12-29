@@ -198,3 +198,95 @@ export function getRankConfig(
 export function getTrainerAttributeCap(rank?: RankId): number {
   return 5 + getRankConfig(rank).attributeLimitBonus;
 }
+
+export const POKEROLE_NATURES_IT: readonly string[] = [
+  'Allegra',
+  'Ardente',
+  'Ardita',
+  'Audace',
+  'Birbona',
+  'Calma',
+  'Cauta',
+  'Decisa',
+  'Docile',
+  'Fiacca',
+  'Furba',
+  'Gentile',
+  'Ingenua',
+  'Lesta',
+  'Mite',
+  'Modesta',
+  'Placida',
+  'Quieta',
+  'Ritrosa',
+  'Scaltra',
+  'Schiva',
+  'Seria',
+  'Sicura',
+  'Timida',
+  'Vivace',
+] as const;
+
+export function getRankIndex(rank: RankId): number {
+  return RANK_ORDER.indexOf(rank);
+}
+
+export function getNextRank(rank: RankId): RankId | null {
+  const idx = getRankIndex(rank);
+  if (idx < 0 || idx >= RANK_ORDER.length - 1) return null;
+  return RANK_ORDER[idx + 1] ?? null;
+}
+
+export const MAX_COMBAT_STAT = 10;
+
+export function clampCombatStat(
+  value: number,
+  maxCap: number = MAX_COMBAT_STAT,
+): number {
+  return Math.min(maxCap, Math.max(1, value));
+}
+
+export function clampDefenseStat(
+  value: number,
+  maxCap: number = MAX_COMBAT_STAT,
+): number {
+  return Math.min(maxCap, Math.max(1, value));
+}
+
+export interface PainPenalizationInfo {
+  penalty: 0 | 1 | 3;
+  fainted: boolean;
+  labelIt: string;
+}
+
+export function getPainPenalization(
+  currentHp: number,
+  maxHp: number,
+): PainPenalizationInfo {
+  if (currentHp <= 0) {
+    return {
+      penalty: 0,
+      fainted: true,
+      labelIt: 'KO (Svenuto)',
+    };
+  }
+  if (currentHp < maxHp && currentHp === 1) {
+    return {
+      penalty: 3,
+      fainted: false,
+      labelIt: '1 PS rimasto (-3 successi)',
+    };
+  }
+  if (currentHp <= Math.floor(maxHp / 2)) {
+    return {
+      penalty: 1,
+      fainted: false,
+      labelIt: 'Metà PS (-1 successo)',
+    };
+  }
+  return {
+    penalty: 0,
+    fainted: false,
+    labelIt: 'Nessuna penalità',
+  };
+}

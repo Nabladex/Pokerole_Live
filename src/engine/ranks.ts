@@ -1,11 +1,13 @@
 import { getEffectiveAbilityId, type AbilityFieldContext } from './abilities';
+import { calculateBaseStats } from './baseStats';
+import { rollDicePool, type DiceRollResult } from './dice';
 import {
   getHeldItemEffect,
   getSpeciesSpecificHeldItemBonuses,
   getTrainingWeightsStatBonus,
   isHeldItemActive,
 } from './heldItems';
-import { hasPermanentStatusProblem } from './statuses';
+import { clampFinite, clampFiniteInt } from './numericGuards';
 import {
   resolveCombatStatCap,
   resolveTransformationCombatModifiers,
@@ -15,123 +17,59 @@ import {
   type WeatherContextPokemon,
 } from './weather';
 import type {
+  ActiveStatus,
   ActiveTransformation,
+  AttributeOrTraitKey,
   DefenseRuleMode,
   ItemData,
   PhysicalAttributeKey,
   PokemonInstance,
+  PokemonSkillKey,
   PokemonSpecies,
-  RankId,
   StatModifiers,
   TerrainId,
   WeatherId,
 } from '../types';
 
 import {
+  MAX_COMBAT_STAT,
+  POKEROLE_NATURES_IT,
   RANK_CONFIGS,
   RANK_ORDER,
+  clampCombatStat,
+  clampDefenseStat,
+  getNextRank,
+  getPainPenalization,
   getRankConfig,
+  getRankIndex,
   getTrainerAttributeCap,
+  type PainPenalizationInfo,
   type RankConfig,
 } from './rankConfigs';
 export {
+  MAX_COMBAT_STAT,
+  POKEROLE_NATURES_IT,
   RANK_CONFIGS,
   RANK_ORDER,
+  clampCombatStat,
+  clampDefenseStat,
+  getNextRank,
+  getPainPenalization,
   getRankConfig,
+  getRankIndex,
   getTrainerAttributeCap,
+  type PainPenalizationInfo,
   type RankConfig,
 };
 
-export const POKEROLE_NATURES_IT: readonly string[] = [
-  'Allegra',
-  'Ardente',
-  'Ardita',
-  'Audace',
-  'Birbona',
-  'Calma',
-  'Cauta',
-  'Decisa',
-  'Docile',
-  'Fiacca',
-  'Furba',
-  'Gentile',
-  'Ingenua',
-  'Lesta',
-  'Mite',
-  'Modesta',
-  'Placida',
-  'Quieta',
-  'Ritrosa',
-  'Scaltra',
-  'Schiva',
-  'Seria',
-  'Sicura',
-  'Timida',
-  'Vivace',
-] as const;
-
-export function getRankIndex(rank: RankId): number {
-  return RANK_ORDER.indexOf(rank);
-}
-
-export function getNextRank(rank: RankId): RankId | null {
-  const idx = getRankIndex(rank);
-  if (idx < 0 || idx >= RANK_ORDER.length - 1) return null;
-  return RANK_ORDER[idx + 1] ?? null;
-}
-
-export const MAX_COMBAT_STAT = 10;
-
-export function clampCombatStat(
-  value: number,
-  maxCap: number = MAX_COMBAT_STAT,
-): number {
-  return Math.min(maxCap, Math.max(1, value));
-}
-
-export function clampDefenseStat(
-  value: number,
-  maxCap: number = MAX_COMBAT_STAT,
-): number {
-  return Math.min(maxCap, Math.max(1, value));
-}
-
-export interface PainPenalizationInfo {
-  penalty: 0 | 1 | 3;
-  fainted: boolean;
-  labelIt: string;
-}
-
-export function getPainPenalization(
-  currentHp: number,
-  maxHp: number,
-): PainPenalizationInfo {
-  if (currentHp <= 0) {
-    return {
-      penalty: 0,
-      fainted: true,
-      labelIt: 'KO (Svenuto)',
-    };
-  }
-  if (currentHp < maxHp && currentHp === 1) {
-    return {
-      penalty: 3,
-      fainted: false,
-      labelIt: '1 PS rimasto (-3 successi)',
-    };
-  }
-  if (currentHp <= Math.floor(maxHp / 2)) {
-    return {
-      penalty: 1,
-      fainted: false,
-      labelIt: 'Metà PS (-1 successo)',
-    };
-  }
-  return {
-    penalty: 0,
-    fainted: false,
-    labelIt: 'Nessuna penalità',
-  };
+function hasPermanentStatusProblem(
+  statuses: readonly ActiveStatus[] | undefined,
+): boolean {
+  if (!statuses || statuses.length === 0) return false;
+  return statuses.some(
+    (s) =>
+      s.id !== 'confusion' && s.id !== 'disabled' && s.id !== 'infatuation',
+  );
 }
 
 export interface DerivedPokemonStats {
@@ -374,11 +312,16 @@ export function calculateDerivedStats(
   });
   const effectiveAbility = getEffectiveAbilityId(pokemon, fieldContext);
   const rankCfg = getRankConfig(pokemon.rank);
-  const alphaHpBonus = pokemon.isAlpha ? 2 : 0;
-  const vitaminHpBonus = finiteOr(pokemon.vitaminHpBonus);
-  const vitaminDefenseBonus = finiteOr(pokemon.vitaminDefenseBonus);
-  const vitaminSpDefenseBonus = finiteOr(pokemon.vitaminSpDefenseBonus);
-  const vitaminWillBonus = finiteOr(pokemon.vitaminWillBonus);
+  const {
+    maxHp,
+    maxWill,
+    baseDefense,
+    baseSpDefense,
+    maxKnownMoves,
+    pain,
+  } = calculateBaseStats(pokemon, species, defenseMode, {
+    effectiveAbilityId: effectiveAbility,
+  });
   const held = isHeldItemActive(pokemon)
     ? getHeldItemEffect(pokemon.heldItem, options?.itemsMap)
     : undefined;
@@ -387,54 +330,6 @@ export function calculateDerivedStats(
     (species.evolutiveStage === 'First' || species.evolutiveStage === 'Second')
       ? 1
       : 0;
-
-  const isBladeStance =
-    effectiveAbility === 'accendilotta' && Boolean(pokemon.bladeFormeActive);
-  const effectiveVitalityForDef = finiteOr(
-    isBladeStance ? pokemon.attributes?.strength : pokemon.attributes?.vitality,
-    1,
-  );
-  const effectiveInsightForDef = finiteOr(
-    isBladeStance ? pokemon.attributes?.special : pokemon.attributes?.insight,
-    1,
-  );
-
-  const useInsightForMaxHp =
-    defenseMode === 'videogame' &&
-    pokemon.option2HpAttribute === 'insight' &&
-    species.attributes.insight.max > species.attributes.vitality.max;
-  const maxHpAttributeValue = finiteOr(
-    useInsightForMaxHp
-      ? (pokemon.transformedState?.originalAttributes?.insight ??
-        pokemon.attributes?.insight)
-      : (pokemon.transformedState?.originalAttributes?.vitality ??
-        pokemon.attributes?.vitality),
-    1,
-  );
-  const maxHp =
-    finiteOr(species.baseHp, 1) +
-    maxHpAttributeValue +
-    alphaHpBonus +
-    vitaminHpBonus +
-    rankCfg.flatStatBonus;
-
-  const innerFocusWillBonus = effectiveAbility === 'forza-interiore' ? 1 : 0;
-  const insightAttr = finiteOr(pokemon.attributes?.insight, 1);
-  const maxWill =
-    insightAttr +
-    3 +
-    rankCfg.flatStatBonus +
-    vitaminWillBonus +
-    innerFocusWillBonus;
-
-  const baseDefense =
-    effectiveVitalityForDef + rankCfg.flatStatBonus + vitaminDefenseBonus;
-  const baseSpDefense =
-    (defenseMode === 'videogame'
-      ? effectiveInsightForDef
-      : effectiveVitalityForDef) +
-    rankCfg.flatStatBonus +
-    vitaminSpDefenseBonus;
 
   const defenderTransformMods = options?.activeTransform
     ? resolveTransformationCombatModifiers({
@@ -548,9 +443,6 @@ export function calculateDerivedStats(
     clashSkill +
     rankCfg.skillRollBonusDice;
 
-  const maxKnownMoves = insightAttr + 3;
-  const pain = getPainPenalization(finiteOr(pokemon.currentHp), maxHp);
-
   return {
     maxHp,
     maxWill,
@@ -569,5 +461,211 @@ export function calculateDerivedStats(
     clashSpecialPool,
     maxKnownMoves,
     pain,
+  };
+}
+
+export interface SkillCheckResult {
+  actorName: string;
+  actorKind: 'trainer' | 'pokemon';
+  attributeLabel: string;
+  attributeValue: number;
+  skillLabel: string;
+  skillValue: number;
+  rankBonusDice: number;
+  extraDice: number;
+  dicePool: number;
+  requiredSuccesses: number;
+  painPenalty: number;
+  confusionPenalty: number;
+  cursedPenalty?: number;
+  bonusWillSuccess: number;
+  diceRoll: DiceRollResult;
+  netSuccesses: number;
+  succeeded: boolean;
+  isCriticalSuccess: boolean;
+  isCriticalFailure: boolean;
+  formulaText: string;
+  summaryText: string;
+}
+
+export interface PokemonSkillCheckInput {
+  pokemon: PokemonInstance;
+  species: PokemonSpecies;
+  defenseMode: DefenseRuleMode;
+  attribute: AttributeOrTraitKey;
+  skill?: PokemonSkillKey | 'none';
+  extraDice?: number;
+  requiredSuccesses?: number;
+  spendWillForSuccess?: boolean;
+  ignorePainWithWill?: boolean;
+  ignoredPainSuccesses?: number;
+  contextLabel?: string;
+  modifiers?: StatModifiers;
+  weather?: WeatherId;
+  terrain?: TerrainId;
+  tailwindActive?: boolean;
+  activeTransform?: ActiveTransformation;
+}
+
+const POKEMON_ATTR_LABELS_IT: Record<AttributeOrTraitKey, string> = {
+  strength: 'Forza',
+  dexterity: 'Destrezza',
+  vitality: 'Vitalità',
+  special: 'Speciale',
+  insight: 'Percezione',
+  tough: 'Grinta',
+  cool: 'Classe',
+  beauty: 'Bellezza',
+  cute: 'Grazia',
+  clever: 'Acume',
+  will: 'Volontà',
+};
+
+const POKEMON_SKILL_LABELS_IT: Record<PokemonSkillKey, string> = {
+  brawl: 'Rissa',
+  channel: 'Incanalare',
+  clash: 'Contrasto',
+  evasion: 'Evasione',
+  alert: 'Allerta',
+  athletic: 'Atletica',
+  nature: 'Natura',
+  stealth: 'Furtività',
+  charm: 'Fascino',
+  etiquette: 'Etichetta',
+  intimidate: 'Intimidire',
+  perform: 'Esibire',
+};
+
+export function rollPokemonSkillCheck(
+  input: PokemonSkillCheckInput,
+  rng: () => number = Math.random,
+): SkillCheckResult {
+  const { pokemon, species, defenseMode } = input;
+  const rankCfg = getRankConfig(pokemon.rank);
+  const derivedOptions = {
+    weather: input.weather,
+    terrain: input.terrain,
+    tailwindActive: input.tailwindActive,
+    activeTransform: input.activeTransform,
+  };
+  const derived = calculateDerivedStats(
+    pokemon,
+    species,
+    defenseMode,
+    input.modifiers,
+    derivedOptions,
+  );
+
+  let attrValue = 1;
+  if (input.attribute === 'will') {
+    attrValue = derived.maxWill;
+  } else if (
+    input.attribute === 'dexterity' ||
+    input.attribute === 'strength' ||
+    input.attribute === 'vitality' ||
+    input.attribute === 'special' ||
+    input.attribute === 'insight'
+  ) {
+    attrValue = getEffectivePhysicalAttribute(
+      pokemon,
+      input.attribute,
+      input.modifiers,
+      {
+        ...derivedOptions,
+        speciesId: species.id,
+      },
+    );
+  } else {
+    attrValue = Math.max(0, finiteOr(pokemon.socialAttributes?.[input.attribute], 1));
+  }
+
+  const skillLabel =
+    input.skill && input.skill !== 'none'
+      ? POKEMON_SKILL_LABELS_IT[input.skill]
+      : 'Nessuna';
+  const skillValue =
+    input.skill && input.skill !== 'none'
+      ? Math.max(0, finiteOr(pokemon.skills?.[input.skill], 0))
+      : 0;
+
+  const extraDice = finiteOr(input.extraDice, 0);
+  const dicePool = Math.max(
+    0,
+    attrValue + skillValue + rankCfg.skillRollBonusDice + extraDice,
+  );
+  const requiredSuccesses = clampFinite(input.requiredSuccesses, 1, 10, 1);
+  const painPenalty =
+    input.attribute === 'vitality' ||
+    input.attribute === 'will' ||
+    input.ignorePainWithWill === true
+      ? 0
+      : Math.max(
+          0,
+          derived.pain.penalty -
+            clampFiniteInt(input.ignoredPainSuccesses, 0, 3, 0),
+        );
+  const confusionPenalty = (pokemon.statuses ?? []).some(
+    (s) => s.id === 'confusion',
+  )
+    ? rankCfg.tier <= 3
+      ? 1
+      : rankCfg.tier <= 6
+        ? 2
+        : 3
+    : 0;
+  const cursedPenalty = pokemon.isCursed ? 1 : 0;
+
+  const diceRoll = rollDicePool(dicePool, rng);
+  const bonusWillSuccess = input.spendWillForSuccess ? 1 : 0;
+  const rolledNetSuccesses = Math.max(
+    0,
+    diceRoll.successes - painPenalty - confusionPenalty - cursedPenalty,
+  );
+  const netSuccesses = rolledNetSuccesses + bonusWillSuccess;
+  const succeeded = netSuccesses >= requiredSuccesses;
+  const isCriticalSuccess = succeeded && netSuccesses >= requiredSuccesses + 3;
+  const isCriticalFailure =
+    !succeeded && netSuccesses <= requiredSuccesses - 3;
+
+  const attrLabel = POKEMON_ATTR_LABELS_IT[input.attribute];
+  const parts = [`${attrValue} ${attrLabel}`];
+  if (skillLabel !== 'Nessuna') parts.push(`${skillValue} ${skillLabel}`);
+  if (rankCfg.skillRollBonusDice > 0) parts.push(`+${rankCfg.skillRollBonusDice} Rango`);
+  if (extraDice !== 0) parts.push(`${extraDice > 0 ? '+' : ''}${extraDice} Mod`);
+
+  const formulaText = `${parts.join(' + ')} = ${dicePool} d6 (Difficoltà: ${requiredSuccesses})`;
+  const outcomeTag = isCriticalSuccess
+    ? 'Successo Critico!'
+    : succeeded
+      ? 'Riuscito!'
+      : isCriticalFailure
+        ? 'Fallimento Critico!'
+        : 'Fallito';
+  const prefix = input.contextLabel ? `[${input.contextLabel}] ` : '';
+  const cursedNote = cursedPenalty > 0 ? ' [Maledizione -1 succ.]' : '';
+  const summaryText = `${prefix}${pokemon.nickname} — ${formulaText}${cursedNote} → ${netSuccesses} succ. → ${outcomeTag}`;
+
+  return {
+    actorName: pokemon.nickname,
+    actorKind: 'pokemon',
+    attributeLabel: attrLabel,
+    attributeValue: attrValue,
+    skillLabel,
+    skillValue,
+    rankBonusDice: rankCfg.skillRollBonusDice,
+    extraDice,
+    dicePool,
+    requiredSuccesses,
+    painPenalty,
+    confusionPenalty,
+    cursedPenalty,
+    bonusWillSuccess,
+    diceRoll,
+    netSuccesses,
+    succeeded,
+    isCriticalSuccess,
+    isCriticalFailure,
+    formulaText,
+    summaryText,
   };
 }

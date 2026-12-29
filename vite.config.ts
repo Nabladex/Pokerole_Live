@@ -428,7 +428,7 @@ export default defineConfig({
             {
               name: 'engine-shared',
               priority: 20,
-              test: /[\\/]src[\\/]engine[\\/](?:rankConfigs|trainerNormalize|sceneClock|turnTrackerDefaults)\.ts$/,
+              test: /[\\/]src[\\/]engine[\\/](?:rankConfigs|baseStats|inventory|trainerNormalize|sceneClock|turnTrackerDefaults)\.ts$/,
             },
             {
               name: 'room-shared',

@@ -37,30 +37,27 @@ export {
   syncPokedexFromRoster,
   type TrainerAgeConfig,
 };
-import { findRankConfig } from './rankConfigs';
 import {
-  calculateDerivedStats,
-  getEffectivePhysicalAttribute,
+  findRankConfig,
   getNextRank,
   getPainPenalization,
   getRankConfig,
   type PainPenalizationInfo,
+} from './rankConfigs';
+import type { SkillCheckResult } from './ranks';
+export {
+  rollPokemonSkillCheck,
+  type PokemonSkillCheckInput,
+  type SkillCheckResult,
 } from './ranks';
 import type {
-  ActiveTransformation,
-  AttributeOrTraitKey,
   DefenseRuleMode,
   PokedexTracker,
   PokemonInstance,
-  PokemonSkillKey,
-  PokemonSpecies,
   RankId,
   SocialAttributeKey,
-  StatModifiers,
-  TerrainId,
   Trainer,
   TrainerSkillKey,
-  WeatherId,
 } from '../types';
 
 export const TRAINER_SKILL_GROUPS: Array<{
@@ -216,30 +213,6 @@ export function calculateTrainerDerivedStats(
   };
 }
 
-export interface SkillCheckResult {
-  actorName: string;
-  actorKind: 'trainer' | 'pokemon';
-  attributeLabel: string;
-  attributeValue: number;
-  skillLabel: string;
-  skillValue: number;
-  rankBonusDice: number;
-  extraDice: number;
-  dicePool: number;
-  requiredSuccesses: number;
-  painPenalty: number;
-  confusionPenalty: number;
-  cursedPenalty?: number;
-  bonusWillSuccess: number;
-  diceRoll: DiceRollResult;
-  netSuccesses: number;
-  succeeded: boolean;
-  isCriticalSuccess: boolean;
-  isCriticalFailure: boolean;
-  formulaText: string;
-  summaryText: string;
-}
-
 export interface TrainerSkillCheckInput {
   trainer: Trainer;
   attribute:
@@ -374,188 +347,6 @@ export function rollTrainerSkillCheck(
     requiredSuccesses,
     painPenalty,
     confusionPenalty,
-    bonusWillSuccess,
-    diceRoll,
-    netSuccesses,
-    succeeded,
-    isCriticalSuccess,
-    isCriticalFailure,
-    formulaText,
-    summaryText,
-  };
-}
-
-export interface PokemonSkillCheckInput {
-  pokemon: PokemonInstance;
-  species: PokemonSpecies;
-  defenseMode: DefenseRuleMode;
-  attribute: AttributeOrTraitKey;
-  skill?: PokemonSkillKey | 'none';
-  extraDice?: number;
-  requiredSuccesses?: number;
-  spendWillForSuccess?: boolean;
-  ignorePainWithWill?: boolean;
-  ignoredPainSuccesses?: number;
-  contextLabel?: string;
-  modifiers?: StatModifiers;
-  weather?: WeatherId;
-  terrain?: TerrainId;
-  tailwindActive?: boolean;
-  activeTransform?: ActiveTransformation;
-}
-
-const POKEMON_ATTR_LABELS_IT: Record<AttributeOrTraitKey, string> = {
-  strength: 'Forza',
-  dexterity: 'Destrezza',
-  vitality: 'Vitalità',
-  special: 'Speciale',
-  insight: 'Percezione',
-  tough: 'Grinta',
-  cool: 'Classe',
-  beauty: 'Bellezza',
-  cute: 'Grazia',
-  clever: 'Acume',
-  will: 'Volontà',
-};
-
-const POKEMON_SKILL_LABELS_IT: Record<PokemonSkillKey, string> = {
-  brawl: 'Rissa',
-  channel: 'Incanalare',
-  clash: 'Contrasto',
-  evasion: 'Evasione',
-  alert: 'Allerta',
-  athletic: 'Atletica',
-  nature: 'Natura',
-  stealth: 'Furtività',
-  charm: 'Fascino',
-  etiquette: 'Etichetta',
-  intimidate: 'Intimidire',
-  perform: 'Esibire',
-};
-
-export function rollPokemonSkillCheck(
-  input: PokemonSkillCheckInput,
-  rng: () => number = Math.random,
-): SkillCheckResult {
-  const { pokemon, species, defenseMode } = input;
-  const rankCfg = getRankConfig(pokemon.rank);
-  const derivedOptions = {
-    weather: input.weather,
-    terrain: input.terrain,
-    tailwindActive: input.tailwindActive,
-    activeTransform: input.activeTransform,
-  };
-  const derived = calculateDerivedStats(
-    pokemon,
-    species,
-    defenseMode,
-    input.modifiers,
-    derivedOptions,
-  );
-
-  let attrValue = 1;
-  if (input.attribute === 'will') {
-    attrValue = derived.maxWill;
-  } else if (
-    input.attribute === 'dexterity' ||
-    input.attribute === 'strength' ||
-    input.attribute === 'vitality' ||
-    input.attribute === 'special' ||
-    input.attribute === 'insight'
-  ) {
-    attrValue = getEffectivePhysicalAttribute(
-      pokemon,
-      input.attribute,
-      input.modifiers,
-      {
-        ...derivedOptions,
-        speciesId: species.id,
-      },
-    );
-  } else {
-    attrValue = Math.max(0, finiteOr(pokemon.socialAttributes?.[input.attribute], 1));
-  }
-
-  const skillLabel =
-    input.skill && input.skill !== 'none'
-      ? POKEMON_SKILL_LABELS_IT[input.skill]
-      : 'Nessuna';
-  const skillValue =
-    input.skill && input.skill !== 'none'
-      ? Math.max(0, finiteOr(pokemon.skills?.[input.skill], 0))
-      : 0;
-
-  const extraDice = finiteOr(input.extraDice, 0);
-  const dicePool = Math.max(
-    0,
-    attrValue + skillValue + rankCfg.skillRollBonusDice + extraDice,
-  );
-  const requiredSuccesses = clampFinite(input.requiredSuccesses, 1, 10, 1);
-  const painPenalty =
-    input.attribute === 'vitality' ||
-    input.attribute === 'will' ||
-    input.ignorePainWithWill === true
-      ? 0
-      : Math.max(
-          0,
-          derived.pain.penalty -
-            clampFiniteInt(input.ignoredPainSuccesses, 0, 3, 0),
-        );
-  const confusionPenalty = (pokemon.statuses ?? []).some(
-    (s) => s.id === 'confusion',
-  )
-    ? rankCfg.tier <= 3
-      ? 1
-      : rankCfg.tier <= 6
-        ? 2
-        : 3
-    : 0;
-  const cursedPenalty = pokemon.isCursed ? 1 : 0;
-
-  const diceRoll = rollDicePool(dicePool, rng);
-  const bonusWillSuccess = input.spendWillForSuccess ? 1 : 0;
-  const rolledNetSuccesses = Math.max(
-    0,
-    diceRoll.successes - painPenalty - confusionPenalty - cursedPenalty,
-  );
-  const netSuccesses = rolledNetSuccesses + bonusWillSuccess;
-  const succeeded = netSuccesses >= requiredSuccesses;
-  const isCriticalSuccess = succeeded && netSuccesses >= requiredSuccesses + 3;
-  const isCriticalFailure =
-    !succeeded && netSuccesses <= requiredSuccesses - 3;
-
-  const attrLabel = POKEMON_ATTR_LABELS_IT[input.attribute];
-  const parts = [`${attrValue} ${attrLabel}`];
-  if (skillLabel !== 'Nessuna') parts.push(`${skillValue} ${skillLabel}`);
-  if (rankCfg.skillRollBonusDice > 0) parts.push(`+${rankCfg.skillRollBonusDice} Rango`);
-  if (extraDice !== 0) parts.push(`${extraDice > 0 ? '+' : ''}${extraDice} Mod`);
-
-  const formulaText = `${parts.join(' + ')} = ${dicePool} d6 (Difficoltà: ${requiredSuccesses})`;
-  const outcomeTag = isCriticalSuccess
-    ? 'Successo Critico!'
-    : succeeded
-      ? 'Riuscito!'
-      : isCriticalFailure
-        ? 'Fallimento Critico!'
-        : 'Fallito';
-  const prefix = input.contextLabel ? `[${input.contextLabel}] ` : '';
-  const cursedNote = cursedPenalty > 0 ? ' [Maledizione -1 succ.]' : '';
-  const summaryText = `${prefix}${pokemon.nickname} — ${formulaText}${cursedNote} → ${netSuccesses} succ. → ${outcomeTag}`;
-
-  return {
-    actorName: pokemon.nickname,
-    actorKind: 'pokemon',
-    attributeLabel: attrLabel,
-    attributeValue: attrValue,
-    skillLabel,
-    skillValue,
-    rankBonusDice: rankCfg.skillRollBonusDice,
-    extraDice,
-    dicePool,
-    requiredSuccesses,
-    painPenalty,
-    confusionPenalty,
-    cursedPenalty,
     bonusWillSuccess,
     diceRoll,
     netSuccesses,

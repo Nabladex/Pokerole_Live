@@ -3,7 +3,7 @@ import {
   getEffectiveAbilityId,
   isImmuneToIndirectDamage,
   type AbilityFieldContext,
-} from './abilities';
+} from './abilityWeatherCore';
 import { rollDicePool, type DiceRollResult } from './dice';
 import { getHeldItemEffect, isHeldItemActive } from './heldItems';
 import type {
