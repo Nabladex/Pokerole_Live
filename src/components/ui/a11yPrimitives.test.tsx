@@ -5,6 +5,7 @@ import appSource from '../../App.tsx?raw';
 import contestViewSource from '../ContestView.tsx?raw';
 import eggsDaycareSource from '../team/EggsDaycareSubTab.tsx?raw';
 import editorIdentitySource from '../team/EditorIdentitySection.tsx?raw';
+import evolutionModalSource from '../team/EvolutionModal.tsx?raw';
 import hotspotEditorSource from '../map/HotspotEditorModal.tsx?raw';
 import manageMovesSource from '../team/ManageMovesModal.tsx?raw';
 import mapEditorSource from '../map/MapEditorModal.tsx?raw';
@@ -12,8 +13,11 @@ import mapSidebarSource from '../map/MapSidebar.tsx?raw';
 import mapTabSource from '../MapTab.tsx?raw';
 import masterArenaShellSource from '../arena/MasterArenaShell.tsx?raw';
 import masterInspectorSource from '../MasterPlayerInspectorDialog.tsx?raw';
+import masterStickyHeaderSource from '../master/MasterStickyHeader.tsx?raw';
 import masterTabSource from '../MasterTab.tsx?raw';
 import npcEditorSource from '../master/NpcEditorPanel.tsx?raw';
+import playerSummarySheetSource from '../PlayerSummarySheet.tsx?raw';
+import pokedexDialogSource from '../PokedexDialog.tsx?raw';
 import pokemonEditorSource from '../team/PokemonEditorPanel.tsx?raw';
 import skillCheckSource from '../SkillCheckDialog.tsx?raw';
 import toolkitBackupSource from '../master/ToolkitBackupPanel.tsx?raw';
@@ -812,6 +816,79 @@ describe('StatusMessage accessible primitive', () => {
     expect(emptyHtml).not.toContain('<button');
   });
 
+  it('applies style and contentClassName only when content is present so empty sr-only nodes stay visually inert', () => {
+    const dismissButton = (
+      <button type="button" aria-label="Chiudi">
+        Chiudi
+      </button>
+    );
+
+    const activeWithActionHtml = renderToStaticMarkup(
+      <StatusMessage
+        as="div"
+        variant="error"
+        className="flex items-center justify-between"
+        style={{ backgroundColor: 'rgb(255, 0, 0)' }}
+        contentClassName="flex min-w-0 items-center gap-2"
+        action={dismissButton}
+      >
+        Errore sincronizzazione
+      </StatusMessage>,
+    );
+    expect(activeWithActionHtml).toBe(
+      '<div class="flex items-center justify-between" style="background-color:rgb(255, 0, 0)"><span role="alert" aria-live="assertive" aria-atomic="true" class="flex min-w-0 items-center gap-2">Errore sincronizzazione</span><button type="button" aria-label="Chiudi">Chiudi</button></div>',
+    );
+
+    const emptyWithActionHtml = renderToStaticMarkup(
+      <StatusMessage
+        as="div"
+        variant="error"
+        className="flex items-center justify-between"
+        style={{ backgroundColor: 'rgb(255, 0, 0)' }}
+        contentClassName="flex min-w-0 items-center gap-2"
+        action={dismissButton}
+      >
+        {null}
+      </StatusMessage>,
+    );
+    expect(emptyWithActionHtml).toBe(
+      '<div class="sr-only"><span role="alert" aria-live="assertive" aria-atomic="true"></span></div>',
+    );
+    expect(emptyWithActionHtml).not.toContain('style=');
+    expect(emptyWithActionHtml).not.toContain('min-w-0');
+
+    const activeNoActionHtml = renderToStaticMarkup(
+      <StatusMessage
+        as="div"
+        variant="success"
+        className="rounded border"
+        style={{ color: 'green' }}
+        contentClassName="font-semibold"
+      >
+        Salvato
+      </StatusMessage>,
+    );
+    expect(activeNoActionHtml).toBe(
+      '<div role="status" aria-live="polite" aria-atomic="true" class="rounded border font-semibold" style="color:green">Salvato</div>',
+    );
+
+    const emptyNoActionHtml = renderToStaticMarkup(
+      <StatusMessage
+        as="div"
+        variant="success"
+        className="rounded border"
+        style={{ color: 'green' }}
+        contentClassName="font-semibold"
+      >
+        {''}
+      </StatusMessage>,
+    );
+    expect(emptyNoActionHtml).toBe(
+      '<div role="status" aria-live="polite" aria-atomic="true" class="sr-only"></div>',
+    );
+    expect(emptyNoActionHtml).not.toContain('style=');
+  });
+
   it('ToolkitBackupPanel exposes role="alert" for error and role="status" for ok/warn snapshot status messages', () => {
     const baseProps = {
       handleConfirmRestoreSnapshot: vi.fn(),
@@ -866,7 +943,7 @@ describe('StatusMessage accessible primitive', () => {
     );
   });
 
-  it('adopts StatusMessage across all 12 audited dynamic feedback sites without plain fallback elements', () => {
+  it('adopts StatusMessage across all 21 audited dynamic feedback sites without plain fallback elements or nested buttons', () => {
     const auditedSites: Array<{
       name: string;
       source: string;
@@ -896,6 +973,18 @@ describe('StatusMessage accessible primitive', () => {
         source: manageMovesSource,
         expectedSnippet: /<StatusMessage[\s\S]{0,250}variant="error"[\s\S]{0,250}\{overcomeError\}/,
         forbiddenPlainElement: /\{overcomeError && \(\s*<p\b/,
+      },
+      {
+        name: 'ManageMovesModal (moveWarnings)',
+        source: manageMovesSource,
+        expectedSnippet: /<StatusMessage[\s\S]{0,160}as="div"[\s\S]{0,120}variant="warning"[\s\S]{0,250}moveWarnings\.length > 0/,
+        forbiddenPlainElement: /\{moveWarnings\.length > 0 && \(\s*<div\b/,
+      },
+      {
+        name: 'ManageMovesModal (detailsError)',
+        source: manageMovesSource,
+        expectedSnippet: /<StatusMessage[\s\S]{0,160}as="div"[\s\S]{0,120}variant="error"[\s\S]{0,650}action=\{[\s\S]{0,650}\{detailsError\}/,
+        forbiddenPlainElement: /\{detailsError && \(\s*<div\b/,
       },
       {
         name: 'MasterArenaShell (roomErrorMessage)',
@@ -944,6 +1033,48 @@ describe('StatusMessage accessible primitive', () => {
         source: pokemonEditorSource,
         expectedSnippet: /<StatusMessage[\s\S]{0,200}as="div"[\s\S]{0,120}variant="status"[\s\S]{0,550}action=\{[\s\S]{0,550}\{progressionNotice\}/,
         forbiddenPlainElement: /\{progressionNotice && \(\s*<div\b/,
+      },
+      {
+        name: 'MapSidebar (avatarError)',
+        source: mapSidebarSource,
+        expectedSnippet: /<StatusMessage[\s\S]{0,160}variant="error"[\s\S]{0,250}avatarError\.message/,
+        forbiddenPlainElement: /\{avatarError && avatarError\.tokenId === selectedToken\.id && \(\s*<p\b/,
+      },
+      {
+        name: 'PokedexDialog (detailsError)',
+        source: pokedexDialogSource,
+        expectedSnippet: /<StatusMessage[\s\S]{0,160}as="div"[\s\S]{0,120}variant="error"[\s\S]{0,450}action=\{[\s\S]{0,450}detailsError/,
+        forbiddenPlainElement: /<p>\{detailsError\}<\/p>/,
+      },
+      {
+        name: 'EvolutionModal (evolveError)',
+        source: evolutionModalSource,
+        expectedSnippet: /<StatusMessage[\s\S]{0,160}as="div"[\s\S]{0,120}variant="error"[\s\S]{0,650}action=\{[\s\S]{0,650}\{evolveError\}/,
+        forbiddenPlainElement: /\{evolveError && \(\s*<div\b/,
+      },
+      {
+        name: 'PlayerSummarySheet (statusFeedback)',
+        source: playerSummarySheetSource,
+        expectedSnippet: /<StatusMessage[\s\S]{0,160}as="div"[\s\S]{0,120}variant="warning"[\s\S]{0,400}action=\{[\s\S]{0,2000}\{statusFeedback\}/,
+        forbiddenPlainElement: /\{statusFeedback && \(\s*<output\b/,
+      },
+      {
+        name: 'PlayerSummarySheet (heldItemFeedback)',
+        source: playerSummarySheetSource,
+        expectedSnippet: /<StatusMessage[\s\S]{0,160}as="div"[\s\S]{0,160}heldItemFeedback\?\.ok \? 'success' : 'error'[\s\S]{0,800}action=\{[\s\S]{0,800}\{heldItemFeedback\?\.text\}/,
+        forbiddenPlainElement: /\{heldItemFeedback && \(\s*<output\b/,
+      },
+      {
+        name: 'MasterPlayerInspectorDialog (feedback)',
+        source: masterInspectorSource,
+        expectedSnippet: /<StatusMessage[\s\S]{0,160}as="div"[\s\S]{0,160}feedback\?\.kind === 'ok' \? 'success' : 'error'[\s\S]{0,1100}action=\{[\s\S]{0,1100}\{feedback\?\.text\}/,
+        forbiddenPlainElement: /\{feedback && \(\s*<div\b/,
+      },
+      {
+        name: 'MasterStickyHeader (masterToast)',
+        source: masterStickyHeaderSource,
+        expectedSnippet: /<StatusMessage[\s\S]{0,160}as="div"[\s\S]{0,160}masterToast\?\.kind === 'error' \? 'error' : 'status'[\s\S]{0,1100}action=\{[\s\S]{0,1100}masterToast\.text/,
+        forbiddenPlainElement: /\{masterToast && \(\s*<div\b/,
       },
     ];
 

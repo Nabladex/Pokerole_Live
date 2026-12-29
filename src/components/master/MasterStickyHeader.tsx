@@ -2,6 +2,7 @@ import { memo, useEffect, useRef, useState } from 'react';
 import { formatLocalizedNumber, useI18n } from '../../i18n';
 import { buildRoomInviteUrl } from '../../services/roomHelpers/shared';
 import { RankIcon } from '../icons';
+import { StatusMessage } from '../ui/StatusMessage';
 import { AlertCircle, BookOpen, Check, CheckCircle2, Compass, Copy, Eye, EyeOff, Radio, Users, X } from 'lucide-react';
 import type { MasterTabCtx } from './useMasterTabController';
 
@@ -277,24 +278,35 @@ export const MasterStickyHeader = memo(function MasterStickyHeader({
         </div>
       </div>
 
-      {masterToast && (
-        <div className="pointer-events-none fixed inset-x-3 bottom-4 z-50 flex justify-center pb-[env(safe-area-inset-bottom)] sm:inset-x-auto sm:right-5 sm:bottom-5 sm:justify-end">
-          <div
-            role={masterToast.kind === 'error' ? 'alert' : 'status'}
-            aria-live={masterToast.kind === 'error' ? 'assertive' : 'polite'}
-            className={`pointer-events-auto flex w-full max-w-md items-center justify-between gap-2 rounded-xl border bg-[var(--pr-surface)] px-3.5 py-2.5 text-xs font-semibold text-[var(--pr-text)] shadow-lg ${
-              masterToast.kind === 'error'
-                ? 'border-[var(--pr-accent-crimson)]/60'
-                : 'border-[var(--pr-accent-emerald)]/50'
-            }`}
-            style={{
-              backgroundColor:
-                masterToast.kind === 'error'
-                  ? 'color-mix(in oklab, var(--pr-accent-crimson) 14%, var(--pr-surface))'
-                  : 'color-mix(in oklab, var(--pr-accent-emerald) 14%, var(--pr-surface))',
-            }}
-          >
-            <span className="flex min-w-0 items-center gap-2">
+      <div className="pointer-events-none fixed inset-x-3 bottom-4 z-50 flex justify-center pb-[env(safe-area-inset-bottom)] sm:inset-x-auto sm:right-5 sm:bottom-5 sm:justify-end">
+        <StatusMessage
+          as="div"
+          variant={masterToast?.kind === 'error' ? 'error' : 'status'}
+          className={`pointer-events-auto flex w-full max-w-md items-center justify-between gap-2 rounded-xl border bg-[var(--pr-surface)] px-3.5 py-2.5 text-xs font-semibold text-[var(--pr-text)] shadow-lg ${
+            masterToast?.kind === 'error'
+              ? 'border-[var(--pr-accent-crimson)]/60'
+              : 'border-[var(--pr-accent-emerald)]/50'
+          }`}
+          style={{
+            backgroundColor:
+              masterToast?.kind === 'error'
+                ? 'color-mix(in oklab, var(--pr-accent-crimson) 14%, var(--pr-surface))'
+                : 'color-mix(in oklab, var(--pr-accent-emerald) 14%, var(--pr-surface))',
+          }}
+          contentClassName="flex min-w-0 items-center gap-2"
+          action={
+            <button
+              type="button"
+              aria-label={t('master.header.closeToastAria')}
+              onClick={() => setMasterToast(null)}
+              className="pr-btn-compact shrink-0 rounded p-1 text-[var(--pr-text-muted)] hover:bg-[var(--pr-surface-hover)] hover:text-[var(--pr-text)]"
+            >
+              <X className="h-3.5 w-3.5" aria-hidden="true" />
+            </button>
+          }
+        >
+          {masterToast ? (
+            <>
               {masterToast.kind === 'error' ? (
                 <AlertCircle
                   className="h-4 w-4 shrink-0 text-[var(--pr-accent-crimson-text)]"
@@ -307,18 +319,10 @@ export const MasterStickyHeader = memo(function MasterStickyHeader({
                 />
               )}
               <span className="break-words">{masterToast.text}</span>
-            </span>
-            <button
-              type="button"
-              aria-label={t('master.header.closeToastAria')}
-              onClick={() => setMasterToast(null)}
-              className="pr-btn-compact shrink-0 rounded p-1 text-[var(--pr-text-muted)] hover:bg-[var(--pr-surface-hover)] hover:text-[var(--pr-text)]"
-            >
-              <X className="h-3.5 w-3.5" aria-hidden="true" />
-            </button>
-          </div>
-        </div>
-      )}
+            </>
+          ) : null}
+        </StatusMessage>
+      </div>
     </>
   );
 });

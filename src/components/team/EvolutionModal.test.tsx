@@ -198,6 +198,9 @@ function findElements(
     if (predicate(current)) {
       found.push(current);
     }
+    if (current.props && 'action' in current.props) {
+      visit(current.props.action as ReactNode);
+    }
     if (current.props && 'children' in current.props) {
       visit(current.props.children as ReactNode);
     }
@@ -383,13 +386,16 @@ describe('EvolutionModal inline error banner', () => {
     expect(html).toContain('aria-label="Chiudi errore evoluzione"');
   });
 
-  it('omits the role="alert" banner when evolveError is null', () => {
+  it('keeps an empty sr-only role="alert" live region without visible banner or dismiss button when evolveError is null', () => {
     const { data } = makeGameData();
     const ctx = makeModalCtx({ evolveError: null });
 
     const html = renderToStaticMarkup(<EvolutionModal ctx={ctx} data={data} />);
 
-    expect(html).not.toContain('role="alert"');
+    expect(html).toContain(
+      '<div class="sr-only"><span role="alert" aria-live="assertive" aria-atomic="true"></span></div>',
+    );
+    expect(html).not.toContain('bg-[var(--pr-chip-crimson-bg)]');
     expect(html).not.toContain('Chiudi errore evoluzione');
   });
 

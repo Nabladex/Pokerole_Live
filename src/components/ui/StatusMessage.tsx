@@ -1,4 +1,4 @@
-import type { ReactNode } from 'react';
+import type { CSSProperties, ReactNode } from 'react';
 
 export type StatusMessageVariant =
   | 'error'
@@ -16,6 +16,10 @@ export interface StatusMessageProps {
   as?: StatusMessageElement;
   /** Optional classes applied when a message is rendered. */
   className?: string;
+  /** Optional inline styles applied only when a message is rendered. */
+  style?: CSSProperties;
+  /** Optional classes applied to the live-region content span when `action` is used (or merged with `className` otherwise). */
+  contentClassName?: string;
   /** Optional element ID. */
   id?: string;
   /** Announces the entire message on update when `true`. Defaults to `true`. */
@@ -55,6 +59,8 @@ export function StatusMessage({
   variant = 'status',
   as = 'p',
   className,
+  style,
+  contentClassName,
   id,
   ariaAtomic = true,
   keepMounted = true,
@@ -73,8 +79,17 @@ export function StatusMessage({
 
   if (action !== undefined) {
     return (
-      <Tag id={id} className={hasContent ? className : 'sr-only'}>
-        <span role={role} aria-live={ariaLive} aria-atomic={ariaAtomic}>
+      <Tag
+        id={id}
+        className={hasContent ? className : 'sr-only'}
+        style={hasContent ? style : undefined}
+      >
+        <span
+          role={role}
+          aria-live={ariaLive}
+          aria-atomic={ariaAtomic}
+          className={hasContent ? contentClassName : undefined}
+        >
           {hasContent ? children : null}
         </span>
         {hasContent ? action : null}
@@ -82,13 +97,18 @@ export function StatusMessage({
     );
   }
 
+  const mergedClassName = hasContent
+    ? [className, contentClassName].filter(Boolean).join(' ') || undefined
+    : 'sr-only';
+
   return (
     <Tag
       id={id}
       role={role}
       aria-live={ariaLive}
       aria-atomic={ariaAtomic}
-      className={hasContent ? className : 'sr-only'}
+      className={mergedClassName}
+      style={hasContent ? style : undefined}
     >
       {hasContent ? children : null}
     </Tag>

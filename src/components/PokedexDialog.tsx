@@ -42,6 +42,7 @@ import {
 import { PokemonSprite } from './PokemonSprite';
 import { RankBadge } from './RankBadge';
 import { TypeBadge } from './TypeBadge';
+import { StatusMessage } from './ui/StatusMessage';
 import { useModalDialog } from './ui/useModalDialog';
 
 type PokedexStatusFilter = 'all' | 'caught' | 'seen_only' | 'unseen';
@@ -127,11 +128,13 @@ export function PokedexLearnsetCard({
       </div>
       {learnset.length === 0 ? (
         <div className="p-4 text-center text-xs text-[var(--pr-text-muted)]">
-          {detailsLoading ? (
-            <p>{t('pokedex.learnset.loading')}</p>
-          ) : detailsError ? (
-            <div className="space-y-2">
-              <p>{detailsError}</p>
+          {detailsLoading && <p>{t('pokedex.learnset.loading')}</p>}
+          <StatusMessage
+            as="div"
+            variant="error"
+            className="space-y-2"
+            contentClassName="block"
+            action={
               <button
                 type="button"
                 onClick={onRetryDetails}
@@ -139,8 +142,11 @@ export function PokedexLearnsetCard({
               >
                 {t('shell.retry')}
               </button>
-            </div>
-          ) : (
+            }
+          >
+            {!detailsLoading ? detailsError : null}
+          </StatusMessage>
+          {!detailsLoading && !detailsError && (
             <p>{t('pokedex.learnset.empty')}</p>
           )}
         </div>
