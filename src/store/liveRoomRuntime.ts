@@ -54,7 +54,7 @@ import {
   PLAYER_SYNC_DATA_FIELDS,
   PendingSeatReclaimError,
   areSyncValuesEqual,
-  buildPlayerSyncFirestoreFields,
+  buildPlayerSyncSubcollectionFields,
   deriveAuthoritativeRoomRole,
   fetchRoomMapAsset,
   formatFirestoreError,
@@ -1032,9 +1032,8 @@ async function flushPendingLocalSync(
     flushingFields,
   );
   const flushSeq = connectionSeq;
-  const diffFields = buildPlayerSyncFirestoreFields(
+  const diffFields = buildPlayerSyncSubcollectionFields(
     nextEntry,
-    now,
     diffBaseline,
   );
   if (Object.keys(diffFields).length === 0) {
@@ -1089,80 +1088,86 @@ async function flushPendingLocalSync(
           allowLegacyRootSelfMigration,
         },
       );
-      if (get().roomCode === targetRoomCode) {
-        cancelLocalSyncRetryTimer({ resetAttempts: true });
-        if (allowLegacyRootSelfMigration) {
-          latestRemoteSelfSource = 'players';
+      if (get().roomCode !== targetRoomCode) {
+        pendingPatchFieldsById.delete(patchId);
+        return { ok: true };
+      }
+
+      cancelLocalSyncRetryTimer({ resetAttempts: true });
+      if (allowLegacyRootSelfMigration) {
+        latestRemoteSelfSource = 'players';
+      }
+      if (committedEntry) {
+        if (committedEntry.lastPatchId !== patchId) {
+          pendingPatchFieldsById.delete(patchId);
         }
-        if (committedEntry) {
-          const nextSentBaseline: Partial<RoomPlayerEntry> = {
-            ...(lastSentSelfSnapshot ?? {}),
-            lastPatchId: committedEntry.lastPatchId,
-          };
-          for (const field of PLAYER_SYNC_DATA_FIELDS) {
-            if (committedEntry[field] !== undefined) {
-              (nextSentBaseline as Record<string, unknown>)[field] =
-                committedEntry[field];
-            } else if (field === 'openPotionUnits') {
-              (nextSentBaseline as Record<string, unknown>)[field] = undefined;
-            }
-          }
-          lastSentSelfSnapshot = nextSentBaseline;
-
-          const stillDirtyFields =
-            dirtyLocalFields.size > 0
-              ? new Set<PlayerSyncDataField>(dirtyLocalFields)
-              : undefined;
-          applyRemotePlayerSnapshotToGameStore(
-            committedEntry,
-            stillDirtyFields,
-          );
-
-          const latestRoomState = get();
-          if (
-            latestRoomState.roomCode === targetRoomCode &&
-            latestRoomState.roomDoc?.players?.[latestRoomState.playerId]
-          ) {
-            set({
-              roomDoc: {
-                ...latestRoomState.roomDoc,
-                players: {
-                  ...latestRoomState.roomDoc.players,
-                  [latestRoomState.playerId]: committedEntry,
-                },
-              },
-            });
-          }
-        } else {
-          const nextSentBaseline: Partial<RoomPlayerEntry> = {
-            ...(lastSentSelfSnapshot ?? {}),
-          };
-          for (const field of flushingFields) {
+        const nextSentBaseline: Partial<RoomPlayerEntry> = {
+          ...(lastSentSelfSnapshot ?? {}),
+          lastPatchId: committedEntry.lastPatchId,
+        };
+        for (const field of PLAYER_SYNC_DATA_FIELDS) {
+          if (committedEntry[field] !== undefined) {
             (nextSentBaseline as Record<string, unknown>)[field] =
-              nextEntry[field];
+              committedEntry[field];
+          } else if (field === 'openPotionUnits') {
+            (nextSentBaseline as Record<string, unknown>)[field] = undefined;
           }
-          lastSentSelfSnapshot = nextSentBaseline;
         }
+        lastSentSelfSnapshot = nextSentBaseline;
+
+        const stillDirtyFields =
+          dirtyLocalFields.size > 0
+            ? new Set<PlayerSyncDataField>(dirtyLocalFields)
+            : undefined;
+        applyRemotePlayerSnapshotToGameStore(
+          committedEntry,
+          stillDirtyFields,
+        );
 
         const latestRoomState = get();
-        const hadActiveLocalSyncError = hasActiveLocalSyncError(latestRoomState);
-        clearActiveLocalSyncError();
         if (
-          canRestoreConnected(latestRoomState, targetRoomCode, flushSeq, options)
+          latestRoomState.roomCode === targetRoomCode &&
+          latestRoomState.roomDoc?.players?.[latestRoomState.playerId]
         ) {
           set({
-            status: 'connected',
-            errorMessage: null,
+            roomDoc: {
+              ...latestRoomState.roomDoc,
+              players: {
+                ...latestRoomState.roomDoc.players,
+                [latestRoomState.playerId]: committedEntry,
+              },
+            },
           });
-        } else if (
-          hadActiveLocalSyncError &&
-          !options?.silentStatusUpdate &&
-          !options?.allowWhileDisconnecting &&
-          flushSeq === connectionSeq &&
-          latestRoomState.roomCode === targetRoomCode
-        ) {
-          set({ errorMessage: null });
         }
+      } else {
+        const nextSentBaseline: Partial<RoomPlayerEntry> = {
+          ...(lastSentSelfSnapshot ?? {}),
+        };
+        for (const field of flushingFields) {
+          (nextSentBaseline as Record<string, unknown>)[field] =
+            nextEntry[field];
+        }
+        lastSentSelfSnapshot = nextSentBaseline;
+      }
+
+      const latestRoomState = get();
+      const hadActiveLocalSyncError = hasActiveLocalSyncError(latestRoomState);
+      clearActiveLocalSyncError();
+      if (
+        canRestoreConnected(latestRoomState, targetRoomCode, flushSeq, options)
+      ) {
+        set({
+          status: 'connected',
+          errorMessage: null,
+        });
+      } else if (
+        hadActiveLocalSyncError &&
+        !options?.silentStatusUpdate &&
+        !options?.allowWhileDisconnecting &&
+        flushSeq === connectionSeq &&
+        latestRoomState.roomCode === targetRoomCode
+      ) {
+        set({ errorMessage: null });
       }
       return { ok: true };
     } catch (err) {

@@ -1269,6 +1269,158 @@ describe('useRoomStore flush failure gates and in-flight sync races', () => {
     });
   });
 
+  it('applies subsequent Master edits after a no-op 3-way merge on a server-priority field (trainerRank)', async () => {
+    const doc = await joinRoomAs('ECHO-7013');
+    // Disable legacy updateDoc mock so syncPlayerEntry executes the transactional path
+    firestoreMocks.updateDoc.mockReset();
+
+    const remoteAfterMasterFirstEdit = {
+      ...doc.players['player-1'],
+      trainerRank: 'ace' as const,
+      lastPatchId: 'master-rank-1',
+    };
+    const txUpdate = vi.fn();
+    firestoreMocks.runTransaction.mockImplementationOnce(
+      async (_db: unknown, cb: (tx: unknown) => Promise<unknown>) =>
+        cb({
+          get: async () => ({
+            exists: () => true,
+            data: () => structuredClone(remoteAfterMasterFirstEdit),
+          }),
+          update: txUpdate,
+          set: vi.fn(),
+        }),
+    );
+
+    // Player locally edits server-priority trainerRank while Master concurrently sets it to 'ace'
+    useGameStore.setState((state) => ({
+      trainer: { ...state.trainer, rank: 'rookie' },
+    }));
+    expect((await useRoomStore.getState().flushPendingSync()).ok).toBe(true);
+    expect(firestoreMocks.runTransaction).toHaveBeenCalledTimes(1);
+    expect(txUpdate).not.toHaveBeenCalled();
+    expect(useGameStore.getState().trainer.rank).toBe('ace');
+
+    // Master makes a second edit to trainerRank; unwritten patchId must not block it
+    snapshotHandlers[0].onNext({
+      exists: () => true,
+      data: () => ({
+        ...doc,
+        players: {
+          ...doc.players,
+          'player-1': {
+            ...remoteAfterMasterFirstEdit,
+            trainerRank: 'master',
+            lastPatchId: 'master-rank-2',
+          },
+        },
+      }),
+      metadata: { fromCache: false, hasPendingWrites: false },
+    });
+
+    expect(useGameStore.getState().trainer.rank).toBe('master');
+  });
+
+  it('retains pendingPatchFieldsById protection after a transactional syncPlayerEntry write until snapshot confirmation', async () => {
+    const doc = await joinRoomAs('ECHO-7014');
+    firestoreMocks.updateDoc.mockReset();
+
+    const txUpdate = vi.fn();
+    firestoreMocks.runTransaction.mockImplementationOnce(
+      async (_db: unknown, cb: (tx: unknown) => Promise<unknown>) =>
+        cb({
+          get: async () => ({
+            exists: () => true,
+            data: () => structuredClone(doc.players['player-1']),
+          }),
+          update: txUpdate,
+          set: vi.fn(),
+        }),
+    );
+
+    useGameStore.setState((state) => ({
+      trainer: { ...state.trainer, money: 320 },
+    }));
+    expect((await useRoomStore.getState().flushPendingSync()).ok).toBe(true);
+    expect(txUpdate).toHaveBeenCalledTimes(1);
+
+    // Interleaved non-matching remote snapshot with stale money must not overwrite the written local edit
+    snapshotHandlers[0].onNext({
+      exists: () => true,
+      data: () => ({
+        ...doc,
+        players: {
+          ...doc.players,
+          'player-1': {
+            ...doc.players['player-1'],
+            money: 100,
+            badges: 3,
+            lastPatchId: 'master-interleaved-tx',
+          },
+        },
+      }),
+      metadata: { fromCache: false, hasPendingWrites: false },
+    });
+
+    expect(useGameStore.getState().trainer.money).toBe(320);
+    expect(useGameStore.getState().trainer.badges).toBe(3);
+  });
+
+  it('removes pending patchId when active roomCode changes before syncPlayerEntry resolves', async () => {
+    const doc = await joinRoomAs('ECHO-7015');
+    firestoreMocks.updateDoc.mockReset();
+
+    let releaseTx!: () => void;
+    const txGate = new Promise<void>((resolve) => {
+      releaseTx = resolve;
+    });
+    const txUpdate = vi.fn();
+    firestoreMocks.runTransaction.mockImplementationOnce(
+      async (_db: unknown, cb: (tx: unknown) => Promise<unknown>) => {
+        await txGate;
+        return cb({
+          get: async () => ({
+            exists: () => true,
+            data: () => structuredClone(doc.players['player-1']),
+          }),
+          update: txUpdate,
+          set: vi.fn(),
+        });
+      },
+    );
+
+    useGameStore.setState((state) => ({
+      trainer: { ...state.trainer, money: 450 },
+    }));
+    const flushPromise = useRoomStore.getState().flushPendingSync();
+    await Promise.resolve();
+
+    // Active roomCode changes before syncPlayerEntry resolves
+    useRoomStore.setState({ roomCode: 'OTHER-ROOM' });
+    releaseTx();
+    expect((await flushPromise).ok).toBe(true);
+
+    // Restore roomCode and deliver a remote Master update: orphaned patchId must have been removed
+    useRoomStore.setState({ roomCode: 'ECHO-7015' });
+    snapshotHandlers[0].onNext({
+      exists: () => true,
+      data: () => ({
+        ...doc,
+        players: {
+          ...doc.players,
+          'player-1': {
+            ...doc.players['player-1'],
+            money: 777,
+            lastPatchId: 'master-money-after-room-change',
+          },
+        },
+      }),
+      metadata: { fromCache: false, hasPendingWrites: false },
+    });
+
+    expect(useGameStore.getState().trainer.money).toBe(777);
+  });
+
   it('returns { ok: true } without calling updateDoc on no-op diff, and { ok: false } when previousRemote is missing', async () => {
     const doc = await joinRoomAs('EDGE-7002');
     firestoreMocks.updateDoc.mockClear();
