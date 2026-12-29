@@ -1,7 +1,28 @@
 import { renderToStaticMarkup } from 'react-dom/server';
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+
+vi.mock('react', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('react')>();
+  return {
+    ...actual,
+    useSyncExternalStore: <T,>(
+      subscribe: (onStoreChange: () => void) => () => void,
+      getSnapshot: () => T,
+    ) => actual.useSyncExternalStore(subscribe, getSnapshot, getSnapshot),
+  };
+});
+
 import { advanceSceneClock, createPokemonFromSpecies } from '../../engine';
 import type { GameData } from '../../hooks/useGameData';
+import {
+  resetEnDataOverlayForTests,
+  resetEnMessagesForTests,
+  resetLanguageStoreForTests,
+  setEnDataOverlayForTests,
+  setEnMessagesForTests,
+  setLanguage,
+} from '../../i18n';
+import { enMessages } from '../../i18n/en';
 import { runLocalManualNewDayTick } from '../../store/actions/progressionActions';
 import { useGameStore } from '../../store/useGameStore';
 import { useRoomStore } from '../../store/useRoomStore';
@@ -196,6 +217,12 @@ describe('SceneClockPanel', () => {
       role: null,
       roomDoc: null,
     });
+  });
+
+  afterEach(() => {
+    resetLanguageStoreForTests();
+    resetEnMessagesForTests();
+    resetEnDataOverlayForTests();
   });
 
   it('defaults the nine-option checklist to collapsed with a summary pill and keeps lastNewDayReport visible', () => {
@@ -431,5 +458,91 @@ describe('SceneClockPanel', () => {
     );
     expect(logTexts[0]).toContain('Meowth');
     expect(logTexts[0]).toContain('potion');
+  });
+
+  it('renders localized English and Italian copy, number formatting, item names, and ability reminders', () => {
+    const dataWithAbility: GameData = {
+      ...MINIMAL_GAME_DATA,
+      abilities: [
+        {
+          id: 'pickup',
+          name: 'Pickup',
+          nameIt: 'Raccolta',
+          descriptionIt: 'Raccoglie oggetti a fine scena.',
+          effectIt: 'Raccoglie oggetti a fine scena.',
+        },
+      ],
+      abilitiesMap: {
+        pickup: {
+          id: 'pickup',
+          name: 'Pickup',
+          nameIt: 'Raccolta',
+          descriptionIt: 'Raccoglie oggetti a fine scena.',
+          effectIt: 'Raccoglie oggetti a fine scena.',
+        },
+      },
+    };
+    const report = {
+      ...makeSampleReport(),
+      honeyGatherPokedollars: 12000,
+    };
+    const props = makePanelProps({
+      data: dataWithAbility,
+      newDayPanelOpen: true,
+      activeLastNewDayReport: report,
+      sceneReminders: [
+        {
+          ownerName: 'Red',
+          pokemonId: 'pkmn-meowth',
+          pokemonNickname: 'Meowth',
+          abilityId: 'pickup',
+          abilityNameIt: 'Raccolta',
+          trigger: 'scene',
+          noteIt: 'Controlla Raccolta a fine scena.',
+        },
+      ],
+    });
+
+    setEnMessagesForTests(enMessages);
+    setEnDataOverlayForTests({
+      species: {},
+      moves: {},
+      abilities: { pickup: { name: 'Pickup' } },
+      items: { potion: { name: 'Potion' } },
+    });
+    setLanguage('en');
+
+    const enHtml = renderToStaticMarkup(<SceneClockPanel {...props} />);
+    expect(enHtml).toContain('Scene State, Environment &amp; Group Rest');
+    expect(enHtml).toContain('Day 3 • Day • Open • Scene #5');
+    expect(enHtml).toContain('aria-label="Scene target players"');
+    expect(enHtml).toContain('Players Only');
+    expect(enHtml).toContain('All');
+    expect(enHtml).toContain('None');
+    expect(enHtml).toContain('Mechanical Tick');
+    expect(enHtml).toContain('Clock Only (Narrative)');
+    expect(enHtml).toContain('New Day (+1d)');
+    expect(enHtml).toContain('Pokémon Center (Full Heal)');
+    expect(enHtml).toContain('Include PC Box');
+    expect(enHtml).toContain('Recharge Key Stone');
+    expect(enHtml).toContain('Group long rest (full HP/WP)');
+    expect(enHtml).toContain('Scene / Daily Ability Reminders');
+    expect(enHtml).toContain('<strong>Meowth</strong> (Red) — ');
+    expect(enHtml).toContain('>Pickup</span>');
+    expect(enHtml).toContain('Last Tick Summary (+1d)');
+    expect(enHtml).toContain('Eggs ready to hatch!');
+    expect(enHtml).toContain('Honey Gather: +₽12,000');
+    expect(enHtml).toContain('Meowth → +1× Potion');
+    expect(enHtml).toContain('Daycare: +4 TP');
+    expect(enHtml).not.toContain('Stato Scena');
+    expect(enHtml).not.toContain('Centro Pokémon');
+
+    setLanguage('it');
+    const itHtml = renderToStaticMarkup(<SceneClockPanel {...props} />);
+    expect(itHtml).toContain('Stato Scena, Ambiente &amp; Riposo di Gruppo');
+    expect(itHtml).toContain('Giorno 3 • Giorno • Aperto • Scena #5');
+    expect(itHtml).toContain('>Raccolta</span>');
+    expect(itHtml).toContain('Meowth → +1× Pozione');
+    expect(itHtml).toContain('Mielincetta: +₽12.000');
   });
 });

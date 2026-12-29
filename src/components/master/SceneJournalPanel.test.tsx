@@ -2,7 +2,14 @@ import { act, type ReactNode } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { GameData } from '../../hooks/useGameData';
-import { resetLanguageStoreForTests, setLanguage } from '../../i18n';
+import {
+  formatLocalizedDate,
+  resetEnMessagesForTests,
+  resetLanguageStoreForTests,
+  setEnMessagesForTests,
+  setLanguage,
+} from '../../i18n';
+import { enMessages } from '../../i18n/en';
 import { useGameStore } from '../../store/useGameStore';
 import { useRoomStore } from '../../store/useRoomStore';
 import type { CampaignJournalEntry, CampaignJournalState } from '../../types';
@@ -372,6 +379,8 @@ let activeDom: MountedDom | null = null;
 afterEach(() => {
   activeDom?.unmount();
   activeDom = null;
+  resetLanguageStoreForTests();
+  resetEnMessagesForTests();
   vi.restoreAllMocks();
 });
 
@@ -609,6 +618,44 @@ describe('SceneJournalPanel inline editing and category filter bar', () => {
       (el) => el.tagName === 'BUTTON' && el.textContent.trim() === 'Salva',
     )[0];
     expect(saveBtn?.disabled).toBe(true);
+  });
+
+  it('renders English labels, category pills, and en-US formatted dates when language is "en", and preserves Italian in "it"', () => {
+    setEnMessagesForTests(enMessages);
+    activeDom = createDomHarness();
+    setLanguage('en');
+    activeDom.render(<SceneJournalPanel {...makeProps({ isLive: true })} />);
+
+    const enText = activeDom.container.textContent;
+    expect(enText).toContain('Session Journal & Board');
+    expect(enText).toContain('Visible to all players in Live Room');
+    expect(enText).toContain('Pinned Summary / Current Location');
+    expect(enText).toContain('Save Board');
+    expect(enText).toContain('Active Objectives (0)');
+    expect(enText).toContain('No active objectives right now.');
+    expect(enText).toContain('Journal Entries (3)');
+    expect(enText).toContain('All (3)');
+    expect(enText).toContain('Note (0)');
+    expect(enText).toContain('NPC (1)');
+    expect(enText).toContain('Location (1)');
+    expect(enText).toContain(
+      formatLocalizedDate(SAMPLE_ENTRIES[0]!.updatedAt, undefined, 'en'),
+    );
+    expect(enText).not.toContain('Diario & Bacheca di Sessione');
+    expect(enText).not.toContain('Tutte (3)');
+
+    act(() => {
+      setLanguage('it');
+    });
+    activeDom.render(<SceneJournalPanel {...makeProps({ isLive: false })} />);
+    const itText = activeDom.container.textContent;
+    expect(itText).toContain('Diario & Bacheca di Sessione');
+    expect(itText).toContain('Salvato nella sessione locale');
+    expect(itText).toContain('Tutte (3)');
+    expect(itText).toContain('PNG (1)');
+    expect(itText).toContain(
+      formatLocalizedDate(SAMPLE_ENTRIES[0]!.updatedAt, undefined, 'it'),
+    );
   });
 });
 

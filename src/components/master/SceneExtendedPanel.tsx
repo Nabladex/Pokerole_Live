@@ -1,4 +1,5 @@
 import { useState, type FormEvent } from 'react';
+import { formatLocalizedNumber, useI18n } from '../../i18n';
 import { D6SuccessIcon } from '../icons';
 import type { MasterTabCtx } from './useMasterTabController';
 
@@ -54,6 +55,7 @@ export function SceneExtendedPanel({
   setExtTargetSuccesses,
   setExtTitle,
 }: SceneExtendedPanelProps) {
+  const { lang, t } = useI18n();
   const [contribActor, setContribActor] = useState<string>('');
   const [contribSuccesses, setContribSuccesses] = useState<string>('1');
   const [contribDice, setContribDice] = useState<string>('');
@@ -101,7 +103,7 @@ export function SceneExtendedPanel({
     <>
       {/* Blocco 3.0-J (C): Controllo Prove Estese di Gruppo Live */}
       <section
-        aria-label="Prove Estese di Gruppo"
+        aria-label={t('master.scene.extended.sectionAria')}
         className="pr-card space-y-3 p-4 sm:p-5"
       >
         <div className="flex flex-wrap items-center justify-between gap-2">
@@ -111,7 +113,9 @@ export function SceneExtendedPanel({
               className="text-[var(--pr-accent-sky)]"
             />
             <h2 className="font-display text-base font-bold text-[var(--pr-text)]">
-              Prove Estese di Gruppo {isLive ? 'Live' : '(Locale)'}
+              {isLive
+                ? t('master.scene.extended.titleLive')
+                : t('master.scene.extended.titleLocal')}
             </h2>
             {activeExtendedCheck && (
               <span
@@ -124,10 +128,10 @@ export function SceneExtendedPanel({
                 }`}
               >
                 {activeExtendedCheck.status === 'succeeded'
-                  ? 'Riuscita'
+                  ? t('master.scene.extended.statusSucceeded')
                   : activeExtendedCheck.status === 'failed'
-                    ? 'Fallita'
-                    : 'In corso'}
+                    ? t('master.scene.extended.statusFailed')
+                    : t('master.scene.extended.statusActive')}
               </span>
             )}
           </div>
@@ -137,7 +141,9 @@ export function SceneExtendedPanel({
             onClick={() => setExtCheckPanelOpen((v) => !v)}
             className="pr-btn-secondary px-2.5 py-1 text-xs"
           >
-            {extCheckPanelOpen ? 'Nascondi' : 'Espandi'}
+            {extCheckPanelOpen
+              ? t('master.scene.extended.hide')
+              : t('master.scene.extended.expand')}
           </button>
         </div>
 
@@ -149,12 +155,14 @@ export function SceneExtendedPanel({
                   type="text"
                   value={extTitle}
                   onChange={(e) => setExtTitle(e.target.value)}
-                  placeholder="Titolo prova (es. Attraversare la Bufera)"
-                  aria-label="Titolo Prova Estesa"
+                  placeholder={t('master.scene.extended.titlePlaceholder')}
+                  aria-label={t('master.scene.extended.titleAria')}
                   className="sm:col-span-2 rounded-lg border border-[var(--pr-border-strong)] bg-[var(--pr-surface)] px-2.5 py-1.5 text-xs text-[var(--pr-text)] placeholder:text-[var(--pr-text-subtle)]"
                 />
                 <label className="inline-flex items-center gap-1.5 text-[11px] text-[var(--pr-text-muted)]">
-                  <span className="shrink-0">Target successi:</span>
+                  <span className="shrink-0">
+                    {t('master.scene.extended.targetSuccesses')}
+                  </span>
                   <input
                     type="number"
                     min={1}
@@ -169,7 +177,9 @@ export function SceneExtendedPanel({
                   />
                 </label>
                 <label className="inline-flex items-center gap-1.5 text-[11px] text-[var(--pr-text-muted)]">
-                  <span className="shrink-0">Limite round:</span>
+                  <span className="shrink-0">
+                    {t('master.scene.extended.roundLimit')}
+                  </span>
                   <input
                     type="number"
                     min={1}
@@ -186,7 +196,7 @@ export function SceneExtendedPanel({
                         setExtMaxRounds(String(Math.max(1, Math.min(50, n))));
                       }
                     }}
-                    placeholder="Opz."
+                    placeholder={t('master.scene.extended.optShort')}
                     className="font-mono-num w-16 rounded-lg border border-[var(--pr-border-strong)] bg-[var(--pr-surface)] px-2 py-1.5 text-xs text-[var(--pr-text)] placeholder:text-[var(--pr-text-subtle)]"
                   />
                 </label>
@@ -196,24 +206,24 @@ export function SceneExtendedPanel({
                   type="text"
                   value={extDescription}
                   onChange={(e) => setExtDescription(e.target.value)}
-                  placeholder="Descrizione breve (opz.)"
-                  aria-label="Descrizione Prova Estesa"
+                  placeholder={t('master.scene.extended.descPlaceholder')}
+                  aria-label={t('master.scene.extended.descAria')}
                   className="rounded-lg border border-[var(--pr-border-strong)] bg-[var(--pr-surface)] px-2.5 py-1.5 text-xs text-[var(--pr-text)] placeholder:text-[var(--pr-text-subtle)]"
                 />
                 <input
                   type="text"
                   value={extSuggestedAttr}
                   onChange={(e) => setExtSuggestedAttr(e.target.value)}
-                  placeholder="Attributo suggerito (opz. es. Intuito)"
-                  aria-label="Attributo suggerito Prova Estesa"
+                  placeholder={t('master.scene.extended.attrPlaceholder')}
+                  aria-label={t('master.scene.extended.attrAria')}
                   className="rounded-lg border border-[var(--pr-border-strong)] bg-[var(--pr-surface)] px-2.5 py-1.5 text-xs text-[var(--pr-text)] placeholder:text-[var(--pr-text-subtle)]"
                 />
                 <input
                   type="text"
                   value={extSuggestedSkill}
                   onChange={(e) => setExtSuggestedSkill(e.target.value)}
-                  placeholder="Abilità suggerita (opz. es. Sopravvivenza)"
-                  aria-label="Abilità suggerita Prova Estesa"
+                  placeholder={t('master.scene.extended.skillPlaceholder')}
+                  aria-label={t('master.scene.extended.skillAria')}
                   className="rounded-lg border border-[var(--pr-border-strong)] bg-[var(--pr-surface)] px-2.5 py-1.5 text-xs text-[var(--pr-text)] placeholder:text-[var(--pr-text-subtle)]"
                 />
               </div>
@@ -224,7 +234,7 @@ export function SceneExtendedPanel({
                   onClick={() => void handleStartExtendedCheck()}
                   className="rounded-lg bg-[var(--pr-accent-sky)] px-3.5 py-1.5 text-xs font-extrabold text-[var(--pr-on-sky)] hover:opacity-90 disabled:opacity-50"
                 >
-                  🏁 Avvia Prova Estesa
+                  {t('master.scene.extended.startBtn')}
                 </button>
               </div>
             </div>
@@ -254,12 +264,16 @@ export function SceneExtendedPanel({
                       <div className="mt-1 flex flex-wrap gap-1.5 text-[11px] text-[var(--pr-accent-sky-text)]">
                         {activeExtendedCheck.suggestedAttribute && (
                           <span className="rounded bg-[var(--pr-chip-sky-bg)] px-1.5 py-0.5">
-                            Attributo: {activeExtendedCheck.suggestedAttribute}
+                            {t('master.scene.extended.attrChip', {
+                              value: activeExtendedCheck.suggestedAttribute,
+                            })}
                           </span>
                         )}
                         {activeExtendedCheck.suggestedSkill && (
                           <span className="rounded bg-[var(--pr-chip-sky-bg)] px-1.5 py-0.5">
-                            Abilità: {activeExtendedCheck.suggestedSkill}
+                            {t('master.scene.extended.skillChip', {
+                              value: activeExtendedCheck.suggestedSkill,
+                            })}
                           </span>
                         )}
                       </div>
@@ -267,14 +281,40 @@ export function SceneExtendedPanel({
                   </div>
                   <div className="font-mono-num flex flex-wrap items-center gap-2 text-xs">
                     <span className="rounded bg-[var(--pr-surface)] px-2 py-1 font-bold text-[var(--pr-accent-gold)]">
-                      Round {activeExtendedCheck.currentRound}
                       {activeExtendedCheck.maxRounds
-                        ? ` / ${activeExtendedCheck.maxRounds}`
-                        : ''}
+                        ? t('master.scene.extended.roundBadgeMax', {
+                            current: formatLocalizedNumber(
+                              activeExtendedCheck.currentRound,
+                              undefined,
+                              lang,
+                            ),
+                            max: formatLocalizedNumber(
+                              activeExtendedCheck.maxRounds,
+                              undefined,
+                              lang,
+                            ),
+                          })
+                        : t('master.scene.extended.roundBadge', {
+                            current: formatLocalizedNumber(
+                              activeExtendedCheck.currentRound,
+                              undefined,
+                              lang,
+                            ),
+                          })}
                     </span>
                     <span className="rounded bg-[var(--pr-chip-sky-bg)] px-2 py-1 font-extrabold text-[var(--pr-accent-sky-text)]">
-                      {activeExtendedCheck.currentSuccesses} /{' '}
-                      {activeExtendedCheck.targetSuccesses} successi
+                      {t('master.scene.extended.successesBadge', {
+                        current: formatLocalizedNumber(
+                          activeExtendedCheck.currentSuccesses,
+                          undefined,
+                          lang,
+                        ),
+                        target: formatLocalizedNumber(
+                          activeExtendedCheck.targetSuccesses,
+                          undefined,
+                          lang,
+                        ),
+                      })}
                     </span>
                   </div>
                 </div>
@@ -304,7 +344,7 @@ export function SceneExtendedPanel({
                       className="space-y-2 rounded-lg border border-[var(--pr-border)] bg-[var(--pr-surface)] p-2.5"
                     >
                       <div className="text-[11px] font-bold uppercase tracking-wide text-[var(--pr-text-muted)]">
-                        Contributo rapido Master
+                        {t('master.scene.extended.quickContribTitle')}
                       </div>
                       <div className="flex flex-wrap items-end gap-2">
                         <div className="flex shrink-0 items-center gap-1.5">
@@ -313,7 +353,13 @@ export function SceneExtendedPanel({
                               key={delta}
                               type="button"
                               disabled={contribDisabled}
-                              aria-label={`Aggiungi +${delta} success${delta === 1 ? 'o' : 'i'}`}
+                              aria-label={
+                                delta === 1
+                                  ? t('master.scene.extended.addOneSuccessAria')
+                                  : t('master.scene.extended.addManySuccessesAria', {
+                                      count: delta,
+                                    })
+                              }
                               onClick={() => void handleQuickContribution(delta)}
                               className="min-h-7 rounded-md bg-[var(--pr-accent-emerald)] px-2.5 py-1.5 text-xs font-extrabold text-[var(--pr-on-emerald)] hover:opacity-90 disabled:opacity-40"
                             >
@@ -324,20 +370,20 @@ export function SceneExtendedPanel({
                         <div className="flex flex-1 flex-wrap items-end gap-2">
                           <label className="flex min-w-[150px] flex-1 flex-col gap-0.5">
                             <span className="text-[10px] font-semibold text-[var(--pr-text-muted)]">
-                              Attore / PNG
+                              {t('master.scene.extended.actorLabel')}
                             </span>
                             <input
                               type="text"
                               value={contribActor}
                               onChange={(e) => setContribActor(e.target.value)}
-                              placeholder="Master"
+                              placeholder={t('master.players.role.master')}
                               disabled={contribDisabled}
                               className="rounded-md border border-[var(--pr-border-strong)] bg-[var(--pr-surface-inset)] px-2.5 py-1 text-xs text-[var(--pr-text)] placeholder:text-[var(--pr-text-subtle)] disabled:opacity-50"
                             />
                           </label>
                           <label className="flex w-16 flex-col gap-0.5">
                             <span className="text-[10px] font-semibold text-[var(--pr-text-muted)]">
-                              Successi
+                              {t('master.scene.extended.successesLabel')}
                             </span>
                             <input
                               type="number"
@@ -364,7 +410,7 @@ export function SceneExtendedPanel({
                           </label>
                           <label className="flex w-20 flex-col gap-0.5">
                             <span className="text-[10px] font-semibold text-[var(--pr-text-muted)]">
-                              Dadi (opz.)
+                              {t('master.scene.extended.diceLabel')}
                             </span>
                             <input
                               type="number"
@@ -391,13 +437,13 @@ export function SceneExtendedPanel({
                           </label>
                           <label className="flex min-w-[160px] flex-1 flex-col gap-0.5">
                             <span className="text-[10px] font-semibold text-[var(--pr-text-muted)]">
-                              Nota (opz.)
+                              {t('master.scene.extended.noteLabel')}
                             </span>
                             <input
                               type="text"
                               value={contribNote}
                               onChange={(e) => setContribNote(e.target.value)}
-                              placeholder="Dadi fisici o azione PNG"
+                              placeholder={t('master.scene.extended.notePlaceholder')}
                               disabled={contribDisabled}
                               className="rounded-md border border-[var(--pr-border-strong)] bg-[var(--pr-surface-inset)] px-2.5 py-1 text-xs text-[var(--pr-text)] placeholder:text-[var(--pr-text-subtle)] disabled:opacity-50"
                             />
@@ -407,7 +453,7 @@ export function SceneExtendedPanel({
                             disabled={contribDisabled}
                             className="min-h-7 whitespace-nowrap rounded-md bg-[var(--pr-accent-sky)] px-3 py-1.5 text-xs font-extrabold text-[var(--pr-on-sky)] hover:opacity-90 disabled:opacity-40"
                           >
-                            Registra contributo
+                            {t('master.scene.extended.submitContribBtn')}
                           </button>
                         </div>
                       </div>
@@ -426,7 +472,7 @@ export function SceneExtendedPanel({
                     onClick={() => void handleAdvanceExtendedCheckRound()}
                     className="rounded-lg border border-[var(--pr-accent-sky)]/40 bg-[var(--pr-chip-sky-bg)] px-3 py-1.5 text-xs font-bold text-[var(--pr-accent-sky-text)] hover:bg-[var(--pr-accent-sky)]/25 disabled:opacity-40"
                   >
-                    +1 Round
+                    {t('master.scene.extended.nextRoundBtn')}
                   </button>
                   <button
                     type="button"
@@ -437,7 +483,7 @@ export function SceneExtendedPanel({
                     onClick={() => void handleCloseExtendedCheck('succeeded')}
                     className="rounded-lg border border-[var(--pr-accent-emerald)]/40 bg-[var(--pr-chip-emerald-bg)] px-3 py-1.5 text-xs font-bold text-[var(--pr-accent-emerald-text)] hover:bg-[var(--pr-accent-emerald)]/25 disabled:opacity-40"
                   >
-                    Segna Riuscita
+                    {t('master.scene.extended.markSucceededBtn')}
                   </button>
                   <button
                     type="button"
@@ -448,7 +494,7 @@ export function SceneExtendedPanel({
                     onClick={() => void handleCloseExtendedCheck('failed')}
                     className="rounded-lg border border-[var(--pr-accent-crimson)]/40 bg-[var(--pr-chip-crimson-bg)] px-3 py-1.5 text-xs font-bold text-[var(--pr-accent-crimson-text)] hover:bg-[var(--pr-accent-crimson)]/25 disabled:opacity-40"
                   >
-                    Segna Fallita
+                    {t('master.scene.extended.markFailedBtn')}
                   </button>
                   <button
                     type="button"
@@ -456,7 +502,7 @@ export function SceneExtendedPanel({
                     onClick={() => void handleClearExtendedCheck()}
                     className="ml-auto rounded-lg border border-[var(--pr-border-strong)] bg-[var(--pr-surface)] px-3 py-1.5 text-xs font-semibold text-[var(--pr-text-muted)] hover:bg-[var(--pr-surface-hover)] disabled:opacity-40"
                   >
-                    Rimuovi Prova
+                    {t('master.scene.extended.removeBtn')}
                   </button>
                 </div>
 
@@ -464,7 +510,13 @@ export function SceneExtendedPanel({
                 {(activeExtendedCheck.contributions ?? []).length > 0 ? (
                   <div className="space-y-1 border-t border-[var(--pr-border)] pt-2">
                     <div className="text-[11px] font-semibold text-[var(--pr-text-muted)]">
-                      Contributi ricevuti ({(activeExtendedCheck.contributions ?? []).length}):
+                      {t('master.scene.extended.contribListHeading', {
+                        count: formatLocalizedNumber(
+                          (activeExtendedCheck.contributions ?? []).length,
+                          undefined,
+                          lang,
+                        ),
+                      })}
                     </div>
                     <ul className="max-h-40 space-y-1 overflow-y-auto pr-1">
                       {(activeExtendedCheck.contributions ?? []).map((c) => (
@@ -478,7 +530,22 @@ export function SceneExtendedPanel({
                             {c.note ? ` — ${c.note}` : ''}
                           </span>
                           <span className="font-mono-num font-bold text-[var(--pr-accent-emerald)]">
-                            +{c.successes} succ. ({c.diceRolled > 0 ? `${c.diceRolled}d6` : 'Manuale'} • R{c.round})
+                            {t('master.scene.extended.contribSummary', {
+                              successes: formatLocalizedNumber(
+                                c.successes,
+                                undefined,
+                                lang,
+                              ),
+                              source:
+                                c.diceRolled > 0
+                                  ? `${c.diceRolled}d6`
+                                  : t('master.scene.extended.manualSource'),
+                              round: formatLocalizedNumber(
+                                c.round,
+                                undefined,
+                                lang,
+                              ),
+                            })}
                           </span>
                         </li>
                       ))}
@@ -486,7 +553,7 @@ export function SceneExtendedPanel({
                   </div>
                 ) : (
                   <p className="text-[11px] text-[var(--pr-text-subtle)]">
-                    Nessun contributo ancora inviato dai giocatori.
+                    {t('master.scene.extended.noContrib')}
                   </p>
                 )}
               </div>
