@@ -30,6 +30,7 @@ export function WelcomeRoleScreen() {
   const setPendingOpenAddPokemon = useGameStore(
     (s) => s.setPendingOpenAddPokemon,
   );
+  const loadDemoSession = useGameStore((s) => s.loadDemoSession);
   const teamEmpty = useGameStore((s) => s.team.length === 0);
 
   const [nameInput, setNameInput] = useState(() =>
@@ -56,6 +57,11 @@ export function WelcomeRoleScreen() {
       setRoomDialogIntent(null);
       setPendingInviteRoomCode(null);
     }
+  };
+
+  const handleLoadDemo = () => {
+    if (isNameInvalid) return;
+    loadDemoSession(cleanName);
   };
 
   return (
@@ -256,6 +262,16 @@ export function WelcomeRoleScreen() {
               >
                 {t('welcome.joinLiveRoom')}
               </button>
+              {teamEmpty && (
+                <button
+                  type="button"
+                  disabled={isNameInvalid}
+                  onClick={handleLoadDemo}
+                  className="mt-1 min-h-7 self-center rounded-lg px-2 py-1 text-xs font-medium text-[var(--pr-text-muted)] transition-colors hover:text-[var(--pr-text)] hover:underline disabled:cursor-not-allowed disabled:opacity-45"
+                >
+                  {t('welcome.tryDemoParty')}
+                </button>
+              )}
             </div>
           </div>
         </div>

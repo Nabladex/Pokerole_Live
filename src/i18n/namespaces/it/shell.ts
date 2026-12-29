@@ -33,6 +33,7 @@ export const shellItMessages = {
   "welcome.startFirstPokemon": "Inizia: aggiungi il primo Pokémon",
   "welcome.startAsPlayer": "Inizia come Giocatore",
   "welcome.joinLiveRoom": "Entra in Stanza Live",
+  "welcome.tryDemoParty": "Prova squadra demo (Bulbasaur e Sparky)",
   "welcome.masterCardTitle": "Sono il Master",
   "welcome.masterCardDesc": "Interfaccia completa e tattica con Pannello Master, generatore di incontri e tutti i controlli visibili.",
   "welcome.startAsMaster": "Inizia come Master",
