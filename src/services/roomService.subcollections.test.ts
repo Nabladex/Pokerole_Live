@@ -1,12 +1,15 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type {
   BattlefieldState,
+  ItemData,
   MapToken,
   MasterActionRequest,
   PokemonInstance,
   RoomMapScene,
   RoomMapState,
 } from '../types';
+import itemsData from '../../public/data/items.json';
+import pokedexData from '../../public/data/pokedex.json';
 import type { RoomDocument, RoomPlayerEntry } from './roomHelpers/shared';
 import firestoreRulesText from '../../firestore.rules?raw';
 
@@ -99,6 +102,7 @@ import {
   ALLOWED_STAT_MODIFIER_KEYS,
   PLAYER_AUTH_MISMATCH_ERROR,
   SEAT_RECLAIM_DUPLICATE_SEAT_ERROR,
+  applyBagItemInRoomTransaction,
   applyRoomBatonPassSwitchTransaction,
   applyRoomEntryAbilityPromptTransaction,
   bindRoomPlayerSeatTransaction,
@@ -7423,6 +7427,207 @@ describe('targeted player-ID hydration across hot-path transactions (6-player ro
       `rooms/${ROOM_CODE}`,
       `rooms/${ROOM_CODE}/players/p1`,
     ]);
+  });
+
+  it('applyBagItemInRoomTransaction hydrates all subcollection players for unrestricted bare targets and skips getDocs when restricted to actor team', async () => {
+    const pozioneItem = (itemsData as ItemData[]).find((i) => i.id === 'pozione');
+    const pikachuSpecies = (pokedexData as PokemonSpecies[]).find(
+      (s) => s.id === 'pikachu',
+    );
+    expect(pozioneItem).toBeDefined();
+    expect(pikachuSpecies).toBeDefined();
+    if (!pozioneItem || !pikachuSpecies) return;
+
+    // 1. Master cross-player bare target (restrictToActorTeam: false): hydrates all players and updates p1 + p4
+    const hCross = createSixPlayerSubcollectionHarness();
+    hCross.subcollectionPlayers.p1!.inventory = { pozione: 3 };
+    hCross.subcollectionPlayers.p4!.team[0]!.currentHp = 2;
+
+    const crossRes = await applyBagItemInRoomTransaction(
+      ROOM_CODE,
+      {
+        actorPlayerId: 'p1',
+        targetRefId: 'p4-mon-a',
+        item: pozioneItem,
+        targetSpecies: pikachuSpecies,
+        defenseMode: 'videogame',
+        consumeFromBag: true,
+        restrictToActorTeam: false,
+      },
+      'bag-cross-p4',
+    );
+    expect(crossRes.ok).toBe(true);
+    expect(crossRes.updatedPokemon?.instanceId).toBe('p4-mon-a');
+    expect(crossRes.updatedPokemon?.currentHp).toBeGreaterThan(2);
+    expect(crossRes.updatedInventory?.pozione).toBe(2);
+    expect(firestoreMocks.getDocs).toHaveBeenCalledTimes(1);
+    expect(
+      hCross.txUpdateCalls.some(
+        (c) => c.path === `rooms/${ROOM_CODE}/players/p4`,
+      ),
+    ).toBe(true);
+    expect(
+      hCross.txUpdateCalls.some(
+        (c) => c.path === `rooms/${ROOM_CODE}/players/p1`,
+      ),
+    ).toBe(true);
+
+    // 2. Actor-restricted same-player bare target (restrictToActorTeam: true): 0 getDocs, reads only root + p1
+    vi.clearAllMocks();
+    const hRestrictedSelf = createSixPlayerSubcollectionHarness();
+    hRestrictedSelf.subcollectionPlayers.p1!.inventory = { pozione: 2 };
+    hRestrictedSelf.subcollectionPlayers.p1!.team[0]!.currentHp = 2;
+
+    const selfRes = await applyBagItemInRoomTransaction(
+      ROOM_CODE,
+      {
+        actorPlayerId: 'p1',
+        targetRefId: 'p1-mon-a',
+        item: pozioneItem,
+        targetSpecies: pikachuSpecies,
+        defenseMode: 'videogame',
+        consumeFromBag: true,
+        restrictToActorTeam: true,
+      },
+      'bag-self-p1',
+    );
+    expect(selfRes.ok).toBe(true);
+    expect(selfRes.updatedPokemon?.instanceId).toBe('p1-mon-a');
+    expect(selfRes.updatedPokemon?.currentHp).toBeGreaterThan(2);
+    expect(selfRes.updatedInventory?.pozione).toBe(1);
+    expect(firestoreMocks.getDocs).not.toHaveBeenCalled();
+    expect(hRestrictedSelf.readPaths).toEqual([
+      `rooms/${ROOM_CODE}`,
+      `rooms/${ROOM_CODE}/players/p1`,
+    ]);
+
+    // 3. Actor-restricted cross-player bare target (restrictToActorTeam: true): 0 getDocs, fails with 0 writes
+    vi.clearAllMocks();
+    const hRestrictedOther = createSixPlayerSubcollectionHarness();
+    hRestrictedOther.subcollectionPlayers.p1!.inventory = { pozione: 2 };
+    hRestrictedOther.subcollectionPlayers.p4!.team[0]!.currentHp = 2;
+
+    const restrictedFailRes = await applyBagItemInRoomTransaction(
+      ROOM_CODE,
+      {
+        actorPlayerId: 'p1',
+        targetRefId: 'p4-mon-a',
+        item: pozioneItem,
+        targetSpecies: pikachuSpecies,
+        defenseMode: 'videogame',
+        consumeFromBag: true,
+        restrictToActorTeam: true,
+      },
+      'bag-restricted-p4',
+    );
+    expect(restrictedFailRes.ok).toBe(false);
+    expect(firestoreMocks.getDocs).not.toHaveBeenCalled();
+    expect(hRestrictedOther.readPaths).toEqual([
+      `rooms/${ROOM_CODE}`,
+      `rooms/${ROOM_CODE}/players/p1`,
+    ]);
+    expect(hRestrictedOther.txUpdateCalls).toHaveLength(0);
+
+    // 4. Master wild bare target: heals wildRoster entry and decrements actor inventory
+    vi.clearAllMocks();
+    const hWild = createSixPlayerSubcollectionHarness({
+      roomMutator: (r) => {
+        r.wildRoster[0]!.currentHp = 2;
+      },
+    });
+    hWild.subcollectionPlayers.p1!.inventory = { pozione: 2 };
+
+    const wildRes = await applyBagItemInRoomTransaction(
+      ROOM_CODE,
+      {
+        actorPlayerId: 'p1',
+        targetRefId: 'wild-1',
+        item: pozioneItem,
+        targetSpecies: pikachuSpecies,
+        defenseMode: 'videogame',
+        consumeFromBag: true,
+        restrictToActorTeam: false,
+      },
+      'bag-wild',
+    );
+    expect(wildRes.ok).toBe(true);
+    expect(wildRes.updatedPokemon?.instanceId).toBe('wild-1');
+    expect(wildRes.updatedPokemon?.currentHp).toBeGreaterThan(2);
+    expect(wildRes.updatedInventory?.pozione).toBe(1);
+    expect(
+      hWild.txUpdateCalls.some(
+        (c) =>
+          c.path === `rooms/${ROOM_CODE}` && Array.isArray(c.fields.wildRoster),
+      ),
+    ).toBe(true);
+    expect(
+      hWild.txUpdateCalls.some(
+        (c) => c.path === `rooms/${ROOM_CODE}/players/p1`,
+      ),
+    ).toBe(true);
+
+    // 5. Master NPC bare target: heals npcRoster team entry and decrements actor inventory
+    vi.clearAllMocks();
+    const hNpc = createSixPlayerSubcollectionHarness({
+      roomMutator: (r) => {
+        r.npcRoster![0]!.team[0]!.currentHp = 2;
+      },
+    });
+    hNpc.subcollectionPlayers.p1!.inventory = { pozione: 2 };
+
+    const npcRes = await applyBagItemInRoomTransaction(
+      ROOM_CODE,
+      {
+        actorPlayerId: 'p1',
+        targetRefId: 'npc-mon-1',
+        item: pozioneItem,
+        targetSpecies: pikachuSpecies,
+        defenseMode: 'videogame',
+        consumeFromBag: true,
+        restrictToActorTeam: false,
+      },
+      'bag-npc',
+    );
+    expect(npcRes.ok).toBe(true);
+    expect(npcRes.updatedPokemon?.instanceId).toBe('npc-mon-1');
+    expect(npcRes.updatedPokemon?.currentHp).toBeGreaterThan(2);
+    expect(npcRes.updatedInventory?.pozione).toBe(1);
+    expect(
+      hNpc.txUpdateCalls.some(
+        (c) =>
+          c.path === `rooms/${ROOM_CODE}` && Array.isArray(c.fields.npcRoster),
+      ),
+    ).toBe(true);
+    expect(
+      hNpc.txUpdateCalls.some(
+        (c) => c.path === `rooms/${ROOM_CODE}/players/p1`,
+      ),
+    ).toBe(true);
+
+    // 6. Missing bare target: returns not-found error and leaves inventory unmutated (0 writes)
+    vi.clearAllMocks();
+    const hMissing = createSixPlayerSubcollectionHarness();
+    hMissing.subcollectionPlayers.p1!.inventory = { pozione: 2 };
+
+    const missingRes = await applyBagItemInRoomTransaction(
+      ROOM_CODE,
+      {
+        actorPlayerId: 'p1',
+        targetRefId: 'does-not-exist',
+        item: pozioneItem,
+        targetSpecies: pikachuSpecies,
+        defenseMode: 'videogame',
+        consumeFromBag: true,
+        restrictToActorTeam: false,
+      },
+      'bag-missing',
+    );
+    expect(missingRes).toEqual({
+      ok: false,
+      messageIt: 'Pokémon bersaglio non trovato nella Stanza.',
+    });
+    expect(firestoreMocks.getDocs).toHaveBeenCalledTimes(1);
+    expect(hMissing.txUpdateCalls).toHaveLength(0);
   });
 });
 

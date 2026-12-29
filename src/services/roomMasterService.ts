@@ -2543,6 +2543,8 @@ export async function applyBagItemInRoomTransaction(
   updatedInventory?: Record<string, number>;
 }> {
   const targetOwnerId = extractPlayerIdFromRefId(payload.targetRefId);
+  const needsAllPlayers =
+    !payload.restrictToActorTeam && isBareUnprefixedRefId(payload.targetRefId);
   return runRoomTransaction(
     roomCode,
     () => ({ ok: false, messageIt: 'Stanza non trovata.' }),
@@ -2571,6 +2573,7 @@ export async function applyBagItemInRoomTransaction(
       playerIds: targetOwnerId
         ? [payload.actorPlayerId, targetOwnerId]
         : [payload.actorPlayerId],
+      ...(needsAllPlayers ? { allPlayers: true } : {}),
     },
   );
 }
