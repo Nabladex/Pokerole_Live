@@ -1,6 +1,7 @@
 import { useEffect, useId, useMemo, useState } from 'react';
 import { Image as ImageIcon, Map as MapIcon, Trash2, Upload, X } from 'lucide-react';
 import { useI18n, type TranslationKey } from '../../i18n';
+import { getLocalizedSubtreeLangProps } from '../../i18n/unlocalizedLang';
 import {
   clampGridCols,
   clampGridRows,
@@ -74,7 +75,8 @@ export function MapEditorModal({
     handleClose,
   } = useModalDialog({ open, onClose: onCloseProp });
   const titleId = useId();
-  const { t } = useI18n();
+  const { lang, t } = useI18n();
+  const localizedLangProps = getLocalizedSubtreeLangProps(lang);
   const roomMapState = useRoomStore((s) =>
     isRoomLive ? s.roomDoc?.mapState : undefined,
   );
@@ -385,6 +387,7 @@ export function MapEditorModal({
 
   return (
     <dialog
+      {...localizedLangProps}
       ref={dialogRef}
       aria-labelledby={titleId}
       onCancel={handleCancel}

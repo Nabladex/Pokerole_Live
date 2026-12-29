@@ -2,6 +2,7 @@ import { useState } from 'react';
 import { Sparkles } from 'lucide-react';
 import { checkEnvChallengeSwitchBlock, hasAbility } from '../../engine';
 import { getHeldItemBattleMetadata } from '../../engine/heldItems';
+import { useItalianFallbackLangProps } from '../../i18n';
 import { useRoomStore } from '../../store/useRoomStore';
 import type { WeatherId } from '../../types';
 import {
@@ -20,6 +21,7 @@ export function ActionsMenuPanel({
   p: PlayerArenaViewProps;
   ctx: PlayerArenaCtx;
 }) {
+  const italianFallbackLangProps = useItalianFallbackLangProps();
   const {
     panel,
     isLiveNonMaster,
@@ -34,7 +36,10 @@ export function ActionsMenuPanel({
   return (
     <>
         {panel === 'actions' && (
-          <div className="pr-card space-y-2.5 p-3">
+          <div
+            {...italianFallbackLangProps}
+            className="pr-card space-y-2.5 p-3"
+          >
             <div className="grid grid-cols-2 gap-2">
               {!hasParallelPendingReactionsToResolve && (
                 <>
@@ -269,6 +274,7 @@ export function AdvancedOptionsDisclosure({
   p: PlayerArenaViewProps;
   ctx: PlayerArenaCtx;
 }) {
+  const italianFallbackLangProps = useItalianFallbackLangProps();
   const {
     isLiveNonMaster,
     isRefOwnedByLocalPlayer,
@@ -291,7 +297,10 @@ export function AdvancedOptionsDisclosure({
 
   // Modificatori & Opzioni Avanzate: chiuso di default
   return (
-    <details className="advanced-disclosure pr-card">
+    <details
+      {...italianFallbackLangProps}
+      className="advanced-disclosure pr-card"
+    >
           <summary className="flex min-h-12 cursor-pointer items-center gap-2 px-4 text-sm font-semibold text-[var(--pr-text)]">
             <Sparkles
               className="h-4 w-4 text-[var(--pr-accent-gold)]"

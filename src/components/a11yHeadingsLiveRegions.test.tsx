@@ -184,12 +184,12 @@ describe('WCAG 2.2 SC 1.3.1 — View h1 headings and outline', () => {
     expectValidHeadingOutline(html);
   });
 
-  it('PlayerArenaView declares sr-only h1 ("Arena di Battaglia") at its root above h2 and h3 headings', () => {
+  it('PlayerArenaView declares sr-only h1 (localized playerArena.title) at its root above h2 and h3 headings', () => {
     expect(playerArenaViewSource).toContain(
-      '<h1 className="sr-only">Arena di Battaglia</h1>',
+      "<h1 className=\"sr-only\">{t('playerArena.title')}</h1>",
     );
     const h1Index = playerArenaViewSource.indexOf(
-      '<h1 className="sr-only">Arena di Battaglia</h1>',
+      "<h1 className=\"sr-only\">{t('playerArena.title')}</h1>",
     );
     const firstH2Index = playerArenaViewSource.indexOf('<h2');
     const firstH3Index = playerArenaViewSource.indexOf('<h3');

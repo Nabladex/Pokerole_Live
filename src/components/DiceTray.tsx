@@ -1,5 +1,6 @@
 import { Sparkles } from 'lucide-react';
 import { useI18n } from '../i18n';
+import { getLocalizedSubtreeLangProps } from '../i18n/unlocalizedLang';
 import { D6SuccessIcon } from './icons';
 
 interface DiceTrayProps {
@@ -9,11 +10,15 @@ interface DiceTrayProps {
 }
 
 export function DiceTray({ dice, mode = 'standard', label }: DiceTrayProps) {
-  const { t } = useI18n();
+  const { lang, t } = useI18n();
+  const localizedLangProps = getLocalizedSubtreeLangProps(lang);
 
   if (dice.length === 0) {
     return (
-      <div className="rounded-lg border border-[var(--pr-border)] bg-[var(--pr-surface-alt)] px-3 py-2 text-xs text-[var(--pr-text-muted)]">
+      <div
+        {...localizedLangProps}
+        className="rounded-lg border border-[var(--pr-border)] bg-[var(--pr-surface-alt)] px-3 py-2 text-xs text-[var(--pr-text-muted)]"
+      >
         {label ? t('dice.emptyLabeled', { label }) : t('dice.empty')}
       </div>
     );
@@ -29,7 +34,10 @@ export function DiceTray({ dice, mode = 'standard', label }: DiceTrayProps) {
     mode === 'chance' ? t('dice.thresholdChance') : t('dice.thresholdStandard');
 
   return (
-    <div className="pr-paper-surface overflow-hidden rounded-xl border border-[var(--pr-border)] bg-[var(--pr-surface)] shadow-xs">
+    <div
+      {...localizedLangProps}
+      className="pr-paper-surface overflow-hidden rounded-xl border border-[var(--pr-border)] bg-[var(--pr-surface)] shadow-xs"
+    >
       <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[var(--pr-border)] bg-[var(--pr-surface-alt)] px-3 py-1.5 text-xs">
         <span className="font-display inline-flex items-center gap-1.5 font-bold uppercase tracking-wide text-[var(--pr-text)]">
           <D6SuccessIcon size={15} className="shrink-0 text-[var(--pr-pokedex-red)]" />

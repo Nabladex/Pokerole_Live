@@ -11,6 +11,7 @@ import {
   X,
 } from 'lucide-react';
 import { useI18n } from '../../i18n';
+import { getLocalizedSubtreeLangProps } from '../../i18n/unlocalizedLang';
 import type { MapHotspot, RoomMapScene } from '../../types';
 import { useModalDialog } from '../ui/useModalDialog';
 import { HOTSPOT_KIND_META } from './hotspotMeta';
@@ -47,7 +48,8 @@ export function HotspotPopover({
     handleClose,
   } = useModalDialog({ open: Boolean(hotspot), onClose: onCloseProp });
   const titleId = useId();
-  const { t } = useI18n();
+  const { lang, t } = useI18n();
+  const localizedLangProps = getLocalizedSubtreeLangProps(lang);
 
   if (!hotspot) return null;
 
@@ -59,6 +61,7 @@ export function HotspotPopover({
 
   return (
     <dialog
+      {...localizedLangProps}
       ref={dialogRef}
       aria-labelledby={titleId}
       onCancel={handleCancel}

@@ -1,4 +1,5 @@
 import { getLocalizedTypeLabel, useI18n } from '../i18n';
+import { getLocalizedSubtreeLangProps } from '../i18n/unlocalizedLang';
 import type { PokemonType, TypeChart } from '../types';
 import { COREBOOK_TYPE_COLORS, getContrastTextForHex, TypeIcon } from './icons';
 
@@ -16,6 +17,7 @@ export function TypeBadge({
   showIcon = true,
 }: TypeBadgeProps) {
   const { lang } = useI18n();
+  const localizedLangProps = getLocalizedSubtreeLangProps(lang);
   const color =
     COREBOOK_TYPE_COLORS[type] ?? typeChart?.[type]?.color ?? '#7D8591';
   const ink = getContrastTextForHex(color);
@@ -30,6 +32,7 @@ export function TypeBadge({
 
   return (
     <span
+      {...localizedLangProps}
       title={label}
       className={`inline-flex shrink-0 items-center rounded-[5px] font-bold tracking-wide shadow-xs ${paddingClass}`}
       style={{

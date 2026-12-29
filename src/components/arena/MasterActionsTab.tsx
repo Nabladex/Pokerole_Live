@@ -1,4 +1,5 @@
 import { memo, useMemo, useState } from 'react';
+import { useItalianFallbackLangProps } from '../../i18n';
 import { CheckboxField } from '../ui/CheckboxField';
 import {
   AlertTriangle,
@@ -58,6 +59,7 @@ export const MasterActionsTab = memo(function MasterActionsTab({
 }: {
   ctx: MasterActionsTabCtx;
 }) {
+  const italianFallbackLangProps = useItalianFallbackLangProps();
   const [battleBagMasterOverride, setBattleBagMasterOverride] = useState(false);
   const [bagTargetSelection, setBagTargetSelection] = useState<{
     refId: string;
@@ -263,6 +265,7 @@ export const MasterActionsTab = memo(function MasterActionsTab({
     <>
       {/* TAB 3 — Reazioni Rapide, Spesa PV & Borsa in Lotta */}
         <section
+          {...italianFallbackLangProps}
           id="arena-bag-section"
           aria-label="Azioni rapide, PV e Borsa"
           className="pr-card space-y-3 p-4 text-xs"
@@ -512,7 +515,11 @@ export const MasterActionsTab = memo(function MasterActionsTab({
         </section>
 
       {/* Blocco 4: Multi-Colpo, 2 Turni, Reazioni & Fuga */}
-      <details open className="rounded-2xl border border-[var(--pr-border)] bg-[var(--pr-surface)] px-4 py-3 text-xs">
+      <details
+        {...italianFallbackLangProps}
+        open
+        className="rounded-2xl border border-[var(--pr-border)] bg-[var(--pr-surface)] px-4 py-3 text-xs"
+      >
         <summary className="flex cursor-pointer flex-wrap items-center justify-between gap-2 font-bold text-[var(--pr-text)]">
           <span>
             Azioni Speciali — Multi-Colpo, 2 Turni, Reazioni &amp; Fuga
@@ -661,6 +668,7 @@ export const MasterActionsTab = memo(function MasterActionsTab({
       {/* Blocco 2 (alpha-1.0.S): Manovre Neutrali */}
       {attacker && attackerSpecies && attackerRefId && (
         <details
+          {...italianFallbackLangProps}
           open
           id="arena-maneuvers-section"
           className="rounded-2xl border border-[var(--pr-border)] bg-[var(--pr-surface)] p-3.5"
@@ -733,7 +741,10 @@ export const MasterActionsTab = memo(function MasterActionsTab({
         attackerSpecies &&
         resolvedCaptureTarget &&
         resolvedCaptureTargetSpecies && (
-          <div className="grid grid-cols-1 gap-5 xl:grid-cols-12">
+          <div
+            {...italianFallbackLangProps}
+            className="grid grid-cols-1 gap-5 xl:grid-cols-12"
+          >
           <section
             id="arena-capture-section"
             aria-label="Sezione Tenta Cattura"

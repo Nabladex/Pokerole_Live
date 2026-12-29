@@ -8,6 +8,11 @@ import {
 } from '../../engine';
 import { formatItemStockLabel } from '../../engine/items';
 import {
+  getItalianFallbackLangProps,
+  getLanguage,
+  useItalianFallbackLangProps,
+} from '../../i18n';
+import {
   D6SuccessIcon,
   HpHeartIcon,
   PokeballIcon,
@@ -36,6 +41,7 @@ export function BagMenuPanel({
   p: PlayerArenaViewProps;
   ctx: PlayerArenaCtx;
 }) {
+  const italianFallbackLangProps = useItalianFallbackLangProps();
   const {
     panel,
     setBagTargetRefId,
@@ -49,7 +55,10 @@ export function BagMenuPanel({
   return (
     <>
         {panel === 'bag' && (
-          <div className="pr-card space-y-3 p-3">
+          <div
+            {...italianFallbackLangProps}
+            className="pr-card space-y-3 p-3"
+          >
             <div className="space-y-1.5">
               <p className="text-[11px] font-bold uppercase tracking-wider text-[var(--pr-text-muted)]">
                 Scegli bersaglio nella tua squadra
@@ -190,6 +199,7 @@ export function CaptureMenuPanel({
   p: PlayerArenaViewProps;
   ctx: PlayerArenaCtx;
 }) {
+  const italianFallbackLangProps = useItalianFallbackLangProps();
   const {
     panel,
   } = ctx;
@@ -262,7 +272,10 @@ export function CaptureMenuPanel({
               resolvedWildEntry?.pokemon ?? p.defender;
 
             return (
-              <div className="pr-card space-y-3 p-3">
+              <div
+                {...italianFallbackLangProps}
+                className="pr-card space-y-3 p-3"
+              >
                 {p.sceneClock && (
                   <div className="pr-panel-inset flex flex-wrap items-center justify-between gap-2 px-2.5 py-1.5 text-xs text-[var(--pr-text-muted)]">
                     <span>
@@ -683,6 +696,7 @@ export function TeamMenuPanel({
   p: PlayerArenaViewProps;
   ctx: PlayerArenaCtx;
 }) {
+  const italianFallbackLangProps = getItalianFallbackLangProps(getLanguage());
   const {
     panel,
     setPanel,
@@ -702,7 +716,10 @@ export function TeamMenuPanel({
   return (
     <>
         {panel === 'team' && (
-          <div className="pr-card space-y-3 p-3">
+          <div
+            {...italianFallbackLangProps}
+            className="pr-card space-y-3 p-3"
+          >
             {hasPivot && p.pendingPivotSwitch && (
               <div
                 role="region"
