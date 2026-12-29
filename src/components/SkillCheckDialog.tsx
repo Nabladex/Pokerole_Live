@@ -1075,7 +1075,10 @@ export function SkillCheckDialog({
       });
       return {
         skillRes: r,
-        contender: skillCheckResultToOpposedContender(r),
+        contender: skillCheckResultToOpposedContender(r, undefined, {
+          attributeKey: side.trainerAttr,
+          skillKey: stdSkill !== 'none' ? stdSkill : undefined,
+        }),
         willSpentOnTrainer: canPayWill ? 1 : 0,
         willSpentOnPokemonId: null,
       };
@@ -1105,7 +1108,10 @@ export function SkillCheckDialog({
       });
       return {
         skillRes: r,
-        contender: skillCheckResultToOpposedContender(r, opt.pokemon.nickname),
+        contender: skillCheckResultToOpposedContender(r, opt.pokemon.nickname, {
+          attributeKey: side.pokemonAttr,
+          skillKey: side.pokemonSkill !== 'none' ? side.pokemonSkill : undefined,
+        }),
         willSpentOnTrainer: 0,
         willSpentOnPokemonId: canPayWill ? opt.pokemon.instanceId : null,
       };
@@ -2701,18 +2707,28 @@ export function SkillCheckDialog({
                 </div>
 
                 <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
-                  <div className="pr-panel-inset p-2.5">
-                    <DiceTray
-                      dice={latestOpposed.contenderA.diceRoll.dice}
-                      label={`${latestOpposed.contenderA.name} (${latestOpposed.contenderA.labelIt}) → ${latestOpposed.contenderA.netSuccesses} ${t('skillCheck.succShort')}`}
-                    />
-                  </div>
-                  <div className="pr-panel-inset p-2.5">
-                    <DiceTray
-                      dice={latestOpposed.contenderB.diceRoll.dice}
-                      label={`${latestOpposed.contenderB.name} (${latestOpposed.contenderB.labelIt}) → ${latestOpposed.contenderB.netSuccesses} ${t('skillCheck.succShort')}`}
-                    />
-                  </div>
+                  {[latestOpposed.contenderA, latestOpposed.contenderB].map(
+                    (contender, idx) => {
+                      const contenderLabel = contender.attributeKey
+                        ? contender.skillKey
+                          ? `${getLocalizedAttributeLabel(contender.attributeKey, lang)} + ${getLocalizedSkillLabel(contender.skillKey, lang)}`
+                          : contender.customSkillLabel
+                            ? `${getLocalizedAttributeLabel(contender.attributeKey, lang)} + ${contender.customSkillLabel}`
+                            : getLocalizedAttributeLabel(
+                                contender.attributeKey,
+                                lang,
+                              )
+                        : contender.labelIt;
+                      return (
+                        <div key={idx} className="pr-panel-inset p-2.5">
+                          <DiceTray
+                            dice={contender.diceRoll.dice}
+                            label={`${contender.name} (${contenderLabel}) → ${contender.netSuccesses} ${t('skillCheck.succShort')}`}
+                          />
+                        </div>
+                      );
+                    },
+                  )}
                 </div>
 
                 <p className="text-xs text-[var(--pr-text-muted)]">

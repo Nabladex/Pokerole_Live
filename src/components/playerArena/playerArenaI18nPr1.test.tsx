@@ -36,7 +36,9 @@ import {
   setEnDataOverlayForTests,
   setEnMessagesForTests,
   setLanguage,
+  translate,
 } from '../../i18n';
+import playerArenaShellSource from '../arena/PlayerArenaShell.tsx?raw';
 import type {
   AbilityData,
   ArenaState,
@@ -759,5 +761,48 @@ describe('Player Arena PR 1 i18n (BattlefieldHud & FightMenuPanel)', () => {
     expect(htmlEn).not.toContain('Dynabarriera');
     expect(htmlEn).not.toContain('Dynattacco');
     expect(htmlEn).not.toContain('POT 3+2');
+  });
+
+  it('localizes Disabled and Psychic Terrain move block warnings in PlayerArenaShell without hardcoded Italian fallbacks', () => {
+    expect(
+      translate('playerArena.shell.disabledMoveBlockedFallback', undefined, 'en'),
+    ).toBe('⚠️ Disable [p. 89]: move blocked.');
+    expect(
+      translate(
+        'playerArena.shell.disabledMoveNamedFallback',
+        { pokemon: 'Sparky', move: 'Thunderbolt' },
+        'en',
+      ),
+    ).toBe('⚠️ Disable [p. 89]: Sparky cannot use Thunderbolt.');
+    expect(
+      translate(
+        'playerArena.shell.psychicTerrainMoveBlockedFallback',
+        { pokemon: 'Sparky', move: 'Quick Attack' },
+        'en',
+      ),
+    ).toBe(
+      'Psychic Terrain: Sparky cannot use Quick Attack (use Master Override to bypass).',
+    );
+    expect(
+      translate(
+        'playerArena.shell.psychicTerrainMoveBlockedFallback',
+        { pokemon: 'Sparky', move: 'Attacco Rapido' },
+        'it',
+      ),
+    ).toBe(
+      'Campo Psichico: Sparky non può usare Attacco Rapido (usa Override Master per aggirare).',
+    );
+
+    expect(playerArenaShellSource).toContain(
+      "t('playerArena.shell.disabledMoveBlockedFallback')",
+    );
+    expect(playerArenaShellSource).toContain(
+      "t('playerArena.shell.disabledMoveNamedFallback'",
+    );
+    expect(playerArenaShellSource).toContain(
+      "t('playerArena.shell.psychicTerrainMoveBlockedFallback'",
+    );
+    expect(playerArenaShellSource).not.toContain('Inibizione [p. 89]');
+    expect(playerArenaShellSource).not.toContain('Campo Psichico:');
   });
 });

@@ -375,8 +375,13 @@ export function PlayerArenaShell({
       if (!disabledCheck.allowed) {
         logCombatEvent(
           'status',
-          disabledCheck.softWarningIt ??
-            `⚠️ Inibizione [p. 89]: mossa bloccata.`,
+          (lang === 'it' ? disabledCheck.softWarningIt : undefined) ??
+            (attacker && selectedMove
+              ? t('playerArena.shell.disabledMoveNamedFallback', {
+                  pokemon: attacker.nickname,
+                  move: getLocalizedMoveName(selectedMove, lang),
+                })
+              : t('playerArena.shell.disabledMoveBlockedFallback')),
         );
         return;
       }
@@ -397,8 +402,11 @@ export function PlayerArenaShell({
           logCombatEvent(
             'status',
             `⚠️ ${
-              psychicMoveBlock.blockedReason ??
-              `Campo Psichico: ${attacker.nickname} non può usare ${selectedMove.nameIt} (usa Override Master per aggirare).`
+              (lang === 'it' ? psychicMoveBlock.blockedReason : undefined) ??
+              t('playerArena.shell.psychicTerrainMoveBlockedFallback', {
+                pokemon: attacker.nickname,
+                move: getLocalizedMoveName(selectedMove, lang),
+              })
             }`,
           );
           return;
@@ -438,8 +446,11 @@ export function PlayerArenaShell({
       if (!disabledMultiCheck.allowed) {
         logCombatEvent(
           'status',
-          disabledMultiCheck.softWarningIt ??
-            `⚠️ Inibizione [p. 89]: ${attacker.nickname} non può usare ${selectedMove.nameIt}.`,
+          (lang === 'it' ? disabledMultiCheck.softWarningIt : undefined) ??
+            t('playerArena.shell.disabledMoveNamedFallback', {
+              pokemon: attacker.nickname,
+              move: getLocalizedMoveName(selectedMove, lang),
+            }),
         );
         return;
       }
@@ -465,8 +476,11 @@ export function PlayerArenaShell({
         logCombatEvent(
           'status',
           `⚠️ ${
-            psychicMultiBlock.blockedReason ??
-            `Campo Psichico: ${attacker.nickname} non può usare ${selectedMove.nameIt} (usa Override Master per aggirare).`
+            (lang === 'it' ? psychicMultiBlock.blockedReason : undefined) ??
+            t('playerArena.shell.psychicTerrainMoveBlockedFallback', {
+              pokemon: attacker.nickname,
+              move: getLocalizedMoveName(selectedMove, lang),
+            })
           }`,
         );
         return;

@@ -24,6 +24,7 @@ import {
   type calculateDerivedStats,
 } from '../engine';
 import {
+  compareLocalizedText,
   getLocalizedAbilityEffect,
   getLocalizedAbilityName,
   getLocalizedAttributeLabel,
@@ -278,7 +279,11 @@ export function PlayerSummarySheet({
       const aOwned = getInventoryCount(trainer, a.id) > 0 ? 1 : 0;
       const bOwned = getInventoryCount(trainer, b.id) > 0 ? 1 : 0;
       if (aOwned !== bOwned) return bOwned - aOwned;
-      return a.nameIt.localeCompare(b.nameIt, 'it');
+      return compareLocalizedText(
+        getLocalizedItemName(a, lang),
+        getLocalizedItemName(b, lang),
+        lang,
+      );
     });
   }, [
     allEquippableItems,

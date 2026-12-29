@@ -5,7 +5,6 @@ import { POKEROLE_NATURES_IT, getInventoryCount, getRetrainTpCost } from '../../
 import type { GameData } from '../../hooks/useGameData';
 import {
   getEnDataOverlay,
-  getItalianFallbackLangProps,
   getLocalizedAbilityName,
   getLocalizedItemName,
   getLocalizedMoveName,
@@ -37,7 +36,6 @@ export function PokemonEditorPanel({ ctx, data }: PokemonEditorPanelProps) {
     void dataOverlayVersion;
     return getEnDataOverlay();
   }, [dataOverlayVersion]);
-  const italianFallbackProps = getItalianFallbackLangProps(lang);
   const {
     derived,
     effectiveMasterRankCeilingOverride,
@@ -488,11 +486,176 @@ export function PokemonEditorPanel({ ctx, data }: PokemonEditorPanelProps) {
                   <Sparkles className="h-3.5 w-3.5" aria-hidden="true" />
                   <span>{t('team.editor.readyToEvolve')}</span>
                 </div>
-                <p
-                  {...italianFallbackProps}
-                  className="text-[var(--pr-text-muted)]"
-                >
-                  {selectedEvolutionReadiness.summaryIt}
+                <p className="text-[var(--pr-text-muted)]">
+                  {(() => {
+                    if (lang === 'it') {
+                      return selectedEvolutionReadiness.summaryIt;
+                    }
+                    const pokemonName = selectedPokemon.nickname;
+                    const readyOptions =
+                      selectedEvolutionReadiness.readyOptions ?? [];
+                    const readyTargets = readyOptions
+                      .map((opt) =>
+                        getLocalizedSpeciesName(
+                          opt.targetSpecies,
+                          lang,
+                          enOverlay,
+                        ),
+                      )
+                      .join(', ');
+                    const stoneId =
+                      selectedEvolutionReadiness.requiredStoneItemId ??
+                      readyOptions.find((opt) => opt.requiredStoneItemId)
+                        ?.requiredStoneItemId ??
+                      null;
+                    const triggerKind = selectedEvolutionReadiness.triggerKind;
+
+                    if (triggerKind === 'stone' || (!triggerKind && stoneId)) {
+                      if (readyOptions.length > 1 && readyTargets) {
+                        return t('team.editor.evoSummaryReadyTargets', {
+                          pokemon: pokemonName,
+                          targets: readyTargets,
+                        });
+                      }
+                      if (stoneId) {
+                        const stoneName = data.itemsMap[stoneId]
+                          ? getLocalizedItemName(
+                              data.itemsMap[stoneId],
+                              lang,
+                              enOverlay,
+                            )
+                          : stoneId;
+                        return t('team.editor.evoSummaryStone', {
+                          pokemon: pokemonName,
+                          stone: stoneName,
+                        });
+                      }
+                      return readyTargets
+                        ? t('team.editor.evoSummaryReadyTargets', {
+                            pokemon: pokemonName,
+                            targets: readyTargets,
+                          })
+                        : t('team.editor.evoSummaryGeneric', {
+                            pokemon: pokemonName,
+                          });
+                    }
+
+                    if (triggerKind === 'happiness') {
+                      if (readyOptions.length > 1 && readyTargets) {
+                        return t('team.editor.evoSummaryReadyTargets', {
+                          pokemon: pokemonName,
+                          targets: readyTargets,
+                        });
+                      }
+                      if (
+                        selectedEvolutionReadiness.requiredHappiness !== null &&
+                        selectedEvolutionReadiness.requiredHappiness !==
+                          undefined
+                      ) {
+                        return t('team.editor.evoSummaryHappiness', {
+                          pokemon: pokemonName,
+                          current: selectedPokemon.happiness,
+                          required:
+                            selectedEvolutionReadiness.requiredHappiness,
+                        });
+                      }
+                      return t('team.editor.evoSummaryGeneric', {
+                        pokemon: pokemonName,
+                      });
+                    }
+
+                    if (triggerKind === 'loyalty') {
+                      if (
+                        selectedEvolutionReadiness.requiredLoyalty !== null &&
+                        selectedEvolutionReadiness.requiredLoyalty !== undefined
+                      ) {
+                        return t('team.editor.evoSummaryLoyalty', {
+                          pokemon: pokemonName,
+                          current: selectedPokemon.loyalty,
+                          required: selectedEvolutionReadiness.requiredLoyalty,
+                        });
+                      }
+                      return t('team.editor.evoSummaryGeneric', {
+                        pokemon: pokemonName,
+                      });
+                    }
+
+                    if (triggerKind === 'rank-or-tp') {
+                      const reqTp = selectedEvolutionReadiness.requiredTp ?? 0;
+                      if (reqTp > 0 && selectedPokemon.trainingPoints >= reqTp) {
+                        return t('team.editor.evoSummaryTp', {
+                          pokemon: pokemonName,
+                          current: selectedPokemon.trainingPoints,
+                          required: reqTp,
+                        });
+                      }
+                      if (selectedEvolutionReadiness.requiredRank) {
+                        return t('team.editor.evoSummaryRank', {
+                          pokemon: pokemonName,
+                          currentRank: getLocalizedRankLabel(
+                            selectedPokemon.rank,
+                            lang,
+                          ),
+                          requiredRank: getLocalizedRankLabel(
+                            selectedEvolutionReadiness.requiredRank,
+                            lang,
+                          ),
+                        });
+                      }
+                      if (reqTp > 0) {
+                        return t('team.editor.evoSummaryTpOverride', {
+                          pokemon: pokemonName,
+                          current: selectedPokemon.trainingPoints,
+                          required: reqTp,
+                        });
+                      }
+                      return t('team.editor.evoSummaryGeneric', {
+                        pokemon: pokemonName,
+                      });
+                    }
+
+                    if (triggerKind === 'trade') {
+                      return t('team.editor.evoSummaryTrade', {
+                        pokemon: pokemonName,
+                      });
+                    }
+
+                    if (triggerKind === 'special') {
+                      const isBeauty =
+                        selectedSpecies.id.toLowerCase() === 'feebas' ||
+                        readyOptions.some(
+                          (opt) => opt.targetSpecies.id === 'milotic',
+                        );
+                      if (isBeauty) {
+                        const currentBeauty = Number.isFinite(
+                          selectedPokemon.socialAttributes?.beauty,
+                        )
+                          ? selectedPokemon.socialAttributes.beauty
+                          : 1;
+                        return t('team.editor.evoSummaryBeauty', {
+                          pokemon: pokemonName,
+                          current: currentBeauty,
+                        });
+                      }
+                      return readyTargets
+                        ? t('team.editor.evoSummaryReadyTargets', {
+                            pokemon: pokemonName,
+                            targets: readyTargets,
+                          })
+                        : t('team.editor.evoSummaryGeneric', {
+                            pokemon: pokemonName,
+                          });
+                    }
+
+                    return readyTargets
+                      ? t('team.editor.evoSummaryReadyTargets', {
+                          pokemon: pokemonName,
+                          targets: readyTargets,
+                        })
+                      : t('team.editor.evoSummaryGeneric', {
+                          pokemon: pokemonName,
+                        });
+                  })()}
                 </p>
               </div>
               <div className="flex flex-wrap items-center gap-1.5">
